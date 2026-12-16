@@ -46,7 +46,8 @@ const todayMx = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexi
 const STUBS = {
   '@megadulces/platform-core': { TenantKnexService: class {}, TenantContextService: class {}, todayMx, applySmartSearch: () => {}, Permission: {}, isPlatformAdminRole: () => false,
     KNEX_NEW_DB: 'KNEX_NEW_DB', PgListenService: class {}, latirCron: async () => {} },
-  '@megadulces/contracts': { FINANCE_FINDINGS_SINK_PORT: 'FINANCE_FINDINGS_SINK_PORT' },
+  // [CSU.49] El plazo y los días hábiles son los REALES: `motor-de-categoria` los toma de contratos.
+  '@megadulces/contracts': { FINANCE_FINDINGS_SINK_PORT: 'FINANCE_FINDINGS_SINK_PORT', ...require('../../libs/contracts/src/finance/plazo-de-captura') },
 };
 const stubIds = {};
 for (const [pedido, exportsStub] of Object.entries(STUBS)) {

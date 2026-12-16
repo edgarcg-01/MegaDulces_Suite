@@ -40,7 +40,7 @@ import {
 /**
  * Lo que muestra la lista. Las clases de llegada son el estado del CORTE de la factura (`FacturaContado.estado`, la
  * MISMA regla que cuenta `por_corte` en la API): la lista llega a su número sin recalcular nada aquí.
- *   · `espera`     su corte no tiene depósito, o le falta parte (`sin_deposito` + `parcial`).
+ *   · `espera`     a su corte le falta capturar el depósito en Kepler, todo o parte (`sin_deposito` + `parcial`).
  *   · `sin_corte`  las cinco razones de no tener corte en este periodo.
  *   · `con_nota`   tiene nota de crédito · `otro_dia`  se facturó otro día que su ticket.
  */
@@ -60,7 +60,7 @@ export function etiquetaFiltroFactura(f: FiltroFacturas): string {
   switch (f) {
     case 'todas': return 'Todas';
     case 'llego': return 'Su corte ya llegó';
-    case 'espera': return 'Esperan el depósito de su corte';
+    case 'espera': return 'A su corte le falta captura en Kepler';
     case 'por_saber': return 'Por saber';
     case 'sin_conciliar': return 'Sin conciliar';
     case 'sin_corte': return 'Sin corte en este periodo';
@@ -560,8 +560,8 @@ export class FinanzasFacturasContadoComponent implements OnInit {
         ? { label: 'Su corte ya llegó', value: r.llego.facturas, format: 'number', sub: `${money(r.llego.monto)} con impuestos · ${pct(r.llego.facturas)}`, drill: 'llego', drillLabel: 'Ver las facturas cuyo corte ya llegó' }
         : noMedido('Su corte ya llegó'),
       d.llegada_medida
-        ? { label: 'Esperan el depósito', value: r.espera.facturas, format: 'number', sub: `${money(r.espera.monto)} con impuestos · su corte no tiene depósito o le falta`, drill: 'espera', drillLabel: 'Ver las facturas cuyo corte espera depósito' }
-        : noMedido('Esperan el depósito'),
+        ? { label: 'Falta captura en Kepler', value: r.espera.facturas, format: 'number', sub: `${money(r.espera.monto)} con impuestos · a su corte, todo o una parte`, drill: 'espera', drillLabel: 'Ver las facturas cuyo corte falta capturar en Kepler' }
+        : noMedido('Falta captura en Kepler'),
       { label: 'Con nota de crédito', value: r.con_nota.facturas, format: 'number', sub: r.con_nota.facturas ? `−${money(r.con_nota.notas)} con impuestos` : 'ninguna', drill: 'con_nota', drillLabel: 'Ver las facturas con nota de crédito' },
     ];
   });

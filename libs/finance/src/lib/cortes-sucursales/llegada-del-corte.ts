@@ -1,6 +1,7 @@
 import type {
   CobroLlegada, CorteCuadre, CorteLlegada, CorteLlegadaEstado, CorteVentaTurno, CortesLlegadaAnexo, CortesSucursalesResponse,
 } from '@megadulces/contracts';
+import { diasHabiles } from '@megadulces/contracts';
 import type { LlegadaDeposito, LlegadaEstado } from './llegada-al-banco';
 
 /**
@@ -23,7 +24,7 @@ import type { LlegadaDeposito, LlegadaEstado } from './llegada-al-banco';
  *                      (Kepler aplica el depósito días después; la alerta la decide D5).
  *  2. `sin_conciliar`  parte de lo aplicado no tiene testigo aunque podría tenerlo (sin pareo, caja sin asiento,
  *                      sin cuenta).
- *  3. `parcial`        lo aplicado tiene testigo, pero falta depositar parte del corte.
+ *  3. `parcial`        lo aplicado tiene testigo, pero falta capturar parte del corte.
  *  4. `por_saber`      parte de lo aplicado está en una cuenta cuyo libro de Bancos no llega a esa fecha.
  *  5. `llego`          todo el corte está en el banco o en Caja General (lo «puente» no cuenta como faltante).
  */
@@ -131,7 +132,8 @@ export function llegadaDelCorte(
   const sin_deposito = r2(Math.max(0, corte.monto - aplicado));
   const r = {
     llego: r2(s.llego), por_saber: r2(s.por_saber), sin_conciliar: r2(s.sin_conciliar), puente: r2(s.puente), sin_deposito,
-    edad_dias: sin_deposito >= TOL ? Math.max(0, dias(hoy, corte.fecha)) : null,
+    // [CSU.49] Días HÁBILES: la edad y el plazo se miden con la misma regla.
+    edad_dias: sin_deposito >= TOL ? diasHabiles(corte.fecha, hoy) : null,
   };
   const estado: LlegadaCorteEstado =
     aplicado < TOL ? 'sin_deposito'

@@ -32,7 +32,7 @@
  * · La diferencia del cajero es la identidad única `cuadreTurno` (platform-core), contra el
  *   esperado de efectivo NETO de devoluciones (`[CSU.7]`: la devolución sale del cajón).
  */
-import { denomDe } from '@megadulces/contracts';
+import { denomDe, PLAZO_DE_CAPTURA } from '@megadulces/contracts';
 import type {
   CorteArqueo, CorteConteoCajero, CorteConteoMedio, CorteConteoPieza, CorteCobro, CorteCobroCancelado, CorteConteoFuera, CorteCuadre, CorteDeclaracionCajero, CorteDevolucion, CorteEstadoCobro,
   CorteMedioCobro, CorteRow, CorteSucursalResumen, CortesAlcance, CortesSucursalesResponse,
@@ -429,9 +429,6 @@ export function construirCorte(c: CorteCrudo, nombres: Record<string, string>): 
   };
 }
 
-/** `[CSU.21]` Días en que un corte sin cobrar está en plazo (ver `CortesSucursalesResponse.plazo_cobro_dias`). */
-export const PLAZO_COBRO_DIAS = 3;
-
 /**
  * `[CSU.21]` La regla ÚNICA de «sin cuadrar». El corte contra lo que Kepler esperaba se juzga desde $1
  * (`veredictoCuadre`); un testigo —manda el cajero; si no contó, el desglose de Kepler— desde
@@ -509,7 +506,8 @@ export function armarRespuesta(
       .sort((a, b) => `${b.fecha} ${b.hora}`.localeCompare(`${a.fecha} ${a.hora}`)),
     cortes_en_blanco: todos.length - cortes.length,
     umbral_descuadre: CUADRE_UMBRAL,
-    plazo_cobro_dias: PLAZO_COBRO_DIAS,
+    // [CSU.49] El mismo plazo de Bancos, en días HÁBILES (antes, 3 corridos sólo aquí).
+    plazo_cobro_dias: PLAZO_DE_CAPTURA,
     ultimo_corte: cortes.reduce<string | null>((m, c) => (!m || c.fecha > m ? c.fecha : m), null),
   };
 }

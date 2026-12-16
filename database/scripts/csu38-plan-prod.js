@@ -33,7 +33,7 @@ const path = require('path');
 const REPO = path.resolve(__dirname, '../..');
 require('dotenv').config({ path: path.join(REPO, '.env'), quiet: true });
 const { Client } = require('pg');
-const jiti = require(path.join(REPO, 'node_modules/jiti'))(__filename);
+const jiti = require(path.join(REPO, 'node_modules/jiti'))(__filename, { alias: { '@megadulces/contracts': path.join(REPO, 'libs/contracts/src/index.ts') } });
 // [MCP.40.1.2] El plan se mudó a platform-core; jiti no resuelve el alias del puente de finanzas, así que va directo.
 const A = jiti(path.join(REPO, 'libs/platform-core/src/lib/kepler/factura-no-fiscal.armador.ts'));
 const N = jiti(path.join(REPO, 'libs/finance/src/lib/cortes-sucursales/tickets-con-nombre.ts'));

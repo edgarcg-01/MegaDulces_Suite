@@ -33,7 +33,7 @@ require('./_lib/assert-safe-target').assertSafeTarget('test-newdb-csugl1-factura
 const { noMedido, correr } = require('./_lib/no-medido');
 
 const REPO = path.resolve(__dirname, '../..');
-const jiti = require(path.join(REPO, 'node_modules/jiti'))(__filename);
+const jiti = require(path.join(REPO, 'node_modules/jiti'))(__filename, { alias: { '@megadulces/contracts': path.join(REPO, 'libs/contracts/src/index.ts') } });
 const L = path.join(REPO, 'libs/finance/src/lib/cortes-sucursales');
 const S = jiti(path.join(L, 'factura-global.sql.ts'));
 const T = jiti(path.join(L, 'factura-global.ts'));

@@ -19,6 +19,7 @@ import type {
   CorteArqueo, CorteCobro, CorteConteoCajero, CorteConteoFuera, CorteCuadre, CorteDeclaracionCajero, CorteEstadoCobro, CorteLlegadaEstado, CorteRow, CorteSucursalResumen,
   CortesLlegadaAnexo, CortesSucursalesResponse, FacturaContado, FacturasContadoResponse,
 } from '@megadulces/contracts';
+import { PLAZO_DE_CAPTURA, pasoElPlazoDeCaptura } from '@megadulces/contracts';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { environment } from '../../../../environments/environment';
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
@@ -28,7 +29,7 @@ import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tab
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { CORTES_ARQUEOS_TABS } from '../cortes-arqueos-tabs';
 import {
-  type Sev, type NotaDeposito, plural, diasEntre, hoyMx, variantesDeFolio, consultaDeCortes, celdaLlegada, fraseDelCorte, llegadaDelCobro, ligaAlRastro,
+  type Sev, type NotaDeposito, plural, diasHabilesTexto, hoyMx, variantesDeFolio, consultaDeCortes, celdaLlegada, fraseDelCorte, llegadaDelCobro, ligaAlRastro,
   notasDelDeposito, otrosCortesDelDeposito, ligadoPorBancos, aplicarAnexo,
 } from './cortes-sucursales.shared';
 
@@ -61,9 +62,13 @@ export function etiquetaCuadre(c: CorteRow): string {
   return c.cuadre === 'cuadra' || c.cuadre === 'sin_arqueo' || c.diferencia === null ? base : `${base} ${money(c.diferencia)}`;
 }
 
-/** `[CSU.31]` Cómo se busca el estado de llegada de un corte. */
+/**
+ * `[CSU.31]` Cómo se busca el estado de llegada de un corte. `[CSU.49]` Con la palabra nueva y la de antes: quien buscaba
+ * «sin depósito» lo sigue encontrando.
+ */
 const LLEGADA_BUSCABLE: Record<CorteLlegadaEstado, string> = {
-  llego: 'llegó', por_saber: 'por saber', sin_conciliar: 'sin conciliar', parcial: 'falta depositar parcial', sin_deposito: 'sin depósito',
+  llego: 'llegó', por_saber: 'por saber', sin_conciliar: 'sin conciliar',
+  parcial: 'falta capturar falta depositar parcial', sin_deposito: 'sin capturar en kepler sin depósito',
 };
 
 /**
@@ -111,7 +116,7 @@ export interface DiaDeCortes {
   saldo: number;
   /** Cortes del día que todavía no se cobraron completos. */
   pendientes: number;
-  /** `[CSU.21]` De ésos, los que pasaron el plazo normal de cobro (`plazo_cobro_dias`). Sólo éstos son alarma. */
+  /** `[CSU.21]` De ésos, los que pasaron el plazo de captura (`plazo_cobro_dias`, días hábiles). Sólo éstos son alarma. */
   vencidos: number;
   /**
    * Cortes del día que no cuadran: el corte contra lo que Kepler esperaba, o `[CSU.17]` un testigo
@@ -296,7 +301,7 @@ export function lecturaDelEfectivo(a: CorteArqueo): string | null {
  * día conservan el orden en que venían.
  */
 export function agruparCortesPorDia(
-  cortes: readonly CorteRow[], fuera: readonly CorteConteoFuera[] = [], hoy: string = hoyMx(), plazo = 3,
+  cortes: readonly CorteRow[], fuera: readonly CorteConteoFuera[] = [], hoy: string = hoyMx(), plazo = PLAZO_DE_CAPTURA,
 ): DiaDeCortes[] {
   const grupos = new Map<string, DiaDeCortes>();
   for (const c of cortes) {
@@ -316,7 +321,7 @@ export function agruparCortesPorDia(
     if (c.saldo > 0.005) g.pendientes++;
     // [CSU.21] La regla de «sin cuadrar» es UNA y la calcula el backend (`sinCuadrar`): la misma del indicador.
     if (c.sin_cuadrar) g.descuadrados++;
-    if (c.saldo > 0.005 && diasEntre(c.fecha, hoy) > plazo) g.vencidos++;
+    if (c.saldo > 0.005 && pasoElPlazoDeCaptura(c.fecha, hoy, plazo)) g.vencidos++;
   }
   // [CSU.20] Se pegan al día-sucursal que ya se ve (la lista filtrada); los de un día sin cortes
   // visibles no se pierden: los cuenta la barra de arriba.
@@ -366,7 +371,7 @@ export function etiquetaFiltro(f: FiltroCortes, plazo: number): string {
   switch (f) {
     case 'todos': return 'Todos los cortes';
     case 'con_saldo': return 'Con saldo por cobrar';
-    case 'vencido': return `Con saldo de más de ${plazo} días`;
+    case 'vencido': return `Con saldo de más de ${diasHabilesTexto(plazo)}`;
     case 'sin_cuadrar': return 'Sin cuadrar';
     case 'venta_sin_forma_de_pago': return 'Venta sin forma de pago';
     case 'con_llegada': return 'Con dinero que ya llegó';
@@ -383,7 +388,7 @@ export function cumpleFiltro(c: CorteRow, f: FiltroCortes, hoy: string, plazo: n
     case 'todos': return true;
     case 'con_saldo': return c.saldo > 0.005;
     // La MISMA regla del indicador «Pendiente de cobro · con más de N días» y de la fila del día.
-    case 'vencido': return c.saldo > 0.005 && diasEntre(c.fecha, hoy) > plazo;
+    case 'vencido': return c.saldo > 0.005 && pasoElPlazoDeCaptura(c.fecha, hoy, plazo);
     case 'sin_cuadrar': return !!c.sin_cuadrar;
     case 'venta_sin_forma_de_pago': return c.venta_sin_forma_de_pago != null;
     case 'con_llegada': return !!l && l.llego > 0.005;
@@ -529,9 +534,9 @@ export function fraseDelPeriodo(
   if (cs.cortes) {
     add(' ');
     add(plural(cs.cortes, 'corte tiene', 'cortes tienen'), 'con_saldo');
-    add(` saldo sin depósito en Kepler por ${money(cs.monto ?? 0)}`);
+    add(` saldo sin capturar en Kepler por ${money(cs.monto ?? 0)}`);
     const v = r('vencido');
-    if (v.cortes) { add(', '); add(`${v.cortes.toLocaleString('es-MX')} con más de ${ctx.plazo} días`, 'vencido'); }
+    if (v.cortes) { add(', '); add(`${v.cortes.toLocaleString('es-MX')} con más de ${diasHabilesTexto(ctx.plazo)}`, 'vencido'); }
     add('.');
   }
   if (!ctx.ventaMedida) {
@@ -688,7 +693,7 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
                   <td class="ta-r num" role="cell" data-label="Cobrado" [class.muted]="!d.cobrado">{{ d.cobrado ? money(d.cobrado) : '—' }}</td>
                   <td class="ta-r num cs-strong" role="cell" data-label="Saldo" [class.cs-bad]="d.vencidos > 0">{{ money(d.saldo) }}</td>
                   <td role="cell" data-label="Estado">
-                    @if (d.vencidos) { <p-tag [value]="d.vencidos + ' por cobrar · más de ' + plazo() + ' días'" severity="warn" styleClass="cs-tag" /> }
+                    @if (d.vencidos) { <p-tag [value]="d.vencidos + ' sin capturar · más de ' + plazoTexto()" severity="warn" styleClass="cs-tag" /> }
                     @if (d.pendientes - d.vencidos) { <p-tag [value]="(d.pendientes - d.vencidos) + ' en plazo'" severity="secondary" styleClass="cs-tag" /> }
                     <!-- [CSU.31] Con la llegada medida, «cobrado» ya no es el final: se dice si llegó (CSU.UI.7: neutro) y lo que
                          no se puede saber o no tiene testigo. Sin medición, lo de siempre. -->
@@ -709,7 +714,7 @@ const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', '
                     <!-- [CSU.17] Cada número dice de quién es. Los tres arqueos son diferencias contra lo
                          que Kepler esperaba: el corte (Kepler contra si mismo), el cajero (su arqueo ciego)
                          y los billetes y monedas que capturo Kepler. -->
-                    <!-- [CSU.31] CSU.UI.5: «¿Llegó?» REEMPLAZA a «Cobro» (sin depósito ≈ sin cobro, falta depositar ≈ parcial)
+                    <!-- [CSU.31] CSU.UI.5: «¿Llegó?» REEMPLAZA a «Cobro» (sin capturar ≈ sin cobro, falta capturar ≈ parcial)
                          y la caja-turno va bajo el folio: 8 columnas, no 10. CSU.UI.4: cada celda lleva su rótulo para
                          cuando la fila se apila en el celular. -->
                     <thead><tr><th>Corte<span class="cs-th-de">caja-turno</span></th><th class="ta-r">Monto</th><th class="ta-r">Cobrado<span class="cs-th-de">en Kepler</span></th><th class="ta-r">Saldo</th><th>¿Llegó?<span class="cs-th-de">banco o Caja General</span></th>
@@ -1618,7 +1623,7 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
   kpis(d: CortesSucursalesResponse): MetricStripItem[] {
     const t = d.totales;
     const hoy = hoyMx();
-    const venc = d.cortes.filter((c) => c.saldo > 0.005 && diasEntre(c.fecha, hoy) > d.plazo_cobro_dias).reduce((x, c) => x + c.saldo, 0);
+    const venc = d.cortes.filter((c) => c.saldo > 0.005 && pasoElPlazoDeCaptura(c.fecha, hoy, d.plazo_cobro_dias)).reduce((x, c) => x + c.saldo, 0);
     // [CSU.31] «Llegó a la empresa» (CSU.26–29): neutro (CSU.UI.7). Sin medición se DECLARA, nunca un cero.
     const ll = d.llegada ?? null;
     const llego: MetricStripItem = ll
@@ -1636,7 +1641,7 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
       { label: 'Vendido en cortes', value: t.vendido, format: 'currency2', tone: 'default', sub: `${t.cortes} cortes · ${d.sucursales.length} sucursales` },
       { label: 'Cobrado en Kepler', value: t.cobrado, format: 'currency2', tone: 'ok', sub: `${this.pct(t.cobrado, t.vendido)} de lo vendido` },
       llego,
-      { label: 'Pendiente de cobro', value: t.pendiente, format: 'currency2', tone: venc > 0.005 ? 'bad' : 'default', sub: venc > 0.005 ? `${money(venc)} con más de ${d.plazo_cobro_dias} días` : `todo dentro de ${d.plazo_cobro_dias} días`,
+      { label: 'Pendiente de cobro', value: t.pendiente, format: 'currency2', tone: venc > 0.005 ? 'bad' : 'default', sub: venc > 0.005 ? `${money(venc)} con más de ${diasHabilesTexto(d.plazo_cobro_dias)}` : `todo dentro de ${diasHabilesTexto(d.plazo_cobro_dias)}`,
         drill: 'con_saldo', drillLabel: 'Ver los cortes con saldo por cobrar' },
       // [CSU.21] La MISMA regla que «N sin cuadrar» de la lista (`sin_cuadrar` del backend). [CSU.31] D4: dice cuántos son venta sin forma de pago.
       { label: 'Sin cuadrar', value: t.con_diferencia, format: 'number', tone: t.con_diferencia ? 'bad' : 'ok', drill: 'sin_cuadrar', drillLabel: 'Ver los cortes sin cuadrar',
@@ -1771,11 +1776,12 @@ export class FinanzasCortesSucursalesComponent implements OnInit {
   celda(dif: number | null | undefined, sinDato: string): { label: string; sev: Sev } { return celdaArqueo(dif, sinDato, this.umbral()); }
   /** `[CSU.21]` La pastilla del corte (ver `celdaCorte`). */
   celdaDelCorte(c: CorteRow): { label: string; sev: Sev } { return celdaCorte(c); }
-  /** `[CSU.21]` El corte pasó el plazo normal de cobro. */
-  vencido(c: CorteRow): boolean { return diasEntre(c.fecha, hoyMx()) > this.plazo(); }
+  /** `[CSU.21]` El corte pasó el plazo de captura. */
+  vencido(c: CorteRow): boolean { return pasoElPlazoDeCaptura(c.fecha, hoyMx(), this.plazo()); }
   /** `[CSU.21]` Umbral del arqueo y plazo de cobro: los manda el backend, nadie los escribe dos veces. */
   readonly umbral = computed(() => this.data()?.umbral_descuadre ?? 50);
-  readonly plazo = computed(() => this.data()?.plazo_cobro_dias ?? 3);
+  readonly plazo = computed(() => this.data()?.plazo_cobro_dias ?? PLAZO_DE_CAPTURA);
+  readonly plazoTexto = computed(() => diasHabilesTexto(this.plazo()));
   /** `[CSU.19]` ¿El faltante del desglose de Kepler son los créditos y cheques que declaró el cajero? */
   creditosExplican(a: CorteArqueo): boolean { return creditosExplicanDesglose(a); }
   /** `[CSU.19]` Celda de billetes y monedas: si los créditos del cajero explican el faltante, se dice y va en gris. */
