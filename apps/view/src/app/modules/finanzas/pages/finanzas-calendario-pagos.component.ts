@@ -60,7 +60,8 @@ import { PagosTabsComponent } from '../pagos-tabs.component';
 import { SemanaPickerComponent } from '../../../shared/components/semana-picker/semana-picker.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
-import { PagosCapturaLoteComponent } from '../components/pagos-captura-lote.component';
+import { ComprobantesEnBloqueComponent } from '../components/comprobantes-en-bloque.component';
+import { ComprobantesEnBloqueStore } from '../comprobantes-en-bloque.store';
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
 import { avisoAnticipoDelPago } from './calendario-pagos-anticipo';
 import { notaAplicable } from './calendario-pagos-credito';
@@ -212,8 +213,8 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
   selector: 'app-finanzas-calendario-pagos',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PagosTabsComponent, CalendarioLiberarCorteDialogComponent, CommonModule, FormsModule, RouterLink, ButtonModule, TableModule, InputTextModule, SelectModule, DialogModule, CheckboxModule, ToastModule, TooltipModule, LoadStateComponent, EntityInspectorComponent, ContextHelpComponent, SidePeekComponent, MetricStripComponent, PagosCapturaLoteComponent, SegmentedComponent, PedirAnticipoDialogComponent, SemanaPickerComponent, AvisoProveedorDialogComponent, ContactosCobranzaDialogComponent, SuficienciaCuentasPeekComponent],
-  providers: [MessageService],
+  imports: [PagosTabsComponent, CalendarioLiberarCorteDialogComponent, CommonModule, FormsModule, RouterLink, ButtonModule, TableModule, InputTextModule, SelectModule, DialogModule, CheckboxModule, ToastModule, TooltipModule, LoadStateComponent, EntityInspectorComponent, ContextHelpComponent, SidePeekComponent, MetricStripComponent, ComprobantesEnBloqueComponent, SegmentedComponent, PedirAnticipoDialogComponent, SemanaPickerComponent, AvisoProveedorDialogComponent, ContactosCobranzaDialogComponent, SuficienciaCuentasPeekComponent],
+  providers: [MessageService, ComprobantesEnBloqueStore],
   template: `
     <!-- [TP.20.3] Las cuatro pantallas de Pagos son un ciclo, no cuatro reportes sueltos. -->
     <app-pagos-tabs />
@@ -828,12 +829,9 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                   <button pButton type="button" class="p-button-sm p-button-outlined p-button-secondary" [disabled]="saving()" (click)="abrirPagar(null)"><span class="pi pi-check" aria-hidden="true"></span>&nbsp;Marcar los {{ porMarcar().length }} pagados</button>
                 }
               </span>
-              <!-- [PGP.72] Comprobantes de pago, sin ir a «Pagos a proveedor» (Edgar, 2026-11-04: «sólo replicar ese
-                   botón en un apartado pequeño»). Es el componente compartido en modo compacto: un botón al que
-                   se le suelta el PDF; lee cada uno, busca su pago en Kepler y deja pre-marcado el que coincide.
-                   Guardar sigue siendo UN clic (PC.3: la IA propone, la persona confirma). -->
-              <!-- [PGP.130] Modo Calendario: el comprobante casa primero con su pago de aquí y lo da por pagado (D1). -->
-              <app-pagos-captura-lote [compacto]="true" [calendario]="true" (pagadosCalendario)="alPagarPorComprobante()" (verDiferencias)="verComprobantesConDiferencias()" />
+              <!-- [PGP.72][PGP.261] Todos los PDF del banco juntos, sin ir a «Pagos a proveedor»: cada uno sigue el mismo camino que
+                   soltarlo en el renglón de su pago (D1, DA5); el que no se reconoce solo se elige ahí mismo. -->
+              <app-comprobantes-en-bloque [puede]="canGestionar()" />
             </div>
 
             <!-- [PGP.129] D13: los anticipos que Compras pidió para ESTE día (en hoy, también los de días pasados que nadie
@@ -2627,6 +2625,10 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
 
   // ── `[PGP.130]` El comprobante dispara el pago ──────────────────────────────────────────────
   private recargaPorComprobante?: ReturnType<typeof setTimeout>;
+  constructor() {
+    // [PGP.261] Los PDF soltados juntos viven en la pantalla y no en el bloque de pagos, que cambia de lugar al avanzar el día.
+    inject(ComprobantesEnBloqueStore).ligado$.pipe(takeUntilDestroyed()).subscribe(() => this.alPagarPorComprobante());
+  }
   /**
    * Un comprobante casó con su pago: el worker lo da por pagado al aviso (espera ~60 s para juntar los de una tanda) y
    * después lo escribe en Kepler. El día se vuelve a leer al pasar ese tiempo, una sola vez por tanda.
@@ -3184,13 +3186,8 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
   });
   abrirPronto(): void { this.panelAgregar.set(false); this.panelPronto.set(true); }
 
-  /**
-   * `[PGP.72]` «Ver con diferencias» de la franja del comprobante: esa lista vive en «Pagos a
-   * proveedor», y se abre ya filtrada (`?estado=con_diferencias`) — no se repite aquí.
-   */
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
-  verComprobantesConDiferencias(): void { void this.router.navigate(['/finanzas/pagos-comprobantes'], { queryParams: { estado: 'con_diferencias' } }); }
 
   /** Abre el panel de agregar y lleva el foco al buscador (botón o tecla /). */
   abrirAgregar(): void { this.panelPronto.set(false); this.panelAgregar.set(true); this.enfocarBuscador(); }

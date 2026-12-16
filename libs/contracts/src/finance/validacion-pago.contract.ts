@@ -55,6 +55,10 @@ export interface ComprobanteBanco {
   cuenta_id: string | null;
   fecha: string | null;
   importe: number;
+  /** `[PGP.261]` La cuenta que recibió el dinero, como la leyó el servidor; sólo hace falta para un pago sin preparar. */
+  cuenta_destino?: string | null;
+  /** `[PGP.261]` El concepto de la transferencia: suele traer los folios de las facturas. */
+  concepto?: string | null;
 }
 
 export type EstadoValidacion =
@@ -213,9 +217,23 @@ export interface PagoPorComprobante {
   autorizado: boolean;
   /** Ya tiene un comprobante (ligado o esperando a ligarse). */
   con_comprobante: boolean;
+  /** `[PGP.261]` Con qué reconocerlo si nadie lo preparó; sin esto, un pago sin preparar nunca casa solo. */
+  pruebas?: PruebasDelPago | null;
 }
 
-export type EstadoComprobante = 'casa' | 'sin_lectura' | 'sin_pago' | 'varios' | 'disputado' | 'ya_tiene' | 'sin_autorizar';
+/** `[PGP.261]` Lo que identifica a un pago que todavía no tiene su cuenta de origen. */
+export interface PruebasDelPago {
+  /** Las cuentas a las que se le paga a ese proveedor. */
+  cuentas: readonly string[];
+  /** Los folios de sus facturas: el de Kepler y el del proveedor. */
+  folios: readonly string[];
+}
+
+/** `[PGP.261]` Qué reconoció al pago: la cuenta que recibió el dinero o un folio escrito en el concepto. */
+export interface SegundaPrueba { por: 'cuenta_destino' | 'folio'; valor: string }
+
+/** `falta_prueba` (`[PGP.261]`): hay un pago sin preparar por ese importe, pero nada dice que el PDF sea el suyo. */
+export type EstadoComprobante = 'casa' | 'sin_lectura' | 'sin_pago' | 'varios' | 'disputado' | 'ya_tiene' | 'sin_autorizar' | 'falta_prueba';
 
 export interface CasaComprobante {
   estado: EstadoComprobante;
@@ -227,10 +245,74 @@ export interface CasaComprobante {
    * Ya no se produce el estado `sin_autorizar`: se queda en el tipo para las pantallas que lo pintan.
    */
   sin_autorizar?: boolean;
+  /** `[PGP.261]` Casó con un pago sin preparar: la cuenta de origen que hay que fijarle (la del comprobante). */
+  fija_cuenta?: string;
+  /** `[PGP.261]` La segunda prueba que lo reconoció. Sólo viene con `fija_cuenta`. */
+  prueba?: SegundaPrueba;
 }
 
 /** Métodos que nunca salen como transferencia: su comprobante no es un SPEI. */
 const NO_TRANSFERENCIA = new Set(['efectivo', 'cheque']);
+
+/** `[PGP.261]` Un folio de 1 o 2 dígitos no prueba nada: cualquier concepto trae un número así. */
+const DIGITOS_DE_FOLIO = 3;
+/** `[PGP.261]` Una cuenta leída a medias («···6033») no es una cuenta. 10 = la cuenta más corta de nuestros bancos. */
+const DIGITOS_DE_CUENTA = 10;
+const digitos = (s: string | null | undefined): string => String(s ?? '').replace(/\D/g, '');
+const numeros = (s: string | null | undefined): string[] =>
+  (String(s ?? '').match(/\d+/g) ?? []).map((n) => n.replace(/^0+/, '')).filter((n) => n.length >= DIGITOS_DE_FOLIO);
+
+/**
+ * `[PGP.261]` **La segunda prueba de un pago que nadie preparó** (DA5, Edgar 2026-12-15): la cuenta que recibió el dinero
+ * es de ese proveedor, o el concepto trae el folio de una de sus facturas. Pura; null si ninguna de las dos.
+ *
+ * La cuenta casa si una está dentro de la otra (la CLABE contiene el número de cuenta, la misma regla de `[PGP.256]`).
+ * ⛔ El folio se compara COMPLETO: medido el 2026-12-15, 14 de 15 conceptos lo traen entero y uno sólo sus últimos 3
+ * dígitos; ése no prueba nada y se pregunta.
+ */
+export function segundaPrueba(c: Pick<ComprobanteBanco, 'cuenta_destino' | 'concepto'>, pruebas: PruebasDelPago | null | undefined): SegundaPrueba | null {
+  if (!pruebas) return null;
+  const destino = digitos(c.cuenta_destino);
+  if (destino.length >= DIGITOS_DE_CUENTA
+    && pruebas.cuentas.map(digitos).some((x) => x.length >= DIGITOS_DE_CUENTA && (x.includes(destino) || destino.includes(x)))) {
+    return { por: 'cuenta_destino', valor: destino };
+  }
+  const suyos = new Set(pruebas.folios.flatMap(numeros));
+  const folio = numeros(c.concepto).find((n) => suyos.has(n));
+  return folio ? { por: 'folio', valor: folio } : null;
+}
+
+type Eleccion =
+  | { tipo: 'uno'; pago: PagoPorComprobante; prueba: SegundaPrueba | null }
+  | { tipo: 'varios'; cuantos: number }
+  | { tipo: 'falta_prueba' }
+  | { tipo: 'nada' };
+
+/**
+ * `[PGP.261]` El pago de UN comprobante. Lo preparado con esa cuenta va primero y se decide como siempre (`[PGP.130]`); lo
+ * que nadie preparó sólo cuenta con su segunda prueba. ⛔ Si un pago preparado y otro sin preparar lo reclaman, no se
+ * adivina: `varios`.
+ */
+function elegirPago(c: ComprobanteBanco, pagos: readonly PagoPorComprobante[]): Eleccion {
+  const delImporte = pagos.filter((p) => !NO_TRANSFERENCIA.has(String(p.metodo ?? '')) && casa(c.importe, p.importe, c.fecha as string, p.dia));
+  const preparados = delImporte.filter((p) => p.cuenta_id === c.cuenta_id);
+  const sinPreparar = delImporte.filter((p) => !p.cuenta_id);
+  const probados = sinPreparar.flatMap((p) => {
+    const prueba = segundaPrueba(c, p.pruebas);
+    return prueba ? [{ pago: p, prueba }] : [];
+  });
+  const hayPreparadoLibre = preparados.some((p) => !p.con_comprobante);
+  if (!sinPreparar.length || (!probados.length && hayPreparadoLibre)) {
+    if (!preparados.length) return { tipo: 'nada' };
+    return preparados.length === 1 ? { tipo: 'uno', pago: preparados[0], prueba: null } : { tipo: 'varios', cuantos: preparados.length };
+  }
+  if (!probados.length) {
+    const conSuComprobante = !sinPreparar.some((p) => !p.con_comprobante);
+    return conSuComprobante ? { tipo: 'uno', pago: sinPreparar[0], prueba: null } : { tipo: 'falta_prueba' };
+  }
+  if (probados.length === 1 && !hayPreparadoLibre) return { tipo: 'uno', ...probados[0] };
+  return { tipo: 'varios', cuantos: probados.length + preparados.filter((p) => !p.con_comprobante).length };
+}
 
 /**
  * `[PGP.130]` **Cada comprobante, contra los pagos del Calendario, sin pasar por el banco.** Pura.
@@ -248,20 +330,22 @@ const NO_TRANSFERENCIA = new Set(['efectivo', 'cheque']);
  * ningún pago se autoriza en la Suite (207 de 207 desde octubre), el comprobante nunca disparaba nada. Ahora casa igual,
  * con `sin_autorizar: true` (D6: se registra y se marca); el banco lo confirma después (`[PGP.130b]`) o avisa que la
  * salida no apareció.
+ *
+ * `[PGP.261]` Edgar, 2026-12-15 (DA5): un pago que nadie preparó también casa, con una segunda prueba (`segundaPrueba`), y
+ * toma como origen la cuenta del comprobante. Es lo que ya hacía el PDF soltado en su renglón; sin la prueba, pregunta.
  */
 export function casarComprobantesConPagos(
   comprobantes: readonly ComprobanteBanco[], pagos: readonly PagoPorComprobante[],
 ): Map<string, CasaComprobante> {
   const out = new Map<string, CasaComprobante>();
   const r = (estado: EstadoComprobante, motivo: string | null, pago_id: string | null = null): CasaComprobante => ({ estado, pago_id, motivo });
-  const candidatos = new Map<string, PagoPorComprobante[]>();
+  const elecciones = new Map<string, Eleccion>();
   const reclamos = new Map<string, number>();
   for (const c of comprobantes) {
     if (!c.cuenta_id || !c.fecha || !(c.importe > 0)) continue;
-    const cand = pagos.filter((p) => !NO_TRANSFERENCIA.has(String(p.metodo ?? '')) && p.cuenta_id === c.cuenta_id
-      && casa(c.importe, p.importe, c.fecha as string, p.dia));
-    candidatos.set(c.id, cand);
-    if (cand.length === 1) reclamos.set(cand[0].id, (reclamos.get(cand[0].id) ?? 0) + 1);
+    const e = elegirPago(c, pagos);
+    elecciones.set(c.id, e);
+    if (e.tipo === 'uno') reclamos.set(e.pago.id, (reclamos.get(e.pago.id) ?? 0) + 1);
   }
   for (const c of comprobantes) {
     if (!c.cuenta_id || !c.fecha || !(c.importe > 0)) {
@@ -270,19 +354,26 @@ export function casarComprobantesConPagos(
         : 'El comprobante no trae fecha o importe legibles.'));
       continue;
     }
-    const cand = candidatos.get(c.id) ?? [];
-    if (!cand.length) {
+    const e = elecciones.get(c.id) as Eleccion;
+    if (e.tipo === 'nada') {
       out.set(c.id, r('sin_pago', 'Ningún pago del Calendario sale de esa cuenta por ese importe (±$1) cerca de esa fecha (±5 días).'));
       continue;
     }
-    if (cand.length > 1) {
-      out.set(c.id, r('varios', `Casa con ${cand.length} pagos del Calendario: no se adivina cuál es.`));
+    if (e.tipo === 'varios') {
+      out.set(c.id, r('varios', `Casa con ${e.cuantos} pagos del Calendario: no se adivina cuál es.`));
       continue;
     }
-    const p = cand[0];
+    if (e.tipo === 'falta_prueba') {
+      out.set(c.id, r('falta_prueba', 'Hay un pago sin preparar por ese importe, pero ni la cuenta destino ni el concepto dicen que sea el suyo.'));
+      continue;
+    }
+    const p = e.pago;
     if ((reclamos.get(p.id) ?? 0) > 1) { out.set(c.id, r('disputado', 'Otro comprobante casa con el mismo pago: deja uno.', p.id)); continue; }
     if (p.con_comprobante) { out.set(c.id, r('ya_tiene', 'Ese pago ya tiene su comprobante.', p.id)); continue; }
-    out.set(c.id, { ...r('casa', null, p.id), sin_autorizar: !p.autorizado });
+    out.set(c.id, {
+      ...r('casa', null, p.id), sin_autorizar: !p.autorizado,
+      ...(e.prueba ? { fija_cuenta: c.cuenta_id, prueba: e.prueba } : {}),
+    });
   }
   return out;
 }
@@ -304,6 +395,33 @@ export interface ResultadoComprobanteCalendario {
    * `attach` la recupera del servidor por su huella, no le cree al navegador.
    */
   ocr: LecturaComprobante;
+  /** `[PGP.261]` Con qué pago casó, para decirlo por nombre y día. */
+  pago?: PagoPosible | null;
+  /** `[PGP.261]` Qué lo reconoció, si el pago no estaba preparado. */
+  prueba?: SegundaPrueba | null;
+  /** `[PGP.261]` Casó, pero el pago no estaba autorizado en la Suite: Kepler espera al estado de cuenta (`[PGP.192]`). */
+  sin_autorizar?: boolean;
+  /**
+   * `[PGP.261]` Si no casó solo: los pagos del Calendario por ese importe, ya revisados con la regla del renglón
+   * (`decidirComprobanteDelRenglon`). Los que ligan se eligen ahí mismo; los que no, dicen por qué.
+   */
+  posibles?: PagoPosible[];
+}
+
+/** `[PGP.261]` Un pago del Calendario, dicho para reconocerlo: de quién es, de qué día y qué paga. */
+export interface PagoPosible {
+  id: string;
+  /** Día al que está programado (`YYYY-MM-DD`). */
+  dia: string;
+  importe: number;
+  /** El proveedor o beneficiario; null si no se pudo leer. */
+  titulo: string | null;
+  /** Los folios de sus facturas, como los conoce el proveedor. */
+  facturas: string[];
+  /** ¿El comprobante se le puede ligar? */
+  liga: boolean;
+  /** Por qué no; null si liga. */
+  motivo: string | null;
 }
 
 /** `[PGP.130]` La lectura de un comprobante de transferencia, como la devuelve el servidor. */

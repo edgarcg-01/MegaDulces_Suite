@@ -10,14 +10,19 @@ import {
 } from './relectura.engine';
 import {
   casarComprobantesConPagos, decidirComprobanteDelRenglon,
-  type PagoDelRenglon, type PagoPorComprobante, type ResultadoComprobanteCalendario, type ResultadoComprobanteDelRenglon,
+  type PagoDelRenglon, type PagoPosible, type ResultadoComprobanteCalendario, type ResultadoComprobanteDelRenglon,
 } from '@megadulces/contracts/finance/validacion-pago';
 import { todayMx } from '@megadulces/platform-core';
 import { cuentaDeOrigen } from '../payment-calendar/validacion-pago.sql';
 import {
-  AUTOR_PAGO_POR_COMPROBANTE, EVENTO_COMPROBANTE_SOLTADO, PREFIJO_CALENDARIO, SQL_CUENTAS_DE_BANCO, SQL_PAGO_DEL_RENGLON,
-  SQL_PAGOS_PARA_COMPROBANTE, avisarComprobante,
+  AUTOR_PAGO_POR_COMPROBANTE, EVENTO_COMPROBANTE_SOLTADO, PREFIJO_CALENDARIO, SQL_CUENTAS_DE_BANCO, SQL_MISMO_ARCHIVO, SQL_PAGO_DEL_RENGLON,
+  SQL_PAGOS_DEL_IMPORTE, avisarComprobante,
 } from '../payment-calendar/pago-por-comprobante';
+import { leerPruebasDePagos, type LecturaDelPago } from '../payment-calendar/pruebas-del-pago';
+
+/** Un pago del Calendario como lo leen `SQL_PAGO_DEL_RENGLON` y `SQL_PAGOS_DEL_IMPORTE`. */
+type PagoLeido = PagoDelRenglon & { id: string };
+type LecturaDelPdf = SupplierPaymentFields & { ocr_status: string; sha256: string };
 
 /**
  * Fase CC (extensión) — Comprobantes de PAGO A PROVEEDOR. Adjunta el comprobante
@@ -965,15 +970,19 @@ export class SupplierPaymentProofsService {
    *
    * El servidor lee el PDF (la lectura es suya, no del request), resuelve la cuenta de origen contra las cuentas
    * propias de banco y lo casa con los pagos del Calendario con `casarComprobantesConPagos` (misma cuenta, ±$1,
-   * ±5 días, uno a uno, sólo autorizados). **Sólo se guarda lo que casa**: la fila queda `validado` apuntando al
+   * ±5 días, uno a uno). **Sólo se guarda lo que casa**: la fila queda `validado` apuntando al
    * pago (`doc_prefix = 'CAL'`, `folio` = id del pago) y avisa al worker, que lo da por pagado y escribe el
    * `X-D-26` (`PaymentCalendarService.pagarPorComprobante` + `PagosPorElBancoService`). Lo que no casa vuelve con su
    * motivo y no deja rastro.
    *
+   * `[PGP.261]` Un pago que nadie preparó también casa, con una segunda prueba (DA5, Edgar 2026-12-15), y entonces sigue el
+   * protocolo del renglón: la misma revisión (`decidirComprobanteDelRenglon`), su cuenta de origen fijada y su bitácora. Lo
+   * que no casa solo vuelve con los pagos posibles ya revisados, para elegirlo sin salir del Calendario.
+   *
    * ⛔ Dos cargas del mismo pago a la vez no se cruzan: la fila del pago se bloquea (`FOR UPDATE`) antes de mirar si
-   * ya tiene comprobante. ⛔ La misma clave de rastreo en otro comprobante vivo no se guarda dos veces.
+   * ya tiene comprobante. ⛔ La misma clave de rastreo, o el mismo archivo, en otro comprobante vivo no se guarda dos veces.
    */
-  async comprobanteDelCalendario(dataUri: string, actor?: string): Promise<ResultadoComprobanteCalendario> {
+  async comprobanteDelCalendario(dataUri: string, actor?: string, hoy: string = todayMx()): Promise<ResultadoComprobanteCalendario> {
     const tenantId = this.tenantCtx.requireTenantId();
     const leido = await this.runOcr(dataUri, 'comprobante');
     const importe = leido.monto != null ? Number(leido.monto) : null;
@@ -989,22 +998,40 @@ export class SupplierPaymentProofsService {
       ({ estado, pago_id, comprobante_id: null, motivo, lectura, ocr });
     if (leido.ocr_status !== 'ok') return no('sin_lectura', 'No se pudo leer el comprobante: súbelo en PDF legible.');
 
-    const { cuentaId, pagos } = await this.tk.run(async (trx) => {
+    const { cuentaId, pagos, leidos, repetido } = await this.tk.run(async (trx) => {
       const cuentas = (await trx.raw(SQL_CUENTAS_DE_BANCO, [tenantId])).rows as { cuenta_id: string; account_label: string | null }[];
       const cuenta = cuentaDeOrigen(String(leido.cuenta_origen ?? '').replace(/\D/g, ''), cuentas);
-      const filas = lectura.fecha ? (await trx.raw(SQL_PAGOS_PARA_COMPROBANTE, [tenantId, lectura.fecha, lectura.fecha])).rows as PagoPorComprobante[] : [];
-      return { cuentaId: cuenta, pagos: filas.map((p) => ({ ...p, importe: Number(p.importe) })) };
+      const yaEsta = await this.mismoArchivo(trx, tenantId, leido.sha256);
+      const filas = !yaEsta && lectura.fecha && importe
+        ? ((await trx.raw(SQL_PAGOS_DEL_IMPORTE, [tenantId, importe, importe, lectura.fecha, lectura.fecha, lectura.fecha])).rows as PagoLeido[])
+          .map((p) => ({ ...p, importe: Number(p.importe) }))
+        : [];
+      return { cuentaId: cuenta, pagos: filas, leidos: await leerPruebasDePagos(trx, tenantId, filas.map((p) => p.id)), repetido: yaEsta };
     });
-    const d = casarComprobantesConPagos([{ id: 'nuevo', cuenta_id: cuentaId, fecha: lectura.fecha, importe: importe ?? 0 }], pagos).get('nuevo');
-    if (!d || d.estado !== 'casa' || !d.pago_id) return no(d?.estado ?? 'sin_pago', d?.motivo ?? 'No casó con ningún pago.', d?.pago_id ?? null);
+    if (repetido) return no('repetido', 'Ese mismo PDF ya está en la Suite, ligado a su pago.');
+    const d = casarComprobantesConPagos(
+      [{ id: 'nuevo', cuenta_id: cuentaId, fecha: lectura.fecha, importe: importe ?? 0, cuenta_destino: leido.cuenta_destino, concepto: leido.concepto }],
+      pagos.filter((p) => p.status !== 'failed').map((p) => ({ ...p, pruebas: leidos.get(p.id)?.pruebas })),
+    ).get('nuevo');
+    const comoRenglon = { importe, fecha: lectura.fecha, cuenta_id: cuentaId, cuenta_leida: String(leido.cuenta_origen ?? '').trim() || null };
+    const posibles = pagos.map((p) => this.pagoPosible(p, leidos.get(p.id), decidirComprobanteDelRenglon(p, comoRenglon, hoy)))
+      .sort((x, y) => Number(y.liga) - Number(x.liga)); // primero los que se pueden elegir
+    if (!d || d.estado !== 'casa' || !d.pago_id) {
+      return { ...no(d?.estado ?? 'sin_pago', d?.motivo ?? 'No casó con ningún pago.', d?.pago_id ?? null), posibles };
+    }
     const pagoId = d.pago_id;
+    const casado = posibles.find((p) => p.id === pagoId) ?? null;
+    // [PGP.261] Lo que nadie preparó lo revisa la misma regla que el PDF soltado en su renglón.
+    if (d.fija_cuenta && !casado?.liga) return { ...no('sin_pago', casado?.motivo ?? 'No se puede ligar a ese pago.', pagoId), posibles };
 
     const ref = normRef(leido.clave_rastreo);
     const archivo = await this.uploadFile(dataUri, 'comprobante');
     const r = await this.tk.run(async (trx) => {
       const a = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: pagoId }).forUpdate()
-        .first('id', 'status', 'paid_proof_id', trx.raw('amount_assigned::float8 AS importe'));
-      if (!a || a.paid_proof_id || !['pending', 'executed'].includes(a.status)) return no('ya_tiene', 'El pago cambió mientras se leía el comprobante: vuelve a cargar la pantalla.', pagoId);
+        .first('id', 'status', 'paid_proof_id', 'bank_account_id', trx.raw('amount_assigned::float8 AS importe'));
+      if (!a || a.paid_proof_id || !['pending', 'executed'].includes(a.status) || (d.fija_cuenta && a.bank_account_id)) {
+        return no('ya_tiene', 'El pago cambió mientras se leía el comprobante: inténtalo otra vez.', pagoId);
+      }
       const otro = await trx('finance.supplier_payment_proofs')
         .where({ tenant_id: tenantId, doc_prefix: PREFIJO_CALENDARIO, folio: pagoId }).whereNot('status', 'rechazado').first('id');
       if (otro) return no('ya_tiene', 'Ese pago ya tiene su comprobante.', pagoId);
@@ -1012,24 +1039,90 @@ export class SupplierPaymentProofsService {
         const dup = await trx('finance.supplier_payment_proofs').where({ tenant_id: tenantId, ref_norm: ref }).whereNot('status', 'rechazado').first('id');
         if (dup) return no('repetido', 'Ese comprobante (misma clave de rastreo) ya está en la Suite.', pagoId);
       }
-      const [row] = await trx('finance.supplier_payment_proofs').insert({
-        tenant_id: tenantId, sucursal: PREFIJO_CALENDARIO, doc_prefix: PREFIJO_CALENDARIO, folio: pagoId,
-        metodo_pago: 'transferencia', proveedor_nombre: lectura.beneficiario, pago_date: lectura.fecha, pago_monto: Number(a.importe),
-        files: JSON.stringify([{ ...archivo, sha256: leido.sha256 }]),
-        ocr_monto: importe, ocr_fecha: lectura.fecha, ocr_banco: leido.banco_destino || null, ocr_cuenta_dest: leido.cuenta_destino || null,
-        ocr_cuenta_origen: leido.cuenta_origen || null, ocr_concepto: leido.concepto || null, ocr_referencia: leido.clave_rastreo || null,
-        ocr_ordenante: leido.beneficiario || null, ocr_metodo: leido.metodo || null, ocr_raw: JSON.stringify(leido), ocr_status: 'ok',
-        // `ref_norm` NO se escribe: es GENERATED de `ocr_referencia` con la misma regla que `normRef`.
-        monto_match: true, cuenta_propia: true, lectura_verificada: true, auto_validado: true,
-        status: 'validado', validated_by: AUTOR_PAGO_POR_COMPROBANTE, validated_at: trx.fn.now(), created_by: actor || null,
-        comentarios: `[PGP.130] Casó solo con el pago ${pagoId} del Calendario: misma cuenta de origen, importe (±$1) y fecha (±5 días).`
-          + (d.sin_autorizar ? ' El pago no estaba autorizado en la Suite (D6, [PGP.232]): se registra igual y el banco lo confirma.' : ''),
-      }).returning(['id']);
-      await avisarComprobante(trx, row.id);
-      return { estado: 'casa' as const, pago_id: pagoId, comprobante_id: row.id as string, motivo: null, lectura, ocr };
+      if (await this.mismoArchivo(trx, tenantId, leido.sha256)) return no('repetido', 'Ese mismo PDF ya está en la Suite, ligado a su pago.', pagoId);
+      const porque = d.prueba
+        ? `[PGP.261] Casó con el pago ${pagoId} del Calendario, que nadie había preparado: importe (±$1), fecha (±5 días) y ${d.prueba.por === 'folio' ? `el folio ${d.prueba.valor} en el concepto` : 'la cuenta del proveedor'}.`
+        : `[PGP.130] Casó solo con el pago ${pagoId} del Calendario: misma cuenta de origen, importe (±$1) y fecha (±5 días).`;
+      const id = await this.guardarDelCalendario(trx, {
+        tenantId, pagoId, importePago: Number(a.importe), leido, archivo, actor,
+        comentarios: porque + (d.sin_autorizar ? ' El pago no estaba autorizado en la Suite (D6, [PGP.232]): se registra igual y el banco lo confirma.' : ''),
+      });
+      if (d.fija_cuenta) {
+        await this.fijarCuentaDelPdf(trx, tenantId, pagoId, d.fija_cuenta);
+        await this.anotarSoltado(trx, {
+          tenantId, pagoId, status: a.status, comprobanteId: id, leido, actor,
+          detalle: { regla: 'PGP.261', en_bloque: true, prueba: d.prueba, autorizado_en_la_suite: !d.sin_autorizar, cuenta_fijada: d.fija_cuenta },
+        });
+      }
+      await avisarComprobante(trx, id);
+      return { estado: 'casa' as const, pago_id: pagoId, comprobante_id: id, motivo: null, lectura, ocr, pago: casado, prueba: d.prueba ?? null, sin_autorizar: d.sin_autorizar };
     });
-    this.logger.log(`[PGP.130] comprobante ${r.estado} · pago ${r.pago_id ?? '-'} · $${importe ?? '?'} ${lectura.fecha ?? '?'} · por ${actor || '?'}`);
+    this.logger.log(`[${d.fija_cuenta ? 'PGP.261' : 'PGP.130'}] comprobante ${r.estado} · pago ${r.pago_id ?? '-'} · $${importe ?? '?'} ${lectura.fecha ?? '?'} · por ${actor || '?'}`);
     return r;
+  }
+
+  /** `[PGP.261]` ¿Este mismo archivo ya está en otro comprobante vivo? */
+  private async mismoArchivo(trx: Knex.Transaction, tenantId: string, sha256: string | null | undefined): Promise<boolean> {
+    if (!sha256) return false;
+    return (await trx.raw(SQL_MISMO_ARCHIVO, [tenantId, JSON.stringify([{ sha256 }])])).rows.length > 0;
+  }
+
+  private pagoPosible(p: PagoLeido, leido: LecturaDelPago | undefined, decision: ReturnType<typeof decidirComprobanteDelRenglon>): PagoPosible {
+    return {
+      id: p.id, dia: p.dia, importe: p.importe, titulo: leido?.titulo ?? null, facturas: leido?.facturas ?? [],
+      liga: decision.liga, motivo: decision.liga ? null : decision.motivo,
+    };
+  }
+
+  /**
+   * El comprobante de un pago del Calendario, guardado: UNA forma para la carga en bloque y para el renglón. Queda validado
+   * y apuntando al pago (`CAL` / id del pago) hasta que Kepler tenga su documento.
+   */
+  private async guardarDelCalendario(trx: Knex.Transaction, g: {
+    tenantId: string; pagoId: string; importePago: number; leido: LecturaDelPdf; archivo: PaymentFile; actor?: string; comentarios: string;
+  }): Promise<string> {
+    const { leido } = g;
+    const [row] = await trx('finance.supplier_payment_proofs').insert({
+      tenant_id: g.tenantId, sucursal: PREFIJO_CALENDARIO, doc_prefix: PREFIJO_CALENDARIO, folio: g.pagoId,
+      metodo_pago: 'transferencia', proveedor_nombre: leido.beneficiario ?? null, pago_date: leido.fecha ?? null, pago_monto: g.importePago,
+      files: JSON.stringify([{ ...g.archivo, sha256: leido.sha256 }]),
+      ocr_monto: leido.monto != null ? Number(leido.monto) : null, ocr_fecha: leido.fecha ?? null, ocr_banco: leido.banco_destino || null,
+      ocr_cuenta_dest: leido.cuenta_destino || null, ocr_cuenta_origen: leido.cuenta_origen || null, ocr_concepto: leido.concepto || null,
+      ocr_referencia: leido.clave_rastreo || null, ocr_ordenante: leido.beneficiario || null, ocr_metodo: leido.metodo || null,
+      ocr_raw: JSON.stringify(leido), ocr_status: 'ok',
+      // `ref_norm` NO se escribe: es GENERATED de `ocr_referencia` con la misma regla que `normRef`.
+      monto_match: true, cuenta_propia: true, lectura_verificada: true, auto_validado: true,
+      status: 'validado', validated_by: AUTOR_PAGO_POR_COMPROBANTE, validated_at: trx.fn.now(), created_by: g.actor || null,
+      comentarios: g.comentarios,
+    }).returning(['id']);
+    return row.id as string;
+  }
+
+  /** La cuenta de origen que leyó el PDF, para un pago que nadie preparó (es la que necesita el `X-D-26`). */
+  private async fijarCuentaDelPdf(trx: Knex.Transaction, tenantId: string, pagoId: string, cuentaId: string): Promise<void> {
+    await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: pagoId }).whereNull('bank_account_id')
+      .update({ bank_account_id: cuentaId, payment_method: trx.raw(`coalesce(payment_method, 'transferencia')`), updated_at: trx.fn.now() });
+  }
+
+  private async anotarSoltado(trx: Knex.Transaction, e: {
+    tenantId: string; pagoId: string; status: string; comprobanteId: string; leido: LecturaDelPdf; actor?: string; detalle: Record<string, unknown>;
+  }): Promise<void> {
+    const { leido } = e;
+    await trx('finance.payment_allocation_history').insert({
+      tenant_id: e.tenantId, allocation_id: e.pagoId, event: EVENTO_COMPROBANTE_SOLTADO,
+      status_from: e.status, status_to: e.status, created_by: e.actor || null,
+      detail: JSON.stringify({
+        ...e.detalle,
+        comprobante: { id: e.comprobanteId, fecha: leido.fecha ?? null, importe: leido.monto != null ? Number(leido.monto) : null, rastreo: leido.clave_rastreo ?? null },
+      }),
+    });
+  }
+
+  /** `[PGP.261]` La lectura que la carga en bloque acaba de hacer de este archivo; null si ya no está (entonces se lee). */
+  private lecturaReciente(dataUri: string): LecturaDelPdf | null {
+    const sha256 = this.readings.hash(this.parseDataUri(dataUri).base64);
+    const r = this.readings.recall<SupplierPaymentFields>(this.tenantCtx.requireTenantId(), sha256);
+    return r?.status === 'ok' ? { ...r.fields, ocr_status: r.status, sha256 } : null;
   }
 
   /**
@@ -1047,13 +1140,18 @@ export class SupplierPaymentProofsService {
    *
    * ⛔ Se revisa dos veces: antes de subir el archivo (un PDF que no es de este pago no deja archivo) y otra con el pago
    * bloqueado (`FOR UPDATE`), porque otra persona pudo ligarle uno mientras se leía.
+   *
+   * `[PGP.261]` También es el camino del PDF que la carga en bloque no casó sola y alguien le eligió su pago (`yaLeido`): el
+   * servidor usa la lectura que ÉL acaba de hacer de ese archivo, sin leerlo otra vez.
    */
-  async comprobanteDelRenglon(allocationId: string, dataUri: string, actor?: string, hoy: string = todayMx()): Promise<ResultadoComprobanteDelRenglon> {
+  async comprobanteDelRenglon(
+    allocationId: string, dataUri: string, actor?: string, hoy: string = todayMx(), yaLeido = false,
+  ): Promise<ResultadoComprobanteDelRenglon> {
     const tenantId = this.tenantCtx.requireTenantId();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(allocationId)) throw new BadRequestException('Pago inválido.');
     // El comprobante se guarda sólo en PDF (`putPdf`): una imagen se rechaza ANTES de gastar la lectura.
     if (!/^data:application\/pdf[;,]/i.test(dataUri || '')) throw new BadRequestException('Sólo el PDF del comprobante de la transferencia (el que descarga el banco).');
-    const leido = await this.runOcr(dataUri, 'comprobante');
+    const leido = (yaLeido ? this.lecturaReciente(dataUri) : null) ?? await this.runOcr(dataUri, 'comprobante');
     const importe = leido.monto != null ? Number(leido.monto) : null;
     const lectura = {
       importe, fecha: leido.fecha ?? null, cuenta_origen: leido.cuenta_origen ?? null, beneficiario: leido.beneficiario ?? null, ocr_status: leido.ocr_status,
@@ -1062,8 +1160,7 @@ export class SupplierPaymentProofsService {
       ({ estado, pago_id: allocationId, comprobante_id: null, motivo, sin_autorizar: false, lectura });
     if (leido.ocr_status !== 'ok') return no('sin_lectura', 'No se pudo leer el comprobante: súbelo en PDF legible.');
     const revisar = async (trx: Knex.Transaction, bloquear: boolean) => {
-      const pago = (await trx.raw(`${SQL_PAGO_DEL_RENGLON}${bloquear ? ' FOR UPDATE OF a' : ''}`, [tenantId, allocationId])).rows[0] as
-        (PagoDelRenglon & { id: string }) | undefined;
+      const pago = (await trx.raw(`${SQL_PAGO_DEL_RENGLON}${bloquear ? ' FOR UPDATE OF a' : ''}`, [tenantId, allocationId])).rows[0] as PagoLeido | undefined;
       if (!pago) throw new BadRequestException('Ese pago no existe.');
       const cuentas = (await trx.raw(SQL_CUENTAS_DE_BANCO, [tenantId])).rows as { cuenta_id: string; account_label: string | null }[];
       const cuentaLeida = String(leido.cuenta_origen ?? '').trim() || null;
@@ -1086,33 +1183,19 @@ export class SupplierPaymentProofsService {
         const dup = await trx('finance.supplier_payment_proofs').where({ tenant_id: tenantId, ref_norm: ref }).whereNot('status', 'rechazado').first('id');
         if (dup) return no('repetido', 'Ese comprobante (misma clave de rastreo) ya está en la Suite, ligado a otro pago.');
       }
-      const [row] = await trx('finance.supplier_payment_proofs').insert({
-        tenant_id: tenantId, sucursal: PREFIJO_CALENDARIO, doc_prefix: PREFIJO_CALENDARIO, folio: allocationId,
-        metodo_pago: 'transferencia', proveedor_nombre: lectura.beneficiario, pago_date: lectura.fecha, pago_monto: Number(pago.importe),
-        files: JSON.stringify([{ ...archivo, sha256: leido.sha256 }]),
-        ocr_monto: importe, ocr_fecha: lectura.fecha, ocr_banco: leido.banco_destino || null, ocr_cuenta_dest: leido.cuenta_destino || null,
-        ocr_cuenta_origen: leido.cuenta_origen || null, ocr_concepto: leido.concepto || null, ocr_referencia: leido.clave_rastreo || null,
-        ocr_ordenante: leido.beneficiario || null, ocr_metodo: leido.metodo || null, ocr_raw: JSON.stringify(leido), ocr_status: 'ok',
-        // `ref_norm` NO se escribe: es GENERATED de `ocr_referencia` (la lección de `[PGP.130]`).
-        monto_match: true, cuenta_propia: true, lectura_verificada: true, auto_validado: true,
-        status: 'validado', validated_by: AUTOR_PAGO_POR_COMPROBANTE, validated_at: trx.fn.now(), created_by: actor || null,
+      if (await this.mismoArchivo(trx, tenantId, leido.sha256)) return no('repetido', 'Ese mismo PDF ya está en la Suite, ligado a otro pago.');
+      const id = await this.guardarDelCalendario(trx, {
+        tenantId, pagoId: allocationId, importePago: Number(pago.importe), leido, archivo, actor,
         comentarios: `[PGP.191] Soltado sobre el renglón del pago ${allocationId}: importe (±$1), cuenta nuestra y fecha revisados.`
           + (decision.sin_autorizar ? ' El pago no estaba autorizado en la Suite (DA1).' : ''),
-      }).returning(['id']);
-      if (decision.fija_cuenta) {
-        await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: allocationId }).whereNull('bank_account_id')
-          .update({ bank_account_id: decision.fija_cuenta, payment_method: trx.raw(`coalesce(payment_method, 'transferencia')`), updated_at: trx.fn.now() });
-      }
-      await trx('finance.payment_allocation_history').insert({
-        tenant_id: tenantId, allocation_id: allocationId, event: EVENTO_COMPROBANTE_SOLTADO,
-        status_from: pago.status, status_to: pago.status, created_by: actor || null,
-        detail: JSON.stringify({
-          regla: 'PGP.191', comprobante: { id: row.id, fecha: lectura.fecha, importe, rastreo: leido.clave_rastreo ?? null },
-          autorizado_en_la_suite: pago.autorizado, cuenta_fijada: decision.fija_cuenta,
-        }),
       });
-      await avisarComprobante(trx, row.id);
-      return { estado: 'ligado', pago_id: allocationId, comprobante_id: row.id as string, motivo: null, sin_autorizar: decision.sin_autorizar, lectura };
+      if (decision.fija_cuenta) await this.fijarCuentaDelPdf(trx, tenantId, allocationId, decision.fija_cuenta);
+      await this.anotarSoltado(trx, {
+        tenantId, pagoId: allocationId, status: pago.status, comprobanteId: id, leido, actor,
+        detalle: { regla: 'PGP.191', ...(yaLeido ? { en_bloque: true } : {}), autorizado_en_la_suite: pago.autorizado, cuenta_fijada: decision.fija_cuenta },
+      });
+      await avisarComprobante(trx, id);
+      return { estado: 'ligado', pago_id: allocationId, comprobante_id: id, motivo: null, sin_autorizar: decision.sin_autorizar, lectura };
     });
     this.logger.log(`[PGP.191] comprobante ${r.estado} · pago ${allocationId} · $${importe ?? '?'} ${lectura.fecha ?? '?'}${r.sin_autorizar ? ' · SIN AUTORIZAR' : ''} · por ${actor || '?'}`);
     return r;

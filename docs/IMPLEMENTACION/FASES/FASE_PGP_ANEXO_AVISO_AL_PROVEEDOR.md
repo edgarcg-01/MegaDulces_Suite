@@ -163,7 +163,7 @@ servidor** (requiere credenciales; DA3).
 - **2026-11-22** — De paso, en `[PGP.191]`: la pantalla aceptaba PNG/JPG, pero el comprobante sólo se guarda en PDF
   (`putPdf`) y la foto habría fallado al subirse. Ahora se rechaza antes de leerla, en la pantalla y en el servidor.
 
-## 9. `[PGP.261]` Soltar todos los comprobantes del día y avisar a todos los proveedores — con el «sí»; R3a en local
+## 9. `[PGP.261]` Soltar todos los comprobantes del día y avisar a todos los proveedores — con el «sí»; R3a en prod, R1 y R2 en local
 
 **Pedido (Francisco, 2026-12-15):** soltar en «Comprobantes PDF» del día todos los PDF como los arroja el banco, que
 cada uno siga el mismo protocolo que si se cargara pago por pago, y avisar a los proveedores en bloque. Hoy el botón
@@ -237,7 +237,44 @@ se nombra. Entran los pagos por transferencia y los que aún no tienen método; 
 oscuro, Fold y celular: guardar varios a la vez, un dato malo, Escape con y sin cambios, y la carga que falla. No la ha usado
 Tesorería todavía.
 
-**NO MEDIDO:** si el correo del servidor está configurado en prod (frena el envío de R3).
+**El correo del servidor ya sale en prod desde el 2026-12-03** (`[OBS.0.2]`, `ops/prod/README.md` §6.4b). **NO MEDIDO:** si llega a un
+buzón de fuera de Mega Dulces (Gmail, Hotmail); se prueba antes de R3b.
+
+### 9.2 R1 y R2 — todos los PDF del banco, soltados juntos
+
+Salen en la misma rebanada: sin R2, lo que R1 no reconoce solo se quedaba sin salida en esta pantalla. Sin tabla ni migración.
+
+**La regla** (`casarComprobantesConPagos` + `segundaPrueba`, contrato `validacion-pago`): lo preparado con esa cuenta se decide
+como siempre; lo que nadie preparó casa con su segunda prueba. La **cuenta** vale si es del catálogo activo del proveedor, la que
+Compras pidió para el anticipo, o la de un comprobante anterior **validado** (uno con diferencias no prueba nada). El **folio** se
+compara completo y de 3 dígitos o más, contra el de Kepler y el del proveedor. Si un pago preparado y otro sin preparar lo
+reclaman, pregunta. El mismo archivo no paga dos, en bloque ni en su renglón (un traspaso al mismo banco no trae rastreo).
+
+**Lo que no casa** vuelve con los pagos de ese importe, de 60 días antes a 30 después, revisados con la MISMA regla del renglón: los
+que ligan traen botón; los otros dicen por qué no. Elegir usa la lectura que el servidor ya hizo (`already_read`).
+
+**Ficha de pantalla:** `/finanzas/calendario-pagos` (tipo `captura`, en la sección de pagos)
+
+1. **Ve, en orden:** lo que espera su decisión (de quién es el PDF y cuál es su pago); después lo ligado, con su total para
+   compararlo con el banco; al final, lo que ya estaba.
+2. **No ve:** un renglón por archivo en espera (sólo cuántos faltan) ni cómo se reconoce un pago.
+3. **Alcance:** soltar o elegir archivos, todo con teclado; al ligar uno, el foco pasa al siguiente; en teléfono, una columna.
+4. **Ligas:** mismo camino que el PDF en su renglón, hasta Kepler; lo pagado fuera del Calendario abre Comprobantes de pago.
+5. **Le toca:** sí; los pagos que esos PDF prueban están aquí.
+
+**El estado vive en la pantalla, no en el componente** (`ComprobantesEnBloqueStore`): el bloque de pagos cambia de lugar cuando el día
+avanza de paso y se vuelve a crear; con el estado adentro, ligar unos borraba los que faltaban de elegir.
+
+**Queda:** `app-pagos-captura-lote` conserva su modo `calendario`, que ya nadie usa, con sus pruebas; se quita aparte.
+
+**Probado el 2026-12-16 (local):** base real con el rol de la app, 20 comprobaciones del bloque, más las 19 de `[PGP.191]` y las 25 de
+`[PGP.130]` sin cambio; contrato y pantalla con su negativa, y 23 mutantes muertos (7 del servidor, 16 de la vista). Uno sobrevive y
+se declara: quitar el tenant de la lectura de pagos no cambia nada, porque la RLS ya lo frena. Pantalla compilada contra el servicio
+real en escritorio, pantalla ancha, oscuro, Fold 7 y celular. Lo visual encontró que el estado se perdía al cambiar el día de paso, que el foco
+caía en «Quitar» y que el motivo de un rechazo salía dos veces; corregidos.
+
+**NO MEDIDO:** la regla de la segunda prueba con los PDF reales de un día contra los pagos y las cuentas de prod, ni el uso por
+Tesorería. Frena el cierre, no el PR: se mide antes de que Tesorería lo use.
 
 **Pruebas:** la regla con los casos buenos y sus negativas (mismo importe a dos proveedores, cuenta ajena, otro día,
 repetido), base real en el CI, y un ensayo en copia con los PDF de un día completo contra la lista de Tesorería.
