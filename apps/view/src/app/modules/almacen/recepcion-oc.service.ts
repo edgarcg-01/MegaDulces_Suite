@@ -1,0 +1,53 @@
+import { Injectable, inject } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import type { Observable } from 'rxjs';
+import type {
+  LecturaEnLaOc,
+  LigarCodigoRequest,
+  LoRecibidoEnLaOcResponse,
+  OcParaRecibirDetalle,
+  OcsParaRecibirResponse,
+  RecibidoRegistrado,
+  RegistrarRecibidoRequest,
+  RegistrarRecibidoResponse,
+} from '@megadulces/contracts';
+import { environment } from '../../../environments/environment';
+
+/** `[PQ.112.13]` Recibir el camión contra la OC (`commercial/receiving/oc`), en sombra. */
+@Injectable({ providedIn: 'root' })
+export class RecepcionOcService {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/commercial/receiving/oc`;
+
+  ocs(sucursal: string): Observable<OcsParaRecibirResponse> {
+    return this.http.get<OcsParaRecibirResponse>(this.base, { params: new HttpParams().set('sucursal', sucursal) });
+  }
+
+  oc(folio: string, sucursal: string): Observable<OcParaRecibirDetalle> {
+    return this.http.get<OcParaRecibirDetalle>(`${this.base}/${encodeURIComponent(folio)}`, { params: new HttpParams().set('sucursal', sucursal) });
+  }
+
+  leer(folio: string, sucursal: string, codigo: string): Observable<LecturaEnLaOc> {
+    return this.http.get<LecturaEnLaOc>(`${this.base}/${encodeURIComponent(folio)}/read`, {
+      params: new HttpParams().set('sucursal', sucursal).set('codigo', codigo),
+    });
+  }
+
+  recibido(folio: string, sucursal: string): Observable<LoRecibidoEnLaOcResponse> {
+    return this.http.get<LoRecibidoEnLaOcResponse>(`${this.base}/${encodeURIComponent(folio)}/received`, {
+      params: new HttpParams().set('sucursal', sucursal),
+    });
+  }
+
+  ligar(folio: string, pedido: LigarCodigoRequest): Observable<LecturaEnLaOc> {
+    return this.http.post<LecturaEnLaOc>(`${this.base}/${encodeURIComponent(folio)}/links`, pedido);
+  }
+
+  registrar(folio: string, pedido: RegistrarRecibidoRequest): Observable<RegistrarRecibidoResponse> {
+    return this.http.post<RegistrarRecibidoResponse>(`${this.base}/${encodeURIComponent(folio)}/received`, pedido);
+  }
+
+  anular(id: string, motivo: string): Observable<RecibidoRegistrado> {
+    return this.http.post<RecibidoRegistrado>(`${this.base}/received/${encodeURIComponent(id)}/void`, { motivo });
+  }
+}

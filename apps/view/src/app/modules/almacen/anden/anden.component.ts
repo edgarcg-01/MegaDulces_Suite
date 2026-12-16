@@ -20,6 +20,7 @@ import { AndenDraftService } from './anden-draft.service';
 import { AndenFolioComponent } from './components/anden-folio.component';
 import { AndenSucursalesComponent } from './components/anden-sucursales.component';
 import { AndenValesComponent } from './components/anden-vales.component';
+import { AndenRecibirOcComponent } from './components/anden-recibir-oc.component';
 import { AndenEnCursoComponent } from './components/anden-en-curso.component';
 import { AndenCaducidadComponent, FechadoConfirmado, FechadoEntrada } from './components/anden-caducidad.component';
 import { AndenFechaMasivaComponent, AvanceMasivo, FechadoMasivo } from './components/anden-fecha-masiva.component';
@@ -71,7 +72,7 @@ import { hoyMexico } from './dia-mx';
   imports: [
     DecimalPipe, ButtonModule, ToastModule,
     RouterLink,
-    AndenFolioComponent, AndenSucursalesComponent, AndenValesComponent, AndenEnCursoComponent, AndenCongeladoComponent,
+    AndenFolioComponent, AndenSucursalesComponent, AndenValesComponent, AndenRecibirOcComponent, AndenEnCursoComponent, AndenCongeladoComponent,
     AndenCaducidadComponent, AndenFechaMasivaComponent, ScanFieldComponent, AndenRedComponent,
   ],
   providers: [MessageService],
@@ -195,7 +196,23 @@ import { hoyMexico } from './dia-mx';
                   <small>Del folio del vale a la mercancía con lote y caducidad.</small>
                 </span>
               </button>
+
+              <button type="button" class="an-card" (click)="modo.set('oc')">
+                <span class="an-card-ic an-card-ic--suave" aria-hidden="true">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 7h11v10H3z"></path><path d="M14 10h4l3 3v4h-7"></path>
+                    <circle cx="7" cy="18" r="1.6"></circle><circle cx="17" cy="18" r="1.6"></circle>
+                  </svg>
+                </span>
+                <span class="an-card-tx">
+                  <b>Recibir camión</b>
+                  <small>Contra la orden de compra, escaneando cada caja. En prueba: no mueve existencia.</small>
+                </span>
+              </button>
             </div>
+          } @else if (!s.abierto() && modo() === 'oc') {
+            <app-anden-recibir-oc [sucursalInicial]="sucursalPropia()" (volver)="modo.set('inicio')" />
           } @else if (!s.abierto() && modo() === 'alta') {
             <!-- Paso 0: a qué sucursal entra la mercancía. Antes acá se
                  tecleaba el folio del papel; ahora el folio es el respaldo. -->
@@ -541,7 +558,9 @@ export class AndenComponent implements OnInit {
    * porque el papel puede llegar antes que Kepler, y porque con la regla de
    * sólo-hoy hay días en que el menú sale vacío.
    */
-  readonly modo = signal<'inicio' | 'alta' | 'vales' | 'folio'>('inicio');
+  readonly modo = signal<'inicio' | 'alta' | 'vales' | 'folio' | 'oc'>('inicio');
+  /** `[PQ.112.13]` La sucursal de quien recibe el camión contra la OC; sin ella, la pantalla la pregunta. */
+  readonly sucursalPropia = computed(() => String(this.auth.user()?.warehouse_code ?? '').trim() || null);
 
   // ── El menú de sucursales (paso 0) ───────────────────────────────────────
   readonly sucursales = signal<ErpPendingBranch[]>([]);

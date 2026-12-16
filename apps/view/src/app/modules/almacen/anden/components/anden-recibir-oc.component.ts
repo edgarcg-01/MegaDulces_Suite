@@ -1,0 +1,870 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
+import { ButtonModule } from 'primeng/button';
+import { DialogModule } from 'primeng/dialog';
+import { MessageService } from 'primeng/api';
+import { firstValueFrom } from 'rxjs';
+import {
+  WAREHOUSE_DISPLAY_ORDER,
+  TOPE_DE_ESCANEO,
+  warehouseName,
+  type CajaYaRecibida,
+  type LecturaEnLaOc,
+  type LoRecibidoEnLaOcResponse,
+  type OcParaRecibir,
+  type OcParaRecibirDetalle,
+  type OcsParaRecibirResponse,
+  type ProductoDeLaOc,
+  type RenglonRecibido,
+} from '@megadulces/contracts';
+import { RecepcionOcService } from '../../recepcion-oc.service';
+import { motivoHttp, type ErrorHttpLike } from '../../shared/http-motivo';
+import { ScanFieldComponent } from './scan-field.component';
+import {
+  anotarMes, armarPedido, cajasARegistrar, cajasSinMes, formatoKilos, mesEnEtiqueta, nuevoEnCurso, quitarUltimaCaja,
+  sumarCaja, textoCaja, textoRecibido, vaPorKilo, type ProductoEnCurso,
+} from '../recibir-oc';
+
+type Aviso =
+  | { tipo: 'desconocido'; codigo: string }
+  | { tipo: 'ambiguo'; codigo: string; candidatos: Array<{ sku: string; nombre: string | null }> }
+  | { tipo: 'caja'; numero: string; caja: CajaYaRecibida | null };
+
+/** Sucursales con su clave de dos dígitos, en el orden de siempre (para quien no tiene sucursal asignada). */
+const SUCURSALES = WAREHOUSE_DISPLAY_ORDER
+  .map((g) => ({ codigo: g.codes.find((c) => /^\d{2}$/.test(c)) ?? '', nombre: g.name }))
+  .filter((s) => s.codigo);
+
+const REFRESCO_MS = 30_000;
+
+/**
+ * Andén · **Recibir camión** — `[PQ.112.13]` E2a C3: recibir contra la orden de compra escaneando, en sombra.
+ *
+ * Tipo `piso`. La pregunta: «¿qué sigue en este camión?».
+ *  · Arriba y grande, de qué orden y proveedor es; abajo, el campo de escaneo con el foco.
+ *  · Un producto a la vez: cada disparo del mismo código suma una caja, y cada caja lleva su caducidad (DR18, DR19).
+ *    La siguiente caja propone la caducidad de la anterior. Con más de 10 se puede teclear el total (DR12).
+ *  · Conteo ciego (DR13): de la orden se ven sus productos y lo recibido, nunca lo pedido.
+ *  · Lo que no viene en la orden se registra y se marca (DR26); el código que nadie conoce se liga a un producto de
+ *    la orden y queda pendiente de Compras (DR20).
+ *  · Varias personas reciben la misma orden (DR28): se ve quién más recibe y lo de cada una; cada quien anula lo suyo.
+ *  · En sombra: nada mueve existencia ni escribe en Kepler. Recepción sigue capturando la orden de entrada.
+ */
+@Component({
+  selector: 'app-anden-recibir-oc',
+  standalone: true,
+  imports: [ButtonModule, DialogModule, ScanFieldComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="ro">
+      @if (!sucursal()) {
+        <header class="ro-hd">
+          <button type="button" class="ro-back" aria-label="Volver al menú del andén" (click)="volver.emit()">←</button>
+          <div class="ro-id"><h2 class="ro-t">Recibir camión</h2><p class="ro-sub">¿A qué sucursal entra?</p></div>
+        </header>
+        <ul class="ro-lista">
+          @for (s of sucursales; track s.codigo) {
+            <li><button type="button" class="ro-row" (click)="elegirSucursal(s.codigo)"><span class="ro-row-t">{{ s.nombre }}</span></button></li>
+          }
+        </ul>
+      } @else if (!folio()) {
+        <!-- Paso 1: qué orden trae el camión. -->
+        <header class="ro-hd">
+          <button type="button" class="ro-back" aria-label="Volver al menú del andén" (click)="volver.emit()">←</button>
+          <div class="ro-id">
+            <h2 class="ro-t">Recibir camión</h2>
+            <p class="ro-sub">{{ nombreSucursal() }} · órdenes de compra abiertas</p>
+          </div>
+        </header>
+        <app-scan-field
+          [valor]="buscar()" (valorChange)="buscar.set($event)" (enter)="abrirBuscado()"
+          etiqueta="Folio de la orden o proveedor" placeholder="Folio de la orden o proveedor"
+          [conCamara]="false" [refocoTick]="refoco()" />
+        @if (cargandoOcs()) {
+          <p class="ro-nota">Buscando las órdenes abiertas…</p>
+        } @else if (errorOcs(); as e) {
+          <div class="ro-mal" role="alert">
+            <p class="ro-mal-t">No se pudieron cargar las órdenes</p>
+            <p>{{ e }}</p>
+            <button pButton type="button" size="small" [outlined]="true" (click)="cargarOcs()">Reintentar</button>
+          </div>
+        } @else if (ocs(); as r) {
+          @if (!ocsVisibles().length) {
+            <p class="ro-nota">
+              @if (buscar().trim()) { Ninguna orden abierta coincide. Si tienes el folio completo, oprime Enter para abrirla. }
+              @else { No hay órdenes de compra abiertas en {{ nombreSucursal() }}. }
+            </p>
+          } @else {
+            <ul class="ro-lista">
+              @for (o of ocsVisibles(); track o.folio) {
+                <li>
+                  <button type="button" class="ro-row ro-row-oc" (click)="abrirOc(o.folio)">
+                    <span class="ro-row-t">{{ o.proveedor_nombre || 'Sin proveedor' }}</span>
+                    <span class="ro-row-n">{{ o.recibidos ? o.recibidos + ' de ' + o.productos + ' productos' : 'Sin recibir' }}</span>
+                    <span class="ro-row-s">OC {{ o.folio }} · {{ fecha(o.doc_date) }}{{ o.recibidos ? '' : ' · ' + o.productos + (o.productos === 1 ? ' producto' : ' productos') }}</span>
+                  </button>
+                </li>
+              }
+            </ul>
+            @if (r.has_more) {
+              <p class="ro-nota">Se muestran las {{ r.tope }} más recientes. Escribe el folio para abrir otra.</p>
+            }
+          }
+        }
+      } @else {
+        <!-- Paso 2: la orden abierta. Arriba, de qué camión es; el escaneo, con el foco. -->
+        <header class="ro-hd">
+          <button type="button" class="ro-back" aria-label="Volver a las órdenes" (click)="cerrarOc()">←</button>
+          <div class="ro-id">
+            <h2 class="ro-t">{{ detalle()?.proveedor_nombre || 'Sin proveedor' }}</h2>
+            <p class="ro-sub"><span class="ro-mono">OC {{ folio() }}</span> · {{ nombreSucursal() }}</p>
+            @if (tambienReciben(); as otros) {
+              <p class="ro-otros"><i class="pi pi-users" aria-hidden="true"></i> También recibe: {{ otros }}</p>
+            }
+          </div>
+        </header>
+
+        @if (confirmandoSalida()) {
+          <div class="ro-aviso" role="alertdialog" aria-label="Salir sin guardar">
+            <p class="ro-aviso-t">Lo escaneado no se ha guardado</p>
+            <p>Si sales ahora, se pierde lo escaneado de {{ enCurso()?.nombre || enCurso()?.sku }}.</p>
+            <div class="ro-sec">
+              <button pButton type="button" size="small" (click)="confirmandoSalida.set(false); guardar()">Guardar</button>
+              <button pButton type="button" size="small" severity="secondary" [outlined]="true" (click)="cerrarOc(true)">Salir y perderlo</button>
+            </div>
+          </div>
+        }
+
+        @if (errorOc(); as e) {
+          <div class="ro-mal" role="alert">
+            <p class="ro-mal-t">No se pudo cargar la orden</p>
+            <p>{{ e }}</p>
+            <button pButton type="button" size="small" [outlined]="true" (click)="cargarOc()">Reintentar</button>
+          </div>
+        }
+
+        <app-scan-field
+          [valor]="escaneo()" (valorChange)="escaneo.set($event)" (enter)="leer()"
+          [etiqueta]="enCurso() ? 'Escanea la siguiente caja' : 'Escanea la primera caja'"
+          [placeholder]="enCurso() ? 'Escanea la siguiente caja' : 'Escanea la primera caja'"
+          [refocoTick]="refoco()" (sinCamara)="avisarSinCamara($event)" />
+
+        <p class="ro-vivo" aria-live="polite">{{ anuncio() }}</p>
+
+        @if (aviso(); as a) {
+          <section class="ro-aviso" role="alertdialog" [attr.aria-label]="tituloAviso(a)">
+            @switch (a.tipo) {
+              @case ('caja') {
+                <p class="ro-aviso-t"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> Esta caja ya se recibió</p>
+                @if (a.caja; as c) {
+                  <p>Caja {{ c.consecutivo }} de {{ c.nombre || c.sku }}{{ c.oc_folio ? ' · OC ' + c.oc_folio : '' }}{{ c.registrada_por ? ' · la registró ' + c.registrada_por : '' }}{{ c.estado === 'anulada' ? ' · anulada' : '' }}. No se cuenta otra vez.</p>
+                } @else {
+                  <p>El número {{ a.numero }} no es de una caja registrada. No se cuenta.</p>
+                }
+                <button pButton type="button" size="small" [outlined]="true" (click)="cerrarAviso()">Seguir escaneando</button>
+              }
+              @case ('desconocido') {
+                <p class="ro-aviso-t">Código sin producto · <span class="ro-mono">{{ a.codigo }}</span></p>
+                <p>Kepler no lo conoce. ¿Qué producto de la orden es? Compras lo confirma después.</p>
+                <ul class="ro-lista ro-elige">
+                  @for (p of detalle()?.productos ?? []; track p.sku) {
+                    <li><button type="button" class="ro-row" [disabled]="ligando()" (click)="ligar(a.codigo, p)">
+                      <span class="ro-row-t">{{ p.nombre || p.sku }}</span><span class="ro-row-s">SKU {{ p.sku }}</span>
+                    </button></li>
+                  }
+                </ul>
+                <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="cerrarAviso()">Apartar la caja</button>
+              }
+              @case ('ambiguo') {
+                <p class="ro-aviso-t">Este código es de varios productos</p>
+                <p>¿Cuál es?</p>
+                <ul class="ro-lista ro-elige">
+                  @for (c of a.candidatos; track c.sku) {
+                    <li><button type="button" class="ro-row" (click)="elegirCandidato(a.codigo, c.sku, c.nombre)">
+                      <span class="ro-row-t">{{ c.nombre || c.sku }}</span><span class="ro-row-s">SKU {{ c.sku }}</span>
+                    </button></li>
+                  }
+                </ul>
+                <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="cerrarAviso()">Cancelar</button>
+              }
+            }
+          </section>
+        }
+
+        @if (enCurso(); as p) {
+          <!-- El producto en curso: lo escaneado todavía sin guardar. -->
+          <section class="ro-curso" aria-labelledby="ro-curso-t">
+            <h3 id="ro-curso-t" class="ro-curso-t">{{ p.nombre || p.sku }}</h3>
+            <p class="ro-curso-s">
+              SKU {{ p.sku }}@if (textoCaja(p.caja, p.unidad_base); as c) { · {{ c }} }
+            </p>
+            @if (p.fuera_de_oc) { <p class="ro-marca"><i class="pi pi-info-circle" aria-hidden="true"></i> No viene en esta orden: se registra y se marca</p> }
+            @if (p.liga_pendiente) { <p class="ro-marca"><i class="pi pi-clock" aria-hidden="true"></i> Código ligado, pendiente de Compras</p> }
+
+            @if (porKilo()) {
+              <label class="ro-campo">
+                <span>Kilos recibidos</span>
+                <input class="ro-in" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"
+                  [value]="p.kilos" (input)="cambiar({ kilos: $any($event.target).value })" (keyup.enter)="guardar()" />
+              </label>
+            } @else {
+              <p class="ro-cuenta"><b>{{ cajasARegistrar(p) }}</b> {{ cajasARegistrar(p) === 1 ? 'caja' : 'cajas' }}
+                @if (p.totalTecleado != null) { <small>tecleadas</small> }
+              </p>
+
+              <label class="ro-campo">
+                <span>{{ cajaEditada() != null ? 'Caducidad de la caja ' + (cajaEditada()! + 1) : 'Caducidad' }}</span>
+                <span class="ro-cad">
+                  <input class="ro-in" type="month" [value]="mesDelCampo()" (change)="anotar($any($event.target).value || null)" />
+                  <button type="button" class="ro-chip" [class.ro-chip-on]="mesDelCampoEsNulo()" (click)="anotar(null)">No trae</button>
+                </span>
+              </label>
+
+              @if (p.cajas.length) {
+                <ul class="ro-cajas" aria-label="Cajas escaneadas">
+                  @for (c of p.cajas; track $index) {
+                    <li>
+                      <button type="button" class="ro-caja" [class.ro-caja-sel]="cajaEditada() === $index" [class.ro-caja-falta]="c.mes === undefined"
+                        [attr.aria-label]="'Caja ' + ($index + 1) + ', ' + textoMes(c.mes) + '. Cambiar su caducidad'"
+                        (click)="editarCaja($index)">
+                        <span>Caja {{ $index + 1 }}</span><b>{{ textoMes(c.mes) }}</b>
+                      </button>
+                    </li>
+                  }
+                </ul>
+              }
+
+              @if (p.totalTecleado != null) {
+                <label class="ro-campo">
+                  <span>Total de cajas (más de {{ tope }})</span>
+                  <input class="ro-in" type="text" inputmode="numeric" autocomplete="off"
+                    [value]="p.totalTecleado || ''" (input)="cambiarTotal($any($event.target).value)" />
+                </label>
+              }
+
+              <label class="ro-campo">
+                <span>Piezas sueltas (opcional)</span>
+                <input class="ro-in" type="text" inputmode="numeric" autocomplete="off"
+                  [value]="p.sueltas ?? ''" (input)="cambiarSueltas($any($event.target).value)" />
+              </label>
+
+              <div class="ro-sec">
+                @if (p.cajas.length) {
+                  <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="quitarCaja()">Quitar última caja</button>
+                }
+                @if (p.totalTecleado == null) {
+                  <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="teclearTotal()">Son más de {{ tope }}</button>
+                } @else {
+                  <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="cambiar({ totalTecleado: null })">Seguir escaneando</button>
+                }
+              </div>
+            }
+
+            @if (errorGuardar(); as e) { <p class="ro-error" role="alert">{{ e }}</p> }
+
+            <div class="ro-pie">
+              @if (motivoNoGuarda(); as m) { <p class="ro-falta">{{ m }}</p> }
+              <button pButton type="button" class="ro-principal" [loading]="guardando()"
+                [disabled]="!!motivoNoGuarda() || guardando()" (click)="guardar()">{{ textoGuardar() }}</button>
+              @if (confirmandoDescarte()) {
+                <div class="ro-sec">
+                  <span class="ro-falta">Lo escaneado de este producto se pierde.</span>
+                  <button pButton type="button" size="small" severity="secondary" [outlined]="true" (click)="descartar(true)">Descartar</button>
+                  <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="confirmandoDescarte.set(false)">Seguir aquí</button>
+                </div>
+              } @else {
+                <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="descartar(false)">Descartar este producto</button>
+              }
+            </div>
+          </section>
+        }
+
+        @if (detalle(); as d) {
+          <section class="ro-bloque" aria-labelledby="ro-prod-t">
+            <h3 id="ro-prod-t" class="ro-bloque-t">Productos de la orden · {{ conAlgo() }} de {{ d.productos.length }} con algo recibido</h3>
+            <ul class="ro-prods">
+              @for (p of d.productos; track p.sku) {
+                <li class="ro-prod">
+                  <span class="ro-prod-t">{{ p.nombre || p.sku }}</span>
+                  <span class="ro-prod-n" [class.ro-gris]="!textoRecibido(p)">{{ textoRecibido(p) || '—' }}</span>
+                  <span class="ro-row-s">SKU {{ p.sku }}{{ p.unidad_pedida ? ' · se pide en ' + unidad(p.unidad_pedida) : '' }}</span>
+                </li>
+              }
+            </ul>
+            @if (d.fuera_de_oc.length) {
+              <h3 class="ro-bloque-t">No venían en la orden · {{ d.fuera_de_oc.length }}</h3>
+              <ul class="ro-prods">
+                @for (p of d.fuera_de_oc; track p.sku) {
+                  <li class="ro-prod">
+                    <span class="ro-prod-t">{{ p.nombre || p.sku }}</span>
+                    <span class="ro-prod-n">{{ textoRecibido(p) || '—' }}</span>
+                    <span class="ro-row-s">SKU {{ p.sku }}</span>
+                  </li>
+                }
+              </ul>
+            }
+          </section>
+        }
+
+        @if (recibido(); as r) {
+          <section class="ro-bloque" aria-labelledby="ro-rec-t">
+            <h3 id="ro-rec-t" class="ro-bloque-t">Lo recibido · {{ r.total }}</h3>
+            @if (!r.renglones.length) {
+              <p class="ro-nota">Todavía nada. Escanea la primera caja.</p>
+            } @else {
+              <ul class="ro-prods">
+                @for (x of r.renglones; track x.id) {
+                  <li class="ro-prod" [class.ro-anulado]="x.estado === 'anulada'">
+                    <span class="ro-prod-t">{{ x.nombre || x.sku }}</span>
+                    <span class="ro-prod-n">{{ cantidadRenglon(x) }}</span>
+                    <span class="ro-row-s">{{ x.recibido_por }} · {{ hora(x.recibido_at) }}{{ x.fuera_de_oc ? ' · no venía en la orden' : '' }}</span>
+                    @if (x.estado === 'anulada') {
+                      <span class="ro-row-s ro-der">Anulado por {{ x.anulada_por }}</span>
+                      <span class="ro-row-s ro-motivo">{{ x.anulada_motivo }}</span>
+                    } @else if (x.puede_anular) {
+                      <button type="button" class="ro-anular" (click)="pedirAnular(x)">Anular</button>
+                    }
+                  </li>
+                }
+              </ul>
+              @if (r.has_more) { <p class="ro-nota">Se muestran los {{ r.tope }} más recientes de {{ r.total }}.</p> }
+            }
+          </section>
+        }
+      }
+
+      <p-dialog [visible]="!!anulando()" (visibleChange)="!$event && anulando.set(null)" [modal]="true" [draggable]="false"
+        [header]="'Anular ' + (anulando()?.nombre || anulando()?.sku || '')" [style]="{ width: '28rem' }">
+        @if (anulando(); as x) {
+          <p class="ro-dlg">{{ cantidadRenglon(x) }} · lo registró {{ x.recibido_por }}. Sus cajas quedan anuladas; no se borra nada.</p>
+          <label class="ro-campo">
+            <span>¿Por qué?</span>
+            <textarea class="ro-in" rows="2" maxlength="300" [value]="motivoAnular()" (input)="motivoAnular.set($any($event.target).value)"></textarea>
+          </label>
+          @if (errorAnular(); as e) { <p class="ro-error" role="alert">{{ e }}</p> }
+        }
+        <ng-template #footer>
+          <button pButton type="button" [text]="true" severity="secondary" (click)="anulando.set(null)">Cancelar</button>
+          <button pButton type="button" severity="danger" [outlined]="true" [loading]="anulandoAhora()"
+            [disabled]="!motivoAnular().trim() || anulandoAhora()" (click)="anular()">Anular</button>
+        </ng-template>
+      </p-dialog>
+    </div>
+  `,
+  styles: [`
+    :host { display: block; }
+    .ro { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-6); }
+    .ro-hd { display: flex; align-items: flex-start; gap: var(--sp-2); }
+    .ro-back {
+      flex: 0 0 auto; width: var(--tap-min, 44px); height: var(--tap-min, 44px); cursor: pointer; font: inherit;
+      background: var(--card-bg); color: var(--text-main); border: 1px solid var(--border-color); border-radius: var(--r-sm);
+    }
+    .ro-id { flex-grow: 1; min-width: 0; }
+    .ro-t { margin: 0; font-size: var(--fs-h2); font-weight: var(--fw-black); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+    .ro-sub { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
+    .ro-otros { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--text-main); }
+    .ro-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .ro-nota { margin: 0; padding: var(--sp-2) 0; font-size: var(--fs-sm); color: var(--text-muted); }
+    .ro-vivo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .ro-mal {
+      display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-3);
+      border-radius: var(--r-md); background: var(--bad-soft-bg); color: var(--bad-soft-fg); font-size: var(--fs-sm);
+    }
+    .ro-mal p { margin: 0; }
+    .ro-mal-t { font-weight: var(--fw-bold); }
+    .ro-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+    .ro-row {
+      display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-2); align-items: baseline;
+      width: 100%; min-height: var(--tap-min, 44px); padding: var(--sp-2) var(--sp-3); text-align: left; cursor: pointer;
+      background: var(--card-bg); color: var(--text-main); border: 1px solid var(--border-color); border-radius: var(--r-md); font: inherit;
+    }
+    .ro-row:hover { border-color: var(--action); }
+    .ro-row:disabled { opacity: .6; cursor: progress; }
+    .ro-row-t { font-size: var(--fs-body); font-weight: var(--fw-bold); overflow-wrap: anywhere; }
+    .ro-row-n { font-size: var(--fs-sm); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; text-align: right; }
+    .ro-row-s { font-size: var(--fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .ro-der { text-align: right; }
+    .ro-aviso {
+      display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3);
+      border: 2px solid var(--text-main); border-radius: var(--r-md); background: var(--card-bg);
+    }
+    .ro-aviso p { margin: 0; font-size: var(--fs-sm); }
+    .ro-aviso .ro-aviso-t { font-size: var(--fs-lg); font-weight: var(--fw-black); }
+    .ro-elige { max-height: 40vh; overflow-y: auto; }
+    .ro-curso {
+      display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3);
+      border: 1px solid var(--border-color); border-radius: var(--r-lg); background: var(--card-bg);
+    }
+    .ro-curso-t { margin: 0; font-size: var(--fs-h2); font-weight: var(--fw-black); overflow-wrap: anywhere; }
+    .ro-curso-s { margin: -8px 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
+    .ro-marca { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--text-main); }
+    .ro-cuenta { margin: 0; font-size: var(--fs-lg); color: var(--text-muted); }
+    .ro-cuenta b { font-size: var(--fs-display); font-weight: var(--fw-black); color: var(--text-main); font-variant-numeric: tabular-nums; }
+    .ro-campo { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
+    .ro-in {
+      min-height: var(--tap-min, 44px); padding: 0 var(--sp-3); font: inherit; font-size: var(--fs-lg); color: var(--text-main);
+      background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--r-md);
+    }
+    textarea.ro-in { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-body); }
+    .ro-in:focus-visible, .ro-row:focus-visible, .ro-caja:focus-visible, .ro-chip:focus-visible, .ro-back:focus-visible, .ro-anular:focus-visible {
+      outline: 2px solid var(--focus-ring); outline-offset: 2px;
+    }
+    .ro-cad { display: flex; gap: var(--sp-2); }
+    .ro-cad .ro-in { flex: 1 1 auto; min-width: 0; }
+    .ro-chip {
+      min-height: var(--tap-min, 44px); padding: 0 var(--sp-3); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+      background: var(--card-bg); color: var(--text-main); border: 1px solid var(--border-color); border-radius: var(--r-md);
+    }
+    .ro-chip-on { border: 2px solid var(--text-main); font-weight: var(--fw-bold); }
+    .ro-cajas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: var(--sp-1); }
+    .ro-caja {
+      width: 100%; min-height: var(--tap-min, 44px); display: flex; flex-direction: column; align-items: flex-start; gap: 0;
+      padding: var(--sp-1) var(--sp-2); font: inherit; font-size: var(--fs-xs); color: var(--text-muted); cursor: pointer;
+      background: var(--surface-ground); border: 1px solid var(--border-color); border-radius: var(--r-sm);
+    }
+    .ro-caja b { font-size: var(--fs-sm); color: var(--text-main); }
+    .ro-caja-sel { border: 2px solid var(--text-main); }
+    .ro-caja-falta b { color: var(--bad-fg); }
+    .ro-sec { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+    .ro-pie {
+      position: sticky; bottom: 0; display: flex; flex-direction: column; gap: var(--sp-2);
+      padding: var(--sp-2) 0 calc(var(--sp-2) + env(safe-area-inset-bottom)); background: var(--card-bg);
+    }
+    .ro-principal { width: 100%; min-height: 52px; justify-content: center; }
+    .ro-falta { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); }
+    .ro-error { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--bad-fg); }
+    .ro-bloque { display: flex; flex-direction: column; gap: var(--sp-2); }
+    .ro-bloque-t { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--text-muted); }
+    .ro-prods { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+    .ro-prod {
+      display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-2); align-items: baseline;
+      padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color);
+    }
+    .ro-prod-t { font-size: var(--fs-body); overflow-wrap: anywhere; }
+    .ro-prod-n { font-size: var(--fs-body); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; text-align: right; }
+    .ro-gris { color: var(--text-faint); font-weight: var(--fw-regular); }
+    .ro-anulado .ro-prod-t, .ro-anulado .ro-prod-n { color: var(--text-faint); text-decoration: line-through; }
+    .ro-motivo { grid-column: 1 / -1; }
+    .ro-anular {
+      grid-column: 2; justify-self: end; min-height: var(--tap-min, 44px); padding: 0 var(--sp-3); cursor: pointer;
+      font: inherit; font-size: var(--fs-sm); color: var(--text-muted); background: none; border: 1px solid var(--border-color); border-radius: var(--r-sm);
+    }
+    .ro-dlg { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--text-muted); }
+  `],
+})
+export class AndenRecibirOcComponent {
+  private readonly api = inject(RecepcionOcService);
+  private readonly toast = inject(MessageService, { optional: true });
+
+  /** La sucursal asignada a quien recibe; sin ella, se escoge aquí. */
+  readonly sucursalInicial = input<string | null>(null);
+  readonly volver = output<void>();
+
+  readonly sucursales = SUCURSALES;
+  readonly tope = TOPE_DE_ESCANEO;
+  readonly textoCaja = textoCaja;
+  readonly textoRecibido = textoRecibido;
+  readonly cajasARegistrar = cajasARegistrar;
+
+  private readonly elegida = signal<string | null>(null);
+  readonly sucursal = computed(() => this.elegida() ?? (this.sucursalInicial()?.trim() || null));
+  readonly nombreSucursal = computed(() => warehouseName(this.sucursal()) || 'la sucursal');
+
+  readonly refoco = signal(0);
+  readonly anuncio = signal('');
+
+  // ── las órdenes ──
+  readonly ocs = signal<OcsParaRecibirResponse | null>(null);
+  readonly cargandoOcs = signal(false);
+  readonly errorOcs = signal<string | null>(null);
+  readonly buscar = signal('');
+  readonly ocsVisibles = computed(() => {
+    const q = this.buscar().trim().toLowerCase();
+    const todas = this.ocs()?.ocs ?? [];
+    if (!q) return todas;
+    return todas.filter((o: OcParaRecibir) => o.folio.toLowerCase().includes(q) || (o.proveedor_nombre ?? '').toLowerCase().includes(q));
+  });
+
+  // ── la orden abierta ──
+  readonly folio = signal<string | null>(null);
+  readonly detalle = signal<OcParaRecibirDetalle | null>(null);
+  readonly recibido = signal<LoRecibidoEnLaOcResponse | null>(null);
+  readonly errorOc = signal<string | null>(null);
+  readonly conAlgo = computed(() => (this.detalle()?.productos ?? []).filter((p) => textoRecibido(p)).length);
+  readonly tambienReciben = computed(() =>
+    (this.recibido()?.recibiendo ?? []).filter((g) => !g.soy_yo).map((g) => g.usuario).join(', ') || null);
+
+  // ── el escaneo y el producto en curso ──
+  readonly escaneo = signal('');
+  readonly leyendo = signal(false);
+  readonly aviso = signal<Aviso | null>(null);
+  readonly ligando = signal(false);
+  readonly enCurso = signal<ProductoEnCurso | null>(null);
+  readonly cajaEditada = signal<number | null>(null);
+  readonly guardando = signal(false);
+  readonly errorGuardar = signal<string | null>(null);
+  readonly confirmandoDescarte = signal(false);
+  readonly confirmandoSalida = signal(false);
+  readonly porKilo = computed(() => { const p = this.enCurso(); return !!p && vaPorKilo(p); });
+  readonly motivoNoGuarda = computed(() => {
+    const p = this.enCurso();
+    const s = this.sucursal();
+    if (!p || !s) return null;
+    const r = armarPedido(p, s);
+    return r.ok ? null : r.motivo;
+  });
+  readonly textoGuardar = computed(() => {
+    const p = this.enCurso();
+    if (!p) return 'Guardar';
+    if (vaPorKilo(p)) return 'Guardar kilos';
+    const n = cajasARegistrar(p);
+    return n ? `Guardar ${n} ${n === 1 ? 'caja' : 'cajas'}` : 'Guardar';
+  });
+  /** El mes que muestra el campo: el de la caja que se edita, o el que se propone. */
+  private readonly mesActual = computed(() => {
+    const p = this.enCurso();
+    const i = this.cajaEditada();
+    if (!p) return undefined;
+    return i != null ? p.cajas[i]?.mes : p.mesPropuesto;
+  });
+  readonly mesDelCampo = computed(() => this.mesActual() ?? '');
+  readonly mesDelCampoEsNulo = computed(() => this.mesActual() === null);
+
+  // ── anular ──
+  readonly anulando = signal<RenglonRecibido | null>(null);
+  readonly motivoAnular = signal('');
+  readonly errorAnular = signal<string | null>(null);
+  readonly anulandoAhora = signal(false);
+
+  constructor() {
+    // Lo de las otras personas que reciben la misma orden se refresca solo (DR28).
+    const t = setInterval(() => { if (this.folio() && !this.guardando()) void this.cargarOc(true); }, REFRESCO_MS);
+    inject(DestroyRef).onDestroy(() => clearInterval(t));
+    queueMicrotask(() => { if (this.sucursal()) void this.cargarOcs(); });
+  }
+
+  elegirSucursal(codigo: string): void {
+    this.elegida.set(codigo);
+    void this.cargarOcs();
+  }
+
+  async cargarOcs(): Promise<void> {
+    const s = this.sucursal();
+    if (!s) return;
+    this.cargandoOcs.set(true);
+    this.errorOcs.set(null);
+    try {
+      this.ocs.set(await firstValueFrom(this.api.ocs(s)));
+    } catch (e) {
+      this.errorOcs.set(motivoHttp(e as ErrorHttpLike, 'cargar las órdenes'));
+    } finally {
+      this.cargandoOcs.set(false);
+      this.refoco.update((n) => n + 1);
+    }
+  }
+
+  abrirBuscado(): void {
+    const q = this.buscar().trim();
+    if (!q) return;
+    const v = this.ocsVisibles();
+    if (v.length === 1) return this.abrirOc(v[0].folio);
+    const exacta = v.find((o) => o.folio.toLowerCase() === q.toLowerCase());
+    this.abrirOc(exacta ? exacta.folio : q);
+  }
+
+  abrirOc(folio: string): void {
+    this.folio.set(folio);
+    this.detalle.set(null);
+    this.recibido.set(null);
+    this.enCurso.set(null);
+    this.aviso.set(null);
+    void this.cargarOc();
+  }
+
+  /** Salir con cajas sin guardar las pierde: se pregunta en la pantalla, con «Guardar» a la mano (ley 13). */
+  cerrarOc(confirmado = false): void {
+    if (!confirmado && this.hayAlgoSinGuardar()) { this.confirmandoSalida.set(true); return; }
+    this.confirmandoSalida.set(false);
+    this.folio.set(null);
+    this.enCurso.set(null);
+    this.aviso.set(null);
+    void this.cargarOcs();
+  }
+
+  private hayAlgoSinGuardar(): boolean {
+    const p = this.enCurso();
+    return !!p && (p.cajas.length > 0 || !!p.kilos || !!p.sueltas || p.totalTecleado != null);
+  }
+
+  async cargarOc(silencioso = false): Promise<void> {
+    const f = this.folio();
+    const s = this.sucursal();
+    if (!f || !s) return;
+    if (!silencioso) this.errorOc.set(null);
+    try {
+      const [d, r] = await Promise.all([firstValueFrom(this.api.oc(f, s)), firstValueFrom(this.api.recibido(f, s))]);
+      if (this.folio() !== f) return;
+      this.detalle.set(d);
+      this.recibido.set(r);
+      this.errorOc.set(null);
+    } catch (e) {
+      if (!silencioso) this.errorOc.set(motivoHttp(e as ErrorHttpLike, 'cargar la orden'));
+    }
+  }
+
+  // ── escaneo ──
+
+  async leer(): Promise<void> {
+    const codigo = this.escaneo().trim();
+    const f = this.folio();
+    const s = this.sucursal();
+    if (!codigo || !f || !s || this.leyendo()) return;
+    this.escaneo.set('');
+    this.aviso.set(null);
+    const p = this.enCurso();
+    // El mismo código del producto en curso suma una caja sin preguntar al servidor: así aguanta la ráfaga.
+    if (p && p.codigo && p.codigo.toUpperCase() === codigo.toUpperCase()) {
+      this.sumar();
+      return;
+    }
+    this.leyendo.set(true);
+    try {
+      const r = await firstValueFrom(this.api.leer(f, s, codigo));
+      await this.resolver(r, codigo);
+    } catch (e) {
+      this.errorGuardar.set(motivoHttp(e as ErrorHttpLike, 'leer el código'));
+      this.anuncio.set('No se pudo leer el código.');
+    } finally {
+      this.leyendo.set(false);
+      this.refoco.update((n) => n + 1);
+    }
+  }
+
+  private async resolver(r: LecturaEnLaOc, codigo: string): Promise<void> {
+    switch (r.tipo) {
+      case 'producto': {
+        const p = this.enCurso();
+        if (p && p.sku === r.sku) { this.sumar(); return; }
+        if (p && !(await this.guardarAntesDeCambiar())) return;
+        this.empezar(nuevoEnCurso({
+          sku: r.sku, nombre: r.nombre, caja: r.caja, unidad_base: r.unidad_base, unidad_pedida: r.unidad_pedida,
+          fuera_de_oc: r.fuera_de_oc, liga_pendiente: r.liga_pendiente, codigo,
+        }, crypto.randomUUID()));
+        return;
+      }
+      case 'caja_etiquetada':
+        this.aviso.set({ tipo: 'caja', numero: r.numero, caja: r.caja });
+        this.anuncio.set('Esta caja ya se recibió.');
+        return;
+      case 'desconocido':
+        this.aviso.set({ tipo: 'desconocido', codigo: r.codigo });
+        this.anuncio.set('Código sin producto.');
+        return;
+      case 'ambiguo':
+        this.aviso.set({ tipo: 'ambiguo', codigo, candidatos: r.candidatos });
+        this.anuncio.set('Este código es de varios productos.');
+        return;
+    }
+  }
+
+  /** Escanear otro producto con lo del anterior sin guardar: se guarda solo, y si no se pudo, no se cambia. */
+  private async guardarAntesDeCambiar(): Promise<boolean> {
+    return this.hayAlgoSinGuardar() ? this.guardar() : true;
+  }
+
+  private empezar(p: ProductoEnCurso): void {
+    this.errorGuardar.set(null);
+    this.confirmandoDescarte.set(false);
+    this.cajaEditada.set(null);
+    this.enCurso.set(vaPorKilo(p) ? p : sumarCaja(p));
+    this.anuncio.set(vaPorKilo(p) ? `${p.nombre ?? p.sku}: escribe los kilos.` : `${p.nombre ?? p.sku}: caja 1.`);
+  }
+
+  private sumar(): void {
+    const p = this.enCurso();
+    if (!p) return;
+    if (vaPorKilo(p)) { this.anuncio.set('Este producto va por kilo: escribe los kilos.'); return; }
+    const n = sumarCaja(p);
+    this.enCurso.set(n);
+    if (navigator.vibrate) navigator.vibrate(40);
+    this.anuncio.set(`Caja ${n.cajas.length}${n.mesPropuesto ? ', ' + mesEnEtiqueta(n.mesPropuesto) : ''}.`);
+  }
+
+  elegirCandidato(codigo: string, sku: string, nombre: string | null): void {
+    const pedido = (this.detalle()?.productos ?? []).find((p) => p.sku === sku);
+    this.aviso.set(null);
+    this.empezar(nuevoEnCurso({
+      sku, nombre, caja: null, unidad_base: '', unidad_pedida: pedido?.unidad_pedida ?? null,
+      fuera_de_oc: !pedido, liga_pendiente: false, codigo,
+    }, crypto.randomUUID()));
+    this.refoco.update((n) => n + 1);
+  }
+
+  async ligar(codigo: string, p: ProductoDeLaOc): Promise<void> {
+    const f = this.folio();
+    const s = this.sucursal();
+    if (!f || !s || this.ligando()) return;
+    this.ligando.set(true);
+    try {
+      const r = await firstValueFrom(this.api.ligar(f, { sucursal: s, codigo, sku: p.sku }));
+      this.aviso.set(null);
+      if (this.enCurso() && !(await this.guardarAntesDeCambiar())) return;
+      await this.resolver(r, codigo);
+    } catch (e) {
+      this.errorGuardar.set(motivoHttp(e as ErrorHttpLike, 'ligar el código'));
+    } finally {
+      this.ligando.set(false);
+      this.refoco.update((n) => n + 1);
+    }
+  }
+
+  cerrarAviso(): void {
+    this.aviso.set(null);
+    this.refoco.update((n) => n + 1);
+  }
+
+  avisarSinCamara(motivo: string): void {
+    this.toast?.add({ severity: 'warn', summary: 'No abrió la cámara', detail: motivo, life: 6000 });
+  }
+
+  // ── el producto en curso ──
+
+  cambiar(c: Partial<ProductoEnCurso>): void {
+    const p = this.enCurso();
+    if (p) this.enCurso.set({ ...p, ...c });
+    this.errorGuardar.set(null);
+  }
+
+  cambiarTotal(v: string): void {
+    const n = Number(String(v).replace(/[^\d]/g, ''));
+    this.cambiar({ totalTecleado: Number.isFinite(n) && n > 0 ? n : 0 });
+  }
+
+  cambiarSueltas(v: string): void {
+    const t = String(v).replace(/[^\d]/g, '');
+    this.cambiar({ sueltas: t ? Number(t) : null });
+  }
+
+  teclearTotal(): void {
+    const p = this.enCurso();
+    if (p) this.cambiar({ totalTecleado: Math.max(p.cajas.length, 0) || 0 });
+  }
+
+  anotar(mes: string | null): void {
+    const p = this.enCurso();
+    if (!p) return;
+    const i = this.cajaEditada();
+    this.enCurso.set(anotarMes(p, mes, i ?? undefined));
+    this.cajaEditada.set(null);
+    this.refoco.update((n) => n + 1);
+  }
+
+  editarCaja(i: number): void {
+    this.cajaEditada.set(this.cajaEditada() === i ? null : i);
+  }
+
+  quitarCaja(): void {
+    const p = this.enCurso();
+    if (!p) return;
+    this.enCurso.set(quitarUltimaCaja(p));
+    this.cajaEditada.set(null);
+    this.refoco.update((n) => n + 1);
+  }
+
+  descartar(confirmado: boolean): void {
+    const p = this.enCurso();
+    const algo = !!p && (p.cajas.length > 0 || !!p.kilos || !!p.sueltas);
+    if (algo && !confirmado) { this.confirmandoDescarte.set(true); return; }
+    this.enCurso.set(null);
+    this.confirmandoDescarte.set(false);
+    this.errorGuardar.set(null);
+    this.refoco.update((n) => n + 1);
+  }
+
+  /** Guarda lo del producto en curso; devuelve si quedó. Reintentar manda la MISMA llave: no duplica. */
+  async guardar(): Promise<boolean> {
+    const p = this.enCurso();
+    const f = this.folio();
+    const s = this.sucursal();
+    if (!p || !f || !s || this.guardando()) return false;
+    const r = armarPedido(p, s);
+    if (!r.ok) { this.errorGuardar.set(r.motivo); return false; }
+    this.guardando.set(true);
+    this.errorGuardar.set(null);
+    try {
+      const res = await firstValueFrom(this.api.registrar(f, r.pedido));
+      const que = res.recibido.kilos != null ? `${formatoKilos(res.recibido.kilos)} kg` : `${res.cajas.length} ${res.cajas.length === 1 ? 'caja' : 'cajas'}`;
+      this.toast?.add({ severity: 'success', summary: 'Guardado', detail: `${que} de ${res.recibido.nombre ?? res.recibido.sku}`, life: 3000 });
+      this.anuncio.set(`Guardado: ${que}.`);
+      if (this.enCurso()?.llave === p.llave) this.enCurso.set(null);
+      void this.cargarOc(true);
+      return true;
+    } catch (e) {
+      this.errorGuardar.set(motivoHttp(e as ErrorHttpLike, 'guardar lo recibido'));
+      this.anuncio.set('No se guardó.');
+      return false;
+    } finally {
+      this.guardando.set(false);
+      this.refoco.update((n) => n + 1);
+    }
+  }
+
+  // ── lo recibido ──
+
+  pedirAnular(x: RenglonRecibido): void {
+    this.motivoAnular.set('');
+    this.errorAnular.set(null);
+    this.anulando.set(x);
+  }
+
+  async anular(): Promise<void> {
+    const x = this.anulando();
+    const motivo = this.motivoAnular().trim();
+    if (!x || !motivo || this.anulandoAhora()) return;
+    this.anulandoAhora.set(true);
+    try {
+      await firstValueFrom(this.api.anular(x.id, motivo));
+      this.anulando.set(null);
+      this.toast?.add({ severity: 'success', summary: 'Anulado', detail: x.nombre ?? x.sku, life: 3000 });
+      await this.cargarOc(true);
+    } catch (e) {
+      this.errorAnular.set(motivoHttp(e as ErrorHttpLike, 'anular'));
+    } finally {
+      this.anulandoAhora.set(false);
+    }
+  }
+
+  // ── textos ──
+
+  tituloAviso(a: Aviso): string {
+    return a.tipo === 'caja' ? 'Esta caja ya se recibió' : a.tipo === 'desconocido' ? 'Código sin producto' : 'Este código es de varios productos';
+  }
+
+  textoMes(mes: string | null | undefined): string {
+    if (mes === undefined) return 'Falta';
+    if (mes === null) return 'Sin caducidad';
+    return mesEnEtiqueta(mes) ?? '—';
+  }
+
+  unidad(rotulo: string): string {
+    const r = rotulo.trim().toUpperCase();
+    return r === 'CJA' || r === 'CAJA' ? 'cajas' : r === 'PZA' ? 'piezas' : r === 'KG' || r === 'KGS' ? 'kg' : r === 'PAQ' ? 'paquetes' : r.toLowerCase();
+  }
+
+  cantidadRenglon(x: RenglonRecibido): string {
+    const partes: string[] = [];
+    if (x.cajas > 0) partes.push(`${x.cajas} ${x.cajas === 1 ? 'caja' : 'cajas'}`);
+    if (x.sueltas > 0) partes.push(`${x.sueltas} pz sueltas`);
+    if (x.kilos != null) partes.push(`${formatoKilos(x.kilos)} kg`);
+    return partes.join(' · ') || '—';
+  }
+
+  fecha(dia: string): string {
+    const d = new Date(`${dia}T12:00:00Z`);
+    return Number.isNaN(d.getTime()) ? dia : d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' });
+  }
+
+  hora(iso: string): string {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('es-MX', { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short', timeZone: 'America/Mexico_City' });
+  }
+}
