@@ -71,6 +71,7 @@ export * from './lib/cancelled-docs/cancelled-docs.service';
 export * from './lib/cortes-sucursales/finance-cortes-sucursales.module';
 export * from './lib/cortes-sucursales/cortes-sucursales.service';
 export * from './lib/cortes-sucursales/factura-global.module';
+export * from './lib/cortes-sucursales/factura-global-pedidos.module';
 // [ECA.1] Estado de cuenta de acreedores. El motor tampoco se reexporta (r2 chocaría con el de CSU).
 export * from './lib/creditor-statements/finance-creditor-statements.module';
 export * from './lib/creditor-statements/creditor-statements.service';

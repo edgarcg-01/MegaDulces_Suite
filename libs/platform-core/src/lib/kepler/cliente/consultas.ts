@@ -11,10 +11,13 @@ import { campoKepler } from './formulario';
 import type { KComando, KHijo } from './mensaje';
 
 export const CODIGO_CONSULTA = 7777;
-/** El servicio con que se abre la conexión de consultas (la de `xsp` es `Servicio80`). */
+/** El servicio con que se abre la conexión de consultas (la de `xsp` es `SERVICIO_LIBRERIAS`). */
 export const SERVICIO_CONSULTA = 'Servicio7';
 
 const comando = (nombre: string, hijos: KHijo[]): KComando => ({ codigo: CODIGO_CONSULTA, nodo: { nombre, valor: '', hijos } });
+
+/** `open`: las tablas que la conexión va a leer (`alias,tabla,…`). Va en el primer turno, antes de la primera consulta. */
+export const comandoAbrirTablas = (texto: string): KComando => comando('open', [campoKepler('', texto)]);
 
 /**
  * `sp <procedimiento> <alias de la respuesta> <argumentos…>`. Un argumento que la pantalla saca de una celda viaja con el

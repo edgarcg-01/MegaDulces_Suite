@@ -1,9 +1,10 @@
 /**
  * `[CSU.GL.1]` — **La factura global de contado (`U-D-6`): por sucursal y día, qué debe entrar y qué tomó Kepler**
- * (`finance/cortes-sucursales/factura-global`). Sólo lee: la global se sigue haciendo en Kepler.
+ * (`finance/cortes-sucursales/factura-global`), y `[CSU.GL.4]` pedirle a Kepler la de un día (`…/factura-global/pedidos`).
  *
  * Plan: docs/IMPLEMENTACION/FASES/FASE_CSU_ANEXO_TICKETS_SIN_FACTURA_2026-12-01.md §8i (D1–D7 firmadas el 2026-12-14).
- * Permiso: `FINANCE_CORTES_VER`, con el alcance por sucursal de Cortes (CSU.6).
+ * Permiso: ver, `FINANCE_CORTES_VER`; pedir, buscar y descartar, `FINANCE_CORTES_TIMBRAR_GLOBAL`. Con el alcance por sucursal
+ * de Cortes (CSU.6), y el de escritura para lo segundo.
  *
  * Todo importe es del ticket **con impuestos** (IVA e IEPS: `kdm1.c16`), o la parte de ese total que le toca.
  */
@@ -114,3 +115,62 @@ export interface DiaFacturaGlobalDetalleDto {
   cajas: CajaFacturaGlobalDto[];
   tickets: TicketFacturaGlobalDto[];
 }
+
+// ── [CSU.GL.4] Pedirle la global a Kepler ───────────────────────────────────────────────────────────────────────
+
+/**
+ * Cómo va un pedido. Sin terminar: `pendiente` (pedido, sin mandar), `escribiendo` (Kepler la está haciendo) y `en_duda` (se
+ * mandó y no se sabe si quedó: no se repite, se busca). Terminados: `escrito` (Kepler la tiene), `rechazado` (no quedó nada
+ * en Kepler), `descartado` (una persona lo cerró) y `de_baja` (la cancelaron en Kepler).
+ */
+export type EstadoPedidoFacturaGlobal = 'pendiente' | 'escribiendo' | 'en_duda' | 'escrito' | 'rechazado' | 'descartado' | 'de_baja';
+
+export interface PedidoFacturaGlobalDto {
+  id: string;
+  sucursal: string;
+  /** El día de la venta. */
+  fecha: string;
+  estado: EstadoPedidoFacturaGlobal;
+  tickets: number;
+  /** Lo que sumaban los tickets al pedirla, con impuestos. */
+  importe: number;
+  folio: string | null;
+  uuid: string | null;
+  /** La póliza de diario que hizo Kepler. */
+  poliza: string | null;
+  /** Con impuestos, como quedó en Kepler. */
+  total: number | null;
+  /** Qué pasó, en una línea. */
+  nota: string | null;
+  pidio: string | null;
+  /** ISO: cuándo se pidió, y cuándo cambió de estado por última vez. */
+  pedida: string;
+  cambio: string;
+}
+
+/** Una sucursal donde hoy se puede pedir la global desde aquí. En las que no están, se hace en Kepler. */
+export interface SucursalTimbraGlobalDto {
+  codigo: string;
+  /** Su alcance le deja escribir en esa sucursal (el permiso se revisa aparte). */
+  puede: boolean;
+  /** Ya se pidieron hoy todas las que admite. */
+  tope_lleno: boolean;
+}
+
+export interface PedidosFacturaGlobalDto {
+  sucursales: SucursalTimbraGlobalDto[];
+  /** El día de venta más viejo que hoy se puede timbrar desde aquí. */
+  desde: string;
+  /** El último pedido de cada sucursal y día del periodo. */
+  pedidos: PedidoFacturaGlobalDto[];
+}
+
+/** `tickets` y `total` son los que la persona vio: si el día cambió, no se pide y se dice qué cambió. */
+export interface PedirFacturaGlobalBody { sucursal: string; fecha: string; tickets: number; total: number }
+export type PedirFacturaGlobalDto = { ok: true; id: string; tickets: number; total: number } | { ok: false; motivo: string };
+
+/** Lo que contestó Kepler de un pedido en duda. `descartable`: no la tiene y ya pasó el tiempo en que podía aparecer. */
+export interface BusquedaPedidoFacturaGlobalDto { encontrada: boolean; descartable: boolean; motivo: string }
+
+export interface DescartarPedidoFacturaGlobalBody { motivo: string }
+export type DescartarPedidoFacturaGlobalDto = { ok: true } | { ok: false; motivo: string };

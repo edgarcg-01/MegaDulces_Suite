@@ -1078,7 +1078,7 @@ PDV, que se enmiendan si Edgar firma D1.
 | CSU.GL.1 | C0–C3 | R1: por sucursal y día, qué debe entrar y qué tomó Kepler; sólo lee | Contabilidad | D2, D3 y el «sí» |
 | CSU.GL.2 | C1 | R2: el armador del alta reproduce byte por byte una global ya timbrada, sin mandarla | — | D1 y CSU.GL.0 |
 | CSU.GL.3 | C2 | R3: pedir el alta, con interruptor por sucursal, tope 1 y usuario propio | — | D4, D6 |
-| CSU.GL.4 | C3–C4 | R4: el botón de Contabilidad y el piloto en la 04 | Contabilidad | D5, D7 |
+| CSU.GL.4 | C2–C4 | R4: la ruta, su permiso y su reparto, el botón de Contabilidad y el piloto en la 04 | Contabilidad | D5, D7 |
 
 **R1, construida (CSU.GL.1, 2026-12-15; sin soltar).** Sólo lee: la global se sigue haciendo en Kepler y la pantalla no
 ofrece timbrar. Control: `node database/scripts/csugl1-factura-global-prod.js <desde> <hasta>` (sólo lectura).
@@ -1120,7 +1120,7 @@ impuestos antes de multiplicar (medido con R2). No falta ni sobra ningún ticket
 4. **Ligas:** viene del corte de cada caja; lo que faltó lleva a «Tickets sin factura» con la sucursal y el día puestos.
 5. **Le toca:** a Contabilidad (D4).
 
-**R2, construida (CSU.GL.2, 2026-12-15; sin soltar).** Arma la solicitud y no la manda: no hay red ni base de datos, y nadie
+**R2, en prod (CSU.GL.2, 2026-12-15; PR #797).** Arma la solicitud y no la manda: no hay red ni base de datos, y nadie
 la llama todavía. Tres piezas en `libs/finance/src/lib/cortes-sucursales/` y dos compartidas con los cobros:
 
 - `factura-global.calculo.ts`: las cuentas de la pantalla, leídas del programa. Dos cosas que no se adivinan: el precio se
@@ -1156,13 +1156,133 @@ sólo entra lo que falta.
 1. **El tamaño.** Un renglón pesa 1.8 KB: la global más grande del periodo (7,830 renglones) son unos 14 MB, y la Suite manda
    sin comprimir. El alta más grande que se ha mandado por este camino es de 46 KB. Se prueba en la copia; si no pasa, se
    escribe la compresión.
-2. **Cómo contesta Kepler por un ticket con IEPS, con descuento o a medias.** La captura sólo tuvo dos tickets sencillos; el
-   armador lee el IEPS donde el programa lo lee, y se niega si el ticket lo cobró y ningún renglón lo dice. Lo muestra un
-   ensayo en seco (abrir la ventana con un día completo y no timbrar), que además mide cuánto tarda.
+2. ~~**Cómo contesta Kepler por un ticket con IEPS.**~~ **Medido el 2026-12-16** con un ensayo en seco (abajo). Sigue sin verse uno
+   con descuento o a medias: ese día no hubo. Si lo que Kepler facturaría no es lo que la Suite revisó, el armador se niega.
 3. **El último día del mes.** En dos meses nunca se timbró en el mes siguiente: qué periodo debe llevar lo dice Contabilidad.
 4. **La respuesta del alta no se guarda ni se registra completa:** sólo `ok`, folio, póliza y UUID, como ya lo hace el cobro.
 
-**La pantalla de R4: maqueta (2026-12-14, fuera del repo).** La misma pestaña, con el botón de timbrar dentro del detalle y
+**El ensayo en seco de un día completo (2026-12-16, 00:34; venta del 15 en la 04).** Francisco abrió la ventana, cargó los 213 tickets y salió
+sin timbrar. La captura no trae ningún `DocNew`, y el día siguió sin global. Descifrada sin la contraseña y borrada. Contra eso, la Suite:
+
+| Qué | Resultado |
+|---|---|
+| Los tickets que ofrece Kepler y los que toma la Suite | los mismos 213, cada uno por el mismo importe |
+| La pregunta por los 213 (158,916 bytes) y la de la caja | idénticas, byte por byte, a las de la pantalla |
+| Subtotal, IEPS, IVA y total de los 623 renglones (400 con IEPS, 147 con IVA) | los cuatro iguales a los de la pantalla, al centavo |
+| Controles: un peso de más en un ticket; sin el último ticket | se niega; da otro total |
+
+La factura no suma lo mismo que los tickets: son unos pesos por redondeo, ya en la pantalla de Kepler. Lo que enseñó y no se sabía:
+**Kepler parte en tramas de 2,000,000 de bytes una respuesta más grande** (ésta fue de 3.1 MB, en dos). La Suite la junta: probado con las
+tramas tal como llegaron, y de todos modos pregunta de 50 en 50. Contestar por los 213 le tomó 10 segundos. ⛔ **NO MEDIDO:** cuánto tarda
+en timbrar un día completo; eso es del ensayo en la copia.
+
+**R3a, construida (CSU.GL.3.1, 2026-12-15; sin soltar).** El escritor: pregunta, arma, revisa y pide. Nace apagado y nadie lo
+llama: la tabla de pedidos es R3b, y el botón y su permiso, R4. En `factura-global.escritor.ts` y `factura-global.encabezado.ts` (folio,
+almacén, cliente y agente, leídos del ODS), con `ops/prod/kepler-cliente/factura-global.ts` para el ensayo.
+
+- **El orden:** ¿ya hay global de ese día? → ¿Kepler tiene tickets que la Suite no conoce? → ¿alguna caja sigue abierta? →
+  se arma → **se repite todo justo antes de pedirla**, y si algo cambió no se manda → se pide.
+- **Lo que contesta:** escrita · rechazada (con lo que dijo Kepler) · sin enviar · **en duda**. Sin respuesta no se da por
+  fallida: se busca en Kepler, y sólo es nuestra si lleva los mismos tickets. Si Kepler dice «no» y la global está, también es duda.
+- **El ensayo** (`--ensayar`) llega hasta tener la solicitud lista y se detiene. Para pedirla (`--dar-de-alta`) exige que el
+  servidor esté declarado como copia y que se escriban sucursal, día, cuántos tickets y cuánto suman.
+
+| Contra qué | Resultado |
+|---|---|
+| Un Kepler simulado aquí, con los tickets reales de la 04 del 14-dic | el ensayo suma lo mismo, y los mismos tickets, que las dos globales que timbró Kepler ese día |
+| Ese simulado: rechaza · timbra y no contesta · se le pide dos veces | rechazada · en duda · la segunda no sale |
+| La lectura de prod (sólo lectura): un día sin global, dos con global, uno con la caja abierta | arma el primero; niega los otros tres, con su motivo |
+| Romper el escritor a propósito, de una cosa a la vez | 24 de 24 los caza su prueba |
+| El día más grande (7,830 renglones), simulado | 7.7 s de ida y vuelta; antes de arreglar cómo se recibe, 43.5 s |
+
+**Dos cosas que R2 traía mal y se corrigieron aquí.** El armador sólo aceptaba tickets «nunca facturados», y Kepler también
+deja facturar los que tuvieron una factura cancelada o a medias: un día con uno de ésos no se habría podido pedir. Y el guion de
+los cobros (`alta-cobro-cfdi.ts`) dejó de empaquetar, porque a su lista de piezas le faltaban dos; ningún trabajo del CI lo ve.
+
+**R3b, construida (CSU.GL.3.2, 2026-12-15; sin soltar).** Los pedidos. Una persona pide la global de un día y queda guardada; el
+*worker* se la manda a Kepler y anota qué pasó. **Nace apagada y ninguna ruta la llama: el botón, su permiso y el reparto del permiso son
+de CSU.GL.4**, para que la llave nazca junto con lo que abre. Las reglas, en `factura-global.pedido.ts`; la tabla
+`finance.global_invoice_kepler_writes`, en la migración `20261215194457`.
+
+- **Quién la manda.** El worker y no la API: el día más grande ocupa cerca de 1 GB de memoria y detiene el proceso 1.2 s (medido en R3a).
+  Lo despierta el pedido, sin reloj.
+- **Una por sucursal y día.** Lo impide un índice único, no una pregunta previa: con doble clic, dos personas o dos workers sale una sola.
+- **Se revisa tres veces que sea lo que la persona vio:** al pedirla (cuántos tickets y cuánto suman), antes de mandarla (los mismos
+  tickets, cada uno por lo mismo) y en el escritor, contra el Kepler vivo. Si algo cambió, no se manda y dice qué.
+- **Los estados:**
+
+| Estado | Qué significa | Cómo sale |
+|---|---|---|
+| pendiente | pedida, sin mandar | se manda; si pasa una hora, caduca: no se timbra por sorpresa |
+| escribiendo | el worker la está pidiendo | con lo que contesta Kepler; si pasan 25 minutos, el proceso murió y queda en duda |
+| **en duda** | se mandó y no se sabe si quedó | ⛔ nunca se repite sola: se busca en Kepler. Si a los 15 minutos no está, una persona la descarta y dice por qué (R4 puso la espera: antes se podía descartar mientras Kepler la estaba timbrando) |
+| escrita | Kepler la tiene | si allá la cancelan, el día se puede volver a pedir |
+| rechazada · descartada · de baja | en Kepler no hay nada | se puede pedir otra |
+
+- **No se cruza con la conversión a factura no fiscal (U-D-12).** Las dos toman los tickets de contado del día: con tickets en la cola de
+  conversión no se pide la global, y con la global en proceso no se confirma una conversión.
+- **Para encenderla hacen falta tres cosas a la vez:** en el secreto `kepler-push` (lo leen la API y el worker),
+  `KEPLER_FACTURA_GLOBAL_ESCRITURA=encendida` y el usuario de Kepler de la Suite (`KEPLER_GLOBAL_*`; el de los cobros no sirve), y el
+  interruptor de la sucursal. Sólo la 04 tiene interruptor: apagado y con tope
+  de 1 al día. `DISABLE_FACTURA_GLOBAL=true` la apaga entera.
+
+| Contra qué | Resultado |
+|---|---|
+| De punta a punta aquí (el servicio y la pasada del worker, un Postgres real con el rol de la app y un Kepler simulado), con los tickets reales de la 04 del 14-dic | los mismos tickets y el mismo total que timbró Kepler ese día |
+| Ese simulado: rechaza · corta sin escribir · timbra y no contesta · cancelada en Kepler | rechazada · en duda · escrita, con aviso de comprobar el timbre · se vuelve a pedir |
+| Un Postgres real: doble clic, dos workers, apagada, tope, el día cambió, proceso muerto, otro tenant, borrar | 13 de 13 |
+| Romperla a propósito, de una cosa a la vez | 41 de 41 las caza su prueba |
+
+**Falta de R3:** el ensayo en la copia (CSU.GL.3.4). Comprimir lo que se manda (CSU.GL.3.3) queda en pausa: el mensaje viaja partido en
+tramas chicas, iguales a las que Kepler ya acepta con los cobros, así que sin comprimir sólo tarda más en la red. Se hace si el ensayo
+enseña que estorba. ⛔ **NO MEDIDO:** el día más grande dentro del
+worker de producción, que tiene 2 GB de tope y hace otras cosas a la vez. Se mide en ese ensayo, antes de pasar de la 04.
+
+**R4, construida (CSU.GL.4, 2026-12-15; sin soltar).** El botón de Contabilidad, su permiso y su reparto. **Nace apagado:** mientras
+ninguna sucursal esté encendida, la pestaña se ve como hoy. El piloto (D7) no empieza hasta el ensayo en la copia y el visto de Edgar.
+
+- **El permiso** es `FINANCE_CORTES_TIMBRAR_GLOBAL` («Timbrar la factura global»), sólo para el puesto `contabilidad` (D4). Ver los pedidos
+  sólo pide ver Cortes. Pedir, buscar y descartar piden la llave y alcance de escritura en la sucursal. Lo reparte la migración
+  `20261215220801`, que cuenta cuántas personas alcanzan la llave *y* la pantalla, y **se detiene si no hay ninguna**. Va a prod antes que el
+  código, y la gente tiene que volver a entrar. **Medido en prod el 2026-12-15** (sólo lectura): las 6 personas con ese puesto ya ven Cortes
+  y las 6 pueden escribir en todas las sucursales, así que la migración no se detiene y el botón les aparece a todas. **Sólo Contabilidad**
+  (Edgar, 2026-12-15, por medio de Francisco) **y dos cuentas por su nombre, `superoot` y `superuser`** (Francisco, 2026-12-16). El
+  acceso total de la plataforma por sí solo no basta: a las otras 8 personas que lo tienen la pantalla no les enseña el botón y el
+  servidor les contesta 403. Las tres rutas exigen la llave de la persona, y a esas dos cuentas se la da la misma migración en
+  `identity.user_permissions`, no el código. Medido el 2026-12-16: las dos pueden escribir en todas las sucursales.
+- **La ruta:** `finance/cortes-sucursales/factura-global/pedidos` (lista, pedir, `:id/buscar`, `:id/descartar`). La pantalla manda cuántos
+  tickets y cuánto suman, no cuáles: los saca otra vez el servidor, y si algo cambió no la pide y dice qué.
+- **El botón** vive al pie del panel del día (`factura-global-timbrar.component.ts`), con lo mismo que dice arriba. Pregunta antes, y el foco
+  cae en «Revisar otra vez». La pantalla vuelve a leer cada 4 segundos sólo mientras hay algo en curso.
+
+| Qué pasa | Qué ve la persona |
+|---|---|
+| Lista, en una sucursal encendida | «Timbrar global» |
+| La está haciendo Kepler | «Timbrando»; se puede cerrar. Si a los 2 minutos no se ha mandado, «Cancelar pedido» |
+| Quedó | folio, folio fiscal, póliza y quién la pidió, y «Abrir siguiente» |
+| No se sabe si quedó | «Por confirmar», primero en la lista: sólo «Buscar en Kepler»; sin ella a los 15 minutos, «Descartar pedido» con su porqué |
+| Kepler dijo que no | por qué, y se puede intentar otra vez |
+| Sin la llave · con el tope del día lleno · con más de dos días · sucursal apagada | sin botón, y dice quién o dónde se timbra |
+
+**La ficha de la pantalla (cambia lo de R1 en):** 1, primero va lo que está por confirmar · 2, sin sucursal encendida no aparece nada nuevo ·
+3, de la lista al botón, un clic; con la pregunta, dos · 4, al terminar ofrece la que sigue · 5, la timbra Contabilidad; los demás con Cortes
+sólo ven cómo va.
+
+| Contra qué | Resultado |
+|---|---|
+| El servidor, con un Postgres real y un Kepler simulado | 157 de 157 |
+| La pantalla: reglas y componente | 69 de 69 |
+| La pantalla armada y con respuestas simuladas, en escritorio, Fold 7 y celular, claro y oscuro | 354 de 354 |
+| La migración del permiso: subir, repetir, bajar, sin nadie que alcance, con un `false` puesto a mano | limpia; se detiene donde debe |
+| Romper las reglas a propósito, de una cosa a la vez | 56 de 56 las caza su prueba (34 de la pantalla, 22 del servidor) |
+
+⛔ **Sin probar:** con una persona de Contabilidad y con un Kepler de verdad (es CSU.GL.3.4 y el piloto).
+
+**Lo que falta de afuera para ensayar de verdad:** una copia del *servidor de aplicación* de Kepler (no sólo de su base), que no
+timbre ante el SAT, y un usuario de Kepler para la Suite (D6). Los da Sistemas. Kepler trae un parámetro de pruebas de
+timbrado (`K_TEST`, hoy en 0); no se ha probado qué hace.
+
+**De dónde salió la pantalla de R4: la maqueta (2026-12-14, fuera del repo).** La misma pestaña, con el botón de timbrar dentro del detalle y
 arriba de todo la global que quedó sin respuesta de Kepler. Los cuatro caminos que no son el feliz: falta un corte → no hay
 botón · un ticket se facturó mientras se revisaba → no se timbra y pide confirmar el nuevo total · Kepler no contestó → sólo
 deja buscarla, no pedirla otra vez · sucursal fuera del piloto → «Se hace en Kepler».

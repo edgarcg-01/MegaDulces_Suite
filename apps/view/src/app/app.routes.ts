@@ -611,7 +611,7 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.FINANCE_CORTES_VER)]
       },
       {
-        // [CSU.GL.1] Anexo TF §8i: la factura global de contado por sucursal y día. Sólo lee; mismo permiso que Cortes.
+        // [CSU.GL.1] Anexo TF §8i: la factura global de contado por sucursal y día. Se entra con el permiso de Cortes; timbrarla pide FINANCE_CORTES_TIMBRAR_GLOBAL (CSU.GL.4).
         path: 'cortes-sucursales/factura-global',
         loadComponent: () => import('./modules/finanzas/pages/finanzas-factura-global.component').then(m => m.FinanzasFacturaGlobalComponent),
         canActivate: [permissionGuard(Permission.FINANCE_CORTES_VER)]

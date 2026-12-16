@@ -2,25 +2,30 @@ import {
   warehouseName, type DiaFacturaGlobalDetalleDto, type DiaFacturaGlobalDto, type EstadoDiaFacturaGlobal, type GlobalKeplerDto, type TicketFacturaGlobalDto,
 } from '@megadulces/contracts';
 
+import { capturaDe, etapaDe, type Accion, type Etapa, type Pedidos } from './factura-global-pedidos.shared';
 import { dmy, money } from './finanzas-format';
 import { sumaImportes } from './tickets-sin-factura.shared';
 
-/** `[CSU.GL.1]` Lo que pinta la pestaña «Factura global» (anexo TF §8i), sin Angular: renglones, filtros, totales y textos. */
+/**
+ * `[CSU.GL.1]` Lo que pinta la pestaña «Factura global» (anexo TF §8i), sin Angular: renglones, filtros, totales y textos.
+ * `[CSU.GL.4]` Los pedidos que se hicieron desde aquí llegan aparte y cambian en qué lista va el día.
+ */
 
 export type Vista = 'pend' | 'hist';
-export type Filtro = '' | 'por_timbrar' | 'falta_corte' | 'cuadra' | 'de_mas' | 'de_menos' | 'revisar';
-export const FILTROS: Record<Vista, readonly Filtro[]> = { pend: ['por_timbrar', 'falta_corte'], hist: ['cuadra', 'de_mas', 'de_menos', 'revisar'] };
+export type Filtro = '' | 'por_timbrar' | 'falta_corte' | 'por_confirmar' | 'cuadra' | 'de_mas' | 'de_menos' | 'revisar';
+export const FILTROS: Record<Vista, readonly Filtro[]> = { pend: ['por_timbrar', 'falta_corte', 'por_confirmar'], hist: ['cuadra', 'de_mas', 'de_menos', 'revisar'] };
 export const ESTADOS: Record<EstadoDiaFacturaGlobal, string> = {
   por_timbrar: 'Lista para timbrar', falta_corte: 'Falta un corte', sin_venta: 'Nada que timbrar', cuadra: 'Cuadra', de_mas: 'De más', de_menos: 'De menos', difiere: 'Difiere',
 };
+export const ETAPAS: Record<Exclude<Etapa, null>, string> = { por_confirmar: 'Por confirmar', timbrando: 'Timbrando', recien: 'Recién timbrada' };
 const FILTRO_EN_PALABRAS: Record<Filtro, string> = {
-  '': '', por_timbrar: 'listas para timbrar', falta_corte: 'falta un corte', cuadra: 'cuadran', de_mas: 'con tickets de más', de_menos: 'con tickets de menos', revisar: 'otras por revisar',
+  '': '', por_timbrar: 'listas para timbrar', falta_corte: 'falta un corte', por_confirmar: 'por confirmar', cuadra: 'cuadran', de_mas: 'con tickets de más', de_menos: 'con tickets de menos', revisar: 'otras por revisar',
 };
 
 /** Un día de una sucursal, con lo que la tabla ordena. `total` es `null` si a la global le falta su cabecera. */
 export interface Renglon {
   id: string; sucursal: string; nombre: string; fecha: string; tickets: number; esperan: number; fuera: number; total: number | null; folios: string;
-  orden: number; capturada: string; dia: DiaFacturaGlobalDto;
+  orden: number; capturada: string; dia: DiaFacturaGlobalDto; etapa: Etapa;
 }
 
 export const idDe = (d: { sucursal: string; fecha: string }): string => `${d.sucursal}|${d.fecha}`;
@@ -32,32 +37,43 @@ const n = (x: number): string => x.toLocaleString('es-MX');
 /** Timbrada y sin nada de más ni de menos, pero que todavía no cuadra: la factura difiere o una caja no ha cerrado. */
 const porRevisar = (d: DiaFacturaGlobalDto): boolean => d.globales.length > 0 && (d.estado === 'difiere' || d.estado === 'falta_corte');
 
-function renglon(d: DiaFacturaGlobalDto): Renglon {
+const SIN_PEDIDOS: Pedidos = new Map();
+const PRIMERO: Record<string, number> = { por_confirmar: -2, timbrando: -1 };
+
+function renglon(d: DiaFacturaGlobalDto, pedidos: Pedidos, ahora: number): Renglon {
   const g = d.globales;
+  const p = pedidos.get(idDe(d));
+  const etapa = etapaDe(d, p, ahora);
+  const base = { id: idDe(d), sucursal: d.sucursal, nombre: warehouseName(d.sucursal), fecha: d.fecha, esperan: d.esperan.tickets, fuera: d.fuera.tickets, dia: d, etapa };
+  // Su factura no ha llegado: lo que se sabe es lo que Kepler contestó al hacerla.
+  if (p && etapa === 'recien') return { ...base, tickets: p.tickets, total: p.total, folios: p.folio ?? '', orden: 0, capturada: capturaDe(p) };
   return {
-    id: idDe(d), sucursal: d.sucursal, nombre: warehouseName(d.sucursal), fecha: d.fecha, esperan: d.esperan.tickets, fuera: d.fuera.tickets, dia: d,
+    ...base,
     tickets: g.length ? d.tomados.tickets : d.deben.tickets,
     total: g.length ? totalGlobales(g) : d.deben.importe,
     folios: g.map((x) => x.folio).join(', '),
-    // Por timbrar: primero lo que ya se puede. Timbradas: primero lo que sobra, luego lo que falta y lo demás por revisar.
-    orden: g.length ? -(d.de_mas.tickets * 1e6 + d.de_menos.tickets * 10 + (porRevisar(d) ? 1 : 0)) : d.estado === 'por_timbrar' ? 0 : 1,
+    // Por timbrar: primero lo que hay que confirmar, luego lo que ya se puede. Timbradas: lo que sobra, lo que falta y lo demás por revisar.
+    orden: g.length ? -(d.de_mas.tickets * 1e6 + d.de_menos.tickets * 10 + (porRevisar(d) || etapa ? 1 : 0)) : etapa ? PRIMERO[etapa] : d.estado === 'por_timbrar' ? 0 : 1,
     capturada: g.map((x) => `${x.capturada ?? ''} ${x.hora ?? ''}`).sort().at(-1)?.trim() ?? '',
   };
 }
 
 export const totalGlobales = (g: readonly GlobalKeplerDto[]): number | null => (g.some((x) => x.total === null) ? null : sumaImportes(g, (x) => x.total));
 
-/** Los días sin global con algo que entra: primero los que ya se pueden timbrar y, de ésos, el más viejo. */
-export const porTimbrar = (ds: readonly DiaFacturaGlobalDto[]): Renglon[] => ds
-  .filter((d) => d.globales.length === 0 && d.estado !== 'sin_venta').map(renglon)
+/** Los días sin global con algo que entra: lo que hay que confirmar, lo que se está timbrando, lo que ya se puede y, de eso, lo más viejo. */
+export const porTimbrar = (ds: readonly DiaFacturaGlobalDto[], pedidos: Pedidos = SIN_PEDIDOS, ahora = 0): Renglon[] => ds
+  .filter((d) => d.globales.length === 0).map((d) => renglon(d, pedidos, ahora))
+  .filter((r) => r.etapa !== 'recien' && (r.etapa !== null || r.dia.estado !== 'sin_venta'))
   .sort((a, b) => a.orden - b.orden || a.fecha.localeCompare(b.fecha) || a.nombre.localeCompare(b.nombre, 'es'));
 
-/** Los días con global, del más nuevo al más viejo. */
-export const timbradas = (ds: readonly DiaFacturaGlobalDto[]): Renglon[] => ds.filter((d) => d.globales.length > 0).map(renglon)
+/** Los días con global (o recién timbrados desde aquí), del más nuevo al más viejo. */
+export const timbradas = (ds: readonly DiaFacturaGlobalDto[], pedidos: Pedidos = SIN_PEDIDOS, ahora = 0): Renglon[] => ds
+  .map((d) => renglon(d, pedidos, ahora)).filter((r) => r.dia.globales.length > 0 || r.etapa === 'recien')
   .sort((a, b) => b.fecha.localeCompare(a.fecha) || a.nombre.localeCompare(b.nombre, 'es'));
 
 /** Los días en los que no hay nada que timbrar: todo su contado ya tiene factura. Se cuentan, para que la lista no los calle. */
-export const sinNada = (ds: readonly DiaFacturaGlobalDto[]): number => ds.filter((d) => d.estado === 'sin_venta').length;
+export const sinNada = (ds: readonly DiaFacturaGlobalDto[], pedidos: Pedidos = SIN_PEDIDOS, ahora = 0): number => ds
+  .filter((d) => d.estado === 'sin_venta' && !etapaDe(d, pedidos.get(idDe(d)), ahora)).length;
 
 /**
  * Las sucursales y días del periodo de los que no llegó ni un ticket. Casi nunca pasa (medido: 0 en 29 días de las 8), así
@@ -84,8 +100,9 @@ export function pasaFiltro(r: Renglon, f: Filtro): boolean {
   if (!f) return true;
   if (f === 'de_mas') return r.dia.de_mas.tickets > 0;
   if (f === 'de_menos') return r.dia.de_menos.tickets > 0;
-  if (f === 'revisar') return porRevisar(r.dia);
-  return r.dia.estado === f;
+  if (f === 'revisar') return porRevisar(r.dia) || r.etapa === 'por_confirmar';
+  if (f === 'por_confirmar') return r.etapa === f;
+  return !r.etapa && r.dia.estado === f;
 }
 
 /** El renglón de total. Una global que tomó tickets de dos días sale en dos renglones y su total se suma una vez. */
@@ -93,9 +110,11 @@ export function totales(rs: readonly Renglon[]): { tickets: number; esperan: num
   const globales = new Map<string, GlobalKeplerDto>();
   for (const r of rs) for (const g of r.dia.globales) globales.set(`${r.sucursal}|${g.folio}`, g);
   const suma = (de: (r: Renglon) => number): number => rs.reduce((x, r) => x + de(r), 0);
+  const llegadas = totalGlobales([...globales.values()]);
+  const recien = sumaImportes(rs.filter((r) => r.etapa === 'recien'), (r) => r.total);
   return {
     tickets: suma((r) => r.tickets), esperan: suma((r) => r.esperan), fuera: suma((r) => r.fuera),
-    total: globales.size ? totalGlobales([...globales.values()]) : sumaImportes(rs, (r) => r.total),
+    total: globales.size ? (llegadas === null ? null : pesos(llegadas + recien)) : sumaImportes(rs, (r) => r.total),
     de_mas: suma((r) => r.dia.de_mas.tickets), de_menos: suma((r) => r.dia.de_menos.tickets),
   };
 }
@@ -112,6 +131,9 @@ export function revision(d: DiaFacturaGlobalDto): { texto: string; tono: 'danger
   if (d.globales.some((g) => !g.uuid)) r.push({ texto: 'Sin XML', tono: 'secondary' });
   return r;
 }
+
+/** En qué va el renglón, en palabras, para el Excel. */
+export const estadoEnPalabras = (r: Renglon): string => (r.etapa ? ETAPAS[r.etapa] : ESTADOS[r.dia.estado]);
 
 /** Cuánto lleva esperando, contado desde el día siguiente a la venta (la global se timbra al día siguiente). */
 export function atraso(fecha: string, hoy: string): string {
@@ -194,8 +216,15 @@ const cajasAbiertas = (d: DiaFacturaGlobalDetalleDto): string => {
   return abiertas.length === 1 ? `la caja ${abiertas[0]}` : `las cajas ${enumera(abiertas.map(String), 10)}`;
 };
 
-/** Qué sigue: lo que hace la persona ahora. `null` = nada (cuadra, o lo dice el grupo que está mal). */
-export function queSigue(d: DiaFacturaGlobalDetalleDto): string | null {
+const ANTES_DE_KEPLER: Partial<Record<Exclude<Accion, null>, string>> = {
+  tarde: 'Esta venta ya no se puede timbrar desde aquí. ', tope: 'Esta sucursal ya llegó a las que se pueden timbrar hoy desde aquí. ',
+};
+
+/**
+ * Qué sigue: lo que hace la persona ahora. `null` = nada (cuadra, lo dice el grupo que está mal, o el botón está a la vista).
+ * `accion` es lo que ofrece el panel: sin sucursal encendida, se timbra en Kepler.
+ */
+export function queSigue(d: DiaFacturaGlobalDetalleDto, accion: Accion = 'kepler'): string | null {
   const dia = d.dia;
   if (!dia) return null;
   if (dia.globales.length) {
@@ -204,9 +233,11 @@ export function queSigue(d: DiaFacturaGlobalDetalleDto): string | null {
     if (dia.esperan.tickets) return `Falta cerrar ${cajasAbiertas(d)}: sus tickets no están en esta factura.`;
     return null;
   }
-  if (dia.estado === 'falta_corte') return `Falta cerrar ${cajasAbiertas(d)}. Después se timbra en Kepler.`;
-  if (dia.estado !== 'por_timbrar') return null;
+  if (accion === 'timbrando' || accion === 'por_confirmar' || accion === 'recien') return null;
+  if (dia.estado === 'falta_corte') return `Falta cerrar ${cajasAbiertas(d)}. Después se timbra${accion === 'kepler' ? ' en Kepler' : ''}.`;
+  if (dia.estado !== 'por_timbrar' || accion === 'timbrar' || accion === null) return null;
+  if (accion === 'contabilidad') return 'La timbra Contabilidad desde aquí.';
   const devueltos = d.tickets.filter((t) => t.fuera === 'devuelto').map((t) => t.documento);
-  return `Tímbrala en Kepler con los tickets del ${dmy(dia.fecha)}.${devueltos.length
+  return `${ANTES_DE_KEPLER[accion] ?? ''}Tímbrala en Kepler con los tickets del ${dmy(dia.fecha)}.${devueltos.length
     ? ` Deja en «N» ${enumera(devueltos)}: ${devueltos.length === 1 ? 'tuvo devolución y ya tiene' : 'tuvieron devolución y ya tienen'} factura.` : ''}`;
 }

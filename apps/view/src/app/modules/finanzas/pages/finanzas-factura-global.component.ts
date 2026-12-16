@@ -4,7 +4,8 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import type { Subscription } from 'rxjs';
+import { EMPTY, catchError, exhaustMap, timer, type Subscription } from 'rxjs';
+import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { TableModule } from 'primeng/table';
 import { SelectModule } from 'primeng/select';
@@ -13,8 +14,9 @@ import { TagModule } from 'primeng/tag';
 import { InputTextModule } from 'primeng/inputtext';
 import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
+import { ToastModule } from 'primeng/toast';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
-import type { DiaFacturaGlobalDetalleDto, DiaFacturaGlobalDto, FacturaGlobalDto, GlobalKeplerDto } from '@megadulces/contracts';
+import type { DiaFacturaGlobalDetalleDto, DiaFacturaGlobalDto, FacturaGlobalDto, GlobalKeplerDto, PedidoFacturaGlobalDto, PedidosFacturaGlobalDto } from '@megadulces/contracts';
 import { environment } from '../../../../environments/environment';
 import { Permission } from '../../../core/constants/permissions';
 import { PermissionsService } from '../../../core/services/permissions.service';
@@ -33,22 +35,28 @@ import { money, dmy } from './finanzas-format';
 import { SUCURSALES_POS } from './finanzas-facturas-contado.component';
 import { fechaDeIso, isoDeFecha, plural, sumaImportes } from './tickets-sin-factura.shared';
 import {
-  DIAS_MAXIMOS, ESTADOS, FILTROS, atraso, camposDelTicket, diaLargo, enumera, gruposDelDia, idDe, lectura, pasaFiltro, porTimbrar, queSigue, revision, sinNada,
-  sinVenta, ticketsDelGrupo, timbradas, totalGlobales, totales, universo, type Filtro, type Grupo, type Renglon, type RenglonTicket, type Vista,
+  DIAS_MAXIMOS, ETAPAS, FILTROS, atraso, camposDelTicket, diaLargo, enumera, estadoEnPalabras, gruposDelDia, idDe, lectura, pasaFiltro, porTimbrar, queSigue,
+  revision, sinNada, sinVenta, ticketsDelGrupo, timbradas, totalGlobales, totales, universo, type Filtro, type Grupo, type Renglon, type RenglonTicket, type Vista,
 } from './factura-global.shared';
+import { accionDe, capturaDe, enCurso, notaDelPedido, pedidaDesdeAqui, type Etapa } from './factura-global-pedidos.shared';
+import { FacturaGlobalTimbrarComponent } from '../components/factura-global-timbrar.component';
+
+/** Cada cuánto se pregunta cómo va lo pedido, mientras haya algo en curso. */
+const CADA_MS = 4000;
 
 /** La página en la que se estaba, si lo que se ve es lo mismo y todavía existe; si no, la primera. */
 const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave: string }; value: number }): number =>
   (antes && antes.source.clave === s.clave && antes.value < s.n ? antes.value : 0);
 
 /**
- * `[CSU.GL.1]` — **Factura global** (`/finanzas/cortes-sucursales/factura-global`), pestaña de Cortes y arqueos. Sólo lee.
+ * `[CSU.GL.1]` — **Factura global** (`/finanzas/cortes-sucursales/factura-global`), pestaña de Cortes y arqueos.
  *
  * Anexo TF §8i (D1–D7 firmadas por Edgar el 2026-12-14; la ficha de pantalla, ahí mismo). Contesta *¿qué global me falta
  * timbrar?*: primero los días sin global con sus cortes cerrados, y a un clic las timbradas, con lo que sobró o faltó.
  * Al abrir un día: cuánto debe entrar, qué sigue, y cada ticket con su motivo y sus documentos.
  *
- * ⛔ Aquí no hay botón de timbrar: la global se hace en Kepler hasta `[CSU.GL.4]`.
+ * `[CSU.GL.4]` En una sucursal encendida, Contabilidad la timbra desde el panel (`app-factura-global-timbrar`); en las demás se
+ * hace en Kepler y la pantalla lo dice. Aquí se leen los pedidos y, mientras haya uno en curso, se vuelven a leer solos.
  */
 @Component({
   selector: 'app-finanzas-factura-global',
@@ -56,8 +64,10 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, RouterLink, ButtonModule, TableModule, SelectModule, DatePickerModule, TagModule, InputTextModule, IconFieldModule, InputIconModule,
     SidePeekComponent, MetricStripComponent, LoadStateComponent, FreshnessPillComponent, PageTabsComponent, SegmentedComponent, CfdiVisorComponent,
-    ContextHelpComponent],
+    ContextHelpComponent, ToastModule, FacturaGlobalTimbrarComponent],
+  providers: [MessageService],
   template: `
+    <p-toast />
     <div class="surf-page in">
       <header class="surf-page-head">
         <div class="surf-page-head-text">
@@ -128,7 +138,8 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
                     <td role="cell" data-label="Sucursal"><span class="fg-strong">{{ r.nombre }}</span></td>
                     <td role="cell" data-label="Día de venta"><div class="fg-celda"><span class="num">{{ dmy(r.fecha) }}</span>@if (espera(r.fecha); as e) { <span class="fg-sub">{{ e }}</span> }</div></td>
                     <td role="cell" data-label="Estado"><div class="fg-celda">
-                      @if (r.dia.estado === 'por_timbrar') { <span class="fg-ico"><i class="pi pi-check" aria-hidden="true"></i> Lista</span> } @else { <span class="fg-ico"><i class="pi pi-clock" aria-hidden="true"></i> Falta un corte</span> }
+                      @if (r.etapa) { <span class="fg-ico"><i class="pi" [class.pi-question-circle]="r.etapa === 'por_confirmar'" [class.pi-sync]="r.etapa === 'timbrando'" aria-hidden="true"></i> {{ enEtapa(r.etapa) }}</span> }
+                      @else if (r.dia.estado === 'por_timbrar') { <span class="fg-ico"><i class="pi pi-check" aria-hidden="true"></i> Lista</span> } @else { <span class="fg-ico"><i class="pi pi-clock" aria-hidden="true"></i> Falta un corte</span> }
                       <span class="fg-sub">{{ r.dia.cortes.cerrados }} de {{ r.dia.cortes.total }} cortes cerrados</span></div></td>
                     <td role="cell" class="ta-r num" data-label="Deben entrar">{{ n(r.tickets) }}</td>
                     @if (hayEsperan()) { <td role="cell" class="ta-r num" data-label="Esperan su corte">{{ n(r.esperan) }}</td> }
@@ -163,8 +174,8 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
                     <td role="cell" class="num" data-label="Día de venta">{{ dmy(r.fecha) }}</td>
                     <td role="cell" class="ta-r num" data-label="Tickets">@if (r.tickets) { {{ n(r.tickets) }} } @else { <span class="muted">Sin dato</span> }</td>
                     <td role="cell" class="ta-r num" data-label="Total con impuestos">@if (r.total !== null) { <span class="fg-strong">{{ money(r.total) }}</span> } @else { <span class="muted">Sin dato</span> }</td>
-                    <td role="cell" class="fg-sep" data-label="Revisión"><div class="fg-tags">@if (r.dia.estado === 'cuadra') { <span>Cuadra</span> } @for (x of revision(r.dia); track x.texto) { <p-tag [value]="x.texto" [severity]="x.tono" /> }</div></td>
-                    <td role="cell" class="num" data-label="Timbrada">{{ cuando(r.dia.globales) }}</td>
+                    <td role="cell" class="fg-sep" data-label="Revisión"><div class="fg-tags">@if (r.etapa) { <p-tag [value]="enEtapa(r.etapa)" [severity]="r.etapa === 'por_confirmar' ? 'warn' : 'secondary'" /> } @if (r.dia.estado === 'cuadra') { <span>Cuadra</span> } @for (x of revision(r.dia); track x.texto) { <p-tag [value]="x.texto" [severity]="x.tono" /> }</div></td>
+                    <td role="cell" class="num" data-label="Timbrada">{{ timbradaEl(r) }}</td>
                   </tr>
                 </ng-template>
                 <ng-template #footer><tr class="fg-total">
@@ -202,6 +213,20 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
 
               @if (sigue(); as s) { <p class="fg-note" role="note"><i class="pi" [class.pi-clock]="dia.estado === 'falta_corte'" [class.pi-exclamation-triangle]="dia.estado === 'difiere'" [class.pi-arrow-right]="dia.estado === 'por_timbrar'" aria-hidden="true"></i><span>{{ s }}</span></p> }
 
+              @if (nota(); as s) { <p class="fg-note" role="status"><i class="pi" [class.pi-sync]="accion() === 'timbrando'" [class.pi-check]="accion() === 'recien'" [class.pi-exclamation-triangle]="accion() !== 'timbrando' && accion() !== 'recien'" aria-hidden="true"></i><span>{{ s }}</span></p> }
+              @if (pedidosErr() && dia.estado === 'por_timbrar') { <p class="fg-note" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i><span>No se pudo leer si se timbra desde aquí. <button type="button" class="fg-link" (click)="cargarPedidos()">Reintentar</button></span></p> }
+              @if (accion() === 'recien') { @if (pedido(); as p) {
+                <section class="fg-global" [attr.aria-label]="'Factura ' + p.folio">
+                  <dl>
+                    <dt>Factura</dt><dd class="fg-mono fg-strong">{{ p.folio }}</dd>
+                    <dt>Total con impuestos</dt><dd class="fg-mono">{{ p.total === null ? 'Sin dato' : money(p.total) }}</dd>
+                    <dt>Timbrada</dt><dd>{{ capturada(p) }}, desde aquí por {{ p.pidio ?? 'alguien' }}</dd>
+                    <dt>Folio fiscal</dt><dd class="fg-mono fg-uuid">@if (p.uuid) { {{ p.uuid }} } @else { <span class="muted">Sin dato</span> }</dd>
+                    @if (p.poliza) { <dt>Póliza de diario</dt><dd class="fg-mono">{{ p.poliza }}</dd> }
+                  </dl>
+                </section>
+              } }
+
               @for (g of dia.globales; track g.folio) {
                 <section class="fg-global" [attr.aria-label]="'Factura ' + g.folio">
                   <dl>
@@ -209,6 +234,7 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
                     @if (dia.globales.length > 1) { <dt>Total con impuestos</dt><dd class="fg-mono">{{ g.total === null ? 'Sin dato' : money(g.total) }}</dd> }
                     @if (dia.estado === 'difiere' && g.total_cfdi !== null) { <dt>Total en el XML</dt><dd class="fg-mono">{{ money(g.total_cfdi) }}</dd> }
                     <dt>Timbrada</dt><dd>{{ cuando([g]) }}{{ g.usuario ? ', usuario ' + g.usuario + ' de Kepler' : '' }}</dd>
+                    @if (pedidaPor(g.folio); as x) { <dt>Pedida desde aquí</dt><dd>{{ x }}</dd> }
                     <dt>Folio fiscal</dt><dd class="fg-mono fg-uuid">@if (g.uuid) { {{ g.uuid }} } @else { <span class="muted">Sin dato: su XML no ha llegado</span> }</dd>
                   </dl>
                   @if (g.uuid && puedeVerCfdi()) {
@@ -281,6 +307,10 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
                 <div><dt>Deben entrar</dt><dd>{{ n(dia.deben.tickets) }}</dd></div>
                 <div><dt>Con impuestos</dt><dd><strong>{{ money(dia.deben.importe) }}</strong></dd></div>
               </dl></div>
+
+              @if (conPie()) {
+                <app-factura-global-timbrar [dia]="dia" [pedido]="pedido() ?? null" [accion]="accion()" [ahora]="ahora()" [siguiente]="siguiente()" (cambio)="alCambiar($event)" (abrirSiguiente)="abrir(siguiente())" />
+              }
             </div>
           } }
         </app-load-state>
@@ -361,9 +391,14 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
   private readonly route = inject(ActivatedRoute, { optional: true });
   private readonly location = inject(Location, { optional: true });
   private readonly url = `${environment.apiUrl}/finance/cortes-sucursales/factura-global`;
-  readonly puedeVerCfdi = inject(PermissionsService).has$(Permission.FISCAL_CFDI_VER);
+  private readonly perms = inject(PermissionsService);
+  private readonly toast = inject(MessageService);
+  readonly puedeVerCfdi = this.perms.has$(Permission.FISCAL_CFDI_VER);
+  /** Sólo quien lleva la llave a su nombre o por su puesto (D4): el acceso total no basta. El servidor exige lo mismo. */
+  readonly puedeTimbrar = computed(() => this.perms.hasExplicit(Permission.FINANCE_CORTES_TIMBRAR_GLOBAL));
   private sub: Subscription | null = null;
   private subDet: Subscription | null = null;
+  private subPed: Subscription | null = null;
 
   readonly money = money;
   readonly dmy = dmy;
@@ -371,6 +406,8 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
   readonly lectura = lectura;
   readonly revision = revision;
   readonly enumera = enumera;
+  readonly enEtapa = (e: Exclude<Etapa, null>): string => ETAPAS[e];
+  readonly capturada = (p: PedidoFacturaGlobalDto): string => { const [f, h] = capturaDe(p).split(' '); return `${dmy(f)} ${h}`; };
   readonly hoy = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
   /** La global se timbra al día siguiente (D3): el último día que se puede escoger es ayer. */
   readonly ayer = (() => { const d = fechaDeIso(this.hoy) as Date; d.setDate(d.getDate() - 1); return d; })();
@@ -394,12 +431,25 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
   readonly err = signal<string | null>(null);
   readonly leidoEn = signal<Date | null>(null);
 
+  // ── Lo que se pidió desde aquí ────────────────────────────────────────────────────────────────────────────────
+  readonly pedidos = signal<PedidosFacturaGlobalDto | null>(null);
+  readonly pedidosErr = signal(false);
+  /** La hora a la que se leyeron: decide si un pedido lleva mucho en espera o si su factura ya debió llegar. */
+  readonly ahora = signal(Date.now());
+  private readonly porDia = computed(() => new Map((this.pedidos()?.pedidos ?? []).map((p) => [idDe(p), p])));
+  private readonly hayEnCurso = computed(() => (this.pedidos()?.pedidos ?? []).some(enCurso));
+  readonly vigila = effect((alLimpiar) => {
+    if (!this.hayEnCurso()) return;
+    const s = timer(CADA_MS, CADA_MS).pipe(exhaustMap(() => this.pedirPedidos().pipe(catchError(() => EMPTY)))).subscribe((p) => this.alLeerPedidos(p));
+    alLimpiar(() => s.unsubscribe());
+  });
+
   private readonly deLaSucursal = computed(() => {
     const s = this.suc();
     return (this.data()?.dias ?? []).filter((d) => !s || d.sucursal === s);
   });
-  private readonly pend = computed(() => porTimbrar(this.deLaSucursal()));
-  private readonly hist = computed(() => timbradas(this.deLaSucursal()));
+  private readonly pend = computed(() => porTimbrar(this.deLaSucursal(), this.porDia(), this.ahora()));
+  private readonly hist = computed(() => timbradas(this.deLaSucursal(), this.porDia(), this.ahora()));
   private readonly todas = computed(() => (this.vista() === 'pend' ? this.pend() : this.hist()));
   readonly visibles = computed<Renglon[]>(() => {
     const f = this.filtro();
@@ -428,7 +478,7 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
       { rotulo: 'De menos', valor: this.n(s.de_menos) },
     ];
   });
-  readonly nadaQueTimbrar = computed(() => sinNada(this.deLaSucursal()));
+  readonly nadaQueTimbrar = computed(() => sinNada(this.deLaSucursal(), this.porDia(), this.ahora()));
   readonly faltaVenta = computed(() => {
     const d = this.data();
     const s = this.suc();
@@ -473,7 +523,9 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
     if (this.vista() === 'pend') {
       const listas = pend.filter((r) => pasaFiltro(r, 'por_timbrar'));
       const esperan = pend.filter((r) => pasaFiltro(r, 'falta_corte'));
+      const dudas = pend.filter((r) => pasaFiltro(r, 'por_confirmar'));
       return [
+        ...(dudas.length ? [{ label: 'Por confirmar', value: dudas.length, format: 'number' as const, tone: 'warn' as const, drill: 'por_confirmar', drillLabel: ver('Por confirmar', dudas.length, 'sólo ésas'), sub: [...new Set(dudas.map((r) => r.nombre))].join(', ') }] : []),
         { label: 'Listas para timbrar', value: listas.length, format: 'number', drill: 'por_timbrar', drillLabel: ver('Listas para timbrar', listas.length, 'sólo ésas'), sub: `${money(sumaImportes(listas, (r) => r.total))} con impuestos` },
         { label: 'Falta un corte', value: esperan.length, format: 'number', drill: 'falta_corte', drillLabel: ver('Falta un corte', esperan.length, 'sólo ésas'), sub: [...new Set(esperan.map((r) => r.nombre))].join(', ') || 'ninguna' },
       ];
@@ -485,7 +537,7 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
       { label: 'Cuadran', value: cuadran, format: 'number', drill: 'cuadra', drillLabel: ver('Cuadran', cuadran, 'sólo ésas'), sub: `de ${plural(hist.length, 'timbrada', 'timbradas')}` },
       { label: 'Tickets de más', value: t.de_mas, format: 'number', tone: t.de_mas ? 'bad' : 'default', drill: 'de_mas', drillLabel: ver('Tickets de más', t.de_mas, 'las facturas que los tienen'), sub: `${money(sumaImportes(hist, (r) => r.dia.de_mas.importe))} con impuestos, facturados dos veces` },
       { label: 'Tickets de menos', value: t.de_menos, format: 'number', tone: t.de_menos ? 'bad' : 'default', drill: 'de_menos', drillLabel: ver('Tickets de menos', t.de_menos, 'las facturas que los tienen'), sub: `${money(sumaImportes(hist, (r) => r.dia.de_menos.importe))} con impuestos, sin factura` },
-      ...(otras ? [{ label: 'Otras por revisar', value: otras, format: 'number' as const, tone: 'warn' as const, drill: 'revisar', drillLabel: ver('Otras por revisar', otras, 'sólo ésas'), sub: 'no suman sus tickets o les falta un corte' }] : []),
+      ...(otras ? [{ label: 'Otras por revisar', value: otras, format: 'number' as const, tone: 'warn' as const, drill: 'revisar', drillLabel: ver('Otras por revisar', otras, 'sólo ésas'), sub: 'no suman sus tickets, les falta un corte o están por confirmar' }] : []),
     ];
   });
 
@@ -511,7 +563,19 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
     const t = d.globales.length ? totalGlobales(d.globales) : d.deben.importe;
     return t === null ? 'Sin dato' : money(t);
   });
-  readonly sigue = computed(() => { const d = this.det(); return d ? queSigue(d) : null; });
+  readonly pedido = computed(() => { const a = this.abre(); return a ? this.porDia().get(idDe(a)) : undefined; });
+  readonly accion = computed(() => {
+    const dia = this.det()?.dia;
+    return dia ? accionDe({ dia, pedido: this.pedido(), pedidos: this.pedidos(), permiso: this.puedeTimbrar(), ahora: this.ahora() }) : null;
+  });
+  readonly sigue = computed(() => { const d = this.det(); return d ? queSigue(d, this.accion()) : null; });
+  readonly nota = computed(() => notaDelPedido(this.pedido(), this.accion(), this.ahora()));
+  pedidaPor(folio: string): string | null { return pedidaDesdeAqui(this.pedido(), folio); }
+  readonly conPie = computed(() => this.puedeTimbrar() && ['timbrar', 'timbrando', 'por_confirmar', 'recien'].includes(this.accion() ?? ''));
+  /** La siguiente que se puede timbrar desde aquí, en el orden de la lista. */
+  readonly siguiente = computed<Renglon | null>(() => this.pend().find((r) => accionDe({
+    dia: r.dia, pedido: this.porDia().get(r.id), pedidos: this.pedidos(), permiso: this.puedeTimbrar(), ahora: this.ahora(),
+  }) === 'timbrar' && r.id !== (this.abre() ? idDe(this.abre() as { sucursal: string; fecha: string }) : '')) ?? null);
   readonly opcionesGrupo = computed<SegOption[]>(() => {
     const d = this.det();
     return d ? gruposDelDia(d).map((g) => ({ label: `${g.titulo} (${this.n(g.n)})`, value: g.grupo })) : [];
@@ -561,12 +625,39 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
     this.urlLista = true;
   }
 
-  cargar(): void {
+  private params(): Record<string, string> { const r = this.rango(); return r ? { from: r.from, to: r.to } : {}; }
+
+  private pedirPedidos() { return this.http.get<PedidosFacturaGlobalDto>(`${this.url}/pedidos`, { params: this.params() }); }
+  cargarPedidos(): void {
+    this.subPed?.unsubscribe();
+    this.pedidosErr.set(false);
+    this.subPed = this.pedirPedidos().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (p) => this.alLeerPedidos(p),
+      // Sin saberlo no se ofrece nada: ni el botón ni «tímbrala en Kepler».
+      error: () => { this.pedidos.set(null); this.pedidosErr.set(true); },
+    });
+  }
+  /** Guarda lo leído y avisa de lo que terminó desde la última vez. */
+  private alLeerPedidos(p: PedidosFacturaGlobalDto): void {
+    const antes = this.porDia();
+    this.ahora.set(Date.now());
+    this.pedidos.set(p);
+    const terminaron = p.pedidos.filter((x) => { const y = antes.get(idDe(x)); return !!y && y.id === x.id && enCurso(y) && !enCurso(x) && x.estado !== 'descartado'; });
+    for (const x of terminaron) {
+      const donde = `${SUCURSALES_POS.find((s) => s.codigo === x.sucursal)?.nombre ?? ''}, venta del ${dmy(x.fecha)}`;
+      if (x.estado === 'escrito') this.toast.add({ severity: 'success', summary: `Global ${x.folio} timbrada`, detail: donde, life: 9000 });
+      else this.toast.add({ severity: 'warn', summary: x.estado === 'en_duda' ? 'Global por confirmar' : 'No se timbró la global', detail: `${donde}. ${x.nota ?? ''}`, life: 12_000 });
+    }
+    if (terminaron.length) { this.cargarLista(); if (this.abre()) this.cargarDetalle(); }
+  }
+  alCambiar(c: { dia: boolean }): void { this.cargarPedidos(); if (c.dia) { this.cargarLista(); this.cargarDetalle(); } }
+
+  cargar(): void { this.cargarPedidos(); this.cargarLista(); }
+  private cargarLista(): void {
     this.sub?.unsubscribe();
     this.loading.set(true);
     this.err.set(null);
-    const r = this.rango();
-    this.sub = this.http.get<FacturaGlobalDto>(this.url, { params: r ? { from: r.from, to: r.to } : {} }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.sub = this.http.get<FacturaGlobalDto>(this.url, { params: this.params() }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => {
         this.data.set(d); this.leidoEn.set(new Date()); this.loading.set(false);
         // Una dirección con una sucursal que no es de quien la abre: se ignora, o la lista saldría vacía sin decir por qué.
@@ -593,6 +684,7 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
     if (p?.from === r.from && p.to === r.to) return;
     this.rango.set(r);
     this.data.set(null);
+    this.pedidos.set(null);
     this.cargar();
   }
 
@@ -632,6 +724,7 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
   /** Esc con algo escrito borra la búsqueda y deja el panel abierto. */
   limpiarTq(e: Event): void { if (!this.tq()) return; e.stopPropagation(); e.preventDefault(); this.tq.set(''); }
 
+  timbradaEl(r: Renglon): string { const p = r.etapa === 'recien' ? this.porDia().get(r.id) : undefined; return p ? this.capturada(p) : this.cuando(r.dia.globales); }
   cuando(gs: readonly GlobalKeplerDto[]): string {
     const g = [...gs].sort((a, b) => `${a.capturada} ${a.hora}`.localeCompare(`${b.capturada} ${b.hora}`)).at(-1);
     return g?.capturada ? `${dmy(g.capturada)}${g.hora ? ` ${g.hora}` : ''}` : 'Sin dato';
@@ -653,10 +746,10 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
         cols: [
           { header: 'Sucursal', get: (r: Renglon) => r.nombre },
           { header: 'Día de venta', get: (r: Renglon) => r.fecha, type: 'date' },
-          { header: 'Estado', get: (r: Renglon) => ESTADOS[r.dia.estado] },
+          { header: 'Estado', get: (r: Renglon) => estadoEnPalabras(r) },
           { header: 'Cortes cerrados', get: (r: Renglon) => `${r.dia.cortes.cerrados} de ${r.dia.cortes.total}` },
           { header: 'Factura', get: (r: Renglon) => r.folios },
-          { header: 'Total de la factura con impuestos', get: (r: Renglon) => (r.dia.globales.length ? r.total : null), type: 'money', total: sumaFacturas },
+          { header: 'Total de la factura con impuestos', get: (r: Renglon) => (r.folios ? r.total : null), type: 'money', total: sumaFacturas },
           { header: 'Vendido con impuestos', get: (r: Renglon) => r.dia.vendidos.importe, type: 'money', total: true },
           { header: 'Deben entrar (tickets)', get: (r: Renglon) => r.dia.deben.tickets, type: 'int', total: true },
           { header: 'Deben entrar con impuestos', get: (r: Renglon) => r.dia.deben.importe, type: 'money', total: true },
@@ -671,8 +764,8 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
           { header: 'De menos (tickets)', get: (r: Renglon) => r.dia.de_menos.tickets, type: 'int', total: true },
           { header: 'De menos con impuestos', get: (r: Renglon) => r.dia.de_menos.importe, type: 'money', total: true },
           { header: 'La factura difiere de sus tickets', get: (r: Renglon) => r.dia.difiere, type: 'money' },
-          { header: 'Timbrada', get: (r: Renglon) => (r.dia.globales.length ? this.cuando(r.dia.globales) : '') },
-          { header: 'Folio fiscal', get: (r: Renglon) => r.dia.globales.map((g) => g.uuid ?? 'Sin dato').join(', ') },
+          { header: 'Timbrada', get: (r: Renglon) => (r.folios ? this.timbradaEl(r) : '') },
+          { header: 'Folio fiscal', get: (r: Renglon) => (r.etapa === 'recien' ? this.porDia().get(r.id)?.uuid ?? 'Sin dato' : r.dia.globales.map((g) => g.uuid ?? 'Sin dato').join(', ')) },
         ],
       }]);
     } finally {

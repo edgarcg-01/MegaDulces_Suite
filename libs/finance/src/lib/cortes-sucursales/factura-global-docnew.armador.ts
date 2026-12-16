@@ -57,6 +57,8 @@ export interface EntradaConsultaTickets {
   sucursal: string;
   almacen: string;
   tickets: readonly TicketPedido[];
+  /** Cuántos tickets se preguntaron antes, cuando se piden por partes: la respuesta se junta como si fuera un solo turno. */
+  desde?: number;
 }
 
 export interface EntradaDocNewGlobal {
@@ -146,7 +148,7 @@ export function consultaDeTickets(e: EntradaConsultaTickets): KComando[] {
   const s = revisarTickets(e.sucursal, e.tickets);
   if (s) throw new Error(s);
   return [
-    ...e.tickets.flatMap((t, i) => [
+    ...e.tickets.map((t, n) => [t, n + (e.desde ?? 0)] as const).flatMap(([t, i]) => [
       comandoProcedimiento('k_docto', `dat${i}`, [
         { columna: 'k_sucursal', valor: e.sucursal },
         { columna: 'k_genero', valor: 'U' },
@@ -171,11 +173,11 @@ export function consultaDeCajas(sucursal: string, cajas: readonly CajaDelTicket[
 
 /** Las cajas que siguen abiertas según el servidor (`z4` = 1). Una que no contestó no se da por cerrada. */
 export function cajasAbiertas(respuesta: KNodo, cajas: readonly CajaDelTicket[]): { caja: string; estado: 'abierta' | 'sin_dato' }[] {
-  return cajas.flatMap((c, n) => {
+  return cajas.flatMap((c, n): { caja: string; estado: 'abierta' | 'sin_dato' }[] => {
     const r = hijo(respuesta, `cz${n}`);
     const z4 = atributo(r, 'z4')?.trim();
-    if (!r || z4 === undefined || z4 === '' || atributo(r, 'z3')?.trim() !== c.apertura) return [{ caja: c.caja, estado: 'sin_dato' as const }];
-    return z4 === '1' ? [{ caja: c.caja, estado: 'abierta' as const }] : [];
+    if (!r || z4 === undefined || z4 === '' || atributo(r, 'z3')?.trim() !== c.apertura) return [{ caja: c.caja, estado: 'sin_dato' }];
+    return z4 === '1' ? [{ caja: c.caja, estado: 'abierta' }] : [];
   });
 }
 
@@ -273,6 +275,24 @@ function ticketDeGlobal(e: EntradaDocNewGlobal, t: TicketPorFacturar, i: number)
 
 // ── el armador ───────────────────────────────────────────────────────────────────────────
 
+/** El día de venta más viejo que hoy se puede timbrar: el mismo mes y a lo más `DIAS_ATRAS_PERMITIDOS` antes. */
+export function primerDiaTimbrable(hoy: string): string {
+  const limite = new Date(Date.parse(`${hoy}T12:00:00Z`) - DIAS_ATRAS_PERMITIDOS * 86_400_000).toISOString().slice(0, 10);
+  const mes = `${hoy.slice(0, 7)}-01`;
+  return limite > mes ? limite : mes;
+}
+
+/** Por qué la venta de ese día ya no (o todavía no) se puede timbrar hoy; `null` si se puede. */
+export function motivoDeLaFecha(dia: string, hoy: string): string | null {
+  if (!FECHA.test(dia) || !FECHA.test(hoy)) return `fecha inválida («${dia}», hoy «${hoy}»)`;
+  const dias = diasEntre(dia, hoy);
+  if (dias < 0) return `el ${dia} todavía no llega`;
+  if (dias > DIAS_ATRAS_PERMITIDOS) return `ya pasaron ${dias} días de esa venta, y Kepler no deja fechar una factura más de ${DIAS_ATRAS_PERMITIDOS} atrás`;
+  // Ninguna de las 487 globales medidas (16-oct a 14-dic) se timbró en un mes distinto al de su venta.
+  if (dia.slice(0, 7) !== hoy.slice(0, 7)) return 'esa venta es de otro mes: se hace en Kepler, con su periodo';
+  return null;
+}
+
 export function armarDocNewGlobal(e: EntradaDocNewGlobal): ResultadoGlobal {
   try {
     return { ok: true, valor: armar(e) };
@@ -291,12 +311,8 @@ function armar(e: EntradaDocNewGlobal): GlobalArmada {
   }
   if (!/^UD0601-\d{7}$/.test(e.folioSiguiente)) negar(`folio siguiente inválido «${e.folioSiguiente}»`);
   const hoy = e.sesion.fechaServidor;
-  if (!FECHA.test(e.dia) || !FECHA.test(hoy)) negar(`fecha inválida («${e.dia}», hoy «${hoy}»)`);
-  const dias = diasEntre(e.dia, hoy);
-  if (dias < 0) negar(`el ${e.dia} todavía no llega`);
-  if (dias > DIAS_ATRAS_PERMITIDOS) negar(`el ${e.dia} tiene ${dias} días: Kepler no deja fechar un CFDI más de ${DIAS_ATRAS_PERMITIDOS} atrás`);
-  // Ninguna de las 487 globales medidas (16-oct a 14-dic) se timbró en un mes distinto al de su venta.
-  if (e.dia.slice(0, 7) !== hoy.slice(0, 7)) negar(`la venta del ${e.dia} se timbraría en otro mes: no está medido qué periodo debe llevar`);
+  const fecha = motivoDeLaFecha(e.dia, hoy);
+  if (fecha) negar(fecha);
   const regimen = (e.regimenes[REGIMEN_PUBLICO] ?? '').trim();
   if (!regimen) negar(`el régimen ${REGIMEN_PUBLICO} no está en el catálogo de Kepler`);
 

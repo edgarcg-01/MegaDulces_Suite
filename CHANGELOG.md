@@ -33,6 +33,12 @@
 - La alerta sale después de **5 días hábiles**, igual que en Bancos (antes, 3 días corridos): marca menos cortes, y los que marca sí están atrasados.
 - Internal: el plazo vive en `@megadulces/contracts` (`PLAZO_DE_CAPTURA`, `diasHabiles`) y lo leen Bancos y Cortes. `plazo_cobro_dias` conserva su nombre y ahora son días hábiles. Sin migración ni permiso nuevo.
 
+### Added — Finanzas › Cortes y arqueos › Factura global: Contabilidad la puede timbrar desde aquí, sucursal por sucursal (CSU.GL.3 y CSU.GL.4 · 2026-12-15 · en código, sin soltar y apagado)
+- En una sucursal encendida, el panel del día tiene «Timbrar global»: pregunta antes, Kepler hace la factura con los tickets que deben entrar, y la pantalla enseña folio, folio fiscal y póliza. Sin ninguna encendida, la pestaña se ve como hoy.
+- Si no se sabe si Kepler la hizo, queda «Por confirmar»: se busca en Kepler y no se puede pedir otra hasta saberlo. Nunca se repite sola.
+- Permiso nuevo, «Timbrar la factura global», para Contabilidad y las cuentas `superoot` y `superuser`. El acceso total por sí solo no basta.
+- Internal: migraciones `20261215194457` (pedidos e interruptor por sucursal) y `20261215220801` (reparto del permiso), las dos antes que el código. La manda el worker; se enciende con el secreto, el usuario de Kepler y el interruptor de la sucursal a la vez.
+
 ### Added — Finanzas › Cortes y arqueos › Factura global: qué día falta timbrar y si Kepler tomó lo que debía (CSU.GL.1 · 2026-12-15 · en código, sin soltar)
 - Pestaña nueva, sólo lectura: por sucursal y día de venta, cuántos tickets de contado deben entrar en la global, cuáles esperan su corte y cuáles ya tienen factura, con su total con impuestos. La global se sigue haciendo en Kepler: aquí no hay botón de timbrar.
 - En las ya timbradas dice qué llevan de más (tickets facturados dos veces), de menos, y si la factura no suma lo que llevan sus tickets. Cada cifra abre sus tickets con su motivo, su factura y su devolución.

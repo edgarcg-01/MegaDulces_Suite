@@ -69,14 +69,24 @@ export class FacturaGlobalService {
     return { alcance, periodo, dias };
   }
 
-  async dia(q: { sucursal?: string; fecha?: string }): Promise<DiaFacturaGlobalDetalleDto> {
-    const tenantId = this.tenantCtx.requireTenantId();
-    const s = String(q.sucursal ?? '').trim();
-    const fecha = String(q.fecha ?? '').trim();
-    if (!SUCURSALES.includes(s)) throw new BadRequestException('Esa sucursal no tiene caja de contado.');
+  async sucursalesVisibles(): Promise<string[]> {
+    return this.visibles(await this.cortes.alcance());
+  }
+
+  /** La sucursal y el día que se piden: que existan, que el día haya terminado y que estén en el alcance de quien pregunta. */
+  async diaPermitido(suc: string | undefined, dia: string | undefined): Promise<{ sucursal: string; fecha: string }> {
+    const sucursal = String(suc ?? '').trim();
+    const fecha = String(dia ?? '').trim();
+    if (!SUCURSALES.includes(sucursal)) throw new BadRequestException('Esa sucursal no tiene caja de contado.');
     if (!fechaReal(fecha)) throw new BadRequestException('La fecha no es válida (AAAA-MM-DD).');
     this.yaTermino(fecha);
-    if (!this.visibles(await this.cortes.alcance()).includes(s)) throw new ForbiddenException('Esa sucursal no está en tu alcance.');
+    if (!(await this.sucursalesVisibles()).includes(sucursal)) throw new ForbiddenException('Esa sucursal no está en tu alcance.');
+    return { sucursal, fecha };
+  }
+
+  async dia(q: { sucursal?: string; fecha?: string }): Promise<DiaFacturaGlobalDetalleDto> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    const { sucursal: s, fecha } = await this.diaPermitido(q.sucursal, q.fecha);
     return this.tk.run(tenantId, async (trx) => {
       const tickets = (await trx.raw(SQL_TICKETS_FACTURA_GLOBAL, parametrosFacturaGlobal([s], fecha, fecha) as never)).rows as HechosTicketFacturaGlobal[];
       const globales = (await trx.raw(SQL_GLOBALES, parametrosGlobales([s], fecha, fecha) as never)).rows as GlobalCruda[];

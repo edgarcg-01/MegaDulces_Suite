@@ -8,5 +8,6 @@ import { FacturaGlobalService } from './factura-global.service';
   imports: [FinanceCortesSucursalesModule],
   controllers: [FacturaGlobalController],
   providers: [FacturaGlobalService],
+  exports: [FacturaGlobalService],
 })
 export class FinanceFacturaGlobalModule {}

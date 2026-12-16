@@ -56,7 +56,11 @@ export const CODIGO_RESET = 9;
 
 class Lector {
   private p = 0;
-  constructor(private readonly b: Uint8Array) {}
+  /** Los mismos bytes: `toString` lee la cadena entera de una vez. Letra por letra, la respuesta de un día grande tardaba segundos. */
+  private readonly letras: Buffer;
+  constructor(private readonly b: Uint8Array) {
+    this.letras = Buffer.from(b.buffer, b.byteOffset, b.byteLength);
+  }
   get fin(): boolean {
     return this.p >= this.b.length;
   }
@@ -71,8 +75,7 @@ class Lector {
     if (n > 1_000_000 || this.p + 2 * n > this.b.length) {
       throw new Error(`mensaje Kepler: cadena de ${n} caracteres en ${this.p - 4} no cabe en el mensaje`);
     }
-    let s = '';
-    for (let i = 0; i < n; i++) s += String.fromCharCode(this.b[this.p + 2 * i] | (this.b[this.p + 2 * i + 1] << 8));
+    const s = this.letras.toString('utf16le', this.p, this.p + 2 * n);
     this.p += 2 * n;
     return s;
   }
@@ -148,12 +151,7 @@ class Escritor {
   }
   cadena(s: string): void {
     this.u32(s.length);
-    const a = new Uint8Array(2 * s.length);
-    for (let i = 0; i < s.length; i++) {
-      const c = s.charCodeAt(i);
-      a[2 * i] = c & 0xff;
-      a[2 * i + 1] = c >> 8;
-    }
+    const a = Buffer.from(s, 'utf16le');
     this.partes.push(a);
     this.largo += a.length;
   }
