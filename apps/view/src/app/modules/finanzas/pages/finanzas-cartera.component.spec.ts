@@ -667,7 +667,7 @@ describe('FinanzasCarteraComponent — [CXC.41]', () => {
       const registrarContacto = vi.fn(() => of({ id: 'k1', canal: 'whatsapp' as const, contacted_at: new Date().toISOString() }));
       configurar();
       TestBed.overrideProvider(CarteraService, { useValue: {
-        cartera, detalle, createPromise, registrarContacto, tendencia: () => of([]), resolvePromise: () => of({}), enlaceDeposito, telefonos,
+        ajusteHabilitado, cerrarRestos, cartera, detalle, createPromise, registrarContacto, tendencia: () => of([]), resolvePromise: () => of({}), enlaceDeposito, telefonos,
         cambiarTelefonoCliente: opts.cambiarTelefonoCliente ?? vi.fn(), cambiarTelefonoVendedor: opts.cambiarTelefonoVendedor ?? vi.fn(),
       } });
       if (opts.admin === false) TestBed.overrideProvider(PermissionsService, { useValue: { isAdmin: () => false } });
