@@ -680,6 +680,14 @@ movimiento cambiaron.
   kardex dice existencia previa 0: **después de un reinicio, `c4 + c8 − c9` no es la existencia** (§3b.4 ya sospechaba de
   «los cortes de periodo de `kdil`»). Qué es el periodo, cuándo se reinicia y a dónde va lo anterior: **NO MEDIDO**. Por
   qué la `0010482` ya estaba contada: **NO MEDIDO**.
+- **2026-12-16, el periodo NO es el mes** (`kdik.c5` contra la suma de las entradas `E` del kardex del ODS, tramo por
+  tramo desde la más reciente; control negativo con `c5 + 1`: ningún producto cuadra). En la 01 y la 08, todos los
+  productos con entradas antes y durante diciembre cuadran con **todo** su kardex (que arranca el 27-jun y el 18-sep,
+  con una carga de apertura): ningún reinicio en seis y tres meses. En la 00 y la 03 los acumulados arrancan producto por
+  producto, la mayoría en octubre con la entrada anterior en agosto o septiembre: encaja con **un corte por sucursal**
+  después del cual cada producto vuelve a contar desde su primera entrada. Dónde guarda Kepler la fecha del corte:
+  **NO MEDIDO**. Costo del freno conservador del escritor («último movimiento en otro mes»): en la 01 habría dejado a
+  mano entre el 37 % y el 50 % de los vales de octubre a diciembre.
 - ⇒ **El escritor de la orden de entrada (`[PQ.112.6]`) todavía no puede tocar `kdil`/`kdik`.** El costo se reproduce
   (142 de 142) y los acumulados en 126 de 142; el resto depende de la regla del reinicio. Con D37 firmada («donde no
   sepamos reproducir el costo, la entrada lo declara»), lo que falta es esa regla, no la del costo.
