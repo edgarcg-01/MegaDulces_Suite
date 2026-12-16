@@ -20,7 +20,8 @@ import type {
   AhorradorHttp,
   PadronDeAhorradoresHttp, ResultadoDeReversoHttp, ReversoDeSemanaHttp,
   PadronDelFondoHttp, ContrasteDeSemanaHttp, ResultadoDelPadronHttp, EstadoDeSocioHttp,
-  LibroDeCajaDeAhorroHttp, LibroDelAhorradorHttp } from '@megadulces/contracts';
+  LibroDeCajaDeAhorroHttp, LibroDelAhorradorHttp,
+  BandejaDeEnviosHttp, ResultadoDeEnvioHttp } from '@megadulces/contracts';
 import { CajaDeAhorroService, type BandejaDeSemanas, type ResultadoDeSemana, type SemanaDeAhorro } from './caja-de-ahorro.service';
 
 /** Lo mínimo que hace falta del usuario: su uuid. Lo demás no se mira. */
@@ -109,6 +110,43 @@ export class CajaDeAhorroController {
   })
   autorizarReversa(@Param('sabado') sabado: string, @Req() req: PeticionConUsuario): Promise<ResultadoDeReversoHttp> {
     return this.svc.autorizarReversaDeSemana(sabado, this.usuario(req));
+  }
+
+  // `[CAH.1.1b]` R1 · EL ENVÍO SEMANAL AL FONDO. La Suite propone la salida del banco y una persona
+  // la confirma (D2): nunca se une sola. Deshacerla sigue el mismo carril de pedir y firmar.
+
+  @Get('envios')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_VER)
+  @ApiOperation({
+    summary: '[CAH.1.1b] Las semanas registradas y su envío al fondo: el registrado, la salida propuesta del banco ' +
+      '(importe exacto del ahorro, días después del pago) o «sin envío». Dice hasta qué día llega el estado de cuenta. NO escribe.',
+  })
+  verEnvios(): Promise<BandejaDeEnviosHttp> {
+    return this.svc.verEnvios();
+  }
+
+  @Post('semana/:sabado/envio')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_ASENTAR)
+  @ApiOperation({
+    summary: '[CAH.1.1b] Registra el envío de la semana contra la salida del banco elegida: el fondo deja de deber lo ' +
+      'enviado. Una salida paga UNA semana; repetirlo con el mismo movimiento no duplica.',
+  })
+  registrarEnvio(@Param('sabado') sabado: string, @Body() body: { movimiento?: string }, @Req() req: PeticionConUsuario): Promise<ResultadoDeEnvioHttp> {
+    return this.svc.registrarEnvio(sabado, body?.movimiento ?? '', this.usuario(req));
+  }
+
+  @Post('semana/:sabado/envio/reversa')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_REVERTIR)
+  @ApiOperation({ summary: '[CAH.1.1b] PIDE deshacer el envío de la semana. Exige motivo y NO revierte nada: espera la firma de otra persona.' })
+  pedirReversaDeEnvio(@Param('sabado') sabado: string, @Body() body: { motivo?: string }, @Req() req: PeticionConUsuario): Promise<{ semana: string; pedida: boolean }> {
+    return this.svc.pedirReversaDeEnvio(sabado, body?.motivo ?? '', this.usuario(req));
+  }
+
+  @Post('semana/:sabado/envio/reversa/autorizar')
+  @RequirePermissions(Permission.HR_CAJA_AHORRO_AUTORIZAR_REVERSA)
+  @ApiOperation({ summary: '[CAH.1.1b] FIRMA la reversa pedida del envío. La base rechaza que firme quien pidió.' })
+  autorizarReversaDeEnvio(@Param('sabado') sabado: string, @Req() req: PeticionConUsuario): Promise<{ semana: string; autorizada: boolean }> {
+    return this.svc.autorizarReversaDeEnvio(sabado, this.usuario(req));
   }
 
 
@@ -200,7 +238,7 @@ export class CajaDeAhorroController {
   @ApiOperation({
     summary: '[CAH.2.4] El libro de la caja de ahorro: lo REGISTRADO de cada socio, el fondo y los tres controles ' +
       '(cuentas contra asientos, suma cero, registrado contra el recibo). NO escribe. ⛔ No es su saldo en el fondo: ' +
-      'el libro todavía no ve la entrega, el rendimiento, el otorgamiento del préstamo ni el envío al banco.',
+      'el libro todavía no ve la entrega, el rendimiento ni el otorgamiento del préstamo. Desde [CAH.1.1b] sí ve el envío al banco.',
   })
   verLibro(): Promise<LibroDeCajaDeAhorroHttp> {
     return this.svc.verLibro();

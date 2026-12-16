@@ -438,8 +438,13 @@ export interface LibroDeCajaDeAhorroHttp {
     readonly sumaCero: ControlDelLibroHttp;
     readonly reciboContraLibro: ControlDelLibroHttp;
   };
-  /** El envío semanal al banco todavía no se registra (`[CAH.1.1b]`). */
-  readonly envioAlBancoRegistrado: false;
+  /**
+   * `[CAH.1.1b]` Si hay al menos un envío al fondo registrado. `false` = no hay ninguno, y lo
+   * enviado al banco se dice «Sin dato», no «$0.00».
+   */
+  readonly envioAlBancoRegistrado: boolean;
+  /** `[CAH.1.1b]` Lo que los envíos vivos sacaron por el banco hacia el fondo, en centavos. */
+  readonly enviadoAlFondoMinor: string;
   /** El adeudo del préstamo todavía no se mide (`[CAH.1.4]`). */
   readonly adeudoDePrestamoMedido: false;
 }
@@ -479,6 +484,80 @@ export interface LibroDelAhorradorHttp {
   /** Del más viejo al más nuevo: así el acumulado se lee hacia abajo. */
   readonly movimientos: readonly MovimientoEnElLibroHttp[];
   readonly adeudoDePrestamoMedido: false;
+}
+
+// ── `[CAH.1.1b]` El envío semanal al fondo ─────────────────────────────────────────────────
+
+/** Qué pasa con el envío de una semana. */
+export type EstadoDelEnvioHttp = 'registrado' | 'propuesto' | 'varios_candidatos' | 'sin_envio' | 'nada_que_enviar';
+
+/** Una salida del estado de cuenta que puede ser el envío de una semana. */
+export interface SalidaCandidataHttp {
+  readonly movimientoId: string;
+  readonly fecha: string;
+  /** El concepto tal como lo trae el estado de cuenta (desde noviembre, «PAGO CHEQUE EFECTIVO»). */
+  readonly concepto: string;
+  readonly cuentaBanco: string;
+  readonly centavos: string;
+}
+
+export interface EnvioDeLaSemanaHttp {
+  readonly semana: string;
+  /** El día de pago del recibo. */
+  readonly pagadoEl: string | null;
+  /** El ahorro (056) registrado de la semana: lo que tiene que salir al fondo, en centavos. */
+  readonly ahorroMinor: string;
+  /**
+   * Lo abonado al préstamo (057) registrado. ⚠️ No se busca en el banco: a quién se le debe es la
+   * D1, abierta. Se dice «sin envío conocido», nunca diferencia.
+   */
+  readonly prestamoMinor: string;
+  readonly estado: EstadoDelEnvioHttp;
+  readonly candidatos: readonly SalidaCandidataHttp[];
+  /** El envío registrado, si ya lo tiene. */
+  readonly envio: {
+    readonly entryId: string;
+    readonly movimientoId: string;
+    readonly centavos: string;
+    readonly fecha: string | null;
+    readonly concepto: string | null;
+    readonly cuentaBanco: string | null;
+    /** Si se pidió deshacerlo y espera la firma de otra persona. */
+    readonly reversaPedida: boolean;
+  } | null;
+}
+
+export interface BandejaDeEnviosHttp {
+  readonly semanas: readonly EnvioDeLaSemanaHttp[];
+  /** Hasta qué día llega el estado de cuenta cargado: sin él, «sin envío» puede ser «no ha llegado». */
+  readonly estadoDeCuentaHasta: string | null;
+  /** Cuántos días después del pago se buscan salidas para proponer. */
+  readonly diasDeVentana: number;
+}
+
+export interface ResultadoDeEnvioHttp {
+  readonly semana: string;
+  readonly entryId: string;
+  /** `false` = ya estaba registrado con ese mismo movimiento: repetir no duplica. */
+  readonly nuevo: boolean;
+}
+
+/** Por qué no se pudo registrar un envío. La pantalla lo dice con estas palabras. */
+export type MotivoDeRechazoDelEnvioHttp =
+  | 'semana_sin_ahorro_registrado' | 'semana_ya_enviada' | 'movimiento_no_es_salida'
+  | 'importe_distinto' | 'antes_del_pago' | 'movimiento_ya_usado' | 'movimiento_no_existe';
+
+/** El motivo del rechazo, en palabras de Tesorería. */
+export function motivoDelEnvioEnPalabras(m: MotivoDeRechazoDelEnvioHttp): string {
+  switch (m) {
+    case 'semana_sin_ahorro_registrado': return 'La semana no tiene ahorro registrado: primero regístrala.';
+    case 'semana_ya_enviada': return 'La semana ya tiene su envío con otro movimiento del banco. Para cambiarlo, deshaz el envío.';
+    case 'movimiento_no_es_salida': return 'Ese movimiento no es una salida del banco.';
+    case 'importe_distinto': return 'El importe del movimiento no es el ahorro de la semana.';
+    case 'antes_del_pago': return 'El movimiento es anterior al pago de la semana.';
+    case 'movimiento_ya_usado': return 'Ese movimiento ya es el envío de otra semana.';
+    default: return 'No se encontró ese movimiento en el estado de cuenta.';
+  }
 }
 
 /** El estado de un socio, en palabras de quien lo opera. ⛔ Sin códigos internos. */

@@ -55,8 +55,11 @@ import {
   type ContrasteDelRecibo, type Resultado,
   // `[CAH.2.4]` los tres controles del libro, puros.
   cuadrarLibro, type PersonaDelLibro,
+  // `[CAH.1.1b]` R1 · unir la semana con la salida del banco que la mandó al fondo, puro.
+  proponerEnvios, motivoParaNoRegistrarEnvio, DIAS_DE_VENTANA_DEL_ENVIO,
+  type SemanaParaEnviar, type SalidaDelBanco,
 } from '@megadulces/hr';
-import { semanaDeCajaDeAhorro, traducirErrorDelLibro, type Contexto } from '@megadulces/finance';
+import { semanaDeCajaDeAhorro, envioAlFondoDeCajaAhorro, traducirErrorDelLibro, type Contexto } from '@megadulces/finance';
 // ⭐ Los tipos del contrato son los MISMOS que lee la pantalla. Si la derivación de `hr` cambia de
 // forma, esto no compila: el amarre lo hace el compilador, no una prueba.
 import type {
@@ -66,11 +69,12 @@ import type {
   SocioHttp, PadronDelFondoHttp, ContrasteHttp, ContrasteDeSemanaHttp, ResultadoDelPadronHttp,
   EstadoDeSocioHttp, PorInscribirHttp,
   LibroDeCajaDeAhorroHttp, LibroDelAhorradorHttp, MovimientoEnElLibroHttp,
+  BandejaDeEnviosHttp, EnvioDeLaSemanaHttp, SalidaCandidataHttp, ResultadoDeEnvioHttp, MotivoDeRechazoDelEnvioHttp,
 } from '@megadulces/contracts';
 // CUENTA arma las dos cuentas del ahorrador en el libro. Se usa en el ALTA, no al asentar:
 // una cuenta del libro es inmutable. Desde `[CAH.1.2b]` asentar ya no llega a abrirla para quien no
 // esté inscrito: la semana frena antes de escribir.
-import { CUENTA } from '@megadulces/contracts';
+import { CUENTA, motivoDelEnvioEnPalabras } from '@megadulces/contracts';
 
 /**
  * Cuánto vive una solicitud de reversa antes de vencer. Es el mismo plazo que el resto del libro
@@ -482,11 +486,20 @@ export class CajaDeAhorroService {
     }
     const quien = this.quienPide(usuario);
     return this.enTenant(tenantId, async (trx) => {
-      const plan = planDeReverso(await this.paraPlan(trx, semana));
+      const paraElPlan = await this.paraPlan(trx, semana);
+      const plan = planDeReverso(paraElPlan.asientos);
       if (plan.estado === 'sin_asentar') {
         throw new UnprocessableEntityException({
           codigo: 'semana_sin_asentar',
           mensaje: `La semana del ${semana} no está registrada en el libro: no hay nada que deshacer.`,
+        });
+      }
+      // `[CAH.1.1b]` ⛔ Con su envío vivo, deshacer la semana dejaría en el libro un envío de dinero
+      // que ya no se retuvo: el fondo quedaría debiéndole a la empresa. Primero se deshace el envío.
+      if (paraElPlan.conEnvio) {
+        throw new UnprocessableEntityException({
+          codigo: 'semana_con_envio',
+          mensaje: `La semana del ${semana} ya tiene su envío al fondo registrado. Primero deshaz el envío.`,
         });
       }
       let pedidas = 0;
@@ -559,10 +572,14 @@ export class CajaDeAhorroService {
   }
 
   /** Los asientos de la semana, en la forma que el C1 puro espera. */
-  private async paraPlan(trx: Knex.Transaction, semana: string): Promise<AsientoDeLaSemana[]> {
+  private async paraPlan(trx: Knex.Transaction, semana: string): Promise<{ asientos: AsientoDeLaSemana[]; conEnvio: boolean }> {
     const v = await this.armarReverso(trx, semana);
     const { rows } = await trx.raw(
-      `SELECT e.id, coalesce(muertas.n, 0)::int AS n
+      `SELECT e.id, coalesce(muertas.n, 0)::int AS n,
+              -- [CAH.1.1b] si la semana tiene su envío al fondo vivo: deshacerla por debajo no se deja.
+              EXISTS (SELECT 1 FROM cashbook.entries v
+                       WHERE v.event_kind = 'envio_fondo_ahorro' AND v.event_ref = ? AND v.reverses_entry_id IS NULL
+                         AND NOT EXISTS (SELECT 1 FROM cashbook.entries r WHERE r.reverses_entry_id = v.id)) AS con_envio
          FROM cashbook.entries e
          LEFT JOIN LATERAL (
               SELECT count(*) AS n FROM cashbook.requests q
@@ -572,16 +589,17 @@ export class CajaDeAhorroService {
          ) muertas ON true
         WHERE e.event_kind = 'caja_ahorro_semana' AND e.event_ref LIKE ?
           AND e.reverses_entry_id IS NULL`,
-      [`cah:%:${semana}:%`],
+      [`cah:envio:${semana}`, `cah:%:${semana}:%`],
     );
     const muertos = new Map<string, number>(
       (rows as { id: string; n: number }[]).map((r) => [String(r.id), Number(r.n)] as const),
     );
-    return v.asientos.map((a) => ({
+    const asientos = v.asientos.map((a) => ({
       entryId: a.entryId, empleado: a.empleado, nombre: a.nombre, concepto: a.concepto,
       centavos: a.centavos, yaRevertido: a.yaRevertido, reversaPedida: a.reversaPedida,
       intentosMuertos: muertos.get(a.entryId) ?? 0,
     }));
+    return { asientos, conEnvio: (rows as { con_envio?: boolean }[]).some((r) => r.con_envio === true) };
   }
 
   /** Quién hace el movimiento. Sin usuario identificado no se pide ni se firma nada. */
@@ -1256,8 +1274,19 @@ export class CajaDeAhorroService {
            JOIN cashbook.accounts a ON a.id = l.account_id AND a.code = 'FONDO_CAJA_AHORRO'
            JOIN cashbook.entries e ON e.id = l.entry_id
            LEFT JOIN cashbook.entries o ON o.id = e.reverses_entry_id
-          WHERE NOT (e.event_kind = 'caja_ahorro_semana' AND e.reverses_entry_id IS NULL)
-            AND NOT (e.reverses_entry_id IS NOT NULL AND o.event_kind = 'caja_ahorro_semana')`);
+          WHERE NOT (e.event_kind IN ('caja_ahorro_semana', 'envio_fondo_ahorro') AND e.reverses_entry_id IS NULL)
+            AND NOT (e.reverses_entry_id IS NOT NULL AND o.event_kind IN ('caja_ahorro_semana', 'envio_fondo_ahorro'))`);
+
+      // `[CAH.1.1b]` Lo que los envíos sacaron hacia el fondo, neto de sus reversas: lo que el fondo
+      // recibió en sus líneas de envío. Un envío deshecho suma cero.
+      const { rows: env } = await trx.raw(
+        `SELECT coalesce(sum(l.amount_minor), 0)::text AS enviado, count(*) FILTER (WHERE e.reverses_entry_id IS NULL)::int AS n
+           FROM cashbook.entry_lines l
+           JOIN cashbook.accounts a ON a.id = l.account_id AND a.code = 'FONDO_CAJA_AHORRO'
+           JOIN cashbook.entries e ON e.id = l.entry_id
+           LEFT JOIN cashbook.entries o ON o.id = e.reverses_entry_id
+          WHERE e.event_kind = 'envio_fondo_ahorro' OR o.event_kind = 'envio_fondo_ahorro'`);
+      const enviado = BigInt(String(env[0]?.enviado ?? '0'));
 
       const porPersona = new Map<string, { nombre: string; ahorro: bigint; prestamo: bigint }>();
       let fondo = 0n;
@@ -1286,7 +1315,7 @@ export class CajaDeAhorroService {
           semanas: Number(v?.['semanas'] ?? 0), ultimaSemana: (v?.['ultima'] as string | null) ?? null,
         };
       });
-      const c = cuadrarLibro(personas, fondo, Number(ajenos[0]?.n ?? 0));
+      const c = cuadrarLibro(personas, fondo, Number(ajenos[0]?.n ?? 0), enviado);
 
       // Quien más lleva registrado, primero; empate por nombre.
       const orden = [...c.personas].sort((a, b) => {
@@ -1326,7 +1355,8 @@ export class CajaDeAhorroService {
           sumaCero: control(c.controles.sumaCero),
           reciboContraLibro: control(c.controles.reciboContraLibro),
         },
-        envioAlBancoRegistrado: false as const,
+        envioAlBancoRegistrado: enviado > 0n,
+        enviadoAlFondoMinor: enviado.toString(),
         adeudoDePrestamoMedido: false as const,
       };
     });
@@ -1420,6 +1450,259 @@ export class CajaDeAhorroService {
     const ms = Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`);
     return Math.round(ms / 86400000);
   }
+  // ── `[CAH.1.1b]` R1 · El envío semanal al fondo ─────────────────────────────────────────────
+  //
+  // ⭐ Tesorería une cada semana registrada con la salida del banco que la mandó al fondo. La Suite
+  // PROPONE la salida (importe exacto del ahorro, días después del pago) y una persona la confirma
+  // (D2, firmada el 2026-12-16): desde noviembre la salida es un cheque cobrado en efectivo cuyo
+  // concepto no dice qué es. ⚠️ Lo del préstamo (057) no se busca en el banco: a quién se le debe
+  // es la D1, abierta.
+
+  /** Las semanas registradas en el libro, con su ahorro, su préstamo y su envío vivo. */
+  private async semanasParaEnviar(trx: Knex.Transaction, semana: string | null): Promise<Map<string, SemanaParaEnviar & { entryId: string | null; reversaPedida: boolean }>> {
+    const { rows: sem } = await trx.raw(
+      `SELECT split_part(e.event_ref, ':', 3) AS semana,
+              to_char(min((e.value_at AT TIME ZONE 'UTC')::date), 'YYYY-MM-DD') AS pagado,
+              coalesce(sum(l.amount_minor) FILTER (WHERE split_part(e.event_ref, ':', 4) = ?), 0)::text AS ahorro,
+              coalesce(sum(l.amount_minor) FILTER (WHERE split_part(e.event_ref, ':', 4) = ?), 0)::text AS prestamo
+         FROM cashbook.entries e
+         JOIN cashbook.entry_lines l ON l.entry_id = e.id AND l.amount_minor > 0
+        WHERE e.event_kind = 'caja_ahorro_semana' AND e.reverses_entry_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM cashbook.entries r WHERE r.reverses_entry_id = e.id)
+          AND (?::text IS NULL OR split_part(e.event_ref, ':', 3) = ?::text)
+        GROUP BY 1`,
+      [CONCEPTO_AHORRO, CONCEPTO_PRESTAMO, semana, semana],
+    );
+    const envios = await this.enviosVivos(trx);
+    const r = new Map<string, SemanaParaEnviar & { entryId: string | null; reversaPedida: boolean }>();
+    for (const s of sem as Record<string, string>[]) {
+      const e = envios.porSemana.get(s['semana']);
+      r.set(s['semana'], {
+        sabado: s['semana'], pagadoEl: s['pagado'] ?? null,
+        ahorroMinor: BigInt(s['ahorro']), prestamoMinor: BigInt(s['prestamo']),
+        envio: e ? { movimientoId: e.movimientoId, centavos: e.centavos } : null,
+        entryId: e?.entryId ?? null, reversaPedida: e?.reversaPedida ?? false,
+      });
+    }
+    return r;
+  }
+
+  /** Los envíos vivos (no deshechos), por semana y por movimiento del banco. */
+  private async enviosVivos(trx: Knex.Transaction): Promise<{
+    porSemana: Map<string, { entryId: string; movimientoId: string; centavos: bigint; reversaPedida: boolean }>;
+    porMovimiento: Map<string, string>;
+  }> {
+    const { rows } = await trx.raw(
+      `SELECT e.id, split_part(e.event_ref, ':', 3) AS semana, e.meta->>'movimiento' AS movimiento,
+              (SELECT sum(l.amount_minor) FROM cashbook.entry_lines l WHERE l.entry_id = e.id AND l.amount_minor > 0)::text AS centavos,
+              EXISTS (SELECT 1 FROM cashbook.requests q
+                       WHERE q.event_kind = 'reversa' AND q.payload->>'reverses_entry_id' = e.id::text
+                         AND q.state = 'pendiente' AND q.expires_at > clock_timestamp()) AS reversa_pedida
+         FROM cashbook.entries e
+        WHERE e.event_kind = 'envio_fondo_ahorro' AND e.reverses_entry_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM cashbook.entries r WHERE r.reverses_entry_id = e.id)`,
+    );
+    const porSemana = new Map<string, { entryId: string; movimientoId: string; centavos: bigint; reversaPedida: boolean }>();
+    const porMovimiento = new Map<string, string>();
+    for (const x of rows as Record<string, unknown>[]) {
+      const mov = String(x['movimiento'] ?? '');
+      porSemana.set(String(x['semana']), {
+        entryId: String(x['id']), movimientoId: mov, centavos: BigInt(String(x['centavos'] ?? '0')),
+        reversaPedida: x['reversa_pedida'] === true,
+      });
+      if (mov) porMovimiento.set(mov, String(x['semana']));
+    }
+    return { porSemana, porMovimiento };
+  }
+
+  /**
+   * `[CAH.1.1b]` **Las semanas registradas y su envío al fondo.** No escribe.
+   *
+   * ⭐ Dice hasta qué día llega el estado de cuenta cargado: una semana «sin envío» posterior a esa
+   * fecha no es un envío que falta, es un estado de cuenta que todavía no llega (medido: mayo de
+   * 2026 no tiene estado de cuenta cargado).
+   */
+  async verEnvios(tenantId?: string): Promise<BandejaDeEnviosHttp> {
+    return this.enTenant(tenantId, async (trx) => {
+      const semanas = [...(await this.semanasParaEnviar(trx, null)).values()]
+        .sort((a, b) => (a.sabado < b.sabado ? 1 : -1));
+      const { rows: hasta } = await trx.raw(
+        `SELECT to_char(max(movement_date), 'YYYY-MM-DD') AS hasta FROM finance.bank_movements WHERE deleted_at IS NULL AND tenant_id = current_setting('app.tenant_id', true)::uuid`);
+      const importes = [...new Set(semanas.filter((s) => !s.envio && s.ahorroMinor > 0n).map((s) => s.ahorroMinor.toString()))];
+      const pagos = semanas.map((s) => s.pagadoEl).filter((x): x is string => !!x).sort();
+      const enviados = semanas.map((s) => s.envio?.movimientoId).filter((x): x is string => !!x);
+
+      const salidas = new Map<string, SalidaDelBanco & { cuentaBanco: string; centavosEntrada: bigint }>();
+      if ((importes.length && pagos.length) || enviados.length) {
+        const { rows } = await trx.raw(
+          `SELECT m.id::text AS id, to_char(m.movement_date, 'YYYY-MM-DD') AS fecha, coalesce(m.concept, '') AS concepto,
+                  round(coalesce(m.amount_out, 0) * 100)::bigint::text AS salida,
+                  round(coalesce(m.amount_in, 0) * 100)::bigint::text AS entrada,
+                  coalesce(ba.alias, ba.bank || ' ' || ba.account_label, '') AS cuenta
+             FROM finance.bank_movements m
+             LEFT JOIN finance.bank_accounts ba ON ba.id = m.bank_account_id
+            WHERE m.deleted_at IS NULL AND m.tenant_id = current_setting('app.tenant_id', true)::uuid
+              AND ((round(m.amount_out * 100)::bigint::text = ANY(?::text[])
+                    AND m.movement_date BETWEEN ?::date AND ?::date + ?::int)
+                   OR m.id::text = ANY(?::text[]))`,
+          [importes, pagos[0] ?? '1900-01-01', pagos[pagos.length - 1] ?? '1900-01-01', DIAS_DE_VENTANA_DEL_ENVIO, enviados],
+        );
+        const usados = (await this.enviosVivos(trx)).porMovimiento;
+        for (const x of rows as Record<string, string>[]) {
+          salidas.set(x['id'], {
+            id: x['id'], fecha: x['fecha'], concepto: x['concepto'], centavos: BigInt(x['salida']),
+            centavosEntrada: BigInt(x['entrada']), cuentaBanco: x['cuenta'], unidaA: usados.get(x['id']) ?? null,
+          });
+        }
+      }
+
+      const soloSalidas = [...salidas.values()].filter((x) => x.centavos > 0n && x.centavosEntrada === 0n);
+      const propuesta = proponerEnvios(semanas, soloSalidas);
+      const aCandidato = (x: SalidaDelBanco): SalidaCandidataHttp => ({
+        movimientoId: x.id, fecha: x.fecha, concepto: x.concepto,
+        cuentaBanco: salidas.get(x.id)?.cuentaBanco ?? '', centavos: x.centavos.toString(),
+      });
+      const porSemana = new Map(semanas.map((s) => [s.sabado, s]));
+      return {
+        estadoDeCuentaHasta: (hasta[0]?.hasta as string | null) ?? null,
+        diasDeVentana: DIAS_DE_VENTANA_DEL_ENVIO,
+        semanas: propuesta.map((p): EnvioDeLaSemanaHttp => {
+          const s = porSemana.get(p.sabado);
+          const mov = p.envio ? salidas.get(p.envio.movimientoId) : undefined;
+          return {
+            semana: p.sabado, pagadoEl: p.pagadoEl,
+            ahorroMinor: p.ahorroMinor.toString(), prestamoMinor: p.prestamoMinor.toString(),
+            estado: p.estado, candidatos: p.candidatos.map(aCandidato),
+            envio: p.envio && s?.entryId ? {
+              entryId: s.entryId, movimientoId: p.envio.movimientoId, centavos: p.envio.centavos.toString(),
+              fecha: mov?.fecha ?? null, concepto: mov?.concepto ?? null, cuentaBanco: mov?.cuentaBanco ?? null,
+              reversaPedida: s.reversaPedida,
+            } : null,
+          };
+        }),
+      };
+    });
+  }
+
+  /**
+   * `[CAH.1.1b]` **Registra el envío de una semana**: une la semana con la salida del banco que
+   * Tesorería confirmó. Escribe un asiento: el fondo deja de deber lo enviado y el banco lo pierde.
+   *
+   * ⛔ Dos semanas no se pueden quedar con el mismo cheque: el candado por movimiento serializa a
+   * quien intente unirlo a la vez, y el segundo ve que ya está usado. Repetir el mismo envío no
+   * duplica: el libro devuelve el asiento que ya estaba.
+   */
+  async registrarEnvio(fecha: string, movimientoId: string, usuario: { id?: string }, tenantId?: string): Promise<ResultadoDeEnvioHttp> {
+    const semana = this.sabado(fecha);
+    if (!UUID_DE_USUARIO.test(String(movimientoId ?? ''))) {
+      throw new BadRequestException({ codigo: 'movimiento_invalido', mensaje: 'Elige el movimiento del banco que mandó la semana al fondo.' });
+    }
+    const quien = this.quienPide(usuario);
+    return this.enTenant(tenantId, async (trx) => {
+      await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`cah:envio:movimiento:${movimientoId}`]);
+      await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`cah:envio:semana:${semana}`]);
+
+      const s = (await this.semanasParaEnviar(trx, semana)).get(semana)
+        ?? { sabado: semana, pagadoEl: null, ahorroMinor: 0n, prestamoMinor: 0n, envio: null, entryId: null, reversaPedida: false };
+      const { rows: movs } = await trx.raw(
+        `SELECT m.id::text AS id, to_char(m.movement_date, 'YYYY-MM-DD') AS fecha, coalesce(m.concept, '') AS concepto,
+                round(coalesce(m.amount_out, 0) * 100)::bigint::text AS salida,
+                round(coalesce(m.amount_in, 0) * 100)::bigint::text AS entrada,
+                coalesce(ba.alias, ba.bank || ' ' || ba.account_label, m.bank_account_id::text) AS cuenta
+           FROM finance.bank_movements m
+           LEFT JOIN finance.bank_accounts ba ON ba.id = m.bank_account_id
+          WHERE m.id = ?::uuid AND m.deleted_at IS NULL AND m.tenant_id = current_setting('app.tenant_id', true)::uuid`,
+        [movimientoId],
+      );
+      const m = movs[0] as Record<string, string> | undefined;
+      if (!m) throw this.rechazoDelEnvio('movimiento_no_existe');
+      const unidaA = (await this.enviosVivos(trx)).porMovimiento.get(m['id']) ?? null;
+      const motivo = motivoParaNoRegistrarEnvio(s, {
+        id: m['id'], fecha: m['fecha'], centavosSalida: BigInt(m['salida']), centavosEntrada: BigInt(m['entrada']), unidaA,
+      });
+      if (motivo) throw this.rechazoDelEnvio(motivo);
+      if (s.envio && s.entryId) return { semana, entryId: s.entryId, nuevo: false };
+
+      // Una versión nueva sólo sobre la reversa de la anterior: el libro lo exige (B42).
+      const { rows: prev } = await trx.raw(
+        `SELECT count(*)::int AS n FROM cashbook.entries
+          WHERE event_kind = 'envio_fondo_ahorro' AND event_ref = ? AND reverses_entry_id IS NULL`,
+        [`cah:envio:${semana}`],
+      );
+      const ctx: Contexto = {
+        actor: { kind: 'persona', user_id: quien },
+        valueAt: new Date(`${m['fecha']}T00:00:00.000Z`).toISOString(),
+      };
+      const p = envioAlFondoDeCajaAhorro({
+        semana, cuentaBanco: m['cuenta'], centavos: s.ahorroMinor, referencia: m['concepto'].slice(0, 120) || undefined,
+        movimiento: m['id'], version: Number(prev[0]?.n ?? 0) + 1,
+      }, ctx);
+      for (const c of p.cuentas) await trx.raw('SELECT cashbook.open_account(?::jsonb)', [JSON.stringify(c)]);
+      const r = await trx.raw('SELECT cashbook.post_entry(?::jsonb) AS id', [JSON.stringify(p.asiento)]);
+      this.logger.log(`[CAH.1.1b] semana ${semana}: envío registrado contra el movimiento ${m['id']}`);
+      return { semana, entryId: String(r.rows[0].id), nuevo: true };
+    });
+  }
+
+  /** Pide deshacer el envío de la semana. No revierte nada: espera la firma de otra persona. */
+  async pedirReversaDeEnvio(fecha: string, motivo: string, usuario: { id?: string }, tenantId?: string): Promise<{ semana: string; pedida: boolean }> {
+    const semana = this.sabado(fecha);
+    const razon = motivoDeReverso(motivo);
+    if (!razon) throw new BadRequestException({ codigo: 'reversa_sin_motivo', mensaje: 'Una reversa dice por qué. Escribe el motivo.' });
+    const quien = this.quienPide(usuario);
+    return this.enTenant(tenantId, async (trx) => {
+      const e = (await this.enviosVivos(trx)).porSemana.get(semana);
+      if (!e) {
+        throw new UnprocessableEntityException({ codigo: 'semana_sin_envio', mensaje: `La semana del ${semana} no tiene envío registrado: no hay nada que deshacer.` });
+      }
+      const { rows: muertas } = await trx.raw(
+        `SELECT count(*)::int AS n FROM cashbook.requests q
+          WHERE q.event_kind = 'reversa' AND q.payload->>'reverses_entry_id' = ?
+            AND (q.state IN ('rechazada', 'vencida') OR (q.state = 'pendiente' AND q.expires_at <= clock_timestamp()))`,
+        [e.entryId],
+      );
+      await trx.raw(`SELECT cashbook.create_request(?::jsonb, clock_timestamp() + ?::interval)`, [
+        JSON.stringify({ reverses_entry_id: e.entryId, reason: razon, request_id: llaveDeReverso(e.entryId, Number(muertas[0]?.n ?? 0)), actor: { kind: 'persona', user_id: quien }, lines: [] }),
+        VIGENCIA_DE_REVERSA,
+      ]);
+      return { semana, pedida: !e.reversaPedida };
+    });
+  }
+
+  /** Firma la reversa pedida del envío. ⛔ Quien la pidió no la firma: lo rechaza la base. */
+  async autorizarReversaDeEnvio(fecha: string, usuario: { id?: string }, tenantId?: string): Promise<{ semana: string; autorizada: boolean }> {
+    const semana = this.sabado(fecha);
+    const quien = this.quienPide(usuario);
+    return this.enTenant(tenantId, async (trx) => {
+      const { rows } = await trx.raw(
+        `SELECT q.id FROM cashbook.requests q
+           JOIN cashbook.entries e ON e.id = (q.payload->>'reverses_entry_id')::uuid
+          WHERE q.event_kind = 'reversa' AND q.state = 'pendiente' AND q.expires_at > clock_timestamp()
+            AND e.event_kind = 'envio_fondo_ahorro' AND e.event_ref = ?
+          ORDER BY q.created_at DESC LIMIT 1`,
+        [`cah:envio:${semana}`],
+      );
+      if (!rows.length) {
+        throw new UnprocessableEntityException({ codigo: 'sin_reversa_pedida', mensaje: `El envío de la semana del ${semana} no tiene ninguna reversa esperando firma.` });
+      }
+      try {
+        await trx.raw('SELECT cashbook.authorize_request(?, ?, NULL)', [rows[0].id, quien]);
+      } catch (e) {
+        const pg = e as { constraint?: string; message?: string };
+        const msg = (e instanceof Error ? e.message : String(e)).toLowerCase();
+        if (pg?.constraint === 'cashbook_autoriza_quien_registra' || msg.includes('cashbook_autoriza_quien_registra')) {
+          throw new UnprocessableEntityException({ codigo: 'autoriza_quien_registra', mensaje: 'Quien pidió la reversa no puede firmarla. La firma otra persona.' });
+        }
+        throw e;
+      }
+      return { semana, autorizada: true };
+    });
+  }
+
+  private rechazoDelEnvio(m: MotivoDeRechazoDelEnvioHttp): UnprocessableEntityException {
+    return new UnprocessableEntityException({ codigo: m, mensaje: motivoDelEnvioEnPalabras(m) });
+  }
+
   /**
    * Corre `fn` en una transacción con el tenant puesto.
    *

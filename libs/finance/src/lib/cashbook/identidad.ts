@@ -132,10 +132,15 @@ export function identidadDeCaos(m: MovimientoCaos): { event_ref: string; event_h
  * repetirlo no duplica. El importe entra en la huella para que un envío por otro monto no se
  * confunda con el mismo (se detiene en vez de pisarse).
  */
-export function identidadDeEnvioAlFondo(c: { semana: string; centavos: string }): { event_ref: string; event_hash: string } {
+export function identidadDeEnvioAlFondo(c: { semana: string; centavos: string; movimiento?: string }): { event_ref: string; event_hash: string } {
   return {
     event_ref: `cah:envio:${c.semana}`,
-    event_hash: huella({ semana: c.semana, centavos: c.centavos }),
+    // `[CAH.1.1b]` R1 · El movimiento del banco entra en la huella: la misma semana unida a OTRA
+    // salida del banco es otro hecho, y el libro la detiene (`cashbook_evento_cambio`) en vez de
+    // devolver el asiento viejo. Sin movimiento, la huella es la de antes.
+    event_hash: huella(c.movimiento
+      ? { semana: c.semana, centavos: c.centavos, movimiento: c.movimiento }
+      : { semana: c.semana, centavos: c.centavos }),
   };
 }
 
