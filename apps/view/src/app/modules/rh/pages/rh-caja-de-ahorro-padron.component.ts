@@ -427,7 +427,7 @@ import {
     .pd-sub { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
     .pd-aviso { display: flex; gap: var(--sp-2); align-items: flex-start; margin: 0;
                 padding: var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md);
-                background: var(--warn-bg); color: var(--warn-fg); font-size: var(--fs-sm); }
+                background: var(--warn-soft-bg); color: var(--warn-soft-fg); font-size: var(--fs-sm); }
     .pd-cuenta { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0;
                  font-size: var(--fs-sm); color: var(--text-muted); }
     .pd-c-fuerte { color: var(--fg-1); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
