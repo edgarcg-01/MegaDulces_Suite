@@ -1,4 +1,5 @@
 import { guardarTecladoDeLaApp, leerTecladoDeLaApp } from './conteo-preferencias';
+import { pasoAlEmpezar, type PasoAlEmpezar } from './conteo-catalogo-primero';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 /** `[ICR.M40]` `timeout` para que la descarga del catálogo no pueda quedarse colgada. */
@@ -338,6 +339,10 @@ interface CandidatoDeBusqueda {
           <div class="ic-net ic-net-off" role="alert">
             <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No se pudo descargar el catálogo. Con señal puedes contar igual; sin señal no se van a reconocer los códigos.</span>
             <button pButton size="small" severity="secondary" class="ic-cat-reintentar" (click)="reintentarCatalogo()"><span class="p-button-label">Reintentar</span></button>
+            <!-- [ICR.R5c] (D42) La jornada espera el catálogo: con señal, la persona puede seguir sin él. -->
+            @if (esperandoCatalogo() && offline.online()) {
+              <button pButton size="small" severity="secondary" [text]="true" class="ic-cat-con-senal" (click)="contarConSenalAhora()"><span class="p-button-label">Contar con señal</span></button>
+            }
           </div>
         }
         @if (!offline.online() && catalogoLocal() === 0) {
@@ -536,6 +541,10 @@ interface CandidatoDeBusqueda {
             <h2>@if (currentPass() !== null) {{{ currentPass() === 1 ? 'Primer conteo' : 'Segundo conteo' }}} @else {Conteo}</h2>
             <p>Al iniciar entras en modo conteo: la app queda fija en esta pantalla hasta que toques <b>Salir del conteo</b>.</p>
             <button pButton class="ic-start-btn" [loading]="starting()" (click)="startCount()"><span class="p-button-icon p-button-icon-left pi pi-play" aria-hidden="true"></span><span class="p-button-label">Iniciar conteo</span></button>
+            <!-- [ICR.R5c] (D42) Primero el catálogo: se dice por qué el botón sigue cargando. -->
+            @if (esperandoCatalogo() && starting()) {
+              <p class="ic-start-espera" role="status">Bajando el catálogo. Tu anaquel llega en cuanto termine.</p>
+            }
           </div>
         }
 
@@ -1516,6 +1525,9 @@ interface CandidatoDeBusqueda {
     .ic-net { display: flex; align-items: center; gap: .4rem; padding: .5rem .8rem; margin-bottom: 1rem; border-radius: var(--r-md, 12px); font-size: .8rem; font-weight: 600; background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); flex-wrap: wrap; }
     /* [ICR.M40] Reintentar la descarga: 44px, se aprieta de pie. */
     .ic-cat-reintentar { min-height: 44px; flex: none; margin-left: auto; }
+    /* [ICR.R5c] «Contar con señal»: la salida secundaria cuando el catálogo no bajó; también del alto de un dedo. */
+    .ic-cat-con-senal { min-height: 44px; flex: none; }
+    .ic-start .ic-start-espera { margin: .75rem auto 0; font-size: var(--fs-sm); }
     /*
       [ICR.M41] «Tu trabajo esta guardado». En verde cuando todo subio y en ambar cuando
       falta: el color NUNCA va solo, los dos llevan icono y la frase lo dice en palabras.
@@ -2948,6 +2960,9 @@ export class ComercialInventoryCountComponent {
     this.confirmandoVacio.set(false);
     this.code.set(''); this.textoCantidad.set('');
     this.resolved.set(null); this.notFound.set(false);
+    // `[ICR.R5c]` La espera del catálogo es de ESE folio.
+    this.esperandoCatalogo.set(false);
+    this.contarConSenal.set(false);
     this.sessionActive.set(false);
     this.justFinishedPass.set(null);
     this.focus.stop();
@@ -2998,28 +3013,87 @@ export class ComercialInventoryCountComponent {
   startCount() {
     const id = this.selectedFolioId();
     if (!id) return;
+    // ⭐ `[ICR.R5c]` (D42) Sin señal y sin catálogo no se empieza: no se reconocería ni un código.
+    if (this.pasoAlEmpezarAhora() === 'no_empezar') {
+      this.toast.add({ severity: 'warn', summary: 'Sin señal y sin catálogo', detail: 'Conéctate para bajar el catálogo antes de empezar.' });
+      return;
+    }
     this.starting.set(true);
+    this.contarConSenal.set(false);
     this.svc.inventoryStartSession(id)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
-          this.starting.set(false);
-          this.sessionActive.set(true);
-          this.justFinishedPass.set(null);
-          this.focus.start();
-          this.refreshProgress();
-          this.refreshDiscarded();
+          // ⭐ `[ICR.R5c]` (D42, Edgar 2026-12-16) Primero el catálogo: la jornada y su anaquel llegan cuando está listo.
+          //    Antes salían a la vez y se podía contar sin catálogo; si después se iba la señal, nada se reconocía
+          //    (Yurécuaro §1b-2). Lo que ya está en el teléfono sirve desde ya.
+          this.esperandoCatalogo.set(true);
           this.prefetchCatalog();
-          this.startPeriodicFlush();
-          // ⭐ `[ICR.M8b]` El rack llega solo al arrancar. Nadie lo pide, nadie lo elige.
-          this.pedirRack();
-          this.focusCode();
+          this.avanzarAlEmpezar();
         },
         error: (e) => {
           this.starting.set(false);
           this.toast.add({ severity: 'warn', summary: 'No se pudo iniciar', detail: e?.error?.message });
         },
       });
+  }
+
+  /** `[ICR.R5c]` La jornada empezó en el servidor y se espera el catálogo para entrar (D42). */
+  readonly esperandoCatalogo = signal(false);
+  /** `[ICR.R5c]` La persona eligió «Contar con señal» después de una descarga fallida. */
+  readonly contarConSenal = signal(false);
+
+  private pasoAlEmpezarAhora(): PasoAlEmpezar {
+    return pasoAlEmpezar({
+      online: this.offline.online(), catalogoLocal: this.catalogoLocal(),
+      estado: this.catalogoEstado(), contarConSenal: this.contarConSenal(),
+    });
+  }
+
+  /** `[ICR.R5c]` Obedece la regla: entra sólo con catálogo (o con «Contar con señal»); si no, dice qué falta. */
+  private avanzarAlEmpezar() {
+    if (!this.esperandoCatalogo()) return;
+    const paso = this.pasoAlEmpezarAhora();
+    if (paso === 'esperar') return;
+    if (paso === 'no_empezar') {
+      // Se fue la señal a media descarga: no se queda esperando algo que no va a llegar. «Iniciar» vuelve a intentarlo.
+      this.esperandoCatalogo.set(false);
+      this.starting.set(false);
+      this.toast.add({ severity: 'warn', summary: 'Sin señal y sin catálogo', detail: 'Conéctate y toca «Iniciar conteo» otra vez.' });
+      return;
+    }
+    if (paso === 'elegir') { this.starting.set(false); return; }
+    this.esperandoCatalogo.set(false);
+    this.entrarAContar();
+  }
+
+  /** `[ICR.R5c]` «Contar con señal»: la descarga falló y la persona sigue; con señal el servidor reconoce los códigos. */
+  contarConSenalAhora() {
+    this.contarConSenal.set(true);
+    this.starting.set(true);
+    this.avanzarAlEmpezar();
+  }
+
+  /** `[ICR.R5c]` Cada cambio de la descarga (o de lo medido en el teléfono) se vuelve a decidir mientras se espera. */
+  private readonly alCambiarElCatalogo = effect(() => {
+    const esperando = this.esperandoCatalogo();
+    this.catalogoEstado();
+    this.catalogoLocal();
+    this.offline.online();
+    if (esperando) untracked(() => this.avanzarAlEmpezar());
+  });
+
+  private entrarAContar() {
+    this.starting.set(false);
+    this.sessionActive.set(true);
+    this.justFinishedPass.set(null);
+    this.focus.start();
+    this.refreshProgress();
+    this.refreshDiscarded();
+    this.startPeriodicFlush();
+    // ⭐ `[ICR.M8b]` El rack llega solo al arrancar. Nadie lo pide, nadie lo elige.
+    this.pedirRack();
+    this.focusCode();
   }
 
   /**
