@@ -247,7 +247,7 @@ type Vista = 'pendientes' | 'ligadas';
           }
 
           <div class="ns-p-acc">
-            <button pButton type="button" [icon]="corrigiendo() ? 'pi pi-pencil' : 'pi pi-link'"
+            <button pButton type="button" icon="pi pi-link"
                     [disabled]="!listo() || !!enviando()" [loading]="!!enviando()" (click)="ligar()">
               {{ corrigiendo() ? 'Corregir liga' : 'Ligar persona' }}</button>
             <button pButton type="button" [text]="true" severity="secondary" (click)="cerrar()">Cancelar</button>
