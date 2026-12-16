@@ -221,6 +221,8 @@ export interface PagoPendienteDeClienteDto {
   revisar: number;
   /** De ellos, los que se pueden registrar desde la Suite (sucursal encendida). */
   registrables: number;
+  /** `[CAU.4.5]` De ellos, los que no cuadran con una sola factura y Crédito reparte entre sus facturas vivas. */
+  por_repartir?: number;
 }
 
 /**

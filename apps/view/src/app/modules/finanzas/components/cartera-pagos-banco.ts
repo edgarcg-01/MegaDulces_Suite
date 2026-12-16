@@ -83,7 +83,11 @@ export function resumenEnPalabras(d: CobrosDeClienteDto, p: PagosDelBanco): stri
  */
 export function pendienteEnPalabras(p: PagoPendienteDeClienteDto): string {
   const n = p.depositos === 1 ? '1 depósito' : `${p.depositos} depósitos`;
-  return p.revisar ? `${n}, ${p.revisar === p.depositos ? 'Kepler dice otra cosa' : `en ${p.revisar} Kepler dice otra cosa`}` : n;
+  const r = p.por_repartir ?? 0;
+  // `[CAU.4.5]` Los que no cuadran con una sola factura: Crédito los reparte en el detalle del cliente.
+  const repartir = r ? (r === p.depositos ? 'por repartir' : `${r} por repartir`) : '';
+  const revisar = p.revisar ? (p.revisar === p.depositos ? 'Kepler dice otra cosa' : `en ${p.revisar} Kepler dice otra cosa`) : '';
+  return [n, revisar, repartir].filter(Boolean).join(', ');
 }
 
 /** Cuántos clientes se ven antes de «Ver todos»: la línea no puede empujar la lista fuera de la pantalla. */

@@ -6,7 +6,7 @@ import type {
 import type { Knex } from 'knex';
 
 import {
-  armarCobrosClientes, candidatosSinClic, conRegistro, conReparto, facturasDeLaCuenta, facturasParaRepartir, pendientesPorCliente, propuestaDelDeposito, renglonesDeLaCuenta,
+  armarCobrosClientes, candidatosSinClic, conRegistro, conReparto, cuentasParaRepartir, facturasDeLaCuenta, facturasParaRepartir, pendientesPorCliente, propuestaDelDeposito, renglonesDeLaCuenta,
 } from './cobros-clientes.armado';
 import { leerDepositos, leerHechosCobrosClientes } from './cobros-clientes.query';
 import { leerCodigosDeCliente, repartirCobro, rfcQueIdentifica, type EleccionDeReparto } from './propuesta-cobro';
@@ -61,6 +61,11 @@ export class CobrosClientesService {
   ) {}
 
   async bandeja(desde: string, hasta: string): Promise<CobrosClientesDto> {
+    return (await this.bandejaConHechos(desde, hasta)).bandeja;
+  }
+
+  /** La bandeja y lo que se leyó para armarla: `pendientes` lo vuelve a usar para saber qué se puede repartir. */
+  private async bandejaConHechos(desde: string, hasta: string) {
     if (!FECHA.test(desde) || !FECHA.test(hasta) || desde > hasta) throw new BadRequestException('date_from y date_to: YYYY-MM-DD, en orden');
     const dias = (Date.parse(`${hasta}T12:00:00Z`) - Date.parse(`${desde}T12:00:00Z`)) / 86_400_000;
     if (dias > DIAS_MAXIMOS) throw new BadRequestException(`el rango es de ${DIAS_MAXIMOS} días como máximo`);
@@ -72,7 +77,10 @@ export class CobrosClientesService {
       escritas: await leerAltasEscritas(trx),
     }));
     const b = armarCobrosClientes(hechos, desde, hasta);
-    return { ...conRegistro(b, registros, new Set(this.kepler.encendidas()), new Set(formas)), sin_timbre: cobrosSinTimbre(escritas, new Date()) };
+    const activas = new Set(this.kepler.encendidas());
+    const formasMedidas = new Set(formas);
+    const bandeja: CobrosClientesDto = { ...conRegistro(b, registros, activas, formasMedidas), sin_timbre: cobrosSinTimbre(escritas, new Date()) };
+    return { bandeja, hechos, activas, formasMedidas };
   }
 
   /**
@@ -83,8 +91,10 @@ export class CobrosClientesService {
   async pendientes(): Promise<PagosPendientesDto> {
     const hasta = ahoraMx().hoy;
     const desde = restarDias(hasta, DIAS_DEL_CLIENTE);
-    const b = await this.bandeja(desde, hasta);
-    return { desde, hasta, dias: DIAS_DEL_CLIENTE, clientes: pendientesPorCliente(b.renglones) };
+    const { bandeja, hechos, activas, formasMedidas } = await this.bandejaConHechos(desde, hasta);
+    const textos = new Map(hechos.depositos.map((d) => [d.line_key, d.textos]));
+    const clientes = pendientesPorCliente(bandeja.renglones, (x) => cuentasParaRepartir(x, hechos, textos, activas, formasMedidas));
+    return { desde, hasta, dias: DIAS_DEL_CLIENTE, clientes };
   }
 
   /**
