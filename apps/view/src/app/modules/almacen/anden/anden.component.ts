@@ -207,7 +207,7 @@ import { hoyMexico } from './dia-mx';
                 </span>
                 <span class="an-card-tx">
                   <b>Recibir camión</b>
-                  <small>Contra la orden de compra, escaneando cada caja. En prueba: no mueve existencia.</small>
+                  <small>Contra la orden de compra, escaneando cada caja.</small>
                 </span>
               </button>
             </div>
