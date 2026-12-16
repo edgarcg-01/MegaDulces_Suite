@@ -71,7 +71,7 @@ const SIN_CONCILIAR = corte({
 });
 const VIEJO = corte({
   folio: '0000004', fecha: '2026-11-17', monto: 400, cobrado: 0, saldo: 400, estado_cobro: 'sin_cobro',
-  llegada: llegadaCorte({ estado: 'sin_deposito', sin_deposito: 400, edad_dias: 10 }),
+  llegada: llegadaCorte({ estado: 'sin_deposito', sin_deposito: 400, edad_dias: 8 }), // [CSU.49] días hábiles: martes 17 → viernes 27
 });
 const DE_HOY = corte({
   folio: '0000005', fecha: '2026-11-26', monto: 250, cobrado: 0, saldo: 250, estado_cobro: 'sin_cobro',
@@ -171,8 +171,8 @@ describe('[CSU.31] la llegada de un corte y de un depósito, en palabras', () =>
     expect(celdaLlegada(LLEGO, HOY, PLAZO)).toEqual({ label: 'Llegó', sev: 'secondary' });
     expect(celdaLlegada(POR_SABER, HOY, PLAZO)).toEqual({ label: 'Por saber $300.00', sev: 'secondary' });
     expect(celdaLlegada(SIN_CONCILIAR, HOY, PLAZO)).toEqual({ label: 'Sin conciliar $800.00', sev: 'warn' });
-    expect(celdaLlegada(VIEJO, HOY, PLAZO)).toEqual({ label: 'Sin depósito · 10 días', sev: 'warn' });
-    expect(celdaLlegada(DE_HOY, HOY, PLAZO)).toEqual({ label: 'Sin depósito · 1 día', sev: 'secondary' });
+    expect(celdaLlegada(VIEJO, HOY, PLAZO)).toEqual({ label: 'Sin capturar en Kepler · 8 días hábiles', sev: 'warn' });
+    expect(celdaLlegada(DE_HOY, HOY, PLAZO)).toEqual({ label: 'Sin capturar en Kepler · 1 día hábil', sev: 'secondary' });
   });
   it('⛔ sin medición (null o un corte de una API vieja sin el campo) → null: la celda cae al estado de cobro, nunca «no llegó»', () => {
     expect(celdaLlegada(corte({ llegada: null }), HOY, PLAZO)).toBeNull();
@@ -184,7 +184,7 @@ describe('[CSU.31] la llegada de un corte y de un depósito, en palabras', () =>
   it('la frase del corte: cuánto llegó, en cuántos depósitos, de qué fecha a qué fecha y a qué cuenta', () => {
     expect(fraseDelCorte(LLEGO)).toBe('El dinero del corte llegó: $3,000.00 en 2 depósitos del 03/11/26 al 09/11/26 a STDR 9999.');
     expect(fraseDelCorte(POR_SABER)).toBe('$300.00 están en una cuenta cuyo estado de cuenta Bancos todavía no tiene completo para esa fecha: no se puede saber si llegaron. $200.00 sí llegaron.');
-    expect(fraseDelCorte(VIEJO)).toBe('Kepler no le ha aplicado ningún depósito; el corte tiene 10 días.');
+    expect(fraseDelCorte(VIEJO)).toBe('Kepler no le ha aplicado ningún depósito; el corte tiene 8 días hábiles.');
   });
   it('un depósito: dónde está, o por qué todavía no se puede decir', () => {
     expect(llegadaDelCobro(LLEGO.cobros[0])).toEqual({ titulo: 'En el banco', alerta: false });

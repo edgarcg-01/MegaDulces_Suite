@@ -1,4 +1,5 @@
 import type { CobroRenglonBanco, CorteCobro, CorteRow, CortesLlegadaAnexo, CortesSucursalesResponse, FacturaContado } from '@megadulces/contracts';
+import { diasHabiles } from '@megadulces/contracts';
 import { money, dmy } from './finanzas-format';
 
 /**
@@ -16,6 +17,9 @@ export const plural = (n: number, uno: string, varios: string): string => `${n.t
 export function diasEntre(desde: string, hasta: string): number {
   return Math.round((Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86_400_000);
 }
+
+/** `[CSU.49]` La antigüedad de un corte, siempre con su unidad: «8 días hábiles». */
+export const diasHabilesTexto = (n: number): string => plural(n, 'día hábil', 'días hábiles');
 
 /** `[CSU.21]` Hoy en la hora de la tienda, 'YYYY-MM-DD'. */
 export const hoyMx = (): string => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
@@ -77,20 +81,23 @@ export type CorteConLlegada = Pick<CorteRow, 'fecha' | 'monto' | 'cobros' | 'lle
 /**
  * `[CSU.31]` ¿Llegó el dinero del corte?, como se pinta en la lista y en el detalle. `null` = no se midió: la celda
  * cae al estado de cobro de siempre (nunca «no llegó»). Color (CSU.UI.7): «llegó» y «por saber» neutros; ámbar lo
- * que lleva más del plazo sin depósito y lo aplicado sin testigo.
+ * que pasó el plazo sin capturarse y lo aplicado sin testigo.
+ *
+ * `[CSU.49]` «Sin capturar en Kepler», no «Sin depósito»: lo que falta es el cobro en Kepler, y eso no dice si el dinero
+ * llegó. Medido en oct–nov: el 76 % del dinero marcado ya estaba en el banco. La edad y el plazo van en días hábiles.
  */
 export function celdaLlegada(c: CorteConLlegada, hoy: string, plazo: number): { label: string; sev: Sev } | null {
   const l = c.llegada ?? null;
   if (!l) return null;
-  const edad = l.edad_dias ?? diasEntre(c.fecha, hoy);
+  const edad = l.edad_dias ?? diasHabiles(c.fecha, hoy);
   switch (l.estado) {
     // Revisión: un corte saldado SÓLO con devoluciones o ajustes (cuenta puente) queda «llegó» con $0 llegado: nada
     // falta, pero tampoco llegó dinero. Se dice lo que es (y así no choca con «Con dinero que ya llegó»).
     case 'llego': return l.llego < 0.005 && l.puente > 0.005 ? { label: 'Saldado con devoluciones o ajustes', sev: 'secondary' } : { label: 'Llegó', sev: 'secondary' };
     case 'por_saber': return { label: `Por saber ${money(l.por_saber)}`, sev: 'secondary' };
     case 'sin_conciliar': return { label: `Sin conciliar ${money(l.sin_conciliar)}`, sev: 'warn' };
-    case 'parcial': return { label: `Falta depositar ${money(l.sin_deposito)}`, sev: edad > plazo ? 'warn' : 'secondary' };
-    case 'sin_deposito': return { label: `Sin depósito · ${plural(edad, 'día', 'días')}`, sev: edad > plazo ? 'warn' : 'secondary' };
+    case 'parcial': return { label: `Falta capturar ${money(l.sin_deposito)}`, sev: edad > plazo ? 'warn' : 'secondary' };
+    case 'sin_deposito': return { label: `Sin capturar en Kepler · ${diasHabilesTexto(edad)}`, sev: edad > plazo ? 'warn' : 'secondary' };
   }
 }
 
@@ -110,8 +117,8 @@ export function fraseDelCorte(c: CorteConLlegada): string | null {
     case 'por_saber': return `${money(l.por_saber)} están en una cuenta cuyo estado de cuenta Bancos todavía no tiene completo para esa fecha: no se puede saber si llegaron.${tambien}`;
     // Revisión: «sin conciliar» es que falta el TESTIGO, no que falte el dinero: se dice eso.
     case 'sin_conciliar': return `${money(l.sin_conciliar)} que Kepler aplicó a este corte no tienen renglón del banco ni entrada de Caja General que los respalde: Bancos no los ha conciliado.${tambien}`;
-    case 'parcial': return `Falta depositar ${money(l.sin_deposito)} de ${money(c.monto)}.${tambien}`;
-    case 'sin_deposito': return `Kepler no le ha aplicado ningún depósito${l.edad_dias != null ? `; el corte tiene ${plural(l.edad_dias, 'día', 'días')}` : ''}.`;
+    case 'parcial': return `Falta capturar en Kepler ${money(l.sin_deposito)} de ${money(c.monto)}.${tambien}`;
+    case 'sin_deposito': return `Kepler no le ha aplicado ningún depósito${l.edad_dias != null ? `; el corte tiene ${diasHabilesTexto(l.edad_dias)}` : ''}.`;
   }
 }
 

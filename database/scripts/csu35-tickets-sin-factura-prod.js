@@ -25,7 +25,7 @@ const path = require('path');
 const REPO = path.resolve(__dirname, '../..');
 require('dotenv').config({ path: path.join(REPO, '.env'), quiet: true });
 const { Client } = require('pg');
-const jiti = require(path.join(REPO, 'node_modules/jiti'))(__filename);
+const jiti = require(path.join(REPO, 'node_modules/jiti'))(__filename, { alias: { '@megadulces/contracts': path.join(REPO, 'libs/contracts/src/index.ts') } });
 const T = jiti(path.join(REPO, 'libs/finance/src/lib/cortes-sucursales/tickets-sin-factura.ts'));
 
 const PROD_CLUSTER_ID = process.env.PROD_CLUSTER_ID || '7688376744939610156';

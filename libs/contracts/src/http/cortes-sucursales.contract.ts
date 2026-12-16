@@ -136,7 +136,7 @@ export interface CobroLlegada {
 
 /**
  * `[CSU.27]` ¿Llegó el dinero del corte? La primera que se cumple: `sin_deposito` (Kepler no le aplicó nada; lleva
- * su edad) → `sin_conciliar` (algo aplicado sin testigo) → `parcial` (falta depositar parte) → `por_saber` (en una
+ * su edad) → `sin_conciliar` (algo aplicado sin testigo) → `parcial` (falta capturar parte) → `por_saber` (en una
  * cuenta cuyo libro de Bancos no llega a esa fecha) → `llego`.
  */
 export type CorteLlegadaEstado = 'sin_deposito' | 'sin_conciliar' | 'parcial' | 'por_saber' | 'llego';
@@ -153,7 +153,7 @@ export interface CorteLlegada {
   puente: number;
   /** Lo que Kepler no ha aplicado: monto − aplicado. */
   sin_deposito: number;
-  /** Días desde el corte (hora de México); sólo cuando falta depositar algo. */
+  /** `[CSU.49]` Días HÁBILES desde el corte (hora de México, `diasHabiles`); sólo cuando falta capturar algo. */
   edad_dias: number | null;
 }
 
@@ -265,7 +265,7 @@ export interface FacturasContadoResponse {
   cortes_hasta: string;
   /** `false` = la llegada de los cortes no se midió: el estado de cada factura sale `no_medido`. */
   llegada_medida: boolean;
-  /** `[CSU.32]` El mismo plazo de cobro de la lista de cortes: «sin depósito» pasado este plazo se marca. */
+  /** `[CSU.32]` El mismo plazo de la lista de cortes, en días hábiles: «sin capturar» pasado este plazo se marca. */
   plazo_cobro_dias: number;
 }
 
@@ -672,8 +672,8 @@ export interface CortesSucursalesResponse {
    */
   umbral_descuadre: number;
   /**
-   * `[CSU.21]` Días en que un corte sin cobrar está EN PLAZO, no vencido. Medido en octubre: el 80 % de los
-   * cortes recibió su primer cobro en 3 días o menos. Lo de adentro del plazo no se pinta como alarma.
+   * `[CSU.21]` Días en que un corte sin cobrar está EN PLAZO, no vencido. `[CSU.49]` Son días HÁBILES y es el mismo
+   * plazo de Bancos (`PLAZO_DE_CAPTURA`). Lo de adentro del plazo no se pinta como alarma.
    */
   plazo_cobro_dias: number;
   /**

@@ -106,7 +106,7 @@ describe('[CSU.32] las facturas y sus filtros', () => {
 
   it('«¿Llegó?» es la celda del corte (la de Cortes / Sucursales); sin corte dice por qué', () => {
     expect(celdaFactura(F1, K1, HOY, 3)).toEqual(celdaLlegada(K1, HOY, 3));
-    expect(celdaFactura(F3, K3, HOY, 3)).toEqual({ label: 'Sin depósito · 5 días', sev: 'warn' });
+    expect(celdaFactura(F3, K3, HOY, 3)).toEqual({ label: 'Sin capturar en Kepler · 5 días hábiles', sev: 'warn' });
     expect(celdaFactura(F6, null, HOY, 3).label).toBe('Su corte es de otro periodo');
     expect(celdaFactura(F8, null, HOY, 3).label).toBe('Sin ticket en Kepler');
     expect(celdaFactura(F1, { ...K1, llegada: null }, HOY, 3).label).toBe('Llegada no medida');
