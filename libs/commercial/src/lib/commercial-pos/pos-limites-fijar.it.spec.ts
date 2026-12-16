@@ -12,6 +12,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import knexFactory, { type Knex } from 'knex';
 import { darDeBajaDispositivo, registrarDispositivo } from './pos-libro';
 import { fijarLimite, limiteVigente, quitarLimite, reglasDeSucursales, sucursalDeRegla } from './pos-limites';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -25,9 +26,7 @@ const CAJA_OTRA = randomUUID();
 const D1 = '2027-03-01';
 const D2 = '2027-03-02';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[PDV.AUT] NO MEDIDO: sin TP_IT_DB fijar el límite de gaveta no corre contra la base.');
+const suite = baseRealDisponible('fijar el límite de gaveta no corre contra la base', '[PDV.AUT]').medir ? describe : describe.skip;
 
 suite('[PDV.AUT] AUT.3 R2 fijar y quitar el límite de gaveta, como app_runtime (transacción revertida)', () => {
   let knex: Knex;

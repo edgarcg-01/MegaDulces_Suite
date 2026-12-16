@@ -11,6 +11,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import knexFactory, { type Knex } from 'knex';
 import { registrarDispositivo } from './pos-libro';
 import { limiteVigente } from './pos-limites';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -21,9 +22,7 @@ const CAJA_1 = randomUUID();
 const CAJA_2 = randomUUID();
 const CAJA_VACIA = randomUUID();
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[PDV.AUT] NO MEDIDO: sin TP_IT_DB el límite de gaveta no corre contra la base.');
+const suite = baseRealDisponible('el límite de gaveta no corre contra la base', '[PDV.AUT]').medir ? describe : describe.skip;
 
 suite('[PDV.AUT] límite de gaveta contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

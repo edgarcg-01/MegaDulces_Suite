@@ -12,6 +12,7 @@ import knexFactory, { type Knex } from 'knex';
 import { PROTOCOLO_CAJA_VERSION, textoParaHuella, type EventoCaja, type EventoSinHuella, type TipoEventoCaja } from '@megadulces/contracts/pos/protocolo-caja';
 import { huellaDe, ingerirLoteCaja, registrarDispositivo } from './pos-libro';
 import { cortesDeCaja, cortesPorCajera } from './pos-cortes';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -21,9 +22,7 @@ const OTRA = `IT${randomBytes(3).toString('hex')}`;
 const USR = `pdvaut_${randomBytes(3).toString('hex')}`;
 const ANA = USR.toUpperCase();
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[PDV.AUT] NO MEDIDO: sin TP_IT_DB los cortes de la caja no corren contra la base.');
+const suite = baseRealDisponible('los cortes de la caja no corren contra la base', '[PDV.AUT]').medir ? describe : describe.skip;
 
 /** El payload de `actoCorte`: la diferencia que manda la caja es contado − esperado. */
 const corte = (cajera: string, contado: number, esperado: number | null, practica = true) => ({

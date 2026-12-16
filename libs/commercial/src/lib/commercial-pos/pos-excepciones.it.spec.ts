@@ -13,6 +13,7 @@ import knexFactory, { type Knex } from 'knex';
 import { PROTOCOLO_CAJA_VERSION, textoParaHuella, type EventoCaja, type EventoSinHuella, type TipoEventoCaja } from '@megadulces/contracts/pos/protocolo-caja';
 import { huellaDe, ingerirLoteCaja, registrarDispositivo } from './pos-libro';
 import { actosDeExcepcion, excepcionesDeCaja } from './pos-excepciones';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -22,9 +23,7 @@ const OTRA = `IT${randomBytes(3).toString('hex')}`;
 const USR = `pdvval_${randomBytes(3).toString('hex')}`;   // en minúsculas, como los guarda identity.users
 const ANA = USR.toUpperCase();                             // como lo escribe la caja en el libro
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[PDV.VAL] NO MEDIDO: sin TP_IT_DB las excepciones de la caja no corren contra la base.');
+const suite = baseRealDisponible('las excepciones de la caja no corren contra la base', '[PDV.VAL]').medir ? describe : describe.skip;
 
 const renglon = (importe: number, precio: number) => ({
   codigo: '7501', nombre: 'Paleta', unidad: 'PZA', cantidad: importe / precio, precio_con_impuestos: precio,
