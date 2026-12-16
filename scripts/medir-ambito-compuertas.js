@@ -31,7 +31,7 @@
  */
 'use strict';
 
-const { execFile } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -82,6 +82,31 @@ function medirUna(g) {
   });
 }
 
+/**
+ * ⛔⛔ **Lo que `.gitignore` excluye NO entra en el ámbito.** La espía ve el disco, no el repo: cuenta
+ * los artefactos locales de cada máquina igual que el código. *Medido el 2026-12-15:* un
+ * `libs/graphify-out/cache/ast/v0.9.11` —caché de una skill, ignorado desde `.gitignore:170`— le
+ * agregó la clave `libs|.11` a **20 de las 46** compuertas. Commitear eso declara en el repo un
+ * ámbito que nadie más tiene, y el `--check` del CI pasa a dar rojo o verde según de qué máquina
+ * salió el JSON: un instrumento que mide el entorno, no la compuerta.
+ *
+ * `git check-ignore --stdin` sale con **1 cuando ninguna ruta está ignorada** —eso no es un error, es
+ * la respuesta «ninguna»— y con 128 cuando de verdad no pudo. Ahí se lanza: un ámbito que no se pudo
+ * medir no se escribe en verde.
+ */
+function ignoradosPorGit(rutas) {
+  if (!rutas.length) return new Set();
+  const aSet = (txt) => new Set(txt.split('\n').map((s) => s.trim().split(path.sep).join('/')).filter(Boolean));
+  try {
+    return aSet(execFileSync('git', ['check-ignore', '--stdin'], {
+      cwd: RAIZ, input: rutas.join('\n'), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+    }));
+  } catch (e) {
+    if (e.status === 1) return aSet(e.stdout || ''); // ninguna ignorada
+    throw new Error(`git check-ignore falló (status ${e.status}): ${e.stderr || e.message}`);
+  }
+}
+
 async function medirTodas() {
   const n = Math.max(2, Math.min(8, os.cpus().length));
   const res = [];
@@ -112,6 +137,9 @@ async function main() {
   if (!modo) { console.error('uso: medir-ambito-compuertas.js --escribir | --check'); process.exit(2); }
   const t0 = Date.now();
   const res = await medirTodas();
+  // Una sola consulta a git para todas las compuertas: lo ignorado sale del ámbito (ver arriba).
+  const ignorados = ignoradosPorGit([...new Set(res.flatMap((r) => r.leidos))]);
+  for (const r of res) r.leidos = r.leidos.filter((f) => !ignorados.has(f));
   const nuevo = {};
   for (const r of res.sort((a, b) => a.g.script.localeCompare(b.g.script))) nuevo[r.g.script] = aEntrada(r);
 
