@@ -23,23 +23,26 @@
   {
     "archivo": "ea-modo-conteo.e2e.ts",
     "prueba": "modo conteo · 1. pantalla quieta con anaquel tomado: peticiones, temporizadores, sockets, CPU (y oculta)",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: expect(locator).toBeVisible() failed Locator: locator('.ic-prod-name') Expected: visible Timeout: 5000ms Error: element(s) not found ",
-    "objetivo": "R6a · D45: la prueba se pone al día sólo donde la pantalla cambió por una decisión firmada; si no, se arregla la pantalla",
-    "desde": "2026-12-16"
+    "motivo": "Intermitente, medido el 2026-12-16 con el mismo código: VERDE en la corrida local de las 12:41, ROJA en la local de las 15:36 y en la 1ª del CI (96f57cc6f), VERDE en la 2ª del CI (28569fce7). En la roja: Error: expect(locator).toBeVisible() failed Locator: locator('.ic-prod-name') Expected: visible Timeout: 5000ms Error: element(s) not found ",
+    "objetivo": "R6a · D45: hallar por qué depende de la corrida (tiempo, orden o carga) y quitarle la dependencia; se saca de la lista cuando se arregla la causa",
+    "desde": "2026-12-16",
+    "estado": "intermitente"
   },
   {
     "archivo": "ea-modo-conteo.e2e.ts",
     "prueba": "modo conteo · 3. sin señal: contar, recargar y volver (¿se retoma?)",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: expect(locator).toBeVisible() failed Locator: locator('.ic-prod-name') Expected: visible Timeout: 5000ms Error: element(s) not found ",
-    "objetivo": "R6a · D45: la prueba se pone al día sólo donde la pantalla cambió por una decisión firmada; si no, se arregla la pantalla",
-    "desde": "2026-12-16"
+    "motivo": "Intermitente, medido el 2026-12-16 con el mismo código: VERDE en la corrida local de las 12:41, ROJA en la local de las 15:36 y en la 1ª del CI (96f57cc6f), VERDE en la 2ª del CI (28569fce7). En la roja: Error: expect(locator).toBeVisible() failed Locator: locator('.ic-prod-name') Expected: visible Timeout: 5000ms Error: element(s) not found ",
+    "objetivo": "R6a · D45: hallar por qué depende de la corrida (tiempo, orden o carga) y quitarle la dependencia; se saca de la lista cuando se arregla la causa",
+    "desde": "2026-12-16",
+    "estado": "intermitente"
   },
   {
     "archivo": "ea-modo-conteo.e2e.ts",
     "prueba": "modo conteo · 5. 401 a media cuenta: qué se le pregunta y qué se borra",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: expect(locator).toBeVisible() failed Locator: locator('.ic-prod-name') Expected: visible Timeout: 5000ms Error: element(s) not found ",
-    "objetivo": "R6a · D45: la prueba se pone al día sólo donde la pantalla cambió por una decisión firmada; si no, se arregla la pantalla",
-    "desde": "2026-12-16"
+    "motivo": "Intermitente, medido el 2026-12-16 con el mismo código: VERDE en la corrida local de las 12:41, ROJA en la local de las 15:36 y en la 1ª del CI (96f57cc6f), VERDE en la 2ª del CI (28569fce7). En la roja: Error: expect(locator).toBeVisible() failed Locator: locator('.ic-prod-name') Expected: visible Timeout: 5000ms Error: element(s) not found ",
+    "objetivo": "R6a · D45: hallar por qué depende de la corrida (tiempo, orden o carga) y quitarle la dependencia; se saca de la lista cuando se arregla la causa",
+    "desde": "2026-12-16",
+    "estado": "intermitente"
   },
   {
     "archivo": "ea-recorrido-s1-contar.e2e.ts",
@@ -506,9 +509,10 @@
   {
     "archivo": "contador-codigo.e2e.ts",
     "prueba": "[ICR.Z1.17] código desconocido o equivocado › 1 · «¿No es este producto?» → por nombre → se anota el ELEGIDO con el código ESCANEADO",
-    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Error: expect(locator).toContainText(expected) failed",
-    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
-    "desde": "2026-12-16"
+    "motivo": "Intermitente, medido el 2026-12-16 con el mismo código: verde en Windows contra producción, ROJA en la 1ª corrida del CI (96f57cc6f) y VERDE en la 2ª (28569fce7). En la roja: el Chromium del runner pinta distinto): Error: expect(locator).toContainText(expected) failed",
+    "objetivo": "R6a · D45: hallar por qué depende de la corrida (tiempo, orden o carga) y quitarle la dependencia; se saca de la lista cuando se arregla la causa",
+    "desde": "2026-12-16",
+    "estado": "intermitente"
   },
   {
     "archivo": "contador-codigo.e2e.ts",
@@ -520,9 +524,10 @@
   {
     "archivo": "contador-codigo.e2e.ts",
     "prueba": "[ICR.Z1.17] código desconocido o equivocado › 2 · NEGATIVA — sin el botón, un código desconocido no deja anotar nada (el hueco que esto cierra)",
-    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
-    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
-    "desde": "2026-12-16"
+    "motivo": "Intermitente, medido el 2026-12-16 con el mismo código: verde en Windows contra producción, ROJA en la 1ª corrida del CI (96f57cc6f) y VERDE en la 2ª (28569fce7). En la roja: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: hallar por qué depende de la corrida (tiempo, orden o carga) y quitarle la dependencia; se saca de la lista cuando se arregla la causa",
+    "desde": "2026-12-16",
+    "estado": "intermitente"
   },
   {
     "archivo": "contador-red-lenta.e2e.ts",

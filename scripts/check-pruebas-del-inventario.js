@@ -31,6 +31,9 @@
  * `[ICR.R6a]` (D44) `--playwright --deuda <lista>`: el reporte es el JSON de playwright (las e2e de las pantallas del
  * inventario, contra el bundle del commit). Se traduce a la forma de vitest y se juzga con las MISMAS reglas, contra su
  * propia lista de deuda. La prueba se nombra con sus `describe` y su título, unidos por « › ».
+ * `[ICR.R6a]` `estado: "intermitente"`: una prueba que, MEDIDO, a veces pasa y a veces no con el mismo código (el
+ * motivo dice en qué corridas). No frena ni si pasa ni si falla, pero sigue exigida: saltada o huérfana es rojo, y el
+ * resumen dice cuántas intermitentes pasaron. Se saca de la lista cuando se arregla la causa, no cuando pasa una vez.
  */
 const fs = require('fs');
 const path = require('path');
@@ -53,7 +56,7 @@ function validarDeuda(deuda) {
     for (const k of ['archivo', 'prueba', 'motivo', 'objetivo', 'desde']) {
       if (typeof d[k] !== 'string' || !d[k].trim()) errores.push(`deuda[${i}] sin «${k}»`);
     }
-    if (d.estado && !['falla', 'saltada'].includes(d.estado)) errores.push(`deuda[${i}] estado inválido: ${d.estado}`);
+    if (d.estado && !['falla', 'saltada', 'intermitente'].includes(d.estado)) errores.push(`deuda[${i}] estado inválido: ${d.estado}`);
     if (d.parte !== undefined && (typeof d.parte !== 'string' || !d.parte.trim())) errores.push(`deuda[${i}] parte inválida`);
     const llave = `${d.archivo} › ${d.prueba}`;
     if (vistas.has(llave)) errores.push(`deuda repetida: ${llave}`);
@@ -88,13 +91,15 @@ function evaluar(reporte, deudaEntera, { parcial = false, parte = null } = {}) {
   let rojas = 0;
   let saltadas = 0;
   let verdes = 0;
+  let intermitentesVerdes = 0;
   for (const p of pruebas) {
     const llave = `${p.archivo} › ${p.prueba}`;
     const d = declarada.get(llave);
     const saltada = p.estado === 'pending' || p.estado === 'skipped' || p.estado === 'todo';
     if (p.estado === 'passed') {
       verdes++;
-      if (d) errores.push(`⛔ deuda VENCIDA (ya pasa, sácala de la lista): ${llave}`);
+      if (d && d.estado === 'intermitente') intermitentesVerdes++;
+      else if (d) errores.push(`⛔ deuda VENCIDA (ya pasa, sácala de la lista): ${llave}`);
     } else if (p.estado === 'failed') {
       rojas++;
       if (!d) errores.push(`⛔ ROJA: ${llave}\n     ${p.mensaje.split('\n')[0].slice(0, 220)}`);
@@ -111,7 +116,7 @@ function evaluar(reporte, deudaEntera, { parcial = false, parte = null } = {}) {
     const llave = `${d.archivo} › ${d.prueba}`;
     if (!pruebas.some((p) => `${p.archivo} › ${p.prueba}` === llave)) errores.push(`⛔ deuda HUÉRFANA (la prueba ya no existe o cambió de nombre): ${llave}`);
   }
-  return { ok: errores.length === 0, errores, resumen: { pruebas: pruebas.length, verdes, rojas, saltadas, declaradas: deuda.length } };
+  return { ok: errores.length === 0, errores, resumen: { pruebas: pruebas.length, verdes, rojas, saltadas, declaradas: deuda.length, intermitentesVerdes } };
 }
 
 /**
@@ -190,6 +195,11 @@ function autoprueba() {
   const dpw = (extra = {}) => ({ archivo: 'a.e2e.ts', prueba: 'grupo › x', motivo: 'm', objetivo: 'R6a', desde: '2026-12-16', ...extra });
   tabla.push(
     ['playwright: verde, sin deuda', desdePlaywright(pw('expected')), [], true],
+    ['playwright: intermitente que falla', desdePlaywright(pw('unexpected')), [dpw({ estado: 'intermitente' })], true],
+    ['playwright: intermitente que pasa (no es vencida)', desdePlaywright(pw('expected')), [dpw({ estado: 'intermitente' })], true],
+    ['⛔ playwright: intermitente que se salta', desdePlaywright(pw('skipped')), [dpw({ estado: 'intermitente' })], false],
+    ['⛔ playwright: intermitente huérfana', desdePlaywright(pw('expected')), [dpw({ prueba: 'otra', estado: 'intermitente' })], false],
+    ['⛔ un estado inventado', desdePlaywright(pw('unexpected')), [dpw({ estado: 'a veces' })], false],
     ['⛔ playwright: una roja sin declarar', desdePlaywright(pw('unexpected')), [], false],
     ['⛔ playwright: un «flaky» no es verde', desdePlaywright(pw('flaky')), [], false],
     ['⛔ playwright: una saltada sin declarar', desdePlaywright(pw('skipped')), [], false],
@@ -237,7 +247,7 @@ function main() {
   const parte = k >= 0 && argv[k + 1] ? argv[k + 1] : null;
   const r = evaluar(reporte, deuda, { parcial, parte });
   const s = r.resumen;
-  console.log(`${e2e ? 'Pantallas del inventario (e2e)' : 'Inventario contra Postgres real'}${parcial ? ' (reporte parcial)' : ''}: ${s.pruebas} pruebas · ${s.verdes} verdes · ${s.rojas} rojas · ${s.saltadas} saltadas · ${s.declaradas} declaradas como deuda`);
+  console.log(`${e2e ? 'Pantallas del inventario (e2e)' : 'Inventario contra Postgres real'}${parcial ? ' (reporte parcial)' : ''}: ${s.pruebas} pruebas · ${s.verdes} verdes · ${s.rojas} rojas · ${s.saltadas} saltadas · ${s.declaradas} declaradas como deuda${s.intermitentesVerdes ? ` (${s.intermitentesVerdes} intermitente(s) pasaron esta vez)` : ""}`);
   for (const e of r.errores) console.log(e);
   if (process.env.GITHUB_ACTIONS) {
     const titulo = r.ok ? 'Inventario' : 'Inventario: ROJO';
