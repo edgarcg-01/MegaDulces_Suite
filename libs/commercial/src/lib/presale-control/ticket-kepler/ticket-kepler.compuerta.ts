@@ -57,8 +57,11 @@ export interface EstadoParaCobrar {
   clienteKepler: string | null;
   /** El vendedor de Kepler de la ruta del pedido (`1V001`). */
   vendedorKepler: string | null;
-  /** La apertura de la caja de la ruta en Kepler (`kdpv_folio_caja`), la más reciente. */
-  caja: { numero: number; apertura: number | null; abierta: boolean; abiertaEl: string | null };
+  /**
+   * La apertura de la caja de la ruta en Kepler (`kdpv_folio_caja`), la más reciente. `sinRespuesta` = Kepler no contestó:
+   * no se sabe si la caja está abierta, y se dice eso en vez de afirmar que está cerrada (ley 12). Frena igual.
+   */
+  caja: { numero: number; apertura: number | null; abierta: boolean; abiertaEl: string | null; sinRespuesta?: boolean };
   /** `YYYY-MM-DD` en México: la fecha del ticket. */
   hoy: string;
   /** SKUs a granel (kg) cuyo peso real no se ha confirmado en la revisión (D10). */
@@ -86,7 +89,9 @@ export function motivosParaCobrar(e: EstadoParaCobrar): string[] {
 
   const caja = CAJA_RUTA_V1[p.sucursal];
   if (caja !== undefined && e.caja.numero !== caja) m.push(`La caja de la ruta en la ${p.sucursal} es la ${caja}, no la ${e.caja.numero}`);
-  if (!e.caja.abierta || e.caja.apertura == null) {
+  if (e.caja.sinRespuesta) {
+    m.push(`No se pudo preguntar a Kepler (${p.sucursal}) por la caja ${e.caja.numero}: intenta de nuevo`);
+  } else if (!e.caja.abierta || e.caja.apertura == null) {
     m.push(`La caja ${e.caja.numero} no está abierta en Kepler: ábrela y vuelve a intentar`);
   } else if (e.caja.abiertaEl !== e.hoy) {
     m.push(`La caja ${e.caja.numero} tiene abierta la apertura ${e.caja.apertura} del ${e.caja.abiertaEl ?? '¿?'}: haz su corte y abre la de hoy`);

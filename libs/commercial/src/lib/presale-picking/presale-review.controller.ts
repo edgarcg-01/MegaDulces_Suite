@@ -7,6 +7,7 @@ import type {
   PresaleReviewFinishResponse,
   PresaleReviewInboxResponse,
   PresaleReviewSearchResponse,
+  PresaleReviewTicketLookup,
   PresaleSubstituteResponse,
   PresaleOtherUnitsResponse,
   PresaleStagingPlacesResponse,
@@ -55,6 +56,14 @@ export class PresaleReviewController {
   @ApiOperation({ summary: '¿En qué pedido por revisar de mi sucursal está este producto? Por código, SKU o nombre' })
   search(@Query() query: Record<string, unknown>): Promise<PresaleReviewSearchResponse> {
     return this.service.search(query);
+  }
+
+  /** `[MCP.57]` El QR del pedido → su ticket, para reimprimirlo. */
+  @Get('ticket/:code')
+  @RequirePermissions(Permission.PREVENTA_GUIAS_GESTIONAR)
+  @ApiOperation({ summary: '[MCP.57] El ticket de Kepler ligado a un pedido de preventa de mi sucursal, por su folio PD-, de cualquier día. Sólo lee.' })
+  ticketOf(@Param('code') code: string, @Query() query: Record<string, unknown>): Promise<PresaleReviewTicketLookup> {
+    return this.service.ticketOf(code, query);
   }
 
   @Get(':id')

@@ -11,13 +11,14 @@ import type {
   PresaleReviewLine,
   PresaleReviewResult,
   PresaleReviewSearchResponse,
+  PresaleReviewTicketLookup,
   PresaleSubstituteResponse,
   PresaleOtherUnitsResponse,
   PresaleReviewPlace,
   PresaleStagingSpot,
   PresaleStagingPlacesResponse,
 } from '@megadulces/contracts';
-import { DEFINICION_UMBRAL_PIEZA_POR_PIEZA, elegirLugar, lugarDelPedido, modoDeConteo, resolverDefinicion } from '@megadulces/contracts';
+import { DEFINICION_UMBRAL_PIEZA_POR_PIEZA, elegirLugar, folioDeLectura, lugarDelPedido, modoDeConteo, resolverDefinicion } from '@megadulces/contracts';
 import { relojMx } from '../warehouse-orders/warehouse-orders.engine';
 import { CommercialOrdersService } from '../commercial-orders/commercial-orders.service';
 import { estadoDeProductos, type EstadoEnSucursal } from '../commercial-inventory/stock-state';
@@ -26,7 +27,8 @@ import { RevisionInvalida, armarRenglonesRevision, buscarEnRenglones, codigosDeF
 import { unidadesDeEscalera } from './presale-substitute.engine';
 import { kdiiPorSku } from '../shared/kdii-lectura';
 import { DiaInvalido, diaDeConsulta } from './bandeja-dia';
-import { MOTIVOS_CAJA, MOTIVOS_PEDIR_QUITAR, MOTIVO_OBLIGATORIO_EN_SERVIDOR, etiquetaDeMotivo } from '@megadulces/contracts';
+import { MOTIVOS_CAJA, MOTIVO_OBLIGATORIO_EN_SERVIDOR } from '@megadulces/contracts';
+import { columnasPeticionQuitar, peticionQuitarDe, type FilaPeticionQuitar } from './peticion-quitar';
 import { MotivoInvalido, armarJustificantes, conMotivosEnRevision, exigirMotivosDeRenglones, motivosPorRenglon } from '../commercial-orders/justificantes.engine';
 import { historiaDeCambios } from '../commercial-orders/justificantes.lectura';
 
@@ -83,6 +85,32 @@ export class PresaleReviewService {
     });
   }
 
+  /**
+   * `[MCP.57]` El ticket de Kepler de un pedido, por su folio. Aparte de `detail`, que sólo abre lo confirmado: un pedido
+   * ya entregado también se reimprime. Fuera del alcance contesta lo mismo que si no existiera.
+   */
+  async ticketOf(code: string, query: Record<string, unknown> = {}): Promise<PresaleReviewTicketLookup> {
+    const folio = folioDeLectura(code);
+    if (!folio) throw new BadRequestException('Eso no es el folio de un pedido.');
+    const almacenes = await this.scope.warehouseIds(query, RUTA);
+    if (almacenes !== null && almacenes.length === 0) throw new ForbiddenException('Tu usuario no tiene una sucursal asignada.');
+    return this.tk.run(async (trx) => {
+      const qb = trx('commercial.orders as o')
+        .leftJoin('commercial.customers as c', function () { this.on('c.id', '=', 'o.customer_id').andOn('c.tenant_id', '=', 'o.tenant_id'); })
+        .leftJoin('commercial.presale_picks as pp', function () { this.on('pp.order_id', '=', 'o.id').andOn('pp.tenant_id', '=', 'o.tenant_id'); })
+        .leftJoin('commercial.order_kepler_documents as d', function () {
+          this.on('d.order_id', '=', 'o.id').andOn('d.tenant_id', '=', 'o.tenant_id').andOnNull('d.unlinked_at');
+        })
+        .where('o.code', folio)
+        .whereNotNull('o.requested_delivery_date');
+      if (almacenes !== null) qb.whereIn('o.warehouse_id', almacenes);
+      const f = await qb.first('o.id', 'o.code', 'c.name as customer_name', 'pp.reviewed_at', 'd.folio_digital') as
+        { id: string; code: string; customer_name: string | null; reviewed_at: unknown; folio_digital: string | null } | undefined;
+      if (!f) throw new NotFoundException('Pedido no encontrado en tu sucursal.');
+      return { order_id: f.id, code: f.code, customer_name: f.customer_name ?? null, reviewed: !!f.reviewed_at, ticket: f.folio_digital ?? null };
+    });
+  }
+
   async detail(orderId: string, query: Record<string, unknown> = {}): Promise<PresaleReviewDetail> {
     if (!UUID_RE.test(orderId)) throw new BadRequestException('id inválido');
     const almacenes = await this.scope.warehouseIds(query, RUTA);
@@ -125,6 +153,8 @@ export class PresaleReviewService {
           sku, unit: r.unit, factor: r.factor,
           ordered: r.ordered, picked: r.picked, restorable: r.restorable, stock,
           ...(r.substitutes_for ? { substitutes_for: r.substitutes_for } : {}),
+          // [MCP.56] La petición del vendedor de quitarlo: sin esto la cajera nunca la veía.
+          ...(r.removal_request ? { removal_request: r.removal_request } : {}),
           ...(codigos ? { codes: sku ? codigos.get(sku) ?? [] : [] } : {}),
           count_mode: modoDeConteo(r, regla.umbral),
         };
@@ -527,24 +557,16 @@ export class PresaleReviewService {
       // [MCP.56] La petición del vendedor de quitarlo, con quién la hizo.
       .leftJoin('identity.users as ru', 'ru.id', 'l.removal_requested_by')
       .select('l.id', 'l.product_id', 'l.quantity', 'l.qty_unit', 'l.qty_factor', 'p.nombre as product_name', 'p.sku',
-        'l.removal_requested_at', 'l.removal_reason', 'l.removal_reason_note',
-        trx.raw(`coalesce(nullif(btrim(ru.nombre), ''), ru.username) AS removal_by_name`));
-    type Fila = {
+        ...columnasPeticionQuitar(trx));
+    type Fila = FilaPeticionQuitar & {
       id: string; product_id: string; quantity: string | number; qty_unit: string | null; qty_factor: string | number | null;
       product_name: string | null; sku?: string | null;
-      removal_requested_at?: Date | string | null; removal_reason?: string | null; removal_reason_note?: string | null; removal_by_name?: string | null;
     };
     return (filas as Fila[])
       .map((l) => ({
         line_id: l.id, product_id: l.product_id, product_name: l.product_name ?? 'Producto', sku: l.sku ?? null,
         quantity: Number(l.quantity), qty_unit: l.qty_unit, qty_factor: l.qty_factor == null ? null : Number(l.qty_factor),
-        removal_request: l.removal_requested_at && l.removal_reason ? {
-          at: l.removal_requested_at instanceof Date ? l.removal_requested_at.toISOString() : String(l.removal_requested_at),
-          by_name: l.removal_by_name ?? null,
-          reason: l.removal_reason,
-          reason_label: etiquetaDeMotivo(MOTIVOS_PEDIR_QUITAR, l.removal_reason) ?? l.removal_reason,
-          reason_note: l.removal_reason_note ?? null,
-        } : null,
+        removal_request: peticionQuitarDe(l),
       }));
   }
 

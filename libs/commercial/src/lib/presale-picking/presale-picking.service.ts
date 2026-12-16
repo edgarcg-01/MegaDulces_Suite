@@ -31,6 +31,7 @@ import type {
   PresaleSubstituteResponse,
 } from '@megadulces/contracts';
 import { esNombreDePromocion } from '@megadulces/contracts';
+import { columnasPeticionQuitar, peticionQuitarDe, type FilaPeticionQuitar } from './peticion-quitar';
 import { estadoDeProductos } from '../commercial-inventory/stock-state';
 import { relojMx } from '../warehouse-orders/warehouse-orders.engine';
 import { CommercialOrdersService } from '../commercial-orders/commercial-orders.service';
@@ -95,7 +96,7 @@ const MAX_DETECCIONES = 12;
 const AREA = 'warehouse/presale-picking';
 
 /** Lo que se lee de `commercial.order_lines` (los numeric de Postgres llegan como string). */
-type FilaRenglon = {
+type FilaRenglon = FilaPeticionQuitar & {
   id: string; product_id: string; quantity: string | number; qty_unit: string | null;
   qty_factor: string | number | null; line_total?: string | number; sku?: string | null; barcode?: string | null; product_name: string | null;
 };
@@ -174,7 +175,10 @@ export class PresalePickingService {
         .leftJoin('catalog.products as p', 'p.id', 'l.product_id')
         .where('l.order_id', orderId)
         .orderBy('l.created_at', 'asc')
-        .select('l.id', 'l.product_id', 'l.quantity', 'l.qty_unit', 'l.qty_factor', 'p.sku', 'p.barcode', 'p.nombre as product_name');
+        // [MCP.56] La petición del vendedor de quitarlo: el surtidor trae el carrito, así que la ve él primero.
+        .leftJoin('identity.users as ru', 'ru.id', 'l.removal_requested_by')
+        .select('l.id', 'l.product_id', 'l.quantity', 'l.qty_unit', 'l.qty_factor', 'p.sku', 'p.barcode', 'p.nombre as product_name',
+          ...columnasPeticionQuitar(trx));
       const reporte = (fila['report'] as PresalePickReport | null) ?? null;
       const revisado = !!fila['reviewed_at'];
       // [MCP.13] Los renglones que el surtidor puso en lugar de otro.
@@ -184,12 +188,14 @@ export class PresalePickingService {
         // [MCP.10.1] Cerrado: lo que quedó en el pedido es lo que hubo... SALVO que la caja lo haya cambiado.
         // Lo que surtió el surtidor sale del reporte; si no aparece ahí, surtió lo que dice el pedido.
         const surtido = fila['finished_at'] ? surtidoPorElSurtidor({ line_id: l.id, product_id: l.product_id, product_name: l.product_name ?? 'Producto', unit: m.unit }, reporte, m.qty) : null;
+        const peticion = fila['finished_at'] ? null : peticionQuitarDe(l);
         return {
           line_id: l.id, product_id: l.product_id, sku: l.sku ?? null, barcode: l.barcode ?? null, product_name: l.product_name ?? 'Producto',
           qty: m.qty, unit: m.unit, factor: m.factor,
           picked: surtido,
           ...(revisado ? { final: m.qty } : {}),
           ...(enLugarDe.has(l.id) ? { substitutes: enLugarDe.get(l.id) } : {}),
+          ...(peticion ? { removal_request: peticion } : {}),
         };
       });
       // [MCP.23] La existencia de cada renglón mientras se surte. Medido en prod (30 días al 2026-11-12): de

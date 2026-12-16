@@ -27,6 +27,7 @@ import { DatePickerModule } from 'primeng/datepicker';
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
 import { diaMxDe, todayMx } from '../../../core/utils/mx-date';
 import { encuestarVisible } from '../../../core/utils/poll-visible';
+import { irConservandoPanel } from '../../../core/panel/ir-conservando-panel';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { UsoService } from '../../../core/services/uso.service';
@@ -65,6 +66,8 @@ import { esFolioDeSuite } from '../pedido-etiqueta-impresion';
 import { cuantasValidas, nivelesDeEspera } from '../lugares-espera';
 import { EtiquetaPedidoService } from '../etiqueta-pedido.service';
 import { CobrarKeplerComponent } from '../components/cobrar-kepler.component';
+import { TicketDelPedidoComponent } from '../components/ticket-del-pedido.component';
+import { botonDe, campoActivo, escribeFueraDelCampo, moverCon, teclaDe } from '../teclas-revision';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 
@@ -119,7 +122,9 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
 @Component({
   selector: 'app-almacen-revision-preventa',
   standalone: true,
-  imports: [CommonModule, FormsModule, ToastModule, DatePickerModule, SegmentedComponent, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, MotivoChipsComponent, JustificantesComponent, CobrarKeplerComponent],
+  imports: [CommonModule, FormsModule, ToastModule, DatePickerModule, SegmentedComponent, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, MotivoChipsComponent, JustificantesComponent, CobrarKeplerComponent, TicketDelPedidoComponent],
+  // [MCP.57] Todo con teclado: cada botón dice su tecla.
+  host: { '(document:keydown)': 'alTeclado($event)' },
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -140,6 +145,13 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
           <div class="rv-top-mid">
             <h1 class="rv-h1">Revisión de pedidos</h1>
             <span class="rv-sub">Antes de cobrar, revisa cada pedido que terminó el surtidor.</span>
+          </div>
+          <!-- [MCP.57] A la mano de la caja: las guías que arma quien reparte y los tickets de cualquier día. -->
+          <div class="rv-ir">
+            <button type="button" class="rv-btn rv-btn-sm" data-tecla="Alt+G" aria-keyshortcuts="Alt+G" (click)="ir('/almacen/pedidos/guias')"><i class="pi pi-truck" aria-hidden="true"></i> Guías de carga</button>
+            @if (puedeVerTickets) {
+              <button type="button" class="rv-btn rv-btn-sm" data-tecla="Alt+T" aria-keyshortcuts="Alt+T" (click)="ir('/comercial/tickets')"><i class="pi pi-receipt" aria-hidden="true"></i> Tickets</button>
+            }
           </div>
           <app-freshness-pill measures="fetch" [since]="cargadoEn()" [staleAfterSec]="60"></app-freshness-pill>
         </header>
@@ -196,6 +208,8 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
           @if (avisoEtiqueta(); as a) {
             <p class="rv-scan-msg rv-scan-mal" role="status"><i class="pi pi-times" aria-hidden="true"></i><span>{{ a }}</span></p>
           }
+          <!-- [MCP.57] No está en la lista (otro día o ya entregado): se busca su ticket para reimprimirlo. -->
+          @if (folioFuera(); as f) { <app-ticket-del-pedido [folio]="f" [enfocar]="true"></app-ticket-del-pedido> }
         </div>
 
         <app-load-state [loading]="cargandoVista()" [error]="errorVista()" [isEmpty]="vistaLista() && !delDia().length"
@@ -300,7 +314,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
       } @else {
         <!-- ─────────── UN PEDIDO ─────────── -->
         <header class="rv-top">
-          <button type="button" class="rv-volver" (click)="cerrarDetalle()" aria-label="Volver a la lista de pedidos">
+          <button type="button" class="rv-volver" data-tecla="Alt+←" aria-keyshortcuts="Alt+ArrowLeft" (click)="cerrarDetalle()" aria-label="Volver a la lista de pedidos">
             <i class="pi pi-arrow-left" aria-hidden="true"></i>
           </button>
           <div class="rv-top-mid">
@@ -310,7 +324,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
           <!-- [MCP.32] La etiqueta del pedido (QR + barras) en la impresora de tickets de la caja. -->
           @if (detalle(); as d) {
             @if (esFolioDeSuite(d.order.code)) {
-              <button type="button" class="rv-btn rv-btn-sm rv-etq" [disabled]="imprimiendo()" (click)="imprimirEtiqueta(d)">
+              <button type="button" class="rv-btn rv-btn-sm rv-etq" data-tecla="F10" aria-keyshortcuts="F10" [disabled]="imprimiendo()" (click)="imprimirEtiqueta(d)">
                 <i class="pi pi-print" aria-hidden="true"></i> Etiqueta
               </button>
             }
@@ -336,12 +350,17 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                 <app-cobrar-kepler [orderId]="d.order.order_id" [cliente]="d.order.customer_name || ''" (cobrado)="alCobrarEnKepler(d, $event)"></app-cobrar-kepler>
                 <!-- [MCP.40.3.1] Al terminar la revisión se queda aquí para cobrar; de aquí se sigue. -->
                 @if (otros()[0]; as sig) {
-                  <button type="button" class="rv-btn" (click)="abrir(sig.order_id)">Seguir con el siguiente · {{ sig.code }}</button>
+                  <button type="button" class="rv-btn" data-tecla="F9" aria-keyshortcuts="F9" (click)="abrir(sig.order_id)">Seguir con el siguiente · {{ sig.code }}</button>
                 } @else {
-                  <button type="button" class="rv-btn" (click)="cerrarDetalle()">Volver a la lista</button>
+                  <button type="button" class="rv-btn" data-tecla="F9" aria-keyshortcuts="F9" (click)="cerrarDetalle()">Volver a la lista</button>
                 }
+              } @else if (puedeVerTickets) {
+                <app-ticket-del-pedido [folio]="d.order.code" [aPeticion]="true"></app-ticket-del-pedido>
               }
             } @else {
+              <!-- [MCP.57] En la computadora, dos columnas: lo que se revisa a la izquierda y la lista siempre a la vista. -->
+              <div class="rv-dos">
+              <div class="rv-izq">
               <div class="rv-prog">
                 <div class="rv-barra" aria-hidden="true"><span [style.width.%]="pct()"></span></div>
                 <b>Producto {{ numeroActual() }} de {{ d.lines.length }}</b>
@@ -387,7 +406,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                 }
               </div>
               @if (progreso().hist.length && !editando()) {
-                <button type="button" class="rv-btn rv-btn-atras" (click)="anterior()"><i class="pi pi-arrow-left" aria-hidden="true"></i> Anterior</button>
+                <button type="button" class="rv-btn rv-btn-atras" data-tecla="F7" aria-keyshortcuts="F7" (click)="anterior()"><i class="pi pi-arrow-left" aria-hidden="true"></i> Anterior</button>
               }
 
               @if (actual(); as l) {
@@ -424,7 +443,9 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     <!-- [MCP.42] Ni «Está bien» ni «a mano»: se identifica y se cuenta, siempre. -->
                     @if (cuentaPiezaPorPieza(l)) {
                       <!-- [MCP.54] Lo corto se cuenta escaneando cada pieza. -->
-                      <span class="rv-espera rv-escanea"><i class="pi pi-barcode" aria-hidden="true"></i> Escanea cada pieza: son {{ l.ordered }}. Si no vino nada, tócalo y escribe 0.</span>
+                      <span class="rv-espera rv-escanea"><i class="pi pi-barcode" aria-hidden="true"></i> Escanea cada pieza: son {{ l.ordered }}. Si no vino nada, presiona «No vino nada» y escribe 0.</span>
+                      <!-- [MCP.63] El de adelante no sale en la lista: sin este botón no había dónde escribir el 0. -->
+                      <button type="button" class="rv-btn rv-btn-sm" data-tecla="Alt+N" aria-keyshortcuts="Alt+N" (click)="elegir(l)">No vino nada</button>
                     } @else if (sePuedeEscanear(l)) {
                       <span class="rv-espera rv-escanea"><i class="pi pi-barcode" aria-hidden="true"></i> Escanéalo o escribe su SKU, y luego cuántos vienen.</span>
                     } @else {
@@ -538,15 +559,18 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                       }
                     }
                     <div class="rv-btns3">
-                      <button type="button" class="rv-btn rv-btn-sm" (click)="hacer(l, { tipo: 'despues' })">Seguir con otro</button>
+                      <button type="button" class="rv-btn rv-btn-sm" data-tecla="F9" aria-keyshortcuts="F9" (click)="hacer(l, { tipo: 'despues' })">Seguir con otro</button>
+                      @if (marca(l)?.contado == null && cuentaPiezaPorPieza(l)) {
+                        <button type="button" class="rv-btn rv-btn-sm" data-tecla="Alt+N" aria-keyshortcuts="Alt+N" (click)="elegir(l)">No vino nada</button>
+                      }
                       @if (puedeCambiarse(l, marca(l)) && cambiando()?.key !== l.key) {
-                        <button type="button" class="rv-btn rv-btn-sm" (click)="abrirCambio(l)">Cambiar por otro producto</button>
+                        <button type="button" class="rv-btn rv-btn-sm" data-tecla="Alt+C" aria-keyshortcuts="Alt+C" (click)="abrirCambio(l)">Cambiar por otro producto</button>
                       }
                       @if (puedeCambiarse(l, marca(l)) && l.factor > 1 && otraUnidad()?.key !== l.key) {
-                        <button type="button" class="rv-btn rv-btn-sm" (click)="abrirOtraUnidad(l)">Contar en otra unidad</button>
+                        <button type="button" class="rv-btn rv-btn-sm" data-tecla="Alt+U" aria-keyshortcuts="Alt+U" (click)="abrirOtraUnidad(l)">Contar en otra unidad</button>
                       }
                       @if (marca(l)?.contado != null) {
-                        <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" (click)="hacer(l, { tipo: 'nohay' })">No hay</button>
+                        <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" data-tecla="F8" aria-keyshortcuts="F8" (click)="hacer(l, { tipo: 'nohay' })">No hay</button>
                       }
                     </div>
                   </section>
@@ -559,10 +583,10 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     @if (l.removal_request; as rq) { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}. Cuéntalo y luego «Quitar del pedido».</span> }
                     <span class="rv-sobra">Se pidieron {{ l.ordered }} y contaste {{ marca(l)!.vienen }}: sobran {{ cantidadTexto(sobran(l), l.unit) }}</span>
                     <span class="rv-espera">Devuélvele {{ cantidadTexto(sobran(l), l.unit) }} al surtidor. Si contaste mal, {{ sePuedeEscanear(l) ? 'escanéalo' : 'búscalo' }} otra vez y vuelve a contar.</span>
-                    <button type="button" class="rv-btn rv-btn-ok" (click)="hacer(l, { tipo: 'devuelto' })">Ya los devolví <i class="pi pi-check" aria-hidden="true"></i></button>
+                    <button type="button" class="rv-btn rv-btn-ok" data-tecla="F4" aria-keyshortcuts="F4" (click)="hacer(l, { tipo: 'devuelto' })">Ya los devolví <i class="pi pi-check" aria-hidden="true"></i></button>
                     <!-- [MCP.46] Para que la venta no se pierda: el cliente se queda con lo de más y se cobra todo lo contado. -->
                     @if (puedeQuedarse(l, marca(l))) {
-                      <button type="button" class="rv-btn" (click)="hacer(l, { tipo: 'quedar' })">Se queda con lo de más</button>
+                      <button type="button" class="rv-btn" data-tecla="Alt+Q" aria-keyshortcuts="Alt+Q" (click)="hacer(l, { tipo: 'quedar' })">Se queda con lo de más</button>
                     }
                   </section>
                 }
@@ -601,13 +625,15 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                       {{ sinClaveKepler().length === 1 ? 'Un producto no tiene' : sinClaveKepler().length + ' productos no tienen' }} clave de Kepler: {{ nombresSinClave() }}.
                       Con {{ sinClaveKepler().length === 1 ? 'él' : 'ellos' }} no se puede cobrar en Kepler: quítalo del pedido o cobra este pedido a mano en Kepler.</p>
                   }
-                  <button type="button" class="rv-btn rv-btn-ok" [disabled]="trabajando() || motivosSinCompletar().length > 0" (click)="terminar(d)">
+                  <button type="button" class="rv-btn rv-btn-ok" data-tecla="F4" aria-keyshortcuts="F4" [disabled]="trabajando() || motivosSinCompletar().length > 0" (click)="terminar(d)">
                     @if (trabajando()) { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> }
                     {{ puedeCobrarEnKepler ? 'Terminar la revisión y cobrar' : 'Terminar y seguir con el siguiente' }}
                   </button>
                 </div>
               }
 
+              </div>
+              <aside class="rv-der" aria-label="Productos del pedido">
               <!-- [MCP.10.2] Lo que falta revisar se toca: el carrito no viene en el orden del pedido. -->
               <!-- [MCP.10.3] Pendientes arriba y lo revisado aparte: menos que leer y menos que bajar. -->
               @if (pendientesTotal() > 0) {
@@ -618,7 +644,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     <button type="button" class="rv-limpiar" (click)="limpiarBusqueda()">Ver todos</button>
                   </p>
                 } @else {
-                  <p class="rv-items-tip">¿Tienes otro en la mano? Escanéalo o escríbelo arriba, o tócalo aquí.</p>
+                  <p class="rv-items-tip">¿Tienes otro en la mano? Escanéalo o escríbelo arriba, o tócalo aquí. <span class="rv-solo-teclado">Con teclado: ↓ para bajar y Enter para contarlo.</span></p>
                 }
                 <ul class="rv-items">
                   @for (x of pendientesOtros(); track x.key) {
@@ -659,6 +685,8 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                 </span>
                 <span class="rv-mono">{{ textoRenglon(x) }}</span>
               </ng-template>
+              </aside>
+              </div>
             }
           }
         </app-load-state>
@@ -678,7 +706,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
   `,
   styles: [`
     :host { display: block; container-type: inline-size; }
-    .rv-page { max-width: 46rem; }
+    .rv-page { max-width: 100rem; }
     .rv-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .rv-top { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-3); }
     .rv-top-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -783,6 +811,9 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
       color: var(--text-main); font-size: var(--fs-lg); font-weight: 800; cursor: pointer; }
     .rv-btn:focus-visible, .rv-card:focus-visible, .rv-pill:focus-visible, .rv-volver:focus-visible, .rv-item-tocar:focus-visible {
       outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+    .rv-btn[data-tecla]::after { content: attr(data-tecla); padding: 0 var(--sp-2); border: 1px solid currentColor; border-radius: var(--r-md);
+      font-family: var(--font-mono); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+    @media (pointer: coarse) { .rv-btn[data-tecla]::after { content: none; } }
     .rv-btn:disabled { cursor: not-allowed; opacity: .6; }
     /* [GP.RF.13] «Está bien» llevaba blanco sobre --ok-fg: 3.30:1 (medido en el navegador). Con --ok-soft-fg, 7.13. */
     .rv-btn-ok { background: var(--ok-soft-fg); border-color: var(--ok-soft-fg); color: var(--card-bg); }
@@ -887,6 +918,24 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
       /* [MCP.55] En el teléfono, «Quitar del pedido» baja a su propio renglón, a todo lo ancho, para el pulgar. */
       .rv-item > .rv-btn-sm, .rv-lugar > .rv-btn-sm { flex-basis: 100%; }
     }
+    /* [MCP.57] La pantalla usa el ancho de la computadora (antes, una franja de 46rem). Lo que se lee o se escribe de
+       corrido conserva un ancho cómodo; lo que crece son las listas. */
+    .rv-ir { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+    .rv-ir .rv-btn-sm { width: auto; min-height: max(2.75rem, var(--tap-min)); }
+    .rv-etq-scan, .rv-fin { max-width: 60rem; }
+    .rv-dos, .rv-izq, .rv-der { min-width: 0; }
+    @media (pointer: coarse) { .rv-solo-teclado { display: none; } }
+    @container (max-width: 48rem) { .rv-top { flex-wrap: wrap; } }
+    @container (min-width: 60rem) {
+      .rv-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(24rem, 1fr)); }
+      .rv-grupo { grid-column: 1 / -1; }
+      .rv-dos { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sp-5); align-items: start; }
+      .rv-izq { position: sticky; top: var(--sp-3); }
+      .rv-der .rv-items-h:first-child { margin-top: 0; }
+      .rv-dos:has(> .rv-der:empty) { grid-template-columns: minmax(0, 60rem); }
+      app-cobrar-kepler { display: block; max-width: 60rem; }
+      .rv-fin ~ .rv-btn { max-width: 60rem; }
+    }
     @media (prefers-reduced-motion: reduce) { .rv-barra span { transition: none; } }
   `],
 })
@@ -911,6 +960,10 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
 
   // ── [MCP.54] Lugares de espera: N1 piso (lleva caja), N2–N3 repisa (va en bolsa) ─────────────────────────────
   /** Quien administra las ubicaciones (D-54.5: Gerencia) da de alta; los demás sólo ven. */
+  /** `[MCP.57]` Historial y reimpresión de tickets viven en Comercial › Tickets de venta: sin su clave no se ofrecen. */
+  readonly puedeVerTickets = inject(PermissionsService).has(Permission.COMMERCIAL_TICKETS_VER);
+  /** `[MCP.57]` El folio escaneado que no está en la lista: se busca su ticket. */
+  readonly folioFuera = signal<string | null>(null);
   readonly puedeDarDeAltaLugares = inject(PermissionsService).has(Permission.ALMACEN_UBICACIONES_GESTIONAR);
   readonly verLugares = signal(false);
   readonly lugares = signal<{ estado: 'cargando' | 'listo' | 'error'; error?: string; niveles: ReturnType<typeof nivelesDeEspera> } | null>(null);
@@ -1176,6 +1229,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
 
   ngOnInit(): void {
     this.cargar();
+    if (!this.route.snapshot?.queryParamMap?.get('pedido')) this.enfocarEtiqueta();
     encuestarVisible(REFRESCO_MS, () => this.cargar(true), { destroyRef: this.destroyRef, zone: this.zone });
     // `?pedido=<id>` abre el pedido; volver atrás en el navegador regresa a la lista.
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((q) => {
@@ -1245,6 +1299,49 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
       },
       error: (e) => { this.cargandoDetalle.set(false); this.errorDetalle.set(mensaje(e, 'No se pudo abrir el pedido.')); },
     });
+  }
+
+  /**
+   * `[MCP.57]` A otra pantalla de la Suite, **sin tirar la pantalla partida** (`[MT.5.4]`).
+   *
+   * ⛔ Antes le pasaba al Router la URL en texto, y eso cierra el panel lateral: Angular parsea ese texto como el
+   * arbol de rutas COMPLETO, asi que lo que no este escrito ahi deja de existir — y el panel no esta escrito ahi.
+   * (El nombre de ese metodo no se escribe aqui a proposito: el candado lo busca por texto y no distingue un
+   * comentario de una llamada, asi que nombrarlo volveria a poner la pantalla en la lista.) Lo sufren
+   * los dos botones de esta pantalla, «Guias de carga» (Alt+G) y «Tickets» (Alt+T): quien tenga el panel abierto y
+   * los apriete lo pierde. `irConservandoPanel` reinyecta el grupo del panel en el arbol del destino; si el destino
+   * trae panel propio, gana el destino.
+   */
+  ir(ruta: string): void { void irConservandoPanel(this.router, ruta); }
+
+  /**
+   * `[MCP.57]` El teclado aprieta los MISMOS botones que se ven. Con un diálogo abierto (confirmar el cobro) no hace
+   * nada: ahí mandan Tab, Enter y Esc, y el foco nace en «Cancelar».
+   */
+  alTeclado(ev: KeyboardEvent): void {
+    if (ev.defaultPrevented || document.querySelector('.p-dialog')) return;
+    const raiz = this.host.nativeElement;
+    const en = ev.target instanceof HTMLElement ? ev.target : null;
+    const dentro = !!en && (raiz.contains(en) || en === document.body);
+    if (!dentro) return;
+    const t = teclaDe(ev);
+    if (t === 'F2') { const c = campoActivo(raiz); if (c) { ev.preventDefault(); c.focus(); } return; }
+    if (t) { const b = botonDe(raiz, t); if (b) { ev.preventDefault(); b.click(); } return; }
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      const a = moverCon(raiz, en, ev.key === 'ArrowDown');
+      if (a) { ev.preventDefault(); a.focus(); }
+      return;
+    }
+    // El lector escribió con el foco en un botón: la primera letra ya cae en el campo.
+    if (escribeFueraDelCampo(ev, en)) campoActivo(raiz)?.focus();
+  }
+
+  /** `[MCP.57]` En la lista, la pistola queda lista para el QR sin tocar el mouse (en celular no: abriría el teclado). */
+  private enfocarEtiqueta(): void {
+    afterNextRender(() => {
+      if (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches) return;
+      this.host.nativeElement.querySelector<HTMLInputElement>('#rv-etq-in')?.focus({ preventScroll: true });
+    }, { injector: this.injector });
   }
 
   cerrarDetalle(): void {
@@ -1378,7 +1475,10 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     campo.value = '';
     if (!q) return;
     const folio = folioDeLectura(q);
+    this.folioFuera.set(null);
     const msg = folio ? this.abrirPorFolio(folio) : `«${q}» no es la etiqueta de un pedido. Escanea el QR o el código de barras de la etiqueta.`;
+    // [MCP.57] De otro día o ya entregado: quien puede ver tickets lo reimprime; sin la clave, el aviso de siempre.
+    if (msg && folio && this.puedeVerTickets && !this.enLista(folio)) { this.avisoEtiqueta.set(null); this.folioFuera.set(folio); return; }
     this.avisoEtiqueta.set(msg);
     if (msg) this.anuncio.set(msg);
   }
@@ -1390,13 +1490,16 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   abrirPorFolio(folio: string): string | null {
     const actual = this.detalle()?.order;
     if (actual?.code === folio) return `Ya estás en el pedido ${folio}.`;
-    const filas = [...(this.bandeja()?.data ?? []), ...(this.bandejaDia()?.data ?? [])];
-    const p = filas.find((x) => x.code === folio);
+    const p = this.enLista(folio);
     if (!p) return `${folio} no está en los pedidos por revisar de tu sucursal (ni en el día que estás viendo).`;
     this.avisoEtiqueta.set(null);
     this.anuncio.set(`Abriendo ${folio}: ${p.customer_name || 'cliente sin nombre'}.`);
     this.abrir(p.order_id);
     return null;
+  }
+
+  private enLista(folio: string): PresaleReviewInboxRow | undefined {
+    return [...(this.bandeja()?.data ?? []), ...(this.bandejaDia()?.data ?? [])].find((x) => x.code === folio);
   }
 
   /** `[MCP.32]` La etiqueta del pedido en la impresora de tickets (80 mm). */
@@ -1959,6 +2062,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
 
   private limpiarDetalle(): void {
     this.abierto.set(null);
+    this.folioFuera.set(null);
+    this.enfocarEtiqueta();
     this.detalle.set(null);
     this.editando.set(null);
     this.elegido.set(null);

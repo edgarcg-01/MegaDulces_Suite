@@ -1,11 +1,16 @@
 /**
  * `[MCP.56]` «Pedir quitar»: con el surtido ya empezado, el vendedor ya no corrige el pedido (D1 de MCP.18), pero sí
- * puede PEDIR que se quite un producto, con su motivo. La cajera lo ve en Revisión y lo quita al revisar. Reglas puras;
+ * puede PEDIR que se quite un producto, con su motivo. Lo quita el surtidor; si ya terminó, la caja al revisar. Reglas puras;
  * el servidor decide lo mismo (\`bloqueoParaPedirQuitar\`) y es quien manda.
  */
 import { MOTIVOS_PEDIR_QUITAR, etiquetaDeMotivo, type PresaleSellerOrder } from '@megadulces/contracts';
 import type { PresaleSellerSearchOrder } from '@megadulces/contracts';
 import type { LineaDelPedido } from './articulos-pedido';
+
+/** Quién lo va a quitar: el surtidor mientras surte; si ya terminó, la caja al revisar. */
+export function quienQuita(p: Pick<PresaleSellerOrder, 'finished'>): string {
+  return p.finished ? 'La caja lo quita al revisar' : 'El surtidor lo quita';
+}
 
 /** ¿Este pedido admite peticiones? Tuyo, agendado, ya en surtido y sin revisar, cobrar ni entregar. */
 export function puedePedirQuitar(p: PresaleSellerOrder): boolean {

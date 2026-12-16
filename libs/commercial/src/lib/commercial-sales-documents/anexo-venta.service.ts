@@ -283,6 +283,27 @@ export class AnexoVentaService {
     }
   }
 
+  /**
+   * `[MCP.61]` HTML → PDF de rollo: 80 mm de ancho y UNA página del alto de su contenido, para que la impresora de
+   * tickets no corte a media firma ni escupa una hoja carta en blanco. Mismo navegador compartido.
+   */
+  async renderRollo(html: string): Promise<Buffer> {
+    const browser = await AnexoVentaService.getBrowser();
+    const page = await browser.newPage();
+    try {
+      await page.setViewport({ width: 302, height: 400 }); // 80 mm a 96 ppp
+      await page.emulateMediaType('print');
+      await page.setContent(html, { waitUntil: 'load', timeout: 30000 });
+      const alto = await page.evaluate('Math.ceil(document.body.getBoundingClientRect().height)') as number;
+      return Buffer.from(await page.pdf({
+        width: '80mm', height: `${alto + 8}px`, printBackground: true, margin: { top: '0', bottom: '0', left: '0', right: '0' },
+      }));
+    } finally {
+      await page.close().catch(() => undefined);
+      AnexoVentaService.touchIdle();
+    }
+  }
+
   // ── formato ────────────────────────────────────────────────────────────
   private m(n: any): string {
     return '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

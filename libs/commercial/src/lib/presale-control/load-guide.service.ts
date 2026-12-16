@@ -28,8 +28,8 @@ import type {
 import { relojMx } from '../warehouse-orders/warehouse-orders.engine';
 import { AnexoVentaService } from '../commercial-sales-documents/anexo-venta.service';
 import { PresaleControlService } from './presale-control.service';
-import { htmlGuiaCarga, pieGuiaCarga, type LoadGuideSnapshot } from './load-guide.pdf';
-import { htmlLiquidacion, pieLiquidacion, type LiquidationSnapshot } from './load-guide-liquidation.pdf';
+import { htmlGuiaCarga, htmlGuiaTicket, pieGuiaCarga, type LoadGuideSnapshot } from './load-guide.pdf';
+import { htmlLiquidacion, htmlLiquidacionTicket, pieLiquidacion, type LiquidationSnapshot } from './load-guide-liquidation.pdf';
 import {
   bloqueoSucursalesLiquidacion,
   completarGrupos,
@@ -82,6 +82,14 @@ type GuideRow = {
   liquidation_id: string | null;
   liquidation_folio: string | null;
 };
+
+/** `[MCP.61]` En qué papel sale la guía. Sin decirlo, carta: así la piden las pantallas que no se han actualizado. */
+export type PapelGuia = 'carta' | 'ticket';
+export function papelDe(v: unknown): PapelGuia {
+  if (v === undefined || v === '' || v === 'letter') return 'carta';
+  if (v === 'ticket') return 'ticket';
+  throw new BadRequestException('paper debe ser «ticket» o «letter».');
+}
 
 /**
  * `[MCP.5]` Guías de carga de preventa (Fase MCP, ADR-089).
@@ -259,6 +267,7 @@ export class LoadGuideService {
   async imprimir(id: string, query: Record<string, unknown> | undefined, quien: QuienPide): Promise<{ pdf: Buffer; guia: LoadGuide }> {
     if (!UUID_RE.test(id)) throw new BadRequestException('id de guía inválido');
     const userId = this.usuario();
+    const papel = papelDe(query?.['paper']);
     const branches = await this.sucursalesCaja(query, quien);
     if (branches !== null && branches.length === 0) throw new NotFoundException('Guía no encontrada.');
 
@@ -277,7 +286,7 @@ export class LoadGuideService {
       // Impresa o ya liquidada: se reimprime la misma foto que se firmó.
       if (estado.status === 'impresa' || estado.status === 'liquidada') {
         const snap = estado.snapshot as LoadGuideSnapshot;
-        const pdf = await this.renderizar(snap, true, sello);
+        const pdf = await this.renderizar(snap, true, sello, papel);
         await trx('commercial.load_guides').where({ id }).update({ print_count: trx.raw('print_count + 1'), updated_at: trx.fn.now() });
         const [reimpresa] = await this.guias(trx, { id, branches: null });
         return { pdf, guia: reimpresa };
@@ -323,7 +332,7 @@ export class LoadGuideService {
         })),
         total: g.total,
       };
-      const pdf = await this.renderizar(snap, false, sello);
+      const pdf = await this.renderizar(snap, false, sello, papel);
       await trx('commercial.load_guides').where({ id, status: 'abierta' }).update({
         status: 'impresa',
         snapshot: JSON.stringify(snap),
@@ -565,6 +574,7 @@ export class LoadGuideService {
     query: Record<string, unknown> | undefined,
     quien: QuienPide,
   ): Promise<{ pdf: Buffer; liquidacion: LoadGuideLiquidation }> {
+    const papel = papelDe(query?.['paper']);
     const ids = this.idsGuias(body?.guide_ids);
     const conteo = this.conteo(body?.cash_breakdown);
     const notas = this.texto(body?.notes, 'La nota');
@@ -695,7 +705,9 @@ export class LoadGuideService {
       if (n !== ids.length) throw new ConflictException('Una de las guías cambió mientras se liquidaba: actualiza.');
 
       const sello = new Date().toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
-      const pdf = await this.pdf.renderPdf(htmlLiquidacion(snap, { reimpresion: false }), pieLiquidacion(folio, 'liquidada ' + sello));
+      const pdf = papel === 'ticket'
+        ? await this.pdf.renderRollo(htmlLiquidacionTicket(snap, { reimpresion: false, sello }))
+        : await this.pdf.renderPdf(htmlLiquidacion(snap, { reimpresion: false }), pieLiquidacion(folio, 'liquidada ' + sello));
       const [liquidacion] = await this.leerLiquidaciones(trx, { id: liqId, branches: null });
       this.logger.log(`[MCP.7] ${folio}: ${ids.length} guía(s) de ${p.rider_user_id}, contado ${contado} vs declarado ${p.declared_cash} (dif ${diferencia})`);
       return { pdf, liquidacion };
@@ -714,6 +726,7 @@ export class LoadGuideService {
 
   /** `[MCP.7]` Reimprime el comprobante desde su foto, marcado REIMPRESIÓN. */
   async reimprimirLiquidacion(id: string, query: Record<string, unknown> | undefined, quien: QuienPide): Promise<{ pdf: Buffer; liquidacion: LoadGuideLiquidation }> {
+    const papel = papelDe(query?.['paper']);
     if (!UUID_RE.test(id)) throw new BadRequestException('id de liquidación inválido');
     const branches = await this.sucursalesCaja(query, quien);
     if (branches !== null && branches.length === 0) throw new NotFoundException('Liquidación no encontrada.');
@@ -722,10 +735,12 @@ export class LoadGuideService {
       if (!visible) throw new NotFoundException('Liquidación no encontrada.');
       const fila = (await trx('commercial.load_guide_liquidations').where({ id }).first('snapshot')) as { snapshot: LiquidationSnapshot };
       const sello = new Date().toLocaleString('es-MX', { timeZone: 'America/Mexico_City' });
-      const pdf = await this.pdf.renderPdf(
-        htmlLiquidacion(fila.snapshot, { reimpresion: true, reimpresa_en: sello }),
-        pieLiquidacion(visible.folio, 'reimpresa ' + sello),
-      );
+      const pdf = papel === 'ticket'
+        ? await this.pdf.renderRollo(htmlLiquidacionTicket(fila.snapshot, { reimpresion: true, sello }))
+        : await this.pdf.renderPdf(
+            htmlLiquidacion(fila.snapshot, { reimpresion: true, reimpresa_en: sello }),
+            pieLiquidacion(visible.folio, 'reimpresa ' + sello),
+          );
       await trx('commercial.load_guide_liquidations').where({ id }).update({ print_count: trx.raw('print_count + 1') });
       const [liquidacion] = await this.leerLiquidaciones(trx, { id, branches: null });
       return { pdf, liquidacion };
@@ -913,7 +928,8 @@ export class LoadGuideService {
     return userId;
   }
 
-  private async renderizar(snap: LoadGuideSnapshot, reimpresion: boolean, sello: string): Promise<Buffer> {
+  private async renderizar(snap: LoadGuideSnapshot, reimpresion: boolean, sello: string, papel: PapelGuia): Promise<Buffer> {
+    if (papel === 'ticket') return this.pdf.renderRollo(htmlGuiaTicket(snap, { reimpresion, sello }));
     return this.pdf.renderPdf(
       htmlGuiaCarga(snap, { reimpresion, reimpresa_en: reimpresion ? sello : undefined }),
       pieGuiaCarga(snap.folio, (reimpresion ? 'reimpresa ' : 'impresa ') + sello),

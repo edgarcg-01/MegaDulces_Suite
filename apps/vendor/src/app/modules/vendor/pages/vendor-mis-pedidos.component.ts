@@ -15,7 +15,7 @@ import { VendorService } from '../vendor.service';
 import { RecuentoDiaService } from '../recuento-dia.service';
 import { articulosDelPedido, enOrdenDeCaptura, filtrarPedidos, type Articulo, type FiltroMisPedidos, type LineaDelPedido } from '../articulos-pedido';
 import { ajustar, cambiosDe, cuentaDe, deshacer, motivoSugerido, quitar, renglonEditable, type Edicion, type RenglonEditable } from '../editar-pedido';
-import { conPeticion, esRenglonVivo, peticionDe, puedePedirQuitar } from '../pedir-quitar';
+import { conPeticion, esRenglonVivo, peticionDe, puedePedirQuitar, quienQuita } from '../pedir-quitar';
 import { diasALaMano, esDia, hoyMx, nombreCorto as diaCorto, nombreLargo, sinVerFuera } from '../mis-pedidos-dia';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { VendorMisCotizacionesComponent } from './vendor-mis-cotizaciones.component';
@@ -80,10 +80,10 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
         [opciones]="motivosCancelar" confirmarTexto="Cancelar el pedido" [busy]="guardandoMotivo()"
         (confirm)="confirmarCancelar(c, $event)" (cancel)="cancelando.set(null)"></app-vendor-motivo-sheet>
     }
-    <!-- [MCP.56] Pedir quitar un producto de un pedido que ya se surte: la caja lo quita al revisar. -->
+    <!-- [MCP.56] Pedir quitar un producto de un pedido que ya se surte: lo quita el surtidor; si ya terminó, la caja. -->
     @if (pidiendoQuitar(); as pq) {
       <app-vendor-motivo-sheet titulo="¿Por qué pides quitarlo?"
-        [sub]="pq.a.producto + ' · ' + pq.p.code + ' · la caja lo quita al revisar y no se cobra'"
+        [sub]="pq.a.producto + ' · ' + pq.p.code + ' · ' + quienQuita(pq.p) + ' y no se cobra'"
         [opciones]="motivosPedirQuitar" inicial="quitar" confirmarTexto="Pedir quitar" [busy]="guardandoMotivo()"
         (confirm)="confirmarPedirQuitar(pq.p, pq.a, $event)" (cancel)="pidiendoQuitar.set(null)"></app-vendor-motivo-sheet>
     }
@@ -382,13 +382,13 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
                         }
                       </tbody>
                     </table>
-                    <!-- [MCP.56] Ya en surtido no se corrige, pero se PIDE quitar: la caja lo quita al revisar. Fuera de la
+                    <!-- [MCP.56] Ya en surtido no se corrige, pero se PIDE quitar (ver quienQuita). Fuera de la
                          tabla, para que la tabla siga diciendo sólo lo pedido contra lo surtido. -->
                     @if (puedePedirQuitar(p)) {
                       <div class="mp-pq">
                         @for (a of arts; track a.clave) {
                           @if (peticionDe(lineasArr(p), a.clave); as pq) {
-                            <p class="mp-pq-ya" role="status">Pediste quitar <b>{{ a.producto }}</b> · {{ pq.motivo }}@if (pq.nota) {: {{ pq.nota }}}. La caja lo quita al revisar.
+                            <p class="mp-pq-ya" role="status">Pediste quitar <b>{{ a.producto }}</b> · {{ pq.motivo }}@if (pq.nota) {: {{ pq.nota }}}. {{ quienQuita(p) }}.
                               <button type="button" class="mp-art-re" [disabled]="ocupado() === p.order_id" (click)="retirarPeticion(p, a)" [attr.aria-label]="'Ya no quitar ' + a.producto">Ya no</button></p>
                           }
                         }
@@ -404,7 +404,7 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
                           <button type="button" class="mp-acc-b" [disabled]="ocupado() === p.order_id" (click)="eligiendoQuitar.set(p.order_id)">
                             <i class="pi pi-minus-circle" aria-hidden="true"></i> Pedir quitar un producto
                           </button>
-                          <span class="mp-nota">Ya lo están surtiendo: no se corrige, pero la caja quita lo que pidas al revisar.</span>
+                          <span class="mp-nota">{{ p.finished ? 'Ya lo surtieron: no se corrige, pero la caja quita lo que pidas al revisar.' : 'Ya lo están surtiendo: no se corrige, pero el surtidor quita lo que pidas.' }}</span>
                         }
                       </div>
                     }
@@ -670,6 +670,7 @@ export class VendorMisPedidosComponent implements OnInit {
   // ─── [MCP.56] Pedir quitar (con el surtido ya empezado) ───
   readonly motivosPedirQuitar = MOTIVOS_PEDIR_QUITAR;
   readonly puedePedirQuitar = puedePedirQuitar;
+  readonly quienQuita = quienQuita;
   readonly peticionDe = peticionDe;
   readonly esRenglonVivo = esRenglonVivo;
   /** La hoja del motivo de «Pedir quitar»; `null` = cerrada. */
@@ -1097,7 +1098,7 @@ export class VendorMisPedidosComponent implements OnInit {
         this.pidiendoQuitar.set(null);
         this.eligiendoQuitar.set(null);
         this.ponerPeticion(p.order_id, a.clave, r.removal_request);
-        this.toast.add({ severity: 'info', summary: 'Pedido a la caja', detail: `${a.producto}: la caja lo quita al revisar.` });
+        this.toast.add({ severity: 'info', summary: p.finished ? 'Pedido a la caja' : 'Pedido al surtidor', detail: `${a.producto}: ${quienQuita(p)}.` });
       },
       error: (e) => {
         this.guardandoMotivo.set(false);

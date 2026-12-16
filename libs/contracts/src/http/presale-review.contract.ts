@@ -186,6 +186,16 @@ export interface PresaleReviewDetail {
   count_rule?: { umbral: number | null; motivo?: string };
 }
 
+/** `[MCP.57]` El ticket de Kepler ligado a un pedido, buscado por su folio (QR), de cualquier día y aunque ya se entregó. */
+export interface PresaleReviewTicketLookup {
+  order_id: string;
+  code: string;
+  customer_name: string | null;
+  reviewed: boolean;
+  /** `01UD1004-0004013`. `null` = no tiene documento ligado. */
+  ticket: string | null;
+}
+
 export interface PresaleReviewFinishRequest {
   /**
    * Una entrada por cada renglón de la revisión. `final` = lo que se queda en el pedido y se cobra
