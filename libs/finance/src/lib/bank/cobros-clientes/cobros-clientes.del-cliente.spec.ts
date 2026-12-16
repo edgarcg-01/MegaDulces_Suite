@@ -1,6 +1,6 @@
 import type { CobroClienteDto } from '@megadulces/contracts';
 
-import { renglonesDeLaCuenta } from './cobros-clientes.armado';
+import { pendientesPorCliente, renglonesDeLaCuenta } from './cobros-clientes.armado';
 import { patronDeCodigo } from './cobros-clientes.query';
 import { leerCodigosDeCliente } from './propuesta-cobro';
 
@@ -55,5 +55,33 @@ describe('[CAU.1.7] patronDeCodigo — el recorte de depósitos no pierde ningun
   it('⛔ un número suelto no es cliente: ni la propuesta lo lee ni el recorte lo trae', () => {
     expect(leerCodigosDeCliente(['FOLIO 25025'])).toEqual([]);
     expect(cumple(patronDeCodigo('25025'), 'FOLIO 25025')).toBe(false);
+  });
+});
+
+describe('[CAU.1.7] pendientesPorCliente — la línea de Crédito', () => {
+  it('cuenta por cliente sólo lo listo que Kepler no tiene igual; lo distinto o a medias se cuenta en «revisar»', () => {
+    const xs = [
+      renglon({ renglon_banco: 'a', importe: 100, registrable: true }),
+      renglon({ renglon_banco: 'b', importe: 50.255, testigo: 'otra_factura' }),
+      renglon({ renglon_banco: 'c', importe: 999, testigo: 'coincide' }),
+      renglon({ renglon_banco: 'd', importe: 999, registro: { estado: 'escrito', folio: '1', nota: null } }),
+      renglon({ renglon_banco: 'e', importe: 999, estado: 'a_mano', motivo: 'sin_factura_exacta' }),
+      renglon({ renglon_banco: 'f', importe: 10, registro: { estado: 'en_duda', folio: null, nota: null } }),
+      renglon({ renglon_banco: 'g', importe: 7, sucursal: '08', cliente: 'c2035 ', cliente_nombre: 'OTRO' }),
+      renglon({ renglon_banco: 'h', importe: 3, sucursal: '08', cliente: 'C2035' }),
+    ];
+    expect(pendientesPorCliente(xs)).toEqual([
+      { sucursal: '01', cliente: 'C1010', cliente_nombre: null, depositos: 3, importe: 160.26, revisar: 2, registrables: 1 },
+      { sucursal: '08', cliente: 'c2035', cliente_nombre: 'OTRO', depositos: 2, importe: 10, revisar: 0, registrables: 0 },
+    ]);
+  });
+
+  it('⛔ lo registrado por la Suite que Kepler tiene DISTINTO sigue pendiente', () => {
+    const x = renglon({ testigo: 'otra_forma_de_pago', registro: { estado: 'escrito', folio: '1', nota: null } });
+    expect(pendientesPorCliente([x])).toMatchObject([{ depositos: 1, revisar: 1 }]);
+  });
+
+  it('sin nada pendiente, vacía', () => {
+    expect(pendientesPorCliente([renglon({ testigo: 'coincide' })])).toEqual([]);
   });
 });

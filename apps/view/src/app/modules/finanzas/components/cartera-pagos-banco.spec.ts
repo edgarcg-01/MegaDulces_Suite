@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { CobroClienteDto, CobrosDeClienteDto, RegistroCobroClienteDto } from '@megadulces/contracts';
 
-import { pagoEnPalabras, pagosDelBanco, resumenEnPalabras, yaEnKepler } from './cartera-pagos-banco';
-import { conResultado, renglonesConResultado } from '../pages/bancos/bancos-cobros-clientes';
+import { pagoEnPalabras, pagosDelBanco, pendienteEnPalabras, resumenEnPalabras, yaEnKepler } from './cartera-pagos-banco';
+import { conResultado, renglonesConResultado, testigoEnPalabras } from '../pages/bancos/bancos-cobros-clientes';
 
 /**
  * `[CAU.1.7]` Crédito › detalle del cliente › Pagos del banco. Lo que se espera sale de la regla de la pieza: lo ya en
@@ -86,5 +86,26 @@ describe('[CAU.1.7] Pagos del banco en el detalle del cliente', () => {
     const nueva = conResultado(d, 'A', res('escrito', '0000672'));
     expect(nueva.renglones[0]).toMatchObject({ registrable: false, registro: { estado: 'escrito', folio: '0000672' } });
     expect(conResultado(d, 'A', res('apagado', null))).toBe(d);
+  });
+});
+
+describe('[CAU.1.7] la regla «ya en Kepler» es la misma que el tono de Bancos', () => {
+  it('en todas las combinaciones de testigo y registro', () => {
+    const testigos = ['coincide', 'otra_factura', 'otro_cliente', 'otra_forma_de_pago', 'sin_cobro'] as const;
+    const registros = [null, 'escribiendo', 'escrito', 'cedido', 'rechazado', 'en_duda', 'apagado'] as const;
+    for (const t of testigos) for (const r of registros) {
+      const x = lista({ testigo: t, registro: r ? { estado: r, folio: '1', nota: null } : null });
+      expect([t, r, yaEnKepler(x)]).toEqual([t, r, testigoEnPalabras(x).tono === 'ok']);
+    }
+  });
+});
+
+describe('[CAU.1.7] la línea de pendientes de Crédito', () => {
+  const p = (depositos: number, revisar: number) => ({ sucursal: '01', cliente: 'C1010', cliente_nombre: null, depositos, importe: 1, revisar, registrables: 0 });
+  it('dice cuántos depósitos y si Kepler dice otra cosa', () => {
+    expect(pendienteEnPalabras(p(1, 0))).toBe('1 depósito');
+    expect(pendienteEnPalabras(p(3, 0))).toBe('3 depósitos');
+    expect(pendienteEnPalabras(p(2, 2))).toBe('2 depósitos, Kepler dice otra cosa');
+    expect(pendienteEnPalabras(p(3, 1))).toBe('3 depósitos, en 1 Kepler dice otra cosa');
   });
 });

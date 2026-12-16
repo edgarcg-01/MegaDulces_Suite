@@ -1,4 +1,4 @@
-import type { CobroClienteDto, CobrosClientesDto, MotivoCobroAManoDto, RegistroDeLaSuiteDto, TestigoKeplerDto } from '@megadulces/contracts';
+import { cobroYaEnKepler, type CobroClienteDto, type CobrosClientesDto, type MotivoCobroAManoDto, type PagoPendienteDeClienteDto, type RegistroDeLaSuiteDto, type TestigoKeplerDto } from '@megadulces/contracts';
 
 import type { FacturaQueCuadra } from '../../collection-deposits/facturas-que-cuadran';
 import type { HechosCobrosClientes } from './cobros-clientes.query';
@@ -117,4 +117,26 @@ export function renglonesDeLaCuenta(renglones: readonly CobroClienteDto[], sucur
   const c = cliente.trim().toUpperCase();
   const es = (s: string | null, k: string | null) => s === sucursal && (k ?? '').trim().toUpperCase() === c;
   return renglones.filter((x) => es(x.sucursal, x.cliente) || x.cuentas.some((k) => es(k.sucursal, k.cliente)));
+}
+
+const DISTINTO = new Set(['otra_factura', 'otro_cliente', 'otra_forma_de_pago']);
+
+/**
+ * `[CAU.1.7]` Los depósitos listos que Kepler no tiene igual, contados por cliente: lo que espera a Crédito. Primero
+ * los que tienen algo que revisar, luego por importe. Puro.
+ */
+export function pendientesPorCliente(renglones: readonly CobroClienteDto[]): PagoPendienteDeClienteDto[] {
+  const por = new Map<string, PagoPendienteDeClienteDto>();
+  for (const x of renglones) {
+    if (x.estado !== 'lista' || !x.sucursal || !x.cliente || cobroYaEnKepler(x)) continue;
+    const k = `${x.sucursal}|${x.cliente.trim().toUpperCase()}`;
+    const p = por.get(k) ?? { sucursal: x.sucursal, cliente: x.cliente.trim(), cliente_nombre: x.cliente_nombre, depositos: 0, importe: 0, revisar: 0, registrables: 0 };
+    p.depositos++;
+    p.importe = Math.round((p.importe + x.importe) * 100) / 100;
+    const aMedias = x.registro?.estado === 'en_duda' || x.registro?.estado === 'escribiendo' || x.registro?.estado === 'rechazado';
+    if (DISTINTO.has(x.testigo ?? '') || aMedias) p.revisar++;
+    if (x.registrable) p.registrables++;
+    por.set(k, p);
+  }
+  return [...por.values()].sort((a, b) => b.revisar - a.revisar || b.importe - a.importe);
 }

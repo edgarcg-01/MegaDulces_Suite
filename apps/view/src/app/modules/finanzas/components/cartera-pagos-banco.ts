@@ -1,4 +1,4 @@
-import type { CobroClienteDto, CobrosDeClienteDto } from '@megadulces/contracts';
+import { cobroYaEnKepler, type CobroClienteDto, type CobrosDeClienteDto, type PagoPendienteDeClienteDto } from '@megadulces/contracts';
 
 import { MOTIVO, bloqueoEnPalabras, testigoEnPalabras, type Tono } from '../pages/bancos/bancos-cobros-clientes';
 
@@ -30,7 +30,7 @@ export interface PagosDelBanco {
 }
 
 /** Ya está en Kepler: lo tecleó la persona igual, o lo registró la Suite. Lo que Kepler dice DISTINTO no cuenta aquí. */
-export const yaEnKepler = (x: CobroClienteDto): boolean => x.estado === 'lista' && testigoEnPalabras(x).tono === 'ok';
+export const yaEnKepler = (x: CobroClienteDto): boolean => cobroYaEnKepler(x);
 
 /**
  * Un depósito en palabras de Crédito. `puede` = la persona tiene la llave de registrar. Un depósito «a mano» no tiene
@@ -70,3 +70,15 @@ export function resumenEnPalabras(d: CobrosDeClienteDto, p: PagosDelBanco): stri
     d.sin_timbre.length ? `${d.sin_timbre.length} sin timbre` : '',
   ].filter(Boolean).join(' · ');
 }
+
+/**
+ * `[CAU.1.7]` Un cliente de la línea de pendientes, en palabras: cuántos depósitos y si hay algo que revisar. La
+ * sucursal y el importe van aparte (los pinta la pieza).
+ */
+export function pendienteEnPalabras(p: PagoPendienteDeClienteDto): string {
+  const n = p.depositos === 1 ? '1 depósito' : `${p.depositos} depósitos`;
+  return p.revisar ? `${n}, ${p.revisar === p.depositos ? 'Kepler dice otra cosa' : `en ${p.revisar} Kepler dice otra cosa`}` : n;
+}
+
+/** Cuántos clientes se ven antes de «Ver todos»: la línea no puede empujar la lista fuera de la pantalla. */
+export const PENDIENTES_A_LA_VISTA = 6;

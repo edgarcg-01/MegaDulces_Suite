@@ -170,3 +170,40 @@ export interface RegistroCobroClienteDto {
   uuid: string | null;
   motivo: string | null;
 }
+
+/**
+ * `[CAU.1.7]` Un depósito ya está en Kepler: lo tecleó la persona igual, o lo registró la Suite. Lo que Kepler dice
+ * DISTINTO no cuenta. Una sola regla para el servidor (lo que espera a Crédito) y la vista (lo que sólo se cuenta).
+ */
+export function cobroYaEnKepler(x: Pick<CobroClienteDto, 'estado' | 'testigo' | 'registro'>): boolean {
+  if (x.estado !== 'lista') return false;
+  if (x.testigo === 'otra_factura' || x.testigo === 'otro_cliente' || x.testigo === 'otra_forma_de_pago') return false;
+  return x.testigo === 'coincide' || x.registro?.estado === 'escrito' || x.registro?.estado === 'cedido';
+}
+
+/** `[CAU.1.7]` Un cliente con depósitos del banco que Kepler aún no tiene (o tiene distinto). */
+export interface PagoPendienteDeClienteDto {
+  sucursal: string;
+  cliente: string;
+  cliente_nombre: string | null;
+  /** Depósitos listos que Kepler no tiene igual. */
+  depositos: number;
+  /** Con impuestos: lo que entró al banco. */
+  importe: number;
+  /** De ellos, en los que Kepler dice otra cosa o un intento quedó a medias. */
+  revisar: number;
+  /** De ellos, los que se pueden registrar desde la Suite (sucursal encendida). */
+  registrables: number;
+}
+
+/**
+ * `[CAU.1.7]` Los clientes con pagos del banco por registrar en Kepler (`GET finance/bank/cobros-clientes/pendientes`), para
+ * la lista de Crédito: la misma bandeja de Bancos, contada por cliente. Los que van a mano no se cuentan (la Suite no sabe
+ * a qué factura iban ni si ya se aplicaron).
+ */
+export interface PagosPendientesDto {
+  desde: string;
+  hasta: string;
+  dias: number;
+  clientes: PagoPendienteDeClienteDto[];
+}

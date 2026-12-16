@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { Observable } from 'rxjs';
-import type { CobrosClientesDto, CobrosDeClienteDto, CobrosSinTimbreDto, RegistroCobroClienteDto } from '@megadulces/contracts';
+import type { CobrosClientesDto, CobrosDeClienteDto, CobrosSinTimbreDto, PagosPendientesDto, RegistroCobroClienteDto } from '@megadulces/contracts';
 
 import { environment } from '../../../environments/environment';
 
@@ -35,5 +35,10 @@ export class CobrosClientesApi {
   /** `[CAU.1.7]` Los depósitos de UN cliente de los últimos 30 días, para el detalle del cliente en Crédito. */
   delCliente(sucursal: string, cliente: string): Observable<CobrosDeClienteDto> {
     return this.http.get<CobrosDeClienteDto>(`${this.base}/cliente/${encodeURIComponent(sucursal)}/${encodeURIComponent(cliente.trim())}`);
+  }
+
+  /** `[CAU.1.7]` Los clientes con pagos del banco por registrar (30 días), para la lista de Crédito. Tarda lo que la bandeja. */
+  pendientes(): Observable<PagosPendientesDto> {
+    return this.http.get<PagosPendientesDto>(`${this.base}/pendientes`);
   }
 }

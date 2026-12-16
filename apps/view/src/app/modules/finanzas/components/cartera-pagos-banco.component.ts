@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { CurrencyPipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription } from 'rxjs';
@@ -105,6 +105,8 @@ export class CarteraPagosBancoComponent {
 
   readonly sucursal = input.required<string>();
   readonly cliente = input.required<string>();
+  /** Un cobro quedó en Kepler (o ya estaba): la lista de pendientes de la pantalla se vuelve a leer. */
+  readonly registrado = output<void>();
 
   readonly data = signal<CobrosDeClienteDto | null>(null);
   readonly error = signal(false);
@@ -164,6 +166,7 @@ export class CarteraPagosBancoComponent {
         const d = this.data();
         if (d) this.data.set({ ...d, renglones: renglonesConResultado(d.renglones, renglon, r) });
         this.decir(x, resultadoEnPalabras(r));
+        if (r.estado === 'escrito' || r.estado === 'cedido' || r.estado === 'ya_estaba') this.registrado.emit();
       },
       error: (e: { status?: number }) => {
         this.registrandoEn.set(null);

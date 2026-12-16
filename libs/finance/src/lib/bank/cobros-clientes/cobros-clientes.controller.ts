@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard, todayMx } from '@megadulces/platform-core';
-import type { CobrosClientesDto, CobrosDeClienteDto, CobrosSinTimbreDto, RegistroCobroClienteDto } from '@megadulces/contracts';
+import type { CobrosClientesDto, CobrosDeClienteDto, PagosPendientesDto, CobrosSinTimbreDto, RegistroCobroClienteDto } from '@megadulces/contracts';
 
 import { CobrosClientesService } from './cobros-clientes.service';
 
@@ -38,6 +38,13 @@ export class CobrosClientesController {
   @ApiOperation({ summary: '[CAU.1.6] Los cobros que la Suite registró en Kepler y que, a las 48 h, Kepler sigue sin timbrar (ni los canceló). Sólo lee: lo cuenta la campana de Crédito y Tesorería.' })
   sinTimbre(): Promise<CobrosSinTimbreDto> {
     return this.svc.sinTimbre();
+  }
+
+  @Get('pendientes')
+  @RequirePermissions(Permission.FINANCE_BANK_VER)
+  @ApiOperation({ summary: '[CAU.1.7] Los clientes con pagos del banco que Kepler no tiene igual (últimos 30 días), contados por cliente: la lista de Crédito. Sólo lee.' })
+  pendientes(): Promise<PagosPendientesDto> {
+    return this.svc.pendientes();
   }
 
   @Get('cliente/:sucursal/:cliente')

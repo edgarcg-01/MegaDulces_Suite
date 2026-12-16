@@ -1,9 +1,9 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
-import type { CobrosClientesDto, CobrosDeClienteDto, CobrosSinTimbreDto, RegistroCobroClienteDto } from '@megadulces/contracts';
+import type { CobrosClientesDto, CobrosDeClienteDto, CobrosSinTimbreDto, PagosPendientesDto, RegistroCobroClienteDto } from '@megadulces/contracts';
 import type { Knex } from 'knex';
 
-import { armarCobrosClientes, conRegistro, propuestaDelDeposito, renglonesDeLaCuenta } from './cobros-clientes.armado';
+import { armarCobrosClientes, conRegistro, pendientesPorCliente, propuestaDelDeposito, renglonesDeLaCuenta } from './cobros-clientes.armado';
 import { leerDepositos, leerHechosCobrosClientes } from './cobros-clientes.query';
 import { leerCodigosDeCliente, rfcQueIdentifica } from './propuesta-cobro';
 import {
@@ -67,6 +67,18 @@ export class CobrosClientesService {
     }));
     const b = armarCobrosClientes(hechos, desde, hasta);
     return { ...conRegistro(b, registros, new Set(this.kepler.encendidas()), new Set(formas)), sin_timbre: cobrosSinTimbre(escritas, new Date()) };
+  }
+
+  /**
+   * `[CAU.1.7]` Los clientes con pagos del banco por registrar (últimos `DIAS_DEL_CLIENTE`), para la lista de Crédito:
+   * la bandeja entera, contada por cliente. Tarda lo que la bandeja (3 a 5 s, medido el 2026-12-16): la pantalla la pide
+   * aparte y no espera por ella.
+   */
+  async pendientes(): Promise<PagosPendientesDto> {
+    const hasta = ahoraMx().hoy;
+    const desde = restarDias(hasta, DIAS_DEL_CLIENTE);
+    const b = await this.bandeja(desde, hasta);
+    return { desde, hasta, dias: DIAS_DEL_CLIENTE, clientes: pendientesPorCliente(b.renglones) };
   }
 
   /**
