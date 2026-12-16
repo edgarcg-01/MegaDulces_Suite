@@ -159,7 +159,7 @@ siguiente regla a probar. **NO MEDIDA** hoy.
 | D2 | ¿Quién lo construye? | (a) Edgar · (b) Francisco con Claude, completo · (c) partido por capas | ✅ **(b)**, elegida por Francisco el 2026-11-26 (falta ratificación de Edgar). Se recomendaba (c) por el componente compartido: C0–C2 van en archivos nuevos, y antes de tocar `finanzas-cortes-sucursales.component.ts` se mira `origin/main` |
 | D3 | Unidad de la pestaña | facturas · tickets | **Facturas** (lo pedido). Los tickets sin factura se ven sólo dentro de su corte |
 | D4 | Nombre del hallazgo | «Corte distinto» · «Venta sin forma de pago» | **«Venta sin forma de pago»** cuando el corte pasa lo cobrado según la caja; sigue contando en «Sin cuadrar» (CSU.21) |
-| D5 | ¿Desde cuántos días «sin depósito» es alerta? | sin alerta · N días | Que lo diga Tesorería. Visto en Morelia Abastos: depósitos aplicados hasta 7 días después del corte (`0000161`: del 3 al 9-nov). La distribución en la red: **NO MEDIDA** |
+| D5 | ¿Desde cuántos días «sin depósito» es alerta? | sin alerta · N días | Que lo diga Tesorería. Visto en Morelia Abastos: depósitos aplicados hasta 7 días después del corte (`0000161`: del 3 al 9-nov). La distribución en la red, medida el 2026-12-15 (§16). ✅ **5 días hábiles, como Bancos**: propuesta de Francisco, firmada por Edgar el 2026-12-15 |
 | D6 | CSU.5 «cobro sin corte» | mostrar · no | Sigue pendiente desde octubre; no bloquea este anexo |
 
 ## 5. Qué NO incluye
@@ -925,6 +925,128 @@ por saber, el caso de prod), **B** nada por saber ni sin conciliar (la frase fin
 
 **NO MEDIDO:** en prod (va después de soltar); lector de pantalla.
 
+## 16. CSU.49 — cuánto tarda el dinero en llegar y cuánto en capturarse (🔨 firmada el 2026-12-15; R1 🧪)
+
+**Pedido de Francisco (2026-12-15):** *«necesitamos un análisis profundo de cómo se cuadra el cierre de día con
+depósitos y fechas… hasta con qué desfase está entrando el dinero de la venta»*. Contesta la **D5** de §4, que seguía
+«NO MEDIDA».
+
+**Qué pasa hoy.** La pantalla dice «Sin depósito · N días» cuando Kepler no tiene el cobro aplicado al corte. Eso mide
+**cuándo se captura**, no cuándo llega el dinero: de lo que marca con más de 3 días, tres cuartas partes ya estaban en
+el banco. Quien la lee busca un faltante donde hay un pendiente de captura.
+
+**Lo medido** (prod, sólo lectura, autorizado por Francisco; venta de octubre y noviembre, 8 sucursales; 94 % del dinero
+con testigo en Bancos o en Caja General; control: los totales de la pantalla, al centavo):
+
+| Días corridos desde la venta | Mediana | En 3 días | En 5 | En 7 |
+|---|---|---|---|---|
+| Entra al banco o a Caja General | **2** | 77 % | 93 % | 97 % |
+| Se captura en Kepler | **5** | 33 % | 56 % | 78 % |
+
+| Sucursal | Banco: mediana / 9 de cada 10 | Kepler: mediana / 9 de cada 10 | Con testigo |
+|---|---|---|---|
+| 01 Padre Hidalgo | 1 / 3 | 3 / 7 | 94 % |
+| 02 La Piedad Abastos | 1 / 3 | 5 / 8 | 97 % |
+| 03 8 Esquinas | 1 / 3 | 3 / 6 | 96 % |
+| 04 Yurécuaro | 1 / 4 | 2 / 4 | 84 % |
+| 05 Zamora Centro | 2 / 4 | 7 / 14 | **37 %** |
+| 06 Canindo | 1 / 3 | 4 / 6 | 95 % |
+| 07 Morelia Madero | 3 / 5 | 6 / 9 | 93 % |
+| 08 Morelia Abastos | 3 / 7 | 7 / 14 | 98 % |
+
+| Con qué plazo se marca (promedio por día, 14-oct a 30-nov; % del dinero marcado) | Cortes | Ya en el banco | No había llegado | Sin testigo |
+|---|---|---|---|---|
+| Más de 3 días corridos (hoy) | 84 | 76 % | 16 % | 9 % |
+| Más de 3 días hábiles | 62 | 77 % | 13 % | 10 % |
+| **Más de 5 días hábiles** | **34** | 78 % | 12 % | 10 % |
+
+Cambiar el plazo quita volumen, **no** vuelve cierto el rótulo: la proporción no se mueve. Lo que lo vuelve cierto es el
+texto.
+
+**Depósitos anteriores a la venta que dicen cubrir:** 232 en dos meses (3.8 por día, 5 % del dinero), confirmados con la
+fecha del banco; en los 232 el turno cerró el mismo día del corte o después. 01 y 03 juntan 141. Es un cobro aplicado al
+corte equivocado.
+
+| | |
+|---|---|
+| **Acto** | saber cuánto tarda en llegar al banco el dinero de cada corte |
+| **Quién** | Finanzas (Ingresos), en escritorio: revisa y reclama. Encargado y auxiliar de tienda: sólo su sucursal. Los demás roles con `FINANCE_CORTES_VER` sólo miran |
+| **Cuándo** | a diario, al revisar los cortes. Sin fecha comprometida y sin evento en vivo |
+| **Tamaño** | **mediano**: dos papeles, maneja dinero y cambia una regla que otra pestaña lee (`plazo_cobro_dias`, en Facturas). No escribe, no toca Kepler y no es módulo nuevo. Se cuenta igual que en `[CB.132.1]`: los roles que sólo miran no suman |
+| **Datos** | ya existen: la fecha del banco (`bank_movements`), y la captura en `kdm1.c68`. `c9` **no** es la captura: es la fecha del depósito que teclea la tienda. Sin tabla, sin copia y sin migración |
+| **Hereda** | `SQL_LLEGADA` y `clasificarLlegada` (CSU.26/27); el trazo del corte (CSU.34); el hueco fijo de la frase (CSU.33b); y **dos reglas para lo mismo**: aquí `PLAZO_COBRO_DIAS` = 3 corridos, en Bancos `PLAZO_DE_CAPTURA` = 5 hábiles |
+
+**Rebanadas** (cada una con sus capas, verificada antes de abrir la siguiente):
+
+1. 🧪 **R1 — el rótulo dice la verdad** (abajo, cómo quedó). «Sin depósito · N días» pasa a «Sin capturar en Kepler · N días hábiles», con el
+   plazo de D5 leído de un solo lugar. Cambian la frase de arriba, la ayuda y la pestaña Facturas.
+2. **R2 — los dos tiempos.** Cada depósito del trazo dice «entró al banco el 4-dic · capturado el 9-dic», y cada sucursal
+   trae «tarda en llegar» y «tarda en capturarse». `SQL_LLEGADA` lee además `c68`.
+3. **R3 — el depósito anterior a su venta se ve.** Marca en el corte y filtro para juntarlos. No cuentan las
+   transferencias, que un cliente sí puede mandar antes de comprar (0.7 % de lo medido).
+4. **Después, con ficha propia:** separar por sucursal «ya está en el banco, falta capturarlo» de «no ha llegado». Depende
+   de D9.
+
+**Decisiones — ✅ Edgar dijo que sí a las cuatro (2026-12-15, dicho a Francisco), como Francisco las propuso:**
+
+| # | Decisión | Firmado | La alternativa que se descartó |
+|---|---|---|---|
+| **D5** | ¿Desde cuántos días es alerta? | **5 días hábiles**, la misma regla de Bancos, en un solo lugar: 34 cortes al día en vez de 84 | 3 hábiles: avisa antes, con 62 |
+| **D7** | ¿Qué se hace con un depósito anterior a su venta? | **Sólo avisar**; la tienda lo corrige en Kepler y el aviso se quita solo. Cuenta desde que sale; lo anterior queda como historia | Que Finanzas lo marque «revisado» con su motivo: escribe, y crece el tamaño |
+| **D8** | Zamora Centro, ¿cómo captura? | **Un cobro por cada ficha de depósito**, repartido entre sus cortes, como las demás. Hoy captura uno por corte y el banco recibe varios cortes juntos: por eso sólo 37 % tiene testigo | Dejarlo así y ligar a mano en Bancos |
+| **D9** | ¿Cuándo prueba Tesorería la referencia `SSMMDD` (firmada el 2026-12-10, `[CB.132.1]`)? | **Esta semana**: 0 de los 329 depósitos en efectivo desde el 10-dic la traen | Esperar: la rebanada 4 no puede empezar |
+
+**Lo que se probó y no sirve, para no volver a intentarlo:**
+
+- **Separar «no ha llegado» por grupo de cuentas.** En 48 de 48 días lo suelto del banco alcanzaba para cubrir todo lo
+  vencido del grupo, y en 47 de ellos o más parte no había llegado. Daría un verde falso; hace falta la sucursal en la
+  referencia.
+- **Ligar Zamora Centro por la suma del día.** Coincide en 1 de 20 días a ±$1 y en 3 de 20 a ±$50. Aflojar la regla de
+  liga no lo arregla; lo arregla D8.
+
+**No resuelve:** por qué en Morelia el dinero tarda 3 días y no 1, ni cada cuándo captura cada tienda. Son de práctica, no
+de pantalla.
+
+**Casos que tiene que cumplir:** fin de semana: un corte del viernes lleva 1 día hábil el lunes · depósito sin testigo:
+dice «sin confirmar en Bancos», nunca una fecha de llegada · estado de cuenta que no cubre esa fecha: igual · depósito del
+mismo día de la venta: no se marca; del día anterior, sí · cobro que escribió la Suite: no se marca como tecleado por la
+tienda · un depósito repartido en dos cortes: cada uno con su cuenta · cobro vuelto a guardar semanas después: manda su
+última captura, y se ve.
+
+**Pruebas:** los valores esperados son las tablas de arriba, sacadas con un guion aparte del código; se repite la cuenta
+de los 48 días. Pantalla en los tres perfiles, con la cuenta de un corte hecha a mano.
+
+**Antes y después:** de lo marcado como vencido, cuánto ya estaba en el banco (hoy 76 %; con el rótulo nuevo deja de leerse
+como faltante); mediana de captura, hoy 5 días; depósitos anteriores a su venta, hoy 3.8 por día.
+
+**NO MEDIDO:** cuántas personas abren la pantalla a diario. Los festivos no se descuentan (Bancos tampoco): en la semana de
+un festivo la alerta se adelanta un día.
+
+### R1 — cómo quedó (🧪 2026-12-15, sin soltar)
+
+- **Un solo plazo.** `PLAZO_DE_CAPTURA` (5), `diasHabiles` y `pasoElPlazoDeCaptura` viven en
+  `libs/contracts/src/finance/plazo-de-captura.ts`; Bancos y Cortes los leen de ahí y desaparece `PLAZO_COBRO_DIAS` = 3.
+  El campo `plazo_cobro_dias` de la API conserva su nombre, ahora en días hábiles: una pantalla abierta desde antes no se rompe.
+- **Cortes:** «Sin capturar en Kepler · N días hábiles» en la lista, el panel, la frase, el filtro y la cifra de arriba.
+  **«Falta depositar $X» pasa a «Falta capturar $X»**: no estaba escrito en la ficha, y afirmaba lo mismo que no se sabe.
+- **Facturas de contado:** «Falta captura en Kepler» en la cifra y en el filtro. La ayuda explica los dos términos. El
+  buscador de Cortes acepta también las palabras de antes («sin depósito»).
+- **Se queda igual:** «Pendiente de cobro» y «Saldo por cobrar», que hablan del saldo en Kepler y siguen siendo ciertos.
+- **Contra lo medido:** con los mismos datos, la función nueva deja 63 cortes vencidos donde la anterior dejaba 141, y el
+  promedio de los 48 días da 34 por día. Los dos, iguales al guion aparte con que se escribió la ficha.
+- **Pruebas:** 11 nuevas de la regla y las de la pantalla; seis aserciones y un dato de pruebas que ya existían cambiaron
+  porque cambió la regla firmada. Cinco mutaciones, las cinco atrapadas. Pantalla: 75 de 75 en escritorio, Fold 7 y celular,
+  claro y oscuro, con la respuesta que arma el motor real sobre los cortes de diciembre y la API simulada.
+- **Guiones y pruebas de base:** nueve guiones de control y dos pruebas cargan estos archivos sueltos y se quedaban sin la regla
+  nueva; se les dijo dónde está. Lo encontró la revisión independiente, no una compuerta.
+- **Queda para R2:** «Abierto desde … · N d», en la tabla por sucursal, sigue en días corridos junto a la etiqueta en hábiles.
+- **Lo que se acepta:** en el Fold 7, y en el escritorio con el panel abierto, la etiqueta ocupa tres renglones
+  (en el Fold la fila crece 16 px). Ensanchar la columna sacaba la tabla 39 px de lado.
+- **NO MEDIDO:** en prod con la persona que revisa cortes (va después de soltar).
+
+**Lo que no es código y necesita quién lo avise:** D8, a Zamora Centro (un cobro por ficha de depósito), y D9, a Tesorería
+(seis depósitos de prueba con `SSMMDD`).
+
 ## Bitácora
 
 - **2026-11-26** — Rastreo a mano de 623 facturas de contado de Morelia Abastos (10-sep → 26-nov) y cruce con el
@@ -982,3 +1104,9 @@ por saber, el caso de prod), **B** nada por saber ni sin conciliar (la frase fin
 - **2026-12-04 (tarde)** — CSU.33b 🧪 (§15c): la tabla ya no se mueve al llegar la llegada en los 3 perfiles. Al
   medirlo se corrigió la causa que se había anotado: la segunda cuenta era la menor; pesaban más la primera oración,
   las cajas de 44 px de los enlaces al dedo y la tira de cifras. Queda CSU.UI.17, del `MetricStrip` compartido.
+- **2026-12-15** — Francisco pidió saber con cuánto desfase entra el dinero de la venta. Medido (§16): llega en 2 días y se
+  captura en 5, así que «Sin depósito» mide captura y no dinero. Al probar las propuestas cayeron dos: separar por grupo
+  de cuentas y ligar Zamora Centro por la suma del día. Queda la ficha de `[CSU.49]`, sin código: Francisco propuso D5, D7, D8
+  y D9 el mismo día.
+- **2026-12-15 (noche)** — Edgar dijo que sí a las cuatro. R1 🧪: el rótulo dice «Sin capturar en Kepler» y el plazo es uno solo
+  con Bancos, 5 días hábiles. Sigue R2 (los dos tiempos).

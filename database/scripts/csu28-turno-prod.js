@@ -16,7 +16,7 @@ require('dotenv').config({ path: path.join(L.REPO, '.env'), quiet: true });
 const { Client } = require('pg');
 const lib = (p) => path.join(L.REPO, 'libs', p);
 const jiti = require(path.join(L.REPO, 'node_modules/jiti'))(__filename, { alias: {
-  '@megadulces/contracts': lib('contracts/src/money/denominations.ts'),
+  '@megadulces/contracts': lib('contracts/src/index.ts'),
   '@megadulces/platform-core': lib('platform-core/src/lib/caja/cash-cut-identity.ts'),
 } });
 const DIR = 'finance/src/lib/cortes-sucursales/';

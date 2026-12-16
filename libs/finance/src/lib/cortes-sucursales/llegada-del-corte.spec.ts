@@ -87,7 +87,7 @@ describe('[CSU.27] ¿llegó el dinero del corte?', () => {
   });
   it('parte depositada con testigo y parte sin depositar → parcial, con su edad', () => {
     const l = llegadaDelCorte({ monto: 167460.31, fecha: '2026-11-19' }, [{ monto: 89874.62, llegada: banco }], '2026-11-26');
-    expect(l).toMatchObject({ estado: 'parcial', llego: 89874.62, sin_deposito: 77585.69, edad_dias: 7 });
+    expect(l).toMatchObject({ estado: 'parcial', llego: 89874.62, sin_deposito: 77585.69, edad_dias: 5 }); // [CSU.49] hábiles: jueves 19 → jueves 26
   });
   it('en una cuenta cuyo libro de Bancos no llega → por saber, NO «llegó» ni «sin conciliar»', () => {
     const l = llegadaDelCorte({ monto: 90000, fecha: '2026-11-17' }, [{ monto: 90000, llegada: { estado: 'banco_sin_libro' } }], '2026-11-26');

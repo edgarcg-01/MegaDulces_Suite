@@ -101,6 +101,8 @@ export * from './http/efectivo-tienda.contract';
 export * from './http/compras-tarjeta.contract';
 // `[PGP.219]` El interés del crédito, calculado: saldo × tasa implícita del último cargo × días (DCR8/DCR10).
 export * from './finance/interes-del-credito.contract';
+// `[CSU.49]` El plazo para capturar en Kepler (5 días hábiles): uno solo para Bancos, Cortes y Facturas de contado.
+export * from './finance/plazo-de-captura';
 // [PGP.97] la guía «pagado en el banco, falta en Kepler».
 export * from './http/fuera-de-programa.contract';
 // [OR.4] Trabajo: el vocabulario común de una tarea asignada. El reparto se construyó CUATRO veces

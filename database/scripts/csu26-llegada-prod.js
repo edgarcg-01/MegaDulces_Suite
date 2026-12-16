@@ -16,7 +16,7 @@ const path = require('path');
 const L = require('./_lib/csu-cortes-sql');
 require('dotenv').config({ path: path.join(L.REPO, '.env'), quiet: true });
 const { Client } = require('pg');
-const jiti = require(path.join(L.REPO, 'node_modules/jiti'))(__filename);
+const jiti = require(path.join(L.REPO, 'node_modules/jiti'))(__filename, { alias: { '@megadulces/contracts': path.join(L.REPO, 'libs/contracts/src/index.ts') } });
 const M = jiti(path.join(L.REPO, 'libs/finance/src/lib/cortes-sucursales/llegada-al-banco.ts'));
 
 const PROD_CLUSTER_ID = process.env.PROD_CLUSTER_ID || '7688376744939610156';

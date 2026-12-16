@@ -41,7 +41,7 @@ describe('[CSU.21] UNA regla de «sin cuadrar» para el indicador, «Por sucursa
     expect(r.totales.con_diferencia).toBe(1);
     expect(r.sucursales[0].con_diferencia).toBe(1);
     expect(r.umbral_descuadre).toBe(50);
-    expect(r.plazo_cobro_dias).toBe(3);
+    expect(r.plazo_cobro_dias).toBe(5); // [CSU.49] días hábiles, el plazo de Bancos (D5); antes, 3 corridos
   });
 });
 
