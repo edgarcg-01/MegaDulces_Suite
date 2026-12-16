@@ -175,8 +175,11 @@ import { BANCOS_STYLES } from './bancos.styles';
           }
         </dl>
         @if (x.registrable && puedeRegistrar()) {
-          <button pButton type="button" class="cc-principal" icon="pi pi-check" label="Registrar en Kepler"
-                  [disabled]="!!registrandoEn()" [loading]="registrandoEn() === x.renglon_banco" (click)="pedirRegistro(x)"></button>
+          <button pButton type="button" class="cc-principal"
+                  [disabled]="!!registrandoEn()" [loading]="registrandoEn() === x.renglon_banco" (click)="pedirRegistro(x)">
+            <span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span>
+            <span class="p-button-label">Registrar en Kepler</span>
+          </button>
         } @else if (x.registrable) {
           <p class="cc-nota muted">Lo registra quien tiene la llave de registrar cobros de clientes.</p>
         } @else if (bloqueo(x); as b) {
