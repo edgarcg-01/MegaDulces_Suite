@@ -1362,6 +1362,33 @@ jobs:
           fi
           echo "::notice title=Servicio real del corte::$(grep -E 'Tests ' servicio.log | tr -s ' ')"
 
+      # `[CAH.2.2]` CAJA DE AHORRO: el servicio REAL de registrar y deshacer la semana, como `app_runtime`,
+      # con lo que manda la pantalla: el alta, el freno de quien no está inscrito, el segundo intento que no
+      # duplica, el recibo que cambió, la reversa pedida dos veces y la firma (quien pidió, quien no tiene
+      # el puesto y quien sí). La nómina del ODS la siembra como `postgres` (en prod la escribe el
+      # sincronizador); el servicio corre como `app_runtime`. Probado en local contra PostgreSQL 18.4:
+      # 12/12, y en ROJO con cuatro mutaciones del servicio (sin traducir lo del libro, el código buscado
+      # en minúsculas, sin el filtro del repositorio, sin el freno de los no inscritos).
+      - name: Caja de ahorro · servicio real (CAH.2.2)
+        if: ${{ !cancelled() }}
+        env:
+          CAJA_TEST_DB_URL: postgresql://app_runtime:app_runtime@127.0.0.1:5432/postgres_platform
+          CAJA_TEST_ADMIN_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres_platform
+        run: |
+          set -o pipefail
+          if ! npx vitest run --config apps/api/vitest.config.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.servicio-real.spec.ts 2>&1 | tee cah.log; then
+            echo "::error title=Caja de ahorro · servicio real::$(grep -E 'FAIL|Error|×' cah.log | head -6 | tr '\n' ' ' | cut -c1-900)"
+            exit 1
+          fi
+          # ⛔ Un archivo que se salta sale VERDE en vitest. Aquí las dos URL están puestas: si no corrió, es rojo.
+          #    Sin los colores primero: en Actions vitest pinta el resumen y `Tests +[0-9]` no lo hallaría.
+          sed 's/\x1b\[[0-9;]*m//g' cah.log > cah.txt
+          if grep -qE 'skipped|no tests' cah.txt || ! grep -qE 'Tests +[0-9]+ passed' cah.txt; then
+            echo "::error title=Caja de ahorro · servicio real::la prueba no corrió (saltada o sin pruebas): ese verde no midió nada"
+            exit 1
+          fi
+          echo "::notice title=Caja de ahorro · servicio real::$(grep -E 'Tests ' cah.log | tr -s ' ')"
+
       # [CGP-L.5] El dia de una fecha no puede depender de la zona del servidor. El runner corre en UTC;
       # esto repite la suite de caja en Mexico y al este de UTC (Tokio), donde toISOString() sobre un
       # date de pg da el dia ANTERIOR (medido con el parser de pg). Probado en rojo: diaDe con

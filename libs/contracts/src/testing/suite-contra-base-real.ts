@@ -57,9 +57,12 @@ export interface BaseReal {
  *   «el buscador del folio no se ejerce contra base real», «la simulación no corre». Se imprime
  *   tal cual, sin recortarle nada, para que el aviso sirva leído suelto en el log.
  * @param etiqueta Código del tracker, para poder rastrear el aviso.
+ * @param variable `[CAH.2.2]` De qué variable sale la URL. Por omisión `TP_IT_DB`; las pruebas del job
+ *   `caja-db` leen `CAJA_TEST_DB_URL` (el rol de la app) y alguna necesita además otra conexión para
+ *   sembrar lo que la app no escribe. La MISMA decisión para todas, en vez de una guardia copiada a mano.
  */
-export function baseRealDisponible(queNoSeMide: string, etiqueta?: string): BaseReal {
-  const URL = process.env.TP_IT_DB ?? '';
+export function baseRealDisponible(queNoSeMide: string, etiqueta?: string, variable = 'TP_IT_DB'): BaseReal {
+  const URL = process.env[variable] ?? '';
   const marca = etiqueta ? `${etiqueta} ` : '';
 
   if (!URL) {
@@ -70,15 +73,15 @@ export function baseRealDisponible(queNoSeMide: string, etiqueta?: string): Base
     // llegan a la salida. Los 58 archivos del inventario declaraban con `console.log`: la
     // declaración estaba escrita en el código y era **invisible** para quien corría las
     // pruebas — 645 saltadas sin una línea en pantalla, que se leen como verde.
-    process.stderr.write(`${marca}NO MEDIDO: sin TP_IT_DB, ${queNoSeMide}.\n`);
+    process.stderr.write(`${marca}NO MEDIDO: sin ${variable}, ${queNoSeMide}.\n`);
     return { medir: false, URL };
   }
   if (!PATRON_LOCAL.test(URL)) {
     throw new Error(
-      `${marca}TP_IT_DB apunta a «${hostDe(URL)}», que no es localhost ni 127.0.0.1.\n` +
+      `${marca}${variable} apunta a «${hostDe(URL)}», que no es localhost ni 127.0.0.1.\n` +
         `Estas pruebas ESCRIBEN: contra esa base no se corren.\n` +
         `Antes esto se saltaba en silencio y la corrida se leía verde; ahora es un rojo a propósito.\n` +
-        `Para saltarlas, quita TP_IT_DB del entorno; para correrlas, apúntala a un Postgres local.`,
+        `Para saltarlas, quita ${variable} del entorno; para correrlas, apúntala a un Postgres local.`,
     );
   }
   return { medir: true, URL };

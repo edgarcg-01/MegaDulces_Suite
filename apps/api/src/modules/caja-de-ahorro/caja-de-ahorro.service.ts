@@ -54,7 +54,7 @@ import {
   type Socio, type Cuota, type TramoDeEstado, type EstadoDeSocio,
   type ContrasteDelRecibo, type Resultado,
 } from '@megadulces/hr';
-import { semanaDeCajaDeAhorro, type Contexto } from '@megadulces/finance';
+import { semanaDeCajaDeAhorro, traducirErrorDelLibro, type Contexto } from '@megadulces/finance';
 // ⭐ Los tipos del contrato son los MISMOS que lee la pantalla. Si la derivación de `hr` cambia de
 // forma, esto no compila: el amarre lo hace el compilador, no una prueba.
 import type {
@@ -535,8 +535,13 @@ export class CajaDeAhorroService {
           await trx.raw('SELECT cashbook.authorize_request(?, ?, NULL)', [r.id, quien]);
           autorizadas += 1;
         } catch (e) {
-          const msg = e instanceof Error ? e.message : String(e);
-          if (msg.includes('cashbook_autoriza_quien_registra')) {
+          // `[CAH.2.2]` ⛔ Postgres pone el código en `constraint`, en minúsculas; el MENSAJE dice
+          // `CASHBOOK_AUTORIZA_QUIEN_REGISTRA`. Buscarlo sólo en el mensaje, y en minúsculas, no lo
+          // hallaba nunca contra la base real: la frase de abajo era código muerto y quien pedía y
+          // firmaba recibía otra cosa. Medido contra Postgres el 2026-12-16.
+          const pg = e as { constraint?: string; message?: string };
+          const msg = (e instanceof Error ? e.message : String(e)).toLowerCase();
+          if (pg?.constraint === 'cashbook_autoriza_quien_registra' || msg.includes('cashbook_autoriza_quien_registra')) {
             throw new UnprocessableEntityException({
               codigo: 'autoriza_quien_registra',
               mensaje: 'Quien pidió la reversa no puede firmarla. La firma otra persona.',
@@ -1202,9 +1207,18 @@ export class CajaDeAhorroService {
     const ms = Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`);
     return Math.round(ms / 86400000);
   }
+  /**
+   * Corre `fn` en una transacción con el tenant puesto.
+   *
+   * `[CAH.2.2]` ⭐ Y lo que el LIBRO rechaza sale con su nombre y su frase, por la misma traducción
+   * que usa el servicio del libro (`traducirErrorDelLibro`), no como un 500. Medido contra Postgres
+   * el 2026-12-16: firmar una reversa sin el puesto que firma caja daba `CASHBOOK_FIRMA_POR_PUESTO`
+   * crudo, y en prod 12 de las 15 personas con la llave de firmar no tienen ese puesto. Lo que no es
+   * del libro (una excepción HTTP ya armada, otro error de la base) pasa tal cual.
+   */
   private enTenant<T>(tenantId: string | undefined, fn: (trx: Knex.Transaction) => Promise<T>): Promise<T> {
-    if (tenantId) return this.tenantCtx.run({ tenantId }, () => this.tk.run(fn));
+    if (tenantId) return this.tenantCtx.run({ tenantId }, () => this.tk.run(fn)).catch(traducirErrorDelLibro);
     this.tenantCtx.requireTenantId();
-    return this.tk.run(fn);
+    return this.tk.run(fn).catch(traducirErrorDelLibro);
   }
 }

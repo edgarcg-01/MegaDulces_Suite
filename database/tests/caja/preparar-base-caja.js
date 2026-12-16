@@ -153,10 +153,50 @@ const SOLO_LEE_EL_SERVICIO = ['finance.bank_accounts', 'finance.bank_movements',
   // `[LE.6.28]` Los vales de Aprobación de gastos: `SQL_VALE` decide con ellos si un pago está firmado, y
   // su prueba lo corre TAL CUAL (siembra vales dentro de una transacción que se deshace).
   'finance.expense_proofs'];
+/**
+ * `[CAH.2.2]` Caja de ahorro: lo que su servicio lee además del libro. El padrón (`hr.savings_*`) y la
+ * vista del desglose del recibo, por sus migraciones REALES. Van por nombre porque ninguna de las dos
+ * se encuentra sola: el padrón se crea con `createTable` de knex (no con un `CREATE TABLE` literal) y
+ * la vista se crea sólo si ya existen las tablas de nómina, que no vienen de ninguna migración (ver
+ * `ODS_DE_NOMINA`). Sin esto, registrar y deshacer la semana nunca corrieron contra una base.
+ */
+const CAJA_DE_AHORRO = ['20261210141228_nomina_detalle_por_concepto_ods.js', '20261214122725_cah10_padron_de_ahorradores.js'];
+/**
+ * `[CAH.2.2]` Las tablas de nómina de ContPAQi y la vista del padrón de nómina NO las crea ninguna
+ * migración del repo: las pone el sincronizador. Acá se levantan vacías con SÓLO las columnas que leen
+ * las dos vistas de caja de ahorro, con el tipo medido en prod el 2026-12-16 (por los tipos que publican
+ * `v_nomina_detalle_concepto` y `v_nomina_empleado`), y `v_nomina_empleado` con la MISMA definición que
+ * tiene en prod. Los permisos también son los de prod medidos ese día: `app_runtime` tiene USAGE de
+ * `contpaqi_ods` y SELECT de las dos vistas, y NO tiene USAGE de `contpaqi_nom`.
+ * ⛔ Van ANTES de las migraciones: la del desglose sale sin crear la vista si no las encuentra.
+ */
+const ODS_DE_NOMINA = [
+  `CREATE SCHEMA IF NOT EXISTS contpaqi_nom`,
+  `CREATE SCHEMA IF NOT EXISTS contpaqi_ods`,
+  `CREATE TABLE contpaqi_nom.add_nomina (
+     _repo text NOT NULL, guiddocument uuid NOT NULL, numempleadorec text, fechapago timestamp,
+     fechainicialpago timestamp, fechafinalpago timestamp, tiponomina text, periodicidadpago text)`,
+  `CREATE TABLE contpaqi_nom.add_nomina_detalle (
+     _repo text NOT NULL, guiddocument uuid NOT NULL, tipodetalle text, tipodetalledesc text, clave text,
+     concepto text, importe numeric(18,6), importegravado numeric(18,6), importeexento numeric(18,6),
+     _synced_at timestamptz)`,
+  `CREATE TABLE contpaqi_nom.nom_nom10001 (
+     codigoempleado text, nombrelargo text, estadoempleado text, fechaalta timestamp, fechabaja timestamp,
+     formapago text, rfc text, cuentapagoelectronico text)`,
+  `CREATE VIEW contpaqi_ods.v_nomina_empleado AS
+     SELECT codigoempleado AS employee_code, nombrelargo AS full_name, estadoempleado AS status,
+            fechaalta AS hired_at, fechabaja AS terminated_at, formapago AS payment_form,
+            md5(upper(btrim(rfc))) AS rfc_hash,
+            btrim(COALESCE(cuentapagoelectronico, ''::text)) <> ''::text AS tiene_cuenta_bancaria
+       FROM contpaqi_nom.nom_nom10001 e`,
+  `GRANT USAGE ON SCHEMA contpaqi_ods TO app_runtime`,
+  `GRANT SELECT ON contpaqi_ods.v_nomina_empleado TO app_runtime`,
+];
 const MAX_REMEDIOS = 200;
 /** Los GRANT de prod a `app_runtime` sobre tablas que llegan vacías del snapshot y una prueba escribe. */
 /** `[RE.53]` `[PQ.148]` Schemas creados por el remedio cuyo `USAGE` tiene `app_runtime` en prod (ver abajo). */
-const USO_DE_SCHEMA_DE_PROD = ['commercial'];
+// `[CAH.2.2]` `hr`: medido el 2026-12-16, `has_schema_privilege('app_runtime','hr','USAGE')` = true.
+const USO_DE_SCHEMA_DE_PROD = ['commercial', 'hr'];
 const GRANTS_DE_PROD = {
   // `[LE.6.28]` La prueba de la firma del vale siembra vales como `app_runtime` (y los deshace).
   'finance.expense_proofs': 'SELECT, INSERT',
@@ -328,6 +368,10 @@ async function main() {
       if (!todos.includes(f)) throw new Error(`la migración de reglas ${f} no existe en ${DIR}.`);
       conjunto.add(f);
     }
+    for (const f of CAJA_DE_AHORRO) {
+      if (!todos.includes(f)) throw new Error(`la migración de caja de ahorro ${f} no existe en ${DIR}.`);
+      conjunto.add(f);
+    }
     const snapshot = cargarSnapshot();
 
     // `[CGP-L.6]` `dev_ro`, el rol de sólo lectura, también: varias migraciones le dan GRANT (la de los
@@ -349,6 +393,12 @@ async function main() {
 
     console.log(`[caja-test-base] ${destino.db} @ ${destino.host}`);
     console.log(`   núcleo del corte: ${nucleo.length} migraciones + la de origen del tenant`);
+
+    // `[CAH.2.2]` La nómina de ContPAQi, antes de migrar (ver `ODS_DE_NOMINA`).
+    for (const sql of ODS_DE_NOMINA) await knex.raw(sql);
+    for (const t of ['contpaqi_nom.add_nomina', 'contpaqi_nom.add_nomina_detalle', 'contpaqi_nom.nom_nom10001', 'contpaqi_ods.v_nomina_empleado']) {
+      await anotar('molde_del_sincronizador', t, 'sólo las columnas que leen las vistas, con el tipo medido en prod el 2026-12-16');
+    }
 
     const moldes = [];
     const traidas = [];

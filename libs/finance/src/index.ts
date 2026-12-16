@@ -106,6 +106,9 @@ export { CashbookVentanillaService } from './lib/cashbook/cashbook-ventanilla.se
 // de arriba da al revés: su nombre NO es genérico. La necesita el orquestador de caja de ahorro,
 // que vive en `apps/api` porque los límites de Nx prohíben que `hr` y `finance` se vean.
 export { semanaDeCajaDeAhorro, envioAlFondoDeCajaAhorro, entregaDeCajaDeAhorro, type Contexto, type Propuesta } from './lib/cashbook/reglas';
+// `[CAH.2.2]` La traducción de lo que el libro rechaza, UNA para todo el que escribe en él (ley 9).
+// Sin ella el orquestador de caja de ahorro devolvía un 500 cuando firmaba alguien sin el puesto.
+export { traducirErrorDelLibro } from './lib/cashbook/errores';
 export * from './lib/supplier-payment-accounts/finance-supplier-payment-accounts.module';
 export * from './lib/supplier-payment-accounts/supplier-payment-accounts.service';
 // `[GP.R.3]` Cerrar el resto de centavos de un cliente con el Ajuste Abono `U-A-30` (y declarar el insoluto del SAT).
