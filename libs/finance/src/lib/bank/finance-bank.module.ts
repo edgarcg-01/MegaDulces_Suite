@@ -23,6 +23,7 @@ import { CobrosTerminalKeplerAvisoService } from './depositos-terminal/cobros-te
 import { CobrosTerminalKeplerController } from './depositos-terminal/cobros-terminal-kepler.controller';
 import { CobrosClientesService } from './cobros-clientes/cobros-clientes.service';
 import { CobroClienteKeplerAdapter } from './cobros-clientes/registrar-cobro.kepler';
+import { CobrosClientesSinClicAvisoService } from './cobros-clientes/cobros-clientes-sin-clic.aviso.service';
 import { CobrosClientesController } from './cobros-clientes/cobros-clientes.controller';
 import { EfectivoTiendaService } from './efectivo-tienda/efectivo-tienda.service';
 import { EfectivoTiendaController } from './efectivo-tienda/efectivo-tienda.controller';
@@ -88,6 +89,8 @@ import { ComprasTarjetaController } from './compras-tarjeta/compras-tarjeta.cont
     // [CAU.1.4] Los cobros de clientes que el banco prueba, en sombra; [CAU.1.3] y el alta de uno en Kepler, con su
     // adaptador propio (una conexión por clic, sin pozo: no es el de terminal).
     CobrosClientesService, CobroClienteKeplerAdapter,
+    // [CAU.1.7] El oyente del worker que registra sin clic (al subir el estado de cuenta), apagado por sucursal.
+    CobrosClientesSinClicAvisoService,
     // [CB.132.1] El efectivo de las tiendas, leído por su llave (sólo lee; pide dos globales).
     EfectivoTiendaService,
     // [CB.112] Las compras con tarjeta: leer y confirmar (dos globales), escribir (los tres escritores de los módulos

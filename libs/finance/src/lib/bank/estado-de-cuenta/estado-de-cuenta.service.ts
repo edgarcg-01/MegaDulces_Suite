@@ -13,6 +13,7 @@ import { clasificarRenglon } from './clasificador';
 import { MapaDeSucursal, sucursalDelCatalogo } from './sucursal';
 import { leerReglaDelLibro } from './descarga-en-movimientos.query';
 import { avisarBancos } from '../aviso-bancos';
+import { avisarCobrosClientes } from '../cobros-clientes/aviso-cobros-clientes';
 import { refrescarEncabezadosDelBanco } from './encabezado-del-banco';
 import { columnasDelDocumento } from './motor-de-categoria.aplicar';
 import { completaElConcepto, huellaDe, huellaGuardada, marcarYaCargados, type RenglonGuardado } from './renglones-repetidos';
@@ -325,6 +326,10 @@ export class EstadoDeCuentaService {
           .onConflict(['tenant_id', 'bank_account_id', 'line_key']).ignore().returning('id');
         insertadas += r.length;
       }
+      // [CAU.1.7] Entraron abonos: el worker mira si hay cobros de clientes por registrar sin clic. Dentro de la
+      // transacción: Postgres entrega el aviso sólo si lo guardado se confirma.
+      const abonos = filas.filter((f) => Number(f.amount_in) > 0).length;
+      if (insertadas && abonos) await avisarCobrosClientes(trx, { abonos });
       if (insertadas !== rev.nuevos) {
         await trx('finance.bank_statement_files').where({ id: archivoId }).update({ lines_new: insertadas, updated_at: trx.fn.now() });
       }

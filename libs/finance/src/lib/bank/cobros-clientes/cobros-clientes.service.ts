@@ -3,7 +3,7 @@ import { TenantContextService, TenantKnexService } from '@megadulces/platform-co
 import type { CobrosClientesDto, CobrosDeClienteDto, CobrosSinTimbreDto, PagosPendientesDto, RegistroCobroClienteDto } from '@megadulces/contracts';
 import type { Knex } from 'knex';
 
-import { armarCobrosClientes, conRegistro, pendientesPorCliente, propuestaDelDeposito, renglonesDeLaCuenta } from './cobros-clientes.armado';
+import { armarCobrosClientes, candidatosSinClic, conRegistro, pendientesPorCliente, propuestaDelDeposito, renglonesDeLaCuenta } from './cobros-clientes.armado';
 import { leerDepositos, leerHechosCobrosClientes } from './cobros-clientes.query';
 import { leerCodigosDeCliente, rfcQueIdentifica } from './propuesta-cobro';
 import {
@@ -19,6 +19,8 @@ const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const DIAS_MAXIMOS = 62;
 /** `[CAU.1.7]` Cuántos días de pagos del banco ve Crédito en el detalle de un cliente. */
 const DIAS_DEL_CLIENTE = 30;
+/** `[CAU.1.7]` Cuántos días hacia atrás mira la pasada sin clic: lo de la última semana; lo más viejo, con clic. */
+const DIAS_SIN_CLIC = 7;
 
 const restarDias = (dia: string, n: number): string => {
   const x = new Date(`${dia}T12:00:00Z`);
@@ -131,8 +133,34 @@ export class CobrosClientesService {
     return { cobros: cobrosSinTimbre(escritas, new Date()), desde_horas: HORAS_PARA_AVISAR };
   }
 
+  /**
+   * `[CAU.1.7]` Sin clic: los depósitos listos de los últimos `DIAS_SIN_CLIC` que nadie ha intentado registrar, de las
+   * sucursales con el interruptor sin clic encendido, se registran solos. Uno por uno (una sesión de Kepler a la vez) y
+   * por el MISMO motor del botón: busca en Kepler antes de reclamar, y la bitácora por renglón hace que repetirlo no
+   * duplique. Lo rechazado o en duda NO se reintenta solo: espera a una persona. Lo que no alcance (Kepler caído, el
+   * proceso reiniciado) sigue «listo», con su botón en Crédito, y la pasada siguiente lo vuelve a ver.
+   */
+  async pasadaSinClic(): Promise<{ apagado: boolean; candidatos: number; cuenta: Record<string, number> }> {
+    const cuenta: Record<string, number> = {};
+    if (!this.kepler.encendidas().some((s) => this.kepler.sinClic(s))) return { apagado: true, candidatos: 0, cuenta };
+    const hasta = ahoraMx().hoy;
+    const b = await this.bandeja(restarDias(hasta, DIAS_SIN_CLIC), hasta);
+    const candidatos = candidatosSinClic(b.renglones, (s) => this.kepler.sinClic(s));
+    for (const key of candidatos) {
+      let estado: string;
+      try {
+        estado = (await this.registrar(key, false, 'sin_clic')).estado;
+      } catch (e) {
+        estado = 'error';
+        this.logger.warn(`[CAU.1.7] sin clic ${key}: ${(e as Error).message}`);
+      }
+      cuenta[estado] = (cuenta[estado] ?? 0) + 1;
+    }
+    return { apagado: false, candidatos: candidatos.length, cuenta };
+  }
+
   /** `[CAU.1.3]` Registra en Kepler el cobro del depósito `lineKey` (o lo ensaya sin `DocNew`). */
-  async registrar(lineKey: string, ensayo: boolean): Promise<RegistroCobroClienteDto> {
+  async registrar(lineKey: string, ensayo: boolean, origen: 'clic' | 'sin_clic' = 'clic'): Promise<RegistroCobroClienteDto> {
     const key = String(lineKey ?? '').trim();
     if (!key) throw new BadRequestException('Falta el renglón del banco');
     const tenantId = this.tenantCtx.requireTenantId();
@@ -154,6 +182,10 @@ export class CobrosClientesService {
       };
     });
     if (!leido) throw new NotFoundException('Ese depósito no está en la descarga del banco');
+    // Sin clic sólo actúa sobre lo listo de una sucursal con ese interruptor; lo demás ni se intenta (no reclama la bitácora).
+    if (origen === 'sin_clic' && (leido.propuesta.estado !== 'lista' || !this.kepler.sinClic(leido.propuesta.sucursal))) {
+      return { estado: leido.propuesta.estado === 'lista' ? 'apagado' : 'no_listo', folio: null, uuid: null, motivo: 'sin clic: no aplica' };
+    }
 
     const ahora = ahoraMx();
     const r = await registrarCobroCliente(
@@ -171,7 +203,7 @@ export class CobrosClientesService {
       },
       { ensayo },
     );
-    this.logger.log(`[CAU.1.3] ${ensayo ? 'ensayo ' : ''}${key} → ${r.estado}${r.folio ? ` ${r.folio}` : ''}${r.motivo ? `: ${r.motivo}` : ''}`);
+    this.logger.log(`[CAU.1.3] ${origen === 'sin_clic' ? 'sin clic ' : ''}${ensayo ? 'ensayo ' : ''}${key} → ${r.estado}${r.folio ? ` ${r.folio}` : ''}${r.motivo ? `: ${r.motivo}` : ''}`);
     return { estado: r.estado, folio: r.folio, uuid: r.uuid, motivo: r.motivo };
   }
 }

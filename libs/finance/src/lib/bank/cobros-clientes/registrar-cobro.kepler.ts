@@ -22,6 +22,20 @@ export function altaDeCobroClienteEncendida(sucursal: string, env: Env): Resoluc
 }
 
 /**
+ * `[CAU.1.7]` El interruptor de registrar **sin clic**, por sucursal: `KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_<NN>=encendida`.
+ * Aparte del de escritura y además de él: con éste, al subir el estado de cuenta la Suite registra sola los depósitos
+ * nuevos que estén listos. Nace apagado, y se enciende sólo después de revisar las primeras altas con clic.
+ */
+export function altaSinClicEncendida(sucursal: string, env: Env): Resolucion<string> {
+  const n = normalizarSucursal(sucursal);
+  if (!n.ok) return n;
+  const k = `KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_${n.valor}`;
+  return valorDeEnv(env, k) === 'encendida'
+    ? { ok: true, valor: n.valor }
+    : { ok: false, motivo: `${k} no está «encendida»: en la ${n.valor} el cobro se registra con clic` };
+}
+
+/**
  * La sesión del programa Kepler con la que se pide el alta. El servidor de Kepler escucha en el mismo equipo que su
  * Postgres (medido el 2026-12-14: el puerto 1801 contesta en el host de `KEPLER_PUSH_URL_<NN>` de la 01, la 06 y la
  * 08), así que el host sale de esa URL. Usuario, contraseña, rol y nombre: `KEPLER_COBRO_*` del secreto (D12).
@@ -65,6 +79,11 @@ export class CobroClienteKeplerAdapter {
     const s = sesionDeCobro(sucursal, this.env);
     if (!s.ok) motivos.push(s.motivo);
     return { encendida: !motivos.length, motivo: motivos.length ? motivos.join(' · ') : null };
+  }
+
+  /** `[CAU.1.7]` Registra sola (sin clic): su interruptor propio Y el de escritura con su sesión. */
+  sinClic(sucursal: string): boolean {
+    return altaSinClicEncendida(sucursal, this.env).ok && this.encendida(sucursal).encendida;
   }
 
   /** Las sucursales donde hoy se registra: todas las del secreto con su interruptor y su sesión, no sólo las del periodo. */

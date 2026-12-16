@@ -140,3 +140,15 @@ export function pendientesPorCliente(renglones: readonly CobroClienteDto[]): Pag
   }
   return [...por.values()].sort((a, b) => b.revisar - a.revisar || b.importe - a.importe);
 }
+
+/**
+ * `[CAU.1.7]` Los depósitos que la pasada sin clic intenta: listos, registrables (sucursal con escritura y forma de pago
+ * medida), de una sucursal con el interruptor sin clic, que Kepler no tiene y que la Suite NUNCA intentó (lo rechazado o
+ * en duda espera a una persona). Lo más viejo primero. Puro.
+ */
+export function candidatosSinClic(renglones: readonly CobroClienteDto[], sinClic: (sucursal: string) => boolean): string[] {
+  return renglones
+    .filter((x) => x.estado === 'lista' && x.registrable && !x.registro && x.testigo === 'sin_cobro' && !!x.sucursal && sinClic(x.sucursal))
+    .sort((p, q) => p.fecha_banco.localeCompare(q.fecha_banco) || p.renglon_banco.localeCompare(q.renglon_banco))
+    .map((x) => x.renglon_banco);
+}
