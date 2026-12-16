@@ -1716,44 +1716,60 @@ del HTML — eso queda como deuda nombrada, no como arreglo silencioso.
 
 ---
 
-## Addendum — `AUD-DAT.46`: el padrón de cuentas bancarias de proveedores reconoce a 9, y ya se le paga a 184 (2026-12-16)
+## Addendum — `AUD-DAT.46`: el padrón de cuentas de proveedores cubre el 1.8 % del dinero, y la propuesta automática no alcanza a los grandes (2026-12-16)
 
 **Cómo salió.** Revisando el PR #802 (`[PGP.261]`, los PDF del banco en bloque), que estrena la regla DA5: un pago que
-nadie preparó casa con su comprobante si, además del importe (±$1), la fecha (±5 días) y la cuenta de Mega Dulces, hay
-una **segunda prueba** — la cuenta que recibió el dinero es de ese proveedor, o el concepto trae completo el folio de una
-de sus facturas. El cuerpo del PR describe esa primera prueba como «la cuenta destino es del proveedor», que se lee como
-un dato maestro. Se midió de dónde sale de verdad.
+nadie preparó casa con su comprobante si, además del importe, la fecha y la cuenta de Mega Dulces, hay una segunda
+prueba — la cuenta que recibió el dinero es de ese proveedor. Se midió de dónde sale «es de ese proveedor», y al hacerlo
+apareció el estado del padrón entero.
 
-**Medido el 2026-12-16 en prod, sólo lectura** (`system_identifier` 7688376744939610156), contando por separado las dos
-patas del `UNION` de `SQL_CUENTAS_DE_LOS_PROVEEDORES` (`libs/finance/src/lib/payment-calendar/pruebas-del-pago.ts`):
+**Medido el 2026-12-16 en prod, sólo lectura** (`system_identifier` 7688376744939610156), con la misma consulta que
+alimenta la pantalla «A quién le falta cuenta» (`SQL_FALTANTES` sobre `analytics.erp_supplier_payments`, `medio_pago =
+'banco'`, que es el filtro correcto: `metodo_pago` marca «Transferencia» pagos que salieron en efectivo):
 
-| De dónde sale la cuenta que prueba al proveedor | Filas | Proveedores que reconoce |
-|---|---:|---:|
-| `commercial.supplier_payment_accounts`, estado `activa` | 11 | **9** |
-| Comprobantes anteriores con `status = 'validado'` y ya ligados a su documento de Kepler | 873 | **184** |
+| Ventana | Proveedores que cobran por banco | Con cuenta en el padrón | Dinero cubierto |
+|---|---:|---:|---:|
+| 90 días | 154 | 5 | **1.3 %** |
+| 180 días | 184 | 8 | **1.6 %** |
+| 365 días | 213 | 8 | **1.8 %** |
 
-Y en el mismo barrido: de **241** cuentas destino distintas que aparecen en comprobantes ya validados, **7** existen en el
-catálogo. De 907 comprobantes validados, 870 traen la cuenta destino legible (10 dígitos o más), 14 la traen a medias y
-23 no la traen.
+**Y 43 altas cubren el 80 % del dinero.** El padrón tiene hoy 11 cuentas de 9 proveedores, cargadas entre el 18-nov y el
+7-dic-2026, con 13 solicitudes en total: nueve proveedores en siete semanas.
 
-**Qué significa.** El reconocimiento por cuenta se apoya hoy, en un 95 %, en **lo que el propio extractor leyó antes**,
-no en un dato que alguien cargó. La regla del PR no es incorrecta —su candado de `validado` + ligado a Kepler es real, y
-es lo que impide que un comprobante con diferencias pruebe al siguiente— y su modo de fallar es benigno: si la lectura
-sale mal, no casa y pregunta. Pero el fundamento no es el que el texto sugiere, y eso importa para la ley 12: un rótulo
-que dice «la cuenta del proveedor» afirma un padrón que casi no existe.
+**Lo que no alcanza es la ayuda, no el mecanismo.** El circuito está completo y bien construido: la pantalla
+`/finanzas/cuentas-pago` lista a quién le falta cuenta ordenado por dinero y dice cuántas altas cubren el 80 %; toda alta
+o cambio pasa por una solicitud que aprueba otra persona (`FINANCE_PAYMENT_CALENDAR_AUTORIZAR`), que es el control
+anti-fraude correcto; y `[PGP.29]` ya construyó un asistente que propone la cuenta. El problema es su alcance. Contra los
+**42 proveedores que entran al 80 % del dinero**:
 
-**Por qué importa (leyes 1 y 5).** El padrón de cuentas bancarias de proveedores es el dato con dueño que debería
-arbitrar a quién se le paga, y hoy no arbitra nada: cubre a menos del 5 % de los proveedores a los que la Suite ya les
-paga. Mientras siga vacío, la segunda prueba es memoria del extractor citándose a sí misma; llenarlo la vuelve una
-comprobación contra algo cargado, auditable y con dueño, y de paso hace que la primera pata del `UNION` sirva para algo.
+| Fuente candidata | Qué es | A cuántos de los 42 alcanza |
+|---|---|---:|
+| REP timbrado (`[PGP.29]`, el asistente construido) | la cuenta que el proveedor declaró ante el SAT | **1** (24 proponibles en todo el catálogo) |
+| Comprobante del banco leído por OCR, validado y ligado a Kepler | lo que el extractor leyó de un PDF | **24** con una sola cuenta · 15 con varias · 3 con ninguna |
+| ContPAQi (`contpaqi_ods.ct_proveedores`) | 718 proveedores con CLABE, cargada por Contabilidad | **sin llave común**: 121 de 718 cruzan por código |
 
-**Qué hacer, en orden.** (1) Derivar un primer padrón desde los 873 pares proveedor-cuenta que ya están validados y
-ligados a Kepler, y proponerlos para que Compras los confirme — no cargarlos solos, porque eso sería consagrar la lectura
-del extractor como dato maestro. (2) Que el alta de proveedor pida la cuenta. (3) Recién entonces, invertir el orden de
-las dos patas, para que el catálogo mande y el historial sea el respaldo.
+⛔ **Y una advertencia de instrumento.** Cruzar ContPAQi por nombre parecía alcanzar a 29 de los 42, y es ruido: el
+prefijo de 14 caracteres casa cualquier razón social genérica, y «DISTRIBUIDORA DE LA ROSA» trajo **13 CLABE distintas**.
+Es exactamente la trampa que `[PGP.1]` ya había medido al rechazar el cruce por nombre contra el estado de cuenta
+(36.1 % de señal contra 83.7 % de placebo en el caso análogo). ContPAQi queda descartada como fuente automática mientras
+no haya llave común — el mismo problema que el maestro de clientes entre bases.
+
+**Qué significa.** La decisión de `[PGP.1]` —«la CLABE la captura una persona; no se deriva»— sigue siendo la correcta.
+Lo que el dato nuevo muestra es que el único asistente construido no toca a los proveedores que mueven el dinero: los
+grandes (Mondelez, Ferrero, Bimbo, Hershey, Pepsico, La Rosa) no timbran REP con `CtaBeneficiario`. El padrón no está
+detenido por falta de código: está detenido porque las 43 altas que importan son trabajo de captura sin dueño asignado.
+
+**Qué corrige de la primera versión de este addendum (2026-12-16, mismo día).** Decía «ya se le paga a 184» contando los
+proveedores con algún comprobante OCR validado. Ese no es el universo: el de la pantalla es **213 proveedores por banco
+en 365 días**, y lo que manda no es a cuántos se reconoce sino **cuánto dinero se cubre, 1.8 %**. También proponía
+derivar un primer padrón desde los 873 pares proveedor-cuenta del OCR; eso contradice `[PGP.1]`, y la forma correcta es
+proponer con su evidencia para que una persona firme, nunca cargar.
 
 **Toca a `[PGP.261]`:** conviene que el anexo AV §9.2 diga «la cuenta con la que ya se le pagó antes» en vez de «la
-cuenta del proveedor», hasta que el padrón exista.
+cuenta del proveedor», porque el padrón que ese rótulo sugiere cubre el 1.8 % del dinero (ley 12).
 
-**NO MEDIDO:** cuántos de esos 184 proveedores están activos hoy, cuántas de las 873 cuentas son la misma escrita
-distinto, y si alguna de esas lecturas es incorrecta — para saberlo hay que mirar los PDF, no la base.
+**Deuda que apareció al medir (ley 9):** `missing-accounts.engine.ts` existe **idéntico, 106 líneas**, en
+`libs/finance/src/lib/supplier-payment-accounts/` y en `libs/commercial/src/lib/supplier-payment-accounts/`.
+
+**NO MEDIDO:** si las cuentas que el OCR leyó son correctas —para saberlo hay que mirar los PDF, no la base—, cuántos de
+los 213 siguen activos, y cuánto del dinero de los 42 se paga por un convenio o domiciliación que no necesita cuenta.
