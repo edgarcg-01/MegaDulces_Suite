@@ -100,6 +100,18 @@ export async function ordenDelVale(c: ConsultaKepler, v: ValeDeLaOrden): Promise
   return f ? { folio: String(f['c6']).trim(), capturo: String(f['c67'] ?? '') } : undefined;
 }
 
+/**
+ * Los vales `X-A-37` que Recepción capturó en Kepler para una OC `X-A-35-1`: el vale liga a su OC por `c37` 35, `c38` la
+ * serie y `c39` el folio (medido en el ODS el 2026-12-16: 663 de 671 vales de la 01 desde septiembre).
+ */
+export async function valesDeLaOc(c: ConsultaKepler, sucursal: string, ocFolio: string): Promise<Array<{ serie: number; folio: string; estado: string }>> {
+  const r = await c.query(
+    `SELECT c5::int AS serie, btrim(c6) AS folio, btrim(c43) AS estado FROM md.kdm1
+      WHERE c1 = $1 AND c2 = 'X' AND c3 = 'A' AND c4 = 37::numeric AND c37 = 35::numeric AND c38 = 1::numeric AND btrim(c39) = $2
+      ORDER BY c6`, [sucursal, ocFolio.trim()]);
+  return r.rows.map((x) => ({ serie: Number(x['serie']), folio: String(x['folio']), estado: String(x['estado']) }));
+}
+
 interface Columna { nombre: string; tipo: string }
 
 /** Las columnas de una tabla de `md`, en orden, con su tipo (para el `INSERT … SELECT` con cast, como el ensayo). */
