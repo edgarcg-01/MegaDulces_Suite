@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import knexFactory, { Knex } from 'knex';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 import { semanaDeCajaDeAhorro, type Contexto, type Propuesta } from './reglas';
 
 /**
@@ -14,9 +15,16 @@ import { semanaDeCajaDeAhorro, type Contexto, type Propuesta } from './reglas';
  * manda huella siempre, y por eso esto se mide en vez de confiar.
  *
  * Corre como `app_runtime` contra la base de caja del CI, en UNA transacción con rollback: no
- * deja un asiento, que es inmutable. Sin `CAJA_TEST_DB_URL` se DECLARA no medido.
+ * deja un asiento, que es inmutable. Sin `CAJA_TEST_DB_URL` se DECLARA no medido (por stderr: un
+ * `console.warn` en vitest no se ve).
+ *
+ * `[CAH.1.3]` corregida el 2026-12-16, con autorización de Edgar (ley 16): estuvo 6 de 13 en rojo en el
+ * CI desde el 12-dic por dos defectos DE LA PRUEBA, no del libro: (1) quien firma no tenía el puesto que
+ * firma caja, y la base respondía `CASHBOOK_FIRMA_POR_PUESTO` antes de llegar a la garantía que se
+ * quería probar; (2) se buscaba el código en minúsculas dentro del mensaje, que Postgres escribe en
+ * MAYÚSCULAS: el código exacto viaja en `constraint`, y ahí se compara.
  */
-const URL = process.env['CAJA_TEST_DB_URL'];
+const URL = baseRealDisponible('la semana de caja de ahorro no se ejerce contra el libro real', '[CAH.1.2]', 'CAJA_TEST_DB_URL').URL;
 const USER = randomUUID();
 const OTRO = randomUUID();   // `[CAH.1.3]` quien FIRMA: la base exige que no sea quien pidió
 const EMP = 'ZZSEM001';
@@ -24,10 +32,6 @@ const SEMANA = '2026-06-13';
 const AHORRO = `AHORRO:${EMP}`;
 const FONDO = 'FONDO_CAJA_AHORRO';
 const TESORERIA: Contexto = { actor: { kind: 'persona', user_id: USER, employee_id: randomUUID() }, valueAt: '2026-06-19T12:00:00-06:00' };
-
-if (!URL) {
-  console.warn('[CAH.1.2] NO MEDIDO: sin CAJA_TEST_DB_URL no se ejerce la semana contra el libro real.');
-}
 
 const hecho = (centavos: string) => ({ empleado: EMP, nombre: 'Persona de prueba', semana: SEMANA, concepto: '056', centavos });
 
@@ -40,11 +44,22 @@ const saldo = async (trx: Knex.Transaction, code: string): Promise<string> =>
   String((await trx.raw(
     `SELECT b.balance_minor FROM cashbook.account_balances b JOIN cashbook.accounts a ON a.id = b.account_id WHERE a.code = ?`, [code])).rows[0]?.balance_minor ?? 'sin cuenta');
 
-/** Una transacción con tenant y jornada abierta, que SIEMPRE se deshace. */
+/**
+ * Una transacción con tenant y jornada abierta, que SIEMPRE se deshace. `[CAH.1.3]` Quien pide (USER) y
+ * quien firma (OTRO) tienen el puesto de tesorería, que firma caja: la base exige el puesto antes de mirar
+ * cualquier otra garantía, así que sin él toda prueba de la reversa mediría el puesto y no lo que dice.
+ */
 async function enJornada(db: Knex, cuerpo: (trx: Knex.Transaction) => Promise<void>): Promise<void> {
   await expect(
     db.transaction(async (trx) => {
-      await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [randomUUID()]);
+      const tenant = randomUUID();
+      await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [tenant]);
+      for (const u of [USER, OTRO]) {
+        await trx.raw(`INSERT INTO identity.users (id, tenant_id, username, role_name, activo, kind, position_code, created_at, updated_at)
+          VALUES (?, ?, ?, 'finanzas', true, 'interno', 'tesoreria', now(), now())`, [u, tenant, `cah13_${u.slice(0, 8)}`]);
+      }
+      await trx.raw(`INSERT INTO identity.position_responsibilities (id, tenant_id, position_code, responsibility_key, es_principal, created_at, updated_at)
+        VALUES (gen_random_uuid(), ?, 'tesoreria', 'finanzas.caja_firma', true, now(), now())`, [tenant]);
       await trx.raw('SELECT cashbook.open_day(?, ?)', ['2099-05-04', USER]);
       await cuerpo(trx);
       throw new Error('rollback');
@@ -59,7 +74,8 @@ describe.skipIf(!URL)('[CAH.1.2] la semana de caja de ahorro, contra el libro re
   beforeAll(async () => {
     db = knexFactory({ client: 'pg', connection: URL, pool: { min: 0, max: 2 } });
     hayLibro = (await db.raw(`SELECT to_regprocedure('cashbook.post_entry(jsonb)') IS NOT NULL AS ok`)).rows[0].ok;
-    if (!hayLibro) console.warn('[CAH.1.2] NO MEDIDO: la base de prueba no tiene cashbook.post_entry.');
+    // Con la URL puesta y sin libro, no es «no medido»: es una base mal armada, y se dice en rojo.
+    if (!hayLibro) throw new Error('[CAH.1.2] la base de prueba no tiene cashbook.post_entry: no se puede medir la semana.');
   });
   afterAll(async () => { await db?.destroy(); });
 
@@ -166,7 +182,7 @@ describe.skipIf(!URL)('[CAH.1.2] la semana de caja de ahorro, contra el libro re
       const id = await registrar(trx, semanaDeCajaDeAhorro(hecho('20000'), TESORERIA));
       const req = await pedir(trx, id, 'un motivo', USER, randomUUID());
       await expect(trx.raw('SELECT cashbook.authorize_request(?, ?, NULL)', [req, USER]))
-        .rejects.toThrow(/cashbook_autoriza_quien_registra/);
+        .rejects.toMatchObject({ constraint: 'cashbook_autoriza_quien_registra' });
     });
   });
 
@@ -176,8 +192,9 @@ describe.skipIf(!URL)('[CAH.1.2] la semana de caja de ahorro, contra el libro re
       const id = await registrar(trx, semanaDeCajaDeAhorro(hecho('20000'), TESORERIA));
       await trx.raw('SELECT cashbook.authorize_request(?, ?, NULL)', [await pedir(trx, id, 'la primera', USER, randomUUID()), OTRO]);
       const segunda = await pedir(trx, id, 'la segunda', USER, randomUUID());
-      await expect(trx.raw('SELECT cashbook.authorize_request(?, ?, NULL)', [segunda, OTRO]))
-        .rejects.toThrow(/cashbook_asiento_una_reversa/);
+      // En un savepoint: el error aborta la transacción, y sin él no se podría leer el saldo después.
+      await expect(trx.transaction((sp) => sp.raw('SELECT cashbook.authorize_request(?, ?, NULL)', [segunda, OTRO])))
+        .rejects.toMatchObject({ constraint: 'cashbook_asiento_una_reversa' });
       expect(await saldo(trx, AHORRO)).toBe('0');
     });
   });
@@ -186,7 +203,7 @@ describe.skipIf(!URL)('[CAH.1.2] la semana de caja de ahorro, contra el libro re
     if (!hayLibro) return;
     await enJornada(db, async (trx) => {
       const id = await registrar(trx, semanaDeCajaDeAhorro(hecho('20000'), TESORERIA));
-      await expect(pedir(trx, id, '   ', USER, randomUUID())).rejects.toThrow(/cashbook_reversa_con_motivo/);
+      await expect(pedir(trx, id, '   ', USER, randomUUID())).rejects.toMatchObject({ constraint: 'cashbook_reversa_con_motivo' });
     });
   });
 
@@ -209,7 +226,7 @@ describe.skipIf(!URL)('[CAH.1.2] la semana de caja de ahorro, contra el libro re
       const id = await registrar(trx, semanaDeCajaDeAhorro(hecho('20000'), TESORERIA));
       const key = randomUUID();
       await pedir(trx, id, 'el primero', USER, key);
-      await expect(pedir(trx, id, 'otro distinto', USER, key)).rejects.toThrow(/cashbook_peticion_reusada/);
+      await expect(pedir(trx, id, 'otro distinto', USER, key)).rejects.toMatchObject({ constraint: 'cashbook_peticion_reusada' });
     });
   });
 
@@ -221,7 +238,7 @@ describe.skipIf(!URL)('[CAH.1.2] la semana de caja de ahorro, contra el libro re
       const rev = (await trx.raw('SELECT id FROM cashbook.entries WHERE reverses_entry_id = ?', [id])).rows[0].id as string;
       const req = await pedir(trx, rev, 'revertir la reversa', USER, randomUUID());
       await expect(trx.raw('SELECT cashbook.authorize_request(?, ?, NULL)', [req, OTRO]))
-        .rejects.toThrow(/cashbook_reversa_de_reversa/);
+        .rejects.toMatchObject({ constraint: 'cashbook_reversa_de_reversa' });
     });
   });
 });
