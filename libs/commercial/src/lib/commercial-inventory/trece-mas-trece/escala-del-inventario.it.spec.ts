@@ -17,7 +17,7 @@
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { crearBaseDesechable, type BaseDesechable } from './base-desechable.arnes-it';
 import { CASOS_REALES_DE_YURECUARO, ESCALA_DE_LA_PIEDAD, catalogo, escenariosDeEscala, lugaresDe, marcaDe, seleccionar, type Entrada } from './catalogo-de-escenarios.arnes-it';
-import { renglonDe, revisar } from './revision-del-catalogo.arnes-it';
+import { explicar, renglonDe, revisar } from './revision-del-catalogo.arnes-it';
 import { correrEscenario, type Escenario, type ResultadoDelPiso } from './simulador-de-piso.arnes-it';
 import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
@@ -167,6 +167,12 @@ const LLEGA: Record<string, { intento: string; veces: number }> = {
   'R-3': { intento: 'anotado también en|', veces: CASOS_REALES_DE_YURECUARO.en_dos_anaqueles },
   'R-4': { intento: 'captura repetida|', veces: CASOS_REALES_DE_YURECUARO.capturado_dos_veces },
 };
+/**
+ * `[ICR.R6b]` (D49, firmada el 2026-12-16) Lo que R-2 DEBERÍA dar y hoy no da: en Yurécuaro el anaquel quedó a medias y
+ * los productos de los niveles sin contar se quedaron cortos. El método hoy lo admite como «lugar sin anotar» (D-O4-2);
+ * esta prueba dice lo que se espera, está en rojo y declarada como deuda (`parte: "R-"`) hasta que el método lo cierre.
+ */
+const R2_DEBE = 'R-2 · debe: ningún producto del anaquel a medias se queda corto por un lugar que nadie anotó';
 /** R-2 no deja intento: lo que llega al piso son los niveles declarados vacíos al cerrar. */
 const aceptados = (r: ResultadoDelPiso, prefijo: string) => r.intentos.filter((i) => i.que.startsWith(prefijo) && i.codigo === null).length;
 
@@ -182,10 +188,12 @@ if (pedidas.length) {
       await bd?.destruir();
     }, 120_000);
 
+    const corridas = new Map<string, { esc: Escenario; r: ResultadoDelPiso }>();
     for (const e of pedidas)
       it(`${e.id} · ${e.titulo}`, async () => {
         const esc = e.armar();
         const r = await correrEscenario(bd.knex, esc);
+        corridas.set(e.id, { esc, r });
         const rev = revisar(e, esc, r);
         const problemas = [...rev.problemas];
         const llega = LLEGA[e.id];
@@ -193,5 +201,13 @@ if (pedidas.length) {
         if (SALIDA) appendFileSync(SALIDA, `${JSON.stringify({ ...renglonDe(e, esc, r, rev), pasa: problemas.length === 0, problemas })}\n`);
         expect(problemas, `${e.id} (semilla ${e.semilla})`).toEqual([]);
       }, e.familia === 'L' ? 3_600_000 : 1_800_000);
+
+    if (pedidas.some((e) => e.id === 'R-2'))
+      it(R2_DEBE, () => {
+        const c = corridas.get('R-2');
+        expect(c, 'R-2 no llegó a correr').toBeDefined();
+        const cortos = explicar(c!.esc, c!.r).filter((d) => d.causa === 'lugar_sin_anotar').map((d) => d.sku);
+        expect(cortos, `${cortos.length} productos cortos por un lugar que nadie anotó`).toEqual([]);
+      });
   });
 }

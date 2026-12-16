@@ -111,5 +111,13 @@
     "objetivo": "Ninguno en el CI: la corre a mano quien toque el preconteo de La Piedad, antes de empujar, y lo dice en el commit",
     "desde": "2026-12-09",
     "estado": "saltada"
+  },
+  {
+    "archivo": "trece-mas-trece/escala-del-inventario.it.spec.ts",
+    "prueba": "R-2 · debe: ningún producto del anaquel a medias se queda corto por un lugar que nadie anotó",
+    "motivo": "D49 (Edgar, 2026-12-16): el caso real de Yurécuaro del anaquel a medias. El método de hoy lo admite como «lugar sin anotar» (D-O4-2): los niveles que nadie contó no tienen quien los vuelva a pedir y sus productos quedan cortos. La prueba dice lo que se espera y queda en rojo hasta que el método lo cierre. Sólo existe en la parte R- de la escala (D47), por eso lleva «parte».",
+    "objetivo": "No cerrar un anaquel con niveles sin contar cuando la otra vuelta encontró producto ahí: que esos niveles vuelvan a la cola",
+    "desde": "2026-12-16",
+    "parte": "R-"
   }
 ]

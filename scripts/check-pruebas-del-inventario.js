@@ -26,6 +26,8 @@
  *
  * `[ICR.R6b]` `--parcial`: el reporte trae SÓLO algunos archivos (la escala del inventario corre aparte, D47). La
  * deuda de los archivos que no vienen en el reporte no se exige; la de los que sí vienen, toda, trinquete incluido.
+ * `[ICR.R6b]` (D49) `--parte <p>`: una entrada de deuda con `parte` sólo existe en ESA parte de la escala (sus pruebas
+ * se registran sólo cuando se pide esa parte). En cualquier otra corrida no excusa nada y no se exige.
  */
 const fs = require('fs');
 const path = require('path');
@@ -49,6 +51,7 @@ function validarDeuda(deuda) {
       if (typeof d[k] !== 'string' || !d[k].trim()) errores.push(`deuda[${i}] sin «${k}»`);
     }
     if (d.estado && !['falla', 'saltada'].includes(d.estado)) errores.push(`deuda[${i}] estado inválido: ${d.estado}`);
+    if (d.parte !== undefined && (typeof d.parte !== 'string' || !d.parte.trim())) errores.push(`deuda[${i}] parte inválida`);
     const llave = `${d.archivo} › ${d.prueba}`;
     if (vistas.has(llave)) errores.push(`deuda repetida: ${llave}`);
     vistas.add(llave);
@@ -59,8 +62,10 @@ function validarDeuda(deuda) {
 /**
  * @returns {{ ok: boolean, errores: string[], resumen: object }}
  */
-function evaluar(reporte, deuda, { parcial = false } = {}) {
-  const errores = [...validarDeuda(deuda)];
+function evaluar(reporte, deudaEntera, { parcial = false, parte = null } = {}) {
+  const errores = [...validarDeuda(deudaEntera)];
+  // `[ICR.R6b]` (D49) La deuda de una parte de la escala sólo cuenta en esa parte.
+  const deuda = Array.isArray(deudaEntera) ? deudaEntera.filter((d) => !d.parte || d.parte === parte) : deudaEntera;
   if (!reporte || typeof reporte !== 'object' || !Array.isArray(reporte.testResults)) {
     return { ok: false, errores: ['el reporte no es un JSON de vitest'], resumen: {} };
   }
@@ -133,6 +138,13 @@ function autoprueba() {
     ['⛔ --parcial: la deuda huérfana de SU archivo sigue en rojo', { testResults: [caso('passed', 'y')] }, [d('x')], false, { parcial: true }],
     ['⛔ --parcial: una roja sin declarar sigue en rojo', { testResults: [caso('failed')] }, [], false, { parcial: true }],
     ['⛔ --parcial: cero pruebas sigue en rojo', { testResults: [] }, [], false, { parcial: true }],
+    // `[ICR.R6b]` (D49) La deuda de una parte de la escala.
+    ['⛔ deuda de la parte R-, en la batería: no excusa la roja', { testResults: [caso('failed')] }, [d('x', { parte: 'R-' })], false],
+    ['deuda de la parte R-, en la batería: no se exige (no es huérfana)', { testResults: [caso('passed', 'y')] }, [d('x', { parte: 'R-' })], true],
+    ['deuda de la parte R-, en la parte L-: no se exige', { testResults: [caso('passed', 'y')] }, [d('x', { parte: 'R-' })], true, { parcial: true, parte: 'L-' }],
+    ['con --parte R-: la roja declarada para R- pasa', { testResults: [caso('failed')] }, [d('x', { parte: 'R-' })], true, { parcial: true, parte: 'R-' }],
+    ['⛔ con --parte R-: la deuda de R- huérfana sigue en rojo', { testResults: [caso('passed', 'y')] }, [d('x', { parte: 'R-' })], false, { parcial: true, parte: 'R-' }],
+    ['⛔ con --parte R-: la deuda de R- vencida sigue en rojo', { testResults: [caso('passed')] }, [d('x', { parte: 'R-' })], false, { parcial: true, parte: 'R-' }],
   ];
   let mal = 0;
   for (const [nombre, reporte, deuda, esperado, opciones] of tabla) {
@@ -163,7 +175,9 @@ function main() {
   }
   const deuda = JSON.parse(fs.readFileSync(DEUDA, 'utf8'));
   const parcial = argv.includes('--parcial');
-  const r = evaluar(reporte, deuda, { parcial });
+  const k = argv.indexOf('--parte');
+  const parte = k >= 0 && argv[k + 1] ? argv[k + 1] : null;
+  const r = evaluar(reporte, deuda, { parcial, parte });
   const s = r.resumen;
   console.log(`Inventario contra Postgres real${parcial ? ' (reporte parcial)' : ''}: ${s.pruebas} pruebas · ${s.verdes} verdes · ${s.rojas} rojas · ${s.saltadas} saltadas · ${s.declaradas} declaradas como deuda`);
   for (const e of r.errores) console.log(e);
