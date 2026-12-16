@@ -80,6 +80,11 @@ export interface SegOption {
        Se usa outline, que SI se dibuja en ese modo, con offset negativo para no mover el
        layout. Highlight es el color de sistema de "seleccionado", el mismo que usa el anillo
        de foco de la base global: la opcion elegida se lee como elegida. */
+    /* [CSU.51] class="seg--lleno": las opciones se reparten todo el ancho de su contenedor (un formulario, un panel). Aditivo. */
+    :host(.seg--lleno) { display:block; }
+    :host(.seg--lleno) .seg { display:flex; }
+    :host(.seg--lleno) .seg-btn { flex:1 1 auto; min-height:max(2.25rem, var(--tap-min, 44px)); padding-inline:var(--sp-2); }
+
     @media (forced-colors: active) {
       .seg-btn.on { outline:2px solid Highlight; outline-offset:-2px; }
     }

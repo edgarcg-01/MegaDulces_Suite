@@ -21,6 +21,15 @@ export const BANCOS_CONCILIACION_TABS: PageTab[] = [
     permission: Permission.FINANCE_BANK_VER,
   },
   {
+    // `[CSU.51]` De Tesorería, y de quien identifica una sola lista (la gestora, telemarketing), que no ve Bancos.
+    label: 'Depósitos por identificar',
+    route: '/finanzas/depositos-por-identificar',
+    icon: 'pi pi-question-circle',
+    permission: Permission.FINANCE_BANK_IDENTIFICAR_RESTO,
+    anyOf: [Permission.FINANCE_BANK_IDENTIFICAR_TIENDAS, Permission.FINANCE_BANK_IDENTIFICAR_CLIENTES, Permission.FINANCE_BANK_IDENTIFICAR_RESTO],
+    alsoActiveOn: ['/finanzas/depositos-identificados'],
+  },
+  {
     label: 'Tareas de conciliación',
     route: '/finanzas/tareas',
     icon: 'pi pi-check-square',

@@ -677,6 +677,12 @@ export enum Permission {
   // [CAU.1.6] Atender los cobros que la Suite registró en Kepler y Kepler no timbró: el aviso de la campana a las 48 h.
   // Edgar, 2026-12-15: a Crédito y Cobranza y a Tesorería.
   FINANCE_BANK_COBRO_CLIENTE_SIN_TIMBRE = 'FINANCE_BANK_COBRO_CLIENTE_SIN_TIMBRE',
+  // [CSU.51] «Depósitos por identificar»: decir de quién es un depósito del banco. Tres llaves porque son tres papeles (D10,
+  // 2026-12-16): la gestora, las sucursales; telemarketing y Crédito, sus clientes; Tesorería, el resto (ve las tres listas y
+  // es la única que dice «no es venta»). Ninguna abre Bancos ni trae un saldo, y ninguna escribe en Kepler.
+  FINANCE_BANK_IDENTIFICAR_TIENDAS = 'FINANCE_BANK_IDENTIFICAR_TIENDAS',
+  FINANCE_BANK_IDENTIFICAR_CLIENTES = 'FINANCE_BANK_IDENTIFICAR_CLIENTES',
+  FINANCE_BANK_IDENTIFICAR_RESTO = 'FINANCE_BANK_IDENTIFICAR_RESTO',
   // Comprobantes de Cobranza (CC) — adjuntar ficha de depósito + OCR a un cobro
   // de Kepler (UA0501). VER = capturista adjunta; GESTIONAR = revisor valida/rechaza.
   FINANCE_COLLECTIONS_VER = 'FINANCE_COLLECTIONS_VER',

@@ -186,7 +186,7 @@ export function diaDeDeposito(cuenta: string, terminal: string, fecha: string): 
   return `${llaveDeTerminal(cuenta, terminal)}|${fecha}`;
 }
 
-function esHabilBancario(f: string, cal: CalendarioBancario): boolean {
+export function esHabilBancario(f: string, cal: CalendarioBancario): boolean {
   const d = new Date(Date.parse(`${f}T12:00:00Z`)).getUTCDay();
   return d >= 1 && d <= 5 && !cal.inhabiles.has(f);
 }
