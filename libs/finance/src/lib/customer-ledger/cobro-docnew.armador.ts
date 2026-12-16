@@ -16,7 +16,20 @@
  * factura que no está en la cartera del cliente o un monto mayor que su saldo.
  */
 
-import type { KHijo, KNodo } from '@megadulces/platform-core';
+import {
+  atributoDeCampo as a,
+  campoKepler as v,
+  comboKepler as combo,
+  conNombreKepler as conNombre,
+  hijoKepler as hijo,
+  numeroKepler,
+  sesionDeFormulario,
+  valorKepler as valor,
+  type KHijo,
+  type KNodo,
+} from '@megadulces/platform-core';
+
+export { numeroKepler };
 
 export interface EntradaDocNewCobro {
   /** `resLib` de `GetDatosCliente(sucursal, cliente, fecha, 1)`. */
@@ -49,44 +62,17 @@ const COLUMNAS_FILA = [
   'k_isrRet', 'k_ieps', 'k_par_ref', 'k_monedaSAT', 'k_ObjetoImp', 'k_satVersion', 'k_impData',
 ] as const;
 
-// Constantes de la versión del cliente, medidas en la captura.
+/** La versión de la página `FE4Cobro.kpl`, medida en la captura. */
 export const VERSION_KEPLER = '9.5-1.14';
-export const DLL_CLIENTE = '202406010';
 
 // ── ayudas de árbol ─────────────────────────────────────────────────────────────────────
 
-const v = (nombre: string, valor = '', hijos: KHijo[] = []): KHijo => ({ tipo: 'elm', nodo: { nombre, valor, hijos } });
-const a = (nombre: string, valor: string): KHijo => ({ tipo: 'att', nombre, valor });
-
-/** Un combo de la pantalla: el valor, sus columnas `c*`, el alias de su catálogo y las filas `r*`. */
-function combo(valor: string, columnas: string[], alias: [string, number][]): KHijo {
-  const hijos: KHijo[] = columnas.map((c, i) => v(`c${i}`, c));
-  for (const [nombre, i] of alias) hijos.push(v(nombre, columnas[i]));
-  const filas = [...columnas, ...alias.map(([, i]) => columnas[i])];
-  // las filas `r*` repiten las columnas y luego los alias, en ese orden
-  filas.forEach((x, i) => hijos.push(v(`r${i}`, x)));
-  return v('', valor, hijos);
-}
-
-function conNombre(h: KHijo, nombre: string): KHijo {
-  if (h.tipo !== 'elm') return h;
-  return { tipo: 'elm', nodo: { ...h.nodo, nombre } };
-}
-
-const hijo = (n: KNodo | undefined, nombre: string): KNodo | undefined =>
-  n?.hijos.flatMap((h) => (h.tipo === 'elm' && h.nodo.nombre === nombre ? [h.nodo] : []))[0];
-const valor = (n: KNodo | undefined, nombre: string): string | undefined => hijo(n, nombre)?.valor;
 const att = (n: KNodo | undefined, nombre: string): string => {
   const x = n?.hijos.find((h) => h.tipo === 'att' && h.nombre === nombre);
   return x && x.tipo === 'att' ? x.valor : '';
 };
 const filas = (n: KNodo | undefined): KNodo[] => (n?.hijos ?? []).flatMap((h) => (h.tipo === 'elm' ? [h.nodo] : []));
 
-/** Número como lo escribe el script de la pantalla (sin ceros de más; hasta 6 decimales). */
-export function numeroKepler(x: number): string {
-  if (!Number.isFinite(x)) throw new Error(`número inválido: ${x}`);
-  return String(Number(x.toFixed(6)));
-}
 const num = (s: string | undefined): number => {
   const n = Number(s ?? '');
   if (s === undefined || s.trim() === '' || !Number.isFinite(n)) throw new Error(`valor numérico inválido «${s}»`);
@@ -175,24 +161,7 @@ export function armarDocNewCobro(e: EntradaDocNewCobro): ResultadoArmado {
   const limC = num(valor(saldoCli, 'k_limC'));
   const saldoC = num(valor(saldoCli, 'k_saldoC'));
   const numop = e.folioSiguiente.slice(-7);
-  const [anio] = e.sesion.fechaServidor.split('-');
-  const temp = (): KHijo =>
-    v('temp', '', [
-      a('k_workDate', '1'),
-      a('k_workYear', anio),
-      a('k_workMonth', '0'),
-      a('k_workDateIni', `${anio}-01-01`),
-      a('k_workDateEnd', `${anio}-01-30`),
-      a('k_srvDate', e.sesion.fechaServidor),
-      a('k_localDate', e.sesion.fechaServidor.replace(/-/g, '/')),
-      a('k_workBranch', '*'),
-      a('k_userName', e.sesion.nombreUsuario),
-      a('k_workCurrency', 'MXN'),
-    ]);
-  const usuario = (): KHijo =>
-    v('user', '', [a('name', e.sesion.usuario), a('role', e.sesion.rol), a('language', e.sesion.idioma ?? 'ESPAÑOL')]);
-  const sesion = (pagina: string, params: KHijo[], n: number): KHijo =>
-    v('k_session', '', [v('kplName', pagina), v('DllCliVer', DLL_CLIENTE), usuario(), temp(), v('pagParam', '', [a('nParam', String(n)), ...params])]);
+  const sesion = (pagina: string, params: KHijo[], n: number): KHijo => sesionDeFormulario(e.sesion, pagina, params, n);
 
   const hijos: KHijo[] = [
     conNombre(combo(e.sucursal.nombre, [e.sucursal.nombre, e.sucursal.codigo], [['s2', 0], ['s1', 1]]), 'k_sucN'),

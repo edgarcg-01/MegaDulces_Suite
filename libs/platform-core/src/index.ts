@@ -114,6 +114,8 @@ export * from './lib/kepler/ficha-cliente.sink';
 export * from './lib/kepler/cliente/lzo1x';
 export * from './lib/kepler/cliente/mensaje';
 export * from './lib/kepler/cliente/conexion';
+export * from './lib/kepler/cliente/formulario';
+export * from './lib/kepler/cliente/consultas';
 // [MCP.40.2] La factura no fiscal ESCRITA (preparar en temporales y escribir, sin COMMIT): CSU y la preventa.
 export * from './lib/kepler/factura-no-fiscal.escritor';
 // [MCP.40.2.3] Lo que la factura está a punto de escribir, revisado antes del COMMIT (los ensayos con ROLLBACK).
