@@ -29,6 +29,19 @@ export interface LineaCaja {
   presentaciones: { unidad: string; lista: number; escalera: EscalonCaja[] }[];
   /** El precio salió del RESPALDO (Kepler no contestó en vivo): `al` es de cuándo es ese respaldo. Ausente = en vivo. */
   respaldo?: { al: string | null } | null;
+  /** `[PDV.AUT]` AUT.1 R2: de dónde salió su precio; viaja al libro. Ausente en un renglón armado antes = no se sabe. */
+  precioDe?: PrecioDe | null;
+}
+
+/**
+ * `[PDV.AUT]` AUT.1 R2 — De qué copia salió el precio de un renglón, para que el libro lo diga. `copia` = la copia de
+ * precios del equipo (la de cobrar, o el respaldo si la central no contestó), con `copia_al`, la hora en que la central
+ * la armó; `central` = la consulta en vivo, sin copia. Una copia sin hora se dice `null`, nunca se inventa.
+ */
+export interface PrecioDe { fuente: 'copia' | 'central'; copia_al: string | null }
+
+export function precioDeOrigen(origen: 'live' | 'respaldo' | 'equipo', snapshotAl: string | null | undefined): PrecioDe {
+  return origen === 'live' ? { fuente: 'central', copia_al: null } : { fuente: 'copia', copia_al: snapshotAl ?? null };
 }
 
 export interface PrecioRenglon {

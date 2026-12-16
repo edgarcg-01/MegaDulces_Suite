@@ -1,5 +1,5 @@
 // [PDV.31] Sin `import ... from 'vitest'`: la config usa `globals: true`.
-import { teclaTrasCobrar, abreGavetaAlCobrar, elegirTurnoDeCaja, TurnoElegible, calibrarGaveta, edadTexto, bloqueoPorGaveta, ESC_POS_ESTADO, escPosAbrirGaveta, leerEstadoGaveta, errorEfectivo, esCorreccionInmediata, leerComando, leerImporte, LineaCaja, precioRenglon, totalesCaja } from './caja-motor';
+import { precioDeOrigen, teclaTrasCobrar, abreGavetaAlCobrar, elegirTurnoDeCaja, TurnoElegible, calibrarGaveta, edadTexto, bloqueoPorGaveta, ESC_POS_ESTADO, escPosAbrirGaveta, leerEstadoGaveta, errorEfectivo, esCorreccionInmediata, leerComando, leerImporte, LineaCaja, precioRenglon, totalesCaja } from './caja-motor';
 
 // Los precios son los cobrados en Yurécuaro del 24 al 30 de octubre (prototipo validado con Edgar).
 const linea = (p: Partial<LineaCaja>): LineaCaja => ({
@@ -182,5 +182,19 @@ describe('[PDV.CLI] caja-motor — teclas con el ticket ya cobrado', () => {
   });
   it('las demás teclas de función no hacen nada sobre un ticket cobrado', () => {
     for (const k of ['F2', 'F3', 'F4', 'F10', 'F12', 'Enter', 'Escape']) expect(teclaTrasCobrar(k)).toBeNull();
+  });
+});
+
+describe("[PDV.AUT] AUT.1 R2 — de qué copia salió el precio", () => {
+  const al = "2026-12-16T10:30:00.000Z";
+  it("la copia del equipo y la de respaldo dicen copia, con la hora en que se armó", () => {
+    expect(precioDeOrigen("equipo", al)).toEqual({ fuente: "copia", copia_al: al });
+    expect(precioDeOrigen("respaldo", al)).toEqual({ fuente: "copia", copia_al: al });
+  });
+  it("el precio de la central dice central, sin hora de copia", () => {
+    expect(precioDeOrigen("live", al)).toEqual({ fuente: "central", copia_al: null });
+  });
+  it("una copia sin hora se sella con null, nunca con undefined", () => {
+    expect(precioDeOrigen("equipo", undefined)).toEqual({ fuente: "copia", copia_al: null });
   });
 });

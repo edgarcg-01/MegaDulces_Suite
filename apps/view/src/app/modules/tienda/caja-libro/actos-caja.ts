@@ -43,6 +43,8 @@ function renglon(l: LineaCaja) {
     iva_pct: l.ivaPct,
     ieps_pct: l.iepsPct,
     quitado: l.quitado ? { motivo: l.quitado.motivo, quien: l.quitado.quien } : null,
+    // [PDV.AUT] AUT.1 R2: de qué copia salió el precio. Campo por campo y con null explícito (el libro no admite undefined).
+    precio_de: l.precioDe ? { fuente: l.precioDe.fuente, copia_al: l.precioDe.copia_al ?? null } : null,
   };
 }
 

@@ -117,4 +117,17 @@ describe('[PDV.R1b] actos de la caja de práctica', () => {
     await expect(l.anotar(actoTicketCerrado('C', 't', 'P-1', [linea({ lista: Number.NaN })], 0, []))).rejects.toThrow();
     expect(await almacen.conteo()).toEqual({});
   });
+  it("[PDV.AUT] AUT.1 R2: cada renglón dice de qué copia salió su precio, y uno viejo se sella con null", async () => {
+    const al = "2026-12-16T10:30:00.000Z";
+    const a = actoTicketCerrado("C", "t", "P-1", [
+      linea({ precioDe: { fuente: "copia", copia_al: al } }),
+      linea({ codigo: "7502", precioDe: { fuente: "central", copia_al: null } }),
+      linea({ codigo: "7503" }),
+    ], 112.5, []);
+    const r = a.payload["renglones"] as Record<string, unknown>[];
+    expect(r.map((x) => x["precio_de"])).toEqual([{ fuente: "copia", copia_al: al }, { fuente: "central", copia_al: null }, null]);
+    const { l } = libro();
+    await l.registrada("04", "Caja 1");
+    expect(problemasDelEvento(await l.anotar(a))).toEqual([]);
+  });
 });

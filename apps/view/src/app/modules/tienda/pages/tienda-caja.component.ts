@@ -31,7 +31,7 @@ import { ticketDeCaja } from '../caja-libro/ticket-de-caja';
 import { imprimirTicketVenta } from '../../comercial/ticket-venta';
 import {
   EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
-  leerImporte, pesos, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
+  leerImporte, pesos, precioDeOrigen, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
 } from '../caja-motor';
 
 /**
@@ -819,7 +819,11 @@ export class TiendaCajaComponent implements OnDestroy {
     if (r.codigoAmbiguo) return this.avisar('error', 'El código apunta a más de un producto (' + (r.candidatos ?? []).map((c) => c.nombre).join(' / ') + '). Búscalo por nombre.');
     // [PDV.AUT.1] Sin las tasas no se cobra: antes un precio sin ellas entraba con 0 % de IVA e IEPS y así quedaba en el libro.
     if (r.producto.iva_pct == null || r.producto.ieps_pct == null) return this.avisar('error', 'Los precios del equipo no traen los impuestos de ' + codigo + ': actualiza precios en «Turno y equipo». El producto NO entró al ticket.');
-    const linea: LineaCaja = { ...this.lineaDe(r.producto, r.unidadEscaneada ?? null), respaldo: r.origen === 'respaldo' ? { al: r.snapshotAl } : null };
+    const linea: LineaCaja = {
+      ...this.lineaDe(r.producto, r.unidadEscaneada ?? null),
+      respaldo: r.origen === 'respaldo' ? { al: r.snapshotAl } : null,
+      precioDe: precioDeOrigen(r.origen, r.snapshotAl),
+    };
     if (linea.granel && !conCantidad) return this.avisar('error', 'A granel: teclea el peso, *, y el código. Ejemplo: 1.884*' + codigo);
     if (!linea.granel && cantidad % 1) return this.avisar('error', 'Este producto se vende por ' + linea.unidad + ': la cantidad va sin decimales.');
     const ls = [...this.lineas()];

@@ -328,7 +328,13 @@ AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
 - **Probado:** 10 pruebas de la copia (sin red no sale ninguna petición; las tasas, el 0 % medido contra el hueco, el
   código ambiguo, el formato viejo, otra sucursal, el refresco de 30 min) y 3 de paridad de tasas en el servidor.
   Mutaciones (quitar la ambigüedad, inventar el 0 %): rojo.
-- **Falta:** R2, que cada renglón del libro diga de qué copia salió su precio.
+- **R2 (2026-12-16, pedido de Edgar: «sigue con AUT.1 R2»):** cada renglón del ticket guarda en el libro
+  `precio_de`: `{ fuente: 'copia', copia_al }` si el precio salió de la copia del equipo (la de cobrar o el respaldo),
+  con la hora en que la central armó esa copia, o `{ fuente: 'central', copia_al: null }` si salió de la consulta en
+  vivo. Antes, un precio de la copia del equipo no se distinguía en el libro de uno en vivo. Un renglón armado antes del
+  cambio se sella con `null` («no se sabe»), nunca con un dato inventado. Un solo camino agrega renglones a la caja
+  (`agregarPorCodigo`), y por ahí pasa. Sin tabla, sin permiso y sin cambio en la pantalla. Probado: 4 pruebas
+  (la regla y el ticket sellado que la central acepta); 643 de la tienda en verde.
 
 **AUT.2, R1: cómo quedó** (2026-12-15; ficha mediana con el «sí» de Edgar a DT1, DT2 y DT3).
 
@@ -1247,5 +1253,6 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-16 | `[PDV.AUT]` **AUT.4 R1 en código** (§0.1f; «sí» de Edgar, D1 (b) y D2 (a)): los clientes de la caja salen sólo de Alta de clientes, entran los que esperan su clave, el ticket guarda el alta del cliente y la caja ya no frena ni avisa por el Kepler de su sucursal; ese choque pasa a revisarse al copiar a Kepler | Claude (pedido de Edgar) |
 | 2026-12-16 | `[PDV.AUT]` **AUT.4 R1 en prod y mirado** (§0.1f): en Yurécuaro, práctica, uno que espera su clave salió con «clave pendiente» y sin freno, y uno ligado con su clave; el libro guardó el alta de cada uno y la clave en `null` para el primero. Hallazgo anterior: justo después de cobrar, F5 no hace nada ni avisa | Claude (pedido de Edgar) |
 | 2026-12-16 | `[PDV.AUT]` **AUT.4 R2** (§0.1f): la lista de clientes de la caja deja de mandar los campos de Kepler, la revisión de la clave pasa a R4 y Comercial recibe la lista de las tres altas sin ficha en el Kepler de La Piedad Abastos. Ningún cliente tiene su clave a nombre de otra persona | Claude (pedido de Edgar) |
+| 2026-12-16 | `[PDV.AUT]` **AUT.1 R2** (§0.1f): cada renglón del ticket dice en el libro de qué copia salió su precio (la del equipo con su hora, o la central en vivo); antes la copia del equipo no se distinguía de un precio en vivo | Claude (pedido de Edgar) |
 | 2026-12-16 | `[PDV.CLI]` **F5 justo después de cobrar** (pedido de Edgar): empieza el siguiente ticket y abre la búsqueda del cliente, como al escanear su primer producto. El botón «Cliente» hacía lo mismo y decía «El cliente se elige antes de cobrar». El aviso del ticket cobrado y la barra de teclas lo dicen. **Mirado en prod** (`4d7300386`, Yurécuaro, práctica): F5 tras cobrar P-000001 abrió el ticket siguiente vacío con la búsqueda; P-000002 se guardó en el libro con GASOLINERAS DEL LERMA, clave 10859 | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.VAL]` Edgar firma DV1 y DV2 y el «sí» a la ficha de V1 (D1–D3). Medido: el faltante por cajera ya lo da Arqueos por cajera, así que V1 se recorta a las excepciones de la caja. **V1 R1 en código** (§0.1e): la caja anota la gaveta con su motivo, `GET commercial/pos/exceptions` las cuenta del libro y «Caja de la Suite» las muestra al final de Arqueos por cajera. Y **DI** (§0.1f): la caja no depende de Kepler ni lo abre; quedan cuatro dependencias con nombre (AUT.1–AUT.4) | Claude (pedido de Edgar) |
