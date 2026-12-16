@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { TenantKnexService, TenantContextService, ObjectStorageService } from '@megadulces/platform-core';
-import type { CuentasPagoFaltantesResponse, CuentaPagoPropuesta } from '@megadulces/contracts';
+import type { CuentasPagoFaltantesResponse, CuentaPagoPropuesta, PistaDeCuentaUsada } from '@megadulces/contracts';
 import { clabeDeTexto, bancoDeTexto } from '@megadulces/contracts/finance/clabe';
 import { repartirFaltantes } from './missing-accounts.engine';
 
@@ -146,6 +146,55 @@ export const SQL_PROPUESTAS = `
             p.sucursal`;
 
 /**
+ * `[PGP.262]` **La cuenta con la que ya se le pagó antes, recortada a sus últimos 4 dígitos.**
+ *
+ * ⛔⛔ **La cuenta completa NO sale de la base.** El `right(cuenta, 4)` está acá y no en la
+ * pantalla a propósito: si el número entero viajara al navegador, «pista» y «propuesta» serían lo
+ * mismo con distinto nombre, y lo que esta pista no puede hacer —por venir de un OCR— es ahorrarle
+ * a nadie el paso de mirar el comprobante. Lo que ahorra es *buscar cuál* comprobante.
+ *
+ * ⛔ Sólo comprobantes `validado` y **ligados a un pago real del ERP** por `(sucursal, folio,
+ * doc_prefix)`. Es el mismo candado de `[PGP.261]`: un comprobante suelto puede ser de otro
+ * proveedor, y acá nombraría una cuenta ajena.
+ *
+ * ⛔ Y sólo lecturas de **10 dígitos o más**. Una lectura a medias (medidas: 14 de 873) daría
+ * cuatro dígitos que parecen una cuenta y no lo son — un rótulo que afirma lo que no es.
+ *
+ * ⚠️ **Llamada DIFERIDA, como `listAccountProposals`.** Medido el 2026-12-16 contra prod: esta
+ * consulta tarda **~85 s**, y la de `faltantes` **~75 s**, porque las dos pasan por
+ * `analytics.erp_supplier_payments`, que es una vista sin materializar sobre `kepler_ods.kdm1`
+ * (1,065,693 filas) y **no hay índice para `c2='X' AND c3='D'`** — el gemelo de compras
+ * (`ix_kdm1_compra_fecha`, X-A) sí existe. Por eso la pantalla pinta primero y la pista llega
+ * después: sumarla a la carga la haría inusable. El índice que falta está declarado en
+ * `AUD-DAT.46`; hasta que exista, esto es lento a propósito y no en silencio.
+ */
+export const SQL_PISTAS_DE_CUENTA = `
+  WITH ligados AS (
+    SELECT e.proveedor_code                                        AS codigo,
+           regexp_replace(p.ocr_cuenta_dest, '[^0-9]', '', 'g')    AS cuenta,
+           p.pago_date
+      FROM finance.supplier_payment_proofs p
+      JOIN analytics.erp_supplier_payments e
+        ON e.tenant_id = p.tenant_id AND e.sucursal = p.sucursal
+       AND e.folio = p.folio AND btrim(e.doc_prefix) = btrim(p.doc_prefix)
+     WHERE p.tenant_id = ? AND p.status = 'validado'
+       AND nullif(btrim(p.ocr_cuenta_dest), '') IS NOT NULL
+  ), buenas AS (
+    SELECT codigo, cuenta, count(*)::int AS veces, max(pago_date) AS ultima
+      FROM ligados
+     WHERE length(cuenta) >= 10 AND nullif(btrim(codigo), '') IS NOT NULL
+     GROUP BY 1, 2
+  )
+  SELECT DISTINCT ON (b.codigo)
+         btrim(b.codigo)                                                       AS codigo,
+         right(b.cuenta, 4)                                                    AS ultimos4,
+         b.veces,
+         to_char(b.ultima, 'YYYY-MM-DD')                                       AS ultima_vez,
+         ((SELECT count(*) FROM buenas b2 WHERE b2.codigo = b.codigo) - 1)::int AS otras_cuentas
+    FROM buenas b
+   ORDER BY b.codigo, b.veces DESC, b.ultima DESC`;
+
+/**
  * Fase TP.7 (ADR-064) — Catálogo de cuentas de pago a proveedor + workflow de aprobación.
  * TODA alta o cambio pasa por una solicitud (`supplier_payment_account_change_requests`) — no
  * hay alta directa: la primera cuenta de un proveedor es tan sensible como cambiarla (control
@@ -196,6 +245,21 @@ export class SupplierPaymentAccountsService {
     return this.tk.run(async (trx) => {
       const { rows } = await trx.raw(SQL_PROPUESTAS, [tenantId]);
       return rows as CuentaPagoPropuesta[];
+    });
+  }
+
+  /**
+   * `[PGP.262]` La pista de cuenta de cada acreedor: cuatro dígitos, cuántas veces y cuándo.
+   *
+   * No lleva parámetro de ventana a propósito: la pista más vieja sigue sirviendo para reconocer
+   * una cuenta, y recortarla por fecha dejaría sin pista justo al proveedor al que hace rato que
+   * no se le paga — que es a quien más cuesta ubicar.
+   */
+  async listAccountHints(): Promise<PistaDeCuentaUsada[]> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run(async (trx) => {
+      const { rows } = await trx.raw(SQL_PISTAS_DE_CUENTA, [tenantId]);
+      return rows as PistaDeCuentaUsada[];
     });
   }
 

@@ -176,3 +176,45 @@ export interface CuentaPagoPropuesta {
   /** Por qué no se puede proponer. `null` cuando sí se puede. Nunca un hueco mudo (ADR-056). */
   motivo: string | null;
 }
+
+/**
+ * `[PGP.262]` **La cuenta con la que YA se le pagó antes, como pista — nunca como propuesta.**
+ *
+ * ⭐ Para qué existe. Medido el 2026-12-16 contra prod: de los 42 proveedores que concentran el
+ * 80 % del dinero que sale por banco, el asistente de `[PGP.29]` (el REP que el proveedor timbra)
+ * alcanza a **1**. Los grandes no declaran `CtaBeneficiario`. Sin ninguna referencia, dar de alta
+ * una cuenta obliga a ir a buscar el comprobante antes de poder teclear nada.
+ *
+ * ⛔⛔ **Esto NO es una propuesta, y la diferencia es el control anti-fraude.** `CuentaPagoPropuesta`
+ * trae la CLABE entera porque sale de un comprobante que el proveedor timbró ante el SAT. Esta
+ * pista sale de un **OCR**: de un PDF que alguien subió y una máquina leyó. Por eso:
+ *
+ *  · **Viajan cuatro dígitos, no una cuenta.** El recorte se hace en el SQL (`right(cuenta, 4)`),
+ *    así que la cuenta completa **no sale de la base**. No se puede copiar lo que no llegó.
+ *  · **No precarga el formulario.** Quien da de alta teclea la CLABE mirando el comprobante, igual
+ *    que antes; los cuatro dígitos le sirven para *verificar* lo que tecleó, que es lo contrario
+ *    de transcribir. Decisión de Edgar, 2026-12-16, sobre la alternativa de proponer con un clic.
+ *  · **El alta sigue pasando por solicitud y firma de otra persona** (`FINANCE_PAYMENT_CALENDAR_AUTORIZAR`).
+ *
+ * ⚠️ Y la pista **puede estar mal**: nadie verificó esas lecturas contra los PDF (NO MEDIDO). Por
+ * eso dice de dónde salió y cuántas veces, y nunca se presenta como dato del proveedor.
+ */
+export interface PistaDeCuentaUsada {
+  /** Clave del acreedor en Kepler, la misma que trae `CuentaPagoFaltante.codigo`. */
+  codigo: string;
+  /**
+   * Los **últimos cuatro dígitos** de la cuenta que más veces recibió un pago suyo. Nunca la
+   * cuenta completa: es para reconocer y verificar, no para copiar.
+   */
+  ultimos4: string;
+  /** Cuántos comprobantes validados suyos pagaron a esa cuenta. Más veces, más confianza. */
+  veces: number;
+  /** El último de esos pagos (AAAA-MM-DD): con la fecha se ubica el comprobante que lo respalda. */
+  ultima_vez: string;
+  /**
+   * Cuántas **otras** cuentas distintas aparecen en sus comprobantes. `0` es el caso limpio.
+   * Mayor que `0` quiere decir que hay que elegir, y la pantalla lo dice en vez de callarlo:
+   * una pista que esconde que había otra candidata es peor que no tener pista.
+   */
+  otras_cuentas: number;
+}

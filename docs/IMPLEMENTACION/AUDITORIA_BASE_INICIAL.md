@@ -1765,6 +1765,26 @@ en 365 días**, y lo que manda no es a cuántos se reconoce sino **cuánto diner
 derivar un primer padrón desde los 873 pares proveedor-cuenta del OCR; eso contradice `[PGP.1]`, y la forma correcta es
 proponer con su evidencia para que una persona firme, nunca cargar.
 
+⛔⛔ **Y al ir a construir la ayuda apareció la causa más probable de todo esto: la pantalla tarda 75 segundos en abrir.**
+Medido el 2026-12-16 contra prod: `SQL_FALTANTES` tarda **75 s**, y la consulta de la pista, **85 s**. Las dos pasan por
+`analytics.erp_supplier_payments`, que **no está materializada**: es una vista sobre otra vista sobre `kepler_ods.kdm1`
+(1,065,693 filas) con el filtro `c2='X' AND c3='D'`, y **no hay ningún índice para ese predicado** — mientras que el
+gemelo de compras (`ix_kdm1_compra_fecha`, `c2='X' AND c3='A'`) sí existe, junto con otros diez. Una pantalla que tarda
+más de un minuto en pintar no se usa: arriba de 400 ms se suelta el hilo. Esto explica mejor que ninguna otra cosa por
+qué se cargaron nueve proveedores en siete semanas, y es la misma lección de `[PGP.22]`: *cero filas por un defecto es
+indistinguible de cero filas por desuso, y el defecto se descarta antes de culpar a nadie.*
+
+**El arreglo es un índice que falta, no un rediseño.** Un índice parcial sobre `kepler_ods.kdm1` para `c2='X' AND
+c3='D'`, hermano del que ya existe para compras. Es DDL sobre un millón de filas: va **fuera de horario** y con el
+procedimiento de `CREATE INDEX CONCURRENTLY` de la skill `entrega` — el aplicador fija `lock_timeout` en 15 s y lo haría
+fallar dejando un índice `INVALID`. **NO MEDIDO:** cuánto baja. Pendiente de autorización.
+
+**Dos cosas más de la misma vista, que no se ven desde la pantalla.** `computed_at` es literalmente `now()`: la píldora
+de frescura dirá **«hace un momento» siempre**, aunque la ingesta del ODS lleve días detenida — mide cuándo corrió la
+consulta, no cuándo se actualizó el dato (ley 12). Y el filtro `btrim(c10) ~~* 'C%'` deja fuera a los proveedores de
+**servicios** (`G*`), que el contrato de `[PGP.1]` sí nombra: no aparecen en «a quién le falta cuenta». **NO MEDIDO:**
+cuánto dinero mueven.
+
 **Toca a `[PGP.261]`:** conviene que el anexo AV §9.2 diga «la cuenta con la que ya se le pagó antes» en vez de «la
 cuenta del proveedor», porque el padrón que ese rótulo sugiere cubre el 1.8 % del dinero (ley 12).
 

@@ -19,7 +19,7 @@ import { MetricStripComponent, type MetricStripItem } from '../../../shared/comp
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
-import { textoUltimoMovimiento, type CuentaPagoFaltante, type CuentasPagoFaltantesResponse, type CuentaPagoPropuesta, type ProveedorSelectorOpcion } from '@megadulces/contracts';
+import { textoUltimoMovimiento, type CuentaPagoFaltante, type CuentasPagoFaltantesResponse, type CuentaPagoPropuesta, type PistaDeCuentaUsada, type ProveedorSelectorOpcion } from '@megadulces/contracts';
 import { PagosTabsComponent } from '../pagos-tabs.component';
 import { abrirPestanaParaPdf, cerrarPestanaDePdf, entregarUrl } from '../../../shared/util/abrir-pdf';
 
@@ -127,20 +127,38 @@ interface ChangeRequest {
                 <td>
                   @if (loadingPropuestas()) {
                     <span class="cta-muted cta-prop-wait">buscando…</span>
-                  } @else if (propuestaDe(f.codigo); as prop) {
-                    @if (prop.estado === 'propuesta') {
-                      <span class="cta-prop-ok">
-                        <i class="pi pi-verified" aria-hidden="true"></i>
-                        <span class="cta-mono">{{ prop.clabe_propuesta }}</span>
-                      </span>
-                      <span class="cta-prop-sub">la declaró {{ prop.veces_declarada }} vez(ces) · última {{ prop.ultima_vez }}</span>
-                    } @else {
+                  } @else if (propuestaFirme(f.codigo); as prop) {
+                    <span class="cta-prop-ok">
+                      <i class="pi pi-verified" aria-hidden="true"></i>
+                      <span class="cta-mono">{{ prop.clabe_propuesta }}</span>
+                    </span>
+                    <span class="cta-prop-sub">la declaró {{ prop.veces_declarada }} vez(ces) · última {{ prop.ultima_vez }}</span>
+                  } @else {
+                    @if (propuestaDe(f.codigo); as prop) {
                       <span class="cta-prop-no">{{ prop.motivo }}</span>
                     }
-                  } @else if (errorPropuestas()) {
-                    <span class="cta-prop-nm">no se pudo medir</span>
-                  } @else {
-                    <span class="cta-muted">nunca declaró una</span>
+                    <!-- [PGP.262] La PISTA, cuando el REP no alcanza. Cuatro dígitos, no una
+                         cuenta: sirve para reconocer el comprobante y verificar lo tecleado,
+                         nunca para copiar. No precarga el formulario ni cambia el botón. -->
+                    @if (pistaDe(f.codigo); as pista) {
+                      <span class="cta-pista">
+                        <i class="pi pi-history" aria-hidden="true"></i>
+                        ya se le pagó a la cuenta terminada en <span class="cta-mono">{{ pista.ultimos4 }}</span>
+                      </span>
+                      <span class="cta-prop-sub">
+                        {{ pista.veces }} {{ pista.veces === 1 ? 'vez' : 'veces' }} · última {{ pista.ultima_vez }}@if (pista.otras_cuentas) { · y otras {{ pista.otras_cuentas }}: hay que elegir }
+                      </span>
+                    } @else if (loadingPistas()) {
+                      <span class="cta-muted cta-prop-wait">buscando…</span>
+                    }
+                    <!-- ⛔ Fuera de la cadena a propósito: si la propuesta falla y la pista SÍ
+                         llega, encadenarlo dejaría el fallo sin decir, y la columna se leería
+                         como si no hubiera nada más que saber (ADR-056). -->
+                    @if (errorPropuestas() || errorPistas()) {
+                      <span class="cta-prop-nm">no se pudo medir todo</span>
+                    } @else if (!propuestaDe(f.codigo) && !pistaDe(f.codigo) && !loadingPistas()) {
+                      <span class="cta-muted">nunca declaró una, y nunca se le pagó por acá</span>
+                    }
                   }
                 </td>
                 <td>
@@ -353,6 +371,10 @@ interface ChangeRequest {
     .cta-prop-no { font-size:var(--fs-xs); color:var(--text-muted); display:block; max-width:26ch; white-space:normal; }
     .cta-prop-wait { font-size:var(--fs-xs); font-style:italic; }
     .cta-prop-nm { font-size:var(--fs-xs); color:var(--warn-fg); font-style:italic; }
+    /* [PGP.262] La pista es secundaria frente a la propuesta del REP: mismo tamaño, sin el verde
+       de «verificado», porque sale de un OCR y no de un comprobante que el proveedor timbró. */
+    .cta-pista { display:inline-flex; align-items:center; gap:.3rem; font-size:var(--fs-xs); color:var(--fg-2); }
+    .cta-pista .pi { color:var(--text-muted); }
     .cta-evid { border:1px solid var(--border-color); border-left:3px solid var(--ok-fg);
                 border-radius:var(--r-sm); padding:.5rem .6rem; margin:.2rem 0 .6rem; }
     .cta-evid-t { margin:0 0 .3rem; font-size:var(--fs-sm); display:flex; align-items:center; gap:.35rem; }
@@ -415,10 +437,18 @@ export class FinanzasCuentasPagoComponent implements OnInit {
    * se declara.
    */
   errorPropuestas = signal(false);
+  /** `[PGP.262]` Las pistas, por clave de Kepler. Mismo trato que las propuestas: diferidas. */
+  pistas = signal<ReadonlyMap<string, PistaDeCuentaUsada>>(new Map());
+  loadingPistas = signal(false);
+  /**
+   * ⛔ Por la misma razón que `errorPropuestas`: con el mapa vacío, «no se pudo medir» y «nunca
+   * se le pagó por acá» se ven idénticos, y el segundo es una afirmación sobre el proveedor.
+   */
+  errorPistas = signal(false);
   /** La propuesta con la que se precargó el diálogo abierto. `null` si se abrió a mano. */
   propuestaUsada = signal<CuentaPagoPropuesta | null>(null);
 
-  ngOnInit(): void { this.loadRequests(); this.loadFaltantes(); this.loadPropuestas(); }
+  ngOnInit(): void { this.loadRequests(); this.loadFaltantes(); this.loadPropuestas(); this.loadPistas(); }
 
   /**
    * ⚠️ **Diferida y sin bloquear, a propósito.** La vista que la alimenta encadena
@@ -450,6 +480,39 @@ export class FinanzasCuentasPagoComponent implements OnInit {
   /** Sólo `propuesta` es accionable: los demás estados explican por qué no, no ofrecen nada. */
   tienePropuesta(codigo: string | null | undefined): boolean {
     return this.propuestaDe(codigo)?.estado === 'propuesta';
+  }
+
+  /**
+   * `[PGP.262]` La propuesta sólo cuando es accionable. Separada de `tienePropuesta` porque el
+   * template necesita el objeto, no un booleano, y un `@if` con el booleano obligaría a volver a
+   * buscarla — dos lecturas que pueden discrepar si el mapa cambia entre una y otra.
+   */
+  propuestaFirme(codigo: string | null | undefined): CuentaPagoPropuesta | null {
+    const p = this.propuestaDe(codigo);
+    return p?.estado === 'propuesta' ? p : null;
+  }
+
+  /**
+   * `[PGP.262]` **Carga diferida de las pistas.** Medida contra prod el 2026-12-16: ~85 s, porque
+   * pasa por la misma vista sin materializar que `faltantes`. No bloquea nada: la columna dice
+   * «buscando…» y el resto de la pantalla ya está servido.
+   */
+  loadPistas(): void {
+    this.loadingPistas.set(true);
+    this.errorPistas.set(false);
+    this.http.get<PistaDeCuentaUsada[]>(this.base + '/pistas').pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (rows) => {
+        this.pistas.set(new Map((rows ?? []).map((r) => [String(r.codigo ?? '').trim(), r])));
+        this.loadingPistas.set(false);
+      },
+      error: () => { this.errorPistas.set(true); this.loadingPistas.set(false); },
+    });
+  }
+
+  /** La pista de ese acreedor, o `null`. Nunca trae la cuenta completa: el servidor no la manda. */
+  pistaDe(codigo: string | null | undefined): PistaDeCuentaUsada | null {
+    const k = String(codigo ?? '').trim();
+    return k ? this.pistas().get(k) ?? null : null;
   }
 
   /**

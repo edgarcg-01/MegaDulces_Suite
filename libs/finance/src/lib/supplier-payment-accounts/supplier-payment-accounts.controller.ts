@@ -6,7 +6,7 @@ import { SupplierPaymentAccountsService } from './supplier-payment-accounts.serv
 // un import de valor lo convierte en TS1272. Lo caza `tsc`, no vitest.
 import type { CreateAccountChangeRequestDto } from './supplier-payment-accounts.service';
 import type { SupplierPaymentAccountRow, SupplierPaymentAccountRequestRow } from './supplier-payment-accounts.service';
-import type { CuentasPagoFaltantesResponse, CuentaPagoPropuesta } from '@megadulces/contracts';
+import type { CuentasPagoFaltantesResponse, CuentaPagoPropuesta, PistaDeCuentaUsada } from '@megadulces/contracts';
 
 interface AuthedRequest { user?: { username?: string; full_name?: string } }
 
@@ -54,6 +54,24 @@ export class SupplierPaymentAccountsController {
   @ApiOperation({ summary: 'PGP.29 — la cuenta que el proveedor declaro en su REP timbrado, con su evidencia. Solo propone: no da de alta.' })
   listProposals(): Promise<CuentaPagoPropuesta[]> {
     return this.svc.listAccountProposals();
+  }
+
+  /**
+   * `[PGP.262]` La pista: con qué cuenta ya se le pagó antes, en cuatro dígitos.
+   *
+   * ⭐ Mismo permiso que `faltantes` y `propuestas`, por la misma razón: la miran los dos lados
+   * del circuito, y con el permiso de Compras solo, quien firma el alta no vería la pista contra
+   * la que verificar lo que le proponen.
+   *
+   * ⛔ **No expone una cuenta.** A diferencia de `propuestas`, que sí publica una CLABE entera
+   * porque el proveedor la declaró ante el SAT, acá viajan cuatro dígitos: la pista sale de un
+   * OCR y sirve para *reconocer*, no para transcribir. El recorte se hace en el SQL.
+   */
+  @Get('pistas')
+  @RequireAnyPermission(Permission.COMPRAS_OBLIGACIONES_VER, Permission.FINANCE_PAYMENTS_VER)
+  @ApiOperation({ summary: 'PGP.262 — con que cuenta ya se le pago antes (ultimos 4 digitos), desde los comprobantes validados. Pista, no propuesta.' })
+  listHints(): Promise<PistaDeCuentaUsada[]> {
+    return this.svc.listAccountHints();
   }
 
   @Get('by-supplier/:supplierId')
