@@ -35,7 +35,8 @@ suite('[PDV.CLI] clientes de la caja contra Postgres real (transacción revertid
   });
   const ficha = (sucursal: string, c2: string, c10: string) => trx('kepler_ods.kdud').insert({ sucursal, c2, c3: 'X', c10 });
   const mias = async (t: Knex | Knex.Transaction = trx) => (await clientesDeCaja(t, M)).filter((c) => MIAS.has(c.id));
-  const sinKepler = (o: Omit<ClienteDeCaja, 'sucursales' | 'otra_persona'>): ClienteDeCaja => ({ ...o, sucursales: [], otra_persona: [] });
+  // AUT.4 R2: el cliente ya no trae nada de Kepler; `toEqual` da rojo si la respuesta trae una llave de más.
+  const sinKepler = (o: ClienteDeCaja): ClienteDeCaja => o;
 
   beforeAll(async () => {
     knex = knexFactory({ client: 'pg', connection: URL, pool: { min: 1, max: 1 } });

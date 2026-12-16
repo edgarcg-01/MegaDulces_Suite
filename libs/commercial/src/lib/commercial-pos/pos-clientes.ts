@@ -17,8 +17,9 @@ import type { Knex } from 'knex';
  *
  * ── Lo que ya no se decide aquí ──────────────────────────────────────────────────────────────
  * Si en el Kepler de una sucursal la clave es de otra persona, o si su ficha no existe ahí, se revisa al copiar el
- * ticket a Kepler (R4) y le toca a Comercial, no a la cajera (D2). `sucursales` y `otra_persona` siguen saliendo VACÍOS
- * sólo para que una caja con la versión anterior en caché no truene al elegir un cliente; se quitan en AUT.4 R2.
+ * ticket a Kepler (R4) y le toca a Comercial, no a la cajera (D2). AUT.4 R2 (2026-12-16) quitó `sucursales` y
+ * `otra_persona`, que salían vacíos por las cajas con la versión anterior: medido antes, sólo superadmin pidió esta
+ * lista y la caja no tenía ninguna venta real.
  */
 export interface ClienteDeCaja {
   id: string;
@@ -26,10 +27,6 @@ export interface ClienteDeCaja {
   nombre: string;
   nombre_comercial: string | null;
   rfc: string;
-  /** @deprecated AUT.4: siempre vacío; sólo por las cajas con la versión anterior en caché. */
-  sucursales: string[];
-  /** @deprecated AUT.4: siempre vacío; sólo por las cajas con la versión anterior en caché. */
-  otra_persona: string[];
 }
 
 export async function clientesDeCaja(trx: Knex | Knex.Transaction, tenantId: string): Promise<ClienteDeCaja[]> {
@@ -56,8 +53,7 @@ export async function clientesDeCaja(trx: Knex | Knex.Transaction, tenantId: str
       ORDER BY nombre, clave NULLS LAST, id`,
     [tenantId],
   );
-  return (rows as Array<Omit<ClienteDeCaja, 'sucursales' | 'otra_persona'>>).map((c) => ({
+  return (rows as ClienteDeCaja[]).map((c) => ({
     id: c.id, clave: c.clave, nombre: c.nombre, nombre_comercial: c.nombre_comercial, rfc: c.rfc,
-    sucursales: [], otra_persona: [],
   }));
 }

@@ -305,7 +305,7 @@ reemplaza:
 | AUT.1 | ⚠️ Corregido el 2026-12-15: el precio **no** se le pedía a Kepler. Cada escaneo le preguntaba a la central de la Suite (que lo arma del ODS) y, si tardaba más de 2.5 s, usaba la copia del equipo; con esa copia anotaba **0 % de IVA e IEPS** en el libro | `VerificadorService.buscar` | ✅ R1 en prod y mirado (2026-12-15): la caja cobra de su copia, con las tasas, y la central sólo la refresca; 200 de 200 coinciden con la consulta en vivo |
 | AUT.2 | F8 hace el arqueo real sobre el turno de Kepler; la caja lee los turnos de Kepler y avisa «Kepler pide retiro» | `ArqueoService` (turnos de Kepler), `elegirTurnoDeCaja` | ✅ R1 y R2 en prod y mirados (2026-12-15): el turno, el retiro y el corte son de la caja y salen de su libro, y la encargada ve la diferencia de cada corte |
 | AUT.3 | Los límites de la gaveta están escritos en el código, y PDV.5 decía traerlos de Kepler | `avisoGaveta`, `maximoGaveta` | ✅ R1 en prod y mirado (2026-12-15): la regla vive en la Suite, por sucursal y con excepción por caja, con dueño y vigencia; cada turno guarda la que regía al abrir. ✅ R2 en prod y mirado (2026-12-16): la pantalla «Límites de la gaveta» para fijarla, con su llave |
-| AUT.4 | Al poner un cliente, la caja frena si en la ficha de Kepler de su sucursal la clave es de otra persona | `pos-clientes.ts` (central), sobre `kepler_ods.kdud` | ✅ R1 en prod y mirado (2026-12-16, D1 y D2 de Edgar): la lista sale sólo de Alta de clientes, entran también los que esperan su clave, y la caja ya no frena ni avisa por el Kepler de su sucursal; ese choque se revisa al copiar a Kepler (R2, con R4) |
+| AUT.4 | Al poner un cliente, la caja frena si en la ficha de Kepler de su sucursal la clave es de otra persona | `pos-clientes.ts` (central), sobre `kepler_ods.kdud` | ✅ R1 en prod y mirado (2026-12-16, D1 y D2 de Edgar): la lista sale sólo de Alta de clientes, entran también los que esperan su clave, y la caja ya no frena ni avisa por el Kepler de su sucursal. R2 (2026-12-16): la respuesta deja de mandar los campos de Kepler, y la revisión de la clave pasa a R4, que es donde se copia a Kepler |
 
 AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
 
@@ -497,6 +497,20 @@ AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
     (10 de 10 y 8 de 8). La de AUT.4 truena al sembrar: un RFC de prueba de 14 caracteres en una columna de 13. Era
     defecto de la prueba, no de la caja; se corrige en el commit de este renglón. **NO MEDIDO** hasta la siguiente corrida.
 
+**AUT.4, R2: cómo quedó** (2026-12-16; pedido de Edgar: «haz 1 y 3 y la lista para Comercial»).
+
+- **Por qué no se hizo la revisión al copiar a Kepler:** ese paso es R4, que no ha empezado (espera DB: el ticket llega a
+  Kepler por un servicio del proveedor, con costo y plazo NO MEDIDOS). Sin traductor no hay dónde revisar.
+- **La revisión quedó escrita en R4** (tabla de rebanadas, §0.5): antes de mandar un ticket con cliente, su clave tiene que
+  existir en el Kepler de esa sucursal con el mismo RFC; si no, el ticket no sale a su nombre y queda para Comercial.
+- **La respuesta ya no trae `sucursales` ni `otra_persona`.** Medido antes en prod: sólo superadmin había pedido la
+  lista, y la caja no tenía ninguna venta real, así que ninguna caja con la versión anterior podía tronar. Prueba nueva
+  sin base (la forma de cada cliente): verde con el cambio, roja con el servicio anterior.
+- **Lo que hoy encontraría R4** (medido en prod, sólo lectura, 2026-12-16): ningún cliente ligado tiene su clave a
+  nombre de otra persona en ninguna sucursal. Tres altas recientes no tienen ficha en el Kepler de La Piedad Abastos
+  y sí en las otras ocho; no es atraso de la ingesta, porque esa base sí tiene las demás altas de esos días. La lista,
+  con nombres, se le entregó a Comercial fuera del repo (el repo es público).
+
 ### 0.2 DF — los usuarios en la sucursal (✅ firmada: 72 h)
 
 **Sí, pero en el nodo de la Suite, no en las bases de Kepler.** Con DD el nodo vive en el servidor de Kepler de la
@@ -608,7 +622,7 @@ otras 6 no aceptan conexión desde la laptop, sólo desde `md`):
 | R2b | Réplica a la caja vecina, turno que se mueve de caja, actualizaciones fuera de horario y regreso de versión | Edgar y una encargada | ⬜ (DG) |
 | R2c | No-break y contingencia en papel: talonario preregistrado, evento de venta de contingencia, ensayo en la sucursal piloto | encargada de Yurécuaro | ⬜ (DG) · costo NO MEDIDO |
 | R3 | El catálogo versionado y los usuarios (DF, 72 h) bajan por el nodo | encargada de Yurécuaro | ⬜ espera R2 |
-| R4 | El traductor a Kepler y el conciliador | Tesorería | ⬜ espera DB |
+| R4 | El traductor a Kepler y el conciliador. Antes de mandar un ticket con cliente, revisa que su clave exista en el Kepler de esa sucursal con el mismo RFC; si no, el ticket no sale a su nombre y queda para Comercial (AUT.4 R2) | Tesorería | ⬜ espera DB |
 | R5 | Piloto en Yurécuaro con la caja de Kepler de respaldo | 3 cajeras | ⬜ espera D0 |
 
 ### 0.6 Lo que entregó R0 (2026-12-12)
@@ -1230,5 +1244,6 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-16 | `[PDV.AUT]` **AUT.3 R2 en prod y mirado** (§0.1f): migración aplicada (la llave llega a supervisor, Dirección y superadmin); en Yurécuaro se fijó un límite de prueba, la caja lo bajó y se quitó, y quedó anulado con su motivo. Al mirar salieron dos defectos de la pantalla, arreglados con su prueba: los «—» de los renglones sin límite se apilaban, y la confirmación de quitar no distinguía el botón de peligro. Falta verla con supervisor y Dirección | Claude (pedido de Edgar) |
 | 2026-12-16 | `[PDV.AUT]` **AUT.4 R1 en código** (§0.1f; «sí» de Edgar, D1 (b) y D2 (a)): los clientes de la caja salen sólo de Alta de clientes, entran los que esperan su clave, el ticket guarda el alta del cliente y la caja ya no frena ni avisa por el Kepler de su sucursal; ese choque pasa a revisarse al copiar a Kepler | Claude (pedido de Edgar) |
 | 2026-12-16 | `[PDV.AUT]` **AUT.4 R1 en prod y mirado** (§0.1f): en Yurécuaro, práctica, uno que espera su clave salió con «clave pendiente» y sin freno, y uno ligado con su clave; el libro guardó el alta de cada uno y la clave en `null` para el primero. Hallazgo anterior: justo después de cobrar, F5 no hace nada ni avisa | Claude (pedido de Edgar) |
+| 2026-12-16 | `[PDV.AUT]` **AUT.4 R2** (§0.1f): la lista de clientes de la caja deja de mandar los campos de Kepler, la revisión de la clave pasa a R4 y Comercial recibe la lista de las tres altas sin ficha en el Kepler de La Piedad Abastos. Ningún cliente tiene su clave a nombre de otra persona | Claude (pedido de Edgar) |
 | 2026-12-16 | `[PDV.CLI]` **F5 justo después de cobrar** (pedido de Edgar): empieza el siguiente ticket y abre la búsqueda del cliente, como al escanear su primer producto. El botón «Cliente» hacía lo mismo y decía «El cliente se elige antes de cobrar». El aviso del ticket cobrado y la barra de teclas lo dicen. **Mirado en prod** (`4d7300386`, Yurécuaro, práctica): F5 tras cobrar P-000001 abrió el ticket siguiente vacío con la búsqueda; P-000002 se guardó en el libro con GASOLINERAS DEL LERMA, clave 10859 | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.VAL]` Edgar firma DV1 y DV2 y el «sí» a la ficha de V1 (D1–D3). Medido: el faltante por cajera ya lo da Arqueos por cajera, así que V1 se recorta a las excepciones de la caja. **V1 R1 en código** (§0.1e): la caja anota la gaveta con su motivo, `GET commercial/pos/exceptions` las cuenta del libro y «Caja de la Suite» las muestra al final de Arqueos por cajera. Y **DI** (§0.1f): la caja no depende de Kepler ni lo abre; quedan cuatro dependencias con nombre (AUT.1–AUT.4) | Claude (pedido de Edgar) |
