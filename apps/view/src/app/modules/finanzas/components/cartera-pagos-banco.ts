@@ -1,0 +1,72 @@
+import type { CobroClienteDto, CobrosDeClienteDto } from '@megadulces/contracts';
+
+import { MOTIVO, bloqueoEnPalabras, testigoEnPalabras, type Tono } from '../pages/bancos/bancos-cobros-clientes';
+
+/**
+ * `[CAU.1.7]` Crédito › detalle del cliente › **Pagos del banco**: la lógica, pura (se prueba sin Angular).
+ *
+ * Crédito trabaja en el detalle del cliente y nunca abrió Bancos (medido en `ui_usage`: 1,300 aperturas del detalle en
+ * 26 días, cero de Bancos › Cobros de clientes). Por eso los depósitos del banco de ESTE cliente se ven aquí, con el
+ * mismo botón de registrar que en Bancos: una sola pantalla para el acto (decisión de Edgar, 2026-12-16).
+ */
+
+/** Qué toca con un depósito: revisarlo (Kepler dice otra cosa, o un intento quedó a medias), registrarlo, o sólo leerlo. */
+export type Toca = 'revisar' | 'registrar' | 'a_mano';
+
+/** Un depósito, como lo lee Crédito. */
+export interface PagoDelBanco {
+  x: CobroClienteDto;
+  toca: Toca;
+  /** Lo que pasa con él, en una línea. */
+  texto: string;
+  tono: Tono;
+}
+
+export interface PagosDelBanco {
+  /** Primero lo que hay que revisar, luego lo que falta registrar, luego lo que va a mano; lo ya en Kepler sólo se cuenta. */
+  pagos: PagoDelBanco[];
+  /** Ya están en Kepler (tecleados igual o registrados por la Suite). */
+  enKepler: number;
+}
+
+/** Ya está en Kepler: lo tecleó la persona igual, o lo registró la Suite. Lo que Kepler dice DISTINTO no cuenta aquí. */
+export const yaEnKepler = (x: CobroClienteDto): boolean => x.estado === 'lista' && testigoEnPalabras(x).tono === 'ok';
+
+/**
+ * Un depósito en palabras de Crédito. `puede` = la persona tiene la llave de registrar. Un depósito «a mano» no tiene
+ * testigo de Kepler (la Suite no sabe a qué factura iba), así que sólo se dice por qué va a mano.
+ */
+export function pagoEnPalabras(x: CobroClienteDto, puede: boolean): PagoDelBanco {
+  if (x.estado === 'a_mano') return { x, toca: 'a_mano', texto: `A mano: ${x.motivo ? MOTIVO[x.motivo] : 'no se pudo leer'}`, tono: 'muted' };
+  const t = testigoEnPalabras(x);
+  if (t.tono === 'bad') return { x, toca: 'revisar', texto: t.texto, tono: 'bad' };
+  if (x.registrable) {
+    return { x, toca: 'registrar', tono: 'muted',
+      texto: puede ? 'Listo para registrar en Kepler' : 'Listo para registrar; lo hace quien tiene la llave de registrar cobros de clientes' };
+  }
+  const b = bloqueoEnPalabras(x);
+  return { x, toca: 'registrar', texto: b ? `${t.texto}. ${b}` : t.texto, tono: t.tono };
+}
+
+const ORDEN: Record<Toca, number> = { revisar: 0, registrar: 1, a_mano: 2 };
+
+/** Los depósitos del cliente en el orden de Crédito; dentro de cada grupo, lo más nuevo arriba. */
+export function pagosDelBanco(renglones: readonly CobroClienteDto[], puede: boolean): PagosDelBanco {
+  const pagos = renglones
+    .filter((x) => !yaEnKepler(x))
+    .map((x) => pagoEnPalabras(x, puede))
+    .sort((a, b) => ORDEN[a.toca] - ORDEN[b.toca] || b.x.fecha_banco.localeCompare(a.x.fecha_banco) || b.x.importe - a.x.importe);
+  return { pagos, enKepler: renglones.filter(yaEnKepler).length };
+}
+
+/** La línea de arriba, en conteos. Vacía = no hay nada que decir (y la pieza no se muestra). */
+export function resumenEnPalabras(d: CobrosDeClienteDto, p: PagosDelBanco): string {
+  const n = (t: Toca): number => p.pagos.filter((x) => x.toca === t).length;
+  return [
+    n('revisar') ? `${n('revisar')} por revisar` : '',
+    n('registrar') ? `${n('registrar')} por registrar` : '',
+    n('a_mano') ? `${n('a_mano')} a mano` : '',
+    p.enKepler ? `${p.enKepler} ya en Kepler` : '',
+    d.sin_timbre.length ? `${d.sin_timbre.length} sin timbre` : '',
+  ].filter(Boolean).join(' · ');
+}

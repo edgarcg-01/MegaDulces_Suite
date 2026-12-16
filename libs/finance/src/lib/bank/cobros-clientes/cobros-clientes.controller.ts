@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard, todayMx } from '@megadulces/platform-core';
-import type { CobrosClientesDto, CobrosSinTimbreDto, RegistroCobroClienteDto } from '@megadulces/contracts';
+import type { CobrosClientesDto, CobrosDeClienteDto, CobrosSinTimbreDto, RegistroCobroClienteDto } from '@megadulces/contracts';
 
 import { CobrosClientesService } from './cobros-clientes.service';
 
@@ -38,6 +38,13 @@ export class CobrosClientesController {
   @ApiOperation({ summary: '[CAU.1.6] Los cobros que la Suite registró en Kepler y que, a las 48 h, Kepler sigue sin timbrar (ni los canceló). Sólo lee: lo cuenta la campana de Crédito y Tesorería.' })
   sinTimbre(): Promise<CobrosSinTimbreDto> {
     return this.svc.sinTimbre();
+  }
+
+  @Get('cliente/:sucursal/:cliente')
+  @RequirePermissions(Permission.FINANCE_BANK_VER)
+  @ApiOperation({ summary: '[CAU.1.7] Los pagos del banco de UN cliente (últimos 30 días) con la misma propuesta, testigo y registro que la bandeja: el detalle del cliente en Crédito. Sólo lee.' })
+  delCliente(@Param('sucursal') sucursal: string, @Param('cliente') cliente: string): Promise<CobrosDeClienteDto> {
+    return this.svc.delCliente(sucursal, cliente);
   }
 
   @Post(':lineKey/registrar')

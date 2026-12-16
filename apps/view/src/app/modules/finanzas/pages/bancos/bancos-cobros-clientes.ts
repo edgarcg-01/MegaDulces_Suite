@@ -201,17 +201,20 @@ export function errorDeRegistro(status: number | undefined): string {
  * ofrecerse; lo rechazado o en duda se puede intentar otra vez (el servidor revisa Kepler antes de repetir).
  */
 export function conResultado(d: CobrosClientesDto, renglon: string, r: RegistroCobroClienteDto): CobrosClientesDto {
+  const renglones = renglonesConResultado(d.renglones, renglon, r);
+  return renglones === d.renglones ? d : { ...d, renglones };
+}
+
+/** `[CAU.1.7]` Lo mismo sobre una lista de renglones (la de un cliente, en Crédito). Sin nada que poner, la misma lista. */
+export function renglonesConResultado(renglones: CobroClienteDto[], renglon: string, r: RegistroCobroClienteDto): CobroClienteDto[] {
   const estado = r.estado === 'ya_estaba' ? 'escrito' : r.estado;
-  if (estado !== 'escrito' && estado !== 'cedido' && estado !== 'rechazado' && estado !== 'en_duda') return d;
+  if (estado !== 'escrito' && estado !== 'cedido' && estado !== 'rechazado' && estado !== 'en_duda') return renglones;
   const hecho = estado === 'escrito' || estado === 'cedido';
-  return {
-    ...d,
-    renglones: d.renglones.map((x) => x.renglon_banco !== renglon ? x : {
-      ...x,
-      registro: r.estado === 'ya_estaba' && x.registro ? x.registro : { estado, folio: r.folio, nota: r.motivo },
-      registrable: hecho ? false : x.registrable,
-    }),
-  };
+  return renglones.map((x) => x.renglon_banco !== renglon ? x : {
+    ...x,
+    registro: r.estado === 'ya_estaba' && x.registro ? x.registro : { estado, folio: r.folio, nota: r.motivo },
+    registrable: hecho ? false : x.registrable,
+  });
 }
 
 export function importeConImpuestos(n: number): string {

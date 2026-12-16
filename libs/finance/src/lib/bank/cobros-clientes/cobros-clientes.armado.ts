@@ -108,3 +108,13 @@ export function conRegistro(
   });
   return { ...b, renglones, registro_activo: [...activas].sort() };
 }
+
+/**
+ * `[CAU.1.7]` Los renglones de UNA cuenta: donde es la propuesta (`lista`) o una de las candidatas (`a_mano`). Puro.
+ * El código se compara como lo compara la propuesta (sin espacios, en mayúsculas).
+ */
+export function renglonesDeLaCuenta(renglones: readonly CobroClienteDto[], sucursal: string, cliente: string): CobroClienteDto[] {
+  const c = cliente.trim().toUpperCase();
+  const es = (s: string | null, k: string | null) => s === sucursal && (k ?? '').trim().toUpperCase() === c;
+  return renglones.filter((x) => es(x.sucursal, x.cliente) || x.cuentas.some((k) => es(k.sucursal, k.cliente)));
+}

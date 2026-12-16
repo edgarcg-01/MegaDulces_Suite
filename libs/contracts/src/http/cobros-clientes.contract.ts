@@ -126,6 +126,26 @@ export interface CobroSinTimbreDto {
   horas: number;
 }
 
+/**
+ * `[CAU.1.7]` Los pagos del banco de UN cliente, para su detalle en Crédito (`GET finance/bank/cobros-clientes/cliente/
+ * :sucursal/:cliente`): los depósitos de los últimos `dias` que traen su código o su RFC, con la misma propuesta,
+ * testigo y registro que la bandeja de Bancos. Crédito trabaja en Crédito: aquí ve y registra sin cambiar de pantalla.
+ */
+export interface CobrosDeClienteDto {
+  sucursal: string;
+  cliente: string;
+  desde: string;
+  hasta: string;
+  /** Días hacia atrás que se leyeron. */
+  dias: number;
+  /** Los depósitos donde esta cuenta es la propuesta o una de las candidatas. */
+  renglones: CobroClienteDto[];
+  /** Las sucursales donde hoy se puede registrar desde la Suite. */
+  registro_activo: string[];
+  /** Sus cobros de la Suite que Kepler no timbró (de cualquier fecha). */
+  sin_timbre: CobroSinTimbreDto[];
+}
+
 /** `[CAU.1.6]` Lo que contesta `GET finance/bank/cobros-clientes/sin-timbre` (la campana). */
 export interface CobrosSinTimbreDto {
   cobros: CobroSinTimbreDto[];

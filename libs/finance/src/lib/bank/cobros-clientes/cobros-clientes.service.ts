@@ -1,10 +1,11 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
-import type { CobrosClientesDto, CobrosSinTimbreDto, RegistroCobroClienteDto } from '@megadulces/contracts';
+import type { CobrosClientesDto, CobrosDeClienteDto, CobrosSinTimbreDto, RegistroCobroClienteDto } from '@megadulces/contracts';
 import type { Knex } from 'knex';
 
-import { armarCobrosClientes, conRegistro, propuestaDelDeposito } from './cobros-clientes.armado';
-import { leerHechosCobrosClientes } from './cobros-clientes.query';
+import { armarCobrosClientes, conRegistro, propuestaDelDeposito, renglonesDeLaCuenta } from './cobros-clientes.armado';
+import { leerDepositos, leerHechosCobrosClientes } from './cobros-clientes.query';
+import { leerCodigosDeCliente, rfcQueIdentifica } from './propuesta-cobro';
 import {
   bitacoraAltasKnex, catalogoSatKepler, claveDeBancoEnSucursal, formasEnElCatalogo, leerAltasEscritas, leerRenglonParaAlta, nombreDeSucursalKepler,
   registrosDelRango,
@@ -16,6 +17,15 @@ import { registrarCobroCliente } from './registrar-cobro.motor';
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 /** Más de dos meses de depósitos ya no es una bandeja: es un reporte, y lee demasiado. */
 const DIAS_MAXIMOS = 62;
+/** `[CAU.1.7]` Cuántos días de pagos del banco ve Crédito en el detalle de un cliente. */
+const DIAS_DEL_CLIENTE = 30;
+
+const restarDias = (dia: string, n: number): string => {
+  const x = new Date(`${dia}T12:00:00Z`);
+  x.setUTCDate(x.getUTCDate() - n);
+  return x.toISOString().slice(0, 10);
+};
+const unicos = <T>(xs: readonly T[]): T[] => [...new Set(xs)];
 
 /** Hoy, la hora y el instante, en la hora de México (la de Kepler). */
 function ahoraMx(): { hoy: string; hora: string; iso: string } {
@@ -57,6 +67,49 @@ export class CobrosClientesService {
     }));
     const b = armarCobrosClientes(hechos, desde, hasta);
     return { ...conRegistro(b, registros, new Set(this.kepler.encendidas()), new Set(formas)), sin_timbre: cobrosSinTimbre(escritas, new Date()) };
+  }
+
+  /**
+   * `[CAU.1.7]` Los pagos del banco de UN cliente (últimos `DIAS_DEL_CLIENTE`), para su detalle en Crédito. La misma
+   * propuesta que la bandeja, leída sólo de lo que toca a ese cliente (ver `RecorteDeHechos`): la bandeja entera tarda
+   * de 3 a 5 s y el detalle se abre ~1,300 veces al mes (medido el 2026-12-16).
+   */
+  async delCliente(sucursal: string, cliente: string): Promise<CobrosDeClienteDto> {
+    const suc = String(sucursal ?? '').trim();
+    const cli = String(cliente ?? '').trim();
+    if (!/^\d{2}$/.test(suc) || !cli || cli.length > 20) throw new BadRequestException('sucursal (2 dígitos) y cliente');
+    const hasta = ahoraMx().hoy;
+    const desde = restarDias(hasta, DIAS_DEL_CLIENTE);
+    const vacio: CobrosDeClienteDto = { sucursal: suc, cliente: cli, desde, hasta, dias: DIAS_DEL_CLIENTE, renglones: [], registro_activo: this.kepler.encendidas().sort(), sin_timbre: [] };
+    const tenantId = this.tenantCtx.requireTenantId();
+    const leido = await this.tk.run(tenantId, async (trx) => {
+      const ficha = (await trx.raw(
+        `SELECT btrim(c2) AS codigo, nullif(btrim(c10), '') AS rfc FROM kepler_ods.kdud
+          WHERE sucursal = ? AND upper(btrim(c2)) = upper(?) LIMIT 1`,
+        [suc, cli],
+      )).rows[0] as { codigo: string; rfc: string | null } | undefined;
+      const escritas = await leerAltasEscritas(trx);
+      if (!ficha) return { ficha: null, escritas };
+      const rfc = rfcQueIdentifica(ficha.rfc);
+      const deposito = { codigo: ficha.codigo, rfc };
+      const depositos = await leerDepositos(trx, desde, hasta, deposito);
+      if (!depositos.length) return { ficha, escritas };
+      // Las fichas de TODOS los códigos y RFC que esos depósitos traen: así «varias cuentas» y «RFC de varios» salen igual.
+      const codigos = unicos([ficha.codigo.toUpperCase(), ...depositos.flatMap((d) => leerCodigosDeCliente(d.textos).map((c) => c.codigo))]);
+      const rfcs = unicos([rfc, ...depositos.map((d) => rfcQueIdentifica(d.rfc_ordenante))].filter((r): r is string => !!r));
+      const importes = unicos(depositos.map((d) => Math.round(Number(d.importe) * 100) / 100));
+      return {
+        ficha, escritas,
+        hechos: await leerHechosCobrosClientes(trx, tenantId, desde, hasta, { deposito, fichas: { codigos, rfcs }, importes }),
+        registros: await registrosDelRango(trx, desde, hasta),
+        formas: await formasEnElCatalogo(trx),
+      };
+    });
+    const codigo = leido.ficha?.codigo ?? cli;
+    const sin_timbre = cobrosSinTimbre(leido.escritas, new Date()).filter((s) => s.sucursal === suc && s.cliente.trim().toUpperCase() === codigo.toUpperCase());
+    if (!('hechos' in leido) || !leido.hechos) return { ...vacio, cliente: codigo, sin_timbre };
+    const b = conRegistro(armarCobrosClientes(leido.hechos, desde, hasta), leido.registros, new Set(this.kepler.encendidas()), new Set(leido.formas));
+    return { ...vacio, cliente: codigo, renglones: renglonesDeLaCuenta(b.renglones, suc, codigo), registro_activo: b.registro_activo, sin_timbre };
   }
 
   /** `[CAU.1.6]` Los cobros de la Suite que Kepler no timbró, a las 48 h: lo que cuenta la campana. */

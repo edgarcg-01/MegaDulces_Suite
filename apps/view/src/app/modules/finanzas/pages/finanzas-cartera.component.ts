@@ -44,6 +44,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { CarteraSegmentsComponent } from '../cartera-segments.component';
+import { CarteraPagosBancoComponent } from '../components/cartera-pagos-banco.component';
 import { mensajeEstadoCuenta, mensajeVendedor, pdfPublicoDelEnlace, type PeriodoMensaje } from '../estado-cuenta-mensaje';
 import { MESES_ESTADO_CUENTA_POR_DEFECTO, PERIODOS_ESTADO_CUENTA, dateFromDelPeriodo, masNuevaPrimero, pagadaEnPeriodo, proximoVencimiento, resumenPeriodo, type PeriodoEstadoCuenta } from '@megadulces/contracts';
 import { abrirPestanaParaPdf, cerrarPestanaDePdf, entregarPdf } from '../../../shared/util/abrir-pdf';
@@ -60,7 +61,7 @@ import { mensajeDeErrorBlob } from '../../../core/http/blob-error';
   selector: 'app-finanzas-cartera',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, CarteraSegmentsComponent, CommonModule, FormsModule, RouterModule, ButtonModule, SelectModule, InputTextModule, DialogModule, DatePickerModule, ToggleSwitchModule, MetricStripComponent, FreshnessPillComponent, LoadStateComponent, SucursalPipe, ContextHelpComponent],
+  imports: [RouterLink, CarteraSegmentsComponent, CommonModule, FormsModule, RouterModule, ButtonModule, SelectModule, InputTextModule, DialogModule, DatePickerModule, ToggleSwitchModule, MetricStripComponent, FreshnessPillComponent, LoadStateComponent, SucursalPipe, ContextHelpComponent, CarteraPagosBancoComponent],
   template: `
     <div class="surf-page in">
       <!-- La barra de Finanzas FALTABA acá: esta pantalla era la única del proyecto sin
@@ -557,6 +558,9 @@ import { mensajeDeErrorBlob } from '../../../core/http/blob-error';
             </p>
           }
         </div>
+        <!-- [CAU.1.7] Edgar, 2026-12-16: «la menor cantidad de clics y de interfaces». Crédito abre este detalle y nunca
+             abrió Bancos: los depósitos del banco de este cliente (30 días) se ven y se registran en Kepler aquí. -->
+        <app-cartera-pagos-banco [sucursal]="det.cliente.sucursal" [cliente]="det.cliente.cliente_code" />
         <!-- [GP.R.4] Los centavos sueltos del cliente. El acto va DONDE EL RESTO YA SE VE: la ficha se abre
              867 veces al mes (medido), asi que una bandeja aparte seria una segunda lista del mismo hecho. -->
         @if (restosCliente(); as rs) {
