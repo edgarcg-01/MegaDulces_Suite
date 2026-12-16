@@ -123,6 +123,7 @@ export * from './work/vale-servicio.contract';
 export * from './http/store.contract';
 // [WMS-REC.15] Menu del Anden: la forma que el backend devuelve y el front consume.
 export * from './http/anden-menu.contract';
+export * from './http/anden-carga.contract';
 // Orden canónico de presentación de tiendas (PH · MA · MM · 8ESQ · LPA · YUR · CAN · Zamora · CEDIS).
 // Dato chico: no pega al bundle inicial.
 export * from './http/warehouse-order.contract';

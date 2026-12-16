@@ -11,6 +11,8 @@ import { BoxLabelsService } from './box-labels.service';
 import { BoxLabelsController } from './box-labels.controller';
 import { ReceivingBoxesService } from './receiving-boxes.service';
 import { ReceivingBoxesController } from './receiving-boxes.controller';
+import { ReceivingLoadService } from './receiving-load.service';
+import { ReceivingLoadController } from './receiving-load.controller';
 import { RecepcionPorOcService } from './recepcion-por-oc.service';
 import { RecepcionPorOcController } from './recepcion-por-oc.controller';
 
@@ -27,8 +29,8 @@ import { RecepcionPorOcController } from './recepcion-por-oc.controller';
  */
 @Module({
   imports: [CloudinaryModule, AiProductMatcherModule, CommercialInventoryModule],
-  controllers: [ReceivingAuditorController, ReceivingSessionController, ReceivingClaimsController, BoxLabelsController, ReceivingBoxesController, RecepcionPorOcController],
-  providers: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService, BoxLabelsService, ReceivingBoxesService, RecepcionPorOcService],
+  controllers: [ReceivingAuditorController, ReceivingSessionController, ReceivingClaimsController, BoxLabelsController, ReceivingBoxesController, RecepcionPorOcController, ReceivingLoadController],
+  providers: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService, BoxLabelsService, ReceivingBoxesService, RecepcionPorOcService, ReceivingLoadService],
   exports: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService],
 })
 export class CommercialReceivingModule {}

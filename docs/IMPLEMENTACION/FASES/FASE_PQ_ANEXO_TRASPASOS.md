@@ -8,9 +8,9 @@
 # Fase PQ · Anexo T — Una sola puerta para los traspasos
 
 > Anexo de [`FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md`](FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md). Agrega **PQ.115–PQ.121**,
-> **PQ.134–PQ.143** (§7, §9) y **PQ.187–PQ.192** (§10, la recepción desde la Suite).
+> **PQ.134–PQ.143** (§7, §9) y **PQ.187–PQ.193** (§10, la recepción desde la Suite).
 > Método: [`METODO_DE_TRABAJO.md`](../../METODO_DE_TRABAJO.md). Las decisiones de este anexo se
-> numeran **DT1–DT16** para no confundirlas con las D*n* del plan base.
+> numeran **DT1–DT30** para no confundirlas con las D*n* del plan base.
 
 ```
 OBJETIVO: que un traspaso se vea y se trabaje en UN lugar, por su folio, de que se pide a que se
@@ -202,6 +202,11 @@ contra piezas, así que «hecho» puede estar subcontado.
 | 2026-12-13 | **Escaneo con factor (PQ.193), ficha.** **§10.8**. Medido: el 80 % de los renglones de traspaso se embarca en empaque, y la ficha del origen trae esa presentación con el mismo factor y con código en el 99.2 %; los 148 que discrepan son sobre todo otra unidad base. Se reusa la pieza del checado (`kdii-codigo.ts`). DT17 y DT21 técnicas; DT18–DT20 y DT22 las decide el dev en turno (cuenta el embarque, caja sin factor se cuenta a mano, sólo traspasos, cada lectura se guarda con «deshacer»). Sin código hasta el «sí» de Edgar |
 | 2026-12-13 | **R2 en código** (§10.8): la tabla de lecturas, la vista del embarque con su presentación, el `scan()` del vale de traspaso y «deshacer». Al construirlo se halló que ninguna pantalla llama al `scan()` del servidor: el Andén cuenta al fechar con `setLine`. Contar caja por caja es un modo nuevo de la pantalla (PQ.190); por eso R3 va con ella |
 | 2026-12-13 | **Edgar valida DT17–DT22** en su tarjeta, sin condiciones. **R1 en código** (§10.8): `factorDeLaLectura`, pura, con 20 pruebas sobre fichas reales de la 08 y 8 mutantes rojos. Medido además: el mismo SKU viene en dos renglones de 29 embarques (misma unidad, otra presentación), y una caja con factor 1 en la ficha es «no capturado», así que no suma: va a mano (DT19) |
+| 2026-12-15 | **PQ.193 R1 y R2 EN PROD** (PR #772, migración `20261213120456` en el lote 1450; `/api/health` sirve un commit que lo contiene). **Ficha de la pantalla PQ.190, §10.9:** al medir quién y cómo recibe la 07 se halló que el 95 % de las recepciones 08→07 se captura en tandas de dos o más embarques, así que se propone contar la carga completa y que el servidor reparta (DT23). Seis decisiones, DT23–DT28. Sin código hasta el «sí» de Edgar |
+| 2026-12-15 | **El dev en turno acepta DT23–DT27** con la recomendación y la tarjeta queda lista para Edgar (DT23–DT28). Faltan dos datos de Madero: si los embarques bajan revueltos del camión y quiénes reciben |
+| 2026-12-16 | **Edgar valida DT23–DT28** (2026-12-15, sin comentarios) y **R1, la carga, queda en código local** (§10.9): regla pura, endpoints `commercial/receiving/loads` y migración `20261215234400`. Al simular la regla contra cargas reales se halló que la medición del 15-dic metía 11 recepciones del CEDIS; las cifras de §10.9 quedan corregidas y ninguna decisión cambia |
+| 2026-12-16 | **El dev en turno contesta los dos datos de Madero:** un camión trae varios embarques y la persona elige los que vienen (**DT29**); reciben encargado, auxiliar, almacenista donde hay y un cajero de apoyo (**DT30**). Las dos esperan a Edgar |
+| 2026-12-16 | **Edgar valida DT29** en su tarjeta, con la recomendación: al abrir la carga, todos los embarques pendientes del origen vienen marcados, por folio y día, sin productos ni importes, y quien recibe desmarca el que no vino. Va con R2. **DT30 sigue esperando a Edgar.** R1 (PR #803) fusionado y su migración `20261215234400` aplicada en prod (lote 1473) |
 
 ---
 
@@ -791,3 +796,155 @@ ficha es la del renglón; cualquier otro caso no suma y se cuenta a mano.
 
 **Cierre:** una recepción 08→07 rastrillada en el equipo de quien recibe, donde lo sumado por renglón cuadra con
 lo que dice el embarque en `c9`.
+
+### 10.9 La pantalla: contar la carga a ciegas (`[PQ.190]`, ficha, 2026-12-15)
+
+**Acto:** contar lo que bajó del camión sin ver lo embarcado, resolver las diferencias y cerrar (DT10, DT11, DT13).
+**Quién:** quien recibe en la sucursal destino, en celular, tableta o PC. **Cuándo:** al llegar la carga; el piloto es
+08→07 (DT14). **Tamaño** (método §A.5): **grande**, como T.5: pantalla nueva, regla nueva (repartir lo contado entre
+embarques) y una excepción a una decisión firmada (CE, D3). **Edgar validó DT23–DT28 el 2026-12-15**, sin comentarios.
+
+**Lo medido** (2026-12-15, `pg-prod`, `system_identifier` 7688376744939610156, sólo lectura; recepciones 08→07 de 60
+días cuyo `U-D-41` se comprobó en la 08 con destino la 07: 241, en 49 tandas). Una **tanda** son las recepciones
+capturadas en Kepler con 30 minutos o menos entre una y otra. ⚠️ **Corregido el mismo día:** la primera cuenta (252 en
+50) casaba el embarque sólo por serie y folio y metía 11 recepciones que venían del CEDIS. Se exige además que el origen
+de la recepción sea la 08 y que no sea anterior al embarque. La tarjeta de Edgar lleva las cifras viejas; ninguna
+decisión cambia con las nuevas.
+
+- ⭐ **Casi nunca se recibe un embarque solo.** 227 de 241 (94 %) se capturan en tandas de dos o más; 141 (59 %), en
+  tandas de siete o más, con máximo de 23. Una tanda trae 38 renglones y unas 290 lecturas de empaque en la mediana,
+  106 y 753 en el p90.
+- ⭐ **El sistema puede saber de qué embarque es cada caja:** sólo 12 de 2,501 productos (0.5 %) vienen en dos
+  embarques de la misma tanda, en 9 de las 49.
+- **Sin «varias iguales» no se usa:** el 64.3 % de las lecturas está en el 8.7 % de los renglones, los de más de 20
+  cajas iguales (traspasos de 90 días, todas las sucursales).
+- **La recepción se captura 6.4 h después del embarque** en la mediana (p90, 26.2 h).
+- **Nadie puede recibir hoy en la 07 desde la Suite.** `COMMERCIAL_INVENTORY_RECIBIR` está en `almacenista` y
+  `supervisor`, y la 07 no tiene a nadie con esos roles. En Kepler, dos personas capturan el 92 % de sus recepciones.
+- **El origen no manda fechas:** 1 de 1,337 renglones 08→07 de 30 días tiene lote con fecha en la 08. Y la lista «Por
+  fechar» está detenida: 16 renglones, el más viejo del 26-ago; la última fecha capturada en la Suite es de octubre.
+
+**Confirmado por el dev en turno** (2026-12-16): un camión trae varios embarques y se revisan en conjunto.
+**No medido:** cuánto se usa el Andén en celular (en 60 días sólo hay visitas desde computadora).
+
+**Lo que choca con el Andén de hoy,** y por eso es un modo aparte y no un retoque:
+
+1. El Andén abre **un** vale. Con siete embarques revueltos, la persona tendría que adivinar de cuál es cada caja.
+2. Fechar termina en `setLine`, que desde PQ.193 contesta 409 en un renglón contado por lecturas. Y al leerlo, el
+   renglón deja de estar `pending`: `faltaFechar` da 0, la pantalla diría «Todo fechado» y el cierre contestaría
+   `expiry_missing`.
+3. Todo el vale pinta `expected_qty`, y la lista de traspasos, los renglones y el importe de cada embarque.
+4. Frenar al pasar de lo embarcado (DT13) **mientras se cuenta** revelaría cuánto venía: el freno va en las diferencias.
+
+**Las cinco preguntas** (`diseno` §0b), pantalla de tipo `piso`:
+
+| # | | |
+|---|---|---|
+| 1 | **Ve, en orden** | de dónde viene la carga · el campo de escaneo con el foco · la respuesta grande a la última lectura, con «Deshacer» y «Varias iguales» · lo contado, lo último arriba · «Terminé de contar» |
+| 2 | **No ve** | lo embarcado, cuántos productos trae, importes, ni de qué embarque es cada caja, hasta que termina |
+| 3 | **Alcance** | contar sin tocar la pantalla (lector o cámara); deshacer, a un toque; en las diferencias, recontar un producto, a un toque |
+| 4 | **Ligas** | viene de los embarques del origen (folios en las diferencias); va a la existencia, al reclamo del faltante y a la bandeja que lo escribe en Kepler (PQ.189) |
+| 5 | **¿Le toca?** | sí, dentro del Andén (DT10). Fechar sale de aquí (DT26) y vive en «Por fechar» |
+
+**La maqueta** (390 px):
+
+```
+ 1 · CONTAR                        2 · DIFERENCIAS                  3 · CIERRE
+┌──────────────────────────┐     ┌──────────────────────────┐     ┌──────────────────────────┐
+│ ← De Morelia Abastos     │     │ ← 3 diferencias          │     │ ✓ 6 embarques recibidos  │
+│ [ Escanea una caja    ⌗ ]│     │ Faltan                   │     │                          │
+│ ┌──────────────────────┐ │     │  Paleta X     2 de 5 cj  │     │ 1 no llegó               │
+│ │  +1 caja             │ │     │  [Recontar]              │     │  0001870 sigue pendiente │
+│ │  = 22 paquetes       │ │     │ Sobran                   │     │                          │
+│ │  Paleta X            │ │     │  Chicle Y     1 cj de más│     │ 1 por reportar           │
+│ │ [Deshacer] [Varias ▾]│ │     │  [Recontar]              │     │  Chicle Y · 1 cj de más  │
+│ └──────────────────────┘ │     │ No llegó                 │     │                          │
+│ Contado                  │     │  Embarque 0001870        │     │                          │
+│  Paleta X          3 cj  │     │                          │     │                          │
+│  Chicle Y         12 cj  │     │                          │     │                          │
+│ [   Terminé de contar   ]│     │ [   Cerrar recepción    ]│     │ [   Siguiente carga     ]│
+└──────────────────────────┘     └──────────────────────────┘     └──────────────────────────┘
+```
+
+| # | Decisión | Recomendación y por qué | Estado |
+|---|---|---|---|
+| **DT23** | **¿Se cuenta embarque por embarque o la carga completa?** | **La carga completa:** todo lo pendiente de ese origen se abre junto y el servidor pone cada caja en su embarque. Si un producto viene en dos, llena primero el más viejo. Cada embarque conserva su vale, su cierre y su recepción en Kepler. *94 % llega en tandas* | **Validada por Edgar**, 2026-12-15 (antes, el dev en turno) |
+| **DT24** | **«Varias iguales»** | **Sí:** se escanea una y se dice cuántas (+5, +10 o el número). Se guarda como **una** lectura con su cantidad, que se deshace entera. *64 % de las lecturas* | **Validada por Edgar**, 2026-12-15 (antes, el dev en turno) |
+| **DT25** | **¿Qué pasa al terminar?** | Por producto: **recontar** (borra lo contado de ese producto y empieza de cero) o aceptar al cerrar. Un embarque **sin ninguna lectura no se cierra**: queda como «no llegó» y sigue pendiente, en vez de nacer con todo faltante. Lo que sobra se reporta y no va a Kepler (DT13) | **Validada por Edgar**, 2026-12-15 (antes, el dev en turno) |
+| **DT26** | **¿Se piden las fechas de caducidad al recibir un traspaso?** | **No durante el piloto:** el vale de traspaso cierra y lo no fechado queda en «Por fechar» a nombre de quien recibió. Es una **excepción a CE D3** (firmada por Edgar el 2026-11-11, ADR-116), que hoy exige la fecha o el motivo de un supervisor. Kepler tampoco la pide, y serían unos 40 productos por carga. *Costo: «Por fechar» hoy nadie la trabaja; se mide en el piloto y se decide con eso* | **Validada por Edgar**, 2026-12-15 (antes, el dev en turno) |
+| **DT27** | **¿Y sin señal?** | Cada lectura se guarda en el equipo («guardada, se suma al volver la señal») y sube sola, sin duplicarse. Para ver diferencias y cerrar sí hace falta señal, y **no se puede terminar con lecturas sin subir o sin resolver** | **Validada por Edgar**, 2026-12-15 (antes, el dev en turno) |
+| **DT28** | **¿Quién recibe en la 07?** | Las dos personas que hoy capturan esas recepciones en Kepler, con alcance a su sucursal. Sin esto el piloto no arranca (ley 8) | **Validada por Edgar**, 2026-12-15; el dev en turno contestó por puesto, no por nombre: DT30 |
+| **DT29** | **¿Se abre todo lo pendiente del origen o se eligen los embarques que vienen?** | **Se eligen** (dev en turno, 2026-12-16): un camión trae varios embarques, la persona marca cuáles vienen y se revisan juntos. Recomendación: todos marcados de entrada, por folio y día, sin productos ni importes (DT11), y se desmarca el que no vino; así no nacen vales de lo que sigue en camino. Precisa DT23. Es un dato más al abrir la carga, y va con R2 | **Validada por Edgar**, 2026-12-16, con la recomendación (antes, el dev en turno) |
+| **DT30** | **¿A quién se le da el permiso en la 07?** | Reciben el **encargado** de la sucursal, el **auxiliar** y, donde hay, el **almacenista**; si no hay, un **cajero** apoya en el checado. Anaquelistas, repartidor y chofer hacen la maniobra y no cuentan (dev en turno, 2026-12-16). ⚠️ `COMMERCIAL_INVENTORY_RECIBIR` abre además la recepción de compras y las ubicaciones, y darlo a un puesto vale para **todas** las sucursales. Recomendación: durante el piloto, a nombre de esas personas de la 07; el reparto por puesto se decide con lo que salga | Espera a Edgar |
+
+**Rebanadas,** cada una por las capas:
+
+1. **R1, la carga** (C0–C2) · 🔨 **en código, con PR** (2026-12-16; abajo, «R1, lo construido»): regla pura «a qué
+   embarque va esta lectura», que parte una lectura si rebasa lo pendiente del primero; leer contra varios vales en una
+   transacción; lo contado **sin lo esperado en la respuesta**; recontar un producto; las diferencias; y el cierre de
+   DT26. La carga **no es tabla nueva**: son los vales de traspaso abiertos del mismo origen y destino.
+2. **R2, contar** (C3): componente propio del Andén, con las piezas de Checar (`almacen-checar`: cola que no bloquea
+   el lector, señal sonora y vibración, aviso grande, «Deshacer», «Varias iguales») sacadas a `almacen/shared`.
+3. **R3, diferencias y cierre** (C3): un cierre por vale que dice cuántos sí y cuántos no.
+4. **R4, sin señal** (C3), sobre la cola que el Andén ya tiene (`anden-offline`).
+5. **Simulacro** con quien recibe, antes de PQ.191.
+
+**Pruebas:** el reparto contra los 12 productos repetidos medidos · Postgres real con el rol de la app y lo que manda la
+pantalla · la misma lectura dos veces suma una · dos personas contando a la vez · ninguna respuesta trae lo esperado
+antes de terminar · mutantes · visual en los tres perfiles con el lector.
+**Cierre:** una carga 08→07 real contada en el equipo de quien recibe, donde contado = embarcado + sobrante − faltante
+por renglón, contra `c9`.
+
+#### R1, lo construido (2026-12-16)
+
+| Pieza | Qué hace |
+|---|---|
+| `receiving-load.ts` | La regla pura: de qué embarque es cada caja, cuáles llegaron y las diferencias |
+| `receiving-load.service.ts` · `.controller.ts` | `commercial/receiving/loads`: la lista, `open`, `counted`, `scan`, `undo`, `recount`, `finish`, `close`. Permiso del Andén y alcance por sucursal, comprobado en cada llamada |
+| `anden-carga.contract.ts` | El contrato. Lo embarcado sólo existe en la respuesta de `finish` y de `close` |
+| Migración `20261215234400` | `receiving_scans.part`: una lectura puede quedar en varios embarques. **Va antes que el código** |
+
+Lo que se decidió al construir, dentro de lo firmado:
+
+- **El reparto se hace al terminar, con todo contado, no lectura por lectura.** Mientras se cuenta, cada lectura queda en
+  un vale provisional. Así el resultado no depende del orden en que se escaneó ni de quién contó, y terminar otra vez no
+  mueve nada.
+- **Un embarque llegó si se leyó algo que sólo él trae.** Es lo que impide que uno que no llegó «reciba» cajas por
+  compartir un producto con otro que sí. Contra las 49 cargas reales reparte bien las 49; quitando un embarque a la vez,
+  acierta cuál faltó en 227 de 227.
+- **Cerrar pide la `revision` de las diferencias que se vieron.** Si alguien contó algo después, no cierra nada. Cada
+  vale cierra en su transacción: uno que falla no detiene a los demás, y repetir termina lo que faltó.
+- **Cerrar sin fechas (DT26) vale sólo en las sucursales con renglón en el interruptor `recepcion_traspaso`:** hoy, la 07.
+  Las demás siguen como CE D3.
+- **La carga deja fuera** lo que Kepler ya recibió y los vales abiertos que nadie contó y cuyo embarque ya salió de la
+  ventana. Lo ya contado se queda, aunque alguien lo reciba en Kepler a medio conteo.
+- `close()` y el alta del vale del Andén pasan por los mismos métodos que la carga.
+
+**Lo que corrigió una revisión independiente antes del PR** (2026-12-16), todo en la convivencia con el vale que el Andén
+ya abre y captura hoy:
+
+- **Leer una caja borraba lo recibido a mano en ese renglón** (ya pasaba desde PQ.193: el renglón vale la suma de sus
+  lecturas, y lo escrito no era una). Ahora lo escrito entra primero como una lectura a mano, fija en su vale: no cambia
+  de embarque al terminar.
+- **Abrir un embarque en el Andén y abrir su carga a la vez dejaba dos vales.** Ahora hacen fila.
+- **Cerrar un vale mientras entraba una lectura** la dejaba en el renglón y fuera de la existencia. Cerrar y cancelar
+  toman el vale en exclusivo; leer, deshacer y escribir esperan.
+- **Un vale con cajas contadas no se cancela** (409): mientras se cuenta la carga puede tener cajas de otro embarque.
+  Hoy ninguna pantalla cancela vales; la salida es «Recontar», que llega con R2.
+- **Repetir una lectura que sí entró contesta que entró**, aunque ya se haya cerrado la carga.
+
+**Dos límites que R1 deja abiertos:**
+
+1. **La ceguera sólo existe en `/loads`.** El detalle del vale (`GET receiving/sessions/:id`), con el mismo permiso,
+   trae lo esperado, y el Andén de hoy lo enseña. Y `finish` se puede pedir con una caja leída, sin que quede escrito
+   que se destapó. Lo cierra R2/R3: la pantalla del piloto no enseña ese detalle y el primer «Terminé» queda registrado.
+   Hasta entonces DT11 **no** se cumple contra quien llame a la API.
+2. **Un producto en dos embarques puede esconder un faltante.** Las diferencias suman por producto; si una caja sobra en
+   un vale y falta la misma cantidad en otro, la pantalla dirá que cuadra y el cierre levantará el reclamo del que faltó.
+   Pide un producto repetido en la carga (0.5 % medido) y que la caja leída no quepa entera. R3 lo enseña.
+
+**Probado, con las correcciones dentro:** 26 pruebas de la regla y 14 mutantes rojos · la regla contra las cargas reales de 60 días, sólo lectura ·
+la migración con `up` dos veces, `down` y cinco negativas · el servicio contra Postgres real, como `app_runtime` y con la
+existencia y los reclamos de verdad, de abrir a cerrar y junto al Andén: 34 pruebas y 42 mutantes rojos (⚠️ el CI la
+salta: pide una base con el esquema completo) · el vale del Andén y el escaneo de PQ.193, sin cambio (11 de 11).
+**Falta:** que Edgar fusione el PR, la migración en prod **antes** que el código y verla contestar ahí. Ninguna pantalla la llama todavía: eso es R2.
