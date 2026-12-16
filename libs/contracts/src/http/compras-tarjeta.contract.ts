@@ -131,6 +131,11 @@ export interface CompraTarjetaConEscrituraDto {
   motivo: string | null;
   kepler_pago: { sucursal: string | null; doc: string } | null;
   compra: CompraTarjetaDto | null;
+  /**
+   * La factura del comercio que casa con la compra (mismo RFC, importe al centavo, ±3 días), **se proponga o no la
+   * compra**: una que Kepler ya tiene no lleva propuesta y su factura se perdía. `propuesta.factura` es esta misma.
+   */
+  factura: FacturaDeLaCompraDto;
   propuesta: PropuestaCompraDto | null;
   escritura: EscrituraCompraDto | null;
   opciones_reparto: OpcionRepartoDto[];

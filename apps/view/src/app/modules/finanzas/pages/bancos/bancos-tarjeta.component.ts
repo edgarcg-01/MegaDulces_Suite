@@ -23,9 +23,9 @@ import { ComprasTarjetaApi } from '../../compras-tarjeta.service';
 import {
   MESES_DE_HISTORIA, alCambiarSucursal, cifras, cuerpo, deDondeSaleLaPropuesta, deFinanzas, dinero, distintivoDeReparto, dmy, eleccionCambio,
   eleccionInicial, eleccionTrasRecargar, encabezadoDeOpciones, enCamino, escritas, escrituraVisible, estadoDeCuentaHasta, facturaEnUnaLinea,
-  facturasPosibles, faltantes, filtrarPendientes, formasEnSucursal, lineaDeConfiguracion, motivoDeConfirmacion,
+  facturaEnLaCelda, facturaFaltante, facturasPosibles, faltantes, filtrarPendientes, formasEnSucursal, lineaDeConfiguracion, motivoDeConfirmacion,
   ofrecerSinFactura, opcionesSinRepetir, partesElegidas, pendientes, propuestaVisible, porQueFinanzas, rangoDeLaBandeja, repartoEnUnaLinea, seEscribiraSolaConLaFactura,
-  sucursal, sucursalDe, textoDelConcepto, type Eleccion, type Escrita, type Pendiente, type VistaTarjeta,
+  sucursal, sucursalDe, textoDeBusqueda, textoDelConcepto, type Eleccion, type Escrita, type Pendiente, type VistaTarjeta,
 } from './bancos-tarjeta';
 import { BANCOS_STYLES } from './bancos.styles';
 
@@ -82,7 +82,7 @@ type Seleccion = { tipo: 'pendiente'; p: Pendiente } | { tipo: 'escrita'; x: Esc
             <p-iconfield class="tj-buscar">
               <p-inputicon class="pi pi-search" />
               <input pInputText type="search" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event)" enterkeyhint="search" autocomplete="off"
-                     [placeholder]="vista() === 'escritas' ? 'Comercio, sucursal, importe o folio' : 'Comercio, sucursal o importe'" aria-label="Buscar compras con tarjeta" />
+                     [placeholder]="placeholderBusqueda()" aria-label="Buscar compras con tarjeta" />
             </p-iconfield>
           </div>
           <div class="card-premium card-flat fb-tablewrap dt-scope">
@@ -140,7 +140,8 @@ type Seleccion = { tipo: 'pendiente'; p: Pendiente } | { tipo: 'escrita'; x: Esc
               @case ('finanzas') {
                 <p-table [value]="deFin()" size="small" class="surf-table surf-table--plain dt-stack" [rowHover]="true" [paginator]="deFin().length > 50" [rows]="50">
                   <ng-template #header>
-                    <tr><th class="col-w6">Día del cargo</th><th>Comercio</th><th class="comm-num col-w8">Importe con impuestos</th><th>Por qué la captura Finanzas</th></tr>
+                    <tr><th class="col-w6">Día del cargo</th><th>Comercio</th><th class="comm-num col-w8">Importe con impuestos</th>
+                      <th class="col-w8">Factura</th><th>Por qué no la escribe la Suite</th></tr>
                   </ng-template>
                   <ng-template #body let-c>
                     <tr class="fb-row-click" tabindex="0" [attr.aria-label]="'Ver la compra del ' + fecha(c.fecha_banco)"
@@ -148,10 +149,11 @@ type Seleccion = { tipo: 'pendiente'; p: Pendiente } | { tipo: 'escrita'; x: Esc
                       <td data-label="Día del cargo" class="mono">{{ fecha(c.fecha_banco) }}</td>
                       <td data-label="Comercio">{{ c.compra?.comercio ?? '—' }}</td>
                       <td data-label="Importe con impuestos" class="comm-num">{{ c.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
-                      <td data-label="Por qué" class="tj-motivo">{{ finanzas(c) }}</td>
+                      <td data-label="Factura" class="mono">{{ celdaFactura(c) }}</td>
+                      <td data-label="Por qué no la escribe la Suite" class="tj-motivo">{{ finanzas(c) }}</td>
                     </tr>
                   </ng-template>
-                  <ng-template #emptymessage><tr><td colspan="4"><div class="surf-empty"><p>{{ busqueda().trim() ? 'Nada con esa búsqueda.' : 'Ninguna.' }}</p></div></td></tr></ng-template>
+                  <ng-template #emptymessage><tr><td colspan="5"><div class="surf-empty"><p>{{ busqueda().trim() ? 'Nada con esa búsqueda.' : 'Ninguna.' }}</p></div></td></tr></ng-template>
                 </p-table>
               }
             }
@@ -288,12 +290,27 @@ type Seleccion = { tipo: 'pendiente'; p: Pendiente } | { tipo: 'escrita'; x: Esc
             <p class="tj-nota muted">Un gasto ya escrito se corrige en Kepler.</p>
           }
           @case ('finanzas') {
-            <h5 class="fb-pnl-title">Por qué la captura Finanzas</h5>
+            <h5 class="fb-pnl-title">Por qué no la escribe la Suite</h5>
             <p class="tj-nota">{{ finanzas(s.c) }}.</p>
             <dl class="tj-dl">
               <dt>Comercio</dt><dd>{{ s.c.compra?.comercio ?? '—' }}</dd>
+              <dt>RFC</dt><dd class="mono">{{ s.c.compra?.rfc ?? '—' }}</dd>
               <dt>Cargo</dt><dd class="mono">{{ fecha(s.c.fecha_banco) }} · {{ s.c.importe | currency:'MXN':'symbol-narrow':'1.2-2' }} con impuestos</dd>
+              @if (s.c.kepler_pago; as k) {
+                <dt>Sucursal</dt><dd>{{ suc(k.sucursal) }}</dd>
+              }
             </dl>
+            <!-- La factura que la Suite le encontró: mismo comercio, mismo importe al centavo y hasta tres días de la
+                 compra. Se muestra aunque la compra ya esté en Kepler, que es justo cuando nadie la veía. -->
+            <h5 class="fb-pnl-title">Factura del comercio</h5>
+            @if (facturasDe().length) {
+              <ul class="tj-partes" aria-label="Facturas del comercio que calzan con esta compra">
+                @for (f of facturasDe(); track f.uuid) {
+                  <li><span class="mono">{{ factura(f) }}</span><span class="muted mono tj-uuid">Folio fiscal {{ f.uuid }}</span></li>
+                }
+              </ul>
+            }
+            @if (notaFactura(); as t) { <p class="tj-nota muted">{{ t }}</p> }
           }
         }
       }
@@ -374,7 +391,15 @@ export class BancosTarjetaComponent {
   readonly filas = computed(() => filtrarPendientes(this.todos(), this.busqueda()));
   readonly lasEscritas = computed(() => { const d = this.data(); return d ? escritas(d, this.busqueda()) : []; });
   readonly deFin = computed(() => { const d = this.data(); return d ? deFinanzas(d, this.busqueda()) : []; });
-  readonly tituloLista = computed(() => ({ pendientes: 'Esperan a una persona', escritas: 'Escritas en Kepler', finanzas: 'Por capturar en Finanzas' })[this.vista()]);
+  readonly tituloLista = computed(() => ({ pendientes: 'Esperan a una persona', escritas: 'Escritas en Kepler', finanzas: 'Las captura Finanzas' })[this.vista()]);
+  /** Lo que cada lista busca de verdad: lo que no se busca no se promete en el campo. */
+  readonly placeholderBusqueda = computed(() => textoDeBusqueda(this.vista()));
+  /** La compra que se está mirando en el panel de Finanzas (ya capturada en Kepler, o que captura Finanzas). */
+  private readonly compraFin = computed(() => { const s = this.sel(); return s?.tipo === 'finanzas' ? s.c : null; });
+  /** La factura (o las candidatas) que la Suite le encontró: se ve también con la compra ya capturada en Kepler. */
+  readonly facturasDe = computed(() => { const c = this.compraFin(); return c ? facturasPosibles(c) : []; });
+  /** Por qué no se afirma cuál es su factura; vacío si es una sola. */
+  readonly notaFactura = computed(() => { const c = this.compraFin(); return c ? facturaFaltante(c) : ''; });
   /** Sólo si la búsqueda recorta, «N de M» (el total ya está en la tira): lo que se ve nunca se confunde con el total. */
   readonly cuentaLista = computed(() => {
     const d = this.data();
@@ -555,6 +580,7 @@ export class BancosTarjetaComponent {
   fecha(v: string | null | undefined): string { return dmy(v); }
   distintivo(partes: readonly ParteRepartoDto[]): string { return distintivoDeReparto(partes, this.repartosOfrecidos()); }
   factura = facturaEnUnaLinea;
+  celdaFactura = facturaEnLaCelda;
   reparto = repartoEnUnaLinea;
   concepto = textoDelConcepto;
   fechaHora(iso: string): string {
