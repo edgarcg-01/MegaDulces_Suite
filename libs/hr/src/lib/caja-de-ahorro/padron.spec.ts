@@ -242,3 +242,40 @@ describe('⭐⭐ el recibo como TESTIGO', () => {
     expect(esMarcaQuePideAtencion('cuadra')).toBe(false);
   });
 });
+
+describe('[CAH.2.1] un cambio con fecha ANTERIOR al último no reescribe la historia', () => {
+  // Medido contra Postgres el 2026-12-16: con la fecha dentro de una vigencia YA CERRADA, el relevo
+  // cerraba la vigencia ABIERTA con un fin anterior a su inicio, y la base respondía con un 500.
+  const dosCuotas = [cuota({ validTo: '2026-02-27' }), cuota({ weeklyAmountMinor: 80_000n, validFrom: '2026-02-28' })];
+  const dosTramos = [
+    tramo({ validTo: '2026-05-01' }),
+    tramo({ status: 'suspendido', reason: 'incapacidad', validFrom: '2026-05-02', validTo: '2026-06-05' }),
+    tramo({ validFrom: '2026-06-06' }),
+  ];
+
+  it('⛔ una cuota que caería en la historia cerrada se rechaza, y dice desde cuándo rige la vigente', () => {
+    const r = cambiarCuota(socio(), dosCuotas, { desde: '2026-02-07', weeklyAmountMinor: 60_000n, authority: 'Edgar' });
+    expect(r).toMatchObject({ ok: false, motivo: 'fecha_no_posterior' });
+    expect(r.ok ? '' : r.razon).toMatch(/2026-02-28/);
+  });
+
+  it('después de la última, sí: cierra la vigente el día antes', () => {
+    const r = cambiarCuota(socio(), dosCuotas, { desde: '2026-04-04', weeklyAmountMinor: 60_000n, authority: 'Edgar' });
+    expect(r.ok && r.valor.cierre.validTo).toBe('2026-04-03');
+  });
+
+  it('⛔ un estado que caería en la historia cerrada se rechaza, y dice desde cuándo rige el vigente', () => {
+    const r = cambiarEstado(socio(), dosTramos, { desde: '2026-05-16', status: 'activo', reason: null, authority: 'RH' });
+    expect(r).toMatchObject({ ok: false, motivo: 'fecha_no_posterior' });
+    expect(r.ok ? '' : r.razon).toMatch(/2026-06-06/);
+  });
+
+  it('⛔ una baja antes del último cambio (de estado o de cuota) se rechaza; el mismo día, no', () => {
+    const r = darDeBaja(socio(), dosCuotas, dosTramos, { el: '2026-05-09', reason: 'renuncia' });
+    expect(r).toMatchObject({ ok: false, motivo: 'baja_antes_del_ultimo_cambio' });
+    expect(r.ok ? '' : r.razon).toMatch(/2026-06-06/);
+    expect(darDeBaja(socio(), dosCuotas, [tramo()], { el: '2026-02-20', reason: 'renuncia' }))
+      .toMatchObject({ ok: false, motivo: 'baja_antes_del_ultimo_cambio' });
+    expect(darDeBaja(socio(), dosCuotas, dosTramos, { el: '2026-06-06', reason: 'renuncia' }).ok).toBe(true);
+  });
+});

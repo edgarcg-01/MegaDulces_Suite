@@ -92,6 +92,7 @@ export type MotivoDeRechazoDelPadron =
   | 'sin_cuota_vigente'
   | 'fecha_anterior_al_alta'
   | 'fecha_no_posterior'
+  | 'baja_antes_del_ultimo_cambio'
   | 'mismo_estado'
   | 'misma_cuota';
 
@@ -173,6 +174,17 @@ export function inscribir(datos: {
   });
 }
 
+/**
+ * `[CAH.2.1]` La vigencia que empezó más tarde: la única que un cambio nuevo puede relevar.
+ *
+ * ⛔ Medido contra Postgres el 2026-12-16: `cuotaVigenteA(desde)` sola no basta. Con una fecha que cae
+ * en una vigencia YA CERRADA, el relevo cerraba la vigencia ABIERTA con un fin anterior a su inicio, y
+ * la base lo rechazaba con su `CHECK` (un 500, `23514`). Corregir la historia no es un cambio nuevo.
+ */
+function laUltima<T extends { validFrom: Fecha }>(vigencias: readonly T[]): T | null {
+  return vigencias.reduce<T | null>((u, v) => (u === null || v.validFrom > u.validFrom ? v : u), null);
+}
+
 /** El par que cambia una vigencia: cerrar la que regía y abrir la nueva. */
 export interface Relevo<T> {
   cierre: { validTo: Fecha };
@@ -205,6 +217,10 @@ export function cambiarCuota(
   if (desde <= vigente.validFrom) {
     return mal('fecha_no_posterior', `la cuota nueva tiene que empezar después del ${vigente.validFrom}, no el mismo día`);
   }
+  const ultima = laUltima(cuotas);
+  if (ultima && desde <= ultima.validFrom) {
+    return mal('fecha_no_posterior', `la cuota vigente rige desde el ${ultima.validFrom}: un cambio tiene que empezar después de esa fecha`);
+  }
 
   return bien({
     cierre: { validTo: diaAnterior(desde) },
@@ -234,6 +250,10 @@ export function cambiarEstado(
   if (vigente.status === status) return mal('mismo_estado', `ya estaba «${status}» el ${desde}`);
   if (desde <= vigente.validFrom) {
     return mal('fecha_no_posterior', `el estado nuevo tiene que empezar después del ${vigente.validFrom}, no el mismo día`);
+  }
+  const ultimo = laUltima(tramos);
+  if (ultimo && desde <= ultimo.validFrom) {
+    return mal('fecha_no_posterior', `el estado vigente rige desde el ${ultimo.validFrom}: un cambio tiene que empezar después de esa fecha`);
   }
 
   return bien({
@@ -270,6 +290,13 @@ export function darDeBaja(
   const tramo = estadoVigenteA(el, tramos);
   if (!tramo) return mal('sin_tramo_abierto', `no hay estado que rija el ${el}: el padrón de esta persona está incompleto`);
   const cuota = cuotaVigenteA(el, cuotas);
+  // `[CAH.2.1]` La baja cierra lo ABIERTO el día `el`: si un cambio empezó después, cerrarlo antes de
+  // su inicio es lo que la base rechaza con su `CHECK` (un 500 medido el 2026-12-16).
+  const ultimoCambio = [laUltima(tramos), laUltima(cuotas)].reduce<Fecha | null>(
+    (u, v) => (v && (u === null || v.validFrom > u) ? v.validFrom : u), null);
+  if (ultimoCambio && el < ultimoCambio) {
+    return mal('baja_antes_del_ultimo_cambio', `el último cambio de esta persona rige desde el ${ultimoCambio}: la baja no puede ser antes`);
+  }
 
   return bien({
     socio: { leftOn: el, leftReason: reason },

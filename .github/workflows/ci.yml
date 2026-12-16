@@ -1369,21 +1369,25 @@ jobs:
       # sincronizador); el servicio corre como `app_runtime`. Probado en local contra PostgreSQL 18.4:
       # 12/12, y en ROJO con cuatro mutaciones del servicio (sin traducir lo del libro, el código buscado
       # en minúsculas, sin el filtro del repositorio, sin el freno de los no inscritos).
-      - name: Caja de ahorro · servicio real (CAH.2.2)
+      # `[CAH.2.1]` Y en el mismo paso, el resto del padrón: cambiar la cuota, suspender, reanudar, dar de baja,
+      # reingresar y el contraste con el recibo (que se paga en viernes). Probado en local: 11/11, y en ROJO con
+      # cinco mutaciones (sin tomar la fila del socio, el contraste por día de pago, y los tres frenos de fecha).
+      # Sus semanas son de 2024 para no pisar las de CAH.2.2: el recibo del ODS no se separa por tenant.
+      - name: Caja de ahorro · servicio real (CAH.2.1 + CAH.2.2)
         if: ${{ !cancelled() }}
         env:
           CAJA_TEST_DB_URL: postgresql://app_runtime:app_runtime@127.0.0.1:5432/postgres_platform
           CAJA_TEST_ADMIN_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres_platform
         run: |
           set -o pipefail
-          if ! npx vitest run --config apps/api/vitest.config.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.servicio-real.spec.ts 2>&1 | tee cah.log; then
+          if ! npx vitest run --config apps/api/vitest.config.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.servicio-real.spec.ts apps/api/src/modules/caja-de-ahorro/caja-de-ahorro.padron-real.spec.ts 2>&1 | tee cah.log; then
             echo "::error title=Caja de ahorro · servicio real::$(grep -E 'FAIL|Error|×' cah.log | head -6 | tr '\n' ' ' | cut -c1-900)"
             exit 1
           fi
           # ⛔ Un archivo que se salta sale VERDE en vitest. Aquí las dos URL están puestas: si no corrió, es rojo.
           #    Sin los colores primero: en Actions vitest pinta el resumen y `Tests +[0-9]` no lo hallaría.
           sed 's/\x1b\[[0-9;]*m//g' cah.log > cah.txt
-          if grep -qE 'skipped|no tests' cah.txt || ! grep -qE 'Tests +[0-9]+ passed' cah.txt; then
+          if grep -qE 'skipped|no tests' cah.txt || ! grep -qE 'Test Files +2 passed' cah.txt || ! grep -qE 'Tests +[0-9]+ passed' cah.txt; then
             echo "::error title=Caja de ahorro · servicio real::la prueba no corrió (saltada o sin pruebas): ese verde no midió nada"
             exit 1
           fi

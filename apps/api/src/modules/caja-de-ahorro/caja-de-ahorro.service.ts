@@ -792,14 +792,21 @@ export class CajaDeAhorroService {
     }));
   }
 
-  /** Lee de la base las tres piezas de una persona. `null` si no está inscrita. */
-  private async leerSocio(trx: Knex.Transaction, empleado: string): Promise<{ socio: Socio; cuotas: Cuota[]; tramos: TramoDeEstado[]; id: string } | null> {
+  /**
+   * Lee de la base las tres piezas de una persona. `null` si no está inscrita.
+   *
+   * `[CAH.2.1]` Con `bloquear`, la fila del socio queda tomada hasta el fin de la transacción: dos
+   * cambios a la vez sobre la misma persona (el doble clic) van uno detrás del otro, y el segundo lee
+   * lo que dejó el primero. Sin eso, los dos leían la misma vigencia abierta y el segundo chocaba contra
+   * el `EXCLUDE` de la base (un 500, medido el 2026-12-16).
+   */
+  private async leerSocio(trx: Knex.Transaction, empleado: string, bloquear = false): Promise<{ socio: Socio; cuotas: Cuota[]; tramos: TramoDeEstado[]; id: string } | null> {
     const { rows } = await trx.raw(
       `SELECT id, employee_code, member_no, to_char(joined_on,'YYYY-MM-DD') AS joined_on,
               to_char(left_on,'YYYY-MM-DD') AS left_on, left_reason, authority
          FROM hr.savings_members
         WHERE employee_code = ? AND deleted_at IS NULL
-        ORDER BY joined_on DESC LIMIT 1`, [empleado]);
+        ORDER BY joined_on DESC LIMIT 1${bloquear ? ' FOR UPDATE' : ''}`, [empleado]);
     if (!rows.length) return null;
     const f = rows[0] as Record<string, string | number | null>;
     const id = String(f['id']);
@@ -1117,16 +1124,20 @@ export class CajaDeAhorroService {
   async contrastarSemana(fecha: string, tenantId?: string): Promise<ContrasteDeSemanaHttp> {
     const semana = this.sabado(fecha);
     return this.enTenant(tenantId, async (trx) => {
-      // Lo que el recibo descontó esa semana, por persona.
+      // Lo que el recibo descontó esa semana, por persona. `[CAH.2.1]` La semana es la del recibo
+      // (`period_from` en [sábado, sábado + 7)), la MISMA ventana con la que se registra. ⛔ Antes se
+      // buscaba `paid_on = sábado`, y en prod el recibo se paga en VIERNES (todos los renglones de
+      // 2026): el contraste no encontraba ninguno y marcaba a todo socio activo «sin descuento».
       const { rows: rec } = await trx.raw(
         `SELECT d.employee_code, coalesce(e.full_name, d.employee_code) AS nombre,
                 round(sum(d.amount) * 100)::bigint::text AS centavos
            FROM contpaqi_ods.v_nomina_detalle_concepto d
            LEFT JOIN contpaqi_ods.v_nomina_empleado e ON e.employee_code = d.employee_code
-          WHERE d.${SQL_REPO_VIGENTE} AND d.concept_code = ? AND d.paid_on = ?::date
+          WHERE d.${SQL_REPO_VIGENTE} AND d.concept_code = ?
+            AND d.period_from >= ?::date AND d.period_from < ?::date + 7
             AND d.amount IS NOT NULL AND d.amount = trunc(d.amount, 2)
           GROUP BY d.employee_code, e.full_name`,
-        [REPO_NOMINA_VIGENTE, CONCEPTO_AHORRO, semana]);
+        [REPO_NOMINA_VIGENTE, CONCEPTO_AHORRO, semana, semana]);
       const descontado = new Map<string, bigint>();
       const nombres = new Map<string, string>();
       for (const f of rec as Record<string, string>[]) {
@@ -1183,9 +1194,12 @@ export class CajaDeAhorroService {
     };
   }
 
-  /** Lee el socio o falla con 404 en palabras: «no está inscrito» no es un error del servidor. */
+  /**
+   * Lee el socio, TOMANDO su fila (sólo lo usan los actos que escriben), o falla con 422 en palabras:
+   * «no está inscrito» no es un error del servidor.
+   */
   private async socioOFalla(trx: Knex.Transaction, empleado: string) {
-    const p = await this.leerSocio(trx, String(empleado ?? '').trim());
+    const p = await this.leerSocio(trx, String(empleado ?? '').trim(), true);
     if (!p) {
       throw new UnprocessableEntityException({
         codigo: 'no_es_socio',
