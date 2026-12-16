@@ -47,7 +47,7 @@ suite('[PDV.CLI] clientes de la caja contra Postgres real (transacción revertid
     await ficha('05', C, 'CCC030303CC3');
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [M]);
     await trx.raw('SET LOCAL ROLE app_runtime');
-    await alta({ id: ID.A, erp_customer_code: `${A}\r`, rfc: 'aaa-010101-aa1', fiscal_name: 'ABARROTES LA PRUEBA SA DE CV', trade_name: 'La Prueba', linked_at: '2026-12-01T10:00:00-06:00' });
+    await alta({ id: ID.A, erp_customer_code: `${A}\r`, rfc: 'aaa-010101aa1', fiscal_name: 'ABARROTES LA PRUEBA SA DE CV', trade_name: 'La Prueba', linked_at: '2026-12-01T10:00:00-06:00' });
     await alta({ id: ID.Bviejo, erp_customer_code: B, rfc: 'BBB020202BB2', fiscal_name: 'NOMBRE VIEJO', linked_at: '2026-12-01T10:00:00-06:00' });
     await alta({ id: ID.Bnuevo, erp_customer_code: B, rfc: 'BBB020202BB2', fiscal_name: 'BODEGA NUEVA', trade_name: '  ', linked_at: '2026-12-10T10:00:00-06:00' });
     await alta({ id: ID.C, erp_customer_code: C, rfc: 'CCC030303CC3', fiscal_name: 'CLIENTE SIN FICHA' });
