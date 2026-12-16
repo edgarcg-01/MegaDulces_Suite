@@ -1942,9 +1942,8 @@ jobs:
   # simulada dentro del navegador (nada sale a la red). Mide sólo cuando hay algo de las pantallas del inventario sin
   # sellar (`escala-del-inventario.js --pantallas`) y FRENA el sello. Las rojas que se aceptan por ahora están
   # declaradas en `scripts/check-e2e-del-inventario.deuda.json`, que sólo baja.
-  # ⚠️ (D51, Edgar 2026-12-16) Esta PRIMERA corrida mide SIN frenar: todavía no está en el `needs` de `sellar`. Las e2e
-  # del celular miden píxeles y las fuentes del Linux del runner no son las de Windows, donde se midió la deuda. El commit
-  # siguiente la mete al sello con la deuda que mida ESTA corrida. Hasta entonces, su rojo no frena nada.
+  # (D51, Edgar 2026-12-16) La deuda se midió en el Linux del runner (corrida de 96f57cc6f), no en Windows: las e2e del
+  # celular miden píxeles y las fuentes cambian. El reporte JSON se sube como artefacto para la próxima calibración.
   e2e-inventario:
     name: Pantallas del inventario (e2e, bloquea si las toca)
     runs-on: ubuntu-latest
@@ -2046,6 +2045,15 @@ jobs:
         shell: bash
         run: node scripts/check-pruebas-del-inventario.js --reporte "$GITHUB_WORKSPACE/e2e-inventario.json" --playwright --deuda scripts/check-e2e-del-inventario.deuda.json | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: El reporte de las pantallas, como artefacto
+        if: ${{ !cancelled() && steps.toca.outputs.toca == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-inventario-${{ github.sha }}
+          path: e2e-inventario.json
+          retention-days: 14
+          if-no-files-found: warn
+
       - name: Lo que llegó al servidor del bundle
         if: ${{ !cancelled() && steps.toca.outputs.toca == 'true' }}
         shell: bash
@@ -2058,7 +2066,8 @@ jobs:
     # `build`, `scripts/check-sello-exige.js`. Para dejar pasar una prueba roja: declararla en
     # `scripts/check-pruebas-del-inventario.deuda.json` con su motivo y quién la saca (esa edición pide confirmación).
     # `[ICR.R6b]` (D47) También la ESCALA del inventario, que sólo mide cuando hay algo del inventario sin sellar.
-    needs: [build, secret-scan, pruebas-inventario, escala-inventario]
+    # `[ICR.R6a]` (D44) Y las PANTALLAS del inventario (e2e), que sólo miden cuando hay algo de ellas sin sellar.
+    needs: [build, secret-scan, pruebas-inventario, escala-inventario, e2e-inventario]
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
@@ -2150,7 +2159,7 @@ jobs:
   # Si lo frenado fue una cancelación (llegó un commit más nuevo), no corre: lo cubre el sello del siguiente.
   sello-frenado:
     name: El sello no se movió (por qué)
-    needs: [build, secret-scan, pruebas-inventario, escala-inventario]
+    needs: [build, secret-scan, pruebas-inventario, escala-inventario, e2e-inventario]
     if: ${{ failure() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -2159,6 +2168,6 @@ jobs:
         run: |
           {
             echo "### ⛔ ci-green NO se movió a ${GITHUB_SHA:0:9}: lo rojo no llega a prod"
-            echo "build: ${{ needs.build.result }} · secret-scan: ${{ needs.secret-scan.result }} · inventario: ${{ needs.pruebas-inventario.result }} · escala del inventario: ${{ needs.escala-inventario.result }}"
-            echo "Se arregla en el código, o la prueba se declara en scripts/check-pruebas-del-inventario.deuda.json con su motivo y quién la saca. Mientras tanto, prod se queda en el último sello."
+            echo "build: ${{ needs.build.result }} · secret-scan: ${{ needs.secret-scan.result }} · inventario: ${{ needs.pruebas-inventario.result }} · escala del inventario: ${{ needs.escala-inventario.result }} · pantallas del inventario: ${{ needs.e2e-inventario.result }}"
+            echo "Se arregla en el código, o la prueba se declara en scripts/check-pruebas-del-inventario.deuda.json (o, si es de una pantalla, en scripts/check-e2e-del-inventario.deuda.json) con su motivo y quién la saca. Mientras tanto, prod se queda en el último sello."
           } | tee -a "$GITHUB_STEP_SUMMARY"

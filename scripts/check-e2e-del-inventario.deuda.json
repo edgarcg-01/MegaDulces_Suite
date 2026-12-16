@@ -502,5 +502,75 @@
     "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [tablet-768x1024] s01 lista de folios: accionables DE LA PANTALLA bajo 44×44 px + \"button.p-ripple.p-button «Abrir folio» 92×28 @y=214\", + \"button.p-ripple.p-button «Actualizar la lista» 131×28 @y=214\", + \"a.surf-cell-link «INV-2026-",
     "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
     "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-codigo.e2e.ts",
+    "prueba": "[ICR.Z1.17] código desconocido o equivocado › 1 · «¿No es este producto?» → por nombre → se anota el ELEGIDO con el código ESCANEADO",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Error: expect(locator).toContainText(expected) failed",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-codigo.e2e.ts",
+    "prueba": "[ICR.Z1.17] código desconocido o equivocado › 1 · NEGATIVA — sin decir «no es este», la captura NO lleva el código: el instrumento la ve como normal",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-codigo.e2e.ts",
+    "prueba": "[ICR.Z1.17] código desconocido o equivocado › 2 · NEGATIVA — sin el botón, un código desconocido no deja anotar nada (el hueco que esto cierra)",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-red-lenta.e2e.ts",
+    "prueba": "[ICR.Z1.19] el contador con la red lenta › NEGATIVA — caché vacío y el servidor tarda 6 s: el escaneo no se congela más de 3 s",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Error: expect(locator).toContainText(expected) failed",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-teclado.e2e.ts",
+    "prueba": "pantalla del contador con el teclado abierto (390 x 490) › con producto reconocido caben la unidad, la cuenta y «Anotar»",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Error: la cuenta queda bajo el teclado",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-teclado.e2e.ts",
+    "prueba": "pantalla del contador con el teclado abierto (390 x 490) › Kinder (Piezas · Paquetes · Cajas · Otra) en cajas: una sola fila de un renglón, la presentación completa y «Anotar» a ≥ 24 px del borde",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-teclado.e2e.ts",
+    "prueba": "pantalla del contador con el teclado abierto (390 x 490) › NEGATIVA — con los rótulos largos partidos en dos renglones, el instrumento ve la fila rota y «Anotar» sin margen",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-teclado.e2e.ts",
+    "prueba": "pantalla del contador con el teclado abierto (390 x 490) › ronda 4: con el foco en la cantidad, «Agregar otra unidad» va DEBAJO de «Anotar» y «Anotar» queda completo",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-teclado.e2e.ts",
+    "prueba": "pantalla del contador con el teclado abierto (390 x 490) › NEGATIVA — con «Agregar otra unidad» arriba de «Anotar» (como en pm-72), el instrumento ve «Anotar» fuera",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-teclado.e2e.ts",
+    "prueba": "pantalla del contador con el teclado abierto (390 x 490) › NEGATIVA — con la tarjeta de producto y el ancla de antes (alto), «Anotar» se sale y el instrumento lo ve",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
   }
 ]
