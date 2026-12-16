@@ -43,6 +43,8 @@ export interface RenglonRequisicionReparto {
 
 /** Un renglón de la orden de Kepler (`analytics.erp_purchase_doc_lines`). */
 export interface RenglonOrdenReparto {
+  /** `c7`: el número de renglón en la orden. Con él se sabe si una edición ya llegó. */
+  renglon?: number | null;
   sku: string;
   nombre: string | null;
   /** `c9`, en la unidad de `c11`. */
@@ -50,6 +52,14 @@ export interface RenglonOrdenReparto {
   unidad: string | null;
   /** `c58`: unidades de la línea por caja. */
   unidades_por_caja: number | null;
+}
+
+/** Un renglón cambiado en una edición desde la Suite (`commercial.purchase_order_edits.cambios`), en la presentación de la orden. */
+export interface CambioOrdenReparto {
+  renglon: number;
+  sku: string;
+  antes: number;
+  despues: number;
 }
 
 export interface EntradaReparticion {
@@ -62,6 +72,8 @@ export interface EntradaReparticion {
   orden_renglones: RenglonOrdenReparto[];
   /** `[PQ.160]` La última edición de cantidades aplicada desde la Suite. */
   edicion: { motivo: string; por: string | null; en: string } | null;
+  /** `[PQ.196.1]` Lo que cambió cada edición aplicada desde la Suite, de la más nueva a la más vieja. */
+  cambios_ediciones?: CambioOrdenReparto[][];
 }
 
 /** Tolerancia para comparar cajas: `final_qty` guarda 3 decimales. */
@@ -121,6 +133,42 @@ export function leerRenglonOrden(
     return { cajas: o.cantidad / factorPlan, factor: { unidades_por_caja: factorPlan, unidad: abr(o.unidad), fuente: 'plan' } };
   }
   return { cajas: null, factor: null };
+}
+
+/**
+ * `[PQ.196.1]` Los productos cuya edición desde la Suite todavía no llega a la copia de Kepler: su renglón trae una
+ * cantidad ANTERIOR a la última edición. Sin esto, la hoja decía «Cuadra» con la cantidad vieja, justo después de que
+ * la persona la cambió.
+ *
+ * Se compara contra lo que se escribió, no contra un plazo: si la copia trae otra cantidad cualquiera (la cambiaron
+ * después en Kepler), no es una edición en camino y se compara como siempre.
+ */
+export function skusSinReflejar(lineas: RenglonOrdenReparto[], ediciones: CambioOrdenReparto[][]): Set<string> {
+  const q4 = (n: number): number => Math.round((Number(n) || 0) * 10000) / 10000;
+  const porRenglon = new Map<number, { sku: string; final: number; anteriores: Set<number> }>();
+  for (const cambios of ediciones) {
+    for (const c of cambios) {
+      const k = Number(c.renglon);
+      const r = porRenglon.get(k);
+      if (r) r.anteriores.add(q4(c.antes));
+      else porRenglon.set(k, { sku: String(c.sku).trim(), final: q4(c.despues), anteriores: new Set([q4(c.antes)]) });
+    }
+  }
+  const out = new Set<string>();
+  for (const l of lineas) {
+    const r = l.renglon == null ? undefined : porRenglon.get(Number(l.renglon));
+    const sku = String(l.sku).trim();
+    if (!r || r.sku !== sku) continue;
+    const f = Number(l.unidades_por_caja) > 0 ? Number(l.unidades_por_caja) : 1;
+    const hoy = q4((Number(l.cantidad) || 0) / f);
+    if (hoy !== r.final && r.anteriores.has(hoy)) out.add(sku);
+  }
+  return out;
+}
+
+/** Lo que dice la hoja de los productos con una edición en camino. */
+export function textoSinReflejar(n: number): string {
+  return `Kepler aún muestra la cantidad anterior de ${n} ${n === 1 ? 'producto' : 'productos'}.`;
 }
 
 function vacio(estado: EstadoReparticion, motivo: string, e: EntradaReparticion): ReparticionCompraDto {
@@ -205,6 +253,8 @@ export function armarReparticion(e: EntradaReparticion): ReparticionCompraDto {
 
   let sinFactor = 0;
   let noComparables = 0;
+  let enCamino = 0;
+  const sinReflejar = comparar ? skusSinReflejar(e.orden_renglones, e.cambios_ediciones ?? []) : new Set<string>();
   const renglones: ReparticionRenglonDto[] = [];
   for (const r of [...porSku.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es') || a.sku.localeCompare(b.sku))) {
     const o = comparar ? orden.get(r.sku) : undefined;
@@ -216,7 +266,9 @@ export function armarReparticion(e: EntradaReparticion): ReparticionCompraDto {
     let ordenCajas: number | null = null;
     let aviso: string | null = null;
     if (comparar) {
-      if (!o) {
+      if (o && sinReflejar.has(r.sku)) {
+        enCamino++;
+      } else if (!o) {
         ordenCajas = 0;
         aviso = AVISO_SIN_RENGLON;
       } else if (lectura.cajas != null) {
@@ -248,6 +300,10 @@ export function armarReparticion(e: EntradaReparticion): ReparticionCompraDto {
     .sort((a, b) => b[1] - a[1])
     .map(([unidad, cantidad]) => ({ unidad, cantidad }));
 
+  const noMedido = [
+    enCamino > 0 ? textoSinReflejar(enCamino) : null,
+    noComparables > 0 ? `${noComparables} ${noComparables === 1 ? 'producto no se pudo comparar: la orden no dice su caja' : 'productos no se pudieron comparar: la orden no dice su caja'}.` : null,
+  ].filter(Boolean).join(' ');
   const hayDiferencia = renglones.some((r) => r.aviso != null) || soloEnOrden.length > 0;
   return {
     estado: 'repartida',
@@ -259,10 +315,11 @@ export function armarReparticion(e: EntradaReparticion): ReparticionCompraDto {
     total: { cajas, por_sucursal: porSucursal, en_unidad, sin_factor: sinFactor },
     cuadre: {
       medido: comparar,
-      cuadra: !comparar ? null : hayDiferencia ? false : noComparables > 0 ? null : true,
-      sin_medir: sinMedir ?? (noComparables > 0 ? `${noComparables} ${noComparables === 1 ? 'producto no se pudo comparar: la orden no dice su caja' : 'productos no se pudieron comparar: la orden no dice su caja'}.` : null),
+      cuadra: !comparar ? null : hayDiferencia ? false : noComparables + enCamino > 0 ? null : true,
+      sin_medir: sinMedir ?? (noMedido || null),
       solo_en_orden: soloEnOrden,
       edicion: e.edicion,
+      edicion_sin_reflejar: enCamino > 0,
     },
   };
 }
