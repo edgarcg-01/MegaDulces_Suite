@@ -79,7 +79,8 @@ const REFRESCO_MS = 30_000;
         <app-scan-field
           [valor]="buscar()" (valorChange)="buscar.set($event)" (enter)="abrirBuscado()"
           etiqueta="Folio de la orden o proveedor" placeholder="Folio de la orden o proveedor"
-          [conCamara]="false" [refocoTick]="refoco()" />
+          [conCamara]="false" [refocoTick]="refoco()"
+          [visibles]="ocsVisibles().length" [total]="ocs()?.ocs?.length ?? 0" />
         @if (cargandoOcs()) {
           <p class="ro-nota">Buscando las órdenes abiertas…</p>
         } @else if (errorOcs(); as e) {
@@ -356,7 +357,7 @@ const REFRESCO_MS = 30_000;
     .ro { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-6); }
     .ro-hd { display: flex; align-items: flex-start; gap: var(--sp-2); }
     .ro-back {
-      flex: 0 0 auto; width: var(--tap-min, 44px); height: var(--tap-min, 44px); cursor: pointer; font: inherit;
+      flex: 0 0 auto; width: max(2.75rem, var(--tap-min)); height: max(2.75rem, var(--tap-min)); cursor: pointer; font: inherit;
       background: var(--card-bg); color: var(--text-main); border: 1px solid var(--border-color); border-radius: var(--r-sm);
     }
     .ro-id { flex-grow: 1; min-width: 0; }
@@ -375,7 +376,7 @@ const REFRESCO_MS = 30_000;
     .ro-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
     .ro-row {
       display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-2); align-items: baseline;
-      width: 100%; min-height: var(--tap-min, 44px); padding: var(--sp-2) var(--sp-3); text-align: left; cursor: pointer;
+      width: 100%; min-height: max(2.75rem, var(--tap-min)); padding: var(--sp-2) var(--sp-3); text-align: left; cursor: pointer;
       background: var(--card-bg); color: var(--text-main); border: 1px solid var(--border-color); border-radius: var(--r-md); font: inherit;
     }
     .ro-row:hover { border-color: var(--action); }
@@ -402,7 +403,7 @@ const REFRESCO_MS = 30_000;
     .ro-cuenta b { font-size: var(--fs-display); font-weight: var(--fw-black); color: var(--text-main); font-variant-numeric: tabular-nums; }
     .ro-campo { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
     .ro-in {
-      min-height: var(--tap-min, 44px); padding: 0 var(--sp-3); font: inherit; font-size: var(--fs-lg); color: var(--text-main);
+      min-height: max(2.75rem, var(--tap-min)); padding: 0 var(--sp-3); font: inherit; font-size: var(--fs-lg); color: var(--text-main);
       background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--r-md);
     }
     textarea.ro-in { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-body); }
@@ -412,13 +413,13 @@ const REFRESCO_MS = 30_000;
     .ro-cad { display: flex; gap: var(--sp-2); }
     .ro-cad .ro-in { flex: 1 1 auto; min-width: 0; }
     .ro-chip {
-      min-height: var(--tap-min, 44px); padding: 0 var(--sp-3); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+      min-height: max(2.75rem, var(--tap-min)); padding: 0 var(--sp-3); font: inherit; font-size: var(--fs-sm); cursor: pointer;
       background: var(--card-bg); color: var(--text-main); border: 1px solid var(--border-color); border-radius: var(--r-md);
     }
     .ro-chip-on { border: 2px solid var(--text-main); font-weight: var(--fw-bold); }
     .ro-cajas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: var(--sp-1); }
     .ro-caja {
-      width: 100%; min-height: var(--tap-min, 44px); display: flex; flex-direction: column; align-items: flex-start; gap: 0;
+      width: 100%; min-height: max(2.75rem, var(--tap-min)); display: flex; flex-direction: column; align-items: flex-start; gap: 0;
       padding: var(--sp-1) var(--sp-2); font: inherit; font-size: var(--fs-xs); color: var(--text-muted); cursor: pointer;
       background: var(--surface-ground); border: 1px solid var(--border-color); border-radius: var(--r-sm);
     }
@@ -429,6 +430,7 @@ const REFRESCO_MS = 30_000;
     .ro-pie {
       position: sticky; bottom: 0; display: flex; flex-direction: column; gap: var(--sp-2);
       padding: var(--sp-2) 0 calc(var(--sp-2) + env(safe-area-inset-bottom)); background: var(--card-bg);
+      border-top: 1px solid var(--border-color);
     }
     .ro-principal { width: 100%; min-height: 52px; justify-content: center; }
     .ro-falta { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); }
@@ -446,7 +448,7 @@ const REFRESCO_MS = 30_000;
     .ro-anulado .ro-prod-t, .ro-anulado .ro-prod-n { color: var(--text-faint); text-decoration: line-through; }
     .ro-motivo { grid-column: 1 / -1; }
     .ro-anular {
-      grid-column: 2; justify-self: end; min-height: var(--tap-min, 44px); padding: 0 var(--sp-3); cursor: pointer;
+      grid-column: 2; justify-self: end; min-height: max(2.75rem, var(--tap-min)); padding: 0 var(--sp-3); cursor: pointer;
       font: inherit; font-size: var(--fs-sm); color: var(--text-muted); background: none; border: 1px solid var(--border-color); border-radius: var(--r-sm);
     }
     .ro-dlg { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--text-muted); }

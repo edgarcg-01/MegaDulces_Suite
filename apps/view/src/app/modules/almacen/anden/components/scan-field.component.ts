@@ -72,7 +72,7 @@ import { camaraDisponible, motivoSinCamara, TEXTO_SIN_ACCESO_A_CAMARA } from '@m
           <span class="sf-dot" aria-hidden="true"></span>
           {{ activo() ? 'Pistola lista' : 'Toca el campo para activar la pistola' }}
         </span>
-        @if (valor()) {
+        @if (valor() && total()) {
           <span class="sf-cnt">{{ visibles() }} de {{ total() }}</span>
         }
       </div>
