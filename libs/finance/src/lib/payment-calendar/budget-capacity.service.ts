@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable } from '@nestjs/comm
 import type { Knex } from 'knex';
 import { TenantKnexService, TenantContextService } from '@megadulces/platform-core';
 import { cobranzaPrevista } from '../customer-ledger/cobranza-prevista';
-import { ingresoPorDia, inhabilesDe, realHasta, versionVigente } from '../budget/income-forecast.sql';
+import { ingresoPorDia, inhabilesDe, paraElTope, realHasta, versionVigente } from '../budget/income-forecast.sql';
 import { capacidadDesdeIngreso } from './capacity-from-income';
 import type { CapacityConfirmResult, CapacityProposal, CapacityProposalItem } from '@megadulces/contracts';
 
@@ -150,14 +150,24 @@ export class BudgetCapacityService {
 
   private async marcarEnPagos(tenantId: string, r: CapacityProposal): Promise<CapacityProposal> {
     if (!r.items.length) return r;
-    const enPagos = await this.tk.run((trx) => this.lotesEnPagos(trx, tenantId, r.items.map((i) => i.date)));
-    return { ...r, items: r.items.map((i) => ({ ...i, bloqueado: enPagos.get(i.date) ?? null })) };
+    const fechas = r.items.map((i) => i.date);
+    const { enPagos, topes } = await this.tk.run(async (trx) => ({
+      enPagos: await this.lotesEnPagos(trx, tenantId, fechas),
+      topes: new Map((await trx('budget.daily_capacity').where({ tenant_id: tenantId }).whereIn('capacity_date', fechas)
+        .select(trx.raw(`to_char(capacity_date, 'YYYY-MM-DD') AS fecha`), 'authorized_amount') as Array<{ fecha: string; authorized_amount: string }>)
+        .map((t) => [t.fecha, Number(t.authorized_amount)])),
+    }));
+    return { ...r, items: r.items.map((i) => ({ ...i, bloqueado: enPagos.get(i.date) ?? null, tope_actual: topes.get(i.date) ?? null })) };
   }
 
   /**
    * `[PU.14]` Capacidad = ingreso del día (real si ya está cargado, si no el estimado vigente; bancos +
    * caja general) + lo que entró en los días inhábiles anteriores. Regla en `capacity-from-income.ts`.
    * Lee el ingreso con la MISMA consulta que la pantalla `/presupuesto/ingresos`.
+   *
+   * `[PU.22]` Si la versión trae parte baja, el tope trabaja con ella y no con el estimado (decisión de Edgar,
+   * 2026-12-15): si entra de más, Dirección sube el tope de ese día; si entrara de menos, ya se habría autorizado
+   * dinero que no llegó.
    */
   async proposeFromIncome(from: string, to: string): Promise<CapacityProposal> {
     const tenantId = this.tenantCtx.requireTenantId();
@@ -172,7 +182,10 @@ export class BudgetCapacityService {
       const desde = new Date(from + 'T00:00:00Z');
       desde.setUTCDate(desde.getUTCDate() - 7);
       const rows = await ingresoPorDia(trx, tenantId, version.id, desde.toISOString().slice(0, 10), to, tope);
-      const r = capacidadDesdeIngreso(rows, inhabilesDe(version), from, to);
+      const r = capacidadDesdeIngreso(paraElTope(rows), inhabilesDe(version), from, to);
+      // Por día y no por versión: los días que se conservan de una versión anterior no traen parte baja.
+      const bajas = new Set(rows.filter((d) => d.tope.bancos !== d.est.bancos || d.tope.caja_general !== d.est.caja_general).map((d) => d.fecha));
+      const conParteBaja = bajas.size > 0;
       if (!r.items.length) {
         return { available: false, from, to, basis: 'ingreso_estimado',
           reason: `El estimado vigente «${version.nombre}» no cubre ningún día hábil entre ${from} y ${to}.`,
@@ -181,12 +194,13 @@ export class BudgetCapacityService {
       const items: CapacityProposalItem[] = r.items.map((i) => ({
         date: i.date, amount: i.amount, week: this.monday(i.date), cobros_week: null,
         ingreso_dia: i.ingreso_dia, arrastre: i.arrastre, arrastre_de: i.arrastre_de, origen: i.origen,
+        parte_baja: i.origen !== 'real' && [i.date, ...i.arrastre_de].some((f) => bajas.has(f)),
       }));
       return {
         available: true, from, to, basis: 'ingreso_estimado',
         version: version.nombre,
         real_hasta: tope,
-        note: 'Propuesto = lo que entra cada día hábil (real si ya está cargado, si no el estimado de ingresos) ' +
+        note: `Propuesto = lo que entra cada día hábil (real si ya está cargado, si no ${conParteBaja ? 'la parte baja del' : 'el'} estimado de ingresos) ` +
           'más lo que entró en los fines de semana y feriados anteriores. Ajústalo a mano el día anterior, antes de pasar a Pagos.',
         sin_estimado: r.sin_estimado,
         items,
@@ -238,8 +252,13 @@ export class BudgetCapacityService {
     });
   }
 
-  /** Confirma (escribe) una lista de capacidades diarias propuestas/ajustadas. Cada una queda en el historial. */
-  async confirmProposed(items: Array<{ date: string; amount: number }>, reason: string | undefined, username: string): Promise<CapacityConfirmResult> {
+  /**
+   * Confirma (escribe) una lista de capacidades diarias propuestas/ajustadas. Cada una queda en el historial.
+   *
+   * `[PU.22]` Con `soloSinTope`, el día que ya tiene tope se queda como está: un tope puesto a mano es una decisión, y
+   * proponer de nuevo el mes no la deshace.
+   */
+  async confirmProposed(items: Array<{ date: string; amount: number }>, reason: string | undefined, username: string, soloSinTope = false): Promise<CapacityConfirmResult> {
     if (!Array.isArray(items) || !items.length) throw new BadRequestException('items vacío');
     for (const it of items) { this.assertDate(it.date); if (!(Number(it.amount) >= 0)) throw new BadRequestException(`monto inválido para ${it.date}`); }
     const tenantId = this.tenantCtx.requireTenantId();
@@ -249,21 +268,27 @@ export class BudgetCapacityService {
       // [PU.14] Los días que ya pasaron a Pagos se SALTAN y se dicen; el resto se escribe.
       const enPagos = await this.lotesEnPagos(trx, tenantId, items.map((i) => i.date), true);
       const omitidos: Array<{ date: string; status: string; motivo: string }> = [];
+      const yaTenian: string[] = [];
       for (const it of items) {
         const st = enPagos.get(it.date);
         if (st) { omitidos.push({ date: it.date, status: st, motivo: this.mensajeEnPagos(it.date, st) }); continue; }
         const prev = await trx('budget.daily_capacity').where({ tenant_id: tenantId, capacity_date: it.date }).first();
-        await trx('budget.daily_capacity')
+        const alta = trx('budget.daily_capacity')
           .insert({ tenant_id: tenantId, capacity_date: it.date, authorized_amount: round2(it.amount), note, created_by: username, updated_by: username })
-          .onConflict(['tenant_id', 'capacity_date'])
-          .merge({ authorized_amount: round2(it.amount), note, updated_by: username, updated_at: trx.fn.now() });
+          .onConflict(['tenant_id', 'capacity_date']);
+        if (soloSinTope) {
+          // `ignore` y no «si no existe»: si otra persona lo fija a la vez, gana la suya y aquí se dice.
+          if (!(await alta.ignore().returning('id')).length) { yaTenian.push(it.date); continue; }
+        } else {
+          await alta.merge({ authorized_amount: round2(it.amount), note, updated_by: username, updated_at: trx.fn.now() });
+        }
         await trx('budget.daily_capacity_history').insert({
           tenant_id: tenantId, capacity_date: it.date, previous_amount: prev?.authorized_amount ?? null,
           new_amount: round2(it.amount), reason: note, changed_by: username,
         });
         written++;
       }
-      return { written, omitidos };
+      return { written, omitidos, ya_tenian: yaTenian };
     });
   }
 }

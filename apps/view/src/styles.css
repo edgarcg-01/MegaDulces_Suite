@@ -947,14 +947,16 @@ input:focus, textarea:focus, select:focus {
      tinte sale igual que en el resto del renglón y lo de abajo ya no se ve. Sin z-index en la celda:
      PrimeNG le pone 1 al encabezado fijo de una tabla `[scrollable]`, y una celda con 1 se le encima al
      desplazar hacia abajo (medido: 2,098 píxeles). La línea fina marca el borde en oscuro, donde la
-     sombra negra no se ve. Cómo se midió: 03_LOG_REVISIONES, sección [AUD-UI.2]. */
+     sombra negra no se ve. Cómo se midió: 03_LOG_REVISIONES, sección [AUD-UI.2].
+     [PU.22] Una tabla que ya fija la primera columna suelta la última con `--dt-ultima-fija: auto` y
+     `--dt-ultima-sombra: none` en su propia clase, sin pelear con otro !important. Sin ellas, todo igual. */
   .p-datatable:not(.dt-stack) .p-datatable-thead > tr > th:last-child,
   .p-datatable:not(.dt-stack) .p-datatable-tbody > tr > td:last-child {
     min-width: 100px !important;
     position: sticky !important;
-    right: 0 !important;
+    right: var(--dt-ultima-fija, 0) !important;
     background-image: linear-gradient(var(--card-bg), var(--card-bg)) !important;
-    box-shadow: -1px 0 0 var(--border-color), -4px 0 8px rgba(0, 0, 0, 0.1) !important;
+    box-shadow: var(--dt-ultima-sombra, -1px 0 0 var(--border-color), -4px 0 8px rgba(0, 0, 0, 0.1)) !important;
   }
 
   /* Sin !important: ya gana por especificidad a los fondos de celda de los componentes, y el tinte que

@@ -781,6 +781,9 @@ export enum Permission {
   // que existir YA; crearla después, con la llave vieja repartida, es la deuda que `[LC.6.2]`
   // documentó. Separarlos ahora es gratis; separarlos después no.
   PRESUPUESTOS_APROBAR = 'PRESUPUESTOS_APROBAR',
+  // `[PU.22]` Subir el estimado de ingresos como BORRADOR (no mueve nada hasta que Dirección lo pone vigente con APROBAR). Propia y no
+  // GESTIONAR: ésa también fija los topes de pago y mueve partidas, y Finanzas sólo entrega el archivo (decisión de Edgar, 2026-12-15).
+  PRESUPUESTOS_INGRESOS_SUBIR = 'PRESUPUESTOS_INGRESOS_SUBIR',
 
   // ── Supervisor de Movimientos (cuadre / reconciliación) — ADR-029 ─────
   RECONCILIATION_VER = 'RECONCILIATION_VER',

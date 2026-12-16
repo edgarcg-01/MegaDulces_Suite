@@ -25,6 +25,7 @@ import { BudgetAutopilotService } from './budget-autopilot.service';
 import { BudgetGenerationService } from './budget-generation.service';
 import { BudgetIncomeForecastService } from './budget-income-forecast.service';
 import { BudgetIncomeForecastController } from './budget-income-forecast.controller';
+import { IncomeForecastVersionsService } from './income-forecast-versions.service';
 
 /**
  * Fase PU — Presupuestos (ADR-066). Sistema de presupuestos: motor de egresos (PU.1, ledger de 5
@@ -42,7 +43,7 @@ import { BudgetIncomeForecastController } from './budget-income-forecast.control
   // uuid: "direccion"` → 500, y la vista Dirección de `/presupuesto` nunca abrió en prod desde
   // `[TES.21]` (medido 2026-11-20, `[PU.15]`). Lo vigila `finance-budget.rutas.spec.ts`.
   controllers: [BudgetIncomeForecastController, BudgetComparisonController, BudgetLinesController, BudgetPlanningController, BudgetCampaignsController, BudgetSalesController, BudgetExpenseController],
-  providers: [BudgetIncomeForecastService, BudgetGenerationService, BudgetAutopilotService, BudgetLinesService, BudgetComparisonService, BudgetResultService, BudgetCashflowService, BudgetPlanningService, BudgetCampaignsService, BudgetSalesPlanService, BudgetSalesComparisonService, BudgetSalesIndicatorsService, BudgetExpensePlanService, BudgetMaterializeService, SelloutRollupService, CashflowForecastSnapshotService, CashCycleService, PendingApprovalsService, PresupuestoDireccionService],
+  providers: [BudgetIncomeForecastService, IncomeForecastVersionsService, BudgetGenerationService, BudgetAutopilotService, BudgetLinesService, BudgetComparisonService, BudgetResultService, BudgetCashflowService, BudgetPlanningService, BudgetCampaignsService, BudgetSalesPlanService, BudgetSalesComparisonService, BudgetSalesIndicatorsService, BudgetExpensePlanService, BudgetMaterializeService, SelloutRollupService, CashflowForecastSnapshotService, CashCycleService, PendingApprovalsService, PresupuestoDireccionService],
   exports: [BudgetGenerationService, BudgetAutopilotService, BudgetLinesService, BudgetComparisonService, BudgetResultService, BudgetCashflowService, BudgetPlanningService, BudgetCampaignsService, BudgetSalesPlanService, BudgetSalesComparisonService, BudgetSalesIndicatorsService, BudgetExpensePlanService, BudgetMaterializeService, SelloutRollupService, CashflowForecastSnapshotService, CashCycleService, PendingApprovalsService, PresupuestoDireccionService],
 })
 export class FinanceBudgetModule {}

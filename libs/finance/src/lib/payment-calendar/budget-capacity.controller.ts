@@ -1,6 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RolesGuard, RequirePermissions, Permission } from '@megadulces/platform-core';
+import type { CapacityConfirmBody, CapacityConfirmResult } from '@megadulces/contracts';
 import { BudgetCapacityService } from './budget-capacity.service';
 
 interface AuthedRequest { user?: { username?: string; full_name?: string } }
@@ -47,8 +48,8 @@ export class BudgetCapacityController {
 
   @Post('confirm')
   @RequirePermissions(Permission.PRESUPUESTOS_GESTIONAR)
-  @ApiOperation({ summary: 'Confirma (escribe) una lista de capacidades diarias propuestas/ajustadas.' })
-  confirm(@Body() body: { items: { date: string; amount: number }[]; reason?: string }, @Req() req: AuthedRequest) {
-    return this.svc.confirmProposed(body.items, body.reason, req.user?.username || 'sistema');
+  @ApiOperation({ summary: 'Confirma (escribe) una lista de capacidades diarias propuestas/ajustadas. Con only_missing no toca los días que ya tienen tope.' })
+  confirm(@Body() body: CapacityConfirmBody, @Req() req: AuthedRequest): Promise<CapacityConfirmResult> {
+    return this.svc.confirmProposed(body.items, body.reason, req.user?.username || 'sistema', body.only_missing === true);
   }
 }

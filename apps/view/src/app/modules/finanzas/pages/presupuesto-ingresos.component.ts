@@ -3,15 +3,21 @@ import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ButtonModule } from 'primeng/button';
 import { TableModule } from 'primeng/table';
 import type { IncomeChannel, IncomeForecastCell, IncomeForecastDay, IncomeForecastResponse } from '@megadulces/contracts';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
+import { todayMx } from '../../../core/utils/mx-date';
+import { IngresosBorradorComponent } from '../components/ingresos-borrador.component';
 import { CANALES, meses, origen, porEntrar, proyectado, semanas } from './presupuesto/presupuesto-ingresos';
+import { fechaCorta } from './presupuesto/ingresos-versiones';
 
 const DIAS_SEMANA = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 const DOS_DIAS_SEG = 2 * 24 * 3600;
+/** Con «Por entrar», cuatro cifras. Los demás meses están en la tabla de abajo. */
+const MESES_EN_LA_TIRA = 3;
 
 /**
  * `[PU.13]` **Ingresos · estimado — el ingreso por día, bancos y caja general, con lo real al lado.**
@@ -23,11 +29,14 @@ const DOS_DIAS_SEG = 2 * 24 * 3600;
  * estimado en cursiva y gris, y el total de cada mes suma las dos cosas. Página propia y no una pestaña
  * de `/presupuesto` por la misma razón que Tesorería (`[TES.15]`): aquel componente es enorme y lo
  * editan varias sesiones.
+ *
+ * `[PU.22]` El estimado nuevo se sube aquí: arriba, el borrador que espera revisión (`app-ingresos-borrador`); abajo, las
+ * versiones anteriores. Como la versión vigente ya junta varios meses, la tira y las semanas arrancan en el mes en curso.
  */
 @Component({
   selector: 'app-presupuesto-ingresos',
   standalone: true,
-  imports: [CommonModule, RouterLink, TableModule, LoadStateComponent, MetricStripComponent, FreshnessPillComponent],
+  imports: [CommonModule, RouterLink, ButtonModule, TableModule, IngresosBorradorComponent, LoadStateComponent, MetricStripComponent, FreshnessPillComponent],
   template: `
     <div class="surf-page pi-page">
       <header class="surf-page-head">
@@ -41,10 +50,17 @@ const DOS_DIAS_SEG = 2 * 24 * 3600;
             </div>
           }
         </div>
-        <a class="p-button p-button-sm p-button-text" routerLink="/presupuesto">
-          <span class="pi pi-arrow-left" aria-hidden="true"></span>&nbsp;Presupuesto
-        </a>
+        <div class="pi-acc">
+          <a class="p-button p-button-sm p-button-text" routerLink="/presupuesto">
+            <span class="pi pi-arrow-left" aria-hidden="true"></span>&nbsp;Presupuesto
+          </a>
+          @if (rev.puedeSubir()) {
+            <button pButton type="button" class="p-button-sm" (click)="rev.abrirSubida()"><i class="pi pi-upload" aria-hidden="true"></i>&nbsp;Subir estimado</button>
+          }
+        </div>
       </header>
+
+      <app-ingresos-borrador #rev (vigenteCambio)="cargar()" />
 
       <app-load-state [loading]="cargando()" [error]="error()" [isEmpty]="vacio()"
                       emptyIcon="pi-calendar" emptyTitle="No hay estimado de ingresos vigente"
@@ -55,7 +71,7 @@ const DOS_DIAS_SEG = 2 * 24 * 3600;
 
           <section class="pi-sec" aria-labelledby="pi-meses">
             <h2 id="pi-meses" class="pi-h2">Por mes</h2>
-            <p class="pi-nota">«Real vs estimado» compara lo que entró contra lo que se estimó, sólo en los días que ya tienen los dos; mientras no haya ninguno queda en blanco.</p>
+            <p class="pi-nota">«Real vs estimado» compara lo que entró contra lo que se estimó, sólo en los días que ya tienen los dos; mientras no haya ninguno lleva una raya. Pesos, con impuestos.</p>
             <p-table [value]="meses()" dataKey="mes" size="small" [rowHover]="true"
                      selectionMode="single" [(selection)]="mesSel"
                      class="dt-matrix-ok surf-table surf-table--plain surf-table--frozen-first"
@@ -101,7 +117,11 @@ const DOS_DIAS_SEG = 2 * 24 * 3600;
                 vacío = fuera del periodo
               </p>
             </div>
-            <p-table [value]="semanas()" dataKey="clave" size="small" [rowHover]="true"
+            @if (anteriores(); as a) {
+              <button pButton type="button" class="p-button-sm p-button-text pi-antes" (click)="verTodas.set(!verTodas())">
+                {{ verTodas() ? 'Ocultar semanas anteriores' : 'Ver semanas anteriores (' + a + ')' }}</button>
+            }
+            <p-table [value]="semanasALaVista()" dataKey="clave" size="small" [rowHover]="true"
                      selectionMode="single" [(selection)]="semanaSel"
                      class="dt-matrix-ok surf-table surf-table--plain surf-table--sticky surf-table--frozen-first"
                      [tableStyle]="{ 'min-width': '118rem' }">
@@ -125,7 +145,7 @@ const DOS_DIAS_SEG = 2 * 24 * 3600;
               </ng-template>
               <ng-template #body let-s>
                 <tr [pSelectableRow]="s">
-                  <td pFrozenColumn class="pi-sem" [title]="s.desde + ' a ' + s.hasta">{{ s.etiqueta }}</td>
+                  <td pFrozenColumn class="pi-sem" [title]="s.desde + ' a ' + s.hasta">{{ s.etiqueta }} · {{ corta(s.desde) }}</td>
                   @for (d of s.dias; track $index) {
                     @if (d) {
                       @for (c of CANALES; track c) {
@@ -161,6 +181,26 @@ const DOS_DIAS_SEG = 2 * 24 * 3600;
           }
         }
       </app-load-state>
+
+      @if (rev.versiones().length > 1) {
+        <section class="pi-sec pi-metodo" aria-labelledby="pi-vers">
+          <h2 id="pi-vers" class="pi-h2">Versiones</h2>
+          <ul class="pi-vers">
+            @for (v of rev.versiones(); track v.id) {
+              <li>
+                <div>
+                  <p class="pi-vn">{{ v.nombre }}@if (v.status === 'active') { <span class="pi-vig">vigente</span> }</p>
+                  <p class="pi-nota">{{ fecha(v.archivo?.desde ?? v.desde) }} al {{ fecha(v.archivo?.hasta ?? v.hasta) }}: {{ dinero(v.total) }} con impuestos@if (v.total_tope !== v.total) {, parte baja {{ dinero(v.total_tope) }}}@if (v.archivo) {, «{{ v.archivo.nombre }}»}</p>
+                  @if (v.ultimo_cambio; as u) { <p class="pi-nota">{{ u.by }}, {{ rev.cuando(u.at) }}@if (u.note) {: {{ u.note }}}</p> }
+                </div>
+                @if (v.status === 'replaced' && rev.aprueba()) {
+                  <button pButton type="button" class="p-button-sm p-button-text" (click)="rev.pedir('regresar', v)">Regresar a ésta</button>
+                }
+              </li>
+            }
+          </ul>
+        </section>
+      }
     </div>
   `,
   styles: [`
@@ -168,6 +208,8 @@ const DOS_DIAS_SEG = 2 * 24 * 3600;
     .pi-page { gap: var(--sp-4); }
     .pi-fresh { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-2); }
     .pi-sec { display: flex; flex-direction: column; gap: var(--sp-2); }
+    /* Dentro de app-load-state el gap de la página no llega: la separación la pone cada sección. */
+    app-load-state .pi-sec { margin-block-start: var(--sp-5); }
     .pi-sec-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3); flex-wrap: wrap; }
     .pi-h2 { font-size: var(--fs-lg); font-weight: 700; margin: 0; color: var(--text-main); }
     .pi-grp { text-align: center; text-transform: capitalize; border-bottom: 1px solid var(--border-color); }
@@ -181,6 +223,20 @@ const DOS_DIAS_SEG = 2 * 24 * 3600;
     .pi-leyenda { font-size: var(--fs-xs); color: var(--text-muted); margin: 0; }
     .pi-nota { font-size: var(--fs-xs); color: var(--text-muted); margin: 0; }
     .pi-metodo { border-top: 1px solid var(--border-color); padding-top: var(--sp-3); }
+    .pi-acc { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+    .pi-antes { align-self: flex-start; }
+    .pi-vers { list-style: none; margin: 0; padding: 0; }
+    .pi-vers li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--border-color); overflow-wrap: anywhere; }
+    .pi-vers li:first-child { border-top: 0; }
+    .pi-vers li > div { flex: 1 1 18rem; }
+    .pi-vn { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); }
+    .pi-vig { margin-inline-start: var(--sp-2); font-size: var(--fs-xs); font-weight: 400; color: var(--text-muted); }
+    /* En celular la regla global deja fija la última columna; con encabezado de dos renglones fijaba la equivocada y tapaba
+       las demás. Aquí basta con la primera. */
+    @media (max-width: 48rem) {
+      .pi-page .dt-matrix-ok { --dt-ultima-fija: auto; --dt-ultima-sombra: none; }
+    }
+    @media (pointer: coarse) { .pi-acc a, .pi-acc button, .pi-antes, .pi-vers button { min-height: var(--tap-min); } }
   `],
 })
 export class PresupuestoIngresosComponent {
@@ -204,15 +260,26 @@ export class PresupuestoIngresosComponent {
   });
   readonly semanas = computed(() => semanas(this.data()?.dias ?? []));
   readonly meses = computed(() => meses(this.data()?.dias ?? []));
+  /** El primer día del mes en curso: de ahí arrancan la tira y las semanas. Lo anterior queda a un clic. */
+  private readonly inicioMes = `${todayMx().slice(0, 7)}-01`;
+  readonly verTodas = signal(false);
+  /** Cuántas semanas completas quedaron atrás. Si ya todo pasó no hay nada que esconder. */
+  readonly anteriores = computed(() => {
+    const s = this.semanas();
+    const n = s.filter((x) => x.hasta < this.inicioMes).length;
+    return n < s.length ? n : 0;
+  });
+  readonly semanasALaVista = computed(() => { const s = this.semanas(); const n = this.anteriores(); return this.verTodas() ? s : s.slice(n); });
   readonly kpis = computed<MetricStripItem[]>(() => {
     const d = this.data();
-    const ms = this.meses();
+    const todos = this.meses();
     if (!d) return [];
+    const deHoy = todos.filter((m) => `${m.mes}-01` >= this.inicioMes);
+    const ms = (deHoy.length ? deHoy : todos).slice(0, MESES_EN_LA_TIRA);
     const falta = porEntrar(d.dias);
     const items: MetricStripItem[] = [
       falta !== null
-        ? { label: `Por entrar al ${this.corta(d.version?.hasta ?? null)}`, value: falta, format: 'currency-short',
-            state: 'derivado', method: 'Estimado vigente, sólo en los días todavía no cargados' }
+        ? { label: `Por entrar al ${this.corta(d.version?.hasta ?? null)}`, value: falta, format: 'currency-short', sub: 'según el estimado' }
         : { label: 'Por entrar', value: '—', format: 'text', state: 'no_medido', stateNote: 'Sin estimado' },
     ];
     for (const m of ms) {
@@ -223,9 +290,7 @@ export class PresupuestoIngresosComponent {
         label: m.etiqueta.charAt(0).toUpperCase() + m.etiqueta.slice(1),
         value: m.total,
         format: 'currency-short',
-        state: tieneReal && tieneEst ? 'parcial' : tieneReal ? 'medido' : 'derivado',
-        ...(tieneReal && tieneEst ? { stateNote: 'Lo que ya entró más lo estimado para los días sin cargar' } : {}),
-        ...(!tieneReal ? { method: 'Estimado vigente' } : {}),
+        sub: tieneReal && tieneEst ? 'lo que entró más lo estimado' : tieneReal ? 'entró' : 'estimado',
       });
     }
     return items;
@@ -247,6 +312,7 @@ export class PresupuestoIngresosComponent {
       });
   }
 
+  fecha(f: string): string { return fechaCorta(f); }
   valor(c: IncomeForecastCell): number | null { return proyectado(c); }
   origenDe(c: IncomeForecastCell) { return origen(c); }
 
@@ -276,7 +342,7 @@ export class PresupuestoIngresosComponent {
     return Number(n).toLocaleString('es-MX', { maximumFractionDigits: 0 });
   }
 
-  private corta(f: string | null): string {
+  corta(f: string | null): string {
     if (!f) return '—';
     const [, m, d] = f.split('-');
     const mes = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][Number(m) - 1];
