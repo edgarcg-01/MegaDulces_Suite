@@ -1,0 +1,116 @@
+import type { ReparticionCompraDto } from '@megadulces/contracts';
+import { cj, modeloReparticionPdf, textoEnUnidad, textoSinUnidad } from './reparticion-pdf';
+
+/**
+ * `[PQ.196]` La hoja de repartición (plan §22.6). El testigo es la compra real de la maqueta, medida en prod el
+ * 2026-12-15: OC 0007678 · RQ-2026-04800, 37 cajas en Padre Hidalgo, La Piedad, 8 Esquinas y Yurécuaro.
+ */
+const base = (): ReparticionCompraDto => ({
+  estado: 'repartida', motivo: null,
+  requisicion: { id: 'r1', folio: 'RQ-2026-04800', recibe: { code: '00', nombre: 'CEDIS' } },
+  orden: { sucursal: '00', folio: '0007678', estatus_kepler: 'N' },
+  sucursales: [
+    { code: '01', nombre: 'Padre Hidalgo', recibe: false }, { code: '02', nombre: 'La Piedad', recibe: false },
+    { code: '03', nombre: '8 Esquinas', recibe: false }, { code: '04', nombre: 'Yurécuaro', recibe: false },
+  ],
+  renglones: [{
+    sku: '83206', nombre: 'PALOMITA NATURAL', cajas: 37, por_sucursal: { '01': 13, '02': 10, '03': 13, '04': 1 },
+    factor: { unidades_por_caja: 50, unidad: 'pz', fuente: 'orden' }, orden_cajas: 37, aviso: null,
+  }],
+  total: { cajas: 37, por_sucursal: { '01': 13, '02': 10, '03': 13, '04': 1 }, en_unidad: [{ unidad: 'pz', cantidad: 1850 }], sin_factor: 0 },
+  cuadre: { medido: true, cuadra: true, sin_medir: null, solo_en_orden: [], edicion: null },
+});
+const emitido = new Date(2026, 11, 15, 15, 30);
+
+describe('[PQ.196] modeloReparticionPdf', () => {
+  it('la maqueta: una columna por sucursal, con su nombre, y el total igual a la orden', () => {
+    const m = modeloReparticionPdf(base(), emitido);
+    // «Pedido», no «Llega»: si la orden de Kepler cambia, lo que llega es otra cifra (auditoría).
+    expect(m.head).toEqual(['Producto', 'Pedido', 'Padre Hidalgo', 'La Piedad', '8 Esquinas', 'Yurécuaro']);
+    expect(m.body).toEqual([['83206 · PALOMITA NATURAL', '37 cj', '13 cj', '10 cj', '13 cj', '1 cj']]);
+    // D56: las piezas van en el renglón de total, debajo de las cajas.
+    expect(m.foot).toEqual(['Total', '37 cj\n1,850 pz', '13 cj', '10 cj', '13 cj', '1 cj']);
+    // Cuando cuadra, se dice con palabras.
+    expect(m.notas).toEqual(['Cuadra con la orden de Kepler.']);
+    expect(m.orden).toBe('OC 0007678');
+    expect(m.requisicion).toBe('RQ-2026-04800');
+    expect(m.recibe).toBe('CEDIS');
+    expect(m.archivo).toBe('REPARTICION-OC-0007678-CEDIS-2026-12-15-15-30.pdf');
+    expect(m.horizontal).toBe(false);
+  });
+
+  it('D51: la hoja no lleva ningún precio, importe ni signo de pesos', () => {
+    const d = base();
+    d.cuadre = { ...d.cuadre, cuadra: false, edicion: { motivo: 'El proveedor sólo tiene 30', por: 'compras1', en: '2026-12-14T18:00:00.000Z' } };
+    d.renglones[0].aviso = 'La orden trae 30 cj y la repartición suma 37 cj.';
+    const m = modeloReparticionPdf(d, emitido);
+    const texto = JSON.stringify([m.head, m.body, m.foot, m.notas]);
+    expect(texto).not.toMatch(/\$|costo|precio|importe|IVA/i);
+    // Negativa: la misma búsqueda sí ve un precio si alguien lo agrega a una celda.
+    expect(JSON.stringify([...m.body, ['$1,234.00']])).toMatch(/\$/);
+  });
+
+  it('D52: si la orden no suma lo mismo, se imprime lo pedido y la nota lo dice por producto, con el motivo de la edición', () => {
+    const d = base();
+    d.renglones[0].aviso = 'La orden trae 30 cj y la repartición suma 37 cj.';
+    d.cuadre = { ...d.cuadre, cuadra: false, solo_en_orden: [{ sku: '999', nombre: 'OTRO' }],
+      edicion: { motivo: 'El proveedor sólo tiene 30', por: 'compras1', en: '2026-12-14T18:00:00.000Z' } };
+    const m = modeloReparticionPdf(d, emitido);
+    expect(m.body[0][1]).toBe('37 cj');
+    expect(m.notas[0]).toBe('La orden de Kepler no suma lo mismo que esta repartición. Se imprime lo que se pidió:');
+    expect(m.notas[1]).toBe('  83206 PALOMITA NATURAL: La orden trae 30 cj y la repartición suma 37 cj.');
+    expect(m.notas[2]).toBe('  999 OTRO: la orden lo trae y no está en la repartición.');
+    expect(m.notas[3]).toMatch(/^ {2}La orden se cambió el .*: El proveedor sólo tiene 30$/);
+    expect(m.notas.join(' ')).not.toContain('compras1');
+  });
+
+  it('lo que no se pudo comparar se imprime también junto al aviso de que no cuadra (auditoría)', () => {
+    const d = base();
+    d.renglones[0].aviso = 'La orden trae 30 cj y la repartición suma 37 cj.';
+    d.cuadre = { ...d.cuadre, cuadra: false, sin_medir: '1 producto no se pudo comparar: la orden no dice su caja.' };
+    expect(modeloReparticionPdf(d, emitido).notas.at(-1)).toBe('1 producto no se pudo comparar: la orden no dice su caja.');
+    const e = base();
+    e.cuadre = { ...e.cuadre, cuadra: null, sin_medir: '1 producto no se pudo comparar: la orden no dice su caja.' };
+    const n = modeloReparticionPdf(e, emitido).notas;
+    expect(n).toEqual(['1 producto no se pudo comparar: la orden no dice su caja.']);
+  });
+
+  it('lo que se queda en la sucursal que recibe se nombra, y una celda sin cajas va vacía', () => {
+    const d = base();
+    d.sucursales = [{ code: '00', nombre: 'CEDIS', recibe: true }, { code: '01', nombre: 'Padre Hidalgo', recibe: false }];
+    d.renglones[0].por_sucursal = { '00': 37 };
+    d.total.por_sucursal = { '00': 37 };
+    const m = modeloReparticionPdf(d, emitido);
+    expect(m.head.slice(2)).toEqual(['CEDIS (se queda)', 'Padre Hidalgo']);
+    expect(m.body[0].slice(2)).toEqual(['37 cj', '']);
+    expect(m.foot.slice(2)).toEqual(['37 cj', '0 cj']);
+  });
+
+  it('sin orden todavía: lo dice en la hoja', () => {
+    const d = base();
+    d.orden = null;
+    d.cuadre = { medido: false, cuadra: null, sin_medir: 'Todavía no hay orden de compra en Kepler.', solo_en_orden: [], edicion: null };
+    const m = modeloReparticionPdf(d, emitido);
+    expect(m.orden).toBe('Sin orden de compra');
+    expect(m.notas).toContain('Todavía no hay orden de compra en Kepler. No se comparó con Kepler.');
+    expect(m.archivo).toBe('REPARTICION-RQ-2026-04800-CEDIS-2026-12-15-15-30.pdf');
+  });
+
+  it('más de cuatro sucursales: hoja horizontal', () => {
+    const d = base();
+    d.sucursales = ['01', '02', '03', '04', '05'].map((c) => ({ code: c, nombre: c, recibe: false }));
+    expect(modeloReparticionPdf(d, emitido).horizontal).toBe(true);
+  });
+
+  it('D56: la cantidad en la unidad de Kepler no suma kg con pz, y dice cuántos productos quedan fuera', () => {
+    const t = { total: { cajas: 3, por_sucursal: {}, en_unidad: [{ unidad: 'pz', cantidad: 100 }, { unidad: 'kg', cantidad: 75 }], sin_factor: 1 } };
+    expect(textoEnUnidad(t)).toBe('100 pz · 75 kg');
+    expect(textoSinUnidad(t)).toBe('1 producto sin su cantidad en la unidad de Kepler');
+    expect(textoSinUnidad({ total: { ...t.total, sin_factor: 3 } })).toBe('3 productos sin su cantidad en la unidad de Kepler');
+    const d = base();
+    d.total = { ...d.total, sin_factor: 2 };
+    expect(modeloReparticionPdf(d, emitido).notas[0]).toBe('El total en la unidad de Kepler no cuenta 2 productos: Kepler no dice su unidad.');
+    expect(cj(0.4)).toBe('0.4');
+    expect(cj(1850)).toBe('1,850');
+  });
+});

@@ -35,6 +35,7 @@
     "paths": {
       "@megadulces/commercial": ["./libs/commercial/src/index.ts"],
       "@megadulces/contracts": ["./libs/contracts/src/index.ts"],
+      "@megadulces/contracts/testing/suite-contra-base-real": ["./libs/contracts/src/testing/suite-contra-base-real.ts"],
       "@megadulces/contracts/authz/authz-tree": ["./libs/contracts/src/authz/authz-tree.ts"],
       "@megadulces/contracts/authz/divergencia": ["./libs/contracts/src/authz/divergencia.ts"],
       "@megadulces/contracts/authz/scope-areas": ["./libs/contracts/src/authz/scope-areas.ts"],
@@ -48,6 +49,7 @@
       "@megadulces/contracts/personas/nombre-propio": ["./libs/contracts/src/personas/nombre-propio.ts"],
       "@megadulces/contracts/http/arqueo-cajas": ["./libs/contracts/src/http/arqueo-cajas.contract.ts"],
       "@megadulces/contracts/pos/protocolo-caja": ["./libs/contracts/src/pos/protocolo-caja.ts"],
+      "@megadulces/contracts/testing/recorte-de-fuente": ["./libs/contracts/src/testing/recorte-de-fuente.ts"],
       "@megadulces/contracts/http/codigo-de-barras": ["./libs/contracts/src/http/codigo-de-barras.contract.ts"],
       "@megadulces/contracts/http/application-cost": ["./libs/contracts/src/http/application-cost.contract.ts"],
       "@megadulces/contracts/http/supplier-delivery-notice": ["./libs/contracts/src/http/supplier-delivery-notice.contract.ts"],
@@ -60,6 +62,7 @@
       "@megadulces/contracts/finance/clabe": ["./libs/contracts/src/finance/clabe.contract.ts"],
       "@megadulces/contracts/finance/validacion-pago": ["./libs/contracts/src/finance/validacion-pago.contract.ts"],
       "@megadulces/contracts/finance/aviso-de-pago": ["./libs/contracts/src/finance/aviso-de-pago.contract.ts"],
+      "@megadulces/contracts/finance/contactos-de-cobranza": ["./libs/contracts/src/finance/contactos-de-cobranza.contract.ts"],
       "@megadulces/contracts/finance/cfdi-factura": ["./libs/contracts/src/finance/cfdi-factura.contract.ts"],
       "@megadulces/contracts/finance/norma-fiscal-cfdi": ["./libs/contracts/src/finance/norma-fiscal-cfdi.contract.ts"],
       "@megadulces/contracts/finance/momento-poliza": ["./libs/contracts/src/finance/momento-poliza.contract.ts"],

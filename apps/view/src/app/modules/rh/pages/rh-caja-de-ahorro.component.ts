@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { HttpErrorResponse } from '@angular/common/http';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { TextareaModule } from 'primeng/textarea';
 import { TableModule } from 'primeng/table';
@@ -83,7 +84,7 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [ConfirmationService, MessageService],
   imports: [
-    FormsModule, ButtonModule, TableModule, TagModule, TextareaModule, ConfirmDialogModule, ToastModule,
+    FormsModule, RouterLink, ButtonModule, TableModule, TagModule, TextareaModule, ConfirmDialogModule, ToastModule,
     LoadStateComponent, FreshnessPillComponent, MetricStripComponent, SidePeekComponent,
   ],
   template: `
@@ -169,6 +170,25 @@ import {
                     }
                   </ul>
                   <p class="ca-c-pie">Mientras esto siga así, la semana no entra al libro.</p>
+                </section>
+              }
+
+              @if (sinInscribir().length) {
+                <section class="ca-sin-inscribir">
+                  <h3>Falta inscribir · {{ sinInscribir().length }} {{ sinInscribir().length === 1 ? 'persona' : 'personas' }}</h3>
+                  <p class="ca-si-por-que">
+                    El recibo les descontó y no estaban en Socios el día del pago. Mientras no estén
+                    inscritas, la semana no entra al libro.
+                    <a routerLink="/rh/caja-de-ahorro/socios">Ir a Socios</a>
+                  </p>
+                  <ul class="ca-si-lista">
+                    @for (p of sinInscribir(); track p.employeeCode) {
+                      <li>
+                        <span class="ca-si-nombre">{{ p.nombre || p.employeeCode }}</span>
+                        <span class="ca-si-importe">{{ dinero(p.centavos) }}</span>
+                      </li>
+                    }
+                  </ul>
                 </section>
               }
 
@@ -309,6 +329,16 @@ import {
     .ca-c-quien { font-weight: var(--fw-medium); color: var(--fg-1); font-variant-numeric: tabular-nums; }
     .ca-c-motivo { color: var(--bad-fg); }
     .ca-c-pie { margin: var(--sp-3) 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
+    .ca-sin-inscribir { margin: 0 0 var(--sp-5); }
+    .ca-sin-inscribir h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--fg-2); }
+    .ca-si-por-que { margin: 0 0 var(--sp-3); font-size: var(--fs-sm); color: var(--bad-fg); }
+    .ca-si-por-que a { color: var(--action); font-weight: var(--fw-medium); white-space: nowrap; }
+    .ca-si-por-que a:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+    .ca-si-lista { margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+    .ca-si-lista li { display: flex; justify-content: space-between; gap: var(--sp-3);
+                      padding: var(--sp-1) 0; border-bottom: 1px solid var(--border-color); }
+    .ca-si-nombre { color: var(--fg-1); }
+    .ca-si-importe { color: var(--text-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .ca-tabla { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
     .ca-tabla th { text-align: left; font-weight: var(--fw-medium); color: var(--text-muted);
                    padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--border-color); }
@@ -388,6 +418,11 @@ export class RhCajaDeAhorroComponent {
     stream: ({ params }) => this.svc.semana(params as string),
   });
   readonly detalle = computed<SemanaDeAhorroHttp | null>(() => this.detalleRes.value() ?? null);
+  /**
+   * `[CAH.1.2b]` A quién le descontó el recibo sin estar inscrito. ⛔ Con alguien aquí la semana no
+   * entra: el servidor la rechaza entera. `?? []` porque una API anterior a `CAH.1.2b` no lo manda.
+   */
+  readonly sinInscribir = computed(() => this.detalle()?.sinInscribir ?? []);
   readonly errorDetalle = computed(() => {
     const e = this.detalleRes.error() as HttpErrorResponse | undefined;
     return e ? motivoHttp(e, 'cargar el detalle de la semana') : null;
@@ -473,6 +508,7 @@ export class RhCajaDeAhorroComponent {
   /** Por qué el botón está apagado, en palabras: un botón apagado sin razón es un callejón. */
   porQueNo(d: SemanaDeAhorroHttp): string {
     if (d.conflictos.length) return 'Primero hay que resolver lo que la detiene.';
+    if (d.sinInscribir?.length) return 'Primero hay que inscribirlas en Socios.';
     if (!d.asientos.length) return 'No hay nada que registrar en esta semana.';
     return 'Ya está registrada.';
   }

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { otraUnidadQueAntes, type CapturaPropia } from './conteo-anaquel';
@@ -58,7 +59,7 @@ describe('[ICR.R2d] D18 · otraUnidadQueAntes', () => {
 
 describe('[ICR.R2d] D18 · la pantalla de Contar', () => {
   const src = readFileSync(join(__dirname, 'comercial-inventory-count.component.ts'), 'utf8');
-  const submit = src.slice(src.indexOf('  async submit() {'), src.indexOf('private focusCode()'));
+  const submit = tramoDe(src, '  async submit() {', 'private focusCode()');
 
   it('⛔ submit pregunta ANTES de guardar, y «No hay» y lo ya contestado no preguntan', () => {
     const i = submit.indexOf('otraUnidadQueAntes(this.capturasPropias()');
@@ -70,7 +71,7 @@ describe('[ICR.R2d] D18 · la pantalla de Contar', () => {
   });
 
   it('⛔ la pregunta va en el diálogo modal de siempre, con sus dos respuestas de un toque', () => {
-    const d = src.slice(src.indexOf('<dialog #dobleDialog'), src.indexOf('</dialog>', src.indexOf('<dialog #dobleDialog')));
+    const d = src.slice(posicionDe(src, '<dialog #dobleDialog'), posicionDe(src, '</dialog>', posicionDe(src, '<dialog #dobleDialog')));
     expect(d).toContain('} @else if (preguntaUnidad(); as u) {');
     expect(d).toContain('(click)="anotarEnLaNueva()"');
     expect(d).toContain('(click)="anotarEnLaDeAntes()"');
@@ -79,7 +80,7 @@ describe('[ICR.R2d] D18 · la pantalla de Contar', () => {
   });
 
   it('⛔ «No, 2 piezas» anota el mismo número en la unidad de antes, sin volver a preguntar', () => {
-    const m = src.slice(src.indexOf('  anotarEnLaDeAntes() {'), src.indexOf('  /** «Era el mismo»'));
+    const m = tramoDe(src, '  anotarEnLaDeAntes() {', '  /** «Era el mismo»');
     expect(m).toContain('const u = q.previa.unit;');
     expect(m).toContain('this.tocarUnidad(u);');
     expect(m).toContain('this.unidadSinPreguntar = true;');

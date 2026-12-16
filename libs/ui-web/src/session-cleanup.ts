@@ -85,6 +85,9 @@ export const PREFIJOS_TRABAJO_SIN_ENVIAR: readonly string[] = [
   // `[MCP.10.2]` Lo que la cajera lleva contado de un pedido en Revisión. La llave va por pedido y el valor dice de quién es:
   // la pantalla no se lo muestra a otra persona.
   'mcp10:revision:',
+  // `[ICR.R4a]` Lo que la persona lleva anotado en un folio de inventario y todavía no envió (`ic-anotado:<usuario>:<folio>`).
+  // Un token vencido a media vuelta lo borraba; la llave lleva al usuario, así que otra persona no lo ve.
+  'ic-anotado:',
 ];
 
 export interface RastroLimpiado {

@@ -9,6 +9,16 @@
 ---
 
 ## [Unreleased]
+### Fixed — Compras › Seguimiento y Requisiciones: la hoja de repartición avisa antes de repartir (PQ.196.1 · 2026-12-15 · en código, sin soltar)
+- Recién cambiadas las cantidades de una orden desde la Suite, ya no dice «Cuadra con la orden de Kepler» con la cantidad de antes: dice que Kepler aún muestra la anterior y deja volver a leer.
+- Si la orden de Kepler no suma lo mismo, el aviso va en un recuadro arriba de la tabla. El detalle por producto sigue al final.
+- Al sacar la hoja desde la orden se vuelve a leer: imprime lo de ese momento, no lo que el panel traía abierto.
+- En hoja vertical, la hora de la consulta ya no se encima con el número de página. Es el pie compartido de los PDF de Compras, Almacén, Comercial y Logística: sólo cambia donde no cabía.
+### Changed — Finanzas › Cortes / Sucursales: «Sin depósito» ahora dice «Sin capturar en Kepler» (CSU.49 R1 · 2026-12-15 · en código, sin soltar)
+- La pantalla decía «Sin depósito · N días» cuando lo que faltaba era capturar el cobro en Kepler: tres cuartas partes de ese dinero ya estaban en el banco. Ahora dice **«Sin capturar en Kepler · N días hábiles»** y **«Falta capturar $X»**; en Facturas de contado, «Falta captura en Kepler».
+- La alerta sale después de **5 días hábiles**, igual que en Bancos (antes, 3 días corridos): marca menos cortes, y los que marca sí están atrasados.
+- Internal: el plazo vive en `@megadulces/contracts` (`PLAZO_DE_CAPTURA`, `diasHabiles`) y lo leen Bancos y Cortes. `plazo_cobro_dias` conserva su nombre y ahora son días hábiles. Sin migración ni permiso nuevo.
+
 ### Added — Finanzas › Cortes y arqueos › Factura global: qué día falta timbrar y si Kepler tomó lo que debía (CSU.GL.1 · 2026-12-15 · en código, sin soltar)
 - Pestaña nueva, sólo lectura: por sucursal y día de venta, cuántos tickets de contado deben entrar en la global, cuáles esperan su corte y cuáles ya tienen factura, con su total con impuestos. La global se sigue haciendo en Kepler: aquí no hay botón de timbrar.
 - En las ya timbradas dice qué llevan de más (tickets facturados dos veces), de menos, y si la factura no suma lo que llevan sus tickets. Cada cifra abre sus tickets con su motivo, su factura y su devolución.

@@ -9,6 +9,7 @@
  */
 import knexFactory, { type Knex } from 'knex';
 import { declararCaducidad, retirarCaducidad, saldoDeLotes } from './lotes-declarados';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -16,9 +17,7 @@ const M = '00000000-0000-0000-0000-00000000d01c';
 const SUC = '90';
 const FECHA = '2027-01-15';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[CANON.7.4c] NO MEDIDO: sin TP_IT_DB la prueba de declarar caducidades no corre.');
+const suite = baseRealDisponible('la prueba de declarar caducidades no corre', '[CANON.7.4c]').medir ? describe : describe.skip;
 
 /** El código HTTP de la excepción de Nest de lo que falló dentro de un SAVEPOINT; 200 si NO falló. */
 async function status(trx: Knex.Transaction, fn: (sp: Knex.Transaction) => Promise<unknown>): Promise<number | string> {

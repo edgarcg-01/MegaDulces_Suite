@@ -3502,7 +3502,7 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
         heading: 'Qué revisar',
         entries: [
           { term: 'Sin cuadrar', def: 'El corte no coincide con lo esperado, o el cajero (si no contó, el desglose de Kepler) se separa de lo esperado por 50 pesos o más. Debajo de 50 pesos es redondeo y se pinta en gris.' },
-          { term: 'En plazo', def: 'Un corte que todavía no se cobra y tiene 3 días o menos. Es lo normal: en octubre, 8 de cada 10 cortes se cobraron en 3 días. Pasado ese plazo dice «por cobrar» y el saldo va en rojo.' },
+          { term: 'En plazo', def: 'Un corte cuyo depósito todavía no se captura en Kepler y tiene 5 días hábiles o menos, de lunes a viernes; es el mismo plazo de Bancos. Pasado ese plazo dice «sin capturar» y el saldo va en rojo.' },
           { term: 'Sin ligar', def: 'El cajero contó algo en esa caja ese día, pero su captura apunta a otro turno, o no había turno a esa hora. No se usa para el corte; se lista abajo, en «Contado fuera de un corte».' },
           { term: 'Contado fuera de un corte', def: 'Conteos de efectivo que no quedaron en ningún corte: constancias sin caja (fondo, depósito al banco, la venta del día anterior) y retiros o cierres sin turno. No suman ni restan a los cortes.' },
         ],
@@ -3514,7 +3514,8 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
           { term: 'Llegó', def: 'El depósito que Kepler aplicó al corte está en el estado de cuenta de su banco (lo casó la conciliación de Bancos) o tiene su entrada en Caja General. El testigo es el renglón del banco, no la cuenta que escribió Kepler.' },
           { term: 'Por saber', def: 'El depósito está en una cuenta cuyo estado de cuenta Bancos todavía no tiene completo para esa fecha: no lo tiene, o lo tiene sólo hasta ese mismo día (el último día del estado de cuenta suele venir incompleto). No es «no llegó»: se sabrá cuando Bancos cargue los días siguientes. La pantalla dice la cuenta y hasta qué día llega su estado de cuenta.' },
           { term: 'Sin conciliar', def: 'Bancos ya tiene el estado de cuenta de días después del depósito y la conciliación no lo casó, o es un depósito a caja sin su entrada en Caja General. Falta el testigo, no necesariamente el dinero: se revisa y se liga en Bancos.' },
-          { term: 'Sin depósito', def: 'Kepler todavía no le aplicó ningún depósito al corte. Dice cuántos días tiene; pasado el plazo de cobro se marca en ámbar.' },
+          { term: 'Sin capturar en Kepler', def: 'Kepler todavía no le aplicó ningún depósito al corte. No quiere decir que falte el dinero: lo más común es que ya esté en el banco y falte que la tienda lo capture. Dice cuántos días hábiles tiene el corte; pasado el plazo se marca en ámbar.' },
+          { term: 'Falta capturar', def: 'Kepler ya le aplicó una parte al corte y falta el resto. El monto es lo que falta aplicar en Kepler.' },
           { term: 'Venta sin forma de pago', def: 'El corte pasa lo que la caja registró cobrado, y es igual a los tickets del turno menos sus devoluciones: hubo tickets que se cerraron sin decir cómo se pagaron. Antes se veía como «Corte distinto». Cuenta dentro de «Sin cuadrar».' },
           { term: 'Mostrar', def: 'Lo que ve la lista. Cada opción lleva su número, el mismo que la cifra de arriba que la abre: tocar una cifra o un número de la frase es lo mismo que elegirlo aquí.' },
         ],
@@ -3538,7 +3539,7 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       {
         heading: '¿Llegó su dinero?',
         entries: [
-          { term: 'El estado es el de su corte', def: 'Kepler liga el depósito al corte, no al ticket ni a la factura. Por eso cada factura dice lo que pasó con el dinero de su corte: llegó, por saber, falta depositar, sin conciliar o sin depósito (mismas palabras que en Cortes / Sucursales).' },
+          { term: 'El estado es el de su corte', def: 'Kepler liga el depósito al corte, no al ticket ni a la factura. Por eso cada factura dice lo que pasó con el dinero de su corte: llegó, por saber, falta capturar, sin conciliar o sin capturar en Kepler (mismas palabras que en Cortes / Sucursales).' },
           { term: 'A dónde', def: 'La cuenta a la que Kepler aplicó los depósitos del corte. Si el corte se depositó en varias cuentas, dice cuántas: no se puede saber en cuál quedó una factura, y la pantalla no lo adivina.' },
           { term: 'Sin corte', def: 'La factura no tiene corte en este periodo: su ticket es de otro mes (su corte se ve en ese mes), de antes del 1-oct-2026 (no existía el corte de caja en Kepler), no hay corte de su turno, o dos cortes casan con su turno.' },
           { term: 'Rastro', def: 'Los cinco pasos de una factura hasta el banco: la factura y sus notas, el ticket de donde salió, el corte de su turno, los depósitos que Kepler aplicó a ese corte y dónde está cada uno (el renglón del estado de cuenta o la entrada de Caja General).' },
@@ -3755,6 +3756,43 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
         entries: [
           { term: 'Ver el teórico de un producto', def: 'Lo que Kepler dice que hay de ese producto. Queda registrado quién lo vio, y esa persona ya no puede hacer su tercer conteo: lo hará otro supervisor.' },
           { term: 'El motor no está al día', def: 'El sistema todavía no termina de repartir lo capturado. Lo que el panel muestra puede estar incompleto; se actualiza solo cada minuto.' },
+        ],
+      },
+    ],
+  },
+  // `[NE.3.4]` R2 El costo de nomina por sucursal y area. Lo leen Direccion y RH: palabra llana. Cada
+  // definicion esta anclada a la cuenta real (`costoDeNomina` en libs/hr y `costo-nomina-formato`).
+  'rh-costo-nomina': {
+    title: 'Costo de nómina — cómo leer el tablero',
+    intro: 'Cuánto cuesta la nómina desde 2026, por mes, sucursal y área. Cada importe se abre a las personas que lo forman, y cada persona a sus semanas de pago.',
+    groups: [
+      {
+        heading: 'Las cifras',
+        entries: [
+          { term: 'Costo', def: 'Percepciones más cuotas patronales. La nómina no lleva IVA. Es lo que le cuesta a la empresa, no el neto que recibe la persona.' },
+          { term: 'Percepciones', def: 'Lo que NomiPAQ registra como percepción de la persona, antes de deducciones. El ISR y el IMSS del trabajador salen de ahí: no se suman aparte.' },
+          { term: 'Cuotas patronales', def: 'Lo que la empresa paga encima del sueldo por cada persona, como las cuotas del IMSS a cargo de la empresa.' },
+          { term: 'Mes', def: 'Por la fecha de pago. La nómina se paga por semana, así que un mes con cinco viernes de pago cuesta más que uno con cuatro.' },
+          { term: 'Al día de corte', def: 'El último mes puede ir a medias: «al 11» bajo el mes dice que hay nómina hasta el día 11, y no se compara como un mes completo.' },
+          { term: 'Personas', def: 'Se cuentan dentro de cada celda (un mes, una sucursal y un área). No se suman entre celdas: la misma persona aparece en varios meses.' },
+        ],
+      },
+      {
+        heading: 'De dónde sale la sucursal y el área',
+        entries: [
+          { term: 'Departamento del recibo', def: 'Cada semana, la persona cuenta en el departamento de su recibo timbrado de esa semana. Si cambió de departamento, cada semana va a donde estaba.' },
+          { term: 'Departamento de hoy', def: 'Si esa semana no hubo recibo timbrado, se usa el departamento que la persona tiene hoy.' },
+          { term: 'Asignación propuesta', def: 'RH lleva qué sucursal y qué área corresponde a cada departamento. Mientras RH no la confirme, es una propuesta y las cifras pueden moverse.' },
+          { term: 'Sin área', def: 'Departamentos que sólo dicen la sucursal: esperan que RH diga a qué área van. No es cero: es dinero que todavía no tiene área.' },
+          { term: 'Sin sucursal', def: 'Departamentos que dicen el área pero no la sucursal.' },
+          { term: 'Sin asignar', def: 'Departamentos que no tienen sucursal ni área en la fecha del pago. Se muestran aparte y también cuentan en «Sin área» y «Sin sucursal».' },
+        ],
+      },
+      {
+        heading: 'Fuera del costo',
+        entries: [
+          { term: 'Subtotal', def: 'Un concepto que es la suma de otros, como «I.M.S.S. empresa». Sumarlo contaría dos veces el IMSS, por eso queda fuera.' },
+          { term: 'Sin clasificar', def: 'Una cuota de la empresa que RH no ha dicho si es costo. Mientras no se clasifique, el costo está incompleto y la pantalla lo avisa arriba.' },
         ],
       },
     ],

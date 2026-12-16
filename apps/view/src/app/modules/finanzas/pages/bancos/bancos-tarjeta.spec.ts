@@ -1,8 +1,9 @@
 import type { CompraTarjetaConEscrituraDto, ComprasTarjetaDto, EscrituraCompraDto, FacturaRecibidaDto, ParteRepartoDto } from '@megadulces/contracts';
 import {
   BLOQUEO_ACREEDOR, QUIEN_AUTOMATICO, alCambiarSucursal, cifras, cuerpo, deFinanzas, eleccionCambio, eleccionInicial, enCamino, escritas,
-  distintivoDeReparto, estadoDeCuentaHasta, facturaEnUnaLinea, faltantes, filtrarPendientes, lineaDeConfiguracion, mismoReparto, motivoDeConfirmacion,
-  motivoEnPalabras, ofrecerSinFactura, opcionesDe, opcionesSinRepetir, pendientes, deDondeSaleLaPropuesta, encabezadoDeOpciones, eleccionTrasRecargar, sucursalDeLaPropuesta, propuestaVisible, porQueNoSolaEnPalabras, rangoDeLaBandeja, repartoEnUnaLinea, seEscribiraSolaConLaFactura, soloFaltaLaFactura, textoDelConcepto,
+  distintivoDeReparto, estadoDeCuentaHasta, facturaEnUnaLinea, facturaFaltante, facturasPosibles, facturaUnica, faltantes, filtrarPendientes, folioDeFactura,
+  lineaDeConfiguracion, mismoReparto, motivoDeConfirmacion,
+  motivoEnPalabras, ofrecerSinFactura, opcionesDe, opcionesSinRepetir, pendientes, deDondeSaleLaPropuesta, encabezadoDeOpciones, eleccionTrasRecargar, sucursalDeLaPropuesta, propuestaVisible, porQueFinanzas, porQueNoSolaEnPalabras, textoDeBusqueda, facturaEnLaCelda, rangoDeLaBandeja, repartoEnUnaLinea, seEscribiraSolaConLaFactura, soloFaltaLaFactura, textoDelConcepto, yaCapturadas,
 } from './bancos-tarjeta';
 
 // Datos inventados: el repo es público.
@@ -19,6 +20,8 @@ const compra = (o: Partial<CompraTarjetaConEscrituraDto> = {}, p: Partial<NonNul
   const c = { id, cuenta: '9412', fechaBanco: fecha, fechaCompra: fecha, fechaDe: 'concepto' as const, importe, rfc: 'GDC010101AB1', tarjeta: '1234', comercio: 'GASOLINERA DE PRUEBA' };
   return {
     id, cuenta: '9412', banco: 'BANBAJIO', fecha_banco: fecha, importe, estado: 'por_confirmar', motivo: null, kepler_pago: null, compra: c,
+    // Como el servidor: la factura va en la FILA, se proponga o no la compra (`propuesta.factura` es la misma).
+    factura: p.factura ?? { estado: 'una', factura: F1 },
     propuesta: {
       compra: c, sucursal: { valor: '00', evidencia: 5, de: 5 }, acreedor: { valor: 'G0042', evidencia: 5, de: 5 },
       factura: { estado: 'una', factura: F1 }, reparto: { partes: [parte(importe)], de: { sucursal: '00', folio: '0000001', fecha: '2026-11-01' }, base: 'tarjeta_y_comercio', evidencia: 3, de_total: 3 },
@@ -160,13 +163,97 @@ describe('[CB.113] lo resuelto, a un clic', () => {
     expect(String(c[0].sub)).toMatch(/con impuestos/);
     // el lector de pantalla oye el conteo, no sólo el rótulo
     expect(c[0].drillLabel).toMatch(/\b1\b/);
-    // el universo cuadra: lo que Finanzas ya capturó en Kepler se dice
-    expect(c[2]).toMatchObject({ label: 'Por capturar en Finanzas', sub: 'ya capturó 1 en Kepler' });
+    // el universo cuadra: lo que Finanzas ya capturó en Kepler está DENTRO de la lista, y el rótulo lo dice
+    expect(c[2]).toMatchObject({ label: 'Las captura Finanzas', value: 1, sub: '1 ya capturada, 0 por capturar' });
     expect(cifras(datos([]))[0]).toMatchObject({ value: 0, sub: 'nada pendiente' });
   });
   it('hasta qué día trae el estado de cuenta: el cargo más reciente', () => {
     expect(estadoDeCuentaHasta(datos([compra({ fecha_banco: '2026-11-03' }), compra({ fecha_banco: '2026-12-02' })]))).toBe('2026-12-02');
     expect(estadoDeCuentaHasta(datos([]))).toBeNull();
+  });
+});
+
+describe('[CB.113] la compra que Kepler ya tiene se VE, y con la factura que la Suite le encontró', () => {
+  const yaEnKepler = compra({
+    id: 'ya', estado: 'ya_en_kepler', fecha_banco: '2026-12-15', propuesta: null, motivo: 'Kepler ya tiene el pago X-D-26 0001706…',
+    kepler_pago: { sucursal: '08', doc: 'X-D-26 0001706' }, factura: { estado: 'una', factura: F1 },
+  });
+
+  it('⛔ CONTROL: cae en la lista de Finanzas con su factura. Antes no caía en NINGUNA de las tres y la factura ni siquiera llegaba a la pantalla (medido el 2026-12-15: 543 compras de 626 así, 406 con factura escondida)', () => {
+    const d = datos([yaEnKepler]);
+    expect(pendientes(d)).toEqual([]);
+    expect(escritas(d)).toEqual([]);
+    expect(deFinanzas(d).map((c) => c.id)).toEqual(['ya']);
+    expect(porQueFinanzas(yaEnKepler)).toBe('Ya la capturó Finanzas: X-D-26 0001706');
+    expect(facturaUnica(yaEnKepler)).toEqual(F1);
+    expect(folioDeFactura(facturaUnica(yaEnKepler))).toBe('B1');
+    expect(facturaFaltante(yaEnKepler)).toBe('');
+  });
+
+  it('PRUEBA NEGATIVA: la que escribió la SUITE no entra a la lista de Finanzas — sigue en «escritas», y no se cuenta dos veces', () => {
+    const d = datos([compra({ id: 'suite', estado: 'ya_en_kepler', escritura: escritura() })]);
+    expect(deFinanzas(d)).toEqual([]);
+    expect(escritas(d).map((x) => x.compra.id)).toEqual(['suite']);
+    expect(yaCapturadas(d)).toBe(0);
+  });
+
+  it('⛔ con ninguna o con varias NO se afirma cuál es su factura: se muestran y se dice por qué', () => {
+    const sin = compra({ id: 'sin', estado: 'ya_en_kepler', propuesta: null, factura: { estado: 'ninguna' } });
+    expect(facturaUnica(sin)).toBeNull();
+    expect(folioDeFactura(facturaUnica(sin))).toBe('—');
+    expect(facturaFaltante(sin)).toBe('La factura no ha llegado.');
+    const varias = compra({ id: 'v', estado: 'ya_en_kepler', propuesta: null, factura: { estado: 'varias', candidatas: [F1, F2] } });
+    expect(facturaUnica(varias)).toBeNull();
+    expect(facturasPosibles(varias)).toEqual([F1, F2]);
+    expect(facturaFaltante(varias)).toBe('2 facturas calzan con esta compra: no se puede decir cuál es.');
+    // Una sola candidata «varias» es la factura que también calza con otra compra: se dice así, no «hay 1 facturas».
+    const compartida = compra({ id: 'c', estado: 'ya_en_kepler', propuesta: null, factura: { estado: 'varias', candidatas: [F1] } });
+    expect(facturaFaltante(compartida)).toMatch(/también calza con otra compra/);
+  });
+
+  it('la que no se deja leer sigue sin factura (no tiene RFC con qué casarla) y sigue en la lista de Finanzas', () => {
+    const d = compra({ id: 'det', estado: 'detenida', propuesta: null, compra: null, factura: { estado: 'ninguna' }, motivo: 'sin RFC en el concepto' });
+    expect(facturaUnica(d)).toBeNull();
+    expect(deFinanzas(datos([d])).map((c) => c.id)).toEqual(['det']);
+  });
+
+  it('se busca por el folio de la factura, y el campo no promete la sucursal, que esta lista no busca', () => {
+    const d = datos([yaEnKepler, compra({ id: 'otra', estado: 'fuera_del_frente', propuesta: null, factura: { estado: 'ninguna' } })]);
+    expect(deFinanzas(d, 'B1').map((c) => c.id)).toEqual(['ya']);
+    expect(deFinanzas(d, 'Padre Hidalgo')).toEqual([]);
+    expect(textoDeBusqueda('finanzas')).toBe('Comercio, importe o folio de la factura');
+    expect(textoDeBusqueda('finanzas')).not.toMatch(/sucursal/);
+    expect(textoDeBusqueda('pendientes')).toMatch(/sucursal/);
+  });
+
+  it('⛔⛔ NINGUNA compra sale en DOS listas: la que Kepler ya tiene y la Suite dejó a medias espera a una persona, y NO se repite en Finanzas', () => {
+    // El motor crea este caso solo: pone «en_duda» justo cuando Kepler ya tiene la compra y hay gasto sin pago.
+    for (const e of ['en_duda', 'rechazado', 'reintento', 'declarado'] as const) {
+      const c = compra({ id: `am-${e}`, estado: 'ya_en_kepler', kepler_pago: { sucursal: '08', doc: 'X-D-26 0001706' },
+        escritura: escritura({ estado: e, gasto: '0000002', pagos: [] }) });
+      const d = datos([c]);
+      const listas = [pendientes(d).length, escritas(d).length, deFinanzas(d).length];
+      expect([e, listas]).toEqual([e, [1, 0, 0]]);
+      expect(porQueFinanzas(c)).toBeNull();
+      // y el subtítulo de la tira no la cuenta como «ya capturada», porque la lista no la muestra
+      expect(yaCapturadas(d)).toBe(0);
+      expect(cifras(d)[2]).toMatchObject({ value: 0, sub: '0 ya capturadas, 0 por capturar' });
+    }
+  });
+
+  it('CONTROL de lo anterior: la MISMA compra, pero sin que la Suite alcanzara a escribir nada, sí va a Finanzas (y a una sola lista)', () => {
+    const c = compra({ id: 'nada-escrito', estado: 'ya_en_kepler', kepler_pago: { sucursal: '08', doc: 'X-D-26 0001706' },
+      escritura: escritura({ estado: 'declarado', solicitud: null, gasto: null, pagos: [] }) });
+    const d = datos([c]);
+    expect([pendientes(d).length, escritas(d).length, deFinanzas(d).length]).toEqual([0, 0, 1]);
+    expect(yaCapturadas(d)).toBe(1);
+  });
+
+  it('⛔ la celda «Factura» no dice «—» cuando sí hay facturas: «—» significa que no hay (regla 19)', () => {
+    expect(facturaEnLaCelda(yaEnKepler)).toBe('B1');
+    expect(facturaEnLaCelda(compra({ estado: 'ya_en_kepler', propuesta: null, factura: { estado: 'ninguna' } }))).toBe('—');
+    expect(facturaEnLaCelda(compra({ estado: 'ya_en_kepler', propuesta: null, factura: { estado: 'varias', candidatas: [F1, F2] } }))).toBe('2 posibles');
+    expect(facturaEnLaCelda(compra({ estado: 'ya_en_kepler', propuesta: null, factura: { estado: 'varias', candidatas: [F1] } }))).toBe('compartida');
   });
 });
 

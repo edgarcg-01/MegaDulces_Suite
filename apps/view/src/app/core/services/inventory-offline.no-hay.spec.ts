@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { posicionDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { HttpClient } from '@angular/common/http';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -61,7 +62,7 @@ describe('[ICR.R2d] la cola sin conexión lleva «No hay» marcado', () => {
 
 describe('[ICR.R2d] Contar conecta «No hay» (fuente)', () => {
   const fuente = readFileSync(join(__dirname, '../../modules/comercial/pages/comercial-inventory-count.component.ts'), 'utf8');
-  const submit = fuente.slice(fuente.indexOf('  async submit() {'), fuente.indexOf('  async submit() {') + 9000);
+  const submit = fuente.slice(posicionDe(fuente, '  async submit() {'), posicionDe(fuente, '  async submit() {') + 9000);
 
   it('el botón de la pieza llama a anotarNoHay, que no corre con «Corregir» ni a media mixta', () => {
     expect(fuente).toContain('(noHay)="anotarNoHay()"');

@@ -23,6 +23,7 @@ import knexFactory, { type Knex } from 'knex';
 import { InventoryCountService, type OpenCountDto, type SubmitCountDto } from './inventory-count.service';
 import { asegurarVistasDelCorte } from './libro-del-corte.arnes-it';
 import { CAUSAS_DE_DIFERENCIA, CAUSAS_RAIZ, TABLA_ACTA_DE_COBERTURA, type LecturaDelActa } from './cuadre-a-cero';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -35,9 +36,7 @@ async function migUp(rel: string, k: Knex): Promise<void> {
   await m.up(k);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.Z1] NO MEDIDO: sin TP_IT_DB el cierre del inventario total no se ejerce contra base real.');
+const suite = baseRealDisponible('el cierre del inventario total no se ejerce contra base real', '[ICR.Z1]').medir ? describe : describe.skip;
 
 interface ProdDef { key: string; erp?: number | null; ubicado?: boolean }
 interface Esc { wh: string; kc: string; p: Record<string, string>; sku: Record<string, string> }

@@ -1,0 +1,87 @@
+import { leerKilos, validarLiga, validarRecibido, TOPE_DE_ESCANEO, type RegistrarRecibidoRequest } from './recepcion-por-oc.contract';
+
+// `[PQ.112.13]` Las reglas del conteo en el andén. Los valores esperados salen de la regla firmada (DR12) y de la
+// cuenta a mano, no de correr el código.
+
+const LLAVE = '1b4e28ba-2fa1-41d2-883f-0016d3cca427';
+const cajas = (n: number) => Array.from({ length: n }, (_, i) => ({ consecutivo: i + 1, caducidad: '2027-08-31' }));
+const pedido = (o: Partial<RegistrarRecibidoRequest> = {}): Partial<RegistrarRecibidoRequest> => ({
+  request_key: LLAVE, sucursal: '00', sku: 'C70106', codigo_escaneado: '7501234567890', conteo: 'escaneado', cajas: cajas(3), ...o,
+});
+
+describe('leerKilos', () => {
+  it('⭐ 12.5 son doce kilos y medio, no 125 (el defecto del Andén de antes)', () => {
+    expect(leerKilos('12.5')).toEqual({ ok: true, kilos: 12.5 });
+  });
+  it('acepta la coma decimal de uno o dos dígitos y los separadores de miles con punto decimal', () => {
+    expect(leerKilos('12,5')).toEqual({ ok: true, kilos: 12.5 });
+    expect(leerKilos('12,75')).toEqual({ ok: true, kilos: 12.75 });
+    expect(leerKilos('1,250.5')).toEqual({ ok: true, kilos: 1250.5 });
+    expect(leerKilos(' 25 kg ')).toEqual({ ok: true, kilos: 25 });
+    expect(leerKilos(7.25)).toEqual({ ok: true, kilos: 7.25 });
+  });
+  it('⛔ 1,250 es ambiguo (mil doscientos cincuenta o uno punto veinticinco): no se adivina', () => {
+    const r = leerKilos('1,250');
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.motivo).toContain('1250');
+  });
+  it('⛔ vacío, cero, negativo y letras no son kilos', () => {
+    expect(leerKilos('').ok).toBe(false);
+    expect(leerKilos('0').ok).toBe(false);
+    expect(leerKilos('0.0001').ok).toBe(false);
+    expect(leerKilos(-3).ok).toBe(false);
+    expect(leerKilos('doce').ok).toBe(false);
+  });
+  it('redondea a 3 decimales, como la columna', () => {
+    expect(leerKilos('2.34567')).toEqual({ ok: true, kilos: 2.346 });
+  });
+});
+
+describe('validarRecibido — DR12: hasta 10 cajas se escanea cada una', () => {
+  it(`CONTROL: ${TOPE_DE_ESCANEO} cajas escaneadas pasan`, () => {
+    expect(validarRecibido(pedido({ conteo: 'escaneado', cajas: cajas(10) }))).toBeNull();
+  });
+  it('⛔ 10 cajas tecleadas no: se escanean', () => {
+    expect(validarRecibido(pedido({ conteo: 'tecleado', cajas: cajas(10) }))).toBe('Con 10 cajas o menos se escanea cada una.');
+  });
+  it('CONTROL: 11 cajas sí se pueden teclear', () => {
+    expect(validarRecibido(pedido({ conteo: 'tecleado', cajas: cajas(11) }))).toBeNull();
+  });
+  it('CONTROL: escanear 11 o más también se vale', () => {
+    expect(validarRecibido(pedido({ conteo: 'escaneado', cajas: cajas(12) }))).toBeNull();
+  });
+});
+
+describe('validarRecibido — lo demás', () => {
+  it('⛔ sin nada recibido no se registra; con sólo kilos o sólo sueltas sí', () => {
+    expect(validarRecibido(pedido({ cajas: [] }))).toMatch(/No hay nada recibido/);
+    expect(validarRecibido(pedido({ cajas: [], kilos: 12.5 }))).toBeNull();
+    expect(validarRecibido(pedido({ cajas: [], sueltas: 6 }))).toBeNull();
+  });
+  it('⛔ kilos ambiguos o en cero se rechazan con el motivo de leerKilos', () => {
+    expect(validarRecibido(pedido({ kilos: 0 }))).toMatch(/Escribe los kilos|más de cero/);
+  });
+  it('⛔ sueltas negativas, caja repetida, caducidad que no es fecha, llave que no es uuid', () => {
+    expect(validarRecibido(pedido({ sueltas: -1 }))).toMatch(/negativas/);
+    expect(validarRecibido(pedido({ cajas: [{ consecutivo: 1, caducidad: null }, { consecutivo: 1, caducidad: null }] }))).toBe('La caja 1 viene dos veces.');
+    expect(validarRecibido(pedido({ cajas: [{ consecutivo: 1, caducidad: 'ago-27' }] }))).toMatch(/no es una fecha/);
+    expect(validarRecibido(pedido({ request_key: 'abc' }))).toBe('Falta la llave del envío.');
+  });
+  it('CONTROL: una caja sin caducidad (producto que no caduca) pasa', () => {
+    expect(validarRecibido(pedido({ cajas: [{ consecutivo: 1, caducidad: null }] }))).toBeNull();
+  });
+  it('⛔ sucursal por nombre o sin conteo no pasan', () => {
+    expect(validarRecibido(pedido({ sucursal: 'CEDIS' }))).toMatch(/dos dígitos/);
+    expect(validarRecibido(pedido({ conteo: undefined }))).toMatch(/cómo se contaron/);
+  });
+});
+
+describe('validarLiga — DR20', () => {
+  it('CONTROL: un código y un producto pasan', () => {
+    expect(validarLiga({ sucursal: '00', codigo: '17501234567897', sku: 'C70106' })).toBeNull();
+  });
+  it('⛔ sin producto o con un código con espacios no', () => {
+    expect(validarLiga({ sucursal: '00', codigo: '17501234567897', sku: '' })).toMatch(/Escoge el producto/);
+    expect(validarLiga({ sucursal: '00', codigo: '750 123', sku: 'C70106' })).toMatch(/no es válido/);
+  });
+});

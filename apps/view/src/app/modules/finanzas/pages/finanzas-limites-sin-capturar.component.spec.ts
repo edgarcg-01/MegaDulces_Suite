@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { coincideMultiToken } from '../../../shared/util';
 import { warehouseName } from '@megadulces/contracts';
@@ -86,7 +87,7 @@ describe('[GP.A.3.e] reglas de la casa', () => {
 
   it('no hay emojis en lo que se PINTA (los del comentario no cuentan)', () => {
     // Se mira solo el template: la compuerta del repo prohibe emojis en la UI, no en el codigo.
-    const tpl = FUENTE.slice(FUENTE.indexOf('template: `'), FUENTE.indexOf('styles: [`'));
+    const tpl = tramoDe(FUENTE, 'template: `', 'styles: [`');
     expect(tpl.length).toBeGreaterThan(200); // control: si el recorte fallara, la asercion seria vacua
     expect(/[🌀-🫿☀-➿]/u.test(tpl)).toBe(false);
   });

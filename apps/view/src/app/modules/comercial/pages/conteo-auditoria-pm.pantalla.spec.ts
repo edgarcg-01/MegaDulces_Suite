@@ -5,6 +5,7 @@
  * `conteo-niveles.pantalla.spec`). Cada afirmación tiene su NEGATIVA: se rompe la fuente y truena.
  */
 import { readFileSync } from 'node:fs';
+import { posicionDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loContasteEnElPrimero, textoNoSeAnoto, type CapturaPropiaMin } from './conteo-no-anotado';
@@ -19,7 +20,7 @@ const plantillaDe = (f: string): string => {
 };
 const estilosDe = (f: string): string => {
   const desde = f.indexOf('  styles: [');
-  return (desde >= 0 ? f.slice(desde, f.indexOf('})', desde)) : '').replace(/\/\*[\s\S]*?\*\//g, '');
+  return (desde >= 0 ? f.slice(desde, posicionDe(f, '})', desde)) : '').replace(/\/\*[\s\S]*?\*\//g, '');
 };
 const tramo = (f: string, desde: string, hasta: string): string => {
   const i = f.indexOf(desde);

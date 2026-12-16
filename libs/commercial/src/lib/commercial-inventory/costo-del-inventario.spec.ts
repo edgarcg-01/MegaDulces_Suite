@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { posicionDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { joinCostoConfiable, VISTA_COSTO_DEL_INVENTARIO } from './costo-del-inventario';
 
@@ -26,7 +27,7 @@ describe('[ICR.Z0.5] el costo confiable del inventario', () => {
     }
     const servicio = readFileSync(join(__dirname, 'inventory-count.service.ts'), 'utf8');
     const i = servicio.indexOf('private async calcularAjusteDelFolio(');
-    const cuerpo = servicio.slice(i, servicio.indexOf('\n  private async ', i + 10));
+    const cuerpo = servicio.slice(i, posicionDe(servicio, '\n  private async ', i + 10));
     expect(cuerpo).toContain('costosDelInventario(');
     expect(cuerpo).not.toContain("trx('analytics.v_erp_unit_cost')");
   });

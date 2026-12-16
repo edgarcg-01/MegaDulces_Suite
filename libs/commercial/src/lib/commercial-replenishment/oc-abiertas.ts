@@ -64,6 +64,14 @@ export {
 export type { ClaseOc, EstadoCadena } from '@megadulces/contracts';
 
 
+/**
+ * **La regla de «OC abierta»**, sobre `analytics.erp_purchase_orders` (sin alias): de los últimos 120 días, sin la
+ * cadena cerrada (vale X-A-37 con su orden de entrada X-A-40) y no cancelada en Kepler (`[PQ.29]`: c43 = 'C', monto en
+ * $0; F/R con vale vivo sí esperan su entrada). Una sola pieza (ley 9): la usan la bandeja de OC abiertas y la
+ * recepción contra la OC del andén (`[PQ.112.13]`). La vista no tiene RLS: quien la use filtra el tenant aparte.
+ */
+export const SQL_OC_ABIERTA = `doc_date >= CURRENT_DATE - 120 AND NOT cerrada AND estatus <> 'C'`;
+
 /** `[RA-PRO.62]` Llave del conteo para las órdenes sin registro de seguimiento. */
 export const SIN_REVISAR = 'sin_revisar';
 

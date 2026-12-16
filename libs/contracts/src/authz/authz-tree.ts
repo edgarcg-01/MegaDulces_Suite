@@ -254,9 +254,16 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           { id: 'checar', label: 'Checar pedidos', route: '/almacen/checar', view: [Permission.ALMACEN_CHECADO_GESTIONAR], manage: [Permission.ALMACEN_CHECADO_GESTIONAR] },
           // `[GP.15.4]` Embarque: cargar la unidad por escaneo. Una clave, que hace (no hay sólo-ver).
           { id: 'embarque', label: 'Cargar unidades', route: '/almacen/embarque', view: [Permission.ALMACEN_EMBARQUE_GESTIONAR], manage: [Permission.ALMACEN_EMBARQUE_GESTIONAR] },
-          // `[RE.ETQ.2.4]` Etiquetas de caja de la orden de entrada (Fase RE). Una clave, que hace: la pantalla
-          // existe para imprimir. Repartida por migración en la misma entrega.
-          { id: 'etiquetas-caja', label: 'Etiquetas de caja', route: '/almacen/etiquetas', view: [Permission.ALMACEN_ETIQUETAS_CAJA], manage: [Permission.ALMACEN_ETIQUETAS_CAJA] },
+          // `[RE.ETQ.2.4]` Etiquetas de caja de la orden de entrada (Fase RE). Una clave, que hace: existe
+          // para imprimir. Repartida por migración en la misma entrega.
+          //
+          // ⛔ SIN `route` DESDE `[PQ.112.12]` (2026-12-15): las etiquetas dejaron de tener pantalla propia
+          // —`/almacen/etiquetas` ahora redirige al Andén— y un nodo que declara la dirección de un redirect
+          // afirma una pantalla que no existe. `withTreeCandidates` deriva de `route` los candidatos de
+          // aterrizaje, así que con la vieja puesta la landing mandaba a quien sólo tiene esta llave contra
+          // un guard que pide otra: el rebote que `[SN.4]` existe para impedir. El nodo se queda —la llave
+          // sigue viva en los endpoints del Andén y hay que poder administrarla—, la dirección se va.
+          { id: 'etiquetas-caja', label: 'Etiquetas de caja', view: [Permission.ALMACEN_ETIQUETAS_CAJA], manage: [Permission.ALMACEN_ETIQUETAS_CAJA] },
           { id: 'surtido-consola', label: 'Consola de surtido', route: '/almacen/surtido-consola', view: [Permission.ALMACEN_SURTIDO_COORDINAR], manage: [Permission.ALMACEN_SURTIDO_COORDINAR] },
           // Análisis BI: superficie de LECTURA, sin manage (todavía no escribe nada). Con la
           // ruta puesta, withTreeCandidates('almacen') la suma sola como candidata de landing

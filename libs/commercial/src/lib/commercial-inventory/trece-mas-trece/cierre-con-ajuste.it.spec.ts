@@ -25,11 +25,10 @@ import type { Almacen } from './piso';
 import { reconstruir13 } from './reconciliador';
 import { CODIGOS_CIERRE_13, Recuento13Service, lecturasDelModelo } from './recuento13.service';
 import { correrEscenario, TENANT, type Escenario, type ResultadoDelPiso } from './simulador-de-piso.arnes-it';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.13+13.O15] NO MEDIDO: sin TP_IT_DB el cierre con ajuste no se ejerce.');
+const suite = baseRealDisponible('el cierre con ajuste no se ejerce', '[ICR.13+13.O15]').medir ? describe : describe.skip;
 
 // El mismo K2 de la firma (`firma-del-acta.it.spec.ts`): su acta cumple y tiene diferencias contra Kepler.
 const A = 'P00001';

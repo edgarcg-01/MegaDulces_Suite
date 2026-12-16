@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { ClaseOc, EstadoCadena, FlujoComprasDto, type Freshness, MonthlySalesResponse, type OcCancelacionDisponibleDto, type OcCancelacionDto, type OcEdicionDisponibleDto, type OcEdicionDto, OcSeguimiento, type RequisicionCancelacionDisponibleDto, type RequisicionCancelacionDto, type RequisicionDocYaEnKeplerDto, type RequisicionLigadaOcDto, OcSeguimientoEstatus, OcSeguimientoGuardadoDto, OcSeguimientoInputDto, type PedidoNegociacionDto, WorkbookSkuSignals } from '@megadulces/contracts';
+import { ClaseOc, EstadoCadena, FlujoComprasDto, type Freshness, MonthlySalesResponse, type OcCancelacionDisponibleDto, type OcCancelacionDto, type OcEdicionDisponibleDto, type OcEdicionDto, OcSeguimiento, type RequisicionCancelacionDisponibleDto, type RequisicionCancelacionDto, type RequisicionDocYaEnKeplerDto, type RequisicionLigadaOcDto, type ReparticionCompraDto, OcSeguimientoEstatus, OcSeguimientoGuardadoDto, OcSeguimientoInputDto, type PedidoNegociacionDto, WorkbookSkuSignals } from '@megadulces/contracts';
 import type { OcDetalle } from './oc-kepler-pdf';
 
 /** Fase RA (ADR-030) — cliente del proyecto Compras: existencia crítica + requisiciones. */
@@ -1510,6 +1510,17 @@ export class ComprasService {
   /** [RA-PRO.61] Una OC de Kepler completa (todos los renglones, recepciones, seguimiento) para su PDF. */
   openPurchaseOrderDetail(sucursal: string, folio: string): Observable<OcDetalle> {
     return this.http.get<OcDetalle>(`${this.base}/open-purchase-orders/${encodeURIComponent(sucursal)}/${encodeURIComponent(folio)}`);
+  }
+
+  /** [PQ.196] La repartición de la compra de una OC por sucursal, sin precios. Sólo lee. */
+  ocReparticion(sucursal: string, folio: string): Observable<ReparticionCompraDto> {
+    return this.http.get<ReparticionCompraDto>(
+      `${this.base}/open-purchase-orders/${encodeURIComponent(sucursal)}/${encodeURIComponent(folio)}/allocation`);
+  }
+
+  /** [PQ.196] La repartición de una requisición por sucursal, sin precios. Sólo lee. */
+  requisicionReparticion(id: string): Observable<ReparticionCompraDto> {
+    return this.http.get<ReparticionCompraDto>(`${this.base}/requisitions/${encodeURIComponent(id)}/allocation`);
   }
 
   /** [PQ.110] ¿Se puede ofrecer «Cancelar en Kepler» para esta OC, y si no, por qué? No escribe. */

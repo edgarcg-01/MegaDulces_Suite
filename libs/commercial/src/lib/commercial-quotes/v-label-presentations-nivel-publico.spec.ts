@@ -12,6 +12,7 @@
  * roja cuando alguien cambia la regla sin querer; aquélla, cuando el dato de Kepler se mueve.
  */
 import { readFileSync } from 'node:fs';
+import { posicionAtras, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 // [CG.38.1] Sin `import ... from 'vitest'`: la config usa `globals: true`. Importarlo hace que el
 // archivo NO CARGUE y entonces reporta **0 tests**, no sus casos fallando.
@@ -88,12 +89,12 @@ describe('v_label_presentations: el mayoreo sale de UN nivel (ETQ.NIV.1)', () =>
 
   it('la columna nueva va AL FINAL (CREATE OR REPLACE VIEW no admite otra cosa)', () => {
     const sql = cuerpo(NUEVA);
-    const cola = sql.slice(sql.lastIndexOf('AS mayoreo_veredicto'));
+    const cola = sql.slice(posicionAtras(sql, 'AS mayoreo_veredicto'));
     expect(cola).toContain('AS mayoreo_nivel');
     expect(cola.indexOf('AS mayoreo_nivel')).toBeLessThan(cola.indexOf('FROM todo t'));
     // Y el orden de las que ya existían no se mueve. Se mira SÓLO el SELECT final: dentro de los
     // CTE hay alias homónimos (`AS sucursal`, `AS mayoreo_precio`) que no son columnas de salida.
-    const salida = sql.slice(sql.indexOf('\n)\nSELECT\n'));
+    const salida = tramoDe(sql, '\n)\nSELECT\n');
     const orden = [...salida.matchAll(/ AS (\w+)[,\n]/g)].map((m) => m[1]);
     expect(orden).toEqual([
       'contenido', 'precio_lista', 'mayoreo_precio', 'mayoreo_desde', 'mayoreo_veredicto', 'mayoreo_nivel',

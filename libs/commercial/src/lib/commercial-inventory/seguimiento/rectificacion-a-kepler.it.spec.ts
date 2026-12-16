@@ -26,11 +26,10 @@ import { Recuento13Service } from '../trece-mas-trece/recuento13.service';
 import { correrEscenario, TENANT, type Escenario, type ResultadoDelPiso } from '../trece-mas-trece/simulador-de-piso.arnes-it';
 import { DEFINICION_CLASES_ABC, DEFINICION_DIFERENCIA_MINIMA, DEFINICION_PLAZO_DIAS, DEFINICIONES_SEGUIMIENTO } from './seguimiento';
 import { SeguimientoService } from './seguimiento.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.SEG.7] NO MEDIDO: sin TP_IT_DB la salida a Kepler de la rectificación no se ejerce.');
+const suite = baseRealDisponible('la salida a Kepler de la rectificación no se ejerce', '[ICR.SEG.7]').medir ? describe : describe.skip;
 
 const mig = (f: string) =>
   createRequire(__filename)(resolvePath(__dirname, '../../../../../../database/migrations-newdb/' + f)) as { up: (k: Knex) => Promise<void> };

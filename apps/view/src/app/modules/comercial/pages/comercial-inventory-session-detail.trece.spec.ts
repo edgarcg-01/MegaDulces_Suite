@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { posicionAtras, posicionDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 
 /**
@@ -16,7 +17,7 @@ describe('[ICR.13+13.O6.C3] el detalle del folio y el 13+13', () => {
   it('el 403 del supervisor del 13+13 se reconoce por su código y lleva al panel, sin dejar la URL rota en el historial', () => {
     const i = DET.indexOf('if (e?.error?.code === CODIGO_SUPERVISOR_DEL_13_13) {');
     expect(i).toBeGreaterThan(-1);
-    const rama = DET.slice(i, DET.indexOf('return;', i));
+    const rama = DET.slice(i, posicionDe(DET, 'return;', i));
     expect(rama).toContain("this.router.navigate(['/almacen/inventory/sessions', this.countId, 'trece'], { replaceUrl: true });");
     // Va ANTES de pintar el error genérico de avance.
     expect(i).toBeLessThan(DET.indexOf("this.avanceFalla.set(e?.status === 403 ? 'sin_permiso' : 'error');"));
@@ -55,13 +56,13 @@ function afirmarDetalleDel13(fuente: string) {
   expect(fuente.slice(total, total + 400)).toContain('pasa a cero después del recuento');
   const boton = fuente.indexOf('(click)="compute()"');
   expect(boton, 'no se encontró «Calcular discrepancias»').toBeGreaterThan(-1);
-  expect(fuente.slice(fuente.lastIndexOf('@if (', boton), boton), '«Calcular discrepancias» se ofrece en un 13+13')
+  expect(fuente.slice(posicionAtras(fuente, '@if (', boton), boton), '«Calcular discrepancias» se ofrece en un 13+13')
     .toContain("@if (progress()?.status === 'review' && !esTrece()) {"); // [ICR.UI.17] sólo en revisión: en «abierto» el servidor contesta 409
   // (revisión a ciegas, H10) «Reconciliar» tampoco: el cierre que hay detrás pide el acta de cobertura, que en un
   // 13+13 no se firma, así que ese botón sólo podía contestar 409.
   const reconciliar = fuente.indexOf('(click)="confirmReconcile()"');
   expect(reconciliar, 'no se encontró «Reconciliar»').toBeGreaterThan(-1);
-  expect(fuente.slice(fuente.lastIndexOf('@if (', reconciliar), reconciliar), '«Reconciliar» sigue ofreciéndose en un 13+13')
+  expect(fuente.slice(posicionAtras(fuente, '@if (', reconciliar), reconciliar), '«Reconciliar» sigue ofreciéndose en un 13+13')
     .toContain('@if (canReconcile() && !esTrece()) {');
 }
 

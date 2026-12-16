@@ -4,8 +4,11 @@
  * códigos (`skusDeCodigoDeBarras`) contra Postgres real, como `app_runtime` con el tenant puesto, con el cuerpo que
  * manda la pantalla. Todo en UNA transacción que se revierte (cada `run` del servicio es un SAVEPOINT).
  *
+ *   0. Buscar el producto en la ficha de la sucursal por código escaneado, por SKU y por nombre, con su caja; uno sin
+ *      caja y uno cuya ficha se contradice dicen por qué.
  *   1. Registrar 3 cajas de un producto (dos caducidades y una sin): 3 números del rango, distintos, el día de hoy
- *      en CDMX, el rollo del mes según el cartel, 3 eventos «impresa» y 3 etiquetas.
+ *      en CDMX, el rollo del mes según el cartel, 3 eventos «impresa» y 3 etiquetas. La unidad, las piezas por caja y
+ *      el nombre salen de la ficha aunque la pantalla mande otros; sin caja verificada → 409; sin ficha → 404.
  *   2. Repetir el MISMO envío devuelve las mismas cajas (repetido) y no crea filas ni eventos (ley 6). La misma llave
  *      con OTRAS cajas → 409. Un pedido mal formado → 400. Otra sucursal fuera del alcance → 403.
  *   3. Por número: la caja se lee; un número fuera del rango → 400; uno que no existe → 404.
@@ -13,6 +16,10 @@
  *      no deja otro evento; anular exige motivo, dos veces no deja otro evento, y lo anulado no se reimprime ni se corrige.
  *   5. El buscador de códigos encuentra el producto por el número de la caja vigente, y NO por el de la anulada.
  *   6. Otro tenant sin regla de color no imprime (409: no se adivina el rollo) y no ve las cajas de éste.
+ *   7. Lo etiquetado hoy en la sucursal: las cajas de hoy, la más reciente primero, con su total.
+ *
+ * La ficha de prueba (kdii y la vista de escalera) se arma DENTRO de la transacción si el CI no la trae: la vista se
+ * crea con el `up` de su migración real (20261106173448), no con una copia de su SQL.
  *
  * ⛔ Escribe (aunque revierta): exige `assert-safe-target`. Sin las tablas o la llave del envío: NO MEDIDO (exit 2).
  */
@@ -23,6 +30,12 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || `prueba-local-pq112-12-${'x'.
 const T = '00000000-0000-0000-0000-00000000d01c';
 const OTRO = '00000000-0000-0000-0000-0000000000ac';
 const SUC = '00';
+/** SKUs que no existen en Kepler: la ficha de prueba es el testigo. */
+const SKU = 'PQ11212';
+const SKU_SIN_CAJA = 'PQ11213';
+const SKU_DISPUTA = 'PQ11214';
+const CODIGO = '7509990011212';
+const KDII_COLS = ['c2', 'c7', 'c11', 'c77', 'c78', 'c79', 'c80', 'c81', 'c82', 'c83', 'c84', 'c85', 'c87', 'c88', 'c89', 'c90', 'c91', 'c92', 'c93', 'c95', 'c96', 'c102'];
 let pass = 0, fail = 0, nm = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++; console.log('  ✗', m); } };
 const noMedido = (m) => { nm++; console.log('  ·  NO MEDIDO —', m); };
@@ -62,11 +75,10 @@ const hoyMx = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico
 
 function servicio(trx, tenant, sucursalesPermitidas = [SUC]) {
   const ctx = { requireTenantId: () => tenant, get: () => ({ tenantId: tenant, userId: null, username: 'prueba_pq112_12' }) };
-  const scope = {
-    assertCanWrite: async (_dim, v) => {
-      if (!sucursalesPermitidas.includes(v)) { const e = new Error(`warehouse ${v} fuera de tu alcance`); e.status = 403; throw e; }
-    },
+  const fuera = async (_dim, v) => {
+    if (!sucursalesPermitidas.includes(v)) { const e = new Error(`warehouse ${v} fuera de tu alcance`); e.status = 403; throw e; }
   };
+  const scope = { assertCanWrite: fuera, assertCanRead: fuera };
   const s = new Servicio({ run: (fn) => trx.transaction((sp) => fn(sp)) }, ctx, scope);
   s.logger = { log() {}, warn() {}, error() {}, debug() {} };
   return s;
@@ -80,8 +92,7 @@ async function rechazo(fn) {
 }
 
 const cuerpo = (o = {}) => ({
-  request_key: 'pq112-12-prueba-1', sucursal: SUC, sku: '06001', nombre: 'PALETA DE CAJETA 40 PZ CON CHILE Y TAMARINDO SURTIDA',
-  unidad: 'CJA', unidad_base: 'PZA', uxc: 40, oc_folio: 'X-A-35 0004512',
+  request_key: 'pq112-12-prueba-1', sucursal: SUC, sku: SKU, oc_folio: 'X-A-35 0004512',
   cajas: [{ consecutivo: 1, caducidad: '2027-08-31' }, { consecutivo: 2, caducidad: '2027-11-30' }, { consecutivo: 3, caducidad: null }],
   ...o,
 });
@@ -110,18 +121,55 @@ const cuerpo = (o = {}) => ({
     }
     if (!(await trx.raw(`SELECT to_regclass('kepler_ods.kdii') IS NOT NULL AS t`)).rows[0].t) {
       await trx.raw(`CREATE SCHEMA IF NOT EXISTS kepler_ods`);
-      await trx.raw(`CREATE TABLE kepler_ods.kdii (sucursal text, c1 text, c7 text, c82 text, c85 text, c93 text, c95 text, c96 text, c102 text)`);
-      await trx.raw(`GRANT USAGE ON SCHEMA kepler_ods TO app_runtime`);
-      await trx.raw(`GRANT SELECT ON kepler_ods.kdii TO app_runtime`);
+      await trx.raw(`CREATE TABLE kepler_ods.kdii (sucursal text, c1 text)`);
     }
+    for (const c of KDII_COLS) await trx.raw(`ALTER TABLE kepler_ods.kdii ADD COLUMN IF NOT EXISTS ${c} text`);
+    await trx.raw(`GRANT USAGE ON SCHEMA kepler_ods TO app_runtime`);
+    await trx.raw(`GRANT SELECT ON kepler_ods.kdii TO app_runtime`);
+    if (!(await trx.raw(`SELECT to_regclass('analytics.v_kepler_unit_ladder') IS NOT NULL AS t`)).rows[0].t) {
+      await require(path.join(__dirname, '../migrations-newdb/20261106173448_pq87_ficha_peldanos_que_repiten_la_base.js')).up(trx);
+    }
+    await trx.raw(`GRANT USAGE ON SCHEMA analytics TO app_runtime`);
+    await trx.raw(`GRANT SELECT ON analytics.v_kepler_unit_ladder TO app_runtime`);
+    // Las tres fichas de prueba: caja de 40 que el costo confirma ($5 la pieza, $200 la caja), sin caja, y en disputa
+    // (capturado 40, el costo dice 24).
+    const fichaPrueba = [
+      { sucursal: SUC, c1: SKU, c2: 'PALETA DE PRUEBA PQ CAJETA 40 PZ', c7: CODIGO, c11: 'PZA', c83: 'CJA', c84: '40', c77: '5', c79: '200' },
+      { sucursal: SUC, c1: SKU_SIN_CAJA, c2: 'DULCE DE PRUEBA PQ SIN CAJA', c11: 'PZA', c77: '3' },
+      { sucursal: SUC, c1: SKU_DISPUTA, c2: 'CHICLE DE PRUEBA PQ EN DISPUTA', c11: 'PZA', c83: 'CJA', c84: '40', c77: '5', c79: '120' },
+    ];
+    for (const fila of fichaPrueba) await trx('kepler_ods.kdii').insert(fila);
     await trx.raw('SET LOCAL ROLE app_runtime');
 
     const s = servicio(trx, T);
     const dia = hoyMx();
     const colorHoy = CARTEL[Number(dia.slice(5, 7))];
 
+    console.log(' 0. Buscar el producto en la ficha');
+    const porCodigo = await s.buscarProducto(SUC, CODIGO);
+    ok(porCodigo.por === 'codigo' && porCodigo.productos.length === 1 && porCodigo.productos[0].sku === SKU, `⭐ el código escaneado encuentra el producto (${CODIGO} → ${SKU})`);
+    ok(JSON.stringify(porCodigo.productos[0].caja) === JSON.stringify({ unidad: 'CJA', uxc: 40 }) && porCodigo.productos[0].unidad_base === 'PZA',
+      '⭐ con su caja de la ficha: CJA de 40 pz, confirmada por el costo');
+    const porSku = await s.buscarProducto(SUC, SKU.toLowerCase());
+    ok(porSku.por === 'sku' && porSku.productos[0]?.sku === SKU, 'por SKU, aunque se teclee en minúsculas');
+    const porNombre = await s.buscarProducto(SUC, 'prueba pq cajeta');
+    ok(porNombre.por === 'nombre' && porNombre.productos.length === 1 && porNombre.productos[0].sku === SKU, 'por nombre: todas las palabras, en cualquier orden de mayúsculas');
+    const sinCaja = (await s.buscarProducto(SUC, SKU_SIN_CAJA)).productos[0];
+    ok(sinCaja?.caja === null && /no tiene caja/.test(sinCaja?.sin_caja ?? ''), '⛔ el producto sin caja vuelve sin caja y dice por qué');
+    const disputa = (await s.buscarProducto(SUC, SKU_DISPUTA)).productos[0];
+    ok(disputa?.caja === null && /dos cosas/.test(disputa?.sin_caja ?? ''), '⛔ la ficha que se contradice (40 contra 24) no da caja');
+    ok((await s.buscarProducto(SUC, 'xqzw-no-existe')).productos.length === 0, 'lo que no está en la ficha no vuelve');
+    ok((await s.buscarProducto(SUC, '  ')).por === null, 'una búsqueda vacía no consulta');
+    ok((await rechazo(() => s.buscarProducto('08', SKU)))?.status === 403, '⛔ buscar en una sucursal fuera del alcance → 403');
+
     console.log(' 1. Registrar');
-    const r1 = await s.registrar(cuerpo());
+    const r1 = await s.registrar({ ...cuerpo(), unidad: 'PAQ', unidad_base: 'KG', uxc: 999, nombre: 'OTRO' });
+    ok(r1.cajas.every((c) => c.uxc === 40 && c.unidad === 'CJA' && c.unidad_base === 'PZA' && c.nombre === 'PALETA DE PRUEBA PQ CAJETA 40 PZ'),
+      '⭐⛔ la unidad, las piezas por caja y el nombre salen de la ficha, no de lo que mande la pantalla (999 se ignora)');
+    ok(r1.etiquetas[0].contenido === '40 PZA', 'la etiqueta dice 40 PZA');
+    ok((await rechazo(() => s.registrar(cuerpo({ request_key: 'sin-caja', sku: SKU_SIN_CAJA }))))?.status === 409, '⛔ un producto sin caja no se etiqueta → 409');
+    ok((await rechazo(() => s.registrar(cuerpo({ request_key: 'disputa', sku: SKU_DISPUTA }))))?.status === 409, '⛔ ni uno cuya ficha se contradice → 409');
+    ok((await rechazo(() => s.registrar(cuerpo({ request_key: 'sin-ficha', sku: 'NOEXISTE9' }))))?.status === 404, '⛔ un SKU que no está en la ficha → 404');
     const nums = r1.cajas.map((c) => Number(c.numero));
     ok(r1.cajas.length === 3 && nums.every((n) => n >= 4000000001 && n <= 4999999999), `⭐ 3 cajas con número del rango (${nums.join(', ')})`);
     ok(new Set(nums).size === 3, 'los tres números son distintos');
@@ -148,7 +196,7 @@ const cuerpo = (o = {}) => ({
     console.log(' 3. Por número');
     const n1 = r1.cajas[0].numero;
     const leida = await s.caja(n1);
-    ok(leida.caja.sku === '06001' && leida.etiqueta.numero === n1, 'la caja se lee por su número, con su etiqueta');
+    ok(leida.caja.sku === SKU && leida.etiqueta.numero === n1, 'la caja se lee por su número, con su etiqueta');
     ok((await rechazo(() => s.caja('2000004716')))?.status === 400, '⛔ un número fuera del rango → 400');
     ok((await rechazo(() => s.caja('4999999997')))?.status === 404, '⛔ un número que no existe → 404');
 
@@ -173,9 +221,35 @@ const cuerpo = (o = {}) => ({
     ok((await rechazo(() => s.corregirCaducidad(n2, { caducidad: null, motivo: 'x' })))?.status === 409, '⛔ ni se le corrige la caducidad → 409');
 
     console.log(' 5. El buscador de códigos');
-    ok(JSON.stringify(await skusDeCodigoDeBarras(trx, n1)) === '["06001"]', `⭐ el número de la caja vigente encuentra su producto (${n1} → 06001)`);
+    ok(JSON.stringify(await skusDeCodigoDeBarras(trx, n1)) === JSON.stringify([SKU]), `⭐ el número de la caja vigente encuentra su producto (${n1} → ${SKU})`);
+    ok((await s.buscarProducto(SUC, n1)).productos[0]?.sku === SKU, '⭐ y escanear la etiqueta de una caja en la PC trae su producto');
     ok(JSON.stringify(await skusDeCodigoDeBarras(trx, n2)) === '[]', '⛔ el de la caja anulada ya no encuentra nada');
     ok(JSON.stringify(await skusDeCodigoDeBarras(trx, n1, '07')) === '[]', '⛔ con otra sucursal tampoco');
+
+    console.log(' 7. Lo etiquetado hoy');
+    const hoy = await s.cajasDelDia(SUC);
+    ok(hoy.dia === dia && hoy.total === 3 && hoy.cajas.length === 3 && !hoy.has_more, `⭐ hoy hay 3 cajas en la sucursal (total ${hoy.total})`);
+    ok(hoy.cajas.some((c) => c.estado === 'anulada') && hoy.cajas.every((c) => /^\d{4}-\d{2}-\d{2}T/.test(c.registrada_at)), 'la lista trae la anulada y la hora de cada una');
+    ok((await s.cajasDelDia(SUC, '2001-01-01')).total === 0, 'otro día no trae las de hoy');
+    ok((await rechazo(() => s.cajasDelDia(SUC, '15/12/2026')))?.status === 400, '⛔ un día mal escrito → 400');
+    ok((await rechazo(() => s.cajasDelDia('07')))?.status === 403, '⛔ otra sucursal fuera del alcance → 403');
+
+    console.log(' 8. El número de caja del día lo da el servidor');
+    const tanda2 = [{ consecutivo: 1, caducidad: '2027-08-31' }, { consecutivo: 2, caducidad: null }];
+    const r3 = await s.registrar(cuerpo({ request_key: 'pq112-12-prueba-2', cajas: tanda2 }));
+    ok(r3.cajas.map((c) => c.consecutivo).join() === '4,5',
+      `⭐⛔ la segunda tanda del producto sigue en la 4 aunque la pantalla mande 1 y 2 (${r3.cajas.map((c) => c.consecutivo).join()})`);
+    ok(r3.cajas[0].caducidad === '2027-08-31' && r3.cajas[1].caducidad === null, 'cada caja conserva su caducidad, en el orden del envío');
+    const r3b = await s.registrar(cuerpo({ request_key: 'pq112-12-prueba-2', cajas: tanda2 }));
+    ok(r3b.repetido === true && r3b.cajas.map((c) => c.numero).join() === r3.cajas.map((c) => c.numero).join(), 'repetir la tanda devuelve las mismas cajas');
+    ok((await rechazo(() => s.registrar(cuerpo({ request_key: 'pq112-12-prueba-2', cajas: [tanda2[1], tanda2[0]].map((c, i) => ({ ...c, consecutivo: i + 1 })) }))))?.status === 409,
+      '⛔ la misma llave con las caducidades en otro orden → 409');
+    ok((await rechazo(() => s.registrar(cuerpo({ request_key: 'pq112-12-pasada', cajas: [{ consecutivo: 1, caducidad: '2001-01-31' }] }))))?.status === 400,
+      '⛔ una caducidad de un mes que ya pasó no se etiqueta, aunque la pantalla la mande → 400');
+    ok((await rechazo(() => s.corregirCaducidad(r3.cajas[0].numero, { caducidad: '2001-01-31', motivo: 'prueba' })))?.status === 400,
+      '⛔ ni se corrige a un mes que ya pasó → 400');
+    const hoy2 = await s.cajasDelDia(SUC);
+    ok(hoy2.total === 5 && hoy2.vigentes === 4, `⭐ el día cuenta 5 cajas y 4 vigentes: la anulada no se cuenta como caja etiquetada (${hoy2.total}/${hoy2.vigentes})`);
 
     console.log(' 6. Otro tenant');
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [OTRO]);

@@ -126,8 +126,12 @@ export function etiquetaDeCaja(c: CajaRecepcion): EtiquetaCajaRecepcion {
 
 // ── Los endpoints de commercial/receiving/boxes ─────────────────────────────────────────────────────────────
 
-/** Una caja que se va a etiquetar: su consecutivo dentro del producto y SU caducidad (DR18: una por caja). */
+/** Una caja que se va a etiquetar, con SU caducidad (DR18: una por caja). */
 export interface CajaPedida {
+  /**
+   * El orden de la caja dentro del envío (1, 2, 3…). El número de caja del día (la «caja 4» de la etiqueta) lo da el
+   * servidor, que sigue después de la última de ese producto en la sucursal ese día: dos PC no repiten número.
+   */
   consecutivo: number;
   /** `AAAA-MM-DD` o `null` si el producto no lleva caducidad. */
   caducidad: string | null;
@@ -137,17 +141,14 @@ export interface CajaPedida {
  * `POST commercial/receiving/boxes` — da número a las cajas de UN producto y devuelve sus etiquetas.
  * `request_key` la genera la pantalla una vez por envío: repetir el envío (doble toque, red que se cae y
  * reintenta) devuelve las MISMAS cajas, no crea otras (ley 6).
+ *
+ * ⛔ El nombre, la unidad de la caja y cuántas piezas trae NO los manda la pantalla: el servidor los lee de la ficha
+ * de la sucursal (ley 2: el factor se resuelve en un solo lugar). Un producto sin caja verificada no se etiqueta.
  */
 export interface RegistrarCajasRequest {
   request_key: string;
   sucursal: string;
   sku: string;
-  nombre?: string | null;
-  /** La unidad de la caja tal como llegó (`CJA`). */
-  unidad: string;
-  unidad_base: string;
-  /** Piezas (en la unidad base) por caja. */
-  uxc: number;
   cajas: CajaPedida[];
   oc_folio?: string | null;
   vale_folio?: string | null;
@@ -161,7 +162,50 @@ export interface CajaRegistrada extends CajaRecepcion {
   color_rollo: string;
   estado: 'vigente' | 'anulada';
   anulada_motivo: string | null;
+  /** Instante ISO en que se registró (la etiqueta salió por primera vez). */
+  registrada_at: string;
 }
+
+/**
+ * El producto como lo da la ficha de la sucursal, con su caja. `caja` es `null` cuando la ficha no dice cuántas
+ * piezas trae, o dice dos cosas (el número capturado contra el costo de cada peldaño): ahí no se etiqueta, se
+ * corrige la ficha. `sin_caja` dice por qué, en palabras para el andén.
+ */
+export interface ProductoParaCaja {
+  sku: string;
+  nombre: string | null;
+  /** El rótulo de la unidad base en Kepler (`PZA`). */
+  unidad_base: string;
+  caja: { unidad: string; uxc: number } | null;
+  sin_caja: string | null;
+}
+
+/** `GET commercial/receiving/boxes/products?sucursal=&q=` — un código escaneado, un SKU o parte del nombre. */
+export interface BuscarProductoParaCajaResponse {
+  productos: ProductoParaCaja[];
+  /** Cómo se encontró: por código de barras (también el número de una caja ya etiquetada), por SKU o por nombre. */
+  por: 'codigo' | 'sku' | 'nombre' | null;
+  /** Había más de los que se devuelven: hay que afinar la búsqueda. */
+  has_more: boolean;
+}
+
+/** `GET commercial/receiving/boxes?sucursal=&dia=` — lo etiquetado ese día, lo más reciente primero. */
+export interface CajasDelDiaResponse {
+  dia: string;
+  sucursal: string;
+  cajas: CajaRegistrada[];
+  /** Cuántas cajas hay ese día en total (vigentes y anuladas), aunque la lista se corte en `tope`. */
+  total: number;
+  /** De ese total, las que siguen valiendo (sin las anuladas): las cajas que de verdad llevan etiqueta. */
+  vigentes: number;
+  tope: number;
+  has_more: boolean;
+}
+
+/** El tope de búsqueda de productos: más que esto es una búsqueda que hay que afinar. */
+export const MAX_PRODUCTOS_POR_BUSQUEDA = 20;
+/** El tope de cajas del día en la lista de la PC (la mediana de un día de CEDIS son ~700 cajas en 9 recepciones). */
+export const MAX_CAJAS_DEL_DIA = 2000;
 
 export interface RegistrarCajasResponse {
   cajas: CajaRegistrada[];
@@ -201,9 +245,6 @@ export function validarRegistroDeCajas(b: Partial<RegistrarCajasRequest> | null 
   if (!String(b.request_key ?? '').trim() || String(b.request_key).length > 80) return 'Falta la llave del envío.';
   if (!/^[0-9]{2}$/.test(String(b.sucursal ?? '').trim())) return 'La sucursal va como su clave de dos dígitos.';
   if (!String(b.sku ?? '').trim()) return 'Falta el producto.';
-  if (!String(b.unidad ?? '').trim() || !String(b.unidad_base ?? '').trim()) return 'Falta la unidad del producto.';
-  const uxc = Number(b.uxc);
-  if (!Number.isFinite(uxc) || uxc <= 0) return 'Las piezas por caja tienen que ser más de cero.';
   const cajas = Array.isArray(b.cajas) ? b.cajas : [];
   if (!cajas.length) return 'No hay cajas que etiquetar.';
   if (cajas.length > MAX_CAJAS_POR_ENVIO) return `Son más de ${MAX_CAJAS_POR_ENVIO} cajas en un envío: revisa la cantidad.`;

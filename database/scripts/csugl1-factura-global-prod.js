@@ -22,7 +22,7 @@ const REPO = path.resolve(__dirname, '../..');
 require('dotenv').config({ path: path.join(REPO, '.env'), quiet: true });
 const { Client } = require('pg');
 const { urlDeProd, PROD_CLUSTER_ID } = require('./lib/destino-prod.js');
-const jiti = require(path.join(REPO, 'node_modules/jiti'))(__filename);
+const jiti = require(path.join(REPO, 'node_modules/jiti'))(__filename, { alias: { '@megadulces/contracts': path.join(REPO, 'libs/contracts/src/index.ts') } });
 const L = path.join(REPO, 'libs/finance/src/lib/cortes-sucursales');
 const S = jiti(path.join(L, 'factura-global.sql.ts'));
 const T = jiti(path.join(L, 'factura-global.ts'));

@@ -29,6 +29,7 @@ import { InventoryInformeService } from './informe.service';
 import { InventoryInformeController } from './inventory-informe.controller';
 import { CLASE_DE_MERMA_POR_CAUSA, ROTULO_DE_CLASE } from './clase-de-merma';
 import { folioEnEstado } from '../folio-en-estado.arnes-it';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -40,9 +41,7 @@ async function migUp(rel: string, k: Knex): Promise<void> {
   await m.up(k);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.Z.K] NO MEDIDO: sin TP_IT_DB el informe no se ejerce contra base real.');
+const suite = baseRealDisponible('el informe no se ejerce contra base real', '[ICR.Z.K]').medir ? describe : describe.skip;
 
 interface Rechazo { status: number; code: string | null; message: string }
 async function rechazo(p: Promise<unknown>): Promise<Rechazo> {

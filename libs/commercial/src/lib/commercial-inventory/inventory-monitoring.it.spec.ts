@@ -16,6 +16,7 @@
  */
 import knexFactory, { type Knex } from 'knex';
 import { InventoryMonitoringService } from './inventory-monitoring.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -25,9 +26,7 @@ const SKU = 'IT74D01';
 /** Un SKU que NO existe en `kdil`: «sin fila» se lee como 0, la misma regla que con la copia. */
 const SKU_SIN_KEPLER = 'IT74D02';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[CANON.7.4d] NO MEDIDO: sin TP_IT_DB la prueba de integración del conteo rápido no corre.');
+const suite = baseRealDisponible('la prueba de integración del conteo rápido no corre', '[CANON.7.4d]').medir ? describe : describe.skip;
 
 suite('[CANON.7.4d] el conteo rápido de Monitoreo: teórico del ODS, contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

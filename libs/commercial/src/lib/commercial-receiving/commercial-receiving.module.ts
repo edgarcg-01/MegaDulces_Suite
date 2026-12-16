@@ -11,6 +11,8 @@ import { BoxLabelsService } from './box-labels.service';
 import { BoxLabelsController } from './box-labels.controller';
 import { ReceivingBoxesService } from './receiving-boxes.service';
 import { ReceivingBoxesController } from './receiving-boxes.controller';
+import { RecepcionPorOcService } from './recepcion-por-oc.service';
+import { RecepcionPorOcController } from './recepcion-por-oc.controller';
 
 /**
  * Fase WMS-REC (Pieza 2 — Auditor de recepción por caducidad, ADR-044).
@@ -25,8 +27,8 @@ import { ReceivingBoxesController } from './receiving-boxes.controller';
  */
 @Module({
   imports: [CloudinaryModule, AiProductMatcherModule, CommercialInventoryModule],
-  controllers: [ReceivingAuditorController, ReceivingSessionController, ReceivingClaimsController, BoxLabelsController, ReceivingBoxesController],
-  providers: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService, BoxLabelsService, ReceivingBoxesService],
+  controllers: [ReceivingAuditorController, ReceivingSessionController, ReceivingClaimsController, BoxLabelsController, ReceivingBoxesController, RecepcionPorOcController],
+  providers: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService, BoxLabelsService, ReceivingBoxesService, RecepcionPorOcService],
   exports: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService],
 })
 export class CommercialReceivingModule {}

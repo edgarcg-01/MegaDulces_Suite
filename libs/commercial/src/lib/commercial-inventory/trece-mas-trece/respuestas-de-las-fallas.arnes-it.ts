@@ -468,11 +468,11 @@ export const RESPUESTAS: Record<string, Particular> = {
       }),
   },
   'F-29': {
-    respuesta: 'frena',
-    por: '409 `TAREA_NO_ES_TUYA` al reenvío: cuenta una vez, pero el teléfono recibe un error por un recuento que sí entró (no es idempotente)',
+    respuesta: 'corrige',
+    por: 'el reenvío del mismo número se acepta como «ya quedó» (`repeated`) con la siguiente tarea, y cuenta una vez (`[ICR.R4a]`, cierra O7-5)',
     hoy: (v) =>
       revisa((x) => {
-        seIntento(v, x, 'reenvío del recuento|', 1, 'TAREA_NO_ES_TUYA');
+        seIntento(v, x, 'reenvío del recuento|', 1, null);
         corrigio(v, x, `dirigido|${X1}`);
       }),
   },

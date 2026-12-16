@@ -20,14 +20,13 @@ import type { Knex } from 'knex';
 import { crearBaseDesechable, type BaseDesechable } from './base-desechable.arnes-it';
 import { catalogo, type Entrada } from './catalogo-de-escenarios.arnes-it';
 import { correrEscenario, type Escenario, type ResultadoDelPiso } from './simulador-de-piso.arnes-it';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const planB = createRequire(__filename)(resolvePath(__dirname, '../../../../../../database/scripts/icr/plan-b-13-13.js')) as any;
 
 const URL = process.env.TP_IT_DB ?? '';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.13+13.O8] NO MEDIDO: sin TP_IT_DB el plan B no se compara contra el motor.');
+const suite = baseRealDisponible('el plan B no se compara contra el motor', '[ICR.13+13.O8]').medir ? describe : describe.skip;
 
 const todas = catalogo();
 const una = (id: string): Entrada => {
@@ -269,7 +268,6 @@ suite('[ICR.13+13.O8] el plan B contra el motor: cada lista del script es la que
         expect(forzado.busqueda, medio.e.id).not.toEqual(medio.motor.busqueda);
       }
     });
-
 
   });
 

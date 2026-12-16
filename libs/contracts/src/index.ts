@@ -101,6 +101,8 @@ export * from './http/efectivo-tienda.contract';
 export * from './http/compras-tarjeta.contract';
 // `[PGP.219]` El interés del crédito, calculado: saldo × tasa implícita del último cargo × días (DCR8/DCR10).
 export * from './finance/interes-del-credito.contract';
+// `[CSU.49]` El plazo para capturar en Kepler (5 días hábiles): uno solo para Bancos, Cortes y Facturas de contado.
+export * from './finance/plazo-de-captura';
 // [PGP.97] la guía «pagado en el banco, falta en Kepler».
 export * from './http/fuera-de-programa.contract';
 // [OR.4] Trabajo: el vocabulario común de una tarea asignada. El reparto se construyó CUATRO veces
@@ -185,6 +187,7 @@ export * from './http/warehouse-picking-kepler.contract';
 export * from './http/box-labels.contract';
 // `[PQ.112.12]` La caja tiene número: la etiqueta horizontal de la recepción por escaneo y el color del rollo por mes.
 export * from './http/receiving-boxes.contract';
+export * from './http/recepcion-por-oc.contract';
 // [MCP.1] Mesa de Control de Preventa: pedido PD- de la Suite ligado a su documento de Kepler.
 export * from './http/warehouse-presale.contract';
 // [MCP.40.2.2] Cobrar la preventa en Kepler (la Suite escribe el ticket y su factura no fiscal).
@@ -236,6 +239,8 @@ export * from './http/oc-cancelacion.contract';
 export * from './http/requisicion-ya-en-kepler.contract';
 // `[PQ.160]` Editar las cantidades de una OC de Kepler, con motivo.
 export * from './http/oc-edicion.contract';
+// `[PQ.196]` La repartición de una compra por sucursal, sin precios.
+export * from './http/reparticion-compra.contract';
 export * from './http/oc-cadena.contract';
 export * from './http/flujo-compras.contract';
 export * from './http/replenishment-monthly.contract';
@@ -250,6 +255,7 @@ export * from './http/hr-talent-hoy.contract';
 export * from './http/hr-liderazgo.contract';
 export * from './http/hr-aptitudes.contract';
 export * from './http/hr-nomina.contract';
+export * from './http/hr-nomina-costo.contract';
 // [EMB.12] «Nuevo embarque» desde Kepler: la hoja del viaje, la lista y la toma. Sólo tipos.
 export * from './http/nuevo-embarque.contract';
 export * from './http/viaticos-guia.contract';

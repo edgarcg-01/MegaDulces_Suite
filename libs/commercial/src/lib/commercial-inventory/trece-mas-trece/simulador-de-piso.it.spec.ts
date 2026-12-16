@@ -13,17 +13,18 @@
  * K5 (tamaño La Piedad) tarda minutos: sólo corre con `SIM13_K5=1`.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { posicionAtras } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import type { Knex } from 'knex';
 import { crearBaseDesechable, type BaseDesechable } from './base-desechable.arnes-it';
 import { VACIO } from './modelo';
 import { generarAlmacen, type Almacen } from './piso';
 import { contraLaVerdad, correrEscenario, leerElPiso, porQueNoEstaSano, type Escenario, type ResultadoDelPiso, type TareaLeida } from './simulador-de-piso.arnes-it';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.13+13.O4] NO MEDIDO: sin TP_IT_DB el simulador de piso no corre.');
+const suite = baseRealDisponible('el simulador de piso no corre', '[ICR.13+13.O4]').medir ? describe : describe.skip;
+
 const conK5 = process.env.SIM13_K5 === '1';
 /**
  * K5 tarda cinco minutos y se corre a pedido. Si no se pidió NO se registra: para la compuerta del inventario una prueba
@@ -93,7 +94,7 @@ const causaDe = (a: Almacen, r: ResultadoDelPiso, sku: string): { causa: Causa; 
     if (slot !== 'count_1' || s !== sku) continue;
     anotado.set(`${anaquel}|${nivel}`, (anotado.get(`${anaquel}|${nivel}`) ?? 0) + Number(q));
   }
-  const lugares = [...renglonesDe(a)].filter(([k]) => k.endsWith(`|${sku}`)).map(([k, q]) => ({ lugar: k.slice(0, k.lastIndexOf('|')), q }));
+  const lugares = [...renglonesDe(a)].filter(([k]) => k.endsWith(`|${sku}`)).map(([k, q]) => ({ lugar: k.slice(0, posicionAtras(k, '|')), q }));
   const sin = lugares.filter((l) => !anotado.has(l.lugar)).length;
   const causa: Causa = sin > 0 ? 'lugar_sin_anotar' : lugares.some((l) => anotado.get(l.lugar) !== l.q) ? 'anotado_mal' : 'otra';
   return { causa, lugares: lugares.length, sin_anotar: sin, perdidos: lugares.filter((l) => !anotado.has(l.lugar)).map((l) => l.lugar) };

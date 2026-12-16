@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { describe, it, expect, beforeEach } from 'vitest';
 
@@ -76,7 +77,7 @@ describe('SegmentedComponent — el conteo es aditivo', () => {
      */
     const css = (SegmentedComponent as unknown as { ɵcmp: { styles: string[] } }).ɵcmp.styles.join('\n');
     expect(css, 'no hay bloque forced-colors').toContain('forced-colors: active');
-    const bloque = css.slice(css.indexOf('forced-colors: active'));
+    const bloque = tramoDe(css, 'forced-colors: active');
     expect(bloque, 'la opción activa no se marca en Alto Contraste').toContain('.seg-btn.on');
     expect(/outline\s*:\s*2px solid Highlight/.test(bloque),
       'se marcó con algo que forced-colors no dibuja (background/box-shadow)').toBe(true);

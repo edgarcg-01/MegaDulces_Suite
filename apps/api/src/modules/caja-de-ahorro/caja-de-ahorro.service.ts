@@ -50,7 +50,7 @@ import {
   estadoPorDiasSinDescuento,
   // `[CAH.1.0a-d]` el dominio PURO del padron: aca no se repite ni una de sus validaciones.
   inscribir, cambiarCuota, cambiarEstado, darDeBaja,
-  cuotaVigenteA, estadoVigenteA, contrastarRecibo, esMarcaQuePideAtencion,
+  cuotaVigenteA, estadoVigenteA, contrastarRecibo, esMarcaQuePideAtencion, sinSerSociosAlPagar,
   type Socio, type Cuota, type TramoDeEstado, type EstadoDeSocio,
   type ContrasteDelRecibo, type Resultado,
 } from '@megadulces/hr';
@@ -65,7 +65,8 @@ import type {
   EstadoDeSocioHttp, PorInscribirHttp,
 } from '@megadulces/contracts';
 // CUENTA arma las dos cuentas del ahorrador en el libro. Se usa en el ALTA, no al asentar:
-// hoy asentarSemana las abre de quien caiga en el recibo, y una cuenta del libro es inmutable.
+// una cuenta del libro es inmutable. Desde `[CAH.1.2b]` asentar ya no llega a abrirla para quien no
+// esté inscrito: la semana frena antes de escribir.
 import { CUENTA } from '@megadulces/contracts';
 
 /**
@@ -236,14 +237,30 @@ export class CajaDeAhorroService {
     const { renglones, nombres } = await this.renglones(trx, semana);
     const d = derivarSemanaDeAhorro(renglones);
     const suma = (c: string) => d.asientos.filter((a) => a.concepto === c).reduce((s, a) => s + a.centavos, 0n).toString();
+
+    // `[CAH.1.2b]` ⛔ A quién le descontó el recibo sin ser socio el día del pago. La regla es de
+    // `libs/hr` (`sinSerSociosAlPagar`); acá sólo se leen las membresías y se arma la lista.
+    const codigos = [...new Set(d.asientos.map((a) => a.employeeCode))];
+    const fuera = sinSerSociosAlPagar(d.asientos, await this.membresias(trx, codigos));
+    const sinInscribir = fuera.map((code) => {
+      const suyos = d.asientos.filter((a) => a.employeeCode === code);
+      return {
+        employeeCode: code,
+        nombre: nombres.get(code) ?? code,
+        centavos: suyos.reduce((t, a) => t + a.centavos, 0n).toString(),
+        paidOn: suyos[0]?.paidOn ?? semana,
+      };
+    });
+
     return {
       semana,
       asientos: d.asientos.map((a) => ({ ...a, centavos: a.centavos.toString(), nombre: nombres.get(a.employeeCode) ?? a.employeeCode })),
       conflictos: d.conflictos,
       copiasDescartadas: d.copiasDescartadas,
-      puedeAsentarse: d.puedeAsentarse,
+      puedeAsentarse: d.puedeAsentarse && sinInscribir.length === 0,
       totales: { ahorro: suma('056'), prestamo: suma('057') },
       renglonesLeidos: renglones.length,
+      sinInscribir,
     };
   }
 
@@ -267,18 +284,22 @@ export class CajaDeAhorroService {
       }
 
       const yaEran = await this.refsExistentes(trx, null);
+      // `[CAH.1.2b]` Las membresías una sola vez para toda la ventana, no una consulta por semana.
+      const membresias = await this.membresias(trx, null);
       const semanas: SemanaEnLaBandeja[] = [];
       for (const [semana, g] of porSemana) {
         const d = derivarSemanaDeAhorro(g);
         const suma = (c: string) => d.asientos.filter((a) => a.concepto === c).reduce((t, a) => t + a.centavos, 0n).toString();
         const asentados = d.asientos.filter((a) => yaEran.has(`cah:${a.employeeCode}:${a.semana}:${a.concepto}`)).length;
         const deberia = d.asientos.length;
+        const sinInscribir = sinSerSociosAlPagar(d.asientos, membresias).length;
         semanas.push({
           semana,
           personas: new Set(d.asientos.map((a) => a.employeeCode)).size,
           ahorro: suma('056'),
           prestamo: suma('057'),
           conflictos: d.conflictos.length,
+          sinInscribir,
           asentados,
           deberia,
           // ⛔ El orden importa: una semana detenida NO se llama «lista» aunque parte ya esté
@@ -286,6 +307,8 @@ export class CajaDeAhorroService {
           estado: d.conflictos.length ? 'detenida'
             : deberia === 0 ? 'lista'
             : asentados === deberia ? 'asentada'
+            // `[CAH.1.2b]` Con alguien sin inscribir, registrar la rechaza: decir «lista» sería mentir.
+            : sinInscribir > 0 ? 'detenida'
             : asentados > 0 ? 'parcial' : 'lista',
         });
       }
@@ -305,6 +328,18 @@ export class CajaDeAhorroService {
     const semana = this.sabado(fecha);
     return this.enTenant(tenantId, async (trx) => {
       const vista = await this.armar(trx, semana);
+      // `[CAH.1.2b]` ⛔⛔ Antes de escribir una sola línea: si el recibo le descontó a alguien que no
+      // era socio el día del pago, no entra NADIE de la semana. Registrar abriría su cuenta del libro,
+      // que es inmutable, sin que RH lo haya inscrito. El conflicto de importe se dice primero porque
+      // pide mirar el recibo; éste pide inscribir.
+      if (!vista.conflictos.length && vista.sinInscribir.length) {
+        const n = vista.sinInscribir.length;
+        throw new UnprocessableEntityException({
+          codigo: 'descontados_sin_inscribir',
+          mensaje: `El recibo de la semana del ${semana} le descontó caja de ahorro a ${n} ${n === 1 ? 'persona que no estaba inscrita' : 'personas que no estaban inscritas'} el día del pago. No entra ninguna línea hasta que RH ${n === 1 ? 'la inscriba' : 'las inscriba'} en Socios.`,
+          sinInscribir: vista.sinInscribir,
+        });
+      }
       if (!vista.puedeAsentarse) {
         throw new UnprocessableEntityException({
           codigo: 'semana_con_conflictos',
@@ -732,6 +767,26 @@ export class CajaDeAhorroService {
   // se escribe lo que la regla dijo. Si una validación aparece escrita de los dos lados, es un
   // defecto: la regla manda.
 
+  /**
+   * `[CAH.1.2b]` Las membresías no borradas de esas personas (`null` = todas), vigentes o pasadas.
+   * Basta con la fila del socio: si era socio un día lo dicen su alta y su baja, no su cuota.
+   */
+  private async membresias(trx: Knex.Transaction, codigos: string[] | null): Promise<Socio[]> {
+    if (codigos && codigos.length === 0) return [];
+    const { rows } = await trx.raw(
+      `SELECT employee_code, member_no, to_char(joined_on,'YYYY-MM-DD') AS joined_on,
+              to_char(left_on,'YYYY-MM-DD') AS left_on, left_reason, authority
+         FROM hr.savings_members
+        WHERE deleted_at IS NULL${codigos ? ' AND employee_code = ANY(?)' : ''}`,
+      codigos ? [codigos] : [],
+    );
+    return (rows as Record<string, string | number | null>[]).map((f) => ({
+      employeeCode: String(f['employee_code']), memberNo: Number(f['member_no']),
+      joinedOn: String(f['joined_on']), leftOn: f['left_on'] ? String(f['left_on']) : null,
+      leftReason: f['left_reason'] ? String(f['left_reason']) : null, authority: String(f['authority']),
+    }));
+  }
+
   /** Lee de la base las tres piezas de una persona. `null` si no está inscrita. */
   private async leerSocio(trx: Knex.Transaction, empleado: string): Promise<{ socio: Socio; cuotas: Cuota[]; tramos: TramoDeEstado[]; id: string } | null> {
     const { rows } = await trx.raw(
@@ -807,9 +862,10 @@ export class CajaDeAhorroService {
    * `[CAH.1.0a]` **Inscribir.** Las tres filas del alta Y las dos cuentas del libro, en UNA
    * transacción.
    *
-   * ⭐⭐ Que la cuenta se abra acá es el punto del item, no un detalle: hoy la abre `asentarSemana`
-   * como efecto colateral, de quien caiga en el recibo, sin que nadie lo autorice — y una cuenta
-   * del libro es **inmutable**. Abrirla dentro del alta la ata a una decisión con dueño y fecha.
+   * ⭐⭐ Que la cuenta se abra acá es el punto del item, no un detalle: antes la abría `asentarSemana`
+   * como efecto colateral, de quien cayera en el recibo, sin que nadie lo autorizara — y una cuenta
+   * del libro es **inmutable**. Abrirla dentro del alta la ata a una decisión con dueño y fecha, y
+   * desde `[CAH.1.2b]` asentar frena si alguien del recibo no pasó por aquí.
    */
   async inscribir(datos: { empleado: string; desde: string; cuotaMinor: string; autoridad: string }, tenantId?: string): Promise<ResultadoDelPadronHttp> {
     return this.enTenant(tenantId, async (trx) => {

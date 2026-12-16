@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { posicionDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 
 /**
@@ -73,7 +74,7 @@ describe('[IC.F24] el conteo se guarda en la unidad del teórico', () => {
     expect(SUBMIT, 'no se encontró submitCount()').not.toBe('');
     expect(SUBMIT).toContain('patch.count_1_unit');
     // El bloque termina donde empieza OTRO método, y no contiene ninguno.
-    const resto = SERVICIO.slice(SERVICIO.indexOf(SUBMIT) + SUBMIT.length);
+    const resto = SERVICIO.slice(posicionDe(SERVICIO, SUBMIT) + SUBMIT.length);
     expect(resto, 'el corte no cae en la firma del método siguiente').toMatch(
       /^\n  (?:public |private |protected )?(?:static )?(?:async )?[A-Za-z_]\w*\s*[(<]/,
     );

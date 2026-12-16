@@ -1,5 +1,5 @@
-import { diaMxDeInstante, type EtiquetaCaja } from '@megadulces/contracts';
-import { CSS_ETIQUETA_CAJA, PAGINA_TSC_3X, etiquetasCajaHtml } from '@megadulces/ui-web';
+import { diaMxDeInstante, type EtiquetaCaja, type EtiquetaCajaRecepcion } from '@megadulces/contracts';
+import { CSS_ETIQUETA_CAJA, CSS_ETIQUETA_CAJA_RECEPCION, PAGINA_TSC_3X, etiquetasCajaHtml, etiquetasCajaRecepcionHtml } from '@megadulces/ui-web';
 import { printIsolated } from '../../shared/util/print-isolated';
 
 /**
@@ -20,6 +20,30 @@ export function imprimirEtiquetasCaja(etiquetas: readonly EtiquetaCaja[], onDone
     fallbackClass: 'etiquetas-caja-fallback',
     onDone,
   });
+}
+
+/**
+ * `[PQ.112.12]` La etiqueta horizontal de la caja con número, por el mismo camino (controlador de Windows de la TSC,
+ * hoja de 100 × 48 mm, filas de 3). Las etiquetas llegan armadas por el servidor.
+ */
+export function imprimirEtiquetasRecepcion(etiquetas: readonly EtiquetaCajaRecepcion[], onDone?: () => void): void {
+  if (!etiquetas.length) {
+    onDone?.();
+    return;
+  }
+  printIsolated({
+    html: etiquetasCajaRecepcionHtml(etiquetas),
+    page: PAGINA_TSC_3X,
+    css: CSS_ETIQUETA_CAJA_RECEPCION,
+    bodyClass: 'etiquetas-caja-printing',
+    fallbackClass: 'etiquetas-caja-fallback',
+    onDone,
+  });
+}
+
+/** La vista previa de una etiqueta horizontal, a tamaño real (una fila de la hoja). */
+export function documentoVistaPreviaRecepcion(etiquetas: readonly EtiquetaCajaRecepcion[]): string {
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><style>${CSS_ETIQUETA_CAJA_RECEPCION}html,body{margin:0;padding:0;overflow:hidden;background:white}</style></head><body>${etiquetasCajaRecepcionHtml(etiquetas)}</body></html>`;
 }
 
 /**

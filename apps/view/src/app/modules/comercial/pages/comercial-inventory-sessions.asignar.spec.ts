@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { posicionAtras, posicionDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 import { hayCambiosAlAsignar } from './comercial-inventory-sessions.component';
 
@@ -24,7 +25,7 @@ describe('[ICR.UI.S] cerrar «Asignar» con cambios sin guardar', () => {
 describe('[ICR.UI.S] la plantilla de «Asignar»', () => {
   const fuente = readFileSync(join(__dirname, 'comercial-inventory-sessions.component.ts'), 'utf8');
   const ini = fuente.indexOf('Quién cuenta ·');
-  const dialogo = fuente.slice(fuente.lastIndexOf('<p-dialog', ini), fuente.indexOf('</p-dialog>', ini));
+  const dialogo = fuente.slice(posicionAtras(fuente, '<p-dialog', ini), posicionDe(fuente, '</p-dialog>', ini));
 
   it('⛔ no se cierra al tocar fuera ni con Esc sin preguntar, y la X es la suya', () => {
     expect(dialogo).toContain('[dismissableMask]="false"');

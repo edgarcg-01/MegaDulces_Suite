@@ -43,7 +43,7 @@ export function armarCobrosClientes(hechos: HechosCobrosClientes, desde: string,
   for (const c of hechos.clientes) if (c.nombre && !nombres.has(`${c.sucursal}|${c.codigo}`)) nombres.set(`${c.sucursal}|${c.codigo}`, c.nombre);
   const nombreDe = (sucursal: string, cliente: string): string | null => nombres.get(`${sucursal}|${cliente}`) ?? null;
   const usados = new Set<string>();
-  const testigo: Record<TestigoKeplerDto, number> = { coincide: 0, otra_factura: 0, otro_cliente: 0, sin_cobro: 0 };
+  const testigo: Record<TestigoKeplerDto, number> = { coincide: 0, otra_factura: 0, otro_cliente: 0, otra_forma_de_pago: 0, sin_cobro: 0 };
   const aMano: Partial<Record<MotivoCobroAManoDto, number>> = {};
   const renglones: CobroClienteDto[] = [];
   let listas = 0;
@@ -66,7 +66,7 @@ export function armarCobrosClientes(hechos: HechosCobrosClientes, desde: string,
     }
 
     listas++;
-    const t = testigoDeKepler({ sucursal: p.sucursal, cliente: p.cliente, factura: p.factura.folio, importe: p.importe, dia: d.fecha }, hechos.cobros, usados);
+    const t = testigoDeKepler({ sucursal: p.sucursal, cliente: p.cliente, factura: p.factura.folio, importe: p.importe, dia: d.fecha, forma_pago: p.forma_pago }, hechos.cobros, usados);
     testigo[t.testigo]++;
     renglones.push({
       renglon_banco: d.line_key, fecha_banco: d.fecha, importe: p.importe, evidencia: p.evidencia, estado: 'lista',

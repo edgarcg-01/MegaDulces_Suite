@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CapturaPropia } from './conteo-anaquel';
@@ -88,7 +89,7 @@ describe('[EA.1.5] la tarjeta «Anotado · Deshacer esta captura» se va al cerr
   it('el cierre exitoso la limpia', () => {
     const cierre = metodoDe(CONTEO, '  private async enviarCierre(', '\n  }\n');
     expect(cierre, 'no se encontró enviarCierre').not.toBe('');
-    const exito = cierre.slice(cierre.indexOf('next: (r) => {'));
+    const exito = tramoDe(cierre, 'next: (r) => {');
     expect(exito.indexOf('this.anotado.set(null);'), 'al cerrar el anaquel sigue a la vista «Deshacer esta captura» del anaquel cerrado')
       .toBeGreaterThan(-1);
     expect(exito.indexOf('this.anotado.set(null);')).toBeLessThan(exito.indexOf('this.aplicarRespuestaDeLaCola(r.siguiente);'));

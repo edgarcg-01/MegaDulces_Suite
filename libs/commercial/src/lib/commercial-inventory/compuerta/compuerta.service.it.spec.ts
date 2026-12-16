@@ -14,6 +14,7 @@ import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { InventoryGateService, CODIGOS_COMPUERTA, type CompuertaDelFolio } from './compuerta.service';
 import { InventoryCountService } from '../inventory-count.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -25,9 +26,7 @@ async function migUp(rel: string, k: Knex): Promise<void> {
   await m.up(k);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.Z1.6] NO MEDIDO: sin TP_IT_DB la compuerta, los recuentos y la firma del acta no se ejercen contra base real.');
+const suite = baseRealDisponible('la compuerta, los recuentos y la firma del acta no se ejercen contra base real', '[ICR.Z1.6]').medir ? describe : describe.skip;
 
 interface Rechazo {
   status: number;

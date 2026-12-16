@@ -59,6 +59,7 @@
       // [PDV.R0] El protocolo de la caja: lo usan la caja (navegador, R1) y la central (API). Por subruta, como EMB.24.
       "@megadulces/contracts/pos/protocolo-caja": ["libs/contracts/src/pos/protocolo-caja.ts"],
       "@megadulces/contracts/testing/recorte-de-fuente": ["libs/contracts/src/testing/recorte-de-fuente.ts"],
+      "@megadulces/contracts/testing/suite-contra-base-real": ["libs/contracts/src/testing/suite-contra-base-real.ts"],
       // [BU.4] ¿Es un código de barras? La misma regla en el vendedor, en view y en la API.
       "@megadulces/contracts/http/codigo-de-barras": ["libs/contracts/src/http/codigo-de-barras.contract.ts"],
       // [PQ.157] La decisión de costo por renglón: la usa el dominio de Compras y, en C3, la pantalla de Revisión.
@@ -75,6 +76,8 @@
       "@megadulces/contracts/finance/validacion-pago": ["libs/contracts/src/finance/validacion-pago.contract.ts"],
       // [PGP.194] El aviso de pago al proveedor (qué lleva, su mensaje y sus ligas): la leen la API y la pantalla de Pagos.
       "@megadulces/contracts/finance/aviso-de-pago": ["libs/contracts/src/finance/aviso-de-pago.contract.ts"],
+      // [PGP.261] Los contactos de cobranza de los proveedores del día: la leen la API y la pantalla de Pagos.
+      "@megadulces/contracts/finance/contactos-de-cobranza": ["libs/contracts/src/finance/contactos-de-cobranza.contract.ts"],
       // [PGP.108] La factura del pago con su CFDI (PUE/PPD): la leen la API y la pantalla de Pagos.
       "@megadulces/contracts/finance/cfdi-factura": ["libs/contracts/src/finance/cfdi-factura.contract.ts"],
       // [PGP.223] La norma fiscal del CFDI (qué factura sirve para pagar, comprar, gastar o vender): API y pantallas.

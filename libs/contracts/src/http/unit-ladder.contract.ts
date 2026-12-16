@@ -17,7 +17,7 @@ export interface UnidadEscalera {
 }
 
 const ABR: Record<string, string> = {
-  PZA: 'pz', PAQ: 'paq', KG: 'kg', CJA: 'cj', CAJA: 'cj', BTO: 'bto', BULTO: 'bto', CUB: 'cub', CUBETA: 'cub',
+  PZA: 'pz', PAQ: 'paq', KG: 'kg', KGS: 'kg', CJA: 'cj', CAJA: 'cj', BTO: 'bto', BULTO: 'bto', CUB: 'cub', CUBETA: 'cub',
 };
 const NOMBRE: Record<string, string> = {
   pz: 'Pieza', paq: 'Paquete', kg: 'Kilo', cj: 'Caja', bto: 'Bulto', cub: 'Cubeta', 'u.': 'Unidad',

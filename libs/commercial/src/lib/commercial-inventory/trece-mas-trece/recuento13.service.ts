@@ -311,7 +311,11 @@ export interface HacerRecuento13Dto {
 }
 
 export interface Hecho13 {
-  hecho: { tarea_id: string; tipo: TipoTarea };
+  /**
+   * `repeated` ⭐ `[ICR.R4a]` = la tarea ya estaba hecha por esta misma persona con este mismo número (se cayó la red
+   * después de guardar y el teléfono la reenvió): no se escribió nada otra vez. Mismo nombre que en el Seguimiento.
+   */
+  hecho: { tarea_id: string; tipo: TipoTarea; repeated?: boolean };
   /** ⛔ Si el motor no pudo correr después del recuento, se dice: `NO_MEDIDO`, nunca «al día». */
   motor: 'al_dia' | 'NO_MEDIDO';
   siguiente: Siguiente13;
@@ -420,6 +424,8 @@ const MENSAJES: Record<string, string> = {
   RECONTADOR_YA_LO_CONTO: 'Tú contaste eso: lo recuenta otra persona.',
   RECONTADOR_VIO_EL_TEORICO: 'Viste el teórico de ese producto: ya no puedes recontarlo.',
   TAREA_NO_ES_TUYA: 'Esa tarea no está tomada por ti.',
+  // `[ICR.R4a]` El mismo código y la misma forma que el Seguimiento (`seguimiento.service.ts`); aquí se avisa al supervisor.
+  TAREA_YA_HECHA: 'Ese recuento ya lo hiciste; lo asentado no se cambia. Avisa a tu supervisor si te equivocaste.',
   TAREA_CANCELADA: 'Esa tarea ya no hace falta: se canceló. Pide la siguiente.',
   TAREA_DE_OTRO_TIPO: 'Esa tarea pide otra captura.',
   CANTIDAD_INVALIDA: 'La cantidad tiene que ser un número entero, de 0 en adelante (en el barrido, de 1 en adelante).',
@@ -744,12 +750,19 @@ export class Recuento13Service {
     return this.tk.run(async (trx: Knex.Transaction) => {
       const folio = await this.folio13(trx, countId, true);
       await candado13(trx, countId);
-      const fila = await trx('commercial.inventory_count_recounts').where({ id: tareaId, count_id: countId }).first('id', 'list', 'status', 'taken_by', 'aisle_id', 'product_id');
+      const fila = await trx('commercial.inventory_count_recounts').where({ id: tareaId, count_id: countId }).first('id', 'list', 'status', 'taken_by', 'aisle_id', 'product_id', 'recounted_by', 'quantity');
       if (!fila || !TOMABLES.includes(fila.list)) throw new NotFoundException('Esa tarea no existe en este folio.');
       // `[ICR.13+13.O4]` El motor puede cancelar una tarea que alguien trae tomada (el 2.º error de una muestra cancela
       // lo que faltaba de ella). Se dice con su código: la pantalla la retira y pide la siguiente. Antes contestaba
       // «no está tomada por ti» y la persona no podía ni hacerla ni soltarla. Lo encontró el simulador de piso.
       if (fila.status === 'cancelada') throw rechazoHttp('TAREA_CANCELADA');
+      // ⭐ `[ICR.R4a]` (ley 6) Repetirla no duplica ni falla: si la red se cayó DESPUÉS de guardar, el teléfono reenvía lo
+      // mismo y antes recibía «no está tomada por ti», sin la siguiente tarea. Con el mismo número es un «ya quedó»;
+      // con otro, se rechaza: lo asentado no se cambia (ley 3). La misma regla que el Seguimiento.
+      if (fila.status === 'hecha' && fila.recounted_by === uid) {
+        await this.mismoRecuento(trx, countId, fila, dto);
+        return this.cerrarHecho(trx, countId, tareaId, fila.list as TipoTarea, uid, true);
+      }
       if (fila.status !== 'tomada' || fila.taken_by !== uid) throw rechazoHttp('TAREA_NO_ES_TUYA');
 
       // ⭐ `[ICR.13+13.BARRIDO]` ANTES de reconstruir: lo que el barrido vio y el folio no tiene, se da de alta.
@@ -817,19 +830,49 @@ export class Recuento13Service {
         throw e;
       }
 
-      // El motor: lo que este recuento decidió (un tercer conteo, un escalamiento, un barrido) entra a la base ya.
-      // En su propio punto de guardado: si falla, el recuento queda y se dice NO_MEDIDO; la siguiente acción lo reintenta.
-      let motor: Hecho13['motor'] = 'al_dia';
-      try {
-        await trx.transaction((sp) => reconciliar13(sp, countId, uid));
-      } catch (e) {
-        motor = 'NO_MEDIDO';
-        this.logger.error(`[ICR.13+13] NO MEDIDO: el motor falló después del recuento ${tareaId} del folio ${countId}: ${(e as Error).message}. El recuento quedó; la siguiente acción lo reintenta.`);
-      }
-      // ⭐ Mínimos clics: en la misma respuesta, la siguiente tarea (ya tomada a su nombre).
-      const siguiente = await this.siguienteEn(trx, countId, uid);
-      return { hecho: { tarea_id: tareaId, tipo }, motor, siguiente };
+      return this.cerrarHecho(trx, countId, tareaId, tipo, uid, false);
     });
+  }
+
+  /**
+   * Después de un recuento (o de su reenvío): el motor y la siguiente tarea.
+   * El motor: lo que este recuento decidió (un tercer conteo, un escalamiento, un barrido) entra a la base ya.
+   * En su propio punto de guardado: si falla, el recuento queda y se dice NO_MEDIDO; la siguiente acción lo reintenta
+   * (por eso el reenvío también lo corre: si la primera vez quedó NO_MEDIDO, ésta es la siguiente acción).
+   */
+  private async cerrarHecho(trx: Knex.Transaction, countId: string, tareaId: string, tipo: TipoTarea, uid: string, repetido: boolean): Promise<Hecho13> {
+    let motor: Hecho13['motor'] = 'al_dia';
+    try {
+      await trx.transaction((sp) => reconciliar13(sp, countId, uid));
+    } catch (e) {
+      motor = 'NO_MEDIDO';
+      this.logger.error(`[ICR.13+13] NO MEDIDO: el motor falló después del recuento ${tareaId} del folio ${countId}: ${(e as Error).message}. El recuento quedó; la siguiente acción lo reintenta.`);
+    }
+    // ⭐ Mínimos clics: en la misma respuesta, la siguiente tarea (ya tomada a su nombre).
+    const siguiente = await this.siguienteEn(trx, countId, uid);
+    return { hecho: { tarea_id: tareaId, tipo, ...(repetido ? { repeated: true } : {}) }, motor, siguiente };
+  }
+
+  /**
+   * ⭐ `[ICR.R4a]` ¿El reenvío trae el MISMO número que quedó asentado? Se convierte igual que la primera vez (la unidad,
+   * «no hay» y, en «tercero sólo tienda», la bodega). Si no es el mismo: `TAREA_YA_HECHA`. El barrido no se compara
+   * (lo visto ya entró como hallazgos): su reenvío es el del teléfono, que manda lo mismo que guardó.
+   */
+  private async mismoRecuento(
+    trx: Knex.Transaction,
+    countId: string,
+    fila: { id: string; list: string; product_id: string | null; quantity: unknown },
+    dto: HacerRecuento13Dto,
+  ): Promise<void> {
+    const tipo = fila.list as TipoTarea;
+    if (tipo === 'barrido') return;
+    const noHay = formaDeNoHayEnRecuento(dto, tipo);
+    const campo = tipo === 'busqueda' ? 'encontrado' : 'cantidad';
+    let n = noHay
+      ? 0
+      : (await this.recontadoEnLaUnidadDelProducto(trx, fila.product_id, numero(dto[campo], campo), dto.unidad)).n;
+    if (tipo === 'tercer_conteo' && TERCERO_SOLO_TIENDA.has(countId)) n += await this.bodegaDelRenglon(trx, countId, fila.id);
+    if (Number(fila.quantity) !== n) throw rechazoHttp('TAREA_YA_HECHA');
   }
 
   /**

@@ -1033,8 +1033,9 @@ descifró con la contraseña tachada y se borró. Lo que contestó:
     el ODS (sólo 2 renglones sencillos, así que prueba poco), los campos coinciden con columnas de `kdm2`, salvo
     `k_docto` (se arma con caja, folio y partida), `k_ivaDoc` y `k_doctoN` (configuración de documentos, `kdmm`) y
     `k_inv` (parece la existencia del momento).
-  - **Falta capturar esas dos llamadas** (la primera captura no las guardó completas y ya se borró). Basta un ensayo en
-    seco: abrir la ventana, cargar la lista y cerrar la pantalla sin guardar. No timbra nada.
+  - ~~Falta capturar esas dos llamadas.~~ **Corregido el 2026-12-15:** la respuesta con los renglones (`k_docto`) sí quedó
+    completa, y de las preguntas quedó el tamaño exacto, que alcanzó para reconstruirlas (R2, abajo). De la lista
+    (`k_doctosPrv`) sólo falta la respuesta, y R2 no la usa: los tickets los escoge la Suite.
 - **Lo que R0 no contesta:**
   - si el servidor rechaza un ticket ya facturado. No se prueba sobre lo vivo: va al ensayo de R3, en una copia;
   - el tiempo con una global de cientos de tickets (R2, contra una copia);
@@ -1105,7 +1106,8 @@ la mañana):
 **Lo que R1 no ve, dicho en su ayuda:** una devolución hecha sin decir de qué factura salió (Kepler no guarda la liga).
 **Límites que no se construyen:** una factura con renglones de dos tickets (0 casos desde el 1-nov); si el SAT tiene viva la
 global (`estatus_sat` dice «desconocido» en todas); dos facturas vivas del mismo ticket cuentan como una (es de CSU.45). Una
-global del 2-nov difiere de sus tickets por unos pesos: la pantalla lo dice; la causa no está medida.
+global del 2-nov difiere de sus tickets por unos pesos: es un renglón de 2,400 piezas, y Kepler redondea el precio sin
+impuestos antes de multiplicar (medido con R2). No falta ni sobra ningún ticket; la pantalla todavía lo marca «difiere».
 
 **La pantalla de R1.** Pestaña «Factura global» en Cortes y arqueos, después de «Tickets sin factura» (idea de Francisco), en
 `/finanzas/cortes-sucursales/factura-global`, con el permiso y el alcance por sucursal de Cortes. Tipo `bandeja`.
@@ -1117,6 +1119,48 @@ global del 2-nov difiere de sus tickets por unos pesos: la pantalla lo dice; la 
    la factura y su XML. Orden, total, Excel y la dirección guarda los filtros. Rango de 31 días o menos, hasta ayer.
 4. **Ligas:** viene del corte de cada caja; lo que faltó lleva a «Tickets sin factura» con la sucursal y el día puestos.
 5. **Le toca:** a Contabilidad (D4).
+
+**R2, construida (CSU.GL.2, 2026-12-15; sin soltar).** Arma la solicitud y no la manda: no hay red ni base de datos, y nadie
+la llama todavía. Tres piezas en `libs/finance/src/lib/cortes-sucursales/` y dos compartidas con los cobros:
+
+- `factura-global.calculo.ts`: las cuentas de la pantalla, leídas del programa. Dos cosas que no se adivinan: el precio se
+  redondea a centavos antes de multiplicar, y el IEPS de cada renglón no se redondea, sólo la suma.
+- `factura-global-docnew.armador.ts`: lo que se le pregunta a Kepler por cada ticket, si su caja sigue abierta, y el
+  formulario completo con lo que conteste.
+- En platform-core, `cliente/formulario.ts` (combos, sesión y números, que nacieron en el cobro) y `cliente/consultas.ts`
+  (las preguntas de una pantalla a su servidor).
+
+**Medido:**
+
+| Contra qué | Resultado |
+|---|---|
+| El alta real de R0, armada con la respuesta que Kepler le dio a la ventana (fuera del repo: lleva el nombre de una persona) | idéntica, 13,530 bytes de 13,530 |
+| Las preguntas de la ventana, por su tamaño en la captura | iguales: 532, 1,512 y 160 bytes |
+| Los renglones de las 487 globales timbradas del 16-oct al 14-dic, calculados desde sus tickets | 945,719 de 945,719 |
+| IEPS, IVA y total de esas globales | 487 de 487, al centavo |
+| El armador completo con ellas | arma 486; la otra mezcló ventas de dos días y la Suite hace una por día (D4) |
+
+El control se repite con `node database/scripts/csugl2-cuentas-global-prod.js <desde> <hasta>` (sólo lectura). Si se redondea el
+IEPS por renglón, fallan 465 de las 487: el control distingue. **La Suite sabe cuánto va a sumar la factura antes de pedirla.**
+
+**Lo que niega, con su motivo:** un ticket ya facturado, cancelado, de otro día, de otro cliente o repetido · uno del que
+Kepler facturaría otra cantidad que la que la Suite revisó · una tasa que no es de la casa · una caja sin el IVA por producto
+· una venta de más de dos días, que Kepler no deja fechar · **una venta que se timbraría en otro mes**.
+
+**Lo que se supo de paso.** El documento lleva la fecha de la venta, no la del timbrado, aunque se haga uno o dos días después.
+Las 487 van a Diario, Efectivo, PUE y S01 (en las que tienen XML). Uno de cada cuatro días lleva un ticket a medias, del que
+sólo entra lo que falta.
+
+**Lo que R3 tiene que resolver antes del piloto:**
+
+1. **El tamaño.** Un renglón pesa 1.8 KB: la global más grande del periodo (7,830 renglones) son unos 14 MB, y la Suite manda
+   sin comprimir. El alta más grande que se ha mandado por este camino es de 46 KB. Se prueba en la copia; si no pasa, se
+   escribe la compresión.
+2. **Cómo contesta Kepler por un ticket con IEPS, con descuento o a medias.** La captura sólo tuvo dos tickets sencillos; el
+   armador lee el IEPS donde el programa lo lee, y se niega si el ticket lo cobró y ningún renglón lo dice. Lo muestra un
+   ensayo en seco (abrir la ventana con un día completo y no timbrar), que además mide cuánto tarda.
+3. **El último día del mes.** En dos meses nunca se timbró en el mes siguiente: qué periodo debe llevar lo dice Contabilidad.
+4. **La respuesta del alta no se guarda ni se registra completa:** sólo `ok`, folio, póliza y UUID, como ya lo hace el cobro.
 
 **La pantalla de R4: maqueta (2026-12-14, fuera del repo).** La misma pestaña, con el botón de timbrar dentro del detalle y
 arriba de todo la global que quedó sin respuesta de Kepler. Los cuatro caminos que no son el feliz: falta un corte → no hay
@@ -1131,7 +1175,7 @@ mes del periodo · escala de la 08 (la global con más renglones de la red) · e
 Kepler lo permite). Contra una copia, nunca sobre lo vivo; un
 control por familia de fallas.
 
-**No medido.** El tiempo del alta con miles de renglones (la prueba de R0 lleva 2 tickets: lo mide R2 contra una copia); si el servidor revisa el pendiente; qué
+**No medido.** El tiempo del alta con miles de renglones (la prueba de R0 lleva 2 tickets: lo mide R3 contra una copia; armarla tarda menos de un segundo); si el servidor revisa el pendiente; qué
 documentos ofrece `k_doctosPrv` en el servidor (la ventana ya se leyó: ver arriba).
 ## 8j. La baja en Kepler se ve en la Suite (CSU.47) — ficha, mediano; D1 decidida por Edgar el 2026-12-13
 

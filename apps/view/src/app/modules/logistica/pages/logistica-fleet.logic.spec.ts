@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { hayCambios, huellaDeFormulario } from './logistica-fleet.logic';
 
@@ -43,7 +44,7 @@ describe('hayCambios — contra cómo se abrió la ventana', () => {
 
 describe('la ventana de la unidad (fuente)', () => {
   const src = readFileSync(join(__dirname, 'logistica-fleet.component.ts'), 'utf8');
-  const ventana = src.slice(src.indexOf('<!-- Vehicle dialog -->'), src.indexOf('<!-- Driver dialog -->'));
+  const ventana = tramoDe(src, '<!-- Vehicle dialog -->', '<!-- Driver dialog -->');
 
   it('con algo tecleado o guardando, la X y Esc no la cierran', () => {
     expect(ventana).toMatch(/\[closable\]="!vTrabado\(\)"/);

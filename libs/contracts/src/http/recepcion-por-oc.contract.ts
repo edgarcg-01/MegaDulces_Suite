@@ -1,0 +1,218 @@
+/**
+ * `[PQ.112.13]` **Recibir contra la OC, en sombra** — E2a de la recepción por escaneo en CEDIS (anexo R §9b).
+ *
+ * Lo que comparten la pantalla del Andén y el servidor: las reglas del conteo (DR12, DR13), los kilos (M5) y la
+ * forma de los endpoints de `commercial/receiving/oc`. El servidor valida otra vez todo lo que la pantalla manda.
+ *
+ * En sombra nada de esto mueve existencia ni escribe en Kepler: Recepción sigue capturando la orden de entrada
+ * X-A-40, y la comparación (E2c) cruza lo recibido aquí contra ella.
+ */
+import { MAX_CAJAS_POR_ENVIO, type CajaPedida, type CajaRegistrada, type EtiquetaCajaRecepcion } from './receiving-boxes.contract';
+
+/**
+ * DR12 (Edgar, 2026-12-15): **hasta 10 cajas se escanea cada una**; con más de 10 se puede teclear el total.
+ * Medido: el 56 % de los renglones de CEDIS traen 10 cajas o menos (M4).
+ */
+export const TOPE_DE_ESCANEO = 10;
+
+/** Cómo se contaron las cajas de un envío. */
+export type ConteoDeCajas = 'escaneado' | 'tecleado';
+
+/**
+ * Los kilos como los teclea la persona, a número. Liberal con la forma (`12.5`, `12,5`, `1,250.5`, espacios), nunca
+ * con el significado: `1,250` puede ser mil doscientos cincuenta o uno punto veinticinco, y no se adivina (Postel,
+ * `DESIGN.md` §10.12). Hasta 3 decimales, como la columna.
+ *
+ * ⚠️ El Andén de antes leía la cantidad con `parseInt` tras quitar todo lo que no era dígito: `12.5` se guardaba
+ * como `125`. Esta función existe para que eso no vuelva a pasar.
+ */
+export type KilosLeidos = { ok: true; kilos: number } | { ok: false; motivo: string };
+
+export function leerKilos(texto: string | number | null | undefined): KilosLeidos {
+  if (typeof texto === 'number') {
+    return Number.isFinite(texto) && texto > 0 ? redondear(texto) : { ok: false, motivo: 'Escribe los kilos.' };
+  }
+  const t = String(texto ?? '').replace(/\s+/g, '').replace(/kgs?$/i, '');
+  if (!t) return { ok: false, motivo: 'Escribe los kilos.' };
+  let normal: string;
+  if (/^[0-9]+$/.test(t)) normal = t;
+  else if (/^[0-9]+\.[0-9]+$/.test(t)) normal = t;
+  else if (/^[0-9]{1,3}(,[0-9]{3})+\.[0-9]+$/.test(t)) normal = t.replace(/,/g, '');
+  else if (/^[0-9]+,[0-9]{3}$/.test(t)) return { ok: false, motivo: `¿${t} son ${t.replace(',', '')} kilos o ${t.replace(',', '.')}? Escríbelo sin coma.` };
+  else if (/^[0-9]+,[0-9]{1,2}$/.test(t) || /^[0-9]+,[0-9]{4,}$/.test(t)) normal = t.replace(',', '.');
+  else return { ok: false, motivo: 'Los kilos van con números, como 12.5' };
+  const n = Number(normal);
+  if (!Number.isFinite(n) || n <= 0) return { ok: false, motivo: 'Los kilos tienen que ser más de cero.' };
+  return redondear(n);
+}
+
+function redondear(n: number): KilosLeidos {
+  const r = Math.round(n * 1000) / 1000;
+  if (r <= 0) return { ok: false, motivo: 'Los kilos tienen que ser más de cero.' };
+  if (r >= 1_000_000) return { ok: false, motivo: 'Son demasiados kilos para un envío: revisa la cantidad.' };
+  return { ok: true, kilos: r };
+}
+
+// ── Los endpoints de commercial/receiving/oc ────────────────────────────────────────────────────────────────
+
+/** Una OC abierta de la sucursal, para escogerla en el andén. */
+export interface OcParaRecibir {
+  folio: string;
+  doc_date: string;
+  proveedor_nombre: string | null;
+  /** Cuántos productos trae (sin cantidades: conteo ciego, DR13). */
+  productos: number;
+  /** Cuántos de esos ya tienen algo recibido en la Suite. */
+  recibidos: number;
+}
+
+/** `GET commercial/receiving/oc?sucursal=` — las OC abiertas, la más reciente primero. */
+export interface OcsParaRecibirResponse {
+  sucursal: string;
+  ocs: OcParaRecibir[];
+  tope: number;
+  has_more: boolean;
+}
+
+/**
+ * Un producto de la OC, **sin la cantidad pedida** (DR13: conteo ciego). Lleva lo que ya se recibió en la Suite
+ * para que la persona sepa qué le falta escanear, no cuánto «debería» haber.
+ */
+export interface ProductoDeLaOc {
+  sku: string;
+  nombre: string | null;
+  /** La unidad en que se pidió (`CJA`, `PAQ`, `KG`…), para saber si va por kilo. */
+  unidad_pedida: string;
+  /** Cajas vigentes recibidas de este producto en esta OC. */
+  cajas_recibidas: number;
+  /** Kilos recibidos (sólo si va por kilo). */
+  kilos_recibidos: number | null;
+}
+
+/** `GET commercial/receiving/oc/:folio?sucursal=` — la OC para recibir. */
+export interface OcParaRecibirDetalle {
+  sucursal: string;
+  folio: string;
+  doc_date: string;
+  proveedor_nombre: string | null;
+  productos: ProductoDeLaOc[];
+  /** Productos recibidos que no venían en la OC (DR26), con lo recibido. */
+  fuera_de_oc: ProductoDeLaOc[];
+}
+
+/**
+ * `GET commercial/receiving/oc/:folio/read?sucursal=&codigo=` — qué es lo que se escaneó, dentro de esta OC.
+ *  · `producto`: se reconoce; `liga_pendiente` si se reconoce por una liga que Compras aún no confirma;
+ *    `fuera_de_oc` si el producto existe pero no viene en esta OC (se registra y se marca, DR26).
+ *  · `ambiguo`: el código está en varios productos y la OC no desempata: la persona escoge.
+ *  · `desconocido`: Kepler no lo conoce: la persona lo liga a un producto de la OC (DR20).
+ *  · `caja_etiquetada`: es el número de una caja que ya tiene etiqueta de la Suite.
+ */
+export type LecturaEnLaOc =
+  | {
+      tipo: 'producto';
+      sku: string;
+      nombre: string | null;
+      unidad_pedida: string | null;
+      /** La caja de la ficha (unidad y cuántas piezas base trae), o null si la ficha no la confirma. */
+      caja: { unidad: string; uxc: number } | null;
+      unidad_base: string;
+      liga_pendiente: boolean;
+      fuera_de_oc: boolean;
+    }
+  | { tipo: 'ambiguo'; candidatos: Array<{ sku: string; nombre: string | null }> }
+  | { tipo: 'desconocido'; codigo: string }
+  | { tipo: 'caja_etiquetada'; numero: string };
+
+/** `POST commercial/receiving/oc/:folio/links` — liga un código desconocido a un producto de la OC (DR20). */
+export interface LigarCodigoRequest {
+  sucursal: string;
+  codigo: string;
+  sku: string;
+}
+
+/**
+ * `POST commercial/receiving/oc/:folio/received` — lo recibido de UN producto: sus cajas (cada una con su
+ * caducidad), las piezas sueltas y, si va por kilo, los kilos. `request_key` la genera la pantalla una vez por
+ * envío: repetirlo devuelve lo mismo (ley 6).
+ *
+ * ⛔ Si el producto está o no en la OC lo decide el servidor, no la pantalla. El nombre, la unidad y las piezas por
+ * caja también (de la ficha de la sucursal).
+ */
+export interface RegistrarRecibidoRequest {
+  request_key: string;
+  sucursal: string;
+  sku: string;
+  codigo_escaneado: string | null;
+  conteo: ConteoDeCajas;
+  cajas: CajaPedida[];
+  /** Piezas sueltas, en la unidad base. */
+  sueltas?: number | null;
+  kilos?: number | null;
+}
+
+export interface RecibidoRegistrado {
+  id: string;
+  sku: string;
+  nombre: string | null;
+  fuera_de_oc: boolean;
+  sueltas: number;
+  kilos: number | null;
+  estado: 'vigente' | 'anulada';
+}
+
+export interface RegistrarRecibidoResponse {
+  recibido: RecibidoRegistrado;
+  cajas: CajaRegistrada[];
+  etiquetas: EtiquetaCajaRecepcion[];
+  /** `true` si el envío ya se había registrado y se devolvió lo mismo. */
+  repetido: boolean;
+}
+
+/**
+ * Lo que está mal en lo recibido, en palabras para el andén, o `null`. Se valida igual en la pantalla y en el
+ * servidor. Las reglas:
+ *  · DR12: el total se teclea sólo con más de `TOPE_DE_ESCANEO` cajas; con 10 o menos se escanea cada una.
+ *  · Algo se recibe: cajas, piezas sueltas o kilos.
+ *  · Los kilos, si van, con decimal y más de cero (`leerKilos`).
+ */
+export function validarRecibido(b: Partial<RegistrarRecibidoRequest> | null | undefined): string | null {
+  if (!b) return 'Falta lo recibido.';
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(b.request_key ?? ''))) return 'Falta la llave del envío.';
+  if (!/^[0-9]{2}$/.test(String(b.sucursal ?? '').trim())) return 'La sucursal va como su clave de dos dígitos.';
+  if (!String(b.sku ?? '').trim()) return 'Falta el producto.';
+  if (b.conteo !== 'escaneado' && b.conteo !== 'tecleado') return 'Falta cómo se contaron las cajas.';
+  const cajas = Array.isArray(b.cajas) ? b.cajas : [];
+  if (cajas.length > MAX_CAJAS_POR_ENVIO) return `Son más de ${MAX_CAJAS_POR_ENVIO} cajas en un envío: revisa la cantidad.`;
+  if (b.conteo === 'tecleado' && cajas.length <= TOPE_DE_ESCANEO) {
+    return `Con ${TOPE_DE_ESCANEO} cajas o menos se escanea cada una.`;
+  }
+  const sueltas = b.sueltas == null ? 0 : Number(b.sueltas);
+  if (!Number.isFinite(sueltas) || sueltas < 0) return 'Las piezas sueltas no pueden ser negativas.';
+  let kilos: number | null = null;
+  if (b.kilos != null) {
+    const k = leerKilos(b.kilos);
+    if (!k.ok) return k.motivo;
+    kilos = k.kilos;
+  }
+  if (!cajas.length && sueltas === 0 && kilos == null) return 'No hay nada recibido: escanea una caja o escribe las piezas o los kilos.';
+  const vistos = new Set<number>();
+  for (const c of cajas) {
+    const n = Number(c?.consecutivo);
+    if (!Number.isInteger(n) || n < 1) return 'Cada caja lleva su número de caja (1, 2, 3…).';
+    if (vistos.has(n)) return `La caja ${n} viene dos veces.`;
+    vistos.add(n);
+    if (c.caducidad != null && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(String(c.caducidad))) return `La caducidad de la caja ${n} no es una fecha.`;
+  }
+  return null;
+}
+
+/** Lo validado para ligar un código, o el motivo. */
+export function validarLiga(b: Partial<LigarCodigoRequest> | null | undefined): string | null {
+  if (!b) return 'Falta la liga.';
+  if (!/^[0-9]{2}$/.test(String(b.sucursal ?? '').trim())) return 'La sucursal va como su clave de dos dígitos.';
+  const c = String(b.codigo ?? '').trim();
+  if (!/^[0-9A-Za-z]+$/.test(c) || c.length > 40) return 'El código escaneado no es válido.';
+  if (!String(b.sku ?? '').trim()) return 'Escoge el producto al que pertenece el código.';
+  return null;
+}

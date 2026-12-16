@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 import { ReceivingAuditorService } from './receiving-auditor.service';
 import { resolverPerfil, type PoliticaCaducidad } from './receiving-expiry-profile';
@@ -167,7 +168,7 @@ describe('[CE.2.1] el vale no cierra con mercancía sin fecha', () => {
 
 describe('[CE.2.1] el candado está en el cierre, antes de dar de alta', () => {
   const SESION = readFileSync(join(__dirname, 'receiving-session.service.ts'), 'utf8');
-  const cierre = SESION.slice(SESION.indexOf('async close('), SESION.indexOf('private async renglonesParaFecha('));
+  const cierre = tramoDe(SESION, 'async close(', 'private async renglonesParaFecha(');
   it('el 409 expiry_missing va antes del alta de stock', () => {
     const candado = cierre.indexOf("code: 'expiry_missing'");
     const alta = cierre.indexOf('recordMovementInTx');
@@ -193,8 +194,8 @@ describe('[CE.2.4] el rojo rechazado se le reclama a quien lo mandó', () => {
     expect(CLAIMABLE_KINDS).not.toContain('caducidad_corta'); // no es discrepancia de renglón
   });
   it('el reclamo va en la MISMA transacción que el rechazo, y sólo si el rechazo ganó', () => {
-    const reject = AUDITOR.slice(AUDITOR.indexOf('async reject('), AUDITOR.indexOf('async listCaptures('));
-    const tx = reject.slice(reject.indexOf('this.tk.run('));
+    const reject = tramoDe(AUDITOR, 'async reject(', 'async listCaptures(');
+    const tx = tramoDe(reject, 'this.tk.run(');
     expect(tx.indexOf("status: 'rejected'")).toBeGreaterThan(0);
     expect(tx).toMatch(/if \(n\) await this\.claims\.raiseForRejectedCaptureInTx\(trx,/);
   });

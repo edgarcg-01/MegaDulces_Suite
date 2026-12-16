@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 // ⚠️ Por SUBRUTA: el barrel `@megadulces/contracts` **no re-exporta `authz` a propósito**
 // (`[ID.28]`). Importarlo de ahí compila y deja `AUTHZ_TREE` en `undefined`, con lo que la
@@ -51,7 +52,7 @@ describe('[CPA.0] cierre contable — cableado', () => {
   const tabs = leer('apps/view/src/app/modules/contabilidad/contabilidad-tabs.ts');
 
   it('la ruta existe y la gatea el permiso correcto', () => {
-    const bloque = rutas.slice(rutas.indexOf("path: 'cierre'"));
+    const bloque = tramoDe(rutas, "path: 'cierre'");
     expect(bloque.slice(0, 400)).toContain('contabilidad-cierre.component');
     expect(bloque.slice(0, 400)).toContain(`permissionGuard(Permission.${PERMISO})`);
   });
@@ -74,7 +75,7 @@ describe('[CPA.0] cierre contable — cableado', () => {
   });
 
   it('⛔ NEGATIVA — no se gatea con el permiso del PUENTE: son dos públicos distintos', () => {
-    const bloque = rutas.slice(rutas.indexOf("path: 'cierre'"), rutas.indexOf("path: 'cierre'") + 400);
+    const bloque = rutas.slice(posicionDe(rutas, "path: 'cierre'"), posicionDe(rutas, "path: 'cierre'") + 400);
     expect(bloque).not.toContain('FISCAL_CONTPAQI_BRIDGE_VER');
   });
 

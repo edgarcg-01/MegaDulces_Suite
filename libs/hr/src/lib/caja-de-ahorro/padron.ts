@@ -375,3 +375,39 @@ export function contrastarRecibo(entrada: {
 export function esMarcaQuePideAtencion(m: MarcaDelRecibo): boolean {
   return m !== 'cuadra';
 }
+
+// ── ⛔⛔ Registrar la semana frena si el recibo descuenta a quien no es socio (`CAH.1.2b`) ────────
+
+/**
+ * **A quién le descontó el recibo de una semana sin que fuera socio el día del pago.** Devuelve los
+ * números de empleado, sin repetir y ordenados. Si devuelve alguno, la semana **no entra al libro**.
+ *
+ * ── Por qué frena la semana entera ────────────────────────────────────────────────────────────
+ * Registrar abre las cuentas del ahorrador en el libro, y una cuenta del libro es **inmutable**.
+ * Sin este freno, registrar le abría cuenta a quien cayera en el recibo, sin que RH lo inscribiera.
+ * Y la semana entra entera o no entra, igual que con un conflicto: dejar fuera a una persona y
+ * registrar al resto daría una semana que parece completa sin estarlo.
+ *
+ * ── Por qué el día de PAGO y no el sábado que nombra la semana ────────────────────────────────
+ * Lo que se registra es dinero retenido, y se retiene el día que se paga el recibo. Quien entró a
+ * mitad de semana y cobró ese recibo ya era socio cuando se le descontó.
+ *
+ * Una persona puede tener varias membresías (se dio de baja y volvió a entrar). Basta con que
+ * **una** la cubra ese día. Las membresías borradas no deben venir aquí: las filtra quien las lee.
+ */
+export function sinSerSociosAlPagar(
+  asientos: readonly { employeeCode: string; paidOn: Fecha }[],
+  membresias: readonly Socio[],
+): string[] {
+  const porPersona = new Map<string, Socio[]>();
+  for (const m of membresias) {
+    const g = porPersona.get(m.employeeCode);
+    if (g) g.push(m); else porPersona.set(m.employeeCode, [m]);
+  }
+  const fuera = new Set<string>();
+  for (const a of asientos) {
+    const suyas = porPersona.get(a.employeeCode) ?? [];
+    if (!suyas.some((m) => eraSocioA(a.paidOn, m))) fuera.add(a.employeeCode);
+  }
+  return [...fuera].sort();
+}

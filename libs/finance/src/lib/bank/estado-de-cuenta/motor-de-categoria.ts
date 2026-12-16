@@ -1,3 +1,4 @@
+import { diasHabiles, PLAZO_DE_CAPTURA } from '@megadulces/contracts';
 import { categoriaDelDocumento, clasificarRenglon } from './clasificador';
 import { cuentaDelMovimiento, type MapaDeCuentas } from './cuenta-de-kepler';
 import type { EvidenciaDeKepler } from './evidencia-de-kepler.query';
@@ -49,8 +50,11 @@ export const RESPONSABLE: Record<MotivoSinCategoria, Responsable> = {
 
 /** Pases de la conciliación que NO deciden categoría (medido ago–oct: «2p» 2 de 3, «group» 1 de 2). */
 export const PASES_DEBILES: ReadonlySet<string> = new Set(['motor-tes-2p', 'motor-tes-group']);
-/** Días hábiles que tarda la captura en Kepler (mediana 2–5, CB.53): dentro, «todavía no»; después, «no lo tiene». */
-export const PLAZO_DE_CAPTURA = 5;
+/**
+ * `[CSU.49]` El plazo (mediana 2–5, CB.53: dentro, «todavía no»; después, «no lo tiene») y la cuenta de días hábiles viven en
+ * `contracts`, porque Cortes y Facturas de contado usan la misma regla.
+ */
+export { diasHabiles, PLAZO_DE_CAPTURA };
 
 export type FuenteDelMotor = 'manual' | 'banco' | 'documento' | 'regla_del_libro' | 'deposito';
 
@@ -97,15 +101,6 @@ export interface ContextoDelMotor {
 
 const SIN = 'sin_clasificar';
 const PROPIOS_DEL_BANCO: ReadonlySet<string> = new Set(['iva_acreditable', 'comision_bancaria']);
-
-/** Días hábiles (lunes a viernes) entre dos fechas `YYYY-MM-DD`. */
-export function diasHabiles(desde: string, hasta: string): number {
-  const a = Date.parse(`${desde}T12:00:00Z`), b = Date.parse(`${hasta}T12:00:00Z`);
-  if (!(b > a)) return 0;
-  let n = 0;
-  for (let t = a + 86400000; t <= b; t += 86400000) { const d = new Date(t).getUTCDay(); if (d !== 0 && d !== 6) n++; }
-  return n;
-}
 
 const ok = (categoria: string, evidencia: Evidencia): DecisionDelMotor => ({ categoria, motivo: null, responsable: null, evidencia });
 const no = (motivo: MotivoSinCategoria, evidencia: Evidencia): DecisionDelMotor =>

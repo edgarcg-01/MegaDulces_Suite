@@ -4,10 +4,11 @@ import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform
 import type {
   HrAgregaAListaChequeDto, HrCierraListaChequeDto, HrDecideChequeDto, HrRenglonChequeDto, HrRevierteChequeDto,
   HrSemanaChequesDto, HrVigenciaChequeDto,
-  HrColaNominaDto, HrPeriodosDto, HrPuenteNominaDto, HrPuenteRegistroDto, HrResolucionDto, HrResuelveCasoDto,
+  HrColaNominaDto, HrCostoNominaDto, HrPeriodosDto, HrPersonasCostoDto, HrPuenteNominaDto, HrPuenteRegistroDto, HrResolucionDto, HrResuelveCasoDto,
 } from '@megadulces/contracts';
 import { HrNominaColaService } from './nomina-cola.service';
 import { HrNominaChequesService } from './nomina-cheques.service';
+import { HrNominaCostoService } from './nomina-costo.service';
 import { HrNominaPeriodosService } from './nomina-periodos.service';
 import { HrNominaPuenteService } from './nomina-puente.service';
 
@@ -41,6 +42,7 @@ export class HrNominaController {
     private readonly periodos: HrNominaPeriodosService,
     private readonly colaSrv: HrNominaColaService,
     private readonly cheques: HrNominaChequesService,
+    private readonly costo: HrNominaCostoService,
   ) {}
 
   // ⭐ El único verbo del módulo que NO toca personas: por eso lleva su propia clave y puede
@@ -92,6 +94,27 @@ export class HrNominaController {
   })
   resuelve(@Body() b: HrResuelveCasoDto): Promise<HrResolucionDto> {
     return this.colaSrv.resuelve(b);
+  }
+
+  // ── [NE.3.4] R2 — el costo de nómina por mes, sucursal y área ───────────────────────────
+
+  @Get('costo')
+  @RequirePermissions(Permission.HR_NOMINA_COSTO_VER)
+  @ApiOperation({ summary: 'RH · nómina — el costo de nómina (percepciones + cuotas patronales) por mes, sucursal y área, desde 2026. Dice qué sale de propuestas, qué no tiene área y qué conceptos quedaron fuera. Sólo lee.' })
+  costoDeNomina(@Query('desde') desde?: string, @Query('hasta') hasta?: string): Promise<HrCostoNominaDto> {
+    return this.costo.tablero(desde || undefined, hasta || undefined);
+  }
+
+  @Get('costo/personas')
+  @RequirePermissions(Permission.HR_NOMINA_COSTO_VER)
+  @ApiOperation({ summary: 'RH · nómina — las personas de UNA celda del tablero de costo, con sus semanas y sus recibos timbrados. La suma es la de la celda. Sólo lee.' })
+  personasDelCosto(
+    @Query('mes') mes: string,
+    @Query('sucursal') sucursal?: string,
+    @Query('area') area?: string,
+    @Query('sinAsignar') sinAsignar?: string,
+  ): Promise<HrPersonasCostoDto> {
+    return this.costo.personas(mes, sucursal || undefined, area || undefined, sinAsignar === '1' || sinAsignar === 'true');
   }
 
   // ── [NE.3.3] / [PGP.172] R1 — la lista semanal de cheques de nómina ─────────────────────

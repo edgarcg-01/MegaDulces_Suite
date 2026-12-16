@@ -1226,6 +1226,13 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.HR_NOMINA_CHEQUES)],
         loadComponent: () => import('./modules/rh/pages/rh-cheques-nomina.component').then(m => m.RhChequesNominaComponent),
       },
+      // `[NE.3.4]` R2 Costo de nomina por mes, sucursal y area: lo ven Direccion y RH. Solo lee; la
+      // misma llave que los dos endpoints de `hr/nomina/costo`.
+      {
+        path: 'costo-de-nomina',
+        canActivate: [anyPermissionGuard(Permission.HR_NOMINA_COSTO_VER)],
+        loadComponent: () => import('./modules/rh/pages/rh-costo-nomina.component').then(m => m.RhCostoNominaComponent),
+      },
       {
         path: 'asistencia',
         canActivate: [anyPermissionGuard(Permission.HR_ATTENDANCE_VER, Permission.HR_ATTENDANCE_GESTIONAR)],
@@ -2453,19 +2460,12 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/almacen/pages/almacen-llegadas.component').then(m => m.AlmacenLlegadasComponent),
         canActivate: [permissionGuard(Permission.ALMACEN_LLEGADAS_VER)]
       },
-      {
-        // `[RE.ETQ.3.1]` Etiquetas de caja de la orden de entrada (TSC TE200), dentro de Recepción (D1): la cola
-        // de órdenes de Kepler para imprimir y reimprimir. Clave propia ALMACEN_ETIQUETAS_CAJA.
-        path: 'etiquetas',
-        loadComponent: () => import('./modules/almacen/pages/almacen-etiquetas.component').then(m => m.AlmacenEtiquetasComponent),
-        canActivate: [permissionGuard(Permission.ALMACEN_ETIQUETAS_CAJA)]
-      },
-      {
-        // `[RE.ETQ.3.2]` Lo que el catálogo de Kepler tiene mal en lo recibido en caja (para Compras). Misma clave.
-        path: 'etiquetas/catalogo',
-        loadComponent: () => import('./modules/almacen/pages/almacen-etiquetas-catalogo.component').then(m => m.AlmacenEtiquetasCatalogoComponent),
-        canActivate: [permissionGuard(Permission.ALMACEN_ETIQUETAS_CAJA)]
-      },
+      // `[PQ.112.12]` Las etiquetas de caja NO tienen módulo propio (Edgar, 2026-12-15: «todo es sobre el mismo
+      // módulo de entradas»): se imprimen en el Andén al recibir cada producto (E2, `[PQ.112.13]`). Las direcciones
+      // viejas de «Etiquetas de caja» (`[RE.ETQ]`, usada un solo día en prod) llevan al Andén.
+      { path: 'etiquetas', redirectTo: '/almacen/anden', pathMatch: 'full' },
+      { path: 'etiquetas/recibir', redirectTo: '/almacen/anden', pathMatch: 'full' },
+      { path: 'etiquetas/catalogo', redirectTo: '/almacen/anden', pathMatch: 'full' },
       {
         // P2.6 — Control de Caducidades: lista de hojas de inspección de anaquel
         path: 'inventory/caducidades',

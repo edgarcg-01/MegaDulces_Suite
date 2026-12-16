@@ -27,6 +27,7 @@ import { InventoryIndicatorsController } from './indicadores/inventory-indicator
 import { asegurarVistasDelCorte } from './libro-del-corte.arnes-it';
 // El candado de doble toque vive en la PANTALLA (F): se usa la misma función pura que decide «¿Otra vez 12?».
 import { dobleToque, type CapturaPropia } from '../../../../../apps/view/src/app/modules/comercial/pages/conteo-anaquel';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any, no-console */
 
@@ -40,9 +41,7 @@ async function migUp(rel: string, k: Knex): Promise<void> {
   await m.up(k);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.SIM] NO MEDIDO: sin TP_IT_DB la simulación no corre.');
+const suite = baseRealDisponible('la simulación no corre', '[ICR.SIM]').medir ? describe : describe.skip;
 
 interface Rechazo { status: number; code: string | null; message: string; body: any }
 async function rechazo(p: Promise<unknown>): Promise<Rechazo | null> {

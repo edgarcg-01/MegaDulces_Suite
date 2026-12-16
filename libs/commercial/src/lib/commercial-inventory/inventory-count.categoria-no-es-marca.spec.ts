@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 
 /**
@@ -111,7 +112,7 @@ describe('[IC.F13] la categoría no se manda como marca', () => {
     expect(ramas, 'una de las dos ramas de resolveProduct no manda category_name').toBe(2);
     // Y cada rama la suya: no vale que una lo mande dos veces y la otra ninguna.
     expect(rama).toContain('category_name:');
-    expect(metodo.slice(metodo.indexOf('// 2) Fallback'))).toContain('category_name:');
+    expect(tramoDe(metodo, '// 2) Fallback')).toContain('category_name:');
     // `[ICR.M49]` La forma común está declarada en la interfaz, y ahí el campo NO es opcional.
     expect(FUENTE).toMatch(/interface ProductoIdentificado \{[^}]*\n\s*category_name: string \| null;/);
   });

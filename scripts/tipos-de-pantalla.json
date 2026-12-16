@@ -5,6 +5,7 @@
     "apps/vendor/src/app/modules/vendor/pages/vendor-take-order.component.ts": "captura",
     "apps/view/src/app/modules/admin/pages/admin-puestos.component.ts": "catalogo",
     "apps/view/src/app/modules/almacen/pages/almacen-embarque.component.ts": "piso",
+    "apps/view/src/app/modules/almacen/pages/almacen-etiquetas-recibir.component.ts": "captura",
     "apps/view/src/app/modules/almacen/pages/almacen-existencia-historico.component.ts": "lista",
     "apps/view/src/app/modules/almacen/pages/almacen-por-regresar.component.ts": "bandeja",
     "apps/view/src/app/modules/almacen/pages/almacen-rutas-contar.component.ts": "piso",
@@ -34,6 +35,7 @@
     "apps/view/src/app/modules/comercial/pages/comercial-fichas-que-no-coinciden.component.ts": "bandeja",
     "apps/view/src/app/modules/rh/pages/rh-caja-de-ahorro.component.ts": "bandeja",
     "apps/view/src/app/modules/rh/pages/rh-caja-de-ahorro-padron.component.ts": "catalogo",
-    "apps/view/src/app/modules/rh/pages/rh-cheques-nomina.component.ts": "bandeja"
+    "apps/view/src/app/modules/rh/pages/rh-cheques-nomina.component.ts": "bandeja",
+    "apps/view/src/app/modules/rh/pages/rh-costo-nomina.component.ts": "tablero"
   }
 }

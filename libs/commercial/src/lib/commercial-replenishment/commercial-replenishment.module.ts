@@ -22,6 +22,8 @@ import { SucursalPendientesController } from './sucursal-pendientes.controller';
 import { KeplerOcCancelAdapter } from './kepler-oc-cancel.adapter';
 import { OcCancelacionService } from './oc-cancelacion.service';
 import { OcCancelacionController } from './oc-cancelacion.controller';
+import { ReparticionCompraService } from './reparticion-compra.service';
+import { ReparticionCompraController } from './reparticion-compra.controller';
 
 /**
  * Proyecto Compras / Reabastecimiento (Fase RA — ADR-030).
@@ -33,7 +35,9 @@ import { OcCancelacionController } from './oc-cancelacion.controller';
 @Module({
   // `[AB.45]` Pendientes de la sucursal: vive aquí porque reusa `AutoabastoPedidoService.viene` y el
   // alcance de almacenes de Autoabasto.
-  controllers: [CommercialReplenishmentController, AutoabastoController, CommercialPurchaseOrdersController, PurchaseAdjustmentsController, PurchaseFlowController, PedidoNegociacionController, SucursalPendientesController, OcCancelacionController],
+  controllers: [CommercialReplenishmentController, AutoabastoController, CommercialPurchaseOrdersController, PurchaseAdjustmentsController, PurchaseFlowController, PedidoNegociacionController, SucursalPendientesController, OcCancelacionController,
+    // `[PQ.196]` La repartición de una compra por sucursal (sólo lee).
+    ReparticionCompraController],
   providers: [CommercialReplenishmentService, AutoabastoPedidoService, SucursalPendientesService, ReplenishmentScannerService, CommercialPurchaseOrdersService, ReplenishmentExportService, PurchaseAdjustmentsService, PurchaseAdjustmentsFindingsBridgeService, ObjectStorageService, PurchaseFlowService, PedidoNegociacionService,
     // `[KR.4]` La puerta hacia Kepler (ADR-016, excepción autorizada 2026-10-13).
     // ⛔ Estar ligado NO significa estar encendido: el adapter sólo abre conexión si existe
@@ -42,7 +46,8 @@ import { OcCancelacionController } from './oc-cancelacion.controller';
     KeplerRequisitionSinkAdapter,
     { provide: KEPLER_REQUISITION_SINK_PORT, useExisting: KeplerRequisitionSinkAdapter },
     // `[PQ.110]` Cancelar OC en Kepler: apagado por sucursal en kepler_push_switch (tipo cancela_oc).
-    KeplerOcCancelAdapter, OcCancelacionService],
+    KeplerOcCancelAdapter, OcCancelacionService,
+    ReparticionCompraService],
   exports: [CommercialReplenishmentService, CommercialPurchaseOrdersService, PurchaseAdjustmentsService],
 })
 export class CommercialReplenishmentModule {}

@@ -142,7 +142,12 @@ describe('[ALC.7.1] el primitivo de escritura de ficha', () => {
 describe('[ALC.7.2] la frontera entre el código y el GRANT', () => {
   it('CASILLAS_IDENTIDAD es exactamente lo que concede alc72_cambio_ficha_cliente.sql', async () => {
     const fs = await import('node:fs');
-    const sql = fs.readFileSync('ops/prod/kepler-grants/alc72_cambio_ficha_cliente.sql', 'utf8');
+    const { join } = await import('node:path');
+    // ⛔ La ruta se arma desde ESTE archivo, no desde donde se corra: Nx lanza las pruebas con el directorio de
+    // trabajo en `libs/platform-core`, y con una ruta relativa al repo el `readFileSync` daba ENOENT. La prueba
+    // quedaba roja cada vez que algo volvía a este proyecto «afectado», y en main no se notaba porque no corría.
+    const raiz = join(__dirname, '..', '..', '..', '..', '..');
+    const sql = fs.readFileSync(join(raiz, 'ops/prod/kepler-grants/alc72_cambio_ficha_cliente.sql'), 'utf8');
     const concede = [...sql.matchAll(/^GRANT UPDATE \((c\d+)\)/gm)].map((m) => m[1]).sort();
     expect([...CASILLAS_IDENTIDAD].sort()).toEqual(concede);
   });

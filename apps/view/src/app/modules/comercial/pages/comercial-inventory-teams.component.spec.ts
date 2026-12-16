@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 
 /**
@@ -10,7 +11,7 @@ import { join } from 'path';
  * muerto. Lo que queda: el aviso y UN toque a la supervisión del folio.
  */
 const fuente = readFileSync(join(__dirname, 'comercial-inventory-teams.component.ts'), 'utf8');
-const plantilla = fuente.slice(fuente.indexOf('template: `'), fuente.indexOf('styles: ['));
+const plantilla = tramoDe(fuente, 'template: `', 'styles: [');
 
 describe('ICR.T0 · la pantalla de equipos ya no reparte', () => {
   it('CONTROL: el instrumento encuentra la plantilla (no mide un texto vacío)', () => {

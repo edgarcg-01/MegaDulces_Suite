@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -200,7 +201,7 @@ describe('[ICR.UI.8] la pantalla: el anaquel es el ancla y su cambio se anuncia 
   });
   it('el anaquel va arriba y en grande, con la vuelta, dentro de la zona pegada', () => {
     const p = plantillaDe(CONTEO);
-    const barra = p.slice(p.indexOf('<div class="ic-barra">'));
+    const barra = tramoDe(p, '<div class="ic-barra">');
     expect(barra.indexOf('ic-anaquel-codigo')).toBeGreaterThan(-1);
     expect(barra.indexOf('ic-anaquel-codigo'), 'el anaquel no es lo primero de la barra pegada').toBeLessThan(barra.indexOf('ic-prod'));
     // [ICR.Z1.3] La vuelta se dice con el vocabulario del piso («primer conteo») y el nivel va junto al código.

@@ -35,6 +35,7 @@ import { PARAMETROS_DIFERENCIAS } from './reglas';
 import { BusinessDefinitionsService, todayMx } from '@megadulces/platform-core';
 import { DEFINICION_CLASES_ABC, DEFINICION_DIFERENCIA_MINIMA, DEFINICION_PLAZO_DIAS, DEFINICIONES_SEGUIMIENTO } from '../seguimiento/seguimiento';
 import { sembrarSeguimiento } from '../seguimiento/seguimiento.db';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -51,9 +52,7 @@ async function migUp(rel: string, k: Knex): Promise<void> {
   await m.up(k);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.RD2] NO MEDIDO: sin TP_IT_DB la hora de corte y el cierre del reconteo de diferencias no se ejercen contra base real.');
+const suite = baseRealDisponible('la hora de corte y el cierre del reconteo de diferencias no se ejercen contra base real', '[ICR.RD2]').medir ? describe : describe.skip;
 
 type Quien = 'cap' | 'c1' | 'c2' | 'r1' | 's1';
 type Prod = 'P1' | 'P2' | 'P3' | 'P4' | 'P5' | 'P6';

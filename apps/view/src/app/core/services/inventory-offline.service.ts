@@ -1,10 +1,12 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { Injectable, Injector, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { TimeoutError, firstValueFrom, timeout } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { OfflineDatabaseService, InventoryScanPending, InventoryCatalogEntry } from './offline-database.service';
 import { normalizarCodigoDeBarras } from './codigo-de-barras-normalizado';
 import { llavesDelCatalogo } from './catalogo-llaves';
+import { uuidV4 } from '../utils/uuid';
+import { AuthService } from './auth.service';
 import {
   CLASIFICADOR_DE_FALLOS, PISO_ENTRE_INTENTOS_MS, enOrdenDeCaptura, esperaTrasRechazoMs,
   hayCapturaMasNuevaSincronizada, rechazoVencido,
@@ -55,6 +57,13 @@ export type CapturaEnCola = InventoryScanPending & {
   codigo_cruzado?: boolean;
   /** ⭐ `[ICR.R2d]` Se tocó «No hay» (D16): una suma de 0 marcada. Sin índice: Dexie no sube de versión. */
   none_found?: boolean;
+  /**
+   * ⛔ `[ICR.R4b]` (D37) **De quién es la captura**: el `sub` de la sesión que la anotó. Sólo sube con la sesión
+   * de esa persona: el servidor atribuye la captura a quien manda la petición, y en un teléfono compartido la
+   * siguiente persona la subía a su nombre. (D38) Una captura guardada antes de esto no lo trae y sube como
+   * siempre, con la sesión abierta. Sin índice: Dexie no sube de versión.
+   */
+  owner_id?: string | null;
 };
 
 /** `[ICR.T0]` Quién pide el reintento: la persona (`manual`) o un disparador en que la causa pudo cambiar. */
@@ -149,6 +158,34 @@ export class InventoryOfflineService {
   private readonly db = inject(OfflineDatabaseService);
   private readonly http = inject(HttpClient);
   private readonly apiUrl = environment.apiUrl;
+  private readonly injector = inject(Injector);
+
+  /**
+   * ⛔ `[ICR.R4b]` (D37) Capturas de OTRA persona guardadas en este teléfono, sin subir: esperan a su dueño.
+   * No cuentan en `pending` ni en ninguna lista del folio (no son de quien tiene la sesión y no van a subir con
+   * ella); la pantalla las dice aparte para que nadie borre la app creyendo que no queda nada.
+   */
+  readonly deOtraPersona = signal(0);
+
+  /**
+   * `[ICR.R4b]` El `sub` de la sesión abierta, o `null`. Se pide al inyector en el momento (no en el
+   * constructor): quien no tiene `AuthService` a mano —una prueba, un arranque a medias— sigue como antes.
+   */
+  private uidDeLaSesion(): string | null {
+    try { return this.injector.get(AuthService, null)?.user()?.sub ?? null; } catch { return null; }
+  }
+
+  /** `[ICR.R4b]` (D37/D38) Ajena = trae dueño y no es quien tiene la sesión. Sin dueño (de antes) no es ajena. */
+  private esAjena(s: InventoryScanPending, uid: string | null): boolean {
+    const dueno = (s as CapturaEnCola).owner_id;
+    return !!dueno && dueno !== uid;
+  }
+
+  /** `[ICR.R4b]` Las capturas de un folio que son de quien tiene la sesión (o de antes, sin dueño). */
+  private async misDelFolio(countId: string): Promise<InventoryScanPending[]> {
+    const uid = this.uidDeLaSesion();
+    return (await this.db.inventoryScans.where('count_id').equals(countId).toArray()).filter((s) => !this.esAjena(s, uid));
+  }
 
   /**
    * ⛔⛔ `[ICR.M51]` **Lo que de verdad va a subir solo.** Edgar, 2026-12-01: *«el punto de
@@ -258,7 +295,10 @@ export class InventoryOfflineService {
   async consultarNombradasPorElSupervisor(countId: string): Promise<number> {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return 0;
     const ahora = Date.now();
+    const uid = this.uidDeLaSesion();
     const bandeja = (await this.db.inventoryScans.toArray())
+      // `[ICR.R4b]` (D37) Reenviarla es subirla con ESTA sesión: lo de otra persona espera a su dueño.
+      .filter((x) => !this.esAjena(x, uid))
       // (tercera revisión a ciegas, 4) Nunca un deshacer: aquí se reenvía SIN `undo_of`, y entraría como una captura.
       .filter((x) => x.count_id === countId && x.estado === 'ambiguo' && !x.sincronizado && !!x.barcode && !!x.scan_uuid && !(x as CapturaEnCola).undo_of)
       .filter((x) => ahora - (this.ultimaConsultaPorEscaneo.get(x.scan_uuid) ?? 0) >= 30_000);
@@ -356,10 +396,13 @@ export class InventoryOfflineService {
     this.refreshPending();
   }
 
+  /**
+   * ⛔ `[ICR.R4a]` El identificador de cada captura, que hace que reenviarla no la duplique. Siempre un UUID: la columna
+   * del servidor es `uuid` y el servidor rechaza la captura sin uno. Antes, sin `crypto.randomUUID` (la Suite abierta por
+   * `http://` en la LAN) salía `<hora>-<hex>`, que la base no acepta: la captura se reintentaba para siempre.
+   */
   newScanUuid(): string {
-    return typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    return uuidV4();
   }
 
   // ───── Catálogo offline (resolve sin red) ─────
@@ -515,7 +558,7 @@ export class InventoryOfflineService {
   async resumenDelFolio(
     countId: string,
   ): Promise<{ total: number; pendientes: number; sinFase: number; esperando: number; sinNombre: number; rechazadas: number; reemplazadas: number; subidas: number }> {
-    const todas = await this.db.inventoryScans.where('count_id').equals(countId).toArray();
+    const todas = await this.misDelFolio(countId);
     const vivas = todas.filter((s) => s.estado !== 'descartado');
     const sinSubir = vivas.filter((s) => !s.sincronizado);
     // `[ICR.M51]` «Pendiente» = lo que sube solo. Lo que espera a una persona va aparte (ambiguo,
@@ -582,6 +625,8 @@ export class InventoryOfflineService {
     none_found?: boolean;
   }): Promise<void> {
     const ahora = new Date().toISOString();
+    // `[ICR.R4b]` (D37) La captura lleva a su dueño: sólo sube con su sesión.
+    const dueno = this.uidDeLaSesion();
     const fila: CapturaEnCola = {
       scan_uuid: scan.scan_uuid,
       count_id: scan.count_id,
@@ -606,6 +651,7 @@ export class InventoryOfflineService {
       ...(scan.partes?.length ? { partes: scan.partes } : {}),
       ...(scan.codigo_cruzado ? { codigo_cruzado: true } : {}),
       ...(scan.none_found ? { none_found: true } : {}),
+      ...(dueno ? { owner_id: dueno } : {}),
     };
     await this.db.inventoryScans.put(fila);
     // ⛔ `[ICR.13+13.O5]` (revisión a ciegas, H4) La captura YA está guardada. Si refrescar los contadores falla no
@@ -702,7 +748,7 @@ export class InventoryOfflineService {
 
   /** `[ICR.T0]` Las que esperan que la persona diga a qué vuelta van (la fase cambió mientras esperaban). */
   async faseCambioFor(countId: string): Promise<CapturaConNombre[]> {
-    const filas = (await this.db.inventoryScans.where('count_id').equals(countId).toArray())
+    const filas = (await this.misDelFolio(countId))
       .filter((s) => !s.sincronizado && s.solo_manual === 'fase_cambio');
     return this.conNombre(countId, filas);
   }
@@ -721,7 +767,7 @@ export class InventoryOfflineService {
 
   /** Lo que sube solo con señal: el desglose exacto de `resumenDelFolio().pendientes`. */
   async pendingFor(countId: string): Promise<InventoryScanPending[]> {
-    return (await this.db.inventoryScans.where('count_id').equals(countId).toArray())
+    return (await this.misDelFolio(countId))
       .filter((s) => !s.sincronizado && subeSola(s));
   }
 
@@ -732,7 +778,7 @@ export class InventoryOfflineService {
    * esto la pantalla no pregunta «¿vacío?» por un nivel cuya captura sigue aquí.
    */
   async sinEntrarFor(countId: string): Promise<CapturaEnCola[]> {
-    const vivas = ((await this.db.inventoryScans.where('count_id').equals(countId).toArray()) as CapturaEnCola[])
+    const vivas = ((await this.misDelFolio(countId)) as CapturaEnCola[])
       .filter((s) => !s.sincronizado && s.estado !== 'descartado');
     const deshechas = new Set(vivas.map((s) => s.undo_of).filter((u): u is string => !!u));
     return vivas.filter((s) => !s.undo_of && !deshechas.has(s.scan_uuid));
@@ -740,26 +786,26 @@ export class InventoryOfflineService {
 
   /** `[ICR.T0]` Las del folio cerrado (el único rechazo terminal), con el nombre del producto. */
   async discardedFor(countId: string): Promise<CapturaConNombre[]> {
-    const filas = (await this.db.inventoryScans.where('count_id').equals(countId).toArray())
+    const filas = (await this.misDelFolio(countId))
       .filter((s) => s.estado === 'descartado');
     return this.conNombre(countId, filas);
   }
 
   /** `[ICR.T0]` Las que el servidor rechazó por una causa que puede cambiar, con su nombre. */
   async rechazadasFor(countId: string): Promise<CapturaConNombre[]> {
-    const todas = await this.db.inventoryScans.where('count_id').equals(countId).toArray();
+    const todas = await this.misDelFolio(countId);
     return this.conNombre(countId, sinLoDeshecho(todas.filter((s) => s.estado === 'rechazado' && !s.sincronizado), todas));
   }
 
   /** `[ICR.T0]` Las que esperan que una persona diga en qué unidad contó (409 `UNIDAD_NO_DECLARADA`). */
   async faltaUnidadFor(countId: string): Promise<CapturaConNombre[]> {
-    const todas = await this.db.inventoryScans.where('count_id').equals(countId).toArray();
+    const todas = await this.misDelFolio(countId);
     return this.conNombre(countId, sinLoDeshecho(todas.filter((s) => s.estado === 'falta_unidad' && !s.sincronizado), todas));
   }
 
   /** `[ICR.M10]` Los escaneos detenidos esperando que una persona diga qué producto contó. */
   async ambiguousFor(countId: string): Promise<InventoryScanPending[]> {
-    const todas = await this.db.inventoryScans.where('count_id').equals(countId).toArray();
+    const todas = await this.misDelFolio(countId);
     return sinLoDeshecho(todas.filter((s) => s.estado === 'ambiguo' && !s.sincronizado), todas);
   }
 
@@ -893,7 +939,11 @@ export class InventoryOfflineService {
    * `[ICR.T0]` lo que espera la fase. Antes era un solo número y prometía por todos.
    */
   private async refreshPending(): Promise<void> {
-    const all = await this.db.inventoryScans.toArray();
+    // ⛔ `[ICR.R4b]` (D37) Lo de otra persona no es de quien tiene la sesión: no cuenta en nada de lo suyo, se dice aparte.
+    const uid = this.uidDeLaSesion();
+    const todas = await this.db.inventoryScans.toArray();
+    this.deOtraPersona.set(todas.filter((s) => !s.sincronizado && s.estado !== 'descartado' && this.esAjena(s, uid)).length);
+    const all = todas.filter((s) => !this.esAjena(s, uid));
     const vivas = all.filter((s) => !s.sincronizado && s.estado !== 'descartado');
     const rechazadas = vivas.filter((s) => s.estado === 'rechazado' && !esReemplazada(s));
     const solas = vivas.filter(subeSola);
@@ -966,7 +1016,10 @@ export class InventoryOfflineService {
     this.flushing = true;
     this.syncing.set(true);
     try {
-      const all = await this.db.inventoryScans.toArray();
+      // ⛔⛔ `[ICR.R4b]` (D37) Sólo lo de quien tiene la sesión (y lo de antes, sin dueño: D38). El servidor atribuye la
+      // captura a quien manda la petición: subir la de otra persona con esta sesión la ponía a nombre de quien no contó.
+      const uid = this.uidDeLaSesion();
+      const all = (await this.db.inventoryScans.toArray()).filter((s) => !this.esAjena(s, uid));
       const ahora = Date.now();
       const forzar = new Set(opts.forzar ?? []);
       const aunque = new Set(opts.aunqueHayaMasNueva ?? []);

@@ -54,10 +54,26 @@ export interface SemanaDeAhorroHttp {
   conflictos: ConflictoDeAhorro[];
   /** Renglones que eran copia del mismo recibo y no se contaron dos veces. */
   copiasDescartadas: number;
+  /** `false` si hay un conflicto **o** alguien sin inscribir (`sinInscribir`). */
   puedeAsentarse: boolean;
   totales: { ahorro: string; prestamo: string };
   /** Cuántos renglones se leyeron: el universo de la cifra. */
   renglonesLeidos: number;
+  /**
+   * `[CAH.1.2b]` A quién le descontó el recibo sin ser socio el día del pago. Si hay alguno, la
+   * semana **no entra**: registrar le abriría una cuenta inmutable del libro a quien RH no inscribió.
+   */
+  sinInscribir: SinInscribirEnLaSemana[];
+}
+
+/** `[CAH.1.2b]` Una persona que el recibo descontó esa semana y que no era socia el día del pago. */
+export interface SinInscribirEnLaSemana {
+  employeeCode: string;
+  nombre: string;
+  /** Lo que se le descontó esa semana, ahorro y préstamo juntos. Centavos, como texto. */
+  centavos: string;
+  /** El día que se le pagó (y se le descontó). */
+  paidOn: string;
 }
 
 /** Cómo está una semana, visto desde la bandeja. */
@@ -69,6 +85,8 @@ export interface SemanaEnLaBandejaHttp {
   ahorro: string;
   prestamo: string;
   conflictos: number;
+  /** `[CAH.1.2b]` Cuántas personas le descontó el recibo sin ser socias: si hay, la semana está detenida. */
+  sinInscribir: number;
   asentados: number;
   deberia: number;
   estado: EstadoDeSemanaDeAhorro;

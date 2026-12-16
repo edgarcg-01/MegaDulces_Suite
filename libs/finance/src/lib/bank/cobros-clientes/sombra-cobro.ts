@@ -19,7 +19,7 @@ export interface CobroKepler {
   facturas: readonly string[];
 }
 
-export type TestigoKepler = 'coincide' | 'otra_factura' | 'otro_cliente' | 'sin_cobro';
+export type TestigoKepler = 'coincide' | 'otra_factura' | 'otro_cliente' | 'otra_forma_de_pago' | 'sin_cobro';
 
 /** Una aplicación de la factura (`aplicaciones` de la cartera). */
 export interface AplicacionFactura {
@@ -58,9 +58,11 @@ export function saldoAlDia(
  * El cobro de Kepler que atestigua una propuesta. Primero el de ese cliente con esa factura (`coincide`); si no, el de
  * ese cliente con otra (`otra_factura`); si no, uno de ese importe a otro cliente (`otro_cliente`); si no, `sin_cobro`.
  * Un cobro ya usado como testigo de otra propuesta no se reusa: dos depósitos iguales no se atestiguan con un solo cobro.
+ * `[CAU.1.5]` Si cliente y factura coinciden pero Kepler dice otra forma de pago, es `otra_forma_de_pago`: el
+ * complemento declara la forma, y una distinta no coincide. Sin forma en alguno de los dos lados no se compara.
  */
 export function testigoDeKepler(
-  propuesta: { sucursal: string; cliente: string; factura: string; importe: number; dia: string },
+  propuesta: { sucursal: string; cliente: string; factura: string; importe: number; dia: string; forma_pago?: string | null },
   cobros: readonly CobroKepler[],
   usados: Set<string> = new Set(),
 ): { testigo: TestigoKepler; cobro: CobroKepler | null } {
@@ -72,7 +74,11 @@ export function testigoDeKepler(
   const suyos = cerca.filter((k) => k.sucursal === propuesta.sucursal && k.cliente === propuesta.cliente);
   const elegir = (testigo: TestigoKepler, cobro: CobroKepler) => { usados.add(llave(cobro)); return { testigo, cobro }; };
   const bueno = suyos.find((k) => k.facturas.includes(propuesta.factura));
-  if (bueno) return elegir('coincide', bueno);
+  if (bueno) {
+    const suya = (bueno.forma_pago ?? '').trim();
+    const otra = !!propuesta.forma_pago && !!suya && suya !== propuesta.forma_pago;
+    return elegir(otra ? 'otra_forma_de_pago' : 'coincide', bueno);
+  }
   if (suyos[0]) return elegir('otra_factura', suyos[0]);
   if (cerca[0]) return { testigo: 'otro_cliente', cobro: cerca[0] };
   return { testigo: 'sin_cobro', cobro: null };

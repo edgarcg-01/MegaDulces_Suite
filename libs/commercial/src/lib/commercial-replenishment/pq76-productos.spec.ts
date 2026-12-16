@@ -1,5 +1,6 @@
 // Sin `import ... from 'vitest'`: la config usa `globals: true` (ver requisicion-oc.spec.ts).
 import { aProductos, filasDeProductos, productIdsDe } from './commercial-replenishment.service';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 
 /**
  * `[PQ.76]` Pedido pedía las tres listas (compra, traspaso, sobrestock) con `pageSize=1000`; el
@@ -39,7 +40,7 @@ describe('[PQ.76] aProductos', () => {
     expect(interior).toBeGreaterThan(-1);
     expect(filtro).toBeGreaterThan(-1);
     // El IN vive en la capa de afuera, no dentro de la consulta que calcula los totales.
-    expect(sql.slice(0, sql.indexOf('FROM (SELECT x.product_id'))).toContain('IN (:pq76_0,:pq76_1)');
+    expect(tramoDe(sql, 0, 'FROM (SELECT x.product_id')).toContain('IN (:pq76_0,:pq76_1)');
     expect(sql).toContain('_pq76_rn = 1');
     expect(binds).toEqual({ pq76_0: A, pq76_1: B });
   });

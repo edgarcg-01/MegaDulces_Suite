@@ -1,4 +1,5 @@
 import { Component, inject } from '@angular/core';
+import { tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, type Routes } from '@angular/router';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -104,8 +105,8 @@ describe('E.9 · la configuración real de la app tiene esa forma', () => {
   });
 
   it('la ruta vieja NO monta el shell: es redirect, no una segunda copia', () => {
-    const legacy = src.slice(src.indexOf("path: 'televenta',"));
-    const bloque = legacy.slice(0, legacy.indexOf('\n  {'));
+    const legacy = tramoDe(src, "path: 'televenta',");
+    const bloque = tramoDe(legacy, 0, '\n  {');
     expect(bloque).toContain('redirectTo:');
     expect(bloque).not.toContain('loadComponent');
     expect(bloque).not.toContain('TeleventaShellComponent');
@@ -114,8 +115,8 @@ describe('E.9 · la configuración real de la app tiene esa forma', () => {
   it('el redirect real conserva query params (devuelve UrlTree, no string)', () => {
     // El caso de arriba corre sobre el espejo; esto ata el espejo a la config real. Un
     // `redirectTo` funcional que devuelve string compila igual y tira los query params.
-    const legacy = src.slice(src.indexOf("path: 'televenta',"));
-    const bloque = legacy.slice(0, legacy.indexOf('\n  {'));
+    const legacy = tramoDe(src, "path: 'televenta',");
+    const bloque = tramoDe(legacy, 0, '\n  {');
     expect(bloque).toContain('createUrlTree');
     expect(bloque).toContain('queryParams');
   });

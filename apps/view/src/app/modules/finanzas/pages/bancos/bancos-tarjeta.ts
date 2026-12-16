@@ -167,6 +167,19 @@ export function motivoDeConfirmacion(m: string): string {
 }
 
 /**
+ * ¿La compra espera a una persona **por lo que la Suite alcanzó a escribir**? ⛔ Esta condición se escribe UNA vez
+ * porque la usan dos listas: la bandeja la toma y la de Finanzas la deja. Escrita dos veces, la misma compra salía en
+ * las dos, con un renglón que decía «búscala en Kepler» y otro que decía el folio que ya tenía a la mano.
+ * Kepler la tiene y la Suite no alcanzó a escribir ni la solicitud ni el gasto → la capturó Finanzas: no es de nadie aquí.
+ */
+export function esperaPorSuEscritura(c: CompraTarjetaConEscrituraDto): boolean {
+  const e = c.escritura;
+  if (!e || e.estado === 'escrito') return false;
+  if (c.estado === 'ya_en_kepler' && !e.solicitud && !e.gasto) return false;
+  return !!escrituraEnPalabras(e);
+}
+
+/**
  * Lo que espera a una persona, la más vieja primero (la más cerca del cierre de su mes). ⛔ Lo que se escribe solo en la
  * siguiente carga NO es pendiente de nadie; lo que no se escribiría solo, sí, con su porqué (lo dice el servidor).
  */
@@ -175,9 +188,7 @@ export function pendientes(d: ComprasTarjetaDto): Pendiente[] {
   for (const c of d.compras) {
     if (c.escritura) {
       const e = c.escritura;
-      // Kepler ya la tiene y la Suite no escribió nada: la capturó Finanzas mientras tanto. No es de nadie aquí.
-      if (c.estado === 'ya_en_kepler' && !e.solicitud && !e.gasto) continue;
-      const tipo = escrituraEnPalabras(e);
+      const tipo = esperaPorSuEscritura(c) ? escrituraEnPalabras(e) : null;
       if (tipo) out.push({ compra: c, tipo, motivo: motivoDeEscritura(tipo, e), seResuelveAqui: tipo === 'corregir' });
       continue;
     }
@@ -217,6 +228,12 @@ export function escritas(d: ComprasTarjetaDto, busqueda = ''): Escrita[] {
 
 /** Por qué una compra la captura Finanzas, o `null` si no es de Finanzas. */
 export function porQueFinanzas(c: CompraTarjetaConEscrituraDto): string | null {
+  // ⛔ Kepler ya la tiene y no la escribió la Suite: la capturó Finanzas. Va PRIMERO porque antes no caía en ninguna
+  // lista —ni aquí, ni en pendientes, ni en escritas— y la pantalla sólo la contaba en un subtítulo. *Medido el
+  // 2026-12-15: 543 de las 626 compras con tarjeta desde el 1-nov estaban así, y 406 tenían factura que no se veía.*
+  if (c.estado === 'ya_en_kepler' && c.escritura?.estado !== 'escrito' && !esperaPorSuEscritura(c)) {
+    return c.kepler_pago ? `Ya la capturó Finanzas: ${c.kepler_pago.doc}` : 'Ya la capturó Finanzas';
+  }
   if (c.escritura) return null;
   if (c.estado === 'fuera_del_frente') return 'Su reparto anterior no es de gasolina ni casetas';
   if (c.estado === 'detenida') return c.motivo ? `El renglón del banco no se deja leer: ${c.motivo}` : 'El renglón del banco no se deja leer';
@@ -227,12 +244,75 @@ export function porQueFinanzas(c: CompraTarjetaConEscrituraDto): string | null {
   return null;
 }
 
-/** Lo que captura Finanzas, lo más nuevo primero. */
+/** Lo que captura Finanzas —ya capturado o por capturar—, lo más nuevo primero. */
 export function deFinanzas(d: ComprasTarjetaDto, busqueda = ''): CompraTarjetaConEscrituraDto[] {
   return d.compras
     .filter((c) => porQueFinanzas(c) !== null)
-    .filter((c) => coincideBusqueda(busqueda, c.compra?.comercio, c.fecha_banco, dmy(c.fecha_banco), porQueFinanzas(c), ...pesos(c.importe)))
+    .filter((c) => coincideBusqueda(busqueda, c.compra?.comercio, c.fecha_banco, dmy(c.fecha_banco), porQueFinanzas(c),
+      ...pesos(c.importe), folioDeFactura(facturaUnica(c))))
     .sort((a, b) => (a.fecha_banco < b.fecha_banco ? 1 : a.fecha_banco > b.fecha_banco ? -1 : 0));
+}
+
+/**
+ * Lo que cada lista busca de verdad. ⛔ Lo que no se busca no se promete: la de Finanzas no tiene sucursal (ofrecerla
+ * devolvía cero filas) y sí busca por el folio de la factura, que no se decía.
+ */
+export function textoDeBusqueda(v: VistaTarjeta): string {
+  if (v === 'escritas') return 'Comercio, sucursal, importe o folio';
+  if (v === 'finanzas') return 'Comercio, importe o folio de la factura';
+  return 'Comercio, sucursal o importe';
+}
+
+/**
+ * Cuántas de las que captura Finanzas ya están capturadas en Kepler. ⛔ Se cuentan las que están DENTRO de la lista
+ * (`porQueFinanzas`), nunca por el estado a secas: una que espera a una persona sale en la bandeja, no aquí, y
+ * contarla igual haría que el subtítulo dijera más de lo que la lista muestra.
+ */
+export function yaCapturadas(d: ComprasTarjetaDto): number {
+  return d.compras.filter((c) => c.estado === 'ya_en_kepler' && porQueFinanzas(c) !== null).length;
+}
+
+/**
+ * La factura que la Suite le encontró a la compra, si es **una sola**. `null` = no llegó, o hay varias posibles (y
+ * entonces no se afirma cuál es). `propuesta.factura` es la misma para la compra que la Suite propone; se lee de la
+ * fila porque la compra que Kepler ya tiene no lleva propuesta.
+ */
+export function facturaUnica(c: CompraTarjetaConEscrituraDto): FacturaRecibidaDto | null {
+  const f = c.factura ?? c.propuesta?.factura;
+  return f?.estado === 'una' ? f.factura : null;
+}
+
+/** El folio de una factura («B184191»), o `—` si no hay factura o no trae folio. */
+export function folioDeFactura(f: FacturaRecibidaDto | null): string {
+  if (!f) return '—';
+  return `${f.serie ?? ''}${f.folio ?? ''}`.trim() || 'sin folio';
+}
+
+/**
+ * La factura en la celda de la lista. ⛔ «—» significa **no hay** (regla 19): con varias candidatas se dice que las
+ * hay y que no se puede decir cuál, nunca el mismo guion que cuando no llegó ninguna.
+ */
+export function facturaEnLaCelda(c: CompraTarjetaConEscrituraDto): string {
+  const f = c.factura ?? c.propuesta?.factura;
+  if (f?.estado === 'una') return folioDeFactura(f.factura);
+  // Una sola candidata «varias» es la factura que también calza con otra compra del mismo importe: no es suya sola.
+  if (f?.estado === 'varias') return f.candidatas.length === 1 ? 'compartida' : `${f.candidatas.length} posibles`;
+  return '—';
+}
+
+/**
+ * Lo que hay que decir de la factura cuando NO se puede afirmar cuál es. Vacío = la Suite encontró una sola y se
+ * muestra sin nota. ⛔ Con varias no se elige por la persona: se muestran todas y se dice por qué son varias.
+ */
+export function facturaFaltante(c: CompraTarjetaConEscrituraDto): string {
+  const f = c.factura ?? c.propuesta?.factura;
+  if (!f || f.estado === 'ninguna') return 'La factura no ha llegado.';
+  if (f.estado === 'varias') {
+    return f.candidatas.length === 1
+      ? 'Esta factura también calza con otra compra del mismo importe: no se puede decir de cuál es.'
+      : `${f.candidatas.length} facturas calzan con esta compra: no se puede decir cuál es.`;
+  }
+  return '';
 }
 
 /** La búsqueda de la bandeja: comercio, sucursal, importe, fecha o motivo. */
@@ -260,16 +340,17 @@ export function cifras(d: ComprasTarjetaDto): MetricStripItem[] {
   const e = escritas(d);
   const solas = e.filter((x) => x.sola).length;
   const fin = deFinanzas(d).length;
-  // Lo que ya estaba en Kepler sin que la Suite lo escribiera: lo capturó Finanzas. Se dice para que el universo cuadre.
-  const yaEnKepler = d.compras.filter((c) => c.estado === 'ya_en_kepler' && c.escritura?.estado !== 'escrito').length;
+  // Lo que ya estaba en Kepler sin que la Suite lo escribiera: lo capturó Finanzas. Va DENTRO de la lista, no sólo contado.
+  const yaEnKepler = yaCapturadas(d);
   // Pendiente no es «mal» (regla 9): la tira va en neutro; el conteo va también en el rótulo para el lector de pantalla.
   return [
     { label: 'Esperan a una persona', format: 'number', value: p.length, tone: 'default',
       sub: p.length ? `${dinero(monto)} con impuestos` : 'nada pendiente', drill: 'pendientes', drillLabel: `Ver las ${p.length} compras que esperan a una persona` },
     { label: 'Escritas en Kepler', format: 'number', value: e.length, tone: 'muted',
       sub: `${solas} solas, ${e.length - solas} confirmadas`, drill: 'escritas', drillLabel: `Ver las ${e.length} compras que escribió la Suite en Kepler` },
-    { label: 'Por capturar en Finanzas', format: 'number', value: fin, tone: 'muted',
-      sub: `ya capturó ${yaEnKepler} en Kepler`, drill: 'finanzas', drillLabel: `Ver las ${fin} compras que captura Finanzas` },
+    { label: 'Las captura Finanzas', format: 'number', value: fin, tone: 'muted',
+      sub: `${yaEnKepler} ya ${yaEnKepler === 1 ? 'capturada' : 'capturadas'}, ${fin - yaEnKepler} por capturar`,
+      drill: 'finanzas', drillLabel: `Ver las ${fin} compras que captura Finanzas` },
   ];
 }
 
@@ -425,7 +506,7 @@ export function partesElegidas(c: CompraTarjetaConEscrituraDto, e: Eleccion): Pa
 
 /** Las facturas que puede elegir: la propuesta, o las candidatas si hay varias. */
 export function facturasPosibles(c: CompraTarjetaConEscrituraDto): FacturaRecibidaDto[] {
-  const f = c.propuesta?.factura;
+  const f = c.factura ?? c.propuesta?.factura;
   if (!f) return [];
   if (f.estado === 'una') return [f.factura];
   if (f.estado === 'varias') return f.candidatas;

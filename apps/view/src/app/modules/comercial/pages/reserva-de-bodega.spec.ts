@@ -1,4 +1,5 @@
 import { readFileSync } from 'fs';
+import { posicionAtras, posicionDe, tramoDe } from '@megadulces/contracts/testing/recorte-de-fuente';
 import { join } from 'path';
 import { cambiosDeReserva, quitarLaBodega, reservadosDeBodega, reservaVigente, reservasPorPersona, textoDeReserva } from './reserva-de-bodega';
 
@@ -70,7 +71,7 @@ describe('[ICR.PB.2] el aviso bajo el campo', () => {
 describe('[ICR.PB.2] el cableado en «Quién cuenta»', () => {
   const fuente = readFileSync(join(__dirname, 'comercial-inventory-sessions.component.ts'), 'utf8');
   const ini = fuente.indexOf('Quién cuenta ·');
-  const dialogo = fuente.slice(fuente.lastIndexOf('<p-dialog', ini), fuente.indexOf('</p-dialog>', ini));
+  const dialogo = fuente.slice(posicionAtras(fuente, '<p-dialog', ini), posicionDe(fuente, '</p-dialog>', ini));
 
   it('el campo vive en el diálogo, sólo para el inventario total, con su rótulo ligado', () => {
     expect(dialogo).toContain('<label for="in-bodega">Bodega reservada para</label>');
@@ -83,13 +84,13 @@ describe('[ICR.PB.2] el cableado en «Quién cuenta»', () => {
     expect(fuente).toMatch(/bodegaOpts = computed\(\(\) => \{[\s\S]*?this\.selCounters\(\)\.map/);
   });
   it('⛔ la reserva se manda DESPUÉS de guardar contadores (sólo un contador puede tenerla)', () => {
-    const guardar = fuente.slice(fuente.indexOf('  guardarAsignacion() {'));
+    const guardar = tramoDe(fuente, '  guardarAsignacion() {');
     expect(guardar).toMatch(/concat\(pasos, \.\.\.reservas\.map\(\(r\) => this\.svc\.inventorySetReservation\(/);
   });
   it('cambiar sólo la bodega también pregunta antes de descartar, y descartar la regresa', () => {
-    const pedir = fuente.slice(fuente.indexOf('  pedirCerrarAsignar(): void'), fuente.indexOf('  descartarAsignar(): void'));
+    const pedir = tramoDe(fuente, '  pedirCerrarAsignar(): void', '  descartarAsignar(): void');
     expect(pedir).toContain('cambiosDeReserva(');
-    const descartar = fuente.slice(fuente.indexOf('  descartarAsignar(): void'), fuente.indexOf('  guardarAsignacion() {'));
+    const descartar = tramoDe(fuente, '  descartarAsignar(): void', '  guardarAsignacion() {');
     expect(descartar).toContain('this.selBodega.set([...this.bodegaBase])');
   });
 });

@@ -4,7 +4,8 @@ import { sqlDiaDelCfdi } from '../../shared/dia-del-cfdi.sql';
 import { cruzarConKepler, type PagoKeplerCapturado, type RenglonDescarga } from '../comisiones-kepler/comisiones-kepler.armador';
 import {
   compraDeTarjeta, CONCEPTOS_DEL_FRENTE, facturasDeLasCompras, proponerCompra, repartirImporte, TOLERANCIA_FACTURA, votos,
-  type CompraTarjeta, type ConfirmacionCompra, type FacturaRecibida, type GastoAnterior, type ParteReparto, type PropuestaCompra,
+  type CompraTarjeta, type ConfirmacionCompra, type FacturaDeLaCompra, type FacturaRecibida, type GastoAnterior, type ParteReparto,
+  type PropuestaCompra,
 } from './compras-tarjeta.armador';
 
 /**
@@ -54,6 +55,14 @@ export interface CompraPropuesta {
   /** «X-D-26 0001234» y su sucursal, si ya está en Kepler. */
   kepler_pago: { sucursal: string | null; doc: string } | null;
   compra: CompraTarjeta | null;
+  /**
+   * La factura del comercio que casa con esta compra (mismo RFC, importe al centavo, ±3 días), **se proponga o no la
+   * compra**. ⛔ Vivía sólo dentro de `propuesta`, y una compra que Kepler ya tiene no lleva propuesta: la factura se
+   * calculaba y se tiraba. *Cifra del 2026-12-15: de 626 compras con tarjeta desde el 1-nov, 543 están «ya en Kepler»
+   * y 406 de ésas tenían una factura identificada que la pantalla nunca recibió ($652,318.64).* `propuesta.factura`
+   * es esta misma; se conserva porque el motor decide con ella.
+   */
+  factura: FacturaDeLaCompra;
   propuesta: PropuestaCompra | null;
   confirmacion: ConfirmacionCompra | null;
   /**
@@ -298,18 +307,21 @@ export async function leerComprasTarjeta(
   const compras: CompraPropuesta[] = enVentana.map(({ f, r }) => {
     const base = { id: f.id, cuenta: t(f.cuenta), banco: t(f.banco), fecha_banco: f.fecha, importe: Math.round(Number(f.sale) * 100) / 100 };
     let fila: CompraPropuesta;
+    // ⛔ Un renglón que no se deja leer no tiene RFC ni fecha de compra: nada con qué casar una factura.
     if (!r || !r.ok) {
-      fila = { ...base, estado: 'detenida', motivo: r && !r.ok ? r.motivo : 'el renglón no es una compra con tarjeta', kepler_pago: null, compra: null, propuesta: null, confirmacion: null, opciones_reparto: [] };
+      fila = { ...base, estado: 'detenida', motivo: r && !r.ok ? r.motivo : 'el renglón no es una compra con tarjeta', kepler_pago: null, compra: null, factura: { estado: 'ninguna' }, propuesta: null, confirmacion: null, opciones_reparto: [] };
     } else {
       const m = casado.get(f.id);
       const x = cruzado.get(f.id);
+      // La factura es un hecho de la compra, no una propuesta de escritura: va también en la que Kepler ya tiene.
+      const factura = facturaDe.get(r.compra.id) ?? { estado: 'ninguna' as const };
       if (m) {
-        fila = { ...base, estado: 'ya_en_kepler', motivo: `ya casada con ${m.tipo} ${m.folio}`, kepler_pago: { sucursal: m.suc, doc: `${m.tipo} ${m.folio}` }, compra: r.compra, propuesta: null, confirmacion: null, opciones_reparto: [] };
+        fila = { ...base, estado: 'ya_en_kepler', motivo: `ya casada con ${m.tipo} ${m.folio}`, kepler_pago: { sucursal: m.suc, doc: `${m.tipo} ${m.folio}` }, compra: r.compra, factura, propuesta: null, confirmacion: null, opciones_reparto: [] };
       } else if (x) {
-        fila = { ...base, estado: 'ya_en_kepler', motivo: `Kepler ya tiene el pago X-D-26 ${x.folio} de esa cuenta por ese importe (sin casar todavía)`, kepler_pago: { sucursal: x.sucursal, doc: `X-D-26 ${x.folio}` }, compra: r.compra, propuesta: null, confirmacion: null, opciones_reparto: [] };
+        fila = { ...base, estado: 'ya_en_kepler', motivo: `Kepler ya tiene el pago X-D-26 ${x.folio} de esa cuenta por ese importe (sin casar todavía)`, kepler_pago: { sucursal: x.sucursal, doc: `X-D-26 ${x.folio}` }, compra: r.compra, factura, propuesta: null, confirmacion: null, opciones_reparto: [] };
       } else {
         // ⛔ La historia NO incluye el gasto de esta misma compra (no lo tiene: no está capturada).
-        const propuesta = proponerCompra(r.compra, { sucursalDeTarjeta, acreedorDeRfc, factura: facturaDe.get(r.compra.id) ?? { estado: 'ninguna' }, anteriores });
+        const propuesta = proponerCompra(r.compra, { sucursalDeTarjeta, acreedorDeRfc, factura, anteriores });
         const confirmacion = confirmaciones.get(f.id) ?? null;
         const fuera = !confirmacion && !!propuesta.reparto && propuesta.reparto.partes.some((p) => !esDelFrente(p));
         const estado = confirmacion ? 'confirmada' : fuera ? 'fuera_del_frente' : 'por_confirmar';
@@ -319,7 +331,7 @@ export async function leerComprasTarjeta(
         // sucursal la pantalla decía «no tiene reparto anterior» de una sucursal que sí lo tenía (segunda auditoría de CB.113).
         const opciones = estado === 'fuera_del_frente' ? []
           : [...formas].flatMap(([s, fs]) => opcionesDeReparto(fs, base.importe, s, s === suc ? OPCIONES_DE_REPARTO : OPCIONES_DE_OTRA_SUCURSAL));
-        fila = { ...base, estado, motivo: null, kepler_pago: null, compra: r.compra, propuesta, confirmacion, opciones_reparto: opciones };
+        fila = { ...base, estado, motivo: null, kepler_pago: null, compra: r.compra, factura, propuesta, confirmacion, opciones_reparto: opciones };
       }
     }
     resumen[fila.estado].compras++;
