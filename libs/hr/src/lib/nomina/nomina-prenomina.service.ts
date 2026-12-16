@@ -5,10 +5,11 @@ import type {
   HrEstadoPrenomina, HrPersonaPrenominaDto, HrPrenominaSombraDto,
 } from '@megadulces/contracts';
 import { HrAttendanceReportService } from '../attendance/attendance-report.service';
+import { tipoIncidencia } from '../attendance/logic/incidencias';
 import { HrNominaPuenteService } from './nomina-puente.service';
 import { esViernes } from './periodo';
 import {
-  fundeDias, prenominaDePersona, resumenDeSombra,
+  FALTA_DEL_RELOJ, fundeDias, prenominaDePersona, resumenDeSombra,
   type DiaDeLaSuite, type IncidenciaDeNomipaq, type MapaDeIncidencia,
 } from './prenomina';
 
@@ -58,7 +59,8 @@ export class HrNominaPrenominaService {
       if (!universo.length) throw new NotFoundException(`NomiPAQ no tiene la semana ${desde} a ${hasta} afectada.`);
       const mapa = await this.mapa(trx);
       const ligas = await this.puente.ligasEnSombra(trx, tenant, universo.map((u) => ({ codigo: u.codigo, nombreCompleto: u.nombre })));
-      const { porUsuario, plazas } = await this.diasDeLaSuite(trx, desde, hasta);
+      const { porUsuario, plazas, nombresDePlaza } = await this.diasDeLaSuite(trx, desde, hasta);
+      const semanas = await this.semanas(trx);
 
       const personas: HrPersonaPrenominaDto[] = [];
       for (const u of universo) {
@@ -84,9 +86,14 @@ export class HrNominaPrenominaService {
       const orden: Record<HrEstadoPrenomina, number> = { difiere: 0, sin_reloj: 1, sin_puente: 2, cuadra: 3 };
       personas.sort((a, b) => orden[a.estado] - orden[b.estado] || a.nombre.localeCompare(b.nombre, 'es'));
 
+      const resumen = resumenDeSombra(personas, [...testigo.values()].reduce((s, l) => s + l.length, 0), plazas);
       const out: HrPrenominaSombraDto = {
         periodo: { desde, hasta },
-        resumen: resumenDeSombra(personas, [...testigo.values()].reduce((s, l) => s + l.length, 0), plazas),
+        semanas,
+        nombresDeClave: await this.nombresDeClave(trx, resumen.porClave.map((c) => c.clave)),
+        nombresDePlaza,
+        nombresDeTipo: nombresDeTipo(personas),
+        resumen,
         mapa: { propuestos: mapa.propuestos, confirmados: mapa.confirmados },
         personas,
         calculadoEnMs: Date.now() - t0,
@@ -107,6 +114,29 @@ export class HrNominaPrenominaService {
     const v = rows[0]?.v as string | null;
     if (!v) throw new NotFoundException('NomiPAQ no tiene ninguna semana con incidencias.');
     return v;
+  }
+
+  /** Los viernes de pago con tarjeta en NomiPAQ, para elegir otra semana (el mismo criterio que `ultimoViernes`). */
+  private async semanas(trx: Knex.Transaction): Promise<string[]> {
+    const { rows } = await trx.raw(
+      `SELECT period_to::text AS v
+         FROM (SELECT DISTINCT period_to FROM contpaqi_ods.v_nomipaq_incidencia WHERE period_to - period_from = 6) s
+        ORDER BY period_to DESC LIMIT 12`,
+    );
+    return (rows as Array<{ v: string }>).map((r) => r.v);
+  }
+
+  /** Cómo llama NomiPAQ a cada clave: el nombre de su uso más reciente. Lo que NomiPAQ no trae no se inventa. */
+  private async nombresDeClave(trx: Knex.Transaction, claves: string[]): Promise<Array<{ clave: string; nombre: string }>> {
+    if (!claves.length) return [];
+    const { rows } = await trx.raw(
+      `SELECT DISTINCT ON (incidence_code) incidence_code AS clave, btrim(incidence) AS nombre
+         FROM contpaqi_ods.v_nomipaq_incidencia
+        WHERE incidence_code = ANY(?::text[]) AND nullif(btrim(incidence), '') IS NOT NULL
+        ORDER BY incidence_code, period_to DESC`,
+      [claves],
+    );
+    return (rows as Array<{ clave: string; nombre: string }>).map((r) => ({ clave: r.clave, nombre: r.nombre }));
   }
 
   /** La tarjeta de incidencias de NomiPAQ de la semana, por código de empleado. */
@@ -159,9 +189,9 @@ export class HrNominaPrenominaService {
 
   /** Los días de cada persona de la Suite, plaza por plaza: `userId → plaza → días`. */
   private async diasDeLaSuite(trx: Knex.Transaction, desde: string, hasta: string): Promise<{
-    porUsuario: Map<string, Map<string, DiaDeLaSuite[]>>; plazas: number;
+    porUsuario: Map<string, Map<string, DiaDeLaSuite[]>>; plazas: number; nombresDePlaza: Array<{ plaza: string; nombre: string }>;
   }> {
-    const sitios: Array<{ code: string }> = await trx('hr.attendance_sites').where({ is_active: true }).orderBy('code').select('code');
+    const sitios: Array<{ code: string; name: string | null }> = await trx('hr.attendance_sites').where({ is_active: true }).orderBy('code').select('code', 'name');
     const porUsuario = new Map<string, Map<string, DiaDeLaSuite[]>>();
     for (const s of sitios) {
       const calc = await this.asistencia.calcular(trx, s.code, desde, hasta);
@@ -180,8 +210,30 @@ export class HrNominaPrenominaService {
         porUsuario.set(p.userId, delUsuario);
       }
     }
-    return { porUsuario, plazas: sitios.length };
+    return {
+      porUsuario, plazas: sitios.length,
+      nombresDePlaza: sitios.map((s) => ({ plaza: s.code, nombre: (s.name ?? '').trim() || s.code })),
+    };
   }
+}
+
+/**
+ * El nombre de cada tipo de la Suite que aparece en la semana (de dónde sale una clave, o lo que no
+ * tiene equivalente), con la etiqueta del catálogo de incidencias. El día sin checadas no es una
+ * incidencia del catálogo: se nombra aquí. Un tipo que el catálogo no conoce no se nombra.
+ */
+function nombresDeTipo(personas: readonly HrPersonaPrenominaDto[]): Array<{ tipo: string; nombre: string }> {
+  const tipos = new Set<string>();
+  for (const p of personas) {
+    for (const r of p.renglones) if (r.desde) tipos.add(r.desde);
+    for (const s of p.sinMapa) tipos.add(s.tipo);
+  }
+  const out: Array<{ tipo: string; nombre: string }> = [];
+  for (const tipo of [...tipos].sort()) {
+    const nombre = tipo === FALTA_DEL_RELOJ ? 'Día sin checar' : tipoIncidencia(tipo)?.etiqueta;
+    if (nombre) out.push({ tipo, nombre });
+  }
+  return out;
 }
 
 function masDias(fecha: string, n: number): string {

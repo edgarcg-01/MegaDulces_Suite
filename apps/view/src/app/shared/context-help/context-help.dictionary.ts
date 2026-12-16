@@ -3838,4 +3838,37 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       },
     ],
   },
+  'rh-prenomina': {
+    title: 'Prenómina contra NomiPAQ — cómo leerla',
+    intro: 'Las incidencias que la Suite mandaría a NomiPAQ por lo que checó cada persona, contra las que RH tecleó en NomiPAQ esa semana. No manda nada: sirve para ver cuándo las dos ya dicen lo mismo.',
+    groups: [
+      {
+        heading: 'Las cifras',
+        entries: [
+          { term: 'Coinciden', def: 'Incidencias tecleadas en NomiPAQ que la Suite también tiene, el mismo día y del mismo tipo.' },
+          { term: 'Difieren', def: 'Personas con al menos una incidencia de un solo lado, o con una incidencia de la Suite que NomiPAQ no tiene.' },
+          { term: 'Sin checador', def: 'Personas ligadas a la Suite que no checan en ningún reloj esa semana: la Suite no tiene sus días.' },
+          { term: 'Sin persona en la Suite', def: 'Personas de NomiPAQ que la Suite no sabe quiénes son. Se ligan en «Nómina sin persona».' },
+          { term: 'Cuadran', def: 'Personas en las que la Suite y NomiPAQ dicen lo mismo. Incluye a quien no tiene ninguna incidencia de ningún lado.' },
+        ],
+      },
+      {
+        heading: 'Los días',
+        entries: [
+          { term: 'En las dos', def: 'La incidencia está en NomiPAQ y en la Suite.' },
+          { term: 'Sólo en la Suite', def: 'La Suite la mandaría y RH no la tecleó. Puede faltar en NomiPAQ, o la Suite puede estar mal.' },
+          { term: 'Sólo en NomiPAQ', def: 'RH la tecleó y la Suite no la tiene.' },
+          { term: 'Sin medir', def: 'De lo que sólo está en NomiPAQ, lo que cae en un día sin checadas en la Suite: es un hueco, no un desacuerdo.' },
+          { term: 'Día sin checar', def: 'Un día de trabajo sin checadas ni justificante: la Suite lo cuenta como falta injustificada.' },
+        ],
+      },
+      {
+        heading: 'Lo que todavía no cierra',
+        entries: [
+          { term: 'Equivalencias sin confirmar', def: 'Qué incidencia de la Suite es cuál de NomiPAQ lo propuso la Suite. Hasta que RH lo confirme, una diferencia puede venir de ahí.' },
+          { term: 'La semana', def: 'NomiPAQ paga de sábado a viernes; la asistencia se cierra de jueves a miércoles. Aquí se compara de sábado a viernes.' },
+        ],
+      },
+    ],
+  },
 };

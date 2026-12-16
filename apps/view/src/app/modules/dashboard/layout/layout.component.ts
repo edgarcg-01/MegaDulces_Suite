@@ -994,6 +994,8 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: 'Costo de nómina', icon: 'pi pi-chart-bar', route: '/rh/costo-de-nomina', permission: Permission.HR_NOMINA_COSTO_VER },
         // `[NE.4.1]` Quien cobra en NomiPAQ sin persona en la Suite. RH lo liga y firma.
         { label: 'Nómina sin persona', icon: 'pi pi-link', route: '/rh/nomina-sin-persona', permission: Permission.HR_NOMINA_GESTIONAR },
+        // `[NE.4.2]` Lo que la Suite mandaria a NomiPAQ, contra lo que RH tecleo. En sombra.
+        { label: 'Prenómina contra NomiPAQ', icon: 'pi pi-arrows-h', route: '/rh/prenomina', permission: Permission.HR_NOMINA_GESTIONAR },
       ],
     },
   ];

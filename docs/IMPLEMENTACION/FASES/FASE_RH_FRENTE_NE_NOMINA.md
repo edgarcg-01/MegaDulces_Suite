@@ -99,6 +99,12 @@ Lo que dice:
   ganada: es la ausencia de desacuerdo.
 - **El mapa de claves sigue entero propuesto:** 18 propuestos y 0 confirmados.
 
+**Dónde se mira cada semana** (2026-12-16): la pantalla «Prenómina contra NomiPAQ» (`/rh/prenomina`,
+clave `HR_NOMINA_GESTIONAR`) hace esta misma comparación para cualquiera de las últimas 12 semanas.
+Arriba dice cuánto coincide de lo tecleado y, después, el cruce por tipo de incidencia y cada
+persona con sus días. Es la que dice cuándo se cumplen las cuatro semanas que pide D1. Detalle y
+pruebas en el tracker, `[NE.4.2]`.
+
 ## 1. Qué problema resuelve
 
 **El sistema de nómina ya existe y lleva 15 años funcionando.** No hay que construirlo: hay que

@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4784 KB, 17790 líneas, 81 secciones.
+> **Índice navegable** — 4788 KB, 17802 líneas, 81 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -84,10 +84,10 @@
 | 17446 | 17467 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
 | 17468 | 17562 | 86 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
 | 17563 | 17629 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 17630 | 17825 | 173 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
-| 17826 | 17830 | 5 | Conciliación de Análisis de ventas al detalle |
-| 17831 | 17868 | 16 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
-| 17869 | 17883 | 2 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
+| 17630 | 17836 | 175 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 17837 | 17841 | 5 | Conciliación de Análisis de ventas al detalle |
+| 17842 | 17880 | 17 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
+| 17881 | 17895 | 2 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -17748,7 +17748,18 @@ Plan: [FASE_ALC_ALTA_DE_CLIENTES.md](FASES/FASE_ALC_ALTA_DE_CLIENTES.md) · nace
     - **Medido en prod, sólo lectura:** la cola modificada da 46 por ligar y 0 ligadas, y cierra contra los 46 rechazos del puente. La consulta nueva de ligadas se ensayó como `app_runtime` con ROLLBACK: trae persona, nota, quién firmó y fecha, y otro tenant ve 0.
     - ⚠️ **Hueco declarado:** quien no existe en la Suite (31 de los 46 «nadie se llama así») no se puede dar de alta desde aquí. Hoy sólo se da de alta desde un código de reloj; va con D5.
     - ⚠️ **Sin validación visual** hasta que `tania_solorio` la abra con su cuenta.
-- [ ] 🔨 `[NE.4.2]` **R2 · La prenómina de la semana en sombra contra lo que RH tecleó en NomiPAQ** (grande, misma ficha). C0: `contpaqi_ods.v_nomipaq_incidencia` (la tarjeta de incidencias de NomiPAQ, el testigo) y `hr.payroll_incidence_map` (tipo de la Suite → clave de NomiPAQ, con dueño RH y vigencia; nace propuesto; migración `20261216102147_ne42_prenomina_sombra.js`). C1: `libs/hr/src/lib/nomina/prenomina.ts` (12 pruebas; 4 de 4 mutantes en rojo, entre ellos el cierre de la ley 4). C2: `GET /hr/nomina/prenomina/sombra?viernes=` con la clave de gestionar (devuelve nombres; sigue sin repartir). No escribe nada. **Migración aplicada en prod** (verificado 2026-12-16: el ledger la tiene y la tabla existe). **Medida contra 4 semanas reales** (2026-12-16; el servicio corrido tal cual, como `edgar` de sólo lectura; tabla en §0 del doc del frente). La cuenta cierra en las 4. La Suite coincide en **menos de 1 de cada 5** incidencias que RH teclea. **Tres cuartas partes del desacuerdo son días que la Suite no midió** (sin puente o sin reloj); la contradicción real es casi toda `FINJ`. **No hay nada listo para mandar solo.** También firmadas el 2026-12-16: **D1** (archivo primero, escritura directa con interruptor tras 4 semanas que cuadren) y **D4** (efectivo = pactado − neto del banco). Pendiente: la pantalla de la cola y de la sombra para `tania_solorio` (C3), el reparto de su clave, y D2, D3 y D5 de RH.
+- [ ] 🔨 `[NE.4.2]` **R2 · La prenómina de la semana en sombra contra lo que RH tecleó en NomiPAQ** (grande, misma ficha). C0: `contpaqi_ods.v_nomipaq_incidencia` (la tarjeta de incidencias de NomiPAQ, el testigo) y `hr.payroll_incidence_map` (tipo de la Suite → clave de NomiPAQ, con dueño RH y vigencia; nace propuesto; migración `20261216102147_ne42_prenomina_sombra.js`). C1: `libs/hr/src/lib/nomina/prenomina.ts` (12 pruebas; 4 de 4 mutantes en rojo, entre ellos el cierre de la ley 4). C2: `GET /hr/nomina/prenomina/sombra?viernes=` con la clave de gestionar (devuelve nombres; sigue sin repartir). No escribe nada. **Migración aplicada en prod** (verificado 2026-12-16: el ledger la tiene y la tabla existe). **Medida contra 4 semanas reales** (2026-12-16; el servicio corrido tal cual, como `edgar` de sólo lectura; tabla en §0 del doc del frente). La cuenta cierra en las 4. La Suite coincide en **menos de 1 de cada 5** incidencias que RH teclea. **Tres cuartas partes del desacuerdo son días que la Suite no midió** (sin puente o sin reloj); la contradicción real es casi toda `FINJ`. **No hay nada listo para mandar solo.** También firmadas el 2026-12-16: **D1** (archivo primero, escritura directa con interruptor tras 4 semanas que cuadren) y **D4** (efectivo = pactado − neto del banco). La cola ya tiene su pantalla y su clave está repartida (`[NE.4.1]`, en prod desde el 2026-12-16).
+  - **C3 · la pantalla «Prenómina contra NomiPAQ»** (`/rh/prenomina`, tipo `tablero`, en el menú de RH con la misma clave `HR_NOMINA_GESTIONAR`; 2026-12-16):
+    - Arriba, la lectura de la semana en una línea («De 76 incidencias tecleadas en NomiPAQ, la Suite coincide en 5. De las 71 que sólo tiene NomiPAQ, 51 caen en días que la Suite no midió») y cuatro cifras: coinciden, difieren, sin checador y sin persona en la Suite. Las tres últimas abren a sus personas.
+    - Luego el cruce por tipo de incidencia, con el nombre que le da NomiPAQ, el de más desacuerdo primero, y su total. Cada tipo abre a las personas que lo tienen.
+    - Al final, las personas, primero quien más se contradice en un día medido. Cada una abre sus días en una ventana encima, con el lado de cada incidencia y de qué tipo de la Suite sale. Quien no tiene persona lleva a «Nómina sin persona» con su código ya buscado.
+    - Semana, estado, tipo y búsqueda quedan en la dirección. Declara cuando la cuenta no cierra y cuántas equivalencias faltan por confirmar.
+    - C2 ampliado sin cambiar lo que ya devolvía: `semanas` (los últimos 12 viernes con tarjeta), `nombresDeClave`, `nombresDePlaza` y `nombresDeTipo`, para no mostrar claves ni códigos. Ejercido contra prod en sólo lectura.
+    - Pruebas: formato **7/7** y componente **6/6**, con mutante del filtro por tipo en rojo. La prueba de error **destapó un defecto**: con la API caída, `res.value()` lanza en Angular 22 y la pantalla se caía en vez de decir el error. Aquí se arregló con `hasValue()`. ⚠️ El mismo patrón está en «Nómina sin persona», «Cheques de nómina» y «Costo de nómina» (y en unas 17 pantallas más de otros módulos): va en un arreglo aparte.
+    - Montada además con la semana real de prod (229 personas): la lectura, los cinco tipos, los conteos por estado (23 · 34 · 35 · 137), el paginador desde 50 y la ventana de días salen bien, y ningún tipo, clave ni plaza queda sin nombre.
+    - `check:pantalla` cumple las 13 reglas, `ngc` sin errores, reactividad y PrimeNG sin nada nuevo.
+    - ⚠️ **Sin validación visual** a 390 px ni en oscuro: nadie la ha abierto en un navegador.
+  - Pendiente: confirmar el mapa de equivalencias (RH; ninguna confirmada), y D2, D3 y D5 de RH. R3 (mandar a NomiPAQ) no arranca hasta que cuadren cuatro semanas (D1).
 
 - [ ] 🧪 `[AB.NI.1]` **La línea del producto llega al renglón del pedido** (C0, 2026-11-23). El segundo nivel con que se arma el pedido —unidad → **línea** → alfabético, pedido de Edgar el 2026-11-22— no existía en el DTO. Sale de `analytics.v_erp_product_lines` (la vista de `[PQ.144]`, derive-no-copy sobre el ODS): **sin tabla, sin importer, sin tocar `armarRenglon`** —la línea se pega DESPUÉS de la cuenta, así que ninguna resta cambia—. `lineasDe()` es **tolerante**: si la vista no está en esa base devuelve un mapa vacío, el renglón sale con `linea: null` y la pantalla lo agrupa en «(sin línea)»; un pedido que no se puede abrir es peor que un pedido sin agrupar. ⚠️ El rótulo llega **tal cual** del ERP, truncado a 30 caracteres y con basura (`CANEL?S S.A. DE C.V.`): corregirlo sería inventar un catálogo. Medido en prod, sólo lectura: `RQ-2026-03239` tiene **102 líneas para 294 renglones**.
 
