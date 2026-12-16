@@ -61,6 +61,7 @@ describe('AndenRecibirOcComponent', () => {
 
   beforeEach(async () => {
     api = {
+      sucursales: vi.fn(() => of({ sucursales: [{ codigo: '00', nombre: 'CEDIS' }] })),
       ocs: vi.fn(() => of(OCS)),
       oc: vi.fn(() => of(DETALLE)),
       recibido: vi.fn(() => of(RECIBIDO)),

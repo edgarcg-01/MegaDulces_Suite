@@ -9,6 +9,7 @@ import type {
   LoRecibidoEnLaOcResponse,
   OcParaRecibirDetalle,
   OcsParaRecibirResponse,
+  SucursalesParaRecibirResponse,
   RecibidoRegistrado,
   RegistrarRecibidoRequest,
   RegistrarRecibidoResponse,
@@ -52,6 +53,13 @@ export class RecepcionPorOcController {
   @ApiOperation({ summary: 'Las OC abiertas de la sucursal, la más reciente primero, con cuántos productos traen y cuántos ya se recibieron. Con tope.' })
   ocs(@Query('sucursal') sucursal: string): Promise<OcsParaRecibirResponse> {
     return this.service.ocs(sucursal);
+  }
+
+  @Get('branches')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({ summary: 'Las sucursales donde quien entra puede recibir, según su alcance del área almacén.' })
+  sucursales(): Promise<SucursalesParaRecibirResponse> {
+    return this.service.sucursales();
   }
 
   @Get(':folio')

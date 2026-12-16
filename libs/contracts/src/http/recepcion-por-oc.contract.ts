@@ -7,6 +7,7 @@
  * En sombra nada de esto mueve existencia ni escribe en Kepler: Recepción sigue capturando la orden de entrada
  * X-A-40, y la comparación (E2c) cruza lo recibido aquí contra ella.
  */
+import { WAREHOUSE_DISPLAY_ORDER } from './warehouse-order.contract';
 import { MAX_CAJAS_POR_ENVIO, type CajaPedida, type CajaRegistrada, type EtiquetaCajaRecepcion } from './receiving-boxes.contract';
 
 /**
@@ -64,6 +65,34 @@ export interface OcParaRecibir {
   productos: number;
   /** Cuántos de esos ya tienen algo recibido en la Suite. */
   recibidos: number;
+}
+
+/** Una sucursal donde se recibe: su clave de dos dígitos (la de Kepler) y su nombre. */
+export interface SucursalParaRecibir {
+  codigo: string;
+  nombre: string;
+}
+
+/**
+ * `GET commercial/receiving/oc/branches` — `[PQ.112.13]` las sucursales donde quien pide puede recibir: su alcance del
+ * área almacén, para leer y para escribir. Con una sola, la pantalla entra directo; sin ninguna, no recibe.
+ */
+export interface SucursalesParaRecibirResponse {
+  sucursales: SucursalParaRecibir[];
+}
+
+/**
+ * Las sucursales en el orden de siempre, con la clave de Kepler (`00`–`09`), que `puede` deja pasar. La clave sale del
+ * primer código `0N` del grupo: Morelia Madero trae antes el alias `32` de Wincaja, y la que usa Kepler es `07`.
+ */
+export function sucursalesParaRecibir(puede: (codigo: string) => boolean): SucursalParaRecibir[] {
+  const r: SucursalParaRecibir[] = [];
+  for (const g of WAREHOUSE_DISPLAY_ORDER) {
+    let codigo = '';
+    for (const c of g.codes) if (!codigo && /^0\d$/.test(c)) codigo = c;
+    if (codigo && puede(codigo)) r.push({ codigo, nombre: g.name });
+  }
+  return r;
 }
 
 /** `GET commercial/receiving/oc?sucursal=` — las OC abiertas, la más reciente primero. */

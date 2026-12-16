@@ -9,6 +9,7 @@ import type {
   LoRecibidoEnLaOcResponse,
   OcParaRecibirDetalle,
   OcsParaRecibirResponse,
+  SucursalesParaRecibirResponse,
   RecibidoRegistrado,
   RegistrarRecibidoRequest,
   RegistrarRecibidoResponse,
@@ -20,6 +21,11 @@ import { environment } from '../../../environments/environment';
 export class RecepcionOcService {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiUrl}/commercial/receiving/oc`;
+
+  /** Las sucursales donde quien entra puede recibir (su alcance del área almacén). */
+  sucursales(): Observable<SucursalesParaRecibirResponse> {
+    return this.http.get<SucursalesParaRecibirResponse>(`${this.base}/branches`);
+  }
 
   ocs(sucursal: string): Observable<OcsParaRecibirResponse> {
     return this.http.get<OcsParaRecibirResponse>(this.base, { params: new HttpParams().set('sucursal', sucursal) });
