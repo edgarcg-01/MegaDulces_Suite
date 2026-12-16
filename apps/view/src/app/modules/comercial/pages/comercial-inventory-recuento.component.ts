@@ -193,7 +193,7 @@ import {
                 <button pButton type="button" [text]="true" severity="secondary" (click)="confirmarSoltar.set(false)"><span class="p-button-label">No, seguir</span></button>
               </div>
             } @else {
-              <button pButton type="button" [text]="true" size="small" severity="secondary" [disabled]="enviando()" (click)="soltar(t)">
+              <button pButton type="button" [text]="true" severity="secondary" class="rc-soltar" [disabled]="enviando()" (click)="soltar(t)">
                 <span class="p-button-label">Soltar</span>
               </button>
             }
@@ -277,11 +277,14 @@ import {
     .rc-vistos-n { font-family: var(--font-mono); color: var(--text-muted); }
     .rc-vistos-q { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 700; }
     /* La acción principal pegada abajo, al alcance del pulgar y sobre el indicador del iPhone (M.3, M.7). */
-    .rc-barra { position: sticky; bottom: 0; margin-top: auto; display: flex; flex-direction: column; gap: var(--sp-1);
+    /* [ICR.R4d] Una sola fila: «Listo» ocupa el ancho y «Soltar» va a su derecha. En columna, la barra fija tapaba media
+       «No hay» a 390x844 cuando la tarea tiene dos unidades. La confirmación de soltar baja a su propia fila. */
+    .rc-barra { position: sticky; bottom: 0; margin-top: auto; display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--sp-2);
       padding: var(--sp-3) 0 calc(var(--sp-3) + env(safe-area-inset-bottom)); background: var(--surface-ground); }
-    .rc-listo { width: 100%; min-height: 3rem; justify-content: center; font-size: var(--fs-lg); }
+    .rc-listo { flex: 1 1 0; min-width: 0; min-height: 3rem; justify-content: center; font-size: var(--fs-lg); }
+    .rc-soltar { flex: none; min-height: 3rem; }
     /* [EA.1.5] Soltar con algo escrito: la pregunta y sus dos respuestas, del alto de un dedo. */
-    .rc-confirmar { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--warn-border);
+    .rc-confirmar { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--warn-border);
       border-radius: var(--radius-md); background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
     .rc-confirmar p { flex-basis: 100%; margin: 0; }
     .rc-confirmar button { min-height: 2.75rem; }
