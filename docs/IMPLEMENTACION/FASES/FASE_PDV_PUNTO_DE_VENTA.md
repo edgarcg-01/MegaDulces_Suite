@@ -304,7 +304,7 @@ reemplaza:
 |---|---|---|---|
 | AUT.1 | ⚠️ Corregido el 2026-12-15: el precio **no** se le pedía a Kepler. Cada escaneo le preguntaba a la central de la Suite (que lo arma del ODS) y, si tardaba más de 2.5 s, usaba la copia del equipo; con esa copia anotaba **0 % de IVA e IEPS** en el libro | `VerificadorService.buscar` | ✅ R1 en prod y mirado (2026-12-15): la caja cobra de su copia, con las tasas, y la central sólo la refresca; 200 de 200 coinciden con la consulta en vivo |
 | AUT.2 | F8 hace el arqueo real sobre el turno de Kepler; la caja lee los turnos de Kepler y avisa «Kepler pide retiro» | `ArqueoService` (turnos de Kepler), `elegirTurnoDeCaja` | ✅ R1 y R2 en prod y mirados (2026-12-15): el turno, el retiro y el corte son de la caja y salen de su libro, y la encargada ve la diferencia de cada corte |
-| AUT.3 | Los límites de la gaveta están escritos en el código, y PDV.5 decía traerlos de Kepler | `avisoGaveta`, `maximoGaveta` | ✅ R1 en prod y mirado (2026-12-15): la regla vive en la Suite, por sucursal y con excepción por caja, con dueño y vigencia; cada turno guarda la que regía al abrir. Falta R2: la pantalla para fijarla y su llave |
+| AUT.3 | Los límites de la gaveta están escritos en el código, y PDV.5 decía traerlos de Kepler | `avisoGaveta`, `maximoGaveta` | ✅ R1 en prod y mirado (2026-12-15): la regla vive en la Suite, por sucursal y con excepción por caja, con dueño y vigencia; cada turno guarda la que regía al abrir. 🔨 R2 en código: la pantalla «Límites de la gaveta» para fijarla, con su llave |
 | AUT.4 | Al poner un cliente, la caja frena si en la ficha de Kepler de su sucursal la clave es de otra persona | `pos-clientes.ts` (central), sobre `kepler_ods.kdud` | Se conserva como dato que manda la central (no se consulta a Kepler desde la caja); R4 vuelve a revisarlo antes de copiar |
 
 AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
@@ -422,6 +422,32 @@ AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
   restricción de Postgres.
 - **Falta:** R2, la pantalla para fijar la regla, con su llave repartida a supervisor y Dirección. Mientras no haya
   regla, la caja dice que no la tiene.
+
+**AUT.3, R2: cómo quedó** (2026-12-15; pedido de Edgar sobre DL1–DL4 ya firmadas).
+
+- **La pantalla:** `/tienda/limites-gaveta`, «Límites de la gaveta», tipo `catalogo`. Arriba, cuántas cajas hay y
+  cuántas están sin límite. Un renglón por lugar donde rige una regla: «Toda la sucursal» o la caja que tiene la suya.
+  Primero las sucursales con cajas sin límite. La fila abre la ficha con la regla, las anteriores y «Quitar límite».
+  «Fijar límite» abre una ventana con la sucursal, para quién, el aviso, el máximo y por qué; desde un renglón, la
+  sucursal y la caja ya vienen puestas.
+- **La llave (DL2):** `STORE_POS_LIMITE_FIJAR`, repartida por la migración a `supervisor`, `direccion` y
+  `superadmin`. Ver, fijar y quitar piden esa llave. El alcance que se exige es el de lectura, porque Dirección tiene
+  escritura «none» en todas las sucursales (ID.17). La llave autoriza el acto y el alcance dice en qué sucursales.
+- **Cambiar no es editar (ley 3):** fijar una regla siempre es desde hoy. La que regía para el mismo lugar termina hoy;
+  si había empezado hoy mismo (un error de dedo), se anula, porque nunca rigió sola un día. Quitar es lo mismo sin una
+  nueva. La app sólo puede insertar y escribir las columnas del cierre y de la anulación. Un trigger frena editar el
+  aviso, el máximo o el dueño, rehacer un cierre o borrar, también al dueño de la tabla. Cada turno ya abierto se queda
+  con la suya (DL4).
+- **Idempotente:** cada ventana manda su identificador. El mismo envío dos veces guarda una regla. Si el servidor
+  rechaza, el siguiente intento va con otro identificador; si no contestó, con el mismo.
+- **Probado:**
+  - la migración prueba sus propios casos negativos al aplicarse;
+  - 10 pruebas contra Postgres como `app_runtime`: fijar, anular el mismo día, terminar otro día, la regla de caja,
+    quitarla, el envío repetido, montos imposibles, cajas ajenas o dadas de baja, reabrir lo terminado y otro tenant;
+  - 8 de las llaves y del alcance;
+  - 10 de la pantalla (renglones, cuenta, montos tecleados, el doble clic y el identificador del reintento).
+- **Fuera de R2:** programar una regla para otro día y ver qué límite tuvo cada turno pasado. El límite de cada turno
+  ya está en su `turno_abierto` y en el menú de la caja.
 
 ### 0.2 DF — los usuarios en la sucursal (✅ firmada: 72 h)
 
@@ -1152,4 +1178,5 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-15 | `[PDV.AUT]` **AUT.1, defecto encontrado al medir en prod**: el service worker guarda `/kp/precios-todos` hasta 12 h (grupo `verificador-catalogo`, estrategia `performance`), así que el refresco de cada 30 min recibía la misma copia vieja y la guardaba con la hora de ahora. Medido: sin el header llegaba la copia de formato 5 armada antes del despliegue; con `ngsw-bypass`, la de formato 6 al momento. La descarga ya manda `ngsw-bypass`; sin red sigue la copia del equipo | Claude |
 | 2026-12-15 | `[PDV.AUT]` **AUT.1 y AUT.2 mirados en prod** (Yurécuaro, práctica): la copia de formato 6 llegó al momento y 200 de 200 productos coinciden con la consulta en vivo; turno con fondo, venta, retiro, dos recargas y corte ciego, y la columna «Corte» dice «Faltan $29.91», igual que la cuenta a mano. Hallazgo anterior a AUT.2: el folio del ticket vuelve a P-000001 al cargar la pantalla (contador en memoria) | Claude |
 | 2026-12-15 | `[PDV.AUT]` **AUT.3 R1** (§0.1f, DL1–DL4 firmadas): el límite de la gaveta sale de la Suite (`commercial.pos_cash_limits`, por sucursal con excepción por caja, con dueño y vigencia), la caja lo baja y lo guarda, y cada turno guarda el que regía al abrir; sin regla dice «Sin límite de gaveta fijado» | Claude (pedido de Edgar) |
+| 2026-12-15 | `[PDV.AUT]` **AUT.3 R2 en código** (§0.1f): «Límites de la gaveta» (`/tienda/limites-gaveta`) para fijar y quitar el límite por sucursal o por caja, con la llave `STORE_POS_LIMITE_FIJAR` repartida a supervisor y Dirección (DL2); cambiar es fijar otra desde hoy (la anterior termina o, si empezó hoy, se anula) | Claude (pedido de Edgar) |
 | 2026-12-15 | `[PDV.VAL]` Edgar firma DV1 y DV2 y el «sí» a la ficha de V1 (D1–D3). Medido: el faltante por cajera ya lo da Arqueos por cajera, así que V1 se recorta a las excepciones de la caja. **V1 R1 en código** (§0.1e): la caja anota la gaveta con su motivo, `GET commercial/pos/exceptions` las cuenta del libro y «Caja de la Suite» las muestra al final de Arqueos por cajera. Y **DI** (§0.1f): la caja no depende de Kepler ni lo abre; quedan cuatro dependencias con nombre (AUT.1–AUT.4) | Claude (pedido de Edgar) |

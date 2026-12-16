@@ -102,11 +102,10 @@ suite('[PDV.AUT] límite de gaveta contra Postgres real (transacción revertida)
     });
   });
 
-  it('NEGATIVA: en R1 la app sólo lee — no puede dar de alta, cambiar ni borrar una regla', async () => {
+  // `[PDV.AUT]` AUT.3 R2 abrió a la app el ALTA de una regla (y su cierre, columna por columna): eso lo prueba
+  // `pos-limites-fijar.it.spec.ts`. Lo que sigue cerrado es cambiar el aviso de una regla asentada y borrarla.
+  it('NEGATIVA: la app no puede cambiar el aviso de una regla ni borrarla', async () => {
     const intento = (sql: string, b: unknown[]) => trx.transaction(async (sp) => { await sp.raw(sql, b as never); });
-    await expect(intento(
-      `INSERT INTO commercial.pos_cash_limits (tenant_id, warehouse_code, warn_at, max_at, valid_from, set_by, reason)
-       VALUES (?, ?, 1, 2, '2030-01-01', 'X', 'X')`, [M, SUC])).rejects.toMatchObject({ code: '42501' });
     await expect(intento(`UPDATE commercial.pos_cash_limits SET warn_at = 1 WHERE id = ?`, [ids['suc_nueva']])).rejects.toMatchObject({ code: '42501' });
     await expect(intento(`DELETE FROM commercial.pos_cash_limits WHERE id = ?`, [ids['suc_nueva']])).rejects.toMatchObject({ code: '42501' });
     expect(await par(CAJA_2, '2026-12-25')).toEqual([SUC, 'sucursal', 2000, 2500, ids['suc_nueva']]); // el control: sigue ahí

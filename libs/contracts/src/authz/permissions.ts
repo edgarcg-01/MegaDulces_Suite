@@ -234,6 +234,9 @@ export enum Permission {
   //    quien esté en ella: los mismos papeles que hoy capturan el arqueo (STORE_ARQUEO_CAPTURAR).
   STORE_POS_CAJA_REGISTRAR = 'STORE_POS_CAJA_REGISTRAR',
   STORE_POS_LIBRO_SUBIR = 'STORE_POS_LIBRO_SUBIR',
+  // `[PDV.AUT]` AUT.3 R2 — fijar y quitar el límite de efectivo en la gaveta de las cajas (aviso y máximo), por
+  // sucursal o por caja. DL2 (Edgar, 2026-12-15): lo fija quien supervisa —supervisor y Dirección—, no la encargada.
+  STORE_POS_LIMITE_FIJAR = 'STORE_POS_LIMITE_FIJAR',
 
   // Módulo: Comercial — Clientes B2B (Fase B)
   COMMERCIAL_CUSTOMERS_VER = 'COMMERCIAL_CUSTOMERS_VER',

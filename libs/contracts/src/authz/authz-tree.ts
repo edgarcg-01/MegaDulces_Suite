@@ -346,6 +346,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // `[BP.2]` Misma lección que faltantes y caducidades: la ruta la abre CUALQUIERA de las
           // dos claves. Quien sólo registra su autorización tiene que poder entrar a la pantalla
           // donde la registra, aunque no le toque mirar la bitácora completa de la plaza.
+          // `[PDV.AUT]` AUT.3 R2 — el límite de efectivo de las cajas lo fija quien supervisa (DL2), en su pantalla.
+          { id: 'store-pos-limits', label: 'Límites de la gaveta', route: '/tienda/limites-gaveta', view: [], manage: [Permission.STORE_POS_LIMITE_FIJAR] },
           { id: 'store-pos-voids', label: 'Retiros en caja', route: '/tienda/retiros', view: [Permission.STORE_POS_VOID_VER], manage: [Permission.STORE_POS_VOID_CAPTURAR] },
           // `[CH.1.2]` SIN `route` a propósito: la pantalla del checador es `[CH.0.10]` y
           // todavía no existe. Estar acá lo hace visible y quitable desde /admin/roles (un

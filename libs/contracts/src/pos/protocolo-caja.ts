@@ -467,6 +467,73 @@ export interface LimiteGavetaRespuesta {
   freshness: Freshness;
 }
 
+/**
+ * `[PDV.AUT]` AUT.3 R2 — En qué está una regla del límite de gaveta, el día de la consulta (México):
+ *  · `rige`: cuenta hoy;
+ *  · `termino`: rigió y dejó de regir (se fijó otra, o se quitó);
+ *  · `anulada`: se cambió el mismo día en que empezó, así que nunca rigió sola.
+ */
+export type EstadoReglaGaveta = 'rige' | 'termino' | 'anulada';
+
+/** Una regla del límite de gaveta, con su dueño: para la pantalla que las fija, no para la caja. */
+export interface ReglaGaveta {
+  id: string;
+  /** null: la regla de toda la sucursal. */
+  device_id: string | null;
+  /** El nombre de la caja («Caja 2»), si la regla es de una caja. */
+  caja: string | null;
+  aviso: number;
+  maximo: number;
+  moneda: 'MXN';
+  /** `YYYY-MM-DD`, inclusivo. */
+  vigente_desde: string;
+  /** `YYYY-MM-DD`, EXCLUSIVO; null = sigue vigente. */
+  vigente_hasta: string | null;
+  estado: EstadoReglaGaveta;
+  fijada_por: string;
+  motivo: string;
+  /** ISO, cuándo se guardó. */
+  fijada_el: string;
+  terminada_por: string | null;
+  anulada_por: string | null;
+  motivo_anulacion: string | null;
+}
+
+/** Una sucursal que la persona alcanza, con sus cajas vivas y todas sus reglas (la más nueva primero). */
+export interface SucursalLimitesGaveta {
+  warehouse_code: string;
+  nombre: string;
+  cajas: Array<{ device_id: string; label: string }>;
+  reglas: ReglaGaveta[];
+}
+
+/** `GET commercial/pos/cash-limits`: las reglas de las sucursales que la persona alcanza. */
+export interface LimitesGavetaRespuesta {
+  /** El día (México, `YYYY-MM-DD`) con que se calculó el estado de cada regla. */
+  fecha: string;
+  sucursales: SucursalLimitesGaveta[];
+}
+
+/** `POST commercial/pos/cash-limits`: fija una regla desde hoy. Reemplaza la que regía para el mismo alcance. */
+export interface FijarLimiteGaveta {
+  /** UUID que genera la pantalla: repetir el envío no crea dos reglas. */
+  id: string;
+  warehouse_code: string;
+  /** null: para toda la sucursal. */
+  device_id: string | null;
+  aviso: number;
+  maximo: number;
+  motivo: string;
+}
+
+/** Lo que pasó al fijar o quitar una regla. `reemplazo`: la que regía antes y cómo quedó. */
+export interface LimiteGavetaGuardado {
+  regla: ReglaGaveta | null;
+  reemplazo: { id: string; estado: 'termino' | 'anulada' } | null;
+  /** false: ese mismo envío ya se había guardado (se devolvió lo guardado). */
+  nuevo: boolean;
+}
+
 /** El cuerpo JSON de la API tiene tope (2 MB); se deja margen para el sobre. */
 export const LOTE_CAJA_MAX_BYTES = 1_500_000;
 

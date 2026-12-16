@@ -2714,6 +2714,12 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.STORE_POS_VOID_VER, Permission.STORE_POS_VOID_CAPTURAR)]
       },
       {
+        // `[PDV.AUT]` AUT.3 R2: el límite de efectivo de las cajas lo fija quien supervisa (DL2), con su llave.
+        path: 'limites-gaveta',
+        loadComponent: () => import('./modules/tienda/pages/tienda-limites-gaveta.component').then(m => m.TiendaLimitesGavetaComponent),
+        canActivate: [permissionGuard(Permission.STORE_POS_LIMITE_FIJAR)]
+      },
+      {
         // Caducidades de tienda (2026-09-08): captura directa, un producto a la
         // vez, en la sucursal del usuario. Reemplaza el alta por "hoja" que
         // vivía acá; `/almacen/inventory/caducidades` sigue con la lista de hojas.
