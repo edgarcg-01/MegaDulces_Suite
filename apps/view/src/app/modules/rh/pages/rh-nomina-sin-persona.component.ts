@@ -306,7 +306,7 @@ export class RhNominaSinPersonaComponent {
 
   readonly leidoEl = signal<number | null>(null);
   readonly res = rxResource({ stream: () => this.svc.cola().pipe(tap(() => this.leidoEl.set(Date.now()))) });
-  readonly cola = computed<HrColaNominaDto | null>(() => this.res.value() ?? null);
+  readonly cola = computed<HrColaNominaDto | null>(() => (this.res.hasValue() ? this.res.value() : null));
   readonly error = computed(() => {
     const e = this.res.error() as HttpErrorResponse | undefined;
     return e ? motivoHttp(e, 'cargar la nómina sin persona') : null;

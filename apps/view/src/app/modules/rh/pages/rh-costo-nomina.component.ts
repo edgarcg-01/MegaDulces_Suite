@@ -144,8 +144,8 @@ import {
                     </th>
                   }
                 }
-                <th scope="col" class="comm-num" pSortableColumn="totalCentavos">Total <p-sort-icon field="totalCentavos" /></th>
-                <th scope="col" class="comm-num" pSortableColumn="totalCentavos">Del costo</th>
+                <th scope="col" class="comm-num" pSortableColumn="totalCentavos">Total sin IVA <p-sort-icon field="totalCentavos" /></th>
+                <th scope="col" class="comm-num" pSortableColumn="totalCentavos">Porcentaje</th>
               </tr>
             </ng-template>
             <ng-template #body let-g let-expanded="expanded">
@@ -167,8 +167,8 @@ import {
                     </td>
                   }
                 }
-                <td data-label="Total" class="comm-num cs-total" role="cell">{{ dinero(g.totalCentavos) }}</td>
-                <td data-label="Del costo" class="comm-num cs-pct" role="cell">{{ pct(g.totalCentavos) }}</td>
+                <td data-label="Total sin IVA" class="comm-num cs-total" role="cell">{{ dinero(g.totalCentavos) }}</td>
+                <td data-label="Porcentaje" class="comm-num cs-pct" role="cell">{{ pct(g.totalCentavos) }}</td>
               </tr>
             </ng-template>
             <ng-template #expandedrow let-g>
@@ -188,13 +188,13 @@ import {
                       </td>
                     }
                   }
-                  <td data-label="Total" class="comm-num" role="cell">
+                  <td data-label="Total sin IVA" class="comm-num" role="cell">
                     @if (unMes() && h.celdas[columnas()[0]]; as c) {
                       <button type="button" class="cs-celda" (click)="abrirCelda(c)"
                               [attr.aria-label]="'Ver las personas de ' + titulo(c)">{{ dinero(c.totalCentavos) }}</button>
                     } @else { {{ dinero(h.totalCentavos) }} }
                   </td>
-                  <td data-label="Del costo" class="comm-num cs-pct" role="cell">{{ pct(h.totalCentavos) }}</td>
+                  <td data-label="Porcentaje" class="comm-num cs-pct" role="cell">{{ pct(h.totalCentavos) }}</td>
                 </tr>
               }
             </ng-template>
@@ -209,8 +209,8 @@ import {
                     <td [attr.data-label]="mesLargo(m)" class="comm-num" role="cell">{{ dinero(totales().porMes[m] ?? 0) }}</td>
                   }
                 }
-                <td data-label="Total" class="comm-num" role="cell">{{ dinero(totales().totalCentavos) }}</td>
-                <td data-label="Del costo" class="comm-num" role="cell">{{ pct(totales().totalCentavos) }}</td>
+                <td data-label="Total sin IVA" class="comm-num" role="cell">{{ dinero(totales().totalCentavos) }}</td>
+                <td data-label="Porcentaje" class="comm-num" role="cell">{{ pct(totales().totalCentavos) }}</td>
               </tr>
             </ng-template>
           </p-table>
@@ -282,7 +282,7 @@ import {
                     <th scope="col" pSortableColumn="nombre">Persona <p-sort-icon field="nombre" /></th>
                     <th scope="col" class="comm-num" pSortableColumn="percepcionesCentavos">Percepciones <p-sort-icon field="percepcionesCentavos" /></th>
                     <th scope="col" class="comm-num" pSortableColumn="cuotasCentavos">Cuotas patronales <p-sort-icon field="cuotasCentavos" /></th>
-                    <th scope="col" class="comm-num" pSortableColumn="totalCentavos">Total <p-sort-icon field="totalCentavos" /></th>
+                    <th scope="col" class="comm-num" pSortableColumn="totalCentavos">Total sin IVA <p-sort-icon field="totalCentavos" /></th>
                   </tr>
                 </ng-template>
                 <ng-template #body let-x let-expanded="expanded">
@@ -300,7 +300,7 @@ import {
                     </td>
                     <td data-label="Percepciones" class="comm-num" role="cell">{{ dinero(x.percepcionesCentavos) }}</td>
                     <td data-label="Cuotas patronales" class="comm-num" role="cell">{{ dinero(x.cuotasCentavos) }}</td>
-                    <td data-label="Total" class="comm-num cs-total" role="cell">{{ dinero(x.totalCentavos) }}</td>
+                    <td data-label="Total sin IVA" class="comm-num cs-total" role="cell">{{ dinero(x.totalCentavos) }}</td>
                   </tr>
                 </ng-template>
                 <ng-template #expandedrow let-x>
@@ -322,7 +322,7 @@ import {
                       </td>
                       <td data-label="Percepciones" class="comm-num" role="cell">{{ dinero(s.percepcionesCentavos) }}</td>
                       <td data-label="Cuotas patronales" class="comm-num" role="cell">{{ dinero(s.cuotasCentavos) }}</td>
-                      <td data-label="Total" class="comm-num" role="cell">{{ dinero(s.totalCentavos) }}</td>
+                      <td data-label="Total sin IVA" class="comm-num" role="cell">{{ dinero(s.totalCentavos) }}</td>
                     </tr>
                   }
                 </ng-template>
@@ -331,7 +331,7 @@ import {
                     <td class="dt-id" role="cell">{{ buscar().trim() ? 'Total de lo que se ve' : 'Total de la celda' }}</td>
                     <td data-label="Percepciones" class="comm-num" role="cell">{{ dinero(pieVisible().percepciones) }}</td>
                     <td data-label="Cuotas patronales" class="comm-num" role="cell">{{ dinero(pieVisible().cuotas) }}</td>
-                    <td data-label="Total" class="comm-num" role="cell">{{ dinero(pieVisible().total) }}</td>
+                    <td data-label="Total sin IVA" class="comm-num" role="cell">{{ dinero(pieVisible().total) }}</td>
                   </tr>
                 </ng-template>
               </p-table>
@@ -417,7 +417,7 @@ export class RhCostoNominaComponent {
   readonly res = rxResource({
     stream: () => this.svc.tablero().pipe(tap(() => this.leidoEl.set(Date.now()))),
   });
-  readonly dto = computed<HrCostoNominaDto | null>(() => this.res.value() ?? null);
+  readonly dto = computed<HrCostoNominaDto | null>(() => (this.res.hasValue() ? this.res.value() : null));
   readonly error = computed(() => {
     const e = this.res.error() as HttpErrorResponse | undefined;
     return e ? motivoHttp(e, 'cargar el costo de nómina') : null;
@@ -576,7 +576,7 @@ export class RhCostoNominaComponent {
     },
     stream: ({ params }) => this.svc.personas(params),
   });
-  readonly personas = computed<HrPersonasCostoDto | null>(() => this.personasRes.value() ?? null);
+  readonly personas = computed<HrPersonasCostoDto | null>(() => (this.personasRes.hasValue() ? this.personasRes.value() : null));
   readonly errorPersonas = computed(() => {
     const e = this.personasRes.error() as HttpErrorResponse | undefined;
     return e ? motivoHttp(e, 'cargar las personas de esta celda') : null;
