@@ -1,6 +1,7 @@
 import knexFactory, { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { CommercialExpiryReviewsService } from './commercial-expiry-reviews.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `resolveCode()` — un producto con VARIOS códigos de barras (SKU 31081: el 2º código estaba en
@@ -24,12 +25,9 @@ const COD_SOLO_KEPLER = `751999${RUN}`.slice(0, 13); // c93: solo en Kepler
 const COD_CAJA = `752999${RUN}`.slice(0, 13); // c82: unidad 2, factor 12
 const COD_BASURA = `753999${RUN}`.slice(0, 13); // en ningún lado
 
-if (!URL || !ADMIN) {
-  // eslint-disable-next-line no-console
-  console.warn('[resolveCode/kdii] NO MEDIDO: faltan CADUCIDADES_TEST_DB_URL y/o CADUCIDADES_TEST_ADMIN_URL.');
-}
-
-describe.skipIf(!URL || !ADMIN)('resolveCode(): el 2º código de un producto sale de Kepler si el catálogo aún no lo tiene', () => {
+const BASE_REAL = baseRealDisponible('resolveCode() no se ejerce contra base real', '[resolveCode/kdii]', { variable: 'CADUCIDADES_TEST_DB_URL' });
+const BASE_REAL_ADMIN = baseRealDisponible('resolveCode() no se ejerce: falta el rol administrador de la base de prueba', '[resolveCode/kdii]', { variable: 'CADUCIDADES_TEST_ADMIN_URL' });
+describe.skipIf(!BASE_REAL.medir || !BASE_REAL_ADMIN.medir)('resolveCode(): el 2º código de un producto sale de Kepler si el catálogo aún no lo tiene', () => {
   let knex: Knex;
   let admin: Knex;
   let svc: CommercialExpiryReviewsService;

@@ -3,6 +3,7 @@ import { BadRequestException, ForbiddenException, NotFoundException } from '@nes
 import { fechaKepler, type BoxLabelPrintRequest } from '@megadulces/contracts';
 import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { BoxLabelsService } from './box-labels.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[RE.ETQ.2.3]` `POST commercial/receiving/box-labels/prints` (`imprimir`) contra Postgres REAL, con el payload que
@@ -25,12 +26,9 @@ const SUC = '89'; // propio de este archivo: '93' lo siembra unidades-captura y 
 const FOLIO = `P${Date.now().toString(36).toUpperCase()}`.slice(0, 10);
 const VALE = `V${FOLIO.slice(1)}`;
 
-if (!URL || !ADMIN) {
-  // eslint-disable-next-line no-console
-  console.warn('[RE.ETQ.2.3] NO MEDIDO: faltan BOX_LABELS_TEST_DB_URL y/o BOX_LABELS_TEST_ADMIN_URL.');
-}
-
-describe.skipIf(!URL || !ADMIN)('[RE.ETQ.2.3] imprimir etiquetas de caja (Postgres real)', () => {
+const BASE_REAL = baseRealDisponible('imprimir etiquetas de caja no se ejerce contra base real', '[RE.ETQ.2.3]', { variable: 'BOX_LABELS_TEST_DB_URL' });
+const BASE_REAL_ADMIN = baseRealDisponible('imprimir etiquetas de caja no se ejerce: falta el rol administrador de la base de prueba', '[RE.ETQ.2.3]', { variable: 'BOX_LABELS_TEST_ADMIN_URL' });
+describe.skipIf(!BASE_REAL.medir || !BASE_REAL_ADMIN.medir)('[RE.ETQ.2.3] imprimir etiquetas de caja (Postgres real)', () => {
   let knex: Knex;
   let admin: Knex;
   let svc: BoxLabelsService;

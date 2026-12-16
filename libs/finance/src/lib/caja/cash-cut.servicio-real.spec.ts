@@ -6,6 +6,7 @@ import type { DocumentoArqueoInput, DocumentosArqueoInput } from '@megadulces/co
 import { CashCutService } from './cash-cut.service';
 import { CajaArqueoService } from './caja-arqueo.service';
 import { leerPosicion } from './caja-posicion.query';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[CGP-L.0]` El SERVICIO REAL del corte —el mismo código que corre en prod— contra una base REAL.
@@ -79,12 +80,8 @@ async function anioLibre(tk: TenantKnexService, desde: number, cuantos: number):
   return libres[Math.floor(Math.random() * libres.length)];
 }
 
-if (!URL) {
-  // eslint-disable-next-line no-console
-  console.warn('[CGP-L.0] NO MEDIDO: sin CAJA_TEST_DB_URL no hay base contra la cual ejercer el servicio real del corte.');
-}
-
-describe.skipIf(!URL)('[CGP-L.0] el servicio REAL del corte contra Postgres', () => {
+const BASE_REAL = baseRealDisponible('no hay base contra la cual ejercer el servicio real del corte', '[CGP-L.0]', { variable: 'CAJA_TEST_DB_URL' });
+describe.skipIf(!BASE_REAL.medir)('[CGP-L.0] el servicio REAL del corte contra Postgres', () => {
   let knex: Knex;
   let tk: TenantKnexService;
   let svc: CashCutService;

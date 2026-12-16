@@ -1,6 +1,7 @@
 import knexFactory, { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { CashLedgerService } from './cash-ledger.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[CGP-L.8]` `detail()` contra una base REAL: el cambio devuelto RESTA.
@@ -18,12 +19,8 @@ const URL = process.env.CAJA_TEST_DB_URL;
 const T = '00000000-0000-0000-0000-00000000d01c';
 const CAJERA = '00000000-0000-0000-0000-0000000000c1';
 
-if (!URL) {
-  // eslint-disable-next-line no-console
-  console.warn('[CGP-L.8] NO MEDIDO: sin CAJA_TEST_DB_URL no hay base contra la cual ejercer detail().');
-}
-
-describe.skipIf(!URL)('[CGP-L.8] detail() contra Postgres', () => {
+const BASE_REAL = baseRealDisponible('no hay base contra la cual ejercer detail()', '[CGP-L.8]', { variable: 'CAJA_TEST_DB_URL' });
+describe.skipIf(!BASE_REAL.medir)('[CGP-L.8] detail() contra Postgres', () => {
   let knex: Knex;
   let tk: TenantKnexService;
   let svc: CashLedgerService;

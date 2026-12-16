@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import type { TenantKnexService } from '@megadulces/platform-core';
 import { CostoUnidadService } from './costo-unidad.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[FCU.2]` El servicio de Costo por unidad contra una base REAL (el Postgres de prueba), con el
@@ -20,12 +21,8 @@ const M = '00000000-0000-0000-0000-00000000d01c';
 const MIG = path.resolve(__dirname, '../../../../../database/migrations-newdb');
 const ROLLBACK = new Error('ROLLBACK');
 
-if (!URL) {
-  // eslint-disable-next-line no-console
-  console.warn('[FCU.2] NO MEDIDO: sin FCU_TEST_DB_URL no hay base contra la cual ejercer el servicio.');
-}
-
-(URL ? describe : describe.skip)('[FCU.2] Costo por unidad contra una base real (transacción revertida)', () => {
+const BASE_REAL = baseRealDisponible('no hay base contra la cual ejercer el servicio', '[FCU.2]', { variable: 'FCU_TEST_DB_URL' });
+(BASE_REAL.medir ? describe : describe.skip)('[FCU.2] Costo por unidad contra una base real (transacción revertida)', () => {
   let knex: Knex;
   beforeAll(() => { knex = knexFactory({ client: 'pg', connection: URL, pool: { min: 0, max: 1 } }); });
   afterAll(async () => { await knex.destroy(); });

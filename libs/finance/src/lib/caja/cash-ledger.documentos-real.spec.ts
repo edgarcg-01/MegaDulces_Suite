@@ -5,6 +5,7 @@ import { TenantContextService, TenantKnexService } from '@megadulces/platform-co
 import { CashLedgerService } from './cash-ledger.service';
 import { CashCutService } from './cash-cut.service';
 import { CajaArqueoService } from './caja-arqueo.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * ⭐⭐ `[CGS.60]` **Un movimiento que se hace con cheque o con papel (crédito), contra Postgres real**,
@@ -31,12 +32,8 @@ const CAJERA = { id: '00000000-0000-0000-0000-0000000000c1', username: 'cajera_c
 const CORRIDA = Date.now().toString(36);
 const S = `D60-${CORRIDA}`;
 
-if (!URL) {
-  // eslint-disable-next-line no-console
-  console.warn('[CGS.60] NO MEDIDO: sin CAJA_TEST_DB_URL no hay base contra la cual ejercer los cobros y pagos con cheque o papel.');
-}
-
-describe.skipIf(!URL)('[CGS.60] cobros y pagos con cheque o papel contra Postgres', () => {
+const BASE_REAL = baseRealDisponible('no hay base contra la cual ejercer los cobros y pagos con cheque o papel', '[CGS.60]', { variable: 'CAJA_TEST_DB_URL' });
+describe.skipIf(!BASE_REAL.medir)('[CGS.60] cobros y pagos con cheque o papel contra Postgres', () => {
   let knex: Knex;
   let ctx: TenantContextService;
   let hoy = '';

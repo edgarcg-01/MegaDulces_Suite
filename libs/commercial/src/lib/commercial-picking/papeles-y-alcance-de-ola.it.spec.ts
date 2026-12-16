@@ -16,6 +16,7 @@ import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { ScopeService } from '@megadulces/platform-core';
 import { PickingService } from './picking.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -23,9 +24,7 @@ const M = '00000000-0000-0000-0000-00000000d01c';
 const CLAVE = 'ALMACEN_EMBARQUE_GESTIONAR';
 const MIG = resolvePath(__dirname, '../../../../../database/migrations-newdb/20261214235847_gp_st13_rol_cargador_y_reparto_embarque.js');
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[GP.ST.13][GP.3c.4] NO MEDIDO: sin TP_IT_DB la prueba de integración no corre.');
+const suite = baseRealDisponible('la prueba de integración no corre', '[GP.ST.13]').medir ? describe : describe.skip;
 
 type Mig = { up: (k: Knex) => Promise<void>; down: (k: Knex) => Promise<void> };
 const mig = (): Mig => createRequire(__filename)(MIG) as Mig;

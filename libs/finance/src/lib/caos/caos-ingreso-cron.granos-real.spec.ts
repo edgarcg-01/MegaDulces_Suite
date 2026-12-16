@@ -2,6 +2,7 @@ import knexFactory, { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { CaosIngresoCronService } from './caos-ingreso-cron.service';
 import type { CaosIngresoReconService } from './caos-ingreso-recon.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[CGP-L.6]` El grano de cada depósito de CAOS, contra una base REAL y como `app_runtime`.
@@ -19,12 +20,8 @@ import type { CaosIngresoReconService } from './caos-ingreso-recon.service';
 const URL = process.env.CAJA_TEST_DB_URL;
 const T = '00000000-0000-0000-0000-00000000d01c';
 
-if (!URL) {
-  // eslint-disable-next-line no-console
-  console.warn('[CGP-L.6] NO MEDIDO: sin CAJA_TEST_DB_URL no hay base contra la cual ejercer el grano de CAOS.');
-}
-
-describe.skipIf(!URL)('[CGP-L.6] el grano de los depósitos de CAOS se escribe con el tenant', () => {
+const BASE_REAL = baseRealDisponible('no hay base contra la cual ejercer el grano de CAOS', '[CGP-L.6]', { variable: 'CAJA_TEST_DB_URL' });
+describe.skipIf(!BASE_REAL.medir)('[CGP-L.6] el grano de los depósitos de CAOS se escribe con el tenant', () => {
   let knex: Knex;
   let tk: TenantKnexService;
   let cron: CaosIngresoCronService;

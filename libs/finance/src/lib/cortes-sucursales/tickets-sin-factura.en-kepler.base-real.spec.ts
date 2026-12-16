@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import knexLib, { type Knex } from 'knex';
 
 import { TicketsSinFacturaService } from './tickets-sin-factura.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[CSU.47]` C2 — **La baja en Kepler se ve en la Suite, contra un Postgres real** (anexo TF §8j; ley 6: con el rol de la
@@ -109,7 +110,8 @@ async function enLa01(): Promise<{ polizas: Polizas | null; estado: Estado | nul
   return { polizas, estado };
 }
 
-describe.skipIf(!URL_PRUEBA)('[CSU.47] la baja en Kepler se ve en la Suite, contra un Postgres real (ROLLBACK)', () => {
+const BASE_REAL = baseRealDisponible('la baja en Kepler vista desde la Suite no se ejerce contra base real', '[CSU.47]', { variable: 'CSU_TEST_DB_URL' });
+describe.skipIf(!BASE_REAL.medir)('[CSU.47] la baja en Kepler se ve en la Suite, contra un Postgres real (ROLLBACK)', () => {
   it('«Pólizas escritas»: las cinco se ven con lo que dice Kepler; el total y los meses cuentan sólo las vivas y las que no se ven todavía', async () => {
     const { polizas } = await enLa01();
     expect(polizas?.polizas.map((p) => [p.documento, p.en_kepler])).toEqual([

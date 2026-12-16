@@ -2,6 +2,7 @@ import knexFactory, { Knex } from 'knex';
 import { BadRequestException } from '@nestjs/common';
 import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { CommercialExpiryReviewsService } from './commercial-expiry-reviews.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[P2.8.1]` `expedienteDias()` — el SERVICIO REAL contra una base REAL (mismo patrón que
@@ -33,12 +34,8 @@ const COD_D = '94';   // su única captura es de hace 40 días: fuera de una ven
 const CORRIDA = Date.now().toString(36);
 const MARCA = `PRUEBA-DIAS-${CORRIDA}`;
 
-if (!URL) {
-  // eslint-disable-next-line no-console
-  console.warn('[P2.8.1] NO MEDIDO: sin CADUCIDADES_TEST_DB_URL no hay base contra la cual ejercer expedienteDias().');
-}
-
-describe.skipIf(!URL)('[P2.8.1] expedienteDias(): el servicio REAL contra Postgres', () => {
+const BASE_REAL = baseRealDisponible('no hay base contra la cual ejercer expedienteDias()', '[P2.8.1]', { variable: 'CADUCIDADES_TEST_DB_URL' });
+describe.skipIf(!BASE_REAL.medir)('[P2.8.1] expedienteDias(): el servicio REAL contra Postgres', () => {
   let knex: Knex;
   let tk: TenantKnexService;
   let svc: CommercialExpiryReviewsService;

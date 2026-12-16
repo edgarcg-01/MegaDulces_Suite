@@ -4,13 +4,12 @@
  */
 import knexFactory, { type Knex } from 'knex';
 import { PresaleReviewService } from './presale-review.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[MCP.57] NO MEDIDO: sin TP_IT_DB el ticket por QR no corre contra base real.');
+const suite = baseRealDisponible('el ticket por QR no corre contra base real', '[MCP.57]').medir ? describe : describe.skip;
 
 suite('[MCP.57] el ticket de un pedido por su folio (base real)', () => {
   let knex: Knex;

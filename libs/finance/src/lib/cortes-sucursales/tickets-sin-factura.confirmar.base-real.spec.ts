@@ -5,6 +5,7 @@ import { CATALOGO_UD12_MEDIDO } from './factura-no-fiscal.armador';
 import { armarTicketsConNombre, type TicketConNombreCrudo } from './tickets-con-nombre';
 import { armarTicketsSinFactura, type TicketSinFacturaCrudo } from './tickets-sin-factura';
 import { TicketsSinFacturaService } from './tickets-sin-factura.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[CSU.46]` C3 — **«Convertir» de la pestaña, de verdad, contra un Postgres real** (ley 6: un endpoint que escribe no está
@@ -124,7 +125,8 @@ async function convertirEnLa08(folios: string[]): Promise<{ resultado: Resultado
 
 const EN_COLA_CON_NOMBRE = 'Los de cliente con nombre quedan en cola hasta que se habilite su escritura en Kepler';
 
-describe.skipIf(!URL_PRUEBA)('[CSU.46] «Convertir» contra un Postgres real: la cola guarda el cliente de cada ticket (ROLLBACK)', () => {
+const BASE_REAL = baseRealDisponible('«Convertir» no se ejerce contra base real: la cola no se prueba', '[CSU.46]', { variable: 'CSU_TEST_DB_URL' });
+describe.skipIf(!BASE_REAL.medir)('[CSU.46] «Convertir» contra un Postgres real: la cola guarda el cliente de cada ticket (ROLLBACK)', () => {
   it('CONTADO entra sin cliente, el de nombre con su clave, y el que se vuelve a confirmar se lleva el cliente de hoy', async () => {
     const { resultado, filas } = await convertirEnLa08(['0000301', '0000302', '0000303']);
     expect(resultado).toMatchObject({ ok: true, encolados: 3, importe: 348, no_encolados: [] });

@@ -19,6 +19,7 @@ import { PresaleControlService } from '../presale-control.service';
 import { KeplerTicketPreventaSinkAdapter, type EntregaTicket, type ResultadoTicketKepler } from './kepler-ticket-preventa-sink.adapter';
 import type { TicketAMano } from './ticket-kepler.compuerta';
 import { TicketKeplerService } from './ticket-kepler.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const req = createRequire(__filename);
 const mig = (f: string) => req(resolvePath(__dirname, '../../../../../../database/migrations-newdb', f)) as { up: (k: Knex) => Promise<void> };
@@ -27,9 +28,7 @@ const TICKET = mig('20261205230057_mcp40_ticket_preventa_interruptor_y_liga_suit
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[TK.UI.1] NO MEDIDO: sin TP_IT_DB la prueba de integración del ticket a mano no corre.');
+const suite = baseRealDisponible('la prueba de integración del ticket a mano no corre', '[TK.UI.1]').medir ? describe : describe.skip;
 
 suite('[TK.UI.1] el ticket tecleado a mano frena «Cobrar en Kepler» (Postgres real, transacción revertida)', () => {
   let knex: Knex;

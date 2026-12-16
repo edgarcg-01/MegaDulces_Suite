@@ -26,6 +26,7 @@ import { TicketKeplerService } from './ticket-kepler/ticket-kepler.service';
 import type { EntregaTicket, ResultadoTicketKepler } from './ticket-kepler/kepler-ticket-preventa-sink.adapter';
 import { PresalePickingService } from '../presale-picking/presale-picking.service';
 import { PresaleReviewService } from '../presale-picking/presale-review.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -36,9 +37,7 @@ const MCP40 = '20261205230057_mcp40_ticket_preventa_interruptor_y_liga_suite.js'
 const MCP71 = '20261010042824_mcp71_ticket_credit_notes.js';
 const FOLIO_A = '01UD1004-0009001';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[MCP] NO MEDIDO: sin TP_IT_DB la simulación por papeles de la preventa no corre.');
+const suite = baseRealDisponible('la simulación por papeles de la preventa no corre', '[MCP]').medir ? describe : describe.skip;
 
 /** El status HTTP de una excepción de Nest; `null` si no falló. */
 async function status(p: Promise<unknown>): Promise<number | null> {

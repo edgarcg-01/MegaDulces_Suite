@@ -3,6 +3,7 @@ import knexLib, { type Knex } from 'knex';
 
 import type { ResultadoFacturaNoFiscal, EntregaFacturaNoFiscal } from './kepler-factura-no-fiscal-sink.adapter';
 import { TicketsSinFacturaService } from './tickets-sin-factura.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[CSU.46]` C2 — **la pasada del servicio, de verdad, contra un Postgres real**: lee la cola con la columna nueva, el
@@ -31,7 +32,8 @@ const migracion = (archivo: string): { up: (k: Knex) => Promise<void> } => requi
 
 const hoyEnMexico = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
 
-describe.skipIf(!URL_PRUEBA)('[CSU.46] la pasada contra un Postgres real: cada tipo con su interruptor y su tope (ROLLBACK)', () => {
+const BASE_REAL = baseRealDisponible('la pasada con su interruptor y su tope no se ejerce contra base real', '[CSU.46]', { variable: 'CSU_TEST_DB_URL' });
+describe.skipIf(!BASE_REAL.medir)('[CSU.46] la pasada contra un Postgres real: cada tipo con su interruptor y su tope (ROLLBACK)', () => {
   it('cada tipo cuenta sólo sus escritas de hoy: CONTADO (tope 3, una hecha) escribe dos; con nombre (tope 2, una hecha) escribe uno y se detiene', async () => {
     const knex = knexLib({ client: 'pg', connection: URL_PRUEBA });
     const llamadas: EntregaFacturaNoFiscal[] = [];

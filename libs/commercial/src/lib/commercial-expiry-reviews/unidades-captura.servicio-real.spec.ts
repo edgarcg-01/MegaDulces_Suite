@@ -3,6 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import { CADUCIDAD_UNIDADES } from '@megadulces/contracts';
 import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { CommercialExpiryReviewsService } from './commercial-expiry-reviews.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[P2.9 paso 2]` `POST /entries` (`createEntry`) con **cada una de las 7 unidades**, contra Postgres REAL y con el
@@ -23,12 +24,9 @@ const T = '00000000-0000-0000-0000-00000000d01c';
 const COD = '93'; // código de 2 dígitos que no existe en una base real de sucursales
 const MARCA = `PRUEBA-UNIDADES-${Date.now().toString(36)}`;
 
-if (!URL || !ADMIN) {
-  // eslint-disable-next-line no-console
-  console.warn('[P2.9 paso 2] NO MEDIDO: faltan CADUCIDADES_TEST_DB_URL y/o CADUCIDADES_TEST_ADMIN_URL.');
-}
-
-describe.skipIf(!URL || !ADMIN)('[P2.9 paso 2] createEntry guarda cada una de las 7 unidades (Postgres real)', () => {
+const BASE_REAL = baseRealDisponible('createEntry no se ejerce contra base real', '[P2.9 paso 2]', { variable: 'CADUCIDADES_TEST_DB_URL' });
+const BASE_REAL_ADMIN = baseRealDisponible('createEntry no se ejerce: falta el rol administrador de la base de prueba', '[P2.9 paso 2]', { variable: 'CADUCIDADES_TEST_ADMIN_URL' });
+describe.skipIf(!BASE_REAL.medir || !BASE_REAL_ADMIN.medir)('[P2.9 paso 2] createEntry guarda cada una de las 7 unidades (Postgres real)', () => {
   let knex: Knex;
   let admin: Knex;
   let svc: CommercialExpiryReviewsService;

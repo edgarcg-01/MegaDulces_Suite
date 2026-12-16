@@ -6,6 +6,7 @@ import { CommercialInventoryService } from '../commercial-inventory/commercial-i
 import { ReceivingClaimsService } from './receiving-claims.service';
 import { ReceivingLoadService } from './receiving-load.service';
 import { ReceivingSessionService } from './receiving-session.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[PQ.190]` R1 — La carga de traspaso contra Postgres REAL, conectado como `app_runtime`, con los servicios de verdad
@@ -32,11 +33,9 @@ const folio = (i: number): string => String(N * 10 + i).padStart(7, '0');
 /** Todo lo que delataría lo embarcado antes de «Terminé de contar» (DT11). */
 const DELATA = /expected|esperad|missing|falt|sobra|surplus|"kind"|discrep|mismatch|shipment|embarque|matched|arrived|difference|amount|monto/i;
 
-if (!URL || !ADMIN) {
-  console.warn('[PQ.190] NO MEDIDO: faltan RECEPCION_CARGA_TEST_DB_URL y/o RECEPCION_CARGA_TEST_ADMIN_URL.');
-}
-
-describe.skipIf(!URL || !ADMIN)('[PQ.190] la carga de traspaso, de abrir a cerrar (Postgres real)', () => {
+const BASE_REAL = baseRealDisponible('la carga de traspaso, de abrir a cerrar, no se ejerce contra base real', '[PQ.190]', { variable: 'RECEPCION_CARGA_TEST_DB_URL' });
+const BASE_REAL_ADMIN = baseRealDisponible('la carga de traspaso no se ejerce: falta el rol administrador de la base de prueba', '[PQ.190]', { variable: 'RECEPCION_CARGA_TEST_ADMIN_URL' });
+describe.skipIf(!BASE_REAL.medir || !BASE_REAL_ADMIN.medir)('[PQ.190] la carga de traspaso, de abrir a cerrar (Postgres real)', () => {
   let knex: Knex;
   let admin: Knex;
   let svc: ReceivingLoadService;

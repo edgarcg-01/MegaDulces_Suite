@@ -5,13 +5,12 @@
  */
 import knexFactory, { type Knex } from 'knex';
 import { PresalePickingService } from './presale-picking.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[MCP.56] NO MEDIDO: sin TP_IT_DB la petición de quitar no corre contra base real.');
+const suite = baseRealDisponible('la petición de quitar no corre contra base real', '[MCP.56]').medir ? describe : describe.skip;
 
 suite('[MCP.56] el detalle del surtido trae lo que el vendedor pidió quitar (base real)', () => {
   let knex: Knex;

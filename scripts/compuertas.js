@@ -351,6 +351,27 @@ const COMPUERTAS = [
    * proposito; cuatro de los verdes existen porque estas pruebas CITAN codigo dentro de cadenas y comentarios.
    */
   { nombre: 'recorte-sin-control', script: 'check-recorte-sin-control.js', que: 'ningun recorte de codigo fuente calcula su limite con un indexOf sin comprobar el -1: slice(i, -1) devuelve el resto del archivo y la prueba mide otra cosa', push: true, ms: 580 },
+  /*
+   * `[ICR.R1.1e]` **Una suite contra base real que se salta sola sin que nadie lo vea.** Medido el 2026-12-15:
+   * **645 pruebas de 57 archivos** de la bateria del inventario salian `skipped` y la corrida se leia verde,
+   * exit 0. Cada archivo creia declararlo con `if (!URL) console.log('NO MEDIDO: ...')`, y ahi estan los dos
+   * defectos, los dos invisibles: (1) un `console.log` a nivel de modulo **NO SE VE en vitest** cuando el
+   * archivo no ejecuta ninguna prueba -- medido con un spec que imprimia por cinco vias, `console.log`, `.warn`
+   * y `.error` no salen, solo `process.stdout.write` y `process.stderr.write`, y el nombre de un `describe.skip`
+   * tampoco se lista: **0 avisos en 645 saltadas**; (2) si la variable apunta a una base que no es local, el
+   * archivo se salta **en silencio**, y estas suites ESCRIBEN. Exige que la decision pase por la pieza
+   * compartida `baseRealDisponible()` (ley 9), que declara por stderr y LANZA contra una base ajena. Marca un
+   * `*.spec.ts` que importa `knex` o `pg`, lee una variable de entorno con pinta de URL de base (el nombre dice
+   * DB/DATABASE o termina en _URL) y se salta con `.skip`/`.skipIf`/`.runIf` sin importar el helper. ⭐ **Nace
+   * SIN deuda**: los 30 que quedaban --el mismo defecto bajo otros nombres de variable, CAJA_TEST_DB_URL,
+   * CADUCIDADES_TEST_DB_URL, CSU_TEST_DB_URL y seis mas-- se pasaron al helper en el mismo commit, asi que
+   * `[]` es la linea base y cualquier reincidencia frena. Medido: 351 ms sobre 2,158 specs. `--self-test` con
+   * 17 casos, 6 en rojo a proposito; cuatro de los verdes existen porque estos specs CITAN el patron viejo en
+   * su cabecera, y el 17 es un falso positivo propio: `sat-lists.config.spec.ts` lee `EFOS_CSV_URL`, un CSV del
+   * SAT que no es una base, y por eso hace falta el filtro del cliente de Postgres. Prueba negativa hecha
+   * ademas sobre un archivo real: revertido a la guardia vieja da exit 1 nombrando archivo, linea y variable.
+   */
+  { nombre: 'guardia-base-real', script: 'check-guardia-base-real.js', que: 'ninguna suite contra base real se salta sola en silencio: la decision pasa por baseRealDisponible(), que declara por stderr y lanza si la base no es local', push: true, ms: 351 },
   // `[DS.1]` / `[DS.3]` Las dos de la auditoría del design system (2026-10-02/03). ⚠️ Nacieron
   // cableadas SÓLO en `ci.yml` — o sea que `npm run check` no las corría y el push tampoco, que
   // es **el mismo defecto que este archivo existe para que no se pueda escribir**, en el otro

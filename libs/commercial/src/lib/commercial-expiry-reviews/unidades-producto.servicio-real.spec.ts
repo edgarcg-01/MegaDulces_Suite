@@ -2,6 +2,7 @@ import knexFactory, { Knex } from 'knex';
 import { BadRequestException } from '@nestjs/common';
 import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { CommercialExpiryReviewsService } from './commercial-expiry-reviews.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[P2.9 paso 3]` `GET products/:sku/unidades` (`unidadesProducto`) contra Postgres REAL: la vista
@@ -27,12 +28,9 @@ const PLAZA = '87';
 const OTRA = '86'; // ordena ANTES que la del almacén: «la primera» no puede ganar por casualidad
 const M = `PU${Date.now().toString(36)}`.toUpperCase();
 
-if (!URL || !ADMIN) {
-  // eslint-disable-next-line no-console
-  console.warn('[P2.9 paso 3] NO MEDIDO: faltan CADUCIDADES_TEST_DB_URL y/o CADUCIDADES_TEST_ADMIN_URL.');
-}
-
-describe.skipIf(!URL || !ADMIN)('[P2.9 paso 3] unidadesProducto lee las presentaciones de Kepler (Postgres real)', () => {
+const BASE_REAL = baseRealDisponible('unidadesProducto no se ejerce contra base real', '[P2.9 paso 3]', { variable: 'CADUCIDADES_TEST_DB_URL' });
+const BASE_REAL_ADMIN = baseRealDisponible('unidadesProducto no se ejerce: falta el rol administrador de la base de prueba', '[P2.9 paso 3]', { variable: 'CADUCIDADES_TEST_ADMIN_URL' });
+describe.skipIf(!BASE_REAL.medir || !BASE_REAL_ADMIN.medir)('[P2.9 paso 3] unidadesProducto lee las presentaciones de Kepler (Postgres real)', () => {
   let knex: Knex;
   let admin: Knex;
   let svc: CommercialExpiryReviewsService;

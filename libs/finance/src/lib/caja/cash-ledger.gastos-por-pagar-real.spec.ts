@@ -1,4 +1,5 @@
 import knexFactory, { Knex } from 'knex';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * ⭐⭐ `[CG.145]` **La cola de gastos por pagar, ejercida contra Postgres.**
@@ -83,12 +84,8 @@ const SQL = `
    ORDER BY (s.folio IS NOT NULL) DESC, m.c9::date ASC, a.saldo DESC
    LIMIT ?`;
 
-if (!URL) {
-  // eslint-disable-next-line no-console
-  console.warn('[CG.145] NO MEDIDO: sin CAJA_TEST_DB_URL no hay base contra la cual armar la cola.');
-}
-
-describe.skipIf(!URL)('[CG.145] gastos por pagar — la cola, contra Postgres', () => {
+const BASE_REAL = baseRealDisponible('no hay base contra la cual armar la cola', '[CG.145]', { variable: 'CAJA_TEST_DB_URL' });
+describe.skipIf(!BASE_REAL.medir)('[CG.145] gastos por pagar — la cola, contra Postgres', () => {
   let knex: Knex;
   let filas: any[] = [];
 

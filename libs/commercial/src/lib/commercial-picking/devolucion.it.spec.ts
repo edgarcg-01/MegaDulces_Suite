@@ -15,6 +15,7 @@ import { codigoDeBulto } from '@megadulces/contracts';
 import { DevolucionService } from './devolucion.service';
 import { EmbarqueCargaService } from './embarque-carga.service';
 import { keplerOrderId } from './kepler-origen';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -39,9 +40,7 @@ async function migUp(rel: string, trx: Knex.Transaction): Promise<void> {
   await m.up(trx);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[GP.16] NO MEDIDO: sin TP_IT_DB la prueba de integración de la devolución no corre.');
+const suite = baseRealDisponible('la prueba de integración de la devolución no corre', '[GP.16]').medir ? describe : describe.skip;
 
 async function falla(trx: Knex.Transaction, fn: (sp: Knex.Transaction) => Promise<unknown>): Promise<string | null> {
   try {

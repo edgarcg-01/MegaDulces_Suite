@@ -23,6 +23,7 @@ import { PickingCapturaService } from './picking-captura.service';
 import { ChecadoService } from './checado.service';
 import { ChecadoKeplerService } from './checado-kepler.service';
 import { WarehouseCartsService } from '../warehouse-locations/warehouse-carts.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -40,9 +41,7 @@ const MIGS = [
   '20261214235707_gp_st5_revision_de_cambios_del_surtido.js',
 ];
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[GP.ST.5] NO MEDIDO: sin TP_IT_DB la prueba de integración del checado con cambios no corre.');
+const suite = baseRealDisponible('la prueba de integración del checado con cambios no corre', '[GP.ST.5]').medir ? describe : describe.skip;
 
 async function status(p: Promise<unknown>): Promise<number | null> {
   try { await p; return null; } catch (e) { return (e as { getStatus?: () => number }).getStatus?.() ?? -1; }

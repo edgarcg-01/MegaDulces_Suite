@@ -15,14 +15,13 @@
 import knexFactory, { type Knex } from 'knex';
 import { CommercialOrdersService } from './commercial-orders.service';
 import { PresaleReviewService } from '../presale-picking/presale-review.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[MCP.56] NO MEDIDO: sin TP_IT_DB la prueba de integración de «Pedir quitar» no corre.');
+const suite = baseRealDisponible('la prueba de integración de «Pedir quitar» no corre', '[MCP.56]').medir ? describe : describe.skip;
 
 suite('[MCP.56] el vendedor pide quitar un producto ya en surtido, contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

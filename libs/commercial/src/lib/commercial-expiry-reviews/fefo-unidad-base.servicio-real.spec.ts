@@ -1,6 +1,7 @@
 import knexFactory, { Knex } from 'knex';
 import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { CommercialExpiryReviewsService } from './commercial-expiry-reviews.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[P2.9 paso 4]` FEFO se alimenta en la UNIDAD BASE del producto (D4), contra Postgres REAL: la vista
@@ -29,12 +30,9 @@ const PLAZA = '72';
 const M =`PF${Date.now().toString(36)}`.toUpperCase();
 const USER = '00000000-0000-4000-8000-0000000092f4'; // quien captura: la corrección exige que sea suya y de hoy
 
-if (!URL || !ADMIN) {
-  // eslint-disable-next-line no-console
-  console.warn('[P2.9 paso 4] NO MEDIDO: faltan CADUCIDADES_TEST_DB_URL y/o CADUCIDADES_TEST_ADMIN_URL.');
-}
-
-describe.skipIf(!URL || !ADMIN)('[P2.9 paso 4] FEFO en la unidad base del producto (Postgres real)', () => {
+const BASE_REAL = baseRealDisponible('FEFO en la unidad base del producto no se ejerce contra base real', '[P2.9 paso 4]', { variable: 'CADUCIDADES_TEST_DB_URL' });
+const BASE_REAL_ADMIN = baseRealDisponible('FEFO en la unidad base del producto no se ejerce: falta el rol administrador de la base de prueba', '[P2.9 paso 4]', { variable: 'CADUCIDADES_TEST_ADMIN_URL' });
+describe.skipIf(!BASE_REAL.medir || !BASE_REAL_ADMIN.medir)('[P2.9 paso 4] FEFO en la unidad base del producto (Postgres real)', () => {
   let knex: Knex;
   let admin: Knex;
   let svc: CommercialExpiryReviewsService;

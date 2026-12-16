@@ -5,6 +5,7 @@ import { JwtService } from '@nestjs/jwt';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { CajaFirmaService } from './caja-firma.service';
 import { CashLedgerService } from './cash-ledger.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * ⭐⭐ `[CG.201]`/`[CG.202]` **La firma por teléfono contra Postgres real**, con el servicio que corre
@@ -36,11 +37,6 @@ const PNG_2 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0
 const TEL = `tel_${CORRIDA}_A`;
 const OTRO = `tel_${CORRIDA}_B`;
 
-if (!URL) {
-  // eslint-disable-next-line no-console
-  console.warn('[CG.201] NO MEDIDO: sin CAJA_TEST_DB_URL no hay base contra la cual ejercer la firma por teléfono.');
-}
-
 /** El fallo que viaja en el cuerpo de la excepción, y su código HTTP. */
 async function falla(p: Promise<unknown>): Promise<{ status: number; fallo: string }> {
   try { await p; } catch (e) {
@@ -53,7 +49,8 @@ async function falla(p: Promise<unknown>): Promise<{ status: number; fallo: stri
   throw new Error('se esperaba un fallo y la llamada pasó');
 }
 
-describe.skipIf(!URL)('[CG.201] la firma por teléfono contra Postgres', () => {
+const BASE_REAL = baseRealDisponible('no hay base contra la cual ejercer la firma por teléfono', '[CG.201]', { variable: 'CAJA_TEST_DB_URL' });
+describe.skipIf(!BASE_REAL.medir)('[CG.201] la firma por teléfono contra Postgres', () => {
   let knex: Knex;
   let ctx: TenantContextService;
   const jwt = new JwtService({ secret: `secreto-de-prueba-${CORRIDA}`, signOptions: { algorithm: 'HS256' } });

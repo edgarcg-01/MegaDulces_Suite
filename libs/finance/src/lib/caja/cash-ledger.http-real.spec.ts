@@ -11,6 +11,7 @@ import { CashCutService } from './cash-cut.service';
 import { CashLedgerService } from './cash-ledger.service';
 import { CajaAutofillService } from './caja-autofill.service';
 import { CajaFechaFuturaScannerService } from './caja-fecha-futura-scanner.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[CGP-E.1b]` **EL PROCESO POR HTTP: lo que la pantalla realmente recibe.**
@@ -124,12 +125,8 @@ Reflect.defineMetadata(
   CashLedgerController,
 );
 
-if (!URL) {
-  // eslint-disable-next-line no-console
-  console.warn('[CGP-E.1b] NO MEDIDO: sin CAJA_TEST_DB_URL no hay base contra la cual ejercer el proceso por HTTP.');
-}
-
-describe.skipIf(!URL)('[CGP-E.1b] el proceso del corte POR HTTP, contra Postgres', () => {
+const BASE_REAL = baseRealDisponible('no hay base contra la cual ejercer el proceso por HTTP', '[CGP-E.1b]', { variable: 'CAJA_TEST_DB_URL' });
+describe.skipIf(!BASE_REAL.medir)('[CGP-E.1b] el proceso del corte POR HTTP, contra Postgres', () => {
   let knex: Knex;
   let app: INestApplication;
   let tk: TenantKnexService;

@@ -4,6 +4,7 @@ import type { ConfirmarAvisoEntregaDto } from '@megadulces/contracts/http/suppli
 import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { SupplierDeliveryNoticeService } from './supplier-delivery-notice.service';
 import { cancelar as cancelarEnLaBase } from './supplier-delivery-notice.repo';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[PQ.149]` C2 — `compras/avisos-entrega` (proponer, confirmar, ver, cancelar) contra Postgres REAL, con el payload
@@ -40,10 +41,6 @@ const hoyMx = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City'
 const haceDias = (n: number) => { const d = new Date(`${hoyMx}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
 const uuidNuevo = () => crypto.randomUUID();
 
-if (!URL || !ADMIN) {
-  console.warn('[PQ.149] NO MEDIDO: faltan AVISO_TEST_DB_URL y/o AVISO_TEST_ADMIN_URL.');
-}
-
 interface Concepto { cod: string | null; desc: string; q: number; v: number; un?: string }
 // El XML empieza con BOM, como muchos CFDI reales: el repo lo quita (`ltrim(xml, chr(65279))`) antes de leerlo. Va
 // como escape y no literal: un U+FEFF a la vista es «espacio irregular» para el lint (lo marcó el CI de #677).
@@ -51,7 +48,9 @@ const xmlDe = (cs: Concepto[]) => `\uFEFF<?xml version="1.0" encoding="UTF-8"?>
 <cfdi:Comprobante xmlns:cfdi="http://www.sat.gob.mx/cfd/4" Version="4.0" Moneda="MXN"><cfdi:Conceptos>${cs.map((c) =>
   `<cfdi:Concepto${c.cod ? ` NoIdentificacion="${c.cod}"` : ''} Descripcion="${c.desc}" Cantidad="${c.q}" Unidad="${c.un ?? 'PIEZA'}" ValorUnitario="${c.v}" Importe="${(c.q * c.v).toFixed(2)}"/>`).join('')}</cfdi:Conceptos></cfdi:Comprobante>`;
 
-describe.skipIf(!URL || !ADMIN)('[PQ.149] el aviso de entrega (Postgres real)', () => {
+const BASE_REAL = baseRealDisponible('el aviso de entrega no se ejerce contra base real', '[PQ.149]', { variable: 'AVISO_TEST_DB_URL' });
+const BASE_REAL_ADMIN = baseRealDisponible('el aviso de entrega no se ejerce: falta el rol administrador de la base de prueba', '[PQ.149]', { variable: 'AVISO_TEST_ADMIN_URL' });
+describe.skipIf(!BASE_REAL.medir || !BASE_REAL_ADMIN.medir)('[PQ.149] el aviso de entrega (Postgres real)', () => {
   let knex: Knex;
   let admin: Knex;
   let svc: SupplierDeliveryNoticeService;

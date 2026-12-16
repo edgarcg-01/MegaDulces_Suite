@@ -30,6 +30,7 @@ import { SurtidoKeplerService } from './surtido-kepler.service';
 import { KeplerNoEscritoService } from './kepler-no-escrito.service';
 import { KeplerPedidoChecadoAdapter } from './kepler-pedido-checado.adapter';
 import { KeplerPedidoSurtidoAdapter } from './kepler-pedido-surtido.adapter';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -53,9 +54,7 @@ const MIGS = [
   '20261215000107_gp12_1_surtido_a_kepler.js',
 ];
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[GP.12.1] NO MEDIDO: sin TP_IT_DB la simulación de SURTIDO → Kepler no corre.');
+const suite = baseRealDisponible('la simulación de SURTIDO → Kepler no corre', '[GP.12.1]').medir ? describe : describe.skip;
 
 const VACIA = { candidatos: 0, escritos: 0, reintentos: 0, rechazados: 0, en_duda: 0, detenidas: [] as string[] };
 /** Las bandejas reales, sin la pasada automática de después del commit: la corre el escenario, como el cron. */

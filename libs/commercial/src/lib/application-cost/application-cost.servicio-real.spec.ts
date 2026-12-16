@@ -3,6 +3,7 @@ import { ForbiddenException } from '@nestjs/common';
 import type { GuardarDecisionCostoDto } from '@megadulces/contracts/http/application-cost';
 import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { ApplicationCostService } from './application-cost.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[PQ.157]` C2 — `GET compras/costo-aplicado/aplicaciones/:sucursal/:folio` y `POST compras/costo-aplicado/decisiones`
@@ -30,11 +31,9 @@ const sufijo = Date.now().toString(36).toUpperCase().slice(-6);
 const AP = `A${sufijo}`;
 const AP2 = `B${sufijo}`;
 
-if (!URL || !ADMIN) {
-  console.warn('[PQ.157] NO MEDIDO: faltan COSTO_TEST_DB_URL y/o COSTO_TEST_ADMIN_URL.');
-}
-
-describe.skipIf(!URL || !ADMIN)('[PQ.157] la decisión de costo por renglón (Postgres real)', () => {
+const BASE_REAL = baseRealDisponible('la decisión de costo por renglón no se ejerce contra base real', '[PQ.157]', { variable: 'COSTO_TEST_DB_URL' });
+const BASE_REAL_ADMIN = baseRealDisponible('la decisión de costo por renglón no se ejerce: falta el rol administrador de la base de prueba', '[PQ.157]', { variable: 'COSTO_TEST_ADMIN_URL' });
+describe.skipIf(!BASE_REAL.medir || !BASE_REAL_ADMIN.medir)('[PQ.157] la decisión de costo por renglón (Postgres real)', () => {
   let knex: Knex;
   let admin: Knex;
   let svc: ApplicationCostService;

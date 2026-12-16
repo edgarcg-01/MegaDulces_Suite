@@ -1,5 +1,6 @@
 import knexFactory, { Knex } from 'knex';
 import { relacionExiste } from './caja-db.util';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[CGP-L.6]` Por qué no se lee «a ver si existe» dentro de un `try/catch` en una transacción, y que
@@ -7,12 +8,8 @@ import { relacionExiste } from './caja-db.util';
  * lo reproduce.
  */
 const URL = process.env.CAJA_TEST_DB_URL;
-if (!URL) {
-  // eslint-disable-next-line no-console
-  console.warn('[CGP-L.6] NO MEDIDO: sin CAJA_TEST_DB_URL no hay base contra la cual probar el aborto de la transacción.');
-}
-
-describe.skipIf(!URL)('[CGP-L.6] leer algo que puede no existir, dentro de una transacción', () => {
+const BASE_REAL = baseRealDisponible('no hay base contra la cual probar el aborto de la transacción', '[CGP-L.6]', { variable: 'CAJA_TEST_DB_URL' });
+describe.skipIf(!BASE_REAL.medir)('[CGP-L.6] leer algo que puede no existir, dentro de una transacción', () => {
   let knex: Knex;
   beforeAll(() => { knex = knexFactory({ client: 'pg', connection: URL as string, pool: { min: 0, max: 2 } }); });
   afterAll(async () => { await knex?.destroy(); });

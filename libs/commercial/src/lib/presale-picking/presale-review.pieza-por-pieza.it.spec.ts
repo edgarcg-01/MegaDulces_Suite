@@ -16,6 +16,7 @@ import knexFactory, { type Knex } from 'knex';
 import { PresalePickingService } from './presale-picking.service';
 import { PresaleReviewService } from './presale-review.service';
 import { PresaleControlService } from '../presale-control/presale-control.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -26,9 +27,7 @@ const MCP54 = '20261214224033_mcp54_revision_pieza_por_pieza_y_lugar.js';
 const COD_MAZAPAN = '7500000054001';
 const COD_PALETA = '7500000054002';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[MCP.54] NO MEDIDO: sin TP_IT_DB la revisión pieza por pieza no corre contra base real.');
+const suite = baseRealDisponible('la revisión pieza por pieza no corre contra base real', '[MCP.54]').medir ? describe : describe.skip;
 
 async function mensaje(p: Promise<unknown>): Promise<string> {
   try { await p; return ''; } catch (e) { return `${(e as { getStatus?: () => number }).getStatus?.() ?? -1} ${(e as Error).message}`; }

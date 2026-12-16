@@ -5,6 +5,7 @@ import type { ConclusionFacturaGlobal, GlobalEnKepler, PeticionFacturaGlobal } f
 import { FacturaGlobalPedidosService } from './factura-global.pedidos.service';
 import type { TicketPorFacturar } from './factura-global-docnew.armador';
 import { TicketsSinFacturaService } from './tickets-sin-factura.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[CSU.GL.3.2]` — **Pedir la global y la pasada que la manda, contra un Postgres real** (ley 6), con el rol de la app
@@ -37,7 +38,8 @@ const TICKETS: TicketPorFacturar[] = [{ caja: '1', folio: '0000001', importe: 10
 const VIO = { sucursal: '04', fecha: AYER, tickets: 2, total: 10.3 };
 const ANA = { id: '00000000-0000-0000-0000-0000000000a1', nombre: 'contabilidad.ana' };
 
-describe.skipIf(!URL_PRUEBA || OTRO_MES)('[CSU.GL.3.2] pedir la global contra un Postgres real', () => {
+const BASE_REAL = baseRealDisponible('pedir la factura global no se ejerce contra base real', '[CSU.GL.3.2]', { variable: 'CSU_TEST_DB_URL' });
+describe.skipIf(!BASE_REAL.medir || OTRO_MES)('[CSU.GL.3.2] pedir la global contra un Postgres real', () => {
   let admin: Knex;
   let hay: TicketPorFacturar[];
   let enKepler: GlobalEnKepler[] | null;

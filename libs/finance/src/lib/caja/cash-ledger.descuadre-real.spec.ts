@@ -1,6 +1,7 @@
 import knexFactory, { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { CashLedgerService } from './cash-ledger.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * ⛔⛔ `[LE.E11.0]` **Contar distinto del documento LEVANTA el hallazgo — la llamada, no la regla.**
@@ -31,14 +32,10 @@ const T = '00000000-0000-0000-0000-00000000d01c';
 const CAJERA = '00000000-0000-0000-0000-0000000000c1';
 const BANDEJA = 'finance.v_caja_movimientos_pendientes';
 
-if (!URL) {
-  // eslint-disable-next-line no-console
-  console.warn('[LE.E11.0] NO MEDIDO: sin CAJA_TEST_DB_URL no hay base contra la cual ejercer create().');
-}
-
 type Empujado = { tenant: string; items: any[] };
 
-describe.skipIf(!URL)('[LE.E11.0] create() levanta el hallazgo del descuadre', () => {
+const BASE_REAL = baseRealDisponible('no hay base contra la cual ejercer create()', '[LE.E11.0]', { variable: 'CAJA_TEST_DB_URL' });
+describe.skipIf(!BASE_REAL.medir)('[LE.E11.0] create() levanta el hallazgo del descuadre', () => {
   let knex: Knex;
   let tk: TenantKnexService;
   let svc: CashLedgerService;

@@ -1,5 +1,6 @@
 import knexFactory, { Knex } from 'knex';
 import { diaDeFecha } from '@megadulces/contracts';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 import {
   repartirIngresosCaos, resumirReparto, CaosFechaIlegibleError,
   type CobroDisponible, type DepositoCaos,
@@ -33,12 +34,8 @@ const URL = process.env.CAOS_REAL_DB_URL;
 const T = '00000000-0000-0000-0000-00000000d01c';
 const PISO = '2026-05-27'; // el primer depósito que existe; el mismo piso que usa el servicio
 
-if (!URL) {
-  // eslint-disable-next-line no-console
-  console.warn('[CG.162] NO MEDIDO: sin CAOS_REAL_DB_URL no hay filas reales contra las cuales ejercer el reparto.');
-}
-
-describe.skipIf(!URL)('[CG.162] el reparto de ingresos de CAOS contra filas reales', () => {
+const BASE_REAL = baseRealDisponible('no hay filas reales contra las cuales ejercer el reparto', '[CG.162]', { variable: 'CAOS_REAL_DB_URL' });
+describe.skipIf(!BASE_REAL.medir)('[CG.162] el reparto de ingresos de CAOS contra filas reales', () => {
   let knex: Knex;
   let depositos: DepositoCaos[];
   let cobros: CobroDisponible[];

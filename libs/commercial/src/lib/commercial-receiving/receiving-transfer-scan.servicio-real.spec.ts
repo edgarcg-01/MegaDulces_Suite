@@ -4,6 +4,7 @@ import { ReceivingSessionService } from './receiving-session.service';
 import { transferRef } from './receiving-transfer';
 import type { CommercialInventoryService } from '../commercial-inventory/commercial-inventory.service';
 import type { ReceivingClaimsService } from './receiving-claims.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[PQ.193]` R2 — `POST commercial/receiving/sessions/:id/scan` y `…/scans/:scanId/undo` contra Postgres REAL, conectado
@@ -28,11 +29,9 @@ const SUC = '84';
 const FOLIO = String(Date.now() % 10_000_000).padStart(7, '0');
 const REF = transferRef({ origen: SUC, serie: 2, folio: FOLIO });
 
-if (!URL || !ADMIN) {
-  console.warn('[PQ.193] NO MEDIDO: faltan RECEPCION_SCAN_TEST_DB_URL y/o RECEPCION_SCAN_TEST_ADMIN_URL.');
-}
-
-describe.skipIf(!URL || !ADMIN)('[PQ.193] lecturas del vale de traspaso (Postgres real)', () => {
+const BASE_REAL = baseRealDisponible('las lecturas del vale de traspaso no se ejercen contra base real', '[PQ.193]', { variable: 'RECEPCION_SCAN_TEST_DB_URL' });
+const BASE_REAL_ADMIN = baseRealDisponible('las lecturas del vale de traspaso no se ejercen: falta el rol administrador de la base de prueba', '[PQ.193]', { variable: 'RECEPCION_SCAN_TEST_ADMIN_URL' });
+describe.skipIf(!BASE_REAL.medir || !BASE_REAL_ADMIN.medir)('[PQ.193] lecturas del vale de traspaso (Postgres real)', () => {
   let knex: Knex;
   let admin: Knex;
   let svc: ReceivingSessionService;

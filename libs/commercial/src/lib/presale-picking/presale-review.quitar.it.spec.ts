@@ -14,14 +14,13 @@ import knexFactory, { type Knex } from 'knex';
 import { PresalePickingService } from './presale-picking.service';
 import { PresaleReviewService } from './presale-review.service';
 import { PresaleControlService } from '../presale-control/presale-control.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[MCP.55] NO MEDIDO: sin TP_IT_DB «Quitar del pedido» no corre contra base real.');
+const suite = baseRealDisponible('«Quitar del pedido» no corre contra base real', '[MCP.55]').medir ? describe : describe.skip;
 
 async function mensaje(p: Promise<unknown>): Promise<string> {
   try { await p; return ''; } catch (e) { return `${(e as { getStatus?: () => number }).getStatus?.() ?? -1} ${(e as Error).message}`; }

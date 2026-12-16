@@ -2,6 +2,7 @@ import knexFactory, { Knex } from 'knex';
 import type { FinanceNotice } from '@megadulces/contracts';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { CajaCorteAbiertoScannerService } from './caja-corte-abierto-scanner.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 /**
  * `[CGP-L.10]` El sensor del corte abierto, contra una base REAL (la de `preparar-base-caja.js`),
@@ -43,12 +44,8 @@ async function anioLibre(tk: TenantKnexService, desde: number, cuantos: number):
   return libres[Math.floor(Math.random() * libres.length)];
 }
 
-if (!URL) {
-  // eslint-disable-next-line no-console
-  console.warn('[CGP-L.10] NO MEDIDO: sin CAJA_TEST_DB_URL no hay base contra la cual ejercer el sensor.');
-}
-
-describe.skipIf(!URL)('[CGP-L.10] el sensor del corte abierto contra Postgres', () => {
+const BASE_REAL = baseRealDisponible('no hay base contra la cual ejercer el sensor', '[CGP-L.10]', { variable: 'CAJA_TEST_DB_URL' });
+describe.skipIf(!BASE_REAL.medir)('[CGP-L.10] el sensor del corte abierto contra Postgres', () => {
   let knex: Knex;
   let tk: TenantKnexService;
   const todos: FinanceNotice[] = [];

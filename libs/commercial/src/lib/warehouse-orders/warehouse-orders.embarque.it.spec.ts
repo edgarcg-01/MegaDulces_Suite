@@ -16,6 +16,7 @@ import knexFactory, { type Knex } from 'knex';
 import { codigoDeBulto, type ParadaDePedido, type WarehouseOrderRow } from '@megadulces/contracts';
 import { EmbarqueCargaService } from '../commercial-picking/embarque-carga.service';
 import { WarehouseOrdersService } from './warehouse-orders.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -39,9 +40,7 @@ async function migUp(rel: string, trx: Knex.Transaction): Promise<void> {
   await m.up(trx);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[GP.14.2] NO MEDIDO: sin TP_IT_DB la prueba de integración de «En posición» en la consola no corre.');
+const suite = baseRealDisponible('la prueba de integración de «En posición» en la consola no corre', '[GP.14.2]').medir ? describe : describe.skip;
 
 const SUC = '97';
 const P1 = 'UD4001-0099201';
