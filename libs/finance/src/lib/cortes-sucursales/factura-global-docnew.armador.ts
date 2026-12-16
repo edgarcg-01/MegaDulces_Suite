@@ -103,6 +103,12 @@ const REGIMEN_PUBLICO = '616';
 /** El grupo del ticket de contado (`U-D-10`), y el IVA «por producto» con que está dado de alta (`kdmm.c16`). */
 const GRUPO_TICKET = '10';
 const IVA_POR_PRODUCTO = '99';
+/**
+ * Los estados (`kdm1.c43`) de un ticket que todavía tiene algo por facturar. Medido el 2026-12-15 en los renglones de 60 días
+ * (`kdm2.c24`, lo pendiente): `N`, nunca facturado; `A`, su factura se canceló o se devolvió completa y todo vuelve a estar
+ * pendiente; `R`, facturado en parte. En `F` no queda nada (212,597 de 212,597 tickets) y `C` es cancelado.
+ */
+export const POR_FACTURAR = ['N', 'A', 'R'];
 /** Las tasas que hay en los tickets (945,719 renglones de dos meses): incluidas en el precio, por eso en negativo. */
 const TASAS_IVA = [0, -16];
 const TASAS_IEPS = [0, -8];
@@ -239,8 +245,8 @@ function ticketDeGlobal(e: EntradaDocNewGlobal, t: TicketPorFacturar, i: number)
   if (!d) return negar(`Kepler no dio el ticket ${doc}`);
   if (valor(d, 'k_docto') !== doc) negar(`se pidió ${doc} y Kepler contestó ${valor(d, 'k_docto') || 'sin folio'}`);
   if (valor(d, 'k_clave') !== CLIENTE) negar(`${doc} es de ${valor(d, 'k_clave') || 'nadie'}, no de ${CLIENTE}`);
-  // `N` = vivo; `F` ya está facturado y `C` cancelado. La ventana no los ofrece, pero `k_docto` contesta por cualquiera.
-  if (valor(d, 'k_status') !== 'N') negar(`${doc} ya no está por facturar (estado «${valor(d, 'k_status') ?? ''}»)`);
+  // La ventana no ofrece los que ya no tienen nada pendiente, pero `k_docto` contesta por cualquiera.
+  if (!POR_FACTURAR.includes(valor(d, 'k_status') ?? '')) negar(`${doc} ya no está por facturar (estado «${valor(d, 'k_status') ?? ''}»)`);
   if ((valor(d, 'k_fecha') ?? '').replace(/\//g, '-') !== e.dia) negar(`${doc} es del ${valor(d, 'k_fecha')}, no del ${e.dia}`);
   if (valor(d, 'k_moneda') !== 'PESOS' || num(d, 'k_paridad', doc) !== 1) negar(`${doc} no es en pesos`);
   const ivaDoc = atributo(hijo(e.respuesta, `dat2${doc.slice(0, 6)}`), 'm16') ?? '';

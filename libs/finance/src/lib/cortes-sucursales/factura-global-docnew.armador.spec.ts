@@ -102,6 +102,10 @@ describe('armarDocNewGlobal', () => {
     expect([x.totales.total, x.sumaDeTickets]).toEqual([10, 10]);
   });
 
+  it.each(['N', 'A', 'R'])('un ticket en estado «%s» tiene algo por facturar: entra', (estado) => {
+    expect(armado(entrada([{ folio: '0000001', estado }])).totales.total).toBe(10);
+  });
+
   it('una venta de miles de piezas no se niega por el redondeo del CFDI: se dice cuánto se aparta', () => {
     const x = armado(entrada([{ folio: '0000001', total: '4272', iva: '589.24', renglones: [{ precio: '1.78', q: '2400', iva: '-16' }] }]));
     expect([x.totales.total, x.sumaDeTickets]).toEqual([4259.52, 4272]);

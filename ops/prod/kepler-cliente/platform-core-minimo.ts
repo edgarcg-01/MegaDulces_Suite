@@ -7,3 +7,5 @@ export * from '../../../libs/platform-core/src/lib/kepler/kepler-folio';
 export * from '../../../libs/platform-core/src/lib/kepler/cliente/lzo1x';
 export * from '../../../libs/platform-core/src/lib/kepler/cliente/mensaje';
 export * from '../../../libs/platform-core/src/lib/kepler/cliente/conexion';
+export * from '../../../libs/platform-core/src/lib/kepler/cliente/formulario';
+export * from '../../../libs/platform-core/src/lib/kepler/cliente/consultas';
