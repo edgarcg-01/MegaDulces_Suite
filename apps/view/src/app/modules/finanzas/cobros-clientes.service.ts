@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { Observable } from 'rxjs';
 import type {
-  CobrosClientesDto, CobrosDeClienteDto, CobrosEscritosPorSuiteDto, CobrosSinTimbreDto, PagosPendientesDto, RegistroCobroClienteDto,
+  CobroAllocationDto, CobrosClientesDto, CobrosDeClienteDto, CobrosEscritosPorSuiteDto, CobrosSinTimbreDto, PagosPendientesDto, RegistroCobroClienteDto,
 } from '@megadulces/contracts';
 
 import { environment } from '../../../environments/environment';
@@ -25,8 +25,9 @@ export class CobrosClientesApi {
    * `[CAU.1.3]` Registra en Kepler el cobro de un depósito listo (timbra ante el SAT). Repetirlo no duplica: el servidor
    * revisa su bitácora y lo que Kepler ya tiene antes de dar de alta. `ensayo` sólo prepara, sin escribir.
    */
-  registrar(renglon: string, ensayo = false): Observable<RegistroCobroClienteDto> {
-    return this.http.post<RegistroCobroClienteDto>(`${this.base}/${encodeURIComponent(renglon)}/registrar`, { ensayo });
+  registrar(renglon: string, ensayo = false, allocation: CobroAllocationDto | null = null): Observable<RegistroCobroClienteDto> {
+    // `[CAU.4.5]` Con `allocation`, el reparto entre facturas que escogió la persona: el servidor lo vuelve a revisar todo.
+    return this.http.post<RegistroCobroClienteDto>(`${this.base}/${encodeURIComponent(renglon)}/registrar`, allocation ? { ensayo, allocation } : { ensayo });
   }
 
   /** `[CAU.1.6]` Los cobros que la Suite registró y Kepler no timbró en 48 h (para la campana). */

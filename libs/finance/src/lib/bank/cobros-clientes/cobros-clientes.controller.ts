@@ -1,9 +1,21 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard, todayMx } from '@megadulces/platform-core';
-import type { CobrosClientesDto, CobrosDeClienteDto, PagosPendientesDto, CobrosEscritosPorSuiteDto, CobrosSinTimbreDto, RegistroCobroClienteDto } from '@megadulces/contracts';
+import type { CobroAllocationDto, CobrosClientesDto, CobrosDeClienteDto, PagosPendientesDto, CobrosEscritosPorSuiteDto, CobrosSinTimbreDto, RegistroCobroClienteDto } from '@megadulces/contracts';
 
 import { CobrosClientesService } from './cobros-clientes.service';
+import type { EleccionDeReparto } from './propuesta-cobro';
+
+/** `[CAU.4.5]` La forma del reparto que manda la pantalla; el fondo (cuenta, facturas, saldos, suma) lo decide `repartirCobro`. */
+function leerReparto(a: unknown): EleccionDeReparto | null {
+  if (a === undefined || a === null) return null;
+  const x = a as Partial<CobroAllocationDto>;
+  if (typeof x.branch !== 'string' || typeof x.customer !== 'string' || !Array.isArray(x.invoices) || x.invoices.length > 100
+    || !x.invoices.every((i) => i && typeof i.docto === 'string' && typeof i.amount === 'number')) {
+    throw new BadRequestException('El reparto viene incompleto: sucursal, cliente y, por factura, su folio y su monto');
+  }
+  return { sucursal: x.branch, cliente: x.customer, facturas: x.invoices.map((i) => ({ docto: i.docto, monto: i.amount })) };
+}
 
 const haceUnaSemana = (hoy: string): string => {
   const x = new Date(`${hoy}T12:00:00Z`);
@@ -64,8 +76,8 @@ export class CobrosClientesController {
   @Post(':lineKey/registrar')
   @HttpCode(200)
   @RequirePermissions(Permission.FINANCE_BANK_COBRO_CLIENTE_REGISTRAR)
-  @ApiOperation({ summary: '[CAU.1.3] Registra en Kepler el cobro CFDI del depósito (Kepler lo timbra). La propuesta la recalcula el servidor; repetirlo no duplica. Con { ensayo: true } corre los pasos previos sin DocNew.' })
-  registrar(@Param('lineKey') lineKey: string, @Body() body?: { ensayo?: boolean }): Promise<RegistroCobroClienteDto> {
-    return this.svc.registrar(lineKey, body?.ensayo === true);
+  @ApiOperation({ summary: '[CAU.1.3] Registra en Kepler el cobro CFDI del depósito (Kepler lo timbra). La propuesta la recalcula el servidor; repetirlo no duplica. Con { ensayo: true } corre los pasos previos sin DocNew. [CAU.4.5] Con { allocation } registra el reparto entre facturas que escogió la persona.' })
+  registrar(@Param('lineKey') lineKey: string, @Body() body?: { ensayo?: boolean; allocation?: CobroAllocationDto }): Promise<RegistroCobroClienteDto> {
+    return this.svc.registrar(lineKey, body?.ensayo === true, 'clic', leerReparto(body?.allocation));
   }
 }

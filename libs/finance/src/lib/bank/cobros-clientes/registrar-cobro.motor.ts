@@ -133,9 +133,11 @@ export async function registrarCobroCliente(d: DepositoAlta, dep: DependenciasRe
   if (!conf.encendida) return sin('apagado', conf.motivo ?? `El registro de cobros en Kepler está apagado en la ${p.sucursal}`);
 
   const nueva: NuevaAlta = {
-    statement_line_id: d.statement_line_id, kepler_branch: p.sucursal, customer_code: p.cliente, invoice_docto: p.pagos[0].docto,
-    bank_key: p.banco, deposit_date: p.pago.fecha, amount: p.pagos[0].monto, payment_form: p.pago.formaPago.clave,
-    evidence: { propuesta: d.propuesta, peticion: p, hora_de: pet.valor.hora_de, version: 'CAU.1.3' },
+    // `[CAU.4.5]` Con reparto: todas las facturas en `invoice_docto` y el depósito entero en `amount`; el monto de cada una
+    // viaja en la evidencia (`peticion.pagos`).
+    statement_line_id: d.statement_line_id, kepler_branch: p.sucursal, customer_code: p.cliente, invoice_docto: p.pagos.map((x) => x.docto).join(', '),
+    bank_key: p.banco, deposit_date: p.pago.fecha, amount: Math.round(p.pagos.reduce((t, x) => t + x.monto * 100, 0)) / 100, payment_form: p.pago.formaPago.clave,
+    evidence: { propuesta: d.propuesta, peticion: p, hora_de: pet.valor.hora_de, version: d.propuesta.estado === 'lista' && d.propuesta.reparto ? 'CAU.4.5' : 'CAU.1.3' },
   };
   const guardar = async (c: Partial<CamposAlta> & { status: EstadoAlta }): Promise<void> =>
     dep.bitacora.guardar(d.statement_line_id, { kepler_folio: null, kepler_uuid: null, note: null, written_at: null, ...c });

@@ -44,8 +44,16 @@ export function peticionDeAlta(
   formas: Readonly<Record<string, string>>,
 ): ResultadoPeticion {
   if (propuesta.estado !== 'lista') return { ok: false, motivo: 'El depósito no tiene una propuesta lista: va a mano' };
-  if (!esFacturaFiscal(propuesta.factura.doc_code)) {
-    return { ok: false, motivo: `La factura ${propuesta.factura.doc_code}-${propuesta.factura.folio} no es fiscal: su cobro no es CFDI, va a mano` };
+  // `[CAU.4.5]` Con reparto, una línea por factura con lo que le toca; sin él, la factura exacta por el importe.
+  const lineas = propuesta.reparto?.length
+    ? propuesta.reparto.map((r) => ({ f: r.factura, monto: r.monto }))
+    : [{ f: propuesta.factura, monto: propuesta.importe }];
+  for (const { f } of lineas) {
+    if (!esFacturaFiscal(f.doc_code)) return { ok: false, motivo: `La factura ${f.doc_code}-${f.folio} no es fiscal: su cobro no es CFDI, va a mano` };
+  }
+  const suma = lineas.reduce((t, l) => t + Math.round(l.monto * 100), 0);
+  if (suma !== Math.round(propuesta.importe * 100)) {
+    return { ok: false, motivo: `Lo aplicado a las facturas (${(suma / 100).toFixed(2)}) no es el depósito (${propuesta.importe.toFixed(2)})` };
   }
   const descripcion = (formas[propuesta.forma_pago] ?? '').trim();
   if (!descripcion) {
@@ -61,7 +69,6 @@ export function peticionDeAlta(
   const fecha = validarFechaDelCobro(deposito.fecha, ahora.hoy) ? ahora.hoy : deposito.fecha;
 
   const delBanco = deposito.hora && HORA.test(deposito.hora.trim()) ? deposito.hora.trim().slice(0, 5) : null;
-  const f = propuesta.factura;
   return {
     ok: true,
     valor: {
@@ -71,7 +78,7 @@ export function peticionDeAlta(
         cliente: propuesta.cliente,
         fecha,
         banco: clave,
-        pagos: [{ docto: `${f.doc_code}-${f.folio}`, monto: propuesta.importe }],
+        pagos: lineas.map((l) => ({ docto: `${l.f.doc_code}-${l.f.folio}`, monto: l.monto })),
         pago: {
           fecha: deposito.fecha,
           hora: delBanco ?? ahora.hora.slice(0, 5),

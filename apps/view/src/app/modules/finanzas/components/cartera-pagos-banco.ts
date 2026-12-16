@@ -11,7 +11,7 @@ import { MOTIVO, bloqueoEnPalabras, testigoEnPalabras, type Tono } from '../page
  */
 
 /** Qué toca con un depósito: revisarlo (Kepler dice otra cosa, o un intento quedó a medias), registrarlo, o sólo leerlo. */
-export type Toca = 'revisar' | 'registrar' | 'a_mano';
+export type Toca = 'revisar' | 'registrar' | 'repartir' | 'a_mano';
 
 /** Un depósito, como lo lee Crédito. */
 export interface PagoDelBanco {
@@ -37,6 +37,11 @@ export const yaEnKepler = (x: CobroClienteDto): boolean => cobroYaEnKepler(x);
  * testigo de Kepler (la Suite no sabe a qué factura iba), así que sólo se dice por qué va a mano.
  */
 export function pagoEnPalabras(x: CobroClienteDto, puede: boolean): PagoDelBanco {
+  // `[CAU.4.5]` No cuadra con una sola factura, pero el cliente está claro y Kepler no lo tiene: lo reparte la persona.
+  if (x.estado === 'a_mano' && x.splittable) {
+    return { x, toca: 'repartir', tono: 'muted',
+      texto: puede ? 'No cuadra con una sola factura: repártelo entre sus facturas' : 'No cuadra con una sola factura; lo reparte quien tiene la llave de registrar cobros de clientes' };
+  }
   if (x.estado === 'a_mano') return { x, toca: 'a_mano', texto: `A mano: ${x.motivo ? MOTIVO[x.motivo] : 'no se pudo leer'}`, tono: 'muted' };
   const t = testigoEnPalabras(x);
   if (t.tono === 'bad') return { x, toca: 'revisar', texto: t.texto, tono: 'bad' };
@@ -48,7 +53,7 @@ export function pagoEnPalabras(x: CobroClienteDto, puede: boolean): PagoDelBanco
   return { x, toca: 'registrar', texto: b ? `${t.texto}. ${b}` : t.texto, tono: t.tono };
 }
 
-const ORDEN: Record<Toca, number> = { revisar: 0, registrar: 1, a_mano: 2 };
+const ORDEN: Record<Toca, number> = { revisar: 0, registrar: 1, repartir: 2, a_mano: 3 };
 
 /** Los depósitos del cliente en el orden de Crédito; dentro de cada grupo, lo más nuevo arriba. */
 export function pagosDelBanco(renglones: readonly CobroClienteDto[], puede: boolean): PagosDelBanco {
@@ -65,6 +70,7 @@ export function resumenEnPalabras(d: CobrosDeClienteDto, p: PagosDelBanco): stri
   return [
     n('revisar') ? `${n('revisar')} por revisar` : '',
     n('registrar') ? `${n('registrar')} por registrar` : '',
+    n('repartir') ? `${n('repartir')} por repartir` : '',
     n('a_mano') ? `${n('a_mano')} a mano` : '',
     p.enKepler ? `${p.enKepler} ya en Kepler` : '',
     d.sin_timbre.length ? `${d.sin_timbre.length} sin timbre` : '',

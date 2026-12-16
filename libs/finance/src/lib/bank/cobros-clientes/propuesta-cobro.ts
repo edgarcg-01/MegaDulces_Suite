@@ -118,8 +118,14 @@ export type PropuestaCobro =
       /** El texto que lo identificó: el código como lo leyó, o el RFC. Va a la pantalla como el «por qué». */
       evidencia: string;
       importe: number;
+      /** La factura que salda (con `reparto`, la primera del reparto). */
       factura: FacturaQueCuadra;
       forma_pago: FormaDePago;
+      /**
+       * `[CAU.4.5]` Sólo cuando la persona repartió el depósito: cada factura con lo que le toca. La suma es el importe al
+       * centavo. Sin `reparto`, el cobro salda `factura` completa por `importe`.
+       */
+      reparto?: Array<{ factura: FacturaQueCuadra; monto: number }>;
     }
   | {
       estado: 'a_mano';
@@ -260,4 +266,85 @@ export function proponerCobro(
   }
   if (empate) return aMano('varias_facturas_exactas', [empate], por, evidencia);
   return aMano('sin_factura_exacta', candidatos, por, evidencia);
+}
+
+/**
+ * `[CAU.4.5]` Los motivos «a mano» en los que el cliente está claro y sólo falta decidir **qué facturas** paga: eso lo
+ * escoge la persona (D3). Los demás no se reparten: sin cliente claro, con una factura no fiscal o sin forma de pago,
+ * repartir no arregla nada.
+ */
+export const MOTIVOS_QUE_REPARTE_LA_PERSONA: ReadonlySet<MotivoAMano> = new Set<MotivoAMano>(['sin_factura_exacta', 'varias_facturas_exactas', 'varias_cuentas']);
+
+/** El tope de facturas en un cobro: más de las que Crédito aplicó en uno solo en el último mes (8). */
+export const FACTURAS_MAXIMAS_POR_COBRO = 30;
+
+/** `[CAU.4.5]` Lo que escogió la persona: la cuenta y, por factura (`doc_code-folio`), cuánto le toca. */
+export interface EleccionDeReparto {
+  sucursal: string;
+  cliente: string;
+  facturas: Array<{ docto: string; monto: number }>;
+}
+
+export type ResultadoReparto = { ok: true; propuesta: PropuestaCobro & { estado: 'lista' } } | { ok: false; motivo: string };
+
+const centavos = (x: number): number => Math.round(Number(x) * 100);
+export const doctoDe = (f: Pick<FacturaQueCuadra, 'doc_code' | 'folio'>): string => `${String(f.doc_code).trim()}-${String(f.folio).trim()}`;
+
+/**
+ * `[CAU.4.5]` **El reparto que escogió la persona, convertido en propuesta «lista»** — puro. La pantalla sólo propone;
+ * el servidor rehace aquí todo lo que importa y niega lo que no cuadra, antes de abrir Kepler:
+ *  - el depósito tiene cliente claro y uno de `MOTIVOS_QUE_REPARTE_LA_PERSONA`, y la cuenta es una de sus candidatas;
+ *  - cada factura es de ESA cuenta, fiscal (`U-D-8`), viva, sin repetirse, y su monto no pasa de su saldo;
+ *  - la suma es el depósito **al centavo**: lo que sobra no se automatiza (D3) y lo que falta no es este depósito;
+ *  - la forma de pago la dice el banco, como en la propuesta automática.
+ * Kepler vuelve a revisar cada saldo al armar el alta (`armarDocNewCobro`).
+ */
+export function repartirCobro(
+  base: PropuestaCobro,
+  textos: Array<string | null | undefined>,
+  eleccion: EleccionDeReparto,
+  facturasDeLaCuenta: readonly FacturaQueCuadra[],
+): ResultadoReparto {
+  const no = (motivo: string): ResultadoReparto => ({ ok: false, motivo });
+  if (base.estado !== 'a_mano') return no('Este depósito ya tiene su factura exacta: se registra sin repartir');
+  if (!MOTIVOS_QUE_REPARTE_LA_PERSONA.has(base.motivo)) return no('Este depósito no se puede repartir: falta saber de qué cliente es, o su factura no es fiscal');
+  const sucursal = String(eleccion?.sucursal ?? '').trim();
+  const cliente = String(eleccion?.cliente ?? '').trim().toUpperCase();
+  const cuenta = base.cuentas.find((c) => c.sucursal === sucursal && c.cliente.trim().toUpperCase() === cliente);
+  if (!cuenta) return no('Ese cliente no es uno de los que identifica el depósito');
+
+  const pedidas = Array.isArray(eleccion.facturas) ? eleccion.facturas : [];
+  if (!pedidas.length) return no('Escoge al menos una factura');
+  if (pedidas.length > FACTURAS_MAXIMAS_POR_COBRO) return no(`Un cobro lleva hasta ${FACTURAS_MAXIMAS_POR_COBRO} facturas`);
+
+  const porDocto = new Map(facturasDeLaCuenta.map((f) => [doctoDe(f), f]));
+  const vistas = new Set<string>();
+  const reparto: Array<{ factura: FacturaQueCuadra; monto: number }> = [];
+  for (const p of pedidas) {
+    const docto = String(p?.docto ?? '').trim();
+    const f = porDocto.get(docto);
+    if (!f) return no(`La factura ${docto || '(vacía)'} no está viva en la cartera de este cliente`);
+    if (vistas.has(docto)) return no(`La factura ${docto} viene dos veces`);
+    vistas.add(docto);
+    if (!esFacturaFiscal(f.doc_code)) return no(`La factura ${docto} no es fiscal: su cobro no es CFDI`);
+    const monto = Number(p.monto);
+    if (!Number.isFinite(monto) || centavos(monto) <= 0) return no(`El monto de la factura ${docto} no es válido`);
+    if (centavos(monto) > centavos(f.saldo)) return no(`A la factura ${docto} le quedan ${Number(f.saldo).toFixed(2)}: no se le puede aplicar ${monto.toFixed(2)}`);
+    reparto.push({ factura: f, monto: centavos(monto) / 100 });
+  }
+  const suma = reparto.reduce((t, r) => t + centavos(r.monto), 0);
+  const falta = centavos(base.importe) - suma;
+  if (falta > 0) return no(`Faltan ${(falta / 100).toFixed(2)} por repartir`);
+  if (falta < 0) return no(`Sobran ${(-falta / 100).toFixed(2)}: el reparto pasa del depósito`);
+
+  const forma_pago = formaDePagoDelRenglon(textos);
+  if (!forma_pago) return no('El banco no dice si fue efectivo o transferencia: va a mano');
+
+  return {
+    ok: true,
+    propuesta: {
+      estado: 'lista', line_key: base.line_key, importe: base.importe, sucursal: cuenta.sucursal, cliente: cuenta.cliente,
+      por: base.por ?? 'codigo', evidencia: base.evidencia ?? '', factura: reparto[0].factura, forma_pago, reparto,
+    },
+  };
 }

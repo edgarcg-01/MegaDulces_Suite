@@ -1,8 +1,8 @@
-import { cobroYaEnKepler, type CobroClienteDto, type CobrosClientesDto, type MotivoCobroAManoDto, type PagoPendienteDeClienteDto, type RegistroDeLaSuiteDto, type TestigoKeplerDto } from '@megadulces/contracts';
+import { cobroYaEnKepler, type CobroClienteDto, type CobrosClientesDto, type MotivoCobroAManoDto, type OpenInvoiceDto, type PagoPendienteDeClienteDto, type RegistroDeLaSuiteDto, type TestigoKeplerDto } from '@megadulces/contracts';
 
 import type { FacturaQueCuadra } from '../../collection-deposits/facturas-que-cuadran';
 import type { HechosCobrosClientes } from './cobros-clientes.query';
-import { proponerCobro, type PropuestaCobro } from './propuesta-cobro';
+import { MOTIVOS_QUE_REPARTE_LA_PERSONA, doctoDe, esFacturaFiscal, formaDePagoDelRenglon, proponerCobro, type PropuestaCobro } from './propuesta-cobro';
 import { saldoAlDia, testigoDeKepler } from './sombra-cobro';
 
 /**
@@ -152,3 +152,62 @@ export function candidatosSinClic(renglones: readonly CobroClienteDto[], sinClic
     .sort((p, q) => p.fecha_banco.localeCompare(q.fecha_banco) || p.renglon_banco.localeCompare(q.renglon_banco))
     .map((x) => x.renglon_banco);
 }
+
+/** `[CAU.4.5]` Días antes del depósito desde los que un cobro de Kepler del mismo importe se toma como el suyo. */
+const DIAS_COBRO_PREVIO = 3;
+
+/**
+ * `[CAU.4.5]` Las facturas fiscales vivas de UNA cuenta, con lo que les queda hoy, de la más vieja a la más nueva: entre
+ * ellas reparte la persona. Es el saldo que Kepler revisa al dar de alta, no el del día del depósito. Puro.
+ */
+export function facturasParaRepartir(hechos: HechosCobrosClientes, sucursal: string, cliente: string): OpenInvoiceDto[] {
+  const c = cliente.trim().toUpperCase();
+  return hechos.facturas
+    .filter((f) => f.sucursal === sucursal && f.cliente.trim().toUpperCase() === c && esFacturaFiscal(f.doc_code) && Number(f.saldo) > 0.005)
+    .map((f) => ({ docto: doctoDe(f), folio: f.folio, date: f.fecha, due_date: f.vencimiento, amount: Number(f.importe), balance: Math.round(Number(f.saldo) * 100) / 100 }))
+    .sort((a, b) => (a.date + a.docto).localeCompare(b.date + b.docto));
+}
+
+/** `[CAU.4.5]` Las facturas vivas de la cuenta en la forma que lee `repartirCobro`. */
+export function facturasDeLaCuenta(hechos: HechosCobrosClientes, sucursal: string, cliente: string): FacturaQueCuadra[] {
+  const c = cliente.trim().toUpperCase();
+  return hechos.facturas
+    .filter((f) => f.sucursal === sucursal && f.cliente.trim().toUpperCase() === c && Number(f.saldo) > 0.005)
+    .map((f) => ({ doc_code: f.doc_code, folio: f.folio, importe: Number(f.importe), saldo: Number(f.saldo), fecha: f.fecha, vencimiento: f.vencimiento }));
+}
+
+/**
+ * `[CAU.4.5]` Marca `splittable` en los renglones de UNA cuenta. Se ofrece repartir sólo si: el cliente está claro y el
+ * motivo es de reparto (`MOTIVOS_QUE_REPARTE_LA_PERSONA`), la cuenta es una de las candidatas, la Suite no lo registró
+ * ya, **Kepler no tiene un cobro de ese cliente por ese importe** desde unos días antes del depósito (Crédito ya lo
+ * tecleó: medido el 2026-12-16, 53 de 63), la sucursal registra desde la Suite y el banco dice una forma de pago medida.
+ * Puro. El servidor lo vuelve a decidir todo al registrar.
+ */
+export function conReparto(
+  renglones: readonly CobroClienteDto[],
+  hechos: HechosCobrosClientes,
+  sucursal: string,
+  cliente: string,
+  activas: ReadonlySet<string>,
+  formasMedidas: ReadonlySet<string>,
+): CobroClienteDto[] {
+  const c = cliente.trim().toUpperCase();
+  const textos = new Map(hechos.depositos.map((d) => [d.line_key, d.textos]));
+  return renglones.map((x) => {
+    const deEsta = x.cuentas.some((k) => k.sucursal === sucursal && k.cliente.trim().toUpperCase() === c);
+    const hecho = x.registro?.estado === 'escrito' || x.registro?.estado === 'cedido';
+    const enKepler = hechos.cobros.some((k) => k.sucursal === sucursal && k.cliente.trim().toUpperCase() === c
+      && Math.round(Number(k.total) * 100) === Math.round(x.importe * 100)
+      && k.fecha_pago.slice(0, 10) >= sumarDiasIso(x.fecha_banco, -DIAS_COBRO_PREVIO));
+    const forma = formaDePagoDelRenglon(textos.get(x.renglon_banco) ?? []);
+    const splittable = x.estado === 'a_mano' && !!x.motivo && MOTIVOS_QUE_REPARTE_LA_PERSONA.has(x.motivo) && deEsta && !hecho && !enKepler
+      && activas.has(sucursal) && !!forma && formasMedidas.has(forma);
+    return { ...x, splittable };
+  });
+}
+
+const sumarDiasIso = (dia: string, n: number): string => {
+  const t = new Date(`${dia}T12:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+};
