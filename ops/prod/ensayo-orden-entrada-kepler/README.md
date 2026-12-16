@@ -32,6 +32,25 @@ Verde = `KDM1 insertadas 1`, los renglones y su kardex leídos de vuelta, `EXIST
 los dos `CONTROL NEGATIVO` en «rebotó por permiso», y `CONTROL (otra conexión)` idéntico a `ANTES` (contador, vale,
 `kdil`, `kdik`), con cero órdenes y cero kardex ligados al vale.
 
+## El ensayo del escritor real (`ensayo.ts`, E4a)
+
+`ensayo.sql` probó la huella; `ensayo.ts` corre la pieza que usará el worker
+(`libs/commercial/src/lib/commercial-receiving/kepler-orden-entrada.ts`), no una copia: la escribe, la llama otra vez
+(tiene que contestar «ya existía, la capturó SUITE» sin escribir), corre los dos controles negativos, hace `ROLLBACK` y
+compara una foto tomada con otra conexión antes y después. `md` no tiene node ni docker: corre dentro del pod `api`.
+
+```bash
+node ops/prod/ensayo-orden-entrada-kepler/empaquetar.js /tmp/ensayo-xa40.cjs        # no lleva credenciales
+scp /tmp/ensayo-xa40.cjs superoot@192.168.0.222:/tmp/ensayo-xa40.cjs
+ssh superoot@192.168.0.222 'P=$(kubectl -n prod get pod -l app=api -o name | head -1); kubectl -n prod cp /tmp/ensayo-xa40.cjs ${P#pod/}:/tmp/ensayo-xa40.cjs;
+  { kubectl -n prod get secret kepler-push -o jsonpath="{.data.KEPLER_PUSH_URL_01}" | base64 -d; echo; echo "{\"sucursal\":\"01\",\"serie\":1,\"folio\":\"<vale>\",\"recibidos\":\"todo\"}"; } \
+  | kubectl -n prod exec -i ${P#pod/} -- node /tmp/ensayo-xa40.cjs; kubectl -n prod exec ${P#pod/} -- rm -f /tmp/ensayo-xa40.cjs; rm -f /tmp/ensayo-xa40.cjs'
+```
+
+Necesita un vale **abierto (`N`) de este mes**: con uno de otro mes el escritor frena por el reinicio de periodo y no
+escribe (eso también se ve en `RESULTADO`). Sale con 0 si todo fue como se esperaba, 2 si la foto cambió (avisar a
+quien administra Kepler) y 3 si algo falló.
+
 ## Resultado
 
 | Fecha | Resultado |

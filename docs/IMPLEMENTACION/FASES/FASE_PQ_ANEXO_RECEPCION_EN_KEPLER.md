@@ -1207,7 +1207,7 @@ documentos; nivel B):
 | **DR12** | Exactamente 10 cajas: se escanean (recomendación) o se teclean | ✅ Edgar, 2026-12-15: se escanean |
 | **DR13** | Conteo ciego al teclear: no se muestra lo pedido (recomendación: sí) | ✅ Edgar, 2026-12-15: conteo ciego |
 | **DR14** | Quién da de alta el código en Kepler: Compras a mano (recomendación, para el canario) o la Suite escribe la casilla | ⬜ |
-| **DR15** | Qué caducidad va en la cabecera de la orden de entrada: la más próxima del documento (recomendación) | ⬜ |
+| **DR15** | Qué caducidad va en la cabecera de la orden de entrada: la más próxima del documento (recomendación) | ✅ Edgar, 2026-12-16: la más próxima. ⚠️ La columna de `kdm1` que la guarda está **NO MEDIDA** (ficha de E4) |
 | **DR16** | Equipo: teléfono con lector en el andén y la PC con su TSC (recomendación) | ✅ Edgar, 2026-12-15: teléfono + PC, la misma pantalla en los dos |
 | **DR17** | Al encender, Recepción deja de capturar la orden de entrada en Kepler: la escribe la Suite | ✅ pedido de Edgar, 2026-12-15 |
 | **DR18** | Etiqueta única por caja | ✅ Edgar, 2026-12-15 |
@@ -1283,6 +1283,45 @@ la OC es un modo nuevo del Andén y el de hoy, contra el vale, no cambia.
 | **DR26** | Un producto que no viene en la OC: se registra y se marca «no venía en la orden» (recomendación, en sombra), o se aparta | ✅ Edgar, 2026-12-15: se registra y se marca |
 | **DR27** | La fecha del primer uso real y la del simulacro con Recepción de CEDIS | ✅ Edgar, 2026-12-15: las pone Edgar. Falta el dato: las dos fechas (se usan en C4) |
 | **DR28** | Varias personas reciben la misma OC a la vez: lo de cada una se suma; la pantalla muestra lo recibido renglón por renglón (quién, cuándo), «También recibe: …» y frena la caja ya etiquetada («esta caja ya se recibió»); cada quien anula lo suyo y lo de otra persona sólo quien supervisa la recepción (`COMMERCIAL_INVENTORY_SUPERVISAR`, la clave del mapa, sin el atajo de admin) | ✅ Edgar, 2026-12-16, como se recomendó. En código en C2 (`GET oc/:folio/received`, regla en `anular`); la pantalla, en C3. Lo que no cubre: contar dos veces la misma caja ANTES de etiquetarla (todas traen el mismo código); lo evita el proceso escanear → etiquetar → apartar |
+
+### Ficha de E4 — `[PQ.112.6]` el escritor de la orden de entrada (decisiones de Edgar del 2026-12-16)
+
+```
+1. Acto:       al cerrar la recepción de una OC, la Suite escribe en Kepler la orden de entrada X-A-40 del vale
+               X-A-37 que Recepción ya capturó, con existencia (kdil), costo (kdik) y kardex (kdij).
+2. Quién:      quien recibe aprieta «Cerrar recepción»; la escritura la hace la pasada del worker, no la persona.
+3. Cuándo:     una vez por OC, al cerrar (DR30). Nada se escribe mientras se escanea.
+4. Tamaño:     grande (escribe en el ERP, toca existencia y costo). Rebanadas E4a–E4d abajo.
+5. Datos:      el vale y sus renglones, de Kepler vivo (no del ODS: puede venir atrasado); lo recibido, de
+               commercial.receiving_scan_lines + receiving_boxes; el factor de la caja, de la ficha (kdii).
+6. Heredado:   ops/prod/ensayo-orden-entrada-kepler (la huella, verde dos veces en la 01 con ROLLBACK);
+               reservarFolioKepler; kepler_push_switch; el patrón de bandeja de CSU.41 y PQ.189.
+7. Decisiones: DR15, DR29–DR32 (abajo).
+8. Rebanadas:  E4a el escritor y su ensayo · E4b la bandeja, el interruptor y la regla de cuadre · E4c el botón
+               «Cerrar recepción» y la diferencia renglón por renglón · E4d la pasada del worker y su canario.
+9. Pruebas:    automáticas: la regla de cuadre (igual, de menos, de más, fuera del vale, kilos), el freno por
+               reinicio, la llave que no duplica; el escritor corre contra el Kepler vivo de la 01 con ROLLBACK y
+               lee de vuelta existencia, costo, kardex y el vale; control con otra conexión: nada cambió.
+```
+
+**Medido antes de escribir** (ODS, sólo lectura, 2026-12-16):
+
+| # | Qué | Consecuencia |
+|---|---|---|
+| M11 | `kdm1.c18` de la orden es copia del del vale y vale fecha + `c17` días de crédito (21, 28, 30): es el **vencimiento del pago**, no la caducidad. `kdm2.c32` es la fecha del documento. `c41` se llena en 706 de 9,385 órdenes de CEDIS con fechas antes y después del documento: no se sabe qué es. Ninguna otra fecha de `kdm1` cambia | **La columna de la caducidad de la cabecera está NO MEDIDA.** E4 no la escribe hasta medirla (una orden capturada a mano con una caducidad conocida) |
+| M12 | La orden casi siempre lleva lo mismo que el vale: en la 01, 8,666 de 8,708 renglones desde junio. Cuando lleva menos, el vale queda `R` con su pendiente (`c24` = vale − orden) y su saldo; el importe de la orden **no siempre** es proporcional (31 de 42 en la 01) | La orden parcial no está medida lo bastante para escribirla (DR31) |
+
+| # | Decisión | Estado |
+|---|---|---|
+| **DR29** | La orden lleva **lo escaneado**; si difiere del vale, la pantalla lo muestra renglón por renglón antes de cerrar y la persona confirma | ✅ Edgar, 2026-12-16 |
+| **DR30** | Se escribe al apretar **«Cerrar recepción»**, la orden completa una vez | ✅ Edgar, 2026-12-16 |
+| **DR31** | Mientras la orden parcial no esté medida (M12), la Suite escribe sólo si lo escaneado cuadra con el vale en cada renglón; si no cuadra, lo dice renglón por renglón y la orden se captura a mano | anunciada por Claude, 2026-12-16 (falla cerrada); se levanta midiendo el parcial |
+| **DR32** | El canario de E4 es **Padre Hidalgo (01)**, no CEDIS (cambia DR11 sólo para la escritura): ahí están los permisos y los dos ensayos verdes | ✅ Edgar, 2026-12-16 |
+
+**Decisiones de diseño, anunciadas:** interruptor por sucursal tipo `orden_entrada`, nace **apagado** con tope 1 al día;
+la llave de idempotencia es el vale (una orden por vale); la bandeja se llena en la misma transacción que el cierre; si
+el producto pudo caer en un reinicio de periodo (último movimiento en otro mes, §3g), la Suite **no escribe nada** de
+esa orden y queda para captura a mano con el motivo; sin vale capturado en Kepler, la Suite lo dice y espera.
 
 ## 10. Riesgos y bloqueos
 
