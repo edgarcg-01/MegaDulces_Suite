@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import {
@@ -11,6 +11,7 @@ import {
 } from '@megadulces/contracts';
 import type { RenglonDelVale } from './kepler-orden-entrada';
 import { llaveDelCierre } from './recepcion-por-oc.service';
+import { OrdenEntradaKeplerService } from './orden-entrada-kepler.service';
 import {
   caducidadMasProxima,
   cuadrarConElVale,
@@ -57,6 +58,8 @@ export class RecepcionPorOcCierreService {
     private readonly tenantKnex: TenantKnexService,
     private readonly tenantCtx: TenantContextService,
     private readonly scope: ScopeService,
+    /** E4d. Opcional para la prueba contra base real, que no escribe en Kepler. */
+    @Optional() private readonly orden?: OrdenEntradaKeplerService,
   ) {}
 
   /** `GET commercial/receiving/oc/:folio/closing?sucursal=` */
@@ -76,7 +79,7 @@ export class RecepcionPorOcCierreService {
     const quien = this.tenantCtx.get()?.username ?? null;
     if (!quien) throw new BadRequestException('No se sabe quién cierra: vuelve a entrar.');
 
-    return this.tenantKnex.run(async (trx) => {
+    const res = await this.tenantKnex.run(async (trx) => {
       // Dos cierres a la vez de la misma OC (doble toque, dos personas): el segundo espera y ve el primero.
       // Exclusivo: espera a los registros y anulaciones en curso de esta OC (que lo toman compartido) y frena los nuevos.
       await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [llaveDelCierre(tenantId, sucursal, folio)]);
@@ -100,6 +103,13 @@ export class RecepcionPorOcCierreService {
       this.logger.log(`[PQ.112.6] OC ${folio} de ${sucursal} cerrada por ${quien}: ${v.recibido.length} producto(s), ${estado}`);
       return this.respuesta(trx, sucursal, folio, v);
     });
+    // E4d: ya confirmado el cierre, la pasada lleva la orden a Kepler. Quien cierra no espera a Kepler: si falla, la fila
+    // queda en la bandeja y la toma la siguiente pasada (el oyente del worker).
+    if (res.cierre?.estado === 'pendiente' && this.orden) {
+      void this.orden.pasada(tenantId)
+        .catch((e: unknown) => this.logger.error(`[PQ.112.6] la pasada de la orden de entrada tras cerrar falló: ${(e as Error)?.message}`));
+    }
+    return res;
   }
 
   // ── Lectura ────────────────────────────────────────────────────────────────────────────────────────────────

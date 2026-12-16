@@ -174,3 +174,39 @@ export function camposDelResultado(
   if (intento < MAX_INTENTOS) return { status: 'pendiente', attempts: intento, ...delVale, note: `${res.motivo} (intento ${intento} de ${MAX_INTENTOS})` };
   return { status: 'rechazado', attempts: intento, ...delVale, note: res.motivo };
 }
+
+// ── 4. Un intento entero de la pasada (E4d) ───────────────────────────────────────────────────────────────
+
+/**
+ * Lo que devuelve el adaptador al Kepler vivo: no llegó a un vale (esperar a que Recepción lo capture, o varios vales:
+ * a mano), no se conectó, o llegó a un vale y el escritor contestó (o lanzó).
+ */
+export type IntentoDeOrden =
+  | { tipo: 'sin_vale'; caso: 'esperar' | 'a_mano'; motivo: string }
+  | { tipo: 'no_conecta'; motivo: string; reintentable: boolean }
+  | { tipo: 'vale'; vale: ValeDeLaOc; res: ResultadoOrden | { lanzo: string } };
+
+/**
+ * El estado que deja un intento. Esperar el vale NO gasta intentos (`attempts` vuelve al de antes del reclamo): la
+ * Suite espera a Recepción sin acercarse al tope de intentos. Kepler que no contesta sí los gasta, hasta `MAX_INTENTOS`.
+ */
+export function camposDelIntento(i: IntentoDeOrden, intento: number, intentosAntes: number, ahora: string): CamposDelResultado {
+  switch (i.tipo) {
+    case 'vale':
+      return camposDelResultado(i.vale, i.res, intento, ahora);
+    case 'sin_vale':
+      return i.caso === 'esperar'
+        ? { status: 'pendiente', attempts: intentosAntes, note: i.motivo }
+        : { status: 'a_mano', attempts: intento, note: i.motivo };
+    case 'no_conecta':
+      if (!i.reintentable) return { status: 'rechazado', attempts: intento, note: i.motivo };
+      return intento < MAX_INTENTOS
+        ? { status: 'pendiente', attempts: intento, note: `${i.motivo} (intento ${intento} de ${MAX_INTENTOS})` }
+        : { status: 'rechazado', attempts: intento, note: i.motivo };
+  }
+}
+
+/** Cuántas órdenes puede escribir hoy la sucursal: `null` = sin tope. */
+export function disponiblesHoy(tope: number | null, escritasHoy: number): number {
+  return tope == null ? Number.POSITIVE_INFINITY : Math.max(0, tope - escritasHoy);
+}

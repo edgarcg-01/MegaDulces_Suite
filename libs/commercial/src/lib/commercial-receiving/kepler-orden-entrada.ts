@@ -112,6 +112,16 @@ export async function valesDeLaOc(c: ConsultaKepler, sucursal: string, ocFolio: 
   return r.rows.map((x) => ({ serie: Number(x['serie']), folio: String(x['folio']), estado: String(x['estado']) }));
 }
 
+/** Los renglones del vale (`kdm2`), para poner lo recibido por producto en su renglón antes de escribir (E4d). */
+export async function renglonesDelVale(c: ConsultaKepler, v: ValeDeLaOrden): Promise<RenglonDelVale[]> {
+  const r = await c.query(
+    `SELECT c7::int AS renglon, btrim(c8) AS sku, c9::float8 AS cantidad, btrim(c11) AS unidad, btrim(c29::text) AS almacen
+       FROM md.kdm2 WHERE ${LLAVE_VALE_SQL} ORDER BY c7`, [v.sucursal, v.serie, v.folio]);
+  return r.rows.map((x) => ({
+    renglon: Number(x['renglon'] ?? 0), sku: String(x['sku']), cantidad: Number(x['cantidad'] ?? 0), unidad: String(x['unidad']), almacen: String(x['almacen']),
+  }));
+}
+
 interface Columna { nombre: string; tipo: string }
 
 /** Las columnas de una tabla de `md`, en orden, con su tipo (para el `INSERT … SELECT` con cast, como el ensayo). */
