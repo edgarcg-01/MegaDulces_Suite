@@ -21,7 +21,11 @@
  * Cada entrada de la deuda lleva `archivo`, `prueba`, `motivo`, `objetivo` (quién la saca) y `desde`.
  *
  *     node scripts/check-pruebas-del-inventario.js --reporte inventario.json
+ *     node scripts/check-pruebas-del-inventario.js --reporte escala.json --parcial
  *     node scripts/check-pruebas-del-inventario.js --self     # prueba negativa: cada regla se rompe a propósito
+ *
+ * `[ICR.R6b]` `--parcial`: el reporte trae SÓLO algunos archivos (la escala del inventario corre aparte, D47). La
+ * deuda de los archivos que no vienen en el reporte no se exige; la de los que sí vienen, toda, trinquete incluido.
  */
 const fs = require('fs');
 const path = require('path');
@@ -55,7 +59,7 @@ function validarDeuda(deuda) {
 /**
  * @returns {{ ok: boolean, errores: string[], resumen: object }}
  */
-function evaluar(reporte, deuda) {
+function evaluar(reporte, deuda, { parcial = false } = {}) {
   const errores = [...validarDeuda(deuda)];
   if (!reporte || typeof reporte !== 'object' || !Array.isArray(reporte.testResults)) {
     return { ok: false, errores: ['el reporte no es un JSON de vitest'], resumen: {} };
@@ -92,7 +96,10 @@ function evaluar(reporte, deuda) {
       if (!d || d.estado !== 'saltada') errores.push(`⛔ SALTADA (no midió nada; se lee igual que verde): ${llave}`);
     }
   }
+  const archivosDelReporte = new Set(reporte.testResults.map((f) => relativo(f.name)));
   for (const d of deuda) {
+    // `[ICR.R6b]` Con `--parcial`, la deuda de un archivo que el reporte no trae no se exige aquí: la exige su corrida.
+    if (parcial && !archivosDelReporte.has(d.archivo)) continue;
     const llave = `${d.archivo} › ${d.prueba}`;
     if (!pruebas.some((p) => `${p.archivo} › ${p.prueba}` === llave)) errores.push(`⛔ deuda HUÉRFANA (la prueba ya no existe o cambió de nombre): ${llave}`);
   }
@@ -120,10 +127,16 @@ function autoprueba() {
     ['⛔ archivo que no cargó', { testResults: [{ name: 'a.it.spec.ts', status: 'failed', message: 'SyntaxError', assertionResults: [] }] }, [], false],
     ['⛔ deuda sin motivo', { testResults: [caso('failed')] }, [{ archivo: 'a.it.spec.ts', prueba: 'x', objetivo: 'O5', desde: 'h' }], false],
     ['⛔ reporte que no es de vitest', { nada: true }, [], false],
+    // `[ICR.R6b]` El reporte parcial (la escala): sólo se exige la deuda de los archivos que trae.
+    ['⛔ sin --parcial, la deuda de otro archivo es huérfana', { testResults: [caso('passed', 'y')] }, [d('x', { archivo: 'otro.it.spec.ts' })], false],
+    ['--parcial: la deuda de otro archivo no se exige', { testResults: [caso('passed', 'y')] }, [d('x', { archivo: 'otro.it.spec.ts' })], true, { parcial: true }],
+    ['⛔ --parcial: la deuda huérfana de SU archivo sigue en rojo', { testResults: [caso('passed', 'y')] }, [d('x')], false, { parcial: true }],
+    ['⛔ --parcial: una roja sin declarar sigue en rojo', { testResults: [caso('failed')] }, [], false, { parcial: true }],
+    ['⛔ --parcial: cero pruebas sigue en rojo', { testResults: [] }, [], false, { parcial: true }],
   ];
   let mal = 0;
-  for (const [nombre, reporte, deuda, esperado] of tabla) {
-    const r = evaluar(reporte, deuda);
+  for (const [nombre, reporte, deuda, esperado, opciones] of tabla) {
+    const r = evaluar(reporte, deuda, opciones);
     const bien = r.ok === esperado;
     if (!bien) mal++;
     console.log(`${bien ? '✓' : '✗'} ${nombre} → ${r.ok ? 'pasa' : 'rojo'}${bien ? '' : `  (se esperaba ${esperado ? 'pasa' : 'rojo'})`}`);
@@ -149,9 +162,10 @@ function main() {
     process.exit(1);
   }
   const deuda = JSON.parse(fs.readFileSync(DEUDA, 'utf8'));
-  const r = evaluar(reporte, deuda);
+  const parcial = argv.includes('--parcial');
+  const r = evaluar(reporte, deuda, { parcial });
   const s = r.resumen;
-  console.log(`Inventario contra Postgres real: ${s.pruebas} pruebas · ${s.verdes} verdes · ${s.rojas} rojas · ${s.saltadas} saltadas · ${s.declaradas} declaradas como deuda`);
+  console.log(`Inventario contra Postgres real${parcial ? ' (reporte parcial)' : ''}: ${s.pruebas} pruebas · ${s.verdes} verdes · ${s.rojas} rojas · ${s.saltadas} saltadas · ${s.declaradas} declaradas como deuda`);
   for (const e of r.errores) console.log(e);
   if (process.env.GITHUB_ACTIONS) {
     const titulo = r.ok ? 'Inventario' : 'Inventario: ROJO';

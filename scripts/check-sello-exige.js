@@ -12,6 +12,9 @@
  *   3. ese paso corre `check-pruebas-del-inventario.js`, no termina en `|| true` y, como entuba a `tee`, lleva
  *      `shell: bash` (sin él GitHub usa `bash -e` sin `pipefail` y el código que cuenta es el de `tee`, siempre 0:
  *      así estuvo en verde con 19 saltadas y rojas el job que esta compuerta protege).
+ *   4. `[ICR.R6b]` (D47) lo mismo para la ESCALA del inventario (`escala-inventario`): en el `needs` del sello, sin
+ *      `continue-on-error`, y su paso «La compuerta de la escala» corre la compuerta con `--parcial`, sin `|| true` y
+ *      con `shell: bash`; su paso «¿Hay algo del inventario sin sellar?» lo decide `escala-del-inventario.js`.
  *
  * Corre dentro de `build`, que el sello ya exige: si alguien saca la batería del `needs`, lo que se pone rojo es
  * justo lo que frena el sello. Sin dependencias (el YAML se lee como texto: sólo dos bloques, con su sangría).
@@ -23,7 +26,7 @@ const fs = require('fs');
 const path = require('path');
 
 const CI = path.join(__dirname, '..', '.github', 'workflows', 'ci.yml');
-const EXIGE = ['build', 'secret-scan', 'pruebas-inventario'];
+const EXIGE = ['build', 'secret-scan', 'pruebas-inventario', 'escala-inventario'];
 
 function bloque(lineas, job) {
   const i = lineas.findIndex((l) => l === `  ${job}:`);
@@ -68,6 +71,28 @@ function revisar(texto) {
       if (/\|\s*tee\b/.test(t) && !/^ {8}shell:\s*bash\s*$/m.test(t)) errores.push('⛔ el paso de la compuerta entuba a `tee` sin `shell: bash`: el código que cuenta sería el de `tee`');
     }
   }
+  // `[ICR.R6b]` (D47) La escala del inventario: mismo trato que la batería.
+  const esc = bloque(lineas, 'escala-inventario');
+  if (!esc) errores.push('⛔ no hay job `escala-inventario`');
+  else {
+    if (esc.some((x) => /^\s*continue-on-error:\s*(true|\$\{\{)/.test(x))) errores.push('⛔ `escala-inventario` lleva continue-on-error: su rojo no frenaría el sello');
+    const pasoDe = (re) => {
+      const k = esc.findIndex((x) => re.test(x));
+      if (k < 0) return null;
+      const paso = [esc[k]];
+      for (let m = k + 1; m < esc.length && !/^ {6}- /.test(esc[m]); m++) paso.push(esc[m]);
+      return paso.filter((x) => !/^\s*#/.test(x)).join('\n');
+    };
+    const t = pasoDe(/^ {6}- name: La compuerta de la escala\s*$/);
+    if (t === null) errores.push('⛔ falta el paso «La compuerta de la escala»: sin él, el job no lee el reporte de vitest');
+    else {
+      if (!/check-pruebas-del-inventario\.js[^\n]*--parcial/.test(t)) errores.push('⛔ el paso de la compuerta de la escala no corre check-pruebas-del-inventario.js --parcial');
+      if (/\|\|\s*(true|:)\s*$/m.test(t)) errores.push('⛔ el paso de la compuerta de la escala termina en `|| true`: su rojo no cuenta');
+      if (/\|\s*tee\b/.test(t) && !/^ {8}shell:\s*bash\s*$/m.test(t)) errores.push('⛔ el paso de la compuerta de la escala entuba a `tee` sin `shell: bash`');
+    }
+    const d = pasoDe(/^ {6}- name: ¿Hay algo del inventario sin sellar\?\s*$/);
+    if (d === null || !/escala-del-inventario\.js --compare/.test(d)) errores.push('⛔ la escala no decide con escala-del-inventario.js --compare: no se sabe cuándo mide');
+  }
   // `[AUD-UI.14]` (2026-12-14) Un TS2339 DENTRO de una plantilla de Angular no lo ve ni `tsc`,
   // ni `check:templates`, ni `check:pantalla`: solo `ngc`. Esa compuerta existia y corria, pero
   // en `verify`, que no esta en el `needs:` del sello y encima lleva `continue-on-error`.
@@ -109,6 +134,13 @@ function autoprueba() {
     ['|| true en el paso de plantillas', (t) => t.replace(/(- name: Tipos dentro de plantillas Angular[^\n]*\n(?: {8}.*\n)*? {8}run: [^\n]*)/, '$1 || true'), 1],
     ['continue-on-error en el job build', (t) => t.replace('\n  build:\n', '\n  build:\n    continue-on-error: true\n'), 1],
     ['sin el paso de la compuerta', (t) => t.replace('- name: La compuerta del inventario\n', '- name: Otra cosa\n'), 1],
+    // `[ICR.R6b]` La escala del inventario.
+    ['sin la escala en el needs del sello', (t) => t.replace(/(\n  sellar:\n(?: {4}.*\n)*? {4}needs: \[)([^\]]*)\]/, (_, a, b) => `${a}${b.split(',').map((s) => s.trim()).filter((s) => s !== 'escala-inventario').join(', ')}]`), 1],
+    ['continue-on-error en el job de la escala', (t) => t.replace('\n  escala-inventario:\n', '\n  escala-inventario:\n    continue-on-error: true\n'), 1],
+    ['|| true en el paso de la compuerta de la escala', (t) => t.replace(/(- name: La compuerta de la escala\n(?: {8}.*\n)*? {8}run: [^\n]*)/, '$1 || true'), 1],
+    ['la compuerta de la escala sin --parcial', (t) => t.replace(/(- name: La compuerta de la escala\n(?: {8}.*\n)*? {8}run: [^\n]*) --parcial/, '$1'), 1],
+    ['sin el paso de la compuerta de la escala', (t) => t.replace('- name: La compuerta de la escala\n', '- name: Otra cosa\n'), 1],
+    ['la escala sin su decisión', (t) => t.replace('escala-del-inventario.js --compare', 'escala-del-inventario.js --nada'), 1],
   ];
   let mal = 0;
   for (const [nombre, mutar, rojas] of casos) {
@@ -130,4 +162,4 @@ if (errores.length) {
   console.log('Lo rojo no llega a prod: el sello (`ci-green`) tiene que esperar la batería del inventario (ADR-134 D5).');
   process.exit(1);
 }
-console.log(`✓ el sello exige ${EXIGE.join(' + ')}, y ni la batería del inventario ni los tipos de las plantillas se pueden saltar`);
+console.log(`✓ el sello exige ${EXIGE.join(' + ')}, y ni la batería ni la escala del inventario ni los tipos de las plantillas se pueden saltar`);

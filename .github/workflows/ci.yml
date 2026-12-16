@@ -1803,13 +1803,138 @@ jobs:
         # `shell: bash` explícito = `bash -eo pipefail`: el código que cuenta es el de la compuerta, no el de `tee`.
         shell: bash
 
+  # ⭐ `[ICR.R6b]` (D47, Edgar 2026-12-16) La ESCALA del inventario: los cuatro casos reales de Yurécuaro (R-1 a
+  # R-4: 38 productos con paquetes como cajas, 112 sin contar en un anaquel dado por terminado, 84 anotados en dos
+  # anaqueles, 77 capturados dos veces) y la escala de La Piedad del 8-dic (L-001: 92 anaqueles, unos 3,300
+  # renglones, 37 personas, 188 renglones en cajas), contra los servicios reales.
+  #
+  # Tarda demasiado para cada commit, así que corre sólo cuando hay algo del inventario SIN SELLAR, y entonces
+  # FRENA el sello. ⛔ Se compara contra `ci-green`, no contra el push anterior: contra el push, un commit del
+  # inventario en rojo entraría a prod con el siguiente commit que no lo toca (ése sella y su sello cubre al
+  # ancestro). Lo decide `scripts/escala-del-inventario.js`, y ante la duda mide.
+  #
+  # ⛔ El job corre SIEMPRE y decide por dentro: un job saltado en el `needs` de `sellar` deja al sello sin
+  # correr (GitHub pone `success()` implícito). Si no toca el inventario, sus pasos se saltan y el job queda verde,
+  # diciendo en el resumen que la escala no se midió. Dos partes en paralelo: los casos reales y La Piedad.
+  escala-inventario:
+    name: Escala del inventario (${{ matrix.parte }}, bloquea si toca el inventario)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        parte: ['R-', 'L-']
+    concurrency:
+      group: escala-inventario-${{ matrix.parte }}-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+      cancel-in-progress: false
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/megadulces_logistica
+      DATABASE_URL_NEW: postgresql://postgres:postgres@localhost:5432/postgres_platform
+      DATABASE_URL_NEW_RUNTIME: postgresql://app_runtime:app_runtime@localhost:5432/postgres_platform
+      TP_IT_DB: postgresql://postgres:postgres@127.0.0.1:5432/postgres_platform
+      ENABLE_MULTITENANT: 'true'
+      NX_DAEMON: 'false'
+      TZ: America/Mexico_City
+      JWT_SECRET: 'ci-only-no-firma-nada-fuera-del-runner-de-github-actions-64b'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: La decisión se pone en rojo (prueba negativa)
+        run: node scripts/escala-del-inventario.js --self
+
+      - name: ¿Hay algo del inventario sin sellar?
+        id: toca
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || 'ci-green' }}
+        shell: bash
+        run: |
+          # Si la API no contesta, el archivo queda vacío y la decisión es MEDIR.
+          gh api "repos/${GITHUB_REPOSITORY}/compare/${BASE}...${GITHUB_SHA}" > "$RUNNER_TEMP/cmp.json" 2>/dev/null || : > "$RUNNER_TEMP/cmp.json"
+          node scripts/escala-del-inventario.js --compare "$RUNNER_TEMP/cmp.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Setup Node 22
+        if: steps.toca.outputs.toca == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Cache de node_modules (clave exacta por package-lock)
+        if: steps.toca.outputs.toca == 'true'
+        id: cache-nm
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+
+      - name: Install dependencies
+        if: steps.toca.outputs.toca == 'true' && steps.cache-nm.outputs.cache-hit != 'true'
+        run: npm ci
+        env:
+          npm_config_onnxruntime_node_install_cuda: 'skip'
+
+      - name: Crear la base y los roles
+        if: steps.toca.outputs.toca == 'true'
+        run: |
+          set -e
+          export PGPASSWORD=postgres
+          psql -h localhost -U postgres -c "CREATE DATABASE megadulces_logistica;"
+          psql -h localhost -U postgres -c "CREATE DATABASE postgres_platform;"
+          psql -h localhost -U postgres -c "CREATE ROLE app_runtime LOGIN PASSWORD 'app_runtime';"
+          psql -h localhost -U postgres -c "CREATE ROLE dev_ro NOLOGIN;"
+
+      - name: Levantar la base multi-tenant desde cero
+        if: steps.toca.outputs.toca == 'true'
+        run: |
+          node database/scripts/dev-bootstrap-empty-db.js \
+            --url postgresql://postgres:postgres@127.0.0.1:5432/postgres_platform \
+            --cluster-compartido --max-skips 220
+
+      - name: La escala del inventario (${{ matrix.parte }})
+        if: steps.toca.outputs.toca == 'true'
+        env:
+          SIM13_SOLO: ${{ matrix.parte }}
+          SIM13_SALIDA: ${{ github.workspace }}/escala.jsonl
+        run: |
+          # Igual que la batería: el código de vitest no decide, decide la compuerta que lee el JSON.
+          npx vitest run --root libs/commercial src/lib/commercial-inventory/trece-mas-trece/escala-del-inventario.it.spec.ts \
+            --reporter=verbose --reporter=json --outputFile.json="$GITHUB_WORKSPACE/escala.json" 2>&1 | tee escala.log || true
+
+      - name: La compuerta de la escala
+        if: ${{ !cancelled() && steps.toca.outputs.toca == 'true' }}
+        run: node scripts/check-pruebas-del-inventario.js --reporte "$GITHUB_WORKSPACE/escala.json" --parcial | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
+      - name: Lo que midió cada escenario
+        if: ${{ !cancelled() && steps.toca.outputs.toca == 'true' }}
+        shell: bash
+        run: |
+          [ -s "$GITHUB_WORKSPACE/escala.jsonl" ] || { echo "Ningún escenario dejó su renglón." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
+          node -e 'for (const l of require("fs").readFileSync(process.argv[1], "utf8").split("\n").filter(Boolean)) { const r = JSON.parse(l); console.log(`- ${r.id} · ${r.pasa ? "pasa" : "NO pasa"} · ${r.productos} productos, ${r.en_su_verdad} en su verdad · ${Math.round(r.ms / 1000)} s${r.problemas.length ? " · " + r.problemas.slice(0, 3).join(" | ") : ""}`); }' "$GITHUB_WORKSPACE/escala.jsonl" | tee -a "$GITHUB_STEP_SUMMARY"
+
   sellar:
     name: Sellar CI verde (ci-green)
     # ⛔ `[MET.PRECEDENTE.13]` (ADR-134 D5, Edgar 2026-12-08) La batería del inventario ENTRA al sello: del 7 al
     # 9-dic terminó en rojo en 51 de 83 corridas de `main` y todo llegó a prod igual. Lo verifica, dentro de
     # `build`, `scripts/check-sello-exige.js`. Para dejar pasar una prueba roja: declararla en
     # `scripts/check-pruebas-del-inventario.deuda.json` con su motivo y quién la saca (esa edición pide confirmación).
-    needs: [build, secret-scan, pruebas-inventario]
+    # `[ICR.R6b]` (D47) También la ESCALA del inventario, que sólo mide cuando hay algo del inventario sin sellar.
+    needs: [build, secret-scan, pruebas-inventario, escala-inventario]
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
@@ -1901,7 +2026,7 @@ jobs:
   # Si lo frenado fue una cancelación (llegó un commit más nuevo), no corre: lo cubre el sello del siguiente.
   sello-frenado:
     name: El sello no se movió (por qué)
-    needs: [build, secret-scan, pruebas-inventario]
+    needs: [build, secret-scan, pruebas-inventario, escala-inventario]
     if: ${{ failure() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1910,6 +2035,6 @@ jobs:
         run: |
           {
             echo "### ⛔ ci-green NO se movió a ${GITHUB_SHA:0:9}: lo rojo no llega a prod"
-            echo "build: ${{ needs.build.result }} · secret-scan: ${{ needs.secret-scan.result }} · inventario: ${{ needs.pruebas-inventario.result }}"
+            echo "build: ${{ needs.build.result }} · secret-scan: ${{ needs.secret-scan.result }} · inventario: ${{ needs.pruebas-inventario.result }} · escala del inventario: ${{ needs.escala-inventario.result }}"
             echo "Se arregla en el código, o la prueba se declara en scripts/check-pruebas-del-inventario.deuda.json con su motivo y quién la saca. Mientras tanto, prod se queda en el último sello."
           } | tee -a "$GITHUB_STEP_SUMMARY"

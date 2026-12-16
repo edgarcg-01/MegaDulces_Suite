@@ -124,6 +124,10 @@ export function intentosQueSeEsperan(esc: Escenario): string[] {
   if (f.recuentoReenviado?.length) out.push('reenvío del recuento|');
   if (f.contadorComoRecontador?.length) out.push('equipo: ');
   if (f.recuentaLoYaContado) out.push('recaptura de lo ya contado|');
+  // `[ICR.R6b]` La escala de La Piedad y los casos reales de Yurécuaro.
+  if (Object.keys(esc.enCajasEn ?? {}).length) out.push('en cajas|');
+  if (f.cajaContraPaquete?.length) out.push('caja contra paquete|');
+  if (Object.keys(f.tambienEn ?? {}).length) out.push('anotado también en|');
   return out;
 }
 

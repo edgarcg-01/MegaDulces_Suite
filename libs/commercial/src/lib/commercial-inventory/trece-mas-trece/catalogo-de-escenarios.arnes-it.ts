@@ -11,6 +11,10 @@
  *   C  fallas combinadas al azar: de dos a cuatro fallas, escogidas por la semilla.
  *   Y  la repetición de Yurécuaro: un piso con sus fallas a las tasas que se midieron, y verdad conocida.
  *
+ * `[ICR.R6b]` Aparte, en `escenariosDeEscala()` (no entran a `catalogo()`, que tiene sus cuentas fijadas):
+ *   R  los cuatro casos reales de Yurécuaro, con el número de productos que se midió.
+ *   L  la escala de La Piedad (8-dic-2026): 92 anaqueles, unos 3,300 renglones, 37 personas.
+ *
  * ⛔ El ID no se renumera: un escenario que se retira deja su hueco (E2). O9 cita estos IDs como evidencia.
  * ⛔ No es código de producción: sólo lo importan specs.
  */
@@ -19,9 +23,10 @@ import { generadorConSemilla } from '@megadulces/platform-core';
 import { generarAlmacen, type Almacen, type Conducta, type ConductaDeRecuento, type OpcionesAlmacen } from './piso';
 import type { Escenario, Fallas } from './simulador-de-piso.arnes-it';
 
-export type Familia = 'N' | 'F' | 'C' | 'Y';
+export type Familia = 'N' | 'F' | 'C' | 'Y' | 'R' | 'L';
 /** Cuándo corre: con las demás pruebas del inventario, sólo con el catálogo completo, o sólo si se pide (tarda). */
-export type Corrida = 'siempre' | 'completo' | 'pesado';
+/** `[ICR.R6b]` `escala`: la escala de La Piedad y los casos reales de Yurécuaro, que el CI corre cuando un commit toca el inventario (D47). */
+export type Corrida = 'siempre' | 'completo' | 'pesado' | 'escala';
 /**
  * Por qué un producto puede NO terminar en su verdad. Las cuatro primeras son límites declarados del método;
  * las otras sólo se admiten si el escenario sembró la falla que las produce. Cualquier otra cosa es un defecto.
@@ -529,6 +534,146 @@ function yurecuaro(n: string, corrida: Corrida, T: { anaqueles: number; niveles:
   };
 }
 
+// ── `[ICR.R6b]` La escala de La Piedad y los casos reales de Yurécuaro ─────────────────────────────────────────────
+
+/**
+ * `[ICR.R6b]` **El testigo de L-001**: el 13+13 de La Piedad del 8-dic-2026 (anexo «Prueba 13+13 de Abastos»), medido
+ * en su folio. 92 anaqueles, 3,287 renglones (producto × lugar) sobre unos 2,122 productos, 37 personas y 188 renglones
+ * capturados en una unidad distinta de la pieza. La prueba pura compara el piso que se arma contra estas cifras.
+ */
+export const ESCALA_DE_LA_PIEDAD = { anaqueles: 92, renglones: 3287, productos: 2122, personas: 37, enOtraUnidad: 188 } as const;
+/**
+ * Cómo se reparten las 37 personas y cuántos niveles tiene cada anaquel: SUPUESTO, no se midió. 3,287 renglones en 2,122
+ * productos dan 0.55 renglones de más por producto: de ahí `enDos` (en PH se midió 53 % en más de un lugar).
+ */
+const PIEDAD = { niveles: 5, contadores: 30, recontadores: 5, supervisores: 2, enDos: 0.55 } as const;
+/** Las piezas por caja que se prueban, de la más común a la menos: la primera que divide al renglón. */
+const CAJAS = [12, 10, 8, 6, 5, 4, 3, 2] as const;
+const cajaQueDivide = (piezas: number): number | null => CAJAS.find((c) => piezas % c === 0 && piezas / c >= 1) ?? null;
+
+/** Toma `n` elementos al azar (con la semilla), sin repetir. */
+function tomar<T>(pool: T[], n: number, rnd: () => number): T[] {
+  const p = [...pool];
+  const out: T[] = [];
+  while (out.length < n && p.length) out.push(...p.splice(Math.floor(rnd() * p.length), 1));
+  return out;
+}
+/** Un lugar por producto: el primero de cada SKU en el orden del piso. */
+const unLugarPorProducto = (a: Almacen): Lugar[] => {
+  const vistos = new Set<string>();
+  return lugaresDe(a).filter((l) => !vistos.has(l.sku) && vistos.add(l.sku));
+};
+
+function laPiedad(): Entrada {
+  const id = 'L-001';
+  const semilla = 'cat13|L|piedad|8dic';
+  const T = ESCALA_DE_LA_PIEDAD;
+  const P = PISOS.P2;
+  const G = GENTES.G1;
+  return {
+    id, familia: 'L', semilla, corrida: 'escala', siembra: ['en_cajas'], origen: 'La Piedad, 8-dic-2026',
+    titulo: `La escala de La Piedad: ${T.anaqueles} anaqueles, unos ${T.renglones.toLocaleString('en-US')} renglones, ${T.personas} personas, ${T.enOtraUnidad} renglones en cajas · ${P.titulo} · ${G.titulo}`,
+    admite: [...LIMITES_DEL_METODO],
+    armar() {
+      const almacen = generarAlmacen(semilla, { anaqueles: T.anaqueles, niveles: PIEDAD.niveles, productos: T.productos, minimo: 10, ...P.o, enDos: PIEDAD.enDos });
+      // Los 188 renglones en cajas: quien cuenta ahí teclea bien, en cajas, declarando las piezas por caja.
+      const rnd = generadorConSemilla(`${semilla}|cajas`);
+      const enCajasEn: Record<string, number> = {};
+      const fijo: Record<string, number | null> = {};
+      for (const l of tomar(lugaresDe(almacen).filter((x) => cajaQueDivide(x.piezas) !== null), T.enOtraUnidad, rnd)) {
+        enCajasEn[l.lugar] = cajaQueDivide(l.piezas)!;
+        fijo[l.lugar] = l.piezas;
+      }
+      return {
+        id, semilla, almacen, contadores: PIEDAD.contadores, recontadores: PIEDAD.recontadores, supervisores: PIEDAD.supervisores,
+        conducta: { ...G.conducta, fijo }, enCajasEn, maxTurnos: 20_000,
+      };
+    },
+  };
+}
+
+/** El piso de los cuatro casos reales: mediano, sano y con Kepler igual a la verdad, para que se vea el caso y nada más. */
+const PISO_DE_LOS_CASOS = { anaqueles: 16, niveles: 5, productos: 600, contadores: 8, recontadores: 3, supervisores: 1 } as const;
+/** `[ICR.R6b]` Los cuatro casos reales, con el número de productos que se midió en Yurécuaro (anexo de errores, §2). */
+export const CASOS_REALES_DE_YURECUARO = { caja_contra_paquete: 38, anaquel_a_medias: 112, en_dos_anaqueles: 84, capturado_dos_veces: 77 } as const;
+/** Milky Way: 19 paquetes anotados como cajas, unas 3,600 piezas de más. Una caja trae 20 paquetes. */
+const PAQUETES_POR_CAJA = 20;
+
+interface CasoSembrado {
+  fijo?: Record<string, number | null>;
+  fallas?: Fallas;
+  enCajasEn?: Record<string, number>;
+}
+function casoReal(n: string, titulo: string, siembra: string[], s: (a: Almacen, rnd: () => number) => CasoSembrado): Entrada {
+  const id = `R-${n}`;
+  const semilla = `cat13|R|${n}|yurecuaro`;
+  const T = PISO_DE_LOS_CASOS;
+  return {
+    id, familia: 'R', semilla, corrida: 'escala', siembra, origen: 'Yurécuaro, 2-dic-2026 (anexo de errores, §2)',
+    titulo: `${titulo} · ${T.anaqueles} anaqueles, ${T.productos} productos, ${T.contadores} contadores`,
+    admite: causasQueAdmite(siembra),
+    armar() {
+      const almacen = generarAlmacen(semilla, { anaqueles: T.anaqueles, niveles: T.niveles, productos: T.productos, minimo: 10, ...PISOS.P1.o });
+      const x = s(almacen, generadorConSemilla(`${semilla}|caso`));
+      return {
+        id, semilla, almacen, contadores: T.contadores, recontadores: T.recontadores, supervisores: T.supervisores,
+        conducta: { fijo: x.fijo ?? {} }, fallas: x.fallas, enCajasEn: x.enCajasEn, maxTurnos: 6_000,
+      };
+    },
+  };
+}
+
+function casosReales(): Entrada[] {
+  const C = CASOS_REALES_DE_YURECUARO;
+  return [
+    casoReal('1', `Unidad equivocada: ${C.caja_contra_paquete} productos con paquetes anotados como cajas`, ['caja_contra_paquete'], (a, rnd) => {
+      const fijo: Record<string, number | null> = {};
+      const enCajasEn: Record<string, number> = {};
+      const cajaContraPaquete: string[] = [];
+      for (const l of tomar(unLugarPorProducto(a).filter((x) => cajaQueDivide(x.piezas) !== null), C.caja_contra_paquete, rnd)) {
+        const porPaquete = cajaQueDivide(l.piezas)!;
+        const porCaja = porPaquete * PAQUETES_POR_CAJA;
+        // Cuenta bien los paquetes (piezas / porPaquete) y los declara como cajas de `porCaja` piezas.
+        fijo[l.lugar] = (l.piezas / porPaquete) * porCaja;
+        enCajasEn[l.lugar] = porCaja;
+        cajaContraPaquete.push(l.lugar);
+      }
+      return { fijo, enCajasEn, fallas: { cajaContraPaquete } };
+    }),
+    casoReal('2', `Una vuelta da un anaquel por terminado a la mitad: ${C.anaquel_a_medias} productos sin contar`, ['anaquel_a_medias'], (a) => {
+      // Desde el último anaquel (la bodega) hacia atrás: los niveles de arriba de la mitad se dejan sin contar, enteros,
+      // hasta pasar los 112 productos. Quien cuenta los declara vacíos al cerrar.
+      const fijo: Record<string, number | null> = {};
+      const skus = new Set<string>();
+      for (const an of [...a.anaqueles].reverse()) {
+        if (skus.size >= C.anaquel_a_medias) break;
+        for (const nv of an.niveles.slice(Math.ceil(an.niveles.length / 2))) {
+          if (skus.size >= C.anaquel_a_medias) break;
+          for (const sku of Object.keys(nv.productos)) {
+            fijo[`${an.id}|${nv.nivel}|${sku}`] = null;
+            skus.add(sku);
+          }
+        }
+      }
+      return { fijo };
+    }),
+    casoReal('3', `El mismo producto anotado en dos anaqueles: ${C.en_dos_anaqueles} productos`, ['anotado_en_dos_anaqueles'], (a, rnd) => {
+      // Lo anota bien en su lugar y otra vez, con la misma cantidad, en un nivel de OTRO anaquel que tiene producto.
+      const niveles = a.anaqueles.flatMap((an) => an.niveles.filter((nv) => Object.keys(nv.productos).length).map((nv) => ({ an: an.id, nv })));
+      const tambienEn: Record<string, { sku: string; cantidad: number }[]> = {};
+      for (const l of tomar(unLugarPorProducto(a), C.en_dos_anaqueles, rnd)) {
+        const otros = niveles.filter((x) => x.an !== l.anaquel && !(l.sku in x.nv.productos));
+        const d = otros[Math.floor(rnd() * otros.length)];
+        (tambienEn[`${d.an}|${d.nv.nivel}`] ??= []).push({ sku: l.sku, cantidad: l.piezas });
+      }
+      return { fallas: { tambienEn } };
+    }),
+    casoReal('4', `Capturado dos veces tras recargar la aplicación: ${C.capturado_dos_veces} productos`, ['captura_doble'], (a, rnd) => ({
+      fallas: { repetidas: Object.fromEntries(tomar(unLugarPorProducto(a), C.capturado_dos_veces, rnd).map((l) => [l.lugar, 1])) },
+    })),
+  ];
+}
+
 // ── El catálogo ─────────────────────────────────────────────────────────────────────────────────────────────────�
 
 let memo: Entrada[] | null = null;
@@ -542,6 +687,17 @@ export function catalogo(): Entrada[] {
     yurecuaro('2', 'pesado', { anaqueles: 56, niveles: 5, productos: 2300, contadores: 28, recontadores: 6, supervisores: 4 }),
   ];
   return memo;
+}
+
+/**
+ * `[ICR.R6b]` La escala: los cuatro casos reales de Yurécuaro (R-1 a R-4) y la escala de La Piedad (L-001). Va
+ * aparte de `catalogo()` y la corre `escala-del-inventario.it.spec.ts`, que el CI lanza cuando un commit toca el
+ * inventario (D47). ⛔ El ID tampoco se renumera aquí.
+ */
+let memoEscala: Entrada[] | null = null;
+export function escenariosDeEscala(): Entrada[] {
+  memoEscala ??= [...casosReales(), laPiedad()];
+  return memoEscala;
 }
 
 /** Qué entradas corren, según lo que se pidió. `solo`: IDs o prefijos separados por coma (`F-`, `N-001,C-017`). */
