@@ -104,6 +104,11 @@ const rechazo = (motivos: string | string[], reintentable = false): ResultadoTic
   ({ estado: 'rechazado', motivos: Array.isArray(motivos) ? motivos : [motivos], reintentable });
 /** La sucursal que ya cobra en vivo con la regla por historia (`cuentaDeVentas`, D11), medida sólo ahí. Pasarla a la del grupo es D-57.1. */
 const SUCURSAL_CON_HISTORIA = '01';
+/**
+ * `[MCP.64.1]` D-64.6: donde el ticket a mano se busca SÓLO en la caja de la ruta. La 01 ya cobra en vivo y no cambia con este
+ * ajuste; pasarla a todas las cajas pide antes medir la consulta en su Kepler.
+ */
+const SUCURSAL_SOLO_SU_CAJA = '01';
 const sinCatalogoDeGrupos = (sucursal: string): string =>
   `La Suite no puede leer en Kepler (${sucursal}) a qué cuenta de ventas va el cliente: falta un permiso. Avisa a Sistemas`;
 const num = (v: unknown): number => Number(String(v ?? '').replace(/[^0-9.-]/g, '') || 0);
@@ -198,15 +203,22 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
   /**
    * `[TK.UI.1]` Los tickets vivos del cliente en la caja desde `desde` que NO escribió la Suite (sin la marca `PD-` en
    * `c24`, que en los 754 tickets medidos tecleados en Kepler está vacía). `protected` para la prueba contra Postgres.
+   *
+   * `[MCP.64.1]` D-64.6 (Edgar, 2026-12-16, vía el dev): también en las OTRAS cajas de la sucursal, pero ahí sólo los que llevan
+   * vendedor de ruta (`c12`). En la 05, 2 de 92 tickets de la ruta se teclearon en otra caja; sin ese filtro, una compra de
+   * mostrador del mismo cliente frenaría su pedido.
    */
   protected async ticketsAMano(c: PoolClient, sucursal: string, caja: number, cliente: string, desde: string): Promise<TicketAMano[]> {
+    const todas = sucursal !== SUCURSAL_SOLO_SU_CAJA;
     const r = await c.query(
-      `SELECT btrim(c6) AS folio, to_char(c9::date, 'YYYY-MM-DD') AS fecha, c16 AS total FROM md.kdm1
-        WHERE c1 = $1 AND c2 = 'U' AND c3 = 'D' AND c4 = 10::numeric AND c5 = $2::numeric AND btrim(c10) = $3
+      `SELECT btrim(c6) AS folio, c5::int AS caja, to_char(c9::date, 'YYYY-MM-DD') AS fecha, c16 AS total FROM md.kdm1
+        WHERE c1 = $1 AND c2 = 'U' AND c3 = 'D' AND c4 = 10::numeric
+          AND ${todas ? '(c5 = $2::numeric OR btrim(c12) ~ $5)' : 'c5 = $2::numeric'} AND btrim(c10) = $3
           AND c9::date >= $4::date AND coalesce(btrim(c24), '') NOT LIKE 'PD-%' AND coalesce(btrim(c43), '') <> 'C'
-        ORDER BY c6 DESC LIMIT 10`, [sucursal, String(caja), cliente, desde]);
-    return (r.rows as { folio: string; fecha: string; total: unknown }[]).map((f) => ({
-      folioDigital: `${sucursal}UD10${String(caja).padStart(2, '0')}-${f.folio}`, fecha: f.fecha, total: num(f.total),
+        ORDER BY c9::date DESC, c6 DESC LIMIT 10`, [sucursal, String(caja), cliente, desde, ...(todas ? [VENDEDOR_RUTA_SQL] : [])]);
+    return (r.rows as { folio: string; caja: number; fecha: string; total: unknown }[]).map((f) => ({
+      folioDigital: `${sucursal}UD10${String(f.caja).padStart(2, '0')}-${f.folio}`, fecha: f.fecha, total: num(f.total),
+      ...(Number(f.caja) === caja ? {} : { otraCaja: Number(f.caja) }),
     }));
   }
 

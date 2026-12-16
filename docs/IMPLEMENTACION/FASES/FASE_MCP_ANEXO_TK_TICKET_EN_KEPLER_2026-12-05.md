@@ -969,6 +969,19 @@ segundo ticket de la misma venta. a) Buscar en todas las cajas de la sucursal (t
 cliente, y hay que medir cuánto tarda en el Kepler vivo) · b) dejarlo así y que la encargada teclee la ruta sólo en la caja 2.
 Recomendación: **a)**, con la medición. No es de este cambio: en la 01 ya es así.
 
+✅ **D-64.6 = a)**, `[MCP.64.1]` 🧪 en local (2026-12-16; «sí» de Edgar relatado por el dev). Se busca en todas las cajas de la sucursal, pero
+en las que no son la de la ruta sólo cuenta el ticket **con vendedor de ruta** (`c12`): así una compra de mostrador del mismo cliente no
+frena. El aviso dice la caja. Límite: si en otra caja se teclea **sin** vendedor de ruta, no se ve. **La 01 no cambia.**
+⛔ **Antes de encender la 05, medir cuánto tarda en su Kepler** (corre al abrir el cobro y otra vez con la apertura bloqueada), con una
+clave de cliente real de la ruta. Si pasa de medio segundo, no se enciende y se revisa el índice:
+```sql
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT c6 FROM md.kdm1
+ WHERE c1 = '05' AND c2 = 'U' AND c3 = 'D' AND c4 = 10 AND (c5 = 2 OR btrim(c12) ~ '^[0-9]+V[0-9]{3}$')
+   AND btrim(c10) = '<clave del cliente>' AND c9::date >= current_date
+   AND coalesce(btrim(c24), '') NOT LIKE 'PD-%' AND coalesce(btrim(c43), '') <> 'C';
+```
+
 ⛔ **1 de enero de 2027: riesgo para todo lo que escribe pólizas en Kepler, no sólo para esto.** El acumulado de cuentas es una tabla
 por año y el código nombra la de 2026 (`md.kdc126`, en `factura-no-fiscal.escritor.ts` y en los permisos). Una póliza de enero
 entraría en `kdc22701` y sumaría en el acumulado de **2026**, sin error. Volver a correr los permisos no lo arregla. Afecta también a
@@ -1118,3 +1131,4 @@ la regla del grupo en local (la copia trae `kduj` vacío: su cifra es la de Cort
 - **2026-12-15** — **Ficha MCP.57** en §12 (el dev: *«que todo se haga con la interfaz de Suite y en Kepler se vaya generando por atrás»*): la ruta vecinal completa desde la Suite, en seis rebanadas, D-57.1 a D-57.7 para Edgar. Origen inmediato: un cobro frenado porque las facturas del cliente van a `401-001` y `401-004`; la regla por grupo de CSU.46 contesta N5. Sin código. NO MEDIDO: lo dice la ficha.
 - **2026-12-16** — **MCP.64 R1 🧪 en local**: cobrar en Kepler en Zamora Centro y Morelia Madero, apagado (§16.2). Autorizado de palabra por Edgar, vía el dev. Faltan los siete pasos de Edgar.
 - **2026-12-16** — **MCP.65 🧪 «Quitar del pedido» en la tarjeta** (el dev: *«cuando quieran cancelar un producto, dales la oportunidad»*). El producto que el vendedor pidió quitar sólo se podía quitar después de contarlo, desde «Ya revisados». Ahora el botón (Alt+R) está en la tarjeta: se escribe cuántos se devuelven y con ese Enter se quita, aunque haya menos o de más; en pieza por pieza, al escanear la última. No cambia la regla del servidor (MCP.55): lo contado es lo que regresa al almacén. Pruebas: 7 nuevas; Revisión 152 de 153 (la roja, `ir-conservando-panel`, ya está arreglada en `origin/main`); `check:pantalla` 0 nuevas. Miré: la pantalla local con la cajera de prueba, hasta el cierre contra la API local (total y motivo guardados). No miré: prod ni un lector real. Para decidir: quitar sin contar, tomando lo que dijo el surtidor.
+- **2026-12-16** — **MCP.64.1 🧪 en local** (D-64.6 = a; «sí» de Edgar, vía el dev, también a subir MCP.64 y encender la 05 con tope 1 si el ensayo sale bien). Origen: en prod las cajeras de otras sucursales ven «sólo escribe el ticket en Padre Hidalgo». El ticket de ruta tecleado en otra caja ya frena en la 05 y la 07. Pruebas nuevas 3/3 contra un Postgres temporal; 2 mutantes en rojo (sin filtro de vendedor, la 01 buscando en todas). NO MEDIDO: el tiempo de la consulta en el Kepler de la 05, la suite de integración que ya existía (sin base local en la sesión) y el CI.

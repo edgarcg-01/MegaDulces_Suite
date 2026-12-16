@@ -20,7 +20,11 @@
 const VENDEDOR_RUTA = /^\d+V\d{3}$/;
 
 /** `[TK.UI.1]` Un ticket de Kepler que nadie escribió desde la Suite: `01UD1004-0004206`, `YYYY-MM-DD`, total con impuestos. */
-export interface TicketAMano { folioDigital: string; fecha: string; total: number }
+export interface TicketAMano {
+  folioDigital: string; fecha: string; total: number;
+  /** `[MCP.64.1]` La caja donde se tecleó, sólo si NO es la de la ruta: el aviso la dice. */
+  otraCaja?: number;
+}
 
 const pesosMx = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 
@@ -30,8 +34,10 @@ const pesosMx = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'M
  */
 export function motivoTicketAMano(t: readonly TicketAMano[]): string | null {
   if (!t.length) return null;
-  const lista = t.map((x) => `${x.folioDigital} del ${x.fecha} por ${pesosMx.format(x.total)}`).join('; ');
-  return `Kepler ya tiene ${t.length === 1 ? 'un ticket' : `${t.length} tickets`} de este cliente en la caja de la ruta, capturado${t.length === 1 ? '' : 's'} a mano: ${lista}. Si es de este pedido, lígalo en Pedidos › Preventa; la Suite no escribe otro`;
+  const lista = t.map((x) => `${x.folioDigital} del ${x.fecha} por ${pesosMx.format(x.total)}${x.otraCaja == null ? '' : ` (caja ${x.otraCaja})`}`).join('; ');
+  // [MCP.64.1] Con uno de otra caja, «en la caja de la ruta» sería falso.
+  const donde = t.some((x) => x.otraCaja != null) ? 'en la sucursal' : 'en la caja de la ruta';
+  return `Kepler ya tiene ${t.length === 1 ? 'un ticket' : `${t.length} tickets`} de este cliente ${donde}, capturado${t.length === 1 ? '' : 's'} a mano: ${lista}. Si es de este pedido, lígalo en Pedidos › Preventa; la Suite no escribe otro`;
 }
 
 export interface EstadoParaCobrar {
