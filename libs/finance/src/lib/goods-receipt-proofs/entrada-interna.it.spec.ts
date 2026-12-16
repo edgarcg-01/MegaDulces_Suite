@@ -8,15 +8,14 @@
  */
 import knexFactory, { type Knex } from 'knex';
 import { esEntradaInternaSql } from './entrada-interna';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
 const T = '00000000-0000-0000-0000-00000000d01c';
 const RFC_EMPRESA = 'LOGL851014AQ5';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[RE.87] NO MEDIDO: sin TP_IT_DB la prueba de la entrada interna no corre.');
+const suite = baseRealDisponible('la prueba de la entrada interna no corre', '[RE.87]').medir ? describe : describe.skip;
 
 suite('[RE.87] la entrada interna, contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

@@ -15,6 +15,7 @@
 import knexFactory, { type Knex } from 'knex';
 import type { RespuestaEnCeros } from '@megadulces/contracts';
 import { PreciosCatalogoService } from './precios-catalogo.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -23,9 +24,7 @@ const A = '93'; // vende al público
 const B = '94'; // vende al público
 const X = '92'; // NO vende al público
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[CAT-PRECIO.6] NO MEDIDO: sin TP_IT_DB la prueba de integración de «en ceros» no corre.');
+const suite = baseRealDisponible('la prueba de integración de «en ceros» no corre', '[CAT-PRECIO.6]').medir ? describe : describe.skip;
 
 suite('[CAT-PRECIO.6] costo o precio en cero, contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

@@ -8,6 +8,7 @@
  */
 import knexFactory, { type Knex } from 'knex';
 import { PresaleControlService } from './presale-control.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -15,9 +16,7 @@ const M = '00000000-0000-0000-0000-00000000d01c';
 /** Más que el tope (500) para que los viejos lo llenen. */
 const VIEJOS = 520;
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[MCP.37] NO MEDIDO: sin TP_IT_DB la prueba de integración del tope no corre.');
+const suite = baseRealDisponible('la prueba de integración del tope no corre', '[MCP.37]').medir ? describe : describe.skip;
 
 suite('[MCP.37] Mis pedidos: el día se filtra antes del tope de 500 (Postgres real, transacción revertida)', () => {
   let knex: Knex;

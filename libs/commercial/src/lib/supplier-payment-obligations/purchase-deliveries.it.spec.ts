@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { PurchaseDeliveriesService } from './purchase-deliveries.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -27,9 +28,7 @@ async function migUp(rel: string, trx: Knex.Transaction): Promise<void> {
   await m.up(trx);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[TP.16.6] NO MEDIDO: sin TP_IT_DB la prueba de integración de entregas no corre.');
+const suite = baseRealDisponible('la prueba de integración de entregas no corre', '[TP.16.6]').medir ? describe : describe.skip;
 
 suite('[TP.16.6] Aceptar una entrega → Calendario de Pagos, contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

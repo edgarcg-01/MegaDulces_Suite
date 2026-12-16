@@ -12,6 +12,7 @@ import knexFactory, { type Knex } from 'knex';
 import { GoodsReceiptProofsService } from './goods-receipt-proofs.service';
 import { GoodsReceiptExpedienteService } from './goods-receipt-expediente.service';
 import { tieneLigaCompartidaSql } from './liga-compartida';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -19,9 +20,7 @@ const T = '00000000-0000-0000-0000-00000000d01c';
 const RFC = 'PAP900115BNA';
 const UUID_319 = 'CE15A2DD-0000-4000-8000-000000000319';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[RE.86] NO MEDIDO: sin TP_IT_DB la prueba de la factura compartida no corre.');
+const suite = baseRealDisponible('la prueba de la factura compartida no corre', '[RE.86]').medir ? describe : describe.skip;
 
 type Metodo = (...a: unknown[]) => Promise<unknown>;
 

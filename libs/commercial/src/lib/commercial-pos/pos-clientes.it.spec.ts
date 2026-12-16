@@ -10,6 +10,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import knexFactory, { type Knex } from 'knex';
 import { clientesDeCaja } from './pos-clientes';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -18,9 +19,7 @@ const P = randomBytes(2).toString('hex').toUpperCase();
 const A = `A${P}`; const B = `B${P}`; const C = `C${P}`; const X = `X${P}`; const Y = `Y${P}`; const Z = `Z${P}`;
 const MIAS = new Set([A, B, C, X, Y, Z]);
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[PDV.CLI] NO MEDIDO: sin TP_IT_DB la lista de clientes de la caja no corre contra la base.');
+const suite = baseRealDisponible('la lista de clientes de la caja no corre contra la base', '[PDV.CLI]').medir ? describe : describe.skip;
 
 suite('[PDV.CLI] clientes de la caja contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

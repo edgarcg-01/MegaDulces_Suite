@@ -11,15 +11,14 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import knexFactory, { type Knex } from 'knex';
 import { PROTOCOLO_CAJA_VERSION, textoParaHuella, type EventoCaja, type EventoSinHuella } from '@megadulces/contracts/pos/protocolo-caja';
 import { darDeBajaDispositivo, huellaDe, ingerirLoteCaja, listarDispositivos, registrarDispositivo, sucursalDeCaja } from './pos-libro';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
 const SUC = `IT${randomBytes(3).toString('hex')}`;
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[PDV.R0b] NO MEDIDO: sin TP_IT_DB la prueba de la baja y la lista de cajas no corre.');
+const suite = baseRealDisponible('la prueba de la baja y la lista de cajas no corre', '[PDV.R0b]').medir ? describe : describe.skip;
 
 async function status(trx: Knex.Transaction, fn: (sp: Knex.Transaction) => Promise<unknown>): Promise<number | string> {
   try {

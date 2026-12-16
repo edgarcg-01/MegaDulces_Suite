@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { PresalePickingService } from './presale-picking.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -21,9 +22,7 @@ const MIGS = {
 };
 const migUp = async (rel: string, k: Knex.Transaction) => (createRequire(__filename)(resolvePath(__dirname, rel)) as { up: (x: Knex) => Promise<void> }).up(k);
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[MCP.27] NO MEDIDO: sin TP_IT_DB la prueba de integración del aviso no corre.');
+const suite = baseRealDisponible('la prueba de integración del aviso no corre', '[MCP.27]').medir ? describe : describe.skip;
 
 suite('[MCP.27] Aviso «no hubo nada», contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

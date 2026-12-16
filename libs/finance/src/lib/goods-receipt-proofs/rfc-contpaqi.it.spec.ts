@@ -11,6 +11,7 @@
  */
 import knexFactory, { type Knex } from 'knex';
 import { GoodsReceiptExpedienteService } from './goods-receipt-expediente.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -22,9 +23,7 @@ const FECHA = '2026-12-10';
 const UUID_A = 'CE15A2DD-0000-4000-8000-0000001012A1';
 const UUID_B = 'CE15A2DD-0000-4000-8000-0000001012B1';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[RE.101.2] NO MEDIDO: sin TP_IT_DB la prueba del RFC de ContPAQi contra Postgres no corre.');
+const suite = baseRealDisponible('la prueba del RFC de ContPAQi contra Postgres no corre', '[RE.101.2]').medir ? describe : describe.skip;
 
 suite('[RE.101.2] el RFC de ContPAQi en el expediente, contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

@@ -18,6 +18,7 @@ import knexFactory, { type Knex } from 'knex';
 import { PresaleControlService } from '../presale-control.service';
 import type { EntregaTicket, ResultadoTicketKepler } from './kepler-ticket-preventa-sink.adapter';
 import { TicketKeplerService } from './ticket-kepler.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 const MIG = createRequire(__filename)(
   resolvePath(__dirname, '../../../../../../database/migrations-newdb/20261205230057_mcp40_ticket_preventa_interruptor_y_liga_suite.js'),
 ) as { up: (k: Knex) => Promise<void> };
@@ -25,9 +26,7 @@ const MIG = createRequire(__filename)(
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[MCP.40.2.2] NO MEDIDO: sin TP_IT_DB la prueba de integración de «Cobrar en Kepler» no corre.');
+const suite = baseRealDisponible('la prueba de integración de «Cobrar en Kepler» no corre', '[MCP.40.2.2]').medir ? describe : describe.skip;
 
 suite('[MCP.40.2.2] Cobrar en Kepler: compuerta y liga del lado de la Suite (Postgres real, transacción revertida)', () => {
   let knex: Knex;

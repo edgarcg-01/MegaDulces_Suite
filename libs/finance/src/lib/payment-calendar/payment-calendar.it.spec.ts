@@ -24,6 +24,7 @@ import { leerValidacionDelDia } from './validacion-pago.sql';
 import { sqlVentanaProntoPago } from '@megadulces/contracts/finance/pronto-pago-ventana';
 import type { PaymentCalendarItemDiscountBody } from '@megadulces/contracts';
 import { faltaOrigenMismoBanco } from '@megadulces/contracts';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 // ⛔ `finance` no puede depender de `commercial` (reglas de módulos): el paso «aceptar la entrega»
 // lo prueba `purchase-deliveries.it.spec.ts` en `libs/commercial`. Aquí las obligaciones nacen del
 // backfill de la mig TP.15, que es el MISMO INSERT que hace `toCalendar()` al aceptar.
@@ -74,10 +75,8 @@ async function migUp(rel: string, trx: Knex.Transaction): Promise<void> {
   await m.up(trx);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[TP.16.6] NO MEDIDO: sin TP_IT_DB la prueba de integración no corre.');
-else if (!local) console.log('[TP.16.6] NO MEDIDO: TP_IT_DB no es una base local; me niego a escribir ahí.');
+const suite = baseRealDisponible('la prueba de integración no corre', '[TP.16.6]').medir ? describe : describe.skip;
+
 
 suite('[TP.16.6] Calendario de Pagos contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

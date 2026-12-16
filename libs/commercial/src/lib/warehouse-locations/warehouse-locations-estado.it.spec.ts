@@ -22,14 +22,13 @@
  */
 import knexFactory, { type Knex } from 'knex';
 import { WarehouseLocationsEstadoService } from './warehouse-locations-estado.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[UB.VN.3] NO MEDIDO: sin TP_IT_DB el ciclo de la ubicación no se ejerce contra base real.');
+const suite = baseRealDisponible('el ciclo de la ubicación no se ejerce contra base real', '[UB.VN.3]').medir ? describe : describe.skip;
 
 /** El servicio real, con la existencia controlada por la prueba (el resto es Postgres de verdad). */
 class ServicioDePrueba extends WarehouseLocationsEstadoService {

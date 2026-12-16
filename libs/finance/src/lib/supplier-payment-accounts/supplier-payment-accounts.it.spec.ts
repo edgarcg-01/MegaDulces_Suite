@@ -14,6 +14,7 @@ import { createRequire } from 'node:module';
 import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { SupplierPaymentAccountsService, type CreateAccountChangeRequestDto } from './supplier-payment-accounts.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -26,10 +27,8 @@ async function migUp(rel: string, trx: Knex.Transaction): Promise<void> {
   await m.up(trx);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[PGP.90] NO MEDIDO: sin TP_IT_DB la prueba de integración no corre.');
-else if (!local) console.log('[PGP.90] NO MEDIDO: TP_IT_DB no es una base local; me niego a escribir ahí.');
+const suite = baseRealDisponible('la prueba de integración no corre', '[PGP.90]').medir ? describe : describe.skip;
+
 
 suite('[PGP.90] referencia fija de la cuenta de pago contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

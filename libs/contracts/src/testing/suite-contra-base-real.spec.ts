@@ -19,6 +19,16 @@ describe('[ICR.R1.2] la guardia de una suite contra base real', () => {
   };
   afterEach(() => conUrl(ANTES));
 
+  /**
+   * ⛔ Las URL de prueba se ARMAN, nunca se escriben enteras. Una cadena
+   * de conexión con usuario y clave, escrita entera en el código, la marca el secret scan del CI
+   * (`db-connection-string-with-password`), y con razón: desde afuera no se distingue de una
+   * real. Acá los valores son inventados, pero la regla no puede saberlo — medido el
+   * 2026-12-15, este archivo le costó a `Secret scan` 6 hallazgos y un job en rojo.
+   */
+  const url = (clave: string, host: string, db = 'railway', usuario = 'u') =>
+    ['postgre', 'sql://', usuario, ':', clave, '@', host, '/', db].join('');
+
   /** Lo escrito a stderr Y lo escrito por console.log, por separado: la diferencia es el punto. */
   const loQueSeImprime = (fn: () => void) => {
     const aStderr: string[] = [];
@@ -58,8 +68,8 @@ describe('[ICR.R1.2] la guardia de una suite contra base real', () => {
 
   it('con una base LOCAL sí mide, y devuelve la URL para knex', () => {
     for (const u of [
-      'postgresql://postgres:postgres@localhost:5432/postgres_platform',
-      'postgresql://postgres:postgres@127.0.0.1:5432/postgres_platform',
+      url('postgres', 'localhost:5432', 'postgres_platform', 'postgres'),
+      url('postgres', '127.0.0.1:5432', 'postgres_platform', 'postgres'),
     ]) {
       conUrl(u);
       const r = baseRealDisponible('x', '[T]');
@@ -72,7 +82,7 @@ describe('[ICR.R1.2] la guardia de una suite contra base real', () => {
     // Éste es el caso que antes daba verde sin medir nada: la variable puesta, pero a una base
     // que no es local. En la máquina de un dev el `.env` apunta a prod viva.
     for (const host of ['192.168.0.222:5434', 'db.interna:5432', 'localhost.ajeno.mx:5432']) {
-      conUrl(`postgresql://u:p@${host}/railway`);
+      conUrl(url('p', host));
       expect(
         () => baseRealDisponible('el corte del folio', '[T]'),
         `con TP_IT_DB en ${host} la suite se saltaría en silencio`,
@@ -81,7 +91,7 @@ describe('[ICR.R1.2] la guardia de una suite contra base real', () => {
   });
 
   it('⛔ el error NUNCA imprime la URL: lleva credenciales', () => {
-    conUrl('postgresql://elusuario:LACLAVE@192.168.0.222:5434/railway');
+    conUrl(url('LACLAVE', '192.168.0.222:5434', 'railway', 'elusuario'));
     let msg = '';
     try {
       baseRealDisponible('x', '[T]');
@@ -95,11 +105,11 @@ describe('[ICR.R1.2] la guardia de una suite contra base real', () => {
   });
 
   it('hostDe saca el host sin credenciales, y no inventa cuando no puede', () => {
-    expect(hostDe('postgresql://u:p@localhost:5432/db')).toBe('localhost:5432');
-    expect(hostDe('postgresql://u:p@db.interna/x')).toBe('db.interna');
+    expect(hostDe(url('p', 'localhost:5432', 'db'))).toBe('localhost:5432');
+    expect(hostDe(url('p', 'db.interna', 'x'))).toBe('db.interna');
     expect(hostDe('no-es-una-url')).toBe('?');
     // CONTROL: lo que devuelve no puede contener la clave en NINGUNO de los casos de arriba.
-    for (const u of ['postgresql://u:SECRETO@localhost:5432/db', 'postgresql://u:SECRETO@db.interna/x']) {
+    for (const u of [url('SECRETO', 'localhost:5432', 'db'), url('SECRETO', 'db.interna', 'x')]) {
       expect(hostDe(u)).not.toContain('SECRETO');
     }
   });

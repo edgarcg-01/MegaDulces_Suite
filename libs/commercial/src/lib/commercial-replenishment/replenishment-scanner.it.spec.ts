@@ -13,15 +13,14 @@
  */
 import knexFactory, { type Knex } from 'knex';
 import { ReplenishmentScannerService } from './replenishment-scanner.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
 const SUC = '96';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[CANON.7.4e] NO MEDIDO: sin TP_IT_DB la prueba de integración del scanner no corre.');
+const suite = baseRealDisponible('la prueba de integración del scanner no corre', '[CANON.7.4e]').medir ? describe : describe.skip;
 
 suite('[CANON.7.4e] el scanner de reorden lee la existencia del ODS, contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

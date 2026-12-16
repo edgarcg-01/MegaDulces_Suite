@@ -23,6 +23,7 @@ import { LEVANTAMIENTO_CARAS_REQUERIDAS, type CoberturaLevantamiento } from '@me
 import { RevisionService } from './revision.service';
 import { CONTEOS_LEVANTAMIENTO_SQL, EN_CURSO_SQL, NO_FISICO_REGEX } from './levantamiento.sql';
 import { nuevoApartado } from './levantamiento.rules';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -35,9 +36,9 @@ const OTRA: Quien = { userId: '00000000-0000-0000-0000-0000000e0e0e', username: 
 /** Sin apartados de las otras pruebas: el tope de 3 no le libera nada a media prueba. */
 const PEPE: Quien = { userId: '00000000-0000-0000-0000-0000000f0f0f', username: 'np7_it_pepe' };
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-const titulo = URL && local
+const base = baseRealDisponible("la prueba de integración del levantamiento no corre", "[NP.7.L.2]");
+const suite = base.medir ? describe : describe.skip;
+const titulo = base.medir
   ? '[NP.7.L.2] Levantamiento contra Postgres real (transacción revertida)'
   : '[NP.7.L.2] NO MEDIDO — sin TP_IT_DB local la prueba de integración del levantamiento no corre';
 

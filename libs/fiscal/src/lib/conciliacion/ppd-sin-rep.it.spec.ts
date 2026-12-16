@@ -16,6 +16,7 @@ import knexFactory, { type Knex } from 'knex';
 import type { FinanceFindingInput } from '@megadulces/contracts';
 import { ConciliacionService } from './conciliacion.service';
 import { RepPorReclamarService } from './rep-por-reclamar.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -25,10 +26,8 @@ const PROV = 'RPIT01';
 const RFC = 'RPI010101AA1';
 const MIGRACION = path.resolve(__dirname, '../../../../../database/migrations-newdb/20261214154134_pgp259_reclamos_de_rep.js');
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[CPAG.3] NO MEDIDO: sin TP_IT_DB la prueba del escaneo de Maat no corre.');
-else if (!local) console.log('[CPAG.3] NO MEDIDO: TP_IT_DB no es una base local; me niego a escribir ahí.');
+const suite = baseRealDisponible('la prueba del escaneo de Maat no corre', '[CPAG.3]').medir ? describe : describe.skip;
+
 
 const U = (n: number) => `C0A70000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const HOY = new Date('2030-06-10T18:00:00Z'); // 2030-06-10 en México

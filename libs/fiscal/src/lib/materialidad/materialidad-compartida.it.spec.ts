@@ -7,6 +7,7 @@
  */
 import knexFactory, { type Knex } from 'knex';
 import { MaterialidadAssignmentsService } from './materialidad-assignments.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -14,9 +15,7 @@ const T = '00000000-0000-0000-0000-00000000d01c';
 const RFC = 'PAP900115BNA';
 const UUID = 'CE15A2DD-0000-4000-8000-000000000086';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[RE.86] NO MEDIDO: sin TP_IT_DB la prueba de Materialidad con factura compartida no corre.');
+const suite = baseRealDisponible('la prueba de Materialidad con factura compartida no corre', '[RE.86]').medir ? describe : describe.skip;
 
 suite('[RE.86] Materialidad con una factura compartida (transacción revertida)', () => {
   let knex: Knex;

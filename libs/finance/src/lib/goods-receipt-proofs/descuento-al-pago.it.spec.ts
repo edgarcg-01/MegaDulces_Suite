@@ -12,6 +12,7 @@
  */
 import knexFactory, { type Knex } from 'knex';
 import { GoodsReceiptExpedienteService } from './goods-receipt-expediente.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -23,9 +24,7 @@ const UUID = 'CE15A2DD-0000-4000-8000-00000000A093';
 const LISTA = 50000;
 const NETO = 47530;
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[RE.93] NO MEDIDO: sin TP_IT_DB la prueba del descuento al pago en el expediente no corre.');
+const suite = baseRealDisponible('la prueba del descuento al pago en el expediente no corre', '[RE.93]').medir ? describe : describe.skip;
 
 suite('[RE.93] el descuento al pago en el expediente, contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

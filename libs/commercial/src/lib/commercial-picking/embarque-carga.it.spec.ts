@@ -16,6 +16,7 @@ import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { codigoDeBulto, type ParadaDePedido } from '@megadulces/contracts';
 import { EmbarqueCargaService } from './embarque-carga.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -39,9 +40,7 @@ async function migUp(rel: string, trx: Knex.Transaction): Promise<void> {
   await m.up(trx);
 }
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[GP.15] NO MEDIDO: sin TP_IT_DB la prueba de integración de la carga por escaneo no corre.');
+const suite = baseRealDisponible('la prueba de integración de la carga por escaneo no corre', '[GP.15]').medir ? describe : describe.skip;
 
 /** El código SQLSTATE de lo que falló dentro de un SAVEPOINT; `null` si NO falló. */
 async function falla(trx: Knex.Transaction, fn: (sp: Knex.Transaction) => Promise<unknown>): Promise<string | null> {

@@ -34,6 +34,7 @@ import { BultoContenidoService } from './bulto-contenido.service';
 import { KeplerPedidoChecadoAdapter } from './kepler-pedido-checado.adapter';
 import { KeplerPedidoEmbarcadoAdapter } from './kepler-pedido-embarcado.adapter';
 import { WarehouseCartsService } from '../warehouse-locations/warehouse-carts.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -56,9 +57,7 @@ const MIGS = [
   '20261214161838_gp12_4_checado_a_kepler.js', '20261214163941_gp12_5_embarcado_a_kepler.js',
 ];
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[GP] NO MEDIDO: sin TP_IT_DB la simulación por papeles no corre.');
+const suite = baseRealDisponible('la simulación por papeles no corre', '[GP]').medir ? describe : describe.skip;
 
 /** El status HTTP de una excepción de Nest; `null` si no falló. */
 async function status(p: Promise<unknown>): Promise<number | null> {

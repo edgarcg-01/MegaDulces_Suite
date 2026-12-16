@@ -18,6 +18,7 @@ import {
   EXISTENCIA_ODS_CON_APARTADO_SQL,
   existenciaYApartado,
 } from '../commercial-inventory/stock-state';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -26,9 +27,7 @@ const SUC = '97';
 const SKU = 'IT74B01';
 const SKU2 = 'IT74B02';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[CANON.7.4b] NO MEDIDO: sin TP_IT_DB la prueba de integración de los pedidos no corre.');
+const suite = baseRealDisponible('la prueba de integración de los pedidos no corre', '[CANON.7.4b]').medir ? describe : describe.skip;
 
 /** El código HTTP de la excepción de Nest (o el código SQL) de lo que falló dentro de un SAVEPOINT; 200 si NO falló. */
 async function status(trx: Knex.Transaction, fn: (sp: Knex.Transaction) => Promise<unknown>): Promise<number | string> {

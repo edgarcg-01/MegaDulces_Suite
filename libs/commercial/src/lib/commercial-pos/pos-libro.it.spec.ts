@@ -14,15 +14,14 @@ import {
   PROTOCOLO_CAJA_VERSION, marcaDeAgua, textoParaHuella, type EventoCaja, type EventoSinHuella, type RespuestaLoteCaja,
 } from '@megadulces/contracts/pos/protocolo-caja';
 import { estadoDeCaja, huellaDe, ingerirLoteCaja, registrarDispositivo } from './pos-libro';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
 const M = '00000000-0000-0000-0000-00000000d01c';
 const SUC = '04';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[PDV.R0] NO MEDIDO: sin TP_IT_DB la prueba del libro de la caja no corre.');
+const suite = baseRealDisponible('la prueba del libro de la caja no corre', '[PDV.R0]').medir ? describe : describe.skip;
 
 /** El código de la excepción de Nest, o el de Postgres, de lo que falló dentro de un SAVEPOINT; 200 si no falló. */
 async function status(trx: Knex.Transaction, fn: (sp: Knex.Transaction) => Promise<unknown>): Promise<number | string> {

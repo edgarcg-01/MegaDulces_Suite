@@ -18,6 +18,7 @@ import { createRequire } from 'node:module';
 import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { WarehouseMapReviewService } from './warehouse-map-review.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -26,9 +27,7 @@ const MIGRACION = '../../../../../database/migrations-newdb/20261202080009_icr_z
 type Migracion = { up: (k: Knex) => Promise<void>; down: (k: Knex) => Promise<void> };
 const migracion = (): Migracion => createRequire(__filename)(resolvePath(__dirname, MIGRACION)) as Migracion;
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[ICR.Z0.2] NO MEDIDO: sin TP_IT_DB la revisión del mapa no se ejerce contra base real.');
+const suite = baseRealDisponible('la revisión del mapa no se ejerce contra base real', '[ICR.Z0.2]').medir ? describe : describe.skip;
 
 /** El servicio real, con la existencia controlada por la prueba (el resto es Postgres). */
 class ServicioDePrueba extends WarehouseMapReviewService {

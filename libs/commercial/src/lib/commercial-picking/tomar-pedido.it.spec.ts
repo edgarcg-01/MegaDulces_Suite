@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { PickingService } from './picking.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -19,9 +20,7 @@ const SUC = '97';
 const FOLIO = '0099001';
 const MIG_MOTIVO = '../../../../../database/migrations-newdb/20261209110108_gp_st2_motivo_del_renglon_surtido.js';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[GP.ST] NO MEDIDO: sin TP_IT_DB la prueba de integración de la lista del surtidor no corre.');
+const suite = baseRealDisponible('la prueba de integración de la lista del surtidor no corre', '[GP.ST]').medir ? describe : describe.skip;
 
 suite('[GP.ST] Lista del surtidor y tomar un pedido, contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

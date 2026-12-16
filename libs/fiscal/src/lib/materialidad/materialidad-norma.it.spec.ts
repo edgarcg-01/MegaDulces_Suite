@@ -9,15 +9,14 @@
  */
 import knexFactory, { type Knex } from 'knex';
 import { MaterialidadAssignmentsService } from './materialidad-assignments.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
 const T = '00000000-0000-0000-0000-00000000d01c';
 const RFC = 'NFM900115AB1';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[PGP.227] NO MEDIDO: sin TP_IT_DB la prueba de la norma en Materialidad no corre.');
+const suite = baseRealDisponible('la prueba de la norma en Materialidad no corre', '[PGP.227]').medir ? describe : describe.skip;
 
 suite('[PGP.227] la norma fiscal en la evidencia de materialidad (transacción revertida)', () => {
   let knex: Knex;

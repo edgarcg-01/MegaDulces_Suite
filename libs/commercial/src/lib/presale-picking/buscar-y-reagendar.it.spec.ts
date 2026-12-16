@@ -18,6 +18,7 @@ import knexFactory, { type Knex } from 'knex';
 import { CommercialOrdersService } from '../commercial-orders/commercial-orders.service';
 import { PresaleControlService } from '../presale-control/presale-control.service';
 import { PresalePickingService } from './presale-picking.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -27,9 +28,7 @@ const HOY_MAS = (d: number): string => {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(f);
 };
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[MCP.28-29] NO MEDIDO: sin TP_IT_DB la prueba de integración del buscador y del cambio de fecha no corre.');
+const suite = baseRealDisponible('la prueba de integración del buscador y del cambio de fecha no corre', '[MCP.28-29]').medir ? describe : describe.skip;
 
 /** El código HTTP de la excepción de Nest (o el código SQL) de lo que falló; 200 si NO falló. */
 async function status(fn: () => Promise<unknown>): Promise<number | string> {

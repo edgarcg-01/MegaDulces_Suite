@@ -16,6 +16,7 @@ import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import type { AnticipoSolicitudBody } from '@megadulces/contracts';
 import { SupplierPaymentObligationsService } from './supplier-payment-obligations.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -31,9 +32,7 @@ const MIGS = [
 const COT = { key: `commercial/${M}/anticipos/it127.pdf`, kind: 'pdf' as const };
 const CLABE = '012180001234567899', OTRA = '072180009999999993';   // sintéticas, dígito de control bien
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[PGP.119] NO MEDIDO: sin TP_IT_DB la prueba de integración del anticipo no corre.');
+const suite = baseRealDisponible('la prueba de integración del anticipo no corre', '[PGP.119]').medir ? describe : describe.skip;
 
 suite('[PGP.119] pedir un anticipo contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

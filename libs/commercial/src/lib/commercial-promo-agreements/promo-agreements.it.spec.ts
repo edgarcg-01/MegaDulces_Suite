@@ -23,6 +23,7 @@ import knexFactory, { type Knex } from 'knex';
 import { HttpException } from '@nestjs/common';
 import { todayMx } from '@megadulces/platform-core';
 import { PromoAgreementsService, type CrearAcuerdoDto, type ArchivoSubidoMkt } from './promo-agreements.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -35,9 +36,9 @@ const MIGS = [
 ];
 const TABLAS = ['promo_agreement_files', 'promo_agreement_codes', 'promo_agreement_channels', 'promo_agreements'];
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-const titulo = URL && local
+const base = baseRealDisponible("la prueba de integración del ciclo no corre", "[MKT.37/38]");
+const suite = base.medir ? describe : describe.skip;
+const titulo = base.medir
   ? '[MKT.37/38] Ciclo de la promoción contra Postgres real (transacción revertida)'
   : '[MKT.37/38] NO MEDIDO — sin TP_IT_DB local la prueba de integración del ciclo no corre';
 

@@ -18,6 +18,7 @@ import { resolve as resolvePath } from 'node:path';
 import knexFactory, { type Knex } from 'knex';
 import { ContpaqiArmadoService, FirmaRechazada } from './contpaqi-armado.service';
 import { leerCuentasGasto } from '../payment-calendar/cuenta-gasto.sql';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -29,9 +30,7 @@ const BAJA = '5299911103';
 const BANCO = '1029911101';
 const MIG = '../../../../../database/migrations-newdb/20261110102907_pgp111c_cuenta_gasto_por_proveedor.js';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[PGP.111c] NO MEDIDO: sin TP_IT_DB la prueba de integración no corre.');
+const suite = baseRealDisponible('la prueba de integración no corre', '[PGP.111c]').medir ? describe : describe.skip;
 
 suite('[PGP.111c] firmar la cuenta de gasto de un proveedor (Postgres real, transacción revertida)', () => {
   let knex: Knex;

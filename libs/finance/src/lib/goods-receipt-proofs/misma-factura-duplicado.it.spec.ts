@@ -9,6 +9,7 @@
 import knexFactory, { type Knex } from 'knex';
 import type { MismaFacturaDuplicado } from '@megadulces/contracts';
 import { GoodsReceiptProofsService } from './goods-receipt-proofs.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -17,9 +18,7 @@ const RFC_SAT = 'TZW141008RS4';
 const RFC_KEPLER_MALO = 'TZW14108RS4';
 const UUID = '7C0FA3CC-0000-4000-8000-000000001979';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[RE.88] NO MEDIDO: sin TP_IT_DB la prueba de la misma factura no corre.');
+const suite = baseRealDisponible('la prueba de la misma factura no corre', '[RE.88]').medir ? describe : describe.skip;
 
 type Metodo = (...a: unknown[]) => Promise<unknown>;
 

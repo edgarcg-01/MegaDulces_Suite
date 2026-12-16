@@ -13,6 +13,7 @@
 import knexFactory, { type Knex } from 'knex';
 import { GoodsReceiptProofsService } from './goods-receipt-proofs.service';
 import { GoodsReceiptExpedienteService } from './goods-receipt-expediente.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -23,9 +24,7 @@ const UUID_S01 = '0C227AAA-0000-4000-8000-000000000001';
 const UUID_G01 = '0C227AAA-0000-4000-8000-000000000002';
 const UUID_G01B = '0C227AAA-0000-4000-8000-000000000004';
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[PGP.227] NO MEDIDO: sin TP_IT_DB la prueba de la norma fiscal en Compras no corre.');
+const suite = baseRealDisponible('la prueba de la norma fiscal en Compras no corre', '[PGP.227]').medir ? describe : describe.skip;
 
 suite('[PGP.227] la norma fiscal del CFDI en Compras, contra Postgres real (transacción revertida)', () => {
   let knex: Knex;

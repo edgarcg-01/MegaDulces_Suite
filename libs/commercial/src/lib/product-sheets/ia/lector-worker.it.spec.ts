@@ -21,6 +21,7 @@ import type { latirCron } from '@megadulces/platform-core';
 import { LectorFotosWorker, RepoLectorFotos } from './lector-worker.service';
 import type { ConfigLector } from './lector.config';
 import { NOMBRES_CAMPOS, type CamposLeidos, type LecturaFotoV1, type LecturaGuardada, type ResultadoLectura } from './lectura-foto.contract';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -28,9 +29,9 @@ const M = '00000000-0000-0000-0000-00000000d01c';
 const MIG = '../../../../../../database/migrations-newdb/20261102224652_np7_product_sheets.js';
 const CARAS = ['frente', 'reverso', 'lateral_izq', 'lateral_der', 'base'];
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-const titulo = URL && local
+const base = baseRealDisponible("la prueba de integración del worker del lector no corre", "[NP.7.L.11d]");
+const suite = base.medir ? describe : describe.skip;
+const titulo = base.medir
   ? '[NP.7.L.11d] Worker del lector contra Postgres real (transacción revertida)'
   : '[NP.7.L.11d] NO MEDIDO — sin TP_IT_DB local la prueba de integración del worker del lector no corre';
 

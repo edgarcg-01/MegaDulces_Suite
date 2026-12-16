@@ -12,6 +12,7 @@ import knexFactory, { type Knex } from 'knex';
 import { runWithTenant } from '@megadulces/platform-core';
 import { SegundaLecturaFacturasService } from './segunda-lectura.service';
 import { leerConfigSegundaLectura } from './segunda-lectura';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -19,9 +20,7 @@ const T = '00000000-0000-0000-0000-00000000d01c';
 const KEPLER = 100000.5;
 const PRIMERA = 839700.25;
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[RE.95] NO MEDIDO: sin TP_IT_DB la prueba de la segunda lectura contra Postgres no corre.');
+const suite = baseRealDisponible('la prueba de la segunda lectura contra Postgres no corre', '[RE.95]').medir ? describe : describe.skip;
 
 /** La respuesta del modelo con la forma de structured outputs; `total` impreso. */
 const respuesta = (total: string) => ({

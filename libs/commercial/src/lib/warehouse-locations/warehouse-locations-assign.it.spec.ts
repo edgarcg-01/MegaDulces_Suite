@@ -22,6 +22,7 @@ import type { BulkAssignmentInputRow } from '@megadulces/contracts';
 import { WarehouseLocationsAssignService } from './warehouse-locations-assign.service';
 import { WarehouseLocationsBulkService } from './warehouse-locations-bulk.service';
 import { BinLocationService } from '../commercial-inventory/bin-location.service';
+import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -42,9 +43,7 @@ async function migUp(rel: string, trx: Knex.Transaction): Promise<void> {
 }
 const existe = async (trx: Knex.Transaction, obj: string) => !!(await trx.raw(`SELECT to_regclass(?) AS r`, [obj])).rows[0].r;
 
-const local = /@(localhost|127\.0\.0\.1):\d+\//.test(URL);
-const suite = URL && local ? describe : describe.skip;
-if (!URL) console.log('[UB.3] NO MEDIDO: sin TP_IT_DB la prueba de integración de la asignación no corre.');
+const suite = baseRealDisponible('la prueba de integración de la asignación no corre', '[UB.3]').medir ? describe : describe.skip;
 
 suite('[UB.3] Asignación por producto y presentación, contra Postgres real (transacción revertida)', () => {
   let knex: Knex;
