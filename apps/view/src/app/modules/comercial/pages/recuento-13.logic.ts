@@ -1,4 +1,4 @@
-import type { Parada13, TareaCiega13, TipoTarea13, VistoDelBarrido } from '../components/trece-mas-trece.api';
+import type { HacerRecuento13, Parada13, Siguiente13, TareaCiega13, TipoTarea13, VistoDelBarrido } from '../components/trece-mas-trece.api';
 import { nombreDeUnidad } from './conteo-niveles';
 
 /**
@@ -195,8 +195,73 @@ export function tareaRetirada(e: unknown): string | null {
 export function textoDeError(e: unknown): string {
   const x = e as { status?: number; error?: { message?: string | string[] } } | null;
   if (!x || x.status === 0) return 'Sin conexión. Lo que escribiste sigue aquí: vuelve a intentar.';
+  // `[ICR.R4c]` Un 5xx trae el texto del servidor en inglés («Internal server error»): a la persona se le dice el nuestro.
+  if (x.status && x.status >= 500) return 'El servidor falló. Lo que escribiste sigue aquí: vuelve a intentar.';
   const m = x.error?.message;
   if (Array.isArray(m)) return m.join(' ');
   if (typeof m === 'string' && m.trim()) return m;
-  return x.status && x.status >= 500 ? 'El servidor falló. Lo que escribiste sigue aquí: vuelve a intentar.' : 'No se pudo.';
+  return 'No se pudo.';
+}
+
+/**
+ * ⭐ `[ICR.R4c]` (D39) **¿La respuesta se guarda y se reintenta sola?** Sí cuando el envío no tuvo una respuesta que
+ * decida: sin red, se agotó el tiempo, mucho tráfico o el servidor falló. Reintentarla es seguro: desde `[ICR.R4a]` el
+ * mismo número reenviado por quien lo hizo contesta «ya quedó». Un rechazo con motivo (4xx) no se reintenta: lo
+ * escrito se queda y la persona lee por qué.
+ */
+export function seGuardaYSeReintenta(e: unknown): boolean {
+  const s = (e as { status?: unknown } | null)?.status;
+  if (typeof s !== 'number') return true;
+  return s === 0 || s === 408 || s === 429 || s >= 500;
+}
+
+/**
+ * ⭐ `[ICR.R4c]` (D39) La respuesta de la tarea que la persona trae en la mano, guardada en ESTE teléfono hasta que el
+ * servidor la reciba. Sólo una por persona y folio: sin red no se puede tomar otra tarea (las reparte el servidor).
+ */
+export interface RespuestaGuardada {
+  folio_id: string;
+  tarea_id: string;
+  dto: HacerRecuento13;
+  /** La tarea tal como se veía, para volver a mostrarla al abrir la pantalla sin red. */
+  sig: Siguiente13;
+  guardada_en: string;
+}
+
+/** `[ICR.R4c]` La llave lleva a la persona (otra persona en el mismo teléfono no la ve ni la envía, como D37) y el folio. */
+export const PREFIJO_RESPUESTA_GUARDADA = 'ic-recontar:';
+export function llaveDeRespuesta(uid: string, folioId: string): string {
+  return `${PREFIJO_RESPUESTA_GUARDADA}${uid}:${folioId}`;
+}
+
+function almacen(): Storage | null {
+  try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; }
+}
+
+/** Devuelve `false` si no se pudo guardar (sin almacenamiento, lleno, modo privado): la pantalla no promete lo que no hizo. */
+export function guardarRespuesta(uid: string, r: RespuestaGuardada): boolean {
+  try { almacen()?.setItem(llaveDeRespuesta(uid, r.folio_id), JSON.stringify(r)); return !!almacen(); } catch { return false; }
+}
+
+export function leerRespuesta(uid: string, folioId: string): RespuestaGuardada | null {
+  try {
+    const t = almacen()?.getItem(llaveDeRespuesta(uid, folioId));
+    if (!t) return null;
+    const r = JSON.parse(t) as RespuestaGuardada;
+    return r && r.tarea_id && r.dto && r.folio_id === folioId ? r : null;
+  } catch { return null; }
+}
+
+export function borrarRespuesta(uid: string, folioId: string): void {
+  try { almacen()?.removeItem(llaveDeRespuesta(uid, folioId)); } catch { /* nada que borrar */ }
+}
+
+/** `[ICR.R4c]` Lo que se guardó, en palabras («12 pza», «No hay», «2 productos anotados»). */
+export function textoDeLaGuardada(r: RespuestaGuardada): string {
+  const d = r.dto;
+  if (d.none_found) return 'No hay';
+  if (d.vistos) return d.vistos.length ? `${d.vistos.length} ${d.vistos.length === 1 ? 'producto anotado' : 'productos anotados'}` : 'No vi nada';
+  const n = d.cantidad ?? d.encontrado;
+  if (n === undefined) return 'tu respuesta';
+  return cantidadEnPalabras(n, d.unidad ?? r.sig.tarea?.producto?.unidad ?? null);
 }

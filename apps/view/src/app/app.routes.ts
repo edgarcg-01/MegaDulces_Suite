@@ -2030,6 +2030,8 @@ export const routes: Routes = [
          */
         path: 'inventory/recuento',
         loadComponent: () => import('./modules/comercial/pages/comercial-inventory-recuento.component').then(m => m.ComercialInventoryRecuentoComponent),
+        // `[ICR.R4c]` (D39) Salir con una respuesta sin enviar (o con algo escrito) se confirma, con el texto de la pantalla.
+        canDeactivate: [unsavedChangesGuard],
       },
       {
         /**

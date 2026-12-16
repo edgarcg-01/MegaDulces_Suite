@@ -1,8 +1,10 @@
+import { signal, type Provider } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting, type TestRequest } from '@angular/common/http/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { ComercialInventoryRecuentoComponent } from './comercial-inventory-recuento.component';
+import { AuthService } from '../../../core/services/auth.service';
 import type { FolioDondeRecuento, Siguiente13, TareaCiega13 } from '../components/trece-mas-trece.api';
 
 /**
@@ -25,7 +27,7 @@ const sig = (t: TareaCiega13 | null, motivo: string | null = null): Siguiente13 
 
 describe('[ICR.13+13.O6.C3] ComercialInventoryRecuentoComponent', () => {
   let http: HttpTestingController;
-  const montar = async (o: { query?: Record<string, string> } = {}) => {
+  const montar = async (o: { query?: Record<string, string>; providers?: Provider[] } = {}) => {
     await TestBed.configureTestingModule({
       imports: [ComercialInventoryRecuentoComponent],
       providers: [
@@ -33,6 +35,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryRecuentoComponent', () => {
         provideHttpClientTesting(),
         provideRouter([]),
         { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({}), queryParamMap: convertToParamMap(o.query ?? {}) } } },
+        ...(o.providers ?? []),
       ],
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);
@@ -150,8 +153,11 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryRecuentoComponent', () => {
     expect((f.nativeElement.querySelector('input.rc-num') as HTMLInputElement).value).toBe('');
   });
 
+  // `[ICR.R4c]` (D39, cambio autorizado por Edgar el 2026-12-16): sin red, la respuesta ya no se queda en el campo
+  // esperando otro toque — queda guardada en el teléfono, se dice y se envía sola al volver la señal.
   it('⛔ sin red, lo escrito se queda y se dice', async () => {
-    const f = await montar();
+    localStorage.removeItem(`ic-recontar:u1:${F1}`);
+    const f = await montar({ providers: [{ provide: AuthService, useValue: { user: signal({ sub: 'u1' }) } }] });
     mios([folio(F1, 'INV-1')]);
     siguiente(F1, sig(tarea()));
     f.detectChanges();
@@ -159,8 +165,10 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryRecuentoComponent', () => {
     boton(f, 'Listo')!.click();
     http.expectOne((r) => r.url.endsWith('/t1/hacer')).error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
     f.detectChanges();
-    expect(texto(f)).toContain('Sin conexión. Lo que escribiste sigue aquí');
-    expect((f.nativeElement.querySelector('input.rc-num') as HTMLInputElement).value).toBe('7');
+    expect(texto(f)).toContain('quedó guardada en este teléfono y se envía sola cuando vuelva');
+    expect(JSON.parse(localStorage.getItem(`ic-recontar:u1:${F1}`) ?? 'null')?.dto).toEqual({ cantidad: 7 });
+    localStorage.removeItem(`ic-recontar:u1:${F1}`);
+    f.destroy();
   });
 
   it('⛔ `[ICR.13+13.O4]` si el motor canceló la tarea que tengo en pantalla, se retira sola, se dice y llega la siguiente sin otro toque', async () => {

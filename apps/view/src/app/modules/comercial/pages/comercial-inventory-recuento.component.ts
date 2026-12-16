@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewChild, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, ViewChild, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -8,11 +8,14 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { ComercialService, type BuscadorProducto } from '../comercial.service';
 import { TreceMasTreceApi, type FolioDondeRecuento, type HacerRecuento13, type Siguiente13, type TareaCiega13 } from '../components/trece-mas-trece.api';
 import { CantidadContadaComponent } from '../components/cantidad-contada.component';
+import { AuthService } from '../../../core/services/auth.service';
+import type { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.guard';
 import { esCeroTecleado, unidadParaEnviar } from '../components/cantidad-contada.logic';
 import {
   agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, paradas, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
   unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
-  type VistoEnPantalla,
+  borrarRespuesta, guardarRespuesta, leerRespuesta, seGuardaYSeReintenta, textoDeLaGuardada,
+  type RespuestaGuardada, type VistoEnPantalla,
 } from './recuento-13.logic';
 
 /**
@@ -99,6 +102,17 @@ import {
             @if (aviso(t); as a) { <p class="rc-aviso rc-aviso--atencion" role="note">{{ a }}</p> }
           </section>
 
+          @if (guardada(); as g) {
+            <!-- [ICR.R4c] (D39) Sin respuesta del servidor: la respuesta quedó guardada y se envía sola al volver la señal. -->
+            <p class="rc-aviso rc-aviso--atencion rc-guardada" role="status">
+              <i class="pi pi-cloud-upload" aria-hidden="true"></i>
+              @if (guardadaEnTelefono()) {
+                Sin señal: tu respuesta ({{ textoGuardada(g) }}) quedó guardada en este teléfono y se envía sola cuando vuelva.
+              } @else {
+                Sin señal: tu respuesta ({{ textoGuardada(g) }}) se envía sola cuando vuelva. No cierres esta pantalla.
+              }
+            </p>
+          } @else {
           @if (t.pide !== 'vistos') {
             <!-- [ICR.R2a] La cantidad contada: la misma pieza que Contar, con la unidad en botones y su equivalente. -->
             <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDe(t, unidad())" [unidades]="unidades()" claseDelCampo="rc-num"
@@ -157,9 +171,17 @@ import {
               </ul>
             }
           }
+          }
 
           @if (error() || errorCantidad(); as e) { <p id="rc-error" class="rc-error" role="alert">{{ e }}</p> }
 
+          @if (guardada()) {
+            <div class="rc-barra">
+              <button pButton type="button" class="rc-listo" [disabled]="enviando()" [loading]="enviando()" (click)="enviarGuardadaAhora()">
+                <span class="p-button-label">Enviar ahora</span>
+              </button>
+            </div>
+          } @else {
           <div class="rc-barra">
             <button pButton type="button" class="rc-listo" [disabled]="enviando()" [loading]="enviando()" (click)="listo()">
               <span class="p-button-label">{{ textoDelBoton(t) }}</span>
@@ -176,6 +198,7 @@ import {
               </button>
             }
           </div>
+          }
         } @else {
           <div class="rc-vacio" role="status">
             @if (pidiendo()) {
@@ -264,8 +287,9 @@ import {
     .rc-confirmar button { min-height: 2.75rem; }
   `],
 })
-export class ComercialInventoryRecuentoComponent {
+export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   private readonly api = inject(TreceMasTreceApi);
+  private readonly auth = inject(AuthService);
   private readonly comercial = inject(ComercialService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -319,6 +343,17 @@ export class ComercialInventoryRecuentoComponent {
   readonly unidadElegida = computed(() => unidadNativa(this.elegido()));
   readonly preguntaVisto = computed(() => preguntaDelVisto(this.nivelCodigo(), this.unidadElegida()));
 
+  /**
+   * ⭐ `[ICR.R4c]` (D39) La respuesta de la tarea en la mano que el servidor todavía no recibió (sin red, tiempo agotado o
+   * el servidor falló). Mientras exista no se pide otra tarea: se reintenta sola al volver la señal y cada 15 s.
+   */
+  readonly guardada = signal<RespuestaGuardada | null>(null);
+  /** `false` = no se pudo guardar en el teléfono (sin almacenamiento o sin sesión): vive sólo en esta pantalla. */
+  readonly guardadaEnTelefono = signal(false);
+  readonly textoGuardada = textoDeLaGuardada;
+  private reintento: ReturnType<typeof setInterval> | null = null;
+  private readonly soltarReintentoAlSalir = this.destroyRef.onDestroy(() => this.pararReintento());
+
   readonly rotulo = rotuloDeTarea;
   /** `[ICR.13+13.E12]` A dónde ir, ya en palabras del cartel («TE04 · nivel 8»). */
   readonly lugares = paradas;
@@ -355,7 +390,50 @@ export class ComercialInventoryRecuentoComponent {
 
   elegir(id: string): void {
     this.folioId.set(id);
+    // `[ICR.R4c]` (D39) Si quedó una respuesta sin enviar de este folio (se cerró la app sin señal), se muestra su tarea
+    // y se envía antes de pedir otra: si ya había entrado, el servidor contesta «ya quedó» (`[ICR.R4a]`).
+    const uid = this.uid();
+    const r = uid ? leerRespuesta(uid, id) : null;
+    if (r) {
+      this.sig.set(r.sig);
+      this.guardada.set(r);
+      this.guardadaEnTelefono.set(true);
+      this.programarReintento();
+      this.enviarGuardadaAhora();
+      return;
+    }
     this.pedir();
+  }
+
+  /** `[ICR.R4c]` «Enviar ahora»: manda la respuesta guardada tal cual (mismo número, misma tarea). */
+  enviarGuardadaAhora(): void {
+    const r = this.guardada();
+    if (!r || this.enviando()) return;
+    this.enviar(r.folio_id, r.tarea_id, r.dto);
+  }
+
+  /** `[ICR.R4c]` Volvió la señal: lo guardado sale sin que nadie toque nada. */
+  @HostListener('window:online')
+  alVolverLaSenal(): void {
+    this.enviarGuardadaAhora();
+  }
+
+  /** `[ICR.R4c]` Salir con algo sin enviar se confirma (`unsavedChangesGuard`); cerrar la pestaña, con el aviso del navegador. */
+  hasUnsavedChanges(): boolean {
+    return !!this.guardada() || this.hayTrabajo();
+  }
+
+  /** `[ICR.R4c]` Lo que pregunta el guard al salir: dice qué pasa con lo que no se envió, sin prometer de más. */
+  mensajeDeSalida(): string {
+    if (this.guardada() && this.guardadaEnTelefono()) {
+      return 'Tu respuesta todavía no llega: está guardada en este teléfono y se envía cuando vuelvas a Recontar con señal. ¿Salir?';
+    }
+    return 'Lo que escribiste en esta tarea no se ha enviado y se pierde al salir. ¿Salir?';
+  }
+
+  @HostListener('window:beforeunload', ['$event'])
+  alCerrar(e: BeforeUnloadEvent): void {
+    if (this.hasUnsavedChanges()) e.preventDefault();
   }
 
   pedir(): void {
@@ -448,6 +526,7 @@ export class ComercialInventoryRecuentoComponent {
       .subscribe({
         next: (h) => {
           this.enviando.set(false);
+          this.olvidarGuardada();
           this.retirada.set(null);
           this.hecho.set(rotuloDeTarea(h.hecho.tipo));
           this.motorNoMedido.set(h.motor === 'NO_MEDIDO');
@@ -455,7 +534,11 @@ export class ComercialInventoryRecuentoComponent {
         },
         error: (e) => {
           this.enviando.set(false);
-          if (this.retirar(e)) return;
+          // `[ICR.R4c]` Si el servidor decidió (la retiró o la rechazó con motivo), lo guardado ya no se reintenta.
+          if (this.retirar(e)) { this.olvidarGuardada(); return; }
+          // ⭐ `[ICR.R4c]` (D39) Sin una respuesta que decida: se guarda y se reintenta sola, sin perder lo escrito.
+          if (seGuardaYSeReintenta(e)) { this.guardar(id, tareaId, dto); return; }
+          this.olvidarGuardada();
           // Lo escrito se queda: el campo no se limpia ante un error.
           this.error.set(textoDeError(e));
         },
@@ -465,8 +548,7 @@ export class ComercialInventoryRecuentoComponent {
   soltar(t: TareaCiega13): void {
     const id = this.folioId();
     if (!id || this.enviando()) return;
-    const hayTrabajo = !!String(this.cantidad() ?? '').trim() || this.vistos().length > 0 || !!this.elegido() || !!String(this.cantidadVisto() ?? '').trim();
-    if (hayTrabajo && !this.confirmarSoltar()) {
+    if (this.hayTrabajo() && !this.confirmarSoltar()) {
       this.confirmarSoltar.set(true);
       return;
     }
@@ -581,6 +663,49 @@ export class ComercialInventoryRecuentoComponent {
     const t = s.tarea;
     if (t?.pide === 'vistos' && !this.nivelId()) this.nivelId.set(t.niveles[0]?.id ?? null);
     setTimeout(() => (t?.pide === 'vistos' ? this.buscador?.nativeElement.focus() : this.campo?.enfocar()));
+  }
+
+  /** `[EA.1.5]` Hay algo escrito en la tarea que todavía no se envió. */
+  private hayTrabajo(): boolean {
+    return !!String(this.cantidad() ?? '').trim() || this.vistos().length > 0 || !!this.elegido() || !!String(this.cantidadVisto() ?? '').trim();
+  }
+
+  private uid(): string | null {
+    return this.auth.user()?.sub ?? null;
+  }
+
+  /** `[ICR.R4c]` Guarda la respuesta (en el teléfono si se puede) y programa el reintento. */
+  private guardar(folioId: string, tareaId: string, dto: HacerRecuento13): void {
+    const sig = this.sig();
+    if (!sig) return;
+    const r: RespuestaGuardada = { folio_id: folioId, tarea_id: tareaId, dto, sig, guardada_en: new Date().toISOString() };
+    const uid = this.uid();
+    this.guardadaEnTelefono.set(!!uid && guardarRespuesta(uid, r));
+    this.guardada.set(r);
+    this.error.set(null);
+    this.programarReintento();
+  }
+
+  private olvidarGuardada(): void {
+    const r = this.guardada();
+    const uid = this.uid();
+    if (r && uid) borrarRespuesta(uid, r.folio_id);
+    this.guardada.set(null);
+    this.guardadaEnTelefono.set(false);
+    this.pararReintento();
+  }
+
+  private programarReintento(): void {
+    if (this.reintento) return;
+    this.reintento = setInterval(() => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      this.enviarGuardadaAhora();
+    }, 15_000);
+  }
+
+  private pararReintento(): void {
+    if (this.reintento) clearInterval(this.reintento);
+    this.reintento = null;
   }
 
   private limpiar(): void {

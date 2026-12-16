@@ -88,6 +88,9 @@ export const PREFIJOS_TRABAJO_SIN_ENVIAR: readonly string[] = [
   // `[ICR.R4a]` Lo que la persona lleva anotado en un folio de inventario y todavía no envió (`ic-anotado:<usuario>:<folio>`).
   // Un token vencido a media vuelta lo borraba; la llave lleva al usuario, así que otra persona no lo ve.
   'ic-anotado:',
+  // `[ICR.R4c]` La respuesta de Recontar que el servidor todavía no recibió (`ic-recontar:<usuario>:<folio>`). Se envía
+  // al volver a Recontar con señal; un token vencido no la borra.
+  'ic-recontar:',
 ];
 
 export interface RastroLimpiado {

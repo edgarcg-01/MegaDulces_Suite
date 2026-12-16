@@ -19,9 +19,14 @@ import { CanDeactivateFn } from '@angular/router';
  */
 export interface HasUnsavedChanges {
   hasUnsavedChanges(): boolean;
+  /**
+   * `[ICR.R4c]` Opcional: lo que la pantalla pregunta al salir, cuando «descartarlos» no es lo que pasa (p. ej. una
+   * respuesta guardada en el teléfono que se envía después). Sin él, la pregunta de siempre.
+   */
+  mensajeDeSalida?(): string;
 }
 
 export const unsavedChangesGuard: CanDeactivateFn<HasUnsavedChanges> = (component) => {
   if (!component?.hasUnsavedChanges?.()) return true;
-  return window.confirm('Tienes cambios sin guardar. ¿Descartarlos y salir de la pantalla?');
+  return window.confirm(component.mensajeDeSalida?.() || 'Tienes cambios sin guardar. ¿Descartarlos y salir de la pantalla?');
 };
