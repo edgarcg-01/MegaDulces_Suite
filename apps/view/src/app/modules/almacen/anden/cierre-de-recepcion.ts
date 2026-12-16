@@ -53,3 +53,13 @@ export function textoDelVale(r: RenglonDelCierre, hayVale: boolean): string {
   if (!hayVale) return 'Sin vale';
   return r.en_vale == null ? 'No viene en el vale' : `Vale: ${cantidadConUnidad(r.en_vale, r.unidad_vale)}`;
 }
+
+/** La misma regla del servidor para comparar SKU (sin espacios, en mayúsculas). */
+export const skuComparable = (v: string | null | undefined): string => String(v ?? '').trim().toUpperCase();
+
+/** Un renglón del vale que no se recibió llega sin nombre: se busca en los productos de la OC, y el SKU sólo si tampoco está. */
+export function nombreDelRenglon(r: { sku: string; nombre: string | null }, productos: readonly { sku: string; nombre: string | null }[]): string {
+  if (r.nombre) return r.nombre;
+  const p = productos.find((x) => skuComparable(x.sku) === skuComparable(r.sku));
+  return p?.nombre || r.sku;
+}

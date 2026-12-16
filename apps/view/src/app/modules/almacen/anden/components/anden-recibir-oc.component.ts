@@ -25,7 +25,7 @@ import {
   anotarMes, armarPedido, cajasARegistrar, cajasSinMes, formatoKilos, mesEnEtiqueta, nuevoEnCurso, quitarUltimaCaja,
   sumarCaja, textoCaja, textoRecibido, vaPorKilo, type ProductoEnCurso,
 } from '../recibir-oc';
-import { cantidadConUnidad, planDelCierre, textoDelCierre, textoDelVale } from '../cierre-de-recepcion';
+import { cantidadConUnidad, nombreDelRenglon, planDelCierre, textoDelCierre, textoDelVale } from '../cierre-de-recepcion';
 
 type Aviso =
   | { tipo: 'desconocido'; codigo: string }
@@ -361,7 +361,7 @@ const REFRESCO_MS = 30_000;
           <ul class="ro-prods" aria-label="Lo recibido contra el vale">
             @for (x of v.renglones; track x.sku) {
               <li class="ro-prod">
-                <span class="ro-prod-t">{{ x.nombre || x.sku }}</span>
+                <span class="ro-prod-t">{{ nombreEnElCierre(x) }}</span>
                 <span class="ro-prod-n">{{ cantidadConUnidad(x.recibido, x.unidad_base) }}</span>
                 <span class="ro-row-s">{{ textoDelVale(x, !!v.vale) }}</span>
                 @if (v.vale) {
@@ -617,6 +617,9 @@ export class AndenRecibirOcComponent {
     if (!v.vale) return v.diferencias;
     return v.renglones.some((r) => !r.cuadra) ? [] : v.diferencias;
   });
+  nombreEnElCierre(x: { sku: string; nombre: string | null }): string {
+    return nombreDelRenglon(x, this.detalle()?.productos ?? []);
+  }
   readonly hayRecibido = computed(() => (this.recibido()?.renglones ?? []).some((x) => x.estado !== 'anulada'));
 
   // ── anular ──

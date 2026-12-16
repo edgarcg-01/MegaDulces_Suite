@@ -1,5 +1,5 @@
 import type { CierreDeLaOcResponse, CierreHecho } from '@megadulces/contracts';
-import { cantidadConUnidad, planDelCierre, textoDelCierre, textoDelVale } from './cierre-de-recepcion';
+import { cantidadConUnidad, nombreDelRenglon, planDelCierre, textoDelCierre, textoDelVale } from './cierre-de-recepcion';
 
 const cierre = (c: Partial<CierreHecho>): CierreHecho => ({
   estado: 'a_mano', nota: null, cerrada_por: 'ana', cerrada_at: '2026-12-16T18:00:00.000Z', vale_folio: null, orden_folio: null, ...c,
@@ -55,5 +55,13 @@ describe('[PQ.112.6] La pantalla del cierre de la recepción', () => {
     expect(textoDelVale(r, true)).toBe('No viene en el vale');
     expect(textoDelVale(r, false)).toBe('Sin vale');
     expect(textoDelVale({ ...r, en_vale: 31, unidad_vale: 'PZA' }, true)).toBe('Vale: 31 piezas');
+  });
+
+  it('un renglón del vale sin nombre toma el de la OC, y el SKU sólo si tampoco está ahí', () => {
+    const productos = [{ sku: ' a1 ', nombre: 'CHICHARRON 190GR' }, { sku: 'B2', nombre: null }];
+    expect(nombreDelRenglon({ sku: 'A1', nombre: null }, productos)).toBe('CHICHARRON 190GR');
+    expect(nombreDelRenglon({ sku: 'A1', nombre: 'DEL SERVIDOR' }, productos)).toBe('DEL SERVIDOR');
+    expect(nombreDelRenglon({ sku: 'B2', nombre: null }, productos)).toBe('B2');
+    expect(nombreDelRenglon({ sku: 'Z9', nombre: null }, productos)).toBe('Z9');
   });
 });
