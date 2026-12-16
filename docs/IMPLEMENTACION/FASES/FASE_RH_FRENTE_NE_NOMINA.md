@@ -62,16 +62,42 @@ ESTADO:    ⬜
 | R4 | `[NE.4.4]` | El sueldo pactado en la Suite, una sola vez desde el Access, con vigencia y dueño RH | no |
 | R5 | `[NE.4.5]` | El recibo consolidado banco + efectivo, con sobre y acuse; 4 semanas en paralelo contra el Access | no |
 
-**Decisiones abiertas** (las de R1 y R2 no las necesitan):
+**Decisiones** (las de R1 y R2 no las necesitan):
 
-| | Decisión | Recomendación | De quién |
-|---|---|---|---|
-| D1 | Cómo entra a NomiPAQ | Primero un archivo que RH importa; escribir directo en su base, con interruptor, cuando 4 semanas cuadren | Edgar |
-| D2 | Qué semana manda | Alinear el cierre de asistencia a sábado–viernes | RH + Contabilidad |
-| D3 | Quién cierra la semana y firma la prenómina | RH, con el cierre de asistencia como firma | RH |
-| D4 | Cuánto efectivo se entrega | Pactado − neto real del banco (cambia lo que recibe parte de la gente) | Dirección |
-| D5 | Quien no checa (rutas, promotoría, oficina) | RH captura sus incidencias en la Suite | RH |
-| D6 | Quién resuelve la cola del puente | Una persona de RH/Nóminas, con la clave de gestionar | Edgar |
+| | Decisión | Recomendación | De quién | Estado |
+|---|---|---|---|---|
+| D1 | Cómo entra a NomiPAQ | Primero un archivo que RH importa; escribir directo en su base, con interruptor, cuando 4 semanas cuadren | Edgar | ✅ **Firmada por Edgar el 2026-12-16**, tal como se recomendó |
+| D2 | Qué semana manda | Alinear el cierre de asistencia a sábado–viernes | RH + Contabilidad | ⬜ abierta |
+| D3 | Quién cierra la semana y firma la prenómina | RH, con el cierre de asistencia como firma | RH | ⬜ abierta |
+| D4 | Cuánto efectivo se entrega | Pactado − neto real del banco (cambia lo que recibe parte de la gente) | Dirección | ✅ **Firmada por Edgar el 2026-12-16**, tal como se recomendó |
+| D5 | Quien no checa (rutas, promotoría, oficina) | RH captura sus incidencias en la Suite | RH | ⬜ abierta |
+| D6 | Quién resuelve la cola del puente | Una persona de RH/Nóminas, con la clave de gestionar | Edgar | ✅ **Firmada por Edgar el 2026-12-16: `tania_solorio`**. La clave se le reparte junto con la pantalla de la cola, no antes: sin pantalla, la clave no abre nada |
+
+**R2 medida contra cuatro semanas reales** (2026-12-16; prod, rol `edgar` de sólo lectura,
+`system_identifier` 7688376744939610156; el servicio `HrNominaPrenominaService.sombra` corrido tal
+cual, del 14-nov al 11-dic). En las cuatro, la cuenta cierra: todo lo que RH tecleó en NomiPAQ
+aparece como «coincide» o como «sólo NomiPAQ».
+
+| Semana (viernes) | Personas | Cuadran | Difieren | Sin puente | Sin reloj | Tecleado en NomiPAQ | Coincide | Sólo NomiPAQ (sin medir) | Sólo Suite |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 20-nov | 226 | 101 | 55 | 34 | 36 | 82 | 8 | 74 (59) | 61 |
+| 27-nov | 225 | 140 | 19 | 34 | 32 | 98 | 23 | 75 (57) | 14 |
+| 4-dic | 227 | 136 | 21 | 34 | 36 | 113 | 9 | 104 (81) | 12 |
+| 11-dic | 229 | 138 | 22 | 35 | 34 | 76 | 5 | 71 (51) | 16 |
+
+Lo que dice:
+
+- **Todavía no se puede mandar nada solo.** De lo que RH teclea, la Suite coincide en menos de una
+  de cada cinco incidencias.
+- **Tres cuartas partes del desacuerdo son HUECOS, no contradicciones.** Son días que la Suite no
+  midió: personas sin reloj o sin checada ese día. Los cierran dos cosas:
+  - la cola del puente (D6, `tania_solorio`): unas 34 personas por semana, 25 sin candidato y 8
+    ambiguas;
+  - las incidencias de quien no checa (D5): unas 34 personas por semana.
+- **La contradicción de verdad es casi toda la falta injustificada (`FINJ`).**
+- **«Cuadran» incluye a quien no tiene incidencias en ningún lado.** No es una coincidencia
+  ganada: es la ausencia de desacuerdo.
+- **El mapa de claves sigue entero propuesto:** 18 propuestos y 0 confirmados.
 
 ## 1. Qué problema resuelve
 
