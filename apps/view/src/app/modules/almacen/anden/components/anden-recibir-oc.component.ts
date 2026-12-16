@@ -3,6 +3,7 @@ import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { MessageService } from 'primeng/api';
 import { firstValueFrom } from 'rxjs';
+import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import {
   WAREHOUSE_DISPLAY_ORDER,
   TOPE_DE_ESCANEO,
@@ -478,10 +479,8 @@ export class AndenRecibirOcComponent {
   readonly errorOcs = signal<string | null>(null);
   readonly buscar = signal('');
   readonly ocsVisibles = computed(() => {
-    const q = this.buscar().trim().toLowerCase();
-    const todas = this.ocs()?.ocs ?? [];
-    if (!q) return todas;
-    return todas.filter((o: OcParaRecibir) => o.folio.toLowerCase().includes(q) || (o.proveedor_nombre ?? '').toLowerCase().includes(q));
+    // Filtra lo que trajo el servidor (con su tope declarado): un folio fuera de la lista se abre con Enter.
+    return filtrarPorBusqueda(this.ocs()?.ocs ?? [], this.buscar(), (o: OcParaRecibir) => [o.folio, o.proveedor_nombre]);
   });
 
   // ── la orden abierta ──
