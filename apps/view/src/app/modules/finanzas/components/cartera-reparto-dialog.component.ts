@@ -44,7 +44,7 @@ import { cambiarMonto, cuentaDelReparto, iniciarReparto, marcarFactura, repartoP
                 </label>
                 <p-inputnumber class="rp-monto" mode="currency" currency="MXN" locale="es-MX" [min]="0" [max]="l.f.balance"
                                [ngModel]="l.monto" (ngModelChange)="monto(l, $event)" [disabled]="l.monto === null"
-                               [ariaLabel]="'Monto a la factura ' + l.f.folio" />
+                               [inputStyle]="{ width: '100%', 'text-align': 'right' }" [ariaLabel]="'Monto a la factura ' + l.f.folio" />
               </li>
             }
           </ul>
@@ -72,7 +72,7 @@ import { cambiarMonto, cuentaDelReparto, iniciarReparto, marcarFactura, repartoP
     .rp-fac { display: flex; flex-direction: column; cursor: pointer; min-width: 0; }
     .rp-folio { font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); }
     .rp-meta { font-size: var(--fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
-    .rp-monto { width: 100%; }
+    .rp-monto { display: flex; width: 100%; min-width: 0; }
     .rp-error { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--bad-fg); }
     .rp-nota { margin: var(--sp-2) 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
     @media (max-width: 40rem) { .rp-fila { grid-template-columns: auto 1fr; } .rp-monto { grid-column: 1 / -1; } }
