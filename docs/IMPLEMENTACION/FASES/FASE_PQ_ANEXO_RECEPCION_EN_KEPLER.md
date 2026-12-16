@@ -1282,6 +1282,7 @@ la OC es un modo nuevo del Andén y el de hoy, contra el vale, no cambia.
 | **DR25** | Contra qué se recibe: la OC de Kepler de CEDIS, escogida del día o por su folio, con sus productos sin cantidades (recomendación), o el vale | ✅ Edgar, 2026-12-15: la OC |
 | **DR26** | Un producto que no viene en la OC: se registra y se marca «no venía en la orden» (recomendación, en sombra), o se aparta | ✅ Edgar, 2026-12-15: se registra y se marca |
 | **DR27** | La fecha del primer uso real y la del simulacro con Recepción de CEDIS | ✅ Edgar, 2026-12-15: las pone Edgar. Falta el dato: las dos fechas (se usan en C4) |
+| **DR28** | Varias personas reciben la misma OC a la vez: lo de cada una se suma; la pantalla muestra lo recibido renglón por renglón (quién, cuándo), «También recibe: …» y frena la caja ya etiquetada («esta caja ya se recibió»); cada quien anula lo suyo y lo de otra persona sólo quien supervisa la recepción (`COMMERCIAL_INVENTORY_SUPERVISAR`, la clave del mapa, sin el atajo de admin) | ✅ Edgar, 2026-12-16, como se recomendó. En código en C2 (`GET oc/:folio/received`, regla en `anular`); la pantalla, en C3. Lo que no cubre: contar dos veces la misma caja ANTES de etiquetarla (todas traen el mismo código); lo evita el proceso escanear → etiquetar → apartar |
 
 ## 10. Riesgos y bloqueos
 
