@@ -688,6 +688,15 @@ movimiento cambiaron.
   después del cual cada producto vuelve a contar desde su primera entrada. Dónde guarda Kepler la fecha del corte:
   **NO MEDIDO**. Costo del freno conservador del escritor («último movimiento en otro mes»): en la 01 habría dejado a
   mano entre el 37 % y el 50 % de los vales de octubre a diciembre.
+- **2026-12-16, quién reinicia.** Productos con entrada en diciembre cuyo movimiento anterior era de otro mes (justo el
+  caso que frena el escritor): en la 01, la 02, la 04, la 05, la 06, la 07 y la 08, **todos** conservan sus acumulados
+  desde el arranque de su kardex (la 01: 407 de 407, 73 con más de un mes sin moverse). En esas siete el periodo nunca
+  se ha cerrado desde que la sucursal arrancó en este Kepler (la 01 abrió el 27-jun con su carga de órdenes de entrada).
+  Sólo la 00 y la 03 reinician, producto por producto y en fechas distintas: no hay una fecha común (las ventanas de
+  cada producto no se cruzan), ni un documento de inventario o ajuste entre la entrada anterior y el arranque, ni la
+  existencia en cero la separa (450 de 622 arranques la tenían, pero también 866 entradas que no arrancaron), ni
+  `kdik.c17`, ni `kdconfig`, `kdpa` o `kdco`. Dónde guarda Kepler el periodo de la 00 y la 03: **NO MEDIDO** (no está en
+  el ODS).
 - ⇒ **El escritor de la orden de entrada (`[PQ.112.6]`) todavía no puede tocar `kdil`/`kdik`.** El costo se reproduce
   (142 de 142) y los acumulados en 126 de 142; el resto depende de la regla del reinicio. Con D37 firmada («donde no
   sepamos reproducir el costo, la entrada lo declara»), lo que falta es esa regla, no la del costo.
