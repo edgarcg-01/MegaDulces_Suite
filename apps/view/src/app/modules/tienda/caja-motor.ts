@@ -201,6 +201,16 @@ export function abreGavetaAlCobrar(pagos: readonly { forma: string }[]): boolean
   return pagos.some((p) => p.forma === 'Efectivo');
 }
 
+/**
+ * `[PDV.CLI]` Las teclas que la caja atiende con el ticket ya cobrado (F8, el retiro, se atiende antes y en ambos estados).
+ * F5 empieza el siguiente ticket con su cliente: antes se ignoraba sin avisar y obligaba a escanear primero un producto.
+ */
+export function teclaTrasCobrar(k: string): 'imprimir' | 'cliente' | null {
+  if (k === 'F9') return 'imprimir';
+  if (k === 'F5') return 'cliente';
+  return null;
+}
+
 // ── El turno de Kepler que arquea la caja ──
 
 /** Lo mínimo de un turno de Kepler que la caja necesita para elegirlo (es un subconjunto de `Turno` de arqueo.service). */

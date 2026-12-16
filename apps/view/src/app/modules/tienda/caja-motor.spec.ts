@@ -1,5 +1,5 @@
 // [PDV.31] Sin `import ... from 'vitest'`: la config usa `globals: true`.
-import { abreGavetaAlCobrar, elegirTurnoDeCaja, TurnoElegible, calibrarGaveta, edadTexto, bloqueoPorGaveta, ESC_POS_ESTADO, escPosAbrirGaveta, leerEstadoGaveta, errorEfectivo, esCorreccionInmediata, leerComando, leerImporte, LineaCaja, precioRenglon, totalesCaja } from './caja-motor';
+import { teclaTrasCobrar, abreGavetaAlCobrar, elegirTurnoDeCaja, TurnoElegible, calibrarGaveta, edadTexto, bloqueoPorGaveta, ESC_POS_ESTADO, escPosAbrirGaveta, leerEstadoGaveta, errorEfectivo, esCorreccionInmediata, leerComando, leerImporte, LineaCaja, precioRenglon, totalesCaja } from './caja-motor';
 
 // Los precios son los cobrados en Yurécuaro del 24 al 30 de octubre (prototipo validado con Edgar).
 const linea = (p: Partial<LineaCaja>): LineaCaja => ({
@@ -172,5 +172,15 @@ describe('[PDV.R0] elegirTurnoDeCaja — a qué turno de Kepler va el arqueo de 
   it('el día anterior se calcula bien en el cambio de mes y de año', () => {
     const fin = t({ business_date: '2026-12-31' });
     expect(elegirTurnoDeCaja([fin], '04', 'ANA', '2027-01-01', 2)).toEqual({ tipo: 'uno', turno: fin });
+  });
+});
+
+describe('[PDV.CLI] caja-motor — teclas con el ticket ya cobrado', () => {
+  it('F5 elige el cliente del siguiente ticket y F9 imprime el cobrado', () => {
+    expect(teclaTrasCobrar('F5')).toBe('cliente');
+    expect(teclaTrasCobrar('F9')).toBe('imprimir');
+  });
+  it('las demás teclas de función no hacen nada sobre un ticket cobrado', () => {
+    for (const k of ['F2', 'F3', 'F4', 'F10', 'F12', 'Enter', 'Escape']) expect(teclaTrasCobrar(k)).toBeNull();
   });
 });

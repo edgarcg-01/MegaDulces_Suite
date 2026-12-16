@@ -31,7 +31,7 @@ import { ticketDeCaja } from '../caja-libro/ticket-de-caja';
 import { imprimirTicketVenta } from '../../comercial/ticket-venta';
 import {
   EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
-  leerImporte, pesos, precioRenglon, r2, totalesCaja,
+  leerImporte, pesos, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
 } from '../caja-motor';
 
 /**
@@ -307,7 +307,7 @@ function horaDelActo(iso: string): string {
             <div class="cj-sub">Recibido {{ dinero(recibidoTotal()) }} · total {{ dinero(tot().total) }} · {{ formasTexto() }}</div>
           </div>
           @if (cajon.estado() === 'abierta') { <div class="cj-aviso cj-error" role="status">Entrega el cambio y cierra la gaveta: con la gaveta abierta no se cobra el siguiente ticket.</div> }
-          <div class="cj-aviso cj-ok">Ticket {{ folio() }} cobrado en práctica: no se mandó a Kepler. <kbd>F9</kbd> imprime el ticket de práctica. Escanea el siguiente producto para empezar otro ticket.</div>
+          <div class="cj-aviso cj-ok">Ticket {{ folio() }} cobrado en práctica: no se mandó a Kepler. <kbd>F9</kbd> imprime el ticket de práctica. Para el siguiente, escanea su primer producto o da <kbd>F5</kbd> para elegir su cliente.</div>
         }
       </aside>
     </main>
@@ -320,7 +320,7 @@ function horaDelActo(iso: string): string {
       @else if (verificando()) { <span>Escanea el código, o escribe parte del nombre y elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>Enter</kbd> ver el precio</span><span><kbd>F9</kbd> ver todos</span><span><kbd>Esc</kbd> volver a vender</span> }
       @else if (estado() === 'venta') { <span><kbd>Enter</kbd> agregar</span><span><kbd>5*</kbd>código cantidad</span><span>letras o <kbd>F9</kbd> buscar</span><span><kbd>F5</kbd> cliente</span><span><kbd>Ctrl</kbd>+<kbd>Supr</kbd> cancelar ticket</span><span><b>250 <kbd>F12</kbd></b> cobra $250 en efectivo</span> }
       @else if (estado() === 'cobro') { <span>Teclea lo que te dieron</span><span><b><kbd>Enter</kbd> efectivo</b> (vacío = exacto)</span><span><kbd>F2</kbd> crédito</span><span><kbd>F3</kbd> débito</span><span><kbd>F4</kbd> transferencia</span><span><kbd>Esc</kbd> volver</span> }
-      @else { <span>Escanea o teclea para el siguiente cliente</span><span><kbd>F9</kbd> imprimir ticket de práctica</span> }
+      @else { <span>Escanea o teclea para el siguiente cliente</span><span><kbd>F5</kbd> cliente del siguiente</span><span><kbd>F9</kbd> imprimir ticket de práctica</span> }
     </footer>
   </div>
   `,
@@ -742,7 +742,9 @@ export class TiendaCajaComponent implements OnDestroy {
     // F8 (retiro) también justo después de cobrar: es el momento natural de vaciar la gaveta.
     if (k === 'F8' && this.estado() !== 'cobro') { void this.retiro(); return; }
     if (this.estado() === 'cobrado') {
-      if (k === 'F9') { e.preventDefault(); this.imprimirTicket(); return; }
+      const t = teclaTrasCobrar(k);
+      if (t === 'imprimir') { e.preventDefault(); this.imprimirTicket(); return; }
+      if (t === 'cliente') { e.preventDefault(); this.abrirClientes(); return; }
       if (k === 'Enter' || /^F\d+$/.test(k)) e.preventDefault();
       return;
     }
@@ -1087,6 +1089,8 @@ export class TiendaCajaComponent implements OnDestroy {
 
   // ── Cliente del ticket (F5) ──
   abrirClientes(): void {
+    // Con el ticket ya cobrado, el cliente es del siguiente: se empieza como al escanear su primer producto.
+    if (this.estado() === 'cobrado') this.siguienteCliente();
     if (this.estado() !== 'venta') return this.avisar('aviso', 'El cliente se elige antes de cobrar.');
     this.cerrarResultados(); this.limpiar(); this.clientesHit.set([]); this.clientesTotal.set(0); this.hitCliente.set(0);
     this.buscandoCliente.set(true); this.enfocar();
