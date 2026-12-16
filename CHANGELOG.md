@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Changed — Finanzas › Calendario de pagos: todos los comprobantes del banco se sueltan juntos (PGP.261 R1 y R2 · 2026-12-16 · en código, sin soltar)
+- En «Comprobantes PDF» se sueltan todos los archivos como los entrega el banco. Cada uno encuentra su pago y sigue el mismo camino que si se cargara en su renglón, hasta Kepler.
+- Ya no hace falta preparar el pago antes: se reconoce por importe, fecha y cuenta de Mega Dulces, más la cuenta del proveedor o el folio de su factura. Antes sólo reconocía los ya preparados.
+- Si no se puede saber de qué pago es, pregunta ahí mismo y enseña los pagos de ese importe para elegir. El mismo archivo no paga dos veces.
+- Internal: sin migración ni permiso nuevo. `POST finance/supplier-payments/calendario/:allocationId` acepta `already_read`.
+
 ### Added — Presupuesto › Ingresos: el estimado nuevo se sube desde la pantalla (PU.22 · 2026-12-15 · en código, sin soltar)
 - Finanzas sube un Excel con lo que espera cobrar cada día y queda como borrador; Dirección lo revisa por mes y por día y lo pone vigente. Quien lo subió no puede ponerlo vigente. Se puede regresar a la versión anterior, con su porqué.
 - Si el archivo trae un día repetido, uno que falta, un texto donde va un monto o un inhábil sin marcar, no se guarda nada y dice en qué renglón está cada error. La plantilla se descarga con las fechas y los inhábiles puestos.

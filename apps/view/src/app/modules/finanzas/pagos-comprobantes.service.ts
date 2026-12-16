@@ -229,8 +229,8 @@ export class PagosComprobantesService {
    * `[PGP.191]` El PDF que soltaron sobre el renglón de UN pago del Calendario: el servidor lo revisa contra ese pago
    * (no lo busca) y, si es suyo, lo liga; el worker lo da por pagado o sólo lo liga.
    */
-  calendarioDelRenglon(allocationId: string, file_base64: string): Observable<ResultadoComprobanteDelRenglon> {
-    return this.http.post<ResultadoComprobanteDelRenglon>(`${this.base}/calendario/${encodeURIComponent(allocationId)}`, { file_base64 });
+  calendarioDelRenglon(allocationId: string, file_base64: string, yaLeido = false): Observable<ResultadoComprobanteDelRenglon> {
+    return this.http.post<ResultadoComprobanteDelRenglon>(`${this.base}/calendario/${encodeURIComponent(allocationId)}`, yaLeido ? { file_base64, already_read: true } : { file_base64 });
   }
   /** Sube el comprobante a Cloudinary y devuelve su referencia. */
   uploadFile(file_base64: string, role = 'comprobante'): Observable<ProofFile> {

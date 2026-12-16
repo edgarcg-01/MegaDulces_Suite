@@ -30,33 +30,14 @@ export async function avisarComprobante(trx: Knex | Knex.Transaction, comprobant
   await trx.raw('select pg_notify(?, ?)', [CANAL_COMPROBANTES, comprobanteId]);
 }
 
-/**
- * Los pagos con los que un comprobante puede casar: vigentes (pendientes o ya pagados por el banco), de 5 días
- * antes a 5 después de la fecha del comprobante. Un pago «ya tiene» comprobante si está ligado o si hay uno
- * esperando a ligarse. Parámetros: `[tenant, fecha, fecha]`.
- */
-export const SQL_PAGOS_PARA_COMPROBANTE = `
-SELECT a.id::text AS id, to_char(l.lot_date, 'YYYY-MM-DD') AS dia, a.amount_assigned::float8 AS importe,
-       a.bank_account_id::text AS cuenta_id, a.payment_method AS metodo,
-       (a.authorized_at IS NOT NULL OR l.status IN ('released', 'executing', 'closed')) AS autorizado,
-       (a.paid_proof_id IS NOT NULL OR EXISTS (
-          SELECT 1 FROM finance.supplier_payment_proofs p
-           WHERE p.tenant_id = a.tenant_id AND p.doc_prefix = '${PREFIJO_CALENDARIO}' AND p.folio = a.id::text
-             AND p.status <> 'rechazado')) AS con_comprobante
-  FROM finance.payment_allocations a
-  JOIN finance.payment_calendar_lots l ON l.id = a.lot_id
- WHERE a.tenant_id = ? AND a.status IN ('pending', 'executed')
-   AND l.lot_date BETWEEN ?::date - 5 AND ?::date + 5`;
-
 /** `[PGP.191]` El PDF lo soltó una persona sobre el renglón de su pago (no lo casó la regla del día). */
 export const EVENTO_COMPROBANTE_SOLTADO = 'comprobante_soltado';
 
 /**
- * `[PGP.191]` El pago de UN renglón, visto para ligarle el PDF que soltaron sobre él. «Ya tiene comprobante» también
- * cuenta el que ya está ligado a su documento de Kepler (el de Comprobantes de pago): uno por pago, no dos.
- * Parámetros: `[tenant, allocation_id]`. Se le agrega `FOR UPDATE OF a` cuando se va a guardar.
+ * `[PGP.191]` Un pago, visto para ligarle un comprobante. «Ya tiene comprobante» también cuenta el que ya está ligado a su
+ * documento de Kepler (el de Comprobantes de pago): uno por pago, no dos.
  */
-export const SQL_PAGO_DEL_RENGLON = `
+const PAGO_PARA_COMPROBANTE = `
 SELECT a.id::text AS id, a.status, a.payment_method AS metodo, a.bank_account_id::text AS cuenta_id,
        a.amount_assigned::float8 AS importe, to_char(l.lot_date, 'YYYY-MM-DD') AS dia,
        (a.authorized_at IS NOT NULL OR l.status IN ('released', 'executing', 'closed')) AS autorizado,
@@ -69,8 +50,33 @@ SELECT a.id::text AS id, a.status, a.payment_method AS metodo, a.bank_account_id
                       AND k.sucursal = a.kepler_payment_sucursal AND k.doc_prefix = a.kepler_payment_doc_prefix
                       AND k.folio = a.kepler_payment_folio AND k.status <> 'rechazado')) AS con_comprobante
   FROM finance.payment_allocations a
-  JOIN finance.payment_calendar_lots l ON l.id = a.lot_id
+  JOIN finance.payment_calendar_lots l ON l.id = a.lot_id`;
+
+/** El del renglón. Parámetros: `[tenant, allocation_id]`. Se le agrega `FOR UPDATE OF a` cuando se va a guardar. */
+export const SQL_PAGO_DEL_RENGLON = `${PAGO_PARA_COMPROBANTE}
  WHERE a.tenant_id = ? AND a.id = ?`;
+
+/**
+ * `[PGP.261]` Los pagos por el importe de un comprobante (±$1), programados de 60 días antes a 30 después de su fecha: los
+ * que pueden casar solos (±5 días, lo decide la regla) y los que una persona puede elegir. Vienen los rebotados, para
+ * decir por qué no; los cancelados no. El tope es de lectura: medido el 2026-12-15, 6 de 127 pagos tienen otro de su
+ * importe a ±5 días. Parámetros: `[tenant, importe, importe, fecha, fecha, fecha]`.
+ */
+export const SQL_PAGOS_DEL_IMPORTE = `${PAGO_PARA_COMPROBANTE}
+ WHERE a.tenant_id = ? AND a.status IN ('pending', 'executed', 'failed')
+   AND a.amount_assigned BETWEEN ?::numeric - 1 AND ?::numeric + 1
+   AND l.lot_date BETWEEN ?::date - 60 AND ?::date + 30
+ ORDER BY abs(l.lot_date - ?::date), a.id
+ LIMIT 40`;
+
+/**
+ * `[PGP.261]` El mismo archivo en otro comprobante vivo. Un traspaso al mismo banco no trae clave de rastreo, así que sin
+ * esto el mismo PDF soltado dos veces podía pagar dos renglones del mismo importe. Parámetros: `[tenant, hojas (jsonb)]`.
+ */
+export const SQL_MISMO_ARCHIVO = `
+SELECT id::text AS id FROM finance.supplier_payment_proofs
+ WHERE tenant_id = ? AND status <> 'rechazado' AND files @> ?::jsonb
+ LIMIT 1`;
 
 /** Las cuentas propias de banco, para resolver la cuenta de origen que leyó el OCR. Parámetros: `[tenant]`. */
 export const SQL_CUENTAS_DE_BANCO = `

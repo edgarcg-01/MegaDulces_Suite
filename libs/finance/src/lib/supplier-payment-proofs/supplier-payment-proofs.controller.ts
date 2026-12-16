@@ -139,15 +139,18 @@ export class SupplierPaymentProofsController {
 
   /**
    * `[PGP.191]` El PDF que soltaron sobre el renglón de UN pago del Calendario: se revisa contra ese pago (no se busca) y,
-   * si es suyo, se liga; el worker lo da por pagado o sólo lo liga. Mismo permiso que marcar pagado.
+   * si es suyo, se liga; el worker lo da por pagado o sólo lo liga. Mismo permiso que marcar pagado. `[PGP.261]` Con
+   * `already_read`, el servidor usa la lectura que él mismo acaba de hacer de ese archivo en la carga en bloque.
    */
   @Post('calendario/:allocationId')
   @RequirePermissions(Permission.FINANCE_PAYMENTS_GESTIONAR)
   @ApiOperation({ summary: '[PGP.191] Liga el PDF de la transferencia al pago del Calendario sobre cuyo renglón se soltó, si es de ese pago.' })
   calendarioDelRenglon(
-    @Param('allocationId') allocationId: string, @Body() body: { file_base64?: string }, @Req() req: AuthedRequest,
+    @Param('allocationId') allocationId: string, @Body() body: { file_base64?: string; already_read?: boolean }, @Req() req: AuthedRequest,
   ): Promise<ResultadoComprobanteDelRenglon> {
-    return this.svc.comprobanteDelRenglon(allocationId, body?.file_base64 || '', req?.user?.full_name || req?.user?.username);
+    return this.svc.comprobanteDelRenglon(
+      allocationId, body?.file_base64 || '', req?.user?.full_name || req?.user?.username, undefined, body?.already_read === true,
+    );
   }
 
   @Post('attach')
