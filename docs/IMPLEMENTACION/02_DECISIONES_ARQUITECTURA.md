@@ -5380,3 +5380,23 @@ rojo.
   el 73 %, triplica el costo del CI y no toca la causa.
 - 🔄 Reversible en un commit: devolver `e2e-inventario` al `needs` y a `EXIGE`, y reponer el caso «sin las pantallas en
   el needs del sello» de la prueba negativa.
+
+### Enmienda del 2026-12-17 — a quién le cae el riesgo, y el verde que no midió nada
+
+Dos cosas que salieron al revisar la decisión entre dos sesiones, y que cambian cómo se lee el caso.
+
+**1 · El riesgo no está repartido parejo: cae entero sobre quien trabaja en inventario.** El paso «¿Hay algo de las
+pantallas del inventario sin sellar?» decide con `escala-del-inventario.js --pantallas --compare`, que compara
+`ci-green` contra el commit. Un commit que no toca esas pantallas **sella siempre**, porque la batería ni siquiera
+corre; uno que sí las toca **tira la moneda**. Por eso la frase «el sello exige la batería del inventario» necesita su
+letra chica, y por eso el síntoma vivido no era «el CI está raro» sino «al inventario no lo dejan salir» — justo el
+módulo donde más duele que producción se quede atrás.
+
+**2 · Un job que pasa en diez segundos no midió nada, y su «success» se lee igual que el de veintiún minutos.** La
+corrida de `c9e1c0d0e` se anunció en dos sesiones como una tercera medición en verde. No lo era: sus cinco pasos de
+verdad —armar el bundle, el navegador, servir, las e2e y la compuerta— salieron `skipped`, y el job entero duró diez
+segundos contra los veintiún minutos de una corrida que sí ejerce. El salto es correcto (ver el punto 1), pero el
+resultado que GitHub muestra es el mismo verde. ⛔ Las dos sesiones cayeron en la trampa **el mismo día en que una de
+ellas la había descartado en la corrida anterior**: no alcanza con saber que existe, hay que mirar la duración o los
+pasos antes de contar una corrida como medición. La evidencia de esta decisión son **dos** corridas, no tres, y las
+dos ejercieron las 149 pruebas.
