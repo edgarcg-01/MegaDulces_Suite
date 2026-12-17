@@ -58,6 +58,12 @@ export class RecordatorioPorAtrasoService implements OnModuleInit, OnModuleDestr
   private avisos = 0;
   /** El día cuya pasada ya corrió completa. */
   private hechaEl: string | null = null;
+  /**
+   * Una pasada a la vez. La mirada no espera a la anterior y la clave cambia con cada aviso mientras la del día no esté
+   * hecha: sin esto, dos pasadas se cruzaban y la segunda reclamaba un correo que la primera estaba mandando (medido el
+   * 2026-12-17 en el ensayo: 51 envíos para 50 renglones).
+   */
+  private corriendo = false;
 
   constructor(
     @Inject(KNEX_NEW_DB) private readonly knex: Knex,
@@ -106,6 +112,16 @@ export class RecordatorioPorAtrasoService implements OnModuleInit, OnModuleDestr
 
   /** Una pasada por tenant activo; la del día queda hecha cuando todos la completan. */
   async correr(): Promise<void> {
+    if (this.corriendo) return;
+    this.corriendo = true;
+    try {
+      await this.correrUnaVez();
+    } finally {
+      this.corriendo = false;
+    }
+  }
+
+  private async correrUnaVez(): Promise<void> {
     const hoy = ahoraMx().hoy;
     const tenants: string[] = await this.knex('public.tenants').where({ activo: true }).pluck('id');
     let todas = tenants.length > 0;
@@ -219,10 +235,15 @@ export class RecordatorioPorAtrasoService implements OnModuleInit, OnModuleDestr
     });
   }
 
-  /** Los pendientes de hoy, uno por uno: se reclama, se arma el PDF, se manda y se anota qué pasó. */
+  /**
+   * Los pendientes de hoy, uno por uno: se reclama, se arma el PDF, se manda y se anota qué pasó. El reclamo pasa
+   * `attempts` de 0 a 1 y sólo gana una vez: cada renglón sale a lo más una vez, aunque dos procesos lo intenten. Uno
+   * reclamado que no llegó a `enviado` ni a `fallido` (el proceso murió a la mitad) queda `pendiente` con `attempts` 1
+   * y no se reintenta solo: no se sabe si el correo salió.
+   */
   private async mandar(tenantId: string, nombres: Map<string, string>, politica: PoliticaRecordatorio, hoy: string) {
     const pendientes = await this.tk.run((trx) => trx(TABLA)
-      .where({ tenant_id: tenantId, status: 'pendiente' }).andWhereRaw('reminder_date = ?::date', [hoy])
+      .where({ tenant_id: tenantId, status: 'pendiente', attempts: 0 }).andWhereRaw('reminder_date = ?::date', [hoy])
       .orderBy('max_days_overdue', 'desc')
       .select('id', 'sucursal', 'cliente_code', 'email', 'overdue_amount', 'max_days_overdue', 'attempts')) as Array<{
         id: string; sucursal: string; cliente_code: string; email: string; overdue_amount: string; max_days_overdue: number; attempts: number;
@@ -231,8 +252,8 @@ export class RecordatorioPorAtrasoService implements OnModuleInit, OnModuleDestr
     let fallidos = 0;
     for (const p of pendientes) {
       const reclamado = await this.tk.run((trx) => trx(TABLA)
-        .where({ tenant_id: tenantId, id: p.id, status: 'pendiente', attempts: p.attempts })
-        .update({ attempts: p.attempts + 1, updated_at: trx.fn.now() }));
+        .where({ tenant_id: tenantId, id: p.id, status: 'pendiente', attempts: 0 })
+        .update({ attempts: 1, updated_at: trx.fn.now() }));
       if (!reclamado) continue;
       let error: string | null = null;
       try {
