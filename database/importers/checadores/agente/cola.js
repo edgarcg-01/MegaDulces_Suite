@@ -28,6 +28,8 @@ const RETENCION_DIAS = 30;
 // A partir de aquí la cola dejó de ser un buffer y es un síntoma: o la API
 // lleva días caída, o algo no está confirmando los envíos.
 const AVISO_FILAS = 200000;
+// `[RH.31.3]` Cuántos días se sigue avisando de una checada apartada (después queda sólo en el registro y en la cola).
+const APARTADAS_AVISO_DIAS = 7;
 
 class Cola {
   constructor(rutaDb) {
@@ -60,6 +62,13 @@ class Cola {
       );
     `);
 
+    // `[RH.31.3]` Una checada que la API rechaza SIEMPRE (un dato envenenado) se aparta para no frenar a las demás: la cola
+    // manda en orden de llegada, y antes un solo renglón malo dejaba detrás todo lo que el reloj checara después, con el
+    // semáforo en verde. Apartar no es borrar: el renglón se queda aquí, con el motivo, y se avisa en el latido.
+    const columnas = this.db.prepare('PRAGMA table_info(pendientes)').all().map((c) => c.name);
+    if (!columnas.includes('apartada_en')) this.db.exec('ALTER TABLE pendientes ADD COLUMN apartada_en TEXT');
+    if (!columnas.includes('apartada_motivo')) this.db.exec('ALTER TABLE pendientes ADD COLUMN apartada_motivo TEXT');
+
     this.qEncolar = this.db.prepare(
       `INSERT INTO pendientes (serie, codigo, fecha_hora, tipo, origen, creado_en)
        VALUES (@serie, @codigo, @fechaHora, @tipo, @origen, @creadoEn)
@@ -67,10 +76,10 @@ class Cola {
     );
     this.qPendientes = this.db.prepare(
       `SELECT id, serie, codigo, fecha_hora AS fechaHora, tipo FROM pendientes
-        WHERE serie = ? AND enviado_en IS NULL ORDER BY id LIMIT ?`
+        WHERE serie = ? AND enviado_en IS NULL AND apartada_en IS NULL ORDER BY id LIMIT ?`
     );
     this.qSeries = this.db.prepare(
-      `SELECT DISTINCT serie FROM pendientes WHERE enviado_en IS NULL`
+      `SELECT DISTINCT serie FROM pendientes WHERE enviado_en IS NULL AND apartada_en IS NULL`
     );
     this.qMarcarEnviadas = this.db.prepare(
       `UPDATE pendientes SET enviado_en = ? WHERE id = ?`
@@ -117,6 +126,28 @@ class Cola {
     tx(ids);
   }
 
+  /** `[RH.31.3]` Aparta renglones que la API rechaza siempre. No se borran: se dejan de mandar, con su motivo. */
+  apartar(ids, motivo) {
+    const ahora = new Date().toISOString();
+    const q = this.db.prepare('UPDATE pendientes SET apartada_en = ?, apartada_motivo = ? WHERE id = ? AND enviado_en IS NULL');
+    const tx = this.db.transaction((lista) => { for (const id of lista) q.run(ahora, String(motivo || '').slice(0, 300), id); });
+    tx(ids);
+  }
+
+  /**
+   * `[RH.31.3]` Lo que el latido tiene que decir de la cola de un reloj: cuántas esperan, desde cuándo la más vieja, y
+   * cuántas están apartadas. Es lo que separa «al día» de «el lector vive pero no entrega».
+   */
+  resumen(serie) {
+    const r = this.db.prepare(
+      `SELECT count(*) FILTER (WHERE apartada_en IS NULL) AS esperan,
+              min(creado_en) FILTER (WHERE apartada_en IS NULL) AS desde,
+              count(*) FILTER (WHERE apartada_en >= ?) AS apartadas
+         FROM pendientes WHERE serie = ? AND enviado_en IS NULL`
+    ).get(new Date(Date.now() - APARTADAS_AVISO_DIAS * 86400000).toISOString(), serie);
+    return { esperan: r.esperan || 0, desde: r.desde || null, apartadas: r.apartadas || 0 };
+  }
+
   // ── Marca de agua ────────────────────────────────────────────────
   marca(serie) {
     return this.db.prepare('SELECT * FROM marcas WHERE serie = ?').get(serie) || null;
@@ -160,4 +191,4 @@ class Cola {
   cerrar() { try { this.db.close(); } catch { /* ya estaba cerrada */ } }
 }
 
-module.exports = { Cola, RETENCION_DIAS, AVISO_FILAS };
+module.exports = { Cola, RETENCION_DIAS, AVISO_FILAS, APARTADAS_AVISO_DIAS };

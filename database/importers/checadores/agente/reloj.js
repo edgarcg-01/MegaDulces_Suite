@@ -112,6 +112,10 @@ const HORA_CADA_MS = 10 * 60 * 1000;
 // `[RH.31.1]` Entre dos relecturas por una caída, al menos esto: una relectura suelta la sesión, y en un cambio de turno
 // releer en cuanto vuelve dejaría al reloj leyéndose sin parar y sin avisos en vivo.
 const PAUSA_RELECTURA_MS = 2 * 60 * 1000;
+// `[RH.31.3]` Rechazos seguidos del MISMO lote (con la API sana) antes de partirlo para aislar el renglón malo.
+const RECHAZOS_PARA_AISLAR = 3;
+// `[RH.31.3]` Una checada que espera envío más que esto ya no es «en camino»: el latido lo dice como error.
+const COLA_ATRASADA_MS = 15 * 60 * 1000;
 
 /**
  * ══ POR QUÉ TODO COMANDO AL RELOJ LLEVA TOPE DE TIEMPO ══
@@ -700,9 +704,12 @@ class RelojJob {
     // de en 2 h, y el vigilante global de index.js tiene señal fresca con la
     // cual medir.
     if (this.enviador.callado(this.reloj.serie) >= LATIDO_MS) {
+      // `[RH.31.3]` Con la cola atorada el latido NO sale limpio: un latido sin error pone el semáforo en verde.
+      const problema = this.problemaDeCola();
       await this.enviador.latido(this.reloj.serie, {
         ip: this.reloj.ip,
         infoReloj: { logCounts: info.logCounts, userCounts: info.userCounts },
+        ...(problema ? { error: problema } : {}),
       });
     }
   }
@@ -772,10 +779,11 @@ class RelojJob {
       return 0;
     }
     for (;;) {
-      const filas = this.cola.pendientes(this.reloj.serie, TAM_LOTE);
-      if (!filas.length) break;
+      const tam = this.tamLote || TAM_LOTE;   // `[RH.31.3]` más chico mientras se aísla un renglón que la API rechaza
+      const filas = this.cola.pendientes(this.reloj.serie, tam);
+      if (!filas.length) { this.aislando = false; this.tamLote = null; break; }
       const ultima = filas[filas.length - 1];
-      const esUltimo = filas.length < TAM_LOTE;
+      const esUltimo = filas.length < tam;
       try {
         const r = await this.enviador.enviarLote({
           serie: this.reloj.serie,
@@ -809,6 +817,8 @@ class RelojJob {
                    'Se aplica solo cuando el reloj esté dado de alta (reprocesar lotes).');
           continue;
         }
+        // `[RH.31.3]` La API CONTESTÓ y rechazó el lote (no es la red ni la llave): puede ser un renglón envenenado.
+        if (await this.aislarRechazo(e, filas)) continue;
         // Reintentable: se deja en la cola y se vuelve más tarde. Esto es lo
         // que hace que un corte de internet de una hora no cueste checadas.
         const ms = this.enviador.siguienteEspera();
@@ -822,6 +832,56 @@ class RelojJob {
       }
     }
     return total;
+  }
+
+  /**
+   * `[RH.31.3]` UN RENGLÓN NO FRENA LA COLA. La cola manda en orden de llegada; si la API rechaza un lote SIEMPRE
+   * (un 500 por un dato envenenado), antes se reintentaba para siempre y todo lo que el reloj checara después quedaba
+   * detrás, con el semáforo en verde porque el latido del vigía seguía saliendo sin error.
+   *
+   * Tras `RECHAZOS_PARA_AISLAR` rechazos seguidos del mismo lote, y sólo si la API está sana (contesta el padrón), se
+   * parte el lote a la mitad hasta dar con el renglón; ése se APARTA (no se borra) y la cola sigue. Si la API no
+   * contesta, es una caída y no un dato malo: se espera como siempre, sin apartar nada.
+   *
+   * Devuelve true si hay que reintentar ya (sin espera); false = esperar como siempre.
+   */
+  async aislarRechazo(e, filas) {
+    const status = e instanceof ErrorEnvio ? e.status : 0;
+    if (!status || status === 401 || status === 403) return false;   // red o llave: no es un dato malo
+    const primero = filas[0].id;
+    if (!this.aislando) {
+      this.rechazo = this.rechazo && this.rechazo.id === primero ? { id: primero, veces: this.rechazo.veces + 1 } : { id: primero, veces: 1 };
+      if (this.rechazo.veces < RECHAZOS_PARA_AISLAR) return false;
+    }
+    if (!(await this.enviador.apiResponde())) return false;
+    this.rechazo = null;
+    if (filas.length > 1) {
+      this.aislando = true;
+      this.tamLote = Math.ceil(filas.length / 2);
+      this.log(`⚠ la API rechaza el lote (${status}) y está sana: se parte en lotes de ${this.tamLote} para dar con el renglón`);
+      return true;
+    }
+    const f = filas[0];
+    this.cola.apartar([f.id], `la API contestó ${status}: ${String(e.message || '').slice(0, 200)}`);
+    this.log(`⚠ APARTADA la checada ${f.codigo} ${f.fechaHora}: la API la rechaza (${status}). La cola sigue; queda guardada aquí.`);
+    this.aislando = false;
+    this.tamLote = null;
+    await this.enviador.latido(this.reloj.serie, { ip: this.reloj.ip, error: this.problemaDeCola() });
+    return true;
+  }
+
+  /**
+   * `[RH.31.3]` Lo que la cola de este reloj tiene que decirle al semáforo, o null si está al día. Va como ERROR en el
+   * latido: el semáforo ya pone «atrasado» un reloj con error, y `last_error` es lo que Relojes enseña.
+   */
+  problemaDeCola() {
+    const r = this.cola.resumen ? this.cola.resumen(this.reloj.serie) : null;
+    if (!r) return null;
+    const partes = [];
+    if (r.apartadas) partes.push(`${r.apartadas} checada(s) apartadas: la API las rechaza (ver el registro del lector)`);
+    const edad = r.desde ? Date.now() - new Date(r.desde).getTime() : 0;
+    if (r.esperan && edad >= COLA_ATRASADA_MS) partes.push(`${r.esperan} checada(s) esperan envío desde hace ${Math.round(edad / 60000)} min`);
+    return partes.length ? partes.join(' · ') : null;
   }
 
   // ── Backfill ─────────────────────────────────────────────────────
@@ -916,4 +976,4 @@ class RelojJob {
   }
 }
 
-module.exports = { RelojJob, TAM_LOTE, MARGEN_MS };
+module.exports = { RelojJob, TAM_LOTE, MARGEN_MS, RECHAZOS_PARA_AISLAR, COLA_ATRASADA_MS };
