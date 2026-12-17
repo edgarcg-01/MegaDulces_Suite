@@ -1,0 +1,52 @@
+/* [CSU.51] R1 — Lo común de «Depósitos por identificar» y «Depósitos identificados»: encabezado, respuesta, filtros y tabla. */
+:host { display: block; }
+
+.surf-page-head-text { flex: 1 1 16rem; }
+.dp-cab { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.dp-link { display: inline-flex; align-items: center; min-height: var(--tap-min); padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-sm); color: var(--action); text-decoration: underline; cursor: pointer; }
+.dp-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.dp-tap { min-height: var(--tap-min); }
+
+.dp-resp { min-height: 3.75rem; }
+.dp-resp h2 { margin: 0; font-size: var(--fs-display); font-weight: var(--fw-bold); line-height: 1.15; letter-spacing: -.02em; color: var(--text-main); font-variant-numeric: tabular-nums; text-wrap: balance; }
+.dp-resp p { margin: var(--sp-1) 0 0; font-size: var(--fs-body); color: var(--text-muted); }
+
+.dp-bloque { min-width: 0; padding: var(--sp-4) 0 var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--r-lg); background: var(--card-bg); }
+.dp-filtros { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-3); padding: 0 var(--sp-4) var(--sp-3); }
+.dp-campo { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.dp-campo label { color: var(--text-muted); font-size: var(--fs-xs); font-weight: var(--fw-medium); }
+.dp-campo input { width: 100%; min-height: var(--tap-min); }
+.dp-buscar { flex: 0 1 20rem; }
+.dp-vacio { margin: 0; padding: var(--sp-6) var(--sp-4); color: var(--text-muted); font-size: var(--fs-sm); text-align: center; }
+
+.ta-r { text-align: right; }
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dp-nw { white-space: nowrap; }
+.dp-sub { display: block; color: var(--text-muted); font-family: var(--font-body); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+
+/* El encabezado pesa menos que el dato, y lo marcado se ve por su casilla y su fondo, no por el color de la letra.
+   Los renglones y las celdas los escribe cada pantalla en su plantilla, así que sus estilos los alcanzan sin ::ng-deep. */
+:host .dp-tabla th { padding-block: var(--sp-2); font-family: var(--font-body); font-size: var(--fs-xs); font-weight: var(--fw-medium); color: var(--text-muted); white-space: nowrap; }
+:host .dp-tabla td { font-size: var(--fs-sm); color: var(--text-main); }
+/* Lo marcado se tiñe con sombra interior y no con fondo: el modo oscuro fija el fondo de todos los renglones (styles.css). */
+:host .dp-tabla tr.p-datatable-row-selected { background: none; box-shadow: inset 0 0 0 100vmax var(--overlay-selected); color: var(--text-main); }
+:host .dp-tabla tr.p-datatable-row-selected > td { border-color: var(--border-color); }
+:host .dp-tabla .dp-pie > td { border-top: 2px solid var(--border-color); font-weight: var(--fw-bold); }
+:host .dp-tabla th.dp-th-imp { width: 6.5rem; white-space: normal; }
+
+@container densetable (min-width: 34.01rem) {
+  :host .dp-tabla tr > :first-child { padding-left: var(--sp-4); }
+  :host .dp-tabla tr > :last-child { padding-right: var(--sp-4); }
+  :host .dp-tabla tr:not(.dp-pie) > td { height: var(--row-h-md); padding-block: var(--sp-1); }
+}
+
+@container densetable (max-width: 34rem) {
+  /* Con el dedo, el fondo de «encima» se queda pegado en cada celda del último renglón tocado. */
+  :host .dp-tabla tr:not(.dp-pie):hover > td { background: none; }
+}
+
+@media (max-width: 40rem) {
+  .surf-page-head h1 { font-size: var(--fs-h2); }
+  .dp-resp h2 { font-size: var(--fs-h1); }
+  .dp-buscar { flex: 1 1 100%; }
+}

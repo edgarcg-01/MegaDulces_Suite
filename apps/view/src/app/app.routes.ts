@@ -632,6 +632,19 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/finanzas/pages/finanzas-bancos.component').then(m => m.FinanzasBancosComponent),
         canActivate: [permissionGuard(Permission.FINANCE_BANK_VER)]
       },
+      {
+        // `[CSU.51]` Tres públicos, una lista cada uno (D10): por eso `anyPermissionGuard`. ⛔ Sin `FINANCE_BANK_VER`: aquí nadie ve saldos.
+        path: 'depositos-por-identificar',
+        loadComponent: () => import('./modules/finanzas/pages/depositos/finanzas-depositos-por-identificar.component').then(m => m.FinanzasDepositosPorIdentificarComponent),
+        canActivate: [anyPermissionGuard(Permission.FINANCE_BANK_IDENTIFICAR_TIENDAS, Permission.FINANCE_BANK_IDENTIFICAR_CLIENTES, Permission.FINANCE_BANK_IDENTIFICAR_RESTO)],
+        canDeactivate: [unsavedChangesGuard]
+      },
+      {
+        path: 'depositos-identificados',
+        loadComponent: () => import('./modules/finanzas/pages/depositos/finanzas-depositos-identificados.component').then(m => m.FinanzasDepositosIdentificadosComponent),
+        canActivate: [anyPermissionGuard(Permission.FINANCE_BANK_IDENTIFICAR_TIENDAS, Permission.FINANCE_BANK_IDENTIFICAR_CLIENTES, Permission.FINANCE_BANK_IDENTIFICAR_RESTO)],
+        canDeactivate: [unsavedChangesGuard]
+      },
       // `[GZ.5c]` `gastos-tablero` se movió ABAJO, a los hijos del shell de Gastos: estaba
       // suelta acá, así que la pantalla salía sin la barra de pestañas y sin entrada en
       // ella — a la única manera de llegar era escribir la URL. La URL no cambia (el shell

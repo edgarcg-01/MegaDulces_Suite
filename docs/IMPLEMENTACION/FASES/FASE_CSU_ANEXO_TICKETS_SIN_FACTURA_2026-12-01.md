@@ -1297,7 +1297,9 @@ control por familia de fallas.
 
 **No medido.** El tiempo del alta con miles de renglones (la prueba de R0 lleva 2 tickets: lo mide R3 contra una copia; armarla tarda menos de un segundo); si el servidor revisa el pendiente; qué
 documentos ofrece `k_doctosPrv` en el servidor (la ventana ya se leyó: ver arriba).
-## 8j. La baja en Kepler se ve en la Suite (CSU.47) — ficha, mediano; D1 decidida por Edgar el 2026-12-13
+## 8j. La baja en Kepler se ve en la Suite (CSU.50) — ficha, mediano; D1 decidida por Edgar el 2026-12-13
+
+*Nació como CSU.47, código repetido con el §8g; el PR #769 y los comentarios del código lo citan así. En prod desde el 2026-12-15.*
 
 **De dónde sale.** El 2026-12-13, 60 tickets de la 01 (Padre Hidalgo) del 11-dic tenían dos facturas vivas: la UD1201
 de la Suite y la global `UD601-0000225` que la sucursal timbró esa noche (CSU.45). Contabilidad dio de baja en Kepler
@@ -1309,7 +1311,7 @@ lo lea en Kepler (D1). Medido en `pg-prod`, sólo lectura, el 2026-12-13; los gu
 del repo). Este documento no lleva importes.
 
 ```
-FICHA: CSU.47 — la UD1201 que Kepler dio de baja deja de contar como escrita
+FICHA: CSU.50 — la UD1201 que Kepler dio de baja deja de contar como escrita
 1. Acto:       decir, de cada UD1201 que escribió la Suite, si sigue viva en Kepler o se dio de baja, y no contar la
                dada de baja como escrita ni su póliza en el total del mes
 2. Quién:      Finanzas (Ingresos), en los días de la pestaña, en escritorio · Contabilidad, en «Pólizas escritas», por
@@ -1393,7 +1395,7 @@ Ficha de pantalla: /finanzas/cortes-sucursales (pestaña Tickets sin factura)
 ```
 
 El tipo: los días son una bandeja y las pólizas, una lista. La pestaña no está declarada en
-`scripts/tipos-de-pantalla.json`; es deuda heredada, y CSU.47 no le agrega estructura.
+`scripts/tipos-de-pantalla.json`; es deuda heredada, y CSU.50 no le agrega estructura.
 
 **Lo que esto no resuelve:**
 

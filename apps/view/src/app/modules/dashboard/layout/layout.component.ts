@@ -801,6 +801,8 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: 'Cotizaciones', icon: 'pi pi-calculator', route: '/telemarketing/cotizaciones', permission: Permission.COMMERCIAL_QUOTES_VER },
         // [NAV.1] Facturación y Expedientes: una entrada, dos pestañas. Facturación estaba suelta Y era su primera pestaña.
         { label: 'Facturación', icon: 'pi pi-file', route: '/telemarketing/documentos', tabs: TELEMARKETING_TABS },
+        // [CSU.51] El pago de sus clientes que llegó al banco: es la misma pantalla de Finanzas, en su lista.
+        { label: 'Depósitos por identificar', icon: 'pi pi-question-circle', route: '/finanzas/depositos-por-identificar', permission: Permission.FINANCE_BANK_IDENTIFICAR_CLIENTES },
       ],
     },
   ];

@@ -1047,6 +1047,183 @@ un festivo la alerta se adelanta un día.
 **Lo que no es código y necesita quién lo avise:** D8, a Zamora Centro (un cobro por ficha de depósito), y D9, a Tesorería
 (seis depósitos de prueba con `SSMMDD`).
 
+## 17. CSU.51 — el depósito se identifica una sola vez, en la Suite (🔨 GRANDE, firmada el 2026-12-16)
+
+**Pedido de Francisco (2026-12-16):** que desde el **1 de enero de 2027** ya no se haga el libro del banco en Drive; que
+todo se identifique en la Suite, casi todo solo, y que lo poco que identifique una persona dispare el registro en Kepler.
+Incluye su pedido de la mañana: que la gestora de ingresos vea **el día completo de cada sucursal** y mida el cumplimiento.
+
+**Qué pasa hoy.** La Suite dejó de leer el libro el 2026-11-19 (D10 de [BFU](FASE_CB_ANEXO_BANCO_FUENTE_UNICA.md)), pero
+Tesorería lo sigue llenando: vuelve a teclear cada renglón del banco para agregarle **tienda, cliente y día de venta**.
+Después, lo mismo se captura en Kepler y la Suite lo casa. El inventario del libro (BFU §3) no tiene dos de esas tres
+columnas: el nombre del cliente y el día de venta.
+
+**Lo medido** (2026-12-16; libros de noviembre y del 1 al 15 de diciembre contra la lectura de prod del 15-dic, sin
+lecturas nuevas; sólo depósitos, sin retiros):
+
+| Pregunta | Resultado |
+|---|---|
+| ¿Cuánto se teclea? | 5,658 renglones en noviembre, entre depósitos y retiros |
+| ¿La Suite ya tiene el mismo depósito? | **97 %** (2,636 de 2,701 en noviembre). 7 de cada 10 de los que faltan son de la cuenta BB 3660; tampoco está INVER BB |
+| ¿El libro dice lo mismo que Kepler? | La tienda, en **99.1 %**; el día de venta, en **95.3 %**. Es el mismo trabajo dos veces |
+| Tarjeta: ¿se identifica sola? | **Sí**: la afiliación da la tienda en 317 de 318 (aprendida en noviembre, probada en diciembre) |
+| Efectivo: ¿basta el texto del banco? | **No**: propone 14–21 % y acierta cerca de 80 % |
+| Efectivo **con su ficha** (banco, importe exacto y fecha ±1 día) | Un solo renglón posible en **93–94 %**; con la misma fecha, 96 %. Control con el importe cambiado: 1 % o menos por azar |
+| Transferencias con su comprobante, misma regla | 92–95 %; control, 1.4 % o menos |
+| Transferencias de clientes, sólo por su historial | Propone un tercio y acierta 84 %: sirve para **proponer**, nunca para resolver sola |
+
+**Cuántos depósitos quedan para una persona** (noviembre, por día hábil, de 126 que entran):
+
+| Qué fichas llegan a la Suite | A mano |
+|---|---|
+| Ninguna (sólo la tarjeta sale sola) | 89 |
+| Las de tienda | 48 |
+| Las de tienda y el efectivo de los clientes | 24 |
+| Todas, también las transferencias de clientes | **12** |
+
+⭐ De aquí salen las dos piezas, y no valen lo mismo. La **pantalla** basta para dejar el libro: las mismas personas
+identifican lo mismo, sin volver a teclear el renglón. La **ficha** es la que baja el trabajo, y la de los clientes pesa
+casi tanto como la de las tiendas.
+
+```
+FICHA: CSU.51 — El depósito se identifica una sola vez, en la Suite
+1. Acto:       decir de qué tienda y día, o de qué cliente, es cada depósito del banco.
+2. Quién:      en computadora: la gestora de ingresos (tiendas), telemarketing (sus clientes), Crédito y
+               Cobranza (los demás clientes) y Tesorería (lo que queda). En celular: el encargado o auxiliar
+               de cada tienda, que sube la foto de su ficha (4 o 5 al día por tienda).
+3. Cuándo:     a diario. El libro se deja el 2027-01-01. No es un evento, pero cae en temporada alta.
+4. Tamaño:     GRANDE. A.5: más de tres papeles → sí; maneja dinero → sí; cambia un dato que otra pieza lee
+               (Bancos, Cortes) → sí; escribe en Kepler (R4) → sí; evento → no.
+5. Datos:      el renglón del banco, de las descargas que ya sube Tesorería (finance.bank_movements); cortes y
+               cobros, de kepler_ods. Pesos con impuestos, como el corte. Dato nuevo: sólo lo que dice la
+               persona (tienda y día, o cliente; quién y cuándo). Nunca cambia importe, fecha ni concepto.
+               Testigo mientras conviven: el libro. Después: el documento de Kepler.
+6. Heredado:   el escritor del cobro U-A-5 y sus candados (CB-DT); la referencia SSMMDD y la pestaña
+               «Efectivo de tienda» (CB.132); el cobro U-A-7 timbrado por Kepler (CAU); la lectura de fichas,
+               finance.collection_deposits y el enlace para clientes (CC). No se escribe otro de ninguno.
+               Choque: ficha-en-banco.ts busca a ±$1 en cualquier banco y con eso 8 % iba a otro cobro; aquí
+               se exige banco e importe exacto, en la misma pieza.
+7. Decisiones: D10–D15, abajo.
+8. Rebanadas:  R1 a R5, abajo.
+9. Pruebas:    abajo.
+```
+
+### Rebanadas
+
+| # | Qué se puede hacer al terminarla | Quién la usa primero | ¿Hace falta para dejar el libro? |
+|---|---|---|---|
+| **R1** | **«Depósitos por identificar»**: lo seguro ya sale resuelto; en lo demás se elige tienda y día, cliente, o «no es venta» con su motivo. Cada quien ve lo suyo, sin saldos. Entran BB 3660 e INVER BB. **No escribe en Kepler** | Tesorería y la gestora | **Sí** |
+| **R2** | **La ficha entra con foto**: la tienda desde el celular, con el día de venta; telemarketing, con su cliente. Se une sola a su renglón del banco | Una tienda, y telemarketing | No, pero baja de 89 a 12 |
+| **R3** | **La hoja del día**: una sucursal, un día: lo que marcaron las cajas, lo que llegó, la diferencia con su causa y qué ficha falta | La gestora | No |
+| **R4** | **Confirmar escribe el cobro en Kepler** y lo aplica a los cortes de ese día. Por tienda, con interruptor y ensayo. Los clientes siguen el camino de CAU | Canindo | No |
+| **R5** | **Cumplimiento por sucursal**: cuántos días quedaron completos a tiempo. Noviembre: 97 de 240 en 5 días hábiles | La gestora y Finanzas | No |
+
+R3 y R5 ya tienen dibujo, hecho con un día real: [lienzo privado](https://claude.ai/artifact/V6trn3BvmRgHsR8g2QoHYz)
+(lo comparte Francisco). R1 se dibuja antes de escribir su código.
+
+### El calendario para llegar al 1 de enero
+
+| Fecha | Qué |
+|---|---|
+| Viernes 18-dic | Respuesta de Tesorería: para qué más usa el libro. La firma de Edgar llegó el 16 |
+| Martes 22-dic | R1 en uso |
+| 23 al 30-dic | **En paralelo**: se identifica en la Suite y el libro se sigue llenando (5 días hábiles) |
+| Jueves 31-dic | Se revisa la compuerta y Edgar decide |
+| 1-ene | Ya no se llena el libro |
+
+**La compuerta para dejarlo**, medida en esos cinco días: (1) todos los depósitos del libro están en la Suite; (2) lo que la
+Suite resolvió sola coincide con el libro en 99 % o más; (3) al cierre de cada día no quedan más pendientes en la Suite que en
+el libro; (4) Tesorería confirma que no lo usa para nada más. El libro se compara aparte: **no vuelve a ser fuente de la Suite**.
+Si la firma se atrasa, se acorta el paralelo; con menos de tres días, se mueve la fecha.
+
+R4 va en enero: escribe en Kepler y necesita ensayo. Prometerlo para el 1 sería prometer de más.
+
+### Decisiones — ✅ Edgar dijo que sí a las seis (2026-12-16, en el documento de firma)
+
+| # | Decisión | Firmado | Quién lo propuso |
+|---|---|---|---|
+| **D10** | ¿Quién identifica? | **La gestora, las tiendas; telemarketing, sus clientes; Tesorería, el resto.** Los clientes que no son de telemarketing, Crédito y Cobranza (D18 de BFU) | Francisco |
+| **D11** | ¿La tienda manda foto de su ficha, además de la referencia de 6 dígitos (DEF1, 2026-12-10)? | **Las dos.** Hasta el 15-dic ningún depósito traía la referencia. Si llega, el depósito sale solo y la foto no hace falta | Francisco |
+| **D12** | ¿En qué tienda empieza a escribir en Kepler? | **Canindo**: ahí ya está encendido el registro de cobros de clientes | Francisco |
+| **D13** | ¿Confirmar en la Suite escribe en Kepler? | **Sí, desde R4 y por tienda.** Cambia la D16 de BFU, donde el área confirma aquí y captura allá; así, cuatro formas de ligar a mano tenían cero usos el 23-nov | Francisco |
+| **D14** | En la tienda piloto, ¿quién teclea el cobro del efectivo? | **Nadie: la ficha lo reemplaza.** Si la tienda lo teclea, la Suite no escribe. En tarjeta se decidió distinto (la tienda sigue y se cancela el duplicado); aquí sería pedirle dos veces lo mismo | Claude, con el visto de Francisco |
+| **D15** | ¿Y si la compuerta no pasa el 31-dic? | **El libro sigue una semana más** y se dice qué faltó | Claude, con el visto de Francisco |
+
+### Pruebas
+
+- **El acierto:** lo que la Suite resuelve sola en noviembre y diciembre contra el libro y contra Kepler; valores esperados, los
+  de las tablas de arriba, sacados con guiones aparte. Control negativo: importe y fecha cambiados.
+- **Contra base real en el CI:** identificar, corregir y deshacer, con el rol de cada papel; repetir no duplica; telemarketing
+  no recibe depósitos de tienda y la pantalla nunca trae saldos.
+- **Simulación, con su respuesta:** dos fichas para el mismo renglón: *frena* · ficha que todavía no está en el banco: *avisa*
+  hasta que el estado de cuenta cubra la fecha · un depósito con dos días de venta (3.5 % en noviembre): *se reparte* · préstamo
+  o traspaso: *«no es venta»* · Kepler ya tiene el documento: *sale resuelto*; si contradice lo dicho, *se marca, no se pisa* · dos
+  personas en el mismo renglón: *gana la primera y se avisa* · foto ilegible: *la persona escribe el importe*.
+- **Con gente:** los cinco días en paralelo son el ensayo de R1, con las cuentas reales y sin escribir en Kepler. R4 lleva el
+  suyo, aprobado por escrito.
+
+### Antes y después
+
+| Medida | Hoy | Meta |
+|---|---|---|
+| Renglones que se vuelven a teclear en el libro | 5,658 al mes | 0 desde el 1-ene |
+| Depósitos que identifica una persona, por día hábil | 89 de 126 | 89 con R1, sin volver a teclear · 12 con todas las fichas |
+| Días desde la venta, medianas de §16 | Llega al banco en 2; se captura en Kepler en 5 | Se captura el día que se identifica, donde R4 esté encendido |
+| Días de sucursal completos a tiempo | 97 de 240 | La fija Edgar con el primer mes medido |
+
+**Al firmarse, cierra o absorbe:** BFU.1.5, BFU.4.5.4, BFU.4.5.5 y BFU.4.5.7; y apaga, sin borrar, las formas de ligar a mano que
+reemplace (D17 de BFU). La R2 de `[CSU.49]` (los dos tiempos de cada depósito) entra en R3.
+
+**NO MEDIDO:**
+- **Qué tan bien lee la foto** de una ficha real. El 93–96 % supone una lectura correcta; se mide con fichas reales antes de abrir R2.
+- **Para qué más se usa el libro** (saldos, reporte de retiros) y quién lo consulta. Se pregunta a Tesorería; es condición para dejarlo.
+- **Con qué rol entra la gestora de ingresos** a la Suite: se confirma antes de repartir el permiso de R1.
+- **Cuántos clientes mandarían su comprobante**, y por dónde: WhatsApp sigue sin proveedor (ADR-006); el enlace para clientes existe.
+- **Diciembre completo:** el libro llegaba al 15 y los días recientes todavía tenían muchos sin identificar, por eso la carga diaria es la de noviembre.
+
+**No resuelve:** la venta a crédito que la caja marca como efectivo (vista en el único día revisado a fondo). La hoja del día la va
+a mostrar como «sin cobro en Kepler»; si se permite y cómo se captura es una decisión aparte de Edgar. Tampoco los retiros del
+libro: siguen su camino en BFU.
+
+### R1 — cómo quedó (🧪 2026-12-16, sin soltar)
+
+Dos pantallas en Bancos y conciliación, y en el menú de telemarketing: **Depósitos por identificar** (bandeja) y **Depósitos
+identificados** (lista). Ninguna escribe en Kepler ni enseña el saldo. Francisco dio el visto al dibujo el 2026-12-16.
+
+**Lo que cambió contra el dibujo**, y por qué:
+
+| Dibujo | Quedó | Por qué |
+|---|---|---|
+| No decía cómo cambia de lista Tesorería | Con la tira de cifras, y sólo la ve quien tiene más de una lista | El número que falta en cada lista es lo que decide a cuál ir |
+| «Otros 25 se identificaron solos» | «Otros N ya están identificados» | Entre ellos hay los que ya estaban en Kepler: no los resolvió la Suite |
+| «No te falta ninguno» siempre que la lista está vacía | Con una cuenta atrasada: «…de los que ya están aquí», y cuál va atrasada | Un estado de cuenta sin subir hacía ver la lista completa |
+| Tres estados contra Kepler: coincide, distinto y falta capturar | Dos más: «Sólo en Kepler» y «Sin dato» | Lo que nadie dijo aquí no «coincide», y una cuenta que no se concilia no tiene con qué compararse: «Falta capturar» sería falso |
+| Lo identificado sólo se corregía | También se puede quitar la respuesta | Quien contestó el depósito equivocado no siempre sabe de quién es |
+
+**Lo que encontró la revisión independiente** (un agente sin contexto, sobre la pantalla entera): 15 defectos, todos corregidos. Los que
+habrían engañado a alguien: «no te falta ninguno» con un estado de cuenta sin subir, «falta capturar» en una cuenta que no se concilia, un «Corregir» que el servidor iba a negar, lo pasado a otra lista que ya no
+se podía deshacer al recargar, y un reparto escrito que se borraba al marcar otro depósito.
+
+**Medido en producción** (2026-12-16, sólo lectura, autorizada por Francisco; la consulta real de la pantalla, del 16-nov al 16-dic):
+- **Tardaba de 2 a 9 segundos y se corrigió antes del PR.** Cruzar los cobros con sus cortes y sus cajas dentro de la base hacía 8
+  millones de comparaciones. Se leen por separado y se cruzan en el servidor: de 2.1 a 0.6–1.2 s con un mes, de 2.8–9.5 a 0.6 s con dos,
+  y ninguna lectura pasa de 0.25 s. Mismo resultado en 4 rangos (el mayor, 3,752 depósitos con documento): 0 diferencias.
+- **De 3,247 depósitos, a una persona le tocan 106 por día hábil:** 54 de sucursales, 41 de clientes y 11 del resto. Es la carga de R1
+  sin la ficha con foto; la ficha de la fase había estimado 89.
+- **Al abrir hoy saldrían 554 por identificar:** 386 de sucursales, 71 de clientes y 97 del resto. Dos de cada tres son de los últimos 10 días.
+- **La única cuenta que no se concilia es BB 3660** (66 depósitos, salen «Sin dato»). Las otras dos de las que se sospechaba sí se concilian.
+- ⚠️ **El reparto de la migración casi no alcanza a nadie que hoy use Bancos.** El rol `tesoreria` no ha abierto Bancos en 21 días;
+  quienes lo usan son `finanzas` y `finanzas_operativo`. Y `vendedor_telemarketing`, que levanta la mayoría de las cotizaciones, no recibe la
+  lista de clientes. Falta que Francisco diga a quién; se da en `/admin/roles`, sin código.
+
+**Pruebas:** 75 comprobaciones del servicio real contra Postgres como `app_runtime`; 94 del servidor y 81 de las pantallas; 56 errores
+puestos a propósito, los 56 salen en rojo; recorrido en escritorio, oscuro, Fold 7 y celular con el
+servicio real, 303 comprobaciones sin fallas.
+
+**Falta:** las dos migraciones antes del código, una por una; repartir los permisos (la llave de las sucursales hoy no la tiene nadie
+fuera de `superadmin`) y que quien los reciba vuelva a entrar; el paralelo con Tesorería del 23 al 30. **NO MEDIDO:** lo que tarda desde
+la API de producción (se midió desde fuera del servidor), lector de pantalla, `forced-colors` y zoom.
+
 ## Bitácora
 
 - **2026-11-26** — Rastreo a mano de 623 facturas de contado de Morelia Abastos (10-sep → 26-nov) y cruce con el
@@ -1110,3 +1287,24 @@ un festivo la alerta se adelanta un día.
   y D9 el mismo día.
 - **2026-12-15 (noche)** — Edgar dijo que sí a las cuatro. R1 🧪: el rótulo dice «Sin capturar en Kepler» y el plazo es uno solo
   con Bancos, 5 días hábiles. Sigue R2 (los dos tiempos).
+- **2026-12-16** — Francisco pide dejar el libro del banco en Drive antes del 1 de enero e identificar todo en la Suite, y que eso
+  dispare el registro en Kepler. Medido (§17): el libro repite lo que después se captura en Kepler (tienda 99 %, día 95 %); la
+  tarjeta sale sola; el efectivo necesita su ficha. Queda la ficha de `[CSU.51]`, GRANDE y sin código: Francisco propuso D10 a
+  D13 y aceptó D14 y D15.
+- **2026-12-16 (tarde)** — Edgar dijo que sí a las seis. Arranca R1, «Depósitos por identificar».
+- **2026-12-16 (noche)** — R1: el motor está hecho y probado (`e202cadd0`, `40840861e`) y la pantalla está dibujada con un día
+  real, en espera del visto de Francisco antes de escribirla. Medido al construirlo: la tarjeta da su sucursal 714 de 715 veces,
+  y el día de la venta sólo entre semana (el banco junta el viernes, sábado y domingo en el lunes). ⭐ **BBVA pega al folio la
+  referencia que tecleó quien depositó** (7 dígitos del banco y 8 de la referencia) y nadie la leía: la traen 158 de 655
+  depósitos de ventanilla, y de los 151 con documento en Kepler los 151 son cobro de un cliente. En los cobros de Canindo, los que
+  traen clave pasan de 10 a 44 de 411. ⚠️ **Pendiente de Edgar:** Cobros de clientes (CAU, timbra ante el SAT) y la `SSMMDD` de la
+  sucursal (CB.132) siguen sin leerla; una `SSMMDD` depositada en ventanilla de BBVA hoy no se reconoce. La pieza que la separa
+  ya existe (`referenciaDelDepositante`) y falta decidir si esos dos la usan.
+- **2026-12-16 (cierre de R1)** — Francisco dio el visto al dibujo y R1 queda 🧪: el servidor en `6a91f65c3` y las dos pantallas en el
+  commit de este renglón. Lo que cambió contra el dibujo y lo que encontró la revisión independiente están en «R1 — cómo quedó». Sigue soltarla:
+  migraciones, permisos, y el uso con Tesorería y la gestora antes del 22.
+- **2026-12-16 (antes del PR)** — Francisco autorizó una lectura en producción y encontró dos cosas que ninguna prueba local veía: la
+  consulta tardaba de 2 a 9 segundos (corregida, mismo resultado) y el reparto de permisos no alcanza a quienes usan Bancos. Las cifras están
+  en «R1 — cómo quedó». Lección: con pocas filas de prueba el planeador elige bien; un cruce de tres listas se mide con los datos reales.
+  Las compuertas del push encontraron además estilos que atravesaban componentes y cinco pruebas que no iban a cargar en el CI; al mirar
+  las capturas, que en modo oscuro lo marcado no se distinguía. Corregido todo antes del PR.
