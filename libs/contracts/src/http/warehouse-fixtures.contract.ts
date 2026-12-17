@@ -720,8 +720,11 @@ export function racksDeLaCara(
 ): number[] {
   if (cara.racks_modo === 'ninguno') return [];
   const todos = Array.from({ length: Math.max(0, racksDeLaPieza) }, (_, i) => i + 1);
-  if (cara.racks_modo === 'nones') return todos.filter((r) => r % 2 === 1);
-  if (cara.racks_modo === 'pares') return todos.filter((r) => r % 2 === 0);
+  // `[UB.PL.26]` Un tramo de nones o de pares: «los nones del 1 al 9». Sin extremos, la corrida entera.
+  const enTramo = (r: number) =>
+    (cara.rack_desde == null || r >= cara.rack_desde) && (cara.rack_hasta == null || r <= cara.rack_hasta);
+  if (cara.racks_modo === 'nones') return todos.filter((r) => r % 2 === 1 && enTramo(r));
+  if (cara.racks_modo === 'pares') return todos.filter((r) => r % 2 === 0 && enTramo(r));
   if (cara.racks_modo === 'rango') {
     const d = cara.rack_desde ?? 1;
     const h = cara.rack_hasta ?? racksDeLaPieza;

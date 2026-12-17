@@ -183,6 +183,8 @@ export * from './http/autoabasto-captura.contract';
 export * from './http/impuestos-compra.contract';
 export * from './http/warehouse-locations.contract';
 export * from './http/warehouse-fixtures.contract';
+// [UB.PL.26] El plano libre en cuadros: mover, girar, partir y unir.
+export * from './http/warehouse-plano.contract';
 export * from './http/warehouse-retiro.contract';
 // [GP.2] Pool de surtido con pedidos de Kepler (U-D-40) y armado de olas por tamaño.
 export * from './http/warehouse-picking-kepler.contract';

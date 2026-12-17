@@ -283,9 +283,59 @@ Maqueta con los 98 racks reales, para mirar antes de construir:
 - Si el croquis configurado **se parece a Padre Hidalgo**: nadie de la sucursal lo ha mirado
   (punto 7 de la DoD, abierto desde el 2026-11-26).
 
+## 11b. Tercera vuelta (2026-12-17) — el plano libre en cuadros
+
+> **Pedido de Edgar, textual:** *«ya solo falta que todo se pueda mover y ser movible a toda posición,
+> partir pasillos, poner cabeceras entre pasillos, etc.»* Se le ofrecieron dos caminos —la rejilla
+> mejorada o un plano libre— y **eligió el plano libre en cuadros** (firmado el 2026-12-17).
+
+**Lo medido ese día en prod** (sólo lectura, `system_identifier` verificado): 35 caras vivas en 22
+piezas de 4 almacenes, **6 colocadas** (todas de Padre Hidalgo), nadie movió el croquis desde el
+2026-12-04. La rejilla no podía: poner nada arriba del renglón 1 ni entre dos renglones, mover un
+mueble entero, poner algo en medio de un corredor, ni partir un pasillo — la base además rechazaba
+«nones del 1 al 9», más de 4 caras por mueble y más de 40 × 60.
+
+⛔ **Hallazgo al probar la migración:** la columna `mira` nació `varchar(8)` e «izquierda» tiene nueve
+letras. **Ninguna cara ha podido mirar a la izquierda nunca**; la base lo rechazaba con un error de
+largo (0 caras mirando a la izquierda en prod). Se arregla en la misma migración.
+
+### El modelo
+
+| | Rejilla (`[UB.PL.11]`) | Plano en cuadros (`[UB.PL.26]`) |
+|---|---|---|
+| Qué es una posición | una celda = un mueble entero | un **cuadro**; **un rack ocupa un cuadro**, así que el largo sale de los racks y nadie mide metros |
+| Dónde está una cara | su celda y hacia dónde mira | su **primer cuadro** y hacia dónde mira; corre a lo ancho si mira arriba o abajo, a lo alto si mira a un lado |
+| El corredor | lo que queda entre dos renglones, fijo | **el espacio vacío** entre muebles: se pone ahí lo que haya en la tienda |
+| La regla física | una cara por lado en cada celda | **una cara por lado en cada cuadro**, cuadro por cuadro |
+| Partir un pasillo | no se podía | se corta una cara en un rack y queda en dos tramos («nones del 1 al 11» y «del 13 al 21»), cada uno movible |
+| Lo de enfrente | la celda vecina | se camina desde cada rack por el corredor vacío hasta la primera cara que mire de regreso |
+
+⭐ **Reemplaza a la segunda vuelta en lo que todavía no se había construido**: `[UB.PL.16]` (el ancla),
+`[UB.PL.17]` (la orientación por pasillo, que ahora es la mira de cada cara y el giro del mueble),
+`[UB.PL.18]` y `[UB.PL.19]` (los tramos). Una cabecera entre dos mitades de pasillo se dice partiendo
+el pasillo y poniéndola en el paso. `[UB.PL.20]` a `[UB.PL.25]` siguen vigentes y se construyen sobre
+el plano.
+
+⚠️ **Lo que no dice todavía:** el sentido de los racks a lo largo del mueble sigue la convención
+(izquierda a derecha, arriba abajo). Una tienda que numere al revés lo verá al revés hasta que se
+decida guardar el sentido.
+
+### Las rebanadas
+
+| | Qué | Estado |
+|---|---|---|
+| **R1** C0+C1 | Migración que afloja los candados (16 caras, tramos de nones y pares, 120 × 120, `mira` de 12 letras) y el dominio puro en `libs/contracts/src/http/warehouse-plano.contract.ts`: mover varias caras en un solo gesto, todo o nada; mover y girar el mueble entero; qué tiene enfrente; partir y unir; y pasar el croquis de la rejilla al plano sin cambiar lo que dice | 🔨 en código |
+| **R2** C2 | La API valida y guarda con el dominio nuevo: un arrastre, una petición; partir y unir en una transacción | ⬜ |
+| **R3** C3 | El editor: arrastrar a cualquier cuadro, girar, partir y unir, mover el mueble completo, deshacer, con teclado. Al entrar, las 6 caras de hoy se pasan al plano con `deLaRejillaAlPlano` | ⬜ |
+| **R4** C3 | El Mapa de consulta dibuja el plano, también en 390 px. ⛔ Veda: el Mapa es el universo del inventario 13+13 | ⬜ |
+
+⭐ **Hasta R3 la pantalla no cambia.** La migración sólo afloja, así que puede llegar a prod antes
+que el código que la usa; el editor de la rejilla sigue igual hasta que lo reemplace el del plano.
+
 ## 12. Bitácora
 
 | Fecha | Qué |
 |---|---|
 | 2026-11-26 | Anexo abierto. Medido: 60 de 315 ubicaciones de PH son cabeceras dadas de alta como pasillos; 0 de 9 almacenes con croquis; 51 asignaciones vivas. Tablero: 10 fases 🔨 contra cupo de 4 ⇒ **anexo, no fase nueva** |
 | 2026-11-28 | **Segunda vuelta** (§11): el pasillo es una **fila de racks** y la cabecera se ancla **ENTRE** dos (Edgar, mirando la maqueta). Medido en prod el 27-nov: las cabeceras son **7 y no 5** (J y K también), **62 de 160 racks** se dibujan dos veces, el croquis mide **7.4 pantallas** usando 194 px de 1,889, el pie **contradice** al dibujo y `POST /fixtures` **no tiene un solo consumidor**. Items `[UB.PL.16]`–`[UB.PL.25]`, decisiones **D7–D9** |
+| 2026-12-17 | **Tercera vuelta** (§11b): Edgar elige el **plano libre en cuadros** sobre la rejilla mejorada. R1 (C0+C1, `[UB.PL.26]`): la migración afloja tres candados y arregla `mira`, que no admitía «izquierda»; el dominio del plano queda en contracts con 22 pruebas y 12 mutaciones en rojo. Reemplaza a `[UB.PL.16]`–`[UB.PL.19]`, que no se habían construido |
