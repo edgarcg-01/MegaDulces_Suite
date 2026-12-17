@@ -20,6 +20,9 @@ const ok = (c, m) => { if (c) { pass++; console.log('  ✓', m); } else { fail++
 const noMedido = (m) => { nm++; console.log('  ·  NO MEDIDO —', m); };
 const salir = () => { console.log(`\n  ${pass} ✓ · ${fail} ✗ · ${nm} no medido`); process.exit(fail ? 1 : (pass ? 0 : 2)); };
 
+/** Las columnas que lee la vista de RH.26.4 (y esta migración). */
+const COLUMNAS_LOGS = ["tenant_id", "device_id", "device_user_id", "device_uid", "verify_mode", "verify_label", "punch_type", "punch_label",
+  "work_code", "employee_id", "imported_at", "user_id", "source", "punched_at", "punched_local"];
 const MIN = 60 * 1000, HORA = 60 * MIN, DIA = 24 * HORA;
 /** Una checada grabada en `grabada` (UTC) que llegó en `llegada` (UTC). México es UTC−6. */
 const checada = (dev, codigo, grabada, llegada) => {
@@ -36,6 +39,12 @@ const checada = (dev, codigo, grabada, llegada) => {
   try {
     await knex.transaction(async (trx) => {
       if (!(await trx.raw(`SELECT to_regclass('hr.attendance_logs') t`)).rows[0].t) { noMedido('la base no tiene hr.attendance_logs'); throw REVERTIR; }
+      // Una base atrasada (p. ej. el Docker local con migraciones de septiembre) no mide nada: se declara, no es un ✗.
+      const faltan = (await trx.raw(`SELECT c FROM unnest(?::text[]) c WHERE NOT EXISTS (
+          SELECT 1 FROM information_schema.columns i WHERE i.table_schema = 'hr' AND i.table_name = 'attendance_logs' AND i.column_name = c)`,
+        [COLUMNAS_LOGS])).rows.map((r) => r.c);
+      if (faltan.length) { noMedido(`a hr.attendance_logs le faltan columnas de migraciones previas: ${faltan.join(", ")}`); throw REVERTIR; }
+      if (!(await trx.raw(`SELECT to_regclass('hr.attendance_sites') s`)).rows[0].s) { noMedido("la base no tiene hr.attendance_sites"); throw REVERTIR; }
       await RH264.up(trx);
       await MIG.up(trx);
       await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [T]);
