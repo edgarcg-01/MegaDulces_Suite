@@ -13,10 +13,10 @@ const fecha = (iso: string | null) => (iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `
 
 export function htmlDelAviso(a: AvisoDePago, logo = '', anexo = false): string {
   const filas = a.facturas.map((f) => {
-    const notas = f.notas.map((n) => `<tr class="apl"><td colspan="3">↳ ${esc(n.nombre)} ${esc(n.referencia ?? '')} <span class="int">(${esc(n.documento)})</span></td>
+    const notas = f.notas.map((n) => `<tr class="apl"><td colspan="3"><span class="fl">↳</span> ${esc(n.nombre)} ${esc(n.referencia ?? '')} <span class="int">(${esc(n.documento)})</span></td>
       <td class="mono">${fecha(n.fecha)}</td><td class="r mono">−${money(n.importe)}</td><td></td></tr>`).join('');
     const desc = f.descuento > 0.005
-      ? `<tr class="apl"><td colspan="3">↳ Descuento al pagar (su nota de crédito por emitir)</td><td></td><td class="r mono">−${money(f.descuento)}</td><td></td></tr>`
+      ? `<tr class="apl"><td colspan="3"><span class="fl">↳</span> Descuento al pagar (su nota de crédito por emitir)</td><td></td><td class="r mono">−${money(f.descuento)}</td><td></td></tr>`
       : '';
     return `<tr>
       <td class="b">${esc(f.referencia ?? '—')}<div class="int">${esc(f.documento ?? '')}</div></td>
@@ -50,6 +50,7 @@ thead th{font-size:7pt;text-transform:uppercase;letter-spacing:.05em;color:var(-
 tbody td{padding:1.5mm;border-bottom:1px solid var(--line);vertical-align:top}
 tr{page-break-inside:avoid}thead{display:table-header-group}
 tr.total td{padding:2mm 1.5mm;border-top:1.5px solid var(--ink);border-bottom:0;font-weight:700}
+.fl{display:inline-block;width:2mm;height:1.6mm;margin-right:1mm;border-left:.7pt solid var(--ink-2);border-bottom:.7pt solid var(--ink-2);vertical-align:.4mm;font-size:0;color:transparent;overflow:hidden}
 tr.apl td{padding:.6mm 1.5mm .6mm 5mm;border-bottom:1px dotted var(--line);font-size:7.5pt;color:var(--ink-2)}
 .r{text-align:right}.mono{font-family:Consolas,'Courier New',monospace;font-size:8pt}.b{font-weight:700}
 .uuid{font-size:7pt;word-break:break-all}.int{font-size:7pt;color:var(--muted);font-weight:400}.falta{color:var(--bad)}
