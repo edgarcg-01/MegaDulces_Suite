@@ -57,7 +57,7 @@ const sinPagar = { estado: 'sin_pagar', desfase_dias: null, pagado: 0, pagos: []
 function servicio(trx, saldos) {
   const s = Object.create(Servicio.prototype);
   Object.assign(s, {
-    logger: { log() {}, warn() {}, error() {}, debug() {} },
+    logger: { log: () => undefined, warn: () => undefined, error: () => undefined, debug: () => undefined },
     tenantCtx: { requireTenantId: () => T, get: () => ({ tenantId: T, userId: null }) },
     tk: { run: (fn) => trx.transaction((sp) => fn(sp)) },
     ledger: null,
