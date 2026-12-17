@@ -252,6 +252,9 @@ export class RhCapturaIncidenciaComponent {
       const minutos = tipo === 'comida_distinta' && this.alias()[tipo] === TRABAJO_CORRIDO ? '0' : f.minutos;
       return { ...f, incident_type: tipo, reason: motivo, authorized_by_name: autorizo, minutos };
     });
+    // `[RH.30.6]` El saldo de HOY, solo: en una semana pasada el de la tabla puede estar ya gastado después.
+    const cod = this.form()?.person_code;
+    if (tipo === 'horas_extra' && cod) this.verSaldo(cod);
   }
 
   /** `[RH.18.6]` Todos los demás tipos (los que no van destacados), cada uno con su nombre de Mega Talento si lo tiene. */

@@ -1,5 +1,20 @@
 # Recursos Humanos › Asistencia — relojes y personas
 
+## RH.30.5 a RH.30.7 · Horas extra: sólo con horario asignado, y que sí se descuenten (2026-12-16)
+
+**El problema.** Sin horario asignado, la hora de salida se deducía de las checadas y la misma persona tenía dos cifras. Y el
+saldo no bajaba porque nadie capturaba cuando alguien salía antes usando sus horas: la resta estaba bien, faltaba el registro.
+
+**La solución.** Las horas extra se miden sólo contra el horario que asignó RH. Al capturar un día en que salió antes, «Uso
+de horas extra» va primero con las horas puestas y el saldo a la vista. La vista «Salidas» lista las que siguen sin capturar.
+
+**Implementada.** `logic/asistencia-persona.ts` (`jornadaDe`, `faltoPorSalirMin`), `incidencia-captura.ts`,
+`salidasSinCapturar` en `reporte-formato.ts` y `rh-salidas-tempranas.component.ts`. Sin migración.
+
+**Por qué así.** Nada se descuenta solo: pudo salir por permiso o por cita. Se propone lo que le faltó por trabajar, no lo que
+se adelantó: quien se va sin comer no debe su hora de comida. ⛔ RH.30.5 no se suelta hasta asignar los horarios que faltan.
+Pendiente: cambiar un horario recalcula los días pasados (falta que tenga fecha de inicio) y la salida después de medianoche.
+
 ## RH.30.4 · El recuadro del día avisa si checó en otra plaza (2026-12-16)
 
 **El problema.** Quien entraba en una tienda y salía en otra se veía con una sola checada, y quien trabajaba el día

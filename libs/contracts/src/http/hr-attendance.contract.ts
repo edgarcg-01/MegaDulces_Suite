@@ -102,6 +102,11 @@ export interface HrDiaAsistencia {
   comidaMin?: number | null;
   comidaExcesoMin?: number | null;
   salidaAntesMin?: number | null;
+  /**
+   * `[RH.30.6]` Salió 30 min o más antes de su hora y nada lo justifica todavía: lo que le FALTÓ por trabajar por salirse (no lo que
+   * se adelantó: quien se fue sin comer no debe su hora de comida). Sin la llave = no aplica. El día en curso no ha terminado: no se usa.
+   */
+  faltoPorSalirMin?: number;
   esperadoMin?: number | null;
   // ── `[RH.1.10]` Horas extra y ajustes del día (Mega Talento ee4ff38) ──
   /** A qué hora debía salir ese día (su referencia de entrada + su jornada). */

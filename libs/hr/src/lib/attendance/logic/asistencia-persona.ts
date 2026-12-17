@@ -617,7 +617,11 @@ export function calcularAsistencia(e: EntradaAsistencia): AsistenciaPersonas {
         }
         extraGanadas += extraMin;
         extraUsadasPeriodo += extraUsadas;
+        // `[RH.30.6]` Lo que podría cubrir con horas extra. Lo que ya está justificado (o ya usó horas ese día) no se vuelve a pedir.
+        const faltoPorSalir = !justificacion && esperadoMin !== null && (salidaAntesMin ?? 0) >= EXTRA_BLOQUE_MIN
+          ? Math.min(salidaAntesMin as number, esperadoMin - netas) : 0;
         const extra = {
+          ...(faltoPorSalir >= EXTRA_BLOQUE_MIN ? { faltoPorSalirMin: faltoPorSalir } : {}),
           comida: det.comida,
           horasNetas: formatHoras(netas),
           netasMin: netas || det.netasMin,

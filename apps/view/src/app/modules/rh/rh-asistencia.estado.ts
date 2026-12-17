@@ -5,7 +5,7 @@ import { Permission } from '../../core/constants/permissions';
 import {
   RhService, SEMANAS_POR_ANIO, etiquetaSemana, fechaCorta, hoyEnMexico, juevesDeLaSemana, rhError, semanaFiscal, sumarDias,
 } from './rh.service';
-import { faltasDelPeriodo, rebasados } from './reporte-formato';
+import { faltasDelPeriodo, salidasSinCapturar, rebasados } from './reporte-formato';
 
 export type AtajoPeriodo = 'hoy' | 'esta' | 'pasada';
 
@@ -126,6 +126,8 @@ export class RhAsistenciaEstado {
   /** En una sucursal sin hora límite no se mide tolerancia: no hay número que dar (null, no un cero). */
   readonly nRebasados = computed(() => (this.datos()?.mideRetardo === false ? null : rebasados(this.datos()).usables.length));
   readonly nFaltas = computed(() => faltasDelPeriodo(this.datos(), this.hoy()).length);
+  /** `[RH.30.7]` Salidas tempranas que nadie ha capturado en el periodo. */
+  readonly salidas = computed(() => salidasSinCapturar(this.datos(), this.hoy(), this.pendientesLista(), this.saldosHE()));
 
   readonly puedeVerIncidencias = computed(() => this.perms.hasAny(
     Permission.HR_ATTENDANCE_VER, Permission.HR_INCIDENTS_CAPTURAR, Permission.HR_INCIDENTS_CALIFICAR,

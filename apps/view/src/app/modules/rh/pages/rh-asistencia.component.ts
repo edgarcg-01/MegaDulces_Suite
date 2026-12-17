@@ -22,6 +22,7 @@ import { RhExpedienteFirmasComponent } from '../components/rh-expediente-firmas.
 import { RhCapturaIncidenciaComponent } from '../components/rh-captura-incidencia.component';
 import { RhIncidenciasDelDiaComponent } from '../components/rh-incidencias-del-dia.component';
 import { type FormCaptura, aliasDelDia, contextoDelDia, formDelDia, sugerenciasDelDia } from '../incidencia-captura';
+import { RhSalidasTempranasComponent } from '../components/rh-salidas-tempranas.component';
 import { RhFaltasComponent } from './rh-faltas.component';
 import { RhToleranciaComponent } from './rh-tolerancia.component';
 import { RhIncidenciasComponent } from './rh-incidencias.component';
@@ -55,7 +56,7 @@ interface FormFicha { codigo: string; nombre: string; seccion: string; promotora
   imports: [
     NgTemplateOutlet, FormsModule, ButtonModule, InputTextModule, SelectModule, PopoverModule, LoadStateComponent, SidePeekComponent,
     RhMarcoComponent, RhFiltrosComponent, RhAvisosSemanaComponent, RhReporteSemanalComponent, RhPersonaDiasComponent, RhExpedienteFirmasComponent, RhCapturaIncidenciaComponent, RhIncidenciasDelDiaComponent,
-    RhFaltasComponent, RhToleranciaComponent, RhIncidenciasComponent, RhRelojesComponent, RhNombresPorConfirmarComponent,
+    RhSalidasTempranasComponent, RhFaltasComponent, RhToleranciaComponent, RhIncidenciasComponent, RhRelojesComponent, RhNombresPorConfirmarComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -73,6 +74,9 @@ interface FormFicha { codigo: string; nombre: string; seccion: string; promotora
           <button type="button" [attr.aria-pressed]="ver() === 'semana'" (click)="irAVer('semana')">Semana</button>
           <button type="button" [attr.aria-pressed]="ver() === 'faltas'" (click)="irAVer('faltas')">
             Faltas@if (est.datos()) {&ngsp;<b class="ra-ver-n">{{ est.nFaltas() }}</b> }
+          </button>
+          <button type="button" [attr.aria-pressed]="ver() === 'salidas'" title="Salidas tempranas sin capturar" (click)="irAVer('salidas')">
+            Salidas@if (est.datos()) {&ngsp;<b class="ra-ver-n">{{ est.salidas().length }}</b> }
           </button>
           <button type="button" [attr.aria-pressed]="ver() === 'tolerancia'" (click)="irAVer('tolerancia')">
             Tolerancia@if (est.datos() && est.nRebasados() !== null) {&ngsp;<b class="ra-ver-n">{{ est.nRebasados() }}</b> }
@@ -109,6 +113,10 @@ interface FormFicha { codigo: string; nombre: string; seccion: string; promotora
 
       @switch (ver()) {
         @case ('faltas') { <app-rh-faltas [embebido]="true" /> }
+        @case ('salidas') {
+          @if (aviso(); as a) { <p class="ra-banner" [class.bad]="a.mal" role="status">{{ a.texto }}</p> }
+          <app-rh-salidas-tempranas [capturable]="puedeCapturar()" (capturarDia)="capturarEnTabla($event)" (abrir)="abrir($event)" />
+        }
         @case ('tolerancia') { <app-rh-tolerancia [embebido]="true" /> }
         @default {
 
@@ -685,9 +693,9 @@ export class RhAsistenciaComponent {
   /** `[RH.13.5]` Qué se ve de la semana y qué panel está abierto: en la URL, para que un enlace llegue igual. */
   private readonly ruta = inject(ActivatedRoute);
   private readonly q = toSignal(this.ruta.queryParamMap, { initialValue: this.ruta.snapshot.queryParamMap });
-  readonly ver = computed<'semana' | 'faltas' | 'tolerancia'>(() => {
+  readonly ver = computed<'semana' | 'faltas' | 'salidas' | 'tolerancia'>(() => {
     const v = this.q().get('ver');
-    return v === 'faltas' || v === 'tolerancia' ? v : 'semana';
+    return v === 'faltas' || v === 'salidas' || v === 'tolerancia' ? v : 'semana';
   });
   readonly panel = computed<'incidencias' | 'relojes' | 'nombres' | null>(() => {
     const p = this.q().get('panel');
@@ -766,7 +774,7 @@ export class RhAsistenciaComponent {
     });
   }
 
-  irAVer(v: 'semana' | 'faltas' | 'tolerancia'): void {
+  irAVer(v: 'semana' | 'faltas' | 'salidas' | 'tolerancia'): void {
     void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ver: v === 'semana' ? null : v }, queryParamsHandling: 'merge' });
   }
 
@@ -859,9 +867,12 @@ export class RhAsistenciaComponent {
   private abrirCaptura(p: HrPersonaAsistencia, fecha: string, origen: 'tabla'): void {
     const d = diasPorFecha(p).get(fecha);
     const hoy = this.est.hoy();
-    const form = formDelDia(p.codigo, fecha, d);
+    // `[RH.30.6]` Su saldo de horas extra al último día de lo que se ve. Sin leer ≠ cero: quien no está en el banco tiene 0.
+    const saldos = this.est.saldosHE();
+    const saldo = saldos ? saldos.get(p.codigo) ?? 0 : null;
+    const form = formDelDia(p.codigo, fecha, d, saldo);
     this.capturaForm.set(form);
-    this.captura.set({ codigo: p.codigo, nombre: p.nombreCompleto || p.nombre, fecha, sugeridos: sugerenciasDelDia(d, fecha, hoy), alias: aliasDelDia(d), deLoChecado: !!form.entrada, contexto: contextoDelDia(d, fecha, hoy), origen, incidencias: d?.incidencias ?? [] });
+    this.captura.set({ codigo: p.codigo, nombre: p.nombreCompleto || p.nombre, fecha, sugeridos: sugerenciasDelDia(d, fecha, hoy, saldo), alias: aliasDelDia(d), deLoChecado: !!form.entrada, contexto: contextoDelDia(d, fecha, hoy, { min: saldo, al: this.est.rango().hasta }), origen, incidencias: d?.incidencias ?? [] });
   }
 
   cerrarCaptura(): void { this.captura.set(null); this.capturaForm.set(null); }

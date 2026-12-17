@@ -333,6 +333,25 @@ export function faltasDelPeriodo(d: HrAsistenciaResponse | null, hoy: string): F
   return out.sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.persona.nombreCompleto || a.persona.nombre).localeCompare(b.persona.nombreCompleto || b.persona.nombre));
 }
 
+export interface SalidaTemprana { persona: HrPersonaAsistencia; dia: HrDiaAsistencia; faltoMin: number; saldoMin: number | null; }
+
+/**
+ * `[RH.30.7]` Las salidas tempranas del periodo que nadie ha capturado. Sin hoy (no ha terminado) y sin el día que ya tiene una
+ * incidencia por calificar. Primero quien tiene horas extra para cubrirla; luego por día y nombre. Saldo null = no se pudo leer.
+ */
+export function salidasSinCapturar(
+  d: HrAsistenciaResponse | null, hoy: string, pendientes: readonly Pick<IncidenciaPendiente, 'person_code' | 'date_from' | 'date_to'>[], saldos: Map<string, number> | null,
+): SalidaTemprana[] {
+  const out: SalidaTemprana[] = [];
+  for (const p of d?.personas ?? []) for (const s of p.semanas) for (const dia of s.dias) {
+    if (!dia.faltoPorSalirMin || dia.fecha >= hoy) continue;
+    if (pendientes.some((i) => i.person_code === p.codigo && i.date_from <= dia.fecha && (i.date_to || i.date_from) >= dia.fecha)) continue;
+    out.push({ persona: p, dia, faltoMin: dia.faltoPorSalirMin, saldoMin: saldos ? saldos.get(p.codigo) ?? 0 : null });
+  }
+  const nombre = (x: SalidaTemprana) => x.persona.nombreCompleto || x.persona.nombre;
+  return out.sort((a, b) => Number((b.saldoMin ?? 0) > 0) - Number((a.saldoMin ?? 0) > 0) || a.dia.fecha.localeCompare(b.dia.fecha) || nombre(a).localeCompare(nombre(b), 'es'));
+}
+
 // ── Agrupado por departamento ───────────────────────────────────────────────────────────────
 
 export const SIN_DEPARTAMENTO = 'SIN DEPARTAMENTO';
