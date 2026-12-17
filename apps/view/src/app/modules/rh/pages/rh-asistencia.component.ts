@@ -32,7 +32,7 @@ import { RhAsistenciaEstado } from '../rh-asistencia.estado';
 import { RhService, fechaCorta, rhError, sumarDias } from '../rh.service';
 import {
   GRUPOS_INCIDENCIA, type Irregularidad, columnasDelRango, cuentaIrregular, departamentoDe, diaLargo, diasPorFecha, difHorario, etiquetaParcial, firmaHoras,
-  hora12, horarioDe, horasTexto, irregularidadesDe, plazaEnLaSeccion as plazaDeSeccion, porDepartamento, SIN_DEPARTAMENTO,
+  hora12, horarioDe, horasTexto, irregularidadesDe, plazaEnLaSeccion as plazaDeSeccion, porDepartamento, saldoParaElDia, SIN_DEPARTAMENTO,
 } from '../reporte-formato';
 import { cubiertas, haySeleccion, personaUnica } from '../personas-seleccion';
 import { type ContextoExport, exportarPdfPersona, exportarPdfPlaza } from '../rh-exportar';
@@ -76,7 +76,7 @@ interface FormFicha { codigo: string; nombre: string; seccion: string; promotora
             Faltas@if (est.datos()) {&ngsp;<b class="ra-ver-n">{{ est.nFaltas() }}</b> }
           </button>
           <button type="button" [attr.aria-pressed]="ver() === 'salidas'" title="Salidas tempranas sin capturar" (click)="irAVer('salidas')">
-            Salidas@if (est.datos()) {&ngsp;<b class="ra-ver-n">{{ est.salidas().length }}</b> }
+            Salidas@if (est.datos() && !est.modoHoy()) {&ngsp;<b class="ra-ver-n">{{ est.salidas().length }}</b> }
           </button>
           <button type="button" [attr.aria-pressed]="ver() === 'tolerancia'" (click)="irAVer('tolerancia')">
             Tolerancia@if (est.datos() && est.nRebasados() !== null) {&ngsp;<b class="ra-ver-n">{{ est.nRebasados() }}</b> }
@@ -868,11 +868,11 @@ export class RhAsistenciaComponent {
     const d = diasPorFecha(p).get(fecha);
     const hoy = this.est.hoy();
     // `[RH.30.6]` Su saldo de horas extra al último día de lo que se ve. Sin leer ≠ cero: quien no está en el banco tiene 0.
-    const saldos = this.est.saldosHE();
-    const saldo = saldos ? saldos.get(p.codigo) ?? 0 : null;
+    // `[RH.30.8]` Lo que le queda para ESTE día: sin los usos que esperan calificación ni lo propuesto para sus días anteriores.
+    const saldo = saldoParaElDia(this.est.salidas(), this.est.pendientesLista(), this.est.saldosHE(), p.codigo, fecha);
     const form = formDelDia(p.codigo, fecha, d, saldo);
     this.capturaForm.set(form);
-    this.captura.set({ codigo: p.codigo, nombre: p.nombreCompleto || p.nombre, fecha, sugeridos: sugerenciasDelDia(d, fecha, hoy, saldo), alias: aliasDelDia(d), deLoChecado: !!form.entrada, contexto: contextoDelDia(d, fecha, hoy, { min: saldo, al: this.est.rango().hasta }), origen, incidencias: d?.incidencias ?? [] });
+    this.captura.set({ codigo: p.codigo, nombre: p.nombreCompleto || p.nombre, fecha, sugeridos: sugerenciasDelDia(d, fecha, hoy, saldo), alias: aliasDelDia(d), deLoChecado: !!form.entrada, contexto: contextoDelDia(d, fecha, hoy, { min: saldo, al: this.est.rango().hasta, leyendo: saldo === null && this.est.saldosLeyendo() }), origen, incidencias: d?.incidencias ?? [] });
   }
 
   cerrarCaptura(): void { this.captura.set(null); this.capturaForm.set(null); }

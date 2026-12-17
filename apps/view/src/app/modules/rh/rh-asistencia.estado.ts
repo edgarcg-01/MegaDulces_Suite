@@ -48,6 +48,8 @@ export class RhAsistenciaEstado {
   readonly pendientes = signal<number | null>(null);
   /** `[RH.18.7]` Las capturadas por calificar de la semana: la tabla las pinta (punteadas) en su día. */
   readonly pendientesLista = signal<HrIncidenciaDto[]>([]);
+  /** `[RH.30.8]` La lectura de lo que espera calificación FALLÓ (null en `pendientes` también es «todavía no llega»). */
+  readonly pendientesError = signal(false);
   /** Semanas cerradas que toca el periodo; null = no se pudo leer. */
   readonly cierres = signal<HrCierreDto[] | null>(null);
   /**
@@ -55,6 +57,8 @@ export class RhAsistenciaEstado {
    * Horas extra). null = no se pudo leer: la columna dice «—», nunca un cero.
    */
   readonly saldosHE = signal<Map<string, number> | null>(null);
+  /** `[RH.30.8]` Se está leyendo el saldo: no es lo mismo que «no se pudo leer». */
+  readonly saldosLeyendo = signal(false);
   readonly directorio = signal<HrPersonaDirectorioDto[] | null>(null);
   readonly directorioError = signal(false);
   /** Las plazas ya se leyeron con éxito (separa «todavía no sé» y «no se pudo leer» de «no hay ninguna»). */
@@ -163,7 +167,7 @@ export class RhAsistenciaEstado {
     // `[RH.14.8]` Otra plaza, otro periodo u otro grupo: lo de antes NO se queda pintado bajo la etiqueta nueva mientras
     // llega lo nuevo (se leían los totales de la semana pasada con «Semana del …» de la actual). Recalcular lo mismo
     // (`forzar` con la misma clave, p. ej. después de guardar un horario) sí conserva la tabla.
-    if (clave !== this.clave) { this.datos.set(null); this.pendientes.set(null); this.pendientesLista.set([]); this.cierres.set(null); }
+    if (clave !== this.clave) { this.datos.set(null); this.pendientes.set(null); this.pendientesLista.set([]); this.pendientesError.set(false); this.cierres.set(null); this.saldosHE.set(null); }
     this.clave = clave;
     this.cargar(site, desde, hasta);
   }
@@ -178,10 +182,12 @@ export class RhAsistenciaEstado {
     });
     this.leerIncidencias(site, desde, mi);
     this.leerNombresPorConfirmar(site, mi);
-    this.saldosHE.set(null);
+    // `[RH.30.8]` Al recalcular lo mismo (después de capturar) se conserva el saldo de antes hasta que llega el nuevo: si no,
+    // el globo del siguiente día decía «no se pudo leer su saldo» y dejaba de proponer.
+    this.saldosLeyendo.set(true);
     this.api.bancoHorasExtra(site, undefined, hasta).subscribe({
-      next: (b) => { if (mi === this.seq) this.saldosHE.set(new Map(b.personas.map((p) => [p.codigo, p.saldoMin]))); },
-      error: () => { if (mi === this.seq) this.saldosHE.set(null); },
+      next: (b) => { if (mi === this.seq) { this.saldosHE.set(new Map(b.personas.map((p) => [p.codigo, p.saldoMin]))); this.saldosLeyendo.set(false); } },
+      error: () => { if (mi === this.seq) { this.saldosHE.set(null); this.saldosLeyendo.set(false); } },
     });
     this.api.asistencia({ site_code: site, date_from: desde, date_to: hasta, only_promoters: this.soloPromotoras() }).subscribe({
       next: (d) => { if (mi !== this.seq) return; this.datos.set(d); this.loading.set(false); },
@@ -199,8 +205,8 @@ export class RhAsistenciaEstado {
     if (!this.puedeVerIncidencias()) return;
     const semana = { desde: juevesDeLaSemana(desde), hasta: sumarDias(juevesDeLaSemana(desde), 6) };
     this.api.incidencias({ site_code: site, date_from: semana.desde, date_to: semana.hasta, statuses: 'capturada' }).subscribe({
-      next: (l) => { if (mi === this.seq) { this.pendientes.set(l.length); this.pendientesLista.set(l); } },
-      error: () => { if (mi === this.seq) { this.pendientes.set(null); this.pendientesLista.set([]); } },
+      next: (l) => { if (mi === this.seq) { this.pendientes.set(l.length); this.pendientesLista.set(l); this.pendientesError.set(false); } },
+      error: () => { if (mi === this.seq) { this.pendientes.set(null); this.pendientesLista.set([]); this.pendientesError.set(true); } },
     });
     this.api.estadoCierre(site, semana.desde, semana.hasta).subscribe({
       next: (c) => { if (mi === this.seq) this.cierres.set(c); },

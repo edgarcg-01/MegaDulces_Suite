@@ -618,7 +618,11 @@ export function calcularAsistencia(e: EntradaAsistencia): AsistenciaPersonas {
         extraGanadas += extraMin;
         extraUsadasPeriodo += extraUsadas;
         // `[RH.30.6]` Lo que podría cubrir con horas extra. Lo que ya está justificado (o ya usó horas ese día) no se vuelve a pedir.
-        const faltoPorSalir = !justificacion && esperadoMin !== null && (salidaAntesMin ?? 0) >= EXTRA_BLOQUE_MIN
+        // `[RH.30.8]` Sólo con el día completo y de a pares: con checadas nones (salida no leída, o salió después de
+        // medianoche) la última marca no es su salida. Y no el día que por «Cambio de descanso» o «Descanso» no trabajaba.
+        const marcasDia = (datos?.horas.get(d.fecha) || []).length;
+        const diaCompleto = marcasDia >= 2 && marcasDia % 2 === 0 && laboralPorFecha.get(d.fecha) !== false;
+        const faltoPorSalir = !justificacion && diaCompleto && esperadoMin !== null && (salidaAntesMin ?? 0) >= EXTRA_BLOQUE_MIN
           ? Math.min(salidaAntesMin as number, esperadoMin - netas) : 0;
         const extra = {
           ...(faltoPorSalir >= EXTRA_BLOQUE_MIN ? { faltoPorSalirMin: faltoPorSalir } : {}),

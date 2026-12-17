@@ -339,14 +339,38 @@ export interface SalidaTemprana { persona: HrPersonaAsistencia; dia: HrDiaAsiste
  * `[RH.30.7]` Las salidas tempranas del periodo que nadie ha capturado. Sin hoy (no ha terminado) y sin el día que ya tiene una
  * incidencia por calificar. Primero quien tiene horas extra para cubrirla; luego por día y nombre. Saldo null = no se pudo leer.
  */
+/** `[RH.30.8]` Lo mínimo de una incidencia que espera calificación para la lista de salidas. */
+export type SalidaPendiente = Pick<IncidenciaPendiente, 'person_code' | 'date_from' | 'date_to'> & { incident_type?: string; minutes?: number | null };
+
+/** `[RH.30.8]` Los minutos de «Uso de horas extra» ya capturados que esperan calificación: todavía no bajan del saldo, pero ya están tomados. */
+export const usosPendientes = (pendientes: readonly SalidaPendiente[], codigo: string): number =>
+  pendientes.filter((i) => i.person_code === codigo && i.incident_type === 'horas_extra').reduce((t, i) => t + Math.max(0, i.minutes ?? 0), 0);
+
+/**
+ * `[RH.30.8]` El saldo para proponer en el globo de un día: si el día está en la lista, el que le queda ahí; si no, el
+ * saldo menos los usos que esperan calificación. null = no se pudo leer (no es cero).
+ */
+export function saldoParaElDia(salidas: readonly SalidaTemprana[], pendientes: readonly SalidaPendiente[], saldos: Map<string, number> | null, codigo: string, fecha: string): number | null {
+  const fila = salidas.find((s) => s.persona.codigo === codigo && s.dia.fecha === fecha);
+  if (fila) return fila.saldoMin;
+  return saldos ? Math.max(0, (saldos.get(codigo) ?? 0) - usosPendientes(pendientes, codigo)) : null;
+}
+
 export function salidasSinCapturar(
-  d: HrAsistenciaResponse | null, hoy: string, pendientes: readonly Pick<IncidenciaPendiente, 'person_code' | 'date_from' | 'date_to'>[], saldos: Map<string, number> | null,
+  d: HrAsistenciaResponse | null, hoy: string, pendientes: readonly SalidaPendiente[], saldos: Map<string, number> | null,
 ): SalidaTemprana[] {
   const out: SalidaTemprana[] = [];
-  for (const p of d?.personas ?? []) for (const s of p.semanas) for (const dia of s.dias) {
-    if (!dia.faltoPorSalirMin || dia.fecha >= hoy) continue;
-    if (pendientes.some((i) => i.person_code === p.codigo && i.date_from <= dia.fecha && (i.date_to || i.date_from) >= dia.fecha)) continue;
-    out.push({ persona: p, dia, faltoMin: dia.faltoPorSalirMin, saldoMin: saldos ? saldos.get(p.codigo) ?? 0 : null });
+  for (const p of d?.personas ?? []) {
+    // `[RH.30.8]` El saldo que queda para cada día, en orden: sin lo que ya espera calificación como «Uso de horas extra»
+    // ni lo que se propuso para sus días anteriores. Si no, dos salidas proponían gastar el mismo saldo dos veces.
+    let queda = saldos ? Math.max(0, (saldos.get(p.codigo) ?? 0) - usosPendientes(pendientes, p.codigo)) : null;
+    const dias = p.semanas.flatMap((s) => s.dias).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    for (const dia of dias) {
+      if (!dia.faltoPorSalirMin || dia.fecha >= hoy) continue;
+      if (pendientes.some((i) => i.person_code === p.codigo && i.date_from <= dia.fecha && (i.date_to || i.date_from) >= dia.fecha)) continue;
+      out.push({ persona: p, dia, faltoMin: dia.faltoPorSalirMin, saldoMin: queda });
+      if (queda !== null) queda = Math.max(0, queda - Math.min(dia.faltoPorSalirMin, queda));
+    }
   }
   const nombre = (x: SalidaTemprana) => x.persona.nombreCompleto || x.persona.nombre;
   return out.sort((a, b) => Number((b.saldoMin ?? 0) > 0) - Number((a.saldoMin ?? 0) > 0) || a.dia.fecha.localeCompare(b.dia.fecha) || nombre(a).localeCompare(nombre(b), 'es'));

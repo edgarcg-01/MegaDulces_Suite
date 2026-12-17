@@ -189,6 +189,7 @@ class RelojJob {
     // `[RH.30.2]` La revisión de la lista: se enciende al abrir sesión (`reconectar`) y luego va cada `LISTA_CADA_MS`.
     this.listaNoAntesDe = Infinity;
     this.huellaLista = null;              // la última lista que la Suite recibió; null = ninguna desde que arrancó
+    this.listaRecienMandada = false;      // `[RH.30.8]` el backfill acaba de mandar la lista: la reconexión que sigue no la relee
     this.fallosLista = 0;
   }
 
@@ -520,7 +521,9 @@ class RelojJob {
       } catch { this.infoReloj = null; }
       // `[RH.30.2]` Con sesión nueva, la primera vuelta del vigía relee la lista: quien se registró con la sesión caída
       // ya venía contado arriba, y antes no llegaba a la Suite hasta que checaba.
-      this.listaNoAntesDe = 0;
+      // `[RH.30.8]` Salvo que el backfill la acabe de mandar: releerla sería otro minuto con el reloj ocupado, para nada.
+      if (this.listaRecienMandada) this.listaRecienMandada = false;
+      else this.listaNoAntesDe = 0;
 
       this.fallosKeepalive = 0;
       this.ultimoError = null;
@@ -854,6 +857,10 @@ class RelojJob {
 
       const usuarios = normalizarUsuarios(lectura.users);
       await this.vaciarCola({ completa: true, usuarios });
+      // `[RH.30.8]` Esa lista ya llegó: cuenta como la última revisada, y la reconexión de abajo no la vuelve a leer.
+      this.huellaLista = huellaDe(usuarios);
+      this.listaNoAntesDe = Date.now() + LISTA_CADA_MS;
+      this.listaRecienMandada = true;
 
       if (lectura.horaReloj) {
         const desfase = Math.round((lectura.horaReloj.getTime() - Date.now()) / 1000);

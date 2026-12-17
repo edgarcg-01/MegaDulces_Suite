@@ -25,11 +25,17 @@ import { type SalidaTemprana, departamentoDe, diaLargo, firmaHoras, horasTexto }
     <app-load-state [loading]="est.loading() && !est.datos()" [error]="est.error()" (retry)="est.asegurar(true)">
       <section class="rt-card" aria-label="Salidas tempranas sin capturar">
         <p class="rt-nota">Salieron <b>30 min o más antes</b> de su hora y nadie lo ha capturado. Si usaron horas extra, captúralo para que
-          bajen de su saldo: <b>nada se descuenta solo</b>.
+          bajen de su saldo: <b>nada se descuenta solo</b>. «A favor» ya resta lo capturado que espera calificación y lo de sus días anteriores de la lista.
           @if (sinHorario(); as n) { <span>{{ n }} persona(s) no tienen horario asignado: de ellas no se sabe si salieron antes.</span> }
-          @if (est.puedeVerIncidencias() && est.pendientes() === null && !est.loading()) { <span class="rt-mal">No se pudo leer lo que espera calificación: alguna puede estar ya capturada.</span> }
+          @if (est.puedeVerIncidencias() && est.pendientesError()) { <span class="rt-mal">No se pudo leer lo que espera calificación: alguna puede estar ya capturada.</span> }
         </p>
-        @if (!est.salidas().length) {
+        <!-- [RH.30.8] «Hoy» no ha terminado: no hay salida temprana que medir (no es un cero). Y mientras llega lo que espera
+             calificación no se lista nada: saldría lo que ya se capturó. -->
+        @if (est.modoHoy()) {
+          <p class="rt-vacio">Hoy todavía no termina: las salidas tempranas se ven por semana. <button type="button" class="rt-link" (click)="est.irA('esta')">Ver esta semana</button></p>
+        } @else if (est.puedeVerIncidencias() && est.pendientes() === null && !est.pendientesError()) {
+          <p class="rt-vacio" role="status">Leyendo lo que espera calificación…</p>
+        } @else if (!est.salidas().length) {
           <p class="rt-vacio">Sin salidas tempranas por capturar en este periodo.</p>
         } @else {
           <div class="rt-scroll dt-scope">
@@ -67,6 +73,8 @@ import { type SalidaTemprana, departamentoDe, diaLargo, firmaHoras, horasTexto }
     .rt-nota { margin: 0; padding: var(--sp-3); font-size: var(--fs-sm); color: var(--text-muted); max-width: 90ch; line-height: 1.5; }
     .rt-nota b { color: var(--text-main); }
     .rt-mal { color: var(--bad-soft-fg); }
+    .rt-link { border: 0; background: none; padding: 0; font: inherit; color: var(--text-main); font-weight: 700; text-decoration: underline; cursor: pointer; min-height: var(--tap-min); }
+    .rt-link:focus-visible { outline: 2px solid var(--focus-ring); }
     .rt-vacio { margin: 0; padding: var(--sp-4) var(--sp-3); color: var(--text-muted); font-size: var(--fs-sm); }
     .rt-scroll { overflow-x: auto; }
     .rt-tabla { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }

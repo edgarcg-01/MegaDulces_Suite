@@ -13,6 +13,9 @@ de horas extra» va primero con las horas puestas y el saldo a la vista. La vist
 
 **Por qué así.** Nada se descuenta solo: pudo salir por permiso o por cita. Se propone lo que le faltó por trabajar, no lo que
 se adelantó: quien se va sin comer no debe su hora de comida. ⛔ RH.30.5 no se suelta hasta asignar los horarios que faltan.
+`[RH.30.8]` Sólo hay salida temprana con el día completo (checadas de a pares), laborable y terminado en la plaza: con
+checadas nones la última marca no es su salida, y quien terminó en otra tienda no salió antes. El saldo que se propone es
+el que queda: sin los usos que esperan calificación ni lo propuesto para sus días anteriores.
 Pendiente: cambiar un horario recalcula los días pasados (falta que tenga fecha de inicio) y la salida después de medianoche.
 
 ## RH.30.4 · El recuadro del día avisa si checó en otra plaza (2026-12-16)

@@ -6,6 +6,8 @@ import { sedeDe, type FilaEstancia } from './cruces';
  * Fase RH · `[RH.30.4]` — «Marcó en otra plaza» en la celda del día. Quien entra aquí y sale en otra tienda se veía con
  * una sola checada o como si hubiera salido antes, y quien trabajó el día completo allá, con falta. Aquí sólo se AVISA:
  * no mueve faltas, retardo, horas ni horas extra. Los relojes de una misma sede no cuentan como otra plaza.
+ * `[RH.30.8]` Lo único que quita: la propuesta de usar horas extra por «salir antes» (`faltoPorSalirMin`) del día en que
+ * su última checada fue en otra plaza. No salió antes: terminó allá.
  */
 const hhmm = (h: string): string => String(h || '').slice(0, 5);
 
@@ -40,7 +42,20 @@ export function conOtraPlaza(a: AsistenciaPersonas, siteCode: string, filas: Fil
         const otras = delDia(p.userId as string, fecha);
         if (otras.length) otraPlaza[fecha] = otras;
       }
-      return Object.keys(otraPlaza).length ? { ...p, otraPlaza } : p;
+      if (!Object.keys(otraPlaza).length) return p;
+      const terminoAlla = (f: string) => (otraPlaza[f] ?? []).some((o) => o.momento === 'salida' || o.momento === 'ambas');
+      // Sólo se rehace la semana que pierde una propuesta: lo demás del reporte queda tal cual.
+      const quita = (s: (typeof p.semanas)[number]) => s.dias.some((dia) => dia.faltoPorSalirMin && terminoAlla(dia.fecha));
+      if (!p.semanas.some(quita)) return { ...p, otraPlaza };
+      const semanas = p.semanas.map((s) => (!quita(s) ? s : {
+        ...s,
+        dias: s.dias.map((dia) => {
+          if (!dia.faltoPorSalirMin || !terminoAlla(dia.fecha)) return dia;
+          const { faltoPorSalirMin: _quitado, ...resto } = dia;
+          return resto;
+        }),
+      }));
+      return { ...p, semanas, otraPlaza };
     }),
   };
 }

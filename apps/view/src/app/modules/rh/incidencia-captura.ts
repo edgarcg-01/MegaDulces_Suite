@@ -202,7 +202,7 @@ export function formDelDia(persona: string, fecha: string, d: HrDiaAsistencia | 
  * `[RH.18.7]` Lo que pasó ese día, en una línea, arriba del globo: la razón por la que se abre. Lo dice el cálculo del
  * servidor tal cual (no se recalcula): «No checó en todo el día.», «Llegó 08:25 (+25 min), salió 18:00.».
  */
-export function contextoDelDia(d: HrDiaAsistencia | undefined, fecha: string, hoy: string, saldo: { min: number | null; al: string } | null = null): string {
+export function contextoDelDia(d: HrDiaAsistencia | undefined, fecha: string, hoy: string, saldo: { min: number | null; al: string; leyendo?: boolean } | null = null): string {
   if (!d) return fecha > hoy ? 'Un día que todavía no llega.' : 'Sin checadas que medir ese día.';
   switch (d.estado) {
     case 'falta': return fecha === hoy ? 'Todavía no checa hoy.' : 'No checó en todo el día.';
@@ -217,7 +217,9 @@ export function contextoDelDia(d: HrDiaAsistencia | undefined, fecha: string, ho
       const base = tarde ? `Llegó ${ent}${tarde}, salió ${sal}.` : `Checó de ${ent} a ${sal}.`;
       // `[RH.30.6]` Con el saldo a la vista se decide sin ir a buscarlo. El saldo es el del último día de la semana que se ve.
       if (!d.faltoPorSalirMin || fecha >= hoy) return base;
-      const tiene = !saldo || saldo.min === null ? 'No se pudo leer su saldo de horas extra.'
+      // `[RH.30.8]` Leyendo no es «no se pudo»: se dice que todavía llega.
+      const tiene = saldo?.leyendo ? 'Todavía se lee su saldo de horas extra: vuelve a abrir el día en un momento.'
+        : !saldo || saldo.min === null ? 'No se pudo leer su saldo de horas extra.'
         : saldo.min > 0 ? `Horas extra a favor al ${fechaCorta(saldo.al)}: ${duracion(saldo.min)}.` : `Sin horas extra a favor al ${fechaCorta(saldo.al)}.`;
       return `${base} Le faltaron ${duracion(d.faltoPorSalirMin)} por salir antes. ${tiene}`;
     }
