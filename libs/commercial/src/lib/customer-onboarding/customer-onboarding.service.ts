@@ -81,7 +81,7 @@ import {
 } from './kepler-cliente.armador';
 import { KeplerClienteSinkAdapter } from './kepler-cliente-sink.adapter';
 import {
-  RESULTADO_EN_BANDEJA, basesVivas, marcaAlta, sucursalesPendientes, valeLaPenaReintentar,
+  RESULTADO_EN_BANDEJA, basesVivas, marcaAlta, seCompletaLigada, sucursalesPendientes, valeLaPenaReintentar,
   type DisparoEscrituraAlta,
 } from './bandeja-kepler';
 import { LectorDocumentoAltaService, type ArchivoParaModelo, type ResultadoLecturaAlta } from './ia/lector-documento-alta.service';
@@ -1271,7 +1271,9 @@ export class CustomerOnboardingService {
   private async bloqueoDeEscritura(
     trx: Knex | Knex.Transaction, s: SolicitudAlta, hallazgos: HallazgoAlta[], servidores: ServidorEscrituraKepler[], actor: ActorAlta,
   ): Promise<string | null> {
-    if (s.estado !== 'lista_para_kepler') return `La solicitud está «${s.estado.replace(/_/g, ' ')}»: sólo una lista para Kepler se escribe.`;
+    // `[ALC.7.29]` Una ligada que la Suite escribió a medias se completa con su misma clave: no es un alta nueva.
+    const completar = seCompletaLigada(s);
+    if (s.estado !== 'lista_para_kepler' && !completar) return `La solicitud está «${s.estado.replace(/_/g, ' ')}»: sólo una lista para Kepler se escribe.`;
     if (s.kepler?.escrita_el) return `Ya está en Kepler con la clave ${s.kepler.clave}: falta ligarla.`;
     if (!actor.puedeKepler) return 'Escribir en Kepler pide la llave «Dar de alta clientes en Kepler».';
     if (bloquea(hallazgos)) return 'La ficha tiene datos que Kepler no recibiría así: corrígelos (abajo) antes de escribir.';
@@ -1284,7 +1286,8 @@ export class CustomerOnboardingService {
     // configurada. Sin él se escribe en las nueve y sale `omitida` con su motivo.
     const apagados = servidores.filter((x) => !x.configurado && x.servidor !== 'SC').map((x) => x.servidor);
     if (apagados.length) return `Faltan las conexiones a Kepler de: ${nombresSuc(apagados)}. Sin las nueve sucursales no se escribe en ninguna.`;
-    if (sw.tope_dia != null) {
+    // Completar no cuenta contra el tope: la clave ya existe en Kepler y sólo se pone donde falta.
+    if (sw.tope_dia != null && !completar) {
       const { rows: [hoy] } = await trx.raw(
         `/* alc:tope */ SELECT count(*)::int AS n FROM commercial.customer_onboarding_requests
           WHERE branch = ? AND id <> ? AND kepler_code IS NOT NULL AND deleted_at IS NULL
@@ -1522,7 +1525,8 @@ export class CustomerOnboardingService {
             AND kepler_written_at IS NULL
             AND kepler_write_started_at IS NULL
             AND kepler_write_result IS NOT NULL
-            AND status NOT IN ('ligada', 'cancelada')
+            -- [ALC.7.29] la ligada a la MISMA clave que la Suite escribió también se completa
+            AND (status NOT IN ('ligada', 'cancelada') OR (status = 'ligada' AND erp_customer_code = kepler_code))
           ORDER BY updated_at
           LIMIT 1`,
       );
