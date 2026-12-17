@@ -88,6 +88,12 @@ export interface FichaTicket {
   precioLista: number;
   /** Costo promedio del saldo: `(kdik.c7 + c8 − c9) / (c4 + c5 − c6)`. null = sin existencia (no se sabe a qué costo sale). */
   costoPromedio: number | null;
+  /**
+   * `[MCP.68]` `kdik.c16`: costo de la última entrada, por unidad base. Con existencia CERO Kepler saca la venta a este
+   * costo (D-68.1; medido en prod el 2026-12-17: 105 de 133 salidas en 0 donde difiere del estándar) y a costo 0 si vale 0
+   * (D-68.2: así salieron las 80 de 80). Ausente o null = no se leyó: se sigue frenando como antes.
+   */
+  costoUltimaEntrada?: number | null;
   /** Existencia antes del movimiento: `kdil.c4 + c8 − c9` (sin piso) → `kdij.c17`. */
   existencia: number;
 }
@@ -151,6 +157,8 @@ export interface PlanTicket {
   /** `kdpv_folio_caja.c49 += suma` en la apertura, que tiene que seguir abierta (`c4 = 1`). */
   apertura: { caja: number; apertura: number; suma: number };
   totales: { total: number; iva: number; ieps: number; costo: number };
+  /** `[MCP.68]` Lo que no frena pero queda dicho en el registro del cobro: productos que salieron sin costo promedio. */
+  avisos?: string[];
 }
 
 export type ResultadoTicket = { ok: true; plan: PlanTicket } | { ok: false; motivos: string[] };
@@ -206,6 +214,30 @@ function motivosDeLaCaptura(cap: CapturaTicket, cli: ClienteTicket): string[] {
 interface Renglon {
   n: number; sku: string; ficha: FichaTicket; cantidad: number; presentacion: string; factor: number;
   importe: number; precio: number; costo: number;
+  /** `[MCP.68]` De dónde salió el costo unitario. */
+  origenCosto: OrigenCosto;
+}
+
+/** `[MCP.68]` `promedio` = el del saldo; `ultima_entrada` = existencia 0, se usa `kdik.c16` como hace Kepler. */
+export type OrigenCosto = 'promedio' | 'ultima_entrada';
+
+/**
+ * `[MCP.68]` El costo unitario con el que sale un producto, como lo haría Kepler (D-68.1 y D-68.2, ficha en el anexo TK §20.1).
+ * Con existencia (o negativa) es el promedio del saldo; con existencia CERO, el de la última entrada, aunque valga 0. null =
+ * no se sabe: ni promedio ni última entrada legible. La Suite traduce, no decide (ley 7): no inventa un costo que Kepler no usa.
+ */
+export function costoDeSalida(costoPromedio: number | null, costoUltimaEntrada?: number | null): { costo: number; origen: OrigenCosto } | null {
+  if (costoPromedio != null) return Number.isFinite(costoPromedio) && costoPromedio >= 0 ? { costo: costoPromedio, origen: 'promedio' } : null;
+  if (costoUltimaEntrada == null || !Number.isFinite(costoUltimaEntrada) || costoUltimaEntrada < 0) return null;
+  return { costo: costoUltimaEntrada, origen: 'ultima_entrada' };
+}
+
+/** `[MCP.68]` Los renglones que salieron sin costo promedio, dichos para el registro. Vacío = no agrega la llave al plan. */
+function avisosDelCosto(renglones: readonly Renglon[]): { avisos?: string[] } {
+  const avisos = renglones.filter((r) => r.origenCosto === 'ultima_entrada').map((r) => r.ficha.costoUltimaEntrada
+    ? `${r.sku}: en Kepler estaba en 0; salió al costo de su última entrada ($${r.ficha.costoUltimaEntrada} por ${r.ficha.unidadBase})`
+    : `${r.sku}: en Kepler estaba en 0 y su última entrada vale 0; salió a costo 0, como lo saca Kepler`);
+  return avisos.length ? { avisos } : {};
 }
 
 /**
@@ -218,7 +250,8 @@ interface Renglon {
  * 92609 en −152 da $18.6400 contra 18.64 en cinco sucursales—. De los 959 SKU con existencia negativa de la 01, 541
  * dan costo positivo: ésos ya no se frenan. Los 723 en CERO sí siguen frenados, y ahí el rótulo era cierto.
  */
-export function motivoDelCosto(sku: string, costoPromedio: number | null): string | null {
+export function motivoDelCosto(sku: string, costoPromedio: number | null, costoUltimaEntrada?: number | null): string | null {
+  if (costoPromedio == null && costoDeSalida(null, costoUltimaEntrada)) return null;
   if (costoPromedio == null) return `${sku}: sin existencia en Kepler (0) no se sabe a qué costo sale`;
   if (!Number.isFinite(costoPromedio) || costoPromedio < 0) {
     return `${sku}: el costo promedio de Kepler es «${costoPromedio}» y no puede usarse en el ticket`;
@@ -237,8 +270,9 @@ function resolverRenglon(l: LineaPedidoTicket, n: number, fichas: ReadonlyMap<st
   if (!IVA_MEDIDO.includes(f.iva)) return `${sku}: IVA ${f.iva} no medido en los tickets de la ruta`;
   if (!IEPS_MEDIDO.includes(f.ieps)) return `${sku}: IEPS ${f.ieps} no medido en los tickets de la ruta`;
   if (f.iva && f.ieps) return `${sku}: IVA e IEPS a la vez no aparece en ningún renglón medido (0 de 2,949)`;
-  const sinCosto = motivoDelCosto(sku, f.costoPromedio);
-  if (sinCosto != null || f.costoPromedio == null) return sinCosto ?? sku;
+  const sinCosto = motivoDelCosto(sku, f.costoPromedio, f.costoUltimaEntrada);
+  const salida = costoDeSalida(f.costoPromedio, f.costoUltimaEntrada);
+  if (sinCosto != null || !salida) return sinCosto ?? sku;
   if (!Number.isFinite(f.existencia)) return `${sku}: existencia ilegible`;
   const base = f.unidadBase.trim().toUpperCase();
   const presentacion = (l.presentacion ?? '').trim().toUpperCase() || base;
@@ -258,7 +292,7 @@ function resolverRenglon(l: LineaPedidoTicket, n: number, fichas: ReadonlyMap<st
   if (pesos(centavos(l.cantidad * precio)) !== importe) {
     return `${sku}: $${importe} por ${l.cantidad} ${base} no se forma con un precio a dos decimales, que es lo único que guarda Kepler (c13 = c9 × c12)`;
   }
-  return { n, sku, ficha: f, cantidad: l.cantidad, presentacion, factor, importe, precio, costo: redondear2(l.cantidad * f.costoPromedio) };
+  return { n, sku, ficha: f, cantidad: l.cantidad, presentacion, factor, importe, precio, costo: redondear2(l.cantidad * salida.costo), origenCosto: salida.origen };
 }
 
 /**
@@ -339,6 +373,7 @@ export function armarTicket(
       saldos: filas.map((x) => x.salida),
       apertura: { caja: captura.caja, apertura: captura.apertura, suma: total },
       totales: { total, iva, ieps, costo },
+      ...avisosDelCosto(renglones),
     },
   };
 }

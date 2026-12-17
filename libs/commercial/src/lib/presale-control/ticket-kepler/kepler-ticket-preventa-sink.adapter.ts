@@ -199,10 +199,10 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
   /** La consulta de `productosSinCosto`. Un producto sin saldo no sale aquí: ése lo nombra `escribir`. `protected` para la prueba. */
   protected async sinCosto(c: PoolClient, sucursal: string, skus: readonly string[]): Promise<{ sku: string; motivo: string }[]> {
     const r = await c.query(
-      `SELECT btrim(k.c2) AS sku, ${PROMEDIO_SQL} AS promedio FROM md.kdik k WHERE k.c1 = $1 AND btrim(k.c2) = ANY($2::text[])`,
+      `SELECT btrim(k.c2) AS sku, ${PROMEDIO_SQL} AS promedio, k.c16 AS ultima FROM md.kdik k WHERE k.c1 = $1 AND btrim(k.c2) = ANY($2::text[])`,
       [sucursal, [...new Set(skus)]]);
-    return (r.rows as { sku: string; promedio: unknown }[]).flatMap((f) => {
-      const motivo = motivoDelCosto(f.sku, f.promedio == null ? null : Number(f.promedio));
+    return (r.rows as { sku: string; promedio: unknown; ultima: unknown }[]).flatMap((f) => {
+      const motivo = motivoDelCosto(f.sku, f.promedio == null ? null : Number(f.promedio), f.ultima == null ? null : Number(f.ultima));
       return motivo ? [{ sku: f.sku, motivo }] : [];
     });
   }
@@ -377,7 +377,7 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
       // iguales), y descartarlo frenaba 541 de los 959 SKU negativos de la 01. Con existencia CERO sigue dando
       // NULL, que es el único caso en que de verdad no se sabe a qué costo sale.
         `SELECT btrim(l.c3) AS sku, (l.c4 + l.c8 - l.c9)::numeric AS existencia,
-                ${PROMEDIO_SQL} AS promedio
+                ${PROMEDIO_SQL} AS promedio, k.c16 AS ultima
            FROM md.kdil l JOIN md.kdik k ON k.c1 = l.c1 AND btrim(k.c2) = btrim(l.c3)
           WHERE l.c1 = $1 AND btrim(l.c3) = ANY($2::text[])
             FOR UPDATE OF l, k`, [e.sucursal, skus])).rows as Record<string, unknown>[];
@@ -436,6 +436,8 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
       });
       const folioDigital = `${e.sucursal}UD10${String(e.caja).padStart(2, '0')}-${fT.valor.folio}`;
       this.logger.log(`[${e.marca}] ticket ${folioDigital} + UD1201-${fF.valor.folio} (póliza ${prep.poliza}), $${plan.totales.total}`);
+      // [MCP.68] D-68.2: lo que salió sin costo promedio queda dicho en el registro del cobro.
+      for (const aviso of plan.avisos ?? []) this.logger.warn(`[${e.marca}] ticket ${folioDigital}: ${aviso}`);
       return {
         estado: 'escrito',
         kepler: {
@@ -549,6 +551,7 @@ export function fichaDeKepler(f: Record<string, unknown>, s: Record<string, unkn
   const costoPres = escalon === 1 ? num(f.c77) : escalon === 2 ? num(f.c78) : escalon === 3 ? num(f.c79) : num(f.c77);
   const listaPres = escalon === 1 ? num(f.c90) : escalon === 2 ? num(f.c91) : escalon === 3 ? num(f.c92) : num(f.c90);
   const promedio = s.promedio == null ? null : Number(s.promedio);
+  const ultima = s.ultima == null ? null : Number(s.ultima);
   return {
     nombre: String(f.nombre ?? ''),
     unidadBase: base,
@@ -559,6 +562,7 @@ export function fichaDeKepler(f: Record<string, unknown>, s: Record<string, unkn
     factorPresentacion: factor,
     precioLista: factor ? listaPres / factor : listaPres,
     costoPromedio: promedio,
+    costoUltimaEntrada: ultima,
     existencia: num(s.existencia),
   };
 }
