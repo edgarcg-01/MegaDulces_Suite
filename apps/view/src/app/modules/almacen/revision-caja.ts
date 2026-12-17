@@ -355,7 +355,8 @@ const UNIDADES: Record<string, [string, string]> = {
   CJA: ['caja', 'cajas'], CAJ: ['caja', 'cajas'], CJ: ['caja', 'cajas'],
   PAQ: ['paquete', 'paquetes'], PQT: ['paquete', 'paquetes'],
   PZA: ['pieza', 'piezas'], PZ: ['pieza', 'piezas'],
-  BOL: ['bolsa', 'bolsas'], EXH: ['exhibidor', 'exhibidores'], DIS: ['display', 'displays'],
+  BTO: ['bulto', 'bultos'], CUB: ['cubeta', 'cubetas'],
+  BOL: ['bolsa', 'bolsas'], BLS: ['bolsa', 'bolsas'], EXH: ['exhibidor', 'exhibidores'], DIS: ['display', 'displays'],
   KG: ['kg', 'kg'], GR: ['g', 'g'], LT: ['litro', 'litros'], L: ['litro', 'litros'],
 };
 

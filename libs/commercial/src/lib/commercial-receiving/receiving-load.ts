@@ -211,17 +211,26 @@ export interface DiferenciaContada {
   embarques: string[];
 }
 
-/**
- * Lo contado contra lo embarcado, por producto y unidad, sumando los vales que llegaron: es como lo ve quien contó, que
- * no sabe de qué embarque era cada caja. `iguales` son los productos que cuadraron. Faltantes primero.
- */
-export function diferenciasDeCarga(renglones: RenglonContado[]): { diferencias: DiferenciaContada[]; iguales: number } {
+/** Los renglones con algo, juntos por producto y unidad: es como los ve quien contó. */
+function porProducto(renglones: RenglonContado[]): Map<string, RenglonContado[]> {
   const grupos = new Map<string, RenglonContado[]>();
   for (const r of renglones) {
     if (r.esperado === 0 && r.recibido === 0) continue;
     const k = `${clave(r.sku)}|${clave(r.unidad ?? '')}`;
     grupos.set(k, [...(grupos.get(k) ?? []), r]);
   }
+  return grupos;
+}
+
+const porNombre = (a: { sku: string; nombre: string | null }, b: { sku: string; nombre: string | null }): number =>
+  String(a.nombre ?? a.sku).localeCompare(String(b.nombre ?? b.sku), 'es');
+
+/**
+ * Lo contado contra lo embarcado, por producto y unidad, sumando los vales que llegaron: es como lo ve quien contó, que
+ * no sabe de qué embarque era cada caja. `iguales` son los productos que cuadraron. Faltantes primero.
+ */
+export function diferenciasDeCarga(renglones: RenglonContado[]): { diferencias: DiferenciaContada[]; iguales: number } {
+  const grupos = porProducto(renglones);
   const diferencias: DiferenciaContada[] = [];
   let iguales = 0;
   for (const g of grupos.values()) {
@@ -245,6 +254,36 @@ export function diferenciasDeCarga(renglones: RenglonContado[]): { diferencias: 
     });
   }
   const orden = (d: DiferenciaContada): number => (d.tipo === 'faltante' ? 0 : 1);
-  diferencias.sort((a, b) => orden(a) - orden(b) || String(a.nombre ?? a.sku).localeCompare(String(b.nombre ?? b.sku), 'es'));
+  diferencias.sort((a, b) => orden(a) - orden(b) || porNombre(a, b));
   return { diferencias, iguales };
+}
+
+/** Un producto que le sobra a un embarque y le falta a otro. */
+export interface CruceContado {
+  sku: string;
+  nombre: string | null;
+  unidad: string | null;
+  embarques: Array<{ embarque: string; esperado: number; contado: number }>;
+}
+
+/**
+ * Los productos con algo de más en un embarque y de menos en otro. `diferenciasDeCarga` los suma y puede decir que cuadran;
+ * el cierre es por vale y reclama lo que le falta al segundo, así que hay que enseñarlo antes. Sólo pasa con un producto que
+ * viene en dos embarques y una caja que no cabe entera en lo que le faltaba a uno.
+ */
+export function crucesDeCarga(renglones: RenglonContado[]): CruceContado[] {
+  const cruces: CruceContado[] = [];
+  for (const g of porProducto(renglones).values()) {
+    const embarques = new Map<string, { embarque: string; esperado: number; contado: number }>();
+    for (const r of g) {
+      const e = embarques.get(r.embarque) ?? { embarque: r.embarque, esperado: 0, contado: 0 };
+      e.esperado = r3(e.esperado + r.esperado);
+      e.contado = r3(e.contado + r.recibido);
+      embarques.set(r.embarque, e);
+    }
+    const distintos = [...embarques.values()].filter((e) => e.contado !== e.esperado);
+    if (!distintos.some((e) => e.contado > e.esperado) || !distintos.some((e) => e.contado < e.esperado)) continue;
+    cruces.push({ sku: g[0].sku, nombre: g.find((r) => r.nombre)?.nombre ?? null, unidad: g[0].unidad, embarques: distintos });
+  }
+  return cruces.sort(porNombre);
 }

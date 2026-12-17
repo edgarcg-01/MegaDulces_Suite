@@ -46,6 +46,12 @@ describe('motivoHttp', () => {
     expect(t).toContain('inventario');
   });
 
+  it('[PQ.190] 403 por la sucursal, no por el permiso: se dice eso y no se manda a pedir un permiso que ya tiene', () => {
+    const t = motivoHttp({ status: 403, error: { message: 'Esa sucursal no está en tu alcance' } }, ACCION);
+    expect(t).toBe('Esa sucursal no está en tu alcance');
+    expect(motivoHttp({ status: 403, error: { message: 'No tienes los permisos dinámicos necesarios.' } }, ACCION)).toContain('no tiene permiso');
+  });
+
   it('409 usa el mensaje del servidor (el duplicado se explica solo)', () => {
     expect(motivoHttp({ status: 409, error: { message: "Ya existe la ubicación 'R-12'." } }, ACCION))
       .toBe("Ya existe la ubicación 'R-12'.");

@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
 import { CurrencyPipe, DecimalPipe } from '@angular/common';
 import { ButtonModule } from 'primeng/button';
 import { ErpOrderMatch, ErpPendingBranch } from '../../receiving-session.service';
-import { DIAS_PENDIENTES_ANDEN } from '@megadulces/contracts';
+import { DIAS_PENDIENTES_ANDEN, type CargaPorRecibir } from '@megadulces/contracts';
 import { diasDesde, esAnterior, hoyMexico } from '../dia-mx';
 
 /**
@@ -20,6 +20,9 @@ import { diasDesde, esAnterior, hoyMexico } from '../dia-mx';
  * manda (otro documento, otra regla de día: salió hoy o sigue en camino), así que cada
  * uno dice de dónde viene, cuándo salió y si Kepler ya registró la recepción. Mezclarlos
  * con las compras haría pasar un "salió hace 3 días" por un vale de hoy.
+ *
+ * **`[PQ.190]` Donde los traspasos se reciben por carga** (`by_load`) no se listan uno por uno: se
+ * cuentan juntos y a ciegas, así que aquí sólo se dice de dónde viene cada carga y desde cuándo.
  */
 @Component({
   selector: 'app-anden-vales',
@@ -32,10 +35,9 @@ import { diasDesde, esAnterior, hoyMexico } from '../dia-mx';
         <button type="button" class="va-back" aria-label="Volver a sucursales" (click)="volver.emit()">←</button>
         <div class="va-id">
           <div class="va-nm">
-            <span class="va-code">{{ sucursal().warehouse_code || sucursal().sucursal }}</span>
             <span>{{ sucursal().warehouse_name || 'Sucursal ' + sucursal().sucursal }}</span>
           </div>
-          <p class="va-sub">{{ sucursal().pendientes | number }} por recibir · <span class="va-dia">{{ hoy }}</span></p>
+          <p class="va-sub">{{ porRecibir() }} · <span class="va-dia">{{ hoy }}</span></p>
         </div>
       </header>
 
@@ -47,7 +49,7 @@ import { diasDesde, esAnterior, hoyMexico } from '../dia-mx';
           <p>{{ error() }}</p>
           <button pButton type="button" size="small" [outlined]="true" (click)="reintentar.emit()">Reintentar</button>
         </div>
-      } @else if (!vales().length) {
+      } @else if (!traspasos().length && !compras().length && !porCarga()) {
         <!-- Puede pasar: el menú contó y alguien abrió el último desde otro equipo
              entre una pantalla y la otra. Se dice, no se deja una lista muda. -->
         <div class="va-cero">
@@ -56,6 +58,30 @@ import { diasDesde, esAnterior, hoyMexico } from '../dia-mx';
           <button pButton type="button" [outlined]="true" (click)="volver.emit()">Volver a sucursales</button>
         </div>
       } @else {
+        @if (porCarga()) {
+          <div class="va-cab"><span>Traspasos</span></div>
+          @if (cargandoCargas()) {
+            <p class="va-nota">Buscando los traspasos…</p>
+          } @else if (errorCargas()) {
+            <div class="va-mal">
+              <p class="va-mal-t">No se pudieron leer los traspasos</p>
+              <p>{{ errorCargas() }}</p>
+              <button pButton type="button" size="small" [outlined]="true" (click)="reintentar.emit()">Reintentar</button>
+            </div>
+          } @else {
+            <ul class="va-lista">
+              @for (c of cargas(); track c.origin) {
+                <li>
+                  <button type="button" class="va-row va-row-tr" [disabled]="abriendo()" (click)="abrirCarga.emit(c)">
+                    <span class="va-folio">De {{ c.origin_name }}</span>
+                    <span class="va-prov">{{ desdeCuando(c) }}@if (c.counting) { · ya se está contando }</span>
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+        }
+
         @if (traspasos().length) {
           <div class="va-cab">
             <span>Traspasos</span>
@@ -80,7 +106,7 @@ import { diasDesde, esAnterior, hoyMexico } from '../dia-mx';
 
         @if (comprasHoy().length) {
           <div class="va-cab">
-            <span>{{ traspasos().length ? 'Compras de hoy' : 'De hoy' }}</span>
+            <span>{{ traspasos().length || porCarga() ? 'Compras de hoy' : 'De hoy' }}</span>
             <span>con fecha de hoy en Kepler</span>
           </div>
           <ul class="va-lista">
@@ -125,17 +151,13 @@ import { diasDesde, esAnterior, hoyMexico } from '../dia-mx';
     .va { display: flex; flex-direction: column; gap: var(--sp-3); }
     .va-hd { display: flex; align-items: flex-start; gap: var(--sp-2); }
     .va-back {
-      flex: 0 0 auto; width: 38px; height: 38px; cursor: pointer; font: inherit; font-size: var(--fs-body);
+      flex: 0 0 auto; width: 44px; height: 44px; cursor: pointer; font: inherit; font-size: var(--fs-body);
       background: var(--card-bg); color: var(--text-main);
       border: 1px solid var(--border-color); border-radius: var(--r-sm);
     }
     .va-id { flex-grow: 1; min-width: 0; }
     .va-nm { display: flex; align-items: center; gap: var(--sp-1);
       font-size: var(--fs-h3); font-weight: var(--fw-black); letter-spacing: -0.01em; }
-    .va-code {
-      padding: 2px 7px; background: var(--surface-ground); border-radius: var(--r-sm);
-      font-size: var(--fs-xs); font-weight: var(--fw-black); font-variant-numeric: tabular-nums;
-    }
     .va-sub { margin: 2px 0 0; font-size: var(--fs-xs); color: var(--text-muted);
       font-variant-numeric: tabular-nums; }
     /* Sólo el día va con mayúscula ("Mar, 06/10"); capitalizar el renglón entero daba "Por Recibir". */
@@ -144,7 +166,7 @@ import { diasDesde, esAnterior, hoyMexico } from '../dia-mx';
     .va-mal {
       display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2);
       padding: var(--sp-3); border-radius: var(--r-md);
-      background: var(--bad-soft-bg, var(--surface-ground)); color: var(--bad-fg);
+      background: var(--bad-soft-bg, var(--surface-ground)); color: var(--bad-soft-fg);
       font-size: var(--fs-xs); line-height: 1.45;
     }
     .va-mal p { margin: 0; }
@@ -167,7 +189,7 @@ import { diasDesde, esAnterior, hoyMexico } from '../dia-mx';
     .va-chip {
       margin-left: 6px; padding: 2px 7px; vertical-align: middle;
       font-size: var(--fs-micro); font-weight: var(--fw-bold); letter-spacing: .07em; text-transform: uppercase;
-      border-radius: var(--r-pill); background: var(--warn-soft-bg); color: var(--warn-fg);
+      border-radius: var(--r-pill); background: var(--warn-soft-bg); color: var(--warn-soft-fg);
     }
     .va-row:disabled { opacity: .6; cursor: progress; }
     .va-folio { grid-column: 1; font-size: var(--fs-body); font-weight: var(--fw-black);
@@ -181,7 +203,7 @@ import { diasDesde, esAnterior, hoyMexico } from '../dia-mx';
     .va-cero { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
       text-align: center; padding: var(--sp-6) var(--sp-3); }
     .va-cero h3 { margin: 0; font-size: var(--fs-h3); font-weight: var(--fw-bold); }
-    .va-cab-antes span:first-child { color: var(--warn-fg); }
+    .va-cab-antes span:first-child { color: var(--warn-soft-fg); }
     .va-row-antes { border-left: 3px solid var(--warn-fg); }
     .va-cero p { margin: 0 0 var(--sp-2); max-width: 32ch; font-size: var(--fs-sm); color: var(--text-muted); }
   `],
@@ -193,12 +215,38 @@ export class AndenValesComponent {
   readonly abriendo = input(false);
   readonly error = input<string | null>(null);
 
+  /** `[PQ.190]` Las cargas de traspaso de la sucursal. Sólo donde se reciben así. */
+  readonly cargas = input<CargaPorRecibir[]>([]);
+  readonly cargandoCargas = input(false);
+  readonly errorCargas = input<string | null>(null);
+
   readonly abrir = output<ErpOrderMatch>();
+  readonly abrirCarga = output<CargaPorRecibir>();
   readonly volver = output<void>();
   readonly reintentar = output<void>();
 
   /** Embarques de traspaso (`fuente = 'embarque'`): van primero y con su propia regla de día. */
-  readonly traspasos = computed(() => this.vales().filter((v) => v.fuente === 'embarque'));
+  readonly traspasos = computed(() => this.vales().filter((v) => v.fuente === 'embarque' && !v.by_load));
+  /**
+   * `[PQ.190]` Cuánto hay por recibir. Donde se recibe por carga se dice de cuántas sucursales vienen, y sale de la lista y
+   * no del menú: al volver de contar, el menú ya es viejo.
+   */
+  readonly porRecibir = computed(() => {
+    const b = this.sucursal();
+    const n = this.vales().filter((v) => v.by_load).length;
+    const de = this.cargas().length;
+    const sinSaber = !n && !de && (this.cargandoCargas() || !!this.errorCargas());
+    if (!b.by_load || this.cargando() || this.error() || sinSaber) return `${new Intl.NumberFormat('es-MX').format(b.pendientes)} por recibir`;
+    const otros = this.vales().length - n;
+    const partes: string[] = [];
+    if (n) partes.push(`${n} ${n === 1 ? 'embarque' : 'embarques'}${de > 1 ? ` de ${de} sucursales` : ''}`);
+    // Los que ya se abrieron no están en la lista: de ésos sólo se sabe de cuántas sucursales vienen.
+    else if (de) partes.push(`${de} ${de === 1 ? 'traspaso' : 'traspasos'}`);
+    if (otros) partes.push(`${otros} ${otros === 1 ? 'vale' : 'vales'}`);
+    return partes.length ? `${partes.join(' y ')} por recibir` : 'Nada por recibir';
+  });
+  /** `[PQ.190]` Hay algo de traspasos por carga que decir: las cargas, que se están buscando, o que no se pudieron leer. */
+  readonly porCarga = computed(() => this.cargas().length > 0 || this.cargandoCargas() || !!this.errorCargas());
   /** Órdenes de entrada (sin `fuente` = orden de entrada, lo que existía antes). */
   readonly compras = computed(() => this.vales().filter((v) => v.fuente !== 'embarque'));
   /** `[WMS-REC.18]` Hoy en México como `YYYY-MM-DD` (el mismo día con que filtra el servidor). */
@@ -214,6 +262,14 @@ export class AndenValesComponent {
     if (d === null) return 'sin fecha';
     if (d <= 1) return 'de ayer';
     return `de hace ${d} días`;
+  }
+
+  /** `[PQ.190]` «salió ayer»: el embarque más viejo de la carga que sigue sin recibirse. */
+  desdeCuando(c: CargaPorRecibir): string {
+    const d = diasDesde(c.since, this.hoyIso);
+    if (d === null || d <= 0) return 'salió hoy';
+    if (d === 1) return 'salió ayer';
+    return `lo más viejo salió hace ${d} días`;
   }
 
   /**

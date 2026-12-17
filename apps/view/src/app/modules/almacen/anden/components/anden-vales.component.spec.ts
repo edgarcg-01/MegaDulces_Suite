@@ -38,6 +38,45 @@ const compra: ErpOrderMatch = {
 };
 
 describe('AndenValesComponent', () => {
+  describe('[PQ.190] donde los traspasos se reciben por carga', () => {
+    const poner = (x: Record<string, unknown>): void => {
+      for (const [k, v] of Object.entries({ vales: [compra, embarque({ by_load: true })], ...x })) fixture.componentRef.setInput(k, v);
+      fixture.detectChanges();
+    };
+    const carga = { origin: '00', origin_name: 'CEDIS', since: hoyMexico(), counting: true };
+
+    it('se ve la carga y no sus embarques, sin cuánto trae, y al tocarla se emite la carga', () => {
+      poner({ cargas: [carga] });
+      const emitidas: unknown[] = [];
+      fixture.componentInstance.abrirCarga.subscribe((c) => emitidas.push(c));
+      expect(filas().map((f) => f.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+        'De CEDISsalió hoy · ya se está contando', expect.stringContaining('0000412'),
+      ]);
+      expect(el().textContent).not.toContain('10,670');
+      filas()[0].click();
+      expect(emitidas).toEqual([carga]);
+    });
+
+    it('arriba dice cuántos embarques y de cuántas sucursales, contados de la lista y no del menú', () => {
+      const menu = { ...(fixture.componentInstance.sucursal() as object), by_load: true, pendientes: 24 };
+      const otra = { ...carga, origin: '01', origin_name: 'Padre Hidalgo' };
+      poner({ sucursal: menu, vales: [embarque({ by_load: true }), embarque({ by_load: true, folio: '2' })], cargas: [carga, otra] });
+      expect(el().textContent).toContain('2 embarques de 2 sucursales por recibir');
+      poner({ sucursal: menu, vales: [embarque({ by_load: true }), compra], cargas: [carga] });
+      expect(el().textContent).toContain('1 embarque y 1 vale por recibir');
+      poner({ sucursal: menu, cargando: true });
+      expect(el().textContent).toContain('24 por recibir');
+    });
+
+    it('si las cargas no se pudieron leer se dice, aunque no haya nada más: no es «ya no queda ninguno»', () => {
+      poner({ vales: [embarque({ by_load: true })], errorCargas: 'Sin conexión.' });
+      expect(el().textContent).toContain('No se pudieron leer los traspasos');
+      expect(el().textContent).not.toContain('Ya no queda ninguno');
+      poner({ vales: [embarque({ by_load: true })], errorCargas: null });
+      expect(el().textContent).toContain('Ya no queda ninguno');
+    });
+  });
+
   let fixture: ComponentFixture<AndenValesComponent>;
   const el = () => fixture.nativeElement as HTMLElement;
   const filas = () => Array.from(el().querySelectorAll<HTMLButtonElement>('button.va-row'));
