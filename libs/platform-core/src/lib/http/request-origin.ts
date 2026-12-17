@@ -50,5 +50,9 @@ export function origenPublicoParaEnlace(origin?: string): string {
   const candidatas = [process.env['PUBLIC_LINK_URL'], process.env['APP_PUBLIC_URL'], origin]
     .map((u) => (u || '').trim().replace(/\/+$/, ''))
     .filter(Boolean);
-  return candidatas.find((u) => !esOrigenPrivado(u)) ?? DOMINIO_PUBLICO_SUITE;
+  const publica = candidatas.find((u) => !esOrigenPrivado(u));
+  // `[CAU.3.7]` Detrás del proxy la petición llega como `http` aunque el navegador esté en `https`, y el dominio público
+  // contesta también en `http` sin redirigir: el enlace del cliente (que abre su estado de cuenta) viajaba sin cifrar.
+  // Lo que sale hacia fuera va siempre en `https`.
+  return publica ? publica.replace(/^http:\/\//i, 'https://') : DOMINIO_PUBLICO_SUITE;
 }
