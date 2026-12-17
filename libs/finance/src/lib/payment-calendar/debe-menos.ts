@@ -16,6 +16,7 @@
  * Sólo lee: no cambia el importe del pago (eso es `[PGP.148]`, con su decisión).
  */
 import type { AbonoQueBajoElSaldo, DebeMenosDelPago } from '@megadulces/contracts';
+import { sqlEsComision } from './comision-o-tarjeta';
 
 /** Pesos de tolerancia: redondeos de Kepler. */
 export const TOLERANCIA_DEBE_MENOS = 1;
@@ -212,19 +213,20 @@ export function seAjustaSolo(abonos: readonly AbonoQueBajoElSaldo[], armadoEl: s
 /**
  * ¿Ya salió del banco un importe igual al del pago (±$1) desde 3 días antes de su día hasta hoy, en el libro o en la
  * descarga? Si sí, el pago NO se ajusta: lo que salió, salió, y bajarlo dejaría a la salida sin su pago (el banco ya
- * no casaría por importe). Mismo criterio que `[PGP.149]`: el ruido sólo conserva. Parámetros:
+ * no casaría por importe). Mismo criterio que `[PGP.149]`: el ruido sólo conserva, menos una comisión del banco
+ * (`[PGP.263]`): aquí sólo llegan facturas de proveedor, nunca el cargo de un contrato. Parámetros:
  * `[tenant, monto, día, hoy, tenant, monto, día, hoy]`.
  */
 export const SQL_YA_SALIO_DEL_BANCO = `
 SELECT EXISTS (
          SELECT 1 FROM finance.bank_movements b
           WHERE b.tenant_id = ? AND b.deleted_at IS NULL AND abs(coalesce(b.amount_out, 0) - ?::numeric) < 1
-            AND b.movement_date BETWEEN ?::date - 3 AND ?::date
+            AND b.movement_date BETWEEN ?::date - 3 AND ?::date AND NOT ${sqlEsComision('b.concept')}
        ) OR EXISTS (
          SELECT 1 FROM finance.bank_statement_lines s
            JOIN finance.bank_accounts ba ON ba.id = s.bank_account_id AND ba.kind = 'bank'
           WHERE s.tenant_id = ? AND abs(coalesce(s.amount_out, 0) - ?::numeric) < 1
-            AND s.movement_date BETWEEN ?::date - 3 AND ?::date
+            AND s.movement_date BETWEEN ?::date - 3 AND ?::date AND NOT ${sqlEsComision('s.concept')}
        ) AS salio`;
 
 /**

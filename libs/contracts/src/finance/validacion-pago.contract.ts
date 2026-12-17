@@ -36,6 +36,8 @@ export interface PagoAValidar {
   /** `payment_allocations.bank_account_id`; null = no se preparó la cuenta de origen. */
   cuenta_id: string | null;
   metodo: string | null;
+  /** `[PGP.263]` Es el cargo de un contrato: el único pago que una comisión del banco sí puede probar. */
+  de_contrato?: boolean;
 }
 
 /** Una salida del estado de cuenta (`finance.bank_movements`, `amount_out > 0`). */
@@ -46,6 +48,8 @@ export interface MovimientoBanco {
   importe: number;
   /** Fecha imposible (posterior a hoy, o año mal tecleado): no se usa para validar. */
   fecha_invalida?: boolean;
+  /** `[PGP.263]` Su concepto es de una comisión del banco o de una compra con tarjeta: sola no prueba un pago a proveedor. */
+  cargo?: 'comision' | 'tarjeta' | null;
 }
 
 /** Un comprobante de pago (PDF/OCR), con su cuenta de origen ya resuelta a `finance.bank_accounts`. */
@@ -114,7 +118,7 @@ export function validarPagos(e: EntradaValidacion): Map<string, ValidacionPago> 
   const reclamos = new Map<string, number>();
   for (const p of e.pagos) {
     if (p.metodo === 'efectivo' || !p.cuenta_id) continue;
-    const c = movs.filter((m) => m.cuenta_id === p.cuenta_id && casa(p.importe, m.importe, p.dia, m.fecha));
+    const c = movs.filter((m) => m.cuenta_id === p.cuenta_id && (!m.cargo || p.de_contrato) && casa(p.importe, m.importe, p.dia, m.fecha));
     candidatos.set(p.id, c);
     for (const m of c) reclamos.set(m.id, (reclamos.get(m.id) ?? 0) + 1);
   }
@@ -125,7 +129,7 @@ export function validarPagos(e: EntradaValidacion): Map<string, ValidacionPago> 
   for (const c of e.comprobantes) {
     if (!c.cuenta_id || !c.fecha || !(c.importe > 0)) continue;
     for (const m of movs) {
-      if (m.cuenta_id !== c.cuenta_id || !casa(c.importe, m.importe, c.fecha, m.fecha)) continue;
+      if (m.cargo || m.cuenta_id !== c.cuenta_id || !casa(c.importe, m.importe, c.fecha, m.fecha)) continue;
       const arr = compPorMov.get(m.id) ?? [];
       arr.push(c);
       compPorMov.set(m.id, arr);
@@ -144,6 +148,11 @@ export function validarPagos(e: EntradaValidacion): Map<string, ValidacionPago> 
     }
     const c = candidatos.get(p.id) ?? [];
     if (!c.length) {
+      // `[PGP.263]` Una compra con tarjeta no lo paga, pero tampoco deja decir que no hay salida.
+      if (movs.some((m) => m.cargo === 'tarjeta' && m.cuenta_id === p.cuenta_id && casa(p.importe, m.importe, p.dia, m.fecha))) {
+        out.set(p.id, resultado('discrepa', 'Sólo hay una compra con tarjeta por ese importe en esa cuenta: sola no prueba que sea de este pago. Revisa el comercio.'));
+        continue;
+      }
       const hasta = e.cargado_hasta.get(p.cuenta_id) ?? null;
       // Mientras el estado de cuenta no cubra toda la ventana, la ausencia no prueba nada.
       if (!hasta || hasta < masDias(p.dia, VENTANA_MISMA_CUENTA_DIAS)) {

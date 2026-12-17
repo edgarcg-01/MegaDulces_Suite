@@ -23,6 +23,7 @@
  */
 
 import type { SalidaSegunLaDescarga } from '@megadulces/contracts';
+import { claseDeCargo } from './comision-o-tarjeta';
 
 /** Días alrededor del día planeado en que se busca la salida (medido: Tesorería paga el día, a lo más 3 después). */
 export const VENTANA_BANCO_DIAS = 3;
@@ -42,6 +43,8 @@ export interface PagoPendiente {
   cuenta_planeada?: string | null;
   /** `[PGP.256]` `payment_allocations.destination_account_text`: a qué cuenta del beneficiario va el dinero (null = nadie la dijo). */
   destino?: string | null;
+  /** `[PGP.263]` Es el cargo de un contrato: el único pago que una comisión del banco sí puede pagar. */
+  de_contrato?: boolean;
 }
 
 export interface SalidaBanco {
@@ -85,7 +88,7 @@ export function gruposQueCasan(p: PagoPendiente, libres: readonly SalidaBanco[])
   const grupos = new Map<string, SalidaBanco[]>();
   for (const s of libres) {
     // `[PGP.256]` Una parte que el banco mandó a otra cuenta tampoco es de este pago.
-    if (salidaAOtraCuenta(p.destino, s.concepto)) continue;
+    if (salidaAOtraCuenta(p.destino, s.concepto) || !puedePagar(p, s)) continue;
     const ref = referenciaDeSalida(s.concepto);
     if (!ref) continue;
     const k = `${s.cuenta_id}|${s.fecha}|${ref}`;
@@ -230,9 +233,17 @@ export function salidaAOtraCuenta(destino: string | null | undefined, concepto: 
   return !cuentas.some((c) => beneficiario.includes(c) || c.includes(beneficiario));
 }
 
+/** `[PGP.263]` Una comisión o una compra con tarjeta sólo prueba el cargo de un contrato (`comision-o-tarjeta.ts`). Pura. */
+function puedePagar(p: PagoPendiente, s: SalidaBanco): boolean {
+  return !!p.de_contrato || !claseDeCargo(s.concepto);
+}
+
+const mismoImporteYDias = (p: PagoPendiente, s: SalidaBanco): boolean =>
+  Math.abs(s.importe - p.importe) <= TOLERANCIA_BANCO && Math.abs(dias(p.dia, s.fecha)) <= VENTANA_BANCO_DIAS;
+
 export function casaConElPago(p: PagoPendiente, s: SalidaBanco): boolean {
-  return Math.abs(s.importe - p.importe) <= TOLERANCIA_BANCO && Math.abs(dias(p.dia, s.fecha)) <= VENTANA_BANCO_DIAS
-    && !salidaAOtraCuenta(p.destino, s.concepto);
+  return mismoImporteYDias(p, s)
+    && !salidaAOtraCuenta(p.destino, s.concepto) && puedePagar(p, s);
 }
 
 /**
@@ -286,6 +297,11 @@ export function decidirPagosPorElBanco(
         out.set(p.id, { estado: 'disputada', motivo: gs.length > 1
           ? `Hay ${gs.length} grupos de transferencias que suman el importe: no se sabe cuál es el de este pago`
           : 'Las transferencias que suman el importe también casan con otro pago: no se sabe de cuál son' });
+        continue;
+      }
+      // `[PGP.263]` Una compra con tarjeta por ese importe no lo paga, pero tampoco deja decir que no salió.
+      if (libres.some((s) => claseDeCargo(s.concepto) === 'tarjeta' && mismoImporteYDias(p, s))) {
+        out.set(p.id, { estado: 'disputada', motivo: 'Hay una compra con tarjeta por ese importe en esos días: sola no prueba que sea de este pago. Revisa el comercio antes de pagar' });
         continue;
       }
       out.set(p.id, { estado: 'sin_salida', motivo: `El banco no tiene una salida de $${p.importe.toFixed(2)} (±$${TOLERANCIA_BANCO}) entre ${VENTANA_BANCO_DIAS} días antes y después del ${p.dia}` });

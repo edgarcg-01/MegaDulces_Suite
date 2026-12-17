@@ -3,6 +3,7 @@
  * pagos del Calendario, el estado de cuenta (`finance.bank_movements`, sólo cuentas de banco) y las salidas que ya
  * son la prueba de otro pago.
  */
+import { sqlEsPagoDeContrato } from './comision-o-tarjeta';
 import { EVENTO_REBOTADO } from './pago-rebotado';
 
 /**
@@ -13,7 +14,7 @@ import { EVENTO_REBOTADO } from './pago-rebotado';
 export const SQL_PENDIENTES_POR_EL_BANCO = `
 SELECT a.id::text AS id, to_char(l.lot_date, 'YYYY-MM-DD') AS dia, a.amount_assigned::float8 AS importe,
        a.payment_method AS metodo, a.bank_account_id::text AS cuenta_planeada, a.reference_text AS referencia,
-       a.destination_account_text AS destino
+       a.destination_account_text AS destino, ${sqlEsPagoDeContrato('a.id')} AS de_contrato
   FROM finance.payment_allocations a
   JOIN finance.payment_calendar_lots l ON l.id = a.lot_id
  WHERE a.tenant_id = ? AND a.status = 'pending' AND a.paid_bank_movement_id IS NULL
@@ -213,7 +214,7 @@ SELECT jsonb_array_elements_text(h.detail -> 'banco' -> 'grupo') AS id
 export const SQL_RECLAMANTES_DE_LA_DESCARGA = `
 SELECT a.id::text AS id, to_char(l.lot_date, 'YYYY-MM-DD') AS dia, a.amount_assigned::float8 AS importe,
        a.payment_method AS metodo, a.bank_account_id::text AS cuenta_planeada, a.status, a.reference_text AS referencia,
-       a.destination_account_text AS destino
+       a.destination_account_text AS destino, ${sqlEsPagoDeContrato('a.id')} AS de_contrato
   FROM finance.payment_allocations a
   JOIN finance.payment_calendar_lots l ON l.id = a.lot_id
  WHERE a.tenant_id = ? AND a.status IN ('pending', 'executed')

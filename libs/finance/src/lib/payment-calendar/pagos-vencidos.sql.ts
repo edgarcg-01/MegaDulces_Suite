@@ -5,6 +5,7 @@
  */
 import { DIAS_ANTES_BANCO, DIAS_PARA_LIBERAR, TOLERANCIA_BANCO } from '@megadulces/contracts';
 import type { Knex } from 'knex';
+import { sqlEsComision, sqlPudoSerSuSalida } from './comision-o-tarjeta';
 import { sqlCuentaDormida, sqlDescargaNoDevuelta, sqlLibroNoDevuelta } from './pago-por-el-banco.sql';
 
 /**
@@ -36,7 +37,8 @@ export const SQL_PENDIENTES_VENCIDOS = `
  * ¿Salió del banco un importe igual al del pago (±$1) desde 3 días antes de su día hasta hoy? Y si no salió,
  * ¿se puede afirmar? Parámetros: los de `paramsSalidaDeBanco`, en su orden (los pagos primero).
  * Una fila por pago: `salio` y `cubierto`.
- * Cualquier movimiento sirve, aunque ya esté conciliado con otra cosa: el ruido sólo CONSERVA.
+ * Cualquier movimiento sirve, aunque ya esté conciliado con otra cosa: el ruido sólo CONSERVA. `[PGP.263]` Menos una
+ * comisión del banco, que no es la salida de ningún proveedor (salvo el cargo de un contrato, `sqlPudoSerSuSalida`).
  *
  * ⛔ `[PGP.149]` **El testigo del banco son DOS: el libro y la descarga.** Hasta el 2026-11-18 sólo se leía el libro
  * (`bank_movements`), que se quedó en el 10-nov porque ninguna cuenta «usa el banco»; «no está en el libro» se leía
@@ -69,7 +71,7 @@ export const SQL_SALIDA_DE_BANCO = `
         FROM finance.bank_movements g
        WHERE g.tenant_id = ? AND g.deleted_at IS NULL AND g.amount_out > 0
          AND g.movement_date BETWEEN (SELECT min(dia) FROM p) - ${DIAS_ANTES_BANCO} AND ?::date
-         AND ${sqlLibroNoDevuelta('g')}
+         AND ${sqlLibroNoDevuelta('g')} AND NOT ${sqlEsComision('g.concept')}
        GROUP BY 1, 2, 3) z
      WHERE z.ref IS NOT NULL AND z.ref !~ '^0+$' AND z.n >= 2)
   SELECT p.id::text AS id,
@@ -78,14 +80,14 @@ export const SQL_SALIDA_DE_BANCO = `
             WHERE b.tenant_id = ? AND b.deleted_at IS NULL
               AND abs(coalesce(b.amount_out, 0) - p.monto) < ${TOLERANCIA_BANCO}
               AND b.movement_date BETWEEN p.dia - ${DIAS_ANTES_BANCO} AND ?::date
-              AND ${sqlLibroNoDevuelta('b')}
+              AND ${sqlLibroNoDevuelta('b')} AND ${sqlPudoSerSuSalida('b.concept', 'p.id')}
          ) OR EXISTS (
            SELECT 1 FROM finance.bank_statement_lines s
              JOIN finance.bank_accounts ba ON ba.id = s.bank_account_id AND ba.kind = 'bank'
             WHERE s.tenant_id = ?
               AND abs(coalesce(s.amount_out, 0) - p.monto) < ${TOLERANCIA_BANCO}
               AND s.movement_date BETWEEN p.dia - ${DIAS_ANTES_BANCO} AND ?::date
-              AND ${sqlDescargaNoDevuelta('s')}
+              AND ${sqlDescargaNoDevuelta('s')} AND ${sqlPudoSerSuSalida('s.concept', 'p.id')}
          ) OR EXISTS (
            SELECT 1 FROM grupos z
             WHERE abs(z.total - p.monto) < ${TOLERANCIA_BANCO} AND z.movement_date BETWEEN p.dia - ${DIAS_ANTES_BANCO} AND ?::date
@@ -156,14 +158,14 @@ export const SQL_LIBERADOS_QUE_SALIERON = `
          WHERE b.tenant_id = a.tenant_id AND b.deleted_at IS NULL
            AND abs(coalesce(b.amount_out, 0) - a.amount_assigned) < ${TOLERANCIA_BANCO}
            AND b.movement_date BETWEEN l.lot_date - ${DIAS_ANTES_BANCO} AND (h.liberado_at AT TIME ZONE 'America/Mexico_City')::date
-           AND ${sqlLibroNoDevuelta('b')}
+           AND ${sqlLibroNoDevuelta('b')} AND ${sqlPudoSerSuSalida('b.concept', 'a.id')}
         UNION ALL
         SELECT s.movement_date, coalesce(nullif(btrim(ba.alias), ''), ba.bank || ' ' || ba.account_label), s.amount_out::float8
           FROM finance.bank_statement_lines s JOIN finance.bank_accounts ba ON ba.id = s.bank_account_id AND ba.kind = 'bank'
          WHERE s.tenant_id = a.tenant_id
            AND abs(coalesce(s.amount_out, 0) - a.amount_assigned) < ${TOLERANCIA_BANCO}
            AND s.movement_date BETWEEN l.lot_date - ${DIAS_ANTES_BANCO} AND (h.liberado_at AT TIME ZONE 'America/Mexico_City')::date
-           AND ${sqlDescargaNoDevuelta('s')}
+           AND ${sqlDescargaNoDevuelta('s')} AND ${sqlPudoSerSuSalida('s.concept', 'a.id')}
       ) m ORDER BY m.movement_date LIMIT 1
     ) x ON true
    WHERE a.tenant_id = ? AND a.status = 'cancelled'
