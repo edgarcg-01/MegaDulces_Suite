@@ -524,6 +524,10 @@ export interface EnvioDeLaSemanaHttp {
     readonly cuentaBanco: string | null;
     /** Si se pidió deshacerlo y espera la firma de otra persona. */
     readonly reversaPedida: boolean;
+    /** Por qué se pidió deshacerlo, si se pidió. */
+    readonly motivo: string | null;
+    /** El usuario que lo pidió: quien lo pidió no lo firma, y la pantalla no le ofrece firmar. */
+    readonly pedidaPor: string | null;
   } | null;
 }
 

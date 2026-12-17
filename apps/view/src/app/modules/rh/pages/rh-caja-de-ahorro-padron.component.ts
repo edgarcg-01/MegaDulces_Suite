@@ -183,8 +183,13 @@ import {
               <dl class="pd-totales">
                 <div><dt>Ahorro</dt><dd class="comm-num pd-c-fuerte">{{ dinero(l.ahorradoMinor) }}</dd></div>
                 <div><dt>Abonado al préstamo</dt><dd class="comm-num">{{ dinero(l.abonadoAlPrestamoMinor) }}</dd></div>
-                <div><dt>Retenido de nómina</dt><dd class="comm-num">{{ dinero(l.retenidoNoEnviadoMinor) }}</dd></div>
-                <div><dt>Enviado al banco</dt><dd class="pd-sin-dato">Sin dato</dd></div>
+                @if (l.envioAlBancoRegistrado) {
+                  <div><dt>Retenido sin enviar</dt><dd class="comm-num">{{ dinero(l.retenidoNoEnviadoMinor) }}</dd></div>
+                  <div><dt>Enviado al banco</dt><dd class="comm-num">{{ dinero(l.enviadoAlFondoMinor) }}</dd></div>
+                } @else {
+                  <div><dt>Retenido de nómina</dt><dd class="comm-num">{{ dinero(l.retenidoNoEnviadoMinor) }}</dd></div>
+                  <div><dt>Enviado al banco</dt><dd class="pd-sin-dato">Sin dato</dd></div>
+                }
               </dl>
               <p class="pd-nota pd-nota--arriba">{{ semanas() }}. Son retenciones de nómina: sin impuestos.</p>
               @if (cuadraTodo()) {

@@ -175,7 +175,7 @@ describe.skipIf(!HAY_BASE)('[CAH.1.1b] el envío semanal al fondo, contra Postgr
 
     const w1 = await semana(W1);
     expect(w1).toMatchObject({ estado: 'registrado' });
-    expect(w1?.envio).toMatchObject({ entryId: r.entryId, movimientoId: MOV['w1'], centavos: '35000', fecha: '2022-05-16', cuentaBanco: `STDR P${SELLO}`, reversaPedida: false });
+    expect(w1?.envio).toMatchObject({ entryId: r.entryId, movimientoId: MOV['w1'], centavos: '35000', fecha: '2022-05-16', cuentaBanco: `STDR P${SELLO}`, reversaPedida: false, motivo: null, pedidaPor: null });
 
     const l = await svc.verLibro();
     expect([l.envioAlBancoRegistrado, l.enviadoAlFondoMinor]).toEqual([true, '35000']);
@@ -205,7 +205,7 @@ describe.skipIf(!HAY_BASE)('[CAH.1.1b] el envío semanal al fondo, contra Postgr
     await expect(svc.pedirReversaDeEnvio(W1, '', PIDE)).rejects.toMatchObject({ response: { codigo: 'reversa_sin_motivo' } });
     expect(await svc.pedirReversaDeEnvio(W1, 'se eligió el cheque equivocado', PIDE)).toEqual({ semana: W1, pedida: true });
     expect(await svc.pedirReversaDeEnvio(W1, 'se eligió el cheque equivocado', PIDE)).toEqual({ semana: W1, pedida: false });
-    expect((await semana(W1))?.envio?.reversaPedida).toBe(true);
+    expect((await semana(W1))?.envio).toMatchObject({ reversaPedida: true, motivo: 'se eligió el cheque equivocado', pedidaPor: PIDE.username });
     await expect(svc.autorizarReversaDeEnvio(W1, PIDE)).rejects.toMatchObject({ response: { codigo: 'autoriza_quien_registra' } });
     expect(await svc.autorizarReversaDeEnvio(W1, FIRMA)).toEqual({ semana: W1, autorizada: true });
 

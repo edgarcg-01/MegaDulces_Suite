@@ -7,13 +7,14 @@ import { ButtonModule } from 'primeng/button';
 import { TextareaModule } from 'primeng/textarea';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
+import { RadioButtonModule } from 'primeng/radiobutton';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ToastModule } from 'primeng/toast';
 import {
   conceptoDeAhorroEnPalabras, estadoDeSemanaEnPalabras, estadoDelReversoEnPalabras,
   type BandejaDeSemanasHttp, type ReversoDeSemanaHttp, type SemanaDeAhorroHttp,
-  type SemanaEnLaBandejaHttp,
+  type SemanaEnLaBandejaHttp, type BandejaDeEnviosHttp, type EnvioDeLaSemanaHttp,
 } from '@megadulces/contracts';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
@@ -28,6 +29,10 @@ import {
   avisoDeDatoViejo, estaPendiente, pesos, porQueNoFirmo, puedeFirmarse, puedePedirse,
   reversoEnUnaFrase, semanaEnPalabras,
 } from '../caja-de-ahorro-formato';
+import {
+  envioDeLaFila, envioEnUnaFrase, esperaSuEnvio, porQueNoFirmoElEnvio, prestamoDeLaSemana,
+  puedeFirmarDeshacerEnvio, puedePedirDeshacerEnvio, salidaEnPalabras, salidaPropuesta,
+} from '../caja-de-ahorro-envio-formato';
 
 /**
  * `[CAH.1.2]` **Caja de ahorro** — qué semanas faltan por entrar al libro.
@@ -77,6 +82,26 @@ import {
  *
  * *Del 2026-12-11: 435 semanas con dato, 578 personas, **0 conflictos de importe en nueve
  * años**, 0 semanas registradas todavía, y la lista tarda 778 ms.*
+ *
+ * ── `[CAH.1.1b]` R2 · El envío al fondo, en la misma bandeja ────────────────────────────────
+ *
+ * La pregunta se vuelve **«¿qué le falta a cada semana de caja de ahorro: registrarse o su envío
+ * al fondo?»**. No son dos pantallas: es la misma semana, la misma persona (Tesorería registra y
+ * envía, D4) y el siguiente paso del mismo trabajo. Las cinco preguntas, otra vez:
+ *
+ * 1. **Qué ve.** En la fila, una columna «Envío al fondo» con palabra, sin color; arriba, cuántas
+ *    semanas registradas esperan su envío. Al abrir una semana registrada, su envío: la salida
+ *    del banco que la Suite propone, ya elegida cuando es una sola (regla 7), o la lista para
+ *    elegir cuando hay varias (D2).
+ * 2. **Qué NO ve.** Ningún identificador del movimiento ni del asiento. Lo abonado al préstamo no
+ *    se presenta como algo que falta: se dice «sin envío conocido» (D1, abierta).
+ * 3. **Accesibilidad.** Cada salida se lee completa (fecha, cuenta, concepto e importe) y se elige
+ *    con teclado. «Sin envío» no se dice si el estado de cuenta no llega a esas fechas: ahí dice
+ *    «Falta estado de cuenta», porque el cheque no falta, falta el papel que lo muestra.
+ * 4. **Ligas.** Viene del estado de cuenta del Santander que Finanzas carga; va al libro, donde el
+ *    fondo deja de deber lo enviado, y a «Socios», donde «Enviado al banco» deja de ser «Sin dato».
+ * 5. **Le toca.** Sí. Deshacer el envío vive al lado, con dos personas como deshacer la semana; y
+ *    mientras la semana tenga su envío, deshacerla no se ofrece: primero el envío.
  */
 @Component({
   selector: 'app-rh-caja-de-ahorro',
@@ -84,7 +109,7 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [ConfirmationService, MessageService],
   imports: [
-    FormsModule, RouterLink, ButtonModule, TableModule, TagModule, TextareaModule, ConfirmDialogModule, ToastModule,
+    FormsModule, RouterLink, ButtonModule, TableModule, TagModule, RadioButtonModule, TextareaModule, ConfirmDialogModule, ToastModule,
     LoadStateComponent, FreshnessPillComponent, MetricStripComponent, SidePeekComponent,
   ],
   template: `
@@ -92,7 +117,7 @@ import {
       <header class="surf-page-head">
         <div>
           <h1>Caja de ahorro</h1>
-          <p class="ca-sub">Qué semanas faltan por entrar al libro.</p>
+          <p class="ca-sub">Qué semanas faltan por registrar o por enviar al fondo.</p>
         </div>
         <app-freshness-pill measures="data" [since]="bandeja()?.datoRecibidoEl ?? null"
                             label="Recibo de nómina" [staleAfterSec]="604800" />
@@ -114,7 +139,7 @@ import {
         <div class="dt-scope">
         <p-table [value]="semanas()" dataKey="semana" [scrollable]="true" scrollHeight="flex"
                  class="surf-table surf-table--plain surf-table--sticky dt-stack"
-                 [tableStyle]="{ 'min-width': '38rem' }">
+                 [tableStyle]="{ 'min-width': '44rem' }">
           <ng-template #header>
             <tr>
               <th scope="col">Semana</th>
@@ -122,6 +147,7 @@ import {
               <th scope="col" class="comm-num">Ahorro</th>
               <th scope="col" class="comm-num">Préstamo</th>
               <th scope="col">Estado</th>
+              <th scope="col">Envío al fondo</th>
               <th scope="col" class="ca-acc"><span class="sr-only">Abrir</span></th>
             </tr>
           </ng-template>
@@ -137,6 +163,7 @@ import {
               <td data-label="Estado" role="cell">
                 <p-tag [value]="estado(s)" [severity]="severidad(s)" />
               </td>
+              <td data-label="Envío al fondo" role="cell" class="ca-envio-celda">{{ envioDeFila(s) }}</td>
               <td class="ca-acc dt-actions" role="cell">
                 <button pButton type="button" size="small" [text]="true"
                         (click)="abrir(s); $event.stopPropagation()">Ver</button>
@@ -235,6 +262,87 @@ import {
           </app-load-state>
 
           @if (yaEnElLibro()) {
+            <section class="ca-envio" aria-labelledby="ca-envio-t">
+              <h3 id="ca-envio-t">Envío al fondo</h3>
+              @if (errorEnvios(); as e) {
+                <p class="ca-r-falla" role="status">{{ e }}</p>
+              } @else if (enviosRes.isLoading() && !envios()) {
+                <p class="ca-r-frase">Buscando la salida en el banco…</p>
+              } @else if (envioAbierto(); as e) {
+                <p class="ca-e-frase">{{ fraseDelEnvio(e) }}</p>
+                @if (prestamo(e); as p) {
+                  <p class="ca-r-nota">{{ p }}</p>
+                }
+
+                @if (e.estado === 'propuesto' || e.estado === 'varios_candidatos') {
+                  <fieldset class="ca-e-salidas">
+                    <legend class="sr-only">Salida del banco que fue el envío</legend>
+                    @for (c of e.candidatos; track c.movimientoId) {
+                      <label class="ca-e-salida">
+                        <p-radiobutton name="ca-salida" [value]="c.movimientoId" [inputId]="'ca-s-' + c.movimientoId"
+                                       [ngModel]="elegida()" (ngModelChange)="salidaElegida.set($event)" />
+                        <span>{{ salida(c) }}</span>
+                      </label>
+                    }
+                  </fieldset>
+                  @if (puedeAsentar) {
+                    <div class="ca-acciones">
+                      <button pButton type="button" [disabled]="!elegida() || enviando()"
+                              [loading]="enviando()" (click)="confirmarEnvio(e)">Registrar envío</button>
+                      @if (!elegida()) {
+                        <span class="ca-porque">Elige cuál salida fue.</span>
+                      }
+                    </div>
+                  }
+                }
+
+                @if (e.envio; as env) {
+                  @if (env.reversaPedida && env.motivo) {
+                    <p class="ca-r-motivo">
+                      <span class="ca-r-rotulo">Por qué se pidió deshacerlo</span>
+                      <span class="ca-r-texto">{{ env.motivo }}</span>
+                      @if (env.pedidaPor) {
+                        <span class="ca-r-quien">Lo pidió {{ env.pedidaPor }}.</span>
+                      }
+                    </p>
+                  }
+                  @if (pidiendoMotivoEnvio()) {
+                    <div class="ca-r-form">
+                      <label for="ca-motivo-envio">Por qué hay que deshacer el envío</label>
+                      <textarea pTextarea id="ca-motivo-envio" rows="2" maxlength="300" autofocus
+                                [ngModel]="motivoEnvio()" (ngModelChange)="motivoEnvio.set($event)"
+                                placeholder="Qué pasó con este envío"></textarea>
+                      <div class="ca-acciones">
+                        <button pButton type="button" [disabled]="!motivoEnvioListo() || pidiendoEnvio()"
+                                [loading]="pidiendoEnvio()" (click)="pedirDeshacerEnvio(e)">Pedir que se deshaga</button>
+                        <button pButton type="button" [text]="true" severity="secondary"
+                                (click)="cancelarPedidoEnvio()">Cancelar</button>
+                        @if (!motivoEnvioListo()) {
+                          <span class="ca-porque">Escribe por qué antes de pedirlo.</span>
+                        }
+                      </div>
+                    </div>
+                  } @else if (puedePedirEnvio() || puedeFirmarEnvio() || porQueNoFirmoEnvio()) {
+                    <div class="ca-acciones">
+                      @if (puedePedirEnvio()) {
+                        <button pButton type="button" severity="secondary"
+                                (click)="pidiendoMotivoEnvio.set(true)">Deshacer envío</button>
+                      }
+                      @if (puedeFirmarEnvio()) {
+                        <button pButton type="button" severity="danger" [disabled]="firmandoEnvio()"
+                                [loading]="firmandoEnvio()" (click)="confirmarFirmaEnvio(e)">Firmar y deshacer</button>
+                      }
+                      @if (porQueNoFirmoEnvio(); as p) {
+                        <span class="ca-porque">{{ p }}</span>
+                      }
+                    </div>
+                  }
+                }
+              } @else {
+                <p class="ca-r-frase">Sin dato del envío de esta semana.</p>
+              }
+            </section>
+
             <section class="ca-reverso">
               <h3>Deshacer esta semana</h3>
 
@@ -283,9 +391,12 @@ import {
                   </div>
                 } @else {
                   <div class="ca-acciones">
-                    @if (puedePedir()) {
+                    @if (puedePedir() && !conEnvio()) {
                       <button pButton type="button" severity="secondary"
                               (click)="abrirPedido()">Pedir que se deshaga</button>
+                    }
+                    @if (puedePedir() && conEnvio()) {
+                      <span class="ca-porque">Primero deshaz el envío al fondo.</span>
                     }
                     @if (puedeFirmar()) {
                       <button pButton type="button" severity="danger" [disabled]="firmando()"
@@ -297,7 +408,7 @@ import {
                   </div>
                 }
 
-                @if (puedePedir() && !pidiendoMotivo()) {
+                @if (puedePedir() && !pidiendoMotivo() && !conEnvio()) {
                   <p class="ca-r-nota">Pedirlo no mueve un peso: hace falta que lo firme otra persona.</p>
                 }
               }
@@ -367,7 +478,14 @@ import {
     .ca-r-form label { font-size: var(--fs-sm); color: var(--fg-2); }
     .ca-r-form textarea { width: 100%; }
     .ca-r-form .ca-acciones { margin: 0; padding-top: 0; border-top: 0; }
-    @media (pointer: coarse) { .ca-fila td { min-height: 44px; } }
+    .ca-envio-celda { color: var(--fg-2); white-space: nowrap; }
+    .ca-envio { margin: var(--sp-5) 0 0; padding-top: var(--sp-4); border-top: 1px solid var(--border-color); }
+    .ca-envio h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--fg-2); }
+    .ca-e-frase { margin: 0; font-size: var(--fs-sm); color: var(--fg-1); }
+    .ca-e-salidas { margin: var(--sp-3) 0 0; padding: 0; border: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+    .ca-e-salida { display: flex; gap: var(--sp-2); align-items: center; min-height: 32px; font-size: var(--fs-sm);
+                   color: var(--fg-1); font-variant-numeric: tabular-nums; cursor: pointer; }
+    @media (pointer: coarse) { .ca-fila td { min-height: 44px; } .ca-e-salida { min-height: 44px; } }
   `],
 })
 export class RhCajaDeAhorroComponent {
@@ -456,6 +574,46 @@ export class RhCajaDeAhorroComponent {
 
   readonly aviso = computed(() => avisoDeDatoViejo(this.bandeja()));
 
+  // ── `[CAH.1.1b]` El envío al fondo ───────────────────────────────────────────────────────
+
+  /**
+   * Los envíos se leen **sólo si hay alguna semana registrada** en la ventana: sin eso no hay nada
+   * que enviar, y es una consulta de más.
+   */
+  readonly enviosRes = rxResource({
+    params: () => (this.semanas().some((s) => s.asentados > 0) ? 'si' : undefined),
+    stream: () => this.svc.envios(),
+  });
+  readonly envios = computed<BandejaDeEnviosHttp | null>(() => (this.enviosRes.hasValue() ? this.enviosRes.value() ?? null : null));
+  readonly errorEnvios = computed(() => {
+    const e = this.enviosRes.error() as HttpErrorResponse | undefined;
+    return e ? motivoHttp(e, 'buscar el envío al fondo') : null;
+  });
+  private readonly enviosPorSemana = computed(() => new Map((this.envios()?.semanas ?? []).map((e) => [e.semana, e] as const)));
+
+  /** El envío de la semana abierta. */
+  readonly envioAbierto = computed<EnvioDeLaSemanaHttp | null>(() => {
+    const porSemana = this.enviosPorSemana();          // se lee SIEMPRE: si no, no recalcula
+    const a = this.semanaAbierta();
+    return a ? porSemana.get(a.semana) ?? null : null;
+  });
+  /** ⛔ Con el envío vivo, deshacer la semana no se ofrece: el servidor la rechazaría. */
+  readonly conEnvio = computed(() => !!this.envioAbierto()?.envio);
+
+  /** La salida que eligió la persona; si no eligió, la que la Suite propone (sólo cuando hay una). */
+  readonly salidaElegida = signal<string | null>(null);
+  readonly elegida = computed(() => this.salidaElegida() ?? salidaPropuesta(this.envioAbierto()));
+  readonly enviando = signal(false);
+  readonly pidiendoEnvio = signal(false);
+  readonly firmandoEnvio = signal(false);
+  readonly pidiendoMotivoEnvio = signal(false);
+  readonly motivoEnvio = signal('');
+  readonly motivoEnvioListo = computed(() => this.motivoEnvio().trim().length > 0);
+
+  readonly puedePedirEnvio = computed(() => puedePedirDeshacerEnvio(this.envioAbierto(), this.puedeRevertir));
+  readonly puedeFirmarEnvio = computed(() => puedeFirmarDeshacerEnvio(this.envioAbierto(), this.puedeAutorizar, this.yo()));
+  readonly porQueNoFirmoEnvio = computed(() => porQueNoFirmoElEnvio(this.envioAbierto(), this.puedeAutorizar, this.yo()));
+
   readonly kpis = computed<MetricStripItem[]>(() => {
     const s = this.semanas();
     if (!this.bandeja()) return [];
@@ -471,8 +629,24 @@ export class RhCajaDeAhorroComponent {
       { label: 'Detenidas', value: detenidas, format: 'number',
         tone: detenidas ? 'bad' : 'default', sub: 'hay que mirarlas antes' },
       { label: 'Falta registrar', value: pesos(falta.toString()), sub: 'sin impuestos · de lo que ya llegó' },
+      ...this.cifraDelEnvio(),
     ];
   });
+
+  /**
+   * `[CAH.1.1b]` Cuántas semanas registradas esperan su envío. ⛔ Si la lectura falló se dice
+   * «Sin dato», nunca un cero; sin semanas registradas, la cifra no sale.
+   */
+  private cifraDelEnvio(): MetricStripItem[] {
+    if (!this.semanas().some((s) => s.asentados > 0)) return [];
+    const b = this.envios();
+    if (!b) {
+      return this.errorEnvios() ? [{ label: 'Esperan su envío', value: 'Sin dato', sub: 'semanas registradas' }] : [];
+    }
+    const enLaVentana = new Set(this.semanas().map((s) => s.semana));
+    const n = b.semanas.filter((e) => enLaVentana.has(e.semana) && esperaSuEnvio(e, b)).length;
+    return [{ label: 'Esperan su envío', value: n, format: 'number', sub: n === 1 ? 'semana registrada' : 'semanas registradas' }];
+  }
 
   /** ⛔ Un vacío no se explica igual si el dato dejó de llegar que si nadie ahorró. */
   readonly pistaDelVacio = computed(() => {
@@ -489,6 +663,12 @@ export class RhCajaDeAhorroComponent {
   });
 
   enPalabras(s: string): string { return semanaEnPalabras(s); }
+  envioDeFila(s: SemanaEnLaBandejaHttp): string {
+    return s.asentados > 0 ? envioDeLaFila(this.enviosPorSemana().get(s.semana), this.envios()) : '—';
+  }
+  fraseDelEnvio(e: EnvioDeLaSemanaHttp): string { return envioEnUnaFrase(e, this.envios() as BandejaDeEnviosHttp); }
+  prestamo(e: EnvioDeLaSemanaHttp): string | null { return prestamoDeLaSemana(e); }
+  salida(c: EnvioDeLaSemanaHttp['candidatos'][number]): string { return salidaEnPalabras(c); }
   dinero(c: string): string { return pesos(c); }
   concepto(c: string): string { return conceptoDeAhorroEnPalabras(c); }
   estado(s: SemanaEnLaBandejaHttp): string { return estadoDeSemanaEnPalabras(s.estado); }
@@ -516,12 +696,16 @@ export class RhCajaDeAhorroComponent {
   abrir(s: SemanaEnLaBandejaHttp): void {
     this.abierta.set(s);
     this.cancelarPedido();                   // ⛔ el motivo de una semana no vale para otra
+    this.cancelarPedidoEnvio();
+    this.salidaElegida.set(null);            // ⛔ la salida elegida para una semana no vale para otra
   }
 
   cerrar(abierto: boolean): void {
     if (abierto) return;
     this.abierta.set(null);
     this.cancelarPedido();                   // un motivo a medio escribir no sobrevive al cierre
+    this.cancelarPedidoEnvio();
+    this.salidaElegida.set(null);
   }
 
   /**
@@ -559,6 +743,7 @@ export class RhCajaDeAhorroComponent {
         this.detalleRes.reload();
         this.res.reload();
         this.reversoRes.reload();      // ya está en el libro: desde ahora se puede deshacer
+        this.enviosRes.reload();       // `[CAH.1.1b]` y desde ahora espera su envío
       },
       error: (e: HttpErrorResponse) => {
         this.registrando.set(false);
@@ -635,6 +820,7 @@ export class RhCajaDeAhorroComponent {
           detail: `${res.autorizadas} movimientos volvieron atrás en el libro.`,
         });
         this.reversoRes.reload();
+        this.enviosRes.reload();       // `[CAH.1.1b]` deshecha, ya no espera envío
         this.detalleRes.reload();
         this.res.reload();
       },
@@ -647,4 +833,97 @@ export class RhCajaDeAhorroComponent {
       },
     });
   }
+
+  // ── `[CAH.1.1b]` El envío al fondo ───────────────────────────────────────────────────────
+
+  /**
+   * ⛔ Registrar el envío mueve el libro: el fondo deja de deber lo enviado. Se confirma antes,
+   * diciendo qué salida y cuánto, y lo que cuesta deshacerlo.
+   */
+  confirmarEnvio(e: EnvioDeLaSemanaHttp): void {
+    const id = this.elegida();
+    const c = e.candidatos.find((x) => x.movimientoId === id);
+    if (!c) return;
+    this.confirmacion.confirm({
+      header: 'Registrar envío',
+      message: `La semana queda enviada al fondo con la salida del ${salidaEnPalabras(c)}. ` +
+        'Deshacerlo después pide dos firmas de dos personas distintas.',
+      acceptLabel: 'Registrar',
+      rejectLabel: 'Cancelar',
+      accept: () => this.registrarEnvio(e.semana, c.movimientoId),
+    });
+  }
+
+  private registrarEnvio(semana: string, movimiento: string): void {
+    if (this.enviando()) return;             // el doble clic no repite
+    this.enviando.set(true);
+    this.svc.registrarEnvio(semana, movimiento).subscribe({
+      next: (r) => {
+        this.enviando.set(false);
+        this.salidaElegida.set(null);
+        this.avisos.add({
+          severity: 'success', summary: 'Envío registrado',
+          detail: r.nuevo ? 'La semana ya está enviada al fondo.' : 'Ya estaba registrado con esa salida.',
+        });
+        this.enviosRes.reload();
+      },
+      error: (err: HttpErrorResponse) => {
+        this.enviando.set(false);
+        this.avisos.add({ severity: 'error', summary: 'No se registró el envío', detail: motivoHttp(err, 'registrar el envío') });
+        this.enviosRes.reload();             // otra persona pudo usar esa salida: la lista se refresca
+      },
+    });
+  }
+
+  cancelarPedidoEnvio(): void {
+    this.pidiendoMotivoEnvio.set(false);
+    this.motivoEnvio.set('');
+  }
+
+  /** Pide deshacer el envío. ⭐ No mueve nada: el aviso lo dice. */
+  pedirDeshacerEnvio(e: EnvioDeLaSemanaHttp): void {
+    if (this.pidiendoEnvio() || !this.motivoEnvioListo()) return;
+    this.pidiendoEnvio.set(true);
+    this.svc.pedirReversaDeEnvio(e.semana, this.motivoEnvio().trim()).subscribe({
+      next: () => {
+        this.pidiendoEnvio.set(false);
+        this.cancelarPedidoEnvio();
+        this.avisos.add({ severity: 'success', summary: 'Pedido, falta la firma', detail: 'El envío espera la firma de otra persona.' });
+        this.enviosRes.reload();
+      },
+      error: (err: HttpErrorResponse) => {
+        this.pidiendoEnvio.set(false);
+        this.avisos.add({ severity: 'error', summary: 'No se pidió', detail: motivoHttp(err, 'pedir que se deshaga el envío') });
+      },
+    });
+  }
+
+  /** ⛔ Firmar sí mueve el libro: el fondo vuelve a deber la semana. Se confirma antes. */
+  confirmarFirmaEnvio(e: EnvioDeLaSemanaHttp): void {
+    this.confirmacion.confirm({
+      header: 'Firmar y deshacer',
+      message: `El envío de ${pesos(e.envio?.centavos ?? e.ahorroMinor)} vuelve atrás y el fondo vuelve a deber esta semana. ` +
+        'Queda escrito en el libro con tu firma y la de quien lo pidió.',
+      acceptLabel: 'Firmar y deshacer',
+      rejectLabel: 'Cancelar',
+      accept: () => this.firmarDeshacerEnvio(e.semana),
+    });
+  }
+
+  private firmarDeshacerEnvio(semana: string): void {
+    if (this.firmandoEnvio()) return;
+    this.firmandoEnvio.set(true);
+    this.svc.firmarReversaDeEnvio(semana).subscribe({
+      next: () => {
+        this.firmandoEnvio.set(false);
+        this.avisos.add({ severity: 'success', summary: 'Envío deshecho', detail: 'La semana vuelve a esperar su envío.' });
+        this.enviosRes.reload();
+      },
+      error: (err: HttpErrorResponse) => {
+        this.firmandoEnvio.set(false);
+        this.avisos.add({ severity: 'error', summary: 'No se deshizo', detail: motivoHttp(err, 'firmar que se deshaga el envío') });
+      },
+    });
+  }
+
 }

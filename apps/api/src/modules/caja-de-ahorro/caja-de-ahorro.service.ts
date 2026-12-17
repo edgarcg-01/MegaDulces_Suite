@@ -95,6 +95,11 @@ const VIGENCIA_DE_REVERSA = '72 hours';
 const DIAS_DE_LA_VENTANA = 28;
 
 /** Un usuario del libro se identifica por uuid; sin eso no se pide ni se firma nada. */
+/** `[CAH.1.1b]` Un envío vivo del libro, con la reversa que espera firma si la hay. */
+interface EnvioVivo { entryId: string; movimientoId: string; centavos: bigint; reversaPedida: boolean; motivo: string | null; pedidaPor: string | null }
+/** `[CAH.1.1b]` Una semana registrada, con su envío vivo. */
+type SemanaConSuEnvio = SemanaParaEnviar & { entryId: string | null; reversaPedida: boolean; motivo: string | null; pedidaPor: string | null };
+
 const UUID_DE_USUARIO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -1459,7 +1464,7 @@ export class CajaDeAhorroService {
   // es la D1, abierta.
 
   /** Las semanas registradas en el libro, con su ahorro, su préstamo y su envío vivo. */
-  private async semanasParaEnviar(trx: Knex.Transaction, semana: string | null): Promise<Map<string, SemanaParaEnviar & { entryId: string | null; reversaPedida: boolean }>> {
+  private async semanasParaEnviar(trx: Knex.Transaction, semana: string | null): Promise<Map<string, SemanaConSuEnvio>> {
     const { rows: sem } = await trx.raw(
       `SELECT split_part(e.event_ref, ':', 3) AS semana,
               to_char(min((e.value_at AT TIME ZONE 'UTC')::date), 'YYYY-MM-DD') AS pagado,
@@ -1474,7 +1479,7 @@ export class CajaDeAhorroService {
       [CONCEPTO_AHORRO, CONCEPTO_PRESTAMO, semana, semana],
     );
     const envios = await this.enviosVivos(trx);
-    const r = new Map<string, SemanaParaEnviar & { entryId: string | null; reversaPedida: boolean }>();
+    const r = new Map<string, SemanaConSuEnvio>();
     for (const s of sem as Record<string, string>[]) {
       const e = envios.porSemana.get(s['semana']);
       r.set(s['semana'], {
@@ -1482,6 +1487,7 @@ export class CajaDeAhorroService {
         ahorroMinor: BigInt(s['ahorro']), prestamoMinor: BigInt(s['prestamo']),
         envio: e ? { movimientoId: e.movimientoId, centavos: e.centavos } : null,
         entryId: e?.entryId ?? null, reversaPedida: e?.reversaPedida ?? false,
+        motivo: e?.motivo ?? null, pedidaPor: e?.pedidaPor ?? null,
       });
     }
     return r;
@@ -1489,26 +1495,34 @@ export class CajaDeAhorroService {
 
   /** Los envíos vivos (no deshechos), por semana y por movimiento del banco. */
   private async enviosVivos(trx: Knex.Transaction): Promise<{
-    porSemana: Map<string, { entryId: string; movimientoId: string; centavos: bigint; reversaPedida: boolean }>;
+    porSemana: Map<string, EnvioVivo>;
     porMovimiento: Map<string, string>;
   }> {
     const { rows } = await trx.raw(
       `SELECT e.id, split_part(e.event_ref, ':', 3) AS semana, e.meta->>'movimiento' AS movimiento,
               (SELECT sum(l.amount_minor) FROM cashbook.entry_lines l WHERE l.entry_id = e.id AND l.amount_minor > 0)::text AS centavos,
-              EXISTS (SELECT 1 FROM cashbook.requests q
-                       WHERE q.event_kind = 'reversa' AND q.payload->>'reverses_entry_id' = e.id::text
-                         AND q.state = 'pendiente' AND q.expires_at > clock_timestamp()) AS reversa_pedida
+              viva.id IS NOT NULL AS reversa_pedida, viva.reason AS motivo, viva.pedida_por
          FROM cashbook.entries e
+         LEFT JOIN LATERAL (
+              SELECT q.id, q.payload->>'reason' AS reason, u.username AS pedida_por
+                FROM cashbook.requests q
+                LEFT JOIN identity.users u ON u.id = q.registered_by
+               WHERE q.event_kind = 'reversa' AND q.payload->>'reverses_entry_id' = e.id::text
+                 AND q.state = 'pendiente' AND q.expires_at > clock_timestamp()
+               ORDER BY q.created_at DESC LIMIT 1
+         ) viva ON true
         WHERE e.event_kind = 'envio_fondo_ahorro' AND e.reverses_entry_id IS NULL
           AND NOT EXISTS (SELECT 1 FROM cashbook.entries r WHERE r.reverses_entry_id = e.id)`,
     );
-    const porSemana = new Map<string, { entryId: string; movimientoId: string; centavos: bigint; reversaPedida: boolean }>();
+    const porSemana = new Map<string, EnvioVivo>();
     const porMovimiento = new Map<string, string>();
     for (const x of rows as Record<string, unknown>[]) {
       const mov = String(x['movimiento'] ?? '');
       porSemana.set(String(x['semana']), {
         entryId: String(x['id']), movimientoId: mov, centavos: BigInt(String(x['centavos'] ?? '0')),
         reversaPedida: x['reversa_pedida'] === true,
+        motivo: x['motivo'] == null ? null : String(x['motivo']),
+        pedidaPor: x['pedida_por'] == null ? null : String(x['pedida_por']),
       });
       if (mov) porMovimiento.set(mov, String(x['semana']));
     }
@@ -1576,7 +1590,7 @@ export class CajaDeAhorroService {
             envio: p.envio && s?.entryId ? {
               entryId: s.entryId, movimientoId: p.envio.movimientoId, centavos: p.envio.centavos.toString(),
               fecha: mov?.fecha ?? null, concepto: mov?.concepto ?? null, cuentaBanco: mov?.cuentaBanco ?? null,
-              reversaPedida: s.reversaPedida,
+              reversaPedida: s.reversaPedida, motivo: s.motivo, pedidaPor: s.pedidaPor,
             } : null,
           };
         }),
@@ -1603,7 +1617,7 @@ export class CajaDeAhorroService {
       await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`cah:envio:semana:${semana}`]);
 
       const s = (await this.semanasParaEnviar(trx, semana)).get(semana)
-        ?? { sabado: semana, pagadoEl: null, ahorroMinor: 0n, prestamoMinor: 0n, envio: null, entryId: null, reversaPedida: false };
+        ?? { sabado: semana, pagadoEl: null, ahorroMinor: 0n, prestamoMinor: 0n, envio: null, entryId: null, reversaPedida: false, motivo: null, pedidaPor: null };
       const { rows: movs } = await trx.raw(
         `SELECT m.id::text AS id, to_char(m.movement_date, 'YYYY-MM-DD') AS fecha, coalesce(m.concept, '') AS concepto,
                 round(coalesce(m.amount_out, 0) * 100)::bigint::text AS salida,

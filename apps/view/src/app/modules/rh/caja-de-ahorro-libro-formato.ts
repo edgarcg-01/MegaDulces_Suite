@@ -15,7 +15,8 @@ import { pesos, semanaEnPalabras } from './caja-de-ahorro-formato';
  *   debe a la persona (la entrega del ahorro no se registra todavía).
  * - **«Debe»** del préstamo: el otorgamiento no se registra, así que lo que se ve es lo ABONADO.
  *   Lo que debe va como «Sin dato».
- * - **«Enviado al banco»**: el envío semanal no se registra; lo retenido se dice retenido.
+ * - **«Enviado al banco»** sin envío registrado: se dice «Sin dato» y lo retenido se dice retenido.
+ *   Desde `[CAH.1.1b]`, con al menos un envío registrado, se muestra lo enviado y «Retenido sin enviar».
  */
 
 /** Un renglón del cuadre: qué se comparó, en palabras, y si cuadra (`null` = no aplica). */

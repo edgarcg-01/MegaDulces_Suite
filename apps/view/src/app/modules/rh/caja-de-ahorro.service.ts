@@ -6,6 +6,7 @@ import type {
   ReversoDeSemanaHttp, SemanaDeAhorroHttp,
   PadronDelFondoHttp, ResultadoDelPadronHttp, EstadoDeSocioHttp, ContrasteDeSemanaHttp,
   LibroDeCajaDeAhorroHttp, LibroDelAhorradorHttp,
+  BandejaDeEnviosHttp, ResultadoDeEnvioHttp,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -101,5 +102,29 @@ export class CajaDeAhorroService {
   /** Los movimientos de un socio, semana por semana, con lo que se deshizo. No escribe. */
   verLibroDelAhorrador(empleado: string): Observable<LibroDelAhorradorHttp> {
     return this.http.get<LibroDelAhorradorHttp>(`${this.base}/libro/${encodeURIComponent(empleado)}`);
+  }
+
+  // ── `[CAH.1.1b]` El envío semanal al fondo ────────────────────────────────────────────────
+  // La Suite propone la salida del banco y una persona la confirma: nunca se une sola.
+  // Deshacerla pide dos personas, igual que deshacer una semana.
+
+  /** Cada semana registrada con su envío o sus salidas candidatas. No escribe. */
+  envios(): Observable<BandejaDeEnviosHttp> {
+    return this.http.get<BandejaDeEnviosHttp>(`${this.base}/envios`);
+  }
+
+  /** Une la semana con la salida del banco elegida. Repetirlo con la misma salida no duplica. */
+  registrarEnvio(sabado: string, movimiento: string): Observable<ResultadoDeEnvioHttp> {
+    return this.http.post<ResultadoDeEnvioHttp>(`${this.base}/semana/${sabado}/envio`, { movimiento });
+  }
+
+  /** Pide deshacer el envío. No mueve nada: espera la firma de otra persona. */
+  pedirReversaDeEnvio(sabado: string, motivo: string): Observable<{ semana: string; pedida: boolean }> {
+    return this.http.post<{ semana: string; pedida: boolean }>(`${this.base}/semana/${sabado}/envio/reversa`, { motivo });
+  }
+
+  /** Firma la reversa del envío. La base la rechaza si la firma quien la pidió. */
+  firmarReversaDeEnvio(sabado: string): Observable<{ semana: string; autorizada: boolean }> {
+    return this.http.post<{ semana: string; autorizada: boolean }>(`${this.base}/semana/${sabado}/envio/reversa/autorizar`, {});
   }
 }
