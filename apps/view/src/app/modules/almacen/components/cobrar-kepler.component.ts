@@ -6,6 +6,9 @@ import type { PresaleKeplerTicketPreview } from '@megadulces/contracts';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { TicketDelPedidoComponent } from './ticket-del-pedido.component';
+import { ticketDeLoCobrado } from './ticket-de-lo-cobrado';
+import { imprimirTicketVenta, type TicketVenta } from '../../comercial/ticket-venta';
+import { todayMx } from '../../../core/utils/mx-date';
 import { AlmacenPreventaService } from '../almacen-preventa.service';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
@@ -65,7 +68,14 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
             <ul class="ck-motivos">@for (m of r.motivos; track m) { <li>{{ m }}</li> }</ul>
           }
         </div>
-        @if (puedeReimprimir && r.tono === 'ok' && folioCobrado(); as f) { <app-ticket-del-pedido [ticket]="f"></app-ticket-del-pedido> }
+        <!-- [MCP.52] R2: el ticket sale solo al cobrar, con lo que se cobró. El botón es por si se atoró el papel. -->
+        @if (papel(); as t) {
+          <p class="ck-papel" [class.ck-papel-mal]="avisoPapel()">{{ avisoPapel() || 'El ticket de venta se mandó a imprimir.' }}</p>
+          <button type="button" class="ck-btn" data-tecla="Alt+R" aria-keyshortcuts="Alt+R" (click)="imprimirPapel(t)"><i class="pi pi-print" aria-hidden="true"></i> Imprimir otra vez el ticket</button>
+        } @else {
+          @if (avisoPapel(); as a) { <p class="ck-papel ck-papel-mal">{{ a }}</p> }
+          @if (puedeReimprimir && r.tono === 'ok' && folioCobrado(); as f) { <app-ticket-del-pedido [ticket]="f"></app-ticket-del-pedido> }
+        }
         @if (r.tono === 'mal') {
           <button type="button" class="ck-btn" (click)="preguntar()"><i class="pi pi-refresh" aria-hidden="true"></i> Volver a preguntar</button>
         }
@@ -187,6 +197,8 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
     .ck-imp small { display: block; font-weight: 400; color: var(--text-muted); font-size: var(--fs-sm); }
     .ck-prod { font-weight: 600; }
     .ck-sku { display: block; color: var(--text-muted); font-size: var(--fs-sm); font-weight: 400; }
+    .ck-papel { margin: 0; font-size: var(--fs-body); color: var(--text-main); }
+    .ck-papel-mal { color: var(--bad-fg); font-weight: 700; }
     .ck-nota { margin: 0; display: flex; gap: var(--sp-2); align-items: baseline; color: var(--text-muted); font-size: var(--fs-body); }
     .ck-pesos { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg);
       border: 1px solid var(--border-color); }
@@ -229,6 +241,9 @@ export class CobrarKeplerComponent {
   readonly puedeReimprimir = inject(PermissionsService).has(Permission.COMMERCIAL_TICKETS_VER);
   /** El ticket que se acaba de escribir. */
   readonly folioCobrado = signal<string | null>(null);
+  /** `[MCP.52]` R2: el papel de lo que se acaba de cobrar. null = no se armó (`avisoPapel` dice por qué, si hace falta). */
+  readonly papel = signal<TicketVenta | null>(null);
+  readonly avisoPapel = signal<string | null>(null);
 
   readonly previa = signal<PresaleKeplerTicketPreview | null>(null);
   readonly cargando = signal(false);
@@ -292,6 +307,8 @@ export class CobrarKeplerComponent {
     this.error.set(null);
     this.errorCobro.set(null);
     this.resultado.set(null);
+    this.papel.set(null);
+    this.avisoPapel.set(null);
     this.api.keplerTicketPreview(id, weights).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (p) => {
         if (turno !== this.turno) return;
@@ -330,6 +347,13 @@ export class CobrarKeplerComponent {
     });
   }
 
+  /** `[MCP.52]` R2. Un fallo al imprimir no toca el cobro: ya quedó, y la pantalla lo sigue diciendo. */
+  imprimirPapel(t: TicketVenta): void {
+    let salio = false;
+    try { salio = imprimirTicketVenta(t); } catch { salio = false; }
+    this.avisoPapel.set(salio ? null : 'Ya se cobró, pero el navegador no dejó imprimir el ticket. Permite la impresión para este sitio y toca «Imprimir otra vez el ticket».');
+  }
+
   cobrar(): void {
     // Se apaga en el mismo toque, antes de esperar al servidor: dos toques no son dos cobros.
     if (this.cobrando()) return;
@@ -339,6 +363,9 @@ export class CobrarKeplerComponent {
     this.cobrando.set(true);
     this.errorCobro.set(null);
     const id = this.orderId();
+    // Lo que la cajera confirmó, antes de que nada lo refresque: con eso se imprime.
+    const confirmado = this.previa();
+    const cliente = this.cliente();
     this.api.keplerTicketCharge(id, pesos.weights).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         this.cobrando.set(false);
@@ -346,6 +373,12 @@ export class CobrarKeplerComponent {
         const res = resultadoDe(r, (n) => this.dinero(n));
         this.folioCobrado.set(r.status === 'escrito' || r.status === 'ya_estaba' ? r.folio_digital : null);
         this.resultado.set(res);
+        if (r.status === 'escrito' && confirmado) {
+          const papel = ticketDeLoCobrado(confirmado, r, cliente, todayMx());
+          this.papel.set(papel);
+          if (papel) this.imprimirPapel(papel);
+          else this.avisoPapel.set('No se imprimió el ticket: el total que quedó en Kepler no es el de esta pantalla. Reimprímelo desde Kepler y avisa a Sistemas.');
+        }
         this.anuncio.set(`${res.titulo}. ${res.datos.map((d) => `${d.etiqueta} ${d.valor}`).join('. ')} ${res.motivos.join('. ')}`);
         if (r.status === 'escrito' || r.status === 'ya_estaba') this.cobrado.emit(r.folio_digital);
       },
