@@ -49,6 +49,7 @@ import { RolesGuard } from '@megadulces/platform-core';
 import { AuthMtModule } from './modules/auth-mt/auth-mt.module';
 import { TenantsAdminModule } from './modules/tenants-admin/tenants-admin.module';
 import { DbHealthModule } from './modules/db-health/db-health.module';
+import { AgenteModule } from './modules/agente/agente.module';
 // Fase B — Core comercial (corre dentro del toggle multi-tenant)
 // [CE.2] Costo estandar de Kepler por producto. Recableado: el modulo y su export ya vienen
 // en ESTE commit, que es la condicion que dejo escrita el descableado de las 11:25.
@@ -163,6 +164,8 @@ const multitenantModules = process.env.ENABLE_MULTITENANT === 'true'
       AuthMtModule,
       TenantsAdminModule,
       DbHealthModule,
+      // `[PAS.2.1]` Pregúntale a la Suite: proxy al pod `agente` (ADR-137).
+      AgenteModule,
       CommercialCustomersModule,
       CommercialWarehousesModule,
       CommercialPricingModule,

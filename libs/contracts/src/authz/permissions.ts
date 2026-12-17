@@ -445,6 +445,9 @@ export enum Permission {
   // distintos. Se reparten a quien hoy tiene `USUARIOS_GESTIONAR` (estado vivo), asi que nadie
   // pierde acceso; lo que cambia es que a partir de ahora se pueden dar por separado.
   PLATFORM_HEALTH_VER = 'PLATFORM_HEALTH_VER',
+  // `[PAS.2.1]` Pregúntale a la Suite (ADR-137): el agente lee TODO prod con un rol de sólo lectura
+  // (nómina, banco incluidos). Por eso la llave es propia y sólo se reparte a Edgar y Dirección (D1).
+  PLATFORM_AGENTE_PREGUNTAR = 'PLATFORM_AGENTE_PREGUNTAR',
   FINANCE_EXPENSE_AREAS_GESTIONAR = 'FINANCE_EXPENSE_AREAS_GESTIONAR',
   COMMERCIAL_PROMOTERS_GESTIONAR = 'COMMERCIAL_PROMOTERS_GESTIONAR',
   // COMMERCIAL_ANALYTICS_VER = paraguas del Command Center + endpoints agregados

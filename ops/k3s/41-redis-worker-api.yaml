@@ -198,10 +198,14 @@ spec:
             # `[KR.14]` Escritura a Kepler por servidor (runbook KEPLER_PUSH_DESPLIEGUE.md §9).
             # `optional`: sin el secreto el api arranca igual y la escritura queda apagada.
             - secretRef: { name: kepler-push, optional: true }
+            # `[PAS.2.1]` Token compartido con el pod `agente` (ADR-137). `optional`: sin el secreto
+            # el api arranca igual y «Pregúntale a la Suite» responde 503 (apagado), no finge.
+            - secretRef: { name: agente-token, optional: true }
           env:
             - { name: TZ,             value: America/Mexico_City }
             - { name: NODE_ENV,       value: production }
             - { name: REDIS_URL,      value: "redis://redis:6379" }
+            - { name: AGENTE_URL,     value: "http://agente:8080" }
             - { name: PORT,           value: "10000" }
             - { name: API_PORT,       value: "3333" }
             - { name: API_PREFIX,     value: api }
