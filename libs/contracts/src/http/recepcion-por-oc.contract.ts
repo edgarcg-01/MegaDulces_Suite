@@ -210,6 +210,19 @@ export interface RegistrarRecibidoResponse {
   etiquetas: EtiquetaCajaRecepcion[];
   /** `true` si el envío ya se había registrado y se devolvió lo mismo. */
   repetido: boolean;
+  /**
+   * `[PQ.112.13]` E2b — a cuántas PC de la misma persona (con «Recibir camión» abierto) se mandaron las etiquetas.
+   * 0 = ninguna PC las recibió: si se guardó desde el teléfono, no salieron. Ausente en respuestas viejas.
+   */
+  pcs_imprimiendo?: number;
+}
+
+/** `[PQ.112.13]` E2b — lo que el servidor manda a la PC de la persona al guardar un producto (evento `etiquetas`). */
+export interface EtiquetasParaLaPc {
+  /** La llave del envío: la PC imprime una vez por llave. */
+  request_key: string;
+  nombre: string;
+  etiquetas: EtiquetaCajaRecepcion[];
 }
 
 /**

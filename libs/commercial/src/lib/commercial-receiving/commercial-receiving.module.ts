@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
-import { CloudinaryModule, AiProductMatcherModule, PgListenService } from '@megadulces/platform-core';
+import { JwtModule } from '@nestjs/jwt';
+import { CloudinaryModule, AiProductMatcherModule, PgListenService, requireJwtSecret, jwtVerifyOptions } from '@megadulces/platform-core';
 import { CommercialInventoryModule } from '../commercial-inventory/commercial-inventory.module';
 import { ReceivingAuditorService } from './receiving-auditor.service';
 import { ReceivingAuditorController } from './receiving-auditor.controller';
@@ -19,6 +20,7 @@ import { RecepcionPorOcController } from './recepcion-por-oc.controller';
 import { KeplerOrdenEntradaAdapter } from './orden-entrada-kepler.adapter';
 import { OrdenEntradaKeplerService } from './orden-entrada-kepler.service';
 import { OrdenEntradaKeplerAvisoService } from './orden-entrada-kepler.aviso.service';
+import { RecepcionEtiquetasGateway } from './recepcion-etiquetas.gateway';
 
 /**
  * Fase WMS-REC (Pieza 2 — Auditor de recepción por caducidad, ADR-044).
@@ -32,11 +34,21 @@ import { OrdenEntradaKeplerAvisoService } from './orden-entrada-kepler.aviso.ser
  * cierre del vale levanta en su misma transacción.
  */
 @Module({
-  imports: [CloudinaryModule, AiProductMatcherModule, CommercialInventoryModule],
+  imports: [
+    CloudinaryModule, AiProductMatcherModule, CommercialInventoryModule,
+    // [PQ.112.13] E2b: decodificar el JWT del handshake del canal /recepcion (igual que commercial-inventory).
+    JwtModule.register({
+      secret: requireJwtSecret(),
+      signOptions: { expiresIn: (process.env.JWT_EXPIRES_IN || '12h') as any, algorithm: 'HS256' },
+      verifyOptions: jwtVerifyOptions,
+    }),
+  ],
   controllers: [ReceivingAuditorController, ReceivingSessionController, ReceivingClaimsController, BoxLabelsController, ReceivingBoxesController, RecepcionPorOcController, ReceivingLoadController],
   providers: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService, BoxLabelsService, ReceivingBoxesService, RecepcionPorOcService, RecepcionPorOcCierreService, ReceivingLoadService,
     // [PQ.112.6] E4d: la orden de entrada a Kepler. PgListenService no es global: cada dominio que escucha lo provee.
-    KeplerOrdenEntradaAdapter, OrdenEntradaKeplerService, PgListenService, OrdenEntradaKeplerAvisoService],
+    KeplerOrdenEntradaAdapter, OrdenEntradaKeplerService, PgListenService, OrdenEntradaKeplerAvisoService,
+    // [PQ.112.13] E2b: el teléfono escanea y la PC del andén imprime.
+    RecepcionEtiquetasGateway],
   exports: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService],
 })
 export class CommercialReceivingModule {}

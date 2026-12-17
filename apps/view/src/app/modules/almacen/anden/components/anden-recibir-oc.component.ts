@@ -9,6 +9,7 @@ import {
   warehouseName,
   type CajaYaRecibida,
   type CierreDeLaOcResponse,
+  type EtiquetasParaLaPc,
   type EtiquetaCajaRecepcion,
   type LecturaEnLaOc,
   type LoRecibidoEnLaOcResponse,
@@ -20,6 +21,7 @@ import {
   type SucursalParaRecibir,
 } from '@megadulces/contracts';
 import { RecepcionOcService } from '../../recepcion-oc.service';
+import { RecepcionEtiquetasSocketService } from '../../recepcion-etiquetas-socket.service';
 import { motivoHttp, type ErrorHttpLike } from '../../shared/http-motivo';
 import { ScanFieldComponent } from './scan-field.component';
 import {
@@ -88,6 +90,13 @@ const REFRESCO_MS = 30_000;
             <p class="ro-sub">{{ nombreSucursal() }} · órdenes de compra abiertas</p>
           </div>
         </header>
+        @if (avisoPc(); as a) { <p class="ro-pc" [class.ro-pc-no]="a.falta"><i class="pi pi-print" aria-hidden="true"></i> {{ a.texto }}</p> }
+        @if (ultimaTanda(); as t) {
+          <div class="ro-sec ro-tanda">
+            <span class="ro-falta"><i class="pi pi-print" aria-hidden="true"></i> {{ t.etiquetas.length }} {{ t.etiquetas.length === 1 ? 'etiqueta' : 'etiquetas' }} de {{ t.nombre }}</span>
+            <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="reimprimir()">Reimprimir</button>
+          </div>
+        }
         <app-scan-field
           [valor]="buscar()" (valorChange)="buscar.set($event)" (enter)="abrirBuscado()"
           etiqueta="Folio de la orden o proveedor" placeholder="Folio de la orden o proveedor"
@@ -164,6 +173,7 @@ const REFRESCO_MS = 30_000;
             <p>{{ textoDelCierre(c) }}</p>
           </section>
         } @else {
+          @if (avisoPc(); as a) { <p class="ro-pc" [class.ro-pc-no]="a.falta"><i class="pi pi-print" aria-hidden="true"></i> {{ a.texto }}</p> }
           <app-scan-field
             [valor]="escaneo()" (valorChange)="escaneo.set($event)" (enter)="leer()"
             [etiqueta]="enCurso() ? 'Escanea la siguiente caja' : 'Escanea la primera caja'"
@@ -506,6 +516,8 @@ const REFRESCO_MS = 30_000;
     .ro-caja-falta b { color: var(--bad-fg); }
     .ro-sec { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
     .ro-tanda { justify-content: space-between; }
+    .ro-pc { margin: 0; padding: var(--sp-1) 0; font-size: var(--fs-sm); color: var(--text-muted); }
+    .ro-pc-no { color: var(--warn-soft-fg); font-weight: var(--fw-medium); }
     .ro-pie {
       position: sticky; bottom: 0; display: flex; flex-direction: column; gap: var(--sp-2);
       padding: var(--sp-2) 0 calc(var(--sp-2) + env(safe-area-inset-bottom)); background: var(--card-bg);
@@ -545,6 +557,7 @@ const REFRESCO_MS = 30_000;
 export class AndenRecibirOcComponent {
   private readonly api = inject(RecepcionOcService);
   private readonly toast = inject(MessageService, { optional: true });
+  private readonly canal = inject(RecepcionEtiquetasSocketService);
 
   /** La sucursal asignada a quien recibe; sin ella, se escoge aquí. */
   readonly sucursalInicial = input<string | null>(null);
@@ -563,6 +576,21 @@ export class AndenRecibirOcComponent {
   /** Las etiquetas del último producto guardado, para reimprimirlas (sólo en la PC, que tiene la TSC). */
   readonly ultimaTanda = signal<{ nombre: string; etiquetas: EtiquetaCajaRecepcion[] } | null>(null);
   private readonly imprimeAqui = imprimeEnEsteEquipo();
+  /** Envíos que salieron de esta PC (se imprimen con su respuesta) y envíos ya impresos: una vez por llave. */
+  private readonly llavesDeAqui = new Set<string>();
+  private readonly impresas = new Set<string>();
+  /**
+   * E2b (DR16): dónde salen las etiquetas. En la PC, que ella las imprime; en el teléfono, si hay una PC abierta con
+   * el mismo usuario o qué hacer para que salgan.
+   */
+  readonly avisoPc = computed<{ texto: string; falta: boolean } | null>(() => {
+    const n = this.canal.pcs();
+    if (this.imprimeAqui) return n == null ? null : { texto: 'Esta PC imprime tus etiquetas.', falta: false };
+    if (n == null) return { texto: 'Buscando tu PC del andén…', falta: false };
+    return n > 0
+      ? { texto: 'Las etiquetas salen en tu PC del andén.', falta: false }
+      : { texto: 'Abre Recibir camión en la PC del andén con tu usuario: ahí salen las etiquetas.', falta: true };
+  });
   readonly nombreSucursal = computed(() => warehouseName(this.sucursal()) || 'la sucursal');
 
   readonly refoco = signal(0);
@@ -657,6 +685,20 @@ export class AndenRecibirOcComponent {
     const t = setInterval(() => { if (this.folio() && !this.guardando()) void this.cargarOc(true); }, REFRESCO_MS);
     inject(DestroyRef).onDestroy(() => clearInterval(t));
     queueMicrotask(() => void this.cargarSucursales());
+    // E2b: la PC se anuncia como impresora; el teléfono sólo escucha cuántas PC hay.
+    this.canal.conectar(this.imprimeAqui);
+    const sub = this.canal.etiquetas$.subscribe((e) => this.llegaronEtiquetas(e));
+    inject(DestroyRef).onDestroy(() => { sub.unsubscribe(); this.canal.desconectar(); });
+  }
+
+  /** En la PC: lo guardado en el teléfono de la misma persona sale aquí, una vez por envío. */
+  private llegaronEtiquetas(e: EtiquetasParaLaPc): void {
+    const llave = String(e.request_key ?? '').toLowerCase();
+    if (!this.imprimeAqui || !e.etiquetas?.length || this.llavesDeAqui.has(llave) || this.impresas.has(llave)) return;
+    this.impresas.add(llave);
+    this.ultimaTanda.set({ nombre: e.nombre, etiquetas: e.etiquetas });
+    imprimirEtiquetasRecepcion(e.etiquetas);
+    this.anuncio.set(`${e.etiquetas.length} ${e.etiquetas.length === 1 ? 'etiqueta' : 'etiquetas'} de ${e.nombre}.`);
   }
 
   async cargarSucursales(): Promise<void> {
@@ -982,15 +1024,21 @@ export class AndenRecibirOcComponent {
     if (!r.ok) { this.errorGuardar.set(r.motivo); return false; }
     this.guardando.set(true);
     this.errorGuardar.set(null);
+    const llave = p.llave.toLowerCase();
+    this.llavesDeAqui.add(llave);
     try {
       const res = await firstValueFrom(this.api.registrar(f, r.pedido));
       const que = res.recibido.kilos != null ? `${formatoKilos(res.recibido.kilos)} kg` : `${res.cajas.length} ${res.cajas.length === 1 ? 'caja' : 'cajas'}`;
       this.toast?.add({ severity: 'success', summary: 'Guardado', detail: `${que} de ${res.recibido.nombre ?? res.recibido.sku}`, life: 3000 });
       this.anuncio.set(`Guardado: ${que}.`);
       // E2b: terminado el producto, sus etiquetas salen solas a la TSC de la PC (una por caja).
-      if (this.imprimeAqui && res.etiquetas.length) {
+      if (this.imprimeAqui && res.etiquetas.length && !this.impresas.has(llave)) {
+        this.impresas.add(llave);
         this.ultimaTanda.set({ nombre: res.recibido.nombre ?? res.recibido.sku, etiquetas: res.etiquetas });
         imprimirEtiquetasRecepcion(res.etiquetas);
+      } else if (!this.imprimeAqui && res.etiquetas.length && res.pcs_imprimiendo === 0) {
+        // En el teléfono sin PC abierta: lo guardado quedó, pero sus etiquetas no salieron en ningún lado.
+        this.toast?.add({ severity: 'warn', summary: 'Sin etiquetas', detail: `No hay PC abierta con tu usuario: las etiquetas de ${res.recibido.nombre ?? res.recibido.sku} no salieron.`, life: 8000 });
       }
       if (this.enCurso()?.llave === p.llave) this.enCurso.set(null);
       void this.cargarOc(true);

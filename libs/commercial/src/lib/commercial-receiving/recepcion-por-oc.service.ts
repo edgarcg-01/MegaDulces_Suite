@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import {
@@ -26,6 +26,7 @@ import {
   type SucursalesParaRecibirResponse,
 } from '@megadulces/contracts';
 import { AREA_RECEPCION } from './recepcion-por-oc.area';
+import { RecepcionEtiquetasGateway } from './recepcion-etiquetas.gateway';
 import { kdiiPorCodigo } from '../shared/kdii-lectura';
 import { SQL_OC_ABIERTA } from '../commercial-replenishment/oc-abiertas';
 import { resolverLecturaEnLaOc, type LigaViva } from './recepcion-por-oc.lectura';
@@ -80,6 +81,8 @@ export class RecepcionPorOcService {
     private readonly tenantCtx: TenantContextService,
     private readonly scope: ScopeService,
     private readonly cajas: ReceivingBoxesService,
+    /** E2b: manda las etiquetas a la PC de la persona. Opcional: sin él (pruebas), se guarda igual. */
+    @Optional() private readonly aLaPc?: RecepcionEtiquetasGateway,
   ) {}
 
   /**
@@ -193,6 +196,19 @@ export class RecepcionPorOcService {
 
   /** `POST commercial/receiving/oc/:folio/received` — lo recibido de UN producto y sus cajas, en un solo acto. */
   async registrar(folioRaw: string, body: RegistrarRecibidoRequest): Promise<RegistrarRecibidoResponse> {
+    const res = await this.registrarEnLaBase(folioRaw, body);
+    if (!res.etiquetas.length || !this.aLaPc) return res;
+    // E2b: ya confirmado, las etiquetas salen en la PC de quien recibe (también en un envío repetido: la PC
+    // imprime una vez por llave). Si no hay PC o falla el canal, lo guardado no se toca.
+    const pcs = await this.aLaPc.enviar(this.tenantCtx.requireTenantId(), this.quien(), {
+      request_key: String(body.request_key).trim().toLowerCase(),
+      nombre: res.recibido.nombre ?? res.recibido.sku,
+      etiquetas: res.etiquetas,
+    });
+    return { ...res, pcs_imprimiendo: pcs };
+  }
+
+  private async registrarEnLaBase(folioRaw: string, body: RegistrarRecibidoRequest): Promise<RegistrarRecibidoResponse> {
     const problema = validarRecibido(body);
     if (problema) throw new BadRequestException(problema);
     const sucursal = String(body.sucursal).trim();
