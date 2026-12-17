@@ -20,7 +20,7 @@ import { InventoryCountService, type SubmitCountDto } from '../inventory-count.s
 import { InventoryRackQueueService } from '../inventory-rack-queue.service';
 import { asegurarVistasDelCorte } from '../libro-del-corte.arnes-it';
 import { InventorySupervisorLecturaService } from './supervisor-lectura.service';
-import { horaDeLaCaptura } from './supervisor-lectura';
+import { ZONA_HORARIA, diaDelNegocio, horaDeLaCaptura } from './supervisor-lectura';
 import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
@@ -118,6 +118,17 @@ suite('[ICR.UI.S] lecturas del supervisor (Postgres real, transacción revertida
   const contar = (folio: string, uid: string, p: string, quantity: number, extra: Partial<SubmitCountDto> = {}) =>
     svc(uid).submitCount(folio, { product_id: p, quantity, capture_kind: 'add', ...extra }) as Promise<Record<string, unknown>>;
 
+  /**
+   * Milisegundos transcurridos del día en la ZONA DEL NEGOCIO, que no es la del runner. `people` cuenta
+   * sólo las capturas de ese día (`(hora AT TIME ZONE 'America/Mexico_City')::date = ?`), así que para
+   * desfasar la hora de un teléfono hacia atrás hay que saber cuánto margen queda antes de cruzarlo.
+   */
+  const transcurridoDelDia = (t: Date) => {
+    const p = new Intl.DateTimeFormat('en-GB', { timeZone: ZONA_HORARIA, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).formatToParts(t);
+    const n = (tipo: string) => Number(p.find((x) => x.type === tipo)?.value ?? '0');
+    return ((n('hour') * 60 + n('minute')) * 60 + n('second')) * 1_000;
+  };
+
   beforeAll(async () => {
     knex = knexFactory({ client: 'pg', connection: URL, pool: { min: 1, max: 1 } });
     const { rows } = await knex.raw('SELECT system_identifier::text AS sid FROM pg_control_system()');
@@ -192,14 +203,28 @@ suite('[ICR.UI.S] lecturas del supervisor (Postgres real, transacción revertida
     const folio = await abrir(e.wh);
     await cola(U.laura).takeNext(folio);
     const tc06 = e.rack['TC06'];
-    const telefono = new Date(Date.now() - 20 * 60_000).toISOString();
+    // ⛔ El desfase de la hora del teléfono NO puede cruzar el DÍA DEL NEGOCIO. Un «hace 20 min» fijo, corrido
+    // a las 00:09, deja esa captura en el día ANTERIOR y `people` no la cuenta: daba `[1, 0]` en vez de
+    // `[2, 1]`. No era intermitencia —fallaba todos los días entre 00:00 y 00:20—, y el 2026-12-17 frenó el
+    // sello de `main` con producción cinco versiones atrás. El arreglo es de la prueba, no del código: el día
+    // del negocio en hora de México es lo correcto. Se parte de la hora REAL de la fila (no del reloj del
+    // runner), el desfase se recorta a lo que lleva el día y ese día se le pasa a `people`.
+    const falta = 2_000 - transcurridoDelDia(new Date()); // en los primeros 2 s del día no hay margen que recortar
+    if (falta > 0) await new Promise((r) => setTimeout(r, falta));
     const r1 = await contar(folio, U.laura, e.p['a'], 1, { aisle_id: tc06, bin_id: e.bin['TC061'] });
+    const fila = (await trx('commercial.inventory_count_scan_log').where({ count_id: folio, bin_id: e.bin['TC061'] }).first('applied_at')) as { applied_at: Date };
+    const llegada = new Date(fila.applied_at);
+    const dia = diaDelNegocio(llegada);
+    const telefono = new Date(llegada.getTime() - Math.min(20 * 60_000, transcurridoDelDia(llegada) - 1_000)).toISOString();
+    // ⛔ La negativa del arreglo: si alguna vez volviera a cruzar el día, esto lo dice acá y no 30 líneas abajo.
+    expect(diaDelNegocio(new Date(telefono))).toBe(dia);
     await contar(folio, U.laura, e.p['b'], 1, { aisle_id: tc06, bin_id: e.bin['TC062'], captured_at: telefono });
 
-    const g = await lectura(U.sup).people(folio);
+    const g = await lectura(U.sup).people(folio, dia);
+    expect(g.dia).toBe(dia); // el día que se pide es el que se lee: si no, las cuentas de abajo medirían otro día
     const laura = g.personas.find((p) => p.user_id === U.laura);
     expect(laura?.ahora).toMatchObject({ codigo: 'TC06', vuelta: 1 });
-    // Su última captura por la hora del teléfono es la de TC061 (la de TC062 se hizo hace 20 min).
+    // Su última captura por la hora del teléfono es la de TC061 (la de TC062 lleva una hora anterior).
     expect(laura?.ahora?.nivel?.codigo).toBe('TC061');
     expect([laura?.capturas_hoy, laura?.con_hora_del_telefono]).toEqual([2, 1]);
     expect(laura?.ultima_captura?.fuente).toBe('llegada');
