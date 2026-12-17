@@ -335,6 +335,7 @@ decida guardar el sentido.
 | **R2** C2 | La API valida y guarda con el dominio nuevo: un arrastre, una petición; partir y unir en una transacción. `PUT fixtures/plano/acomodo`, `POST fixtures/caras/:id/partir` y `POST fixtures/caras/unir`, con el permiso de dibujar la planta. El plano se lee bloqueado (`FOR UPDATE`) y se revisa con lo que hay en la base, no con lo que manda la pantalla; los lugares se escriben en dos pasadas, para que un pasillo partido se recorra entero sin chocar consigo mismo. Unir retira la otra cara, no la borra | ✅ en prod |
 | **R3** C3 | El editor: arrastrar a cualquier cuadro, girar, partir y unir, mover el mueble completo, deshacer, con teclado. Al entrar, las 6 caras de hoy se pasan al plano con `deLaRejillaAlPlano` | 🚀 en prod, sin validación visual |
 | **R4** C3 | El Mapa de consulta dibuja el plano, también en 390 px. ⛔ Veda: el Mapa es el universo del inventario 13+13; sin inventario en los 7 días (Edgar, 2026-12-17) | 🧪 probado, sin validación visual |
+| **R5** C1+C3 | `[UB.PL.24]`: el panel del rack dice qué tiene enfrente leyéndolo del plano, y no con aritmética; las cabeceras dejan de decir «nones» y «enfrente del 02» | 📝 ficha |
 
 ⭐ **Hasta R3 la pantalla no cambia.** La migración sólo afloja, así que puede llegar a prod antes
 que el código que la usa; el editor de la rejilla sigue igual hasta que lo reemplace el del plano.
@@ -479,6 +480,69 @@ pantalla que se mira para ubicarse. Si hay un inventario con fecha en los próxi
 a prod hasta después (D13 del frente de Ubicaciones, que espera a Edgar). Medido hoy: el único folio
 abierto (`INV-2026-00029`) espera conciliación desde el 8-dic, y nadie está contando.
 
+### R5 — «enfrente», leído del plano (`[UB.PL.24]`, ficha del 2026-12-17)
+
+**Lo que pedía el item y lo que queda.** `[UB.PL.24]` nació el 2026-11-28 con dos defectos de
+veracidad: el pie decía «el 01 queda enfrente del 02» mientras el croquis enfrentaba otras caras, y
+una cifra de ubicaciones convivía con una de productos bajo las mismas palabras. **Re-medido hoy, los
+dos ya no están:** la cifra dice «Ubicaciones con producto» desde `[UB.RF.31]`, y el croquis ya no
+contradice al pie, porque R3 pasó al plano lo que decía la rejilla y R4 lo dibuja a escala. En Padre
+Hidalgo las 6 caras colocadas dejan cada pasillo con sus nones enfrente de sus pares, cruzando su
+corredor (C en las filas 1 y 3, B en 3 y 5, A en 5 y 7), y espalda con espalda los pares de C con los
+nones de B, y los pares de B con los nones de A.
+
+**Lo que sigue siendo falso** (medido en prod, sólo lectura): el panel del rack deduce el frente y el
+rack de enfrente con aritmética (`rackFace`, `rackOpuesto`), sin mirar el plano.
+
+1. **Las cabeceras.** Una cabecera tiene una sola cara (`dosFrentes: false`), y el panel de cada uno de
+   sus racks dice «Frente de nones, enfrente del D02», cuando el D02 está a su lado. Son **26 racks**:
+   18 de Padre Hidalgo (4 cabeceras) y 8 de Yurécuaro (2).
+2. **Lo que se mueva en el editor.** En cuanto alguien parta un pasillo, gire una cara o ponga una isla
+   en medio del corredor, la cuenta deja de ser cierta también en los anaqueles. El editor existe desde
+   R3; nadie lo ha usado todavía.
+3. **Lo que no está en el plano.** 76 racks de La Piedad Abastos cuelgan de pasillos sin mueble, y en 3
+   almacenes nadie acomodó el croquis. El panel afirma igual qué tienen enfrente.
+
+El pie repite la misma cuenta como regla general («cada pasillo tiene dos frentes… el 01 queda enfrente
+del 02»), y tampoco vale para las cabeceras.
+
+⚠️ **Lo que el plano no sabe.** El texto de noviembre afirmaba que nones y pares son las dos caras
+del mismo mueble, espalda con espalda. El plano de hoy, que viene de la rejilla, dice lo contrario: se
+miran cruzando su corredor. R5 no decide cuál es cierta. El panel dirá lo que diga el plano, y el plano
+lo corrige quien conoce la tienda, en «Acomodar el croquis». Que alguien de Padre Hidalgo lo mire una
+vez cierra la duda.
+
+**Tamaño: chico.** Una función nueva en el dominio del plano, con sus pruebas, y una pieza del Mapa.
+No lleva dato, API, permiso ni migración, y no toca lo que se cuenta.
+
+**La regla.** `rackDeEnfrenteEnElPlano(caras, racks, cara, rack)` va en `warehouse-plano.contract.ts`,
+junto a `queTieneEnfrenteEnElPlano`, porque el recorrido 3D y el surtido van a necesitar lo mismo (ley
+9). Desde el cuadro de ese rack se camina hacia donde mira su cara, por el corredor vacío, hasta el
+primer cuadro ocupado. Si ahí hay una cara mirando de regreso, devuelve esa cara y el rack que cae en
+ese cuadro; si es una espalda, o no hay nada, devuelve que no hay frente. Es la misma caminata que la
+de la cara entera, ahora por un solo rack.
+
+**Tipo.** Sigue siendo el `tablero` del Mapa. Cambian dos piezas: el panel del rack y el pie del
+croquis. No se agrega ninguna cifra, botón ni captura.
+
+| # | Pregunta | Respuesta |
+|---|---|---|
+| 1 | Qué ve, en orden | En el panel del rack, debajo de «Rack C01 · tienda»: de qué mueble es («Anaquel de pasillo C, nones»; una cabecera dice «Cabecera D», sin nones ni pares) y qué tiene enfrente, cruzando el pasillo: «Enfrente: C02». Si enfrente hay otro mueble, su nombre («Enfrente: B05, de la isla»). Si enfrente no hay ningún frente, «Enfrente no hay otro frente» |
+| 2 | Qué no ve | La afirmación cuando no se sabe. Un rack que no está en el plano dice «Todavía no está en el croquis» y nada de lo que tiene enfrente. En un almacén que nadie acomodó, la propuesta no cuenta como plano: el croquis la dibuja como propuesta, pero el panel no afirma con ella lo que hay enfrente. Y el pie pierde la regla general de los dos frentes; se queda la explicación del número del cuadro |
+| 3 | Accesibilidad | Es texto, así que se lee con el lector igual que hoy, dentro del panel que ya abre el clic, el toque o Enter. Ninguna cifra cambia de lugar |
+| 4 | Ligas | Lee el mismo plano que dibuja el croquis (R4) y que se acomoda en el editor (R3): al mover una cara, el panel cambia solo. La rejilla de pasillos de abajo no cambia (es de `[UB.PL.23]`) |
+| 5 | Le toca | Sí: el panel es del Mapa. Ninguna otra pantalla dice qué hay enfrente de un rack (buscado en las tres apps) |
+
+**Pruebas antes de que lo use alguien.**
+- La regla, con el plano de Padre Hidalgo tal cual está en prod: C01 da C02, C17 da C18, y B01 da B02
+  y no C02, que es su espalda.
+- Más casos: una cabecera de pie con nada enfrente; un pasillo partido, donde cada tramo da su rack;
+  una isla en medio del corredor, que tapa al de enfrente; una cara más corta que la de enfrente, que
+  deja sin rack a sus últimos cuadros; y un rack fuera de toda cara.
+- El panel, montado: el C01, el D01 de una cabecera, un rack sin mueble y uno de un almacén con
+  propuesta. El pie, sin la regla de los dos frentes.
+- Las mutaciones de la caminata (dirección, espalda, rack del cuadro) tienen que dar rojo.
+
 ## 12. Bitácora
 
 | Fecha | Qué |
@@ -489,3 +553,4 @@ abierto (`INV-2026-00029`) espera conciliación desde el 8-dic, y nadie está co
 | 2026-12-17 | **R3** (C3, `[UB.PL.26]`): el editor del plano abre en una ventana encima del Mapa. Arrastrar, tocar y tocar, o teclado (flechas, Shift + flechas, R, Esc, Ctrl + Z); partir, unir y deshacer, cada gesto una petición. La migración pasa las 6 caras de Padre Hidalgo de la rejilla al plano, con su testigo contra el dominio. Lógica con 25 pruebas, editor montado con 13, dibujo con 5, migración con 4; y las mutaciones de la migración y del componente, en rojo |
 | 2026-12-17 | **Ficha de R4** (C3): el Mapa dibuja el plano a escala. Medido: el Mapa se usa 32 persona-días en celular contra 55 en computadora; el inventario no lee el dibujo. Hoy el croquis dice mal tres cosas que el editor ya permite (la cara de lado, la distancia entre muebles, lo que está en medio del corredor), y la propuesta de los almacenes sin acomodar se encimaría a escala. Edgar: no hay inventario en los próximos 7 días; arranca el código |
 | 2026-12-17 | **R4** (C3, `[UB.PL.26]`): el Mapa dibuja el plano a escala, con tres pistas por cuadro, los huecos largos cortados y la propuesta armada en el plano. La auditoría con agente nuevo dio 13 hallazgos: 12 arreglados (islas y esquinas encimadas, un aviso que mandaba a una corrección imposible, nombres que ensanchaban el dibujo, la capa de volumen que movía los muebles) y 1 declarado. Lógica con 26 pruebas, Mapa montado con 19, batería del Mapa 204 de 204 y 14 mutaciones en rojo. Sin validación visual |
+| 2026-12-17 | **R4 en prod** (`45528ee4a`, `/api/health` a las 15:31), sin validación visual. **Ficha de R5** (`[UB.PL.24]`): re-medido, el pie ya no contradice al croquis y la cifra ya dice su unidad; lo que queda falso es el panel del rack, que deduce «enfrente» con aritmética y lo afirma en 26 racks de cabecera, en lo que no está en el plano y en lo que se mueva en el editor. Se deriva del plano. Tablero: `[UB.PL.21]`, `[UB.PL.22]` y `[UB.PL.25]` pasan a reemplazados por `[UB.PL.26]` |
