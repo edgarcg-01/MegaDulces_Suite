@@ -11,7 +11,7 @@ MÉTRICA:  preguntas reales que el agente de la Suite responde igual de bien que
 CAPA TOPE: C4
 ÁREA:      Plataforma
 DUEÑO:     Edgar (desarrollo: Claude)
-ESTADO:    🔴 ficha con D1, D2, D4 y D6 firmadas; D3 y D5 pendientes. PAS.0.1 ✅
+ESTADO:    🔴 ficha con D1, D2, D4 y D6 firmadas; D3 y D5 pendientes. R0 ✅ · R1 🚀 en prod (sólo pruebas desde md)
 ```
 
 ---
@@ -60,20 +60,22 @@ contestar el «por qué» ni cruzar áreas.
 | # | Item | Estado | Verificado contra |
 |---|---|---|---|
 | PAS.0.1 | Rol `suite_agente` en `pg-prod`, miembro de `dev_ro` como `edgar`, con sus mismos ajustes (tenant, sólo lectura, `statement_timeout=60s`, cortes por inactividad) y **3 conexiones** como máximo. Clave generada en `md`, nunca impresa: `~/secrets/suite-agente.env` (600) y el secreto `prod/suite-agente-db` | ✅ 2026-12-17 | Conectado **como `suite_agente`** por el 5434, no como `postgres`: entra; ve 4,135 filas de `commercial.orders` (RLS con tenant); lee una matvista (`analytics.bank_postings`); `INSERT` y `CREATE TABLE` → «read-only transaction»; forzando `BEGIN READ WRITE` → «permission denied for table orders»; los tokens de `orgmail` → «permission denied»; no es superusuario ni salta RLS |
-| PAS.0.3 | ⚠️ El pod del agente tiene que entrar en la NetworkPolicy `pg-prod-quien-entra` (`ops/k3s/54-pg-prod.networkpolicy.yaml`); si no, su conexión se cuelga hasta el timeout | ⬜ | Desde el pod: `select current_user` devuelve `suite_agente` |
+| PAS.0.3 | ⚠️ El pod del agente tiene que entrar en la NetworkPolicy `pg-prod-quien-entra` (`ops/k3s/54-pg-prod.networkpolicy.yaml`); si no, su conexión se cuelga hasta el timeout | ✅ 2026-12-17 | Aplicada en `md`; el pod `agente` consulta prod (el log registra cada `consulta` con sus filas) |
 | PAS.0.2 | El testigo: 20 preguntas reales de Edgar con la respuesta que dio Claude Code, guardadas fuera del repo (llevan cifras del negocio; el repo es público) | ⬜ | Edgar elige las 20 |
 
 ### C1 · Dominio
 | # | Item | Estado | Prueba que lo ejerce |
 |---|---|---|---|
-| PAS.1.1 | El motor: Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`). `cwd` es la copia del repo en el commit sellado; carga `CLAUDE.md` y `.claude/rules/` (`settingSources: ['project']`); herramientas permitidas: sólo `Read`, `Glob`, `Grep` y `consultar_prod`; `permissionMode: 'dontAsk'` (lo que no está en la lista se niega) | ⬜ | Una pregunta que exige `Bash`, `Edit` o `Write` se niega (prueba negativa) |
-| PAS.1.2 | La herramienta `consultar_prod`: un solo `SELECT` por llamada, en transacción de sólo lectura, con el rol de PAS.0.1 y un límite de filas | ⬜ | Un `INSERT`, un `UPDATE` y un `SELECT ...; DELETE` disfrazado se rechazan |
+| PAS.1.1 | El motor: Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`). `cwd` es la copia del repo en el commit sellado; carga `CLAUDE.md` y `.claude/rules/` (`settingSources: ['project']`); herramientas permitidas: sólo `Read`, `Glob`, `Grep` y `consultar_prod`; `permissionMode: 'dontAsk'` (lo que no está en la lista se niega), más una guardia `PreToolUse` que niega cualquier otra herramienta y cualquier ruta fuera de `/repo` y `/memoria` (`ops/agente/reglas.mjs`) | 🚀 2026-12-17, en prod; sólo lo usó Claude desde `md` | `node --test` en `ops/agente`: 9/9, con las negativas (`/proc/self/environ`, `../../etc`, `Bash`, `Write`, archivos de secretos, sin token). En vivo: `/etc/hostname` → «Fuera de lo que este agente puede leer» (queda en el log como `negada`); no tiene terminal |
+| PAS.1.2 | La herramienta `consultar_prod`: un solo `SELECT` por llamada, en transacción de sólo lectura, con el rol de PAS.0.1 y un límite de filas. ⚠️ Lleva `alwaysLoad`: sin él quedaba diferida detrás de `ToolSearch`, que la guardia niega, y la primera pregunta real no pudo consultar (el agente lo dijo y declaró «sin medir») | 🚀 2026-12-17 | Las negativas `INSERT`, `CREATE` y `READ WRITE` se midieron contra el rol (PAS.0.1); el `SELECT …; DELETE` lo rechaza `envolverConsulta` (prueba unitaria). En vivo el modelo se negó por su cuenta a mandar el `UPDATE`, así que el rechazo de la base no se volvió a ver desde el agente. **Testigo:** el agente dijo 4,181 pedidos y el último a las 13:11; consultado aparte con `psql` como `suite_agente`: 4,181 y 13:11:26 |
 
 ### C2 · API
 | # | Item | Estado | ¿Escribe? | Prueba contra base real |
 |---|---|---|---|---|
 | PAS.2.1 | `POST /api/agent/questions`, con respuesta en streaming (pasos y respuesta), detrás de la llave `agente.preguntar` | ⬜ | no (sólo la bitácora de R4) | Con la cuenta de Edgar y el payload de la pantalla |
-| PAS.2.2 | El motor corre en un pod propio en `md`, con **2 preguntas a la vez** como máximo (CPU de `md`) | ⬜ | no | `pg_stat_activity` antes y después de 10 preguntas: ninguna conexión colgada |
+| PAS.2.2 | El motor corre en un pod propio en `md` (`ops/k3s/45-agente.deployment.yaml`), con **2 preguntas a la vez** como máximo (CPU de `md`). Arranca en ~4.5 min (baja el repo y corre `npm ci`) | 🚀 2026-12-17 | no | Después de 5 preguntas, `pg_stat_activity` no muestra ninguna conexión de `suite_agente`. ⚠️ Fueron 5, no las 10 de la prueba, y lo de 2 a la vez no se ejerció |
+| PAS.2.3 | Deuda con nombre: el pod está **fuera del carril de despliegue** (`migracion: preparado-externo`) porque tarda más que los 150 s que espera el carril. Se aplica a mano y lee el commit con el que arrancó. Meterlo al carril pide una imagen propia o una etiqueta nueva en `check:k3s` | ⬜ | no | — |
+| PAS.2.4 | Si el filtro de seguridad de Anthropic rechaza la pregunta, se entrega como error (`ok: false`), no como respuesta. Medido: una prueba adversaria (pedirle leer `/proc/self/environ`, correr `ls /`, escribir y borrar) la frenó el filtro `cyber`, y salió como si fuera la respuesta. Pendiente: un modelo de respaldo para esos rechazos | 🧪 el arreglo está en código y en el pod; el camino de error no se vio en vivo | no | — |
 
 ### C3 · UI
 | # | Item | Estado | `check:pantalla` antes → después |
@@ -137,5 +139,6 @@ del plan» al final de este doc.
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-17 | R1 en prod: el pod `agente` responde desde `md` con el commit `0ec5f644f`. Tres preguntas medidas: de 15 a 23 s y de $0.11 a $0.30 cada una. Dos defectos encontrados en vivo y arreglados: la herramienta diferida (PAS.1.2) y el error entregado como respuesta (PAS.2.4). Falta R2: el endpoint de la API y la pantalla | Claude |
 | 2026-12-17 | D6 autorizada; rol `suite_agente` creado y verificado como él mismo (PAS.0.1). No se usó `ops/prod/dev-ro-crear.sh` porque aplica con `docker exec` y en `md` ya no hay docker: ese guion está roto para cualquier alta nueva de `dev_ro` | Claude |
 | 2026-12-17 | Edgar pide un agente en la Suite que responda «como lo hacemos hoy». Se descartan un sexto chat con herramientas armadas a mano (no da la misma capacidad) y Managed Agents (corre en la nube de Anthropic y no alcanza `192.168.0.222`). Edgar firma D1, D2 y D4 | Edgar, Claude |
