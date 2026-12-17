@@ -1,5 +1,20 @@
 # Recursos Humanos › Asistencia — relojes y personas
 
+## RH.30.2 · El registrado con la conexión caída llega sin tener que checar (2026-12-16)
+
+**El problema.** Si alguien se registraba en un checador mientras se caía la conexión, o le ponían el nombre después de
+darlo de alta con puro número, no llegaba a la Suite hasta que checaba. El lector sólo comparaba **cuántos** usuarios
+hay: al reconectar los daba por vistos, y cambiar un nombre no mueve esa cuenta.
+
+**La solución.** El lector relee la lista de usuarios al reconectar y cada 10 minutos, y la manda sólo si cambió.
+
+**Implementada.** `refrescarUsuarios` y `vigilar` en `database/importers/checadores/agente/reloj.js`. Sin migración ni
+cambios en la API. Pruebas: `agente-lista-al-reconectar.spec.ts`.
+
+**Por qué así.** Se manda sólo lo que cambió para no llenar `hr.ingest_batches` en plazas con mala red. Una lectura que
+falla tira la sesión del reloj, por eso la espera se duplica de 5 hasta 60 minutos. Un nombre que ya está en la Suite no
+se pisa con el del reloj: sólo se rellena «Empleado N».
+
 ## RH.30.1 · «Actualizar» también refresca el buscador de todas las plazas (2026-12-16)
 
 **El problema.** Quien se registraba en un checador con la pantalla ya abierta no salía en «Buscar en todas las plazas»,
@@ -11,7 +26,7 @@ ni dando «Actualizar»: la lista se bajaba una sola vez.
 `rh-marco.component.ts`. Sin cambios de servidor.
 
 **Por qué así.** Sólo con «Actualizar», no en cada guardado: la lista trae a todas las plazas. Si la relectura falla se
-conserva la anterior. No arregla al lector de relojes ([RH.30.2]), que espera autorización.
+conserva la anterior. Quien no llegó a la Suite lo arregla RH.30.2, no este botón.
 
 ## RH.26.1 · El aviso de la fecha del reloj corrida · RH.26.2 · El desfase que ya no miente (2026-12-04)
 

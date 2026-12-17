@@ -90,6 +90,21 @@ const LIMITE_USUARIOS_MS = 60 * 1000;
 const REINTENTO_USUARIOS_MS = 5 * 60 * 1000;
 
 /**
+ * `[RH.30.2]` Cada cuánto se relee la lista aunque el conteo no se mueva: ponerle el nombre a quien se registró con puro
+ * número no cambia `userCounts`. Sólo se MANDA si algo cambió.
+ */
+const LISTA_CADA_MS = 10 * 60 * 1000;
+
+/**
+ * `[RH.30.2]` Tope de la espera cuando el reloj no contesta la lista. Cada lectura fallida tira la sesión, así que un
+ * reloj que nunca la conteste no puede perder su conexión cada 5 min por una revisión: la espera se duplica hasta aquí.
+ */
+const REINTENTO_USUARIOS_MAX_MS = 60 * 60 * 1000;
+
+/** `[RH.30.2]` La lista como texto comparable, sin importar el orden en que la dé el reloj. */
+const huellaDe = (usuarios) => JSON.stringify(usuarios.map((u) => [u.codigo, u.nombre]).sort());
+
+/**
  * `[RH.26.3]` Cada cuánto el vigía le pregunta la hora al reloj (y se la corrige si va corrida). Los dos saltos de
  * Zamora Catedral fueron de noche: con 10 min, una fecha perdida a medianoche está bien antes de que abra la tienda.
  */
@@ -171,6 +186,10 @@ class RelojJob {
     this.codigosSinLista = new Set();     // números que avisaron checada y no estaban en la lista
     this.usuariosEnEspera = false;
     this.usuariosNoAntesDe = 0;
+    // `[RH.30.2]` La revisión de la lista: se enciende al abrir sesión (`reconectar`) y luego va cada `LISTA_CADA_MS`.
+    this.listaNoAntesDe = Infinity;
+    this.huellaLista = null;              // la última lista que la Suite recibió; null = ninguna desde que arrancó
+    this.fallosLista = 0;
   }
 
   get etiqueta() { return this.reloj.alias || this.reloj.sucursalId || this.reloj.serie; }
@@ -347,8 +366,11 @@ class RelojJob {
    *
    * Va con el candado `ocupado`, igual que los comandos (que ya leen la lista por esta misma sesión). Si falla, no se
    * da por mandada: se reintenta pasados `REINTENTO_USUARIOS_MS`.
+   *
+   * `[RH.30.2]` `soloSiCambio` (la revisión al reconectar y cada 10 min): lee, y si es la misma lista que la Suite ya
+   * recibió, no manda nada.
    */
-  async refrescarUsuarios(porque, info) {
+  async refrescarUsuarios(porque, info, { soloSiCambio = false } = {}) {
     if (!this.corriendo || !this.zk || this.ocupado) return;   // queda en espera: la toma la siguiente vuelta
     this.ocupado = true;
     const pedidos = [...this.codigosSinLista];
@@ -359,8 +381,10 @@ class RelojJob {
     } catch (e) {
       // Igual que en los comandos: un error a media lectura deja el socket inservible.
       sesionRota = true;
-      this.usuariosNoAntesDe = Date.now() + REINTENTO_USUARIOS_MS;
-      this.log(`⚠ lista de usuarios (${porque}): ${motivo(e)} — se reintenta en ${REINTENTO_USUARIOS_MS / 60000} min`);
+      const espera = Math.min(REINTENTO_USUARIOS_MS * 2 ** this.fallosLista, REINTENTO_USUARIOS_MAX_MS);
+      this.fallosLista++;
+      this.usuariosNoAntesDe = Date.now() + espera;
+      this.log(`⚠ lista de usuarios (${porque}): ${motivo(e)} — se reintenta en ${espera / 60000} min`);
     } finally {
       if (sesionRota) destruirSocket(this.zk);
       this.soltarCandado();
@@ -370,16 +394,21 @@ class RelojJob {
       return;
     }
 
+    this.fallosLista = 0;
+    const huella = huellaDe(usuarios);
+    const mandar = !soloSiCambio || huella !== this.huellaLista;
     try {
-      await this.enviador.enviarLote({
-        serie: this.reloj.serie,
-        ip: this.reloj.ip,
-        origen: 'agente',
-        infoReloj: { logCounts: info.logCounts, userCounts: info.userCounts },
-        usuarios,
-        checadas: [],
-        completa: false,
-      });
+      if (mandar) {
+        await this.enviador.enviarLote({
+          serie: this.reloj.serie,
+          ip: this.reloj.ip,
+          origen: 'agente',
+          infoReloj: { logCounts: info.logCounts, userCounts: info.userCounts },
+          usuarios,
+          checadas: [],
+          completa: false,
+        });
+      }
     } catch (e) {
       // Un error que no se reintenta (409: reloj sin dar de alta) ya quedó archivado en la API; repetirlo cada 5 min
       // solo llenaría `ingest_batches`. Lo demás (red, 5xx, llave) se reintenta.
@@ -392,13 +421,15 @@ class RelojJob {
       this.log(`⚠ lista de usuarios (${porque}): ${motivo(e)}`);
     }
     this.usuariosVistos = info.userCounts;
+    this.huellaLista = huella;
+    this.listaNoAntesDe = Date.now() + LISTA_CADA_MS;
     // Los números que pidieron la lista cuentan como conocidos aunque no vinieran en ella: así un número raro no
     // vuelve a pedirla en cada checada.
     this.codigosConocidos = new Set([...usuarios.map((u) => u.codigo), ...pedidos]);
     for (const c of pedidos) this.codigosSinLista.delete(c);
     this.usuariosEnEspera = this.codigosSinLista.size > 0;
     this.usuariosNoAntesDe = 0;
-    this.log(`👤 lista de usuarios a la Suite (${porque}): ${usuarios.length}`);
+    if (mandar) this.log(`👤 lista de usuarios a la Suite (${porque}): ${usuarios.length}`);
   }
 
   async soltarSocket() {
@@ -482,11 +513,14 @@ class RelojJob {
           this.conteoVisto = this.infoReloj.logCounts;
         }
         // `[RH.17.1]` Igual con los usuarios: lo que cambie desde aquí, el vigía lo manda. Lo que cambió con la sesión
-        // caída lo cubre el aviso de un número desconocido al checar (ver `alChecada`).
+        // caída lo cubre la revisión de la lista que se enciende abajo (`[RH.30.2]`).
         if (this.infoReloj && Number.isFinite(this.infoReloj.userCounts)) {
           this.usuariosVistos = this.infoReloj.userCounts;
         }
       } catch { this.infoReloj = null; }
+      // `[RH.30.2]` Con sesión nueva, la primera vuelta del vigía relee la lista: quien se registró con la sesión caída
+      // ya venía contado arriba, y antes no llegaba a la Suite hasta que checaba.
+      this.listaNoAntesDe = 0;
 
       this.fallosKeepalive = 0;
       this.ultimoError = null;
@@ -608,10 +642,13 @@ class RelojJob {
     // la lista de usuarios ahora, no hasta el siguiente arranque del agente.
     if (this.usuariosVistos == null) this.usuariosVistos = info.userCounts;
     const cambioUsuarios = info.userCounts !== this.usuariosVistos;
-    if ((cambioUsuarios || this.usuariosEnEspera) && Date.now() >= this.usuariosNoAntesDe) {
+    const pedida = cambioUsuarios || this.usuariosEnEspera;
+    const tocaRevisar = Date.now() >= this.listaNoAntesDe;   // `[RH.30.2]`
+    if ((pedida || tocaRevisar) && Date.now() >= this.usuariosNoAntesDe) {
       await this.refrescarUsuarios(
-        cambioUsuarios ? `usuarios en el reloj: ${this.usuariosVistos} → ${info.userCounts}` : 'checó un número que no estaba en la lista',
-        info);
+        cambioUsuarios ? `usuarios en el reloj: ${this.usuariosVistos} → ${info.userCounts}`
+          : this.usuariosEnEspera ? 'checó un número que no estaba en la lista' : 'revisión de la lista',
+        info, { soloSiCambio: !pedida });
       if (!this.zk) return;   // se rompió la sesión y ya se reconectó (o quedó el reintento): esta vuelta termina aquí
     }
 
