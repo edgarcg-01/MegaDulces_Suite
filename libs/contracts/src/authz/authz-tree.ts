@@ -445,6 +445,11 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
         route: '/finanzas',
         modules: [
           { id: 'bancos', label: 'Bancos (conciliación)', route: '/finanzas/bancos', view: [Permission.FINANCE_BANK_VER], manage: [Permission.FINANCE_BANK_GESTIONAR, Permission.FINANCE_BANK_TRASPASO_CONFIRMAR, Permission.FINANCE_BANK_COMPRA_TARJETA_CONFIRMAR, Permission.FINANCE_BANK_COBRO_CLIENTE_REGISTRAR, Permission.FINANCE_BANK_COBRO_CLIENTE_SIN_TIMBRE] },
+          // [CSU.51] Tres módulos con la misma ruta, para repartir cada lista por separado: son de entrada, no acciones de Bancos
+          // (telemarketing identifica sus depósitos y no ve Bancos).
+          { id: 'depositos-sucursales', label: 'Depósitos por identificar: sucursales', route: '/finanzas/depositos-por-identificar', view: [Permission.FINANCE_BANK_IDENTIFICAR_TIENDAS], manage: [] },
+          { id: 'depositos-clientes', label: 'Depósitos por identificar: clientes', route: '/finanzas/depositos-por-identificar', view: [Permission.FINANCE_BANK_IDENTIFICAR_CLIENTES], manage: [] },
+          { id: 'depositos-resto', label: 'Depósitos por identificar: todos', route: '/finanzas/depositos-por-identificar', view: [Permission.FINANCE_BANK_IDENTIFICAR_RESTO], manage: [] },
           { id: 'cobranza', label: 'Cobranza (comprobantes)', route: '/finanzas/cobranza', view: [Permission.FINANCE_COLLECTIONS_VER], manage: [Permission.FINANCE_COLLECTIONS_GESTIONAR] },
           { id: 'cartera', label: 'Crédito de clientes', route: '/finanzas/cartera', view: [Permission.FINANCE_RECEIVABLES_VER], manage: [Permission.FINANCE_CARTERA_TELEFONOS, Permission.FINANCE_PEDIDOS_AUTORIZAR] },
           { id: 'pagos-comprobantes', label: 'Pagos a proveedor (comprobantes)', route: '/finanzas/pagos-comprobantes', view: [Permission.FINANCE_PAYMENTS_VER], manage: [Permission.FINANCE_PAYMENTS_GESTIONAR] },

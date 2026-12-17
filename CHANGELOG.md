@@ -9,6 +9,14 @@
 ---
 
 ## [Unreleased]
+### Added — Finanzas › Bancos y conciliación: «Depósitos por identificar» (CSU.51 R1 · 2026-12-16 · en código, sin soltar)
+- Cada depósito del banco se identifica una sola vez y en la Suite: de qué sucursal y día de venta, de qué cliente, o que no es venta. Es lo que hoy se teclea en el libro del banco en Drive.
+- La tarjeta, los traspasos y lo que Kepler ya tiene salen resueltos; sólo aparece lo que falta. Se marcan varios y se contestan de un clic, y lo último se puede deshacer.
+- Cada quien ve su lista: la gestora, las sucursales; telemarketing y Crédito, los clientes; Tesorería, las tres. Si no es suyo, lo pasa a quien le toca. Nadie ve aquí el saldo de una cuenta.
+- Si a una cuenta le falta su estado de cuenta más nuevo, lo dice: así «no te falta ninguno» no engaña.
+- «Depósitos identificados» enseña primero lo que no coincide con Kepler, y cada renglón se puede corregir. De una cuenta que todavía no se concilia dice «Sin dato». Nada de esto escribe en Kepler.
+- Telemarketing también la tiene en su menú.
+- Internal: migraciones antes que el código. Permisos nuevos `FINANCE_BANK_IDENTIFICAR_TIENDAS`, `_CLIENTES` y `_RESTO`: quien los reciba tiene que volver a entrar.
 ### Added — Almacén › Andén: recibir un traspaso contando caja por caja (PQ.190 R2 y R3 · 2026-12-16 · en código, sin soltar)
 - Se eligen los embarques que trae el camión y se cuentan juntos con el lector. Cada lectura dice qué fue y cuánto suma, sin decir cuánto venía; se puede deshacer y decir «varias iguales».
 - Sin señal se sigue contando: lo leído se guarda en el equipo y sube solo. Lo que no suma queda en «Por resolver».

@@ -27,6 +27,8 @@ import { CobrosClientesSinClicAvisoService } from './cobros-clientes/cobros-clie
 import { CobrosClientesController } from './cobros-clientes/cobros-clientes.controller';
 import { EfectivoTiendaService } from './efectivo-tienda/efectivo-tienda.service';
 import { EfectivoTiendaController } from './efectivo-tienda/efectivo-tienda.controller';
+import { DepositosPorIdentificarService } from './depositos-por-identificar/depositos-por-identificar.service';
+import { DepositosPorIdentificarController } from './depositos-por-identificar/depositos-por-identificar.controller';
 import { ComprasTarjetaService } from './compras-tarjeta/compras-tarjeta.service';
 import { ComprasTarjetaEscritorService } from './compras-tarjeta/compras-tarjeta.escritor.service';
 import { ComprasTarjetaAvisoService } from './compras-tarjeta/compras-tarjeta.aviso.service';
@@ -81,7 +83,7 @@ import { ComprasTarjetaController } from './compras-tarjeta/compras-tarjeta.cont
  */
 @Module({
   imports: [BancosRealtimeModule, FinanceJobsModule, CajaRealtimeModule, FinanceExpenseProofsModule, FinancePaymentCalendarModule, FinanceCollectionDepositsModule],
-  controllers: [FinanceBankController, EstadoDeCuentaController, ComisionesKeplerController, TraspasosKeplerController, CobrosTerminalKeplerController, CobrosClientesController, ComprasTarjetaController, EfectivoTiendaController],
+  controllers: [FinanceBankController, EstadoDeCuentaController, ComisionesKeplerController, TraspasosKeplerController, CobrosTerminalKeplerController, CobrosClientesController, ComprasTarjetaController, EfectivoTiendaController, DepositosPorIdentificarController],
   providers: [
     FinanceBankService, SheetSyncService, BankReconPorAvisoService, EstadoDeCuentaService, ComisionesKeplerService, ComisionesKeplerEscritorService,
     KeplerTraspasoSinkAdapter, TraspasosKeplerService, TraspasosKeplerAvisoService,
@@ -93,6 +95,8 @@ import { ComprasTarjetaController } from './compras-tarjeta/compras-tarjeta.cont
     CobrosClientesSinClicAvisoService,
     // [CB.132.1] El efectivo de las tiendas, leído por su llave (sólo lee; pide dos globales).
     EfectivoTiendaService,
+    // [CSU.51] De quién es cada depósito: lee y guarda lo que contesta una persona (dos globales; nada de Kepler).
+    DepositosPorIdentificarService,
     // [CB.112] Las compras con tarjeta: leer y confirmar (dos globales), escribir (los tres escritores de los módulos
     // importados, como comisiones) y el oyente del worker (carga del banco + confirmación).
     ComprasTarjetaService, ComprasTarjetaEscritorService, ComprasTarjetaAvisoService,
