@@ -193,7 +193,8 @@ export function rangoPeriodo(hoy: string, dateFrom: string | null | undefined, d
 /** `[CXC.43]` Por dónde se contactó a la cuenta. Lo registra el acto en la ficha. */
 export type CanalContacto = 'telefono' | 'whatsapp' | 'estado_cuenta_pdf';
 export const CANALES_CONTACTO: CanalContacto[] = ['telefono', 'whatsapp', 'estado_cuenta_pdf'];
-export interface UltimoContacto { at: string; canal: CanalContacto; por: string | null }
+/** `correo` lo deja sólo el recordatorio automático (`[CAU.5]`); a mano se registran los de `CANALES_CONTACTO`. */
+export interface UltimoContacto { at: string; canal: CanalContacto | 'correo'; por: string | null }
 
 /** Lo que devuelve `registrarContacto`: el renglón recién insertado, tal como lo da `returning`. */
 export interface ContactoRegistrado { id: string; canal: string; contacted_at: string }
@@ -1397,14 +1398,25 @@ export class CustomerLedgerService {
    * lo DECLARA como no medido en vez de pintar a todos como «sin contactar» (ADR-056).
    */
   private async ultimosContactos(trx: Knex.Transaction, tenantId: string): Promise<Map<string, UltimoContacto> | null> {
-    const existe = (await trx.raw(`SELECT to_regclass('finance.collection_contacts') IS NOT NULL AS ok`)).rows[0]?.ok;
-    if (!existe) return null;
+    const t = (await trx.raw(`SELECT to_regclass('finance.collection_contacts') IS NOT NULL AS ok,
+                                     to_regclass('finance.customer_payment_reminders') IS NOT NULL AS correo`)).rows[0];
+    if (!t?.ok) return null;
+    // `[CAU.5]` El recordatorio automático que SALIÓ AL CLIENTE también es un contacto: se lee de su propia bandeja, no
+    // se copia. El ensayo (`rehearsal`) no cuenta: no llegó al cliente.
+    const correo = t.correo ? `
+      UNION ALL
+      SELECT sucursal, cliente_code, 'correo', sent_at, 'recordatorio automático'
+        FROM finance.customer_payment_reminders
+       WHERE tenant_id = ? AND status = 'enviado' AND NOT rehearsal AND sent_at >= now() - interval '30 days'` : '';
     const r = await trx.raw(`
       SELECT DISTINCT ON (sucursal, cliente_code)
              sucursal, cliente_code, canal, to_char(contacted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS at, created_by AS por
-        FROM finance.collection_contacts
-       WHERE tenant_id = ? AND contacted_at >= now() - interval '30 days'
-       ORDER BY sucursal, cliente_code, contacted_at DESC`, [tenantId]);
+        FROM (
+          SELECT sucursal, cliente_code, canal, contacted_at, created_by
+            FROM finance.collection_contacts
+           WHERE tenant_id = ? AND contacted_at >= now() - interval '30 days'${correo}
+        ) c
+       ORDER BY sucursal, cliente_code, contacted_at DESC`, t.correo ? [tenantId, tenantId] : [tenantId]);
     const m = new Map<string, UltimoContacto>();
     for (const x of r.rows) m.set(`${x.sucursal}|${x.cliente_code}`, { at: x.at, canal: x.canal, por: x.por || null });
     return m;

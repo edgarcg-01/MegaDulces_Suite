@@ -1839,7 +1839,7 @@ export class FinanzasCarteraComponent implements OnInit {
     const fila = d.clientes.find((c) => c.sucursal === det.cliente.sucursal && c.cliente_code === det.cliente.cliente_code);
     const uc = fila?.ultimo_contacto;
     if (!uc) return { texto: 'Sin contacto registrado en los últimos 30 días.', error: false };
-    const canal = ({ telefono: 'por teléfono', whatsapp: 'por WhatsApp', estado_cuenta_pdf: 'con el estado de cuenta en PDF' } as Record<CanalContacto, string>)[uc.canal];
+    const canal = ({ telefono: 'por teléfono', whatsapp: 'por WhatsApp', estado_cuenta_pdf: 'con el estado de cuenta en PDF', correo: 'con el estado de cuenta por correo' } as Record<CanalContacto | 'correo', string>)[uc.canal];
     const cuando = diasDesde(uc.at) === 0 ? `hoy a las ${horaMx(uc.at)}` : `el ${fechaMx(uc.at)}`;
     return { texto: `Último contacto: ${cuando}, ${canal}${uc.por ? ` (${uc.por})` : ''}.`, error: false };
   }

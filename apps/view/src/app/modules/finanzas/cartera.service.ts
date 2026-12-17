@@ -47,7 +47,8 @@ export interface CarteraCliente {
 }
 /** `[CXC.43]` Por dónde se contactó a la cuenta: lo registra el acto en la ficha. */
 export type CanalContacto = 'telefono' | 'whatsapp' | 'estado_cuenta_pdf';
-export interface UltimoContacto { at: string; canal: CanalContacto; por: string | null }
+/** `correo` lo deja sólo el recordatorio automático (`[CAU.5]`), no un acto en la ficha. */
+export interface UltimoContacto { at: string; canal: CanalContacto | 'correo'; por: string | null }
 /**
  * ⭐ `[CXC.20]` Opciones de filtro **derivadas del servidor**. La pantalla ya NO trae su propia
  * lista de sucursales: la que tenía se quedó en `01`..`06` y dejaba fuera de todo filtro la `00`
