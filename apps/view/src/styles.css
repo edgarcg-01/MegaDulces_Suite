@@ -147,6 +147,15 @@
   z-index: 30;
 }
 
+/*
+ * [ICR.R6a] La barra de abajo publica su alto mientras está en la página y a la vista (es `lg:hidden`), para que lo
+ * que flota abajo la esquive. Medido en la e2e T5 (2026-12-17): el aviso «Algo falló en esta pantalla» quedaba
+ * encima de «Conteo» y se comía el toque. Sin barra (o sin `:has`), vale 0 y nada cambia.
+ */
+@media not all and (min-width: 64rem) {
+  body:has([data-barra-de-abajo]) { --alto-barra-de-abajo: calc(56px + 1px + env(safe-area-inset-bottom)); }
+}
+
 .safe-top    { padding-top: env(safe-area-inset-top); }
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
 .safe-left   { padding-left: env(safe-area-inset-left); }

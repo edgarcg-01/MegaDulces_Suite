@@ -227,7 +227,8 @@ import { repararYRecargar, yaSeReparo } from './rescate';
       position: fixed;
       z-index: 9990;
       left: var(--sp-4);
-      bottom: var(--sp-4);
+      /* [ICR.R6a] Encima de la barra de abajo, nunca sobre ella: tapaba «Conteo» (styles.css publica su alto). */
+      bottom: calc(var(--alto-barra-de-abajo, 0px) + var(--sp-4));
       max-width: min(30rem, calc(100vw - var(--sp-8)));
       display: flex;
       align-items: flex-start;
@@ -285,7 +286,7 @@ import { repararYRecargar, yaSeReparo } from './rescate';
     .ae-toast-x:hover { color: var(--c-text-1); }
 
     @media (max-width: 40rem) {
-      .ae-toast { left: var(--sp-2); right: var(--sp-2); bottom: var(--sp-2); max-width: none; }
+      .ae-toast { left: var(--sp-2); right: var(--sp-2); bottom: calc(var(--alto-barra-de-abajo, 0px) + var(--sp-2)); max-width: none; }
     }
   `],
 })
