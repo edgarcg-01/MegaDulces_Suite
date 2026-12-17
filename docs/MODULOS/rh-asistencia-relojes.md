@@ -42,6 +42,30 @@ tenía horas ni movimientos no se podía ajustar.
 
 **Por qué así.** No se pisa el saldo: se guarda la diferencia como ajuste, con quién y por qué, y se puede quitar con motivo.
 
+## RH.31 · Lo checado con el reloj caído ya no se pierde (2026-12-17)
+
+**El problema.** Una plaza perdió la tarde del 15-dic y dos huecos del 16 (medido en prod el 17-dic). Al reconectar, el
+lector daba por «visto» lo que el reloj tenía en ese momento, y en los relojes que avisan al instante la relectura de cada
+hora se salta: lo checado durante la caída no llegaba nunca. Además, un renglón que la API rechazaba frenaba toda la
+cola, un reloj caído tardaba 2 h en ponerse rojo y una fecha imposible dejaba la marca del lector en el futuro.
+
+**La solución.**
+- 31.1: al reconectar, si el reloj tiene más checadas que antes, se relee su memoria desde la última marca menos 36 h.
+- 31.3: un renglón rechazado tres veces se aparta (no se borra) y la cola sigue; el latido avisa la cola atorada.
+- 31.2: con error, rojo a los 30 min. 31.4: la lectura inicial se reintenta hasta que sale.
+- 31.5: las fechas imposibles no mueven la marca y quedan a la vista en el error del reloj.
+- 31.6: con dos nombres para el mismo número gana uno real. 31.7: un renombrado que se rindió regresa al del reloj.
+- 31.8: la corrección de fecha de un reloj no corre lo que sólo llegó tarde en un lote de relectura.
+
+**Implementada.** `reloj.js`, `cola.js` y `enviar.js` del agente; `attendance-ingest.service.ts`, `ingest-batch.ts`,
+`attendance-reader.ts`, `logic/relojes.ts`; migración `20261217112847_rh31_correccion_fecha_no_mueve_relecturas`.
+Pruebas: `agente-caida-no-pierde`, `agente-cola-no-se-atasca`, `relojes-rh31-piezas` y `test-newdb-rh31-8`.
+
+**Por qué así.** Releer es seguro porque la API descarta duplicados. Lo rechazado se aparta y no se borra para poder
+revisarlo. Lo que llegó antes de encender una corrección de fecha no cambia. Quedan fuera (RH.31.9): registrar las caídas
+para marcar «reloj sin conexión» en un día a medias, y mandar a «Nombres por confirmar» el nombre del reloj que no
+coincide con el de la Suite.
+
 ## RH.30.2 · El registrado con la conexión caída llega sin tener que checar (2026-12-16)
 
 **El problema.** Si alguien se registraba en un checador mientras se caía la conexión, o le ponían el nombre después de
