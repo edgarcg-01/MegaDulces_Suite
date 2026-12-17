@@ -94,7 +94,10 @@ const servidorSuite = createSdkMcpServer({
           return { content: [{ type: 'text', text: `La consulta falló: ${e.message}` }], isError: true };
         }
       },
-      { annotations: { readOnlyHint: true, openWorldHint: false } },
+      // ⛔ `alwaysLoad`: sin él la herramienta llega DIFERIDA detrás de `ToolSearch`, que la guardia niega,
+      //    y el agente nunca pudo consultar prod (medido el 2026-12-17 en la primera pregunta real: lo dijo
+      //    y declaró «sin medir» en vez de inventar). Se carga siempre en vez de abrir `ToolSearch`.
+      { annotations: { readOnlyHint: true, openWorldHint: false }, alwaysLoad: true },
     ),
   ],
 });
