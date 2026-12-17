@@ -12,6 +12,7 @@ import { avisoVigencia, type AvisoVigencia } from '../requisicion-vigencia';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { generarReparticionPdf } from '../reparticion-pdf';
 import type { ReparticionCompraDto } from '@megadulces/contracts';
+import { estadoDeRecepcion, rotuloRecibida } from '@megadulces/contracts';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { TableModule } from 'primeng/table';
@@ -53,7 +54,7 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
               @if (r.requested_by_branch) {
                 <p-tag value="Pedida por la sucursal" severity="info"></p-tag>
               }
-              <p-tag [value]="estadoLabel(r.estado)" [severity]="estadoSev(r.estado)"></p-tag>
+              <p-tag [value]="estadoFicha(r)" [severity]="sevFicha(r)"></p-tag>
             </h1>
             <p class="surf-page-sub">
               @if (r.source_type === 'branch') {
@@ -946,4 +947,11 @@ export class ComprasRequisicionDetalleComponent implements OnInit {
   basisLabel(b: string) { return ({ min: 'mínimo', reorder: 'reorden', max: 'máximo' } as Record<string, string>)[b] || b; }
   estadoLabel(e: RequisitionEstado) { return ({ draft: 'Borrador', pending_approval: 'Pendiente', approved: 'Aprobada', ordered: 'Ordenada', received: 'Recibida', cancelled: 'Cancelada' } as Record<RequisitionEstado, string>)[e]; }
   estadoSev(e: RequisitionEstado): Sev { return ({ draft: 'secondary', pending_approval: 'warn', approved: 'success', ordered: 'info', received: 'success', cancelled: 'danger' } as Record<RequisitionEstado, Sev>)[e]; }
+  /** `[PQ.112.4]` V0: «Recibida parcial» si a su OC le faltan renglones en Kepler; lo no medido conserva «Recibida». */
+  estadoFicha(r: RequisitionDetail): string {
+    return r.estado === 'received' ? rotuloRecibida(r.recepcion_oc) : this.estadoLabel(r.estado);
+  }
+  sevFicha(r: RequisitionDetail): Sev {
+    return r.estado === 'received' && estadoDeRecepcion(r.recepcion_oc) === 'parcial' ? 'warn' : this.estadoSev(r.estado);
+  }
 }

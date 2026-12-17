@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { ClaseOc, EstadoCadena, FlujoComprasDto, type Freshness, MonthlySalesResponse, type OcCancelacionDisponibleDto, type OcCancelacionDto, type OcEdicionDisponibleDto, type OcEdicionDto, OcSeguimiento, type RequisicionCancelacionDisponibleDto, type RequisicionCancelacionDto, type RequisicionDocYaEnKeplerDto, type RequisicionLigadaOcDto, type ReparticionCompraDto, OcSeguimientoEstatus, OcSeguimientoGuardadoDto, OcSeguimientoInputDto, type PedidoNegociacionDto, WorkbookSkuSignals } from '@megadulces/contracts';
+import { ClaseOc, EstadoCadena, FlujoComprasDto, type Freshness, MonthlySalesResponse, type OcCancelacionDisponibleDto, type OcCancelacionDto, type OcEdicionDisponibleDto, type OcEdicionDto, OcSeguimiento, type RequisicionCancelacionDisponibleDto, type RequisicionCancelacionDto, type RequisicionDocYaEnKeplerDto, type RequisicionLigadaOcDto, type ReparticionCompraDto, OcSeguimientoEstatus, OcSeguimientoGuardadoDto, OcSeguimientoInputDto, type PedidoNegociacionDto, type RecepcionDeLaOc, WorkbookSkuSignals } from '@megadulces/contracts';
 import type { OcDetalle } from './oc-kepler-pdf';
 
 /** Fase RA (ADR-030) — cliente del proyecto Compras: existencia crítica + requisiciones. */
@@ -695,6 +695,8 @@ export interface RequisitionRow {
   kepler_sucursal?: string | null;
   kepler_folio?: string | null;
   kepler_error?: string | null;
+  /** `[PQ.112.4]` V0: recibida, cuántos renglones de su OC faltan por llegar en Kepler. Ausente/null = no medido. */
+  recepcion_oc?: RecepcionDeLaOc | null;
   /** `[RQ.2]` Días desde que se creó, calculados por el SERVIDOR (VP.0: nunca el reloj del navegador). */
   dias?: number;
   /** `[RQ.1]` Vigencia de sus costos. `null` = no se pudo medir ninguno. */
@@ -840,6 +842,9 @@ export interface RequisitionBatchListDto {
 export interface RequisitionResumen {
   estado: RequisitionEstado;
   n: number;
+  /** `[PQ.112.4]` V0, sólo en `received`: con renglones de su OC sin llegar, y sin dato de lo que llegó. */
+  n_parcial?: number;
+  n_sin_dato?: number;
   monto: number;
   dias_prom: number;
   dias_max: number;

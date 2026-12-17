@@ -1,4 +1,4 @@
-import { warehouseName, type RequisicionCancelacionDisponibleDto, type RequisicionDocYaEnKeplerDto } from '@megadulces/contracts';
+import { estadoDeRecepcion, textoDeRecepcion, warehouseName, type RequisicionCancelacionDisponibleDto, type RequisicionDocYaEnKeplerDto } from '@megadulces/contracts';
 import type { RequisitionDetail } from './compras.service';
 
 /**
@@ -186,6 +186,14 @@ export function bannerKepler(r: RequisitionDetail, estadoSuite: string): BannerK
       return { icono: 'pi-question-circle', tenue: true, reintentable: false, pideCancelar: false,
         texto: `En Kepler como ${dondeKepler}. Su estado allá no se pudo leer.` };
     }
+    // `[PQ.112.4]` V0: recibida, pero a su OC le faltan renglones.
+    // Aquí Kepler nombra la requisición, así que el faltante nombra su OC.
+    const faltanRq = r.estado === 'received' ? textoDeRecepcion(r.recepcion_oc) : null;
+    if (faltanRq) {
+      const sinDato = estadoDeRecepcion(r.recepcion_oc) === 'sin_dato';
+      return { icono: sinDato ? 'pi-question-circle' : 'pi-clock', tenue: sinDato, reintentable: false, pideCancelar: false,
+        texto: `En Kepler como ${dondeKepler}. ${faltanRq}.` };
+    }
     return { icono: 'pi-check-circle', tenue: true, reintentable: false, pideCancelar: false,
       texto: `En Kepler como ${dondeKepler}.` };
   }
@@ -195,8 +203,15 @@ export function bannerKepler(r: RequisitionDetail, estadoSuite: string): BannerK
   if (r.estado === 'ordered' || r.estado === 'received') {
     // Sin folio, el encabezado ya lo dice; con la OC cancelada desde la Suite, el aviso de D41 también.
     if (!r.oc_folio || r.oc_cancelada) return null;
-    return { icono: 'pi-check-circle', tenue: true, reintentable: false, pideCancelar: false,
-      texto: `En Kepler como ${r.source_type === 'branch' ? 'pedido de traspaso' : 'OC'} ${r.oc_folio} de ${warehouseName(r.oc_sucursal)}.` };
+    const enKepler = `En Kepler como ${r.source_type === 'branch' ? 'pedido de traspaso' : 'OC'} ${r.oc_folio} de ${warehouseName(r.oc_sucursal)}.`;
+    // `[PQ.112.4]` V0: recibida, pero a su OC le faltan renglones (anexo R §3j: 1 de 41 decía «recibida»).
+    // La OC ya está nombrada en la frase: el faltante no repite su folio.
+    const faltan = r.estado === 'received' && r.recepcion_oc ? textoDeRecepcion({ ...r.recepcion_oc, oc: null }) : null;
+    if (faltan) {
+      const sinDato = estadoDeRecepcion(r.recepcion_oc) === 'sin_dato';
+      return { icono: sinDato ? 'pi-question-circle' : 'pi-clock', tenue: sinDato, reintentable: false, pideCancelar: false, texto: `${enKepler} ${faltan}.` };
+    }
+    return { icono: 'pi-check-circle', tenue: true, reintentable: false, pideCancelar: false, texto: enKepler };
   }
   // `[PQ.174]` El freno contra el duplicado, con sus documentos: ya no dice «no hay que hacer nada más»
   // (la requisición se quedaba aprobada y en rojo para siempre), dice cómo se sale.

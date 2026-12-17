@@ -1473,7 +1473,21 @@ requisición. Se calcula al leer, de los renglones de su OC en Kepler (`kdm2.c24
 sin salida: Kepler no cierra una OC parcial (D44). La bandeja y la ficha dicen «Recibida parcial» y «Faltan N de M
 renglones por llegar»; lo que no se pudo leer conserva «Recibida». Medido antes: de 70 requisiciones de OC de la Suite
 posteriores al 4-dic que decían «recibida», 39 tenían renglones sin llegar (144 de 711). Ejercido en prod en sólo
-lectura: la requisición del §3j da 40 de 41 sin llegar.
+lectura: la requisición del §3j da 40 de 41 sin llegar. Sobre todas las compras recibidas con OC (444, ejercido en
+prod en sólo lectura): 236 con renglones sin llegar, 206 completas y 2 sin dato (su OC no está en la réplica), en
+~220 ms; la junta plana daba lo mismo en ~2.2 s y se cambió por una búsqueda OC por OC. Tres casos que no se pintan
+igual: sin OC (nada) · medido · con OC y sin poder leerla («Sin dato de lo que llegó», nunca «llegó todo»). La casilla
+«Recibidas» de la bandeja y la de «Lo pedido» dicen cuántas tienen renglones sin llegar.
+
+**Deuda de V0 con nombre** (auditoría del 2026-12-17 por un agente que no la construyó; las tres 🔴 se arreglaron
+antes de empujar):
+- 🟠 filtrar «Recibida parcial» en la bandeja, en el servidor y sobre todo el universo;
+- 🟠 la vista por lote dice «Recibida» aunque alguna requisición del lote sea parcial;
+- 🟠 en la ficha, la columna «Recibido» sale de la Suite (`received_qty`) y no de Kepler: falta el pendiente por
+  renglón desde la misma fuente que el conteo;
+- 🟡 la ficha pinta la parcial en ámbar y la bandeja sin color;
+- 🟡 «Recibida parcial», «Parcial» (de la OC) y «Recibida con rechazos» conviven: fijar el término en
+  `VOCABULARIO_DE_PANTALLA.md`.
 
 ```
 1. Acto:       con un aviso de entrega confirmado (por Compras, o por la Suite cuando la factura cuadra entera,

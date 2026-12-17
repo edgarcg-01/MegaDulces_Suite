@@ -393,3 +393,37 @@ describe('[PQ.174] cada documento, dicho para decidir', () => {
     expect(src).toContain('return sinSalidaDelFreno(this.docsQueFrenan(r));');
   });
 });
+
+describe('[PQ.112.4] V0 — recibida, pero a su OC le faltan renglones', () => {
+  const recibida = { estado: 'received', kepler_folio: null, kepler_sucursal: null, oc_sucursal: '00', oc_folio: '0007572' } as Partial<RequisitionDetail>;
+
+  it('el caso que lo originó (1 de 41): el aviso lo dice y deja de ser tenue', () => {
+    const b = bk({ ...recibida, recepcion_oc: { renglones: 41, sin_llegar: 40, oc: '0007572' } })!;
+    expect(b.texto).toBe('En Kepler como OC 0007572 de CEDIS. Faltan 40 de 41 renglones de la OC por llegar.');
+    expect(b.tenue).toBe(false);
+    expect(b.reintentable).toBe(false);
+  });
+
+  it('también cuando la Suite escribió la requisición en Kepler', () => {
+    const b = bk({ estado: 'received', recepcion_oc: { renglones: 8, sin_llegar: 6, oc: '0007600' } })!;
+    expect(b.texto).toBe('En Kepler como requisición 0003143 de CEDIS. Faltan 6 de 8 renglones de la OC 0007600 por llegar.');
+  });
+
+  it('con OC y sin poder leer lo que llegó: lo dice, tenue, y no lo pinta como completo', () => {
+    const b = bk({ ...recibida, recepcion_oc: { renglones: 0, sin_llegar: 0, oc: '0007572', sin_dato: true } })!;
+    expect(b.texto).toBe('En Kepler como OC 0007572 de CEDIS. Sin dato de lo que llegó de la OC.');
+    expect(b.icono).toBe('pi-question-circle');
+    expect(b.tenue).toBe(true);
+  });
+
+  it('NEGATIVA: llegó todo, o no tiene dato de recepción → el aviso de siempre, sin faltantes inventados', () => {
+    for (const recepcion_oc of [{ renglones: 12, sin_llegar: 0 }, null, undefined]) {
+      expect(bk({ ...recibida, recepcion_oc })!.texto).toBe('En Kepler como OC 0007572 de CEDIS.');
+    }
+  });
+
+  it('NEGATIVA: una ordenada no dice faltantes aunque traiga el dato (todavía no llega nada)', () => {
+    expect(bk({ ...recibida, estado: 'ordered', recepcion_oc: { renglones: 5, sin_llegar: 5 } })!.texto)
+      .toBe('En Kepler como OC 0007572 de CEDIS.');
+  });
+});
