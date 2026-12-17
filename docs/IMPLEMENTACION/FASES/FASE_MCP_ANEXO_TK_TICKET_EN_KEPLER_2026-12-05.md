@@ -1020,6 +1020,35 @@ SELECT j.sucursal, count(*) AS salidas_en_cero,
  GROUP BY 1 ORDER BY 1;
 ```
 
+## 18. Cobrar desde la Suite sin callejones — MCP.69 (pantalla, en código 🧪) y MCP.70 (servidor, espera la firma de Edgar) (2026-12-16)
+
+Se probaron juntos, en código, los cambios locales de Revisión y cobro (MCP.52.R2, 64.1, 67, 68, 73) buscando dónde se queda
+atorada la cajera. Lo encontrado se partió por tamaño (método §A.5).
+
+**MCP.69 · chico: sólo la pantalla.** No cambia qué se escribe en Kepler, ningún importe ni ningún permiso.
+
+| Antes | Ahora |
+|---|---|
+| Mientras se escribía el ticket se podía pasar a otro pedido, y la cajera no sabía si se cobró ni le salía el papel | No se sale del pedido y dice «Espera: se está cobrando en Kepler». Si se va por el menú, el ticket sale igual |
+| Un pedido revisado y sin cobrar no tenía por dónde volver a abrirse | «Revisados» se toca y se abre para cobrar; de otro día, se escanea su etiqueta: «Abrir para cobrarlo en Kepler» |
+| Si se perdía la respuesta al terminar la revisión, saltaba al siguiente pedido sin cobrar ese | Se queda en el pedido, con «Cobrar en Kepler» |
+| Dos toques a «Imprimir otra vez» eran dos papeles, y al imprimir se perdía el teclado | Un toque, un papel; el teclado vuelve al resultado |
+| Sin la clave de Tickets de venta no salía el botón de reimprimir y nadie decía por qué | Lo dice |
+
+**MCP.70 · mediano: el servidor del cobro.** Toca lo que se contesta después de escribir dinero. Sin código hasta la firma.
+
+- **ACTO:** la cajera siempre sabe si un pedido quedó cobrado en Kepler.
+- **QUIÉN:** la cajera de la ruta vecinal, en su computadora. **CUÁNDO:** antes de usarlo en más sucursales.
+- **HEREDADO:** `ticket-kepler.service.ts`, `kepler-ticket-preventa-sink.adapter.ts`, `presale-kepler-ticket.contract.ts`.
+- **PRUEBAS:** cortar la conexión antes, durante y después de guardar; repetir el cobro; ticket ya escrito sin ligar. En el CI o en una copia, nunca en el Kepler vivo.
+
+| | Qué pasa hoy (leído en código, no visto en prod) | Recomendación |
+|---|---|---|
+| D-70.1 | Si la conexión se corta justo al guardar, la pantalla dice «No se cobró» y el ticket puede estar escrito: riesgo de cobrar dos veces | Buscar el ticket por la marca del pedido; si no se puede saber, decir «no se sabe si se cobró, vuelve a preguntar» |
+| D-70.2 | Si Kepler ya tiene el ticket y la Suite no lo ligó, la cajera lee que «se liga» pero no hay botón | Botón «Ligar el ticket», que usa el mismo cobro: no escribe otro |
+| D-70.3 | Dice «Listo para cobrar» y Kepler lo rechaza después de confirmar (precio que no sale a 2 decimales, importe en 0, producto sin ficha) | Avisarlo antes. Qué se cobra cuando el precio no sale exacto es regla de dinero: la dice Edgar |
+| D-70.4 | Si hay otro ticket del cliente hecho a mano, manda a «Pedidos › Preventa», donde la cajera no puede ligarlo | Decidir quién liga o descarta ese ticket |
+
 ## Bitácora
 
 - **2026-12-05** — Pedido de Francisco y medición C0 en el ODS (sólo lectura): §1, §2 y §3. D1–D4 respondidas por
@@ -1160,3 +1189,4 @@ SELECT j.sucursal, count(*) AS salidas_en_cero,
 - **2026-12-16** — **MCP.52 R2 🧪 en local** (el dev: *«no está aventando el ticket total de la venta, sólo el QR»*; D-52.4 autorizada de palabra por Edgar, vía el dev). Al contestar «escrito», la pantalla imprime el ticket con lo que se cobró: no espera a la réplica (recién cobrado, reimprimir puede contestar 404) ni pide `COMMERCIAL_TICKETS_VER`. Si el total de Kepler no es el de la pantalla, no imprime y lo dice. Límites: no desglosa IVA/IEPS ni lleva la razón social (la reimpresión sí), y si la respuesta del cobro se pierde no sale solo. Sin cambios en el servidor. Pruebas: 9 nuevas. Miré: pantalla y papel en local con `/api` simulado. NO MEDIDO: impresora de 80 mm, modo kiosco (sin él sale el cuadro de impresión) y la comparación contra el ticket de Kepler.
 - **2026-12-16** — **MCP.64.1 🧪 en local** (D-64.6 = a; «sí» de Edgar, vía el dev, también a subir MCP.64 y encender la 05 con tope 1 si el ensayo sale bien). Origen: en prod las cajeras de otras sucursales ven «sólo escribe el ticket en Padre Hidalgo». El ticket de ruta tecleado en otra caja ya frena en la 05 y la 07. Pruebas nuevas 3/3 contra un Postgres temporal; 2 mutantes en rojo (sin filtro de vendedor, la 01 buscando en todas). NO MEDIDO: el tiempo de la consulta en el Kepler de la 05, la suite de integración que ya existía (sin base local en la sesión) y el CI.
 - **2026-12-16** — **MCP.67 🧪 y MCP.68 (aviso) 🧪 en local** (el dev: *«el 2 y el 1 corrígelos ahora»*). MCP.67: lo único del pedido faltó y se cambió por otro producto (o se contó en otra unidad) → ya termina; el servidor contaba los renglones sin mirar el cambio. Sin sustituto sigue siendo «quedaría vacío». MCP.68: un producto en 0 en Kepler se dice antes de confirmar; cobrarlo es D-68.1 (§17). Pruebas nuevas 10, la consulta del costo contra un Postgres temporal; 3 mutantes en rojo; ninguna prueba existente cambió. NO MEDIDO: la revisión completa contra base real, la pantalla, el CI y el Kepler vivo.
+- **2026-12-16** — **MCP.69 🧪 en local** (el dev: *«desarróllalo para que quede cobrar desde suite»*). Cobrar sin salirse a medias, «Revisados» y las etiquetas de otro día se abren para cobrar, y el cierre con respuesta perdida también lleva a cobrar (§18). 11 pruebas nuevas; al quitar el arreglo, fallan. Miré: la pantalla en local con `/api` simulado. NO MEDIDO: API real, Kepler, impresora y prod. MCP.70 (servidor) espera la firma de Edgar.
