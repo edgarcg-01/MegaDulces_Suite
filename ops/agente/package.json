@@ -1,0 +1,17 @@
+{
+  "name": "trade-agente",
+  "private": true,
+  "version": "1.0.0",
+  "description": "[PAS.1] El agente de la Suite (ADR-137): Claude Code dentro de la Suite, que sólo lee. Corre en su propio pod (ops/k3s/45-agente.deployment.yaml), que baja el repo de prod-release al arrancar e instala estas dependencias.",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "_comment": "Fijadas a versión exacta. ⛔ npm ci SIN --omit=optional: el binario de Claude Code llega como dependencia opcional del SDK; sin él, el SDK falla con «Native CLI binary ... not found».",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.351",
+    "pg": "8.20.0",
+    "zod": "4.4.3"
+  }
+}

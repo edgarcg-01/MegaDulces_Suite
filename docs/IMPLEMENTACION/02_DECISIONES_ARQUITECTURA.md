@@ -5400,3 +5400,42 @@ resultado que GitHub muestra es el mismo verde. ⛔ Las dos sesiones cayeron en 
 ellas la había descartado en la corrida anterior**: no alcanza con saber que existe, hay que mirar la duración o los
 pasos antes de contar una corrida como medición. La evidencia de esta decisión son **dos** corridas, no tres, y las
 dos ejercieron las 149 pruebas.
+
+---
+
+## ADR-137 — El agente de la Suite es Claude Code dentro de la Suite, y sólo lee
+
+**Fecha:** 2026-12-17 · **Estado:** ✅ D1, D2 y D4 firmadas por Edgar (*«si, hazlo»*); D6 (el rol y su
+secreto) firmada y hecha el mismo día; D3 (monto del tope) pendiente · **Fase:** PAS ([plan](FASES/FASE_PAS_PREGUNTALE_A_LA_SUITE.md)) · **Acota:** ADR-007
+(Haiku para el bot de WhatsApp), que sigue vigente para el bot · **Hereda:** ADR-016 (el LLM fuera del camino del
+dinero: este agente no escribe nada) · ADR-059 (cada cifra dice de dónde sale)
+
+### Contexto
+Edgar pide un agente que responda cualquier pregunta del negocio con contexto, *«replica exacta de como trabajas tu
+hoy»*. Hoy esa capacidad sólo existe en Claude Code, en su laptop: lee `CLAUDE.md`, las reglas, los documentos y el
+código; consulta prod con el rol `edgar`, de sólo lectura; y razona en varios pasos. Los 5 chats de dominio de la Suite
+usan herramientas armadas a mano y no pueden cruzar áreas ni contestar el «por qué».
+
+### Decisión
+- **El motor es el Claude Agent SDK** (el ciclo de Claude Code como librería), en un pod propio en `md`. Su `cwd` es
+  el repo en el commit sellado, y carga `CLAUDE.md` y `.claude/rules/`.
+- **Sólo lee.** Herramientas permitidas: `Read`, `Glob`, `Grep` y `consultar_prod` (un `SELECT` por llamada, en
+  transacción de sólo lectura, con un rol propio copiado de `edgar`). Todo lo demás se niega (`permissionMode:
+  'dontAsk'`): sin terminal, sin edición, sin internet.
+- **D1** · Piloto sólo para Edgar y Dirección, porque el rol ve todo (nómina, banco, caja de ahorro). Abrirlo por
+  puesto exige que la consulta corra con los permisos de cada persona (ley 8), y es otra decisión.
+- **D2** · Modelo Claude Opus 5.5, el mismo que responde en Claude Code.
+- **D3** · Tope de gasto mensual que apaga el agente solo. Monto pendiente.
+- **D4** · La memoria de Claude se copia a un volumen privado en `md`, nunca al repo (es público).
+
+### Alternativas rechazadas
+- **Un sexto chat con herramientas armadas a mano** (el patrón de Maat y Thot): no da la capacidad pedida, porque sólo
+  contesta lo que alguien previó.
+- **Managed Agents** (Anthropic aloja el ciclo): corre en su nube y no alcanza `192.168.0.222` sin abrir la red.
+- **Que la IA escriba en la base**: fuera del alcance. El agente informa; decidir y escribir siguen en las pantallas
+  de cada módulo.
+
+### Consecuencias
+- ⚠️ El costo por pregunta **no está medido**; lo mide la bitácora de PAS.4.3 y lo acota D3 desde la primera pregunta.
+- ⚠️ Una pregunta seria tarda minutos, como hoy en Claude Code.
+- Los datos que se mandan a Anthropic son los mismos que ya manda Claude Code desde la laptop.

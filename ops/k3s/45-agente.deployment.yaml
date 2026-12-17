@@ -1,0 +1,175 @@
+# ═══ AGENTE DE LA SUITE — Claude Code dentro de la Suite, que sólo lee ═══  [PAS.1] · ADR-137
+#
+# Fase PAS (docs/IMPLEMENTACION/FASES/FASE_PAS_PREGUNTALE_A_LA_SUITE.md). El servicio es
+# `ops/agente/servidor.mjs`; sus candados y sus pruebas, `ops/agente/reglas*.mjs`.
+#
+# ── Cómo arranca, y por qué sin imagen propia ──────────────────────────────────────────────
+# El initContainer baja el repo PÚBLICO tal como está en `AGENTE_REF` (prod-release) a /repo,
+# deja el commit en /repo/.commit, quita `.claude/settings*.json` (sus hooks son de los devs y
+# correrían `node scripts/...` en cada turno) y corre `npm ci` en /repo/ops/agente. Así el
+# agente lee exactamente lo que está en producción, sin tocar el Dockerfile, las imágenes de GHCR
+# ni `auto-deploy.sh`. Para que lea un commit nuevo:  kubectl -n prod rollout restart deploy/agente
+#
+# ⛔ `migracion: preparado-externo` A PROPÓSITO: `aplicar-k3s-prod.sh` se salta todo archivo que
+#    diga `migracion: preparado`, y este tiene que quedar FUERA del carril de despliegue: su
+#    arranque baja ~55 MB del repo y ~100 MB de dependencias a 3.3 MB/s, y el carril da por
+#    fallido lo que no converge en 150 s. No es «escrito y sin aplicar»: se aplica A MANO,
+#    sustituyendo nada (no lleva __COMMIT__):
+#        kubectl apply -f ops/k3s/45-agente.deployment.yaml
+#    Meterlo al carril (imagen propia o una etiqueta nueva en check:k3s) es deuda con nombre: PAS.2.3.
+#
+# ⛔ Secretos: `prod-env` (sólo ANTHROPIC_API_KEY), `suite-agente-db` (el rol de sólo lectura,
+#    PAS.0.1) y `agente-token` (lo comparte con la API, PAS.2.1). Ninguno se escribe aquí.
+# ⛔ `replicas: 1` + `Recreate`: el límite de 2 preguntas a la vez vive en el proceso; dos pods
+#    serían 4 procesos de Claude Code en un servidor que comparte CPU con la base.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agente
+  namespace: prod
+  labels: { app: agente, singleton: "true", migracion: preparado-externo }
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: agente }
+  template:
+    metadata:
+      labels: { app: agente }
+    spec:
+      securityContext:
+        runAsUser: 1000          # el usuario `node` de la imagen
+        runAsGroup: 1000
+        runAsNonRoot: true
+        fsGroup: 1000
+      initContainers:
+        - name: repo-y-dependencias
+          image: node:22-bookworm-slim
+          imagePullPolicy: IfNotPresent
+          env:
+            - { name: AGENTE_REPO_GITHUB, value: edgarcg-01/MegaDulces_Suite }
+            - { name: AGENTE_REF, value: prod-release }
+            - { name: HOME, value: /tmp }
+            - { name: npm_config_cache, value: /tmp/npm }
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              # El sha primero, y luego ESE sha: si `prod-release` se mueve a media bajada, el repo
+              # y /repo/.commit siguen diciendo lo mismo.
+              SHA=$(node -e '
+                fetch(`https://api.github.com/repos/${process.argv[1]}/commits/${process.argv[2]}`,
+                      { headers: { "user-agent": "suite-agente", accept: "application/vnd.github+json" } })
+                  .then(r => r.ok ? r.json() : Promise.reject(new Error(`GitHub ${r.status}`)))
+                  .then(j => console.log(j.sha))
+                  .catch(e => { console.error(e.message); process.exit(1); });' "$AGENTE_REPO_GITHUB" "$AGENTE_REF")
+              echo "bajando $AGENTE_REPO_GITHUB @ $SHA ($AGENTE_REF)"
+              node -e '
+                const { Readable } = require("stream");
+                fetch(`https://codeload.github.com/${process.argv[1]}/tar.gz/${process.argv[2]}`)
+                  .then(r => { if (!r.ok) throw new Error(`codeload ${r.status}`); Readable.fromWeb(r.body).pipe(process.stdout); })
+                  .catch(e => { console.error(e.message); process.exit(1); });' "$AGENTE_REPO_GITHUB" "$SHA" > /tmp/repo.tgz
+              tar xzf /tmp/repo.tgz -C /repo --strip-components=1
+              rm -f /tmp/repo.tgz
+              # ⛔ Si la bajada falló a medias, aquí se detiene: sin CLAUDE.md el agente no es el de la Suite.
+              test -f /repo/CLAUDE.md && test -f /repo/ops/agente/servidor.mjs
+              echo "$SHA" > /repo/.commit
+              rm -f /repo/.claude/settings.json /repo/.claude/settings.local.json
+              find /repo -name '.env*' ! -name '*.example' -type f -delete
+              cd /repo/ops/agente
+              # ⛔ SIN --omit=optional: el binario de Claude Code viene como dependencia opcional del SDK.
+              npm ci --no-audit --no-fund --ignore-scripts
+              echo "listo: $(cat /repo/.commit)"
+          volumeMounts:
+            - { name: repo, mountPath: /repo }
+            - { name: tmp, mountPath: /tmp }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+      containers:
+        - name: agente
+          image: node:22-bookworm-slim
+          imagePullPolicy: IfNotPresent
+          workingDir: /repo/ops/agente
+          command: ["node", "/repo/ops/agente/servidor.mjs"]
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: PORT, value: "8080" }
+            - { name: HOME, value: /home/agente }
+            - { name: TMPDIR, value: /tmp }
+            - { name: AGENTE_REPO, value: /repo }
+            - { name: AGENTE_MEMORIA, value: /memoria }
+            - { name: AGENTE_MODELO, value: claude-opus-5-5 }
+            - { name: AGENTE_MAX_A_LA_VEZ, value: "2" }
+            - { name: PGHOST, value: pg-prod-pod }
+            - { name: PGPORT, value: "5432" }
+            - name: ANTHROPIC_API_KEY
+              valueFrom: { secretKeyRef: { name: prod-env, key: ANTHROPIC_API_KEY } }
+            - name: SUITE_AGENTE_DB_USER
+              valueFrom: { secretKeyRef: { name: suite-agente-db, key: SUITE_AGENTE_DB_USER } }
+            - name: SUITE_AGENTE_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: suite-agente-db, key: SUITE_AGENTE_DB_PASSWORD } }
+            - name: SUITE_AGENTE_DB_NAME
+              valueFrom: { secretKeyRef: { name: suite-agente-db, key: SUITE_AGENTE_DB_NAME } }
+            - name: AGENTE_TOKEN
+              valueFrom: { secretKeyRef: { name: agente-token, key: AGENTE_TOKEN } }
+          volumeMounts:
+            - { name: repo, mountPath: /repo, readOnly: true }
+            - { name: home, mountPath: /home/agente }
+            - { name: tmp, mountPath: /tmp }
+          # Sólo dice que el proceso responde: /salud no toca la base ni el modelo (una sonda que
+          # midiera la ENTREGA mataría al proceso a media pregunta — README de ops/k3s, la cuarta trampa).
+          readinessProbe:
+            httpGet: { path: /salud, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /salud, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            failureThreshold: 4
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "2", memory: 3Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+      volumes:
+        - { name: repo, emptyDir: {} }
+        - { name: home, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agente
+  namespace: prod
+  labels: { app: agente }
+spec:
+  type: ClusterIP
+  selector: { app: agente }
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+# Quién puede preguntarle al agente: la API (PAS.2.1) y el propio servidor (10.42.0.1), para las
+# pruebas desde `md`. Nadie más: el agente ve toda la base (D1) y su token es la otra mitad del candado.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agente-quien-entra
+  namespace: prod
+spec:
+  podSelector:
+    matchLabels: { app: agente }
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { protocol: TCP, port: 8080 }
+      from:
+        - podSelector:
+            matchLabels: { app: api }
+        - ipBlock: { cidr: 10.42.0.1/32 }

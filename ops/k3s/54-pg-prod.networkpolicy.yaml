@@ -33,7 +33,9 @@ spec:
       from:
         - podSelector:
             matchExpressions:
-              - { key: app, operator: In, values: [api, worker, backup] }
+              # `agente` ([PAS.0.3], 2026-12-17): el agente de la Suite, que entra con el rol
+              # `suite_agente`, de sólo lectura. El filtro de qué puede hacer adentro es el rol.
+              - { key: app, operator: In, values: [api, worker, backup, agente] }
         - namespaceSelector:
             matchLabels: { kubernetes.io/metadata.name: ingesta }
         - ipBlock: { cidr: 10.42.0.1/32 }
