@@ -412,7 +412,7 @@ interface FormFicha { codigo: string; nombre: string; seccion: string; promotora
             <p-button label="Quitar" [text]="true" size="small" [loading]="guardando()" (onClick)="quitarHorario(p)" />
           }
         } @else {
-          <p>Horario deducido: {{ horarioTexto(p) }}</p>
+          <p>Horario deducido: {{ horarioTexto(p) }} <small>· sin horario asignado no se calculan horas extra</small></p>
           @if (puedeGestionar()) { <p-button label="Asignar" severity="secondary" [outlined]="true" size="small" (onClick)="abrirHorario(p)" /> }
         }
       </div>
@@ -1045,7 +1045,7 @@ export class RhAsistenciaComponent {
     if (!site) return;
     this.guardando.set(true);
     this.api.quitarHorario(site, [p.codigo]).subscribe({
-      next: () => { this.guardando.set(false); this.aviso.set({ texto: 'Vuelve a medirse con el horario deducido de sus checadas.', mal: false }); this.est.asegurar(true); },
+      next: () => { this.guardando.set(false); this.aviso.set({ texto: 'Vuelve a medirse con el horario deducido de sus checadas. Sin horario asignado no se le calculan horas extra.', mal: false }); this.est.asegurar(true); },
       error: (e) => { this.guardando.set(false); this.aviso.set({ texto: rhError(e, 'No se pudo quitar el horario.'), mal: true }); },
     });
   }

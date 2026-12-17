@@ -212,7 +212,7 @@ export interface HrPersonaAsistencia {
   horasExtraGanadasMin: number;
   /** Horas extra que usó en el periodo («Uso de horas extra»). */
   horasExtraUsadasMin: number;
-  /** Contra qué salida se midieron: la de su horario asignado, la deducida, o null si no se le calculan. */
+  /** `[RH.30.5]` 'asignado' = se miden contra el horario que le asignó RH; null = sin horario asignado, no se calculan. 'deducido' sólo en fotos de semanas cerradas antes. */
   horasExtraSegun: 'asignado' | 'deducido' | null;
 }
 
@@ -469,7 +469,7 @@ export interface HrPersonaHorasExtraDto {
   codigo: string;
   nombreCompleto: string;
   departamento: string | null;
-  /** Contra qué salida se midió: su horario asignado o el deducido. */
+  /** `[RH.30.5]` Contra qué salida se midió: su horario asignado; null = no tiene y no se le calculan. ('deducido': una API anterior). */
   segun: 'asignado' | 'deducido' | null;
   salida: string | null;
   ganadasMin: number;
@@ -496,7 +496,7 @@ export interface HrBancoHorasExtraDto {
   desde: string;
   hasta: string;
   bloqueMin: number;
-  /** Personas de planta a las que NO se les calculan (medio tiempo, rotativo o sin horario). */
+  /** Personas a las que NO se les calculan: no tienen horario asignado (`[RH.30.5]`). */
   sinHorarioFijo: number;
   personas: HrPersonaHorasExtraDto[];
 }

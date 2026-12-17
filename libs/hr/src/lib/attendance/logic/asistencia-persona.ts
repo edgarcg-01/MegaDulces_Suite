@@ -533,10 +533,9 @@ export function calcularAsistencia(e: EntradaAsistencia): AsistenciaPersonas {
     // `[RH.1.10]` Horas extra del periodo: las que ganó y las que usó.
     let extraGanadas = 0, extraUsadasPeriodo = 0;
     // Cuánto dura su jornada ese día (entrada a salida, con la comida adentro), para saber a qué
-    // hora debía salir. Con horario asignado, el de RH (el sábado puede ser otro); si no, el
-    // deducido de sus checadas. Sin horario asignado NO se calculan para un rotativo ni para medio
-    // tiempo (jornada de 5 h 20 o menos): su horario cambia de un día a otro y la salida deducida
-    // no es la de ese día.
+    // hora debía salir: el horario que le ASIGNÓ RH (el sábado puede ser otro). `[RH.30.5]` Sin horario asignado no
+    // hay horas extra: con el deducido, el mismo día daba una cifra en la semana y otra en el banco (cada rango deduce
+    // otro horario) y quien se quedaba tarde a diario «debía» salir tarde. Sólo cuenta el día con «Horario distinto» completo.
     const completoDe = completoPorDia.get(cod);
     const jornadaDe = (f: string): number | null => {
       // `[RH.17.2]` Ese día RH capturó entrada y salida: su jornada es ésa.
@@ -549,12 +548,9 @@ export function calcularAsistencia(e: EntradaAsistencia): AsistenciaPersonas {
         const sal = hd.aMinutos(sab ? asig.sabadoSalida || h.salida : h.salida);
         return ent !== null && sal !== null && sal > ent ? sal - ent : null;
       }
-      if (sinHorario || ho.tipo === 'rotativo' || ho.entradaMin == null || ho.salidaMin == null) return null;
-      const j = ho.salidaMin - ho.entradaMin;
-      return j > 320 && j <= 14 * 60 ? j : null;
+      return null;
     };
-    const extraSegun: 'asignado' | 'deducido' | null = asig ? 'asignado'
-      : jornadaDe(hasta) !== null ? 'deducido' : null;
+    const extraSegun: 'asignado' | null = asig ? 'asignado' : null;
     const semanas = (re?.semanas || []).map((s) => {
       let minSemana = 0;
       let excReal = 0, excAtraso = 0;

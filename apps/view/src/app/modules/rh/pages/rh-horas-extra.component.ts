@@ -68,9 +68,9 @@ export const minutosDeTexto = (t: string): number | null => {
       <app-load-state [loading]="loading() && !banco()" [error]="error()" (retry)="cargar()">
         <section class="he-card" aria-label="Banco de horas extra">
           <p class="he-nota">Es <b>hora extra</b> lo que se queda después de su hora de salida, en bloques completos de 30 min, y sólo después de
-            reponer lo que llegó tarde o se pasó de desayuno o de comida. <b>Es un aproximado</b>: RH lo corrige con «Editar», con su justificación. Se calcula con su horario asignado o, si no tiene, con el que sale
-            de sus checadas (sólo jornada completa y fija).@if (banco()?.sinHorarioFijo) { <span> {{ banco()?.sinHorarioFijo }} persona(s) de planta
-            no tienen horario fijo y no se les calcula.</span> }</p>
+            reponer lo que llegó tarde o se pasó de desayuno o de comida. <b>Es un aproximado</b>: RH lo corrige con «Editar», con su justificación. Se calcula sólo con el
+            horario que RH le asignó.@if (banco()?.sinHorarioFijo; as n) { <span> <b>{{ n }} persona(s) de planta</b> no tienen horario asignado y no se les calcula:
+            se asigna en Checadas, en su ficha.</span> }</p>
           @if (!personas().length) {
             <p class="he-vacio">Nadie tiene horas extra en esta plaza.</p>
           } @else {
@@ -497,6 +497,6 @@ export class RhHorasExtraComponent {
   }
   dia(f: string): string { return diaLargo(f); }
   segun(p: HrPersonaHorasExtraDto): string {
-    return p.segun === 'asignado' ? 'Horario asignado' : p.segun === 'deducido' ? 'Horario de sus checadas (revisar)' : 'Sin horario fijo';
+    return p.segun === 'asignado' ? 'Horario asignado' : p.segun === 'deducido' ? 'Horario de sus checadas (revisar)' : 'Sin horario asignado';
   }
 }
