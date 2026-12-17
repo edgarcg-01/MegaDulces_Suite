@@ -1481,6 +1481,13 @@ ticket U-D-10 (caja c5, folio c6)
 - **⛔ Notas sin documento origen** (en la 04, 2026: 24 U-A-21 y 104 U-A-25) **no se ligan**. Buscarlas
   por cliente + importe da candidato único en 6 de 52: no se hace. La nota se debe hacer **desde la
   factura del ticket** en Kepler.
+- ⭐⭐ **Devolver contra la factura REABRE el ticket** (`[NCC.0.3]`, 2026-12-15): le regresa al renglón del ticket su pendiente
+  (`kdm2.c24`) por exactamente lo devuelto (137 de 137; sin devolución, 492 de 492 en cero), y la siguiente global de contado
+  (`U-D-6`) lo factura. Se mide con `database/scripts/ncc0-devoluciones-en-global-prod.js`.
+- ⛔ **`U-A-21` y `U-A-25` afectan inventario (`kdmm.c8` = 'S')**: no sirven para una nota que sólo corrige el CFDI.
+  `U-A-26-1` «Bonificación CFDI» timbra y no lo afecta, con 0 usos en 2026 (sin ensayar). El alta `DocNew` acepta la relación del
+  CFDI en `CFDI_rel` (`k_rel`, `k_uuid`), leído en `FE4libPr.kpl`.
+- ⛔ **Kepler deja devolver más de lo que se vendió** (visto: 20 de un renglón de 6, piezas capturadas como paquetes).
 - **Uso:** `analytics.erp_ticket_credit_notes(sucursal[], caja[], folio[])` (función, mig
   `20261010042824`): por lote, en vivo, 97 ms por 300 tickets. Como vista tardaba ~1 s por 300.
 - Ejemplo: `04UD1003-0002051` $326.80 ← `UD0501-0001768` (saldo 0.00) ← `UA2101-0000106` $326.80
