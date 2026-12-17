@@ -57,6 +57,7 @@ import {
   sePuedeEscanear,
   cuentaPiezaPorPieza,
   puedeQuitarse,
+  preguntaCantidad,
   textoPideQuitar,
   motivoAlQuitar,
 } from '../revision-caja';
@@ -476,6 +477,16 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     } @else {
                       <span class="rv-falta">Se pidieron {{ l.ordered }} y contaste {{ marca(l)!.contado }}: faltan {{ cantidadTexto(faltan(l), l.unit) }}</span>
                     }
+                    <!-- [MCP.73] Se vende lo que hay: se pregunta si el cliente quiere esa cantidad. Antes la salida era «No hay», que se leía como «nada». -->
+                    @if (preguntaCantidad(marca(l)) && porQuitar() !== l.key && cambiando()?.key !== l.key && otraUnidad()?.key !== l.key) {
+                      <span class="rv-pregunta">¿El cliente se lleva sólo {{ cantidadTexto(marca(l)!.contado!, l.unit) }}?</span>
+                      <button type="button" class="rv-btn rv-btn-ok" data-tecla="F8" aria-keyshortcuts="F8" (click)="hacer(l, { tipo: 'nohay' })">Sí, cobrar {{ cantidadTexto(marca(l)!.contado!, l.unit) }}</button>
+                      @if (l.removal_request) {
+                        <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" data-tecla="Alt+R" aria-keyshortcuts="Alt+R" (click)="quitarPedido(l)">Quitar del pedido</button>
+                      } @else {
+                        <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" data-tecla="Alt+R" aria-keyshortcuts="Alt+R" (click)="quitar(l)">No, quitarlo del pedido</button>
+                      }
+                    }
                     <span class="rv-hay" [class.rv-hay-no]="l.stock?.state !== 'con_existencia'">{{ textoExistencia(l) }}</span>
                     <!-- [MCP.42] Lo que trae el surtidor se vuelve a identificar y se cuenta TODO lo que hay: no se completa de un toque. -->
                     @if (!l.restorable) {
@@ -484,7 +495,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     @if (marca(l)?.contado == null) {
                       <span class="rv-espera">Primero {{ sePuedeEscanear(l) ? 'escanéalo o escribe su SKU' : 'escribe su SKU o búscalo' }}, y cuenta lo que vino (si no vino nada, escribe 0).</span>
                     } @else if (l.restorable) {
-                      <span class="rv-espera">Pídele al surtidor {{ cantidadTexto(faltan(l), l.unit) }}. Cuando te lo traiga, {{ sePuedeEscanear(l) ? 'escanéalo' : 'búscalo' }} y escribe cuántos vienen en total.</span>
+                      <span class="rv-espera">{{ preguntaCantidad(marca(l)) ? '¿Hay más? ' : '' }}Pídele al surtidor {{ cantidadTexto(faltan(l), l.unit) }}. Cuando te lo traiga, {{ sePuedeEscanear(l) ? 'escanéalo' : 'búscalo' }} y escribe cuántos vienen en total.</span>
                     }
                     <!-- [MCP.46] Cambiar lo que faltó por otro producto que sí está: se identifica y se cuenta como cualquiera. -->
                     @if (cambiando(); as cb) {
@@ -570,7 +581,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     }
                     @if (porQuitar() === l.key) { <span class="rv-falta">{{ textoPorQuitar(l) }}</span> }
                     <div class="rv-btns3">
-                      @if (l.removal_request && (porQuitar() !== l.key || marca(l)?.contado) && marca(l)?.contado !== 0) {
+                      @if (l.removal_request && (porQuitar() === l.key ? !!marca(l)?.contado : marca(l)?.contado == null)) {
                         <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" data-tecla="Alt+R" aria-keyshortcuts="Alt+R" (click)="quitarPedido(l)">Quitar del pedido</button>
                       }
                       @if (porQuitar() === l.key) { <button type="button" class="rv-btn rv-btn-sm" (click)="marcarPorQuitar(null)">No quitar</button> }
@@ -584,7 +595,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                       @if (puedeCambiarse(l, marca(l)) && l.factor > 1 && otraUnidad()?.key !== l.key) {
                         <button type="button" class="rv-btn rv-btn-sm" data-tecla="Alt+U" aria-keyshortcuts="Alt+U" (click)="abrirOtraUnidad(l)">Contar en otra unidad</button>
                       }
-                      @if (marca(l)?.contado != null) {
+                      @if (marca(l)?.contado === 0) {
                         <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" data-tecla="F8" aria-keyshortcuts="F8" (click)="hacer(l, { tipo: 'nohay' })">No hay</button>
                       }
                     </div>
@@ -597,7 +608,9 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     @if (l.substitutes_for) { <span class="rv-en-lugar"><i class="pi pi-sync" aria-hidden="true"></i> En lugar de {{ l.substitutes_for }} · lo cambió el surtidor</span> }
                     @if (l.removal_request; as rq) { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}.</span> }
                     <span class="rv-sobra">Se pidieron {{ l.ordered }} y contaste {{ marca(l)!.vienen }}: sobran {{ cantidadTexto(sobran(l), l.unit) }}</span>
-                    <span class="rv-espera">Devuélvele {{ cantidadTexto(sobran(l), l.unit) }} al surtidor. Si contaste mal, {{ sePuedeEscanear(l) ? 'escanéalo' : 'búscalo' }} otra vez y vuelve a contar.</span>
+                    <!-- [MCP.73] La misma pregunta cuando vino de más; las respuestas son los dos botones de abajo. -->
+                    @if (puedeQuedarse(l, marca(l))) { <span class="rv-pregunta">¿El cliente quiere los {{ cantidadTexto(marca(l)!.vienen, l.unit) }}?</span> }
+                    <span class="rv-espera">{{ puedeQuedarse(l, marca(l)) ? 'Si no, devuélvele' : 'Devuélvele' }} {{ cantidadTexto(sobran(l), l.unit) }} al surtidor. Si contaste mal, {{ sePuedeEscanear(l) ? 'escanéalo' : 'búscalo' }} otra vez y vuelve a contar.</span>
                     @if (l.removal_request) { <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" data-tecla="Alt+R" aria-keyshortcuts="Alt+R" (click)="quitarPedido(l)">Quitar del pedido</button> }
                     <button type="button" class="rv-btn rv-btn-ok" data-tecla="F4" aria-keyshortcuts="F4" (click)="hacer(l, { tipo: 'devuelto' })">Ya los devolví <i class="pi pi-check" aria-hidden="true"></i></button>
                     <!-- [MCP.46] Para que la venta no se pierda: el cliente se queda con lo de más y se cobra todo lo contado. -->
@@ -677,7 +690,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                 <h2 class="rv-items-h">Ya revisados · {{ revisadosLista().length }}</h2>
                 <ul class="rv-items">
                   @for (x of revisadosLista(); track x.key) {
-                    <li class="rv-item" [class.rv-item-ok]="estadoDe(x) !== 'nohay' && estadoDe(x) !== 'quitado'" [class.rv-item-no]="estadoDe(x) === 'nohay' || estadoDe(x) === 'quitado'">
+                    <li class="rv-item" [class.rv-item-ok]="!noSeCobra(x)" [class.rv-item-no]="noSeCobra(x)">
                       <ng-container *ngTemplateOutlet="renglon; context: { $implicit: x }"></ng-container>
                       <!-- [MCP.55] Llegó pero ya no se quiere: se quita con su motivo, y se puede deshacer. -->
                       @if (puedeQuitarse(marca(x))) {
@@ -691,7 +704,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
               }
               <ng-template #renglon let-x>
                 <span class="rv-item-n">
-                  @if (estadoDe(x) === 'nohay' || estadoDe(x) === 'quitado') { <i class="pi pi-times" aria-hidden="true"></i> }
+                  @if (noSeCobra(x)) { <i class="pi pi-times" aria-hidden="true"></i> }
                   @else if (resuelto(marca(x))) { <i class="pi pi-check" aria-hidden="true"></i> }
                   {{ x.product_name }}{{ marca(x)?.despues && !resuelto(marca(x)) ? ' · esperando al surtidor' : '' }}
                   @if (x.sku) { <span class="rv-sku">SKU {{ x.sku }}</span> }
@@ -1042,6 +1055,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   readonly sePuedeEscanear = sePuedeEscanear;
   readonly cuentaPiezaPorPieza = cuentaPiezaPorPieza;
   readonly puedeQuitarse = puedeQuitarse;
+  readonly preguntaCantidad = preguntaCantidad;
   readonly textoPideQuitar = textoPideQuitar;
   /** `[MCP.55]` Lo que se quitó del pedido aunque llegó. */
   readonly quitados = computed(() => (this.detalle()?.lines ?? []).filter((l) => this.progreso().marcas[l.key]?.estado === 'quitado'));
@@ -1688,6 +1702,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     if (this.porQuitar() === l.key) this.marcarPorQuitar(null); // Contó 0: no vino, se sigue como faltante.
     // Contado y todavía falta: queda al frente para pedirlo al surtidor o confirmar «No hay».
     if (this.estadoDe(l) === 'falta' || this.estadoDe(l) === 'sobra') this.elegido.set(l.key);
+    // [MCP.73] Quien usa lector de pantalla también oye la pregunta.
+    if (preguntaCantidad(this.marca(l))) this.anuncio.set(`${l.product_name}: ¿el cliente se lleva sólo ${cantidadTexto(n, l.unit)}?`);
   }
 
   // ── [MCP.46] Cambiar un faltante por otro producto, para que la venta no se pierda ─────────────────────────
@@ -1895,8 +1911,15 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     return s.qty == null ? 'El sistema dice que sí hay.' : `El sistema dice que sí hay (${cantidadTexto(s.qty, l.unit)}).`;
   }
 
+  /** `[MCP.73]` Nada de este renglón se cobra. Lo que llegó incompleto y el cliente aceptó SÍ se cobra: no va en rojo. */
+  noSeCobra(x: PresaleReviewLine): boolean {
+    const m = this.marca(x);
+    return m?.estado === 'quitado' || (m?.estado === 'nohay' && (!x.restorable || !((m.contado ?? 0) > 0)));
+  }
+
   textoRenglon(x: PresaleReviewLine): string {
     const m = this.marca(x);
+    if (m?.estado === 'nohay' && !this.noSeCobra(x)) return `${m.vienen} de ${x.ordered} · se cobra lo que hay`;
     if (m?.estado === 'nohay') return `${m.vienen} de ${x.ordered} · no hubo`;
     // [MCP.55]
     if (m?.estado === 'quitado') return `quitado · devuelve ${cantidadTexto(m.contado ?? 0, x.unit)}`;

@@ -82,9 +82,10 @@ const RESUELTOS: ReadonlySet<EstadoRenglon> = new Set(['bien', 'completo', 'noha
 /**
  * `[MCP.55]` ¿Se puede quitar del pedido? Sólo lo que llegó y ya se contó (más de 0): quitar lo que no llegó es
  * «No hay». Lo puesto en lugar de un faltante se deshace con «Anterior», no se quita aquí.
+ * `[MCP.73]` También lo que llegó incompleto y todavía no se decide: el cliente puede no querer esa cantidad.
  */
 export const puedeQuitarse = (m: MarcaRenglon | undefined): boolean =>
-  !!m && resuelto(m) && m.estado !== 'quitado' && m.estado !== 'nohay' && (m.contado ?? 0) > 0 && !m.sustituto;
+  !!m && (resuelto(m) || m.estado === 'falta') && m.estado !== 'quitado' && m.estado !== 'nohay' && (m.contado ?? 0) > 0 && !m.sustituto;
 
 /** `[MCP.56]` La petición del vendedor, en una línea: «Pidió quitarlo Ana · Me equivoqué de producto: …». */
 export function textoPideQuitar(rq: OrderLineRemovalRequest | null | undefined): string {
@@ -106,6 +107,12 @@ export function motivoAlQuitar(rq: OrderLineRemovalRequest | null | undefined, t
 /** `[MCP.46]` ¿Se puede cambiar este faltante por otro producto? Ya contado, corto y con renglón vivo. */
 export const puedeCambiarse = (l: PresaleReviewLine, m: MarcaRenglon | undefined): boolean =>
   !!m && m.contado != null && m.estado === 'falta' && l.restorable && !l.key.startsWith('borrado:');
+
+/**
+ * `[MCP.73]` ¿Se le pregunta al cliente si quiere esa cantidad? Se contó algo, pero menos de lo pedido (David, 2026-12-16:
+ * «no se completa todo el producto, pero le vendemos lo que hay»). Con 0 no hay nada que vender: ahí va «No hay».
+ */
+export const preguntaCantidad = (m: MarcaRenglon | undefined): boolean => m?.estado === 'falta' && (m.contado ?? 0) > 0;
 
 /** `[MCP.46]` ¿Puede el cliente quedarse con lo que vino de más? Ya contado, sobra y con renglón vivo. */
 export const puedeQuedarse = (l: PresaleReviewLine, m: MarcaRenglon | undefined): boolean =>
