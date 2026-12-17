@@ -503,7 +503,9 @@ AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
     atendía F8, F9 y el escaneo hasta empezar otro ticket).
   - **Pruebas contra la base en el CI** (corrida del 16 de diciembre sobre `51d479d82`): las de AUT.3 R2 pasaron
     (10 de 10 y 8 de 8). La de AUT.4 truena al sembrar: un RFC de prueba de 14 caracteres en una columna de 13. Era
-    defecto de la prueba, no de la caja; se corrige en el commit de este renglón. **NO MEDIDO** hasta la siguiente corrida.
+    defecto de la prueba, no de la caja; se corrige en el commit de este renglón. ✅ **Medido** en la corrida sobre
+    `c18418664` (16 de diciembre, en la noche): las 3 de `pos-clientes` pasaron contra Postgres real, ninguna saltada, y
+    también las de la caja que corren ahí (`pos-caja` 7, `pos-excepciones` 7, `pos-limites` 8, `pos-limites-fijar` 10).
 
 **AUT.4, R2: cómo quedó** (2026-12-16; pedido de Edgar: «haz 1 y 3 y la lista para Comercial»). ✅ En prod y mirado
 (`b1ec27ec6`): la caja de Yurécuaro pidió la lista y cada cliente llegó sólo con `id`, `clave`, `nombre`,
