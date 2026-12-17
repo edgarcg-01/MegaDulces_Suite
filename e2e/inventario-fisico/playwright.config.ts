@@ -40,11 +40,9 @@ export default defineConfig({
   testMatch: /.*\.e2e\.ts$/,
   outputDir: `${__dirname}/.resultados`,
   fullyParallel: true,
-  // `[ICR.R6a]` En el CI, UNA prueba a la vez. Con dos, 11 de 149 cambiaban de resultado entre corridas del MISMO
-  // código (22 corridas del 2026-12-16 y 17), casi todas porque la tarjeta del producto no salía a tiempo tras
-  // escanear; en Windows, en local, las mismas pasan 6 de 6. Se mide si en serie se estabilizan. En local, las que
-  // quiera la máquina.
-  workers: process.env.CI ? 1 : undefined,
+  // `[ICR.R6a]` Probado y retirado (2026-12-17): con UNA prueba a la vez en el CI, las 8 intermitentes del contador
+  // pasaron 2 y 1 de 8 en dos corridas (con dos a la vez se esperaban 2.5) y el job tardó 39 min en vez de 17. No es
+  // la carga entre navegadores: se busca con la traza de lo que falla (ci.yml la guarda).
   forbidOnly: !!process.env.CI,
   retries: 0,
   reporter: [['list']],
