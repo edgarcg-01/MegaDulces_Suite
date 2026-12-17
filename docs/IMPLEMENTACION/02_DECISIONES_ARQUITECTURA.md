@@ -5329,3 +5329,54 @@ la venta y la central no lo recalcula; cada caja tiene su serie de folios.
 - **DG · Siempre operativa, nivel 3** (*«3»*): local primero + réplica a una caja vecina, turno de la cajera y no del
   equipo, no-break y actualizaciones fuera de horario + talonario de contingencia preregistrado que entra al mismo libro.
   Se rechazan el nivel 1 (la muerte de un equipo o un apagón paran la venta) y el 2 (sin luz ni equipos, no hay venta).
+
+## ADR-136 — Las pantallas del inventario miden, pero no sellan: una compuerta que se pone roja cuando una prueba rota empieza a funcionar
+
+**Fecha:** 2026-12-16 · **Estado:** ✅ decidido por Edgar (*«Sacarla del sello hasta que sea estable»*) · **Item:**
+`[ICR.R6a]` · **Enmienda de:** ADR-134 D5 (la batería del inventario entra al sello) y de D44, que sumó las pantallas ·
+**Mide:** GitHub Actions, dos corridas de `main`, sólo lectura
+
+### Contexto
+
+ADR-134 D5 metió la batería del inventario al `needs` de `sellar` porque del 7 al 9 de diciembre terminó en rojo en 51
+de 83 corridas de `main` y todo llegó a producción igual. D47 sumó después la escala, y D44 las **pantallas** (la
+batería e2e de Playwright).
+
+Las pantallas resultaron intermitentes, y se midió con **dos corridas de `main` que ejercen el mismo código**: entre
+`0a36fe118` y `3df165627` sólo cambian `apps/view/src/app/core/guards/landing-guards.spec.ts` —que
+`apps/view/tsconfig.app.json` excluye del bundle— y `scripts/compuertas-ambito.json`. Ninguno de los dos entra a lo
+que el navegador ejerce.
+
+| commit | pruebas | verdes | problemas | veredicto |
+|---|---:|---:|---:|---|
+| `0a36fe118` | 149 | 71 | 1 | **rojo** → prod frenada |
+| `3df165627` | 149 | 70 | 0 | **verde** → prod desplegada |
+
+⭐ **La corrida con MÁS pruebas pasando es la que frenó el sello**, y la causa está en el instrumento: la compuerta
+compara el resultado contra `scripts/check-e2e-del-inventario.deuda.json` y se pone roja **cuando una prueba declarada
+rota empieza a funcionar**. No mide que el inventario funcione: mide que la lista de deuda esté al día.
+
+⛔ El corolario es peor que el falso rojo: el sello de ese día se movió por azar, y la misma moneda puede sellar un día
+en que un defecto real no se muestre.
+
+### Decisión
+
+`e2e-inventario` sale del `needs` de `sellar`, y `'e2e-inventario'` sale de `EXIGE` en `scripts/check-sello-exige.js`.
+Los dos archivos viajan en el **mismo commit**: verificado cruzándolos, el `ci.yml` nuevo con la compuerta vieja da
+rojo.
+
+- El job **sigue corriendo y avisando**, y `check-sello-exige.js` sigue exigiendo que no lleve `continue-on-error`, que
+  su paso corra `--playwright` con su lista de deuda, sin `|| true` y con `shell: bash`, y que decida con
+  `escala-del-inventario.js --pantallas --compare`. Se le quita el voto, no el instrumento.
+- **Vuelve al `needs`** cuando dos corridas del mismo commit den el mismo resultado.
+- No se tocan `pruebas-inventario` ni `escala-inventario`: ésas no se midieron intermitentes.
+
+### Consecuencias
+
+- ✅ El sello deja de depender de una moneda al aire.
+- ⚠️ El rojo de las pantallas llega a producción. Mientras dure, mirarlo es trabajo de una persona, no de un candado.
+- ⚠️ La causa raíz de la intermitencia (estado compartido, orden de ejecución o paralelismo) queda **abierta**.
+- ⛔ Se rechazó exigir dos o tres corridas verdes seguidas: una prueba que pasa el 90 % de las veces pasa tres seguidas
+  el 73 %, triplica el costo del CI y no toca la causa.
+- 🔄 Reversible en un commit: devolver `e2e-inventario` al `needs` y a `EXIGE`, y reponer el caso «sin las pantallas en
+  el needs del sello» de la prueba negativa.

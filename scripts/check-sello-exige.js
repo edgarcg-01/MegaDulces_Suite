@@ -15,9 +15,18 @@
  *   4. `[ICR.R6b]` (D47) lo mismo para la ESCALA del inventario (`escala-inventario`): en el `needs` del sello, sin
  *      `continue-on-error`, y su paso «La compuerta de la escala» corre la compuerta con `--parcial`, sin `|| true` y
  *      con `shell: bash`; su paso «¿Hay algo del inventario sin sellar?» lo decide `escala-del-inventario.js`.
- *   5. `[ICR.R6a]` (D44) lo mismo para las PANTALLAS del inventario (`e2e-inventario`): en el `needs` del sello, sin
- *      `continue-on-error`, y su paso «La compuerta de las pantallas» corre la compuerta con `--playwright` y su lista
- *      de deuda, sin `|| true` y con `shell: bash`; su decisión la toma `escala-del-inventario.js --pantallas`.
+ *   5. `[ICR.R6a]` (D44) lo mismo para las PANTALLAS del inventario (`e2e-inventario`), SALVO el `needs` del sello
+ *      —del que salieron el 2026-12-16, decisión de Edgar, ver abajo—: sin `continue-on-error`, y su paso «La
+ *      compuerta de las pantallas» corre la compuerta con `--playwright` y su lista de deuda, sin `|| true` y
+ *      con `shell: bash`; su decisión la toma `escala-del-inventario.js --pantallas`.
+ *
+ * ⚠️ **Por qué las pantallas ya no deciden** (2026-12-16, Edgar). Medido sobre dos corridas de `main` que ejercen
+ * el MISMO código —entre `0a36fe118` y `3df165627` sólo cambian un `.spec.ts`, que `apps/view/tsconfig.app.json`
+ * excluye del bundle, y un JSON de `scripts/`—: 149 pruebas las dos veces, 71 verdes → ROJO, 70 verdes → VERDE.
+ * La corrida con MÁS pruebas pasando es la que frenó el sello, porque la compuerta no mide que el inventario
+ * funcione: mide que la lista de deuda esté al día, y se pone roja cuando una prueba declarada rota empieza a
+ * funcionar. El job sigue corriendo y avisando; vuelve al `needs` cuando dos corridas del mismo commit den el
+ * mismo resultado. Hasta entonces, lo rojo de las pantallas llega a prod y hay que mirarlo a mano.
  *
  * Corre dentro de `build`, que el sello ya exige: si alguien saca la batería del `needs`, lo que se pone rojo es
  * justo lo que frena el sello. Sin dependencias (el YAML se lee como texto: sólo dos bloques, con su sangría).
@@ -29,7 +38,7 @@ const fs = require('fs');
 const path = require('path');
 
 const CI = path.join(__dirname, '..', '.github', 'workflows', 'ci.yml');
-const EXIGE = ['build', 'secret-scan', 'pruebas-inventario', 'escala-inventario', 'e2e-inventario'];
+const EXIGE = ['build', 'secret-scan', 'pruebas-inventario', 'escala-inventario'];
 
 function bloque(lineas, job) {
   const i = lineas.findIndex((l) => l === `  ${job}:`);
@@ -166,8 +175,8 @@ function autoprueba() {
     ['la compuerta de la escala sin --parcial', (t) => t.replace(/(- name: La compuerta de la escala\n(?: {8}.*\n)*? {8}run: [^\n]*) --parcial/, '$1'), 1],
     ['sin el paso de la compuerta de la escala', (t) => t.replace('- name: La compuerta de la escala\n', '- name: Otra cosa\n'), 1],
     ['la escala sin su decisión', (t) => t.replace('escala-del-inventario.js --compare', 'escala-del-inventario.js --nada'), 1],
-    // `[ICR.R6a]` Las pantallas del inventario.
-    ['sin las pantallas en el needs del sello', (t) => t.replace(/(\n  sellar:\n(?: {4}.*\n)*? {4}needs: \[)([^\]]*)\]/, (_, a, b) => `${a}${b.split(',').map((s) => s.trim()).filter((s) => s !== 'e2e-inventario').join(', ')}]`), 1],
+    // `[ICR.R6a]` Las pantallas del inventario. ⚠️ Sin el caso «sin las pantallas en el needs del sello»: desde el
+    // 2026-12-16 NO están en el `needs` (ver la cabecera), así que sacarlas no es un defecto y el caso daría 0 rojos.
     ['continue-on-error en el job de las pantallas', (t) => t.replace('\n  e2e-inventario:\n', '\n  e2e-inventario:\n    continue-on-error: true\n'), 1],
     ['|| true en el paso de la compuerta de las pantallas', (t) => t.replace(/(- name: La compuerta de las pantallas\n(?: {8}.*\n)*? {8}run: [^\n]*)/, '$1 || true'), 1],
     ['la compuerta de las pantallas sin su deuda', (t) => t.replace(' --deuda scripts/check-e2e-del-inventario.deuda.json', ''), 1],
@@ -195,4 +204,4 @@ if (errores.length) {
   console.log('Lo rojo no llega a prod: el sello (`ci-green`) tiene que esperar la batería del inventario (ADR-134 D5).');
   process.exit(1);
 }
-console.log(`✓ el sello exige ${EXIGE.join(' + ')}, y ni la batería ni la escala ni las pantallas del inventario ni los tipos de las plantillas se pueden saltar`);
+console.log(`✓ el sello exige ${EXIGE.join(' + ')}; ni la batería ni la escala del inventario ni los tipos de las plantillas se pueden saltar, y las PANTALLAS siguen midiendo en serio aunque desde el 2026-12-16 no frenen el sello`);
