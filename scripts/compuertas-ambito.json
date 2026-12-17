@@ -135,6 +135,12 @@
     "siempre": true,
     "porque": "no leyó ningún archivo revisable"
   },
+  "check-guardia-base-real.js": {
+    "nombre": "guardia-base-real",
+    "ms": 351,
+    "siempre": true,
+    "porque": "ámbito sin medir: se declara siempre (corre en todo push) hasta que --escribir la mida"
+  },
   "check-guiones-host.js": {
     "nombre": "guiones-host",
     "ms": 155,
@@ -312,6 +318,7 @@
     "claves": [
       "apps|.ts",
       "libs|.ts",
+      "scripts|.js",
       "scripts|.json"
     ]
   },
@@ -358,7 +365,8 @@
     "claves": [
       "apps|.html",
       "apps|.ts",
-      "libs|.ts"
+      "libs|.ts",
+      "scripts|.js"
     ]
   },
   "check-spec-vivo.js": {
