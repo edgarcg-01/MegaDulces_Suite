@@ -265,7 +265,7 @@ documento al entregar. **MCP.7** (liquidación) es el que retira el papel de la 
 | **D22** | El catálogo de cotizar enseña la **existencia** de la sucursal. |
 | **D23** | El **QR de la etiqueta abre el pedido en la cámara de CUALQUIER celular**, con o sin usuario, y **con montos**: almacén, caja, vendedor, chofer y cliente (David, 2026-11-25: «quiero que funcione para todos sin excepciones»; aprobado por Edgar, comunicado por David). La autoridad es una liga **firmada que vence a los 30 días**. Advertencia dicha a David: la liga es una llave al portador; quien vea la bolsa ve lo que compró ese cliente y cuánto. |
 
-**Respondida por Edgar (2026-12-14, MCP.41, propuesta de Francisco):**
+**Respondida por Edgar (2026-12-14, MCP.66, propuesta de Francisco):**
 
 | # | Decisión |
 |---|---|
@@ -712,7 +712,9 @@ pasa a venta en un toque con precios de hoy, y su catálogo dice la existencia.
   casi no se verá).
 - Telemarketing sigue pasando a pedido por COT.7 (Kepler), con la escritura apagada: decisión de Edgar, no se tocó.
 
-### 6.12 MCP.41 — la vendedora cancela el pedido en el que «no hubo nada» (⬜ ficha aprobada, 2026-12-14: Edgar firmó D24)
+### 6.12 MCP.66 — la vendedora cancela el pedido en el que «no hubo nada» (⬜ ficha aprobada, 2026-12-14: Edgar firmó D24)
+
+*Nació como MCP.41, código que ya era el de las cantidades que se reescribían en la toma; el PR #777 lo cita así.*
 
 **Pedido de Francisco (2026-12-14, con la captura de «Pedidos» de un vendedor):** *«para cancelar pedidos por no tener
 existencia, desde la interfaz del vendedor»*. Al medirlo salió que el caso ya estaba decidido y que dos piezas chocan.
@@ -818,7 +820,7 @@ FICHA: MCP.49 + MCP.50 — en Revisión, lo que llegó se pone en la unidad que 
 6. Heredado:   MCP.13 (sustituto con su unidad, al surtir) · MCP.17 (mismo producto en otra unidad, con topeEnUnidad y
                same_product) · MCP.46 (cambiar en Revisión, agregarSustitutos, la nota «cambiado en caja») ·
                «ya está en el pedido» de validarSustitutos
-7. Decisiones: D26 y D27 (abajo; eran D24 y D25, renumeradas porque D24 ya era la de MCP.41)
+7. Decisiones: D26 y D27 (abajo; eran D24 y D25, renumeradas porque D24 ya era la de MCP.66)
 8. Rebanadas:  R1 (MCP.49) selector de unidad al «Cambiar por otro producto»: botones con las unidades del candidato y
                   su precio; si tiene una sola, no aparece. El servidor valida que la unidad y el factor sean del
                   producto (los toma del catálogo, no de la pantalla)
