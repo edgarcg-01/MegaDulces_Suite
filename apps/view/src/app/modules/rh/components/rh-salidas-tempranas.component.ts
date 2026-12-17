@@ -54,7 +54,7 @@ import { type SalidaTemprana, departamentoDe, diaLargo, firmaHoras, horasTexto }
                     <td class="num" role="cell" data-label="Horas extra a favor" [class.rt-si]="(s.saldoMin ?? 0) > 0">{{ saldo(s) }}</td>
                     <td class="rt-acc" role="cell">
                       @if (capturable()) {
-                        <p-button label="Capturar" severity="secondary" [outlined]="true" size="small"
+                        <p-button label="Capturar" severity="secondary" [outlined]="true" size="small" [style]="{ 'min-height': 'var(--tap-min)' }"
                                   [ariaLabel]="'Capturar la salida de ' + (s.persona.nombreCompleto || s.persona.nombre) + ' el ' + dia(s.dia.fecha)" (onClick)="capturar($event, s)" />
                       }
                     </td>
@@ -89,7 +89,6 @@ import { type SalidaTemprana, departamentoDe, diaLargo, firmaHoras, horasTexto }
     .rt-tabla td.rt-si { color: var(--ok-soft-fg); font-weight: 700; }
     .rt-acc { text-align: right; white-space: nowrap; }
     .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-    :host ::ng-deep .p-button { min-height: var(--tap-min); }
   `],
 })
 export class RhSalidasTempranasComponent {
