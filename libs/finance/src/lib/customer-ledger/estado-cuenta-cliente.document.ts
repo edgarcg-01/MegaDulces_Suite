@@ -163,11 +163,11 @@ export class EstadoCuentaClienteDocument {
     // Cada cobro o nota que Kepler aplicó a la factura, debajo de ella: «todo a detalle» (Edgar, 2026-11-20).
     const subfilas = (p: PartidaEC, cols: number) => (p.aplicaciones || []).map((a) => {
       const monto = Number(a.monto) || 0;
-      return `<tr class="apl"><td colspan="${cols - 2}">↳ ${esc(a.label || 'Abono')} ${esc(a.folio || '')}</td>
+      return `<tr class="apl"><td colspan="${cols - 2}"><span class="fl">↳</span> ${esc(a.label || 'Abono')} ${esc(a.folio || '')}</td>
         <td class="mono">${fechaCorta(a.fecha ?? null)}</td><td class="r mono">−${money(Math.abs(monto))}</td></tr>`;
     }).join('');
     // En la tabla de abiertas (8 columnas) el abono va bajo «Abonos»: folio a la izquierda, su fecha bajo «Vence».
-    const subfilasAbierta = (p: PartidaEC) => (p.aplicaciones || []).map((a) => `<tr class="apl"><td colspan="3">↳ ${esc(a.label || 'Abono')} ${esc(a.folio || '')}</td>
+    const subfilasAbierta = (p: PartidaEC) => (p.aplicaciones || []).map((a) => `<tr class="apl"><td colspan="3"><span class="fl">↳</span> ${esc(a.label || 'Abono')} ${esc(a.folio || '')}</td>
         <td class="mono">${fechaCorta(a.fecha ?? null)}</td><td></td><td class="r mono">${money(Math.abs(Number(a.monto) || 0))}</td><td></td><td></td></tr>`).join('');
     const periodo = desde ?`del ${fechaCorta(desde)} al ${fechaCorta(det.hoy)}` : `hasta el ${fechaCorta(det.hoy)}, toda la historia registrada`;
     // Lo que NO está vencido y SÍ tiene factura. No es `saldo − vencido`: eso mete en «por vencer»
@@ -252,6 +252,7 @@ tr.apl td{padding:.6mm 1.5mm .6mm 5mm;border-bottom:1px dotted var(--line);font-
 .pago{display:flex;gap:5mm;align-items:center;margin-top:5mm;padding:3mm 4mm;border:1.5px solid var(--accent);border-radius:2mm;font-size:9pt;line-height:1.45;page-break-inside:avoid}
 .pago .qr svg{display:block;width:30mm;height:30mm}
 .pago .s{font-size:7.5pt;color:var(--muted);margin-top:1mm}
+.fl{display:inline-block;width:2mm;height:1.6mm;margin-right:1mm;border-left:.7pt solid var(--ink-2);border-bottom:.7pt solid var(--ink-2);vertical-align:.4mm;font-size:0;color:transparent;overflow:hidden}
 .ref{margin-top:5mm;padding:3mm 4mm;border:1.5px solid var(--accent);border-radius:2mm;font-size:9pt;line-height:1.45;page-break-inside:avoid}
 .ref .mono{font-size:12pt;font-weight:700;letter-spacing:.5pt}
 </style></head><body>
@@ -307,12 +308,6 @@ ${abiertas.length ? `<table>
        página, y en papel un «Total» antes de que terminen las facturas se lee como el total. -->
   <tr class="total"><td colspan="4">Total</td><td class="r mono">${money(totImporte)}</td><td class="r mono">${money(totImporte - totSaldo)}</td><td class="r mono">${money(det.saldo)}</td><td></td></tr></tbody>
 </table>` : `<div class="vacio">Sin facturas pendientes a la fecha de corte.</div>`}
-<h2>Facturas pagadas · ${esc(periodo)}</h2>
-${pagadas.length ? `<table>
-  <thead><tr><th>Documento</th><th>Folio</th><th>Fecha</th><th>Pagada el</th><th class="r">Importe</th></tr></thead>
-  <tbody>${filasPagadas}
-  <tr class="total"><td colspan="4">Pagado en el periodo · ${pagadas.length} factura${pagadas.length === 1 ? '' : 's'}</td><td class="r mono">${money(totPagado)}</td></tr></tbody>
-</table>` : `<div class="vacio">Sin facturas pagadas en este periodo.</div>`}
 ${refPago ? `<div class="ref"><b>Referencia de pago:</b> <span class="mono">${esc(refPago)}</span><br>
   Al pagar por transferencia o depósito, escríbala en la referencia o el concepto: su pago se aplica a su cuenta sin que nos envíe nada.</div>` : ''}
 ${qrDeposito ? `<div class="pago">
@@ -321,10 +316,16 @@ ${qrDeposito ? `<div class="pago">
     Sin usuario ni contraseña: le avisamos a Crédito y Cobranza para aplicarlo a su cuenta.
     <div class="s">El código es personal de su cuenta. No lo comparta.</div></div>
 </div>` : ''}
+<h2>Facturas pagadas · ${esc(periodo)}</h2>
+${pagadas.length ? `<table>
+  <thead><tr><th>Documento</th><th>Folio</th><th>Fecha</th><th>Pagada el</th><th class="r">Importe</th></tr></thead>
+  <tbody>${filasPagadas}
+  <tr class="total"><td colspan="4">Pagado en el periodo · ${pagadas.length} factura${pagadas.length === 1 ? '' : 's'}</td><td class="r mono">${money(totPagado)}</td></tr></tbody>
+</table>` : `<div class="vacio">Sin facturas pagadas en este periodo.</div>`}
 <div class="nota">Este estado de cuenta refleja los movimientos registrados al ${fechaLarga(det.hoy)}.
   Las facturas abiertas salen todas, sin importar su fecha; las pagadas, las del periodo; en las dos, de la más
   reciente a la más antigua.
-  Si ya realizó su pago, le pedimos enviarnos su comprobante para aplicarlo a su cuenta; si tiene
+  Si ya realizó su pago${refPago ? ' sin escribir su referencia' : ''}, le pedimos enviarnos su comprobante para aplicarlo a su cuenta; si tiene
   alguna aclaración, con gusto la atendemos${vendedor ? ` con su vendedor, ${esc(vendedor)},` : ''} o en nuestra área de Crédito y Cobranza.</div>
 </body></html>`;
   }
