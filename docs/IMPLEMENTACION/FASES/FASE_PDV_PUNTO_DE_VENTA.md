@@ -774,6 +774,31 @@ otras 6 no aceptan conexión desde la laptop, sólo desde `md`):
 - ⛔ El arreglo del 504 se dio por empujado el 2026-12-14 (`b393ded86`) y **no estaba en `main`**: el commit existía sólo
   en esta máquina. Entra junto con el de billetes y monedas.
 
+### 0.1g El programa local de la caja: impresora y gaveta (`[PDV.AGT]`, D1–D5 firmadas por Edgar, 2026-12-17)
+
+**Por qué:** el navegador no alcanza a la impresora de tickets en las dos formas que hay. La Star BSC10 de red (una, en
+oficina) no se le puede hablar desde una página, y las BSC10 por USB (las demás cajas) no aparecen como puerto COM
+(medido el 2026-11-03: USB002, el navegador no la ve). Es la «V2 de D-I3» que el plan ya preveía.
+
+**Qué es:** un programa chico en la PC de cada caja (`ops/cajas/agente/agente-caja.js`, Node sin dependencias). Escucha
+sólo en `127.0.0.1:17411`, así que funciona sin red hacia el servidor (DI). No decide nada: recibe bytes y los manda a la
+impresora, y devuelve el byte de estado (DLE EOT 1) que la caja ya sabe leer.
+
+| D | Decisión firmada |
+|---|---|
+| D1 | Programa propio en Node, no QZ Tray. Después le toca la terminal de pago (TPV.2) |
+| D2 | Sólo lo usa la Suite: origen de la lista, `Host` de la propia PC y una llave que se da a la primera caja que se empareja |
+| D3 | La caja arma el ticket en ESC/POS con el mismo texto de hoy (`cuerpoTicketVenta`); sin programa, imprime por el navegador como antes |
+| D4 | En USB (R2) primero se mide si Windows deja leer el sensor; si no, se abre sin sensor y se declara |
+| D5 | Instalador con arranque solo, lo instala Sistemas caja por caja con el censo; la dirección de las impresoras de red se reserva en el router |
+
+**Lo medido en la Star BSC10 LAN** (firmware 1.4, ESC/POS, 72 mm, una sola sesión en el 9100): `GS V 66 n` («avanza y
+corta») hace que el ticket no salga; `GS V 1` corta bien; con 4 renglones de avance el corte queda pegado al texto (se
+usan 6); `ESC p` abre la gaveta y el sensor cambia de `0x16` (cerrada) a `0x12` (abierta) en menos de medio segundo.
+
+**Rebanadas:** R1 esta PC con la Star de red · R2 una caja con BSC10 por USB, y se mide el sensor · R3 instalador, arranque
+solo, «Preparar caja» dice qué impresora tiene (cierra PDV.UI.7) y el censo lo cuenta.
+
 ---
 
 ## 1. En una pantalla
@@ -1258,6 +1283,7 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-16 | `[PDV.AUT]` **AUT.4 R1 en prod y mirado** (§0.1f): en Yurécuaro, práctica, uno que espera su clave salió con «clave pendiente» y sin freno, y uno ligado con su clave; el libro guardó el alta de cada uno y la clave en `null` para el primero. Hallazgo anterior: justo después de cobrar, F5 no hace nada ni avisa | Claude (pedido de Edgar) |
 | 2026-12-16 | `[PDV.AUT]` **AUT.4 R2** (§0.1f): la lista de clientes de la caja deja de mandar los campos de Kepler, la revisión de la clave pasa a R4 y Comercial recibe la lista de las tres altas sin ficha en el Kepler de La Piedad Abastos. Ningún cliente tiene su clave a nombre de otra persona | Claude (pedido de Edgar) |
 | 2026-12-16 | `[PDV.AUT]` **AUT.1 R2** (§0.1f): cada renglón del ticket dice en el libro de qué copia salió su precio (la del equipo con su hora, o la central en vivo); antes la copia del equipo no se distinguía de un precio en vivo. **Mirado en prod** (`e9e3fcd67`, Yurécuaro, práctica): el renglón guardó la copia con la hora en que se armó | Claude (pedido de Edgar) |
+| 2026-12-17 | `[PDV.AGT]` **R1 en código** (§0.1g, D1–D5 firmadas): el programa local de la caja (12 pruebas contra una impresora de red falsa, en el CI) y, en la caja, el ticket en ESC/POS y la gaveta por el programa con la misma calibración. Probado desde esta PC contra la Star de red: un ticket con acentos salió completo y cortado, y el pulso abrió la gaveta con el sensor cambiando. Falta verlo desde la caja de la Suite en prod | Claude (pedido de Edgar) |
 | 2026-12-17 | `[PDV.CLI]` **Dos hallazgos de la capacitación**: (1) al contar el fondo, el retiro o el corte no se podía volver a corregir una denominación, sólo empezar de nuevo con Esc; ahora ↑ ↓ o un clic en la fila vuelve a ella con su número puesto, Enter salta a la siguiente que falta contar y el paso de confirmar no deja pasar una sin contar. (2) Con peso o piezas sólo se podía poner el código; ahora `1.58*palomita` busca «palomita» y el producto elegido entra con 1.58. **Mirado en prod** (`884da0588`, Yurécuaro, práctica): `2*palomita` encontró las palomitas y la elegida entró con 2 piezas; `1.5*palomita 450` se rechazó por ser de pieza; en un retiro, ↑ volvió a $500 con su 2 puesto, se corrigió a 3 y Enter siguió en $200, y un clic en $1,000 volvió a ella con su 1 | Claude (hallazgos de la capacitación) |
 | 2026-12-16 | `[PDV.CLI]` **El aviso de un escaneo se quita cuando el siguiente producto entra** (pedido de Edgar): «No encontrado» se quedaba en pantalla junto al producto que sí entró. Ahora los trece avisos del escaneo se marcan como tales y el siguiente producto que entra los quita; los demás (la gaveta, la impresión) se quedan. **Mirado en prod** (`6b1a752b4`, Yurécuaro, práctica): «No encontrado» de un código que no existe se quitó al entrar el siguiente producto | Claude (pedido de Edgar) |
 | 2026-12-16 | `[PDV.CLI]` **F5 justo después de cobrar** (pedido de Edgar): empieza el siguiente ticket y abre la búsqueda del cliente, como al escanear su primer producto. El botón «Cliente» hacía lo mismo y decía «El cliente se elige antes de cobrar». El aviso del ticket cobrado y la barra de teclas lo dicen. **Mirado en prod** (`4d7300386`, Yurécuaro, práctica): F5 tras cobrar P-000001 abrió el ticket siguiente vacío con la búsqueda; P-000002 se guardó en el libro con GASOLINERAS DEL LERMA, clave 10859 | Claude (pedido de Edgar) |

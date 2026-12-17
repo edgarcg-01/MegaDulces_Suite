@@ -1,0 +1,5 @@
+{
+  "puerto": 17411,
+  "origenes": ["https://megadulcessuite.com"],
+  "impresora": { "tipo": "red", "host": "192.168.0.240", "puerto": 9100 }
+}

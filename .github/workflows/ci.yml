@@ -983,6 +983,12 @@ jobs:
           # análisis parcial, declarado como tal. El modo completo sigue en el `pre-push`.
           node scripts/check-migration-collisions.js --solo-git
 
+      # `[PDV.AGT]` El programa local de la caja (impresora y gaveta): sus pruebas contra una impresora de red falsa.
+      # Corren aquí porque no es un proyecto de Nx; sin este paso nadie las correría.
+      - name: Programa local de la caja — pruebas
+        if: ${{ !cancelled() }}
+        run: node --test ops/cajas/agente/agente-caja.test.js
+
       - name: Compuertas del pre-push — frontend y arranque
         if: ${{ !cancelled() }}
         run: |

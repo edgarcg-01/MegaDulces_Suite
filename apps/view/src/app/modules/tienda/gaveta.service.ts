@@ -1,6 +1,7 @@
-import { Injectable, OnDestroy, signal } from '@angular/core';
+import { Injectable, OnDestroy, inject, signal } from '@angular/core';
 import type { MotivoGaveta } from '@megadulces/contracts/pos/protocolo-caja';
 import { ESC_POS_ESTADO, EstadoGaveta, OrdenGaveta, aperturaDeGaveta, calibrarGaveta, escPosAbrirGaveta, leerEstadoGaveta } from './caja-motor';
+import { AgenteCajaService } from './agente-caja.service';
 
 /**
  * [PDV.34] La gaveta de la caja, conectada a la impresora de tickets (el cajón va al puerto RJ11 de
@@ -10,6 +11,10 @@ import { ESC_POS_ESTADO, EstadoGaveta, OrdenGaveta, aperturaDeGaveta, calibrarGa
  * ⚠️ Sirve sólo si la impresora aparece como puerto COM (serial, USB-serial o «puerto COM virtual» de
  * su driver). Una impresora USB con driver de impresora de Windows no la ve el navegador: ahí hace
  * falta un agente local (D-I3, según el censo PDV.6). La caja lo declara («sin conectar»), no lo finge.
+ *
+ * `[PDV.AGT]` R1: ese agente ya existe (`ops/cajas/agente/`). Si la PC lo tiene, «Conectar gaveta» se empareja con él y
+ * la gaveta va por el programa (impresora de red hoy; USB en R2): mismos bytes, misma calibración, mismo estado. Sólo
+ * cambia el transporte. Sin programa, todo sigue por Web Serial como antes.
  *
  * Cómo se calibra: al conectar se lee el nivel, se abre la gaveta y se vuelve a leer; si cambió, el de
  * antes era «cerrada» ({@link calibrarGaveta}). Así no hay que saber si el cajón es «normalmente
@@ -32,13 +37,14 @@ interface SerialNavegador {
   requestPort(): Promise<PuertoSerial>;
   getPorts(): Promise<PuertoSerial[]>;
 }
-interface Config { nivelCerrada: boolean; baud: number; pin: 0 | 1 }
+interface Config { nivelCerrada: boolean; baud: number; pin: 0 | 1; transporte?: 'serial' | 'agente' }
 
 @Injectable({ providedIn: 'root' })
 export class GavetaService implements OnDestroy {
   private readonly serial = (globalThis.navigator as unknown as { serial?: SerialNavegador } | undefined)?.serial ?? null;
-  /** El navegador no trae Web Serial (Firefox, Safari, o sin HTTPS): no hay forma de manejar la gaveta desde acá. */
-  readonly soportado = !!this.serial;
+  private readonly agente = inject(AgenteCajaService);
+  /** Sin Web Serial (Firefox, Safari, o sin HTTPS) y sin el programa de la caja, no hay forma de manejar la gaveta desde acá. */
+  get soportado(): boolean { return !!this.serial || this.agente.estado() === 'listo'; }
   readonly estado = signal<EstadoGaveta>('desconectada');
   /** Desde cuándo está abierta (ms), para avisar si se queda abierta. */
   readonly abiertaDesde = signal<number | null>(null);
@@ -54,13 +60,23 @@ export class GavetaService implements OnDestroy {
   private escritor: WritableStreamDefaultWriter<Uint8Array> | null = null;
   private lector: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  /** Por dónde va la gaveta ahora: el puerto COM del navegador o el programa de la caja. `null` = sin conectar. */
+  private modo: 'serial' | 'agente' | null = null;
+  private consultando = false;
+  private ultimoAt = 0;
   private ultimaRespuesta = 0;
   private ultimoByte: number | null = null;
   private config: Config | null = this.leerConfig();
 
   /** Al entrar a la caja: si esta computadora ya autorizó la impresora, se reconecta sola (sin clic). */
   async reconectar(): Promise<void> {
-    if (!this.serial || !this.config || this.puerto) return;
+    if (this.modo) return;
+    // El programa de la caja sólo se busca si esta PC ya se emparejó con él (si no, Chrome pediría permiso en cada caja).
+    if (this.agente.emparejada() && (await this.agente.detectar()) === 'listo' && this.config?.transporte === 'agente') {
+      this.iniciarAgente();
+      return;
+    }
+    if (!this.serial || !this.config || this.config.transporte === 'agente' || this.puerto) return;
     const [p] = await this.serial.getPorts().catch(() => [] as PuertoSerial[]);
     if (p) await this.abrirPuerto(p, this.config.baud).catch(() => this.cerrarPuerto());
   }
@@ -70,6 +86,7 @@ export class GavetaService implements OnDestroy {
    * calibra con la gaveta cerrada. Devuelve el porqué si no se pudo.
    */
   async conectar(baud = 9600): Promise<string | null> {
+    if ((await this.agente.detectar()) === 'listo') return this.conectarAgente();
     if (!this.serial) return 'Este navegador no puede manejar la gaveta: usa Chrome o Edge.';
     let p: PuertoSerial;
     try { p = await this.serial.requestPort(); } catch { return 'No se eligió la impresora. Si no aparece en la lista, va por USB y esta caja necesita el agente de gaveta.'; }
@@ -102,9 +119,60 @@ export class GavetaService implements OnDestroy {
    * orden vigente: si el sensor ve la apertura dentro de la ventana, va al libro con ese motivo y no como `sin_orden`.
    */
   async abrir(motivo: OrdenGaveta['motivo']): Promise<void> {
-    if (!this.escritor || !this.config) return;
+    if (!this.modo || !this.config) return;
     this.orden = { motivo, at: Date.now() };
-    await this.escritor.write(escPosAbrirGaveta(this.config.pin)).catch(() => this.cerrarPuerto());
+    await this.escribir(escPosAbrirGaveta(this.config.pin));
+  }
+
+  /**
+   * `[PDV.AGT]` Conectar por el programa de la caja: la misma calibración por ciclo que por puerto COM. Devuelve el porqué
+   * si no se pudo.
+   */
+  private async conectarAgente(): Promise<string | null> {
+    await this.cerrarPuerto();
+    this.config = null;
+    this.iniciarAgente();
+    const antes = await this.esperarByte(SIN_RESPUESTA_MS);
+    if (antes === null) {
+      await this.cerrarPuerto();
+      return 'La impresora no contesta por el programa de la caja. Revisa que esté prendida y con su cable de red.';
+    }
+    this.orden = { motivo: 'calibracion', at: Date.now() };
+    await this.escribir(escPosAbrirGaveta(0));
+    const c = calibrarGaveta(antes, await this.esperarByte(CICLO_MS, (b) => ((b ^ antes) & 0x04) !== 0));
+    if (c === 'sin_cambio') {
+      await this.cerrarPuerto();
+      return 'La gaveta no cambió al mandarle abrir. Si estaba abierta, ciérrala y vuelve a conectar; si sí se abrió, este cajón no avisa si está cerrado.';
+    }
+    this.config = { nivelCerrada: c.nivelCerrada, baud: 0, pin: 0, transporte: 'agente' };
+    this.guardarConfig();
+    this.ultimaRespuesta = Date.now();
+    this.fijar('abierta');
+    return null;
+  }
+
+  private iniciarAgente(): void {
+    this.modo = 'agente';
+    this.ultimaRespuesta = Date.now();
+    this.ultimoAt = 0;
+    this.estado.set('sin_sensor');
+    this.timer = setInterval(() => void this.consultarAgente(), CADA_MS);
+  }
+
+  private async consultarAgente(): Promise<void> {
+    if (this.consultando) return;
+    this.consultando = true;
+    const s = await this.agente.leerEstado();
+    this.consultando = false;
+    if (this.modo !== 'agente') return;
+    if (s?.byte != null && s.byteAt && s.byteAt !== this.ultimoAt) { this.ultimoAt = s.byteAt; this.recibirByte(s.byte); }
+    if (Date.now() - this.ultimaRespuesta > SIN_RESPUESTA_MS) this.fijar('sin_sensor');
+  }
+
+  /** Manda bytes por donde vaya la gaveta. Por el programa, cada envío lleva su id: un reintento no abre dos veces. */
+  private async escribir(b: Uint8Array): Promise<void> {
+    if (this.modo === 'agente') { await this.agente.enviar(crypto.randomUUID(), b); return; }
+    await this.escritor?.write(b).catch(() => this.cerrarPuerto());
   }
 
   ngOnDestroy(): void { void this.cerrarPuerto(); }
@@ -112,6 +180,7 @@ export class GavetaService implements OnDestroy {
   private async abrirPuerto(p: PuertoSerial, baud: number): Promise<void> {
     await p.open({ baudRate: baud });
     this.puerto = p;
+    this.modo = 'serial';
     this.escritor = p.writable?.getWriter() ?? null;
     this.lector = p.readable?.getReader() ?? null;
     this.ultimaRespuesta = Date.now();
@@ -127,6 +196,7 @@ export class GavetaService implements OnDestroy {
     try { this.lector?.releaseLock(); this.escritor?.releaseLock(); } catch { /* idem */ }
     try { await this.puerto?.close(); } catch { /* idem */ }
     this.puerto = this.lector = this.escritor = null;
+    this.modo = null;
     this.estado.set('desconectada');
     this.abiertaDesde.set(null);
   }
@@ -142,12 +212,15 @@ export class GavetaService implements OnDestroy {
       let r: ReadableStreamReadResult<Uint8Array>;
       try { r = await this.lector.read(); } catch { await this.cerrarPuerto(); return; }
       if (r.done) { await this.cerrarPuerto(); return; }
-      for (const b of r.value ?? []) {
-        this.ultimoByte = b;
-        const e = this.config ? leerEstadoGaveta(b, this.config.nivelCerrada) : null;
-        if (e) { this.ultimaRespuesta = Date.now(); this.fijar(e); }
-      }
+      for (const b of r.value ?? []) this.recibirByte(b);
     }
+  }
+
+  /** Una respuesta a DLE EOT 1, venga del puerto COM o del programa de la caja. */
+  private recibirByte(b: number): void {
+    this.ultimoByte = b;
+    const e = this.config ? leerEstadoGaveta(b, this.config.nivelCerrada) : null;
+    if (e) { this.ultimaRespuesta = Date.now(); this.fijar(e); }
   }
 
   /** Espera una respuesta válida de DLE EOT 1 (y que cumpla `y`, si se da). */

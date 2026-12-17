@@ -1,0 +1,99 @@
+import { Injectable, signal } from '@angular/core';
+
+/**
+ * `[PDV.AGT]` R1 — La caja habla con el programa local de su PC (`ops/cajas/agente/agente-caja.js`), que lleva a la
+ * impresora el ticket y el pulso de la gaveta y le pregunta si la gaveta está abierta. Escucha sólo en 127.0.0.1, así que
+ * funciona sin red hacia el servidor.
+ *
+ * La primera vez se empareja: el programa le da una llave a la primera caja que se presenta desde la Suite, y la caja la
+ * guarda en esta computadora. Sin esa llave no da el estado ni manda nada (D2). Si se pierde, Sistemas borra el archivo
+ * de la llave en la PC y la caja se vuelve a emparejar sola.
+ *
+ * Sin programa, nada cambia: la caja imprime por el navegador y la gaveta va por puerto COM, como antes.
+ */
+export const AGENTE_URL = 'http://127.0.0.1:17411';
+const LLAVE = 'md-caja-agente-llave';
+const ESPERA_MS = 800;
+
+/** Cómo está el programa para esta caja. `sin_llave`: está, pero lo emparejó otra caja o se perdió la llave. */
+export type EstadoAgente = 'sin_revisar' | 'sin_programa' | 'sin_llave' | 'listo';
+
+export interface EstadoImpresoraAgente {
+  impresora: string;
+  conectada: boolean;
+  responde: boolean;
+  /** La última respuesta a DLE EOT 1 (con el nivel del sensor de la gaveta en el bit 2), o `null` si no contesta. */
+  byte: number | null;
+  byteAt: number | null;
+}
+
+@Injectable({ providedIn: 'root' })
+export class AgenteCajaService {
+  readonly estado = signal<EstadoAgente>('sin_revisar');
+  /** Qué impresora maneja el programa («red 192.168.0.240:9100»), para decirlo en pantalla. */
+  readonly impresora = signal<string | null>(null);
+
+  private llave(): string | null { try { return localStorage.getItem(LLAVE); } catch { return null; } }
+
+  /**
+   * Si esta computadora ya se emparejó con el programa. Sólo entonces se le busca al entrar: buscarlo en cada caja haría
+   * que Chrome pidiera permiso de red local también donde no hay programa. La primera vez se empareja con «Conectar gaveta».
+   */
+  emparejada(): boolean { return !!this.llave(); }
+
+  private async pedir(ruta: string, init: RequestInit = {}, ms = ESPERA_MS): Promise<Response | null> {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), ms);
+    const llave = this.llave();
+    try {
+      return await fetch(AGENTE_URL + ruta, {
+        ...init,
+        signal: ctl.signal,
+        cache: 'no-store',
+        headers: { ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...(llave ? { 'X-Caja-Llave': llave } : {}) },
+      });
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(t);
+    }
+  }
+
+  /** Busca el programa y, si todavía nadie lo emparejó, se empareja. Devuelve el estado al que llegó. */
+  async detectar(): Promise<EstadoAgente> {
+    const r = await this.pedir('/v1/hola');
+    if (!r?.ok) { this.estado.set('sin_programa'); return 'sin_programa'; }
+    const h = (await r.json().catch(() => null)) as { emparejado?: boolean; impresora?: string } | null;
+    this.impresora.set(h?.impresora ?? null);
+    if (!this.llave() && !h?.emparejado) {
+      const e = await this.pedir('/v1/emparejar', { method: 'POST' });
+      const j = e?.ok ? ((await e.json().catch(() => null)) as { llave?: string } | null) : null;
+      if (j?.llave) { try { localStorage.setItem(LLAVE, j.llave); } catch { /* sin almacenamiento no hay llave */ } }
+    }
+    const s = await this.leerEstado();
+    const fin: EstadoAgente = s ? 'listo' : this.llave() ? 'sin_programa' : 'sin_llave';
+    this.estado.set(fin);
+    return fin;
+  }
+
+  /** El estado de la impresora según el programa, o `null` si el programa no contesta o no reconoce la llave. */
+  async leerEstado(): Promise<EstadoImpresoraAgente | null> {
+    const r = await this.pedir('/v1/estado');
+    if (!r?.ok) return null;
+    return (await r.json().catch(() => null)) as EstadoImpresoraAgente | null;
+  }
+
+  /**
+   * Manda bytes a la impresora. `id` hace que un reintento no imprima dos veces. Devuelve `null` si la impresora los
+   * recibió, o el porqué en palabras. «Recibido» no es «impreso»: eso sólo lo ve quien está en la caja.
+   */
+  async enviar(id: string, bytes: Uint8Array): Promise<string | null> {
+    let bin = '';
+    for (const b of bytes) bin += String.fromCharCode(b);
+    const r = await this.pedir('/v1/enviar', { method: 'POST', body: JSON.stringify({ id, datos: btoa(bin) }) }, 5000);
+    if (!r) return 'El programa de la caja no contestó. Revisa que esté abierto en esta computadora.';
+    if (r.status === 401) return 'El programa de la caja no reconoce esta caja. Avisa a Sistemas.';
+    if (r.status === 503) return 'La impresora no contestó. Revisa que esté prendida y con su cable de red.';
+    return r.ok ? null : 'El programa de la caja rechazó la impresión. Avisa a Sistemas.';
+  }
+}

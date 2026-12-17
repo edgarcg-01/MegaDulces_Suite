@@ -28,7 +28,9 @@ import { ClientesCajaService, buscarClientes, clienteDelTicket, identidadDeClien
 import { errorReferencia, formaPorTecla, normalizarReferencia, type EtiquetaForma, type FormaDePago } from '../caja-libro/formas-de-pago';
 import { pagoDesdeTerminal, TERMINAL_DE_PAGO, type DatosTerminal } from '../caja-libro/terminal-de-pago';
 import { ticketDeCaja } from '../caja-libro/ticket-de-caja';
-import { imprimirTicketVenta } from '../../comercial/ticket-venta';
+import { cuerpoTicketVenta, imprimirTicketVenta } from '../../comercial/ticket-venta';
+import { AgenteCajaService } from '../agente-caja.service';
+import { ticketEscPos } from '../escpos-ticket';
 import {
   EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
   leerImporte, moverConteo, pesos, siguienteSinContar, avisoTrasEntrar, precioDeOrigen, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
@@ -133,7 +135,7 @@ function horaDelActo(iso: string): string {
               <button type="button" role="menuitem" class="cj-menu-op" (click)="menu.set(false); abrirCliente()">Abrir la pantalla del cliente</button>
               @if (!cajon.soportado) { <div class="cj-menu-info">Gaveta: este navegador no la maneja (usa Chrome o Edge)</div> }
               @else if (cajon.estado() === 'desconectada') {
-                <button type="button" role="menuitem" class="cj-menu-op" (click)="menu.set(false); conectarGaveta()">Conectar gaveta<span class="cj-menu-nota">Se abre una vez para calibrarla. Sólo si la impresora aparece como puerto COM</span></button>
+                <button type="button" role="menuitem" class="cj-menu-op" (click)="menu.set(false); conectarGaveta()">Conectar gaveta<span class="cj-menu-nota">Se abre una vez para calibrarla. Por el programa de la caja o por puerto COM</span></button>
               } @else { <div class="cj-menu-info">Gaveta conectada</div> }
             </div>
           }
@@ -440,6 +442,8 @@ export class TiendaCajaComponent implements OnDestroy {
   // [PDV.AUT] AUT.2 (DI, DT1): el turno, el retiro y el corte son de la caja y de su libro. Ya no lee los turnos de Kepler
   // ni guarda arqueos en ellos: el arqueo de un turno de Kepler se captura en Arqueo de Tienda.
   readonly cajon = inject(GavetaService);
+  /** `[PDV.AGT]` El programa local de la caja: si esta PC lo tiene, el ticket sale por él (sin diálogo de impresión). */
+  private readonly agente = inject(AgenteCajaService);
   readonly denomsMx = DENOMINACIONES_MXN;
   private readonly yo = (inject(AuthService).user()?.username || '').trim().toUpperCase();
   // ── Turno de la caja: fondo, gaveta ciega, retiros y corte. Con el libro activo, se reconstruye de él al abrir ──
@@ -1077,11 +1081,19 @@ export class TiendaCajaComponent implements OnDestroy {
   imprimirTicket(): void {
     if (this.estado() !== 'cobrado') return;
     const s = this.suc();
-    const ok = imprimirTicketVenta(ticketDeCaja({
+    const ticket = ticketDeCaja({
       folio: this.folio(), fecha: todayMx(), sucursal: s || null, sucursalNombre: s ? warehouseName(s) : null, cajero: this.yo || null,
       cliente: this.cliente() ? clienteDelTicket(this.cliente()!) : null, lineas: this.lineas(),
       pagos: this.pagos().map((p) => ({ forma: p.forma, recibido: p.recibido, referencia: p.referencia, cambio: p.cambio })),
-    }));
+    });
+    // `[PDV.AGT]` R1: con el programa de la caja, el mismo texto va directo a la impresora y corta. Si falla NO se manda
+    // por el navegador: la impresora por omisión de Windows podría ser otra, y el ticket saldría dos veces o donde no es.
+    if (this.agente.estado() === 'listo') {
+      void this.agente.enviar(crypto.randomUUID(), ticketEscPos(cuerpoTicketVenta(ticket))).then((err) =>
+        err ? this.avisar('error', err + ' Luego vuelve a dar F9.') : this.avisar('ok', 'Ticket enviado a la impresora.'));
+      return;
+    }
+    const ok = imprimirTicketVenta(ticket);
     if (!ok) this.avisar('error', 'No se pudo preparar la impresión. Vuelve a dar F9.');
   }
 
