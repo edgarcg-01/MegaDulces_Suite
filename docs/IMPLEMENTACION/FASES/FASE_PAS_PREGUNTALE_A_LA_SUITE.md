@@ -11,7 +11,7 @@ MÉTRICA:  preguntas reales que el agente de la Suite responde igual de bien que
 CAPA TOPE: C4
 ÁREA:      Plataforma
 DUEÑO:     Edgar (desarrollo: Claude)
-ESTADO:    🔴 ficha con D1, D2, D4 y D6 firmadas; D3 y D5 pendientes. R0 ✅ · R1 🚀 en prod (sólo pruebas desde md) · R2 🧪 API y pantalla en `main`, sin validación visual
+ESTADO:    🔴 ficha con D1, D2, D4 y D6 firmadas; D3 y D5 pendientes. R0 ✅ · R1 🚀 en prod (sólo pruebas desde md) · R2 🧪 API y pantalla en `main`, sin validación visual · R3 ✅ memoria montada en el pod, se refresca a mano
 ```
 
 ---
@@ -98,7 +98,7 @@ Auditoría con ojos nuevos (`auditoria-diseno`, 2026-12-17): 12 hallazgos, la pa
 ### C4 · Proceso
 | # | Item | Estado | Prueba |
 |---|---|---|---|
-| PAS.4.1 | Memoria: copia de la memoria de Claude a un volumen privado en `md` (nunca al repo), y un comando para refrescarla | ⬜ | Una pregunta que sólo se responde con una nota de la memoria |
+| PAS.4.1 | Memoria: copia de la memoria de Claude a un volumen privado en `md` (nunca al repo), y un comando para refrescarla | ✅ | Una pregunta que sólo se responde con una nota de la memoria. **Medido el 2026-12-17:** «¿En qué máquina corre Caja General?» leyó `/memoria/MEMORY.md` y la nota de Caja General, y lo cruzó con prod; ninguna credencial en la salida. El comando es `bash ops/agente/refrescar-memoria.sh` (con `--ensayo` no copia), desde la laptop de Edgar |
 | PAS.4.2 | Tope de gasto mensual (D3): al llegar a él, el agente se apaga solo y la pantalla lo dice | ⬜ | Tope de prueba de 1 USD: la pregunta siguiente se niega |
 | PAS.4.3 | Bitácora: quién preguntó, qué, cuánto costó y qué consultas corrió | ⬜ | Una pregunta deja su renglón con el costo que reporta la API |
 | PAS.4.4 | Interruptor general (apagar sin desplegar) | ⬜ | Apagado, la pantalla lo dice y el endpoint no llama a la API |
@@ -149,6 +149,7 @@ Auditoría con ojos nuevos (`auditoria-diseno`, 2026-12-17): 12 hallazgos, la pa
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-17 | R3: la memoria (743 notas) se copió a `md:/home/superoot/agente-memoria` (carpeta 700) y el pod la monta de sólo lectura en `/memoria`. El guion de copia tacha las credenciales antes de que salgan de la laptop y frena si queda alguna: el barrido encontró direcciones de base con contraseña y una contraseña suelta en notas viejas. Primera pregunta con memoria: 54 s y $0.56. La memoria no se actualiza sola: se refresca corriendo el guion | Claude |
 | 2026-12-17 | R2: la API (`55a86bf0f`) y la pantalla. Hallazgo de permisos: el god-mode abría el agente a todo admin y superadmin; se cerró con `@SinGodMode()` y su espejo en la pantalla. Hallazgo de seguridad en Maat: inyección de atributo por comillas sin escapar, cerrada al compartir el convertidor. La auditoría de diseño con ojos nuevos frenó la primera versión (12 hallazgos); se rehízo. Sin validación visual: se mira cuando llegue a prod | Claude |
 | 2026-12-17 | R1 en prod: el pod `agente` responde desde `md` con el commit `0ec5f644f`. Tres preguntas medidas: de 15 a 23 s y de $0.11 a $0.30 cada una. Dos defectos encontrados en vivo y arreglados: la herramienta diferida (PAS.1.2) y el error entregado como respuesta (PAS.2.4). Falta R2: el endpoint de la API y la pantalla | Claude |
 | 2026-12-17 | D6 autorizada; rol `suite_agente` creado y verificado como él mismo (PAS.0.1). No se usó `ops/prod/dev-ro-crear.sh` porque aplica con `docker exec` y en `md` ya no hay docker: ese guion está roto para cualquier alta nueva de `dev_ro` | Claude |

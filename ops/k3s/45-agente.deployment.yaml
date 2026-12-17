@@ -122,6 +122,9 @@ spec:
             - { name: repo, mountPath: /repo, readOnly: true }
             - { name: home, mountPath: /home/agente }
             - { name: tmp, mountPath: /tmp }
+            # `[PAS.4.1]` La memoria de Claude (D4), de sólo lectura. La llena `ops/agente/refrescar-memoria.sh`,
+            # ya tachada de credenciales; el pod la lee en vivo, sin reiniciarse.
+            - { name: memoria, mountPath: /memoria, readOnly: true }
           # Sólo dice que el proceso responde: /salud no toca la base ni el modelo (una sonda que
           # midiera la ENTREGA mataría al proceso a media pregunta — README de ops/k3s, la cuarta trampa).
           readinessProbe:
@@ -142,6 +145,10 @@ spec:
         - { name: repo, emptyDir: {} }
         - { name: home, emptyDir: {} }
         - { name: tmp, emptyDir: {} }
+        # Carpeta de `superoot` (uid 1000, el mismo del pod), 700: fuera del repo, que es público. `DirectoryOrCreate`
+        # para que el pod arranque aunque todavía no se haya copiado nada (el agente lo nota: no hay MEMORY.md).
+        - name: memoria
+          hostPath: { path: /home/superoot/agente-memoria, type: DirectoryOrCreate }
 ---
 apiVersion: v1
 kind: Service
