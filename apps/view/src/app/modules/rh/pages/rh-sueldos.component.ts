@@ -55,7 +55,7 @@ const VACIO: Campos = { weeklyPayMinor: '', baseMinor: '', pantryMinor: '', punc
       <header class="surf-page-head">
         <div>
           <h1>Sueldo pactado</h1>
-          <p class="su-sub">Lo que cada persona recibe a la semana, entre banco y efectivo, neto de impuestos.</p>
+          <p class="su-sub">Lo pactado a la semana, antes de impuestos y deducciones de nómina.</p>
         </div>
         <button pButton type="button" id="su-dar" (click)="abrirAlta()">Dar sueldo</button>
       </header>
@@ -74,7 +74,7 @@ const VACIO: Campos = { weeklyPayMinor: '', baseMinor: '', pantryMinor: '', punc
                     <tr>
                       <th pSortableColumn="accessName" scope="col">Nombre en el Access <p-sort-icon field="accessName" /></th>
                       <th pSortableColumn="accessCode" scope="col">Número <p-sort-icon field="accessCode" /></th>
-                      <th pSortableColumn="semanal" scope="col" class="comm-num">Recibe a la semana, neto de impuestos <p-sort-icon field="semanal" /></th>
+                      <th pSortableColumn="semanal" scope="col" class="comm-num">Pactado a la semana, antes de impuestos <p-sort-icon field="semanal" /></th>
                       <th scope="col"><span class="sr-only">Acción</span></th>
                     </tr>
                   </ng-template>
@@ -82,14 +82,14 @@ const VACIO: Campos = { weeklyPayMinor: '', baseMinor: '', pantryMinor: '', punc
                     <tr>
                       <td data-label="Nombre en el Access"><span class="su-nombre">{{ s.accessName || 'sin nombre' }}</span></td>
                       <td data-label="Número">{{ s.accessCode }}</td>
-                      <td data-label="Recibe a la semana, neto de impuestos" class="comm-num">{{ pesos(s.weeklyPayMinor) }}</td>
+                      <td data-label="Pactado a la semana, antes de impuestos" class="comm-num">{{ pesos(s.weeklyPayMinor) }}</td>
                       <td class="su-acc"><button pButton type="button" size="small" [text]="true" (click)="abrirLiga(s)">Ligar</button></td>
                     </tr>
                   </ng-template>
                   <ng-template #footer>
                     <tr>
                       <td colspan="2">Total que espera su persona</td>
-                      <td class="comm-num" data-label="Total a la semana, neto de impuestos">{{ pesos(totalSinPersona()) }}</td>
+                      <td class="comm-num" data-label="Total a la semana, antes de impuestos">{{ pesos(totalSinPersona()) }}</td>
                       <td></td>
                     </tr>
                   </ng-template>
@@ -114,7 +114,7 @@ const VACIO: Campos = { weeklyPayMinor: '', baseMinor: '', pantryMinor: '', punc
                   <ng-template #header>
                     <tr>
                       <th pSortableColumn="nombre" scope="col">Persona <p-sort-icon field="nombre" /></th>
-                      <th pSortableColumn="semanal" scope="col" class="comm-num">Recibe a la semana, neto de impuestos <p-sort-icon field="semanal" /></th>
+                      <th pSortableColumn="semanal" scope="col" class="comm-num">Pactado a la semana, antes de impuestos <p-sort-icon field="semanal" /></th>
                       <th pSortableColumn="validFrom" scope="col">Desde <p-sort-icon field="validFrom" /></th>
                       <th scope="col">Origen</th>
                     </tr>
@@ -122,7 +122,7 @@ const VACIO: Campos = { weeklyPayMinor: '', baseMinor: '', pantryMinor: '', punc
                   <ng-template #body let-v>
                     <tr class="su-fila" tabindex="0" (click)="abrirPersona(v)" (keydown.enter)="abrirPersona(v)">
                       <td data-label="Persona"><span class="su-nombre">{{ v.nombre }}</span></td>
-                      <td data-label="Recibe a la semana, neto de impuestos" class="comm-num">{{ pesos(v.weeklyPayMinor) }}</td>
+                      <td data-label="Pactado a la semana, antes de impuestos" class="comm-num">{{ pesos(v.weeklyPayMinor) }}</td>
                       <td data-label="Desde">{{ dia(v.validFrom) }}</td>
                       <td data-label="Origen">{{ v.source === 'access' ? 'Access' : 'Suite' }}</td>
                     </tr>
@@ -130,7 +130,7 @@ const VACIO: Campos = { weeklyPayMinor: '', baseMinor: '', pantryMinor: '', punc
                   <ng-template #footer>
                     <tr>
                       <td>Total de lo que se ve</td>
-                      <td class="comm-num" data-label="Total a la semana, neto de impuestos">{{ pesos(totalVisible()) }}</td>
+                      <td class="comm-num" data-label="Total a la semana, antes de impuestos">{{ pesos(totalVisible()) }}</td>
                       <td colspan="2"></td>
                     </tr>
                   </ng-template>
@@ -189,7 +189,7 @@ const VACIO: Campos = { weeklyPayMinor: '', baseMinor: '', pantryMinor: '', punc
               <label for="su-desde">Rige desde</label>
               <input pInputText id="su-desde" type="date" [ngModel]="desde()" (ngModelChange)="desde.set($event)" />
               @for (c of campos; track c.campo) {
-                <label [for]="'su-' + c.campo">{{ c.rotulo }}{{ c.campo === 'weeklyPayMinor' ? ' (neto de impuestos)' : '' }}</label>
+                <label [for]="'su-' + c.campo">{{ c.rotulo }}{{ c.campo === 'weeklyPayMinor' ? ' (antes de impuestos y deducciones)' : '' }}</label>
                 <input pInputText [id]="'su-' + c.campo" inputmode="decimal" autocomplete="off" placeholder="0.00"
                        [ngModel]="valores()[c.campo]" (ngModelChange)="poner(c.campo, $event)" />
               }

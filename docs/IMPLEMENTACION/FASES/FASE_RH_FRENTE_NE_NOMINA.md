@@ -69,7 +69,7 @@ ESTADO:    ⬜
 | D1 | Cómo entra a NomiPAQ | Primero un archivo que RH importa; escribir directo en su base, con interruptor, cuando 4 semanas cuadren | Edgar | ✅ **Firmada por Edgar el 2026-12-16**, tal como se recomendó |
 | D2 | Qué semana manda | Alinear el cierre de asistencia a sábado–viernes | RH + Contabilidad | ⬜ abierta |
 | D3 | Quién cierra la semana y firma la prenómina | RH, con el cierre de asistencia como firma | RH | ⬜ abierta |
-| D4 | Cuánto efectivo se entrega | Pactado − neto real del banco (cambia lo que recibe parte de la gente) | Dirección | ✅ **Firmada por Edgar el 2026-12-16**, tal como se recomendó |
+| D4 | Cuánto efectivo se entrega | Pactado − neto real del banco (cambia lo que recibe parte de la gente) | Dirección | ✅ **Vuelta a firmar por Edgar el 2026-12-17: efectivo = pactado − bruto de NomiPAQ, como hoy.** La firma del 16-dic («pactado − neto real») se revisó al medir que el banco del Access es el bruto fiscal: así la empresa habría devuelto en efectivo todas las deducciones, incluidas caja de ahorro, préstamos, Infonavit, Fonacot y pensión. Ver `[NE.4.5]` |
 | D5 | Quien no checa (rutas, promotoría, oficina) | RH captura sus incidencias en la Suite | RH | ⬜ abierta |
 | D6 | Quién resuelve la cola del puente | Una persona de RH/Nóminas, con la clave de gestionar | Edgar | ✅ **Firmada por Edgar el 2026-12-16: `tania_solorio`**. La clave se le reparte junto con la pantalla de la cola, no antes: sin pantalla, la clave no abre nada |
 

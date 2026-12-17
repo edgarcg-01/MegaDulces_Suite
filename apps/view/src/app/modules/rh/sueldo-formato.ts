@@ -50,7 +50,7 @@ export function lecturaDeSueldos(d: HrSueldosDto | null | undefined): string {
 
 /** Los cinco importes que pide el formulario, en el orden en que se muestran. */
 export const CAMPOS_DE_SUELDO: ReadonlyArray<{ campo: keyof HrImportesSueldoDto; rotulo: string }> = [
-  { campo: 'weeklyPayMinor', rotulo: 'Recibe a la semana' },
+  { campo: 'weeklyPayMinor', rotulo: 'Pactado a la semana' },
   { campo: 'baseMinor', rotulo: 'Sueldo base' },
   { campo: 'pantryMinor', rotulo: 'Despensa' },
   { campo: 'punctualityMinor', rotulo: 'Bono de puntualidad' },

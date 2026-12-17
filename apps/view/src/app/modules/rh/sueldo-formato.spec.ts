@@ -22,7 +22,7 @@ describe('[NE.4.4] sueldo-formato', () => {
   it('el formulario: el semanal es obligatorio y mayor que cero; el desglose vacío es cero', () => {
     const f = { weeklyPayMinor: '2500', baseMinor: '', pantryMinor: '100.25', punctualityMinor: '', attendanceMinor: '' };
     expect(leerFormulario(f)).toEqual({ ok: true, importes: { weeklyPayMinor: '250000', baseMinor: '0', pantryMinor: '10025', punctualityMinor: '0', attendanceMinor: '0' } });
-    expect(leerFormulario({ ...f, weeklyPayMinor: '0' })).toEqual({ ok: false, rotulo: 'Recibe a la semana' });
+    expect(leerFormulario({ ...f, weeklyPayMinor: '0' })).toEqual({ ok: false, rotulo: 'Pactado a la semana' });
     expect(leerFormulario({ ...f, pantryMinor: '1.234' })).toEqual({ ok: false, rotulo: 'Despensa' });
   });
 
