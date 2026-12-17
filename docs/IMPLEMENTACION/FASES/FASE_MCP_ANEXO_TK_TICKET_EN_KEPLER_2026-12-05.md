@@ -740,8 +740,13 @@ teléfono sin señal con el registro oculto se envía igual.
 **Pruebas:** dos ligados → exige elegir · uno solo → no pregunta · clave ajena → 400 · ligados de otra sucursal → no se ofrecen ·
 doble clic y reintento → un ticket · app sin señal → no pierde el pedido · **negativa:** mismo nombre sin ligar → siguen siendo dos.
 
-**NO MEDIDO:** cuántos de esos clientes están en ruta vecinal y en la 01 · cuántos tienen los dos registros en la misma
-sucursal · si sus listas de precio o su grupo difieren. La base local no sirve: su copia de `kdud` trae 12 clientes por sucursal.
+**Medido (prod, sólo lectura, 2026-12-17):** de los **861** clientes con pedido de preventa en 60 días (todos cruzan con
+`analytics.v_customer_identity`), **14, en 4 sucursales**, tienen otra clave con el mismo RFC propio en la misma sucursal. Es un
+piso, no el total: sólo **40 de los 861** tienen RFC propio; los otros **821** traen RFC genérico o vacío y ahí el RFC no
+distingue un doble registro (hace falta nombre y domicilio, ALC.10.4). `commercial.customer_duplicate_reviews` está **vacía**:
+no hay ningún duplicado decidido todavía.
+
+**NO MEDIDO:** cuántos de los 821 sin RFC propio tienen doble registro · si las listas de precio o el grupo de los 14 difieren.
 
 ## 14. Ficha MCP.59 — la cajera genera la guía de carga cuando el vendedor termina sus tickets (2026-12-15) · espera la firma de Edgar
 
@@ -835,8 +840,17 @@ contado · el registro dice que lo marcó el surtidor · negados da el mismo nú
 omitir un renglón con piezas surtidas; el pedido todo en 0 no se cobra. Las pruebas de hoy que piden contar el 0 se listan y se
 cambian sólo con permiso (ley 16).
 
-**NO MEDIDO:** cuántos renglones en 0 pasan por caja al día, y cuántos rescata hoy la cajera. Se mide en prod, sólo lectura, antes
-de R2: si rescata muchos, conviene un solo toque en vez de quitarlo.
+**Medido (prod, sólo lectura, 2026-12-17, 30 días con 28 de revisión):** el surtidor dejó en 0 **1,631** renglones (unos 58 al
+día, todos como `removed`); la cajera rescató **68 (4.2 %)**, contados con más de 0. Es un piso: 1,473 de los «no hubo» no dicen
+cómo se identificaron. Con 4.2 %, se sostiene la recomendación de D-60.1 a): fuera de la lista, con la línea «No hubo: N» al pie.
+
+**Hallazgo (misma medición):** de 15,723 renglones surtidos con más de 0, la cajera dejó **43 en 0** (34 pedidos, ninguno marcado
+como devuelto) y **16 por debajo** de lo surtido. Productos negados (MV.5) no los cuenta: `vecinal-negados.engine.ts` sólo lee
+lo que reportó el surtidor (`removed`/`adjusted`). El pedido sí se corrige (`presale-review.engine.ts`, `plan.quitar`).
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| **D-60.5** | Lo surtido que la cajera deja en 0 o en menos, ¿cómo se reporta? | a) como negado · b) como diferencia de surtido (surtidor contra caja) · c) las dos | **c)**, sin prisa: son 59 en 30 días contra 1,631 del surtidor; para el cliente pesan poco, pero dicen que algo «surtido» no llegó a caja. Cambia una cifra publicada: mediano, con el «sí» de Edgar |
 
 ## 16. Ficha MCP.64 — «Cobrar en Kepler» en todas las sucursales a las que se dé el permiso (2026-12-16) · autorizada de palabra para la 05 y la 07
 
@@ -1020,6 +1034,12 @@ SELECT j.sucursal, count(*) AS salidas_en_cero,
  GROUP BY 1 ORDER BY 1;
 ```
 
+**Medido (prod, sólo lectura, 2026-12-17, 7 días, 8 sucursales):** **736** salidas de venta con existencia 0. Donde el costo de
+última entrada y el estándar difieren más de 2 % (**133**), Kepler usó el de **última entrada en 105** y el estándar en 17; 11 no
+coinciden con ninguno (los dos son los de hoy). Las 80 con `c16` en 0 salieron a **costo 0**; en total, 116 de 736 a costo 0.
+**Lectura:** D-68.1 a) es «`kdik.c16`», y queda abierto qué hacer cuando vale 0 (Kepler lo deja en 0). Ojo: aquí el producto **sí
+está**; el 0 es la existencia del sistema, no un faltante, así que no se quita del pedido ni cuenta como negado.
+
 ## 18. Cobrar desde la Suite sin callejones — MCP.69 (pantalla, en código 🧪) y MCP.70 (servidor, espera la firma de Edgar) (2026-12-16)
 
 Se probaron juntos, en código, los cambios locales de Revisión y cobro (MCP.52.R2, 64.1, 67, 68, 73) buscando dónde se queda
@@ -1048,6 +1068,90 @@ atorada la cajera. Lo encontrado se partió por tamaño (método §A.5).
 | D-70.2 | Si Kepler ya tiene el ticket y la Suite no lo ligó, la cajera lee que «se liga» pero no hay botón | Botón «Ligar el ticket», que usa el mismo cobro: no escribe otro |
 | D-70.3 | Dice «Listo para cobrar» y Kepler lo rechaza después de confirmar (precio que no sale a 2 decimales, importe en 0, producto sin ficha) | Avisarlo antes. Qué se cobra cuando el precio no sale exacto es regla de dinero: la dice Edgar |
 | D-70.4 | Si hay otro ticket del cliente hecho a mano, manda a «Pedidos › Preventa», donde la cajera no puede ligarlo | Decidir quién liga o descarta ese ticket |
+
+## 20. Ficha para Edgar: D-68.1 y D-60.5 (2026-12-17) · espera su firma
+
+> Dos decisiones medianas (método §A.5), medidas hoy en prod, en sólo lectura (§13, §15 y §17). Sin código hasta su «sí».
+> Van juntas porque las dos tratan de un 0, pero ⛔ **son casos opuestos**: en D-68.1 el producto **sí está** y el 0 es la
+> existencia del sistema; en D-60.5 el producto **no llegó** y el 0 lo pone la cajera. Uno no se quita del pedido; el otro sí.
+
+### 20.1 D-68.1 — a qué costo sale un producto que en Kepler está en 0
+
+```text
+1. Acto:       cobrar en Kepler un pedido revisado aunque un producto esté en 0 en el sistema
+2. Quién:      la cajera de la ruta vecinal; el costo de venta lo lee Contabilidad
+3. Cuándo:     al cobrar. Cuántos pedidos de preventa topan con esto: NO MEDIDO
+4. Tamaño:     MEDIANO: escribe el costo en el ticket, el kárdex y la póliza; cambia pruebas que ya existen
+5. Datos:      kdik.c16 (costo de última entrada), en la misma tabla que el escritor ya lee y actualiza. SIN migración
+6. Heredado:   hoy se rechaza el pedido entero (ticket-kepler.armador.ts:222); la vista previa ya lo avisa antes (MCP.68 🧪)
+7. Decisiones: D-68.1 y D-68.2
+8. Rebanadas:  R1 existencia 0 con c16 > 0 → R2 c16 en 0, según D-68.2
+9. Pruebas:    al pie
+```
+
+**Medido (prod, 7 días, 8 sucursales):** cuando la venta se hace en Kepler mismo con existencia 0 (736 salidas), Kepler usa el
+**costo de última entrada**: lo hizo en 105 de los 133 casos donde ese costo y el estándar difieren; el estándar, en 17. Cuando
+el de última entrada también es 0 (80 salidas), la salida queda a **costo 0**.
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| **D-68.1** | Existencia 0 y costo de última entrada mayor que 0: ¿a qué costo? | a) última entrada (`kdik.c16`), como Kepler · b) estándar (`kdii.c77`) · c) seguir rechazando | **a)** Es lo que Kepler hace solo: la Suite traduce, no decide (ley 7) |
+| **D-68.2** | Existencia 0 y última entrada también en 0 | a) costo 0, como Kepler, y el cobro lo deja dicho en su registro · b) seguir rechazando: la cajera lo cobra directo en Kepler · c) el estándar, si es mayor que 0 | **a)**, si Contabilidad no se opone. b) llega al mismo costo 0 con más clics; c) escribe algo que Kepler no hace |
+
+**Lo que no resuelve:** si la cajera tiene la caja en la mano y Kepler dice 0, el inventario de Kepler está mal. Esta ficha
+cobra igual, pero no avisa a nadie; quién se entera es otra decisión.
+
+**Pruebas:** existencia 0 con última entrada → sale a ese costo y el kárdex queda con existencia negativa · con última entrada en 0
+→ lo que diga D-68.2 · existencia negativa → sigue como hoy (MCP.40.4.2) · dos renglones del mismo producto → el segundo parte de
+la existencia que dejó el primero. **Negativas:** sin ficha ni saldo del producto en `kdik` → se rechaza como hoy. Todo en el CI
+o en una copia, nunca en el Kepler vivo.
+
+**Ley 16:** cambian pruebas que ya existen, y se cambian sólo con permiso: `ticket-kepler.armador.spec.ts` «sin costo promedio
+(sin existencia) no se sabe a qué costo sale» y `ticket-kepler.aviso-de-costo.it.spec.ts` (el texto del aviso).
+
+**NO MEDIDO:** cuántos pedidos de preventa traen un producto en 0 · cuántas de las 80 salidas a costo 0 tenían un costo estándar
+mayor que 0.
+
+### 20.2 D-60.5 — cómo se reporta lo que la cajera no encontró
+
+```text
+1. Acto:       que el faltante que encuentra la cajera quede reportado igual que el del surtidor
+2. Quién:      lo genera la cajera; lo lee quien consulta Monitoreo vecinal › Productos negados (MV.5)
+3. Cuándo:     al terminar la revisión. Medido: 59 renglones en 30 días
+4. Tamaño:     MEDIANO: cambia una cifra que ya se publica (Productos negados)
+5. Datos:      review.lines (lo surtido y lo que quedó) y finished_by (quién surtió), en presale_picks. SIN migración
+6. Heredado:   el pedido ya se corrige solo (presale-review.engine.ts, plan.quitar); negados sólo lee al surtidor
+               (vecinal-negados.engine.ts: removed/adjusted)
+7. Decisiones: D-60.5 y D-60.6
+8. Rebanadas:  R1 negados cuenta lo de la cajera → R2 la diferencia surtidor contra caja
+9. Pruebas:    al pie
+```
+
+**Medido (prod, 30 días):** el surtidor dejó en 0 **1,631** renglones, y ésos ya salen en negados. Aparte, de 15,723 renglones
+surtidos con más de 0, la cajera dejó **43 en 0** (34 pedidos, ninguno como devolución) y **16 por debajo** de lo surtido. Esos 59 no
+salen en ningún lado.
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| **D-60.5** | Lo surtido que la cajera deja en 0 o en menos, ¿cómo se reporta? | a) como negado (el cliente no lo recibió) · b) como diferencia de surtido (el surtidor dijo que sí y en caja no estaba) · c) las dos | **c)** Para el cliente es un negado; para almacén es una señal distinta: algo «surtido» no llegó a caja |
+| **D-60.6** | Si hay diferencia de surtido, ¿quién la ve? | a) quien ya ve Productos negados · b) el responsable de almacén de la sucursal | Decide Edgar: es de personas y de permisos |
+
+**Lo que cambia:** Productos negados sube en unos 59 renglones cada 30 días (contra 1,631 de hoy). El commit lleva la medición
+antes y después (ley 16).
+
+**Riesgo:** si la cajera puso 0 porque no lo buscó bien, contarlo como negado culpa al inventario; por eso b) lo separa.
+
+**Pruebas:** surtido 2, caja 0 → un negado de 2 y una diferencia · surtido 2, caja 1 → negado de 1 · surtido en 0 → como hoy, sin
+contarlo dos veces · la cajera rescata lo que el surtidor dejó en 0 → baja el negado, como hoy. **Negativas:** surtido 2, caja 2 →
+nada · lo devuelto (`returned`) no es negado.
+
+**NO MEDIDO:** si los 59 se concentran en ciertas personas o productos.
+
+| Firma | Quién |
+|---|---|
+| D-68.1, D-68.2 (y el visto bueno de Contabilidad para el costo 0) | Edgar |
+| D-60.5, D-60.6 | Edgar |
+| Cambiar las dos pruebas de §20.1 (ley 16) | Edgar, por escrito |
 
 ## Bitácora
 
@@ -1190,3 +1294,6 @@ atorada la cajera. Lo encontrado se partió por tamaño (método §A.5).
 - **2026-12-16** — **MCP.64.1 🧪 en local** (D-64.6 = a; «sí» de Edgar, vía el dev, también a subir MCP.64 y encender la 05 con tope 1 si el ensayo sale bien). Origen: en prod las cajeras de otras sucursales ven «sólo escribe el ticket en Padre Hidalgo». El ticket de ruta tecleado en otra caja ya frena en la 05 y la 07. Pruebas nuevas 3/3 contra un Postgres temporal; 2 mutantes en rojo (sin filtro de vendedor, la 01 buscando en todas). NO MEDIDO: el tiempo de la consulta en el Kepler de la 05, la suite de integración que ya existía (sin base local en la sesión) y el CI.
 - **2026-12-16** — **MCP.67 🧪 y MCP.68 (aviso) 🧪 en local** (el dev: *«el 2 y el 1 corrígelos ahora»*). MCP.67: lo único del pedido faltó y se cambió por otro producto (o se contó en otra unidad) → ya termina; el servidor contaba los renglones sin mirar el cambio. Sin sustituto sigue siendo «quedaría vacío». MCP.68: un producto en 0 en Kepler se dice antes de confirmar; cobrarlo es D-68.1 (§17). Pruebas nuevas 10, la consulta del costo contra un Postgres temporal; 3 mutantes en rojo; ninguna prueba existente cambió. NO MEDIDO: la revisión completa contra base real, la pantalla, el CI y el Kepler vivo.
 - **2026-12-16** — **MCP.69 🧪 en local** (el dev: *«desarróllalo para que quede cobrar desde suite»*). Cobrar sin salirse a medias, «Revisados» y las etiquetas de otro día se abren para cobrar, y el cierre con respuesta perdida también lleva a cobrar (§18). 11 pruebas nuevas; al quitar el arreglo, fallan. Miré: la pantalla en local con `/api` simulado. NO MEDIDO: API real, Kepler, impresora y prod. MCP.70 (servidor) espera la firma de Edgar.
+- **2026-12-17** — **Cuatro mediciones en prod, sólo lectura** (autorizadas por el dev): D-68.1 en §17 (Kepler usa la última entrada; con ella en 0, costo 0), MCP.60 en §15 (la cajera rescata 4.2 % de lo surtido en 0; hallazgo de 43 + 16 que negados no cuenta → D-60.5) y MCP.58 en §13 (14 de 861 por RFC, piso: 821 sin RFC propio). Sólo conteos; sin código.
+- **2026-12-17** — **Ficha para Edgar de D-68.1 y D-60.5** (§20), a pedido del dev, con las mediciones de hoy. Agrega D-68.2 (costo cuando la última entrada vale 0) y D-60.6 (quién ve la diferencia de surtido). Sin código.
+- **2026-12-17** — **MCP.68 cobrar en local 🧪** (el dev: Edgar aprueba en el PR). Con existencia 0 sale al costo de la última entrada y a costo 0 si vale 0 (D-68.1 a, D-68.2 a, §20.1). Pruebas de ticket-kepler contra Postgres real 159 de 160 (la saltada es el ensayo en vivo); la nueva se rompió a propósito y salió roja. Ley 16: la tabla falsa de `aviso-de-costo.it.spec.ts` gana la columna `c16`, vacía, con permiso del dev; lo que comprueba no cambia. NO MEDIDO: en pantalla (en local no hay Kepler) y el registro durable del aviso (hoy va a la bitácora del servidor).
