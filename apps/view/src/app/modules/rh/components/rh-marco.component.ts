@@ -291,7 +291,7 @@ export class RhMarcoComponent implements OnInit {
   /** `[RH.18.11]` «⋯»: Relojes (a quien lo ve) y Actualizar. */
   readonly masItems = computed<MenuItem[]>(() => [
     ...(this.veRelojes() ? [{ label: 'Relojes', icon: 'pi pi-clock', command: () => this.abrir({ panel: 'relojes' }) }] : []),
-    { label: 'Actualizar', icon: 'pi pi-refresh', command: () => this.est.asegurar(true) },
+    { label: 'Actualizar', icon: 'pi pi-refresh', command: () => this.est.actualizar() },
   ]);
 
   /**

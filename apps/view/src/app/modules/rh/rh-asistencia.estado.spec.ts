@@ -142,6 +142,49 @@ describe('[RH.1.7c] RhAsistenciaEstado', () => {
     expect(api['directorio']).toHaveBeenCalledTimes(1);
   });
 
+  describe('[RH.30.1] «Actualizar» trae a quien llegó después al buscador de todas las plazas', () => {
+    const ana = { site_code: 'PH', codigo: '1', nombre: 'PRUEBA UNO' };
+    const nueva = { site_code: 'PH', codigo: '2', nombre: 'PRUEBA DOS' };
+
+    it('⭐ vuelve a leer el directorio y recalcula la asistencia', () => {
+      crear(Permission.HR_ATTENDANCE_VER);
+      api['directorio'].mockReturnValueOnce(of([ana])).mockReturnValueOnce(of([ana, nueva]));
+      est.iniciar();
+      est.cargarDirectorio();
+      est.actualizar();
+      expect(est.directorio()?.map((p) => p.codigo)).toEqual(['1', '2']);
+      expect(api['asistencia']).toHaveBeenCalledTimes(2);
+    });
+
+    it('si nadie ha buscado todavía, no lo pide', () => {
+      crear(Permission.HR_ATTENDANCE_VER);
+      est.iniciar();
+      est.actualizar();
+      expect(api['directorio']).not.toHaveBeenCalled();
+    });
+
+    it('⛔ si la relectura falla, conserva la lista anterior y no declara error', () => {
+      crear(Permission.HR_ATTENDANCE_VER);
+      api['directorio'].mockReturnValueOnce(of([ana])).mockReturnValueOnce(throwError(() => ({ status: 500 })));
+      est.iniciar();
+      est.cargarDirectorio();
+      est.actualizar();
+      expect(est.directorio()?.map((p) => p.codigo)).toEqual(['1']);
+      expect(est.directorioError()).toBe(false);
+    });
+
+    it('si la primera lectura había fallado, «Actualizar» la reintenta y quita el error', () => {
+      crear(Permission.HR_ATTENDANCE_VER);
+      api['directorio'].mockReturnValueOnce(throwError(() => ({ status: 500 }))).mockReturnValueOnce(of([ana]));
+      est.iniciar();
+      est.cargarDirectorio();
+      expect(est.directorioError()).toBe(true);
+      est.actualizar();
+      expect(est.directorioError()).toBe(false);
+      expect(est.directorio()).toHaveLength(1);
+    });
+  });
+
   // Prod el 2026-11-11: 0 plazas (el corte de asistencia no ha ocurrido) y seis pestañas pintaban «nadie faltó».
   describe('⭐ sinPlazas: sólo cuando se LEYÓ y no hay ninguna activa', () => {
     it('sin plazas activas → sinPlazas, y no se pide ningún cálculo', () => {

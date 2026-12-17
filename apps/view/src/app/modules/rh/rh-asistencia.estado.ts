@@ -288,10 +288,24 @@ export class RhAsistenciaEstado {
   /** El directorio de todas las plazas se baja una vez, la primera vez que alguien busca. */
   cargarDirectorio(): void {
     if (this.directorio() || this.directorioError()) return;
+    this.leerDirectorio();
+  }
+
+  private leerDirectorio(): void {
     this.api.directorio().subscribe({
-      next: (d) => this.directorio.set(d),
-      error: () => this.directorioError.set(true),
+      next: (d) => { this.directorio.set(d); this.directorioError.set(false); },
+      // Si ya había una lista, se conserva: buscar con la anterior es mejor que quedarse sin buscador.
+      error: () => { if (!this.directorio()) this.directorioError.set(true); },
     });
+  }
+
+  /**
+   * `[RH.30.1]` «Actualizar»: recalcula la asistencia y vuelve a leer el directorio de todas las plazas, si ya se había
+   * pedido. Antes se bajaba una sola vez y quien llegaba después del checador no salía en el buscador hasta recargar.
+   */
+  actualizar(): void {
+    this.asegurar(true);
+    if (this.directorio() || this.directorioError()) this.leerDirectorio();
   }
 
   /** Elegida en «Buscar en todas las plazas»: va a su plaza (y a su vista de planta o promotoría) y abre su ficha. */

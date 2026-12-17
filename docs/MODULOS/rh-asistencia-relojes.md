@@ -1,5 +1,18 @@
 # Recursos Humanos › Asistencia — relojes y personas
 
+## RH.30.1 · «Actualizar» también refresca el buscador de todas las plazas (2026-12-16)
+
+**El problema.** Quien se registraba en un checador con la pantalla ya abierta no salía en «Buscar en todas las plazas»,
+ni dando «Actualizar»: la lista se bajaba una sola vez.
+
+**La solución.** «Actualizar» recalcula la asistencia y vuelve a leer esa lista, si ya se había usado.
+
+**Implementada.** `actualizar()` en `apps/view/src/app/modules/rh/rh-asistencia.estado.ts`, llamada desde «⋯» en
+`rh-marco.component.ts`. Sin cambios de servidor.
+
+**Por qué así.** Sólo con «Actualizar», no en cada guardado: la lista trae a todas las plazas. Si la relectura falla se
+conserva la anterior. No arregla al lector de relojes ([RH.30.2]), que espera autorización.
+
 ## RH.26.1 · El aviso de la fecha del reloj corrida · RH.26.2 · El desfase que ya no miente (2026-12-04)
 
 **El problema.** En Zamora Catedral aparecía gente trabajando el domingo 29-nov que no trabajó. No se mezclaron las
