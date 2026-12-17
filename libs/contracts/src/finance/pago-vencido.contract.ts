@@ -35,6 +35,11 @@
  * proveedor llama y Caja General lo libera en el banco, se pagan dos veces. Pasó el 17-nov con el 5383 (cobrado el
  * 11, lo regresó `[PGP.149]`). El cheque sale del Calendario cobrándose o cancelándose, no por el reloj.
  *
+ * ⛔ `[PGP.263]` R2 (D5, firmada 2026-12-16) **Un pago en efectivo no se libera por el reloj.** No pasa por el banco, así que
+ * «el banco no tiene la salida» no dice nada de él: si Caja General lo entregó y nadie lo marcó pagado (ni está en Kepler),
+ * liberarlo volvía a ofrecer su factura y se pagaba dos veces. Se queda hasta que una persona lo marca pagado, lo mueve o
+ * lo cancela, y la pantalla dice por qué sigue ahí. Lo que Kepler ya pagó manda igual, antes que esto.
+ *
  * ⛔ Liberar NO borra: el pago pasa a `cancelled` con su nota, sus renglones se quedan, y la
  * bitácora (`finance.payment_allocation_history`) guarda lo que se midió en ese momento.
  */
@@ -64,10 +69,12 @@ export interface PagoPendienteVencido {
   ligado: boolean;
   /** `[PGP.173]` El pago es con cheque y ya tiene su número: el cheque existe en papel (y casi siempre ya se entregó). */
   chequeEmitido: boolean;
+  /** `[PGP.263]` El pago sale en efectivo: no pasa por el banco, y «no salió del banco» no prueba que nadie lo pagó. */
+  enEfectivo?: boolean;
 }
 
 export type MotivoConservar =
-  | 'ligado' | 'cheque_emitido' | 'kepler_sin_medir' | 'kepler_pagado' | 'kepler_en_parte' | 'banco' | 'banco_sin_medir';
+  | 'ligado' | 'cheque_emitido' | 'kepler_sin_medir' | 'kepler_pagado' | 'kepler_en_parte' | 'efectivo' | 'banco' | 'banco_sin_medir';
 
 export type DecisionVencido =
   | { accion: 'esperar'; dias: number }
@@ -91,6 +98,8 @@ export function decidirVencido(p: PagoPendienteVencido, hoy: string): DecisionVe
   if (!c || c.estado === 'sin_medir' || c.facturas.sin_medir > 0) return { accion: 'conservar', dias, motivo: 'kepler_sin_medir' };
   if (c.estado === 'pagado' || c.estado === 'saldado_sin_dinero') return { accion: 'conservar', dias, motivo: 'kepler_pagado' };
   if (c.estado !== 'sin_pagar') return { accion: 'conservar', dias, motivo: 'kepler_en_parte' };
+  // `[PGP.263]` El efectivo no tiene testigo en el banco: ni una salida ajena del mismo importe lo prueba, ni su falta lo suelta.
+  if (p.enEfectivo) return { accion: 'conservar', dias, motivo: 'efectivo' };
   if (p.salidaDeBanco === null) return { accion: 'conservar', dias, motivo: 'banco_sin_medir' };
   if (p.salidaDeBanco) return { accion: 'conservar', dias, motivo: 'banco' };
   return { accion: 'liberar', dias };

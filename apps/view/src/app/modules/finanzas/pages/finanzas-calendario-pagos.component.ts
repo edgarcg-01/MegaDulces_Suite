@@ -182,6 +182,10 @@ const LOT_LABEL: Record<string, string> = {
 const METHOD_LABEL: Record<string, string> = {
   transferencia: 'Transferencia', cheque: 'Cheque', efectivo: 'Efectivo', cargo_automatico: 'Cargo automático',
 };
+/** `[PGP.234]` Cómo sale una parte de un pago partido; `[PGP.263]` también en efectivo. */
+type MetodoDeParte = 'transferencia' | 'cheque' | 'efectivo';
+/** Una parte en «Preparar pago»: su importe y de dónde sale; un cheque, su número y su nombre; el efectivo, su caja. */
+interface ParteDePago { amount: number | string; origin: string | null; metodo: MetodoDeParte; numero: string; nombre: string; caja?: string }
 const REPROGRAM_REASON_OPTS: { label: string; value: ReprogramReason }[] = [
   { label: 'Cuenta bancaria errónea', value: 'cuenta_erronea' },
   { label: 'Falla del sistema del banco', value: 'falla_sistema_banco' },
@@ -998,7 +1002,7 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                     <td class="pg-c-ben">
                       <!-- [PGP.60] La línea de corte: desde este pago, lo acumulado ya no cabe en el tope. -->
                       @if (a.id === corteDelTope()) { <span class="pg-corte"><i class="pi pi-arrow-down" aria-hidden="true"></i>Desde aquí ya no cabe en el tope del día</span> }
-                      <span class="pg-ben"><span class="cal-benef">{{ allocationTitle(a) }}</span>@if (a.transferencia; as t) {<span class="pg-transf"> · {{ a.payment_method === 'cheque' ? 'cheque, parte' : 'transferencia' }} {{ t.parte }} de {{ t.de }}</span>}@if (a.payment_method === 'cheque' && a.payee_name_text) {<span class="pg-transf"> · a nombre de {{ a.payee_name_text }}</span>}<span class="pg-ben-d"> · {{ itemsBranches(a) }} · {{ itemsResumen(a) }}</span></span>
+                      <span class="pg-ben"><span class="cal-benef">{{ allocationTitle(a) }}</span>@if (a.transferencia; as t) {<span class="pg-transf"> · {{ palabraDeParte(a) }} {{ t.parte }} de {{ t.de }}</span>}@if (a.payment_method === 'cheque' && a.payee_name_text) {<span class="pg-transf"> · a nombre de {{ a.payee_name_text }}</span>}<span class="pg-ben-d"> · {{ itemsBranches(a) }} · {{ itemsResumen(a) }}</span></span>
                       <!-- [PGP.139] El anticipo sin aplicar de este proveedor en esta sucursal, sin desplegar el pago: se aplica aquí. -->
                       @if (anticipoDelPago(a); as an) {
                         <!-- Sin regla CSS nueva: el bloque de estilos de esta pantalla está en su tope (34 kB). -->
@@ -1511,7 +1515,7 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
       <!-- [PGP.234] El cuerpo del diálogo, nuestro: así su CSS (44 px al dedo) se queda dentro del componente (check:cascada). -->
       <div class="cal-prep-cuerpo">
       @if (prepAllocation; as a) {
-        <p class="cal-dlg-p"><strong>{{ allocationTitle(a) }}</strong>@if (a.transferencia; as t) { · {{ a.payment_method === 'cheque' ? 'cheque, parte' : 'transferencia' }} {{ t.parte }} de {{ t.de }}} · {{ money(a.amount_assigned) }}</p>
+        <p class="cal-dlg-p"><strong>{{ allocationTitle(a) }}</strong>@if (a.transferencia; as t) { · {{ palabraDeParte(a) }} {{ t.parte }} de {{ t.de }}} · {{ money(a.amount_assigned) }}</p>
       }
       <label class="cal-dlg-label" for="cal-prep-method">Método de pago</label>
       <p-select appendTo="body" inputId="cal-prep-method" [options]="methodOpts" [(ngModel)]="prepMethod" (onChange)="ajustarOrigenAlDestino()" optionLabel="label" optionValue="value" placeholder="Método" [fluid]="true" class="cal-dlg-sel" />
@@ -1571,19 +1575,19 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
           <p class="cal-dlg-hint">Si escribes una CLABE de 18 dígitos se valida su dígito de control.</p>
         }
       }
-      @if (prepMethod === 'transferencia' || prepMethod === 'cargo_automatico' || prepMethod === 'cheque') {
+      @if (prepMethod === 'transferencia' || prepMethod === 'cargo_automatico' || prepMethod === 'cheque' || (prepMethod === 'efectivo' && puedePartir())) {
         <!-- [PGP.190] Un pago que sale en varias transferencias (Francisco, 2026-11-20): cada una con su importe y su cuenta
              de origen; la última lleva el resto. Al guardar, el pago se parte en un pago por transferencia. -->
         @if (puedePartir()) {
-          <!-- [PGP.234] DVT4: cualquier pago puede salir en varias partes, cada una en transferencia o en cheque. -->
-          <label class="cal-check cal-prep-varias"><p-checkbox inputId="cal-prep-varias" [binary]="true" [ngModel]="prepVarias" (ngModelChange)="activarVarias($event)" />Sale en varias partes (transferencias o cheques)</label>
+          <!-- [PGP.234] DVT4: cualquier pago puede salir en varias partes, cada una en transferencia, en cheque o [PGP.263] en efectivo. -->
+          <label class="cal-check cal-prep-varias"><p-checkbox inputId="cal-prep-varias" [binary]="true" [ngModel]="prepVarias" (ngModelChange)="activarVarias($event)" />Sale en varias partes (transferencia, cheque o efectivo)</label>
         }
         @if (prepVarias && puedePartir()) {
           <!-- [PGP.221] Por qué ya viene partido: el tope del banco por operación (Effem, 2026-11-26). -->
           @if (prepPartidoPorTope(); as t) {
             <p class="cal-dlg-hint cal-habito"><i class="pi pi-building-columns" aria-hidden="true"></i> {{ t.banco }} no deja pasar de <b class="comm-num">{{ money(t.tope) }}</b> por transferencia: el pago ya va partido en {{ t.n }}. Puedes cambiar los importes o las cuentas.</p>
           }
-          <p class="cal-dlg-label" id="cal-prep-tr-titulo">Partes: cómo sale cada una, su importe y su cuenta de origen; un cheque, además, su número y a nombre de quién</p>
+          <p class="cal-dlg-label" id="cal-prep-tr-titulo">Partes: cómo sale cada una, su importe y su cuenta de origen (en efectivo, su caja); un cheque, además, su número y a nombre de quién</p>
           <div role="group" aria-labelledby="cal-prep-tr-titulo">
             @for (p of prepPartes; track $index; let i = $index, ultima = $last) {
               <div class="cal-prep-tr">
@@ -1596,8 +1600,14 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                   <input pInputText type="text" inputmode="decimal" autocomplete="off" class="comm-num" [(ngModel)]="p.amount" (ngModelChange)="prepPartesError.set(null)"
                          placeholder="Importe" [attr.aria-label]="'Importe de la parte ' + (i + 1)" />
                 }
+                @if (p.metodo === 'efectivo') {
+                  <!-- [PGP.263] D5: el efectivo no sale de una cuenta; se escribe su caja de salida. -->
+                  <input pInputText type="text" autocomplete="off" class="cal-prep-caja" [(ngModel)]="p.caja" (ngModelChange)="prepPartesError.set(null)"
+                         placeholder="Caja de salida" [attr.aria-label]="'Caja de salida de la parte ' + (i + 1)" />
+                } @else {
                 <p-select appendTo="body" [options]="prepOrigenes()" [(ngModel)]="p.origin" (onChange)="prepPartesError.set(null)" optionLabel="label" optionValue="id"
                           placeholder="Cuenta de origen…" [filter]="true" filterBy="label" [fluid]="true" [emptyMessage]="origenVacio()" [ariaLabel]="'Cuenta de origen de la parte ' + (i + 1)" />
+                }
                 @if (prepPartes.length > 2) {
                   <!-- [PGP.190.2] En PrimeNG 22 pButton ya no dibuja «icon»: el ícono va DENTRO (como las flechas de semana, pg-ico). -->
                   <button pButton type="button" class="p-button-text p-button-secondary pg-ico" [iconOnly]="true" (click)="quitarTransferencia(i)" [attr.aria-label]="'Quitar la parte ' + (i + 1)"><span class="pi pi-times" aria-hidden="true"></span></button>
@@ -1611,6 +1621,9 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                            placeholder="A nombre de…" [attr.aria-label]="'A nombre de quién va el cheque de la parte ' + (i + 1)" />
                   </div>
                 }
+                @if (p.metodo === 'transferencia' && saleDeCaja(p.origin)) {
+                  <p class="cal-dlg-hint cal-habito-nm cal-prep-aviso" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ avisoDeCaja }} <button type="button" class="pg-saldada-btn" (click)="parteAEfectivo(p)">Cambiar a efectivo</button></p>
+                }
               </div>
             }
           </div>
@@ -1618,13 +1631,17 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
             <p-button icon="pi pi-plus" label="Otra parte" size="small" [text]="true" (onClick)="agregarTransferencia()" />
           }
           @if (prepAllocation; as a) {
-            <p class="cal-dlg-hint">Al guardar, el pago de <b class="comm-num">{{ money(a.amount_assigned) }}</b> se parte en <b>{{ prepPartes.length }} pagos de este mismo día</b>, uno por parte y ya preparados: cada transferencia se casa con su salida del banco y lleva su X-D-26; cada cheque se casa por su número al cobrarse, se imprime a nombre de su persona y lleva su X-D-25. Las facturas se reparten en el orden del pago; la que cruza de una parte a otra se abona en dos.</p>
+            <p class="cal-dlg-hint">Al guardar, el pago de <b class="comm-num">{{ money(a.amount_assigned) }}</b> se parte en <b>{{ prepPartes.length }} pagos de este mismo día</b>, uno por parte y ya preparados: cada transferencia se casa con su salida del banco y lleva su X-D-26; cada cheque se casa por su número al cobrarse, se imprime a nombre de su persona y lleva su X-D-25.@if (hayEfectivoEnPartes()) { Lo que sale en efectivo no se busca en el banco: se marca pagado al entregarlo y su X-D-26 se captura en Kepler.} Las facturas se reparten en el orden del pago; la que cruza de una parte a otra se abona en dos.</p>
           }
           @if (prepPartesError(); as e) { <p class="cal-dlg-hint cal-habito-nm" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ e }}</p> }
-        } @else {
+        } @else if (prepMethod !== 'efectivo') {
         <label class="cal-dlg-label" for="cal-prep-origin">Cuenta de origen (de dónde sale el dinero)</label>
         <!-- [PGP.155] A una cuenta sin CLABE sólo se transfiere desde una cuenta nuestra del mismo banco: sólo se ofrecen ésas. -->
         <p-select appendTo="body" inputId="cal-prep-origin" [options]="prepOrigenes()" [(ngModel)]="prepOriginId" (onChange)="partirSiPasaDelTope()" optionLabel="label" optionValue="id" placeholder="Elegir cuenta de Mega Dulces…" [filter]="true" filterBy="label" [fluid]="true" [emptyMessage]="origenVacio()" class="cal-dlg-sel" />
+        @if (prepMethod === 'transferencia' && saleDeCaja(prepOriginId)) {
+          <!-- [PGP.263] D5: así quedaron las partes del aguinaldo, «transferencia» desde Caja General, esperando una salida que el banco no trae. -->
+          <p class="cal-dlg-hint cal-habito-nm" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ avisoDeCaja }} <button type="button" class="pg-saldada-btn" (click)="pagoAEfectivo()">Cambiar a efectivo</button></p>
+        }
         <!-- [PGP.221] Entera no pasa del tope de su banco (quitaron «varias» o es un anticipo): dicho bajo el origen, con qué hacer. -->
         @if (avisoTopeUnaSola(); as t) {
           <p class="cal-dlg-hint cal-habito-nm" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ t }}</p>
@@ -1636,7 +1653,7 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
         }
         }
         <!-- [PGP.190.1] Si la lista de cuentas no se pudo leer, se dice aquí con su salida; antes el selector sólo decía «Sin opciones». -->
-        @if (originError(); as e) {
+        @if (prepMethod !== 'efectivo' || prepVarias ? originError() : null; as e) {
           <p class="cal-dlg-hint cal-habito-nm" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> No se pudieron leer nuestras cuentas de origen ({{ e }}). <button type="button" class="pg-saldada-btn" [disabled]="originLoading()" (click)="cargarOrigenes()">Reintentar</button></p>
         }
         @if (prepBancoObligado(); as b) {
@@ -1667,7 +1684,7 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
              La caja no se teclea: la pone el servidor. Y no es X-D-26 sino X-D-60: el aviso de abajo no le aplica. -->
         <p class="cal-dlg-label">Caja de salida</p>
         <p class="cal-dlg-hint cal-caja-anticipo"><i class="pi pi-wallet" aria-hidden="true"></i> Sale de la <b>Caja General de {{ nombreBase(sucursalDelAnticipo(prepAllocation)) }}</b>, la base del anticipo: ahí se captura su <b>X-D-60</b> y ahí se aplica a su factura. Al autorizarlo, Caja General lo ve en Captura «por entregar».</p>
-      } @else if (prepMethod === 'efectivo') {
+      } @else if (prepMethod === 'efectivo' && !(prepVarias && puedePartir())) {
         <label class="cal-dlg-label" for="cal-prep-cash">Caja de salida</label>
         <input id="cal-prep-cash" pInputText type="text" [(ngModel)]="prepCash" placeholder="Caja" class="cal-dlg-full" />
         <!-- [PGP.33] Se dice ANTES de elegirlo. Kepler (kdm1.c31) sólo distingue transferencia,
@@ -2163,11 +2180,6 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
     .pg-cap-line b.cal-neg { color:var(--bad-soft-fg); }
     .pg-cap-say { font-size:var(--fs-sm); font-weight:600; color:var(--text-main); }
     .pg-cap-fill.is-over { background:var(--bad-fg); }
-    .pg-pe.is-done .pg-pe-n { border-color:var(--ok-soft-fg); color:var(--ok-soft-fg); }
-    .pg-pe.is-now .pg-pe-n { border-color:var(--text-main); background:var(--text-main); color:var(--card-bg); }
-    .pg-pe.is-now .pg-pe-t b { font-weight:700; }
-    .pg-pe:not(.is-done):not(.is-now) .pg-pe-t b { color:var(--text-muted); font-weight:600; }
-    .pg-pe.is-now .pg-pe-say { color:var(--text-main); }
     .pg-note { display:flex; gap:var(--sp-2); align-items:flex-start; margin:var(--sp-1) 0 0; padding:6px var(--sp-3);
       border-radius:var(--r-md); background:var(--surface-2); font-size:var(--fs-sm); color:var(--text-muted); }
     .pg-note b { color:var(--text-main); }
@@ -2552,13 +2564,14 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
     /* [PGP.234] Al dedo, cada campo de «Preparar pago» llega a --tap-min (44 px; con mouse el token vale 0 y no cambia nada).
        Medido a 390 px y en el Fold 7: los campos medían 35–38 px, los de las partes y los de arriba por igual. */
     @media (pointer: coarse) {
-      .cal-prep-cuerpo input.p-inputtext, .cal-prep-cuerpo p-select { min-height:var(--tap-min); }
+      .cal-prep-cuerpo input.p-inputtext, .cal-prep-cuerpo p-select, .cal-prep-cuerpo .pg-saldada-btn { min-height:var(--tap-min); }
       .cal-prep-cuerpo p-select { align-items:center; }
     }
     .cal-prep-ch { grid-column:2 / -1; display:grid; grid-template-columns:minmax(6rem, 9rem) minmax(0, 1fr); gap:var(--sp-2); }
+    .cal-prep-tr > .cal-prep-aviso { grid-column:2 / -1; margin:0; }
     @media (max-width: 35rem) {
       .cal-prep-tr { grid-template-columns:1.25rem minmax(0, 1fr) minmax(0, 1fr) 2.75rem; }
-      .cal-prep-tr > p-select:nth-of-type(2) { grid-column:2 / 4; grid-row:2; }
+      .cal-prep-tr > p-select:nth-of-type(2), .cal-prep-tr > .cal-prep-caja { grid-column:2 / 4; grid-row:2; }
       .cal-prep-ch { grid-column:2 / -1; grid-template-columns:minmax(0, 1fr); }
     }
     .cal-prep-tr-n { font-size:var(--fs-sm); color:var(--text-muted); text-align:right; }
@@ -4203,10 +4216,11 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
   prepVarias = false;
   /**
    * `[PGP.234]` Cada parte dice cómo sale (DVT4: transferencia o cheque). Un cheque lleva su número y a nombre de quién va
-   * (DVT2/DVT3: en la nómina, la persona que lo cobra).
+   * (DVT2/DVT3: en la nómina, la persona que lo cobra). `[PGP.263]` D5: el efectivo lleva su caja de salida, no una cuenta.
    */
-  prepPartes: { amount: number | string; origin: string | null; metodo: 'transferencia' | 'cheque'; numero: string; nombre: string }[] = [];
-  readonly metodoDeParteOpts = [{ label: 'Transferencia', value: 'transferencia' }, { label: 'Cheque', value: 'cheque' }];
+  prepPartes: ParteDePago[] = [];
+  readonly metodoDeParteOpts: { label: string; value: MetodoDeParte }[] = [
+    { label: 'Transferencia', value: 'transferencia' }, { label: 'Cheque', value: 'cheque' }, { label: 'Efectivo', value: 'efectivo' }];
   /** `[PGP.234]` A nombre de quién va el cheque de un pago entero (sin partir). */
   prepNombre = '';
   readonly prepPartesError = signal<string | null>(null);
@@ -4391,6 +4405,7 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
       kepler_en_parte: 'Kepler ya les abonó una parte',
       kepler_sin_medir: 'no se pudieron medir contra Kepler',
       cheque_emitido: 'son cheques entregados, sin cobrar',
+      efectivo: 'salen en efectivo y nadie los ha marcado pagados',
       ligado: 'alguien ya los ligó a mano',
     };
     const partes = v.retenidos.map((r) => `${r.pagos} ${texto[r.motivo] ?? r.motivo}`);
@@ -6533,11 +6548,11 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     return avisoDeTope({ importe: this.numero(a.amount_assigned), banco: this.bancoDeOrigen(this.prepOriginId), esAnticipo: this.esPagoDeAnticipo(a) });
   }
   /**
-   * `[PGP.190]` Se puede partir: una transferencia o, desde `[PGP.234]` (DVT4), un cheque, que no sea anticipo (el anticipo
-   * sale en una sola, a la cuenta aprobada de su cotización — el servidor lo rechaza igual).
+   * `[PGP.190]` Se puede partir: una transferencia o, desde `[PGP.234]` (DVT4), un cheque o `[PGP.263]` (D5) el efectivo, que
+   * no sea anticipo (el anticipo sale en una sola, a la cuenta aprobada de su cotización — el servidor lo rechaza igual).
    */
   puedePartir(): boolean {
-    return (this.prepMethod === 'transferencia' || this.prepMethod === 'cheque') && !!this.prepAllocation && !this.esPagoDeAnticipo(this.prepAllocation);
+    return (this.prepMethod === 'transferencia' || this.prepMethod === 'cheque' || this.prepMethod === 'efectivo') && !!this.prepAllocation && !this.esPagoDeAnticipo(this.prepAllocation);
   }
   /**
    * `[PGP.234]` El nombre con el que nace un cheque: el de la factura, salvo en la nómina, cuya factura dice «NOMINA» y no la
@@ -6547,14 +6562,44 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     const t = a ? this.allocationTitle(a).trim() : '';
     return /^N[OÓ]MINA$/i.test(t) || t === '—' ? '' : t;
   }
-  /** `[PGP.234]` Una parte nueva: con el método elegido arriba y, si es cheque, el nombre por omisión. */
-  private parteNueva(metodo: 'transferencia' | 'cheque'): (typeof this.prepPartes)[number] {
-    return { amount: '', origin: this.prepOriginId, metodo, numero: '', nombre: metodo === 'cheque' ? this.nombreDelChequePorOmision(this.prepAllocation) : '' };
+  /** `[PGP.234]` Una parte nueva: con el método elegido arriba y, si es cheque, el nombre por omisión; en efectivo, su caja. */
+  private parteNueva(metodo: MetodoDeParte): ParteDePago {
+    return { amount: '', origin: this.prepOriginId, metodo, numero: '', nombre: metodo === 'cheque' ? this.nombreDelChequePorOmision(this.prepAllocation) : '',
+      caja: metodo === 'efectivo' ? this.cajaPorOmision() : '' };
+  }
+  /** `[PGP.263]` La caja con la que nace una parte en efectivo: la que el pago ya tenía escrita o Caja General. Se puede cambiar. */
+  private cajaPorOmision(): string { return this.prepCash.trim() || 'Caja General'; }
+  hayEfectivoEnPartes(): boolean { return this.prepPartes.some((p) => p.metodo === 'efectivo'); }
+  /** `[PGP.263]` Cómo se nombra una parte en su renglón: «transferencia 1 de 3», «cheque, parte 2 de 3», «efectivo, parte 3 de 3». */
+  palabraDeParte(a: PaymentCalendarAllocation): string {
+    return a.payment_method === 'cheque' ? 'cheque, parte' : a.payment_method === 'efectivo' ? 'efectivo, parte' : 'transferencia';
+  }
+  /**
+   * `[PGP.263]` ¿El origen elegido es una caja y no un banco? Una «transferencia» desde Caja General nunca aparece en el estado
+   * de cuenta: así se quedaron sin casar las partes del aguinaldo. Se avisa con su salida; no se impide (`[PGP.33]`).
+   */
+  saleDeCaja(id: string | null | undefined): boolean { return !!id && this.originOpts().find((o) => o.id === id)?.kind === 'cash'; }
+  readonly avisoDeCaja = 'Una caja no transfiere: el banco no va a mostrar esta salida y el pago se quedará sin casar.';
+  /** El nombre de la caja elegida como origen pasa a ser su caja de salida: lo que ya se eligió no se vuelve a escribir. */
+  private nombreDeCaja(id: string | null): string {
+    // La etiqueta trae el banco entre paréntesis («CAJA GENERAL (CAJA)»): en la caja de salida no dice nada.
+    const n = (this.originOpts().find((o) => o.id === id)?.label ?? '').replace(/\s*\([^)]*\)$/, '').trim();
+    return !n || /^caja general$/i.test(n) ? 'Caja General' : n;
+  }
+  parteAEfectivo(p: ParteDePago): void {
+    p.caja = this.nombreDeCaja(p.origin);
+    p.metodo = 'efectivo'; p.origin = null;
+    this.prepPartesError.set(null);
+  }
+  pagoAEfectivo(): void {
+    this.prepCash = this.nombreDeCaja(this.prepOriginId);
+    this.prepMethod = 'efectivo'; this.prepOriginId = null;
   }
   /** `[PGP.234]` ¿Alguna parte sale en transferencia? Entonces se pide la cuenta destino (una para todas). */
   hayTransferenciaEnPartes(): boolean { return this.prepPartes.some((p) => p.metodo === 'transferencia'); }
-  cambiarMetodoDeParte(p: (typeof this.prepPartes)[number]): void {
+  cambiarMetodoDeParte(p: ParteDePago): void {
     if (p.metodo === 'cheque' && !p.nombre.trim()) p.nombre = this.nombreDelChequePorOmision(this.prepAllocation);
+    if (p.metodo === 'efectivo' && !(p.caja ?? '').trim()) p.caja = this.saleDeCaja(p.origin) ? this.nombreDeCaja(p.origin) : this.cajaPorOmision();
     this.prepPartesError.set(null);
   }
   /** `[PGP.190]` Al activarlo arranca con dos partes, las dos desde la cuenta que ya estaba propuesta y con el método elegido. */
@@ -6562,7 +6607,7 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     this.prepVarias = on;
     this.prepPartesError.set(null);
     if (!on) this.prepPartidoPorTope.set(null);
-    const metodo = this.prepMethod === 'cheque' ? 'cheque' : 'transferencia';
+    const metodo: MetodoDeParte = this.prepMethod === 'cheque' || this.prepMethod === 'efectivo' ? this.prepMethod : 'transferencia';
     if (on && this.prepPartes.length < 2) this.prepPartes = [this.parteNueva(metodo), this.parteNueva(metodo)];
   }
   agregarTransferencia(): void {
@@ -6584,23 +6629,25 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
   }
   /**
    * `[PGP.190]` Partir y preparar: un pago por parte, mismo día, misma cuenta destino para las transferencias, cada uno con
-   * su origen. `[PGP.234]` Si alguna parte es cheque, va a `preparar-en-partes` (cada cheque con su número y su nombre); si
-   * todas son transferencias, al de siempre (PGP.190 no cambia).
+   * su origen. `[PGP.234]` Si alguna parte es cheque o `[PGP.263]` efectivo, va a `preparar-en-partes` (cada cheque con su
+   * número y su nombre; el efectivo con su caja); si todas son transferencias, al de siempre (PGP.190 no cambia).
    */
   private confirmarVarias(a: PaymentCalendarAllocation): void {
     const n = this.prepPartes.length;
     const importes = this.prepPartes.map((p, i) => (i === n - 1 ? this.restoDeTransferencias() : this.numero(p.amount)));
-    const conCheque = this.prepPartes.some((p) => p.metodo === 'cheque');
-    const palabra = conCheque ? 'parte' : 'transferencia';
+    const enPartes = this.prepPartes.some((p) => p.metodo !== 'transferencia');
+    const palabra = enPartes ? 'parte' : 'transferencia';
     if (importes.slice(0, -1).some((x) => !(x > 0))) { this.prepPartesError.set(`Escribe el importe de cada ${palabra} (la última lleva el resto).`); return; }
     if (!(importes[n - 1] > 0)) { this.prepPartesError.set(`Lo escrito ya suma el pago o más: a la última ${palabra} no le queda nada.`); return; }
-    if (this.prepPartes.some((p) => !p.origin)) { this.prepPartesError.set(`Elige de qué cuenta sale cada ${palabra}.`); return; }
+    const sinCaja = this.prepPartes.findIndex((p) => p.metodo === 'efectivo' && !(p.caja ?? '').trim());
+    if (sinCaja >= 0) { this.prepPartesError.set(`La parte ${sinCaja + 1} sale en efectivo: escribe de qué caja sale.`); return; }
+    if (this.prepPartes.some((p) => p.metodo !== 'efectivo' && !p.origin)) { this.prepPartesError.set(`Elige de qué cuenta sale cada ${palabra}.`); return; }
     // `[PGP.234]` Cada cheque, con su número y a nombre de quién (de 2 a 60 letras). El servidor lo revisa igual.
     const sinNumero = this.prepPartes.findIndex((p) => p.metodo === 'cheque' && !/[0-9]{3,}/.test(p.numero));
     if (sinNumero >= 0) { this.prepPartesError.set(`La parte ${sinNumero + 1} es un cheque: escribe su número.`); return; }
     const sinNombre = this.prepPartes.findIndex((p) => p.metodo === 'cheque' && p.nombre.replace(/\s+/g, ' ').trim().length < 2);
     if (sinNombre >= 0) { this.prepPartesError.set(`La parte ${sinNombre + 1} es un cheque: escribe a nombre de quién va.`); return; }
-    // `[PGP.221]` Cada TRANSFERENCIA, dentro del tope de SU banco (el servidor lo revisa igual); un cheque no pasa por el SPEI.
+    // `[PGP.221]` Cada TRANSFERENCIA, dentro del tope de SU banco (el servidor lo revisa igual); ni el cheque ni el efectivo pasan por el SPEI.
     for (let i = 0; i < n; i++) {
       if (this.prepPartes[i].metodo !== 'transferencia') continue;
       const tope = avisoDeTope({ importe: importes[i], banco: this.bancoDeOrigen(this.prepPartes[i].origin), parte: i + 1 });
@@ -6610,10 +6657,11 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
       supplier_payment_account_id: this.prepAccountId || null,
       destination_account_text: this.prepAccountId ? null : (this.prepDestination.trim() || null),
     };
-    const url = `${this.base}/allocations/${a.id}/${conCheque ? 'preparar-en-partes' : 'preparar-en-transferencias'}`;
-    const body: PaymentCalendarPrepararEnTransferencias | PrepararEnPartesBody = conCheque
+    const url = `${this.base}/allocations/${a.id}/${enPartes ? 'preparar-en-partes' : 'preparar-en-transferencias'}`;
+    const body: PaymentCalendarPrepararEnTransferencias | PrepararEnPartesBody = enPartes
       ? { ...destino, partes: this.prepPartes.map((p, i) => ({
-        payment_method: p.metodo, amount: importes[i], bank_account_id: p.origin as string,
+        payment_method: p.metodo, amount: importes[i],
+        ...(p.metodo === 'efectivo' ? { cash_register_text: (p.caja ?? '').trim() } : { bank_account_id: p.origin as string }),
         ...(p.metodo === 'cheque' ? { reference_text: p.numero.trim(), payee_name_text: p.nombre.replace(/\s+/g, ' ').trim() } : {}),
       })) }
       : { ...destino, transferencias: this.prepPartes.map((p, i) => ({ amount: importes[i], bank_account_id: p.origin as string })) };
@@ -6623,7 +6671,7 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
       next: (r) => {
         this.saving.set(false); this.prepareVisible = false; this.prepVarias = false; this.recargarPagos();
         this.toast.add({ severity: 'success', summary: `Partido en ${r.partes.length} ${palabra}s`, life: 10000,
-          detail: `${this.allocationTitle(a)}: ${r.partes.map((p) => `${this.money(p.amount_assigned)}${p.payment_method === 'cheque' ? ' (cheque)' : ''}`).join(' + ')}. Cada una es un pago de este día, ya preparado.` });
+          detail: `${this.allocationTitle(a)}: ${r.partes.map((p) => `${this.money(p.amount_assigned)}${p.payment_method === 'cheque' ? ' (cheque)' : p.payment_method === 'efectivo' ? ' (efectivo)' : ''}`).join(' + ')}. Cada una es un pago de este día, ya preparado.` });
       },
       // El aviso se queda en el diálogo (la factura con descuento dice a cuánto dejar la transferencia): un toast se iría.
       error: (e) => { this.saving.set(false); this.prepPartesError.set(e?.error?.message || 'No se pudo partir el pago.'); },

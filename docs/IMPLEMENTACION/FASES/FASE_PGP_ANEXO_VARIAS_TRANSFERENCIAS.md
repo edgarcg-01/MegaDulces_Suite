@@ -70,7 +70,8 @@ transferencias ya cubren lo que debe: quítala de este pago»**. Aplica al aviso
 - **Volver a juntar** las partes en un pago: no hay botón. Si se partió mal, cada parte se puede mover, quitarle facturas o
   partirse otra vez.
 - **Cheque, efectivo o cargo automático** en varias partes: sólo transferencia (es lo que se midió). ⚠️ **Superado el
-  2026-11-30 por `[PGP.234]` (§10):** una parte puede ser cheque. Efectivo y cargo automático siguen sin partirse.
+  2026-11-30 por `[PGP.234]` (§10):** una parte puede ser cheque. Desde `[PGP.263]` R2 (2026-12-17) también efectivo, con su
+  caja de salida. El cargo automático sigue sin partirse.
 - **Elegir qué factura va en qué transferencia:** se reparten en el orden del pago.
 - **Los 3 pagos ya ejecutados sin casar** con el banco (octubre–noviembre) no se arreglan solos: siguen como están.
 

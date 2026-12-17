@@ -48,6 +48,8 @@ export const EVENTO_SALIDA_AMBIGUA = 'cambiado_con_salida_ambigua';
  * salida «prueba» a las dos y las bloquea a las dos. Medido en prod el 2026-12-15: de 20 pagos abiertos bloqueados, 14
  * lo estaban por una salida que 2 o más pagos se peleaban —cuatro pagos de $6,786.00 contra la salida del 9-dic—, así
  * que al menos 8 de esos 20 bloqueos eran falsos por pura aritmética (una salida paga UN pago).
+ * `[PGP.263]` Un pago en efectivo no la reclama: no sale del banco. Contarlo haría ambigua la salida de su parte hermana en
+ * transferencia por el mismo importe, y dejaría cancelar un pago que sí salió.
  * `importe` y `fecha` son expresiones SQL de la salida. ⛔ Sin `?` en el texto: la guarda que la usa corre con los `?`
  * de knex como parámetros.
  */
@@ -55,7 +57,7 @@ function sqlOtrosQueLaReclaman(importe: string, fecha: string): string {
   return `(SELECT count(*) FROM finance.payment_allocations oa
              JOIN finance.payment_calendar_lots ol ON ol.id = oa.lot_id
             WHERE oa.tenant_id = p.tenant AND oa.id <> p.pago AND oa.status = 'pending'
-              AND oa.paid_bank_movement_id IS NULL
+              AND oa.paid_bank_movement_id IS NULL AND oa.payment_method IS DISTINCT FROM 'efectivo'
               AND abs(oa.amount_assigned - ${importe}) < ${TOLERANCIA}
               AND ${fecha} BETWEEN ol.lot_date - ${DIAS_ANTES} AND p.hoy)`;
 }

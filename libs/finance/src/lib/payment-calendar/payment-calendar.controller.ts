@@ -428,7 +428,7 @@ export class PaymentCalendarController {
 
   @Post('allocations/:id/preparar-en-partes')
   @RequirePermissions(Permission.FINANCE_PAYMENTS_GESTIONAR)
-  @ApiOperation({ summary: '[PGP.234] Prepara un pago que sale en varias partes, cada una con su método: transferencia (misma cuenta destino) o cheque (su número y a nombre de quién). Lo parte en un pago por parte, en el mismo día.' })
+  @ApiOperation({ summary: '[PGP.234] Prepara un pago que sale en varias partes, cada una con su método: transferencia (misma cuenta destino), cheque (su número y a nombre de quién) o [PGP.263] efectivo (su caja de salida). Lo parte en un pago por parte, en el mismo día.' })
   prepararEnPartes(@Param('id') id: string, @Body() dto: PrepararEnPartesDto, @Req() req: AuthedRequest): Promise<PaymentCalendarPartido> {
     return this.svc.prepararEnPartes(id, dto, req.user?.username || 'sistema');
   }

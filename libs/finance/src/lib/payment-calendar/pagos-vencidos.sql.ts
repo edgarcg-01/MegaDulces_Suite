@@ -26,7 +26,7 @@ export const SQL_PENDIENTES_VENCIDOS = `
          a.amount_assigned::float8 AS monto, a.classification, a.created_by, a.authorized_by, a.notes,
          l.status AS lot_status, a.bank_account_id::text AS cuenta,
          (a.kepler_payment_folio IS NOT NULL OR a.paid_bank_movement_id IS NOT NULL) AS ligado,
-         ${SQL_ES_CHEQUE_EMITIDO} AS cheque_emitido
+         ${SQL_ES_CHEQUE_EMITIDO} AS cheque_emitido, coalesce(a.payment_method = 'efectivo', false) AS en_efectivo
     FROM finance.payment_allocations a
     JOIN finance.payment_calendar_lots l ON l.id = a.lot_id
    WHERE a.tenant_id = ? AND a.status = 'pending'
@@ -122,6 +122,8 @@ export interface FilaPendienteVencido {
   cuenta: string | null;
   /** `[PGP.173]` Con cheque y su número en la referencia (`SQL_ES_CHEQUE_EMITIDO`). */
   cheque_emitido: boolean;
+  /** `[PGP.263]` Sale en efectivo: el banco no es su testigo. */
+  en_efectivo: boolean;
 }
 
 /** `[PGP.149]` El evento de la bitácora al regresar un pago que se liberó habiendo salido del banco. */
