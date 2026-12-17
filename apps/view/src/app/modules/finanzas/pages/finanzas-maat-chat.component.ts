@@ -11,6 +11,7 @@ import { MaatService, MaatChatTurn, MaatToolTrace, MaatBriefing, MaatChatResult 
 import { ThotAiInputComponent, ThotAsk, ThotImage } from '../../comercial/components/thot-ai-input.component';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { MAAT_TABS } from '../maat-tabs';
+import { mdAHtml } from '../../../shared/markdown/md-a-html';
 
 /** Mensaje en la UI: turno + (para assistant) bloques de datos de las tools. */
 interface ChatMsg {
@@ -884,7 +885,7 @@ export class FinanzasMaatChatComponent implements OnInit {
 
   /** Durante el reveal renderiza markdown en vivo (sin cache, el texto parcial es único). */
   renderStream(m: ChatMsg): SafeHtml {
-    if (m.streaming) return this.sanitizer.bypassSecurityTrustHtml(this.mdToHtml(m.content || ''));
+    if (m.streaming) return this.sanitizer.bypassSecurityTrustHtml(mdAHtml(m.content || ''));
     return this.renderMd(m.content);
   }
 
@@ -896,7 +897,7 @@ export class FinanzasMaatChatComponent implements OnInit {
   renderMd(src: string): SafeHtml {
     const cached = this.mdCache.get(src);
     if (cached) return cached;
-    const safe = this.sanitizer.bypassSecurityTrustHtml(this.mdToHtml(src || ''));
+    const safe = this.sanitizer.bypassSecurityTrustHtml(mdAHtml(src || ''));
     this.mdCache.set(src, safe);
     return safe;
   }
@@ -909,99 +910,6 @@ export class FinanzasMaatChatComponent implements OnInit {
       return v || f;
     };
     return [g('--chart-1', '#F05A28'), g('--chart-2', '#185FA5'), g('--chart-3', '#16A34A'), g('--chart-4', '#D97706')];
-  }
-
-  private esc(s: string): string {
-    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  }
-
-  private inlineMd(s: string): string {
-    return s
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<em>$2</em>')
-      .replace(/\b_([^_]+)_\b/g, '<em>$1</em>')
-      // links internos a la app (deep-links de Maat) → navegan por router (data-internal)
-      .replace(/\[([^\]]+)\]\((\/[^\s)]+)\)/g,
-        '<a href="$2" data-internal class="tc-doclink">$1 <i class="pi pi-external-link"></i></a>')
-      // links externos → nueva pestaña
-      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-        '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-  }
-
-  private splitRow(s: string): string[] {
-    let r = s.trim();
-    if (r.startsWith('|')) r = r.slice(1);
-    if (r.endsWith('|')) r = r.slice(0, -1);
-    return r.split('|').map((c) => c.trim());
-  }
-
-  private isTableSep(s: string): boolean {
-    return /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(s);
-  }
-
-  private mdTable(header: string[], body: string[][]): string {
-    const cols = header.length;
-    const isNum = (v: string) => /^[$+\-]?\s?[\d][\d.,\s]*%?$/.test((v || '').trim());
-    const numCol: boolean[] = [];
-    for (let c = 0; c < cols; c++) {
-      const vals = body.map((r) => r[c] ?? '').filter((v) => v !== '');
-      numCol[c] = vals.length > 0 && vals.filter(isNum).length >= Math.ceil(vals.length / 2);
-    }
-    const th = header.map((h, c) => `<th class="${numCol[c] ? 'tc-r' : ''}">${this.inlineMd(h)}</th>`).join('');
-    const rows = body.map((r) => '<tr>' + header.map((_, c) => {
-      const cls = `${numCol[c] ? 'tc-r ' : ''}${c === 0 ? 'tc-strong' : ''}`.trim();
-      return `<td class="${cls}">${this.inlineMd(r[c] ?? '')}</td>`;
-    }).join('') + '</tr>').join('');
-    return `<div class="tc-table-wrap"><table class="tc-table"><thead><tr>${th}</tr></thead><tbody>${rows}</tbody></table></div>`;
-  }
-
-  private mdToHtml(raw: string): string {
-    const lines = this.esc(raw).split(/\r?\n/);
-    const out: string[] = [];
-    let list: 'ul' | 'ol' | null = null;
-    let quote = false;
-    const closeList = () => { if (list) { out.push(`</${list}>`); list = null; } };
-    const closeQuote = () => { if (quote) { out.push('</blockquote>'); quote = false; } };
-    const close = () => { closeList(); closeQuote(); };
-
-    for (let i = 0; i < lines.length; i++) {
-      const t = lines[i].trim();
-      if (!t) { close(); continue; }
-
-      if (t.includes('|') && i + 1 < lines.length && this.isTableSep(lines[i + 1])) {
-        close();
-        const header = this.splitRow(t);
-        const body: string[][] = [];
-        let j = i + 2;
-        while (j < lines.length && lines[j].trim().includes('|') && !this.isTableSep(lines[j])) {
-          body.push(this.splitRow(lines[j].trim()));
-          j++;
-        }
-        out.push(this.mdTable(header, body));
-        i = j - 1;
-        continue;
-      }
-
-      if (/^(-{3,}|\*{3,}|_{3,})$/.test(t)) { close(); out.push('<hr class="tc-md-hr">'); continue; }
-
-      const h = t.match(/^(#{1,3})\s+(.*)$/);
-      if (h) { close(); out.push(`<p class="tc-md-h tc-md-h${h[1].length}">${this.inlineMd(h[2])}</p>`); continue; }
-
-      const bq = t.match(/^>\s?(.*)$/);
-      if (bq) { closeList(); if (!quote) { out.push('<blockquote>'); quote = true; } out.push(`<p>${this.inlineMd(bq[1])}</p>`); continue; }
-
-      const ul = t.match(/^[-*]\s+(.*)$/);
-      if (ul) { closeQuote(); if (list !== 'ul') { closeList(); out.push('<ul>'); list = 'ul'; } out.push(`<li>${this.inlineMd(ul[1])}</li>`); continue; }
-
-      const ol = t.match(/^\d+\.\s+(.*)$/);
-      if (ol) { closeQuote(); if (list !== 'ol') { closeList(); out.push('<ol>'); list = 'ol'; } out.push(`<li>${this.inlineMd(ol[1])}</li>`); continue; }
-
-      close();
-      out.push(`<p>${this.inlineMd(t)}</p>`);
-    }
-    close();
-    return out.join('');
   }
 
   /** Detecta si el usuario está cerca del fondo para mostrar/ocultar el botón "ir al final". */

@@ -3,7 +3,7 @@ import { CanMatchFn, Route, Router, Routes, UrlMatcher } from '@angular/router';
 import { LayoutComponent } from './modules/dashboard/layout/layout.component';
 import { authGuard } from './core/guards/auth.guard';
 import { aFilaDeSurtido, aSurtirPreventa, mesaSoloConPedido } from './modules/almacen/almacen-pedidos.redirecciones';
-import { permissionGuard, anyPermissionGuard, carteraEntryGuard, gastosAreaEntryGuard, colaboradorGuard, comercialHomeGuard, mktHomeGuard, almacenHomeGuard, logisticaHomeGuard, comprasHomeGuard, finanzasHomeGuard, contabilidadHomeGuard, adminHomeGuard, repartoHomeGuard, telemarketingHomeGuard, preciosHomeGuard, desarrolladoresHomeGuard, servicioHomeGuard, rhHomeGuard, tareasHomeGuard, valesHomeGuard } from './core/guards/permission.guard';
+import { permissionGuard, explicitPermissionGuard, anyPermissionGuard, carteraEntryGuard, gastosAreaEntryGuard, colaboradorGuard, comercialHomeGuard, mktHomeGuard, almacenHomeGuard, logisticaHomeGuard, comprasHomeGuard, finanzasHomeGuard, contabilidadHomeGuard, adminHomeGuard, repartoHomeGuard, telemarketingHomeGuard, preciosHomeGuard, desarrolladoresHomeGuard, servicioHomeGuard, rhHomeGuard, tareasHomeGuard, valesHomeGuard } from './core/guards/permission.guard';
 import { aLaPantallaUnica } from './modules/rh/rh-una-pantalla.guard';
 import { destinoDeSucursal } from './modules/sucursal/sucursal-personal.util';
 import { Permission } from './core/constants/permissions';
@@ -3149,6 +3149,12 @@ export const routes: Routes = [
         path: 'roles',
         loadComponent: () => import('./modules/dashboard/admin-catalogs/admin-catalogs.component').then(m => m.AdminCatalogsComponent),
         canActivate: [permissionGuard(Permission.ROLES_VER)]
+      },
+      // `[PAS.3.1]` Pregúntale a la Suite (ADR-137): llave explícita, sin paso libre de admin (espeja @SinGodMode).
+      {
+        path: 'agente-suite',
+        loadComponent: () => import('./modules/agente-suite/pages/agente-suite.component').then(m => m.AgenteSuiteComponent),
+        canActivate: [explicitPermissionGuard(Permission.PLATFORM_AGENTE_PREGUNTAR)]
       },
       // `[TOR.3]` Las torres de control reemplazan a «Salud DB». La ruta vieja redirige: la usan
       // la bandeja de Mi trabajo y el aviso global de salud.

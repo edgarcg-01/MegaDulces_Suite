@@ -132,6 +132,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // aunque tuvieran permiso propio. Declararlas es la mitad del trabajo de partirlas.
           // `[TOR.3]` Un solo permiso para las dos torres (Sistemas y Desarrollo); el id se conserva.
           { id: 'db-health', label: 'Torres de control (Sistemas y Desarrollo)', route: '/admin/torre/sistemas', view: [Permission.PLATFORM_HEALTH_VER], manage: [] },
+          // `[PAS.3.1]` Pregúntale a la Suite (ADR-137). La casilla se reparte por persona: el agente lee nómina y banco.
+          { id: 'agente-suite', label: 'Pregúntale a la Suite', route: '/admin/agente-suite', view: [Permission.PLATFORM_AGENTE_PREGUNTAR], manage: [] },
           { id: 'expense-areas', label: 'Áreas de gasto', route: '/admin/areas-gasto', view: [], manage: [Permission.FINANCE_EXPENSE_AREAS_GESTIONAR] },
           { id: 'promoters', label: 'Promotores de marca', route: '/admin/promotores', view: [], manage: [Permission.COMMERCIAL_PROMOTERS_GESTIONAR] },
         ],

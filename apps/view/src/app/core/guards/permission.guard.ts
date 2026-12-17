@@ -50,6 +50,20 @@ export const permissionGuard = (requiredPermission: Permission): CanActivateFn =
 };
 
 /**
+ * `[PAS.3.1]` La clave EXPLÍCITA, sin el paso libre de admin/superadmin: espeja a `@SinGodMode()` del
+ * servidor. Para lo que un administrador no debe abrir sólo por su rol (el agente lee nómina y banco).
+ */
+export const explicitPermissionGuard = (requiredPermission: Permission): CanActivateFn => {
+  return (_route, state) => {
+    const authService = inject(AuthService);
+    const perms = inject(PermissionsService);
+    const router = inject(Router);
+    if (!authService.isAuthenticated) return loginUrlTree(router, state.url, 'required');
+    return perms.hasExplicit(requiredPermission) ? true : denied(router, state.url, requiredPermission);
+  };
+};
+
+/**
  * Variante OR: deja pasar si el usuario tiene CUALQUIERA de los permisos.
  * Útil para superficies que sirven a dos roles (ej. Mapa de Campo: tracking
  * con RUTAS_VER o inteligencia comercial con COMMERCIAL_MAP_VER).
