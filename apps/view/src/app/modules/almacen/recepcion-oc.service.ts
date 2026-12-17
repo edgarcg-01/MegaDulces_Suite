@@ -10,6 +10,7 @@ import type {
   OcParaRecibirDetalle,
   OcsParaRecibirResponse,
   SucursalesParaRecibirResponse,
+  EtiquetasDeLoRecibidoResponse,
   RecibidoRegistrado,
   RegistrarRecibidoRequest,
   RegistrarRecibidoResponse,
@@ -53,6 +54,11 @@ export class RecepcionOcService {
 
   registrar(folio: string, pedido: RegistrarRecibidoRequest): Observable<RegistrarRecibidoResponse> {
     return this.http.post<RegistrarRecibidoResponse>(`${this.base}/${encodeURIComponent(folio)}/received`, pedido);
+  }
+
+  /** [PQ.112.13] E2b: las etiquetas de lo recibido de un producto, otra vez (salen en la PC de quien lo pide). */
+  etiquetas(id: string, requestKey: string): Observable<EtiquetasDeLoRecibidoResponse> {
+    return this.http.post<EtiquetasDeLoRecibidoResponse>(`${this.base}/received/${encodeURIComponent(id)}/labels`, { request_key: requestKey });
   }
 
   anular(id: string, motivo: string): Observable<RecibidoRegistrado> {

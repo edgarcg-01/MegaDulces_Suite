@@ -361,8 +361,17 @@ const REFRESCO_MS = 30_000;
                     @if (x.estado === 'anulada') {
                       <span class="ro-row-s ro-der">Anulado por {{ x.anulada_por }}</span>
                       <span class="ro-row-s ro-motivo">{{ x.anulada_motivo }}</span>
-                    } @else if (x.puede_anular && !cerrada()) {
-                      <button type="button" class="ro-anular" (click)="pedirAnular(x)">Anular</button>
+                    } @else {
+                      <span class="ro-acts">
+                        @if (x.cajas > 0) {
+                          <button type="button" class="ro-etq" [disabled]="!!etiquetando()" (click)="etiquetasDe(x)">
+                            <i class="pi pi-print" aria-hidden="true"></i> {{ etiquetando() === x.id ? 'Mandando…' : 'Etiquetas' }}
+                          </button>
+                        }
+                        @if (x.puede_anular && !cerrada()) {
+                          <button type="button" class="ro-anular" (click)="pedirAnular(x)">Anular</button>
+                        }
+                      </span>
                     }
                   </li>
                 }
@@ -495,7 +504,7 @@ const REFRESCO_MS = 30_000;
       background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--r-md);
     }
     textarea.ro-in { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-body); }
-    .ro-in:focus-visible, .ro-row:focus-visible, .ro-caja:focus-visible, .ro-chip:focus-visible, .ro-back:focus-visible, .ro-anular:focus-visible {
+    .ro-in:focus-visible, .ro-row:focus-visible, .ro-caja:focus-visible, .ro-chip:focus-visible, .ro-back:focus-visible, .ro-anular:focus-visible, .ro-etq:focus-visible {
       outline: 2px solid var(--focus-ring); outline-offset: 2px;
     }
     .ro-cad { display: flex; gap: var(--sp-2); }
@@ -538,7 +547,8 @@ const REFRESCO_MS = 30_000;
     .ro-gris { color: var(--text-faint); font-weight: var(--fw-regular); }
     .ro-anulado .ro-prod-t, .ro-anulado .ro-prod-n { color: var(--text-faint); text-decoration: line-through; }
     .ro-motivo { grid-column: 1 / -1; }
-    .ro-anular {
+    .ro-acts { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: var(--sp-2); }
+    .ro-anular, .ro-etq {
       grid-column: 2; justify-self: end; min-height: max(2.75rem, var(--tap-min)); padding: 0 var(--sp-3); cursor: pointer;
       font: inherit; font-size: var(--fs-sm); color: var(--text-muted); background: none; border: 1px solid var(--border-color); border-radius: var(--r-sm);
     }
@@ -1054,6 +1064,37 @@ export class AndenRecibirOcComponent {
   }
 
   // ── lo recibido ──
+
+  /** El producto que está mandando sus etiquetas otra vez (uno a la vez: el doble toque no las manda dos veces). */
+  readonly etiquetando = signal<string | null>(null);
+
+  /**
+   * E2b: las etiquetas de un producto ya guardado, otra vez. En la PC salen aquí; en el teléfono se mandan a la PC de
+   * la misma persona (lo guardado sin PC abierta se recupera así).
+   */
+  async etiquetasDe(x: RenglonRecibido): Promise<void> {
+    if (this.etiquetando()) return;
+    const llave = `reimp-${x.id}-${Date.now()}`.toLowerCase();
+    this.llavesDeAqui.add(llave);
+    this.etiquetando.set(x.id);
+    try {
+      const r = await firstValueFrom(this.api.etiquetas(x.id, llave));
+      if (this.imprimeAqui) {
+        this.impresas.add(llave);
+        this.ultimaTanda.set({ nombre: r.nombre, etiquetas: r.etiquetas });
+        imprimirEtiquetasRecepcion(r.etiquetas);
+        this.anuncio.set(`${r.etiquetas.length} ${r.etiquetas.length === 1 ? 'etiqueta' : 'etiquetas'} de ${r.nombre}.`);
+      } else if (r.pcs_imprimiendo > 0) {
+        this.toast?.add({ severity: 'success', summary: 'Mandadas a tu PC', detail: `${r.etiquetas.length} de ${r.nombre}`, life: 3000 });
+      } else {
+        this.toast?.add({ severity: 'warn', summary: 'Sin PC abierta', detail: 'Abre Recibir camión en la PC del andén con tu usuario y vuelve a tocar Etiquetas.', life: 8000 });
+      }
+    } catch (e) {
+      this.toast?.add({ severity: 'error', summary: 'No salieron', detail: motivoHttp(e as ErrorHttpLike, 'mandar las etiquetas'), life: 8000 });
+    } finally {
+      this.etiquetando.set(null);
+    }
+  }
 
   pedirAnular(x: RenglonRecibido): void {
     this.motivoAnular.set('');

@@ -18,6 +18,7 @@ import {
   type CajaRegistrada,
   type ColorDeRollo,
   type CorregirCaducidadRequest,
+  type EtiquetaCajaRecepcion,
   type RegistrarCajasRequest,
   type RegistrarCajasResponse,
 } from '@megadulces/contracts';
@@ -243,6 +244,25 @@ export class ReceivingBoxesService {
       const caja = conNombre(fila);
       return { caja, etiqueta: etiquetaDeCaja(caja) };
     });
+  }
+
+  /**
+   * `[PQ.112.13]` E2b — las etiquetas de las cajas vigentes de UN producto recibido contra la OC, otra vez (no salieron
+   * porque no había PC abierta, o la hoja se atoró). Cada caja deja su evento «reimpresa». Dentro de la transacción de
+   * quien llama, que ya revisó el alcance.
+   */
+  async etiquetasDeLoRecibido(trx: Knex, tenantId: string, scanLineId: string, quien: string): Promise<EtiquetaCajaRecepcion[]> {
+    const { rows } = await trx.raw(
+      `SELECT ${COLS} FROM commercial.receiving_boxes WHERE scan_line_id = ? AND estado = 'vigente' ORDER BY consecutivo`,
+      [scanLineId],
+    );
+    const filas = rows as FilaCaja[];
+    if (filas.length) {
+      await trx('commercial.receiving_box_events').insert(
+        filas.map((f) => ({ tenant_id: tenantId, box_id: f.id, evento: 'reimpresa', created_by: quien })),
+      );
+    }
+    return filas.map(conNombre).map(etiquetaDeCaja);
   }
 
   /** `POST commercial/receiving/boxes/:numero/expiry` — corrige la caducidad y devuelve la etiqueta nueva. */

@@ -24,6 +24,7 @@ import {
   type RegistrarRecibidoResponse,
   type RenglonRecibido,
   type SucursalesParaRecibirResponse,
+  type EtiquetasDeLoRecibidoResponse,
 } from '@megadulces/contracts';
 import { AREA_RECEPCION } from './recepcion-por-oc.area';
 import { RecepcionEtiquetasGateway } from './recepcion-etiquetas.gateway';
@@ -323,6 +324,32 @@ export class RecepcionPorOcService {
    * equivocado) y sus cajas vigentes. No se borra nada; cada caja deja su evento. La segunda vez no hace nada.
    * Cada quien anula lo suyo; lo que registró otra persona sólo lo anula quien supervisa la recepción (Edgar, 2026-12-16).
    */
+  /**
+   * `POST commercial/receiving/oc/received/:id/labels` — [PQ.112.13] E2b: las etiquetas de lo recibido de un producto,
+   * otra vez, a la PC de quien lo pide (y en la respuesta, para la PC que lo pidió). Para lo guardado sin PC abierta o
+   * una hoja atorada. Sólo las cajas vigentes; lo anulado no lleva etiquetas. No cambia lo recibido.
+   */
+  async etiquetasDeLoRecibido(idRaw: string, llaveRaw: string | null | undefined): Promise<EtiquetasDeLoRecibidoResponse> {
+    const id = String(idRaw ?? '').trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new BadRequestException('No es un registro válido.');
+    const llave = String(llaveRaw ?? '').trim().toLowerCase();
+    if (!llave || llave.length > 100) throw new BadRequestException('Falta la llave del envío.');
+    const tenantId = this.tenantCtx.requireTenantId();
+    const yo = this.quien();
+    const r = await this.tenantKnex.run(async (trx) => {
+      const { rows } = await trx.raw(`SELECT id, sucursal, sku, nombre, estado FROM commercial.receiving_scan_lines WHERE id = ?`, [id]);
+      const fila = rows[0] as { id: string; sucursal: string; sku: string; nombre: string | null; estado: string } | undefined;
+      if (!fila) throw new NotFoundException('No existe ese registro.');
+      await this.scope.assertCanWrite('warehouse', fila.sucursal, AREA_RECEPCION);
+      if (fila.estado === 'anulada') throw new ConflictException('Esto está anulado: sus etiquetas ya no se imprimen.');
+      const etiquetas = await this.cajas.etiquetasDeLoRecibido(trx, tenantId, fila.id, yo ?? 'sin usuario');
+      if (!etiquetas.length) throw new ConflictException('Esto no tiene cajas con etiqueta.');
+      return { nombre: fila.nombre ?? fila.sku, etiquetas };
+    });
+    const pcs = this.aLaPc ? await this.aLaPc.enviar(tenantId, yo, { request_key: llave, nombre: r.nombre, etiquetas: r.etiquetas }) : 0;
+    return { ...r, pcs_imprimiendo: pcs };
+  }
+
   async anular(idRaw: string, motivoRaw: string | null | undefined, pide: QuienPide): Promise<RecibidoRegistrado> {
     const id = String(idRaw ?? '').trim();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new BadRequestException('No es un registro válido.');

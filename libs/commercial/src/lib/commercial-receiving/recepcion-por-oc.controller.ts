@@ -10,6 +10,8 @@ import type {
   OcParaRecibirDetalle,
   OcsParaRecibirResponse,
   SucursalesParaRecibirResponse,
+  EtiquetasDeLoRecibidoRequest,
+  EtiquetasDeLoRecibidoResponse,
   RecibidoRegistrado,
   RegistrarRecibidoRequest,
   RegistrarRecibidoResponse,
@@ -124,6 +126,14 @@ export class RecepcionPorOcController {
   })
   registrar(@Param('folio') folio: string, @Body() body: RegistrarRecibidoRequest): Promise<RegistrarRecibidoResponse> {
     return this.service.registrar(folio, body);
+  }
+
+  @Post('received/:id/labels')
+  @HttpCode(200)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({ summary: 'Las etiquetas de lo recibido de un producto, otra vez, a la PC de quien lo pide (y en la respuesta). Sólo cajas vigentes; deja el evento «reimpresa».' })
+  etiquetas(@Param('id') id: string, @Body() body: EtiquetasDeLoRecibidoRequest): Promise<EtiquetasDeLoRecibidoResponse> {
+    return this.service.etiquetasDeLoRecibido(id, body?.request_key);
   }
 
   @Post('received/:id/void')

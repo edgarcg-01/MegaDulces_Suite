@@ -217,6 +217,20 @@ export interface RegistrarRecibidoResponse {
   pcs_imprimiendo?: number;
 }
 
+/**
+ * `[PQ.112.13]` E2b — `POST commercial/receiving/oc/received/:id/labels`: las etiquetas de lo recibido de un producto,
+ * otra vez. La llave la pone la pantalla (una por toque) para que la PC que lo pidió no las imprima dos veces.
+ */
+export interface EtiquetasDeLoRecibidoRequest {
+  request_key: string;
+}
+export interface EtiquetasDeLoRecibidoResponse {
+  nombre: string;
+  etiquetas: EtiquetaCajaRecepcion[];
+  /** A cuántas PC de quien lo pidió se mandaron. */
+  pcs_imprimiendo: number;
+}
+
 /** `[PQ.112.13]` E2b — lo que el servidor manda a la PC de la persona al guardar un producto (evento `etiquetas`). */
 export interface EtiquetasParaLaPc {
   /** La llave del envío: la PC imprime una vez por llave. */
