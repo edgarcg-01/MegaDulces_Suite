@@ -210,3 +210,20 @@ export function camposDelIntento(i: IntentoDeOrden, intento: number, intentosAnt
 export function disponiblesHoy(tope: number | null, escritasHoy: number): number {
   return tope == null ? Number.POSITIVE_INFINITY : Math.max(0, tope - escritasHoy);
 }
+
+/** Un producto de lo recibido con su acumulado de entradas en Kepler (`kdik.c5`, `null` sin ficha) y la suma de su kardex. */
+export interface AcumuladoDelProducto { sku: string; acumulado: number | null; kardex: number }
+
+/**
+ * Los productos cuyo acumulado de entradas ya no es la suma de su kardex (anexo R §3g). En una sucursal medida sin
+ * reinicio (`reinicia_acumulados = false`) esto es la red: si Kepler empezara a reiniciar, el primer producto reiniciado
+ * deja de cuadrar y la OC se va a mano en vez de escribir encima. Sin ficha también se va a mano.
+ */
+export function acumuladosQueNoCuadran(productos: readonly AcumuladoDelProducto[]): string[] {
+  const fuera: string[] = [];
+  for (const p of productos) {
+    if (p.acumulado == null || !Number.isFinite(p.acumulado)) fuera.push(`${p.sku}: sin ficha de costo en Kepler`);
+    else if (!Number.isFinite(p.kardex) || Math.abs(p.acumulado - p.kardex) >= 0.001) fuera.push(`${p.sku}: sus entradas acumuladas no son la suma de su kardex`);
+  }
+  return fuera;
+}

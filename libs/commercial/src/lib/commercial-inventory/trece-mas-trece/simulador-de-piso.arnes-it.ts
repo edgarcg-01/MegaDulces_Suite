@@ -82,6 +82,13 @@ export interface Escenario {
    */
   enCajasDe?: number;
   /**
+   * `[ICR.R6b]` Lugar (`anaquel|nivel|sku`) → piezas por caja: en ESOS renglones se teclea en cajas declarando las
+   * piezas por caja, igual que `enCajasDe` pero renglón por renglón (en La Piedad, el 8-dic, fueron 188 renglones en
+   * una unidad distinta de la pieza y el resto en piezas). Manda sobre `enCajasDe`. Si la cantidad no es múltiplo, va
+   * en piezas.
+   */
+  enCajasEn?: Record<string, number>;
+  /**
    * `[ICR.13+13.RC]` Desde el 2026-12-07 el recuento completo de quien contó poco lo ORDENA el supervisor (un folio
    * nuevo nace con `recuento_completo_automatico: 0`). Los escenarios y sus respuestas se escribieron con la regla
    * vieja (automática), así que el simulador abre con ella salvo que el escenario pida la nueva con `false`. La regla
@@ -103,6 +110,17 @@ export interface Escenario {
 export interface Fallas {
   /** Quien cuente este anaquel mira OTRO: teclea, nivel por nivel, lo que hay en el segundo (Yurécuaro F1). */
   anaquelEquivocado?: Record<string, string>;
+  /**
+   * `[ICR.R6b]` Lugares donde quien cuenta tiene PAQUETES y los declara como CAJAS (Yurécuaro §2, «unidad
+   * equivocada»: 19 paquetes de Milky Way anotados como cajas, unas 3,600 piezas de más). Lo tecleado y el factor
+   * los pone el escenario (`conducta.fijo` y `enCajasEn`); esto sólo deja el intento, para probar que llegó al piso.
+   */
+  cajaContraPaquete?: string[];
+  /**
+   * `[ICR.R6b]` Nivel (`anaquel|nivel`) → productos que quien cuenta ese nivel anota AHÍ aunque no estén ahí, con la
+   * cantidad que tiene en su lugar (Yurécuaro §2: «Halls, Clorets y Trident en su anaquel y otra vez en otro», 84).
+   */
+  tambienEn?: Record<string, { sku: string; cantidad: number }[]>;
   /** Lugar → cuántas veces MÁS se captura, cada una como captura nueva (captura doble: Yurécuaro F2 y F3). */
   repetidas?: Record<string, number>;
   /** Lugar → cuántas veces más el teléfono REENVÍA la misma captura (el mismo `scan_uuid`: un reintento de red). */
@@ -516,7 +534,12 @@ export async function correrEscenario(knex: Knex, esc: Escenario): Promise<Resul
     let nScan = 0;
     // `[ICR.13+13.O8]` Lo que sube el teléfono para una cantidad: en piezas, o en cajas declarando las piezas por caja.
     const porCaja = esc.enCajasDe ?? 0;
-    const comoSeTeclea = (q: number) => (porCaja > 1 && q > 0 && q % porCaja === 0 ? { quantity: q / porCaja, unit: 'CJA', unit_factor: porCaja } : { quantity: q });
+    // `[ICR.R6b]` …o renglón por renglón (`enCajasEn`), que manda.
+    const comoSeTeclea = (q: number, e: Pick<Envio, 'anaquel' | 'nivel' | 'sku'>) => {
+      const f = esc.enCajasEn?.[`${e.anaquel}|${e.nivel}|${e.sku}`] ?? porCaja;
+      return f > 1 && q > 0 && q % f === 0 ? { quantity: q / f, unit: 'CJA', unit_factor: f } : { quantity: q };
+    };
+    const cajaContraPaquete = new Set(fallas.cajaContraPaquete ?? []);
     // ── `[ICR.13+13.O7]` El estado de las fallas sembradas ──
     const tardias = new Set(fallas.tardias ?? []);
     const porSubir = new Map<Persona, { envio: Envio; aisle: string; pass: number; bin: string }[]>();
@@ -701,7 +724,7 @@ export async function correrEscenario(knex: Knex, esc: Escenario): Promise<Resul
           const mandar = (envio: Envio) =>
             llamar('contar.capturar', () =>
               conteo(p).submitCount(folio, {
-                product_id: productoDe[envio.sku], ...comoSeTeclea(envio.cantidad), ...(fallas.noHayConBoton && envio.cantidad === 0 ? { none_found: true } : {}), scan_uuid: envio.scan_uuid, capture_pass: t.pass, aisle_id: t.aisle, capture_kind: 'add', bin_id: bin,
+                product_id: productoDe[envio.sku], ...comoSeTeclea(envio.cantidad, envio), ...(fallas.noHayConBoton && envio.cantidad === 0 ? { none_found: true } : {}), scan_uuid: envio.scan_uuid, capture_pass: t.pass, aisle_id: t.aisle, capture_kind: 'add', bin_id: bin,
               } as never),
             );
           for (const s of Object.keys(productos).sort()) {
@@ -733,6 +756,10 @@ export async function correrEscenario(knex: Knex, esc: Escenario): Promise<Resul
               continue;
             }
             t.conCaptura.add(nivel);
+            // `[ICR.R6b]` Lo que subió en cajas renglón por renglón (`enCajasEn`), y los paquetes declarados como cajas:
+            // los dos quedan como intento aceptado, para que la prueba cuente cuántos llegaron al piso.
+            if (esc.enCajasEn?.[lugar] && 'unit' in comoSeTeclea(q, envio)) intento(p, `en cajas|${lugar}`, r);
+            if (cajaContraPaquete.has(lugar)) intento(p, `caja contra paquete|${lugar}`, r);
             // La captura doble: otra captura nueva del mismo producto en el mismo lugar.
             for (let k = 0; k < (fallas.repetidas?.[lugar] ?? 0); k++) {
               const otra = nuevo();
@@ -747,6 +774,17 @@ export async function correrEscenario(knex: Knex, esc: Escenario): Promise<Resul
               intento(p, `reenvío de la misma captura|${lugar}`, rr, rr.ok && (rr.ok as any).duplicate ? 'duplicate' : undefined);
             }
           }
+          // `[ICR.R6b]` Anota aquí productos que no están aquí (el mismo producto en dos anaqueles, Yurécuaro §2).
+          // Sólo si su anaquel no es el equivocado: ahí ya teclea lo de otro.
+          if (!fallas.anaquelEquivocado?.[t.anaquel])
+            for (const x of fallas.tambienEn?.[`${t.anaquel}|${nivel}`] ?? []) {
+              const envio: Envio = { scan_uuid: id(`scan|${++nScan}`), por: p, anaquel: t.anaquel, nivel, sku: x.sku, cantidad: x.cantidad, rechazo: null };
+              envios.push(envio);
+              const rr = await mandar(envio);
+              if (rr.error) envio.rechazo = { codigo: rr.error.codigo, mensaje: rr.error.mensaje };
+              else t.conCaptura.add(nivel);
+              intento(p, `anotado también en|${t.anaquel}|${nivel}|${x.sku}`, rr);
+            }
           // Se mete en el anaquel que tiene OTRA persona (una sola vez, cuando haya alguien más contando).
           if (fallas.seMeteEnOtro?.includes(p) && !seMetio.has(p)) {
             const otro = contadores.map((c) => ({ c, w: trabajo.get(c) ?? null })).find((x) => x.c !== p && contando.has(x.c) && x.w && !x.w.ayuda && x.w.anaquel !== t.anaquel);
@@ -816,7 +854,7 @@ export async function correrEscenario(knex: Knex, esc: Escenario): Promise<Resul
             envios.push(x.envio);
             const rt = await llamar('contar.capturar', () =>
               conteo(p).submitCount(folio, {
-                product_id: productoDe[x.envio.sku], ...comoSeTeclea(x.envio.cantidad), ...(fallas.noHayConBoton && x.envio.cantidad === 0 ? { none_found: true } : {}), scan_uuid: x.envio.scan_uuid, capture_pass: x.pass, aisle_id: x.aisle, capture_kind: 'add', bin_id: x.bin,
+                product_id: productoDe[x.envio.sku], ...comoSeTeclea(x.envio.cantidad, x.envio), ...(fallas.noHayConBoton && x.envio.cantidad === 0 ? { none_found: true } : {}), scan_uuid: x.envio.scan_uuid, capture_pass: x.pass, aisle_id: x.aisle, capture_kind: 'add', bin_id: x.bin,
               } as never),
             );
             if (rt.error) x.envio.rechazo = { codigo: rt.error.codigo, mensaje: rt.error.mensaje };

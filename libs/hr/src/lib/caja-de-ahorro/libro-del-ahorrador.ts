@@ -60,6 +60,8 @@ export interface CuadreDelLibro {
   abonadoAlPrestamo: bigint;
   /** Lo que la empresa retuvo de la nómina y el libro no ve enviado al banco. */
   retenidoNoEnviado: bigint;
+  /** `[CAH.1.1b]` Lo que el libro ve enviado al fondo por el banco (envíos vivos). */
+  enviadoAlFondo: bigint;
   controles: { cuentasContraAsientos: Control; sumaCero: Control; reciboContraLibro: Control };
 }
 
@@ -73,9 +75,15 @@ const pesos = (c: bigint): string => {
  * Decide los tres controles.
  *
  * @param fondoEnCuenta lo que dice `FONDO_CAJA_AHORRO` (negativo = lo que se le debe al fondo).
- * @param movimientosAjenosDelFondo cuántas líneas del fondo NO son una semana ni la reversa de una.
+ * @param movimientosAjenosDelFondo cuántas líneas del fondo NO son una semana, un envío ni la reversa de uno.
+ * @param enviadoAlFondo `[CAH.1.1b]` lo que los envíos vivos sacaron por el banco. ⭐ Sin contarlo, el
+ *   primer envío volvería «no aplica» la suma cero: el fondo dejaría de ser el espejo de las
+ *   personas justo cuando por fin se puede comparar contra el banco.
  */
-export function cuadrarLibro(personas: readonly PersonaDelLibro[], fondoEnCuenta: bigint, movimientosAjenosDelFondo: number): CuadreDelLibro {
+export function cuadrarLibro(
+  personas: readonly PersonaDelLibro[], fondoEnCuenta: bigint, movimientosAjenosDelFondo: number,
+  enviadoAlFondo = 0n,
+): CuadreDelLibro {
   let ahorrado = 0n, abonado = 0n, difAsientos = 0n, difRecibo = 0n, enAsientos = 0n;
   let noCuadranAsientos = 0, noCuadranRecibo = 0;
 
@@ -95,16 +103,18 @@ export function cuadrarLibro(personas: readonly PersonaDelLibro[], fondoEnCuenta
   });
 
   const enCuentas = ahorrado + abonado;
+  // El fondo queda en «lo que se le debe» más «lo que ya salió»: fondo = −personas + enviado.
+  const fondo = fondoEnCuenta - enviadoAlFondo;
   const sumaCero: Control = movimientosAjenosDelFondo > 0
     ? {
-      cuadra: null, diferencia: enCuentas + fondoEnCuenta,
-      explicacion: `no aplica: el fondo tiene ${movimientosAjenosDelFondo} movimiento(s) que no son semanas de caja de ahorro, así que ya no tiene por qué ser el espejo de las personas`,
+      cuadra: null, diferencia: enCuentas + fondo,
+      explicacion: `no aplica: el fondo tiene ${movimientosAjenosDelFondo} movimiento(s) que no son semanas ni envíos de caja de ahorro, así que ya no tiene por qué ser el espejo de las personas`,
     }
     : {
-      cuadra: enCuentas + fondoEnCuenta === 0n, diferencia: enCuentas + fondoEnCuenta,
-      explicacion: enCuentas + fondoEnCuenta === 0n
-        ? `lo de las personas (${pesos(enCuentas)}) es exactamente lo que el fondo debe`
-        : `lo de las personas (${pesos(enCuentas)}) y lo que el fondo debe (${pesos(-fondoEnCuenta)}) difieren en ${pesos(enCuentas + fondoEnCuenta)}`,
+      cuadra: enCuentas + fondo === 0n, diferencia: enCuentas + fondo,
+      explicacion: enCuentas + fondo === 0n
+        ? `lo de las personas (${pesos(enCuentas)}) es exactamente lo que el fondo debe más lo que ya se le envió`
+        : `lo de las personas (${pesos(enCuentas)}) y lo que el fondo debe más lo enviado (${pesos(-fondo)}) difieren en ${pesos(enCuentas + fondo)}`,
     };
 
   return {
@@ -112,6 +122,7 @@ export function cuadrarLibro(personas: readonly PersonaDelLibro[], fondoEnCuenta
     ahorrado,
     abonadoAlPrestamo: abonado,
     retenidoNoEnviado: -fondoEnCuenta,
+    enviadoAlFondo,
     controles: {
       cuentasContraAsientos: {
         cuadra: noCuadranAsientos === 0, diferencia: difAsientos,

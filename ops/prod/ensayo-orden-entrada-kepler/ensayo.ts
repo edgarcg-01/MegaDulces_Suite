@@ -88,7 +88,10 @@ async function main(): Promise<number> {
         console.log(`CONTROL NEGATIVO ${tabla}.${col}: ⛔ PASÓ (el permiso SÍ existe)`);
         codigo = 3;
       } catch (e) {
-        console.log(`CONTROL NEGATIVO ${tabla}.${col}: ${/permission denied/i.test(String((e as Error).message)) ? 'rebotó por permiso (esperado)' : `⛔ ${(e as Error).message}`}`);
+        // Kepler contesta en español («permiso denegado a la tabla kdik»): medido el 2026-12-16 con el vale 0001210.
+        const porPermiso = /permission denied|permiso denegado/i.test(String((e as Error).message));
+        console.log(`CONTROL NEGATIVO ${tabla}.${col}: ${porPermiso ? 'rebotó por permiso (esperado)' : `⛔ ${(e as Error).message}`}`);
+        if (!porPermiso) codigo = 3;
       }
       await c.query('ROLLBACK TO SAVEPOINT neg');
     }

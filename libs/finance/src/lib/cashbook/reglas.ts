@@ -277,7 +277,7 @@ export function semanaDeCajaDeAhorro(
  * el envío dice de cuál salió, y el estado de cuenta de ÉSA es el testigo.
  */
 export function envioAlFondoDeCajaAhorro(
-  h: { semana: string; cuentaBanco: string; centavos: string | bigint; referencia?: string; version?: number },
+  h: { semana: string; cuentaBanco: string; centavos: string | bigint; referencia?: string; movimiento?: string; version?: number },
   ctx: Contexto,
 ): Propuesta {
   const m = positivo(h.centavos, 'envio_fondo_ahorro');
@@ -287,14 +287,20 @@ export function envioAlFondoDeCajaAhorro(
   if (!h.cuentaBanco?.trim()) {
     throw new ReglaInvalida('cashbook_evento_invalido', 'envio_fondo_ahorro: el envío no dice de qué cuenta de banco salió, y sin eso no tiene testigo');
   }
-  const id = identidadDeEnvioAlFondo({ semana: h.semana, centavos: centavosATexto(m) });
+  const id = identidadDeEnvioAlFondo({ semana: h.semana, centavos: centavosATexto(m), ...(h.movimiento ? { movimiento: h.movimiento } : {}) });
   return armar('envio_fondo_ahorro', ctx, [
     { cuenta: CUENTA.fondoDeCajaAhorro(), monto: m },
     { cuenta: CUENTA.banco(h.cuentaBanco), monto: -m },
   ], {
     ...id,
     event_version: h.version ?? 1,
-    meta: { origen: 'banco', grano: `${h.semana}|${h.cuentaBanco}`, ...(h.referencia ? { folio: h.referencia } : {}) },
+    meta: {
+      origen: 'banco', grano: `${h.semana}|${h.cuentaBanco}`,
+      ...(h.referencia ? { folio: h.referencia } : {}),
+      // `[CAH.1.1b]` R1 · el movimiento del estado de cuenta que lo atestigua: una salida del banco
+      // se une a UNA sola semana, y quien lo verifica lo busca por aquí.
+      ...(h.movimiento ? { movimiento: h.movimiento } : {}),
+    },
   });
 }
 

@@ -28,7 +28,9 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: pgvector/pgvector:pg18
+        # [OPS.CI.MIRROR] Desde mirror.gcr.io y no desde Docker Hub: el 2026-12-16, desde las 14:18, Docker Hub
+        # negó a los runners de GitHub (authentication required / 429) y frenó el sello y las imágenes de todos.
+        image: mirror.gcr.io/pgvector/pgvector:pg18
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -41,7 +43,7 @@ jobs:
           --health-timeout 5s
           --health-retries 30
       redis:
-        image: redis:7
+        image: mirror.gcr.io/library/redis:7
         ports:
           - 6379:6379
     env:

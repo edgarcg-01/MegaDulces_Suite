@@ -223,6 +223,12 @@ const DEUDA: ReadonlyArray<{ perm: Permission; url: string; motivo: string }> = 
   // el 2026-10-22); la migración NO escribe `_VER`, así que «nadie lo tiene sin poder entrar» se sostiene por
   // el reparto actual, no por un candado. Se borra de acá cuando la ruta acepte el par.
   { perm: Permission.FISCAL_CONTPAQI_BRIDGE_CATEGORIZAR, url: '/contabilidad/contpaqi-puente', motivo: 'manage sin view' },
+  // `[ICR.R6c]` Encender el inventario REAL de una sucursal es una ACCIÓN dentro de la lista de folios: el interruptor vive
+  // en esa misma pantalla (`comercial-inventory-sessions.component.ts`, `puedeHabilitarReal`), así que sin verla no hay qué
+  // encender. Medido en prod el 2026-12-16 por las tres vías (excepción personal, complemento y perfil base): 0 roles y 0
+  // personas tienen la llave —no se ha repartido—, así que hoy NINGUNA rebota. ⛔ A quien se le reparta se le da junto con
+  // SUPERVISAR, ASIGNAR o FIRMAR_ACTA, o entra por la portada y rebota sin explicación.
+  { perm: Permission.COMMERCIAL_INVENTORY_HABILITAR_REAL, url: '/almacen/inventory/sessions', motivo: 'llave de acción, no de entrada: la ruta exige COMMERCIAL_INVENTORY_SUPERVISAR, ASIGNAR o FIRMAR_ACTA (sin repartir: 0 roles y 0 personas el 2026-12-16)' },
   // admin
   { perm: Permission.ROLES_CONFIGURAR, url: '/admin/roles', motivo: 'manage sin view: la ruta exige ROLES_VER' },
 ];

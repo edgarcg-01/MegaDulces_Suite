@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
 import {
-  CAPTURISTA_SUITE, clonarFila, escribirFacturaNoFiscal, prepararFacturaNoFiscal, reservarFolioKepler, tablaPolizaDelMes,
+  CAPTURISTA_SUITE, clonarFila, cuentaVentasDelGrupo, escribirFacturaNoFiscal, prepararFacturaNoFiscal, reservarFolioKepler, tablaPolizaDelMes,
   urlDeServidor, type CatalogoUD12, type Env, type PlanFacturaNoFiscal,
 } from '@megadulces/platform-core';
 
@@ -102,6 +102,15 @@ const FOLIO = /^\d{7}$/;
 const VENDEDOR_RUTA_SQL = '^[0-9]+V[0-9]{3}$';
 const rechazo = (motivos: string | string[], reintentable = false): ResultadoTicketKepler =>
   ({ estado: 'rechazado', motivos: Array.isArray(motivos) ? motivos : [motivos], reintentable });
+/** La sucursal que ya cobra en vivo con la regla por historia (`cuentaDeVentas`, D11), medida sólo ahí. Pasarla a la del grupo es D-57.1. */
+const SUCURSAL_CON_HISTORIA = '01';
+/**
+ * `[MCP.64.1]` D-64.6: donde el ticket a mano se busca SÓLO en la caja de la ruta. La 01 ya cobra en vivo y no cambia con este
+ * ajuste; pasarla a todas las cajas pide antes medir la consulta en su Kepler.
+ */
+const SUCURSAL_SOLO_SU_CAJA = '01';
+const sinCatalogoDeGrupos = (sucursal: string): string =>
+  `La Suite no puede leer en Kepler (${sucursal}) a qué cuenta de ventas va el cliente: falta un permiso. Avisa a Sistemas`;
 const num = (v: unknown): number => Number(String(v ?? '').replace(/[^0-9.-]/g, '') || 0);
 
 /** La llave de un ticket de la caja en `md.kdm1`/`md.kdm2`: `$1` sucursal, `$2` caja, `$3` folio. */
@@ -146,7 +155,7 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
   /** Para la compuerta (sólo lectura): la apertura abierta de la caja y el ticket vivo con la marca. `null` = no se pudo preguntar. */
   async estadoParaCobrar(
     sucursal: string, caja: number, marca: string, aMano?: { cliente: string; desde: string },
-  ): Promise<{ caja: CajaKepler | null; marcaEnKepler: string | null; ticketsAMano?: TicketAMano[] } | null> {
+  ): Promise<{ caja: CajaKepler | null; marcaEnKepler: string | null; ticketsAMano?: TicketAMano[]; motivoCuenta?: string | null } | null> {
     const srv = urlDeServidor(sucursal, this.env);
     if (!srv.ok) return null;
     try {
@@ -155,7 +164,10 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
         return {
           caja: await this.aperturaAbierta(c, sucursal, caja, false),
           marcaEnKepler: await this.ticketConMarca(c, sucursal, caja, marca),
-          ...(aMano ? { ticketsAMano: await this.ticketsAMano(c, sucursal, caja, aMano.cliente, aMano.desde) } : {}),
+          ...(aMano ? {
+            ticketsAMano: await this.ticketsAMano(c, sucursal, caja, aMano.cliente, aMano.desde),
+            motivoCuenta: await this.motivoSinCuenta(c, sucursal, aMano.cliente),
+          } : {}),
         };
       } finally {
         c.release();
@@ -191,15 +203,22 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
   /**
    * `[TK.UI.1]` Los tickets vivos del cliente en la caja desde `desde` que NO escribió la Suite (sin la marca `PD-` en
    * `c24`, que en los 754 tickets medidos tecleados en Kepler está vacía). `protected` para la prueba contra Postgres.
+   *
+   * `[MCP.64.1]` D-64.6 (Edgar, 2026-12-16, vía el dev): también en las OTRAS cajas de la sucursal, pero ahí sólo los que llevan
+   * vendedor de ruta (`c12`). En la 05, 2 de 92 tickets de la ruta se teclearon en otra caja; sin ese filtro, una compra de
+   * mostrador del mismo cliente frenaría su pedido.
    */
   protected async ticketsAMano(c: PoolClient, sucursal: string, caja: number, cliente: string, desde: string): Promise<TicketAMano[]> {
+    const todas = sucursal !== SUCURSAL_SOLO_SU_CAJA;
     const r = await c.query(
-      `SELECT btrim(c6) AS folio, to_char(c9::date, 'YYYY-MM-DD') AS fecha, c16 AS total FROM md.kdm1
-        WHERE c1 = $1 AND c2 = 'U' AND c3 = 'D' AND c4 = 10::numeric AND c5 = $2::numeric AND btrim(c10) = $3
+      `SELECT btrim(c6) AS folio, c5::int AS caja, to_char(c9::date, 'YYYY-MM-DD') AS fecha, c16 AS total FROM md.kdm1
+        WHERE c1 = $1 AND c2 = 'U' AND c3 = 'D' AND c4 = 10::numeric
+          AND ${todas ? '(c5 = $2::numeric OR btrim(c12) ~ $5)' : 'c5 = $2::numeric'} AND btrim(c10) = $3
           AND c9::date >= $4::date AND coalesce(btrim(c24), '') NOT LIKE 'PD-%' AND coalesce(btrim(c43), '') <> 'C'
-        ORDER BY c6 DESC LIMIT 10`, [sucursal, String(caja), cliente, desde]);
-    return (r.rows as { folio: string; fecha: string; total: unknown }[]).map((f) => ({
-      folioDigital: `${sucursal}UD10${String(caja).padStart(2, '0')}-${f.folio}`, fecha: f.fecha, total: num(f.total),
+        ORDER BY c9::date DESC, c6 DESC LIMIT 10`, [sucursal, String(caja), cliente, desde, ...(todas ? [VENDEDOR_RUTA_SQL] : [])]);
+    return (r.rows as { folio: string; caja: number; fecha: string; total: unknown }[]).map((f) => ({
+      folioDigital: `${sucursal}UD10${String(f.caja).padStart(2, '0')}-${f.folio}`, fecha: f.fecha, total: num(f.total),
+      ...(Number(f.caja) === caja ? {} : { otraCaja: Number(f.caja) }),
     }));
   }
 
@@ -369,7 +388,7 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
            FROM md.kdmm WHERE c1 = 'U' AND c2 = 'D' AND c3 = 12::numeric AND c4 = 1::numeric`)).rows[0];
       if (!m) return await this.deshacer(c, rechazo(`Kepler (${e.sucursal}) no tiene la UD1201 en su catálogo (kdmm)`));
       const catalogo: CatalogoUD12 = { cargo: m.c19, ventas: m.c20, iva: m.c21, ieps: m.c22, afectaCartera: m.c7 === 'S' };
-      const cuenta = cuentaDeVentas(await this.historiaDeCuentas(c, e.sucursal, e.cliente));
+      const cuenta = await this.cuentaDelCliente(c, e.sucursal, e.cliente, catalogo);
       if (!cuenta.ok) return await this.deshacer(c, rechazo(cuenta.motivo));
       const fF = await reservarFolioKepler(c, { sucursal: e.sucursal, grupo: 'U', naturaleza: 'D', tipo: 12, serie: 1 });
       if (!fF.ok) return await this.deshacer(c, rechazo(fF.motivo));
@@ -406,8 +425,55 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
   }
 
   /**
+   * `[MCP.64]` La cuenta según el grupo del cliente en el Kepler vivo, con la regla de Cortes (`cuentaVentasDelGrupo`).
+   * `null` = no se puede leer `md.kduj` (falta `csu46_tickets_con_nombre.sql` en ese servidor). Con dos fichas del cliente,
+   * sólo pasa si las dos dicen la misma cuenta.
+   */
+  protected async cuentaPorGrupo(c: PoolClient, cliente: string): Promise<{ ok: true; cuenta: string | null } | { ok: false; motivo: string } | null> {
+    // Con un nombre que no existe, `to_regclass` da NULL y `has_table_privilege(NULL)` también: se lee como «no se puede».
+    const puede = (await c.query(`SELECT coalesce(has_table_privilege(to_regclass('md.kduj'), 'SELECT'), false) AS ok`)).rows[0] as { ok: boolean } | undefined;
+    if (!puede?.ok) return null;
+    const fichas = (await c.query(
+      `SELECT btrim(d.c13) AS grupo,
+              (SELECT json_agg(btrim(j.c3)) FROM md.kduj j WHERE btrim(j.c1) = btrim(d.c13) AND btrim(d.c13) <> '') AS cuentas
+         FROM md.kdud d WHERE btrim(d.c2) = $1`, [cliente])).rows as { grupo: string | null; cuentas: string[] | null }[];
+    if (!fichas.length) return { ok: false, motivo: `Kepler no tiene al cliente ${cliente}` };
+    const cuentas = new Set<string | null>();
+    for (const f of fichas) {
+      const r = cuentaVentasDelGrupo(f.grupo, f.cuentas);
+      if (!r.ok) return { ok: false, motivo: r.causa };
+      cuentas.add(r.cuenta);
+    }
+    if (cuentas.size > 1) return { ok: false, motivo: `El cliente ${cliente} tiene dos fichas en Kepler con cuentas de ventas distintas: no se sabe cuál usar (se decide en Contabilidad)` };
+    return { ok: true, cuenta: [...cuentas][0] };
+  }
+
+  /** Para la vista previa: por qué no se sabría a qué cuenta va la venta, antes de que la cajera intente cobrar. */
+  private async motivoSinCuenta(c: PoolClient, sucursal: string, cliente: string): Promise<string | null> {
+    if (sucursal === SUCURSAL_CON_HISTORIA) return null;
+    const r = await this.cuentaPorGrupo(c, cliente);
+    if (r) return r.ok ? null : r.motivo;
+    return sinCatalogoDeGrupos(sucursal);
+  }
+
+  /**
+   * `[MCP.64]` La cuenta de ventas de la póliza. La 01 ya cobra en vivo y conserva su regla de antes (la historia del cliente
+   * y, sin historia, la de la ruta) TENGA O NO el permiso de leer `kduj`: ese permiso ya lo tiene por Cortes (CSU.46), y atarla a
+   * él le cambiaría la cuenta al desplegar, sin la medición que pide §12.1 del anexo TK. Las demás van por el grupo del cliente y,
+   * sin el permiso, no escriben: usar la cuenta de la 01 asentaría la venta donde no va.
+   */
+  protected async cuentaDelCliente(
+    c: PoolClient, sucursal: string, cliente: string, catalogo: CatalogoUD12,
+  ): Promise<{ ok: true; cuenta: string } | { ok: false; motivo: string }> {
+    if (sucursal === SUCURSAL_CON_HISTORIA) return cuentaDeVentas(await this.historiaDeCuentas(c, sucursal, cliente));
+    const r = await this.cuentaPorGrupo(c, cliente);
+    if (!r) return { ok: false, motivo: sinCatalogoDeGrupos(sucursal) };
+    return r.ok ? { ok: true, cuenta: r.cuenta ?? catalogo.ventas } : r;
+  }
+
+  /**
    * Las cuentas de ventas (`401…`) de las pólizas de las facturas no fiscales previas del cliente en la sucursal: las del
-   * mes en curso y los dos anteriores. Para `cuentaDeVentas` (D11).
+   * mes en curso y los dos anteriores. Para `cuentaDeVentas` (D11), sólo en la 01.
    */
   protected async historiaDeCuentas(c: PoolClient, sucursal: string, cliente: string): Promise<string[]> {
     const fs = (await c.query(

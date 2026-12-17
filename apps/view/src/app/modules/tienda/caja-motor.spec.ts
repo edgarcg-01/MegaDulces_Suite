@@ -1,5 +1,5 @@
 // [PDV.31] Sin `import ... from 'vitest'`: la config usa `globals: true`.
-import { precioDeOrigen, teclaTrasCobrar, abreGavetaAlCobrar, elegirTurnoDeCaja, TurnoElegible, calibrarGaveta, edadTexto, bloqueoPorGaveta, ESC_POS_ESTADO, escPosAbrirGaveta, leerEstadoGaveta, errorEfectivo, esCorreccionInmediata, leerComando, leerImporte, LineaCaja, precioRenglon, totalesCaja } from './caja-motor';
+import { avisoTrasEntrar, precioDeOrigen, teclaTrasCobrar, abreGavetaAlCobrar, elegirTurnoDeCaja, TurnoElegible, calibrarGaveta, edadTexto, bloqueoPorGaveta, ESC_POS_ESTADO, escPosAbrirGaveta, leerEstadoGaveta, errorEfectivo, esCorreccionInmediata, leerComando, leerImporte, LineaCaja, precioRenglon, totalesCaja } from './caja-motor';
 
 // Los precios son los cobrados en Yurécuaro del 24 al 30 de octubre (prototipo validado con Edgar).
 const linea = (p: Partial<LineaCaja>): LineaCaja => ({
@@ -196,5 +196,20 @@ describe("[PDV.AUT] AUT.1 R2 — de qué copia salió el precio", () => {
   });
   it("una copia sin hora se sella con null, nunca con undefined", () => {
     expect(precioDeOrigen("equipo", undefined)).toEqual({ fuente: "copia", copia_al: null });
+  });
+});
+
+describe("[PDV.CLI] el aviso de un escaneo se quita cuando el siguiente producto entra", () => {
+  it("«No encontrado» de un escaneo anterior se quita", () => {
+    expect(avisoTrasEntrar({ tipo: "error", texto: "No encontrado: 7501. El producto NO entró al ticket.", escaneo: true })).toBeNull();
+  });
+  it("un aviso que no salió de un escaneo (la gaveta abierta) se queda", () => {
+    const gaveta = { tipo: "error", texto: "La gaveta lleva 30 segundos abierta: ciérrala.", escaneo: false };
+    expect(avisoTrasEntrar(gaveta)).toBe(gaveta);
+    const sinMarca = { tipo: "ok", texto: "Precios actualizados" };
+    expect(avisoTrasEntrar(sinMarca)).toBe(sinMarca);
+  });
+  it("sin aviso, sigue sin aviso", () => {
+    expect(avisoTrasEntrar(null)).toBeNull();
   });
 });

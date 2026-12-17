@@ -100,13 +100,34 @@ const LEE_EL_SERVICIO = ['analytics.caos_cash_movements', 'analytics.v_caja_repa
    *   · `finance.expense_comprobaciones`        -> `alcance-gastos.servicio-real` (6 rojas). No decía
    *     «does not exist»: el spec comprobaba la tabla, avisaba por `console.warn` y seguía igual, así
    *     que salía como «Cannot read properties of undefined (reading 'requireTenantId')».
-   *   · `finance.v_caja_movimientos_pendientes` -> `caos-ingreso-recon.libro-real`.
-   *   · `analytics.bank_movement_legs`          -> `caos-deposito-cobros.servicio-real`.
    *
    * Es el mismo caso que `commercial.supplier_item_aliases` arriba, y por la misma razón: agregar
    * un spec a la lista del job no agrega lo que ese spec lee.
+   *
+   * ⛔⛔ **Y acá va UNA SOLA, no tres: las otras dos no se agregan, y por qué.** El commit anterior
+   * (`56df84fed`) puso las tres de un saque. Medido el 2026-12-16, antes de que corriera:
+   *
+   *   · `finance.v_caja_movimientos_pendientes` NO ENTRA. Su migración la crea como **VISTA** sobre
+   *     `analytics.kepler_bank_movements`, y `tocaNucleo()` sólo mira el schema `finance`: esa tabla
+   *     no entra al conjunto. `CREATE VIEW` sobre una relación que no existe **aborta la pasada
+   *     entera**, o sea mata las 153 pruebas del job para arreglar 1. Y agregar también
+   *     `analytics.kepler_bank_movements` no alcanza: su migración hace un UPDATE contra
+   *     `finance.bank_accounts`, que llega del snapshot DESPUÉS de las migraciones.
+   *   · `analytics.bank_movement_legs` NO SIRVE. Su migración abre con
+   *     `to_regclass('kepler_ods.kdm1')` y hace `return` si no está — acá no está, así que corre,
+   *     no crea nada y no falla. Agregarla da la impresión de un arreglo y no mueve una sola roja.
+   *
+   * ⭐ Lo que queda abierto, con su causa ya medida y no adivinada: `cash-ledger.descuadre-real` se
+   * monta su propia tabla con `CREATE TABLE IF NOT EXISTS finance.v_caja_movimientos_pendientes` y
+   * muere con «permission denied for schema finance», porque `app_runtime` no tiene CREATE ahí (ni
+   * lo tiene en prod: dárselo acá desviaría esta base de la que imita). Crear la relación antes
+   * TAMPOCO lo salva: medido contra Postgres, `CREATE TABLE IF NOT EXISTS` pide el permiso del
+   * schema **aunque la tabla ya exista** — Postgres comprueba el permiso antes que la existencia.
+   * El arreglo es el que el propio spec ya nombra: sembrar `analytics.kepler_bank_movements`, su
+   * única fuente, en vez de fabricarse la bandeja. No se hizo acá porque no se pudo medir: desde
+   * las 20:18 del 16-dic el CI no baja la imagen de Postgres (429 de Docker Hub).
    */
-  'finance.expense_comprobaciones', 'finance.v_caja_movimientos_pendientes', 'analytics.bank_movement_legs'];
+  'finance.expense_comprobaciones'];
 /**
  * `[CGA-A.55]` Migraciones que ALTERAN una tabla de `LEE_EL_SERVICIO` con REGLAS (no con datos).
  * De esas tablas sólo se trae la migración que las crea; una regla agregada después no entraba, y

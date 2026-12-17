@@ -17,7 +17,9 @@ import { CAPTURISTA_SUITE, reservarFolioKepler, type ConsultaKepler } from '@meg
  * Lo que NO hace, a propósito (falla cerrada):
  *  · **DR31**: si lo recibido no es exactamente lo del vale en cada renglón, no escribe. La orden parcial no está medida (M12).
  *  · **El reinicio de periodo** (§3g): si el último movimiento del producto es de otro mes que la orden, Kepler podría
- *    reiniciar sus acumulados y esto no lo reproduce: no escribe nada de esa orden.
+ *    reiniciar sus acumulados y esto no lo reproduce: no escribe nada de esa orden. La pasada lo apaga sólo en una
+ *    sucursal medida sin reinicio (`kepler_push_switch.reinicia_acumulados = false`), y ahí revisa antes cada producto
+ *    contra su kardex del ODS (`acumuladosQueNoCuadran`).
  *  · **La caducidad de la cabecera** (DR15): la columna está NO MEDIDA (M11); se copia la del vale tal cual.
  *  · Ninguna serie distinta de 1: el contador medido es `KFXA4001`.
  *
@@ -175,7 +177,13 @@ const num = (x: unknown): number => Number(x ?? 0);
  * la capturó a mano), no escribe y la devuelve (`yaExistia`). Lanza sólo si algo cambió entre leer y escribir (una fila
  * tocó un número distinto de filas): quien llama hace ROLLBACK.
  */
-export async function escribirOrdenEntrada(c: ConsultaKepler, v: ValeDeLaOrden, recibidos: readonly RecibidoDelVale[]): Promise<ResultadoOrden> {
+/** `frenoPorMes`: no escribir si el último movimiento de un producto es de otro mes (reinicio posible). Apagarlo es de
+ * la pasada, sólo en una sucursal medida sin reinicio y después de revisar cada producto contra su kardex (anexo R §3g). */
+export interface OpcionesDeLaOrden { frenoPorMes: boolean }
+
+export async function escribirOrdenEntrada(
+  c: ConsultaKepler, v: ValeDeLaOrden, recibidos: readonly RecibidoDelVale[], opciones: OpcionesDeLaOrden = { frenoPorMes: true },
+): Promise<ResultadoOrden> {
   if (!SUCURSAL.test(v.sucursal) || !FOLIO.test(v.folio)) return { ok: false, motivo: `Vale inválido: ${v.sucursal} ${v.folio}`, reintentable: false };
   if (v.serie !== SERIE_ORDEN) return { ok: false, motivo: `El vale es de la serie ${v.serie}: sólo se escribe la serie ${SERIE_ORDEN} (contador medido)`, reintentable: false };
   const llave = [v.sucursal, v.serie, v.folio];
@@ -215,7 +223,7 @@ export async function escribirOrdenEntrada(c: ConsultaKepler, v: ValeDeLaOrden, 
         WHERE c2 = $1 AND btrim(c1::text) = btrim($2) FOR UPDATE NOWAIT`, [r.sku, il.rows[0]['c1']]);
     if (ik.rowCount !== 1) return { ok: false, motivo: `${r.sku}: Kepler trae ${ik.rowCount ?? 0} filas de costo (se esperaba 1): se captura a mano`, reintentable: false };
     const ultimos = [il.rows[0]['c6'], il.rows[0]['c7'], ik.rows[0]['c14']].map((x) => (x == null ? null : String(x)));
-    if (reinicioPosible(ultimos, fecha)) {
+    if (opciones.frenoPorMes && reinicioPosible(ultimos, fecha)) {
       return { ok: false, motivo: `${r.sku}: su último movimiento es de otro mes que la orden (${fecha}); Kepler podría reiniciar sus acumulados y la Suite no lo reproduce: se captura a mano`, reintentable: false };
     }
     filas.push({ r, ilC1: String(il.rows[0]['c1']), ilC2: String(il.rows[0]['c2']), ikC1: String(ik.rows[0]['c1']), antes: num(il.rows[0]['existencia']), costo: ik.rows[0]['costo'] == null ? null : num(ik.rows[0]['costo']) });

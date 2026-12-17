@@ -30,6 +30,9 @@ const RECIBE = '84';
 const EMBARCA = '85';
 const N = Date.now() % 100_000;
 const folio = (i: number): string => String(N * 10 + i).padStart(7, '0');
+/** Cómo se nombra un embarque al elegirlo (DT29). */
+const ref = (i: number): string => `UD41/${EMBARCA}/2/${folio(i)}`;
+const iso = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 /** Todo lo que delataría lo embarcado antes de «Terminé de contar» (DT11). */
 const DELATA = /expected|esperad|missing|falt|sobra|surplus|"kind"|discrep|mismatch|shipment|embarque|matched|arrived|difference|amount|monto/i;
 
@@ -166,6 +169,28 @@ describe.skipIf(!BASE_REAL.medir || !BASE_REAL_ADMIN.medir)('[PQ.190] la carga d
     expect(Object.keys(r.loads[0]).sort()).toEqual(['counting', 'origin', 'origin_name', 'since']);
   });
 
+  it('⭐ los embarques que esperan, por folio y día: sin productos, sin importes y sin lo ya recibido (DT29)', async () => {
+    const r = await svc.embarquesPorRecibir(RECIBE, EMBARCA);
+    expect(r).toMatchObject({ origin: EMBARCA, origin_name: 'Prueba embarca', warehouse_name: 'Prueba recibe' });
+    expect(r.shipments.map((s) => [s.shipment, s.counting])).toEqual([1, 2, 3].map((i) => [folio(i), false])); // el 4, no
+    expect(r.shipments[0].ref).toBe(ref(1));
+    expect(r.shipments.map((s) => s.day)).toEqual([3, 2, 1].map((a) => iso(dia(a))));
+    expect(Object.keys(r.shipments[0]).sort()).toEqual(['counting', 'day', 'ref', 'shipment']);
+  });
+
+  it('⭐ sólo abren vale los embarques elegidos; con uno que ya no se puede, no abre ninguno (DT29)', async () => {
+    const abrir = (shipments: unknown) => svc.abrir({ warehouse: RECIBE, origin: EMBARCA, shipments: shipments as string[] });
+    const vales = async () => Number((await admin('commercial.receiving_sessions').where({ warehouse_id: wh }).count('* as n').first())?.n);
+    expect(await error(abrir([ref(1), ref(4)]))).toMatchObject({ status: 409, body: { error: 'embarque_no_pendiente' } });
+    for (const mal of [[], 'x', ['x'], [`UD41/86/2/${folio(1)}`], Array(61).fill(ref(1))]) expect((await error(abrir(mal))).status).toBe(400);
+    expect(await vales()).toBe(0);
+    const c = await abrir([ref(2), ref(1), ref(2)]);
+    expect(c.session_ids).toHaveLength(2);
+    expect((await abrir([ref(1), ref(2)])).session_ids).toEqual(c.session_ids);
+    expect((await abrir([ref(2)])).session_ids).toEqual([c.session_ids[1]]); // del más viejo al más nuevo
+    expect(await vales()).toBe(2);
+  });
+
   it('⭐ dos personas la abren a la vez y tienen los mismos vales; abrirla otra vez, también', async () => {
     const pedir = () => svc.abrir({ warehouse: RECIBE, origin: EMBARCA });
     const [a, b] = await Promise.all([pedir(), pedir()]);
@@ -213,6 +238,13 @@ describe.skipIf(!BASE_REAL.medir || !BASE_REAL_ADMIN.medir)('[PQ.190] la carga d
     expect(await error(leer('099B', { line_qty: 1, line_unit: 'CJA' }))).toMatchObject({ status: 409, body: { motivo: 'otra_unidad' } });
     expect(await leer('099B', { line_qty: 3, line_unit: 'paq' })).toMatchObject({ qty: 3, line_qty: 3, line_unit: 'PAQ', by_hand: true });
     expect(await recibido('99B705')).toEqual({ 1: 15 });
+  });
+
+  it('al pedir la cantidad a mano dice el nombre del producto, también en otra unidad; y la lectura trae lo escaneado', async () => {
+    expect((await error(leer('099B'))).body).toMatchObject({ name: 'GALLETA', unidad_del_renglon: 'PAQ' });
+    expect((await error(leer('099B', { line_qty: 1, line_unit: 'CJA' }))).body).toMatchObject({ name: 'GALLETA', motivo: 'otra_unidad' });
+    expect((await error(leer('99453'))).body).not.toHaveProperty('name'); // es de dos productos: no se nombra ninguno
+    expect((await svc.contado({ session_ids: ids })).last?.barcode).toBe('099B');
   });
 
   it('código que no existe → 404, de dos productos → 409, y nada se escribe', async () => {
@@ -387,6 +419,31 @@ describe.skipIf(!BASE_REAL.medir || !BASE_REAL_ADMIN.medir)('[PQ.190] la carga d
     expect((await svc.pendientes(RECIBE)).loads).toMatchObject([{ origin: EMBARCA, counting: false }]);
   });
 
+  it('el embarque que ya se cerró no se vuelve a ofrecer, aunque Kepler no lo tenga recibido; el que no llegó, sí', async () => {
+    const r = await svc.embarquesPorRecibir(RECIBE, EMBARCA);
+    expect(r.shipments).toEqual([{ ref: ref(3), shipment: folio(3), day: iso(dia(1)), counting: false }]);
+    expect(await error(svc.abrir({ warehouse: RECIBE, origin: EMBARCA, shipments: [ref(1)] }))).toMatchObject({ status: 409, body: { error: 'embarque_no_pendiente' } });
+  });
+
+  it('la pantalla del Andén sabe qué se recibe por carga: en la lista, al buscar el folio y en lo que quedó a medias', async () => {
+    const enMenu = async () => (await sesiones.pendingErpBranches()).sucursales.find((b) => b.warehouse_code === RECIBE)?.by_load;
+    const enCurso = async () => (await sesiones.inProgress()).find((v) => v.id === ids[2])?.load;
+    await embarcar(12, 0, [['99C065', 40, 'PAQ', 'CJA', 40]]);
+    const buscado = async () => (await sesiones.searchErpOrders(folio(12)))[0]?.by_load;
+    const listado = async () => (await sesiones.pendingErpOrders(RECIBE)).find((v) => v.folio === folio(12))?.by_load;
+    expect([await enMenu(), await enCurso(), await buscado(), await listado(), (await svc.pendientes(RECIBE)).by_load])
+      .toEqual([true, { warehouse: RECIBE, origin: EMBARCA }, true, true, true]);
+    const piloto = await admin('commercial.kepler_push_switch').where({ sucursal: RECIBE }).first();
+    await admin('commercial.kepler_push_switch').where({ sucursal: RECIBE }).del();
+    // Con el interruptor de otro documento encendido tampoco: la sucursal recibe por carga sólo con el suyo.
+    await admin('commercial.kepler_push_switch').insert({ ...piloto, tipo: 'traspaso', encendida: true });
+    expect([await enMenu(), await enCurso(), await buscado(), await listado(), (await svc.pendientes(RECIBE)).by_load])
+      .toEqual([false, undefined, false, false, false]);
+    await admin('commercial.kepler_push_switch').where({ sucursal: RECIBE }).del();
+    await admin('commercial.kepler_push_switch').insert(piloto);
+    await recibirEnKepler(12, 0);
+  });
+
   // ── Otra carga, en la misma sucursal ───────────────────────────────────────────────────────────────────────────
 
   it('si sólo se leyó algo que nadie mandó, no llegó ningún embarque y el sobrante sí se dice', async () => {
@@ -420,6 +477,17 @@ describe.skipIf(!BASE_REAL.medir || !BASE_REAL_ADMIN.medir)('[PQ.190] la carga d
     await admin('commercial.receiving_sessions').insert({ tenant_id: T, folio: `VE-P190-${N}-viejo`, warehouse_id: wh, source_kind: 'erp_transfer', source_ref: `UD41/${EMBARCA}/2/${folio(7)}`, status: 'open' });
     expect((await svc.abrir({ warehouse: RECIBE, origin: EMBARCA })).session_ids).toEqual(ids);
     expect((await svc.pendientes(RECIBE)).loads).toMatchObject([{ origin: EMBARCA, counting: true }]);
+  });
+
+  it('⭐ quien llega a ayudar ve qué embarques ya se están contando, y no los que el primero dejó fuera (DT29)', async () => {
+    await embarcar(13, 0, [['99C065', 40, 'PAQ', 'CJA', 40]]);
+    const ver = async () => Object.fromEntries((await svc.embarquesPorRecibir(RECIBE, EMBARCA)).shipments.map((s) => [Number(s.shipment) - N * 10, s.counting]));
+    // 5 tiene algo contado; 6 se abrió con él y nadie lo ha leído; 3 se abrió hoy también; 13 sigue en camino.
+    expect(await ver()).toEqual({ 3: true, 5: true, 6: true, 13: false });
+    await admin('commercial.receiving_sessions').where({ source_ref: ref(3) }).update({ created_at: dia(2) });
+    expect((await ver())[3]).toBe(false); // lo abrió otra carga, otro día
+    await admin('commercial.receiving_sessions').where({ source_ref: ref(3) }).update({ created_at: admin.fn.now() });
+    await recibirEnKepler(13, 0);
   });
 
   // ── Junto a la pantalla del Andén de hoy ───────────────────────────────────────────────────────────────────────

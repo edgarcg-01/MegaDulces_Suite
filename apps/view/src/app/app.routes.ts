@@ -1253,6 +1253,13 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.HR_NOMINA_GESTIONAR)],
         loadComponent: () => import('./modules/rh/pages/rh-nomina-sin-persona.component').then(m => m.RhNominaSinPersonaComponent),
       },
+      // `[NE.4.2]` Prenomina contra NomiPAQ: lo que la Suite mandaria contra lo que RH tecleo, en
+      // sombra. La misma llave que `hr/nomina/prenomina/sombra`.
+      {
+        path: 'prenomina',
+        canActivate: [anyPermissionGuard(Permission.HR_NOMINA_GESTIONAR)],
+        loadComponent: () => import('./modules/rh/pages/rh-prenomina.component').then(m => m.RhPrenominaComponent),
+      },
       {
         path: 'asistencia',
         canActivate: [anyPermissionGuard(Permission.HR_ATTENDANCE_VER, Permission.HR_ATTENDANCE_GESTIONAR)],

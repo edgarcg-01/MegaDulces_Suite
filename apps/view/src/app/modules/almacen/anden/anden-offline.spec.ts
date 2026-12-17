@@ -149,6 +149,12 @@ describe('[WMS-REC.20] el menú sin red', () => {
     expect(b).toMatchObject({ sucursal: '01', pendientes: 2, compras: 1, anteriores: 1, traspasos: 1, sin_almacen: false });
   });
 
+  it('[PQ.190] sin red también se sabe que sus traspasos se reciben por carga', () => {
+    const [b] = menuDesdePaquetes([paquete([pv('1', { tipo: 'traspaso', by_load: true }), pv('2')])], [], '2026-10-07');
+    expect(b).toMatchObject({ by_load: true, pendientes: 2 });
+    expect(menuDesdePaquetes([paquete([pv('2')])], [], '2026-10-07')[0].by_load).toBe(false);
+  });
+
   it('una sucursal sin nada por abrir no sale en el menú', () => {
     expect(menuDesdePaquetes([paquete([pv('1')])], [guardado('1')], '2026-10-07')).toEqual([]);
   });

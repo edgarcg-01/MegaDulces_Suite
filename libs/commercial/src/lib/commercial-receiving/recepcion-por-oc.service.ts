@@ -7,6 +7,7 @@ import {
   MAX_RENGLONES_RECIBIDOS,
   MINUTOS_RECIBIENDO,
   mesCorto,
+  sucursalesParaRecibir,
   validarLiga,
   validarRecibido,
   warehouseName,
@@ -22,7 +23,9 @@ import {
   type RegistrarRecibidoRequest,
   type RegistrarRecibidoResponse,
   type RenglonRecibido,
+  type SucursalesParaRecibirResponse,
 } from '@megadulces/contracts';
+import { AREA_RECEPCION } from './recepcion-por-oc.area';
 import { kdiiPorCodigo } from '../shared/kdii-lectura';
 import { SQL_OC_ABIERTA } from '../commercial-replenishment/oc-abiertas';
 import { resolverLecturaEnLaOc, type LigaViva } from './recepcion-por-oc.lectura';
@@ -79,10 +82,23 @@ export class RecepcionPorOcService {
     private readonly cajas: ReceivingBoxesService,
   ) {}
 
+  /**
+   * `GET commercial/receiving/oc/branches` — las sucursales donde esta persona puede recibir: las que su alcance del
+   * área almacén le deja leer Y escribir. La pantalla sólo ofrece éstas; las demás llamadas lo vuelven a revisar.
+   */
+  async sucursales(): Promise<SucursalesParaRecibirResponse> {
+    const alcance = await this.scope.current(AREA_RECEPCION);
+    return {
+      sucursales: sucursalesParaRecibir(
+        (c) => this.scope.canRead(alcance, 'warehouse', c) && this.scope.canWrite(alcance, 'warehouse', c),
+      ),
+    };
+  }
+
   /** `GET commercial/receiving/oc?sucursal=` — las OC abiertas de la sucursal, la más reciente primero. */
   async ocs(sucursalRaw: string): Promise<OcsParaRecibirResponse> {
     const sucursal = this.sucursal(sucursalRaw);
-    await this.scope.assertCanRead('warehouse', sucursal);
+    await this.scope.assertCanRead('warehouse', sucursal, AREA_RECEPCION);
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tenantKnex.run(async (trx) => {
       const { rows } = await trx.raw(
@@ -111,7 +127,7 @@ export class RecepcionPorOcService {
   async oc(folioRaw: string, sucursalRaw: string): Promise<OcParaRecibirDetalle> {
     const sucursal = this.sucursal(sucursalRaw);
     const folio = this.folio(folioRaw);
-    await this.scope.assertCanRead('warehouse', sucursal);
+    await this.scope.assertCanRead('warehouse', sucursal, AREA_RECEPCION);
     return this.tenantKnex.run(async (trx) => {
       const cabeza = await this.cabeza(trx, sucursal, folio);
       const renglones = await this.renglones(trx, sucursal, folio);
@@ -133,7 +149,7 @@ export class RecepcionPorOcService {
     const sucursal = this.sucursal(sucursalRaw);
     const folio = this.folio(folioRaw);
     const codigo = this.codigo(codigoRaw);
-    await this.scope.assertCanRead('warehouse', sucursal);
+    await this.scope.assertCanRead('warehouse', sucursal, AREA_RECEPCION);
     return this.tenantKnex.run((trx) => this.leerEn(trx, sucursal, folio, codigo));
   }
 
@@ -149,7 +165,7 @@ export class RecepcionPorOcService {
     const folio = this.folio(folioRaw);
     const codigo = String(body.codigo).trim();
     const sku = String(body.sku).trim();
-    await this.scope.assertCanWrite('warehouse', sucursal);
+    await this.scope.assertCanWrite('warehouse', sucursal, AREA_RECEPCION);
     const tenantId = this.tenantCtx.requireTenantId();
     const quien = this.quien();
     return this.tenantKnex.run(async (trx) => {
@@ -182,7 +198,7 @@ export class RecepcionPorOcService {
     const sucursal = String(body.sucursal).trim();
     const folio = this.folio(folioRaw);
     const sku = String(body.sku).trim();
-    await this.scope.assertCanWrite('warehouse', sucursal);
+    await this.scope.assertCanWrite('warehouse', sucursal, AREA_RECEPCION);
     const tenantId = this.tenantCtx.requireTenantId();
     const quien = this.quien();
     const dia = diaMxDeInstante(new Date());
@@ -237,7 +253,7 @@ export class RecepcionPorOcService {
   async recibido(folioRaw: string, sucursalRaw: string, pide: QuienPide): Promise<LoRecibidoEnLaOcResponse> {
     const sucursal = this.sucursal(sucursalRaw);
     const folio = this.folio(folioRaw);
-    await this.scope.assertCanRead('warehouse', sucursal);
+    await this.scope.assertCanRead('warehouse', sucursal, AREA_RECEPCION);
     const yo = this.quien();
     return this.tenantKnex.run(async (trx) => {
       await this.cabeza(trx, sucursal, folio);
@@ -308,7 +324,7 @@ export class RecepcionPorOcService {
         `SELECT id, sucursal, sku, nombre, fuera_de_oc, sueltas, kilos, estado, created_by FROM commercial.receiving_scan_lines WHERE id = ? FOR UPDATE`, [id]);
       const fila = rows[0] as (FilaRecibido & { created_by: string }) | undefined;
       if (!fila) throw new NotFoundException('No existe ese registro.');
-      await this.scope.assertCanWrite('warehouse', fila.sucursal);
+      await this.scope.assertCanWrite('warehouse', fila.sucursal, AREA_RECEPCION);
       if (fila.estado === 'anulada') return recibidoDeFila(fila);
       if (!pide.supervisa && (yo == null || fila.created_by !== yo)) {
         throw new ForbiddenException(`Esto lo registró ${fila.created_by}: sólo lo anula quien lo registró o quien supervisa la recepción.`);

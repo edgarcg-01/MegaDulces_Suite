@@ -71,6 +71,31 @@ export interface CobroClienteDto {
    */
   registrable: boolean;
   bloqueo: 'sucursal_inactiva' | 'forma_de_pago' | null;
+  /**
+   * `[CAU.4.5]` Sólo en el detalle del cliente: el depósito no cuadra con una sola factura, el cliente es esta cuenta,
+   * Kepler no tiene un cobro suyo por este importe, la sucursal registra desde la Suite y el banco dice la forma de
+   * pago. Entonces la persona lo reparte entre `open_invoices` y la Suite lo registra.
+   */
+  splittable?: boolean;
+}
+
+/** `[CAU.4.5]` Una factura fiscal viva de la cuenta, para repartir un depósito. Importes con impuestos. */
+export interface OpenInvoiceDto {
+  /** `doc_code-folio`, como lo pide Kepler (`UD0801-0001171`). */
+  docto: string;
+  folio: string;
+  date: string;
+  due_date: string | null;
+  amount: number;
+  /** Lo que le queda hoy. */
+  balance: number;
+}
+
+/** `[CAU.4.5]` Lo que la persona escogió: la cuenta y cuánto va a cada factura (`docto` como en `OpenInvoiceDto`). */
+export interface CobroAllocationDto {
+  branch: string;
+  customer: string;
+  invoices: Array<{ docto: string; amount: number }>;
 }
 
 /** `[CAU.1.3]` El renglón de la bitácora del alta, como lo ve la pantalla. */
@@ -144,6 +169,8 @@ export interface CobrosDeClienteDto {
   registro_activo: string[];
   /** Sus cobros de la Suite que Kepler no timbró (de cualquier fecha). */
   sin_timbre: CobroSinTimbreDto[];
+  /** `[CAU.4.5]` Sus facturas fiscales vivas, de la más vieja a la más nueva: entre ellas se reparte un depósito. */
+  open_invoices: OpenInvoiceDto[];
 }
 
 /** `[CAU.1.6]` Lo que contesta `GET finance/bank/cobros-clientes/sin-timbre` (la campana). */
@@ -194,6 +221,8 @@ export interface PagoPendienteDeClienteDto {
   revisar: number;
   /** De ellos, los que se pueden registrar desde la Suite (sucursal encendida). */
   registrables: number;
+  /** `[CAU.4.5]` De ellos, los que no cuadran con una sola factura y Crédito reparte entre sus facturas vivas. */
+  por_repartir?: number;
 }
 
 /**

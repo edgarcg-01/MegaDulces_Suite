@@ -1,8 +1,8 @@
-import { cobroYaEnKepler, type CobroClienteDto, type CobrosClientesDto, type MotivoCobroAManoDto, type PagoPendienteDeClienteDto, type RegistroDeLaSuiteDto, type TestigoKeplerDto } from '@megadulces/contracts';
+import { cobroYaEnKepler, type CobroClienteDto, type CobrosClientesDto, type MotivoCobroAManoDto, type OpenInvoiceDto, type PagoPendienteDeClienteDto, type RegistroDeLaSuiteDto, type TestigoKeplerDto } from '@megadulces/contracts';
 
 import type { FacturaQueCuadra } from '../../collection-deposits/facturas-que-cuadran';
 import type { HechosCobrosClientes } from './cobros-clientes.query';
-import { proponerCobro, type PropuestaCobro } from './propuesta-cobro';
+import { MOTIVOS_QUE_REPARTE_LA_PERSONA, doctoDe, esFacturaFiscal, formaDePagoDelRenglon, proponerCobro, type PropuestaCobro } from './propuesta-cobro';
 import { saldoAlDia, testigoDeKepler } from './sombra-cobro';
 
 /**
@@ -125,9 +125,21 @@ const DISTINTO = new Set(['otra_factura', 'otro_cliente', 'otra_forma_de_pago'])
  * `[CAU.1.7]` Los depósitos listos que Kepler no tiene igual, contados por cliente: lo que espera a Crédito. Primero
  * los que tienen algo que revisar, luego por importe. Puro.
  */
-export function pendientesPorCliente(renglones: readonly CobroClienteDto[]): PagoPendienteDeClienteDto[] {
+export function pendientesPorCliente(
+  renglones: readonly CobroClienteDto[],
+  paraRepartir: (x: CobroClienteDto) => ReadonlyArray<{ sucursal: string; cliente: string; nombre: string | null }> = () => [],
+): PagoPendienteDeClienteDto[] {
   const por = new Map<string, PagoPendienteDeClienteDto>();
   for (const x of renglones) {
+    // `[CAU.4.5]` Lo que no cuadra con una sola factura también espera a Crédito: en cada cuenta donde se puede repartir.
+    for (const k of x.estado === 'a_mano' ? paraRepartir(x) : []) {
+      const llave = `${k.sucursal}|${k.cliente}`;
+      const p = por.get(llave) ?? { sucursal: k.sucursal, cliente: k.cliente, cliente_nombre: k.nombre, depositos: 0, importe: 0, revisar: 0, registrables: 0, por_repartir: 0 };
+      p.depositos++;
+      p.importe = Math.round((p.importe + x.importe) * 100) / 100;
+      p.por_repartir = (p.por_repartir ?? 0) + 1;
+      por.set(llave, p);
+    }
     if (x.estado !== 'lista' || !x.sucursal || !x.cliente || cobroYaEnKepler(x)) continue;
     const k = `${x.sucursal}|${x.cliente.trim().toUpperCase()}`;
     const p = por.get(k) ?? { sucursal: x.sucursal, cliente: x.cliente.trim(), cliente_nombre: x.cliente_nombre, depositos: 0, importe: 0, revisar: 0, registrables: 0 };
@@ -152,3 +164,92 @@ export function candidatosSinClic(renglones: readonly CobroClienteDto[], sinClic
     .sort((p, q) => p.fecha_banco.localeCompare(q.fecha_banco) || p.renglon_banco.localeCompare(q.renglon_banco))
     .map((x) => x.renglon_banco);
 }
+
+/** `[CAU.4.5]` Días antes del depósito desde los que un cobro de Kepler del mismo importe se toma como el suyo. */
+const DIAS_COBRO_PREVIO = 3;
+
+/**
+ * `[CAU.4.5]` Las facturas fiscales vivas de UNA cuenta, con lo que les queda hoy, de la más vieja a la más nueva: entre
+ * ellas reparte la persona. Es el saldo que Kepler revisa al dar de alta, no el del día del depósito. Puro.
+ */
+export function facturasParaRepartir(hechos: HechosCobrosClientes, sucursal: string, cliente: string): OpenInvoiceDto[] {
+  const c = cliente.trim().toUpperCase();
+  return hechos.facturas
+    .filter((f) => f.sucursal === sucursal && f.cliente.trim().toUpperCase() === c && esFacturaFiscal(f.doc_code) && Number(f.saldo) > 0.005)
+    .map((f) => ({ docto: doctoDe(f), folio: f.folio, date: f.fecha, due_date: f.vencimiento, amount: Number(f.importe), balance: Math.round(Number(f.saldo) * 100) / 100 }))
+    .sort((a, b) => (a.date + a.docto).localeCompare(b.date + b.docto));
+}
+
+/** `[CAU.4.5]` Las facturas vivas de la cuenta en la forma que lee `repartirCobro`. */
+export function facturasDeLaCuenta(hechos: HechosCobrosClientes, sucursal: string, cliente: string): FacturaQueCuadra[] {
+  const c = cliente.trim().toUpperCase();
+  return hechos.facturas
+    .filter((f) => f.sucursal === sucursal && f.cliente.trim().toUpperCase() === c && Number(f.saldo) > 0.005)
+    .map((f) => ({ doc_code: f.doc_code, folio: f.folio, importe: Number(f.importe), saldo: Number(f.saldo), fecha: f.fecha, vencimiento: f.vencimiento }));
+}
+
+/**
+ * `[CAU.4.5]` Marca `splittable` en los renglones de UNA cuenta. Se ofrece repartir sólo si: el cliente está claro y el
+ * motivo es de reparto (`MOTIVOS_QUE_REPARTE_LA_PERSONA`), la cuenta es una de las candidatas, la Suite no lo registró
+ * ya, **Kepler no tiene un cobro de ese cliente por ese importe** desde unos días antes del depósito (Crédito ya lo
+ * tecleó: medido el 2026-12-16, 53 de 63), la sucursal registra desde la Suite y el banco dice una forma de pago medida.
+ * Puro. El servidor lo vuelve a decidir todo al registrar.
+ */
+export function conReparto(
+  renglones: readonly CobroClienteDto[],
+  hechos: HechosCobrosClientes,
+  sucursal: string,
+  cliente: string,
+  activas: ReadonlySet<string>,
+  formasMedidas: ReadonlySet<string>,
+): CobroClienteDto[] {
+  const c = cliente.trim().toUpperCase();
+  const textos = new Map(hechos.depositos.map((d) => [d.line_key, d.textos]));
+  return renglones.map((x) => ({
+    ...x,
+    splittable: cuentasParaRepartir(x, hechos, textos, activas, formasMedidas).some((k) => k.sucursal === sucursal && k.cliente === c),
+  }));
+}
+
+/**
+ * `[CAU.4.5]` Las cuentas entre cuyas facturas se puede repartir UN depósito. Ninguna si ya está hecho: lo registró la
+ * Suite, o Kepler tiene un cobro del mismo importe desde 3 días antes en CUALQUIERA de sus cuentas (el código del banco
+ * no trae sucursal: Crédito lo pudo cobrar en otra). De las demás, sólo las de una sucursal encendida cuyas facturas
+ * fiscales vivas, fechadas hasta el depósito, alcanzan su importe: si no alcanzan, ningún reparto cuadra.
+ * *Medido el 2026-12-16: sin esta regla, 73 renglones decían «por repartir», casi todos en cuentas sin una sola factura.*
+ * Puro.
+ */
+export function cuentasParaRepartir(
+  x: CobroClienteDto,
+  hechos: HechosCobrosClientes,
+  textos: ReadonlyMap<string, HechosCobrosClientes['depositos'][number]['textos']>,
+  activas: ReadonlySet<string>,
+  formasMedidas: ReadonlySet<string>,
+): Array<{ sucursal: string; cliente: string; nombre: string | null }> {
+  if (x.estado !== 'a_mano' || !x.motivo || !MOTIVOS_QUE_REPARTE_LA_PERSONA.has(x.motivo)) return [];
+  if (x.registro?.estado === 'escrito' || x.registro?.estado === 'cedido') return [];
+  const forma = formaDePagoDelRenglon(textos.get(x.renglon_banco) ?? []);
+  if (!forma || !formasMedidas.has(forma)) return [];
+  const llave = (s: string, cl: string) => `${s}|${cl.trim().toUpperCase()}`;
+  const suyas = new Set(x.cuentas.map((k) => llave(k.sucursal, k.cliente)));
+  const centavos = Math.round(x.importe * 100);
+  const desde = sumarDiasIso(x.fecha_banco, -DIAS_COBRO_PREVIO);
+  const enKepler = hechos.cobros.some((k) => suyas.has(llave(k.sucursal, k.cliente))
+    && Math.round(Number(k.total) * 100) === centavos && k.fecha_pago.slice(0, 10) >= desde);
+  if (enKepler) return [];
+  return x.cuentas
+    .filter((k) => activas.has(k.sucursal))
+    .filter((k) => {
+      const cl = k.cliente.trim().toUpperCase();
+      const vivas = hechos.facturas.filter((f) => f.sucursal === k.sucursal && f.cliente.trim().toUpperCase() === cl
+        && esFacturaFiscal(f.doc_code) && Number(f.saldo) > 0.005 && f.fecha <= x.fecha_banco);
+      return Math.round(vivas.reduce((s, f) => s + Number(f.saldo), 0) * 100) >= centavos;
+    })
+    .map((k) => ({ sucursal: k.sucursal, cliente: k.cliente.trim().toUpperCase(), nombre: k.nombre ?? null }));
+}
+
+const sumarDiasIso = (dia: string, n: number): string => {
+  const t = new Date(`${dia}T12:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + n);
+  return t.toISOString().slice(0, 10);
+};

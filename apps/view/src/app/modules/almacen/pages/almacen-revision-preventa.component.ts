@@ -81,6 +81,7 @@ const LLAVE = 'mcp10:revision:';
  */
 type AvanceGuardado = ProgresoPedido & {
   de?: string | null; motivos?: Record<string, MotivoLinea>; conteo?: { key: string; texto: string; por: Identificacion } | null;
+  porQuitar?: string | null;
 };
 
 const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
@@ -418,9 +419,9 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     <span class="rv-nombre">{{ l.product_name }}</span>
                     @if (l.sku) { <span class="rv-sku">SKU {{ l.sku }}</span> }
                     @if (l.substitutes_for) { <span class="rv-en-lugar"><i class="pi pi-sync" aria-hidden="true"></i> En lugar de {{ l.substitutes_for }} · lo cambió el surtidor</span> }
-                    @if (l.removal_request; as rq) { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}. Cuéntalo y luego «Quitar del pedido».</span> }
+                    @if (l.removal_request; as rq) { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}{{ porQuitar() === l.key ? '. Se va a quitar: no se cobra.' : '. Cuéntalo y luego «Quitar del pedido».' }}</span> }
                     <span class="rv-cant">Deben ser <span class="rv-mono">{{ cantidadTexto(l.ordered, l.unit) }}</span></span>
-                    <label class="rv-pregunta" for="rv-conteo">¿Cuántos vienen? <small>en {{ unidadTexto(2, l.unit) }}</small></label>
+                    <label class="rv-pregunta" for="rv-conteo">{{ porQuitar() === l.key ? '¿Cuántos devuelves?' : '¿Cuántos vienen?' }} <small>en {{ unidadTexto(2, l.unit) }}</small></label>
                     <input #conteo id="rv-conteo" class="rv-conteo-in" type="text" autocomplete="off" enterkeyhint="done"
                            [attr.inputmode]="esPesable(l.unit) ? 'decimal' : 'numeric'" [value]="e.texto"
                            [attr.aria-invalid]="errorConteo(l) ? 'true' : null" [attr.aria-describedby]="errorConteo(l) ? 'rv-conteo-err' : null"
@@ -428,7 +429,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     @if (errorConteo(l); as msg) {
                       <p id="rv-conteo-err" class="rv-scan-msg rv-scan-mal"><i class="pi pi-times" aria-hidden="true"></i><span>{{ msg }}</span></p>
                     } @else {
-                      <p class="rv-conteo-tip">Escribe el número y presiona Enter.</p>
+                      <p class="rv-conteo-tip">{{ porQuitar() === l.key ? 'Escribe cuántos hay, aunque falten, y presiona Enter: se quita del pedido.' : 'Escribe el número y presiona Enter.' }}</p>
                     }
                     <button type="button" class="rv-btn" (click)="cancelarConteo()">Cancelar</button>
                   </section>
@@ -438,8 +439,17 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     <span class="rv-nombre">{{ l.product_name }}</span>
                     @if (l.sku) { <span class="rv-sku">SKU {{ l.sku }}</span> }
                     @if (l.substitutes_for) { <span class="rv-en-lugar"><i class="pi pi-sync" aria-hidden="true"></i> En lugar de {{ l.substitutes_for }} · lo cambió el surtidor</span> }
-                    @if (l.removal_request; as rq) { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}. Cuéntalo y luego «Quitar del pedido».</span> }
+                    @if (l.removal_request; as rq) { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}.</span> }
                     <span class="rv-cant">Deben ser <span class="rv-mono">{{ cantidadTexto(l.ordered, l.unit) }}</span></span>
+                    <!-- [MCP.65] El vendedor pidió quitarlo: se quita desde aquí, sin buscar el botón en «Ya revisados». -->
+                    @if (l.removal_request) {
+                      @if (porQuitar() === l.key) {
+                        <span class="rv-falta">{{ textoPorQuitar(l) }}</span>
+                        <button type="button" class="rv-btn rv-btn-sm" data-tecla="Alt+R" aria-keyshortcuts="Alt+R" (click)="marcarPorQuitar(null)">No quitar</button>
+                      } @else {
+                        <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" data-tecla="Alt+R" aria-keyshortcuts="Alt+R" (click)="quitarPedido(l)">Quitar del pedido</button>
+                      }
+                    }
                     <!-- [MCP.42] Ni «Está bien» ni «a mano»: se identifica y se cuenta, siempre. -->
                     @if (cuentaPiezaPorPieza(l)) {
                       <!-- [MCP.54] Lo corto se cuenta escaneando cada pieza. -->
@@ -458,7 +468,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     <span class="rv-nombre">{{ l.product_name }}</span>
                     @if (l.sku) { <span class="rv-sku">SKU {{ l.sku }}</span> }
                     @if (l.substitutes_for) { <span class="rv-en-lugar"><i class="pi pi-sync" aria-hidden="true"></i> En lugar de {{ l.substitutes_for }} · lo cambió el surtidor</span> }
-                    @if (l.removal_request; as rq) { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}. Cuéntalo y luego «Quitar del pedido».</span> }
+                    @if (l.removal_request; as rq) { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}.</span> }
                     @if (marca(l)?.contado == null) {
                       <span class="rv-falta">Se pidieron {{ l.ordered }} y el surtidor dejó {{ l.picked }}: faltan {{ cantidadTexto(faltan(l), l.unit) }}</span>
                     } @else if (marca(l)?.escaneos != null) {
@@ -558,7 +568,12 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                         </div>
                       }
                     }
+                    @if (porQuitar() === l.key) { <span class="rv-falta">{{ textoPorQuitar(l) }}</span> }
                     <div class="rv-btns3">
+                      @if (l.removal_request && (porQuitar() !== l.key || marca(l)?.contado) && marca(l)?.contado !== 0) {
+                        <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" data-tecla="Alt+R" aria-keyshortcuts="Alt+R" (click)="quitarPedido(l)">Quitar del pedido</button>
+                      }
+                      @if (porQuitar() === l.key) { <button type="button" class="rv-btn rv-btn-sm" (click)="marcarPorQuitar(null)">No quitar</button> }
                       <button type="button" class="rv-btn rv-btn-sm" data-tecla="F9" aria-keyshortcuts="F9" (click)="hacer(l, { tipo: 'despues' })">Seguir con otro</button>
                       @if (marca(l)?.contado == null && cuentaPiezaPorPieza(l)) {
                         <button type="button" class="rv-btn rv-btn-sm" data-tecla="Alt+N" aria-keyshortcuts="Alt+N" (click)="elegir(l)">No vino nada</button>
@@ -580,9 +595,10 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     <span class="rv-nombre">{{ l.product_name }}</span>
                     @if (l.sku) { <span class="rv-sku">SKU {{ l.sku }}</span> }
                     @if (l.substitutes_for) { <span class="rv-en-lugar"><i class="pi pi-sync" aria-hidden="true"></i> En lugar de {{ l.substitutes_for }} · lo cambió el surtidor</span> }
-                    @if (l.removal_request; as rq) { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}. Cuéntalo y luego «Quitar del pedido».</span> }
+                    @if (l.removal_request; as rq) { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}.</span> }
                     <span class="rv-sobra">Se pidieron {{ l.ordered }} y contaste {{ marca(l)!.vienen }}: sobran {{ cantidadTexto(sobran(l), l.unit) }}</span>
                     <span class="rv-espera">Devuélvele {{ cantidadTexto(sobran(l), l.unit) }} al surtidor. Si contaste mal, {{ sePuedeEscanear(l) ? 'escanéalo' : 'búscalo' }} otra vez y vuelve a contar.</span>
+                    @if (l.removal_request) { <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" data-tecla="Alt+R" aria-keyshortcuts="Alt+R" (click)="quitarPedido(l)">Quitar del pedido</button> }
                     <button type="button" class="rv-btn rv-btn-ok" data-tecla="F4" aria-keyshortcuts="F4" (click)="hacer(l, { tipo: 'devuelto' })">Ya los devolví <i class="pi pi-check" aria-hidden="true"></i></button>
                     <!-- [MCP.46] Para que la venta no se pierda: el cliente se queda con lo de más y se cobra todo lo contado. -->
                     @if (puedeQuedarse(l, marca(l))) {
@@ -1038,9 +1054,55 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   quitar(l: PresaleReviewLine): void {
     if (!puedeQuitarse(this.marca(l))) return;
     this.hacer(l, { tipo: 'quitar' });
+    this.alQuitar(l);
+  }
+
+  /** `[MCP.65]` El renglón que se va a quitar en cuanto se cuente (el vendedor pidió quitarlo). */
+  readonly porQuitar = signal<string | null>(null);
+
+  /** Se guarda con el avance: si la página se recarga a medio conteo, el producto se sigue quitando. */
+  marcarPorQuitar(key: string | null): void {
+    this.porQuitar.set(key);
+    this.guardarAvance();
+  }
+
+  textoPorQuitar(l: PresaleReviewLine): string {
+    if (!cuentaPiezaPorPieza(l)) return 'Se va a quitar: escanéalo y escribe cuántos devuelves. No se cobra.';
+    return this.marca(l)?.contado
+      ? 'Se va a quitar: escanea las demás piezas que devuelves. Si ya no hay más, «Quitar del pedido».'
+      : 'Se va a quitar: escanea cada pieza que devuelves. No se cobra.';
+  }
+
+  /**
+   * `[MCP.65]` «Quitar del pedido» en la tarjeta del producto que el vendedor pidió quitar (David, 2026-12-16). Ya contado,
+   * se quita en el acto; si no, pide cuántos se devuelven y se quita con ese mismo Enter. Se sigue contando: lo contado es lo
+   * que regresa al almacén, y el servidor lo exige (`[MCP.55]`).
+   */
+  quitarPedido(l: PresaleReviewLine): void {
+    if (!l.removal_request) return;
+    this.marcarPorQuitar(l.key);
+    if (this.quitarSiYaSeConto(l)) return;
+    this.elegido.set(l.key);
+    if (!cuentaPiezaPorPieza(l)) this.abrirConteo(l, 'busqueda');
+    else this.listoParaEscanear();
+    this.anuncio.set(`${l.product_name}: se va a quitar. ${cuentaPiezaPorPieza(l) ? 'Escanea cada pieza que devuelves.' : 'Escribe cuántos devuelves.'}`);
+  }
+
+  /** `conElConteo`: se quita con el mismo Enter (o la misma última pieza) que lo contó, y «Anterior» deshace los dos juntos. */
+  private quitarSiYaSeConto(l: PresaleReviewLine, conElConteo = false): boolean {
+    if (this.porQuitar() !== l.key || !((this.marca(l)?.contado ?? 0) > 0)) return false;
+    this.porQuitar.set(null);
+    this.hacer(l, { tipo: 'quitar_pedido', conElConteo });
+    if (this.estadoDe(l) !== 'quitado') return false;
+    this.alQuitar(l);
+    return true;
+  }
+
+  private alQuitar(l: PresaleReviewLine): void {
     // [MCP.56] Si el vendedor lo pidió, lo que dijo viaja como nota del motivo.
     if (!this.motivosLinea()[l.key]) this.ponerMotivo(l.key, motivoAlQuitar(l.removal_request, NOTA_MOTIVO_MAX));
     const t = `${l.product_name}: se quita del pedido. No se cobra; devuelve ${cantidadTexto(this.marca(l)?.contado ?? 0, l.unit)} al almacén.`;
+    this.avisoEscaneo.set(null); // «2 de 3, escanea la siguiente» ya no aplica.
     this.anuncio.set(t);
     this.toast.add({ severity: 'info', summary: t, life: 6000 });
   }
@@ -1049,7 +1111,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   noQuitar(l: PresaleReviewLine): void {
     const m = this.marca(l);
     if (m?.estado !== 'quitado' || m.contado == null) return;
-    this.hacer(l, { tipo: 'contar', vienen: m.contado, por: m.por ?? 'busqueda' });
+    // Pieza por pieza, el servidor exige los escaneos: se conservan.
+    this.hacer(l, { tipo: 'contar', vienen: m.contado, por: m.por ?? 'busqueda', escaneos: m.escaneos });
   }
   /** `[MCP.54]` Dónde dejar el último pedido revisado: se queda a la vista hasta el siguiente cierre. */
   readonly ultimoLugar = signal<{ folio: string; texto: string; conLugar: boolean } | null>(null);
@@ -1267,6 +1330,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     this.motivosLinea.set({});
     this.editando.set(null);
     this.elegido.set(null);
+    this.porQuitar.set(null);
     this.avisoEscaneo.set(null);
     this.otrosPedidos.set(null);
     this.filtro.set('');
@@ -1282,6 +1346,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
         // [MCP.42] Un progreso de antes del conteo obligatorio se sanea: lo «resuelto» sin conteo se vuelve a contar.
         this.progreso.set(guardado ? sanearProgreso(d.lines, guardado) : progresoInicial(d.lines));
         this.motivosLinea.set(guardado?.motivos ?? {});
+        const pq = guardado?.porQuitar;
+        if (pq && d.lines.some((x) => x.key === pq && x.removal_request) && !resuelto(this.progreso().marcas[pq])) this.porQuitar.set(pq);
         this.detalle.set(d);
         this.cargandoDetalle.set(false);
         this.listoParaEscanear();
@@ -1414,6 +1480,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
           if (escaneo.por === 'codigo') {
             this.hacer(l, { tipo: 'pieza' });
             const n = this.marca(l)?.escaneos ?? 0;
+            // [MCP.65] Se escaneó todo lo que pedía el renglón y se iba a quitar: se quita con esa última pieza.
+            if (n >= l.ordered && this.quitarSiYaSeConto(l, true)) return true;
             aviso = { tono: n >= l.ordered ? 'ok' : 'info', texto: `${l.product_name}: ${n} de ${l.ordered}.${n < l.ordered ? ' Escanea la siguiente pieza.' : ''}` };
           } else {
             aviso = { tono: 'warn', texto: `${l.product_name}: son ${l.ordered} o menos; escanea el código de cada pieza.` };
@@ -1616,6 +1684,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     this.editando.set(null);
     this.avisoEscaneo.set(null);
     this.hacer(l, { tipo: 'contar', vienen: n, por: e.por });
+    if (this.quitarSiYaSeConto(l, true)) return;
+    if (this.porQuitar() === l.key) this.marcarPorQuitar(null); // Contó 0: no vino, se sigue como faltante.
     // Contado y todavía falta: queda al frente para pedirlo al surtidor o confirmar «No hay».
     if (this.estadoDe(l) === 'falta' || this.estadoDe(l) === 'sobra') this.elegido.set(l.key);
   }
@@ -1802,12 +1872,14 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
 
   cancelarConteo(): void {
     this.editando.set(null);
+    this.marcarPorQuitar(null);
     this.listoParaEscanear();
   }
 
   anterior(): void {
     const hist = this.progreso().hist;
     const ultimo = hist[hist.length - 1]?.key ?? null;
+    this.porQuitar.set(null);
     this.cambiar(deshacer(this.progreso()));
     // [MCP.10.2] Regresa a ESE producto, aunque antes en la lista haya otros pendientes.
     this.elegido.set(ultimo);
@@ -2007,7 +2079,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   private guardarAvance(): void {
     const id = this.abierto();
     if (!id) return;
-    const a: AvanceGuardado = { ...this.progreso(), de: this.auth.user()?.sub ?? null, motivos: this.motivosLinea(), conteo: this.editando() };
+    const a: AvanceGuardado = { ...this.progreso(), de: this.auth.user()?.sub ?? null, motivos: this.motivosLinea(), conteo: this.editando(), porQuitar: this.porQuitar() };
     try { localStorage.setItem(LLAVE + id, JSON.stringify(a)); } catch { /* sin almacenamiento: sólo se pierde al recargar */ }
   }
 
@@ -2067,6 +2139,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     this.detalle.set(null);
     this.editando.set(null);
     this.elegido.set(null);
+    this.porQuitar.set(null);
     this.avisoEscaneo.set(null);
     this.otrosPedidos.set(null);
     this.filtro.set('');

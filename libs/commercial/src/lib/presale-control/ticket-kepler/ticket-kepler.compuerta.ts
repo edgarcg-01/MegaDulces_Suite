@@ -12,15 +12,19 @@
  *    y las 28 aperturas del mes se cerraron el mismo día (D16: abrir y cerrar la caja siguen en Kepler);
  *  · un ticket vivo en Kepler con la marca del pedido (`kdm1.c24`) quiere decir que ya se escribió: se liga, no se
  *    escribe otro (D8). Lo mismo si el pedido ya tiene un documento de Kepler ligado.
+ *
+ * `[MCP.64]` En qué sucursal se cobra y en qué caja es un DATO: el renglón `ticket_preventa` de la sucursal (`encendida`,
+ * `caja`). Antes era una constante de este archivo y sólo existía Padre Hidalgo.
  */
 
-/** La v1 escribe sólo en Padre Hidalgo, caja de la ruta vecinal (D13). */
-export const SUCURSALES_V1: readonly string[] = ['01'];
-export const CAJA_RUTA_V1: Readonly<Record<string, number>> = { '01': 4 };
 const VENDEDOR_RUTA = /^\d+V\d{3}$/;
 
 /** `[TK.UI.1]` Un ticket de Kepler que nadie escribió desde la Suite: `01UD1004-0004206`, `YYYY-MM-DD`, total con impuestos. */
-export interface TicketAMano { folioDigital: string; fecha: string; total: number }
+export interface TicketAMano {
+  folioDigital: string; fecha: string; total: number;
+  /** `[MCP.64.1]` La caja donde se tecleó, sólo si NO es la de la ruta: el aviso la dice. */
+  otraCaja?: number;
+}
 
 const pesosMx = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 
@@ -30,8 +34,10 @@ const pesosMx = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'M
  */
 export function motivoTicketAMano(t: readonly TicketAMano[]): string | null {
   if (!t.length) return null;
-  const lista = t.map((x) => `${x.folioDigital} del ${x.fecha} por ${pesosMx.format(x.total)}`).join('; ');
-  return `Kepler ya tiene ${t.length === 1 ? 'un ticket' : `${t.length} tickets`} de este cliente en la caja de la ruta, capturado${t.length === 1 ? '' : 's'} a mano: ${lista}. Si es de este pedido, lígalo en Pedidos › Preventa; la Suite no escribe otro`;
+  const lista = t.map((x) => `${x.folioDigital} del ${x.fecha} por ${pesosMx.format(x.total)}${x.otraCaja == null ? '' : ` (caja ${x.otraCaja})`}`).join('; ');
+  // [MCP.64.1] Con uno de otra caja, «en la caja de la ruta» sería falso.
+  const donde = t.some((x) => x.otraCaja != null) ? 'en la sucursal' : 'en la caja de la ruta';
+  return `Kepler ya tiene ${t.length === 1 ? 'un ticket' : `${t.length} tickets`} de este cliente ${donde}, capturado${t.length === 1 ? '' : 's'} a mano: ${lista}. Si es de este pedido, lígalo en Pedidos › Preventa; la Suite no escribe otro`;
 }
 
 export interface EstadoParaCobrar {
@@ -60,14 +66,17 @@ export interface EstadoParaCobrar {
   /**
    * La apertura de la caja de la ruta en Kepler (`kdpv_folio_caja`), la más reciente. `sinRespuesta` = Kepler no contestó:
    * no se sabe si la caja está abierta, y se dice eso en vez de afirmar que está cerrada (ley 12). Frena igual.
+   * `numero` null = la sucursal no tiene registrada la caja de su ruta (`kepler_push_switch.caja`).
    */
-  caja: { numero: number; apertura: number | null; abierta: boolean; abiertaEl: string | null; sinRespuesta?: boolean };
+  caja: { numero: number | null; apertura: number | null; abierta: boolean; abiertaEl: string | null; sinRespuesta?: boolean };
   /** `YYYY-MM-DD` en México: la fecha del ticket. */
   hoy: string;
   /** SKUs a granel (kg) cuyo peso real no se ha confirmado en la revisión (D10). */
   granelSinPeso: string[];
   /** El renglón `ticket_preventa` del interruptor de esa sucursal, y cuántos tickets escribió hoy la Suite ahí. */
   interruptor: { encendida: boolean; tope: number | null; escritosHoy: number } | null;
+  /** `[MCP.64]` Por qué no se sabe a qué cuenta de ventas va el cliente. null o ausente = se sabe, o no se preguntó. */
+  motivoCuenta?: string | null;
   /** Los candados de proceso del escritor (variable de entorno y conexión): `configuracion()` del adaptador. */
   configuracion: { encendida: boolean; motivos: string[] };
 }
@@ -76,9 +85,11 @@ export interface EstadoParaCobrar {
 export function motivosParaCobrar(e: EstadoParaCobrar): string[] {
   const m: string[] = [];
   const p = e.pedido;
+  // [MCP.64] D-64.3: lo primero que lee la cajera de una sucursal sin abrir es qué hacer, no los detalles de su caja.
+  const abierta = !!e.interruptor?.encendida;
+  if (!abierta) m.push(`La escritura de tickets está apagada en la ${p.sucursal || 'sucursal del pedido'}: cobra en Kepler como siempre y liga el ticket en Pedidos › Preventa`);
   if (!/^PD-\d{4}-\d{5}$/.test(p.folio)) m.push(`«${p.folio}» no es un pedido de preventa`);
   if (p.estado !== 'confirmed') m.push(`El pedido está «${p.estado}»: sólo un pedido confirmado se cobra`);
-  if (!SUCURSALES_V1.includes(p.sucursal)) m.push(`En esta versión la Suite sólo escribe el ticket en Padre Hidalgo (01), y el pedido es de la ${p.sucursal || 'sucursal sin clave'}`);
   if (!p.revisadoEn) m.push('La revisión del pedido no está terminada');
   if (e.ligado) m.push(`El pedido ya tiene el documento de Kepler ${e.ligado} ligado`);
   if (e.marcaEnKepler) m.push(`Kepler ya tiene el ticket ${e.marcaEnKepler} de este pedido: se liga, no se escribe otro`);
@@ -87,9 +98,13 @@ export function motivosParaCobrar(e: EstadoParaCobrar): string[] {
   if (!e.clienteKepler) m.push('El cliente no tiene clave de Kepler en la sucursal (esperando alta)');
   if (!e.vendedorKepler || !VENDEDOR_RUTA.test(e.vendedorKepler)) m.push('La ruta del pedido no tiene vendedor de Kepler (1V001…)');
 
-  const caja = CAJA_RUTA_V1[p.sucursal];
-  if (caja !== undefined && e.caja.numero !== caja) m.push(`La caja de la ruta en la ${p.sucursal} es la ${caja}, no la ${e.caja.numero}`);
-  if (e.caja.sinRespuesta) {
+  if (e.motivoCuenta) m.push(e.motivoCuenta);
+  if (e.granelSinPeso.length) m.push(`Falta el peso real de ${e.granelSinPeso.join(', ')}`);
+  if (!abierta) return m;
+
+  if (e.caja.numero == null) {
+    m.push(`La ${p.sucursal} no tiene registrada la caja de su ruta vecinal: avisa a Sistemas para que la registre`);
+  } else if (e.caja.sinRespuesta) {
     m.push(`No se pudo preguntar a Kepler (${p.sucursal}) por la caja ${e.caja.numero}: intenta de nuevo`);
   } else if (!e.caja.abierta || e.caja.apertura == null) {
     m.push(`La caja ${e.caja.numero} no está abierta en Kepler: ábrela y vuelve a intentar`);
@@ -97,13 +112,8 @@ export function motivosParaCobrar(e: EstadoParaCobrar): string[] {
     m.push(`La caja ${e.caja.numero} tiene abierta la apertura ${e.caja.apertura} del ${e.caja.abiertaEl ?? '¿?'}: haz su corte y abre la de hoy`);
   }
 
-  if (e.granelSinPeso.length) m.push(`Falta el peso real de ${e.granelSinPeso.join(', ')}`);
-
-  if (!e.interruptor || !e.interruptor.encendida) {
-    m.push(`La escritura de tickets está apagada en la ${p.sucursal}`);
-  } else if (e.interruptor.tope != null && e.interruptor.escritosHoy >= e.interruptor.tope) {
-    m.push(`Ya se escribieron ${e.interruptor.escritosHoy} tickets hoy en la ${p.sucursal}: es el tope del día`);
-  }
+  const sw = e.interruptor;
+  if (sw?.tope != null && sw.escritosHoy >= sw.tope) m.push(`Ya se escribieron ${sw.escritosHoy} tickets hoy en la ${p.sucursal}: es el tope del día`);
   if (!e.configuracion.encendida) m.push(...e.configuracion.motivos);
   return m;
 }

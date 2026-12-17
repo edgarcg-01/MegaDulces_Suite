@@ -42,7 +42,7 @@ import { DIAS_PENDIENTES_ANDEN } from '@megadulces/contracts';
              configuración no respalda. Medido: el rol almacenista tiene
              alcance all y 3 de los 4 bodegueros no tienen sucursal asignada. -->
         <p class="su-aviso">
-          Estás viendo las <b>{{ sucursales().length }} sucursales</b> porque tu usuario no tiene una asignada.
+          Tu usuario no tiene una sucursal asignada: ves todas las que tienen algo por recibir.
         </p>
       }
 
@@ -117,7 +117,7 @@ import { DIAS_PENDIENTES_ANDEN } from '@megadulces/contracts';
   styles: [`
     :host { display: block; }
     .su { display: flex; flex-direction: column; gap: var(--sp-3); }
-    .su-antes { color: var(--warn-fg); font-weight: var(--fw-medium); }
+    .su-antes { color: var(--warn-soft-fg); font-weight: var(--fw-medium); }
     .su-hd { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-2); }
     .su-t { margin: 0; font-size: var(--fs-h2); font-weight: var(--fw-black); letter-spacing: -0.01em; }
     .su-s { margin: 2px 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
@@ -129,7 +129,7 @@ import { DIAS_PENDIENTES_ANDEN } from '@megadulces/contracts';
     }
     .su-aviso {
       margin: 0; padding: var(--sp-2) var(--sp-3);
-      background: var(--warn-soft-bg, var(--card-bg)); color: var(--warn-fg, var(--text-muted));
+      background: var(--warn-soft-bg, var(--card-bg)); color: var(--warn-soft-fg, var(--text-muted));
       border: 1px solid var(--border-color); border-left: 3px solid var(--warn-fg, var(--action));
       border-radius: var(--r-sm); font-size: var(--fs-xs); line-height: 1.45;
     }
@@ -169,7 +169,7 @@ import { DIAS_PENDIENTES_ANDEN } from '@megadulces/contracts';
     .su-nm { min-width: 0; font-size: var(--fs-body); font-weight: var(--fw-medium); }
     .su-nm small { display: block; font-size: var(--fs-micro); font-weight: var(--fw-regular);
       color: var(--bad-fg); }
-    .su-nm small.su-tr { color: var(--warn-fg); font-weight: var(--fw-bold); }
+    .su-nm small.su-tr { color: var(--warn-soft-fg); font-weight: var(--fw-bold); }
     .su-n {
       flex: 0 0 auto; min-width: 26px; height: 24px; padding: 0 8px;
       display: flex; align-items: center; justify-content: center;

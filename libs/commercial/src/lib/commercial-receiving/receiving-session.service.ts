@@ -34,6 +34,7 @@ import {
 import { perfilesDeCaducidad } from './receiving-expiry-profile';
 import { almacenDeSucursal, sugerenciasDeOrigen, type SugerenciaOrigen } from './receiving-transfer-expiry';
 import { motivoValido, renglonesSinFecha, type RenglonParaFecha } from './receiving-expiry-gate';
+import { TIPO_INTERRUPTOR } from './recepcion-traspaso-kepler.pasada';
 import {
   type LoteCrudo,
   type RenglonValeCrudo,
@@ -495,6 +496,21 @@ export class ReceivingSessionService {
       if (doc) await this.precargarRenglones(trx, sessionId, (await this.lineasEsperadas(trx, [doc])).get(claveDoc(doc)) ?? []);
       return this.detailTx(trx, sessionId);
     });
+  }
+
+  /**
+   * `[PQ.190]` Los almacenes que reciben sus traspasos por carga: los dados de alta en el interruptor
+   * `recepcion_traspaso`, encendido o no (DT14, DT26). En los demás, cada embarque sigue siendo un vale del Andén.
+   */
+  async recibenPorCarga(trx: Knex.Transaction): Promise<Set<string>> {
+    const filas: Array<{ id: string }> = await trx('commercial.warehouses as w')
+      .join('commercial.kepler_push_switch as k', function () {
+        this.on('k.tenant_id', '=', 'w.tenant_id').andOn('k.sucursal', '=', trx.raw(`COALESCE(NULLIF(btrim(w.kepler_code), ''), w.code)`));
+      })
+      .where('k.tipo', TIPO_INTERRUPTOR)
+      .whereNull('w.deleted_at')
+      .select('w.id');
+    return new Set(filas.map((f) => f.id));
   }
 
   /** `[PQ.190]` Abrir un embarque solo y abrir su carga hacen fila: si no, los dos no ven vale y el embarque queda con dos. */
@@ -1128,7 +1144,7 @@ export class ReceivingSessionService {
   }
 
   /** Un embarque, en la misma forma que una orden de entrada: el Andén usa un solo camino. */
-  private embarqueAErpOrderMatch(e: FilaEmbarque & { line_count?: number }): ErpOrderMatch {
+  private embarqueAErpOrderMatch(e: FilaEmbarque & { line_count?: number }, porCarga: Set<string>): ErpOrderMatch {
     return {
       sucursal: e.origen,
       folio: e.folio,
@@ -1150,6 +1166,7 @@ export class ReceivingSessionService {
       dias_en_camino: diasEntre(e.fecha, e.hoy),
       destino_code: e.destino_code,
       destino_nombre: e.destino_nombre,
+      by_load: !!e.warehouse_id && porCarga.has(e.warehouse_id),
     };
   }
 
@@ -1279,6 +1296,8 @@ export class ReceivingSessionService {
         });
       }
       sucursales.sort((a, b) => String(a.warehouse_code ?? 'zz').localeCompare(String(b.warehouse_code ?? 'zz')));
+      const porCarga = await this.recibenPorCarga(trx);
+      for (const b of sucursales) b.by_load = !!b.warehouse_id && porCarga.has(b.warehouse_id);
       return { alcance: dim.mode, sucursales };
     });
   }
@@ -1359,7 +1378,8 @@ export class ReceivingSessionService {
         : [];
 
       // Misma forma que `erp-search`: la pantalla usa el mismo componente para las dos.
-      return [...traspasos.map((e) => this.embarqueAErpOrderMatch(e)), ...filas.map((r) => this.aErpOrderMatch(r))];
+      const porCarga = traspasos.length ? await this.recibenPorCarga(trx) : new Set<string>();
+      return [...traspasos.map((e) => this.embarqueAErpOrderMatch(e, porCarga)), ...filas.map((r) => this.aErpOrderMatch(r))];
     });
   }
 
@@ -1399,7 +1419,8 @@ export class ReceivingSessionService {
       // `[WMS-REC.17]` El papel que trae el chofer de un traspaso es el EMBARQUE de quien
       // manda: buscar su folio tiene que encontrarlo.
       const embarques = await this.embarques(trx, { folio: f, conRenglones: true });
-      return [...embarques.map((e) => this.embarqueAErpOrderMatch(e)), ...rows.map((r) => this.aErpOrderMatch(r))];
+      const porCarga = embarques.length ? await this.recibenPorCarga(trx) : new Set<string>();
+      return [...embarques.map((e) => this.embarqueAErpOrderMatch(e, porCarga)), ...rows.map((r) => this.aErpOrderMatch(r))];
     });
   }
 
@@ -2080,7 +2101,7 @@ export class ReceivingSessionService {
    * No lee las vistas del ERP a propósito: con el folio de Kepler y el origen alcanza para
    * reconocer el camión, y la vista de órdenes de entrada cuesta medio segundo por consulta.
    */
-  async inProgress(limit = 30): Promise<AndenValeEnCurso[]> {
+  async inProgress(limit = 100): Promise<AndenValeEnCurso[]> {
     const alcance = await this.scope.current();
     const dim = alcance.dims.warehouse;
     if (dim.mode === 'none') return [];
@@ -2094,7 +2115,8 @@ export class ReceivingSessionService {
         .leftJoin('identity.users as u', 'u.id', 's.created_by')
         .whereIn('s.status', ['open', 'validating'])
         .orderBy('s.created_at', 'desc')
-        .limit(Math.min(100, Math.max(1, Number(limit) || 30)))
+        // `[PQ.190]` Una carga son hasta 23 vales: con 30 se comía la lista y lo demás no salía.
+        .limit(Math.min(100, Math.max(1, Number(limit) || 100)))
         .select(
           's.id', 's.folio', 's.source_kind', 's.source_ref', 's.supplier_code', 's.warehouse_id',
           'w.code as warehouse_code', 'w.name as warehouse_name', 's.created_at',
@@ -2116,6 +2138,7 @@ export class ReceivingSessionService {
         const ws = await trx('commercial.warehouses').whereIn('code', origenes).whereNull('deleted_at').select('code', 'name');
         for (const w of ws as Array<{ code: string; name: string }>) nombres.set(String(w.code), String(w.name));
       }
+      const porCarga = origenes.length ? await this.recibenPorCarga(trx) : new Set<string>();
 
       return filas.map((f): AndenValeEnCurso => {
         const t = parseTransferRef(f.source_ref);
@@ -2134,6 +2157,7 @@ export class ReceivingSessionService {
           por_fechar: Number(f.por_fechar) || 0,
           abierto_por: f.abierto_por ?? null,
           created_at: f.created_at instanceof Date ? f.created_at.toISOString() : String(f.created_at),
+          ...(t && f.warehouse_code && porCarga.has(f.warehouse_id) ? { load: { warehouse: f.warehouse_code, origin: t.origen } } : {}),
         };
       });
     });

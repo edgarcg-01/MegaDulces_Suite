@@ -1,0 +1,581 @@
+[
+  {
+    "archivo": "contador-codigo.e2e.ts",
+    "prueba": "[ICR.Z1.17] código desconocido o equivocado › 2 · «No lo encuentro: anótalo sin nombre» → se anota POR CÓDIGO, en piezas, y la tarjeta lo dice",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: la prueba se pone al día sólo donde la pantalla cambió por una decisión firmada; si no, se arregla la pantalla",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-codigo.e2e.ts",
+    "prueba": "[ICR.Z1.17] código desconocido o equivocado › 3 · el supervisor ya le puso nombre: sale de la bandeja y la pantalla lo dice en una línea",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: la prueba se pone al día sólo donde la pantalla cambió por una decisión firmada; si no, se arregla la pantalla",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-codigo.e2e.ts",
+    "prueba": "[ICR.Z1.17] código desconocido o equivocado › 3 · NEGATIVA — sin nombre del supervisor, no se dice nada y el escaneo sigue pendiente",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: la prueba se pone al día sólo donde la pantalla cambió por una decisión firmada; si no, se arregla la pantalla",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "ea-modo-conteo.e2e.ts",
+    "prueba": "modo conteo · 1. pantalla quieta con anaquel tomado: peticiones, temporizadores, sockets, CPU (y oculta)",
+    "motivo": "Intermitente, medido el 2026-12-16 con el mismo código: VERDE en la corrida local de las 12:41, ROJA en la local de las 15:36 y en la 1ª del CI (96f57cc6f), VERDE en la 2ª del CI (28569fce7). En la roja: Error: expect(locator).toBeVisible() failed Locator: locator('.ic-prod-name') Expected: visible Timeout: 5000ms Error: element(s) not found ",
+    "objetivo": "R6a · D45: hallar por qué depende de la corrida (tiempo, orden o carga) y quitarle la dependencia; se saca de la lista cuando se arregla la causa",
+    "desde": "2026-12-16",
+    "estado": "intermitente"
+  },
+  {
+    "archivo": "ea-modo-conteo.e2e.ts",
+    "prueba": "modo conteo · 3. sin señal: contar, recargar y volver (¿se retoma?)",
+    "motivo": "Intermitente, medido el 2026-12-16 con el mismo código: VERDE en la corrida local de las 12:41, ROJA en la local de las 15:36 y en la 1ª del CI (96f57cc6f), VERDE en la 2ª del CI (28569fce7). En la roja: Error: expect(locator).toBeVisible() failed Locator: locator('.ic-prod-name') Expected: visible Timeout: 5000ms Error: element(s) not found ",
+    "objetivo": "R6a · D45: hallar por qué depende de la corrida (tiempo, orden o carga) y quitarle la dependencia; se saca de la lista cuando se arregla la causa",
+    "desde": "2026-12-16",
+    "estado": "intermitente"
+  },
+  {
+    "archivo": "ea-modo-conteo.e2e.ts",
+    "prueba": "modo conteo · 5. 401 a media cuenta: qué se le pregunta y qué se borra",
+    "motivo": "Intermitente, medido el 2026-12-16 con el mismo código: VERDE en la corrida local de las 12:41, ROJA en la local de las 15:36 y en la 1ª del CI (96f57cc6f), VERDE en la 2ª del CI (28569fce7). En la roja: Error: expect(locator).toBeVisible() failed Locator: locator('.ic-prod-name') Expected: visible Timeout: 5000ms Error: element(s) not found ",
+    "objetivo": "R6a · D45: hallar por qué depende de la corrida (tiempo, orden o carga) y quitarle la dependencia; se saca de la lista cuando se arregla la causa",
+    "desde": "2026-12-16",
+    "estado": "intermitente"
+  },
+  {
+    "archivo": "ea-recorrido-s1-contar.e2e.ts",
+    "prueba": "S1 · la tarea básica: un anaquel de 5 niveles con 3 productos, y tomar el siguiente",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: expect(locator).toHaveText(expected) failed Locator: locator('.ic-prod-name') Expected: \"Galleta rellena de fresa 10P\" Timeout: 5000ms Error: element(s) not found ",
+    "objetivo": "R6a · D45: la prueba se pone al día sólo donde la pantalla cambió por una decisión firmada; si no, se arregla la pantalla",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "ea-recorrido-s2-recontar.e2e.ts",
+    "prueba": "S2 · el recontador camina su tarea entera: dirigido, búsqueda en 0, nivel sin unidad, barrido, red, cancelada, soltar, sin tareas",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: expect(locator).toBeVisible() failed Locator: getByRole('heading', { name: 'Paleta de prueba sabor fresa' }) Expected: visible Timeout: 5000ms Error: element(s) not found ",
+    "objetivo": "R6a · D45: la prueba se pone al día sólo donde la pantalla cambió por una decisión firmada; si no, se arregla la pantalla",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "ea-recorrido-s4-s5.e2e.ts",
+    "prueba": "T1 · abrir un 13+13 DE PRUEBA (el simulacro del 7): de la lista al clic en «Abrir el folio»",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: la prueba se pone al día sólo donde la pantalla cambió por una decisión firmada; si no, se arregla la pantalla",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "ea-recorrido-s4-s5.e2e.ts",
+    "prueba": "T2 · armar el equipo de un 13+13 (10 + 3 + 2) y el caso de una persona en dos listas",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Test timeout of 120000ms exceeded.",
+    "objetivo": "R6a · D45: la prueba se pone al día sólo donde la pantalla cambió por una decisión firmada; si no, se arregla la pantalla",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "lista-de-folios.e2e.ts",
+    "prueba": "1 · Supervisor de oficina › SUP-D6 · «Sin snapshot» aparece cuando el folio no tiene renglones",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: expect(locator).toBeVisible() failed Locator: getByText('Sin snapshot') Expected: visible Timeout: 5000ms Error: element(s) not found ",
+    "objetivo": "R6a · D45: la prueba se pone al día sólo donde la pantalla cambió por una decisión firmada; si no, se arregla la pantalla",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-contador.e2e.ts",
+    "prueba": "contador en celular 360x740 › flujo completo con toques: anaquel, nivel, escanear, unidad, cantidad con teclado, anotar, deshacer, buscar, niveles vacíos, siguiente, anaquel vacío, salir",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [flujo-01-entrar @ 360x740] controles-44: 2 control(es) bajo 44×44 px [ { \"quien\": \"span.p-select-label «INV-SIM-MOVIL · 03 Sucursal de prueba»\", \"w\": 269, \"h\": 33, \"y\": 177 }, { \"quien\": \"div.p-select-dropdown «dropdown trigger»\", \"",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-contador.e2e.ts",
+    "prueba": "contador en celular 360x740 › estados de error con toques: 500 al pedir anaquel, código desconocido, red caída",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [errores-01-pedir-anaquel-500 @ 360x740] controles-44: 2 control(es) bajo 44×44 px [ { \"quien\": \"button.p-toast-close-button «Close»\", \"w\": 24, \"h\": 24, \"y\": 668 }, { \"quien\": \"button.ic-rack-reintentar.p-ripple «Reintentar»\", \"w\": 9",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-contador.e2e.ts",
+    "prueba": "contador en celular 390x844 › flujo completo con toques: anaquel, nivel, escanear, unidad, cantidad con teclado, anotar, deshacer, buscar, niveles vacíos, siguiente, anaquel vacío, salir",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [flujo-01-entrar @ 390x844] controles-44: 2 control(es) bajo 44×44 px [ { \"quien\": \"span.p-select-label «INV-SIM-MOVIL · 03 Sucursal de prueba»\", \"w\": 269, \"h\": 33, \"y\": 144 }, { \"quien\": \"div.p-select-dropdown «dropdown trigger»\", \"",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-contador.e2e.ts",
+    "prueba": "contador en celular 390x844 › estados de error con toques: 500 al pedir anaquel, código desconocido, red caída",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [errores-01-pedir-anaquel-500 @ 390x844] controles-44: 2 control(es) bajo 44×44 px [ { \"quien\": \"button.p-toast-close-button «Close»\", \"w\": 24, \"h\": 24, \"y\": 774 }, { \"quien\": \"button.ic-rack-reintentar.p-ripple «Reintentar»\", \"w\": 9",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-contador.e2e.ts",
+    "prueba": "contador en celular 412x915 › flujo completo con toques: anaquel, nivel, escanear, unidad, cantidad con teclado, anotar, deshacer, buscar, niveles vacíos, siguiente, anaquel vacío, salir",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [flujo-01-entrar @ 412x915] controles-44: 2 control(es) bajo 44×44 px [ { \"quien\": \"span.p-select-label «INV-SIM-MOVIL · 03 Sucursal de prueba»\", \"w\": 269, \"h\": 33, \"y\": 125 }, { \"quien\": \"div.p-select-dropdown «dropdown trigger»\", \"",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-contador.e2e.ts",
+    "prueba": "contador en celular 412x915 › estados de error con toques: 500 al pedir anaquel, código desconocido, red caída",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [errores-01-pedir-anaquel-500 @ 412x915] controles-44: 2 control(es) bajo 44×44 px [ { \"quien\": \"button.p-toast-close-button «Close»\", \"w\": 24, \"h\": 24, \"y\": 843 }, { \"quien\": \"button.ic-rack-reintentar.p-ripple «Reintentar»\", \"w\": 9",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-contador.e2e.ts",
+    "prueba": "contador en celular 844x390-horizontal › flujo completo con toques: anaquel, nivel, escanear, unidad, cantidad con teclado, anotar, deshacer, buscar, niveles vacíos, siguiente, anaquel vacío, salir",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [flujo-01-entrar @ 844x390] controles-44: 2 control(es) bajo 44×44 px [ { \"quien\": \"span.p-select-label «INV-SIM-MOVIL · 03 Sucursal de prueba»\", \"w\": 269, \"h\": 33, \"y\": 125 }, { \"quien\": \"div.p-select-dropdown «dropdown trigger»\", \"",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-contador.e2e.ts",
+    "prueba": "contador en celular 844x390-horizontal › estados de error con toques: 500 al pedir anaquel, código desconocido, red caída",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [errores-01-pedir-anaquel-500 @ 844x390] controles-44: 2 control(es) bajo 44×44 px [ { \"quien\": \"button.p-toast-close-button «Close»\", \"w\": 24, \"h\": 24, \"y\": 319 }, { \"quien\": \"button.ic-rack-reintentar.p-ripple «Reintentar»\", \"w\": 9",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-360x740 › LISTA vacía",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista vacía: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-360x740 › LISTA con folios",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con folios: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + \"a.surf-cell-link«INV-2026-00110» 118×21\", + \"a.surf-cell-link«INV-2026-00100»",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-360x740 › LISTA con error de lectura",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con error: controles de menos de 44 px + \"button.p-toast-close-button«Close» 24×24\", + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-360x740 › ABRIR FOLIO 13+13: formulario con el dedo",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: abrir-01-lista-almacen: opciones o filtro de menos de 44 px + \"input.p-select-filter.p-component«» 278×38\", + \"li.p-select-option.p-ripple«01 · Padre Hidalgo» 298×29\", + \"li.p-select-option.p-ripple«02 · La Piedad Abastos» 298×29\", +",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-360x740 › QUIÉN CUENTA: asignaciones y bodega reservada",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: diálogo Quién cuenta: controles de menos de 44 px + \"button.in-dlg-x.p-ripple«Cerrar» 36×28\", + \"p-multiselect.p-component.p-inputwrapper«8 seleccionados» 308×35\", + \"p-multiselect.in-w-full.p-component«Juan Pablo Zúñiga Méndez — alm",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-360x740 › PANEL 13+13: página entera, secciones y final",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: panel 13+13: controles de menos de 44 px + \"a.t13-volver«Folios» 52×17\", + \"input.ng-untouched.ng-pristine«Nombre, clave o código» 205×38\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-360x740 › PANEL 13+13: ayuda, «Soltar» (aviso) y el teórico, con el dedo",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: el cajón de ayuda sale por la izquierda expect(received).toBeGreaterThanOrEqual(expected) Expected: >= 0 Received: -56",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-390x844 › LISTA vacía",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista vacía: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-390x844 › LISTA con folios",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con folios: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + \"a.surf-cell-link«INV-2026-00110» 118×21\", + \"a.surf-cell-link«INV-2026-00100»",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-390x844 › LISTA con error de lectura",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con error: controles de menos de 44 px + \"button.p-toast-close-button«Close» 24×24\", + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-390x844 › ABRIR FOLIO 13+13: formulario con el dedo",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: abrir-01-lista-almacen: opciones o filtro de menos de 44 px + \"input.p-select-filter.p-component«» 306×38\", + \"li.p-select-option.p-ripple«01 · Padre Hidalgo» 326×29\", + \"li.p-select-option.p-ripple«02 · La Piedad Abastos» 326×29\", +",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-390x844 › QUIÉN CUENTA: asignaciones y bodega reservada",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: diálogo Quién cuenta: controles de menos de 44 px + \"button.in-dlg-x.p-ripple«Cerrar» 36×28\", + \"p-multiselect.p-component.p-inputwrapper«8 seleccionados» 336×35\", + \"p-multiselect.in-w-full.p-component«Juan Pablo Zúñiga Méndez — alm",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-390x844 › PANEL 13+13: página entera, secciones y final",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: panel 13+13: controles de menos de 44 px + \"a.t13-volver«Folios» 52×17\", + \"input.ng-untouched.ng-pristine«Nombre, clave o código» 205×38\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-390x844 › PANEL 13+13: ayuda, «Soltar» (aviso) y el teórico, con el dedo",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: el cajón de ayuda sale por la izquierda expect(received).toBeGreaterThanOrEqual(expected) Expected: >= 0 Received: -26",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-412x915 › LISTA vacía",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista vacía: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-412x915 › LISTA con folios",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con folios: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + \"a.surf-cell-link«INV-2026-00110» 118×21\", + \"a.surf-cell-link«INV-2026-00100»",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-412x915 › LISTA con error de lectura",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con error: controles de menos de 44 px + \"button.p-toast-close-button«Close» 24×24\", + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-412x915 › ABRIR FOLIO 13+13: formulario con el dedo",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: abrir-01-lista-almacen: opciones o filtro de menos de 44 px + \"input.p-select-filter.p-component«» 328×38\", + \"li.p-select-option.p-ripple«01 · Padre Hidalgo» 348×29\", + \"li.p-select-option.p-ripple«02 · La Piedad Abastos» 348×29\", +",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-412x915 › QUIÉN CUENTA: asignaciones y bodega reservada",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: diálogo Quién cuenta: controles de menos de 44 px + \"button.in-dlg-x.p-ripple«Cerrar» 36×28\", + \"p-multiselect.p-component.p-inputwrapper«8 seleccionados» 358×35\", + \"p-multiselect.in-w-full.p-component«Juan Pablo Zúñiga Méndez — alm",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-412x915 › PANEL 13+13: página entera, secciones y final",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: panel 13+13: controles de menos de 44 px + \"a.t13-volver«Folios» 52×17\", + \"input.ng-untouched.ng-pristine«Nombre, clave o código» 205×38\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-412x915 › PANEL 13+13: ayuda, «Soltar» (aviso) y el teórico, con el dedo",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: el cajón de ayuda sale por la izquierda expect(received).toBeGreaterThanOrEqual(expected) Expected: >= 0 Received: -4",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-horizontal-844x390 › LISTA vacía",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista vacía: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-horizontal-844x390 › LISTA con folios",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con folios: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + \"a.surf-cell-link«INV-2026-00110» 42×60\", + \"button.p-ripple.p-button«Asignar»",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-horizontal-844x390 › LISTA con error de lectura",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con error: controles de menos de 44 px + \"button.p-toast-close-button«Close» 24×24\", + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-horizontal-844x390 › ABRIR FOLIO 13+13: formulario con el dedo",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: abrir-01-lista-almacen: opciones o filtro de menos de 44 px + \"input.p-select-filter.p-component«» 392×38\", + \"li.p-select-option.p-ripple«01 · Padre Hidalgo» 412×29\", + \"li.p-select-option.p-ripple«02 · La Piedad Abastos» 412×29\", +",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-horizontal-844x390 › QUIÉN CUENTA: asignaciones y bodega reservada",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: diálogo Quién cuenta: controles de menos de 44 px + \"button.in-dlg-x.p-ripple«Cerrar» 36×28\", + \"p-multiselect.p-component.p-inputwrapper«8 seleccionados» 422×35\", + \"p-multiselect.in-w-full.p-component«Juan Pablo Zúñiga Méndez — alm",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-horizontal-844x390 › PANEL 13+13: la primera pantalla dice cuánto falta y qué hacer",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: el veredicto («Falta: …») no está en la primera pantalla expect(received).toBeLessThanOrEqual(expected) Expected: <= 329 Received: 335",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-horizontal-844x390 › PANEL 13+13: página entera, secciones y final",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: panel 13+13: controles de menos de 44 px + \"a.t13-volver«Folios» 52×17\", + \"input.ng-untouched.ng-pristine«Nombre, clave o código» 205×38\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tel-horizontal-844x390 › PANEL 13+13: ayuda, «Soltar» (aviso) y el teórico, con el dedo",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: cajón de ayuda: controles chicos + \"button.p-drawer-close-button.p-ripple«» 36×44\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tableta-768x1024 › LISTA vacía",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista vacía: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tableta-768x1024 › LISTA con folios",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con folios: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + \"a.surf-cell-link«INV-2026-00110» 42×60\", + \"button.p-ripple.p-button«Asignar»",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tableta-768x1024 › LISTA con error de lectura",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con error: controles de menos de 44 px + \"button.p-toast-close-button«Close» 24×24\", + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tableta-768x1024 › ABRIR FOLIO 13+13: formulario con el dedo",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: abrir-01-lista-almacen: opciones o filtro de menos de 44 px + \"input.p-select-filter.p-component«» 392×38\", + \"li.p-select-option.p-ripple«01 · Padre Hidalgo» 412×29\", + \"li.p-select-option.p-ripple«02 · La Piedad Abastos» 412×29\", +",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tableta-768x1024 › QUIÉN CUENTA: asignaciones y bodega reservada",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: diálogo Quién cuenta: controles de menos de 44 px + \"button.in-dlg-x.p-ripple«Cerrar» 36×28\", + \"p-multiselect.p-component.p-inputwrapper«8 seleccionados» 422×35\", + \"p-multiselect.in-w-full.p-component«Juan Pablo Zúñiga Méndez — alm",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tableta-768x1024 › PANEL 13+13: página entera, secciones y final",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: panel 13+13: controles de menos de 44 px + \"a.t13-volver«Folios» 52×17\", + \"input.ng-untouched.ng-pristine«Nombre, clave o código» 205×38\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tableta-768x1024 › PANEL 13+13: ayuda, «Soltar» (aviso) y el teórico, con el dedo",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: cajón de ayuda: controles chicos + \"button.p-drawer-close-button.p-ripple«» 36×44\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tableta-1024x768 › LISTA vacía",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista vacía: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tableta-1024x768 › LISTA con folios",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con folios: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + \"a.surf-cell-link«INV-2026-00110» 42×60\", + \"button.p-ripple.p-button«Asignar»",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tableta-1024x768 › LISTA con error de lectura",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con error: controles de menos de 44 px + \"button.p-toast-close-button«Close» 24×24\", + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tableta-1024x768 › ABRIR FOLIO 13+13: formulario con el dedo",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: abrir-01-lista-almacen: opciones o filtro de menos de 44 px + \"input.p-select-filter.p-component«» 392×38\", + \"li.p-select-option.p-ripple«01 · Padre Hidalgo» 412×29\", + \"li.p-select-option.p-ripple«02 · La Piedad Abastos» 412×29\", +",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tableta-1024x768 › QUIÉN CUENTA: asignaciones y bodega reservada",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: diálogo Quién cuenta: controles de menos de 44 px + \"button.in-dlg-x.p-ripple«Cerrar» 36×28\", + \"p-multiselect.p-component.p-inputwrapper«8 seleccionados» 422×35\", + \"p-multiselect.in-w-full.p-component«Juan Pablo Zúñiga Méndez — alm",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tableta-1024x768 › PANEL 13+13: página entera, secciones y final",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: panel 13+13: controles de menos de 44 px + \"a.t13-volver«Folios» 52×17\", + \"input.ng-untouched.ng-pristine«Nombre, clave o código» 205×38\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-panel-folios.e2e.ts",
+    "prueba": "tableta-1024x768 › PANEL 13+13: ayuda, «Soltar» (aviso) y el teórico, con el dedo",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: cajón de ayuda: controles chicos + \"button.p-drawer-close-button.p-ripple«» 36×44\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-recontar-supervisor.e2e.ts",
+    "prueba": "tel-360x740 › (a) recontador: folio, tarea dirigida, búsqueda, barrido, soltar, sin tareas · tel-360x740",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [tel-360x740] r01 elegir folio: accionables DE LA PANTALLA bajo 44×44 px + \"button.p-ripple.p-button «Salir de Recontar» 62×28 @y=101\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-recontar-supervisor.e2e.ts",
+    "prueba": "tel-360x740 › (b) supervisor: lista de folios y panel del 13+13 (pendientes, acciones, ayuda, teórico) · tel-360x740",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [tel-360x740] s01 lista de folios: accionables DE LA PANTALLA bajo 44×44 px + \"button.p-ripple.p-button «Abrir folio» 92×28 @y=334\", + \"button.p-ripple.p-button «Actualizar la lista» 131×28 @y=334\", + \"a.surf-cell-link «INV-2026-0001",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-recontar-supervisor.e2e.ts",
+    "prueba": "tel-390x844 › (a) recontador: folio, tarea dirigida, búsqueda, barrido, soltar, sin tareas · tel-390x844",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [tel-390x844] r01 elegir folio: accionables DE LA PANTALLA bajo 44×44 px + \"button.p-ripple.p-button «Salir de Recontar» 62×28 @y=101\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-recontar-supervisor.e2e.ts",
+    "prueba": "tel-390x844 › (b) supervisor: lista de folios y panel del 13+13 (pendientes, acciones, ayuda, teórico) · tel-390x844",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [tel-390x844] s01 lista de folios: accionables DE LA PANTALLA bajo 44×44 px + \"button.p-ripple.p-button «Abrir folio» 92×28 @y=316\", + \"button.p-ripple.p-button «Actualizar la lista» 131×28 @y=316\", + \"a.surf-cell-link «INV-2026-0001",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-recontar-supervisor.e2e.ts",
+    "prueba": "tel-412x915 › (a) recontador: folio, tarea dirigida, búsqueda, barrido, soltar, sin tareas · tel-412x915",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [tel-412x915] r01 elegir folio: accionables DE LA PANTALLA bajo 44×44 px + \"button.p-ripple.p-button «Salir de Recontar» 62×28 @y=101\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-recontar-supervisor.e2e.ts",
+    "prueba": "tel-412x915 › (b) supervisor: lista de folios y panel del 13+13 (pendientes, acciones, ayuda, teórico) · tel-412x915",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [tel-412x915] s01 lista de folios: accionables DE LA PANTALLA bajo 44×44 px + \"button.p-ripple.p-button «Abrir folio» 92×28 @y=290\", + \"button.p-ripple.p-button «Actualizar la lista» 131×28 @y=290\", + \"a.surf-cell-link «INV-2026-0001",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-recontar-supervisor.e2e.ts",
+    "prueba": "horiz-844x390 › (a) recontador: folio, tarea dirigida, búsqueda, barrido, soltar, sin tareas · horiz-844x390",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [horiz-844x390] r01 elegir folio: accionables DE LA PANTALLA bajo 44×44 px + \"button.p-ripple.p-button «Salir de Recontar» 62×28 @y=101\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-recontar-supervisor.e2e.ts",
+    "prueba": "horiz-844x390 › (b) supervisor: lista de folios y panel del 13+13 (pendientes, acciones, ayuda, teórico) · horiz-844x390",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [horiz-844x390] s01 lista de folios: accionables DE LA PANTALLA bajo 44×44 px + \"button.p-ripple.p-button «Abrir folio» 92×28 @y=218\", + \"button.p-ripple.p-button «Actualizar la lista» 131×28 @y=218\", + \"a.surf-cell-link «INV-2026-00",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-recontar-supervisor.e2e.ts",
+    "prueba": "tablet-768x1024 › (a) recontador: folio, tarea dirigida, búsqueda, barrido, soltar, sin tareas · tablet-768x1024",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [tablet-768x1024] r01 elegir folio: accionables DE LA PANTALLA bajo 44×44 px + \"button.p-ripple.p-button «Salir de Recontar» 62×28 @y=101\", + ]",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "movil-recontar-supervisor.e2e.ts",
+    "prueba": "tablet-768x1024 › (b) supervisor: lista de folios y panel del 13+13 (pendientes, acciones, ayuda, teórico) · tablet-768x1024",
+    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [tablet-768x1024] s01 lista de folios: accionables DE LA PANTALLA bajo 44×44 px + \"button.p-ripple.p-button «Abrir folio» 92×28 @y=214\", + \"button.p-ripple.p-button «Actualizar la lista» 131×28 @y=214\", + \"a.surf-cell-link «INV-2026-",
+    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-codigo.e2e.ts",
+    "prueba": "[ICR.Z1.17] código desconocido o equivocado › 1 · «¿No es este producto?» → por nombre → se anota el ELEGIDO con el código ESCANEADO",
+    "motivo": "Intermitente, medido el 2026-12-16 con el mismo código: verde en Windows contra producción, ROJA en la 1ª corrida del CI (96f57cc6f) y VERDE en la 2ª (28569fce7). En la roja: el Chromium del runner pinta distinto): Error: expect(locator).toContainText(expected) failed",
+    "objetivo": "R6a · D45: hallar por qué depende de la corrida (tiempo, orden o carga) y quitarle la dependencia; se saca de la lista cuando se arregla la causa",
+    "desde": "2026-12-16",
+    "estado": "intermitente"
+  },
+  {
+    "archivo": "contador-codigo.e2e.ts",
+    "prueba": "[ICR.Z1.17] código desconocido o equivocado › 1 · NEGATIVA — sin decir «no es este», la captura NO lleva el código: el instrumento la ve como normal",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-codigo.e2e.ts",
+    "prueba": "[ICR.Z1.17] código desconocido o equivocado › 2 · NEGATIVA — sin el botón, un código desconocido no deja anotar nada (el hueco que esto cierra)",
+    "motivo": "Intermitente, medido el 2026-12-16 con el mismo código: verde en Windows contra producción, ROJA en la 1ª corrida del CI (96f57cc6f) y VERDE en la 2ª (28569fce7). En la roja: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: hallar por qué depende de la corrida (tiempo, orden o carga) y quitarle la dependencia; se saca de la lista cuando se arregla la causa",
+    "desde": "2026-12-16",
+    "estado": "intermitente"
+  },
+  {
+    "archivo": "contador-red-lenta.e2e.ts",
+    "prueba": "[ICR.Z1.19] el contador con la red lenta › NEGATIVA — caché vacío y el servidor tarda 6 s: el escaneo no se congela más de 3 s",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Error: expect(locator).toContainText(expected) failed",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-teclado.e2e.ts",
+    "prueba": "pantalla del contador con el teclado abierto (390 x 490) › con producto reconocido caben la unidad, la cuenta y «Anotar»",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Error: la cuenta queda bajo el teclado",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-teclado.e2e.ts",
+    "prueba": "pantalla del contador con el teclado abierto (390 x 490) › Kinder (Piezas · Paquetes · Cajas · Otra) en cajas: una sola fila de un renglón, la presentación completa y «Anotar» a ≥ 24 px del borde",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-teclado.e2e.ts",
+    "prueba": "pantalla del contador con el teclado abierto (390 x 490) › NEGATIVA — con los rótulos largos partidos en dos renglones, el instrumento ve la fila rota y «Anotar» sin margen",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-teclado.e2e.ts",
+    "prueba": "pantalla del contador con el teclado abierto (390 x 490) › ronda 4: con el foco en la cantidad, «Agregar otra unidad» va DEBAJO de «Anotar» y «Anotar» queda completo",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-teclado.e2e.ts",
+    "prueba": "pantalla del contador con el teclado abierto (390 x 490) › NEGATIVA — con «Agregar otra unidad» arriba de «Anotar» (como en pm-72), el instrumento ve «Anotar» fuera",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  },
+  {
+    "archivo": "contador-teclado.e2e.ts",
+    "prueba": "pantalla del contador con el teclado abierto (390 x 490) › NEGATIVA — con la tarjeta de producto y el ancla de antes (alto), «Anotar» se sale y el instrumento lo ve",
+    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
+    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
+    "desde": "2026-12-16"
+  }
+]

@@ -218,11 +218,17 @@ export function filtraLaLista(texto: string): boolean {
  */
 export type Accion =
   | { tipo: 'nohay' | 'devuelto' | 'despues' | 'quedar' }
-  | { tipo: 'contar'; vienen: number; por: Identificacion }
+  /** `escaneos`: sólo al devolver un renglón pieza por pieza a lo que ya se había escaneado («No quitar»). */
+  | { tipo: 'contar'; vienen: number; por: Identificacion; escaneos?: number }
   /** `[MCP.54]` Un escaneo más del código de un renglón pieza por pieza: suma 1 a lo contado. */
   | { tipo: 'pieza' }
   /** `[MCP.55]` Llegó, pero el cliente o el vendedor ya no lo quiere: no se cobra y lo contado se devuelve. */
   | { tipo: 'quitar' }
+  /**
+   * `[MCP.65]` Quitar lo que el vendedor pidió quitar en cuanto se cuenta, aunque hayan llegado menos o de más. `conElConteo`:
+   * contar y quitar fueron UN solo acto de la cajera, así que un solo «Anterior» deshace los dos.
+   */
+  | { tipo: 'quitar_pedido'; conElConteo?: boolean }
   | { tipo: 'sustituir'; sustituto: SustitutoCaja };
 
 export function aplicar(p: ProgresoPedido, l: PresaleReviewLine, a: Accion): ProgresoPedido {
@@ -253,6 +259,10 @@ export function aplicar(p: ProgresoPedido, l: PresaleReviewLine, a: Accion): Pro
     case 'quitar':
       if (!puedeQuitarse(antes)) return p;
       despues = { ...antes, estado: 'quitado', despues: false }; break;
+    case 'quitar_pedido':
+      // [MCP.65] No hay que pedirle lo que falta al surtidor ni apartar lo que sobra: todo lo contado se devuelve.
+      if (!l.removal_request || antes.estado === 'quitado' || antes.sustituto || !((antes.contado ?? 0) > 0)) return p;
+      despues = { ...antes, estado: 'quitado', despues: false }; break;
     case 'pieza': {
       if (!cuentaPiezaPorPieza(l)) return p;
       const n = (antes.escaneos ?? 0) + 1;
@@ -272,9 +282,12 @@ export function aplicar(p: ProgresoPedido, l: PresaleReviewLine, a: Accion): Pro
       // hasta el tope es «no hubo» (no «completo»: no se puede reponer lo que faltó).
       const tope = topeDe(l);
       const estado = !l.restorable && vienen <= tope ? 'nohay' : estadoPorCantidad(tope, vienen, eraFalta);
-      despues = { estado, vienen, despues: false, contado: vienen, por: a.por };
+      despues = { estado, vienen, despues: false, contado: vienen, por: a.por, ...(a.escaneos != null ? { escaneos: a.escaneos } : {}) };
       break;
     }
+  }
+  if (a.tipo === 'quitar_pedido' && a.conElConteo && p.hist[p.hist.length - 1]?.key === l.key) {
+    return { marcas: { ...p.marcas, [l.key]: despues }, hist: p.hist };
   }
   return { marcas: { ...p.marcas, [l.key]: despues }, hist: [...p.hist, { key: l.key, antes }] };
 }
@@ -342,7 +355,8 @@ const UNIDADES: Record<string, [string, string]> = {
   CJA: ['caja', 'cajas'], CAJ: ['caja', 'cajas'], CJ: ['caja', 'cajas'],
   PAQ: ['paquete', 'paquetes'], PQT: ['paquete', 'paquetes'],
   PZA: ['pieza', 'piezas'], PZ: ['pieza', 'piezas'],
-  BOL: ['bolsa', 'bolsas'], EXH: ['exhibidor', 'exhibidores'], DIS: ['display', 'displays'],
+  BTO: ['bulto', 'bultos'], CUB: ['cubeta', 'cubetas'],
+  BOL: ['bolsa', 'bolsas'], BLS: ['bolsa', 'bolsas'], EXH: ['exhibidor', 'exhibidores'], DIS: ['display', 'displays'],
   KG: ['kg', 'kg'], GR: ['g', 'g'], LT: ['litro', 'litros'], L: ['litro', 'litros'],
 };
 

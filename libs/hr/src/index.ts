@@ -44,3 +44,4 @@ export * from './lib/caja-de-ahorro/estado-de-ahorrador';
 export * from './lib/caja-de-ahorro/padron';
 // Fase RH · frente CAH — cuánto lleva cada socio en el libro y sus tres controles (`[CAH.2.4]`).
 export * from './lib/caja-de-ahorro/libro-del-ahorrador';
+export * from './lib/caja-de-ahorro/envio-al-fondo';

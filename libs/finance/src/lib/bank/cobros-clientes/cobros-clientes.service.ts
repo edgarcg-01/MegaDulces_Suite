@@ -5,9 +5,11 @@ import type {
 } from '@megadulces/contracts';
 import type { Knex } from 'knex';
 
-import { armarCobrosClientes, candidatosSinClic, conRegistro, pendientesPorCliente, propuestaDelDeposito, renglonesDeLaCuenta } from './cobros-clientes.armado';
+import {
+  armarCobrosClientes, candidatosSinClic, conRegistro, conReparto, cuentasParaRepartir, facturasDeLaCuenta, facturasParaRepartir, pendientesPorCliente, propuestaDelDeposito, renglonesDeLaCuenta,
+} from './cobros-clientes.armado';
 import { leerDepositos, leerHechosCobrosClientes } from './cobros-clientes.query';
-import { leerCodigosDeCliente, rfcQueIdentifica } from './propuesta-cobro';
+import { leerCodigosDeCliente, repartirCobro, rfcQueIdentifica, type EleccionDeReparto } from './propuesta-cobro';
 import {
   TABLA_ALTAS, bitacoraAltasKnex, catalogoSatKepler, claveDeBancoEnSucursal, formasEnElCatalogo, leerAltasEscritas, leerCobrosEscritos, leerRenglonParaAlta, nombreDeSucursalKepler,
   registrosDelRango,
@@ -59,6 +61,11 @@ export class CobrosClientesService {
   ) {}
 
   async bandeja(desde: string, hasta: string): Promise<CobrosClientesDto> {
+    return (await this.bandejaConHechos(desde, hasta)).bandeja;
+  }
+
+  /** La bandeja y lo que se leyó para armarla: `pendientes` lo vuelve a usar para saber qué se puede repartir. */
+  private async bandejaConHechos(desde: string, hasta: string) {
     if (!FECHA.test(desde) || !FECHA.test(hasta) || desde > hasta) throw new BadRequestException('date_from y date_to: YYYY-MM-DD, en orden');
     const dias = (Date.parse(`${hasta}T12:00:00Z`) - Date.parse(`${desde}T12:00:00Z`)) / 86_400_000;
     if (dias > DIAS_MAXIMOS) throw new BadRequestException(`el rango es de ${DIAS_MAXIMOS} días como máximo`);
@@ -70,7 +77,10 @@ export class CobrosClientesService {
       escritas: await leerAltasEscritas(trx),
     }));
     const b = armarCobrosClientes(hechos, desde, hasta);
-    return { ...conRegistro(b, registros, new Set(this.kepler.encendidas()), new Set(formas)), sin_timbre: cobrosSinTimbre(escritas, new Date()) };
+    const activas = new Set(this.kepler.encendidas());
+    const formasMedidas = new Set(formas);
+    const bandeja: CobrosClientesDto = { ...conRegistro(b, registros, activas, formasMedidas), sin_timbre: cobrosSinTimbre(escritas, new Date()) };
+    return { bandeja, hechos, activas, formasMedidas };
   }
 
   /**
@@ -81,8 +91,10 @@ export class CobrosClientesService {
   async pendientes(): Promise<PagosPendientesDto> {
     const hasta = ahoraMx().hoy;
     const desde = restarDias(hasta, DIAS_DEL_CLIENTE);
-    const b = await this.bandeja(desde, hasta);
-    return { desde, hasta, dias: DIAS_DEL_CLIENTE, clientes: pendientesPorCliente(b.renglones) };
+    const { bandeja, hechos, activas, formasMedidas } = await this.bandejaConHechos(desde, hasta);
+    const textos = new Map(hechos.depositos.map((d) => [d.line_key, d.textos]));
+    const clientes = pendientesPorCliente(bandeja.renglones, (x) => cuentasParaRepartir(x, hechos, textos, activas, formasMedidas));
+    return { desde, hasta, dias: DIAS_DEL_CLIENTE, clientes };
   }
 
   /**
@@ -96,7 +108,7 @@ export class CobrosClientesService {
     if (!/^\d{2}$/.test(suc) || !cli || cli.length > 20) throw new BadRequestException('sucursal (2 dígitos) y cliente');
     const hasta = ahoraMx().hoy;
     const desde = restarDias(hasta, DIAS_DEL_CLIENTE);
-    const vacio: CobrosDeClienteDto = { sucursal: suc, cliente: cli, desde, hasta, dias: DIAS_DEL_CLIENTE, renglones: [], registro_activo: this.kepler.encendidas().sort(), sin_timbre: [] };
+    const vacio: CobrosDeClienteDto = { sucursal: suc, cliente: cli, desde, hasta, dias: DIAS_DEL_CLIENTE, renglones: [], registro_activo: this.kepler.encendidas().sort(), sin_timbre: [], open_invoices: [] };
     const tenantId = this.tenantCtx.requireTenantId();
     const leido = await this.tk.run(tenantId, async (trx) => {
       const ficha = (await trx.raw(
@@ -124,8 +136,12 @@ export class CobrosClientesService {
     const codigo = leido.ficha?.codigo ?? cli;
     const sin_timbre = cobrosSinTimbre(leido.escritas, new Date()).filter((s) => s.sucursal === suc && s.cliente.trim().toUpperCase() === codigo.toUpperCase());
     if (!('hechos' in leido) || !leido.hechos) return { ...vacio, cliente: codigo, sin_timbre };
-    const b = conRegistro(armarCobrosClientes(leido.hechos, desde, hasta), leido.registros, new Set(this.kepler.encendidas()), new Set(leido.formas));
-    return { ...vacio, cliente: codigo, renglones: renglonesDeLaCuenta(b.renglones, suc, codigo), registro_activo: b.registro_activo, sin_timbre };
+    const activas = new Set(this.kepler.encendidas());
+    const formas = new Set(leido.formas);
+    const b = conRegistro(armarCobrosClientes(leido.hechos, desde, hasta), leido.registros, activas, formas);
+    // `[CAU.4.5]` Lo que no cuadra con una sola factura se puede repartir aquí, entre sus facturas vivas.
+    const renglones = conReparto(renglonesDeLaCuenta(b.renglones, suc, codigo), leido.hechos, suc, codigo, activas, formas);
+    return { ...vacio, cliente: codigo, renglones, registro_activo: b.registro_activo, sin_timbre, open_invoices: facturasParaRepartir(leido.hechos, suc, codigo) };
   }
 
   /** `[CAU.1.6]` Los cobros de la Suite que Kepler no timbró, a las 48 h: lo que cuenta la campana. */
@@ -195,8 +211,11 @@ export class CobrosClientesService {
     });
   }
 
-  /** `[CAU.1.3]` Registra en Kepler el cobro del depósito `lineKey` (o lo ensaya sin `DocNew`). */
-  async registrar(lineKey: string, ensayo: boolean, origen: 'clic' | 'sin_clic' = 'clic'): Promise<RegistroCobroClienteDto> {
+  /**
+   * `[CAU.1.3]` Registra en Kepler el cobro del depósito `lineKey` (o lo ensaya sin `DocNew`).
+   * `[CAU.4.5]` Con `reparto`, el que escogió la persona: el servidor lo rehace con `repartirCobro` y niega lo que no cuadra.
+   */
+  async registrar(lineKey: string, ensayo: boolean, origen: 'clic' | 'sin_clic' = 'clic', reparto: EleccionDeReparto | null = null): Promise<RegistroCobroClienteDto> {
     const key = String(lineKey ?? '').trim();
     if (!key) throw new BadRequestException('Falta el renglón del banco');
     const tenantId = this.tenantCtx.requireTenantId();
@@ -207,17 +226,28 @@ export class CobrosClientesService {
       const renglon = await leerRenglonParaAlta(trx, key);
       if (!renglon) return null;
       const hechos = await leerHechosCobrosClientes(trx, tenantId, renglon.fecha, renglon.fecha);
-      const propuesta = propuestaDelDeposito(hechos, key);
-      if (!propuesta) return null;
-      const lista = propuesta.estado === 'lista';
+      const base = propuestaDelDeposito(hechos, key);
+      if (!base) return null;
+      let propuesta = base;
+      let negado: string | null = null;
+      if (reparto) {
+        const deposito = hechos.depositos.find((x) => x.line_key === key);
+        const r = repartirCobro(base, deposito?.textos ?? [], reparto, facturasDeLaCuenta(hechos, String(reparto.sucursal ?? '').trim(), String(reparto.cliente ?? '')));
+        if (r.ok) propuesta = r.propuesta; else negado = r.motivo;
+      }
+      const lista = !negado && propuesta.estado === 'lista' ? propuesta : null;
       return {
-        renglon, propuesta,
-        banco: lista ? await claveDeBancoEnSucursal(trx, renglon.id, propuesta.sucursal) : null,
-        nombreSucursal: lista ? await nombreDeSucursalKepler(trx, propuesta.sucursal) : null,
-        catalogo: lista ? await catalogoSatKepler(trx, propuesta.sucursal) : { regimenes: {}, formas: {} },
+        renglon, propuesta, negado,
+        banco: lista ? await claveDeBancoEnSucursal(trx, renglon.id, lista.sucursal) : null,
+        nombreSucursal: lista ? await nombreDeSucursalKepler(trx, lista.sucursal) : null,
+        catalogo: lista ? await catalogoSatKepler(trx, lista.sucursal) : { regimenes: {}, formas: {} },
       };
     });
     if (!leido) throw new NotFoundException('Ese depósito no está en la descarga del banco');
+    if (leido.negado) {
+      this.logger.log(`[CAU.4.5] reparto negado ${key}: ${leido.negado}`);
+      return { estado: 'no_listo', folio: null, uuid: null, motivo: leido.negado };
+    }
     // Sin clic sólo actúa sobre lo listo de una sucursal con ese interruptor; lo demás ni se intenta (no reclama la bitácora).
     if (origen === 'sin_clic' && (leido.propuesta.estado !== 'lista' || !this.kepler.sinClic(leido.propuesta.sucursal))) {
       return { estado: leido.propuesta.estado === 'lista' ? 'apagado' : 'no_listo', folio: null, uuid: null, motivo: 'sin clic: no aplica' };

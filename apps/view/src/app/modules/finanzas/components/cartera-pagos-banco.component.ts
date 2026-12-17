@@ -5,7 +5,7 @@ import { Subscription } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ConfirmationService } from 'primeng/api';
-import type { CobroClienteDto, CobrosDeClienteDto } from '@megadulces/contracts';
+import type { CobroAllocationDto, CobroClienteDto, CobrosDeClienteDto } from '@megadulces/contracts';
 
 import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
@@ -14,6 +14,7 @@ import {
   SIN_TIMBRE_QUE_HACER, confirmacionEnPalabras, diaCorto, errorDeRegistro, formaDePago, renglonesConResultado, resultadoEnPalabras, sinTimbreEnPalabras,
 } from '../pages/bancos/bancos-cobros-clientes';
 import { pagosDelBanco, resumenEnPalabras } from './cartera-pagos-banco';
+import { CarteraRepartoDialogComponent } from './cartera-reparto-dialog.component';
 
 /**
  * `[CAU.1.7]` Los depósitos del banco de UN cliente (30 días), dentro del detalle del cliente en Crédito, con el botón de
@@ -25,7 +26,7 @@ import { pagosDelBanco, resumenEnPalabras } from './cartera-pagos-banco';
   selector: 'app-cartera-pagos-banco',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CurrencyPipe, ButtonModule, ConfirmDialogModule],
+  imports: [CurrencyPipe, ButtonModule, ConfirmDialogModule, CarteraRepartoDialogComponent],
   template: `
     @if (!oculto()) {
       @if (error()) {
@@ -59,6 +60,12 @@ import { pagosDelBanco, resumenEnPalabras } from './cartera-pagos-banco';
                     <span class="p-button-label">Registrar en Kepler</span>
                   </button>
                 }
+                @if (p.toca === 'repartir' && puede()) {
+                  <button pButton type="button" class="p-button-sm p-button-outlined pb-btn" [disabled]="!!registrandoEn()" [loading]="registrandoEn() === p.x.renglon_banco"
+                          (click)="aRepartir.set(p.x)">
+                    <span class="p-button-label">Repartir</span>
+                  </button>
+                }
               </li>
             }
           </ul>
@@ -69,6 +76,8 @@ import { pagosDelBanco, resumenEnPalabras } from './cartera-pagos-banco';
       } @else {
         <p class="pb-nota">Sin pagos del banco de este cliente en los últimos 30 días.</p>
       }
+      <app-cartera-reparto-dialog [deposito]="aRepartir()" [facturas]="data()?.open_invoices ?? []" [sucursal]="sucursal()" [cliente]="data()?.cliente ?? cliente()"
+                                  (repartir)="registrarReparto($event.x, $event.allocation)" (cerrar)="aRepartir.set(null)" />
       <p-confirmdialog key="registrar-cobro-cartera" defaultFocus="reject" [style]="{ width: 'min(32rem, 92vw)' }" />
     }
   `,
@@ -114,6 +123,8 @@ export class CarteraPagosBancoComponent {
   readonly oculto = signal(false);
   readonly registrandoEn = signal<string | null>(null);
   readonly mensaje = signal<{ texto: string; mal: boolean } | null>(null);
+  /** `[CAU.4.5]` El depósito cuyo diálogo de reparto está abierto. */
+  readonly aRepartir = signal<CobroClienteDto | null>(null);
   private readonly msg = viewChild<ElementRef<HTMLElement>>('msg');
   private lectura?: Subscription;
 
@@ -155,17 +166,18 @@ export class CarteraPagosBancoComponent {
   }
 
   /** Uno a la vez: el botón se apaga en el mismo clic y la respuesta cae en SU renglón, sin volver a leer. */
-  registrar(x: CobroClienteDto): void {
+  registrar(x: CobroClienteDto, allocation: CobroAllocationDto | null = null): void {
     if (this.registrandoEn()) return;
     const renglon = x.renglon_banco;
     this.registrandoEn.set(renglon);
     this.mensaje.set(null);
-    this.api.registrar(renglon).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.registrar(renglon, false, allocation).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         this.registrandoEn.set(null);
         const d = this.data();
         if (d) this.data.set({ ...d, renglones: renglonesConResultado(d.renglones, renglon, r) });
-        this.decir(x, resultadoEnPalabras(r));
+        // `[CAU.4.5]` Un reparto que el servidor niega trae su porqué en palabras de la persona (`repartirCobro`).
+        this.decir(x, allocation && r.estado === 'no_listo' && r.motivo ? { texto: r.motivo, mal: true } : resultadoEnPalabras(r));
         if (r.estado === 'escrito' || r.estado === 'cedido' || r.estado === 'ya_estaba') this.registrado.emit();
       },
       error: (e: { status?: number }) => {
@@ -174,6 +186,12 @@ export class CarteraPagosBancoComponent {
         if (e?.status !== 403) this.cargar();
       },
     });
+  }
+
+  /** `[CAU.4.5]` El reparto que escogió la persona en el diálogo, que ya fue la confirmación: se cierra y se registra. */
+  registrarReparto(x: CobroClienteDto, allocation: CobroAllocationDto): void {
+    this.aRepartir.set(null);
+    this.registrar(x, allocation);
   }
 
   /** El resultado dice de qué depósito habla (día e importe), y el foco va a él: el botón ya no está. */

@@ -4,10 +4,12 @@ import { CAPTURISTA_SUITE, TenantKnexService, todayMx } from '@megadulces/platfo
 
 import { KeplerOrdenEntradaAdapter } from './orden-entrada-kepler.adapter';
 import {
+  acumuladosQueNoCuadran,
   camposDelIntento,
   candidatosDeLaPasada,
   disponiblesHoy,
   TIPO_INTERRUPTOR,
+  type AcumuladoDelProducto,
   type EstadoOrdenKepler,
   type FilaOrdenKepler,
   type IntentoDeOrden,
@@ -116,7 +118,7 @@ export class OrdenEntradaKeplerService {
         const recibido = recibidoDeLaFila(f.received);
         const i: IntentoDeOrden = !recibido
           ? { tipo: 'sin_vale', caso: 'a_mano', motivo: 'Lo recibido guardado al cerrar no se puede leer: se captura a mano' }
-          : await this.kepler.escribir(sucursal, f.oc_folio, recibido).catch((e: unknown): IntentoDeOrden =>
+          : await this.escribir(tenantId, sucursal, f.oc_folio, recibido, conf.reinicia_acumulados).catch((e: unknown): IntentoDeOrden =>
             ({ tipo: 'no_conecta', motivo: `El escritor falló: ${(e as Error)?.message}`, reintentable: true }));
 
         // 3. Guardar lo que pasó.
@@ -143,9 +145,41 @@ export class OrdenEntradaKeplerService {
     return r;
   }
 
+  /**
+   * Escribe con el freno que le toca a la sucursal (anexo R §3g). Si Kepler de esa sucursal puede reiniciar acumulados,
+   * el escritor frena por mes. Si está medido que no, no frena por mes, pero antes cada producto tiene que cuadrar su
+   * acumulado de entradas con su kardex del ODS: uno que no cuadra dice que la sucursal empezó a reiniciar, y la OC va a mano.
+   */
+  private async escribir(tenantId: string, sucursal: string, ocFolio: string, recibido: RecibidoDelProducto[], reinicia: boolean): Promise<IntentoDeOrden> {
+    if (reinicia) return this.kepler.escribir(sucursal, ocFolio, recibido, { frenoPorMes: true });
+    const acumulados = await this.tk.run(tenantId, (trx) => this.acumuladosEnElOds(trx, sucursal, recibido.map((r) => r.sku)));
+    const fuera = acumuladosQueNoCuadran(acumulados);
+    if (fuera.length) {
+      return { tipo: 'sin_vale', caso: 'a_mano', motivo: `Kepler pudo reiniciar acumulados en esta sucursal (${fuera.join('; ')}): se captura a mano` };
+    }
+    return this.kepler.escribir(sucursal, ocFolio, recibido, { frenoPorMes: false });
+  }
+
+  /** Acumulado de entradas (`kdik.c5`) y suma del kardex (`kdij`, `c30 = 'E'`) de cada producto, del ODS. Dos fichas = sin ficha. */
+  private async acumuladosEnElOds(trx: Knex.Transaction, sucursal: string, skus: string[]): Promise<AcumuladoDelProducto[]> {
+    const { rows } = await trx.raw(
+      `SELECT s.sku, k.acumulado,
+              (SELECT coalesce(sum(j.c11), 0)::float8 FROM kepler_ods.kdij j
+                WHERE j.sucursal = ? AND j.c1 = ? AND j.c2 = 1 AND j.c3 = s.sku AND j.c30 = 'E') AS kardex
+         FROM unnest(?::text[]) AS s(sku)
+         LEFT JOIN LATERAL (SELECT CASE WHEN count(*) = 1 THEN max(c5)::float8 END AS acumulado FROM kepler_ods.kdik
+                             WHERE sucursal = ? AND btrim(c1::text) = ? AND btrim(c2) = s.sku) k ON true`,
+      [sucursal, sucursal, [...new Set(skus)], sucursal, sucursal]);
+    return (rows as Array<Record<string, unknown>>).map((x) => ({
+      sku: String(x['sku']),
+      acumulado: x['acumulado'] == null ? null : Number(x['acumulado']),
+      kardex: Number(x['kardex'] ?? 0),
+    }));
+  }
+
   /** El interruptor de la sucursal y lo que la Suite ya escribió hoy (hora de México), que cuenta contra el tope. */
-  private async configuracion(trx: Knex.Transaction, tenantId: string, sucursal: string, hoy: string): Promise<{ encendida: boolean; tope_dia: number | null; escritas_hoy: number }> {
-    const sw = await trx('commercial.kepler_push_switch').where({ tenant_id: tenantId, sucursal, tipo: TIPO_INTERRUPTOR }).first('encendida', 'tope_dia');
+  private async configuracion(trx: Knex.Transaction, tenantId: string, sucursal: string, hoy: string): Promise<{ encendida: boolean; tope_dia: number | null; escritas_hoy: number; reinicia_acumulados: boolean }> {
+    const sw = await trx('commercial.kepler_push_switch').where({ tenant_id: tenantId, sucursal, tipo: TIPO_INTERRUPTOR }).first('encendida', 'tope_dia', 'reinicia_acumulados');
     const { rows } = await trx.raw(
       `SELECT count(*)::int AS n FROM ${TABLA_ORDEN_ENTRADA}
         WHERE tenant_id = ? AND sucursal = ? AND status = 'escrito' AND entry_captured_by = ?
@@ -154,6 +188,8 @@ export class OrdenEntradaKeplerService {
       encendida: sw?.encendida === true,
       tope_dia: sw?.tope_dia == null ? null : Number(sw.tope_dia),
       escritas_hoy: Number(rows[0]?.n ?? 0),
+      // Falla cerrada: sólo un `false` explícito quita el freno por mes.
+      reinicia_acumulados: sw?.reinicia_acumulados !== false,
     };
   }
 }

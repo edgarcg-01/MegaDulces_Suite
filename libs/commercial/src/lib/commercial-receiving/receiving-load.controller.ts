@@ -10,6 +10,7 @@ import type {
   CierreDeCarga,
   ConteoDeCarga,
   DeshacerEnCargaRequest,
+  EmbarquesPorRecibirResponse,
   LecturaEnCarga,
   LeerEnCargaRequest,
   RecontarEnCargaRequest,
@@ -36,10 +37,17 @@ export class ReceivingLoadController {
     return this.service.pendientes(sucursal);
   }
 
+  @Get('shipments')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({ summary: 'Los embarques de un origen que esperan recibirse, para elegir cuáles vienen en el camión. Folio y día: nada de lo que traen.' })
+  embarquesPorRecibir(@Query('sucursal') sucursal: string, @Query('origin') origin: string): Promise<EmbarquesPorRecibirResponse> {
+    return this.service.embarquesPorRecibir(sucursal, origin);
+  }
+
   @Post('open')
   @HttpCode(200)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
-  @ApiOperation({ summary: 'Abre la carga: un vale por embarque pendiente de ese origen, todos o ninguno, más los que ya estaban abiertos. Repetirlo da los mismos.' })
+  @ApiOperation({ summary: 'Abre la carga: un vale por embarque que viene en el camión (shipments; sin la lista, todos los pendientes de ese origen), todos o ninguno. Repetirlo da los mismos.' })
   abrir(@Body() body: AbrirCargaRequest): Promise<CargaAbierta> {
     return this.service.abrir(body);
   }
@@ -83,7 +91,7 @@ export class ReceivingLoadController {
   @Post('finish')
   @HttpCode(200)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
-  @ApiOperation({ summary: '«Terminé de contar»: pone cada caja en su embarque y destapa las diferencias, los embarques que no llegaron y la revisión con que se cierra.' })
+  @ApiOperation({ summary: '«Terminé de contar»: pone cada caja en su embarque y destapa las diferencias, los embarques que no llegaron y la revisión con que se cierra. La primera vez queda escrito quién y cuándo.' })
   terminar(@Body() body: CargaRequest): Promise<ResultadoDeCarga> {
     return this.service.terminar(body);
   }
@@ -91,7 +99,7 @@ export class ReceivingLoadController {
   @Post('close')
   @HttpCode(200)
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
-  @ApiOperation({ summary: 'Cierra los vales que llegaron, uno por uno, y dice cuáles no y por qué. 409 conteo_cambio si alguien contó después de ver las diferencias.' })
+  @ApiOperation({ summary: 'Cierra los vales que llegaron, uno por uno, y dice cuáles no y por qué, cuántos faltantes quedaron reclamados y qué no entró a la existencia. 409 conteo_cambio si alguien contó después de ver las diferencias.' })
   cerrar(@Body() body: CerrarCargaRequest): Promise<CierreDeCarga> {
     return this.service.cerrar(body);
   }

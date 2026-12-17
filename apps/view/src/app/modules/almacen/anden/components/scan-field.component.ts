@@ -39,12 +39,13 @@ import { camaraDisponible, motivoSinCamara, TEXTO_SIN_ACCESO_A_CAMARA } from '@m
           autocomplete="off"
           autocapitalize="off"
           spellcheck="false"
-          [attr.inputmode]="numerico() ? 'numeric' : 'text'"
+          [attr.inputmode]="soloLector() && !teclado() ? 'none' : numerico() ? 'numeric' : 'text'"
+          [attr.enterkeyhint]="soloLector() ? 'send' : null"
           [attr.aria-label]="etiqueta()"
           [placeholder]="placeholder()"
           [ngModel]="valor()"
           (ngModelChange)="valorChange.emit($event)"
-          (keyup.enter)="enter.emit()"
+          (keyup.enter)="alEnter(campo)"
           (keyup.escape)="limpiar()"
           (focus)="activo.set(true)"
           (blur)="activo.set(false)"
@@ -72,7 +73,11 @@ import { camaraDisponible, motivoSinCamara, TEXTO_SIN_ACCESO_A_CAMARA } from '@m
           <span class="sf-dot" aria-hidden="true"></span>
           {{ activo() ? 'Pistola lista' : 'Toca el campo para activar la pistola' }}
         </span>
-        @if (valor() && total()) {
+        @if (soloLector()) {
+          <button type="button" class="sf-tec" [attr.aria-pressed]="teclado()" (click)="alternarTeclado()">
+            {{ teclado() ? 'Ocultar teclado' : 'Escribir código' }}
+          </button>
+        } @else if (valor() && total()) {
           <span class="sf-cnt">{{ visibles() }} de {{ total() }}</span>
         }
       </div>
@@ -113,6 +118,11 @@ import { camaraDisponible, motivoSinCamara, TEXTO_SIN_ACCESO_A_CAMARA } from '@m
     .sf-listo { color: var(--ok-soft-fg); }
     .sf-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
     .sf-cnt { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .sf-tec {
+      min-height: 44px; padding: 0 var(--sp-2); background: none; border: 0; cursor: pointer;
+      color: var(--text-muted); font: inherit; font-size: var(--fs-sm); text-decoration: underline;
+    }
+    .sf-tec:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .sf-cam-ov {
       position: fixed; inset: 0; z-index: 1200;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3);
@@ -135,6 +145,12 @@ export class ScanFieldComponent implements AfterViewInit, OnDestroy {
   readonly placeholder = input('Escanea o escribe para buscar');
   readonly numerico = input(false);
   readonly conCamara = input(true);
+  /**
+   * `[PQ.190]` Aquí sólo se lee, no se busca: el teclado del teléfono no sale solo (tapaba media pantalla en cada lectura)
+   * y se pide con un botón. Sin el contador, que es de buscar. Y lo que teclee el lector siempre cae aquí: si el foco quedó
+   * en un botón o en un renglón, la primera tecla lo trae de vuelta.
+   */
+  readonly soloLector = input(false);
   /** Coincidencias visibles / total, para el contador `N de M`. */
   readonly visibles = input(0);
   readonly total = input(0);
@@ -149,6 +165,7 @@ export class ScanFieldComponent implements AfterViewInit, OnDestroy {
   readonly falloCamara = output<{ motivo: string; seguro: boolean | null }>();
 
   readonly activo = signal(false);
+  readonly teclado = signal(false);
   readonly camaraAbierta = signal(false);
   private readonly campo = viewChild<ElementRef<HTMLInputElement>>('campo');
   private readonly video = viewChild<ElementRef<HTMLVideoElement>>('video');
@@ -163,16 +180,46 @@ export class ScanFieldComponent implements AfterViewInit, OnDestroy {
     });
   }
 
-  ngAfterViewInit(): void { this.enfocar(); }
+  ngAfterViewInit(): void {
+    this.enfocar();
+    if (this.soloLector()) document.addEventListener('keydown', this.alTeclearFuera);
+  }
+
+  /** El foco se toma ANTES de que la tecla escriba, así que ni la primera letra del código se pierde. */
+  private readonly alTeclearFuera = (e: KeyboardEvent): void => {
+    const el = this.campo()?.nativeElement;
+    if (!el || this.camaraAbierta() || e.ctrlKey || e.altKey || e.metaKey || e.key.length !== 1 || e.key === ' ') return;
+    if (document.activeElement?.closest('input, textarea, select, [contenteditable], [role="dialog"]')) return;
+    el.focus();
+  };
 
   /** Devuelve el foco y selecciona: el siguiente disparo pisa lo anterior. */
   enfocar(): void {
     setTimeout(() => {
       const el = this.campo()?.nativeElement;
       if (!el) return;
-      el.focus();
+      // Donde sólo se lee: si ya lo tiene, el lector puede ir a media caja y seleccionar le borraría lo que lleva escrito. Y
+      // tomarlo no mueve la pantalla, que puede estar más abajo, en lo contado.
+      if (this.soloLector() && document.activeElement === el) return;
+      el.focus({ preventScroll: this.soloLector() });
       el.select();
     }, 0);
+  }
+
+  /**
+   * Con `soloLector` el campo se vacía aquí mismo y no por `valor`: si el código y su Enter llegan juntos, el padre pasa de
+   * vacío a vacío sin que Angular lo note, el código se queda escrito y el siguiente se le pega.
+   */
+  alEnter(el: HTMLInputElement): void {
+    this.enter.emit();
+    if (this.soloLector()) el.value = '';
+  }
+
+  /** El teléfono sólo revisa si saca el teclado al recibir el foco: se suelta y se vuelve a tomar. */
+  alternarTeclado(): void {
+    this.teclado.set(!this.teclado());
+    this.campo()?.nativeElement.blur();
+    this.enfocar();
   }
 
   limpiar(): void {
@@ -205,6 +252,8 @@ export class ScanFieldComponent implements AfterViewInit, OnDestroy {
       hints.set(DecodeHintType.POSSIBLE_FORMATS, [
         BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E,
         BarcodeFormat.CODE_128,
+        // La caja cerrada suele traer ITF. Donde se busca por producto no se pide: cada formato de más tarda.
+        ...(this.soloLector() ? [BarcodeFormat.ITF] : []),
       ]);
       this.lector = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 100 });
       try {
@@ -243,5 +292,8 @@ export class ScanFieldComponent implements AfterViewInit, OnDestroy {
     this.enfocar();
   }
 
-  ngOnDestroy(): void { this.cerrarCamara(); }
+  ngOnDestroy(): void {
+    document.removeEventListener('keydown', this.alTeclearFuera);
+    this.cerrarCamara();
+  }
 }

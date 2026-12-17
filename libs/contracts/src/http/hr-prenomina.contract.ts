@@ -54,6 +54,14 @@ export interface HrClavePrenominaDto {
 
 export interface HrPrenominaSombraDto {
   periodo: { desde: string; hasta: string };
+  /** Los viernes de pago con tarjeta de incidencias en NomiPAQ, el más reciente primero (hasta 12). */
+  semanas: string[];
+  /** Cómo llama NomiPAQ a cada clave de la semana («Faltas injustificadas»). La que falte no se inventa. */
+  nombresDeClave: Array<{ clave: string; nombre: string }>;
+  /** El nombre de cada plaza de checado («Morelia Madero»), para no mostrar su código. */
+  nombresDePlaza: Array<{ plaza: string; nombre: string }>;
+  /** El nombre de cada tipo de la Suite de la semana («Vacaciones», «Día sin checar»). Un tipo desconocido no se nombra. */
+  nombresDeTipo: Array<{ tipo: string; nombre: string }>;
   resumen: {
     /** Personas con percepciones en NomiPAQ esa semana, más las que sólo traen incidencias. */
     personas: number;

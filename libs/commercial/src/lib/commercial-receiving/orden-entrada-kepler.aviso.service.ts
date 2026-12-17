@@ -23,7 +23,7 @@ const FIRMA_SQL = `
          WHERE k.sucursal = w.sucursal AND k.c1 = w.sucursal AND k.c2 = 'X' AND k.c3 = 'A' AND k.c4 = 37
            AND k.c39 = w.oc_folio AND k.c37 = 35 AND k.c38 = 1) v ON true
      WHERE w.status IN ('pendiente', 'apagado', 'en_duda', 'escribiendo')), '')
-  || '|' || coalesce((SELECT string_agg(sucursal || ':' || encendida::text || ':' || coalesce(tope_dia, 0), ',' ORDER BY sucursal)
+  || '|' || coalesce((SELECT string_agg(sucursal || ':' || encendida::text || ':' || coalesce(tope_dia, 0) || ':' || reinicia_acumulados::text, ',' ORDER BY sucursal)
                         FROM commercial.kepler_push_switch WHERE tipo = ?), '') AS firma`;
 
 /**

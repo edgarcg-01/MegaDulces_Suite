@@ -317,7 +317,7 @@ import {
     .ca-sub { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
     .ca-aviso { display: flex; gap: var(--sp-2); align-items: flex-start; margin: 0;
                 padding: var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md);
-                background: var(--warn-bg); color: var(--warn-fg); font-size: var(--fs-sm); }
+                background: var(--warn-soft-bg); color: var(--warn-soft-fg); font-size: var(--fs-sm); }
     .ca-fila { cursor: pointer; }
     .ca-fila:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
     .ca-semana { font-weight: var(--fw-medium); color: var(--fg-1); }

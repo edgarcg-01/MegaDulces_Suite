@@ -304,7 +304,7 @@ export class RhChequesNominaComponent {
     params: () => ({ pago: this.pago() }),
     stream: ({ params }) => this.svc.semana(params.pago).pipe(tap(() => this.leidoEl.set(Date.now()))),
   });
-  readonly semana = computed<HrSemanaChequesDto | null>(() => this.res.value() ?? null);
+  readonly semana = computed<HrSemanaChequesDto | null>(() => (this.res.hasValue() ? this.res.value() : null));
   readonly error = computed(() => {
     const e = this.res.error() as HttpErrorResponse | undefined;
     return e ? motivoHttp(e, 'cargar los cheques de la semana') : null;
@@ -352,7 +352,7 @@ export class RhChequesNominaComponent {
 
   readonly listaAbierta = signal(false);
   readonly listaRes = rxResource({ stream: () => this.svc.lista() });
-  readonly lista = computed<HrVigenciaChequeDto[] | null>(() => this.listaRes.value() ?? null);
+  readonly lista = computed<HrVigenciaChequeDto[] | null>(() => (this.listaRes.hasValue() ? this.listaRes.value() : null));
   readonly errorLista = computed(() => {
     const e = this.listaRes.error() as HttpErrorResponse | undefined;
     return e ? motivoHttp(e, 'cargar la lista de RH') : null;

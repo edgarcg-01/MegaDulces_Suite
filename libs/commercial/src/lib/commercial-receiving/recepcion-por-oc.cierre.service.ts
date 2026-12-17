@@ -9,6 +9,7 @@ import {
   type EstadoDelCierre,
   type RenglonDelCierre,
 } from '@megadulces/contracts';
+import { AREA_RECEPCION } from './recepcion-por-oc.area';
 import type { RenglonDelVale } from './kepler-orden-entrada';
 import { llaveDelCierre } from './recepcion-por-oc.service';
 import { OrdenEntradaKeplerService } from './orden-entrada-kepler.service';
@@ -66,7 +67,7 @@ export class RecepcionPorOcCierreService {
   async vista(folioRaw: string, sucursalRaw: string): Promise<CierreDeLaOcResponse> {
     const sucursal = this.sucursal(sucursalRaw);
     const folio = this.folio(folioRaw);
-    await this.scope.assertCanRead('warehouse', sucursal);
+    await this.scope.assertCanRead('warehouse', sucursal, AREA_RECEPCION);
     return this.tenantKnex.run(async (trx) => this.respuesta(trx, sucursal, folio, await this.vistazo(trx, sucursal, folio)));
   }
 
@@ -74,7 +75,7 @@ export class RecepcionPorOcCierreService {
   async cerrar(folioRaw: string, body: CerrarRecepcionRequest): Promise<CierreDeLaOcResponse> {
     const sucursal = this.sucursal(body?.sucursal);
     const folio = this.folio(folioRaw);
-    await this.scope.assertCanWrite('warehouse', sucursal);
+    await this.scope.assertCanWrite('warehouse', sucursal, AREA_RECEPCION);
     const tenantId = this.tenantCtx.requireTenantId();
     const quien = this.tenantCtx.get()?.username ?? null;
     if (!quien) throw new BadRequestException('No se sabe quién cierra: vuelve a entrar.');

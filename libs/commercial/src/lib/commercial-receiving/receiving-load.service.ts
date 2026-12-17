@@ -9,9 +9,12 @@ import type {
   CerrarCargaRequest,
   CierreDeCarga,
   ConteoDeCarga,
+  CruceDeCarga,
   DeshacerEnCargaRequest,
   DiferenciaDeCarga,
   EmbarqueDeCarga,
+  EmbarquePorRecibir,
+  EmbarquesPorRecibirResponse,
   LecturaEnCarga,
   LeerEnCargaRequest,
   ProductoEnCarga,
@@ -23,7 +26,7 @@ import type { KdiiFila } from '../shared/kdii-codigo';
 import { kdiiPorCodigo } from '../shared/kdii-lectura';
 import { factorDeLaLectura, renglonQueRecibe, type LecturaConFactor, type RenglonEmbarcado } from './escaneo-con-factor';
 import { UX_LECTURAS_CLIENT_UUID, conLlave, esChoqueDe } from './receiving-idempotency';
-import { acomodarCarga, diferenciasDeCarga, valeLlego, type LecturaDeCarga, type RenglonContado, type ValeDeCarga } from './receiving-load';
+import { acomodarCarga, crucesDeCarga, diferenciasDeCarga, valeLlego, type LecturaDeCarga, type RenglonContado, type ValeDeCarga } from './receiving-load';
 import { ReceivingSessionService, type FilaEmbarque } from './receiving-session.service';
 import { parseTransferRef, transferRef, transferVisible, type TransferKey } from './receiving-transfer';
 import {
@@ -37,7 +40,6 @@ import {
   type FilaLectura,
   type PlanDeLectura,
 } from './receiving-transfer-scan';
-import { TIPO_INTERRUPTOR } from './recepcion-traspaso-kepler.pasada';
 
 /**
  * `[PQ.190]` R1 — **La carga de traspaso: contar junto lo que bajó junto** (anexo T §10.9, DT23–DT26).
@@ -46,11 +48,11 @@ import { TIPO_INTERRUPTOR } from './recepcion-traspaso-kepler.pasada';
  * sus vales, que el equipo manda en cada llamada y aquí se vuelven a comprobar (que existan, que sean de un mismo origen
  * y destino y que el destino esté en el alcance de quien cuenta).
  *
- *  1. `abrir` — un vale por embarque pendiente, todos o ninguno.
+ *  1. `abrir` — un vale por embarque que viene en el camión (DT29: los elige quien recibe), todos o ninguno.
  *  2. `leer` / `deshacer` / `recontar` — a ciegas (DT11): la respuesta dice qué se leyó y cuánto suma, nunca cuánto venía
  *     ni que sobra. La lectura queda en un vale provisional.
  *  3. `terminar` — dice de qué embarque es cada caja (`receiving-load.ts`), mueve lo que haga falta y destapa las
- *     diferencias con su `revision`.
+ *     diferencias con su `revision`. Quién y cuándo las vio por primera vez queda escrito en cada vale que llegó.
  *  4. `cerrar` — un cierre por vale que llegó, sólo si la revisión sigue siendo ésa. El que no llegó queda pendiente.
  *
  * **Candados:** contar toma los vales en modo compartido (dos personas cuentan a la vez) y terminar o cerrar, en
@@ -75,7 +77,6 @@ interface Almacen {
   id: string;
   code: string;
   name: string;
-  kepler_code: string | null;
 }
 
 interface Vale {
@@ -84,6 +85,8 @@ interface Vale {
   status: string;
   ref: string;
   llave: TransferKey;
+  /** Alguien ya vio lo embarcado de este vale («Terminé de contar»). */
+  destapado: boolean;
 }
 
 interface Carga {
@@ -101,6 +104,14 @@ interface Renglon {
   expected_qty: string;
   received_qty: string;
   product_id: string | null;
+}
+
+interface ValeAbierto {
+  id: string;
+  source_ref: string;
+  contado: boolean;
+  dia: string;
+  origen_nombre: string | null;
 }
 
 type FilaDeCarga = FilaLectura & { session_id: string; client_uuid: string | null; part: number; created_by: string | null; nombre: string | null };
@@ -124,6 +135,15 @@ const igual = (s: string | null | undefined): string => String(s ?? '').trim().t
 const porAntiguedad = (a: TransferKey, b: TransferKey): number => a.serie - b.serie || a.folio.localeCompare(b.folio);
 /** Espera recibirse: Kepler no lo ha recibido y sigue dentro de la ventana del Andén. */
 const porRecibir = (e: FilaEmbarque): boolean => !e.recibido_kepler && transferVisible({ fecha: e.fecha, hoy: e.hoy, recibidoKepler: null });
+const origenDe = (ref: string): string | undefined => parseTransferRef(ref)?.origen;
+/**
+ * Los vales de una carga ya empezada: los que tienen algo contado y los que se abrieron el mismo día que ellos. Quien llega
+ * a ayudar se suma a ésos, sin abrir lo que el primero dejó fuera. Un vale abierto que nadie contó no empieza una carga.
+ */
+const empezados = (vales: ValeAbierto[]): Set<string> => {
+  const dias = new Set(vales.filter((v) => v.contado).map((v) => v.dia));
+  return new Set(vales.filter((v) => v.contado || dias.has(v.dia)).map((v) => v.source_ref));
+};
 const embarqueDe = (v: Vale): EmbarqueDeCarga => ({ session_id: v.id, folio: v.folio, shipment: v.llave.folio });
 
 @Injectable()
@@ -141,8 +161,7 @@ export class ReceivingLoadService {
   async pendientes(sucursal: string): Promise<CargasPorRecibirResponse> {
     const alcance = await this.scope.current();
     return this.tk.run(async (trx): Promise<CargasPorRecibirResponse> => {
-      const almacen = await this.almacen(trx, sucursal);
-      if (!this.scope.canRead(alcance, 'warehouse', almacen.code)) throw new ForbiddenException('Esa sucursal no está en tu alcance');
+      const almacen = await this.almacen(trx, sucursal, alcance);
       const embarques = (await this.sessions.embarques(trx, { ventana: true })).filter((e) => e.warehouse_id === almacen.id && porRecibir(e));
       const porRef = new Map(embarques.map((e) => [transferRef(e), e]));
 
@@ -163,33 +182,74 @@ export class ReceivingLoadService {
       return {
         warehouse_code: almacen.code,
         warehouse_name: almacen.name,
+        by_load: await this.esPiloto(trx, almacen),
         loads: [...cargas.values()].sort((a, b) => a.since.localeCompare(b.since) || a.origin_name.localeCompare(b.origin_name, 'es')),
       };
     });
   }
 
+  /** Los embarques de un origen que esperan recibirse, para elegir cuáles vienen en el camión (DT29). Folio y día (DT11). */
+  async embarquesPorRecibir(sucursal: string, origin: string): Promise<EmbarquesPorRecibirResponse> {
+    const origen = this.origenValido(origin);
+    const alcance = await this.scope.current();
+    return this.tk.run(async (trx): Promise<EmbarquesPorRecibirResponse> => {
+      const almacen = await this.almacen(trx, sucursal, alcance);
+      const embarques = (await this.sessions.embarques(trx, { ventana: true })).filter(
+        (e) => e.warehouse_id === almacen.id && e.origen === origen && porRecibir(e),
+      );
+      const abiertos = (await this.valesAbiertos(trx, almacen.id)).filter((v) => origenDe(v.source_ref) === origen);
+      const enConteo = empezados(abiertos);
+      // Sin vale, o con uno abierto: el que ya se cerró en la Suite no se vuelve a ofrecer.
+      const conVale = new Set(abiertos.map((v) => v.source_ref));
+      const dia = new Map(embarques.filter((e) => !e.abierto || conVale.has(transferRef(e))).map((e) => [transferRef(e), e.fecha]));
+      for (const v of abiertos) if (v.contado && !dia.has(v.source_ref)) dia.set(v.source_ref, v.dia);
+      return {
+        warehouse_code: almacen.code,
+        warehouse_name: almacen.name,
+        origin: origen,
+        origin_name: embarques.find((e) => e.origen_nombre)?.origen_nombre ?? abiertos[0]?.origen_nombre ?? origen,
+        shipments: [...dia]
+          .flatMap(([ref, day]) => {
+            const llave = parseTransferRef(ref);
+            return llave ? [{ llave, fila: { ref, shipment: llave.folio, day, counting: enConteo.has(ref) } satisfies EmbarquePorRecibir }] : [];
+          })
+          .sort((a, b) => a.fila.day.localeCompare(b.fila.day) || porAntiguedad(a.llave, b.llave))
+          .map((x) => x.fila),
+      };
+    });
+  }
+
   /**
-   * Abre la carga: un vale por embarque pendiente de ese origen, y los que ya estaban abiertos. Repetirlo, o abrirla dos
-   * personas a la vez, da los mismos vales. Un vale abierto que nadie contó y cuyo embarque ya salió de la ventana queda
-   * fuera: está abandonado y ensuciaría la carga de hoy.
+   * Abre la carga: un vale por embarque de los que vienen en el camión (sin `shipments`, todos los pendientes de ese
+   * origen), y los que ya estaban abiertos. Repetirlo, o abrirla dos personas a la vez, da los mismos vales. Un vale abierto
+   * que nadie contó y cuyo embarque ya salió de la ventana queda fuera: está abandonado y ensuciaría la carga de hoy.
    */
   async abrir(dto: AbrirCargaRequest): Promise<CargaAbierta> {
-    const origen = String(dto?.origin ?? '').trim();
-    if (!/^\d{2}$/.test(origen)) throw new BadRequestException('origin debe ser la sucursal que embarcó (2 dígitos)');
+    const origen = this.origenValido(dto?.origin);
+    const elegidos = this.elegidos(dto?.shipments, origen);
+    const vienen = (ref: string): boolean => !elegidos || elegidos.has(ref);
     const alcance = await this.scope.current();
     return this.tk.run(async (trx): Promise<CargaAbierta> => {
       const almacen = await this.almacen(trx, dto?.warehouse);
       this.exigirAlcance(alcance, almacen);
       await this.sessions.candadoDeTraspaso(trx, origen);
       const embarques = (await this.sessions.embarques(trx, { ventana: true })).filter(
-        (e) => e.warehouse_id === almacen.id && e.origen === origen && porRecibir(e),
+        (e) => e.warehouse_id === almacen.id && e.origen === origen && porRecibir(e) && vienen(transferRef(e)),
       );
       await this.sessions.abrirValesDeTraspaso(trx, embarques.filter((e) => !e.abierto).sort(porAntiguedad));
 
       const vigentes = new Set(embarques.map((e) => transferRef(e)));
       const abiertos = (await this.valesAbiertos(trx, almacen.id)).filter(
-        (v) => parseTransferRef(v.source_ref)?.origen === origen && (v.contado || vigentes.has(v.source_ref)),
+        (v) => origenDe(v.source_ref) === origen && vienen(v.source_ref) && (v.contado || vigentes.has(v.source_ref)),
       );
+      // Se eligió en una lista que ya cambió: no se abre a medias, se dice cuál y se vuelve a elegir.
+      const sinVale = [...(elegidos ?? [])].find((ref) => !abiertos.some((v) => v.source_ref === ref));
+      if (sinVale)
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'embarque_no_pendiente',
+          message: `El embarque ${parseTransferRef(sinVale)?.folio} ya no está por recibir. Vuelve a elegir los que vienen.`,
+        });
       if (!abiertos.length) throw new NotFoundException('No hay embarques de ese origen por recibir');
       const carga = await this.carga(trx, abiertos.map((v) => v.id), alcance, 'compartido');
       await this.recogerLoEscrito(trx, carga, await this.renglones(trx, carga));
@@ -268,7 +328,11 @@ export class ReceivingLoadService {
     return this.tk.run(async (trx): Promise<ResultadoDeCarga> => {
       const carga = await this.carga(trx, dto?.session_ids, alcance, 'exclusivo');
       await this.acomodar(trx, carga);
-      return this.resultado(trx, carga);
+      const r = await this.resultado(trx, carga);
+      // Sólo la primera vez y sólo los que llegaron: de los demás no se enseñó nada.
+      await trx('commercial.receiving_sessions').whereIn('id', r.arrived.map((e) => e.session_id)).whereNull('expected_revealed_at')
+        .update({ expected_revealed_at: trx.fn.now(), expected_revealed_by: this.tenantCtx.get()?.userId || null });
+      return r;
     });
   }
 
@@ -291,6 +355,8 @@ export class ReceivingLoadService {
       failed: [],
       not_arrived: res.not_arrived,
       to_report: res.differences.filter((d) => d.kind === 'sobrante'),
+      claimed: 0,
+      not_stocked: [],
     };
     for (const emb of res.arrived) {
       try {
@@ -306,7 +372,19 @@ export class ReceivingLoadService {
         out.failed.push({ ...emb, reason: e instanceof HttpException ? e.message : 'No se pudo cerrar. Vuelve a intentarlo.' });
       }
     }
-    return out;
+    return { ...out, ...(await this.loQueQuedo(out.closed.map((e) => e.session_id))) };
+  }
+
+  /** Qué dejó el cierre, leído de lo guardado y no de lo que se iba a hacer: en un reintento también cuenta lo del anterior. */
+  private async loQueQuedo(ids: string[]): Promise<Pick<CierreDeCarga, 'claimed' | 'not_stocked'>> {
+    if (!ids.length) return { claimed: 0, not_stocked: [] };
+    return this.tk.run(async (trx) => {
+      const n = await trx('commercial.receiving_claims').whereIn('session_id', ids).where({ kind: 'faltante' }).count({ n: '*' }).first();
+      const fuera: Array<{ sku: string; name: string | null }> = await trx('commercial.receiving_lines').whereIn('session_id', ids)
+        .whereNull('product_id').where('received_qty', '>', 0)
+        .groupBy('expected_sku').orderBy('expected_sku').select('expected_sku as sku').max('expected_name as name');
+      return { claimed: Number(n?.n ?? 0), not_stocked: fuera };
+    });
   }
 
   // ── La carga y su alcance ────────────────────────────────────────────────────────────────────────────────────────
@@ -319,11 +397,32 @@ export class ReceivingLoadService {
     });
   }
 
-  private async almacen(trx: Knex.Transaction, sucursal: string | undefined): Promise<Almacen> {
+  private origenValido(origin: string | undefined): string {
+    const origen = String(origin ?? '').trim();
+    if (!/^\d{2}$/.test(origen)) throw new BadRequestException('origin debe ser la sucursal que embarcó (2 dígitos)');
+    return origen;
+  }
+
+  /** Los embarques que vienen en el camión, o `null` si no se dijo cuáles. */
+  private elegidos(shipments: string[] | undefined, origen: string): Set<string> | null {
+    if (shipments == null) return null;
+    if (!Array.isArray(shipments) || !shipments.length || shipments.length > MAX_VALES)
+      throw new BadRequestException(`shipments: de 1 a ${MAX_VALES} embarques`);
+    const refs = shipments.map((s) => {
+      const llave = parseTransferRef(s);
+      if (llave?.origen !== origen) throw new BadRequestException('shipments: cada uno es el `ref` de un embarque de ese origen');
+      return transferRef(llave);
+    });
+    return new Set(refs);
+  }
+
+  /** La sucursal que recibe; con `alcance`, sólo si quien pregunta la alcanza. */
+  private async almacen(trx: Knex.Transaction, sucursal: string | undefined, alcance?: Alcance): Promise<Almacen> {
     const code = String(sucursal ?? '').trim();
     if (!/^\d{2}$/.test(code)) throw new BadRequestException('Falta la sucursal que recibe (2 dígitos)');
-    const w: Almacen | undefined = await trx('commercial.warehouses').where({ code }).whereNull('deleted_at').first('id', 'code', 'name', 'kepler_code');
+    const w: Almacen | undefined = await trx('commercial.warehouses').where({ code }).whereNull('deleted_at').first('id', 'code', 'name');
     if (!w) throw new NotFoundException('No conozco esa sucursal');
+    if (alcance && !this.scope.canRead(alcance, 'warehouse', w.code)) throw new ForbiddenException('Esa sucursal no está en tu alcance');
     return w;
   }
 
@@ -332,9 +431,7 @@ export class ReceivingLoadService {
   }
 
   /** Los vales de traspaso abiertos en un almacén, con si ya tienen algo recibido (leído o escrito a mano). */
-  private async valesAbiertos(
-    trx: Knex.Transaction, almacenId: string,
-  ): Promise<Array<{ id: string; source_ref: string; contado: boolean; dia: string; origen_nombre: string | null }>> {
+  private async valesAbiertos(trx: Knex.Transaction, almacenId: string): Promise<ValeAbierto[]> {
     const { rows } = await trx.raw(
       `SELECT s.id, s.source_ref, to_char(s.created_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') AS dia,
               (SELECT w.name FROM commercial.warehouses w
@@ -356,20 +453,22 @@ export class ReceivingLoadService {
       throw new BadRequestException(`session_ids: de 1 a ${MAX_VALES} vales`);
     const unicos = [...new Set(ids.map((i) => i.toLowerCase()))];
     const q = trx('commercial.receiving_sessions').whereIn('id', unicos).orderBy('id')
-      .select('id', 'folio', 'status', 'source_kind', 'source_ref', 'warehouse_id');
+      .select('id', 'folio', 'status', 'source_kind', 'source_ref', 'warehouse_id', 'expected_revealed_at');
     if (candado === 'compartido') q.forShare();
     if (candado === 'exclusivo') q.forUpdate();
-    const filas: Array<{ id: string; folio: string; status: string; source_kind: string; source_ref: string | null; warehouse_id: string }> = await q;
+    const filas: Array<{
+      id: string; folio: string; status: string; source_kind: string; source_ref: string | null; warehouse_id: string; expected_revealed_at: Date | null;
+    }> = await q;
     if (filas.length !== unicos.length) throw new NotFoundException('Uno de los vales de la carga no existe');
 
     const vales = filas.map((f): Vale => {
       const llave = f.source_kind === 'erp_transfer' ? parseTransferRef(f.source_ref) : null;
       if (!llave) throw new BadRequestException(`El vale ${f.folio} no es de un traspaso`);
-      return { id: f.id, folio: f.folio, status: f.status, ref: transferRef(llave), llave };
+      return { id: f.id, folio: f.folio, status: f.status, ref: transferRef(llave), llave, destapado: f.expected_revealed_at != null };
     });
     if (new Set(filas.map((f) => f.warehouse_id)).size !== 1 || new Set(vales.map((v) => v.llave.origen)).size !== 1)
       throw new BadRequestException('Los vales de una carga son del mismo origen y del mismo destino');
-    const almacen: Almacen = await trx('commercial.warehouses').where({ id: filas[0].warehouse_id }).first('id', 'code', 'name', 'kepler_code');
+    const almacen: Almacen = await trx('commercial.warehouses').where({ id: filas[0].warehouse_id }).first('id', 'code', 'name');
     this.exigirAlcance(alcance, almacen);
     const carga: Carga = { vales: vales.sort((a, b) => porAntiguedad(a.llave, b.llave)), origen: vales[0].llave.origen, almacen };
     this.exigirAbiertos(carga, conCerrados);
@@ -386,10 +485,9 @@ export class ReceivingLoadService {
       });
   }
 
-  /** DT26 vale sólo en el piloto: las sucursales dadas de alta para recibir traspasos desde la Suite, encendidas o no. */
+  /** El piloto: aquí los traspasos se reciben por carga y DT26 deja cerrar sin fechas. */
   private async esPiloto(trx: Knex.Transaction, w: Almacen): Promise<boolean> {
-    const s = await trx('commercial.kepler_push_switch').where({ tipo: TIPO_INTERRUPTOR, sucursal: w.kepler_code?.trim() || w.code }).first('sucursal');
-    return !!s;
+    return (await this.sessions.recibenPorCarga(trx)).has(w.id);
   }
 
   // ── Contar ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -460,8 +558,15 @@ export class ReceivingLoadService {
         falla ??= e;
       }
     }
-    if (!opciones.length) throw falla;
+    if (!opciones.length) throw this.conNombre(falla, filas);
     return opciones;
+  }
+
+  /** Al pedir la cantidad a mano se dice de qué producto: quien cuenta lee el nombre, no la clave. */
+  private conNombre(falla: unknown, filas: KdiiFila[]): unknown {
+    const cuerpo = falla instanceof ConflictException ? falla.getResponse() : null;
+    if (!cuerpo || typeof cuerpo !== 'object' || !('sku' in cuerpo)) return falla;
+    return new ConflictException({ ...cuerpo, name: filas.find((f) => f.sku.trim() === String(cuerpo.sku).trim())?.nombre ?? null });
   }
 
   /** Los renglones de la carga (o los de un producto), con su candado y en orden fijo. */
@@ -526,6 +631,7 @@ export class ReceivingLoadService {
     const f = filas[0];
     return {
       client_uuid: f.client_uuid,
+      barcode: f.code,
       sku: f.sku,
       name: filas.find((x) => x.nombre)?.nombre ?? null,
       qty: r3(filas.reduce((a, x) => a + Number(x.qty_units), 0)),
@@ -556,6 +662,7 @@ export class ReceivingLoadService {
     return {
       products: [...productos.values()].sort((a, b) => b.last_at.localeCompare(a.last_at)),
       last: mia ? this.aLectura(vivas.filter((f) => f.client_uuid === mia.client_uuid)) : null,
+      revealed: carga.vales.some((v) => v.destapado),
     };
   }
 
@@ -729,6 +836,12 @@ export class ReceivingLoadService {
         pack: d.empaque ? { unit: d.empaque.unidad, factor: d.empaque.factor } : null,
         factor_mismatch: d.discrepa,
         shipments: d.embarques,
+      })),
+      crossed: crucesDeCarga(contados).map((c): CruceDeCarga => ({
+        sku: c.sku,
+        name: c.nombre,
+        unit: c.unidad,
+        shipments: c.embarques.map((e) => ({ shipment: e.embarque, expected: e.esperado, counted: e.contado })),
       })),
       arrived: carga.vales.filter((v) => llego.has(v.id)).map(embarqueDe),
       not_arrived: carga.vales.filter((v) => !llego.has(v.id)).map(embarqueDe),

@@ -275,3 +275,12 @@ export function edadTexto(iso: string | null | undefined, ahora: number): string
   const h = Math.round(min / 60);
   return h < 48 ? 'hace ' + h + ' h' : 'hace ' + Math.round(h / 24) + ' días';
 }
+
+/**
+ * `[PDV.CLI]` Cuando un producto entra al ticket, el aviso del escaneo anterior («No encontrado», «Sin resultados»…) ya
+ * no aplica y se quita; antes se quedaba en pantalla junto al producto que sí entró. Un aviso que no salió de un escaneo
+ * (la gaveta abierta, la impresión) se queda.
+ */
+export function avisoTrasEntrar<A extends { escaneo?: boolean }>(a: A | null): A | null {
+  return a?.escaneo ? null : a;
+}

@@ -5,11 +5,11 @@ import { MessageService } from 'primeng/api';
 import { firstValueFrom } from 'rxjs';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import {
-  WAREHOUSE_DISPLAY_ORDER,
   TOPE_DE_ESCANEO,
   warehouseName,
   type CajaYaRecibida,
   type CierreDeLaOcResponse,
+  type EtiquetaCajaRecepcion,
   type LecturaEnLaOc,
   type LoRecibidoEnLaOcResponse,
   type OcParaRecibir,
@@ -17,6 +17,7 @@ import {
   type OcsParaRecibirResponse,
   type ProductoDeLaOc,
   type RenglonRecibido,
+  type SucursalParaRecibir,
 } from '@megadulces/contracts';
 import { RecepcionOcService } from '../../recepcion-oc.service';
 import { motivoHttp, type ErrorHttpLike } from '../../shared/http-motivo';
@@ -25,17 +26,14 @@ import {
   anotarMes, armarPedido, cajasARegistrar, cajasSinMes, formatoKilos, mesEnEtiqueta, nuevoEnCurso, quitarUltimaCaja,
   sumarCaja, textoCaja, textoRecibido, vaPorKilo, type ProductoEnCurso,
 } from '../recibir-oc';
+import { imprimirEtiquetasRecepcion } from '../../etiquetas-caja-impresion';
+import { imprimeEnEsteEquipo, sucursalDeEntrada } from '../sucursal-para-recibir';
 import { cantidadConUnidad, nombreDelRenglon, planDelCierre, textoDelCierre, textoDelVale } from '../cierre-de-recepcion';
 
 type Aviso =
   | { tipo: 'desconocido'; codigo: string }
   | { tipo: 'ambiguo'; codigo: string; candidatos: Array<{ sku: string; nombre: string | null }> }
   | { tipo: 'caja'; numero: string; caja: CajaYaRecibida | null };
-
-/** Sucursales con su clave de dos dígitos, en el orden de siempre (para quien no tiene sucursal asignada). */
-const SUCURSALES = WAREHOUSE_DISPLAY_ORDER
-  .map((g) => ({ codigo: g.codes.find((c) => /^\d{2}$/.test(c)) ?? '', nombre: g.name }))
-  .filter((s) => s.codigo);
 
 const REFRESCO_MS = 30_000;
 
@@ -64,11 +62,23 @@ const REFRESCO_MS = 30_000;
           <button type="button" class="ro-back" aria-label="Volver al menú de Entradas" (click)="volver.emit()">←</button>
           <div class="ro-id"><h2 class="ro-t">Recibir camión</h2><p class="ro-sub">¿A qué sucursal entra?</p></div>
         </header>
-        <ul class="ro-lista">
-          @for (s of sucursales; track s.codigo) {
-            <li><button type="button" class="ro-row" (click)="elegirSucursal(s.codigo)"><span class="ro-row-t">{{ s.nombre }}</span></button></li>
-          }
-        </ul>
+        @if (errorSucursales(); as e) {
+          <div class="ro-mal" role="alert">
+            <p class="ro-mal-t">No se pudieron cargar tus sucursales</p>
+            <p>{{ e }}</p>
+            <button pButton type="button" size="small" [outlined]="true" (click)="cargarSucursales()">Reintentar</button>
+          </div>
+        } @else if (!permitidas()) {
+          <p class="ro-nota">Buscando tus sucursales…</p>
+        } @else if (!permitidas()!.length) {
+          <p class="ro-nota">No tienes sucursal para recibir. Pide a Sistemas que te asigne la tuya.</p>
+        } @else {
+          <ul class="ro-lista">
+            @for (s of permitidas(); track s.codigo) {
+              <li><button type="button" class="ro-row" (click)="elegirSucursal(s.codigo)"><span class="ro-row-t">{{ s.nombre }}</span></button></li>
+            }
+          </ul>
+        }
       } @else if (!folio()) {
         <!-- Paso 1: qué orden trae el camión. -->
         <header class="ro-hd">
@@ -162,6 +172,14 @@ const REFRESCO_MS = 30_000;
         }
 
         <p class="ro-vivo" aria-live="polite">{{ anuncio() }}</p>
+
+        @if (ultimaTanda(); as t) {
+          <!-- [PQ.112.13] E2b: las etiquetas salen solas al guardar cada producto; aquí, volver a sacarlas si la hoja se atoró. -->
+          <div class="ro-sec ro-tanda">
+            <span class="ro-falta"><i class="pi pi-print" aria-hidden="true"></i> {{ t.etiquetas.length }} {{ t.etiquetas.length === 1 ? 'etiqueta' : 'etiquetas' }} de {{ t.nombre }}</span>
+            <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="reimprimir()">Reimprimir</button>
+          </div>
+        }
 
         @if (aviso(); as a) {
           <section class="ro-aviso" role="alertdialog" [attr.aria-label]="tituloAviso(a)">
@@ -487,6 +505,7 @@ const REFRESCO_MS = 30_000;
     .ro-caja-sel { border: 2px solid var(--text-main); }
     .ro-caja-falta b { color: var(--bad-fg); }
     .ro-sec { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+    .ro-tanda { justify-content: space-between; }
     .ro-pie {
       position: sticky; bottom: 0; display: flex; flex-direction: column; gap: var(--sp-2);
       padding: var(--sp-2) 0 calc(var(--sp-2) + env(safe-area-inset-bottom)); background: var(--card-bg);
@@ -531,14 +550,19 @@ export class AndenRecibirOcComponent {
   readonly sucursalInicial = input<string | null>(null);
   readonly volver = output<void>();
 
-  readonly sucursales = SUCURSALES;
   readonly tope = TOPE_DE_ESCANEO;
   readonly textoCaja = textoCaja;
   readonly textoRecibido = textoRecibido;
   readonly cajasARegistrar = cajasARegistrar;
 
   private readonly elegida = signal<string | null>(null);
-  readonly sucursal = computed(() => this.elegida() ?? (this.sucursalInicial()?.trim() || null));
+  /** Las sucursales donde puede recibir, según su alcance del área almacén; `null` mientras llegan. */
+  readonly permitidas = signal<SucursalParaRecibir[] | null>(null);
+  readonly errorSucursales = signal<string | null>(null);
+  readonly sucursal = computed(() => sucursalDeEntrada(this.permitidas(), this.sucursalInicial(), this.elegida()));
+  /** Las etiquetas del último producto guardado, para reimprimirlas (sólo en la PC, que tiene la TSC). */
+  readonly ultimaTanda = signal<{ nombre: string; etiquetas: EtiquetaCajaRecepcion[] } | null>(null);
+  private readonly imprimeAqui = imprimeEnEsteEquipo();
   readonly nombreSucursal = computed(() => warehouseName(this.sucursal()) || 'la sucursal');
 
   readonly refoco = signal(0);
@@ -632,7 +656,22 @@ export class AndenRecibirOcComponent {
     // Lo de las otras personas que reciben la misma orden se refresca solo (DR28).
     const t = setInterval(() => { if (this.folio() && !this.guardando()) void this.cargarOc(true); }, REFRESCO_MS);
     inject(DestroyRef).onDestroy(() => clearInterval(t));
-    queueMicrotask(() => { if (this.sucursal()) void this.cargarOcs(); });
+    queueMicrotask(() => void this.cargarSucursales());
+  }
+
+  async cargarSucursales(): Promise<void> {
+    this.errorSucursales.set(null);
+    try {
+      this.permitidas.set((await firstValueFrom(this.api.sucursales())).sucursales);
+      if (this.sucursal()) void this.cargarOcs();
+    } catch (e) {
+      this.errorSucursales.set(motivoHttp(e as ErrorHttpLike, 'cargar tus sucursales'));
+    }
+  }
+
+  reimprimir(): void {
+    const t = this.ultimaTanda();
+    if (t) imprimirEtiquetasRecepcion(t.etiquetas);
   }
 
   elegirSucursal(codigo: string): void {
@@ -948,6 +987,11 @@ export class AndenRecibirOcComponent {
       const que = res.recibido.kilos != null ? `${formatoKilos(res.recibido.kilos)} kg` : `${res.cajas.length} ${res.cajas.length === 1 ? 'caja' : 'cajas'}`;
       this.toast?.add({ severity: 'success', summary: 'Guardado', detail: `${que} de ${res.recibido.nombre ?? res.recibido.sku}`, life: 3000 });
       this.anuncio.set(`Guardado: ${que}.`);
+      // E2b: terminado el producto, sus etiquetas salen solas a la TSC de la PC (una por caja).
+      if (this.imprimeAqui && res.etiquetas.length) {
+        this.ultimaTanda.set({ nombre: res.recibido.nombre ?? res.recibido.sku, etiquetas: res.etiquetas });
+        imprimirEtiquetasRecepcion(res.etiquetas);
+      }
       if (this.enCurso()?.llave === p.llave) this.enCurso.set(null);
       void this.cargarOc(true);
       return true;

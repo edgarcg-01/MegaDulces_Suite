@@ -21,7 +21,7 @@ import { AndenFolioComponent } from './components/anden-folio.component';
 import { AndenSucursalesComponent } from './components/anden-sucursales.component';
 import { AndenValesComponent } from './components/anden-vales.component';
 import { AndenRecibirOcComponent } from './components/anden-recibir-oc.component';
-import { AndenEnCursoComponent } from './components/anden-en-curso.component';
+import { AndenEnCursoComponent, LecturaPendiente } from './components/anden-en-curso.component';
 import { AndenCaducidadComponent, FechadoConfirmado, FechadoEntrada } from './components/anden-caducidad.component';
 import { AndenFechaMasivaComponent, AvanceMasivo, FechadoMasivo } from './components/anden-fecha-masiva.component';
 import { AndenCongeladoComponent } from './components/anden-congelado.component';
@@ -37,6 +37,10 @@ import {
   valesDisponibles,
 } from './anden-offline';
 import { hoyMexico } from './dia-mx';
+import type { CargaPorRecibir } from '@megadulces/contracts';
+import { ReceivingLoadService } from '../receiving-load.service';
+import { AndenCargaComponent, DestinoDeCarga } from './carga/anden-carga.component';
+import { CargaEnCursoService } from './carga/carga-en-curso.service';
 
 /**
  * **Andén de Entrada** — del folio del papel a la mercancía con lote y caducidad.
@@ -65,6 +69,9 @@ import { hoyMexico } from './dia-mx';
  * y se manda solo al volver la red (`AndenOfflineService`); el vale se puede abrir sin red desde
  * los vales que el equipo bajó con red. Cada escritura lleva su llave desde el primer intento, así
  * que reintentarla nunca duplica (WMS-REC.19).
+ *
+ * `[PQ.190]` **Un traspaso, donde se recibe por carga, no pasa por aquí como vale:** se cuenta junto con
+ * los demás embarques del camión, a ciegas, en `carga/`. Este componente sólo lleva a ella.
  */
 @Component({
   selector: 'app-anden',
@@ -73,7 +80,7 @@ import { hoyMexico } from './dia-mx';
     DecimalPipe, ButtonModule, ToastModule,
     RouterLink,
     AndenFolioComponent, AndenSucursalesComponent, AndenValesComponent, AndenRecibirOcComponent, AndenEnCursoComponent, AndenCongeladoComponent,
-    AndenCaducidadComponent, AndenFechaMasivaComponent, ScanFieldComponent, AndenRedComponent,
+    AndenCaducidadComponent, AndenFechaMasivaComponent, ScanFieldComponent, AndenRedComponent, AndenCargaComponent,
   ],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -81,6 +88,8 @@ import { hoyMexico } from './dia-mx';
     <div class="an">
       <p-toast />
 
+      <!-- [PQ.190] La carga trae su propio encabezado y dice ella misma qué falta mandar. -->
+      @if (modo() !== 'carga' || s.abierto()) {
       <header class="an-hd">
         <div class="an-id">
           <span class="an-fol">{{ s.abierto() ? s.vale()!.folio : '—' }}</span>
@@ -95,13 +104,16 @@ import { hoyMexico } from './dia-mx';
           @if (s.guardado()) { <span class="an-save">Guardado ✓</span> }
         </div>
       </header>
+      }
 
       <!-- [WMS-REC.20] Sin conexion se sigue trabajando: esto dice que falta mandar y deja
            reintentar o descartar un vale que el servidor rechazo. -->
+      @if (modo() !== 'carga' || s.abierto() || red.ops().length) {
       <app-anden-red
         [online]="red.online()" [enviando]="red.enviando()" [pendientes]="red.pendientes()"
         [errores]="red.conError()" [paqueteAl]="paqueteAl()"
         (enviar)="mandarAhora()" (reintentar)="reintentarVale($event)" (descartar)="descartarVale($event)" />
+      }
 
       <!-- [WMS-REC.17] Cambiar de camion. Llega otro camion mientras se fecha este: el
            bodeguero sale al menu, lo atiende y vuelve. Lo ya fechado vive en el servidor,
@@ -207,7 +219,7 @@ import { hoyMexico } from './dia-mx';
                 </span>
                 <span class="an-card-tx">
                   <b>Recibir camión</b>
-                  <small>Contra la orden de compra, escaneando cada caja. En prueba: no mueve existencia.</small>
+                  <small>Contra la orden de compra, escaneando cada caja.</small>
                 </span>
               </button>
             </div>
@@ -219,8 +231,8 @@ import { hoyMexico } from './dia-mx';
             <button type="button" class="an-volver" (click)="modo.set('inicio')">← Menú</button>
             <app-anden-en-curso
               [vales]="enCurso()" [abriendo]="s.cargando()" [error]="errorEnCurso()"
-              [porEnviar]="red.valesEnCola()"
-              (retomar)="retomar($event)" />
+              [porEnviar]="red.valesEnCola()" [lecturas]="lecturasDeCargas()"
+              (retomar)="retomar($event)" (retomarCarga)="irACarga({ warehouse: $event.warehouse, origin: $event.origin, origin_name: $event.origin_name, seguir: true })" />
             <app-anden-sucursales
               [sucursales]="sucursales()" [cargando]="cargandoMenu()" [error]="errorMenu()"
               [alcanceAbierto]="alcanceAbierto()"
@@ -230,8 +242,12 @@ import { hoyMexico } from './dia-mx';
             <app-anden-vales
               [sucursal]="sucursalElegida()!" [vales]="valesDelDia()"
               [cargando]="cargandoVales()" [abriendo]="s.cargando()" [error]="errorVales()"
+              [cargas]="cargas()" [cargandoCargas]="cargandoCargas()" [errorCargas]="errorCargas()"
               (abrir)="abrirVale($event)" (volver)="volverASucursales()"
+              (abrirCarga)="irACarga({ warehouse: sucursalElegida()!.sucursal, origin: $event.origin, origin_name: $event.origin_name })"
               (reintentar)="elegirSucursal(sucursalElegida()!)" />
+          } @else if (!s.abierto() && modo() === 'carga') {
+            <app-anden-carga [destino]="destinoDeCarga()!" [regreso]="sucursalElegida()?.warehouse_name || 'Sucursales'" (volver)="volverDeCarga()" />
           } @else if (!s.abierto()) {
             <button type="button" class="an-volver" (click)="volverASucursales()">← Sucursales</button>
             <app-anden-folio
@@ -421,7 +437,7 @@ import { hoyMexico } from './dia-mx';
     .an-card-tx b { font-size: var(--fs-body); font-weight: var(--fw-bold); }
     .an-card-tx small { font-size: var(--fs-xs); line-height: 1.4; color: var(--text-muted); }
     .an-volver {
-      align-self: flex-start; min-height: 36px; padding: 0 var(--sp-2); margin-bottom: var(--sp-2);
+      align-self: flex-start; min-height: 44px; padding: 0 var(--sp-3); margin-bottom: var(--sp-2);
       background: none; border: 1px solid var(--border-color); border-radius: var(--r-sm);
       color: var(--text-muted); font: inherit; font-size: var(--fs-xs); cursor: pointer;
     }
@@ -558,9 +574,23 @@ export class AndenComponent implements OnInit {
    * porque el papel puede llegar antes que Kepler, y porque con la regla de
    * sólo-hoy hay días en que el menú sale vacío.
    */
-  readonly modo = signal<'inicio' | 'alta' | 'vales' | 'folio' | 'oc'>('inicio');
+  readonly modo = signal<'inicio' | 'alta' | 'vales' | 'folio' | 'carga' | 'oc'>('inicio');
   /** `[PQ.112.13]` La sucursal de quien recibe el camión contra la OC; sin ella, la pantalla la pregunta. */
   readonly sucursalPropia = computed(() => String(this.auth.user()?.warehouse_code ?? '').trim() || null);
+
+  // ── [PQ.190] Las cargas de traspaso ──────────────────────────────────────
+  private readonly cargasSvc = inject(ReceivingLoadService);
+  private readonly cargaEnCurso = inject(CargaEnCursoService);
+  /** Las de la sucursal elegida. Sólo se piden donde los traspasos se reciben por carga. */
+  readonly cargas = signal<CargaPorRecibir[]>([]);
+  readonly cargandoCargas = signal(false);
+  readonly errorCargas = signal<string | null>(null);
+  readonly destinoDeCarga = signal<DestinoDeCarga | null>(null);
+  /** Lo leído que sigue en este equipo, para decirlo en «Incompletos»: se puede haber salido sin señal. */
+  readonly lecturasDeCargas = computed<LecturaPendiente[]>(() => [
+    ...this.cargaEnCurso.cola().map((o) => ({ ids: o.ids, porResolver: false })),
+    ...this.cargaEnCurso.porResolver().map((p) => ({ ids: p.op.ids, porResolver: true })),
+  ]);
 
   // ── El menú de sucursales (paso 0) ───────────────────────────────────────
   readonly sucursales = signal<ErpPendingBranch[]>([]);
@@ -624,6 +654,12 @@ export class AndenComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    // `[PQ.190]` Se recargó la página a media carga: se sigue contando donde iba.
+    const c = this.cargaEnCurso.carga();
+    if (c) {
+      this.irACarga({ warehouse: c.warehouse, origin: c.origin, origin_name: c.origin_name });
+      return;
+    }
     // Si este equipo dejó un vale a medias, se retoma donde estaba. Es la razón
     // de existir del borrador: el bodeguero no vuelve a capturar lo ya capturado.
     // `[WMS-REC.20]` Sin red se recupera de lo que guardó el equipo, y el borrador SÓLO se borra
@@ -833,7 +869,52 @@ export class AndenComponent implements OnInit {
     });
   }
 
+  /** `[PQ.190]` Entra a la carga de un origen: elegir los embarques y contar. */
+  irACarga(d: DestinoDeCarga): void {
+    this.destinoDeCarga.set(d);
+    this.modo.set('carga');
+  }
+
+  /** De regreso a los vales de la sucursal de donde se salió, o al menú. La carga a medias queda en «Incompletos». */
+  volverDeCarga(): void {
+    this.destinoDeCarga.set(null);
+    const b = this.sucursalElegida();
+    if (b) this.elegirSucursal(b);
+    else this.volverASucursales();
+  }
+
+  /** Las cargas de la sucursal: de dónde vienen y desde cuándo. Sin señal se dice, porque abrir una la necesita. */
+  private cargarCargas(b: ErpPendingBranch): void {
+    this.cargas.set([]);
+    this.errorCargas.set(null);
+    this.cargandoCargas.set(!!b.by_load && !sinRedDelTodo());
+    if (!b.by_load) return;
+    const sinSenal = 'Sin conexión. Para recibir un traspaso hace falta señal.';
+    if (sinRedDelTodo()) {
+      this.errorCargas.set(sinSenal);
+      return;
+    }
+    const deOtra = (): boolean => this.sucursalElegida()?.sucursal !== b.sucursal;
+    this.cargasSvc.pendientes(b.sucursal).pipe(timeout(TOPE.lectura), takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        if (deOtra()) return;
+        this.cargandoCargas.set(false);
+        this.cargas.set(r.loads);
+      },
+      error: (e) => {
+        if (deOtra()) return;
+        this.cargandoCargas.set(false);
+        this.errorCargas.set(esSinRed(e) ? sinSenal : motivoHttp(e, 'leer los traspasos'));
+      },
+    });
+  }
+
   abrirVale(m: ErpOrderMatch): void {
+    // `[PQ.190]` Este embarque se recibe con los demás de su camión. Su `sucursal` es el origen.
+    if (m.by_load && m.warehouse_code) {
+      this.irACarga({ warehouse: m.warehouse_code, origin: m.sucursal, origin_name: m.origin?.name || m.proveedor_nombre || m.sucursal });
+      return;
+    }
     this.s.erp.set(m);
     this.s.cargando.set(true);
     // El almacén NO se manda: lo deriva el backend (mapa sucursal→almacén, o el destino del
@@ -1567,6 +1648,7 @@ export class AndenComponent implements OnInit {
     this.errorVales.set(null);
     this.cargandoVales.set(true);
     this.modo.set('vales');
+    this.cargarCargas(b);
     if (sinRedDelTodo()) {
       void this.valesSinRed(b);
       return;
@@ -1724,7 +1806,8 @@ export class AndenComponent implements OnInit {
    */
   private async guardarIncompletos(vs: AndenValeEnCurso[]): Promise<void> {
     const tiene = new Set((await this.red.valesGuardados()).map((g) => g.sessionId));
-    for (const v of vs.filter((x) => !esLocal(x.id) && !tiene.has(x.id)).slice(0, 10)) {
+    // `[PQ.190]` Los de una carga no: su detalle dice lo que se embarcó, y la carga se cuenta a ciegas.
+    for (const v of vs.filter((x) => !x.load && !esLocal(x.id) && !tiene.has(x.id)).slice(0, 10)) {
       try {
         await this.red.registrarDetalle(await firstValueFrom(this.sessions.detail(v.id).pipe(timeout(TOPE.lectura))));
       } catch {
