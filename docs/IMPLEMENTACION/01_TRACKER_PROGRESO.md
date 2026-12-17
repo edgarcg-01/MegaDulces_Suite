@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4837 KB, 17929 líneas, 81 secciones.
+> **Índice navegable** — 4838 KB, 17930 líneas, 81 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -84,10 +84,10 @@
 | 17489 | 17510 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
 | 17511 | 17610 | 87 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
 | 17611 | 17677 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 17678 | 17956 | 192 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
-| 17957 | 17961 | 5 | Conciliación de Análisis de ventas al detalle |
-| 17962 | 18007 | 20 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
-| 18008 | 18022 | 2 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
+| 17678 | 17957 | 192 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 17958 | 17962 | 5 | Conciliación de Análisis de ventas al detalle |
+| 17963 | 18008 | 20 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
+| 18009 | 18023 | 2 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -17880,6 +17880,7 @@ Plan: [FASE_ALC_ALTA_DE_CLIENTES.md](FASES/FASE_ALC_ALTA_DE_CLIENTES.md) · nace
     - El banco del Access no coincide con el neto real de NomiPAQ en ninguna persona: es el bruto (ver la corrección de `[NE.4.4]`). ⚠️ La vista de pagos de NomiPAQ trae cada pago **dos veces**, una por repositorio: sumarla sin quitar el duplicado da el doble.
     - Lo que separa el bruto del depósito en una semana son las deducciones: un quinto es ISR e IMSS y cuatro quintos son obligaciones de la persona (caja de ahorro y su préstamo, Infonavit, Fonacot y una pensión alimenticia).
     - ⛔ **D4 tal como se firmó el 16-dic** («efectivo = pactado − neto real del banco») habría hecho que la empresa devolviera en efectivo, cada semana, **todas** esas deducciones, incluidas las que la persona debe: la caja de ahorro se descontaría y se devolvería a la vez. Se le presentó a Edgar con la cifra y eligió dejarlo como hoy.
+  - **Ficha presentada el 2026-12-17** (`FASE_RH_FRENTE_NE_NOMINA.md` §0.1): R5a el recibo en sombra, R5b los ajustes que captura `tania_solorio`, 4 semanas en paralelo contra el Access, y R5c el recibo firme con la entrega y el acuse. Decisiones de Edgar del mismo día: **D7** el acuse es la firma de la persona en pantalla (R5c necesita una tableta en cada punto de entrega); **D8** las 4 semanas se miden contra el recibo del Access, leído en sólo lectura; **D9** RH (`tania_solorio`) entrega los sobres y marca.
 
 - [ ] 🧪 `[AB.NI.1]` **La línea del producto llega al renglón del pedido** (C0, 2026-11-23). El segundo nivel con que se arma el pedido —unidad → **línea** → alfabético, pedido de Edgar el 2026-11-22— no existía en el DTO. Sale de `analytics.v_erp_product_lines` (la vista de `[PQ.144]`, derive-no-copy sobre el ODS): **sin tabla, sin importer, sin tocar `armarRenglon`** —la línea se pega DESPUÉS de la cuenta, así que ninguna resta cambia—. `lineasDe()` es **tolerante**: si la vista no está en esa base devuelve un mapa vacío, el renglón sale con `linea: null` y la pantalla lo agrupa en «(sin línea)»; un pedido que no se puede abrir es peor que un pedido sin agrupar. ⚠️ El rótulo llega **tal cual** del ERP, truncado a 30 caracteres y con basura (`CANEL?S S.A. DE C.V.`): corregirlo sería inventar un catálogo. Medido en prod, sólo lectura: `RQ-2026-03239` tiene **102 líneas para 294 renglones**.
 
