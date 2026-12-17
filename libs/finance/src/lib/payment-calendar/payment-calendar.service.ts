@@ -1795,6 +1795,17 @@ export class PaymentCalendarService {
         ? ((await trx('finance.bank_movements').where({ tenant_id: tenantId }).whereIn('id', movsPagados)
           .select('id', 'concept')) as { id: string; concept: string | null }[]).map((m) => [String(m.id), claseDeCargo(m.concept)])
         : []);
+      // El cargo de un contrato sí se cobra con una comisión (la afiliación de la terminal): ahí la salida SÍ era la suya
+      // y el servidor no deja regresarlo (`de_contrato`, la misma regla de `sqlEsPagoDeContrato`).
+      const pagadosConCargo = allocations.filter((a) => a.status === 'executed'
+        && claseDeLaSalida.get(String((a as { paid_bank_movement_id?: string | null }).paid_bank_movement_id ?? '')))
+        .map((a) => String(a.id));
+      const deContrato = new Set<string>(pagadosConCargo.length
+        ? ((await trx('finance.payment_allocation_items as ic')
+          .join('finance.financial_commitments as fcc', 'fcc.id', 'ic.obligation_id')
+          .where('ic.tenant_id', tenantId).where('ic.obligation_source', 'financial_commitment').whereNotNull('fcc.contract_line_id')
+          .whereIn('ic.allocation_id', pagadosConCargo).distinct('ic.allocation_id')) as { allocation_id: string }[]).map((r) => String(r.allocation_id))
+        : []);
       // `[PGP.147]` La factura que hoy debe MENOS de lo que el pago le lleva (Mondelez, 13-nov: una nota de crédito de
       // $120,000 aplicada el 12 y el pago salió completo). Sólo pendientes; los abonos se leen sólo si hay alguna.
       const paraDebeMenos = new Map<string, FacturaParaDebeMenos[]>();
@@ -1891,7 +1902,7 @@ export class PaymentCalendarService {
           debe_menos: paraDebeMenos.has(a.id) ? debeMenosDelPago(paraDebeMenos.get(a.id) ?? [], abonosDebeMenos) : null,
           transferencia: transferenciaDe.get(String(a.id)) ?? null,
           cuenta_gasto: cuentaGastoDe(a.id),
-          salida_clase: a.status === 'executed' && (a as { paid_bank_movement_id?: string | null }).paid_bank_movement_id
+          salida_clase: a.status === 'executed' && !deContrato.has(String(a.id)) && (a as { paid_bank_movement_id?: string | null }).paid_bank_movement_id
             ? claseDeLaSalida.get(String((a as { paid_bank_movement_id?: string | null }).paid_bank_movement_id)) ?? null : null,
           poliza: a.status === 'executed' ? (() => {
             const pd = (a as { paid_bank_date?: Date | string | null }).paid_bank_date;
