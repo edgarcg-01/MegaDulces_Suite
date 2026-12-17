@@ -91,6 +91,36 @@ con el tabulador. Era una **deuda con nombre** desde `[UB.CR.3.11]`, anotada ah�
 decisión. La cuenta se probó aparte de la pantalla, con dos pruebas negativas que dieron rojo al romperla a
 propósito.
 
+**Lo que se vio en prod el 2026-12-17**, ya con el teclado desplegado, recorriendo el croquis de **La
+Piedad Abastos** en `megadulcessuite.com` con un navegador dirigido paso a paso:
+
+- **El teclado hace lo que promete.** El tabulador entra al croquis en una sola parada; los **14**
+  movimientos de flecha, Inicio y Fin coinciden con la posición real de cada rack —se contrastó el orden
+  del foco contra las **coordenadas** de cada botón en la pantalla, no contra el orden del DOM, que es
+  justo lo que podría estar mal sin que se note—; `Enter` abre el rack y hace **lo mismo que el clic** en
+  las dos caras probadas; y `PageDown`, que no debe mover, no mueve.
+- **El croquis dibuja 8 racks: sólo el pasillo A. La lista de abajo tiene 36, de los pasillos A a F.**
+
+| | El croquis | La lista «Pasillo A…K» |
+|---|---|---|
+| Racks dibujados | **8** | **36** |
+| Pasillos | A | A, B, C, D, E, F |
+| Racks que el otro no tiene | ninguno | **28** |
+
+Eso da vuelta la premisa de la decisión, y conviene decirlo con todas las letras: **la lista no duplica al
+croquis, lo contiene.** La propia pantalla ya lo declaraba arriba —«las 14 caras del almacén, ninguna en su
+lugar»—, y borrar la lista hoy, en La Piedad Abastos, habría escondido **28 de 36 racks**.
+
+⚠️ **Lo que esa medición no dice, y no se pinta como cierto:**
+
+1. Se recorrió como `superoot` (**SUPERADMIN**), no con el rol de un almacenista.
+2. Entre dos mediciones separadas por minutos, **sin tocar la pantalla**, el croquis pasó de **12 racks a
+   8**. Puede ser gente dando de alta y de baja mientras se medía, o que la propuesta de acomodo no sea
+   estable. Queda **declarado, no explicado**.
+3. La cifra que este ítem traía —«160 dibujados, 98 distintos ⇒ 62 dos veces»— **no se reemplaza**: puede
+   estar contando otro almacén u otro universo (celdas contra racks). Las dos se arbitran contando los dos
+   universos **en el mismo almacén y en el mismo instante**, y eso es lo primero del paso 2.
+
 **Lo que falta para poder borrarla**, y es trabajo medible, no una opinión: que el croquis dibuje también
 las ubicaciones que no cuelgan de una pieza, o que no quede ninguna. Hasta entonces la lista se queda, y el
 ítem `[UB.PL.23]` lo dice con su métrica de cierre.
