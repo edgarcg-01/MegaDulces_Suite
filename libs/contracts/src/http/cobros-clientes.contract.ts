@@ -60,7 +60,7 @@ export interface CobroClienteDto {
   factura: { folio: string; fecha: string; saldo: number } | null;
   /** `01` efectivo · `03` transferencia (sólo en `lista`). */
   forma_pago: '01' | '03' | null;
-  /** El testigo de Kepler (sólo en `lista`). */
+  /** El testigo de Kepler. En `lista`, contra la propuesta; en `a_mano`, sólo `coincide` (Crédito ya lo tecleó: `[CAU.4.1]`) o `null`. */
   testigo: TestigoKeplerDto | null;
   cobro_kepler: CobroKeplerDto | null;
   /** `[CAU.1.3]` Lo que la Suite hizo con este depósito en Kepler (su bitácora); null = nada todavía. */
@@ -201,8 +201,10 @@ export interface RegistroCobroClienteDto {
 /**
  * `[CAU.1.7]` Un depósito ya está en Kepler: lo tecleó la persona igual, o lo registró la Suite. Lo que Kepler dice
  * DISTINTO no cuenta. Una sola regla para el servidor (lo que espera a Crédito) y la vista (lo que sólo se cuenta).
+ * `[CAU.4.1]` Un depósito a mano cuyo cobro ya tecleó Crédito en Kepler (`testigo: 'coincide'`) también ya está.
  */
 export function cobroYaEnKepler(x: Pick<CobroClienteDto, 'estado' | 'testigo' | 'registro'>): boolean {
+  if (x.estado === 'a_mano') return x.testigo === 'coincide';
   if (x.estado !== 'lista') return false;
   if (x.testigo === 'otra_factura' || x.testigo === 'otro_cliente' || x.testigo === 'otra_forma_de_pago') return false;
   return x.testigo === 'coincide' || x.registro?.estado === 'escrito' || x.registro?.estado === 'cedido';
