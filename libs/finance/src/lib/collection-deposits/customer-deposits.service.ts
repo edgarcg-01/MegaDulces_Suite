@@ -5,7 +5,7 @@ import {
   TenantKnexService, TenantContextService, ObjectStorageService, OcrReadingsService, DepositSlipFields, todayMx,
   origenPublicoParaEnlace,
 } from '@megadulces/platform-core';
-import { docCodeATipoSerie } from '@megadulces/contracts';
+import { docCodeATipoSerie, referenciaDePagoDeCliente } from '@megadulces/contracts';
 import { CollectionDepositsService } from './collection-deposits.service';
 import { CobranzaGateway } from './cobranza.gateway';
 import { KeplerCobroSinkAdapter, escrituraDeCobroEncendida, type ResultadoCobroKepler } from '../customer-ledger/kepler-cobro-sink.adapter';
@@ -56,7 +56,11 @@ export interface FichaDelCliente {
   id: string; status: string; motivo_rechazo: string | null; monto: number | null;
   fecha: string | null; enviado: string; aplicado: boolean;
 }
-export interface ContextoDepositoResp { cliente: string; sucursal: string | null; fichas: FichaDelCliente[] }
+export interface ContextoDepositoResp {
+  cliente: string; sucursal: string | null; fichas: FichaDelCliente[];
+  /** `[CAU.3.7]` La referencia con la que su pago se aplica solo (`MD06C3040`); null si su código no cabe en una. */
+  referencia: string | null;
+}
 export interface EnvioFichaResp { id: string; status: string; ya_estaba: boolean }
 export type LecturaFichaResp = DepositSlipFields & { ocr_status: string; sha256: string };
 /** Una ficha en la bandeja de Cobranza. */
@@ -206,6 +210,7 @@ export class CustomerDepositsService {
         cliente: cli?.name || cta.cliente,
         sucursal: suc?.name || null,
         fichas: (fichas as FichaDelCliente[]).map((f) => ({ ...f, monto: f.monto != null ? Number(f.monto) : null })),
+        referencia: referenciaDePagoDeCliente(cta.sucursal, cta.cliente),
       };
     }));
   }

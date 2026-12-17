@@ -130,6 +130,17 @@ function reducir(dataUri: string, maxLado = 1600): Promise<string> {
           }
         }
 
+        <!-- [CAU.3.7] Su referencia: con ella el pago se aplica solo y no hace falta subir la ficha. No se pone
+             mientras revisa una ficha, para no distraer del envío. -->
+        @if (c.referencia && paso() !== 'revisar') {
+          <section class="dc-card" data-testid="referencia-de-pago">
+            <p>¿Vas a pagar por transferencia o depósito? Escribe esto en la referencia o el concepto:</p>
+            <p class="dc-ref">{{ c.referencia }}</p>
+            <button type="button" class="dc-btn dc-btn-sec" (click)="copiarReferencia(c.referencia)">{{ copiada() ? 'Copiada' : 'Copiar referencia' }}</button>
+            <p class="dc-hint">Así tu pago se aplica a tu cuenta sin que nos envíes la ficha.</p>
+          </section>
+        }
+
         <!-- [CC.20.2] El PDF que el mensaje de WhatsApp no puede llevar: el mismo documento que imprime Cobranza. -->
         <a class="dc-btn dc-btn-sec dc-ec" [href]="pdfUrl" target="_blank" rel="noopener" data-testid="estado-cuenta-pdf">
           Descargar mi estado de cuenta (PDF)
@@ -186,6 +197,7 @@ function reducir(dataUri: string, maxLado = 1600): Promise<string> {
     .dc-chip-ok { background: var(--ok-soft-bg); color: var(--ok-soft-fg); }
     .dc-chip-bad { background: var(--bad-soft-bg); color: var(--bad-soft-fg); }
     .dc-ec { margin-bottom: var(--sp-6); text-decoration: none; }
+    .dc-ref { font-family: var(--font-mono); font-size: var(--fs-h3); font-weight: 700; letter-spacing: .04em; user-select: all; }
     .dc-ec:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .dc-pie { margin-top: var(--sp-6); font-size: var(--fs-sm); color: var(--text-muted); text-align: center; }
   `],
@@ -203,6 +215,8 @@ export class DepositoClienteComponent {
   readonly cargando = signal(true);
   readonly muerto = signal<string | null>(null);
   readonly ctx = signal<ContextoDeposito | null>(null);
+  /** `[CAU.3.7]` Se copió la referencia (el botón lo dice; sin portapapeles, el texto se puede seleccionar entero). */
+  readonly copiada = signal(false);
   readonly paso = signal<'elegir' | 'revisar' | 'listo'>('elegir');
 
   readonly vista = signal<string | null>(null);
@@ -305,6 +319,11 @@ export class DepositoClienteComponent {
     if (f.status === 'rechazado') return 'Rechazada';
     return 'Por revisar';
   }
+  /** `[CAU.3.7]` Copia la referencia para pegarla en la app del banco. Si el navegador no deja, no pasa nada: se lee en pantalla. */
+  copiarReferencia(ref: string): void {
+    navigator.clipboard?.writeText(ref).then(() => this.copiada.set(true), () => undefined);
+  }
+
   money(v: number | null | undefined): string {
     return v == null ? '—' : Number(v).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
   }

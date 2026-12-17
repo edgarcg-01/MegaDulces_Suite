@@ -13,7 +13,11 @@ export interface FichaEnviada {
   enviado: string;
   aplicado: boolean;
 }
-export interface ContextoDeposito { cliente: string; sucursal: string | null; fichas: FichaEnviada[] }
+export interface ContextoDeposito {
+  cliente: string; sucursal: string | null; fichas: FichaEnviada[];
+  /** `[CAU.3.7]` Su referencia de pago (`MD06C3040`); null o ausente si su código no cabe en una. */
+  referencia?: string | null;
+}
 export interface ArchivoSubido { url: string; kind?: string; role?: string; sha256?: string }
 /** Lo que leyó el servidor en la ficha: una PROPUESTA para llenar los campos, editable. */
 export interface LecturaFicha {
