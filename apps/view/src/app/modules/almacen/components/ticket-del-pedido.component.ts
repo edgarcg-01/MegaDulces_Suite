@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { TicketsService } from '../../comercial/tickets.service';
 import { imprimirTicketVenta } from '../../comercial/ticket-venta';
@@ -9,7 +9,7 @@ type Estado =
   | { tipo: 'por_pedir' }
   | { tipo: 'buscando' }
   | { tipo: 'error'; texto: string }
-  | { tipo: 'sin_ticket'; cliente: string | null; revisado: boolean }
+  | { tipo: 'sin_ticket'; cliente: string | null; revisado: boolean; pedido: string }
   | { tipo: 'listo'; cliente: string | null; ticket: string };
 
 /**
@@ -38,12 +38,16 @@ type Estado =
           }
           @case ('sin_ticket') {
             <span><b>{{ folio() }}</b>{{ e.cliente ? ' · ' + e.cliente : '' }}. {{ e.revisado ? 'Ya se revisó, pero no tiene ticket de Kepler ligado.' : 'Todavía no se revisa ni se cobra.' }}</span>
+            <!-- [MCP.69] Revisado y sin ticket: quien cobra lo abre desde aquí, aunque ya no salga en la lista. -->
+            @if (e.revisado && puedeCobrar()) { <button type="button" class="tp-btn" (click)="cobrar.emit(e.pedido)">Abrir para cobrarlo en Kepler</button> }
           }
           @case ('listo') {
             @if (folio()) { <span><b>{{ folio() }}</b>{{ e.cliente ? ' · ' + e.cliente : '' }} · ticket <span class="tp-mono">{{ e.ticket }}</span></span> }
+            @if (puedeImprimir()) {
             <button #btn type="button" class="tp-btn" data-tecla="Alt+R" aria-keyshortcuts="Alt+R" [disabled]="imprimiendo()" (click)="reimprimir(e.ticket)">
               <i class="pi" [class.pi-print]="!imprimiendo()" [class.pi-spin]="imprimiendo()" [class.pi-spinner]="imprimiendo()" aria-hidden="true"></i> Reimprimir ticket
             </button>
+            } @else { <span>Ya está cobrado. Tu usuario no puede reimprimirlo desde aquí: hazlo en Kepler.</span> }
             @if (aviso(); as a) { <span class="tp-mal"><i class="pi pi-times" aria-hidden="true"></i> {{ a }}</span> }
           }
         }
@@ -80,6 +84,13 @@ export class TicketDelPedidoComponent {
   /** No preguntar al abrir: con «Reimprimir» se busca y se imprime de una vez. */
   readonly aPeticion = input(false);
 
+  /** `[MCP.69]` Quien cobra en Kepler puede abrir el pedido revisado que no tiene ticket. */
+  readonly puedeCobrar = input(false);
+  /** `[MCP.69]` La cajera que cobra puede no tener la clave de Tickets de venta: se le dice, no se le ofrece un 403. */
+  readonly puedeImprimir = input(true);
+  /** El `order_id` del pedido por cobrar. */
+  readonly cobrar = output<string>();
+
   readonly estado = signal<Estado | null>(null);
   readonly imprimiendo = signal(false);
   readonly aviso = signal<string | null>(null);
@@ -105,7 +116,7 @@ export class TicketDelPedidoComponent {
     this.pedidos.ticketOf(folio).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         if (turno !== this.turno) return;
-        this.estado.set(r.ticket ? { tipo: 'listo', cliente: r.customer_name, ticket: r.ticket } : { tipo: 'sin_ticket', cliente: r.customer_name, revisado: r.reviewed });
+        this.estado.set(r.ticket ? { tipo: 'listo', cliente: r.customer_name, ticket: r.ticket } : { tipo: 'sin_ticket', cliente: r.customer_name, revisado: r.reviewed, pedido: r.order_id });
         if (r.ticket && this.aPeticion()) this.reimprimir(r.ticket);
       },
       error: (e: { status?: number }) => {

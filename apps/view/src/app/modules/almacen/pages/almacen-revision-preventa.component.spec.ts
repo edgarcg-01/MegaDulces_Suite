@@ -368,7 +368,7 @@ describe('AlmacenRevisionPreventaComponent · revisión en caja (MCP.10)', () =>
     expect(texto()).not.toContain('completo (3 paquetes)');
     teclear('2');
     expect(enGrande()).toContain('Se pidieron 3 y contaste 2');
-    clic('No hay');
+    clic('Sí, cobrar 2 paquetes'); // [MCP.73] antes «No hay»: cobra lo mismo, lo contado
     buscar('maga'); teclear('0');
     clic('Terminar y seguir con el siguiente');
     expect(api.finish.mock.calls[0][1].lines[1]).toMatchObject({ key: 'l2', final: 2, counted: 2, identified_by: 'codigo' });

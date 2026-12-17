@@ -208,6 +208,24 @@ interface Renglon {
   importe: number; precio: number; costo: number;
 }
 
+/**
+ * Por qué el costo promedio del saldo no sirve para el ticket; null = sirve. La misma regla para el armador y para la vista
+ * previa (`[MCP.68]`): antes la previa decía «Listo para cobrar» y el rechazo salía después de confirmar.
+ *
+ * `[MCP.40.4.2]` El rótulo dice lo que de verdad pasa. Antes decía «sin existencia… no hay costo promedio» en los
+ * tres casos, y era falso en el que más pesa: con existencia NEGATIVA el cociente sí da el costo, y da el correcto
+ * —medido el 2026-12-14 en la 01, el 17081 en −101 da $43.1028 contra 43.10 · 43.10 · 43.13 en la 05, 06 y 07, y el
+ * 92609 en −152 da $18.6400 contra 18.64 en cinco sucursales—. De los 959 SKU con existencia negativa de la 01, 541
+ * dan costo positivo: ésos ya no se frenan. Los 723 en CERO sí siguen frenados, y ahí el rótulo era cierto.
+ */
+export function motivoDelCosto(sku: string, costoPromedio: number | null): string | null {
+  if (costoPromedio == null) return `${sku}: sin existencia en Kepler (0) no se sabe a qué costo sale`;
+  if (!Number.isFinite(costoPromedio) || costoPromedio < 0) {
+    return `${sku}: el costo promedio de Kepler es «${costoPromedio}» y no puede usarse en el ticket`;
+  }
+  return null;
+}
+
 /** Valida un renglón del pedido contra su ficha y lo resuelve; o devuelve el porqué no. */
 function resolverRenglon(l: LineaPedidoTicket, n: number, fichas: ReadonlyMap<string, FichaTicket>): Renglon | string {
   const sku = String(l.sku ?? '').trim();
@@ -219,17 +237,8 @@ function resolverRenglon(l: LineaPedidoTicket, n: number, fichas: ReadonlyMap<st
   if (!IVA_MEDIDO.includes(f.iva)) return `${sku}: IVA ${f.iva} no medido en los tickets de la ruta`;
   if (!IEPS_MEDIDO.includes(f.ieps)) return `${sku}: IEPS ${f.ieps} no medido en los tickets de la ruta`;
   if (f.iva && f.ieps) return `${sku}: IVA e IEPS a la vez no aparece en ningún renglón medido (0 de 2,949)`;
-  // `[MCP.40.4.2]` El rótulo dice lo que de verdad pasa. Antes decía «sin existencia… no hay costo promedio» en los
-  // tres casos, y era falso en el que más pesa: con existencia NEGATIVA el cociente sí da el costo, y da el correcto
-  // —medido el 2026-12-14 en la 01, el 17081 en −101 da $43.1028 contra 43.10 · 43.10 · 43.13 en la 05, 06 y 07, y el
-  // 92609 en −152 da $18.6400 contra 18.64 en cinco sucursales—. De los 959 SKU con existencia negativa de la 01, 541
-  // dan costo positivo: ésos ya no se frenan. Los 723 en CERO sí siguen frenados, y ahí el rótulo era cierto.
-  if (f.costoPromedio == null) {
-    return `${sku}: sin existencia en Kepler (0) no se sabe a qué costo sale`;
-  }
-  if (!Number.isFinite(f.costoPromedio) || f.costoPromedio < 0) {
-    return `${sku}: el costo promedio de Kepler es «${f.costoPromedio}» y no puede usarse en el ticket`;
-  }
+  const sinCosto = motivoDelCosto(sku, f.costoPromedio);
+  if (sinCosto != null || f.costoPromedio == null) return sinCosto ?? sku;
   if (!Number.isFinite(f.existencia)) return `${sku}: existencia ilegible`;
   const base = f.unidadBase.trim().toUpperCase();
   const presentacion = (l.presentacion ?? '').trim().toUpperCase() || base;

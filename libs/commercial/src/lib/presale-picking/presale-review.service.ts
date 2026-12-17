@@ -258,7 +258,9 @@ export class PresaleReviewService {
       }
       let plan;
       try {
-        plan = planearRevision(renglones, dto?.lines ?? [], { umbral: regla.umbral, escaneables });
+        // [MCP.67] Lo puesto en lugar de lo que faltó cuenta como contenido del pedido; que sea válido se revisa abajo.
+        const puesto = (dto as { substitutes?: unknown })?.substitutes;
+        plan = planearRevision(renglones, dto?.lines ?? [], { umbral: regla.umbral, escaneables, conSustituto: Array.isArray(puesto) && puesto.length > 0 });
       } catch (e) {
         if (e instanceof RevisionInvalida) throw new BadRequestException(e.message);
         throw e;
@@ -284,9 +286,12 @@ export class PresaleReviewService {
       // [MCP.49][MCP.50] La unidad y su factor salen de la escalera de Kepler de la sucursal, no de la pantalla.
       const unidadesPuestas = await this.unidadesDeSustitutos(trx, String(fila['warehouse_id']), sustitutos, plan, renglones);
       let totales = { total_before: Number(fila['total']), total_after: Number(fila['total']) };
-      if (plan.cambia) {
-        totales = await this.orders.ajustarTrasRevision(trx, orderId, plan, `revisión en caja: ${nombre}`);
-      }
+      const ajustar = async (): Promise<void> => {
+        if (plan.cambia) totales = await this.orders.ajustarTrasRevision(trx, orderId, plan, `revisión en caja: ${nombre}`);
+      };
+      // [MCP.67] Con sustitutos, primero entran ellos y luego se quita lo que faltó: si era lo único del pedido, quitarlo
+      // antes lo dejaba sin renglones y `ajustarTrasRevision` lo rechaza (con razón). Todo va en la misma transacción.
+      if (!sustitutos.length) await ajustar();
       const puestos: NonNullable<PresaleReviewResult['substitutes']> = [];
       if (sustitutos.length) {
         // El precio es el de Kepler de la sucursal (MCP.13): sin precio, se rechaza y no se escribe nada.
@@ -297,6 +302,7 @@ export class PresaleReviewService {
             ? `En ${unidadesPuestas[i].unit}: no llegó ${renglones.find((r) => r.key === x.for_key)?.unit ?? 'la presentación pedida'} completa (contado en caja)`
             : `En lugar de «${x.for_product_name}» (cambiado en caja)`,
         })));
+        await ajustar();
         const nombres = new Map((await trx('catalog.products').whereIn('id', sustitutos.map((x) => x.product_id)).select('id', 'nombre'))
           .map((p: { id: string; nombre: string }) => [p.id, p.nombre] as const));
         sustitutos.forEach((x, i) => puestos.push({

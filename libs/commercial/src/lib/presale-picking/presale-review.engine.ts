@@ -147,7 +147,8 @@ export function resolucion(ordered: number, picked: number, final: number, retur
  *  · tiene que venir CADA renglón de la revisión, una sola vez, y ninguno ajeno;
  *  · `final` va de 0 a lo pedido, entero si la unidad no es de peso — no se cobra más de lo pedido;
  *  · un renglón borrado sin copia no se puede reponer (sólo «No hay»);
- *  · el pedido no puede quedar vacío: eso se cancela, no se cobra;
+ *  · el pedido no puede quedar vacío: eso se cancela, no se cobra. `[MCP.67]` Con algo puesto en lugar de lo que faltó
+ *    (`conSustituto`) no queda vacío: se cobra eso. Quien llama valida después el sustituto (`validarSustitutos`);
  *  · `[MCP.42]` cada renglón trae lo que la cajera CONTÓ (`counted`) y cómo identificó el producto
  *    (`identified_by`), y lo que se cobra ES lo contado: `final = min(contado, tope)` y lo devuelto, lo que pase
  *    del tope (tope = lo pedido, o lo surtido si el renglón ya no se puede reponer). Hasta el 2026-12-09 la
@@ -160,7 +161,7 @@ export function resolucion(ordered: number, picked: number, final: number, retur
 export function planearRevision(
   renglones: RenglonRevision[],
   marcados: Array<{ key: string; final: number; returned?: number; counted?: number; identified_by?: string; keep_extra?: boolean; scans?: number; remove?: boolean }>,
-  conteo: { umbral: number | null; escaneables: ReadonlySet<string> | null } = { umbral: null, escaneables: null },
+  conteo: { umbral: number | null; escaneables: ReadonlySet<string> | null; conSustituto?: boolean } = { umbral: null, escaneables: null },
 ): PlanRevision {
   const porKey = new Map<string, { final: number; returned: number; counted: number; identified_by: unknown; keep_extra: boolean; scans: number; remove: boolean }>();
   for (const m of marcados ?? []) {
@@ -222,7 +223,7 @@ export function planearRevision(
       plan.reponer.push({ restore: r.restore, quantity: base });
     }
   }
-  if (!queda) throw new RevisionInvalida('El pedido quedaría vacío. Avísale a la vendedora para cancelarlo en lugar de cobrarlo.');
+  if (!queda && !conteo.conSustituto) throw new RevisionInvalida('El pedido quedaría vacío. Avísale a la vendedora para cancelarlo en lugar de cobrarlo.');
   return plan;
 }
 

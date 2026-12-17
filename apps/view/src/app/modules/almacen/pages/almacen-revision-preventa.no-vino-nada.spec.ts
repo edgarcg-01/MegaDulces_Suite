@@ -107,6 +107,6 @@ describe('AlmacenRevisionPreventaComponent · «No vino nada» (MCP.63)', () => 
     buscar('7502'); teclear('12');
     buscar('7501');
     expect(boton('No vino nada')).toBeUndefined();
-    expect(boton('No hay')).toBeDefined();
+    expect(boton('Sí, cobrar 1 paquete')).toBeDefined(); // [MCP.73] antes «No hay»: con algo en la mano se pregunta
   });
 });

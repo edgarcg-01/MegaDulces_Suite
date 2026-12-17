@@ -57,6 +57,7 @@ import {
   sePuedeEscanear,
   cuentaPiezaPorPieza,
   puedeQuitarse,
+  preguntaCantidad,
   textoPideQuitar,
   motivoAlQuitar,
 } from '../revision-caja';
@@ -125,7 +126,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
   standalone: true,
   imports: [CommonModule, FormsModule, ToastModule, DatePickerModule, SegmentedComponent, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, MotivoChipsComponent, JustificantesComponent, CobrarKeplerComponent, TicketDelPedidoComponent],
   // [MCP.57] Todo con teclado: cada botón dice su tecla.
-  host: { '(document:keydown)': 'alTeclado($event)' },
+  host: { '(document:keydown)': 'alTeclado($event)', '(window:beforeunload)': 'alCerrarVentana($event)' },
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -210,7 +211,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
             <p class="rv-scan-msg rv-scan-mal" role="status"><i class="pi pi-times" aria-hidden="true"></i><span>{{ a }}</span></p>
           }
           <!-- [MCP.57] No está en la lista (otro día o ya entregado): se busca su ticket para reimprimirlo. -->
-          @if (folioFuera(); as f) { <app-ticket-del-pedido [folio]="f" [enfocar]="true"></app-ticket-del-pedido> }
+          @if (folioFuera(); as f) { <app-ticket-del-pedido [folio]="f" [enfocar]="true" [puedeCobrar]="puedeCobrarEnKepler" [puedeImprimir]="puedeVerTickets" (cobrar)="abrir($event)"></app-ticket-del-pedido> }
         </div>
 
         <app-load-state [loading]="cargandoVista()" [error]="errorVista()" [isEmpty]="vistaLista() && !delDia().length"
@@ -243,10 +244,17 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
           </div>
           @if (revisadosVista().length) {
             <h2 class="rv-h2">Revisados</h2>
+            @if (puedeCobrarEnKepler) { <p class="rv-sub">Toca uno para cobrarlo en Kepler o ver su ticket.</p> }
             <ul class="rv-hechos">
               @for (p of revisadosVista(); track p.order_id) {
+                <!-- [MCP.69] Quien cobra lo vuelve a abrir: antes, un pedido revisado sin cobrar no tenía por dónde entrar. -->
+                @if (puedeCobrarEnKepler) {
+                  <li><button type="button" class="rv-hecho rv-hecho-b" (click)="abrir(p.order_id)"><span>{{ p.customer_name || p.code }} · {{ p.code }}</span>
+                    <span>{{ p.reviewed?.name }} · {{ horaDe(p.reviewed?.at) }} <i class="pi pi-arrow-right" aria-hidden="true"></i></span></button></li>
+                } @else {
                 <li class="rv-hecho"><span>{{ p.customer_name || p.code }} · {{ p.code }}</span>
                   <span>{{ p.reviewed?.name }} · {{ horaDe(p.reviewed?.at) }}</span></li>
+                }
               }
             </ul>
           }
@@ -476,6 +484,16 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     } @else {
                       <span class="rv-falta">Se pidieron {{ l.ordered }} y contaste {{ marca(l)!.contado }}: faltan {{ cantidadTexto(faltan(l), l.unit) }}</span>
                     }
+                    <!-- [MCP.73] Se vende lo que hay: se pregunta si el cliente quiere esa cantidad. Antes la salida era «No hay», que se leía como «nada». -->
+                    @if (preguntaCantidad(marca(l)) && porQuitar() !== l.key && cambiando()?.key !== l.key && otraUnidad()?.key !== l.key) {
+                      <span class="rv-pregunta">¿El cliente se lleva sólo {{ cantidadTexto(marca(l)!.contado!, l.unit) }}?</span>
+                      <button type="button" class="rv-btn rv-btn-ok" data-tecla="F8" aria-keyshortcuts="F8" (click)="hacer(l, { tipo: 'nohay' })">Sí, cobrar {{ cantidadTexto(marca(l)!.contado!, l.unit) }}</button>
+                      @if (l.removal_request) {
+                        <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" data-tecla="Alt+R" aria-keyshortcuts="Alt+R" (click)="quitarPedido(l)">Quitar del pedido</button>
+                      } @else {
+                        <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" data-tecla="Alt+R" aria-keyshortcuts="Alt+R" (click)="quitar(l)">No, quitarlo del pedido</button>
+                      }
+                    }
                     <span class="rv-hay" [class.rv-hay-no]="l.stock?.state !== 'con_existencia'">{{ textoExistencia(l) }}</span>
                     <!-- [MCP.42] Lo que trae el surtidor se vuelve a identificar y se cuenta TODO lo que hay: no se completa de un toque. -->
                     @if (!l.restorable) {
@@ -484,7 +502,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     @if (marca(l)?.contado == null) {
                       <span class="rv-espera">Primero {{ sePuedeEscanear(l) ? 'escanéalo o escribe su SKU' : 'escribe su SKU o búscalo' }}, y cuenta lo que vino (si no vino nada, escribe 0).</span>
                     } @else if (l.restorable) {
-                      <span class="rv-espera">Pídele al surtidor {{ cantidadTexto(faltan(l), l.unit) }}. Cuando te lo traiga, {{ sePuedeEscanear(l) ? 'escanéalo' : 'búscalo' }} y escribe cuántos vienen en total.</span>
+                      <span class="rv-espera">{{ preguntaCantidad(marca(l)) ? '¿Hay más? ' : '' }}Pídele al surtidor {{ cantidadTexto(faltan(l), l.unit) }}. Cuando te lo traiga, {{ sePuedeEscanear(l) ? 'escanéalo' : 'búscalo' }} y escribe cuántos vienen en total.</span>
                     }
                     <!-- [MCP.46] Cambiar lo que faltó por otro producto que sí está: se identifica y se cuenta como cualquiera. -->
                     @if (cambiando(); as cb) {
@@ -570,7 +588,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     }
                     @if (porQuitar() === l.key) { <span class="rv-falta">{{ textoPorQuitar(l) }}</span> }
                     <div class="rv-btns3">
-                      @if (l.removal_request && (porQuitar() !== l.key || marca(l)?.contado) && marca(l)?.contado !== 0) {
+                      @if (l.removal_request && (porQuitar() === l.key ? !!marca(l)?.contado : marca(l)?.contado == null)) {
                         <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" data-tecla="Alt+R" aria-keyshortcuts="Alt+R" (click)="quitarPedido(l)">Quitar del pedido</button>
                       }
                       @if (porQuitar() === l.key) { <button type="button" class="rv-btn rv-btn-sm" (click)="marcarPorQuitar(null)">No quitar</button> }
@@ -584,7 +602,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                       @if (puedeCambiarse(l, marca(l)) && l.factor > 1 && otraUnidad()?.key !== l.key) {
                         <button type="button" class="rv-btn rv-btn-sm" data-tecla="Alt+U" aria-keyshortcuts="Alt+U" (click)="abrirOtraUnidad(l)">Contar en otra unidad</button>
                       }
-                      @if (marca(l)?.contado != null) {
+                      @if (marca(l)?.contado === 0) {
                         <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" data-tecla="F8" aria-keyshortcuts="F8" (click)="hacer(l, { tipo: 'nohay' })">No hay</button>
                       }
                     </div>
@@ -597,7 +615,9 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     @if (l.substitutes_for) { <span class="rv-en-lugar"><i class="pi pi-sync" aria-hidden="true"></i> En lugar de {{ l.substitutes_for }} · lo cambió el surtidor</span> }
                     @if (l.removal_request; as rq) { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(rq) }}.</span> }
                     <span class="rv-sobra">Se pidieron {{ l.ordered }} y contaste {{ marca(l)!.vienen }}: sobran {{ cantidadTexto(sobran(l), l.unit) }}</span>
-                    <span class="rv-espera">Devuélvele {{ cantidadTexto(sobran(l), l.unit) }} al surtidor. Si contaste mal, {{ sePuedeEscanear(l) ? 'escanéalo' : 'búscalo' }} otra vez y vuelve a contar.</span>
+                    <!-- [MCP.73] La misma pregunta cuando vino de más; las respuestas son los dos botones de abajo. -->
+                    @if (puedeQuedarse(l, marca(l))) { <span class="rv-pregunta">¿El cliente quiere los {{ cantidadTexto(marca(l)!.vienen, l.unit) }}?</span> }
+                    <span class="rv-espera">{{ puedeQuedarse(l, marca(l)) ? 'Si no, devuélvele' : 'Devuélvele' }} {{ cantidadTexto(sobran(l), l.unit) }} al surtidor. Si contaste mal, {{ sePuedeEscanear(l) ? 'escanéalo' : 'búscalo' }} otra vez y vuelve a contar.</span>
                     @if (l.removal_request) { <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" data-tecla="Alt+R" aria-keyshortcuts="Alt+R" (click)="quitarPedido(l)">Quitar del pedido</button> }
                     <button type="button" class="rv-btn rv-btn-ok" data-tecla="F4" aria-keyshortcuts="F4" (click)="hacer(l, { tipo: 'devuelto' })">Ya los devolví <i class="pi pi-check" aria-hidden="true"></i></button>
                     <!-- [MCP.46] Para que la venta no se pierda: el cliente se queda con lo de más y se cobra todo lo contado. -->
@@ -677,7 +697,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                 <h2 class="rv-items-h">Ya revisados · {{ revisadosLista().length }}</h2>
                 <ul class="rv-items">
                   @for (x of revisadosLista(); track x.key) {
-                    <li class="rv-item" [class.rv-item-ok]="estadoDe(x) !== 'nohay' && estadoDe(x) !== 'quitado'" [class.rv-item-no]="estadoDe(x) === 'nohay' || estadoDe(x) === 'quitado'">
+                    <li class="rv-item" [class.rv-item-ok]="!noSeCobra(x)" [class.rv-item-no]="noSeCobra(x)">
                       <ng-container *ngTemplateOutlet="renglon; context: { $implicit: x }"></ng-container>
                       <!-- [MCP.55] Llegó pero ya no se quiere: se quita con su motivo, y se puede deshacer. -->
                       @if (puedeQuitarse(marca(x))) {
@@ -691,7 +711,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
               }
               <ng-template #renglon let-x>
                 <span class="rv-item-n">
-                  @if (estadoDe(x) === 'nohay' || estadoDe(x) === 'quitado') { <i class="pi pi-times" aria-hidden="true"></i> }
+                  @if (noSeCobra(x)) { <i class="pi pi-times" aria-hidden="true"></i> }
                   @else if (resuelto(marca(x))) { <i class="pi pi-check" aria-hidden="true"></i> }
                   {{ x.product_name }}{{ marca(x)?.despues && !resuelto(marca(x)) ? ' · esperando al surtidor' : '' }}
                   @if (x.sku) { <span class="rv-sku">SKU {{ x.sku }}</span> }
@@ -795,6 +815,8 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
     .rv-hechos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
     .rv-hecho { display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3);
       border-radius: var(--r-md); background: var(--ok-soft-bg); color: var(--ok-soft-fg); font-size: var(--fs-body); }
+    .rv-hecho-b { width: 100%; min-height: 3rem; align-items: center; border: 0; font-family: inherit; text-align: left; cursor: pointer; }
+    .rv-hecho-b:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
     .rv-prog { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-3); }
     .rv-barra { flex: 1; min-width: 7rem; height: 0.75rem; background: var(--surface-border); border-radius: var(--r-pill); overflow: hidden; }
     .rv-barra span { display: block; height: 100%; background: var(--ok-fg); transition: width 250ms ease; }
@@ -1042,6 +1064,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   readonly sePuedeEscanear = sePuedeEscanear;
   readonly cuentaPiezaPorPieza = cuentaPiezaPorPieza;
   readonly puedeQuitarse = puedeQuitarse;
+  readonly preguntaCantidad = preguntaCantidad;
   readonly textoPideQuitar = textoPideQuitar;
   /** `[MCP.55]` Lo que se quitó del pedido aunque llegó. */
   readonly quitados = computed(() => (this.detalle()?.lines ?? []).filter((l) => this.progreso().marcas[l.key]?.estado === 'quitado'));
@@ -1297,6 +1320,11 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     // `?pedido=<id>` abre el pedido; volver atrás en el navegador regresa a la lista.
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((q) => {
       const id = q.get('pedido');
+      // [MCP.69] «Atrás» del navegador a medio cobro: se regresa al pedido que se está cobrando.
+      if (id !== this.abierto() && this.ocupadoCobrando()) {
+        void this.router.navigate([], { relativeTo: this.route, queryParams: { pedido: this.abierto() } });
+        return;
+      }
       if (id && id !== this.abierto()) this.abrir(id, false);
       if (!id && this.abierto()) this.limpiarDetalle();
     });
@@ -1323,6 +1351,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   }
 
   abrir(orderId: string, navegar = true): void {
+    if (navegar && this.ocupadoCobrando()) return;
     if (navegar) { this.router.navigate([], { relativeTo: this.route, queryParams: { pedido: orderId } }); return; }
     this.abierto.set(orderId);
     this.detalle.set(null);
@@ -1378,7 +1407,25 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
    * los apriete lo pierde. `irConservandoPanel` reinyecta el grupo del panel en el arbol del destino; si el destino
    * trae panel propio, gana el destino.
    */
-  ir(ruta: string): void { void irConservandoPanel(this.router, ruta); }
+  ir(ruta: string): void { if (this.ocupadoCobrando()) return; void irConservandoPanel(this.router, ruta); }
+
+  private readonly panelCobro = viewChild(CobrarKeplerComponent);
+  /**
+   * `[MCP.69]` Mientras Kepler escribe el ticket no se sale del pedido: la cajera se iba sin saber si se cobró y sin el
+   * papel. Dice por qué no se mueve. Si la red se colgara, el menú de la Suite sigue abierto.
+   */
+  private ocupadoCobrando(): boolean {
+    if (!this.panelCobro()?.cobrando()) return false;
+    const t = 'Espera: se está cobrando en Kepler. En cuanto termine puedes cambiar de pedido.';
+    this.toast.add({ severity: 'info', summary: t, life: 4000 });
+    this.anuncio.set(t);
+    return true;
+  }
+
+  /** `[MCP.69]` Cerrar o recargar a medio cobro: el navegador pregunta. */
+  alCerrarVentana(ev: BeforeUnloadEvent): void {
+    if (this.panelCobro()?.cobrando()) ev.preventDefault();
+  }
 
   /**
    * `[MCP.57]` El teclado aprieta los MISMOS botones que se ven. Con un diálogo abierto (confirmar el cobro) no hace
@@ -1411,6 +1458,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   }
 
   cerrarDetalle(): void {
+    if (this.ocupadoCobrando()) return;
     this.router.navigate([], { relativeTo: this.route, queryParams: {} });
   }
 
@@ -1546,7 +1594,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     this.folioFuera.set(null);
     const msg = folio ? this.abrirPorFolio(folio) : `«${q}» no es la etiqueta de un pedido. Escanea el QR o el código de barras de la etiqueta.`;
     // [MCP.57] De otro día o ya entregado: quien puede ver tickets lo reimprime; sin la clave, el aviso de siempre.
-    if (msg && folio && this.puedeVerTickets && !this.enLista(folio)) { this.avisoEtiqueta.set(null); this.folioFuera.set(folio); return; }
+    if (msg && folio && (this.puedeVerTickets || this.puedeCobrarEnKepler) && !this.enLista(folio)) { this.avisoEtiqueta.set(null); this.folioFuera.set(folio); return; }
     this.avisoEtiqueta.set(msg);
     if (msg) this.anuncio.set(msg);
   }
@@ -1688,6 +1736,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     if (this.porQuitar() === l.key) this.marcarPorQuitar(null); // Contó 0: no vino, se sigue como faltante.
     // Contado y todavía falta: queda al frente para pedirlo al surtidor o confirmar «No hay».
     if (this.estadoDe(l) === 'falta' || this.estadoDe(l) === 'sobra') this.elegido.set(l.key);
+    // [MCP.73] Quien usa lector de pantalla también oye la pregunta.
+    if (preguntaCantidad(this.marca(l))) this.anuncio.set(`${l.product_name}: ¿el cliente se lleva sólo ${cantidadTexto(n, l.unit)}?`);
   }
 
   // ── [MCP.46] Cambiar un faltante por otro producto, para que la venta no se pierda ─────────────────────────
@@ -1895,8 +1945,15 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     return s.qty == null ? 'El sistema dice que sí hay.' : `El sistema dice que sí hay (${cantidadTexto(s.qty, l.unit)}).`;
   }
 
+  /** `[MCP.73]` Nada de este renglón se cobra. Lo que llegó incompleto y el cliente aceptó SÍ se cobra: no va en rojo. */
+  noSeCobra(x: PresaleReviewLine): boolean {
+    const m = this.marca(x);
+    return m?.estado === 'quitado' || (m?.estado === 'nohay' && (!x.restorable || !((m.contado ?? 0) > 0)));
+  }
+
   textoRenglon(x: PresaleReviewLine): string {
     const m = this.marca(x);
+    if (m?.estado === 'nohay' && !this.noSeCobra(x)) return `${m.vienen} de ${x.ordered} · se cobra lo que hay`;
     if (m?.estado === 'nohay') return `${m.vienen} de ${x.ordered} · no hubo`;
     // [MCP.55]
     if (m?.estado === 'quitado') return `quitado · devuelve ${cantidadTexto(m.contado ?? 0, x.unit)}`;
@@ -1985,6 +2042,12 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
         // [MCP.51] Si el primer toque fue suyo, la respuesta se perdió y la etiqueta no salió: sale ahora. Si lo
         // revisó otra caja, la imprimió esa caja.
         if (r.user_id === this.auth.user()?.sub) this.imprimirEtiqueta(d);
+        // [MCP.69] La misma regla de `terminar()`: quien cobra se queda aquí; saltar al siguiente lo dejaba sin cobrar.
+        if (this.puedeCobrarEnKepler) {
+          this.cargar(true);
+          this.abrir(d.order.order_id, false);
+          return;
+        }
         const sig = this.otros()[0];
         this.cargar(true);
         if (sig) this.abrir(sig.order_id);
