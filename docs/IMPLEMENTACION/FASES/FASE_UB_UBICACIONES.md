@@ -1,6 +1,8 @@
 # Fase UB — Ubicación de mercancía (almacén y tienda)
 
-> **Estado**: 🔨 PLANEADA 2026-10-08 — ADR-090 propuesto (enmienda ADR-087). Sin código.
+> **Estado**: 🔨 EN CÓDIGO — abierta el 2026-10-08 (ADR-090, enmienda ADR-087). ⚠️ El rótulo decía «sin código»
+> hasta el 2026-12-16 y era falso: medido ese día, **140 items `[UB.*]` en el tracker (14 ✅ · 8 🚀 · 70 🧪 · 43 ⬜)
+> y 96 commits en 60 días**, con el Mapa, Asignación y Contenido vivos en prod sobre tres sucursales.
 > **Dueño de negocio**: Francisco. **Piloto**: PH.
 > **Absorbe** de [`FASE_WMS`](FASE_WMS.md) §12: WMS.2 (tipos de zona), WMS.3 (censo y etiquetas), WMS.3b (asignación), WMS.4 (secuencia de recorrido) y WMS.7 (reposición). Alimenta a [`FASE_GP`](FASE_GP_GESTION_PEDIDOS_ALMACEN.md) (hoja de surtido por recorrido y reparto por pasillos, §5.1).
 
@@ -82,6 +84,8 @@ FICHA: Ubicaciones — el acto de cada submódulo
              R3 · Contenido: qué hay dentro de un rack, con el hueco de permiso cerrado.
              R4 · El isométrico, extruido del plano ya colocado, en Mapa y en Contenido.
              El 3D va al final a propósito: es lo único que no se puede hacer bien antes que lo demás.
+             → Su plan, con lo que sí se puede adelantar sin el plano: anexo del 2026-12-16 (`[UB.RC]`),
+                FASE_UB_ANEXO_RECORRIDO_3D_2026-12-16.md. Medido ese día: 1 de 22 piezas tiene lugar.
 9. Pruebas   Por rebanada, contra base real y con la cuenta de cada papel; y porque es grande, simulacro
              con una persona de almacén en su equipo antes de anunciarlo (A.3b). Los 9 criterios de
              aceptación del anexo del croquis valen tal cual para R4.
