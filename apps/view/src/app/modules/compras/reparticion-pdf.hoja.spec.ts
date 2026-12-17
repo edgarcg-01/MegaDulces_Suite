@@ -138,6 +138,26 @@ describe('[PQ.196.1] la hoja dibujada', () => {
     expect(pie).toContain('datos consultados');
   });
 
+  it('`[PQ.196.2]` con «Por caja» el nombre del producto todavía cabe de una línea en hoja vertical', async () => {
+    // La columna nueva le quita ancho al nombre. Con 4 sucursales (7 columnas) la hoja sigue siendo vertical:
+    // si el nombre se parte en dos renglones, el umbral de `horizontal` se quedó corto.
+    const d = compra(4);
+    d.renglones[0].nombre = 'PALOMITA NATURAL 50G';   // un nombre real de la OC 0007678
+    await dibujar(d);
+    expect(anchoHoja).toBeLessThan(700);
+    const entero = trazos.filter((t) => t.texto === '70001 · PALOMITA NATURAL 50G');
+    expect(entero.length, 'el nombre se partió: la columna nueva ya no cabe en vertical').toBeGreaterThan(0);
+    // Y la columna nueva se dibujó de verdad, con su unidad.
+    expect(trazos.some((t) => t.texto === '50 pz'), 'no se dibujó «Por caja»').toBe(true);
+    expect(trazos.some((t) => t.texto === 'Por caja')).toBe(true);
+    // ⛔ Negativa: este instrumento SÍ sabe ver un nombre partido. Sin esto, «cabe» sería la única respuesta
+    // que puede dar, y un día que deje de caber diría lo mismo.
+    const largo = compra(4);
+    largo.renglones[0].nombre = 'PALOMITA NATURAL EXTRA GRANDE CON CHILE Y LIMON PRESENTACION FAMILIAR 500G';
+    await dibujar(largo);
+    expect(trazos.some((t) => t.texto === `70001 · ${largo.renglones[0].nombre}`)).toBe(false);
+  });
+
   it('en hoja horizontal sigue en una línea, y tampoco se encima', async () => {
     await dibujar(compra(5));
     expect(anchoHoja).toBeGreaterThan(700);

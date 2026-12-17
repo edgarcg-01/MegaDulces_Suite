@@ -1,5 +1,5 @@
 import type { ReparticionCompraDto } from '@megadulces/contracts';
-import { cj, modeloReparticionPdf, textoEnUnidad, textoSinUnidad } from './reparticion-pdf';
+import { cj, modeloReparticionPdf, textoEnUnidad, textoPorCaja, textoSinUnidad } from './reparticion-pdf';
 
 /**
  * `[PQ.196]` La hoja de repartición (plan §22.6). El testigo es la compra real de la maqueta, medida en prod el
@@ -26,10 +26,13 @@ describe('[PQ.196] modeloReparticionPdf', () => {
   it('la maqueta: una columna por sucursal, con su nombre, y el total igual a la orden', () => {
     const m = modeloReparticionPdf(base(), emitido);
     // «Pedido», no «Llega»: si la orden de Kepler cambia, lo que llega es otra cifra (auditoría).
-    expect(m.head).toEqual(['Producto', 'Pedido', 'Padre Hidalgo', 'La Piedad', '8 Esquinas', 'Yurécuaro']);
-    expect(m.body).toEqual([['83206 · PALOMITA NATURAL', '37 cj', '13 cj', '10 cj', '13 cj', '1 cj']]);
-    // D56: las piezas van en el renglón de total, debajo de las cajas.
-    expect(m.foot).toEqual(['Total', '37 cj\n1,850 pz', '13 cj', '10 cj', '13 cj', '1 cj']);
+    expect(m.head).toEqual(['Producto', 'Por caja', 'Pedido', 'Padre Hidalgo', 'La Piedad', '8 Esquinas', 'Yurécuaro']);
+    expect(m.body).toEqual([['83206 · PALOMITA NATURAL', '50 pz', '37 cj', '13 cj', '10 cj', '13 cj', '1 cj']]);
+    // D56: las piezas van en el renglón de total, debajo de las cajas. `[PQ.196.2]` «Por caja» va VACÍA ahí: no
+    // hay un factor único, y 1,850 / 37 sería un promedio disfrazado de dato.
+    expect(m.foot).toEqual(['Total', '', '37 cj\n1,850 pz', '13 cj', '10 cj', '13 cj', '1 cj']);
+    // `[PQ.196.2]` La cifra del pie se recorre hasta su renglón: 37 cj × 50 pz = 1,850 pz (ley 12).
+    expect(Number(m.body[0][1].split(' ')[0]) * Number(m.body[0][2].split(' ')[0])).toBe(1850);
     // Cuando cuadra, se dice con palabras.
     expect(m.notas).toEqual(['Cuadra con la orden de Kepler.']);
     expect(m.orden).toBe('OC 0007678');
@@ -56,7 +59,7 @@ describe('[PQ.196] modeloReparticionPdf', () => {
     d.cuadre = { ...d.cuadre, cuadra: false, solo_en_orden: [{ sku: '999', nombre: 'OTRO' }],
       edicion: { motivo: 'El proveedor sólo tiene 30', por: 'compras1', en: '2026-12-14T18:00:00.000Z' } };
     const m = modeloReparticionPdf(d, emitido);
-    expect(m.body[0][1]).toBe('37 cj');
+    expect(m.body[0][2]).toBe('37 cj');   // `[PQ.196.2]` «Pedido» corrió a 2: Producto · Por caja · Pedido.
     expect(m.notas[0]).toBe('La orden de Kepler no suma lo mismo que esta repartición. Se imprime lo que se pidió:');
     expect(m.notas[1]).toBe('  83206 PALOMITA NATURAL: La orden trae 30 cj y la repartición suma 37 cj.');
     expect(m.notas[2]).toBe('  999 OTRO: la orden lo trae y no está en la repartición.');
@@ -81,9 +84,10 @@ describe('[PQ.196] modeloReparticionPdf', () => {
     d.renglones[0].por_sucursal = { '00': 37 };
     d.total.por_sucursal = { '00': 37 };
     const m = modeloReparticionPdf(d, emitido);
-    expect(m.head.slice(2)).toEqual(['CEDIS (se queda)', 'Padre Hidalgo']);
-    expect(m.body[0].slice(2)).toEqual(['37 cj', '']);
-    expect(m.foot.slice(2)).toEqual(['37 cj', '0 cj']);
+    // `[PQ.196.2]` Las columnas de sucursal arrancan en 3: Producto · Por caja · Pedido.
+    expect(m.head.slice(3)).toEqual(['CEDIS (se queda)', 'Padre Hidalgo']);
+    expect(m.body[0].slice(3)).toEqual(['37 cj', '']);
+    expect(m.foot.slice(3)).toEqual(['37 cj', '0 cj']);
   });
 
   it('sin orden todavía: lo dice en la hoja', () => {
@@ -112,5 +116,34 @@ describe('[PQ.196] modeloReparticionPdf', () => {
     expect(modeloReparticionPdf(d, emitido).notas[0]).toBe('El total en la unidad de Kepler no cuenta 2 productos: Kepler no dice su unidad.');
     expect(cj(0.4)).toBe('0.4');
     expect(cj(1850)).toBe('1,850');
+  });
+
+  it('`[PQ.196.2]` «Por caja»: el factor de CADA producto, y lo que no se sabe se dice, no se deja en blanco', () => {
+    expect(textoPorCaja({ factor: { unidades_por_caja: 50, unidad: 'pz', fuente: 'orden' } })).toBe('50 pz');
+    // El plan es fuente válida y se pinta igual: a quien reparte le sirve el número, no de dónde salió.
+    expect(textoPorCaja({ factor: { unidades_por_caja: 14, unidad: 'paq', fuente: 'plan' } })).toBe('14 paq');
+    // Sin unidad conocida va el número solo; la nota del pie ya dice por qué no entra en el total (D56).
+    expect(textoPorCaja({ factor: { unidades_por_caja: 12, unidad: null, fuente: 'orden' } })).toBe('12');
+    // ⛔ Sin factor NO va vacío: vacío se lee como cero o como «no aplica» (ley 12).
+    expect(textoPorCaja({ factor: null })).toBe('sin dato');
+    expect(textoPorCaja({ factor: { unidades_por_caja: 1850, unidad: 'pz', fuente: 'orden' } })).toBe('1,850 pz');
+  });
+
+  it('`[PQ.196.2]` un producto sin factor sale «sin dato» en la hoja, y el total NO inventa un factor único', () => {
+    const d = base();
+    // Dos productos con factores DISTINTOS: es el caso real (OC 0007698, 400 cj y 5,510 paq, ninguno a 13.775).
+    d.renglones = [
+      { ...d.renglones[0], factor: { unidades_por_caja: 14, unidad: 'paq', fuente: 'orden' } },
+      { sku: '90001', nombre: 'SIN FICHA', cajas: 3, por_sucursal: { '01': 3 },
+        factor: null, orden_cajas: null, aviso: null },
+    ];
+    const m = modeloReparticionPdf(d, emitido);
+    expect(m.body.map((f) => f[1])).toEqual(['14 paq', 'sin dato']);
+    expect(m.body[1][1]).not.toBe('');
+    // El pie deja «Por caja» vacía: un promedio ahí se leería como el factor de todos.
+    expect(m.foot[1]).toBe('');
+    expect(m.foot[0]).toBe('Total');
+    // Negativa: si alguien pusiera un promedio en el pie, esta prueba lo ve.
+    expect(['Total', '13.775', '40 cj'][1]).not.toBe(m.foot[1]);
   });
 });
