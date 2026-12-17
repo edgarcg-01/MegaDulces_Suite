@@ -5,7 +5,7 @@
 > [anexo K](FASE_PQ_ANEXO_MENU_COMPRAS_KEPLER.md) §4, que ya les dio destino: el Andén y «Control de
 > entradas», sin pantallas nuevas. Agrega los sub-items **PQ.112.1–PQ.112.8 y PQ.112.10–PQ.112.16**. Sus decisiones se
 > numeran **DR0–DR38**; D37 y D38 son las del plan base (§20.4). Edgar las firmó el 2026-12-05, el 2026-12-13, el
-> 2026-12-15, el 2026-12-16 y el 2026-12-17 (§6 y §9b); DR35–DR38 (ficha de R3) esperan su firma.
+> 2026-12-15, el 2026-12-16 y el 2026-12-17 (§6, §9b y la ficha de R3).
 
 ```
 OBJETIVO: que una recepción se capture UNA vez, en la Suite y junto al camión, y que Kepler reciba
@@ -1125,8 +1125,8 @@ y su baja medidas.
   - la cadena de Maat.
 
   No espera la condición de R3.
-- **`[PQ.112.4]`** 🔨 C0 hecho el 2026-12-17: la **ficha de R3** (arriba de §10, M13–M18) espera la firma de Edgar y
-  DR35–DR38 · **(R3) C1–C2 — Escribir y dar de baja el vale `X-A-37`** al confirmar el aviso: uno por
+- **`[PQ.112.4]`** 🔨 C0 hecho el 2026-12-17; la **ficha de R3** (arriba de §10, M13–M18) y DR35–DR38, ✅ firmadas
+  por Edgar el mismo día; V0 (el renglón por renglón) en código · **(R3) C1–C2 — Escribir y dar de baja el vale `X-A-37`** al confirmar el aviso: uno por
   factura, en su unidad (DR5), con la rebaja de la OC de §3g y la baja de §3h, que se niega si hay una orden de
   entrada viva. Interruptor por sucursal **apagado** con tope diario, ensayo contra el Kepler vivo sin guardar y
   prueba contra base real (regla 13). ✅ **DR1 firmada el 2026-12-13**, con una condición:
@@ -1463,9 +1463,17 @@ la llave de idempotencia es el vale (una orden por vale); la bandeja se llena en
 el producto pudo caer en un reinicio de periodo (último movimiento en otro mes, §3g), la Suite **no escribe nada** de
 esa orden y queda para captura a mano con el motivo; sin vale capturado en Kepler, la Suite lo dice y espera.
 
-## Ficha de R3 — `[PQ.112.4]` el escritor del vale (propuesta del 2026-12-17, espera la firma de Edgar)
+## Ficha de R3 — `[PQ.112.4]` el escritor del vale (firmada por Edgar el 2026-12-17, con DR35–DR38 como se recomendaron)
 
-Edgar pidió arrancarlo el 2026-12-17. Es grande: el código espera su «sí» a esta ficha y a las decisiones DR35–DR38.
+Edgar pidió arrancarlo el 2026-12-17 y firmó la ficha y DR35–DR38 el mismo día, textual: *«sí, firmo la ficha y DR35 a
+DR38 como recomiendas»*.
+
+**V0 — el renglón por renglón (2026-12-17).** Decisión de diseño anunciada: «parcial» **no es un estado guardado** de la
+requisición. Se calcula al leer, de los renglones de su OC en Kepler (`kdm2.c24`), porque un estado guardado se quedaría
+sin salida: Kepler no cierra una OC parcial (D44). La bandeja y la ficha dicen «Recibida parcial» y «Faltan N de M
+renglones por llegar»; lo que no se pudo leer conserva «Recibida». Medido antes: de 70 requisiciones de OC de la Suite
+posteriores al 4-dic que decían «recibida», 39 tenían renglones sin llegar (144 de 711). Ejercido en prod en sólo
+lectura: la requisición del §3j da 40 de 41 sin llegar.
 
 ```
 1. Acto:       con un aviso de entrega confirmado (por Compras, o por la Suite cuando la factura cuadra entera,
@@ -1501,12 +1509,12 @@ Edgar pidió arrancarlo el 2026-12-17. Es grande: el código espera su «sí» a
 | M17 | El precio distinto en Morelia Abastos | 136 renglones; ninguno a menos de 2 %. **104 son de un solo proveedor, exactamente 10 % arriba de la OC**, en 15 facturas, sin descuento en el XML | Huele a un descuento que la OC lleva y la factura no (¿llega en nota de crédito?): NO MEDIDO, lo contesta Compras (DR36) |
 | M18 | Permisos de `kepler_push` para el vale en CEDIS, Padre Hidalgo y Morelia Abastos | Inserta cabecera y renglón; actualiza el pendiente del renglón de la OC, su saldo y su estado, y el contador; **no puede borrar** | Destraba el ensayo (V1). Cierra el bloqueo de permisos de §10 para el vale |
 
-| # | Decisión | Recomendación |
+| # | Decisión | Lo firmado (✅ Edgar, 2026-12-17, como se recomendó) |
 |---|---|---|
-| **DR35** | La sucursal del vale, si la factura no la dice | **Sólo se escribe solo si pasa sola en UNA sucursal.** Si cuadra en dos o más, va a Compras, que elige la sucursal con un clic y el resto sigue solo. Se descarta elegir la OC más vieja: es una moneda al aire sobre la existencia |
-| **DR36** | El proveedor que factura 10 % arriba de su OC | Que Compras diga de dónde sale el 10 %. Si es un descuento que llega en nota de crédito, una regla por proveedor (dato con dueño, ley 5) lo compara contra el precio sin ese descuento; si no, sigue yendo a Compras. La tolerancia general sigue en cero |
-| **DR37** | La piloto del vale | **Padre Hidalgo (01)** en vez de Morelia Abastos (cambia DR1): ahí la factura llega antes que el camión 7 de cada 10 veces (en Morelia Abastos, la mitad), y es el canario de la orden de entrada (DR32), así que la cadena vale → orden de entrada se prueba en un solo lugar |
-| **DR38** | La condición de R3 (que Compras empareje) | **Se levanta:** con DR33 el vale no depende de que Compras use la pantalla. La cifra que se vigila, cada semana en la piloto, es cuántas facturas pasan solas en una sola sucursal (hoy, 4 de 60 entre las tres) |
+| ✅ **DR35** | La sucursal del vale, si la factura no la dice | **Sólo se escribe solo si pasa sola en UNA sucursal.** Si cuadra en dos o más, va a Compras, que elige la sucursal con un clic y el resto sigue solo. Se descarta elegir la OC más vieja: es una moneda al aire sobre la existencia |
+| ✅ **DR36** | El proveedor que factura 10 % arriba de su OC | Que Compras diga de dónde sale el 10 %. Si es un descuento que llega en nota de crédito, una regla por proveedor (dato con dueño, ley 5) lo compara contra el precio sin ese descuento; si no, sigue yendo a Compras. La tolerancia general sigue en cero |
+| ✅ **DR37** | La piloto del vale | **Padre Hidalgo (01)** en vez de Morelia Abastos (cambia DR1): ahí la factura llega antes que el camión 7 de cada 10 veces (en Morelia Abastos, la mitad), y es el canario de la orden de entrada (DR32), así que la cadena vale → orden de entrada se prueba en un solo lugar |
+| ✅ **DR38** | La condición de R3 (que Compras empareje) | **Se levanta:** con DR33 el vale no depende de que Compras use la pantalla. La cifra que se vigila, cada semana en la piloto, es cuántas facturas pasan solas en una sola sucursal (hoy, 4 de 60 entre las tres) |
 
 ## 10. Riesgos y bloqueos
 
@@ -1538,6 +1546,7 @@ Edgar pidió arrancarlo el 2026-12-17. Es grande: el código espera su «sí» a
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-17 | ✅ **Edgar firma la ficha de R3 y DR35–DR38 como se recomendaron**: el vale se escribe solo sólo si la factura pasa en una sola sucursal; el 10 % del proveedor lo explica Compras; la piloto pasa a Padre Hidalgo (cambia DR1); la condición de R3 se levanta. Arranca V0: la requisición dice «Recibida parcial» cuando a su OC le faltan renglones, calculado al leer y no guardado | Edgar + Claude |
 | 2026-12-17 | **Edgar pide arrancar el escritor del vale (R3).** Su C0, en sólo lectura y con la regla real de la propuesta: un tercio de las órdenes de entrada sale de OC de la Suite; 6 de cada 10 facturas llegan antes que el camión; de 60 facturas sin aplicar, 15 pasan solas, pero 11 de ellas en dos sucursales a la vez (la factura no dice a cuál va). Los permisos del vale ya están. La ficha y DR35–DR38 esperan su firma | Edgar · Claude |
 | 2026-12-17 | **`[PQ.112.16]` C1 arrancado.** Edgar firma encender «Cancelar en Kepler» en las 9 sucursales con tope de 20 al día (migración `20261217134900`, aplicada y leída en prod) y que Francisco pregunte a los proveedores por las 60 OC sin entrada posterior. Las 14 que ya entraron por otra OC van primero, después de que Compras las confirme. | Edgar · Claude |
 | 2026-12-17 | ⭐ **Edgar firma DR33: lo que cuadra se valida solo y lo que quede lo confirma Compras** (§6). Antes, la auditoría de un proveedor en CEDIS de la requisición a la aplicación (§3j): 26 de 29 órdenes de entrada entran por una OC capturada a mano el mismo día, las OC viejas de la Suite en `CJA` siguen vivas con saldo negativo en las 9 sucursales, una requisición dice «recibida» con 1 de 41 renglones recibidos y un vale de diciembre saca de una OC de junio. Maqueta de las cuatro pantallas del vale, auditada en nivel C. Nace `[PQ.112.16]` y Edgar firma también DR34 (un vale por factura); R3 gana la métrica previa, dos mediciones más y el renglón por renglón antes del código; R4, el freno de la OC vieja | Edgar · Claude |
