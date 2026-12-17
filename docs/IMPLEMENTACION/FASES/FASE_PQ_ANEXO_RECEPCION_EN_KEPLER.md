@@ -3,8 +3,9 @@
 > Anexo de [`FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md`](FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md). Desarrolla
 > **`[PQ.112]`** (vale + orden de entrada) y **`[PQ.114]`** (aplicación) del
 > [anexo K](FASE_PQ_ANEXO_MENU_COMPRAS_KEPLER.md) §4, que ya les dio destino: el Andén y «Control de
-> entradas», sin pantallas nuevas. Agrega los sub-items **PQ.112.1–PQ.112.8, PQ.112.10 y PQ.112.11**. Sus decisiones se
-> numeran **DR0–DR10**; D37 y D38 son las del plan base (§20.4). Edgar las firmó el 2026-12-05 y el 2026-12-13 (§6).
+> entradas», sin pantallas nuevas. Agrega los sub-items **PQ.112.1–PQ.112.8 y PQ.112.10–PQ.112.16**. Sus decisiones se
+> numeran **DR0–DR34**; D37 y D38 son las del plan base (§20.4). Edgar las firmó el 2026-12-05, el 2026-12-13, el
+> 2026-12-15, el 2026-12-16 y el 2026-12-17 (§6 y §9b).
 
 ```
 OBJETIVO: que una recepción se capture UNA vez, en la Suite y junto al camión, y que Kepler reciba
@@ -46,6 +47,11 @@ ESTADO:    🔨 C0 — no abre fase (PQ ya está 🔨; el tablero tiene 6 🔨 c
            de la misma entrega: se hace cuando su regla esté medida (foto el 31-dic, comparación el 2-ene).
            2026-12-13: ⭐ la ficha de R1 (abajo) FIRMADA por Edgar: D1 con el corte fijo y la cifra exacta, D2 sin
            saltarse sola, D3 sí. Ya se puede escribir el código de R1.
+           2026-12-17 (§3j y §6): la auditoría de un proveedor en CEDIS muestra que casi nada entra por OC de la
+           Suite y que las OC viejas en CJA siguen vivas. ⭐ Edgar firma DR33: todo renglón de la factura que cuadra
+           con su OC se valida solo y lo que quede lo confirma Compras. Nace PQ.112.16 (las OC viejas); el mismo día
+           firma DR34 (un vale por factura). R3 gana dos condiciones: la métrica de entradas por OC de la Suite y el
+           renglón por renglón.
 ```
 
 ## Ficha de R1 — `[PQ.112.10]` «llegó» = la orden de entrada (firmada por Edgar el 2026-12-13)
@@ -799,6 +805,28 @@ El flujo del producto lee igual que «en camino», pero no tuvo ninguna llamada 
   - En Kepler no cambia nada: quien captura la orden de entrada sigue leyendo el vale; sólo que ahora el vale llega antes.
   - Con el interruptor por sucursal (D37), todo esto pesa sólo en la piloto mientras dure el piloto.
 
+## 3j. Un proveedor de punta a punta, y las OC viejas de la Suite (2026-12-17)
+
+Edgar pidió auditar cómo llega un proveedor grande (Mondelez, en CEDIS) desde la requisición de la Suite hasta la
+aplicación, a partir de un vale que se estaba capturando ese día. Sólo lectura en el ODS de prod, desde el 4-nov.
+
+| Lo medido | Cifra | Qué cambia en el plan |
+|---|---|---|
+| Órdenes de entrada del proveedor que entraron por una OC **capturada a mano el mismo día** (OC y vale en el mismo minuto, con la factura como referencia) | 26 de 29 | Para este proveedor, escribir el vale desde la Suite no ahorra nada mientras la OC no nazca en la Suite → **métrica previa de R3** (`[PQ.112.4]`) |
+| Órdenes de entrada que entraron por una OC de la Suite | 3 de 29 | ídem |
+| OC de la Suite de ese proveedor: cada una recibió **un vale de 1 o 2 renglones**, convertidos a piezas pero con el rótulo `CJA`, y la OC quedó con saldo negativo | 3 de 4 OC (la cuarta, en `N`, nunca se tocó y aparece «en camino») | `[PQ.112.16]` |
+| La requisición de una de ellas dice «recibida» con 1 de 41 renglones recibidos: la regla mira la OC completa, no el renglón | 1 caso visto; universo **NO MEDIDO** | el renglón por renglón (D3 de la ficha de R1) va **antes** de R3 |
+| El vale del día saca de una OC capturada a mano en junio, a un precio 10 % arriba del de la ficha y del de la última OC | 1 caso | **freno de la OC vieja** en `[PQ.112.5]` |
+| La aplicación la hace la misma persona que la orden de entrada, un minuto después y por el mismo importe | todas las revisadas | confirma el sentido de `[PQ.157]`: validar el costo es otro acto, de otra persona |
+| **Todas las sucursales:** OC de la Suite que siguen vivas con renglones en `CJA` | 244 en `R` (222 con saldo negativo), 82 en `N`, 2 en `A` | `[PQ.112.16]` |
+| Renglones de OC de la Suite en `CJA` desde el 4-dic | 6 de 2,333, y los 6 son productos cuya unidad base **es** `CJA` en la ficha (correctos) | `[PQ.112.7]` funciona; su cierre sigue el 2027-01-03 |
+| Avisos de entrega confirmados | 4 en total, 1 en los últimos 7 días | la condición de R3 seguía sin cumplirse → DR33 la cambia (§6) |
+| Decisiones de costo de `[PQ.157]` | 34 en los últimos 14 días | sí se usa |
+
+**NO MEDIDO:** si Kepler deja extraer de una OC con saldo negativo; cuántas de las 82 OC en `N` ya entraron por otra
+OC; cuántas requisiciones dicen «recibida» con renglones sin recibir; cuándo llega la factura al SAT contra cuándo
+llega el camión (lo pide DR33, abajo).
+
 ## 4. Lo que creíamos y se matiza
 
 | # | Lo que decía | Lo que midió prod hoy |
@@ -854,6 +882,32 @@ Todo empieza en la **08** (DR4), con el interruptor por sucursal **apagado** y u
 
 ## 6. Decisiones a firmar
 
+> ⭐⭐ **FIRMADO POR EDGAR EL 2026-12-17 — DR33: lo que cuadra se valida solo.** Textual: *«todo lo que cuadre se
+> valida solo y lo que quede lo confirma compras»*. Sale de la auditoría del §3j y de la maqueta de las pantallas del vale.
+>
+> | # | Qué | Estado |
+> |---|---|---|
+> | **DR33** | Un renglón de la factura **cuadra** cuando cumple tres cosas: su producto ya está ligado (equivalencia confirmada, anexo P); la cantidad, en unidad base, no pasa lo que falta por llegar en su renglón de la OC; y el precio sin impuestos es el de la OC dentro de una tolerancia. Lo que cuadra **no pide clic**. Lo que no cuadra queda para Compras en la pantalla «Vale de entrada» (antes «Emparejar factura»), que muestra sólo eso | ✅ Edgar, 2026-12-17 |
+> | **DR34** | Cuándo se escribe el vale si sólo una parte de la factura cuadra | ✅ Edgar, 2026-12-17: **un vale por factura.** Si la factura cuadra entera, el vale se escribe solo. Si no, lo que cuadra ya queda validado y el vale sale completo con el único clic de Compras sobre el resto. Se descartó un vale ya con lo que cuadra y otro después: le daba el vale antes al andén, pero dejaba dos vales por factura, con dos rebajas de la OC, dos bajas posibles y un cierre (DR31) contra dos documentos |
+>
+> **Lo que DR33 cambia:**
+>
+> - **DR7:** el vale ya no espera a que Compras confirme cuando la factura cuadra entera.
+> - **La condición de R3** (0 avisos en 7 días): ya no se mide cuántas facturas empareja Compras a mano, sino
+>   cuántas facturas de la piloto se emparejan solas. La cifra que lo destraba se propone en la ficha de R3.
+> - **La tolerancia del precio es un dato con dueño y vigencia** (ley 5), no un número en el código. Se propone que
+>   nazca en cero: el precio de la OC exacto al centavo, ya convertido a unidad base. Su dueño es Compras.
+> - **Nunca se valida solo:** un renglón de una OC de la Suite con renglones en `CJA` (`[PQ.112.16]`), uno de una OC
+>   más vieja que el límite del freno de la OC vieja (`[PQ.112.5]`), o un producto sin liga. Esos van a Compras.
+>
+> **Lo que DR33 pide medir antes de R3** (C0 de `[PQ.112.4]`):
+>
+> - cuántas facturas llegan al SAT **antes** que el camión. Si llega después, el vale no puede existir cuando el
+>   camión se recibe, y esa orden de entrada se captura a mano;
+> - qué parte de los renglones habría cuadrado sola: las facturas de 30 días de la piloto contra sus OC.
+>
+> ---
+>
 > ⭐⭐ **FIRMADO POR EDGAR EL 2026-12-13: el vale primero** (respuesta en
 > [`MegaDulces_PM#138`](https://github.com/edgarcg-01/MegaDulces_PM/issues/138) a los cinco pedidos de Francisco).
 > Lo firmado el 5-dic sigue en pie, salvo lo que cambia aquí.
@@ -1030,7 +1084,9 @@ y su baja medidas.
   contrastado con la ficha de esa sucursal y rechazo si no coinciden o la ficha no tiene caja.
   Cierre: medición antes/después de «renglones de orden de entrada en CJA nacidos de OC de la Suite»
   (HOY 1,109 en 30 días) y de la conversión a mano (954); prueba contra base real; las OC en `CJA` que
-  sigan vivas se declaran, no se reescriben.
+  sigan vivas se declaran, no se reescriben (las declara y las limpia `[PQ.112.16]`).
+  **Medido el 2026-12-17 (§3j):** desde el 4-dic, 6 de 2,333 renglones de OC de la Suite salen en `CJA`, y los 6 son
+  productos cuya unidad base es `CJA` en la ficha: correctos. El cierre a 30 días sigue el 2027-01-03.
   ⭐ **La forma de Kepler, medida el 2026-12-02** (`X-A-35` a mano, 120 días, productos con caja en la
   ficha): `c11` = unidad base · `c9` = cajas × factor · `c12` = costo por unidad base · `c55` = la caja
   de la ficha · `c56` = cajas · `c57` = costo de la caja · `c58` = factor. Con la caja en la Unidad
@@ -1074,18 +1130,48 @@ y su baja medidas.
   entrada viva. Interruptor por sucursal **apagado** con tope diario, ensayo contra el Kepler vivo sin guardar y
   prueba contra base real (regla 13). ✅ **DR1 firmada el 2026-12-13**, con una condición:
   - ⛔ **no arranca hasta que Compras empareje facturas reales en la 08** (0 avisos en 7 días, con la llave en 10
-    personas); la cifra de uso que lo destraba se propone en su ficha y Edgar la firma ahí;
+    personas); la cifra de uso que lo destraba se propone en su ficha y Edgar la firma ahí. **Con DR33 (2026-12-17)**
+    esa cifra pasa a ser cuántas facturas de la piloto se emparejan solas (§6);
   - antes del ensayo, hay que medir que los permisos de `kepler_push` para rebajar la OC estén aplicados en la 08.
+
+  **2026-12-17 (§3j y DR33): el vale nace solo** de lo que cuadra, y su C0 gana tres mediciones antes del código:
+  - **la métrica previa:** órdenes de entrada cuya OC nació en la Suite contra el total, por sucursal y a 30 días.
+    En el proveedor auditado en CEDIS, 3 de 29. Si no sube con `[PQ.112.7]`, el vale de la Suite tendría poco de
+    dónde salir, y se dice antes de construirlo;
+  - cuántas facturas llegan al SAT antes que el camión;
+  - qué parte de los renglones de 30 días de la piloto habría cuadrado sola.
+
+  ⛔ **Y el renglón por renglón va antes que R3** (D3 de la ficha de R1): la requisición no dice «recibida» mientras
+  le falte un renglón (§3j: 1 de 41 recibido y decía «recibida»). Mínimo, un estado «parcial».
 
   Va después de `[PQ.112.10]` y `[PQ.112.11]` (§3i).
 - **`[PQ.112.5]`** ⬜ **(R4) C3 — Confirmar el aviso escribe el vale.** Antes decía «el Andén entra por la OC y
   cerrar la recepción escribe el vale»; con DR0 y DR7 (2026-12-05) el vale nace en «Emparejar» (`[PQ.151]`). Lleva
   el botón que escribe el vale, y que el aviso deje de restarse dos veces del pendiente (§3i, fila 4). Skill
   `diseno`. Cierre (R5): la métrica principal en la piloto, antes y después (DR4).
+  **2026-12-17 (Edgar):** la pantalla de Compras se llama **«Vale de entrada»**, no «Emparejar factura», para que se
+  asocie con el documento que produce. **(DR33):** muestra **sólo lo que no cuadra**; lo que cuadra se cuenta, no se pinta.
+  El botón «Registrar vale» aparece sólo cuando queda algo por confirmar. Lleva además el **freno de la OC vieja**: una
+  OC con más días que un límite (dato con dueño, ley 5) o con un precio distinto al de la ficha nunca se valida sola, y
+  Compras ve su fecha antes de confirmar (§3j: un vale de diciembre sacaba de una OC de junio, a precio de entonces).
+  En el andén, el folio del vale sale cuando Kepler lo devuelve; mientras tanto, «Vale en registro». Maqueta auditada
+  (nivel C) en el artefacto «Vale de entrada en pantalla», 2026-12-17.
 - **`[PQ.112.6]`** ⚠️ D37 — **La orden de entrada `X-A-40` y su baja.** Es el rastrillo en vivo del almacén
   (§3c), y aquí se mudan el conteo del Andén y DR3 (el Andén deja de escribir existencia propia). **2026-12-13
   (Edgar):** ya no va en la misma entrega que el vale; se construye cuando su regla esté medida (foto el 31-dic,
   comparación el 2-ene, por el reinicio por periodo de §3g). El resto de D37 se queda.
+- **`[PQ.112.16]`** ⬜ (2026-12-17, §3j) **C0–C1 — Las OC viejas de la Suite en `CJA`, declaradas y cerradas.** Las OC
+  que la Suite escribió en `CJA` antes de `[PQ.112.7]` siguen vivas. Sus vales se convirtieron a piezas sin cambiar el
+  rótulo y dejaron el saldo negativo, y otras nunca se tocaron, aunque aparecen «en camino». Medido el 2026-12-17 en
+  las 9 sucursales: 244 en `R` (222 con saldo negativo), 82 en `N` y 2 en `A`.
+  - **C0:** la lista por sucursal, separando las que ya entraron por otra OC (fantasmas: se cierran) de las que todavía
+    esperan mercancía (se corrigen o se vuelven a pedir). Sólo lectura; la lista vive fuera del repo.
+  - **C1:** cerrar o cancelar con la acción que ya existe en la Suite (cancelar OC, `[PQ.110]`), una por una y con su
+    motivo. Nunca por la base ni por la API (ley 11). Lo que la Suite no pueda cerrar se lista para Compras en Kepler.
+  - ⛔ **Cerrar una que todavía espera mercancía hace que se pierda de vista**, por eso primero va el C0.
+  - Mientras siga viva, ninguna de estas OC se valida sola (DR33).
+  - **Cierre:** OC de la Suite vivas con renglones en `CJA` y saldo negativo = 0, y ninguna fantasma en «en camino»,
+    medido antes y después.
 - **`[PQ.157]`** 🔨 (**C0 🧪 2026-11-25, §3d**: `commercial.v_application_line_cost`, mig `20261125214023`;
   **C1 🧪 2026-11-26**: `commercial.application_cost_decisions`, mig `20261126001925`; **C2 🧪 2026-11-26**: la API
   `compras/costo-aplicado` y la clave `COMPRAS_COSTO_DECIDIR`, mig `20261126003314`; **C3 🧪 2026-11-26**: «Costo contra la
@@ -1345,7 +1431,9 @@ esa orden y queda para captura a mano con el motivo; sin vale capturado en Keple
 | Bloqueo | Dueño | Causa | Qué lo destraba |
 |---|---|---|---|
 | ~~D37 y DR1–DR4 sin firma~~ | — | — | **firmadas el 2026-12-05 y el 2026-12-13** (§6) |
-| ⛔ Compras no empareja: 0 avisos en 7 días, con la llave en 10 personas | Compras; lo sigue Francisco | NO MEDIDO (por qué no se usa) | facturas reales emparejadas en la 08, con la cifra que se firma en la ficha de R3. **Frena `[PQ.112.4]`** |
+| ⛔ Compras no empareja: 0 avisos en 7 días, con la llave en 10 personas (2026-12-17: 4 en total, 1 en 7 días) | Compras; lo sigue Francisco | NO MEDIDO (por qué no se usa) | **cambia con DR33 (2026-12-17):** lo que cuadra se empareja solo, y la cifra que se firma en la ficha de R3 es cuántas facturas de la piloto se emparejan solas. **Frena `[PQ.112.4]`** |
+| Casi nada entra por OC de la Suite: 3 de 29 órdenes de entrada en el proveedor auditado (§3j) | Compras; lo sigue Francisco | las OC del mismo día se capturan a mano en Kepler | la métrica previa de R3 (`[PQ.112.4]`), por sucursal |
+| OC viejas de la Suite en `CJA`, vivas y con saldo negativo (§3j) | Francisco | antes de `[PQ.112.7]` la Suite escribía en `CJA` | `[PQ.112.16]` |
 | Permisos de `kepler_push` para el vale (y, para la orden de entrada, `kdij`/`kdil`/`kdik`) | Edgar firma; el PM los corre | para rebajar la OC en la 08: **NO MEDIDO** si están aplicados | medirlos antes del ensayo de R3 (Edgar, 2026-12-13); lo que falte, un archivo en `ops/prod/kepler-grants/`, como D40 |
 | ~~PQ sin dueño nombrado~~ | — | — | **Francisco** (Edgar, 2026-12-13) |
 | El Andén no se usa | quien recibe (las seis claves) | NO MEDIDO | PQ.112.3 |
@@ -1368,6 +1456,7 @@ esa orden y queda para captura a mano con el motivo; sin vale capturado en Keple
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-17 | ⭐ **Edgar firma DR33: lo que cuadra se valida solo y lo que quede lo confirma Compras** (§6). Antes, la auditoría de un proveedor en CEDIS de la requisición a la aplicación (§3j): 26 de 29 órdenes de entrada entran por una OC capturada a mano el mismo día, las OC viejas de la Suite en `CJA` siguen vivas con saldo negativo en las 9 sucursales, una requisición dice «recibida» con 1 de 41 renglones recibidos y un vale de diciembre saca de una OC de junio. Maqueta de las cuatro pantallas del vale, auditada en nivel C. Nace `[PQ.112.16]` y Edgar firma también DR34 (un vale por factura); R3 gana la métrica previa, dos mediciones más y el renglón por renglón antes del código; R4, el freno de la OC vieja | Edgar · Claude |
 | 2026-12-15 | ⭐ **Edgar pide la recepción por escaneo en CEDIS** (§9b): todo producto se valida con su código de barras, con la caducidad de cada caja, y la Suite escribe la orden de entrada en Kepler. Maqueta de 12 pantallas y la etiqueta, auditada a 390 px. Medido en prod (90 días de CEDIS): la caja casi nunca trae un código que Kepler conozca (8 de 1,715 productos), la orden de entrada va en unidad base con la caja al lado (4,518 de 4,518), la regla de 10 deja 1 de cada 5 cajas por escanear. Firma DR11, DR17, DR18 y DR21–DR23; quedan DR12–DR16, DR19 y DR20 con su recomendación. Nacen `[PQ.112.12]`–`[PQ.112.15]`; E1 (la caja tiene número) arranca ya | Edgar · Claude |
 | 2026-12-14 | **R1.a construida** (arriba, en la ficha). La vista publica `en_camino` y `cerrada` cuenta sólo la orden de entrada viva. Con las dos reglas sobre la misma foto, «en camino» pasa de 234 a 269 y OC abiertas de 258 a 269, sin ninguna diferencia sin explicar. No es el 286 de la ficha porque el ODS es vivo y la foto del 13-dic ya no se repite. La prueba nueva da 19 de 19 y 7 fallas con la regla vieja. Falta el PR, la migración en prod y el simulacro | Francisco · Claude |
 | 2026-12-13 | ⭐ **Edgar firma la ficha de R1** (`MegaDulces_PM#138`). D1, sí: el antes y el después sobre el mismo corte de 120 días, con la cifra exacta (286 / 286 / 37) y cada diferencia explicada. D2, sí a las dos pruebas, y la de supervivencia ya no se salta sola sin datos. D3, sí. El simulacro lo propone Francisco cuando R1 esté probado en el CI. La prueba de existencia negativa se pide antes de cambiarla | Edgar · Francisco · Claude |
