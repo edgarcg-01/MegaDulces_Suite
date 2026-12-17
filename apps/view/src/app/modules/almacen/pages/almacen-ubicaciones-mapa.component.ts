@@ -15,16 +15,14 @@ import {
   describeLocationCode,
   FIXTURE_KINDS,
   FIXTURE_KINDS as FORMAS,
-  MIRAS,
+  largoDeCara,
   RACKS_DE_CARA,
   racksDeLaCara,
   LOCATION_KINDS,
   LOCATION_LEVEL_MAX,
   caraColocada,
-  carasConAcomodoPropuesto,
   nombreDeCara,
   nombrePieza,
-  plantaOcupada,
   CARAS_POR_MUEBLE_MAX,
   parseLocationCode,
   rackFace,
@@ -68,6 +66,7 @@ import { UbicacionesRevisionMapaComponent } from '../components/ubicaciones-revi
 import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
 import { alturaDeCara, techoDeVolumen, fraccionDeAlto, avisoDelVolumen, avisoDeOrientacion, type AlturaDeCara } from '../croquis/volumen.logica';
 import { numerarFrentes, frentesEnOrden, moverFoco } from '../croquis/navegacion.logica';
+import { carasDelDibujo, planoDelMapa, teclaEnLaCara, type CaraEnElMapa, type CorteDelHueco, type LugarEnElDibujo, type RotuloDeCorredor } from '../croquis/plano-mapa.logica';
 import { PlanoEditorComponent } from '../croquis/plano-editor.component';
 import { motivoHttp } from '../shared/http-motivo';
 
@@ -134,23 +133,24 @@ interface CaraDibujable {
    * tienda que la que se ve debajo del cursor.
    */
   nav: number;
-}
-
-/** Un mueble del croquis: una o dos caras en la misma celda, espalda con espalda. */
-interface MuebleDibujable {
-  columna: number;
-
-  caras: CaraDibujable[];
+  /** `[UB.PL.26]` R4: dónde va en el dibujo a escala (`croquis/plano-mapa.logica.ts`). */
+  lugar: LugarEnElDibujo;
+  /** Lo que anuncia el lector: su nombre y, si está de lado, que lo está. */
   aria: string;
-  /** `[UB.CR.3.8]` El tipo del mueble: la forma que lo dibuja. */
-  tipo: FixtureKind;
+  /** La pieza (mueble) de la cara. */
+  fixture: string;
 }
 
-interface RenglonDibujable {
-  fila: number;
-  muebles: MuebleDibujable[];
-  /** Las letras que tocan el corredor de arriba. Vacío si no hay corredor que rotular. */
-  corredor: string;
+/** `[UB.PL.26]` R4: el croquis a escala, listo para la rejilla de CSS. */
+interface CroquisDibujable {
+  filas: number;
+  columnas: number;
+  /** En orden de lectura, que es el orden de las flechas. */
+  caras: CaraDibujable[];
+  corredores: RotuloDeCorredor[];
+  cortes: CorteDelHueco[];
+  /** Caras que se cruzan a media tira y por eso se dibujan una sobre otra: la pantalla lo dice. */
+  encimadas: Array<[string, string]>;
 }
 
 const ESTADO_LABEL: Record<EstadoRack, string> = {
@@ -599,69 +599,86 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                     }
                   }
                 </div>
+                <!-- [UB.PL.26] R4 · El croquis A ESCALA: cada cara donde está, con el corredor como el
+                     espacio vacío que es. Dos pistas por cuadro y por eje (plano-mapa.logica.ts): así
+                     dos caras espalda con espalda van una junto a la otra, cada una con su tira entera,
+                     y no a media celda. Los cuadros vacíos no se dibujan: sólo dejan el espacio. -->
                 <div class="ub-croquis" [class.propuesto]="croquisPropuesto()" [class.volumen]="capa() === 'volumen'"
                   role="group" aria-label="Croquis de la sucursal: flechas para moverse, Enter para ver el rack"
+                  [style.grid-template-columns]="'repeat(' + croquisDibujable().columnas + ', minmax(var(--ub-q3), auto))'"
+                  [style.grid-template-rows]="'repeat(' + croquisDibujable().filas + ', minmax(var(--ub-q3), auto))'"
                   (keydown)="onCroquisKey($event)">
-                  @for (renglon of croquisDibujable(); track renglon.fila; let ri = $index) {
-                    @if (ri > 0) {
-                      <div class="ub-via" aria-hidden="true"><span>{{ renglon.corredor || 'corredor' }}</span></div>
-                    }
-                    <div class="ub-cro-fila">
-                      @for (m of renglon.muebles; track m.columna) {
-                        <!-- [UB.CR.3.8] Cada mueble con la forma de lo que es: un anaquel largo no
-                             se lee igual que una cabecera, una isla o una caja, y hasta hoy los
-                             cuatro se dibujaban idénticos. La forma dice QUÉ es; el relleno de los
-                             cuadros dice cómo le va. Son dos canales distintos y no compiten. -->
-                        <section class="ub-mueble ub-m-{{ m.tipo }}" [class.doble]="m.caras.length > 1" [attr.aria-label]="m.aria">
-                          @for (cara of m.caras; track cara.id) {
-                            <!-- [UB.CR.5.1] El alto de esta cara, derivado de sus racks: un número
-                                 entre 0 y 1, nulo cuando no se pudo medir. Entonces la cara se dibuja
-                                 rasa y lo dice, en vez de fingir que es un mueble bajo. -->
-                            <div class="ub-cara-bloque" [class.ub-sin-alto]="capa() === 'volumen' && altoDe(cara.id) === null"
-                              [style.--ub-alto]="altoDe(cara.id)">
-                              <h3 class="ub-ph">{{ cara.nombre }}@if (capa() === 'volumen') {<span class="ub-vol-h">, {{ altoAria(cara.id) }}</span>}</h3>
-                              @if (cara.frente; as fr) {
-                                <!-- ⛔ [UB.CR.3.9] --ub-cols se declaraba en UN solo lugar del repo:
-                                     .ub-corredor, que vive dentro de la rejilla de pasillos. El
-                                     croquis consumía la misma regla sin tener quién se la diera, así
-                                     que grid-template-columns caía a none y **el anaquel se
-                                     dibujaba en una columna vertical**. La forma del mueble la decide
-                                     esta rejilla: sin esto, [UB.CR.3.8] dibuja siluetas de algo que
-                                     no es un anaquel. -->
-                                <div class="ub-frente" [style.--ub-cols]="fr.celdas.length">
-                                  <div class="ub-nums">@for (c of fr.celdas; track c.rack) { <span class="ub-rh num">{{ dos(c.rack) }}</span> }</div>
-                                  <div class="ub-celdas">
-                                    @for (c of fr.celdas; track c.rack; let ci = $index) {
-                                      <button type="button"
-                                        [class.sel]="selKey() === fr.pasillo + c.rack"
-                                        [class]="capa() === 'trabajo' ? 'ub-cell ub-trab ub-t' + tramoRack(fr.pasillo, c.rack) : 'ub-cell ub-c-' + c.estado"
-                                        [attr.data-cro]="cara.nav + '-' + ci" [attr.tabindex]="esFocoCro(cara.nav, ci) ? 0 : -1"
-                                        [attr.aria-label]="capa() === 'trabajo' ? c.aria + ', ' + diceRack(fr.pasillo, c.rack).aria : c.aria"
-                                        [attr.aria-pressed]="selKey() === fr.pasillo + c.rack"
-                                        (click)="pickRackCro(fr.pasillo, c, cara.nav, ci)">
-                                        <!-- ⛔ [UB.CR.4.6] Con la capa de trabajo, el numero va SIEMPRE:
-                                             es lo que sobrevive en Alto Contraste, donde el degradado no. -->
-                                        @if (capa() === 'trabajo') {
-                                          <span class="ub-cell-n num" [class.sin]="!diceRack(fr.pasillo, c.rack).medido" aria-hidden="true">{{ diceRack(fr.pasillo, c.rack).num }}</span>
-                                        }
-                                        @else if (c.estado === 'bloqueada') { <i class="pi pi-ban" aria-hidden="true"></i> }
-                                        @else if (c.estado === 'contenido') { <i class="pi pi-box" aria-hidden="true"></i> }
-                                        @else if (c.productos) { <span class="ub-cell-n num" aria-hidden="true">{{ c.productos }}</span> }
-                                        @else if (c.estado === 'baja') { <i class="pi pi-minus" aria-hidden="true"></i> }
-                                      </button>
-                                    }
-                                  </div>
-                                </div>
-                              } @else {
-                                <p class="ub-hint">No guarda códigos.</p>
+                  @for (v of croquisDibujable().corredores; track $index) {
+                    <div class="ub-via" [class.de-lado]="v.deLado" aria-hidden="true"
+                      [style.grid-row]="v.fila + ' / span ' + v.filas" [style.grid-column]="v.columna + ' / span ' + v.columnas"><span>{{ v.texto }}</span></div>
+                  }
+                  <!-- Un hueco largo se dibuja corto, con su marca: la distancia no es la de la tienda ahí. -->
+                  @for (h of croquisDibujable().cortes; track $index) {
+                    <div class="ub-corte" [class.de-lado]="h.eje === 'columna'" aria-hidden="true"
+                      [style.grid-row]="h.eje === 'fila' ? h.linea + ' / span 1' : '1 / -1'"
+                      [style.grid-column]="h.eje === 'columna' ? h.linea + ' / span 1' : '1 / -1'"></div>
+                  }
+                  @for (cara of croquisDibujable().caras; track cara.id) {
+                    <!-- [UB.CR.3.8] Cada mueble con la forma de lo que es: la forma dice QUÉ es; el
+                         relleno de los cuadros dice cómo le va. Son dos canales y no compiten. -->
+                    <div role="group" class="ub-mueble ub-m-{{ cara.tipo }} ub-mira-{{ cara.lugar.mira }}" [class.doble]="cara.lugar.espalda" [class.ub-de-lado]="cara.lugar.deLado"
+                      [style.grid-row]="cara.lugar.fila + ' / span ' + cara.lugar.filas"
+                      [style.grid-column]="cara.lugar.columna + ' / span ' + cara.lugar.columnas"
+                      [attr.aria-label]="cara.aria">
+                      <!-- [UB.CR.5.1] El alto de esta cara, derivado de sus racks: un número
+                           entre 0 y 1, nulo cuando no se pudo medir. Entonces la cara se dibuja
+                           rasa y lo dice, en vez de fingir que es un mueble bajo. -->
+                      <div class="ub-cara-bloque" [class.ub-sin-alto]="capa() === 'volumen' && altoDe(cara.id) === null"
+                        [style.--ub-alto]="altoDe(cara.id)">
+                        <h3 class="ub-ph">{{ cara.nombre }}@if (capa() === 'volumen') {<span class="ub-vol-h">, {{ altoAria(cara.id) }}</span>}</h3>
+                        @if (cara.frente; as fr) {
+                          <!-- ⛔ [UB.CR.3.9] --ub-cols se declaraba en UN solo lugar del repo:
+                               .ub-corredor, que vive dentro de la rejilla de pasillos. El
+                               croquis consumía la misma regla sin tener quién se la diera, así
+                               que grid-template-columns caía a none y **el anaquel se
+                               dibujaba en una columna vertical**. La forma del mueble la decide
+                               esta rejilla: sin esto, [UB.CR.3.8] dibuja siluetas de algo que
+                               no es un anaquel. -->
+                          <div class="ub-frente" [style.--ub-cols]="fr.celdas.length">
+                            <div class="ub-nums">@for (c of fr.celdas; track c.rack) { <span class="ub-rh num">{{ dos(c.rack) }}</span> }</div>
+                            <div class="ub-celdas">
+                              @for (c of fr.celdas; track c.rack; let ci = $index) {
+                                <button type="button"
+                                  [class.sel]="selKey() === fr.pasillo + c.rack"
+                                  [class]="capa() === 'trabajo' ? 'ub-cell ub-trab ub-t' + tramoRack(fr.pasillo, c.rack) : 'ub-cell ub-c-' + c.estado"
+                                  [attr.data-cro]="cara.nav + '-' + ci" [attr.tabindex]="esFocoCro(cara.nav, ci) ? 0 : -1"
+                                  [attr.aria-label]="capa() === 'trabajo' ? c.aria + ', ' + diceRack(fr.pasillo, c.rack).aria : c.aria"
+                                  [attr.aria-pressed]="selKey() === fr.pasillo + c.rack"
+                                  (click)="pickRackCro(fr.pasillo, c, cara.nav, ci)">
+                                  <!-- ⛔ [UB.CR.4.6] Con la capa de trabajo, el numero va SIEMPRE:
+                                       es lo que sobrevive en Alto Contraste, donde el degradado no. -->
+                                  @if (capa() === 'trabajo') {
+                                    <span class="ub-cell-n num" [class.sin]="!diceRack(fr.pasillo, c.rack).medido" aria-hidden="true">{{ diceRack(fr.pasillo, c.rack).num }}</span>
+                                  }
+                                  @else if (c.estado === 'bloqueada') { <i class="pi pi-ban" aria-hidden="true"></i> }
+                                  @else if (c.estado === 'contenido') { <i class="pi pi-box" aria-hidden="true"></i> }
+                                  @else if (c.productos) { <span class="ub-cell-n num" aria-hidden="true">{{ c.productos }}</span> }
+                                  @else if (c.estado === 'baja') { <i class="pi pi-minus" aria-hidden="true"></i> }
+                                </button>
                               }
                             </div>
-                          }
-                        </section>
-                      }
+                          </div>
+                        } @else {
+                          <p class="ub-hint">No guarda códigos.</p>
+                        }
+                      </div>
                     </div>
                   }
                 </div>
+                <!-- [UB.PL.26] R4 · Lo que el dibujo no puede resolver solo, dicho a quien lo puede arreglar:
+                     ubicaciones más allá de los racks del mueble (se dibujan, así que ahí el mueble se ve
+                     más largo que en el editor) y caras que se cruzan en el plano. Un renglón por mueble. -->
+                @if (puedeGestionar() && (racksDeMas().length || encimadasDichas().length)) {
+                  <ul class="ub-avisos-plano">
+                    @for (d of encimadasDichas(); track d) { <li class="ub-hint ub-bad">{{ d }}</li> }
+                    @for (d of racksDeMas(); track d) { <li class="ub-hint">{{ d }}</li> }
+                  </ul>
+                }
               }
 
               @if (filas().length) {
@@ -876,7 +893,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                        el codigo ya esta completo. -->
                   <span class="sr-only" role="status" aria-live="polite">{{ avisoCodigo() }}</span>
                   <label class="ub-field" for="ub-tipo">Tipo
-                    <p-select inputId="ub-tipo" [options]="tipos" optionLabel="label" optionValue="key" [ngModel]="tipo()" (onChange)="tipo.set($event.value)" appendTo="body" placeholder="Sin tipo" [showClear]="true" />
+                    <p-select inputId="ub-tipo" name="tipo" [options]="tipos" optionLabel="label" optionValue="key" [ngModel]="tipo()" (onChange)="tipo.set($event.value)" appendTo="body" placeholder="Sin tipo" [showClear]="true" />
                   </label>
                   @if (crearErr(); as e) { <span class="ub-sub ub-bad" role="alert">{{ e }}</span> }
                   @if (creada(); as c) { <span class="ub-sub ub-ok" role="status">{{ c }} quedó dada de alta.</span> }
@@ -963,10 +980,37 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
     .ub-ac-cfg-lugar { color:var(--text-muted); font-size:var(--fs-nano); }
     @media (pointer:coarse) { .ub-ac-cfg-campo input, .ub-ac-cfg-campo select, .ub-ac-cfg-cara select { padding:.6rem .5rem; } }
 
-    /* [UB.PL.11] El croquis dibujado: renglones de muebles con corredores entre medio. */
-    .ub-croquis { display:flex; flex-direction:column; gap:var(--sp-3); padding:.75rem .85rem .25rem; overflow-x:auto; }
-    .ub-cro-fila { display:flex; gap:var(--sp-3); align-items:flex-start; min-width:min-content; }
-    .ub-mueble { display:flex; flex-direction:column; gap:.3rem; padding:.35rem; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); }
+    /* [UB.PL.26] R4 El croquis A ESCALA: una rejilla con dos pistas por cuadro y por eje. La pista
+       vacia mide media celda (--ub-q2), asi que un corredor de un cuadro mide una celda; la que lleva
+       una cara crece a lo que la cara pida. A lo ancho se desplaza dentro de su caja; a lo alto, con
+       la pagina (un desplazamiento vertical dentro de otro atrapa el dedo). */
+    .ub-croquis { --ub-q3:.583rem; display:grid; justify-content:start; align-content:start; padding:.75rem .85rem .25rem; overflow-x:auto; }
+    .ub-mueble { display:flex; flex-direction:column; gap:.3rem; padding:.35rem; margin:.15rem; min-width:0; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); }
+    /* El nombre se acomoda al largo de sus racks, y no al reves: sin esto, «ANAQUEL DE PASILLO A ·
+       NONES» ensancha las pistas y una cara de 3 racks se ve de 5. En una cara de pie el eje en
+       linea es el vertical, asi que la misma regla vale para las dos. */
+    .ub-croquis .ub-ph { contain:inline-size; overflow-wrap:anywhere; }
+    .ub-croquis .ub-via { contain:size; white-space:nowrap; }
+    .ub-croquis .ub-via span { font-size:var(--fs-micro); }
+    /* El frente de la cara es el lado de su regleta: arriba si mira arriba, abajo si mira abajo. */
+    .ub-mira-abajo .ub-frente { flex-direction:column-reverse; }
+    /* Una cara de lado: sus racks corren de arriba abajo, con su numero del lado al que mira y su
+       nombre de pie, que se lee de arriba abajo como el rotulo del corredor. */
+    .ub-de-lado .ub-cara-bloque { display:flex; gap:.3rem; }
+    .ub-de-lado .ub-ph { writing-mode:vertical-rl; }
+    .ub-de-lado .ub-frente { flex-direction:row; }
+    .ub-mira-derecha .ub-frente { flex-direction:row-reverse; }
+    .ub-de-lado .ub-nums { grid-template-columns:minmax(1.75rem, auto); grid-template-rows:repeat(var(--ub-cols), auto); }
+    .ub-de-lado .ub-celdas { grid-template-columns:minmax(1.75rem, auto); grid-template-rows:repeat(var(--ub-cols), auto); }
+    .ub-de-lado .ub-rh { height:2.25rem; display:flex; align-items:center; justify-content:center; }
+    /* El corredor de pie, entre dos caras de lado. */
+    .ub-via.de-lado { flex-direction:column; margin:0 .15rem; }
+    .ub-via.de-lado::before, .ub-via.de-lado::after { border-top:0; border-left:1px dashed var(--border-color); }
+    .ub-via.de-lado span { writing-mode:vertical-rl; }
+    /* La marca de un hueco comprimido: dos trazos, como un plano cortado. */
+    .ub-corte { align-self:center; height:.35rem; border-block:1px solid var(--text-faint); opacity:.6; }
+    .ub-corte.de-lado { align-self:stretch; justify-self:center; height:auto; width:.35rem; border-block:0; border-inline:1px solid var(--text-faint); }
+    .ub-avisos-plano { list-style:none; margin:0; padding:0 .85rem; display:flex; flex-direction:column; gap:.25rem; }
     /* [UB.CR.3.8] La FORMA dice qué mueble es; el relleno de los cuadros dice cómo le va. Son dos
        canales y no compiten: ningún tipo se distingue por color. El anaquel de pasillo es el caso
        base —el mueble largo de esquinas rectas— y los demás se apartan de él. */
@@ -1024,7 +1068,14 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
        pudo medir el estilo cae al 0 del var() y no hay pared, nunca una pared en cero que se
        lea como «es un mueble raso». */
     .ub-croquis.volumen { padding-top:2.25rem; }
-    .ub-croquis.volumen .ub-cara-bloque { position:relative; margin-bottom:calc(var(--ub-alto, 0) * 2.6rem); }
+    .ub-croquis.volumen .ub-cara-bloque { position:relative; }
+    /* [UB.PL.26] R4: la pared no ocupa lugar en la rejilla, para que cambiar de capa no mueva ningun
+       mueble; se dibuja sobre el aire de enfrente. En una cara de pie la pared va a su costado. */
+    .ub-croquis.volumen .ub-de-lado .ub-cara-bloque::after {
+      inset-inline:auto; top:0; left:100%; height:100%; width:calc(var(--ub-alto, 0) * 2.6rem);
+      background:repeating-linear-gradient(to right, var(--hover-bg) 0 .42rem, var(--border-color) .42rem .48rem);
+      border:1px solid var(--border-color); border-left:0; transform:skewY(-34deg); transform-origin:top left;
+    }
     .ub-croquis.volumen .ub-cara-bloque .ub-celdas { position:relative; z-index:1; }
     .ub-croquis.volumen .ub-cara-bloque::after {
       content:''; position:absolute; inset-inline:0; top:100%;
@@ -1069,6 +1120,12 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
     @media (pointer: coarse) {
       .ub-cell { height:2.75rem; }
       .ub-nums, .ub-celdas { grid-template-columns:repeat(var(--ub-cols), minmax(2.75rem, 1fr)); }
+      /* [UB.PL.26] R4: con el dedo la celda mide 44 px por lado, tambien de pie. */
+      .ub-croquis { --ub-q3:.917rem; }
+      .ub-de-lado .ub-celdas { grid-template-columns:minmax(2.75rem, auto); }
+      .ub-de-lado .ub-rh { height:2.75rem; }
+      /* Los botones de la capa tambien se tocan con el dedo. */
+      .ub-capa-sw button { min-height:2.75rem; }
     }
     .ub-cell.sel { outline:3px solid var(--action); outline-offset:2px; }
     .ub-c-activa { background:var(--text-muted); border-color:var(--text-muted); }
@@ -1421,9 +1478,7 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
    */
   private readonly alturasPorCara = computed<Map<string, AlturaDeCara>>(() => {
     const m = new Map<string, AlturaDeCara>();
-    for (const renglon of this.croquisDibujable()) {
-      for (const mu of renglon.muebles) for (const c of mu.caras) m.set(c.id, alturaDeCara(c.frente));
-    }
+    for (const c of this.croquisDibujable().caras) m.set(c.id, alturaDeCara(c.frente));
     return m;
   });
 
@@ -1569,10 +1624,23 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
    * «Acomodar» son los lugares que alguien fijó, no una propuesta — si la bandeja diera por puestas
    * las caras propuestas, nadie podría acomodarlas.
    */
-  private readonly carasDibujo = computed(() => carasConAcomodoPropuesto(this.piezasDeZona(), this.caras()));
+  /** `[UB.PL.26]` R4: los racks que dibuja cada cara (ver `frenteDeLaCara`), por id de cara. */
+  private readonly frentePorCara = computed(() => {
+    const porPasillo = new Map(this.pasillos().map((p) => [p.pasillo, p]));
+    const piezas = new Map(this.piezasDeZona().map((p) => [p.id, p]));
+    const m = new Map<string, Fila | null>();
+    for (const c of this.caras()) {
+      const pieza = piezas.get(c.fixture_id);
+      if (pieza) m.set(c.id, frenteDeLaCara(c, pieza, pieza.pasillo ? porPasillo.get(pieza.pasillo) ?? null : null));
+    }
+    return m;
+  });
+  private readonly carasDibujo = computed(() => {
+    const frentes = this.frentePorCara();
+    return carasDelDibujo(this.piezasDeZona(), this.caras(), (c) => frentes.get(c.id)?.celdas.length ?? 0);
+  });
   /** Si lo que se está viendo es la propuesta y no el acomodo de una persona. La pantalla lo dice. */
   readonly croquisPropuesto = computed(() => this.carasDibujo().propuesto);
-  private readonly plantaDibujo = computed(() => plantaOcupada(this.carasDibujo().caras));
 
   /** El nombre de una cara en palabras de la tienda: «Anaquel de pasillo A · nones». */
   nombreDeId(id: string | null): string {
@@ -1809,50 +1877,80 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly hayCroquis = computed(() => this.carasDibujo().caras.some(caraColocada));
 
   /**
-   * `[UB.PL.11]` El croquis dibujable: renglones de muebles, y cada mueble con las caras que tenga.
-   * El corredor entre dos renglones se rotula con **las letras que lo tocan**, que es lo que lo
-   * vuelve «el pasillo A» — no una propiedad guardada de nadie.
+   * `[UB.PL.26]` R4 — **El croquis a escala.** Cada cara colocada va donde está en el plano: a su
+   * distancia de las demás, de pie si mira a un lado, con el corredor como el aire entre dos caras
+   * que se miran (`planoDelMapa`). *Hasta R3 se dibujaba por vecindad (`plantaOcupada`): quitaba
+   * los cuadros vacíos y alineaba cada renglón a la izquierda, y con el editor del plano eso dibujaba
+   * acostada a una cara de lado y debajo del mueble de la columna 1 a uno de la columna 30.*
+   *
+   * ⭐ Una cara abarca **los racks que dibuja**, no sólo los que dice su mueble: si hay ubicaciones
+   * más allá (en Padre Hidalgo, el pasillo C dice 18 y llega al 22), esconderlas sería mentir por
+   * omisión. `racksDeMas` lo dice debajo del croquis.
    */
-  readonly croquisDibujable = computed<RenglonDibujable[]>(() => {
-    const porPasillo = new Map(this.pasillos().map((p) => [p.pasillo, p]));
-    const piezas = this.piezasDeZona();
-    const frenteDe = (c: FixtureFace | null): CaraDibujable | null => {
-      if (!c) return null;
-      const pieza = piezas.find((p) => p.id === c.fixture_id);
-      if (!pieza) return null;
-      const bloque = pieza.pasillo ? porPasillo.get(pieza.pasillo) ?? null : null;
-      // [UB.PL.12] Qué racks dibuja esta cara ya no se deduce de su nombre: lo dice `racks_modo`,
-      // que es lo que alguien eligió en la pantalla. `ninguno` es un mueble que no guarda códigos.
-      const frente = !bloque || c.racks_modo === 'ninguno' ? null : c.racks_modo === 'pares' ? bloque.pares : bloque.nones;
-      return { id: c.id, nombre: nombreDeCara(pieza, c), frente, pasillo: pieza.pasillo, tipo: pieza.tipo, nav: -1 };
-    };
-    // [UB.CR.3.7] El dibujo sale de la planta de dibujo: la acomodada, o la propuesta si nadie acomodó.
-    const planta = this.plantaDibujo();
-    const renglones = planta.map((renglon, i) => {
-      const muebles = renglon
-        .map((celda) => {
-          const caras = MIRAS.map((m) => frenteDe(celda.caras[m] ?? null)).filter((x): x is CaraDibujable => !!x);
+  readonly croquisDibujable = computed<CroquisDibujable>(() => {
+    const frentes = this.frentePorCara();
+    const piezas = new Map(this.piezasDeZona().map((p) => [p.id, p]));
+    const base = new Map<string, Omit<CaraDibujable, 'lugar'>>();
+    const enElMapa: CaraEnElMapa[] = [];
+    for (const c of this.carasDibujo().caras) {
+      const pieza = piezas.get(c.fixture_id);
+      if (!pieza || !caraColocada(c)) continue;
+      const frente = frentes.get(c.id) ?? null;
+      const nombre = nombreDeCara(pieza, c);
+      const mira = c.mira as CaraEnElMapa['mira'];
+      const lado = mira === 'izquierda' || mira === 'derecha';
+      base.set(c.id, { id: c.id, nombre, frente, pasillo: pieza.pasillo, tipo: pieza.tipo, nav: -1, aria: lado ? nombre + ', de lado' : nombre, fixture: pieza.id });
+      enElMapa.push({
+        id: c.id,
+        fila: c.fila as number,
+        columna: c.columna as number,
+        mira,
+        largo: Math.max(largoDeCara(c, Number(pieza.racks) || 0), frente?.celdas.length ?? 0),
+        pasillo: pieza.pasillo,
+      });
+    }
+    const plano = planoDelMapa(enElMapa);
+    const caras: CaraDibujable[] = plano.caras.map((l) => ({ ...(base.get(l.id) as Omit<CaraDibujable, 'lugar'>), lugar: l }));
+    // [UB.PL.23] Se numera para las flechas en el orden que QUEDA dibujado (el de lectura).
+    numerarFrentes([{ muebles: caras.map((c) => ({ caras: [c] })) }], conRacks);
+    return { filas: plano.filas, columnas: plano.columnas, caras, corredores: plano.corredores, cortes: plano.cortes, encimadas: plano.encimadas };
+  });
 
-          // [UB.CR.3.8] El tipo del mueble es el de sus caras; con dos de tipos distintos (dos
-          // piezas espalda con espalda) manda la primera, que es la que da la silueta del renglón.
-          return { columna: celda.columna, caras, tipo: caras[0]?.tipo ?? 'anaquel', aria: caras.map((c) => c.nombre).join(' y ') || 'lugar libre' };
-        })
-        .filter((m) => m.caras.length);
-      // El corredor de ARRIBA de este renglón: las caras que lo miran desde los dos lados.
-      const deAbajo = renglon.map((c) => frenteDe(c.caras.arriba ?? null)).filter((x): x is CaraDibujable => !!x);
-      const deArriba = i > 0 ? planta[i - 1].map((c) => frenteDe(c.caras.abajo ?? null)).filter((x): x is CaraDibujable => !!x) : [];
-      const letras = [...new Set([...deArriba, ...deAbajo].map((c) => c.pasillo).filter((p): p is string => !!p))].sort();
-      return {
-        fila: renglon[0]?.fila ?? i + 1,
-        muebles,
-        corredor: letras.length ? `pasillo ${letras.join(' · ')}` : '',
-      };
-    }).filter((r) => r.muebles.length);
-    // [UB.PL.23] Recién acá se numera para las flechas: el orden tiene que ser el que QUEDA dibujado
-    // —después de descartar los muebles sin cara y los renglones vacíos—, porque es el que la persona
-    // ve. Numerar antes dejaría huecos que las flechas recorrerían sin que se mueva nada en pantalla.
-    numerarFrentes(renglones, conRacks);
-    return renglones;
+  /**
+   * `[UB.PL.26]` R4 — Los muebles **dibujados** con ubicaciones más allá de los racks que dice su
+   * mueble. El croquis las dibuja (no se esconden), así que ahí el mueble se ve más largo que en el
+   * editor; esto dice cuál, con su unidad, y qué se puede hacer. Sólo lo ve quien lo puede corregir.
+   *
+   * ⛔ Una cabecera lleva hasta 4 racks (`FIXTURE_KINDS`): mandar a «corregir sus racks» a una que
+   * llega al 9 es mandar a un error del servidor. Ahí se dice el tope y dónde se revisan.
+   */
+  readonly racksDeMas = computed<string[]>(() => {
+    const porPasillo = new Map(this.pasillos().map((p) => [p.pasillo, p]));
+    const dibujadas = new Set(this.croquisDibujable().caras.map((c) => c.fixture));
+    const dichos: string[] = [];
+    for (const p of this.piezasDeZona()) {
+      const bloque = p.pasillo ? porPasillo.get(p.pasillo) : undefined;
+      if (!bloque || !dibujadas.has(p.id)) continue;
+      const conUbicaciones = [...bloque.nones.celdas, ...bloque.pares.celdas].filter((c) => c.niveles.length).map((c) => c.rack);
+      const hasta = conUbicaciones.length ? Math.max(...conUbicaciones) : 0;
+      const dice = Number(p.racks) || 0;
+      if (hasta <= dice) continue;
+      const forma = FIXTURE_KINDS[p.tipo];
+      const tope = forma?.racksMax ?? hasta;
+      const hecho = `${nombrePieza(p)}: hay ubicaciones hasta el rack ${hasta} y el mueble tiene ${dice} ${dice === 1 ? 'rack' : 'racks'}`;
+      dichos.push(
+        hasta <= tope
+          ? `${hecho}. Corrígelo en «Acomodar el croquis».`
+          : `${hecho}; ${(forma?.label ?? 'este mueble').toLowerCase()} lleva hasta ${tope}. Revisa esas ubicaciones en los pasillos de abajo.`,
+      );
+    }
+    return dichos;
+  });
+
+  /** `[UB.PL.26]` R4 — Las caras que se cruzan en el plano, en palabras. Sólo para quien acomoda. */
+  readonly encimadasDichas = computed<string[]>(() => {
+    const nombre = new Map(this.croquisDibujable().caras.map((c) => [c.id, c.nombre]));
+    return this.croquisDibujable().encimadas.map(([a, b]) => `${nombre.get(a)} y ${nombre.get(b)} se cruzan en el plano: acomoda una de las dos.`);
   });
 
   /**
@@ -1860,7 +1958,9 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
    * mueven las flechas. ⛔ No es `filas()`: ésa ordena por letra de pasillo (el orden de la rejilla de
    * abajo), y con el croquis acomodado las dos cosas no coinciden.
    */
-  readonly frentesCroquis = computed<Fila[]>(() => frentesEnOrden(this.croquisDibujable(), conRacks));
+  readonly frentesCroquis = computed<Fila[]>(() =>
+    frentesEnOrden([{ muebles: this.croquisDibujable().caras.map((c) => ({ caras: [c] })) }], conRacks),
+  );
 
   /**
    * ⛔ `[UB.CR.3.13]` **La entrada en frío pedía las ubicaciones DOS veces.** `reload()` salía sin
@@ -2143,7 +2243,11 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
    * Inicio y Fin, a los extremos del frente. Enter y Espacio los da el botón.
    */
   onCroquisKey(ev: KeyboardEvent): void {
-    const destino = moverFoco(ev.key, this.focoCro(), this.frentesCroquis().map((f) => f.celdas.length));
+    // [UB.PL.26] R4: en una cara de lado los racks corren de arriba abajo, así que arriba y abajo
+    // recorren sus racks y los lados cambian de cara.
+    const actual = this.croquisDibujable().caras.find((c) => c.nav === this.focoCro().fi);
+    const tecla = teclaEnLaCara(ev.key, !!actual?.lugar.deLado);
+    const destino = moverFoco(tecla, this.focoCro(), this.frentesCroquis().map((f) => f.celdas.length));
     if (!destino) return;
     const { fi, ci } = destino;
     ev.preventDefault();
@@ -2316,6 +2420,34 @@ export function elAlmacenQueSiTieneTrabajo<T extends AlmacenDelAlcance>(todos: r
  *
  * `fi` es la posición del frente en la lista plana: es con lo que se mueven las flechas.
  */
+/**
+ * `[UB.PL.26]` R4 — **Los racks que dibuja una cara del croquis**: los de su frente en el mapa (los
+ * mismos que la rejilla de pasillos dibuja para esa letra), recortados a su tramo si el pasillo está
+ * partido, más los racks de su mueble que todavía no tienen ubicaciones, como «sin dar de alta».
+ *
+ * ⛔ Hasta R3 una cara de `todos` (una cabecera) dibujaba sólo los nones de su pasillo, cada tramo
+ * de un pasillo partido dibujaba el frente entero, y un mueble sobre un pasillo sin ubicaciones decía
+ * «No guarda códigos», que es falso: los guarda, nadie los ha dado de alta.
+ */
+export function frenteDeLaCara(cara: FixtureFace, pieza: WarehouseFixture, bloque: PasilloMapa | null): Fila | null {
+  if (cara.racks_modo === 'ninguno' || !pieza.pasillo) return null;
+  const pasillo = pieza.pasillo;
+  const delPasillo = !bloque
+    ? []
+    : cara.racks_modo === 'nones'
+      ? bloque.nones.celdas
+      : cara.racks_modo === 'pares'
+        ? bloque.pares.celdas
+        : [...bloque.nones.celdas, ...bloque.pares.celdas];
+  const enTramo = (r: number) => (cara.rack_desde == null || r >= cara.rack_desde) && (cara.rack_hasta == null || r <= cara.rack_hasta);
+  const celdas = new Map(delPasillo.filter((c) => enTramo(c.rack)).map((c) => [c.rack, c] as const));
+  for (const rack of racksDeLaCara(cara, Number(pieza.racks) || 0)) {
+    if (!celdas.has(rack)) celdas.set(rack, { rack, estado: 'vacio', niveles: [], productos: 0, aria: ariaDeRack(pasillo, rack, 'vacio', 0, 0) });
+  }
+  if (!celdas.size) return null;
+  return { pasillo, cara: cara.racks_modo === 'pares' ? 'pares' : 'nones', fi: -1, celdas: [...celdas.values()].sort((x, y) => x.rack - y.rack) };
+}
+
 export function armarPasillos(conFormato: WarehouseLocationRow[], zona: LocationZone): PasilloMapa[] {
   const deZona = conFormato.filter((u) => u.zona === zona);
   const nombres = [...new Set(deZona.map((u) => u.pasillo as string))].sort((a, b) => aisleOrder(a) - aisleOrder(b));
