@@ -99,31 +99,67 @@ Piedad Abastos** en `megadulcessuite.com` con un navegador dirigido paso a paso:
   del foco contra las **coordenadas** de cada botón en la pantalla, no contra el orden del DOM, que es
   justo lo que podría estar mal sin que se note—; `Enter` abre el rack y hace **lo mismo que el clic** en
   las dos caras probadas; y `PageDown`, que no debe mover, no mueve.
-- **El croquis dibuja 8 racks: sólo el pasillo A. La lista de abajo tiene 36, de los pasillos A a F.**
+- **El croquis dibuja muchos menos racks que la lista.** Medido en los **9 almacenes del selector y las
+  dos zonas**: quedan fuera **126 de 272 racks, el 46 %**.
 
-| | El croquis | La lista «Pasillo A…K» |
-|---|---|---|
-| Racks dibujados | **8** | **36** |
-| Pasillos | A | A, B, C, D, E, F |
-| Racks que el otro no tiene | ninguno | **28** |
+| Almacén | Zona | Croquis | Lista | Sin dibujar |
+|---|---|---:|---:|---:|
+| La Piedad Abastos | Tienda | 12 | 80 | **68** (85 %) |
+| La Piedad Abastos | Bodega | 8 | 36 | **28** (78 %) |
+| Padre Hidalgo | Tienda | 66 | 90 | **24** (27 %) |
+| Padre Hidalgo | Bodega | 0 | 2 | **2** (100 %) |
+| Yurécuaro | Tienda | 46 | 50 | **4** (8 %) |
+| CEDIS y los otros 4 | ambas | — | — | 0 (no tienen ubicaciones) |
+| **Total** | | | **272** | **126 (46 %)** |
 
-Eso da vuelta la premisa de la decisión, y conviene decirlo con todas las letras: **la lista no duplica al
-croquis, lo contiene.** La propia pantalla ya lo declaraba arriba —«las 14 caras del almacén, ninguna en su
-lugar»—, y borrar la lista hoy, en La Piedad Abastos, habría escondido **28 de 36 racks**.
+**La causa, leída de la respuesta de la API y no deducida:** el croquis dibuja **piezas** (muebles), y esas
+piezas no existen. La Piedad Abastos devuelve **una sola** —el anaquel del pasillo A— mientras sus
+ubicaciones viven en los pasillos A a G. **El croquis dibuja todo lo que tiene.** Y conviene decirlo con
+todas las letras: **la lista no duplica al croquis, lo contiene.**
+
+⭐ **Padre Hidalgo, el único acomodado a mano, también tiene el hueco** (24 de 90), y por una segunda
+causa: muebles que **existen pero se quedaron cortos** —el pasillo C dice 18 racks y las ubicaciones
+llegan al 22; tres cabeceras dicen 2 y llegan a 9, 4 y 6—. O sea que no se arregla acomodando.
 
 ⚠️ **Lo que esa medición no dice, y no se pinta como cierto:**
 
 1. Se recorrió como `superoot` (**SUPERADMIN**), no con el rol de un almacenista.
-2. Entre dos mediciones separadas por minutos, **sin tocar la pantalla**, el croquis pasó de **12 racks a
-   8**. Puede ser gente dando de alta y de baja mientras se medía, o que la propuesta de acomodo no sea
-   estable. Queda **declarado, no explicado**.
+2. ✅ **Resuelto el mismo día:** el «croquis pasó de 12 racks a 8 sin tocar nada» que quedó declarado y sin
+   explicar **no era inestabilidad**: eran **dos zonas distintas** del mismo almacén —Tienda dibuja 12 y
+   Bodega 8—, y al recargar, la pantalla elige sola la zona que tiene ubicaciones. ⭐ **Una cifra de esta
+   pantalla sin decir su zona no significa nada**, y la primera versión de este renglón la publicó sin
+   decirla.
 3. La cifra que este ítem traía —«160 dibujados, 98 distintos ⇒ 62 dos veces»— **no se reemplaza**: puede
    estar contando otro almacén u otro universo (celdas contra racks). Las dos se arbitran contando los dos
    universos **en el mismo almacén y en el mismo instante**, y eso es lo primero del paso 2.
 
-**Lo que falta para poder borrarla**, y es trabajo medible, no una opinión: que el croquis dibuje también
-las ubicaciones que no cuelgan de una pieza, o que no quede ninguna. Hasta entonces la lista se queda, y el
-ítem `[UB.PL.23]` lo dice con su métrica de cierre.
+⛔⛔ **Y una afirmación mía que resultó FALSA, retirada antes de que nadie construyera sobre ella.** Al
+medir dije que *«la pantalla tampoco dice que no está dibujando 68 de sus 80 racks»* y que *«el botón para
+arreglarlo sólo aparece cuando la zona no tiene ninguna pieza, así que no hay forma de apretarlo»*. **Las
+dos cosas son falsas desde `[UB.PL.13]`** (`b56ffe1e4`), que ya está en prod. La pantalla **sí** lo declara
+y **sí** ofrece la acción, medido el 2026-12-17 en La Piedad Abastos:
+
+| Zona | Lo que dice la pantalla | Acción que ofrece |
+|---|---|---|
+| Bodega | «**65** ubicaciones de A, B, C, D, E y F no están en ninguna pieza: el croquis no las dibuja.» | **Recoger las que faltan** |
+| Tienda | «**252** ubicaciones de A, B, C, D, E, F y G no están en ninguna pieza: el croquis no las dibuja.» | **Recoger las que faltan** |
+
+⭐ **Por qué lo afirmé mal, que es lo que hay que no repetir:** medí con la ventana a **768 px de alto** y
+el aviso vive **debajo del croquis**. El recorte del instrumento decidió la respuesta — y «no lo dice» se
+publicó como un hecho cuando lo único cierto era «no lo vi». Un croquis que no entra en la ventana no es
+una pantalla que calla. *(Y la cuenta de la pantalla está en **ubicaciones**, la de arriba en **racks**:
+dos unidades del mismo hueco, ninguna equivocada.)*
+
+**Entonces el paso 2 ya no tiene trabajo de código, y queda una sola cosa, que no es de quien construye:**
+apretar **«Recoger las que faltan»** —o `derivar()`, `[UB.PL.2]`, que es lo mismo por la API— en los
+almacenes donde falta. Crea una pieza por zona y pasillo leyendo las ubicaciones que ya existen, **no crea
+ni borra ninguna ubicación**, no toca asignaciones, es idempotente y además pone al día el mueble que se
+quedó corto (`[UB.PL.13]`). Escribe en almacenes vivos y cuelga el `fixture_id` que el inventario lee:
+**cuándo, en cuáles y con qué ensayo lo decide Edgar.**
+
+**Lo que falta para poder borrar la lista**, que es otra cosa y sigue abierta: que no quede ninguna
+ubicación sin pieza —o sea, que alguien apriete ese botón donde haga falta— o que el croquis las dibuje
+igual. Hasta entonces la lista se queda, y el ítem `[UB.PL.23]` lo dice con su métrica de cierre.
 
 ### UB-22 — lo que queda de la superficie de pasillos
 
