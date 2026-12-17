@@ -1956,7 +1956,8 @@ jobs:
   e2e-inventario:
     name: Pantallas del inventario (e2e, bloquea si las toca)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # [ICR.R6a] 80: con una prueba a la vez (playwright.config.ts) las e2e tardan cerca del doble que con dos.
+    timeout-minutes: 80
     concurrency:
       group: e2e-inventario-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
       cancel-in-progress: false
@@ -2046,7 +2047,8 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/e2e-inventario.json
         run: |
           # Igual que la batería: el código de playwright no decide, decide la compuerta que lee el JSON.
-          npx playwright test -c e2e/inventario-fisico/playwright.config.ts --reporter=json,list --workers=2 --trace off \
+          # [ICR.R6a] Cuántas a la vez lo decide playwright.config.ts (en el CI, una), no esta línea.
+          npx playwright test -c e2e/inventario-fisico/playwright.config.ts --reporter=json,list --trace off \
             --output "$RUNNER_TEMP/pw" 2>&1 | tail -200 || true
 
       - name: La compuerta de las pantallas
