@@ -1190,8 +1190,18 @@ y su baja medidas.
       confirma antes de cancelar.
     - **Control:** 244 `R` + 82 `N` + 2 `A` = 328, lo mismo que la medición del §3j.
   - ⚠️ **El C1 de arriba se corrige con el C0:** cancelar desde la Suite sirve sólo para las 81 sin vale, y el
-    interruptor `cancela_oc` está encendido sólo en la 08, con tope de 1 al día (`[PQ.110]`). Las 242 parciales no
+    interruptor `cancela_oc` estaba encendido sólo en la 08, con tope de 1 al día (`[PQ.110]`). Las 242 parciales no
     tienen acto en Kepler: se declaran y se quedan como están.
+  - ✅ **C1 arrancado (2026-12-17, firmado por Edgar):**
+    - `cancela_oc` encendido en las 9 sucursales con tope de 20 al día, con la migración `20261217134900`
+      (aplicada y leída en prod: 9 de 9 encendidas con 20). Canario previo: en la 08, 8 de 8 cancelaciones sin
+      rechazo. El `down` la deja como estaba: la 08 encendida con 1 y las demás apagadas.
+    - **Francisco pregunta a los proveedores por las 60** sin ninguna entrada posterior, y Compras confirma las 14 que
+      ya entraron por otra OC antes de cancelarlas. Esas 14 van primero.
+    - ⚠️ La llave `COMPRAS_OC_CANCELAR` la tienen también los encargados de tienda (contado por `role_name`, sin
+      ajustes por persona): con el interruptor encendido en sus sucursales ya pueden cancelar. Hasta hoy sólo se podía
+      en la 08.
+    - Al terminar la limpieza, el tope vuelve a bajar con otra migración (decisión de Edgar).
   - **Cierre (corregido):**
     - ninguna de las 81 sin vale sigue viva sin una respuesta del proveedor;
     - los 3 vales sin orden de entrada, resueltos;
@@ -1480,6 +1490,7 @@ esa orden y queda para captura a mano con el motivo; sin vale capturado en Keple
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-17 | **`[PQ.112.16]` C1 arrancado.** Edgar firma encender «Cancelar en Kepler» en las 9 sucursales con tope de 20 al día (migración `20261217134900`, aplicada y leída en prod) y que Francisco pregunte a los proveedores por las 60 OC sin entrada posterior. Las 14 que ya entraron por otra OC van primero, después de que Compras las confirme. | Edgar · Claude |
 | 2026-12-17 | ⭐ **Edgar firma DR33: lo que cuadra se valida solo y lo que quede lo confirma Compras** (§6). Antes, la auditoría de un proveedor en CEDIS de la requisición a la aplicación (§3j): 26 de 29 órdenes de entrada entran por una OC capturada a mano el mismo día, las OC viejas de la Suite en `CJA` siguen vivas con saldo negativo en las 9 sucursales, una requisición dice «recibida» con 1 de 41 renglones recibidos y un vale de diciembre saca de una OC de junio. Maqueta de las cuatro pantallas del vale, auditada en nivel C. Nace `[PQ.112.16]` y Edgar firma también DR34 (un vale por factura); R3 gana la métrica previa, dos mediciones más y el renglón por renglón antes del código; R4, el freno de la OC vieja | Edgar · Claude |
 | 2026-12-15 | ⭐ **Edgar pide la recepción por escaneo en CEDIS** (§9b): todo producto se valida con su código de barras, con la caducidad de cada caja, y la Suite escribe la orden de entrada en Kepler. Maqueta de 12 pantallas y la etiqueta, auditada a 390 px. Medido en prod (90 días de CEDIS): la caja casi nunca trae un código que Kepler conozca (8 de 1,715 productos), la orden de entrada va en unidad base con la caja al lado (4,518 de 4,518), la regla de 10 deja 1 de cada 5 cajas por escanear. Firma DR11, DR17, DR18 y DR21–DR23; quedan DR12–DR16, DR19 y DR20 con su recomendación. Nacen `[PQ.112.12]`–`[PQ.112.15]`; E1 (la caja tiene número) arranca ya | Edgar · Claude |
 | 2026-12-14 | **R1.a construida** (arriba, en la ficha). La vista publica `en_camino` y `cerrada` cuenta sólo la orden de entrada viva. Con las dos reglas sobre la misma foto, «en camino» pasa de 234 a 269 y OC abiertas de 258 a 269, sin ninguna diferencia sin explicar. No es el 286 de la ficha porque el ODS es vivo y la foto del 13-dic ya no se repite. La prueba nueva da 19 de 19 y 7 fallas con la regla vieja. Falta el PR, la migración en prod y el simulacro | Francisco · Claude |
