@@ -75,6 +75,8 @@ export class CobrosClientesSinClicAvisoService implements OnModuleInit, OnModule
           durationMs: Date.now() - t0,
           note: nota,
           ceroEsOk: 'ningún depósito listo sin intentar, o el registro sin clic está apagado: la nota dice cuál',
+          // Sólo corre en el worker (onModuleInit): sin esto el latido decía «api» por defecto.
+          host: 'worker',
         });
       } catch (e: unknown) {
         this.logger.error(`cobros de clientes sin clic (tenant ${tenantId}): la pasada falló: ${(e as Error)?.message}`);
