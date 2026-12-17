@@ -140,7 +140,11 @@ import { BANCOS_STYLES } from './bancos.styles';
                     </td>
                   } @else {
                     <td data-label="Importe con impuestos" class="comm-num">{{ x.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}</td>
-                    <td data-label="Por qué va a mano">{{ motivo(x) }}</td>
+                    <td data-label="Por qué va a mano">
+                      @if (x.testigo === 'coincide') {
+                        <span class="cc-estado" data-tono="ok"><i class="pi pi-check-circle" aria-hidden="true"></i> {{ testigo(x).texto }}</span>
+                      } @else { {{ motivo(x) }} }
+                    </td>
                     <td data-label="Cliente que se leyó">{{ cuentas(x) }}</td>
                   }
                 </tr>
@@ -172,6 +176,11 @@ import { BANCOS_STYLES } from './bancos.styles';
           } @else {
             <dt>Por qué va a mano</dt><dd>{{ motivo(x) }}</dd>
             <dt>Cliente que se leyó</dt><dd>{{ cuentas(x) || '—' }}</dd>
+            @if (x.cobro_kepler; as k) {
+              <dt>En Kepler</dt>
+              <dd class="mono">{{ testigo(x).texto }} · {{ suc(k.sucursal) }} · cliente {{ k.cliente }} · {{ k.total | currency:'MXN':'symbol-narrow':'1.2-2' }} con impuestos ·
+                pagado {{ dl(k.fecha_pago) }} · facturas {{ k.facturas.join(', ') || '—' }}</dd>
+            }
           }
         </dl>
         @if (x.registrable && puedeRegistrar()) {
