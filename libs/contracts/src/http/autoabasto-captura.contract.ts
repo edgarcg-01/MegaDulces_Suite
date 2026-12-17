@@ -247,15 +247,17 @@ export function enPresentacion(base: number | null | undefined, factor: number |
  *  · `sin_factor_suite`   — la Suite no tiene el factor de caja del producto en el almacén que pide;
  *  · `sin_piezas_enteras` — la cantidad, pasada a cajas, no reproduce unidades base enteras;
  *  · `sin_ficha_origen`   — la ficha de Kepler de la sucursal que surte no tiene su unidad base;
- *  · `factor_distinto`    — el factor de la Suite no es el de la ficha de la sucursal que surte.
+ *  · `factor_distinto`    — el factor de la Suite no es el de la ficha de la sucursal que surte;
+ *  · `sin_unidad_en_ficha` — `[PQ.197]` la sucursal que surte no maneja la unidad en que se pidió.
  */
-export type RechazoKepler = 'sin_factor_suite' | 'sin_piezas_enteras' | 'sin_ficha_origen' | 'factor_distinto';
+export type RechazoKepler = 'sin_factor_suite' | 'sin_piezas_enteras' | 'sin_ficha_origen' | 'factor_distinto' | 'sin_unidad_en_ficha';
 
 export const RECHAZO_KEPLER_MSG: Record<RechazoKepler, string> = {
   sin_factor_suite: 'Kepler lo rechazaría: la Suite no tiene el factor de caja de este producto en tu sucursal',
   sin_piezas_enteras: 'Kepler lo rechazaría: la cantidad no da unidades enteras',
   sin_ficha_origen: 'Kepler lo rechazaría: la ficha de la sucursal que surte no tiene su unidad base',
   factor_distinto: 'Kepler lo rechazaría: la caja de la Suite no es la de la ficha de la sucursal que surte',
+  sin_unidad_en_ficha: 'Kepler lo rechazaría: la sucursal que surte no maneja este producto en la unidad en que lo pediste',
 };
 
 // ── [AB.PM.3] Lo que viaja ───────────────────────────────────────────────────────────────────

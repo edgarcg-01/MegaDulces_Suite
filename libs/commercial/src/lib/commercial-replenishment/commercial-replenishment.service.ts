@@ -7,6 +7,7 @@ import {
   KEPLER_REQUISITION_SINK_PORT, type KeplerRequisitionSinkPort, type KeplerLineaResuelta,
   type AutoabastoEnvioKepler, conImpuestos, tasaImpuestos, warehouseName,
   type RequisicionDocYaEnKeplerDto, type RequisicionLigadaOcDto,
+  unidadLevantadaDe, type UnidadLevantada,
 } from '@megadulces/contracts';
 
 /**
@@ -34,6 +35,7 @@ import { limpiarComprasSinDocumento, INICIO_ENVIO_AUTOMATICO } from './compra-si
 import { docsDeFila, docsYaEnKepler, docsYaEnKeplerSql, ligarAOcDeKepler, motivoYaEnKepler } from './ya-en-kepler';
 import { bajoReorden, frenadoPorReorden, segunReorden } from './faltante';
 import { FICHA_KEPLER_SQL } from './ficha-kepler';
+import { juntarPorUnidad, levantadaParaGuardar, levantadosNoValidos, mensajeLevantados, type LevantadoNoValido } from './traspaso-levantado';
 import { proveedorPedibleSql } from './proveedor-no-pedible';
 import { leerRequisicionEnReplica, type RequisicionEnReplica } from './kepler-requisicion-replica';
 import { leerCancelacionKeplerDeRequisicion } from './oc-cancelacion.service';
@@ -417,6 +419,15 @@ interface RequisitionLineDto {
   suggested_qty?: number;
   final_qty: number;
   unit_cost?: number;
+  /**
+   * `[PQ.197]` DT31 — **en qué se levantó el renglón de un traspaso**: cuánto se tecleó, el rótulo de Kepler
+   * (CJA, PAQ, KG) y cuántas unidades base trae una. Obligatorias en un traspaso, porque en esa unidad se
+   * escribe en Kepler. `final_qty` sigue en CAJAS y sigue mandando para el costo y el motor. En una compra
+   * se ignoran: su forma en Kepler no cambia.
+   */
+  order_qty?: number | null;
+  order_uom?: string | null;
+  order_uom_factor?: number | null;
 }
 export interface CreateRequisitionDto {
   warehouse_id: string;
@@ -770,6 +781,10 @@ interface LineaPushKepler {
   unit_cost: string | number | null;
   line_cost: string | number | null;
   box_factor: string | number | null;
+  /** `[PQ.197]` En qué se levantó (sólo traspaso). Ausentes si la migración no está; NULL en lo anterior. */
+  order_qty?: string | number | null;
+  order_uom?: string | null;
+  order_uom_factor?: string | number | null;
 }
 
 @Injectable()
@@ -4893,6 +4908,10 @@ export class CommercialReplenishmentService {
     const hdrBranch = dto.source_type === 'branch';
     const hdrSrcWh = hdrBranch && dto.source_warehouse_id && UUID_RX.test(dto.source_warehouse_id) ? dto.source_warehouse_id : null;
     if (hdrBranch && !hdrSrcWh) throw new BadRequestException('El traspaso requiere almacén origen');
+    // `[PQ.197]` Un traspaso dice en qué se levantó, o no se crea. Se revisa aquí, por donde pasan los tres
+    // caminos (la mesa, Autoabasto y la creación suelta), y no al empujar: para entonces ya está aprobado.
+    const levantadas = srcTypes.has('branch')
+      ? await this.revisarLevantadas(trx, tenantId, dto.warehouse_id, lines) : lines.map(() => null);
 
     {
       const year = new Date().getFullYear();
@@ -4924,13 +4943,17 @@ export class CommercialReplenishmentService {
       // que seguir creando requisiciones. Lo que falta mientras tanto es el dato nuevo, no el
       // servicio — y se dice en el log, no se traga.
       const destListo = await this.destinoColLista(trx);
-      await trx('commercial.purchase_requisition_lines').insert(lines.map((l) => ({
+      const unidadLista = levantadas.some((u) => u) && await this.unidadLevantadaColLista(trx);
+      await trx('commercial.purchase_requisition_lines').insert(lines.map((l, i) => ({
         tenant_id: tenantId, requisition_id: req.id, product_id: l.product_id,
         supplier_id: l.supplier_id && UUID_RX.test(l.supplier_id) ? l.supplier_id : null,
         source_type: l.source_type === 'branch' ? 'branch' : 'supplier',
         source_warehouse_id: l.source_type === 'branch' && l.source_warehouse_id && UUID_RX.test(l.source_warehouse_id) ? l.source_warehouse_id : null,
         ...(destListo
           ? { destination_warehouse_id: l.destination_warehouse_id && UUID_RX.test(l.destination_warehouse_id) ? l.destination_warehouse_id : null }
+          : {}),
+        ...(unidadLista
+          ? { order_qty: levantadas[i]?.cantidad ?? null, order_uom: levantadas[i]?.unidad ?? null, order_uom_factor: levantadas[i]?.factor ?? null }
           : {}),
         on_hand: Number(l.on_hand || 0), in_transit: Number(l.in_transit || 0),
         min_stock: Number(l.min_stock || 0), reorder_point: Number(l.reorder_point || 0), max_stock: Number(l.max_stock || 0),
@@ -4966,19 +4989,48 @@ export class CommercialReplenishmentService {
    */
   private async uxcDeProductos(pares: Array<{ warehouse_id: string; product_id: string }>): Promise<Map<string, number>> {
     const ok = pares.filter((x) => UUID_RX.test(x.product_id) && UUID_RX.test(x.warehouse_id));
-    const m = new Map<string, number>();
-    if (!ok.length) return m;
+    if (!ok.length) return new Map<string, number>();
     const tenantId = this.tenantCtx.requireTenantId();
-    const filas = await this.tk.run(async (trx) => {
-      const src = (await trx.raw("SELECT to_regclass('analytics.mv_warehouse_box_factor') AS a")).rows?.[0]?.a
-        ? 'analytics.mv_warehouse_box_factor' : 'analytics.v_warehouse_box_factor';
-      return trx(src).where({ tenant_id: tenantId })
-        .whereIn('product_id', [...new Set(ok.map((x) => x.product_id))])
-        .whereIn('warehouse_id', [...new Set(ok.map((x) => x.warehouse_id))])
-        .select('warehouse_id', 'product_id', 'box_factor');
-    }) as Array<{ warehouse_id: string; product_id: string; box_factor: string | number | null }>;
-    for (const f of filas) m.set(`${f.warehouse_id}|${f.product_id}`, Number(f.box_factor) || 0);
-    return m;
+    return this.tk.run((trx) => this.factoresDeCaja(trx, tenantId, ok));
+  }
+
+  /** El mismo factor, con la transacción de quien llama (`insertRequisition` ya tiene una abierta). */
+  private async factoresDeCaja(
+    trx: Knex.Transaction, tenantId: string, pares: Array<{ warehouse_id: string; product_id: string }>,
+  ): Promise<Map<string, number>> {
+    const src = (await trx.raw("SELECT to_regclass('analytics.mv_warehouse_box_factor') AS a")).rows?.[0]?.a
+      ? 'analytics.mv_warehouse_box_factor' : 'analytics.v_warehouse_box_factor';
+    const filas = await trx(src).where({ tenant_id: tenantId })
+      .whereIn('product_id', [...new Set(pares.map((x) => x.product_id))])
+      .whereIn('warehouse_id', [...new Set(pares.map((x) => x.warehouse_id))])
+      .select('warehouse_id', 'product_id', 'box_factor') as Array<{ warehouse_id: string; product_id: string; box_factor: string | number | null }>;
+    return new Map(filas.map((f) => [`${f.warehouse_id}|${f.product_id}`, Number(f.box_factor) || 0]));
+  }
+
+  /**
+   * `[PQ.197]` Qué se guarda como «unidad en que se levantó» en cada renglón de un traspaso. Si uno no la
+   * trae o no vale (fracción de una unidad que no se parte, o una cantidad que no es la de sus cajas), se
+   * dice con su clave y no se crea nada: escrito en Kepler así, saldría otra cantidad.
+   */
+  private async revisarLevantadas(
+    trx: Knex.Transaction, tenantId: string, warehouseId: string, lines: RequisitionLineDto[],
+  ): Promise<UnidadLevantada[]> {
+    const almDe = (l: RequisitionLineDto): string =>
+      (l.destination_warehouse_id && UUID_RX.test(l.destination_warehouse_id) ? l.destination_warehouse_id : warehouseId);
+    const caja = await this.factoresDeCaja(trx, tenantId, lines.map((l) => ({ warehouse_id: almDe(l), product_id: l.product_id })));
+    const valen: UnidadLevantada[] = [];
+    const no: LevantadoNoValido[] = [];
+    for (const l of lines) {
+      const r = levantadaParaGuardar(l, caja.get(`${almDe(l)}|${l.product_id}`) || null);
+      if (r.ok) valen.push(r.valor); else no.push({ sku: l.product_id, motivo: r.motivo });
+    }
+    if (!no.length) return valen;
+    const claves = await trx('catalog.products').where({ tenant_id: tenantId }).whereIn('id', no.map((x) => x.sku)).select('id', 'sku') as Array<{ id: string; sku: string | null }>;
+    const clave = new Map(claves.map((c) => [c.id, c.sku]));
+    const sinNada = lines.every((l) => l.order_qty == null && l.order_uom == null && l.order_uom_factor == null);
+    throw new BadRequestException(sinNada
+      ? 'El traspaso no dice en qué unidad se pidió cada producto. Si tenías la pantalla abierta desde antes, recárgala y vuelve a generarlo.'
+      : `El traspaso trae ${no.length} renglón(es) que no se pueden escribir en la unidad en que se pidieron: ${mensajeLevantados(no.map((x) => ({ ...x, sku: clave.get(x.sku) || x.sku })))}.`);
   }
 
   async createRequisitionBatch(
@@ -4998,10 +5050,13 @@ export class CommercialReplenishmentService {
     // `[PQ.91]` El almacén del RENGLÓN: en la compra consolidada, la sucursal destino cuyas cajas se capturaron.
     const almDe = (r: CreateRequisitionDto, l: { destination_warehouse_id?: string | null }): string =>
       (l.destination_warehouse_id && UUID_RX.test(l.destination_warehouse_id) ? l.destination_warehouse_id : String(r.warehouse_id));
-    const conFraccion = entrada.flatMap((r) => (r.lines || []).filter((l) => { const n = Number(l.final_qty); return Number.isFinite(n) && n !== Math.round(n); }).map((l) => ({ warehouse_id: almDe(r, l), product_id: String(l.product_id) })));
+    // `[PQ.197]` Sólo la COMPRA: el traspaso se juzga en la unidad en que se levantó (`revisarLevantadas`), donde
+    // 1 bulto de 19.75 kilos es entero aunque su base no lo sea.
+    const deCompra = (r: CreateRequisitionDto) => (r.source_type === 'branch' ? [] : r.lines || []);
+    const conFraccion = entrada.flatMap((r) => deCompra(r).filter((l) => { const n = Number(l.final_qty); return Number.isFinite(n) && n !== Math.round(n); }).map((l) => ({ warehouse_id: almDe(r, l), product_id: String(l.product_id) })));
     const uxcPorProducto = conFraccion.length ? await this.uxcDeProductos(conFraccion) : new Map<string, number>();
     for (let i = 0; i < entrada.length; i++) {
-      const frac = renglonesSinUnidadEntera((entrada[i].lines || []).map((l) => ({ sku: String(l.product_id), final_qty: l.final_qty, piezas_por_caja: uxcPorProducto.get(`${almDe(entrada[i], l)}|${l.product_id}`) ?? null })));
+      const frac = renglonesSinUnidadEntera(deCompra(entrada[i]).map((l) => ({ sku: String(l.product_id), final_qty: l.final_qty, piezas_por_caja: uxcPorProducto.get(`${almDe(entrada[i], l)}|${l.product_id}`) ?? null })));
       if (frac.length) {
         throw new BadRequestException(`Documento ${i + 1} de ${entrada.length}: ${frac.length} renglón(es) que no son cajas enteras ni piezas enteras (producto ${frac.slice(0, 3).map((f) => f.sku.slice(0, 8)).join(', ')}${frac.length > 3 ? '…' : ''}). Kepler no los acepta así: déjalos en cajas o piezas completas. No se creó ningún documento del lote.`);
       }
@@ -5504,6 +5559,24 @@ export class CommercialReplenishmentService {
     if (!this.rqDestinoCol)
       this.logger.warn('[RA-FIX.1] falta la migración 20261019084231 — el renglón de compra NO guarda la sucursal que lo necesita (la requisición se crea igual; lo que no queda es el desglose).');
     return this.rqDestinoCol;
+  }
+
+  /**
+   * `[PQ.197]` ¿Existe ya `purchase_requisition_lines.order_qty` (mig `20261217000054`)? Como la anterior, con
+   * una diferencia: sólo se recuerda el SÍ. Recordar el «no» dejaría a un pod que arrancó antes de la
+   * migración guardando traspasos sin unidad hasta el siguiente despliegue.
+   */
+  private rqUnidadCol = false;
+  private async unidadLevantadaColLista(trx: Knex.Transaction): Promise<boolean> {
+    if (this.rqUnidadCol) return true;
+    const r = await trx.raw(`SELECT EXISTS(SELECT 1 FROM information_schema.columns
+      WHERE table_schema='commercial' AND table_name='purchase_requisition_lines'
+        AND column_name='order_qty') AS t`);
+    this.rqUnidadCol = r.rows?.[0]?.t === true;
+    if (!this.rqUnidadCol) {
+      this.logger.warn('[PQ.197] falta la migración 20261217000054 — el traspaso se crea, pero NO guarda en qué unidad se pidió y saldrá a Kepler en la unidad suelta.');
+    }
+    return this.rqUnidadCol;
   }
 
   private async vigenciaColsListas(trx: Knex.Transaction): Promise<boolean> {
@@ -6394,7 +6467,9 @@ export class CommercialReplenishmentService {
         .join('commercial.purchase_requisitions as rq', (j) => j.on('rq.tenant_id', 'l.tenant_id').andOn('rq.id', 'l.requisition_id'))
         .leftJoin(`${vbfSrc} as bf`, (j) => j.on('bf.tenant_id', 'l.tenant_id').andOn('bf.warehouse_id', almRenglon).andOn('bf.product_id', 'l.product_id'))
         .where({ 'l.tenant_id': tenantId, 'l.requisition_id': id }).andWhere('l.final_qty', '>', 0)
-        .select('p.sku', 'p.nombre', 'l.final_qty', 'l.unit_cost', 'l.line_cost', 'bf.box_factor')
+        .select('p.sku', 'p.nombre', 'l.final_qty', 'l.unit_cost', 'l.line_cost', 'bf.box_factor',
+          // `[PQ.197]` Sólo el traspaso: en qué se levantó, que es en lo que se escribe.
+          ...(cab.source_type === 'branch' && await this.unidadLevantadaColLista(trx) ? ['l.order_qty', 'l.order_uom', 'l.order_uom_factor'] : []))
         .orderBy('p.sku')) as LineaPushKepler[];
       return { cab, lineas };
     });
@@ -6429,7 +6504,13 @@ export class CommercialReplenishmentService {
 
     // 4. Armar los renglones. `final_qty` ya viene en CAJAS y Kepler las acepta: sin conversión.
     let lineas = datos.lineas;
-    if (consolidar) {
+    if (tipo === 'traspaso') {
+      // `[PQ.197]` Renglón por renglón y ANTES de juntar: si la caja cambió desde que se guardó, las dos
+      // cantidades ya no dicen lo mismo y no se elige una. Juntos sólo van los de la misma unidad.
+      const no = levantadosNoValidos(lineas);
+      if (no.length) return this.frenarEnvio(tenantId, id, `${no.length} renglón(es) ya no cuadran con la unidad en que se pidieron: ${mensajeLevantados(no)}. No se escribe en Kepler.`);
+      if (consolidar) lineas = juntarPorUnidad(lineas);
+    } else if (consolidar) {
       const porSku = new Map<string, LineaPushKepler>();
       for (const l of lineas) {
         const v = porSku.get(l.sku);
@@ -6444,7 +6525,8 @@ export class CommercialReplenishmentService {
     // escritos a mano el día que otro camino escriba al ERP. Fail-closed, nombrando los SKUs.
     // `[PQ.17]` …salvo que la fracción sea un número ENTERO de piezas: entonces el adapter la
     // escribe en la unidad base de Kepler (los 42 renglones vivos con fracción lo eran).
-    const fraccion = renglonesSinUnidadEntera(lineas.map((l) => ({ sku: l.sku, final_qty: l.final_qty, piezas_por_caja: l.box_factor })));
+    // `[PQ.197]` El renglón que dice en qué se levantó ya se juzgó en esa unidad.
+    const fraccion = renglonesSinUnidadEntera(lineas.filter((l) => l.order_qty == null).map((l) => ({ sku: l.sku, final_qty: l.final_qty, piezas_por_caja: l.box_factor })));
     if (fraccion.length) return this.frenarEnvio(tenantId, id, mensajeFraccion(fraccion));
 
     // `[PQ.20]` El interruptor de la Suite: se lee en CADA envío, así que apagar vale al instante.
@@ -6487,6 +6569,8 @@ export class CommercialReplenishmentService {
           piezas_por_caja: Number(l.box_factor) > 0 ? Number(l.box_factor) : null,
           costo_caja: Number(l.unit_cost) || 0,
           importe: Number(l.line_cost) || 0,
+          // `[PQ.197]` DT31: la unidad en que se levantó. NULL en la compra y en lo anterior a la migración.
+          ...(tipo === 'traspaso' ? { pedido: unidadLevantadaDe(l) } : {}),
         })),
       });
     } catch (e: unknown) {
@@ -6517,8 +6601,8 @@ export class CommercialReplenishmentService {
         lineas: res.lineas?.filter((l) => l.motivo) ?? [],
       });
     }
-    this.logger.log(`Requisición ${cab.folio} → Kepler ${res.kepler!.sucursal}/${res.kepler!.folio} por ${userId ?? 'system'}`);
-    return { ya_estaba: false, kepler: res.kepler, orden: res.orden, lineas: res.lineas, consolidado: lineas.length < datos.lineas.length };
+    this.logger.log(`Requisición ${cab.folio} → Kepler ${res.kepler!.sucursal}/${res.kepler!.folio} por ${userId ?? 'system'}${res.ya_estaba ? ' (ya estaba: no se escribió otra)' : ''}`);
+    return { ya_estaba: res.ya_estaba === true, kepler: res.kepler, orden: res.orden, lineas: res.lineas, consolidado: lineas.length < datos.lineas.length };
   }
 
   // ── [PQ.20] Interruptor de la escritura a Kepler, sin desplegar ─────────────────────────────

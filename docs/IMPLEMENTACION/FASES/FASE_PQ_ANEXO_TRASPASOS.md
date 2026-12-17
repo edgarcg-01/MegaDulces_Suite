@@ -1036,3 +1036,147 @@ como `app_runtime`, 78 de 78 (⚠️ el CI las salta: piden una base con el esqu
 56 de R3 · la pantalla contra ese mismo servicio, en celular, plegable y escritorio, claro y oscuro: 751 comprobaciones de
 R3 y otra vez las 523 de R2, sin fallas · tipos de la API y de la vista, sin errores. **No probado:** con un lector físico ni
 con quien recibe; eso es el simulacro.
+
+## 11. Anexo T.6 — El traspaso sale en la unidad en que se levantó (`[PQ.197]`, ficha, 2026-12-16)
+
+**Estado: R1 🧪 programada y probada en local (2026-12-17), sin PR.** DT31–DT35 contestadas por Francisco y firmadas por
+Edgar el 2026-12-16 (lo confirmó Francisco). Falta el PR, la migración `20261217000054`, el ensayo desde `md` y el recorrido
+07→08 con gente. R2 (kilos con dos decimales en la captura) no ha empezado. Lo construido, en §11.5.
+
+```
+FICHA: el traspaso sale en la unidad en que se levantó
+1. Acto:       quien surte lee en el pedido lo que le pidieron, en la unidad en que se lo pidieron
+2. Quién:      surtidor, checador y embarcador de la sucursal que surte (Kepler o «Surtir» de la Suite); quien
+               recibe en la que pidió. Lo levantan la sucursal (Autoabasto) y Compras (la mesa)
+3. Cuándo:     ya está en uso: la Suite escribe traspasos desde el 2026-12-13. No es un evento
+4. Tamaño:     grande: escribe en Kepler, lleva migración y toca los tres lugares donde se levanta
+5. Datos:      la unidad, de lo que capturó la persona; su rótulo, de la ficha (md.kdii) de la que surte.
+               Testigo: los U-D-40 tecleados a mano
+6. Heredado:   [PQ.19] D24, [PQ.112.7] (la caja aparte, en la compra), [PQ.135] (c51 = c56), [PQ.147]
+7. Decisiones: DT31–DT35, abajo
+8. Rebanadas:  R1 guarda y escribe la unidad (C0 → C3) y cierra la queja; R2 kilos con decimales
+9. Pruebas:    CI sin Kepler, ensayo desde md en 00, 01, 06 y 08, y el recorrido 07→08 con gente
+```
+
+### 11.1 Lo que pasa, medido (2026-12-16 22:05, `pg-prod`, `system_identifier` 7688376744939610156, sólo lectura)
+
+Queja de Morelia Abastos: Morelia Madero pidió cajas y el pedido a surtir llegó en paquetes. Se confirmó y es general.
+
+| Qué | Medido |
+|---|---|
+| Traspasos escritos por la Suite | 62, en al menos 13 rutas; surten 00, 01, 06 y 08 |
+| Renglones de caja completa con caja de más de una pieza, en los 200 más recientes | 167, y los 167 con `c58 = 1` |
+| Renglones de cajas enteras cuya cantidad en unidad base es la pedida | 414 de 415; el otro trae `CJA × 45`, que la Suite no escribe: lo cambió alguien después |
+| **Testigo:** renglones tecleados a mano con su caja (`c58 > 1`), 60 días | 17,760 de 21,847 (81 %); `c56 × c58 = c9` en los 17,760 |
+| Renglones con fracción de caja | 2 de 417 |
+| **23:35** · renglones de caja completa de todos los de la Suite | 393: 389 en unidad suelta y 4 que alguien pasó a caja en Kepler |
+| Nombre de la caja en la ficha de quien surte | en los 225 casos (producto × sucursal que surte): CJA 209, BTO 16 |
+| **Testigo:** `c52`–`c54` de los tecleados a mano y todavía AUTORIZADO, 30 días | `''` en los 554; ninguno nulo |
+| `c24` (pendiente) en esos mismos, con caja | = `c9` en los 527 |
+| Retrabajo | `RQ-2026-04843` (08) se canceló y sus 5 productos se teclearon a mano en caja el mismo día |
+
+Ejemplo real, `RQ-2026-04852` (`U-D-40` 08/0002217): el 47005 se pidió en 9 cajas de 24 y llegó como 216 PAQ.
+
+**La causa.** D24 (`[PQ.19]`) midió `c11`, la unidad de la cantidad, que sí va en base en el 99.2 %, y mandó «el traspaso
+entero en unidad base». La presentación (`c55`/`c56`/`c58`), que es lo que lee quien surte, no se midió, y el adaptador la
+escribe igual a la base. `[PQ.112.7]` corrigió esto mismo en la compra el 2026-12-02 y dejó fuera el traspaso.
+
+**Un segundo defecto, en la misma escritura.** El renglón se clona de un pedido molde y la cantidad surtida (`c52`) no se
+limpia: los pedidos que surte la 00 nacen con `c52 = c53 = c54 = 2` (124 de 138 renglones vivos) y los de la 06 con 25 (42 de 42). El encabezado
+sí limpia lo que llena el proceso (`limpiar`: `c100`, `c102`, `c103`); el renglón, no.
+
+**Tercera medición (2026-12-16 23:51, `pg-prod`, sólo lectura):**
+
+| Qué | Medido |
+|---|---|
+| Pedidos con folio `RQ-…` en Kepler | 56, ninguno doble y ninguno sin folio en la Suite |
+| Escritos por la Suite que no se encuentran por esa marca | 6 de 62. Sin causa medida |
+| **Testigo de DT32:** renglones a mano que no son en kilos, 60 días | 21,556; **ninguno** con fracción |
+| Renglones a mano en KG | 267: 204 con decimales en `c56`, y nunca más de dos |
+| Traspasos aprobados en la Suite que no han salido, desde el 13-dic | 118: 115 por el tope diario de 5 por sucursal que surte y 3 porque la caja no coincide con la ficha |
+
+### 11.2 La forma que se propone
+
+El renglón sale en la unidad en que se levantó (DT31). 9 cajas de 24 → 9 CJA; 24 paquetes, aunque completen la caja → 24
+PAQ; 4 piezas → 4 PZA; 2.5 kilos → 2.5 KG; 2.5 cajas no se aceptan (DT32).
+
+| Columna | Hoy (47005, 9 cajas de 24) | Propuesto |
+|---|---|---|
+| `c9` · `c11` · `c12` · `c13` | 216 · PAQ · costo por paquete · importe | igual |
+| `c55` | PAQ | el rótulo de la ficha de quien surte (CJA) |
+| `c56` · `c51` | 216 · 216 | 9 · 9 |
+| `c57` · `c58` | costo de un paquete · 1 | costo de esa presentación · 24 |
+| `c52` · `c53` · `c54` | las del molde | `''` |
+
+Lo que suma o calcula (motor, existencias, costo, descuento del embarque, negado) lee `c9`/`c11` y no cambia. Lo que enseña
+(Surtir, Checar, «Lo que te va a llegar») lee `c55`/`c56`/`c51`. La recepción (`[PQ.193]`) usa el `c58` del embarque.
+
+**Reglas, después de una crítica independiente del plan contra el código (Codex, sólo lectura, 2026-12-16):**
+
+1. **La Suite hoy no guarda la unidad**: `purchase_requisition_lines.final_qty` está en cajas. Tres columnas nuevas que
+   aceptan nulo (cantidad, unidad y factor), con un CHECK de las tres o ninguna escrito con `IS NOT NULL`. `final_qty` sigue
+   mandando para costo, importe y motor.
+2. **`c9` sale de cantidad × factor**, no de `final_qty`: 32 piezas de una caja de 96 se guardan como 0.333 y darían 31.968.
+   El cuadre entre las dos se hace en cajas, a 3 decimales (`[PQ.147]`).
+3. **La unidad viaja desde donde se capturó**, sin reconstruirla: `enviar`, `enviarMano` (que ya la tienen) y la mesa, que
+   captura el mismo traspaso en dos controles con unidades distintas y hoy sólo guarda cajas. En un traspaso nuevo es obligatoria.
+4. **La ficha se busca por rótulo y se contrasta el factor**; si el rótulo es otro y el factor es el de la caja, se usa el de la
+   ficha. Si no la tiene, el renglón se aparta al pedir con su motivo, y el sink lo rechaza si aun así llega. Nunca se cambia
+   a unidad base en silencio.
+5. **Mismo producto en dos unidades = dos renglones**: `consolidar` sólo junta los de la misma unidad.
+6. **`c57` = costo por unidad base × factor**: hoy usa el costo de la caja entera, falso en un paquete intermedio.
+7. **El entero se exige en la unidad capturada**: 1 BTO de 19.75 KG vale; 1.5 BTO no; 2.5 KG sí.
+8. **`textoKepler` corta a dos decimales**: Kepler tampoco lleva más de dos en kilos (medido): los kilos se aceptan con hasta dos
+   decimales y el formateador no cambia.
+9. **El borrador a mano se borra comparando también la unidad**: hoy 1 caja de 24 y 24 paquetes son «lo mismo».
+10. Una requisición sin unidad guardada (anterior al cambio) sale como hoy.
+
+### 11.3 Decisiones
+
+| # | Qué se decide | Propuesta | Francisco | Edgar |
+|---|---|---|---|---|
+| DT31 | ¿En qué unidad se escribe el renglón? Precisa D24: cantidad en base, unidad pedida aparte | En la que se levantó. Incluye cambiar `kepler-requisition-sink.ensayo.spec.ts`, que hoy exige `c58 = 1` (ley 16) | «en la unidad levantada es en la que se escribe» (2026-12-16) | Firmó (2026-12-16) |
+| DT32 | ¿Y una fracción (2.5 cajas)? | No se acepta en caja, paquete ni pieza; sólo los kilos llevan decimales | «no puede escribir fracciones, sólo en la medida kg» (2026-12-16) | Firmó (2026-12-16) |
+| DT33 | ¿El renglón nace sin cantidades surtidas, checadas ni embarcadas? | Sí, en el mismo cambio | Sí (2026-12-16) | Firmó (2026-12-16) |
+| DT34 | ¿Cómo sale? | Las cuatro que surten a la vez, tras el ensayo; se apaga con el interruptor `traspaso` de cada una. Los pedidos ya escritos no se tocan (ley 11) | Sí (2026-12-16) | Firmó (2026-12-16) |
+| DT35 | ¿Se evita el pedido doble? Si se pierde la respuesta del `COMMIT` o dos personas mandan a la vez, el segundo intento crea otro `U-D-40` (ley 6) | Sí, en R1: con el contador ya bloqueado se busca el folio `RQ-…` en `c24` antes de escribir, como `kepler-pedido-tlmk-sink.adapter.ts` | Sí (2026-12-16) | Firmó (2026-12-16) |
+
+### 11.4 Lo NO medido
+
+1. Por qué 6 de los 62 pedidos no se encuentran en Kepler por la marca `c24`: si alguien la cambia al editar, la búsqueda de
+   DT35 no los vería. Se comprueba en el ensayo.
+2. `RQ-2026-04848`: ninguno de sus 11 renglones en Kepler es de los pedidos en la Suite. Causa sin medir.
+3. El ensayo contra Kepler real: pide las claves de `md`, lo corre Edgar. Termina en `ROLLBACK`, así que la primera escritura
+   de verdad se mira renglón por renglón en el recorrido con gente, hasta la presentación que Kepler pone en el embarque.
+   El caso de **compra** de ese mismo ensayo exige `CJA` con `c58 = 1`, que dejó de ser cierto con `[PQ.112.7]`: por
+   lectura del código saldrá rojo, y no es de R1.
+4. En cuántos productos la caja con que la mesa arma la bajada de una compra (la mayor de la red) no es la de la sucursal que
+   pide. Donde no lo sea y se haya levantado en paquetes o piezas, el servidor no guarda y dice por qué («no cuadra»).
+
+**Fuera de esta ficha → `[PQ.198]`:** el reintento automático sólo toma compras (`source_type = 'supplier'`), aunque el
+comentario de `soltarPedidoDeSucursal` diga que recoge los traspasos. Lo que topa un día no sale al siguiente. No se sube el
+tope ni se reintentan antes de PQ.197: saldrían en paquetes, y no se ha medido cuáles ya se teclearon a mano.
+
+### 11.5 R1, lo construido (2026-12-17)
+
+| Capa | Qué |
+|---|---|
+| C0 | `purchase_requisition_lines.order_qty` · `order_uom` · `order_uom_factor` (nulas, con `CHECK` de las tres o ninguna). La compra las deja vacías |
+| C1 | `unidad-levantada.contract.ts`: cuándo vale una unidad levantada (entero salvo KG, hasta dos decimales, y que cuadre con las cajas). `presentacionEnFicha`: cómo se llama en la ficha de quien surte |
+| C2 | Autoabasto y el lote de la mesa la guardan (obligatoria en un traspaso nuevo); el adaptador la escribe en `c55`–`c58`, deja `c52`–`c54` vacías y busca el folio en `c24` antes de escribir y otra vez con el contador tomado |
+| C3 | Mesa de Compras: cada traspaso sale en la unidad que la pantalla muestra. «Revisa lo que se va a generar» dice cuántos renglones van en cada unidad y no deja generar si uno trae fracción |
+
+**Regla de la mesa.** El mismo traspaso se captura en dos tablas. Sale en la unidad del último control donde se tecleó; si no se
+tecleó, en la del renglón; el sugerido que nadie tocó, en cajas. La bajada de una compra consolidada, en la unidad de «Pedir».
+
+**Probado.** Postgres local con las tablas de Kepler y los tipos de columna que trae el ODS: 3 cajas, 24 paquetes, 2 exhibidores
+y 12.25 kilos quedaron cada uno en su unidad; la media caja no se escribió; el reenvío y dos envíos a la vez dejaron un solo
+pedido. Es una copia de la forma, no de los datos: no sustituye al ensayo desde `md`.
+
+**Qué cambia el ensayo (`kepler-requisition-sink.ensayo.spec.ts`, autorizado en DT31).** En el traspaso exige `c56 × c58 = c9`,
+`c51 = c56` y `c52`–`c54` vacías, en vez de `c58 = 1`; se agrega el caso levantado en cajas, con su negativa. El caso sin unidad
+guardada sigue exigiendo unidad base. La caja de la muestra sale de la ficha: se tomaba del último renglón, y con uno en piezas
+el ensayo rebotaba solo.
+
+**Límites.** La ficha de la requisición en la Suite sigue en cajas (la unidad va en su nota). Una mesa abierta desde antes del
+despliegue recibe «recárgala y vuelve a generarlo».

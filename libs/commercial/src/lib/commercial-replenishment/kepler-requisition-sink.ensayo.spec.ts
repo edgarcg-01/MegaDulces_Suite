@@ -3,6 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { Client, type PoolClient } from 'pg';
 
+import { cajaFichaKepler, factorFichaKepler } from './ficha-kepler';
 import { KeplerRequisitionSinkAdapter, plazoDeKepler, textoKepler } from './kepler-requisition-sink.adapter';
 
 /**
@@ -44,13 +45,16 @@ function cargarMaestro(): string[] {
 class AdaptadorEnsayo extends KeplerRequisitionSinkAdapter {
   public fallas: string[] = [];
   public ultimoC10: string | undefined;
+  public ultimosRenglones: Array<{ c9: number; c11: string; c51: string; c55: string; c56: string; c58: string }> = [];
   protected override async confirmar(c: PoolClient, conOrden = false): Promise<void> {
     const h = (await c.query(`SELECT count(*) OVER ()::int n, c9::date f, c18::date entrega, btrim(c10) c10, c14::text c14, c15::text c15,
                                      btrim(c67) c67, c69, btrim(c43) c43, btrim(c2) c2, c16::text c16, c42::text c42,
                                      btrim(c11::text) c11 FROM _h`)).rows;
     const l = (await c.query(`SELECT c7::text ren, c9::float8 cant, c24::float8 pend, btrim(c56) c56, btrim(c25) c25, c32::date f,
                                      btrim(c11) u, btrim(c55) uc, btrim(c57) c57, btrim(c58) c58, c13::float8 imp, btrim(c17::text) c17, c18::float8 c18,
-                                     btrim(c51::text) c51, btrim(c28::text) c28 FROM _l ORDER BY c7`)).rows;
+                                     btrim(c51::text) c51, btrim(c28::text) c28,
+                                     btrim(c52::text) c52, btrim(c53::text) c53, btrim(c54::text) c54 FROM _l ORDER BY c7`)).rows;
+    this.ultimosRenglones = l.map((r) => ({ c9: r.cant, c11: r.u, c51: r.c51, c55: r.uc, c56: r.c56, c58: r.c58 }));
     const no: string[] = [];
     if (h.length !== 1) no.push(`_h tiene ${h.length} filas`);
     if (!l.length) no.push('_l vacío');
@@ -92,18 +96,23 @@ class AdaptadorEnsayo extends KeplerRequisitionSinkAdapter {
     if (H.c43 !== (conOrden ? 'F' : 'N')) no.push(`c43 = ${H.c43}`);
     for (const r of l) {
       if (conOrden ? r.pend !== 0 : r.pend !== r.cant) no.push(`ren ${r.ren}: c24 ${r.pend} ≠ c9 ${r.cant} (quedaría «referenciado»)`);
-      if (Number(r.c56) !== r.cant) no.push(`ren ${r.ren}: c56 ${r.c56} ≠ c9 ${r.cant}`);
+      // `[PQ.197]` En el traspaso `c56` es lo que se LEVANTÓ (3 cajas) y `c9` lo mismo en unidad base (3 × c58).
+      if (H.c2 !== 'U' && Number(r.c56) !== r.cant) no.push(`ren ${r.ren}: c56 ${r.c56} ≠ c9 ${r.cant}`);
       if (r.c25 !== H.c10) no.push(`ren ${r.ren}: c25 ${r.c25} ≠ c10 ${H.c10}`);
       if (!mismo(r.f?.toISOString?.(), H.f?.toISOString?.())) no.push(`ren ${r.ren}: c32 ${r.f} ≠ fecha`);
       if (H.c2 === 'U') {
         // `[PQ.135]` Traspaso: `c51` (cantidad pedida) y `c28` (estado del renglón) los escribe el
         // sink; antes los heredaba del renglón molde — el `c51` de otro pedido y el `c28` de otro
         // estado. Medido en la 08: `c51 = c56` en 145 de 145 y `c28` sigue al encabezado.
-        if (Number(r.c51) !== r.cant) no.push(`ren ${r.ren}: c51 ${r.c51} ≠ c9 ${r.cant} (lo heredó del molde)`);
+        if (r.c51 !== r.c56) no.push(`ren ${r.ren}: c51 ${r.c51} ≠ c56 ${r.c56} (lo heredó del molde)`);
         if (r.c28 !== H.c11) no.push(`ren ${r.ren}: c28 ${r.c28} ≠ estado del documento ${H.c11}`);
-        // `[PQ.19]` El renglón del traspaso va en la unidad BASE del producto, no en `CJA`: la
-        // unidad de línea y la de la caja son la misma y `c58 = 1`.
-        if (r.uc !== r.u || r.c58 !== '1') no.push(`ren ${r.ren}: unidad ${r.u}/${r.uc}/${r.c58}`);
+        // `[PQ.197]` DT31: la línea va en unidad BASE (`c11`) y la presentación es la que se LEVANTÓ. Hasta
+        // `[PQ.19]` se exigía la base también en la presentación, y por eso el pedido llegaba en paquetes.
+        const f = Number(r.c58);
+        if (!(f >= 1) || Math.abs(Number(r.c56) * f - r.cant) > 0.0001) no.push(`ren ${r.ren}: c56 ${r.c56} × c58 ${r.c58} ≠ c9 ${r.cant}`);
+        if (!r.uc || (f === 1) !== (r.uc === r.u)) no.push(`ren ${r.ren}: unidad ${r.u}/${r.uc}/${r.c58}`);
+        // `[PQ.197]` DT33: lo surtido, checado y embarcado nace vacío.
+        if (r.c52 !== '' || r.c53 !== '' || r.c54 !== '') no.push(`ren ${r.ren}: surtido/checado/embarcado «${r.c52}»/«${r.c53}»/«${r.c54}» (lo heredó del molde)`);
       } else if (r.u !== 'CJA' || r.uc !== 'CJA' || r.c58 !== '1') no.push(`ren ${r.ren}: unidad ${r.u}/${r.uc}/${r.c58}`);
     }
     if (conOrden) {
@@ -236,13 +245,16 @@ describe.skipIf(!ACTIVO)('ensayo contra los Kepler reales (ROLLBACK, no escribe)
       const k = new Client({ connectionString: process.env[`KEPLER_PUSH_URL_${s}`], statement_timeout: 20000 });
       await k.connect();
       const muestra = (await k.query(
-        `SELECT btrim(d.c8) sku, btrim(d.c10) nombre, NULLIF(btrim(d.c58::text), '') c58 FROM md.kdm2 d
+        `SELECT btrim(d.c8) sku, btrim(d.c10) nombre, i.c11, i.c77, i.c78, i.c79, i.c80, i.c81, i.c83, i.c84
+           FROM md.kdm2 d JOIN md.kdii i ON btrim(i.c1)=btrim(d.c8)
           WHERE d.c1=$1 AND d.c2='U' AND d.c3='D' AND btrim(d.c4::text)='40' ORDER BY d.c32 DESC LIMIT 1`, [s])).rows[0];
       // ⛔ `[PQ.19]` Todo renglón de traspaso se escribe en la unidad BASE, así que la entrada
       // necesita `piezas_por_caja`: sin él `piezasEnterasDe` da `null` y el adapter rechaza el
       // documento entero. El ensayo lo mandaba sin él desde PQ.19 y por eso no podía pasar — como
       // además se salta sin plantilla, nadie lo vio fallar.
-      const porCaja = Math.max(1, Math.round(Number(muestra.c58) || 1));
+      // `[PQ.197]` La caja sale de la FICHA, que es contra lo que el sink la revisa. Se tomaba del `c58` del
+      // último renglón, que dice la presentación de ese pedido: si fue en piezas (1), el ensayo rebotaba solo.
+      const porCaja = factorFichaKepler(muestra).factor ?? 1;
       const base = {
         requisition_id: '00000000-0000-0000-0000-000000000000', folio_suite: 'RQ-ENSAYO-KR17', tipo: 'traspaso' as const,
         sucursal: s, destino_sucursal: s === '01' ? '00' : '01', fecha: new Date().toISOString().slice(0, 10),
@@ -254,6 +266,8 @@ describe.skipIf(!ACTIVO)('ensayo contra los Kepler reales (ROLLBACK, no escribe)
       expect(r.motivo ?? '', `servidor ${s}`).toBe('');
       expect(r.estado).toBe('entregada');
       expect(adapter!.fallas, `servidor ${s}: columnas arrastradas de la plantilla`).toEqual([]);
+      // Sin unidad guardada (requisición anterior a `[PQ.197]`) sale como antes: en la base, factor 1.
+      for (const q of adapter!.ultimosRenglones) expect([q.c55, q.c58, Number(q.c56)], `servidor ${s}`).toEqual([q.c11, '1', q.c9]);
       expect(await contar(k, s, 'U', 'D', '40')).toBe(antes);   // no escribió
 
       // `[PQ.135]`/`[DT5]` El estado pedido explícitamente da el MISMO documento que el default:
@@ -271,6 +285,51 @@ describe.skipIf(!ACTIVO)('ensayo contra los Kepler reales (ROLLBACK, no escribe)
         expect(malo.motivo).toContain(estado);
       }
       expect(await contar(k, s, 'U', 'D', '40')).toBe(antes);
+      await k.end();
+    }, 60000);
+
+    it(`[PQ.197] traspaso levantado en cajas desde ${s}: sale en la caja de SU ficha y ROLLBACK`, async (ctx) => {
+      if (!process.env[`KEPLER_PED_TEMPLATE_FOLIO_${s}`]) ctx.skip(); // sin plantilla de traspaso: NO MEDIDO
+      const k = new Client({ connectionString: process.env[`KEPLER_PUSH_URL_${s}`], statement_timeout: 20000 });
+      await k.connect();
+      // Un producto con caja en la ficha de ESTE servidor, tomado de lo último que se capturó ahí.
+      const filas = (await k.query(
+        `SELECT btrim(i.c1) sku, btrim(i.c2) nombre, i.c11, i.c77, i.c78, i.c79, i.c80, i.c81, i.c83, i.c84
+           FROM (SELECT d.c8, max(d.c32) f FROM md.kdm2 d
+                  WHERE d.c1=$1 AND d.c2='U' AND d.c3='D' AND btrim(d.c4::text)='40' GROUP BY d.c8 ORDER BY max(d.c32) DESC LIMIT 200) u
+           JOIN md.kdii i ON btrim(i.c1)=btrim(u.c8)`, [s])).rows;
+      const p = filas.map((f) => ({ f, caja: cajaFichaKepler(f) }))
+        .find((x) => x.caja && x.caja.factor > 1 && Number.isInteger(x.caja.factor) && x.caja.unidad !== 'sin rótulo');
+      expect(p, `el servidor ${s} no tiene un producto con caja entre los últimos 200 de traspaso`).toBeTruthy();
+      const caja = p!.caja!;
+      const base = {
+        requisition_id: '00000000-0000-0000-0000-000000000000', folio_suite: 'RQ-ENSAYO-PQ197', tipo: 'traspaso' as const,
+        sucursal: s, destino_sucursal: s === '01' ? '00' : '01', fecha: new Date().toISOString().slice(0, 10), total: 300,
+      };
+      const linea = { sku: p!.f.sku, nombre: p!.f.nombre, cajas: 3, piezas_por_caja: caja.factor, costo_caja: 100, importe: 300 };
+      const antes = await contar(k, s, 'U', 'D', '40');
+
+      const r = await adapter!.entregar({ ...base, lineas: [{ ...linea, pedido: { cantidad: 3, unidad: caja.unidad, factor: caja.factor } }] });
+      expect(r.motivo ?? '', `servidor ${s}`).toBe('');
+      expect(r.estado).toBe('entregada');
+      expect(adapter!.fallas, `servidor ${s}: columnas del renglón levantado en cajas`).toEqual([]);
+      // Lo que lee quien surte: 3 cajas de N, no 3 × N sueltas.
+      expect(adapter!.ultimosRenglones).toEqual([{
+        c9: 3 * caja.factor, c11: String(p!.f.c11).trim(), c51: '3', c55: caja.unidad, c56: '3', c58: String(caja.factor),
+      }]);
+
+      // NEGATIVAS: una fracción de caja, y una caja que no es la de la ficha de este servidor. (Con otro rótulo y
+      // el MISMO factor sí sale: la Suite le dice `CJA` a lo que la ficha puede llamar `BTO`.)
+      for (const pedido of [
+        { cantidad: 2.5, unidad: caja.unidad, factor: caja.factor },
+        { cantidad: 3, unidad: 'ZZZ', factor: caja.factor + 1 },
+      ]) {
+        const malo = await adapter!.entregar({ ...base,
+          lineas: [{ ...linea, cajas: pedido.cantidad, piezas_por_caja: pedido.factor, pedido }] });
+        expect(malo.estado, `servidor ${s}: ${pedido.cantidad} ${pedido.unidad}`).toBe('rechazada');
+        expect(malo.lineas?.[0]?.sku).toBe(linea.sku);
+      }
+      expect(await contar(k, s, 'U', 'D', '40')).toBe(antes);   // no escribió
       await k.end();
     }, 60000);
   }

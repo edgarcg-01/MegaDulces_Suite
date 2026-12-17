@@ -57,6 +57,7 @@ import {
   unidadDeCaptura,
   unidadesDeCaptura,
   RECHAZO_KEPLER_MSG,
+  type UnidadLevantada,
   type DestinoCaptura,
   type AutoabastoManoMedidas,
   type AutoabastoManoProducto,
@@ -69,7 +70,8 @@ import {
   type AutoabastoManoEnviarResponse,
 } from '@megadulces/contracts';
 import { CommercialReplenishmentService, venta30dBaseSql, type CreateRequisitionDto } from './commercial-replenishment.service';
-import { cajasDeBase, rechazoDelTraspaso } from './ficha-kepler';
+import { cajasDeBase, factorFichaKepler, rechazoDelTraspaso, type FilaFichaKepler } from './ficha-kepler';
+import { filaDeEscalera, levantadaDeBase, levantadaDelSugerido } from './traspaso-levantado';
 import { consultaBuscadorCatalogo, ORDEN_BUSCADOR_CATALOGO } from '../shared/catalogo-buscador';
 import {
   VENTANA_YA_PEDIDO_DIAS, VENTANA_NEGADO_DIAS, VENTANA_EN_CAMINO_DIAS, VENTANA_VIENE_DIAS,
@@ -693,15 +695,20 @@ export class AutoabastoPedidoService {
     }
 
     const matrices = [...grupos.values()].map((g) => surteEfectivo(g[0].linea.surte)).filter((s) => s.tipo === 'matriz').map((s) => String(s.clave));
-    const { origenes, costos, leLlegaA } = await this.tk.run(async (trx: Knex.Transaction) => {
-      const ws: Array<{ id: string; code: string }> = matrices.length
-        ? await trx('commercial.warehouses').where({ tenant_id: tenantId }).whereIn('code', matrices).whereNull('deleted_at').select('id', 'code')
+    const { origenes, costos, leLlegaA, cajas, fichas } = await this.tk.run(async (trx: Knex.Transaction) => {
+      const ws: Array<{ id: string; code: string; kepler_code: string | null }> = matrices.length
+        ? await trx('commercial.warehouses').where({ tenant_id: tenantId }).whereIn('code', matrices).whereNull('deleted_at').select('id', 'code', 'kepler_code')
         : [];
+      const deMatriz = [...grupos.values()].flat().filter((r) => surteEfectivo(r.linea.surte).tipo === 'matriz');
       const cs: Array<{ product_id: string; caja_cost: string | number | null }> = await trx('analytics.replenishment_plan')
         .where({ tenant_id: tenantId, warehouse_id: almacen.id }).whereIn('product_id', ids).select('product_id', 'caja_cost');
       const quien: Array<{ nombre: string }> = (await trx.raw(LE_LLEGA_A_SQL, { t: tenantId })).rows ?? [];
       return {
-        origenes: new Map(ws.map((w) => [w.code, w.id])),
+        origenes: new Map(ws.map((w) => [w.code, { id: w.id, kepler_code: String(w.kepler_code ?? '').trim() }])),
+        // `[PQ.197]` Lo mismo que el pedido a mano revisa antes de mandar (R8 d): la caja con que el envío va a
+        // comprobar la cantidad y la ficha de quien surte, que dice si maneja la unidad en que se pide.
+        cajas: deMatriz.length ? await this.cajasDelAlmacen(trx, tenantId, almacen.id, deMatriz.map((r) => r.linea.product_id)) : new Map<string, number | null>(),
+        fichas: deMatriz.length ? await this.fichasDeOrigen(trx, ws.map((w) => String(w.kepler_code ?? '').trim()), deMatriz.map((r) => r.linea.sku)) : new Map<string, FilaFichaKepler>(),
         costos: new Map(cs.map((c) => [c.product_id, num(c.caja_cost)])),
         leLlegaA: quien.map((q) => q.nombre),
       };
@@ -712,12 +719,30 @@ export class AutoabastoPedidoService {
     const surtes: SurteRenglon[] = [];
     for (const g of grupos.values()) {
       const s = surteEfectivo(g[0].linea.surte);
-      const origenId = s.tipo === 'matriz' ? origenes.get(String(s.clave)) ?? null : null;
+      const origen = s.tipo === 'matriz' ? origenes.get(String(s.clave)) ?? null : null;
+      const origenId = origen?.id ?? null;
       if (s.tipo === 'matriz' && !origenId) {
         for (const r of g) omitidos.push({ product_id: r.linea.product_id, motivo: `No se encontró su matriz (${s.clave}) entre los almacenes` });
         continue;
       }
       const deMatriz = s.tipo === 'matriz';
+      // `[PQ.197]` DT31: cada renglón de traspaso lleva la unidad en que se pidió —la del ajuste, o la del
+      // sugerido si nadie lo tocó—. El que Kepler rechazaría se aparta con su motivo: uno solo así tumbaría
+      // el documento entero, que es lo que pasaba aquí y no en el pedido a mano.
+      // ⛔ Un origen sin clave de Kepler no tiene ficha que leer: eso es «no medido», no «no lo maneja». No se
+      // acusa al producto; lo dice el envío, como antes.
+      const levantadas = new Map<string, UnidadLevantada>();
+      const van = !deMatriz ? g : g.filter((r) => {
+        const levantada = levantadaDelSugerido(r.linea, r.efectivo_base);
+        const k = !origen?.kepler_code ? null : rechazoDelTraspaso({
+          sku: r.linea.sku, piezasPorCaja: cajas.get(r.linea.product_id), ficha: null,
+          levantada, fila: fichas.get(`${origen.kepler_code}|${r.linea.sku}`),
+        });
+        if (k) { omitidos.push({ product_id: r.linea.product_id, motivo: RECHAZO_KEPLER_MSG[k] }); return false; }
+        levantadas.set(r.linea.product_id, levantada);
+        return true;
+      });
+      if (!van.length) continue;
       dtos.push({
         warehouse_id: almacen.id,
         source_type: deMatriz ? 'branch' : 'supplier',
@@ -725,7 +750,7 @@ export class AutoabastoPedidoService {
         supplier_id: deMatriz ? null : s.clave,
         target_basis: 'demanda',
         notes: `Pedida por la sucursal ${almacen.name} desde Autoabasto.${nota ? ` Nota: ${nota}` : ''}`,
-        lines: g.map((r) => ({
+        lines: van.map((r) => ({
           product_id: r.linea.product_id,
           supplier_id: deMatriz ? null : s.clave,
           source_type: deMatriz ? 'branch' : 'supplier',
@@ -736,8 +761,10 @@ export class AutoabastoPedidoService {
           reorder_point: num(r.fila['reorder_point']),
           max_stock: num(r.fila['max_stock']),
           suggested_qty: r3(r.linea.a_pedir.cantidad_base / r.cf),
-          final_qty: r3(r.efectivo_base / r.cf),
+          // En el traspaso, en cajas de `mv_warehouse_box_factor`: es con la que el envío vuelve a piezas.
+          final_qty: deMatriz ? cajasDeBase(r.efectivo_base, Number(cajas.get(r.linea.product_id) ?? r.cf)) : r3(r.efectivo_base / r.cf),
           unit_cost: costos.get(r.linea.product_id) ?? 0,
+          ...enQueSeLevanto(levantadas.get(r.linea.product_id)),
         })),
       });
       surtes.push(s);
@@ -1111,18 +1138,9 @@ export class AutoabastoPedidoService {
         WHERE rpl.tenant_id = ? AND rpl.warehouse_id = ANY(?::uuid[]) AND rpl.product_id = ANY(?::uuid[])`,
       [tenantId, [almacen.id, ...origenes.map((o) => o.id)], ids])).rows ?? []) as Array<{
         warehouse_id: string; product_id: string; stock_pz: unknown; venta_30d: unknown; rung_veredicto: unknown; caja_cost: unknown }>;
-    const bfSrc = (await trx.raw("SELECT to_regclass('analytics.mv_warehouse_box_factor') AS a")).rows?.[0]?.a
-      ? 'analytics.mv_warehouse_box_factor' : 'analytics.v_warehouse_box_factor';
-    const bfs = (await trx(bfSrc).where({ tenant_id: tenantId, warehouse_id: almacen.id }).whereIn('product_id', ids)
-      .select('product_id', 'box_factor')) as Array<{ product_id: string; box_factor: unknown }>;
+    const bfDe = await this.cajasDelAlmacen(trx, tenantId, almacen.id, ids);
     const escaleras = await leerEscaleras(trx, skus);
-    const sucursales = [...new Set(origenes.map((o) => o.kepler_code).filter(Boolean))];
-    const fichas = (sucursales.length
-      ? (await trx.raw(
-        `SELECT btrim(sucursal) AS sucursal, btrim(sku) AS sku, u1_label, factor_caja
-           FROM analytics.v_kepler_unit_ladder WHERE sucursal = ANY(?::text[]) AND sku = ANY(?::text[])`,
-        [sucursales, skus])).rows ?? []
-      : []) as Array<{ sucursal: string; sku: string; u1_label: string | null; factor_caja: unknown }>;
+    const fichaDe = await this.fichasDeOrigen(trx, origenes.map((o) => o.kepler_code), skus);
     let viene = new Map<string, VieneBase>();
     if (vieneMedido) {
       const pedidos = ((await trx.raw(PEDIDOS_SUCURSAL_SQL, binds)).rows ?? []) as FilaPedidos[];
@@ -1131,19 +1149,14 @@ export class AutoabastoPedidoService {
     }
 
     const planDe = new Map(plan.map((p) => [`${p.warehouse_id}|${p.product_id}`, p]));
-    const bfDe = new Map(bfs.map((b) => [b.product_id, numONull(b.box_factor)]));
-    const fichaDe = new Map<string, { unidad_base: string | null; factor: number | null }>();
-    for (const f of fichas) {
-      const k = `${f.sucursal}|${f.sku}`;
-      if (!fichaDe.has(k)) fichaDe.set(k, { unidad_base: String(f.u1_label ?? '').trim().toUpperCase() || null, factor: numONull(f.factor_caja) });
-    }
     for (const p of productos) {
       const propio = planDe.get(`${almacen.id}|${p.id}`);
       const v = viene.get(p.sku);
       const origen: MedidasProducto['origen'] = new Map();
       for (const o of origenes) {
         const op = planDe.get(`${o.id}|${p.id}`);
-        origen.set(o.id, { existencia: op ? numONull(op.stock_pz) : null, ficha: fichaDe.get(`${o.kepler_code}|${p.sku}`) ?? null });
+        const fila = fichaDe.get(`${o.kepler_code}|${p.sku}`) ?? null;
+        origen.set(o.id, { existencia: op ? numONull(op.stock_pz) : null, ficha: fila ? factorFichaKepler(fila) : null, fila });
       }
       porProducto.set(p.id, {
         sku: p.sku,
@@ -1160,6 +1173,34 @@ export class AutoabastoPedidoService {
       });
     }
     return { porProducto, vieneMedido };
+  }
+
+  /** El factor de caja del almacén que pide (`mv_warehouse_box_factor`, el que usa `pushToKepler`), por producto. */
+  private async cajasDelAlmacen(trx: Knex.Transaction, tenantId: string, almacenId: string, ids: readonly string[]): Promise<Map<string, number | null>> {
+    const src = (await trx.raw("SELECT to_regclass('analytics.mv_warehouse_box_factor') AS a")).rows?.[0]?.a
+      ? 'analytics.mv_warehouse_box_factor' : 'analytics.v_warehouse_box_factor';
+    const filas = (await trx(src).where({ tenant_id: tenantId, warehouse_id: almacenId }).whereIn('product_id', [...new Set(ids)])
+      .select('product_id', 'box_factor')) as Array<{ product_id: string; box_factor: unknown }>;
+    return new Map(filas.map((b) => [b.product_id, numONull(b.box_factor)]));
+  }
+
+  /**
+   * La ficha de Kepler de las sucursales que surten, por `sucursal|sku`, leída del ODS.
+   * `[PQ.197]` Con sus tres peldaños y no sólo la caja: para saber si ALLÁ se maneja la unidad en que se pidió.
+   */
+  private async fichasDeOrigen(trx: Knex.Transaction, sucursales: readonly string[], skus: readonly string[]): Promise<Map<string, FilaFichaKepler>> {
+    const suc = [...new Set(sucursales.filter(Boolean))];
+    const m = new Map<string, FilaFichaKepler>();
+    if (!suc.length || !skus.length) return m;
+    const filas = ((await trx.raw(
+      `SELECT btrim(sucursal) AS sucursal, btrim(sku) AS sku, u1_label, u2_label, u3_label, f2_cap, f3_cap, costo1, costo2, costo3
+         FROM analytics.v_kepler_unit_ladder WHERE sucursal = ANY(?::text[]) AND sku = ANY(?::text[])`,
+      [suc, [...new Set(skus)]])).rows ?? []) as Array<{ sucursal: string; sku: string } & Parameters<typeof filaDeEscalera>[0]>;
+    for (const f of filas) {
+      const k = `${f.sucursal}|${f.sku}`;
+      if (!m.has(k)) m.set(k, filaDeEscalera(f));
+    }
+    return m;
   }
 
   /**
@@ -1304,7 +1345,10 @@ export class AutoabastoPedidoService {
       const previo = await trx('commercial.autoabasto_pedido_lineas')
         .where({ tenant_id: tenantId, pedido_id: pedidoId, product_id: p.id }).first('captura', 'cantidad', 'unidad', 'origen_clave');
       const entrada = entradaAlcance(m, almacen.code);
-      const kepler = origen ? rechazoDelTraspaso({ sku, cantidadBase: base, piezasPorCaja: m?.bf, ficha: m?.origen.get(origen.id)?.ficha }) : null;
+      const deOrigen = origen ? m?.origen.get(origen.id) : undefined;
+      const kepler = origen
+        ? rechazoDelTraspaso({ sku, piezasPorCaja: m?.bf, ficha: deOrigen?.ficha, fila: deOrigen?.fila, levantada: { cantidad, unidad: u.unidad, factor: u.factor } })
+        : null;
       // La foto de lo que la persona tenía enfrente, calculada AQUÍ (no la manda la pantalla): es lo que el piloto mide.
       const contexto = {
         existencia: m?.existencia ?? null, viene: m?.viene ?? null, viene_medido: vieneMedido, venta_30d: m?.venta30 ?? null,
@@ -1420,6 +1464,8 @@ export class AutoabastoPedidoService {
           suggested_qty: 0,
           final_qty: cajasDeBase(r.cantidad_base, bf),
           unit_cost: m?.cajaCost ?? 0,
+          // `[PQ.197]` DT31: en la unidad en que lo tecleó. Es la misma que `renglonMano` ya revisó.
+          ...enQueSeLevanto(levantadaDeBase(porId.get(r.product_id)!)),
         });
       }
       if (!lineas.length) continue;
@@ -1464,7 +1510,9 @@ export class AutoabastoPedidoService {
               if (!f) continue;
               q.orWhere((w) => w.where('product_id', id).where('origen_tipo', f.origen_tipo)
                 .whereRaw('origen_clave IS NOT DISTINCT FROM ?', [f.origen_clave])
-                .whereRaw('cantidad_base = ?::numeric', [String(f.cantidad_base)]));
+                .whereRaw('cantidad_base = ?::numeric', [String(f.cantidad_base)])
+                // `[PQ.197]` Y en la misma unidad: de 1 caja a 24 paquetes la base no cambia y el pedido sí.
+                .whereRaw('unidad IS NOT DISTINCT FROM ?', [f.unidad]));
             }
           })
           .returning('product_id').del()) as Array<{ product_id: string }>;
@@ -1529,6 +1577,7 @@ function renglonMano(f: FilaMano, m: MedidasProducto | undefined, origenes: Read
   const origen = destino.tipo === 'sucursal' ? origenes.get(code) ?? null : null;
   const base = num(f.cantidad_base);
   const sku = f.sku == null ? null : String(f.sku);
+  const deOrigen = origen ? m?.origen.get(origen.id) : undefined;
   return {
     product_id: f.product_id, sku, nombre: f.nombre ?? null, destino, origen_nombre: origen?.name ?? null,
     cantidad: num(f.cantidad), unidad: f.unidad ?? null, cantidad_base: base,
@@ -1536,11 +1585,19 @@ function renglonMano(f: FilaMano, m: MedidasProducto | undefined, origenes: Read
     alcance_con_pedido: alcanceDelRenglon({ ...entradaAlcance(m, almacenCode), pedidoBase: base }),
     // A Compras no se escribe un traspaso: no hay ficha de origen que revisar.
     kepler: destino.tipo === 'sucursal'
-      ? rechazoDelTraspaso({ sku: sku ?? '', cantidadBase: base, piezasPorCaja: m?.bf, ficha: origen ? m?.origen.get(origen.id)?.ficha : null })
+      ? rechazoDelTraspaso({
+        sku: sku ?? '', piezasPorCaja: m?.bf, ficha: deOrigen?.ficha, fila: deOrigen?.fila,
+        levantada: levantadaDeBase({ cantidad: num(f.cantidad), unidad: f.unidad, cantidad_base: base }),
+      })
       : null,
     capturado_por: f.ajustado_por_username ?? null,
     capturado_at: new Date(f.ajustado_at).toISOString(),
   };
+}
+
+/** `[PQ.197]` Las tres columnas del renglón de traspaso. Vacío = no se levantó nada (una compra). */
+function enQueSeLevanto(u: UnidadLevantada | undefined): { order_qty?: number; order_uom?: string; order_uom_factor?: number } {
+  return u ? { order_qty: u.cantidad, order_uom: u.unidad, order_uom_factor: u.factor } : {};
 }
 
 interface FilaLinea {
@@ -1572,7 +1629,7 @@ interface MedidasProducto {
   /** Costo de la caja del plan: el que viaja a la requisición, como en `enviar`. */
   cajaCost: number | null;
   /** Por almacén origen (id): su existencia y la ficha de su Kepler. */
-  origen: Map<string, { existencia: number | null; ficha: { unidad_base: string | null; factor: number | null } | null }>;
+  origen: Map<string, { existencia: number | null; ficha: { unidad_base: string | null; factor: number | null } | null; fila: FilaFichaKepler | null }>;
 }
 
 /** `[AB.PM.3]` Un renglón a mano tal como está en el borrador. */

@@ -1,9 +1,11 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
-import type {
-  KeplerRequisitionSinkPort,
-  KeplerRequisitionEntrada,
-  KeplerRequisitionResultado,
+import {
+  RECHAZO_UNIDAD_LEVANTADA_MSG, baseLevantada, rechazoUnidadLevantada,
+  type KeplerRequisitionSinkPort,
+  type KeplerRequisitionEntrada,
+  type KeplerRequisitionLine,
+  type KeplerRequisitionResultado,
 } from '@megadulces/contracts';
 
 import { reservarFolioKepler } from '@megadulces/platform-core';
@@ -12,7 +14,9 @@ import { DOCTIPOS, coordenada } from './kepler-doctipo';
 import { MARCA_SUITE, plantillaDe, servidoresEncendidos, topeDiario, urlDeServidor } from './kepler-servidores';
 import { moldeVivo } from './kepler-molde-vivo';
 import { piezasEnteras } from './fraccion-caja';
-import { cajaFichaKepler, factorCoincideConFicha, factorFichaKepler, frenoFichaSinCaja } from './ficha-kepler';
+import {
+  cajaFichaKepler, factorCoincideConFicha, factorFichaKepler, frenoFichaSinCaja, presentacionEnFicha, type PresentacionFicha,
+} from './ficha-kepler';
 // `[PQ.112.7]` La FORMA del renglón (qué va en c9/c11/c12/c55/c56/c57/c58) vive aparte, para poder
 // probarla sin un Postgres. Acá se decide QUÉ caja aplica; allá, CÓMO se escribe.
 import { renglonKepler } from './renglon-kepler';
@@ -146,7 +150,8 @@ const num = (v: unknown): number =>
  *
  * ⛔ **No es idempotente.** Un sink entrega lo que le dan; llamarlo dos veces escribe dos
  * documentos — pasó cuatro veces el 2026-10-13 con la misma requisición. Quien llama DEBE mirar
- * `purchase_requisitions.kepler_folio` antes (mig `20261013140000`).
+ * `purchase_requisitions.kepler_folio` antes (mig `20261013140000`). La excepción es el TRASPASO desde
+ * `[PQ.197]` DT35: busca su folio en Kepler antes de escribir (`yaEscrito`).
  */
 @Injectable()
 export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, OnModuleDestroy {
@@ -203,6 +208,28 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
     await c.query('COMMIT');
   }
 
+  /**
+   * `[PQ.197]` DT35 — **¿este pedido de sucursal ya está en Kepler?** La Suite guarda el folio después
+   * del `COMMIT` del ERP: si la respuesta se pierde en medio, la requisición queda sin folio y el
+   * siguiente intento escribiría el mismo pedido otra vez. Misma regla que el pedido de telemarketing
+   * (`[COT.36]`): el folio solo, o el folio y lo que alguien le agregó después de un espacio.
+   *
+   * ⛔ Un pedido CANCELADO en Kepler también cuenta: alguien lo canceló allá a propósito, y volver a
+   * escribirlo lo reviviría.
+   */
+  private async yaEscrito(c: PoolClient, e: KeplerRequisitionEntrada): Promise<KeplerRequisitionResultado | null> {
+    const ya = await c.query(
+      `SELECT c6, btrim(c43) AS c43, (SELECT count(*)::int FROM md.kdm2 l WHERE l.c1 = k.c1 AND l.c2 = k.c2 AND l.c3 = k.c3
+               AND l.c4 = k.c4 AND l.c5 = k.c5 AND l.c6 = k.c6) AS n
+         FROM md.kdm1 k WHERE c1 = $1 AND c2 = 'U' AND c3 = 'D' AND btrim(c4::text) = '40'
+          AND (btrim(c24) = $2 OR btrim(c24) LIKE ($2::text || ' %'))
+        ORDER BY c6 LIMIT 1`, [e.sucursal, e.folio_suite]);
+    if (!ya.rowCount) return null;
+    const r = ya.rows[0];
+    this.logger.warn(`Traspaso ${e.folio_suite} ya estaba en Kepler ${e.sucursal}/${r.c6}${r.c43 === 'C' ? ' (cancelado allá)' : ''}: no se escribe otra vez`);
+    return { estado: 'entregada', ya_estaba: true, kepler: { sucursal: e.sucursal, folio: String(r.c6).trim(), renglones: Number(r.n) } };
+  }
+
   async entregar(e: KeplerRequisitionEntrada): Promise<KeplerRequisitionResultado> {
     if (!e.lineas?.length) return { estado: 'rechazada', motivo: 'La requisición no tiene renglones' };
 
@@ -236,6 +263,12 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
 
     const c = await this.poolDe(srv.valor).connect();
     try {
+      // `[PQ.197]` DT35: antes que nada (también antes del tope: si ya salió, no hay nada que contar).
+      if (tipo === 'traspaso') {
+        const ya = await this.yaEscrito(c, e);
+        if (ya) return ya;
+      }
+
       // ── La CONTRAPARTE de `c10`, que es distinta en cada tipo ─────────────────────────────
       // ⛔ En los dos casos tiene que existir EN KEPLER. Un código válido en la Suite pero
       // desconocido para el ERP no falla al escribir: produce un documento que apunta a algo
@@ -331,8 +364,17 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
       // en una unidad que el ERP casi no usa. Por eso todo renglón de traspaso pasa por el camino
       // de piezas, y además el factor de la Suite se CONTRASTA con la ficha del servidor origen:
       // si no coinciden, la cantidad escrita sería otra (el error de 50× de `[KR.6]`).
+      //
+      // ⭐⭐ `[PQ.197]` DT31 (Francisco, 2026-12-16; firmada por Edgar): **«en la unidad levantada es en la que
+      // se escribe».** D24 tenía razón en que la LÍNEA va en unidad base (`c11`, como Kepler), y se quedó
+      // corta en lo demás: también ponía la base en la PRESENTACIÓN (`c55`/`c56`/`c58`), que es lo que lee
+      // quien surte. Una sucursal pidió cajas y a la otra le llegó un pedido de paquetes. Medido el
+      // 2026-12-16: 389 de 393 renglones de caja completa salieron así; en los pedidos que se capturan a
+      // mano la presentación es la que se pidió. El renglón que trae `pedido` va por ese camino; el que no
+      // lo trae (requisición anterior) sigue como antes.
       const esTraspaso = tipo === 'traspaso';
-      const enPiezas = esTraspaso ? e.lineas : e.lineas.filter((l) => l.cajas !== Math.round(l.cajas));
+      const conUnidad = esTraspaso ? e.lineas.filter((l) => l.pedido) : [];
+      const enPiezas = e.lineas.filter((l) => (esTraspaso ? !l.pedido : l.cajas !== Math.round(l.cajas)));
       const sinUnidad = enPiezas.filter((l) => piezasEnterasDe(l) === null);
       if (sinUnidad.length) {
         return {
@@ -359,6 +401,38 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
           if (distinto.length) {
             return { estado: 'rechazada', motivo: `El factor de caja de la Suite no coincide con la ficha de Kepler (sucursal ${e.sucursal}): ${distinto.slice(0, 5).map((l) => `${l.sku} Suite ${l.piezas_por_caja} / ficha ${ficha.get(l.sku)?.factor ?? 'sin factor'}`).join(', ')}. No se escribe: la cantidad en unidad base saldría distinta` };
           }
+        }
+      }
+      // `[PQ.197]` Cada renglón levantado, con la unidad de la ficha de ESTA sucursal. La llave es el renglón
+      // y no el SKU: el mismo producto puede ir en dos renglones (una caja y 6 paquetes).
+      const levantada = new Map<KeplerRequisitionLine, PresentacionFicha>();
+      if (conUnidad.length) {
+        const u = await c.query(
+          `SELECT btrim(c1) AS sku, c11, c77, c78, c79, c80, c81, c83, c84 FROM md.kdii WHERE btrim(c1) = ANY($1::text[])`,
+          [conUnidad.map((l) => l.sku)]);
+        const ficha = new Map(u.rows.map((r) => [String(r.sku), r]));
+        const no: Array<{ sku: string; motivo: string }> = [];
+        for (const l of conUnidad) {
+          const p = l.pedido!;
+          const como = `${p.cantidad} ${p.unidad || '(sin unidad)'} ×${p.factor}`;
+          const mal = rechazoUnidadLevantada(p, { cajas: l.cajas, piezasPorCaja: l.piezas_por_caja });
+          if (mal) { no.push({ sku: l.sku, motivo: `${como}: ${RECHAZO_UNIDAD_LEVANTADA_MSG[mal]}` }); continue; }
+          // Sin la caja de la Suite no hay con qué sacar el costo de la unidad, ni con qué comprobar la cantidad.
+          if (!(Number(l.piezas_por_caja) > 0)) { no.push({ sku: l.sku, motivo: `${como}: la Suite no sabe cuántas piezas trae su caja` }); continue; }
+          const f = ficha.get(l.sku);
+          const pr = presentacionEnFicha(f, p, l.piezas_por_caja);
+          if (pr.ok) { levantada.set(l, pr.valor); continue; }
+          const caja = f ? cajaFichaKepler(f) : null;
+          no.push({ sku: l.sku, motivo: pr.motivo === 'sin_ficha_origen'
+            ? `${como}: no tiene ficha con unidad base`
+            : `${como}: allá se maneja en ${String(f?.c11 ?? '').trim()}${caja ? `, caja ${caja.unidad} ×${caja.factor}` : ', sin caja'}` });
+        }
+        if (no.length) {
+          return {
+            estado: 'rechazada', lineas: no,
+            motivo: `${no.length} renglón(es) del traspaso no se pueden escribir en la unidad en que se pidieron (Kepler, sucursal ${e.sucursal}): `
+              + `${no.slice(0, 5).map((x) => `${x.sku} ${x.motivo}`).join('; ')}${no.length > 5 ? ` y ${no.length - 5} más` : ''}. No se escribió nada`,
+          };
         }
       }
       // ⛔ `[PQ.87]` La ficha de ESTA sucursal manda sobre la caja de la Suite: ver `frenoFichaSinCaja`.
@@ -452,14 +526,20 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
         }
       }
 
-      // `[PQ.112.7]` Tres formas, y las tres escriben `c11` en UNIDAD BASE — ya ninguna en `CJA`:
+      // `[PQ.112.7]` Cuatro formas, y las cuatro escriben `c11` en UNIDAD BASE — ya ninguna en `CJA`:
       //   · cajas enteras con caja en la ficha → `c9` = cajas × factor, y la caja va en `c55`/`c58`;
       //   · ficha sin caja (`[PQ.87]`) → la unidad base ES la presentación, factor 1;
-      //   · fracción que da piezas enteras (`[PQ.17]`) y todo traspaso (`[PQ.19]` D24) → piezas, factor 1.
+      //   · fracción que da piezas enteras (`[PQ.17]`) y traspaso sin unidad guardada (`[PQ.19]` D24) → piezas, factor 1;
+      //   · `[PQ.197]` traspaso con la unidad en que se levantó → `c9` = cantidad × factor, y lo levantado en `c55`/`c56`/`c58`.
       // `presentacion` es lo que va en `c56` (cuántas cajas se pidieron), que Kepler guarda aparte de
       // `c9`: medido en 12,980 renglones capturados a mano con caja (120 días), `c56 × c58 = c9` en
       // 12,980 de 12,980.
       const resueltas = e.lineas.map((l) => {
+        const lev = levantada.get(l);
+        if (lev) {
+          return { sku: l.sku, unidad: lev.unidad_base, unidad_caja: lev.unidad, por_caja: lev.factor,
+            cantidad: baseLevantada({ ...l.pedido!, factor: lev.factor }), presentacion: l.pedido!.cantidad, divisor: Number(l.piezas_por_caja) };
+        }
         const pz = esTraspaso || l.cajas !== Math.round(l.cajas) ? piezasEnterasDe(l) : null;
         if (pz === null && sinCajaEnKepler.has(l.sku)) {
           const u = unidadBase.get(l.sku)!;
@@ -553,6 +633,12 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
       // el ESTADO del flujo y la referencia se va a `c24`.
       const reserva = await reservarFolioKepler(c, { sucursal: e.sucursal, grupo: d.genero as 'X' | 'U' | 'N', naturaleza: d.naturaleza as 'A' | 'D', tipo: Number(d.grupo), serie: Number(tmpl.serie) });
       if (!reserva.ok) { await c.query('ROLLBACK'); return { estado: 'rechazada', motivo: `Folio Kepler ${coordenada(tipo)} (${e.sucursal}): ${reserva.motivo}` }; }
+      // `[PQ.197]` DT35, otra vez y con el contador ya tomado: si otro envío del mismo pedido escribió
+      // mientras éste esperaba el candado, aquí ya se ve. El ROLLBACK devuelve también el folio reservado.
+      if (esTraspaso) {
+        const ya = await this.yaEscrito(c, e);
+        if (ya) { await c.query('ROLLBACK'); return ya; }
+      }
       await c.query(
         `UPDATE _h SET
             c6  = $1,
@@ -674,8 +760,11 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
         // porque `c9` traía cajas; ahora `c9` trae piezas, y copiarlo cambiaría en silencio lo que el
         // renglón declara haber pedido. La medición de `[PQ.135]` ya decía `c51 = c56` (35,533 de
         // 38,372 con `c58 > 1`, contra UNO solo con `c51 = c9`): esto la respeta en vez de romperla.
+        // ⛔ `[PQ.197]` DT33 — y lo surtido, checado y embarcado (`c52`/`c53`/`c54`) nace VACÍO: lo llena quien
+        // surte. Se heredaba del molde y el pedido llegaba diciendo una cantidad surtida de otro documento.
+        // Medido el 2026-12-16: en los capturados a mano están vacías en 554 de 554 renglones sin surtir.
         if (d.renglonPedidaYEstado) {
-          await c.query('UPDATE _l SET c51=$1, c28=$2 WHERE c7=$3', [k.c51, estadoDoc, i + 1]);
+          await c.query("UPDATE _l SET c51=$1, c28=$2, c52='', c53='', c54='' WHERE c7=$3", [k.c51, estadoDoc, i + 1]);
         }
         const tx = tasas.get(ln.sku);
         // `c17` es texto y `c18` numérico: cada uno con su propio parámetro (`[KR.16]`).

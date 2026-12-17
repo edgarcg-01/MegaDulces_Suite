@@ -179,6 +179,8 @@ export * from './http/autoabasto-mesa.contract';
 export * from './http/cantidad-pedido.contract';
 // [AB.PM.2] El pedido a mano: el alcance del renglón y cómo se parte al mandarlo.
 export * from './http/autoabasto-captura.contract';
+// [PQ.197] La unidad en que se levantó un renglón de traspaso: qué se guarda y cuándo vale.
+export * from './http/unidad-levantada.contract';
 // [PQ.162] Una compra se muestra con impuestos desde el pedido: la fórmula de Kepler.
 export * from './http/impuestos-compra.contract';
 export * from './http/warehouse-locations.contract';

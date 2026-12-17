@@ -934,6 +934,13 @@ export interface CreateRequisitionLine {
   suggested_qty?: number;
   final_qty: number;
   unit_cost?: number;
+  /**
+   * `[PQ.197]` Sólo el traspaso: lo que se tecleó (cantidad, rótulo de Kepler y cuántas unidades base trae una),
+   * que es en lo que se escribe en Kepler. `final_qty` sigue en cajas. Las tres o ninguna.
+   */
+  order_qty?: number;
+  order_uom?: string;
+  order_uom_factor?: number;
 }
 export interface CreateRequisitionDto {
   warehouse_id: string;

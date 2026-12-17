@@ -5,15 +5,16 @@ import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { catchError, of, forkJoin } from 'rxjs';
-import { accionesNegociacion, type AvisoCalendario, coberturaAutoabasto, compareWarehouseCodes, conImpuestos, type Freshness, type PedidoNegociacionDto, WAREHOUSE_DISPLAY_ORDER, warehouseName } from '@megadulces/contracts';
+import { accionesNegociacion, type AvisoCalendario, coberturaAutoabasto, compareWarehouseCodes, conImpuestos, type Freshness, type PedidoNegociacionDto, rechazoUnidadLevantada, type UnidadLevantada, unidadLevantadaDe, abreviaturaDeUnidad, WAREHOUSE_DISPLAY_ORDER, warehouseName } from '@megadulces/contracts';
 import { type EnlacesNegociacion, PedidoNegociacionPanelComponent } from '../pedido-negociacion-panel.component';
 import { PedidoNegociacionDetalleComponent } from '../pedido-negociacion-detalle.component';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { CalendarioComprasService } from '../calendario-compras.service';
 import { Permission } from '../../../core/constants/permissions';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
-import { diasInventario, dineroCorto, EtiquetaUnidades, escaleraUnidades, etiquetaUnidades, evaluarPedidoTipico, PedidoTipicoEval, pasoCantidad, pasoPorTecla, piezasDeCajas, textoUnidades, UnidadEscalera } from '../pedido-redondeo';
+import { basePorPaquete, type CajasDeTraspaso, porCaja, diasInventario, dineroCorto, EtiquetaUnidades, escaleraUnidades, etiquetaUnidades, evaluarPedidoTipico, PedidoTipicoEval, pasoCantidad, pasoPorTecla, piezasDeCajas, textoUnidades, UnidadEscalera } from '../pedido-redondeo';
 import { moverEnRenglon } from '../../../shared/util/captura-teclado.util';
+import { levantadaEnMesa, unidadesDelPlan } from '../pedido-levantado';
 import { MotivoTope, roundSeedConTope, textoTope, TOPE_COBERTURA_DIAS } from '../pedido-tope';
 import { ButtonModule } from 'primeng/button';
 import { TableModule } from 'primeng/table';
@@ -72,6 +73,8 @@ interface URow {
   on_hand: number; cover: number | null; sell_daily: number; deficit: number; surplus: number; days_on_hand: number | null;
   fill_rate: number | null; abc_class: string | null; unit_source: string | undefined;
   buy: PurchaseSuggestionRow | null;   // ref al row de compra (override de unidad)
+  /** `[PQ.197]` Traspaso: unidades base de la unidad en que se tecleó. Sin valor = no se ha tecleado. */
+  en?: number;
 }
 interface Grp { code: string; name: string; buy: number; tr: number; over: number; buyCj: number; trCj: number; n: number; }
 
@@ -79,6 +82,8 @@ interface Grp { code: string; name: string; buy: number; tr: number; over: numbe
 const SIN_FILAS: URow[] = [];
 /** `[PQ.129]` Una cantidad con un decimal, como la pinta la tabla (`number:'1.0-1'`), para los rótulos. */
 const uno = (n: number | string | null | undefined): string => (Math.round((Number(n) || 0) * 10) / 10).toLocaleString('es-MX');
+/** Hasta tres decimales, para nombrar una fracción sin recortarla. */
+const hastaTres = (n: number): string => n.toLocaleString('es-MX', { maximumFractionDigits: 3 });
 /**
  * `[RA-PERF.8]` Lo que se publica cuando el servidor NO mandó frescura (backend viejo, error de
  * red, o el latido del importer todavía sin estrenar): se **declara sin medir**, no se esconde la
@@ -1222,7 +1227,7 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
           @if (planResumen(); as p) {
             <div class="pr-plan">
               <p class="pr-plan-tit">Vas a generar <strong>{{ p.total }}</strong> documento{{ p.total === 1 ? '' : 's' }}
-                · <strong>{{ p.renglones }}</strong> renglón{{ p.renglones === 1 ? '' : 'es' }}
+                · <strong>{{ p.renglones }}</strong> {{ p.renglones === 1 ? 'renglón' : 'renglones' }}
                 @if (p.compras > 0) { · compra <strong>{{ money(p.montoCompra) }}</strong> con impuestos }@if (p.traspasos > 0) { · traspaso <strong>{{ money(p.montoTraspaso) }}</strong> con impuestos }@if (p.sinTasa > 0) { <span class="pr-muted">· {{ p.sinTasa }} renglón(es) sin tasa en Kepler van sin impuestos</span> }</p>
               <table class="pr-plan-tbl">
                 <tbody>
@@ -1238,7 +1243,8 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
                     <tr>
                       <td class="pr-plan-n">{{ p.traspasos }}</td>
                       <td><strong>TRASPASO{{ p.traspasos === 1 ? '' : 'S' }}</strong>
-                        <div class="pr-plan-sub">bajan a <strong>{{ p.destinos.join(', ') }}</strong>@if (p.ligadas > 0) { · {{ p.ligadas }} ligado(s) a su compra }</div></td>
+                        <div class="pr-plan-sub">bajan a <strong>{{ p.destinos.join(', ') }}</strong>@if (p.ligadas > 0) { · {{ p.ligadas }} ligado(s) a su compra }</div>
+                        @if (p.unidades) { <div class="pr-plan-sub">renglones: <strong>{{ p.unidades }}</strong></div> }</td>
                       <td class="pr-plan-m">{{ money(p.montoTraspaso) }}</td>
                     </tr>
                   }
@@ -3221,6 +3227,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
   }
   setUnitBranch(r: WorkbookRow, b: BranchBuy, factor: number): void {
     this.buyUnit.update((m) => ({ ...m, [this.bk(r.product_id, b.code)]: factor }));
+    this.soltarUnidadTraspaso(r, b.code);
   }
   /** La unidad en que se captura el renglón (para rótulos). */
   unitLabelBranch(r: WorkbookRow, b: BranchBuy): string {
@@ -4069,7 +4076,10 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
   // el input muestra/edita en la unidad elegida y convierte. paquete solo si el producto es multipack.
   readonly orderUnit = signal<Record<string, 'caja' | 'paquete' | 'pieza'>>({});
   unitOf(pid: string): 'caja' | 'paquete' | 'pieza' { return this.orderUnit()[pid] ?? 'caja'; }
-  setUnit(pid: string, u: 'caja' | 'paquete' | 'pieza'): void { this.orderUnit.update((m) => ({ ...m, [pid]: u })); }
+  setUnit(pid: string, u: 'caja' | 'paquete' | 'pieza'): void {
+    this.orderUnit.update((m) => ({ ...m, [pid]: u }));
+    for (const t of this.trasRows(pid)) t.en = this.unitBase(pid);   // `[PQ.197]` lo que se ve es lo que sale
+  }
   unitLabelShort(pid: string): string { const u = this.unitOf(pid); return u === 'pieza' ? 'pz' : u === 'paquete' ? 'paq' : 'caja'; }
   /**
    * RA-PRO.46 — el rótulo de la unidad base LO DICE KEPLER (`kdii.c11`), no lo escribimos nosotros.
@@ -4145,18 +4155,16 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       ? `${base}. ${origen} * Sin testigo del ERP: el costo viene del catálogo o falta, y el catálogo suele venir inflado.`
       : `${base}. ${origen}`;
   }
-  /** Factor cajas→unidad elegida: pieza=uxc(pz/caja), paquete=packs/caja, caja=1. */
-  unitFactor(pid: string): number {
-    const u = this.unitOf(pid), p = this.packOf(pid);
-    if (u === 'pieza') return p?.uxc || 1;
-    if (u === 'paquete') return p?.packs || 1;
-    return 1;
+  /** Unidades base de la unidad elegida: pieza = 1, paquete = las que trae, caja = `uxc`. */
+  private unitBase(pid: string): number {
+    const u = this.unitOf(pid), uxc = this.packOf(pid)?.uxc || 1;
+    return u === 'pieza' ? 1 : u === 'paquete' ? basePorPaquete(uxc, this.packOf(pid)?.packs) : uxc;
   }
-  /** Cantidad mostrada en la unidad elegida (u.qty vive en CAJAS). */
-  dispQty(u: URow): number { return u.qty * this.unitFactor(u.product_id); }
+  /** Cantidad mostrada en la unidad elegida (u.qty vive en CAJAS de la sucursal que recibe, `[PQ.197]`). */
+  dispQty(u: URow): number { return u.qty * porCaja(this.unitBase(u.product_id), this.cajasDe(u)); }
   setDispQty(u: URow, v: number | string): void {
-    const f = this.unitFactor(u.product_id) || 1;
-    u.qty = Math.max(0, Number(v) || 0) / f;
+    u.en = this.unitBase(u.product_id);
+    u.qty = Math.max(0, Number(v) || 0) / porCaja(u.en, this.cajasDe(u));
     // `[RA-UX.3]` Igual que en la compra: el traspaso escrito entra al armado global sólo marcado.
     const r = u.qty > 0 ? this.knownRows().get(u.product_id) : undefined;
     if (r) this.marcarAlEditar(r);
@@ -4319,12 +4327,34 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
     return filas.length === 1 ? filas[0] : null;
   }
   /** El traspaso en la unidad del renglón (la de «Pedir»); `u.qty` vive en CAJAS. */
-  trasDispOf(r: WorkbookRow, b: BranchBuy, u: URow): number { return (Number(u.qty) || 0) * this.bFactor(r, b); }
+  trasDispOf(r: WorkbookRow, b: BranchBuy, u: URow): number { return (Number(u.qty) || 0) * porCaja(this.unitOfBranch(r, b), this.cajasDe(u)); }
   setTrasDispOf(r: WorkbookRow, b: BranchBuy, u: URow, v: number | string): void {
-    u.qty = Math.max(0, Number(v) || 0) / (this.bFactor(r, b) || 1);
+    u.en = this.unitOfBranch(r, b);
+    u.qty = Math.max(0, Number(v) || 0) / porCaja(u.en, this.cajasDe(u));
     // `[RA-UX.3]` Igual que «Pedir»: escribir un traspaso marca el producto para el armado.
     if (u.qty > 0) this.marcarAlEditar(r);
     this.onQtyEdit();
+  }
+  /** `[PQ.197]` La caja de esta pantalla (la más grande de la red) y la de la sucursal que recibe. */
+  private cajasDe(u: URow): CajasDeTraspaso {
+    return { mayor: this.packOf(u.product_id)?.uxc || u.uxc, cajaDestino: u.uxc };
+  }
+  /** Cambiar la unidad del renglón vuelve a decidir en qué sale su traspaso, aunque ya se hubiera tecleado. */
+  private soltarUnidadTraspaso(r: WorkbookRow, code: string): void {
+    const u = this.trasDe(r, code);
+    if (u) u.en = undefined;
+  }
+  /**
+   * `[PQ.197]` **Sale en la unidad que la pantalla muestra**: la del control donde se tecleó; si no se tecleó, la
+   * que se eligió en el renglón; y si nadie la tocó, en cajas, que es como se sugiere.
+   */
+  private traspasoLevantado(u: URow): UnidadLevantada {
+    const r = this.knownRows().get(u.product_id);
+    const c = this.cajasDe(u), esc = r ? this.escOf(r) : [];
+    // La del renglón, sólo si este traspaso se ve ahí y la unidad sigue en la escalera (como `unitOfBranch`).
+    const enRenglon = r && this.trasDe(r, u.warehouse_code) === u ? this.buyUnit()[this.bk(u.product_id, u.warehouse_code)] : undefined;
+    const elegida = esc.some((x) => x.factor === enRenglon) ? enRenglon : undefined;
+    return levantadaEnMesa(u.qty, u.en ?? elegida ?? c.mayor, esc, c);
   }
   trasCeldaTitle(r: WorkbookRow, b: BranchBuy, u: URow): string {
     const cajas = Number(u.qty) || 0;
@@ -4725,6 +4755,7 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       for (const b of this.branchBuys(r)) n[this.bk(r.product_id, b.code)] = v;
       return n;
     });
+    for (const b of this.branchBuys(r)) this.soltarUnidadTraspaso(r, b.code);
   }
 
   // RA-PRO.47 — el toggle Englobar/Desglosar se retiró: ya no hay columnas por sucursal que abrir
@@ -6243,15 +6274,17 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
 
   // ── requisiciones (por sucursal o global) ────────────────────────────
   /** Arma requisición(es) del scope: compra → agrupa por (proveedor × almacén); traspaso → por (destino × origen). */
-  /** Nota de unidad de pedido para los productos que NO se piden en caja (aún sin columna en el schema). */
-  private unitNote(rs: URow[]): string {
-    const parts: string[] = []; const seen = new Set<string>();
-    for (const r of rs) {
-      const u = this.unitOf(r.product_id);
-      if (u === 'caja' || seen.has(r.product_id)) continue;
-      seen.add(r.product_id); parts.push(`${r.sku}=${u}`);
-    }
+  /**
+   * Los renglones que no van en cajas, en la nota. `[PQ.197]` Del mismo dato que se guarda (`order_*`), no del
+   * botón de la tabla: la ficha de la requisición muestra cajas y esto dice en qué se pidió.
+   */
+  private unitNote(rs: Array<{ sku: string; u: UnidadLevantada }>, uxcDe: (i: number) => number): string {
+    const parts = rs.filter((x, i) => x.u.factor !== uxcDe(i)).map((x) => `${x.sku} = ${x.u.cantidad} ${abreviaturaDeUnidad(x.u.unidad)}`);
     return parts.length ? ` · unidad de pedido: ${parts.join(', ')}` : '';
+  }
+  /** `[PQ.197]` Las tres columnas que dicen en qué se levantó el renglón de un traspaso. */
+  private enQueSeLevanto(u: UnidadLevantada): Pick<CreateRequisitionLine, 'order_qty' | 'order_uom' | 'order_uom_factor'> {
+    return { order_qty: u.cantidad, order_uom: u.unidad, order_uom_factor: u.factor };
   }
 
   /**
@@ -6367,19 +6400,24 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
           // una columna que sólo se llena a veces obliga a un `CASE` en cada consulta.
           destination_warehouse_id: l.wh ?? null,
           suggested_qty: l.qty, final_qty: l.qty, unit_cost: l.b.cc,
+          // `[PQ.197]` La bajada sale en la unidad del renglón de «Pedir», que es donde se capturó.
+          ...this.enQueSeLevanto(levantadaEnMesa(l.qty, this.unitOfBranch(l.r, l.b), this.escOf(l.r),
+            { mayor: Number(l.r.uxc) || 1, cajaDestino: Number(l.r.uxc) || 1 })),
         })),
       });
     }
     const trGroups = new Map<string, URow[]>();
     for (const r of tr) { const k = `${r.to_warehouse_id}|${r.from_warehouse_id}`; (trGroups.get(k) ?? trGroups.set(k, []).get(k)!).push(r); }
     for (const rs of trGroups.values()) {
+      const en = rs.map((r) => ({ sku: r.sku, u: this.traspasoLevantado(r) }));
       dtos.push({
         warehouse_id: rs[0].to_warehouse_id!, supplier_id: null, source_type: 'branch', source_warehouse_id: rs[0].from_warehouse_id,
-        notes: 'Traspaso CEDIS→sucursal (déficit × cobertura)' + this.unitNote(rs),
-        lines: rs.map<CreateRequisitionLine>((r) => ({
+        notes: 'Traspaso CEDIS→sucursal (déficit × cobertura)' + this.unitNote(en, (i) => rs[i].uxc),
+        lines: rs.map<CreateRequisitionLine>((r, i) => ({
           product_id: r.product_id, source_type: 'branch', source_warehouse_id: r.from_warehouse_id,
           destination_warehouse_id: r.to_warehouse_id ?? null,   // `[RA-FIX.1]` quién la necesita
           suggested_qty: r.qty, final_qty: r.qty, unit_cost: r.unit_cost,
+          ...this.enQueSeLevanto(en[i].u),
         })),
       });
     }
@@ -6427,6 +6465,8 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       entregas: [...new Set(compras.map((x) => codigo(x.warehouse_id)))].sort(),
       destinos: [...new Set(traspasos.map((x) => codigo(x.warehouse_id)))].sort(),
       ligadas: traspasos.filter((x) => typeof x.link_to === 'number').length,
+      // `[PQ.197]` En qué van a salir: es lo que lee quien surte, y aquí es donde todavía se puede corregir.
+      unidades: unidadesDelPlan(traspasos.flatMap((x) => x.lines.filter((l) => Number(l.final_qty) > 0).map((l) => l.order_uom))),
       ...this.enCaminoDelPlan(compras),
     };
   });
@@ -6500,7 +6540,14 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
       // escribir en Kepler (el adaptador escribe cajas enteras en CJA y piezas enteras en la
       // unidad base). Se frena ACÁ, antes de generar, y se dice cuáles: redondear en silencio
       // cambiaría lo que la persona decidió. Misma regla que `fraccion-caja.ts` (piezasEnteras).
-      const frac = lineas.filter((l) => {
+      // `[PQ.197]` DT32: el traspaso que dice su unidad se juzga en ELLA, con la misma regla que el servidor.
+      const levantadas = lineas.map((l) => ({ l, u: x.source_type === 'branch' ? unidadLevantadaDe(l) : null }));
+      const mal = levantadas.filter((y) => y.u && rechazoUnidadLevantada(y.u));
+      if (mal.length) {
+        const cuales = mal.slice(0, 4).map((y) => `${this.skuDe(y.l.product_id)}: ${hastaTres(y.u!.cantidad)} ${abreviaturaDeUnidad(y.u!.unidad)}`).join(', ');
+        out.push(`El ${quien} pide fracciones en ${mal.length} renglón(es) (${cuales}${mal.length > 4 ? '…' : ''}). Sólo los kg llevan decimales: pídelo en una unidad más chica.`);
+      }
+      const frac = levantadas.filter((y) => !y.u).map((y) => y.l).filter((l) => {
         const cajas = Number(l.final_qty);
         if (!Number.isFinite(cajas) || cajas === Math.round(cajas)) return false;
         const uxc = this.packOf(l.product_id)?.uxc ?? 0;
