@@ -2,6 +2,10 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import type {
+  AcomodoPlanoBody,
+  PartirCaraBody,
+  PlanoResponse,
+  UnirCarasBody,
   ActividadResponse,
   BulkAssignmentsBody,
   BulkAssignmentsPreview,
@@ -114,6 +118,23 @@ export class AlmacenUbicacionesCatalogoService {
    */
   acomodarCroquis(body: AcomodoCarasBody): Observable<{ movidas: number; caras: FixtureFace[] }> {
     return this.http.put<{ movidas: number; caras: FixtureFace[] }>(`${this.base}/fixtures/acomodo`, body);
+  }
+
+  // ── `[UB.PL.26]` El plano libre en cuadros: mover, girar, partir y unir ──
+
+  /** Suelta una o varias caras en el plano, todo o nada. Mover o girar el mueble entero viaja aquí. */
+  acomodarPlano(body: AcomodoPlanoBody): Observable<PlanoResponse> {
+    return this.http.put<PlanoResponse>(`${this.base}/fixtures/plano/acomodo`, body);
+  }
+
+  /** Parte una cara en un rack: de ahí en adelante es una cara nueva del mismo mueble. */
+  partirCara(id: string, body: PartirCaraBody): Observable<PlanoResponse> {
+    return this.http.post<PlanoResponse>(`${this.base}/fixtures/caras/${id}/partir`, body);
+  }
+
+  /** Une dos tramos del mismo mueble en una cara; la otra se retira. */
+  unirCaras(body: UnirCarasBody): Observable<PlanoResponse> {
+    return this.http.post<PlanoResponse>(`${this.base}/fixtures/caras/unir`, body);
   }
 
   // ── `[UB.PL.12]` Configurar el mueble y sus caras desde la pantalla ──

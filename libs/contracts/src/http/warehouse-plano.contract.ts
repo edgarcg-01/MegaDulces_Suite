@@ -32,6 +32,7 @@ import {
   miraOpuesta,
   racksDeLaCara,
   type CaraAcomodada,
+  type CeldaDeLaPlanta,
   type FixtureFace,
   type MiraHacia,
   type RacksDeCara,
@@ -485,4 +486,37 @@ export function deLaRejillaAlPlano(caras: readonly CaraDelPlano[], racks: RacksP
       })
       .map((g) => ({ id: g.id, fila: g.fila, columna: g.columna, mira: g.mira })),
   };
+}
+
+/**
+ * `[UB.PL.26]` R3 — **La planta para dibujar el croquis de consulta**: sólo los renglones y lugares
+ * que tienen alguna cara, en orden. El croquis del Mapa dibuja por vecindad (qué va arriba de qué),
+ * no a escala, así que el aire del plano entre dos muebles no se dibuja.
+ *
+ * ⛔ No usar `plantaDeCaras` para esto: recorre todos los renglones por todos los lugares hasta la
+ * última cara, con lo que una sola cara al fondo del plano (120 × 120) arma 14,400 celdas en cada
+ * redibujo. Y como sus renglones vacíos quedan entre dos muebles, «el renglón de arriba» deja de ser
+ * el mueble de arriba y el corredor pierde la letra que lo nombra.
+ */
+export function plantaOcupada(caras: readonly FixtureFace[]): CeldaDeLaPlanta[][] {
+  const porFila = new Map<number, Map<number, FixtureFace[]>>();
+  for (const c of caras) {
+    if (c.fila == null || c.columna == null || c.mira == null) continue;
+    const fila = porFila.get(c.fila) ?? new Map<number, FixtureFace[]>();
+    fila.set(c.columna, [...(fila.get(c.columna) ?? []), c]);
+    porFila.set(c.fila, fila);
+  }
+  return [...porFila.keys()]
+    .sort((a, b) => a - b)
+    .map((f) => {
+      const lugares = porFila.get(f) as Map<number, FixtureFace[]>;
+      return [...lugares.keys()]
+        .sort((a, b) => a - b)
+        .map((columna) => {
+          const aqui = lugares.get(columna) as FixtureFace[];
+          const porLado: Partial<Record<MiraHacia, FixtureFace>> = {};
+          for (const c of aqui) porLado[c.mira as MiraHacia] = c;
+          return { fila: f, columna, caras: porLado, cuantas: aqui.length };
+        });
+    });
 }

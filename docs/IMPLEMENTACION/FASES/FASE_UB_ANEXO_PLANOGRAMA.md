@@ -332,6 +332,48 @@ decida guardar el sentido.
 ⭐ **Hasta R3 la pantalla no cambia.** La migración sólo afloja, así que puede llegar a prod antes
 que el código que la usa; el editor de la rejilla sigue igual hasta que lo reemplace el del plano.
 
+### R3 — la ficha del editor (2026-12-17)
+
+**Lo medido antes de escribirla.** El editor de hoy (Mapa → «Acomodar el croquis») es una rejilla
+de celdas: un renglón por mueble, un corredor fijo entre renglones, y sólo se agrega al final. En
+prod hay 6 caras colocadas, todas en Padre Hidalgo, y nadie mueve el croquis desde el 4-dic. ⭐ El
+croquis de consulta **sólo usa el orden** de `fila` y `columna`, no la distancia: quita los
+renglones y lugares vacíos antes de dibujar. Por eso pasar esas 6 caras al plano no cambia el
+dibujo, salvo el rótulo «pasillo C» de cada corredor, que hoy se lee del renglón inmediato y en el
+plano ese renglón es el corredor vacío. R3 lo corrige leyendo el renglón dibujado anterior.
+
+**Tipo.** El Mapa es un `tablero`, y un tablero no lleva captura (`TIPOS_DE_PANTALLA`). Acomodar es
+una `captura` que se abre **encima** del Mapa, en una ventana (`p-dialog`) desde el mismo botón
+«Acomodar el croquis»; al cerrarla, el croquis ya muestra lo acomodado. El editor es su propia pieza
+(`croquis/plano-editor.component.ts`) y su lógica, pura y con pruebas, vive aparte
+(`plano-editor.logica.ts`). El croquis de consulta dibuja sólo los renglones y lugares ocupados
+(`plantaOcupada`, en contracts), con las caras ya puestas en su lugar de dibujo: recorrer los 120 × 120
+cuadros del plano para dibujar seis caras era el costo que avisó la sesión del Mapa.
+
+| # | Pregunta | Respuesta |
+|---|---|---|
+| 1 | Qué ve, en orden | El plano en cuadros con las caras donde están, recortado a lo que ocupan más un margen para seguir poniendo; al lado, la bandeja «Fuera del plano» con su cuenta. La cara tomada se resalta y su lugar se dice en una línea («Anaquel A · nones: fila 5, columna 1, mira abajo»), con «Guardando…» mientras la petición va en camino |
+| 2 | Qué no ve | Mientras acomoda, ni las capas del croquis (estado, trabajo, volumen) ni la rejilla de pasillos: son el mismo plano visto de otra forma. Tampoco los 120 × 120 cuadros: el plano crece cuando una cara se acerca al borde |
+| 3 | Accesibilidad | Arrastrar con mouse o dedo. Teclado: Tab recorre las caras, Enter toma, flechas mueven un cuadro (a una cara fuera del plano la ponen en el primer cuadro libre), Shift + flechas mueven el mueble entero, R gira la cara (Shift + R el mueble), Esc la deja sin mover, Ctrl + Z deshace. Los atajos se escriben en pantalla. 44 px en táctil; a 390 px el plano se desplaza dentro de su caja, nunca la página. Cada movimiento se anuncia al lector |
+| 4 | Ligas | Lo que se acomoda aquí es lo que dibuja el croquis del Mapa y lo que usará el recorrido 3D (`[UB.RC]`). Qué racks lleva una cara y su nombre siguen en el panel de configurar que ya existe. No toca ubicaciones ni códigos |
+| 5 | Le toca | Sí: es «Acomodar el croquis» del Mapa, con el permiso de dibujar la planta |
+
+**Acciones.** Soltar guarda al momento: un gesto, una petición; si el servidor lo rechaza, la cara
+vuelve a donde estaba y la línea dice por qué. Partir se ofrece sobre la cara tomada («Partir en el
+rack…»); unir aparece cuando dos tramos del mismo mueble quedan tocándose. Deshacer regresa el
+último gesto con otra petición, no con un cambio local. «Listo» cierra la ventana; no hay «Guardar», y mientras una petición va en camino no se puede cerrar.
+Mientras una petición va en camino no sale otra (el doble toque no duplica).
+
+**El paso de la rejilla al plano.** Una migración de datos
+(`20261217103214_ub_pl26_r3_el_croquis_pasa_al_plano.js`) convierte las caras colocadas con la misma
+regla que `deLaRejillaAlPlano` (en prod, las 6 de Padre Hidalgo pasan a las filas 1, 3, 5 y 7),
+y comprueba dentro de la misma transacción que no se perdió ninguna y que cada una quedó donde se
+calculó. Una prueba carga la migración y compara su regla con la del dominio. Deja una marca en el
+comentario de la columna `fila`, así que correrla dos veces no convierte dos veces, y su bajada
+regresa cada cara a su renglón y lugar de antes. Se aplica en cuanto el código queda sellado, para
+que la ventana con el plano viejo y el código nuevo sea de minutos: en esa ventana el croquis se ve
+igual, porque sólo usa el orden.
+
 ## 12. Bitácora
 
 | Fecha | Qué |
@@ -339,3 +381,4 @@ que el código que la usa; el editor de la rejilla sigue igual hasta que lo reem
 | 2026-11-26 | Anexo abierto. Medido: 60 de 315 ubicaciones de PH son cabeceras dadas de alta como pasillos; 0 de 9 almacenes con croquis; 51 asignaciones vivas. Tablero: 10 fases 🔨 contra cupo de 4 ⇒ **anexo, no fase nueva** |
 | 2026-11-28 | **Segunda vuelta** (§11): el pasillo es una **fila de racks** y la cabecera se ancla **ENTRE** dos (Edgar, mirando la maqueta). Medido en prod el 27-nov: las cabeceras son **7 y no 5** (J y K también), **62 de 160 racks** se dibujan dos veces, el croquis mide **7.4 pantallas** usando 194 px de 1,889, el pie **contradice** al dibujo y `POST /fixtures` **no tiene un solo consumidor**. Items `[UB.PL.16]`–`[UB.PL.25]`, decisiones **D7–D9** |
 | 2026-12-17 | **Tercera vuelta** (§11b): Edgar elige el **plano libre en cuadros** sobre la rejilla mejorada. R1 (C0+C1, `[UB.PL.26]`): la migración afloja tres candados y arregla `mira`, que no admitía «izquierda»; el dominio del plano queda en contracts con 22 pruebas y 12 mutaciones en rojo. Reemplaza a `[UB.PL.16]`–`[UB.PL.19]`, que no se habían construido |
+| 2026-12-17 | **R3** (C3, `[UB.PL.26]`): el editor del plano abre en una ventana encima del Mapa. Arrastrar, tocar y tocar, o teclado (flechas, Shift + flechas, R, Esc, Ctrl + Z); partir, unir y deshacer, cada gesto una petición. La migración pasa las 6 caras de Padre Hidalgo de la rejilla al plano, con su testigo contra el dominio. Lógica con 25 pruebas, editor montado con 13, dibujo con 5, migración con 4; y las mutaciones de la migración y del componente, en rojo |

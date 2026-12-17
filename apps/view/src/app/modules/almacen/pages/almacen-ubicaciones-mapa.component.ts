@@ -9,6 +9,7 @@ import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
 import { InputTextModule } from 'primeng/inputtext';
+import { DialogModule } from 'primeng/dialog';
 import {
   aisleOrder,
   describeLocationCode,
@@ -19,16 +20,15 @@ import {
   racksDeLaCara,
   LOCATION_KINDS,
   LOCATION_LEVEL_MAX,
-  acomodarCara,
   caraColocada,
   carasConAcomodoPropuesto,
   nombreDeCara,
   nombrePieza,
-  plantaDeCaras,
+  plantaOcupada,
+  CARAS_POR_MUEBLE_MAX,
   parseLocationCode,
   rackFace,
   rackOpuesto,
-  type CeldaDeLaPlanta,
   type ActividadResponse,
   type FixtureActivity,
   TRAMOS_DE_ACTIVIDAD,
@@ -39,8 +39,6 @@ import {
   type FixtureFace,
   type FixtureKind,
   type RacksDeCara,
-  type MiraHacia,
-  type SoltarCara,
   type LocationKind,
   type LocationZone,
   type RackFace,
@@ -70,6 +68,8 @@ import { UbicacionesRevisionMapaComponent } from '../components/ubicaciones-revi
 import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
 import { alturaDeCara, techoDeVolumen, fraccionDeAlto, avisoDelVolumen, avisoDeOrientacion, type AlturaDeCara } from '../croquis/volumen.logica';
 import { numerarFrentes, frentesEnOrden, moverFoco } from '../croquis/navegacion.logica';
+import { PlanoEditorComponent } from '../croquis/plano-editor.component';
+import { motivoHttp } from '../shared/http-motivo';
 
 /**
  * `[UB.PL.23]` Un frente **que el dibujo saca en botones**. Un frente sin racks (el de los pares de
@@ -317,7 +317,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
   // [UB.VN.10] El diálogo de la baja inyecta MessageService y en esta app cada pantalla lo declara:
   // sin esta línea, montarlo acá tira NG0201 y la pantalla entera deja de cargar. Contenido ya lo tenía.
   providers: [MessageService],
-  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent, UbicacionesBajaComponent],
+  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent, UbicacionesBajaComponent, DialogModule, PlanoEditorComponent],
   template: `
     <div class="surf-page in">
       <header class="surf-page-head ub-head">
@@ -436,67 +436,23 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                 </div>
               </div>
 
-              <!-- [UB.PL.11] Acomodar: la planta es una rejilla de CELDAS y cada celda es un mueble.
-                   Lo que se arrastra es una CARA, y al soltarla se dice hacia dónde mira. Dos caras
-                   en la misma celda mirando a lados opuestos son el mismo mueble, espalda con
-                   espalda: así un anaquel ENTRE dos pasillos se puede decir, que era el pedido de
-                   Edgar. El corredor no se acomoda — es lo que queda entre dos filas. -->
-              @if (acomodando()) {
+              <!-- [UB.PL.26] Acomodar es el plano libre en cuadros: cada cara va a cualquier cuadro, se
+                   gira, se parte en un rack y se une con su otro tramo. Es captura dentro de un tablero,
+                   así que va en una ventana encima (TIPOS_DE_PANTALLA, regla 8 de la hoja). Esc es del
+                   editor (suelta la cara en la mano), no de la ventana. -->
+              <p-dialog header="Acomodar el croquis" [visible]="acomodando()" (visibleChange)="acomodando.set($event)" [modal]="true"
+                [draggable]="false" [resizable]="false" [closeOnEscape]="false" [closable]="!editorOcupado()" [style]="{ width: '96vw', maxWidth: '100rem' }">
+                @if (acomodando() && warehouseId(); as w) {
                 <div class="ub-acomodo">
-                  <p class="ub-hint" role="status" aria-live="polite">
-                    @if (tomada(); as t) {
-                      <b>{{ nombreDeId(t) }}</b> en la mano: elige el lugar y hacia dónde mira.
-                    } @else {
-                      Toma una cara y suéltala en un lugar. Dos caras en el mismo lugar, una mirando arriba y otra abajo, son un solo mueble.
-                    }
-                  </p>
-                  @for (renglon of planta(); track renglon[0].fila; let ri = $index) {
-                    @if (ri > 0) { <div class="ub-ac-pasaje" aria-hidden="true"><span>corredor</span></div> }
-                    <div class="ub-ac-fila" [attr.aria-label]="'Renglón ' + renglon[0].fila">
-                      <span class="ub-ac-n num" aria-hidden="true">{{ renglon[0].fila }}</span>
-                      @for (celda of renglon; track celda.columna) {
-                        <div class="ub-ac-celda" [class.doble]="celda.cuantas > 1">
-                          @for (lado of MIRAS; track lado) {
-                            @if (caraEn(celda, lado); as c) {
-                              <button type="button" class="ub-ac-cara ub-ac-{{ lado }}" draggable="true"
-                                [class.tomada]="tomada() === c.id" [attr.aria-pressed]="tomada() === c.id"
-                                [attr.aria-label]="nombreDeId(c.id) + ', renglón ' + celda.fila + ', lugar ' + celda.columna + ', mira ' + lado"
-                                (dragstart)="tomar(c.id)" (click)="tomar(c.id); configurarPiezaDe(c.id)">{{ nombreDeId(c.id) }}</button>
-                            } @else {
-                              <button type="button" class="ub-ac-hueco ub-ac-{{ lado }}" [disabled]="!tomada() || guardandoAcomodo()"
-                                [attr.aria-label]="'Soltar en el renglón ' + celda.fila + ', lugar ' + celda.columna + ', mirando ' + lado"
-                                (dragover)="$event.preventDefault()" (drop)="soltarCara(celda.fila, celda.columna, lado)"
-                                (click)="soltarCara(celda.fila, celda.columna, lado)"></button>
-                            }
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  <div class="ub-ac-bandeja">
-                    <h3 class="ub-ph">Sin lugar<span class="num"> · {{ carasSinLugar().length }}</span></h3>
-                    @if (carasSinLugar().length) {
-                      <div class="ub-ac-chips">
-                        @for (c of carasSinLugar(); track c.id) {
-                          <button type="button" class="ub-ac-cara" draggable="true"
-                            [class.tomada]="tomada() === c.id" [attr.aria-pressed]="tomada() === c.id"
-                            (dragstart)="tomar(c.id)" (click)="tomar(c.id); configurarPiezaDe(c.id)">{{ nombreDeId(c.id) }}</button>
-                        }
-                      </div>
-                    } @else {
-                      <p class="ub-hint">Todas las caras tienen su lugar.</p>
-                    }
-                    <button type="button" class="ub-ac-sacar" [disabled]="!tomada() || guardandoAcomodo()"
-                      aria-label="Sacar de la planta la cara que tienes en la mano"
-                      (dragover)="$event.preventDefault()" (drop)="soltarCara(null, null, null)" (click)="soltarCara(null, null, null)">Sacar de la planta</button>
-                  </div>
+                  <app-plano-editor [warehouseId]="w" [zona]="zona()" [piezas]="piezasDeZona()" [caras]="caras()"
+                    (carasCambiaron)="carasDelPlano($event)" (configurar)="configurarPiezaDe($event)" (ocupado)="editorOcupado.set($event)" />
                   <!-- [UB.PL.12] El panel donde se contesta TODO lo que antes decidía el código:
                        qué es este mueble, cómo se llama, cuántas caras tiene y qué racks lleva cada
                        una. Se abre tocando una cara; sin nada tomado, no estorba. -->
                   @if (piezaEnMano(); as p) {
                     <div class="ub-ac-config" role="group" [attr.aria-label]="'Configurar ' + nombrePiezaDe(p)">
                       <div class="ub-ac-cfg-head">
-                        <h3 class="ub-ph">{{ nombrePiezaDe(p) }}</h3>
+                        <h3 class="ub-ph" tabindex="-1">{{ nombrePiezaDe(p) }}</h3>
                         <button type="button" class="ub-ac-sacar" (click)="cerrarPieza()">Cerrar</button>
                       </div>
                       <!-- [UB.CR.3.18] Cerrar el panel, o tocar otro mueble, tiraba el nombre o los
@@ -546,7 +502,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                           }
                         </div>
                       }
-                      <button pButton type="button" class="p-button-sm p-button-text" [disabled]="guardandoCfg() || carasDe(p.id).length >= 4" (click)="agregarCara(p.id)"><span class="p-button-label">Agregar una cara</span></button>
+                      <button pButton type="button" class="p-button-sm p-button-text" [disabled]="guardandoCfg() || carasDe(p.id).length >= CARAS_POR_MUEBLE_MAX" (click)="agregarCara(p.id)"><span class="p-button-label">Agregar una cara</span></button>
                       <p class="ub-hint">Un mueble entre dos pasillos lleva dos caras, una para cada corredor. Una isla puede tener cuatro. Un refrigerador o una caja llevan una que no guarda nada.</p>
                       @if (cfgErr(); as e) { <p class="ub-hint ub-bad" role="alert">{{ e }}</p> }
                       <!-- [UB.CR.3.19] Retirar el mueble del croquis. El servidor lo construyo en
@@ -568,9 +524,14 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                     </div>
                   }
 
-                  @if (acomodoErr(); as e) { <p class="ub-hint ub-bad" role="alert">{{ e }}</p> }
                 </div>
-              }
+                }
+                <!-- La única acción primaria de la ventana: cada gesto ya quedó guardado, así que
+                     terminar sólo cierra. Mientras una petición va en camino, no se cierra. -->
+                <ng-template #footer>
+                  <button pButton type="button" [disabled]="editorOcupado()" (click)="acomodando.set(false)"><span class="p-button-label">Listo</span></button>
+                </ng-template>
+              </p-dialog>
 
               <!-- [UB.PL.11] Con croquis, el mapa dibuja LA TIENDA: renglones de muebles con sus
                    corredores entre medio. Cada mueble muestra las caras que tenga — dos si alguien
@@ -769,13 +730,15 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                         <button pButton type="button" class="p-button-sm" [disabled]="croquisArmando()" (click)="configurarCroquis()"><span class="p-button-label">{{ croquisArmando() ? 'Armando…' : 'Recoger las que faltan' }}</span></button>
                       </p>
                     }
+                    @if (!croquisErr()) {
                     <p class="ub-note">
                       <i class="pi pi-th-large" aria-hidden="true"></i>
                       <!-- [UB.CR.3.7] Ya no dice «cuando cada pieza tiene su lugar»: con la propuesta
                            dibujada eso afirmaba lo contrario de lo que se está viendo. -->
                       <span>{{ acomodando() ? 'Acomodando la planta: dónde está cada mueble.' : (croquisPropuesto() ? 'Acomódalo una vez y el croquis queda como es la tienda.' : 'El croquis dibuja la tienda como es.') }}</span>
-                      <button pButton type="button" class="p-button-sm" [class.p-button-text]="!acomodando()" (click)="acomodando.set(!acomodando()); tomada.set(null)"><span class="p-button-label">{{ acomodando() ? 'Listo' : 'Acomodar el croquis' }}</span></button>
+                      <button pButton type="button" class="p-button-sm" [class.p-button-text]="!acomodando()" (click)="acomodando.set(!acomodando())"><span class="p-button-label">{{ acomodando() ? 'Listo' : 'Acomodar el croquis' }}</span></button>
                     </p>
+                    }
                   }
                 }
                 <!-- [UB.PL.10] El botón hace trabajo real y tiene que DECIRLO. Este aviso vive FUERA
@@ -973,38 +936,13 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
     .ub-grid-wrap[hidden] { display:none; }
     /* [UB.PL] El croquis: los renglones de la tienda, y en cada uno sus piezas de izquierda a
        derecha. Se agrupa con ESPACIO; el borde de 1px es lo unico que delimita cada mueble. */
-    /* [UB.PL.11] La planta mientras se acomoda: celdas con dos lados, y el corredor entre renglones. */
+    /* [UB.PL.26] La ventana de acomodar: el editor del plano y, debajo, el panel de configurar. */
     .ub-acomodo { display:flex; flex-direction:column; gap:var(--sp-2); padding:.75rem .85rem; }
-    .ub-ac-fila { display:flex; align-items:stretch; gap:.2rem; flex-wrap:wrap; padding:.2rem .3rem; border-radius:var(--r-md); background:var(--surface-2); }
-    .ub-ac-n { min-width:1.4rem; display:flex; align-items:center; justify-content:center; color:var(--text-muted); font-size:var(--fs-xs); }
-    .ub-ac-pasaje { display:flex; align-items:center; gap:.5rem; color:var(--text-muted); font-size:var(--fs-nano); text-transform:uppercase; letter-spacing:.06em; padding:.1rem 1.7rem; }
-    .ub-ac-pasaje::before, .ub-ac-pasaje::after { content:''; flex:1; border-top:1px dashed var(--border-color); }
-    /* La celda es un mueble visto desde arriba: cada lado es un costado de verdad, no una lista.
-       Por eso una rejilla de 3x3 y no una columna -- en Padre Hidalgo los pasillos corren en
-       VERTICAL, y la cara que sirve a ese corredor tiene que verse a la izquierda o a la derecha. */
-    .ub-ac-celda { display:grid; grid-template-columns:1.4rem 5rem 1.4rem; grid-template-rows:1.3rem auto 1.3rem; gap:1px;
-      border:1px dashed var(--border-color); border-radius:var(--r-sm); padding:1px; }
-    .ub-ac-celda.doble { border-style:solid; border-color:var(--action); }
-    .ub-ac-arriba { grid-area:1 / 2 / 2 / 3; }
-    .ub-ac-abajo { grid-area:3 / 2 / 4 / 3; }
-    .ub-ac-izquierda { grid-area:2 / 1 / 3 / 2; writing-mode:vertical-rl; transform:rotate(180deg); }
-    .ub-ac-derecha { grid-area:2 / 3 / 3 / 4; writing-mode:vertical-rl; }
-    .ub-ac-celda .ub-ac-cara { overflow:hidden; text-overflow:ellipsis; }
-    .ub-ac-celda.doble { outline:1px solid var(--action); outline-offset:1px; border-radius:var(--r-sm); }
-    .ub-ac-cara { border:1px solid var(--border-color); border-radius:var(--r-sm); background:var(--card-bg); color:var(--text-main);
-      padding:.3rem .55rem; font:inherit; font-size:var(--fs-xs); cursor:grab; white-space:nowrap; text-align:left; }
-    .ub-ac-cara:hover { border-color:var(--action); }
-    .ub-ac-cara.tomada { background:var(--action); color:var(--action-ink); border-color:var(--action); cursor:grabbing; }
-    .ub-ac-hueco { min-height:1.6rem; border:1px dashed transparent; border-radius:var(--r-sm); background:none; padding:0; }
-    .ub-ac-hueco:not(:disabled) { border-color:var(--action); background:color-mix(in srgb, var(--action) 12%, transparent); cursor:pointer; }
-    .ub-ac-hueco:not(:disabled):hover { background:color-mix(in srgb, var(--action) 28%, transparent); }
     .ub-ac-retiro { margin-top:var(--sp-3); padding-top:var(--sp-2); border-top:1px solid var(--border-color); }
-    .ub-ac-bandeja { display:flex; flex-direction:column; gap:var(--sp-2); padding:.5rem .3rem 0; border-top:1px solid var(--border-color); }
-    .ub-ac-chips { display:flex; flex-wrap:wrap; gap:.35rem; }
     .ub-ac-sacar { width:auto; padding:.3rem .6rem; font:inherit; font-size:var(--fs-xs); color:var(--text-muted); align-self:flex-start;
       border:1px dashed var(--border-color); border-radius:var(--r-sm); background:none; }
     .ub-ac-sacar:not(:disabled) { color:var(--text-main); cursor:pointer; }
-    @media (pointer:coarse) { .ub-ac-hueco { min-height:2.75rem; } .ub-ac-cara { padding:.6rem .8rem; } }
+    @media (pointer:coarse) { .ub-ac-sacar { min-height:2.75rem; } }
 
     /* [UB.PL.12] El panel donde se contesta qué es el mueble y qué lleva cada cara. */
     .ub-ac-config { display:flex; flex-direction:column; gap:var(--sp-2); padding:.6rem .5rem; margin-top:var(--sp-2);
@@ -1440,6 +1378,8 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   // ── `[UB.PL]` El croquis: el mapa dibuja la tienda que es, no una rejilla ──────────────────
   readonly croquis = signal<CroquisResponse | null>(null);
   readonly acomodando = signal(false);
+  /** El editor tiene una petición en camino: la ventana no se cierra a la mitad. */
+  readonly editorOcupado = signal(false);
   readonly croquisErr = signal<string | null>(null);
   /** `[UB.PL.10]` Mientras se arma, el botón no acepta otro clic (la causa del 429 del 26-nov). */
   readonly croquisArmando = signal(false);
@@ -1615,19 +1555,13 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     return `${l.slice(0, -1).join(', ')} y ${l[l.length - 1]}`;
   });
 
-  // ── `[UB.PL.11]` Acomodar: lo que se mueve es una CARA ──────────────────────────────────────
-  /** La cara que está «en la mano». Es lo mismo para el mouse (arrastre) y para el teclado. */
-  /** Los cuatro lados, para la plantilla: un corredor vertical usa izquierda y derecha. */
-  readonly MIRAS = MIRAS;
-  readonly tomada = signal<string | null>(null);
-  readonly acomodoErr = signal<string | null>(null);
-  readonly guardandoAcomodo = signal(false);
+  // ── `[UB.PL.26]` Acomodar: el editor del plano vive en `croquis/plano-editor.component` ───────
+  /** Cuántas caras admite un mueble: un pasillo partido en tramos lleva más de cuatro. */
+  readonly CARAS_POR_MUEBLE_MAX = CARAS_POR_MUEBLE_MAX;
 
   /** Las caras de la zona que se está mirando. */
   readonly caras = computed<FixtureFace[]>(() => this.croquis()?.caras ?? []);
   readonly carasSinLugar = computed(() => this.caras().filter((c) => !caraColocada(c)));
-  /** La planta dibujable: renglones de celdas, con uno libre de más para que se pueda crecer. */
-  readonly planta = computed(() => plantaDeCaras(this.caras()));
 
   /**
    * `[UB.CR.3.7]` Las caras **para dibujar**: las acomodadas si alguien acomodó, y si no, la planta
@@ -1638,7 +1572,7 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   private readonly carasDibujo = computed(() => carasConAcomodoPropuesto(this.piezasDeZona(), this.caras()));
   /** Si lo que se está viendo es la propuesta y no el acomodo de una persona. La pantalla lo dice. */
   readonly croquisPropuesto = computed(() => this.carasDibujo().propuesto);
-  private readonly plantaDibujo = computed(() => plantaDeCaras(this.carasDibujo().caras));
+  private readonly plantaDibujo = computed(() => plantaOcupada(this.carasDibujo().caras));
 
   /** El nombre de una cara en palabras de la tienda: «Anaquel de pasillo A · nones». */
   nombreDeId(id: string | null): string {
@@ -1646,11 +1580,6 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     if (!c) return 'la cara';
     const p = this.piezasDeZona().find((x) => x.id === c.fixture_id);
     return p ? nombreDeCara(p, c) : 'la cara';
-  }
-
-  /** La cara de ese lado de la celda, si la hay. Evita indexar por string en la plantilla. */
-  caraEn(celda: CeldaDeLaPlanta, lado: MiraHacia): FixtureFace | null {
-    return celda.caras[lado] ?? null;
   }
 
   // ── `[UB.PL.12]` Configurar el mueble y sus caras, desde la pantalla ────────────────────────
@@ -1686,8 +1615,7 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
 
   private seQuejo(e: HttpErrorResponse): void {
     this.guardandoCfg.set(false);
-    const m = e.error?.message;
-    this.cfgErr.set(typeof m === 'string' ? m : 'No se pudo guardar. Nada quedó a medias.');
+    this.cfgErr.set(motivoHttp(e, 'guardar el mueble'));
   }
 
   /**
@@ -1750,6 +1678,12 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     this.cfgErr.set(null);
     this.descarteEnDuda.set(null);
     this.piezaEnMano.set(p);
+    // El panel nace debajo del plano: se trae a la vista y recibe el foco, o parece que no pasó nada.
+    if (p) setTimeout(() => {
+      const panel = this.host.nativeElement.ownerDocument.querySelector<HTMLElement>('.ub-ac-config');
+      panel?.scrollIntoView({ block: 'nearest' });
+      panel?.querySelector<HTMLElement>('h3')?.focus();
+    });
   }
 
   configurarCara(c: FixtureFace, modo: RacksDeCara, desde?: number | null, hasta?: number | null): void {
@@ -1799,40 +1733,12 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   }
 
 
-  /** Tomar y volver a tocar para soltar: el equivalente del arrastre que sí funciona sin mouse. */
-  tomar(id: string): void {
-    this.acomodoErr.set(null);
-    this.tomada.set(this.tomada() === id ? null : id);
-  }
-
   /**
-   * Soltar la cara que está en la mano. El lugar nuevo lo calcula `acomodarCara` del contrato —la
-   * misma regla que probó el test— y sólo viaja lo que cambió: **un gesto, una petición**.
+   * `[UB.PL.26]` Lo que el editor del plano guardó: el servidor contesta con todas las caras del
+   * plano, y el croquis se redibuja con ellas sin volver a pedir.
    */
-  soltarCara(fila: number | null, columna: number | null, mira: MiraHacia | null): void {
-    const id = this.tomada();
-    if (!id || this.guardandoAcomodo()) return;
-    const gesto: SoltarCara = { id, fila, columna, mira };
-    const r = acomodarCara(this.caras(), gesto);
-    if (!r.ok) { this.acomodoErr.set(r.motivo); return; }
-    this.tomada.set(null);
-    this.acomodoErr.set(null);
-    if (!r.cambios.length) return; // soltarla donde ya estaba no le pide nada a nadie
-    const w = this.warehouseId();
-    if (!w) return;
-    this.guardandoAcomodo.set(true);
-    this.api.acomodarCroquis({ warehouse_id: w, zona: this.zona(), gesto })
-      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: (res) => {
-          this.guardandoAcomodo.set(false);
-          this.croquis.update((c) => (c ? { ...c, caras: res.caras } : c));
-        },
-        error: (e: HttpErrorResponse) => {
-          this.guardandoAcomodo.set(false);
-          const m = e.error?.message;
-          this.acomodoErr.set(typeof m === 'string' ? m : 'No se pudo acomodar. Nada se guardó a medias.');
-        },
-      });
+  carasDelPlano(caras: FixtureFace[]): void {
+    this.croquis.update((c) => (c ? { ...c, caras } : c));
   }
 
   /** `[UB.PL.2]` Configura el croquis a partir de lo que ya existe. No crea ni borra ubicaciones. */
