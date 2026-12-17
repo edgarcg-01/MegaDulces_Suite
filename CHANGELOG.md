@@ -9,6 +9,14 @@
 ---
 
 ## [Unreleased]
+### Added — Almacén › Andén: recibir un traspaso contando caja por caja (PQ.190 R2 y R3 · 2026-12-16 · en código, sin soltar)
+- Se eligen los embarques que trae el camión y se cuentan juntos con el lector. Cada lectura dice qué fue y cuánto suma, sin decir cuánto venía; se puede deshacer y decir «varias iguales».
+- Sin señal se sigue contando: lo leído se guarda en el equipo y sube solo. Lo que no suma queda en «Por resolver».
+- «Terminé de contar» enseña lo que falta, lo que sobra, lo que no cuadra entre embarques y lo que no llegó. De ahí se cuenta otra vez un producto, se escanea la caja que apareció o se cierra.
+- Al cerrar, lo recibido entra a la existencia de la Suite y lo que falta se reclama a la sucursal que embarcó. Si un embarque no cierra, dice cuál y deja reintentar. Nada de esto escribe en Kepler.
+- Sólo en las sucursales que reciben por carga (hoy, Morelia Madero). Las demás siguen con su Andén de siempre.
+- Internal: migración `20261216125445` antes que el código. Sin permisos nuevos: pide el de recibir del Andén.
+
 ### Changed — Finanzas › Calendario de pagos: todos los comprobantes del banco se sueltan juntos (PGP.261 R1 y R2 · 2026-12-16 · en código, sin soltar)
 - En «Comprobantes PDF» se sueltan todos los archivos como los entrega el banco. Cada uno encuentra su pago y sigue el mismo camino que si se cargara en su renglón, hasta Kepler.
 - Ya no hace falta preparar el pago antes: se reconoce por importe, fecha y cuenta de Mega Dulces, más la cuenta del proveedor o el folio de su factura. Antes sólo reconocía los ya preparados.

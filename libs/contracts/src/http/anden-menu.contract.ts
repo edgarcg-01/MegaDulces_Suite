@@ -63,6 +63,8 @@ export interface ErpPendingBranch {
    * Su regla de dia es distinta (salio hoy, o sigue en camino): ver `transferVisible()`.
    */
   traspasos: number;
+  /** `[PQ.190]` Sus traspasos se reciben por carga (`anden-carga.contract.ts`), no vale por vale. */
+  by_load?: boolean;
   ultimo: string | null;
   /** Sin mapa sucursal->almacen no se puede abrir el vale: la pantalla lo avisa antes. */
   sin_almacen: boolean;
@@ -126,6 +128,8 @@ export interface ErpOrderMatch {
   /** A donde lo mando Kepler, tal cual: codigo `TI###` y nombre del documento. */
   destino_code?: string | null;
   destino_nombre?: string | null;
+  /** `[PQ.190]` Se recibe dentro de su carga: la pantalla no lo abre solo ni enseña lo que trae (DT11). */
+  by_load?: boolean;
 }
 
 /**
@@ -151,6 +155,8 @@ export interface AndenValeEnCurso {
   por_fechar: number;
   abierto_por: string | null;
   created_at: string;
+  /** `[PQ.190]` Es parte de una carga de traspaso: se sigue ahí, contando a ciegas, y no abriendo este vale. */
+  load?: { warehouse: string; origin: string };
 }
 
 /**

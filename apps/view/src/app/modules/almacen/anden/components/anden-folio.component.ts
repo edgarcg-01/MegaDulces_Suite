@@ -52,7 +52,7 @@ import { ErpOrderMatch } from '../../receiving-session.service';
             <button type="button" class="af-cand" (click)="elegir.emit(c)">
               <span class="af-cand-folio">{{ c.folio }}</span>
               <span class="af-cand-prov">{{ c.proveedor_nombre || c.proveedor_code || '—' }}</span>
-              <span class="af-cand-meta">{{ c.sucursal | sucursal }} · {{ c.line_count }} líneas</span>
+              <span class="af-cand-meta">{{ c.sucursal | sucursal }}@if (!c.by_load) { · {{ c.line_count }} líneas }</span>
             </button>
           }
         </div>

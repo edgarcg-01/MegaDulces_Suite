@@ -28,6 +28,7 @@ import { HapticService } from '../../../core/services/haptic.service';
 import { MotivoChipsComponent } from '../shared/motivo-chips.component';
 import type { MotivoLinea } from '../shared/motivos-preventa';
 import { motivoHttp } from '../shared/http-motivo';
+import { CuantasIgualesComponent, pasoDeIguales } from '../shared/cuantas-iguales.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { tocarSenal, type Reproductor } from '../../../shared/senal-de-escaneo';
 import type { TipoDeSenal } from '../../comercial/pages/conteo-senal';
@@ -109,7 +110,7 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
   selector: 'app-almacen-checar',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, SelectModule, FreshnessPillComponent, MotivoChipsComponent],
+  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, SelectModule, FreshnessPillComponent, MotivoChipsComponent, CuantasIgualesComponent],
   template: `
     <div class="ck">
       <header class="ck-top">
@@ -271,15 +272,9 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
                   <div class="ck-row">
                     <!-- Ningún control de aquí se queda con el foco: el escáner teclea donde esté el foco, y en un
                          botón la lectura se perdía y su Enter volvía a tocar el botón (prueba visual, 2026-10-10). -->
-                    <div class="ck-stepper" role="group" aria-label="Cantidad">
-                      <button type="button" class="ck-step" (pointerdown)="$event.preventDefault()" (click)="paso(-1)" [disabled]="cantidad() <= 1" aria-label="Una menos">−</button>
-                      <span class="ck-n" aria-live="polite">{{ cantidad() }}</span>
-                      <button type="button" class="ck-step" (pointerdown)="$event.preventDefault()" (click)="paso(1)" [disabled]="cantidad() >= 999" aria-label="Una más">+</button>
-                    </div>
                     <!-- +5 / +10 y no un campo escribible: con el teclado abierto se tapaba media pantalla y una
                          lectura del escáner caía DENTRO de la cantidad ("20725226003894"; prueba visual 2026-10-10). -->
-                    <button type="button" class="ck-step ck-step-w" (pointerdown)="$event.preventDefault()" (click)="paso(5)" [disabled]="cantidad() >= 999" aria-label="Cinco más">+5</button>
-                    <button type="button" class="ck-step ck-step-w" (pointerdown)="$event.preventDefault()" (click)="paso(10)" [disabled]="cantidad() >= 999" aria-label="Diez más">+10</button>
+                    <app-cuantas-iguales [cantidad]="cantidad()" (paso)="paso($event)" />
                     <label class="ck-check" [class.ck-check-on]="sueltas()"><input type="checkbox" [ngModel]="sueltas()" (ngModelChange)="sueltas.set($event); enfocar()" name="sueltas" /> Va suelta</label>
                   </div>
                   @if (cantidad() > 1 || sueltas()) {
@@ -451,18 +446,11 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
     .ck-varias legend { padding:0 .3rem; margin:0; }
     .ck-armada { border-color:var(--action); box-shadow:inset 3px 0 0 var(--action); }
     .ck-armado { margin:.45rem 0 0; font-size:var(--fs-body); color:var(--text-main); }
-    /* − 1 + es un solo control: un borde, los botones sin el suyo. */
-    .ck-stepper { display:inline-flex; align-items:center; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); }
-    .ck-stepper .ck-step { border:0; background:transparent; }
     .ck-check-on { border-color:var(--action); font-weight:700; }
     .ck-papel { margin-top:var(--sp-3); }
     .ck-papel summary { min-height:var(--tap-min); display:flex; align-items:center; cursor:pointer; font-size:var(--fs-sm); color:var(--text-muted); }
     .ck-papel summary b { color:var(--text-main); margin-left:.3rem; }
     .ck-papel .ck-seg { margin:.4rem 0 .25rem; }
-    /* --tap-min vale 0 con mouse: el botón de un solo signo necesita su propia medida o desaparece. */
-    .ck-step { display:inline-flex; align-items:center; justify-content:center; width:max(2.75rem, var(--tap-min)); height:max(2.75rem, var(--tap-min)); padding:0; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); color:var(--text-main); font-size:var(--fs-lg); line-height:1; cursor:pointer; }
-    .ck-step:disabled { color:var(--text-muted); cursor:not-allowed; }
-    .ck-step-w { width:auto; padding:0 .7rem; font-size:var(--fs-body); font-weight:700; }
     /* Destello de cada lectura: fondo que se aclara y vuelve. Sin movimiento si así lo pide el equipo. */
     .ck-destello { display:block; animation:ck-destello var(--dur-max, 350ms) ease-out; }
     @keyframes ck-destello { from { opacity:.35; } to { opacity:1; } }
@@ -470,7 +458,6 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
     .ck-listo { display:flex; flex-direction:column; gap:.5rem; border:1px solid var(--ok-fg); border-radius:var(--r-lg); background:var(--ok-soft-bg); color:var(--ok-soft-fg); padding:var(--sp-3); margin-bottom:var(--sp-3); }
     .ck-listo p { margin:0; font-size:var(--fs-lg); }
     /* [GP.RF.13] texto: el tono para texto (el de relleno no llega a 4.5:1). */ .ck-llena { margin:0; font-size:var(--fs-body); color:var(--warn-soft-fg); font-weight:600; }
-    .ck-n { min-width:2.5rem; text-align:center; font-family:var(--font-mono); font-size:var(--fs-lg); font-weight:800; }
     .ck-check { display:inline-flex; align-items:center; gap:.4rem; min-height:max(2.75rem, var(--tap-min)); padding:0 .7rem; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); font-size:var(--fs-body); cursor:pointer; }
     .ck-check input { width:1.25rem; height:1.25rem; }
     .ck-seg { display:flex; gap:.4rem; flex-wrap:wrap; margin-bottom:var(--sp-3); }
@@ -487,7 +474,7 @@ const ORDEN_ESTADO: Record<ChecadoRenglon['estado'], number> = { sobra: 0, falta
     .ck-acciones { margin-top:var(--sp-2); }
     .ck-grande { flex:1; min-height:max(3.25rem, var(--tap-min)); font-size:var(--fs-lg); }
     .ck-fija { font-size:var(--fs-sm); text-align:right; }
-    .ck-go:focus-visible, .ck-btn:focus-visible, .ck-sec:focus-visible, .ck-step:focus-visible, .ck-seg-b:focus-visible, .ck-salir:focus-visible { outline:2px solid var(--action-ring); outline-offset:2px; }
+    .ck-go:focus-visible, .ck-btn:focus-visible, .ck-sec:focus-visible, .ck-seg-b:focus-visible, .ck-salir:focus-visible { outline:2px solid var(--action-ring); outline-offset:2px; }
     .ck-aviso { min-height:2.6rem; margin:var(--sp-2) 0; padding:.55rem .8rem; border-radius:var(--r-md); font-size:var(--fs-lg); font-weight:700; }
     .ck-aviso:empty { padding:0; min-height:0; }
     .ck-cola { font-size:var(--fs-sm); font-weight:600; }
@@ -783,9 +770,7 @@ export class AlmacenChecarComponent implements OnInit {
   }
 
   paso(d: number): void {
-    // +5 / +10 desde el 1 inicial dan 5 y 10, no 6 y 11: "+10 +10" son 20 (con 11 se terminaba en 21 y sobraba).
-    const base = d > 1 && this.cantidad() === 1 ? 0 : this.cantidad();
-    this.cantidad.set(Math.min(999, Math.max(1, base + d)));
+    this.cantidad.set(pasoDeIguales(this.cantidad(), d));
     this.enfocar();
   }
 

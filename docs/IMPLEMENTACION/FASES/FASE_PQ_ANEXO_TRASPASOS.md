@@ -208,6 +208,8 @@ contra piezas, así que «hecho» puede estar subcontado.
 | 2026-12-16 | **El dev en turno contesta los dos datos de Madero:** un camión trae varios embarques y la persona elige los que vienen (**DT29**); reciben encargado, auxiliar, almacenista donde hay y un cajero de apoyo (**DT30**). Las dos esperan a Edgar |
 | 2026-12-16 | **Edgar valida DT29** en su tarjeta, con la recomendación: al abrir la carga, todos los embarques pendientes del origen vienen marcados, por folio y día, sin productos ni importes, y quien recibe desmarca el que no vino. Va con R2. **DT30 sigue esperando a Edgar.** R1 (PR #803) fusionado y su migración `20261215234400` aplicada en prod (lote 1473) |
 | 2026-12-16 | **Edgar valida DT30** con la recomendación: el permiso de recibir va a nombre de cuatro personas de la 07 (encargada, auxiliar encargado y las dos cajeras; no hay almacenista) y se da **al arrancar el piloto** (PQ.191), cuando R2 ya esté en prod. Con esto no queda ninguna decisión del anexo T esperando a Edgar |
+| 2026-12-16 | **R2, contar, en código local** (§10.9, «R2, lo construido»): elegir los embarques del camión (DT29) y contar caja por caja en el Andén. Una revisión independiente halló 17 cosas antes de enviarla, dos graves (con señal lenta, «Varias iguales» sumaba doble; un código leído en el campo de la cantidad entraba como miles de cajas); quedan corregidas con su prueba, y cuatro límites declarados |
+| 2026-12-16 | **R3, diferencias y cierre, en código local** (§10.9, «R3, lo construido»), por pedido de Francisco en el mismo PR que R2. Migración `20261216125445` (quién destapó lo embarcado y cuándo), que va antes que el código. Cierra el límite 2 de R1 (el faltante que se escondía en el total). Sus propias pruebas hallaron un defecto antes de enviarla: al traer diferencias nuevas, la confirmación de cerrar se quedaba abierta para las anteriores |
 
 ---
 
@@ -880,13 +882,14 @@ decisión cambia con las nuevas.
 
 **Rebanadas,** cada una por las capas:
 
-1. **R1, la carga** (C0–C2) · 🔨 **en código, con PR** (2026-12-16; abajo, «R1, lo construido»): regla pura «a qué
+1. **R1, la carga** (C0–C2) · 🚀 **en prod** (PR #803, 2026-12-16; abajo, «R1, lo construido»): regla pura «a qué
    embarque va esta lectura», que parte una lectura si rebasa lo pendiente del primero; leer contra varios vales en una
    transacción; lo contado **sin lo esperado en la respuesta**; recontar un producto; las diferencias; y el cierre de
    DT26. La carga **no es tabla nueva**: son los vales de traspaso abiertos del mismo origen y destino.
-2. **R2, contar** (C3): componente propio del Andén, con las piezas de Checar (`almacen-checar`: cola que no bloquea
-   el lector, señal sonora y vibración, aviso grande, «Deshacer», «Varias iguales») sacadas a `almacen/shared`.
-3. **R3, diferencias y cierre** (C3): un cierre por vale que dice cuántos sí y cuántos no.
+2. **R2, contar** (C3) · 🔨 **en código local** (2026-12-16; abajo, «R2, lo construido»): componente propio del Andén, con
+   las piezas de Checar (señal sonora y vibración, aviso grande, «Deshacer», «Varias iguales»).
+3. **R3, diferencias y cierre** (C0–C3) · 🔨 **en código local** (2026-12-16; abajo, «R3, lo construido»): «Terminé de contar»,
+   lo que falta y lo que sobra, y un cierre por vale que dice cuántos sí y cuántos no. Sale con R2, en un solo PR.
 4. **R4, sin señal** (C3), sobre la cola que el Andén ya tiene (`anden-offline`).
 5. **Simulacro** con quien recibe, antes de PQ.191.
 
@@ -948,4 +951,88 @@ ya abre y captura hoy:
 la migración con `up` dos veces, `down` y cinco negativas · el servicio contra Postgres real, como `app_runtime` y con la
 existencia y los reclamos de verdad, de abrir a cerrar y junto al Andén: 34 pruebas y 42 mutantes rojos (⚠️ el CI la
 salta: pide una base con el esquema completo) · el vale del Andén y el escaneo de PQ.193, sin cambio (11 de 11).
-**Falta:** que Edgar fusione el PR, la migración en prod **antes** que el código y verla contestar ahí. Ninguna pantalla la llama todavía: eso es R2.
+**En prod** desde el 2026-12-16 (`/api/health`), con la migración aplicada antes. La pantalla que la llama es R2.
+
+#### R2, lo construido (2026-12-16)
+
+**Se entra por tres caminos** y los tres llevan a la carga, nunca a un vale suyo: la sucursal (un renglón por origen, sin
+folios ni importes), «Incompletos» (una carga es un renglón) y el folio a mano. Sólo donde la sucursal tiene su renglón en
+el interruptor `recepcion_traspaso`: hoy la 07. Las demás siguen con su Andén de siempre.
+
+| Pieza | Qué hace |
+|---|---|
+| `anden/carga/anden-carga.component.ts` | DT29: los embarques del origen por folio y día, todos marcados. Si alguien ya cuenta, marcados los suyos. Doble toque abre una vez |
+| `anden/carga/anden-contar.component.ts` | El campo del lector, la última lectura en grande con «Deshacer» y «Varias iguales», lo que quedó por resolver y lo contado |
+| `anden/carga/carga-en-curso.service.ts` | La cola: cada lectura se guarda en el equipo con su llave **antes** de mandarse, sube de a una y en orden, y sobrevive a recargar (DT27) |
+| `anden/carga/conteo-de-carga.ts` | Lo puro: sumar, restar, leer una cantidad escrita a mano, qué decir de lo que no sumó |
+| `GET receiving/loads/shipments` y `open` con `shipments` | Los embarques por elegir, y abrir sólo los elegidos: si uno ya no está, no abre ninguno y lo dice |
+| `by_load` y `load` en el menú y en los vales | Con qué sabe el Andén que un traspaso se recibe por carga. El detalle de esos vales no se baja al equipo: dice lo embarcado |
+
+**Lo que se decidió al construir:**
+
+- **La última lectura es la última que hizo la persona, conteste o no el servidor.** Si se queda la anterior mientras
+  llega la respuesta, «Deshacer» y «Varias iguales» caen sobre otra caja.
+- **Lo que no suma no se pierde:** queda en «Por resolver» hasta que se resuelve o se quita, y «Incompletos» lo dice.
+- **Una cantidad a mano tiene hasta cuatro cifras y no empieza con cero:** lo demás es un código que cayó en ese campo.
+- **El lector siempre escribe en su campo:** si el foco quedó en otro lado, la primera tecla lo trae de vuelta.
+- «Ese código no está registrado» ofrece escribir **C y la clave**, que el servidor ya acepta para toda caja.
+
+**Lo que R2 NO resuelve, y quién lo cierra:**
+
+1. **No hay «Terminé de contar».** R2 sola deja el conteo abierto: es la mitad de una recepción. La otra mitad es R3 (hecha).
+2. **Salir al menú sin señal** deja la carga fuera de «Incompletos» hasta que vuelve la red (no se pierde nada). Con lo
+   demás de «sin señal», es R4: hoy la cola de la carga sólo sube con la Suite abierta.
+3. **Dos pestañas o dos equipos con el mismo usuario** comparten lo guardado o la última lectura. «Deshacer» puede tocar
+   la del otro. Con un usuario por persona no pasa; se revisa en el simulacro.
+4. **La cámara lee una caja por toque.** Es el respaldo del lector. Dejarla leyendo seguido puede contar dos veces la misma
+   caja, así que no se hizo: se mide en el simulacro si alguien cuenta sólo con cámara. Para eso ahora también lee ITF.
+5. Los límites 1 y 2 de R1 siguen: la pantalla de la 07 ya no enseña lo embarcado, pero la API del vale sí lo contesta.
+   R3 cierra el 2 y deja escrito el primer «Terminé»; lo que queda del 1 se dice ahí.
+
+**Probado:** 1,741 pruebas del módulo de almacén · el servicio contra Postgres real como `app_runtime`, 40 de 40 · 52
+mutantes rojos · la pantalla contra ese mismo servicio, en celular, plegable y escritorio, claro y oscuro: 523
+comprobaciones (lo que se toca mide 44 px o más, contraste AA, nada se corta ni se desborda, señal lenta, sin señal y
+recargar a media cuenta). **No probado:** con un lector físico ni con quien recibe; eso es el simulacro.
+
+#### R3, lo construido (2026-12-16)
+
+| Pieza | Qué hace |
+|---|---|
+| Migración `20261216125445` | `receiving_sessions` gana quién y cuándo vio por primera vez lo embarcado. **Va antes que el código** |
+| `receiving-load.ts`, `crucesDeCarga` | La regla pura del producto que le sobra a un embarque y le falta a otro: en total cuadra, y el cierre reclama |
+| `finish` · `close` · `counted` | `finish` escribe el primer «Terminé», sólo en los que llegaron; `close` dice qué quedó reclamado y qué se recibió sin entrar a la existencia, leído de lo guardado |
+| `anden/carga/anden-contar.component.ts` | «Terminé de contar», siempre a la vista. La primera vez pregunta antes de enseñar lo que venía |
+| `anden/carga/anden-diferencias.component.ts` | Faltan, sobran, no cuadran por embarque y no llegó, en las cajas en que se embarcó. El lector sigue listo para la caja que aparezca |
+| `anden/carga/anden-cierre.component.ts` | Cuántos embarques se recibieron, cuál no cerró y por qué, y lo que todavía pide algo de alguien |
+
+**Lo que se decidió al construir:**
+
+- **No se termina con una lectura por resolver, por mandar o sin señal** (DT27). El botón se queda, apagado, y dice qué
+  falta.
+- **De las diferencias se sale contando o cerrando.** Escanear una caja ahí la suma y regresa a contar: lo que se estaba
+  viendo ya no es lo de esa carga. «Contar de cero» regresa y dice qué producto toca.
+- **Cerrar se confirma con lo que va a pasar** (cuántos se reciben, a quién se le reclama) **y con esas diferencias.** Si
+  alguien contó después, no cierra; al traer las nuevas se vuelve a preguntar.
+- **El cierre a medias no se pierde:** dice cuál no cerró y «Reintentar» sólo termina ése.
+- **El resumen sale de lo que quedó en la base**, no de lo que se iba a hacer.
+
+**Los dos límites de R1, hoy:**
+
+1. **La ceguera.** La pantalla no enseña lo embarcado hasta el primer «Terminé», y queda escrito quién lo pidió y cuándo. La
+   API del detalle del vale lo sigue contestando con el mismo permiso: DT11 se cumple en la pantalla, no contra quien llame
+   a la API.
+2. **El faltante escondido: cerrado.** El producto repartido distinto sale en «No cuadran por embarque» antes de cerrar.
+
+**Lo que R3 NO resuelve, y quién lo cierra:**
+
+1. **Cuántos productos de los traspasos 08→07 no están en el catálogo de la Suite: NO MEDIDO.** Se reciben y se reclaman,
+   pero no entran a la existencia. El cierre los nombra uno por uno; se mide antes del canario (PQ.191).
+2. **Nada llega a Kepler.** El cierre mueve la existencia de la Suite; el `U-A-50` es PQ.188, detrás del interruptor apagado.
+3. **Lo de más se ve al cerrar y no queda en una bandeja.** Cerrada la pantalla, hay que buscarlo en el vale.
+4. **Sin señal no se termina ni se cierra.** Contar sí. Es R4.
+
+**Probado, sobre `main` del día con R2 y R3 juntas:** 1,822 pruebas del módulo de almacén · el servicio contra Postgres real
+como `app_runtime`, 78 de 78 (⚠️ el CI las salta: piden una base con el esquema completo) · 108 mutantes rojos, 52 de R2 y
+56 de R3 · la pantalla contra ese mismo servicio, en celular, plegable y escritorio, claro y oscuro: 751 comprobaciones de
+R3 y otra vez las 523 de R2, sin fallas · tipos de la API y de la vista, sin errores. **No probado:** con un lector físico ni
+con quien recibe; eso es el simulacro.

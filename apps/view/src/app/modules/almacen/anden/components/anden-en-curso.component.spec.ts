@@ -37,6 +37,26 @@ describe('AndenEnCursoComponent', () => {
     fixture = TestBed.createComponent(AndenEnCursoComponent);
   });
 
+  it('[PQ.190] los vales de una carga son UN renglón, sin decir cuánto les falta', () => {
+    const load = { warehouse: '07', origin: '08' };
+    const origin = { kind: 'transfer' as const, isCedis: false, label: 'Traspaso', name: 'Morelia Abastos' };
+    fixture.componentRef.setInput('vales', [
+      vale({ id: 'a', load, origin, created_at: '2026-10-06T18:41:43.352Z' }),
+      vale({ id: 'b', load, origin, created_at: '2026-10-05T18:41:43.352Z' }),
+      vale({ id: 'c' }),
+    ]);
+    fixture.detectChanges();
+    const emitidas: unknown[] = [];
+    fixture.componentInstance.retomarCarga.subscribe((c) => emitidas.push(c));
+    expect(filas()).toHaveLength(2);
+    expect(el().textContent).toContain('2 sin terminar');
+    expect(filas()[0].textContent).toContain('De Morelia Abastos');
+    expect(filas()[0].textContent).toContain('2 embarques abiertos');
+    expect(filas()[0].textContent).not.toContain('faltan');
+    filas()[0].click();
+    expect(emitidas).toEqual([{ ...load, origin_name: 'Morelia Abastos', embarques: 2, created_at: '2026-10-05T18:41:43.352Z', session_ids: ['a', 'b'] }]);
+  });
+
   it('sin vales a medias no ocupa ni un renglón', () => {
     fixture.componentRef.setInput('vales', []);
     fixture.detectChanges();

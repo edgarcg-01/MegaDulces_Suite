@@ -84,9 +84,11 @@ export function motivoHttp(e: ErrorHttpLike | null | undefined, accion: string):
     case 401:
       return 'Tu sesión venció. Vuelve a entrar y repite la operación.';
     case 403:
+      // Con el permiso y sin la sucursal en su alcance: pedir el permiso no lo resuelve.
+      if (/alcance/i.test(msg)) return msg;
       return (
         `Tu usuario no tiene permiso para ${accion}. ` +
-        'Pedile a un administrador el permiso de inventario que corresponde (asignar layout o recibir).'
+        'Pídele a un administrador el permiso de inventario que corresponde (asignar layout o recibir).'
       );
     case 404:
       return msg || `No se encontró lo necesario para ${accion} (almacén o ubicación).`;

@@ -24,7 +24,30 @@ export interface CargaPorRecibir {
 export interface CargasPorRecibirResponse {
   warehouse_code: string;
   warehouse_name: string;
+  /** Aquí los traspasos se reciben por carga. Donde no, siguen como hasta hoy: un vale por embarque, en el Andén. */
+  by_load: boolean;
   loads: CargaPorRecibir[];
+}
+
+/** Un embarque pendiente de un origen, para decir si viene en el camión (DT29): folio y día, nada de lo que trae. */
+export interface EmbarquePorRecibir {
+  /** Lo que se manda en `shipments` al abrir la carga. El folio solo no basta: Kepler lo repite entre series. */
+  ref: string;
+  /** Folio del embarque en Kepler, el del papel del chofer. */
+  shipment: string;
+  /** Día en que salió (`AAAA-MM-DD`, hora de México). */
+  day: string;
+  /** Ya está en una carga que alguien empezó a contar. */
+  counting: boolean;
+}
+
+export interface EmbarquesPorRecibirResponse {
+  warehouse_code: string;
+  warehouse_name: string;
+  origin: string;
+  origin_name: string;
+  /** Del más viejo al más nuevo. */
+  shipments: EmbarquePorRecibir[];
 }
 
 export interface AbrirCargaRequest {
@@ -32,6 +55,8 @@ export interface AbrirCargaRequest {
   warehouse: string;
   /** Sucursal que embarcó. */
   origin: string;
+  /** Los embarques que vienen en el camión (`ref`). Sólo ésos abren vale; sin la lista, todos los pendientes del origen. */
+  shipments?: string[];
 }
 
 /** Los vales de la carga. Va en el cuerpo de toda llamada después de abrir. */
@@ -51,6 +76,17 @@ export interface LeerEnCargaRequest extends CargaRequest {
   client_uuid: string;
 }
 
+/**
+ * El 409 `contar_a_mano`: el código no dice cuánto trae y la cantidad se escribe en `unidad_del_renglon`. Sin esa unidad no
+ * hay en qué escribirla: el producto viene en el embarque en dos unidades distintas.
+ */
+export interface CantidadAMano {
+  error: 'contar_a_mano';
+  sku: string;
+  name: string | null;
+  unidad_del_renglon: string | null;
+}
+
 export interface DeshacerEnCargaRequest extends CargaRequest {
   /** La llave de la lectura. Se deshace entera, aunque haya quedado en varios embarques. */
   client_uuid: string;
@@ -68,6 +104,8 @@ export interface CerrarCargaRequest extends CargaRequest {
 /** Una lectura como la ve quien cuenta: «+1 CJA = 22 PAQ, Paleta X». */
 export interface LecturaEnCarga {
   client_uuid: string | null;
+  /** Lo que se escaneó. */
+  barcode: string;
   sku: string;
   name: string | null;
   /** Cuántas de lo escaneado. */
@@ -96,6 +134,8 @@ export interface ConteoDeCarga {
   products: ProductoEnCarga[];
   /** La última lectura viva de quien pregunta: la que deshace «Deshacer». */
   last: LecturaEnCarga | null;
+  /** Alguien ya terminó de contar una vez y vio lo embarcado de esta carga. Dice que se vio, no qué se vio. */
+  revealed: boolean;
 }
 
 export interface CargaAbierta extends ConteoDeCarga {
@@ -131,12 +171,26 @@ export interface DiferenciaDeCarga {
   shipments: string[];
 }
 
-/** «Terminé de contar»: aquí se destapa lo embarcado. */
+/**
+ * Un producto con cajas de más en un embarque y de menos en otro: el total puede cuadrar y aun así, al cerrar, se reclama lo
+ * que le falta al segundo.
+ */
+export interface CruceDeCarga {
+  sku: string;
+  name: string | null;
+  /** La unidad de las cantidades. */
+  unit: string | null;
+  shipments: Array<{ shipment: string; expected: number; counted: number }>;
+}
+
+/** «Terminé de contar»: aquí se destapa lo embarcado, y queda escrito quién fue el primero. */
 export interface ResultadoDeCarga {
   revision: string;
   /** Productos que cuadraron. */
   matched: number;
   differences: DiferenciaDeCarga[];
+  /** Los que no cuadran embarque por embarque, aparte: pueden estar también en `matched` o en `differences`. */
+  crossed: CruceDeCarga[];
   arrived: EmbarqueDeCarga[];
   /** Sin nada suyo contado: no se cierran y siguen pendientes (DT25). */
   not_arrived: EmbarqueDeCarga[];
@@ -149,4 +203,8 @@ export interface CierreDeCarga {
   failed: Array<EmbarqueDeCarga & { reason: string }>;
   /** Lo que sobró: se reporta y no va a Kepler (DT13). */
   to_report: DiferenciaDeCarga[];
+  /** Cuántos faltantes de los vales cerrados quedaron reclamados a la sucursal que embarcó. */
+  claimed: number;
+  /** Se recibió y NO entró a la existencia, porque el producto no está en el catálogo de la Suite. */
+  not_stocked: Array<{ sku: string; name: string | null }>;
 }

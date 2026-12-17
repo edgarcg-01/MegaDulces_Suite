@@ -292,6 +292,8 @@ export function menuDesdePaquetes(paquetes: AndenPaqueteOffline[], guardados: Va
         traspasos: vs.length - compras.length,
         ultimo: vs.map((v) => v.receipt_date ?? '').sort().pop() || null,
         sin_almacen: !w,
+        // `[PQ.190]` Sin esto, sin red la sucursal diría «ya no queda ninguno» teniendo traspasos por recibir.
+        by_load: vs.some((v) => v.by_load),
       } as ErpPendingBranch;
     })
     .filter((b) => b.pendientes > 0);
