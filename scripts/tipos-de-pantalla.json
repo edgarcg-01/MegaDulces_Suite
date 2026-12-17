@@ -35,6 +35,7 @@
     "apps/view/src/app/modules/tienda/pages/tienda-caducidades-expediente.component.ts": "lista",
     "apps/view/src/app/modules/tienda/pages/tienda-limites-gaveta.component.ts": "catalogo",
     "apps/view/src/app/modules/comercial/pages/comercial-customers.component.ts": "catalogo",
+    "apps/view/src/app/modules/comercial/pages/comercial-avance-clientes.component.ts": "tablero",
     "apps/view/src/app/modules/comercial/pages/comercial-fichas-que-no-coinciden.component.ts": "bandeja",
     "apps/view/src/app/modules/rh/pages/rh-caja-de-ahorro.component.ts": "bandeja",
     "apps/view/src/app/modules/rh/pages/rh-caja-de-ahorro-padron.component.ts": "catalogo",

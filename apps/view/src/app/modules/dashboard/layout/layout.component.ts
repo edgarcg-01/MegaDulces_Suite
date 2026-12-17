@@ -508,6 +508,9 @@ export class LayoutComponent implements OnInit, OnDestroy {
         // `[ALC.0.6]` sólo consulta.
         { label: 'Alta de clientes', icon: 'pi pi-user-plus', route: '/comercial/alta-clientes',
           anyOf: [Permission.COMMERCIAL_ALTA_CLIENTES, Permission.COMMERCIAL_ALTA_CLIENTES_CREDITO, Permission.COMMERCIAL_ALTA_CLIENTES_VER] },
+        // `[ALC.10.4.1]` Cuánto falta para la meta del catálogo; de aquí se llega a decidir y a corregir.
+        { label: 'Avance de clientes', icon: 'pi pi-chart-bar', route: '/comercial/avance-clientes',
+          anyOf: [Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER] },
         // `[ALC.7.3]` Lo que dice cada sucursal de un mismo cliente. Pide la llave de escritura en
         // Kepler porque lo que abre es el dictamen de Crédito y Cobranza, no una consulta.
         { label: 'Fichas que no coinciden', icon: 'pi pi-exclamation-triangle', route: '/comercial/fichas-que-no-coinciden',

@@ -19,6 +19,7 @@ import type {
   CrearSolicitudRespuesta,
   DecidirCreditoBody,
   DecidirDuplicadoBody,
+  DecisionDuplicado,
   DocumentoDeSolicitud,
   FijarEscrituraAltaBody,
   LeerDocumentosBody,
@@ -121,7 +122,7 @@ export class CustomerOnboardingController {
   @Put('duplicados')
   @RequirePermissions(Permission.COMMERCIAL_ALTA_CLIENTES)
   @ApiOperation({ summary: 'ALC.6.2 — registra la decisión sobre un grupo de duplicados (revisado / no es duplicado) con la clave que se conserva. NO escribe en Kepler: la baja la hace una persona allá.' })
-  decidirDuplicado(@Body() dto: DecidirDuplicadoBody, @Req() req: { user?: UsuarioDeLaPeticion }): Promise<BandejaDuplicados> {
+  decidirDuplicado(@Body() dto: DecidirDuplicadoBody, @Req() req: { user?: UsuarioDeLaPeticion }): Promise<DecisionDuplicado> {
     return this.service.decidirDuplicado(dto, this.actor(req));
   }
 

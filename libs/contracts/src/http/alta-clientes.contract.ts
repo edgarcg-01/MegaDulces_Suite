@@ -464,10 +464,15 @@ export interface ClaveDuplicada {
   documentos: number | null;
   /** En cuántas de las 9 bases de Kepler existe la clave. Menos de 9 = propagación incompleta. */
   bases: number;
+  /** `[ALC.10.4.2]` Vendió en los últimos 90 días. Sólo viene en la bandeja. */
+  activa?: boolean;
 }
 
 /**
  * `[ALC.6.2]` Un grupo de claves de Kepler que comparten un RFC propio válido.
+ *
+ * `[ALC.10.4.2]` Los grupos salen de las **nueve** bases, con la misma regla que mide el avance
+ * (`commercial.v_customer_identity_resolution`); antes sólo se veían los del concentrador.
  *
  * ⛔ El grupo se DERIVA del ODS en cada consulta; no hay copia del padrón. Lo único guardado es la
  * decisión. El RFC que los agrupa **no sale en el contrato**: es un dato fiscal y no necesita
@@ -485,7 +490,17 @@ export interface GrupoDuplicado {
   nota: string | null;
   decidido_por_nombre: string | null;
   decidido_el: string | null;
+  /** `[ALC.10.4.2]` Cuántas de sus claves vendieron en los últimos 90 días. */
+  activas: number;
+  /** `[ALC.10.4.1]` Se había decidido, pero después entró otra clave al grupo: vuelve a estar pendiente. */
+  reabierto: boolean;
 }
+
+/** `[ALC.10.4.2]` Lo que contesta la decisión: sólo el grupo decidido, para no releer la bandeja entera. */
+export type DecisionDuplicado = Pick<
+  GrupoDuplicado,
+  'estado' | 'clave_conservar' | 'claves_retirar' | 'nota' | 'decidido_por_nombre' | 'decidido_el'
+>;
 
 export interface BandejaDuplicados {
   grupos: GrupoDuplicado[];

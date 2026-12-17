@@ -9,6 +9,14 @@
 ---
 
 ## [Unreleased]
+### Added — Comercial › Avance de clientes, y los clientes repetidos de las nueve sucursales (ALC.10.4 R1 y R2 · 2026-12-16 · en código, sin soltar)
+- «Avance de clientes» dice cuántos faltan para la meta del 24 de diciembre y por qué. Cada cifra abre sus claves, y de cada clave se va a decidir o a ver su ficha.
+- Lo que decide una persona ya cuenta. «Son clientes distintos» resuelve todo el grupo; «es el mismo» resuelve la clave que se queda, y la otra cuando deje de vender. Si entra otra clave con el mismo RFC, se pide decidir otra vez.
+- «Repetidos en Kepler» ve las nueve sucursales, no sólo el CEDIS. Primero van los grupos donde una sola clave sigue vendiendo. Se puede buscar, y una decisión se puede cambiar.
+- Fixed: en «Fichas que no coinciden», las claves que empiezan con C ya no salen como «claves viejas». Siguen vendiendo.
+- Nada de esto escribe en Kepler.
+- Internal: migración `20261216192359` antes que el código. Sin permisos nuevos: el avance pide `COMMERCIAL_ALTA_CLIENTES_KEPLER`.
+
 ### Added — Finanzas › Bancos y conciliación: «Depósitos por identificar» (CSU.51 R1 · 2026-12-16 · en código, sin soltar)
 - Cada depósito del banco se identifica una sola vez y en la Suite: de qué sucursal y día de venta, de qué cliente, o que no es venta. Es lo que hoy se teclea en el libro del banco en Drive.
 - La tarjeta, los traspasos y lo que Kepler ya tiene salen resueltos; sólo aparece lo que falta. Se marcan varios y se contestan de un clic, y lo último se puede deshacer.

@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
+import { ActivatedRoute } from '@angular/router';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
@@ -203,14 +204,16 @@ export class ComercialFichasQueNoCoincidenComponent {
   private readonly svc = inject(AltaClientesService);
 
   readonly bandejaRes = rxResource({ stream: () => this.svc.divergenciaDeKepler() });
-  readonly bandeja = computed(() => this.bandejaRes.value() ?? null);
+  readonly bandeja = computed(() => (this.bandejaRes.hasValue() ? this.bandejaRes.value() : null));
   readonly error = computed(() => {
     const e = this.bandejaRes.error() as HttpErrorResponse | undefined;
     return e ? motivoHttp(e, 'cargar las fichas que no coinciden') : null;
   });
 
   readonly vista = signal<Vista>('identidad');
-  readonly busqueda = signal('');
+  /** `[ALC.10.4.1]` «Avance de clientes» llega con la clave puesta (`?q=`). */
+  private readonly pedida = inject(ActivatedRoute, { optional: true })?.snapshot.queryParamMap.get('q') ?? '';
+  readonly busqueda = signal(this.pedida);
   readonly abierto = signal<ClienteDivergente | null>(null);
 
   readonly todos = computed(() => this.bandeja()?.clientes ?? []);
@@ -284,6 +287,12 @@ export class ComercialFichasQueNoCoincidenComponent {
     if (d === "—") return "Corrígelo en Kepler, en la sucursal que esté mal.";
     return `Corrígelo en Kepler, en ${d}.`;
   }
+
+  /** La clave pedida se abre en la lista donde está: si cayera en otra pestaña, el enlace llevaría a una lista vacía. */
+  private readonly alLlegar = effect(() => {
+    const c = this.pedida ? this.todos().find((x) => x.clave === this.pedida) : undefined;
+    if (c) untracked(() => { this.vista.set(!c.viva ? 'legado' : c.identidad ? 'identidad' : 'contacto'); this.abrir(c); });
+  });
 
   abrir(c: ClienteDivergente): void { this.abierto.set(c); }
 }
