@@ -52,6 +52,7 @@ import { PedirAnticipoDialogComponent, diaInicialDelAnticipo, type AnticipoPedid
 import { AvisoProveedorDialogComponent } from '../components/aviso-proveedor-dialog.component';
 import { ContactosCobranzaDialogComponent } from '../components/contactos-cobranza-dialog.component';
 import { CalendarioLiberarCorteDialogComponent } from '../components/calendario-liberar-corte-dialog.component';
+import { NoEraEstaSalidaDialogComponent, type PagoRegresado } from '../components/no-era-esta-salida-dialog.component';
 import { SuficienciaCuentasPeekComponent } from '../components/suficiencia-cuentas-peek.component';
 import { avisoDelOrigen, lineaDeLaSemana, type AvisoDelOrigen } from './calendario-pagos-suficiencia';
 import type { PaymentCalendarSuficiencia } from '@megadulces/contracts';
@@ -215,7 +216,7 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
   selector: 'app-finanzas-calendario-pagos',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PagosTabsComponent, CalendarioLiberarCorteDialogComponent, CommonModule, FormsModule, RouterLink, ButtonModule, TableModule, InputTextModule, SelectModule, DialogModule, CheckboxModule, ToastModule, TooltipModule, LoadStateComponent, EntityInspectorComponent, ContextHelpComponent, SidePeekComponent, MetricStripComponent, ComprobantesEnBloqueComponent, SegmentedComponent, PedirAnticipoDialogComponent, SemanaPickerComponent, AvisoProveedorDialogComponent, ContactosCobranzaDialogComponent, SuficienciaCuentasPeekComponent],
+  imports: [PagosTabsComponent, CalendarioLiberarCorteDialogComponent, NoEraEstaSalidaDialogComponent, CommonModule, FormsModule, RouterLink, ButtonModule, TableModule, InputTextModule, SelectModule, DialogModule, CheckboxModule, ToastModule, TooltipModule, LoadStateComponent, EntityInspectorComponent, ContextHelpComponent, SidePeekComponent, MetricStripComponent, ComprobantesEnBloqueComponent, SegmentedComponent, PedirAnticipoDialogComponent, SemanaPickerComponent, AvisoProveedorDialogComponent, ContactosCobranzaDialogComponent, SuficienciaCuentasPeekComponent],
   providers: [MessageService, ComprobantesEnBloqueStore],
   template: `
     <!-- [TP.20.3] Las cuatro pantallas de Pagos son un ciclo, no cuatro reportes sueltos. -->
@@ -1165,6 +1166,8 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                         <!-- [PGP.260] Ya pagado por el banco y el SPEI regresó: se marca con la devolución como prueba. -->
                         @if (a.paid_bank_movement_id) {
                           <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" aria-haspopup="dialog" [attr.aria-label]="'El pago de ' + allocationTitle(a) + ' rebotó'" (click)="openRebote(a)">Rebotó…</button>
+                          <!-- [PGP.263] R3: lo marcó pagado una comisión o una compra con tarjeta; el diálogo dice si se puede. -->
+                          <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" aria-haspopup="dialog" [attr.aria-label]="'La salida que marcó pagado a ' + allocationTitle(a) + ' no era la suya'" (click)="abrirNoEraEstaSalida(a)">No era esta salida…</button>
                         }
                       }
                     </td>
@@ -1956,6 +1959,8 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
 
     <!-- [PGP.257] Desbloquear a mano una factura «por confirmar»: vive en su componente (los estilos de la página pasaban el presupuesto). -->
     <app-calendario-liberar-corte-dialog (liberada)="alLiberar($event)" (irAlPago)="irAlPagoDeLaCopia($event)" />
+    <!-- [PGP.263] R3: el pago que el banco marcó pagado con una comisión o una compra con tarjeta vuelve a pendiente. -->
+    <app-no-era-esta-salida-dialog (regresado)="alRegresarPago($event)" />
 
     <!-- Dialog: reprogramar -->
     <p-dialog [(visible)]="reprogramVisible" [modal]="true" header="Mover a otro día" [style]="{ width: '26rem' }">
@@ -3827,6 +3832,24 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
   }
   /** Su copia de Oficinas ya está en un pago: cerrar el panel y llevar a ese día. */
   irAlPagoDeLaCopia(dia: string): void { this.panelAgregar.set(false); this.irAlDia(dia); }
+
+  /** `[PGP.263]` R3 — el diálogo «No era esta salida» (la lectura, el motivo y el envío viven en él). */
+  readonly dlgNoEraEstaSalida = viewChild.required(NoEraEstaSalidaDialogComponent);
+  abrirNoEraEstaSalida(a: PaymentCalendarAllocation): void {
+    this.dlgNoEraEstaSalida().abrir({ id: a.id, titulo: this.allocationTitle(a), importe: a.amount_assigned }, this.siguienteHabil(), this.todayIso);
+  }
+  /** Se regresó: si se movió, el nuevo se forma al final de su día; se recarga y se dice dónde quedó. */
+  async alRegresarPago(r: PagoRegresado): Promise<void> {
+    if (r.fecha && r.nuevoId) await this.ordenarNuevos(r.fecha, [r.nuevoId]);
+    this.invalidarDeuda();
+    this.reload();
+    if (r.noSeMovio) {
+      this.toast.add({ severity: 'warn', summary: 'Quedó pendiente, pero no se movió', detail: r.noSeMovio, life: 10000 });
+    } else {
+      this.toast.add({ severity: 'success', summary: r.fecha ? 'Regresó y se movió' : 'Regresó a pendiente',
+        detail: r.fecha ? `${r.titulo} pasó al ${this.dayLong(r.fecha)}.` : `${r.titulo} sigue en su día, por pagar.` });
+    }
+  }
 
   /** `[PGP.141]` «Esta factura tiene notas de crédito aplicables…»: lo de SU sucursal, o nada. */
   textoNotaDeFactura(cr: { por_sucursal: CreditoPorSucursal[] } | null, sucursal: string | null | undefined): string | null {

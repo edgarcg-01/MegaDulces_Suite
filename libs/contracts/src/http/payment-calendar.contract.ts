@@ -134,6 +134,20 @@ export interface PaymentCalendarRebote {
 }
 
 /**
+ * `[PGP.263]` R3 (D6) — `GET allocations/:id/no-era-esta-salida`: lo que la Suite ve antes de regresar a pendiente un
+ * pago que el banco dio por pagado con una salida que NO era la suya (una comisión del banco o una compra con tarjeta).
+ * `puede` = la salida es de esas dos clases, el pago no es el cargo de un contrato y Kepler no tiene un pago vivo de sus
+ * facturas. Si no, `motivo_no` dice por qué en palabras de Tesorería. Regresarlo es `POST` al mismo camino con `reason`.
+ */
+export interface PaymentCalendarNoEraEstaSalida {
+  puede: boolean;
+  motivo_no: string | null;
+  /** La salida que lo marcó pagado; `clase` null = es una transferencia u otra salida que sí pudo ser la suya. */
+  salida: { fecha: string; importe: number; concepto: string | null; clase: 'comision' | 'tarjeta' | null } | null;
+  kepler: PaymentCalendarRebote['kepler'];
+}
+
+/**
  * `[PGP.190]` Preparar un pago que sale en varias transferencias (`POST allocations/:id/preparar-en-transferencias`):
  * UNA cuenta destino (la del catálogo o la CLABE escrita) y, por transferencia, su importe y su cuenta de ORIGEN. Los
  * importes suman exactamente el pago. Cada transferencia se vuelve un pago del mismo día, ya preparado.

@@ -11,7 +11,7 @@ import type { CfdiDelRenglon } from '@megadulces/contracts/finance/cfdi-factura'
 import { PaymentCalendarDocumentService } from './payment-calendar-document.service';
 // `[PGP.257]` Sólo tipos: el cuerpo es un tipo de contrato (con `import type` no hay metadato que Nest resuelva).
 import type { CorteEvidenciaHttp, CorteLiberacionRow, LiberarCorteBody } from '@megadulces/contracts';
-import type { AnticipoDeudaRow, AnticipoRow, CoberturaDelProgramaHttp, VencidosConMotivo, CorteSueltaRow, GuiaFueraDePrograma, PagosAtrasadosDia, PayableEvidenceFile, PayableEvidenceRow, PaymentCalendarBandeja, PaymentCalendarEnsayoKepler, PaymentCalendarEscrituraKepler, PaymentCalendarAjusteAlSaldo, PaymentCalendarItemDiscountResult, PaymentCalendarPartido, PaymentCalendarRebote, PaymentCalendarReprogramado, PaymentCalendarSuficiencia, PaymentCalendarWeek, PaymentOriginAccount, PayableEvidenceQuery, SupplierCreditRow, SupplierPaymentHabit, SupplierUnappliedCreditRow } from '@megadulces/contracts';
+import type { AnticipoDeudaRow, AnticipoRow, CoberturaDelProgramaHttp, VencidosConMotivo, CorteSueltaRow, GuiaFueraDePrograma, PagosAtrasadosDia, PayableEvidenceFile, PayableEvidenceRow, PaymentCalendarBandeja, PaymentCalendarEnsayoKepler, PaymentCalendarEscrituraKepler, PaymentCalendarAjusteAlSaldo, PaymentCalendarItemDiscountResult, PaymentCalendarNoEraEstaSalida, PaymentCalendarPartido, PaymentCalendarRebote, PaymentCalendarReprogramado, PaymentCalendarSuficiencia, PaymentCalendarWeek, PaymentOriginAccount, PayableEvidenceQuery, SupplierCreditRow, SupplierPaymentHabit, SupplierUnappliedCreditRow } from '@megadulces/contracts';
 
 interface AuthedRequest { user?: { username?: string; full_name?: string } }
 
@@ -473,6 +473,20 @@ export class PaymentCalendarController {
   @ApiOperation({ summary: 'PGP.260 — antes de marcar que un pago YA PAGADO rebotó: la devolución del banco de esa salida y su documento en Kepler. Sólo lee.' })
   rebote(@Param('id') id: string): Promise<PaymentCalendarRebote> {
     return this.svc.vistaDelRebote(id);
+  }
+
+  @Get('allocations/:id/no-era-esta-salida')
+  @RequirePermissions(Permission.FINANCE_PAYMENTS_GESTIONAR)
+  @ApiOperation({ summary: 'PGP.263 R3 — antes de regresar a pendiente un pago que el banco marcó pagado con una comisión o una compra con tarjeta: qué salida fue y qué tiene Kepler. Sólo lee.' })
+  noEraEstaSalidaVista(@Param('id') id: string): Promise<PaymentCalendarNoEraEstaSalida> {
+    return this.svc.vistaNoEraEstaSalida(id);
+  }
+
+  @Post('allocations/:id/no-era-esta-salida')
+  @RequirePermissions(Permission.FINANCE_PAYMENTS_GESTIONAR)
+  @ApiOperation({ summary: 'PGP.263 R3 (D6) — «No era esta salida»: el pago marcado pagado con una comisión o una compra con tarjeta vuelve a pendiente, con motivo (obligatorio) y su fila en la bitácora. Se niega si Kepler tiene vivo un pago de sus facturas.' })
+  noEraEstaSalida(@Param('id') id: string, @Body() body: { reason?: string }, @Req() req: AuthedRequest) {
+    return this.svc.noEraEstaSalida(id, body?.reason, req.user?.username || 'sistema');
   }
 
   @Post('allocations/:id/fallo')

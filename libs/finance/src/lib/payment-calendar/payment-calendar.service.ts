@@ -77,7 +77,8 @@ import { SQL_CUBIERTO, TABLE_BY_SOURCE, recalcularObligacion, type ObligationSou
 import { armarSuficiencia } from './suficiencia-de-cuentas';
 import { leerRebote, reboteParaLaPantalla, type DocumentoDePago, type PagoQueRebota } from './pago-rebotado.sql';
 import { EVENTO_REBOTADO } from './pago-rebotado';
-import type { PaymentCalendarRebote } from '@megadulces/contracts';
+import { leerNoEraEstaSalida, noEraEstaSalidaParaLaPantalla, regresarPorNoEraEstaSalida } from './no-era-esta-salida.sql';
+import type { PaymentCalendarNoEraEstaSalida, PaymentCalendarRebote } from '@megadulces/contracts';
 import { leerEntradaDeSuficiencia } from './suficiencia-de-cuentas.query';
 import type { PaymentCalendarSuficiencia } from '@megadulces/contracts';
 // `[PGP.231]` El tope de llaves de una consulta de evidencia (servidor y pantallas lo leen de aquí).
@@ -4219,6 +4220,30 @@ export class PaymentCalendarService {
       const allocation = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: allocationId }).first();
       if (!allocation) throw new NotFoundException('Pago no encontrado');
       return reboteParaLaPantalla(await leerRebote(trx, tenantId, allocation, () => this.pagoDeKeplerSinLigar(trx, tenantId, allocation)));
+    });
+  }
+
+  /** `[PGP.263]` R3 (D6) — lo que la Suite ve antes de regresar un pago que no pagó esa salida (`GET allocations/:id/no-era-esta-salida`). Sólo lee. */
+  async vistaNoEraEstaSalida(allocationId: string): Promise<PaymentCalendarNoEraEstaSalida> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run(async (trx) => {
+      const allocation = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: allocationId }).first();
+      if (!allocation) throw new NotFoundException('Pago no encontrado');
+      return noEraEstaSalidaParaLaPantalla(await leerNoEraEstaSalida(trx, tenantId, allocation, () => this.pagoDeKeplerSinLigar(trx, tenantId, allocation)));
+    });
+  }
+
+  /**
+   * `[PGP.263]` R3 (D6) — **«No era esta salida»**: el pago que el banco dio por pagado con una comisión o una compra con
+   * tarjeta vuelve a pendiente, con motivo y su fila en la bitácora (`regresarPorNoEraEstaSalida`). La fila se bloquea:
+   * el escritor de Kepler reclama el pago antes de escribir y no escribe uno que no esté pagado.
+   */
+  async noEraEstaSalida(allocationId: string, reason: string | undefined, username: string) {
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run(async (trx) => {
+      const allocation = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: allocationId }).forUpdate().first();
+      if (!allocation) throw new NotFoundException('Pago no encontrado');
+      return regresarPorNoEraEstaSalida(trx, tenantId, allocation, reason, username, () => this.pagoDeKeplerSinLigar(trx, tenantId, allocation));
     });
   }
 
