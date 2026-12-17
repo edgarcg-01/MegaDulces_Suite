@@ -74,6 +74,28 @@ export function piezasDeCajas(cajas: number, uxc: number): number {
 }
 
 /**
+ * `[PQ.197]` Las dos «cajas» de un traspaso: la de la captura (`mayor`, la más grande de la red, que es con la que la
+ * pantalla rotula) y la de la sucursal que recibe (`cajaDestino`, con la que el servidor convierte).
+ */
+export interface CajasDeTraspaso { mayor: number; cajaDestino: number }
+
+/** Un factor usable: sin dato, 1. */
+const factorUsable = (n: number): number => (Number(n) > 0 ? Number(n) : 1);
+
+/**
+ * `[PQ.197]` Cuántas unidades de `factor` trae una caja de la sucursal que recibe. En cajas es 1 aunque las dos
+ * cajas midan distinto: cinco cajas son cinco cajas. En piezas o paquetes manda la de la sucursal.
+ */
+export function porCaja(factor: number, c: CajasDeTraspaso): number {
+  return factorUsable(factor) === factorUsable(c.mayor) ? 1 : factorUsable(c.cajaDestino) / factorUsable(factor);
+}
+
+/** `[PQ.197]` Unidades base de un paquete, si la caja trae `packs` de ellos. */
+export function basePorPaquete(uxc: number, packs: number | null | undefined): number {
+  return factorUsable(uxc) / factorUsable(Number(packs));
+}
+
+/**
  * `[RA-PRO.52]` La misma cantidad, ya como texto: "6 cj 6 pz", "147 cj", "8 pz". Es lo que
  * imprimen el acuse de la pantalla y el PDF de requisición, para que nunca digan cosas distintas.
  * Sin factor de caja válido se muestra en cajas con un decimal, como antes.

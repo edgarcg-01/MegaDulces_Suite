@@ -27,15 +27,16 @@
  * 2. **`c12` lleva 4 decimales, no 2.** `textoKepler` redondea a 2 y es correcto para las columnas
  *    de texto (`c56`, `c57`, `c51`), pero `c12` es `numeric` y en Kepler siempre trae más.
  *
- * ── Las tres formas ─────────────────────────────────────────────────────────────────────────
+ * ── Las cuatro formas ────────────────────────────────────────────────────────────────────────
  *
- * Las tres escriben `c11` en **unidad base**; lo que cambia es qué va en la presentación:
+ * Las cuatro escriben `c11` en **unidad base**; lo que cambia es qué va en la presentación:
  *
  * | caso | `c11` | `c9` | `c55` | `c56` | `c58` |
  * |---|---|---|---|---|---|
  * | cajas enteras con caja en la ficha | base | cajas × factor | la caja de la ficha | cajas | factor |
  * | ficha sin caja (`[PQ.87]`) | base | cajas | la misma base | cajas | 1 |
- * | fracción que da piezas enteras (`[PQ.17]`) y todo traspaso (`[PQ.19]` D24) | base | piezas | la misma base | piezas | 1 |
+ * | fracción que da piezas enteras (`[PQ.17]`) y traspaso sin unidad guardada (`[PQ.19]` D24) | base | piezas | la misma base | piezas | 1 |
+ * | traspaso con la unidad en que se levantó (`[PQ.197]`) | base | cantidad × factor | la levantada | cantidad | factor |
  *
  * Vive aparte del adaptador para poder probar la forma sin un Postgres: el adaptador decide QUÉ
  * caja aplica (ahí están los dos rechazos fail-closed) y esto decide CÓMO se escribe.
@@ -86,7 +87,10 @@ export interface RenglonKepler {
 export function renglonKepler(rs: UnidadResuelta, ln: LineaDeLaSuite): RenglonKepler {
   const costoUnit = rs.divisor > 1 ? Number((ln.costo_caja / rs.divisor).toFixed(4)) : ln.costo_caja;
   // Lo que cuesta UNA presentación de `c55`: con factor 1 la presentación ES la unidad base.
-  const costoPresentacion = rs.por_caja > 1 ? ln.costo_caja : costoUnit;
+  // `[PQ.197]` La presentación puede no ser la caja (un exhibidor de 12 en una caja de 144): su costo es la
+  // parte que le toca del de la caja.
+  const costoPresentacion = rs.por_caja <= 1 ? costoUnit
+    : rs.por_caja === rs.divisor ? ln.costo_caja : (ln.costo_caja / rs.divisor) * rs.por_caja;
   return {
     c9: rs.cantidad,
     c11: rs.unidad,

@@ -9,6 +9,16 @@
 ---
 
 ## [Unreleased]
+### Fixed — Compras y Autoabasto: el traspaso llega a Kepler en la unidad en que se pidió (PQ.197 R1 · 2026-12-17 · en código, sin soltar)
+- Si la sucursal pidió 9 cajas, quien surte lee 9 cajas; si pidió 24 paquetes, lee 24 paquetes. Antes todo llegaba en la unidad suelta.
+- El pedido ya no nace con cantidades surtidas de otro documento.
+- Un traspaso que se manda dos veces ya no hace dos pedidos en Kepler.
+- Las fracciones sólo se aceptan en kilos. Media caja se frena antes de enviar y la pantalla dice cuál renglón es.
+- «Revisa lo que se va a generar» dice cuántos renglones van en cada unidad.
+- Si la sucursal que surte no maneja el producto en esa unidad, el renglón se aparta con su motivo y los demás salen.
+- Los pedidos ya escritos no cambian. Quien tenga abierta la mesa de Compras desde antes tiene que recargarla.
+- Internal: migración `20261217000054` antes que el código. Sin permisos nuevos. Falta el ensayo contra Kepler desde `md`.
+
 ### Added — Comercial › Avance de clientes, y los clientes repetidos de las nueve sucursales (ALC.10.4 R1 y R2 · 2026-12-16 · en código, sin soltar)
 - «Avance de clientes» dice cuántos faltan para la meta del 24 de diciembre y por qué. Cada cifra abre sus claves, y de cada clave se va a decidir o a ver su ficha.
 - Lo que decide una persona ya cuenta. «Son clientes distintos» resuelve todo el grupo; «es el mismo» resuelve la clave que se queda, y la otra cuando deje de vender. Si entra otra clave con el mismo RFC, se pide decidir otra vez.

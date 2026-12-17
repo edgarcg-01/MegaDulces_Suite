@@ -27,6 +27,8 @@
  * `purchase_requisitions.kepler_folio` antes (mig `20261013140000`).
  */
 
+import type { UnidadLevantada } from '../http/unidad-levantada.contract';
+
 export const KEPLER_REQUISITION_SINK_PORT = 'KEPLER_REQUISITION_SINK_PORT';
 
 /**
@@ -66,6 +68,12 @@ export interface KeplerRequisitionLine {
    * Kepler (la mesa deja capturar en piezas). Sin factor, sólo valen cajas enteras.
    */
   piezas_por_caja?: number | null;
+  /**
+   * `[PQ.197]` Sólo `traspaso`: **en qué unidad se levantó** el renglón. Es en la que se escribe (DT31:
+   * 24 paquetes salen como 24 PAQ aunque completen una caja). `null`/ausente = requisición anterior a
+   * `[PQ.197]`, que no la guardó: sale como antes, en unidad base.
+   */
+  pedido?: UnidadLevantada | null;
   /** Costo de UNA caja (`unit_cost`). */
   costo_caja: number;
   /** Importe del renglón (`line_cost`). El adapter no lo re-deriva. */
@@ -148,6 +156,11 @@ export interface KeplerRequisitionResultado {
   kepler?: { sucursal: string; folio: string; renglones: number };
   /** `[PQ.22]` La orden de compra `X-A-35` escrita junto con la requisición (misma sucursal). */
   orden?: { folio: string };
+  /**
+   * `[PQ.197]` DT35 — el pedido **ya estaba** en Kepler con este folio de la Suite (un envío cuya
+   * respuesta se perdió, o un segundo clic): se devuelve ese documento y no se escribe otro.
+   */
+  ya_estaba?: boolean;
   /**
    * ⭐ Qué unidad se usó por renglón, o cuáles no se pudieron resolver. Se devuelve **en los dos
    * casos**: en el feliz es la evidencia de con qué se escribió; en el de rechazo es la lista de
