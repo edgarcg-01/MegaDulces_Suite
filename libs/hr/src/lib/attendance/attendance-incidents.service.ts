@@ -6,6 +6,7 @@ import {
   banderasDe, rechazoDelPaso, textoSemanaCerrada, validarCaptura, PASOS, TODOS_LOS_ESTADOS, TIPOS_INCIDENCIA,
   type Accion, type BanderaIncidencia, type CapturaIncidencia, type EstadoIncidencia,
 } from './logic/incidencias';
+import { validarFolioImss, type CasoImss } from './logic/folio-imss';
 import { RE_FECHA } from './logic/fechas';
 import { numerosDe } from './attendance-firma-digital.service';
 
@@ -72,6 +73,9 @@ export interface FilaIncidencia {
   voided_by_name: string | null;
   voided_at: string | null;
   void_reason: string | null;
+  /** `[NE.4.3]` Incapacidad: folio del IMSS y caso. Null = todavía no se captura. */
+  imss_folio: string | null;
+  imss_case: CasoImss | null;
   hd_30d?: number | null;
   banderas?: BanderaIncidencia[];
   /** `[RH.13.2]` Derivado, no es columna: el nombre de la persona en esa plaza (ver `NOMBRE_EN_LA_PLAZA`). */
@@ -84,7 +88,7 @@ const SELECT_FILA = `
   i.minutes, i.note, i.status, i.authorized_by_name, i.base_schedule_minutes,
   i.created_by, i.created_by_name, i.created_at, i.rated_by, i.rated_by_name, i.rated_at, i.rejection_reason,
   i.audited_by, i.audited_by_name, i.audited_at, i.audit_note,
-  i.voided_by, i.voided_by_name, i.voided_at, i.void_reason`;
+  i.voided_by, i.voided_by_name, i.voided_at, i.void_reason, i.imss_folio, i.imss_case`;
 
 /**
  * `[RH.13.2]` El nombre de la persona detrás del código, en ESA plaza. La misma regla que el directorio y el
@@ -209,6 +213,7 @@ export class HrAttendanceIncidentsService {
         tenant_id: this.tenantCtx.requireTenantId(),
         site_code: c.site_code, person_code: c.person_code, incident_type: c.incident_type,
         date_from: c.date_from, date_to: c.date_to, note: c.note, minutes: c.minutes,
+        imss_folio: c.imss_folio, imss_case: c.imss_case,
         authorized_by_name: c.authorized_by_name, base_schedule_minutes: c.base_schedule_minutes,
         ...(completo ? { end_minutes: c.end_minutes, break_minutes: c.break_minutes } : {}),
         status: directa ? 'calificada' : 'capturada',
@@ -219,6 +224,35 @@ export class HrAttendanceIncidentsService {
       const id = typeof fila === 'object' ? (fila as { id: string }).id : fila;
       const r = await this.leer(trx, id);
       await this.registrar(trx, r, 'creada', null, directa ? 'Capturada y calificada por quien califica.' : 'Entregada para calificar.');
+      return { ...r, banderas: banderasDe(r) };
+    });
+  }
+
+  /**
+   * `[NE.4.3]` Completar o corregir el folio del IMSS de una incapacidad. El papel llega después de la falta,
+   * así que se puede aunque la semana ya esté cerrada: el folio no cambia la asistencia, sólo lo que se manda a
+   * NomiPAQ. No en una anulada ni en una rechazada. Repetir el mismo folio no cambia nada.
+   */
+  async completarFolio(id: string, b: { imss_folio?: unknown; imss_case?: unknown }): Promise<FilaIncidencia> {
+    return this.tk.run(this.tenantCtx.requireTenantId(), async (trx) => {
+      const { rows: [actual] } = await trx.raw<{ rows: FilaIncidencia[] }>(
+        `SELECT ${await this.selectFila(trx)} FROM hr.attendance_incidents i WHERE i.id = ? FOR UPDATE`, [id]);
+      if (!actual) throw new NotFoundException('Esa incidencia ya no existe.');
+      if (actual.status === 'anulada' || actual.status === 'rechazada') {
+        throw new ConflictException(`Esa incidencia está ${actual.status}: ya no lleva folio.`);
+      }
+      const v = validarFolioImss(actual.incident_type, b?.imss_folio, b?.imss_case);
+      if (!v.ok) throw new BadRequestException(v.error);
+      if (v.folio === null) throw new BadRequestException('Escribe el folio del IMSS.');
+      if (actual.imss_folio === v.folio && actual.imss_case === v.caso) {
+        const igual = await this.leer(trx, id);
+        return { ...igual, banderas: banderasDe(igual) };
+      }
+      await trx('hr.attendance_incidents').where({ id })
+        .update({ imss_folio: v.folio, imss_case: v.caso, updated_at: trx.fn.now() });
+      const r = await this.leer(trx, id);
+      const antes = actual.imss_folio ? ` (antes ${actual.imss_folio})` : '';
+      await this.registrar(trx, r, 'editada', actual.status, `Folio del IMSS ${v.folio}, ${v.caso}${antes}.`);
       return { ...r, banderas: banderasDe(r) };
     });
   }

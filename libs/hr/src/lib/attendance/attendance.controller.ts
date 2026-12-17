@@ -266,6 +266,14 @@ export class HrAttendanceController {
     return this.incidents.capturar(b, actorDe(req));
   }
 
+  // Antes de `incidents/:id/:action`, que si no tomaría «imss» como un paso.
+  @Put('incidents/:id/imss')
+  @RequireAnyPermission(Permission.HR_INCIDENTS_CAPTURAR, Permission.HR_INCIDENTS_CALIFICAR)
+  @ApiOperation({ summary: 'RH — completar o corregir el folio del IMSS de una incapacidad ([NE.4.3]).' })
+  completarFolio(@Param('id') id: string, @Body() b: { imss_folio?: string; imss_case?: string }) {
+    return this.incidents.completarFolio(id, b);
+  }
+
   @Post('incidents/:id/:action')
   @RequireAnyPermission(Permission.HR_INCIDENTS_CAPTURAR, Permission.HR_INCIDENTS_CALIFICAR, Permission.HR_INCIDENTS_AUDITAR)
   @ApiOperation({ summary: 'RH — calificar, rechazar, anular o auditar una incidencia.' })

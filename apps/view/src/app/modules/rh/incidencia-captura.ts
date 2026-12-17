@@ -28,7 +28,18 @@ export interface FormCaptura {
   entrega?: string;
   /** `[RH.6.7]` Pago de horas extras: el total pagado, en horas (12.5 = 12 h 30). */
   horasPagadas?: string;
+  /** `[NE.4.3]` Incapacidad: folio del IMSS y caso. Opcionales: el papel puede llegar después. */
+  imss_folio?: string;
+  imss_case?: '' | 'inicial' | 'subsecuente';
 }
+
+/** `[NE.4.3]` Los tipos que llevan folio del IMSS (los mismos que `TIPOS_CON_FOLIO_IMSS` del servidor). */
+export const CON_FOLIO_IMSS = new Set(['incapacidad', 'maternidad', 'riesgo_trabajo']);
+export const llevaFolioImss = (tipo: string): boolean => CON_FOLIO_IMSS.has(tipo);
+export const CASOS_IMSS: { label: string; value: 'inicial' | 'subsecuente' }[] = [
+  { label: 'Inicial', value: 'inicial' },
+  { label: 'Subsecuente', value: 'subsecuente' },
+];
 
 /** `[RH.1.10]` Los tipos de UN solo día (no llevan «Hasta»), como `TIPOS_DE_AJUSTE` del servidor. */
 export const DE_UN_DIA = new Set(['horario_distinto', 'desayuno_distinto', 'comida_distinta', 'cambio_descanso', 'pago_horas_extra']);
@@ -81,6 +92,8 @@ export function cuerpoCaptura(f: FormCaptura, site: string): HrCapturaIncidencia
   // `[RH.17.2]` Horario distinto con el horario completo de ese día: salida y comida, si se llenaron.
   const hdDia = t === 'horario_distinto';
   const comidaDia = hdDia && String(f.comidaDia ?? '').trim() !== '' ? Math.round(Number(f.comidaDia)) : undefined;
+  // `[NE.4.3]` El folio sólo viaja en los tipos que lo llevan y si se escribió; el caso, con él.
+  const folio = CON_FOLIO_IMSS.has(t) ? String(f.imss_folio ?? '').trim() : '';
   return {
     site_code: site, person_code: f.person_code.trim(), incident_type: t, date_from: f.date_from,
     date_to: DE_UN_DIA.has(t) ? undefined : f.date_to || undefined, note: f.note.trim() || undefined,
@@ -92,6 +105,8 @@ export function cuerpoCaptura(f: FormCaptura, site: string): HrCapturaIncidencia
     end_minutes: hdDia ? aMin(f.salida ?? '') : undefined,
     break_minutes: comidaDia,
     deliver: f.deliver || undefined,
+    imss_folio: folio || undefined,
+    imss_case: folio && f.imss_case ? f.imss_case : undefined,
   };
 }
 

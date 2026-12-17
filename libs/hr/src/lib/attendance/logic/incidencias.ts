@@ -27,6 +27,8 @@
  * la ENTREGUE a propósito para que la vea otra persona.
  */
 
+import { validarFolioImss, type CasoImss } from './folio-imss';
+
 export interface TipoIncidencia {
   tipo: string;
   etiqueta: string;
@@ -174,6 +176,9 @@ export interface CapturaIncidencia {
   break_minutes?: unknown;
   /** Quien califica captura ya calificada, salvo que la entregue a propósito. */
   deliver?: unknown;
+  /** `[NE.4.3]` Incapacidad: folio del IMSS y si es inicial o subsecuente. Opcionales: el papel llega después. */
+  imss_folio?: unknown;
+  imss_case?: unknown;
 }
 
 export interface CapturaValida {
@@ -190,6 +195,9 @@ export interface CapturaValida {
   end_minutes: number | null;
   break_minutes: number | null;
   deliver: boolean;
+  /** `[NE.4.3]` Sólo incapacidad, maternidad y riesgo de trabajo; null si no se capturó. */
+  imss_folio: string | null;
+  imss_case: CasoImss | null;
 }
 
 /** `[RH.17.2]` Lo que la pantalla manda vacío cuando el campo opcional no se llenó. */
@@ -314,6 +322,8 @@ export function validarCaptura(b: CapturaIncidencia): { ok: true; valor: Captura
     return { ok: false, error: 'El cambio de descanso es de un solo día: elige el día que descansa.' };
   }
   if (tipo === 'otros' && !nota) return { ok: false, error: 'Con "Otros" hay que escribir el motivo.' };
+  const imss = validarFolioImss(tipo, b.imss_folio, b.imss_case);
+  if (!imss.ok) return { ok: false, error: imss.error };
 
   return {
     ok: true,
@@ -321,6 +331,7 @@ export function validarCaptura(b: CapturaIncidencia): { ok: true; valor: Captura
       site_code: site, person_code: persona, incident_type: tipo, date_from: desde, date_to: hasta,
       note: nota || null, minutes: minutos, authorized_by_name: autorizo || null,
       base_schedule_minutes: base, end_minutes: salida, break_minutes: comida, deliver: b.deliver === true,
+      imss_folio: imss.folio, imss_case: imss.caso,
     },
   };
 }

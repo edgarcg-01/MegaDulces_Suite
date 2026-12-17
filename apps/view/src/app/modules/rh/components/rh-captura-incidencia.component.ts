@@ -7,7 +7,10 @@ import { ButtonModule } from 'primeng/button';
 import type { HrIncidenciaDto, HrTipoIncidenciaDto } from '@megadulces/contracts';
 import { RhService, rhError } from '../rh.service';
 import { diaLargo, firmaHoras, horasTexto } from '../reporte-formato';
-import { COMO_LE_DICEN, TRABAJO_CORRIDO, type FormCaptura, conAutorizacion, cuerpoCaptura, deUnDia, etiquetaConAlias, etiquetaMotivo, etiquetaNota, notaObligatoria } from '../incidencia-captura';
+import {
+  CASOS_IMSS, COMO_LE_DICEN, TRABAJO_CORRIDO, type FormCaptura, conAutorizacion, cuerpoCaptura, deUnDia, etiquetaConAlias, etiquetaMotivo,
+  etiquetaNota, llevaFolioImss, notaObligatoria,
+} from '../incidencia-captura';
 
 interface GrupoTipos { label: string; items: HrTipoIncidenciaDto[]; }
 /** `[RH.18.4]` Un botón de tipo: el nombre que usa RH arriba («Personal»), el tipo oficial abajo («Permiso sin goce»). */
@@ -87,6 +90,16 @@ const guardarAutorizo = (v: string): void => { try { localStorage.setItem(LLAVE_
         <label>Desde <input pInputText type="date" name="desde" [(ngModel)]="f.date_from" required /></label>
         @if (!deUnDia(f.incident_type)) {
           <label>Hasta <input pInputText type="date" name="hasta" [(ngModel)]="f.date_to" [min]="f.date_from" /></label>
+        }
+        @if (llevaFolioImss(f.incident_type)) {
+          <!-- [NE.4.3] Para mandarla a NomiPAQ. Opcional: el papel del IMSS puede llegar después. -->
+          <label>Folio del IMSS (si ya lo trae)
+            <input pInputText name="folioImss" [(ngModel)]="f.imss_folio" placeholder="AB123456" autocomplete="off" maxlength="12" /></label>
+          @if ((f.imss_folio ?? '').trim()) {
+            <label>Incapacidad
+              <p-select [options]="casosImss" optionLabel="label" optionValue="value" name="casoImss" [(ngModel)]="f.imss_case"
+                        placeholder="Inicial o subsecuente" appendTo="body" ariaLabel="Incapacidad inicial o subsecuente" /></label>
+          }
         }
         @if (f.incident_type === 'horas_extra') {
           <label>Horas extra usadas <input pInputText type="time" name="horas" [(ngModel)]="f.horas" required /></label>
@@ -220,6 +233,8 @@ export class RhCapturaIncidenciaComponent {
   readonly etiquetaNota = etiquetaNota;
   readonly conAutorizacion = conAutorizacion;
   readonly etiquetaMotivo = etiquetaMotivo;
+  readonly llevaFolioImss = llevaFolioImss;
+  readonly casosImss = CASOS_IMSS;
 
   /** `[RH.18.3]` Cada tipo con su nombre de Mega Talento («Incapacidad · cita médica»): se ve y se encuentra tecleándolo. */
   readonly conAlias = computed<HrTipoIncidenciaDto[]>(() => this.tipos().map((t) => ({ ...t, etiqueta: etiquetaConAlias(t.tipo, t.etiqueta) })));

@@ -114,6 +114,31 @@ motivo. Las reglas siguen la máquina de estados de `mapa-de-incidencias.ts`:
 - Una regla ya confirmada no se borra: se cierra con motivo y la nueva vale desde hoy. La base lo
   impide aunque el código se equivoque (trigger `payroll_incidence_map_guarda`).
 
+**R3 · qué tiene que llevar el archivo para NomiPAQ** (medido el 2026-12-17 en prod, sólo conteos de
+la tarjeta de incidencias de 2026). Casi 4 de cada 10 renglones no son sólo «clave y fecha»:
+
+- **Las vacaciones** están todas ligadas al control de vacaciones de NomiPAQ, que lleva el ejercicio y
+  la fecha de pago.
+- **Las incapacidades** (enfermedad general, maternidad, riesgo de trabajo) están todas ligadas a su
+  tarjeta de incapacidad. Esa tarjeta lleva el folio del IMSS, los días autorizados, el ramo, si es
+  inicial o subsecuente y el control. En 2026 todas traen folio, y casi todas con la forma de dos
+  letras y seis números.
+- Lo demás (faltas, semana reducida, permisos, ausencias, castigos) sí es clave y fecha.
+
+**Edgar decidió el 2026-12-17 el alcance completo, con folio del IMSS.** Él consigue la plantilla con
+que NomiPAQ importa incidencias, porque CONTPAQi no publica ese formato. Hasta tenerla, R3 se parte:
+
+| | Qué | Depende de la plantilla |
+|---|---|---|
+| R3a | La incapacidad guarda su folio del IMSS y si es inicial o subsecuente | no |
+| R3b | El lote de la semana: lo que se manda, lo que falta y por qué | no |
+| R3c | El archivo, el interruptor y el ensayo en una empresa de prueba de NomiPAQ | sí |
+
+R3a: el folio es **opcional al capturar**. El papel del IMSS llega días después, y RH también llama
+«incapacidad» a una cita médica, que no lleva folio. El folio se exige **al mandar a NomiPAQ**: el lote
+de R3b marca las incapacidades que no lo tienen. Se agrega o se corrige después, aunque la semana ya
+esté cerrada, y queda en la bitácora de la incidencia.
+
 ## 1. Qué problema resuelve
 
 **El sistema de nómina ya existe y lleva 15 años funcionando.** No hay que construirlo: hay que

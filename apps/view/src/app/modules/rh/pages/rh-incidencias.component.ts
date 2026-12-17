@@ -16,7 +16,9 @@ import { RhMarcoComponent } from '../components/rh-marco.component';
 import { RhFirmasSemanaComponent } from '../components/rh-firmas-semana.component';
 import { RhCapturaIncidenciaComponent } from '../components/rh-captura-incidencia.component';
 import { RhAsistenciaEstado } from '../rh-asistencia.estado';
-import { type FormCaptura, conAutorizacion, cuerpoCaptura, deUnDia, etiquetaNota, formNuevo, notaObligatoria } from '../incidencia-captura';
+import {
+  CASOS_IMSS, type FormCaptura, conAutorizacion, cuerpoCaptura, deUnDia, etiquetaNota, formNuevo, llevaFolioImss, notaObligatoria,
+} from '../incidencia-captura';
 import {
   BANDERA_LABEL, ESTADO_INCIDENCIA_LABEL, RhService, etiquetaSemana, fechaCorta, hoyEnMexico, juevesDeLaSemana, rhError,
   sinIdentificarDe, sumarDias,
@@ -173,12 +175,32 @@ const FILTROS: Array<{ value: FiltroEstado; label: string; statuses: string }> =
                 @if (i.incident_type === 'horario_distinto' && i.end_minutes != null) { <dt>Salió a las</dt><dd class="mono">{{ hhmm(i.end_minutes) }}</dd> }
                 @if (i.incident_type === 'horario_distinto' && i.break_minutes != null) { <dt>Comida</dt><dd class="mono">{{ i.break_minutes }} min</dd> }
                 @if (i.authorized_by_name) { <dt>Autorizó</dt><dd>{{ i.authorized_by_name }}</dd> }
+                @if (llevaFolioImss(i.incident_type)) {
+                  <dt>Folio del IMSS</dt>
+                  <dd class="ri-folio">
+                    @if (i.imss_folio) { <span class="mono">{{ i.imss_folio }}</span>@if (i.imss_case) { · {{ i.imss_case }} } }
+                    @else { <span class="ri-falta">Falta para mandarla a NomiPAQ</span> }
+                    @if (puedeFolio(i) && !folioForm()) {
+                      <p-button [label]="i.imss_folio ? 'Corregir folio' : 'Agregar folio'" [text]="true" severity="secondary" size="small" (onClick)="abrirFolio(i)" />
+                    }
+                  </dd>
+                }
                 <dt>Capturó</dt><dd>{{ i.created_by_name || '—' }}</dd>
                 @if (i.rated_by_name) { <dt>{{ i.status === 'rechazada' ? 'Rechazó' : 'Calificó' }}</dt><dd>{{ i.rated_by_name }}</dd> }
                 @if (i.rejection_reason) { <dt>Motivo del rechazo</dt><dd>{{ i.rejection_reason }}</dd> }
                 @if (i.audited_by_name) { <dt>Auditó</dt><dd>{{ i.audited_by_name }}@if (i.audit_note) { — {{ i.audit_note }} }</dd> }
                 @if (i.voided_by_name) { <dt>Anuló</dt><dd>{{ i.voided_by_name }} — {{ i.void_reason }}</dd> }
               </dl>
+              @if (folioForm(); as ff) {
+                <div class="ri-motivo">
+                  <label>Folio del IMSS <input pInputText [ngModel]="ff.folio" (ngModelChange)="folioForm.set({ folio: $event, caso: ff.caso })" placeholder="AB123456" autocomplete="off" maxlength="12" id="ri-folio" /></label>
+                  <label>Incapacidad
+                    <p-select [options]="casosImss" optionLabel="label" optionValue="value" [ngModel]="ff.caso" (ngModelChange)="folioForm.set({ folio: ff.folio, caso: $event })"
+                              placeholder="Inicial o subsecuente" appendTo="body" ariaLabel="Incapacidad inicial o subsecuente" /></label>
+                  <p-button label="Guardar folio" size="small" [disabled]="!ff.folio.trim() || !ff.caso" [loading]="ocupado()" (onClick)="guardarFolio(i)" />
+                  <p-button label="Cancelar" [text]="true" size="small" [disabled]="ocupado()" (onClick)="folioForm.set(null)" />
+                </div>
+              }
               @if ((i.banderas ?? []).length) {
                 <ul class="ri-flags">@for (b of i.banderas ?? []; track b) { <li>{{ banderaLabel[b] }}</li> }</ul>
               }
@@ -262,6 +284,8 @@ const FILTROS: Array<{ value: FiltroEstado; label: string; statuses: string }> =
     .ri-dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--fs-sm); }
     .ri-dl dt { color: var(--text-muted); }
     .ri-dl dd { margin: 0; color: var(--text-main); overflow-wrap: anywhere; }
+    .ri-folio { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+    .ri-falta { color: var(--text-main); font-weight: 600; }
     .ri-flags { margin: 0; padding-left: var(--sp-4); font-size: var(--fs-sm); color: var(--warn-soft-fg); }
     .ri-acciones { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
     .ri-motivo { display: flex; gap: var(--sp-2); align-items: flex-end; flex-wrap: wrap; }
@@ -316,6 +340,10 @@ export class RhIncidenciasComponent implements OnInit {
   readonly ocupado = signal(false);
   readonly aviso = signal<{ texto: string; mal: boolean } | null>(null);
   readonly pendiente = signal<{ accion: HrAccionIncidencia } | null>(null);
+  /** `[NE.4.3]` El folio del IMSS que se está escribiendo (null = cerrado). */
+  readonly folioForm = signal<{ folio: string; caso: '' | 'inicial' | 'subsecuente' } | null>(null);
+  readonly llevaFolioImss = llevaFolioImss;
+  readonly casosImss = CASOS_IMSS;
   readonly motivo = signal('');
   readonly modoReabrir = signal(false);
   /** `[RH.1.6b]` La gente sin identificar que frenó el cierre (del 409), y el motivo para cerrar igual. */
@@ -393,10 +421,36 @@ export class RhIncidenciasComponent implements OnInit {
   abrir(i: HrIncidenciaDto): void {
     this.sel.set(i);
     this.pendiente.set(null);
+    this.folioForm.set(null);
     this.bitacora.set([]);
     this.api.bitacora(i.id).subscribe({ next: (b) => this.bitacora.set(b), error: () => this.bitacora.set([]) });
   }
-  cerrar(): void { this.sel.set(null); this.pendiente.set(null); }
+  cerrar(): void { this.sel.set(null); this.pendiente.set(null); this.folioForm.set(null); }
+
+  /** `[NE.4.3]` El folio se agrega o corrige aunque la semana esté cerrada (no cambia la asistencia); no en una quitada. */
+  puedeFolio(i: HrIncidenciaDto): boolean {
+    return (this.puede.capturar() || this.puede.calificar()) && i.status !== 'anulada' && i.status !== 'rechazada';
+  }
+  abrirFolio(i: HrIncidenciaDto): void {
+    this.folioForm.set({ folio: i.imss_folio ?? '', caso: i.imss_case ?? '' });
+    setTimeout(() => document.getElementById('ri-folio')?.focus());
+  }
+  guardarFolio(i: HrIncidenciaDto): void {
+    const ff = this.folioForm();
+    if (!ff || !ff.caso || this.ocupado()) return;
+    this.ocupado.set(true);
+    this.aviso.set(null);
+    this.api.completarFolio(i.id, { imss_folio: ff.folio, imss_case: ff.caso }).subscribe({
+      next: (n) => {
+        this.ocupado.set(false);
+        this.folioForm.set(null);
+        this.aviso.set({ texto: 'Folio del IMSS guardado.', mal: false });
+        this.abrir(n);
+        this.cargar();
+      },
+      error: (e) => { this.ocupado.set(false); this.aviso.set({ texto: rhError(e, 'No se pudo guardar el folio. Nada cambió.'), mal: true }); },
+    });
+  }
 
   tipoDe(i: HrIncidenciaDto): HrTipoIncidenciaDto | undefined { return this.tiposPorClave().get(i.incident_type); }
   periodo(i: HrIncidenciaDto): string { return i.date_from === i.date_to ? fechaCorta(i.date_from) : `${fechaCorta(i.date_from)} – ${fechaCorta(i.date_to)}`; }

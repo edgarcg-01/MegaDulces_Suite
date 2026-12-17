@@ -315,6 +315,9 @@ export interface HrIncidenciaDto {
   voided_by_name: string | null;
   voided_at: string | null;
   void_reason: string | null;
+  /** `[NE.4.3]` Incapacidad: folio del IMSS (AB123456) y caso. Null = falta; opcional: una API anterior no lo manda. */
+  imss_folio?: string | null;
+  imss_case?: 'inicial' | 'subsecuente' | null;
   hd_30d?: number | null;
   banderas?: HrBanderaIncidencia[];
   /**
@@ -379,6 +382,15 @@ export interface HrCapturaIncidenciaBody {
   break_minutes?: number | null;
   /** Quien califica captura ya calificada, salvo que la entregue a propósito para otra persona. */
   deliver?: boolean;
+  /** `[NE.4.3]` Incapacidad, maternidad o riesgo de trabajo: folio del IMSS y caso. Opcionales al capturar. */
+  imss_folio?: string;
+  imss_case?: 'inicial' | 'subsecuente';
+}
+
+/** `[NE.4.3]` `PUT /hr/attendance/incidents/:id/imss` — completar o corregir el folio del IMSS. */
+export interface HrFolioImssBody {
+  imss_folio: string;
+  imss_case: 'inicial' | 'subsecuente';
 }
 
 export interface HrPasoIncidenciaDto {

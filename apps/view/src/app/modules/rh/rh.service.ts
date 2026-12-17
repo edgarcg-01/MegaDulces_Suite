@@ -3,7 +3,7 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { Observable } from 'rxjs';
 import type {
   HrAccionIncidencia, HrAjusteHorasExtraBody, HrAjusteHorasExtraDto, HrAsistenciaResponse, HrBancoHorasExtraDto, HrCapturaIncidenciaBody, HrCierreDto, HrEstadoDia, HrEstadoIncidencia, HrSinIdentificarDto,
-  HrHorarioPersonaBody, HrIncidenciaDto, HrIncidenciasDePersonaDto, HrLotePendienteDto, HrResumenDePersonaDto, HrOrdenesResponse, HrPasoIncidenciaDto, HrPersonaDirectorioDto, HrQuitarReabriendoDto, HrRelojBody,
+  HrFolioImssBody, HrHorarioPersonaBody, HrIncidenciaDto, HrIncidenciasDePersonaDto, HrLotePendienteDto, HrResumenDePersonaDto, HrOrdenesResponse, HrPasoIncidenciaDto, HrPersonaDirectorioDto, HrQuitarReabriendoDto, HrRelojBody,
   HrRelojDto, HrRelojEstadoDto, HrSemaforoReloj, HrSiteDto, HrTipoIncidenciaDto,
   HrAltaPersonaBody, HrBajaPlazaBody, HrBajaPlazaDto, HrCrucesDto, HrFichaPlazaBody, HrFichaPlazaDto, HrLigarBody, HrLigarResultadoDto, HrPersonaBuscadaDto, HrSinPersonaResponse,
   HrArchivarPersonaBody, HrBajaLoteBody, HrBajaLoteResultadoDto, HrBajaResultadoDto, HrCatalogosFichaDto, HrFichaPersonaDto,
@@ -86,6 +86,11 @@ export class RhService {
   /** `[RH.29.6]` Quitar de una semana cerrada: se reabre con el mismo justificante y se quita, en un paso. */
   quitarIncidenciaReabriendo(id: string, reason: string): Observable<HrQuitarReabriendoDto> {
     return this.http.post<HrQuitarReabriendoDto>(`${this.base}/closures/incidents/${encodeURIComponent(id)}/void`, { reason });
+  }
+
+  /** `[NE.4.3]` Completar o corregir el folio del IMSS de una incapacidad (se puede con la semana cerrada). */
+  completarFolio(id: string, b: HrFolioImssBody): Observable<HrIncidenciaDto> {
+    return this.http.put<HrIncidenciaDto>(`${this.base}/incidents/${encodeURIComponent(id)}/imss`, b);
   }
 
   paso(id: string, accion: HrAccionIncidencia, reason?: string): Observable<HrIncidenciaDto> {
