@@ -24,6 +24,7 @@
  */
 import type { CierreKeplerPago } from '@megadulces/contracts';
 import { MIN_MOTIVO_AUNQUE_SALIO, cierreCompleto, esPagoConDinero } from '@megadulces/contracts';
+import { sqlEsComision, sqlPudoSerSuSalida } from './comision-o-tarjeta';
 import { sqlDescargaNoDevuelta, sqlLibroNoDevuelta, sqlSalidaAOtraCuenta } from './pago-por-el-banco.sql';
 
 /** Pesos de tolerancia (los mismos del carril del banco). */
@@ -66,6 +67,7 @@ function sqlOtrosQueLaReclaman(importe: string, fecha: string): string {
  * salida ajena. `[PGP.262]` `otros` dice cuántos pagos abiertos más la pueden reclamar, y el orden pone **primero las que
  * nadie se pelea**: si existe una salida que sólo este pago puede ser, ésa es la que decide; la ambigua sólo sale cuando
  * no hay otra, y entonces avisa en vez de frenar.
+ * `[PGP.263]` Sin las comisiones del banco (`sqlPudoSerSuSalida`): no son la salida de un proveedor.
  */
 export const SQL_SALIDA_QUE_LO_PAGO = `
 WITH p AS (SELECT ?::uuid AS tenant, ?::numeric AS monto, ?::date AS dia, ?::date AS hoy, ?::uuid AS pago, ?::text AS destino)
@@ -78,6 +80,7 @@ SELECT x.fuente, to_char(x.fecha, 'YYYY-MM-DD') AS fecha, x.cuenta, x.importe::f
      AND b.movement_date BETWEEN p.dia - ${DIAS_ANTES} AND p.hoy
      AND ${sqlLibroNoDevuelta('b')}
      AND NOT ${sqlSalidaAOtraCuenta('b.concept', 'p.destino')}
+     AND ${sqlPudoSerSuSalida('b.concept', 'p.pago')}
      AND NOT EXISTS (SELECT 1 FROM finance.payment_allocations o
                       WHERE o.tenant_id = p.tenant AND o.id <> p.pago AND o.status <> 'cancelled' AND o.paid_bank_movement_id = b.id)
   UNION ALL
@@ -89,6 +92,7 @@ SELECT x.fuente, to_char(x.fecha, 'YYYY-MM-DD') AS fecha, x.cuenta, x.importe::f
      AND s.movement_date BETWEEN p.dia - ${DIAS_ANTES} AND p.hoy
      AND ${sqlDescargaNoDevuelta('s')}
      AND NOT ${sqlSalidaAOtraCuenta('s.concept', 'p.destino')}
+     AND ${sqlPudoSerSuSalida('s.concept', 'p.pago')}
   UNION ALL
   SELECT 'varias transferencias con la misma referencia', z.movement_date, z.cuenta, z.total,
          ${sqlOtrosQueLaReclaman('z.total', 'z.movement_date')} FROM (
@@ -99,6 +103,7 @@ SELECT x.fuente, to_char(x.fecha, 'YYYY-MM-DD') AS fecha, x.cuenta, x.importe::f
        AND g.movement_date BETWEEN p.dia - ${DIAS_ANTES} AND p.hoy
        AND ${sqlLibroNoDevuelta('g')}
        AND NOT ${sqlSalidaAOtraCuenta('g.concept', 'p.destino')}
+       AND NOT ${sqlEsComision('g.concept')}
      GROUP BY 1, 2, 3) z, p
    WHERE z.ref IS NOT NULL AND z.ref !~ '^0+$' AND z.n >= 2 AND abs(z.total - p.monto) < ${TOLERANCIA}
 ) x

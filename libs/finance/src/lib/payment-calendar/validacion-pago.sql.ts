@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 import {
   validarPagos, type ComprobanteBanco, type MovimientoBanco, type PagoAValidar, type ValidacionPago,
 } from '@megadulces/contracts/finance/validacion-pago';
+import { claseDeCargo, sqlEsPagoDeContrato } from './comision-o-tarjeta';
 import { SQL_COBERTURA_CUENTAS, SQL_MOVIMIENTOS_BANCO, periodosDe } from './fuera-de-programa.sql';
 import { sqlSalidasDevueltas } from './pago-por-el-banco.sql';
 
@@ -30,7 +31,7 @@ function sumarDias(fecha: string, n: number): string {
 /** Los pagos vigentes (no cancelados) de la ventana, con su día. Parámetros: `[tenant, desde, hasta]`. */
 export const SQL_PAGOS_A_VALIDAR = `
 SELECT a.id::text AS id, to_char(l.lot_date, 'YYYY-MM-DD') AS dia, a.amount_assigned::float8 AS importe,
-       a.bank_account_id::text AS cuenta_id, a.payment_method AS metodo
+       a.bank_account_id::text AS cuenta_id, a.payment_method AS metodo, ${sqlEsPagoDeContrato('a.id')} AS de_contrato
   FROM finance.payment_allocations a
   JOIN finance.payment_calendar_lots l ON l.id = a.lot_id
  WHERE a.tenant_id = ? AND a.status <> 'cancelled'
@@ -92,9 +93,11 @@ export async function leerValidacionDeLosDias(trx: Knex | Knex.Transaction, tena
   // «Pagado» escribía su `X-D-26` con dinero que regresó.
   const devueltas = new Set(((await trx.raw(sqlSalidasDevueltas(), [tenantId, sumarDias(gDesde, -5), sumarDias(gHasta, 5)])).rows as { id: string }[]).map((r) => r.id));
   const movsTodos = ((await trx.raw(SQL_MOVIMIENTOS_BANCO, [tenantId, sumarDias(gDesde, -5), sumarDias(gHasta, 5)])).rows as
-    { id: string; cuenta_id: string; fecha: string; salida: number; fecha_invalida: boolean }[])
+    { id: string; cuenta_id: string; fecha: string; salida: number; fecha_invalida: boolean; concepto: string | null }[])
     .filter((m) => m.salida > 0 && !devueltas.has(m.id))
-    .map<MovimientoBanco>((m) => ({ id: m.id, cuenta_id: m.cuenta_id, fecha: m.fecha, importe: Number(m.salida), fecha_invalida: !!m.fecha_invalida || m.fecha > hoy }));
+    .map<MovimientoBanco>((m) => ({ id: m.id, cuenta_id: m.cuenta_id, fecha: m.fecha, importe: Number(m.salida), fecha_invalida: !!m.fecha_invalida || m.fecha > hoy,
+      // `[PGP.263]` Una comisión o una compra con tarjeta sólo valida el cargo de un contrato.
+      cargo: claseDeCargo(m.concepto) }));
   const compsTodos = ((await trx.raw(SQL_COMPROBANTES_A_VALIDAR, [tenantId, sumarDias(gDesde, -5), sumarDias(gHasta, 5)])).rows as
     { id: string; importe: number | null; fecha: string | null; origen: string }[])
     .map<ComprobanteBanco>((c) => ({ id: c.id, importe: Number(c.importe ?? 0), fecha: c.fecha, cuenta_id: cuentaDeOrigen(c.origen, cobertura) }));
