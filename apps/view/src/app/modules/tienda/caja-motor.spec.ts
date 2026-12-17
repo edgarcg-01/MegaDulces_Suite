@@ -1,5 +1,5 @@
 // [PDV.31] Sin `import ... from 'vitest'`: la config usa `globals: true`.
-import { avisoTrasEntrar, precioDeOrigen, teclaTrasCobrar, abreGavetaAlCobrar, elegirTurnoDeCaja, TurnoElegible, calibrarGaveta, edadTexto, bloqueoPorGaveta, ESC_POS_ESTADO, escPosAbrirGaveta, leerEstadoGaveta, errorEfectivo, esCorreccionInmediata, leerComando, leerImporte, LineaCaja, precioRenglon, totalesCaja } from './caja-motor';
+import { moverConteo, siguienteSinContar, avisoTrasEntrar, precioDeOrigen, teclaTrasCobrar, abreGavetaAlCobrar, elegirTurnoDeCaja, TurnoElegible, calibrarGaveta, edadTexto, bloqueoPorGaveta, ESC_POS_ESTADO, escPosAbrirGaveta, leerEstadoGaveta, errorEfectivo, esCorreccionInmediata, leerComando, leerImporte, LineaCaja, precioRenglon, totalesCaja } from './caja-motor';
 
 // Los precios son los cobrados en Yurécuaro del 24 al 30 de octubre (prototipo validado con Edgar).
 const linea = (p: Partial<LineaCaja>): LineaCaja => ({
@@ -211,5 +211,38 @@ describe("[PDV.CLI] el aviso de un escaneo se quita cuando el siguiente producto
   });
   it("sin aviso, sigue sin aviso", () => {
     expect(avisoTrasEntrar(null)).toBeNull();
+  });
+});
+
+describe("[PDV.CLI] el peso o las piezas antes del nombre", () => {
+  it("1.58*palomita busca «palomita» y lleva 1.58", () => {
+    expect(leerComando("1.58*palomita")).toEqual({ tipo: "texto", texto: "palomita", cantidad: 1.58 });
+    expect(leerComando("3 * chocolate abuelita")).toEqual({ tipo: "texto", texto: "chocolate abuelita", cantidad: 3 });
+    expect(leerComando("1,5*cacahuate")).toEqual({ tipo: "texto", texto: "cacahuate", cantidad: 1.5 });
+  });
+  it("sin cantidad el nombre se busca como antes, y con código sigue siendo código", () => {
+    expect(leerComando("cocada")).not.toHaveProperty("cantidad");
+    expect(leerComando("5*33061")).toEqual({ tipo: "codigo", codigo: "33061", cantidad: 5, conCantidad: true });
+  });
+  it("NEGATIVA: cero antes del nombre no se acepta", () => {
+    expect(leerComando("0*palomita").tipo).toBe("invalido");
+  });
+});
+
+describe("[PDV.CLI] el conteo del fondo se puede corregir", () => {
+  const total = 12;
+  it("Enter salta a la siguiente que falta contar, no a la siguiente de la lista", () => {
+    // contadas de la 0 a la 4; se corrigió la 1: sigue la 5
+    expect(siguienteSinContar([1, 2, 0, 0, 3], 1, total)).toBe(5);
+    expect(siguienteSinContar([1, undefined, 0], 0, total)).toBe(1);
+  });
+  it("con todas contadas, va al paso de confirmar", () => {
+    expect(siguienteSinContar(Array(total).fill(0), 3, total)).toBe(total);
+  });
+  it("↑ y ↓ no salen de la lista", () => {
+    expect(moverConteo(0, total, -1)).toBe(0);
+    expect(moverConteo(5, total, -1)).toBe(4);
+    expect(moverConteo(total, total, 1)).toBe(total);
+    expect(moverConteo(total, total, -1)).toBe(total - 1);
   });
 });

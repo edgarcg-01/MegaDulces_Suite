@@ -96,7 +96,8 @@ export function totalesCaja(lineas: LineaCaja[]): TotalesCaja {
 export type Comando =
   | { tipo: 'vacio' }
   | { tipo: 'codigo'; codigo: string; cantidad: number; conCantidad: boolean }
-  | { tipo: 'texto'; texto: string }
+  /** `cantidad`: el peso o las piezas tecleadas antes del nombre (`1.58*palomita`); ausente = 1. */
+  | { tipo: 'texto'; texto: string; cantidad?: number }
   | { tipo: 'invalido'; razon: string };
 
 /**
@@ -107,7 +108,16 @@ export type Comando =
 export function leerComando(entrada: string): Comando {
   const v = entrada.trim().replace(/\s+/g, ' ');
   if (!v) return { tipo: 'vacio' };
-  if (/[a-zñáéíóú]/i.test(v)) return { tipo: 'texto', texto: v };
+  if (/[a-zñáéíóú]/i.test(v)) {
+    // `[PDV.CLI]` El peso o las piezas también van antes del nombre: `1.58*palomita` busca «palomita» y entra con 1.58.
+    const p = v.match(/^(\d+(?:[.,]\d+)?)\s*\*\s*(.+)$/);
+    if (p && /[a-zñáéíóú]/i.test(p[2])) {
+      const cantidad = Number(p[1].replace(',', '.'));
+      if (!(cantidad > 0)) return { tipo: 'invalido', razon: 'La cantidad debe ser mayor que cero.' };
+      return { tipo: 'texto', texto: p[2].trim(), cantidad };
+    }
+    return { tipo: 'texto', texto: v };
+  }
   const m = v.replace(/\s/g, '').match(/^(\d+(?:[.,]\d+)?)\*(\d+)$/);
   if (m) {
     const cantidad = Number(m[1].replace(',', '.'));
@@ -283,4 +293,18 @@ export function edadTexto(iso: string | null | undefined, ahora: number): string
  */
 export function avisoTrasEntrar<A extends { escaneo?: boolean }>(a: A | null): A | null {
   return a?.escaneo ? null : a;
+}
+
+/**
+ * `[PDV.CLI]` El conteo por piezas (fondo, retiro, corte) se puede corregir: con ↑ ↓ o un clic se vuelve a otra
+ * denominación. Al dar Enter, el conteo salta a la siguiente que falta contar; `total` = ya están todas.
+ */
+export function siguienteSinContar(vals: readonly (number | undefined)[], desde: number, total: number): number {
+  for (let j = desde + 1; j < total; j++) if (vals[j] === undefined) return j;
+  return total;
+}
+
+/** `[PDV.CLI]` La denominación a la que lleva ↑ (−1) o ↓ (+1); `total` es el paso de confirmar. */
+export function moverConteo(i: number, total: number, dir: -1 | 1): number {
+  return Math.min(Math.max(i + dir, 0), total);
 }

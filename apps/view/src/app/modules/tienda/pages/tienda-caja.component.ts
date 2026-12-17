@@ -31,7 +31,7 @@ import { ticketDeCaja } from '../caja-libro/ticket-de-caja';
 import { imprimirTicketVenta } from '../../comercial/ticket-venta';
 import {
   EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
-  leerImporte, pesos, avisoTrasEntrar, precioDeOrigen, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
+  leerImporte, moverConteo, pesos, siguienteSinContar, avisoTrasEntrar, precioDeOrigen, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
 } from '../caja-motor';
 
 /**
@@ -62,7 +62,8 @@ interface Pago {
 /** `escaneo`: lo dijo un escaneo; el siguiente producto que entra al ticket lo deja sin efecto y lo quita. */
 interface Aviso { tipo: 'error' | 'aviso' | 'ok'; texto: string; escaneo?: boolean }
 /** [PDV.AUT] AUT.2: `corte` es el conteo ciego que cierra el turno (DT2). */
-interface Conteo { tipo: 'apertura' | 'retiro' | 'corte'; i: number; vals: number[]; pin: boolean }
+/** `vals[i]`: piezas de la denominación i; `undefined` = todavía no se cuenta (se puede volver con ↑ ↓ o un clic). */
+interface Conteo { tipo: 'apertura' | 'retiro' | 'corte'; i: number; vals: (number | undefined)[]; pin: boolean }
 interface Autorizacion { accion: 'quitar' | 'bajar' | 'cancelar'; indice: number; motivo: number }
 
 const CANAL_CLIENTE = 'md-caja-cliente';
@@ -215,9 +216,9 @@ function horaDelActo(iso: string): string {
             <div class="cj-sub">{{ c.tipo === 'apertura' ? 'Cuenta por pieza; la caja suma. Sin turno abierto no se vende.' : c.tipo === 'corte' ? 'Cuenta todo lo que hay en la gaveta. La caja no dice cuánto debería haber: la diferencia la ve tu encargada.' : 'La caja no dice cuánto hay en la gaveta: lo cuentas tú y lo cuenta quien lo recibe.' }}</div>
             <div class="cj-dens">
             @for (d of denomsMx; track d.key; let i = $index) {
-              <div class="cj-fila cj-den" [class.cj-den-on]="i === c.i && !c.pin">
+              <div class="cj-fila cj-den" [class.cj-den-on]="i === c.i && !c.pin" (mousedown)="elegirDenominacion(i, $event)">
                 <span>{{ d.label }} <span class="cj-sub">{{ d.familia }}</span></span>
-                <span class="num">{{ c.vals[i] === undefined ? '—' : c.vals[i] + ' = ' + dinero(c.vals[i] * d.valor) }}</span>
+                <span class="num">{{ c.vals[i] === undefined ? '—' : c.vals[i] + ' = ' + dinero((c.vals[i] ?? 0) * d.valor) }}</span>
               </div>
             }
             </div>
@@ -315,7 +316,7 @@ function horaDelActo(iso: string): string {
     </app-load-state>
 
     <footer class="cj-pie" aria-label="Teclas de este momento">
-      @if (conteo(); as c) { <span>Teclea cuántas piezas y <kbd>Enter</kbd> (vacío = 0)</span><span><kbd>Esc</kbd> {{ c.tipo === 'apertura' ? 'empezar de nuevo' : c.tipo === 'corte' ? 'no cortar todavía' : 'no retirar' }}</span> }
+      @if (conteo(); as c) { <span>Teclea cuántas piezas y <kbd>Enter</kbd> (vacío = 0)</span><span><kbd>↑</kbd> <kbd>↓</kbd> corregir otra</span><span><kbd>Esc</kbd> {{ c.tipo === 'apertura' ? 'empezar de nuevo' : c.tipo === 'corte' ? 'no cortar todavía' : 'no retirar' }}</span> }
       @else if (auth()) { <span><kbd>1</kbd>–<kbd>4</kbd> motivo</span><span>PIN y <kbd>Enter</kbd></span><span><kbd>Esc</kbd> no hacerlo</span> }
       @else if (buscandoCliente()) { <span>Escribe nombre, RFC o clave y elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>Enter</kbd> ponerlo en el ticket</span><span><kbd>Enter</kbd> vacío = público en general</span><span><kbd>Esc</kbd> volver a vender</span> }
       @else if (verificando()) { <span>Escanea el código, o escribe parte del nombre y elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>Enter</kbd> ver el precio</span><span><kbd>F9</kbd> ver todos</span><span><kbd>Esc</kbd> volver a vender</span> }
@@ -342,7 +343,7 @@ function horaDelActo(iso: string): string {
     .cj-libro { display: inline-flex; align-items: center; gap: var(--sp-1); }
     .cj-dens { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--sp-3); font-size: var(--fs-body); }
     .cj-suc { display: inline-flex; align-items: center; gap: var(--sp-2); font-weight: 600; }
-    .cj-den { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); }
+    .cj-den { padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); cursor: pointer; }
     .cj-den-on { background: var(--surface-selected-bg); box-shadow: inset 3px 0 0 var(--action); }
     .cj-hb-on { border-color: var(--action); color: var(--action); }
     .cj-grupo { font-size: var(--fs-sm); color: var(--text-muted); white-space: nowrap; }
@@ -471,7 +472,7 @@ export class TiendaCajaComponent implements OnDestroy {
   readonly sumaConteo = computed(() => {
     const c = this.conteo();
     if (!c) return 0;
-    return r2(c.vals.reduce((a, n, i) => a + n * this.denomsMx[i].valor, 0));
+    return r2(c.vals.reduce<number>((a, n, i) => a + (n ?? 0) * this.denomsMx[i].valor, 0));
   });
   readonly dinero = pesos;
 
@@ -799,7 +800,11 @@ export class TiendaCajaComponent implements OnDestroy {
   // ── Venta ──
   private async entrar(v: string): Promise<void> {
     const res = this.resultados();
-    if (res.length) { const h = res[this.hit()]; this.cerrarResultados(); this.limpiar(); await this.agregarPorCodigo(h.codigo, 1, false); return; }
+    if (res.length) {
+      // `[PDV.CLI]` `1.58*palomita`: el resultado elegido entra con el peso o las piezas tecleadas antes del nombre.
+      const q = ((c) => (c.tipo === 'texto' ? c.cantidad : undefined))(leerComando(v));
+      const h = res[this.hit()]; this.cerrarResultados(); this.limpiar(); await this.agregarPorCodigo(h.codigo, q ?? 1, q !== undefined); return;
+    }
     const c = leerComando(v);
     if (c.tipo === 'vacio') return this.avisarEscaneo('aviso', 'Escanea un producto. Para cobrar: F12.');
     if (c.tipo === 'invalido') return this.avisarEscaneo('error', c.razon);
@@ -915,7 +920,7 @@ export class TiendaCajaComponent implements OnDestroy {
     e.preventDefault();
     if (this.verificando()) { const h = this.resultados()[i]; this.cerrarResultados(); if (h) void this.verificar(h.codigo); return; }
     this.hit.set(i);
-    void this.entrar('');
+    void this.entrar(this.texto().trim());
   }
   private cerrarResultados(): void { this.busquedaId++; this.resultados.set([]); this.buscandoTexto.set(false); }
   unidadesTexto(h: HalladoCatalogo): string { return h.unidades.map((u) => u.u + ' ' + pesos(u.precio_con_iva)).join(' · '); }
@@ -1273,16 +1278,46 @@ export class TiendaCajaComponent implements OnDestroy {
       else this.conteo.set(null);
       return;
     }
+    if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); this.irADenominacion(moverConteo(c.i, this.denomsMx.length, k === 'ArrowUp' ? -1 : 1), v); return; }
     if (k !== 'Enter') { if (k.length === 1 && !/[\d]/.test(k) && !e.ctrlKey) e.preventDefault(); return; }
     e.preventDefault();
     if (c.i < this.denomsMx.length) {
       const n = v === '' ? 0 : Number(v);
       if (!Number.isInteger(n) || n < 0) return this.avisar('error', 'Teclea cuántas piezas (número entero).');
-      this.conteo.set({ ...c, i: c.i + 1, vals: [...c.vals, n] });
+      const vals = [...c.vals]; vals[c.i] = n;
+      this.conteo.set({ ...c, i: siguienteSinContar(vals, c.i, this.denomsMx.length), vals });
       this.limpiar();
       return;
     }
+    const falta = siguienteSinContar(c.vals, -1, this.denomsMx.length);
+    if (falta < this.denomsMx.length) {
+      this.conteo.set({ ...c, i: falta });
+      this.limpiar();
+      return this.avisar('aviso', 'Falta contar ' + (this.denomsMx[falta].familia === 'moneda' ? 'las monedas de ' : 'los billetes de ') + this.denomsMx[falta].label + '.');
+    }
     void this.confirmarConteo(c, v);
+  }
+
+  /** `[PDV.CLI]` Clic en una denominación del conteo: se vuelve a ella para corregirla. */
+  elegirDenominacion(j: number, e: MouseEvent): void { e.preventDefault(); if (this.conteo()) this.irADenominacion(j, this.texto().trim()); this.enfocar(); }
+
+  /**
+   * `[PDV.CLI]` Va a la denominación `j` del conteo con su número ya puesto. Lo tecleado en la actual se guarda si es un
+   * número entero; al avanzar sin teclear, la actual cuenta 0, como con Enter vacío. Al subir sin teclear, se queda sin
+   * contar, y Enter en el paso de confirmar lleva primero a la que falte.
+   */
+  private irADenominacion(j: number, v: string): void {
+    const c = this.conteo();
+    if (!c) return;
+    const vals = [...c.vals];
+    if (c.i < this.denomsMx.length) {
+      const n = v === '' ? (j > c.i && vals[c.i] === undefined ? 0 : undefined) : Number(v);
+      if (n !== undefined && Number.isInteger(n) && n >= 0) vals[c.i] = n;
+    }
+    this.conteo.set({ ...c, i: j, vals });
+    this.limpiar();
+    const previo = j < this.denomsMx.length ? vals[j] : undefined;
+    if (previo !== undefined) { this.texto.set(String(previo)); if (this.cmd) this.cmd.nativeElement.value = String(previo); }
   }
 
   private async confirmarConteo(c: Conteo, v: string): Promise<void> {
