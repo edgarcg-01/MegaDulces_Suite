@@ -36,6 +36,7 @@ import { HrNominaCostoService } from './nomina/nomina-costo.service';
 import { HrNominaPeriodosService } from './nomina/nomina-periodos.service';
 import { HrNominaPuenteService } from './nomina/nomina-puente.service';
 import { HrNominaPrenominaService } from './nomina/nomina-prenomina.service';
+import { HrNominaMapaService } from './nomina/nomina-mapa.service';
 import { HrTalentController } from './talent/talent.controller';
 import { HrTalentCandidatesService } from './talent/talent-candidates.service';
 import { HrTalentJobsService } from './talent/talent-jobs.service';
@@ -96,8 +97,8 @@ import { HrDocumentRequestService } from './talent/bot/pedir-documentos.service'
     // `[NE.2.5]` la cola de los que no ligaron.
     // ⚠️ Los TRES van acá: `HrNominaController` inyecta los tres. Sin uno, Nest no arranca (#414).
     HrNominaPuenteService, HrNominaPeriodosService, HrNominaColaService, HrNominaChequesService, HrNominaCostoService,
-    // `[NE.4.2]` la prenómina en sombra contra NomiPAQ (sólo lee).
-    HrNominaPrenominaService,
+    // `[NE.4.2]` la prenómina en sombra contra NomiPAQ (sólo lee) y el mapa de claves que RH confirma.
+    HrNominaPrenominaService, HrNominaMapaService,
     // `[AU.45]` El expediente de una persona (ficha de Personas). Va con su controlador: sin él, Nest no arranca (#414).
     HrExpedientePersonaService,
   ],

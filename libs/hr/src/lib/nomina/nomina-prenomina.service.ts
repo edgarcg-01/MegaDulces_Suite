@@ -8,6 +8,7 @@ import { HrAttendanceReportService } from '../attendance/attendance-report.servi
 import { tipoIncidencia } from '../attendance/logic/incidencias';
 import { HrNominaPuenteService } from './nomina-puente.service';
 import { esViernes } from './periodo';
+import { mapaDeLaSemana } from './mapa-de-incidencias';
 import {
   FALTA_DEL_RELOJ, fundeDias, prenominaDePersona, resumenDeSombra,
   type DiaDeLaSuite, type IncidenciaDeNomipaq, type MapaDeIncidencia,
@@ -57,7 +58,7 @@ export class HrNominaPrenominaService {
       const testigo = await this.testigo(trx, desde, hasta);
       const universo = await this.universo(trx, desde, hasta, [...testigo.keys()]);
       if (!universo.length) throw new NotFoundException(`NomiPAQ no tiene la semana ${desde} a ${hasta} afectada.`);
-      const mapa = await this.mapa(trx);
+      const mapa = await this.mapa(trx, desde, hasta);
       const ligas = await this.puente.ligasEnSombra(trx, tenant, universo.map((u) => ({ codigo: u.codigo, nombreCompleto: u.nombre })));
       const { porUsuario, plazas, nombresDePlaza } = await this.diasDeLaSuite(trx, desde, hasta);
       const semanas = await this.semanas(trx);
@@ -171,20 +172,17 @@ export class HrNominaPrenominaService {
     return (rows as Array<{ codigo: string; nombre: string }>).map((r) => ({ codigo: r.codigo, nombre: r.nombre.trim() }));
   }
 
-  private async mapa(trx: Knex.Transaction): Promise<{ filas: MapaDeIncidencia[]; propuestos: number; confirmados: number }> {
+  private async mapa(trx: Knex.Transaction, desde: string, hasta: string): Promise<{ filas: MapaDeIncidencia[]; propuestos: number; confirmados: number }> {
     const filas = await trx('hr.payroll_incidence_map').whereNull('deleted_at')
       .select('suite_kind', 'nomipaq_code', 'source',
         trx.raw(`to_char(valid_from, 'YYYY-MM-DD') AS valid_from`), trx.raw(`to_char(valid_to, 'YYYY-MM-DD') AS valid_to`));
-    return {
-      filas: filas.map((f: Record<string, unknown>) => ({
-        suiteKind: String(f['suite_kind']),
-        nomipaqCode: f['nomipaq_code'] == null ? null : String(f['nomipaq_code']),
-        validFrom: String(f['valid_from']),
-        validTo: f['valid_to'] == null ? null : String(f['valid_to']),
-      })),
-      propuestos: filas.filter((f: Record<string, unknown>) => f['source'] === 'propuesto').length,
-      confirmados: filas.filter((f: Record<string, unknown>) => f['source'] === 'confirmado').length,
-    };
+    const mapa: MapaDeIncidencia[] = filas.map((f: Record<string, unknown>) => ({
+      suiteKind: String(f['suite_kind']),
+      nomipaqCode: f['nomipaq_code'] == null ? null : String(f['nomipaq_code']),
+      validFrom: String(f['valid_from']),
+      validTo: f['valid_to'] == null ? null : String(f['valid_to']),
+    }));
+    return { filas: mapa, ...mapaDeLaSemana(filas as Array<Record<string, unknown>>, desde, hasta) };
   }
 
   /** Los días de cada persona de la Suite, plaza por plaza: `userId → plaza → días`. */

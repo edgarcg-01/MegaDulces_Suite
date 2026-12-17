@@ -19,6 +19,7 @@ import { SegmentedComponent, type SegOption } from '../../../shared/components/s
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { NominaPrenominaService } from '../nomina-prenomina.service';
+import { RhPrenominaEquivalenciasComponent } from '../components/rh-prenomina-equivalencias.component';
 import { fechaEnPalabras } from '../cheques-nomina-formato';
 import {
   type FilaDePersona, type VistaPrenomina,
@@ -45,8 +46,8 @@ import {
  *    contradice. Medido en prod el 2026-12-16, semana al 11-dic: 76 tecleadas, 5 coinciden; 23
  *    difieren, 34 sin checador, 35 sin persona; de las 71 que sólo tiene NomiPAQ, 51 son días sin
  *    medir.
- * 2. **Qué NO ve.** Nombres de tablas, el mapa de equivalencias por dentro (sólo si está
- *    confirmado), ni a quien cuadra sin incidencias (a un clic, «Cuadran», con su conteo).
+ * 2. **Qué NO ve.** Nombres de tablas, ni a quien cuadra sin incidencias (a un clic, «Cuadran», con
+ *    su conteo). Las equivalencias con NomiPAQ, a un clic desde la línea que dice cuántas faltan.
  * 3. **Accesibilidad.** Por semana (selector), por estado (segmentado con conteos), por tipo de
  *    incidencia (desde su renglón) y por nombre o código (búsqueda); todo queda en la dirección.
  *    Cada persona abre sus días en una ventana encima. Teclado completo; a 390 px las tablas se
@@ -54,14 +55,14 @@ import {
  * 4. **Ligas.** Viene de la tarjeta de incidencias de NomiPAQ (lo que RH tecleó) y de
  *    `/rh/asistencia` (los días de cada persona). Quien no tiene persona va a «Nómina sin
  *    persona» con su código ya buscado. Va a R3 (mandar a NomiPAQ con un botón), que no existe.
- * 5. **Le toca a esta pantalla.** Sí: es la única que compara las dos. Lo que se corrige vive en
- *    otro lado (la asistencia, NomiPAQ o la cola del puente); aquí no se captura nada.
+ * 5. **Le toca a esta pantalla.** Sí: es la única que compara las dos. Lo único que se corrige aquí
+ *    es la equivalencia de claves (en una ventana encima, `[NE.4.2]`), porque cambia la comparación;
+ *    lo demás vive en otro lado (la asistencia, NomiPAQ o la cola del puente).
  *
  * Jerarquía: primario = la lectura y cuánto coincide; secundario = el cruce por tipo y las
  * personas que difieren; terciario = los días de cada persona.
  *
- * ⛔ Lo que no puede resolver: las equivalencias están propuestas y nadie de RH las ha confirmado;
- * la semana de asistencia (jueves a miércoles) no es la de NomiPAQ (sábado a viernes, D2); y quien
+ * ⛔ Lo que no puede resolver: la semana de asistencia (jueves a miércoles) no es la de NomiPAQ (sábado a viernes, D2); y quien
  * no checa no tiene cómo capturar sus incidencias en la Suite (D5).
  */
 @Component({
@@ -71,6 +72,7 @@ import {
   imports: [
     FormsModule, RouterLink, ButtonModule, InputTextModule, SelectModule, TableModule,
     LoadStateComponent, FreshnessPillComponent, MetricStripComponent, SidePeekComponent, SegmentedComponent, ContextHelpComponent,
+    RhPrenominaEquivalenciasComponent,
   ],
   template: `
     <section class="surf-page pn-page">
@@ -98,20 +100,33 @@ import {
           <div class="pn-lectura">
             <p class="pn-semana-txt">{{ semana(d) }}</p>
             <p class="pn-respuesta">{{ lectura() }}</p>
+            @if (d.mapa.propuestos > 0) {
+              <p class="pn-mapa-aviso">Equivalencias con NomiPAQ sin confirmar por RH: {{ d.mapa.propuestos }} de {{ d.mapa.propuestos + d.mapa.confirmados }}.
+                <button pButton type="button" size="small" [text]="true" severity="secondary" id="pn-equivalencias"
+                        (click)="equivalencias.set(true)">Revisar equivalencias</button></p>
+            }
             @if (!d.resumen.cierra) {
               <p class="pn-falta" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
                 Faltan incidencias de NomiPAQ en esta comparación: no la uses para decidir.</p>
             }
-            @if (d.mapa.confirmados < d.mapa.propuestos) {
-              <p class="pn-nota"><i class="pi pi-info-circle" aria-hidden="true"></i>
-                Equivalencias con NomiPAQ sin confirmar por RH: {{ d.mapa.propuestos - d.mapa.confirmados }} de {{ d.mapa.propuestos }}.</p>
+            @if (d.mapa.propuestos === 0) {
+              <p class="pn-nota">
+                @if (d.mapa.confirmados > 0) {
+                  <i class="pi pi-check-circle" aria-hidden="true"></i>
+                  Calculado con las {{ d.mapa.confirmados }} equivalencias confirmadas por RH.
+                } @else {
+                  Sin equivalencias con NomiPAQ.
+                }
+                <button pButton type="button" size="small" [text]="true" severity="secondary" id="pn-equivalencias"
+                        (click)="equivalencias.set(true)">Ver equivalencias</button>
+              </p>
             }
           </div>
 
           <app-metric-strip [items]="kpis()" ariaLabel="La semana contra NomiPAQ" (drill)="elegirVista($event, true)" />
 
           <section class="pn-bloque" aria-labelledby="pn-tipos-t">
-            <h2 id="pn-tipos-t">Por tipo de incidencia</h2>
+            <h2 id="pn-tipos-t">Por incidencia de NomiPAQ</h2>
             <div class="dt-scope">
               <p-table [value]="claves()" dataKey="clave" [sortMode]="'single'"
                        class="surf-table surf-table--plain dt-stack" [tableStyle]="{ 'min-width': '40rem' }">
@@ -154,7 +169,9 @@ import {
               </p-table>
             </div>
             @if (d.resumen.sinMapa.length) {
-              <p class="pn-nota">Sin equivalente en NomiPAQ: {{ sinMapaSemana() }}</p>
+              <p class="pn-nota">Sin equivalente en NomiPAQ: {{ sinMapaSemana() }}
+                <button pButton type="button" size="small" [text]="true" severity="secondary"
+                        (click)="equivalencias.set(true)">Asignar clave</button></p>
             }
           </section>
 
@@ -210,7 +227,7 @@ import {
                       @if (f.sinMedir) { <span class="pn-detalle">{{ f.sinMedir }} sin medir</span> }
                     </td>
                     <td role="cell" class="pn-acc dt-actions">
-                      <button pButton type="button" size="small" [outlined]="true" [id]="'pn-ver-' + f.codigo"
+                      <button pButton type="button" size="small" [outlined]="true" severity="secondary" [id]="'pn-ver-' + f.codigo"
                               [attr.aria-label]="'Ver los días de ' + (f.nombre || f.codigo)" (click)="abrir(f)">Ver días</button>
                     </td>
                   </tr>
@@ -274,6 +291,8 @@ import {
           }
         }
       </app-side-peek>
+
+      <app-rh-prenomina-equivalencias [(open)]="equivalencias" [evidencia]="datos()?.resumen?.porClave ?? []" (cambio)="res.reload()" />
     </section>
   `,
   styles: [`
@@ -284,11 +303,12 @@ import {
     .pn-head-acc { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; }
     .pn-lectura { display: flex; flex-direction: column; gap: var(--sp-1); }
     .pn-semana-txt { margin: 0; font-size: var(--fs-sm); color: var(--text-muted); }
+    .pn-mapa-aviso { margin: 0; font-size: var(--fs-body); color: var(--text-main); display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
     .pn-respuesta { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-medium); color: var(--fg-1); font-variant-numeric: tabular-nums; }
     .pn-falta { margin: 0; display: flex; gap: var(--sp-2); align-items: baseline; color: var(--bad-fg); }
     .pn-nota { margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: baseline; font-size: var(--fs-sm); color: var(--text-muted); }
     .pn-bloque { display: flex; flex-direction: column; gap: var(--sp-3); }
-    .pn-bloque h2 { margin: 0; font-size: var(--fs-md); color: var(--fg-1); }
+    .pn-bloque h2 { margin: 0; font-size: var(--fs-body); color: var(--fg-1); }
     .pn-barra { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: center; }
     .pn-buscar { flex: 1 1 16rem; max-width: 24rem; }
     .pn-cuenta { font-size: var(--fs-sm); color: var(--text-muted); font-variant-numeric: tabular-nums; }
@@ -444,6 +464,8 @@ export class RhPrenominaComponent {
   // ── Los días de una persona ───────────────────────────────────────────────────────────────
 
   readonly abierta = signal<FilaDePersona | null>(null);
+  /** El panel de equivalencias con NomiPAQ: al cambiar una, la semana se vuelve a comparar. */
+  readonly equivalencias = signal(false);
   readonly diasAbiertos = computed(() => {
     const f = this.abierta();
     const clave = this.nombresDeClave();

@@ -105,6 +105,15 @@ Arriba dice cuánto coincide de lo tecleado y, después, el cruce por tipo de in
 persona con sus días. Es la que dice cuándo se cumplen las cuatro semanas que pide D1. Detalle y
 pruebas en el tracker, `[NE.4.2]`.
 
+**Dónde confirma RH el mapa** (2026-12-17): en la misma pantalla, «Revisar equivalencias» abre la
+lista de las 18 reglas, las propuestas primero. Confirmar pide un «sí»; cambiar pide la clave y el
+motivo. Las reglas siguen la máquina de estados de `mapa-de-incidencias.ts`:
+
+- Una propuesta corregida vale desde el principio, así que las semanas pasadas se vuelven a medir con
+  la regla buena. Las cuatro semanas de D1 pueden salir de semanas que ya pasaron.
+- Una regla ya confirmada no se borra: se cierra con motivo y la nueva vale desde hoy. La base lo
+  impide aunque el código se equivoque (trigger `payroll_incidence_map_guarda`).
+
 ## 1. Qué problema resuelve
 
 **El sistema de nómina ya existe y lleva 15 años funcionando.** No hay que construirlo: hay que

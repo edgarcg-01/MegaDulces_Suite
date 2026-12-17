@@ -4,7 +4,7 @@ import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform
 import type {
   HrAgregaAListaChequeDto, HrCierraListaChequeDto, HrDecideChequeDto, HrRenglonChequeDto, HrRevierteChequeDto,
   HrSemanaChequesDto, HrVigenciaChequeDto,
-  HrColaNominaDto, HrCostoNominaDto, HrPrenominaSombraDto, HrPeriodosDto, HrPersonasCostoDto, HrPuenteNominaDto, HrPuenteRegistroDto, HrResolucionDto, HrResuelveCasoDto,
+  HrColaNominaDto, HrCostoNominaDto, HrDecideReglaDto, HrMapaPrenominaDto, HrReglaDecididaDto, HrPrenominaSombraDto, HrPeriodosDto, HrPersonasCostoDto, HrPuenteNominaDto, HrPuenteRegistroDto, HrResolucionDto, HrResuelveCasoDto,
 } from '@megadulces/contracts';
 import { HrNominaColaService } from './nomina-cola.service';
 import { HrNominaChequesService } from './nomina-cheques.service';
@@ -12,6 +12,7 @@ import { HrNominaCostoService } from './nomina-costo.service';
 import { HrNominaPeriodosService } from './nomina-periodos.service';
 import { HrNominaPuenteService } from './nomina-puente.service';
 import { HrNominaPrenominaService } from './nomina-prenomina.service';
+import { HrNominaMapaService } from './nomina-mapa.service';
 
 /**
  * Fase RH · frente NE · `[NE.2.3]` — el puente entre el padrón de nómina y el de la Suite.
@@ -45,6 +46,7 @@ export class HrNominaController {
     private readonly cheques: HrNominaChequesService,
     private readonly costo: HrNominaCostoService,
     private readonly prenomina: HrNominaPrenominaService,
+    private readonly mapaSrv: HrNominaMapaService,
   ) {}
 
   // ⭐ El único verbo del módulo que NO toca personas: por eso lleva su propia clave y puede
@@ -106,6 +108,20 @@ export class HrNominaController {
   @ApiOperation({ summary: 'RH · nómina — la prenómina EN SOMBRA de una semana de pago (sábado a viernes, por su viernes; la última si no se dice): qué incidencias mandaría la Suite a NomiPAQ y en qué coincide con lo que RH tecleó. No escribe nada.' })
   prenominaEnSombra(@Query('viernes') viernes?: string): Promise<HrPrenominaSombraDto> {
     return this.prenomina.sombra(viernes || undefined);
+  }
+
+  @Get('prenomina/mapa')
+  @RequirePermissions(Permission.HR_NOMINA_GESTIONAR)
+  @ApiOperation({ summary: 'RH · nómina — el mapa vigente de claves de NomiPAQ (qué clave le toca a cada tipo de incidencia de la Suite), con lo propuesto y lo confirmado por RH. No escribe nada.' })
+  mapaDeClaves(): Promise<HrMapaPrenominaDto> {
+    return this.mapaSrv.mapa();
+  }
+
+  @Post('prenomina/mapa/decidir')
+  @RequirePermissions(Permission.HR_NOMINA_GESTIONAR)
+  @ApiOperation({ summary: 'RH · nómina — confirma o corrige la clave de NomiPAQ de un tipo de incidencia. Firma quien decide; corregir pide motivo; repetir no cambia nada. No escribe en NomiPAQ.' })
+  decideRegla(@Body() b: HrDecideReglaDto): Promise<HrReglaDecididaDto> {
+    return this.mapaSrv.decide(b);
   }
 
   // ── [NE.3.4] R2 — el costo de nómina por mes, sucursal y área ───────────────────────────

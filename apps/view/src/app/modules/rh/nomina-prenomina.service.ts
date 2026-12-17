@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import type { HrPrenominaSombraDto } from '@megadulces/contracts';
+import type { HrDecideReglaDto, HrMapaPrenominaDto, HrPrenominaSombraDto, HrReglaDecididaDto } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
 /**
@@ -18,5 +18,15 @@ export class NominaPrenominaService {
   sombra(viernes?: string): Observable<HrPrenominaSombraDto> {
     const params = viernes ? new HttpParams().set('viernes', viernes) : undefined;
     return this.http.get<HrPrenominaSombraDto>(`${this.base}/sombra`, { params });
+  }
+
+  /** El mapa vigente de claves de NomiPAQ: qué clave le toca a cada tipo de la Suite. */
+  mapa(): Observable<HrMapaPrenominaDto> {
+    return this.http.get<HrMapaPrenominaDto>(`${this.base}/mapa`);
+  }
+
+  /** Confirma o corrige la clave de un tipo. Firma quien decide; corregir pide motivo. */
+  decidir(b: HrDecideReglaDto): Observable<HrReglaDecididaDto> {
+    return this.http.post<HrReglaDecididaDto>(`${this.base}/mapa/decidir`, b);
   }
 }

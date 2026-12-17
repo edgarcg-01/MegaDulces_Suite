@@ -1654,6 +1654,9 @@ jobs:
           # (RE.86 y la norma fiscal). En serie: en paralelo, 1 de 5 corridas locales se venció a 5 s en frío; en serie,
           # todas verdes (7/7, la más lenta 447 ms).
           npx vitest run --root libs/fiscal --no-file-parallelism it.spec 2>&1 | tee -a integracion.log
+          # `[NE.4.2]` Cuarta raíz: RH. El mapa de claves de NomiPAQ escribe (confirma, corrige, retira) y su prueba
+          # corre el servicio como `app_runtime` contra esta base; sin esta línea se declaraba NO MEDIDO en todos lados.
+          npx vitest run --root libs/hr it.spec 2>&1 | tee -a integracion.log
           echo "rc=$?" >> "$GITHUB_OUTPUT"
           set -e
           # Una suite que no encontró archivos NO es una suite verde.

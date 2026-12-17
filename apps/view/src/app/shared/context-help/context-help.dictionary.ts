@@ -3865,7 +3865,8 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       {
         heading: 'Lo que todavía no cierra',
         entries: [
-          { term: 'Equivalencias sin confirmar', def: 'Qué incidencia de la Suite es cuál de NomiPAQ lo propuso la Suite. Hasta que RH lo confirme, una diferencia puede venir de ahí.' },
+          { term: 'Equivalencias sin confirmar', def: 'Qué incidencia de la Suite es cuál de NomiPAQ lo propuso la Suite. Hasta que RH lo confirme, una diferencia puede venir de ahí. Se confirman o se cambian en «Revisar equivalencias».' },
+          { term: 'Cambiar una equivalencia', def: 'Una propuesta corregida cuenta desde el principio: las semanas pasadas se vuelven a comparar con la clave nueva. Una ya confirmada cambia desde hoy, y la anterior queda con su motivo.' },
           { term: 'La semana', def: 'NomiPAQ paga de sábado a viernes; la asistencia se cierra de jueves a miércoles. Aquí se compara de sábado a viernes.' },
         ],
       },

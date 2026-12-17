@@ -17791,7 +17791,34 @@ Plan: [FASE_ALC_ALTA_DE_CLIENTES.md](FASES/FASE_ALC_ALTA_DE_CLIENTES.md) · nace
     - Montada además con la semana real de prod (229 personas): la lectura, los cinco tipos, los conteos por estado (23 · 34 · 35 · 137), el paginador desde 50 y la ventana de días salen bien, y ningún tipo, clave ni plaza queda sin nombre.
     - `check:pantalla` cumple las 13 reglas, `ngc` sin errores, reactividad y PrimeNG sin nada nuevo.
     - ⚠️ **Sin validación visual** a 390 px ni en oscuro: nadie la ha abierto en un navegador.
-  - Pendiente: confirmar el mapa de equivalencias (RH; ninguna confirmada), y D2, D3 y D5 de RH. R3 (mandar a NomiPAQ) no arranca hasta que cuadren cuatro semanas (D1).
+    - **En prod desde el 2026-12-17**, junto con el arreglo de `hasValue()` en «Nómina sin persona», «Cheques» y «Costo de nómina» (`c18418664`). Verificado: `/api/health` sirve `13495643d`, que contiene los dos commits, y el bundle servido trae la ruta `prenomina`, el texto de la pantalla y el rótulo «Total sin IVA».
+  - **RH confirma o corrige el mapa** (2026-12-17). Hasta hoy el mapa tenía 18 propuestas y ningún camino para confirmarlas: la prenómina comparaba contra una adivinanza y nunca podía cuadrar, así que R3 no podía arrancar nunca.
+    - C1: `libs/hr/src/lib/nomina/mapa-de-incidencias.ts`, la máquina de estados de una regla, escrita una sola vez y pura. Confirmar firma la propuesta y conserva su fecha. Corregir una propuesta la retira y la firmada empieza en la misma fecha: las semanas pasadas se vuelven a medir con la regla buena, y no hay que esperar cuatro semanas más para D1. Cambiar una ya confirmada cierra su vigencia ayer, con motivo, y abre otra desde hoy. Un tipo sin regla se da de alta. Repetir no cambia nada. **10/10** pruebas; el mutante «la corrección empieza hoy» cae en rojo.
+    - C0: migración `20261217082255_ne42b_el_mapa_de_incidencias_se_confirma.js`. `app_runtime` puede retirar una propuesta (`deleted_at`, `deleted_by`); un trigger impide que lo firmado se retire, vuelva a propuesta, cambie de firma o reabra su vigencia; quien retira, firma. Prueba en rojo 6 rechazos al aplicarse y se deshace. Probada contra un PostgreSQL 18 desechable (puerto propio, en el scratchpad): idempotente (dos veces), con su `down`, y la migración sin trigger cae en rojo («la base ACEPTÓ firmada_a_propuesta»). ⚠️ El primer intento falló ahí mismo: un nombre de prueba con un dígito violaba `kind_ck`; en prod habría abortado.
+    - C2: `GET /hr/nomina/prenomina/mapa` y `POST /hr/nomina/prenomina/mapa/decidir`, con `HR_NOMINA_GESTIONAR` (la misma llave de la pantalla; `tania_solorio` ya la tiene). En una transacción, la regla bloqueada; si cambió desde que la pantalla la mostró, 409 y no se pisa; sólo acepta claves que RH haya tecleado alguna vez en NomiPAQ. La sombra cuenta ahora sólo reglas vigentes. **Probado contra Postgres real como `app_runtime`** (`nomina-mapa.it.spec.ts`, **7/7**): RLS forzada, permisos por columna y el trigger, con lo que manda la pantalla. Entra al CI como cuarta raíz del paso «Pruebas de integración»: hasta hoy ninguna prueba de RH corría contra base en el CI.
+    - C3: el panel «Equivalencias con NomiPAQ» (`rh-prenomina-equivalencias.component.ts`), encima de la prenómina, desde la línea que dice cuántas faltan («Revisar equivalencias»). Propuestas primero; «Confirmar» pide un «sí»; «Cambiar clave» pide la clave y el motivo; «Asignar clave» para los tipos sin regla. Al cerrar, la semana se vuelve a comparar. El mutante «confirmar no manda lo que se vio» cae en rojo. De paso, `--fs-md` no existe en los tokens (lo usan 18 archivos): en la prenómina y el panel pasa a `--fs-body`, que deja los títulos como ya se veían.
+    - Auditoría de diseño del panel y la prenómina (skill `auditoria-diseno`, leyendo el código, 2026-12-17): salió 🔴 con 3 hallazgos altos, corregidos antes de empujar:
+      - Lo tecleado se perdía: con una regla abierta, los botones de las demás se apagan.
+      - La pantalla no decía desde cuándo vale un cambio: el formulario dice «Cuenta también para las semanas pasadas» o «Vale desde hoy; las semanas pasadas no cambian», según el caso, y la línea de la prenómina cuenta las reglas que tocaron **esa** semana (`mapaDeLaSemana`, **3** pruebas), no las vigentes hoy.
+      - «Confirmar» no tenía vuelta: pide un «sí» con la consecuencia.
+      - También se corrigió:
+        - el panel agrupa «Por confirmar», «Sin equivalente» y «Confirmadas»;
+        - cada regla dice cómo le fue a su clave en la semana a la vista;
+        - la nota dice si la escribió la Suite o RH;
+        - no ofrece confirmar una clave que NomiPAQ no tiene, ni cambiar la que empezó hoy;
+        - el foco pasa a la siguiente por confirmar;
+        - la lista ya no se borra en cada clic;
+        - la prenómina se recalcula una vez, al cerrar;
+        - un 409 recarga solo;
+        - la advertencia de que el mapa no está confirmado sube a la lectura;
+        - «Ver días» y «Revisar equivalencias» dejan el color de acción.
+      - Pruebas: panel **8/8**, con un mutante en rojo; formato **7/7**; contra base **7/7**.
+      - Quedan abiertos:
+        - «Sin equivalente» suena parecido a «No va a NomiPAQ» (M8): cambiarlo obliga a cambiar una prueba que ya está en `main`;
+        - «incidencias» y «días» nombran la misma cuenta (M10);
+        - «Deshacer» una confirmación toca la regla de lo firmado y lo decide Edgar.
+    - ⚠️ **Sin validación visual** del panel: nadie lo ha abierto en un navegador.
+  - Pendiente: que RH confirme el mapa con el panel (C4: `tania_solorio`, con su papel y en su equipo), y D2, D3 y D5 de RH. R3 (mandar a NomiPAQ) no arranca hasta que cuadren cuatro semanas (D1).
 
 - [ ] 🧪 `[AB.NI.1]` **La línea del producto llega al renglón del pedido** (C0, 2026-11-23). El segundo nivel con que se arma el pedido —unidad → **línea** → alfabético, pedido de Edgar el 2026-11-22— no existía en el DTO. Sale de `analytics.v_erp_product_lines` (la vista de `[PQ.144]`, derive-no-copy sobre el ODS): **sin tabla, sin importer, sin tocar `armarRenglon`** —la línea se pega DESPUÉS de la cuenta, así que ninguna resta cambia—. `lineasDe()` es **tolerante**: si la vista no está en esa base devuelve un mapa vacío, el renglón sale con `linea: null` y la pantalla lo agrupa en «(sin línea)»; un pedido que no se puede abrir es peor que un pedido sin agrupar. ⚠️ El rótulo llega **tal cual** del ERP, truncado a 30 caracteres y con basura (`CANEL?S S.A. DE C.V.`): corregirlo sería inventar un catálogo. Medido en prod, sólo lectura: `RQ-2026-03239` tiene **102 líneas para 294 renglones**.
 

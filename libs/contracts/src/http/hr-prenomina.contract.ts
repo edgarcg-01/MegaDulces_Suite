@@ -88,3 +88,58 @@ export interface HrPrenominaSombraDto {
   personas: HrPersonaPrenominaDto[];
   calculadoEnMs: number;
 }
+
+// ── `[NE.4.2]` El mapa de claves de NomiPAQ: RH lo confirma o lo corrige ──────────────────────────
+
+/** Una regla vigente del mapa: qué clave de NomiPAQ le toca a un tipo de la Suite. */
+export interface HrReglaDelMapaDto {
+  suiteKind: string;
+  /** «Vacaciones», «Día sin checar». `null` si la Suite no conoce el tipo. */
+  nombreTipo: string | null;
+  /** `null` = ese tipo no se manda a NomiPAQ. */
+  nomipaqCode: string | null;
+  /** Cómo llama NomiPAQ a la clave. `null` si nunca se ha tecleado. */
+  nombreClave: string | null;
+  estado: 'propuesto' | 'confirmado';
+  /** Por qué la Suite la propuso así, o por qué RH la cambió. */
+  nota: string | null;
+  /** `true` = la nota la escribió RH al cambiarla; `false` = es la de la Suite al proponerla. */
+  notaDeRh: boolean;
+  /** `false` = la clave nunca se ha tecleado en NomiPAQ: no se puede confirmar, sólo cambiar. */
+  enNomipaq: boolean;
+  /** Firmada hoy: se puede cambiar a partir de mañana. */
+  cambiaManana: boolean;
+  validFrom: string;
+  confirmadoPor: string | null;
+  confirmadoEl: string | null;
+}
+
+export interface HrMapaPrenominaDto {
+  /** Las reglas vigentes hoy, las propuestas primero. */
+  reglas: HrReglaDelMapaDto[];
+  /** Tipos de la Suite que el mapa no conoce: la prenómina los declara «sin equivalente». */
+  sinRegla: Array<{ suiteKind: string; nombreTipo: string }>;
+  /** Las claves que RH ha tecleado alguna vez en NomiPAQ, para elegir. Una clave nunca usada no se ofrece. */
+  claves: Array<{ clave: string; nombre: string | null }>;
+  propuestos: number;
+  confirmados: number;
+}
+
+/** Lo que manda la pantalla al confirmar o corregir una regla. */
+export interface HrDecideReglaDto {
+  suiteKind: string;
+  /** La clave elegida. `null` = no se manda a NomiPAQ. */
+  nomipaqCode: string | null;
+  /** Por qué; obligatoria cuando la clave cambia. */
+  nota?: string;
+  /**
+   * Lo que la pantalla mostraba de esa regla. Si cambió mientras tanto, no se pisa: se pide recargar.
+   * `null` = la pantalla la mostraba como tipo sin regla.
+   */
+  vista: { nomipaqCode: string | null; estado: 'propuesto' | 'confirmado' } | null;
+}
+
+export interface HrReglaDecididaDto {
+  accion: 'sin_cambio' | 'confirmar' | 'corregir_propuesta' | 'cambiar_confirmada' | 'alta';
+  regla: HrReglaDelMapaDto;
+}
