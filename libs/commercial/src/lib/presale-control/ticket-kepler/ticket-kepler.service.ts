@@ -187,10 +187,29 @@ export class TicketKeplerService {
     };
   }
 
+  /**
+   * `[MCP.68]` Los productos que harían rechazar el ticket por su costo, dichos ANTES de confirmar y con su nombre. Es ayuda, no
+   * el candado: si no se puede leer, no frena y queda en el registro; `escribir` lo revisa siempre antes de guardar nada.
+   */
+  private async motivosDeCosto(r: Reunido): Promise<string[]> {
+    const skus = r.lineas.map((l) => l.sku).filter(Boolean);
+    if (!skus.length) return [];
+    try {
+      const nombres = new Map(r.lineas.map((l) => [l.sku, l.descripcion?.trim() ?? '']));
+      return (await this.kepler.productosSinCosto(r.sucursal, skus)).map((x) =>
+        `${nombres.get(x.sku) ? `«${nombres.get(x.sku)}» ` : ''}${x.motivo}. Cobra este pedido en Kepler y lígalo en Pedidos › Preventa`);
+    } catch (err) {
+      this.logger.warn(`[MCP.68] ${t(r.fila['code'])}: no se pudo adelantar el costo de los productos: ${(err as Error).message}`);
+      return [];
+    }
+  }
+
   async vistaPrevia(orderId: string, query: Record<string, unknown> | undefined): Promise<PresaleKeplerTicketPreview> {
     // [MCP.40.3.1b] La vista previa lleva los pesos en `?weights=<renglón>:<kg>,…` y devuelve el importe ya recalculado.
     const r = await this.tk.run((trx) => this.reunir(trx, orderId, query, query?.['weights']));
     const e = await this.evaluar(r);
+    // Sólo si lo demás deja cobrar: una sucursal apagada o un pedido ya cobrado no necesitan esta lectura.
+    if (!e.motivos.length) e.motivos.push(...await this.motivosDeCosto(r));
     const lines: PresaleKeplerTicketLine[] = r.lineas.map((l) => ({
       line_id: l.id, sku: l.sku, description: l.descripcion, quantity: l.cantidad, unit: l.presentacion, unit_factor: l.factor,
       amount_with_taxes: l.importe, needs_weight: esGranel(l), ordered_quantity: l.cantidadPedida ?? null,

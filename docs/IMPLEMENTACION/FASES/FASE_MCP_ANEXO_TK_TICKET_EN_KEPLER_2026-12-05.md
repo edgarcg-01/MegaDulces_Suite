@@ -995,6 +995,31 @@ almacén (en la base local su alta choca). Cortes 31 de 31. Migración: arriba, 
 autorizó el 2026-12-16 (ley 16). Una revisión independiente antes del PR corrigió la cuenta de la 01 y los pasos de arriba. **NO MEDIDO:** Kepler real de la 05 y la 07 (llaves, disparadores, `UD1201`, grupos); la caja en nov–dic;
 la regla del grupo en local (la copia trae `kduj` vacío: su cifra es la de Cortes en prod).
 
+## 17. Ficha MCP.68 — cobrar un producto que en Kepler está en 0 (2026-12-16) · el aviso, en código 🧪; cobrar, espera la firma de Edgar
+
+**Qué pasa:** con existencia 0 no hay costo promedio (valor ÷ existencia) y se rechaza el ticket **entero**, aunque la cajera tenga el producto en
+la mano. Salía después de confirmar. **Hecho:** la vista previa ya lo dice antes, con el nombre del producto. **No hecho:** cobrarlo.
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| **D-68.1** | ¿Con existencia 0, a qué costo sale? | a) el que use Kepler en ese caso, según la medición: última entrada (`kdik.c16`) o estándar (`kdii.c77`) · b) seguir rechazando | **a)**, sólo si uno de los dos explica casi todos los casos; si ninguno, b) |
+
+Tamaño mediano: escribe el costo en el kárdex, el saldo y el ticket. Cambia la prueba «sin costo promedio (sin existencia)» de
+`ticket-kepler.armador.spec.ts` y quizá la que junta varios motivos (ley 16: necesita permiso). Medición, en prod y sólo lectura
+(`c17` = existencia antes de la salida). ⚠️ `c16` y `c77` son los de HOY: pudieron cambiar desde la salida, por eso sólo 7 días.
+
+```sql
+SELECT j.sucursal, count(*) AS salidas_en_cero,
+       count(*) FILTER (WHERE j.c13 = 0) AS con_costo_cero,
+       count(*) FILTER (WHERE abs(j.c13 / j.c11 - k.c16) <= 0.02 * k.c16) AS como_ultima_entrada,
+       count(*) FILTER (WHERE abs(j.c13 / j.c11 - i.c77) <= 0.02 * i.c77) AS como_estandar
+  FROM kepler_ods.kdij j
+  JOIN kepler_ods.kdik k ON k.sucursal = j.sucursal AND k.c1 = j.c1 AND btrim(k.c2) = btrim(j.c3)
+  JOIN kepler_ods.kdii i ON i.sucursal = j.sucursal AND btrim(i.c1) = btrim(j.c3)
+ WHERE j.c4 = 'U' AND j.c5 = 'D' AND j.c6 = 10 AND j.c17 = 0 AND j.c11 > 0 AND j.c10::date >= current_date - 7
+ GROUP BY 1 ORDER BY 1;
+```
+
 ## Bitácora
 
 - **2026-12-05** — Pedido de Francisco y medición C0 en el ODS (sólo lectura): §1, §2 y §3. D1–D4 respondidas por
@@ -1133,3 +1158,4 @@ la regla del grupo en local (la copia trae `kduj` vacío: su cifra es la de Cort
 - **2026-12-16** — **MCP.65 🧪 «Quitar del pedido» en la tarjeta** (el dev: *«cuando quieran cancelar un producto, dales la oportunidad»*). El producto que el vendedor pidió quitar sólo se podía quitar después de contarlo, desde «Ya revisados». Ahora el botón (Alt+R) está en la tarjeta: se escribe cuántos se devuelven y con ese Enter se quita, aunque haya menos o de más; en pieza por pieza, al escanear la última. No cambia la regla del servidor (MCP.55): lo contado es lo que regresa al almacén. Pruebas: 7 nuevas; Revisión 152 de 153 (la roja, `ir-conservando-panel`, ya está arreglada en `origin/main`); `check:pantalla` 0 nuevas. Miré: la pantalla local con la cajera de prueba, hasta el cierre contra la API local (total y motivo guardados). No miré: prod ni un lector real. Para decidir: quitar sin contar, tomando lo que dijo el surtidor.
 - **2026-12-16** — **MCP.73 🧪 en local** (el dev: *«no se completa todo el producto pero le vendemos lo que hay… pregunta si el cliente quiere esa cantidad»*). La salida existía («No hay» cobraba lo contado), pero se leía como «no hay nada». Se manda lo mismo que antes. Pruebas de Revisión 237 de 237, 8 nuevas; dos que ya existían buscaban «No hay» con piezas contadas y se actualizaron con permiso del dev. Miré: la pantalla local con `/api` simulado. No miré: API real, prod, pistola.
 - **2026-12-16** — **MCP.64.1 🧪 en local** (D-64.6 = a; «sí» de Edgar, vía el dev, también a subir MCP.64 y encender la 05 con tope 1 si el ensayo sale bien). Origen: en prod las cajeras de otras sucursales ven «sólo escribe el ticket en Padre Hidalgo». El ticket de ruta tecleado en otra caja ya frena en la 05 y la 07. Pruebas nuevas 3/3 contra un Postgres temporal; 2 mutantes en rojo (sin filtro de vendedor, la 01 buscando en todas). NO MEDIDO: el tiempo de la consulta en el Kepler de la 05, la suite de integración que ya existía (sin base local en la sesión) y el CI.
+- **2026-12-16** — **MCP.67 🧪 y MCP.68 (aviso) 🧪 en local** (el dev: *«el 2 y el 1 corrígelos ahora»*). MCP.67: lo único del pedido faltó y se cambió por otro producto (o se contó en otra unidad) → ya termina; el servidor contaba los renglones sin mirar el cambio. Sin sustituto sigue siendo «quedaría vacío». MCP.68: un producto en 0 en Kepler se dice antes de confirmar; cobrarlo es D-68.1 (§17). Pruebas nuevas 10, la consulta del costo contra un Postgres temporal; 3 mutantes en rojo; ninguna prueba existente cambió. NO MEDIDO: la revisión completa contra base real, la pantalla, el CI y el Kepler vivo.

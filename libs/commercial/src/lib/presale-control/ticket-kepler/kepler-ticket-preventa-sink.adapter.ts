@@ -7,7 +7,7 @@ import {
 
 import { claveFicha } from '../../commercial-quotes/kepler-pedido-tlmk';
 import { factorPresentacionFicha, type FilaFichaKepler } from '../../commercial-replenishment/ficha-kepler';
-import { armarTicket, type ClienteTicket, type FichaTicket, type LineaPedidoTicket, type PlanTicket } from './ticket-kepler.armador';
+import { armarTicket, motivoDelCosto, type ClienteTicket, type FichaTicket, type LineaPedidoTicket, type PlanTicket } from './ticket-kepler.armador';
 import { cuentaDeVentas, facturaDelTicket } from './ticket-kepler.factura';
 import { motivoTicketAMano, type TicketAMano } from './ticket-kepler.compuerta';
 
@@ -113,6 +113,9 @@ const sinCatalogoDeGrupos = (sucursal: string): string =>
   `La Suite no puede leer en Kepler (${sucursal}) a qué cuenta de ventas va el cliente: falta un permiso. Avisa a Sistemas`;
 const num = (v: unknown): number => Number(String(v ?? '').replace(/[^0-9.-]/g, '') || 0);
 
+/** El costo promedio del saldo (`kdik k`), el de la vista previa y el del escritor. NULL sólo con existencia CERO (`[MCP.40.4.2]`). */
+const PROMEDIO_SQL = 'CASE WHEN (k.c4 + k.c5 - k.c6) <> 0 THEN (k.c7 + k.c8 - k.c9)::numeric / (k.c4 + k.c5 - k.c6) END';
+
 /** La llave de un ticket de la caja en `md.kdm1`/`md.kdm2`: `$1` sucursal, `$2` caja, `$3` folio. */
 const TICKET = `c1 = $1 AND c2 = 'U' AND c3 = 'D' AND c4 = 10::numeric AND c5 = $2::numeric AND c6 = $3`;
 
@@ -176,6 +179,32 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
       this.logger.error(`No se pudo preguntar a Kepler ${sucursal} por la caja ${caja}: ${(err as Error).message}`);
       return null;
     }
+  }
+
+  /**
+   * `[MCP.68]` Para la vista previa (sólo lectura): los productos cuyo costo en Kepler haría rechazar el ticket entero, con su
+   * porqué. Es un adelanto de lo que `escribir` revisa bajo candado. Lanza si Kepler no contesta: quien llama decide.
+   */
+  async productosSinCosto(sucursal: string, skus: readonly string[]): Promise<{ sku: string; motivo: string }[]> {
+    const srv = urlDeServidor(sucursal, this.env);
+    if (!srv.ok) throw new Error(srv.motivo);
+    const c = await this.poolDe(srv.valor).connect();
+    try {
+      return await this.sinCosto(c, sucursal, skus);
+    } finally {
+      c.release();
+    }
+  }
+
+  /** La consulta de `productosSinCosto`. Un producto sin saldo no sale aquí: ése lo nombra `escribir`. `protected` para la prueba. */
+  protected async sinCosto(c: PoolClient, sucursal: string, skus: readonly string[]): Promise<{ sku: string; motivo: string }[]> {
+    const r = await c.query(
+      `SELECT btrim(k.c2) AS sku, ${PROMEDIO_SQL} AS promedio FROM md.kdik k WHERE k.c1 = $1 AND btrim(k.c2) = ANY($2::text[])`,
+      [sucursal, [...new Set(skus)]]);
+    return (r.rows as { sku: string; promedio: unknown }[]).flatMap((f) => {
+      const motivo = motivoDelCosto(f.sku, f.promedio == null ? null : Number(f.promedio));
+      return motivo ? [{ sku: f.sku, motivo }] : [];
+    });
   }
 
   /**
@@ -348,7 +377,7 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
       // iguales), y descartarlo frenaba 541 de los 959 SKU negativos de la 01. Con existencia CERO sigue dando
       // NULL, que es el único caso en que de verdad no se sabe a qué costo sale.
         `SELECT btrim(l.c3) AS sku, (l.c4 + l.c8 - l.c9)::numeric AS existencia,
-                CASE WHEN (k.c4 + k.c5 - k.c6) <> 0 THEN (k.c7 + k.c8 - k.c9)::numeric / (k.c4 + k.c5 - k.c6) END AS promedio
+                ${PROMEDIO_SQL} AS promedio
            FROM md.kdil l JOIN md.kdik k ON k.c1 = l.c1 AND btrim(k.c2) = btrim(l.c3)
           WHERE l.c1 = $1 AND btrim(l.c3) = ANY($2::text[])
             FOR UPDATE OF l, k`, [e.sucursal, skus])).rows as Record<string, unknown>[];
