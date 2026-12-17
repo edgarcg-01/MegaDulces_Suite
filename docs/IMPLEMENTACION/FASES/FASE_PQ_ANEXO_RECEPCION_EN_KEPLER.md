@@ -1160,7 +1160,7 @@ y su baja medidas.
   (§3c), y aquí se mudan el conteo del Andén y DR3 (el Andén deja de escribir existencia propia). **2026-12-13
   (Edgar):** ya no va en la misma entrega que el vale; se construye cuando su regla esté medida (foto el 31-dic,
   comparación el 2-ene, por el reinicio por periodo de §3g). El resto de D37 se queda.
-- **`[PQ.112.16]`** ⬜ (2026-12-17, §3j) **C0–C1 — Las OC viejas de la Suite en `CJA`, declaradas y cerradas.** Las OC
+- **`[PQ.112.16]`** 🔨 C0 hecho el 2026-12-17 (abajo) · (2026-12-17, §3j) **C0–C1 — Las OC viejas de la Suite en `CJA`, declaradas y cerradas.** Las OC
   que la Suite escribió en `CJA` antes de `[PQ.112.7]` siguen vivas. Sus vales se convirtieron a piezas sin cambiar el
   rótulo y dejaron el saldo negativo, y otras nunca se tocaron, aunque aparecen «en camino». Medido el 2026-12-17 en
   las 9 sucursales: 244 en `R` (222 con saldo negativo), 82 en `N` y 2 en `A`.
@@ -1170,8 +1170,32 @@ y su baja medidas.
     motivo. Nunca por la base ni por la API (ley 11). Lo que la Suite no pueda cerrar se lista para Compras en Kepler.
   - ⛔ **Cerrar una que todavía espera mercancía hace que se pierda de vista**, por eso primero va el C0.
   - Mientras siga viva, ninguna de estas OC se valida sola (DR33).
-  - **Cierre:** OC de la Suite vivas con renglones en `CJA` y saldo negativo = 0, y ninguna fantasma en «en camino»,
-    medido antes y después.
+  - **C0 hecho (2026-12-17, ODS en sólo lectura):** son **323**. Salieron 5 de las 328 porque su producto sí se
+    maneja en cajas (la unidad base de la ficha es `CJA`). Todas son del 28-oct al 2-dic. La lista, con la acción de
+    cada una, vive en el artefacto privado «OC viejas de la Suite en cajas» (fuera del repo, que es público).
+    - **81 sin vale** (`N` o `A`), que sí se cancelan desde la Suite:
+      - 14 con todo lo pendiente ya recibido por otra OC;
+      - 60 sin ninguna entrada posterior de esos productos (preguntar al proveedor);
+      - 7 mixtas.
+    - **242 parciales** (`R`): Kepler no tiene cómo cerrarlas (D44) y 240 ya tienen orden de entrada, así que no
+      cuentan «en camino» (R1.a). De ellas:
+      - 79 no tienen nada pendiente;
+      - 47 tienen lo pendiente ya recibido por otra OC;
+      - 113 tienen renglones sin recibir;
+      - 3 tienen un vale que todavía espera su orden de entrada.
+    - **Hallazgo:** 112 de estas OC tienen un vale que Kepler sigue mostrando abierto aunque su orden de entrada está
+      viva (150 vales). Causa **NO MEDIDA**; la probable es la captura en piezas contra la OC en cajas.
+    - **El instrumento:** «ya entró por otra OC» quiere decir que después de la fecha de la OC hubo una orden de
+      entrada viva del mismo proveedor, producto y sucursal, que salió de otra OC. Es parecido, no identidad: Compras lo
+      confirma antes de cancelar.
+    - **Control:** 244 `R` + 82 `N` + 2 `A` = 328, lo mismo que la medición del §3j.
+  - ⚠️ **El C1 de arriba se corrige con el C0:** cancelar desde la Suite sirve sólo para las 81 sin vale, y el
+    interruptor `cancela_oc` está encendido sólo en la 08, con tope de 1 al día (`[PQ.110]`). Las 242 parciales no
+    tienen acto en Kepler: se declaran y se quedan como están.
+  - **Cierre (corregido):**
+    - ninguna de las 81 sin vale sigue viva sin una respuesta del proveedor;
+    - los 3 vales sin orden de entrada, resueltos;
+    - las 242 parciales, declaradas aquí con su cifra.
 - **`[PQ.157]`** 🔨 (**C0 🧪 2026-11-25, §3d**: `commercial.v_application_line_cost`, mig `20261125214023`;
   **C1 🧪 2026-11-26**: `commercial.application_cost_decisions`, mig `20261126001925`; **C2 🧪 2026-11-26**: la API
   `compras/costo-aplicado` y la clave `COMPRAS_COSTO_DECIDIR`, mig `20261126003314`; **C3 🧪 2026-11-26**: «Costo contra la
