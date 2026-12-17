@@ -26,6 +26,12 @@ export type Semaforo = 'ok' | 'atrasado' | 'mudo' | 'pendiente';
 /** Sin señal por 2 h o más = rojo; menos de 10 min = verde. Los umbrales de Mega Talento. */
 export const MUDO_SEG = 2 * 60 * 60;
 export const OK_SEG = 10 * 60;
+/**
+ * `[RH.31.2]` Con ERROR (el lector vive y el reloj no contesta), rojo desde los 30 min sin una lectura buena, no desde
+ * las 2 h. El reloj de PH estuvo caído 15 h el 15-dic y nadie se enteró: dos horas en amarillo se leen como «va
+ * atrasado», no como «está caído». Sin error sigue la regla de Mega Talento (2 h): ahí no hay prueba de que esté caído.
+ */
+export const CAIDO_SEG = 30 * 60;
 
 /**
  * REGLA DE PRODUCTO (de Mega Talento): la pantalla nunca debe parecer al día cuando no lo está.
@@ -48,7 +54,7 @@ export function semaforoReloj(r: {
   if (r.pendiente) return 'pendiente';
   const conError = !!String(r.error ?? '').trim();
   const edad = conError ? (r.segundosSinLectura ?? null) : r.segundosSinSenal;
-  if (edad == null || edad >= MUDO_SEG) return 'mudo';
+  if (edad == null || edad >= (conError ? CAIDO_SEG : MUDO_SEG)) return 'mudo';
   if (conError) return 'atrasado';
   return edad < OK_SEG ? 'ok' : 'atrasado';
 }
@@ -63,6 +69,16 @@ export type EstadoOrden = 'pendiente' | 'enviado' | 'hecho' | 'error' | 'cancela
 export function estadoTrasIntento(reporte: 'hecho' | 'error', intentosPrevios: number): EstadoOrden {
   if (reporte === 'hecho') return 'hecho';
   return intentosPrevios + 1 >= MAX_INTENTOS_ORDEN ? 'error' : 'pendiente';
+}
+
+/**
+ * `[RH.31.7]` El nombre que el reloj TIENE, según el respaldo que el agente leyó antes de tocarlo (`escritura.js`:
+ * `respaldoDe` → `{ uid, userId, nombre, … }`). Null si no hay respaldo o no trae nombre: no se adivina.
+ */
+export function nombreDelRespaldo(respaldo: unknown): string | null {
+  if (!respaldo || typeof respaldo !== 'object') return null;
+  const n = String((respaldo as { nombre?: unknown }).nombre ?? '').replace(/\u0000/g, '').trim();
+  return n || null;
 }
 
 /** Lo que entiende el agente de Mega Talento (`escritura.js`): `<orden>_usuario`. */

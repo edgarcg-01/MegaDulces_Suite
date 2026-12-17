@@ -343,7 +343,11 @@ export async function estanciasDelRango(trx: Knex.Transaction, userIds: string[]
 /** Un renglón por persona-día con todas sus horas (la pantalla de asistencia). */
 export async function diasPorPersona(trx: Knex.Transaction, siteCode: string, desde: string, hasta: string): Promise<FilaDia[]> {
   const { rows } = await trx.raw<{ rows: Array<{ codigo: string; nombre_reloj: string | null; fecha: string; horas: string[] }> }>(`
-    SELECT person_code AS codigo, max(person_name) AS nombre_reloj, work_date AS fecha,
+    -- [RH.31.6] Con dos nombres para el mismo número (dos relojes de la plaza), gana uno de verdad: antes max() era orden
+    -- alfabético y «Empleado 96» le ganaba a «ANA …».
+    SELECT person_code AS codigo,
+           COALESCE(max(person_name) FILTER (WHERE btrim(person_name) <> '' AND person_name NOT LIKE 'Empleado %'),
+                    max(person_name)) AS nombre_reloj, work_date AS fecha,
            array_agg(punch_time ORDER BY punch_time) AS horas
       FROM hr.v_site_punches
      WHERE ${FILTRO_RANGO}

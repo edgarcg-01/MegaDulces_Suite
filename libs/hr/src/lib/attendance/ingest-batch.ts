@@ -90,6 +90,31 @@ export function normalizePunches(
   return { rows, rejected, futuras };
 }
 
+/**
+ * `[RH.31.5]` Las checadas que se descartan por FECHA IMPOSIBLE (antes de 2001, o más de un día en el futuro), tal como
+ * llegaron. Antes sólo se contaban en el registro de la API y el lector las daba por enviadas: el reloj con la fecha mal
+ * puesta perdía esas checadas sin que nadie lo viera. Ahora se guardan con el lote y se dicen en el error del reloj.
+ */
+export function checadasConFechaImposible(list: unknown, opts: { limiteLocal?: string | null } = {}): IncomingPunch[] {
+  const out: IncomingPunch[] = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const p = (raw || {}) as Partial<IncomingPunch>;
+    const m = RE_FECHA_HORA.exec(String(p.fechaHora ?? '').trim());
+    if (!String(p.codigo ?? '').trim() || !m) continue;
+    const local = `${m[1]} ${m[2]}`;
+    if (m[1] < MIN_VALID_DATE || (opts.limiteLocal && local > opts.limiteLocal)) out.push(p as IncomingPunch);
+  }
+  return out;
+}
+
+/** El aviso para el reloj cuando trajo checadas con fecha imposible; null si no trajo. */
+export function avisoFechaImposible(imposibles: IncomingPunch[]): string | null {
+  if (!imposibles.length) return null;
+  const ejemplo = String(imposibles[0].fechaHora).replace('T', ' ');
+  return `${imposibles.length} checada(s) con fecha imposible (p. ej. ${ejemplo}): revisa la fecha y hora del reloj. ` +
+    'Se guardaron con el lote, sin aplicar.';
+}
+
 /** `[RH.15.4]` Cuánto adelante del «ahora» se acepta una checada (un reloj adelantado sigue entrando). */
 export const MARGEN_FUTURO_HORAS = 24;
 

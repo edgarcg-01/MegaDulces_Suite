@@ -164,6 +164,17 @@ function conLimite(promesa, ms, queEs) {
  * comando viaja por el MISMO socket que puede estar colgado. Cuando el socket ya
  * no contesta, lo único que sirve es tirarlo.
  */
+/**
+ * `[RH.31.5]` Hasta dónde sube la marca de agua con un lote: la checada más nueva que sea POSIBLE (desde 2001 y no más
+ * de un día adelante). Antes era la última del lote tal cual: una sola checada fechada en 2099 dejaba la marca en el
+ * futuro, y desde ahí todo backfill filtraba lo de verdad (marca − 36 h) y no mandaba nada. Null = no la mueve.
+ */
+function marcaDelLote(filas, ahora = Date.now()) {
+  const tope = fmt(new Date(ahora + 24 * 60 * 60 * 1000)).fechaHora;
+  const posibles = filas.map((f) => f.fechaHora).filter((f) => f >= '2001-01-01' && f <= tope).sort();
+  return posibles.length ? posibles[posibles.length - 1] : null;
+}
+
 function destruirSocket(zk) {
   try { if (zk && zk.zklibTcp && zk.zklibTcp.socket) zk.zklibTcp.socket.destroy(); }
   catch { /* ya no estaba */ }
@@ -201,6 +212,9 @@ class RelojJob {
     // `[RH.31.1]` Lo checado con la sesión caída: la marca de agua que había al caer, hasta que una relectura lo encola.
     this.releerDesde = null;
     this.ultimoBackfillEn = 0;
+    // `[RH.31.4]` La lectura inicial (al arrancar el proceso): ¿ya tocaba? ¿ya salió bien?
+    this.backfillInicialPedido = false;
+    this.backfillInicialHecho = false;
   }
 
   get etiqueta() { return this.reloj.alias || this.reloj.sucursalId || this.reloj.serie; }
@@ -212,11 +226,14 @@ class RelojJob {
     // Los backfills se escalonan: si los 8 relojes bajan su log completo al
     // mismo tiempo, se saturan la red de la plaza y el enlace de salida.
     this.timers.backfill = setTimeout(() => {
+      this.backfillInicialPedido = true;
       this.backfill().catch((e) => this.log(`backfill: ${motivo(e)}`));
       // `[RH.1.3]` La relectura de cada hora sólo para el reloj que NO avisa: el que avisa tiene al árbitro del vigía
       // (relee sólo si registró más checadas de las que avisó). Deuda con nombre para los que no avisan.
       this.timers.backfillRepe = setInterval(() => {
-        if (this.soltarAvisos) return;
+        // `[RH.31.4]` Hasta que la lectura inicial salga bien, también en los que avisan: si el reloj no contestaba al
+        // arrancar, antes nunca se volvía a intentar y lo checado antes del arranque no llegaba.
+        if (this.soltarAvisos && this.backfillInicialHecho) return;
         this.backfill().catch((e) => this.log(`backfill: ${motivo(e)}`));
       }, this.intervalos.backfillMin * 60000);
     }, retrasoBackfillMs);
@@ -552,6 +569,11 @@ class RelojJob {
 
       this.fallosKeepalive = 0;
       this.ultimoError = null;
+      // `[RH.31.4]` La lectura inicial ya tocaba y no salió (el reloj no contestaba): en cuanto vuelve la sesión, se
+      // reintenta — con pausa, para no encadenar lecturas que fallan.
+      if (this.backfillInicialPedido && !this.backfillInicialHecho && Date.now() - (this.ultimoBackfillEn || 0) >= PAUSA_RELECTURA_MS) {
+        setImmediate(() => this.backfill('lectura inicial pendiente').catch((e) => this.log(`backfill: ${motivo(e)}`)));
+      }
       this.log(`🟢 vigilando ${this.reloj.ip} (${porque})`);
       // Con sesión nueva se atiende lo que haya pendiente (lo que llegó mientras no había): lo hace `soltarCandado`.
       this.comandosEnEspera = true;
@@ -782,7 +804,6 @@ class RelojJob {
       const tam = this.tamLote || TAM_LOTE;   // `[RH.31.3]` más chico mientras se aísla un renglón que la API rechaza
       const filas = this.cola.pendientes(this.reloj.serie, tam);
       if (!filas.length) { this.aislando = false; this.tamLote = null; break; }
-      const ultima = filas[filas.length - 1];
       const esUltimo = filas.length < tam;
       try {
         const r = await this.enviador.enviarLote({
@@ -799,7 +820,7 @@ class RelojJob {
           completa: !!extra.completa && esUltimo,
         });
         this.cola.confirmar(filas.map((f) => f.id));
-        this.cola.subirMarca(this.reloj.serie, ultima.fechaHora, !!extra.completa);
+        this.cola.subirMarca(this.reloj.serie, marcaDelLote(filas), !!extra.completa);
         total += filas.length;
         this.enviador.reiniciarEspera();
         if (r.pausado) {
@@ -954,6 +975,7 @@ class RelojJob {
       this.huellaLista = huellaDe(usuarios);
       this.listaNoAntesDe = Date.now() + LISTA_CADA_MS;
       this.listaRecienMandada = true;
+      this.backfillInicialHecho = true;   // `[RH.31.4]`
 
       if (lectura.horaReloj) {
         const desfase = Math.round((lectura.horaReloj.getTime() - Date.now()) / 1000);
@@ -976,4 +998,4 @@ class RelojJob {
   }
 }
 
-module.exports = { RelojJob, TAM_LOTE, MARGEN_MS, RECHAZOS_PARA_AISLAR, COLA_ATRASADA_MS };
+module.exports = { RelojJob, marcaDelLote, TAM_LOTE, MARGEN_MS, RECHAZOS_PARA_AISLAR, COLA_ATRASADA_MS };

@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { TenantKnexService, latirCron } from '@megadulces/platform-core';
-import { PREFIJO_RELOJ_DESCONOCIDO, estadoTrasIntento, tipoParaAgente, type Orden } from './logic/relojes';
+import { PREFIJO_RELOJ_DESCONOCIDO, estadoTrasIntento, nombreDelRespaldo, tipoParaAgente, type Orden } from './logic/relojes';
 import {
   IncomingBatch,
   NormalizedPunch,
@@ -11,7 +11,7 @@ import {
   lastDateByCode,
   latestLocal,
   limiteLocalFuturo,
-  normalizePunches,
+  normalizePunches, checadasConFechaImposible, avisoFechaImposible,
   normalizeSource,
 } from './ingest-batch';
 
@@ -187,7 +187,11 @@ export class HrAttendanceIngestService {
         mensaje: `El reloj ${serial} está en pausa: el lote se guardó pero no se aplicó.` };
     }
 
-    const { rows, rejected, futuras } = normalizePunches(incoming, { limiteLocal: limiteLocalFuturo(new Date(), device.timezone || 'America/Mexico_City') });
+    const limiteLocal = limiteLocalFuturo(new Date(), device.timezone || 'America/Mexico_City');
+    const { rows, rejected, futuras } = normalizePunches(incoming, { limiteLocal });
+    // `[RH.31.5]` Las de fecha imposible se guardan con el lote y se dicen en el error del reloj (antes, sólo un warn).
+    const imposibles = checadasConFechaImposible(incoming, { limiteLocal });
+    const avisoFecha = avisoFechaImposible(imposibles);
     base.rechazadas = rejected;
     if (futuras) {
       base.futuras = futuras;
@@ -201,9 +205,10 @@ export class HrAttendanceIngestService {
     const reaparecidos = await this.flagReappearances(trx, tenant, device.id, rows);
     const aceptadas = await this.insertPunches(trx, tenant, device, source, rows, desfase);
     // En el reproceso el lote es VIEJO: no es señal de vida del reloj, así que no toca su latido.
-    if (guardarLote) await this.touch(trx, tenant, device, batch, latestLocal(rows));
+    if (guardarLote) await this.touch(trx, tenant, device, batch, latestLocal(rows), avisoFecha);
     const loteId = guardarLote
-      ? await this.saveBatch(trx, tenant, device.id, serial, source, incoming.length, aceptadas, 'aplicado', null, null)
+      ? await this.saveBatch(trx, tenant, device.id, serial, source, incoming.length, aceptadas, 'aplicado',
+        imposibles.length ? { serie: serial, checadas: imposibles } as IncomingBatch : null, avisoFecha)
       : null;
     if (reaparecidos.length) {
       this.logger.warn(`reloj ${serial}: ${reaparecidos.length} número(s) ignorado(s) volvieron a checar y quedan para revisión: ${reaparecidos.join(', ')}`);
@@ -271,8 +276,9 @@ export class HrAttendanceIngestService {
     if (body?.estado !== 'hecho' && body?.estado !== 'error') throw new BadRequestException('estado inválido');
     const reporte = body.estado;
     await this.tk.run(this.tenantId(), async (trx) => {
-      const cmd: { attempts: number } | undefined = await trx('hr.device_commands')
-        .where({ id, status: 'pendiente' }).forUpdate().first('attempts');
+      const cmd: { attempts: number; command: string; payload: Record<string, unknown> | null; device_id: string; device_user_id: string;
+        backup: Record<string, unknown> | null } | undefined = await trx('hr.device_commands')
+        .where({ id, status: 'pendiente' }).forUpdate().first('attempts', 'command', 'payload', 'device_id', 'device_user_id', 'backup');
       if (!cmd) return;
       const status = estadoTrasIntento(reporte, cmd.attempts);
       await trx('hr.device_commands').where({ id }).update({
@@ -280,6 +286,15 @@ export class HrAttendanceIngestService {
         backup: body.respaldo ? trx.raw('?::jsonb', [JSON.stringify(body.respaldo)]) : trx.raw('backup'),
         completed_at: status === 'pendiente' ? null : trx.fn.now(), updated_at: trx.fn.now(),
       });
+      // `[RH.31.7]` Un renombrado que se rindió: la Suite ya mostraba el nombre nuevo (`renombrar` lo pone al pedirlo) y el
+      // reloj sigue con el de antes. Se regresa al que el reloj TIENE (el respaldo que leyó el agente), sólo si nadie lo
+      // cambió desde entonces. Sin respaldo no se adivina: se queda como está y la orden en error lo dice.
+      const nombreReloj = nombreDelRespaldo(body.respaldo ?? cmd.backup);
+      if (status === 'error' && cmd.command === 'renombrar' && nombreReloj) {
+        await trx('hr.device_enrollments')
+          .where({ device_id: cmd.device_id, device_user_id: cmd.device_user_id, device_name: String(cmd.payload?.['nombre'] ?? '') })
+          .update({ device_name: nombreReloj, updated_at: trx.fn.now() });
+      }
     });
     return { ok: true };
   }
@@ -451,12 +466,13 @@ export class HrAttendanceIngestService {
    */
   private async touch(
     trx: Knex.Transaction, tenant: string, device: DeviceRow, batch: IncomingBatch, latest: string | null,
+    aviso: string | null = null,
   ): Promise<void> {
     const info = batch.infoReloj || {};
     const patch: Record<string, unknown> = {
       last_seen_at: trx.fn.now(),
       last_sync_at: trx.fn.now(),
-      last_error: null,
+      last_error: aviso,   // `[RH.31.5]` un lote con fechas imposibles no deja el reloj «sin error»
       seen_ip: batch.ip || undefined,
       record_count: typeof info.logCounts === 'number' ? info.logCounts : undefined,
       user_count: typeof info.userCounts === 'number' ? info.userCounts : undefined,

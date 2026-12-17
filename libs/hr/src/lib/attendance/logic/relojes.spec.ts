@@ -3,7 +3,7 @@
  * una orden, y la llave que acepta tanto el encabezado de la Suite como el del agente de MT.
  */
 import {
-  esRelojDesconocido, estadoTrasIntento, nombreParaReloj, semaforoReloj, tipoParaAgente, MUDO_SEG, OK_SEG,
+  esRelojDesconocido, estadoTrasIntento, nombreParaReloj, semaforoReloj, tipoParaAgente, MUDO_SEG, OK_SEG, CAIDO_SEG,
   diasCorridos, periodosFechaCorrida, type AtrasoDeLlegada,
 } from './relojes';
 import { llaveDelLector } from '../hr-ingest.guard';
@@ -39,8 +39,9 @@ describe('semáforo del reloj', () => {
   });
   it('con error nunca es verde, aunque la última lectura buena sea reciente', () => {
     expect(semaforoReloj({ ...PH, segundosSinLectura: 30 })).toBe('atrasado');
-    expect(semaforoReloj({ ...PH, segundosSinLectura: MUDO_SEG - 1 })).toBe('atrasado');
-    expect(semaforoReloj({ ...PH, segundosSinLectura: MUDO_SEG })).toBe('mudo');
+    // [RH.31.2] Cambio pedido por David y en la ficha aprobada por Edgar (2026-12-17): con error, rojo desde 30 min, no 2 h.
+    expect(semaforoReloj({ ...PH, segundosSinLectura: CAIDO_SEG - 1 })).toBe('atrasado');
+    expect(semaforoReloj({ ...PH, segundosSinLectura: CAIDO_SEG })).toBe('mudo');
   });
   it('con error y sin ninguna lectura buena: rojo', () => {
     expect(semaforoReloj({ ...PH, segundosSinLectura: null })).toBe('mudo');
