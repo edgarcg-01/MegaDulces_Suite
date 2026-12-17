@@ -27,7 +27,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 /** DLE EOT 1: estado de la impresora en tiempo real (contesta aunque esté imprimiendo). */
 const ESTADO = Buffer.from([0x10, 0x04, 0x01]);
 /** Bits fijos de la respuesta a DLE EOT 1 (0 y 7 en 0; 1 y 4 en 1). Un byte que no los trae no es la respuesta. */
@@ -98,7 +98,10 @@ function leerConfig(ruta) {
   const c = JSON.parse(fs.readFileSync(ruta, 'utf8'));
   if (!Array.isArray(c.origenes) || !c.origenes.length) throw new Error('La configuración no trae «origenes»: sin ella nadie puede usar el programa.');
   if (!c.impresora || c.impresora.tipo !== 'red' || !c.impresora.host) throw new Error('R1 sólo maneja impresora de red: «impresora»: { "tipo": "red", "host": "…" }.');
-  return { puerto: 17411, ...c };
+  // T1 (D1): caracteres por renglón de la impresora; la caja arma el ticket a ese ancho. 42 = la Star de red (Font A).
+  const columnas = c.impresora.columnas ?? 42;
+  if (!Number.isInteger(columnas) || columnas < 24 || columnas > 80) throw new Error('«impresora.columnas» va de 24 a 80 caracteres por renglón.');
+  return { puerto: 17411, ...c, impresora: { ...c.impresora, columnas } };
 }
 
 /**
@@ -145,7 +148,7 @@ function crearAgente(config, opciones = {}) {
     const url = new URL(req.url, 'http://127.0.0.1');
     // `responde` va aquí, sin llave, para que el instalador y la caja digan si la impresora contesta antes de emparejar (R3).
     if (req.method === 'GET' && url.pathname === '/v1/hola') {
-      return responder(200, { version: VERSION, emparejado: !!llave(), impresora: destino, responde: enlace.estado().responde });
+      return responder(200, { version: VERSION, emparejado: !!llave(), impresora: destino, responde: enlace.estado().responde, columnas: config.impresora.columnas ?? 42 });
     }
 
     if (req.method === 'POST' && url.pathname === '/v1/emparejar') {

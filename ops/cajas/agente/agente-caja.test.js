@@ -11,7 +11,7 @@ const net = require('node:net');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { crearAgente, EnlaceRed, esRespuesta } = require('./agente-caja.js');
+const { crearAgente, EnlaceRed, esRespuesta, leerConfig } = require('./agente-caja.js');
 
 const ORIGEN = 'https://megadulcessuite.com';
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -290,4 +290,20 @@ test('usa UNA sola conexión con la impresora para estado y tickets (la BSC10 LA
     await espera(200);
     assert.equal(imp.conexiones, 1);
   } finally { await x.a.cerrar(); await imp.apagar(); }
+});
+
+test('T1: el ancho del ticket sale de la configuración (42 si no lo dice) y el saludo lo dice', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agente-caja-cfg-'));
+  const cfg = (impresora) => { const f = path.join(dir, 'c.json'); fs.writeFileSync(f, JSON.stringify({ origenes: [ORIGEN], impresora: { tipo: 'red', host: '127.0.0.1', ...impresora } })); return leerConfig(f); };
+  assert.equal(cfg({}).impresora.columnas, 42);
+  assert.equal(cfg({ columnas: 48 }).impresora.columnas, 48);
+  assert.throws(() => cfg({ columnas: 10 }), /24 a 80/);
+  assert.throws(() => cfg({ columnas: '48' }), /24 a 80/);
+  const imp = await impresoraFalsa();
+  const a = crearAgente({ puerto: 0, origenes: [ORIGEN], impresora: { tipo: 'red', host: '127.0.0.1', puerto: imp.puerto, columnas: 48 } }, { dirLlave: dir });
+  await new Promise((r) => a.server.listen(0, '127.0.0.1', r));
+  try {
+    const r = await fetchCrudo(`http://127.0.0.1:${a.server.address().port}/v1/hola`, 'GET', { Origin: ORIGEN });
+    assert.equal(r.json.columnas, 48);
+  } finally { await a.cerrar(); await imp.apagar(); }
 });

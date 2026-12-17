@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4838 KB, 17930 líneas, 81 secciones.
+> **Índice navegable** — 4842 KB, 17935 líneas, 81 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -74,20 +74,20 @@
 | 16158 | 16481 | 125 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
 | 16482 | 16592 | 155 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
 | 16593 | 16601 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
-| 16602 | 16803 | 173 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
-| 16810 | 16819 | 1 | 📝 Convenciones |
-| 16820 | 16859 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
-| 16860 | 16878 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
-| 16879 | 16931 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
-| 16932 | 17457 | 309 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
-| 17458 | 17488 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
-| 17489 | 17510 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 17511 | 17610 | 87 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 17611 | 17677 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 17678 | 17957 | 192 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
-| 17958 | 17962 | 5 | Conciliación de Análisis de ventas al detalle |
-| 17963 | 18008 | 20 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
-| 18009 | 18023 | 2 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
+| 16602 | 16804 | 175 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 16811 | 16820 | 1 | 📝 Convenciones |
+| 16821 | 16860 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 16861 | 16879 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 16880 | 16932 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 16933 | 17458 | 309 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 17459 | 17489 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 17490 | 17511 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 17512 | 17613 | 89 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 17614 | 17680 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 17681 | 17960 | 192 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 17961 | 17965 | 5 | Conciliación de Análisis de ventas al detalle |
+| 17966 | 18013 | 21 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
+| 18014 | 18028 | 2 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -18002,6 +18002,8 @@ DA–DE firmadas por Edgar el 2026-12-12. DF (usuarios en la sucursal) por firma
   - 2026-12-17: **R3 🔨 en código**: `ops/cajas/agente/armar-instalador.js` + `instalar.ps1` / `desinstalar.ps1` / `iniciar.ps1` / `detener.ps1` (Windows 10/11 de 64 bits, arranque solo, vigilante, salida en orden), la caja se re-empareja sola tras reinstalar y «Turno y equipo» dice la versión y si la impresora contesta; el censo v3 cuenta cuántas cajas pueden instalarlo. Probado en esta PC con la Star de red. NO MEDIDO: sin administrador, y un corte de luz de la PC (la Star puede quedar ocupada >200 s sin tiempo límite). Falta mirarlo desde la caja en prod.
   - 2026-12-17: **R3 ✅ PROD y mirado en la PC de Sistemas** (`874eeb5bb`): la caja se re-emparejó sola con el programa reinstalado y «Turno y equipo» dice «Programa de la caja 1.1.0 · impresora contesta». La Star quedó con «#9100 Data Timeout» en 30 s (el mínimo; 11 de 11 cierres forzados vuelven en 7 s); su página aceptaba la contraseña de fábrica. Queda R2 (BSC10 por USB) y probarlo en una caja de sucursal sin administrador.
   - 2026-12-17: **Prueba de punta a punta en prod, en práctica** (Yurécuaro, PC de Sistemas con la Star de red y su gaveta): corte del turno viejo, apertura con fondo, ticket con precio por volumen, cambio de presentación (F4), renglón quitado con supervisor, verificador (F6), cliente registrado (F5), cobro en efectivo con cambio correcto, gaveta abierta sola, F9 impreso y cortado con el cliente arriba (lo vio Edgar), ticket cancelado con supervisor, retiro con PIN de quien recibe y corte final. La revisión de arqueos muestra cada acto y el corte «contó $784.50 de $784.28 esperados · +$0.22», que cuadra con fondo + venta − retiro. Sin defectos.
+- [ ] 🔨 **[PDV.TKT]** El ticket impreso de la caja: venta al ancho de su impresora, retiro y corte autorizados, y por WhatsApp (DT1–DT5 firmadas por Edgar, 2026-12-17; plan §0.1h)
+  - 2026-12-17: **T1 🔨 en código**: el ancho lo dice el programa de la caja (1.2.0, `columnas`; 42 si no lo dice) y el ticket de venta sale en modo «mostrador». Falta verlo impreso en la Star. Siguen T2 retiro, T3 corte, T4 autorización real (con QR.1–QR.2) y T5 WhatsApp.
 - [ ] ⬜ **[PDV.R2]** Nodo en el servidor de Kepler de cada sucursal (Postgres propio de la Suite, DD), doble confirmación y simulacro de fallas en una copia. Antes: medir los 9 servidores desde `md` (disco, memoria, respaldo, reinicios), acceso de administrador y aviso al proveedor.
 - [ ] ⬜ **[PDV.R2b]** Réplica de cada evento a una caja vecina, turno que se mueve de caja, actualizaciones fuera de horario y regreso de versión (DG).
 - [ ] ⬜ **[PDV.R2c]** No-break y contingencia en papel: talonario preregistrado, evento «venta de contingencia» (sube la versión del protocolo) y ensayo en la sucursal piloto (DG). Costo NO MEDIDO.

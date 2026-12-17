@@ -821,6 +821,28 @@ contraseña de fábrica.
 **Rebanadas:** R1 esta PC con la Star de red · R2 una caja con BSC10 por USB, y se mide el sensor · R3 instalador, arranque
 solo, «Preparar caja» dice qué impresora tiene (cierra PDV.UI.7) y el censo lo cuenta.
 
+### 0.1h El ticket impreso: venta, retiro y corte (`[PDV.TKT]`, DT1–DT5 firmadas por Edgar, 2026-12-17)
+
+**Por qué.** En la prueba de punta a punta (2026-12-17) el ticket de venta salió desacomodado: se armaba a 45
+caracteres, el ancho del navegador, y la Star de red imprime 42 por ESC/POS; cada renglón lleno se partía y dejaba la
+fecha, el folio y los centavos solos abajo. Edgar pidió además imprimir el retiro y el corte, autorizados.
+
+| # | Decisión | Estado |
+|---|---|---|
+| DT1 | El ancho lo dice el programa de la caja por impresora (`columnas`, 42 si no lo dice); la letra chica de la Star se descartó | ✅ Edgar, 2026-12-17 |
+| DT2 | Ticket de mostrador compacto: la partida en dos renglones, sin código ni impuesto por renglón (van en los totales). Misma función de la Suite con un modo «mostrador»; la reimpresión de Kepler no cambia | ✅ Edgar, 2026-12-17 |
+| DT3 | El corte es ciego también en el papel: lo contado por denominación, sin lo esperado ni la diferencia (ésa la ve la encargada en Arqueos) | ✅ Edgar, 2026-12-17 |
+| DT4 | Dos copias del retiro (una va con el dinero, otra se queda con la cajera) y una del corte (va con el dinero) | ✅ Edgar, 2026-12-17 |
+| DT5 | El corte se suma a lo que el supervisor autoriza con su teléfono (DH). Mientras no exista (QR.1–QR.2), el papel dice «PIN sin validar (práctica)», nunca «autorizó» | ✅ Edgar, 2026-12-17 |
+
+| # | Rebanada | Estado | Se cierra cuando |
+|---|---|---|---|
+| T1 | El ancho por impresora y el ticket de mostrador compacto | 🔨 en código | Edgar ve en la Star un ticket sin renglones partidos |
+| T2 | El ticket de retiro, dos copias, con quien entrega y quien recibe | ⬜ | sale al registrar el retiro |
+| T3 | El ticket de corte, ciego, una copia | ⬜ | sale al entregar el corte |
+| T4 | La autorización real del retiro y el corte | ⬜ | llega con QR.1–QR.2 |
+| T5 | El ticket por WhatsApp al cliente que tiene número (camino A: lo manda la Suite por Meta, ADR-006) | ⬜ | falta el número de empresa con Meta, el costo por mensaje (NO MEDIDO) y el aviso de privacidad. Medido el 2026-12-17: 2 de 195 altas de la Suite traen teléfono y 99 de 2,068 clientes tienen WhatsApp |
+
 ---
 
 ## 1. En una pantalla
@@ -1309,6 +1331,7 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-17 | `[PDV.CLI]` **Dos hallazgos de la capacitación**: (1) al contar el fondo, el retiro o el corte no se podía volver a corregir una denominación, sólo empezar de nuevo con Esc; ahora ↑ ↓ o un clic en la fila vuelve a ella con su número puesto, Enter salta a la siguiente que falta contar y el paso de confirmar no deja pasar una sin contar. (2) Con peso o piezas sólo se podía poner el código; ahora `1.58*palomita` busca «palomita» y el producto elegido entra con 1.58. **Mirado en prod** (`884da0588`, Yurécuaro, práctica): `2*palomita` encontró las palomitas y la elegida entró con 2 piezas; `1.5*palomita 450` se rechazó por ser de pieza; en un retiro, ↑ volvió a $500 con su 2 puesto, se corrigió a 3 y Enter siguió en $200, y un clic en $1,000 volvió a ella con su 1 | Claude (hallazgos de la capacitación) |
 | 2026-12-17 | `[PDV.AGT]` **R1 ✅ en prod y mirado** (`f87f0c1bf`, con la CSP que deja a la caja hablar con `127.0.0.1:17411`): en Yurécuaro, práctica, «Conectar gaveta» se emparejó con el programa y calibró por la Star de red; un cobro en efectivo abrió la gaveta sola y la caja dijo «abierta» al segundo; F9 dijo «Ticket enviado a la impresora.» y el ticket salió completo y cortado (lo vio el usuario). Chrome pide el permiso de red local una vez por PC. Queda R2 (BSC10 por USB) y R3 (instalador) | Claude (pedido de Edgar) |
 | 2026-12-17 | `[PDV.AGT]` **R3 en código** (§0.1g): instalador del programa de la caja (armar la carpeta con `node.exe` verificado, instalar, arranque solo, vigilante, desinstalar, `-Buscar` y `-Reemparejar`), salida en orden del programa, re-emparejamiento solo de la caja y su estado en «Turno y equipo», y el censo cuenta qué cajas pueden instalarlo. Probado en esta PC con la Star de red: instala, no deja dos copias, se levanta solo a los ~5 s, actualizar conserva la configuración, desinstalar no deja nada. Hallazgo: un cierre forzado puede dejar ocupada a la Star más de 200 s; el cierre en orden lo evita al actualizar o quitar. Falta verlo desde la caja en prod | Claude (pedido de Edgar) |
+| 2026-12-17 | `[PDV.TKT]` **El ticket impreso** (pedido de Edgar, tras la prueba de punta a punta): DT1–DT5 firmadas y T1 en código. El ticket de venta se arma al ancho que dice el programa de la caja (1.2.0, `columnas`; 42 si no lo dice) y en modo «mostrador»: la fecha y el folio en un renglón, cada partida en dos sin código ni impuesto. La reimpresión de Kepler no cambia (sus pruebas, intactas, pasan). Prueba nueva con el ticket real del 17-dic: a 42 ningún renglón pasa del ancho; con el ancho ignorado, 4 de 5 en rojo. T5 (WhatsApp) agregado | Claude (pedido de Edgar) |
 | 2026-12-17 | `[PDV.AGT]` **Prueba de punta a punta en prod, en práctica** (Yurécuaro, la PC de Sistemas con la Star de red y su gaveta): corte del turno anterior, apertura con fondo, ticket con precio por volumen, cambio de presentación, renglón quitado con supervisor, verificador de precio, cliente registrado, cobro en efectivo con el cambio correcto y la gaveta abierta sola, ticket impreso y cortado con el cliente arriba (lo vio Edgar), ticket cancelado con supervisor, retiro con el PIN de quien recibe y corte final. En la revisión de arqueos se ven todos los actos y el corte «contó $784.50 de $784.28 esperados · +$0.22», que cuadra con fondo + venta − retiro. Sin defectos. Lo no medido: la caja de una sucursal, sin administrador, el corte de luz y R2 | Claude (pedido de Edgar) |
 | 2026-12-17 | `[PDV.AGT]` **R3 en prod y mirado** (`874eeb5bb`): con el programa reinstalado (sin llave) y la caja con la llave vieja, al recargar la caja se emparejó sola, lee la gaveta por él («Gaveta cerrada») y «Turno y equipo» dice «Programa de la caja 1.1.0 · impresora contesta». La Star de Sistemas quedó con «#9100 Data Timeout» en 30 s: 11 de 11 cierres forzados volvieron a imprimir en 7 s. Falta: una caja de sucursal, sin administrador, y R2 (BSC10 por USB) | Claude (pedido de Edgar) |
 | 2026-12-16 | `[PDV.CLI]` **El aviso de un escaneo se quita cuando el siguiente producto entra** (pedido de Edgar): «No encontrado» se quedaba en pantalla junto al producto que sí entró. Ahora los trece avisos del escaneo se marcan como tales y el siguiente producto que entra los quita; los demás (la gaveta, la impresión) se quedan. **Mirado en prod** (`6b1a752b4`, Yurécuaro, práctica): «No encontrado» de un código que no existe se quitó al entrar el siguiente producto | Claude (pedido de Edgar) |

@@ -70,6 +70,9 @@ powershell -ExecutionPolicy Bypass -File instalar.ps1 -Buscar                   
 powershell -ExecutionPolicy Bypass -File instalar.ps1 -Reemparejar               # la caja se empareja de nuevo
 ```
 
+- `-Columnas 42` (con `-Impresora`): caracteres por renglón de la impresora; la caja arma el ticket a ese ancho. La Star
+  de red imprime 42; otra impresora se mide con un ticket de prueba antes de instalar (`[PDV.TKT]` DT1). Sin él, 42.
+
 - Queda en `%LOCALAPPDATA%\MegaDulces\CajaAgente` y arranca solo al entrar a Windows (acceso directo en la carpeta
   Inicio). Está hecho para no pedir administrador (sin probar todavía). Si se cae, su vigilante (`iniciar.ps1`) lo vuelve a levantar a los 5 s.
 - Al terminar dice si la impresora contesta. Después, en la caja de la Suite: **Turno y equipo › Conectar gaveta** y
