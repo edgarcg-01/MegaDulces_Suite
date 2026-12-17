@@ -7,7 +7,7 @@ import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { TextareaModule } from 'primeng/textarea';
 import { diaYMes, type PaymentCalendarNoEraEstaSalida, type PaymentCalendarReprogramado } from '@megadulces/contracts';
-import { motivoHttp } from '../../almacen/shared/http-motivo';
+import { motivoHttp, type ErrorHttpLike } from '../../almacen/shared/http-motivo';
 import { money } from '../../../shared/util/money.util';
 import { environment } from '../../../../environments/environment';
 
@@ -167,7 +167,7 @@ export class NoEraEstaSalidaDialogComponent {
       await firstValueFrom(this.http.post(`${this.base}/allocations/${p.id}/no-era-esta-salida`, { reason: motivo }));
     } catch (e) {
       this.enviando.set(false);
-      this.error.set(this.motivoDe(e, 'regresar el pago'));
+      this.error.set(this.motivoDe(e as ErrorHttpLike, 'regresar el pago'));
       // Lo que el servidor negó (Kepler, la salida) se vuelve a leer: el diálogo no se queda con un «sí» viejo.
       this.cargar(p);
       return;
@@ -180,7 +180,7 @@ export class NoEraEstaSalidaDialogComponent {
           { date: fecha, reason: 'otro', reason_detail: `No era esta salida: ${motivo}` }));
         nuevoId = nuevo?.id ?? null;
       } catch (e) {
-        noSeMovio = motivoHttp(e, 'moverlo');
+        noSeMovio = motivoHttp(e as ErrorHttpLike, 'moverlo');
       }
     }
     this.enviando.set(false);
