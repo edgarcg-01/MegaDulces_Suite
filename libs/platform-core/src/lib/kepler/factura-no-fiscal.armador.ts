@@ -167,6 +167,45 @@ export function columnasRenglon(t: TicketParaConvertir, r: RenglonParaConvertir,
  */
 export interface OpcionesFactura { cuentaVentas?: string }
 
+const CUENTA_VENTAS = /^\d{3}(-\d{3})?$/;
+
+/** `cuenta: null` = cliente sin grupo: la del catálogo de la `UD1201`. `motivo` nombra las tablas; `causa` lo dice en llano. */
+export type CuentaDelGrupo = { ok: true; cuenta: string | null } | { ok: false; motivo: string; causa: string };
+
+/**
+ * `[MCP.64]` La cuenta de ventas sale del grupo del cliente: `kdud.c13` → `kduj.c3` (CSU.46, D4: 5,592 de 5,596 facturas
+ * hechas a mano; sin grupo, la del catálogo, 52 de 52). Mudada de `tickets-con-nombre.ts` de finanzas para que Cortes y la
+ * preventa usen UNA regla (ley 9). ⛔ Un grupo que no está, está repetido o no trae una cuenta no se adivina.
+ */
+export function cuentaVentasDelGrupo(grupoCrudo: unknown, cuentasCrudas: readonly unknown[] | null | undefined): CuentaDelGrupo {
+  const texto = (v: unknown): string => (v === null || v === undefined ? '' : String(v).trim());
+  const grupo = texto(grupoCrudo);
+  if (!grupo) return { ok: true, cuenta: null };
+  const cuentas = (cuentasCrudas ?? []).map(texto);
+  if (cuentas.length === 0) {
+    return {
+      ok: false,
+      motivo: `El grupo ${grupo} del cliente no está en el catálogo de grupos de la sucursal (kduj): no se sabe a qué cuenta de ventas va`,
+      causa: `El grupo ${grupo} de su cliente no está en el catálogo de grupos de la sucursal en Kepler: no se sabe a qué cuenta va la venta.`,
+    };
+  }
+  if (cuentas.length > 1) {
+    return {
+      ok: false,
+      motivo: `El grupo ${grupo} está más de una vez en el catálogo de grupos de la sucursal (kduj)`,
+      causa: `El grupo ${grupo} de su cliente está dos veces en el catálogo de grupos de la sucursal en Kepler.`,
+    };
+  }
+  if (!CUENTA_VENTAS.test(cuentas[0])) {
+    return {
+      ok: false,
+      motivo: `El grupo ${grupo} no trae una cuenta de ventas válida en el catálogo de grupos (kduj): «${cuentas[0]}»`,
+      causa: `El grupo ${grupo} de su cliente no trae una cuenta de ventas válida en Kepler («${cuentas[0]}»).`,
+    };
+  }
+  return { ok: true, cuenta: cuentas[0] };
+}
+
 /**
  * `[CSU.46]` El concepto de la póliza (`c6`) es el nombre a 40 caracteres: medido contra prod el 2026-12-11, en las pólizas
  * de la U-D-12 de noviembre el más largo mide 40 (65 de 8,499) y ninguno termina en espacio, mientras que la factura

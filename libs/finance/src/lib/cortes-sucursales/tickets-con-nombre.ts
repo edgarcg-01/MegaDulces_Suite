@@ -1,4 +1,5 @@
 import type { ClienteDelTicketDto } from '@megadulces/contracts';
+import { cuentaVentasDelGrupo } from '@megadulces/platform-core';
 
 import {
   DIAS_DE_GRACIA, indexarFacturas, ticketSinFactura,
@@ -19,9 +20,8 @@ import {
  * Sale del catálogo de grupos de clientes de Kepler, `kduj` (`c1` grupo → `c3` cuenta), con el grupo del cliente
  * (`kdud.c13`): 5,592 de 5,596 `UD1201` con nombre hechas a mano desde el 1-oct (las 4 restantes son facturas sueltas a
  * `401-001` de clientes que en todo lo demás van a `401-004`). Sin grupo, la del catálogo de la `UD1201` (52 de 52). Es
- * un dato de Kepler con dueño (ley 5), no un número escrito aquí. ⚠️ MCP.40 decide la misma cuenta con otra regla (la
- * historia de pólizas del cliente, `cuentaDeVentas`): dos reglas para un acto van contra la ley 9, y si MCP.40 se muda a
- * ésta lo decide Edgar (D4 del anexo).
+ * un dato de Kepler con dueño (ley 5), no un número escrito aquí. La regla es
+ * `cuentaVentasDelGrupo` (platform-core): desde `[MCP.64]` la preventa usa la misma (ley 9).
  *
  * ── Qué aparta el cliente ────────────────────────────────────────────────────────────────────────────────────────
  * Como `sin_costo` (CSU.35c), el cliente sólo aparta lo que de otro modo se convertiría; un ticket ya facturado, que no
@@ -80,9 +80,6 @@ export interface TicketConNombre extends Omit<TicketSinFactura, 'clase'> {
   cliente: ClienteDelTicket;
 }
 
-/** La cuenta como la acepta el plan de la factura (`planFacturaNoFiscal`, opción `cuentaVentas`): `401` o `401-004`. */
-const CUENTA = /^\d{3}(-\d{3})?$/;
-
 const texto = (v: unknown): string => (v === null || v === undefined ? '' : String(v).trim());
 const oNulo = (v: unknown): string | null => texto(v) || null;
 
@@ -113,22 +110,9 @@ export function clienteDelTicket(x: Pick<TicketConNombreCrudo, 'cliente' | 'nomb
   const grupo = texto(d.grupo);
   const ficha: ClienteDelTicket = { ...base, nombre: oNulo(d.nombre), rfc: oNulo(d.rfc), grupo: grupo || null };
   // Sin grupo: la cuenta del catálogo de la UD1201 (52 de 52 medidos), que el plan pone cuando no recibe otra.
-  if (!grupo) return ficha;
-  const sinCuenta = (motivo: string, causa: string): ClienteDelTicket => ({ ...ficha, falta: 'cuenta', motivo, causa });
-  const cuentas = (d.cuentas ?? []).map(texto);
-  if (cuentas.length === 0) {
-    return sinCuenta(`El grupo ${grupo} del cliente no está en el catálogo de grupos de la sucursal (kduj): no se sabe a qué cuenta de ventas va`,
-      `El grupo ${grupo} de su cliente no está en el catálogo de grupos de la sucursal en Kepler: no se sabe a qué cuenta va la venta.`);
-  }
-  if (cuentas.length > 1) {
-    return sinCuenta(`El grupo ${grupo} está más de una vez en el catálogo de grupos de la sucursal (kduj)`,
-      `El grupo ${grupo} de su cliente está dos veces en el catálogo de grupos de la sucursal en Kepler.`);
-  }
-  if (!CUENTA.test(cuentas[0])) {
-    return sinCuenta(`El grupo ${grupo} no trae una cuenta de ventas válida en el catálogo de grupos (kduj): «${cuentas[0]}»`,
-      `El grupo ${grupo} de su cliente no trae una cuenta de ventas válida en Kepler («${cuentas[0]}»).`);
-  }
-  return { ...ficha, cuenta_ventas: cuentas[0] };
+  // [MCP.64] La regla vive en platform-core: la preventa usa la misma (ley 9).
+  const c = cuentaVentasDelGrupo(grupo, d.cuentas);
+  return c.ok ? { ...ficha, cuenta_ventas: c.cuenta } : { ...ficha, falta: 'cuenta', motivo: c.motivo, causa: c.causa };
 }
 
 /**

@@ -838,6 +838,163 @@ cambian sólo con permiso (ley 16).
 **NO MEDIDO:** cuántos renglones en 0 pasan por caja al día, y cuántos rescata hoy la cajera. Se mide en prod, sólo lectura, antes
 de R2: si rescata muchos, conviene un solo toque en vez de quitarlo.
 
+## 16. Ficha MCP.64 — «Cobrar en Kepler» en todas las sucursales a las que se dé el permiso (2026-12-16) · autorizada de palabra para la 05 y la 07
+
+> Pedido del dev: *«debe ser para todas las sucursales a quienes le habilitemos el permiso»*. Origen: se repartió la clave en
+> Zamora Centro y la pantalla contesta que sólo se escribe en Padre Hidalgo. **Grande** (§A.5): escribe dinero en Kepler, en
+> servidores nuevos, y cambia D13. Sin código hasta la firma.
+
+```text
+1. Acto:       cobrar en Kepler, desde Revisión, el pedido de preventa ya revisado
+2. Quién:      la cajera de la ruta vecinal de cada sucursal con la clave `PREVENTA_COBRAR_EN_KEPLER`
+3. Cuándo:     al terminar la revisión, con la caja de la ruta abierta hoy
+4. Tamaño:     GRANDE — escribe ticket, factura, kárdex, cartera y póliza en el Kepler de cada sucursal
+5. Datos:      la caja de la ruta por sucursal (hoy fija en el código) · la cuenta de ventas (hoy la de la 01)
+6. Heredado:   el escritor ya recibe sucursal y caja; la plantilla, la apertura y el folio se leen de cada servidor
+7. Decisiones: D-64.1 a D-64.5
+8. Rebanadas:  R1 el dato y el aviso · R2 Zamora Centro · R3 las demás, una por una
+9. Pruebas:    al pie de cada rebanada; ninguna sobre un Kepler vivo sin autorización de ese ensayo
+```
+
+**Por qué no basta el permiso.** Son cinco candados y la clave es uno: (1) la sucursal y su caja están escritas en el código
+(`SUCURSALES_V1 = ['01']`, `CAJA_RUTA_V1 = { '01': 4 }`); (2) el renglón `ticket_preventa` de `kepler_push_switch` sólo se sembró
+para la 01; (3) los `GRANT` de `mcp40_ticket_preventa.sql` se piden sólo para la 01; (4) `KEPLER_PUSH_URL_NN`; (5) la clave.
+
+**⛔ Lo que lo haría peligroso si sólo se quita el candado.** Al cliente sin facturas en tres meses se le pone la cuenta
+`401-004` (`CUENTA_VENTAS_RUTA_01`), medida sólo en la 01. En otra sucursal podría asentar la venta en una cuenta equivocada
+sin avisar. Por eso **D-57.1 va antes** que abrir la primera sucursal.
+
+**La caja de la ruta, por sucursal.** Copia local del ODS, tickets `U-D-10` con vendedor de ruta, del 27-may al 13-oct-2026.
+**No es prod ni está al día: se vuelve a medir antes de usarla.**
+
+| Sucursal | Vendedor | Caja y tickets | Lectura |
+|---|---|---|---|
+| 01 Padre Hidalgo | 1V001, 1V002 | 4: 354 | ya abierta |
+| 02 La Piedad Abastos | 1V003 | 2: 884 · 4: 33 · 5: 3 | parece la 2; los 33 de la 4 son de octubre: preguntar si cambió |
+| 04 Yurécuaro | 1V004 | 3: 124 · 1: 2 · 2: 1 | la 3 |
+| 05 Zamora Centro | 3V001 | 2: 90 · 4: 1 · 5: 1 | la 2 |
+| 07 Morelia Madero | 2V001, 2V003 | 4: 123 | la 4 |
+| 08 Morelia Abastos | 2V005 · 20005 | 9: 4 y 8: 2 · repartido entre 1 y 5 (32) | **sin caja clara**; `20005` no pasa la regla de vendedor (`1V001`) |
+| 03 · 06 | — | ninguno | sin vendedor de ruta ligado: no aplica hasta tenerlo |
+
+Se dejó fuera la caja 92: aparece igual en las ocho sucursales, con vendedores que no están en el catálogo de rutas; parecen datos de prueba de la base local.
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| **D-64.1** | ¿Se amplía D13 a otras sucursales? | a) sí, una por una, empezando por Zamora Centro · b) todas a la vez · c) sigue sólo la 01 | **a)** Un error en ocho servidores se corrige ocho veces |
+| **D-64.2** | ¿Dónde vive la caja de la ruta? | a) columna nueva en el renglón `ticket_preventa` de `kepler_push_switch` · b) seguir en el código | **a)** Es un dato con dueño (ley 5): abrir otra sucursal ya no pide desplegar |
+| **D-64.3** | ¿Qué pasa donde hay permiso y la sucursal no está abierta? | a) la revisión termina normal y dice «Cobrar desde la Suite todavía no está abierto en ‹sucursal›: cobra en Kepler como siempre» · b) como hoy | **a)** Hoy el botón promete cobrar y luego dice que no |
+| **D-64.4** | Arranque de cada sucursal | a) apagada, ensayo con ROLLBACK, un ticket real revisado por Contabilidad, y entonces sin tope · b) sin tope desde el inicio | **a)** Es lo que se hizo en la 01 |
+| **D-64.5** | La 08: ¿qué caja usa y se acepta `20005`? | preguntar a la encargada de la 08 | No abrirla hasta tener respuesta |
+
+**Rebanadas**
+- **R1 · Dato y aviso (C0→C3), sin abrir a nadie.** La caja sale del interruptor, la 01 conserva la 4, D-57.1 aplicada, y el
+  aviso de D-64.3. Una migración (columna nueva, nullable). *Prueba:* la 01 decide igual que antes; sucursal sin renglón, sin
+  caja o apagada → no se escribe y lo dice; la 05 con caja 2 → llega al escritor con la 2.
+- **R2 · Zamora Centro (05).** Medir en prod la caja y la cuenta, `GRANT`, conexión, ensayo con ROLLBACK, un ticket real y
+  revisarlo con Contabilidad antes del siguiente.
+- **R3 · 02, 04 y 07**, una por una, con el mismo carril. La 08 espera D-64.5.
+
+**Pruebas existentes que cambian** (ley 16, necesitan permiso): `ticket-kepler.compuerta.spec.ts` y las de D-57.1.
+
+**NO MEDIDO:** quién tiene hoy la clave en prod y en qué sucursal; si hay conexión y `GRANT` fuera de la 01; la caja de cada ruta en
+diciembre; la cuenta de ventas de cada sucursal; si la póliza de diario y el catálogo `UD1201` son iguales en todas.
+
+### 16.1 Registro de la caja de la ruta vecinal — Zamora Centro y Morelia Madero (2026-12-16, pedido del dev)
+
+| Sucursal | **Caja** | Vendedor de ruta | Tickets de ruta en esa caja | Fuera de ella | ¿Caja sólo de la ruta? | Último visto |
+|---|---|---|---|---|---|---|
+| 05 Zamora Centro | **2** | `3V001` | 90 de 92 | 2: caja 5 (29-may) y caja 4 (23-jun) | **No**: 25 de sus 115 tickets son de otros vendedores | 9-oct-2026 |
+| 07 Morelia Madero | **4** | `2V001`, `2V003` | 123 de 123 | ninguno | Casi: 1 de 124 es de otro vendedor | 8-oct-2026 |
+
+- **Por mes.** Zamora Centro: todo en la caja 2 desde julio (13, 15, 45 y 11 tickets de julio a octubre). Morelia Madero: todo en
+  la 4 desde que hay datos, el 8-sep.
+- **Fuente:** `kepler_ods.kdm1`, tickets `U-D-10`, copia local, del 27-may al 9-oct-2026. Se excluyen las cajas 91 a 93, que son
+  datos de demostración (folios `DM…`).
+- ⚠️ **Falta confirmarlo en producción** (noviembre y diciembre) y con la encargada de cada sucursal. Es un registro para decidir:
+  **no abre el cobro** en ninguna.
+- **Para D-64.2:** en Zamora Centro el corte de la caja 2 mezcla la ruta con otras ventas; la encargada debe saberlo antes de que la
+  Suite escriba ahí.
+
+Consulta para confirmarlo en producción (sólo lectura):
+
+```sql
+SELECT sucursal, btrim(c12) AS vendedor, c5 AS caja, count(*) AS tickets, count(DISTINCT c9::date) AS dias, max(c9::date)::text AS ultimo
+  FROM kepler_ods.kdm1
+ WHERE btrim(c2::text) = 'U' AND btrim(c3::text) = 'D' AND btrim(c4::text) = '10' AND coalesce(btrim(c43), '') <> 'C'
+   AND ((sucursal = '05' AND btrim(c12) = '3V001') OR (sucursal = '07' AND btrim(c12) IN ('2V001', '2V003')))
+   AND c9::date >= DATE '2026-11-01'
+ GROUP BY 1, 2, 3 ORDER BY 1, 4 DESC;
+```
+
+### 16.2 R1 en código 🧪 y lo que le toca a Edgar (2026-12-16)
+
+**Autorización.** El dev le preguntó a Edgar por Zamora Centro (caja 2), Morelia Madero (caja 4) y la cuenta de ventas por grupo del
+cliente, naciendo apagado; respuesta relatada por el dev el 2026-12-16: *«me dijo que sí»*. Es de palabra y no incluye encender.
+
+**Qué cambió.** (1) `kepler_push_switch.caja`: la caja de la ruta es un dato; 01 = 4, 05 = 2, 07 = 4; la 05 y la 07 apagadas y con
+tope 1. (2) En la 05 y la 07, la cuenta de ventas sale del grupo del cliente con la regla de Cortes, ahora una sola en platform-core
+(`cuentaVentasDelGrupo`). (3) Sucursal apagada: «cobra en Kepler como siempre y liga el ticket» (D-64.3).
+**La 01 no cambia:** conserva su regla por historia aunque `kepler_push` ya pueda leer `md.kduj` ahí (CSU.46). Pasarla a la del grupo
+es D-57.1 (a) y va aparte, con la medición de §12.1 antes. Las demás, sin ese permiso, no escriben.
+
+**En este orden, una sucursal a la vez, primero la 05:**
+
+1. **En cuanto se fusione, la migración.** Siembra la 05 y la 07 apagadas, así que no espera a nada. Hasta que se aplique, el vigía
+   frena **todos** los despliegues, de cualquier módulo. ⛔ Sin ella el código no sirve: el servicio lee la columna `caja` y la 01
+   dejaría de cobrar.
+   ```bash
+   sh ops/prod/aplicar-migracion.sh 20261216090312_mcp64_caja_de_ruta_en_el_interruptor.js
+   ```
+2. Confirmar la caja en prod con la consulta de §16.1 y avisar a la encargada (en la 05 la caja 2 también vende a otros vendedores).
+   Si es otra, se corrige con un `UPDATE` de `caja`, siempre con la sucursal apagada.
+3. Permisos en Kepler, **desde `md`** con `--usuario sa` (desde la PC la 05 rechaza al superusuario: `KEPLER_PUSH_DESPLIEGUE.md` §14).
+   La primera línea sólo revisa; la segunda aplica. El de Cortes (`csu46_tickets_con_nombre.sql`) ya se aplicó en 01–07 el 2026-12-13.
+   ```bash
+   node ops/prod/kepler-sql-todos.js ops/prod/kepler-grants/mcp40_ticket_preventa.sql --servidores 05 --usuario sa
+   node ops/prod/kepler-sql-todos.js ops/prod/kepler-grants/mcp40_ticket_preventa.sql --servidores 05 --usuario sa --aplicar
+   ```
+4. Que exista `KEPLER_PUSH_URL_05` en el secreto de la API y que quien cobra en la 05 tenga `PREVENTA_COBRAR_EN_KEPLER` en `true`.
+5. Ensayo con ROLLBACK desde `md` (`ops/prod/ensayo-ticket-preventa/README.md`), con `"pedido"` de la 05 (`"sucursal":"05","caja":2`).
+6. Encender con tope 1, un ticket real y que Contabilidad revise su póliza y su cuenta de ventas antes de quitar el tope:
+   ```sql
+   UPDATE commercial.kepler_push_switch SET encendida = true, updated_at = now()
+    WHERE tenant_id = '00000000-0000-0000-0000-00000000d01c' AND tipo = 'ticket_preventa' AND sucursal = '05';
+   ```
+7. Repetir con la 07 (caja 4).
+
+**D-64.6 · antes de encender la 05, decide Edgar.** El freno contra cobrar dos veces busca el ticket tecleado a mano **sólo en la caja
+de la ruta**. En la 05, 2 de 92 tickets de la ruta se teclearon en otra caja: si vuelve a pasar y nadie lo liga, la Suite escribiría un
+segundo ticket de la misma venta. a) Buscar en todas las cajas de la sucursal (también frenaría por una compra de mostrador del mismo
+cliente, y hay que medir cuánto tarda en el Kepler vivo) · b) dejarlo así y que la encargada teclee la ruta sólo en la caja 2.
+Recomendación: **a)**, con la medición. No es de este cambio: en la 01 ya es así.
+
+✅ **D-64.6 = a)**, `[MCP.64.1]` 🧪 en local (2026-12-16; «sí» de Edgar relatado por el dev). Se busca en todas las cajas de la sucursal, pero
+en las que no son la de la ruta sólo cuenta el ticket **con vendedor de ruta** (`c12`): así una compra de mostrador del mismo cliente no
+frena. El aviso dice la caja. Límite: si en otra caja se teclea **sin** vendedor de ruta, no se ve. **La 01 no cambia.**
+⛔ **Antes de encender la 05, medir cuánto tarda en su Kepler** (corre al abrir el cobro y otra vez con la apertura bloqueada), con una
+clave de cliente real de la ruta. Si pasa de medio segundo, no se enciende y se revisa el índice:
+```sql
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT c6 FROM md.kdm1
+ WHERE c1 = '05' AND c2 = 'U' AND c3 = 'D' AND c4 = 10 AND (c5 = 2 OR btrim(c12) ~ '^[0-9]+V[0-9]{3}$')
+   AND btrim(c10) = '<clave del cliente>' AND c9::date >= current_date
+   AND coalesce(btrim(c24), '') NOT LIKE 'PD-%' AND coalesce(btrim(c43), '') <> 'C';
+```
+
+⛔ **1 de enero de 2027: riesgo para todo lo que escribe pólizas en Kepler, no sólo para esto.** El acumulado de cuentas es una tabla
+por año y el código nombra la de 2026 (`md.kdc126`, en `factura-no-fiscal.escritor.ts` y en los permisos). Una póliza de enero
+entraría en `kdc22701` y sumaría en el acumulado de **2026**, sin error. Volver a correr los permisos no lo arregla. Afecta también a
+lo que ya está encendido (la 01 y Cortes). Falta saber el nombre de la tabla de 2027 y si Kepler ya la creó; va como item propio,
+**antes del 31 de diciembre**, o se apagan esos interruptores al cerrar el año.
+
+**Pruebas.** 27 nuevas (compuerta, cuenta e integración con la 01, la 05 y la 07 contra Postgres local); tres mutantes en rojo (caja fija,
+la 05 con la cuenta de la 01, apagada que deja pasar). La integración de la 01 que ya existía: 8 de 8, en una copia temporal que reusa el
+almacén (en la base local su alta choca). Cortes 31 de 31. Migración: arriba, dos veces, abajo y arriba. **Dos casos de
+`ticket-kepler.compuerta.spec.ts` cambiaron** («v1 sólo la 01» y «otra caja»): afirmaban lo que se autorizó cambiar; el dev lo
+autorizó el 2026-12-16 (ley 16). Una revisión independiente antes del PR corrigió la cuenta de la 01 y los pasos de arriba. **NO MEDIDO:** Kepler real de la 05 y la 07 (llaves, disparadores, `UD1201`, grupos); la caja en nov–dic;
+la regla del grupo en local (la copia trae `kduj` vacío: su cifra es la de Cortes en prod).
+
 ## Bitácora
 
 - **2026-12-05** — Pedido de Francisco y medición C0 en el ODS (sólo lectura): §1, §2 y §3. D1–D4 respondidas por
@@ -965,8 +1122,13 @@ de R2: si rescata muchos, conviene un solo toque en vez de quitarlo.
 - **2026-12-15** — **MCP.62 🧪 en local: el comprobante de liquidación también sale en el rollo de 80 mm** (el dev). Al liquidar y al reimprimir; «En carta» sólo al reimprimir. Las cuentas salen de la misma función que la carta (`bloquesDe`), y la carta quedó idéntica, carácter por carácter, a la de antes. Pruebas nuevas: 4 de formato (toda cifra de la carta está en el ticket) y 1 de pantalla. Miré el PDF con pendientes, diferencia y dos sucursales, y la reimpresión en ambos papeles con la API local. NO MEDIDO: impresora real.
 - **2026-12-15** — **MCP.61 🧪 en local: la guía sale en el rollo de 80 mm** (el dev: *«el formato de guía también es en tamaño de ticket»*). «Imprimir guía» pide `paper=ticket`; «En carta» queda al lado para las sucursales sin impresora de tickets; sin el parámetro el servidor sigue dando carta. Una sola página del alto del contenido. Mismos datos congelados, texto legal y firmas. Pruebas nuevas: 4 de formato, 2 de pantalla; las de la guía y la simulación, sin cambios y en verde. Miré el PDF con 2 pedidos y la reimpresión en ambos papeles con la API local. NO MEDIDO: impresora real y su corte. El comprobante de liquidación: MCP.62.
 - **2026-12-15** — **MCP.59**: regla del dev agregada a §14: imprimir cierra la tanda; lo siguiente va en guía nueva.
+- **2026-12-16** — **Registro de cajas de ruta** en §16.1: Zamora Centro, la 2; Morelia Madero, la 4. Medido en la copia local hasta el 9-oct; falta confirmarlo en prod.
+- **2026-12-16** — **Ficha MCP.64** en §16: cobrar en Kepler en todas las sucursales con permiso (pedido del dev). Grande: espera a Edgar. La clave repartida en Zamora Centro no basta: la sucursal y la caja están fijas en el código.
 - **2026-12-15** — **Diez simulaciones de la revisión con la cuenta de cajera** (local, pantalla viva y API, 9 pedidos de prueba): permisos, lista, completo, faltantes, grande, quitar, sobrante, seis cierres mal hechos (400 y el pedido intacto), tres cierres a la vez (un 201 y dos 409) y pedidos que no le tocan (404). **Encontró MCP.63**: lo que no vino y era lo último por revisar no se podía marcar en 0. Corregido con «No vino nada» (Alt+N), que abre la casilla; el 0 se sigue escribiendo. NO MEDIDO: lector e impresora reales, cobro en Kepler, prod.
 - **2026-12-15** — **Ficha MCP.59** en §14: la guía la genera la cajera cuando el vendedor termina sus tickets (pedido del dev); reemplaza MCP.53. Mediana, sin migración: espera a Edgar.
 - **2026-12-15** — **Ficha MCP.58** en §13: cliente con doble registro (regla del dev). Grande: espera a Edgar. No corrige el rechazo de las dos cuentas (ése es D-57.1); usa las ligas que salgan de ALC.10.4 en vez de abrir otra lista.
 - **2026-12-15** — **MCP.57, lo chico de la rebanada B, en local** (commit local, sin PR): teclado en Revisión (cada botón dice su tecla), botones «Guías de carga» y «Tickets», la pantalla usa el ancho de la PC (dos columnas al revisar) y reimprimir el ticket, también escaneando el QR de un pedido de otro día (GET `warehouse/presale-review/ticket/:code`, sólo lee). 110 pruebas de pantalla en verde; el servicio nuevo corrió contra la base local con `app_runtime`. Miré las capturas con `/api` simulado. NO MEDIDO: impresora real, API local y prod. «Tickets» y «Reimprimir» no se ven hasta repartir `COMMERCIAL_TICKETS_VER`.
 - **2026-12-15** — **Ficha MCP.57** en §12 (el dev: *«que todo se haga con la interfaz de Suite y en Kepler se vaya generando por atrás»*): la ruta vecinal completa desde la Suite, en seis rebanadas, D-57.1 a D-57.7 para Edgar. Origen inmediato: un cobro frenado porque las facturas del cliente van a `401-001` y `401-004`; la regla por grupo de CSU.46 contesta N5. Sin código. NO MEDIDO: lo dice la ficha.
+- **2026-12-16** — **MCP.64 R1 🧪 en local**: cobrar en Kepler en Zamora Centro y Morelia Madero, apagado (§16.2). Autorizado de palabra por Edgar, vía el dev. Faltan los siete pasos de Edgar.
+- **2026-12-16** — **MCP.65 🧪 «Quitar del pedido» en la tarjeta** (el dev: *«cuando quieran cancelar un producto, dales la oportunidad»*). El producto que el vendedor pidió quitar sólo se podía quitar después de contarlo, desde «Ya revisados». Ahora el botón (Alt+R) está en la tarjeta: se escribe cuántos se devuelven y con ese Enter se quita, aunque haya menos o de más; en pieza por pieza, al escanear la última. No cambia la regla del servidor (MCP.55): lo contado es lo que regresa al almacén. Pruebas: 7 nuevas; Revisión 152 de 153 (la roja, `ir-conservando-panel`, ya está arreglada en `origin/main`); `check:pantalla` 0 nuevas. Miré: la pantalla local con la cajera de prueba, hasta el cierre contra la API local (total y motivo guardados). No miré: prod ni un lector real. Para decidir: quitar sin contar, tomando lo que dijo el surtidor.
+- **2026-12-16** — **MCP.64.1 🧪 en local** (D-64.6 = a; «sí» de Edgar, vía el dev, también a subir MCP.64 y encender la 05 con tope 1 si el ensayo sale bien). Origen: en prod las cajeras de otras sucursales ven «sólo escribe el ticket en Padre Hidalgo». El ticket de ruta tecleado en otra caja ya frena en la 05 y la 07. Pruebas nuevas 3/3 contra un Postgres temporal; 2 mutantes en rojo (sin filtro de vendedor, la 01 buscando en todas). NO MEDIDO: el tiempo de la consulta en el Kepler de la 05, la suite de integración que ya existía (sin base local en la sesión) y el CI.
