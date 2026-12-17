@@ -143,3 +143,61 @@ export interface HrReglaDecididaDto {
   accion: 'sin_cambio' | 'confirmar' | 'corregir_propuesta' | 'cambiar_confirmada' | 'alta';
   regla: HrReglaDelMapaDto;
 }
+
+// ── `[NE.4.3]` R3b · El lote de la semana para NomiPAQ: qué sale listo y qué se detiene ─────────
+
+/** Por qué un renglón no se puede mandar todavía. */
+export type HrMotivoDetenidoLote = 'regla_propuesta' | 'falta_folio_imss';
+
+export interface HrRenglonLoteDto {
+  fecha: string;
+  clave: string;
+  /** De qué tipo de la Suite sale la clave. */
+  desde: string;
+  /** Las incidencias de la Suite de ese tipo en ese día (vacío si sale del día sin checar). */
+  incidencias: string[];
+  folio: string | null;
+  caso: string | null;
+  /** La primera incidencia de ese día sin folio del IMSS, para ir a agregárselo en Incidencias. */
+  sinFolio: { id: string; sitio: string | null } | null;
+  /** Por qué no se puede mandar todavía; vacío = listo. */
+  motivos: HrMotivoDetenidoLote[];
+}
+
+export interface HrPersonaLoteDto {
+  /** Código de empleado de NomiPAQ. */
+  codigo: string;
+  nombre: string;
+  userId: string | null;
+  /** `en_lote`: la Suite tiene sus días. Fuera: sin persona en la Suite, o sin días medidos. */
+  estado: 'en_lote' | 'sin_puente' | 'sin_reloj';
+  motivoSinPuente: string | null;
+  renglones: HrRenglonLoteDto[];
+  /** Tipos de la Suite que el mapa no conoce: no se mandan ni se adivinan. */
+  sinEquivalente: Array<{ fecha: string; tipo: string }>;
+  diasSinMedir: number;
+}
+
+export interface HrLoteNomipaqDto {
+  periodo: { desde: string; hasta: string };
+  semanas: string[];
+  nombresDeClave: Array<{ clave: string; nombre: string }>;
+  nombresDeTipo: Array<{ tipo: string; nombre: string }>;
+  resumen: {
+    renglones: number;
+    listos: number;
+    /** Renglones con al menos un motivo; uno con dos motivos cuenta en los dos de `porMotivo`. */
+    detenidos: number;
+    porMotivo: Record<HrMotivoDetenidoLote, number>;
+    sinEquivalente: number;
+    personas: { en_lote: number; sin_puente: number; sin_reloj: number };
+    personasDetenidas: number;
+    /** Cada clave que la Suite espera quedó en un solo renglón, listo o detenido (ley 4). */
+    cierra: boolean;
+  };
+  mapa: { propuestos: number; confirmados: number };
+  /** El archivo para NomiPAQ espera su plantilla de importación (R3c): todavía no se arma. */
+  plantilla: 'pendiente';
+  personas: HrPersonaLoteDto[];
+  calculadoEnMs: number;
+}

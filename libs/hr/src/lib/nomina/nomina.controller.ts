@@ -4,7 +4,7 @@ import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform
 import type {
   HrAgregaAListaChequeDto, HrCierraListaChequeDto, HrDecideChequeDto, HrRenglonChequeDto, HrRevierteChequeDto,
   HrSemanaChequesDto, HrVigenciaChequeDto,
-  HrColaNominaDto, HrCostoNominaDto, HrDecideReglaDto, HrMapaPrenominaDto, HrReglaDecididaDto, HrPrenominaSombraDto, HrPeriodosDto, HrPersonasCostoDto, HrPuenteNominaDto, HrPuenteRegistroDto, HrResolucionDto, HrResuelveCasoDto,
+  HrColaNominaDto, HrCostoNominaDto, HrDecideReglaDto, HrLoteNomipaqDto, HrMapaPrenominaDto, HrReglaDecididaDto, HrPrenominaSombraDto, HrPeriodosDto, HrPersonasCostoDto, HrPuenteNominaDto, HrPuenteRegistroDto, HrResolucionDto, HrResuelveCasoDto,
 } from '@megadulces/contracts';
 import { HrNominaColaService } from './nomina-cola.service';
 import { HrNominaChequesService } from './nomina-cheques.service';
@@ -108,6 +108,13 @@ export class HrNominaController {
   @ApiOperation({ summary: 'RH · nómina — la prenómina EN SOMBRA de una semana de pago (sábado a viernes, por su viernes; la última si no se dice): qué incidencias mandaría la Suite a NomiPAQ y en qué coincide con lo que RH tecleó. No escribe nada.' })
   prenominaEnSombra(@Query('viernes') viernes?: string): Promise<HrPrenominaSombraDto> {
     return this.prenomina.sombra(viernes || undefined);
+  }
+
+  @Get('prenomina/lote')
+  @RequirePermissions(Permission.HR_NOMINA_GESTIONAR)
+  @ApiOperation({ summary: 'RH · nómina — [NE.4.3] el lote de una semana de pago para NomiPAQ (por su viernes; la última si no se dice): cada renglón que la Suite mandaría, listo o detenido y por qué (regla sin confirmar, incapacidad sin folio del IMSS), y quién queda fuera. No arma el archivo ni escribe nada.' })
+  loteParaNomipaq(@Query('viernes') viernes?: string): Promise<HrLoteNomipaqDto> {
+    return this.prenomina.lote(viernes || undefined);
   }
 
   @Get('prenomina/mapa')

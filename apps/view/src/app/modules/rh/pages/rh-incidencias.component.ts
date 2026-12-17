@@ -371,6 +371,9 @@ export class RhIncidenciasComponent implements OnInit {
     const q = this.route.snapshot?.queryParamMap;
     const siteQ = q?.get('site');
     const desdeQ = q?.get('desde');
+    // `[NE.4.3]` Desde el lote para NomiPAQ: abre la incidencia que pide su folio. Lo del lote ya cuenta.
+    this.abrirId = q?.get('abrir') || null;
+    if (this.abrirId) this.filtro.set('vigentes');
     // `[RH.13.5]` Si llega con otra semana (una liga vieja, la captura de un día), el fondo de Asistencia también va a
     // esa semana: el panel y lo que hay detrás hablan de la misma.
     if (desdeQ) { this.jueves.set(juevesDeLaSemana(desdeQ)); this.est.irASemana(this.jueves()); }
@@ -392,6 +395,8 @@ export class RhIncidenciasComponent implements OnInit {
   }
 
   private seq = 0;
+  /** La incidencia que pidió abrir la liga (`?abrir=`), una sola vez. */
+  private abrirId: string | null = null;
   cargar(): void {
     const site = this.sitio();
     if (!site) return;
@@ -408,6 +413,11 @@ export class RhIncidenciasComponent implements OnInit {
         this.est.refrescarIncidencias();
         const s = this.sel();
         if (s) this.sel.set(l.find((x) => x.id === s.id) ?? null);
+        if (this.abrirId) {
+          const pedida = l.find((x) => x.id === this.abrirId);
+          this.abrirId = null;
+          if (pedida) this.abrir(pedida);
+        }
       },
       error: (e) => { if (mi !== this.seq) return; this.error.set(rhError(e, 'No se pudieron leer las incidencias.')); this.loading.set(false); },
     });

@@ -2,16 +2,21 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import type { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import type {
-  HrEstadoPrenomina, HrPersonaPrenominaDto, HrPrenominaSombraDto,
+  HrEstadoPrenomina, HrLoteNomipaqDto, HrPersonaLoteDto, HrPersonaPrenominaDto, HrPrenominaSombraDto,
 } from '@megadulces/contracts';
 import { HrAttendanceReportService } from '../attendance/attendance-report.service';
+import { TIPOS_CON_FOLIO_IMSS } from '../attendance/logic/folio-imss';
 import { tipoIncidencia } from '../attendance/logic/incidencias';
 import { HrNominaPuenteService } from './nomina-puente.service';
 import { esViernes } from './periodo';
 import { mapaDeLaSemana } from './mapa-de-incidencias';
 import {
+  loteDePersona, resumenDelLote,
+  type EstadoEnElLote, type IncidenciaDelDia, type LoteDePersona, type ReglaDelLote,
+} from './lote-nomipaq';
+import {
   FALTA_DEL_RELOJ, fundeDias, prenominaDePersona, resumenDeSombra,
-  type DiaDeLaSuite, type IncidenciaDeNomipaq, type MapaDeIncidencia,
+  type DiaDeLaSuite, type IncidenciaDeNomipaq,
 } from './prenomina';
 
 /**
@@ -51,17 +56,8 @@ export class HrNominaPrenominaService {
     const t0 = Date.now();
     const tenant = this.tenantCtx.requireTenantId();
     return this.tk.run(tenant, async (trx) => {
-      const hasta = viernes ?? (await this.ultimoViernes(trx));
-      const desde = masDias(hasta, -6);
-
-      // En serie: una transacción es una conexión.
-      const testigo = await this.testigo(trx, desde, hasta);
-      const universo = await this.universo(trx, desde, hasta, [...testigo.keys()]);
-      if (!universo.length) throw new NotFoundException(`NomiPAQ no tiene la semana ${desde} a ${hasta} afectada.`);
-      const mapa = await this.mapa(trx, desde, hasta);
-      const ligas = await this.puente.ligasEnSombra(trx, tenant, universo.map((u) => ({ codigo: u.codigo, nombreCompleto: u.nombre })));
-      const { porUsuario, plazas, nombresDePlaza } = await this.diasDeLaSuite(trx, desde, hasta);
-      const semanas = await this.semanas(trx);
+      const { desde, hasta, testigo, universo, mapa, ligas, porUsuario, plazas, nombresDePlaza, semanas } =
+        await this.cargar(trx, tenant, viernes);
 
       const personas: HrPersonaPrenominaDto[] = [];
       for (const u of universo) {
@@ -105,6 +101,106 @@ export class HrNominaPrenominaService {
       );
       return out;
     });
+  }
+
+  /**
+   * `[NE.4.3]` R3b — **el lote de la semana para NomiPAQ**: lo que la Suite mandaría, renglón por
+   * renglón, listo o detenido y por qué (`lote-nomipaq.ts`). Sólo lee: no arma el archivo (espera la
+   * plantilla de NomiPAQ, R3c) ni escribe nada. Misma semana, universo, puente y días que `sombra`.
+   */
+  async lote(viernes?: string): Promise<HrLoteNomipaqDto> {
+    if (viernes !== undefined && !(/^\d{4}-\d{2}-\d{2}$/.test(viernes) && esViernes(viernes))) {
+      throw new BadRequestException('La semana de pago se pide por su viernes (yyyy-MM-dd).');
+    }
+    const t0 = Date.now();
+    const tenant = this.tenantCtx.requireTenantId();
+    return this.tk.run(tenant, async (trx) => {
+      const { desde, hasta, testigo, universo, mapa, ligas, porUsuario, incidenciasPorDia, semanas } =
+        await this.cargar(trx, tenant, viernes);
+      const folios = await this.folios(trx, incidenciasPorDia);
+
+      const calculadas: Array<{ persona: Omit<HrPersonaLoteDto, 'renglones' | 'sinEquivalente' | 'diasSinMedir'>; lote: LoteDePersona | null }> = [];
+      let esperadas = 0;
+      for (const u of universo) {
+        const liga = ligas.get(u.codigo);
+        const userId = liga?.userId ?? null;
+        const suyos = userId ? porUsuario.get(userId) : undefined;
+        const dias = suyos ? fundeDias([...suyos.values()]) : null;
+        const estado: EstadoEnElLote = !userId ? 'sin_puente' : !dias ? 'sin_reloj' : 'en_lote';
+        let lote: LoteDePersona | null = null;
+        if (userId && dias) {
+          lote = loteDePersona({
+            desde, hasta, dias, mapa: mapa.filas,
+            incidenciasDe: (fecha, tipo) => (incidenciasPorDia.get(`${userId}|${fecha}|${tipo}`) ?? [])
+              .map((id): IncidenciaDelDia => folios.get(id) ?? { id, folio: null, caso: null }),
+          });
+          // El testigo de la ley 4: lo que la Suite espera según la prenómina, calculado por su propio camino.
+          esperadas += prenominaDePersona({ desde, hasta, dias, testigo: testigo.get(u.codigo) ?? [], mapa: mapa.filas })
+            .renglones.filter((r) => r.resultado !== 'solo_nomipaq').length;
+        }
+        calculadas.push({
+          persona: {
+            codigo: u.codigo, nombre: u.nombre, userId, estado,
+            motivoSinPuente: !liga ? 'sin-candidato' : liga.userId === null ? liga.motivo : null,
+          },
+          lote,
+        });
+      }
+      const resumen = resumenDelLote(calculadas.map((c) => ({ estado: c.persona.estado, lote: c.lote })), esperadas);
+      const personas: HrPersonaLoteDto[] = calculadas.map(({ persona, lote }) => ({
+        ...persona,
+        renglones: (lote?.renglones ?? []).map((r) => ({
+          ...r, incidencias: [...r.incidencias], motivos: [...r.motivos], sinFolio: r.sinFolio ? { ...r.sinFolio } : null,
+        })),
+        sinEquivalente: (lote?.sinEquivalente ?? []).map((s) => ({ fecha: s.fecha, tipo: s.suiteKind })),
+        diasSinMedir: lote?.diasSinMedir.length ?? 7,
+      }));
+      const detenida = (p: HrPersonaLoteDto) => p.renglones.some((r) => r.motivos.length > 0) || p.sinEquivalente.length > 0;
+      const orden = (p: HrPersonaLoteDto) => (p.estado === 'en_lote' ? (detenida(p) ? 0 : 3) : p.estado === 'sin_reloj' ? 1 : 2);
+      personas.sort((a, b) => orden(a) - orden(b) || a.nombre.localeCompare(b.nombre, 'es'));
+
+      const claves = [...new Set(personas.flatMap((p) => p.renglones.map((r) => r.clave)))];
+      const out: HrLoteNomipaqDto = {
+        periodo: { desde, hasta },
+        semanas,
+        nombresDeClave: await this.nombresDeClave(trx, claves),
+        nombresDeTipo: nombresDeTipo(personas.map((p) => ({ renglones: p.renglones, sinMapa: p.sinEquivalente }))),
+        resumen,
+        mapa: { propuestos: mapa.propuestos, confirmados: mapa.confirmados },
+        plantilla: 'pendiente',
+        personas,
+        calculadoEnMs: Date.now() - t0,
+      };
+      this.logger.log(
+        `[NE.4.3] lote ${desde}..${hasta}: ${resumen.renglones} renglones, listos ${resumen.listos}, ` +
+        `regla propuesta ${resumen.porMotivo.regla_propuesta}, sin folio ${resumen.porMotivo.falta_folio_imss}, cierra ${resumen.cierra}, ${out.calculadoEnMs} ms`,
+      );
+      return out;
+    });
+  }
+
+  /** Lo que `sombra` y `lote` leen de una semana, en serie: una transacción es una conexión. */
+  private async cargar(trx: Knex.Transaction, tenant: string, viernes: string | undefined) {
+    const hasta = viernes ?? (await this.ultimoViernes(trx));
+    const desde = masDias(hasta, -6);
+    const testigo = await this.testigo(trx, desde, hasta);
+    const universo = await this.universo(trx, desde, hasta, [...testigo.keys()]);
+    if (!universo.length) throw new NotFoundException(`NomiPAQ no tiene la semana ${desde} a ${hasta} afectada.`);
+    const mapa = await this.mapa(trx, desde, hasta);
+    const ligas = await this.puente.ligasEnSombra(trx, tenant, universo.map((u) => ({ codigo: u.codigo, nombreCompleto: u.nombre })));
+    const { porUsuario, incidenciasPorDia, plazas, nombresDePlaza } = await this.diasDeLaSuite(trx, desde, hasta);
+    const semanas = await this.semanas(trx);
+    return { desde, hasta, testigo, universo, mapa, ligas, porUsuario, incidenciasPorDia, plazas, nombresDePlaza, semanas };
+  }
+
+  /** El folio del IMSS de las incapacidades de la semana (sólo de los tipos que lo llevan). */
+  private async folios(trx: Knex.Transaction, porDia: Map<string, string[]>): Promise<Map<string, IncidenciaDelDia>> {
+    const ids = new Set<string>();
+    for (const [k, l] of porDia) if (TIPOS_CON_FOLIO_IMSS.has(k.split('|')[2])) for (const id of l) ids.add(id);
+    if (!ids.size) return new Map();
+    const filas: Array<{ id: string; site_code: string | null; imss_folio: string | null; imss_case: string | null }> = await trx('hr.attendance_incidents')
+      .whereIn('id', [...ids]).select('id', 'site_code', 'imss_folio', 'imss_case');
+    return new Map(filas.map((f) => [f.id, { id: f.id, folio: f.imss_folio, caso: f.imss_case, sitio: f.site_code }]));
   }
 
   /** El último viernes con tarjeta de incidencias afectada en NomiPAQ. */
@@ -172,25 +268,31 @@ export class HrNominaPrenominaService {
     return (rows as Array<{ codigo: string; nombre: string }>).map((r) => ({ codigo: r.codigo, nombre: r.nombre.trim() }));
   }
 
-  private async mapa(trx: Knex.Transaction, desde: string, hasta: string): Promise<{ filas: MapaDeIncidencia[]; propuestos: number; confirmados: number }> {
+  private async mapa(trx: Knex.Transaction, desde: string, hasta: string): Promise<{ filas: ReglaDelLote[]; propuestos: number; confirmados: number }> {
     const filas = await trx('hr.payroll_incidence_map').whereNull('deleted_at')
       .select('suite_kind', 'nomipaq_code', 'source',
         trx.raw(`to_char(valid_from, 'YYYY-MM-DD') AS valid_from`), trx.raw(`to_char(valid_to, 'YYYY-MM-DD') AS valid_to`));
-    const mapa: MapaDeIncidencia[] = filas.map((f: Record<string, unknown>) => ({
+    const mapa: ReglaDelLote[] = filas.map((f: Record<string, unknown>) => ({
       suiteKind: String(f['suite_kind']),
       nomipaqCode: f['nomipaq_code'] == null ? null : String(f['nomipaq_code']),
       validFrom: String(f['valid_from']),
       validTo: f['valid_to'] == null ? null : String(f['valid_to']),
+      estado: f['source'] === 'confirmado' ? 'confirmado' : 'propuesto',
     }));
     return { filas: mapa, ...mapaDeLaSemana(filas as Array<Record<string, unknown>>, desde, hasta) };
   }
 
-  /** Los días de cada persona de la Suite, plaza por plaza: `userId → plaza → días`. */
+  /**
+   * Los días de cada persona de la Suite, plaza por plaza: `userId → plaza → días`. Y qué incidencias
+   * tocan cada día, por tipo (`userId|fecha|tipo → ids`), para que el lote encuentre su folio.
+   */
   private async diasDeLaSuite(trx: Knex.Transaction, desde: string, hasta: string): Promise<{
-    porUsuario: Map<string, Map<string, DiaDeLaSuite[]>>; plazas: number; nombresDePlaza: Array<{ plaza: string; nombre: string }>;
+    porUsuario: Map<string, Map<string, DiaDeLaSuite[]>>; incidenciasPorDia: Map<string, string[]>;
+    plazas: number; nombresDePlaza: Array<{ plaza: string; nombre: string }>;
   }> {
     const sitios: Array<{ code: string; name: string | null }> = await trx('hr.attendance_sites').where({ is_active: true }).orderBy('code').select('code', 'name');
     const porUsuario = new Map<string, Map<string, DiaDeLaSuite[]>>();
+    const incidenciasPorDia = new Map<string, string[]>();
     for (const s of sitios) {
       const calc = await this.asistencia.calcular(trx, s.code, desde, hasta);
       for (const p of calc.personas) {
@@ -200,6 +302,11 @@ export class HrNominaPrenominaService {
           for (const d of sem.dias) {
             if (d.fecha < desde || d.fecha > hasta) continue;
             dias.push({ fecha: d.fecha, estado: d.estado, incidencias: (d.incidencias ?? []).map((i) => i.tipo) });
+            for (const i of d.incidencias ?? []) {
+              const k = `${p.userId}|${d.fecha}|${i.tipo}`;
+              const ya = incidenciasPorDia.get(k) ?? [];
+              if (!ya.includes(i.id)) incidenciasPorDia.set(k, [...ya, i.id]);
+            }
           }
         }
         if (!dias.length) continue;
@@ -209,7 +316,7 @@ export class HrNominaPrenominaService {
       }
     }
     return {
-      porUsuario, plazas: sitios.length,
+      porUsuario, incidenciasPorDia, plazas: sitios.length,
       nombresDePlaza: sitios.map((s) => ({ plaza: s.code, nombre: (s.name ?? '').trim() || s.code })),
     };
   }
@@ -220,7 +327,9 @@ export class HrNominaPrenominaService {
  * tiene equivalente), con la etiqueta del catálogo de incidencias. El día sin checadas no es una
  * incidencia del catálogo: se nombra aquí. Un tipo que el catálogo no conoce no se nombra.
  */
-function nombresDeTipo(personas: readonly HrPersonaPrenominaDto[]): Array<{ tipo: string; nombre: string }> {
+function nombresDeTipo(
+  personas: ReadonlyArray<{ renglones: ReadonlyArray<{ desde: string | null }>; sinMapa: ReadonlyArray<{ tipo: string }> }>,
+): Array<{ tipo: string; nombre: string }> {
   const tipos = new Set<string>();
   for (const p of personas) {
     for (const r of p.renglones) if (r.desde) tipos.add(r.desde);

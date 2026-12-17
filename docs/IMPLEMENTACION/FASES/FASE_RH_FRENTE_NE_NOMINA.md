@@ -139,6 +139,12 @@ R3a: el folio es **opcional al capturar**. El papel del IMSS llega días despué
 de R3b marca las incapacidades que no lo tienen. Se agrega o se corrige después, aunque la semana ya
 esté cerrada, y queda en la bitácora de la incidencia.
 
+R3b: «Lote para NomiPAQ» (`/rh/lote-nomipaq`) dice, para cada semana, qué renglones saldrían listos y
+cuáles esperan, con todos sus motivos: una equivalencia sin confirmar o una incapacidad sin folio. Las
+equivalencias se confirman ahí mismo, y cada incapacidad sin folio lleva a su incidencia. Medido el
+2026-12-17 sobre las semanas del 4 y del 11 de diciembre: el lote cuadra con la prenómina y **ninguno
+de sus renglones sale listo todavía**. Todos esperan a que RH confirme las 18 equivalencias.
+
 ## 1. Qué problema resuelve
 
 **El sistema de nómina ya existe y lleva 15 años funcionando.** No hay que construirlo: hay que

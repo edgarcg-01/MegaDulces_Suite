@@ -1266,6 +1266,13 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.HR_NOMINA_GESTIONAR)],
         loadComponent: () => import('./modules/rh/pages/rh-prenomina.component').then(m => m.RhPrenominaComponent),
       },
+      // `[NE.4.3]` Lote para NomiPAQ: lo que la Suite mandaria y lo que falta para mandarlo. La misma
+      // llave que `hr/nomina/prenomina/lote`.
+      {
+        path: 'lote-nomipaq',
+        canActivate: [anyPermissionGuard(Permission.HR_NOMINA_GESTIONAR)],
+        loadComponent: () => import('./modules/rh/pages/rh-lote-nomipaq.component').then(m => m.RhLoteNomipaqComponent),
+      },
       {
         path: 'asistencia',
         canActivate: [anyPermissionGuard(Permission.HR_ATTENDANCE_VER, Permission.HR_ATTENDANCE_GESTIONAR)],

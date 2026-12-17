@@ -1001,6 +1001,8 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: 'Nómina sin persona', icon: 'pi pi-link', route: '/rh/nomina-sin-persona', permission: Permission.HR_NOMINA_GESTIONAR },
         // `[NE.4.2]` Lo que la Suite mandaria a NomiPAQ, contra lo que RH tecleo. En sombra.
         { label: 'Prenómina contra NomiPAQ', icon: 'pi pi-arrows-h', route: '/rh/prenomina', permission: Permission.HR_NOMINA_GESTIONAR },
+        // `[NE.4.3]` Lo que la Suite mandaria a NomiPAQ y lo que falta para mandarlo.
+        { label: 'Lote para NomiPAQ', icon: 'pi pi-send', route: '/rh/lote-nomipaq', permission: Permission.HR_NOMINA_GESTIONAR },
       ],
     },
   ];
