@@ -109,6 +109,9 @@ const huellaDe = (usuarios) => JSON.stringify(usuarios.map((u) => [u.codigo, u.n
  * Zamora Catedral fueron de noche: con 10 min, una fecha perdida a medianoche está bien antes de que abra la tienda.
  */
 const HORA_CADA_MS = 10 * 60 * 1000;
+// `[RH.31.1]` Entre dos relecturas por una caída, al menos esto: una relectura suelta la sesión, y en un cambio de turno
+// releer en cuanto vuelve dejaría al reloj leyéndose sin parar y sin avisos en vivo.
+const PAUSA_RELECTURA_MS = 2 * 60 * 1000;
 
 /**
  * ══ POR QUÉ TODO COMANDO AL RELOJ LLEVA TOPE DE TIEMPO ══
@@ -191,6 +194,9 @@ class RelojJob {
     this.huellaLista = null;              // la última lista que la Suite recibió; null = ninguna desde que arrancó
     this.listaRecienMandada = false;      // `[RH.30.8]` el backfill acaba de mandar la lista: la reconexión que sigue no la relee
     this.fallosLista = 0;
+    // `[RH.31.1]` Lo checado con la sesión caída: la marca de agua que había al caer, hasta que una relectura lo encola.
+    this.releerDesde = null;
+    this.ultimoBackfillEn = 0;
   }
 
   get etiqueta() { return this.reloj.alias || this.reloj.sucursalId || this.reloj.serie; }
@@ -506,12 +512,27 @@ class RelojJob {
 
       try {
         this.infoReloj = await conLimite(this.zk.getInfo(), LIMITE_COMANDO_MS, 'getInfo de arranque');
-        // Punto de partida del detector: lo que el reloj tiene AHORA se da por
-        // "visto". A partir de aquí, cada checada nueva hace crecer este número
-        // y eso es lo que dispara la lectura. Lo que haya cambiado mientras el
-        // agente estuvo caído lo recupera el backfill inicial.
+        // Punto de partida del detector: cada checada nueva hace crecer este número y eso es lo que dispara la lectura.
+        // Al ARRANCAR el proceso, lo que el reloj tiene se da por visto: lo anterior lo recupera el backfill inicial.
+        //
+        // `[RH.31.1]` Al RECONECTAR, NO. Antes se pisaba con el conteo de ahora, y lo que se checó con la sesión caída
+        // quedaba «visto» sin haberse leído nunca: el árbitro ya no lo veía subir y la relectura horaria se salta en
+        // los relojes que avisan. Así se perdieron la tarde del 15-dic y dos huecos del 16 en PH (medido en prod el
+        // 17-dic: 48 checadas contra 110-150 de un día normal). Ahora se conserva el conteo de antes de la caída:
+        // el vigía ve la diferencia y relee la memoria desde la marca que había al caer (`releerDesde`).
         if (this.infoReloj && Number.isFinite(this.infoReloj.logCounts)) {
-          this.conteoVisto = this.infoReloj.logCounts;
+          const ahora = this.infoReloj.logCounts;
+          const antes = this.conteoVisto;
+          if (antes == null) {
+            this.conteoVisto = ahora;
+          } else if (ahora < antes) {
+            // La memoria del reloj se vació (o se cambió el equipo): contar desde aquí, o el árbitro queda ciego.
+            this.log(`⚠ el reloj tiene ${ahora} checadas y ya se habían visto ${antes}: ¿le vaciaron la memoria? Se cuenta desde aquí.`);
+            this.conteoVisto = ahora;
+          } else if (ahora > antes) {
+            this.releerDesde = this.releerDesde || this.cola.marca(this.reloj.serie)?.ultima_fecha_hora || null;
+            this.log(`⚠ con la sesión caída el reloj registró ${ahora - antes} checada(s): se van a releer de su memoria.`);
+          }
         }
         // `[RH.17.1]` Igual con los usuarios: lo que cambie desde aquí, el vigía lo manda. Lo que cambió con la sesión
         // caída lo cubre la revisión de la lista que se enciende abajo (`[RH.30.2]`).
@@ -625,7 +646,12 @@ class RelojJob {
           this.avisosSinCuadrar = 0;
           this.duda = false;
           this.conteoVisto = info.logCounts;
-        } else if (!this.duda) {
+        } else if (this.releerDesde && Date.now() - (this.ultimoBackfillEn || 0) < PAUSA_RELECTURA_MS) {
+          // `[RH.31.1]` Lo checado durante la caída no se avisó nunca: no hace falta la vuelta de gracia. Pero si se
+          // acaba de releer (la sesión se cayó POR el backfill), se espera un poco: en un cambio de turno, releer cada
+          // minuto dejaría al reloj sin avisos. El conteo no se mueve, así que nada se da por visto mientras.
+          return;
+        } else if (!this.duda && !this.releerDesde) {
           this.duda = true;
         } else {
           this.log(`⚠ árbitro: el reloj registró ${subio} y avisó ${this.avisosSinCuadrar || 0} — releyendo su memoria`);
@@ -808,6 +834,7 @@ class RelojJob {
     if (!this.corriendo || this.ocupado) return;
     this.ocupado = true;
     const t0 = Date.now();
+    this.ultimoBackfillEn = t0;   // `[RH.31.1]` la pausa entre relecturas (ver el árbitro en `vigilar`)
     try {
       // La sesión del vigía ocupa el socket. Se suelta ANTES de leer: los ZK
       // aceptan UNA sola sesión a la vez.
@@ -844,14 +871,20 @@ class RelojJob {
       // reloj cada hora. La API las descartaría igual, pero serían 2 MB de
       // subida por reloj por hora desde el enlace de la plaza.
       const marca = this.cola.marca(this.reloj.serie);
+      // `[RH.31.1]` Si hubo una caída, desde la marca que había AL CAER: lo avisado después ya subió la marca, y una
+      // caída de más de 36 h quedaría fuera de la ventana. `releerDesde` sólo se borra cuando la lectura llegó a la cola.
+      const releerDesde = this.releerDesde;
+      const desde = [marca?.ultima_fecha_hora, releerDesde].filter(Boolean).sort()[0] || null;
       let nuevas = todas;
-      if (marca?.ultima_fecha_hora) {
-        const corte = new Date(new Date(marca.ultima_fecha_hora).getTime() - MARGEN_MS);
+      if (desde) {
+        const corte = new Date(new Date(desde).getTime() - MARGEN_MS);
         const corteTxt = fmt(corte).fechaHora;
         nuevas = todas.filter((c) => c.fechaHora >= corteTxt);
       }
 
       const encoladas = this.cola.encolar(this.reloj.serie, nuevas, 'backfill');
+      // Ya está en la cola (que sobrevive a un reinicio): la caída quedó cubierta, aunque el envío tarde.
+      if (this.releerDesde === releerDesde) this.releerDesde = null;
       this.log(`backfill: ${todas.length} en el reloj · ${nuevas.length} desde la marca · ` +
                `${encoladas} nuevas a la cola (${Math.round((Date.now() - t0) / 1000)}s)`);
 
