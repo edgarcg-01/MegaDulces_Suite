@@ -43,6 +43,7 @@
     "apps/view/src/app/modules/rh/pages/rh-costo-nomina.component.ts": "tablero",
     "apps/view/src/app/modules/rh/pages/rh-nomina-sin-persona.component.ts": "bandeja",
     "apps/view/src/app/modules/rh/pages/rh-prenomina.component.ts": "tablero",
-    "apps/view/src/app/modules/rh/pages/rh-lote-nomipaq.component.ts": "bandeja"
+    "apps/view/src/app/modules/rh/pages/rh-lote-nomipaq.component.ts": "bandeja",
+    "apps/view/src/app/modules/rh/pages/rh-sueldos.component.ts": "catalogo"
   }
 }

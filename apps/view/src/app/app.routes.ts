@@ -1273,6 +1273,13 @@ export const routes: Routes = [
         canActivate: [anyPermissionGuard(Permission.HR_NOMINA_GESTIONAR)],
         loadComponent: () => import('./modules/rh/pages/rh-lote-nomipaq.component').then(m => m.RhLoteNomipaqComponent),
       },
+      // `[NE.4.4]` Sueldo pactado: lo que cada persona recibe a la semana, con vigencia. Su propia llave
+      // (RH lo cambia, Direccion lo ve), la misma que `hr/nomina/sueldos`.
+      {
+        path: 'sueldos',
+        canActivate: [anyPermissionGuard(Permission.HR_SUELDO_GESTIONAR)],
+        loadComponent: () => import('./modules/rh/pages/rh-sueldos.component').then(m => m.RhSueldosComponent),
+      },
       {
         path: 'asistencia',
         canActivate: [anyPermissionGuard(Permission.HR_ATTENDANCE_VER, Permission.HR_ATTENDANCE_GESTIONAR)],

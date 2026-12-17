@@ -1003,6 +1003,8 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: 'Prenómina contra NomiPAQ', icon: 'pi pi-arrows-h', route: '/rh/prenomina', permission: Permission.HR_NOMINA_GESTIONAR },
         // `[NE.4.3]` Lo que la Suite mandaria a NomiPAQ y lo que falta para mandarlo.
         { label: 'Lote para NomiPAQ', icon: 'pi pi-send', route: '/rh/lote-nomipaq', permission: Permission.HR_NOMINA_GESTIONAR },
+        // `[NE.4.4]` Lo que cada persona recibe a la semana, con vigencia. RH lo cambia, Direccion lo ve.
+        { label: 'Sueldo pactado', icon: 'pi pi-wallet', route: '/rh/sueldos', permission: Permission.HR_SUELDO_GESTIONAR },
       ],
     },
   ];

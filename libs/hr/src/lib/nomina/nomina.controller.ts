@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import type {
   HrAgregaAListaChequeDto, HrCierraListaChequeDto, HrDecideChequeDto, HrRenglonChequeDto, HrRevierteChequeDto,
   HrSemanaChequesDto, HrVigenciaChequeDto,
+  HrCambiaSueldoDto, HrHistoriaSueldoDto, HrLigaSueldoDto, HrResultadoSueldoDto, HrSueldosDto,
   HrColaNominaDto, HrCostoNominaDto, HrDecideReglaDto, HrLoteNomipaqDto, HrMapaPrenominaDto, HrReglaDecididaDto, HrPrenominaSombraDto, HrPeriodosDto, HrPersonasCostoDto, HrPuenteNominaDto, HrPuenteRegistroDto, HrResolucionDto, HrResuelveCasoDto,
 } from '@megadulces/contracts';
 import { HrNominaColaService } from './nomina-cola.service';
@@ -13,6 +14,7 @@ import { HrNominaPeriodosService } from './nomina-periodos.service';
 import { HrNominaPuenteService } from './nomina-puente.service';
 import { HrNominaPrenominaService } from './nomina-prenomina.service';
 import { HrNominaMapaService } from './nomina-mapa.service';
+import { HrNominaSueldosService } from './nomina-sueldos.service';
 
 /**
  * Fase RH · frente NE · `[NE.2.3]` — el puente entre el padrón de nómina y el de la Suite.
@@ -47,6 +49,7 @@ export class HrNominaController {
     private readonly costo: HrNominaCostoService,
     private readonly prenomina: HrNominaPrenominaService,
     private readonly mapaSrv: HrNominaMapaService,
+    private readonly sueldos: HrNominaSueldosService,
   ) {}
 
   // ⭐ El único verbo del módulo que NO toca personas: por eso lleva su propia clave y puede
@@ -108,6 +111,34 @@ export class HrNominaController {
   @ApiOperation({ summary: 'RH · nómina — la prenómina EN SOMBRA de una semana de pago (sábado a viernes, por su viernes; la última si no se dice): qué incidencias mandaría la Suite a NomiPAQ y en qué coincide con lo que RH tecleó. No escribe nada.' })
   prenominaEnSombra(@Query('viernes') viernes?: string): Promise<HrPrenominaSombraDto> {
     return this.prenomina.sombra(viernes || undefined);
+  }
+
+  @Get('sueldos')
+  @RequirePermissions(Permission.HR_SUELDO_GESTIONAR)
+  @ApiOperation({ summary: 'RH · nómina — [NE.4.4] el sueldo pactado vigente hoy de cada persona (lo que recibe a la semana, banco + efectivo, en centavos) y los que llegaron del Access sin persona. No escribe.' })
+  sueldosVigentes(): Promise<HrSueldosDto> {
+    return this.sueldos.listar();
+  }
+
+  @Get('sueldos/:userId')
+  @RequirePermissions(Permission.HR_SUELDO_GESTIONAR)
+  @ApiOperation({ summary: 'RH · nómina — [NE.4.4] la historia del sueldo de una persona: cada tramo con su vigencia, quién lo decidió y de dónde salió.' })
+  historiaDeSueldo(@Param('userId') userId: string): Promise<HrHistoriaSueldoDto> {
+    return this.sueldos.historia(userId);
+  }
+
+  @Post('sueldos/:userId')
+  @RequirePermissions(Permission.HR_SUELDO_GESTIONAR)
+  @ApiOperation({ summary: 'RH · nómina — [NE.4.4] cambiar el sueldo de una persona desde una fecha (o darle el primero): cierra el vigente el día antes y abre el nuevo, en una transacción. Exige quién lo decidió y una llave por intento: repetir no abre dos.' })
+  cambiaSueldo(@Param('userId') userId: string, @Body() b: HrCambiaSueldoDto): Promise<HrResultadoSueldoDto> {
+    return this.sueldos.cambiar(userId, b);
+  }
+
+  @Post('sueldos/sin-persona/:id/ligar')
+  @RequirePermissions(Permission.HR_SUELDO_GESTIONAR)
+  @ApiOperation({ summary: 'RH · nómina — [NE.4.4] ligar con su persona un sueldo que llegó del Access sin ella. Se rechaza si la persona ya tiene un sueldo en esas fechas; un sueldo ligado no cambia de persona.' })
+  ligaSueldo(@Param('id') id: string, @Body() b: HrLigaSueldoDto): Promise<HrResultadoSueldoDto> {
+    return this.sueldos.ligar(id, b?.userId);
   }
 
   @Get('prenomina/lote')

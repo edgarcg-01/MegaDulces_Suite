@@ -145,6 +145,28 @@ equivalencias se confirman ahí mismo, y cada incapacidad sin folio lleva a su i
 2026-12-17 sobre las semanas del 4 y del 11 de diciembre: el lote cuadra con la prenómina y **ninguno
 de sus renglones sale listo todavía**. Todos esperan a que RH confirme las 18 equivalencias.
 
+⚠️ **Corrección del mismo día, medida en prod en sólo lectura:** no es cierto que muchas
+«incapacidades» de la Suite sean citas médicas. De las 21 de 2026, 15 tienen esos mismos días en
+NomiPAQ como incapacidad por enfermedad general, o sea que son del IMSS y llevan folio. Sólo 2 no
+tienen nada en la tarjeta de NomiPAQ y 4 son de personas sin liga (empate por nombre: la tabla de
+alias sigue vacía). NomiPAQ ya tiene el folio de esas 15, así que el ensayo de R3c podrá comparar el
+folio que RH capture contra el que ya está allá.
+
+**R4 · el sueldo pactado (decidido por Edgar el 2026-12-17).** El sueldo cuelga del **usuario de la
+Suite**, y quien no ligue queda para que RH lo ligue. La llave `HR_SUELDO_GESTIONAR` es de
+`tania_solorio` (RH cambia) y `jesus_carrillo` (Dirección ve). Y se autoriza **una sola carga** desde
+el Access, sin repetirse. Medido antes en el Access, sólo lectura: el recibo copia el catálogo de
+sueldos tal cual (259 de 259 la semana del 4-dic) y RH cambia unos 16 sueldos al mes, así que el
+sueldo va con vigencia: cambiarlo es cerrar el vigente el día antes y abrir otro, nunca editarlo.
+
+| | Qué | Estado |
+|---|---|---|
+| R4a | La tabla con vigencia, la API y la pantalla «Sueldo pactado» (`/rh/sueldos`) | hecha, sin carga |
+| R4b | La carga única desde el Access: ensayo en copia, fuera de horario hábil, con cuántos cargaron y cuántos quedaron sin persona | sigue |
+
+Mientras el Access siga vivo, un cambio de sueldo se hace en los dos; las 4 semanas en paralelo de R5
+cazan cualquier diferencia.
+
 ## 1. Qué problema resuelve
 
 **El sistema de nómina ya existe y lleva 15 años funcionando.** No hay que construirlo: hay que

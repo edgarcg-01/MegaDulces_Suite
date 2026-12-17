@@ -151,6 +151,11 @@ export enum Permission {
   // por mes, sucursal y área, y bajar hasta la persona, su semana y su recibo. Sólo lee. Muestra
   // sueldos por persona: la reciben Dirección y RH y nadie más (D4, Edgar, 2026-12-15).
   HR_NOMINA_COSTO_VER = 'HR_NOMINA_COSTO_VER',
+  // Módulo: RH / Nómina — `[NE.4.4]` R4. El sueldo pactado de cada persona (lo que recibe a la
+  // semana, banco + efectivo) con vigencia: verlo, cambiarlo desde una fecha y ligar a una persona
+  // los sueldos que llegaron del Access sin persona. Ver y cambiar son una sola clave porque las
+  // reciben las mismas dos personas: RH lo cambia y Dirección lo ve (Edgar, 2026-12-17).
+  HR_SUELDO_GESTIONAR = 'HR_SUELDO_GESTIONAR',
   // Módulo: RH / Reclutamiento — `[RH.2.2]`, lo que antes vivía en el portal de Mega Talento.
   // VER lee candidatos y vacantes; GESTIONAR mueve de etapa, registra eventos, marca (no
   // recontratable, spam), fusiona duplicados, manda a la papelera y publica vacantes. La pantalla es
