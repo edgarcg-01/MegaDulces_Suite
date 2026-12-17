@@ -2,9 +2,22 @@ import { BadRequestException, ConflictException, Injectable, Logger, NotFoundExc
 import type { Knex } from 'knex';
 import { TenantKnexService, TenantContextService, ScopeService } from '@megadulces/platform-core';
 import {
+  CARAS_POR_MUEBLE_MAX,
   CROQUIS_FILAS_MAX,
+  GESTOS_POR_ACOMODO_MAX,
   RACKS_DE_CARA,
   acomodarCara,
+  acomodarEnElPlano,
+  partirCara,
+  racksPorPieza,
+  revisarPlano,
+  unirCaras,
+  type AcomodoPlanoBody,
+  type CaraDelPlano,
+  type PartirCaraBody,
+  type PlanoResponse,
+  type SoltarCara,
+  type UnirCarasBody,
   carasCoherentes,
   carasPorOmision,
   FIXTURE_KINDS,
@@ -434,6 +447,189 @@ export class WarehouseFixturesService {
     });
   }
 
+  // ── `[UB.PL.26]` R2: el plano libre en cuadros ──────────────────────────────────────────────
+
+  /**
+   * Las caras de un almacén y zona **bloqueadas** hasta el fin de la transacción, con los racks de
+   * su pieza. ⭐ El bloqueo es lo que hace que dos personas acomodando a la vez no se pisen: la
+   * segunda espera y revisa el plano ya con lo que dejó la primera, en vez de validar contra una
+   * foto vieja y escribir encima.
+   */
+  private async planoBloqueado(trx: Knex.Transaction, warehouseId: string, zona: LocationZone) {
+    const caras: FixtureFace[] = (
+      await trx('commercial.warehouse_fixture_faces')
+        .where({ warehouse_id: warehouseId, zona })
+        .whereNull('deleted_at')
+        .orderBy(['fila', 'columna', 'mira', 'id'])
+        .forUpdate()
+        .select(...COLUMNAS_CARA)
+    ).map(aCara);
+    const piezas = await trx('commercial.warehouse_fixtures').where({ warehouse_id: warehouseId, zona }).whereNull('deleted_at').select('id', 'racks');
+    return { caras, racks: racksPorPieza(piezas.map((p) => ({ id: String(p.id), racks: Number(p.racks) }))) };
+  }
+
+  /**
+   * Escribe el lugar nuevo de varias caras **en dos pasadas**: primero las levanta del plano y luego
+   * las suelta. Al mover un mueble partido, el primer cuadro de un tramo cae donde estaba el del
+   * otro, y en una sola pasada el índice «una cara por lado en cada lugar» lo vería como un choque
+   * que sólo existe a medio camino.
+   */
+  private async escribirLugares(trx: Knex.Transaction, cambios: readonly { id: string; fila: number | null; columna: number | null; mira: MiraHacia | null }[]) {
+    if (!cambios.length) return;
+    const usuario = this.tenantCtx.get()?.userId || null;
+    await trx('commercial.warehouse_fixture_faces')
+      .whereIn('id', cambios.map((c) => c.id))
+      .update({ fila: null, columna: null, mira: null });
+    for (const c of cambios) {
+      if (c.fila == null) {
+        await trx('commercial.warehouse_fixture_faces').where({ id: c.id }).update({ updated_at: trx.fn.now(), updated_by: usuario });
+        continue;
+      }
+      await trx('commercial.warehouse_fixture_faces')
+        .where({ id: c.id })
+        .update({ fila: c.fila, columna: c.columna, mira: c.mira, updated_at: trx.fn.now(), updated_by: usuario });
+    }
+  }
+
+  /**
+   * `[UB.PL.26]` **Soltar en el plano**: una cara, el mueble entero o un mueble girado, en un solo
+   * gesto y todo o nada. El plano se revisa con lo que hay en la base, bloqueado, no con lo que
+   * mandó la pantalla. No toca ninguna ubicación ni ningún código.
+   */
+  async acomodoEnElPlano(body: AcomodoPlanoBody): Promise<PlanoResponse> {
+    this.tenantCtx.requireTenantId();
+    const zona = this.zonaValida(body?.zona);
+    const gestos = Array.isArray(body?.gestos) ? body.gestos : [];
+    if (!gestos.length) throw new BadRequestException('Falta decir qué caras se mueven.');
+    if (gestos.length > GESTOS_POR_ACOMODO_MAX) {
+      throw new BadRequestException(`Un movimiento lleva hasta ${GESTOS_POR_ACOMODO_MAX} caras.`);
+    }
+    const limpios: SoltarCara[] = gestos.map((g) => ({
+      id: String(g?.id ?? ''),
+      fila: g?.fila == null ? null : Number(g.fila),
+      columna: g?.columna == null ? null : Number(g.columna),
+      mira: (g?.mira ?? null) as MiraHacia | null,
+    }));
+
+    const ctx = await contextoDeAlcance(this.scope, 'warehouse/locations');
+    return this.tk.run(async (trx) => {
+      const wh = await almacenDeUbicaciones(trx, this.scope, ctx, String(body.warehouse_id ?? '').toLowerCase(), true);
+      const { caras, racks } = await this.planoBloqueado(trx, wh.id, zona);
+      // ⭐ La pertenencia se mide contra lo que devolvió la base: cada cara tiene que ser de ESTE
+      // almacén y ESTA zona, aunque la pantalla mande otra cosa.
+      if (limpios.some((g) => !caras.some((c) => c.id === g.id))) throw new NotFoundException('Esa cara no es de este croquis.');
+
+      const r = acomodarEnElPlano(caras, racks, limpios);
+      if (!r.ok) throw new ConflictException(r.motivo);
+      await this.escribirLugares(trx, r.cambios);
+      if (r.cambios.length) this.logger.log(`[UB.PL.26] plano de ${wh.code}/${zona}: ${r.cambios.length} cara(s) movida(s)`);
+      return { movidas: r.cambios.length, caras: (await this.leerCaras(trx, wh.id, zona)).map(aCara) };
+    });
+  }
+
+  /**
+   * `[UB.PL.26]` **Partir un pasillo**: la cara se corta en `en_rack`, y de ahí en adelante pasa a ser
+   * una cara nueva del mismo mueble, en los cuadros donde ya estaban esos racks. No crea ni borra
+   * ubicaciones: los códigos de los racks son los mismos, sólo cambia qué cara los lleva.
+   */
+  async partirCaraEnElPlano(id: string, body: PartirCaraBody): Promise<PlanoResponse> {
+    this.tenantCtx.requireTenantId();
+    const enRack = Number(body?.en_rack);
+    if (!Number.isInteger(enRack) || enRack < 1) throw new BadRequestException('Di en qué rack se parte.');
+    const ctx = await contextoDeAlcance(this.scope, 'warehouse/locations');
+    return this.tk.run(async (trx) => {
+      const fila = await trx('commercial.warehouse_fixture_faces').where({ id }).whereNull('deleted_at').first('fixture_id');
+      if (!fila) throw new NotFoundException('Esa cara no existe.');
+      const { pieza, wh } = await this.piezaYsusCaras(trx, String(fila.fixture_id), ctx);
+      const { caras, racks } = await this.planoBloqueado(trx, wh.id, pieza.zona);
+      const cara = caras.find((c) => c.id === id);
+      if (!cara) throw new NotFoundException('Esa cara no existe.');
+      const hermanas = caras.filter((c) => c.fixture_id === pieza.id);
+      if (hermanas.length >= CARAS_POR_MUEBLE_MAX) throw new ConflictException(`Un mueble admite hasta ${CARAS_POR_MUEBLE_MAX} caras.`);
+
+      const p = partirCara(cara, pieza.racks, enRack);
+      if (!p.ok) throw new ConflictException(p.motivo);
+      const coherentes = carasCoherentes(
+        [...hermanas.filter((c) => c.id !== id), { id, ...p.queda }, { id: 'nueva', ...p.nueva }],
+        pieza.racks,
+        CARAS_POR_MUEBLE_MAX,
+      );
+      if (!coherentes.ok) throw new ConflictException(coherentes.motivo);
+
+      const usados = new Set(hermanas.map((c) => c.slot));
+      const slot = Array.from({ length: CARAS_POR_MUEBLE_MAX }, (_, i) => i + 1).find((s) => !usados.has(s)) as number;
+      const usuario = this.tenantCtx.get()?.userId || null;
+      await trx('commercial.warehouse_fixture_faces')
+        .where({ id })
+        .update({ ...p.queda, updated_at: trx.fn.now(), updated_by: usuario });
+      const [nueva] = await trx('commercial.warehouse_fixture_faces')
+        .insert({
+          tenant_id: trx.raw('public.current_tenant_id()'),
+          fixture_id: pieza.id,
+          warehouse_id: pieza.warehouse_id,
+          zona: pieza.zona,
+          slot,
+          racks_modo: p.nueva.racks_modo,
+          rack_desde: p.nueva.rack_desde,
+          rack_hasta: p.nueva.rack_hasta,
+          fila: p.nueva.fila,
+          columna: p.nueva.columna,
+          mira: p.nueva.mira,
+          created_by: usuario,
+          updated_by: usuario,
+        })
+        .returning('id');
+
+      // El plano se revisa DESPUÉS de escribir, con las dos caras como quedaron: partir no mueve nada,
+      // así que esto no debería fallar nunca — y si falla, la transacción se deshace entera.
+      const despues: CaraDelPlano[] = [
+        ...caras.map((c) => (c.id === id ? { ...c, ...p.queda } : c)),
+        { id: String(nueva.id), fixture_id: pieza.id, ...p.nueva },
+      ];
+      const revision = revisarPlano(despues, racks, new Set([id, String(nueva.id)]));
+      if (!revision.ok) throw new ConflictException(revision.motivo);
+
+      this.logger.log(`[UB.PL.26] ${nombrePieza(pieza)} partido en el rack ${enRack}`);
+      return { movidas: 2, caras: (await this.leerCaras(trx, wh.id, pieza.zona)).map(aCara) };
+    });
+  }
+
+  /**
+   * `[UB.PL.26]` **Unir dos tramos** del mismo mueble. Se queda la cara del tramo que empieza antes,
+   * en su lugar, y la otra se RETIRA (`deleted_at`), no se borra. Si al crecer el tramo ya no cabe
+   * donde está, no se une: primero se acercan.
+   */
+  async unirCarasEnElPlano(body: UnirCarasBody): Promise<PlanoResponse> {
+    this.tenantCtx.requireTenantId();
+    const a = String(body?.cara_a ?? '');
+    const b = String(body?.cara_b ?? '');
+    if (!a || !b) throw new BadRequestException('Di qué dos tramos se unen.');
+    const ctx = await contextoDeAlcance(this.scope, 'warehouse/locations');
+    return this.tk.run(async (trx) => {
+      const filas = await trx('commercial.warehouse_fixture_faces').whereIn('id', [a, b]).whereNull('deleted_at').select('id', 'fixture_id');
+      if (filas.length !== 2 || a === b) throw new NotFoundException('Esos dos tramos no existen.');
+      if (String(filas[0].fixture_id) !== String(filas[1].fixture_id)) throw new ConflictException('Sólo se unen tramos del mismo mueble.');
+      const { pieza, wh } = await this.piezaYsusCaras(trx, String(filas[0].fixture_id), ctx);
+      const { caras, racks } = await this.planoBloqueado(trx, wh.id, pieza.zona);
+      const ca = caras.find((c) => c.id === a);
+      const cb = caras.find((c) => c.id === b);
+      if (!ca || !cb) throw new NotFoundException('Esos dos tramos no existen.');
+
+      const u = unirCaras(ca, cb, pieza.racks);
+      if (!u.ok) throw new ConflictException(u.motivo);
+      const despues: CaraDelPlano[] = caras.filter((c) => c.id !== u.retira).map((c) => (c.id === u.queda ? { ...c, ...u.racks } : c));
+      const revision = revisarPlano(despues, racks, new Set([u.queda]));
+      if (!revision.ok) throw new ConflictException(`Juntos ya no caben donde está el primero: acércalos antes de unirlos. ${revision.motivo}`);
+
+      const usuario = this.tenantCtx.get()?.userId || null;
+      await trx('commercial.warehouse_fixture_faces').where({ id: u.retira }).update({ deleted_at: trx.fn.now(), deleted_by: usuario });
+      await trx('commercial.warehouse_fixture_faces').where({ id: u.queda }).update({ ...u.racks, updated_at: trx.fn.now(), updated_by: usuario });
+
+      this.logger.log(`[UB.PL.26] ${nombrePieza(pieza)}: dos tramos unidos`);
+      return { movidas: 2, caras: (await this.leerCaras(trx, wh.id, pieza.zona)).map(aCara) };
+    });
+  }
+
 
   // ── `[UB.PL.12]` La cara y la pieza se configuran desde la pantalla ──────────────────────────
 
@@ -459,8 +655,9 @@ export class WarehouseFixturesService {
       const { pieza, caras } = await this.piezaYsusCaras(trx, String(body?.fixture_id ?? ''), ctx);
       const nueva = this.caraValida(body, pieza, caras, null);
       const usados = new Set(caras.map((c) => c.slot));
-      const slot = [1, 2, 3, 4].find((s) => !usados.has(s));
-      if (!slot) throw new ConflictException('Un mueble tiene cuatro costados como mucho.');
+      // `[UB.PL.26]` Un pasillo partido en tramos lleva más de cuatro caras.
+      const slot = Array.from({ length: CARAS_POR_MUEBLE_MAX }, (_, i) => i + 1).find((s) => !usados.has(s));
+      if (!slot) throw new ConflictException(`Un mueble admite hasta ${CARAS_POR_MUEBLE_MAX} caras.`);
       await trx('commercial.warehouse_fixture_faces').insert({
         tenant_id: trx.raw('public.current_tenant_id()'),
         fixture_id: pieza.id,
@@ -537,7 +734,7 @@ export class WarehouseFixturesService {
       }
       // ⭐ El control que importa: bajar los racks puede dejar dos caras pisándose, porque los
       // tramos se recortan. Se mide contra los racks NUEVOS, no contra los que tenía.
-      const coherentes = carasCoherentes(caras, racks);
+      const coherentes = carasCoherentes(caras, racks, CARAS_POR_MUEBLE_MAX);
       if (!coherentes.ok) throw new ConflictException(coherentes.motivo);
 
       const [row] = await trx('commercial.warehouse_fixtures').where({ id }).update({
@@ -557,16 +754,19 @@ export class WarehouseFixturesService {
   private caraValida(body: CaraBody, pieza: WarehouseFixture, caras: FixtureFace[], excepto: string | null) {
     const modo = body?.racks_modo;
     if (!RACKS_DE_CARA.some((m) => m.modo === modo)) throw new BadRequestException('Falta decir qué racks lleva esta cara.');
-    const desde = modo === 'rango' ? Number(body.rack_desde) : null;
-    const hasta = modo === 'rango' ? Number(body.rack_hasta) : null;
-    if (modo === 'rango') {
+    // `[UB.PL.26]` Un tramo de nones o de pares («los nones del 1 al 9») lleva sus dos extremos; sin
+    // ellos sigue siendo la corrida entera, como siempre. `todos` y `ninguno` nunca los llevan.
+    const conTramo = modo === 'rango' || ((modo === 'nones' || modo === 'pares') && body.rack_desde != null && body.rack_hasta != null);
+    const desde = conTramo ? Number(body.rack_desde) : null;
+    const hasta = conTramo ? Number(body.rack_hasta) : null;
+    if (conTramo) {
       if (!Number.isInteger(desde) || !Number.isInteger(hasta) || (desde as number) < 1 || (hasta as number) < (desde as number)) {
         throw new BadRequestException('Un tramo va de un rack a otro, y el primero no puede pasar al segundo.');
       }
     }
     const propuesta = { id: excepto ?? 'nueva', racks_modo: modo, rack_desde: desde, rack_hasta: hasta };
     const juntas = [...caras.filter((c) => c.id !== excepto), propuesta];
-    const coherentes = carasCoherentes(juntas, pieza.racks);
+    const coherentes = carasCoherentes(juntas, pieza.racks, CARAS_POR_MUEBLE_MAX);
     if (!coherentes.ok) throw new ConflictException(coherentes.motivo);
     return {
       racks_modo: modo,

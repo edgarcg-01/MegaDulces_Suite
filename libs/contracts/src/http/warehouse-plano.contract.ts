@@ -36,7 +36,9 @@ import {
   type MiraHacia,
   type RacksDeCara,
   type SoltarCara,
+  type WarehouseFixture,
 } from './warehouse-fixtures.contract';
+import type { LocationZone } from './warehouse-locations.contract';
 
 /** El plano mide 120 × 120 cuadros. Mismo porqué que el tope de la rejilla: frenar un dedo trabado. */
 export const PLANO_CUADROS_MAX = 120;
@@ -49,6 +51,44 @@ export type CaraDelPlano = Pick<FixtureFace, 'id' | 'fixture_id' | 'racks_modo' 
 
 /** Cuántos racks tiene la pieza de cada cara: `fixture_id` → racks. */
 export type RacksPorPieza = ReadonlyMap<string, number>;
+
+/** Los racks de cada pieza, como los pide el plano. */
+export function racksPorPieza(piezas: readonly Pick<WarehouseFixture, 'id' | 'racks'>[]): Map<string, number> {
+  return new Map(piezas.map((p) => [p.id, Number(p.racks) || 0]));
+}
+
+// ── `[UB.PL.26]` R2: lo que viaja por la API ─────────────────────────────────────────────────
+
+/** Cuántas caras puede mover un solo gesto. Un mueble partido en varios tramos cabe de sobra. */
+export const GESTOS_POR_ACOMODO_MAX = 64;
+
+/**
+ * Soltar en el plano: una o varias caras, con su cuadro y hacia dónde miran. Mover o girar el
+ * mueble entero se calcula en la pantalla con `moverMueble` / `girarMueble` y viaja aquí como sus
+ * gestos; el servidor vuelve a revisar el plano entero con lo que hay en la base.
+ */
+export interface AcomodoPlanoBody {
+  warehouse_id: string;
+  zona: LocationZone;
+  gestos: SoltarCara[];
+}
+
+/** Partir una cara: desde este rack en adelante pasa a ser una cara nueva del mismo mueble. */
+export interface PartirCaraBody {
+  en_rack: number;
+}
+
+/** Unir dos tramos del mismo mueble en una sola cara. */
+export interface UnirCarasBody {
+  cara_a: string;
+  cara_b: string;
+}
+
+/** Lo que contestan los tres: cuántas caras cambiaron y todas las del plano, para redibujarlo. */
+export interface PlanoResponse {
+  movidas: number;
+  caras: FixtureFace[];
+}
 
 export interface Cuadro {
   fila: number;

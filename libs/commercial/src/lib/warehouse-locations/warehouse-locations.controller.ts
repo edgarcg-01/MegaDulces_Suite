@@ -22,6 +22,10 @@ import type {
   WarehouseLocationsResponse,
   WarehouseFixture,
   AcomodoCarasBody,
+  AcomodoPlanoBody,
+  PartirCaraBody,
+  PlanoResponse,
+  UnirCarasBody,
   CaraBody,
   PiezaBody,
   FixtureFace,
@@ -162,6 +166,30 @@ export class WarehouseLocationsController {
   @ApiOperation({ summary: '[UB.PL.11] Suelta una CARA en una celda de la planta: un gesto, una petición. NO toca ninguna ubicación ni ningún código.' })
   acomodarCroquis(@Body() body: AcomodoCarasBody): Promise<{ movidas: number; caras: FixtureFace[] }> {
     return this.fixtures.acomodoDeCaras(body);
+  }
+
+  // [UB.PL.26] El plano libre en cuadros: mover a cualquier lugar, girar, partir y unir. Mismo
+  // permiso que dibujar la planta (GESTIONAR, ya repartido): es la misma configuración, sin clave
+  // nueva. Ninguno toca una ubicación ni un código.
+  @Put('fixtures/plano/acomodo')
+  @RequirePermissions(Permission.ALMACEN_UBICACIONES_GESTIONAR)
+  @ApiOperation({ summary: '[UB.PL.26] Suelta una o varias caras en el plano en cuadros, todo o nada (mover o girar el mueble entero viaja aquí). NO toca ninguna ubicación.' })
+  acomodarPlano(@Body() body: AcomodoPlanoBody): Promise<PlanoResponse> {
+    return this.fixtures.acomodoEnElPlano(body);
+  }
+
+  @Post('fixtures/caras/unir')
+  @RequirePermissions(Permission.ALMACEN_UBICACIONES_GESTIONAR)
+  @ApiOperation({ summary: '[UB.PL.26] Une dos tramos del mismo mueble en una cara; la otra se retira. NO crea ni borra ubicaciones.' })
+  unirCaras(@Body() body: UnirCarasBody): Promise<PlanoResponse> {
+    return this.fixtures.unirCarasEnElPlano(body);
+  }
+
+  @Post('fixtures/caras/:id/partir')
+  @RequirePermissions(Permission.ALMACEN_UBICACIONES_GESTIONAR)
+  @ApiOperation({ summary: '[UB.PL.26] Parte una cara en un rack: de ahí en adelante es una cara nueva del mismo mueble. NO crea ni borra ubicaciones.' })
+  partirCara(@Param('id') id: string, @Body() body: PartirCaraBody): Promise<PlanoResponse> {
+    return this.fixtures.partirCaraEnElPlano(id, body);
   }
 
   // [UB.PL.12] Todo lo que antes decidía el código se contesta desde la pantalla: cuántas caras

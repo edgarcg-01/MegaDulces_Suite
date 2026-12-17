@@ -749,8 +749,15 @@ export type CarasDeLaPieza =
 export function carasCoherentes(
   caras: readonly Pick<FixtureFace, 'id' | 'racks_modo' | 'rack_desde' | 'rack_hasta'>[],
   racksDeLaPieza: number,
+  /**
+   * `[UB.PL.26]` Cuántas caras admite. Por omisión cuatro, los costados de un mueble; en el plano
+   * en cuadros un pasillo partido lleva más (`CARAS_POR_MUEBLE_MAX`), y quien lo valida lo dice.
+   */
+  tope = 4,
 ): CarasDeLaPieza {
-  if (caras.length > 4) return { ok: false, motivo: 'Un mueble tiene cuatro costados como mucho.' };
+  if (caras.length > tope) {
+    return { ok: false, motivo: tope === 4 ? 'Un mueble tiene cuatro costados como mucho.' : `Un mueble admite hasta ${tope} caras.` };
+  }
   const visto = new Map<number, string>();
   for (const c of caras) {
     for (const r of racksDeLaCara(c, racksDeLaPieza)) {

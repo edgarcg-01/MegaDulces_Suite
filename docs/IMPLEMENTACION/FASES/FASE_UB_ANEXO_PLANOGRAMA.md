@@ -324,8 +324,8 @@ decida guardar el sentido.
 
 | | Qué | Estado |
 |---|---|---|
-| **R1** C0+C1 | Migración que afloja los candados (16 caras, tramos de nones y pares, 120 × 120, `mira` de 12 letras) y el dominio puro en `libs/contracts/src/http/warehouse-plano.contract.ts`: mover varias caras en un solo gesto, todo o nada; mover y girar el mueble entero; qué tiene enfrente; partir y unir; y pasar el croquis de la rejilla al plano sin cambiar lo que dice | 🔨 en código |
-| **R2** C2 | La API valida y guarda con el dominio nuevo: un arrastre, una petición; partir y unir en una transacción | ⬜ |
+| **R1** C0+C1 | Migración que afloja los candados (16 caras, tramos de nones y pares, 120 × 120, `mira` de 12 letras) y el dominio puro en `libs/contracts/src/http/warehouse-plano.contract.ts`: mover varias caras en un solo gesto, todo o nada; mover y girar el mueble entero; qué tiene enfrente; partir y unir; y pasar el croquis de la rejilla al plano sin cambiar lo que dice | 🔨 en código; migración en prod |
+| **R2** C2 | La API valida y guarda con el dominio nuevo: un arrastre, una petición; partir y unir en una transacción. `PUT fixtures/plano/acomodo`, `POST fixtures/caras/:id/partir` y `POST fixtures/caras/unir`, con el permiso de dibujar la planta. El plano se lee bloqueado (`FOR UPDATE`) y se revisa con lo que hay en la base, no con lo que manda la pantalla; los lugares se escriben en dos pasadas, para que un pasillo partido se recorra entero sin chocar consigo mismo. Unir retira la otra cara, no la borra | 🔨 en código |
 | **R3** C3 | El editor: arrastrar a cualquier cuadro, girar, partir y unir, mover el mueble completo, deshacer, con teclado. Al entrar, las 6 caras de hoy se pasan al plano con `deLaRejillaAlPlano` | ⬜ |
 | **R4** C3 | El Mapa de consulta dibuja el plano, también en 390 px. ⛔ Veda: el Mapa es el universo del inventario 13+13 | ⬜ |
 
