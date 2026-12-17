@@ -26,7 +26,8 @@ import {
   CARAS_POR_MUEBLE_MAX,
   parseLocationCode,
   rackFace,
-  rackOpuesto,
+  rackDeEnfrenteEnElPlano,
+  racksPorPieza,
   type ActividadResponse,
   type FixtureActivity,
   TRAMOS_DE_ACTIVIDAD,
@@ -769,7 +770,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                 }
                 @if (retirada(); as r) { <p class="ub-hint" role="status">{{ r }}</p> }
                 @if (croquisErr(); as e) { <p class="ub-hint ub-bad" role="alert">{{ e }}</p> }
-                <p class="ub-hint">Cada pasillo tiene dos frentes, uno a cada lado del corredor: los racks <b>nones</b> de un lado y los <b>pares</b> del otro, así que el <b class="num">{{ dos(1) }}</b> queda enfrente del <b class="num">{{ dos(2) }}</b>. El número del cuadro es cuántos <b>lugares de producto</b> hay ahí: un producto puesto en dos niveles cuenta dos. Tócalo para ver cuáles son y quitarlos.</p>
+                <p class="ub-hint">El número del cuadro es cuántos <b>lugares de producto</b> hay ahí: un producto puesto en dos niveles cuenta dos. Tócalo para ver cuáles son y quitarlos.</p>
               } @else {
                 <div class="ub-empty"><i class="pi pi-map" aria-hidden="true"></i><span>Todavía no hay ubicaciones de {{ zona() === 'B' ? 'bodega' : 'tienda' }} con el formato nuevo en {{ d.warehouse.name }}.</span>@if (puedeGestionar()) { <span>Da de alta la primera aquí a la derecha, o muchas a la vez con «Captura masiva» (por rango o desde Excel).</span> }</div>
               }
@@ -780,7 +781,12 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                 <div class="ub-step">
                   <!-- [UB.RF.18] Dice de que frente es y que tiene enfrente: parado en el pasillo, eso es lo que ubica. -->
                   <h3>Rack {{ s.pasillo }}{{ dos(s.celda.rack) }} · {{ zona() === 'B' ? 'bodega' : 'tienda' }}</h3>
-                  <p class="ub-sub">Frente de {{ cara(s.celda.rack) }}, enfrente del <b class="num">{{ s.pasillo }}{{ dos(opuesto(s.celda.rack)) }}</b>.</p>
+                  <!-- [UB.PL.24] Lo de enfrente se LEE del plano, no se deduce del número: una cabecera tiene
+                       una sola cara, y un pasillo partido o una isla en el corredor cambian lo que hay
+                       enfrente. Lo que el plano no sabe, se dice. -->
+                  @if (dondeEstaElRack(); as d) {
+                    <p class="ub-sub">@if (d.mueble) { {{ d.mueble }}. }@if (d.enfrente) { Enfrente: <b class="num">{{ d.enfrente }}</b>@if (d.de) { ({{ d.de }})}. } @else { {{ d.dicho }} }</p>
+                  }
                   @if (s.celda.niveles.length) {
                     <ul class="ub-levels">
                       @for (n of s.celda.niveles; track n.id) {
@@ -1616,6 +1622,42 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
 
   /** Las caras de la zona que se está mirando. */
   readonly caras = computed<FixtureFace[]>(() => this.croquis()?.caras ?? []);
+
+  /**
+   * `[UB.PL.24]` El rack del panel: de qué mueble es y qué tiene enfrente, leído del plano que se
+   * acomoda en el editor. Antes se deducía del número (el 01 enfrente del 02), y eso era falso en las
+   * cabeceras (una sola cara), en lo que no está en el plano y en lo que se mueva en el editor.
+   *
+   * ⛔ Sólo cuentan las caras COLOCADAS: la propuesta de un almacén que nadie acomodó es una
+   * suposición, y el croquis ya la dibuja como tal; el panel no afirma con ella.
+   */
+  readonly dondeEstaElRack = computed<{ mueble: string | null; enfrente: string | null; de: string | null; dicho: string } | null>(() => {
+    const s = this.sel();
+    if (!s) return null;
+    const piezas = this.piezasDeZona();
+    const ids = new Set(piezas.map((p) => p.id));
+    const caras = this.caras().filter((c) => ids.has(c.fixture_id));
+    const pieza = piezas.find((p) => p.pasillo === s.pasillo);
+    const sinPlano = { enfrente: null, de: null, dicho: 'Todavía no está en el croquis.' };
+    if (!pieza) return { mueble: null, ...sinPlano };
+    const racks = racksPorPieza(piezas);
+    const suya = caras.find((c) => c.fixture_id === pieza.id && racksDeLaCara(c, Number(pieza.racks) || 0).includes(s.celda.rack));
+    const mueble = suya ? nombreDeCara(pieza, suya) : nombrePieza(pieza);
+    const r = rackDeEnfrenteEnElPlano(caras, racks, pieza.id, s.celda.rack);
+    if (r.donde === 'fuera') {
+      const tiene = Number(pieza.racks) || 0;
+      return s.celda.rack > tiene
+        ? { mueble, enfrente: null, de: null, dicho: `Su mueble tiene ${tiene} ${tiene === 1 ? 'rack' : 'racks'}: lo de enfrente no se sabe.` }
+        : { mueble, ...sinPlano };
+    }
+    if (r.donde === 'nada') return { mueble, enfrente: null, de: null, dicho: 'Enfrente no hay otro frente.' };
+    const otra = caras.find((c) => c.id === r.id) as FixtureFace;
+    const suPieza = piezas.find((p) => p.id === otra.fixture_id) as WarehouseFixture;
+    const nombre = nombreDeCara(suPieza, otra);
+    if (r.rack == null || !suPieza.pasillo) return { mueble, enfrente: nombre, de: null, dicho: '' };
+    // Del mismo pasillo basta el código; de otro mueble se dice cuál, porque «B05» solo no dice que es la isla.
+    return { mueble, enfrente: suPieza.pasillo + this.dos(r.rack), de: suPieza.id === pieza.id ? null : nombre, dicho: '' };
+  });
   readonly carasSinLugar = computed(() => this.caras().filter((c) => !caraColocada(c)));
 
   /**
@@ -2341,13 +2383,6 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
 
   dos(n: number): string {
     return String(n).padStart(2, '0');
-  }
-  /** `[UB.RF.18]` El frente y el rack de enfrente, los dos deducidos del número: no hay nada que capturar. */
-  cara(rack: number): RackFace {
-    return rackFace(rack);
-  }
-  opuesto(rack: number): number {
-    return rackOpuesto(rack);
   }
   tipoLabel(t: LocationKind | null): string {
     return t ? LOCATION_KINDS.find((k) => k.key === t)?.label ?? t : 'sin tipo';
