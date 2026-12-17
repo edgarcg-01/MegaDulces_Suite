@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4835 KB, 17921 líneas, 81 secciones.
+> **Índice navegable** — 4837 KB, 17929 líneas, 81 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -84,10 +84,10 @@
 | 17489 | 17510 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
 | 17511 | 17610 | 87 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
 | 17611 | 17677 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 17678 | 17948 | 189 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
-| 17949 | 17953 | 5 | Conciliación de Análisis de ventas al detalle |
-| 17954 | 17999 | 20 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
-| 18000 | 18014 | 2 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
+| 17678 | 17956 | 192 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 17957 | 17961 | 5 | Conciliación de Análisis de ventas al detalle |
+| 17962 | 18007 | 20 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
+| 18008 | 18022 | 2 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -17859,7 +17859,7 @@ Plan: [FASE_ALC_ALTA_DE_CLIENTES.md](FASES/FASE_ALC_ALTA_DE_CLIENTES.md) · nace
 - [ ] 🔨 `[NE.4.4]` **R4 · El sueldo pactado en la Suite, con vigencia y dueño RH** (mediano, misma ficha). Decisiones de Edgar del 2026-12-17: la llave es el **usuario de la Suite** (quien no ligue queda para que RH lo ligue); la llave `HR_SUELDO_GESTIONAR` la tienen `tania_solorio` (RH cambia) y `jesus_carrillo` (Dirección ve); y se autoriza **una sola carga** desde el Access, sin repetirse.
   - **Medido antes, sólo lectura** (Access de nómina y prod): el recibo de la semana copia el catálogo de sueldos tal cual (el sueldo a recibir y el importe de banco, iguales en los 259 recibos de la semana del 4-dic), y RH cambia unos 16 sueldos al mes. 259 personas activas en el catálogo; 225 con CURP.
   - **R4a · la tabla, la API y la pantalla** (2026-12-17):
-    - C0: migración `20261217134701_ne44a_el_sueldo_pactado_con_vigencia.js`. `hr.agreed_salaries`: lo que la persona recibe a la semana y su desglose (sueldo base, despensa, puntualidad, asistencia) en centavos MXN, neto de impuestos, con vigencia, origen (Access o Suite) y quién lo decidió. La base garantiza: nadie tiene dos sueldos el mismo día, un número del Access no tiene dos renglones abiertos, cerrar exige motivo, la app no puede editar un importe (no tiene UPDATE sobre esas columnas) y un sueldo ligado no cambia de persona (disparador). RLS por tenant y sin `dev_ro`: es sueldo por persona. 8 rechazos probados en rojo en la propia migración. Reparte la llave por persona y frena si la alcanza alguien más.
+    - C0: migración `20261217134701_ne44a_el_sueldo_pactado_con_vigencia.js`. `hr.agreed_salaries`: lo que la persona recibe a la semana y su desglose (sueldo base, despensa, puntualidad, asistencia) en centavos MXN, ~~neto de impuestos~~ **antes de impuestos y deducciones** (corregido el 2026-12-17, ver abajo), con vigencia, origen (Access o Suite) y quién lo decidió. La base garantiza: nadie tiene dos sueldos el mismo día, un número del Access no tiene dos renglones abiertos, cerrar exige motivo, la app no puede editar un importe (no tiene UPDATE sobre esas columnas) y un sueldo ligado no cambia de persona (disparador). RLS por tenant y sin `dev_ro`: es sueldo por persona. 8 rechazos probados en rojo en la propia migración. Reparte la llave por persona y frena si la alcanza alguien más.
     - C1: `libs/hr/src/lib/nomina/sueldo-pactado.ts`. Cambiar un sueldo es relevarlo: el vigente se cierra el día antes, sin hueco ni solape, y nunca se mete un tramo antes del último. Reutiliza las fechas del padrón de la caja de ahorro (ley 9). Del Access a centavos exactos: lo que no cae en un centavo se rechaza, no se redondea.
     - C2: `GET /hr/nomina/sueldos` (vigentes y sin persona), `GET /hr/nomina/sueldos/:userId` (historia), `POST /hr/nomina/sueldos/:userId` (cambiar o dar el primero, con llave por intento: repetir no abre dos) y `POST /hr/nomina/sueldos/sin-persona/:id/ligar`. Todo con `HR_SUELDO_GESTIONAR`.
     - C3: «Sueldo pactado» (`/rh/sueldos`, tipo `catalogo`, en el menú de RH con su llave). Arriba, cuántos tienen sueldo y cuántos del Access esperan su persona; esos se ligan ahí mismo. La lista se busca por nombre, se ordena por nombre, importe y fecha, y suma al pie lo que se ve. El panel de la persona trae el desglose, la historia y «Cambiar sueldo». Hoy la tabla está vacía: la pantalla lo dice y espera la carga de R4b.
@@ -17872,6 +17872,14 @@ Plan: [FASE_ALC_ALTA_DE_CLIENTES.md](FASES/FASE_ALC_ALTA_DE_CLIENTES.md) · nace
     - **Testigo:** el sueldo a recibir de lo que se carga coincide con el último recibo semanal del Access (semana del 4-dic) en **247 de 247** personas con recibo; 7 no tienen recibo esa semana.
     - **Ensayo en una copia local** con la migración y usuarios inventados: la primera corrida carga 254 renglones (201 ligados, 53 sin persona) y su autocomprobación cuadra; la segunda se niega («ya se cargó»); leída como `app_runtime`, un tenant ve los 254 y otro ve 0. Pruebas de la conversión **7/7**; mutante sin redondeo en rojo.
     - El SQL de la carga lleva nombres e importes: vive fuera del repo. El catálogo se vuelve a leer justo antes de cargar. El Access queda vivo: mientras tanto, un cambio de sueldo se hace en los dos, y las 4 semanas en paralelo de R5 cazan cualquier diferencia.
+  - ⛔ **Corrección: el sueldo pactado NO es neto de impuestos** (2026-12-17, medido al abrir R5; Access y prod en sólo lectura, semana del 4-dic). El «banco» del Access es el **bruto fiscal** de NomiPAQ (las percepciones), no lo que se deposita: coinciden al centavo en 144 de 199 personas, y 4 más a menos de un peso. El efectivo del Access es pactado − ese bruto, y el depósito real llega con el ISR, el IMSS y las obligaciones de la persona ya descontados. O sea que **cada persona recibe el pactado menos sus deducciones de nómina**. La pantalla decía «neto de impuestos» en el subtítulo, los encabezados, los totales y la captura: ahora dice «antes de impuestos» (ley 12). La prueba del rótulo del formato cambió con él.
+
+- [ ] ⬜ `[NE.4.5]` **R5 · El recibo consolidado banco + efectivo, con sobre y acuse** (grande, misma ficha). **D4 vuelta a firmar por Edgar el 2026-12-17, con la cifra: «como hoy»** — efectivo = pactado − bruto de NomiPAQ, igual que el Access. Nadie cambia lo que recibe: cada persona sigue absorbiendo sus deducciones de nómina.
+  - **Medido antes, sólo lectura** (Access y prod, 2026-12-17):
+    - Lo que el Access agrega cada semana al catálogo: entre 10 y 32 ajustes a favor, entre 15 y 94 en contra, y entre 17 y 58 recibos con horas extra (seis semanas del 30-oct al 4-dic). La Suite todavía no tiene dónde capturar los ajustes.
+    - El banco del Access no coincide con el neto real de NomiPAQ en ninguna persona: es el bruto (ver la corrección de `[NE.4.4]`). ⚠️ La vista de pagos de NomiPAQ trae cada pago **dos veces**, una por repositorio: sumarla sin quitar el duplicado da el doble.
+    - Lo que separa el bruto del depósito en una semana son las deducciones: un quinto es ISR e IMSS y cuatro quintos son obligaciones de la persona (caja de ahorro y su préstamo, Infonavit, Fonacot y una pensión alimenticia).
+    - ⛔ **D4 tal como se firmó el 16-dic** («efectivo = pactado − neto real del banco») habría hecho que la empresa devolviera en efectivo, cada semana, **todas** esas deducciones, incluidas las que la persona debe: la caja de ahorro se descontaría y se devolvería a la vez. Se le presentó a Edgar con la cifra y eligió dejarlo como hoy.
 
 - [ ] 🧪 `[AB.NI.1]` **La línea del producto llega al renglón del pedido** (C0, 2026-11-23). El segundo nivel con que se arma el pedido —unidad → **línea** → alfabético, pedido de Edgar el 2026-11-22— no existía en el DTO. Sale de `analytics.v_erp_product_lines` (la vista de `[PQ.144]`, derive-no-copy sobre el ODS): **sin tabla, sin importer, sin tocar `armarRenglon`** —la línea se pega DESPUÉS de la cuenta, así que ninguna resta cambia—. `lineasDe()` es **tolerante**: si la vista no está en esa base devuelve un mapa vacío, el renglón sale con `linea: null` y la pantalla lo agrupa en «(sin línea)»; un pedido que no se puede abrir es peor que un pedido sin agrupar. ⚠️ El rótulo llega **tal cual** del ERP, truncado a 30 caracteres y con basura (`CANEL?S S.A. DE C.V.`): corregirlo sería inventar un catálogo. Medido en prod, sólo lectura: `RQ-2026-03239` tiene **102 líneas para 294 renglones**.
 
