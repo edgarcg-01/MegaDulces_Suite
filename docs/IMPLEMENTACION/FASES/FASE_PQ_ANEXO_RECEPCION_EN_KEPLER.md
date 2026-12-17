@@ -1200,7 +1200,9 @@ y su baja medidas.
       ya entraron por otra OC antes de cancelarlas. Esas 14 van primero.
     - ⚠️ La llave `COMPRAS_OC_CANCELAR` la tienen también los encargados de tienda (contado por `role_name`, sin
       ajustes por persona): con el interruptor encendido en sus sucursales ya pueden cancelar. Hasta hoy sólo se podía
-      en la 08.
+      en la 08. **Edgar decide (2026-12-17) no quitársela:** la limpieza la hace sólo Compras, por instrucción, y no
+      por candado. Cada cancelación queda en `commercial.purchase_order_cancellations` con quién la hizo, así que
+      se revisa ahí si alguien fuera de Compras canceló.
     - Al terminar la limpieza, el tope vuelve a bajar con otra migración (decisión de Edgar).
   - **Cierre (corregido):**
     - ninguna de las 81 sin vale sigue viva sin una respuesta del proveedor;
