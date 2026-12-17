@@ -51,19 +51,63 @@ del croquis de toda la empresa, **una** tiene lugar en el piso.
 Cada una se anuncia en el commit que la aplica. Si alguna te parece mal, decilo y se revierte antes de
 construir sobre ella.
 
-| | Qué se va a hacer | De dónde viene | Por qué |
+> **Recorridas una por una el 2026-12-17**, contra el código y el tracker, después de que Edgar dijera
+> «ya empiecen las que no necesitan mi respuesta». ⭐ **Seis de las once ya estaban hechas y nadie las
+> había cerrado acá**, una era un hallazgo (UB-14) y cuatro son principios que no se construyen: se
+> cumplen al construir otra cosa. La columna **Hoy** dice qué pasó con cada una.
+
+| | Qué se va a hacer | Hoy | Por qué |
 |---|---|---|---|
-| **UB-13** | **Mover un mueble no cambia ningún código ni reimprime etiquetas.** El código del rack vive al lado del lugar, no dentro de él | planograma D8 | El formato del código lo exigen la base, el escáner y las etiquetas ya pegadas |
-| **UB-14** | **Se borra la lista «Pasillo A…K»** que duplica el croquis | planograma D9 | 62 de 160 racks se dibujan dos veces. Dos dibujos del mismo hecho se contradicen el día que uno se actualice y el otro no |
-| **UB-15** | **El recorrido en 3D sólo mira**: no asigna. El botón lleva a Asignación con el nivel ya puesto | recorrido 3D D4 | Dejarlo escribir duplica el acto que Asignación ya cierra |
-| **UB-16** | **No se declara capacidad por hueco todavía** | recorrido 3D D2 | Con cero mediciones de mercancía, una capacidad es un número inventado. «¿Dónde hay lugar?» se contesta mejor con «este hueco no tiene nada asignado», que sí es dato |
-| **UB-17** | **La orientación que falta se declara propuesta y se dibuja igual**, rotulada como propuesta | croquis D11 | Pedirle a tres sucursales que acomoden sus muebles antes de ver nada es como murió el croquis la primera vez |
-| **UB-18** | **El volumen convive con el plano**, como dos opciones del mismo interruptor | croquis D12 | El plano es el que ya se usa y el que cumple el teclado; el volumen se gana su lugar midiéndose contra él |
-| **UB-19** | **Baja suave, nunca borrado duro** | el nivel se ve y se deshace D1 | Una ubicación que tuvo mercancía es historia del inventario |
-| **UB-20** | **No se da de baja algo que tiene existencia acomodada**; el error nombra los productos | el nivel se ve y se deshace D3 | Primero se mueve la mercancía |
-| **UB-21** | **Se retira `DELETE /commercial/inventory/bins/:id` de este flujo** | el nivel se ve y se deshace D4 | Deja dos caminos con dos permisos para el mismo acto |
-| **UB-22** | **Se retira la superficie muerta de pasillos** (ruta, componente, controlador, servicio) | el nivel se ve y se deshace D7 | Queda un borrado de pasillo que funciona y no gobierna nada: una trampa con el nombre correcto |
-| **UB-23** | **El croquis diagnostica, no propone reacomodos todavía** | croquis D4 | Proponer dónde debería ir cada cosa es el frente siguiente, y necesita la capacidad que todavía no existe |
+| **UB-13** | **Mover un mueble no cambia ningún código ni reimprime etiquetas.** El código del rack vive al lado del lugar, no dentro de él | **Vigente, no se construye sola**: la cumple `[UB.PL.26]`, el plano libre, que ya está en código | El formato del código lo exigen la base, el escáner y las etiquetas ya pegadas |
+| **UB-14** | **Se borra la lista «Pasillo A…K»** que duplica el croquis | ⚠️ **Empezada, y no se puede cerrar como estaba escrita** — ver abajo | 62 de 160 racks se dibujan dos veces. Dos dibujos del mismo hecho se contradicen el día que uno se actualice y el otro no |
+| **UB-15** | **El recorrido en 3D sólo mira**: no asigna. El botón lleva a Asignación con el nivel ya puesto | **Vigente**; se aplica en R4, que todavía no empieza | Dejarlo escribir duplica el acto que Asignación ya cierra |
+| **UB-16** | **No se declara capacidad por hueco todavía** | **Vigente**: es un «no», no hay nada que construir | Con cero mediciones de mercancía, una capacidad es un número inventado. «¿Dónde hay lugar?» se contesta mejor con «este hueco no tiene nada asignado», que sí es dato |
+| **UB-17** | **La orientación que falta se declara propuesta y se dibuja igual**, rotulada como propuesta | ✅ **Ya estaba hecha** el 2026-12-14 (`[UB.CR.5.3]`, commit `4a965eb2a`), con prueba negativa de las dos direcciones | Pedirle a tres sucursales que acomoden sus muebles antes de ver nada es como murió el croquis la primera vez |
+| **UB-18** | **El volumen convive con el plano**, como dos opciones del mismo interruptor | ✅ **Ya estaba hecha** el 2026-12-14 (`[UB.CR.5.2]`, mismo commit): es una opción más del interruptor, sin petición nueva | El plano es el que ya se usa y el que cumple el teclado; el volumen se gana su lugar midiéndose contra él |
+| **UB-19** | **Baja suave, nunca borrado duro** | ✅ **Ya es el comportamiento**: las asignaciones salen con `deleted_at` + `deleted_by` firmados, nunca con un borrado duro (`[UB.VN.3]`, commit `33a362ab8`) | Una ubicación que tuvo mercancía es historia del inventario |
+| **UB-20** | **No se da de baja algo que tiene existencia acomodada**; el error nombra los productos | ✅ **Ya es el comportamiento**: se niega con existencia, con los nombres, **y también si la existencia no se pudo leer** (`[UB.VN.3]`) — no medido no es cero | Primero se mueve la mercancía |
+| **UB-21** | **Se retira `DELETE /commercial/inventory/bins/:id` de este flujo** | ✅ **Ya estaba hecha** (`[UB.VN.9]`, commit `f31177aec`): hoy **ningún** lugar de la Suite lo llama. ⚠️ Lo que sigue abierto es otra cosa: `[UB.VN.6]`, arreglar o retirar el endpoint en sí | Deja dos caminos con dos permisos para el mismo acto |
+| **UB-22** | **Se retira la superficie muerta de pasillos** (ruta, componente, controlador, servicio) | ✅ **Ya estaba hecha casi entera** (commit `58c74753e`): no quedan ni la ruta, ni el componente, ni el controlador, ni `warehouse-aisles.service.ts`. ⚠️ **Quedan tres cosas** — ver abajo | Queda un borrado de pasillo que funciona y no gobierna nada: una trampa con el nombre correcto |
+| **UB-23** | **El croquis diagnostica, no propone reacomodos todavía** | **Vigente**: es un «no», no hay nada que construir | Proponer dónde debería ir cada cosa es el frente siguiente, y necesita la capacidad que todavía no existe |
+
+### UB-14 — por qué la lista todavía no se puede borrar
+
+**Lo que se midió en el código el 2026-12-17**, antes de tocar nada: las dos vistas **no dibujan el mismo
+universo**, así que no son dos dibujos del mismo hecho.
+
+| | El croquis | La lista «Pasillo A…K» |
+|---|---|---|
+| Qué dibuja | las **piezas** acomodadas (o la propuesta) | **todas** las ubicaciones, cuelguen o no de una pieza |
+| Las ubicaciones que no cuelgan de ninguna pieza | **no las dibuja** (sólo las cuenta en un aviso) | sí |
+| Teclado | **no tenía** | sí: flechas, Inicio y Fin |
+
+Borrarla hoy habría hecho dos cosas que la pantalla no puede permitirse: **dejar el Mapa sin teclado** —el
+croquis era de mouse, y así estaba escrito en el propio código desde el 7 de diciembre— y **esconder las
+ubicaciones que todavía no están en ninguna pieza**, que es justo lo que el croquis no sabe dibujar.
+
+**Lo que se hizo hoy, que es el primer paso y no pierde nada:** el croquis ya se recorre con las flechas,
+Inicio y Fin, con su propio orden —el del dibujo, no el alfabético de la rejilla— y entrando una sola vez
+con el tabulador. Era una **deuda con nombre** desde `[UB.CR.3.11]`, anotada ahí mismo como atada a esta
+decisión. La cuenta se probó aparte de la pantalla, con dos pruebas negativas que dieron rojo al romperla a
+propósito.
+
+**Lo que falta para poder borrarla**, y es trabajo medible, no una opinión: que el croquis dibuje también
+las ubicaciones que no cuelgan de una pieza, o que no quede ninguna. Hasta entonces la lista se queda, y el
+ítem `[UB.PL.23]` lo dice con su métrica de cierre.
+
+### UB-22 — lo que queda de la superficie de pasillos
+
+1. **`bin-location.service.ts` todavía consulta `commercial.warehouse_aisles`** para validar el pasillo al
+   dar de alta una ubicación. Es la última lectura viva del catálogo muerto.
+2. **Un comentario que miente** en las pestañas de almacén: dice que la ruta de Pasillos «sigue para quien
+   la tenga guardada», y la ruta ya no existe.
+3. **La tabla en la base**: ⚠️ **NO MEDIDO**. No se pudo consultar producción en esta sesión.
+
+⛔ **Y una advertencia que cambia el alcance:** `aisle_id` significa **dos cosas distintas** en el código.
+Una es el pasillo del catálogo muerto; la otra es **el anaquel del conteo de inventario**, que está vivo y
+lo usan el reparto de anaqueles, el mapa del folio y el cierre de rack. Retirar «lo de pasillos» por el
+nombre de la columna rompería el inventario. Por eso esto **no se tocó hoy**: toca el 13+13, que es lo más
+delicado del repo, y cualquier cambio ahí va con su propia rebanada y fuera de veda.
 
 ---
 
@@ -84,7 +128,10 @@ Contestá **UB-01 a UB-12** (las doce de los bloques A y B). Con eso se destraba
 - **UB-07 a UB-12** → se pueden construir las tres rebanadas que no dependen del plano, y los diez items
   del planograma que están escritos desde el 2026-11-28 sin empezar.
 
-El bloque C **no necesita respuesta**: avanza salvo que lo frenes.
+El bloque C **no necesita respuesta**: avanza salvo que lo frenes. Recorrido entero el 2026-12-17; lo que
+quedó abierto de él son **dos** cosas, las dos con su trabajo nombrado arriba: que el croquis dibuje las
+ubicaciones que no cuelgan de una pieza (UB-14) y la última lectura del catálogo muerto de pasillos
+(UB-22). Ninguna de las dos espera una firma tuya.
 
 ---
 

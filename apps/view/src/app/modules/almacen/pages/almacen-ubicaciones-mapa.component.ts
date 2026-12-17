@@ -69,6 +69,13 @@ import type { Alcance, UbicacionDelAlcance } from '../components/ubicaciones-baj
 import { UbicacionesRevisionMapaComponent } from '../components/ubicaciones-revision-mapa.component';
 import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
 import { alturaDeCara, techoDeVolumen, fraccionDeAlto, avisoDelVolumen, avisoDeOrientacion, type AlturaDeCara } from '../croquis/volumen.logica';
+import { numerarFrentes, frentesEnOrden, moverFoco } from '../croquis/navegacion.logica';
+
+/**
+ * `[UB.PL.23]` Un frente **que el dibujo saca en botones**. Un frente sin racks (el de los pares de
+ * un pasillo con un solo rack) se dibuja vacío, así que no entra en el recorrido de las flechas.
+ */
+const conRacks = (f: Fila) => f.celdas.length > 0;
 
 /** Estado de un rack en el mapa: el más urgente de sus niveles. */
 export type EstadoRack = 'bloqueada' | 'contenido' | 'activa' | 'baja' | 'vacio';
@@ -119,6 +126,14 @@ interface CaraDibujable {
   pasillo: string | null;
   /** `[UB.CR.3.8]` Qué mueble es. Un anaquel y una cabecera no se dibujan igual porque no lo son. */
   tipo: FixtureKind;
+  /**
+   * `[UB.PL.23]` Posición de ESTE frente en el orden en que el croquis lo dibuja (renglón de arriba
+   * abajo, mueble de izquierda a derecha), o `-1` si la cara no guarda códigos. Es con lo que se
+   * mueven las flechas: el `fi` de `Fila` ordena los pasillos por letra, que es el orden de la
+   * rejilla de abajo y **no** el del dibujo — moverse con él mandaría el foco a otra parte de la
+   * tienda que la que se ve debajo del cursor.
+   */
+  nav: number;
 }
 
 /** Un mueble del croquis: una o dos caras en la misma celda, espalda con espalda. */
@@ -572,9 +587,11 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                     <span>Acomodo propuesto: los pasillos en orden. Acomódalo para dejar el de {{ data()?.warehouse?.name }}.</span>
                   </p>
                 }
-                <!-- ⛔ [UB.CR.3.11] El rótulo decía «flechas para moverse» y el croquis NO tiene
-                     (keydown): quien usa lector recibía una instrucción falsa. Las flechas viven
-                     en el mapa de pasillos de abajo, y eso es lo que dice ahora. -->
+                <!-- [UB.CR.3.11] El rótulo decía «flechas para moverse» y el croquis NO las tenía:
+                     quien usa lector recibía una instrucción falsa, así que se le quitó la promesa
+                     y las flechas se quedaron en el mapa de pasillos de abajo.
+                     [UB.PL.23] Desde hoy el croquis SÍ las tiene (onCroquisKey), y por eso el rótulo
+                     vuelve a prometerlas. El orden es el del dibujo, no el de la rejilla. -->
                 <!-- [UB.CR.4.6] Qué pinta el piso. Dos opciones, no un menú: lo que se ve es el
                      estado de cada ubicación o cuánto se trabaja cada rack. -->
                 <div class="ub-capas">
@@ -622,7 +639,8 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                   }
                 </div>
                 <div class="ub-croquis" [class.propuesto]="croquisPropuesto()" [class.volumen]="capa() === 'volumen'"
-                  role="group" aria-label="Croquis de la sucursal: toca un rack para ver sus niveles">
+                  role="group" aria-label="Croquis de la sucursal: flechas para moverse, Enter para ver el rack"
+                  (keydown)="onCroquisKey($event)">
                   @for (renglon of croquisDibujable(); track renglon.fila; let ri = $index) {
                     @if (ri > 0) {
                       <div class="ub-via" aria-hidden="true"><span>{{ renglon.corredor || 'corredor' }}</span></div>
@@ -652,13 +670,14 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                                 <div class="ub-frente" [style.--ub-cols]="fr.celdas.length">
                                   <div class="ub-nums">@for (c of fr.celdas; track c.rack) { <span class="ub-rh num">{{ dos(c.rack) }}</span> }</div>
                                   <div class="ub-celdas">
-                                    @for (c of fr.celdas; track c.rack) {
+                                    @for (c of fr.celdas; track c.rack; let ci = $index) {
                                       <button type="button"
                                         [class.sel]="selKey() === fr.pasillo + c.rack"
                                         [class]="capa() === 'trabajo' ? 'ub-cell ub-trab ub-t' + tramoRack(fr.pasillo, c.rack) : 'ub-cell ub-c-' + c.estado"
+                                        [attr.data-cro]="cara.nav + '-' + ci" [attr.tabindex]="esFocoCro(cara.nav, ci) ? 0 : -1"
                                         [attr.aria-label]="capa() === 'trabajo' ? c.aria + ', ' + diceRack(fr.pasillo, c.rack).aria : c.aria"
                                         [attr.aria-pressed]="selKey() === fr.pasillo + c.rack"
-                                        (click)="pickRack(fr.pasillo, c, fr.fi, 0)">
+                                        (click)="pickRackCro(fr.pasillo, c, cara.nav, ci)">
                                         <!-- ⛔ [UB.CR.4.6] Con la capa de trabajo, el numero va SIEMPRE:
                                              es lo que sobrevive en Alto Contraste, donde el degradado no. -->
                                         @if (capa() === 'trabajo') {
@@ -1277,6 +1296,8 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
 
   /** Celda que recibe el foco del tabulador (roving): la elegida, o la primera. */
   readonly foco = signal<{ fi: number; ci: number }>({ fi: 0, ci: 0 });
+  /** `[UB.PL.23]` El mismo roving para el croquis, con su propio orden de frentes. */
+  readonly focoCro = signal<{ fi: number; ci: number }>({ fi: 0, ci: 0 });
 
   readonly zonaOpts = computed<SegOption[]>(() => [
     { label: `B · Bodega (${this.cuentaZona('B')})`, value: 'B' },
@@ -1897,11 +1918,11 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
       // [UB.PL.12] Qué racks dibuja esta cara ya no se deduce de su nombre: lo dice `racks_modo`,
       // que es lo que alguien eligió en la pantalla. `ninguno` es un mueble que no guarda códigos.
       const frente = !bloque || c.racks_modo === 'ninguno' ? null : c.racks_modo === 'pares' ? bloque.pares : bloque.nones;
-      return { id: c.id, nombre: nombreDeCara(pieza, c), frente, pasillo: pieza.pasillo, tipo: pieza.tipo };
+      return { id: c.id, nombre: nombreDeCara(pieza, c), frente, pasillo: pieza.pasillo, tipo: pieza.tipo, nav: -1 };
     };
     // [UB.CR.3.7] El dibujo sale de la planta de dibujo: la acomodada, o la propuesta si nadie acomodó.
     const planta = this.plantaDibujo();
-    return planta.map((renglon, i) => {
+    const renglones = planta.map((renglon, i) => {
       const muebles = renglon
         .map((celda) => {
           const caras = MIRAS.map((m) => frenteDe(celda.caras[m] ?? null)).filter((x): x is CaraDibujable => !!x);
@@ -1921,7 +1942,19 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
         corredor: letras.length ? `pasillo ${letras.join(' · ')}` : '',
       };
     }).filter((r) => r.muebles.length);
+    // [UB.PL.23] Recién acá se numera para las flechas: el orden tiene que ser el que QUEDA dibujado
+    // —después de descartar los muebles sin cara y los renglones vacíos—, porque es el que la persona
+    // ve. Numerar antes dejaría huecos que las flechas recorrerían sin que se mueva nada en pantalla.
+    numerarFrentes(renglones, conRacks);
+    return renglones;
   });
+
+  /**
+   * `[UB.PL.23]` Los frentes del croquis **en el orden en que se dibujan**, que es con lo que se
+   * mueven las flechas. ⛔ No es `filas()`: ésa ordena por letra de pasillo (el orden de la rejilla de
+   * abajo), y con el croquis acomodado las dos cosas no coinciden.
+   */
+  readonly frentesCroquis = computed<Fila[]>(() => frentesEnOrden(this.croquisDibujable(), conRacks));
 
   /**
    * ⛔ `[UB.CR.3.13]` **La entrada en frío pedía las ubicaciones DOS veces.** `reload()` salía sin
@@ -2051,11 +2084,26 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     this.zona.set(z);
     this.sel.set(null);
     this.foco.set({ fi: 0, ci: 0 });
+    this.focoCro.set({ fi: 0, ci: 0 });
     if (cambia) this.cargarCroquis();
   }
 
   pickRack(pasillo: string, celda: Celda, fi: number, ci: number): void {
     this.foco.set({ fi, ci });
+    this.abrirRack(pasillo, celda);
+  }
+
+  /**
+   * `[UB.PL.23]` Lo mismo desde el croquis. Es un método aparte porque **el foco que mueve es otro**:
+   * el del dibujo, no el de la rejilla de abajo. Hasta hoy el croquis llamaba a `pickRack` con `ci`
+   * fijo en 0, así que al tocar el rack 14 de un anaquel el tabulador quedaba parado en el primero.
+   */
+  pickRackCro(pasillo: string, celda: Celda, fi: number, ci: number): void {
+    this.focoCro.set({ fi, ci });
+    this.abrirRack(pasillo, celda);
+  }
+
+  private abrirRack(pasillo: string, celda: Celda): void {
     const cierra = this.selKey() === pasillo + celda.rack;
     this.sel.set(cierra ? null : { pasillo, celda });
     if (cierra) { this.prodRack.set(null); this.errProd.set(null); return; }
@@ -2172,6 +2220,33 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     return f.fi === fi && f.ci === ci;
   }
 
+  /** `[UB.PL.23]` El roving del croquis, que cuenta sus propios frentes (ver `frentesCroquis`). */
+  esFocoCro(fi: number, ci: number): boolean {
+    const f = this.focoCro();
+    return f.fi === fi && f.ci === ci;
+  }
+
+  /**
+   * `[UB.PL.23]` **Las flechas en el croquis.** ⛔ Hasta hoy el croquis no tenía teclado: `[UB.CR.3.11]`
+   * le quitó el rótulo que lo prometía y mandó a quien no usa mouse a la rejilla de abajo. Eso sostenía
+   * la rejilla: el dibujo era de mouse y la rejilla era la única forma de recorrer la tienda con el
+   * tabulador. Mientras el croquis no tuviera flechas, quitarla dejaba la pantalla sin teclado.
+   *
+   * Izquierda y derecha recorren el frente; arriba y abajo pasan al frente anterior o siguiente **del
+   * dibujo** (el otro lado del mismo mueble, y después el mueble de al lado o el renglón de abajo).
+   * Inicio y Fin, a los extremos del frente. Enter y Espacio los da el botón.
+   */
+  onCroquisKey(ev: KeyboardEvent): void {
+    const destino = moverFoco(ev.key, this.focoCro(), this.frentesCroquis().map((f) => f.celdas.length));
+    if (!destino) return;
+    const { fi, ci } = destino;
+    ev.preventDefault();
+    this.focoCro.set(destino);
+    // ⛔ `data-cro`, no `data-pos`: la rejilla de abajo usa `data-pos` con OTRA numeración y el croquis
+    // va primero en el DOM, así que un selector compartido le robaría el foco a la rejilla.
+    this.host.nativeElement.querySelector<HTMLButtonElement>(`[data-cro="${fi}-${ci}"]`)?.focus();
+  }
+
   /**
    * Flechas: izquierda y derecha mueven por el frente; arriba y abajo **cruzan el corredor** y pasan
    * al pasillo siguiente. Inicio/Fin, a los extremos del frente. Enter y Espacio los da el botón.
@@ -2181,24 +2256,13 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
    * el foco en una celda que no existe y no se veía dónde quedó.
    */
   onGridKey(ev: KeyboardEvent): void {
-    const filas = this.filas();
-    if (!filas.length) return;
-    let { fi, ci } = this.foco();
-    const cols = (i: number) => filas[i]?.celdas.length ?? 0;
-    if (!cols(fi)) return;
-    switch (ev.key) {
-      case 'ArrowRight': ci = Math.min(cols(fi) - 1, ci + 1); break;
-      case 'ArrowLeft': ci = Math.max(0, ci - 1); break;
-      case 'ArrowDown': fi = Math.min(filas.length - 1, fi + 1); break;
-      case 'ArrowUp': fi = Math.max(0, fi - 1); break;
-      case 'Home': ci = 0; break;
-      case 'End': ci = cols(fi) - 1; break;
-      default: return;
-    }
-    ci = Math.min(ci, Math.max(0, cols(fi) - 1));
+    // [UB.PL.23] La misma pieza que el croquis, que es la que tiene pruebas: eran dos copias de la
+    // misma cuenta y ninguna de las dos se podía ejercer sin montar el componente entero.
+    const destino = moverFoco(ev.key, this.foco(), this.filas().map((f) => f.celdas.length));
+    if (!destino) return;
     ev.preventDefault();
-    this.foco.set({ fi, ci });
-    this.host.nativeElement.querySelector<HTMLButtonElement>(`[data-pos="${fi}-${ci}"]`)?.focus();
+    this.foco.set(destino);
+    this.host.nativeElement.querySelector<HTMLButtonElement>(`[data-pos="${destino.fi}-${destino.ci}"]`)?.focus();
   }
 
   /** Tras recargar, el rack elegido se vuelve a leer de los datos nuevos (si no, mostraría niveles viejos). */
