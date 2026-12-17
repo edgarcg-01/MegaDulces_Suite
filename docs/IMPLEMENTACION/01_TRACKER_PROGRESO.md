@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4816 KB, 17879 líneas, 81 secciones.
+> **Índice navegable** — 4818 KB, 17880 líneas, 81 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -74,7 +74,7 @@
 | 16153 | 16476 | 125 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
 | 16477 | 16581 | 153 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
 | 16582 | 16590 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
-| 16591 | 16791 | 169 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 16591 | 16791 | 170 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
 | 16798 | 16807 | 1 | 📝 Convenciones |
 | 16808 | 16847 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
 | 16848 | 16866 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
@@ -86,8 +86,8 @@
 | 17599 | 17665 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
 | 17666 | 17910 | 182 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 | 17911 | 17915 | 5 | Conciliación de Análisis de ventas al detalle |
-| 17916 | 17957 | 18 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
-| 17958 | 17972 | 2 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
+| 17916 | 17958 | 19 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
+| 17959 | 17973 | 2 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -17948,6 +17948,7 @@ DA–DE firmadas por Edgar el 2026-12-12. DF (usuarios en la sucursal) por firma
   - 2026-12-16: **AUT.1 R2 ✅ PROD y mirado** (pedido de Edgar; en `e9e3fcd67`, un ticket de práctica en Yurécuaro guardó la copia del equipo con la hora en que se armó, y los de antes del cambio no traen el dato): cada renglón del ticket guarda en el libro `precio_de`, la copia de la que salió su precio (la del equipo, con la hora en que se armó) o la central en vivo; un renglón viejo dice `null`. Antes, un precio de la copia del equipo no se distinguía en el libro de uno en vivo. 4 pruebas nuevas. Llegó tarde a prod porque Docker Hub negó a los runners de GitHub desde las 14:18 (sello e imágenes frenados para todos); se arregló bajando del espejo `mirror.gcr.io` (`b43a90a2a`).
 - [ ] 🔨 **[PDV.AGT]** El programa local de la caja: imprime el ticket y abre y vigila la gaveta en la impresora de su PC, de red o USB, sin red hacia el servidor (ficha y D1–D5 firmadas por Edgar, 2026-12-17; plan §0.1g). R1 esta PC con la Star BSC10 de red · R2 una caja con BSC10 por USB · R3 instalador, arranque solo y «Preparar caja». Criterio de ✅: en una caja de cada tipo, la cajera cobra en efectivo, la gaveta abre sola, la caja dice «abierta» hasta que la cierra, y F9 saca el ticket cortado sin diálogo.
   - 2026-12-17: **R1 🔨 en código**: `ops/cajas/agente/agente-caja.js` (12 pruebas, una conexión con la impresora, llave, origen y `Host` revisados, un reintento no imprime dos veces) y, en la caja, `escpos-ticket.ts` y la gaveta por el programa en `GavetaService`. Probado desde esta PC contra la Star de red: ticket completo y cortado, gaveta abierta con el sensor cambiando. Falta mirarlo desde la caja en prod.
+  - 2026-12-17: **R1 ✅ PROD y mirado** (`f87f0c1bf`): desde la caja en Yurécuaro, práctica, la gaveta se emparejó y calibró por el programa, un cobro en efectivo la abrió sola y la caja dijo «abierta», y F9 sacó el ticket completo y cortado. Chrome pide el permiso de red local una vez por PC. NO MEDIDO: tras imprimir, un momento de «La impresora no reporta la gaveta». Siguen R2 y R3.
 - [ ] ⬜ **[PDV.R2]** Nodo en el servidor de Kepler de cada sucursal (Postgres propio de la Suite, DD), doble confirmación y simulacro de fallas en una copia. Antes: medir los 9 servidores desde `md` (disco, memoria, respaldo, reinicios), acceso de administrador y aviso al proveedor.
 - [ ] ⬜ **[PDV.R2b]** Réplica de cada evento a una caja vecina, turno que se mueve de caja, actualizaciones fuera de horario y regreso de versión (DG).
 - [ ] ⬜ **[PDV.R2c]** No-break y contingencia en papel: talonario preregistrado, evento «venta de contingencia» (sube la versión del protocolo) y ensayo en la sucursal piloto (DG). Costo NO MEDIDO.
