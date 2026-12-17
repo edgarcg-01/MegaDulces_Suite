@@ -44,14 +44,14 @@ segunda pantalla para el cliente.
   con la foto.
 - **La compatibilidad con PowerShell 2 no se probó en un Windows 7 real** (2026-11-03: sólo en Windows 11 con PS 5.1).
 
-# El programa de la caja (`[PDV.AGT]`)
+## El programa de la caja (`[PDV.AGT]`)
 
 Lleva el ticket y el pulso de la gaveta de la caja de la Suite a la impresora de su PC, y le pregunta si la gaveta está
 abierta. Escucha sólo en la propia PC (`127.0.0.1:17411`), así que funciona sin red hacia el servidor. Plan:
 [`FASE_PDV_PUNTO_DE_VENTA.md` §0.1g](../../docs/IMPLEMENTACION/FASES/FASE_PDV_PUNTO_DE_VENTA.md). Hoy maneja impresoras
 de **red** (R1); las de USB son R2.
 
-## Armar la carpeta del instalador (Sistemas, una vez, con internet)
+### Armar la carpeta del instalador (Sistemas, una vez, con internet)
 
 ```bash
 node ops/cajas/agente/armar-instalador.js <carpeta-vacía>
@@ -60,7 +60,7 @@ node ops/cajas/agente/armar-instalador.js <carpeta-vacía>
 Baja `node.exe` (Node 24 para Windows de 64 bits) de nodejs.org y lo compara con la huella que nodejs.org publica; si
 no coincide, no arma nada. La carpeta (~90 MB) se lleva a cada caja en una USB o por la carpeta compartida.
 
-## En cada caja (lo hace Sistemas, ~1 minuto)
+### En cada caja (lo hace Sistemas, ~1 minuto)
 
 En PowerShell, desde esa carpeta:
 
@@ -78,13 +78,19 @@ powershell -ExecutionPolicy Bypass -File instalar.ps1 -Reemparejar              
 - Para quitarlo: `desinstalar.ps1`, que está en la misma carpeta del programa.
 - Reservar en el router la IP de cada impresora de red: si cambia, el programa deja de encontrarla.
 
-## Lo que pide y lo que no está medido
+### Lo que pide y lo que no está medido
 
 - **Windows 10 u 11 de 64 bits** (Node 24). En Windows 7, 8 o de 32 bits el instalador se niega y lo dice. El censo
   (versión 3) cuenta cuántas cajas pueden instalarlo y cuántas ya lo tienen.
-- ⚠️ **La Star BSC10 de red acepta una sola conexión y no tiene tiempo límite** («9100 Data Timeout 0»). Si el programa
-  se cierra de golpe (lo matan, se cae, se va la luz de la PC), la Star puede quedarse ocupada: medido el 2026-12-17,
-  en 1 de 3 cierres forzados tardó más de 200 s en soltarla, y en otro 126 s. Por eso el instalador y el desinstalador
-  le piden salir en orden (en 4 de 4 la Star contestó al terminar). Un corte de luz de la PC sigue expuesto.
+- ⚠️ **La Star BSC10 de red acepta una sola conexión, y de fábrica no tiene tiempo límite** («9100 Data Timeout 0»).
+  Si el programa se cierra de golpe (lo matan, se cae, se va la luz de la PC), la Star puede quedarse ocupada: medido
+  el 2026-12-17, 2 de 5 cierres forzados la dejaron sin aceptar al programa 126 s y más de 200 s. Dos remedios:
+  - el instalador y el desinstalador le piden salir en orden (4 de 4 reinstalaciones sin espera);
+  - ⭐ **en cada Star de red, poner «#9100 Data Timeout» en 30** (el mínimo que ofrece): su página web › Login ›
+    System Configuration, y después Save › «Save → Restart device». Con 30, 11 de 11 cierres forzados volvieron a
+    imprimir en 7 s, y la conexión viva no se corta (el programa le pregunta su estado cada 0.3 s). Un corte de luz de
+    la PC no se probó.
+- ⚠️ **La página de configuración de la Star de Sistemas aceptaba la contraseña de fábrica**: cualquiera en la red podía
+  cambiarle la IP o la configuración. Al instalar, cambiarla y guardarla fuera del repo.
 - Sólo probado en Windows 11 con la Star de red de Sistemas. No se probó en una caja de sucursal ni sin permisos de
   administrador.
