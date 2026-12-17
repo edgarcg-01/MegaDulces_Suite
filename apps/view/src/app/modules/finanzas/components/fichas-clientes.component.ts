@@ -167,7 +167,7 @@ import { FichasClientesService, FichaClienteBandeja, CobroCandidato, BandejaFich
                 <td><span class="fc-muted">{{ cuando(f.enviado) }}</span></td>
                 <td class="fc-acc">
                   @switch (f.status) {
-                    @case ('validado') { <span class="fc-ok">Ligada al cobro {{ f.folio }}</span> }
+                    @case ('validado') { <span class="fc-ok">Ligada al cobro {{ f.folio }}@if (f.validated_by === 'suite:automatica') { · sola }</span> }
                     @case ('rechazado') { <span class="fc-bad" [title]="f.motivo_rechazo || ''">Rechazada</span> }
                     @default {
                       @if (f.banco?.estado === 'aplicado' && f.banco?.cobro && !f.banco?.disputado_con) {
