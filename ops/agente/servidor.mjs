@@ -65,7 +65,9 @@ async function consultar(sql) {
     await c.query('ROLLBACK');
     return r.rows;
   } catch (e) {
-    await c.query('ROLLBACK').catch(() => {});
+    // Si ni el ROLLBACK pasa, la conexión vuelve sucia al pool y nadie se entera: se anota y se sigue,
+    // porque el error que importa es el de la consulta, no el de limpiar después de ella.
+    await c.query('ROLLBACK').catch((err) => bitacora('rollback_fallido', { error: String(err?.message ?? err).slice(0, 200) }));
     throw e;
   } finally {
     c.release();
