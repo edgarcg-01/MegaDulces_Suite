@@ -61,10 +61,29 @@ git push origin "$C:refs/heads/<rama>"
 
 ### Qué compuertas deciden de verdad
 
-Sólo dos son obligatorias: **`Build & typecheck`** y **`Secret scan`**. `sellar` depende de
-esas dos y de ninguna más. `Lint & test`, `CGP-D.1` y `Pruebas contra Postgres real` pueden
-estar rojas y el PR se mergea igual — **a propósito**, porque exigirlas con la deuda actual
-dejaría a prod sin despliegues.
+⛔⛔ **Mergear y sellar NO exigen lo mismo, y confundirlos deja la migración aplicada y el
+código sin desplegar.** Son dos listas distintas:
+
+| | cuántas | cuáles |
+|---|---|---|
+| **para mergear** (protección de rama) | **2** | `Build & typecheck` · `Secret scan` |
+| **para sellar** (`needs` de `sellar` = llegar a prod) | **5** | las dos de arriba **+** `Inventario contra Postgres real` **+** `Escala del inventario` **+** `Pantallas del inventario (e2e)` |
+
+```bash
+# la lista de verdad, medida y no recordada -- la hace cumplir check-sello-exige.js dentro de build
+grep -n "^const EXIGE" scripts/check-sello-exige.js
+```
+
+⭐ **O sea que «verde para mergear» ya NO quiere decir «va a llegar a prod».** Las tres del
+inventario entraron al sello el 2026-12-08 (ADR-134 D5) y el 2026-12-16 (`[ICR.R6a]`/`[ICR.R6b]`),
+y esta skill siguió diciendo «esas dos y de ninguna más» hasta el 2026-12-16. *Cifra: ese día se
+mergearon dos PRs con esa regla vieja; sus migraciones se aplicaron y su código se quedó afuera,
+con prod **7 horas** atrás sirviendo un commit anterior.* Antes de decir «ya entró», mirá el job
+**«El sello no se movió (por qué)»**, que nombra cuál de los cinco frenó.
+
+`Lint & test`, `CGP-D.1` y `Pruebas contra Postgres real` sí pueden estar rojas y el PR se mergea
+y **se suelta** igual — a propósito, porque exigirlas con la deuda actual dejaría a prod sin
+despliegues.
 
 ⚠️ Eso tiene un costo que conviene decir en voz alta: **`main` sale a producción con
 compuertas rojas**. Si mergeás con una roja, nombrala; no la dejes pasar como si no existiera.
