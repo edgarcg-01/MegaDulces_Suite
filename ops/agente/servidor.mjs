@@ -182,10 +182,14 @@ async function responder(req, res) {
           if (b.type === 'tool_use') enviar('paso', { texto: describirPaso(b) });
         }
       } else if (m.type === 'result') {
+        // ⛔ `subtype: 'success'` NO basta: un error de la API (p. ej. un filtro de seguridad que rechaza la
+        //    pregunta) llega como `success` con `is_error: true` y el texto del error en `result`. Medido el
+        //    2026-12-17: sin esto, la pantalla habría mostrado el error como si fuera la respuesta.
+        const bien = m.subtype === 'success' && !m.is_error;
         const datos = {
-          ok: m.subtype === 'success',
-          respuesta: m.subtype === 'success' ? m.result : null,
-          motivo: m.subtype === 'success' ? null : m.subtype,
+          ok: bien,
+          respuesta: bien ? m.result : null,
+          motivo: bien ? null : (m.is_error && typeof m.result === 'string' ? m.result.slice(0, 500) : m.subtype),
           costo_usd: m.total_cost_usd ?? null,
           vueltas: m.num_turns ?? null,
           ms: Date.now() - inicio,
