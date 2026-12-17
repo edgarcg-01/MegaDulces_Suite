@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } 
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
@@ -200,7 +200,7 @@ const ORDEN_KEPLER: CasillaKepler[] = ['nombre', 'direccion_1', 'direccion_2', '
 
     <app-alta-clientes-escritura [abierto]="escritura()" (cerrar)="escritura.set(false)" (cambio)="planRes.reload()" />
 
-    <app-alta-clientes-duplicados [abierto]="duplicados()" (cerrar)="duplicados.set(false)" />
+    <app-alta-clientes-duplicados [abierto]="duplicados()" [buscar]="repetidoPedido" (cerrar)="duplicados.set(false)" />
 
     <app-side-peek [open]="!!abierta()" (openChange)="!$event && abierta.set(null)" [title]="abierta()?.nombre_fiscal ?? ''"
                    [subtitle]="abierta() ? abierta()!.folio + ' · ' + abierta()!.rfc : null" [width]="560">
@@ -502,14 +502,14 @@ export class ComercialAltaClientesComponent {
   readonly puedeCredito = computed(() => this.bandeja()?.puede_aprobar_credito === true);
 
   readonly bandejaRes = rxResource({ stream: () => this.svc.bandeja() });
-  readonly bandeja = computed(() => this.bandejaRes.value() ?? null);
+  readonly bandeja = computed(() => (this.bandejaRes.hasValue() ? this.bandejaRes.value() : null));
   readonly errorBandeja = computed(() => {
     const e = this.bandejaRes.error() as HttpErrorResponse | undefined;
     return e ? (typeof e.error?.message === 'string' ? e.error.message : 'No se pudo cargar la bandeja.') : null;
   });
   readonly sucursalForma = signal<string | null>(null);
   private readonly catalogosRes = rxResource({ params: () => ({ branch: this.sucursalForma() }), stream: ({ params }) => this.svc.catalogos(params.branch) });
-  readonly catalogos = computed<CatalogosAlta | null>(() => this.catalogosRes.value() ?? null);
+  readonly catalogos = computed<CatalogosAlta | null>(() => (this.catalogosRes.hasValue() ? this.catalogosRes.value() : null));
 
   readonly vista = signal<Vista>('pendientes');
   readonly busqueda = signal('');
@@ -517,7 +517,10 @@ export class ComercialAltaClientesComponent {
   /** `[ALC.5]` El panel de la escritura a Kepler por zona (se abre desde el encabezado o desde el freno). */
   readonly escritura = signal(false);
   /** `[ALC.6.2]` La bandeja de clientes ya repetidos en Kepler. */
-  readonly duplicados = signal(false);
+  private readonly url = inject(ActivatedRoute, { optional: true })?.snapshot.queryParamMap;
+  readonly duplicados = signal(this.url?.get('panel') === 'repeated');
+  /** `[ALC.10.4.1]` La clave con la que llega quien viene de «Avance de clientes». */
+  readonly repetidoPedido = this.duplicados() ? this.url?.get('q') ?? '' : '';
   readonly abierta = signal<SolicitudAlta | null>(null);
   readonly seleccion = computed(() => this.abierta());
   readonly clave = signal('');
@@ -538,7 +541,7 @@ export class ComercialAltaClientesComponent {
     },
     stream: ({ params }) => this.svc.planKepler(params.id),
   });
-  readonly plan = computed<PlanAltaKepler | null>(() => (this.abierta()?.estado === 'lista_para_kepler' ? this.planRes.value() ?? null : null));
+  readonly plan = computed<PlanAltaKepler | null>(() => (this.abierta()?.estado === 'lista_para_kepler' && this.planRes.hasValue() ? this.planRes.value() : null));
   readonly errorPlan = computed(() => {
     const e = this.planRes.error() as HttpErrorResponse | undefined;
     return e ? (typeof e.error?.message === 'string' ? e.error.message : 'No se pudo armar la ficha de Kepler.') : null;

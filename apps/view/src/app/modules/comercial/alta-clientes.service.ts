@@ -14,8 +14,10 @@ import type {
   CrearSolicitudRespuesta,
   DecidirCreditoBody,
   DecidirDuplicadoBody,
+  DecisionDuplicado,
   EstadoSolicitudAlta,
   FijarEscrituraAltaBody,
+  IdentityProgress,
   PlanAltaKepler,
   RevisionAlta,
   SolicitudAlta,
@@ -131,8 +133,13 @@ export class AltaClientesService {
   }
 
   /** `[ALC.6.2]` La decisión sobre un grupo. ⛔ No toca Kepler: la baja la hace una persona allá. */
-  decidirDuplicado(body: DecidirDuplicadoBody): Observable<BandejaDuplicados> {
-    return this.http.put<BandejaDuplicados>(`${this.base}/duplicados`, body);
+  decidirDuplicado(body: DecidirDuplicadoBody): Observable<DecisionDuplicado> {
+    return this.http.put<DecisionDuplicado>(`${this.base}/duplicados`, body);
+  }
+
+  /** `[ALC.10.4.1]` Cuánto falta para la meta del catálogo, con las claves que forman cada cifra. */
+  avance(): Observable<IdentityProgress> {
+    return this.http.get<IdentityProgress>(`${environment.apiUrl}/commercial/customer-identity/progress`);
   }
 
   /** `[ALC.5]` Qué sucursales escriben clientes en Kepler, agrupadas por zona. */

@@ -13,10 +13,11 @@ MÉTRICA:  clientes activos (venta U-D en 90 días) con identidad limpia
           META (D-e, validada por Edgar el 2026-12-14): 100 % de las claves que empiezan con C
           (crédito; hoy 77.8 %, 274 de 352) y 96 % de las numéricas (hoy 86.2 %, 1,566 de 1,817)
           al 2026-12-24 — medido el 2026-12-08
-CAPA TOPE: C0 (pasos 1 y 2b en código y probados; paso 2 en curso; 3–5 sin empezar)
+          AVANCE al 2026-12-15, sin las cuentas internas: C 77.9 % (275 de 353) · numéricas 86.4 % (1,614 de 1,869)
+CAPA TOPE: C3 (pasos 1, 2b, 2f y 2g en prod; del paso 4, R1 y R2 en código, §3.4; 3 y 5 sin empezar)
 ÁREA:      Comercial / Crédito y Cobranza
 DUEÑO:     Perla (D-e, validada por Edgar el 2026-12-14)
-ESTADO:    🔨 (paso 1 🧪, paso 2 🔨)
+ESTADO:    🔨 (paso 1 ✅, paso 2 🔨, paso 4 🔨)
 ```
 
 ---
@@ -114,10 +115,10 @@ Las banderas se enciman (un cliente puede estar en varias); el estado toma la m�
 
 | Paso | Qué | Capa | Item | Estado |
 |---|---|---|---|---|
-| **1. Hacer visible el desorden** | La vista `analytics.v_customer_identity`: una fila por cliente, con todas sus claves y lo que no cuadra. Sin tabla nueva, sin cron | C0 | `[ALC.10.1]` | 🧪 |
+| **1. Hacer visible el desorden** | La vista `analytics.v_customer_identity`: una fila por cliente, con todas sus claves y lo que no cuadra. Sin tabla nueva, sin cron | C0 | `[ALC.10.1]` | ✅ |
 | **2. Una sola lectura** | `analytics.v_customer_master` gana RFC, CURP, teléfono y correo, y las 14 vistas y 11 lectores leen de ahí (inventario primero, §3.2). La vista del paso 1 deja de tocar `kdud` | C0→C1 | `[ALC.10.2]` | 🔨 |
 | **3. Una sola puerta** | La app del vendedor deja de crear `V-…` por su cuenta: manda una solicitud de Alta de clientes, **con su ubicación** | C1→C3 | `[ALC.10.3]` | ⬜ (D-b validada; va después del 4 por la fecha) |
-| **4. Bandejas humanas** | Lo que una persona tiene que decidir: 52 claves con dos RFC, los RFC compartidos y las 317 que divergen. **Nada se fusiona solo** (D12) | C3 | `[ALC.10.4]` | ⬜ (D-a y D-e validadas: **es el que sigue**) |
+| **4. Bandejas humanas** | Lo que una persona tiene que decidir: 52 claves con dos RFC, los RFC compartidos y las 317 que divergen. **Nada se fusiona solo** (D12) | C0→C4 | `[ALC.10.4]` | 🔨 ficha validada el 2026-12-16 (**§3.3**); R1 y R2 en código (**§3.4**) |
 | **5. Domicilios, mapa y DENUE** | Colgados de la identidad: domicilios de entrega con su divergencia, ubicación y la liga con DENUE | C0→C3 | `[ALC.10.6]` | ⬜ |
 
 Y aparte: `[ALC.10.5]` qué hacer con la copia de Wincaja (D-c).
@@ -253,11 +254,129 @@ Depende de que la migración de 2b esté aplicada. Candado
 
 ---
 
+### 3.3 El paso 4: que resolver un caso sirva de algo (`[ALC.10.4]`, ficha validada por Edgar el 2026-12-16)
+
+⚠️ **Corrección.** Este anexo y la tarjeta decían que las bandejas del paso 4 «todavía no existen». Falso desde
+el 2026-12-09: Edgar construyó la mayoría en `[ALC.6.2]` (repetidos), `[ALC.7.3]` (fichas que no coinciden) y
+`[ALC.7.2]` (corregir). **No se hace ninguna bandeja nueva**: se completan ésas.
+
+```
+FICHA: que resolver un caso del catálogo de clientes cuente y llegue a Kepler
+1. Acto:       resolver un cliente que no cuadra, hasta que la ficha en Kepler quede bien
+2. Quién:      Perla (Crédito y Cobranza) decide · las 2 gestoras la suplen · Edgar y Francisco ven el avance.
+               Computadora, en oficina
+3. Cuándo:     meta validada: 2026-12-24. No es un evento con gente a la vez
+4. Tamaño:     GRANDE — escribe, cambia una regla que otra pieza lee, y la rebanada 4 escribe en Kepler
+5. Datos:      analytics.v_customer_identity (una fila por clave) y commercial.v_cliente_divergencia_kepler;
+               decisiones en customer_duplicate_reviews y customer_field_changes. Sin tabla nueva.
+               Testigo: la ficha en las nueve bases
+6. Heredado:   ver «Lo que choca»
+7. Decisiones: D-g, D-h y D-i (§4)
+8. Rebanadas:  R0 acceso → R1 lo resuelto cuenta → R2 repetidos en las 9 bases → R3 corregir desde el caso →
+               R4 escribir en Kepler
+9. Pruebas:    abajo
+```
+
+**Lo medido en prod el 2026-12-15 (sólo lectura).** Activos = venta U-D en 90 días; las cuentas internas (1 y 2)
+salen de la cuenta, porque nunca pueden quedar «limpias» y con ellas el 100 % sería imposible:
+
+| Grupo | Activos | Limpios | Meta | Faltan | Si cuentan las decisiones (D-g) | Lo que queda es corregir en Kepler |
+|---|---:|---:|---:|---:|---:|---|
+| Empieza con C | 353 | 275 (77.9 %) | 353 | 78 | hasta 286 (81.0 %) | **las 67** que quedan |
+| Numérica | 1,869 | 1,614 (86.4 %) | 1,795 | 181 | hasta 1,723 (92.2 %) | **72** de 146 |
+
+- **Nadie ha empezado:** 0 decisiones sobre repetidos y 0 correcciones pedidas en la Suite.
+- **Perla no tiene la llave por su puesto** (`finanzas_operativo`, que comparten 8): ni la de corregir ni la de
+  ver lo que no coincide. Si la tiene por persona: **NO MEDIDO**. Las tienen `credito_cobranza` (2 personas),
+  `direccion` (3) y `supervisor_ventas` (5).
+- **Repetidos: 126 grupos** con alguna clave activa; la bandeja de hoy ve **39**, porque sólo lee la base del
+  concentrador, y deja fuera **87**. En **90** de los 126 sólo una clave sigue vendiendo; en **36** venden dos o
+  más. En **57** el nombre es el mismo.
+- **No coinciden: 213 claves, 373 datos** (RFC, código postal, nombre, calle, colonia). En **247** de los 373 sólo
+  **una** sucursal dice otra cosa.
+- **Dos RFC propios: 22 claves.** En 13 el nombre es el mismo, o sea que parece un RFC mal tecleado; en 9 también
+  cambia el nombre.
+
+**Lo que choca con lo heredado:**
+
+| Pieza | Qué hace hoy | Qué le falta |
+|---|---|---|
+| Repetidos (`[ALC.6.2]`) | guarda «es el mismo» o «no es duplicado» | lee una base de nueve, y la decisión no la lee nadie |
+| No coinciden (`[ALC.7.3]`) | muestra qué sucursal se sale | manda a corregir a Kepler; no lleva a la corrección que ya existe |
+| Corregir (`[ALC.7.2]`) | asienta el cambio por dato y por base | nace `pendiente` y **nada lo escribe**: `escribirCasillasEnBase` sólo lo usa el teléfono (`[CXC.48]`), y el GRANT `alc72` no consta corrido |
+| La vista de identidad | decide «limpio» leyendo sólo Kepler | una decisión humana no la mueve |
+| El RFC normalizado | la bandeja le quita `&` y `Ñ`; la vista los conserva | una sola regla, o una decisión no encuentra su grupo |
+
+**Rebanadas** (cada una se usa antes de abrir la siguiente):
+
+| # | Qué se entrega | Capas | Quién la usa primero |
+|---|---|---|---|
+| **R0** | Perla entra con sus llaves y empieza con lo que ya existe: los 39 grupos visibles. Sin código | C4 | Perla |
+| **R1** | Lo resuelto cuenta (D-g) y se ve el avance por grupo contra la meta, separado en «Kepler ya lo dice» y «lo resolvió una persona» | C0→C3 | Francisco y Perla |
+| **R2** | Repetidos en las 9 bases: de 39 a 126 grupos con clave activa; primero los que tienen una sola viva | C1→C3 | Perla |
+| **R3** | Desde «no coinciden» se abre la corrección con los valores de cada sucursal. El valor lo escoge la persona: nunca se propone la mayoría (Edgar) | C3 | Perla |
+| **R4** | Lo corregido se escribe en Kepler con el primitivo de `[ALC.7.1]`: interruptor por sucursal, apagado; ensayo con ROLLBACK; una sucursal primero | C1→C2 | Perla, con 5 clientes |
+
+**Pruebas y simulacro:**
+
+| Falla que se simula | Qué debe pasar |
+|---|---|
+| Una base no contesta a media corrección | las demás quedan escritas, ésa queda pendiente **y se ve** (D19); repetir no duplica |
+| Alguien corrigió en Kepler antes que la Suite | `ya_estaba`, sin pisar nada |
+| El valor anterior en Kepler ya no es el que la persona vio | no se escribe y se vuelve a preguntar |
+| Se decide «no es duplicado» y después otra clave entra al mismo RFC | el grupo vuelve a quedar pendiente |
+| Se decide «es el mismo» y la clave retirada sigue vendiendo | no cuenta como resuelta |
+| Quien no tiene la llave | no ve el botón y el servidor contesta 403 |
+
+Control: la suma de los estados tiene que dar los mismos activos antes y después de R1. Simulacro de R4: 5 clientes
+de una sucursal en una copia, antes de encender.
+
+**Lo que esta ficha no resuelve:**
+
+- Las **9 claves que pueden ser dos personas**: separarlas es dar de alta otra clave y mover saldos. Con 9 casos no
+  se hace pantalla; se ven uno por uno (`[ALC.7.4]`). Las 2 que empiezan con C sí estorban al 100 %.
+- Las 42 activas de **otra forma** (22 limpias, 10 divergen, 10 internas) siguen sin meta.
+- Que una clave retirada se dé de baja en Kepler: es `[ALC.7.13]`.
+- ⚠️ **La fecha.** El 100 % de las C no se alcanza sólo decidiendo: 67 de 78 piden corregir en Kepler. Depende de D-h.
+  Perla puede corregir en Kepler (Francisco, 2026-12-16); en cuáles de las nueve bases: **NO MEDIDO**.
+
+### 3.4 R1 y R2, construidas juntas (`[ALC.10.4.1]` y `[ALC.10.4.2]`, 2026-12-16)
+
+**La regla vive en un solo lugar:** `commercial.v_customer_identity_resolution` (migración `20261216192359`), una
+fila por clave. Dice si está resuelta y quién la resolvió: Kepler, una persona, o nadie todavía, con su motivo.
+De ahí leen el avance y la bandeja de repetidos, así que las dos agrupan y normalizan el RFC igual.
+
+| Qué cambia | Antes | Ahora |
+|---|---|---|
+| Decidir un grupo | no movía nada | mueve el avance al momento, como pide D-g |
+| Repetidos que se ven | 39 grupos, los del concentrador | los de las nueve bases: 126 con alguna clave que vende; los demás, en «Sin venta reciente» |
+| Orden de la lista | por nombre igual | primero los que tienen una sola clave viva (90 de 126) |
+| Decidir con la lista vieja | guardaba una parte del grupo | el servidor lo frena y dice qué clave falta |
+| Una decisión equivocada | sin regreso en pantalla | «Cambiar», en «Todos» |
+| El avance | se medía a mano | **Comercial › Avance de clientes**: lo que falta contra la meta, por qué, y de ahí a decidir o a la ficha |
+
+**Dos cosas que no estaban en la ficha:**
+
+- **Una tabla, `commercial.customer_identity_goals`.** La ficha decía «sin tabla nueva», pero la meta (100 %, 96 % y
+  24 de diciembre) habría quedado escrita en el código. La ley 5 pide que sea un dato con dueño y vigencia. La app sólo la lee.
+- **Las claves con C salían como «claves viejas, ya no se usan para vender»** en Fichas que no coinciden, aunque 353
+  vendieron en 90 días. Son justo las de la meta del 100 %. Corregido: ahora aparecen en su lista. Cuántas se mueven en
+  prod: **NO MEDIDO**.
+
+**Probado:** la migración de ida, de vuelta y repetida; su candado (37 ✓, con 10 alteraciones a propósito que salen en
+rojo); servidor contra Postgres real con el rol de la app; y la pantalla con los servicios reales y datos sembrados por
+motivo, que dan los mismos 353/275/78 y 1,869/1,614/181 del 15 de diciembre.
+
+**NO MEDIDO:** los tiempos en prod. Con volumen parecido en una base de prueba, el avance y la bandeja tardan cerca de un
+segundo cada uno. Y falta que Perla lo use: eso es R0 y cierra las tres.
+
+---
+
 ## 4. Decisiones
 
 **Cómo se decide** (Francisco, 2026-12-08): el dev en turno responde primero, con la recomendación
 delante, y Edgar después **valida, negocia o impone**. Cada decisión lleva los dos tiempos. Las
-respuestas se dieron en la [tarjeta de decisiones](https://claude.ai/artifact/1P8hcyDfCDpM6ZUWJFG58d).
+respuestas se dieron en la [tarjeta de decisiones](https://claude.ai/artifact/1P8hcyDfCDpM6ZUWJFG58d); las de D-g a D-i, en la [del paso 4](https://claude.ai/artifact/LzWLA7Yix4ZssLfVt7fqe4).
 
 | # | Decisión | Recomendación y por qué | Propuesta del dev | Edgar |
 |---|---|---|---|---|
@@ -285,8 +404,8 @@ respuestas se dieron en la [tarjeta de decisiones](https://claude.ai/artifact/1P
 - ⚠️ En la tarjeta la meta dice **98 %**, y la nota la parte en 100 % y 96 %. Partida da **96.6 %**
   de los dos grupos juntos, no 98 %. Se toma la partida (es la que dice a quién), y así la vio
   Edgar en la tarjeta al validarla.
-- 78 + ~179 ≈ 257 clientes a resolver en 16 días, casi todos en las bandejas del paso 4, que todavía
-  no existen. Con la fecha del 24-dic, el paso 4 pasa adelante del 3.
+- 78 + ~179 ≈ 257 clientes a resolver en 16 días. ~~En bandejas que todavía no existen~~ ⚠️ corregido en §3.3:
+  existen casi todas. Con la fecha del 24-dic, el paso 4 pasa adelante del 3.
 - ⚠️ **Al 2026-12-14 quedan 10 días y la fecha se validó sin cambio.** Es la fecha comprometida; que no
   alcanza está dicho antes de empezar, no después.
 
@@ -309,7 +428,7 @@ respuestas se dieron en la [tarjeta de decisiones](https://claude.ai/artifact/1P
 
 - [ ] 1. La métrica remedida, antes/después publicado (HOY: 84 %, 1,846 de 2,192; partida el 2026-12-08: C 77.8 %, numéricas 86.2 %)
 - [ ] 2. Cada capa verificada o declarada NO MEDIDA — paso 1: C0 verificado en una base desechable y
-      su SELECT medido en prod; falta aplicar la migración en prod
+      su SELECT medido en prod; las dos migraciones aplicadas en prod (comprobado el 2026-12-15)
 - [ ] 3. Todo endpoint que escribe, ejercido contra base real (pasos 3 y 4)
 - [x] 4. Toda compuerta nueva rota a propósito una vez — el candado del paso 1, rojo verificado
 - [ ] 5. Primitivos en `libs/` o deuda con nombre — `[ALC.10.2]` (RFC desde `kdud`); `RFC_NORM` y
@@ -330,4 +449,8 @@ respuestas se dieron en la [tarjeta de decisiones](https://claude.ai/artifact/1P
 | 2026-12-08 | «Arreglos menores»: `[ALC.10.2f]` (el nombre en los depósitos, el mismo cada vez) y `[ALC.10.2g]` (Cliente 360 encuentra la venta del ERP: 464 fichas cambian de etapa, simulado en prod), ambos 🧪 con su candado. De paso, la regla del RFC de `[ALC.10.2b]` no se cumplía (Kepler nunca deja el RFC nulo): corregida, 49 claves ganan su RFC. **Nada aplicado en prod.** | Francisco + Claude |
 | 2026-12-14 | **Edgar validó las cinco decisiones** en la tarjeta (D-a, D-b, D-c, D-e y la nueva D-f, «los tres juntos»), sin notas y con la fecha del 24-dic igual. Sigue: enviar `[ALC.10.2b]`+`[ALC.10.2f]`+`[ALC.10.2g]` en un PR y empezar el paso 4 (bandejas) antes que el 3. | Edgar + Francisco + Claude |
 | 2026-12-14 | Preparado el PR de 2b+2f+2g sobre el `main` del día. La revisión independiente encontró que Cliente 360 le habría dado a una ficha la venta de **dos personas con la misma clave** en sucursales distintas: corregido con `one_customer`. También el cruce de compras entre filas de Clientes 360 (ya estaba en prod). Las cuatro suites en verde (21, 13, 19 y 26) y la pantalla mirada (52 de 52). PR #784 fusionado el mismo día; falta aplicar la migración en prod. Medido en prod con la regla final: 437 fichas cambian de etapa. **Corregida una cifra falsa**: las alertas de abandono no suben de 81 a 256, bajan de 42 a 32. | Francisco + Claude |
+| 2026-12-15 | Comprobado en prod: la migración `20261208144243` está aplicada y las alertas guardadas pasaron de 45 a 34. Francisco validó Clientes 360 con datos reales y se le avisó a Edgar, en una tarjeta aparte, de la cifra corregida. | Francisco + Claude |
+| 2026-12-16 | «Avanzamos» → antes de programar el paso 4 se miró lo que ya había: las bandejas existen (Edgar, 9–14 dic) y lo que falta es el efecto. Medido el tamaño en prod y escrita la ficha (§3.3) con D-g, D-h y D-i. **Nada programado.** | Francisco + Claude |
+| 2026-12-16 | Francisco aprobó las tres como se recomendaron y confirmó que Perla puede corregir en Kepler. Preparada la [tarjeta de Edgar](https://claude.ai/artifact/LzWLA7Yix4ZssLfVt7fqe4) para D-g, D-h y D-i. **Nada programado hasta su respuesta.** | Francisco + Claude |
 | 2026-12-16 | Tarjeta «Ordenar clientes: tres decisiones para el paso 4». Francisco propuso en las tres y **Edgar validó D-g, D-h y D-i** como se propusieron, y dio por enterada la corrección: las bandejas sí existen (`[ALC.6.2]`, `[ALC.7.2]`, `[ALC.7.3]`) y se completan, no se hacen nuevas. Al 2026-12-15: C 275 de 353 (77.9 %), numéricas 1,614 de 1,869 (86.4 %); 0 decisiones de repetidos y 0 correcciones en la Suite. Plan en orden, cada entrega la usa Perla antes de abrir la siguiente: **R0** Perla entra con los 39 grupos que ya se ven (D-i) → **R1** lo resuelto cuenta (D-g) → **R2** repetidos en las 9 bases (39 → 126 grupos) → **R3** corregir desde el caso, el valor lo escoge la persona → **R4** escribir en Kepler, apagado y una sucursal primero (D-h y el permiso `alc72`). Fuera: 9 claves que parecen dos personas según la sucursal, en `[ALC.7.4]`. **NO MEDIDO:** si Perla ya tiene alguna de las tres llaves por persona, y si puede corregir en el Kepler de las nueve bases. | Edgar + Francisco + Claude |
+| 2026-12-16 | Construidas **R1 y R2 juntas** (§3.4): la migración, el avance, la bandeja de las nueve bases y las pruebas. Van juntas porque separadas R1 sale mal: un grupo decidido con las dos claves que se veían en el concentrador nacería «falta decidir otra vez» si en las nueve bases tiene tres. Todo en local; **nada aplicado en prod**. | Francisco + Claude |

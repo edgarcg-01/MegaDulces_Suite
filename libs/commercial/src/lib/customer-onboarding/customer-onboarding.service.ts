@@ -38,6 +38,7 @@ import {
   type CrearSolicitudRespuesta,
   type DecidirCreditoBody,
   type DecidirDuplicadoBody,
+  type DecisionDuplicado,
   type DocumentoDeSolicitud,
   type EstadoSolicitudAlta,
   type FichaKeplerCliente,
@@ -70,7 +71,7 @@ import {
   bloquea, diferenciaDeCredito, estadoInicial, pideCredito, revisarSolicitud, type ContextoRevision, type FichaKeplerLeida,
 } from './alta-clientes.rules';
 import {
-  fuerzaDe, frena, ordenarDuplicados, porqueDe, rfcParaComparar, senalesDe, telefonoComparable,
+  fuerzaDe, frena, ordenDeRevision, ordenarDuplicados, porqueDe, rfcParaComparar, senalesDe, telefonoComparable,
   type FichaCandidata, type FichaEnCaptura,
 } from './duplicados';
 import { estadoCorto, fichaDesdeConstancia, fichaVacia, recortesDe } from './ficha-kepler';
@@ -120,7 +121,10 @@ const GENERICOS = new Set(['XAXX010101000', 'XEXX010101000']);
 // `[ALC.7.3]` La clave del catálogo vivo es de cinco dígitos y su primero dice la zona (1 La
 // Piedad, 2 Morelia, 3 Zamora). Lo demás —dos y tres dígitos, y las de ceros— es herencia que ya
 // no se usa para vender: se cuenta aparte, no se esconde.
-const CLAVE_VIVA = /^[123][0-9]{4}$/;
+//
+// `[ALC.10.4.1]` Las de crédito (C1xxx, CR1xxx) son forma vieja QUE SIGUE EN USO: 353 vendieron en los
+// últimos 90 días (prod, 2026-12-15). Contarlas como herencia escondía justo las de la meta del 100 %.
+const CLAVE_VIVA = /^(?:[123][0-9]{4}|CR?[123][0-9]{3})$/i;
 // Nombre y RFC: si difieren, no se sabe QUIÉN es el cliente. Las demás casillas son contacto.
 const CASILLAS_IDENTIDAD = new Set(['c3', 'c10']);
 const TOPE_DIVERGENCIA = 500;
@@ -1540,71 +1544,69 @@ export class CustomerOnboardingService {
   /**
    * `[ALC.6.2]` **La bandeja de duplicados: se derivan del ODS, no se copian.**
    *
-   * Grupos de claves que comparten un RFC propio válido en el maestro (`kepler_ods.kdud` en el
-   * concentrador). Medido el 2026-12-01 sobre 2,614 clientes: **39 grupos, 81 claves**; en **22**
-   * las claves comparten también el nombre.
+   * Grupos de claves que comparten un RFC propio. `[ALC.10.4.2]` Salen de las **nueve** bases, por
+   * `commercial.v_customer_identity_resolution`: antes sólo se leía la del concentrador y, de los 126
+   * grupos con alguna clave que vende, se veían **39** (medido en prod el 2026-12-15). ⛔ Es la misma
+   * vista que mide el avance a propósito: con dos reglas de agrupar, un grupo decidido con dos claves
+   * que en las nueve bases tiene tres volvía a pendiente al instante.
    *
-   * ⛔⛔ **Esto NO fusiona ni da de baja a nadie**, y no es un descuido: en **9 grupos las dos
-   * claves siguen vendiendo** y **10 claves tienen saldo abierto**. Decisión de Edgar
-   * (2026-12-01): esos se reportan y no se tocan. Además la Suite no tiene camino para modificar
-   * `kdud` —el sink sólo inserta, y está apagado—, así que la baja la ejecuta una persona en
-   * Kepler y aquí queda el acuerdo.
+   * ⛔⛔ **Esto NO fusiona ni da de baja a nadie**, y no es un descuido: hay grupos donde las dos
+   * claves siguen vendiendo y claves con saldo abierto. Decisión de Edgar (2026-12-01): esos se
+   * reportan y no se tocan. La baja la ejecuta una persona en Kepler y aquí queda el acuerdo.
    *
-   * ⚠️ El movimiento de ventas NO viene aquí: cuesta ~1.1 s por grupo contra
-   * `v_kepler_sales_lines` (medido) y la lista abre en ~90 ms sin él. Se pide por grupo, y
-   * mientras no se pida, `ultima_venta` va en `null` — **no en cero**.
+   * ⚠️ El último movimiento NO viene aquí: cuesta ~1.1 s por grupo contra `v_kepler_sales_lines`
+   * (medido). Se pide por grupo, y mientras no se pida, `ultima_venta` va en `null` — **no en cero**.
+   * Lo que sí viene es si la clave vendió en los últimos 90 días, que es lo que ordena la lista.
    */
   async duplicadosDeKepler(actor: ActorAlta): Promise<BandejaDuplicados> {
     return this.tk.run(async (trx) => {
-      const { rows: [t] } = await trx.raw(`SELECT to_regclass('commercial.customer_duplicate_reviews') IS NOT NULL AS hay`);
-      const migrada = t?.hay === true;
-
       const { rows } = await trx.raw(
         `/* alc:duplicados-existentes */
-         WITH maestro AS (
-           SELECT btrim(d.c2) AS clave, btrim(d.c3) AS nombre,
-                  upper(regexp_replace(coalesce(d.c10, ''), '[^A-Za-z0-9]', '', 'g')) AS rfc,
-                  upper(regexp_replace(btrim(d.c3), '[^A-Za-z0-9]', '', 'g')) AS nombre_norm,
-                  nullif(btrim(coalesce(d.c27, '')), '') AS codigo_postal
-             FROM kepler_ods.kdud d
-            WHERE d.sucursal = '00'
-         ), propios AS (
-           -- ⛔ Sólo RFC que IDENTIFICAN: el genérico (y el genérico mal escrito) no es de nadie.
-           SELECT * FROM maestro
-            WHERE rfc <> '' AND length(rfc) IN (12, 13) AND rfc NOT LIKE 'XAXX%' AND rfc NOT LIKE 'XEXX%'
-         ), grupos AS (
-           SELECT rfc, count(DISTINCT nombre_norm) = 1 AS mismo_nombre
-             FROM propios GROUP BY rfc HAVING count(DISTINCT clave) > 1
-         ), bases AS (
-           SELECT btrim(c2) AS clave, count(DISTINCT sucursal)::int AS n
-             FROM kepler_ods.kdud WHERE btrim(c2) IN (SELECT clave FROM propios p JOIN grupos g ON g.rfc = p.rfc)
+         WITH c AS MATERIALIZED (
+           SELECT v.kepler_code AS clave, v.name AS nombre, v.rfc, v.branch_count AS bases, v.is_active AS activa,
+                  v.group_active_codes AS activas, v.decision,
+                  upper(regexp_replace(coalesce(v.name, ''), '[^A-Za-z0-9]', '', 'g')) AS nombre_norm
+             FROM commercial.v_customer_identity_resolution v
+            WHERE v.group_codes IS NOT NULL
+         ), g AS (
+           SELECT rfc, count(DISTINCT nombre_norm) = 1 AS mismo_nombre FROM c GROUP BY rfc
+         ), cp AS (
+           -- El código postal que más bases dicen; el empate se rompe por orden para que no baile.
+           SELECT DISTINCT ON (clave) clave, cp
+             FROM (SELECT btrim(d.c2) AS clave, btrim(d.c27) AS cp, count(*) AS n
+                     FROM kepler_ods.kdud d
+                    WHERE btrim(coalesce(d.c27, '')) <> '' AND btrim(d.c2) IN (SELECT clave FROM c)
+                    GROUP BY 1, 2) x
+            ORDER BY clave, n DESC, cp
+         ), s AS (
+           SELECT r.cliente_code AS clave, round(sum(r.saldo_documento)::numeric, 2) AS saldo
+             FROM analytics.customer_receivables_current r
+            WHERE coalesce(r.saldo_documento, 0) <> 0 AND r.cliente_code IN (SELECT clave FROM c)
             GROUP BY 1
          )
-         SELECT p.rfc, g.mismo_nombre, p.clave, p.nombre, p.codigo_postal,
-                coalesce(b.n, 0) AS bases,
-                (SELECT round(sum(r.saldo_documento)::numeric, 2) FROM analytics.customer_receivables_current r
-                  WHERE r.cliente_code = p.clave AND coalesce(r.saldo_documento, 0) <> 0) AS saldo
-           FROM propios p
-           JOIN grupos g ON g.rfc = p.rfc
-           LEFT JOIN bases b ON b.clave = p.clave
-          ORDER BY g.mismo_nombre DESC, p.rfc, p.clave`,
+         SELECT c.rfc, g.mismo_nombre, c.clave, c.nombre, cp.cp AS codigo_postal, c.bases, s.saldo,
+                c.activa, c.activas, c.decision
+           FROM c
+           JOIN g ON g.rfc = c.rfc
+           LEFT JOIN cp ON cp.clave = c.clave
+           LEFT JOIN s  ON s.clave = c.clave
+          ORDER BY c.rfc, c.clave`,
       );
 
-      const decisiones = new Map<string, Record<string, unknown>>();
-      if (migrada) {
-        const { rows: ds } = await trx.raw(
-          `/* alc:duplicados-decisiones */
-           SELECT r.rfc_norm, r.estado, r.clave_conservar, r.claves_retirar, r.nota, r.decidido_el,
-                  u.nombre AS decidido_por_nombre
-             FROM commercial.customer_duplicate_reviews r
-             LEFT JOIN public.users u ON u.id = r.decidido_por
-            WHERE r.tenant_id = public.current_tenant_id()`,
-        );
-        for (const d of ds) decisiones.set(String(d.rfc_norm), d);
-      }
+      const { rows: ds } = await trx.raw(
+        `/* alc:duplicados-decisiones */
+         SELECT r.rfc_norm, r.estado, r.clave_conservar, r.claves_retirar, r.nota, r.decidido_el,
+                u.nombre AS decidido_por_nombre
+           FROM commercial.customer_duplicate_reviews r
+           LEFT JOIN public.users u ON u.id = r.decidido_por
+          WHERE r.tenant_id = public.current_tenant_id()`,
+      );
+      const decisiones = new Map<string, Record<string, unknown>>(
+        (ds as Array<Record<string, unknown>>).map((d) => [String(d['rfc_norm']), d]),
+      );
 
       const { rows: [tot] } = await trx.raw(
-        `/* alc:clientes-total */ SELECT count(*)::int AS n FROM kepler_ods.kdud WHERE sucursal = '00'`);
+        `/* alc:clientes-total */ SELECT count(DISTINCT btrim(c2))::int AS n FROM kepler_ods.kdud WHERE btrim(coalesce(c2, '')) <> ''`);
 
       const porRfc = new Map<string, GrupoDuplicado>();
       for (const r of rows as Array<Record<string, unknown>>) {
@@ -1613,6 +1615,7 @@ export class CustomerOnboardingService {
           claves: [], mismo_nombre: r['mismo_nombre'] === true, pareja_clave_vieja: false,
           estado: 'pendiente' as const, clave_conservar: null, claves_retirar: [], nota: null,
           decidido_por_nombre: null, decidido_el: null,
+          activas: Number(r['activas'] ?? 0), reabierto: r['decision'] === 'reopened',
         };
         g.claves.push({
           clave: String(r['clave']),
@@ -1621,6 +1624,7 @@ export class CustomerOnboardingService {
           saldo: r['saldo'] == null ? null : Number(r['saldo']),
           ultima_venta: null, documentos: null, // se miden aparte: ver `movimientoDeGrupo`
           bases: Number(r['bases'] ?? 0),
+          activa: r['activa'] === true,
         });
         porRfc.set(rfc, g);
       }
@@ -1629,7 +1633,8 @@ export class CustomerOnboardingService {
       for (const [rfc, g] of porRfc) {
         g.pareja_clave_vieja = g.claves.some((c) => /^[A-Za-z]/.test(c.clave)) && g.claves.some((c) => /^\d/.test(c.clave));
         const d = decisiones.get(rfc);
-        if (d) {
+        // Una decisión reabierta no se pinta como vigente: hablaba de otro grupo de claves.
+        if (d && !g.reabierto) {
           g.estado = d['estado'] as GrupoDuplicado['estado'];
           g.clave_conservar = (d['clave_conservar'] as string) ?? null;
           g.claves_retirar = (d['claves_retirar'] as string[]) ?? [];
@@ -1639,14 +1644,12 @@ export class CustomerOnboardingService {
         }
         grupos.push(g);
       }
-      // Lo que falta decidir primero, y dentro de eso lo más probable.
-      const peso = (g: GrupoDuplicado) => (g.estado === 'pendiente' ? 0 : 1) * 10 + (g.mismo_nombre ? 0 : 1);
-      grupos.sort((a, b) => peso(a) - peso(b) || a.claves[0].clave.localeCompare(b.claves[0].clave));
+      grupos.sort(ordenDeRevision);
 
       return {
         grupos,
         clientes_en_kepler: Number(tot?.n ?? 0),
-        migrada,
+        migrada: true, // la vista de la que sale la lista depende de la tabla de decisiones
         puede_decidir: actor.puedeAlta === true,
       };
     });
@@ -1685,7 +1688,7 @@ export class CustomerOnboardingService {
   }
 
   /** `[ALC.6.2]` La decisión sobre un grupo. El RFC se deriva de las claves: no viaja por la red. */
-  async decidirDuplicado(body: DecidirDuplicadoBody, actor: ActorAlta): Promise<BandejaDuplicados> {
+  async decidirDuplicado(body: DecidirDuplicadoBody, actor: ActorAlta): Promise<DecisionDuplicado> {
     const me = this.tenantCtx.get()?.userId;
     if (!me) throw new UnauthorizedException('Sin usuario en la sesión.');
     if (actor.puedeAlta !== true) throw new ForbiddenException('Decidir sobre un duplicado pide la llave de alta de clientes.');
@@ -1708,9 +1711,14 @@ export class CustomerOnboardingService {
       // El RFC que agrupa, derivado del ODS: así el dato fiscal no viaja ni queda en un log.
       const { rows: rfcs } = await trx.raw(
         `/* alc:duplicados-rfc-del-grupo */
-         SELECT DISTINCT upper(regexp_replace(coalesce(c10, ''), '[^A-Za-z0-9]', '', 'g')) AS rfc
-           FROM kepler_ods.kdud WHERE sucursal = '00' AND btrim(c2) = ANY(?)`,
-        [claves],
+         WITH k AS MATERIALIZED (
+           SELECT kepler_code AS clave, rfc FROM analytics.v_customer_identity WHERE origin = 'kepler' AND rfc IS NOT NULL
+         )
+         SELECT DISTINCT k.rfc,
+                ARRAY(SELECT o.clave FROM k o WHERE o.rfc = k.rfc AND o.clave <> ALL(?) ORDER BY 1) AS faltan,
+                ARRAY(SELECT x FROM unnest(?::text[]) x EXCEPT SELECT o.clave FROM k o WHERE o.rfc = k.rfc) AS sobran
+           FROM k WHERE k.clave = ANY(?)`,
+        [claves, claves, claves],
       );
       const propios = (rfcs as Array<{ rfc: string }>)
         .map((r) => r.rfc)
@@ -1722,8 +1730,16 @@ export class CustomerOnboardingService {
             : 'Esas claves no son un solo grupo: tienen RFC distintos.',
         );
       }
+      // El grupo entero o nada: una decisión sobre parte de las claves nacería reabierta, porque las
+      // demás seguirían sin decidir. Pasa si entró otra clave mientras la persona veía la lista.
+      const grupo = (rfcs as Array<{ faltan?: string[]; sobran?: string[] }>)[0];
+      if (grupo.sobran?.length) throw new BadRequestException(`Esas claves no son un solo grupo: ${grupo.sobran.join(', ')} no comparte el RFC.`);
+      if (grupo.faltan?.length) {
+        throw new ConflictException(`A este grupo le falta la clave ${grupo.faltan.join(', ')}. Vuelve a abrir la lista y decide con todas.`);
+      }
+      const retirar = claves.filter((c) => c !== conservar);
 
-      await trx.raw(
+      const { rows: [hecha] } = await trx.raw(
         `/* alc:duplicados-decidir */
          INSERT INTO commercial.customer_duplicate_reviews
                 (tenant_id, rfc_norm, estado, clave_conservar, claves_retirar, nota, decidido_por, decidido_el, created_by, updated_by)
@@ -1732,12 +1748,21 @@ export class CustomerOnboardingService {
          DO UPDATE SET estado = EXCLUDED.estado, clave_conservar = EXCLUDED.clave_conservar,
                        claves_retirar = EXCLUDED.claves_retirar, nota = EXCLUDED.nota,
                        decidido_por = EXCLUDED.decidido_por, decidido_el = now(),
-                       updated_at = now(), updated_by = EXCLUDED.updated_by`,
-        [propios[0], body.estado, conservar, claves.filter((c) => c !== conservar), txt(body.nota), me, me, me],
+                       updated_at = now(), updated_by = EXCLUDED.updated_by
+         RETURNING decidido_el, (SELECT u.nombre FROM public.users u WHERE u.id = customer_duplicate_reviews.decidido_por) AS decidido_por_nombre`,
+        [propios[0], body.estado, conservar, retirar, txt(body.nota), me, me, me],
       );
       // ⛔ Sin el RFC en el log: es un dato fiscal.
       this.logger.log(`[ALC.6.2] grupo de ${claves.length} claves → ${body.estado}${conservar ? `, se conserva ${conservar}` : ''} por ${me}`);
-      return this.duplicadosDeKepler(actor);
+      // Sólo el grupo decidido: releer la bandeja entera cuesta segundos y la persona decide más de cien.
+      return {
+        estado: body.estado,
+        clave_conservar: conservar,
+        claves_retirar: retirar,
+        nota: txt(body.nota),
+        decidido_por_nombre: hecha?.decidido_por_nombre ?? null,
+        decidido_el: hecha?.decidido_el ? new Date(hecha.decidido_el).toISOString() : null,
+      };
     });
   }
 

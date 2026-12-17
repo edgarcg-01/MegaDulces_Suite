@@ -1,5 +1,5 @@
 import { validarRfc } from '@megadulces/platform-core';
-import type { PosibleDuplicado, SenalDuplicado } from '@megadulces/contracts';
+import type { GrupoDuplicado, PosibleDuplicado, SenalDuplicado } from '@megadulces/contracts';
 import { normalizarNombre, parecido, UMBRAL_PARECIDO } from '../new-customers-kepler/new-customers-kepler.engine';
 
 /**
@@ -157,3 +157,17 @@ export function ordenarDuplicados(ds: readonly PosibleDuplicado[]): PosibleDupli
  */
 export const frena = (ds: readonly PosibleDuplicado[]): boolean =>
   ds.some((d) => d.fuerza === 'alta' || d.senales.includes('rfc'));
+
+/** Qué tan pronto conviene decidir un grupo. Una sola clave viva se decide en segundos: la otra ya no vende. */
+const turno = (g: GrupoDuplicado): number => (g.activas === 1 ? 0 : g.activas > 1 ? 1 : 2);
+
+/**
+ * `[ALC.10.4.2]` En qué orden se revisan los grupos: lo pendiente primero; de eso, lo que mueve el avance
+ * (con alguna clave que vende) antes que lo que no, y lo fácil antes que lo difícil.
+ */
+export function ordenDeRevision(a: GrupoDuplicado, b: GrupoDuplicado): number {
+  return Number(a.estado !== 'pendiente') - Number(b.estado !== 'pendiente')
+    || turno(a) - turno(b)
+    || Number(b.mismo_nombre) - Number(a.mismo_nombre)
+    || (a.claves[0]?.clave ?? '').localeCompare(b.claves[0]?.clave ?? '');
+}

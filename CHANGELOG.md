@@ -9,6 +9,14 @@
 ---
 
 ## [Unreleased]
+### Added — Comercial › Avance de clientes, y los clientes repetidos de las nueve sucursales (ALC.10.4 R1 y R2 · 2026-12-16 · en código, sin soltar)
+- «Avance de clientes» dice cuántos faltan para la meta del 24 de diciembre y por qué. Cada cifra abre sus claves, y de cada clave se va a decidir o a ver su ficha.
+- Lo que decide una persona ya cuenta. «Son clientes distintos» resuelve todo el grupo; «es el mismo» resuelve la clave que se queda, y la otra cuando deje de vender. Si entra otra clave con el mismo RFC, se pide decidir otra vez.
+- «Repetidos en Kepler» ve las nueve sucursales, no sólo el CEDIS. Primero van los grupos donde una sola clave sigue vendiendo. Se puede buscar, y una decisión se puede cambiar.
+- Fixed: en «Fichas que no coinciden», las claves que empiezan con C ya no salen como «claves viejas». Siguen vendiendo.
+- Nada de esto escribe en Kepler.
+- Internal: migración `20261216192359` antes que el código. Sin permisos nuevos: el avance pide `COMMERCIAL_ALTA_CLIENTES_KEPLER`.
+
 ### Added — Almacén › Andén: recibir un traspaso contando caja por caja (PQ.190 R2 y R3 · 2026-12-16 · en código, sin soltar)
 - Se eligen los embarques que trae el camión y se cuentan juntos con el lector. Cada lectura dice qué fue y cuánto suma, sin decir cuánto venía; se puede deshacer y decir «varias iguales».
 - Sin señal se sigue contando: lo leído se guarda en el equipo y sube solo. Lo que no suma queda en «Por resolver».

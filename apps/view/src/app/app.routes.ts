@@ -314,6 +314,12 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/comercial/pages/comercial-fichas-que-no-coinciden.component').then(m => m.ComercialFichasQueNoCoincidenComponent),
         canActivate: [permissionGuard(Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER)]
       },
+      {
+        // `[ALC.10.4.1]` Cuánto falta para la meta del catálogo de clientes. Sólo lee; misma llave que la de arriba.
+        path: 'avance-clientes',
+        loadComponent: () => import('./modules/comercial/pages/comercial-avance-clientes.component').then(m => m.ComercialAvanceClientesComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_ALTA_CLIENTES_KEPLER)]
+      },
       // `[MKT.0]` Promos del ERP se mudó al proyecto MKT. Enlaces y marcadores viejos redirigen.
       { path: 'erp-promos', redirectTo: '/mkt/erp-promos', pathMatch: 'full' },
       {
