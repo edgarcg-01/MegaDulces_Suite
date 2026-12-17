@@ -75,6 +75,10 @@ class SmtpMailerAdapter implements MailerPort {
         // [PQ.3.12] La invitación de calendario: nodemailer la manda como `text/calendar; method=…` (la que el cliente
         // de correo muestra con «Sí / No / Quizás») y además como adjunto `.ics`.
         icalEvent: msg.calendario ? { method: msg.calendario.metodo, filename: 'invitacion.ics', content: msg.calendario.ics } : undefined,
+        // [CAU.5] El estado de cuenta en PDF del recordatorio por atraso.
+        attachments: msg.adjuntos?.length
+          ? msg.adjuntos.map((a) => ({ filename: a.nombre, content: Buffer.from(a.contenido), contentType: a.tipo }))
+          : undefined,
       });
       this.logger.log(`enviado "${msg.subject}" → ${to.length} destinatario(s)`);
       return { ok: true };

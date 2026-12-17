@@ -45,6 +45,11 @@ export interface MailMessage {
    * «Sí / No / Quizás». Aditivo: quien no la manda no cambia.
    */
   calendario?: { metodo: 'REQUEST' | 'CANCEL'; ics: string };
+  /**
+   * `[CAU.5]` Archivos adjuntos (el estado de cuenta en PDF del recordatorio por atraso). `Uint8Array` y no `Buffer`:
+   * contracts lo leen también las apps del navegador. Aditivo: quien no los manda no cambia.
+   */
+  adjuntos?: Array<{ nombre: string; contenido: Uint8Array; tipo: string }>;
 }
 
 export interface MailerPort {

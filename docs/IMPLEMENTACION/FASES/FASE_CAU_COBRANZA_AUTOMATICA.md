@@ -176,11 +176,46 @@ Las 555 cuentas con factura viva de la 01, 06 y 08:
 
 ### R5 — El recordatorio por atraso
 
+**Ficha (2026-12-17, «sí, arranca el recordatorio por correo», Edgar).**
+- *Acto:* mandar por correo, al cliente con saldo vencido, su estado de cuenta en PDF con su referencia de pago.
+- *Quién:* nadie lo opera. Lo dispara la cartera. Crédito fija la política y lee qué salió.
+- *Cuándo:* una vez al día por cuenta como máximo, con el primer aviso de cartera (`cartera_sucia`) después de la
+  hora de la política, y sólo si ya corrió el recálculo completo del día. El recálculo completo corre entre las 00:30
+  y las 07:00; mandar a esa hora no sirve, de ahí la hora.
+- *Tamaño:* mediano. Un papel, sin dinero ni Kepler, pero **sale hacia afuera**: nace apagado por sucursal, y se
+  ensaya con todos los envíos desviados a un buzón interno.
+- *Datos:*
+  - cuentas vencidas de `analytics.customer_receivables_current`;
+  - el correo de la ficha de Kepler (`kdud.c11`);
+  - el PDF de `[CXC.47]` con su referencia.
+  - **Medido el 2026-12-17:** 81 cuentas vencidas con correo válido sin contar la `00` (65 de Padre Hidalgo, 9 de
+    Canindo, 2 de Morelia Abastos), 72 correos distintos, 27 de Hotmail. A Hotmail hoy cae en spam: falta DKIM y
+    DMARC del dominio.
+- *Heredado:* `MAILER_PORT` (SMTP de Google), `EstadoCuentaClienteDocument`, `MiradaAlAviso` y `PgListenService`, y
+  `latirCron`.
+- *Decisiones:* D5. La política vive en el secreto, como el tope de CAU.1.8, y sin ella no sale nada:
+  - interruptor por sucursal;
+  - días de atraso mínimos;
+  - días entre recordatorios;
+  - tope diario;
+  - hora desde;
+  - buzón de ensayo.
+- *Rebanadas:*
+  - C0: la bandeja de salida `finance.customer_payment_reminders`, un renglón por cuenta y día.
+  - C1: la regla pura.
+  - C2: el oyente, el armado y el envío con el PDF adjunto.
+  - C3: en el detalle de Cartera, qué se le mandó y cuándo.
+  - C4: el ensayo al buzón interno y el encendido por sucursal (Edgar).
+- *Pruebas:*
+  - la regla con sus negativas: sin correo, sin atraso, enviado hace poco, tope, sucursal apagada y la `00`;
+  - un día sin aviso no manda dos al siguiente;
+  - repetir la pasada no duplica.
+
 | # | Capa | Item | Estado | Verificado contra |
 |---|---|---|---|---|
-| CAU.5.1 | C1 | La política (a cuántos días, cada cuánto, tope de envíos) como dato con dueño | ⬜ | ⚠️ la fija Crédito y Cobranza |
-| CAU.5.2 | C2 | Se dispara en **la primera corrida del día** de `drain_customer_receivables`, que ya recalcula todo (D5): ningún reloj nuevo | ⬜ | prueba negativa: un día sin corrida no envía dos veces al siguiente |
-| CAU.5.3 | C2 | El correo con el mensaje y el PDF que ya existen (`[CXC.47]`) | ⬜ | lo mismo que hoy se envía a mano |
+| CAU.5.1 | C1 | La política (a cuántos días, cada cuánto, tope de envíos) como dato con dueño | 🔨 2026-12-17: `leerPolitica` en [`recordatorio-por-atraso.regla.ts`](../../../libs/finance/src/lib/customer-ledger/recordatorio-por-atraso.regla.ts), del secreto: `CAU_RECORDATORIO_<NN>=encendido`, `_DIAS_VENCIDO`, `_CADA_DIAS`, `_TOPE_DIA`, `_HORA_DESDE`, `_ENSAYO_A`, `_RESPONDER_A`; sin la política completa no sale nada. Sólo cuentas de cliente final, nunca restos de centavos, nunca la `00`, y lo vencido no pasa del saldo neto (los pagos no asignados lo bajan). 15 pruebas, mutante en rojo | ⚠️ los números los fija Crédito y Cobranza (falta) |
+| CAU.5.2 | C2 | Se dispara en **la primera corrida del día** de `drain_customer_receivables`, que ya recalcula todo (D5): ningún reloj nuevo | 🔨 2026-12-17: `RecordatorioPorAtrasoService` (worker) escucha `cartera_sucia` y corre con el primer aviso después de la hora, si el recálculo completo de hoy ya está en `analytics.receivables_refresh_runs` (el completo corre de madrugada: mandar a esa hora no sirve). La bandeja `finance.customer_payment_reminders` (migración `20261217142305`): se anota en `pendiente` en una transacción y la llave por cuenta y día impide el doble; cada envío se reclama antes. Las tres consultas de lectura, ejercidas en prod como `app_runtime` en sólo lectura | 6 pruebas del servicio (apagado no toca la base, sin recálculo espera, la segunda pasada no manda otra vez, ensayo al buzón, fallido no se reintenta; mutante en rojo) y `test-newdb-cau5-recordatorios-por-atraso.js` en el CI |
+| CAU.5.3 | C2 | El correo con el mensaje y el PDF que ya existen (`[CXC.47]`) | 🔨 2026-12-17: el PDF de Cartera adjunto (`MAILER_PORT` gana `adjuntos`, aditivo) y el texto de `mensajeRecordatorio`: cuánto, desde cuándo y la referencia `MD`. Sale como «Crédito y Cobranza · Mega Dulces». **No enviado todavía:** falta el ensayo al buzón interno | lo mismo que hoy se envía a mano |
 
 ### R6 — El pase automático más allá de telemarketing
 

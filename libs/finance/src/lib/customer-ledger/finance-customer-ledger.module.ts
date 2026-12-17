@@ -20,6 +20,7 @@ import { KeplerAjusteAbonoSinkAdapter } from './kepler-ajuste-abono-sink.adapter
 import { AutorizacionPorEventoService } from './autorizacion-por-evento.service';
 import { AvisoAutorizacionAutomaticaService } from './aviso-autorizacion-automatica.service';
 import { LimitesSinCapturarService } from './limites-sin-capturar.service';
+import { RecordatorioPorAtrasoService } from './recordatorio-por-atraso.service';
 
 /**
  * Fase CXC (ADR-048) — Cartera de clientes / Partidas vivas (CxC). Lee el espejo
@@ -57,7 +58,10 @@ import { LimitesSinCapturarService } from './limites-sin-capturar.service';
     AvisoAutorizacionAutomaticaService,
     // [GP.A.3.e] Los clientes de credito sin limite en Kepler: la razon #1 por la que el motor dice que no.
     //   Senala, no captura: la Suite NO escribe kdud (D1-b).
-    LimitesSinCapturarService],
+    LimitesSinCapturarService,
+    // [CAU.5] El recordatorio por atraso: el estado de cuenta por correo al cliente vencido. Escucha cartera_sucia en el
+    //   worker; nace apagado (sin la política CAU_RECORDATORIO_* en el secreto no sale nada).
+    RecordatorioPorAtrasoService],
   exports: [CustomerLedgerService, CustomerReceivablesScannerService],
 })
 export class FinanceCustomerLedgerModule {}
