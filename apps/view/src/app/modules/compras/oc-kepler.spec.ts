@@ -1,4 +1,4 @@
-import { cajasDeRenglon, nombreArchivoOc, referenciaUtil, textoCajasRenglon, textoTasas, textoTotalCajasOc, totalesOc } from './oc-kepler';
+import { cajasDeRenglon, nombreArchivoOc, referenciaUtil, textoCajasRenglon, textoPorCajaOc, textoTasas, textoTotalCajasOc, totalesOc } from './oc-kepler';
 
 describe('[RA-PRO.61] cajasDeRenglon — sólo cuando el costo confirma la unidad', () => {
   it('el caso real: 900 PAQ, 20 por caja, costo 56 y caja 1,120 → 45 cajas', () => {
@@ -63,6 +63,31 @@ describe('[RA-PRO.61] textoCajasRenglon — el resto va en la unidad del rengló
   });
   it('sin verificar → null', () => {
     expect(textoCajasRenglon({ cantidad: 12, unidades_por_caja: 12, costo_unitario: 0.0008, costo_caja: 0.01, unidad: 'PAQ' })).toBeNull();
+  });
+});
+
+describe('[PQ.196.2] textoPorCajaOc — qué trae UNA caja, con el mismo criterio que la columna Cantidad', () => {
+  it('el caso real: 900 PAQ a 20 por caja, confirmado por el costo → «20 paq»', () => {
+    expect(textoPorCajaOc({ cantidad: 900, unidades_por_caja: 20, costo_unitario: 56, costo_caja: 1120, unidad: 'PAQ' })).toBe('20 paq');
+  });
+
+  it('⭐ NEGATIVA: no afirma NADA que la columna «Cantidad» no afirme', () => {
+    // El costo no confirma el factor: la nota de «renglones sin verificar» ya explica estos mismos renglones.
+    const sinConfirmar = { cantidad: 12, unidades_por_caja: 12, costo_unitario: 0.0008, costo_caja: 0.01, unidad: 'PZA' };
+    expect(cajasDeRenglon(sinConfirmar)).toBeNull();
+    expect(textoPorCajaOc(sinConfirmar)).toBe('sin dato');
+    // Factor 1 no es una caja de una pieza ([PQ.82]): medido en prod el 2026-12-17, 59,488 de 111,154
+    // renglones de OC traen factor 1. Pintarlo como «1 pza» manda a contar mal a más de la mitad.
+    expect(textoPorCajaOc({ cantidad: 10, unidades_por_caja: 1, costo_unitario: 5, costo_caja: 5, unidad: 'PZA' })).toBe('sin dato');
+    // Un renglón ya capturado EN CAJAS no dice qué trae la caja ([PQ.168]).
+    expect(textoPorCajaOc({ cantidad: 15, unidades_por_caja: 1, costo_unitario: 100, costo_caja: 100, unidad: 'CJA' })).toBe('sin dato');
+    // Sin factor, tampoco.
+    expect(textoPorCajaOc({ cantidad: 10, unidades_por_caja: null, costo_unitario: 5, costo_caja: 50, unidad: 'PZA' })).toBe('sin dato');
+  });
+
+  it('la caja se dice en la unidad del renglón, no en una inventada', () => {
+    expect(textoPorCajaOc({ cantidad: 24, unidades_por_caja: 12, costo_unitario: 8.3333, costo_caja: 100, unidad: 'KG' })).toBe('12 kg');
+    expect(textoPorCajaOc({ cantidad: 24, unidades_por_caja: 12, costo_unitario: 8.3333, costo_caja: 100, unidad: null })).toBe('12');
   });
 });
 

@@ -45,6 +45,25 @@ export function cajasDeRenglon(r: Pick<RenglonOc, 'cantidad' | 'unidades_por_caj
 }
 
 /**
+ * `[PQ.196.2]` Lo que trae UNA caja de ese renglón: «50 pz». La columna «Cantidad» dice cuántas cajas se
+ * piden; ésta, qué hay dentro — no es la repetición que `[PQ.32]` quitó, es el dato que faltaba para que el
+ * proveedor y quien recibe cuenten lo mismo.
+ *
+ * ⛔ Afirma con EL MISMO criterio que la columna «Cantidad» y ni uno más: si `cajasDeRenglon` no creyó el
+ * factor —porque el costo no lo confirma, porque vale 1, o porque el renglón ya viene en cajas— aquí dice
+ * «sin dato». Así la nota de «renglones sin verificar» explica exactamente los mismos renglones, y no hace
+ * falta una segunda nota que diga otra cosa.
+ */
+export function textoPorCajaOc(r: Pick<RenglonOc, 'cantidad' | 'unidades_por_caja' | 'costo_unitario' | 'costo_caja' | 'unidad'>): string {
+  // Un renglón capturado EN CAJAS no dice qué trae la caja: su «factor 1» es la caja misma ([PQ.168]).
+  if (String(r.unidad ?? '').trim().toUpperCase() === 'CJA') return 'sin dato';
+  if (cajasDeRenglon(r) === null) return 'sin dato';
+  const u = (r.unidad || '').trim().toLowerCase();
+  const upc = (Math.round(Number(r.unidades_por_caja) * 1000) / 1000).toLocaleString('es-MX');
+  return u ? `${upc} ${u}` : upc;
+}
+
+/**
  * Etiquetas del estatus de la OC en Kepler (kdm1.c43). Las lee el PDF y la pantalla de OC abiertas: un solo mapa.
  * `[PQ.112.10]` R es la OC con algo recibido y algo pendiente (anexo R §3f): «Parcial». Decía «Recibida», que
  * afirma que llegó todo.
