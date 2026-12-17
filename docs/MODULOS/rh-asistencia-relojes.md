@@ -1,5 +1,29 @@
 # Recursos Humanos › Asistencia — relojes y personas
 
+## RH.30.4 · El recuadro del día avisa si checó en otra plaza (2026-12-16)
+
+**El problema.** Quien entraba en una tienda y salía en otra se veía con una sola checada, y quien trabajaba el día
+completo allá, con falta. Para saberlo había que ir a «Cruces».
+
+**La solución.** El recuadro dice qué pasó, dónde y a qué hora: «Salió en … 16:09», «Entró en…», «Checó en…».
+
+**Implementada.** `libs/hr/src/lib/attendance/logic/otra-plaza.ts`, en `GET /hr/attendance/report`; se pinta en
+`rh-reporte-semanal` y `rh-persona-dias`. Sin migración.
+
+**Por qué así.** Sólo avisa: si cambiara faltas u horas movería la prenómina. No afirma «Salió» en el día de hoy. ⚠️ Si los
+códigos de las dos plazas no están ligados a la misma cuenta, no hay aviso: que no salga no prueba que no checó allá.
+
+## RH.30.3 · El saldo de horas extra se modifica con justificación (2026-12-16)
+
+**El problema.** El campo de horas era un reloj y no aceptaba 24 h o más; «Guardar» quedaba apagado sin explicar. Quien no
+tenía horas ni movimientos no se podía ajustar.
+
+**La solución.** Se escribe «30:15» o «30», la ficha dice qué falta y «Modificar» está junto al saldo.
+
+**Implementada.** `rh-horas-extra.component.ts`. Servidor, permiso (`HR_ATTENDANCE_GESTIONAR`) y tabla son los de RH.29.5.
+
+**Por qué así.** No se pisa el saldo: se guarda la diferencia como ajuste, con quién y por qué, y se puede quitar con motivo.
+
 ## RH.30.2 · El registrado con la conexión caída llega sin tener que checar (2026-12-16)
 
 **El problema.** Si alguien se registraba en un checador mientras se caía la conexión, o le ponían el nombre después de

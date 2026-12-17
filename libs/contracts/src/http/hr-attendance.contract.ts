@@ -159,6 +159,8 @@ export interface HrHorarioAsignado extends HrTurnoAsignado {
 export interface HrPersonaAsistencia {
   codigo: string;
   userId: string | null;
+  /** `[RH.30.4]` Por fecha, lo que checó ese día en OTRA plaza. Sólo en la pantalla de la semana; sin la llave = nada que avisar o sin cuenta ligada. */
+  otraPlaza?: Record<string, HrOtraPlazaDia[]>;
   nombre: string;
   nombreCompleto: string;
   departamento: string | null;
@@ -532,6 +534,21 @@ export interface HrSinIdentificarDto {
  * presencias sin relación · `ruta_promotora` = la ruta de una promotora (normal).
  */
 export type HrClaseCruce = 'traslape' | 'marca_ajena' | 'jornada_partida' | 'sueltas' | 'ruta_promotora';
+
+/**
+ * `[RH.30.4]` Lo que la persona checó ESE día en otra plaza, visto desde la plaza que se consulta: `salida` = su última
+ * checada del día fue allá · `entrada` = la primera · `ambas` · `durante` = entre su entrada y su salida de aquí ·
+ * `todo` = aquí no checó. Sólo informa: no mueve faltas, retardo ni horas.
+ */
+export interface HrOtraPlazaDia {
+  site_code: string;
+  plaza: string;
+  /** 'HH:mm' */
+  primera: string;
+  ultima: string;
+  marcas: number;
+  momento: 'entrada' | 'salida' | 'ambas' | 'durante' | 'todo';
+}
 
 export interface HrEstanciaCruce {
   site_code: string;

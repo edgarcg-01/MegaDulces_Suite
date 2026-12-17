@@ -81,6 +81,21 @@ const VACIA: Omit<CeldaReporte, 'tipo' | 'jornada' | 'titulo'> = {
   extraMin: 0, salidaEsperada: null, usadasMin: 0,
 };
 
+/** `[RH.30.4]` «Salió en Abastos 16:09»: lo que checó ese día en otra plaza, una línea por plaza. Hoy no se dice «Salió»: aún puede volver a checar. */
+export function avisosOtraPlaza(p: HrPersonaAsistencia, fecha: string, hoy: string): string[] {
+  return (p.otraPlaza?.[fecha] ?? []).map((o) => {
+    const rango = o.primera === o.ultima ? o.primera : `${o.primera}–${o.ultima}`;
+    if (fecha === hoy && (o.momento === 'salida' || o.momento === 'ambas')) return `También checó en ${o.plaza} ${rango}`;
+    switch (o.momento) {
+      case 'salida': return `Salió en ${o.plaza} ${o.ultima}`;
+      case 'entrada': return `Entró en ${o.plaza} ${o.primera}`;
+      case 'ambas': return `Entró y salió en ${o.plaza} ${rango}`;
+      case 'durante': return `También checó en ${o.plaza} ${rango}`;
+      default: return `Checó en ${o.plaza} ${rango}`;
+    }
+  });
+}
+
 /** Cómo se dice UN día de una persona en el reporte. */
 export function celdaDe(p: HrPersonaAsistencia, dias: Map<string, HrDiaAsistencia>, fecha: string, o: { hoy: string; mideRetardo: boolean }): CeldaReporte {
   const d = dias.get(fecha);
