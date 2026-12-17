@@ -1,3 +1,4 @@
+import { referenciaDePagoDeCliente } from '@megadulces/contracts';
 import type { CarteraDetalle } from './cartera.service';
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
@@ -41,6 +42,14 @@ function resumen(det: CarteraDetalle): { corte: string; lineas: string[]; masVie
 }
 
 /**
+ * `[CAU.3.7]` La referencia con la que el pago se aplica solo (`MD06C1001`): la MISMA que lee el banco, de contracts.
+ * Sólo si hay algo que pagar y el código cabe en una referencia; si no, el mensaje no pide ninguna.
+ */
+function referencia(det: CarteraDetalle): string | null {
+  return det.saldo > 0.005 ? referenciaDePagoDeCliente(det.cliente.sucursal, det.cliente.cliente_code) : null;
+}
+
+/**
  * `[CXC.40]` El mensaje de WhatsApp que acompaña al estado de cuenta en PDF.
  *
  * Formato de WhatsApp (`*negritas*`, viñetas), sin emojis: es un mensaje de Crédito y Cobranza a
@@ -58,6 +67,8 @@ export function mensajeEstadoCuenta(det: CarteraDetalle, enlaceDeposito?: string
     ...r.lineas,
   ];
   if (r.masVieja) l.push('', r.masVieja);
+  const ref = referencia(det);
+  if (ref) l.push('', `Al pagar por transferencia o depósito, escriba en la referencia o el concepto: *${ref}*. Así su pago se aplica a su cuenta sin que nos envíe nada.`);
   // `[CC.20]` Con enlace, el comprobante se sube ahí (foto o captura, sin usuario ni contraseña) y le llega directo a
   // Cobranza. `[CC.20.2]` Y el PDF también está ahí: wa.me sólo lleva texto, así que «le adjuntamos» sólo se dice
   // cuando no hay enlace (y entonces quien envía lo adjunta a mano). Sin enlace, como antes: que nos lo comparta.
@@ -102,6 +113,8 @@ export function mensajeVendedor(det: CarteraDetalle, enlaceDeposito?: string | n
     ...r.lineas,
   ];
   if (r.masVieja) l.push('', r.masVieja);
+  const ref = referencia(det);
+  if (ref) l.push('', `Su referencia de pago: *${ref}*. Pídele que la escriba en la referencia o el concepto de su transferencia o depósito.`);
   if (periodo?.pdfUrl) {
     l.push('', `PDF con las facturas pagadas y pendientes (${periodo.etiqueta.toLowerCase()}):`, periodo.pdfUrl);
   } else {

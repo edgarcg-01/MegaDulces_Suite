@@ -281,3 +281,21 @@ export interface CobrosEscritosPorSuiteDto {
   /** A partir de cuántas horas un `escrito` sin timbre es un problema (el mismo umbral de la campana). */
   desde_horas: number;
 }
+
+/**
+ * `[CAU.3.2]` La forma de un código de cliente que cabe en una referencia: hasta dos letras y de 2 a 6 dígitos
+ * (`C1001`, `25025`, `AB123`). Las que llevan espacio o guion (`AAAA 99`, `99-99`) no caben y van a mano.
+ */
+const CODIGO_REFERENCIABLE = /^[A-Z]{0,2}\d{2,6}$/;
+
+/**
+ * `[CAU.3.2]` `[CAU.3.7]` La referencia que se le pide al cliente al pagar (D2, D11, Edgar 2026-12-12): `MD` + sucursal
+ * + código, pegados (`MD06C1001`, `MD0825025`). UNA sola definición: la usan el lector del banco (`leerCodigosDeCliente`,
+ * en finance), el WhatsApp y el PDF del estado de cuenta: lo que la Suite imprime es lo que la Suite lee. `null` si la
+ * sucursal o el código no caben: ese cliente no tiene referencia y no se le pide ninguna.
+ */
+export function referenciaDePagoDeCliente(sucursal: string | null | undefined, codigo: string | null | undefined): string | null {
+  const s = String(sucursal ?? '').trim();
+  const c = String(codigo ?? '').trim().toUpperCase();
+  return /^\d{2}$/.test(s) && CODIGO_REFERENCIABLE.test(c) ? `MD${s}${c}` : null;
+}

@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
-import { MESES_ESTADO_CUENTA_POR_DEFECTO, masNuevaPrimero, pagadaEnPeriodo, proximoVencimiento, restarMeses, resumenPeriodo } from '@megadulces/contracts';
+import { MESES_ESTADO_CUENTA_POR_DEFECTO, masNuevaPrimero, referenciaDePagoDeCliente, pagadaEnPeriodo, proximoVencimiento, restarMeses, resumenPeriodo } from '@megadulces/contracts';
 import { esc, htmlAPdf, money } from '../shared/chromium-pdf';
 import { CustomerLedgerService } from './customer-ledger.service';
 import { CustomerDepositsService } from '../collection-deposits/customer-deposits.service';
@@ -148,6 +148,8 @@ export class EstadoCuentaClienteDocument {
   /** `public` para probarlo sin Chromium: es el documento entero, menos la conversión. */
   html(det: DetalleEC, emisor: EmisorEC, logo = '', qrDeposito: string | null = null, desde: string | null = null): string {
     const c = det.cliente;
+    // `[CAU.3.7]` La referencia con la que el banco aplica el pago solo; la misma regla que lo lee (contracts).
+    const refPago = det.saldo > 0.005 ? referenciaDePagoDeCliente(c.sucursal, c.cliente_code) : null;
     // `[CXC.50]` La más NUEVA primero (Edgar, 2026-11-23: «debería ver sus facturas nuevas»). Lo vencido no se
     // pierde al fondo: lo dicen arriba la tarjeta «Vencido» y la antigüedad, y cada fila su «Vencida · N días».
     // El orden, el resumen y el próximo vencimiento viven en `@megadulces/contracts`: la ficha de Cartera usa los mismos.
@@ -250,6 +252,8 @@ tr.apl td{padding:.6mm 1.5mm .6mm 5mm;border-bottom:1px dotted var(--line);font-
 .pago{display:flex;gap:5mm;align-items:center;margin-top:5mm;padding:3mm 4mm;border:1.5px solid var(--accent);border-radius:2mm;font-size:9pt;line-height:1.45;page-break-inside:avoid}
 .pago .qr svg{display:block;width:30mm;height:30mm}
 .pago .s{font-size:7.5pt;color:var(--muted);margin-top:1mm}
+.ref{margin-top:5mm;padding:3mm 4mm;border:1.5px solid var(--accent);border-radius:2mm;font-size:9pt;line-height:1.45;page-break-inside:avoid}
+.ref .mono{font-size:12pt;font-weight:700;letter-spacing:.5pt}
 </style></head><body>
 <div class="head">
   <div class="marca">${logo ? `<img src="${logo}" alt="">` : ''}
@@ -309,6 +313,8 @@ ${pagadas.length ? `<table>
   <tbody>${filasPagadas}
   <tr class="total"><td colspan="4">Pagado en el periodo · ${pagadas.length} factura${pagadas.length === 1 ? '' : 's'}</td><td class="r mono">${money(totPagado)}</td></tr></tbody>
 </table>` : `<div class="vacio">Sin facturas pagadas en este periodo.</div>`}
+${refPago ? `<div class="ref"><b>Referencia de pago:</b> <span class="mono">${esc(refPago)}</span><br>
+  Al pagar por transferencia o depósito, escríbala en la referencia o el concepto: su pago se aplica a su cuenta sin que nos envíe nada.</div>` : ''}
 ${qrDeposito ? `<div class="pago">
   <div class="qr">${qrDeposito}</div>
   <div><b>¿Ya depositó?</b> Escanee este código con la cámara de su celular y tome una foto de su ficha de depósito.
