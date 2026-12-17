@@ -67,3 +67,13 @@ export function sqlEsPagoDeContrato(pago: string): string {
 export function sqlPudoSerSuSalida(concepto: string, pago: string): string {
   return `(NOT ${sqlEsComision(concepto)} OR ${sqlEsPagoDeContrato(pago)})`;
 }
+
+/**
+ * `[PGP.263]` R3: el concepto de una compra con tarjeta trae el número completo de la tarjeta («… Tarjeta 5161…0867 | …»).
+ * A la pantalla va con sus últimos cuatro dígitos (`···0867`), como las cuentas del aviso de pago; los demás números del
+ * concepto (el recibo, la terminal) no son de una tarjeta y se quedan.
+ */
+export function conceptoSinTarjeta(concepto: string | null | undefined): string {
+  return String(concepto ?? '').replace(/(tarjeta *(?:no\.? *|#)? *)(\d(?:[ -]?\d){11,18})/gi,
+    (_m, rotulo: string, numero: string) => `${rotulo}···${numero.replace(/\D/g, '').slice(-4)}`);
+}

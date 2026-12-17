@@ -6,7 +6,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { Knex } from 'knex';
 import type { PaymentCalendarNoEraEstaSalida } from '@megadulces/contracts';
-import { claseDeCargo, type ClaseDeCargo } from './comision-o-tarjeta';
+import { claseDeCargo, conceptoSinTarjeta, type ClaseDeCargo } from './comision-o-tarjeta';
 import { EVENTO_NO_ERA_ESTA_SALIDA, motivoParaNoEraEstaSalida, nombreDeLaClase } from './no-era-esta-salida';
 import { leerRebote, type DocumentoDePago, type LecturaDelRebote, type PagoQueRebota } from './pago-rebotado.sql';
 import { recalcularObligacion, type ObligationSource } from './recalcular-obligacion';
@@ -38,7 +38,7 @@ export function noEraEstaSalidaParaLaPantalla(l: LecturaNoEraEstaSalida): Paymen
   return {
     puede: !l.motivo,
     motivo_no: l.motivo,
-    salida: s ? { fecha: s.fecha, importe: s.importe, concepto: s.concepto, clase: l.clase } : null,
+    salida: s ? { fecha: s.fecha, importe: s.importe, concepto: conceptoSinTarjeta(s.concepto), clase: l.clase } : null,
     kepler: { estado: l.rebote.kepler.estado, documento },
   };
 }

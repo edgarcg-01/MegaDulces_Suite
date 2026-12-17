@@ -483,6 +483,11 @@ export interface PaymentCalendarAllocation {
   paid_bank_date?: string | null;
   paid_bank_amount?: number | string | null;
   paid_validated_at?: string | null;
+  /**
+   * `[PGP.263]` R3: sólo en un pago ya pagado por el banco, qué es la salida que lo marcó pagado — una comisión o una
+   * compra con tarjeta, que no pagan a nadie. Null = una salida que sí pudo ser la suya; ausente = API anterior.
+   */
+  salida_clase?: 'comision' | 'tarjeta' | null;
   /** `[PGP.109]` La póliza de egreso de un pago ya «Pagado»: PUE al pagar, PPD cuando llega el REP. Null si no está pagado. */
   poliza?: PolizaEgresoDelPago | null;
   /** `[PGP.111b]` Sólo pagos de GASTO: la cuenta 52 que Contabilidad ya usó con ese proveedor, o por qué no hay. */

@@ -1132,7 +1132,7 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                         </span>
                       }
                     </td>
-                    <td class="pg-c-act">
+                    <td class="pg-c-act" [class.is-envuelve]="a.status === 'executed' && !!a.paid_bank_movement_id && !!a.salida_clase">
                       <!-- [PGP.96] Lo que Kepler ya pagó no se mueve ni se quita: ya está hecho.
                            [PGP.114] La acción es la de SU etapa: preparar, autorizar (sólo quien puede), pagado. -->
                       <!-- [PGP.146] Lo que ya salió del banco tampoco: moverlo o quitarlo lo volvería a programar (doble pago). -->
@@ -1166,8 +1166,10 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                         <!-- [PGP.260] Ya pagado por el banco y el SPEI regresó: se marca con la devolución como prueba. -->
                         @if (a.paid_bank_movement_id) {
                           <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" aria-haspopup="dialog" [attr.aria-label]="'El pago de ' + allocationTitle(a) + ' rebotó'" (click)="openRebote(a)">Rebotó…</button>
-                          <!-- [PGP.263] R3: lo marcó pagado una comisión o una compra con tarjeta; el diálogo dice si se puede. -->
+                          <!-- [PGP.263] R3: sólo si lo marcó pagado una comisión o una compra con tarjeta (salida_clase); el diálogo dice si Kepler deja. -->
+                          @if (a.salida_clase) {
                           <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" aria-haspopup="dialog" [attr.aria-label]="'La salida que marcó pagado a ' + allocationTitle(a) + ' no era la suya'" (click)="abrirNoEraEstaSalida(a)">No era esta salida…</button>
+                          }
                         }
                       }
                     </td>
@@ -2308,6 +2310,9 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
     /* El folio autorizado («261026-01-01») partia en dos renglones a 4.5rem; «Como sale» en tres a 19rem. */
     .pg-c-tg { width:2.5rem; } .pg-c-ord { width:4.5rem; } .pg-c-ord.is-folio { width:7.5rem; } .pg-c-amt { width:8.5rem; text-align:right; }
     .pg-c-act { width:9.5rem; text-align:right; white-space:nowrap; }
+    /* [PGP.263] Avisar, Rebotó y No era esta salida no caben en 9.5rem (medido: el tercero salía de la tabla y el panel
+       lo tapaba). En esas filas, pocas, los botones bajan de renglón en vez de ensanchar la columna para todas. */
+    .pg-c-act.is-envuelve { white-space:normal; }
     /* Como sale va DEBAJO del beneficiario: una linea de texto y su estado. */
     .pg-how { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px var(--sp-2); margin-top:2px; font-size:var(--fs-sm); }
     td.pg-c-ord .pg-ordn { white-space:nowrap; }

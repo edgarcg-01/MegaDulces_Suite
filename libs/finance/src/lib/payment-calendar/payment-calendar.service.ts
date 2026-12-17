@@ -78,6 +78,7 @@ import { armarSuficiencia } from './suficiencia-de-cuentas';
 import { leerRebote, reboteParaLaPantalla, type DocumentoDePago, type PagoQueRebota } from './pago-rebotado.sql';
 import { EVENTO_REBOTADO } from './pago-rebotado';
 import { leerNoEraEstaSalida, noEraEstaSalidaParaLaPantalla, regresarPorNoEraEstaSalida } from './no-era-esta-salida.sql';
+import { claseDeCargo, type ClaseDeCargo } from './comision-o-tarjeta';
 import type { PaymentCalendarNoEraEstaSalida, PaymentCalendarRebote } from '@megadulces/contracts';
 import { leerEntradaDeSuficiencia } from './suficiencia-de-cuentas.query';
 import type { PaymentCalendarSuficiencia } from '@megadulces/contracts';
@@ -1785,6 +1786,15 @@ export class PaymentCalendarService {
       const hoyMx = todayMx();
       const descarga = allocations.some((a) => a.status === 'pending' && a.lot_date <= hoyMx)
         ? await this.segunLaDescarga(trx, tenantId, hoyMx) : new Map<string, SalidaSegunLaDescarga>();
+      // `[PGP.263]` R3: qué es la salida que marcó pagado a cada pago ya pagado. Sólo con una comisión o una compra
+      // con tarjeta se ofrece «No era esta salida…»; en los demás el botón sólo llevaba a un rechazo.
+      const movsPagados = [...new Set(allocations
+        .filter((a) => a.status === 'executed' && (a as { paid_bank_movement_id?: string | null }).paid_bank_movement_id)
+        .map((a) => String((a as { paid_bank_movement_id?: string | null }).paid_bank_movement_id)))];
+      const claseDeLaSalida = new Map<string, ClaseDeCargo | null>(movsPagados.length
+        ? ((await trx('finance.bank_movements').where({ tenant_id: tenantId }).whereIn('id', movsPagados)
+          .select('id', 'concept')) as { id: string; concept: string | null }[]).map((m) => [String(m.id), claseDeCargo(m.concept)])
+        : []);
       // `[PGP.147]` La factura que hoy debe MENOS de lo que el pago le lleva (Mondelez, 13-nov: una nota de crédito de
       // $120,000 aplicada el 12 y el pago salió completo). Sólo pendientes; los abonos se leen sólo si hay alguna.
       const paraDebeMenos = new Map<string, FacturaParaDebeMenos[]>();
@@ -1881,6 +1891,8 @@ export class PaymentCalendarService {
           debe_menos: paraDebeMenos.has(a.id) ? debeMenosDelPago(paraDebeMenos.get(a.id) ?? [], abonosDebeMenos) : null,
           transferencia: transferenciaDe.get(String(a.id)) ?? null,
           cuenta_gasto: cuentaGastoDe(a.id),
+          salida_clase: a.status === 'executed' && (a as { paid_bank_movement_id?: string | null }).paid_bank_movement_id
+            ? claseDeLaSalida.get(String((a as { paid_bank_movement_id?: string | null }).paid_bank_movement_id)) ?? null : null,
           poliza: a.status === 'executed' ? (() => {
             const pd = (a as { paid_bank_date?: Date | string | null }).paid_bank_date;
             const fecha = pd ? (pd instanceof Date ? pd.toISOString().slice(0, 10) : String(pd).slice(0, 10)) : a.lot_date;
