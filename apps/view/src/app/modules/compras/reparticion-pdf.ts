@@ -40,6 +40,19 @@ export function textoPorCaja(r: Pick<ReparticionRenglonDto, 'factor'>): string {
   return r.factor.unidad ? `${cj(r.factor.unidades_por_caja)} ${r.factor.unidad}` : cj(r.factor.unidades_por_caja);
 }
 
+/**
+ * `[PQ.196.2]` Cuántos productos salen con factor 1. ⛔ Un factor de 1 NO es una caja de una pieza: es que
+ * Kepler no tiene capturada la caja de ese producto —la misma regla que `cajasDeRenglon` ([PQ.82])—. Medido en
+ * prod el 2026-12-17: **59,488 de 111,154** renglones de orden de compra traen factor 1, o sea la mayoría.
+ * ⭐ La celda igual muestra «1 pz», porque el total de D56 se suma con ese 1 y la cifra tiene que poder
+ * recorrerse hasta su renglón (ley 12); lo que no puede faltar es la nota que dice qué significa ese 1.
+ */
+export function textoFactorUno(d: Pick<ReparticionCompraDto, 'renglones'>): string {
+  const n = d.renglones.filter((r) => r.factor?.unidades_por_caja === 1).length;
+  if (!n) return '';
+  return `${n} ${n === 1 ? 'producto sale' : 'productos salen'} a 1 por caja: Kepler no tiene capturada su caja.`;
+}
+
 /** Lo que no entra en ese total, dicho: «3 productos sin su cantidad en la unidad de Kepler». Vacío si no hay. */
 export function textoSinUnidad(d: Pick<ReparticionCompraDto, 'total'>): string {
   const n = d.total.sin_factor;
@@ -115,6 +128,9 @@ export function modeloReparticionPdf(d: ReparticionCompraDto, emitido: Date): Mo
     ...d.sucursales.map((s) => `${cj(d.total.por_sucursal[llave(s.code)] ?? 0)} cj`),
   ];
   const notas: string[] = [];
+  // `[PQ.196.2]` Va PRIMERO: quien reparte tiene que saber qué significa ese «1 pz» antes de contar nada.
+  const factorUno = textoFactorUno(d);
+  if (factorUno) notas.push(factorUno);
   const sinUnidad = textoSinUnidad(d);
   if (sinUnidad) notas.push(`El total en la unidad de Kepler no cuenta ${sinUnidad.replace(/ sin su cantidad en la unidad de Kepler$/, '')}: Kepler no dice su unidad.`);
   if (d.cuadre.cuadra === true) notas.push('Cuadra con la orden de Kepler.');

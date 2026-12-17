@@ -1,5 +1,5 @@
 import type { ReparticionCompraDto } from '@megadulces/contracts';
-import { cj, modeloReparticionPdf, textoEnUnidad, textoPorCaja, textoSinUnidad } from './reparticion-pdf';
+import { cj, modeloReparticionPdf, textoEnUnidad, textoFactorUno, textoPorCaja, textoSinUnidad } from './reparticion-pdf';
 
 /**
  * `[PQ.196]` La hoja de repartición (plan §22.6). El testigo es la compra real de la maqueta, medida en prod el
@@ -145,5 +145,25 @@ describe('[PQ.196] modeloReparticionPdf', () => {
     expect(m.foot[0]).toBe('Total');
     // Negativa: si alguien pusiera un promedio en el pie, esta prueba lo ve.
     expect(['Total', '13.775', '40 cj'][1]).not.toBe(m.foot[1]);
+  });
+
+  it('`[PQ.196.2]` el factor 1 se muestra pero se EXPLICA: no es una caja de una pieza', () => {
+    const d = base();
+    d.renglones = [
+      { ...d.renglones[0], factor: { unidades_por_caja: 1, unidad: 'pz', fuente: 'orden' } },
+      { ...d.renglones[0], sku: '90002', factor: { unidades_por_caja: 1, unidad: 'pz', fuente: 'plan' } },
+      { ...d.renglones[0], sku: '90003', factor: { unidades_por_caja: 50, unidad: 'pz', fuente: 'orden' } },
+    ];
+    const m = modeloReparticionPdf(d, emitido);
+    // La celda sigue mostrando el 1: el total de D56 se suma con él y la cifra tiene que ser recorrible (ley 12).
+    expect(m.body.map((f) => f[1])).toEqual(['1 pz', '1 pz', '50 pz']);
+    // Y la nota, PRIMERA, dice qué significa ese 1 — si no, se lee «la caja trae una pieza».
+    expect(m.notas[0]).toBe('2 productos salen a 1 por caja: Kepler no tiene capturada su caja.');
+    expect(textoFactorUno({ renglones: [d.renglones[0]] })).toBe('1 producto sale a 1 por caja: Kepler no tiene capturada su caja.');
+    // ⛔ Negativa: sin ningún factor 1 la nota NO aparece (si saliera siempre, no mediría nada).
+    expect(textoFactorUno({ renglones: [d.renglones[2]] })).toBe('');
+    expect(modeloReparticionPdf(base(), emitido).notas[0]).toBe('Cuadra con la orden de Kepler.');
+    // Y un producto sin factor no cuenta como factor 1: son dos cosas distintas.
+    expect(textoFactorUno({ renglones: [{ ...d.renglones[0], factor: null }] })).toBe('');
   });
 });
