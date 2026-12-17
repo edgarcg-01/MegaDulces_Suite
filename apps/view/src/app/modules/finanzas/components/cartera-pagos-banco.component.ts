@@ -27,6 +27,9 @@ import { CarteraRepartoDialogComponent } from './cartera-reparto-dialog.componen
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CurrencyPipe, ButtonModule, ConfirmDialogModule, CarteraRepartoDialogComponent],
+  // La confirmación y su diálogo (`key="registrar-cobro-cartera"`) viven en esta pieza: la instancia es suya, y así no
+  // depende de que un ancestro la provea (en el TestBed de Cartera no la provee nadie: 30 pruebas rojas, 2026-12-17).
+  providers: [ConfirmationService],
   template: `
     @if (!oculto()) {
       @if (error()) {
