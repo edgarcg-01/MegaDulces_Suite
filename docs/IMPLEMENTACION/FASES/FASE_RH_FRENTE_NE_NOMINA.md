@@ -162,7 +162,7 @@ sueldo va con vigencia: cambiarlo es cerrar el vigente el día antes y abrir otr
 | | Qué | Estado |
 |---|---|---|
 | R4a | La tabla con vigencia, la API y la pantalla «Sueldo pactado» (`/rh/sueldos`) | hecha, sin carga |
-| R4b | La carga única desde el Access: ensayo en copia, fuera de horario hábil, con cuántos cargaron y cuántos quedaron sin persona | sigue |
+| R4b | La carga única desde el Access: 254 con sueldo; el puente liga 201 y 53 quedan para que RH las ligue. Puntualidad y asistencia se redondean al centavo (el Access las guarda en décimas de centavo). Testigo: 247 de 247 iguales al último recibo | ensayada; se aplica fuera de horario hábil |
 
 Mientras el Access siga vivo, un cambio de sueldo se hace en los dos; las 4 semanas en paralelo de R5
 cazan cualquier diferencia.

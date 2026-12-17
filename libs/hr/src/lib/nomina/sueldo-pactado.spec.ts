@@ -1,7 +1,7 @@
 /**
  * `[NE.4.4]` El sueldo pactado con vigencia. ⛔ Importes inventados: el repo es público.
  */
-import { cambiarSueldo, importesDelAccess, pesosACentavos, sueldoVigenteA, type TramoDeSueldo } from './sueldo-pactado';
+import { bonoACentavos, cambiarSueldo, importesDelAccess, pesosACentavos, sueldoVigenteA, type TramoDeSueldo } from './sueldo-pactado';
 
 const IMP = { weeklyPayMinor: 250000n, baseMinor: 400000n, pantryMinor: 10000n, punctualityMinor: 40000n, attendanceMinor: 40000n };
 const tramo = (o: Partial<TramoDeSueldo> = {}): TramoDeSueldo => ({ ...IMP, validFrom: '2026-12-01', validTo: null, authority: 'RH', ...o });
@@ -55,5 +55,18 @@ describe('[NE.4.4] sueldo pactado', () => {
       valor: { weeklyPayMinor: 150050n, baseMinor: 250000n, pantryMinor: 6025n, punctualityMinor: 25000n, attendanceMinor: 25000n },
     });
     expect(importesDelAccess({ ...f, SueldoARecibir: 0 })).toMatchObject({ ok: false, motivo: 'importe_invalido' });
+  });
+});
+
+describe('[NE.4.4] R4b — los bonos derivados del Access', () => {
+  it('puntualidad y asistencia se redondean al centavo; el sueldo a recibir sigue exacto o rechazo', () => {
+    expect(bonoACentavos(123.008)).toEqual({ ok: true, valor: 12301n });
+    expect(bonoACentavos(123.004)).toEqual({ ok: true, valor: 12300n });
+    expect(bonoACentavos(123.005)).toEqual({ ok: true, valor: 12301n });
+    expect(bonoACentavos(-1)).toMatchObject({ ok: false, motivo: 'importe_invalido' });
+    const f = { SueldoARecibir: 1500.5, Sueldo: 1230.08, DespensaTotal: 60.25, PuntualidadTotal: 123.008, AsistenciaTotal: 123.008 };
+    expect(importesDelAccess(f)).toMatchObject({ ok: true, valor: { punctualityMinor: 12301n, attendanceMinor: 12301n, baseMinor: 123008n } });
+    expect(importesDelAccess({ ...f, SueldoARecibir: 1500.505 })).toMatchObject({ ok: false, motivo: 'importe_no_exacto' });
+    expect(importesDelAccess({ ...f, Sueldo: 1230.085 })).toMatchObject({ ok: false, motivo: 'importe_no_exacto' });
   });
 });
