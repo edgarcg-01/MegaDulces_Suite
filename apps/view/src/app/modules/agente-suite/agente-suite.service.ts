@@ -81,7 +81,8 @@ export function motivoDelError(e: ErrorDePeticion | null | undefined): string {
   if (status === 403) return 'Tu usuario no tiene la llave de Pregúntale a la Suite.';
   let cuerpo: unknown = e?.error;
   if (typeof cuerpo === 'string') {
-    try { cuerpo = JSON.parse(cuerpo); } catch { cuerpo = { message: cuerpo.trim().startsWith('<') ? '' : cuerpo }; }
+    const texto = cuerpo;
+    try { cuerpo = JSON.parse(texto); } catch { cuerpo = { message: texto.trim().startsWith('<') ? '' : texto }; }
   }
   const m = (cuerpo as { message?: unknown } | null)?.message;
   const texto = (Array.isArray(m) ? m.join(' · ') : String(m ?? '')).slice(0, 300);
