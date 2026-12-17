@@ -121,7 +121,7 @@ function horaDelActo(iso: string): string {
           <button type="button" class="cj-hb" tabindex="-1" [class.cj-hb-on]="conteo()?.tipo === 'retiro'" (click)="retiro()">Retiro <kbd>F8</kbd></button>
         }
         <span class="cj-menu-ancla">
-          <button type="button" class="cj-hb" tabindex="-1" aria-haspopup="true" [attr.aria-expanded]="menu()" [class.cj-hb-on]="menu()" (click)="menu.set(!menu())">Turno y equipo <i class="pi pi-chevron-down" aria-hidden="true"></i></button>
+          <button type="button" class="cj-hb" tabindex="-1" aria-haspopup="true" [attr.aria-expanded]="menu()" [class.cj-hb-on]="menu()" (click)="alternarMenu()">Turno y equipo <i class="pi pi-chevron-down" aria-hidden="true"></i></button>
           @if (menu()) {
             <div class="cj-menu" role="menu">
               @if (turno(); as t) {
@@ -137,6 +137,10 @@ function horaDelActo(iso: string): string {
               @else if (cajon.estado() === 'desconectada') {
                 <button type="button" role="menuitem" class="cj-menu-op" (click)="menu.set(false); conectarGaveta()">Conectar gaveta<span class="cj-menu-nota">Se abre una vez para calibrarla. Por el programa de la caja o por puerto COM</span></button>
               } @else { <div class="cj-menu-info">Gaveta conectada</div> }
+              @switch (agente.estado()) {
+                @case ('listo') { <div class="cj-menu-info">Programa de la caja {{ agente.version() }} · impresora {{ agente.responde() === false ? 'no contesta' : 'contesta' }}</div> }
+                @case ('sin_llave') { <div class="cj-menu-info">Programa de la caja emparejado con otro navegador: pide a Sistemas que lo vuelva a emparejar</div> }
+              }
             </div>
           }
         </span>
@@ -443,7 +447,7 @@ export class TiendaCajaComponent implements OnDestroy {
   // ni guarda arqueos en ellos: el arqueo de un turno de Kepler se captura en Arqueo de Tienda.
   readonly cajon = inject(GavetaService);
   /** `[PDV.AGT]` El programa local de la caja: si esta PC lo tiene, el ticket sale por él (sin diálogo de impresión). */
-  private readonly agente = inject(AgenteCajaService);
+  protected readonly agente = inject(AgenteCajaService);
   readonly denomsMx = DENOMINACIONES_MXN;
   private readonly yo = (inject(AuthService).user()?.username || '').trim().toUpperCase();
   // ── Turno de la caja: fondo, gaveta ciega, retiros y corte. Con el libro activo, se reconstruye de él al abrir ──
@@ -966,6 +970,15 @@ export class TiendaCajaComponent implements OnDestroy {
   }
 
   // ── Cobro ──
+  /**
+   * [PDV.AGT] R3: al abrir «Turno y equipo» se vuelve a saludar al programa, para que lo que el menú dice de él y de su
+   * impresora sea de ahora. Sólo si esta PC ya se emparejó: donde no hay programa, buscarlo haría que Chrome pidiera permiso.
+   */
+  alternarMenu(): void {
+    this.menu.set(!this.menu());
+    if (this.menu() && this.agente.emparejada()) void this.agente.detectar();
+  }
+
   async conectarGaveta(): Promise<void> {
     const err = await this.cajon.conectar();
     if (err) this.avisar('aviso', err); else this.avisar('ok', 'Gaveta conectada: se abrió para calibrarla, ciérrala para cobrar. Se abre sola al cobrar en efectivo, y abierta no deja cobrar.');

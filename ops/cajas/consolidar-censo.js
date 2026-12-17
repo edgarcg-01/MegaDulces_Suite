@@ -36,6 +36,13 @@ function tipoPuerto(puerto) {
 
 /** Major de una versión «120.0.6099.71» → 120. */
 const mayor = (v) => (v ? Number(String(v).split('.')[0]) || 0 : 0);
+/** El saludo del programa de la caja, en corto: «1.1.0, impresora contesta». */
+function leerHola(t) {
+  try {
+    const h = JSON.parse(t);
+    return `${h.version}, impresora ${h.responde === true ? 'contesta' : h.responde === false ? 'NO contesta' : 'sin dato'}`;
+  } catch { return 'instalado, saludo ilegible'; }
+}
 
 const fichas = fs
   .readdirSync(carpeta)
@@ -78,6 +85,10 @@ const filas = buenas.map((f) => {
     qr: f.qr?.igual === true ? 'lee' : f.qr?.probado ? 'mal' : f.qr ? 'nada' : null,
     qrMs: f.qr?.igual === true ? f.qr.ms_total ?? null : null,
     bascula: f.encargado?.bascula,
+    // [PDV.AGT] R3: el programa de la caja pide Windows 10 u 11 de 64 bits (Node 24). Sin versión medida, `null`.
+    apto: f.equipo?.version ? mayor(f.equipo.version) >= 10 && /64/.test(f.equipo.arquitectura || '') : null,
+    // Fichas de antes de la v3 no lo preguntaban: eso es «no medido», nunca «no instalado».
+    programa: !f.programa_caja ? null : f.programa_caja.instalado ? leerHola(f.programa_caja.hola) : 'no',
     ping: f.red?.ping_ms ?? null,
     suite: f.red?.salud_ms ?? null,
   };
@@ -111,4 +122,6 @@ console.log(`- Lector que termina con Enter: ${cuenta((r) => r.lector === 'Enter
 console.log(`- QR desde la pantalla de un teléfono (PDV.QR.0): lo lee completo ${cuenta((r) => r.qr === 'lee')} · lo lee mal ${cuenta((r) => r.qr === 'mal')} · no leyó nada ${cuenta((r) => r.qr === 'nada')} · no probado (ficha v1 o sin preguntas) ${cuenta((r) => !r.qr)}`);
 console.log(`- Cajón a la impresora: ${cuenta((r) => r.cajon === true)} · no: ${cuenta((r) => r.cajon === false)} · no dicho: ${cuenta((r) => r.cajon == null)}`);
 console.log(`- Báscula: ${cuenta((r) => r.bascula === true)}`);
+console.log(`- Pueden instalar el programa de la caja (Windows 10/11 de 64 bits): ${cuenta((r) => r.apto === true)} · no: ${cuenta((r) => r.apto === false)} · sin medir: ${cuenta((r) => r.apto == null)}`);
+console.log(`- Programa de la caja instalado: ${cuenta((r) => r.programa && r.programa !== 'no')} · no: ${cuenta((r) => r.programa === 'no')} · no preguntado (ficha antes de la v3): ${cuenta((r) => r.programa == null)}`);
 for (const m of malas) console.log(`- ⚠️ ${m.archivo}: no se pudo leer (${m.error})`);

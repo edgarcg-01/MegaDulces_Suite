@@ -6,8 +6,9 @@ import { Injectable, signal } from '@angular/core';
  * funciona sin red hacia el servidor.
  *
  * La primera vez se empareja: el programa le da una llave a la primera caja que se presenta desde la Suite, y la caja la
- * guarda en esta computadora. Sin esa llave no da el estado ni manda nada (D2). Si se pierde, Sistemas borra el archivo
- * de la llave en la PC y la caja se vuelve a emparejar sola.
+ * guarda en esta computadora. Sin esa llave no da el estado ni manda nada (D2). Si el programa se reinstala o Sistemas lo
+ * reempareja (`instalar.ps1 -Reemparejar`), el programa ya no tiene llave y la caja se vuelve a emparejar sola, aunque
+ * guarde la vieja (R3).
  *
  * Sin programa, nada cambia: la caja imprime por el navegador y la gaveta va por puerto COM, como antes.
  */
@@ -32,6 +33,9 @@ export class AgenteCajaService {
   readonly estado = signal<EstadoAgente>('sin_revisar');
   /** Qué impresora maneja el programa («red 192.168.0.240:9100»), para decirlo en pantalla. */
   readonly impresora = signal<string | null>(null);
+  /** La versión del programa y si su impresora contesta, según su último saludo: lo que «Turno y equipo» dice de él. */
+  readonly version = signal<string | null>(null);
+  readonly responde = signal<boolean | null>(null);
 
   private llave(): string | null { try { return localStorage.getItem(LLAVE); } catch { return null; } }
 
@@ -62,16 +66,25 @@ export class AgenteCajaService {
   /** Busca el programa y, si todavía nadie lo emparejó, se empareja. Devuelve el estado al que llegó. */
   async detectar(): Promise<EstadoAgente> {
     const r = await this.pedir('/v1/hola');
-    if (!r?.ok) { this.estado.set('sin_programa'); return 'sin_programa'; }
-    const h = (await r.json().catch(() => null)) as { emparejado?: boolean; impresora?: string } | null;
+    if (!r?.ok) {
+      this.version.set(null);
+      this.responde.set(null);
+      this.estado.set('sin_programa');
+      return 'sin_programa';
+    }
+    const h = (await r.json().catch(() => null)) as { emparejado?: boolean; impresora?: string; version?: string; responde?: boolean } | null;
     this.impresora.set(h?.impresora ?? null);
-    if (!this.llave() && !h?.emparejado) {
+    this.version.set(h?.version ?? null);
+    this.responde.set(typeof h?.responde === 'boolean' ? h.responde : null);
+    // El programa sin llave se empareja con esta caja aunque ella guarde una vieja: la vieja era de una instalación anterior.
+    if (h && !h.emparejado) {
       const e = await this.pedir('/v1/emparejar', { method: 'POST' });
       const j = e?.ok ? ((await e.json().catch(() => null)) as { llave?: string } | null) : null;
       if (j?.llave) { try { localStorage.setItem(LLAVE, j.llave); } catch { /* sin almacenamiento no hay llave */ } }
     }
-    const s = await this.leerEstado();
-    const fin: EstadoAgente = s ? 'listo' : this.llave() ? 'sin_programa' : 'sin_llave';
+    // 401: el programa está pero no reconoce esta caja (lo emparejó otro navegador). No es «sin programa».
+    const e = await this.pedir('/v1/estado');
+    const fin: EstadoAgente = e?.ok ? 'listo' : e?.status === 401 ? 'sin_llave' : 'sin_programa';
     this.estado.set(fin);
     return fin;
   }

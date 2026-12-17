@@ -27,7 +27,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 /** DLE EOT 1: estado de la impresora en tiempo real (contesta aunque esté imprimiendo). */
 const ESTADO = Buffer.from([0x10, 0x04, 0x01]);
 /** Bits fijos de la respuesta a DLE EOT 1 (0 y 7 en 0; 1 y 4 en 1). Un byte que no los trae no es la respuesta. */
@@ -103,7 +103,8 @@ function leerConfig(ruta) {
 
 /**
  * Arma el programa. `opciones.dirLlave` es la carpeta donde vive la llave; `opciones.enlace` permite probarlo con otro
- * enlace. Devuelve el servidor HTTP (todavía sin escuchar), el enlace y `cerrar()`.
+ * enlace; `opciones.alSalir`, lo que se hace cuando el instalador pide salir. Devuelve el servidor HTTP (todavía sin
+ * escuchar), el enlace y `cerrar()`.
  */
 function crearAgente(config, opciones = {}) {
   const dirLlave = opciones.dirLlave || __dirname;
@@ -142,7 +143,10 @@ function crearAgente(config, opciones = {}) {
     }
 
     const url = new URL(req.url, 'http://127.0.0.1');
-    if (req.method === 'GET' && url.pathname === '/v1/hola') return responder(200, { version: VERSION, emparejado: !!llave(), impresora: destino });
+    // `responde` va aquí, sin llave, para que el instalador y la caja digan si la impresora contesta antes de emparejar (R3).
+    if (req.method === 'GET' && url.pathname === '/v1/hola') {
+      return responder(200, { version: VERSION, emparejado: !!llave(), impresora: destino, responde: enlace.estado().responde });
+    }
 
     if (req.method === 'POST' && url.pathname === '/v1/emparejar') {
       // La primera caja que se presenta desde un origen permitido se lleva la llave; después, nadie más.
@@ -150,6 +154,17 @@ function crearAgente(config, opciones = {}) {
       const nueva = crypto.randomBytes(24).toString('hex');
       fs.writeFileSync(archivoLlave, nueva, { encoding: 'utf8', flag: 'wx' });
       return responder(200, { llave: nueva });
+    }
+
+    // R3: el instalador pide salir en orden antes de actualizar o quitar el programa. Cerrar la conexión en orden deja a
+    // la Star libre en ~3 s; matarlo a la fuerza la dejó ocupada más de 200 s en 1 de 3 pruebas (2026-12-17).
+    // Emparejado, pide la llave (el instalador la lee de su archivo); sin emparejar, basta el origen.
+    if (req.method === 'POST' && url.pathname === '/v1/salir') {
+      const suya = llave();
+      if (suya && !iguales(req.headers['x-caja-llave'] || '', suya)) return responder(401, { error: 'llave' });
+      responder(200, { ok: true });
+      setImmediate(() => opciones.alSalir?.());
+      return;
     }
 
     const actual = llave();
@@ -183,7 +198,7 @@ function crearAgente(config, opciones = {}) {
     return responder(404, { error: 'ruta' });
   });
 
-  return { server, enlace, cerrar: () => new Promise((ok) => { enlace.cerrar(); server.close(() => ok()); }) };
+  return { server, enlace, cerrar: () => new Promise((ok) => { enlace.cerrar(); server.close(() => ok()); server.closeAllConnections(); }) };
 }
 
 module.exports = { crearAgente, EnlaceRed, leerConfig, esRespuesta, VERSION };
@@ -192,12 +207,18 @@ if (require.main === module) {
   const ruta = process.argv[2] || path.join(__dirname, 'agente-caja.json');
   let config;
   try { config = leerConfig(ruta); } catch (e) { console.error('No se pudo leer la configuración (' + ruta + '): ' + e.message); process.exit(1); }
-  const a = crearAgente(config, { dirLlave: path.dirname(ruta) });
+  const a = crearAgente(config, { dirLlave: path.dirname(ruta), alSalir: () => fin() });
   a.enlace.arrancar();
+  // Otro programa ya escucha en el puerto (casi siempre, otra copia de éste): se sale y lo dice, no se queda colgado.
+  a.server.on('error', (e) => {
+    console.error(e.code === 'EADDRINUSE' ? `El puerto ${config.puerto} ya está ocupado: el programa ya está corriendo.` : 'No se pudo escuchar: ' + e.message);
+    process.exit(2);
+  });
   a.server.listen(config.puerto, '127.0.0.1', () => {
     console.log(`Programa de la caja ${VERSION} escuchando en http://127.0.0.1:${config.puerto} · impresora red ${config.impresora.host}`);
   });
-  const fin = () => a.cerrar().then(() => process.exit(0));
+  // Si algo no deja cerrar (una conexión colgada), a los 2 s se sale igual: la de la impresora ya se cerró primero.
+  const fin = () => { setTimeout(() => process.exit(0), 2000).unref(); return a.cerrar().then(() => process.exit(0)); };
   process.on('SIGINT', fin);
   process.on('SIGTERM', fin);
 }

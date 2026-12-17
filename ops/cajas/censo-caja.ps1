@@ -199,9 +199,21 @@ if (-not $SinPreguntas) {
   if ($n) { $encargado.notas = (([string]$encargado.notas) + ' ' + $n).Trim() }
 }
 
+# [PDV.AGT] R3: si esta caja ya tiene el programa de la caja, su saludo (version, impresora y si contesta), tal cual.
+$programaCaja = @{ instalado = $false; hola = $null }
+try {
+  $rq = [Net.WebRequest]::Create('http://127.0.0.1:17411/v1/hola')
+  $rq.Proxy = $null; $rq.Timeout = 1500
+  $rq.Headers.Add('Origin', 'https://megadulcessuite.com')
+  $rd = New-Object IO.StreamReader($rq.GetResponse().GetResponseStream())
+  $programaCaja.hola = $rd.ReadToEnd(); $rd.Close()
+  $programaCaja.instalado = $true
+} catch { }
+
 $ficha = @{
   censo = 'PDV.6'
-  version_script = 2
+  version_script = 3
+  programa_caja = $programaCaja
   fecha = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss')
   equipo = $equipo
   pantallas = $pantallas

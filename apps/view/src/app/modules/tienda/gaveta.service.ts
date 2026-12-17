@@ -86,10 +86,13 @@ export class GavetaService implements OnDestroy {
    * calibra con la gaveta cerrada. Devuelve el porqué si no se pudo.
    */
   async conectar(baud = 9600): Promise<string | null> {
-    if ((await this.agente.detectar()) === 'listo') return this.conectarAgente();
+    const a = await this.agente.detectar();
+    if (a === 'listo') return this.conectarAgente();
+    // [PDV.AGT] R3: el programa está pero lo emparejó otro navegador. Elegir un puerto COM aquí no ayuda.
+    if (a === 'sin_llave') return 'El programa de la caja de esta computadora está emparejado con otro navegador. Pide a Sistemas que lo vuelva a emparejar.';
     if (!this.serial) return 'Este navegador no puede manejar la gaveta: usa Chrome o Edge.';
     let p: PuertoSerial;
-    try { p = await this.serial.requestPort(); } catch { return 'No se eligió la impresora. Si no aparece en la lista, va por USB y esta caja necesita el agente de gaveta.'; }
+    try { p = await this.serial.requestPort(); } catch { return 'No se eligió la impresora. Si no aparece en la lista, va por USB o por red y esta caja necesita el programa de la caja: avisa a Sistemas.'; }
     await this.cerrarPuerto();
     try { await this.abrirPuerto(p, baud); } catch (e) { return 'No se pudo abrir el puerto: ' + ((e as Error)?.message || 'ocupado por otro programa'); }
     this.config = null;
@@ -97,7 +100,7 @@ export class GavetaService implements OnDestroy {
     if (antes === null) {
       // [PDV.UI.7] Un puerto que no contesta no es la impresora (en Yurécuaro, COM1 vacío): no se finge conectada.
       await this.cerrarPuerto();
-      return 'Ese puerto no contesta como impresora de tickets. Si la impresora va por USB, esta caja necesita el agente de gaveta.';
+      return 'Ese puerto no contesta como impresora de tickets. Si la impresora va por USB o por red, esta caja necesita el programa de la caja: avisa a Sistemas.';
     }
     // Calibración por ciclo (calibrarGaveta): se abre y se mira si el nivel cambió.
     this.orden = { motivo: 'calibracion', at: Date.now() };

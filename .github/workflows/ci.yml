@@ -987,7 +987,7 @@ jobs:
       # Corren aquí porque no es un proyecto de Nx; sin este paso nadie las correría.
       - name: Programa local de la caja — pruebas
         if: ${{ !cancelled() }}
-        run: node --test ops/cajas/agente/agente-caja.test.js
+        run: node --test ops/cajas/agente/agente-caja.test.js ops/cajas/agente/armar-instalador.test.js
 
       - name: Compuertas del pre-push — frontend y arranque
         if: ${{ !cancelled() }}

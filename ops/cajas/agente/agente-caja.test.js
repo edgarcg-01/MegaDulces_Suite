@@ -183,6 +183,48 @@ test('una impresora que no contesta el estado se declara «no responde» y sin b
   } finally { await x.a.cerrar(); await imp.apagar(); }
 });
 
+test('el saludo dice, sin llave, si la impresora contesta: no contesta = false; contesta = true (control)', async () => {
+  const imp = await impresoraFalsa();
+  imp.byte = null;
+  const x = await agente(imp);
+  try {
+    await espera(300);
+    assert.equal((await x.pedir('/v1/hola')).json.responde, false);
+    imp.byte = 0x16;
+    await espera(300);
+    const h = (await x.pedir('/v1/hola')).json;
+    assert.equal(h.responde, true);
+    assert.equal(h.emparejado, false);
+    assert.equal('byte' in h, false, 'el byte del sensor sigue pidiendo llave');
+  } finally { await x.a.cerrar(); await imp.apagar(); }
+});
+
+test('salir en orden: emparejado pide la llave (sin ella 401 y sigue); con ella, o sin emparejar, sale', async () => {
+  const imp = await impresoraFalsa();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agente-caja-'));
+  let salidas = 0;
+  const config = { puerto: 0, origenes: [ORIGEN], impresora: { tipo: 'red', host: '127.0.0.1', puerto: imp.puerto } };
+  const enlace = new EnlaceRed({ ...config.impresora, cadaMs: 50, reintentoMs: 100, silencioMs: 400 });
+  const a = crearAgente(config, { dirLlave: dir, enlace, alSalir: () => { salidas++; } });
+  await new Promise((r) => a.server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${a.server.address().port}`;
+  const salir = (llave) => fetchCrudo(base + '/v1/salir', 'POST', { Origin: ORIGEN, ...(llave ? { 'X-Caja-Llave': llave } : {}) });
+  try {
+    assert.equal((await salir()).status, 200, 'sin emparejar basta el origen');
+    await espera(20);
+    assert.equal(salidas, 1);
+    const llave = (await fetchCrudo(base + '/v1/emparejar', 'POST', { Origin: ORIGEN })).json.llave;
+    assert.equal((await salir()).status, 401);
+    assert.equal((await salir('otra')).status, 401);
+    await espera(20);
+    assert.equal(salidas, 1, 'sin su llave no sale');
+    assert.equal((await salir(llave)).status, 200);
+    await espera(20);
+    assert.equal(salidas, 2);
+    assert.equal((await fetchCrudo(base + '/v1/salir', 'POST', { Origin: 'https://otra-pagina.com' })).status, 403);
+  } finally { await a.cerrar(); await imp.apagar(); }
+});
+
 test('manda los bytes tal cual, y el mismo id repetido NO imprime dos veces; otro id sí (control)', async () => {
   const imp = await impresoraFalsa();
   const x = await emparejado(imp);

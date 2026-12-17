@@ -43,3 +43,48 @@ segunda pantalla para el cliente.
 - **La impresora de tickets se reconoce por su nombre**: la que no reconoce sale como «no identificada» y se revisa
   con la foto.
 - **La compatibilidad con PowerShell 2 no se probó en un Windows 7 real** (2026-11-03: sólo en Windows 11 con PS 5.1).
+
+# El programa de la caja (`[PDV.AGT]`)
+
+Lleva el ticket y el pulso de la gaveta de la caja de la Suite a la impresora de su PC, y le pregunta si la gaveta está
+abierta. Escucha sólo en la propia PC (`127.0.0.1:17411`), así que funciona sin red hacia el servidor. Plan:
+[`FASE_PDV_PUNTO_DE_VENTA.md` §0.1g](../../docs/IMPLEMENTACION/FASES/FASE_PDV_PUNTO_DE_VENTA.md). Hoy maneja impresoras
+de **red** (R1); las de USB son R2.
+
+## Armar la carpeta del instalador (Sistemas, una vez, con internet)
+
+```bash
+node ops/cajas/agente/armar-instalador.js <carpeta-vacía>
+```
+
+Baja `node.exe` (Node 24 para Windows de 64 bits) de nodejs.org y lo compara con la huella que nodejs.org publica; si
+no coincide, no arma nada. La carpeta (~90 MB) se lleva a cada caja en una USB o por la carpeta compartida.
+
+## En cada caja (lo hace Sistemas, ~1 minuto)
+
+En PowerShell, desde esa carpeta:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File instalar.ps1 -Impresora 192.168.0.240   # instala o actualiza
+powershell -ExecutionPolicy Bypass -File instalar.ps1 -Buscar                    # no sabes la IP de la impresora
+powershell -ExecutionPolicy Bypass -File instalar.ps1 -Reemparejar               # la caja se empareja de nuevo
+```
+
+- Queda en `%LOCALAPPDATA%\MegaDulces\CajaAgente` y arranca solo al entrar a Windows (acceso directo en la carpeta
+  Inicio). Está hecho para no pedir administrador (sin probar todavía). Si se cae, su vigilante (`iniciar.ps1`) lo vuelve a levantar a los 5 s.
+- Al terminar dice si la impresora contesta. Después, en la caja de la Suite: **Turno y equipo › Conectar gaveta** y
+  **Permitir** al aviso de Chrome (una vez por PC). El menú «Turno y equipo» dice la versión del programa y si la
+  impresora contesta.
+- Para quitarlo: `desinstalar.ps1`, que está en la misma carpeta del programa.
+- Reservar en el router la IP de cada impresora de red: si cambia, el programa deja de encontrarla.
+
+## Lo que pide y lo que no está medido
+
+- **Windows 10 u 11 de 64 bits** (Node 24). En Windows 7, 8 o de 32 bits el instalador se niega y lo dice. El censo
+  (versión 3) cuenta cuántas cajas pueden instalarlo y cuántas ya lo tienen.
+- ⚠️ **La Star BSC10 de red acepta una sola conexión y no tiene tiempo límite** («9100 Data Timeout 0»). Si el programa
+  se cierra de golpe (lo matan, se cae, se va la luz de la PC), la Star puede quedarse ocupada: medido el 2026-12-17,
+  en 1 de 3 cierres forzados tardó más de 200 s en soltarla, y en otro 126 s. Por eso el instalador y el desinstalador
+  le piden salir en orden (en 4 de 4 la Star contestó al terminar). Un corte de luz de la PC sigue expuesto.
+- Sólo probado en Windows 11 con la Star de red de Sistemas. No se probó en una caja de sucursal ni sin permisos de
+  administrador.
