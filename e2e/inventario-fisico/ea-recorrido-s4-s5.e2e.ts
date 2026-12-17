@@ -436,12 +436,19 @@ for (const papel of ['contador', 'recontador', 'supervisor'] as Papel[]) {
         { cuando: LISTA, cuerpo: [TRECE] },
         { cuando: '/counts/mine', cuerpo: papel === 'contador' ? [{ id: TRECE_ID, folio: 'INV-2026-00013', warehouse_id: TRECE.warehouse_id, warehouse_code: '02', warehouse_name: 'La Piedad Abastos', type: 'full', status: 'counting', method: 'trece_mas_trece' }] : [] },
         { cuando: '/counts/trece/mios', cuerpo: misFolios },
+        // `[ICR.R6a]` El supervisor aterriza en el panel del 13+13, que pide el estado y el tablero. Sin respuesta
+        // simulada el servidor falso daba `[]`, la pantalla tronaba en `estado().folio.status` y el aviso de error
+        // tapaba «Conteo» en la barra de abajo: según quién llegaba primero, el clic pasaba o no (12 de 22 rojas).
+        { cuando: `/counts/${TRECE_ID}/trece/estado`, cuerpo: ESTADO_13 },
+        { cuando: `/counts/${TRECE_ID}/rack/board`, cuerpo: { folio: 'INV-2026-00013', status: 'counting', current_pass: 1, blind_double_count: false, sin_orden_de_recorrido: false, racks: [], resumen: { libres: 2, tomados: 0, terminados: 0 } } },
       ],
     });
     const r = nuevoRecorrido(page, `s4-s5/t5-${papel}-barra`);
     const t = new Toques(r);
     await page.goto('/projects');
-    await page.waitForLoadState('networkidle').catch(() => undefined);
+    // `[ICR.R6a]` (firmado por Edgar, 2026-12-17) Con tope de 5 s: el panel del supervisor sigue consultando y la
+    // red no siempre se calma; sin tope, esta espera se comía los 30 s de la prueba (roja en 12 de 22 corridas del CI).
+    await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined);
     await page.waitForTimeout(2500);
     const url1 = new URL(page.url()).pathname;
     const conteo = page.getByRole('link', { name: /^Conteo$/ }).last();
