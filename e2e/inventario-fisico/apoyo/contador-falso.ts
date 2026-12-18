@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test';
+import { expect, type Page, type Route } from '@playwright/test';
 
 /**
  * El servidor falso de la PANTALLA DEL CONTADOR (`/almacen/inventory/count`) para las e2e que corren
@@ -114,6 +114,10 @@ export async function enElNivel1(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Iniciar conteo' }).click();
   await page.fill('#ic-cambio-etiqueta', 'TC061');
   await page.press('#ic-cambio-etiqueta', 'Enter');
+  // `[ICR.R6a]` (firmado por Edgar, 2026-12-18) Se espera a que la pantalla ponga el foco en el código, como esperaría
+  // una persona. Sin esto la prueba escribía en el hueco entre que se cierra la ventana del anaquel y llega el foco
+  // (30-50 ms): el texto no caía en ningún campo y el Enter daba sobre el código vacío (5 de 12 verdes en local).
+  await expect(page.locator('#ic-code')).toBeFocused();
 }
 
 /**
