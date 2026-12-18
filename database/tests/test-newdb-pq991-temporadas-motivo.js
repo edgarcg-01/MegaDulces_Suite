@@ -258,7 +258,7 @@ correr(async () => {
     });
     check('después del down, app_runtime sigue leyendo la propuesta', errAppDown === null && appDown === propuestosA, { errAppDown, appDown });
   } finally {
-    await trx.rollback().catch(() => {});
+    await trx.rollback().catch(() => undefined);
     await knex.destroy();
   }
   console.log(`\n  ${ok} ✓ · ${ko} ✗\n`);
