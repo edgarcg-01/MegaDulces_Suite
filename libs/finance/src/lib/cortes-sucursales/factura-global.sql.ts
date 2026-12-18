@@ -160,6 +160,8 @@ SELECT x.sucursal, to_char(x.fecha, 'YYYY-MM-DD') AS fecha, x.caja, x.apertura, 
  * `[CSU.GL.5]` `con_xml` = su XML ya está en la Suite. UUID, total y XML salen de UNA fila (antes, `min(uuid)` y `max(total)`
  * por documento): con dos CFDI del mismo folio, el botón no ofrecería el XML de otra factura. Medido el 2026-12-17, en los
  * 90 días anteriores: ninguna serie y folio de global tiene dos CFDI, así que ninguna cifra cambia.
+ * `[CSU.GL.5.2]` `uuid_pedido`: el folio fiscal del pedido que la timbró desde la Suite, si al timbrarla se guardó su XML. La regla de
+ * cuál manda está en `globalKepler`; aquí no se lee el XML, sólo si está.
  */
 export const SQL_GLOBALES = `
 WITH x AS MATERIALIZED (
@@ -169,14 +171,21 @@ WITH x AS MATERIALIZED (
    WHERE c.tenant_id = public.current_tenant_id() AND c.rol = 'emitidas' AND c.serie LIKE '%UD0601'
      AND c.fecha >= ?::date - 1 - ?::integer AND c.fecha < ?::date + 40
    ORDER BY c.serie || '-' || btrim(c.folio), c.uuid
+),
+w AS MATERIALIZED (
+  SELECT DISTINCT ON (p.sucursal, p.kepler_folio) p.sucursal, p.kepler_folio AS folio, upper(p.kepler_uuid) AS uuid
+    FROM finance.global_invoice_kepler_writes p
+   WHERE p.tenant_id = public.current_tenant_id() AND p.status = 'escrito' AND p.kepler_cfdi_xml IS NOT NULL AND p.kepler_uuid IS NOT NULL
+   ORDER BY p.sucursal, p.kepler_folio, p.written_at DESC
 )
 SELECT h.sucursal, btrim(h.c6) AS folio, to_char(h.c9::date, 'YYYY-MM-DD') AS fecha, round(h.c16::numeric, 2) AS total,
        to_char(h.c68::date, 'YYYY-MM-DD') AS capturada, btrim(h.c69::text) AS hora, btrim(h.c67) AS usuario,
-       x.uuid, round(x.total::numeric, 2) AS total_cfdi, coalesce(x.con_xml, false) AS con_xml,
+       x.uuid, round(x.total::numeric, 2) AS total_cfdi, coalesce(x.con_xml, false) AS con_xml, w.uuid AS uuid_pedido,
        EXISTS (SELECT 1 FROM kepler_ods.kdm2 l WHERE l.sucursal = h.sucursal AND l.c1 = h.c1 AND l.c2 = 'U' AND l.c3 = 'D' AND l.c4 = 6
                   AND l.c5 = h.c5 AND l.c6 = h.c6 AND l.c19 = 'D' AND l.c20 = 10) AS con_tickets
   FROM kepler_ods.kdm1 h
   LEFT JOIN x ON x.documento = h.sucursal || 'UD0601-' || btrim(h.c6)
+  LEFT JOIN w ON w.sucursal = h.sucursal AND w.folio = btrim(h.c6)
  WHERE h.c2 = 'U' AND h.c3 = 'D' AND h.c4 = 6 AND h.c1 = h.sucursal AND h.sucursal = ANY(?::text[])
    AND coalesce(h.c43, '') <> 'C' AND h.c9::date BETWEEN ?::date - ?::integer AND ?::date + ?::integer
  ORDER BY 1, 2
@@ -193,4 +202,16 @@ SELECT left(c.serie, 2) AS sucursal, c.serie, btrim(c.folio) AS folio, c.xml
   FROM fiscal.cfdis c
  WHERE c.tenant_id = public.current_tenant_id() AND c.uuid = ? AND c.rol = 'emitidas' AND c.tipo_comprobante = 'I'
    AND c.serie ~ '^0[1-9]UD0601$'
+`;
+
+/**
+ * `[CSU.GL.5.2]` El XML de una global que se timbró desde la Suite, guardado en su pedido al timbrarla (`?` = su folio fiscal en
+ * mayúsculas). Sólo si el pedido quedó escrito. Se lee cuando `SQL_XML_GLOBAL` no tiene el XML: el de `fiscal.cfdis` manda.
+ */
+export const SQL_XML_DEL_PEDIDO = `
+SELECT p.sucursal, p.sucursal || 'UD0601' AS serie, p.kepler_folio AS folio, p.kepler_cfdi_xml AS xml
+  FROM finance.global_invoice_kepler_writes p
+ WHERE p.tenant_id = public.current_tenant_id() AND upper(p.kepler_uuid) = ? AND p.status = 'escrito' AND p.kepler_cfdi_xml IS NOT NULL
+ ORDER BY p.written_at DESC
+ LIMIT 1
 `;
