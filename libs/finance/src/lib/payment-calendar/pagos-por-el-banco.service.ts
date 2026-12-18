@@ -163,7 +163,8 @@ export class PagosPorElBancoService implements OnModuleInit, OnModuleDestroy {
     if (antes.length) return this.ligar(tenantId, id, e.sucursal, null, antes, 'ya estaba en Kepler (un intento anterior llegó)', tipo);
 
     const r = await this.kepler.entregar(e);
-    if (r.estado === 'escrito') return this.ligar(tenantId, id, r.kepler.sucursal, r.kepler.serie, r.kepler.folios, null, r.kepler.tipo);
+    // `[PGP.264]` R4: si se escribió hasta el saldo, la bitácora dice qué se escribió y qué quedó sin aplicar.
+    if (r.estado === 'escrito') return this.ligar(tenantId, id, r.kepler.sucursal, r.kepler.serie, r.kepler.folios, e.nota ?? null, r.kepler.tipo);
 
     // «Rechazado» puede ser un COMMIT que llegó y cuya respuesta se perdió: se pregunta antes de soltar.
     const despues = await this.kepler.foliosConReferencia(e.sucursal, e.referencia, tipo);
