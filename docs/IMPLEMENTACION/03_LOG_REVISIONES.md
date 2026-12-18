@@ -1033,10 +1033,13 @@ sin sesión (una ruta que no existe, 404). Todavía ninguna visita elegida desde
   cubeta o bulto buscaba el escalón de una pieza que no existe: el suyo no salía y, donde Kepler guarda un `PZA` viejo,
   salía ése (99205, bulto de $568.20, «desde 3 a $320.03»).
 - Arreglo: migración `20261204082056` (generada, `CREATE OR REPLACE`): `CUB`/`BTO` buscan su propia llave. El verificador
-  nombra la unidad con `unidadLegible` («cubetas»/«bultos»). Va en su propio PR, armado el 2026-12-18 sobre `main`;
-  sin soltar.
+  nombra la unidad con `unidadLegible` («cubetas»/«bultos»). Salió en el PR #835 (`917182433`), fusionado
+  y en prod el 2026-12-18.
 - Re-medido el 2026-12-18, antes del PR (prod, sólo lectura): 84,314 renglones, cambian **81** —los mismos 9 SKUs × 9
   tiendas—; Kepler movió dos precios desde el 4-dic (57009, 99040), no la forma del arreglo.
+- **En prod, medido el 2026-12-18** (sólo lectura): la migración se aplicó un minuto después del merge (batch 1512) y el
+  vigía desplegó sin espera; `/api/health` = `917182433`. La API del verificador en la tienda 01 da 51008 «desde 3
+  cubetas» a $234.00, y el testigo 06001 sigue igual. La pantalla de un mostrador no se miró (`[VAC.VISUAL]` ⏸️).
 
 **Cómo se midió (prod, sólo lectura).**
 - **Árbitro con dinero antes de escribir nada:** `kdm2` U-D, 120 días, tiendas 01–08, renglones de 3 o más de los 12 SKUs
@@ -1057,6 +1060,8 @@ la definición original, 0 residuos) · `tsc` api 0 · lint 0 en renglones nuevo
   midió qué cae ahí (`PZA`, vacía, `SER`, `CUB`, `BTO`, `IND`) y sólo se movió lo arbitrado.
 - El mismo mapeo vive en `label-compute.js`, que llena `commercial.product_label_prices`: lo que todavía lee esa tabla
   conserva el defecto (`[VAC.D1.1]`). No se arregló ahí a propósito: un importer no se extiende.
+- Cuando el código nombra la vista que cambia la migración, el merge y la migración van juntos. El PR lo dijo en su
+  descripción y en el tracker, la migración se aplicó un minuto después del merge y el despliegue no esperó.
 
 ## 2026-12-02 — `[VAC.COD.1]` `[VAC.COD.2]` `[VAC.HIS.1]` Los códigos de cada presentación en el verificador, y un historial que no reabre lo del 2026-09-14
 
