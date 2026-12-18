@@ -27,7 +27,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 /** DLE EOT 1: estado de la impresora en tiempo real (contesta aunque esté imprimiendo). */
 const ESTADO = Buffer.from([0x10, 0x04, 0x01]);
 /** Bits fijos de la respuesta a DLE EOT 1 (0 y 7 en 0; 1 y 4 en 1). Un byte que no los trae no es la respuesta. */
@@ -115,6 +115,8 @@ function crearAgente(config, opciones = {}) {
   const enlace = opciones.enlace || new EnlaceRed(config.impresora);
   const destino = `red ${config.impresora.host}:${config.impresora.puerto || 9100}`;
   const recientes = new Map();
+  // [PDV.SEG] Los envíos que se están mandando: dos pedidos iguales al mismo tiempo imprimían dos veces.
+  const enCurso = new Set();
 
   const llave = () => { try { return fs.readFileSync(archivoLlave, 'utf8').trim() || null; } catch { return null; } };
   const iguales = (a, b) => { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
@@ -155,7 +157,14 @@ function crearAgente(config, opciones = {}) {
       // La primera caja que se presenta desde un origen permitido se lleva la llave; después, nadie más.
       if (llave()) return responder(409, { error: 'ya_emparejado' });
       const nueva = crypto.randomBytes(24).toString('hex');
-      fs.writeFileSync(archivoLlave, nueva, { encoding: 'utf8', flag: 'wx' });
+      try {
+        fs.writeFileSync(archivoLlave, nueva, { encoding: 'utf8', flag: 'wx' });
+      } catch (e) {
+        // [PDV.SEG] Un archivo de llave vacío (o de puros espacios) tumbaba el programa con EEXIST. Vacío es «sin emparejar»;
+        // si otro pedido ganó la carrera y ya escribió una llave, ése se queda con ella.
+        if (e.code !== 'EEXIST' || llave()) return responder(409, { error: 'ya_emparejado' });
+        fs.writeFileSync(archivoLlave, nueva, { encoding: 'utf8', flag: 'w' });
+      }
       return responder(200, { llave: nueva });
     }
 
@@ -185,12 +194,16 @@ function crearAgente(config, opciones = {}) {
         if (typeof id !== 'string' || !id || id.length > 64 || typeof datos !== 'string' || !datos) return responder(400, { error: 'campos' });
         // Repetir el mismo envío (un reintento de red) no vuelve a imprimir ni a abrir la gaveta.
         if (recientes.has(id)) return responder(200, { ok: true, repetido: true });
+        if (enCurso.has(id)) return responder(409, { error: 'en_curso' });
         const buf = Buffer.from(datos, 'base64');
         if (!buf.length) return responder(400, { error: 'vacio' });
+        enCurso.add(id);
         try {
           await enlace.enviar(buf);
         } catch (e) {
           return responder(503, { error: 'impresora', detalle: e.message });
+        } finally {
+          enCurso.delete(id);
         }
         recientes.set(id, Date.now());
         if (recientes.size > IDS_RECORDADOS) recientes.delete(recientes.keys().next().value);

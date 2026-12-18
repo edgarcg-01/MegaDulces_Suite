@@ -116,6 +116,8 @@ export class AgenteCajaService {
     if (!r) return 'El programa de la caja no contestó. Revisa que esté abierto en esta computadora.';
     if (r.status === 401) return 'El programa de la caja no reconoce esta caja. Avisa a Sistemas.';
     if (r.status === 503) return 'La impresora no contestó. Revisa que esté prendida y con su cable de red.';
+    // [PDV.SEG] Ese mismo envío ya se está imprimiendo (un reintento que llegó a la vez): no es un error.
+    if (r.status === 409) return null;
     return r.ok ? null : 'El programa de la caja rechazó la impresión. Avisa a Sistemas.';
   }
 }

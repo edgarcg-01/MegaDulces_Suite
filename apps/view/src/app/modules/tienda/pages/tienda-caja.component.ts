@@ -34,6 +34,7 @@ import { ticketEscPos } from '../escpos-ticket';
 import {
   EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
   leerImporte, moverConteo, pesos, siguienteSinContar, avisoTrasEntrar, precioDeOrigen, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
+  type UltimoEscaneo,
 } from '../caja-motor';
 
 /**
@@ -517,7 +518,7 @@ export class TiendaCajaComponent implements OnDestroy {
   readonly lineas = signal<LineaCaja[]>([]);
   readonly sel = signal(-1);
   readonly destello = signal(-1);
-  private readonly ultimo = signal<{ indice: number; en: number } | null>(null);
+  private readonly ultimo = signal<UltimoEscaneo | null>(null);
   readonly estado = signal<Estado>('venta');
   readonly pagos = signal<Pago[]>([]);
   /** `[PDV.TPV]` Cobro con tarjeta o transferencia esperando la referencia de su comprobante (sin terminal conectada). */
@@ -785,7 +786,7 @@ export class TiendaCajaComponent implements OnDestroy {
         if (e.ctrlKey) { e.preventDefault(); this.pedir('cancelar', -1); }
         else if (!v) { e.preventDefault(); this.pedir('quitar', this.sel()); }
         return;
-      case 'F12': this.cerrarResultados(); this.cobrar(v); return;
+      case 'F12': this.cerrarResultados(); void this.cobrar(v); return;
     }
   }
 
@@ -810,18 +811,19 @@ export class TiendaCajaComponent implements OnDestroy {
     const res = this.resultados();
     if (res.length) {
       // `[PDV.CLI]` `1.58*palomita`: el resultado elegido entra con el peso o las piezas tecleadas antes del nombre.
-      const q = ((c) => (c.tipo === 'texto' ? c.cantidad : undefined))(leerComando(v));
-      const h = res[this.hit()]; this.cerrarResultados(); this.limpiar(); await this.agregarPorCodigo(h.codigo, q ?? 1, q !== undefined); return;
+      const ct = leerComando(v);
+      const q = ct.tipo === 'texto' ? ct.cantidad : undefined;
+      const h = res[this.hit()]; this.cerrarResultados(); this.limpiar(); await this.agregarPorCodigo(h.codigo, q ?? 1, q !== undefined, ct.tipo === 'texto' ? ct.comaDeMiles : undefined); return;
     }
     const c = leerComando(v);
     if (c.tipo === 'vacio') return this.avisarEscaneo('aviso', 'Escanea un producto. Para cobrar: F12.');
     if (c.tipo === 'invalido') return this.avisarEscaneo('error', c.razon);
     if (c.tipo === 'texto') return this.avisarEscaneo('error', 'Sin resultados para «' + c.texto + '». Prueba con otra palabra o con el código.');
     this.limpiar();
-    await this.agregarPorCodigo(c.codigo, c.cantidad, c.conCantidad);
+    await this.agregarPorCodigo(c.codigo, c.cantidad, c.conCantidad, c.comaDeMiles);
   }
 
-  private async agregarPorCodigo(codigo: string, cantidad: number, conCantidad: boolean): Promise<void> {
+  private async agregarPorCodigo(codigo: string, cantidad: number, conCantidad: boolean, comaDeMiles?: string): Promise<void> {
     const s = this.suc();
     if (!s) return this.avisarEscaneo('error', 'Elige la sucursal de la caja.');
     if (!this.turno()) { this.abrirApertura(); return this.avisarEscaneo('error', 'Abre el turno antes de vender: cuenta el fondo.'); }
@@ -840,13 +842,18 @@ export class TiendaCajaComponent implements OnDestroy {
     };
     if (linea.granel && !conCantidad) return this.avisarEscaneo('error', 'A granel: teclea el peso, *, y el código. Ejemplo: 1.884*' + codigo);
     if (!linea.granel && cantidad % 1) return this.avisarEscaneo('error', 'Este producto se vende por ' + linea.unidad + ': la cantidad va sin decimales.');
+    // [PDV.SEG] «1,000» en piezas: ¿mil o uno? No se adivina (entraba como UNA pieza).
+    if (!linea.granel && comaDeMiles) return this.avisarEscaneo('error', '¿' + comaDeMiles + ' es ' + comaDeMiles.replace(',', '') + '? Teclea la cantidad sin coma: ' + comaDeMiles.replace(',', '') + '*' + codigo + '. El producto NO entró al ticket.');
     const ls = [...this.lineas()];
     const i = linea.granel ? -1 : ls.findIndex((l) => !l.quitado && l.codigo === linea.codigo && l.unidad === linea.unidad);
     if (i >= 0) ls[i] = { ...ls[i], cantidad: ls[i].cantidad + cantidad };
     else ls.push({ ...linea, cantidad });
     this.lineas.set(ls);
     this.aviso.set(avisoTrasEntrar(this.aviso()));
-    this.tocar(i >= 0 ? i : ls.length - 1);
+    const k = i >= 0 ? i : ls.length - 1;
+    this.tocar(k);
+    // [PDV.SEG] Sólo el escaneo abre la ventana de corrección sin supervisor, y alcanza para lo que este escaneo puso.
+    this.ultimo.set({ indice: k, en: Date.now(), pendiente: linea.granel ? 1 : cantidad });
     this.tono(1320, 60);
   }
 
@@ -881,6 +888,7 @@ export class TiendaCajaComponent implements OnDestroy {
   private async correccionInmediata(i: number, l: LineaCaja): Promise<void> {
     const accion = l.cantidad > 1 ? 'bajar' : 'quitar';
     if (!(await this.anotar(actoRenglonQuitado(this.yo, this.ticketId, this.folio(), l, { accion, motivo: 'Corrección inmediata', inmediata: true })))) return;
+    this.ultimo.update((u) => (u && u.indice === i ? { ...u, pendiente: accion === 'quitar' ? 0 : (u.pendiente ?? 1) - 1 } : u));
     if (accion === 'bajar') this.cambiarLinea(i, { cantidad: l.cantidad - 1 });
     else this.cambiarLinea(i, { quitado: { motivo: 'Corrección inmediata', quien: 'sin supervisor, menos de 15 s' } });
     this.avisar('aviso', 'Corrección inmediata (menos de 15 s del escaneo).');
@@ -890,10 +898,15 @@ export class TiendaCajaComponent implements OnDestroy {
     const i = this.sel(), l = this.lineas()[i];
     if (!l || l.quitado) return;
     if (l.presentaciones.length < 2) return this.avisar('aviso', 'Este producto tiene una sola presentación.');
+    // [PDV.SEG] F4 bajaba la cantidad a 1 sin supervisor y sin dejar nada en el libro (10 PAQ de $219 → 1 PAQ de $23.48).
+    // Ahora sólo corrige lo recién escaneado, en sus 15 s, y conserva la cantidad; después se quita con supervisor (F10).
+    if (!esCorreccionInmediata(this.ultimo(), i, Date.now())) return this.avisar('aviso', 'La presentación se cambia en los 15 s del escaneo. Ahora: quita el renglón (F10) y escanéalo de nuevo.');
     const k = l.presentaciones.findIndex((p) => p.unidad === l.unidad);
     const n = l.presentaciones[(k + 1) % l.presentaciones.length];
-    this.cambiarLinea(i, { unidad: n.unidad, lista: n.lista, escalera: n.escalera, cantidad: 1, granel: /^KG/i.test(n.unidad) });
-    this.avisar('aviso', 'Presentación cambiada a ' + n.unidad + '. La cantidad volvió a 1: ajústala con + si hace falta.');
+    const granel = /^KG/i.test(n.unidad);
+    if (!granel && l.cantidad % 1) return this.avisar('aviso', n.unidad + ' va por pieza y este renglón trae ' + l.cantidad + ': quítalo (F10) y escanéalo de nuevo.');
+    this.cambiarLinea(i, { unidad: n.unidad, lista: n.lista, escalera: n.escalera, granel });
+    this.avisar('aviso', 'Presentación cambiada a ' + n.unidad + ': ' + l.cantidad + ' ' + n.unidad + '.');
   }
 
   private cambiarLinea(i: number, cambio: Partial<LineaCaja>): void {
@@ -903,7 +916,6 @@ export class TiendaCajaComponent implements OnDestroy {
 
   private tocar(i: number): void {
     this.sel.set(i);
-    this.ultimo.set({ indice: i, en: Date.now() });
     this.destello.set(i);
     setTimeout(() => { if (this.destello() === i) this.destello.set(-1); }, 400);
   }
@@ -985,10 +997,21 @@ export class TiendaCajaComponent implements OnDestroy {
     this.enfocar();
   }
 
-  cobrar(v: string): void {
+  async cobrar(v: string): Promise<void> {
     if (!this.tot().renglones) return this.avisar('aviso', 'El ticket está vacío.');
     const g = bloqueoPorGaveta(this.cajon.estado());
     if (g) return this.avisar('error', g);
+    // [PDV.SEG] El turno lo dice el libro del equipo, no la memoria de esta ventana: en la prueba de romper, otra pestaña
+    // entregó el corte y ésta siguió vendiendo en efectivo, y esa venta no entró en ningún esperado.
+    if (this.libroActivo()) {
+      const t = await this.libro.turnoAbierto().catch(() => undefined);
+      if (t === undefined) return this.avisar('error', 'No pude leer el turno guardado en este equipo: no se cobró. Reintenta; si sigue, avisa a Sistemas.');
+      if (!t) {
+        this.turno.set(null);
+        this.efectivoVendido.set(0);
+        return this.avisar('error', 'Este turno ya se cortó (en otra ventana o equipo). Abre turno (cuenta el fondo) y vuelve a cobrar: el ticket sigue aquí.');
+      }
+    }
     if (!v) { this.estado.set('cobro'); this.limpiar(); return; }
     const imp = leerImporte(v);
     if (imp === null) return this.avisar('error', 'Para cobrar con importe teclea sólo el número, por ejemplo 250, y F12.');
@@ -1073,6 +1096,8 @@ export class TiendaCajaComponent implements OnDestroy {
     const saldo = this.saldo();
     if (forma === 'Efectivo') { const err = errorEfectivo(recibido, saldo); if (err) return this.avisar('error', err); }
     else if (recibido > saldo) return this.avisar('error', forma + ' no puede ser mayor que lo que falta (' + pesos(saldo) + ').');
+    // [PDV.SEG] Un pago con comprobante de $0.00 se aceptaba (y dejaba el cobro trabado: con un pago aplicado no hay Esc).
+    else if (!(recibido > 0)) return this.avisar('error', 'Teclea el importe que pagó con ' + forma.toLowerCase() + ': no puede ser cero.');
     const aplicado = Math.min(recibido, saldo);
     const c = comprobante ?? { referencia: null, origen: 'manual' as const, terminal: null };
     this.pagos.update((p) => [...p, { forma, recibido, aplicado, cambio: forma === 'Efectivo' ? r2(recibido - aplicado) : 0, ...c }]);

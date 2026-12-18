@@ -821,6 +821,40 @@ contraseña de fábrica.
 **Rebanadas:** R1 esta PC con la Star de red · R2 una caja con BSC10 por USB, y se mide el sensor · R3 instalador, arranque
 solo, «Preparar caja» dice qué impresora tiene (cierra PDV.UI.7) y el censo lo cuenta.
 
+### 0.1i La caja contra fallas y contra el robo (`[PDV.SEG]`, pedido de Edgar, 2026-12-17)
+
+**Por qué.** Antes de manejar dinero real (D0), Edgar pidió dos pruebas: tratar de romper la caja y averiguar cómo podría
+robar una cajera. Las hicieron dos agentes el 2026-12-17: la de romper, en la caja de práctica de Yurécuaro (sin abrir la
+gaveta ni imprimir) y con pruebas nuevas; la de robo, leyendo la caja y el servidor y consultando prod sólo para leer.
+Quedan como pruebas que corren solas: `caja-adversarial.spec.ts`, `caja-fraude.spec.ts`, `caja-seguridad.spec.ts` y
+`ops/cajas/agente/agente-caja.adversarial.test.js`. Una prueba «HALLAZGO» pasa mientras el hueco siga abierto y se pone
+en rojo al cerrarlo.
+
+**Lo que está bien:** lo subido al servidor no se altera ni se borra (trigger y permisos de sólo insertar); el servidor
+revisa la secuencia y la huella de cada acto; la cajera no ve lo esperado ni sus diferencias; no se cancela un ticket ya
+cobrado; lo quitado y lo cancelado siempre se anotan. **El problema de fondo:** la caja anota sólo lo que ella decide, y
+el servidor acepta el contenido de cada acto sin recalcularlo.
+
+| # | Rebanada | Estado | Se cierra cuando |
+|---|---|---|---|
+| S1 | Lo que se cierra en la caja sin decisión: la corrección sin supervisor sólo la abre el escaneo y alcanza para lo escaneado (antes «+» y «−» quitaban cualquier renglón); F4 conserva la cantidad y sólo en esos 15 s (bajaba 10 a 1 sin rastro); «1,000» en piezas se pregunta (entraba como 1); la tarjeta pide importe mayor que 0 y una referencia con números que no sea un signo repetido; al cobrar se lee el turno del libro (otra ventana pudo cortarlo); el renglón recortado mide 42 también en la impresora; el programa de la caja (1.2.1) no imprime dos veces un envío repetido ni se cae con la llave vacía | 🔨 en código | se mira en la caja de práctica |
+| S2 | La gaveta que se abre para un retiro o un corte que no se hace (F8 o F7 y Esc) queda anotada y la ve la encargada | ⬜ | toca el tablero de excepciones del servidor |
+| S3 | Cada producto se anota al escanearlo: un ticket que queda abierto (recargar con el efectivo cobrado) es alarma | ⬜ | diseño |
+| S4 | El folio no se repite al recargar ni entre ventanas | ⬜ | lo trabaja otra sesión, sin commitear desde el 2026-12-17 |
+| S5 | La central recalcula lo esperado del corte con los actos del turno, y decide ella si una caja es de práctica | ⬜ | diseño |
+| S6 | El fondo lo asigna Tesorería o la encargada y se cuenta entre dos | ⬜ | decisión de Edgar |
+| S7 | Cada transferencia y cada tarjeta se concilian con el banco (V7 y TPV cubren sólo tarjeta) | ⬜ | decisión de Edgar |
+| S8 | El retiro: quién recibe (QR.1–QR.2) y cuánto entró a Caja General (V2) | ⬜ | QR y V2 |
+| S9 | El turno amarrado a su cajera: otra persona no vende ni corta en él | ⬜ | diseño |
+| S10 | Quien opera no revisa: 6 personas (2 cajeros y 4 auxiliares) tienen también el rol de encargado y ven sus propios cortes | ⬜ | decisión de Edgar |
+| S11 | Las PC de caja sin herramientas del navegador ni borrado de datos (sin eso se puede alterar el libro antes de que suba) | ⬜ | política de Chrome, sin medir |
+| S12 | En real, sin libro activo no se cobra | ⬜ | condición de D0 |
+
+Menores, sin rebanada todavía: el corte ciego se puede deducir sumando lo que se ve; la hora es la del equipo; F9
+reimprime sin bitácora; no hay devoluciones en la caja; no hay tope de cantidad; a granel con 4 decimales el papel no
+cuadra; si la orden de abrir la gaveta falla no se avisa; no se puede entregar un corte de $0. El tope del retiro (que no
+pase de lo que hay) **no** se pone: le diría a la cajera cuánto hay y rompería el corte ciego; lo cierra S8.
+
 ### 0.1h El ticket impreso: venta, retiro y corte (`[PDV.TKT]`, DT1–DT5 firmadas por Edgar, 2026-12-17)
 
 **Por qué.** En la prueba de punta a punta (2026-12-17) el ticket de venta salió desacomodado: se armaba a 45
@@ -1331,6 +1365,7 @@ commitear de otra sesión (fila LE y ADR-112), y una edición aquí viajaría en
 | 2026-12-17 | `[PDV.CLI]` **Dos hallazgos de la capacitación**: (1) al contar el fondo, el retiro o el corte no se podía volver a corregir una denominación, sólo empezar de nuevo con Esc; ahora ↑ ↓ o un clic en la fila vuelve a ella con su número puesto, Enter salta a la siguiente que falta contar y el paso de confirmar no deja pasar una sin contar. (2) Con peso o piezas sólo se podía poner el código; ahora `1.58*palomita` busca «palomita» y el producto elegido entra con 1.58. **Mirado en prod** (`884da0588`, Yurécuaro, práctica): `2*palomita` encontró las palomitas y la elegida entró con 2 piezas; `1.5*palomita 450` se rechazó por ser de pieza; en un retiro, ↑ volvió a $500 con su 2 puesto, se corrigió a 3 y Enter siguió en $200, y un clic en $1,000 volvió a ella con su 1 | Claude (hallazgos de la capacitación) |
 | 2026-12-17 | `[PDV.AGT]` **R1 ✅ en prod y mirado** (`f87f0c1bf`, con la CSP que deja a la caja hablar con `127.0.0.1:17411`): en Yurécuaro, práctica, «Conectar gaveta» se emparejó con el programa y calibró por la Star de red; un cobro en efectivo abrió la gaveta sola y la caja dijo «abierta» al segundo; F9 dijo «Ticket enviado a la impresora.» y el ticket salió completo y cortado (lo vio el usuario). Chrome pide el permiso de red local una vez por PC. Queda R2 (BSC10 por USB) y R3 (instalador) | Claude (pedido de Edgar) |
 | 2026-12-17 | `[PDV.AGT]` **R3 en código** (§0.1g): instalador del programa de la caja (armar la carpeta con `node.exe` verificado, instalar, arranque solo, vigilante, desinstalar, `-Buscar` y `-Reemparejar`), salida en orden del programa, re-emparejamiento solo de la caja y su estado en «Turno y equipo», y el censo cuenta qué cajas pueden instalarlo. Probado en esta PC con la Star de red: instala, no deja dos copias, se levanta solo a los ~5 s, actualizar conserva la configuración, desinstalar no deja nada. Hallazgo: un cierre forzado puede dejar ocupada a la Star más de 200 s; el cierre en orden lo evita al actualizar o quitar. Falta verlo desde la caja en prod | Claude (pedido de Edgar) |
+| 2026-12-18 | `[PDV.SEG]` **La caja contra fallas y contra el robo** (pedido de Edgar): dos pruebas, de romper y de robo, con 22 y 12 hallazgos; quedan como pruebas que corren solas. S1 en código: la corrección sin supervisor, F4, «1,000», la referencia de tarjeta, el turno leído del libro al cobrar, el renglón de 42 en la impresora y dos defectos del programa de la caja (1.2.1). Cada arreglo con su prueba negativa. S2–S12 anotadas para priorizar (§0.1i) | Claude (pedido de Edgar) |
 | 2026-12-17 | `[PDV.TKT]` **El ticket impreso** (pedido de Edgar, tras la prueba de punta a punta): DT1–DT5 firmadas y T1 en código. El ticket de venta se arma al ancho que dice el programa de la caja (1.2.0, `columnas`; 42 si no lo dice) y en modo «mostrador»: la fecha y el folio en un renglón, cada partida en dos sin código ni impuesto. La reimpresión de Kepler no cambia (sus pruebas, intactas, pasan). Prueba nueva con el ticket real del 17-dic: a 42 ningún renglón pasa del ancho; con el ancho ignorado, 4 de 5 en rojo. T5 (WhatsApp) agregado | Claude (pedido de Edgar) |
 | 2026-12-17 | `[PDV.AGT]` **Prueba de punta a punta en prod, en práctica** (Yurécuaro, la PC de Sistemas con la Star de red y su gaveta): corte del turno anterior, apertura con fondo, ticket con precio por volumen, cambio de presentación, renglón quitado con supervisor, verificador de precio, cliente registrado, cobro en efectivo con el cambio correcto y la gaveta abierta sola, ticket impreso y cortado con el cliente arriba (lo vio Edgar), ticket cancelado con supervisor, retiro con el PIN de quien recibe y corte final. En la revisión de arqueos se ven todos los actos y el corte «contó $784.50 de $784.28 esperados · +$0.22», que cuadra con fondo + venta − retiro. Sin defectos. Lo no medido: la caja de una sucursal, sin administrador, el corte de luz y R2 | Claude (pedido de Edgar) |
 | 2026-12-17 | `[PDV.AGT]` **R3 en prod y mirado** (`874eeb5bb`): con el programa reinstalado (sin llave) y la caja con la llave vieja, al recargar la caja se emparejó sola, lee la gaveta por él («Gaveta cerrada») y «Turno y equipo» dice «Programa de la caja 1.1.0 · impresora contesta». La Star de Sistemas quedó con «#9100 Data Timeout» en 30 s: 11 de 11 cierres forzados volvieron a imprimir en 7 s. Falta: una caja de sucursal, sin administrador, y R2 (BSC10 por USB) | Claude (pedido de Edgar) |
