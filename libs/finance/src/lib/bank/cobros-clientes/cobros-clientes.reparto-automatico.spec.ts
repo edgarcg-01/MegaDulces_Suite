@@ -17,7 +17,7 @@ import { CobroClienteKeplerAdapter, repartoSinClicEncendido } from './registrar-
  */
 type Factura = HechosCobrosClientes['facturas'][number];
 const factura = (folio: string, fecha: string, saldo: number): Factura => ({
-  sucursal: '06', cliente: 'C1001', folio, doc_code: 'UD0801', importe: saldo, saldo, fecha, vencimiento: null, aplicaciones: [],
+  sucursal: '06', cliente: 'C1001', folio, doc_code: 'UD0801', importe: saldo, saldo, fecha, vencimiento: null, aplicaciones: [], metodo_pago: 'PPD',
 });
 const hechos = (importe: number, facturas: Factura[], cobros: HechosCobrosClientes['cobros'] = []): HechosCobrosClientes => ({
   depositos: [{ line_key: 'M1', fecha: '2026-12-08', importe, textos: ['SPEI RECIBIDO MD06C1001'] }],
@@ -83,6 +83,14 @@ describe('[CAU.4.6] el reparto que hace la Suite sola', () => {
     // Un cobro reciente en OTRA de esas cuentas también lo frena: el código es el mismo cliente para el banco.
     const cobro = { sucursal: '02', folio: '0000700', cliente: 'C1001', total: 1000, fecha_pago: '2026-12-07', forma_pago: '03', facturas: [] };
     expect(repartoAutomatico(x, { ...h, cobros: [cobro] }, textos(h), new Set(SUC.slice(1)), FORMAS)).toBeNull();
+  });
+
+  it('no reparte si el cliente debe una factura timbrada PUE o sin timbre: no lleva complemento y el dinero pudo ser para ella', () => {
+    const pue = { ...factura('0000940', '2026-11-28', 700), metodo_pago: 'PUE' };
+    expect(reparte(hechos(1800, [...DOS, pue]))).toBeNull();
+    expect(reparte(hechos(1800, [...DOS, { ...pue, metodo_pago: null }]))).toBeNull();
+    // Una PUE fechada después del depósito no cuenta: el dinero no pudo ser para ella.
+    expect(reparte(hechos(1800, [...DOS, { ...pue, fecha: '2026-12-10' }]))).not.toBeNull();
   });
 
   it('no reparte lo que la Suite ya intentó: lo rechazado o en duda espera a una persona', () => {

@@ -270,7 +270,7 @@ export function cuentasParaRepartir(
  *
  * La regla de imputación: si una factura viva vale exactamente el depósito, ésa (la más vieja, si hay varias): el cliente
  * pagó esa factura. Si no, de la más vieja a la más nueva, y la última se paga en parte. Sólo facturas fiscales fechadas
- * hasta el depósito; hasta `FACTURAS_MAXIMAS_POR_COBRO`.
+ * hasta el depósito; hasta `FACTURAS_MAXIMAS_POR_COBRO`. Y todas timbradas `PPD`: con una viva PUE o sin timbre, no reparte.
  */
 export function repartoAutomatico(
   x: CobroClienteDto,
@@ -295,6 +295,10 @@ export function repartoAutomatico(
     .filter((f) => f.sucursal === sucursal && f.cliente.trim().toUpperCase() === cliente && esFacturaFiscal(f.doc_code)
       && Number(f.saldo) > 0.005 && f.fecha <= x.fecha_banco)
     .sort((a, b) => (a.fecha + doctoDe(a)).localeCompare(b.fecha + doctoDe(b)));
+  // ⛔ Sólo una factura PPD lleva complemento de pago: Kepler no ofrece una PUE ni una sin timbre en el cobro CFDI. Y si
+  // el cliente debe alguna de ésas, el dinero pudo ser para ella: decide Crédito (medido el 2026-12-18: 7 PUE y 14 sin
+  // timbre vivas, en 5 y 11 clientes; el primer reparto automático se rechazó por una PUE).
+  if (vivas.some((f) => f.metodo_pago !== 'PPD')) return null;
   const importe = Math.round(x.importe * 100);
   const exacta = vivas.find((f) => Math.round(Number(f.saldo) * 100) === importe);
   if (exacta) return { sucursal, cliente, facturas: [{ docto: doctoDe(exacta), monto: importe / 100 }] };
