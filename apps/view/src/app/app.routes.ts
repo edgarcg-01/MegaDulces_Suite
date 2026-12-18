@@ -110,6 +110,13 @@ export const routes: Routes = [
     path: 'pedido/:folio',
     loadComponent: () => import('./modules/almacen/pages/pedido-publico.component').then(m => m.PedidoPublicoComponent),
   },
+  // `[PDV.VAL]` R1d El cliente pide la factura desde el QR de su ticket de la caja, en su celular y sin cuenta. Mismo molde
+  // que `deposito/:token`: al tope, fuera del layout y sin guard; la autoridad es el código del papel (128 bits al azar),
+  // que el servidor busca por su huella en cada uso. `factura` está en `RUTAS_PUBLICAS`.
+  {
+    path: 'factura/t/:token',
+    loadComponent: () => import('./modules/tienda/factura-qr/factura-qr.component').then(m => m.FacturaQrComponent),
+  },
   // ⭐⭐ `[CG.84]` **FIRMAR SIN INICIAR SESIÓN.** Edgar, 2026-10-13: *"el no password para
   // firmar"*.
   //
