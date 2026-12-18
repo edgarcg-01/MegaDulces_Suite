@@ -1112,7 +1112,22 @@ export class LabelComponent implements AfterViewInit, OnChanges, OnDestroy {
    * ya consume (el 06001 decía «1 no entra» sin que se hubiera recortado nada).
    */
   get renglonesOcultos(): number {
-    return Math.max(0, this.candidatos.length - this.renglones.length);
+    return this.renglonesFuera.length;
+  }
+
+  /**
+   * `[ETQ-AVISO.1]` CUÁLES renglones no entraron, no sólo cuántos: la cola tiene que poder decir QUÉ
+   * se queda fuera. Con el puro número decía «⚠ 1 no entra» en ámbar y una promotora leyó «este
+   * producto no pasa» (ALMENDRA CONFITADA 10 KG, 30540, 2026-11-25), cuando la etiqueta salía
+   * completa: lo que cedía era el mayoreo de la caja de 10 kg, «3 o más» a 1.7 % de descuento.
+   *
+   * Medido en prod ese día, sin oferta y con el precio grande por defecto: **1,901 etiquetas** (2.27 %,
+   * 216 SKUs) tienen algo fuera, y en **las 1,901 es sólo un peldaño de mayoreo** — ninguna pierde un
+   * precio de lista. Misma regla que `recortar`: se resta, no se replica.
+   */
+  get renglonesFuera(): RenglonEtiqueta[] {
+    const quedan = new Set(this.renglones.map((r) => r.clave));
+    return this.candidatos.filter((r) => !quedan.has(r.clave));
   }
 
   /**

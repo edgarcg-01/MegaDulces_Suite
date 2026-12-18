@@ -9,6 +9,9 @@
 ---
 
 ## [Unreleased]
+### Fixed — Etiquetas: el aviso de la cola dice qué se queda fuera de la etiqueta (ETQ-AVISO.1 · 2026-11-25 · en PR, sin soltar)
+- Donde decía «⚠ 1 no entra», ahora dice qué no cabe: «Sale sin el mayoreo de caja 10 kg», sin tono de alerta, porque la etiqueta sale con todos sus precios. Pasaba en 1,901 etiquetas de 216 productos, y en todas lo único que faltaba era un precio de mayoreo.
+- El aviso en ámbar queda sólo para cuando no cabe el precio de una presentación.
 ### Fixed — Lo que la Suite escribe en Kepler lleva la hora real del ticket (KR.18 · 2026-12-18 · en código, sin soltar)
 - Los traspasos y las compras que la Suite escribe en Kepler llevaban la hora del documento plantilla: en el Tablero de pedidos se veían «en el futuro» (escritos a las 00:10, decían 22:10). Ahora llevan la hora de México en que se escribieron.
 - Internal: `kdm1.c62` va con el mismo parámetro que `c69` (`SQL_ENCABEZADO_CAPTURA`, `kepler-requisition-sink`), como ya lo hace el pedido de Telemarketing.
