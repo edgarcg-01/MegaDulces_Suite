@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Added — Finanzas › Cortes y arqueos › Factura global: imprimirla y bajar su XML desde el panel del día (CSU.GL.5 R5a · 2026-12-17 · en código, sin soltar)
+- Cada global cuyo XML ya llegó trae «Descargar PDF», «Descargar XML» y «Ver factura». Si su XML no ha llegado, lo dice y manda a imprimirla desde Kepler.
+- El XML se baja tal cual lo guarda la Suite, byte por byte.
+- El PDF se arma con el XML: emisor, receptor, un renglón por ticket, impuestos, total con letra, sellos y el QR del SAT. Un día grande sale en varias hojas, cada una con su folio fiscal y su número de página.
+- Lo ve quien ya ve la pestaña, y sólo de facturas globales de su alcance. Ya no hace falta el permiso de los CFDI.
+- Internal: ruta nueva `GET finance/cortes-sucursales/factura-global/:uuid/xml` con `FINANCE_CORTES_VER`. Sin migración ni permisos nuevos. El visor de CFDI acepta otra ruta para leer el XML.
 ### Changed — Compras y Autoabasto: el traspaso aprobado que no sale a Kepler se reintenta y, si no, se cierra diciendo por qué (PQ.198 R1 · 2026-12-17 · en código, sin soltar)
 - Cada 30 minutos la Suite vuelve a mandar los traspasos aprobados que no salieron, hasta el final del día siguiente a su aprobación.
 - Desde el segundo intento no se manda lo que quien surte ya tiene pedido a esa sucursal con esos productos. Si de verdad falta, «Mandar de todos modos».

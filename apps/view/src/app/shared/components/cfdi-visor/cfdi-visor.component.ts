@@ -17,6 +17,10 @@ type Estado = 'vacio' | 'cargando' | 'sin_xml' | 'error' | 'ilegible' | 'listo';
  * Va dentro de un `app-side-peek`. Pide el XML a `GET /fiscal/cfdi/:uuid/xml` (permiso
  * FISCAL_CFDI_VER). Distingue «todavía no hay XML» (404: el feed del ADD los completa del más
  * nuevo al más viejo) de «falló la red»: no son lo mismo y piden cosas distintas.
+ *
+ * `[CSU.GL.5]` Una pantalla que abre sus facturas con la llave de su acto le pasa su propia ruta (`xmlUrl`): la factura
+ * global la lee con el permiso de Cortes, no con el de todo el almacén de CFDI. Con `xmlUrl`, el aviso de «todavía no
+ * hay XML» es el suyo (`avisoSinXml`), y si la pantalla ya ofrece bajar el XML, `conDescarga` en `false` quita el botón de aquí.
  */
 @Component({
   selector: 'app-cfdi-visor',
@@ -27,18 +31,22 @@ type Estado = 'vacio' | 'cargando' | 'sin_xml' | 'error' | 'ilegible' | 'listo';
     @switch (estado()) {
       @case ('cargando') { <p class="cv-nota">Cargando la factura…</p> }
       @case ('sin_xml') {
+        @if (avisoSinXml(); as aviso) { <p class="cv-nota">{{ aviso }}</p> } @else {
         <p class="cv-nota">
           El XML de esta factura todavía no se copia del ADD de ContPAQi. Se van guardando del más
           nuevo al más viejo; vuelve a intentarlo más tarde.
         </p>
+        }
       }
       @case ('error') { <p class="cv-nota cv-mal">No se pudo cargar la factura. Revisa tu conexión y vuelve a abrirla.</p> }
       @case ('ilegible') { <p class="cv-nota cv-mal">El documento guardado no es un CFDI legible.</p> }
       @case ('listo') {
         @if (cfdi(); as c) {
           <div class="cv-acciones">
+            @if (conDescarga()) {
             <p-button type="button" label="Descargar XML" icon="pi pi-download" size="small"
                       styleClass="p-button-outlined p-button-secondary" (click)="descargar()" />
+            }
             @if (urlSat(); as u) {
               <a class="cv-link" [href]="u" target="_blank" rel="noopener">
                 <i class="pi pi-external-link" aria-hidden="true"></i> Verificar en el SAT
@@ -114,6 +122,12 @@ type Estado = 'vacio' | 'cargando' | 'sin_xml' | 'error' | 'ilegible' | 'listo';
 export class CfdiVisorComponent {
   /** UUID del CFDI a mostrar. null = nada. */
   readonly uuid = input<string | null>(null);
+  /** `[CSU.GL.5]` La ruta del XML de la pantalla que lo usa. null = el almacén de CFDI (`FISCAL_CFDI_VER`). */
+  readonly xmlUrl = input<string | null>(null);
+  /** `[CSU.GL.5]` Qué decir si el XML no ha llegado (404). null = el aviso del almacén de CFDI. */
+  readonly avisoSinXml = input<string | null>(null);
+  /** `[CSU.GL.5]` `false` si la pantalla ya ofrece bajar el XML por su cuenta. */
+  readonly conDescarga = input(true);
 
   readonly estado = signal<Estado>('vacio');
   readonly cfdi = signal<CfdiLeido | null>(null);
@@ -124,15 +138,15 @@ export class CfdiVisorComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   constructor() {
-    effect(() => this.cargar(this.uuid()));
+    effect(() => this.cargar(this.uuid(), this.xmlUrl()));
   }
 
-  private cargar(uuid: string | null) {
+  private cargar(uuid: string | null, ruta: string | null) {
     this.carga?.unsubscribe();
     this.cfdi.set(null); this.urlSat.set(null); this.xml = null;
     if (!uuid) { this.estado.set('vacio'); return; }
     this.estado.set('cargando');
-    this.carga = this.http.get(`${environment.apiUrl}/fiscal/cfdi/${encodeURIComponent(uuid)}/xml`, { responseType: 'text' })
+    this.carga = this.http.get(ruta ?? `${environment.apiUrl}/fiscal/cfdi/${encodeURIComponent(uuid)}/xml`, { responseType: 'text' })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (xml) => {

@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnInit, com
 import { Location } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { EMPTY, catchError, exhaustMap, timer, type Subscription } from 'rxjs';
 import { MessageService } from 'primeng/api';
@@ -27,6 +27,9 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { SegmentedComponent, SegOption } from '../../../shared/components/segmented/segmented.component';
 import { CfdiVisorComponent } from '../../../shared/components/cfdi-visor/cfdi-visor.component';
+import { leerCfdiXml } from '../../../shared/components/cfdi-visor/cfdi-xml';
+import { descargarArchivo } from '../../../shared/util/descargar-archivo';
+import { textoDe } from '../../../core/http/blob-error';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { exportXlsx } from '../../../shared/export/xlsx-export';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
@@ -237,9 +240,15 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
                     @if (pedidaPor(g.folio); as x) { <dt>Pedida desde aquí</dt><dd>{{ x }}</dd> }
                     <dt>Folio fiscal</dt><dd class="fg-mono fg-uuid">@if (g.uuid) { {{ g.uuid }} } @else { <span class="muted">Sin dato: su XML no ha llegado</span> }</dd>
                   </dl>
-                  @if (g.uuid && puedeVerCfdi()) {
-                    <button pButton type="button" class="p-button-sm p-button-outlined fg-tap" [attr.aria-expanded]="cfdi() === g.uuid" (click)="cfdi.set(cfdi() === g.uuid ? null : g.uuid)"><span class="p-button-icon p-button-icon-left pi pi-file" aria-hidden="true"></span><span class="p-button-label">{{ cfdi() === g.uuid ? 'Ocultar factura' : 'Ver factura' }}</span></button>
-                    @if (cfdi() === g.uuid) { <app-cfdi-visor [uuid]="g.uuid" /> }
+                  @if (g.uuid && g.con_xml) {
+                    <div class="fg-acc">
+                      <button pButton type="button" class="p-button-sm p-button-outlined fg-tap" [loading]="bajando() === g.uuid + '|pdf'" [disabled]="!!bajando()" (click)="bajar(g.uuid, 'pdf')"><span class="p-button-icon p-button-icon-left pi pi-file-pdf" aria-hidden="true"></span><span class="p-button-label">Descargar PDF</span></button>
+                      <button pButton type="button" class="p-button-sm p-button-outlined fg-tap" [loading]="bajando() === g.uuid + '|xml'" [disabled]="!!bajando()" (click)="bajar(g.uuid, 'xml')"><span class="p-button-icon p-button-icon-left pi pi-download" aria-hidden="true"></span><span class="p-button-label">Descargar XML</span></button>
+                      <button pButton type="button" class="p-button-sm p-button-outlined fg-tap" [attr.aria-expanded]="cfdi() === g.uuid" (click)="cfdi.set(cfdi() === g.uuid ? null : g.uuid)"><span class="p-button-icon p-button-icon-left pi pi-file" aria-hidden="true"></span><span class="p-button-label">{{ cfdi() === g.uuid ? 'Ocultar factura' : 'Ver factura' }}</span></button>
+                    </div>
+                    @if (cfdi() === g.uuid) { <app-cfdi-visor [uuid]="g.uuid" [xmlUrl]="urlXml(g.uuid)" [conDescarga]="false" avisoSinXml="Su XML no ha llegado. Imprímela desde Kepler." /> }
+                  } @else if (g.uuid) {
+                    <p class="fg-hint">Su XML no ha llegado. Imprímela desde Kepler.</p>
                   }
                 </section>
               }
@@ -367,6 +376,7 @@ const mismaPagina = (s: { clave: string; n: number }, antes?: { source: { clave:
     .fg-note .pi { color:var(--text-muted); margin-top:.15rem; }
     .fg-global { display:flex; flex-direction:column; align-items:flex-start; gap:.6rem; padding-top:var(--sp-3); border-top:1px solid var(--border-color); }
     .fg-global app-cfdi-visor { align-self:stretch; }
+    .fg-acc { display:flex; flex-wrap:wrap; gap:.5rem; }
     .fg-global dl { display:grid; grid-template-columns:minmax(6rem, max-content) minmax(0, 1fr); gap:.3rem var(--sp-4); margin:0; font-size:var(--fs-sm); }
     .fg-global dt { color:var(--text-muted); }
     .fg-global dd { margin:0; min-width:0; }
@@ -393,7 +403,6 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
   private readonly url = `${environment.apiUrl}/finance/cortes-sucursales/factura-global`;
   private readonly perms = inject(PermissionsService);
   private readonly toast = inject(MessageService);
-  readonly puedeVerCfdi = this.perms.has$(Permission.FISCAL_CFDI_VER);
   /** Sólo quien lleva la llave a su nombre o por su puesto (D4): el acceso total no basta. El servidor exige lo mismo. */
   readonly puedeTimbrar = computed(() => this.perms.hasExplicit(Permission.FINANCE_CORTES_TIMBRAR_GLOBAL));
   private sub: Subscription | null = null;
@@ -550,6 +559,46 @@ export class FinanzasFacturaGlobalComponent implements OnInit {
   readonly tq = signal('');
   readonly cfdi = signal<string | null>(null);
   readonly exportando = signal(false);
+  /** `[CSU.GL.5]` `«uuid»|pdf` o `«uuid»|xml` mientras se baja: un segundo clic no pide otra. */
+  readonly bajando = signal<string | null>(null);
+
+  /** `[CSU.GL.5]` El XML de una global con la llave de la pestaña (D8), no con la del almacén de CFDI. */
+  urlXml(uuid: string): string {
+    return `${this.url}/${encodeURIComponent(uuid)}/xml`;
+  }
+
+  /** `[CSU.GL.5]` R5a — La factura impresa (el PDF se arma aquí, de su XML) o su XML, con el nombre de su serie y folio. */
+  bajar(uuid: string, que: 'pdf' | 'xml'): void {
+    if (this.bajando()) return;
+    this.bajando.set(`${uuid}|${que}`);
+    // Como archivo, no como texto: leído como texto, el navegador le quita la marca BOM y el XML bajado ya no sería el guardado.
+    this.http.get(this.urlXml(uuid), { responseType: 'blob' }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: async (archivo) => {
+        try {
+          const xml = await textoDe(archivo);
+          if (que === 'pdf') {
+            const { pdfFacturaGlobal } = await import('../factura-global-pdf');
+            if (!(await pdfFacturaGlobal(xml))) this.toast.add({ severity: 'error', summary: 'No se armó el PDF', detail: 'El XML guardado no es una factura timbrada.' });
+          } else {
+            const c = leerCfdiXml(xml);
+            descargarArchivo(archivo, c?.serie && c.folio ? `${c.serie}-${c.folio}.xml` : `${uuid}.xml`);
+          }
+        } catch {
+          this.toast.add({ severity: 'error', summary: que === 'pdf' ? 'No se armó el PDF' : 'No se bajó el XML', detail: 'Vuelve a intentarlo.' });
+        } finally {
+          this.bajando.set(null);
+        }
+      },
+      error: async (e: HttpErrorResponse) => {
+        this.bajando.set(null);
+        // Pedido como archivo, el cuerpo del error llega como archivo: se lee su JSON para que hable el servidor.
+        let error: unknown = e.error;
+        if (error instanceof Blob) error = await textoDe(error).catch(() => null);
+        if (typeof error === 'string') { try { error = JSON.parse(error); } catch { /* se queda como texto */ } }
+        this.toast.add({ severity: 'error', summary: 'No se bajó la factura', detail: motivoHttp({ status: e.status, error: error as never }, 'bajar la factura') });
+      },
+    });
+  }
 
   readonly abierto = computed(() => {
     const a = this.abre();

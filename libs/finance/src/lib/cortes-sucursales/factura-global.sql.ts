@@ -157,18 +157,22 @@ SELECT x.sucursal, to_char(x.fecha, 'YYYY-MM-DD') AS fecha, x.caja, x.apertura, 
  * El total del CFDI es el testigo externo (difiere de `kdm1.c16` en centavos por el redondeo de impuestos). Si el SAT lo
  * tiene vigente no se sabe: `fiscal.cfdis.estatus_sat` dice «desconocido» en todas (medido el 2026-12-15).
  * `con_tickets` = ya llegó algún renglón suyo ligado a un ticket: la cabecera y los renglones se replican por separado.
+ * `[CSU.GL.5]` `con_xml` = su XML ya está en la Suite. UUID, total y XML salen de UNA fila (antes, `min(uuid)` y `max(total)`
+ * por documento): con dos CFDI del mismo folio, el botón no ofrecería el XML de otra factura. Medido el 2026-12-17, en los
+ * 90 días anteriores: ninguna serie y folio de global tiene dos CFDI, así que ninguna cifra cambia.
  */
 export const SQL_GLOBALES = `
 WITH x AS MATERIALIZED (
-  SELECT c.serie || '-' || btrim(c.folio) AS documento, min(c.uuid::text) AS uuid, max(c.total) AS total
+  SELECT DISTINCT ON (c.serie || '-' || btrim(c.folio)) c.serie || '-' || btrim(c.folio) AS documento, c.uuid::text AS uuid,
+         c.total, (c.xml IS NOT NULL) AS con_xml
     FROM fiscal.cfdis c
    WHERE c.tenant_id = public.current_tenant_id() AND c.rol = 'emitidas' AND c.serie LIKE '%UD0601'
      AND c.fecha >= ?::date - 1 - ?::integer AND c.fecha < ?::date + 40
-   GROUP BY 1
+   ORDER BY c.serie || '-' || btrim(c.folio), c.uuid
 )
 SELECT h.sucursal, btrim(h.c6) AS folio, to_char(h.c9::date, 'YYYY-MM-DD') AS fecha, round(h.c16::numeric, 2) AS total,
        to_char(h.c68::date, 'YYYY-MM-DD') AS capturada, btrim(h.c69::text) AS hora, btrim(h.c67) AS usuario,
-       x.uuid, round(x.total::numeric, 2) AS total_cfdi,
+       x.uuid, round(x.total::numeric, 2) AS total_cfdi, coalesce(x.con_xml, false) AS con_xml,
        EXISTS (SELECT 1 FROM kepler_ods.kdm2 l WHERE l.sucursal = h.sucursal AND l.c1 = h.c1 AND l.c2 = 'U' AND l.c3 = 'D' AND l.c4 = 6
                   AND l.c5 = h.c5 AND l.c6 = h.c6 AND l.c19 = 'D' AND l.c20 = 10) AS con_tickets
   FROM kepler_ods.kdm1 h
@@ -176,4 +180,17 @@ SELECT h.sucursal, btrim(h.c6) AS folio, to_char(h.c9::date, 'YYYY-MM-DD') AS fe
  WHERE h.c2 = 'U' AND h.c3 = 'D' AND h.c4 = 6 AND h.c1 = h.sucursal AND h.sucursal = ANY(?::text[])
    AND coalesce(h.c43, '') <> 'C' AND h.c9::date BETWEEN ?::date - ?::integer AND ?::date + ?::integer
  ORDER BY 1, 2
+`;
+
+/**
+ * `[CSU.GL.5]` El XML de UNA factura global, por su folio fiscal (`?` = el UUID en mayúsculas, como lo guarda
+ * `fiscal.cfdis`). Sólo una emitida, de ingreso y con la serie de una global (`{sucursal}UD0601`): la ruta abre con el
+ * permiso de la pestaña, no con el del almacén de CFDI, así que no entrega ninguna otra factura (D8). La sucursal sale de la
+ * serie y el servicio la compara con el alcance de quien pregunta.
+ */
+export const SQL_XML_GLOBAL = `
+SELECT left(c.serie, 2) AS sucursal, c.serie, btrim(c.folio) AS folio, c.xml
+  FROM fiscal.cfdis c
+ WHERE c.tenant_id = public.current_tenant_id() AND c.uuid = ? AND c.rol = 'emitidas' AND c.tipo_comprobante = 'I'
+   AND c.serie ~ '^0[1-9]UD0601$'
 `;
