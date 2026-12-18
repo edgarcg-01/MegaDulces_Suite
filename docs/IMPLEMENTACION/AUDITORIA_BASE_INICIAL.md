@@ -1711,8 +1711,11 @@ del HTML — eso queda como deuda nombrada, no como arreglo silencioso.
   emitidos; cuál de las dos, lo dice el contador. El importe no se publica aquí: es una cifra del negocio.
 - **Toca a `[CSU.45]`:** su detector de doble factura cuenta estos casos. No es lo vendido facturado dos veces: es la
   pieza devuelta en la global (NCC D6).
-- **NO MEDIDO:** el mecanismo interno de Kepler (se infiere que la devolución regresa `kdm2.c24` al ticket), la póliza
-  de la `U-A-25`, y lo anterior a oct-2026 (las `U-A-25` no tenían liga).
+- **Medido el 2026-12-15** (`database/scripts/ncc0-devoluciones-en-global-prod.js`, fase NCC §1.4): la devolución le regresa
+  al ticket su pendiente por exactamente lo devuelto (137 de 137; sin devolución, 492 de 492 en cero) y la global lo toma. La
+  `U-A-25` baja la venta en su póliza y la global la vuelve a subir: **la contabilidad también queda inflada**. Del 1-oct al
+  14-dic, 345 de 366; el XML cuadra en 331 de 331.
+- **NO MEDIDO:** lo anterior a oct-2026 (las `U-A-25` no tenían liga).
 
 ---
 
