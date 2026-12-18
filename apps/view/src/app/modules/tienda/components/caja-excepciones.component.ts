@@ -83,10 +83,12 @@ import {
               <td role="cell" class="comm-num" data-label="Cancelados y su importe con impuestos" [class.cx-hay]="f.c.tickets_cancelados > 0">
                 <span>{{ f.c.tickets_cancelados }} @if (f.c.tickets_cancelados) { <span class="cx-u">· {{ money(f.c.cancelado_con_impuestos) }}</span> }</span>
               </td>
-              <td role="cell" class="comm-num" data-label="Gaveta abierta sin venta, retiro ni corte" [class.cx-hay]="f.c.gaveta_sin_orden + (f.c.gaveta_sin_acto ?? 0) > 0">
+              <td role="cell" class="comm-num" data-label="Gaveta abierta sin venta, retiro ni corte" [class.cx-hay]="f.c.gaveta_sin_orden + (f.c.gaveta_sin_acto ?? 0) + (f.c.gaveta_sensor_caido ?? 0) > 0">
                 @if (f.c.gaveta_aperturas > 0) { {{ f.c.gaveta_sin_orden + (f.c.gaveta_sin_acto ?? 0) }} }
                 @else if (f.c.gaveta_sin_acto) { {{ f.c.gaveta_sin_acto }} <span class="cx-u">· sin sensor</span> }
                 @else { <span class="cx-sin">Sin dato</span> }
+                <!-- [PDV.SEG] G3: con el sensor caído, abrirla con la llave no deja rastro: la cifra de arriba puede quedarse corta. -->
+                @if (f.c.gaveta_sensor_caido) { <span class="cx-u">· sensor caído {{ f.c.gaveta_sensor_caido }} {{ f.c.gaveta_sensor_caido === 1 ? 'vez' : 'veces' }}</span> }
               </td>
               <td role="cell" class="comm-num" data-label="Retiros"><span>{{ f.c.retiros }} @if (f.c.retiros) { <span class="cx-u">· {{ money(f.c.retirado) }}</span> }</span></td>
               <td role="cell" class="comm-num" data-label="Corte, efectivo contado contra lo esperado" [class.cx-hay]="f.corte && (f.corte.faltante > 0 || f.corte.sobrante > 0 || f.corte.cortes_sin_esperado > 0)">
