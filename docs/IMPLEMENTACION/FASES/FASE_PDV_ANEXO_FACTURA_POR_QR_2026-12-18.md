@@ -183,6 +183,32 @@ desde un celular, así que se revisa a 390 px.
 | R3 | **El cliente nuevo por Alta de clientes** (D3 b), con su interruptor | La misma sucursal |
 | R4 | **La `U-D-5` por DocNew** (D5 b), con ensayo fuera de horario | La misma sucursal, una semana |
 
+### R0 · C0 medido (2026-12-18, sesión de la caja; prod, sólo lectura)
+
+**Cómo sabe Kepler que un ticket ya tiene comprobante** (ticket = `U-D-10`, llave sucursal + caja `c5` + folio `c6`):
+
+| Comprobante | Dónde está la liga | Medido |
+|---|---|---|
+| Factura del ticket `U-D-5` y no fiscal `U-D-12` | En la cabecera de la factura: `kdm1.c37 = 10`, `c38` caja, `c39` folio (lo que ya usa `[CSU.30]`) | Todas con su ticket |
+| **Factura global `U-D-6`** (y `U-D-7`) | **En cada renglón de su detalle**: `kdm2.c19 = 'D'`, `c20 = 10`, `c21` caja, `c22` folio del ticket. La cabecera de la global y la del ticket no traen nada | Una global de Yurécuaro del 17-dic: 2,686 renglones |
+
+**Cobertura de un día** (tickets del 15-dic, revisados el 18): en Yurécuaro, 319 de 320 tickets en la global; en la sucursal 05, 180 de 197; en La Piedad Abastos (03, con el convertidor), 655 en la global y 741 convertidos en `U-D-12`. **Ningún ticket quedó sin comprobante.**
+
+**Ningún ticket se timbra dos veces:** de 2,063 `U-D-5` (20-nov al 17-dic, todas las sucursales), **0** tienen su ticket también en una global: Kepler lo saca de la global. ⛔ **Hallazgo para el convertidor (`[CSU.35]`–`[CSU.45]`):** 130 de 11,139 `U-D-12` son de tickets que **ya estaban en una global**. No es doble timbre (la `U-D-12` no es fiscal), pero el convertidor no debía tocarlos: no estaban «sin factura».
+
+**Los datos del cliente, contra el testigo del SAT** (el último CFDI de ingreso emitido a cada RFC en 30 días, `fiscal.cfdis`, 565 RFC):
+
+| Dato | En Kepler | Igual al CFDI |
+|---|---|---|
+| Razón social | `kdfe33m1.c35` | **549 de 562** (97.7 %): ✅ es la razón social |
+| Régimen | `kdfe33m1.c39` | 556 de 562 (98.9 %) |
+| Uso | `kdfe33m1.c38` | 525 de 562 (93.4 %): cambia de una factura a otra |
+| CP fiscal | `kdud.c27` | El del CFDI está entre los de la ficha en 545 de 563 (96.8 %); **25 RFC tienen CP distintos según la sucursal** |
+
+**Lo que cambia para R1:** los datos que ya tenemos de un RFC salen **de su último CFDI timbrado** (`fiscal.cfdis`: `receptor_nombre`, `receptor_domicilio`, `receptor_regimen`), que el SAT ya validó, y no de la ficha de Kepler, que puede traer otro CP según la sucursal. `kdfe33m1` queda de respaldo para la razón social. `fiscal.cfdis` llega al 17-dic: su carga continua es un riesgo que R1 mide.
+
+**Lo que sigue de R0 (C1 → C3):** una función de sólo lectura que, dado (sucursal, caja, folio) de un ticket, diga si existe en Kepler y cuál comprobante lo cubre (`U-D-5`, `U-D-12`, global o ninguno), con el índice que la sostenga en `kdm2` (hoy se busca por la cabecera de la global). Los tickets de la caja de la Suite todavía no llegan a Kepler: se prueba con tickets de Kepler.
+
 ## 6. Pruebas (A.3b: en el CI o en una copia, nunca sobre lo vivo)
 
 - **El ticket:** no existe · el total no coincide · ya tiene factura viva · ya entró en la global · se convirtió en
