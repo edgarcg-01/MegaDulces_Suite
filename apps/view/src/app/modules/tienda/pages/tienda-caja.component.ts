@@ -1102,11 +1102,11 @@ export class TiendaCajaComponent implements OnDestroy {
     // `[PDV.AGT]` R1: con el programa de la caja, el mismo texto va directo a la impresora y corta. Si falla NO se manda
     // por el navegador: la impresora por omisión de Windows podría ser otra, y el ticket saldría dos veces o donde no es.
     if (this.agente.estado() === 'listo') {
-      void this.agente.enviar(crypto.randomUUID(), ticketEscPos(cuerpoTicketVenta(ticket))).then((err) =>
+      void this.agente.enviar(crypto.randomUUID(), ticketEscPos(cuerpoTicketVenta(ticket, new Date(), { ancho: this.agente.columnas(), mostrador: true }))).then((err) =>
         err ? this.avisar('error', err + ' Luego vuelve a dar F9.') : this.avisar('ok', 'Ticket enviado a la impresora.'));
       return;
     }
-    const ok = imprimirTicketVenta(ticket);
+    const ok = imprimirTicketVenta(ticket, { mostrador: true });
     if (!ok) this.avisar('error', 'No se pudo preparar la impresión. Vuelve a dar F9.');
   }
 

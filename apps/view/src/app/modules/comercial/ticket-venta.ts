@@ -224,6 +224,14 @@ export function desgloseTotalDe(t: TicketVenta): DesgloseMonto {
 /** Caracteres por renglón a 80 mm / 10px monoespaciada. Ver la cabecera: está MEDIDO. */
 const ANCHO = 45;
 
+/**
+ * `[PDV.AGT]` T1 — El ancho del ticket que se está armando. Es `ANCHO` (45, el navegador) salvo mientras
+ * `cuerpoTicketVenta` arma uno con otro ancho: la impresora de tickets por ESC/POS tiene el suyo (la Star de red,
+ * 42; medido el 2026-12-17: a 45 cada renglón lleno se partía en dos). Lo fija y lo regresa `cuerpoTicketVenta`,
+ * que es síncrona: ningún otro ticket se arma a la mitad.
+ */
+let anchoVigente = ANCHO;
+
 const esc = (s: unknown) => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -237,7 +245,7 @@ const pesos = (v: number | null | undefined) => '$' + money(v);
 /** Enteras se ven enteras; a granel conservan decimales (0.605 KG es una venta real). */
 const cant = (n: number) => Number.isInteger(n) ? String(n) : String(Number(Number(n).toFixed(3)));
 
-const linea = (ch = '-') => ch.repeat(ANCHO);
+const linea = (ch = '-') => ch.repeat(anchoVigente);
 
 /** Recorta con puntos suspensivos. Sólo para el nombre, y sólo cuando no hay de otra. */
 const corta = (t: string, n: number) => t.length <= n ? t : t.slice(0, n - 1) + '…';
@@ -255,21 +263,21 @@ function fila(izq: string, der: string): string {
   let a = String(izq ?? '');
   let b = String(der ?? '');
   const sep = a && b ? 1 : 0;
-  if (b.length + sep > ANCHO) b = corta(b, ANCHO - sep);
-  if (a.length + b.length + sep > ANCHO) a = corta(a, Math.max(0, ANCHO - b.length - sep));
-  const espacio = Math.max(sep, ANCHO - a.length - b.length);
-  return esc((a + ' '.repeat(espacio) + b).slice(0, ANCHO));
+  if (b.length + sep > anchoVigente) b = corta(b, anchoVigente - sep);
+  if (a.length + b.length + sep > anchoVigente) a = corta(a, Math.max(0, anchoVigente - b.length - sep));
+  const espacio = Math.max(sep, anchoVigente - a.length - b.length);
+  return esc((a + ' '.repeat(espacio) + b).slice(0, anchoVigente));
 }
 
 /** Centra en el ancho del ticket. Si no cabe, se deja a la izquierda en vez de recortarlo. */
 function centro(t: string): string {
   const s = String(t ?? '');
-  if (s.length >= ANCHO) return esc(s);
-  return esc(' '.repeat(Math.floor((ANCHO - s.length) / 2)) + s);
+  if (s.length >= anchoVigente) return esc(s);
+  return esc(' '.repeat(Math.floor((anchoVigente - s.length) / 2)) + s);
 }
 
 /** Texto libre en varias líneas (avisos). Una palabra más larga que el renglón se parte. */
-function envolver(texto: string, ancho = ANCHO): string[] {
+function envolver(texto: string, ancho = anchoVigente): string[] {
   const out: string[] = [];
   let ln = '';
   for (const palabra of String(texto ?? '').split(/\s+/).filter(Boolean)) {
@@ -297,9 +305,9 @@ const SANGRIA_IMP_PARTIDA = 8;
  * de `ANCHO` (se partiría en el papel y lo que se parte es el importe).
  */
 function aLaDerecha(t: string, hueco = 0): string {
-  const h = t.length + hueco <= ANCHO ? hueco : 0;
-  const s = t.length + h <= ANCHO ? t : corta(t, ANCHO - h);
-  return esc(' '.repeat(ANCHO - h - s.length) + s + ' '.repeat(h));
+  const h = t.length + hueco <= anchoVigente ? hueco : 0;
+  const s = t.length + h <= anchoVigente ? t : corta(t, anchoVigente - h);
+  return esc(' '.repeat(anchoVigente - h - s.length) + s + ' '.repeat(h));
 }
 
 /**
@@ -326,7 +334,7 @@ function partidaTermica(l: TicketVentaLinea, desglosado: boolean): string[] {
   const base = l.descripcion || l.sku || 'PRODUCTO';
   // La equivalencia de peldaño ("35 CJA") va pegada al nombre si cabe: es descriptiva.
   const conEq = l.equivalencia ? `${base} (${l.equivalencia})` : base;
-  out.push(fila(conEq.length + (l.sku?.length ?? 0) + 1 <= ANCHO ? conEq : base, l.sku || ''));
+  out.push(fila(conEq.length + (l.sku?.length ?? 0) + 1 <= anchoVigente ? conEq : base, l.sku || ''));
 
   const unidad = l.unidad ? ' ' + l.unidad : '';
   /** `c/u 75.31 -9.08 = 66.23` — lista − descuento = precio con descuento. */
@@ -357,6 +365,34 @@ function partidaTermica(l: TicketVentaLinea, desglosado: boolean): string[] {
   return out;
 }
 
+/**
+ * `[PDV.AGT]` T1 (D2, Edgar 2026-12-17) — Una partida en el ticket de MOSTRADOR: el nombre y, abajo, cuántas, a cuánto
+ * y su importe. Sin código ni impuestos por renglón (el impuesto va en los totales):
+ *
+ *     PALOMITA JUMBO QUESO 800GR FROCKITAS
+ *       4 PZA x $58.49 (antes $59.41)    $233.96
+ *
+ * El «antes» sólo si hubo descuento, y se cae antes que el importe si el renglón no da.
+ */
+function partidaMostrador(l: TicketVentaLinea, desglosado: boolean): string[] {
+  const d = desgloseDe(l, desglosado);
+  const out = envolver(l.descripcion || l.sku || 'PRODUCTO').map(esc);
+  const unidad = l.unidad ? ' ' + l.unidad : '';
+  const base = `  ${cant(l.cantidad)}${unidad} x ${pesos(d.unitario.con_descuento)}`;
+  const antes = d.unitario.descuento > 0 && d.unitario.lista != null ? ` (antes ${pesos(d.unitario.lista)})` : '';
+  const importe = pesos(d.partida.neto);
+  out.push(fila((base + antes).length + 1 + importe.length <= anchoVigente ? base + antes : base, importe));
+  return out;
+}
+
+/** Cómo se arma el ticket. Sin opciones, el de siempre: 45 caracteres y la partida con su desglose. */
+export interface OpcionesTicket {
+  /** Caracteres por renglón de la impresora que lo va a imprimir. */
+  ancho?: number;
+  /** El ticket de la caja de mostrador (D2): partida en dos renglones, la fecha y el folio en uno. */
+  mostrador?: boolean;
+}
+
 /** `dd/MM/yy HH:mm` en hora de México — la del momento de reimprimir. */
 const ahoraMx = (d: Date): string => {
   const p = new Intl.DateTimeFormat('es-MX', {
@@ -378,7 +414,17 @@ const fechaCorta = (iso: string | null): string => {
  * Arma el cuerpo del ticket. Separado del render para poder probarlo sin un navegador
  * (igual que `cuerpoTicket` del arqueo, que tiene su propia spec).
  */
-export function cuerpoTicketVenta(t: TicketVenta, ahora: Date = new Date()): string {
+export function cuerpoTicketVenta(t: TicketVenta, ahora: Date = new Date(), opciones: OpcionesTicket = {}): string {
+  const previo = anchoVigente;
+  anchoVigente = opciones.ancho && opciones.ancho >= 24 ? Math.floor(opciones.ancho) : ANCHO;
+  try {
+    return armarTicket(t, ahora, !!opciones.mostrador);
+  } finally {
+    anchoVigente = previo;
+  }
+}
+
+function armarTicket(t: TicketVenta, ahora: Date, mostrador: boolean): string {
   const L: string[] = [];
   const c = t.cascada;
 
@@ -392,15 +438,21 @@ export function cuerpoTicketVenta(t: TicketVenta, ahora: Date = new Date()): str
   // ⚠️ La hora que se imprime es la de la REIMPRESIÓN, y va rotulada como tal. La de la venta
   // no existe: Kepler no la guarda (sus 10 columnas timestamp están en 00:00:00). Por eso la
   // fecha de abajo dice «Venta»: son dos fechas distintas y el papel no puede mezclarlas.
-  L.push(centro((t.marca || 'REIMPRESIÓN') + ' ' + ahoraMx(ahora)));
-  // La identidad COMPLETA (`05UD1005-0006440`) va arriba y no al pie: es lo que se vuelve a
-  // teclear en la pantalla para encontrar este mismo documento.
-  L.push(fila((t.caja != null ? 'Caja ' + t.caja : ''), 'Venta ' + fechaCorta(t.fecha)));
-  L.push(fila('Folio', t.id));
+  if (mostrador) {
+    // La caja imprime al cobrar: la hora es la de la venta, y la fecha y el folio caben en un renglón.
+    if (t.marca) L.push(centro(t.marca));
+    L.push(fila(ahoraMx(ahora), 'Folio ' + t.id));
+  } else {
+    L.push(centro((t.marca || 'REIMPRESIÓN') + ' ' + ahoraMx(ahora)));
+    // La identidad COMPLETA (`05UD1005-0006440`) va arriba y no al pie: es lo que se vuelve a
+    // teclear en la pantalla para encontrar este mismo documento.
+    L.push(fila((t.caja != null ? 'Caja ' + t.caja : ''), 'Venta ' + fechaCorta(t.fecha)));
+    L.push(fila('Folio', t.id));
+  }
   // El tipo de documento sólo se imprime cuando NO hay caja: con caja, `doc_label` es
   // "Ticket Contado Caja 5" y repite lo que ya dice el renglón de arriba. Sin caja
   // (telemarketing, crédito) sí informa: "Factura Telemarketing".
-  if (t.caja == null) L.push(...envolver(t.doc_label || t.origen_label).map(esc));
+  if (t.caja == null && !mostrador) L.push(...envolver(t.doc_label || t.origen_label).map(esc));
   if (t.cliente_nombre) L.push(...envolver('Cliente: ' + t.cliente_nombre).map(esc));
   if (t.cliente_rfc) L.push(...envolver('RFC: ' + t.cliente_rfc).map(esc));
   if (t.atendio) L.push(...envolver((t.atendio_rol || 'Atendió') + ': ' + t.atendio).map(esc));
@@ -411,7 +463,7 @@ export function cuerpoTicketVenta(t: TicketVenta, ahora: Date = new Date()): str
     L.push(centro('SIN RENGLONES'));
     L.push(...envolver('Este documento no tiene detalle de productos en el sistema.').map(esc));
   } else {
-    for (const l of t.lineas) L.push(...partidaTermica(l, c.impuesto_desglosado));
+    for (const l of t.lineas) L.push(...(mostrador ? partidaMostrador : partidaTermica)(l, c.impuesto_desglosado));
   }
 
   L.push(linea());
@@ -419,8 +471,9 @@ export function cuerpoTicketVenta(t: TicketVenta, ahora: Date = new Date()): str
   // ── Totales, uno por renglón. Salen del MISMO desglose que las partidas (`desglose_total`):
   //    si salieran de la cabecera del ERP, el papel podría decir dos IVA distintos por centavos.
   const tot = desgloseTotalDe(t);
-  if (tot.descuento > 0 && tot.lista != null) L.push(fila('Precio de lista', pesos(tot.lista)));
-  if (c.descuento_precio > 0) L.push(fila('Descuento en precio', '-' + pesos(c.descuento_precio)));
+  // En mostrador el descuento en precio ya lo dice cada partida («antes») y el AHORRASTE del pie.
+  if (!mostrador && tot.descuento > 0 && tot.lista != null) L.push(fila('Precio de lista', pesos(tot.lista)));
+  if (!mostrador && c.descuento_precio > 0) L.push(fila('Descuento en precio', '-' + pesos(c.descuento_precio)));
   // `[TK.d2]` El mismo nombre que la carta y la pantalla, y CON el porcentaje. El importe es el
   // MEDIDO (Σ renglones − total), nunca `kdm1.c13`: ése viaja sin impuesto y subdeclara (TK.d3b).
   if (c.descuento_documento > 0) {
@@ -461,7 +514,7 @@ export function cuerpoTicketVenta(t: TicketVenta, ahora: Date = new Date()): str
  * Abre la ventana de impresión. Devuelve `false` si el navegador la bloqueó — el llamador debe
  * avisarlo en vez de dejar al usuario esperando un diálogo que nunca aparece.
  */
-export function imprimirTicketVenta(t: TicketVenta): boolean {
+export function imprimirTicketVenta(t: TicketVenta, opciones: Pick<OpcionesTicket, 'mostrador'> = {}): boolean {
   const marco = document.createElement('iframe');
   marco.setAttribute('aria-hidden', 'true');
   marco.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
@@ -483,7 +536,7 @@ export function imprimirTicketVenta(t: TicketVenta): boolean {
   body { width: 72mm; padding: 3mm 4mm; color: #000;
          font-family: "Courier New", ui-monospace, monospace; font-size: 10px; line-height: 1.25; }
   pre { margin: 0; white-space: pre; }
-</style></head><body><pre>${cuerpoTicketVenta(t)}</pre></body></html>`);
+</style></head><body><pre>${cuerpoTicketVenta(t, new Date(), { mostrador: !!opciones.mostrador })}</pre></body></html>`);
   doc.close();
 
   const lanzar = () => {

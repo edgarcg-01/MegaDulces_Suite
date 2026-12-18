@@ -3,6 +3,7 @@
 #   powershell -ExecutionPolicy Bypass -File instalar.ps1 -Impresora 192.168.0.240   instala o actualiza
 #   powershell -ExecutionPolicy Bypass -File instalar.ps1 -Buscar                    busca impresoras en la red
 #   powershell -ExecutionPolicy Bypass -File instalar.ps1 -Reemparejar               borra la llave: la caja se empareja de nuevo
+#   -Columnas 42   caracteres por renglon de la impresora (42 = Star de red; otra impresora se mide con un ticket de prueba)
 #
 # Copia el programa a %LOCALAPPDATA%\MegaDulces\CajaAgente, lo deja arrancando solo al entrar a Windows (carpeta Inicio)
 # y lo arranca ya. Esta hecho para no pedir administrador (todavia no probado sin el). Actualizar conserva la llave y la impresora, salvo que se den de nuevo.
@@ -11,6 +12,7 @@
 param(
   [string]$Impresora,
   [int]$PuertoImpresora = 9100,
+  [int]$Columnas = 42,
   [switch]$Reemparejar,
   [switch]$Buscar
 )
@@ -73,6 +75,7 @@ $cfg = Join-Path $destino 'agente-caja.json'
 if ($Impresora) {
   $ip = $null
   if (-not [Net.IPAddress]::TryParse($Impresora, [ref]$ip)) { Stop-Instalacion "$Impresora no es una IP. Ejemplo: -Impresora 192.168.0.240" }
+  if ($Columnas -lt 24 -or $Columnas -gt 80) { Stop-Instalacion "-Columnas va de 24 a 80 caracteres por renglon." }
 } elseif (-not (Test-Path $cfg)) {
   Stop-Instalacion 'falta -Impresora <IP de la impresora de tickets>. Si no la sabes, usa -Buscar.'
 }
@@ -86,7 +89,7 @@ if (Get-SaludoPrograma) { Stop-Instalacion "otro programa ocupa el puerto $PUERT
 New-Item -ItemType Directory -Force -Path $destino | Out-Null
 foreach ($f in 'node.exe', 'agente-caja.js', 'iniciar.ps1', 'desinstalar.ps1', 'detener.ps1') { Copy-Item (Join-Path $origen $f) (Join-Path $destino $f) -Force }
 if ($Impresora) {
-  $json = '{"puerto":' + $PUERTO + ',"origenes":["' + $SUITE + '"],"impresora":{"tipo":"red","host":"' + $Impresora + '","puerto":' + $PuertoImpresora + '}}'
+  $json = '{"puerto":' + $PUERTO + ',"origenes":["' + $SUITE + '"],"impresora":{"tipo":"red","host":"' + $Impresora + '","puerto":' + $PuertoImpresora + ',"columnas":' + $Columnas + '}}'
   # Sin BOM: Node no lee un JSON que empieza con BOM.
   [IO.File]::WriteAllText($cfg, $json, (New-Object Text.UTF8Encoding $false))
 }

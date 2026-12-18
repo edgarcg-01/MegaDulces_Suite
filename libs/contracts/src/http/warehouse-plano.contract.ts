@@ -347,6 +347,54 @@ export function queTieneEnfrenteEnElPlano(caras: readonly CaraDelPlano[], racks:
   return [...cuenta.values()].sort((a, b) => b.racks - a.racks || a.corredor - b.corredor || a.id.localeCompare(b.id));
 }
 
+/**
+ * `[UB.PL.24]` Qué tiene enfrente **un rack**, leído del plano. Antes el Mapa lo deducía del número
+ * (el 01 enfrente del 02), y eso es falso en una cabecera, que tiene una sola cara, en un pasillo
+ * partido o con algo en medio del corredor, y en un rack que no está en el plano.
+ *
+ *  - `fuera`: ninguna cara colocada de esa pieza lleva ese rack. No se sabe qué tiene enfrente.
+ *  - `nada`: desde su cuadro, hacia donde mira, lo primero que se topa no es un frente que mire de
+ *    regreso (la espalda de un mueble, o la orilla del plano).
+ *  - `frente`: la cara de enfrente y el rack de esa cara que cae en el cuadro que se topó; `null` si
+ *    ese cuadro de la cara no lleva rack (una pieza que no guarda nada).
+ *
+ * Es la caminata de `queTieneEnfrenteEnElPlano`, por un solo cuadro.
+ */
+export type EnfrenteDeUnRack =
+  | { donde: 'fuera' }
+  | { donde: 'nada' }
+  | { donde: 'frente'; id: string; rack: number | null; corredor: number };
+
+export function rackDeEnfrenteEnElPlano(
+  caras: readonly CaraDelPlano[],
+  racks: RacksPorPieza,
+  fixtureId: string,
+  rack: number,
+): EnfrenteDeUnRack {
+  for (const c of caras) {
+    if (c.fixture_id !== fixtureId || c.fila == null || c.mira == null) continue;
+    const i = racksDeLaCara(c, racksDe(racks, c)).indexOf(rack);
+    if (i < 0) continue;
+    const q = huella(racks, c)[i];
+    const paso = { arriba: [-1, 0], abajo: [1, 0], izquierda: [0, -1], derecha: [0, 1] }[c.mira];
+    const vuelta = miraOpuesta(c.mira);
+    const ocupado = ocupacion(caras, racks);
+    for (let d = 1; ; d++) {
+      const f = q.fila + paso[0] * d;
+      const k = q.columna + paso[1] * d;
+      if (!enRango(f) || !enRango(k)) return { donde: 'nada' };
+      const aqui = ocupado.get(llave({ fila: f, columna: k }));
+      if (!aqui) continue;
+      const frente = aqui.find((o) => o.mira === vuelta && o.id !== c.id);
+      if (!frente) return { donde: 'nada' };
+      const otra = caras.find((o) => o.id === frente.id) as CaraDelPlano;
+      const j = huella(racks, otra).findIndex((x) => x.fila === f && x.columna === k);
+      return { donde: 'frente', id: otra.id, rack: racksDeLaCara(otra, racksDe(racks, otra))[j] ?? null, corredor: d - 1 };
+    }
+  }
+  return { donde: 'fuera' };
+}
+
 /** Las caras con las que comparte cuadros mirando al lado contrario: las del otro lado del mismo mueble. */
 export function laOtraCaraEnElPlano(caras: readonly CaraDelPlano[], racks: RacksPorPieza, id: string): string[] {
   const c = caras.find((x) => x.id === id);

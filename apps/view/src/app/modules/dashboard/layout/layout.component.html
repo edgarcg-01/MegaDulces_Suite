@@ -507,6 +507,7 @@
     @if (useBottomNav()) {
       <nav
         class="lg:hidden bg-surface-sidebar border-t border-divider flex justify-around shrink-0 safe-bottom"
+        data-barra-de-abajo
         aria-label="Navegación principal"
       >
         @for (item of bottomNavItems(); track item.route) {

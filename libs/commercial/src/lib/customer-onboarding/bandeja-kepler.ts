@@ -91,3 +91,27 @@ export function valeLaPenaReintentar(pendientes: readonly string[], vivas: reado
   const viva = new Set(vivas);
   return pendientes.some((s) => viva.has(s));
 }
+
+/**
+ * `[ALC.7.29]` **Una solicitud ya ligada que la Suite dio de alta y quedó a medias se completa.**
+ *
+ * Medido en prod el 2026-12-17: `AC-ALC-00171` se escribió en la 07 y la 08, las otras siete bases
+ * lo rechazaron por falta de permiso, y la 08 la ligó a los tres minutos porque su Kepler ya tenía la
+ * ficha. Ligada, ni el botón ni el reintento por evento la volvían a tocar: la clave `25075` quedó
+ * en dos de nueve bases sin que nada lo dijera.
+ *
+ * Sólo cuando lo que se ligó **es lo que la Suite escribió** (`erp_customer_code` = la clave que la
+ * Suite reservó): una ligada a una ficha que alguien capturó en Kepler a mano no es de la Suite y no
+ * se le escribe nada. Y sólo si de verdad falta alguna de las nueve sucursales.
+ */
+export function seCompletaLigada(s: {
+  estado: string;
+  erp_customer_code: string | null;
+  kepler: { clave: string; escrita_el: string | null; servidores: readonly { servidor: string; estado: EstadoServidorAlta }[] } | null;
+}): boolean {
+  if (s.estado !== 'ligada' || !s.kepler) return false;
+  const clave = String(s.kepler.clave ?? '').trim();
+  if (!clave || s.kepler.escrita_el) return false;
+  if (String(s.erp_customer_code ?? '').trim() !== clave) return false;
+  return sucursalesPendientes(s.kepler.servidores).length > 0;
+}

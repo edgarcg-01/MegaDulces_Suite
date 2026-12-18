@@ -1,5 +1,5 @@
 import {
-  cajaFichaKepler, cajasDeBase, factorCoincideConFicha, factorExactoDeFicha, factorFichaKepler, frenoFichaSinCaja,
+  cajaFichaKepler, cajasDeBase, factorCoincideConFicha, factorExactoDeFicha, factorFichaKepler, frenoFichaSinCaja, uxcDeSucursales,
   frenoUnidadFueraDeFicha, rechazoDelTraspaso,
 } from './ficha-kepler';
 
@@ -258,5 +258,42 @@ describe('[COT.45] factorExactoDeFicha', () => {
     expect(factorExactoDeFicha(24, 'CJA', { u2: 'PAQ', f2: '6', u3: 'CJA', f3: '24.00' })).toBe(24);
     expect(factorExactoDeFicha(19, 'BTO', null)).toBe(19);
     expect(factorExactoDeFicha(null, 'BTO', bolsa)).toBeNull();
+  });
+});
+
+describe('[PQ.196.2] uxcDeSucursales — qué trae una caja cuando el pedido junta varias sucursales', () => {
+  const f = (factor: number | null, unidad_base: string | null = 'PZA') => ({ factor, unidad_base });
+
+  it('una sola sucursal, o varias que dicen lo mismo: ése es el factor', () => {
+    expect(uxcDeSucursales([f(50)])).toEqual({ uxc: 50, unidad: 'PZA', varia: false });
+    expect(uxcDeSucursales([f(50), f(50), f(50)])).toEqual({ uxc: 50, unidad: 'PZA', varia: false });
+  });
+
+  it('⛔ si las sucursales NO dicen lo mismo no se elige ni se promedia: se declara', () => {
+    const r = uxcDeSucursales([f(50), f(36)]);
+    expect(r.varia).toBe(true);
+    expect(r.uxc).toBeNull();          // ⛔ ni 50, ni 36, ni 43
+    expect(r.unidad).toBeNull();
+    // La misma cifra con distinta unidad base tampoco es el mismo factor.
+    expect(uxcDeSucursales([f(50, 'PZA'), f(50, 'KG')]).varia).toBe(true);
+  });
+
+  it('⛔ lo que no se sabe NUNCA se convierte en 1', () => {
+    // Sin ninguna ficha (p. ej. el destino es una RUTA-*, que no es sucursal de Kepler).
+    expect(uxcDeSucursales([])).toEqual({ uxc: null, unidad: null, varia: false });
+    expect(uxcDeSucursales([undefined, undefined])).toEqual({ uxc: null, unidad: null, varia: false });
+    // Ficha sin factor.
+    expect(uxcDeSucursales([f(null)])).toEqual({ uxc: null, unidad: null, varia: false });
+    // Y el factor 1 de Kepler no es una caja de una pieza: es que nadie capturó la caja.
+    expect(uxcDeSucursales([f(1)])).toEqual({ uxc: null, unidad: null, varia: false });
+    // Una sucursal con factor 1 y otra con caja real: la de 1 no cuenta, así que NO «varía».
+    expect(uxcDeSucursales([f(1), f(50)])).toEqual({ uxc: 50, unidad: 'PZA', varia: false });
+  });
+
+  it('⭐ el resultado sale de factorFichaKepler, no de un número suelto', () => {
+    // La ficha real del 83206 en la 00 (medida en prod el 2026-12-17): base PZA, Unidad Dos CJA ×50.
+    const ficha = factorFichaKepler({ c11: 'PZA', c77: '1.00', c78: '50.00', c79: null, c80: 'CJA', c81: '50.00', c83: null, c84: '0.00' } as never);
+    expect(ficha.factor).toBe(50);
+    expect(uxcDeSucursales([ficha])).toEqual({ uxc: 50, unidad: 'PZA', varia: false });
   });
 });

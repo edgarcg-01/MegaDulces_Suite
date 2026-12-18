@@ -8,6 +8,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { TableModule } from 'primeng/table';
 import { MessageService } from 'primeng/api';
 import { forkJoin } from 'rxjs';
+import { rotuloRecibida, textoDeRecepcion } from '@megadulces/contracts';
 import { ComprasService, type RequisitionDetail, type RequisitionEstado, type RequisitionResumen, type RequisitionRow } from './compras.service';
 import type { OcDetalle as OcDetalleDto } from './oc-kepler-pdf';
 import { docsDelFreno, salidaDelFreno } from './requisicion-en-kepler';
@@ -141,7 +142,7 @@ const FECHA_HORA_MX = new Intl.DateTimeFormat('es-MX', { timeZone: MX_TZ, day: '
                     <td>{{ r.warehouse_name || (r.warehouse_code | sucursal) }}</td>
                     <td>{{ que(r) }}</td>
                     <td class="lp-r">{{ montoRq(r) }}</td>
-                    <td>{{ estado(r.estado) }}</td>
+                    <td>{{ estadoFila(r) }}@if (faltanDeLaOc(r); as f) { <div class="lp-sub">{{ f }}</div> }</td>
                     <!-- [PQ.85] El freno de duplicados en DOS piezas: el hecho y, abajo y tenue, qué hacer. Entero
                          era un párrafo de 12 renglones en rojo que partía la tabla (RQ-2026-02269, 2026-11-06). -->
                     <td [class.lp-mal]="malEnKepler(r)" [class.lp-muted]="keplerApagado(r)"><div class="lp-kep">{{ enKepler(r) }}@if (accionKepler(r); as a) { <span class="lp-accion">{{ a }}</span> }</div></td>
@@ -214,6 +215,7 @@ const FECHA_HORA_MX = new Intl.DateTimeFormat('es-MX', { timeZone: MX_TZ, day: '
     .lp-acc { white-space: nowrap; text-align: right; }
     .lp-motivo { width: 12rem; }
     .lp-muted { color: var(--fg-2); font-size: var(--fs-sm); margin: .25rem 0; }
+    .lp-sub { color: var(--fg-2); font-size: var(--fs-xs); }
     .lp-mal { color: var(--bad-fg); }
     /* [PQ.112.8] En angosto la regla global de tablas pone nowrap con !important a toda celda y FIJA la
        ultima columna a la derecha: el motivo de Kepler quedaba en UN renglon de ~2,200 px que tapaba la
@@ -304,9 +306,17 @@ export class LoPedidoComponent {
       { label: 'Por aprobar', value: this.totalPorAprobarN(), sub: `${this.dinero(this.totalPorAprobar())} ${this.baseTotal()}` },
       { label: 'Compras aprobadas sin OC', value: n('approved'), ...sinMedir },
       { label: 'Compras ordenadas', value: n('ordered'), ...sinMedir },
-      { label: 'Compras recibidas', value: n('received'), ...sinMedir },
+      { label: 'Compras recibidas', value: n('received'), ...this.subRecibidas(res), ...sinMedir },
     ];
   });
+
+  /** `[PQ.112.4]` V0: cuántas compras recibidas tienen renglones de su OC sin llegar en Kepler, sobre todas. */
+  private subRecibidas(res: RequisitionResumen[] | null): { sub?: string } {
+    const rc = res?.find((x) => x.estado === 'received');
+    if (!rc || rc.n_parcial == null) return {};
+    const partes = [rc.n_parcial ? `${rc.n_parcial} con renglones sin llegar` : '', rc.n_sin_dato ? `${rc.n_sin_dato} sin dato de lo que llegó` : ''].filter(Boolean);
+    return partes.length ? { sub: partes.join(' · ') } : {};
+  }
 
   // `[PQ.31]` El detalle de una fila, abierto AQUÍ (antes el folio llevaba a otra pantalla).
   readonly detalleDe = signal<string | null>(null);
@@ -454,6 +464,14 @@ export class LoPedidoComponent {
     return r.source_type === 'branch'
       ? `Traspaso desde ${r.source_warehouse_name || r.source_warehouse_code || 'otra sucursal'}`
       : (r.supplier_name || 'Varios proveedores');
+  }
+
+  /** `[PQ.112.4]` V0: el mismo rótulo que la bandeja — «Recibida» sola quiere decir que llegó todo. */
+  estadoFila(r: RequisitionRow): string {
+    return r.estado === 'received' ? rotuloRecibida(r.recepcion_oc) : this.estado(r.estado);
+  }
+  faltanDeLaOc(r: RequisitionRow): string | null {
+    return r.estado === 'received' ? textoDeRecepcion(r.recepcion_oc) : null;
   }
 
   estado(e: RequisitionEstado): string {

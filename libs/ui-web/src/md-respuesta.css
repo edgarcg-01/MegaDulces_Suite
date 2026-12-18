@@ -1,0 +1,27 @@
+/*
+ * [PAS.3.1] La respuesta en markdown de los asistentes (shared/markdown/md-a-html.ts). Global y no en el
+ * componente: el HTML se inyecta con innerHTML y el encapsulado de Angular no lo alcanza sin perforarlo, y eso
+ * está congelado (check-cascada). Una sola hoja para las pantallas que usen el convertidor.
+ */
+.md-respuesta { font-size: var(--fs-body); line-height: 1.7; color: var(--text-main); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.md-respuesta p { margin: 0 0 var(--sp-3); max-width: 72ch; }
+.md-respuesta p:last-child { margin-bottom: 0; }
+.md-respuesta strong { font-weight: var(--fw-bold); }
+.md-respuesta ul, .md-respuesta ol { margin: var(--sp-2) 0 var(--sp-3); padding-left: var(--sp-6); }
+.md-respuesta li { margin: var(--sp-1) 0; }
+.md-respuesta code { font-family: var(--font-mono); font-size: var(--fs-sm); background: var(--surface-hover-bg); padding: 0 var(--sp-1); border-radius: var(--r-sm); }
+.md-respuesta a { color: var(--text-main); text-decoration: underline; text-underline-offset: 2px; }
+.md-respuesta a:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+.md-respuesta .tc-dominio { font-size: var(--fs-xs); color: var(--text-muted); }
+.md-respuesta .tc-md-h { font-weight: var(--fw-bold); margin: var(--sp-4) 0 var(--sp-2); line-height: 1.35; }
+.md-respuesta .tc-md-h1 { font-size: var(--fs-h3); }
+.md-respuesta .tc-md-h2, .md-respuesta .tc-md-h3 { font-size: var(--fs-lg); }
+.md-respuesta blockquote { margin: var(--sp-2) 0; padding-left: var(--sp-3); border-left: 2px solid var(--border-color); color: var(--text-muted); }
+.md-respuesta .tc-md-hr { border: none; border-top: 1px solid var(--border-color); margin: var(--sp-4) 0; }
+.md-respuesta .tc-table-wrap { overflow-x: auto; margin: var(--sp-3) 0; border: 1px solid var(--border-color); border-radius: var(--r-md); }
+.md-respuesta .tc-table-wrap:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+.md-respuesta .tc-table { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }
+.md-respuesta .tc-table th, .md-respuesta .tc-table td { padding: var(--sp-2) var(--sp-3); text-align: left; border-bottom: 1px solid var(--border-color); }
+.md-respuesta .tc-table th { font-weight: var(--fw-bold); color: var(--text-muted); }
+.md-respuesta .tc-table .tc-r { text-align: right; }
+.md-respuesta .tc-table tbody tr:last-child td { border-bottom: none; }

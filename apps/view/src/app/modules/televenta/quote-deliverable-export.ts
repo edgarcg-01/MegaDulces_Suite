@@ -433,6 +433,24 @@ export function getFactor(it: QuoteDeliverableItem): number | null {
   return null;
 }
 
+/**
+ * `[PQ.196.2]` La presentación que se cotiza y, si es una unidad mayor, qué trae: «CJA ×50». El cliente
+ * compara contra lo que le ofrecen otros, y «3 CJA» no se puede comparar sin saber de cuántas piezas.
+ *
+ * Reusa `isUnidadMayor` y `getFactor`, que ya deciden eso para el desglose del Excel: una segunda
+ * lectura del factor sería una segunda verdad (ley 9). Por eso también hereda su guarda — `BTO`/`CUB`
+ * sólo son unidad mayor si traen factor, porque 13 SKUs los tienen como unidad BASE.
+ *
+ * ⛔ Sin factor se imprime la presentación sola, nunca «×1»: eso diría que la caja trae una pieza.
+ */
+export function textoPresentacion(it: QuoteDeliverableItem): string {
+  const u = String(it.unit_label ?? '').trim();
+  if (!u) return '—';
+  const f = getFactor(it);
+  if (!isUnidadMayor(it) || !f || f <= 1) return u;
+  return `${u} ×${(Math.round(f * 1000) / 1000).toLocaleString('es-MX')}`;
+}
+
 export function isUnidadMayor(it: QuoteDeliverableItem): boolean {
   if (it.rung === 'box' || it.rung === 'pack') return true;
   const u = (it.unit_label || '').toUpperCase();
@@ -626,7 +644,7 @@ export async function exportQuotePdf(data: QuoteDeliverableData): Promise<void> 
     0: { halign: 'center' as const, cellWidth: 14 },
     1: { fontStyle: 'bold' as const, cellWidth: 36 },
     2: { cellWidth: 'auto' as const },
-    3: { halign: 'center' as const, cellWidth: 30 },
+    3: { halign: 'center' as const, cellWidth: 48 },
     4: { halign: 'right' as const, fontStyle: 'bold' as const, cellWidth: 26 },
     5: { halign: 'right' as const, textColor: cMuted, cellWidth: 44 },
     // Ancha lo bastante para «Promo por cantidad -54.24%» en una línea (a 62 pt se partía en tres).
@@ -642,7 +660,7 @@ export async function exportQuotePdf(data: QuoteDeliverableData): Promise<void> 
     if (it.barcode) descripcion += `\nEAN: ${it.barcode}`;
     if (it.free_goods) descripcion += `\nRegalo ERP: ${it.free_goods.quantity} de ${it.free_goods.sku}`;
     return [
-      f.n, it.sku, descripcion, it.unit_label, it.quantity.toLocaleString('es-MX'),
+      f.n, it.sku, descripcion, textoPresentacion(it), it.quantity.toLocaleString('es-MX'),
       f.tipo === 'precio' && f.lista !== null ? moneyFormat(f.lista) : '—',
       etiquetaDescuento(f, m).join('\n'),
       etiquetaUnitario(f), etiquetaImporte(f),

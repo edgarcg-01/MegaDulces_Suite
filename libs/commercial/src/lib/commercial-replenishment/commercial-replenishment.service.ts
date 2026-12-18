@@ -6,7 +6,7 @@ import {
   validarSeguimiento, coberturaAutoabastoSql, coberturaAutoabasto,
   KEPLER_REQUISITION_SINK_PORT, type KeplerRequisitionSinkPort, type KeplerLineaResuelta,
   type AutoabastoEnvioKepler, conImpuestos, tasaImpuestos, warehouseName,
-  type RequisicionDocYaEnKeplerDto, type RequisicionLigadaOcDto,
+  type RequisicionDocYaEnKeplerDto, type RequisicionLigadaOcDto, type RecepcionDeLaOc, estadoDeRecepcion,
   unidadLevantadaDe, type UnidadLevantada,
 } from '@megadulces/contracts';
 
@@ -27,6 +27,7 @@ import { armarSenales } from './pedido-senales';
 import { EXISTENCIA_ODS_SQL, existenciaOds } from '../commercial-inventory/stock-state';
 import { AVISO_TRANSITO, POLITICA_TRANSITO, type PoliticaTransito, transitoDescontado, transitoMostrado } from './transito';
 import { mensajeFraccion, renglonesSinUnidadEntera } from './fraccion-caja';
+import { claveOc, recepcionDeOcs } from './recepcion-de-ocs';
 import { plantillaDe, plantillaTlmkDe, urlDeServidor } from './kepler-servidores';
 import { buscarLoteRepetido, mensajeLoteRepetido, type LoteRepetido } from './lote-repetido';
 import { VENTANA_YA_PEDIDO_DIAS } from './ya-pedido-sucursal';
@@ -530,6 +531,8 @@ export interface RequisitionListRowDto {
    */
   created_by_name?: string | null;
   created_by_warehouse_name?: string | null;
+  /** `[PQ.112.4]` V0: recibida, cuántos renglones de su OC faltan por llegar en Kepler. Ausente/null = no medido. */
+  recepcion_oc?: RecepcionDeLaOc | null;
 }
 
 /**
@@ -564,6 +567,12 @@ interface RenglonCI {
 export interface RequisitionResumenDto {
   estado: string;
   n: number;
+  /**
+   * `[PQ.112.4]` V0, sólo en `received`: de las compras recibidas con OC, cuántas tienen renglones sin llegar en
+   * Kepler y de cuántas no se pudo leer. Sin esto la casilla «Recibidas» contaba las parciales como completas.
+   */
+  n_parcial?: number;
+  n_sin_dato?: number;
   monto: number;
   dias_prom: number;
   dias_max: number;
@@ -5421,6 +5430,38 @@ export class CommercialReplenishmentService {
       const vig = await this.vigenciaDeRequisiciones(trx, tenantId, rows.map((r: any) => r.id));
       for (const r of rows as any[]) r.vigencia = vig.get(r.id) ?? null;
 
+      // `[PQ.112.4]` V0: cuánto de su OC llegó, para TODAS las compras recibidas del universo del resumen, no sólo
+      // la página: la tira cuenta las parciales y la página las pinta con la misma lectura (auditoría del 17-dic: la
+      // casilla «Recibidas» las sumaba como completas junto a filas que decían «Recibida parcial»). Medido el
+      // 2026-12-17: 444 OC en ~130 ms. Si la réplica falla, la lista sigue y cada recibida con OC dice «sin dato».
+      const ocDe = (o: { oc_sucursal: string; oc_folio: string }) => ({ sucursal: o.oc_sucursal, folio: o.oc_folio });
+      const sinDatoDe = (o: { oc_folio: string }): RecepcionDeLaOc => ({ renglones: 0, sin_llegar: 0, oc: String(o.oc_folio).trim(), sin_dato: true });
+      const recibidasU = (await baseResumen.clone().clearSelect().clearOrder()
+        .where('r.estado', 'received').where('r.source_type', 'supplier')
+        .whereRaw(`(${opc('oc_folio')}) IS NOT NULL AND (${opc('oc_sucursal')}) IS NOT NULL`)
+        .select('r.id', trx.raw(`${opc('oc_sucursal')} AS oc_sucursal`), trx.raw(`${opc('oc_folio')} AS oc_folio`))) as Array<{ id: string; oc_sucursal: string; oc_folio: string }>;
+      let recU = new Map<string, RecepcionDeLaOc>();
+      if (recibidasU.length) {
+        try {
+          // En un punto de guardado: un error de la réplica no debe dejar abortada la transacción de la lista.
+          recU = await trx.transaction((sp) => recepcionDeOcs(sp, recibidasU.map(ocDe)));
+        } catch (e: unknown) {
+          this.logger.warn(`[PQ.112.4] No se pudo leer cuánto de la OC llegó: ${(e as Error)?.message}`);
+        }
+      }
+      const recDe = (o: { oc_sucursal: string; oc_folio: string }) => recU.get(claveOc(ocDe(o))) ?? sinDatoDe(o);
+      type FilaRecepcion = { estado: string; source_type?: string | null; oc_folio?: string | null; oc_sucursal?: string | null; recepcion_oc?: RecepcionDeLaOc | null };
+      for (const fila of rows as unknown as FilaRecepcion[]) {
+        if (fila.estado === 'received' && fila.source_type === 'supplier' && fila.oc_folio && fila.oc_sucursal) {
+          fila.recepcion_oc = recDe({ oc_sucursal: fila.oc_sucursal, oc_folio: fila.oc_folio });
+        }
+      }
+      let nParcial = 0, nSinDato = 0;
+      for (const r of recibidasU) {
+        const e = estadoDeRecepcion(recDe(r));
+        if (e === 'parcial') nParcial++; else if (e === 'sin_dato') nSinDato++;
+      }
+
       // `[PQ.162]` Lo que se va a pagar por cada compra de la página (con impuestos). Sólo sus ids:
       // la subconsulta entera cuesta ~137 ms y aquí se pintan 50. Traspaso o sin réplica = null.
       const conKdii = await this.kdiiLista(trx);
@@ -5484,6 +5525,8 @@ export class CommercialReplenishmentService {
         monto_ci: conKdii ? Number(x.monto_ci) || 0 : null,
         monto_mas_30_ci: conKdii ? Number(x.monto_mas_30_ci) || 0 : null,
         monto_sin_kepler_ci: conKdii ? Number(x.monto_sin_kepler_ci) || 0 : null,
+        // `[PQ.112.4]` V0: sólo en las recibidas, sobre todo el universo (no la página).
+        ...(String(x.estado) === 'received' ? { n_parcial: nParcial, n_sin_dato: nSinDato } : {}),
       }));
       return { total: Number(totalRow?.c || 0), page, pageSize, rows, resumen };
     });
@@ -5971,6 +6014,18 @@ export class CommercialReplenishmentService {
           && (await trx.raw(`SELECT to_regclass('kepler_ods.kdm1') AS t`)).rows[0]?.t) {
         ya_en_kepler = await docsYaEnKepler(trx, tenantId, id);
       }
+      // `[PQ.112.4]` V0: si ya se recibió, cuántos renglones de su OC faltan por llegar en Kepler. null = no tiene OC;
+      // con OC y sin poder leerla, `sin_dato` (nunca «llegó todo»).
+      let recepcion_oc: RecepcionDeLaOc | null = null;
+      if (header.estado === 'received' && header.source_type !== 'branch' && header.oc_folio && header.oc_sucursal) {
+        const oc = { sucursal: header.oc_sucursal, folio: header.oc_folio };
+        recepcion_oc = { renglones: 0, sin_llegar: 0, oc: String(header.oc_folio).trim(), sin_dato: true };
+        try {
+          recepcion_oc = (await trx.transaction((sp) => recepcionDeOcs(sp, [oc]))).get(claveOc(oc)) ?? recepcion_oc;
+        } catch (e: unknown) {
+          this.logger.warn(`[PQ.112.4] No se pudo leer cuánto de la OC llegó: ${(e as Error)?.message}`);
+        }
+      }
       return {
         ...header, lines, dias, vigencia: vig, bajadas, origen, lote, ...impuestos,
         purchase_order_id: po?.id ?? null, purchase_order_folio: po?.folio ?? null,
@@ -5978,6 +6033,7 @@ export class CommercialReplenishmentService {
         en_kepler,
         kepler_cancelacion,
         ya_en_kepler,
+        recepcion_oc,
       };
     });
   }

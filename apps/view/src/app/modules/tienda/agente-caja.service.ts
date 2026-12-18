@@ -15,6 +15,8 @@ import { Injectable, signal } from '@angular/core';
 export const AGENTE_URL = 'http://127.0.0.1:17411';
 const LLAVE = 'md-caja-agente-llave';
 const ESPERA_MS = 800;
+/** Lo que imprime la Star de red por renglón (Font A): el ancho del ticket cuando el programa no dice otro. */
+export const COLUMNAS_SI_NO_LO_DICE = 42;
 
 /** Cómo está el programa para esta caja. `sin_llave`: está, pero lo emparejó otra caja o se perdió la llave. */
 export type EstadoAgente = 'sin_revisar' | 'sin_programa' | 'sin_llave' | 'listo';
@@ -36,6 +38,11 @@ export class AgenteCajaService {
   /** La versión del programa y si su impresora contesta, según su último saludo: lo que «Turno y equipo» dice de él. */
   readonly version = signal<string | null>(null);
   readonly responde = signal<boolean | null>(null);
+  /**
+   * `[PDV.AGT]` T1 (D1) — Caracteres por renglón de su impresora, como lo dice el programa. Un programa anterior a 1.2.0
+   * no lo dice: 42, lo de la Star de red (medido el 2026-12-17; a 45 cada renglón lleno se partía).
+   */
+  readonly columnas = signal<number>(COLUMNAS_SI_NO_LO_DICE);
 
   private llave(): string | null { try { return localStorage.getItem(LLAVE); } catch { return null; } }
 
@@ -72,10 +79,12 @@ export class AgenteCajaService {
       this.estado.set('sin_programa');
       return 'sin_programa';
     }
-    const h = (await r.json().catch(() => null)) as { emparejado?: boolean; impresora?: string; version?: string; responde?: boolean } | null;
+    const h = (await r.json().catch(() => null)) as { emparejado?: boolean; impresora?: string; version?: string; responde?: boolean; columnas?: number } | null;
     this.impresora.set(h?.impresora ?? null);
     this.version.set(h?.version ?? null);
     this.responde.set(typeof h?.responde === 'boolean' ? h.responde : null);
+    const col = h?.columnas;
+    this.columnas.set(typeof col === 'number' && Number.isInteger(col) && col >= 24 && col <= 80 ? col : COLUMNAS_SI_NO_LO_DICE);
     // El programa sin llave se empareja con esta caja aunque ella guarde una vieja: la vieja era de una instalación anterior.
     if (h && !h.emparejado) {
       const e = await this.pedir('/v1/emparejar', { method: 'POST' });

@@ -69,7 +69,7 @@ ESTADO:    ⬜
 | D1 | Cómo entra a NomiPAQ | Primero un archivo que RH importa; escribir directo en su base, con interruptor, cuando 4 semanas cuadren | Edgar | ✅ **Firmada por Edgar el 2026-12-16**, tal como se recomendó |
 | D2 | Qué semana manda | Alinear el cierre de asistencia a sábado–viernes | RH + Contabilidad | ⬜ abierta |
 | D3 | Quién cierra la semana y firma la prenómina | RH, con el cierre de asistencia como firma | RH | ⬜ abierta |
-| D4 | Cuánto efectivo se entrega | Pactado − neto real del banco (cambia lo que recibe parte de la gente) | Dirección | ✅ **Firmada por Edgar el 2026-12-16**, tal como se recomendó |
+| D4 | Cuánto efectivo se entrega | Pactado − neto real del banco (cambia lo que recibe parte de la gente) | Dirección | ✅ **Vuelta a firmar por Edgar el 2026-12-17: efectivo = pactado − bruto de NomiPAQ, como hoy.** La firma del 16-dic («pactado − neto real») se revisó al medir que el banco del Access es el bruto fiscal: así la empresa habría devuelto en efectivo todas las deducciones, incluidas caja de ahorro, préstamos, Infonavit, Fonacot y pensión. Ver `[NE.4.5]` |
 | D5 | Quien no checa (rutas, promotoría, oficina) | RH captura sus incidencias en la Suite | RH | ⬜ abierta |
 | D6 | Quién resuelve la cola del puente | Una persona de RH/Nóminas, con la clave de gestionar | Edgar | ✅ **Firmada por Edgar el 2026-12-16: `tania_solorio`**. La clave se le reparte junto con la pantalla de la cola, no antes: sin pantalla, la clave no abre nada |
 
@@ -162,10 +162,65 @@ sueldo va con vigencia: cambiarlo es cerrar el vigente el día antes y abrir otr
 | | Qué | Estado |
 |---|---|---|
 | R4a | La tabla con vigencia, la API y la pantalla «Sueldo pactado» (`/rh/sueldos`) | hecha, sin carga |
-| R4b | La carga única desde el Access: ensayo en copia, fuera de horario hábil, con cuántos cargaron y cuántos quedaron sin persona | sigue |
+| R4b | La carga única desde el Access: 254 con sueldo; el puente liga 201 y 53 quedan para que RH las ligue. Puntualidad y asistencia se redondean al centavo (el Access las guarda en décimas de centavo). Testigo: 247 de 247 iguales al último recibo | ensayada; se aplica fuera de horario hábil |
 
 Mientras el Access siga vivo, un cambio de sueldo se hace en los dos; las 4 semanas en paralelo de R5
 cazan cualquier diferencia.
+
+### 0.1 Ficha de R5 · el recibo consolidado banco + efectivo (presentada el 2026-12-17; D7–D9 firmadas por Edgar ese día)
+
+> Edgar, 2026-12-17: *«tania_solorio captura los ajustes, arma la ficha de R5»*. Ya firmado ese día:
+> **D4 «como hoy»**, efectivo = pactado − bruto de NomiPAQ.
+
+| | |
+|---|---|
+| **Acto** | Cada semana de pago, la Suite arma el recibo de cada persona: lo que NomiPAQ paga por banco y lo que falta en efectivo, con su sobre al billete. Quien entrega el efectivo deja el acuse |
+| **Quién** | `tania_solorio` (RH) captura los ajustes y revisa · Dirección (`jesus_carrillo`) lee la nómina completa · RH entrega los sobres y la persona firma en pantalla (D7, D9) |
+| **Cuándo** | Cada viernes de pago (la misma semana que el Access y NomiPAQ: `paid_on`) |
+| **Tamaño** | **Grande** (contado con §A.5): tres papeles, maneja dinero, es un submódulo nuevo, y la entrega de sobres es un evento con gente a la vez (R5c lleva veda y ensayo) |
+| **Datos** | El sueldo pactado vigente (`hr.agreed_salaries`, R4); el bruto de NomiPAQ (`contpaqi_ods.v_nomina_pago_periodo`, quitando el duplicado por repositorio); los ajustes que captura RH (nuevos, R5b). El testigo de las 4 semanas es el recibo del Access (D8) |
+| **Heredado** | `recibo.ts` (lo entregado es exactamente la suma de los conceptos), `entrega.ts` (redondeo a favor de la persona) y `sobre.ts` (el sobre al billete, con su residuo), todos ya probados; `cheques.ts` para quien no cobra por banco; el puente de padrones para ligar NomiPAQ con la Suite |
+
+**Lo medido antes (2026-12-17, Access y prod en sólo lectura, seis semanas del 30-oct al 4-dic):**
+
+- El efectivo del Access es pactado − bruto de NomiPAQ: el «banco» del Access coincide con el bruto al
+  centavo en 144 de 199 personas, y con el neto en ninguna. Con D4 «como hoy», la Suite hace la misma
+  cuenta, así que las 4 semanas en paralelo **pueden** coincidir.
+- ⚠️ La vista de pagos de NomiPAQ trae cada pago dos veces, una por repositorio. Sin quitar el
+  duplicado, la cuenta sale al revés.
+- Cada semana unas 22 personas cobran sólo en efectivo (no están en NomiPAQ): su efectivo es todo el
+  pactado más sus ajustes.
+- El recibo del Access agrega cada semana entre 10 y 32 ajustes a favor, entre 15 y 94 en contra, y
+  entre 17 y 58 renglones con horas extra. Con sueldo y ajustes, la cuenta del Access cierra en unos
+  233 de 259 recibos por semana; los que no cierran son casi todos los que traen horas extra. Antes de
+  R5b se mide qué columna lleva de verdad el importe de las horas extra.
+
+**Rebanadas** (cada una C0 → C4 antes de abrir la siguiente):
+
+| # | Qué | Escribe | Cuándo sale |
+|---|---|---|---|
+| R5a | **El recibo en sombra.** Por semana y persona: pactado vigente, bruto de NomiPAQ, efectivo, redondeo y sobre. Pantalla «Recibo de la semana» (`/rh/recibo`, tipo `lista`): arriba cuántos recibos salen, cuánto va por banco y cuánto en efectivo, y quién no tiene sueldo o no liga. Cada persona abre su recibo y su sobre | no | al pasar el CI |
+| R5b | **Los ajustes de la semana**, que captura `tania_solorio`: a favor, en contra y horas extra, siempre con motivo. Un ajuste es un documento: se captura, se cancela con motivo y queda asentado al cerrar la semana (ley 3). Entran al recibo de R5a | sí, en la Suite | al pasar el CI |
+| — | **4 semanas en paralelo** contra el recibo del Access, cada persona: coincide, difiere o está en uno solo (D8) | no | — |
+| R5c | **El recibo firme, la entrega y el acuse.** Al cerrar la semana se asienta el recibo; quien entrega marca cada sobre como entregado con el acuse de D7. Un recibo asentado no se edita: se cancela o se revierte con otro | sí, en la Suite | después de las 4 semanas, con veda y ensayo con gente |
+
+**Decisiones:**
+
+| | Decisión | Recomendación | De quién | Estado |
+|---|---|---|---|---|
+| D7 | Qué es el acuse de que la persona recibió su sobre | Quien entrega marca «entregado» en la Suite y la persona firma el recibo impreso | Edgar | ✅ **Firmada por Edgar el 2026-12-17: firma en pantalla.** La persona firma en una tableta al recibir; R5c necesita una tableta en cada punto de entrega |
+| D8 | Contra qué se miden las 4 semanas | El recibo del Access, leído en sólo lectura desde una máquina de desarrollo cada semana; nada del Access entra a la base y el resultado se anota en el tracker | Edgar | ✅ **Firmada por Edgar el 2026-12-17**, tal como se recomendó |
+| D9 | Quién entrega los sobres y marca el acuse | Caja General, que hoy arma los sobres | Edgar | ✅ **Firmada por Edgar el 2026-12-17: RH** (`tania_solorio`) entrega y marca |
+
+Las decidí y las anuncio (método §A): los ajustes van con una llave nueva por acto,
+`HR_NOMINA_AJUSTAR`, sólo para `tania_solorio`; el recibo se lee con `HR_SUELDO_GESTIONAR` (Tania y
+Jesús), porque enseña sueldos.
+
+**Pruebas:** R5a, el recibo de cada persona cuadra por `armaRecibo` y su sobre por `armaSobre`; contra
+una semana real, el total de banco de la pantalla es el total del bruto de NomiPAQ sin duplicado (testigo)
+y el de efectivo cuadra con pactado − banco. R5b, contra Postgres real como `app_runtime`: un ajuste sin
+motivo, uno repetido y uno en una semana cerrada se rechazan, y la base niega editar un importe. R5c,
+simulacro de la entrega con la gente de Caja antes de soltarlo.
 
 ## 1. Qué problema resuelve
 

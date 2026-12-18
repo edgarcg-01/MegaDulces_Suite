@@ -955,6 +955,13 @@ export class ComercialInventoryTreceComponent {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (e) => {
+          // `[ICR.R6a]` Sin `folio` la respuesta no es un estado: guardarla tumbaba la pantalla en cada lectura de
+          // `estado()?.folio.status` y el aviso de error tapaba la barra de abajo. Se trata como un error de carga.
+          if (!e?.folio) {
+            this.cargando.set(false);
+            this.error.set('Vuelve a intentarlo.');
+            return;
+          }
           this.estado.set(e);
           // `[ICR.13+13.F.S]` Si el acta ya cumple (o ya se firmó), el campo de salvedades no tiene a qué firmar.
           if (!e.firma?.puede_firmar_con_salvedades) this.confirmarSalvedades.set(false);

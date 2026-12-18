@@ -129,6 +129,11 @@ interface NavItem {
    */
   exceptAnyOf?: Permission[];
   /**
+   * `[PAS.3.1]` Sólo con la llave EXPLÍCITA: el god-mode no la abre (espeja `@SinGodMode()` del servidor).
+   * Sin esto un admin vería la entrada y la pantalla le daría «sin acceso».
+   */
+  explicit?: boolean;
+  /**
    * Si es `true`, `routerLinkActive` solo matchea cuando la URL es
    * exactamente `route` (no sub-rutas). Necesario para `/dashboard`, que
    * como root sería prefix de TODAS las otras rutas.
@@ -607,6 +612,7 @@ export class LayoutComponent implements OnInit, OnDestroy {
     // La ruta pide `ROLES_VER`; con `ROLES_CONFIGURAR` el ítem no se pintaba para
     // quien sí puede abrirla.
     { label: 'Roles',    icon: 'pi pi-shield', route: '/admin/roles', permission: Permission.ROLES_VER },
+    { label: 'Pregúntale a la Suite', icon: 'pi pi-comments', route: '/admin/agente-suite', permission: Permission.PLATFORM_AGENTE_PREGUNTAR, explicit: true },
     // `[TOR.3]` Reemplazan a «Salud DB»: Sistemas (servidores Kepler) y Desarrollo (nuestra infraestructura).
     { label: 'Torre de Sistemas',   icon: 'pi pi-server', route: '/admin/torre/sistemas',   permission: Permission.PLATFORM_HEALTH_VER },
     { label: 'Torre de Desarrollo', icon: 'pi pi-code',   route: '/admin/torre/desarrollo', permission: Permission.PLATFORM_HEALTH_VER },
@@ -666,6 +672,7 @@ export class LayoutComponent implements OnInit, OnDestroy {
    * el fallback al record legacy se mantiene.
    */
   private hasPermFor(item: NavItem): boolean {
+    if (item.explicit) return item.permission ? this.perms.hasExplicit(item.permission) : false;
     if (item.exceptAnyOf?.length) {
       const legacyEx = this.user()?.permissions;
       if (this.perms.isAdmin() || item.exceptAnyOf.some((p) => legacyEx?.[p] === true)) return false;

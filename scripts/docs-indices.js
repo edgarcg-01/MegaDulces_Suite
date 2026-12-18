@@ -80,6 +80,8 @@ const DOCS = [
   // [PQ.187] El anexo T de traspasos ya medía 48 KB sin índice; se registra al agregarle la recepción desde la
   // Suite (§10, 2026-12-13).
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_PQ_ANEXO_TRASPASOS.md', niveles: 2, omitir: [] },
+  // [UB.PL.26] El anexo del planograma pasó de 40 KB con la ficha de R4 y su auditoría (§11b, 2026-12-17).
+  { archivo: 'docs/IMPLEMENTACION/FASES/FASE_UB_ANEXO_PLANOGRAMA.md', niveles: 2, omitir: [] },
 ].map((d) => ({ externo: true, ...d }));
 // ⭐ TODOS los indices son externos `[CSU.12b]`: medido el 2026-12-10, el bloque INDICE-AUTO no
 // chocaba solo en el tracker -- en el PR #731, de 11 conflictos, 5 eran el indice de TRES

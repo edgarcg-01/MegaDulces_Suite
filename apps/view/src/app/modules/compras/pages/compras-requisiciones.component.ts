@@ -20,6 +20,7 @@ import { SegmentedComponent, SegOption } from '../../../shared/components/segmen
 import { MessageService } from 'primeng/api';
 import { ComprasService, RequisitionRow, RequisitionEstado, RequisitionResumen, RequisitionBatchRow } from '../compras.service';
 import { docsDelFreno, salidaDelFreno } from '../requisicion-en-kepler';
+import { rotuloRecibida, textoDeRecepcion } from '@megadulces/contracts';
 import { avisoVigencia, cambioDelMonto, CAMBIO_QUE_FRENA } from '../requisicion-vigencia';
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { PermissionsService } from '../../../core/services/permissions.service';
@@ -213,7 +214,8 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
               </td>
               <td class="rq-r">{{ r.total_lines | number }}</td>
               <td class="rq-r">{{ montoFila(r) }}</td>
-              <td><span class="rq-est">{{ estadoLabel(r.estado) }}</span>
+              <td><span class="rq-est">{{ estadoFila(r) }}</span>
+                    @if (faltanDeLaOc(r); as f) { <div class="rq-sub rq-muted">{{ f }}</div> }
                     @if (r.requested_by_branch) { <span class="rq-pill rq-pill-suc">DE SUCURSAL</span> }
                     @if (r.rejection_reason) { <div class="rq-sub rq-motivo">Motivo: {{ r.rejection_reason }}</div> }</td>
               <td class="rq-r" [class.rq-viejo]="(r.dias ?? 0) > 30">{{ r.dias ?? '—' }}</td>
@@ -302,7 +304,8 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
                   <td class="rq-r">{{ r.total_units | number:'1.0-0' }}</td>
                   <td class="rq-r">{{ montoFila(r) }}</td>
                   <td class="rq-estado">
-                    <span class="rq-est">{{ estadoLabel(r.estado) }}</span>
+                    <span class="rq-est">{{ estadoFila(r) }}</span>
+                    @if (faltanDeLaOc(r); as f) { <div class="rq-sub rq-muted">{{ f }}</div> }
                     @if (r.requested_by_branch) { <span class="rq-pill rq-pill-suc">DE SUCURSAL</span> }
                     @if (r.rejection_reason) { <div class="rq-sub rq-motivo">Motivo: {{ r.rejection_reason }}</div> }
                     <!-- [PQ.1] Lo de Kepler (aprobada sin documento ≠ escrita en el ERP) va en su
@@ -401,7 +404,8 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
                   <td class="rq-r">{{ r.total_units | number:'1.0-0' }}</td>
                   <td class="rq-r">{{ montoFila(r) }}</td>
                   <td class="rq-estado">
-                    <span class="rq-est">{{ estadoLabel(r.estado) }}</span>
+                    <span class="rq-est">{{ estadoFila(r) }}</span>
+                    @if (faltanDeLaOc(r); as f) { <div class="rq-sub rq-muted">{{ f }}</div> }
                     @if (r.requested_by_branch) { <span class="rq-pill rq-pill-suc">DE SUCURSAL</span> }
                     @if (r.rejection_reason) { <div class="rq-sub rq-motivo">Motivo: {{ r.rejection_reason }}</div> }
                     <!-- [PQ.1] Una aprobada SIN documento en Kepler no es una aprobada: medido el
@@ -472,7 +476,8 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
                   <td class="rq-r">{{ r.total_lines | number }}</td>
                   <td class="rq-r">{{ montoFila(r) }}</td>
                   <td class="rq-estado">
-                    <span class="rq-est">{{ estadoLabel(r.estado) }}</span>
+                    <span class="rq-est">{{ estadoFila(r) }}</span>
+                    @if (faltanDeLaOc(r); as f) { <div class="rq-sub rq-muted">{{ f }}</div> }
                     <!-- [PQ.1] Toda «Aprobada» dice si salió a Kepler, también aquí. -->
                     @if (r.estado === 'approved') {
                       <p-tag [value]="keplerLabel(r)" [severity]="keplerSev(r)" [attr.title]="keplerTitle(r)" styleClass="rq-kep"></p-tag>
@@ -860,6 +865,26 @@ export class ComprasRequisicionesComponent implements OnInit {
   money(v: number | string | null | undefined) { return (Number(v ?? 0) || 0).toLocaleString('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }); }
   estadoLabel(e: RequisitionEstado) { return ({ draft: 'Borrador', pending_approval: 'Pendiente', approved: 'Aprobada', ordered: 'Ordenada', received: 'Recibida', cancelled: 'Cancelada' } as Record<RequisitionEstado, string>)[e]; }
   estadoSev(e: RequisitionEstado): Sev { return ({ draft: 'secondary', pending_approval: 'warn', approved: 'success', ordered: 'info', received: 'success', cancelled: 'danger' } as Record<RequisitionEstado, Sev>)[e]; }
+  /**
+   * `[PQ.112.4]` V0: «Recibida» sólo si llegó todo. Si a su OC le faltan renglones en Kepler, «Recibida parcial»
+   * (anexo R §3j: una decía «Recibida» con 1 de 41 renglones). Lo no medido conserva «Recibida».
+   */
+  estadoFila(r: RequisitionRow): string {
+    return r.estado === 'received' ? rotuloRecibida(r.recepcion_oc) : this.estadoLabel(r.estado);
+  }
+  /** `[PQ.112.4]` «Faltan 40 de 41 renglones por llegar», o nada. */
+  /**
+   * `[PQ.112.4]` V0: la casilla «Recibidas» cuenta también las que tienen renglones sin llegar en Kepler, sobre todo
+   * el universo (no la página). Sin esto sumaba las parciales como completas junto a filas que dicen «Recibida parcial».
+   */
+  recibidasParciales(rc: RequisitionResumen): string {
+    if (rc.n_parcial == null) return '';
+    return (rc.n_parcial ? ` · ${rc.n_parcial} con renglones sin llegar` : '')
+      + (rc.n_sin_dato ? ` · ${rc.n_sin_dato} sin dato de lo que llegó` : '');
+  }
+  faltanDeLaOc(r: RequisitionRow): string | null {
+    return r.estado === 'received' ? textoDeRecepcion(r.recepcion_oc) : null;
+  }
 
   // ── `[RQ.2]` Lo que la bandeja no decía ────────────────────────────────────────────────────
   private deResumen(e: RequisitionEstado): RequisitionResumen | undefined {
@@ -903,7 +928,7 @@ export class ComprasRequisicionesComponent implements OnInit {
               + ` · ${a.n_sin_empujar ?? 0} sin empujar · hasta ${a.dias_max_sin_kepler ?? 0} d` : 'ninguna',
             drill: 'kepler_sin_documento', drillLabel: 'Ver las aprobadas sin documento en Kepler' },
       { label: 'Ordenadas', value: o?.n ?? 0, sub: o ? `${this.montoRes(o.monto_ci, o.monto)}, estimado` : 'ninguna' },
-      { label: 'Recibidas', value: rc?.n ?? 0, sub: rc ? `${this.montoRes(rc.monto_ci, rc.monto)}, estimado` : 'ninguna' },
+      { label: 'Recibidas', value: rc?.n ?? 0, sub: rc ? `${this.montoRes(rc.monto_ci, rc.monto)}, estimado${this.recibidasParciales(rc)}` : 'ninguna' },
     ];
   }
   /** Las pendientes que pasaron los 30 días — el escalón donde el costo deja de ser el de hoy. */

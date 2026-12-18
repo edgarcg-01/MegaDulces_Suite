@@ -1,8 +1,9 @@
 /**
  * `[PDV.AGT]` R1 — El ticket en el lenguaje de la impresora (ESC/POS), para mandarlo por el programa local de la caja.
  *
- * El texto es EXACTAMENTE el que hoy sale por el navegador (`cuerpoTicketVenta`, 45 caracteres por renglón): aquí sólo se
- * le quita el escape de HTML, se pasa a la tabla de caracteres de la impresora y se le pone el avance y el corte.
+ * El texto lo arma `cuerpoTicketVenta` al ancho de la impresora (T1: 42 en la Star de red, lo dice el programa de la caja;
+ * a 45, el del navegador, cada renglón lleno se partía en dos): aquí sólo se le quita el escape de HTML, se pasa a la
+ * tabla de caracteres de la impresora y se le pone el avance y el corte.
  *
  * Lo medido en la Star BSC10 LAN el 2026-12-17 (firmware 1.4, modo ESC/POS, 72 mm útiles):
  *   · NO se manda «avanza y corta» (`GS V 66 n`): los tres tickets que la llevaban no imprimieron nada; los que

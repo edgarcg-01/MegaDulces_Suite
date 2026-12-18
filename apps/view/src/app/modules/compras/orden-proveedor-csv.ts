@@ -34,7 +34,9 @@ export function esc(v: unknown): string {
 }
 
 export const CSV_CABECERA = [
-  'SKU', 'Producto', 'Destinos', 'Cantidad', 'Falta', 'Costo_unitario', 'Costo_varia', 'Importe', 'Ordenes', 'Folios',
+  // `[PQ.196.2]` El factor va en TRES columnas, no en una de texto: esto es un archivo para procesar.
+  // `Uxc` vacío = no se sabe (nunca 1); `Uxc_varia` = las sucursales del pedido no dicen lo mismo.
+  'SKU', 'Producto', 'Uxc', 'Uxc_unidad', 'Uxc_varia', 'Destinos', 'Cantidad', 'Falta', 'Costo_unitario', 'Costo_varia', 'Importe', 'Ordenes', 'Folios',
 ] as const;
 
 /**
@@ -47,6 +49,9 @@ export function csvPedidoProveedor(data: OcProvData): string {
   const filas = (data?.filas ?? []).map((f) => [
     f.sku,
     f.nombre,
+    Number(f.uxc) > 1 ? Number(f.uxc) : '',
+    Number(f.uxc) > 1 ? (f.uxc_unidad ?? '') : '',
+    f.uxc_varia ? 'SI' : '',
     (f.destinos ?? []).join(' '),
     n(f.cantidad),
     n(f.pendiente),

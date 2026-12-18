@@ -1,4 +1,4 @@
-import { hayParciales, nombreArchivo, textoDestinos, textoEntregas } from './orden-proveedor-pdf';
+import { hayParciales, nombreArchivo, textoDestinos, textoEntregas, textoPorCajaProveedor } from './orden-proveedor-pdf';
 
 /**
  * `[OC.3]` Lo puro del pedido consolidado a proveedor. No se prueba el dibujo del PDF —eso
@@ -71,5 +71,35 @@ describe('[OC.3] pedido consolidado a proveedor', () => {
       expect(f).toMatch(/\.pdf$/);
       expect(f).not.toMatch(/[ÑÉñé]/);
     });
+  });
+});
+
+describe('[PQ.196.2] textoPorCajaProveedor — la hoja con la que se cuenta al recibir', () => {
+  it('el factor con su unidad, cuando las sucursales del pedido coinciden', () => {
+    expect(textoPorCajaProveedor({ uxc: 50, uxc_unidad: 'PZA', uxc_varia: false })).toBe('50 pza');
+    expect(textoPorCajaProveedor({ uxc: 14, uxc_unidad: 'PAQ', uxc_varia: false })).toBe('14 paq');
+    expect(textoPorCajaProveedor({ uxc: 1850, uxc_unidad: 'PZA', uxc_varia: false })).toBe('1,850 pza');
+  });
+
+  it('⛔ si las sucursales no dicen lo mismo, «varía»: no se elige una ni se promedia', () => {
+    expect(textoPorCajaProveedor({ uxc: null, uxc_unidad: null, uxc_varia: true })).toBe('varía');
+    // Gana sobre cualquier factor que viniera: la bandera es la que manda.
+    expect(textoPorCajaProveedor({ uxc: 50, uxc_unidad: 'PZA', uxc_varia: true })).toBe('varía');
+  });
+
+  it('⛔ lo que no se sabe dice «sin dato», nunca «1» ni una celda en blanco', () => {
+    expect(textoPorCajaProveedor({ uxc: null, uxc_unidad: null, uxc_varia: false })).toBe('sin dato');
+    expect(textoPorCajaProveedor({ uxc: undefined, uxc_unidad: undefined, uxc_varia: undefined })).toBe('sin dato');
+    // Un factor de 1 en Kepler no es una caja de una pieza: es que nadie capturó la caja.
+    expect(textoPorCajaProveedor({ uxc: 1, uxc_unidad: 'PZA', uxc_varia: false })).toBe('sin dato');
+    expect(textoPorCajaProveedor({ uxc: 0, uxc_unidad: 'PZA', uxc_varia: false })).toBe('sin dato');
+    // ⛔ Negativa: ninguna de esas respuestas es la celda vacía, que se leería como un olvido.
+    for (const v of [null, undefined, 1, 0]) {
+      expect(textoPorCajaProveedor({ uxc: v as never, uxc_unidad: 'PZA', uxc_varia: false })).not.toBe('');
+    }
+  });
+
+  it('sin unidad en la ficha va el número solo, no «50 undefined»', () => {
+    expect(textoPorCajaProveedor({ uxc: 50, uxc_unidad: null, uxc_varia: false })).toBe('50');
   });
 });

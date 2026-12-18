@@ -6,12 +6,15 @@
  *  · D52: si la orden de Kepler no suma lo mismo, se imprime lo pedido y la nota lo dice, producto por producto.
  *    `[PQ.196.1]` Y un aviso arriba de la tabla: quien reparte lee la tabla primero, y la nota quedaba en la última hoja.
  *  · D56: cajas por sucursal y, en el renglón de total, la cantidad en la unidad de Kepler.
+ *  · `[PQ.196.2]` Y una columna «Por caja» con el factor de CADA producto: el total en la unidad de Kepler se
+ *    calcula con él, y sin la columna no se puede recorrer hasta su renglón (ley 12). No es uniforme: la OC
+ *    0007698 llevaba 400 cj y 5,510 paq, o sea 13.775 por caja de promedio y ningún producto con ese factor.
  *  · Una orden o requisición cancelada no tiene hoja: el servidor la devuelve como `cancelada` y aquí no llega.
  *
  * El MODELO (`modeloReparticionPdf`) es puro y se prueba solo; `generarReparticionPdf` sólo dibuja.
  * ⛔ Sólo Latin-1: Helvetica de jsPDF no trae flechas ni símbolos.
  */
-import type { ReparticionCompraDto } from '@megadulces/contracts';
+import type { ReparticionCompraDto, ReparticionRenglonDto } from '@megadulces/contracts';
 import {
   alinearTitulos, dibujarAviso, dibujarEncabezado, dibujarFirmas, dibujarNotas, dibujarPies, fecha, fechaHoraArchivo, lastY,
   INK, loadLibs, loadLogo, tablaBase, textoParaArchivo,
@@ -25,6 +28,29 @@ export function cj(n: number): string {
 /** La cantidad total en la unidad de Kepler, una por unidad: «1,850 pz», «1,850 pz · 75 kg». */
 export function textoEnUnidad(d: Pick<ReparticionCompraDto, 'total'>): string {
   return d.total.en_unidad.map((u) => `${cj(u.cantidad)} ${u.unidad}`).join(' · ');
+}
+
+/**
+ * `[PQ.196.2]` Lo que trae una caja de ESE producto: «50 pz». Sin unidad conocida va el número solo («50»), y la
+ * nota del pie dice por qué no entra en el total. ⛔ Sin factor NO va vacío —se leería como cero o como «no
+ * aplica»—: va «sin dato», que es lo que es (ley 12).
+ */
+export function textoPorCaja(r: Pick<ReparticionRenglonDto, 'factor'>): string {
+  if (!r.factor) return 'sin dato';
+  return r.factor.unidad ? `${cj(r.factor.unidades_por_caja)} ${r.factor.unidad}` : cj(r.factor.unidades_por_caja);
+}
+
+/**
+ * `[PQ.196.2]` Cuántos productos salen con factor 1. ⛔ Un factor de 1 NO es una caja de una pieza: es que
+ * Kepler no tiene capturada la caja de ese producto —la misma regla que `cajasDeRenglon` ([PQ.82])—. Medido en
+ * prod el 2026-12-17: **59,488 de 111,154** renglones de orden de compra traen factor 1, o sea la mayoría.
+ * ⭐ La celda igual muestra «1 pz», porque el total de D56 se suma con ese 1 y la cifra tiene que poder
+ * recorrerse hasta su renglón (ley 12); lo que no puede faltar es la nota que dice qué significa ese 1.
+ */
+export function textoFactorUno(d: Pick<ReparticionCompraDto, 'renglones'>): string {
+  const n = d.renglones.filter((r) => r.factor?.unidades_por_caja === 1).length;
+  if (!n) return '';
+  return `${n} ${n === 1 ? 'producto sale' : 'productos salen'} a 1 por caja: Kepler no tiene capturada su caja.`;
 }
 
 /** Lo que no entra en ese total, dicho: «3 productos sin su cantidad en la unidad de Kepler». Vacío si no hay. */
@@ -80,9 +106,12 @@ export interface ModeloReparticionPdf {
 export function modeloReparticionPdf(d: ReparticionCompraDto, emitido: Date): ModeloReparticionPdf {
   const cols = d.sucursales.map((s) => (s.recibe ? `${s.nombre} (se queda)` : s.nombre));
   const llave = (code: string | null) => code ?? '';
-  const head = ['Producto', 'Pedido', ...cols];
+  // «Por caja» va pegada al producto, no entre las cantidades: es un atributo suyo, y así el bloque que se
+  // compara entre sí —lo pedido y lo de cada sucursal— queda junto (Gestalt).
+  const head = ['Producto', 'Por caja', 'Pedido', ...cols];
   const body = d.renglones.map((r) => [
     `${r.sku} · ${r.nombre}`,
+    textoPorCaja(r),
     `${cj(r.cajas)} cj`,
     ...d.sucursales.map((s) => {
       const v = r.por_sucursal[llave(s.code)];
@@ -92,10 +121,16 @@ export function modeloReparticionPdf(d: ReparticionCompraDto, emitido: Date): Mo
   const enUnidad = textoEnUnidad(d);
   const foot = [
     'Total',
+    // ⛔ El total NO lleva «por caja»: no hay un factor único (la OC 0007698 da 13.775 de promedio y ningún
+    // producto lo tiene). Un número ahí sería un promedio disfrazado de dato.
+    '',
     `${cj(d.total.cajas)} cj${enUnidad ? '\n' + enUnidad : ''}`,
     ...d.sucursales.map((s) => `${cj(d.total.por_sucursal[llave(s.code)] ?? 0)} cj`),
   ];
   const notas: string[] = [];
+  // `[PQ.196.2]` Va PRIMERO: quien reparte tiene que saber qué significa ese «1 pz» antes de contar nada.
+  const factorUno = textoFactorUno(d);
+  if (factorUno) notas.push(factorUno);
   const sinUnidad = textoSinUnidad(d);
   if (sinUnidad) notas.push(`El total en la unidad de Kepler no cuenta ${sinUnidad.replace(/ sin su cantidad en la unidad de Kepler$/, '')}: Kepler no dice su unidad.`);
   if (d.cuadre.cuadra === true) notas.push('Cuadra con la orden de Kepler.');

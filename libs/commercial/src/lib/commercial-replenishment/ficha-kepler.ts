@@ -326,3 +326,25 @@ export function factorExactoDeFicha(
   if (!Number.isFinite(exacto) || exacto <= 1 || exacto === vista) return vista;
   return Math.floor(exacto) === Math.floor(vista) ? exacto : vista;
 }
+
+/** Lo que la ficha de UNA sucursal dice de un producto. `factor: null` = la ficha no lo dice. */
+export type FichaDeSucursal = { factor: number | null; unidad_base: string | null };
+
+/**
+ * `[PQ.196.2]` Qué trae una caja de un producto que se pide para VARIAS sucursales a la vez (el consolidado
+ * del proveedor junta sus órdenes). El factor es por sucursal, así que puede no ser el mismo.
+ *
+ * ⛔ No se elige uno ni se promedia: si las sucursales no dicen lo mismo se devuelve `varia`, y el papel lo
+ * declara — igual que hace `costo_varia` con el precio. Un factor elegido a dedo manda a contar mal en las
+ * otras sucursales, y el promedio no es el factor de ninguna.
+ *
+ * ⛔ Y «no se sabe» nunca se convierte en 1: un «1 por caja» se lee como «la caja trae una pieza», cuando en
+ * Kepler significa que nadie capturó la caja (medido el 2026-12-17: 59,488 de 111,154 renglones de orden de
+ * compra traen factor 1). Por eso un factor de 1 también se descarta acá.
+ */
+export function uxcDeSucursales(fichas: Array<FichaDeSucursal | undefined>): { uxc: number | null; unidad: string | null; varia: boolean } {
+  const con = fichas.filter((f): f is FichaDeSucursal => !!f && f.factor !== null && f.factor > 1);
+  const distintos = [...new Set(con.map((f) => `${f.factor}|${f.unidad_base ?? ''}`))];
+  if (distintos.length === 1) return { uxc: con[0].factor, unidad: con[0].unidad_base, varia: false };
+  return { uxc: null, unidad: null, varia: distintos.length > 1 };
+}

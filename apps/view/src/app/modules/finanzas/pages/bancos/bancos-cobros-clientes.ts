@@ -71,6 +71,7 @@ export function testigoEnPalabras(x: CobroClienteDto): { texto: string; tono: To
     }
   }
   const k = x.cobro_kepler;
+  if (x.estado === 'a_mano' && x.testigo === 'coincide') return { texto: `Ya está en Kepler${k ? ` (${k.folio})` : ''}`, tono: 'ok' };
   switch (x.testigo) {
     case 'coincide': return { texto: `Ya registrado igual en Kepler${k ? ` (${k.folio})` : ''}`, tono: 'ok' };
     case 'otra_factura': return { texto: `Kepler lo aplicó a otra factura${k?.facturas.length ? ` (${k.facturas.join(', ')})` : ''}`, tono: 'bad' };
@@ -92,6 +93,8 @@ export function noCoinciden(d: CobrosClientesDto): CobroClienteDto[] {
 
 const sinReferencia = (d: CobrosClientesDto): number => d.resumen.a_mano.sin_referencia ?? 0;
 const aManoVisibles = (d: CobrosClientesDto): number => d.renglones.filter((x) => x.estado === 'a_mano').length;
+/** `[CAU.4.1]` Los a mano que Crédito ya tecleó en Kepler: se ven al final, pero ya no esperan a nadie. */
+const aManoEnKepler = (d: CobrosClientesDto): number => d.renglones.filter((x) => x.estado === 'a_mano' && x.testigo === 'coincide').length;
 
 export function vistaPorDefecto(d: CobrosClientesDto): VistaCobros {
   return d.resumen.listas ? 'lista' : 'a_mano';
@@ -108,12 +111,13 @@ export function cifras(d: CobrosClientesDto): MetricStripItem[] {
   return [
     { label: 'Se registrarían solos', format: 'number', value: d.resumen.listas,
       sub: `${yaEnKepler(d)} ya están en Kepler`, drill: 'lista', drillLabel: 'Ver los que se registrarían solos' },
-    { label: 'A mano, con algo que leer', format: 'number', value: aManoVisibles(d), tone: 'muted',
-      sub: 'traen clave o RFC, falta decidir', drill: 'a_mano', drillLabel: 'Ver los depósitos que van a mano' },
+    { label: 'A mano, falta decidir', format: 'number', value: aManoVisibles(d) - aManoEnKepler(d), tone: 'muted',
+      sub: aManoEnKepler(d) ? `traen clave o RFC · ${aManoEnKepler(d)} más ya están en Kepler` : 'traen clave o RFC',
+      drill: 'a_mano', drillLabel: 'Ver los depósitos que van a mano' },
   ];
 }
 
-/** El orden: en «listos», lo que no coincide con Kepler, luego lo que nadie ha registrado, luego lo ya igual. */
+/** El orden: lo que no coincide con Kepler, luego lo que nadie ha registrado (en «a mano», sin testigo), luego lo ya igual. */
 const PESO: Record<string, number> = { otra_factura: 0, otro_cliente: 0, otra_forma_de_pago: 0, sin_cobro: 1, coincide: 2 };
 
 /** La lista: vista + búsqueda (cliente, clave, importe, fecha, factura, folio de Kepler, texto del banco). */
@@ -122,7 +126,7 @@ export function filas(d: CobrosClientesDto, v: VistaCobros, busqueda: string): C
     .filter((x) => x.estado === v)
     .filter((x) => coincideBusqueda(busqueda, x.fecha_banco, x.evidencia, ...pesos(x.importe), x.factura?.folio, x.cobro_kepler?.folio, x.registro?.folio,
       ...x.cuentas.flatMap((c) => [c.cliente, c.nombre, sucursal(c.sucursal)])))
-    .sort((a, b) => (PESO[a.testigo ?? ''] ?? 3) - (PESO[b.testigo ?? ''] ?? 3)
+    .sort((a, b) => (PESO[a.testigo ?? 'sin_cobro'] ?? 3) - (PESO[b.testigo ?? 'sin_cobro'] ?? 3)
       || b.fecha_banco.localeCompare(a.fecha_banco) || b.importe - a.importe);
 }
 

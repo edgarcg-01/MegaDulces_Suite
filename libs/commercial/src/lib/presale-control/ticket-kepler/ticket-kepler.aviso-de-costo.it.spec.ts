@@ -63,7 +63,9 @@ suite('[MCP.68] qué productos no traen costo (Postgres real, transacción rever
     await c.query('BEGIN');
     if ((await c.query(`SELECT to_regnamespace('md') IS NOT NULL AS ok`)).rows[0].ok) await c.query('ALTER SCHEMA md RENAME TO md_mcp68it');
     await c.query('CREATE SCHEMA md');
-    await c.query('CREATE TABLE md.kdik (c1 text, c2 char(10), c4 numeric, c5 numeric, c6 numeric, c7 numeric, c8 numeric, c9 numeric)');
+    // [MCP.68] D-68.1: `c16` (costo de la última entrada) existe en el kdik de Kepler y la consulta ya la lee; aquí va vacía,
+    // así que lo que esta prueba comprueba no cambia (el 0 sin última entrada sigue frenando).
+    await c.query('CREATE TABLE md.kdik (c1 text, c2 char(10), c4 numeric, c5 numeric, c6 numeric, c7 numeric, c8 numeric, c9 numeric, c16 numeric)');
     // sucursal, sku, inicial, entradas, salidas, y sus valores
     await c.query(`INSERT INTO md.kdik VALUES ('05','100',0,10,4,0,100,40), ('05','200',0,10,10,0,100,100), ('05','300',0,10,12,0,100,120),
       ('05','400',0,10,12,0,100,90), ('01','100',0,5,5,0,50,50)`);

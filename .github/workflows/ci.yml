@@ -1956,7 +1956,7 @@ jobs:
   e2e-inventario:
     name: Pantallas del inventario (e2e, bloquea si las toca)
     runs-on: ubuntu-latest
-    # [ICR.R6a] 80: con una prueba a la vez (playwright.config.ts) las e2e tardan cerca del doble que con dos.
+    # [ICR.R6a] 80: con una prueba a la vez tardaba 39 min; con dos, ~17. Se deja holgura para la traza de lo que falla.
     timeout-minutes: 80
     concurrency:
       group: e2e-inventario-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
@@ -2047,8 +2047,9 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/e2e-inventario.json
         run: |
           # Igual que la batería: el código de playwright no decide, decide la compuerta que lee el JSON.
-          # [ICR.R6a] Cuántas a la vez lo decide playwright.config.ts (en el CI, una), no esta línea.
-          npx playwright test -c e2e/inventario-fisico/playwright.config.ts --reporter=json,list --trace off \
+          # [ICR.R6a] Dos a la vez: con una, las intermitentes del contador siguieron igual y el job tardó el doble (2026-12-17).
+          # La traza se guarda sólo de lo que falla: dice en qué paso se pierde la tarjeta del producto del contador.
+          npx playwright test -c e2e/inventario-fisico/playwright.config.ts --reporter=json,list --workers=2 --trace retain-on-failure \
             --output "$RUNNER_TEMP/pw" 2>&1 | tail -200 || true
 
       - name: La compuerta de las pantallas
@@ -2064,6 +2065,16 @@ jobs:
           path: e2e-inventario.json
           retention-days: 14
           if-no-files-found: warn
+
+      - name: Las trazas del contador que falló, como artefacto
+        # [ICR.R6a] Sólo las de contador-*: 8 de las 10 intermitentes son de esa pantalla, y las demás rojas son fijas.
+        if: ${{ !cancelled() && steps.toca.outputs.toca == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-trazas-contador-${{ github.sha }}
+          path: ${{ runner.temp }}/pw/contador-*/trace.zip
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Lo que llegó al servidor del bundle
         if: ${{ !cancelled() && steps.toca.outputs.toca == 'true' }}

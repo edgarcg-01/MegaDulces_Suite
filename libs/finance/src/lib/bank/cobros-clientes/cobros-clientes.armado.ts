@@ -3,7 +3,7 @@ import { cobroYaEnKepler, type CobroClienteDto, type CobrosClientesDto, type Mot
 import type { FacturaQueCuadra } from '../../collection-deposits/facturas-que-cuadran';
 import type { HechosCobrosClientes } from './cobros-clientes.query';
 import { MOTIVOS_QUE_REPARTE_LA_PERSONA, doctoDe, esFacturaFiscal, formaDePagoDelRenglon, proponerCobro, type PropuestaCobro } from './propuesta-cobro';
-import { saldoAlDia, testigoDeKepler } from './sombra-cobro';
+import { saldoAlDia, testigoDeKepler, type CobroKepler } from './sombra-cobro';
 
 /**
  * `[CAU.1.4]` — **La bandeja de cobros de clientes, armada de los hechos.** Puro: lo mismo que la sombra retroactiva,
@@ -55,12 +55,16 @@ export function armarCobrosClientes(hechos: HechosCobrosClientes, desde: string,
       aMano[p.motivo] = (aMano[p.motivo] ?? 0) + 1;
       if (p.motivo === 'sin_referencia') continue;
       const una = p.cuentas.length === 1 ? p.cuentas[0] : null;
+      // `[CAU.4.1]` Lo que Crédito ya tecleó en Kepler se dice: no espera a nadie (medido el 2026-12-17, 26 de 31
+      // «sin factura exacta» ya tenían su cobro). La misma regla que apaga «Repartir».
+      const yaEsta = cobroDelDepositoEnKepler({ cuentas: p.cuentas, importe: p.importe, fecha_banco: d.fecha }, hechos.cobros);
       renglones.push({
         renglon_banco: d.line_key, fecha_banco: d.fecha, importe: p.importe, evidencia: p.evidencia, estado: 'a_mano',
         motivo: p.motivo, por: p.por, sucursal: una?.sucursal ?? null, cliente: una?.cliente ?? null,
         cliente_nombre: una ? nombreDe(una.sucursal, una.cliente) : null,
         cuentas: p.cuentas.map((c) => ({ ...c, nombre: nombreDe(c.sucursal, c.cliente) })),
-        factura: null, forma_pago: null, testigo: null, cobro_kepler: null, registro: null, registrable: false, bloqueo: null,
+        factura: null, forma_pago: null, testigo: yaEsta ? 'coincide' : null,
+        cobro_kepler: yaEsta ? { ...yaEsta, facturas: [...yaEsta.facturas] } : null, registro: null, registrable: false, bloqueo: null,
       });
       continue;
     }
@@ -230,13 +234,8 @@ export function cuentasParaRepartir(
   if (x.registro?.estado === 'escrito' || x.registro?.estado === 'cedido') return [];
   const forma = formaDePagoDelRenglon(textos.get(x.renglon_banco) ?? []);
   if (!forma || !formasMedidas.has(forma)) return [];
-  const llave = (s: string, cl: string) => `${s}|${cl.trim().toUpperCase()}`;
-  const suyas = new Set(x.cuentas.map((k) => llave(k.sucursal, k.cliente)));
+  if (cobroDelDepositoEnKepler(x, hechos.cobros)) return [];
   const centavos = Math.round(x.importe * 100);
-  const desde = sumarDiasIso(x.fecha_banco, -DIAS_COBRO_PREVIO);
-  const enKepler = hechos.cobros.some((k) => suyas.has(llave(k.sucursal, k.cliente))
-    && Math.round(Number(k.total) * 100) === centavos && k.fecha_pago.slice(0, 10) >= desde);
-  if (enKepler) return [];
   return x.cuentas
     .filter((k) => activas.has(k.sucursal))
     .filter((k) => {
@@ -246,6 +245,23 @@ export function cuentasParaRepartir(
       return Math.round(vivas.reduce((s, f) => s + Number(f.saldo), 0) * 100) >= centavos;
     })
     .map((k) => ({ sucursal: k.sucursal, cliente: k.cliente.trim().toUpperCase(), nombre: k.nombre ?? null }));
+}
+
+/**
+ * `[CAU.4.5]` El cobro de Kepler que ya tiene un depósito a mano: de CUALQUIERA de sus cuentas (el código del banco no
+ * trae sucursal), por el mismo importe al centavo, desde 3 días antes del depósito. `null` si Kepler no lo tiene. La usan
+ * la bandeja (lo dice) y el reparto (no lo ofrece). Puro.
+ */
+export function cobroDelDepositoEnKepler(
+  x: { cuentas: ReadonlyArray<{ sucursal: string; cliente: string }>; importe: number; fecha_banco: string },
+  cobros: readonly CobroKepler[],
+): CobroKepler | null {
+  const llave = (s: string, cl: string) => `${s}|${cl.trim().toUpperCase()}`;
+  const suyas = new Set(x.cuentas.map((k) => llave(k.sucursal, k.cliente)));
+  const centavos = Math.round(x.importe * 100);
+  const desde = sumarDiasIso(x.fecha_banco, -DIAS_COBRO_PREVIO);
+  return cobros.find((k) => suyas.has(llave(k.sucursal, k.cliente))
+    && Math.round(Number(k.total) * 100) === centavos && k.fecha_pago.slice(0, 10) >= desde) ?? null;
 }
 
 const sumarDiasIso = (dia: string, n: number): string => {

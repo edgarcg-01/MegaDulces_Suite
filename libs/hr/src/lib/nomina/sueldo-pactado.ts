@@ -132,6 +132,25 @@ export function pesosACentavos(pesos: unknown): ResultadoDeSueldo<bigint> {
   return { ok: true, valor: BigInt(c) };
 }
 
+/**
+ * `[NE.4.4]` R4b — un bono DERIVADO del Access a centavos, **redondeado a la vista**.
+ *
+ * Puntualidad y asistencia son el 10 % del sueldo base, y el Access las guarda con el `Double`
+ * de esa multiplicación: décimas de centavo. *Cifra (2026-12-17, sólo lectura): 216 de 254
+ * activos en el catálogo y 2,058 de 2,506 renglones del recibo.* No son ruido de coma flotante
+ * que `pesosACentavos` pueda absolver: son fracciones reales que ningún pago puede llevar.
+ *
+ * ⭐ Por eso éstos dos se redondean al centavo (la mitad hacia arriba) y **sólo éstos dos**:
+ * lo que se paga —`SueldoARecibir`— y el sueldo base siguen siendo exactos o rechazo. El
+ * redondeo no es callado: la carga lo escribe en la autoridad de cada renglón.
+ */
+export function bonoACentavos(pesos: unknown): ResultadoDeSueldo<bigint> {
+  const n = pesos === null || pesos === undefined || pesos === '' ? 0 : Number(pesos);
+  if (!Number.isFinite(n) || n < 0) return mal('importe_invalido', `«${String(pesos)}» no es un importe`);
+  // `toFixed(6)` quita primero el ruido binario (123.0049999… → 12300.5) para que la mitad suba.
+  return { ok: true, valor: BigInt(Math.round(Number((n * 100).toFixed(6)))) };
+}
+
 /** Un renglón del catálogo del Access, sólo con lo que se carga. */
 export interface FilaDelCatalogoAccess {
   SueldoARecibir: unknown;
@@ -149,7 +168,8 @@ export function importesDelAccess(f: FilaDelCatalogoAccess): ResultadoDeSueldo<I
   ];
   const out: Partial<ImportesDeSueldo> = {};
   for (const [campo, valor] of pares) {
-    const r = pesosACentavos(valor);
+    const derivado = campo === 'punctualityMinor' || campo === 'attendanceMinor';
+    const r = derivado ? bonoACentavos(valor) : pesosACentavos(valor);
     if (!r.ok) return mal(r.motivo, `${campo}: ${r.razon}`);
     out[campo] = r.valor;
   }

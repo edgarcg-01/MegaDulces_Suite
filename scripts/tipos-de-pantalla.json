@@ -28,6 +28,7 @@
     "apps/view/src/app/modules/finanzas/pages/finanzas-factura-global.component.ts": "bandeja",
     "apps/view/src/app/modules/finanzas/pages/finanzas-tickets-sin-factura.component.ts": "bandeja",
     "apps/view/src/app/modules/logistica/pages/logistica-fleet.component.ts": "catalogo",
+    "apps/view/src/app/modules/agente-suite/pages/agente-suite.component.ts": "captura",
     "apps/view/src/app/modules/rh/empleo/empleo-liga.component.ts": "captura",
     "apps/view/src/app/modules/rh/empleo/empleo.component.ts": "captura",
     "apps/view/src/app/modules/servicio/pages/servicio-bandeja.component.ts": "bandeja",

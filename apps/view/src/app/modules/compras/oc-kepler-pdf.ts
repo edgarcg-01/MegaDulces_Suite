@@ -17,7 +17,7 @@ import {
   INK, M, MUTED, RULE, alinearTitulos, dibujarEncabezado, dibujarNotas, dibujarPies, dibujarRecuadro, fecha,
   lastY, loadLibs, loadLogo, money, tablaBase,
 } from './compras-pdf-comun';
-import { ESTATUS_KEPLER, nombreArchivoOc, referenciaUtil, textoCajasRenglon, textoTotalCajasOc, totalesOc } from './oc-kepler';
+import { ESTATUS_KEPLER, nombreArchivoOc, referenciaUtil, textoCajasRenglon, textoPorCajaOc, textoTotalCajasOc, totalesOc } from './oc-kepler';
 
 /** Lo que devuelve la API para una orden: el tipo es el del contrato (ADR-052). */
 export type OcDetalle = OcDetalleDto;
@@ -139,7 +139,7 @@ export async function generarOcPdf(data: OcDetalle, op: OcPdfOpciones): Promise<
     if (cj === null) sinCajas++;
     // `[PQ.33]` El costo dice POR QUÉ unidad: «$833.21 / cja», no un «Costo unit.» ambiguo.
     const u = (l.unidad || '').trim().toLowerCase();
-    return [String(i + 1), l.sku || '—', l.nombre || '—', cj ?? `${num(l.cantidad)} ${u}`.trim(),
+    return [String(i + 1), l.sku || '—', l.nombre || '—', textoPorCajaOc(l), cj ?? `${num(l.cantidad)} ${u}`.trim(),
       u ? `${money(l.costo_unitario)} / ${u}` : money(l.costo_unitario), money(l.importe)];
   });
   const tot = totalesOc(sumLineas, o.monto, o.iva, o.ieps, { iva: o.tasas_iva, ieps: o.tasas_ieps });
@@ -147,14 +147,15 @@ export async function generarOcPdf(data: OcDetalle, op: OcPdfOpciones): Promise<
     ...tablaBase, startY: y + 6,
     // [PQ.86] El costo de Kepler es SIN impuestos (los suma el pie: IEPS, IVA, Total). Sin decirlo, el
     // proveedor leía $983,607 de renglones contra un Total de $1,073,610 (OC 00/0007321, 2026-11-06).
-    head: [['#', 'Código', 'Producto', 'Cantidad', 'Costo sin impuestos', 'Importe sin impuestos']],
+    // `[PQ.196.2]` «Por caja» entre el producto y la cantidad: qué trae una caja, antes de cuántas van.
+    head: [['#', 'Código', 'Producto', 'Por caja', 'Cantidad', 'Costo sin impuestos', 'Importe sin impuestos']],
     body: filas,
     // [PQ.166] Primer renglón del pie: el total de cajas, en la columna «Cantidad».
-    foot: [[{ content: 'Total de cajas', colSpan: 3 }, totalCajas, { content: '', colSpan: 2 }],
-      ...tot.map((t) => [{ content: t.etiqueta, colSpan: 5 }, money(t.monto)])],
+    foot: [[{ content: 'Total de cajas', colSpan: 4 }, totalCajas, { content: '', colSpan: 2 }],
+      ...tot.map((t) => [{ content: t.etiqueta, colSpan: 6 }, money(t.monto)])],
     footStyles: { fillColor: RULE, textColor: INK, fontStyle: 'normal', halign: 'right' },
     didParseCell: (hook: { section: string; row: { index: number }; cell: { styles: Record<string, unknown> } }) => {
-      alinearTitulos([0, 3, 4, 5])(hook as never);
+      alinearTitulos([0, 3, 4, 5, 6])(hook as never);
       // El Total, fuerte; el resto del pie, normal: un solo número manda.
       // [PQ.166] El pie empieza con el total de cajas (renglón 0, en negritas): los de dinero van corridos uno.
       if (hook.section === 'foot' && hook.row.index === 0) hook.cell.styles['fontStyle'] = 'bold';
@@ -162,8 +163,8 @@ export async function generarOcPdf(data: OcDetalle, op: OcPdfOpciones): Promise<
     },
     showFoot: 'lastPage',
     columnStyles: {
-      0: { halign: 'right', cellWidth: 24 }, 1: { cellWidth: 56 }, 3: { halign: 'right', fontStyle: 'bold' },
-      4: { halign: 'right' }, 5: { halign: 'right' },
+      0: { halign: 'right', cellWidth: 24 }, 1: { cellWidth: 56 }, 3: { halign: 'right' },
+      4: { halign: 'right', fontStyle: 'bold' }, 5: { halign: 'right' }, 6: { halign: 'right' },
     },
   });
   y = lastY(doc, y) + 16;

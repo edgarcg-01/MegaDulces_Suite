@@ -28,6 +28,9 @@
    NO toca los tickets ni los exports: ésos abren ventana propia y no cargan este archivo. */
 @import '../../../libs/ui-web/src/print.css';
 
+/* [PAS.3.1] La respuesta en markdown de los asistentes (Pregúntale a la Suite). */
+@import '../../../libs/ui-web/src/md-respuesta.css';
+
 /*
  * ⭐ Las tres tipografías de la ETIQUETA DE ANAQUEL (/tienda/etiquetas), acá y no en los estilos
  * del componente que las usa.
@@ -145,6 +148,15 @@
   right: calc(1rem + env(safe-area-inset-right));
   bottom: calc(env(safe-area-inset-bottom) + 1rem);
   z-index: 30;
+}
+
+/*
+ * [ICR.R6a] La barra de abajo publica su alto mientras está en la página y a la vista (es `lg:hidden`), para que lo
+ * que flota abajo la esquive. Medido en la e2e T5 (2026-12-17): el aviso «Algo falló en esta pantalla» quedaba
+ * encima de «Conteo» y se comía el toque. Sin barra (o sin `:has`), vale 0 y nada cambia.
+ */
+@media not all and (min-width: 64rem) {
+  body:has([data-barra-de-abajo]) { --alto-barra-de-abajo: calc(56px + 1px + env(safe-area-inset-bottom)); }
 }
 
 .safe-top    { padding-top: env(safe-area-inset-top); }

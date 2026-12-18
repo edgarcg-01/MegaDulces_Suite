@@ -246,6 +246,23 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryTreceComponent', () => {
     expect(texto(g)).not.toContain('0 de 0');
   });
 
+  it('[ICR.R6a] un estado sin folio es un error de carga con «Reintentar», no una pantalla que truena', async () => {
+    // Medido en la e2e T5 (2026-12-17): `[]` como estado tumbaba `estado()?.folio.status` y el aviso de error tapaba
+    // la barra de abajo en el teléfono.
+    const f = await montar({ e: [] as unknown as Estado13 });
+    expect(f.componentInstance.estado()).toBeNull();
+    expect(texto(f)).toContain('No se pudo leer el 13+13');
+    expect(texto(f)).toContain('Vuelve a intentarlo.');
+    expect(boton(f, 'Reintentar')).toBeDefined();
+    // Sin estado no se sabe si supervisa ESTE folio: no pide el tablero.
+    expect(http.match((r) => r.url.includes('/rack/board')).length).toBe(0);
+    // NEGATIVA: el mismo estado con folio sí se pinta.
+    TestBed.resetTestingModule();
+    const g = await montar();
+    expect(g.componentInstance.estado()?.folio.folio).toBe('INV-2026-00042');
+    expect(texto(g)).not.toContain('No se pudo leer el 13+13');
+  });
+
   it('el motor fuera de día se declara arriba de lo que espera', async () => {
     const f = await montar({ e: estado({ motor: { al_dia: false, faltan: 2, sobran: 0 } }) });
     expect(texto(f)).toContain('NO MEDIDO: el motor no está al día (faltan 2 tareas, sobran 0)');
