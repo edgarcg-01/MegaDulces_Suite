@@ -135,9 +135,9 @@ Se lee entera [«Cómo trabajamos juntos»](docs/METODO_DE_TRABAJO.md#a-cómo-tr
 **Suite operativa de Mega Dulces** (distribuidora de dulces en MX, 9 sucursales): trade marketing, comercial, compras,
 almacén, logística, finanzas, contabilidad, RH y portal B2B, **multi-tenant con RLS**. **ERP: Kepler** (un Postgres por
 sucursal): la suite lo lee por el ODS y sólo escribe en él detrás de interruptores (ley 7). POS: Wincaja. Contabilidad:
-**ContPAQi** es el sistema de registro (ADR-040). **Stack:** NestJS 11 + Knex + PostgreSQL + Socket.IO · Angular
-standalone + PrimeNG + Tailwind · Capacitor + Dexie (vendedor offline) · Nx monorepo · prod en k3s sobre el servidor
-`md`. Mapas: [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`MAPA_DE_MODULOS.md`](docs/MAPA_DE_MODULOS.md) ·
+**ContPAQi** es el sistema de registro (ADR-040). El **stack** está en `package.json`, no acá: cuando se escribía
+«NestJS 11» el repo ya iba en la 12. Prod corre en k3s sobre el servidor `md`.
+Mapas: [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`MAPA_DE_MODULOS.md`](docs/MAPA_DE_MODULOS.md) ·
 [`ARQUITECTURA_DATOS.md`](docs/ARQUITECTURA_DATOS.md). Pendientes de decidir: WhatsApp BSP (ADR-006), LLM (ADR-007), fintech (ADR-008).
 
 ## Entorno — lo que no se puede ignorar
@@ -186,9 +186,9 @@ standalone + PrimeNG + Tailwind · Capacitor + Dexie (vendedor offline) · Nx mo
 ## Convenciones técnicas
 
 - snake_case en la base y en `role_name`; URLs, query params, DTO y columnas nuevas en **inglés** (español sólo para
-  términos de dominio como `folio`). Schemas: `commercial`, `analytics`, `finance`, `fiscal`, `logistics`, `trade`,
-  `identity`, `kepler_ods`. Fechas con `libs/platform-core/src/lib/date/mx-date.ts`. `Logger` de NestJS, no
-  `console.log`. Diffs de `role_permissions` JSONB con `permissions -> 'KEY' IS NULL`, no `?`.
+  términos de dominio como `folio`). Fechas con `libs/platform-core/src/lib/date/mx-date.ts`. `Logger` de NestJS, no
+  `console.log` (⬜ sin regla de eslint que lo frene: se cumple a mano). Diffs de `role_permissions` JSONB con
+  `permissions -> 'KEY' IS NULL`, no `?`.
 
 ## Diseño («Mercado»)
 
