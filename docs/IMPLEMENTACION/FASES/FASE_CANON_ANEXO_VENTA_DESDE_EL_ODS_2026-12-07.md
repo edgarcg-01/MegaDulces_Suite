@@ -153,3 +153,102 @@ La huella compara ODS contra mart **por sucursal**, y los dos tienen el mismo de
   fuera de la ventana: una corrida a mano con `SALES_FACT_MONTHS=15`, por mes como el nocturno.
 - ⛔ **Si se sigue el camino A, el filtro va también en la consulta sobre el ODS**: el ODS trae el mismo clon bajo
   la sucursal 03.
+
+---
+
+## 7. Ficha — la venta cuenta dos veces cada ticket convertido en nota (`[CANON.2.2]`, 2026-12-18)
+
+> **Pedido:** Edgar, 2026-12-18: «sí, escribe la ficha del arreglo», después de pedir «revisa si algún reporte los
+> cuenta dos veces» sobre el hallazgo de la factura por QR (130 notas de tickets que ya estaban en una global).
+> **Estado:** ficha. Nada construido. Espera D-W1…D-W4 y el visto bueno de Comercial, dueño de las vistas.
+
+### 7.1 Lo medido (prod `md`, sólo lectura, 2026-12-18)
+
+- **El defecto.** El filtro de venta de la Suite es `kdm1.c4 IN (8, 10, 12)`: factura de crédito, ticket de caja y
+  **nota no fiscal `U-D-12`**. Casi toda `U-D-12` nace de un ticket (su cabecera lo dice: `c36 = 'D'`, `c37 = 10`,
+  `c38` caja, `c39` folio): **11,385 de 11,388** del 20-nov al 17-dic. El ticket ya está en la suma, así que la nota
+  vuelve a contar la misma venta. **Ningún filtro de venta lee `c37`.**
+- **Que es la misma venta:** en la semana del 1 al 7-dic, las 756 notas de ticket tienen su ticket vivo; 536 con el
+  mismo importe al centavo (las demás, no medido por qué difieren: candidato, una nota por parte del ticket).
+- **Cuánto pesa** (importe de las notas de ticket sobre lo que suman los tres tipos, por mes de 2026):
+
+| Mes | ene | feb | mar | abr | may–jun | jul | ago | sep | oct | nov | dic (al 17) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| % de la venta contada dos veces | 5.3 | 0.7 | 1.9 | 4.2 | 0.0 | 1.9 | 2.7 | 3.6 | 4.4 | 5.8 | **9.8** |
+
+- **Por qué subió en diciembre:** el convertidor de tickets sin factura (`[CSU.35]`–`[CSU.45]`) escribió **8,782** de
+  las 10,454 notas de diciembre. El convertidor hace bien su trabajo (es el comprobante del ticket); el defecto es
+  que la venta cuente su nota.
+- **Lo que el sell-out muestra:** en `analytics.mv_kepler_sales_daily` la nota cae en el canal **«crédito»** (`c4 = 12`).
+  La semana del 1 al 7-dic ese canal es el 3.4 % del total del sell-out, contra 9.1 % en las cabeceras del mismo periodo:
+  la diferencia **no está medida** (candidatos: el sell-out suma renglones sin servicio y sin impuestos).
+- **Lo que NO duplica:** las 130 notas de tickets que ya estaban en una global (las capturaron personas en Kepler, no
+  el convertidor) no se cuentan una tercera vez en ningún reporte que se lea: la única vista que suma global y nota,
+  `analytics.v_erp_income_daily`, no tiene lector. El ingreso de `/finanzas/ingresos` sólo lee `UD1301`.
+- **La pieza que ya existía y nadie usa:** la clasificación oficial de documentos de venta
+  (`20261016095921_clase_documento_venta_kepler.js`) ya declara `UD1201` como `espejo_factura`, y
+  `v_kepler_sales_lines` trae `es_refactura`, pero sólo para la ruta vecinal. Las vistas de `(8, 10, 12)` no la leen.
+
+### 7.2 La ficha
+
+```
+FICHA: la venta no cuenta dos veces el ticket que se convirtió en nota
+1. Acto:       cada peso vendido se cuenta una sola vez en toda cifra de venta de la Suite
+2. Quién:      Comercial (sell-out, marcas, canales, vendedores, promo por ruta), Dirección (rentabilidad),
+               Presupuesto (metas), Compras (pedido, vía sales_daily), Crédito (Cartera › Resumen), Producto (ficha,
+               margen, productos nuevos), Inventario (venta del informe). Escritorio, oficina. Siete papeles o más
+3. Cuándo:     sin evento con gente; las escrituras pesadas (reconstruir tablas y vistas materializadas), fuera de horario
+4. Tamaño:     GRANDE: lo leen tres papeles o más, maneja dinero y cambia un dato que otras piezas ya leen
+5. Datos:      kdm1 (c4, c36–c39) del ODS; testigo: la suma de las notas de ticket por sucursal-día, que es
+               exactamente lo que cada cifra debe bajar
+6. Heredado:   ~10 vistas y tablas de Comercial y 4 consultas sueltas (7.3); metas y presupuesto calibrados sobre la
+               venta inflada; el canal «crédito» del sell-out, que es casi entero espejo
+7. Decisiones: D-W1…D-W4 (7.4)
+8. Rebanadas:  7.5
+9. Pruebas:    7.6
+```
+
+### 7.3 Quién suma `(8, 10, 12)` sin excluir la nota de ticket
+
+Leído en el código el 2026-12-18; **en prod sólo se midió la primera**. Cada una se mide antes de tocarla (R0).
+
+| Pieza | Dónde | Quién la lee |
+|---|---|---|
+| `analytics.mv_kepler_sales_daily` (vigente en prod, `c4 IN (8,10,12)`, 12 → «crédito») | `20261104152847_pq61_venta_diaria_kepler_por_evento.js` | sell-out entero (`v_sellout_daily`, `mv_sellout_monthly`, `mv_sales_blended` → rentabilidad, presupuesto, metas, series, pareto, chat del sell-out) |
+| `analytics.v_kepler_sales_lines` (trae `es_refactura` sólo vecinal) | `20261006320000_kepler_sales_lines_canal_fiel.js` | ranking de marketing y lo que filtre por su cuenta |
+| `analytics.v_erp_sales_line_units` | `20260908130000_certeza_solo_costo.js` | unidades vendidas |
+| `analytics.v_kepler_seller_lines` → `v_seller_sales_lines` | `20260929120000_promo_engine_ve_kepler.js` | promo por ruta |
+| `analytics.mv_product_margins_30d` | `20261012083236_mv_product_margins_30d.js` | ficha de producto (margen) |
+| `analytics.fn_new_products_movimientos` / `mv_new_products` | `20261009085241_…` | productos nuevos |
+| `analytics.mv_kepler_standard_cost_activity` | `20260929160000_…` | costo estándar, ficha de sucursales |
+| Venta por vendedor | `libs/finance/…/customer-ledger.service.ts` (~957) | Crédito › Cartera › Resumen |
+| Venta del periodo | `libs/commercial/…/informe/informe.lectura.ts` (~216) | informe de inventario |
+| Venta en vivo | `libs/commercial/…/product-flow.sql.ts` (~74) | ficha de producto |
+| `mart.ventas` → `sales_daily` | `database/importers/kepler/sql/mart_refresh_ventas.sql` | pedido de Compras, ABC, ciclo de caja (camino A de §3 hereda el filtro) |
+
+### 7.4 Decisiones
+
+| # | Pregunta | Recomendación |
+|---|---|---|
+| **D-W1** | ¿Qué se excluye? (a) la `U-D-12` que apunta a un ticket (`c36='D' AND c37=10`); (b) toda `U-D-12` | **(a)**, escrita **una sola vez** en la clasificación oficial (`espejo_factura` cuando apunta a ticket) y leída por todas las vistas (ley 9). Hoy (a) y (b) difieren en 3 notas de 11,388 |
+| **D-W2** | Las metas y el presupuesto se fijaron sobre la venta inflada. ¿Se recalculan o se comparan contra la venta nueva tal cual? | Recalcular la meta del mes en curso con la venta corregida y avisar a quien la sigue; la historia se corrige sola al reconstruir |
+| **D-W3** | El canal «crédito» del sell-out desaparece casi entero (es espejo). ¿Se avisa antes a Comercial y Dirección? | **Sí**, con la cifra por sucursal y mes de R0, antes de soltar |
+| **D-W4** | Dueño y fecha | Comercial aprueba el cambio a sus vistas; la sesión de finanzas lo construye si Edgar lo asigna |
+
+### 7.5 Rebanadas
+
+| # | Capa | Qué | Quién lo usa primero |
+|---|---|---|---|
+| R0 | C0 | Por cada pieza de 7.3: la cifra de nov y dic por sucursal, antes; y lo que debe bajar (la suma de notas de ticket del mismo corte) | Comercial, para D-W3 |
+| R1 | C1 | La regla en la clasificación oficial y una prueba negativa: sin ella, la nota vuelve a sumar | — |
+| R2 | C1–C2 | `mv_kepler_sales_daily` lee la regla; reconstrucción fuera de horario, y las vistas materializadas de abajo después | sell-out |
+| R3 | C1 | Las demás vistas y las 4 consultas sueltas, una por una | cada pantalla de 7.3 |
+| R4 | C1 | `mart.ventas` / `sales_daily`, junto con el camino A de §3 | Compras |
+
+### 7.6 Pruebas
+
+- Por pieza, antes y después, para nov y dic: la diferencia es **exactamente** la suma de las notas de ticket de ese
+  corte (testigo: `kdm1`). Una diferencia distinta frena la rebanada.
+- Prueba negativa en el CI: una nota con `c37 = 10` sobre un ticket ya contado; sin la regla, la venta sale al doble.
+- Control de que no se pierde venta: la nota sin ticket (`c37` vacío) sigue contando.
+- Cada pantalla se mira viva con la cuenta de su papel después de soltar (ley 15).
