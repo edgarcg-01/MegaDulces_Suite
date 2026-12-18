@@ -9,6 +9,9 @@
 ---
 
 ## [Unreleased]
+### Fixed — Lo que la Suite escribe en Kepler lleva la hora real del ticket (KR.18 · 2026-12-18 · en código, sin soltar)
+- Los traspasos y las compras que la Suite escribe en Kepler llevaban la hora del documento plantilla: en el Tablero de pedidos se veían «en el futuro» (escritos a las 00:10, decían 22:10). Ahora llevan la hora de México en que se escribieron.
+- Internal: `kdm1.c62` va con el mismo parámetro que `c69` (`SQL_ENCABEZADO_CAPTURA`, `kepler-requisition-sink`), como ya lo hace el pedido de Telemarketing.
 ### Added — Finanzas › Cortes y arqueos › Factura global: el PDF y el XML se pueden bajar en cuanto se timbra (CSU.GL.5 R5b · 2026-12-17 · en código, sin soltar)
 - Al timbrar desde la Suite, el XML que devuelve Kepler se guarda con la global, si su sello valida y es el de esa factura. Ya no hay que esperar horas a que llegue.
 - Si algo no coincide, no se guarda y la global queda timbrada igual. El pedido dice qué comprobación falló, y el XML llega después, como hoy.
