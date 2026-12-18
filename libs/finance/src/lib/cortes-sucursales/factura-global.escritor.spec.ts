@@ -214,13 +214,14 @@ describe('[CSU.GL.3.1] pedir la global', () => {
     const g = await preparada();
     k.conexiones = [];
     const r = await pedirFacturaGlobal(ctx(), g, { encendida: true });
-    expect(r).toEqual({ estado: 'alta', folio: '0000123', uuid: '00000000-aaaa-bbbb-cccc-000000000001', poliza: '197' });
+    // [CSU.GL.5.2] La respuesta falsa de Kepler no trae el CFDI timbrado: lo dice, sin valores.
+    expect(r).toEqual({ estado: 'alta', folio: '0000123', uuid: '00000000-aaaa-bbbb-cccc-000000000001', poliza: '197', comprobante: { ok: false, falla: 'la respuesta no trae XMLsat' } });
     expect(k.conexiones.map((c) => [c.servicio, c.pagina, c.turnos.map(nombres).join(' | ')])).toEqual([
       ['Servicio80', 'md_fac_glob.kpl', 'xsp exec | xsp exec'],
       ['Servicio7', 'md_FE4doc_prvGl.kpl', `open open sp exec | ${Array(3).fill('sp search search').join(' ')} exec | search search exec`],
     ]);
     expect(altas()).toBe(1);
-    expect(concluirFacturaGlobal(g, r, k.globales)).toEqual({ estado: 'escrita', folio: '0000123', uuid: '00000000-aaaa-bbbb-cccc-000000000001', poliza: '197', total: 60, avisos: [] });
+    expect(concluirFacturaGlobal(g, r, k.globales)).toEqual({ estado: 'escrita', folio: '0000123', uuid: '00000000-aaaa-bbbb-cccc-000000000001', poliza: '197', total: 60, avisos: [], sin_xml: 'la respuesta no trae XMLsat' });
   });
 
   it.each<[string, () => void, RegExp]>([

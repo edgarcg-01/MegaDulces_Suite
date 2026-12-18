@@ -1349,6 +1349,38 @@ cambió D9 y agregó las comprobaciones de R5b; lo que encontró está incorpora
 - **Lo que R5b no cubre:** si la respuesta de Kepler se pierde y la global se confirma después, su XML llega como hoy. Tampoco se verifica
   el sello del SAT (hace falta su certificado): el QR la abre en su verificador.
 
+**R5b, en código (2026-12-17, sin soltar).** Lo que se construyó y lo que se midió para decidirlo (en `pg-prod`, sólo lectura):
+- **El sello se verifica en una pieza compartida**, `libs/platform-core/src/lib/sat/cfdi-sello.ts`. Arma la cadena original del Anexo 20
+  con el propio comprobante y la verifica con su certificado. Además pide un solo timbre, y que sea de ese sello. Se probó con las 734
+  globales de las 8 sucursales que tenían XML en los últimos 90 días: las 734 validan y sus datos son los de su fila. Con un centavo más en
+  el total o en un importe, o con otro folio, se rechazan las 734. Tarda hasta 80 ms por factura.
+- **El total se compara con el margen de redondeo de la pestaña, no al centavo.** El total que Kepler guarda en su cabecera coincide al
+  centavo con el del XML sólo en 15 de 733. Dentro del margen con que la pestaña ya dice «cuadra», coinciden 732 de 733. Comparando al
+  centavo casi ninguna se guardaría. La que queda fuera del margen se queda sin el XML de la respuesta y le llega por ContPAQi, como hoy.
+- **De la respuesta se toma un solo camino fijo**: `resLib › KDMX › CFDI › resLibFE › XMLsat › cfdi:Comprobante`, con un nodo de cada
+  nombre en cada paso. No se busca a fondo.
+  - Lo demás de la respuesta no se guarda ni se registra.
+  - La bitácora y el aviso sólo dicen qué comprobación falló, sin valores.
+- **Si guardar el XML falla, la global queda escrita sin él.** El pedido dice por qué, sólo con el código del error. Lo guarda únicamente el
+  proceso que gana el paso a `escrito`.
+- **El panel y la descarga leen el XML del pedido mientras no llega a `fiscal.cfdis`.** Cuando llega, manda el de `fiscal.cfdis`. Si el
+  folio fiscal del pedido no es el que trae `fiscal.cfdis`, no se usa.
+- **Diferencias con la ficha:**
+  - No se tocaron `factura-global.kepler` ni `factura-global.bitacora`: la bitácora ya guarda lo que se le pasa, y sólo si gana el paso.
+  - Sí se tocaron `factura-global.{sql,ts,service}`, para leer el XML del pedido.
+  - La migración `20261217224940` agrega la columna `kepler_cfdi_xml` y una restricción: sólo puede tener XML un pedido con folio
+    fiscal, y sólo en `escrito` o `de_baja`.
+- **Las pruebas se probaron rompiendo el código** (en una copia fuera del repo, una cosa a la vez): de 38 roturas, las pruebas cazan 37.
+  - La que queda no cambia nada: el lector de XML ya tolera el BOM.
+  - Que el servicio use `guardarConclusion` sólo lo caza la prueba contra Postgres real.
+  - Al correrlas apareció una prueba que fallaba 1 de cada 64 veces: cambiaba la primera letra del sello por «A», y a veces ya era «A».
+    Se corrigió y pasó 15 de 15 veces.
+- **La prueba contra un Postgres real** (`factura-global.comprobante.base-real.spec.ts`, con el rol de la app y RLS) se corrió en local
+  el 2026-12-17, en un contenedor desechable, junto con la de R3: 20 de 20. ⚠️ El CI no la corre, porque no tiene `CSU_TEST_DB_URL`.
+- ⚠️ **NO MEDIDO:**
+  - **Cuánto tarda la cabecera de la global en llegar al ODS.** El panel lista la global desde ahí, así que «recién timbrada» quiere decir
+    «en cuanto llega su cabecera». Se mide con la primera global real que se timbre con R5b.
+
 **Pruebas (A.3b).** XML que no ha llegado → lo dice y no ofrece un PDF vacío · UUID que no es de una global → 404 · sello que no valida →
 no se guarda y la global queda timbrada igual · comprobante de otro folio, total o UUID → no se guarda · dos procesos con el mismo pedido →
 guarda el que ganó la transición · sucursal fuera del alcance → 403 · el XML llega después a `fiscal.cfdis` → se usa ése · un día con

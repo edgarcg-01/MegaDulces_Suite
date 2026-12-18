@@ -8,7 +8,7 @@ import {
   armarCajas, armarDias, parametrosFacturaGlobal, parametrosGlobales, ticketFacturaGlobal, type GlobalCruda, type HechosFacturaGlobal,
   type HechosTicketFacturaGlobal,
 } from './factura-global';
-import { SQL_GLOBALES, SQL_GRUPOS_FACTURA_GLOBAL, SQL_TICKETS_FACTURA_GLOBAL, SQL_XML_GLOBAL } from './factura-global.sql';
+import { SQL_GLOBALES, SQL_GRUPOS_FACTURA_GLOBAL, SQL_TICKETS_FACTURA_GLOBAL, SQL_XML_DEL_PEDIDO, SQL_XML_GLOBAL } from './factura-global.sql';
 
 const SUCURSAL = /^0[1-9]$/;
 /** El folio fiscal, como lo guarda `fiscal.cfdis`: en mayúsculas. */
@@ -101,17 +101,26 @@ export class FacturaGlobalService {
   /**
    * `[CSU.GL.5]` R5a — El XML de una factura global, para verla, imprimirla y bajarla con el permiso de la pestaña (D8, Edgar,
    * 2026-12-17). Sólo de una global (`SQL_XML_GLOBAL`) y de una sucursal en el alcance de quien pregunta. 404 si no es una
-   * global o si su XML todavía no llega; 403 si la sucursal no está en su alcance.
+   * global o si su XML todavía no llega; 403 si la sucursal no está en su alcance. `[CSU.GL.5.2]` Si no ha llegado por ContPAQi,
+   * el que se guardó en su pedido al timbrarla desde la Suite (`SQL_XML_DEL_PEDIDO`), con el mismo alcance.
    */
   async xml(uuid: string | undefined): Promise<{ nombre: string; xml: string }> {
     const tenantId = this.tenantCtx.requireTenantId();
     const id = String(uuid ?? '').trim().toUpperCase();
     if (!FOLIO_FISCAL.test(id)) throw new BadRequestException('El folio fiscal no es válido.');
-    const fila = await this.tk.run(tenantId, async (trx) =>
-      ((await trx.raw(SQL_XML_GLOBAL, [id] as never)).rows as { sucursal: string; serie: string; folio: string; xml: string | null }[])[0]);
-    if (!fila) throw new NotFoundException('Esa factura no es una global de contado.');
-    if (!(await this.sucursalesVisibles()).includes(fila.sucursal)) throw new ForbiddenException('Esa sucursal no está en tu alcance.');
-    if (!fila.xml) throw new NotFoundException('El XML de esta factura todavía no llega a la Suite.');
-    return { nombre: `${fila.serie}-${fila.folio}.xml`, xml: fila.xml };
+    type FilaXml = { sucursal: string; serie: string; folio: string; xml: string | null };
+    const leer = (sql: string): Promise<FilaXml | undefined> => this.tk.run(tenantId, async (trx) => ((await trx.raw(sql, [id] as never)).rows as FilaXml[])[0]);
+    const visibles = async (f: FilaXml): Promise<void> => {
+      if (!(await this.sucursalesVisibles()).includes(f.sucursal)) throw new ForbiddenException('Esa sucursal no está en tu alcance.');
+    };
+    const fila = await leer(SQL_XML_GLOBAL);
+    if (fila) await visibles(fila);
+    if (fila?.xml) return { nombre: `${fila.serie}-${fila.folio}.xml`, xml: fila.xml };
+    // `[CSU.GL.5.2]` Mientras el de ContPAQi no llega: el que se guardó en su pedido al timbrarla desde la Suite.
+    const delPedido = await leer(SQL_XML_DEL_PEDIDO);
+    if (delPedido) await visibles(delPedido);
+    if (delPedido?.xml) return { nombre: `${delPedido.serie}-${delPedido.folio}.xml`, xml: delPedido.xml };
+    if (!fila && !delPedido) throw new NotFoundException('Esa factura no es una global de contado.');
+    throw new NotFoundException('El XML de esta factura todavía no llega a la Suite.');
   }
 }

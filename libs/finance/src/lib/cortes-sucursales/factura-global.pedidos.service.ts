@@ -13,7 +13,7 @@ import { encabezadoFacturaGlobal, SQL_ENCABEZADO_FACTURA_GLOBAL } from './factur
 import { ticketsDeLaGlobal } from './factura-global.escritor';
 import { FacturaGlobalKeplerAdapter } from './factura-global.kepler';
 import {
-  CANAL_FACTURA_GLOBAL, cambioDesdeQueLoVio, cambioDesdeQueSePidio, camposDeLaConclusion, camposDeLaVerificacion, foliosDe, motivoParaNoDescartar,
+  CANAL_FACTURA_GLOBAL, cambioDesdeQueLoVio, cambioDesdeQueSePidio, camposDeLaConclusion, camposDeLaVerificacion, foliosDe, guardarConclusion, motivoParaNoDescartar,
   nTickets, pedidoDe, pedidoDto, queLeToca, ultimoPorDia, type CamposPedidoGlobal, type FilaPedidoGlobal,
 } from './factura-global.pedido';
 import { FacturaGlobalService } from './factura-global.service';
@@ -218,8 +218,8 @@ export class FacturaGlobalPedidosService {
         // Se reclama ANTES de mandarla y en su propia transacción: si el proceso muere, el pedido no se vuelve a mandar solo.
         if (!(await mover(f, { status: 'escribiendo', note: 'Se está pidiendo a Kepler' }, { reclamar: true }))) return null;
         const c = await this.mandar(tenantId, f, ahora);
-        await mover({ ...f, status: 'escribiendo', attempts: f.attempts + 1 }, c);
-        return c;
+        // `[CSU.GL.5.2]` Con su XML si se pudo revisar; si guardarlo falla, queda escrita sin él.
+        return guardarConclusion((x) => mover({ ...f, status: 'escribiendo', attempts: f.attempts + 1 }, x), c);
       }
       default: return null;
     }

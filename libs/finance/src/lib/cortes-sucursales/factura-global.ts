@@ -43,6 +43,11 @@ export interface GlobalCruda {
   con_tickets?: boolean;
   /** `[CSU.GL.5]` Su XML ya está en la Suite. Sale de la misma fila que `uuid` (`SQL_GLOBALES`). */
   con_xml?: boolean;
+  /**
+   * `[CSU.GL.5.2]` El folio fiscal de su pedido, si se timbró desde la Suite y su XML se guardó al timbrarla. Sirve sólo mientras
+   * el de ContPAQi no llega, o si es el mismo: cuando hay otro en `fiscal.cfdis`, manda ése.
+   */
+  uuid_pedido?: string | null;
 }
 
 export interface Decision {
@@ -76,16 +81,24 @@ const sumar = (c: ConteoFacturaGlobalDto, tickets: number, cent: number): void =
   c.importe = (centavos(c.importe) + cent) / 100;
 };
 
+const mismoFolioFiscal = (a: string | null | undefined, b: string | null | undefined): boolean => !!a && !!b && a.trim().toUpperCase() === b.trim().toUpperCase();
+
 export function globalKepler(g: GlobalCruda): GlobalKeplerDto {
+  // `[CSU.GL.5.2]` El XML guardado en su pedido, mientras el de ContPAQi no llega (o si es el mismo CFDI). El total del CFDI no sale
+  // de ahí: sigue sin medirse hasta que llega, como hoy.
+  const delPedido = !!g.uuid_pedido && (!g.uuid || mismoFolioFiscal(g.uuid, g.uuid_pedido));
   return {
     folio: g.folio, fecha: g.fecha, total: centavos(g.total) / 100, capturada: g.capturada, hora: g.hora, usuario: g.usuario,
-    uuid: g.uuid, total_cfdi: g.total_cfdi === null || g.total_cfdi === undefined ? null : centavos(g.total_cfdi) / 100,
-    con_xml: !!g.uuid && g.con_xml === true,
+    uuid: g.uuid ?? (delPedido ? g.uuid_pedido ?? null : null), total_cfdi: g.total_cfdi === null || g.total_cfdi === undefined ? null : centavos(g.total_cfdi) / 100,
+    con_xml: (!!g.uuid && g.con_xml === true) || delPedido,
   };
 }
 
-/** Hasta cuántos centavos es redondeo de impuestos de Kepler (medido en 200 globales: un peso, o 5 centavos por ticket). */
-const redondeo = (tickets: number): number => Math.max(100, tickets * 5);
+/**
+ * Hasta cuántos centavos es redondeo de impuestos de Kepler (medido en 200 globales: un peso, o 5 centavos por ticket). `[CSU.GL.5.2]`
+ * Con el mismo margen se acepta el total del XML de una global recién timbrada (`factura-global.comprobante.ts`).
+ */
+export const centavosDeRedondeo = (tickets: number): number => Math.max(100, tickets * 5);
 
 /** Lo que suman las globales menos lo que llevan sus tickets: primero por su cabecera en Kepler y, si cuadra, por su CFDI. */
 function diferencia(globales: readonly GlobalKeplerDto[], tomados: ConteoFacturaGlobalDto): number | null {
@@ -94,7 +107,7 @@ function diferencia(globales: readonly GlobalKeplerDto[], tomados: ConteoFactura
     : globales.reduce((c, g) => c + centavos(de(g)), 0) - centavos(tomados.importe));
   const cabecera = menosTickets((g) => g.total);
   if (cabecera === null) return null;
-  for (const dif of [cabecera, menosTickets((g) => g.total_cfdi)]) if (dif !== null && Math.abs(dif) > redondeo(tomados.tickets)) return dif / 100;
+  for (const dif of [cabecera, menosTickets((g) => g.total_cfdi)]) if (dif !== null && Math.abs(dif) > centavosDeRedondeo(tomados.tickets)) return dif / 100;
   return 0;
 }
 
