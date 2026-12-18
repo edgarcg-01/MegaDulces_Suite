@@ -15,6 +15,10 @@ import type {
   PresaleKeplerTicketResponse,
   PresaleLinkResponse,
   PresaleListResponse,
+  PresaleRegisterCut,
+  PresaleRegisterOpenRequest,
+  PresaleRegisterOpenResponse,
+  PresaleRegisterStatus,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -28,6 +32,7 @@ export class AlmacenPreventaService {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiUrl}/warehouse/presale`;
   private readonly guias = `${environment.apiUrl}/warehouse/presale-guides`;
+  private readonly caja = `${environment.apiUrl}/warehouse/presale-register`;
 
   /** Pedidos vivos + cerrados de los últimos `closedDays` días (el servidor usa 7 si no se manda). */
   list(closedDays?: number): Observable<PresaleListResponse> {
@@ -58,6 +63,23 @@ export class AlmacenPreventaService {
   ): Observable<PresaleKeplerTicketResponse> {
     const body: PresaleKeplerTicketRequest = { ...(weights.length ? { weights } : {}), ...(paymentMethod ? { payment_method: paymentMethod } : {}) };
     return this.http.post<PresaleKeplerTicketResponse>(`${this.base}/${id}/kepler-ticket`, body);
+  }
+
+  /** `[MCP.71]` Cómo está en Kepler la caja de la ruta. Sin sucursal, la de su alcance. No escribe nada. */
+  registerStatus(branch: string | null): Observable<PresaleRegisterStatus> {
+    const params = branch ? new HttpParams().set('warehouse_codes', branch) : undefined;
+    return this.http.get<PresaleRegisterStatus>(this.caja, { params });
+  }
+
+  /** `[MCP.71] F2b` El corte del turno abierto, antes de hacerlo: lo esperado contra lo que contó la cajera. No escribe. */
+  registerCut(branch: string | null): Observable<PresaleRegisterCut> {
+    const params = branch ? new HttpParams().set('warehouse_codes', branch) : undefined;
+    return this.http.get<PresaleRegisterCut>(`${this.caja}/cut`, { params });
+  }
+
+  /** `[MCP.71]` Abre en Kepler la caja de la ruta. Repetir el mismo `request_id` no abre otra. */
+  registerOpen(body: PresaleRegisterOpenRequest): Observable<PresaleRegisterOpenResponse> {
+    return this.http.post<PresaleRegisterOpenResponse>(`${this.caja}/open`, body);
   }
 
   link(id: string, folioDigital: string): Observable<PresaleLinkResponse> {

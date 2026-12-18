@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4862 KB, 17979 líneas, 82 secciones.
+> **Índice navegable** — 4863 KB, 17980 líneas, 82 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -72,23 +72,23 @@
 | 15977 | 16148 | 94 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
 | 16149 | 16180 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
 | 16181 | 16504 | 125 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
-| 16505 | 16616 | 155 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
-| 16617 | 16625 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
-| 16626 | 16828 | 179 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
-| 16835 | 16844 | 1 | 📝 Convenciones |
-| 16845 | 16884 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
-| 16885 | 16903 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
-| 16904 | 16956 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
-| 16957 | 17482 | 309 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
-| 17483 | 17513 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
-| 17514 | 17535 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 17536 | 17637 | 89 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 17638 | 17704 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 17705 | 17985 | 193 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
-| 17986 | 17990 | 5 | Conciliación de Análisis de ventas al detalle |
-| 17991 | 18043 | 22 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
-| 18044 | 18059 | 4 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
-| 18060 | 18073 | 2 | Fase PAM — Plan anual de Mercadotecnia 2027 · 2026-12-17 · plan en [`FASE_PAM_PLAN_ANUAL_MERCADOTECNIA`](FASES |
+| 16505 | 16617 | 156 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 16618 | 16626 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 16627 | 16829 | 179 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 16836 | 16845 | 1 | 📝 Convenciones |
+| 16846 | 16885 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 16886 | 16904 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 16905 | 16957 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 16958 | 17483 | 309 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 17484 | 17514 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 17515 | 17536 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 17537 | 17638 | 89 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 17639 | 17705 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 17706 | 17986 | 193 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 17987 | 17991 | 5 | Conciliación de Análisis de ventas al detalle |
+| 17992 | 18044 | 22 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
+| 18045 | 18060 | 4 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
+| 18061 | 18074 | 2 | Fase PAM — Plan anual de Mercadotecnia 2027 · 2026-12-17 · plan en [`FASE_PAM_PLAN_ANUAL_MERCADOTECNIA`](FASES |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -16615,6 +16615,7 @@ migraciones pendientes"; la medición reencuadró las dos mitades del pedido.
 - [ ] **[MCP.63]** 🧪 **«No vino nada» en Revisión: el último producto que llegó en 0 ya se puede cerrar** (2026-12-15, el dev). Sólo local, sin migración. Con 10 piezas o menos se cuenta escaneando y el de adelante no sale en la lista: no había dónde escribir el 0. Salió al simular 10 revisiones con la cuenta de cajera. Falta: CI y prod.
 - [ ] **[MCP.62]** 🧪 **El comprobante de liquidación también sale en ticket de 80 mm** (2026-12-15, el dev). Sólo local, sin migración; mismas cuentas que la carta. Detalle en la bitácora del anexo TK. Falta: impresora real, CI y prod.
 - [ ] **[MCP.61]** 🧪 **La guía de carga sale en ticket de 80 mm; la carta queda a un toque** (2026-12-15, el dev). Sólo local, sin migración. Detalle y pruebas en la bitácora del anexo TK. Falta: impresora real, CI y prod.
+- [ ] **[MCP.71]** 🔨 **La encargada abre la caja de la ruta desde la Suite, sin ir a Kepler** — 2026-12-16, APAGADO; en PR desde el 2026-12-18. Ocho decisiones aprobadas de palabra por Edgar, vía el dev. Abrir (F1) 🧪: servicio, migración `20261216141304_mcp71…`, permiso sin repartir y panel en Tienda › Cajas abiertas, con aviso en Revisión (D-71.9, 2026-12-17; anexo TK §19). Falta: ensayo con ROLLBACK contra el Kepler vivo, encender. El corte (F2): ficha §22 con el «sí» de Edgar vía el dev (2026-12-18); **ver el corte sin escribir (F2b) 🧪** — 2026-12-18, «Revisar corte» en Cajas abiertas, lee Kepler en vivo y el conteo ciego de Arqueo; falta verlo el dev, F2a (medir un corte real antes/después) y escribirlo (F2c).
 ## 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David la pide)
 
 > Pedido de David (2026-11-05): «monitorear a los vendedores, preventas, surtidores y a quienes revisan los pedidos, muy detallado». Decisiones: lo ven `supervisor_ventas`, `direccion`, `encargado_tienda` (+ superadmin); con ubicación (David declara validado con RH/Edgar); periodos de varios días con total **y** promedio por día; del vendedor se muestran **las dos** ventas: lo LEVANTADO en la app y lo COBRADO en Kepler (la meta, contra lo cobrado, como el tablero `[MCP.3.9]`). ⭐ Reusa el tablero del supervisor y el monitoreo de visitas `[MCP.3.7]` que ya están en prod (dentro de Vendedores › Cartera, **1 visita en 30 días**): no reimplementa «quién visitó a quién» ni «la venta de la ruta».
