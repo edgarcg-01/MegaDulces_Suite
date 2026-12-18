@@ -118,6 +118,13 @@ const COMPUERTAS = [
   // ⛔ SIN `push`: gate-push cruza las rutas de la salida con tus archivos y su regex no reconoce `docs/`, así que
   //    en el push quedaría muda — y un rojo que no se ve es peor que ninguno. Decisión de admisión: del lead.
   { nombre: 'docs-indices', cmd: 'node scripts/docs-indices.js --check', que: 'el índice navegable de los documentos grandes está al día (si no: npm run docs:indices)' },
+  // `[PROC.4]` Un item del tracker con DOS renglones: el tablero afirma dos estados a la vez. No es que
+  // alguien elija mal un número — lo deja `merge=union`, que ante dos ediciones del MISMO renglón conserva
+  // la vieja y la nueva. Medido el 2026-12-18: 48 ids repetidos sobre 2,727, ninguno idéntico a su gemelo
+  // ([PQ.3.5] decía a la vez «sin validación visual» y «/api/health lo sirve»). Estática, ~50 ms.
+  // ⛔ SIN `push`: como `docs-indices`, mide un archivo de `docs/` y gate-push no cruza esas rutas, así que
+  //    en el push quedaría muda. Corre en el CI, con su prueba negativa delante.
+  { nombre: 'tracker-duplicados', cmd: 'node scripts/check-tracker-duplicados.js', que: 'ningún item del tracker aparece en dos renglones (si no: conservá el vigente y borrá el superado)' },
   // [IC.24] La OTRA hermana de `templates`, para lo que esa tampoco puede ver: los TIPOS dentro
   // de la plantilla. `check-template-literals` mira que el literal este entero y que el CSS
   // parsee; `tsc -p tsconfig.app.json` NO compila plantillas (para TypeScript son strings); y el

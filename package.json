@@ -164,6 +164,8 @@
     "check:texto:self": "node scripts/check-texto-pantalla.js --self-test",
     "check:voseo": "node scripts/check-voseo.js",
     "check:voseo:self": "node scripts/check-voseo.js --self",
+    "check:tracker-duplicados": "node scripts/check-tracker-duplicados.js",
+    "check:tracker-duplicados:self": "node scripts/check-tracker-duplicados.js --self-test",
     "check:ficha": "node scripts/check-ficha-pantalla.js",
     "check:ficha:self": "node scripts/check-ficha-pantalla.js --self-test",
     "check:ficha:medir": "node scripts/check-ficha-pantalla.js --medir",

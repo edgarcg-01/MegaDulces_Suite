@@ -704,6 +704,20 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run check:voseo
 
+      # -- [PROC.4] UN ITEM DEL TRACKER, UN RENGLON --
+      # `merge=union` conserva los dos lados cuando dos sesiones editan el MISMO renglon, asi que
+      # el tablero termina afirmando dos estados del mismo item. Medido el 2026-12-18: 48 ids
+      # repetidos sobre 2,726. No corre en el push (mide `docs/`, y ahi gate-push queda mudo).
+      - name: Items duplicados en el tracker, prueba negativa
+        id: g-trk-dup-self
+        if: ${{ !cancelled() }}
+        run: npm run check:tracker-duplicados:self
+
+      - name: Items duplicados en el tracker (un item, un renglon)
+        id: g-trk-dup
+        if: ${{ !cancelled() }}
+        run: npm run check:tracker-duplicados
+
       - name: Montos con su base, prueba negativa (tambien el rotulo del telefono)
         id: g-montos-self
         if: ${{ !cancelled() }}
