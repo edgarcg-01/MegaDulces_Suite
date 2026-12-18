@@ -27,10 +27,10 @@ import type { LimiteGavetaRespuesta } from '@megadulces/contracts/pos/protocolo-
 import { ClientesCajaService, buscarClientes, clienteDelTicket, identidadDeCliente, type ClienteCaja } from '../caja-libro/clientes-caja';
 import { errorReferencia, formaPorTecla, normalizarReferencia, type EtiquetaForma, type FormaDePago } from '../caja-libro/formas-de-pago';
 import { pagoDesdeTerminal, TERMINAL_DE_PAGO, type DatosTerminal } from '../caja-libro/terminal-de-pago';
-import { ticketDeCaja } from '../caja-libro/ticket-de-caja';
-import { cuerpoTicketVenta, imprimirTicketVenta } from '../../comercial/ticket-venta';
+import { MARCA_PRACTICA, ticketDeCaja } from '../caja-libro/ticket-de-caja';
+import { imprimirTicketVenta } from '../../comercial/ticket-venta';
 import { AgenteCajaService } from '../agente-caja.service';
-import { ticketEscPos } from '../escpos-ticket';
+import { PIE_PRACTICA_CORTO, bloquesTicketMostrador, escPosDeBloques } from '../ticket-mostrador';
 import {
   EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
   leerImporte, moverConteo, pesos, siguienteSinContar, avisoTrasEntrar, precioDeOrigen, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
@@ -1119,15 +1119,23 @@ export class TiendaCajaComponent implements OnDestroy {
   imprimirTicket(): void {
     if (this.estado() !== 'cobrado') return;
     const s = this.suc();
-    const ticket = ticketDeCaja({
+    const datos = {
       folio: this.folio(), fecha: todayMx(), sucursal: s || null, sucursalNombre: s ? warehouseName(s) : null, cajero: this.yo || null,
       cliente: this.cliente() ? clienteDelTicket(this.cliente()!) : null, lineas: this.lineas(),
       pagos: this.pagos().map((p) => ({ forma: p.forma, recibido: p.recibido, referencia: p.referencia, cambio: p.cambio })),
-    });
+    };
+    const ticket = ticketDeCaja(datos);
     // `[PDV.AGT]` R1: con el programa de la caja, el mismo texto va directo a la impresora y corta. Si falla NO se manda
     // por el navegador: la impresora por omisión de Windows podría ser otra, y el ticket saldría dos veces o donde no es.
     if (this.agente.estado() === 'listo') {
-      void this.agente.enviar(crypto.randomUUID(), ticketEscPos(cuerpoTicketVenta(ticket, new Date(), { ancho: this.agente.columnas(), mostrador: true }))).then((err) =>
+      // [PDV.TKT] La opción B (Edgar, 2026-12-18): marca, totales grandes, folio en código de barras. Sin página para
+      // facturar todavía, sin QR (urlFactura nula): el ticket dice que la factura se pide en caja.
+      const ancho = this.agente.columnas();
+      const bytes = escPosDeBloques(bloquesTicketMostrador({
+        ...datos, caja: this.libro.resumen().identidad?.label ?? null, ahora: new Date(), marca: MARCA_PRACTICA, pie: PIE_PRACTICA_CORTO,
+        fiscal: null, urlFactura: null,
+      }, ancho), ancho);
+      void this.agente.enviar(crypto.randomUUID(), bytes).then((err) =>
         err ? this.avisar('error', err + ' Luego vuelve a dar F9.') : this.avisar('ok', 'Ticket enviado a la impresora.'));
       return;
     }

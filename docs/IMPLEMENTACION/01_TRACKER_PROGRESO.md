@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4859 KB, 17971 líneas, 82 secciones.
+> **Índice navegable** — 4861 KB, 17974 líneas, 82 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -72,23 +72,23 @@
 | 15972 | 16143 | 94 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
 | 16144 | 16175 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
 | 16176 | 16499 | 125 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
-| 16500 | 16610 | 155 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
-| 16611 | 16619 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
-| 16620 | 16822 | 179 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
-| 16829 | 16838 | 1 | 📝 Convenciones |
-| 16839 | 16878 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
-| 16879 | 16897 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
-| 16898 | 16950 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
-| 16951 | 17476 | 309 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
-| 17477 | 17507 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
-| 17508 | 17529 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
-| 17530 | 17631 | 89 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
-| 17632 | 17698 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
-| 17699 | 17978 | 192 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
-| 17979 | 17983 | 5 | Conciliación de Análisis de ventas al detalle |
-| 17984 | 18035 | 21 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
-| 18036 | 18051 | 4 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
-| 18052 | 18065 | 2 | Fase PAM — Plan anual de Mercadotecnia 2027 · 2026-12-17 · plan en [`FASE_PAM_PLAN_ANUAL_MERCADOTECNIA`](FASES |
+| 16500 | 16611 | 155 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 16612 | 16620 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 16621 | 16823 | 179 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 16830 | 16839 | 1 | 📝 Convenciones |
+| 16840 | 16879 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 16880 | 16898 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 16899 | 16951 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 16952 | 17477 | 309 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 17478 | 17508 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 17509 | 17530 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 17531 | 17632 | 89 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 17633 | 17699 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 17700 | 17980 | 193 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 17981 | 17985 | 5 | Conciliación de Análisis de ventas al detalle |
+| 17986 | 18038 | 22 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
+| 18039 | 18054 | 4 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
+| 18055 | 18068 | 2 | Fase PAM — Plan anual de Mercadotecnia 2027 · 2026-12-17 · plan en [`FASE_PAM_PLAN_ANUAL_MERCADOTECNIA`](FASES |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -18027,6 +18027,7 @@ DA–DE firmadas por Edgar el 2026-12-12. DF (usuarios en la sucursal) por firma
   - 2026-12-18: **S2 🔨 en código**: la gaveta abierta para un retiro o un corte que no se hizo se anota y la ve la encargada en Arqueos.
   - 2026-12-18: **S1 y S2 ✅ PROD, mirados en práctica** (`56c4bae7a`): el truco de «+» y «−», F4, «1,000» y F8 con Esc, cada uno con lo esperado en pantalla y en Arqueos.
 - [ ] 🔨 **[PDV.TKT]** El ticket impreso de la caja: venta al ancho de su impresora, retiro y corte autorizados, y por WhatsApp (DT1–DT5 firmadas por Edgar, 2026-12-17; plan §0.1h)
+  - 2026-12-18: **T7 🔨 la opción B** (elegida por Edgar): partidas en columnas, impuestos con su tasa, totales grandes con aire, folio en código de barras; el QR cuando exista la página para facturar (T6, ficha de cobranza). Impresa en la Star y vista por Edgar.
   - 2026-12-17: **T1 🔨 en código**: el ancho lo dice el programa de la caja (1.2.0, `columnas`; 42 si no lo dice) y el ticket de venta sale en modo «mostrador». Falta verlo impreso en la Star. Siguen T2 retiro, T3 corte, T4 autorización real (con QR.1–QR.2) y T5 WhatsApp.
 - [ ] ⬜ **[PDV.R2]** Nodo en el servidor de Kepler de cada sucursal (Postgres propio de la Suite, DD), doble confirmación y simulacro de fallas en una copia. Antes: medir los 9 servidores desde `md` (disco, memoria, respaldo, reinicios), acceso de administrador y aviso al proveedor.
 - [ ] ⬜ **[PDV.R2b]** Réplica de cada evento a una caja vecina, turno que se mueve de caja, actualizaciones fuera de horario y regreso de versión (DG).
