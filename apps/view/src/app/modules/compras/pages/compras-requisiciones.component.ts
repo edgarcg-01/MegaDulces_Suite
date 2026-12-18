@@ -742,6 +742,11 @@ export class ComprasRequisicionesComponent implements OnInit {
     if (qTab === 'sucursal' || this.route.snapshot.queryParamMap.get('de_sucursal') === '1') {
       this.tab.set('sucursal');
     }
+    // `[PQ.198]` «Lo pedido» enlaza aquí con los traspasos aprobados que no han salido: la lista abre ya filtrada
+    // y por documento, con la cinta que dice el filtro y lo quita.
+    if (this.route.snapshot.queryParamMap.get('kepler') === 'sin_documento') {
+      this.fKepler = 'sin_documento'; this.fEstado = 'approved'; this.vistaDecidida = true;
+    }
     this.contarPendientesSuc();
     // `[PQ.14]` «Ver en Requisiciones» desde Pedido llega con el lote en `q`: la bandeja abre ya
     // buscándolo (el buscador acepta folio, proveedor o lote). Un enlace que no aterriza afirma

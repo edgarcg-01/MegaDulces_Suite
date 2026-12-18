@@ -406,8 +406,11 @@ export class AutoabastoPedidoService {
     }
     const reqDocs = porDocumento(deSucursal);
     const planPorProducto = new Map<string, number>();
+    // `[PQ.198]` Lo que Compras todavía no aprueba, aparte: no es una decisión y no sale a Kepler.
+    const planPorAprobar = new Map<string, number>();
     for (const p of planes) {
       planPorProducto.set(p.product_id, (planPorProducto.get(p.product_id) ?? 0) + num(p.final_qty));
+      if (p.estado === 'pending_approval') planPorAprobar.set(p.product_id, (planPorAprobar.get(p.product_id) ?? 0) + num(p.final_qty));
     }
     const planDocs = porDocumento(planes);
     // `[AB.PM.3]` R1: lo pedido a mano no se cuenta otra vez en el sugerido (ni en «Mi pedido» ni en la mesa).
@@ -435,6 +438,7 @@ export class AutoabastoPedidoService {
         posicion: String(f['bucket'] ?? ''),
         viene: viene.get(sku) ?? null,
         planeado_compras: planPorProducto.get(productId) ?? 0,
+        planeado_por_aprobar: planPorAprobar.get(productId) ?? 0,
         pedido_sucursal: pedidoSucursal.get(productId) ?? 0,
         escalera: escaleras.get(sku) ?? null,
         ajuste: ajustes.get(productId) ?? null,
@@ -1700,7 +1704,9 @@ function documentosViene(
       se_resta: d.tipo === 'embarque' ? Number(d.dias) <= VENTANA_EN_CAMINO_DIAS : Number(d.dias) <= VENTANA_YA_PEDIDO_DIAS,
     })),
     ...[...planDocs.values()].map((p) => ({
-      tipo: 'plan' as const, origen: p.origen ?? '', serie: 0, folio: p.folio ?? '', estado: 'PLANEADO', fecha: p.fecha,
+      // `[PQ.198]` Lo que Compras todavía no aprueba se dice aparte de lo que ya decidió mandar.
+      tipo: 'plan' as const, origen: p.origen ?? '', serie: 0, folio: p.folio ?? '',
+      estado: p.estado === 'pending_approval' ? 'POR APROBAR' : 'PLANEADO', fecha: p.fecha,
       dias: Number(p.dias), renglones: p.renglones, monto: numONull(p.monto), se_resta: false, id: p.id,
     })),
     // `[AB.29]` Lo que la sucursal mandó a Compras: por aprobar, aprobado o rechazado (con motivo).

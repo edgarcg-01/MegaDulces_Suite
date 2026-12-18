@@ -8,10 +8,10 @@ import { InputTextModule } from 'primeng/inputtext';
 import { TableModule } from 'primeng/table';
 import { MessageService } from 'primeng/api';
 import { forkJoin } from 'rxjs';
-import { rotuloRecibida, textoDeRecepcion } from '@megadulces/contracts';
+import { CAUSAS_QUE_PIDEN_DECISION, CAUSAS_SIN_SALIR, causaSinSalir, cerradoPorNoSalir, rotuloRecibida, textoDeRecepcion, warehouseName, type CausaSinSalir } from '@megadulces/contracts';
 import { ComprasService, type RequisitionDetail, type RequisitionEstado, type RequisitionResumen, type RequisitionRow } from './compras.service';
 import type { OcDetalle as OcDetalleDto } from './oc-kepler-pdf';
-import { docsDelFreno, salidaDelFreno } from './requisicion-en-kepler';
+import { docsDelFreno, porQueNoSalio, salidaDelFreno, surteDe } from './requisicion-en-kepler';
 import { PermissionsService } from '../../core/services/permissions.service';
 import { Permission } from '../../core/constants/permissions';
 import { SidePeekComponent } from '../../shared/components/side-peek/side-peek.component';
@@ -20,6 +20,48 @@ import { LoadStateComponent } from '../../shared/components/load-state/load-stat
 import { FreshnessPillComponent } from '../../shared/components/freshness-pill/freshness-pill.component';
 import { MetricStripComponent, type MetricStripItem } from '../../shared/components/metric-strip/metric-strip.component';
 import { MX_TZ } from '../../core/utils/mx-date';
+
+/**
+ * `[PQ.198]` Los traspasos aprobados que no han salido, juntados por por qué. Los que piden una decisión
+ * (`repetido`, `error`) traen sus folios; los que esperan solos, por quién surte.
+ */
+export interface GrupoSinSalir {
+  causa: CausaSinSalir;
+  n: number;
+  texto: string;
+  pideDecision: boolean;
+  /** Hasta 5, para abrir su ficha. */
+  folios: { id: string; folio: string }[];
+  masFolios: number;
+  /** «Morelia Abastos 8 · Morelia Madero 4», o vacío. */
+  porSurte: string;
+}
+
+/** Lo que pasa con cada grupo, dicho una vez para todos sus traspasos. */
+const TEXTO_SIN_SALIR: Record<CausaSinSalir, string> = {
+  repetido: 'quien surte ya tiene un pedido con estos productos: en su ficha decides si se manda de todos modos',
+  error: 'no se pudieron escribir en Kepler: en su ficha está el motivo',
+  por_confirmar: 'no se sabe si llegaron a Kepler: se le pregunta antes de volver a mandarlos',
+  tope: 'esperan: quien surte ya recibió hoy los traspasos que permite su tope diario',
+  sin_conexion: 'esperan: el Kepler de quien surte no contestó',
+  apagada: 'esperan: la escritura a Kepler de quien surte está apagada',
+  por_enviar: 'se están mandando',
+};
+
+/** Pura, para probarla sin montar la pantalla. */
+export function agruparSinSalir(rows: RequisitionRow[]): GrupoSinSalir[] {
+  const surte = (r: RequisitionRow) => r.source_warehouse_name || (r.source_warehouse_code ? warehouseName(r.source_warehouse_code) : 'sin dato');
+  return CAUSAS_SIN_SALIR.map((causa) => {
+    const rs = rows.filter((r) => causaSinSalir(r.kepler_error) === causa);
+    const pideDecision = CAUSAS_QUE_PIDEN_DECISION.has(causa);
+    const cuenta = new Map<string, number>();
+    for (const r of rs) cuenta.set(surte(r), (cuenta.get(surte(r)) ?? 0) + 1);
+    const porSurte = pideDecision || causa === 'por_enviar' ? ''
+      : [...cuenta].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([s, n]) => `${s} ${n}`).join(' · ');
+    const folios = pideDecision ? rs.slice(0, 5).map((r) => ({ id: r.id, folio: r.folio })) : [];
+    return { causa, n: rs.length, texto: TEXTO_SIN_SALIR[causa], pideDecision, folios, masFolios: pideDecision ? Math.max(0, rs.length - 5) : 0, porSurte };
+  }).filter((g) => g.n > 0);
+}
 
 /** `[PQ.108]` «11 nov, 10:55» en la hora de México, sea cual sea la zona del equipo. */
 const FECHA_HORA_MX = new Intl.DateTimeFormat('es-MX', { timeZone: MX_TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -58,7 +100,7 @@ const FECHA_HORA_MX = new Intl.DateTimeFormat('es-MX', { timeZone: MX_TZ, day: '
           <app-metric-strip [contenedor]="false" [items]="cifras()" [instant]="true" density="compact" ariaLabel="Lo pedido, en cifras"></app-metric-strip>
           <app-freshness-pill measures="fetch" [since]="cargadoEn()" />
         </div>
-        <app-load-state [loading]="cargando()" [error]="error()" [isEmpty]="!porAprobar().length && !recientes().length"
+        <app-load-state [loading]="cargando()" [error]="error()" [isEmpty]="!porAprobar().length && !recientes().length && !totalSinSalir()"
                         emptyTitle="Todavía no hay nada pedido" emptyHint="Lo que generes en Pedido aparece aquí, con su estado en Kepler."
                         (retry)="cargar()">
           @if (porAprobar().length) {
@@ -124,6 +166,36 @@ const FECHA_HORA_MX = new Intl.DateTimeFormat('es-MX', { timeZone: MX_TZ, day: '
                   @if (detalleDe() === r.id) { <tr><td colspan="5"><ng-container *ngTemplateOutlet="detalleTpl; context: { $implicit: r }"></ng-container></td></tr> }
                 </ng-template>
               </p-table>
+            </section>
+          }
+
+          @if (totalSinSalir()) {
+            <!-- [PQ.198] Los traspasos aprobados que no han salido, por qué y qué pasa con ellos. Antes se
+                 veían uno por uno en «Lo reciente», revueltos con lo que sí salió. -->
+            <section class="lp-sec" aria-labelledby="lp-sin-salir-h">
+              <div class="lp-sec-h">
+                <h3 id="lp-sin-salir-h">Traspasos aprobados sin salir · {{ totalSinSalir() | number }}</h3>
+                <a routerLink="/compras/requisiciones" [queryParams]="{ tab: 'traspasos', kepler: 'sin_documento' }" class="lp-link">Ver {{ totalSinSalir() === 1 ? 'el traspaso' : 'los ' + (totalSinSalir() | number) }}</a>
+              </div>
+              <ul class="lp-causas">
+                @for (g of gruposSinSalir(); track g.causa) {
+                  <li [class.lp-causa-decide]="g.pideDecision">
+                    <span class="lp-causa-n">{{ g.n | number }}</span>
+                    <span class="lp-causa-t">{{ g.texto }}@if (g.porSurte) { <span class="lp-muted"> · {{ g.porSurte }}</span> }
+                      @if (g.folios.length) {
+                        <span class="lp-causa-folios">
+                          @for (f of g.folios; track f.id) { <a class="lp-mono" [routerLink]="['/compras/requisiciones', f.id]">{{ f.folio }}</a> }
+                          @if (g.masFolios) { <span class="lp-muted">y {{ g.masFolios | number }} más</span> }
+                        </span>
+                      }
+                    </span>
+                  </li>
+                }
+              </ul>
+              <p class="lp-muted">Los que no salgan se cierran solos al terminar el día siguiente a su aprobación, y ya los puedes volver a pedir.</p>
+              @if (totalSinSalir() > sinSalir().length) {
+                <p class="lp-muted">Se cuentan por causa {{ sinSalir().length | number }} de {{ totalSinSalir() | number }}; el resto, en «Ver los {{ totalSinSalir() | number }}».</p>
+              }
             </section>
           }
 
@@ -235,6 +307,17 @@ const FECHA_HORA_MX = new Intl.DateTimeFormat('es-MX', { timeZone: MX_TZ, day: '
     .lp-t-det { width: 100%; border-collapse: collapse; font-size: var(--fs-xs); }
     .lp-t-det th, .lp-t-det td { padding: .25rem .4rem; text-align: left; border-bottom: 1px solid var(--border); }
     .lp-oc { margin: 0; font-size: var(--fs-sm); color: var(--fg-1); }
+    /* [PQ.198] Una línea por causa: el número primero, en tabular; lo que pide decisión, en rojo y con sus folios. */
+    .lp-causas { list-style: none; margin: 0 0 var(--sp-2) 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+    .lp-causas li { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--fg-1); }
+    .lp-causa-n { min-width: 2.5rem; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .lp-causa-t { flex: 1 1 auto; min-width: 0; line-height: 1.45; }
+    .lp-causa-decide .lp-causa-n, .lp-causa-decide .lp-causa-t { color: var(--bad-fg); }
+    .lp-causa-folios { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin-left: var(--sp-1); }
+    .lp-causa-folios a { color: var(--fg-1); text-decoration: underline; text-underline-offset: 2px; }
+    /* [PQ.198] Con el dedo, los enlaces de la sección llegan a la medida táctil (prueba visual del 17-dic: medían
+       20 px de alto en el Fold 7 y en el celular). --tap-min vale 0 con mouse y 44 px con el dedo. */
+    .lp-causa-folios a, .lp-sec-h .lp-link { display: inline-flex; align-items: center; min-height: var(--tap-min); }
   `],
 })
 export class LoPedidoComponent {
@@ -255,6 +338,10 @@ export class LoPedidoComponent {
   readonly porAprobar = signal<RequisitionRow[]>([]);
   readonly recientes = signal<RequisitionRow[]>([]);
   readonly totalRecientes = signal(0);
+  /** `[PQ.198]` Los traspasos aprobados sin folio en Kepler (hasta 200) y cuántos son en total. */
+  readonly sinSalir = signal<RequisitionRow[]>([]);
+  readonly totalSinSalir = signal(0);
+  readonly gruposSinSalir = computed<GrupoSinSalir[]>(() => agruparSinSalir(this.sinSalir()));
   readonly rechazando = signal<string | null>(null);
   motivo = '';
   /**
@@ -347,8 +434,12 @@ export class LoPedidoComponent {
       pend: this.api.listRequisitions({ estado: 'pending_approval', pageSize: 200 }),
       todo: this.api.listRequisitions({ pageSize: 100 }),
       compras: this.api.listRequisitions({ source_type: 'supplier', pageSize: 1 }),
+      // `[PQ.198]` Lo aprobado que no salió: el mismo filtro que «Ver los N» en Requisiciones.
+      sinSalir: this.api.listRequisitions({ source_type: 'branch', kepler: 'sin_documento', pageSize: 200 }),
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: ({ pend, todo, compras }) => {
+      next: ({ pend, todo, compras, sinSalir }) => {
+        this.sinSalir.set(sinSalir.rows);
+        this.totalSinSalir.set(Math.max(sinSalir.rows.length, sinSalir.total || 0));
         this.porAprobar.set(pend.rows);
         this.totalPorAprobarN.set(Math.max(pend.rows.length, pend.total || 0));
         this.resumenCompras.set(Array.isArray(compras.resumen) ? compras.resumen : null);
@@ -387,14 +478,12 @@ export class LoPedidoComponent {
     this.api.bulkRequisiciones(rs.map((r) => r.id), 'approve').pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         this.ocupado.set(false);
-        // `[PQ.31]` Un traspaso aprobado no está «en camino» si su escritura a Kepler está apagada
-        // (hoy, en las 9). Se dice por separado y sin prometer.
-        const ok = new Set(r.ok);
-        const tr = rs.filter((x) => ok.has(x.id) && x.source_type === 'branch').length;
-        const co = r.hechas - tr;
+        // `[PQ.198]` El lote contesta antes de terminar de mandar (`empujarLoteAKepler` corre después): no se
+        // promete «en camino». Lo que no salga se ve aquí mismo, en «Traspasos aprobados sin salir» o en
+        // «Lo reciente», con su motivo.
         this.toast.add({
           severity: r.fallas.length ? 'warn' : 'success', life: 10000,
-          summary: [co ? `${co} compra(s) aprobada(s) y en camino a Kepler` : '', tr ? `${tr} traspaso(s) aprobado(s): salen cuando su sucursal tenga encendida la escritura a Kepler` : ''].filter(Boolean).join(' · ') || 'Nada se aprobó',
+          summary: r.hechas ? `${r.hechas} aprobada(s): se están mandando a Kepler. Lo que no salga aparece aquí, con su motivo` : 'Nada se aprobó',
           detail: r.fallas.map((f) => `${folio.get(f.id) ?? f.id}: ${f.motivo}`).join(' · ') || undefined,
         });
         this.cargar();
@@ -468,7 +557,14 @@ export class LoPedidoComponent {
 
   /** `[PQ.112.4]` V0: el mismo rótulo que la bandeja — «Recibida» sola quiere decir que llegó todo. */
   estadoFila(r: RequisitionRow): string {
+    // `[PQ.198]` Lo que cerró el sistema porque no salió a tiempo no es «Cancelada» por alguien.
+    if (cerradoPorNoSalir(r)) return 'No salió';
     return r.estado === 'received' ? rotuloRecibida(r.recepcion_oc) : this.estado(r.estado);
+  }
+
+  /** `[PQ.198]` Un traspaso aprobado que todavía no tiene folio en Kepler. */
+  private traspasoSinSalir(r: RequisitionRow): boolean {
+    return r.source_type === 'branch' && r.estado === 'approved' && !r.kepler_folio;
   }
   faltanDeLaOc(r: RequisitionRow): string | null {
     return r.estado === 'received' ? textoDeRecepcion(r.recepcion_oc) : null;
@@ -478,8 +574,15 @@ export class LoPedidoComponent {
     return ({ draft: 'Borrador', pending_approval: 'Por aprobar', approved: 'Aprobada', ordered: 'Ordenada', received: 'Recibida', cancelled: 'Cancelada' } as const)[e] ?? e;
   }
 
-  /** Rojo SÓLO para lo que no salió y hay que arreglar. */
-  malEnKepler(r: RequisitionRow): boolean { return !!r.kepler_error && !r.kepler_folio && !r.oc_folio && !this.keplerApagado(r); }
+  /**
+   * Rojo SÓLO para lo que no salió y hay que arreglar. `[PQ.198]` Un traspaso que espera solo (tope, Kepler
+   * sin contestar, por confirmar) no es para arreglar; lo que cerró el sistema, tampoco: ya se cerró.
+   */
+  malEnKepler(r: RequisitionRow): boolean {
+    if (cerradoPorNoSalir(r)) return false;
+    if (this.traspasoSinSalir(r) && !this.keplerApagado(r)) return CAUSAS_QUE_PIDEN_DECISION.has(causaSinSalir(r.kepler_error));
+    return !!r.kepler_error && !r.kepler_folio && !r.oc_folio && !this.keplerApagado(r);
+  }
 
   /**
    * `[PQ.31]` Un apagado sistémico no es una falla de la fila (misma regla que la bandeja, PQ.14).
@@ -516,7 +619,12 @@ export class LoPedidoComponent {
       ? `Pedido ${r.kepler_folio}`
       : `Requisición ${r.kepler_folio}${r.oc_folio ? ` · OC ${r.oc_folio}` : ' · sin OC todavía'}`;
     if (r.oc_folio) return `OC ${r.oc_folio}`;
+    if (cerradoPorNoSalir(r)) return 'Se cerró sin salir: si hace falta, se vuelve a pedir';
     if (this.keplerApagado(r)) return 'sale cuando se encienda su escritura a Kepler';
+    // `[PQ.198]` El traspaso aprobado sin folio dice por qué, con el nombre de quien surte.
+    if (this.traspasoSinSalir(r)) {
+      return porQueNoSalio(causaSinSalir(r.kepler_error), surteDe(r), r.kepler_error);
+    }
     const freno = this.frenoKepler(r);
     if (freno) return `Detenida: Kepler ya tiene la ${freno}.`;
     if (r.kepler_error) return r.kepler_error;

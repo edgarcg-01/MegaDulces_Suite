@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
 import {
-  RECHAZO_UNIDAD_LEVANTADA_MSG, baseLevantada, rechazoUnidadLevantada, warehouseName,
+  MOTIVO_NO_SE_SABE, MOTIVO_TOPE_DIARIO, RECHAZO_UNIDAD_LEVANTADA_MSG, baseLevantada, rechazoUnidadLevantada, warehouseName,
   type KeplerRequisitionSinkPort,
   type KeplerTraspasosBuscados,
   type KeplerRequisitionEntrada,
@@ -646,7 +646,7 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
         const cuenta = conteoDelTope(esTraspaso);
         const hoy = await c.query(cuenta.sql, [e.sucursal, e.fecha, `${MARCA_SUITE}%`]);
         if (hoy.rows[0].n >= tope) {
-          return { estado: 'rechazada', motivo: `Tope diario del servidor ${e.sucursal} alcanzado: ${hoy.rows[0].n} de ${tope} ${cuenta.queCosa} hoy` };
+          return { estado: 'rechazada', motivo: `${MOTIVO_TOPE_DIARIO} ${e.sucursal} alcanzado: ${hoy.rows[0].n} de ${tope} ${cuenta.queCosa} hoy` };
         }
       }
 
@@ -696,7 +696,7 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
         const otraVez = await c.query(cuenta.sql, [e.sucursal, e.fecha, `${MARCA_SUITE}%`]);
         if (Number(otraVez.rows[0]?.n ?? 0) >= tope) {
           await c.query('ROLLBACK');
-          return { estado: 'rechazada', motivo: `Tope diario del servidor ${e.sucursal} alcanzado: ${otraVez.rows[0].n} de ${tope} ${cuenta.queCosa} hoy` };
+          return { estado: 'rechazada', motivo: `${MOTIVO_TOPE_DIARIO} ${e.sucursal} alcanzado: ${otraVez.rows[0].n} de ${tope} ${cuenta.queCosa} hoy` };
         }
       }
       await c.query(
@@ -900,7 +900,7 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
       if (confirmando) {
         // `[PQ.198]` El COMMIT pudo llegar al servidor y perderse la respuesta: no se da por no escrita.
         this.logger.error(`Requisición ${e.folio_suite}: falló al confirmar en Kepler ${e.sucursal}, NO SE SABE si quedó: ${motivo}`);
-        return { estado: 'rechazada', motivo: `No se sabe si quedó en Kepler (falló al confirmar: ${motivo})`, dudosa: true };
+        return { estado: 'rechazada', motivo: `${MOTIVO_NO_SE_SABE} (falló al confirmar: ${motivo})`, dudosa: true };
       }
       this.logger.error(`Requisición ${e.folio_suite} rechazada por Kepler: ${motivo}`);
       return { estado: 'rechazada', motivo };

@@ -1,4 +1,7 @@
-import { estadoDeRecepcion, textoDeRecepcion, warehouseName, type RequisicionCancelacionDisponibleDto, type RequisicionDocYaEnKeplerDto } from '@megadulces/contracts';
+import {
+  causaSinSalir, diaDelCierre, estadoDeRecepcion, textoDeRecepcion, warehouseName,
+  type CausaSinSalir, type RequisicionCancelacionDisponibleDto, type RequisicionDocYaEnKeplerDto,
+} from '@megadulces/contracts';
 import type { RequisitionDetail } from './compras.service';
 
 /**
@@ -95,6 +98,48 @@ export interface BannerKepler {
   texto: string; icono: string; tenue: boolean; reintentable: boolean; pideCancelar: boolean;
   /** `[PQ.174]` Los documentos de Kepler que detienen el envío: la ficha los lista y ofrece ligar la OC. */
   docs?: RequisicionDocYaEnKeplerDto[];
+  /**
+   * `[PQ.198]` Un traspaso frenado porque quien surte ya tiene un pedido con sus productos: la ficha ofrece
+   * «Mandar de todos modos» en lugar de «Reintentar», que volvería a frenarse.
+   */
+  forzable?: boolean;
+}
+
+/**
+ * `[PQ.198]` Lo que sigue para un traspaso aprobado que no ha salido: si no sale, se cierra solo al terminar
+ * el día siguiente a su aprobación (DT39). Vacío si no aplica.
+ */
+export function venceTraspaso(r: Pick<RequisitionDetail, 'source_type' | 'estado' | 'kepler_folio' | 'approved_at' | 'created_at'>): string {
+  if (r.source_type !== 'branch' || r.estado !== 'approved' || r.kepler_folio) return '';
+  const dia = diaDelCierre(r.approved_at ?? r.created_at);
+  return dia ? `Si no sale antes de que termine el ${dia}, se cierra solo.` : '';
+}
+
+/** Un texto que termina en punto (o en otro cierre de frase); vacío si no hay texto. */
+export function cierraFrase(t: string | null | undefined): string {
+  const s = (t ?? '').trim();
+  return !s || /[.!?»)]$/.test(s) ? s : `${s}.`;
+}
+
+/** Quién surte un traspaso, por nombre. */
+export function surteDe(r: Pick<RequisitionDetail, 'source_warehouse_name' | 'source_warehouse_code'>): string {
+  return r.source_warehouse_name || (r.source_warehouse_code ? warehouseName(r.source_warehouse_code) : 'quien surte');
+}
+
+/**
+ * `[PQ.198]` Por qué no salió un traspaso, en una frase para la fila de «Lo pedido». Lo que el motor escribe
+ * con códigos (el tope dice el servidor por número) se dice con el nombre de quien surte.
+ */
+export function porQueNoSalio(causa: CausaSinSalir, surte: string, motivo: string | null | undefined): string {
+  switch (causa) {
+    case 'repetido': return `${surte} ya tiene un pedido con estos productos: decide en su ficha`;
+    case 'por_confirmar': return 'No se sabe si llegó a Kepler: se confirma antes de cerrarlo';
+    case 'tope': return `${surte} ya recibió hoy los traspasos que permite su tope diario`;
+    case 'sin_conexion': return `El Kepler de ${surte} no contestó`;
+    case 'apagada': return 'Su escritura a Kepler está apagada';
+    case 'por_enviar': return 'Se está mandando';
+    case 'error': return motivo?.trim() || 'No se pudo escribir';
+  }
 }
 
 /** « el 06/11/26 13:58 por 07» con lo que Kepler dejó (fecha y hora de Kepler, sin zona). */
@@ -212,6 +257,31 @@ export function bannerKepler(r: RequisitionDetail, estadoSuite: string): BannerK
       return { icono: sinDato ? 'pi-question-circle' : 'pi-clock', tenue: sinDato, reintentable: false, pideCancelar: false, texto: `${enKepler} ${faltan}.` };
     }
     return { icono: 'pi-check-circle', tenue: true, reintentable: false, pideCancelar: false, texto: enKepler };
+  }
+  // `[PQ.198]` El traspaso aprobado que no ha salido: por qué, con el nombre de quien surte, y cuándo se cierra
+  // solo. Frenado porque quien surte ya tiene sus productos, la salida es «Mandar de todos modos»: «Reintentar»
+  // volvería a frenarse.
+  if (r.source_type === 'branch' && r.estado === 'approved') {
+    const vence = venceTraspaso(r);
+    const fin = vence ? ` ${vence}` : '';
+    const surte = surteDe(r);
+    // El motivo de Kepler llega como lo escribió el motor, a veces sin punto final (prueba visual del 17-dic:
+    // «…saldría distinta Si no sale antes…»). Se cierra la frase antes de pegarle el día del cierre.
+    const motivo = cierraFrase(r.kepler_error);
+    const espera = (icono: string, texto: string): BannerKepler =>
+      ({ icono, tenue: false, reintentable: true, pideCancelar: false, texto: `${texto}${fin}` });
+    switch (causaSinSalir(r.kepler_error)) {
+      case 'repetido':
+        return { icono: 'pi-exclamation-triangle', tenue: false, reintentable: false, forzable: true, pideCancelar: false,
+          texto: `${motivo}${fin}` };
+      case 'por_enviar': return espera('pi-clock', 'Todavía no sale a Kepler: se está mandando.');
+      case 'tope': return espera('pi-clock', `No salió: ${surte} ya recibió hoy los traspasos que permite su tope diario.`);
+      case 'sin_conexion': return espera('pi-clock', `No salió: el Kepler de ${surte} no contestó.`);
+      case 'por_confirmar': return espera('pi-question-circle', 'No se sabe si llegó a Kepler: falló al confirmar. Antes de volver a mandarlo se le pregunta a Kepler.');
+      case 'apagada': return espera('pi-clock', `No salió: la escritura a Kepler de ${surte} está apagada.`);
+      case 'error': return { icono: 'pi-exclamation-triangle', tenue: false, reintentable: true, pideCancelar: false,
+        texto: `No se pudo escribir en Kepler: ${motivo}${fin}` };
+    }
   }
   // `[PQ.174]` El freno contra el duplicado, con sus documentos: ya no dice «no hay que hacer nada más»
   // (la requisición se quedaba aprobada y en rojo para siempre), dice cómo se sale.

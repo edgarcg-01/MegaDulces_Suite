@@ -12,7 +12,7 @@ import { avisoVigencia, type AvisoVigencia } from '../requisicion-vigencia';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { generarReparticionPdf } from '../reparticion-pdf';
 import type { ReparticionCompraDto } from '@megadulces/contracts';
-import { estadoDeRecepcion, rotuloRecibida } from '@megadulces/contracts';
+import { cerradoPorNoSalir, estadoDeRecepcion, rotuloRecibida } from '@megadulces/contracts';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { TableModule } from 'primeng/table';
@@ -162,6 +162,15 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
             <span>{{ kb.texto }}</span>
             @if (kb.reintentable && canManage) {
               <button pButton type="button" class="p-button-sm p-button-text" [loading]="pushing()" (click)="pushKepler()"><span class="p-button-icon p-button-icon-left pi pi-replay" aria-hidden="true"></span><span class="p-button-label">Reintentar</span></button>
+            }
+            <!-- [PQ.198] Traspaso frenado porque quien surte ya tiene sus productos: la salida que su motivo
+                 nombra. Destructiva (puede pedir dos veces): danger, separada, y el diálogo dice antes qué se repite. -->
+            @if (kb.forzable && canForzar) {
+              <button pButton type="button" class="p-button-sm p-button-text p-button-danger rd-canc-btn" (click)="abrirForzar()">
+                <span class="p-button-icon p-button-icon-left pi pi-send" aria-hidden="true"></span><span class="p-button-label">Mandar de todos modos</span>
+              </button>
+            } @else if (kb.forzable) {
+              <span class="rd-muted">Lo manda quien tiene permiso de escribir en Kepler.</span>
             }
             <!-- [KR.7] C3: cancelarla en Kepler, junto al dato que dice que sigue viva (Q.4). Sólo si el
                  servidor dice que se puede; destructiva, en p-button-danger y lejos de Aprobar. -->
@@ -386,6 +395,16 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
                 [dismissableMask]="!forzando()" [closable]="!forzando()" [closeOnEscape]="!forzando()"
                 header="Mandar a Kepler de todos modos">
         @if (req(); as r) {
+          @if (r.source_type === 'branch') {
+            <!-- [PQ.198] El traspaso no tiene documentos que ligar: lo que se repite lo dice su motivo. -->
+            <p class="rd-canc-que">
+              El traspaso {{ r.folio }} se escribe en Kepler <strong>completo</strong>, aunque {{ r.source_warehouse_name || (r.source_warehouse_code | sucursal) }}
+              ya tenga un pedido con parte de estos productos. Lo que ya está pedido <strong>se vuelve a pedir</strong>.
+            </p>
+            <!-- El motivo es secundario y la nota terciaria: sin clase de tamaño salían más grandes que el aviso (prueba visual del 17-dic, 390 px). -->
+            @if (r.kepler_error) { <p class="rd-muted rd-canc-que">{{ r.kepler_error }}</p> }
+            <p class="rd-muted rd-canc-hint">Queda anotado en las notas del traspaso quién lo mandó y qué pedido se ignoró.</p>
+          } @else {
           <p class="rd-canc-que">
             La {{ r.folio }} ({{ montoTxt(r) }}) se escribe en Kepler <strong>completa</strong>, aunque el ERP ya tenga
             parte de esta compra. Lo que ya esta alla <strong>se vuelve a pedir</strong>.
@@ -399,6 +418,7 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
             </ul>
           }
           <p class="rd-muted">Queda anotado en las notas de la requisicion quien lo mando y que documentos se ignoraron.</p>
+          }
           @if (forzarError(); as err) { <p class="rd-canc-err" role="alert">{{ err }}</p> }
         }
         <ng-template #footer>
@@ -476,6 +496,9 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
        ("Reintent" en escritorio, "einte" a 390 px; medido con la prueba visual del 2026-12-02).
        No se encoge, y al dedo mide lo que pide el token (44 px en pointer coarse, nada en raton). */
     .rd-ruta > button { flex-shrink: 0; min-height: var(--tap-min); }
+    /* [PQ.198] A 390 px un boton ancho («Mandar de todos modos», 170 px) dejaba el motivo en una columna de 17
+       renglones (prueba visual del 2026-12-17). En angosto el texto toma el renglon y las salidas bajan, como .rd-doc. */
+    @media (max-width: 40rem) { .rd-ruta { flex-wrap: wrap; } .rd-ruta > i + span { flex: 1 1 calc(100% - 2rem); } .rd-ruta > button { margin-left: auto; } }
     /* [PQ.174] Los documentos que frenan el envío, debajo de su aviso: texto a la izquierda, su salida a la derecha. */
     .rd-docs { list-style: none; margin: .35rem 0 0; padding: 0; display: grid; gap: .35rem; }
     .rd-doc { display: flex; align-items: center; gap: .75rem; padding: .45rem .7rem;
@@ -549,7 +572,12 @@ export class ComprasRequisicionDetalleComponent implements OnInit {
     // `[KR.7]` Si se canceló en Kepler desde la Suite (D43), el renglón «En Kepler» ya dice cuándo, quién y por
     // qué: aquí se diría otra vez, y como «rechazo», que no fue.
     const canceladaAca = !!r.kepler_cancelacion && (r.rejection_reason ?? '').startsWith(REQUISICION_CANCELADA_EN_KEPLER);
-    if (r.rejection_reason && !canceladaAca) items.push({ label: 'Motivo del rechazo', value: r.rejection_reason, format: 'text', tone: 'bad' });
+    // `[PQ.198]` El cierre del sistema no es un rechazo: dice por qué no salió, sin el tono de algo que está mal.
+    if (r.rejection_reason && !canceladaAca) {
+      items.push(cerradoPorNoSalir(r)
+        ? { label: 'Por qué no salió', value: r.rejection_reason, format: 'text' }
+        : { label: 'Motivo del rechazo', value: r.rejection_reason, format: 'text', tone: 'bad' });
+    }
     return items;
   }
   loading = signal(true);
@@ -949,9 +977,12 @@ export class ComprasRequisicionDetalleComponent implements OnInit {
   estadoSev(e: RequisitionEstado): Sev { return ({ draft: 'secondary', pending_approval: 'warn', approved: 'success', ordered: 'info', received: 'success', cancelled: 'danger' } as Record<RequisitionEstado, Sev>)[e]; }
   /** `[PQ.112.4]` V0: «Recibida parcial» si a su OC le faltan renglones en Kepler; lo no medido conserva «Recibida». */
   estadoFicha(r: RequisitionDetail): string {
+    // `[PQ.198]` Lo cerró el sistema porque no salió a tiempo: no lo rechazó nadie.
+    if (cerradoPorNoSalir(r)) return 'No salió';
     return r.estado === 'received' ? rotuloRecibida(r.recepcion_oc) : this.estadoLabel(r.estado);
   }
   sevFicha(r: RequisitionDetail): Sev {
+    if (cerradoPorNoSalir(r)) return 'secondary';
     return r.estado === 'received' && estadoDeRecepcion(r.recepcion_oc) === 'parcial' ? 'warn' : this.estadoSev(r.estado);
   }
 }

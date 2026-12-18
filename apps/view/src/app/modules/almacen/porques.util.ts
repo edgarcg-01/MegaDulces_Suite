@@ -13,7 +13,7 @@
  */
 
 import {
-  coberturaAutoabasto, COBERTURA_AUTOABASTO_DEFAULT, warehouseName,
+  coberturaAutoabasto, COBERTURA_AUTOABASTO_DEFAULT, planTodoPorAprobar, warehouseName,
   type AutoabastoMesaRenglon, type EstadoRenglon, type SurteRenglon,
 } from '@megadulces/contracts';
 
@@ -261,7 +261,8 @@ export function faltaNetaPorQue(
  * cuánto ya viene y que nadie ha pedido EL RESTO. Por eso recibe el renglón, no sólo el estado.
  */
 export function estadoPorQue(
-  r: Pick<AutoabastoMesaRenglon, 'estado' | 'falta' | 'falta_neta' | 'ya_pedido' | 'en_camino'>,
+  r: Pick<AutoabastoMesaRenglon, 'estado' | 'falta' | 'falta_neta' | 'ya_pedido' | 'en_camino'>
+    & { planeado_compras?: number; planeado_por_aprobar?: number },
 ): string {
   const viene = (r.ya_pedido || 0) + (r.en_camino || 0);
   switch (r.estado) {
@@ -269,7 +270,10 @@ export function estadoPorQue(
       ? `Faltan ${qty(r.falta_neta)} caja(s) por pedir: ya vienen ${qty(viene)} de ${qty(r.falta)}, y nadie ha pedido el resto.`
       : 'Le falta y nadie lo ha pedido: ni un pedido abierto a la matriz, ni un embarque en camino, ni un plan de Compras.';
     case 'lo_pediste': return 'Le falta y ya lo mandaste a Compras: espera a que lo aprueben y se pase a Kepler. No se vuelve a pedir.';
-    case 'compras_lo_planeo': return 'Le falta, y Compras ya lo planeó, pero todavía no es un pedido en Kepler.';
+    // `[PQ.198]` Por aprobar no es una decisión: se dice que Compras todavía no lo aprueba.
+    case 'compras_lo_planeo': return planTodoPorAprobar(r)
+      ? 'Le falta, y Compras lo planeó pero todavía no lo aprueba: no es un pedido en Kepler.'
+      : 'Le falta, y Compras ya lo planeó, pero todavía no es un pedido en Kepler.';
     case 'ya_viene': return 'Lo que falta ya está pedido o en camino.';
     case 'en_politica': return 'No le falta: está dentro de su objetivo.';
   }

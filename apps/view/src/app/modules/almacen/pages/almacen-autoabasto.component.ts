@@ -20,7 +20,7 @@ import {
   posicionPedido, POSICIONES_PEDIDO, POSICIONES_PEDIDO_DEFAULT, POSICION_PEDIDO_LABEL,
   CLASES_UNIDAD, CLASE_UNIDAD_LABEL, MINIMO_VALOR_MENOR, warehouseCodeAndName, warehouseName,
   ESTADO_RENGLON_LABEL, resumirRenglones, esEnviable, motivoNoEnviable, yaSeMandoACompras,
-  TOPE_COBERTURA_DIAS, textoTopeBase,
+  TOPE_COBERTURA_DIAS, textoTopeBase, planTodoPorAprobar,
   type ClaseUnidad, type PosicionPedido, type EstadoRenglon, type SurteRenglon, type ResumenMesa,
   type MotivoAjuste, type AutoabastoPedidoGrupo, type AutoabastoPedidoLinea, type AutoabastoPedidoResponse,
   type AutoabastoVieneDoc, type AutoabastoEnviarResponse, type AutoabastoVieneRenglon, type MonthlySalesResponse,
@@ -363,7 +363,9 @@ type DestinoEnvio = 'sucursal' | 'compras';
                 @if (v.rechazadas) { <span class="ab-chip ab-chip-bad">{{ v.rechazadas }} {{ v.rechazadas === 1 ? 'rechazada' : 'rechazadas' }}: mira el motivo</span> }
                 <!-- [PQ.198] Aprobado que nunca llegó a Kepler: lo cerró el sistema, no Compras. -->
                 @if (v.noSalieron) { <span class="ab-chip ab-chip-bad">{{ v.noSalieron }} {{ v.noSalieron === 1 ? 'traspaso aprobado no salió a Kepler: mira por qué; ya puedes volver a pedirlo' : 'traspasos aprobados no salieron a Kepler: mira por qué; ya puedes volver a pedirlos' }}</span> }
-                @if (v.planes) { <span class="ab-chip" pTooltip="Compras ya decidió mandártelo, pero todavía no existe el pedido de traspaso en Kepler: la matriz no lo surte hasta que exista. No se resta." tooltipPosition="top">{{ v.planes }} {{ v.planes === 1 ? 'requisición' : 'requisiciones' }} de Compras sin llegar a Kepler</span> }
+                @if (v.planes) { <span class="ab-chip" pTooltip="Compras ya decidió mandártelo, pero todavía no existe el pedido de traspaso en Kepler: la matriz no lo surte hasta que exista. Si no sale al terminar el día siguiente a su aprobación, se cierra y ya lo puedes pedir tú. No se resta." tooltipPosition="top">{{ v.planes }} {{ v.planes === 1 ? 'requisición' : 'requisiciones' }} de Compras sin llegar a Kepler</span> }
+                <!-- [PQ.198] Lo que Compras todavía no aprueba no es una decisión: va aparte de lo aprobado. -->
+                @if (v.planesPorAprobar) { <span class="ab-chip" pTooltip="Compras lo planeó y todavía no lo aprueba: no existe el pedido en Kepler. No se resta." tooltipPosition="top">{{ v.planesPorAprobar }} {{ v.planesPorAprobar === 1 ? 'requisición' : 'requisiciones' }} de Compras por aprobar</span> }
                 <button type="button" class="ab-link ab-viene-todos" (click)="verTodoViene.set(!verTodoViene())"
                         [attr.aria-expanded]="verTodoViene()" aria-controls="ab-viene-docs">
                   <i class="pi" [class.pi-chevron-right]="!verTodoViene()" [class.pi-chevron-down]="verTodoViene()" aria-hidden="true"></i>
@@ -392,7 +394,7 @@ type DestinoEnvio = 'sucursal' | 'compras';
                       <span class="ab-dim">{{ doc.renglones }} {{ doc.renglones === 1 ? 'producto' : 'productos' }}</span>
                     }
                     <span class="ab-num">{{ doc.monto == null ? '—' : (doc.monto | currency:'MXN':'symbol-narrow':'1.0-0') }}</span>
-                    <span [class.ab-warn-t]="!doc.se_resta && doc.tipo !== 'requisicion'">{{ hace(doc.dias) }}@if (doc.tipo === 'plan') { · aún no está en Kepler } @else if (doc.tipo === 'requisicion') { · la pediste tú } @else if (!doc.se_resta) { · no se resta }</span>
+                    <span [class.ab-warn-t]="!doc.se_resta && doc.tipo !== 'requisicion'">{{ hace(doc.dias) }}@if (doc.tipo === 'plan' && doc.estado === 'POR APROBAR') { · Compras todavía no lo aprueba } @else if (doc.tipo === 'plan') { · aún no está en Kepler } @else if (doc.tipo === 'requisicion') { · la pediste tú } @else if (!doc.se_resta) { · no se resta }</span>
                     @if (doc.motivo) {
                       <span class="ab-viene-motivo"><i class="pi pi-comment" aria-hidden="true"></i> {{ doc.estado === 'NO SALIÓ' ? 'Por qué no salió' : 'Motivo de Compras' }}: «{{ doc.motivo }}»</span>
                     }
@@ -628,7 +630,7 @@ type DestinoEnvio = 'sucursal' | 'compras';
                         <span class="ab-chip ab-why" [pTooltip]="entregaPorQue(l)" tooltipPosition="left">Entrega {{ entrega(l) }}</span>
                       }
                       @if (l.planeado_compras > 0) {
-                        <span class="ab-chip" [pTooltip]="'Compras ya decidió mandarte ' + qty(l.planeado_compras) + ' cajas, pero todavía no está en Kepler: no se resta hasta que exista el pedido de traspaso.'" tooltipPosition="left">Compras {{ qty(l.planeado_compras) }}</span>
+                        <span class="ab-chip" [pTooltip]="planCompras(l)" tooltipPosition="left">Compras {{ qty(l.planeado_compras) }}</span>
                       }
                       @if (l.atorado > 0) {
                         <span class="ab-chip ab-chip-warn" [pTooltip]="'Pedido abierto hace más de 7 días: ' + qty(l.atorado) + ' cajas. No se resta: reclámalo o cancélalo.'" tooltipPosition="left">Atorado {{ qty(l.atorado) }}</span>
@@ -936,7 +938,9 @@ export class AlmacenAutoabastoComponent {
       pedidos: restan.filter((x) => x.tipo === 'pedido').length,
       monto: restan.reduce((s, x) => s + (x.monto ?? 0), 0),
       viejos: docs.filter((x) => !x.se_resta && x.tipo !== 'plan' && x.tipo !== 'requisicion').length,
-      planes: docs.filter((x) => x.tipo === 'plan').length,
+      // `[PQ.198]` Lo aprobado por Compras y lo que todavía no aprueba, por separado.
+      planes: docs.filter((x) => x.tipo === 'plan' && x.estado !== 'POR APROBAR').length,
+      planesPorAprobar: docs.filter((x) => x.tipo === 'plan' && x.estado === 'POR APROBAR').length,
       // `[AB.29]` Lo que la sucursal mandó a Compras.
       porAprobar: docs.filter((x) => x.tipo === 'requisicion' && x.estado === 'POR APROBAR').length,
       rechazadas: docs.filter((x) => x.tipo === 'requisicion' && x.estado === 'RECHAZADA').length,
@@ -1824,6 +1828,15 @@ export class AlmacenAutoabastoComponent {
       'POR APROBAR': 'Por aprobar', APROBADA: 'Aprobada', RECHAZADA: 'Rechazada', 'NO SALIÓ': 'No salió' } as Record<string, string>)[doc.estado] ?? doc.estado;
   }
   hace(dias: number): string { return dias <= 0 ? 'hoy' : dias === 1 ? 'ayer' : `hace ${dias} días`; }
+
+  /** `[PQ.198]` Lo que Compras planeó para este producto: lo que ya decidió y lo que todavía no aprueba, aparte. */
+  planCompras(l: AutoabastoPedidoLinea): string {
+    const plan = this.qty(l.planeado_compras);
+    if (planTodoPorAprobar(l)) return `Compras planeó mandarte ${plan} cajas y todavía no lo aprueba: no se resta.`;
+    const pendiente = l.planeado_por_aprobar ?? 0;
+    return `Compras ya decidió mandarte ${plan} cajas${pendiente > 0 ? ` (${this.qty(pendiente)} todavía por aprobar)` : ''}, `
+      + 'pero todavía no está en Kepler: no se resta hasta que exista el pedido de traspaso.';
+  }
 
   /** `[AB.23]` Lo que ya viene y se restó: pedido abierto + embarcado sin recibir. */
   yaViene(l: AutoabastoPedidoLinea): number { return (l.ya_pedido || 0) + (l.en_camino || 0); }

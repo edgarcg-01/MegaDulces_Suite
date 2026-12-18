@@ -246,6 +246,8 @@ export * from './http/oc-seguimiento.contract';
 export * from './http/oc-cancelacion.contract';
 // `[PQ.174]` La salida del freno contra el duplicado: ligar la requisición a la OC que ya está en Kepler.
 export * from './http/requisicion-ya-en-kepler.contract';
+// `[PQ.198]` Por qué un traspaso aprobado no salió a Kepler: los motivos fijos del motor y cómo se leen.
+export * from './http/traspaso-sin-salir.contract';
 // [PQ.112.4] V0: cuánto de la OC llegó, renglón por renglón, según Kepler.
 export * from './http/recepcion-de-la-oc.contract';
 // `[PQ.160]` Editar las cantidades de una OC de Kepler, con motivo.
