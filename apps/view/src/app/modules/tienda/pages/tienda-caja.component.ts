@@ -110,10 +110,14 @@ function horaDelActo(iso: string): string {
         @else if (nivelGaveta() === 'aviso') { <span class="cj-chip cj-chip-warn" role="status">Gaveta cerca del máximo: conviene un retiro (F8)</span> }
         @else if (nivelGaveta() === 'sin_limite') { <span class="cj-sub" role="status"><i class="pi pi-info-circle" aria-hidden="true"></i> Sin límite de gaveta fijado</span> }
       }
+      <!-- [PDV.SEG] G2: el sensor no avisa: se dice fijo, en rojo, hasta que vuelva (la caja sigue abriendo la gaveta al cobrar). -->
+      @if (cajon.sensorCaido()) { <span class="cj-chip cj-chip-bad" role="status">Gaveta sin sensor: revisa su cable a la impresora</span> }
+      @else {
       @switch (cajon.estado()) {
         @case ('abierta') { <span class="cj-chip cj-chip-bad" role="status">Gaveta abierta: ciérrala para cobrar</span> }
         @case ('cerrada') { <span class="cj-sub"><i class="pi pi-lock" aria-hidden="true"></i> Gaveta cerrada</span> }
         @case ('sin_sensor') { <span class="cj-chip cj-chip-warn" role="status">La impresora no reporta la gaveta: no se sabe si está cerrada</span> }
+      }
       }
       <span class="cj-acciones">
         <button type="button" class="cj-hb" tabindex="-1" [class.cj-hb-on]="buscandoCliente()" (click)="abrirClientes()">Cliente <kbd>F5</kbd></button>

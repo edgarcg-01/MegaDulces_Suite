@@ -234,6 +234,17 @@ export function bloqueoPorGaveta(estado: EstadoGaveta): string | null {
   return estado === 'abierta' ? 'Cierra la gaveta para cobrar.' : null;
 }
 
+/**
+ * `[PDV.SEG]` G1 — ¿El sensor de la gaveta sigue vivo? Después de cada apertura que mandó la caja se revisa si el sensor
+ * la vio. Una apertura que no ve puede ser un cajón trabado; DOS seguidas, el sensor o su cable (medido el 2026-12-18:
+ * la gaveta abría y la Star seguía diciendo «cerrada»). Una que sí ve lo restablece.
+ */
+export const FALLAS_PARA_SENSOR_CAIDO = 2;
+export function sensorTrasOrden(fallos: number, confirmo: boolean): { fallos: number; caido: boolean } {
+  const f = confirmo ? 0 : fallos + 1;
+  return { fallos: f, caido: f >= FALLAS_PARA_SENSOR_CAIDO };
+}
+
 /** La gaveta se abre al cerrar un ticket sólo si entró o salió efectivo; con tarjeta o transferencia no hay nada que guardar. */
 export function abreGavetaAlCobrar(pagos: readonly { forma: string }[]): boolean {
   return pagos.some((p) => p.forma === 'Efectivo');

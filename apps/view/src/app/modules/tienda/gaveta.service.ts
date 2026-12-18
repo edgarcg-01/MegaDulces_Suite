@@ -1,6 +1,6 @@
 import { Injectable, OnDestroy, inject, signal } from '@angular/core';
 import type { MotivoGaveta } from '@megadulces/contracts/pos/protocolo-caja';
-import { ESC_POS_ESTADO, EstadoGaveta, OrdenGaveta, aperturaDeGaveta, calibrarGaveta, escPosAbrirGaveta, leerEstadoGaveta } from './caja-motor';
+import { ESC_POS_ESTADO, EstadoGaveta, OrdenGaveta, VENTANA_ORDEN_GAVETA_MS, aperturaDeGaveta, calibrarGaveta, escPosAbrirGaveta, leerEstadoGaveta, sensorTrasOrden } from './caja-motor';
 import { AgenteCajaService } from './agente-caja.service';
 
 /**
@@ -37,7 +37,15 @@ interface SerialNavegador {
   requestPort(): Promise<PuertoSerial>;
   getPorts(): Promise<PuertoSerial[]>;
 }
-interface Config { nivelCerrada: boolean; baud: number; pin: 0 | 1; transporte?: 'serial' | 'agente' }
+/**
+ * `sensor: false` (`[PDV.SEG]` G5): la impresora contesta pero el sensor no avisó al calibrar. La caja sigue abriendo la
+ * gaveta al cobrar; sólo no sabe si quedó abierta. Ausente = calibrado (las cajas de antes).
+ */
+interface Config { nivelCerrada: boolean; baud: number; pin: 0 | 1; transporte?: 'serial' | 'agente'; sensor?: boolean }
+
+/** G5: lo que se dice al conectar cuando el sensor no avisó. */
+export const SENSOR_NO_AVISO =
+  'La gaveta no avisó al abrirse. Si estaba abierta, ciérrala y vuelve a conectar; si no, revisa su cable a la impresora. Mientras, la caja la sigue abriendo al cobrar.';
 
 @Injectable({ providedIn: 'root' })
 export class GavetaService implements OnDestroy {
@@ -67,6 +75,12 @@ export class GavetaService implements OnDestroy {
   private ultimaRespuesta = 0;
   private ultimoByte: number | null = null;
   private config: Config | null = this.leerConfig();
+  /**
+   * `[PDV.SEG]` G1/G2 — El sensor de la gaveta no avisa: `calibracion` (al conectar no vio la apertura) o `no_confirma`
+   * (dos aperturas seguidas que la caja mandó y el sensor no vio). La caja lo dice fijo hasta que vuelva.
+   */
+  readonly sensorCaido = signal<'calibracion' | 'no_confirma' | null>(this.config?.sensor === false ? 'calibracion' : null);
+  private fallosSensor = 0;
 
   /** Al entrar a la caja: si esta computadora ya autorizó la impresora, se reconecta sola (sin clic). */
   async reconectar(): Promise<void> {
@@ -106,11 +120,10 @@ export class GavetaService implements OnDestroy {
     this.orden = { motivo: 'calibracion', at: Date.now() };
     await this.escritor?.write(escPosAbrirGaveta(0)).catch(() => undefined);
     const c = calibrarGaveta(antes, await this.esperarByte(CICLO_MS, (b) => ((b ^ antes) & 0x04) !== 0));
-    if (c === 'sin_cambio') {
-      await this.cerrarPuerto();
-      return 'La gaveta no cambió al mandarle abrir. Si estaba abierta, ciérrala y vuelve a conectar; si sí se abrió, este cajón no avisa si está cerrado.';
-    }
-    this.config = { nivelCerrada: c.nivelCerrada, baud, pin: 0 };
+    if (c === 'sin_cambio') return this.quedarSinSensor('serial', baud);
+    this.config = { nivelCerrada: c.nivelCerrada, baud, pin: 0, sensor: true };
+    this.sensorCaido.set(null);
+    this.fallosSensor = 0;
     this.guardarConfig();
     this.ultimaRespuesta = Date.now();
     this.fijar('abierta');
@@ -124,7 +137,33 @@ export class GavetaService implements OnDestroy {
   async abrir(motivo: OrdenGaveta['motivo']): Promise<void> {
     if (!this.modo || !this.config) return;
     this.orden = { motivo, at: Date.now() };
+    // G1: si el sensor está calibrado y la gaveta cerrada, se revisa que vea esta apertura.
+    const n0 = this.apertura()?.n ?? 0;
+    const revisar = this.config.sensor !== false && this.estado() === 'cerrada';
     await this.escribir(escPosAbrirGaveta(this.config.pin));
+    if (revisar) setTimeout(() => this.revisarConfirmacion(n0), VENTANA_ORDEN_GAVETA_MS + 500);
+  }
+
+  /** G1: ¿el sensor vio la apertura que se mandó? Si la impresora dejó de contestar, eso ya lo dice otro aviso. */
+  private revisarConfirmacion(n0: number): void {
+    if (!this.config || this.config.sensor === false || this.estado() === 'sin_sensor' || this.estado() === 'desconectada') return;
+    const r = sensorTrasOrden(this.fallosSensor, (this.apertura()?.n ?? 0) > n0 || this.estado() === 'abierta');
+    this.fallosSensor = r.fallos;
+    this.sensorCaido.set(r.caido ? 'no_confirma' : null);
+  }
+
+  /**
+   * G5: la impresora contesta pero el sensor no avisó. Antes se cerraba la conexión y la caja dejaba de abrir la gaveta;
+   * ahora se queda conectada «sin sensor»: abre al cobrar y lo dice fijo (G2). Conectar de nuevo vuelve a calibrar.
+   */
+  private quedarSinSensor(transporte: 'serial' | 'agente', baud: number): string {
+    this.config = { nivelCerrada: true, baud, pin: 0, transporte, sensor: false };
+    this.guardarConfig();
+    this.sensorCaido.set('calibracion');
+    this.fallosSensor = 0;
+    this.ultimaRespuesta = Date.now();
+    this.fijar('sin_sensor');
+    return SENSOR_NO_AVISO;
   }
 
   /**
@@ -143,11 +182,10 @@ export class GavetaService implements OnDestroy {
     this.orden = { motivo: 'calibracion', at: Date.now() };
     await this.escribir(escPosAbrirGaveta(0));
     const c = calibrarGaveta(antes, await this.esperarByte(CICLO_MS, (b) => ((b ^ antes) & 0x04) !== 0));
-    if (c === 'sin_cambio') {
-      await this.cerrarPuerto();
-      return 'La gaveta no cambió al mandarle abrir. Si estaba abierta, ciérrala y vuelve a conectar; si sí se abrió, este cajón no avisa si está cerrado.';
-    }
-    this.config = { nivelCerrada: c.nivelCerrada, baud: 0, pin: 0, transporte: 'agente' };
+    if (c === 'sin_cambio') return this.quedarSinSensor('agente', 0);
+    this.config = { nivelCerrada: c.nivelCerrada, baud: 0, pin: 0, transporte: 'agente', sensor: true };
+    this.sensorCaido.set(null);
+    this.fallosSensor = 0;
     this.guardarConfig();
     this.ultimaRespuesta = Date.now();
     this.fijar('abierta');
@@ -222,6 +260,8 @@ export class GavetaService implements OnDestroy {
   /** Una respuesta a DLE EOT 1, venga del puerto COM o del programa de la caja. */
   private recibirByte(b: number): void {
     this.ultimoByte = b;
+    // G5: sin sensor, el byte sólo dice que la impresora contesta; el nivel no significa nada.
+    if (this.config?.sensor === false) { if ((b & 0x93) === 0x12) this.ultimaRespuesta = Date.now(); return; }
     const e = this.config ? leerEstadoGaveta(b, this.config.nivelCerrada) : null;
     if (e) { this.ultimaRespuesta = Date.now(); this.fijar(e); }
   }
