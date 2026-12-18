@@ -32,6 +32,36 @@ export function primeraPestanaVisible(
  * `/finanzas/expediente-viejo` no. Cuenta también las rutas de `alsoActiveOn`.
  */
 export function urlEnPestanas(url: string, tabs: readonly PageTab[]): boolean {
+  return coberturaEnPestanas(url, tabs) >= 0;
+}
+
+/**
+ * `[NAV.7]` Cuánto de la URL cubre el área: el largo de la ruta MÁS LARGA de sus pestañas que la contiene
+ * (por segmento, como `urlEnPestanas`), o -1 si ninguna la contiene.
+ */
+export function coberturaEnPestanas(url: string, tabs: readonly PageTab[]): number {
   const u = String(url ?? '').split(/[?#]/)[0];
-  return tabs.some((t) => [t.route, ...(t.alsoActiveOn ?? [])].some((r) => u === r || u.startsWith(r + '/')));
+  let largo = -1;
+  for (const t of tabs) {
+    for (const r of [t.route, ...(t.alsoActiveOn ?? [])]) {
+      if ((u === r || u.startsWith(r + '/')) && r.length > largo) largo = r.length;
+    }
+  }
+  return largo;
+}
+
+/**
+ * `[NAV.7]` De varias áreas del menú, la que se queda con la URL: la que la contiene con la ruta más larga.
+ * Dos áreas pueden contener la misma URL cuando la ruta de una es prefijo de la otra (Vale de entrada vive en
+ * `/compras/entradas` y Orden de entrada en `/compras/entradas/control/…`): sin esto el menú encendía las dos.
+ * Empate: la primera, en el orden del menú. `null` si ninguna la contiene.
+ */
+export function areaDeLaUrl<T extends readonly PageTab[]>(url: string, areas: readonly T[]): T | null {
+  let gana: T | null = null;
+  let largo = -1;
+  for (const a of areas) {
+    const n = coberturaEnPestanas(url, a);
+    if (n > largo) { largo = n; gana = a; }
+  }
+  return gana;
 }

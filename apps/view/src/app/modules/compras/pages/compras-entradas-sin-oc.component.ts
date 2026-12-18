@@ -7,13 +7,13 @@ import { LoadStateComponent } from '../../../shared/components/load-state/load-s
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
-import { ENTRADAS_CONTROL_TABS } from '../entradas-control-tabs';
+import { ORDEN_ENTRADA_TABS } from '../cadena-compra-tabs';
 import { EntradasService } from '../entradas.service';
 import { branchName } from '../../../core/constants/store-branches';
 import { money } from '../../../shared/util';
 
 /**
- * [RE.35.3] Control de entradas · Sin orden de compra.
+ * [RE.35.3] Orden de entrada · Sin orden de compra.
  *
  * La OC es obligatoria sin excepción (decisión de Francisco, ADR-085): una entrada sin OC nunca pasa
  * sola en el expediente. Lo que sube el porcentaje automático no es aflojar la regla sino que la
@@ -29,7 +29,7 @@ import { money } from '../../../shared/util';
     <div class="surf-page in so">
       <header class="surf-page-head">
         <div class="surf-page-head-text">
-          <h1>Control de entradas · Sin orden de compra</h1>
+          <h1>Orden de entrada · Sin orden de compra</h1>
           <p class="surf-page-sub">
             Una entrada sin orden de compra <strong>nunca pasa sola</strong> en el expediente de la factura.
             Acá se ve dónde se captura sin OC y quién la capturó en Kepler, para corregirlo en el origen.
@@ -115,7 +115,7 @@ export class ComprasEntradasSinOcComponent {
   private readonly svc = inject(EntradasService);
   private readonly destroyRef = inject(DestroyRef);
 
-  readonly tabs = ENTRADAS_CONTROL_TABS;
+  readonly tabs = ORDEN_ENTRADA_TABS;
   readonly periodoOpts = [
     { label: '30 días', value: '30' },
     { label: '60 días', value: '60' },

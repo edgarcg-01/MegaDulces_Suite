@@ -38,7 +38,7 @@ import { ModoDetalle, MultitareaService } from '../../../core/services/multitare
 // sus items de acá para que nunca se desincronice de la barra de tabs.
 import { ALMACEN_AREAS, almacenLandingCandidates, resolveAlmacenArea } from '../../almacen/almacen-tabs';
 import type { PageTab } from '../../../shared/components/page-tabs/page-tabs.component';
-import { pestanaVisible, primeraPestanaVisible, urlEnPestanas } from '../../../shared/components/page-tabs/pestanas-de-area';
+import { areaDeLaUrl, pestanaVisible, primeraPestanaVisible, urlEnPestanas } from '../../../shared/components/page-tabs/pestanas-de-area';
 import { GASTOS_TABS } from '../../finanzas/gastos-tabs';
 import { RECLUTAMIENTO_TABS } from '../../rh/reclutamiento-tabs';
 import { PAGOS_VIAJE_TABS } from '../../logistica/pagos-viaje-tabs';
@@ -60,10 +60,9 @@ import { VENTAS_RENTABILIDAD_TABS, VENTAS_RENTABILIDAD_LABEL } from '../../comer
 import { PROMOS_TABS } from '../../comercial/promos-tabs';
 import { TELEMARKETING_TABS } from '../../comercial/telemarketing-tabs';
 import { CATALOGO_TABS } from '../../compras/catalogo-tabs';
-import { ENTRADAS_CONTROL_TABS } from '../../compras/entradas-control-tabs';
+import { APLICACION_LABEL, APLICACION_ROUTE, ORDEN_COMPRA_LABEL, ORDEN_COMPRA_TABS, ORDEN_ENTRADA_LABEL, ORDEN_ENTRADA_TABS, PEDIDO_LABEL, PEDIDO_TABS, VALE_ENTRADA_LABEL, VALE_ENTRADA_TABS } from '../../compras/cadena-compra-tabs';
 import { PARAMETROS_COMPRA_TABS, PARAMETROS_COMPRA_LABEL } from '../../compras/parametros-compra-tabs';
 import { PROVEEDORES_TABS, PROVEEDORES_LABEL } from '../../compras/proveedores-tabs';
-import { SEGUIMIENTO_COMPRA_TABS, SEGUIMIENTO_COMPRA_LABEL } from '../../compras/seguimiento-compra-tabs';
 import { ALERTAS_ABASTO_TABS, ALERTAS_ABASTO_LABEL } from '../../compras/alertas-abasto-tabs';
 import { PAGO_PROVEEDOR_TABS, PAGO_PROVEEDOR_LABEL } from '../../compras/pago-proveedor-tabs';
 import { COSTOS_COMPRA_TABS, COSTOS_COMPRA_LABEL } from '../../compras/costos-compra-tabs';
@@ -711,9 +710,18 @@ export class LayoutComponent implements OnInit, OnDestroy {
    * tabs— para que sidebar y tabs no puedan discrepar. Exactamente **un** item
    * de área queda activo a la vez.
    */
+  /** `[NAV.7]` El área con pestañas del menú que se queda con la URL actual (ver `areaDeLaUrl`). */
+  private readonly areaActiva = computed(() =>
+    areaDeLaUrl(this.currentUrl(), this.navGroups().flatMap((g) => g.items.flatMap((i) => (i.tabs ? [i.tabs] : [])))),
+  );
+
   isNavActive(item: NavItem): boolean {
-    // `[GX.80]` Un área con pestañas está activa en cualquiera de sus pantallas.
-    if (item.tabs) return urlEnPestanas(this.currentUrl(), item.tabs);
+    // `[GX.80]` Un área con pestañas está activa en cualquiera de sus pantallas. `[NAV.7]` Si dos áreas contienen
+    // la URL (la ruta de una es prefijo de la otra), se enciende sólo la de la ruta más larga.
+    if (item.tabs) {
+      const gana = this.areaActiva();
+      return urlEnPestanas(this.currentUrl(), item.tabs) && (!gana || gana === item.tabs);
+    }
     if (!item.activeAreaKey) return false;
     return resolveAlmacenArea(this.currentUrl())?.key === item.activeAreaKey;
   }
@@ -1113,30 +1121,33 @@ export class LayoutComponent implements OnInit, OnDestroy {
         // Acuerdos y Listas de precios— en UNA entrada (ver `proveedores-tabs.ts`). Aterriza en el Calendario
         // (`[PQ.3.5]`: a quién le toca la revisión hoy), por eso va justo antes de Pedido, que es a donde lleva.
         { label: PROVEEDORES_LABEL, icon: 'pi pi-building', route: '/compras/calendario', tabs: PROVEEDORES_TABS },
-        { label: 'Pedido',           icon: 'pi pi-cart-plus', route: '/compras/pedido',    permission: Permission.COMPRAS_PEDIDO_VER },
-        // `[NAV.4.1]`/`[NAV.6]` El paso siguiente del pedido, pegado a él: Requisiciones → Órdenes de
-        // compra → Abiertas en Kepler, en el orden en que avanza el documento. Pedido + Requisiciones
-        // es el par que más se abre junto (28 visitas en 30 días). Ver `seguimiento-compra-tabs.ts`.
-        // `[PQ.28]` D3: aterriza en las OC de Kepler; Requisiciones es la última pestaña, de consulta.
-        { label: SEGUIMIENTO_COMPRA_LABEL, icon: 'pi pi-file-edit', route: '/compras/oc-abiertas', tabs: SEGUIMIENTO_COMPRA_TABS },
         { label: 'Asistente (Thot)', icon: 'pi pi-comments',  route: '/compras/asistente', permission: Permission.COMPRAS_PEDIDO_GESTIONAR },
+      ],
+    },
+    {
+      // `[NAV.7]` Un apartado por documento de Kepler, en el orden en que avanza (ver `cadena-compra-tabs.ts`):
+      // requisición → orden de compra → vale de entrada → orden de entrada → aplicación. Reemplaza a «Seguimiento
+      // de compra» y «Control de entradas», que mezclaban pasos. Cada pestaña conserva su llave.
+      // Vale y Orden de entrada van con `exact`: sus rutas son prefijo una de otra (`/compras/entradas…`), y sin
+      // él el enlace del menú se encendería en las pantallas del otro apartado.
+      title: 'Cadena de compra',
+      items: [
+        { label: PEDIDO_LABEL, icon: 'pi pi-cart-plus', route: '/compras/pedido', tabs: PEDIDO_TABS },
+        { label: ORDEN_COMPRA_LABEL, icon: 'pi pi-file-edit', route: '/compras/oc-abiertas', tabs: ORDEN_COMPRA_TABS },
+        { label: VALE_ENTRADA_LABEL, icon: 'pi pi-file-pdf', route: '/compras/entradas', tabs: VALE_ENTRADA_TABS, exact: true },
+        { label: ORDEN_ENTRADA_LABEL, icon: 'pi pi-sitemap', route: '/compras/entradas/control', tabs: ORDEN_ENTRADA_TABS, exact: true },
+        // ⭐ `[RE.47]` Renglón PROPIO a propósito: cuando sólo se llegaba por Control, la validación se detuvo
+        // (1,201 facturas en «recibido», 8 validadas en toda la historia).
+        { label: APLICACION_LABEL, icon: 'pi pi-check-square', route: APLICACION_ROUTE, permission: Permission.COMPRAS_ENTRADAS_VER },
       ],
     },
     {
       // RE.20.0 — los nombres son SUSTANTIVOS y usan **la palabra de la máquina de estados**: el
       // estado es "Por revisar" → la pantalla es "Revisión". `[NAV.6]` Recepción y Pago a proveedor
       // eran dos grupos: lo que llega y la deuda que eso deja son la misma etapa vista de dos lados.
-      title: 'Recepción y pago',
+      // `[NAV.7]` La recepción pasó a «Cadena de compra»; aquí queda lo que la compra deja por pagar.
+      title: 'Pago',
       items: [
-        // `[RE.48]` «Captura de facturas» es la primera pestaña de Control de entradas: quien sube
-        // aterriza ahí; quien sólo observa, en Cobertura. `[NAV.6]` Reclamos (el faltante que el andén
-        // detecta al recibir) es ahora su última pestaña.
-        // [NAV.1] El control de entradas en UNA entrada: su padre era también la pestaña «Cobertura por sucursal».
-        { label: 'Control de entradas', icon: 'pi pi-sitemap', route: '/compras/entradas/control', tabs: ENTRADAS_CONTROL_TABS },
-        // ⭐ `[RE.47]` Renglón PROPIO a propósito, aunque es la misma lista que Control › Listado: cuando
-        // sólo se llegaba por Control, la validación se detuvo (1,201 facturas en «recibido», **8
-        // validadas en toda la historia, la última el 2026-09-01**, el día antes de retirar la puerta).
-        { label: 'Revisión de facturas', icon: 'pi pi-check-square', route: '/compras/revision-facturas', permission: Permission.COMPRAS_ENTRADAS_VER },
         // `[NAV.6]` Obligaciones → Qué vence → Cuentas de pago: lo que Compras le entrega a Finanzas.
         // Ver `pago-proveedor-tabs.ts`.
         { label: PAGO_PROVEEDOR_LABEL, icon: 'pi pi-wallet', route: '/compras/obligaciones', tabs: PAGO_PROVEEDOR_TABS },

@@ -52,6 +52,8 @@ import { SidePeekComponent } from '../../../shared/components/side-peek/side-pee
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { LoPedidoComponent } from '../lo-pedido.component';
 import { ComprasFlujoComponent } from './compras-flujo.component';
+import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
+import { PEDIDO_TABS } from '../cadena-compra-tabs';
 
 type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
 type Mode = 'pedido' | 'ciclo' | 'muerto' | 'sobrante' | 'flujo';
@@ -182,7 +184,7 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
     LoPedidoComponent,
     LoadStateComponent,
     CommonModule, FormsModule, ButtonModule, TableModule, PaginatorModule, ToastModule, SelectModule, MultiSelectModule,
-    InputNumberModule, InputTextModule, IconFieldModule, InputIconModule, TagModule, DialogModule, ConfirmDialogModule, PopoverModule, MetricStripComponent, ContextHelpComponent, SegmentedComponent, FreshnessPillComponent, SidePeekComponent, ComprasFlujoComponent,
+    InputNumberModule, InputTextModule, IconFieldModule, InputIconModule, TagModule, DialogModule, ConfirmDialogModule, PopoverModule, MetricStripComponent, ContextHelpComponent, SegmentedComponent, FreshnessPillComponent, SidePeekComponent, ComprasFlujoComponent, PageTabsComponent,
     SucursalPipe, RouterLink,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -221,6 +223,9 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
              era un enlace a Requisiciones, otra pantalla con 4 pestañas. -->
         <app-lo-pedido #loPedido class="pr-req-link"></app-lo-pedido>
       </header>
+
+      <!-- [NAV.7] Apartado «Pedido»: armarlo y las requisiciones que genera. -->
+      <app-page-tabs [tabs]="apartadoTabs" />
 
       <!-- [PQ.14] Lo que acabás de generar no se va con el toast: queda acá con su lote y el
            camino a la bandeja, hasta que lo cierres. Antes la persona navegaba por menú y buscaba. -->
@@ -2390,6 +2395,8 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
   `],
 })
 export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
+  /** `[NAV.7]` La barra del apartado «Pedido». */
+  readonly apartadoTabs = PEDIDO_TABS;
   private readonly api = inject(ComprasService);
   private readonly route = inject(ActivatedRoute); // Q.4 — deep-link desde Existencia
   private readonly toast = inject(MessageService);

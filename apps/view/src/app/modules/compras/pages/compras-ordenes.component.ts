@@ -17,7 +17,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import { generarOrdenProveedorPdf } from '../orden-proveedor-pdf';
 import { descargarCsvPedidoProveedor } from '../orden-proveedor-csv';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
-import { SEGUIMIENTO_COMPRA_TABS } from '../seguimiento-compra-tabs';
+import { ORDEN_COMPRA_TABS } from '../cadena-compra-tabs';
 
 type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
 
@@ -175,8 +175,8 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
   `],
 })
 export class ComprasOrdenesComponent implements OnInit {
-  /** [NAV.6] La barra del apartado «Seguimiento de compra» del sidebar de Compras: la pintan todas sus páginas. */
-  readonly apartadoTabs = SEGUIMIENTO_COMPRA_TABS;
+  /** [NAV.7] La barra del apartado «Orden de compra» del sidebar de Compras: la pintan todas sus páginas. */
+  readonly apartadoTabs = ORDEN_COMPRA_TABS;
   /** `[MT.3]` Con la preferencia prendida, el detalle abre en otra ventana. */
   readonly multitarea = inject(MultitareaService);
   private readonly api = inject(ComprasService);
