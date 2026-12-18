@@ -77,7 +77,7 @@ import { cuantoDifiere, esConteoCambio } from './conteo-de-carga';
             <p class="af-tx">Salen en tu PC del andén.</p>
           } @else {
             <div class="af-fila af-et">
-              <p class="af-tx af-err">No hay PC abierta. Abre Recibir camión en la PC del andén con tu usuario.</p>
+              <p class="af-tx af-err">No hay PC abierta. Abre Recibir compra en la PC del andén con tu usuario.</p>
               <button type="button" class="af-bt" [disabled]="carga.cerrando()" (click)="carga.cerrar()">{{ carga.cerrando() ? 'Mandando…' : 'Mandar otra vez' }}</button>
             </div>
           }

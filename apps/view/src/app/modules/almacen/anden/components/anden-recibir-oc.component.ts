@@ -69,7 +69,7 @@ const REFRESCO_MS = 30_000;
       @if (!sucursal()) {
         <header class="ro-hd">
           <button type="button" class="ro-back" aria-label="Volver al menú de Entradas" (click)="volver.emit()">←</button>
-          <div class="ro-id"><h2 class="ro-t">Recibir camión</h2><p class="ro-sub">¿A qué sucursal entra?</p></div>
+          <div class="ro-id"><h2 class="ro-t">Recibir compra</h2><p class="ro-sub">¿A qué sucursal entra?</p></div>
         </header>
         @if (errorSucursales(); as e) {
           <div class="ro-mal" role="alert">
@@ -93,7 +93,7 @@ const REFRESCO_MS = 30_000;
         <header class="ro-hd">
           <button type="button" class="ro-back" aria-label="Volver al menú de Entradas" (click)="volver.emit()">←</button>
           <div class="ro-id">
-            <h2 class="ro-t">Recibir camión</h2>
+            <h2 class="ro-t">Recibir compra</h2>
             <p class="ro-sub">{{ nombreSucursal() }} · órdenes de compra abiertas</p>
           </div>
         </header>
@@ -646,7 +646,7 @@ export class AndenRecibirOcComponent {
     if (n == null) return { texto: 'Buscando tu PC del andén…', falta: false };
     return n > 0
       ? { texto: 'Las etiquetas salen en tu PC del andén.', falta: false }
-      : { texto: 'Abre Recibir camión en la PC del andén con tu usuario: ahí salen las etiquetas.', falta: true };
+      : { texto: 'Abre Recibir compra en la PC del andén con tu usuario: ahí salen las etiquetas.', falta: true };
   });
   readonly nombreSucursal = computed(() => warehouseName(this.sucursal()) || 'la sucursal');
 
@@ -1239,7 +1239,7 @@ export class AndenRecibirOcComponent {
       } else if (r.pcs_imprimiendo > 0) {
         this.toast?.add({ severity: 'success', summary: 'Mandadas a tu PC', detail: `${r.etiquetas.length} de ${r.nombre}`, life: 3000 });
       } else {
-        this.toast?.add({ severity: 'warn', summary: 'Sin PC abierta', detail: 'Abre Recibir camión en la PC del andén con tu usuario y vuelve a tocar Etiquetas.', life: 8000 });
+        this.toast?.add({ severity: 'warn', summary: 'Sin PC abierta', detail: 'Abre Recibir compra en la PC del andén con tu usuario y vuelve a tocar Etiquetas.', life: 8000 });
       }
     } catch (e) {
       this.toast?.add({ severity: 'error', summary: 'No salieron', detail: motivoHttp(e as ErrorHttpLike, 'mandar las etiquetas'), life: 8000 });

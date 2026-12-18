@@ -53,8 +53,8 @@ import { diasDesde, esAnterior, hoyMexico } from '../dia-mx';
         <!-- Puede pasar: el menú contó y alguien abrió el último desde otro equipo
              entre una pantalla y la otra. Se dice, no se deja una lista muda. -->
         <div class="va-cero">
-          <h3>Ya no queda ninguno</h3>
-          <p>Los vales de esta sucursal ya se abrieron. Puede haberlos tomado otra persona: búscalos en «Incompletos».</p>
+          <h3>{{ solo() === 'traspasos' ? 'No hay traspasos en camino' : 'Ya no queda ninguno' }}</h3>
+          <p>{{ solo() === 'traspasos' ? 'Nada de CEDIS ni de otra sucursal viene a ésta. Si ya empezaste uno, está en «Incompletos».' : 'Los vales de esta sucursal ya se abrieron. Puede haberlos tomado otra persona: búscalos en «Incompletos».' }}</p>
           <button pButton type="button" [outlined]="true" (click)="volver.emit()">Volver a sucursales</button>
         </div>
       } @else {
@@ -220,19 +220,31 @@ export class AndenValesComponent {
   readonly cargandoCargas = input(false);
   readonly errorCargas = input<string | null>(null);
 
+  /** De qué tarjeta se vino: `compras` (sólo vales de compra) o `traspasos` (sólo lo que viene de otra sucursal). */
+  readonly solo = input<'compras' | 'traspasos' | null>(null);
+
   readonly abrir = output<ErpOrderMatch>();
   readonly abrirCarga = output<CargaPorRecibir>();
   readonly volver = output<void>();
   readonly reintentar = output<void>();
 
   /** Embarques de traspaso (`fuente = 'embarque'`): van primero y con su propia regla de día. */
-  readonly traspasos = computed(() => this.vales().filter((v) => v.fuente === 'embarque' && !v.by_load));
+  readonly traspasos = computed(() => (this.solo() === 'compras' ? [] : this.vales().filter((v) => v.fuente === 'embarque' && !v.by_load)));
   /**
    * `[PQ.190]` Cuánto hay por recibir. Donde se recibe por carga se dice de cuántas sucursales vienen, y sale de la lista y
    * no del menú: al volver de contar, el menú ya es viejo.
    */
   readonly porRecibir = computed(() => {
     const b = this.sucursal();
+    // Desde una tarjeta, la cuenta es la de lo que se ve aquí, no la de toda la sucursal.
+    if (this.solo() === 'compras') {
+      const n = this.compras().length;
+      return n ? `${n} ${n === 1 ? 'vale de compra' : 'vales de compra'} por recibir` : 'Nada por recibir';
+    }
+    if (this.solo() === 'traspasos' && !b.by_load) {
+      const n = this.traspasos().length;
+      return n ? `${n} ${n === 1 ? 'traspaso' : 'traspasos'} por recibir` : 'Nada por recibir';
+    }
     const n = this.vales().filter((v) => v.by_load).length;
     const de = this.cargas().length;
     const sinSaber = !n && !de && (this.cargandoCargas() || !!this.errorCargas());
@@ -246,9 +258,9 @@ export class AndenValesComponent {
     return partes.length ? `${partes.join(' y ')} por recibir` : 'Nada por recibir';
   });
   /** `[PQ.190]` Hay algo de traspasos por carga que decir: las cargas, que se están buscando, o que no se pudieron leer. */
-  readonly porCarga = computed(() => this.cargas().length > 0 || this.cargandoCargas() || !!this.errorCargas());
+  readonly porCarga = computed(() => this.solo() !== 'compras' && (this.cargas().length > 0 || this.cargandoCargas() || !!this.errorCargas()));
   /** Órdenes de entrada (sin `fuente` = orden de entrada, lo que existía antes). */
-  readonly compras = computed(() => this.vales().filter((v) => v.fuente !== 'embarque'));
+  readonly compras = computed(() => (this.solo() === 'traspasos' ? [] : this.vales().filter((v) => v.fuente !== 'embarque')));
   /** `[WMS-REC.18]` Hoy en México como `YYYY-MM-DD` (el mismo día con que filtra el servidor). */
   readonly hoyIso = hoyMexico();
   /** Las de hoy van primero; las atrasadas, en su grupo. */
