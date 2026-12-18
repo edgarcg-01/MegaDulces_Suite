@@ -2099,9 +2099,11 @@ export const routes: Routes = [
          * ⭐ `[ICR.SEG.4]` **«Buscar y recontar»**: el teléfono de la sucursal en el seguimiento del inventario. Pantalla de
          * foco, fuera del shell, como Recontar. Sin guard propio: la llave es la tarea que Prevención designó y la decide el
          * servidor (`GET follow-up-tasks/mine` sólo devuelve las de quien pregunta).
+         * `[ICR.SEG.14]` Desde el recorrido (DS13–DS15) se cuenta por lugar: toda la tienda, luego la bodega, pasillo por
+         * pasillo (`GET follow-up-tasks/mine/route`).
          */
         path: 'inventory/seguimiento',
-        loadComponent: () => import('./modules/almacen/pages/almacen-seguimiento-contar.component').then(m => m.AlmacenSeguimientoContarComponent),
+        loadComponent: () => import('./modules/almacen/pages/almacen-seguimiento-recorrido.component').then(m => m.AlmacenSeguimientoRecorridoComponent),
       },
       {
         // `[CE.2.2]` La estación vieja de un vale se retiró (Anexo CE, D5): cerraba vales sin pedir
