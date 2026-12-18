@@ -38,6 +38,14 @@ export interface OcProvFila {
   unit_cost: number | string;
   importe: number | string;
   costo_varia: boolean;
+  // `[PQ.196.2]` Qué trae UNA caja, de la ficha del ODS. `null` = no se sabe, y el papel lo dice: NUNCA
+  // se rellena con 1, que en Kepler significa que nadie capturó la caja. `uxc_varia` = el pedido junta
+  // varias sucursales y no todas dicen el mismo factor; se declara, no se elige una.
+  // ⚠️ Comentario de línea a propósito: el `*/` de un JSDoc pegado a `uxc` dispara el escaneo de
+  // `redondeo-unico.spec.ts`, que busca aritmética contra el factor y no distingue el cierre del bloque.
+  uxc?: number | null;
+  uxc_unidad?: string | null;
+  uxc_varia?: boolean;
   destinos: string[];
   /** `[OC.4]` Folios de las órdenes que aportaron a este renglón. Los usa el CSV; en el papel
    *  no caben y por eso van en el encabezado. */
@@ -69,6 +77,26 @@ export function hayParciales(filas: readonly OcProvFila[]): boolean {
 export function textoDestinos(destinos: readonly string[] | null | undefined): string {
   const d = (destinos ?? []).filter((x) => !!x && String(x).trim());
   return d.length ? d.join(', ') : '—';
+}
+
+/**
+ * `[PQ.196.2]` Lo que trae UNA caja de ese producto, para el papel del proveedor: «50 pza».
+ *
+ * Tres respuestas, y las tres se dicen con palabras porque ésta es la hoja con la que se cuenta la
+ * mercancía al recibirla:
+ *  · el factor, cuando las sucursales del pedido coinciden;
+ *  · «varía», cuando no — el pedido junta varias y cada una tiene su ficha. ⛔ No se elige una ni se
+ *    promedia: el promedio no es el factor de ninguna (misma idea que el `~` del costo);
+ *  · «sin dato», cuando Kepler no tiene la caja capturada. ⛔ Nunca «1», que se leería como «la caja trae
+ *    una pieza» (medido el 2026-12-17: en Kepler eso pasa en más de la mitad de los renglones de compra).
+ */
+export function textoPorCajaProveedor(f: Pick<OcProvFila, 'uxc' | 'uxc_unidad' | 'uxc_varia'>): string {
+  if (f.uxc_varia) return 'varía';
+  const u = Number(f.uxc);
+  if (!Number.isFinite(u) || u <= 1) return 'sin dato';
+  const unidad = String(f.uxc_unidad ?? '').trim().toLowerCase();
+  const n = (Math.round(u * 1000) / 1000).toLocaleString('es-MX');
+  return unidad ? `${n} ${unidad}` : n;
 }
 
 /** Nombre del archivo: proveedor + fecha, sin acentos ni caracteres que rompan una descarga. */
@@ -104,7 +132,7 @@ export async function generarOrdenProveedorPdf(data: OcProvData): Promise<void> 
   });
   y = lastY(doc, y) + 10;
 
-  const cab = ['SKU', 'Producto', 'Destino', 'Cant.'];
+  const cab = ['SKU', 'Producto', 'Por caja', 'Destino', 'Cant.'];
   if (parciales) cab.push('Falta');
   cab.push('Costo', 'Importe');
 
@@ -116,14 +144,15 @@ export async function generarOrdenProveedorPdf(data: OcProvData): Promise<void> 
     alternateRowStyles: { fillColor: ZEBRA },
     columnStyles: {
       0: { cellWidth: 52 },
-      2: { cellWidth: 58 },
-      3: { halign: 'right', cellWidth: 44 },
+      2: { halign: 'right', cellWidth: 52 },
+      3: { cellWidth: 58 },
+      4: { halign: 'right', cellWidth: 44 },
       ...(parciales
-        ? { 4: { halign: 'right', cellWidth: 40 }, 5: { halign: 'right', cellWidth: 58 }, 6: { halign: 'right', cellWidth: 68 } }
-        : { 4: { halign: 'right', cellWidth: 58 }, 5: { halign: 'right', cellWidth: 68 } }),
+        ? { 5: { halign: 'right', cellWidth: 40 }, 6: { halign: 'right', cellWidth: 58 }, 7: { halign: 'right', cellWidth: 68 } }
+        : { 5: { halign: 'right', cellWidth: 58 }, 6: { halign: 'right', cellWidth: 68 } }),
     },
     body: data.filas.map((f) => {
-      const fila: (string | number)[] = [f.sku, f.nombre, textoDestinos(f.destinos), num1(n(f.cantidad))];
+      const fila: (string | number)[] = [f.sku, f.nombre, textoPorCajaProveedor(f), textoDestinos(f.destinos), num1(n(f.cantidad))];
       if (parciales) fila.push(num1(n(f.pendiente)));
       // El `~` delante del costo es la declaración de que ese SKU vino a más de un precio.
       fila.push((f.costo_varia ? '~' : '') + money(n(f.unit_cost)), money(n(f.importe)));

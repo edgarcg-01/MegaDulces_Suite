@@ -17,7 +17,7 @@
  * el documento saldría con otra cantidad —el error de 50× de `[KR.6]`— viéndose perfecto en
  * pantalla. El adapter contrasta y rechaza.
  */
-import { baseLevantada, rechazoUnidadLevantada, type RechazoKepler, type UnidadLevantada } from '@megadulces/contracts';
+import type { RechazoKepler } from '@megadulces/contracts';
 import { piezasEnteras } from './fraccion-caja';
 
 export interface FilaFichaKepler {
@@ -88,44 +88,6 @@ export function factorCoincideConFicha(piezasPorCaja: unknown, ficha: { factor: 
   return f != null && !(Math.abs(f - p) > TOLERANCIA_FACTOR_FICHA);
 }
 
-/** `[PQ.197]` Cómo se escribe en Kepler la unidad que se levantó, con los rótulos de la ficha de quien surte. */
-export interface PresentacionFicha { unidad_base: string; unidad: string; factor: number }
-
-/**
- * `[PQ.197]` DT31 — **«en la unidad levantada es en la que se escribe», con la ficha de QUIEN SURTE.**
- *
- * Se busca por rótulo y se contrasta el factor: los dos tienen que decir lo mismo (un peldaño con el mismo
- * rótulo y otro factor es otra cosa; hay fichas con el rótulo repetido). Con otro rótulo sólo se acepta lo que
- * el factor de la CAJA ya comprobó: la caja misma (la Suite la llama `CJA` y la ficha `BTO`) y la unidad base.
- *
- * ⛔ Nunca cae a la unidad base en silencio: si la ficha no tiene la unidad, se dice, y el renglón se aparta.
- * Eso era `[PQ.197]`: cajas que la sucursal pidió y que a quien surte le llegaban como paquetes.
- */
-export function presentacionEnFicha(
-  fila: FilaFichaKepler | null | undefined,
-  pedida: { unidad: string; factor: number },
-  piezasPorCaja: number | null | undefined,
-): { ok: true; valor: PresentacionFicha } | { ok: false; motivo: 'sin_ficha_origen' | 'sin_unidad_en_ficha' | 'factor_distinto' } {
-  const base = rotulo(fila?.c11);
-  if (!fila || !base) return { ok: false, motivo: 'sin_ficha_origen' };
-  const u = rotulo(pedida.unidad);
-  const f = Number(pedida.factor);
-  const igual = (a: number | null): boolean => a !== null && Math.abs(a - f) <= TOLERANCIA_FACTOR_FICHA;
-  const c1 = numero(fila.c77);
-  const peldanos = [
-    { unidad: base as string | null, factor: 1 as number | null },
-    { unidad: rotulo(fila.c80), factor: efectivo(numero(fila.c81), numero(fila.c78), c1) },
-    { unidad: rotulo(fila.c83), factor: efectivo(numero(fila.c84), numero(fila.c79), c1) },
-  ];
-  const exacto = peldanos.find((p) => p.unidad !== null && p.unidad === u && igual(p.factor));
-  if (exacto) return { ok: true, valor: { unidad_base: base, unidad: exacto.unidad!, factor: exacto.factor! } };
-  const caja = cajaFichaKepler(fila);
-  const rotuloCaja = caja && peldanos.some((p) => p.unidad === caja.unidad && p.factor === caja.factor) ? caja.unidad : null;
-  if (f > 1 && caja && rotuloCaja && igual(caja.factor)) return { ok: true, valor: { unidad_base: base, unidad: rotuloCaja, factor: caja.factor } };
-  if (f === 1 && factorCoincideConFicha(piezasPorCaja, factorFichaKepler(fila))) return { ok: true, valor: { unidad_base: base, unidad: base, factor: 1 } };
-  return { ok: false, motivo: peldanos.some((p) => p.unidad !== null && p.unidad === u) ? 'factor_distinto' : 'sin_unidad_en_ficha' };
-}
-
 /**
  * `[AB.PM.3]` Las cajas que se guardan para `base` unidades base: lo que `enviar` pone en `final_qty`
  * (3 decimales, como la columna) y lo que el sink vuelve a pasar a piezas. Una sola cuenta para los dos.
@@ -146,26 +108,15 @@ export function cajasDeBase(base: number, piezasPorCaja: number): number {
  * diga «Kepler lo rechazaría» y no tumbe a los demás.
  *
  * Sin `cantidadBase` (el buscador, antes de capturar) se revisa sólo lo que no depende de la cantidad.
- *
- * `[PQ.197]` Con `levantada` (lo que se tecleó) y `fila` (la ficha cruda de quien surte) se revisa por UNIDAD,
- * que es como ahora se escribe: así 1 bulto de 19.75 kilos vale aunque su base no sea entera.
  */
 export function rechazoDelTraspaso(r: {
   sku: string;
   cantidadBase?: number | null;
   piezasPorCaja: number | null | undefined;
   ficha: { unidad_base: string | null; factor: number | null } | null | undefined;
-  levantada?: UnidadLevantada | null;
-  fila?: FilaFichaKepler | null;
 }): RechazoKepler | null {
   const bf = Number(r.piezasPorCaja);
   if (!(bf > 0)) return 'sin_factor_suite';
-  if (r.levantada) {
-    const no = rechazoUnidadLevantada(r.levantada, { cajas: cajasDeBase(baseLevantada(r.levantada), bf), piezasPorCaja: bf });
-    if (no) return no === 'sin_unidad' || no === 'sin_factor' ? 'sin_unidad_en_ficha' : 'sin_piezas_enteras';
-    const p = presentacionEnFicha(r.fila, r.levantada, bf);
-    return p.ok ? null : p.motivo;
-  }
   if (r.cantidadBase != null) {
     const base = Number(r.cantidadBase);
     const pz = piezasEnteras({ sku: r.sku, final_qty: cajasDeBase(base, bf), piezas_por_caja: bf });
@@ -325,4 +276,26 @@ export function factorExactoDeFicha(
   const exacto = p === rotulo(f.u3) ? Number(f.f3) : p === rotulo(f.u2) ? Number(f.f2) : NaN;
   if (!Number.isFinite(exacto) || exacto <= 1 || exacto === vista) return vista;
   return Math.floor(exacto) === Math.floor(vista) ? exacto : vista;
+}
+
+/** Lo que la ficha de UNA sucursal dice de un producto. `factor: null` = la ficha no lo dice. */
+export type FichaDeSucursal = { factor: number | null; unidad_base: string | null };
+
+/**
+ * `[PQ.196.2]` Qué trae una caja de un producto que se pide para VARIAS sucursales a la vez (el consolidado
+ * del proveedor junta sus órdenes). El factor es por sucursal, así que puede no ser el mismo.
+ *
+ * ⛔ No se elige uno ni se promedia: si las sucursales no dicen lo mismo se devuelve `varia`, y el papel lo
+ * declara — igual que hace `costo_varia` con el precio. Un factor elegido a dedo manda a contar mal en las
+ * otras sucursales, y el promedio no es el factor de ninguna.
+ *
+ * ⛔ Y «no se sabe» nunca se convierte en 1: un «1 por caja» se lee como «la caja trae una pieza», cuando en
+ * Kepler significa que nadie capturó la caja (medido el 2026-12-17: 59,488 de 111,154 renglones de orden de
+ * compra traen factor 1). Por eso un factor de 1 también se descarta acá.
+ */
+export function uxcDeSucursales(fichas: Array<FichaDeSucursal | undefined>): { uxc: number | null; unidad: string | null; varia: boolean } {
+  const con = fichas.filter((f): f is FichaDeSucursal => !!f && f.factor !== null && f.factor > 1);
+  const distintos = [...new Set(con.map((f) => `${f.factor}|${f.unidad_base ?? ''}`))];
+  if (distintos.length === 1) return { uxc: con[0].factor, unidad: con[0].unidad_base, varia: false };
+  return { uxc: null, unidad: null, varia: distintos.length > 1 };
 }
