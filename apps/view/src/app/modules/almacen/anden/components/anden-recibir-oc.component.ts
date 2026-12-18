@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, input, output, signal } from '@angular/core';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { MessageService } from 'primeng/api';
@@ -29,6 +29,8 @@ import {
   sumarCaja, textoCaja, textoRecibido, vaPorKilo, type ProductoEnCurso,
 } from '../recibir-oc';
 import { imprimirEtiquetasRecepcion } from '../../etiquetas-caja-impresion';
+import { type RolloDeCaja, recordarRolloDeCaja, rolloDeCaja } from '../../shared/almacen-preferido';
+import { SegmentedComponent, type SegOption } from '../../../../shared/components/segmented/segmented.component';
 import { imprimeEnEsteEquipo, sucursalDeEntrada } from '../sucursal-para-recibir';
 import { cantidadConUnidad, nombreDelRenglon, planDelCierre, textoDelCierre, textoDelVale } from '../cierre-de-recepcion';
 
@@ -55,7 +57,7 @@ const REFRESCO_MS = 30_000;
 @Component({
   selector: 'app-anden-recibir-oc',
   standalone: true,
-  imports: [ButtonModule, DialogModule, ScanFieldComponent],
+  imports: [ButtonModule, DialogModule, ScanFieldComponent, SegmentedComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ro">
@@ -91,6 +93,12 @@ const REFRESCO_MS = 30_000;
           </div>
         </header>
         @if (avisoPc(); as a) { <p class="ro-pc" [class.ro-pc-no]="a.falta"><i class="pi pi-print" aria-hidden="true"></i> {{ a.texto }}</p> }
+        @if (imprimeAqui) {
+          <div class="ro-sec ro-rollo">
+            <span class="ro-pc">Rollo puesto en la TSC</span>
+            <app-segmented [options]="rollosDeCaja" [value]="rollo()" (valueChange)="elegirRollo($any($event))" ariaLabel="Rollo puesto en la TSC" />
+          </div>
+        }
         @if (ultimaTanda(); as t) {
           <div class="ro-sec ro-tanda">
             <span class="ro-falta"><i class="pi pi-print" aria-hidden="true"></i> {{ t.etiquetas.length }} {{ t.etiquetas.length === 1 ? 'etiqueta' : 'etiquetas' }} de {{ t.nombre }}</span>
@@ -174,7 +182,8 @@ const REFRESCO_MS = 30_000;
           </section>
         } @else {
           @if (avisoPc(); as a) { <p class="ro-pc" [class.ro-pc-no]="a.falta"><i class="pi pi-print" aria-hidden="true"></i> {{ a.texto }}</p> }
-          <app-scan-field
+          <!-- Sólo lector (como en la carga de traspaso): el campo se vacía al leer, y en el equipo de mano la siguiente caja no se pega a la anterior. -->
+          <app-scan-field [soloLector]="true"
             [valor]="escaneo()" (valorChange)="escaneo.set($event)" (enter)="leer()"
             [etiqueta]="enCurso() ? 'Escanea la siguiente caja' : 'Escanea la primera caja'"
             [placeholder]="enCurso() ? 'Escanea la siguiente caja' : 'Escanea la primera caja'"
@@ -284,12 +293,14 @@ const REFRESCO_MS = 30_000;
 
               <label class="ro-campo">
                 <span>Piezas sueltas (opcional)</span>
-                <input class="ro-in" type="text" inputmode="numeric" autocomplete="off"
+                <input class="ro-in" data-campo="sueltas" type="text" inputmode="numeric" autocomplete="off"
                   [value]="p.sueltas ?? ''" (input)="cambiarSueltas($any($event.target).value)" />
               </label>
 
               <div class="ro-sec">
-                @if (p.cajas.length) {
+                @if (p.cajas.length === 1 && p.totalTecleado == null) {
+                  <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="soloPiezas()">Llegaron sólo piezas</button>
+                } @else if (p.cajas.length) {
                   <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="quitarCaja()">Quitar última caja</button>
                 }
                 @if (p.totalTecleado == null) {
@@ -568,6 +579,7 @@ export class AndenRecibirOcComponent {
   private readonly api = inject(RecepcionOcService);
   private readonly toast = inject(MessageService, { optional: true });
   private readonly canal = inject(RecepcionEtiquetasSocketService);
+  private readonly raiz = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   /** La sucursal asignada a quien recibe; sin ella, se escoge aquí. */
   readonly sucursalInicial = input<string | null>(null);
@@ -585,7 +597,14 @@ export class AndenRecibirOcComponent {
   readonly sucursal = computed(() => sucursalDeEntrada(this.permitidas(), this.sucursalInicial(), this.elegida()));
   /** Las etiquetas del último producto guardado, para reimprimirlas (sólo en la PC, que tiene la TSC). */
   readonly ultimaTanda = signal<{ nombre: string; etiquetas: EtiquetaCajaRecepcion[] } | null>(null);
-  private readonly imprimeAqui = imprimeEnEsteEquipo();
+  readonly imprimeAqui = imprimeEnEsteEquipo();
+  /** `[PQ.199]` El rollo de la TSC de esta PC: la etiqueta de caja sale de su tamaño. Se recuerda en esta PC. */
+  readonly rollo = signal<RolloDeCaja>(rolloDeCaja());
+  readonly rollosDeCaja: SegOption[] = [
+    { label: '3 al paso', value: '3x' },
+    { label: 'Amarillo 6 × 2.9 cm', value: '60x29' },
+    { label: 'Amarillo 5.5 × 2.5 cm', value: '55x25' },
+  ];
   /** Envíos que salieron de esta PC (se imprimen con su respuesta) y envíos ya impresos: una vez por llave. */
   private readonly llavesDeAqui = new Set<string>();
   private readonly impresas = new Set<string>();
@@ -719,6 +738,11 @@ export class AndenRecibirOcComponent {
     } catch (e) {
       this.errorSucursales.set(motivoHttp(e as ErrorHttpLike, 'cargar tus sucursales'));
     }
+  }
+
+  elegirRollo(r: RolloDeCaja): void {
+    recordarRolloDeCaja(r);
+    this.rollo.set(rolloDeCaja());
   }
 
   reimprimir(): void {
@@ -1004,6 +1028,15 @@ export class AndenRecibirOcComponent {
 
   editarCaja(i: number): void {
     this.cajaEditada.set(this.cajaEditada() === i ? null : i);
+  }
+
+  /** Al escanear se cuenta la caja 1; si sólo llegaron piezas, se quita y se escriben las piezas (Padre Hidalgo, punto 9). */
+  soloPiezas(): void {
+    const p = this.enCurso();
+    if (!p) return;
+    this.enCurso.set(quitarUltimaCaja(p));
+    this.cajaEditada.set(null);
+    setTimeout(() => this.raiz.querySelector<HTMLInputElement>('input[data-campo="sueltas"]')?.focus(), 0);
   }
 
   quitarCaja(): void {

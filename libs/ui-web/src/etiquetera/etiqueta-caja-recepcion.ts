@@ -64,12 +64,11 @@ export function etiquetasCajaRecepcionHtml(etiquetas: readonly EtiquetaCajaRecep
  * Colores con palabra (black/white): es papel térmico y el color lo pone el rollo. Medidas en mm, las de la maqueta
  * aprobada (dibujada a escala ×6). La celda es la del rollo (32 × 47.6); `.ecr-in` es la etiqueta ya girada.
  */
-export const CSS_ETIQUETA_CAJA_RECEPCION = [
-  CSS_FILA_TSC_3X,
-  '.ecr{position:relative;box-sizing:border-box;width:32mm;height:100%;overflow:hidden;background:white}',
-  '.ecr-in{position:absolute;top:0;left:32mm;width:47.6mm;height:32mm;box-sizing:border-box;padding:1.5mm;',
-  'transform:rotate(90deg);transform-origin:top left;display:flex;flex-direction:column;',
-  'color:black;font-family:Arial,Helvetica,sans-serif;overflow:hidden}',
+/**
+ * `[PQ.199]` Lo de adentro de la etiqueta (renglones, letra, barra), igual en las dos formas: la girada de 3 al paso
+ * y la de una por hoja del rollo amarillo (`cssEtiquetaCajaRecepcionSuelta`).
+ */
+export const CSS_CONTENIDO_CAJA_RECEPCION = [
   '.ecr-top{display:flex;justify-content:space-between;align-items:center;gap:1mm;line-height:1}',
   '.ecr-clave{font-size:3.8mm;font-weight:700}',
   '.ecr-cad{display:flex;align-items:baseline;gap:0.6mm;background:black;color:white;padding:0.3mm 0.8mm;white-space:nowrap}',
@@ -90,3 +89,53 @@ export const CSS_ETIQUETA_CAJA_RECEPCION = [
   '.ecr-n-s{font-size:2mm;line-height:1.1}',
   '.ecr-n-xs{font-size:1.7mm;line-height:1.1}',
 ].join('');
+
+export const CSS_ETIQUETA_CAJA_RECEPCION = [
+  CSS_FILA_TSC_3X,
+  '.ecr{position:relative;box-sizing:border-box;width:32mm;height:100%;overflow:hidden;background:white}',
+  '.ecr-in{position:absolute;top:0;left:32mm;width:47.6mm;height:32mm;box-sizing:border-box;padding:1.5mm;',
+  'transform:rotate(90deg);transform-origin:top left;display:flex;flex-direction:column;',
+  'color:black;font-family:Arial,Helvetica,sans-serif;overflow:hidden}',
+  CSS_CONTENIDO_CAJA_RECEPCION,
+].join('');
+
+/** Las medidas de un rollo de UNA etiqueta a lo ancho, en mm (las da el catálogo de rollos de quien imprime). */
+export interface RolloSuelto {
+  anchoMm: number;
+  /** El alto de la etiqueta, 0.4 mm menos que el del rollo: exacto a la hoja, el navegador mete una hoja en blanco. */
+  etiquetaAltoMm: number;
+  margenMm: number;
+}
+
+/**
+ * `[PQ.199]` La misma etiqueta en un rollo de UNA a lo ancho (el amarillo de 60 × 29 o de 55 × 25): una por hoja y SIN
+ * girar, porque ese rollo ya es horizontal. Tiene unos 3 mm menos de alto que la celda girada: la barra baja y el
+ * nombre se reparte en dos renglones; en el de 55 × 25 todo baja un escalón.
+ * ⛔ NO MEDIDO en la impresora: que el lector lea la barra a ese alto y que 1.4–1.7 mm de letra se lean en térmico.
+ */
+export function cssEtiquetaCajaRecepcionSuelta(r: RolloSuelto): string {
+  const chico = r.anchoMm < 58;
+  return [
+    'body{margin:0}',
+    `.ecr{position:relative;box-sizing:border-box;width:${r.anchoMm}mm;height:${r.etiquetaAltoMm}mm;overflow:hidden;background:white;break-after:page;page-break-after:always}`,
+    '.ecr:last-child{break-after:auto;page-break-after:auto}',
+    `.ecr-in{width:100%;height:100%;box-sizing:border-box;padding:${r.margenMm}mm;display:flex;flex-direction:column;`,
+    'color:black;font-family:Arial,Helvetica,sans-serif;overflow:hidden}',
+    CSS_CONTENIDO_CAJA_RECEPCION,
+    chico
+      ? [
+          '.ecr-clave{font-size:3.4mm}', '.ecr-cad-v{font-size:3.6mm}', '.ecr-cons{font-size:4.6mm}', '.ecr-c-m{font-size:3.8mm}', '.ecr-c-s{font-size:2.8mm}',
+          '.ecr-bar{height:5.5mm;margin-top:0.6mm}', '.ecr-uxc{font-size:3mm;margin-top:0.4mm}', '.ecr-nombre{font-size:2.4mm;margin-top:0.3mm}',
+          '.ecr-n-m{font-size:2mm;line-height:1.1}', '.ecr-n-s{font-size:2mm;line-height:1.1}', '.ecr-n-xs{font-size:1.4mm;line-height:1.05}',
+        ].join('')
+      : [
+          '.ecr-bar{height:6.5mm}', '.ecr-nombre{font-size:2.8mm}',
+          '.ecr-n-m{font-size:2.4mm;line-height:1.1}', '.ecr-n-s{font-size:2.2mm;line-height:1.1}', '.ecr-n-xs{font-size:1.7mm;line-height:1.05}',
+        ].join(''),
+  ].join('');
+}
+
+/** Una etiqueta por hoja, como sale el rollo de una a lo ancho. */
+export function etiquetasCajaRecepcionSueltasHtml(etiquetas: readonly EtiquetaCajaRecepcion[]): string {
+  return etiquetas.map(etiquetaCajaRecepcionHtml).join('');
+}
