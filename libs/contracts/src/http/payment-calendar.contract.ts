@@ -161,21 +161,28 @@ export interface PaymentCalendarPrepararEnTransferencias {
 /** `[PGP.190]` Lo que regresa partir: el pago original (es la 1ª parte) y cada parte con su importe y su origen. */
 export interface PaymentCalendarPartido {
   original: string;
-  /** `[PGP.234]` `payment_method`: cómo sale cada parte (transferencia o cheque). Ausente en respuestas de antes. */
+  /**
+   * `[PGP.234]` `payment_method`: cómo sale cada parte (transferencia, cheque o `[PGP.263]` efectivo). Ausente en respuestas
+   * de antes. En efectivo `bank_account_id` es null: no sale de ninguna cuenta nuestra.
+   */
   partes: { id: string; parte: number; de: number; amount_assigned: number; bank_account_id: string | null; payment_method?: string }[];
 }
 
 /**
  * `[PGP.234]` `POST allocations/:id/preparar-en-partes`: el pago sale en varias partes, cada una con su método. La
- * cuenta destino (de las transferencias) es una; un cheque lleva su número y a nombre de quién va.
+ * cuenta destino (de las transferencias) es una; un cheque lleva su número y a nombre de quién va; `[PGP.263]` lo que sale
+ * en efectivo lleva su caja de salida en vez de una cuenta de origen, y no se busca en el banco.
  */
 export interface PrepararEnPartesBody {
   supplier_payment_account_id?: string | null;
   destination_account_text?: string | null;
   partes: {
-    payment_method: 'transferencia' | 'cheque';
+    payment_method: 'transferencia' | 'cheque' | 'efectivo';
     amount: number;
-    bank_account_id: string;
+    /** De qué cuenta nuestra sale (transferencia y cheque; en efectivo no va). */
+    bank_account_id?: string | null;
+    /** `[PGP.263]` De qué caja sale (sólo efectivo). */
+    cash_register_text?: string | null;
     /** El número del cheque (sólo cheque). */
     reference_text?: string | null;
     /** A nombre de quién va el cheque (sólo cheque; de 2 a 60 letras). */

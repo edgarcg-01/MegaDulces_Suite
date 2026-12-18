@@ -2299,7 +2299,7 @@ export class PaymentCalendarService {
         const d = decidirVencido({
           lotDate: p.lot_date, cierre: cierres.get(p.id) ?? null,
           salidaDeBanco: banco.has(p.id) ? banco.get(p.id) ?? null : null,
-          ligado: !!p.ligado, chequeEmitido: !!p.cheque_emitido,
+          ligado: !!p.ligado, chequeEmitido: !!p.cheque_emitido, enEfectivo: !!p.en_efectivo,
         }, hoy);
         if (d.accion === 'esperar') continue;
         out.revisados++;
@@ -2346,7 +2346,7 @@ export class PaymentCalendarService {
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(async (trx) => {
       const conservados: Record<MotivoConservar, number> = {
-        ligado: 0, cheque_emitido: 0, kepler_sin_medir: 0, kepler_pagado: 0, kepler_en_parte: 0, banco: 0, banco_sin_medir: 0,
+        ligado: 0, cheque_emitido: 0, kepler_sin_medir: 0, kepler_pagado: 0, kepler_en_parte: 0, efectivo: 0, banco: 0, banco_sin_medir: 0,
       };
       const out: ResultadoPagosVencidos = { hoy, revisados: 0, liberados: 0, monto_liberado: 0, ids_liberados: [], conservados };
       // `[PGP.149]` Primero se regresa lo que una pasada anterior soltó habiendo salido del banco.
@@ -2364,6 +2364,7 @@ export class PaymentCalendarService {
         const d = decidirVencido({
           lotDate: p.lot_date, cierre, salidaDeBanco: banco.has(p.id) ? banco.get(p.id) ?? null : null, ligado: !!p.ligado,
           chequeEmitido: !!p.cheque_emitido, // `[PGP.173]`
+          enEfectivo: !!p.en_efectivo, // `[PGP.263]`
         }, hoy);
         if (d.accion === 'esperar') continue;
         if (d.accion === 'conservar') { conservados[d.motivo]++; continue; }
@@ -2566,8 +2567,10 @@ export class PaymentCalendarService {
     // ⛔ Lo que ya salió del banco por su importe no se ajusta: la salida se quedaría sin pago que la reclame. `[PGP.184]`
     // Al reprogramar se mira desde el día ORIGINAL: con el día nuevo (más adelante) la ventana quedaba vacía.
     const desde = opciones.diaBancoDesde && opciones.diaBancoDesde < dia ? opciones.diaBancoDesde : dia;
-    const [{ salio }] = (await trx.raw(SQL_YA_SALIO_DEL_BANCO, [tenantId, antes, desde, hoy, tenantId, antes, desde, hoy])).rows as { salio: boolean }[];
-    if (salio) {
+    // `[PGP.263]` El efectivo no sale del banco: ahí una salida del mismo importe es de otro pago.
+    const enElBanco = a.payment_method === 'efectivo' ? null
+      : ((await trx.raw(SQL_YA_SALIO_DEL_BANCO, [tenantId, antes, desde, hoy, tenantId, antes, desde, hoy])).rows as { salio: boolean }[])[0];
+    if (enElBanco?.salio) {
       throw new BadRequestException('Este pago ya salió del banco por su importe: no se ajusta (lo pagado de más se recupera con el proveedor o se aplica a su siguiente factura en Kepler).');
     }
     const abonos = await this.abonosDeLasFacturas(trx, malas);
@@ -3602,28 +3605,40 @@ export class PaymentCalendarService {
    * vía transferencia y cheques»; DVT2 «un cheque, una parte», DVT4 «para cualquier pago»). Lo mismo que
    * `prepararEnTransferencias` —partir en pagos del mismo día, cada uno preparado, todo o nada—, pero cada parte dice si
    * sale en transferencia (a la cuenta destino del pago, que es una) o en cheque (con su número y a nombre de quién).
+   *
+   * `[PGP.263]` R2 (D5, firmada por Francisco y Edgar el 2026-12-16): **una parte también puede salir en efectivo**, con su caja
+   * de salida en vez de cuenta de origen. Sin eso, el aguinaldo que se entregó de Caja General quedó partido como
+   * «transferencia» y sus partes esperaban una salida del banco que nunca iba a llegar. La parte en efectivo no se busca en
+   * el banco: se marca pagada a mano al entregarla, y su `X-D-26` sigue apagado hasta el visto de Contabilidad (DEF5).
    */
   async prepararEnPartes(allocationId: string, dto: PrepararEnPartesDto, username: string): Promise<PaymentCalendarPartido> {
     const lista = Array.isArray(dto?.partes) ? (dto.partes as Record<string, unknown>[]) : [];
     return this.partirYPreparar(allocationId, lista.map((p) => ({
       metodo: p?.payment_method, amount: p?.amount, bank_account_id: p?.bank_account_id, numero: p?.reference_text, a_nombre_de: p?.payee_name_text,
+      caja: p?.cash_register_text,
     })), dto, username, true);
   }
 
   /** `[PGP.190]`/`[PGP.234]` El cuerpo común: partir el pago en partes del mismo día y preparar cada una con su método. */
   private async partirYPreparar(
     allocationId: string,
-    crudas: { metodo: unknown; amount: unknown; bank_account_id: unknown; numero?: unknown; a_nombre_de?: unknown }[],
+    crudas: { metodo: unknown; amount: unknown; bank_account_id: unknown; numero?: unknown; a_nombre_de?: unknown; caja?: unknown }[],
     dto: { supplier_payment_account_id?: unknown; destination_account_text?: unknown },
     username: string,
     enPartes = false,
   ): Promise<PaymentCalendarPartido> {
     const tenantId = this.tenantCtx.requireTenantId();
     const importes = crudas.map((t) => (typeof t?.amount === 'number' ? t.amount : typeof t?.amount === 'string' && t.amount.trim() ? Number(t.amount) : NaN));
-    const origenes = crudas.map((t) => (typeof t?.bank_account_id === 'string' ? t.bank_account_id.trim() : ''));
-    const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
     const metodos = crudas.map((t) => t?.metodo);
-    if (metodos.some((m) => m !== 'transferencia' && m !== 'cheque')) throw new BadRequestException('Cada parte sale en transferencia o en cheque.');
+    // `[PGP.263]` Lo que sale en efectivo no sale de ninguna cuenta nuestra: si la pantalla mandara una, no se guarda.
+    const origenes = crudas.map((t, k) => (metodos[k] !== 'efectivo' && typeof t?.bank_account_id === 'string' ? t.bank_account_id.trim() : ''));
+    const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+    if (metodos.some((m) => m !== 'transferencia' && m !== 'cheque' && m !== 'efectivo')) {
+      throw new BadRequestException('Cada parte sale en transferencia, en cheque o en efectivo.');
+    }
+    const cajas = crudas.map((t, k) => (metodos[k] === 'efectivo' ? texto(t?.caja) : null));
+    const sinCaja = metodos.findIndex((m, k) => m === 'efectivo' && !cajas[k]);
+    if (sinCaja >= 0) throw new BadRequestException(`La parte ${sinCaja + 1} sale en efectivo: escribe de qué caja sale.`);
     const numeros = crudas.map((t) => texto(t?.numero));
     const nombres = crudas.map((t) => texto(t?.a_nombre_de));
     // `[PGP.234]` Un cheque lleva su número, y dos partes no llevan el mismo cheque de la misma cuenta.
@@ -3661,7 +3676,7 @@ export class PaymentCalendarService {
           WHERE i.allocation_id = ? AND i.obligation_source = 'supplier_payable' AND to_jsonb(o) ->> 'nature' = 'anticipo' LIMIT 1`,
         [tenantId, allocationId]);
       if (anticipos.length) throw new BadRequestException('Un anticipo no se parte en transferencias: sale en una sola, a la cuenta aprobada de su cotización.');
-      if (origenes.length !== importes.length || origenes.some((o) => !o)) throw new BadRequestException(`Elige la cuenta de origen de cada ${palabra.una}.`);
+      if (origenes.length !== importes.length || origenes.some((o, k) => !o && metodos[k] !== 'efectivo')) throw new BadRequestException(`Elige la cuenta de origen de cada ${palabra.una}.`);
 
       // El reparto, con el nombre de cada factura para los avisos (las de Kepler por su folio).
       const keplerIds = items.filter((i) => i.obligation_source === 'kepler_payable').map((i) => String(i.obligation_id));
@@ -3686,7 +3701,7 @@ export class PaymentCalendarService {
         ? ((await trx('finance.bank_accounts').whereIn('id', uuids).select('id', 'bank')) as { id: string; bank: string | null }[]).map((r) => [String(r.id), r.bank])
         : []);
       for (let k = 0; k < partes.length; k++) {
-        // `[PGP.234]` El tope es por TRANSFERENCIA: un cheque no pasa por el SPEI del banco.
+        // `[PGP.234]` El tope es por TRANSFERENCIA: un cheque o el efectivo no pasan por el SPEI del banco.
         if (metodos[k] !== 'transferencia') continue;
         const tope = avisoDeTope({ importe: partes[k].importe, banco: bancoDe.get(origenes[k]) ?? null, parte: k + 1 });
         if (tope) throw new BadRequestException(tope);
@@ -3730,18 +3745,20 @@ export class PaymentCalendarService {
 
       // Cada parte, preparada con las mismas reglas que «Preparar pago»: una transferencia con su destino, CLABE y mismo banco
       // (el alta de una CLABE a mano se pide una vez, con la primera transferencia); `[PGP.234]` un cheque con su número (que
-      // no use otro pago vivo de la misma cuenta) y a nombre de quién.
+      // no use otro pago vivo de la misma cuenta) y a nombre de quién; `[PGP.263]` el efectivo, con su caja de salida.
       const primeraTransferencia = metodos.indexOf('transferencia');
       for (let k = 0; k < ids.length; k++) {
         const prep: PrepareAllocationDto = metodos[k] === 'cheque'
           ? { payment_method: 'cheque', bank_account_id: origenes[k], reference_text: numeros[k], payee_name_text: nombres[k] }
+          : metodos[k] === 'efectivo' ? { payment_method: 'efectivo', cash_register_text: cajas[k] }
           : { payment_method: 'transferencia', bank_account_id: origenes[k], ...destino };
         await this.prepareEn(trx, tenantId, ids[k], prep, username, { pedirAltaDeCuenta: k === primeraTransferencia });
       }
 
       const resumen = ids.map((id, k) => ({
-        id, importe: partes[k].importe, origen: origenes[k],
-        ...(enPartes ? { metodo: metodos[k], ...(metodos[k] === 'cheque' ? { cheque: folioDelCheque(numeros[k]), a_nombre_de: nombres[k] } : {}) } : {}),
+        id, importe: partes[k].importe, origen: origenes[k] || null,
+        ...(enPartes ? { metodo: metodos[k], ...(metodos[k] === 'cheque' ? { cheque: folioDelCheque(numeros[k]), a_nombre_de: nombres[k] } : {}),
+          ...(metodos[k] === 'efectivo' ? { caja: cajas[k] } : {}) } : {}),
       }));
       for (const id of ids) {
         await trx('finance.payment_allocation_history').insert({
@@ -3755,7 +3772,7 @@ export class PaymentCalendarService {
         original: String(a.id),
         partes: ids.map((id, k) => ({
           id, parte: k + 1, de: ids.length, amount_assigned: Number(porPago.get(id)?.amount_assigned ?? partes[k].importe),
-          bank_account_id: porPago.get(id)?.bank_account_id ?? origenes[k], payment_method: (porPago.get(id)?.payment_method ?? metodos[k]) as string,
+          bank_account_id: porPago.get(id)?.bank_account_id ?? (origenes[k] || null), payment_method: (porPago.get(id)?.payment_method ?? metodos[k]) as string,
         })),
       };
     });
@@ -4146,14 +4163,15 @@ export class PaymentCalendarService {
    */
   private async assertNoSalio(
     trx: Knex.Transaction, tenantId: string,
-    allocation: { id: string; lot_id: string; amount_assigned: string | number; created_at: Date | string; destination_account_text?: string | null },
+    allocation: { id: string; lot_id: string; amount_assigned: string | number; created_at: Date | string; destination_account_text?: string | null; payment_method?: string | null },
     accion: AccionSobreElPago, username: string, aunqueSalio?: string, hoy: string = todayMx(),
   ): Promise<string | null> {
     const lot = await trx('finance.payment_calendar_lots').where({ id: allocation.lot_id })
       .first(trx.raw("to_char(lot_date, 'YYYY-MM-DD') AS dia")) as { dia: string } | undefined;
     if (!lot) return null;
     const desde = new Date(Date.parse(`${lot.dia}T12:00:00Z`) - DIAS_ANTES * 86_400_000).toISOString().slice(0, 10);
-    const salida = desde <= hoy
+    // `[PGP.263]` Un pago en efectivo no sale del banco: una salida del mismo importe es de otro. Kepler sí se mira.
+    const salida = desde <= hoy && allocation.payment_method !== 'efectivo'
       // `[PGP.256]` Con el destino del pago: la salida que el banco mandó a otra cuenta no lo prueba.
       ? ((await trx.raw(SQL_SALIDA_QUE_LO_PAGO, [tenantId, Number(allocation.amount_assigned), lot.dia, hoy, allocation.id, allocation.destination_account_text ?? null])).rows as SalidaQueLoPago[])[0] ?? null
       : null;

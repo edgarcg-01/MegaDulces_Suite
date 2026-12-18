@@ -174,10 +174,11 @@ async function rebota(trx, fn) {
       const m2a = await rechazo(() => s.prepararEnPartes(c2.a.id, cuerpo([transf(600, BTE), cheque(400, STDR, '', 'Alguien Pérez')]), 'tesoreria_prueba'));
       const m2b = await rechazo(() => s.prepararEnPartes(c2.a.id, cuerpo([cheque(500, STDR, '17300', 'Uno Pérez'), cheque(500, STDR, '017300', 'Dos Pérez')]), 'tesoreria_prueba'));
       const m2c = await rechazo(() => s.prepararEnPartes(c2.a.id, cuerpo([transf(600, BTE), cheque(400, STDR, '17301', 'N'.repeat(61))]), 'tesoreria_prueba'));
-      const m2d = await rechazo(() => s.prepararEnPartes(c2.a.id, cuerpo([transf(600, BTE), { payment_method: 'efectivo', amount: 400, bank_account_id: STDR }]), 'tesoreria_prueba'));
+      // `[PGP.263]` D5 (firmada por Edgar): el efectivo ya es un método válido de una parte; el inválido es otro.
+      const m2d = await rechazo(() => s.prepararEnPartes(c2.a.id, cuerpo([transf(600, BTE), { payment_method: 'cargo_automatico', amount: 400, bank_account_id: STDR }]), 'tesoreria_prueba'));
       const m2e = await rechazo(() => s.prepararEnPartes(c2.a.id, cuerpo([transf(600, BTE), cheque(300, STDR, '17302', 'Tres Pérez')]), 'tesoreria_prueba'));
       ok(/parte 2 es un cheque: escribe su número/.test(m2a ?? '') && /cheque 17300 está dos veces/.test(m2b ?? '') && /de 2 a 60 letras/.test(m2c ?? '')
-        && /transferencia o en cheque/.test(m2d ?? '') && /Las partes suman \$900\.00/.test(m2e ?? '') && await sinCambio(c2, 1000),
+        && /en transferencia, en cheque o en efectivo/.test(m2d ?? '') && /Las partes suman \$900\.00/.test(m2e ?? '') && await sinCambio(c2, 1000),
         `2. ⛔ sin número, cheque repetido, nombre de 61, método inválido y partes que no suman: 400 y nada cambia («${m2a}» · «${m2b}» · «${m2e}»)`);
 
       // 3. Un cheque que ya usa otro pago vivo de la misma cuenta: el reparto entero se deshace.
