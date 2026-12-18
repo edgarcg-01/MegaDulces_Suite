@@ -28,9 +28,9 @@ export async function mensajeDeErrorBlob(e: unknown, fallback = 'Intenta de nuev
 /**
  * `Blob.text()` donde exista; si no, `FileReader`. jsdom (el entorno de las pruebas) no trae
  * `text()`, y sin este respaldo el lector caía siempre al `fallback` en las pruebas: una
- * prueba verde que no probaba nada.
+ * prueba verde que no probaba nada. `[CSU.GL.5]` La factura global lo usa también para leer el XML que llega como archivo.
  */
-function textoDe(b: Blob): Promise<string> {
+export function textoDe(b: Blob): Promise<string> {
   if (typeof (b as { text?: unknown }).text === 'function') return b.text();
   return new Promise((ok, mal) => {
     const r = new FileReader();

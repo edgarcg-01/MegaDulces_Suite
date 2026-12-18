@@ -41,6 +41,11 @@ export interface GlobalKeplerDto {
   usuario: string | null;
   uuid: string | null;
   total_cfdi: number | null;
+  /**
+   * `[CSU.GL.5]` `true` = su XML ya está en la Suite: se puede ver, imprimir y bajar (`GET …/factura-global/:uuid/xml`). Sale
+   * de la misma fila que `uuid`. Falta o `false` = no se ofrece: con `uuid`, la cabecera llegó y el XML no.
+   */
+  con_xml?: boolean;
 }
 
 export interface DiaFacturaGlobalDto {

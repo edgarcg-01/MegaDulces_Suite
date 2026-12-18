@@ -61,7 +61,7 @@ describe('[CSU.GL.1] el día (D3)', () => {
       tomados: { tickets: 4, importe: 400 }, de_mas: { tickets: 0, importe: 0 }, de_menos: { tickets: 0, importe: 0 }, cortes: { cerrados: 1, total: 1 },
       esperan: { tickets: 0, importe: 0 }, difiere: 0,
     });
-    expect(d.globales).toEqual([{ folio: '0000311', fecha: DIA, total: 400, capturada: '2026-12-11', hora: '16:40', usuario: '07', uuid: 'U-1', total_cfdi: 400.03 }]);
+    expect(d.globales).toEqual([{ folio: '0000311', fecha: DIA, total: 400, capturada: '2026-12-11', hora: '16:40', usuario: '07', uuid: 'U-1', total_cfdi: 400.03, con_xml: false }]);
   });
   it('⛔ de más: la global tomó un ticket devuelto, que ya lo cubría su factura', () => {
     const d = uno([tomado(), tomado({ facturado: true, devuelto: true, cubierto: '100.00', exceso: '100.00' })]);
@@ -155,11 +155,11 @@ describe('[CSU.GL.1] la API: sólo lee, acotada al alcance', () => {
   const TODAS = { todas: true, sucursales: [] };
   const SOLO_04 = { todas: false, sucursales: [{ codigo: '04', nombre: 'Yurécuaro' }, { codigo: '00', nombre: 'CEDIS' }] };
 
-  it('dos rutas GET con la llave de Cortes, y el módulo las declara', () => {
+  it('tres rutas GET con la llave de Cortes (la del XML, CSU.GL.5), y el módulo las declara', () => {
     const proto = FacturaGlobalController.prototype as unknown as Record<string, object>;
     const metodos = Object.getOwnPropertyNames(FacturaGlobalController.prototype).filter((m) => m !== 'constructor');
     expect(Reflect.getMetadata(PATH_METADATA, FacturaGlobalController)).toBe('finance/cortes-sucursales/factura-global');
-    expect(metodos.sort()).toEqual(['dia', 'lista']);
+    expect(metodos.sort()).toEqual(['dia', 'lista', 'xml']);
     for (const m of metodos) {
       expect(Reflect.getMetadata(METHOD_METADATA, proto[m])).toBe(RequestMethod.GET);
       expect(Reflect.getMetadata(PERMISSIONS_KEY, proto[m])).toEqual([Permission.FINANCE_CORTES_VER]);

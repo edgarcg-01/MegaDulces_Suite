@@ -41,6 +41,8 @@ export interface GlobalCruda {
   usuario: string | null; uuid: string | null; total_cfdi: string | number | null;
   /** `false` = ninguno de sus renglones ha llegado: no se sabe qué tickets lleva. */
   con_tickets?: boolean;
+  /** `[CSU.GL.5]` Su XML ya está en la Suite. Sale de la misma fila que `uuid` (`SQL_GLOBALES`). */
+  con_xml?: boolean;
 }
 
 export interface Decision {
@@ -78,6 +80,7 @@ export function globalKepler(g: GlobalCruda): GlobalKeplerDto {
   return {
     folio: g.folio, fecha: g.fecha, total: centavos(g.total) / 100, capturada: g.capturada, hora: g.hora, usuario: g.usuario,
     uuid: g.uuid, total_cfdi: g.total_cfdi === null || g.total_cfdi === undefined ? null : centavos(g.total_cfdi) / 100,
+    con_xml: !!g.uuid && g.con_xml === true,
   };
 }
 
@@ -145,7 +148,7 @@ export function armarDias(grupos: readonly HechosFacturaGlobal[], globales: read
     const r = {
       ...d, cortes: { cerrados: [...turnos.values()].filter(Boolean).length, total: turnos.size },
       globales: [...folios].sort().map((folio) => porFolio.get(`${d.sucursal}|${folio}`)
-        ?? { folio, fecha: d.fecha, total: null, capturada: null, hora: null, usuario: null, uuid: null, total_cfdi: null }),
+        ?? { folio, fecha: d.fecha, total: null, capturada: null, hora: null, usuario: null, uuid: null, total_cfdi: null, con_xml: false }),
       // Sin los tickets de una global no hay nada de menos: lo que debe entrar está por timbrar (o su global sigue llegando).
       de_menos: d.tomados.tickets === 0 ? cero() : d.de_menos,
     };

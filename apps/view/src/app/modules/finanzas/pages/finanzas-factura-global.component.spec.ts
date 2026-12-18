@@ -141,15 +141,16 @@ describe('[CSU.GL.1] la pestaña Factura global', () => {
     expect(texto()).toMatch(/14\/12\/26 09:12, usuario 04 de Kepler/);
   });
 
-  it('«Ver factura» pide el permiso de los CFDI', () => {
-    const sin = montar();
+  it('«Ver factura» va con la llave de la pestaña y sólo cuando su XML ya llegó (D8, Edgar, 2026-12-17)', () => {
+    const sin = montar({ permisos: { FINANCE_CORTES_VER: true, FISCAL_CFDI_VER: true } });
     sin.c.ponerVista('hist'); sin.fixture.detectChanges();
     sin.abrir('04', '2026-12-13', TIMBRADO);
     expect(sin.texto()).not.toMatch(/Ver factura/);
+    expect(sin.texto()).toMatch(/Su XML no ha llegado/);
     TestBed.resetTestingModule();
-    const con = montar({ permisos: { FINANCE_CORTES_VER: true, FISCAL_CFDI_VER: true } });
+    const con = montar();
     con.c.ponerVista('hist'); con.fixture.detectChanges();
-    con.abrir('04', '2026-12-13', TIMBRADO);
+    con.abrir('04', '2026-12-13', { ...TIMBRADO, dia: { ...TIMBRADO.dia, globales: TIMBRADO.dia.globales.map((g) => ({ ...g, con_xml: true })) } });
     expect(con.texto()).toMatch(/Ver factura/);
   });
 

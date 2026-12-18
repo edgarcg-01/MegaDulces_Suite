@@ -1297,6 +1297,65 @@ control por familia de fallas.
 
 **No medido.** El tiempo del alta con miles de renglones (la prueba de R0 lleva 2 tickets: lo mide R3 contra una copia; armarla tarda menos de un segundo); si el servidor revisa el pendiente; qué
 documentos ofrece `k_doctosPrv` en el servidor (la ventana ya se leyó: ver arriba).
+**El piloto, timbrado (CSU.GL.4.2, 2026-12-17, 01:06).** La venta del 16-dic de la 04, pedida por Francisco desde la pestaña con
+`superoot`: Kepler la timbró en 77 s (folio `0000314`), con los mismos tickets que enseñaba la pantalla, y el control de ese día
+quedó en **cuadra**. ⚠️ Se hizo sin el ensayo en la copia (CSU.GL.3.4) y con un usuario de Kepler que no es propio de la Suite (D6);
+el visto de Edgar para ese timbre no consta por escrito. Falta que Contabilidad mire la póliza y el CFDI.
+
+### R5. La factura impresa y su XML (CSU.GL.5) — ficha, mediano · propuesta de Francisco, 2026-12-17; ✍️ firmada por Edgar el 2026-12-17
+
+**Firma (2026-12-17, en persona).** Edgar contestó **D8 a** y **D9 a**. Confirmó además D4 (timbran Contabilidad, una persona de
+Finanzas operativo y los dos usuarios de acceso total) y D7 (la 05 sigue cuando Contabilidad revise la póliza y el CFDI del piloto).
+
+**Acto.** Imprimir la factura global o guardarla en PDF, y descargar su XML, desde el panel del día. Hoy se entra a Kepler por las dos
+cosas. **Quién.** Contabilidad y Finanzas operativo, al terminar de timbrar y cuando el contador la pide. **Tamaño.** Mediano: dos
+papeles, y R5b guarda un dato nuevo. No escribe en Kepler ni timbra nada. **Crítica del plan con Codex** (sólo lectura, 2026-12-17):
+cambió D9 y agregó las comprobaciones de R5b; lo que encontró está incorporado abajo.
+
+**Medido (2026-12-17, sólo lectura).**
+- **El XML de una global tarda, y a veces no llega.** De las 758 de los últimos 90 días, 23 (3 %) no lo tienen, la más vieja desde el
+  1-nov: el carril de emitidas de ContPAQi trae la cabecera y no pide el XML (`--xml` está apagado). De las otras 735, 249 llegaron por la
+  descarga del SAT y de 486 no se identificó la vía. La del piloto no había llegado 14 h después de timbrada.
+- **La respuesta de Kepler al timbrar ya trae el CFDI completo** y hoy la Suite lo tira. Con la de R0: el sello valida contra el
+  certificado, con un centavo cambiado deja de validar (control), y todos los datos son los del XML que mandó ContPAQi.
+- **La cadena original se arma desde el propio comprobante**, no se toma la que manda Kepler (ésa no probaría que lo guardado es lo
+  sellado). Con 46 globales reales de las 8 sucursales: las 46 validan; con un centavo o un ticket cambiado, se rechazan las 46.
+- «Ver factura» ya descarga el XML, pero pide `FISCAL_CFDI_VER`, que abre **todo** el almacén de CFDI, no sólo las globales.
+- El PDF de Kepler pesa decenas de MB y corta en el borde los sellos y la cadena original.
+- **La muestra** (hecha con una global real, fuera del repo): 5 hojas y 95 KB con un día normal de la 04; 22 hojas y 248 KB con el día
+  más grande de la red. Cuadra contra su XML, y el QR se lee y lleva al folio, al total y al sello de esa factura. Si algún ticket trae
+  descuento sale una columna más (sin ella ese renglón no cuadraba a la vista); si no, la hoja es la misma.
+  **Diseño de la hoja: aprobado por Francisco el 2026-12-17.**
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| D8 | ¿Quién la imprime y baja su XML? | a) quien ya ve la pestaña, y sólo de facturas globales · b) darle `FISCAL_CFDI_VER` a cada persona | **a**: b abre documentos que no tienen que ver con esto. Es lo mismo que ya hacen la bandeja de gastos (PGP.122 S.13) y los avisos de entrega (PQ.151) |
+| D9 | ¿De dónde sale el XML recién timbrada? | a) de la respuesta de Kepler, guardado en el pedido de la global · b) de la respuesta de Kepler, guardado en `fiscal.cfdis` · c) se espera a que llegue | **a**: queda en el mismo paso que marca la global como hecha, y no lo lee nadie más. Con b la fila se adelanta horas al cierre mensual, al cruce de ingresos y a las cancelaciones; c deja 3 de cada 100 sin XML |
+
+**Rebanadas.**
+- **R5a — imprimir, PDF y XML** de cualquier global cuyo XML ya llegó. Sin migración. La ruta `:uuid/xml` sólo entrega una emitida, de
+  ingreso, con la serie de una global y de una sucursal en el alcance de quien pregunta. El visor de «Ver factura» es el que ya existe y
+  aprende a leer de esa ruta, así que deja de pedir `FISCAL_CFDI_VER` en esta pestaña. `con_xml` sale de la misma fila que el UUID.
+  Archivos: `factura-global.{sql,ts,service,controller}`, `factura-global.contract.ts`, `cfdi-visor.component.ts`,
+  `finanzas-factura-global.component.ts` y uno nuevo para el documento.
+- **R5b — disponibles al momento de timbrar:** de la respuesta de Kepler se toma **sólo** el nodo del comprobante y se guarda en
+  `finance.global_invoice_kepler_writes` (una columna nueva, que puede ir vacía), en la misma transacción que lo pasa a `escrito`. Antes se
+  comprueba: el sello contra el comprobante, que el timbre sea de ese sello, y que UUID, serie, folio y total sean los de la global que
+  Kepler confirmó. Si algo no coincide no se guarda, se registra cuál comprobación falló y la global queda timbrada igual. Cuando el XML
+  está en `fiscal.cfdis`, se usa ése. Lo demás de la respuesta no se guarda ni se registra. Archivos: `factura-global.{escritor,kepler,pedido,
+  bitacora}`, `factura-global.pedidos.service.ts`, uno nuevo para el comprobante y una migración.
+- **Lo que R5b no cubre:** si la respuesta de Kepler se pierde y la global se confirma después, su XML llega como hoy. Tampoco se verifica
+  el sello del SAT (hace falta su certificado): el QR la abre en su verificador.
+
+**Pruebas (A.3b).** XML que no ha llegado → lo dice y no ofrece un PDF vacío · UUID que no es de una global → 404 · sello que no valida →
+no se guarda y la global queda timbrada igual · comprobante de otro folio, total o UUID → no se guarda · dos procesos con el mismo pedido →
+guarda el que ganó la transición · sucursal fuera del alcance → 403 · el XML llega después a `fiscal.cfdis` → se usa ése · un día con
+descuento · el día más grande · la hoja impresa contra su XML: tickets, impuestos y total · el QR leído con un lector.
+
+**Lo que no entra.** Mandarla por correo, cancelarla, y el PDF de otras facturas (las de proveedor traen otros complementos). Tampoco
+completar las que ya están sin XML: se arregla con `--xml` en el carril de emitidas, pero ése lo pediría para todo el histórico y su costo
+está **sin medir**.
+
 ## 8j. La baja en Kepler se ve en la Suite (CSU.50) — ficha, mediano; D1 decidida por Edgar el 2026-12-13
 
 *Nació como CSU.47, código repetido con el §8g; el PR #769 y los comentarios del código lo citan así. En prod desde el 2026-12-15.*
@@ -1552,3 +1611,5 @@ El tipo: los días son una bandeja y las pólizas, una lista. La pestaña no est
 - **2026-12-15** — CSU.GL.1 (R1) 🧪: regla, API, pantalla y guion de control. Dos revisiones independientes encontraron lo que
   las pruebas no veían: una global tardía seguía «por timbrar», una factura anterior a su ticket no se veía, lo de una caja
   abierta se confundía con lo ya facturado, y la paginación y el foco de la pantalla. Corregido, cada caso con su prueba.
+- **2026-12-17, 01:06** — **Primera global timbrada desde la Suite** (`CSU.GL.4.2`): la 04, venta del 16-dic, por Francisco; 77 s, cuadra.
+  Pide imprimirla y bajar su XML desde la Suite: ficha R5 en §8i, con una muestra del PDF. La respuesta de Kepler ya traía el CFDI completo.

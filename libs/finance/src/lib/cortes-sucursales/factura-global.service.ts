@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { TenantContextService, TenantKnexService, branchName, diasEntreFechas, todayMx } from '@megadulces/platform-core';
 import { WAREHOUSE_DISPLAY_ORDER } from '@megadulces/contracts';
 import type { CortesAlcance, DiaFacturaGlobalDetalleDto, FacturaGlobalDto } from '@megadulces/contracts';
@@ -8,9 +8,11 @@ import {
   armarCajas, armarDias, parametrosFacturaGlobal, parametrosGlobales, ticketFacturaGlobal, type GlobalCruda, type HechosFacturaGlobal,
   type HechosTicketFacturaGlobal,
 } from './factura-global';
-import { SQL_GLOBALES, SQL_GRUPOS_FACTURA_GLOBAL, SQL_TICKETS_FACTURA_GLOBAL } from './factura-global.sql';
+import { SQL_GLOBALES, SQL_GRUPOS_FACTURA_GLOBAL, SQL_TICKETS_FACTURA_GLOBAL, SQL_XML_GLOBAL } from './factura-global.sql';
 
 const SUCURSAL = /^0[1-9]$/;
+/** El folio fiscal, como lo guarda `fiscal.cfdis`: en mayúsculas. */
+const FOLIO_FISCAL = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const fechaReal = (f: string): boolean => FECHA.test(f) && !Number.isNaN(Date.parse(`${f}T12:00:00Z`))
   && new Date(`${f}T12:00:00Z`).toISOString().slice(0, 10) === f;
@@ -94,5 +96,22 @@ export class FacturaGlobalService {
       const hayGlobal = !!dia && dia.tomados.tickets > 0;
       return { nombre: branchName(s), dia, cajas: armarCajas(tickets), tickets: tickets.map((t) => ticketFacturaGlobal(t, hayGlobal)) };
     });
+  }
+
+  /**
+   * `[CSU.GL.5]` R5a — El XML de una factura global, para verla, imprimirla y bajarla con el permiso de la pestaña (D8, Edgar,
+   * 2026-12-17). Sólo de una global (`SQL_XML_GLOBAL`) y de una sucursal en el alcance de quien pregunta. 404 si no es una
+   * global o si su XML todavía no llega; 403 si la sucursal no está en su alcance.
+   */
+  async xml(uuid: string | undefined): Promise<{ nombre: string; xml: string }> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    const id = String(uuid ?? '').trim().toUpperCase();
+    if (!FOLIO_FISCAL.test(id)) throw new BadRequestException('El folio fiscal no es válido.');
+    const fila = await this.tk.run(tenantId, async (trx) =>
+      ((await trx.raw(SQL_XML_GLOBAL, [id] as never)).rows as { sucursal: string; serie: string; folio: string; xml: string | null }[])[0]);
+    if (!fila) throw new NotFoundException('Esa factura no es una global de contado.');
+    if (!(await this.sucursalesVisibles()).includes(fila.sucursal)) throw new ForbiddenException('Esa sucursal no está en tu alcance.');
+    if (!fila.xml) throw new NotFoundException('El XML de esta factura todavía no llega a la Suite.');
+    return { nombre: `${fila.serie}-${fila.folio}.xml`, xml: fila.xml };
   }
 }
