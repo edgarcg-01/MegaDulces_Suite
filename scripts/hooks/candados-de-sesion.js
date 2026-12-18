@@ -39,6 +39,49 @@ function tokens(s) {
   return trozos.filter((x) => !/^["']/.test(x));
 }
 
+/**
+ * ⛔ Un intérprete que recibe el código en una CADENA: `node -e`, `python -c`, `sh -c`, `powershell -Command`.
+ *
+ * Ahí el `.env` no es un token del comando, va dentro del texto, y `tokens()` descarta lo entrecomillado
+ * **a propósito** (para que `echo "git push"` no cuente). Esas dos cosas juntas dejaban pasar
+ * `node -e "...readFileSync('.env')..."`, que es justo lo que la regla 7 prohíbe, y la allow rule
+ * `Bash(node -e ' *)` lo libra además del clasificador. Medido el 2026-12-18: de los 8 casos que esta
+ * prueba se hacía a sí misma (`cat`, `grep`, `Get-Content`, `Write`, `Edit`, `Read`), ninguno usaba un
+ * intérprete.
+ */
+const INTERPRETE = '(node|nodejs|deno|bun|python3?|py|perl|ruby|sh|bash|zsh|dash|powershell|pwsh)';
+const INTERPRETE_INLINE = new RegExp(`\\b${INTERPRETE}\\b[^\\n]{0,80}?\\s-{1,2}(e|c|p|eval|command|print|encodedcommand)\\b`, 'i');
+/** El mismo caso sin flag: el código le llega por un heredoc o por la entrada (`node <<'EOF'`). */
+const INTERPRETE_STDIN = new RegExp(`(^|[\\n;&|])\\s*${INTERPRETE}\\s+<<`, 'i');
+/** ¿Este comando ejecuta código que viene en texto, de cualquiera de las dos formas? */
+const ejecutaTexto = (s) => INTERPRETE_INLINE.test(s) || INTERPRETE_STDIN.test(s);
+
+/**
+ * Lo que hay DENTRO de los literales de cadena, troceado como rutas. Se mira con el mismo `ENV_REAL` que
+ * el resto: así `process.env.DATABASE_URL` y `require('dotenv')` siguen pasando —no son un `.env`— y el
+ * comando que este mismo archivo recomienda para ver el host no se frena a sí mismo.
+ */
+function rutasEnLiterales(cmd) {
+  return (String(cmd).match(/"[^"]*"|'[^']*'|`[^`]*`/g) || [])
+    .flatMap((s) => s.slice(1, -1).split(/[\s,;:()[\]{}<>"'`]+/))
+    .filter(Boolean);
+}
+
+/**
+ * ⛔ Lo que va dentro de un heredoc (`<<'EOF' … EOF`) son DATOS, no comandos: el texto de un mensaje de
+ * commit, un SQL, un `.md`. Sin quitarlo, escribir *sobre* este candado lo dispara —pasó la primera vez
+ * que se usó: un mensaje de commit que citaba `node -e "…'.env'…"` quedó bloqueado—, y una compuerta que
+ * frena al que la documenta es la que enseña a evadirla.
+ *
+ * ⭐ Salvo que el heredoc SEA el código: `node <<'EOF'` sí se ejecuta, y ahí se mira.
+ */
+function sinHeredocsDeDatos(cmd) {
+  return String(cmd).replace(/(^|[\n;&|])([^\n;&|]*?)<<-?\s*(['"]?)(\w+)\3([\s\S]*?)^\4[ \t]*$/gm,
+    (todo, pre, antes, _q, _tag, cuerpo) => (INTERPRETE_INLINE.test(antes) || /\b(node|python3?|sh|bash|perl|ruby|psql)\b\s*$/i.test(antes.trim())
+      ? todo
+      : `${pre}${antes}<<DATOS`) || cuerpo);
+}
+
 /** Quita lo que SIEMPRE precede al comando real: `VAR=x`, `env`, `timeout 30`, `nohup`… */
 function sinEnvoltorio(t) {
   for (;;) {
@@ -96,6 +139,13 @@ function backendLocal(t) {
 /** Decide sobre un comando de shell (Bash o PowerShell). */
 function decidirComando(cmd) {
   let pedir = null;
+  // ⛔ Antes de trocear: el código que va dentro de `node -e` / `python -c` / `sh -c` lleva sus propios `;`
+  // y `|`, así que partirlo por `SEPARADORES` lo rompe. Se mira entero.
+  const ejecutable = sinHeredocsDeDatos(cmd);
+  if (ejecutaTexto(ejecutable)) {
+    const env = rutasEnLiterales(ejecutable).find((x) => ENV_REAL.test(x) && !ENV_PLANTILLA.test(x));
+    if (env) return { decision: 'deny', motivo: MOTIVO.env(env) };
+  }
   for (const parte of String(cmd).split(SEPARADORES)) {
     const t = sinEnvoltorio(tokens(parte));
     if (!t.length) continue;
@@ -201,6 +251,26 @@ function selfTest() {
     ['Bash', 'node dist/apps/api/main.js', 'deny'],
     ['Bash', 'node --watch dist/apps/api/main.js', 'deny'],
     ['Bash', 'node scripts/docs-indices.js', null],
+    // ⛔ Un intérprete con el código en una cadena: el `.env` no es un token y `tokens()` descarta lo
+    // entrecomillado. Sin estos casos, el agujero vuelve en cuanto alguien toque `tokens()`.
+    ['Bash', 'node -e "console.log(require(\'fs\').readFileSync(\'.env\',\'utf8\'))"', 'deny'],
+    ['Bash', "node -e 'require(\"fs\").readFileSync(\".env.local\")'", 'deny'],
+    ['Bash', 'python3 -c "print(open(\'.env\').read())"', 'deny'],
+    ['Bash', 'sh -c "cat .env"', 'deny'],
+    ['PowerShell', 'powershell -Command "Get-Content .env"', 'deny'],
+    // ⭐ Y lo que NO debe frenarse, que es donde un arreglo así se pasa de listo:
+    //   `process.env.X` y `dotenv` no son un `.env`; el primero es el comando que este mismo archivo
+    //   recomienda para ver a dónde apunta la configuración, y frenarlo sería morderse la cola.
+    ['Bash', 'node -e "require(\'dotenv\').config();console.log(new URL(process.env.DATABASE_URL).host)"', null],
+    ['Bash', 'node -e "console.log(process.env.NODE_ENV)"', null],
+    ['Bash', 'node -e "console.log(1)"', null],
+    ['Bash', "node -e 'console.log(require(\"./package.json\").name)'", null],
+    // ⭐ Un heredoc son DATOS: escribir un mensaje de commit que CITA este candado no es ejecutarlo.
+    //   Pasó la primera vez que se usó el arreglo de arriba, y frenó al commit que lo traía.
+    ['Bash', "cat > msg.txt <<'EOF'\nnode -e \"require('fs').readFileSync('.env')\"\nEOF\ngit commit -F msg.txt", null],
+    ['Bash', "cat > /tmp/q.sql <<'SQL'\n-- node -e con '.env' adentro\nSELECT 1;\nSQL", null],
+    // ⛔ Pero si el heredoc ES el código, sí se mira.
+    ['Bash', "node <<'EOF'\nconsole.log(require('fs').readFileSync('.env','utf8'))\nEOF", 'deny'],
     ['Bash', 'cat .env', 'deny'],
     ['Bash', 'grep DATABASE_URL C:/repo/.env', 'deny'],
     ['PowerShell', 'Get-Content .env.local', 'deny'],
