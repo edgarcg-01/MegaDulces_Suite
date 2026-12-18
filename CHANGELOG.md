@@ -9,6 +9,9 @@
 ---
 
 ## [Unreleased]
+### Fixed — Lo que la Suite escribe en Kepler lleva la hora real del ticket (KR.18 · 2026-12-18 · en código, sin soltar)
+- Los traspasos y las compras que la Suite escribe en Kepler llevaban la hora del documento plantilla: en el Tablero de pedidos se veían «en el futuro» (escritos a las 00:10, decían 22:10). Ahora llevan la hora de México en que se escribieron.
+- Internal: `kdm1.c62` va con el mismo parámetro que `c69` (`SQL_ENCABEZADO_CAPTURA`, `kepler-requisition-sink`), como ya lo hace el pedido de Telemarketing.
 ### Added — Finanzas › Cortes y arqueos › Factura global: imprimirla y bajar su XML desde el panel del día (CSU.GL.5 R5a · 2026-12-17 · en código, sin soltar)
 - Cada global cuyo XML ya llegó trae «Descargar PDF», «Descargar XML» y «Ver factura». Si su XML no ha llegado, lo dice y manda a imprimirla desde Kepler.
 - El XML se baja tal cual lo guarda la Suite, byte por byte.
