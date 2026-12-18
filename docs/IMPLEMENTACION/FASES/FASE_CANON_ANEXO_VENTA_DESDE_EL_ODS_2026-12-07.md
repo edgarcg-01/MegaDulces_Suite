@@ -160,8 +160,9 @@ La huella compara ODS contra mart **por sucursal**, y los dos tienen el mismo de
 
 > **Pedido:** Edgar, 2026-12-18: «sí, escribe la ficha del arreglo», después de pedir «revisa si algún reporte los
 > cuenta dos veces» sobre el hallazgo de la factura por QR (130 notas de tickets que ya estaban en una global).
-> **Estado:** ✅ **D-W1…D-W4 firmadas por Edgar el 2026-12-18, como se recomiendan** (7.4). R0 en curso (sólo
-> lectura). Lo que escribe (R1 en adelante) espera el visto bueno de Comercial, dueño de las vistas (D-W4).
+> **Estado:** ✅ **D-W1…D-W4 firmadas por Edgar el 2026-12-18, como se recomiendan** (7.4). R0 medido el mismo día
+> en todas las piezas de 7.3 salvo `sales_daily` (vive en otra base) y dos consultas sueltas. Lo que escribe (R1 en
+> adelante) espera el visto bueno de Comercial, dueño de las vistas (D-W4).
 
 ### 7.1 Lo medido (prod `md`, sólo lectura, 2026-12-18)
 
@@ -213,21 +214,35 @@ FICHA: la venta no cuenta dos veces el ticket que se convirtió en nota
 
 ### 7.3 Quién suma `(8, 10, 12)` sin excluir la nota de ticket
 
-Leído en el código el 2026-12-18; **en prod sólo se midió la primera**. Cada una se mide antes de tocarla (R0).
+Leído en el código el 2026-12-18 y **medido en prod el mismo día** (sólo lectura; definiciones vivas leídas con
+`pg_get_viewdef`). La columna «Debe bajar» es el porcentaje de la cifra de la pieza que sale de notas de ticket
+(testigo: las cabeceras `kdm1` con `c37 = 10`, unidas por sucursal y folio; ningún folio se repite por sucursal).
 
-| Pieza | Dónde | Quién la lee |
-|---|---|---|
-| `analytics.mv_kepler_sales_daily` (vigente en prod, `c4 IN (8,10,12)`, 12 → «crédito») | `20261104152847_pq61_venta_diaria_kepler_por_evento.js` | sell-out entero (`v_sellout_daily`, `mv_sellout_monthly`, `mv_sales_blended` → rentabilidad, presupuesto, metas, series, pareto, chat del sell-out) |
-| `analytics.v_kepler_sales_lines` (trae `es_refactura` sólo vecinal) | `20261006320000_kepler_sales_lines_canal_fiel.js` | ranking de marketing y lo que filtre por su cuenta |
-| `analytics.v_erp_sales_line_units` | `20260908130000_certeza_solo_costo.js` | unidades vendidas |
-| `analytics.v_kepler_seller_lines` → `v_seller_sales_lines` | `20260929120000_promo_engine_ve_kepler.js` | promo por ruta |
-| `analytics.mv_product_margins_30d` | `20261012083236_mv_product_margins_30d.js` | ficha de producto (margen) |
-| `analytics.fn_new_products_movimientos` / `mv_new_products` | `20261009085241_…` | productos nuevos |
-| `analytics.mv_kepler_standard_cost_activity` | `20260929160000_…` | costo estándar, ficha de sucursales |
-| Venta por vendedor | `libs/finance/…/customer-ledger.service.ts` (~957) | Crédito › Cartera › Resumen |
-| Venta del periodo | `libs/commercial/…/informe/informe.lectura.ts` (~216) | informe de inventario |
-| Venta en vivo | `libs/commercial/…/product-flow.sql.ts` (~74) | ficha de producto |
-| `mart.ventas` → `sales_daily` | `database/importers/kepler/sql/mart_refresh_ventas.sql` | pedido de Compras, ABC, ciclo de caja (camino A de §3 hereda el filtro) |
+| Pieza | Dónde | Quién la lee | Debe bajar (nov · dic al 18) |
+|---|---|---|---|
+| `analytics.mv_kepler_sales_daily` (vigente en prod, `c4 IN (8,10,12)`, 12 → «crédito») | `20261104152847_pq61_venta_diaria_kepler_por_evento.js` | sell-out entero (`v_sellout_daily`, `mv_sellout_monthly`, `mv_sales_blended` → rentabilidad, presupuesto, metas, series, pareto, chat del sell-out) | 5.8 · 10.4 (por sucursal, abajo) |
+| `analytics.v_kepler_sales_lines` (trae `es_refactura` sólo vecinal) | `20261006320000_kepler_sales_lines_canal_fiel.js` | analítica comercial, ranking y vendedoras de marketing, alta de clientes | 5.8 · 9.7 |
+| `analytics.v_erp_sales_line_units` | `20260908130000_certeza_solo_costo.js` | ningún `.ts` la lee hoy (sólo otras vistas) | 5.6 · 9.5 |
+| `analytics.v_kepler_seller_lines` → `v_seller_sales_lines` (su rama Kepler) | `20260929120000_promo_engine_ve_kepler.js` | promo por ruta; venta por vendedor de Cartera › Resumen | 5.8 · 9.7 |
+| `analytics.mv_product_margins_30d` | `20261012083236_mv_product_margins_30d.js` | ficha de producto (margen) | 8.5 en la ventana de 30 días ⁽¹⁾ |
+| `analytics.fn_new_products_movimientos` / `mv_new_products` | `20261009085241_…` | productos nuevos | la función suma `(8,10,12)` igual; la vista hereda el sell-out ⁽¹⁾ |
+| `analytics.mv_kepler_standard_cost_activity` | `20260929160000_…` | costo estándar, ficha de sucursales | 8.5 en la ventana de 30 días; 3,350 claves tocadas ⁽¹⁾ |
+| Venta por vendedor | `libs/finance/…/customer-ledger.service.ts` (~957), lee `v_kepler_seller_lines` | Crédito › Cartera › Resumen | 5.8 · 9.7 (la de su vista) |
+| Venta del periodo | `libs/commercial/…/informe/informe.lectura.ts` (~216), `m.c4 IN (8, 10, 12)` | informe de inventario | mismo filtro; no medido por sucursal-línea |
+| Venta en vivo | `libs/commercial/…/product-flow.sql.ts` (~74), `h.c4 IN (8, 10, 12)` | ficha de producto | mismo filtro que el sell-out |
+| Tickets por código | `libs/commercial/…/promo-agreements.codigo-kepler.ts` (~140) | convenios de promoción | cuenta la nota como un ticket más; no medido |
+| `mart.ventas` → `analytics.sales_daily` | `database/importers/kepler/sql/mart_refresh_ventas.sql` + `import-sales-fact.js` | pedido de Compras, ABC, ciclo de caja, rentabilidad y sell-out (camino A de §3) | ⚠️ **NO MEDIDO** ⁽²⁾ |
+
+⁽¹⁾ Ventana móvil: el porcentaje es el de los últimos 30 días al 2026-12-18, no un mes calendario. En el margen y el
+costo estándar la nota no infla un total, **pesa doble en un promedio**: el precio y el costo de los tickets
+convertidos cuentan dos veces.
+
+⁽²⁾ `sales_daily` sale de `mart.ventas_enriched`, en la base del consolidado (un importer, no el ODS), con el mismo
+filtro `(8,10,12)` y la regla `U-D-12 → crédito`. No se midió en su base. Lo que sí se midió desde prod: su venta
+va **7 % arriba del sell-out en noviembre y 13 % en diciembre**, y su canal «crédito» pesa 18 % y 20 %. La
+diferencia con el sell-out no está explicada (puede ser su universo de sucursales o la venta de rutas que también
+recibe); R4 la explica antes de tocarla. Por ley 1 la salida natural es que lea `mv_kepler_sales_daily` y deje el
+importer, pero eso lo decide Comercial.
 
 ### 7.4 Decisiones
 
@@ -263,9 +278,11 @@ sucursal y mes. Testigo: los renglones de las notas de ticket con la misma regla
 | Morelia Abastos | 2.6 | 4.7 | 8.3 | 10.5 |
 | **Red** | 3.5 | 4.4 | 5.8 | **10.4** |
 
-Morelia Madero lleva meses con una quinta parte de su venta contada dos veces (no medido aún si son notas de ruta
-vecinal: `v_kepler_sales_lines` ya declaraba un 36 % de re-facturación vecinal sin corregir). Las demás piezas de 7.3
-se miden antes de tocarlas.
+Morelia Madero lleva meses con una quinta parte de su venta contada dos veces, y **es la ruta vecinal**: de sep a
+dic, el 98 % al 99 % del importe de sus notas de ticket lleva vendedor de ruta vecinal (`c12 ~ '^[0-9]+V[0-9]'`).
+La ruta vecinal vende con ticket y después lo factura en nota; es la «re-facturación vecinal» que
+`v_kepler_sales_lines` ya marca con `es_refactura` y nadie resta. La regla de D-W1 (`c37 = 10`) la cubre sin caso
+aparte. Las demás piezas de 7.3 quedaron medidas el mismo día (columna «Debe bajar»).
 
 ### 7.6 Pruebas
 
