@@ -23,7 +23,8 @@ ofertas y promociones. Dice qué se ofertó, remató, presentó o sembró, cuán
 (incremento o sustitución de venta), y une lo que Mega Dulces necesita con la inversión que los proveedores
 traen en sus planes anuales (el *push* y el *pull*). El folleto y el TOP 52 son partes, no el todo.
 
-**Lo que ya existe y es de David** (se lee o se liga, no se rehace): Acuerdos MKTN001 en prod
+**Lo que ya existe lo construyó David, y desde el 2026-12-18 lo lleva Francisco de punta a punta**, porque
+David dejó el proyecto. Se extiende, no se rehace: Acuerdos MKTN001 en prod
 (`/mkt/acuerdos`, [`FASE_MKT_ANEXO_ACUERDOS_PROVEEDOR.md`](FASE_MKT_ANEXO_ACUERDOS_PROVEEDOR.md), `[MKT.32]`–`[MKT.71]`),
 el Ranking ([`FASE_MKT_RANKING_PROMOCIONES.md`](FASE_MKT_RANKING_PROMOCIONES.md)), la medición de activaciones
 ([`FASE_MKT6_MEDICION_ACTIVACION.md`](FASE_MKT6_MEDICION_ACTIVACION.md)) y el plan maestro de Growth
@@ -71,7 +72,7 @@ plan anual necesita y lo dice item por item.
 - **Diseñar el folleto** ni el flyer del TOP.
 - **Pagar a capitanes** ni incentivos de venta.
 - **Cambiar las temporadas de Compras**: se leen (D20).
-- **Rehacer Acuerdos.** R1 lo extiende con David; no nace un segundo registro de acuerdos (ley 9).
+- **Rehacer Acuerdos.** R1 lo extiende; no nace un segundo registro de acuerdos (ley 9).
 
 ---
 
@@ -92,7 +93,7 @@ nuevo). El TOP y el folleto se anotan en el mismo acuerdo hasta que R1 les dé s
 | PAM.0.2 | **Carta 2027 a proveedores**, que pide su plan anual y explica TOP 52, folleto y eventos | 🔨 borrador | Faltan las fechas y los montos 2027 (Francisco) antes de mandarla; D1–D7 y D21–D23 |
 | PAM.0.3 | **Cada MKTN001 de 2027 en Acuerdos**, capturado por Marketing con la pantalla que ya existe | ⬜ | Conteo en prod de los acuerdos de enero contra las hojas MKTN001 de enero |
 | PAM.0.4 | **Tres acciones de 2026 medidas a mano** (evento, oferta, producto nuevo) | 🔨 medidas el 2026-12-17 | Falta que la jefatura reconozca los resultados |
-| PAM.0.5 | **Avisar a David** de lo que R1 y R4 le piden a Acuerdos, empezando por D29 | ⬜ | Su respuesta por escrito en este doc |
+| PAM.0.5 | **Recibir lo que deja David en Mercadotecnia.** Medido el 2026-12-18: no deja PRs abiertos ni ramas de MKT; su último PR de MKT es el #697, fusionado el 2026-12-04. Sus documentos siguen diciendo «en local» en `[MKT.32]`–`[MKT.42]`, que entraron con ese PR. Nunca se hicieron `[MKT.33]`, `[MKT.34]`, `[MKT.36]`, `[MKT.39]`, `[MKT.43]` ni `[MKT.44]`: PAM los toma en R2 y R4 | 🔨 | El estado de cada `[MKT.*]` en sus documentos, contra lo que hay en prod |
 
 ### R1 · Registro
 
@@ -171,7 +172,7 @@ Las 29 están en la ficha, con su recomendación y su respuesta. Firma de Edgar 
 | D8–D13, D24–D27 | El termómetro: qué se registra de cada acción y cómo se mide | Contestadas por Francisco |
 | D14–D20 | Cómo se construye: qué extiende Acuerdos, qué se lee de Compras (D20, temporadas) | Contestadas por Francisco; marcadas «Firmada» |
 | D28 | Dónde se lleva el año 2027: en la Suite desde el primer día, sin hoja de cálculo | Contestada por Francisco |
-| D29 | El estado de inversión del proveedor muestra lo cobrado, para que cuadre con sus notas de crédito | Contestada por Francisco; hay que avisar a David (`[MKT.43]`) |
+| D29 | El estado de inversión del proveedor muestra lo cobrado, para que cuadre con sus notas de crédito | Contestada por Francisco; se aplica en `[MKT.43]`, que la traía apagada |
 
 ---
 
@@ -181,9 +182,9 @@ Las 29 están en la ficha, con su recomendación y su respuesta. Firma de Edgar 
 |---|---|---|---|
 | Montos y fechas 2027 de la carta | Francisco | La carta no sale sin ellos | Que los fije antes del 4-ene-2027 |
 | Dinero en juego NO MEDIDO | Francisco | Las hojas MKTN001 de 2026 no están en la Suite | El archivo digital de 2026 de Marketing |
-| R1 extiende Acuerdos, que es de David | Francisco con David | Ley 9: un solo registro de acuerdos | PAM.0.5 |
+| Los documentos de MKT no dicen lo que hay en prod | Francisco | David dejó el proyecto el 2026-12-18 | PAM.0.5 |
 | Temporadas 2027 en prod | Compras | R3 las lee (D20) | Que Compras las cargue |
-| Sin tarjeta en el Tablero PM | Francisco con Edgar | 🔨 pide dueño y cierre comprometido | Tarjeta con dueño y la fecha de cierre de R0 |
+| Sin tarjeta en el Tablero PM, y las de G y MKT con el dueño anterior | Francisco con Edgar | 🔨 pide dueño y cierre comprometido | Tarjeta de PAM con dueño y la fecha de cierre de R0; Francisco como dueño en las de G y MKT |
 
 ---
 
@@ -207,4 +208,5 @@ Las 29 están en la ficha, con su recomendación y su respuesta. Firma de Edgar 
 | 2026-12-16 | Uso de Mercadotecnia medido en prod (sólo lectura): Acuerdos en cero | Francisco y Claude |
 | 2026-12-17 | Ficha escrita y corregida; Francisco toma el proyecto completo y Edgar valida (hablado con David); 29 decisiones contestadas; maqueta de cinco pantallas | Francisco y Claude |
 | 2026-12-17 | Edgar da su «sí» a la ficha y la maqueta | Edgar |
-| 2026-12-17 | Permiso de Acuerdos medido en prod (PAM.0.1); fase abierta en el repo | Claude |
+| 2026-12-17 | Permiso de Acuerdos medido en prod (PAM.0.1); fase abierta en el repo (#820) | Claude |
+| 2026-12-18 | David deja el proyecto de Mercadotecnia; Francisco lo toma de punta a punta, también Acuerdos, Ranking y Sell-out | Francisco |
