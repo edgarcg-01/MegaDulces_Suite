@@ -130,6 +130,12 @@ describe('CobrarKeplerComponent · [MCP.40.3.1]', () => {
     return f;
   }
   const texto = (f: { nativeElement: unknown }): string => ((f.nativeElement as HTMLElement).textContent ?? '').replace(/\s+/g, ' ');
+  /** [MCP.74] Antes de cobrar se elige con qué pagó; estas pruebas cobran en efectivo, como hasta hoy. */
+  function elegirEfectivo(f: ReturnType<typeof montar>): void {
+    Array.from((f.nativeElement as HTMLElement).querySelectorAll<HTMLLabelElement>('.ck-medio-op'))
+      .find((l) => (l.textContent ?? '').trim() === 'Efectivo')!.querySelector('input')!.click();
+    f.detectChanges();
+  }
   /** Acepta la confirmación sin pasar por el DOM del diálogo: lo que se prueba es qué pasa al aceptar. */
   function aceptar(f: ReturnType<typeof montar>): void {
     const c = f.debugElement.injector.get(ConfirmationService);
@@ -187,6 +193,7 @@ describe('CobrarKeplerComponent · [MCP.40.3.1]', () => {
     aceptar(f);
     const avisos: string[] = [];
     f.componentInstance.cobrado.subscribe((x) => avisos.push(x));
+    elegirEfectivo(f); // [MCP.74] sin medio elegido no se cobra (D-74.3)
     (f.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('button.ck-btn-ok')!.click();
     f.detectChanges();
     expect(cobros).toEqual(['p1']);
@@ -206,6 +213,7 @@ describe('CobrarKeplerComponent · [MCP.40.3.1]', () => {
     f.detectChanges();
     aceptar(f);
     const boton = (): HTMLButtonElement => (f.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('button.ck-btn-ok')!;
+    elegirEfectivo(f); // [MCP.74] sin medio elegido no se cobra (D-74.3)
     boton().click();
     f.detectChanges();
     expect(boton().disabled).toBe(true);
@@ -222,6 +230,7 @@ describe('CobrarKeplerComponent · [MCP.40.3.1]', () => {
     await f.whenStable();
     f.detectChanges();
     aceptar(f);
+    elegirEfectivo(f); // [MCP.74] sin medio elegido no se cobra (D-74.3)
     (f.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('button.ck-btn-ok')!.click();
     f.detectChanges();
     expect(texto(f)).toContain('No se cobró en Kepler');
@@ -235,6 +244,7 @@ describe('CobrarKeplerComponent · [MCP.40.3.1]', () => {
     await f.whenStable();
     f.detectChanges();
     aceptar(f);
+    elegirEfectivo(f); // [MCP.74] sin medio elegido no se cobra (D-74.3)
     (f.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('button.ck-btn-ok')!.click();
     f.detectChanges();
     expect(texto(f)).toContain('Puede que el ticket sí se haya escrito');
@@ -295,6 +305,7 @@ describe('CobrarKeplerComponent · [MCP.40.3.1]', () => {
       expect(texto(f)).toContain('$1,221.77 con impuestos');
       expect(texto(f)).toContain('20.86 kg pesados (el pedido decía 22 kg)');
       aceptar(f);
+      elegirEfectivo(f); // [MCP.74] sin medio elegido no se cobra (D-74.3)
       el(f).querySelector<HTMLButtonElement>('button.ck-btn-ok:not([type=submit])')!.click();
       f.detectChanges();
       expect(cobrosCon).toEqual([[{ line_id: 'l-granel', kg: 20.86 }]]);

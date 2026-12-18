@@ -1,4 +1,4 @@
-import { redondear2 } from '@megadulces/contracts';
+import { redondear2, type PresaleKeplerPaymentMethod } from '@megadulces/contracts';
 
 import { claveFicha } from '../../commercial-quotes/kepler-pedido-tlmk';
 
@@ -133,6 +133,11 @@ export interface CapturaTicket {
   vendedor: string;
   /** La marca de la Suite en `kdm1.c24` (vacía en los 754 tickets medidos): el folio del pedido `PD-`. */
   marca: string;
+  /**
+   * `[MCP.74]` Con qué pagó el cliente. Lo exige quien cobra (el servicio rechaza sin él); aquí, sin él, se cobra en
+   * efectivo como antes de MCP.74, para el ensayo y las pruebas que ya existían.
+   */
+  medio?: PresaleKeplerPaymentMethod;
 }
 
 export interface PedidoTicket {
@@ -168,6 +173,34 @@ const pesos = (c: number): number => c / 100;
 const r4 = (n: number): number => Math.round((n + Number.EPSILON) * 1e4) / 1e4;
 /** Un número en una columna de TEXTO de Kepler, como él lo deja: sin ceros sobrantes (`'2.4'`, `'5'`, `'283.2'`). */
 const texto = (n: number): string => String(n);
+
+/** `[MCP.74]` Lo que llega en el cobro, leído: uno de los cuatro medios o null (falta o no se reconoce; no se adivina). */
+export function medioDelCobro(valor: unknown): PresaleKeplerPaymentMethod | null {
+  return typeof valor === 'string' && Object.prototype.hasOwnProperty.call(COLUMNA_DEL_MEDIO, valor) ? (valor as PresaleKeplerPaymentMethod) : null;
+}
+
+/** `[MCP.74]` La columna de `kdm1` de cada medio (D-74.1). */
+const COLUMNA_DEL_MEDIO: Readonly<Record<PresaleKeplerPaymentMethod, 'c83' | 'c84' | 'c85' | 'c87'>> = {
+  cash: 'c83', credit_card: 'c84', debit_card: 'c85', transfer: 'c87',
+};
+
+/**
+ * `[MCP.74]` **Las seis columnas de pago del ticket y `c97`, como las escribe Kepler en el mostrador** (tickets `U-D-10` de
+ * un solo medio, 30 días al 2026-12-16, sólo lectura):
+ *  · la columna del medio lleva el total y las otras van `'0'`; `c86` va vacía (como en 4,501 de 4,580 tickets con tarjeta
+ *    y en todos los de la Suite);
+ *  · `c97` es «lo que entregó | el cambio»: con efectivo la Suite no sabe con cuánto pagó, así que va `total|0` como hasta
+ *    hoy; sin efectivo, `0|0` (292 de 300, 299 de 300 y 76 de 84 tickets de cada medio).
+ * ⭐ Se escriben SIEMPRE las seis: el ticket nace del clon de otro, y una columna sin pisar heredaría el pago del anterior.
+ * null = el medio no es uno de los cuatro: no se escribe.
+ */
+export function columnasDelPago(medio: PresaleKeplerPaymentMethod, total: number): Record<string, string> | null {
+  const columna = Object.prototype.hasOwnProperty.call(COLUMNA_DEL_MEDIO, medio) ? COLUMNA_DEL_MEDIO[medio] : null;
+  if (!columna || !Number.isFinite(total) || total < 0) return null;
+  const pago: Record<string, string> = { c83: '0', c84: '0', c85: '0', c86: '', c87: '0', c88: '0' };
+  pago[columna] = texto(total);
+  return { ...pago, c97: columna === 'c83' ? `${texto(total)}|0` : '0|0' };
+}
 const decimales = (n: number): number => (String(n).split('.')[1] ?? '').length;
 
 /** `YYYY-MM-DD` + días, sin zona horaria de por medio. */
@@ -315,10 +348,16 @@ export function armarTicket(
     if (typeof r === 'string') motivos.push(r);
     else renglones.push(r);
   });
+  // [MCP.74] Un medio que no es de los cuatro no se adivina.
+  if (captura.medio !== undefined && !Object.prototype.hasOwnProperty.call(COLUMNA_DEL_MEDIO, captura.medio)) {
+    motivos.push(`El medio de pago «${String(captura.medio)}» no es uno de los que se cobran en Kepler`);
+  }
   if (motivos.length) return { ok: false, motivos };
 
   const { iva, ieps } = impuestosDelDocumento(renglones.map((r) => ({ importe: r.importe, iva: r.ficha.iva, ieps: r.ficha.ieps })));
   const total = pesos(renglones.reduce((s, r) => s + centavos(r.importe), 0));
+  const pago = columnasDelPago(captura.medio ?? 'cash', total);
+  if (!pago) return { ok: false, motivos: [`El total ${total} no se puede repartir en las columnas de pago`] };
   const costo = pesos(renglones.reduce((s, r) => s + centavos(r.costo), 0));
   const { fecha, hora, folio, vendedor } = captura;
   const clave = cliente.clave.trim();
@@ -329,7 +368,9 @@ export function armarTicket(
     c17: texto(cliente.diasCredito), c19: cliente.c19, c22: cliente.rfc.trim(), c24: captura.marca, c27: '',
     c30: cliente.condicion, c32: cliente.nombre.trim(), c33: cliente.c33.trim(), c34: cliente.c34.trim(), c35: cliente.c35.trim(),
     c42: total, c43: 'N', c62: hora, c67: captura.usuario.trim(), c69: hora,
-    c80: texto(captura.apertura), c83: texto(total), c97: `${texto(total)}|0`,
+    c80: texto(captura.apertura),
+    // [MCP.74] Las seis columnas de pago y c97, siempre (ver `columnasDelPago`).
+    ...pago,
   };
 
   // `kdij.c17` es la existencia ANTES de cada movimiento: si el mismo producto va en dos renglones, el segundo parte de
