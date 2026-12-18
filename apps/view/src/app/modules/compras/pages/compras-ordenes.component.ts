@@ -61,7 +61,7 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
              vez, arriba, para que nadie siga «Falta / Avance» sobre la copia. -->
         <div class="oc-d21" role="status">
           <i class="pi pi-history" aria-hidden="true"></i>
-          <span><strong>Documentos internos (histórico).</strong> Desde el 26 de octubre de 2026 la Suite no genera órdenes de compra ni recepciones propias: la orden real es la <strong>X-A-35</strong> y la entrada la <strong>X-A-40</strong> de Kepler. Lo de aquí queda en solo lectura; el seguimiento vivo está en <a routerLink="/compras/oc-abiertas">Órdenes de compra (Kepler)</a>.</span>
+          <span><strong>Documentos internos (histórico).</strong> Desde el 26 de octubre de 2026 la Suite no genera órdenes de compra ni recepciones propias: la orden real es la <strong>X-A-35</strong> y la entrada la <strong>X-A-40</strong> de Kepler. Lo de aquí queda en solo lectura; el seguimiento vivo está en <a routerLink="/compras/oc-abiertas">Orden de compra › Abiertas en Kepler</a>.</span>
         </div>
         <!-- [OC.1] Agrupado en el SERVIDOR: la lista viene paginada de 50 sobre 152 órdenes, así
              que agrupar la página mostraría totales incompletos sin avisar. -->

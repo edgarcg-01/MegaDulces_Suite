@@ -616,7 +616,7 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
   `],
 })
 export class ComprasRequisicionesComponent implements OnInit {
-  /** [NAV.6] La barra del apartado «Seguimiento de compra» del sidebar de Compras: la pintan todas sus páginas. */
+  /** [NAV.7] La barra del apartado «Pedido» del sidebar de Compras: la pintan todas sus páginas. */
   readonly apartadoTabs = PEDIDO_TABS;
   /** `[MT.3]` Con la preferencia prendida, el detalle abre en otra ventana. */
   readonly multitarea = inject(MultitareaService);

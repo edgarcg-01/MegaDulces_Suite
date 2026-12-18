@@ -706,7 +706,7 @@ interface Hoja {
                     @if (h.ligaError) { <p class="ep-an-msg is-bad">{{ h.ligaError }}</p> }
                   } @else {
                     <p class="ep-an-msg">La liga quien valida facturas, en
-                      <a [routerLink]="['/compras/revision-facturas']" [queryParams]="{ suc: m.hermana.sucursal }">Revisión de facturas</a>.</p>
+                      <a [routerLink]="['/compras/revision-facturas']" [queryParams]="{ suc: m.hermana.sucursal }">Aplicación</a>.</p>
                   }
                 } @else {
                   <p class="ep-an-msg is-bad">

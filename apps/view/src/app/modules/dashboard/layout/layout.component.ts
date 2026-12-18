@@ -1119,7 +1119,7 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: 'Temporadas',       icon: 'pi pi-calendar',  route: '/compras/temporadas', permission: Permission.COMPRAS_TEMPORADAS_VER },
         // `[PQ.3.23]` Proveedores (DC32): la relación con el proveedor —Calendario, y después Citas, Revisión,
         // Acuerdos y Listas de precios— en UNA entrada (ver `proveedores-tabs.ts`). Aterriza en el Calendario
-        // (`[PQ.3.5]`: a quién le toca la revisión hoy), por eso va justo antes de Pedido, que es a donde lleva.
+        // (`[PQ.3.5]`: a quién le toca la revisión hoy). `[NAV.7]` Pedido, a donde lleva, abre el grupo siguiente.
         { label: PROVEEDORES_LABEL, icon: 'pi pi-building', route: '/compras/calendario', tabs: PROVEEDORES_TABS },
         { label: 'Asistente (Thot)', icon: 'pi pi-comments',  route: '/compras/asistente', permission: Permission.COMPRAS_PEDIDO_GESTIONAR },
       ],
