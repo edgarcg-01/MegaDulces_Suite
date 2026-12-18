@@ -280,3 +280,46 @@ export function armarJustificantes(f: {
     })
     .map((x) => x.j);
 }
+
+/** `[MCP.43]` Un renglón como queda en la historia del pedido (cantidad en unidad base). */
+export interface RenglonDeHistoria {
+  line_id: string;
+  product_id: string;
+  product_name: string | null;
+  quantity: number;
+  qty_unit: string | null;
+  qty_factor: number | null;
+  source_warehouse_id: string | null;
+}
+
+/** `[MCP.43]` Lo que cambió de un renglón al modificar: cantidad de antes y de después (0 = se quitó). */
+export interface CambioDeRenglon {
+  line_id: string;
+  product_id: string;
+  product_name: string | null;
+  qty_unit: string | null;
+  before: number;
+  after: number;
+}
+
+/**
+ * `[MCP.43]` Qué renglón cambió entre dos fotos del pedido: los que se quitaron (después = 0), los que cambiaron de
+ * cantidad y los nuevos (antes = 0). Lo igual no aparece. El orden es el de la foto de antes y luego los nuevos.
+ */
+export function cambiosDeRenglones(antes: readonly RenglonDeHistoria[], despues: readonly RenglonDeHistoria[]): CambioDeRenglon[] {
+  const porId = new Map(despues.map((r) => [r.line_id, r]));
+  const vistos = new Set<string>();
+  const out: CambioDeRenglon[] = [];
+  for (const a of antes) {
+    const d = porId.get(a.line_id);
+    vistos.add(a.line_id);
+    const after = d ? d.quantity : 0;
+    if (Math.abs(after - a.quantity) < 1e-9) continue;
+    out.push({ line_id: a.line_id, product_id: a.product_id, product_name: a.product_name, qty_unit: (d ?? a).qty_unit, before: a.quantity, after });
+  }
+  for (const d of despues) {
+    if (vistos.has(d.line_id)) continue;
+    out.push({ line_id: d.line_id, product_id: d.product_id, product_name: d.product_name, qty_unit: d.qty_unit, before: 0, after: d.quantity });
+  }
+  return out;
+}

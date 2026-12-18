@@ -58,16 +58,30 @@ export function productosUnicos(productos: readonly RouteBatchProduct[]): RouteB
   return productos.filter((p) => (vistos.has(p.product_id) ? false : (vistos.add(p.product_id), true)));
 }
 
-/** El cuerpo de «Ya junté todo»: cada producto del pedido global UNA vez, con lo encontrado. */
+/**
+ * `[MCP.43]` Los productos que quedaron cortos (se encontró menos de lo que pide la ruta): cada uno pide su porqué.
+ */
+export function productosCortos(
+  productos: readonly RouteBatchProduct[],
+  recolectado: Readonly<Record<string, number>>,
+): RouteBatchProduct[] {
+  return productosUnicos(productos).filter((p) => acotarCantidad(recolectado[p.product_id] ?? 0, p.qty, p.unit) < Number(p.qty) - 1e-9);
+}
+
+/**
+ * El cuerpo de «Ya junté todo»: cada producto del pedido global UNA vez, con lo encontrado. `[MCP.43]` Lo que quedó
+ * corto lleva su motivo (`motivoDe(id)` devuelve el elegido o el de por omisión); lo completo no lleva nada.
+ */
 export function cuerpoTerminar(
   productos: readonly RouteBatchProduct[],
   recolectado: Readonly<Record<string, number>>,
+  motivoDe: (productId: string) => { reason: string; reason_note?: string } = () => ({ reason: 'sin_existencia' }),
 ): RouteBatchFinishRequest {
   return {
-    products: productosUnicos(productos).map((p) => ({
-      product_id: p.product_id,
-      picked: acotarCantidad(recolectado[p.product_id] ?? 0, p.qty, p.unit),
-    })),
+    products: productosUnicos(productos).map((p) => {
+      const picked = acotarCantidad(recolectado[p.product_id] ?? 0, p.qty, p.unit);
+      return { product_id: p.product_id, picked, ...(picked < Number(p.qty) - 1e-9 ? motivoDe(p.product_id) : {}) };
+    }),
   };
 }
 
@@ -144,4 +158,19 @@ export function leerJson<T>(k: string): T | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * `[MCP.47]` «Lo recoge Vendedor Uno, de Padre Hidalgo»: esta es la parte de un pedido agrupado que se surte AQUÍ y
+ * la recoge el vendedor del pedido principal (decisión de David, 2026-12-09). El principal o un pedido suelto → `null`.
+ */
+export function textoRecoge(p: {
+  code: string;
+  group_code?: string | null;
+  group_main_warehouse?: string | null;
+  seller_name?: string | null;
+}): string | null {
+  if (!p.group_code || p.group_code === p.code || !String(p.group_main_warehouse ?? '').trim()) return null;
+  const quien = String(p.seller_name ?? '').trim() || 'el vendedor';
+  return `Lo recoge ${quien}, de ${String(p.group_main_warehouse).trim()}`;
 }

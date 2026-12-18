@@ -228,10 +228,13 @@ export class CommercialOrdersController {
   @RequirePermissions(Permission.COMMERCIAL_ORDERS_CONFIRMAR)
   @ApiOperation({
     summary:
-      'Reagenda la fecha de entrega de un pedido confirmado / por aprobar (requested_delivery_date). Corrige pedidos mal fechados sin retomarlos.',
+      'Reagenda la fecha de entrega de un pedido confirmado / por aprobar (requested_delivery_date). [MCP.43] Exige motivo (reason_code de MOTIVOS_CORREGIR) y va por el mismo camino que /modify: grupo entero, regla del surtido empezado y fila en la historia.',
   })
-  reschedule(@Param('id') id: string, @Body() body: { requested_delivery_date: string }) {
-    return this.service.reschedule(id, body?.requested_delivery_date);
+  reschedule(@Param('id') id: string, @Body() body: CuerpoConMotivo & { requested_delivery_date?: unknown }): Promise<PedidoEscrito> {
+    // [MCP.43] Hasta el 2026-12-09 este camino cambiaba la fecha sin motivo, sin historia, sin revisar si el
+    // surtidor ya había empezado y sin mover las otras partes del pedido agrupado; «Modificar» ya lo hacía bien.
+    const motivo = motivoO400(body, MOTIVOS_CORREGIR, true) as string;
+    return this.service.modificarAgendado(id, motivo, [], false, body?.requested_delivery_date ?? null);
   }
 
   @Post(':id/lines')
