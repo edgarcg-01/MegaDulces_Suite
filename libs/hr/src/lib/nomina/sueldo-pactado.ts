@@ -3,9 +3,16 @@
  * La estructura que las sostiene es `hr.agreed_salaries` (migración `ne44a`).
  *
  * ── Qué es el sueldo pactado ─────────────────────────────────────────────────────────────────
- * Lo que la persona **recibe a la semana**, sumando banco y efectivo. Con D4 (firmada por Edgar el
- * 2026-12-16), el efectivo de cada semana será `pactado − neto real del banco`: por eso el pactado
- * tiene que estar en la Suite, con dueño y con fecha, y no en el catálogo de un Access.
+ * Lo pactado a la semana, **antes de impuestos y deducciones de nómina**, que se reparte entre banco y
+ * efectivo. D4, vuelta a firmar por Edgar el 2026-12-17, es «como hoy»: el efectivo es pactado − banco
+ * pactado, igual que el Access. Por eso el pactado, **y su parte de banco**, tienen que estar en la
+ * Suite, con dueño y con fecha, y no en el catálogo de un Access.
+ *
+ * `[NE.4.4]` R4c — ⭐ **el banco pactado no es el bruto real de NomiPAQ.** Medido en el Access (sólo
+ * lectura, 2026-12-17): el banco del recibo es el del catálogo en 199 de 199 personas, y coincide con
+ * el bruto de NomiPAQ en 144; en las otras 55 el bruto cambió esa semana (faltas, incapacidades) y el
+ * Access no movió el efectivo. Calcular con el bruto real cambiaría lo que recibe una de cada cuatro
+ * personas, y D4 dice que nadie cambia. El bruto de NomiPAQ queda como control, no como sumando.
  *
  * Medido en el Access (sólo lectura, 2026-12-17): el recibo copia el catálogo tal cual (259 de 259
  * la semana del 4-dic) y RH cambia unos 16 sueldos al mes. Un sueldo, entonces, no se edita: se
@@ -30,6 +37,11 @@ export interface ImportesDeSueldo {
   pantryMinor: bigint;
   punctualityMinor: bigint;
   attendanceMinor: bigint;
+  /**
+   * `[NE.4.4]` R4c — La parte que se paga por banco: el bruto fiscal que NomiPAQ deposita (antes de
+   * sus deducciones). Entre 0 y lo pactado. El efectivo es `weeklyPayMinor − bankMinor`.
+   */
+  bankMinor: bigint;
 }
 
 /** Un tramo de sueldo con vigencia. `validTo` nulo = sigue vigente. */
@@ -58,7 +70,7 @@ export interface RelevoDeSueldo {
 const mal = (motivo: MotivoDeRechazoDeSueldo, razon: string): { ok: false; motivo: MotivoDeRechazoDeSueldo; razon: string } =>
   ({ ok: false, motivo, razon });
 
-const CAMPOS: ReadonlyArray<keyof ImportesDeSueldo> = ['weeklyPayMinor', 'baseMinor', 'pantryMinor', 'punctualityMinor', 'attendanceMinor'];
+const CAMPOS: ReadonlyArray<keyof ImportesDeSueldo> = ['weeklyPayMinor', 'baseMinor', 'pantryMinor', 'punctualityMinor', 'attendanceMinor', 'bankMinor'];
 
 function cubre(desde: Fecha, hasta: Fecha | null, fecha: Fecha): boolean {
   return desde <= fecha && (hasta === null || fecha <= hasta);
@@ -77,6 +89,9 @@ export function validarImportes(i: ImportesDeSueldo): ResultadoDeSueldo<Importes
   if (i.weeklyPayMinor <= 0n) return mal('importe_invalido', 'lo que recibe a la semana es un importe mayor que cero');
   for (const c of CAMPOS.slice(1)) {
     if (i[c] < 0n) return mal('importe_invalido', `${c} no puede ser negativo`);
+  }
+  if (i.bankMinor > i.weeklyPayMinor) {
+    return mal('importe_invalido', 'lo que va por banco no puede pasar de lo pactado: el efectivo quedaría negativo');
   }
   return { ok: true, valor: i };
 }
@@ -158,13 +173,15 @@ export interface FilaDelCatalogoAccess {
   DespensaTotal: unknown;
   PuntualidadTotal: unknown;
   AsistenciaTotal: unknown;
+  /** `[NE.4.4]` R4c — el banco del catálogo. Vacío = cobra todo en efectivo (21 de 254). */
+  PagoBanco: unknown;
 }
 
 /** Los importes de un renglón del catálogo del Access, exactos y validados. */
 export function importesDelAccess(f: FilaDelCatalogoAccess): ResultadoDeSueldo<ImportesDeSueldo> {
   const pares: Array<[keyof ImportesDeSueldo, unknown]> = [
     ['weeklyPayMinor', f.SueldoARecibir], ['baseMinor', f.Sueldo], ['pantryMinor', f.DespensaTotal],
-    ['punctualityMinor', f.PuntualidadTotal], ['attendanceMinor', f.AsistenciaTotal],
+    ['punctualityMinor', f.PuntualidadTotal], ['attendanceMinor', f.AsistenciaTotal], ['bankMinor', f.PagoBanco],
   ];
   const out: Partial<ImportesDeSueldo> = {};
   for (const [campo, valor] of pares) {

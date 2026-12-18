@@ -48,16 +48,26 @@ export function lecturaDeSueldos(d: HrSueldosDto | null | undefined): string {
   return `${a}; ${sinPersona} ${sinPersona === 1 ? 'sueldo del Access espera' : 'sueldos del Access esperan'} su persona en la Suite.`;
 }
 
-/** Los cinco importes que pide el formulario, en el orden en que se muestran. */
+/** Los importes que pide el formulario, en el orden en que se muestran. */
 export const CAMPOS_DE_SUELDO: ReadonlyArray<{ campo: keyof HrImportesSueldoDto; rotulo: string }> = [
   { campo: 'weeklyPayMinor', rotulo: 'Pactado a la semana' },
+  { campo: 'bankMinor', rotulo: 'Por banco' },
   { campo: 'baseMinor', rotulo: 'Sueldo base' },
   { campo: 'pantryMinor', rotulo: 'Despensa' },
   { campo: 'punctualityMinor', rotulo: 'Bono de puntualidad' },
   { campo: 'attendanceMinor', rotulo: 'Bono de asistencia' },
 ];
 
-/** Lee los cinco campos tecleados. Devuelve los importes o el rótulo del primero que no se entiende. */
+/**
+ * `[NE.4.4]` R4c — Lo que sale en efectivo: pactado − banco (D4, «como hoy»). `null` si el banco pasa
+ * de lo pactado, que la base también rechaza.
+ */
+export function efectivoDe(i: Pick<HrImportesSueldoDto, 'weeklyPayMinor' | 'bankMinor'>): string | null {
+  const e = BigInt(i.weeklyPayMinor) - BigInt(i.bankMinor ?? '0');
+  return e < 0n ? null : e.toString();
+}
+
+/** Lee los campos tecleados. Devuelve los importes o el rótulo del primero que no se entiende. */
 export function leerFormulario(campos: Record<keyof HrImportesSueldoDto, string>): { ok: true; importes: HrImportesSueldoDto } | { ok: false; rotulo: string } {
   const out: Partial<HrImportesSueldoDto> = {};
   for (const { campo, rotulo } of CAMPOS_DE_SUELDO) {
@@ -66,5 +76,6 @@ export function leerFormulario(campos: Record<keyof HrImportesSueldoDto, string>
     if (c === null || (campo === 'weeklyPayMinor' && c === '0')) return { ok: false, rotulo };
     out[campo] = c;
   }
+  if (efectivoDe(out as HrImportesSueldoDto) === null) return { ok: false, rotulo: 'Por banco' };
   return { ok: true, importes: out as HrImportesSueldoDto };
 }

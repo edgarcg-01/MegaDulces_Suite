@@ -18,6 +18,7 @@ interface FilaSueldo {
   pantry_minor: string;
   punctuality_minor: string;
   attendance_minor: string;
+  bank_minor: string;
   source: 'access' | 'suite';
   authority: string;
   valid_from: string;
@@ -69,7 +70,7 @@ export class HrNominaSueldosService {
   private static importes(f: FilaSueldo): HrImportesSueldoDto {
     return {
       weeklyPayMinor: String(f.weekly_pay_minor), baseMinor: String(f.base_minor), pantryMinor: String(f.pantry_minor),
-      punctualityMinor: String(f.punctuality_minor), attendanceMinor: String(f.attendance_minor),
+      punctualityMinor: String(f.punctuality_minor), attendanceMinor: String(f.attendance_minor), bankMinor: String(f.bank_minor),
     };
   }
 
@@ -83,7 +84,7 @@ export class HrNominaSueldosService {
   private static aTramoDeDominio(f: FilaSueldo): TramoDeSueldo {
     return {
       weeklyPayMinor: BigInt(f.weekly_pay_minor), baseMinor: BigInt(f.base_minor), pantryMinor: BigInt(f.pantry_minor),
-      punctualityMinor: BigInt(f.punctuality_minor), attendanceMinor: BigInt(f.attendance_minor),
+      punctualityMinor: BigInt(f.punctuality_minor), attendanceMinor: BigInt(f.attendance_minor), bankMinor: BigInt(f.bank_minor),
       validFrom: f.valid_from, validTo: f.valid_to, authority: f.authority,
     };
   }
@@ -91,7 +92,7 @@ export class HrNominaSueldosService {
   private static columnas(trx: Knex.Transaction): Array<string | Knex.Raw> {
     return [
       'id', 'user_id', 'access_code', 'access_name', 'weekly_pay_minor', 'base_minor', 'pantry_minor', 'punctuality_minor',
-      'attendance_minor', 'source', 'authority', 'ended_note', 'idempotency_key',
+      'attendance_minor', 'bank_minor', 'source', 'authority', 'ended_note', 'idempotency_key',
       trx.raw(`to_char(valid_from, 'YYYY-MM-DD') AS valid_from`),
       trx.raw(`to_char(valid_to, 'YYYY-MM-DD') AS valid_to`),
       trx.raw(`to_char(created_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD"T"HH24:MI:SS') AS created_at`),
@@ -109,7 +110,7 @@ export class HrNominaSueldosService {
         .andWhere((q) => q.whereNull('s.valid_to').orWhere('s.valid_to', '>=', al))
         .select(
           's.id', 's.user_id', 's.access_code', 's.access_name', 's.weekly_pay_minor', 's.base_minor', 's.pantry_minor',
-          's.punctuality_minor', 's.attendance_minor', 's.source', 's.authority', 's.ended_note', 's.idempotency_key',
+          's.punctuality_minor', 's.attendance_minor', 's.bank_minor', 's.source', 's.authority', 's.ended_note', 's.idempotency_key',
           trx.raw(`to_char(s.valid_from, 'YYYY-MM-DD') AS valid_from`),
           trx.raw(`to_char(s.valid_to, 'YYYY-MM-DD') AS valid_to`),
           trx.raw(`to_char(s.created_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD"T"HH24:MI:SS') AS created_at`),
@@ -146,7 +147,7 @@ export class HrNominaSueldosService {
   static leerImportes(b: Partial<HrImportesSueldoDto>): ImportesDeSueldo {
     const campos: Array<[keyof HrImportesSueldoDto, keyof ImportesDeSueldo]> = [
       ['weeklyPayMinor', 'weeklyPayMinor'], ['baseMinor', 'baseMinor'], ['pantryMinor', 'pantryMinor'],
-      ['punctualityMinor', 'punctualityMinor'], ['attendanceMinor', 'attendanceMinor'],
+      ['punctualityMinor', 'punctualityMinor'], ['attendanceMinor', 'attendanceMinor'], ['bankMinor', 'bankMinor'],
     ];
     const out: Partial<ImportesDeSueldo> = {};
     for (const [dto, dom] of campos) {
@@ -202,6 +203,7 @@ export class HrNominaSueldosService {
         tenant_id: tenant, user_id: userId,
         weekly_pay_minor: a.weeklyPayMinor.toString(), base_minor: a.baseMinor.toString(), pantry_minor: a.pantryMinor.toString(),
         punctuality_minor: a.punctualityMinor.toString(), attendance_minor: a.attendanceMinor.toString(),
+        bank_minor: a.bankMinor.toString(),
         source: 'suite', authority: a.authority, valid_from: a.validFrom, idempotency_key: llave, created_by: quien, updated_by: quien,
       }).returning(HrNominaSueldosService.columnas(trx));
       this.logger.log(`[NE.4.4] sueldo de ${userId} desde ${a.validFrom}${cerrado ? ` (cierra ${cerrado.id})` : ' (primero)'}`);

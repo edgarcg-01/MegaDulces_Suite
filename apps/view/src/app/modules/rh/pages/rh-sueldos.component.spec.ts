@@ -7,7 +7,7 @@ import { RhSueldosComponent } from './rh-sueldos.component';
 import { NominaSueldosService } from '../nomina-sueldos.service';
 import { RhService } from '../rh.service';
 
-const IMP = { weeklyPayMinor: '250000', baseMinor: '400000', pantryMinor: '10000', punctualityMinor: '40000', attendanceMinor: '40000' };
+const IMP = { weeklyPayMinor: '250000', baseMinor: '400000', pantryMinor: '10000', punctualityMinor: '40000', attendanceMinor: '40000', bankMinor: '0' };
 const DATOS: HrSueldosDto = {
   al: '2030-01-10',
   vigentes: [

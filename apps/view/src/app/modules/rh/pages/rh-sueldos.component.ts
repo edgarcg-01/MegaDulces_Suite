@@ -20,10 +20,10 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { RhService } from '../rh.service';
 import { NominaSueldosService } from '../nomina-sueldos.service';
 import { fechaEnPalabras } from '../cheques-nomina-formato';
-import { CAMPOS_DE_SUELDO, aCampo, lecturaDeSueldos, leerFormulario, pesos } from '../sueldo-formato';
+import { CAMPOS_DE_SUELDO, aCampo, efectivoDe, lecturaDeSueldos, leerFormulario, pesos } from '../sueldo-formato';
 
 type Campos = Record<keyof HrImportesSueldoDto, string>;
-const VACIO: Campos = { weeklyPayMinor: '', baseMinor: '', pantryMinor: '', punctualityMinor: '', attendanceMinor: '' };
+const VACIO: Campos = { weeklyPayMinor: '', bankMinor: '', baseMinor: '', pantryMinor: '', punctualityMinor: '', attendanceMinor: '' };
 
 /**
  * `[NE.4.4]` R4a · **Sueldo pactado** (`/rh/sueldos`, tipo `catalogo`) — lo que cada persona recibe a
@@ -147,6 +147,9 @@ const VACIO: Campos = { weeklyPayMinor: '', baseMinor: '', pantryMinor: '', punc
           <dl class="su-ficha">
             @for (c of campos; track c.campo) {
               <dt>{{ c.rotulo }}</dt><dd class="comm-num">{{ pesos(p[c.campo]) }}</dd>
+              @if (c.campo === 'bankMinor') {
+                <dt>En efectivo</dt><dd class="comm-num">{{ pesos(efectivoDe(p)) }}</dd>
+              }
             }
             <dt>Rige desde</dt><dd>{{ dia(p.validFrom) }}</dd>
             <dt>Lo decidió</dt><dd>{{ p.authority }}</dd>
@@ -189,7 +192,7 @@ const VACIO: Campos = { weeklyPayMinor: '', baseMinor: '', pantryMinor: '', punc
               <label for="su-desde">Rige desde</label>
               <input pInputText id="su-desde" type="date" [ngModel]="desde()" (ngModelChange)="desde.set($event)" />
               @for (c of campos; track c.campo) {
-                <label [for]="'su-' + c.campo">{{ c.rotulo }}{{ c.campo === 'weeklyPayMinor' ? ' (antes de impuestos y deducciones)' : '' }}</label>
+                <label [for]="'su-' + c.campo">{{ c.rotulo }}{{ c.campo === 'weeklyPayMinor' ? ' (antes de impuestos y deducciones)' : c.campo === 'bankMinor' ? ' (bruto, antes de deducciones; vacío = todo en efectivo)' : '' }}</label>
                 <input pInputText [id]="'su-' + c.campo" inputmode="decimal" autocomplete="off" placeholder="0.00"
                        [ngModel]="valores()[c.campo]" (ngModelChange)="poner(c.campo, $event)" />
               }
@@ -256,6 +259,7 @@ export class RhSueldosComponent {
   private readonly location = inject(Location);
 
   readonly campos = CAMPOS_DE_SUELDO;
+  readonly efectivoDe = efectivoDe;
   readonly busqueda = signal(this.route.snapshot.queryParamMap.get('q') ?? '');
 
   readonly res = rxResource({ stream: () => this.svc.listar() });
