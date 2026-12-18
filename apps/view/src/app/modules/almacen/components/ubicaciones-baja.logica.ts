@@ -13,6 +13,23 @@ export interface UbicacionDelAlcance {
   code: string;
   estado?: string | null;
   productos?: number | null;
+  /**
+   * `[UB.VN.12]` Por qué está de baja, si lo está. Hace falta para el ALTA: el servidor lo pone en
+   * `null` al reactivar y **no hay historial**, así que éste es el último momento en que alguien
+   * puede leerlo. Mostrarlo antes de confirmar es lo que evita pisar en silencio lo que vio quien
+   * recorrió el piso.
+   */
+  motivo_estado?: string | null;
+}
+
+/** Lo que hay que saber antes de volver a dar de alta. El espejo de `CuentaDeLaBaja`. */
+export interface CuentaDelAlta {
+  /** Las que de verdad van a cambiar (las que ya estaban activas no cuentan). */
+  suben: number;
+  /** Las que ya estaban de alta y por eso no se tocan. */
+  yaActivas: number;
+  /** Los motivos distintos que se van a borrar, sin repetir y sin los vacíos. */
+  motivos: string[];
 }
 
 export interface CuentaDeLaBaja {
@@ -49,6 +66,53 @@ export function fraseDeLaCuenta(c: CuentaDeLaBaja, donde: string): string {
   if (!c.conProducto) return `Se dan de baja ${cuantas}${ya}. Ninguna tiene producto asignado.`;
   const prods = c.productos === 1 ? '1 producto' : `${c.productos} productos`;
   return `Se dan de baja ${cuantas}${ya}. ${c.conProducto === 1 ? '1 tiene' : `${c.conProducto} tienen`} producto asignado: ${prods} ${c.productos === 1 ? 'se queda' : 'se quedan'} sin lugar, y deshacer NO ${c.productos === 1 ? 'lo' : 'los'} devuelve.`;
+}
+
+/**
+ * `[UB.VN.12]` La cuenta del ALTA. Espejo de `contarLaBaja`, y junta además los motivos distintos:
+ * son lo que el servidor borra al reactivar, y lo único que queda escrito de por qué esa ubicación
+ * estaba de baja.
+ */
+export function contarElAlta(ubis: readonly UbicacionDelAlcance[]): CuentaDelAlta {
+  let suben = 0, yaActivas = 0;
+  const motivos: string[] = [];
+  for (const u of ubis) {
+    if (u.estado !== 'baja') { yaActivas++; continue; }
+    suben++;
+    const m = String(u.motivo_estado ?? '').trim();
+    if (m && !motivos.includes(m)) motivos.push(m);
+  }
+  return { suben, yaActivas, motivos };
+}
+
+/**
+ * La frase del alta, en palabras. ⛔ Dice las dos cosas que la persona no puede adivinar: que los
+ * lugares vuelven **vacíos** (lo que tenían asignado no regresa) y que el motivo escrito **se
+ * borra**, porque no hay historial donde buscarlo después.
+ */
+export function fraseDelAlta(c: CuentaDelAlta, donde: string): string {
+  if (!c.suben) {
+    return `No hay nada que dar de alta en ${donde}: ${c.yaActivas === 1 ? 'la única ubicación ya está' : `las ${c.yaActivas} ubicaciones ya están`} de alta.`;
+  }
+  const cuantas = c.suben === 1 ? `1 ubicación de ${donde}` : `${c.suben} ubicaciones de ${donde}`;
+  const ya = c.yaActivas ? ` (otra${c.yaActivas === 1 ? '' : 's'} ${c.yaActivas} ya ${c.yaActivas === 1 ? 'estaba' : 'estaban'} de alta)` : '';
+  return `Vuelven al mapa ${cuantas}${ya}. ${c.suben === 1 ? 'El lugar vuelve vacío' : 'Los lugares vuelven vacíos'}: lo que tenían asignado no regresa.`;
+}
+
+/**
+ * Lo que se va a borrar, dicho antes de borrarlo. ⛔ Devuelve `null` cuando no hay ningún motivo
+ * escrito: una frase que dice «se borra el motivo» donde no hay motivo afirmaría algo falso.
+ */
+export function loQueSeBorra(c: CuentaDelAlta): string | null {
+  if (!c.motivos.length) return null;
+  const uno = c.motivos.length === 1;
+  return `Se borra ${uno ? 'la razón escrita' : 'la razón escrita de cada una'} y no queda en ningún lado: ${c.motivos.map((m) => `«${m}»`).join(' · ')}`;
+}
+
+/** Por qué todavía no se puede dar de alta, o `null` si ya se puede. */
+export function porQueNoSePuedeAlta(c: CuentaDelAlta): string | null {
+  if (!c.suben) return 'No hay ninguna ubicación que dar de alta.';
+  return null;
 }
 
 /** Por qué todavía no se puede confirmar, o `null` si ya se puede. Es lo que apaga el botón. */

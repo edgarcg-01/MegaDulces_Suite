@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  avisoDeLaBaja, contarLaBaja, cuerpo, fraseDeLaCuenta, nombreDelAlcance, porQueNoSePuede,
+  avisoDeLaBaja, contarElAlta, contarLaBaja, cuerpo, fraseDeLaCuenta, fraseDelAlta, loQueSeBorra,
+  nombreDelAlcance, porQueNoSePuede, porQueNoSePuedeAlta,
 } from './ubicaciones-baja.logica';
 
 describe('[UB.VN.9] la cuenta por delante de una baja', () => {
@@ -97,5 +98,58 @@ describe('[UB.VN.9] el aviso de después, y lo que su botón promete', () => {
 
   it('si no cambió nada, no se ofrece volver a dar de alta', () => {
     expect(avisoDeLaBaja({ cambiadas: 0, asignaciones_quitadas: 0 }, 'TA011').accion).toBeNull();
+  });
+});
+
+describe('[UB.VN.12] la cuenta por delante de un ALTA', () => {
+  it('cuenta las que suben, las que ya estaban activas y junta los motivos distintos', () => {
+    expect(contarElAlta([
+      { code: 'TH011', estado: 'baja', motivo_estado: 'MAL UBICADO' },
+      { code: 'TH012', estado: 'baja', motivo_estado: 'MAL UBICADO' },
+      { code: 'TH021', estado: 'baja', motivo_estado: 'porque no existe esta ubicación' },
+      { code: 'TH031', estado: 'activa', motivo_estado: null },
+    ])).toEqual({ suben: 3, yaActivas: 1, motivos: ['MAL UBICADO', 'porque no existe esta ubicación'] });
+  });
+
+  it('⛔ una BLOQUEADA no sube: sólo la baja se reactiva, y contarla prometería un cambio que no ocurre', () => {
+    expect(contarElAlta([{ code: 'TA011', estado: 'bloqueada', motivo_estado: 'se cayó el anaquel' }]))
+      .toEqual({ suben: 0, yaActivas: 1, motivos: [] });
+  });
+
+  it('un motivo vacío o en blanco no entra en la lista', () => {
+    expect(contarElAlta([
+      { code: 'TA011', estado: 'baja', motivo_estado: '   ' },
+      { code: 'TA012', estado: 'baja', motivo_estado: null },
+    ]).motivos).toEqual([]);
+  });
+
+  it('la frase dice que el lugar vuelve VACÍO: lo asignado no regresa', () => {
+    const f = fraseDelAlta(contarElAlta([{ code: 'TH011', estado: 'baja' }]), 'TH01');
+    expect(f).toContain('1 ubicación de TH01');
+    expect(f).toContain('vuelve vacío');
+  });
+
+  it('si no hay ninguna de baja, lo dice y no promete un cambio', () => {
+    const c = contarElAlta([{ code: 'TA011', estado: 'activa' }]);
+    expect(fraseDelAlta(c, 'TA01')).toContain('ya está');
+    expect(porQueNoSePuedeAlta(c)).toBe('No hay ninguna ubicación que dar de alta.');
+  });
+
+  it('⛔ loQueSeBorra NOMBRA cada razón: el servidor la pone en null y no hay historial donde buscarla', () => {
+    const t = loQueSeBorra(contarElAlta([
+      { code: 'TH011', estado: 'baja', motivo_estado: 'MAL UBICADO' },
+      { code: 'TH021', estado: 'baja', motivo_estado: 'porque no existe esta ubicación' },
+    ]));
+    expect(t).toContain('«MAL UBICADO»');
+    expect(t).toContain('«porque no existe esta ubicación»');
+  });
+
+  it('⛔ y NO dice que se borra nada cuando no hay motivo escrito: sería afirmar algo falso', () => {
+    expect(loQueSeBorra(contarElAlta([{ code: 'TA011', estado: 'baja', motivo_estado: null }]))).toBeNull();
+  });
+
+  it('el cuerpo del alta no manda motivo ni confirmo: el servidor los rechaza o los ignora', () => {
+    expect(cuerpo('w1', { tipo: 'rack', rack: 'TH01' }, 'activa'))
+      .toEqual({ warehouse_id: 'w1', estado: 'activa', racks: ['TH01'] });
   });
 });

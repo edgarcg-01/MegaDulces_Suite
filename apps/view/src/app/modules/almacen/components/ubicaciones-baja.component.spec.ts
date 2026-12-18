@@ -178,3 +178,79 @@ describe('[UB.VN.9] el diálogo de la baja, montado', () => {
     expect(mandados.length).toBe(2);
   });
 });
+
+/**
+ * `[UB.VN.12]` El mismo diálogo, en modo ALTA. Lo que la lógica pura no puede ver: que el diálogo
+ * montado cambie de cara, que mande `activa` SIN motivo ni confirmación, y que el texto que se va
+ * a borrar llegue al DOM — porque es la última vez que alguien lo puede leer.
+ */
+describe('[UB.VN.12] el mismo diálogo, dando de ALTA', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  function montarAlta(resp: (b: SetLocationEstadoBody) => Observable<SetLocationEstadoResult>) {
+    const mandados: SetLocationEstadoBody[] = [];
+    const svc = { setEstado: (b: SetLocationEstadoBody) => { mandados.push(b); return resp(b); } };
+    const avisos: Array<Record<string, unknown>> = [];
+    TestBed.configureTestingModule({
+      imports: [UbicacionesBajaComponent],
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: AlmacenUbicacionesCatalogoService, useValue: svc },
+        { provide: MessageService, useValue: { add: (m: Record<string, unknown>) => avisos.push(m) } },
+      ],
+    });
+    const fx = TestBed.createComponent(UbicacionesBajaComponent);
+    fx.componentRef.setInput('warehouseId', 'w1');
+    fx.componentRef.setInput('accion', 'alta');
+    fx.componentRef.setInput('alcance', { tipo: 'rack', rack: 'TH01' });
+    fx.componentRef.setInput('ubicaciones', [
+      { code: 'TH011', estado: 'baja', productos: 0, motivo_estado: 'MAL UBICADO' },
+      { code: 'TH012', estado: 'baja', productos: 0, motivo_estado: 'porque no existe esta ubicación' },
+    ]);
+    fx.detectChanges();
+    return { fx, c: fx.componentInstance, mandados, avisos };
+  }
+
+  it('el diálogo dice ALTA y su botón también, no el de la baja', () => {
+    const { fx } = montarAlta(() => of(OK(2)));
+    expect(txt(fx)).toContain('Dar de alta');
+    expect(txt(fx)).not.toContain('Dar de baja');
+  });
+
+  it('⛔ nombra ENTERA cada razón que va a borrar: el servidor la pone en nulo y no hay historial', () => {
+    const { fx } = montarAlta(() => of(OK(2)));
+    const t = txt(fx);
+    expect(t).toContain('MAL UBICADO');
+    expect(t).toContain('porque no existe esta ubicación');
+  });
+
+  it('⛔ no pide motivo ni manda confirmo: el alta no los lleva', () => {
+    const { c, mandados } = montarAlta(() => of(OK(2)));
+    c.confirmarAlta();
+    expect(mandados).toEqual([{ warehouse_id: 'w1', estado: 'activa', racks: ['TH01'] }]);
+  });
+
+  it('⛔ el segundo toque NO manda la escritura dos veces', () => {
+    const pendiente = new Subject<SetLocationEstadoResult>();
+    const { c, mandados } = montarAlta(() => pendiente.asObservable());
+    c.confirmarAlta();
+    c.confirmarAlta();
+    expect(mandados.length).toBe(1);
+  });
+
+  it('⛔ con TODAS ya activas no manda nada: no se promete un cambio que no ocurre', () => {
+    const { fx, c, mandados } = montarAlta(() => of(OK(0)));
+    fx.componentRef.setInput('ubicaciones', [{ code: 'TH011', estado: 'activa', productos: 0 }]);
+    fx.detectChanges();
+    expect(c.faltaAlta()).toBe('No hay ninguna ubicación que dar de alta.');
+    c.confirmarAlta();
+    expect(mandados.length).toBe(0);
+  });
+
+  it('si el servidor dice que no, el porqué llega EN PALABRAS al diálogo y no se cierra en falso', () => {
+    const { c } = montarAlta(() => throwError(() => ({ status: 403 })));
+    c.confirmarAlta();
+    expect(c.error()).toContain('permiso de gestionar ubicaciones');
+    expect(c.guardando()).toBe(false);
+  });
+});

@@ -412,7 +412,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
             señal y no pasaba nada en pantalla, y así llegó a prod. El propio diálogo se esconde
             solo cuando no hay alcance ([visible] ligado a alcance()), así que no estorba a nadie.
           -->
-          <app-ubicaciones-baja [warehouseId]="d.warehouse.id" [alcance]="bajaAlcance()" [ubicaciones]="bajaUbis()"
+          <app-ubicaciones-baja [warehouseId]="d.warehouse.id" [alcance]="bajaAlcance()" [ubicaciones]="bajaUbis()" [accion]="bajaAccion()"
             (cerrado)="bajaAlcance.set(null)" (cambio)="reload()" />
           @if (enCaptura()) {
             <app-ubicaciones-captura [warehouse]="d.warehouse" [ubicaciones]="d.ubicaciones" (cambio)="reload()" />
@@ -801,6 +801,16 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                           @if (puedeGestionar() && n.estado === 'activa') {
                             <button pButton type="button" class="p-button-sm p-button-text" [attr.aria-label]="'Ubicar productos en ' + n.code" (click)="ubicarAqui(n.code)"><span class="p-button-label">Ubicar aquí</span></button>
                           }
+                          <!--
+                            [UB.VN.12] El alta de UN nivel. Hace falta aparte de la del rack porque
+                            la baja casi nunca es pareja: medido el 2026-12-18, 6 de los 11 racks con
+                            alguna baja tienen niveles mezclados (TF16 de La Piedad: 1 de 5). Con solo
+                            el boton del rack, esos 6 no tendrian salida, y uno que diera de alta el
+                            rack entero reactivaria niveles que nadie pidio.
+                          -->
+                          @if (puedeGestionar() && n.estado === 'baja') {
+                            <button pButton type="button" class="p-button-sm p-button-text" [attr.aria-label]="'Dar de alta ' + n.code" (click)="pedirAltaNivel(n)"><span class="p-button-label">Dar de alta</span></button>
+                          }
                         </li>
                       }
                     </ul>
@@ -873,6 +883,20 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                         <button pButton type="button" class="p-button-sm p-button-text" severity="danger"
                           (click)="pedirBajaRack(s.pasillo, s.celda)" [attr.aria-label]="'Dar de baja el rack ' + zona() + s.pasillo + dos(s.celda.rack)">
                           <span class="p-button-icon pi pi-ban" aria-hidden="true"></span><span class="p-button-label">Dar de baja el rack</span>
+                        </button>
+                      }
+                      <!--
+                        [UB.VN.12] La salida del estado «baja». Hasta hoy el panel de un rack dado de
+                        baja no ofrecia NADA: ni imprimir, ni ubicar, ni volver. La unica vuelta vivia
+                        en la barra de deshacer, que dura lo que dura la pantalla, asi que una baja de
+                        otro dia o de otra persona solo se revertia por SQL. Medido el 2026-12-18: 34
+                        ubicaciones asi en prod, 24 en La Piedad Abastos y 10 en Padre Hidalgo.
+                        Va donde estaba la baja, con la misma llave, y NO en rojo: devuelve el lugar.
+                      -->
+                      @if (puedeGestionar() && s.celda.estado === 'baja') {
+                        <button pButton type="button" class="p-button-sm p-button-outlined"
+                          (click)="pedirAltaRack(s.pasillo, s.celda)" [attr.aria-label]="'Dar de alta el rack ' + zona() + s.pasillo + dos(s.celda.rack)">
+                          <span class="p-button-icon pi pi-check-circle" aria-hidden="true"></span><span class="p-button-label">Dar de alta el rack</span>
                         </button>
                       }
                       <!-- [UB.RF.17] Q.4: el número del mapa lleva a donde se arregla — y desde
@@ -1262,6 +1286,8 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   /** `[UB.VN.9]` Qué se está por dar de baja, y con qué contarlo antes de confirmar. */
   readonly bajaAlcance = signal<Alcance | null>(null);
   readonly bajaUbis = signal<readonly UbicacionDelAlcance[]>([]);
+  /** `[UB.VN.12]` Qué acto abre el diálogo: dar de baja lo que no existe, o devolver al mapa lo que sí. */
+  readonly bajaAccion = signal<'baja' | 'alta'>('baja');
 
 
   /**
@@ -1272,7 +1298,38 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     const rack = `${this.zona()}${pasillo}${this.dos(celda.rack)}`;
     this.bajaUbis.set(celda.niveles.map((n): UbicacionDelAlcance => ({
       code: n.code, estado: n.estado, productos: Number(n.productos_asignados ?? 0),
+      motivo_estado: n.motivo_estado ?? null,
     })));
+    this.bajaAccion.set('baja');
+    this.bajaAlcance.set({ tipo: 'rack', rack });
+  }
+
+  /**
+   * `[UB.VN.12]` Pide volver a dar de alta un rack que está de baja. **La misma pieza y el mismo
+   * alcance que la baja**: lo único que cambia es el acto, así que no hay una segunda forma de
+   * decir «este rack» que pueda desalinearse con la primera (ley 9).
+   *
+   * ⛔ Lleva los motivos de cada nivel, porque el diálogo los nombra antes de borrarlos: el
+   * servidor pone `motivo_estado` en `null` y no hay historial donde buscarlos después.
+   */
+  /**
+   * `[UB.VN.12]` El alta de UN nivel, por su id. Va por `binIds` y no por el código del rack para
+   * que no toque a sus hermanos: en un rack mezclado, dar de alta el rack entero reactivaría
+   * niveles que nadie pidió, y eso es justo lo que la baja por nivel quiso evitar.
+   */
+  pedirAltaNivel(n: { id: string; code: string; estado?: string | null; motivo_estado?: string | null }): void {
+    this.bajaUbis.set([{ code: n.code, estado: n.estado, productos: 0, motivo_estado: n.motivo_estado ?? null }]);
+    this.bajaAccion.set('alta');
+    this.bajaAlcance.set({ tipo: 'niveles', binIds: [n.id], codes: [n.code] });
+  }
+
+  pedirAltaRack(pasillo: string, celda: Celda): void {
+    const rack = `${this.zona()}${pasillo}${this.dos(celda.rack)}`;
+    this.bajaUbis.set(celda.niveles.map((n): UbicacionDelAlcance => ({
+      code: n.code, estado: n.estado, productos: Number(n.productos_asignados ?? 0),
+      motivo_estado: n.motivo_estado ?? null,
+    })));
+    this.bajaAccion.set('alta');
     this.bajaAlcance.set({ tipo: 'rack', rack });
   }
   readonly cargandoProd = signal(false);
