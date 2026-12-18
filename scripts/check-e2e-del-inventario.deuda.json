@@ -37,6 +37,14 @@
     "estado": "intermitente"
   },
   {
+    "archivo": "ea-modo-conteo.e2e.ts",
+    "prueba": "modo conteo · 5. 401 a media cuenta: qué se le pregunta y qué se borra",
+    "motivo": "Intermitente: ROJA en la corrida 50183956370 del CI (PR #815, fusión 41d763b3f, 2026-12-18) con la MISMA falla que la 1 y la 3, en anotar() (ea-modo-conteo.e2e.ts:177), antes de llegar al 401: Error: expect(locator).toBeVisible() failed Locator: locator('.ic-prod-name') Expected: visible Timeout: 5000ms Error: element(s) not found. No estaba en la medición del 2026-12-17 sobre 22 corridas (verde en las 22). Declarada con el sí de Edgar del 2026-12-18.",
+    "objetivo": "R6a · D45: hallar por qué depende de la corrida (tiempo, orden o carga) y quitarle la dependencia; se saca de la lista cuando se arregla la causa",
+    "desde": "2026-12-18",
+    "estado": "intermitente"
+  },
+  {
     "archivo": "ea-recorrido-s1-contar.e2e.ts",
     "prueba": "S1 · la tarea básica: un anaquel de 5 niveles con 3 productos, y tomar el siguiente",
     "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: expect(locator).toHaveText(expected) failed Locator: locator('.ic-prod-name') Expected: \"Galleta rellena de fresa 10P\" Timeout: 5000ms Error: element(s) not found ",
@@ -533,9 +541,10 @@
   {
     "archivo": "contador-teclado.e2e.ts",
     "prueba": "pantalla del contador con el teclado abierto (390 x 490) › con producto reconocido caben la unidad, la cuenta y «Anotar»",
-    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Error: la cuenta queda bajo el teclado",
-    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
-    "desde": "2026-12-16"
+    "motivo": "Intermitente: VERDE en la corrida 50183956370 del CI (PR #815, fusión 41d763b3f, 2026-12-18), después de quedar fuera de las intermitentes en la medición del 2026-12-17 sobre 22 corridas (28569fce7 a 68a310b16), o sea roja en las 22. Antes: Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Error: la cuenta queda bajo el teclado",
+    "objetivo": "R6a · D45: hallar por qué depende de la corrida (tiempo, orden o carga) y quitarle la dependencia; se saca de la lista cuando se arregla la causa",
+    "desde": "2026-12-16",
+    "estado": "intermitente"
   },
   {
     "archivo": "contador-teclado.e2e.ts",
