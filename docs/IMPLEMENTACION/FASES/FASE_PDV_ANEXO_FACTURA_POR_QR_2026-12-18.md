@@ -101,6 +101,57 @@ testigo de «este ticket ya se facturó».
 facturar en el mostrador al momento (§12 R5); que no se pide la constancia (§12 R6: la página no la exige, sólo la
 acepta para leer los datos); el texto legal del aviso (Jurídico).
 
+## 4b. La liga del QR y la seguridad de la página pública
+
+> Encargo de Edgar, relayado por la sesión de la caja el 2026-12-18: *«para diseñar use mucha seguridad ya que estamos
+> exponiendo la liga de la empresa, y que use las skills de diseño `diseno` y `auditoria-diseno`»*. La página es
+> pública: se llega desde un papel que puede acabar en manos de cualquiera. Esta sección es **propuesta**: entra con la
+> firma de D1–D7 y se vuelve a revisar con `auditoria-diseno` antes de R1.
+
+**Dos entradas, una sola página.** Se publica en el dominio público de la Suite (el mismo que ya sirve
+`/deposito/:token`, por el túnel). Es **el mismo origen** que la API, así que **no se toca CORS**. Tampoco hace falta
+una credencial nueva (ver el formato del ticket de la caja).
+
+| Entrada | Liga | Qué prueba que quien llega tiene el ticket |
+|---|---|---|
+| **QR fijo** del mostrador y de la reimpresión (D1 b, tickets de Kepler) | `<dominio>/factura`, **sin ningún dato del ticket** | El cliente teclea sucursal (por nombre), folio, fecha y **total al centavo**; los cuatro deben coincidir con el ticket en `kepler_ods` |
+| **QR del ticket de la caja de la Suite** (R5) | `<dominio>/factura/t/<token>` | El `token`: **16 bytes al azar** (128 bits) en base64url, 22 caracteres. No se puede adivinar ni recorrer |
+
+**El token de la caja, y lo que la caja tiene que anotar** (funciona sin red):
+1. Al cerrar la venta, la caja genera el token con `crypto.getRandomValues` (16 bytes → base64url, sin relleno). Nunca
+   se deriva del folio, de la hora ni de un contador.
+2. Lo guarda **con el ticket**, en claro, para la reimpresión: el mismo ticket conserva siempre la misma liga.
+3. Lo manda con el ticket cuando sincroniza. **El servidor guarda sólo su `sha256`**, con índice único
+   `(tenant_id, token_hash)`: una copia filtrada de la base no deja armar ligas.
+4. Imprime la liga completa en el QR (unos 50 caracteres; modelo 2, tamaño 6, medido en la Star BSC10).
+5. Si el ticket se cancela, su token muere con él.
+
+*Por qué no una firma (HMAC):* firmar sin red exige una llave en cada caja, y de un navegador una llave se puede
+extraer. Con una llave filtrada se fabrican ligas de **cualquier** ticket. El token al azar no reparte ninguna llave
+y no necesita una credencial nueva. Si alguien propone firmar, eso es una credencial nueva y la autoriza Edgar
+(CLAUDE.md, ⛔ 7).
+
+**Reglas de la superficie pública** (se prueban en §6):
+
+| # | Regla | Cómo |
+|---|---|---|
+| S1 | **No se puede recorrer ni adivinar** | Folio + fecha + total al centavo en el QR fijo; 128 bits en el del ticket. Nunca un id consecutivo en la liga |
+| S2 | **La respuesta no distingue** «no existe», «no coincide» y «aún no llega» | Un solo mensaje: «No encontramos ese ticket. Si lo acabas de pagar, intenta en unos minutos; si no, pide tu factura en la sucursal». Se revisa además que el tiempo de respuesta tampoco los distinga |
+| S3 | **Límites**: por dirección y por ticket | `@Throttle` propio por dirección, más apretado que el global (el molde de `/deposito`: 10 búsquedas y 3 envíos por minuto). **Y por ticket**: 5 intentos fallidos al día sobre la misma sucursal y folio lo bloquean 24 h, para que no se pueda adivinar el total de un folio que se conoce |
+| S4 | **Lo que se revela, sólo después de la prueba**, y sólo lo que trae el papel | Sucursal, fecha y total. Nunca los artículos, el cajero, el cliente ni el RFC de otra solicitud. Si el ticket ya tiene solicitud: «Este ticket ya tiene una solicitud de factura», sin mostrar con qué datos |
+| S5 | **Una solicitud por ticket** | Índice único `(tenant_id, sucursal, caja, folio)`; reenviar no duplica (ley 6) |
+| S6 | **Sin sesión, sin llaves, sin datos internos** | Ruta sin guardia de sesión, sin el menú ni el marco de la Suite y sin nombres de módulos. `@Public()` sólo en los endpoints de esta página. El tenant lo fija el servidor (de la fila del token o de la configuración del sitio público), nunca la petición; las consultas van con `SET LOCAL app.tenant_id` (ley 8) |
+| S7 | **No escribe en Kepler** | La página sólo crea la solicitud en la Suite. El alta del cliente (R3) y la factura (R4) son actos del personal, detrás de sus interruptores |
+| S8 | **Datos validados antes de aceptarlos** | RFC con su forma y su dígito verificador; régimen y uso que el catálogo del SAT admite juntos; CP que existe; razón social requerida (CFDI 4.0); correo con forma válida. Se reutilizan las validaciones de Alta de clientes |
+| S9 | **Aviso de privacidad antes de enviar** (D7) | Visible antes del botón, con la liga al texto completo. Los datos sólo sirven para facturar |
+| S10 | **Sin subir archivos en R1** | La constancia no se pide (§12 R6) y subir archivos abre la superficie (tamaño, tipo, almacenamiento). Si se agrega después, va con el molde de `/deposito` (tipos y tamaño acotados, almacenamiento privado) |
+| S11 | **Los registros no guardan datos personales** | El `Logger` no imprime RFC, correo ni razón social; la dirección se guarda en hash para los límites |
+| S12 | **La página no se indexa** | `noindex` y nada de datos en el título ni en la liga |
+
+**Diseño:** la página se construye con la skill `diseno` y se juzga con `auditoria-diseno`. Las cinco preguntas se
+escriben antes de generarla. Tipo `captura`, en la superficie Storefront: el cliente no es personal de la Suite y llega
+desde un celular, así que se revisa a 390 px.
+
 ## 5. Rebanadas (cada una recorre C0 → C4)
 
 | # | Qué | Quién la usa primero |
@@ -120,7 +171,11 @@ acepta para leer los datos); el texto legal del aviso (Jurídico).
   convertidor no toca un ticket con pedido abierto, y sí lo toca cuando vence.
 - **Los datos:** RFC inválido · régimen y uso que el catálogo del SAT no admite juntos · razón social que no coincide
   con el RFC (el timbre la rechaza en CFDI 4.0: se valida antes con lo que ya hace Alta de clientes) · CP inexistente.
-- **El abuso:** muchos pedidos desde el mismo origen (límite) · un folio tecleado al azar (no encuentra ticket).
+- **El abuso (§4b):** muchos pedidos desde el mismo origen (límite) · un folio tecleado al azar (no encuentra ticket) ·
+  el mismo folio con totales distintos (al quinto fallo se bloquea 24 h) · «no existe», «no coincide» y «aún no llega»
+  dan el mismo mensaje · un token inventado o de 21 caracteres · la respuesta no trae artículos, cajero ni el RFC de
+  otra solicitud · la base guarda el hash del token, no el token · el registro no imprime RFC ni correo · los endpoints
+  públicos no aceptan un `tenant_id` de la petición.
 - **La privacidad:** la bandeja sólo muestra los pedidos de su sucursal y a quien tiene la llave de facturar.
 - **Simulacro antes de poner el QR:** una semana en la sucursal de R1, con cinco tickets de prueba de personal interno
   (cliente nuevo, cliente que repite, ticket del día anterior, ticket ya facturado, datos con error), con la persona que
