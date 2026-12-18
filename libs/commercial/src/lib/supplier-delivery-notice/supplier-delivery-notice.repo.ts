@@ -7,6 +7,8 @@ import {
   type LadoEscala, type LigadoPor, type OcLineRef, type PropuestaAvisoEntrega,
   type ProveedorPosible, type RenglonConfirmado, type RenglonDelAviso, type RenglonOcAbierto, type RenglonOcDelAviso, type RenglonPropuesto,
   type ValeRecibido,
+  DIAS_AVISOS_CONFIRMADOS, MAX_BANDEJA_VALE,
+  type AvisoConfirmadoEnBandeja, type FacturaPorRegistrar,
 } from '@megadulces/contracts/http/supplier-delivery-notice';
 
 /**
@@ -625,4 +627,98 @@ export async function cancelar(trx: Knex.Transaction, tenant: string, quien: Qui
     throw new AvisoEntregaError('conflicto', 'Ese aviso ya estaba cancelado.');
   }
   return leerAviso(trx, tenant, id);
+}
+
+// ── `[PQ.112.5]` N2 · La bandeja del apartado «Vale de entrada» ───────────────────────────────────────────────────
+
+/** Lo que el repo entrega a la bandeja; el servicio agrega lo que depende de la persona (`can_confirm`, las sucursales que ve). */
+export interface BandejaLeida {
+  pending: Array<Omit<FacturaPorRegistrar, 'destinations'> & { destinations: Array<{ sucursal: string; supplier_code: string; supplier_name: string | null; open_oc: number }> }>;
+  pending_truncated: boolean;
+  confirmed: AvisoConfirmadoEnBandeja[];
+  confirmed_truncated: boolean;
+  applied_measured: boolean;
+}
+
+/** Desde la medianoche de México de hace `n` días, como RANGO sobre la columna: así usa su índice (anexo R, M22: 1.1 s → 0.1–0.35 s). */
+const DESDE_DIAS_MX = `((now() AT TIME ZONE 'America/Mexico_City')::date - ?::int)::timestamp AT TIME ZONE 'America/Mexico_City'`;
+
+/**
+ * `[PQ.112.5]` La bandeja: las facturas recibidas de la ventana que esperan su vale, cada una con las sucursales donde su
+ * proveedor tiene OC abiertas, y los avisos confirmados. `sucursales` = las que la persona ve (`null` = toda la red);
+ * una factura sin ninguna sucursal visible no sale. No arma la propuesta (6 minutos para la red, anexo R M20).
+ *
+ * El universo es el de M19 (facturas recibidas de ingreso, en pesos, no canceladas ante el SAT, sin aplicar en Kepler)
+ * menos las que ya tienen aviso confirmado, y el proveedor sale de los mismos RFC que `facturasDelProveedor`.
+ */
+export async function bandejaValeEntrada(trx: Knex.Transaction, tenant: string, sucursales: readonly string[] | null): Promise<BandejaLeida> {
+  const conHistoria = await historiaLista(trx);
+  const enSucursal = sucursales ? `AND h.sucursal IN (SELECT jsonb_array_elements_text(?::jsonb))` : '';
+  const { rows: pend } = await trx.raw(
+    `WITH f AS MATERIALIZED (
+       SELECT c.id, c.uuid, c.fecha, NULLIF(btrim(c.serie), '') AS serie, NULLIF(btrim(c.folio), '') AS folio,
+              upper(btrim(c.emisor_rfc)) AS issuer_rfc, NULLIF(btrim(c.emisor_nombre), '') AS issuer_name,
+              c.total::float8 AS total_with_tax, coalesce(c.estatus_sat, 'desconocido') AS sat_status, c.conceptos_count AS concept_count,
+              ${RFC_NORMAL('c.emisor_rfc')} AS rfc
+         FROM fiscal.cfdis c
+        WHERE c.tenant_id = ? AND c.rol = 'recibidas' AND c.tipo_comprobante = 'I'
+          AND upper(coalesce(NULLIF(btrim(c.moneda), ''), 'MXN')) = 'MXN' AND coalesce(c.estatus_sat, '') NOT ILIKE 'cancel%'
+          AND c.fecha >= ${DESDE_DIAS_MX}
+          AND NOT EXISTS (SELECT 1 FROM ${N} n WHERE n.tenant_id = c.tenant_id AND n.cfdi_id = c.id AND n.status = 'confirmado')
+          ${conHistoria ? `AND NOT EXISTS (SELECT 1 FROM analytics.mv_supplier_invoice_application m WHERE m.tenant_id = c.tenant_id AND m.cfdi_id = c.id)` : ''}),
+     prov AS MATERIALIZED (
+       SELECT ${RFC_NORMAL('d.c10')} AS rfc, btrim(d.c2) AS code FROM kepler_ods.kdxd d
+        WHERE btrim(coalesce(d.c2, '')) <> '' AND ${RFC_NORMAL('d.c10')} IN (SELECT rfc FROM f)
+       ${conHistoria ? `UNION SELECT ${RFC_NORMAL('m.proveedor_rfc')}, btrim(m.proveedor_code) FROM analytics.mv_supplier_invoice_application m
+        WHERE m.tenant_id = ? AND btrim(coalesce(m.proveedor_code, '')) <> '' AND ${RFC_NORMAL('m.proveedor_rfc')} IN (SELECT rfc FROM f)` : ''}),
+     oc AS (
+       SELECT h.sucursal, btrim(h.c10) AS code, count(DISTINCT btrim(h.c6))::int AS n, NULLIF(btrim(max(h.c32)), '') AS name
+         FROM kepler_ods.kdm1 h
+        WHERE h.c2 = 'X' AND h.c3 = 'A' AND h.c4 = 35 AND btrim(h.c1) = h.sucursal
+          AND COALESCE(NULLIF(btrim(h.c43), ''), 'N') NOT IN ('F', 'C') AND h.c9::date >= current_date - ${DIAS_OC}
+          AND btrim(h.c10) IN (SELECT code FROM prov) ${enSucursal}
+        GROUP BY 1, 2)
+     SELECT f.uuid, f.serie, f.folio, to_char((f.fecha AT TIME ZONE 'America/Mexico_City')::date, 'YYYY-MM-DD') AS invoice_date,
+            f.issuer_rfc, f.issuer_name, f.total_with_tax, f.sat_status, f.concept_count,
+            jsonb_agg(jsonb_build_object('sucursal', oc.sucursal, 'supplier_code', oc.code, 'supplier_name', oc.name, 'open_oc', oc.n)
+                      ORDER BY oc.sucursal, oc.code) AS destinations
+       FROM f JOIN (SELECT DISTINCT rfc, code FROM prov) p ON p.rfc = f.rfc JOIN oc ON oc.code = p.code
+      GROUP BY f.id, f.uuid, f.fecha, f.serie, f.folio, f.issuer_rfc, f.issuer_name, f.total_with_tax, f.sat_status, f.concept_count
+      ORDER BY f.fecha DESC, f.uuid
+      LIMIT ?`,
+    [tenant, DIAS_FACTURAS_DEL_PROVEEDOR, ...(conHistoria ? [tenant] : []), ...(sucursales ? [lista(sucursales)] : []), MAX_BANDEJA_VALE + 1],
+  );
+  const enAvisos = sucursales ? `AND n.sucursal IN (SELECT jsonb_array_elements_text(?::jsonb))` : '';
+  const { rows: conf } = await trx.raw(
+    `SELECT n.id::text AS id, n.sucursal, n.supplier_code, n.created_by, ${ISO('n.created_at')} AS created_at,
+            c.uuid, NULLIF(btrim(c.serie), '') AS serie, NULLIF(btrim(c.folio), '') AS folio,
+            to_char((c.fecha AT TIME ZONE 'America/Mexico_City')::date, 'YYYY-MM-DD') AS invoice_date,
+            NULLIF(btrim(c.emisor_nombre), '') AS issuer_name, c.total::float8 AS total_with_tax,
+            (SELECT count(*)::int FROM ${L} l WHERE l.tenant_id = n.tenant_id AND l.notice_id = n.id) AS lines,
+            (SELECT count(l.oc_folio)::int FROM ${L} l WHERE l.tenant_id = n.tenant_id AND l.notice_id = n.id) AS linked_lines,
+            ${conHistoria ? `ap.sucursal AS ap_sucursal, ap.folio AS ap_folio, to_char(ap.fecha_aplicacion, 'YYYY-MM-DD') AS ap_fecha`
+                          : `NULL::text AS ap_sucursal, NULL::text AS ap_folio, NULL::text AS ap_fecha`}
+       FROM ${N} n
+       JOIN fiscal.cfdis c ON c.tenant_id = n.tenant_id AND c.id = n.cfdi_id
+       ${conHistoria ? `LEFT JOIN LATERAL (
+          SELECT m.sucursal, m.folio, m.fecha_aplicacion FROM analytics.mv_supplier_invoice_application m
+           WHERE m.tenant_id = n.tenant_id AND m.cfdi_id = n.cfdi_id ORDER BY m.fecha_aplicacion, m.folio LIMIT 1) ap ON true` : ''}
+      WHERE n.tenant_id = ? AND n.status = 'confirmado' AND n.created_at >= ${DESDE_DIAS_MX} ${enAvisos}
+      ORDER BY n.created_at DESC, n.id
+      LIMIT ?`,
+    [tenant, DIAS_AVISOS_CONFIRMADOS, ...(sucursales ? [lista(sucursales)] : []), MAX_BANDEJA_VALE + 1],
+  );
+  type FilaConfirmada = Omit<AvisoConfirmadoEnBandeja, 'applied'> & { ap_sucursal: string | null; ap_folio: string | null; ap_fecha: string | null };
+  return {
+    pending: (pend as BandejaLeida['pending']).slice(0, MAX_BANDEJA_VALE).map((f) => ({
+      ...f, concept_count: f.concept_count == null ? null : Number(f.concept_count),
+      destinations: f.destinations.map((d) => ({ ...d, open_oc: Number(d.open_oc) })),
+    })),
+    pending_truncated: pend.length > MAX_BANDEJA_VALE,
+    confirmed: (conf as FilaConfirmada[]).slice(0, MAX_BANDEJA_VALE).map(({ ap_sucursal, ap_folio, ap_fecha, ...a }) => ({
+      ...a, applied: ap_folio ? { sucursal: String(ap_sucursal), folio: ap_folio, date: String(ap_fecha) } : null,
+    })),
+    confirmed_truncated: conf.length > MAX_BANDEJA_VALE,
+    applied_measured: conHistoria,
+  };
 }

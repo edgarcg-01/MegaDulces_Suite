@@ -5,10 +5,11 @@ import { Router } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { motivoHttp } from '../shared/http-motivo';
-import { SeguimientoApi, type MyFollowUpTask } from '../seguimiento/seguimiento.api';
+import { SeguimientoApi, type CountFollowUpTask, type MyFollowUpTask } from '../seguimiento/seguimiento.api';
 import {
-  diaCorto, leerNumero, leerUbicacion, nombreDeUnidad, preguntaDeCantidad, tituloDeTarea, totalEnBase, unidadInicial, unidadesParaContar,
-  vacioDeLaLista, yaEstabaGuardado,
+  agregarParte, cuentaDeLasPartes, diaCorto, leerNumero, leerUbicacion, nombreDeUnidad, PREGUNTA_DE_LO_DEMAS, preguntaDeCantidad, rotuloCorto, siguienteUnidad,
+  textoDePartes,
+  tituloDeTarea, totalEnBase, unidadInicial, unidadesParaContar, vacioDeLaLista, yaEstabaGuardado, type ParteContada,
 } from '../seguimiento/seguimiento.logic';
 
 /**
@@ -72,18 +73,36 @@ import {
             <label class="bc-campo">
               <span class="bc-campo-et">{{ pregunta() }}</span>
               <input #campo type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" class="bc-num"
-                     [ngModel]="texto()" (ngModelChange)="texto.set($event); error.set(null)" (keydown.enter)="guardar()"
+                     [ngModel]="texto()" (ngModelChange)="texto.set($event); error.set(null)" (keydown.enter)="alTerminar()"
                      [attr.aria-invalid]="!!errorNumero()" aria-describedby="bc-error" />
             </label>
             @if (unidades().length > 1) {
               <div class="bc-chips" role="group" aria-label="En qué unidad contaste">
                 @for (u of unidades(); track u.unit) {
-                  <button type="button" class="bc-chip" [class.bc-chip--sel]="u.unit === unidad()" [attr.aria-pressed]="u.unit === unidad()"
-                          (click)="unidad.set(u.unit)">{{ u.texto }}</button>
+                  <!-- [ICR.SEG.13] Rótulo corto (Edgar, 18-dic: «solo PZA, PAQ, CJA»); el lector oye «Cajas de 320 pz». -->
+                  <button type="button" class="bc-chip bc-chip--unidad" [class.bc-chip--sel]="u.unit === unidad()" [attr.aria-pressed]="u.unit === unidad()"
+                          [attr.aria-label]="u.texto" (click)="unidad.set(u.unit)">{{ corto(u.unit) }}</button>
                 }
               </div>
             }
-            @if (total(); as s) { <p class="bc-total" aria-live="polite">{{ s }}</p> }
+            <!-- [ICR.SEG.13] Varias unidades en una captura: «1 caja + 2 paquetes = 352 piezas». La suma no se anuncia en
+                 cada tecla: al agregar o quitar una parte lo dice la región de abajo. -->
+            <p class="sr-only" aria-live="polite">{{ anuncio() }}</p>
+            @if (cuenta(); as s) { <p class="bc-total">{{ s }}</p> }
+            @if (puedeAgregar() || partes().length) {
+              <div class="bc-mixta">
+                @if (puedeAgregar()) {
+                  <button pButton type="button" [text]="true" size="small" severity="secondary" (click)="agregarOtra()">
+                    <span class="p-button-icon p-button-icon-left pi pi-plus" aria-hidden="true"></span><span class="p-button-label">Agregar otra unidad</span>
+                  </button>
+                }
+                @if (partes().length) {
+                  <button pButton type="button" [text]="true" size="small" severity="secondary" (click)="quitarUltima()">
+                    <span class="p-button-label">Quitar {{ ultimaParte() }}</span>
+                  </button>
+                }
+              </div>
+            }
 
             <div class="bc-campo">
               <label class="bc-campo-et" for="bc-donde">¿Dónde estaba? <span class="bc-opc">(si lo sabes)</span></label>
@@ -103,7 +122,7 @@ import {
           @if (error() || errorNumero(); as e) { <p id="bc-error" class="bc-error" role="alert">{{ e }}</p> }
 
           <div class="bc-barra">
-            <button pButton type="button" class="bc-listo" [disabled]="enviando() || !puedeGuardar()" [loading]="enviando()" (click)="guardar()">
+            <button #guardarBtn pButton type="button" class="bc-listo" [disabled]="enviando() || !puedeGuardar()" [loading]="enviando()" (click)="guardar()">
               <span class="p-button-label">Guardar conteo</span>
             </button>
             @if (confirmarNoEsta()) {
@@ -112,7 +131,7 @@ import {
                 <button pButton type="button" severity="secondary" [disabled]="enviando()" (click)="noEsta()"><span class="p-button-label">Sí, no está</span></button>
                 <button pButton type="button" [text]="true" severity="secondary" (click)="confirmarNoEsta.set(false)"><span class="p-button-label">Volver</span></button>
               </div>
-            } @else if (unidades().length) {
+            } @else if (unidades().length && !partes().length) {
               <button pButton type="button" [text]="true" size="small" severity="secondary" [disabled]="enviando()" (click)="confirmarNoEsta.set(true)">
                 <span class="p-button-label">No está</span>
               </button>
@@ -158,11 +177,15 @@ import {
     .bc-chip { min-height: 2.75rem; padding: 0 var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md);
       background: var(--card-bg); color: var(--text-main); font-size: var(--fs-body); cursor: pointer; }
     .bc-chip--sel { border-color: var(--action); box-shadow: inset 0 0 0 1px var(--action); font-weight: 700; }
+    .bc-chip--unidad { min-width: 4.5rem; font-weight: 700; font-family: var(--font-mono); letter-spacing: .02em; }
     .bc-total { margin: 0; font-size: var(--fs-body); font-weight: 600; color: var(--text-main); font-variant-numeric: tabular-nums; }
+    .bc-mixta { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+    .bc-mixta button { min-height: 2.75rem; }
     .bc-error { margin: 0; color: var(--bad-fg); font-size: var(--fs-sm); }
     .bc-barra { position: sticky; bottom: 0; margin-top: auto; display: flex; flex-direction: column; gap: var(--sp-1);
       padding: var(--sp-3) 0 calc(var(--sp-3) + env(safe-area-inset-bottom)); background: var(--surface-ground); }
     .bc-listo { width: 100%; min-height: 3rem; justify-content: center; font-size: var(--fs-lg); }
+    .bc-barra button, .bc-head button { min-height: 2.75rem; }
     .bc-confirmar { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--warn-border);
       border-radius: var(--r-md); background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
     .bc-confirmar p { flex-basis: 100%; margin: 0; }
@@ -175,6 +198,7 @@ export class AlmacenSeguimientoContarComponent {
   private readonly destroyRef = inject(DestroyRef);
 
   @ViewChild('campo') private campo?: ElementRef<HTMLInputElement>;
+  @ViewChild('guardarBtn', { read: ElementRef }) private guardarBtn?: ElementRef<HTMLButtonElement>;
 
   /** `null` = todavía no se sabe; nunca se pinta «no tienes» antes de saberlo. */
   readonly tareas = signal<MyFollowUpTask[] | null>(null);
@@ -199,12 +223,35 @@ export class AlmacenSeguimientoContarComponent {
   /** El error del número se dice al teclear, no al guardar. */
   readonly errorNumero = computed(() => leerNumero(this.texto()).error);
   /** `[ICR.SEG.8]` «¿Cuántos kg…?», «¿Cuántas cajas…?»: la pregunta con el género de la unidad. */
-  readonly pregunta = computed(() => preguntaDeCantidad(this.unidad()));
+  readonly pregunta = computed(() => (this.partes().length ? PREGUNTA_DE_LO_DEMAS : preguntaDeCantidad(this.unidad())));
+  readonly corto = rotuloCorto;
+  /** `[ICR.SEG.13]` Lo que oye el lector al agregar o quitar una parte («Agregaste 1 caja. Ahora paquetes.»). */
+  readonly anuncio = signal('');
   readonly total = computed(() => {
     const t = this.tarea();
     return t ? totalEnBase(leerNumero(this.texto()).valor, this.unidad(), t) : null;
   });
-  readonly puedeGuardar = computed(() => !!this.unidades().length && leerNumero(this.texto()).valor != null && !this.errorNumero());
+  // ── `[ICR.SEG.13]` Varias unidades en una captura ──
+  /** Lo ya puesto con «Agregar otra unidad» («1 caja»), antes de lo que se está tecleando. */
+  readonly partes = signal<ParteContada[]>([]);
+  /** Todas las partes, con la que se está tecleando (si tiene número). */
+  readonly todas = computed(() => agregarParte(this.partes(), this.unidad(), leerNumero(this.texto()).valor));
+  /** Con partes, la cuenta de todas («1 caja + 2 paquetes = 352 piezas»); si no, la de una unidad. */
+  readonly cuenta = computed(() => {
+    const t = this.tarea();
+    if (!t) return null;
+    return this.partes().length ? cuentaDeLasPartes(this.todas(), t) : this.total();
+  });
+  /** Se agrega otra unidad con un número válido tecleado y otra unidad de la ficha sin usar. */
+  readonly puedeAgregar = computed(
+    () => this.unidades().length > 1 && (leerNumero(this.texto()).valor ?? 0) > 0 && !this.errorNumero() && !!siguienteUnidad(this.unidades(), this.todas()),
+  );
+  readonly ultimaParte = computed(() => textoDePartes(this.partes().slice(-1)));
+  readonly puedeGuardar = computed(() => {
+    if (!this.unidades().length || this.errorNumero()) return false;
+    if (this.partes().length) return this.todas().length > 0;
+    return leerNumero(this.texto()).valor != null;
+  });
 
   readonly titulo = tituloDeTarea;
   readonly dia = diaCorto;
@@ -234,33 +281,76 @@ export class AlmacenSeguimientoContarComponent {
     this.texto.set('');
     this.ubicacion.set('');
     this.confirmarNoEsta.set(false);
+    this.partes.set([]);
+    this.anuncio.set('');
     this.unidad.set(t ? unidadInicial(t) : null);
     setTimeout(() => this.campo?.nativeElement.focus(), 0);
   }
 
+  /**
+   * `[ICR.SEG.13]` La tecla «Listo» del teclado. Con una sola unidad, guarda. Con varias, NO guarda: quien teclea «1» en
+   * cajas puede seguir con los paquetes; el foco va a «Guardar conteo», que se toca para guardar.
+   */
+  alTerminar(): void {
+    if (this.unidades().length > 1) {
+      this.guardarBtn?.nativeElement.focus();
+      return;
+    }
+    this.guardar();
+  }
+
+  /** `[ICR.SEG.13]` Guarda lo tecleado como una parte y propone la unidad que sigue; el foco vuelve al número. */
+  agregarOtra(): void {
+    if (!this.puedeAgregar()) return;
+    const todas = this.todas();
+    const agregada = textoDePartes(agregarParte([], this.unidad(), leerNumero(this.texto()).valor));
+    this.partes.set(todas);
+    this.texto.set('');
+    const sig = siguienteUnidad(this.unidades(), todas);
+    if (sig) this.unidad.set(sig);
+    this.anuncio.set(`Agregaste ${agregada}.${sig ? ` Ahora ${nombreDeUnidad(sig)}.` : ''}`);
+    setTimeout(() => this.campo?.nativeElement.focus(), 0);
+  }
+
+  quitarUltima(): void {
+    const quitada = this.ultimaParte();
+    this.partes.update((p) => p.slice(0, -1));
+    this.anuncio.set(`Quitaste ${quitada}.`);
+    setTimeout(() => this.campo?.nativeElement.focus(), 0);
+  }
+
   guardar(): void {
-    const valor = leerNumero(this.texto()).valor;
-    if (valor == null || this.errorNumero() || !this.puedeGuardar()) return;
-    this.enviar(valor);
+    if (!this.puedeGuardar()) return;
+    const todas = this.todas();
+    if (this.partes().length && todas.length > 1) {
+      this.enviar({ parts: todas.map((p) => ({ unit: p.unit, quantity: p.quantity })) }, textoDePartes(todas));
+      return;
+    }
+    // Una sola parte (o ninguna agregada): la captura de siempre, con su unidad.
+    const una = this.partes().length ? todas[0] : { unit: this.unidad(), quantity: leerNumero(this.texto()).valor };
+    if (!una || una.quantity == null) return;
+    this.enviar({ quantity: una.quantity, unit: una.unit ?? undefined }, `${una.quantity} ${nombreDeUnidad(una.unit, una.quantity !== 1)}`);
   }
 
   noEsta(): void {
-    this.enviar(0, true);
+    this.enviar({ quantity: 0, unit: this.unidad() ?? undefined }, null);
   }
 
-  private enviar(cantidad: number, noEsta = false): void {
+  /** `dicho` = lo que se contó en palabras para «Listo: …»; `null` = «no está». */
+  private enviar(cuerpo: CountFollowUpTask, dicho: string | null): void {
     const t = this.tarea();
     if (!t || this.enviando()) return;
     this.enviando.set(true);
     this.error.set(null);
+    const noEsta = dicho === null;
     const bin = noEsta ? null : leerUbicacion(this.ubicacion());
-    this.api.contar(t.task_id, { quantity: cantidad, unit: this.unidad() ?? undefined, ...(bin ? { bin_code: bin } : {}) })
+    this.api.contar(t.task_id, { ...cuerpo, ...(bin ? { bin_code: bin } : {}) })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => {
           this.enviando.set(false);
           const nombre = t.name || t.sku || 'el producto';
-          this.hecho.set(noEsta ? `${nombre}, no está` : `${nombre}, ${cantidad} ${nombreDeUnidad(this.unidad(), cantidad !== 1)}`);
+          this.hecho.set(noEsta ? `${nombre}, no está` : `${nombre}, ${dicho}`);
           const resto = (this.tareas() ?? []).filter((x) => x.task_id !== t.task_id);
           if (r.list.status !== 'abierta') {
             this.mostrar([]);
@@ -285,7 +375,9 @@ export class AlmacenSeguimientoContarComponent {
           if (codigo === 'LISTA_TERMINADA') this.terminada.set(true);
           // La tarea dejó de ser suya o ya no existe: se pide la lista otra vez, sin borrar el aviso.
           if (codigo === 'TAREA_NO_ES_TUYA' || codigo === 'TAREA_CANCELADA' || codigo === 'LISTA_TERMINADA') {
-            this.api.misTareas().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (ts) => this.tareas.set(ts ?? []) });
+            // `[ICR.SEG.13]` Con `mostrar`, el producto que llega no hereda el número, la unidad ni las partes del anterior
+            // (con `tareas.set` a secas se quedaban y «Guardar conteo» las mandaba a otro producto). El aviso se conserva.
+            this.api.misTareas().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (ts) => this.mostrar(ts ?? []) });
           }
         },
       });

@@ -255,12 +255,16 @@ export function cuentasParaRepartir(
  * `repartirCobro` en el servidor y Kepler al armar el alta, igual que la de la persona.
  *
  * Sólo reparte cuando no hay nada que decidir:
- *  - el depósito identifica UNA sola cuenta (con dos, el dinero puede ser de cualquiera) y es de las que se pueden
- *    repartir (`cuentasParaRepartir`: forma de pago medida, sucursal encendida, facturas que alcanzan, Kepler sin el cobro);
+ *  - de las cuentas que el depósito reconoce, **una sola** tiene algo por cobrar hasta la fecha del depósito (cualquier
+ *    documento con saldo, fiscal o no): con dos, el dinero puede ser de cualquiera. ⭐ No se pide «una sola cuenta»: el
+ *    mismo código existe en las nueve sucursales (el maestro no está sincronizado), y medido el 2026-12-18 los 12
+ *    depósitos «sin factura exacta» que esperaban a Crédito reconocían 9 cuentas cada uno; con esa regla no se
+ *    repartía ninguno. Y esa cuenta es de las que se pueden repartir (`cuentasParaRepartir`: forma de pago medida,
+ *    sucursal encendida, facturas que alcanzan, Kepler sin el cobro);
  *  - la Suite nunca lo intentó (lo rechazado o en duda espera a una persona);
- *  - ⛔ Kepler no tiene **ningún** cobro de esa cuenta desde 3 días antes del depósito, de cualquier importe: si Crédito
- *    ya lo capturó partido en varios cobros, `cobroDelDepositoEnKepler` no lo ve (busca el importe exacto) y repartirlo
- *    otra vez aplicaría dos veces el mismo dinero.
+ *  - ⛔ Kepler no tiene **ningún** cobro de **ninguna** de esas cuentas desde 3 días antes del depósito, de cualquier
+ *    importe: si Crédito ya lo capturó partido en varios cobros, `cobroDelDepositoEnKepler` no lo ve (busca el importe
+ *    exacto) y repartirlo otra vez aplicaría dos veces el mismo dinero.
  *
  * La regla de imputación: si una factura viva vale exactamente el depósito, ésa (la más vieja, si hay varias): el cliente
  * pagó esa factura. Si no, de la más vieja a la más nueva, y la última se paga en parte. Sólo facturas fiscales fechadas
@@ -274,12 +278,15 @@ export function repartoAutomatico(
   formasMedidas: ReadonlySet<string>,
 ): EleccionDeReparto | null {
   if (x.registro) return null;
-  if (x.cuentas.length !== 1) return null;
+  const de = (k: { sucursal: string; cliente: string }) => (o: { sucursal: string; cliente: string }) =>
+    o.sucursal === k.sucursal && o.cliente.trim().toUpperCase() === k.cliente.trim().toUpperCase();
+  const conSaldo = x.cuentas.filter((k) => hechos.facturas.some((f) => de(k)(f) && Number(f.saldo) > 0.005 && f.fecha <= x.fecha_banco));
+  if (conSaldo.length !== 1) return null;
   const cuentas = cuentasParaRepartir(x, hechos, textos, activas, formasMedidas);
-  if (cuentas.length !== 1) return null;
+  if (cuentas.length !== 1 || !de(conSaldo[0])(cuentas[0])) return null;
   const { sucursal, cliente } = cuentas[0];
   const desde = sumarDiasIso(x.fecha_banco, -DIAS_COBRO_PREVIO);
-  if (hechos.cobros.some((k) => k.sucursal === sucursal && k.cliente.trim().toUpperCase() === cliente && k.fecha_pago.slice(0, 10) >= desde)) return null;
+  if (x.cuentas.some((k) => hechos.cobros.some((c) => de(k)(c) && c.fecha_pago.slice(0, 10) >= desde))) return null;
 
   const vivas = hechos.facturas
     .filter((f) => f.sucursal === sucursal && f.cliente.trim().toUpperCase() === cliente && esFacturaFiscal(f.doc_code)

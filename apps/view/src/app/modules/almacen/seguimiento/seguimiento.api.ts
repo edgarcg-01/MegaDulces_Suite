@@ -136,7 +136,8 @@ export interface MyFollowUpTask {
   due_at: string;
 }
 
-export interface CountFollowUpTask { quantity: number; unit?: string; bin_code?: string }
+/** `[ICR.SEG.13]` Con `parts` («1 caja + 2 paquetes»), el servidor no lee `quantity` ni `unit`: guarda la suma en la base. */
+export interface CountFollowUpTask { quantity?: number; unit?: string; bin_code?: string; parts?: { unit: string; quantity: number }[] }
 export interface CountedFollowUpTask {
   done: { task_id: string; quantity: number; unit: string; unit_factor: number; repeated: boolean };
   list: { status: 'abierta' | 'terminada'; close_reason: string | null };

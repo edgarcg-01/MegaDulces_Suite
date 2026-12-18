@@ -211,7 +211,7 @@ export class AndenDiferenciasComponent {
     if (n == null) return null;
     return n > 0
       ? { texto: 'Las etiquetas salen en tu PC del andén al cerrar.', falta: false }
-      : { texto: 'Abre Recibir camión en la PC del andén con tu usuario: ahí salen las etiquetas.', falta: true };
+      : { texto: 'Abre Recibir compra en la PC del andén con tu usuario: ahí salen las etiquetas.', falta: true };
   });
 
   readonly codigo = signal('');
