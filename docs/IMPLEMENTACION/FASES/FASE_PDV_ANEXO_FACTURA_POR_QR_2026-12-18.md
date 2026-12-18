@@ -5,7 +5,9 @@
 > el QR, deja sus datos fiscales y quien factura la emite **en Kepler, como hoy**, sin volver a teclearlos. No timbra en
 > la Suite ni toca la global (D6 de la fase). El camino 3 (autofactura completa) queda fuera.
 >
-> **Estado:** ficha para el «sí» de Edgar. **No hay código.** Todo lo medido es de prod, en sólo lectura, el
+> **Estado:** ✅ **firmada por Edgar el 2026-12-18**: D1 (a), sólo el ticket de la caja, y D2–D7 como se recomiendan.
+> **R0 lo toma la sesión de la caja** («Auditoría del punto de venta»); la sesión de finanzas sigue con cobranza y
+> cartera. **Todavía no hay código.** Todo lo medido es de prod, en sólo lectura, el
 > 2026-12-18, sobre los 28 días del 20-nov al 17-dic, salvo donde se dice otra fecha.
 
 ## La ficha
@@ -96,7 +98,7 @@ testigo de «este ticket ya se facturó».
 | **Escritura por DocNew** (CAU) | La Suite da de alta en Kepler un documento que **Kepler timbra** (los cobros `U-A-7`) | Camino para D5 (b): la `U-D-5` sin que nadie la teclee, respetando D6 (timbra Kepler) |
 | El emisor CFDI de la Suite | Dormido, 0 timbres (D6) | No se toca |
 
-## 4. Decisiones (de Edgar, con recomendación)
+## 4. Decisiones (de Edgar, con recomendación) — ✅ firmadas el 2026-12-18 como se recomiendan, D1 en (a)
 
 | # | Decisión | Opciones | Recomendación (y por qué) |
 |---|---|---|---|
@@ -116,8 +118,8 @@ acepta para leer los datos); el texto legal del aviso (Jurídico).
 
 > Encargo de Edgar, relayado por la sesión de la caja el 2026-12-18: *«para diseñar use mucha seguridad ya que estamos
 > exponiendo la liga de la empresa, y que use las skills de diseño `diseno` y `auditoria-diseno`»*. La página es
-> pública: se llega desde un papel que puede acabar en manos de cualquiera. Esta sección es **propuesta**: entra con la
-> firma de D1–D7 y se vuelve a revisar con `auditoria-diseno` antes de R1.
+> pública: se llega desde un papel que puede acabar en manos de cualquiera. Entró con la firma de D1–D7
+> (2026-12-18) y se vuelve a revisar con `auditoria-diseno` antes de R1.
 
 **Una sola entrada: el QR del ticket de la caja** (D1). La liga es `<dominio>/factura/t/<token>`. El `token` son
 **16 bytes al azar** (128 bits) en base64url, 22 caracteres: no se puede adivinar ni recorrer, y quien lo tiene tiene
