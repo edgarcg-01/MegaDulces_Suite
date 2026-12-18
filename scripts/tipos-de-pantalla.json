@@ -18,6 +18,7 @@
     "apps/view/src/app/modules/comercial/pages/comercial-order-detail.component.ts": "detalle",
     "apps/view/src/app/modules/comercial/pages/comercial-viajes-tlmk.component.ts": "lista",
     "apps/view/src/app/modules/compras/pages/compras-hallazgos.component.ts": "bandeja",
+    "apps/view/src/app/modules/compras/pages/compras-temporadas.component.ts": "bandeja",
     "apps/view/src/app/modules/contabilidad/pages/contabilidad-cfdi.component.ts": "lista",
     "apps/view/src/app/modules/dashboard/admin-promoters/admin-promoters.component.ts": "catalogo",
     "apps/view/src/app/modules/dashboard/admin-roles/admin-roles-permissions.component.ts": "captura",
