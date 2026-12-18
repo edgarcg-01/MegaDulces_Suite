@@ -59,10 +59,27 @@ describe('[CAU.4.6] el reparto que hace la Suite sola', () => {
     expect(reparte(hechos(1800, DOS, [{ ...cobro, fecha_pago: '2026-12-04' }]))).not.toBeNull();
   });
 
-  it('no reparte si el depósito apunta a dos cuentas', () => {
-    const h = hechos(1800, DOS);
+  it('no reparte si el depósito apunta a dos cuentas con algo por cobrar: el dinero puede ser de cualquiera', () => {
+    const h = hechos(1800, [...DOS, { ...factura('0000400', '2026-11-20', 300), sucursal: '01', doc_code: 'UD1201' }]);
     const x = renglon(h);
     expect(reparte(h, { ...x, cuentas: [...x.cuentas, { ...x.cuentas[0], sucursal: '01' }] })).toBeNull();
+  });
+
+  it('el mismo código en las nueve sucursales: reparte en la única cuenta que tiene algo por cobrar', () => {
+    const SUC = ['00', '01', '02', '03', '04', '05', '06', '07', '08'];
+    const h: HechosCobrosClientes = {
+      ...hechos(1800, DOS),
+      depositos: [{ line_key: 'M1', fecha: '2026-12-08', importe: 1800, textos: ['SPEI RECIBIDO C1001'] }],
+      clientes: SUC.map((s) => ({ sucursal: s, codigo: 'C1001' })),
+    };
+    const x = renglon(h);
+    expect(x.cuentas).toHaveLength(9);
+    expect(repartoAutomatico(x, h, textos(h), new Set(SUC.slice(1)), FORMAS)).toEqual({
+      sucursal: '06', cliente: 'C1001', facturas: [{ docto: 'UD0801-0000951', monto: 1500 }, { docto: 'UD0801-0000960', monto: 300 }],
+    });
+    // Un cobro reciente en OTRA de esas cuentas también lo frena: el código es el mismo cliente para el banco.
+    const cobro = { sucursal: '02', folio: '0000700', cliente: 'C1001', total: 1000, fecha_pago: '2026-12-07', forma_pago: '03', facturas: [] };
+    expect(repartoAutomatico(x, { ...h, cobros: [cobro] }, textos(h), new Set(SUC.slice(1)), FORMAS)).toBeNull();
   });
 
   it('no reparte lo que la Suite ya intentó: lo rechazado o en duda espera a una persona', () => {
