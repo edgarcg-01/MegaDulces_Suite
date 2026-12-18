@@ -1,6 +1,7 @@
 import { Injectable, OnDestroy, inject, signal } from '@angular/core';
 import type { MotivoGaveta } from '@megadulces/contracts/pos/protocolo-caja';
 import { ESC_POS_ESTADO, EstadoGaveta, OrdenGaveta, VENTANA_ORDEN_GAVETA_MS, aperturaDeGaveta, calibrarGaveta, escPosAbrirGaveta, leerEstadoGaveta, sensorTrasOrden } from './caja-motor';
+import type { CausaSensorGaveta } from '@megadulces/contracts/pos/protocolo-caja';
 import { AgenteCajaService } from './agente-caja.service';
 
 /**
@@ -77,9 +78,10 @@ export class GavetaService implements OnDestroy {
   private config: Config | null = this.leerConfig();
   /**
    * `[PDV.SEG]` G1/G2 — El sensor de la gaveta no avisa: `calibracion` (al conectar no vio la apertura) o `no_confirma`
-   * (dos aperturas seguidas que la caja mandó y el sensor no vio). La caja lo dice fijo hasta que vuelva.
+   * (dos aperturas seguidas que la caja mandó y el sensor no vio) o `declarado` (R9: la cajera dijo que estaba cerrada y el
+   * sensor decía «abierta»). La caja lo dice fijo hasta que vuelva, y lo anota en el libro (G3).
    */
-  readonly sensorCaido = signal<'calibracion' | 'no_confirma' | null>(this.config?.sensor === false ? 'calibracion' : null);
+  readonly sensorCaido = signal<CausaSensorGaveta | null>(this.config?.sensor === false ? 'calibracion' : null);
   private fallosSensor = 0;
 
   /** Al entrar a la caja: si esta computadora ya autorizó la impresora, se reconecta sola (sin clic). */
@@ -134,14 +136,32 @@ export class GavetaService implements OnDestroy {
    * Manda el pulso. No marca «abierta» por adelantado: eso lo dice el sensor (o, sin sensor, nadie). `motivo` queda como la
    * orden vigente: si el sensor ve la apertura dentro de la ventana, va al libro con ese motivo y no como `sin_orden`.
    */
-  async abrir(motivo: OrdenGaveta['motivo']): Promise<void> {
-    if (!this.modo || !this.config) return;
+  async abrir(motivo: OrdenGaveta['motivo']): Promise<string | null> {
+    if (!this.modo || !this.config) return null;
     this.orden = { motivo, at: Date.now() };
     // G1: si el sensor está calibrado y la gaveta cerrada, se revisa que vea esta apertura.
     const n0 = this.apertura()?.n ?? 0;
     const revisar = this.config.sensor !== false && this.estado() === 'cerrada';
-    await this.escribir(escPosAbrirGaveta(this.config.pin));
+    const err = await this.escribir(escPosAbrirGaveta(this.config.pin));
+    // R5/R6: la orden no llegó a la impresora. Se dice, y no cuenta contra el sensor (no se mandó nada que pudiera ver);
+    // tampoco queda vigente: abrirla con la llave en esos segundos es «sin_orden», no este motivo.
+    if (err) { this.orden = null; return err; }
     if (revisar) setTimeout(() => this.revisarConfirmacion(n0), VENTANA_ORDEN_GAVETA_MS + 500);
+    return null;
+  }
+
+  /**
+   * `[PDV.SEG]` R9 — La cajera dice que la gaveta está cerrada mientras el sensor dice «abierta» (corto o cable invertido): la
+   * caja deja de creerle al sensor, como si no avisara (se guarda), para que se pueda cobrar. Queda `declarado` (G3).
+   * Conectar de nuevo vuelve a calibrar.
+   */
+  declararCerrada(): void {
+    if (!this.config || this.estado() !== 'abierta') return;
+    this.config = { ...this.config, sensor: false };
+    this.guardarConfig();
+    this.fallosSensor = 0;
+    this.sensorCaido.set('declarado');
+    this.fijar('sin_sensor');
   }
 
   /** G1: ¿el sensor vio la apertura que se mandó? Si la impresora dejó de contestar, eso ya lo dice otro aviso. */
@@ -180,7 +200,9 @@ export class GavetaService implements OnDestroy {
       return 'La impresora no contesta por el programa de la caja. Revisa que esté prendida y con su cable de red.';
     }
     this.orden = { motivo: 'calibracion', at: Date.now() };
-    await this.escribir(escPosAbrirGaveta(0));
+    const err = await this.escribir(escPosAbrirGaveta(0));
+    // R6: si la orden no llegó, el sensor no tuvo nada que ver: no se declara «sin sensor».
+    if (err) { this.orden = null; await this.cerrarPuerto(); return 'No se pudo abrir la gaveta para conectarla. ' + err; }
     const c = calibrarGaveta(antes, await this.esperarByte(CICLO_MS, (b) => ((b ^ antes) & 0x04) !== 0));
     if (c === 'sin_cambio') return this.quedarSinSensor('agente', 0);
     this.config = { nivelCerrada: c.nivelCerrada, baud: 0, pin: 0, transporte: 'agente', sensor: true };
@@ -211,9 +233,10 @@ export class GavetaService implements OnDestroy {
   }
 
   /** Manda bytes por donde vaya la gaveta. Por el programa, cada envío lleva su id: un reintento no abre dos veces. */
-  private async escribir(b: Uint8Array): Promise<void> {
-    if (this.modo === 'agente') { await this.agente.enviar(crypto.randomUUID(), b); return; }
-    await this.escritor?.write(b).catch(() => this.cerrarPuerto());
+  private async escribir(b: Uint8Array): Promise<string | null> {
+    if (this.modo === 'agente') return this.agente.enviar(crypto.randomUUID(), b);
+    if (!this.escritor) return 'La impresora no está conectada.';
+    try { await this.escritor.write(b); return null; } catch { await this.cerrarPuerto(); return 'La impresora dejó de contestar por su puerto.'; }
   }
 
   ngOnDestroy(): void { void this.cerrarPuerto(); }
