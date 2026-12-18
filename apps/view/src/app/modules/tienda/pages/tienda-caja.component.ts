@@ -31,6 +31,7 @@ import { MARCA_PRACTICA, ticketDeCaja } from '../caja-libro/ticket-de-caja';
 import { imprimirTicketVenta } from '../../comercial/ticket-venta';
 import { AgenteCajaService } from '../agente-caja.service';
 import { PIE_PRACTICA_CORTO, bloquesTicketMostrador, escPosDeBloques } from '../ticket-mostrador';
+import { huellaTokenFactura, ligaFactura, nuevoTokenFactura } from '../caja-libro/token-factura';
 import {
   EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
   leerImporte, moverConteo, pesos, siguienteSinContar, avisoTrasEntrar, precioDeOrigen, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
@@ -519,6 +520,8 @@ export class TiendaCajaComponent implements OnDestroy {
   readonly sel = signal(-1);
   readonly destello = signal(-1);
   private readonly ultimo = signal<UltimoEscaneo | null>(null);
+  /** [PDV.VAL] R1a: el código del QR de factura del ticket cobrado (sólo en esta pantalla; al libro va su huella). */
+  private readonly tokenFactura = signal<string | null>(null);
   readonly estado = signal<Estado>('venta');
   readonly pagos = signal<Pago[]>([]);
   /** `[PDV.TPV]` Cobro con tarjeta o transferencia esperando la referencia de su comprobante (sin terminal conectada). */
@@ -1108,7 +1111,12 @@ export class TiendaCajaComponent implements OnDestroy {
 
   /** El ticket queda «cobrado» sólo después de guardarse en el libro de la caja. */
   private async cerrarTicket(): Promise<void> {
-    if (!(await this.anotar(actoTicketCerrado(this.yo, this.ticketId, this.folio(), this.lineas(), this.tot().total, this.pagos(), this.cliente() ? clienteDelTicket(this.cliente()!) : null)))) return;
+    // [PDV.VAL] R1a: el código del QR de factura. Al libro va sólo su huella; el código vive aquí, para el F9 de este ticket.
+    // Si este navegador no puede calcular la huella (sin https), el ticket se cierra igual y sin QR.
+    const token = this.tokenFactura() ?? nuevoTokenFactura();
+    const huella = await huellaTokenFactura(token).catch(() => null);
+    if (!(await this.anotar(actoTicketCerrado(this.yo, this.ticketId, this.folio(), this.lineas(), this.tot().total, this.pagos(), this.cliente() ? clienteDelTicket(this.cliente()!) : null, huella)))) { this.tokenFactura.set(token); return; }
+    this.tokenFactura.set(huella ? token : null);
     this.estado.set('cobrado');
     this.efectivoVendido.update((v) => r2(v + this.pagos().filter((p) => p.forma === 'Efectivo').reduce((a, p) => a + p.aplicado, 0)));
     if (abreGavetaAlCobrar(this.pagos())) void this.cajon.abrir('cobro_efectivo');
@@ -1133,7 +1141,7 @@ export class TiendaCajaComponent implements OnDestroy {
       const ancho = this.agente.columnas();
       const bytes = escPosDeBloques(bloquesTicketMostrador({
         ...datos, caja: this.libro.resumen().identidad?.label ?? null, ahora: new Date(), marca: MARCA_PRACTICA, pie: PIE_PRACTICA_CORTO,
-        fiscal: null, urlFactura: null,
+        fiscal: null, urlFactura: ligaFactura(this.tokenFactura()),
       }, ancho), ancho);
       void this.agente.enviar(crypto.randomUUID(), bytes).then((err) =>
         err ? this.avisar('error', err + ' Luego vuelve a dar F9.') : this.avisar('ok', 'Ticket enviado a la impresora.'));
@@ -1152,6 +1160,7 @@ export class TiendaCajaComponent implements OnDestroy {
     this.cliente.set(null);
     this.sel.set(-1);
     this.ultimo.set(null);
+    this.tokenFactura.set(null);
     this.estado.set('venta');
     this.aviso.set(null);
   }

@@ -108,11 +108,14 @@ export function actoRenglonQuitado(
 /** `[PDV.CLI]` `cliente`: el cliente registrado del ticket (alta de la Suite, clave de Kepler si ya la tiene, nombre y RFC), o `null` si es venta al público. */
 export function actoTicketCerrado(
   actor: string, ticketId: string, folio: string, lineas: LineaCaja[], total: number, pagos: PagoActo[], cliente: ClienteTicket | null = null,
+  /** `[PDV.VAL]` R1a: la huella SHA-256 del código del QR de factura (`token-factura.ts`). Nunca el código en claro. */
+  facturaTokenSha256: string | null = null,
 ): Acto {
   return {
     kind: 'ticket_cerrado', actor,
     payload: {
       practica: true, moneda: MONEDA, ticket_id: ticketId, folio,
+      ...(facturaTokenSha256 ? { factura_token_sha256: facturaTokenSha256 } : {}),
       cliente: cliente ? { id: cliente.id ?? null, clave: cliente.clave ?? null, nombre: cliente.nombre, rfc: cliente.rfc } : null,
       total_con_impuestos: r2(total),
       renglones: lineas.map(renglon),

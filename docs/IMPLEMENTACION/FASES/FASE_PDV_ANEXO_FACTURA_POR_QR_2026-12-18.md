@@ -207,6 +207,16 @@ desde un celular, así que se revisa a 390 px.
 
 **Lo que cambia para R1:** los datos que ya tenemos de un RFC salen **de su último CFDI timbrado** (`fiscal.cfdis`: `receptor_nombre`, `receptor_domicilio`, `receptor_regimen`), que el SAT ya validó, y no de la ficha de Kepler, que puede traer otro CP según la sucursal. `kdfe33m1` queda de respaldo para la razón social. `fiscal.cfdis` llega al 17-dic: su carga continua es un riesgo que R1 mide.
 
+### R1 · cómo se parte (sesión de la caja, 2026-12-18, «empiézalo ya» de Edgar)
+
+| # | Qué | Estado |
+|---|---|---|
+| R1a | **El código en la caja.** Al cobrar, la caja genera el código (16 bytes al azar, 22 caracteres) y anota en `ticket_cerrado` sólo su huella (`factura_token_sha256`), con la misma pieza que sella el libro (`huella.ts`: WebCrypto o JavaScript puro sin https). El código en claro vive en la pantalla para el QR de ese ticket; el QR no sale mientras `URL_FACTURA_PUBLICA` sea nula. Sin índice todavía: 76 eventos en `pos_events`; el índice entra con la tabla de pedidos (R1c), porque una migración que sólo crea un índice frena el despliegue | 🔨 en código |
+| R1b | **La consulta pública** `GET` por el código: sucursal, fecha, total y si se puede pedir la factura; el tenant lo fija el servidor (`FACTURA_PUBLICA_TENANT_ID`, luego `DEFAULT_TENANT_ID`, como los demás procesos sin sesión); un solo mensaje para «no existe» y «aún no llega» (S2); límite propio (S3) | ⬜ |
+| R1c | **El pedido**: tabla con índice único por ticket (S5) y el índice de la huella; el RFC y sus datos con las validaciones de Alta de clientes (S8); 3 RFC distintos por código (S3) | ⬜ |
+| R1d | **La página** `/factura/t/:código`, tipo `captura`, Storefront, con `diseno` y `auditoria-diseno` y el aviso de privacidad (S9, S12) | ⬜ |
+| R1e | **El convertidor** se salta los tickets con pedido abierto, y el pedido vence (D4 b) | ⬜ |
+
 **Lo que sigue de R0 (C1 → C3):** una función de sólo lectura que, dado (sucursal, caja, folio) de un ticket, diga si existe en Kepler y cuál comprobante lo cubre (`U-D-5`, `U-D-12`, global o ninguno), con el índice que la sostenga en `kdm2` (hoy se busca por la cabecera de la global). Los tickets de la caja de la Suite todavía no llegan a Kepler: se prueba con tickets de Kepler.
 
 ## 6. Pruebas (A.3b: en el CI o en una copia, nunca sobre lo vivo)
