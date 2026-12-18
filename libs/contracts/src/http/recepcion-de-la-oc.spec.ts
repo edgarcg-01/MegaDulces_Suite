@@ -19,6 +19,10 @@ describe('[PQ.112.4] V0 — cuánto de la OC llegó', () => {
     expect(textoDeRecepcion({ renglones: 5, sin_llegar: 1, oc: '0001' })).toBe('Falta 1 de 5 renglones de la OC 0001 por llegar');
   });
 
+  it('una OC de un solo renglón no dice «1 de 1 renglones»', () => {
+    expect(textoDeRecepcion({ renglones: 1, sin_llegar: 1, oc: '0002' })).toBe('Falta el único renglón de la OC 0002 por llegar');
+  });
+
   it('nada llegó en ningún renglón también es parcial (la OC tiene orden de entrada, pero no de esto)', () => {
     expect(estadoDeRecepcion({ renglones: 5, sin_llegar: 5 })).toBe('parcial');
   });
