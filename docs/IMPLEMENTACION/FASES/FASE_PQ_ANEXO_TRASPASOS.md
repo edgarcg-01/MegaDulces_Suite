@@ -1039,9 +1039,9 @@ con quien recibe; eso es el simulacro.
 
 ## 11. Anexo T.6 — El traspaso sale en la unidad en que se levantó (`[PQ.197]`, ficha, 2026-12-16)
 
-**Estado: R1 🧪 programada y probada en local (2026-12-17), sin PR.** DT31–DT35 contestadas por Francisco y firmadas por
-Edgar el 2026-12-16 (lo confirmó Francisco). Falta el PR, la migración `20261217000054`, el ensayo desde `md` y el recorrido
-07→08 con gente. R2 (kilos con dos decimales en la captura) no ha empezado. Lo construido, en §11.5.
+**Estado: R1 en prod desde el 2026-12-17** (#813, `c125c9213`; visto en `/api/health` a las 14:40). DT31–DT35 contestadas por
+Francisco y firmadas por Edgar el 2026-12-16. El ensayo contra Kepler real pasó: lo dijo Edgar a Francisco, la salida no quedó
+aquí. Falta mirar el primer traspaso real y el recorrido 07→08 con gente. R2 (kilos con dos decimales en la captura) no ha empezado. Lo construido, en §11.5.
 
 ```
 FICHA: el traspaso sale en la unidad en que se levantó
@@ -1143,8 +1143,9 @@ Lo que suma o calcula (motor, existencias, costo, descuento del embarque, negado
 
 ### 11.4 Lo NO medido
 
-1. Por qué 6 de los 62 pedidos no se encuentran en Kepler por la marca `c24`: si alguien la cambia al editar, la búsqueda de
-   DT35 no los vería. Se comprueba en el ensayo.
+1. ~~Por qué 6 de los 62 pedidos no se encuentran en Kepler por la marca `c24`.~~ Medido el 2026-12-17 (ya son 7): los siete
+   están terminados (`c43 = F`) y la marca quedó vacía (3, Padre Hidalgo) o con una nota de quien surtió (4, Canindo). Se pierde
+   al surtir, así que la búsqueda de DT35 cubre el reenvío inmediato, no el de un pedido ya surtido.
 2. `RQ-2026-04848`: ninguno de sus 11 renglones en Kepler es de los pedidos en la Suite. Causa sin medir.
 3. El ensayo contra Kepler real: pide las claves de `md`, lo corre Edgar. Termina en `ROLLBACK`, así que la primera escritura
    de verdad se mira renglón por renglón en el recorrido con gente, hasta la presentación que Kepler pone en el embarque.
@@ -1155,7 +1156,7 @@ Lo que suma o calcula (motor, existencias, costo, descuento del embarque, negado
 
 **Fuera de esta ficha → `[PQ.198]`:** el reintento automático sólo toma compras (`source_type = 'supplier'`), aunque el
 comentario de `soltarPedidoDeSucursal` diga que recoge los traspasos. Lo que topa un día no sale al siguiente. No se sube el
-tope ni se reintentan antes de PQ.197: saldrían en paquetes, y no se ha medido cuáles ya se teclearon a mano.
+tope ni se reintentan antes de PQ.197: saldrían en paquetes, y no se ha medido cuáles ya se teclearon a mano. Ficha: §12.
 
 ### 11.5 R1, lo construido (2026-12-17)
 
@@ -1180,3 +1181,146 @@ el ensayo rebotaba solo.
 
 **Límites.** La ficha de la requisición en la Suite sigue en cajas (la unidad va en su nota). Una mesa abierta desde antes del
 despliegue recibe «recárgala y vuelve a generarlo».
+
+## 12. Anexo T.7 — El traspaso aprobado que no sale (`[PQ.198]`, ficha, 2026-12-17)
+
+**Estado: R1 en código, el motor (envío 1 de 2), local y sin PR.** Francisco pidió empezar por aquí el 2026-12-17, antes que la R2
+de §11, y ese día aceptó DT36–DT39; Edgar las firmó el mismo día. Lo hecho y lo que cambió contra el plan, en §12.6.
+
+```
+FICHA: un traspaso aprobado sale, o dice por qué no
+1. Acto:       lo que Compras o la sucursal aprueban llega a quien surte el mismo día; lo que no, se sabe y se vuelve a pedir
+2. Quién:      Compras (la mesa y Requisiciones), la sucursal que pide (Autoabasto), quien surte (recibe más pedidos)
+3. Cuándo:     ya está pasando. Los detenidos se cierran solos entre el 19 y el 24 de diciembre
+4. Tamaño:     grande: escribe en Kepler, cambia una regla firmada (D29) y lleva una migración chica
+5. Datos:      la requisición de la Suite. Testigo: los U-D-40 de Kepler, los de la Suite (c24 = RQ-…) y los tecleados a mano
+6. Heredado:   D29 (cierre a los 7 días), [PQ.26] (reintento de compras), [AB.24] y D14 (lo aprobado no se resta), [PQ.197]
+7. Decisiones: DT36–DT39, abajo
+8. Rebanadas:  R0 sin código (mirar, tope, volver a generar); R1 reintento, freno, cierre y avisos (C0 → C3)
+9. Pruebas:    CI sin Kepler y con Postgres real; el primer día se comparan los de la Suite contra los de Kepler
+```
+
+### 12.1 Lo medido (2026-12-17 15:38, `pg-prod`, sólo lectura)
+
+| Qué | Medido |
+|---|---|
+| Traspasos aprobados del 14 al 17-dic contra los que salieron | 230 aprobados, 79 salieron (34 %) |
+| Detenidos desde el 12-dic | 159: 148 por el tope de 5 al día, 8 por la plantilla vacía del 12-dic (arreglada en `[PQ.134]`) y 3 porque la caja no coincide |
+| Quién los surte | CEDIS 64, Padre Hidalgo 57, Morelia Abastos 36, Canindo 2. Los pidió la propia sucursal: 5 |
+| Cerrados solos del 1 al 17-dic | 942: 772 con la escritura apagada, 13 por el tope, 157 por otra causa o sin intento |
+| Renglones detenidos que alguien ya tecleó a mano en Kepler | 139 de 1,123 (12 %); con la misma cantidad, 33 de esos 139 |
+| Ya salieron en otro pedido de la Suite · repetidos en otro detenido más nuevo | 33 · 102 |
+| **Nadie los ha pedido en Kepler** | **849 (76 %)**. A 591 de ellos la existencia de la sucursal no les llega a 7 días (428 están en cero) |
+| Detenidos sin unidad guardada (anteriores a `[PQ.197]`) | 1,116 de 1,123; 831 son cajas enteras que saldrían en paquetes |
+
+**Cuántos pedidos al día serían sin el tope**, contra los que esa sucursal ya surte tecleados a mano:
+
+| Surte | Aprobados por día, promedio · máximo (14 al 17-dic) | Salen hoy, a lo más | A mano por día, promedio · máximo (30 días) |
+|---|---|---|---|
+| CEDIS | 21 · 32 | 5 | 29 · 53 |
+| Padre Hidalgo | 20 · 28 | 5 | 7 · 14 |
+| Morelia Abastos | 12 · 14 | 5 | 14 · 36 |
+| Canindo | 5 · 7 | 5 | 4 · 11 |
+
+### 12.2 Lo que pasa hoy con un traspaso detenido (leído en `origin/main`)
+
+1. **No se reintenta.** `reintentarKepler` sólo toma compras. Lo que topó el lunes sigue ahí el jueves aunque ya haya cupo.
+2. **A la sucursal se lo quita de su pedido.** En Autoabasto ese producto dice «Compras ya lo planeó» y queda fuera del
+   sugerido durante 7 días (`bloqueoDelRenglon`), aunque nadie lo vaya a mandar. Le queda el pedido a mano, o teclearlo en Kepler.
+3. **La mesa de Compras sí lo vuelve a sugerir** (no se resta, D14), y de ahí salen los repetidos.
+4. **El aviso dice otra cosa.** Al generar, Compras lee «N aprobadas y en camino a Kepler»: sólo descuenta las de escritura
+   apagada, no las que toparon. Y el cierre a los 7 días explica que «la escritura de traspasos está apagada», que ya no es cierto.
+5. **Lo que pidió una sucursal no se cierra nunca** y le sigue diciendo «Ya lo pediste a Compras» hasta cumplir 7 días.
+
+### 12.3 La forma que se propone
+
+**R0, sin código.** Mañana salen los primeros cinco de cada sucursal con la unidad correcta y se miran contra Kepler. Si están
+bien, Edgar sube el tope en «Escritura a Kepler» y Compras vuelve a generar lo que falte, con la cantidad de ese día.
+
+**R1.** La primera versión de este plan no llevaba migración y tenía un hueco grave. Una crítica en sólo lectura (Codex, 2026-12-17)
+lo encontró y se comprobó en el código: `pushToKepler` lee la requisición, suelta la transacción y habla con Kepler; si en ese
+rato corre el cierre, queda un pedido real en Kepler con la requisición cancelada. Así queda:
+
+1. **Apartar antes de escribir.** Tres columnas nulas en `purchase_requisitions`: estado del envío, intentos y hora del último. Es la
+   forma de la solicitud de gasto (`[PGP.122.6]`) y de la orden de entrada (`[PQ.112.6]`). La apartan todos los caminos que escriben:
+   el reintento, el botón de la ficha, `enviar`, `enviarMano` y el lote. Lo apartado no se cierra ni se captura a mano.
+2. **Nada se cierra sin preguntarle a Kepler por su folio** (`yaEscrito`, por `c24`). Si está, se liga; si no contesta, queda «por
+   confirmar» y no se cierra. Un fallo al confirmar hoy vuelve como «rechazada»: cuenta como dudoso.
+3. **El freno contra lo tecleado a mano se lee en el Kepler de quien surte**, no en la copia: es el mismo servidor donde se va a
+   escribir y no tiene retraso. Busca los `U-D-40` de ese destino, vivos, capturados después de la aprobación (`c68` + `c69`) y con
+   alguno de esos productos. El propio folio se busca antes, para no confundirlo con uno a mano. Aplica del segundo intento en
+   adelante: una sucursal puede pedir dos veces el mismo día. `push-kepler-forzado` se extiende al traspaso.
+4. **Lo dispara una tarea del worker cada 30 minutos**, una corrida a la vez (`cron-single-flight`). Hoy el reintento y el cierre sólo
+   corren si alguien abre Requisiciones, y la hora del último intento vive en la memoria de cada una de las dos réplicas de la API.
+   Toma también lo aprobado que se quedó sin folio y sin motivo, porque el proceso se cayó entre aprobar y mandar.
+5. **El tope se vuelve a contar con el contador tomado**, para que dos envíos a la vez no se pasen.
+6. **El cierre lleva su propio plazo.** `VENTANA_YA_PEDIDO_DIAS` también decide qué se resta en Autoabasto y en la mesa, y cuánto se ve
+   un rechazo: sigue en 7. El corte es la medianoche de México que termina el día siguiente a la aprobación.
+7. **Avisos.** Al generar, «se están mandando a Kepler»: el lote contesta antes de terminar de mandar. En «Lo pedido», cuántos no
+   salieron y por qué. En Autoabasto, `compras_lo_planeo` mezcla lo que falta aprobar con lo aprobado: se separan. Lo que se cierra
+   solo no dice «RECHAZADA».
+
+Sólo se reintenta lo que guarda su unidad, así que los viejos quedan fuera por esa misma regla.
+
+**Pruebas de R1, con Postgres real y su negativa:** cierre durante un envío, respuesta perdida, dos corridas a la vez, tope con dos
+envíos a la vez, tecleado a mano antes y después de la aprobación, y Kepler sin contestar.
+
+### 12.4 Decisiones
+
+| # | Qué se decide | Propuesta | Francisco | Edgar |
+|---|---|---|---|---|
+| DT36 | ¿Qué tope lleva cada sucursal que surte? | CEDIS 40, Padre Hidalgo 35, Morelia Abastos 20, Canindo 10; las demás siguen en 5. Arriba del día más alto: frena una falla, no el trabajo. Se sube después de mirar los primeros | Sí (2026-12-17) | Firmo (2026-12-17) |
+| DT37 | ¿Qué se hace con los 159 detenidos? | No se mandan: 274 renglones ya están pedidos o repetidos, y casi todos saldrían en paquetes. Se dejan cerrar y Compras vuelve a generar lo que falte | Sí (2026-12-17) | Firmo (2026-12-17) |
+| DT38 | ¿Se reintenta lo que no salió? | Sí, hasta el final del día siguiente, y nunca si alguno de sus productos ya se tecleó en Kepler | Sí (2026-12-17) | Firmo (2026-12-17) |
+| DT39 | ¿Cuándo se cierra lo que no salió? Cambia D29 (7 días) | Al terminar el día siguiente, con su motivo, también lo que pidió la sucursal. Si Kepler no contesta, espera a confirmarlo. Incluye cambiar las pruebas que hoy fijan los 7 días y el texto (ley 16) | Sí (2026-12-17) | Firmo (2026-12-17) |
+
+### 12.5 Lo NO medido
+
+1. Si quien surte tiene existencia para lo que se le pide. Va en la consulta del 18-dic; si no la tiene, subir el tope sólo
+   cambia «no salió» por «no te lo surtieron».
+2. Si el almacén de Padre Hidalgo puede con la carga: pasaría de unos 12 pedidos al día (7 a mano y 5 de la Suite) a unos 27.
+3. Cuántos de los 428 renglones en cero son mercancía que esa sucursal no maneja: 276 los surte Morelia Abastos, y un solo día
+   hacia Morelia Madero trajo 327 renglones en 5 pedidos.
+4. Cuántas veces una sucursal quiso pedir algo y la detuvo «Compras ya lo planeó».
+
+**Fuera de esta ficha.** Juntar en un solo pedido los que van de la misma sucursal a la misma el mismo día (hay rutas con 8).
+
+### 12.6 R1, envío 1: el motor (2026-12-17, local, sin PR)
+
+R1 va en dos envíos. Éste lleva el motor; el segundo, los avisos de «Lo pedido», la separación en Autoabasto y el botón «Mandar de
+todos modos» en la pantalla (la ruta ya lo acepta).
+
+| Pieza | Dónde |
+|---|---|
+| Tres columnas nulas, con su CHECK: estado del envío (`sending` / `unconfirmed`), intentos y hora | mig `20261217173320` |
+| Apartar antes de escribir y soltar al terminar, en `pushToKepler`, el único punto por el que pasan todos los caminos | `commercial-replenishment.service.ts` |
+| Lo apartado no se captura a mano (`markOrdered` contesta que se está mandando) | ídem, `setEstado` |
+| Freno contra lo ya pedido, desde el segundo intento, en el Kepler de quien surte; «Mandar de todos modos» lo salta en un traspaso | `traspaso-repetido.ts`, adapter, `pushToKeplerForzado` |
+| El tope se vuelve a contar con el contador tomado | adapter |
+| Un fallo al confirmar es «no se sabe», no «rechazada», y el traspaso queda por confirmar | adapter y servicio |
+| La tarea del worker, cada 30 min (minutos 7 y 37): cierra lo vencido preguntándole a Kepler y reintenta hasta 20 por corrida | `traspaso-reintento.service.ts` |
+| El cierre: plazo de DT39, también lo que pidió la sucursal; Kepler lo tiene → se liga; cancelado o no lo tiene → se cierra con su motivo; no contesta → por confirmar | `traspaso-no-ejecutado.ts` |
+| Lo que cerró el sistema dice «No salió» en Autoabasto, con su motivo, y no «Rechazada» | `autoabasto-pedido.service.ts` y la pantalla |
+
+**Lo que cambió contra el plan de §12.3:**
+
+1. **No usa `cron-single-flight`.** Ese candado es de transacción y se suelta al terminar la suya; la corrida habla con Kepler fuera
+   de toda transacción. Una corrida a la vez la garantizan el worker único (`replicas: 1`) y la bandera `corriendo`; lo que de verdad
+   impide escribir dos veces es el apartado por requisición, que respetan también el botón y el envío al aprobar.
+2. **El motivo de un Kepler sin respuesta no promete el reintento solo en un traspaso.** No todos se reintentan (sólo los que guardan
+   su unidad, en plazo y con la migración puesta): prometerlo sería falso para los demás. Sigue diciendo «reintenta desde la ficha».
+3. **El cierre ya no corre al leer Requisiciones.** Sólo en el worker. Con la migración ausente, no cierra ni reintenta.
+
+**Pruebas.** Unidad (vitest): 63 casos nuevos en cinco archivos. Postgres real: `test-newdb-traspaso-no-ejecutado.js` reescrita por
+DT39, 36 de 36 contra una copia local con las dos migraciones aplicadas; incluye dos conexiones que mandan la misma requisición a la vez.
+La migración se aplicó, se repitió, se deshizo y se volvió a aplicar en esa copia. Negativas vistas en rojo: sin soltar, sin el motivo
+anterior como reintento, sin saltar la sucursal que topó, cerrando lo que no contestó, sin recontar el tope, sin el «no se sabe», sin el
+freno de lo repetido, el plazo a un día y sin respetar el envío en curso. Cambió por DT39 una prueba que ya existía: la de `[PQ.50]`
+en `requisicion-oc.spec.ts`.
+
+**Hallazgo, sin cambiar.** Si el pedido de la Suite ya está en Kepler pero cancelado, `yaEscrito` lo da por entregado (DT35, para no
+revivirlo): la requisición queda aprobada con ese folio y el cierre ya no la ve. El cierre, en cambio, la cancela diciendo el folio.
+Si importa que digan lo mismo, se decide en R2.
+
+**Falta:** el PR (con el «sí» de Francisco), aplicar la migración antes de soltar, mirar la primera corrida del worker contra lo que
+dice Kepler, y el envío 2.

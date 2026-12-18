@@ -24,6 +24,7 @@ import { OcCancelacionService } from './oc-cancelacion.service';
 import { OcCancelacionController } from './oc-cancelacion.controller';
 import { ReparticionCompraService } from './reparticion-compra.service';
 import { ReparticionCompraController } from './reparticion-compra.controller';
+import { TraspasoReintentoService } from './traspaso-reintento.service';
 
 /**
  * Proyecto Compras / Reabastecimiento (Fase RA — ADR-030).
@@ -47,7 +48,9 @@ import { ReparticionCompraController } from './reparticion-compra.controller';
     { provide: KEPLER_REQUISITION_SINK_PORT, useExisting: KeplerRequisitionSinkAdapter },
     // `[PQ.110]` Cancelar OC en Kepler: apagado por sucursal en kepler_push_switch (tipo cancela_oc).
     KeplerOcCancelAdapter, OcCancelacionService,
-    ReparticionCompraService],
+    ReparticionCompraService,
+    // `[PQ.198]` El traspaso aprobado que no salió: reintento y cierre, cada 30 min en el worker.
+    TraspasoReintentoService],
   exports: [CommercialReplenishmentService, CommercialPurchaseOrdersService, PurchaseAdjustmentsService],
 })
 export class CommercialReplenishmentModule {}
