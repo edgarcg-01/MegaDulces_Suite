@@ -17,9 +17,9 @@ FICHA: Factura pedida por QR
 2. Quién:      el cliente (su celular, sin cuenta) · quien factura en la sucursal (hoy 57 usuarios de Kepler,
                de 3 a 11 por sucursal) · Contabilidad, sólo si el ticket ya entró en la global · Jurídico,
                el aviso de privacidad
-3. Cuándo:     sin fecha. Con el QR en el ticket, depende de que la caja de la Suite venda de verdad (D1 y R4 de
-               la fase PDV); con el QR fijo en el mostrador (D1 de abajo), sirve con los tickets de Kepler de hoy.
-               No es un evento con gente a la vez
+3. Cuándo:     sin fecha. El QR va sólo en el ticket de la caja de la Suite (D1, Edgar, 2026-12-18), así que
+               depende de que la caja venda de verdad y de que su ticket llegue a Kepler (DB y R4 de la fase
+               PDV, en espera del proveedor). No es un evento con gente a la vez
 4. Tamaño:     GRANDE (ver abajo)
 5. Datos:      §2
 6. Heredado:   §3
@@ -69,6 +69,17 @@ cabecera (`kdm1.c37 = 10`, `c38` caja, `c39` folio; [`ERP_KEPLER.md` §3.d](../.
   usados en 28 días: `D01`, `G01`, `G03`, `I03`, `S01`). **Dónde guarda Kepler la razón social, el CP fiscal y el correo
   del receptor está NO MEDIDO**: se mide en R0 antes de diseñar el pedido.
 
+**Lo que ya tenemos del cliente, para no pedirlo** (medido el 2026-12-18, por la forma del dato; se confirma en R0):
+
+| Dato | Dónde | Lo medido |
+|---|---|---|
+| Sucursal, caja, folio, fecha y total | El ticket de la caja, por su token | Todo: el cliente no teclea nada del ticket |
+| Cliente y RFC, si la cajera lo puso | El ticket (`[PDV.CLI]`) | Todo, cuando se registró en la venta |
+| Razón social del receptor | La última factura de ese RFC, `kdfe33m1.c35` | 1,167 de 1,247 facturas con RFC (20-nov a 17-dic); 495 valores para 491 RFC |
+| Régimen y uso | La última factura de ese RFC, `c39` y `c38` | En todas |
+| CP | Ficha del cliente, `kdud.c27` | 996 de 1,007 clientes con RFC (sucursal 01). **Que sea el domicilio fiscal y no el de entrega: NO MEDIDO** |
+| Correo | Ficha del cliente, `kdud.c11` | Sólo 47 de 1,007 (4.7 %). `kdfe33m1` no trae correo ni el CP del receptor |
+
 **Dónde vive hoy en la Suite:** en ningún lado como pedido. Lo que existe es de lectura:
 **Finanzas › Cortes y arqueos › Facturas de contado** (`[CSU.30]`) lista las `U-D-5` y `U-D-12` con su ticket, y es el
 testigo de «este ticket ya se facturó».
@@ -81,7 +92,7 @@ testigo de «este ticket ya se facturó».
 | **Alta de clientes** (`libs/commercial/.../customer-onboarding`) | Valida el RFC, lee la constancia, tiene los catálogos de régimen y uso, busca el CP y da de alta al cliente en Kepler (escritor con interruptor) | La página del QR usa **estas** piezas, no otras (ley 9). Con D3 (b), el cliente nuevo entra por aquí |
 | **La liga pública del cliente** (`/deposito/<token>`, CAU) | Página sin cuenta, con liga firmada | El patrón para la página del QR: sin cuenta, firmada, con límite de uso |
 | **Facturas de contado** (`[CSU.30]`) | Lista las facturas de ticket con su ticket | Es el testigo de «ya facturado»; el pedido se cierra al verla ahí, no porque alguien lo marque |
-| **El cliente en la caja de la Suite** (`[PDV.CLI]`) | El ticket guarda clave y RFC del cliente registrado | Al cliente ya registrado no le hace falta el QR: su factura sale del ticket (cuando la caja venda de verdad) |
+| **El cliente en la caja de la Suite** (`[PDV.CLI]`) | El ticket guarda clave y RFC del cliente registrado | Si el ticket trae al cliente con RFC, el QR no le pide nada: un botón (§4b) |
 | **Escritura por DocNew** (CAU) | La Suite da de alta en Kepler un documento que **Kepler timbra** (los cobros `U-A-7`) | Camino para D5 (b): la `U-D-5` sin que nadie la teclee, respetando D6 (timbra Kepler) |
 | El emisor CFDI de la Suite | Dormido, 0 timbres (D6) | No se toca |
 
@@ -89,10 +100,10 @@ testigo de «este ticket ya se facturó».
 
 | # | Decisión | Opciones | Recomendación (y por qué) |
 |---|---|---|---|
-| **D1** | Dónde está el QR | (a) en el ticket de la caja de la Suite · (b) un QR fijo en el mostrador y en la reimpresión del ticket: el cliente teclea sucursal, folio y total del ticket de Kepler | **(b) primero.** (a) no tiene tickets reales hasta que la caja venda (D1 de la fase sin respuesta). Con (b) se mide el uso con los tickets de hoy; folio, total y fecha deben coincidir con el ODS, así que un dato inventado no entra. (a) llega sola con la caja |
+| **D1** | Dónde está el QR | (a) en el ticket de la caja de la Suite · (b) un QR fijo en el mostrador y en la reimpresión del ticket: el cliente teclea sucursal, folio y total del ticket de Kepler | ✅ **Decidida por Edgar, 2026-12-18: sólo (a)**, «usemos sólo el ticket de la caja». El ticket ya trae todos sus datos, así que el cliente no teclea nada del ticket. La recomendación era (b) primero; se descarta. Costo: no hay QR hasta que la caja venda de verdad |
 | **D2** | Quién recibe el pedido, y dónde | (a) la sucursal del ticket, en una bandeja en Tienda · (b) una persona central | **(a).** Hoy facturan 57 personas de sucursal, el 95.6 % el mismo día. La bandeja avisa al llegar y dice cuántos esperan. El pedido que ya no se puede facturar en sucursal (D4) pasa a Contabilidad |
 | **D3** | El cliente nuevo | (a) el pedido sólo trae los datos y quien factura da de alta al cliente en Kepler · (b) el pedido entra a Alta de clientes y la Suite da de alta al cliente en Kepler con el escritor que ya existe | **(b).** Las 1,117 facturas con RFC necesitaron al cliente dado de alta, y ésa es la captura más larga. Usa una pieza que ya existe, con su interruptor |
-| **D4** | El ticket que ya está en la global o ya se convirtió en `U-D-12` (§12 R4) | (a) se acepta siempre y va a Contabilidad, que cancela la global (motivo 04) y la reexpide · (b) se acepta el día del ticket y el siguiente; después, el QR dice que se pida en la sucursal | **(b), con el convertidor saltándose los tickets con pedido.** Cubre el 96.8 % de lo que se factura hoy (mismo día o siguiente). Cancelar una global es de Contabilidad y no debe abrirse a cualquiera con un celular. Lo demás sigue como hoy, en el mostrador (R5) |
+| **D4** | El ticket que ya está en la global o ya se convirtió en `U-D-12` (§12 R4) | (a) se acepta siempre y va a Contabilidad, que cancela la global (motivo 04) y la reexpide · (b) se acepta el día del ticket y el siguiente; después, el QR dice que se pida en la sucursal | **(b), con el convertidor saltándose los tickets con pedido.** Cubre el 96.8 % de lo que se factura hoy (mismo día o siguiente). Cancelar una global es de Contabilidad y no debe abrirse a cualquiera con un celular. Lo demás sigue como hoy, en el mostrador (§12 R5) |
 | **D5** | Quién emite la factura | (a) quien factura, en Kepler, como hoy, con los datos del pedido a la vista · (b) la Suite da de alta la `U-D-5` en Kepler por DocNew y Kepler la timbra | **(a) en la primera entrega y (b) después**, con ensayo fuera de horario y su interruptor (ley 7), como los cobros de CAU. (b) respeta D6: timbra Kepler |
 | **D6** | Cómo le llega la factura al cliente | (a) Kepler la manda (si está configurado: **NO MEDIDO**) · (b) la Suite le avisa por correo con la liga | **(b)**, pero hasta arreglar la autenticación de correo del dominio (hoy a Hotmail llega como spam). Antes, la página del QR dice cuándo y por dónde la recibe |
 | **D7** | El aviso de privacidad (§12 R9, `[PDV.CLI]` CLI.1) | Un texto propio · el mismo de CLI.1 | **El mismo texto, una sola aprobación de Jurídico.** La página lo muestra antes de enviar; los datos sólo sirven para facturar; nada de fines comerciales sin consentimiento aparte |
@@ -108,14 +119,22 @@ acepta para leer los datos); el texto legal del aviso (Jurídico).
 > pública: se llega desde un papel que puede acabar en manos de cualquiera. Esta sección es **propuesta**: entra con la
 > firma de D1–D7 y se vuelve a revisar con `auditoria-diseno` antes de R1.
 
-**Dos entradas, una sola página.** Se publica en el dominio público de la Suite (el mismo que ya sirve
-`/deposito/:token`, por el túnel). Es **el mismo origen** que la API, así que **no se toca CORS**. Tampoco hace falta
-una credencial nueva (ver el formato del ticket de la caja).
+**Una sola entrada: el QR del ticket de la caja** (D1). La liga es `<dominio>/factura/t/<token>`. El `token` son
+**16 bytes al azar** (128 bits) en base64url, 22 caracteres: no se puede adivinar ni recorrer, y quien lo tiene tiene
+el papel. La página se publica en el dominio público de la Suite (el mismo que ya sirve `/deposito/:token`, por el
+túnel). Es **el mismo origen** que la API, así que **no se toca CORS**, y no hace falta una credencial nueva.
 
-| Entrada | Liga | Qué prueba que quien llega tiene el ticket |
+**Lo que el cliente llena** (pedido de Edgar: «son datos que ya tenemos»):
+
+| Caso | Qué teclea | Cómo |
 |---|---|---|
-| **QR fijo** del mostrador y de la reimpresión (D1 b, tickets de Kepler) | `<dominio>/factura`, **sin ningún dato del ticket** | El cliente teclea sucursal (por nombre), folio, fecha y **total al centavo**; los cuatro deben coincidir con el ticket en `kepler_ods` |
-| **QR del ticket de la caja de la Suite** (R5) | `<dominio>/factura/t/<token>` | El `token`: **16 bytes al azar** (128 bits) en base64url, 22 caracteres. No se puede adivinar ni recorrer |
+| El ticket ya trae al cliente con RFC (la cajera lo puso) | **Nada**: un botón, «Pedir mi factura» | Se factura a ese cliente. La página no muestra sus datos; dice «a nombre del cliente registrado en tu compra» |
+| El teléfono ya pidió una factura antes | **Nada**: un botón | El teléfono recuerda los datos del cliente, sólo si la persona marca «Recordar en este teléfono». Se guardan en el teléfono, no en la liga |
+| El RFC ya facturó con nosotros (el 77 % de las facturas con RFC) | **Sólo el RFC** | Se usan razón social, régimen, uso y CP de su última factura y de su ficha. La página dice «Ya tenemos tus datos» **sin mostrarlos** (S4). Si cambiaron, «Mis datos cambiaron» abre los campos |
+| Cliente nuevo | RFC, razón social, régimen, CP y uso (5 campos) | Con los catálogos y validaciones de Alta de clientes. El uso se propone según el régimen |
+
+El correo es opcional mientras D6 espera (la factura llega por correo sólo cuando el del dominio deje de caer en spam).
+Leer la constancia con la cámara, para no teclear los 5 campos del cliente nuevo, queda para después (S10).
 
 **El token de la caja, y lo que la caja tiene que anotar** (funciona sin red):
 1. Al cerrar la venta, la caja genera el token con `crypto.getRandomValues` (16 bytes → base64url, sin relleno). Nunca
@@ -135,10 +154,10 @@ y no necesita una credencial nueva. Si alguien propone firmar, eso es una creden
 
 | # | Regla | Cómo |
 |---|---|---|
-| S1 | **No se puede recorrer ni adivinar** | Folio + fecha + total al centavo en el QR fijo; 128 bits en el del ticket. Nunca un id consecutivo en la liga |
-| S2 | **La respuesta no distingue** «no existe», «no coincide» y «aún no llega» | Un solo mensaje: «No encontramos ese ticket. Si lo acabas de pagar, intenta en unos minutos; si no, pide tu factura en la sucursal». Se revisa además que el tiempo de respuesta tampoco los distinga |
-| S3 | **Límites**: por dirección y por ticket | `@Throttle` propio por dirección, más apretado que el global (el molde de `/deposito`: 10 búsquedas y 3 envíos por minuto). **Y por ticket**: 5 intentos fallidos al día sobre la misma sucursal y folio lo bloquean 24 h, para que no se pueda adivinar el total de un folio que se conoce |
-| S4 | **Lo que se revela, sólo después de la prueba**, y sólo lo que trae el papel | Sucursal, fecha y total. Nunca los artículos, el cajero, el cliente ni el RFC de otra solicitud. Si el ticket ya tiene solicitud: «Este ticket ya tiene una solicitud de factura», sin mostrar con qué datos |
+| S1 | **No se puede recorrer ni adivinar** | 128 bits al azar en la liga. Nunca un folio ni un id consecutivo |
+| S2 | **La respuesta no distingue** «no existe» y «aún no llega» | Un solo mensaje: «No encontramos ese ticket. Si lo acabas de pagar, intenta en unos minutos; si no, pide tu factura en la sucursal». Se revisa además que el tiempo de respuesta tampoco los distinga |
+| S3 | **Límites**: por dirección y por ticket | `@Throttle` propio por dirección, más apretado que el global (el molde de `/deposito`: 10 búsquedas y 3 envíos por minuto). **Y por ticket**: con un mismo token se prueban como mucho 3 RFC distintos, para que un ticket no sirva para averiguar qué RFC son clientes |
+| S4 | **No se revela nada que no traiga el papel** | Sucursal, fecha y total. Nunca los artículos, el cajero, el cliente del ticket ni los datos guardados de un RFC: «Ya tenemos tus datos» no muestra la razón social, el CP ni el correo. Si el ticket ya tiene solicitud: «Este ticket ya tiene una solicitud de factura», sin mostrar con qué datos |
 | S5 | **Una solicitud por ticket** | Índice único `(tenant_id, sucursal, caja, folio)`; reenviar no duplica (ley 6) |
 | S6 | **Sin sesión, sin llaves, sin datos internos** | Ruta sin guardia de sesión, sin el menú ni el marco de la Suite y sin nombres de módulos. `@Public()` sólo en los endpoints de esta página. El tenant lo fija el servidor (de la fila del token o de la configuración del sitio público), nunca la petición; las consultas van con `SET LOCAL app.tenant_id` (ley 8) |
 | S7 | **No escribe en Kepler** | La página sólo crea la solicitud en la Suite. El alta del cliente (R3) y la factura (R4) son actos del personal, detrás de sus interruptores |
@@ -156,12 +175,11 @@ desde un celular, así que se revisa a 390 px.
 
 | # | Qué | Quién la usa primero |
 |---|---|---|
-| R0 | **El ticket facturable**, sólo lectura: dados sucursal, caja, folio, total y fecha, dice si existe, si ya tiene factura viva (`U-D-5`, `U-D-12` o global) y cuál. Mide dónde guarda Kepler la razón social, el CP fiscal y el correo del receptor | Facturas de contado, como columna |
-| R1 | **La página del QR fijo** (D1 b) y el pedido, único por ticket, con el aviso de privacidad (D7) y las validaciones de Alta de clientes. El convertidor se salta los tickets con pedido abierto; el pedido vence al día siguiente (D4 b). No escribe en Kepler | Una sucursal de las de más volumen (La Piedad Abastos o Zamora Centro), con personal interno primero |
+| R0 | **El ticket facturable**, sólo lectura: dado un ticket de la caja, dice si su copia ya llegó a Kepler, si ya tiene factura viva (`U-D-5`, `U-D-12` o global) y cuál. Y **los datos que ya tenemos de un RFC** (§2): confirma que `kdfe33m1.c35` es la razón social y que `kdud.c27` es el CP fiscal | Facturas de contado, como columna |
+| R1 | **El token en la caja y la página del QR** (D1 a): la caja genera y guarda el token y lo imprime; la página pide lo mínimo (§4b) y crea el pedido, único por ticket, con el aviso de privacidad (D7) y las validaciones de Alta de clientes. El convertidor se salta los tickets con pedido abierto; el pedido vence al día siguiente (D4 b). No escribe en Kepler | El piloto de la caja, con personal interno primero |
 | R2 | **La bandeja de la sucursal** en Tienda (D2 a): el pedido con sus datos para copiar, el estado tomado del testigo (R0), no de un clic | Quien factura en esa sucursal |
 | R3 | **El cliente nuevo por Alta de clientes** (D3 b), con su interruptor | La misma sucursal |
 | R4 | **La `U-D-5` por DocNew** (D5 b), con ensayo fuera de horario | La misma sucursal, una semana |
-| R5 | **El QR en el ticket de la caja** (D1 a), cuando la caja venda de verdad | El piloto de la caja |
 
 ## 6. Pruebas (A.3b: en el CI o en una copia, nunca sobre lo vivo)
 
@@ -171,11 +189,13 @@ desde un celular, así que se revisa a 390 px.
   convertidor no toca un ticket con pedido abierto, y sí lo toca cuando vence.
 - **Los datos:** RFC inválido · régimen y uso que el catálogo del SAT no admite juntos · razón social que no coincide
   con el RFC (el timbre la rechaza en CFDI 4.0: se valida antes con lo que ya hace Alta de clientes) · CP inexistente.
-- **El abuso (§4b):** muchos pedidos desde el mismo origen (límite) · un folio tecleado al azar (no encuentra ticket) ·
-  el mismo folio con totales distintos (al quinto fallo se bloquea 24 h) · «no existe», «no coincide» y «aún no llega»
-  dan el mismo mensaje · un token inventado o de 21 caracteres · la respuesta no trae artículos, cajero ni el RFC de
-  otra solicitud · la base guarda el hash del token, no el token · el registro no imprime RFC ni correo · los endpoints
-  públicos no aceptan un `tenant_id` de la petición.
+- **Lo que ya tenemos (§4b):** ticket con cliente registrado (cero campos) · RFC que ya facturó (sólo el RFC, y la
+  página no muestra sus datos) · «Mis datos cambiaron» reemplaza lo guardado · el teléfono no recuerda nada si la
+  persona no lo marca.
+- **El abuso (§4b):** muchos pedidos desde el mismo origen (límite) · un token inventado o de 21 caracteres · «no
+  existe» y «aún no llega» dan el mismo mensaje · un cuarto RFC distinto con el mismo token se rechaza · la respuesta no
+  trae artículos, cajero ni los datos guardados de un RFC · la base guarda el hash del token, no el token · el registro
+  no imprime RFC ni correo · los endpoints públicos no aceptan un `tenant_id` de la petición.
 - **La privacidad:** la bandeja sólo muestra los pedidos de su sucursal y a quien tiene la llave de facturar.
 - **Simulacro antes de poner el QR:** una semana en la sucursal de R1, con cinco tickets de prueba de personal interno
   (cliente nuevo, cliente que repite, ticket del día anterior, ticket ya facturado, datos con error), con la persona que
