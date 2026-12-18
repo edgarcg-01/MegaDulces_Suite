@@ -78,6 +78,7 @@ import {
   PEDIDOS_SUCURSAL_SQL, EMBARCADO_SIN_RECIBIR_SQL, sumarYaPedido, leerEscaleras,
   type FilaPedidos, type FilaEnCamino,
 } from './ya-pedido-sucursal';
+import { MOTIVO_TRASPASO_NO_EJECUTADO } from './traspaso-no-ejecutado';
 // `[AB.34]` Se re-exporta: sus pruebas y otros consumidores lo importaban de aquí.
 export { factorBaseDe } from './ya-pedido-sucursal';
 
@@ -213,12 +214,13 @@ const planeadoComprasSql = (marca: boolean): string => PLANEADO_COMPRAS_SQL + (m
  *  · VIVA (cuenta como «Lo pediste a Compras», no se vuelve a sugerir): por aprobar, o aprobada de
  *    `VENTANA_YA_PEDIDO_DIAS` o menos (pasado eso debería estar en Kepler y contarse como «ya pedido»);
  *  · RECHAZADA de esa misma ventana: sólo se muestra, con su motivo, para que la sucursal sepa por qué.
+ *    `[PQ.198]` Si la cerró el sistema porque no salió a Kepler (sin quién la rechazó), dice NO SALIÓ.
  * Nunca se resta (D14). Las cantidades están en cajas de la mesa.
  */
 const REQ_SUCURSAL_SQL = `
 SELECT r.id, r.folio, r.estado, r.source_type, coalesce(wo.kepler_code, wo.code) AS origen, s.name AS proveedor,
        to_char(r.created_at::date, 'YYYY-MM-DD') AS fecha, (current_date - r.created_at::date)::int AS dias,
-       r.total_cost AS monto, r.rejection_reason AS motivo,
+       r.total_cost AS monto, r.rejection_reason AS motivo, (r.rejected_by IS NULL) AS sin_quien,
        (r.estado = 'pending_approval'
         OR (r.estado = 'approved' AND COALESCE(r.approved_at, r.created_at) >= now() - interval '${VENTANA_YA_PEDIDO_DIAS} days')) AS viva,
        l.product_id, l.final_qty
@@ -245,12 +247,21 @@ SELECT u.nombre FROM identity.user_responsibilities ur
 
 const ESTADO_REQ: Record<string, string> = { pending_approval: 'POR APROBAR', approved: 'APROBADA', cancelled: 'RECHAZADA' };
 
+/**
+ * `[PQ.198]` DT39 — Un traspaso aprobado que nunca salió a Kepler lo cierra el sistema, sin persona y con su
+ * motivo: no lo rechazó Compras, y decir «RECHAZADA» le echaría la culpa a quien no la tiene (ley 12).
+ */
+export function estadoDeRequisicion(q: { estado: string; motivo?: string | null; sin_quien?: boolean | null }): string {
+  if (q.estado === 'cancelled' && q.sin_quien && (q.motivo ?? '').startsWith(MOTIVO_TRASPASO_NO_EJECUTADO)) return 'NO SALIÓ';
+  return ESTADO_REQ[q.estado] ?? q.estado.toUpperCase();
+}
+
 /** ¿Hay cliente de traspaso para esta sucursal? Sin él, lo pedido NO se mide (≠ «cero»). */
 const TIENE_DESTINO_SQL = `SELECT 1 FROM analytics.v_erp_branch_catalog WHERE tenant_id = :t AND suc_code = :suc LIMIT 1`;
 
 
 /** `[AB.29]` Un renglón de una requisición que mandó la sucursal (ver `REQ_SUCURSAL_SQL`). */
-interface FilaReqSucursal { id: string; folio: string; estado: string; source_type: string; origen: string | null; proveedor: string | null; fecha: string; dias: number; monto: string | number | null; motivo: string | null; viva: boolean; product_id: string; final_qty: string | number }
+interface FilaReqSucursal { id: string; folio: string; estado: string; source_type: string; origen: string | null; proveedor: string | null; fecha: string; dias: number; monto: string | number | null; motivo: string | null; sin_quien?: boolean | null; viva: boolean; product_id: string; final_qty: string | number }
 interface FilaPlan { id: string; folio: string | null; estado: string; origen: string | null; fecha: string; dias: number; monto: string | number | null; product_id: string; final_qty: string | number }
 interface FilaDoc { tipo: 'pedido' | 'embarque'; origen: string; serie: number; folio: string; estado: string; fecha: string; dias: number; monto: string | number | null; renglones: number }
 
@@ -1697,7 +1708,7 @@ function documentosViene(
       tipo: 'requisicion' as const,
       origen: q.source_type === 'branch' ? (q.origen ?? '') : '',
       proveedor: q.source_type === 'branch' ? null : (q.proveedor ?? 'Proveedor'),
-      serie: 0, folio: q.folio, estado: ESTADO_REQ[q.estado] ?? q.estado.toUpperCase(), fecha: q.fecha,
+      serie: 0, folio: q.folio, estado: estadoDeRequisicion(q), fecha: q.fecha,
       dias: Number(q.dias), renglones: q.renglones, monto: numONull(q.monto), se_resta: false,
       motivo: q.estado === 'cancelled' ? (q.motivo ?? null) : null, id: q.id,
     })),

@@ -1,8 +1,9 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
 import {
-  RECHAZO_UNIDAD_LEVANTADA_MSG, baseLevantada, rechazoUnidadLevantada,
+  RECHAZO_UNIDAD_LEVANTADA_MSG, baseLevantada, rechazoUnidadLevantada, warehouseName,
   type KeplerRequisitionSinkPort,
+  type KeplerTraspasosBuscados,
   type KeplerRequisitionEntrada,
   type KeplerRequisitionLine,
   type KeplerRequisitionResultado,
@@ -23,6 +24,7 @@ import { renglonKepler } from './renglon-kepler';
 // `[KR.16]` `textoKepler` vive en `kepler-texto.ts` (`[PQ.160]`); se reexporta para no mover a quien ya lo importa de aquí.
 import { textoKepler } from './kepler-texto';
 export { textoKepler };
+import { PEDIDO_REPETIDO_SQL, momentoMx, motivoPedidoRepetido, type PedidoRepetido } from './traspaso-repetido';
 
 /** `[PQ.17]` Piezas enteras de un renglón con fracción de caja, o `null` (misma regla que la mesa y el lote). */
 const piezasEnterasDe = (l: { sku: string; cajas: number; piezas_por_caja?: number | null }): number | null =>
@@ -230,6 +232,36 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
     return { estado: 'entregada', ya_estaba: true, kepler: { sucursal: e.sucursal, folio: String(r.c6).trim(), renglones: Number(r.n) } };
   }
 
+  /**
+   * `[PQ.198]` DT39 — **Antes de cerrar un traspaso que no salió, se le pregunta a Kepler si lo tiene.** Por el
+   * folio de la Suite en `c24` (el folio solo o con algo después de un espacio, la regla de `yaEscrito`), en el
+   * servidor vivo de quien surte. Sólo lee. Nunca lanza: una falla es `sin_respuesta`, y entonces nada se cierra.
+   */
+  async buscarTraspasos(sucursal: string, folios: readonly string[]): Promise<KeplerTraspasosBuscados> {
+    const srv = urlDeServidor(sucursal, process.env);
+    if (!srv.ok) return { estado: 'sin_servidor', motivo: `La Suite no tiene conexión con Kepler de ${warehouseName(sucursal)}` };
+    const lista = [...new Set(folios.map((f) => String(f).trim()).filter(Boolean))];
+    if (!lista.length) return { estado: 'contesto', encontrados: new Map() };
+    let c: PoolClient | null = null;
+    try {
+      c = await this.poolDe(srv.valor).connect();
+      const r = await c.query(
+        `SELECT split_part(btrim(c24), ' ', 1) AS rq, btrim(c6) AS folio, btrim(coalesce(c43, '')) AS c43
+           FROM md.kdm1
+          WHERE c1 = $1 AND c2 = 'U' AND c3 = 'D' AND btrim(c4::text) = '40'
+            AND split_part(btrim(coalesce(c24, '')), ' ', 1) = ANY($2::text[])
+          ORDER BY (btrim(coalesce(c43, '')) = 'C'), c6`, [sucursal, lista]);
+      // Si hubiera dos con el mismo folio, gana el vivo (el orden pone los cancelados al final).
+      const encontrados = new Map<string, { folio: string; cancelado: boolean }>();
+      for (const x of r.rows) if (!encontrados.has(String(x.rq))) encontrados.set(String(x.rq), { folio: String(x.folio), cancelado: x.c43 === 'C' });
+      return { estado: 'contesto', encontrados };
+    } catch (err) {
+      return { estado: 'sin_respuesta', motivo: `Kepler de ${warehouseName(sucursal)} no contestó: ${(err as Error).message}` };
+    } finally {
+      c?.release();
+    }
+  }
+
   async entregar(e: KeplerRequisitionEntrada): Promise<KeplerRequisitionResultado> {
     if (!e.lineas?.length) return { estado: 'rechazada', motivo: 'La requisición no tiene renglones' };
 
@@ -262,6 +294,8 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
     const configurado = pl.valor;
 
     const c = await this.poolDe(srv.valor).connect();
+    /** `[PQ.198]` Ya se mandó el COMMIT: si algo falla desde aquí, no se sabe si quedó escrito. */
+    let confirmando = false;
     try {
       // `[PQ.197]` DT35: antes que nada (también antes del tope: si ya salió, no hay nada que contar).
       if (tipo === 'traspaso') {
@@ -329,6 +363,21 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
             GROUP BY 1 ORDER BY count(*) DESC LIMIT 1`,
           [e.sucursal, c10]);
         c32 = nom.rows[0]?.nombre || ti.rows[0].nombre;
+
+        // ⛔ `[PQ.198]` DT38 — desde el segundo intento: si quien surte ya tiene un pedido vivo a este destino,
+        // capturado desde la aprobación y con alguno de estos productos, no se escribe (`traspaso-repetido.ts`).
+        if (e.sin_repetir_desde) {
+          const m = momentoMx(e.sin_repetir_desde);
+          if (!m) return { estado: 'rechazada', motivo: `No se pudo leer cuándo se aprobó (${e.sin_repetir_desde}): no se manda sin revisar si ya se pidió` };
+          const skus = [...new Set(e.lineas.map((l) => String(l.sku).trim()))];
+          const rep = await c.query(PEDIDO_REPETIDO_SQL, [e.sucursal, c10, m.fecha, m.hora, e.folio_suite, skus]);
+          if (rep.rowCount) {
+            const p: PedidoRepetido = { folio: String(rep.rows[0].folio), dia: String(rep.rows[0].dia), hora: String(rep.rows[0].hora ?? ''),
+              skus: (rep.rows[0].skus as string[]).map(String) };
+            this.logger.warn(`[PQ.198] Traspaso ${e.folio_suite}: ${e.sucursal} ya tiene el pedido ${p.folio} con ${p.skus.length} de sus productos; no se escribe`);
+            return { estado: 'rechazada', motivo: motivoPedidoRepetido(p, warehouseName(e.sucursal), skus.length), repetido: { folio: p.folio, skus: p.skus } };
+          }
+        }
       }
 
       // ⛔ `[KR.17]` RFC y domicilio de la CONTRAPARTE (`c22`, `c33`–`c35`): del último documento
@@ -639,6 +688,17 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
         const ya = await this.yaEscrito(c, e);
         if (ya) { await c.query('ROLLBACK'); return ya; }
       }
+      // ⛔ `[PQ.198]` El tope, otra vez y con el contador tomado. El conteo de arriba corre antes del candado:
+      // dos envíos a la misma sucursal podían leer los dos «4 de 5» y escribir los dos. El candado del contador
+      // los pone en fila, así que aquí el segundo ya ve lo que escribió el primero.
+      if (tope !== null) {
+        const cuenta = conteoDelTope(esTraspaso);
+        const otraVez = await c.query(cuenta.sql, [e.sucursal, e.fecha, `${MARCA_SUITE}%`]);
+        if (Number(otraVez.rows[0]?.n ?? 0) >= tope) {
+          await c.query('ROLLBACK');
+          return { estado: 'rechazada', motivo: `Tope diario del servidor ${e.sucursal} alcanzado: ${otraVez.rows[0].n} de ${tope} ${cuenta.queCosa} hoy` };
+        }
+      }
       await c.query(
         `UPDATE _h SET
             c6  = $1,
@@ -826,6 +886,7 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
         await c.query('UPDATE _l SET c24 = 0');
       }
 
+      confirmando = true;
       await this.confirmar(c, !!ordenFolio);
 
       this.logger.log(`Requisición ${e.folio_suite} → Kepler ${e.sucursal}/${folio} (${n} renglones)${ordenFolio ? ` + OC ${ordenFolio}` : ''}${tmpl.sustituye ? `; molde ${tmpl.folio} en lugar de ${tmpl.sustituye.folio}` : ''}; contador ${reserva.valor.llave} ${reserva.valor.contadorAntes} → ${reserva.valor.contadorNuevo}${reserva.valor.contadorAtrasado ? ', VENÍA ATRASADO' : ''}`);
@@ -836,6 +897,11 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
     } catch (err) {
       await c.query('ROLLBACK').catch(() => undefined);
       const motivo = (err as Error).message;
+      if (confirmando) {
+        // `[PQ.198]` El COMMIT pudo llegar al servidor y perderse la respuesta: no se da por no escrita.
+        this.logger.error(`Requisición ${e.folio_suite}: falló al confirmar en Kepler ${e.sucursal}, NO SE SABE si quedó: ${motivo}`);
+        return { estado: 'rechazada', motivo: `No se sabe si quedó en Kepler (falló al confirmar: ${motivo})`, dudosa: true };
+      }
       this.logger.error(`Requisición ${e.folio_suite} rechazada por Kepler: ${motivo}`);
       return { estado: 'rechazada', motivo };
     } finally {

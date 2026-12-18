@@ -4,18 +4,21 @@
 OBJETIVO: que cada devolución o bonificación a un cliente quede con la nota que le corresponde ante el SAT y
           en Kepler, vista y revisada desde la Suite
 MÉTRICA:  devoluciones de contado cuya pieza devuelta facturó la global sin nota que la compense
-          — HOY (1-oct → 12-dic-2026): 333 de 356 devoluciones no fiscales, 0 compensadas
+          — HOY (1-oct → 14-dic-2026, medido desde el repo): 345 de 366 devoluciones no fiscales con liga, 0 compensadas
           → META: 0 nuevas al mes desde la fecha que fije D1, y lo de 2026 resuelto según D3
-CAPA TOPE: C0 (medido; sin código)
+CAPA TOPE: C0 (R0 medido el 2026-12-15; sin código de producto)
 ÁREA:      Finanzas (Ingresos · Contabilidad)
 DUEÑO:     Francisco (con Claude)
-ESTADO:    🔴 planeada — ficha sin firmar; arranca el 2026-12-14
+ESTADO:    🔴 planeada — R0 cerrado; faltan las propuestas de Francisco (D0, D2, D3, D5, D7, D8) y la firma de Edgar
 ```
 
 **Con qué se midió:** pg-prod, `system_identifier` verificado, `BEGIN READ ONLY`, el 2026-12-13. Se cruzaron
 `kepler_ods.kdm1`/`kdm2` (Kepler) con `fiscal.cfdis` (el XML timbrado). Los scripts y sus salidas llevan montos,
 así que viven fuera del repo (equipo de Francisco, `C:\DEV\_tmp\nc-clientes\`, `q0`–`q14`). `[NCC.0.2]` los
 trae al repo sin montos. **Aquí no se publica ningún monto: son cifras del negocio.**
+
+**Desde el 2026-12-15 se re-mide con** `node database/scripts/ncc0-devoluciones-en-global-prod.js [desde] [hasta]` (sólo
+lectura, 2 min, cinco controles). Lo que cambió respecto a §1 está en §1.4, y manda sobre §1 donde discrepen.
 
 **Cómo nació:** Francisco preguntó si las notas de crédito a clientes son *«un módulo que aún no hacemos y ya
 necesitamos pisar»*. Al medirlo salió el hallazgo de §1. Su decisión: *«tenemos que revisar y crear desde la Suite el
@@ -24,17 +27,17 @@ proveedores, [anexo NS](FASE_ECA_ANEXO_NOTAS_SAT_SIN_KEPLER_2026-12-04.md)).
 
 ---
 
-## 0. Ficha — borrador para completar el 2026-12-14
+## 0. Ficha — completa el 2026-12-15, espera la firma de Edgar
 
 | | |
 |---|---|
-| **Acto** | Que cada devolución a un cliente salga con la nota que le corresponde ante el SAT. *(Borrador: confirmar con Francisco si la bonificación entra al mismo acto o es otra rebanada.)* |
-| **Quién** | Caja de sucursal: hace la devolución en Kepler POS. Sep–dic capturaron notas 41 usuarios distintos (fiscales) y 48 (no fiscales). · Contabilidad: compensa y timbra la nota. · Crédito y cobranza: notas a clientes con RFC. · Edgar firma. Equipos: caja de sucursal y escritorio. Personas por nombre: NO MEDIDO. |
-| **Cuándo** | No es un evento. Fecha de uso real: la fija D1. Si D3 pide compensar 2026, el límite lo pone el cierre del ejercicio (lo dice el contador). |
-| **Tamaño** | **Grande.** Lo usan tres papeles o más; maneja dinero; escribe en Kepler o timbra; cambia lo que leen CSU (cortes y tickets sin factura) e Ingresos. |
+| **Acto** | Devolver una venta de telemarketing desde la Suite: escoger la factura y las piezas, y que Kepler haga la nota y la timbre. Antes, una lista que sólo lee: lo que la global facturó de más por piezas devueltas. La bonificación sin devolución queda fuera (D0). |
+| **Quién** | Telemarketing de 01, 06 y 08: 8 personas, en escritorio. · Contabilidad usa la lista y hace en Kepler las notas de compensación (D3); quién primero, por nombrar (D7). · Quien diga D5 autoriza las grandes. · Edgar firma y enciende por sucursal. |
+| **Cuándo** | No es un evento: unas 4 notas al día entre las tres sucursales, con un máximo medido de 23 en un día en la 06. La lista, antes de cerrar diciembre (D7). El piloto, después del de la global y sin tocar del 30-dic al 2-ene (D8). |
+| **Tamaño** | La lista, chica: sólo lee y reusa una consulta probada. La devolución, **grande:** escribe en Kepler, timbra ante el SAT, mueve inventario y la tocan tres papeles. |
 | **Datos** | §1 y §1.1. Testigo: el XML timbrado de la global (`fiscal.cfdis.xml`), contra Kepler renglón por renglón. |
 | **Heredado** | §1.3 |
-| **Decisiones** | §4 (D1–D7) |
+| **Decisiones** | §4. Esperan a Edgar: D0, D2, D3, D5, D7 y D8. D4 es de Contabilidad. |
 | **Rebanadas** | §3: R0 medir en el repo · R1 la lista diaria para Contabilidad (lectura) · R2 la nota de compensación (escribe, con interruptor) · R3 el procedimiento de caja · R4 la autorización |
 | **Pruebas** | Por definir con las rebanadas. Lo mínimo: la cadena contra el XML (control: una devolución cuya pieza NO entró a la global) y, en R2, el ensayo de escritura en una copia con su baja. |
 | **Firma de Edgar** | pendiente |
@@ -66,13 +69,13 @@ ticket 15:48, conversión 15:53, nota 15:56):
 | Sucursales donde la `U-D-12` existe casi sólo para devolver (desde oct) | 04: 46 de 53 · 05: 5 de 6 · 06: 42 de 42 |
 | `U-D-12` escritas por la Suite (`c67` = `SUITE`) con devolución | **0**: lo que hace CSU no entra aquí |
 
-**Inferido, no medido:** por qué Kepler lo hace. La lectura es que la devolución contra la `U-D-12` le regresa el
+**Inferido el 2026-12-13; medido el 2026-12-15 (§1.4):** por qué Kepler lo hace. La lectura es que la devolución contra la `U-D-12` le regresa el
 pendiente (`kdm2.c24`) al renglón del ticket, y la global de la noche lo toma, como ya probó `[CSU.45]` con
 `c24` > 0. Se confirma en `[NCC.0.3]`.
 
 **Qué significa:** o se paga impuesto sobre ventas devueltas, o, si la póliza de la `U-A-25` baja la venta, la
 contabilidad queda por debajo de lo que dicen los CFDI emitidos. Cuál de las dos es la dice el contador. La póliza
-de la `U-A-25`: NO MEDIDA.
+de la `U-A-25`: medida el 2026-12-15 (§1.4): **la contabilidad también queda inflada**.
 
 ### 1.1 El panorama de las notas a clientes (2026)
 
@@ -107,6 +110,64 @@ de la `U-A-25`: NO MEDIDA.
 | `[CSU.45]` `tickets-sin-factura*.ts` | Detector de doble factura (ticket en `U-D-12`/`U-D-5` y en la global) | Cuenta estos casos como doble factura (§1.2 #4). Ver D6 |
 | `facturas-de-contado.ts`, `income_bridge_src` (`nota_credito`), preventa `estadoNotaCredito` | Leen las notas de Kepler | Sólo leen; no cambian por R1 |
 
+### 1.4 R0, medido el 2026-12-15 (1-oct → 14-dic, 8 sucursales)
+
+**El mecanismo (`[NCC.0.3]`).** Devolver contra la factura le regresa al renglón del ticket su pendiente (`kdm2.c24`) por
+exactamente lo devuelto, y la siguiente global de contado toma todo ticket de contado con pendiente. No hizo falta una foto
+antes y después: se compararon los dos grupos.
+
+| Control | Resultado |
+|---|---|
+| Devuelto y todavía sin facturar: pendiente = lo devuelto | 137 de 137 renglones |
+| Convertido **sin** devolución, en días que siguen sin global: pendiente = 0 | 492 de 492 |
+| Cada renglón devuelto tiene destino | 637 de 637: 417 los tomó la global, 137 siguen abiertos, 80 se volvieron a facturar (cambio de cliente), 3 sin ticket |
+| XML de la global = lo no facturado del ticket + lo devuelto | 331 de 331 tickets; 12 sin XML en la Suite |
+| Negativo: el que ninguna global tomó no está en el XML de su día | 97 de 97 |
+| Los mismos tickets que la pantalla Factura global (`[CSU.GL.1]`), que los busca al revés | 344 y 344 |
+
+- **El camino fiscal está limpio:** ninguna devolución `U-A-21` contra `U-D-5` acabó en una global (0 de 146 renglones). Casi
+  todo lo que sigue abierto es de clientes con clave, y la global de contado no los toma.
+- **La póliza (noviembre):** las 133 `U-A-25` tienen póliza y bajan la venta; la `U-D-12` y la global la suben. La pieza
+  devuelta queda como vendida en el SAT **y** en la contabilidad: la nota de compensación corrige los dos.
+- **Lo que se queda sin CFDI:** en 314 de 345 tickets la caja convirtió el ticket **completo**, así que lo que el cliente sí se
+  llevó se queda en la `U-D-12` no fiscal y lo timbrado es lo que devolvió. En los otros 31 (27 de la 02) sólo convirtió el
+  renglón devuelto y el resto sí entró a la global. Va al contador junto con D3.
+- **Lo que hay que compensar es el precio de la pieza en la global, no el importe de la nota.** Difieren cuando la caja
+  captura mal: en un caso devolvieron 20 paquetes de un ticket de 6 (eran piezas), Kepler lo dejó pasar y la global facturó 20.
+- **Reparto (`[NCC.0.5]`):** 1,026 notas con y sin liga, 44 personas; cuatro de cada cinco son de menos de mil pesos y 272 no
+  dicen de qué factura salieron (245 son fiscales de caja). ⭐ **Telemarketing (`U-A-21-3`) pesa dos tercios del importe:** 309
+  notas en 01, 06 y 08, hechas por 8 personas (una sola hace las 127 de la 06), 306 con su factura, y 137 de las 194 de mil
+  pesos o más. Motivos que escriben: caducado, caja dañada, mal cotizado, no lo pidió.
+
+⛔ **Hallazgo aparte, el de más dinero: una global de noviembre lleva TODOS sus tickets dos veces** (306 tickets; Kepler, XML y
+póliza coinciden en el doble; no se encontró nada que la compense). Es la única desde julio. La causa probable ya está leída en el
+programa de Kepler: abrir dos veces la ventana de tickets los repite (anexo TF §8i). Folio e importe, fuera del repo. `[NCC.0.6]`
+
+**Telemarketing por dentro (`U-A-21-3`, 1-oct → 14-dic; sin canceladas).** Cambia para qué sirve la rebanada: aquí no sobra
+facturación, falta control.
+
+- **No tiene el problema de la caja.** La nota también le regresa el pendiente al embarque `U-D-41`, pero sólo 7 de 508
+  renglones (4 notas) se volvieron a facturar, y parecen correcciones. No se midió dinero perdido.
+- **282 de 306 son parciales.** Se hacen a los 9 días de la factura en la 01, 5 en la 06 y 2 en la 08 (medianas).
+- **En 243 de 306 factura y devuelve la misma persona**, y en el sistema nadie más la revisa. 23 notas pasan de cinco mil pesos
+  y suman casi la mitad del importe; 62 pasan de dos mil y suman dos tercios. Es lo que decide D5.
+- **El motivo se escribe a mano**: «no lo pidió» 89, precio o cotización 27, caducado 20, dañado 10. En el resto no se puede contar.
+- ⚠️ **NO MEDIDO:** 86 renglones cuyo embarque quedó en cero sin que nada más los tomara, y 36 sin liga a un renglón de la
+  factura. Se miden en R2, antes de armar la primera.
+
+**Lo de la caja se acaba.** Con la global pedida desde la Suite ya no entra lo devuelto (firmado en CSU.GL), así que lo que falta
+compensar es finito: 343 tickets, 232 globales, 23 combinaciones de sucursal y mes. Por eso D3 recomienda que Contabilidad haga esas
+notas con la lista, y que el trabajo de escribir en Kepler se gaste en telemarketing, que es lo que se repite.
+
+**El camino para timbrar (`[NCC.0.4]`), leído en los programas de Kepler y en `kdmm`; nada se ha timbrado así:**
+
+- El alta `DocNew` acepta una lista `CFDI_rel` (tipo de relación y UUID) y la pasa al CFDI. Nada en el programa impide que el
+  UUID sea el de una global. Kepler ya timbra notas con relación 03 (más de 380 desde octubre), ninguna contra una global.
+- ⛔ **La `U-A-21` no sirve para compensar:** afecta inventario (`kdmm.c8 = 'S'`, y se ve en el kardex). La pieza ya volvió al
+  almacén con la `U-A-25`; entraría dos veces. Tampoco va contra la `U-D-12` ni el ticket: le regresaría el pendiente.
+- **Candidata: `U-A-26-1` «Bonificación CFDI»**: timbra y no toca inventario, configurada igual en las 8 sucursales. **0 usos en
+  2026**, y su pantalla no está en la caché de esta laptop: falta leerla y ensayarla en una copia.
+
 ---
 
 ## 2. Qué NO incluye
@@ -126,20 +187,24 @@ de la `U-A-25`: NO MEDIDA.
 
 | # | Item | Estado | Verificado contra |
 |---|---|---|---|
-| NCC.0.1 | Panorama y hallazgo (§1) | 🧪 2026-12-13, fuera del repo | XML timbrado (28 de 29) |
-| NCC.0.2 | La cadena nota → `U-D-12` → ticket → renglón de la global en el repo, sin montos en la salida pública: `database/scripts/ncc0-devoluciones-en-global-prod.js` | ⬜ | XML de la global; control: devolución cuya pieza no entró (76 renglones hoy) |
-| NCC.0.3 | **Por qué la global toma la pieza:** `kdm2.c24` del renglón del ticket antes y después de una devolución (foto antes/después, como CSU anexo TF). Sólo lectura, sobre una devolución que ocurra sola; no se provoca una en prod | ⬜ | ODS antes/después |
-| NCC.0.4 | ¿Kepler (`DocNew`, como CAU) puede timbrar una `U-A-21` con `CfdiRelacionado` a la global? Leer lo medido en CAU antes de medir nada | ⬜ | un CFDI real de Kepler con relación |
-| NCC.0.5 | Reparto de las devoluciones por tamaño, sucursal y persona (para D5) | ⬜ | conteos que cierran contra §1 |
+| NCC.0.1 | Panorama y hallazgo (§1) | ✅ re-medido por NCC.0.2 | XML timbrado (331 de 331) |
+| NCC.0.2 | La cadena nota → `U-D-12` → ticket → renglón de la global en el repo, sin montos en la salida pública: `database/scripts/ncc0-devoluciones-en-global-prod.js` | ✅ 2026-12-15, §1.4 | XML de la global; control: devolución cuya pieza no entró (97 tickets) |
+| NCC.0.3 | **Por qué la global toma la pieza:** `kdm2.c24` del renglón del ticket antes y después de una devolución (foto antes/después, como CSU anexo TF). Sólo lectura, sobre una devolución que ocurra sola; no se provoca una en prod | ✅ 2026-12-15, §1.4 | devueltos (137) contra no devueltos (492) |
+| NCC.0.4 | ¿Kepler (`DocNew`, como CAU) puede timbrar una `U-A-21` con `CfdiRelacionado` a la global? Leer lo medido en CAU antes de medir nada | 🔨 la relación sí; la `U-A-21` no, la `U-A-26-1` es la candidata (§1.4). Falta leer su pantalla y ensayar en una copia | un CFDI real de Kepler con relación |
+| NCC.0.5 | Reparto de las devoluciones por tamaño, sucursal y persona (para D5) | ✅ 2026-12-15, §1.4 | conteos que cierran contra §1 |
+| NCC.0.6 | La global con todos sus tickets dos veces: avisar a Contabilidad, ver si sigue viva en el SAT y cómo se corrige | ⬜ espera a Contabilidad | tickets del día, XML y póliza |
 
 ### C1 → C3 · por rebanada (se detallan cuando su capa de abajo tenga testigo)
 
 | Rebanada | Qué | Escribe | Quién la usa primero |
 |---|---|---|---|
-| **R1** | **Lista diaria «piezas devueltas que facturó la global»**: por sucursal y global, con ticket, `U-D-12`, devolución, renglones e importe; y las de caja fiscales sin relación | no | Contabilidad |
-| **R2** | La nota de compensación contra la global (D2 dice quién timbra), idempotente, con interruptor por sucursal y ensayo en una copia | **sí** | Contabilidad |
-| **R3** | El procedimiento de caja (D1): una devolución que no meta la pieza a la global | según D1 | Caja de una sucursal piloto |
-| **R4** | Autorización de devolución y bonificación por regla con dueño y vigencia (ley 5) | sí | Gerencia de sucursal |
+| **R1** | **Lo que la global facturó de más y falta compensar**: por sucursal y mes, con su global, su ticket, su causa (devolución o ticket repetido) y si ya tiene nota. ⭐ **No es otra consulta:** la de `[CSU.GL.1]` ya encuentra los mismos tickets (344 y 344, §1.4); R1 la reusa (ley 9). También mide que deje de pasar cuando la global salga de la Suite | no | Contabilidad |
+| **R2** | **Armar la devolución de telemarketing** sin mandarla: reproduce una `U-A-21-3` ya timbrada y se compara campo por campo. Antes se captura lo que el programa de Kepler manda al hacer una, como la R0 de CSU.GL; no se provoca ninguna | no | — |
+| **R3** | **Pedirla**, con interruptor por sucursal, usuario propio en Kepler y el mismo escritor de `[CSU.GL.3]` y CC.40; primero contra una copia | **sí** | Telemarketing de la 06 |
+| **R4** | Motivo de una lista, autorización por regla con dueño y vigencia (ley 5), botón y piloto | sí | Telemarketing y quien autorice |
+
+Las R2 y R3 anteriores salen si se firma D3(a): la compensación la hace Contabilidad en Kepler, y que la pieza no entre a la global lo resuelve
+`[CSU.GL.3]`. Mientras llega, esos tickets se marcan en `N` en la ventana de Kepler.
 
 ⛔ Cargar la skill `diseno` antes del primer archivo de C3 (R1). Permiso propio, entrada de sidebar, <500 ms.
 
@@ -149,13 +214,15 @@ de la `U-A-25`: NO MEDIDA.
 
 | # | Decisión | Opciones | Recomendación | Quién |
 |---|---|---|---|---|
-| D1 | Dónde se corta la causa | (a) cambiar la devolución en caja para que la pieza no entre a la global · (b) dejarla y compensar con nota · (c) las dos | **(c):** (a) hacia adelante, (b) para lo ya facturado y como red | Contador + Finanzas + Edgar |
-| D2 | Quién timbra la nota de compensación | (a) Kepler, `U-A-21` escrita por la Suite (`DocNew`, molde ECA.11/CAU) · (b) la Suite con FE.12 y después reflejarla en Kepler | **(a):** Kepler es el emisor de hoy y la nota tiene que quedar aplicada en Kepler. (b) es una segunda pieza y deja a Kepler sin la nota. Depende de `[NCC.0.4]` | Edgar |
-| D3 | Qué se hace con las 333 de 1-oct → hoy | una nota por global · una por día y sucursal · ninguna | La Suite entrega la lista por global (R1) y decide el contador | Contador |
+| D0 | **El acto: ¿qué se hace desde la Suite y en qué orden?** | (a) la lista de lo que la global facturó de más y después la devolución de telemarketing · (b) sólo la lista, por ahora · (c) otra | **(a).** Telemarketing son dos tercios del importe, 8 personas y 306 de 309 notas con su factura. Su valor es control, no dinero perdido: si eso no urge, la respuesta es (b). **La bonificación sin devolución, fuera:** 10 notas y 35 ajustes en todo 2026 | Francisco propone, Edgar firma |
+| D1 | Dónde se corta la causa | (a) que la pieza no entre a la global · (b) dejarla y compensar con nota · (c) las dos | **(c).** (a) ya la firmó Edgar el 2026-12-14 en CSU.GL (D2: sin lo devuelto); falta (b), para lo ya facturado | Contador + Edgar |
+| D2 | Quién timbra la devolución de telemarketing | (a) Kepler, pedida por la Suite (`DocNew`, `U-A-21-3`) · (b) la Suite con FE.12 y después reflejarla en Kepler | **(a):** es lo que Edgar firmó para la global; Kepler pone folio, inventario y timbre en un paso, y se reusa el mismo camino y usuario. (b) deja que la nota y el inventario se escriban aparte | Edgar |
+| D3 | Quién hace las notas de lo que la global ya facturó de más | (a) Contabilidad, en Kepler, con la lista de la Suite · (b) la Suite se las pide a Kepler · (c) no se corrige lo pasado | **(a):** es finito (23 combinaciones de sucursal y mes). La nota es la `U-A-26-1`, que no mueve inventario y hay que ensayar en una copia antes de la primera. Una por mes o una por global: lo dice el contador. La repetida (`[NCC.0.6]`) va aparte | Edgar; el criterio, el contador |
 | D4 | Las notas fiscales de caja sin `CfdiRelacionados` (238 desde oct) | exigir relación · dejarlas | Lo dice el contador | Contador |
-| D5 | ¿Una devolución o bonificación arriba de un monto la autoriza alguien? | sí, con regla con dueño · no | Medir primero (`[NCC.0.5]`) y decidir después; no entra antes de R2 | Edgar |
+| D5 | ¿Una devolución grande la autoriza alguien? | (a) desde cinco mil pesos, la gerencia de la sucursal · (b) desde dos mil · (c) no, como hoy | **(a):** 23 de 309 notas (unas dos por semana) y casi la mitad del importe. Sólo vale para lo que se haga en la Suite: en Kepler se podrá seguir devolviendo sin autorización mientras esa opción siga abierta | Edgar |
 | D6 | `[CSU.45]`: separar del detector de doble factura los tickets cuya `U-D-12` tiene devolución | — | **Tomada por Claude (técnica), 2026-12-13:** sí. Es otra clase, «pieza devuelta en la global»; mezclarla infla la doble factura. Se hace en CSU, con su dueño | anunciada |
-| D7 | Fecha de uso real de R1 y quién de Contabilidad la usa primero | — | Antes del cierre de diciembre | Francisco / Edgar |
+| D7 | Cuándo usa Contabilidad la lista y quién primero | antes de cerrar diciembre · en enero | **Antes de cerrar diciembre.** El nombre, por dar | Francisco, luego Edgar |
+| D8 | Dónde y cuándo es el piloto de telemarketing | la 06 · la 08 · otra | **La 06, con una nota chica:** una sola persona hace todas. Después del piloto de la global y sin tocar del 30-dic al 2-ene; luego la 08 y la 01 | Edgar |
 
 ---
 
@@ -163,8 +230,8 @@ de la `U-A-25`: NO MEDIDA.
 
 | Bloqueo | Dueño | Causa | Qué lo destraba |
 |---|---|---|---|
-| R2 sin camino de timbrado | Claude | No se sabe si `DocNew` timbra una `U-A-21` relacionada a la global | `[NCC.0.4]` |
-| Las cifras de §1 envejecen | Claude | Cada día entran devoluciones | `[NCC.0.2]` en el repo, re-medible |
+| La primera nota de compensación no tiene camino probado | Contabilidad, con Claude | La `U-A-26-1` nunca se ha usado: no se sabe qué póliza hace ni si su pantalla pide algo más | leer su pantalla en Kepler y ensayar en una **copia**; ningún timbre real sin el visto de Edgar |
+| `[CSU.GL.1]` no ve una factura fechada más de 5 días antes que su ticket | dueño de CSU.GL | 1 de 345: una `U-D-12` capturada con fecha de agosto para un ticket de diciembre | R1 la hereda: ampliar la ventana o buscar la factura por ticket |
 | D1/D3/D4 son fiscales | Contador (por nombrar, Francisco) | El impuesto no lo decide la Suite | Tarjeta de decisión fuera del repo (lleva montos) |
 
 ---
@@ -187,3 +254,6 @@ de la `U-A-25`: NO MEDIDA.
 | Fecha | Qué pasó | Quién |
 |---|---|---|
 | 2026-12-13 | C0 medido en prod (sólo lectura): Kepler emite y cuadra; FE.12 sin uso; `NCRE` = sistema anterior. Hallazgo: la devolución de contado mete la pieza devuelta a la global (333 de 356, testigo XML 28 de 29, 0 compensadas). Francisco decide hacer el módulo desde la Suite; fase abierta en 🔴 para arrancar el 2026-12-14 | Francisco · Claude |
+| 2026-12-15 | R0 cerrado desde el repo (§1.4): mecanismo confirmado, XML 331 de 331, y los mismos tickets que Factura global. Cae la `U-A-21` como nota de compensación; candidata `U-A-26-1`. R3 pasa a CSU.GL. Hallazgo aparte: una global con todos sus tickets dos veces. Los controles 3 y 5 salieron en rojo la primera vez: el esperado no contaba lo que la caja no convirtió | Francisco · Claude |
+| 2026-12-15 | Contabilidad ya revisa la global repetida (`[NCC.0.6]`). Francisco pide avanzar. Telemarketing medido por dentro: no hay doble factura, falta control. Cambia la recomendación: la compensación es finita y la haría Contabilidad con la lista; lo que se escribe desde la Suite es la devolución de telemarketing. Ficha completa; las decisiones van en una tarjeta para Edgar, fuera del repo | Francisco · Claude |
+| 2026-12-17 | El guion marcó en rojo el control 2a: un renglón de la 07 tuvo dos devoluciones el mismo día y su pendiente era la suma. El defecto era del control, no del mecanismo: ahora compara contra lo devuelto en el renglón, sumando sus notas. Re-corrido del 1-oct al 16-dic, los cinco en verde; la negativa (un pendiente alterado en una copia) sale en rojo | Claude |

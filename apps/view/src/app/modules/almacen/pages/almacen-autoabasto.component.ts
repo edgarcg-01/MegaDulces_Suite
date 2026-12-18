@@ -361,6 +361,8 @@ type DestinoEnvio = 'sucursal' | 'compras';
                 @if (v.viejos) { <span class="ab-chip ab-chip-warn">{{ v.viejos }} sin llegar desde hace días: no se restan, reclámalos</span> }
                 @if (v.porAprobar) { <span class="ab-chip ab-chip-warn">{{ v.porAprobar }} {{ v.porAprobar === 1 ? 'requisición tuya' : 'requisiciones tuyas' }} por aprobar en Compras</span> }
                 @if (v.rechazadas) { <span class="ab-chip ab-chip-bad">{{ v.rechazadas }} {{ v.rechazadas === 1 ? 'rechazada' : 'rechazadas' }}: mira el motivo</span> }
+                <!-- [PQ.198] Aprobado que nunca llegó a Kepler: lo cerró el sistema, no Compras. -->
+                @if (v.noSalieron) { <span class="ab-chip ab-chip-bad">{{ v.noSalieron }} {{ v.noSalieron === 1 ? 'traspaso aprobado no salió a Kepler: mira por qué; ya puedes volver a pedirlo' : 'traspasos aprobados no salieron a Kepler: mira por qué; ya puedes volver a pedirlos' }}</span> }
                 @if (v.planes) { <span class="ab-chip" pTooltip="Compras ya decidió mandártelo, pero todavía no existe el pedido de traspaso en Kepler: la matriz no lo surte hasta que exista. No se resta." tooltipPosition="top">{{ v.planes }} {{ v.planes === 1 ? 'requisición' : 'requisiciones' }} de Compras sin llegar a Kepler</span> }
                 <button type="button" class="ab-link ab-viene-todos" (click)="verTodoViene.set(!verTodoViene())"
                         [attr.aria-expanded]="verTodoViene()" aria-controls="ab-viene-docs">
@@ -392,7 +394,7 @@ type DestinoEnvio = 'sucursal' | 'compras';
                     <span class="ab-num">{{ doc.monto == null ? '—' : (doc.monto | currency:'MXN':'symbol-narrow':'1.0-0') }}</span>
                     <span [class.ab-warn-t]="!doc.se_resta && doc.tipo !== 'requisicion'">{{ hace(doc.dias) }}@if (doc.tipo === 'plan') { · aún no está en Kepler } @else if (doc.tipo === 'requisicion') { · la pediste tú } @else if (!doc.se_resta) { · no se resta }</span>
                     @if (doc.motivo) {
-                      <span class="ab-viene-motivo"><i class="pi pi-comment" aria-hidden="true"></i> Motivo de Compras: «{{ doc.motivo }}»</span>
+                      <span class="ab-viene-motivo"><i class="pi pi-comment" aria-hidden="true"></i> {{ doc.estado === 'NO SALIÓ' ? 'Por qué no salió' : 'Motivo de Compras' }}: «{{ doc.motivo }}»</span>
                     }
                     <!-- [AB.41] Los productos del documento, al abrirlo: qué viene, en qué cantidad y unidad. -->
                     @if (ab) {
@@ -938,6 +940,7 @@ export class AlmacenAutoabastoComponent {
       // `[AB.29]` Lo que la sucursal mandó a Compras.
       porAprobar: docs.filter((x) => x.tipo === 'requisicion' && x.estado === 'POR APROBAR').length,
       rechazadas: docs.filter((x) => x.tipo === 'requisicion' && x.estado === 'RECHAZADA').length,
+      noSalieron: docs.filter((x) => x.tipo === 'requisicion' && x.estado === 'NO SALIÓ').length,
     };
   });
 
@@ -1818,7 +1821,7 @@ export class AlmacenAutoabastoComponent {
 
   etapa(doc: AutoabastoVieneDoc): string {
     return ({ EMBARCADO: 'En camino', AUTORIZADO: 'Autorizado', SURTIDO: 'Surtido', CHECADO: 'Checado', PLANEADO: 'Lo planeó Compras',
-      'POR APROBAR': 'Por aprobar', APROBADA: 'Aprobada', RECHAZADA: 'Rechazada' } as Record<string, string>)[doc.estado] ?? doc.estado;
+      'POR APROBAR': 'Por aprobar', APROBADA: 'Aprobada', RECHAZADA: 'Rechazada', 'NO SALIÓ': 'No salió' } as Record<string, string>)[doc.estado] ?? doc.estado;
   }
   hace(dias: number): string { return dias <= 0 ? 'hoy' : dias === 1 ? 'ayer' : `hace ${dias} días`; }
 

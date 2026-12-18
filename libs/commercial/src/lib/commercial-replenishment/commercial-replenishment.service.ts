@@ -31,7 +31,8 @@ import { claveOc, recepcionDeOcs } from './recepcion-de-ocs';
 import { plantillaDe, plantillaTlmkDe, urlDeServidor } from './kepler-servidores';
 import { buscarLoteRepetido, mensajeLoteRepetido, type LoteRepetido } from './lote-repetido';
 import { VENTANA_YA_PEDIDO_DIAS } from './ya-pedido-sucursal';
-import { cerrarTraspasosNoEjecutados } from './traspaso-no-ejecutado';
+import { libreSql } from './traspaso-no-ejecutado';
+import { MOTIVO_PEDIDO_REPETIDO } from './traspaso-repetido';
 import { limpiarComprasSinDocumento, INICIO_ENVIO_AUTOMATICO } from './compra-sin-documento';
 import { docsDeFila, docsYaEnKepler, docsYaEnKeplerSql, ligarAOcDeKepler, motivoYaEnKepler } from './ya-en-kepler';
 import { bajoReorden, frenadoPorReorden, segunReorden } from './faltante';
@@ -759,6 +760,8 @@ interface CabeceraPushKepler {
   origen_name?: string | null;
   /** `[PQ.109]` Para no prometer el reintento solo a quien no lo tiene (`reintentarKepler`). */
   approved_at?: string | Date | null;
+  /** `[PQ.198]` El motivo del intento anterior: si lo hay, éste es un reintento y lleva el freno de DT38. */
+  kepler_error?: string | null;
 }
 
 /**
@@ -778,6 +781,9 @@ export function motivoSinRespuesta(
   const aprobada = cab.approved_at ? new Date(cab.approved_at) : null;
   const solo = tipo === 'compra' && cab.estado === 'approved' && !!aprobada
     && aprobada.getTime() >= new Date(`${INICIO_ENVIO_AUTOMATICO}T00:00:00-06:00`).getTime();
+  // `[PQ.198]` El traspaso aprobado también lo reintenta el worker, pero NO todos (sólo los que guardan su
+  // unidad, dentro de su plazo y con la migración puesta): prometerlo aquí sería falso para los demás. El
+  // botón de la ficha sigue sirviendo, y el apartado impide que los dos escriban a la vez.
   return `${conexion ? `El Kepler de ${nombre} no contestó` : `Falló el envío al Kepler de ${nombre}`} (${detalle}); `
     + `${solo ? 'la Suite la reintenta sola cada 30 min' : 'reintenta desde la ficha'}.`;
 }
@@ -5722,14 +5728,9 @@ export class CommercialReplenishmentService {
     } catch (e: unknown) {
       this.logger.warn(`[PQ.25] No se pudo asociar OC de Kepler: ${(e as Error)?.message}`);
     }
-    // `[PQ.50]` D29: el traspaso aprobado que en 7 días no salió a Kepler se cierra con motivo. En su
-    // propia transacción: si falla, no deshace lo que PQ.25/PQ.26 acaban de ligar.
-    try {
-      const c = await this.tk.run((trx) => cerrarTraspasosNoEjecutados(trx, tenantId));
-      if (c) this.logger.log(`[PQ.50] ${c} traspaso(s) aprobados sin salir a Kepler, cerrados con motivo`);
-    } catch (e: unknown) {
-      this.logger.warn(`[PQ.50] No se pudieron cerrar los traspasos sin ejecutar: ${(e as Error)?.message}`);
-    }
+    // `[PQ.198]` El cierre del traspaso que no salió (D29, cambiado por DT39) ya no corre aquí: antes de cerrar hay
+    // que preguntarle a Kepler por su folio, y eso lo hace la tarea del worker (`traspaso-reintento.service.ts`),
+    // una corrida a la vez, junto con el reintento.
     void this.marcarRecibidasSegunKepler(tenantId);
     void this.reintentarKepler(tenantId);
     void this.limpiarComprasSinDocumento(tenantId);
@@ -5748,8 +5749,8 @@ export class CommercialReplenishmentService {
    * sucursal desde el día de la aprobación (RQ-2026-01578 → 01/0000975, -01579 → 06/0000198,
    * -01563 → 08/0000232). Reintentar a ciegas las habría escrito dos veces. Si Kepler ya tiene un
    * X-A-30/35 de ese proveedor (por clave o por nombre) en esa sucursal desde la aprobación, NO se
-   * empuja: se deja dicho en `kepler_error` cuál es, para que alguien confirme. Los traspasos no
-   * se reintentan solos: su escritura está apagada en todas las sucursales y no hay freno medido.
+   * empuja: se deja dicho en `kepler_error` cuál es, para que alguien confirme. Los traspasos se
+   * reintentan en la tarea del worker (`[PQ.198]`, `traspaso-reintento.service.ts`), con su propio freno.
    *
    * `[PQ.70]` El freno es `yaEnKeplerSql()` y lo usan también el primer envío (`pushKeplerTrasAprobar`).
    */
@@ -6126,11 +6127,13 @@ export class CommercialReplenishmentService {
     });
   }
 
-  private async setEstado(id: string, from: string, to: string, extra?: Record<string, unknown>): Promise<RequisicionEstadoCambiado> {
+  private async setEstado(id: string, from: string, to: string, extra?: Record<string, unknown>, cond?: { libreDeEnvio?: boolean }): Promise<RequisicionEstadoCambiado> {
     const tenantId = this.tenantCtx.requireTenantId();
     const userId = this.tenantCtx.get()?.userId ?? null;
     if (!UUID_RX.test(id)) throw new BadRequestException('id inválido');
     return this.tk.run(async (trx) => {
+      // `[PQ.198]` Sólo si la migración está: sin la columna no hay apartado que respetar.
+      const libre = !!cond?.libreDeEnvio && await this.envioColLista(trx);
       const patch: any = { estado: to, updated_at: trx.fn.now(), ...(extra ?? {}) };
       if (to === 'approved') { patch.approved_by = userId; patch.approved_at = trx.fn.now(); }
       if (to === 'ordered') { patch.ordered_by = userId; patch.ordered_at = trx.fn.now(); }
@@ -6139,7 +6142,15 @@ export class CommercialReplenishmentService {
       // tiempo el segundo se automatiza y el primero sigue siendo una persona mirando un papel.
       if (extra && 'oc_folio' in extra) { patch.oc_capturada_por = userId; patch.oc_capturada_at = trx.fn.now(); }
       const n = await trx('commercial.purchase_requisitions')
-        .where({ tenant_id: tenantId, id, estado: from }).update(patch);
+        .where({ tenant_id: tenantId, id, estado: from })
+        .modify((q) => { if (libre) q.whereRaw(libreSql()); })
+        .update(patch);
+      if (!n && libre) {
+        const r = await trx('commercial.purchase_requisitions').where({ tenant_id: tenantId, id }).first('estado', 'kepler_push_status');
+        if (r?.estado === from && r?.kepler_push_status === 'sending') {
+          throw new ConflictException('Se está mandando a Kepler en este momento: no se captura a mano. Vuelve a abrirla en un minuto.');
+        }
+      }
       if (!n) throw new BadRequestException(`La requisición no está en estado '${from}'`);
       return { id, estado: to };
     });
@@ -6339,7 +6350,9 @@ export class CommercialReplenishmentService {
         'Para marcar la requisición como ordenada hay que decir de qué orden de compra de Kepler se trata: sucursal y folio.',
       );
     }
-    return this.setEstado(id, 'approved', 'ordered', { oc_sucursal: sucursal, oc_folio: folio });
+    // `[PQ.198]` Lo apartado no se captura a mano: mientras se escribe en Kepler, capturar el folio a mano dejaría
+    // dos documentos para la misma requisición. `setEstado` lo exige en la misma sentencia que cambia el estado.
+    return this.setEstado(id, 'approved', 'ordered', { oc_sucursal: sucursal, oc_folio: folio }, { libreDeEnvio: true });
   }
 
   /**
@@ -6417,6 +6430,28 @@ export class CommercialReplenishmentService {
 
     // El freno se evalúa IGUAL, y la constancia se escribe en la misma transacción que lo leyó:
     // así nadie fuerza sobre una lectura vieja. Si el ERP falla después, el rastro queda.
+    //
+    // `[PQ.198]` DT38 — El traspaso tiene su propio freno (`traspaso-repetido.ts`): el pedido que quien surte
+    // ya tiene a este destino con estos productos. Su salida es la misma: mandarlo sabiendo qué se repite.
+    const traspaso = await this.tk.run(async (trx) => {
+      const fila = await trx('commercial.purchase_requisitions').where({ tenant_id: tenantId, id }).first('source_type', 'kepler_error');
+      if (fila?.source_type !== 'branch') return { es: false as const };
+      const m = String(fila.kepler_error ?? '');
+      if (!m.startsWith(MOTIVO_PEDIDO_REPETIDO)) return { es: true as const, motivo: null };
+      const sello = `[${new Date().toISOString()}] Mandado a Kepler de todos modos por ${userId ?? 'desconocido'}, sabiendo que: ${m}`;
+      await trx('commercial.purchase_requisitions')
+        .where({ tenant_id: tenantId, id })
+        .update({ notes: trx.raw("btrim(COALESCE(notes, '') || E'\\n' || ?)", [sello]), updated_at: trx.fn.now() });
+      return { es: true as const, motivo: m };
+    });
+    if (traspaso.es) {
+      if (!traspaso.motivo) {
+        throw new BadRequestException('Este traspaso no está frenado porque ya se haya pedido en Kepler. Usa «Reintentar» para volver a enviarlo.');
+      }
+      this.logger.warn(`[PQ.198] ${id}: traspaso FORZADO a Kepler por ${userId ?? 'desconocido'} — ${traspaso.motivo}`);
+      return this.pushToKepler(id, { consolidar: opts?.consolidar, duplicadoYaRevisado: true, sinFrenoRepetido: true });
+    }
+
     const motivo = await this.tk.run(async (trx) => {
       const docs = await docsYaEnKepler(trx, tenantId, id);
       if (!docs.length) return null;
@@ -6460,7 +6495,7 @@ export class CommercialReplenishmentService {
    */
   async pushToKepler(
     id: string,
-    opts?: { consolidar?: boolean; duplicadoYaRevisado?: boolean },
+    opts?: { consolidar?: boolean; duplicadoYaRevisado?: boolean; sinFrenoRepetido?: boolean },
   ): Promise<{
     ya_estaba: boolean;
     kepler?: { sucursal: string | null; folio: string; renglones?: number };
@@ -6504,7 +6539,9 @@ export class CommercialReplenishmentService {
           'r.kepler_sucursal', 'r.kepler_folio', 'r.oc_sucursal', 'r.oc_folio',
           'w.code as wcode', 'w.kepler_code', 'sup.code as prov_code', 'sup.name as prov_name',
           // `[KR.10]` El ORIGEN del traspaso: ahí se crea el pedido, y el destino va de `TI###`.
-          'sw.kepler_code as origen_kepler_code', 'w.name as wname', 'sw.name as origen_name', 'r.approved_at')
+          'sw.kepler_code as origen_kepler_code', 'w.name as wname', 'sw.name as origen_name', 'r.approved_at',
+          // `[PQ.198]` Si hubo un intento antes, éste lleva el freno de DT38.
+          'r.kepler_error')
         .first()) as CabeceraPushKepler | undefined;
       if (!cab) throw new NotFoundException('Requisición no encontrada');
       // `[KR.6]` El factor de caja viaja con la línea: es el TESTIGO contra el que el adapter
@@ -6545,6 +6582,35 @@ export class CommercialReplenishmentService {
       throw new BadRequestException(`La ${cab.folio} no está aprobada: sólo una requisición aprobada se escribe en Kepler.`);
     }
 
+    // ⛔⛔ `[PQ.198]` **Se aparta antes de hablar con Kepler, y se suelta al terminar.** La transacción de la Suite
+    // se cierra antes de escribir en el ERP (arriba), así que sin esto el cierre automático, un segundo clic o la
+    // tarea del worker podían tomar la misma requisición mientras se escribía: un pedido vivo en Kepler con la
+    // requisición cancelada, o escrito dos veces. Lo apartado no se cierra, no se escribe otra vez y no se captura
+    // a mano. Un apartado de más de `APARTADO_VENCIDO_MIN` es un proceso que se cayó: se retoma, y el escritor
+    // busca el folio en Kepler antes de escribir (`yaEscrito`).
+    const apartado = await this.apartarEnvio(tenantId, cab);
+    if ('ya' in apartado) return { ya_estaba: true, kepler: apartado.ya };
+    const salida: { como: 'unconfirmed' | null } = { como: null };
+    try {
+      return await this.escribirEnKepler(tenantId, id, userId, cab, datos.lineas, consolidar, {
+        salida,
+        // DT38: desde el segundo intento, no sale lo que quien surte ya tiene pedido a este destino.
+        sinRepetirDesde: cab.source_type === 'branch' && apartado.previo && !opts?.sinFrenoRepetido && cab.approved_at
+          ? new Date(cab.approved_at).toISOString() : undefined,
+      });
+    } finally {
+      await this.soltarEnvio(tenantId, id, apartado.apartado, salida.como);
+    }
+  }
+
+  /** `[PQ.198]` Lo que sigue de `pushToKepler` con la requisición ya apartada: frenos, escritura y anotación. */
+  private async escribirEnKepler(
+    tenantId: string, id: string, userId: string | null, cab: CabeceraPushKepler, lineasLeidas: LineaPushKepler[], consolidar: boolean,
+    extra: { salida: { como: 'unconfirmed' | null }; sinRepetirDesde?: string },
+  ): Promise<Awaited<ReturnType<CommercialReplenishmentService['pushToKepler']>>> {
+    const datos = { lineas: lineasLeidas };
+    const sink = this.keplerSink;
+    if (!sink) throw new BadRequestException('La escritura a Kepler no está habilitada en este despliegue (KEPLER_REQUISITION_SINK_PORT sin ligar).');
     // 3. Frenos. Cada uno existe porque su ausencia escribe basura en el ERP.
     // `[KR.10]` Compra y traspaso son DOS documentos distintos de Kepler, no el mismo con otro
     // código: `X-A-30` Requisición contra `U-D-40` Pedido. Lo decide `source_type`.
@@ -6603,7 +6669,7 @@ export class CommercialReplenishmentService {
     // (`kepler_folio` NULL) y al primer envío bueno `kepler_error` vuelve a NULL.
     let res: Awaited<ReturnType<KeplerRequisitionSinkPort['entregar']>>;
     try {
-      res = await this.keplerSink.entregar({
+      res = await sink.entregar({
         tope_dia: sw ? sw.tope_dia : undefined,
         // `[PQ.22]` La OC de Kepler junto con la requisición, si la sucursal lo tiene encendido.
         generar_orden: tipo === 'compra' && !!sw?.genera_orden,
@@ -6628,6 +6694,7 @@ export class CommercialReplenishmentService {
           // `[PQ.197]` DT31: la unidad en que se levantó. NULL en la compra y en lo anterior a la migración.
           ...(tipo === 'traspaso' ? { pedido: unidadLevantadaDe(l) } : {}),
         })),
+        ...(tipo === 'traspaso' && extra.sinRepetirDesde ? { sin_repetir_desde: extra.sinRepetirDesde } : {}),
       });
     } catch (e: unknown) {
       return this.frenarEnvio(tenantId, id, motivoSinRespuesta(cab, tipo, sucDoc, e));
@@ -6635,6 +6702,9 @@ export class CommercialReplenishmentService {
 
     // 5. Anotar. `kepler_error` se guarda igual que el folio: "no salió" y "salió mal" son
     //    ausencias distintas y con una sola columna en NULL se leen igual (ADR-056).
+    // `[PQ.198]` Un traspaso que falló al confirmar queda «por confirmar»: antes de reintentarlo o cerrarlo se
+    // pregunta por su folio en Kepler. (La compra no tiene esa búsqueda; queda como hasta hoy.)
+    if (res.estado !== 'entregada' && res.dudosa && tipo === 'traspaso') extra.salida.como = 'unconfirmed';
     await this.tk.run(async (trx) => {
       await trx('commercial.purchase_requisitions').where({ tenant_id: tenantId, id }).update(
         res.estado === 'entregada'
@@ -6653,7 +6723,9 @@ export class CommercialReplenishmentService {
       // ⭐ El detalle por renglón viaja en la excepción: "no se pudo" sin decir CUÁL SKU ni por
       // qué deja a quien aprueba sin nada que arreglar. La pantalla lo pinta tal cual.
       throw new BadRequestException({
-        message: `Kepler rechazó la requisición: ${res.motivo}`,
+        message: res.dudosa
+          ? `No se sabe si la ${cab.folio} quedó en Kepler (${res.motivo}). Antes de reintentarla se pregunta por su folio.`
+          : `Kepler rechazó la requisición: ${res.motivo}`,
         lineas: res.lineas?.filter((l) => l.motivo) ?? [],
       });
     }
@@ -6667,6 +6739,62 @@ export class CommercialReplenishmentService {
    * `undefined` = la tabla todavía no existe en esta base: se conserva el comportamiento de la
    * variable de entorno, para que desplegar antes de migrar no apague nada.
    */
+  /**
+   * `[PQ.198]` Aparta la requisición para un envío: `sending`, un intento más y su hora, en una sola sentencia que
+   * exige que siga aprobada, sin folio, sin traspaso capturado y sin otro envío en curso. Si no la pudo apartar,
+   * dice por qué: ya salió (se devuelve el folio), se está mandando ahora, o cambió. `previo`: hubo un intento
+   * antes (cuenta el de antes de esta migración, que sólo dejó su motivo).
+   * Sin la migración `20261217173320` no aparta (como hasta hoy) y lo dice en el log.
+   */
+  private async apartarEnvio(tenantId: string, cab: CabeceraPushKepler)
+    : Promise<{ apartado: boolean; previo: boolean } | { ya: { sucursal: string | null; folio: string } }> {
+    return this.tk.run(async (trx) => {
+      if (!(await this.envioColLista(trx))) return { apartado: false, previo: !!cab.kepler_error };
+      const r = await trx.raw(
+        `UPDATE commercial.purchase_requisitions
+            SET kepler_push_status = 'sending', kepler_push_attempts = COALESCE(kepler_push_attempts, 0) + 1,
+                kepler_push_attempt_at = now()
+          WHERE tenant_id = ? AND id = ? AND estado = 'approved' AND kepler_folio IS NULL AND oc_folio IS NULL
+            AND ${libreSql()}
+          RETURNING kepler_push_attempts AS intentos`, [tenantId, cab.id]);
+      if (r.rows?.length) {
+        const intentos = Number(r.rows[0]?.intentos);
+        return { apartado: true, previo: (Number.isFinite(intentos) && intentos > 1) || !!cab.kepler_error };
+      }
+      const ahora = await trx('commercial.purchase_requisitions').where({ tenant_id: tenantId, id: cab.id })
+        .first('estado', 'kepler_sucursal', 'kepler_folio', 'oc_folio', 'kepler_push_status', 'kepler_push_attempt_at');
+      if (ahora?.kepler_folio) return { ya: { sucursal: ahora.kepler_sucursal ?? null, folio: String(ahora.kepler_folio) } };
+      if (ahora?.kepler_push_status === 'sending') {
+        throw new ConflictException(`La ${cab.folio} se está mandando a Kepler en este momento: no se manda otra vez. Vuelve a abrirla en un minuto.`);
+      }
+      throw new BadRequestException(`La ${cab.folio} cambió mientras se preparaba el envío (${ahora?.estado ?? 'no existe'}): vuelve a abrirla.`);
+    });
+  }
+
+  /** `[PQ.198]` Suelta lo que apartó `apartarEnvio`. Si falla, el apartado vence solo en `APARTADO_VENCIDO_MIN`. */
+  private async soltarEnvio(tenantId: string, id: string, apartado: boolean, como: 'unconfirmed' | null): Promise<void> {
+    if (!apartado) return;
+    await this.tk.run((trx) => trx.raw(
+      `UPDATE commercial.purchase_requisitions SET kepler_push_status = ?
+        WHERE tenant_id = ? AND id = ? AND kepler_push_status = 'sending'`, [como, tenantId, id]))
+      .catch((e: unknown) => this.logger.warn(`[PQ.198] No se pudo soltar el envío de ${id} (vence solo): ${(e as Error)?.message}`));
+  }
+
+  /**
+   * `[PQ.198]` ¿Existe ya `purchase_requisitions.kepler_push_status` (mig `20261217173320`)? Sólo se recuerda el SÍ,
+   * como `unidadLevantadaColLista`.
+   */
+  private rqEnvioCol = false;
+  async envioColLista(trx: Knex.Transaction): Promise<boolean> {
+    if (this.rqEnvioCol) return true;
+    const r = await trx.raw(`SELECT EXISTS(SELECT 1 FROM information_schema.columns
+      WHERE table_schema='commercial' AND table_name='purchase_requisitions'
+        AND column_name='kepler_push_status') AS t`);
+    this.rqEnvioCol = r.rows?.[0]?.t === true;
+    if (!this.rqEnvioCol) this.logger.warn('[PQ.198] falta la migración 20261217173320 — el envío a Kepler NO se aparta y el traspaso no se reintenta solo.');
+    return this.rqEnvioCol;
+  }
+
   /**
    * `[PQ.109]` **Un envío que no sale deja su motivo antes de avisar.** Hasta acá sólo el interruptor
    * y el rechazo del ERP lo anotaban; los frenos de la Suite y un Kepler sin respuesta lanzaban sin

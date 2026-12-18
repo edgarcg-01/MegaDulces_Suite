@@ -15,6 +15,13 @@
 - El PDF se arma con el XML: emisor, receptor, un renglón por ticket, impuestos, total con letra, sellos y el QR del SAT. Un día grande sale en varias hojas, cada una con su folio fiscal y su número de página.
 - Lo ve quien ya ve la pestaña, y sólo de facturas globales de su alcance. Ya no hace falta el permiso de los CFDI.
 - Internal: ruta nueva `GET finance/cortes-sucursales/factura-global/:uuid/xml` con `FINANCE_CORTES_VER`. Sin migración ni permisos nuevos. El visor de CFDI acepta otra ruta para leer el XML.
+### Changed — Compras y Autoabasto: el traspaso aprobado que no sale a Kepler se reintenta y, si no, se cierra diciendo por qué (PQ.198 R1 · 2026-12-17 · en código, sin soltar)
+- Cada 30 minutos la Suite vuelve a mandar los traspasos aprobados que no salieron, hasta el final del día siguiente a su aprobación.
+- Desde el segundo intento no se manda lo que quien surte ya tiene pedido a esa sucursal con esos productos. Si de verdad falta, «Mandar de todos modos».
+- Al terminar el día siguiente, lo que no salió se cierra con su motivo, también lo que pidió la sucursal. Antes se le pregunta a Kepler: si ya lo tiene, se liga; si no contesta, espera. Antes se cerraba a los 7 días.
+- Dos envíos a la vez de la misma requisición ya no escriben dos veces, y lo que se está mandando no se cierra ni se captura a mano.
+- En Autoabasto, lo que cerró el sistema dice «No salió», con su motivo, y no «Rechazada».
+- Internal: migración `20261217173320` antes que el código. Sin permisos nuevos. Corre en el worker; se apaga con `ENABLE_TRASPASO_REINTENTO=false`.
 
 ### Fixed — Compras y Autoabasto: el traspaso llega a Kepler en la unidad en que se pidió (PQ.197 R1 · 2026-12-17 · en código, sin soltar)
 - Si la sucursal pidió 9 cajas, quien surte lee 9 cajas; si pidió 24 paquetes, lee 24 paquetes. Antes todo llegaba en la unidad suelta.

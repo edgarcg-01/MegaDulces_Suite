@@ -745,9 +745,10 @@ export interface AutoabastoVieneDoc {
   /**
    * `AUTORIZADO` · `SURTIDO` · `CHECADO` (pedido) · `EMBARCADO` (embarque sin recibir) · `PLANEADO` (plan).
    * `[AB.29]` Requisición: `POR APROBAR` · `APROBADA` · `RECHAZADA`.
+   * `[PQ.198]` · `NO SALIÓ`: traspaso aprobado que nunca llegó a Kepler; lo cerró el sistema, no Compras.
    */
   estado: string;
-  /** `[AB.32]` Por qué Compras rechazó la requisición. Sólo en `RECHAZADA`. */
+  /** `[AB.32]` Por qué Compras rechazó la requisición (`RECHAZADA`) o por qué no salió (`NO SALIÓ`). */
   motivo?: string | null;
   fecha: string;
   dias: number;
