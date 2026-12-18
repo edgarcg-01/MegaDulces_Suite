@@ -56,7 +56,7 @@ import {
               <th scope="col" class="comm-num">Quitados <span class="cx-u">y su importe con impuestos</span></th>
               <th scope="col" class="comm-num">Corregidos en 15 s <span class="cx-u">sin supervisor</span></th>
               <th scope="col" class="comm-num">Cancelados <span class="cx-u">y su importe con impuestos</span></th>
-              <th scope="col" class="comm-num">Gaveta abierta a mano</th>
+              <th scope="col" class="comm-num">Gaveta abierta <span class="cx-u">sin venta, retiro ni corte</span></th>
               <th scope="col" class="comm-num">Retiros</th>
               <th scope="col" class="comm-num">Corte <span class="cx-u">efectivo contado contra lo esperado</span></th>
             </tr>
@@ -83,8 +83,10 @@ import {
               <td role="cell" class="comm-num" data-label="Cancelados y su importe con impuestos" [class.cx-hay]="f.c.tickets_cancelados > 0">
                 <span>{{ f.c.tickets_cancelados }} @if (f.c.tickets_cancelados) { <span class="cx-u">· {{ money(f.c.cancelado_con_impuestos) }}</span> }</span>
               </td>
-              <td role="cell" class="comm-num" data-label="Gaveta abierta a mano" [class.cx-hay]="f.c.gaveta_sin_orden > 0">
-                @if (f.c.gaveta_aperturas > 0) { {{ f.c.gaveta_sin_orden }} } @else { <span class="cx-sin">Sin dato</span> }
+              <td role="cell" class="comm-num" data-label="Gaveta abierta sin venta, retiro ni corte" [class.cx-hay]="f.c.gaveta_sin_orden + (f.c.gaveta_sin_acto ?? 0) > 0">
+                @if (f.c.gaveta_aperturas > 0) { {{ f.c.gaveta_sin_orden + (f.c.gaveta_sin_acto ?? 0) }} }
+                @else if (f.c.gaveta_sin_acto) { {{ f.c.gaveta_sin_acto }} <span class="cx-u">· sin sensor</span> }
+                @else { <span class="cx-sin">Sin dato</span> }
               </td>
               <td role="cell" class="comm-num" data-label="Retiros"><span>{{ f.c.retiros }} @if (f.c.retiros) { <span class="cx-u">· {{ money(f.c.retirado) }}</span> }</span></td>
               <td role="cell" class="comm-num" data-label="Corte, efectivo contado contra lo esperado" [class.cx-hay]="f.corte && (f.corte.faltante > 0 || f.corte.sobrante > 0 || f.corte.cortes_sin_esperado > 0)">

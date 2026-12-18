@@ -96,12 +96,15 @@ export function actosDe(c: ExcepcionesCajera, todos: readonly ExcepcionCaja[]): 
 
 /** Cuántas excepciones tiene la cajera: lo que se quitó (con supervisor o en 15 s), lo cancelado y la gaveta abierta a mano. */
 export function totalExcepciones(c: ExcepcionesCajera): number {
-  return c.renglones_quitados + c.correcciones_inmediatas + c.tickets_cancelados + c.gaveta_sin_orden;
+  return c.renglones_quitados + c.correcciones_inmediatas + c.tickets_cancelados + c.gaveta_sin_orden + (c.gaveta_sin_acto ?? 0);
 }
 
 /** Qué pasó, en una línea, con las palabras de la encargada. El importe va aparte, con su signo. */
 export function textoDelActo(x: ExcepcionCaja): string {
   const folio = x.folio ? ` · ticket ${x.folio}` : '';
+  // [PDV.SEG] S2: con motivo, la caja la abrió para un retiro o un corte que no se hizo.
+  if (x.kind === 'gaveta_abierta' && x.motivo === 'retiro') return 'Abrió la gaveta para un retiro y no lo hizo';
+  if (x.kind === 'gaveta_abierta' && x.motivo === 'arqueo') return 'Abrió la gaveta para el corte y no lo entregó';
   if (x.kind === 'gaveta_abierta') return 'Abrió la gaveta a mano, sin cobrar ni retirar';
   if (x.kind === 'ticket_cancelado') return `Canceló el ticket${x.motivo ? ' · ' + x.motivo : ''}${folio}`;
   const que = x.accion === 'bajar' ? 'Bajó uno de' : 'Quitó';

@@ -1,6 +1,6 @@
 <!-- INDICE-AUTO:INICIO -->
 
-> **Índice navegable** — 4858 KB, 17968 líneas, 82 secciones.
+> **Índice navegable** — 4858 KB, 17969 líneas, 82 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -86,9 +86,9 @@
 | 17631 | 17697 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
 | 17698 | 17977 | 192 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
 | 17978 | 17982 | 5 | Conciliación de Análisis de ventas al detalle |
-| 17983 | 18032 | 21 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
-| 18033 | 18048 | 4 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
-| 18049 | 18062 | 2 | Fase PAM — Plan anual de Mercadotecnia 2027 · 2026-12-17 · plan en [`FASE_PAM_PLAN_ANUAL_MERCADOTECNIA`](FASES |
+| 17983 | 18033 | 21 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
+| 18034 | 18049 | 4 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
+| 18050 | 18063 | 2 | Fase PAM — Plan anual de Mercadotecnia 2027 · 2026-12-17 · plan en [`FASE_PAM_PLAN_ANUAL_MERCADOTECNIA`](FASES |
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -18021,6 +18021,7 @@ DA–DE firmadas por Edgar el 2026-12-12. DF (usuarios en la sucursal) por firma
   - 2026-12-17: **Prueba de punta a punta en prod, en práctica** (Yurécuaro, PC de Sistemas con la Star de red y su gaveta): corte del turno viejo, apertura con fondo, ticket con precio por volumen, cambio de presentación (F4), renglón quitado con supervisor, verificador (F6), cliente registrado (F5), cobro en efectivo con cambio correcto, gaveta abierta sola, F9 impreso y cortado con el cliente arriba (lo vio Edgar), ticket cancelado con supervisor, retiro con PIN de quien recibe y corte final. La revisión de arqueos muestra cada acto y el corte «contó $784.50 de $784.28 esperados · +$0.22», que cuadra con fondo + venta − retiro. Sin defectos.
 - [ ] 🔨 **[PDV.SEG]** La caja contra fallas y contra el robo: dos pruebas (romper, 22 hallazgos; robo, 12) y sus arreglos, antes del dinero real (plan §0.1i)
   - 2026-12-18: **S1 🔨 en código** (la corrección sin supervisor, F4, «1,000», la referencia de tarjeta, el turno del libro al cobrar, el renglón de 42, el programa de la caja 1.2.1). S2–S12 ⬜ anotadas para que Edgar las priorice.
+  - 2026-12-18: **S2 🔨 en código**: la gaveta abierta para un retiro o un corte que no se hizo se anota y la ve la encargada en Arqueos.
 - [ ] 🔨 **[PDV.TKT]** El ticket impreso de la caja: venta al ancho de su impresora, retiro y corte autorizados, y por WhatsApp (DT1–DT5 firmadas por Edgar, 2026-12-17; plan §0.1h)
   - 2026-12-17: **T1 🔨 en código**: el ancho lo dice el programa de la caja (1.2.0, `columnas`; 42 si no lo dice) y el ticket de venta sale en modo «mostrador». Falta verlo impreso en la Star. Siguen T2 retiro, T3 corte, T4 autorización real (con QR.1–QR.2) y T5 WhatsApp.
 - [ ] ⬜ **[PDV.R2]** Nodo en el servidor de Kepler de cada sucursal (Postgres propio de la Suite, DD), doble confirmación y simulacro de fallas en una copia. Antes: medir los 9 servidores desde `md` (disco, memoria, respaldo, reinicios), acceso de administrador y aviso al proveedor.

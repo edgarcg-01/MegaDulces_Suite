@@ -4,6 +4,8 @@
  */
 import { esCorreccionInmediata, leerComando, VENTANA_CORRECCION_MS } from './caja-motor';
 import { errorReferencia, formaPorTecla } from './caja-libro/formas-de-pago';
+import { actoGavetaAbierta } from './caja-libro/actos-caja';
+import { textoDelActo, totalExcepciones } from './caja-libro/excepciones-caja.service';
 
 describe('[PDV.SEG] la corrección sin supervisor alcanza sólo para lo recién escaneado', () => {
   it('con lo escaneado pendiente, dentro de los 15 s, se corrige sin supervisor', () => {
@@ -33,5 +35,24 @@ describe('[PDV.SEG] la referencia del comprobante', () => {
   });
   it('una autorización o clave de rastreo real sí', () => {
     for (const r of ['012345', '4A7B21', 'BNET0123456789ABCDEF-01']) expect(errorReferencia(debito, r), r).toBeNull();
+  });
+});
+
+describe('[PDV.SEG] S2 la gaveta abierta para un retiro o un corte', () => {
+  it('la orden se anota con `orden: true`; la que ve el sensor, sin ella', () => {
+    expect(actoGavetaAbierta('ANA', 'retiro', true).payload).toEqual({ practica: true, motivo: 'retiro', orden: true });
+    expect(actoGavetaAbierta('ANA', 'retiro').payload).toEqual({ practica: true, motivo: 'retiro' });
+  });
+  it('la encargada lee qué fue, con palabras, y cuenta en el total', () => {
+    const x = { warehouse_code: '04', actor: 'ANA', practica: true, kind: 'gaveta_abierta' as const, occurred_at: '2026-12-18T10:00:00Z',
+      folio: null, accion: null, correccion_inmediata: false, producto: null, importe_con_impuestos: null };
+    expect(textoDelActo({ ...x, motivo: 'retiro' })).toBe('Abrió la gaveta para un retiro y no lo hizo');
+    expect(textoDelActo({ ...x, motivo: 'arqueo' })).toBe('Abrió la gaveta para el corte y no lo entregó');
+    expect(textoDelActo({ ...x, motivo: null })).toBe('Abrió la gaveta a mano, sin cobrar ni retirar');
+    const c = { warehouse_code: '04', actor: 'ANA', nombre: null, practica: true, tickets: 0, vendido_con_impuestos: 0,
+      renglones_quitados: 0, quitado_con_impuestos: 0, correcciones_inmediatas: 0, tickets_cancelados: 0, cancelado_con_impuestos: 0,
+      gaveta_aperturas: 0, gaveta_sin_orden: 0, retiros: 0, retirado: 0, ultimo_evento: '2026-12-18T10:00:00Z' };
+    expect(totalExcepciones({ ...c, gaveta_sin_acto: 2 })).toBe(2);
+    expect(totalExcepciones(c)).toBe(0);
   });
 });

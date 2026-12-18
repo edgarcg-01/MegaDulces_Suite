@@ -343,8 +343,14 @@ export interface ExcepcionesCajera {
   correcciones_inmediatas: number;
   tickets_cancelados: number;
   cancelado_con_impuestos: number;
+  /** Aperturas que vio el sensor (las que la caja ordena y anota antes de abrir no cuentan aquí). */
   gaveta_aperturas: number;
   gaveta_sin_orden: number;
+  /**
+   * `[PDV.SEG]` S2 — Veces que la caja abrió la gaveta para un retiro o un corte que no se hizo (F8 o F7 y Esc, o recargar a
+   * medio conteo). No depende del sensor: la caja anota la orden antes de abrir. Ausente = ninguna.
+   */
+  gaveta_sin_acto?: number;
   retiros: number;
   retirado: number;
   /** El último acto de la cajera en el periodo (hora de la caja, ISO). */
@@ -356,10 +362,11 @@ export interface ExcepcionCaja {
   warehouse_code: string;
   actor: string;
   practica: boolean;
-  /** `renglon_quitado` (con supervisor o corrección de 15 s), `ticket_cancelado` o `gaveta_abierta` sin orden. */
+  /** `renglon_quitado` (con supervisor o corrección de 15 s), `ticket_cancelado` o `gaveta_abierta` sin orden o sin su acto. */
   kind: 'renglon_quitado' | 'ticket_cancelado' | 'gaveta_abierta';
   occurred_at: string;
   folio: string | null;
+  /** El motivo del renglón o del ticket. En la gaveta: `retiro` o `arqueo` si se abrió para eso y no se hizo; `null` si fue sin orden. */
   motivo: string | null;
   /** `quitar` o `bajar` (uno), en renglones. */
   accion: string | null;

@@ -1247,15 +1247,18 @@ export class TiendaCajaComponent implements OnDestroy {
 
   /** F8 y el botón «Retiro»: el retiro de la caja, contado a ciegas y anotado en su libro. */
   async retiro(): Promise<void> {
-    this.abrirRetiro();
+    await this.abrirRetiro();
   }
 
-  abrirRetiro(): void {
+  async abrirRetiro(): Promise<void> {
+    if (this.conteo() || this.ocupado()) return;
     if (!this.turno()) return this.avisar('aviso', 'Primero abre el turno.');
     if (this.lineas().length && this.estado() !== 'cobrado') return this.avisar('aviso', 'Termina o cancela el ticket en curso antes del retiro.');
     if (this.estado() === 'cobrado') this.siguienteCliente();
     this.cerrarResultados();
     this.verificando.set(false);
+    // [PDV.SEG] S2: la orden queda en el libro ANTES de abrir; si el retiro no llega (Esc o recargar), la encargada lo ve.
+    if (!(await this.anotar(actoGavetaAbierta(this.yo, 'retiro', true)))) return;
     this.conteo.set({ tipo: 'retiro', i: 0, vals: [], pin: false });
     void this.cajon.abrir('retiro');
     this.limpiar();
@@ -1268,11 +1271,13 @@ export class TiendaCajaComponent implements OnDestroy {
    */
   async cerrarTurno(): Promise<void> {
     if (!this.turno()) return this.avisar('aviso', 'No hay turno abierto que cortar.');
-    if (this.conteo()) return;
+    if (this.conteo() || this.ocupado()) return;
     if (this.lineas().length && this.estado() !== 'cobrado') return this.avisar('aviso', 'Termina o cancela el ticket en curso antes del corte.');
     if (this.estado() === 'cobrado') this.siguienteCliente();
     this.cerrarResultados();
     this.verificando.set(false);
+    // [PDV.SEG] S2: igual que el retiro, la orden de abrir para el corte queda en el libro antes de abrir.
+    if (!(await this.anotar(actoGavetaAbierta(this.yo, 'arqueo', true)))) return;
     this.conteo.set({ tipo: 'corte', i: 0, vals: [], pin: false });
     void this.cajon.abrir('arqueo');
     this.limpiar();

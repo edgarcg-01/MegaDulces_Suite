@@ -150,8 +150,12 @@ export function actoTicketCancelado(actor: string, ticketId: string, folio: stri
  * `[PDV.VAL]` V1 — Una apertura de la gaveta que vio el sensor, con su motivo. `sin_orden` es la excepción: la gaveta se
  * abrió sin que la caja la mandara abrir. La anota la caja con la cajera que tiene la sesión.
  */
-export function actoGavetaAbierta(actor: string, motivo: MotivoGaveta): Acto {
-  return { kind: 'gaveta_abierta', actor, payload: { practica: true, motivo } };
+/**
+ * La gaveta abierta. Sin `orden`, la vio el sensor. `[PDV.SEG]` S2: con `orden: true` la anota la caja ANTES de abrirla para
+ * un retiro o un corte; si el retiro o el corte no llegan (F8 o F7 y Esc, o recargar a medio conteo), la encargada lo ve.
+ */
+export function actoGavetaAbierta(actor: string, motivo: MotivoGaveta, orden = false): Acto {
+  return { kind: 'gaveta_abierta', actor, payload: { practica: true, motivo, ...(orden ? { orden: true } : {}) } };
 }
 
 /**
