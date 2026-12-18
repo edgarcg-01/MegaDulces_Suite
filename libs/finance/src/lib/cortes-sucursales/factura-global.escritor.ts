@@ -13,7 +13,8 @@
  *
  * La secuencia es la de la captura del 2026-12-14 (dos conexiones; entre la configuración y `DocNew` no va un `rst`, como sí va
  * en el cobro). ⛔ La respuesta de `DocNew` no se guarda ni se registra: trae la configuración de timbrado de la sucursal. De
- * ella sólo salen el resultado, el folio, la póliza y el UUID.
+ * ella sólo salen el resultado, el folio, la póliza, el UUID y, `[CSU.GL.5.2]`, el comprobante timbrado, por su camino fijo
+ * (`factura-global.comprobante.ts`), que se guarda sólo si se comprueba que es el de esta global.
  */
 import {
   abrirSesionKepler, comandoAbrirTablas, comandoEjecutarConsulta, comandoProcedimiento, comandosXsp, decidirFolio, elementos, hijoKepler,
@@ -22,6 +23,7 @@ import {
 } from '@megadulces/platform-core';
 
 import { leerResultadoDocNew } from '../customer-ledger/cobro-docnew.escritor';
+import { comprobanteDeLaRespuesta, revisarComprobante, type ComprobanteDeKepler } from './factura-global.comprobante';
 import { decidir, type HechosTicketFacturaGlobal } from './factura-global';
 import {
   armarDocNewGlobal, cajasAbiertas, consultaDeCajas, consultaDeTickets, PAGINA_FACTURA_GLOBAL, POR_FACTURAR,
@@ -76,7 +78,8 @@ type Negado = { ok: false; motivo: string; detalle?: string };
 export type PreparacionGlobal = { ok: true; valor: GlobalPreparada } | Negado;
 
 export type RespuestaFacturaGlobal =
-  | { estado: 'alta'; folio: string | null; uuid: string | null; poliza: string | null }
+  /** `comprobante` (`[CSU.GL.5.2]`): el CFDI timbrado que trae la respuesta, todavía sin revisar; lo demás de ella no sale de aquí. */
+  | { estado: 'alta'; folio: string | null; uuid: string | null; poliza: string | null; comprobante?: ComprobanteDeKepler }
   | { estado: 'rechazada'; error: string }
   /** No se sabe si ocurrió: no se repite sin verificar. */
   | { estado: 'incierta'; motivo: string; detalle?: string }
@@ -90,7 +93,11 @@ export type RespuestaFacturaGlobal =
 export interface GlobalEnKepler { folio: string; total: string; tickets: number }
 
 export type ConclusionFacturaGlobal =
-  | { estado: 'escrita'; folio: string; uuid: string | null; poliza: string | null; total: number; avisos: string[] }
+  /**
+   * `[CSU.GL.5.2]` `xml`: el CFDI de la respuesta, ya revisado contra esta global. `sin_xml`: qué comprobación falló y por eso no
+   * se guarda (la global queda timbrada igual). Ninguno de los dos si no hubo respuesta que revisar.
+   */
+  | { estado: 'escrita'; folio: string; uuid: string | null; poliza: string | null; total: number; avisos: string[]; xml?: string; sin_xml?: string }
   | { estado: 'rechazada'; error: string }
   | { estado: 'en_duda'; motivo: string; detalle?: string }
   | { estado: 'sin_enviar'; motivo: string; detalle?: string };
@@ -268,7 +275,7 @@ export async function pedirFacturaGlobal(ctx: ContextoFacturaGlobal, a: GlobalPr
     const r = leerResultadoDocNew(respuesta);
     if (r.estado === 'alta') {
       const doc = hijoKepler(elementos(respuesta).find((n) => n.nombre === 'resLib'), 'resDoc');
-      return { estado: 'alta', folio: r.folio, uuid: r.uuid, poliza: valorKepler(doc, 'npoliza')?.trim() || null };
+      return { estado: 'alta', folio: r.folio, uuid: r.uuid, poliza: valorKepler(doc, 'npoliza')?.trim() || null, comprobante: comprobanteDeLaRespuesta(respuesta) };
     }
     return r.estado === 'rechazada' ? { estado: 'rechazada', error: r.error.slice(0, 300) } : { estado: 'incierta', motivo: 'La respuesta de Kepler no dice si la dio de alta' };
   } finally {
@@ -286,7 +293,7 @@ export async function pedirFacturaGlobal(ctx: ContextoFacturaGlobal, a: GlobalPr
 export function concluirFacturaGlobal(a: Pick<GlobalPreparada, 'peticion' | 'totales'>, r: RespuestaFacturaGlobal, enKepler: readonly GlobalEnKepler[]): ConclusionFacturaGlobal {
   const pedidos = a.peticion.tickets.length;
   const folios = enKepler.map((g) => g.folio).join(', ');
-  const escrita = (g: GlobalEnKepler, uuid: string | null, poliza: string | null): ConclusionFacturaGlobal => {
+  const escrita = (g: GlobalEnKepler, uuid: string | null, poliza: string | null, comprobante?: ComprobanteDeKepler): ConclusionFacturaGlobal => {
     const total = Number(g.total);
     const avisos = [
       ...(g.tickets !== pedidos ? [`Kepler le puso ${g.tickets} tickets y se pidieron ${pedidos}`] : []),
@@ -294,12 +301,14 @@ export function concluirFacturaGlobal(a: Pick<GlobalPreparada, 'peticion' | 'tot
       ...(uuid ? [] : ['Kepler no dijo su UUID: falta comprobar que se timbró']),
       ...(enKepler.length > 1 ? [`Ese día quedó con ${enKepler.length} globales vivas (${folios})`] : []),
     ];
-    return { estado: 'escrita', folio: g.folio, uuid, poliza, total, avisos };
+    // `[CSU.GL.5.2]` Sin respuesta (se confirmó en la base de Kepler) no hay comprobante que revisar: su XML llega como hoy.
+    const xml = r.estado === 'alta' ? revisarComprobante(comprobante, { sucursal: a.peticion.sucursal, folio: g.folio, total, tickets: g.tickets, uuid }) : null;
+    return { estado: 'escrita', folio: g.folio, uuid, poliza, total, avisos, ...(xml ? (xml.ok ? { xml: xml.xml } : { sin_xml: xml.falla }) : {}) };
   };
   switch (r.estado) {
     case 'alta': {
       const g = r.folio ? enKepler.find((x) => x.folio === r.folio) : enKepler.length === 1 ? enKepler[0] : undefined;
-      return g ? escrita(g, r.uuid, r.poliza) : { estado: 'en_duda', motivo: `Kepler dijo que la dio de alta (folio ${r.folio ?? 'sin decir'}) y en su base ${folios ? `están ${folios}` : 'no está'}` };
+      return g ? escrita(g, r.uuid, r.poliza, r.comprobante) : { estado: 'en_duda', motivo: `Kepler dijo que la dio de alta (folio ${r.folio ?? 'sin decir'}) y en su base ${folios ? `están ${folios}` : 'no está'}` };
     }
     case 'rechazada':
       return enKepler.length ? { estado: 'en_duda', motivo: `Kepler contestó «${r.error}», pero en su base está la global ${folios}` } : { estado: 'rechazada', error: r.error };

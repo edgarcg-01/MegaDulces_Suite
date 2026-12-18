@@ -78,6 +78,7 @@
       "@megadulces/fiscal": ["./libs/fiscal/src/index.ts"],
       "@megadulces/logistics": ["./libs/logistics/src/index.ts"],
       "@megadulces/platform-core": ["./libs/platform-core/src/index.ts"],
+      "@megadulces/platform-core/testing/cfdi-de-prueba": ["./libs/platform-core/src/testing/cfdi-de-prueba.ts"],
       "@megadulces/reconciliation": ["./libs/reconciliation/src/index.ts"],
       "@megadulces/service-desk": ["./libs/service-desk/src/index.ts"],
       "@megadulces/hr": ["./libs/hr/src/index.ts"],

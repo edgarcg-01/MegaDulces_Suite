@@ -125,6 +125,8 @@ export * from './lib/phone/mx-phone';
 export * from './lib/sat/identidad-fiscal';
 export * from './lib/sat/pdf-texto';
 export * from './lib/sat/constancia-situacion-fiscal';
+// `[CSU.GL.5.2]` El sello de un CFDI 4.0, verificado con el propio comprobante (la factura global recién timbrada).
+export * from './lib/sat/cfdi-sello';
 
 // ── scope (alcance de datos — ADR-050) ──
 export * from './lib/scope/scope.module';

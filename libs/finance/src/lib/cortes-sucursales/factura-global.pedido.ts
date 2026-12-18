@@ -108,6 +108,8 @@ export interface CamposPedidoGlobal {
   kepler_policy?: string | null;
   kepler_total?: number | null;
   written_at?: string | null;
+  /** `[CSU.GL.5.2]` El CFDI timbrado, de la respuesta de Kepler, ya revisado. Sólo al pasar a `escrito`. */
+  kepler_cfdi_xml?: string;
 }
 
 export function camposDeLaConclusion(c: ConclusionFacturaGlobal, ahora: string): CamposPedidoGlobal {
@@ -116,6 +118,9 @@ export function camposDeLaConclusion(c: ConclusionFacturaGlobal, ahora: string):
       return {
         status: 'escrito', kepler_folio: c.folio, kepler_uuid: c.uuid, kepler_policy: c.poliza, kepler_total: c.total, written_at: ahora,
         note: c.avisos.length ? `Quedó en Kepler con el folio ${c.folio}, pero hay que revisarla: ${c.avisos.join('; ')}` : `Quedó en Kepler con el folio ${c.folio}`,
+        // `[CSU.GL.5.2]` En la misma escritura que la marca como hecha: el que gana la transición es el que lo guarda.
+        ...(c.xml ? { kepler_cfdi_xml: c.xml } : {}),
+        ...(c.sin_xml ? { detalle: `Su XML no se tomó de la respuesta de Kepler: ${c.sin_xml}. Llega después por ContPAQi` } : {}),
       };
     case 'rechazada': return { status: 'rechazado', note: `Kepler no la hizo: ${c.error}` };
     case 'en_duda': return { status: 'en_duda', note: c.motivo, ...(c.detalle ? { detalle: c.detalle } : {}) };
@@ -151,6 +156,25 @@ export function motivoParaNoDescartar(f: Pick<FilaPedidoGlobal, 'status' | 'tick
   const desde = Date.parse(f.updated_at) + MINUTOS_PARA_DESCARTAR * 60_000;
   if (Date.parse(ahora) < desde) return `Kepler todavía no la tiene y puede seguir haciéndola. Vuelve a buscarla a las ${horaMx(desde)}`;
   return null;
+}
+
+/**
+ * `[CSU.GL.5.2]` Guarda lo que concluyó la pasada. Si guardarlo con su XML falla (falta la columna, una restricción), la global
+ * queda timbrada igual: se guarda sin él y la historia dice por qué. `mover` es `moverPedido` con su transacción; `false` = otro
+ * proceso ya lo movió. ⛔ Del error sólo se anota su código: el mensaje de la base puede traer el renglón.
+ */
+export async function guardarConclusion(mover: (c: CamposPedidoGlobal) => Promise<boolean>, c: CamposPedidoGlobal): Promise<CamposPedidoGlobal> {
+  try {
+    await mover(c);
+    return c;
+  } catch (e) {
+    if (!c.kepler_cfdi_xml) throw e;
+    const codigo = String((e as { code?: unknown })?.code ?? 'sin código').slice(0, 20);
+    const otro: CamposPedidoGlobal = { ...c, detalle: `Su XML no se pudo guardar (${codigo}): llega después por ContPAQi` };
+    delete otro.kepler_cfdi_xml;
+    await mover(otro);
+    return otro;
+  }
 }
 
 /** El pedido como lo lee la pantalla. */
