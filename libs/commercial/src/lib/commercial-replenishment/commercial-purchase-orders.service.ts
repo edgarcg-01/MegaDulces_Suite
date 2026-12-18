@@ -1,5 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { TenantKnexService, TenantContextService } from '@megadulces/platform-core';
+import type { Knex } from 'knex';
+import { factorFichaKepler, uxcDeSucursales } from './ficha-kepler';
 
 /**
  * RA.15 — Cadena de compra real (ADR-031). Orden de Compra (OC) + Orden de Entrada (OE).
@@ -328,6 +330,41 @@ export class CommercialPurchaseOrdersService {
    * No se elige uno: se devuelve el **promedio ponderado por cantidad** y la bandera
    * `costo_varia`, para que el papel pueda decirlo en vez de publicar un precio que nadie cotizó.
    */
+  /**
+   * `[PQ.196.2]` Qué trae UNA caja de cada producto del consolidado, para que el papel del proveedor no
+   * publique sólo «400 cajas» sin decir de qué. Sale de la ficha del ODS (`kepler_ods.kdii`) y se resuelve
+   * con `factorFichaKepler`, la MISMA función con la que la Suite escribe a Kepler: dos lecturas del factor
+   * que no se arbitran entre sí serían dos verdades (ley 9).
+   *
+   * ⛔ NO se usa `analytics.v_kepler_unit_ladder`: su CTE no acepta el filtro, así que calcula los 86,897
+   * SKU del catálogo aunque se pidan cinco. Medido en prod el 2026-12-17: ~9 s contra **0.4 ms** leyendo la
+   * ficha filtrada por los SKU del consolidado, que es lo que se hace acá.
+   *
+   * ⭐ El factor es **por sucursal**, y un renglón del consolidado junta varias. Si no todas dicen lo mismo
+   * se devuelve `uxc_varia`, igual que `costo_varia`: el papel lo declara en vez de elegir una. Y los
+   * almacenes que no son sucursal de Kepler (las RUTA-*, que no tienen ficha) quedan sin factor, no en 1.
+   */
+  private async ponerUnidadesPorCaja(trx: Knex.Transaction, lineas: RenglonConsolidado[]): Promise<void> {
+    const skus = [...new Set(lineas.map((l) => String(l.sku ?? '').trim()).filter(Boolean))];
+    if (!skus.length) return;
+    const filas = await trx('kepler_ods.kdii')
+      .whereRaw('btrim(c1) = ANY(?)', [skus])
+      .select(trx.raw('btrim(sucursal) AS sucursal'), trx.raw('btrim(c1) AS sku'),
+        'c11', 'c77', 'c78', 'c79', 'c80', 'c81', 'c83', 'c84') as Array<Record<string, unknown>>;
+    const ficha = new Map<string, { factor: number | null; unidad_base: string | null }>();
+    for (const f of filas) ficha.set(`${String(f['sucursal'])}|${String(f['sku'])}`, factorFichaKepler(f as never));
+    for (const l of lineas) {
+      const sku = String(l.sku ?? '').trim();
+      const destinos = Array.isArray(l['destinos']) ? (l['destinos'] as string[]) : [];
+      // La decisión (una sucursal, varias que coinciden, varias que no) vive en `uxcDeSucursales`, que es
+      // pura y se prueba sola (ADR-056). Acá sólo se le pasa lo que dice la ficha de cada destino.
+      const r = uxcDeSucursales(destinos.map((d) => ficha.get(`${String(d ?? '').trim()}|${sku}`)));
+      l['uxc'] = r.uxc;
+      l['uxc_unidad'] = r.unidad;
+      l['uxc_varia'] = r.varia;
+    }
+  }
+
   async consolidadoProveedor(q: { supplier_id?: string; estado?: string }): Promise<RespuestaConsolidado> {
     const tenantId = this.tenantCtx.requireTenantId();
     const supplierId = String(q?.supplier_id ?? '').trim();
@@ -375,6 +412,8 @@ export class CommercialPurchaseOrdersService {
           // liga hacia atrás que la consolidación borra, devuelta donde se puede usar.
           trx.raw(`array_agg(DISTINCT po.folio ORDER BY po.folio) AS folios`))
         .orderBy('pr.sku', 'asc');
+
+      await this.ponerUnidadesPorCaja(trx, lineas);
 
       const n = (v: unknown) => Number(v) || 0;
       const totales = lineas.reduce((a: TotalesConsolidado, l: RenglonConsolidado) => ({

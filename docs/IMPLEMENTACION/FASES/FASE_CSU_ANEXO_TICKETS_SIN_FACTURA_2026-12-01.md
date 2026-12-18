@@ -1298,14 +1298,16 @@ control por familia de fallas.
 **No medido.** El tiempo del alta con miles de renglones (la prueba de R0 lleva 2 tickets: lo mide R3 contra una copia; armarla tarda menos de un segundo); si el servidor revisa el pendiente; qué
 documentos ofrece `k_doctosPrv` en el servidor (la ventana ya se leyó: ver arriba).
 **El piloto, timbrado (CSU.GL.4.2, 2026-12-17, 01:06).** La venta del 16-dic de la 04, pedida por Francisco desde la pestaña con
-`superoot`: Kepler la timbró en 77 s (folio `0000314`), con los mismos tickets que enseñaba la pantalla, y el control de ese día
-quedó en **cuadra**. ⚠️ Se hizo sin el ensayo en la copia (CSU.GL.3.4) y con un usuario de Kepler que no es propio de la Suite (D6);
-el visto de Edgar para ese timbre no consta por escrito. Falta que Contabilidad mire la póliza y el CFDI.
+`superoot`: Kepler la timbró en poco más de un minuto (folio `0000314`), con los mismos tickets que enseñaba la pantalla. Fue con el
+visto de Edgar y sin el ensayo en la copia (CSU.GL.3.4), que Edgar decidió no esperar; el usuario de Kepler es el de los cobros de la
+Suite (D6). ⚠️ El total timbrado difiere en unos pesos de la suma de los tickets que pidió la Suite: falta que Contabilidad mire la
+póliza y el CFDI. El mismo día Edgar abrió las ocho tiendas como canario, con tope de 3 por día (CSU.GL.4.3). El detalle, en el tracker.
 
 ### R5. La factura impresa y su XML (CSU.GL.5) — ficha, mediano · propuesta de Francisco, 2026-12-17; ✍️ firmada por Edgar el 2026-12-17
 
 **Firma (2026-12-17, en persona).** Edgar contestó **D8 a** y **D9 a**. Confirmó además D4 (timbran Contabilidad, una persona de
-Finanzas operativo y los dos usuarios de acceso total) y D7 (la 05 sigue cuando Contabilidad revise la póliza y el CFDI del piloto).
+Finanzas operativo y los dos usuarios de acceso total) y D7 (la 05 sigue cuando Contabilidad revise la póliza y el CFDI del piloto). Después, el mismo día, Edgar abrió las ocho tiendas a la
+vez como canario, con tope de 3 por día (CSU.GL.4.3), en lugar del orden de D7.
 
 **Acto.** Imprimir la factura global o guardarla en PDF, y descargar su XML, desde el panel del día. Hoy se entra a Kepler por las dos
 cosas. **Quién.** Contabilidad y Finanzas operativo, al terminar de timbrar y cuando el contador la pide. **Tamaño.** Mediano: dos
@@ -1611,5 +1613,5 @@ El tipo: los días son una bandeja y las pólizas, una lista. La pestaña no est
 - **2026-12-15** — CSU.GL.1 (R1) 🧪: regla, API, pantalla y guion de control. Dos revisiones independientes encontraron lo que
   las pruebas no veían: una global tardía seguía «por timbrar», una factura anterior a su ticket no se veía, lo de una caja
   abierta se confundía con lo ya facturado, y la paginación y el foco de la pantalla. Corregido, cada caso con su prueba.
-- **2026-12-17, 01:06** — **Primera global timbrada desde la Suite** (`CSU.GL.4.2`): la 04, venta del 16-dic, por Francisco; 77 s, cuadra.
+- **2026-12-17, 01:06** — **Primera global timbrada desde la Suite** (`CSU.GL.4.2`): la 04, venta del 16-dic, por Francisco, con el visto de Edgar; poco más de un minuto. El total difiere en unos pesos de los tickets: por revisar con Contabilidad.
   Pide imprimirla y bajar su XML desde la Suite: ficha R5 en §8i, con una muestra del PDF. La respuesta de Kepler ya traía el CFDI completo.

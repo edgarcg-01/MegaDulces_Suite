@@ -1775,6 +1775,8 @@ export class AlmacenAutoabastoComponent {
             if (l.negado_30d > 0) notas.push(`Negado 30 d ${qty(l.negado_30d)} cj`);
             return {
               sku: l.sku, nombre: l.nombre, cantidad: c, unidad: l.a_pedir.unidad,
+              // `[PQ.196.2]` El factor de la ficha del ODS que el servidor ya resolvió: la hoja dice «cja ×50».
+              factor: l.a_pedir.factor,
               existencia: l.existencia, venta_30d: l.venta_30d, valor: this.valor(l), nota: notas.join(' · '),
             };
           }),

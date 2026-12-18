@@ -30,6 +30,9 @@ export interface MiPedidoPdfRenglon {
   /** Lo que lleva el pedido (ajuste o sugerido), en `unidad`. */
   cantidad: number;
   unidad: string | null;
+  // `[PQ.196.2]` Unidades base por cada `unidad`, de la ficha del ODS (`a_pedir.factor`). `null` o 1 = sin
+  // escalera confiable: la hoja lo dice, no lo rellena.
+  factor?: number | null;
   /** En cajas, como la pantalla. */
   existencia: number;
   venta_30d: number | null;
@@ -37,6 +40,26 @@ export interface MiPedidoPdfRenglon {
   valor: number | null;
   /** Lo que conviene saber al capturarlo: ajustado, agotado de poco valor, atorado… */
   nota: string;
+}
+
+/**
+ * `[PQ.196.2]` La unidad en que se pide y, si esa unidad es una caja, qué trae: «cja ×50».
+ *
+ * ⭐ Va DENTRO de la columna «Unidad» a propósito, sin abrir una columna nueva. Esta hoja es vertical y su
+ * ancho está peleado: el nombre del producto se queda con el sobrante porque que no se parta en dos líneas
+ * es lo que mete 40 renglones por hoja (Francisco, 2026-10-13). Una columna más se lo quitaría.
+ *
+ * ⛔ El factor sólo se dice cuando la unidad de captura es la CAJA. Si el renglón se pide por pieza, el
+ * factor de caja no describe lo que se pide: ponerlo ahí haría que alguien teclee cajas donde van piezas.
+ * Y un factor de 1 o nulo no se pinta: en Kepler significa que nadie capturó la caja.
+ */
+export function textoUnidadMiPedido(r: Pick<MiPedidoPdfRenglon, 'unidad' | 'factor'>): string {
+  const u = String(r.unidad ?? '').trim();
+  if (!u) return 'sin unidad';
+  const f = Number(r.factor);
+  const esCaja = /^(cj|cja|caja|bto|bulto)$/i.test(u);
+  if (!esCaja || !Number.isFinite(f) || f <= 1) return u;
+  return `${u} ×${(Math.round(f * 1000) / 1000).toLocaleString('es-MX')}`;
 }
 
 export interface MiPedidoPdfLista { clase: ClaseUnidad; renglones: MiPedidoPdfRenglon[] }
@@ -143,7 +166,7 @@ function dibujarGrupo(
       body: lista.renglones.map((r) => [
         r.sku,
         qty(r.cantidad),
-        r.unidad ?? 'sin unidad',
+        textoUnidadMiPedido(r),
         r.nombre,
         qty(r.existencia),
         r.venta_30d == null ? '-' : qty(r.venta_30d),

@@ -5434,8 +5434,8 @@ export class CommercialReplenishmentService {
       // la página: la tira cuenta las parciales y la página las pinta con la misma lectura (auditoría del 17-dic: la
       // casilla «Recibidas» las sumaba como completas junto a filas que decían «Recibida parcial»). Medido el
       // 2026-12-17: 444 OC en ~130 ms. Si la réplica falla, la lista sigue y cada recibida con OC dice «sin dato».
-      const ocDe = (r: { oc_sucursal: string; oc_folio: string }) => ({ sucursal: r.oc_sucursal, folio: r.oc_folio });
-      const sinDatoDe = (r: { oc_folio: string }): RecepcionDeLaOc => ({ renglones: 0, sin_llegar: 0, oc: String(r.oc_folio).trim(), sin_dato: true });
+      const ocDe = (o: { oc_sucursal: string; oc_folio: string }) => ({ sucursal: o.oc_sucursal, folio: o.oc_folio });
+      const sinDatoDe = (o: { oc_folio: string }): RecepcionDeLaOc => ({ renglones: 0, sin_llegar: 0, oc: String(o.oc_folio).trim(), sin_dato: true });
       const recibidasU = (await baseResumen.clone().clearSelect().clearOrder()
         .where('r.estado', 'received').where('r.source_type', 'supplier')
         .whereRaw(`(${opc('oc_folio')}) IS NOT NULL AND (${opc('oc_sucursal')}) IS NOT NULL`)
@@ -5449,11 +5449,11 @@ export class CommercialReplenishmentService {
           this.logger.warn(`[PQ.112.4] No se pudo leer cuánto de la OC llegó: ${(e as Error)?.message}`);
         }
       }
-      const recDe = (r: { oc_sucursal: string; oc_folio: string }) => recU.get(claveOc(ocDe(r))) ?? sinDatoDe(r);
+      const recDe = (o: { oc_sucursal: string; oc_folio: string }) => recU.get(claveOc(ocDe(o))) ?? sinDatoDe(o);
       type FilaRecepcion = { estado: string; source_type?: string | null; oc_folio?: string | null; oc_sucursal?: string | null; recepcion_oc?: RecepcionDeLaOc | null };
-      for (const r of rows as unknown as FilaRecepcion[]) {
-        if (r.estado === 'received' && r.source_type === 'supplier' && r.oc_folio && r.oc_sucursal) {
-          r.recepcion_oc = recDe({ oc_sucursal: r.oc_sucursal, oc_folio: r.oc_folio });
+      for (const fila of rows as unknown as FilaRecepcion[]) {
+        if (fila.estado === 'received' && fila.source_type === 'supplier' && fila.oc_folio && fila.oc_sucursal) {
+          fila.recepcion_oc = recDe({ oc_sucursal: fila.oc_sucursal, oc_folio: fila.oc_folio });
         }
       }
       let nParcial = 0, nSinDato = 0;

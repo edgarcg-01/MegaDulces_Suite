@@ -28,6 +28,7 @@
       "libs|.js",
       "libs|.ts",
       "ops|.js",
+      "ops|.mjs",
       "ops|.ts",
       "ops|.yaml",
       "ops|.yml"
@@ -188,6 +189,7 @@
       "ops|.js",
       "ops|.json",
       "ops|.md",
+      "ops|.mjs",
       "ops|.pg",
       "ops|.ps1",
       "ops|.reconcile-full",

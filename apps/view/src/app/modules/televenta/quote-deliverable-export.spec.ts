@@ -11,6 +11,7 @@ import {
   paraExcel,
   etiquetaDescuento,
   cabeEnWinAnsi,
+  textoPresentacion,
 } from './quote-deliverable-export';
 import { TIPOS_DE_DESCUENTO } from './quote-units';
 
@@ -307,5 +308,40 @@ describe('hoja de la cotización — control', () => {
   it('paraExcel conserva la hora de PARED (ExcelJS escribe en UTC)', () => {
     const x = paraExcel(new Date(2026, 9, 22, 14, 5));
     expect([x.getUTCDate(), x.getUTCHours(), x.getUTCMinutes()]).toEqual([22, 14, 5]);
+  });
+});
+
+/**
+ * `[PQ.196.2]` La presentación que se cotiza al cliente. «3 CJA» no se puede comparar contra la oferta de
+ * otro proveedor sin saber de cuántas piezas es la caja.
+ */
+describe('[PQ.196.2] textoPresentacion — la presentación dice qué trae', () => {
+  const it_ = (over: Record<string, unknown> = {}) =>
+    ({ sku: '83206', name: 'PALOMITA', unit_label: 'CJA', quantity: 3, factor: 50, rung: 'box', ...over } as never);
+
+  it('una unidad mayor con factor dice qué trae: «CJA ×50»', () => {
+    expect(textoPresentacion(it_())).toBe('CJA ×50');
+    expect(textoPresentacion(it_({ unit_label: 'PAQ', factor: 14, rung: 'pack' }))).toBe('PAQ ×14');
+    expect(textoPresentacion(it_({ factor: 1850 }))).toBe('CJA ×1,850');
+  });
+
+  it('⛔ la unidad BASE se imprime sola: su «factor» no describe lo que se cotiza', () => {
+    expect(textoPresentacion(it_({ unit_label: 'PZA', rung: 'base', factor: null }))).toBe('PZA');
+    // Hereda la guarda de `isUnidadMayor`: BTO sin factor es unidad base en 13 SKUs medidos en prod.
+    expect(textoPresentacion(it_({ unit_label: 'BTO', rung: 'base', factor: null, content: null }))).toBe('BTO');
+  });
+
+  it('⛔ sin factor NUNCA se imprime «×1», que diría que la caja trae una pieza', () => {
+    expect(textoPresentacion(it_({ factor: 1 }))).toBe('CJA');
+    expect(textoPresentacion(it_({ factor: null, content: null, name: 'PALOMITA' }))).toBe('CJA');
+    // ⛔ Negativa: ninguna respuesta es la celda vacía, que se leería como un olvido.
+    for (const f of [1, null, 0]) expect(textoPresentacion(it_({ factor: f, content: null }))).not.toBe('');
+    expect(textoPresentacion(it_({ unit_label: '' }))).toBe('—');
+  });
+
+  it('⭐ el × se imprime: el PDF usa WinAnsi y lo de fuera sale como basura', () => {
+    expect(cabeEnWinAnsi(textoPresentacion(it_()))).toBe(true);
+    // Negativa: ese control sabe decir que no.
+    expect(cabeEnWinAnsi('флаг')).toBe(false);
   });
 });

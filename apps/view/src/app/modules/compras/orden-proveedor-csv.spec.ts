@@ -97,3 +97,40 @@ describe('[OC.4] CSV del pedido a proveedor', () => {
     expect(f).not.toMatch(/[ÑÉñé]/);
   });
 });
+
+describe('[PQ.196.2] el CSV lleva qué trae una caja, en columnas separadas', () => {
+  const campos = (f: Partial<OcProvData['filas'][number]>) =>
+    csvPedidoProveedor(base([fila(f)])).replace('﻿', '').split('\n')[1].split(',');
+  const col = (nombre: string) => (CSV_CABECERA as readonly string[]).indexOf(nombre);
+
+  it('el factor y su unidad van en columnas propias, no pegados en un texto', () => {
+    const c = campos({ uxc: 50, uxc_unidad: 'PZA', uxc_varia: false } as never);
+    expect(c[col('Uxc')]).toBe('50');
+    expect(c[col('Uxc_unidad')]).toBe('PZA');
+    expect(c[col('Uxc_varia')]).toBe('');
+    // ⭐ Sin separador de miles: es un archivo para procesar (la regla del encabezado de este spec).
+    expect(campos({ uxc: 1850, uxc_unidad: 'PZA' } as never)[col('Uxc')]).toBe('1850');
+  });
+
+  it('⛔ lo que no se sabe va VACÍO, nunca 1', () => {
+    expect(campos({ uxc: null, uxc_unidad: null } as never)[col('Uxc')]).toBe('');
+    // Un factor de 1 en Kepler significa que nadie capturó la caja: tampoco se publica.
+    expect(campos({ uxc: 1, uxc_unidad: 'PZA' } as never)[col('Uxc')]).toBe('');
+    expect(campos({ uxc: 1, uxc_unidad: 'PZA' } as never)[col('Uxc_unidad')]).toBe('');
+  });
+
+  it('⛔ si las sucursales no coinciden se marca, y no se publica un factor', () => {
+    const c = campos({ uxc: null, uxc_unidad: null, uxc_varia: true } as never);
+    expect(c[col('Uxc_varia')]).toBe('SI');
+    expect(c[col('Uxc')]).toBe('');
+  });
+
+  it('⭐ las columnas nuevas no desalinearon el archivo', () => {
+    const txt = csvPedidoProveedor(base([fila({ uxc: 50, uxc_unidad: 'PZA' } as never)]));
+    const [cab, f1] = txt.replace('﻿', '').split('\n');
+    expect(f1.split(',').length).toBe(cab.split(',').length);
+    // Negativa: el índice que usa esta prueba existe de verdad.
+    expect(col('Uxc')).toBeGreaterThan(-1);
+    expect(col('NoExiste')).toBe(-1);
+  });
+});
