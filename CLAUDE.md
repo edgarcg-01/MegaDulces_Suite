@@ -134,11 +134,11 @@ Se lee entera [«Cómo trabajamos juntos»](docs/METODO_DE_TRABAJO.md#a-cómo-tr
 
 **Suite operativa de Mega Dulces** (distribuidora de dulces en MX, 9 sucursales): trade marketing, comercial, compras,
 almacén, logística, finanzas, contabilidad, RH y portal B2B, **multi-tenant con RLS**. **ERP: Kepler** (un Postgres por
-sucursal): la suite lo lee por el ODS y sólo escribe en él detrás de interruptores (ley 7). POS: Wincaja. Contabilidad:
-**ContPAQi** es el sistema de registro (ADR-040). El **stack** está en `package.json`, no acá: cuando se escribía
-«NestJS 11» el repo ya iba en la 12. Prod corre en k3s sobre el servidor `md`.
-Mapas: [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`MAPA_DE_MODULOS.md`](docs/MAPA_DE_MODULOS.md) ·
-[`ARQUITECTURA_DATOS.md`](docs/ARQUITECTURA_DATOS.md). Pendientes de decidir: WhatsApp BSP (ADR-006), LLM (ADR-007), fintech (ADR-008).
+sucursal): la suite lo lee por el ODS y sólo escribe en él detrás de interruptores (ley 7). ⛔ **El POS Wincaja se retiró**:
+dejó de alimentarse en sep-2026 (medido en prod: **cero** movimientos desde octubre), así que `wincaja.*` es histórico y no se lee
+como vivo; la caja de mostrador es la fase PDV. Contabilidad: **ContPAQi** es el sistema de registro (ADR-040). El **stack**
+está en `package.json`, no acá: cuando se escribía «NestJS 11» el repo ya iba en la 12. Prod corre en k3s sobre `md`.
+Mapas: [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`MAPA_DE_MODULOS.md`](docs/MAPA_DE_MODULOS.md) · [`ARQUITECTURA_DATOS.md`](docs/ARQUITECTURA_DATOS.md). Pendientes de decidir: WhatsApp BSP (ADR-006), LLM (ADR-007), fintech (ADR-008).
 
 ## Entorno — lo que no se puede ignorar
 
