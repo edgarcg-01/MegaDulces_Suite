@@ -513,11 +513,12 @@
 
 **Lecciones:**
 - **Un PR cerrado sin fusionar no avisa a nadie.** `main` siguió diciendo «🧪 EN PR» y «⏳ propuesto» 24 días para algo que estaba en prod, y quien lo armó lo seguía reportando como «listo para fusionar». Antes de decir que algo espera el merge, se consulta el estado del PR (`gh pr view <n> --json state`), no la memoria.
+- **Una captura en cero se mide primero por quién entró, y después por el código.** La última entrada por cuenta (`identity.users.last_login_at`) contra la última captura lo dijo en una consulta: las fechas coinciden, así que la gente dejó de entrar, no de poder guardar.
 - Al revisar AUD-DAT.32 conté «cuentas con una marca corta» (23) y concluí que nada había cambiado. El arreglo del 2026-11-23 **agregó** la marca de Kepler sin quitar la corta, así que esa cifra no podía bajar: lo que destraba a una promotora es tener **alguna** marca con productos de Kepler, y sin ninguna quedan **2** (MARS y SNAKY; re-medido el 2026-12-18), no 23. Una cifra se cuenta por el efecto que importa, no por el síntoma que se encontró primero.
 
-**Observación:** desde el 2026-12-09 no hay capturas nuevas en Caducidades (59 renglones la semana del 23-nov, 7, 2 y 0). Causa no medida.
+**Observación:** desde el 2026-12-09 no hay capturas nuevas en Caducidades (59 renglones la semana del 23-nov, 7, 2 y 0). Medido el mismo día (sólo lectura): no es el sistema (la ruta contesta, el rol conserva sus dos permisos, ninguna cuenta cambió y el código de Caducidades no se tocó salvo pruebas), sino que las promotoras dejaron de entrar: de 78 cuentas, sólo una entró después del 2026-12-10, y no capturó. Huecos de 10 a 18 días ya eran comunes antes de noviembre. No se midió si hubo intentos que fallaron ni por qué dejaron de entrar.
 
-**Pendiente:** `[P2.9.4.D1]` (los renglones viejos) y MARS/SNAKY de AUD-DAT.32, los dos de Edgar.
+**Pendiente:** `[P2.9.4.D1]` (los renglones viejos) y MARS/SNAKY de AUD-DAT.32, los dos de Edgar; y preguntar a Trade Marketing por qué las promotoras dejaron de entrar.
 
 ## 2026-12-14 — `[PQ.3.33]` Varios ejecutivos por proveedor, cada uno con las sucursales que atiende
 
