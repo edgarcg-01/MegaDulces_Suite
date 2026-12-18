@@ -7,6 +7,7 @@ import { TextareaModule } from 'primeng/textarea';
 import { AgenteSuiteService, Turno } from '../agente-suite.service';
 import { mdAHtml } from '../../../shared/markdown/md-a-html';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
+import { irConservandoPanel } from '../../../core/panel/ir-conservando-panel';
 
 const MAX_CARACTERES = 4_000;
 
@@ -211,6 +212,6 @@ export class AgenteSuiteComponent {
     const a = (ev.target as HTMLElement | null)?.closest('a[data-internal]') as HTMLAnchorElement | null;
     if (!a) return;
     ev.preventDefault();
-    void this.router.navigateByUrl(a.getAttribute('href') ?? '/');
+    void irConservandoPanel(this.router, a.getAttribute('href') ?? '/');
   }
 }
