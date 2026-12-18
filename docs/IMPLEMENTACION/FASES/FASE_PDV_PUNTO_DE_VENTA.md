@@ -875,6 +875,7 @@ fecha, el folio y los centavos solos abajo. Edgar pidió además imprimir el ret
 | T2 | El ticket de retiro, dos copias, con quien entrega y quien recibe | ⬜ | sale al registrar el retiro |
 | T3 | El ticket de corte, ciego, una copia | ⬜ | sale al entregar el corte |
 | T4 | La autorización real del retiro y el corte | ⬜ | llega con QR.1–QR.2 |
+| T6 | El QR para pedir la factura (opción B del ticket) | ⬜ | va con su ficha, [`FASE_PDV_ANEXO_FACTURA_POR_QR_2026-12-18.md`](FASE_PDV_ANEXO_FACTURA_POR_QR_2026-12-18.md) (tamaño grande; D1–D7 esperan a Edgar). La ficha recomienda primero un QR fijo en el mostrador y en la reimpresión de Kepler (D1 b), y el QR impreso en el ticket de la caja al final (su R5), cuando la caja venda de verdad. Hallazgo: el convertidor de tickets sin factura los vuelve `U-D-12` a la mañana siguiente en cuatro sucursales, y el QR deja de servir ese día (su R0 lo resuelve) |
 | T5 | El ticket por WhatsApp al cliente que tiene número (camino A: lo manda la Suite por Meta, ADR-006) | ⬜ | falta el número de empresa con Meta, el costo por mensaje (NO MEDIDO) y el aviso de privacidad. Medido el 2026-12-17: 2 de 195 altas de la Suite traen teléfono y 99 de 2,068 clientes tienen WhatsApp |
 
 ---
