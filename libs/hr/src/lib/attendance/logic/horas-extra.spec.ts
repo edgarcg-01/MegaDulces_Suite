@@ -37,20 +37,23 @@ const inc = (tipo: string, desde: string, minutos: number | null = null, hasta =
   ({ id: `i-${tipo}-${desde}`, personCode: '15', tipo, desde, hasta, nota: 'prueba', minutos });
 
 describe('[RH.1.10] horas extra ganadas', () => {
+  /** `[RH.30.5]` (Edgar, vía David, 2026-12-16) Sólo contra el horario que asignó RH: estos casos ya no usan el deducido. */
+  const conHorario = { asignados: new Map([['15', { entrada: '08:00', salida: '18:00', comidaMin: 60, horarios: [{ entrada: '08:00', salida: '18:00', comidaMin: 60 }], sabado: true, sabadoEntrada: null, sabadoSalida: null }]]) } as Partial<EntradaAsistencia>;
+
   it('se queda 45 min después de su salida: 30 (sólo bloques completos de 30)', () => {
-    const e = escenario((f) => (f === '2026-07-20' ? ['08:00', '13:00', '14:00', '18:45'] : undefined));
+    const e = escenario((f) => (f === '2026-07-20' ? ['08:00', '13:00', '14:00', '18:45'] : undefined), conHorario);
     expect(dia(e, '2026-07-20')).toMatchObject({ salidaEsperada: '18:00', extraMin: 30 });
     expect(ana(e)?.horasExtraGanadasMin).toBe(30);
-    expect(ana(e)?.horasExtraSegun).toBe('deducido');
+    expect(ana(e)?.horasExtraSegun).toBe('asignado');
   });
 
   it('1 h 10 después: 60', () => {
-    const e = escenario((f) => (f === '2026-07-20' ? ['08:00', '13:00', '14:00', '19:10'] : undefined));
+    const e = escenario((f) => (f === '2026-07-20' ? ['08:00', '13:00', '14:00', '19:10'] : undefined), conHorario);
     expect(dia(e, '2026-07-20')?.extraMin).toBe(60);
   });
 
   it('⛔ llegó 40 min tarde y se fue 40 min tarde: primero repone, no hay hora extra', () => {
-    const e = escenario((f) => (f === '2026-07-20' ? ['08:40', '13:00', '14:00', '18:40'] : undefined));
+    const e = escenario((f) => (f === '2026-07-20' ? ['08:40', '13:00', '14:00', '18:40'] : undefined), conHorario);
     expect(dia(e, '2026-07-20')?.extraMin).toBe(0);
   });
 
@@ -65,6 +68,19 @@ describe('[RH.1.10] horas extra ganadas', () => {
     const asignados = new Map([['15', { entrada: '08:00', salida: '12:00', comidaMin: 0, horarios: [{ entrada: '08:00', salida: '12:00', comidaMin: 0 }], sabado: true, sabadoEntrada: null, sabadoSalida: null }]]);
     const e = escenario((f) => (f === '2026-07-20' ? ['08:00', '19:30'] : undefined), { asignados } as Partial<EntradaAsistencia>);
     expect(dia(e, '2026-07-20')?.extraMin).toBe(6 * 60);
+  });
+
+  it('⛔ NEGATIVA [RH.30.5] — sin horario asignado no gana, aunque se quede 1 h 10 después de la hora en que suele salir', () => {
+    const e = escenario((f) => (f === '2026-07-20' ? ['08:00', '13:00', '14:00', '19:10'] : undefined));
+    expect(dia(e, '2026-07-20')).toMatchObject({ salidaEsperada: null, extraMin: 0 });
+    expect([ana(e)?.horasExtraGanadasMin, ana(e)?.horasExtraSegun]).toEqual([0, null]);
+  });
+
+  it('⭐ [RH.30.5] el mismo día da lo mismo visto en su semana que en un rango largo (antes cada rango deducía otro horario)', () => {
+    const marcas = (f: string) => (f >= '2026-07-16' ? ['08:00', '13:00', '14:00', '19:00'] : undefined);
+    const semana = escenario(marcas, conHorario);
+    const largo = escenario(marcas, { ...conHorario, desde: '2026-07-02' });
+    expect([dia(semana, '2026-07-20')?.extraMin, dia(largo, '2026-07-20')?.extraMin]).toEqual([60, 60]);
   });
 
   it('⛔ medio tiempo deducido (jornada de 4 h): no se le calculan', () => {

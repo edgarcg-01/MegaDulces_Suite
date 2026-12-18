@@ -90,10 +90,32 @@ const LIMITE_USUARIOS_MS = 60 * 1000;
 const REINTENTO_USUARIOS_MS = 5 * 60 * 1000;
 
 /**
+ * `[RH.30.2]` Cada cuánto se relee la lista aunque el conteo no se mueva: ponerle el nombre a quien se registró con puro
+ * número no cambia `userCounts`. Sólo se MANDA si algo cambió.
+ */
+const LISTA_CADA_MS = 10 * 60 * 1000;
+
+/**
+ * `[RH.30.2]` Tope de la espera cuando el reloj no contesta la lista. Cada lectura fallida tira la sesión, así que un
+ * reloj que nunca la conteste no puede perder su conexión cada 5 min por una revisión: la espera se duplica hasta aquí.
+ */
+const REINTENTO_USUARIOS_MAX_MS = 60 * 60 * 1000;
+
+/** `[RH.30.2]` La lista como texto comparable, sin importar el orden en que la dé el reloj. */
+const huellaDe = (usuarios) => JSON.stringify(usuarios.map((u) => [u.codigo, u.nombre]).sort());
+
+/**
  * `[RH.26.3]` Cada cuánto el vigía le pregunta la hora al reloj (y se la corrige si va corrida). Los dos saltos de
  * Zamora Catedral fueron de noche: con 10 min, una fecha perdida a medianoche está bien antes de que abra la tienda.
  */
 const HORA_CADA_MS = 10 * 60 * 1000;
+// `[RH.31.1]` Entre dos relecturas por una caída, al menos esto: una relectura suelta la sesión, y en un cambio de turno
+// releer en cuanto vuelve dejaría al reloj leyéndose sin parar y sin avisos en vivo.
+const PAUSA_RELECTURA_MS = 2 * 60 * 1000;
+// `[RH.31.3]` Rechazos seguidos del MISMO lote (con la API sana) antes de partirlo para aislar el renglón malo.
+const RECHAZOS_PARA_AISLAR = 3;
+// `[RH.31.3]` Una checada que espera envío más que esto ya no es «en camino»: el latido lo dice como error.
+const COLA_ATRASADA_MS = 15 * 60 * 1000;
 
 /**
  * ══ POR QUÉ TODO COMANDO AL RELOJ LLEVA TOPE DE TIEMPO ══
@@ -142,6 +164,17 @@ function conLimite(promesa, ms, queEs) {
  * comando viaja por el MISMO socket que puede estar colgado. Cuando el socket ya
  * no contesta, lo único que sirve es tirarlo.
  */
+/**
+ * `[RH.31.5]` Hasta dónde sube la marca de agua con un lote: la checada más nueva que sea POSIBLE (desde 2001 y no más
+ * de un día adelante). Antes era la última del lote tal cual: una sola checada fechada en 2099 dejaba la marca en el
+ * futuro, y desde ahí todo backfill filtraba lo de verdad (marca − 36 h) y no mandaba nada. Null = no la mueve.
+ */
+function marcaDelLote(filas, ahora = Date.now()) {
+  const tope = fmt(new Date(ahora + 24 * 60 * 60 * 1000)).fechaHora;
+  const posibles = filas.map((f) => f.fechaHora).filter((f) => f >= '2001-01-01' && f <= tope).sort();
+  return posibles.length ? posibles[posibles.length - 1] : null;
+}
+
 function destruirSocket(zk) {
   try { if (zk && zk.zklibTcp && zk.zklibTcp.socket) zk.zklibTcp.socket.destroy(); }
   catch { /* ya no estaba */ }
@@ -171,6 +204,17 @@ class RelojJob {
     this.codigosSinLista = new Set();     // números que avisaron checada y no estaban en la lista
     this.usuariosEnEspera = false;
     this.usuariosNoAntesDe = 0;
+    // `[RH.30.2]` La revisión de la lista: se enciende al abrir sesión (`reconectar`) y luego va cada `LISTA_CADA_MS`.
+    this.listaNoAntesDe = Infinity;
+    this.huellaLista = null;              // la última lista que la Suite recibió; null = ninguna desde que arrancó
+    this.listaRecienMandada = false;      // `[RH.30.8]` el backfill acaba de mandar la lista: la reconexión que sigue no la relee
+    this.fallosLista = 0;
+    // `[RH.31.1]` Lo checado con la sesión caída: la marca de agua que había al caer, hasta que una relectura lo encola.
+    this.releerDesde = null;
+    this.ultimoBackfillEn = 0;
+    // `[RH.31.4]` La lectura inicial (al arrancar el proceso): ¿ya tocaba? ¿ya salió bien?
+    this.backfillInicialPedido = false;
+    this.backfillInicialHecho = false;
   }
 
   get etiqueta() { return this.reloj.alias || this.reloj.sucursalId || this.reloj.serie; }
@@ -182,11 +226,14 @@ class RelojJob {
     // Los backfills se escalonan: si los 8 relojes bajan su log completo al
     // mismo tiempo, se saturan la red de la plaza y el enlace de salida.
     this.timers.backfill = setTimeout(() => {
+      this.backfillInicialPedido = true;
       this.backfill().catch((e) => this.log(`backfill: ${motivo(e)}`));
       // `[RH.1.3]` La relectura de cada hora sólo para el reloj que NO avisa: el que avisa tiene al árbitro del vigía
       // (relee sólo si registró más checadas de las que avisó). Deuda con nombre para los que no avisan.
       this.timers.backfillRepe = setInterval(() => {
-        if (this.soltarAvisos) return;
+        // `[RH.31.4]` Hasta que la lectura inicial salga bien, también en los que avisan: si el reloj no contestaba al
+        // arrancar, antes nunca se volvía a intentar y lo checado antes del arranque no llegaba.
+        if (this.soltarAvisos && this.backfillInicialHecho) return;
         this.backfill().catch((e) => this.log(`backfill: ${motivo(e)}`));
       }, this.intervalos.backfillMin * 60000);
     }, retrasoBackfillMs);
@@ -347,8 +394,11 @@ class RelojJob {
    *
    * Va con el candado `ocupado`, igual que los comandos (que ya leen la lista por esta misma sesión). Si falla, no se
    * da por mandada: se reintenta pasados `REINTENTO_USUARIOS_MS`.
+   *
+   * `[RH.30.2]` `soloSiCambio` (la revisión al reconectar y cada 10 min): lee, y si es la misma lista que la Suite ya
+   * recibió, no manda nada.
    */
-  async refrescarUsuarios(porque, info) {
+  async refrescarUsuarios(porque, info, { soloSiCambio = false } = {}) {
     if (!this.corriendo || !this.zk || this.ocupado) return;   // queda en espera: la toma la siguiente vuelta
     this.ocupado = true;
     const pedidos = [...this.codigosSinLista];
@@ -359,8 +409,10 @@ class RelojJob {
     } catch (e) {
       // Igual que en los comandos: un error a media lectura deja el socket inservible.
       sesionRota = true;
-      this.usuariosNoAntesDe = Date.now() + REINTENTO_USUARIOS_MS;
-      this.log(`⚠ lista de usuarios (${porque}): ${motivo(e)} — se reintenta en ${REINTENTO_USUARIOS_MS / 60000} min`);
+      const espera = Math.min(REINTENTO_USUARIOS_MS * 2 ** this.fallosLista, REINTENTO_USUARIOS_MAX_MS);
+      this.fallosLista++;
+      this.usuariosNoAntesDe = Date.now() + espera;
+      this.log(`⚠ lista de usuarios (${porque}): ${motivo(e)} — se reintenta en ${espera / 60000} min`);
     } finally {
       if (sesionRota) destruirSocket(this.zk);
       this.soltarCandado();
@@ -370,16 +422,21 @@ class RelojJob {
       return;
     }
 
+    this.fallosLista = 0;
+    const huella = huellaDe(usuarios);
+    const mandar = !soloSiCambio || huella !== this.huellaLista;
     try {
-      await this.enviador.enviarLote({
-        serie: this.reloj.serie,
-        ip: this.reloj.ip,
-        origen: 'agente',
-        infoReloj: { logCounts: info.logCounts, userCounts: info.userCounts },
-        usuarios,
-        checadas: [],
-        completa: false,
-      });
+      if (mandar) {
+        await this.enviador.enviarLote({
+          serie: this.reloj.serie,
+          ip: this.reloj.ip,
+          origen: 'agente',
+          infoReloj: { logCounts: info.logCounts, userCounts: info.userCounts },
+          usuarios,
+          checadas: [],
+          completa: false,
+        });
+      }
     } catch (e) {
       // Un error que no se reintenta (409: reloj sin dar de alta) ya quedó archivado en la API; repetirlo cada 5 min
       // solo llenaría `ingest_batches`. Lo demás (red, 5xx, llave) se reintenta.
@@ -392,13 +449,15 @@ class RelojJob {
       this.log(`⚠ lista de usuarios (${porque}): ${motivo(e)}`);
     }
     this.usuariosVistos = info.userCounts;
+    this.huellaLista = huella;
+    this.listaNoAntesDe = Date.now() + LISTA_CADA_MS;
     // Los números que pidieron la lista cuentan como conocidos aunque no vinieran en ella: así un número raro no
     // vuelve a pedirla en cada checada.
     this.codigosConocidos = new Set([...usuarios.map((u) => u.codigo), ...pedidos]);
     for (const c of pedidos) this.codigosSinLista.delete(c);
     this.usuariosEnEspera = this.codigosSinLista.size > 0;
     this.usuariosNoAntesDe = 0;
-    this.log(`👤 lista de usuarios a la Suite (${porque}): ${usuarios.length}`);
+    if (mandar) this.log(`👤 lista de usuarios a la Suite (${porque}): ${usuarios.length}`);
   }
 
   async soltarSocket() {
@@ -474,22 +533,47 @@ class RelojJob {
 
       try {
         this.infoReloj = await conLimite(this.zk.getInfo(), LIMITE_COMANDO_MS, 'getInfo de arranque');
-        // Punto de partida del detector: lo que el reloj tiene AHORA se da por
-        // "visto". A partir de aquí, cada checada nueva hace crecer este número
-        // y eso es lo que dispara la lectura. Lo que haya cambiado mientras el
-        // agente estuvo caído lo recupera el backfill inicial.
+        // Punto de partida del detector: cada checada nueva hace crecer este número y eso es lo que dispara la lectura.
+        // Al ARRANCAR el proceso, lo que el reloj tiene se da por visto: lo anterior lo recupera el backfill inicial.
+        //
+        // `[RH.31.1]` Al RECONECTAR, NO. Antes se pisaba con el conteo de ahora, y lo que se checó con la sesión caída
+        // quedaba «visto» sin haberse leído nunca: el árbitro ya no lo veía subir y la relectura horaria se salta en
+        // los relojes que avisan. Así se perdieron la tarde del 15-dic y dos huecos del 16 en PH (medido en prod el
+        // 17-dic: 48 checadas contra 110-150 de un día normal). Ahora se conserva el conteo de antes de la caída:
+        // el vigía ve la diferencia y relee la memoria desde la marca que había al caer (`releerDesde`).
         if (this.infoReloj && Number.isFinite(this.infoReloj.logCounts)) {
-          this.conteoVisto = this.infoReloj.logCounts;
+          const ahora = this.infoReloj.logCounts;
+          const antes = this.conteoVisto;
+          if (antes == null) {
+            this.conteoVisto = ahora;
+          } else if (ahora < antes) {
+            // La memoria del reloj se vació (o se cambió el equipo): contar desde aquí, o el árbitro queda ciego.
+            this.log(`⚠ el reloj tiene ${ahora} checadas y ya se habían visto ${antes}: ¿le vaciaron la memoria? Se cuenta desde aquí.`);
+            this.conteoVisto = ahora;
+          } else if (ahora > antes) {
+            this.releerDesde = this.releerDesde || this.cola.marca(this.reloj.serie)?.ultima_fecha_hora || null;
+            this.log(`⚠ con la sesión caída el reloj registró ${ahora - antes} checada(s): se van a releer de su memoria.`);
+          }
         }
         // `[RH.17.1]` Igual con los usuarios: lo que cambie desde aquí, el vigía lo manda. Lo que cambió con la sesión
-        // caída lo cubre el aviso de un número desconocido al checar (ver `alChecada`).
+        // caída lo cubre la revisión de la lista que se enciende abajo (`[RH.30.2]`).
         if (this.infoReloj && Number.isFinite(this.infoReloj.userCounts)) {
           this.usuariosVistos = this.infoReloj.userCounts;
         }
       } catch { this.infoReloj = null; }
+      // `[RH.30.2]` Con sesión nueva, la primera vuelta del vigía relee la lista: quien se registró con la sesión caída
+      // ya venía contado arriba, y antes no llegaba a la Suite hasta que checaba.
+      // `[RH.30.8]` Salvo que el backfill la acabe de mandar: releerla sería otro minuto con el reloj ocupado, para nada.
+      if (this.listaRecienMandada) this.listaRecienMandada = false;
+      else this.listaNoAntesDe = 0;
 
       this.fallosKeepalive = 0;
       this.ultimoError = null;
+      // `[RH.31.4]` La lectura inicial ya tocaba y no salió (el reloj no contestaba): en cuanto vuelve la sesión, se
+      // reintenta — con pausa, para no encadenar lecturas que fallan.
+      if (this.backfillInicialPedido && !this.backfillInicialHecho && Date.now() - (this.ultimoBackfillEn || 0) >= PAUSA_RELECTURA_MS) {
+        setImmediate(() => this.backfill('lectura inicial pendiente').catch((e) => this.log(`backfill: ${motivo(e)}`)));
+      }
       this.log(`🟢 vigilando ${this.reloj.ip} (${porque})`);
       // Con sesión nueva se atiende lo que haya pendiente (lo que llegó mientras no había): lo hace `soltarCandado`.
       this.comandosEnEspera = true;
@@ -588,7 +672,12 @@ class RelojJob {
           this.avisosSinCuadrar = 0;
           this.duda = false;
           this.conteoVisto = info.logCounts;
-        } else if (!this.duda) {
+        } else if (this.releerDesde && Date.now() - (this.ultimoBackfillEn || 0) < PAUSA_RELECTURA_MS) {
+          // `[RH.31.1]` Lo checado durante la caída no se avisó nunca: no hace falta la vuelta de gracia. Pero si se
+          // acaba de releer (la sesión se cayó POR el backfill), se espera un poco: en un cambio de turno, releer cada
+          // minuto dejaría al reloj sin avisos. El conteo no se mueve, así que nada se da por visto mientras.
+          return;
+        } else if (!this.duda && !this.releerDesde) {
           this.duda = true;
         } else {
           this.log(`⚠ árbitro: el reloj registró ${subio} y avisó ${this.avisosSinCuadrar || 0} — releyendo su memoria`);
@@ -608,10 +697,13 @@ class RelojJob {
     // la lista de usuarios ahora, no hasta el siguiente arranque del agente.
     if (this.usuariosVistos == null) this.usuariosVistos = info.userCounts;
     const cambioUsuarios = info.userCounts !== this.usuariosVistos;
-    if ((cambioUsuarios || this.usuariosEnEspera) && Date.now() >= this.usuariosNoAntesDe) {
+    const pedida = cambioUsuarios || this.usuariosEnEspera;
+    const tocaRevisar = Date.now() >= this.listaNoAntesDe;   // `[RH.30.2]`
+    if ((pedida || tocaRevisar) && Date.now() >= this.usuariosNoAntesDe) {
       await this.refrescarUsuarios(
-        cambioUsuarios ? `usuarios en el reloj: ${this.usuariosVistos} → ${info.userCounts}` : 'checó un número que no estaba en la lista',
-        info);
+        cambioUsuarios ? `usuarios en el reloj: ${this.usuariosVistos} → ${info.userCounts}`
+          : this.usuariosEnEspera ? 'checó un número que no estaba en la lista' : 'revisión de la lista',
+        info, { soloSiCambio: !pedida });
       if (!this.zk) return;   // se rompió la sesión y ya se reconectó (o quedó el reintento): esta vuelta termina aquí
     }
 
@@ -634,9 +726,12 @@ class RelojJob {
     // de en 2 h, y el vigilante global de index.js tiene señal fresca con la
     // cual medir.
     if (this.enviador.callado(this.reloj.serie) >= LATIDO_MS) {
+      // `[RH.31.3]` Con la cola atorada el latido NO sale limpio: un latido sin error pone el semáforo en verde.
+      const problema = this.problemaDeCola();
       await this.enviador.latido(this.reloj.serie, {
         ip: this.reloj.ip,
         infoReloj: { logCounts: info.logCounts, userCounts: info.userCounts },
+        ...(problema ? { error: problema } : {}),
       });
     }
   }
@@ -706,10 +801,10 @@ class RelojJob {
       return 0;
     }
     for (;;) {
-      const filas = this.cola.pendientes(this.reloj.serie, TAM_LOTE);
-      if (!filas.length) break;
-      const ultima = filas[filas.length - 1];
-      const esUltimo = filas.length < TAM_LOTE;
+      const tam = this.tamLote || TAM_LOTE;   // `[RH.31.3]` más chico mientras se aísla un renglón que la API rechaza
+      const filas = this.cola.pendientes(this.reloj.serie, tam);
+      if (!filas.length) { this.aislando = false; this.tamLote = null; break; }
+      const esUltimo = filas.length < tam;
       try {
         const r = await this.enviador.enviarLote({
           serie: this.reloj.serie,
@@ -725,7 +820,7 @@ class RelojJob {
           completa: !!extra.completa && esUltimo,
         });
         this.cola.confirmar(filas.map((f) => f.id));
-        this.cola.subirMarca(this.reloj.serie, ultima.fechaHora, !!extra.completa);
+        this.cola.subirMarca(this.reloj.serie, marcaDelLote(filas), !!extra.completa);
         total += filas.length;
         this.enviador.reiniciarEspera();
         if (r.pausado) {
@@ -743,6 +838,8 @@ class RelojJob {
                    'Se aplica solo cuando el reloj esté dado de alta (reprocesar lotes).');
           continue;
         }
+        // `[RH.31.3]` La API CONTESTÓ y rechazó el lote (no es la red ni la llave): puede ser un renglón envenenado.
+        if (await this.aislarRechazo(e, filas)) continue;
         // Reintentable: se deja en la cola y se vuelve más tarde. Esto es lo
         // que hace que un corte de internet de una hora no cueste checadas.
         const ms = this.enviador.siguienteEspera();
@@ -758,6 +855,56 @@ class RelojJob {
     return total;
   }
 
+  /**
+   * `[RH.31.3]` UN RENGLÓN NO FRENA LA COLA. La cola manda en orden de llegada; si la API rechaza un lote SIEMPRE
+   * (un 500 por un dato envenenado), antes se reintentaba para siempre y todo lo que el reloj checara después quedaba
+   * detrás, con el semáforo en verde porque el latido del vigía seguía saliendo sin error.
+   *
+   * Tras `RECHAZOS_PARA_AISLAR` rechazos seguidos del mismo lote, y sólo si la API está sana (contesta el padrón), se
+   * parte el lote a la mitad hasta dar con el renglón; ése se APARTA (no se borra) y la cola sigue. Si la API no
+   * contesta, es una caída y no un dato malo: se espera como siempre, sin apartar nada.
+   *
+   * Devuelve true si hay que reintentar ya (sin espera); false = esperar como siempre.
+   */
+  async aislarRechazo(e, filas) {
+    const status = e instanceof ErrorEnvio ? e.status : 0;
+    if (!status || status === 401 || status === 403) return false;   // red o llave: no es un dato malo
+    const primero = filas[0].id;
+    if (!this.aislando) {
+      this.rechazo = this.rechazo && this.rechazo.id === primero ? { id: primero, veces: this.rechazo.veces + 1 } : { id: primero, veces: 1 };
+      if (this.rechazo.veces < RECHAZOS_PARA_AISLAR) return false;
+    }
+    if (!(await this.enviador.apiResponde())) return false;
+    this.rechazo = null;
+    if (filas.length > 1) {
+      this.aislando = true;
+      this.tamLote = Math.ceil(filas.length / 2);
+      this.log(`⚠ la API rechaza el lote (${status}) y está sana: se parte en lotes de ${this.tamLote} para dar con el renglón`);
+      return true;
+    }
+    const f = filas[0];
+    this.cola.apartar([f.id], `la API contestó ${status}: ${String(e.message || '').slice(0, 200)}`);
+    this.log(`⚠ APARTADA la checada ${f.codigo} ${f.fechaHora}: la API la rechaza (${status}). La cola sigue; queda guardada aquí.`);
+    this.aislando = false;
+    this.tamLote = null;
+    await this.enviador.latido(this.reloj.serie, { ip: this.reloj.ip, error: this.problemaDeCola() });
+    return true;
+  }
+
+  /**
+   * `[RH.31.3]` Lo que la cola de este reloj tiene que decirle al semáforo, o null si está al día. Va como ERROR en el
+   * latido: el semáforo ya pone «atrasado» un reloj con error, y `last_error` es lo que Relojes enseña.
+   */
+  problemaDeCola() {
+    const r = this.cola.resumen ? this.cola.resumen(this.reloj.serie) : null;
+    if (!r) return null;
+    const partes = [];
+    if (r.apartadas) partes.push(`${r.apartadas} checada(s) apartadas: la API las rechaza (ver el registro del lector)`);
+    const edad = r.desde ? Date.now() - new Date(r.desde).getTime() : 0;
+    if (r.esperan && edad >= COLA_ATRASADA_MS) partes.push(`${r.esperan} checada(s) esperan envío desde hace ${Math.round(edad / 60000)} min`);
+    return partes.length ? partes.join(' · ') : null;
+  }
+
   // ── Backfill ─────────────────────────────────────────────────────
   /**
    * Lectura VERIFICADA del log completo. Si no se puede verificar contra
@@ -768,6 +915,7 @@ class RelojJob {
     if (!this.corriendo || this.ocupado) return;
     this.ocupado = true;
     const t0 = Date.now();
+    this.ultimoBackfillEn = t0;   // `[RH.31.1]` la pausa entre relecturas (ver el árbitro en `vigilar`)
     try {
       // La sesión del vigía ocupa el socket. Se suelta ANTES de leer: los ZK
       // aceptan UNA sola sesión a la vez.
@@ -804,19 +952,30 @@ class RelojJob {
       // reloj cada hora. La API las descartaría igual, pero serían 2 MB de
       // subida por reloj por hora desde el enlace de la plaza.
       const marca = this.cola.marca(this.reloj.serie);
+      // `[RH.31.1]` Si hubo una caída, desde la marca que había AL CAER: lo avisado después ya subió la marca, y una
+      // caída de más de 36 h quedaría fuera de la ventana. `releerDesde` sólo se borra cuando la lectura llegó a la cola.
+      const releerDesde = this.releerDesde;
+      const desde = [marca?.ultima_fecha_hora, releerDesde].filter(Boolean).sort()[0] || null;
       let nuevas = todas;
-      if (marca?.ultima_fecha_hora) {
-        const corte = new Date(new Date(marca.ultima_fecha_hora).getTime() - MARGEN_MS);
+      if (desde) {
+        const corte = new Date(new Date(desde).getTime() - MARGEN_MS);
         const corteTxt = fmt(corte).fechaHora;
         nuevas = todas.filter((c) => c.fechaHora >= corteTxt);
       }
 
       const encoladas = this.cola.encolar(this.reloj.serie, nuevas, 'backfill');
+      // Ya está en la cola (que sobrevive a un reinicio): la caída quedó cubierta, aunque el envío tarde.
+      if (this.releerDesde === releerDesde) this.releerDesde = null;
       this.log(`backfill: ${todas.length} en el reloj · ${nuevas.length} desde la marca · ` +
                `${encoladas} nuevas a la cola (${Math.round((Date.now() - t0) / 1000)}s)`);
 
       const usuarios = normalizarUsuarios(lectura.users);
       await this.vaciarCola({ completa: true, usuarios });
+      // `[RH.30.8]` Esa lista ya llegó: cuenta como la última revisada, y la reconexión de abajo no la vuelve a leer.
+      this.huellaLista = huellaDe(usuarios);
+      this.listaNoAntesDe = Date.now() + LISTA_CADA_MS;
+      this.listaRecienMandada = true;
+      this.backfillInicialHecho = true;   // `[RH.31.4]`
 
       if (lectura.horaReloj) {
         const desfase = Math.round((lectura.horaReloj.getTime() - Date.now()) / 1000);
@@ -839,4 +998,4 @@ class RelojJob {
   }
 }
 
-module.exports = { RelojJob, TAM_LOTE, MARGEN_MS };
+module.exports = { RelojJob, marcaDelLote, TAM_LOTE, MARGEN_MS, RECHAZOS_PARA_AISLAR, COLA_ATRASADA_MS };

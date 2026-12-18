@@ -22,6 +22,7 @@ import { RhExpedienteFirmasComponent } from '../components/rh-expediente-firmas.
 import { RhCapturaIncidenciaComponent } from '../components/rh-captura-incidencia.component';
 import { RhIncidenciasDelDiaComponent } from '../components/rh-incidencias-del-dia.component';
 import { type FormCaptura, aliasDelDia, contextoDelDia, formDelDia, sugerenciasDelDia } from '../incidencia-captura';
+import { RhSalidasTempranasComponent } from '../components/rh-salidas-tempranas.component';
 import { RhFaltasComponent } from './rh-faltas.component';
 import { RhToleranciaComponent } from './rh-tolerancia.component';
 import { RhIncidenciasComponent } from './rh-incidencias.component';
@@ -31,7 +32,7 @@ import { RhAsistenciaEstado } from '../rh-asistencia.estado';
 import { RhService, fechaCorta, rhError, sumarDias } from '../rh.service';
 import {
   GRUPOS_INCIDENCIA, type Irregularidad, columnasDelRango, cuentaIrregular, departamentoDe, diaLargo, diasPorFecha, difHorario, etiquetaParcial, firmaHoras,
-  hora12, horarioDe, horasTexto, irregularidadesDe, plazaEnLaSeccion as plazaDeSeccion, porDepartamento, SIN_DEPARTAMENTO,
+  hora12, horarioDe, horasTexto, irregularidadesDe, plazaEnLaSeccion as plazaDeSeccion, porDepartamento, saldoParaElDia, SIN_DEPARTAMENTO,
 } from '../reporte-formato';
 import { cubiertas, haySeleccion, personaUnica } from '../personas-seleccion';
 import { type ContextoExport, exportarPdfPersona, exportarPdfPlaza } from '../rh-exportar';
@@ -55,7 +56,7 @@ interface FormFicha { codigo: string; nombre: string; seccion: string; promotora
   imports: [
     NgTemplateOutlet, FormsModule, ButtonModule, InputTextModule, SelectModule, PopoverModule, LoadStateComponent, SidePeekComponent,
     RhMarcoComponent, RhFiltrosComponent, RhAvisosSemanaComponent, RhReporteSemanalComponent, RhPersonaDiasComponent, RhExpedienteFirmasComponent, RhCapturaIncidenciaComponent, RhIncidenciasDelDiaComponent,
-    RhFaltasComponent, RhToleranciaComponent, RhIncidenciasComponent, RhRelojesComponent, RhNombresPorConfirmarComponent,
+    RhSalidasTempranasComponent, RhFaltasComponent, RhToleranciaComponent, RhIncidenciasComponent, RhRelojesComponent, RhNombresPorConfirmarComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -73,6 +74,9 @@ interface FormFicha { codigo: string; nombre: string; seccion: string; promotora
           <button type="button" [attr.aria-pressed]="ver() === 'semana'" (click)="irAVer('semana')">Semana</button>
           <button type="button" [attr.aria-pressed]="ver() === 'faltas'" (click)="irAVer('faltas')">
             Faltas@if (est.datos()) {&ngsp;<b class="ra-ver-n">{{ est.nFaltas() }}</b> }
+          </button>
+          <button type="button" [attr.aria-pressed]="ver() === 'salidas'" title="Salidas tempranas sin capturar" (click)="irAVer('salidas')">
+            Salidas@if (est.datos() && !est.modoHoy()) {&ngsp;<b class="ra-ver-n">{{ est.salidas().length }}</b> }
           </button>
           <button type="button" [attr.aria-pressed]="ver() === 'tolerancia'" (click)="irAVer('tolerancia')">
             Tolerancia@if (est.datos() && est.nRebasados() !== null) {&ngsp;<b class="ra-ver-n">{{ est.nRebasados() }}</b> }
@@ -109,6 +113,10 @@ interface FormFicha { codigo: string; nombre: string; seccion: string; promotora
 
       @switch (ver()) {
         @case ('faltas') { <app-rh-faltas [embebido]="true" /> }
+        @case ('salidas') {
+          @if (aviso(); as a) { <p class="ra-banner" [class.bad]="a.mal" role="status">{{ a.texto }}</p> }
+          <app-rh-salidas-tempranas [capturable]="puedeCapturar()" (capturarDia)="capturarEnTabla($event)" (abrir)="abrir($event)" />
+        }
         @case ('tolerancia') { <app-rh-tolerancia [embebido]="true" /> }
         @default {
 
@@ -412,7 +420,7 @@ interface FormFicha { codigo: string; nombre: string; seccion: string; promotora
             <p-button label="Quitar" [text]="true" size="small" [loading]="guardando()" (onClick)="quitarHorario(p)" />
           }
         } @else {
-          <p>Horario deducido: {{ horarioTexto(p) }}</p>
+          <p>Horario deducido: {{ horarioTexto(p) }} <small>· sin horario asignado no se calculan horas extra</small></p>
           @if (puedeGestionar()) { <p-button label="Asignar" severity="secondary" [outlined]="true" size="small" (onClick)="abrirHorario(p)" /> }
         }
       </div>
@@ -685,9 +693,9 @@ export class RhAsistenciaComponent {
   /** `[RH.13.5]` Qué se ve de la semana y qué panel está abierto: en la URL, para que un enlace llegue igual. */
   private readonly ruta = inject(ActivatedRoute);
   private readonly q = toSignal(this.ruta.queryParamMap, { initialValue: this.ruta.snapshot.queryParamMap });
-  readonly ver = computed<'semana' | 'faltas' | 'tolerancia'>(() => {
+  readonly ver = computed<'semana' | 'faltas' | 'salidas' | 'tolerancia'>(() => {
     const v = this.q().get('ver');
-    return v === 'faltas' || v === 'tolerancia' ? v : 'semana';
+    return v === 'faltas' || v === 'salidas' || v === 'tolerancia' ? v : 'semana';
   });
   readonly panel = computed<'incidencias' | 'relojes' | 'nombres' | null>(() => {
     const p = this.q().get('panel');
@@ -766,7 +774,7 @@ export class RhAsistenciaComponent {
     });
   }
 
-  irAVer(v: 'semana' | 'faltas' | 'tolerancia'): void {
+  irAVer(v: 'semana' | 'faltas' | 'salidas' | 'tolerancia'): void {
     void this.router.navigate([], { relativeTo: this.ruta, queryParams: { ver: v === 'semana' ? null : v }, queryParamsHandling: 'merge' });
   }
 
@@ -859,9 +867,12 @@ export class RhAsistenciaComponent {
   private abrirCaptura(p: HrPersonaAsistencia, fecha: string, origen: 'tabla'): void {
     const d = diasPorFecha(p).get(fecha);
     const hoy = this.est.hoy();
-    const form = formDelDia(p.codigo, fecha, d);
+    // `[RH.30.6]` Su saldo de horas extra al último día de lo que se ve. Sin leer ≠ cero: quien no está en el banco tiene 0.
+    // `[RH.30.8]` Lo que le queda para ESTE día: sin los usos que esperan calificación ni lo propuesto para sus días anteriores.
+    const saldo = saldoParaElDia(this.est.salidas(), this.est.pendientesLista(), this.est.saldosHE(), p.codigo, fecha);
+    const form = formDelDia(p.codigo, fecha, d, saldo);
     this.capturaForm.set(form);
-    this.captura.set({ codigo: p.codigo, nombre: p.nombreCompleto || p.nombre, fecha, sugeridos: sugerenciasDelDia(d, fecha, hoy), alias: aliasDelDia(d), deLoChecado: !!form.entrada, contexto: contextoDelDia(d, fecha, hoy), origen, incidencias: d?.incidencias ?? [] });
+    this.captura.set({ codigo: p.codigo, nombre: p.nombreCompleto || p.nombre, fecha, sugeridos: sugerenciasDelDia(d, fecha, hoy, saldo), alias: aliasDelDia(d), deLoChecado: !!form.entrada, contexto: contextoDelDia(d, fecha, hoy, { min: saldo, al: this.est.rango().hasta, leyendo: saldo === null && this.est.saldosLeyendo() }), origen, incidencias: d?.incidencias ?? [] });
   }
 
   cerrarCaptura(): void { this.captura.set(null); this.capturaForm.set(null); }
@@ -1045,7 +1056,7 @@ export class RhAsistenciaComponent {
     if (!site) return;
     this.guardando.set(true);
     this.api.quitarHorario(site, [p.codigo]).subscribe({
-      next: () => { this.guardando.set(false); this.aviso.set({ texto: 'Vuelve a medirse con el horario deducido de sus checadas.', mal: false }); this.est.asegurar(true); },
+      next: () => { this.guardando.set(false); this.aviso.set({ texto: 'Vuelve a medirse con el horario deducido de sus checadas. Sin horario asignado no se le calculan horas extra.', mal: false }); this.est.asegurar(true); },
       error: (e) => { this.guardando.set(false); this.aviso.set({ texto: rhError(e, 'No se pudo quitar el horario.'), mal: true }); },
     });
   }

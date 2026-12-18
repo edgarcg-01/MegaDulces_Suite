@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input, output, signal } f
 import { RouterLink } from '@angular/router';
 import type { HrPersonaAsistencia } from '@megadulces/contracts';
 import {
-  type BloqueIncidencia, type ColumnaDia, type GrupoDepartamento, type IncidenciaPendiente, type Irregularidad, bloquesDeCelda, celdaDe,
+  type BloqueIncidencia, type ColumnaDia, type GrupoDepartamento, type IncidenciaPendiente, type Irregularidad, avisosOtraPlaza, bloquesDeCelda, celdaDe,
   cuentaIrregular, departamentoDe, diasPorFecha, difHorario, firmaHoras, horarioPartes, horarioRenglones, horasTexto, saldoHorasTexto,
   totalesPorDia,
 } from '../reporte-formato';
@@ -121,6 +121,8 @@ export const leerVerHorario = (): boolean => { try { return localStorage.getItem
                     }
                     @if (c.extraMin) { <span class="rs-extra" [title]="'Horas extra: debía salir a las ' + (c.salidaEsperada || '—')">+{{ horas(c.extraMin) }} extra</span> }
                     @if (c.usadasMin) { <span class="rs-usada">−{{ horas(c.usadasMin) }} usadas</span> }
+                    <!-- [RH.30.4] Checó en otra plaza ese día: se dice dónde y a qué hora (no cambia sus números). -->
+                    @for (o of c.otraPlaza; track $index) { <span class="rs-otra"><i class="pi pi-map-marker" aria-hidden="true"></i> {{ o }}</span> }
                   </td>
                 }
                 <td class="num">{{ horas(f.p.minutosTrabajados) }}</td>
@@ -255,6 +257,8 @@ export const leerVerHorario = (): boolean => { try { return localStorage.getItem
     .rs-extra { display: block; text-align: center; font-size: var(--fs-micro); font-weight: 700; color: var(--ok-soft-fg); margin-top: 1px; }
     .rs-extra-tot { color: var(--ok-soft-fg); font-weight: 700; }
     .rs-usada { display: block; text-align: center; font-size: var(--fs-micro); font-weight: 700; color: var(--info-soft-fg); margin-top: 1px; }
+    .rs-otra { display: block; max-width: 7rem; margin-inline: auto; text-align: center; white-space: normal; font-size: var(--fs-micro); font-weight: 600; color: var(--warn-soft-fg); background: var(--warn-soft-bg);
+      border-radius: var(--r-sm); padding: 1px var(--sp-1); margin-block-start: 2px; }
     .rs-usada-tot { color: var(--info-soft-fg); font-weight: 700; }
     .rs-neg { color: var(--bad-soft-fg); font-weight: 600; }
     .rs-saldo-a { color: inherit; text-decoration: underline dotted; text-underline-offset: 2px; }
@@ -422,7 +426,7 @@ export class RhReporteSemanalComponent {
               // La salida antes de hora va en ámbar: se parte aquí, no en la plantilla.
               const bloques: BloqueIncidencia[] = bloquesDeCelda(p, dias, c.fecha, pend, etq);
               return { ...x, fecha: c.fecha, dow: c.dow, dia: c.dia, partes: x.salioAntes ? x.jornada.split(' - ') : null,
-                bloques, vista: vistaDe(x.tipo, bloques.length > 0) };
+                otraPlaza: avisosOtraPlaza(p, c.fecha, this.hoy()), bloques, vista: vistaDe(x.tipo, bloques.length > 0) };
             }),
             horario: horarioPartes(p),
             horarioRenglones: horarioRenglones(horarioPartes(p).hora),

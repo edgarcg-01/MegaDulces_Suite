@@ -120,6 +120,17 @@ class Enviador {
     throw new ErrorEnvio(`la API contestó ${res.status}: ${txt.slice(0, 200)}`, { status: res.status });
   }
 
+  /**
+   * `[RH.31.3]` ¿La API está sana? Sólo lee (el padrón). Separa «la API rechaza ESTE lote» de «la API está caída»:
+   * un renglón se aparta sólo en el primer caso.
+   */
+  async apiResponde() {
+    try {
+      const { res } = await this.pedir('/checador/ingesta/relojes', { method: 'GET' }, 15000);
+      return res.ok;
+    } catch { return false; }
+  }
+
   /** Señal de vida (con o sin error). Sin esto un agente caído es invisible. */
   async latido(serie, extra = {}) {
     try {

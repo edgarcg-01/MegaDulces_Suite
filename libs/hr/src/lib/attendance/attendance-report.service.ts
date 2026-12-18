@@ -7,6 +7,7 @@ import { diasEntre, hoyMexico, masDias, RE_FECHA } from './logic/fechas';
 import { bancoHorasExtra, errorDeAjuste, HORAS_EXTRA_DESDE, type AjusteLeido } from './logic/banco-horas-extra';
 import { inicioSemana } from './logic/horario-deducido';
 import { crucesEntrePlazas } from './logic/cruces';
+import { conOtraPlaza } from './logic/otra-plaza';
 import { limitesLegales } from './logic/jornada-legal';
 import { numerosDe } from './attendance-firma-digital.service';
 import type {
@@ -44,8 +45,19 @@ export class HrAttendanceReportService {
     }
     return this.tk.run(this.tenantCtx.requireTenantId(), async (trx) => {
       if (!(await reader.sitioExiste(trx, site))) throw new NotFoundException(`No existe el sitio de checado "${site}".`);
-      return this.calcular(trx, site, desde, hasta, !!p.only_promoters);
+      const a = await this.calcular(trx, site, desde, hasta, !!p.only_promoters);
+      return this.avisarOtraPlaza(trx, a, site, desde, hasta);
     });
+  }
+
+  /** `[RH.30.4]` Agrega a cada día lo que la persona checó en otra plaza. Sólo a la pantalla: la foto del cierre no cambia. */
+  private async avisarOtraPlaza(trx: Knex.Transaction, a: AsistenciaPersonas, site: string, desde: string, hasta: string): Promise<AsistenciaPersonas> {
+    const deAqui = new Set(a.personas.map((p) => p.userId).filter((u): u is string => !!u));
+    const ids = (await reader.personasMultisitio(trx)).map((p) => p.user_id).filter((u) => deAqui.has(u));
+    if (!ids.length) return a;
+    const filas = await reader.estanciasDelRango(trx, ids, desde, hasta);
+    const sitios: Array<{ code: string; name: string }> = await trx('hr.attendance_sites').select('code', 'name');
+    return conOtraPlaza(a, site, filas, new Map(sitios.map((s) => [s.code, s.name])));
   }
 
   /**

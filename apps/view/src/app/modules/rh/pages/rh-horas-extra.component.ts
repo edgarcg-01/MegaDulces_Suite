@@ -56,15 +56,21 @@ export const minutosDeTexto = (t: string): number | null => {
         @if (banco(); as b) {
           <p class="he-desde">Desde el {{ corta(b.desde) }} hasta hoy · bloques de {{ b.bloqueMin }} min</p>
         }
+        <!-- [RH.30.3] Quien no tiene horas ni movimientos no sale en la tabla: también se le puede poner saldo. -->
+        @if (gestiona() && fueraDelBanco().length) {
+          <p-select [options]="fueraDelBanco()" optionLabel="nombreCompleto" optionValue="codigo" [filter]="true" filterBy="nombreCompleto,codigo"
+                    [ngModel]="null" (ngModelChange)="modificarOtra($event)" placeholder="Modificar a quien no está en la lista" appendTo="body"
+                    ariaLabel="Modificar el saldo de alguien que no está en la lista" class="he-plaza" />
+        }
         <p-button icon="pi pi-refresh" label="Actualizar" severity="secondary" [outlined]="true" [loading]="loading()" (onClick)="cargar()" />
       </section>
 
       <app-load-state [loading]="loading() && !banco()" [error]="error()" (retry)="cargar()">
         <section class="he-card" aria-label="Banco de horas extra">
           <p class="he-nota">Es <b>hora extra</b> lo que se queda después de su hora de salida, en bloques completos de 30 min, y sólo después de
-            reponer lo que llegó tarde o se pasó de desayuno o de comida. <b>Es un aproximado</b>: RH lo corrige con «Editar», con su justificación. Se calcula con su horario asignado o, si no tiene, con el que sale
-            de sus checadas (sólo jornada completa y fija).@if (banco()?.sinHorarioFijo) { <span> {{ banco()?.sinHorarioFijo }} persona(s) de planta
-            no tienen horario fijo y no se les calcula.</span> }</p>
+            reponer lo que llegó tarde o se pasó de desayuno o de comida. <b>Es un aproximado</b>: RH lo corrige con «Editar», con su justificación. Se calcula sólo con el
+            horario que RH le asignó.@if (banco()?.sinHorarioFijo; as n) { <span> <b>{{ n }} persona(s) de planta</b> no tienen horario asignado y no se les calcula:
+            se asigna en Checadas, en su ficha.</span> }</p>
           @if (!personas().length) {
             <p class="he-vacio">Nadie tiene horas extra en esta plaza.</p>
           } @else {
@@ -94,7 +100,9 @@ export const minutosDeTexto = (t: string): number | null => {
                       <!-- [RH.6.7] Lo que se le pagó en efectivo (descuenta del saldo). Mismo formato que Usadas. -->
                       <td class="num mono dt-num" role="cell" data-label="Pagadas">{{ p.pagadasMin === undefined ? '—' : horas(p.pagadasMin) }}</td>
                       <td class="num mono dt-num" role="cell" data-label="Ajustes">{{ otrosAjustes(p) ? firma(otrosAjustes(p)) : '—' }}</td>
-                      <td class="num mono he-saldo dt-num" role="cell" data-label="Saldo" [class.neg]="p.saldoMin < 0">{{ firma(p.saldoMin) }}</td>
+                      <td class="num mono he-saldo dt-num" role="cell" data-label="Saldo" [class.neg]="p.saldoMin < 0">{{ firma(p.saldoMin) }}@if (gestiona()) {
+                          <button type="button" class="he-editar" (click)="modificar(p)" [attr.aria-label]="'Modificar el saldo de ' + p.nombreCompleto">Modificar</button>
+                        }</td>
                     </tr>
                     @if (editando() === p.codigo) {
                       <!-- [RH.19.2] Corregir el aproximado: las horas correctas y por qué. Sin justificación no se guarda. -->
@@ -128,6 +136,33 @@ export const minutosDeTexto = (t: string): number | null => {
             <p class="he-resumen">Ganó <b>{{ horas(ganadasEfectivas(p)) }}</b>@if (correccionesMin(p)) { <span> (aprox. {{ horas(p.ganadasMin) }}, corregidas)</span> } · usó <b>{{ horas(p.usadasMin) }}</b>
               @if (p.pagadasMin) { · le pagaron <b>{{ horas(p.pagadasMin) }}</b> }
               @if (otrosAjustes(p)) { · ajustes <b>{{ firma(otrosAjustes(p)) }}</b> } · saldo <b [class.neg]="p.saldoMin < 0">{{ firma(p.saldoMin) }}</b></p>
+
+            @if (gestiona()) {
+              <form class="he-form" (ngSubmit)="guardarAjuste()" aria-label="Ajustar el saldo">
+                <h3>Modificar el saldo</h3>
+                <div class="he-campos">
+                  <label>Qué hacer
+                    <select name="signo" [ngModel]="signo()" (ngModelChange)="signo.set($event)" aria-label="Qué hacer con el saldo">
+                      <option value="fijar">Dejar el saldo en</option><option value="1">Suma</option><option value="-1">Resta</option>
+                    </select>
+                  </label>
+                  <!-- [RH.30.3] Texto y no type="time": eso es un reloj y no acepta 24 h o más, que es lo normal en un saldo. -->
+                  <label>Horas <input pInputText type="text" autocomplete="off" placeholder="30:15" name="horas" [ngModel]="horasAjuste()" (ngModelChange)="horasAjuste.set($event)" aria-label="Horas, por ejemplo 30:15" /></label>
+                  @if (signo() !== 'fijar') {
+                    <label>Desde <input pInputText type="date" name="fecha" [max]="banco()?.hasta ?? ''" [ngModel]="fechaAjuste()" (ngModelChange)="fechaAjuste.set($event)" aria-label="Desde cuándo cuenta" /></label>
+                  }
+                  <label class="he-ancho">Justificación <input pInputText name="motivo" [ngModel]="motivoAjuste()" (ngModelChange)="motivoAjuste.set($event)" placeholder="Ej. saldo que traía al 23 de septiembre" /></label>
+                </div>
+                @if (faltaAjuste(); as f) { <p class="he-ayuda he-falta">{{ f }}</p> }
+                @else if (signo() === 'fijar') {
+                  <p class="he-ayuda">Saldo hoy {{ firma(p.saldoMin) }} · se guarda un ajuste de {{ firma(minutosAjuste()) }}, con quién y por qué.</p>
+                }
+                <p-button type="submit" label="Guardar saldo" size="small" [disabled]="!ajusteValido()" [loading]="ocupado()" />
+              </form>
+            } @else {
+              <p class="he-ayuda">Este saldo sólo lo modifica quien gestiona la asistencia.</p>
+            }
+            @if (aviso(); as a) { <p class="he-banner" [class.bad]="a.mal" role="status">{{ a.texto }}</p> }
 
             <h3>Días con horas extra</h3>
             @if (!p.ganadas.length) { <p class="he-vacio">Ninguno.</p> } @else {
@@ -194,29 +229,6 @@ export const minutosDeTexto = (t: string): number | null => {
               </ul>
             }
 
-            @if (gestiona()) {
-              <form class="he-form" (ngSubmit)="guardarAjuste()" aria-label="Ajustar el saldo">
-                <h3>Ajustar el saldo</h3>
-                <p class="he-ayuda">Saldo inicial de quien traía horas de antes del banco, o una corrección. Se puede quitar después, con motivo.</p>
-                <div class="he-campos">
-                  <label>Suma o resta
-                    <select name="signo" [ngModel]="signo()" (ngModelChange)="signo.set($event)" aria-label="Suma o resta">
-                      <option value="1">Suma</option><option value="-1">Resta</option><option value="fijar">Dejar el saldo en</option>
-                    </select>
-                  </label>
-                  <label>Horas <input pInputText type="time" name="horas" [ngModel]="horasAjuste()" (ngModelChange)="horasAjuste.set($event)" aria-label="Horas del ajuste" /></label>
-                  @if (signo() !== 'fijar') {
-                    <label>Desde <input pInputText type="date" name="fecha" [ngModel]="fechaAjuste()" (ngModelChange)="fechaAjuste.set($event)" aria-label="Desde cuándo cuenta" /></label>
-                  }
-                  <label class="he-ancho">Motivo <input pInputText name="motivo" [ngModel]="motivoAjuste()" (ngModelChange)="motivoAjuste.set($event)" placeholder="Ej. saldo que traía al 23 de septiembre" /></label>
-                </div>
-                @if (signo() === 'fijar' && minutosAjuste()) {
-                  <p class="he-ayuda">Saldo hoy {{ firma(p.saldoMin) }} · se guarda un ajuste de {{ firma(minutosAjuste()) }}.</p>
-                }
-                <p-button type="submit" label="Guardar ajuste" size="small" [disabled]="!ajusteValido()" [loading]="ocupado()" />
-              </form>
-            }
-            @if (aviso(); as a) { <p class="he-banner" [class.bad]="a.mal" role="status">{{ a.texto }}</p> }
           </div>
         }
       </app-side-peek>
@@ -286,6 +298,8 @@ export class RhHorasExtraComponent {
   /** `[RH.29.3]` Quien llega desde el saldo de /rh/asistencia (`?persona=`): su detalle se abre solo, una vez. */
   private personaPedida: string | null = inject(ActivatedRoute).snapshot.queryParamMap.get('persona');
 
+  private readonly pedidaFuera = signal<string | null>(null);
+
   readonly banco = signal<HrBancoHorasExtraDto | null>(null);
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
@@ -314,25 +328,55 @@ export class RhHorasExtraComponent {
   private seq = 0;
 
   readonly personas = computed(() => this.banco()?.personas ?? []);
+  /** `[RH.30.3]` Las de la plaza que el banco no lista (sin horas ni movimientos): su saldo es cero y también se modifica. */
+  readonly fueraDelBanco = computed<HrPersonaHorasExtraDto[]>(() => {
+    if (!this.banco()) return [];
+    const ya = new Set(this.personas().map((p) => p.codigo));
+    return (this.est.datos()?.personas ?? []).filter((p) => !ya.has(p.codigo)).map((p) => ({
+      codigo: p.codigo, nombreCompleto: p.nombreCompleto || p.nombre, departamento: p.departamento, segun: p.horasExtraSegun, salida: p.salida,
+      ganadasMin: 0, usadasMin: 0, pagadasMin: 0, ajustesMin: 0, saldoMin: 0, ganadas: [], usos: [], pagos: [], ajustes: [],
+    })).sort((a, b) => a.nombreCompleto.localeCompare(b.nombreCompleto, 'es'));
+  });
   readonly gestiona = computed(() => this.perms.has(Permission.HR_ATTENDANCE_GESTIONAR));
   readonly subtitulo = computed(() => {
     const p = this.sel();
     return p ? `#${p.codigo}${p.departamento ? ' · ' + p.departamento : ''} · ${this.segun(p)}` : '';
   });
-  /** Minutos del ajuste a partir de «hh:mm», con su signo; 0 si no es válido. Con «Dejar el saldo en», la diferencia. */
+  /** Lo escrito en minutos («30:15», «30»); un saldo puede quedar en contra («-2:30»), una suma o resta no lleva signo. */
+  private readonly minutosEscritos = computed<number | null>(() => {
+    const t = this.horasAjuste().trim();
+    const negativo = /^[-−]/.test(t);
+    if (negativo && this.signo() !== 'fijar') return null;
+    const m = minutosDeTexto(negativo ? t.slice(1) : t);
+    return m !== null && negativo ? -m : m;
+  });
+  /** Minutos del ajuste, con su signo; 0 si no es válido. Con «Dejar el saldo en», la diferencia. */
   readonly minutosAjuste = computed(() => {
-    const m = /^(\d{1,3}):(\d{2})$/.exec(this.horasAjuste().trim());
-    if (!m) return 0;
-    const t = Number(m[1]) * 60 + Number(m[2]);
+    const t = this.minutosEscritos();
+    if (t === null) return 0;
     if (this.signo() !== 'fijar') return t * Number(this.signo());
     const p = this.sel();
     return p ? t - p.saldoMin : 0;
   });
-  readonly ajusteValido = computed(() => this.minutosAjuste() !== 0 && this.motivoAjuste().trim().length >= MOTIVO_MINIMO);
+  /** `[RH.30.3]` Qué falta para guardar: el botón apagado sin decir por qué se leía como «no funciona». */
+  readonly faltaAjuste = computed<string | null>(() => {
+    if (this.minutosEscritos() === null) return 'Escribe las horas y minutos, por ejemplo 30:15.';
+    if (this.minutosAjuste() === 0) return this.signo() === 'fijar' ? 'Ese ya es su saldo: escribe en cuánto debe quedar.' : 'Escribe cuántas horas, distintas de cero.';
+    if (this.signo() !== 'fijar' && this.fechaAjuste() > (this.banco()?.hasta ?? '9999')) return 'La fecha no puede ser futura: todavía no contaría en el saldo.';
+    if (this.motivoAjuste().trim().length < MOTIVO_MINIMO) return 'Escribe la justificación (5 letras o más).';
+    return null;
+  });
+  readonly ajusteValido = computed(() => this.faltaAjuste() === null);
 
   constructor() {
     // Sólo la plaza dispara la lectura; lo que `cargar` toca adentro no se rastrea.
     effect(() => { if (this.est.sitio()) untracked(() => this.cargar()); });
+    // [RH.30.3] A quien se pidió y no está en el banco se le abre cuando llega la lista de la plaza (puede llegar después).
+    effect(() => {
+      const codigo = this.pedidaFuera();
+      const p = codigo ? this.fueraDelBanco().find((x) => x.codigo === codigo) : undefined;
+      if (p) untracked(() => { this.pedidaFuera.set(null); if (!this.sel()) this.abrir(p); });
+    });
   }
 
   cargar(): void {
@@ -348,11 +392,12 @@ export class RhHorasExtraComponent {
         this.loading.set(false);
         // La ficha abierta se refresca con lo nuevo (o se cierra si la persona ya no aparece).
         const abierta = this.sel();
-        if (abierta) this.sel.set(b.personas.find((p) => p.codigo === abierta.codigo) ?? null);
+        if (abierta) this.sel.set([...b.personas, ...this.fueraDelBanco()].find((p) => p.codigo === abierta.codigo) ?? null);
         const pedida = this.personaPedida;
         this.personaPedida = null;
         const p = pedida && !abierta ? b.personas.find((x) => x.codigo === pedida) : undefined;
         if (p) this.abrir(p);
+        else if (pedida && !abierta) this.pedidaFuera.set(pedida);
       },
       error: (e) => { if (mi !== this.seq) return; this.error.set(rhError(e, 'No se pudo calcular el banco de horas extra.')); this.loading.set(false); },
     });
@@ -364,6 +409,13 @@ export class RhHorasExtraComponent {
     this.anulando.set(null);
     this.horasAjuste.set(''); this.motivoAjuste.set(''); this.signo.set('1');
     this.fechaAjuste.set(this.banco()?.desde ?? '');
+  }
+
+  /** `[RH.30.3]` Desde el saldo de la tabla: la ficha lista para escribir en cuánto debe quedar. */
+  modificar(p: HrPersonaHorasExtraDto): void { this.abrir(p); this.signo.set('fijar'); }
+  modificarOtra(codigo: string | null): void {
+    const p = this.fueraDelBanco().find((x) => x.codigo === codigo);
+    if (p) this.modificar(p);
   }
 
   cambio(abierta: boolean): void { if (!abierta) this.sel.set(null); }
@@ -445,6 +497,6 @@ export class RhHorasExtraComponent {
   }
   dia(f: string): string { return diaLargo(f); }
   segun(p: HrPersonaHorasExtraDto): string {
-    return p.segun === 'asignado' ? 'Horario asignado' : p.segun === 'deducido' ? 'Horario de sus checadas (revisar)' : 'Sin horario fijo';
+    return p.segun === 'asignado' ? 'Horario asignado' : p.segun === 'deducido' ? 'Horario de sus checadas (revisar)' : 'Sin horario asignado';
   }
 }

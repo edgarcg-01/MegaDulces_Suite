@@ -18,6 +18,8 @@ const FASE = [
   '20261008094812_hr_agente_corridas', '20261008094813_hr_ordenes_quien', '20261012122707_hr_horas_extra_ajustes',
   // [RH.1.4b] el lector de asistencia toma la sección y el estado por plaza de aquí.
   '20261012151620_hr_secciones_por_ficha',
+  // [RH.30.5] Las horas extra se miden sólo contra el horario asignado.
+  '20261109110836_hr_person_schedules_varios_horarios',
 ];
 
 const suite = URL && !/prod|railway|\.222:5434/i.test(URL) ? describe : describe.skip;
@@ -36,6 +38,7 @@ async function conReintento<T>(fn: () => Promise<T>, intentos = 4): Promise<T> {
 suite('banco de horas extra contra la base', () => {
   it('ganadas del cálculo, ajuste y anulación', async () => {
     const { HrAttendanceReportService } = await import('./attendance-report.service');
+    const { HrAttendanceSchedulesService } = await import('./attendance-schedules.service');
     const knex: Knex = knexLib({ client: 'pg', connection: URL, pool: { min: 0, max: 1 } });
     const r: Record<string, unknown> = {};
     const fallo = async (fn: () => Promise<unknown>): Promise<string> => {
@@ -73,6 +76,11 @@ suite('banco de horas extra contra la base', () => {
         }
         await trx('hr.attendance_logs').insert(logs);
 
+        // [RH.30.5] ⛔ NEGATIVA: sin horario asignado no gana nada, aunque el viernes salió a las 19:10.
+        r['sinHorario'] = (await ot.bancoHorasExtra({ site_code: site, date_to: '2026-10-03' })).personas.length;
+        await new HrAttendanceSchedulesService(tk as never, ctx as never)
+          .asignar({ site_code: site, person_codes: ['21'], starts_at: '08:00', ends_at: '18:00', lunch_minutes: 60 });
+
         const b1 = await ot.bancoHorasExtra({ site_code: site, date_to: '2026-10-03' });
         r['antes'] = b1.personas.map((p) => [p.codigo, p.ganadasMin, p.saldoMin, p.segun]);
 
@@ -94,7 +102,8 @@ suite('banco de horas extra contra la base', () => {
       }));
     } catch (e) { if (e !== ROLLBACK) throw e; } finally { await knex.destroy(); }
 
-    expect(r['antes']).toEqual([['21', 60, 60, 'deducido']]);
+    expect(r['sinHorario']).toBe(0);
+    expect(r['antes']).toEqual([['21', 60, 60, 'asignado']]);
     expect(r['conAjuste']).toEqual([[330, 390]]);
     expect(r['ajusteSinMotivo']).toBe('400');
     expect(r['ajusteEnCero']).toBe('400');

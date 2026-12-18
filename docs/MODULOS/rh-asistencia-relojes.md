@@ -1,5 +1,99 @@
 # Recursos Humanos › Asistencia — relojes y personas
 
+## RH.30.5 a RH.30.7 · Horas extra: sólo con horario asignado, y que sí se descuenten (2026-12-16)
+
+**El problema.** Sin horario asignado, la hora de salida se deducía de las checadas y la misma persona tenía dos cifras. Y el
+saldo no bajaba porque nadie capturaba cuando alguien salía antes usando sus horas: la resta estaba bien, faltaba el registro.
+
+**La solución.** Las horas extra se miden sólo contra el horario que asignó RH. Al capturar un día en que salió antes, «Uso
+de horas extra» va primero con las horas puestas y el saldo a la vista. La vista «Salidas» lista las que siguen sin capturar.
+
+**Implementada.** `logic/asistencia-persona.ts` (`jornadaDe`, `faltoPorSalirMin`), `incidencia-captura.ts`,
+`salidasSinCapturar` en `reporte-formato.ts` y `rh-salidas-tempranas.component.ts`. Sin migración.
+
+**Por qué así.** Nada se descuenta solo: pudo salir por permiso o por cita. Se propone lo que le faltó por trabajar, no lo que
+se adelantó: quien se va sin comer no debe su hora de comida. ⛔ RH.30.5 no se suelta hasta asignar los horarios que faltan.
+`[RH.30.8]` Sólo hay salida temprana con el día completo (checadas de a pares), laborable y terminado en la plaza: con
+checadas nones la última marca no es su salida, y quien terminó en otra tienda no salió antes. El saldo que se propone es
+el que queda: sin los usos que esperan calificación ni lo propuesto para sus días anteriores.
+Pendiente: cambiar un horario recalcula los días pasados (falta que tenga fecha de inicio) y la salida después de medianoche.
+
+## RH.30.4 · El recuadro del día avisa si checó en otra plaza (2026-12-16)
+
+**El problema.** Quien entraba en una tienda y salía en otra se veía con una sola checada, y quien trabajaba el día
+completo allá, con falta. Para saberlo había que ir a «Cruces».
+
+**La solución.** El recuadro dice qué pasó, dónde y a qué hora: «Salió en … 16:09», «Entró en…», «Checó en…».
+
+**Implementada.** `libs/hr/src/lib/attendance/logic/otra-plaza.ts`, en `GET /hr/attendance/report`; se pinta en
+`rh-reporte-semanal` y `rh-persona-dias`. Sin migración.
+
+**Por qué así.** Sólo avisa: si cambiara faltas u horas movería la prenómina. No afirma «Salió» en el día de hoy. ⚠️ Si los
+códigos de las dos plazas no están ligados a la misma cuenta, no hay aviso: que no salga no prueba que no checó allá.
+
+## RH.30.3 · El saldo de horas extra se modifica con justificación (2026-12-16)
+
+**El problema.** El campo de horas era un reloj y no aceptaba 24 h o más; «Guardar» quedaba apagado sin explicar. Quien no
+tenía horas ni movimientos no se podía ajustar.
+
+**La solución.** Se escribe «30:15» o «30», la ficha dice qué falta y «Modificar» está junto al saldo.
+
+**Implementada.** `rh-horas-extra.component.ts`. Servidor, permiso (`HR_ATTENDANCE_GESTIONAR`) y tabla son los de RH.29.5.
+
+**Por qué así.** No se pisa el saldo: se guarda la diferencia como ajuste, con quién y por qué, y se puede quitar con motivo.
+
+## RH.31 · Lo checado con el reloj caído ya no se pierde (2026-12-17)
+
+**El problema.** Una plaza perdió la tarde del 15-dic y dos huecos del 16 (medido en prod el 17-dic). Al reconectar, el
+lector daba por «visto» lo que el reloj tenía en ese momento, y en los relojes que avisan al instante la relectura de cada
+hora se salta: lo checado durante la caída no llegaba nunca. Además, un renglón que la API rechazaba frenaba toda la
+cola, un reloj caído tardaba 2 h en ponerse rojo y una fecha imposible dejaba la marca del lector en el futuro.
+
+**La solución.**
+- 31.1: al reconectar, si el reloj tiene más checadas que antes, se relee su memoria desde la última marca menos 36 h.
+- 31.3: un renglón rechazado tres veces se aparta (no se borra) y la cola sigue; el latido avisa la cola atorada.
+- 31.2: con error, rojo a los 30 min. 31.4: la lectura inicial se reintenta hasta que sale.
+- 31.5: las fechas imposibles no mueven la marca y quedan a la vista en el error del reloj.
+- 31.6: con dos nombres para el mismo número gana uno real. 31.7: un renombrado que se rindió regresa al del reloj.
+- 31.8: la corrección de fecha de un reloj no corre lo que sólo llegó tarde en un lote de relectura.
+
+**Implementada.** `reloj.js`, `cola.js` y `enviar.js` del agente; `attendance-ingest.service.ts`, `ingest-batch.ts`,
+`attendance-reader.ts`, `logic/relojes.ts`; migración `20261217112847_rh31_correccion_fecha_no_mueve_relecturas`.
+Pruebas: `agente-caida-no-pierde`, `agente-cola-no-se-atasca`, `relojes-rh31-piezas` y `test-newdb-rh31-8`.
+
+**Por qué así.** Releer es seguro porque la API descarta duplicados. Lo rechazado se aparta y no se borra para poder
+revisarlo. Lo que llegó antes de encender una corrección de fecha no cambia. Quedan fuera (RH.31.9): registrar las caídas
+para marcar «reloj sin conexión» en un día a medias, y mandar a «Nombres por confirmar» el nombre del reloj que no
+coincide con el de la Suite.
+
+## RH.30.2 · El registrado con la conexión caída llega sin tener que checar (2026-12-16)
+
+**El problema.** Si alguien se registraba en un checador mientras se caía la conexión, o le ponían el nombre después de
+darlo de alta con puro número, no llegaba a la Suite hasta que checaba. El lector sólo comparaba **cuántos** usuarios
+hay: al reconectar los daba por vistos, y cambiar un nombre no mueve esa cuenta.
+
+**La solución.** El lector relee la lista de usuarios al reconectar y cada 10 minutos, y la manda sólo si cambió.
+
+**Implementada.** `refrescarUsuarios` y `vigilar` en `database/importers/checadores/agente/reloj.js`. Sin migración ni
+cambios en la API. Pruebas: `agente-lista-al-reconectar.spec.ts`.
+
+**Por qué así.** Se manda sólo lo que cambió para no llenar `hr.ingest_batches` en plazas con mala red. Una lectura que
+falla tira la sesión del reloj, por eso la espera se duplica de 5 hasta 60 minutos. Un nombre que ya está en la Suite no
+se pisa con el del reloj: sólo se rellena «Empleado N».
+
+## RH.30.1 · «Actualizar» también refresca el buscador de todas las plazas (2026-12-16)
+
+**El problema.** Quien se registraba en un checador con la pantalla ya abierta no salía en «Buscar en todas las plazas»,
+ni dando «Actualizar»: la lista se bajaba una sola vez.
+
+**La solución.** «Actualizar» recalcula la asistencia y vuelve a leer esa lista, si ya se había usado.
+
+**Implementada.** `actualizar()` en `apps/view/src/app/modules/rh/rh-asistencia.estado.ts`, llamada desde «⋯» en
+`rh-marco.component.ts`. Sin cambios de servidor.
+
+**Por qué así.** Sólo con «Actualizar», no en cada guardado: la lista trae a todas las plazas. Si la relectura falla se
+conserva la anterior. Quien no llegó a la Suite lo arregla RH.30.2, no este botón.
+
 ## RH.26.1 · El aviso de la fecha del reloj corrida · RH.26.2 · El desfase que ya no miente (2026-12-04)
 
 **El problema.** En Zamora Catedral aparecía gente trabajando el domingo 29-nov que no trabajó. No se mezclaron las

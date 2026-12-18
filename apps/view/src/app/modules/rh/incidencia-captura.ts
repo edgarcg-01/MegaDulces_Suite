@@ -11,7 +11,7 @@
  * elegido: lo eligen ellas.
  */
 import type { HrCapturaIncidenciaBody, HrDiaAsistencia } from '@megadulces/contracts';
-import { hoyEnMexico } from './rh.service';
+import { fechaCorta, hoyEnMexico } from './rh.service';
 
 export interface FormCaptura {
   person_code: string; incident_type: string; date_from: string; date_to: string; note: string;
@@ -147,8 +147,9 @@ const POR_VENIR = ['vacaciones', 'permiso_sin_goce', 'permiso_con_goce', 'descan
  *  · llegó tarde o salió antes → horario distinto («tráfico»), otros, permiso sin goce;
  *  · descanso → cambio de descanso, visita fuera;
  *  · un día normal → horario distinto, visita fuera, uso de horas extra.
+ * `[RH.30.6]` Salió antes y tiene horas extra a favor → «Uso de horas extra» primero: nadie lo capturaba y el saldo no bajaba.
  */
-export function sugerenciasDelDia(d: HrDiaAsistencia | undefined, fecha: string, hoy: string): string[] {
+export function sugerenciasDelDia(d: HrDiaAsistencia | undefined, fecha: string, hoy: string, saldoMin: number | null = null): string[] {
   if (!d) return fecha > hoy ? POR_VENIR : AUSENCIA;
   switch (d.estado) {
     case 'falta': case 'sin_dato': return AUSENCIA;
@@ -156,6 +157,7 @@ export function sugerenciasDelDia(d: HrDiaAsistencia | undefined, fecha: string,
     case 'descanso': return ['cambio_descanso', 'visita_fuera', 'otros'];
     case 'justificado': return ['otros', 'horario_distinto'];
     default: {
+      if (porUsar(d, fecha, hoy, saldoMin)) return ['horas_extra', 'horario_distinto', 'otros', 'permiso_sin_goce'];
       if (trabajoCorrido(d)) return ['comida_distinta', 'horario_distinto', 'horas_extra'];
       if ((d.comidaExcesoMin ?? 0) > 0) return ['comida_distinta', 'horario_distinto', 'horas_extra'];
       if ((d.desayunoExcesoMin ?? 0) > 0) return ['desayuno_distinto', 'horario_distinto', 'horas_extra'];
@@ -164,6 +166,13 @@ export function sugerenciasDelDia(d: HrDiaAsistencia | undefined, fecha: string,
     }
   }
 }
+
+/** `[RH.30.6]` Los minutos que cubriría con su saldo ese día (0 = no aplica, o no se pudo leer su saldo). Hoy no: no ha terminado. */
+const porUsar = (d: HrDiaAsistencia, fecha: string, hoy: string, saldoMin: number | null): number =>
+  (fecha < hoy ? Math.max(0, Math.min(d.faltoPorSalirMin ?? 0, saldoMin ?? 0)) : 0);
+
+/** `[RH.30.6]` Minutos como duración «02:30» (para un campo de hora). */
+const duracion = (min: number): string => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
 /** Una hora «08:05» (o «8:05») tal cual; otra cosa, vacío. */
 const hhmm = (h: string | null | undefined): string => {
@@ -177,9 +186,12 @@ const hhmm = (h: string | null | undefined): string => {
  * `[RH.18.3]` El tipo NO viene elegido (lo eligen ellas, D1). ⛔ Con una sola checada no se adivina si fue entrada o
  * salida: se deja vacío.
  */
-export function formDelDia(persona: string, fecha: string, d: HrDiaAsistencia | undefined): FormCaptura {
+export function formDelDia(persona: string, fecha: string, d: HrDiaAsistencia | undefined, saldoMin: number | null = null): FormCaptura {
   const f = formNuevo(persona, fecha);
   if (!d) return f;
+  // `[RH.30.6]` Si eligen «Uso de horas extra», ya trae lo que le faltó por salirse antes, sin pasar de lo que tiene. RH lo confirma.
+  const usa = porUsar(d, fecha, hoyEnMexico(), saldoMin);
+  if (usa) f.horas = duracion(usa);
   // `[RH.20.3]` (David, 2026-11-24: «en un único día tuvo una hora de entrada o de salida distinta») «Horario distinto»
   // arranca con SU HORARIO de ese día y RH cambia sólo la que fue distinta: la entrada, la salida o las dos. Antes traía
   // lo que checó, y guardarlo tal cual perdonaba el retardo o la salida temprana sin que nadie lo decidiera.
@@ -205,7 +217,7 @@ export function formDelDia(persona: string, fecha: string, d: HrDiaAsistencia | 
  * `[RH.18.7]` Lo que pasó ese día, en una línea, arriba del globo: la razón por la que se abre. Lo dice el cálculo del
  * servidor tal cual (no se recalcula): «No checó en todo el día.», «Llegó 08:25 (+25 min), salió 18:00.».
  */
-export function contextoDelDia(d: HrDiaAsistencia | undefined, fecha: string, hoy: string): string {
+export function contextoDelDia(d: HrDiaAsistencia | undefined, fecha: string, hoy: string, saldo: { min: number | null; al: string; leyendo?: boolean } | null = null): string {
   if (!d) return fecha > hoy ? 'Un día que todavía no llega.' : 'Sin checadas que medir ese día.';
   switch (d.estado) {
     case 'falta': return fecha === hoy ? 'Todavía no checa hoy.' : 'No checó en todo el día.';
@@ -217,7 +229,14 @@ export function contextoDelDia(d: HrDiaAsistencia | undefined, fecha: string, ho
       const ent = hhmm(d.entrada), sal = hhmm(d.salida);
       const tarde = (d.atrasoMin ?? 0) > 0 ? ` (+${d.atrasoMin} min)` : '';
       if (!sal) return `Entró ${ent || '?'}${tarde}.`;
-      return tarde ? `Llegó ${ent}${tarde}, salió ${sal}.` : `Checó de ${ent} a ${sal}.`;
+      const base = tarde ? `Llegó ${ent}${tarde}, salió ${sal}.` : `Checó de ${ent} a ${sal}.`;
+      // `[RH.30.6]` Con el saldo a la vista se decide sin ir a buscarlo. El saldo es el del último día de la semana que se ve.
+      if (!d.faltoPorSalirMin || fecha >= hoy) return base;
+      // `[RH.30.8]` Leyendo no es «no se pudo»: se dice que todavía llega.
+      const tiene = saldo?.leyendo ? 'Todavía se lee su saldo de horas extra: vuelve a abrir el día en un momento.'
+        : !saldo || saldo.min === null ? 'No se pudo leer su saldo de horas extra.'
+        : saldo.min > 0 ? `Horas extra a favor al ${fechaCorta(saldo.al)}: ${duracion(saldo.min)}.` : `Sin horas extra a favor al ${fechaCorta(saldo.al)}.`;
+      return `${base} Le faltaron ${duracion(d.faltoPorSalirMin)} por salir antes. ${tiene}`;
     }
   }
 }

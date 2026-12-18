@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import type { HrDiaAsistencia, HrPersonaAsistencia } from '@megadulces/contracts';
 import { ESTADO_DIA_LABEL } from '../rh.service';
 import { RhRegistroLegalComponent } from './rh-registro-legal.component';
-import { type ColumnaDia, diasPorFecha, difHorario, firmaHoras, horasTexto, incidenciasEnDescanso, pausasDelDia } from '../reporte-formato';
+import { type ColumnaDia, avisosOtraPlaza, diasPorFecha, difHorario, firmaHoras, horasTexto, incidenciasEnDescanso, pausasDelDia } from '../reporte-formato';
 
 /**
  * Fase RH · `[RH.1.7c]` — una persona, un día por renglón (la vista «Una persona» de Mega Talento): Entrada,
@@ -39,7 +39,7 @@ interface RenglonDia {
         <tbody>
           @for (r of renglones(); track r.col.fecha) {
             <tr [class.apagado]="!r.medido && r.tono === 'mute'">
-              <td class="m dt-id" role="cell" data-label="Día">{{ r.col.dow }} {{ r.col.dia }}</td>
+              <td class="m dt-id" role="cell" data-label="Día">{{ r.col.dow }} {{ r.col.dia }}@for (o of otraPlaza(persona(), r.col.fecha, hoy()); track $index) { <span class="tag warn otra">{{ o }}</span> }</td>
               @if (r.medido && r.d; as d) {
                 <td class="m" role="cell" data-label="Entrada">{{ d.entrada }}@if (mideRetardo() && d.atrasoMin > 0) { <span class="tag bad">+{{ d.atrasoMin }} min</span> }
                   @if (d.turno) { <span class="d" [title]="'Tiene varios horarios: este día se midió contra el de las ' + d.turno">turno {{ d.turno }}</span> }
@@ -95,6 +95,7 @@ interface RenglonDia {
     .tag { display: inline-block; font: 700 var(--fs-micro)/1 var(--font-mono); padding: 2px 5px; border-radius: var(--r-sm); margin-left: 4px; }
     .tag.bad { background: var(--bad-soft-bg); color: var(--bad-soft-fg); }
     .tag.warn { background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
+    .tag.otra { white-space: normal; line-height: 1.3; }
     .tag.info { background: var(--info-soft-bg); color: var(--info-soft-fg); }
     .pill { display: inline-block; padding: 1px var(--sp-2); border-radius: var(--r-pill); font-size: var(--fs-xs); background: var(--surface-2); color: var(--text-muted); }
     .pill[data-t='bad'] { background: var(--bad-soft-bg); color: var(--bad-soft-fg); font-weight: 600; }
@@ -112,6 +113,8 @@ export class RhPersonaDiasComponent {
 
   readonly horas = horasTexto;
   readonly firma = firmaHoras;
+  /** `[RH.30.4]` Lo que checó ese día en otra plaza. */
+  readonly otraPlaza = avisosOtraPlaza;
   readonly dif = computed(() => difHorario(this.persona()));
 
   readonly renglones = computed<RenglonDia[]>(() => {

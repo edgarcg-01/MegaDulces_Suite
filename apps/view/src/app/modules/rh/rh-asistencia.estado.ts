@@ -5,7 +5,7 @@ import { Permission } from '../../core/constants/permissions';
 import {
   RhService, SEMANAS_POR_ANIO, etiquetaSemana, fechaCorta, hoyEnMexico, juevesDeLaSemana, rhError, semanaFiscal, sumarDias,
 } from './rh.service';
-import { faltasDelPeriodo, rebasados } from './reporte-formato';
+import { faltasDelPeriodo, salidasSinCapturar, rebasados } from './reporte-formato';
 
 export type AtajoPeriodo = 'hoy' | 'esta' | 'pasada';
 
@@ -48,6 +48,8 @@ export class RhAsistenciaEstado {
   readonly pendientes = signal<number | null>(null);
   /** `[RH.18.7]` Las capturadas por calificar de la semana: la tabla las pinta (punteadas) en su día. */
   readonly pendientesLista = signal<HrIncidenciaDto[]>([]);
+  /** `[RH.30.8]` La lectura de lo que espera calificación FALLÓ (null en `pendientes` también es «todavía no llega»). */
+  readonly pendientesError = signal(false);
   /** Semanas cerradas que toca el periodo; null = no se pudo leer. */
   readonly cierres = signal<HrCierreDto[] | null>(null);
   /**
@@ -55,6 +57,8 @@ export class RhAsistenciaEstado {
    * Horas extra). null = no se pudo leer: la columna dice «—», nunca un cero.
    */
   readonly saldosHE = signal<Map<string, number> | null>(null);
+  /** `[RH.30.8]` Se está leyendo el saldo: no es lo mismo que «no se pudo leer». */
+  readonly saldosLeyendo = signal(false);
   readonly directorio = signal<HrPersonaDirectorioDto[] | null>(null);
   readonly directorioError = signal(false);
   /** Las plazas ya se leyeron con éxito (separa «todavía no sé» y «no se pudo leer» de «no hay ninguna»). */
@@ -126,6 +130,8 @@ export class RhAsistenciaEstado {
   /** En una sucursal sin hora límite no se mide tolerancia: no hay número que dar (null, no un cero). */
   readonly nRebasados = computed(() => (this.datos()?.mideRetardo === false ? null : rebasados(this.datos()).usables.length));
   readonly nFaltas = computed(() => faltasDelPeriodo(this.datos(), this.hoy()).length);
+  /** `[RH.30.7]` Salidas tempranas que nadie ha capturado en el periodo. */
+  readonly salidas = computed(() => salidasSinCapturar(this.datos(), this.hoy(), this.pendientesLista(), this.saldosHE()));
 
   readonly puedeVerIncidencias = computed(() => this.perms.hasAny(
     Permission.HR_ATTENDANCE_VER, Permission.HR_INCIDENTS_CAPTURAR, Permission.HR_INCIDENTS_CALIFICAR,
@@ -161,7 +167,7 @@ export class RhAsistenciaEstado {
     // `[RH.14.8]` Otra plaza, otro periodo u otro grupo: lo de antes NO se queda pintado bajo la etiqueta nueva mientras
     // llega lo nuevo (se leían los totales de la semana pasada con «Semana del …» de la actual). Recalcular lo mismo
     // (`forzar` con la misma clave, p. ej. después de guardar un horario) sí conserva la tabla.
-    if (clave !== this.clave) { this.datos.set(null); this.pendientes.set(null); this.pendientesLista.set([]); this.cierres.set(null); }
+    if (clave !== this.clave) { this.datos.set(null); this.pendientes.set(null); this.pendientesLista.set([]); this.pendientesError.set(false); this.cierres.set(null); this.saldosHE.set(null); }
     this.clave = clave;
     this.cargar(site, desde, hasta);
   }
@@ -176,10 +182,12 @@ export class RhAsistenciaEstado {
     });
     this.leerIncidencias(site, desde, mi);
     this.leerNombresPorConfirmar(site, mi);
-    this.saldosHE.set(null);
+    // `[RH.30.8]` Al recalcular lo mismo (después de capturar) se conserva el saldo de antes hasta que llega el nuevo: si no,
+    // el globo del siguiente día decía «no se pudo leer su saldo» y dejaba de proponer.
+    this.saldosLeyendo.set(true);
     this.api.bancoHorasExtra(site, undefined, hasta).subscribe({
-      next: (b) => { if (mi === this.seq) this.saldosHE.set(new Map(b.personas.map((p) => [p.codigo, p.saldoMin]))); },
-      error: () => { if (mi === this.seq) this.saldosHE.set(null); },
+      next: (b) => { if (mi === this.seq) { this.saldosHE.set(new Map(b.personas.map((p) => [p.codigo, p.saldoMin]))); this.saldosLeyendo.set(false); } },
+      error: () => { if (mi === this.seq) { this.saldosHE.set(null); this.saldosLeyendo.set(false); } },
     });
     this.api.asistencia({ site_code: site, date_from: desde, date_to: hasta, only_promoters: this.soloPromotoras() }).subscribe({
       next: (d) => { if (mi !== this.seq) return; this.datos.set(d); this.loading.set(false); },
@@ -197,8 +205,8 @@ export class RhAsistenciaEstado {
     if (!this.puedeVerIncidencias()) return;
     const semana = { desde: juevesDeLaSemana(desde), hasta: sumarDias(juevesDeLaSemana(desde), 6) };
     this.api.incidencias({ site_code: site, date_from: semana.desde, date_to: semana.hasta, statuses: 'capturada' }).subscribe({
-      next: (l) => { if (mi === this.seq) { this.pendientes.set(l.length); this.pendientesLista.set(l); } },
-      error: () => { if (mi === this.seq) { this.pendientes.set(null); this.pendientesLista.set([]); } },
+      next: (l) => { if (mi === this.seq) { this.pendientes.set(l.length); this.pendientesLista.set(l); this.pendientesError.set(false); } },
+      error: () => { if (mi === this.seq) { this.pendientes.set(null); this.pendientesLista.set([]); this.pendientesError.set(true); } },
     });
     this.api.estadoCierre(site, semana.desde, semana.hasta).subscribe({
       next: (c) => { if (mi === this.seq) this.cierres.set(c); },
@@ -288,10 +296,24 @@ export class RhAsistenciaEstado {
   /** El directorio de todas las plazas se baja una vez, la primera vez que alguien busca. */
   cargarDirectorio(): void {
     if (this.directorio() || this.directorioError()) return;
+    this.leerDirectorio();
+  }
+
+  private leerDirectorio(): void {
     this.api.directorio().subscribe({
-      next: (d) => this.directorio.set(d),
-      error: () => this.directorioError.set(true),
+      next: (d) => { this.directorio.set(d); this.directorioError.set(false); },
+      // Si ya había una lista, se conserva: buscar con la anterior es mejor que quedarse sin buscador.
+      error: () => { if (!this.directorio()) this.directorioError.set(true); },
     });
+  }
+
+  /**
+   * `[RH.30.1]` «Actualizar»: recalcula la asistencia y vuelve a leer el directorio de todas las plazas, si ya se había
+   * pedido. Antes se bajaba una sola vez y quien llegaba después del checador no salía en el buscador hasta recargar.
+   */
+  actualizar(): void {
+    this.asegurar(true);
+    if (this.directorio() || this.directorioError()) this.leerDirectorio();
   }
 
   /** Elegida en «Buscar en todas las plazas»: va a su plaza (y a su vista de planta o promotoría) y abre su ficha. */
