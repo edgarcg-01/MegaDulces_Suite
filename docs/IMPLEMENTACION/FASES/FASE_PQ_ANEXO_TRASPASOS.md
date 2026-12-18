@@ -1184,7 +1184,7 @@ despliegue recibe «recárgala y vuelve a generarlo».
 
 ## 12. Anexo T.7 — El traspaso aprobado que no sale (`[PQ.198]`, ficha, 2026-12-17)
 
-**Estado: R1 en código, el motor (envío 1 de 2), local y sin PR.** Francisco pidió empezar por aquí el 2026-12-17, antes que la R2
+**Estado: R1 en código. El motor (envío 1) va en el PR #818 y espera su merge; los avisos (envío 2), local y sin PR (§12.7).** Francisco pidió empezar por aquí el 2026-12-17, antes que la R2
 de §11, y ese día aceptó DT36–DT39; Edgar las firmó el mismo día. Lo hecho y lo que cambió contra el plan, en §12.6.
 
 ```
@@ -1324,3 +1324,34 @@ Si importa que digan lo mismo, se decide en R2.
 
 **Falta:** el PR (con el «sí» de Francisco), aplicar la migración antes de soltar, mirar la primera corrida del worker contra lo que
 dice Kepler, y el envío 2.
+
+### 12.7 R1, envío 2: los avisos (2026-12-17, local, sin PR)
+
+Es el punto 7 de §12.3. No lleva migración ni permisos nuevos, y no cambia qué se manda ni cuándo: cambia lo que se lee.
+
+| Pieza | Dónde |
+|---|---|
+| Los motivos fijos del motor (repetido, no salió, tope, no se sabe) viven en un solo lugar, y de ahí se lee la causa | `traspaso-sin-salir.contract.ts` (nuevo); el motor importa de ahí |
+| Al generar o aprobar: «se están mandando a Kepler», no «en camino» | Pedido y «Lo pedido» |
+| «Lo pedido» abre una sección con los traspasos aprobados sin salir: cuántos por causa, los folios de lo que pide decisión, el reparto por quien surte de lo que espera solo, y un enlace a Requisiciones ya filtrada | `lo-pedido.component.ts`; Requisiciones lee `?kepler=sin_documento` |
+| En las filas, un traspaso que espera solo (tope, sin conexión, por confirmar) ya no va en rojo; lo repetido y el error, sí | ídem |
+| La ficha de un traspaso detenido dice por qué, con el nombre de quien surte y el día en que se cierra solo; lo frenado por lo ya pedido ofrece «Mandar de todos modos» (`push-kepler-forzado`) en lugar de «Reintentar» | `requisicion-en-kepler.ts`, `compras-requisicion-detalle.component.ts` |
+| Lo que cerró el sistema dice «No salió» en la ficha, en «Lo pedido» y en Autoabasto, no «Rechazada» ni «Cancelada» | ídem y `cerradoPorNoSalir` |
+| En Autoabasto, lo que Compras planeó y todavía no aprueba va aparte de lo aprobado: su propio aviso, «Compras lo tiene por aprobar» en el renglón y su propio texto en el «por qué» | servidor: `planeado_por_aprobar` y el plan `POR APROBAR`; pantalla: `almacen-autoabasto.component.ts`, `porques.util.ts` |
+
+**Lo que cambió contra el plan.** Nada de fondo. Una prueba nueva encontró un hueco que ya existía: si en «Lo pedido» no había nada
+por aprobar ni reciente, la ventana decía «Todavía no hay nada pedido» y escondía la sección nueva; ya cuenta los detenidos.
+
+**Pruebas.** Unidad (vitest): 48 casos nuevos en seis archivos, contracts 2,889 de 2,889, Compras y Almacén 3,580 de 3,580, y en
+`commercial-replenishment` sólo falla `[RQ.15]` de `requisicion-oc.spec.ts`, que es la heredada que `c21b7716b` arregla en `main`.
+Negativas vistas en rojo: «por aprobar» siempre falso, «por aprobar» con una parte ya aprobada, el día del cierre en UTC en lugar
+de México, la ficha sin «Mandar de todos modos» y el tope pintado en rojo. Cambió una prueba que ya existía, por el punto 7 de
+§12.3: `textoAprobadas` en `compras-pedido-real.component.spec.ts`, que fijaba «en camino»; ahora además exige que no lo diga.
+Las demás pruebas que fijan textos tocados siguen igual: «sale cuando se encienda su escritura a Kepler» en «Lo pedido», el error
+de una compra en la ficha y «Compras ya lo planeó» cuando no llega el dato nuevo.
+
+**Sin validación visual.** Ninguna de las cuatro pantallas se miró en un navegador: las pruebas montan los componentes, pero no
+dicen cómo se ven a 1440 px ni en el celular. Hay que mirarlas antes de que las use Compras.
+
+**Falta:** mirarlas, el PR (con el «sí» de Francisco; depende de #818, porque los motivos que lee nacen ahí) y, ya en prod, ver que la
+sección de «Lo pedido» cuadre contra Requisiciones filtrada por «sin documento».

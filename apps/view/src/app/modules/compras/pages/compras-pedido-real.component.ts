@@ -4441,12 +4441,14 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
    * `[PQ.31]` Lo aprobado, sin prometer lo que no va a pasar. Auditoría 2026-10-29: decía «N
    * aprobadas y en camino a Kepler» contando traspasos cuya escritura está apagada (0 de 9
    * sucursales encendidas). El servidor dice cuántos no salen; si no lo pudo medir, se declara.
+   * `[PQ.198]` Tampoco «en camino»: el lote contesta antes de terminar de mandar, y un traspaso puede topar el
+   * día de quien surte. Se dice que se están mandando y dónde se ve lo que no salga.
    */
   textoAprobadas(aprobadas: number | null, sinEscritura: number | null): string {
     const n = aprobadas ?? 0;
     if (sinEscritura === null) return `${n} aprobada(s); no se pudo confirmar si los traspasos salen a Kepler`;
     const van = n - sinEscritura;
-    const partes = [`${van} aprobada(s) y en camino a Kepler`];
+    const partes = [`${van} aprobada(s): se están mandando a Kepler, y lo que no salga lo ves en «Lo pedido»`];
     if (sinEscritura > 0) partes.push(`${sinEscritura} traspaso(s) aprobado(s) que no salen: su escritura a Kepler está apagada`);
     return partes.join(' · ');
   }

@@ -15,6 +15,15 @@
 - El PDF se arma con el XML: emisor, receptor, un renglón por ticket, impuestos, total con letra, sellos y el QR del SAT. Un día grande sale en varias hojas, cada una con su folio fiscal y su número de página.
 - Lo ve quien ya ve la pestaña, y sólo de facturas globales de su alcance. Ya no hace falta el permiso de los CFDI.
 - Internal: ruta nueva `GET finance/cortes-sucursales/factura-global/:uuid/xml` con `FINANCE_CORTES_VER`. Sin migración ni permisos nuevos. El visor de CFDI acepta otra ruta para leer el XML.
+
+### Changed — Compras y Autoabasto: el traspaso aprobado que no ha salido dice por qué, y lo que Compras no ha aprobado va aparte (PQ.198 R1, envío 2 · 2026-12-17 · en código, sin soltar)
+- Al generar o aprobar, el aviso dice «se están mandando a Kepler», no «en camino»: el lote contesta antes de terminar de mandar.
+- «Lo pedido» muestra los traspasos aprobados que no han salido, cuántos por causa y, si piden una decisión, sus folios. Lleva a Requisiciones ya filtrada.
+- La ficha de un traspaso detenido dice por qué, con el nombre de quien surte, y qué día se cierra solo. Si lo frenó lo ya pedido, ofrece «Mandar de todos modos».
+- Lo que el sistema cerró por no salir dice «No salió», no «Rechazada» ni «Cancelada».
+- En Autoabasto, lo que Compras planeó y todavía no aprueba se dice aparte: «Compras lo tiene por aprobar».
+- Internal: sin migración ni permisos nuevos. Los motivos fijos del motor viven en `traspaso-sin-salir.contract.ts`. El motor (#818) ya está en main.
+
 ### Changed — Compras y Autoabasto: el traspaso aprobado que no sale a Kepler se reintenta y, si no, se cierra diciendo por qué (PQ.198 R1 · 2026-12-17 · en código, sin soltar)
 - Cada 30 minutos la Suite vuelve a mandar los traspasos aprobados que no salieron, hasta el final del día siguiente a su aprobación.
 - Desde el segundo intento no se manda lo que quien surte ya tiene pedido a esa sucursal con esos productos. Si de verdad falta, «Mandar de todos modos».

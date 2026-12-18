@@ -28,13 +28,14 @@
  * ESTE MISMO SQL contra una base real. Necesita la migración `20261217173320`.
  */
 import type { Knex } from 'knex';
-import { warehouseName } from '@megadulces/contracts';
+import { MOTIVO_TRASPASO_NO_EJECUTADO, warehouseName } from '@megadulces/contracts';
 
 /** Cuántos se revisan, a lo más, por corrida. */
 export const LIMITE_CIERRE_TRASPASOS = 200;
 
-/** Inicio fijo del motivo: con él se separan los cierres automáticos de los rechazos de una persona. */
-export const MOTIVO_TRASPASO_NO_EJECUTADO = 'No salió a Kepler';
+/** Inicio fijo del motivo: con él se separan los cierres automáticos de los rechazos de una persona. Vive en
+ *  `contracts` porque las pantallas lo leen. */
+export { MOTIVO_TRASPASO_NO_EJECUTADO };
 
 /**
  * Un `sending` más viejo que esto es un proceso que se cayó a la mitad. Un envío normal tarda segundos

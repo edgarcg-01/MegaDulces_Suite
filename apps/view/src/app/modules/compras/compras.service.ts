@@ -671,6 +671,8 @@ export interface RequisitionRow {
   requested_by_branch?: boolean;
   /** `[AB.32]` Por qué se rechazó. `null` = no se rechazó, o fue antes de que existiera la constancia. */
   rejection_reason?: string | null;
+  /** `[PQ.198]` Quién la rechazó. Lo trae la ficha; `null` con el motivo «No salió a Kepler» = la cerró el sistema. */
+  rejected_by?: string | null;
   rejected_at?: string | null;
   /** `[PQ.108]` Quién la generó y la sucursal asignada a esa persona. `null` = no registrado / sin sucursal. */
   created_by_name?: string | null;
