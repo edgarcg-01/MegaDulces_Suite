@@ -1153,6 +1153,38 @@ nada · lo devuelto (`returned`) no es negado.
 | D-60.5, D-60.6 | Edgar |
 | Cambiar las dos pruebas de §20.1 (ley 16) | Edgar, por escrito |
 
+## 21. Ficha MCP.74 — el ticket pregunta el medio de pago antes de cobrar (2026-12-17) · espera el «sí» de Edgar
+
+**El hueco.** El armador escribe el total entero en `c83` (efectivo) y deja `c84`–`c88` vacías
+(`ticket-kepler.armador.ts`, cabecera). La pantalla «Cobrar en Kepler» no pregunta el medio. Nació así porque el
+molde fueron los 754 tickets de la ruta (§5), que eran de efectivo, y la transferencia se dejó para el cobro `U-A-5`
+de días después (§5, D-71.8, MCP.40.3.4). Consecuencia: un cliente que paga con tarjeta o transferencia queda en
+Kepler como efectivo, y el corte (`U-D-23`) espera un efectivo que la caja no tiene.
+
+**Lo medido en mostrador** (tickets `U-D-10`, 30 días al 2026-12-16, sólo lectura): los seis medios cuadran contra el
+total en todos los tickets; se usan cuatro (`c83`, `c84`, `c85`, `c87`); `c86` y `c88`, ninguno; el 99.5 % paga con un
+solo medio. Las cifras viven fuera del repo (es público). **NO MEDIDO:** cuántos pedidos de preventa se pagan con
+algo que no es efectivo, y qué tarjeta es `c84` y cuál `c85` (el ODS no trae catálogo: `kdvmedios` es publicidad y
+`kdrhfpag` es nómina).
+
+```text
+ACTO        La checadora dice con qué pagó el cliente antes de cobrar el ticket en Kepler
+QUIÉN       Checadora/cajera que cobra la preventa · la leen la encargada del corte y Caja General
+CUÁNDO      Al cobrar, antes de escribir el ticket (D3 contestada por el dev, 2026-12-17)
+TAMAÑO      GRANDE — escribe dinero en Kepler; lo leen 3 papeles; cambia lo que el corte espera
+HEREDADO    armador (c83 = total), MCP.68, MCP.70, MCP.71 (corte de la caja de la ruta), D-71.8, MCP.40.3.4
+CAPAS       C1 el armador reparte el total en c83–c88 · C2 el cobro manda el medio · C3 selector en «Cobrar en Kepler» · C0 medir preventa
+REGLAS      ley 2 (el dinero suma al centavo) · ley 7 (Kepler decide el formato: se copia el de mostrador) · ley 13 (no se cobra sin medio)
+VERIFICO    C1 prueba: cada medio cae en su columna, la suma da el total, un medio desconocido frena · C2 contra Postgres real con el payload de la pantalla · C3 check:pantalla y captura
+```
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| **D-74.1** | ¿Qué medios se ofrecen? | Los que se usan hoy en mostrador: efectivo (`c83`), tarjeta (`c84`), tarjeta (`c85`) y transferencia (`c87`) — pedido del dev: «agrégalos todos». Antes de construir, confirmar en la pantalla de cobro de Kepler cuál tarjeta es `c84` y cuál `c85` |
+| **D-74.2** | ¿Se parte un pago entre dos medios? | No en la primera versión: en mostrador sólo el 0.5 % lo hace |
+| **D-74.3** | ¿Hay medio por omisión? | No: la checadora elige siempre. Un «efectivo» de omisión repite el hueco de hoy |
+| **D-74.4** | ¿Y lo que ya se cobró? | No se toca (ley 3): sólo los cobros nuevos |
+
 ## Bitácora
 
 - **2026-12-05** — Pedido de Francisco y medición C0 en el ODS (sólo lectura): §1, §2 y §3. D1–D4 respondidas por
