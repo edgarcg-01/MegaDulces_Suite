@@ -2251,6 +2251,22 @@ los mismos instrumentos; el segundo tramo de PQ.150.
 - La prueba HTTP de la Mesa hace más de 200 peticiones por minuto: en local, la API va con `THROTTLE_DISABLED=true`, o la corrida choca con el 429 y una respuesta frenada la tumba (renglón 693).
 - Con Nx Cloud deshabilitado (401, «FREE plan»), `nx serve api` termina en segundos sin servir nada: `NX_NO_CLOUD=true`.
 - Sin memoria comprometible libre, Node se cae al arrancar con un trazo nativo, y `npm.ps1` lo reporta como «Could not determine Node.js install directory»: no es la instalación, es la memoria.
+## 2026-11-25 — `[ETQ-AVISO.1]` «1 no entra» se leía como «el producto no pasa»: el aviso de la cola dice qué se queda fuera
+
+**El reporte:** una promotora vio «⚠ 1 no entra», en ámbar, debajo del precio grande del ALMENDRA CONFITADA 10 KG (`30540`). Probó con 500 g y con kilo en grande y el aviso seguía: lo leyó como «este producto no pasa».
+
+**Lo que pasaba, medido en prod (sólo lectura):** el 30540 tiene tres presentaciones (500 g, kilo, caja de 10 kg), cada una con su mayoreo «desde 3». Con cualquiera en grande la etiqueta quiere 5 renglones y el papel da para 4: cede el peldaño con menos descuento, que es el de la caja (1.7 %). **El medio kilo y el kilo salen.** En todo prod, 1,901 etiquetas (216 SKUs) tienen algo fuera, y en las 1,901 es sólo un peldaño de mayoreo; ninguna pierde un precio de lista, y en ninguna cambiar el precio grande quita el aviso. El aviso alarmaba sin motivo, no decía qué faltaba y su consejo era falso.
+
+**El arreglo:** la etiqueta dice CUÁLES renglones no entraron (`renglonesFuera`, la resta de la misma regla) y la cola lo dice en llano: «Sale sin el mayoreo de caja 10 kg», atenuado, con el detalle en el título. El ámbar queda para cuando falte un precio de lista.
+
+**Lección:** un aviso que sólo cuenta («1 no entra») obliga a adivinar qué y cuánto importa, y quien lo lee adivina lo peor. Lo que se declara se nombra, y su tono depende de qué se perdió. Y un consejo dentro de un aviso se mide: éste no servía en ninguno de los casos en que aparecía.
+
+**Después, el mismo día (`72c6cdd7f`):** visto en `:4200` con los datos de prod del 30540 inyectados. El ámbar como texto de 11.5 px daba 2.15:1 sobre blanco y pasa a `--warn-soft-fg` (7.09:1); en la columna angosta «caja 10 kg» se partía en «caja 10 / kg» y ahora lleva espacio de no separación entre cifra y unidad.
+
+**2026-12-18:** el PR sale de `origin/main` sólo con los 4 archivos del aviso (el commit local que los traía era una fusión barrida por otra sesión, `816fc6aa8`, y no se empuja `main` compartida); 143/143 en las 5 suites de etiquetas.
+
+**NO MEDIDO:** el último ajuste (ámbar y espacio de no separación) servido en pantalla; las etiquetas en oferta (la medición fue sin oferta).
+
 ## 2026-11-25 — `[PQ.3.17]` Prueba visual: quién cambió cada regla, con dos personas de verdad
 
 **Qué pasó.**
