@@ -25,6 +25,23 @@ import { qty, cuandoTexto, surteTexto } from './porques.util';
 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
+/**
+ * `[PQ.196.2]` Lo que trae UNA caja del producto: «50 pza». Todas las cifras de esta hoja están en cajas,
+ * así que sin el factor no se sabe de qué son.
+ *
+ * Sale de `a_pedir.factor`, que el servidor ya resuelve contra la ficha del ODS
+ * (`analytics.v_kepler_unit_ladder`, filtrada por sucursal y SKU). ⛔ `null` o 1 se dicen «sin dato», nunca
+ * se pintan: el propio contrato define `factor: null` como «sin escalera: no hay factor confiable», y un
+ * «1 por caja» se leería como «la caja trae una pieza» cuando significa que Kepler no capturó la caja.
+ */
+export function textoPorCajaAutoabasto(x: { a_pedir: { factor: number | null; unidad: string | null } }): string {
+  const f = Number(x?.a_pedir?.factor);
+  if (!Number.isFinite(f) || f <= 1) return 'sin dato';
+  const u = String(x.a_pedir.unidad ?? '').trim().toLowerCase();
+  const n = (Math.round(f * 1000) / 1000).toLocaleString('es-MX');
+  return u ? `${n} ${u}` : n;
+}
+
 /** `2026-10-07` → `07 oct 2026`, sin pasar por la zona horaria del navegador. */
 export function fechaLarga(ymd: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd ?? '');
@@ -93,11 +110,11 @@ export async function descargarPdfAutoabasto(rep: AutoabastoRenglonesResponse, o
   const conVenta = rows.filter(vende);
   const sinVenta = rows.filter((x) => !vende(x));
 
-  const COLS = 11;
+  const COLS = 12;
   const n = (v: number | null | undefined) => (Number(v) > 0 ? qty(v) : '-');
   const suma = (rs: AutoabastoMesaRenglon[], k: 'falta' | 'falta_neta') => rs.reduce((a, x) => a + (Number(x[k]) || 0), 0);
   const fila = (x: AutoabastoMesaRenglon) => [
-    x.sku, x.nombre,
+    x.sku, x.nombre, textoPorCajaAutoabasto(x),
     qty(x.existencia), qty(x.diagnostico.min_stock), qty(x.diagnostico.reorder_point), qty(x.diagnostico.max_stock),
     qty(x.falta), n(x.ya_pedido + x.en_camino), qty(x.falta_neta),
     ESTADO_RENGLON_LABEL[x.estado], cuandoTexto({ next_due_date: x.diagnostico.next_due_date, cadence_days: x.diagnostico.cadence_days }),
@@ -131,9 +148,11 @@ export async function descargarPdfAutoabasto(rep: AutoabastoRenglonesResponse, o
   autoTable(doc, {
     ...tablaBase,
     startY: y,
-    head: [['SKU', 'Producto', 'Exist.', 'Mín', 'Reorden', 'Máx', 'Falta', 'Ya viene', 'Falta neta', 'Estado', 'Entrega']],
+    // `[PQ.196.2]` «Por caja» pegada al producto: todas las cifras de esta hoja son CAJAS, y sin el
+    // factor no se sabe de qué. Sale de la ficha del ODS, que el servidor ya manda en `a_pedir.factor`.
+    head: [['SKU', 'Producto', 'Por caja', 'Exist.', 'Mín', 'Reorden', 'Máx', 'Falta', 'Ya viene', 'Falta neta', 'Estado', 'Entrega']],
     body: body.length ? body : [[{ content: 'Nada que abastecer con estos filtros.', colSpan: COLS, styles: { halign: 'center', textColor: MUTED } }]],
-    foot: body.length ? [['', 'Total (cajas)', '', '', '', '', qty(suma(rows, 'falta')), '', qty(suma(rows, 'falta_neta')), '', '']] : undefined,
+    foot: body.length ? [['', 'Total (cajas)', '', '', '', '', '', qty(suma(rows, 'falta')), '', qty(suma(rows, 'falta_neta')), '', '']] : undefined,
     showFoot: 'lastPage',
     footStyles: { fillColor: [245, 245, 244], textColor: INK, fontStyle: 'bold' },
     styles: { ...tablaBase.styles, fontSize: 7.5, cellPadding: 3 },
@@ -141,12 +160,12 @@ export async function descargarPdfAutoabasto(rep: AutoabastoRenglonesResponse, o
     columnStyles: {
       0: { cellWidth: 52 },
       1: { cellWidth: 'auto' },
-      ...Object.fromEntries([2, 3, 4, 5, 6, 7, 8].map((i) => [i, { halign: 'right', cellWidth: 46 }])),
-      8: { halign: 'right', cellWidth: 50, fontStyle: 'bold' },
-      9: { cellWidth: 74 },
-      10: { cellWidth: 52 },
+      ...Object.fromEntries([2, 3, 4, 5, 6, 7, 8, 9].map((i) => [i, { halign: 'right', cellWidth: 46 }])),
+      9: { halign: 'right', cellWidth: 50, fontStyle: 'bold' },
+      10: { cellWidth: 74 },
+      11: { cellWidth: 52 },
     },
-    didParseCell: alinearTitulos([2, 3, 4, 5, 6, 7, 8]),
+    didParseCell: alinearTitulos([2, 3, 4, 5, 6, 7, 8, 9]),
   });
 
   // ── Notas: cómo se lee cada columna ────────────────────────────────────────────────────

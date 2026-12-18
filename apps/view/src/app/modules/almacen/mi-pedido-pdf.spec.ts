@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { textoUnidadMiPedido } from './mi-pedido-pdf';
 import type { MiPedidoPdfDatos, MiPedidoPdfRenglon } from './mi-pedido-pdf';
 
 /**
@@ -147,5 +148,38 @@ describe('[AB.21] PDF de Mi pedido', () => {
     d.grupos.forEach((g) => g.listas.forEach((l) => { l.renglones = []; }));
     expect(await descargarPdfMiPedido(d)).toBeNull();
     expect(guardado).toBeNull();
+  });
+});
+
+describe('[PQ.196.2] textoUnidadMiPedido — la unidad dice también qué trae la caja', () => {
+  const u = (unidad: string | null, factor: number | null) => textoUnidadMiPedido({ unidad, factor });
+
+  it('si se pide en CAJA, la unidad dice el factor: «cja ×50»', () => {
+    expect(u('cja', 50)).toBe('cja ×50');
+    expect(u('CJA', 14)).toBe('CJA ×14');
+    expect(u('bto', 20)).toBe('bto ×20');
+    expect(u('cja', 1850)).toBe('cja ×1,850');
+  });
+
+  it('⛔ si se pide por PIEZA no se dice el factor de caja: haría teclear cajas donde van piezas', () => {
+    expect(u('pza', 50)).toBe('pza');
+    expect(u('paq', 50)).toBe('paq');
+    expect(u('kg', 20)).toBe('kg');
+  });
+
+  it('⛔ un factor nulo o 1 no se pinta: en Kepler significa que nadie capturó la caja', () => {
+    expect(u('cja', null)).toBe('cja');
+    expect(u('cja', 1)).toBe('cja');
+    expect(u('cja', 0)).toBe('cja');
+    // ⛔ Negativa: la columna NUNCA queda vacía, ni siquiera sin unidad.
+    expect(u(null, 50)).toBe('sin unidad');
+    expect(u('', 50)).toBe('sin unidad');
+    for (const f of [null, 1, 0, 50]) expect(u('cja', f)).not.toBe('');
+  });
+
+  it('⭐ el × es Latin-1: Helvetica de jsPDF no imprime fuera de ese juego', () => {
+    const texto = u('cja', 50);
+    expect(texto).toContain('×');
+    expect([...texto].every((c) => c.charCodeAt(0) <= 0xff)).toBe(true);
   });
 });
