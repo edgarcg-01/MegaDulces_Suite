@@ -561,3 +561,21 @@ export function partirEnLotes<T>(eventos: T[], maxBytes = LOTE_CAJA_MAX_BYTES, m
   if (actual.length) lotes.push(actual);
   return lotes;
 }
+
+// ── `[PDV.VAL]` R1b · La factura por QR: lo que la página pública sabe de un ticket ──────────────────────────────
+
+/**
+ * La respuesta de la consulta pública por el código del QR. Sólo lo que trae el papel (S4 del anexo de la factura por
+ * QR): nunca los artículos, la cajera ni el cliente.
+ *
+ *  · `practica`: el ticket es de la caja de práctica: no se puede facturar.
+ *  · `por_confirmar`: es real, pero la Suite todavía no sabe si Kepler ya lo tiene y si ya tiene factura (R0, C1).
+ */
+export interface FacturaPorQrTicket {
+  /** El nombre de la sucursal, nunca su número. */
+  sucursal: string;
+  /** `YYYY-MM-DD`, en México. */
+  fecha: string;
+  total_con_impuestos: number;
+  estado: 'practica' | 'por_confirmar';
+}
