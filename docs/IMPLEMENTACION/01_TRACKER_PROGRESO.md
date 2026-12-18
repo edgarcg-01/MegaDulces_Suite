@@ -18035,3 +18035,17 @@ Pedido de Francisco (2026-12-13): *«tenemos que revisar y crear desde la Suite 
 - [ ] **[NCC.R3]** ⬜ Pedirla a Kepler, con interruptor por sucursal y el escritor de `[CSU.GL.3]`; primero contra una copia. Espera R2, CSU.GL.3 probado y el «sí» de Edgar. (La R3 anterior, que la pieza devuelta no entre a la global, es de `[CSU.GL.3]`.)
 - [ ] **[NCC.R4]** ⬜ Motivo de una lista, autorización por regla con dueño, botón y piloto en la 06. Espera D5 y D8.
 - [ ] **[NCC.D6]** ⬜ En `[CSU.45]`, separar del detector de doble factura los tickets cuya `U-D-12` tiene devolución `U-A-25` (clase «pieza devuelta en la global»). Lo hace CSU con su dueño; caso conocido: 03, caja 7, folio 0001906.
+
+## Fase PAM — Plan anual de Mercadotecnia 2027 · 2026-12-17 · plan en [`FASE_PAM_PLAN_ANUAL_MERCADOTECNIA`](FASES/FASE_PAM_PLAN_ANUAL_MERCADOTECNIA.md)
+
+Pedido de Francisco (2026-12-17): el calendario comercial es la columna vertebral de Mercadotecnia, el termómetro de qué se hizo y qué provocó. Francisco lleva todo el proyecto y Edgar valida. Grande (§A.5): ficha firmada por Edgar el 2026-12-17; 29 decisiones contestadas. Acuerdos, Ranking y Sell-out son de David: se leen o se extienden con él.
+
+- [x] **[PAM.0.1]** ✅ La llave de Acuerdos está repartida (prod, sólo lectura, 2026-12-17): `jefe_marketing` y `marketing` con `MKT_AGREEMENTS_GESTIONAR` y `_VER`; las cinco cuentas entraron después del reparto. Las auxiliares también autorizan: va a `[PAM.1.3]`.
+- [ ] **[PAM.0.2]** 🔨 Carta 2027 a proveedores: borrador hecho. Faltan fechas y montos 2027 (Francisco) antes de mandarla, antes del 4-ene-2027.
+- [ ] **[PAM.0.3]** ⬜ Cada MKTN001 de 2027 en Acuerdos desde el primer día, capturado por Marketing con la pantalla que ya existe. Se verifica contando en prod los de enero contra las hojas de enero.
+- [ ] **[PAM.0.4]** 🔨 Tres acciones de 2026 medidas a mano (evento, oferta, producto nuevo), el 2026-12-17. Falta que la jefatura reconozca los resultados.
+- [ ] **[PAM.0.5]** ⬜ Avisar a David lo que R1 y R4 le piden a Acuerdos, empezando por D29: el estado de inversión muestra lo cobrado (`[MKT.43]` lo traía apagado).
+- [ ] **[PAM.R1]** ⬜ Registro: el acuerdo guarda tipo de actividad, push/pull, medio, temporada, lugar del TOP y edición del folleto; apartar TOP y folleto con sus frenos y avisos; llave aparte para autorizar. Se cierra con un mes sin acciones «sin explicar».
+- [ ] **[PAM.R2]** ⬜ Impacto: incremento y sustitución por acción, sobre `[MKT.33]`, `[MKT.36]` y `[MKT.6]`. Se cierra cuando la jefatura repite o cancela una acción por su resultado.
+- [ ] **[PAM.R3]** ⬜ Tejido: temporadas, productos nuevos, caducidades y planes anuales de proveedores en el mismo calendario. Se cierra cuando el plan 2028 se arma aquí.
+- [ ] **[PAM.R4]** ⬜ Estado de inversión al proveedor en PDF, con lo cobrado a la vista, que cuadra con sus notas de crédito.
