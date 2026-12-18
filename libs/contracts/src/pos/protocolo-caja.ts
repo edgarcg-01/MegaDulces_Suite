@@ -578,4 +578,28 @@ export interface FacturaPorQrTicket {
   fecha: string;
   total_con_impuestos: number;
   estado: 'practica' | 'por_confirmar';
+  /** R1c: `disponible`, `ya_tiene` (ya se pidió; no se dice con qué datos, S4) o `vencida` (pasó el día siguiente, D4 b). */
+  solicitud: 'disponible' | 'ya_tiene' | 'vencida';
+  /** R1c: la cajera puso a un cliente con RFC en el ticket: basta un botón. No se dice quién (S4). */
+  cliente_en_ticket: boolean;
 }
+
+/** R1c: lo que manda la página. Vacío (sólo el aviso) = a nombre del cliente del ticket; sólo `rfc` = un RFC que ya facturó. */
+export interface PedidoFacturaQrBody {
+  /** S9: el aviso de privacidad se mostró y se aceptó antes de enviar. */
+  aviso_aceptado: boolean;
+  rfc?: string;
+  razon_social?: string;
+  regimen_fiscal?: string;
+  uso_cfdi?: string;
+  codigo_postal?: string;
+  correo?: string;
+}
+
+/**
+ * R1c: `recibido` (el pedido quedó; nunca se repiten los datos, S4) o `faltan_datos` (ese RFC no ha facturado con nosotros:
+ * hay que escribir los cinco datos).
+ */
+export type PedidoFacturaQrResp =
+  | { estado: 'recibido'; a_nombre_de: 'cliente_del_ticket' | 'rfc_conocido' | 'datos_escritos'; practica: boolean }
+  | { estado: 'faltan_datos' };
