@@ -458,6 +458,31 @@ export function carasPorOmision(tipo: FixtureKind): RacksDeCara[] {
   return FIXTURE_KINDS[tipo]?.dosFrentes ? ['nones', 'pares'] : ['todos'];
 }
 
+/**
+ * `[UB.PL.2]` **Qué tipo manda al pedirle sus caras a una pieza que YA existe: el suyo, nunca el que
+ * la derivación supone.**
+ *
+ * ⛔ Derivar supone `anaquel` para todo —«cabecera» es una afirmación que alguien hace después, y
+ * `piezasDerivadas` lo dice con todas sus letras—, así que volver a derivar sobre una cabecera le
+ * pedía las caras de un anaquel: el `slot` 1 (`nones`) chocaba con la que ya tenía y el `ON CONFLICT`
+ * lo ignoraba, pero el `slot` 2 (`pares`) **entraba como cara nueva**. El árbitro es por `slot`, así
+ * que no podía verlo: la fila era legítimamente distinta.
+ *
+ * — *Medido en prod el 2026-12-17: apretar «Recoger las que faltan» en Padre Hidalgo le agregó una
+ * segunda cara a sus **cinco** cabeceras (D, E, F, G y H), que son muebles de UNA sola cara. El
+ * testigo fue Yurécuaro, sin tocar: ahí cada cabecera tiene una. Y `created_at` lo confirmó —las
+ * legítimas, del 26-nov; las de más, de ese día a las 15:59.*
+ *
+ * ⭐ Un tipo guardado que ya no se conoce **no manda**: cae al derivado en vez de romper el alta.
+ */
+export function tipoDeLasCaras(
+  tipoGuardado: FixtureKind | string | null | undefined,
+  tipoDerivado: FixtureKind,
+): FixtureKind {
+  const guardado = tipoGuardado as FixtureKind | null | undefined;
+  return guardado && FIXTURE_KINDS[guardado] ? guardado : tipoDerivado;
+}
+
 /** Una cara está colocada cuando tiene celda **y** dirección: sin las tres no se puede dibujar. */
 export function caraColocada(c: Pick<FixtureFace, 'fila' | 'columna' | 'mira'>): boolean {
   return c.fila != null && c.columna != null && c.mira != null;

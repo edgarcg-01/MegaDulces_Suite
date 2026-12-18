@@ -43,6 +43,11 @@ export interface EntregaPagoKepler {
   cheque?: string | null;
   /** `[PGP.234]` A nombre de quién va el cheque (la persona de un cheque de nómina): las observaciones (`kdm1.c24`). */
   observaciones?: string | null;
+  /**
+   * `[PGP.264]` R4: cuando el pago se escribe hasta el saldo de sus facturas, qué se escribió, qué ya estaba en Kepler y
+   * qué queda sin aplicar. No va a Kepler: va a la bitácora del pago al ligarlo.
+   */
+  nota?: string | null;
 }
 
 export type ResultadoPagoKepler =

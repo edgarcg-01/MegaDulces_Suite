@@ -704,6 +704,20 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run check:voseo
 
+      # -- [PROC.4] UN ITEM DEL TRACKER, UN RENGLON --
+      # `merge=union` conserva los dos lados cuando dos sesiones editan el MISMO renglon, asi que
+      # el tablero termina afirmando dos estados del mismo item. Medido el 2026-12-18: 48 ids
+      # repetidos sobre 2,726. No corre en el push (mide `docs/`, y ahi gate-push queda mudo).
+      - name: Items duplicados en el tracker, prueba negativa
+        id: g-trk-dup-self
+        if: ${{ !cancelled() }}
+        run: npm run check:tracker-duplicados:self
+
+      - name: Items duplicados en el tracker (un item, un renglon)
+        id: g-trk-dup
+        if: ${{ !cancelled() }}
+        run: npm run check:tracker-duplicados
+
       - name: Montos con su base, prueba negativa (tambien el rotulo del telefono)
         id: g-montos-self
         if: ${{ !cancelled() }}
@@ -987,7 +1001,7 @@ jobs:
       # Corren aquí porque no es un proyecto de Nx; sin este paso nadie las correría.
       - name: Programa local de la caja — pruebas
         if: ${{ !cancelled() }}
-        run: node --test ops/cajas/agente/agente-caja.test.js ops/cajas/agente/armar-instalador.test.js
+        run: node --test ops/cajas/agente/agente-caja.test.js ops/cajas/agente/armar-instalador.test.js ops/cajas/agente/agente-caja.adversarial.test.js
 
       - name: Compuertas del pre-push — frontend y arranque
         if: ${{ !cancelled() }}
@@ -1209,6 +1223,64 @@ jobs:
             echo "aviso publicado en el PR #$PR"
           fi
 
+  # `[CGP-D.1b]` ¿ESTE CAMBIO TOCA CAJA GENERAL? — decide si corre `caja-db`.
+  #
+  # Medido el 2026-12-18: `caja-db` corría en TODO PR y TODO push, tocara o no el corte, y lleva
+  # 12 de 12 corridas rojas en `main` (20 pruebas, defectos de lógica, no de infraestructura). Con
+  # eso, los 10 PR abiertos lo mostraban en rojo sin que ninguno hubiera tocado Caja General: el
+  # rojo dejó de señalar nada y se volvió ruido que hay que explicar en cada revisión.
+  #
+  # ⛔ El filtro NO apaga la medición, la acota. Incluye `database/migrations-newdb/` a propósito:
+  #    `caja-db` arma la base DESDE CERO aplicando esas migraciones, así que una migración ajena sí
+  #    puede romperla. Medido sobre los últimos 25 commits de `main`: 9 lo siguen corriendo.
+  # ⛔ Si el alcance no se puede medir, sale `true` y el job CORRE. Un filtro que falla hacia
+  #    «saltar» apaga la compuerta en silencio, que es exactamente lo que no puede pasar.
+  alcance-caja:
+    name: ¿El cambio toca Caja General?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      toca: ${{ steps.medir.outputs.toca }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Medir el alcance
+        id: medir
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          CABEZA: ${{ github.event.pull_request.head.sha }}
+          ANTES: ${{ github.event.before }}
+          AHORA: ${{ github.sha }}
+        run: |
+          set -u
+          RUTAS='^(libs/finance/|libs/contracts/src/finance/|database/tests/|database/migrations-newdb/|apps/api/src/modules/caja-de-ahorro/|\.github/workflows/ci\.yml)'
+          ARCHIVOS=""
+          if [ -n "${BASE:-}" ] && [ -n "${CABEZA:-}" ]; then
+            ARCHIVOS=$(git diff --name-only "$BASE...$CABEZA" 2>/dev/null || true)
+            ORIGEN="PR $BASE...$CABEZA"
+          elif [ -n "${ANTES:-}" ] && [ "${ANTES}" != "0000000000000000000000000000000000000000" ]; then
+            ARCHIVOS=$(git diff --name-only "$ANTES" "$AHORA" 2>/dev/null || true)
+            ORIGEN="push $ANTES..$AHORA"
+          fi
+          if [ -z "$ARCHIVOS" ]; then
+            echo "toca=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Alcance de Caja General::no se pudo medir el diff; el job CORRE (fail-safe)"
+            exit 0
+          fi
+          N=$(printf '%s\n' "$ARCHIVOS" | grep -cE "$RUTAS" || true)
+          T=$(printf '%s\n' "$ARCHIVOS" | wc -l)
+          if [ "$N" -gt 0 ]; then
+            echo "toca=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Alcance de Caja General::$N de $T archivos son de Caja General ($ORIGEN); el job CORRE"
+            printf '%s\n' "$ARCHIVOS" | grep -E "$RUTAS" | sed 's/^/  /'
+          else
+            echo "toca=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Alcance de Caja General::ninguno de los $T archivos toca Caja General ($ORIGEN); el job se salta"
+          fi
+
   # `[CGP-D.1]` CAJA GENERAL CONTRA UNA BASE REAL — el primer job del CI que levanta Postgres.
   #
   # Del 12 al 14-oct entraron 33 arreglos de Caja General y cada uno destapó el siguiente EN
@@ -1222,6 +1294,12 @@ jobs:
   # ⚠️ Esta base NO es prod: valida estructura, reglas, RLS y permisos. No mide datos del ERP.
   caja-db:
     name: Caja General · base real (CGP-D.1)
+    needs: [alcance-caja]
+    # Sólo corre si el cambio toca Caja General (ver `alcance-caja`). El `!= 'false'` NO es
+    # un rodeo: si el medidor revienta —checkout caído, runner muerto— su salida viene VACÍA y
+    # el job CORRE igual. Con `== 'true'` se saltaría en silencio, que es apagar la compuerta
+    # sin que nadie se entere: justo lo que el medidor evita por dentro.
+    if: ${{ !cancelled() && needs.alcance-caja.outputs.toca != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:

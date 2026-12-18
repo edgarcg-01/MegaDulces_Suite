@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, e
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ConfirmationService } from 'primeng/api';
-import type { PresaleKeplerTicketPreview } from '@megadulces/contracts';
+import type { PresaleKeplerPaymentMethod, PresaleKeplerTicketPreview } from '@megadulces/contracts';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { TicketDelPedidoComponent } from './ticket-del-pedido.component';
@@ -125,11 +125,27 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
                   }
                 </ul>
                 <p class="ck-nota"><i class="pi pi-info-circle" aria-hidden="true"></i> Si el cliente pide factura fiscal, cóbralo en Kepler y no aquí.</p>
+                <!-- [MCP.74] Con qué pagó: nace sin elegir (D-74.3) y sin elegir no se cobra. -->
+                @if (!errorCobro() && !pesosCambiados()) {
+                  <fieldset class="ck-medio" aria-describedby="ck-medio-falta">
+                    <legend>¿Con qué pagó?</legend>
+                    <div class="ck-medio-ops">
+                      @for (m of medios; track m.valor) {
+                        <label class="ck-medio-op" [class.on]="medio() === m.valor">
+                          <input type="radio" name="ck-medio" [value]="m.valor" [checked]="medio() === m.valor"
+                                 [disabled]="cobrando()" (change)="medio.set(m.valor)" />
+                          <i class="pi" [class]="m.icono" aria-hidden="true"></i> {{ m.etiqueta }}
+                        </label>
+                      }
+                    </div>
+                    <span class="ck-medio-falta" id="ck-medio-falta">@if (!medio()) { Elige con qué pagó para poder cobrar }</span>
+                  </fieldset>
+                }
                 @if (errorCobro(); as e) {
                   <div class="ck-veredicto ck-mal" role="alert"><b><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</b></div>
                   <button type="button" class="ck-btn" (click)="preguntar()"><i class="pi pi-refresh" aria-hidden="true"></i> Volver a preguntar</button>
                 } @else if (!pesosCambiados()) {
-                  <button type="button" class="ck-btn ck-btn-ok" data-tecla="F4" aria-keyshortcuts="F4" [disabled]="cobrando()" (click)="pedirConfirmacion(p)">
+                  <button type="button" class="ck-btn ck-btn-ok" data-tecla="F4" aria-keyshortcuts="F4" [disabled]="cobrando() || !medio()" (click)="pedirConfirmacion(p)">
                     @if (cobrando()) { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Escribiendo en Kepler }
                     @else { Cobrar en Kepler · {{ dinero(p.total_with_taxes) }} }
                   </button>
@@ -219,6 +235,19 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
     .ck-peso-in input:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
     .ck-peso-in input[aria-invalid='true'] { border-color: var(--bad-border); }
     .ck-peso-a { grid-column: 1 / -1; min-height: 1.25rem; color: var(--bad-fg); font-weight: 700; font-size: var(--fs-sm); }
+    /* [MCP.74] Con qué pagó: radios nativos (el grupo entra al tabulador aunque no haya ninguno elegido). */
+    .ck-medio { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+    .ck-medio legend { padding: 0; margin-bottom: var(--sp-2); font-size: var(--fs-lg); font-weight: 700; color: var(--text-main); }
+    .ck-medio-ops { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--sp-2); }
+    .ck-medio-op { position: relative; display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 3.5rem;
+      padding: 0 var(--sp-3); border-radius: var(--r-lg); border: 2px solid var(--border-color); background: var(--card-bg);
+      color: var(--text-main); font-size: var(--fs-body); font-weight: 600; text-align: center; cursor: pointer; }
+    .ck-medio-op input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+    .ck-medio-op:has(input:focus-visible) { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+    .ck-medio-op.on { border-color: var(--text-main); background: var(--overlay-selected); font-weight: 700; }
+    .ck-medio-op:has(input:disabled) { cursor: not-allowed; opacity: .6; }
+    @media (forced-colors: active) { .ck-medio-op.on { outline: 2px solid Highlight; outline-offset: -2px; } }
+    .ck-medio-falta { min-height: 1.25rem; color: var(--text-muted); font-size: var(--fs-sm); }
     .ck-btn { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 3.5rem; width: 100%;
       padding: 0 var(--sp-4); border-radius: var(--r-lg); border: 2px solid var(--border-color); background: var(--card-bg);
       color: var(--text-main); font-size: var(--fs-lg); font-weight: 700; cursor: pointer; }
@@ -280,6 +309,18 @@ export class CobrarKeplerComponent {
     return this.granel().length > 0 && firma !== this.aplicados();
   });
 
+  /**
+   * `[MCP.74]` Con qué pagó el cliente: nace sin elegir (D-74.3) y cada pedido vuelve a empezar sin elegir. Las dos tarjetas
+   * son las dos columnas de tarjeta del mostrador de Kepler; cuál es crédito y cuál débito espera confirmarse (D-74.1).
+   */
+  readonly medios: ReadonlyArray<{ valor: PresaleKeplerPaymentMethod; etiqueta: string; icono: string }> = [
+    { valor: 'cash', etiqueta: 'Efectivo', icono: 'pi-money-bill' },
+    { valor: 'credit_card', etiqueta: 'Tarjeta de crédito', icono: 'pi-credit-card' },
+    { valor: 'debit_card', etiqueta: 'Tarjeta de débito', icono: 'pi-credit-card' },
+    { valor: 'transfer', etiqueta: 'Transferencia', icono: 'pi-building-columns' },
+  ];
+  readonly medio = signal<PresaleKeplerPaymentMethod | null>(null);
+
   readonly cantidadDe = cantidadDe;
   private readonly resEl = viewChild<ElementRef<HTMLElement>>('res');
   /** Cada pregunta lleva su número: la respuesta de un pedido que ya no está abierto se descarta. */
@@ -287,7 +328,7 @@ export class CobrarKeplerComponent {
 
   constructor() {
     // Otro pedido: lo tecleado era del anterior.
-    effect(() => { this.orderId(); this.capturas.set({}); this.aplicados.set(''); this.preguntar(); });
+    effect(() => { this.orderId(); this.capturas.set({}); this.aplicados.set(''); this.medio.set(null); this.preguntar(); });
     this.destroyRef.onDestroy(() => { this.cerrado = true; });
     // Al terminar de cobrar el foco pasa al resultado: antes caía en el cuerpo de la página (medido, TK.UI.6).
     effect(() => { const el = this.resEl(); if (el && this.resultado()) el.nativeElement.focus(); });
@@ -338,13 +379,14 @@ export class CobrarKeplerComponent {
   }
 
   pedirConfirmacion(p: PresaleKeplerTicketPreview): void {
-    if (this.cobrando()) return;
+    const medio = this.medios.find((m) => m.valor === this.medio());
+    if (this.cobrando() || !medio) return;
     const boton = document.activeElement as HTMLElement | null;
     const de = this.cliente().trim();
     this.confirm.confirm({
       key: 'cobrar-kepler',
       header: 'Cobrar en Kepler',
-      message: `Se van a escribir en Kepler el ticket y la factura no fiscal del pedido ${p.order_code}${de ? ` de ${de}` : ''}, por ${this.dinero(p.total_with_taxes)} con impuestos. Desde aquí no se puede deshacer.`,
+      message: `Se van a escribir en Kepler el ticket y la factura no fiscal del pedido ${p.order_code}${de ? ` de ${de}` : ''}, por ${this.dinero(p.total_with_taxes)} con impuestos, pagado con ${medio.etiqueta.toLowerCase()}. Desde aquí no se puede deshacer.`,
       acceptLabel: 'Sí, cobrar', rejectLabel: 'Cancelar',
       // «Cancelar» sin relleno: los dos botones iguales no dicen cuál escribe (visto en Playwright, 2026-12-07).
       // En táctil los dos botones miden 44 px (medían 35). Va por utilidad: PrimeNG cuelga el diálogo del cuerpo de la
@@ -389,6 +431,9 @@ export class CobrarKeplerComponent {
     // Sólo se cobra con los pesos que el servidor ya calculó y que siguen tecleados.
     const pesos = this.pesos();
     if (this.pesosCambiados() || (this.granel().length > 0 && !pesos.completos)) return;
+    // [MCP.74] Sin medio elegido no se cobra.
+    const medio = this.medio();
+    if (!medio) return;
     this.cobrando.set(true);
     this.errorCobro.set(null);
     const id = this.orderId();
@@ -397,7 +442,7 @@ export class CobrarKeplerComponent {
     const cliente = this.cliente();
     // [MCP.69] Sin `takeUntilDestroyed`: cerrar esta pantalla no detiene al servidor, sólo haría perder la respuesta. Si la
     // cajera se fue por el menú, el ticket de lo que se cobró sale igual.
-    this.api.keplerTicketCharge(id, pesos.weights).subscribe({
+    this.api.keplerTicketCharge(id, pesos.weights, medio).subscribe({
       next: (r) => {
         this.cobrando.set(false);
         if (this.cerrado || id !== this.orderId()) {

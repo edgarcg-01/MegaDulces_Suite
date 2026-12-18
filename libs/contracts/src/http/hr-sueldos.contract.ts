@@ -1,9 +1,9 @@
 /**
- * `[NE.4.4]` R4 — **el sueldo pactado**: lo que la persona recibe a la semana (banco + efectivo),
- * con vigencia. Todo va detrás de `HR_SUELDO_GESTIONAR`.
+ * `[NE.4.4]` R4 — **el sueldo pactado**: lo pactado a la semana, antes de impuestos y deducciones de
+ * nómina, repartido entre banco y efectivo, con vigencia. Todo va detrás de `HR_SUELDO_GESTIONAR`.
  *
  * El dinero viaja en centavos como TEXTO (`…Minor`): es `bigint` en la base y un `number` de JS
- * pierde exactitud arriba de 2^53. MXN, base «a recibir semanal»; no lleva impuestos (ley 2).
+ * pierde exactitud arriba de 2^53. MXN, base «pactado semanal, antes de impuestos» (ley 2).
  */
 
 /** Los importes de un sueldo, en centavos (texto). */
@@ -13,6 +13,8 @@ export interface HrImportesSueldoDto {
   pantryMinor: string;
   punctualityMinor: string;
   attendanceMinor: string;
+  /** `[NE.4.4]` R4c — la parte por banco (el bruto fiscal de NomiPAQ). El efectivo es pactado − banco. */
+  bankMinor: string;
 }
 
 /** Un tramo de sueldo con su vigencia. */

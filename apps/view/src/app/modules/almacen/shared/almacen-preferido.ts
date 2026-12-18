@@ -58,6 +58,33 @@ export function rolloRecordado(): '55x25' | '60x29' | null {
   }
 }
 
+/**
+ * `[PQ.199]` El rollo que tiene la TSC de ESTE equipo para la etiqueta de CAJA: el de 3 al paso (100 × 48, el de CEDIS)
+ * o uno amarillo de una a lo ancho (Padre Hidalgo tiene el de 60 × 29 de Kepler, 2026-12-18). Por máquina, por lo mismo
+ * que el de ubicaciones; sin elegir, el de 3 al paso, que es como imprimía.
+ */
+export type RolloDeCaja = '3x' | '60x29' | '55x25';
+const LLAVE_ROLLO_CAJA = 'rec.rollo-caja.v1';
+const ROLLOS_DE_CAJA: readonly RolloDeCaja[] = ['3x', '60x29', '55x25'];
+
+export function rolloDeCaja(): RolloDeCaja {
+  try {
+    const v = localStorage.getItem(LLAVE_ROLLO_CAJA);
+    return (ROLLOS_DE_CAJA as readonly string[]).includes(v ?? '') ? (v as RolloDeCaja) : '3x';
+  } catch {
+    return '3x';
+  }
+}
+
+export function recordarRolloDeCaja(rollo: RolloDeCaja): void {
+  if (!ROLLOS_DE_CAJA.includes(rollo)) return;
+  try {
+    localStorage.setItem(LLAVE_ROLLO_CAJA, rollo);
+  } catch {
+    /* sin almacenamiento: sólo no se recuerda */
+  }
+}
+
 export function recordarRollo(rollo: '55x25' | '60x29'): void {
   try {
     localStorage.setItem(LLAVE_ROLLO, rollo);

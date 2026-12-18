@@ -108,6 +108,24 @@ export function fraccionDeAlto(cara: AlturaDeCara, techo: number): number | null
   return Math.min(1, cara.niveles / techo);
 }
 
+/**
+ * `[UB.RC.1]` **Cuántos rieles portaetiqueta dibuja un mueble: uno por nivel.**
+ *
+ * ⛔ El defecto que corrige, medido el 2026-12-18 sobre el CSS de `[UB.CR.5.2]`: la pared se
+ * pintaba con un `repeating-linear-gradient` de paso **fijo** (una raya cada `.48rem`), así que el
+ * número de rayas salía del **alto dibujado**, no de los niveles. Medido contra prod el mismo día:
+ * de las 6 caras colocadas, el techo son los **9 niveles de TB**, así que TA y TC —**6 niveles**,
+ * 22 y 21 racks— medían `6/9 × 2.6rem = 1.73rem` de pared y les tocaban **3.6 rayas para 6 pisos**.
+ * El dibujo decía cuatro pisos de un mueble que tiene seis. En el plano eso no se nota; en
+ * volumen el mueble **es** su dibujo, y contar pisos es justo para lo que alguien lo mira (ley 12).
+ *
+ * Devuelve `0` cuando la cara no se pudo medir, y entonces no se dibuja ningún riel: la pantalla ya
+ * marca esa cara con el punteado de `.ub-sin-alto`. **Nunca se rellena con un número inventado.**
+ */
+export function rielesDelMueble(cara: AlturaDeCara): number {
+  return cara.sinMedir ? 0 : cara.niveles;
+}
+
 /** Lo que hay que decir de un volumen antes de que alguien lo crea. */
 export interface AvisoDelVolumen {
   /** Cuántas caras se dibujan con su altura derivada. */

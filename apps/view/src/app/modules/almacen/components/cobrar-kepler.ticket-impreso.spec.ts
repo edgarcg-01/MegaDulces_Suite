@@ -79,6 +79,7 @@ describe('CobrarKeplerComponent · el ticket sale solo al cobrar [MCP.52] R2', (
     f.componentRef.setInput('cliente', 'CLIENTE DE PRUEBA');
     f.detectChanges();
     expect(marcos()).toHaveLength(0); // Ver el total no imprime nada.
+    f.componentInstance.medio.set('cash'); // [MCP.74] sin medio elegido no se cobra (D-74.3)
     f.componentInstance.cobrar();
     f.detectChanges();
   }

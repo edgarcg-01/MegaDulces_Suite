@@ -8,7 +8,7 @@ import type {
 import { relojMx } from '../../warehouse-orders/warehouse-orders.engine';
 import { PresaleControlService } from '../presale-control.service';
 import { KeplerTicketPreventaSinkAdapter } from './kepler-ticket-preventa-sink.adapter';
-import type { LineaPedidoTicket } from './ticket-kepler.armador';
+import { medioDelCobro, type LineaPedidoTicket } from './ticket-kepler.armador';
 import { motivosParaCobrar, type EstadoParaCobrar, type TicketAMano } from './ticket-kepler.compuerta';
 import { aplicarPesos, esGranel, leerPesos } from './ticket-kepler.peso';
 
@@ -240,6 +240,11 @@ export class TicketKeplerService {
       return { status: 'ya_estaba', order_id: orderId, folio_digital: e.marcaEnKepler };
     }
     if (e.motivos.length) return { status: 'rechazado', order_id: orderId, reasons: e.motivos };
+    // [MCP.74] D-74.3: la pantalla no deja cobrar sin elegir el medio. Aquí, uno que no es de los cuatro se rechaza; sin
+    // ninguno se cobra en efectivo, como antes de MCP.74, porque exigirlo cambiaría 15 llamadas de pruebas que ya existían
+    // (ley 16): esa decisión es de Edgar (D-74.5). Ligar (arriba) no lo pide.
+    const medio = body?.payment_method === undefined ? 'cash' : medioDelCobro(body.payment_method);
+    if (!medio) return { status: 'rechazado', order_id: orderId, reasons: ['Ese medio de pago no se puede cobrar en Kepler. Elige otro.'] };
 
     const w = await this.kepler.escribir({
       sucursal: r.sucursal, caja: r.caja as number, marca: t(r.fila['code']), vendedor: r.vendedor as string, cliente: r.cliente as string,
@@ -252,6 +257,8 @@ export class TicketKeplerService {
       tope: r.interruptor?.tope ?? null,
       // [TK.UI.1] Y otra vez, bajo el candado de la apertura, lo tecleado a mano mientras tanto.
       aMano: { desde: r.desde, ignorar: e.ajenos },
+      // [MCP.74] Sólo si la pantalla lo mandó; sin él el armador cobra en efectivo, como antes.
+      ...(body?.payment_method !== undefined ? { medio } : {}),
     });
     if (w.estado === 'apagado') return { status: 'apagado', order_id: orderId, reasons: [w.motivo] };
     if (w.estado === 'rechazado') return { status: 'rechazado', order_id: orderId, reasons: w.motivos };
@@ -261,7 +268,7 @@ export class TicketKeplerService {
     }
     await this.ligarLoDeKepler(orderId, query, w.kepler.folioDigital, userId, t(r.fila['code']));
     const pesados = r.lineas.filter((l) => l.cantidadPedida != null).map((l) => `${l.sku} ${l.cantidadPedida}→${l.cantidad} kg`);
-    this.logger.log(`[MCP.40] ${t(r.fila['code'])}: ${w.kepler.folioDigital} + UD1201-${w.kepler.factura} escritos y ligados por ${userId}${pesados.length ? ` · granel pesado: ${pesados.join(', ')}` : ''}`);
+    this.logger.log(`[MCP.40] ${t(r.fila['code'])}: ${w.kepler.folioDigital} + UD1201-${w.kepler.factura} escritos y ligados por ${userId} · pago: ${medio}${pesados.length ? ` · granel pesado: ${pesados.join(', ')}` : ''}`);
     return {
       status: 'escrito', order_id: orderId, folio_digital: w.kepler.folioDigital, invoice: `UD1201-${w.kepler.factura}`,
       total_with_taxes: w.kepler.total, journal_entry: w.kepler.poliza, journal_table: w.kepler.tablaPoliza,

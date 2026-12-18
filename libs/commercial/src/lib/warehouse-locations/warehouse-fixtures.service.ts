@@ -20,6 +20,7 @@ import {
   type UnirCarasBody,
   carasCoherentes,
   carasPorOmision,
+  tipoDeLasCaras,
   FIXTURE_KINDS,
   cabeEnElCroquis,
   defaultPickSequence,
@@ -206,7 +207,7 @@ export class WarehouseFixturesService {
         const existente = await trx('commercial.warehouse_fixtures')
           .where({ warehouse_id: wh.id, zona: s.zona, pasillo: s.pasillo })
           .whereNull('deleted_at')
-          .first('id', 'racks', 'niveles');
+          .first('id', 'racks', 'niveles', 'tipo');
         let fixtureId = existente?.id as string | undefined;
         // [UB.PL.13] La pieza que YA existia se pone al dia con lo que la captura agrego despues.
         // Sin esto, derivar era idempotente de mas: creaba las que faltaban y dejaba a las viejas
@@ -243,7 +244,10 @@ export class WarehouseFixturesService {
         }
         // [UB.PL.11] Toda pieza viva tiene sus caras, tambien las que ya existian antes de la
         // migracion: se piden SIEMPRE, no solo al crearla, y el ON CONFLICT las hace idempotentes.
-        await this.darleCaras(trx, { id: fixtureId, warehouse_id: wh.id, zona: s.zona, tipo: s.tipo });
+        // ⛔ [UB.PL.2] Pero las caras se piden con el tipo de la pieza que YA ESTA, no con el que la
+        // derivacion supone: derivar supone `anaquel` para todo, y pedirle caras de anaquel a una
+        // cabecera le metia una segunda cara por el slot 2, que el arbitro por slot no puede ver.
+        await this.darleCaras(trx, { id: fixtureId, warehouse_id: wh.id, zona: s.zona, tipo: tipoDeLasCaras(existente?.tipo, s.tipo) });
         const n = await trx('commercial.warehouse_bins')
           .where({ warehouse_id: wh.id, zona: s.zona, pasillo: s.pasillo, familia: 'ubicacion' })
           .whereNull('fixture_id')

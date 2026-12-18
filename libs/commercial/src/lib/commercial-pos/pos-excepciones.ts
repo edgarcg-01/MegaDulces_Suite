@@ -14,6 +14,12 @@ import type { ExcepcionCaja, ExcepcionesCajera } from '@megadulces/contracts/pos
  *    precio unitario; quitar, el importe del renglón.
  *  · `gaveta_sin_orden`: `gaveta_abierta` con motivo `sin_orden`. Sin sensor no hay ningún `gaveta_abierta`, y la
  *    pantalla lo declara en vez de pintar cero.
+ *  · `gaveta_sin_acto` (`[PDV.SEG]` S2): la caja abrió la gaveta para un retiro o un corte (`gaveta_abierta` con
+ *    `orden: true`, que la caja anota ANTES de abrirla) y su siguiente acto de dinero en ese equipo no fue ese retiro o
+ *    ese corte: F8 o F7 y Esc, o recargar a medio conteo. No depende del sensor. Una apertura al final del periodo cuyo
+ *    retiro cayó después de la medianoche, o que todavía no sube, también se cuenta: se ve con su hora.
+ *  · `gaveta_sensor_caido` (`[PDV.SEG]` G3): `gaveta_sensor` con `estado: 'caido'`. Con el sensor caído, abrir la gaveta
+ *    con la llave no deja rastro: la cifra dice que las de «sin orden» de esa cajera pueden faltar.
  *  · Práctica y real nunca se suman: `practica` es parte del grupo.
  *
  * Las fechas son de México sobre la hora de la caja (`occurred_at`), inclusivas.
@@ -25,6 +31,32 @@ export interface FiltroExcepciones {
   warehouse_codes: string[] | null;
 }
 
+/**
+ * `[PDV.SEG]` S2 — Los actos del periodo con `sin_acto`: una apertura de gaveta por orden para un retiro (`retiro`) o un
+ * corte (`arqueo`) cuyo siguiente acto de dinero en ese equipo (retiro, corte u otra apertura por orden) no es ese retiro
+ * o ese corte. Se arma reemplazando las marcas COLUMNAS y SUCURSAL; sus ? van en el orden tenant, desde, hasta y
+ * sucursales.
+ */
+const CON_SIN_ACTO = `base AS (
+       SELECT /*COLUMNAS*/ e.event_id, e.device_id, e.seq,
+              coalesce((e.payload->>'practica')::boolean, false) AS practica
+         FROM commercial.pos_events e
+        WHERE e.tenant_id = ?
+          AND (e.occurred_at AT TIME ZONE 'America/Mexico_City')::date BETWEEN ?::date AND ?::date
+          /*SUCURSAL*/
+     ),
+     dinero AS (
+       SELECT b.event_id, lead(b.kind) OVER (PARTITION BY b.device_id ORDER BY b.seq) AS siguiente
+         FROM base b
+        WHERE b.kind IN ('retiro', 'corte') OR (b.kind = 'gaveta_abierta' AND b.payload->>'orden' = 'true')
+     ),
+     e AS (
+       SELECT b.*, (b.kind = 'gaveta_abierta' AND b.payload->>'orden' = 'true'
+                    AND NOT ((b.payload->>'motivo' = 'retiro' AND d.siguiente IS NOT DISTINCT FROM 'retiro')
+                          OR (b.payload->>'motivo' = 'arqueo' AND d.siguiente IS NOT DISTINCT FROM 'corte'))) AS sin_acto
+         FROM base b LEFT JOIN dinero d USING (event_id)
+     )`;
+
 export async function excepcionesDeCaja(
   trx: Knex | Knex.Transaction, tenantId: string, f: FiltroExcepciones,
 ): Promise<{ cajeras: ExcepcionesCajera[]; ultimo_recibido: string | null }> {
@@ -35,14 +67,7 @@ export async function excepcionesDeCaja(
 
   const { rows } = await trx.raw(
     `/* pdv:excepciones-de-caja */
-     WITH e AS (
-       SELECT e.warehouse_code, e.actor, e.kind, e.payload, e.occurred_at, e.received_at,
-              coalesce((e.payload->>'practica')::boolean, false) AS practica
-         FROM commercial.pos_events e
-        WHERE e.tenant_id = ?
-          AND (e.occurred_at AT TIME ZONE 'America/Mexico_City')::date BETWEEN ?::date AND ?::date
-          ${porSucursal}
-     )
+     WITH ${CON_SIN_ACTO.replace('/*COLUMNAS*/', 'e.warehouse_code, e.actor, e.kind, e.payload, e.occurred_at, e.received_at,').replace('/*SUCURSAL*/', porSucursal)}
      SELECT e.warehouse_code, e.actor, e.practica,
             (SELECT nullif(btrim(u.nombre), '') FROM identity.users u
               WHERE u.tenant_id = ? AND upper(btrim(u.username)) = e.actor AND u.deleted_at IS NULL
@@ -56,8 +81,10 @@ export async function excepcionesDeCaja(
             count(*) FILTER (WHERE kind = 'renglon_quitado' AND payload->>'autorizacion' = 'correccion_inmediata')::int AS correcciones,
             count(*) FILTER (WHERE kind = 'ticket_cancelado')::int AS cancelados,
             coalesce(sum((payload->>'total_con_impuestos')::numeric) FILTER (WHERE kind = 'ticket_cancelado'), 0) AS cancelado,
-            count(*) FILTER (WHERE kind = 'gaveta_abierta')::int AS gaveta,
+            count(*) FILTER (WHERE kind = 'gaveta_abierta' AND payload->>'orden' IS DISTINCT FROM 'true')::int AS gaveta,
+            count(*) FILTER (WHERE sin_acto)::int AS gaveta_sin_acto,
             count(*) FILTER (WHERE kind = 'gaveta_abierta' AND payload->>'motivo' = 'sin_orden')::int AS gaveta_sin_orden,
+            count(*) FILTER (WHERE kind = 'gaveta_sensor' AND payload->>'estado' = 'caido')::int AS sensor_caido,
             count(*) FILTER (WHERE kind = 'retiro')::int AS retiros,
             coalesce(sum((payload->>'monto')::numeric) FILTER (WHERE kind = 'retiro'), 0) AS retirado,
             max(occurred_at) AS ultimo_evento,
@@ -66,7 +93,8 @@ export async function excepcionesDeCaja(
       GROUP BY e.warehouse_code, e.actor, e.practica
       ORDER BY e.practica, e.warehouse_code,
                count(*) FILTER (WHERE kind IN ('renglon_quitado', 'ticket_cancelado')
-                                 OR (kind = 'gaveta_abierta' AND payload->>'motivo' = 'sin_orden')) DESC,
+                                 OR (kind = 'gaveta_abierta' AND payload->>'motivo' = 'sin_orden')
+                                 OR (kind = 'gaveta_sensor' AND payload->>'estado' = 'caido')) DESC,
                e.actor`,
     params,
   );
@@ -90,6 +118,9 @@ export async function excepcionesDeCaja(
       cancelado_con_impuestos: n(r['cancelado']),
       gaveta_aperturas: Number(r['gaveta']),
       gaveta_sin_orden: Number(r['gaveta_sin_orden']),
+      // Sólo cuando hay: ausente quiere decir ninguna (el contrato es opcional para no romper a quien ya lo lee).
+      ...(Number(r['gaveta_sin_acto']) > 0 ? { gaveta_sin_acto: Number(r['gaveta_sin_acto']) } : {}),
+      ...(Number(r['sensor_caido']) > 0 ? { gaveta_sensor_caido: Number(r['sensor_caido']) } : {}),
       retiros: Number(r['retiros']),
       retirado: n(r['retirado']),
       ultimo_evento: new Date(r['ultimo_evento'] as string).toISOString(),
@@ -100,7 +131,7 @@ export async function excepcionesDeCaja(
 
 /**
  * Los actos detrás de las cifras de {@link excepcionesDeCaja}: cada renglón quitado (con supervisor o corrección de 15 s),
- * cada ticket cancelado y cada apertura de gaveta sin orden, del más nuevo al más viejo. Se pide uno más que el tope para
+ * cada ticket cancelado, cada apertura de gaveta sin orden y cada vez que el sensor de la gaveta dejó de avisar (G3), del más nuevo al más viejo. Se pide uno más que el tope para
  * saber si hubo más: la pantalla no puede decir «todos» si no lo son.
  */
 export async function actosDeExcepcion(
@@ -111,10 +142,11 @@ export async function actosDeExcepcion(
   const params: Knex.RawBinding[] = [tenantId, f.desde, f.hasta, ...(f.warehouse_codes ? [f.warehouse_codes] : []), tope + 1];
   const { rows } = await trx.raw(
     `/* pdv:actos-de-excepcion */
-     SELECT e.warehouse_code, e.actor, e.kind, e.occurred_at,
-            coalesce((e.payload->>'practica')::boolean, false) AS practica,
+     WITH ${CON_SIN_ACTO.replace('/*COLUMNAS*/', 'e.warehouse_code, e.actor, e.kind, e.payload, e.occurred_at,').replace('/*SUCURSAL*/', porSucursal)}
+     SELECT e.warehouse_code, e.actor, e.kind, e.occurred_at, e.practica, e.sin_acto,
             nullif(e.payload->>'folio', '') AS folio,
             nullif(e.payload->>'motivo', '') AS motivo,
+            nullif(e.payload->>'causa', '') AS causa,
             e.payload->>'accion' AS accion,
             (e.payload->>'autorizacion') = 'correccion_inmediata' AS inmediata,
             e.payload->'renglon'->>'nombre' AS producto,
@@ -124,12 +156,11 @@ export async function actosDeExcepcion(
                                                THEN (e.payload->'renglon'->>'precio_con_impuestos')::numeric
                                                ELSE (e.payload->'renglon'->>'importe_con_impuestos')::numeric END
             END AS importe
-       FROM commercial.pos_events e
-      WHERE e.tenant_id = ?
-        AND (e.occurred_at AT TIME ZONE 'America/Mexico_City')::date BETWEEN ?::date AND ?::date
-        ${porSucursal}
-        AND (e.kind IN ('renglon_quitado', 'ticket_cancelado')
-             OR (e.kind = 'gaveta_abierta' AND e.payload->>'motivo' = 'sin_orden'))
+       FROM e
+      WHERE e.kind IN ('renglon_quitado', 'ticket_cancelado')
+         OR (e.kind = 'gaveta_abierta' AND e.payload->>'motivo' = 'sin_orden')
+         OR (e.kind = 'gaveta_sensor' AND e.payload->>'estado' = 'caido')
+         OR e.sin_acto
       ORDER BY e.occurred_at DESC, e.event_id
       LIMIT ?`,
     params,
@@ -142,8 +173,10 @@ export async function actosDeExcepcion(
     kind: r['kind'] as ExcepcionCaja['kind'],
     occurred_at: new Date(r['occurred_at'] as string).toISOString(),
     folio: (r['folio'] as string | null) ?? null,
-    // En la gaveta el motivo es la clave técnica `sin_orden`: la pantalla dice qué fue, no la clave.
-    motivo: r['kind'] === 'gaveta_abierta' ? null : ((r['motivo'] as string | null) ?? null),
+    // En la gaveta, sin orden el motivo es la clave técnica `sin_orden` (la pantalla dice qué fue, no la clave); abierta
+    // para un retiro o un corte que no se hizo, va `retiro` o `arqueo`, que la pantalla traduce.
+    // G3: en el sensor, su causa (`calibracion`, `no_confirma` o `declarado`), que la pantalla traduce.
+    motivo: r['kind'] === 'gaveta_sensor' ? ((r['causa'] as string | null) ?? null) : r['kind'] === 'gaveta_abierta' ? (r['sin_acto'] === true ? ((r['motivo'] as string | null) ?? null) : null) : ((r['motivo'] as string | null) ?? null),
     accion: (r['accion'] as string | null) ?? null,
     correccion_inmediata: r['inmediata'] === true,
     producto: (r['producto'] as string | null) ?? null,

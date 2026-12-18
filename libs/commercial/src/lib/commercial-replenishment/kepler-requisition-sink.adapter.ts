@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
 import {
-  RECHAZO_UNIDAD_LEVANTADA_MSG, baseLevantada, rechazoUnidadLevantada, warehouseName,
+  MOTIVO_NO_SE_SABE, MOTIVO_TOPE_DIARIO, RECHAZO_UNIDAD_LEVANTADA_MSG, baseLevantada, rechazoUnidadLevantada, warehouseName,
   type KeplerRequisitionSinkPort,
   type KeplerTraspasosBuscados,
   type KeplerRequisitionEntrada,
@@ -92,6 +92,19 @@ export const CAPTURISTA_SUITE = 'SUITE';
 /** `[KR.17]` Hora de captura como la guarda Kepler (`kdm1.c69`, varchar(5)): `HH:MM`, hora de México. */
 export const horaMx = (d: Date = new Date()): string =>
   new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+
+/**
+ * La segunda pasada sobre el encabezado copiado de la plantilla: entrega, impuestos en 0, horas, capturista y fiscales.
+ * `$1` fecha · `$2` hora de México (`horaMx`) · `$3` capturista · `$4`–`$7` fiscales.
+ *
+ * `[KR.18]` `c62` es la hora del ticket (ERP_KEPLER §3.y), la que leen el Tablero de pedidos, la lista del surtidor y
+ * el origen del pedido. Sin tocarla se heredaba la de la PLANTILLA: el 2026-12-18 los traspasos que la Suite escribió
+ * a las 00:10 decían «22:10» en Morelia Abastos y «15:52» en CEDIS, y el Tablero los ponía en el futuro («hace 0 min»).
+ * Va con el MISMO parámetro que `c69`, como ya lo hace el pedido de Telemarketing (`kepler-pedido-tlmk-sink`), que
+ * escribe `c62 = $3, c69 = $3` en prod: es el testigo de que las dos columnas aceptan el mismo valor.
+ */
+export const SQL_ENCABEZADO_CAPTURA =
+  'UPDATE _h SET c18 = $1, c14 = 0, c15 = 0, c62 = $2, c69 = $2, c67 = $3, c22 = $4, c33 = $5, c34 = $6, c35 = $7';
 
 /** Número de Kepler (texto con formato) → number. `0` si viene vacío. */
 const num = (v: unknown): number =>
@@ -646,7 +659,7 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
         const cuenta = conteoDelTope(esTraspaso);
         const hoy = await c.query(cuenta.sql, [e.sucursal, e.fecha, `${MARCA_SUITE}%`]);
         if (hoy.rows[0].n >= tope) {
-          return { estado: 'rechazada', motivo: `Tope diario del servidor ${e.sucursal} alcanzado: ${hoy.rows[0].n} de ${tope} ${cuenta.queCosa} hoy` };
+          return { estado: 'rechazada', motivo: `${MOTIVO_TOPE_DIARIO} ${e.sucursal} alcanzado: ${hoy.rows[0].n} de ${tope} ${cuenta.queCosa} hoy` };
         }
       }
 
@@ -696,7 +709,7 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
         const otraVez = await c.query(cuenta.sql, [e.sucursal, e.fecha, `${MARCA_SUITE}%`]);
         if (Number(otraVez.rows[0]?.n ?? 0) >= tope) {
           await c.query('ROLLBACK');
-          return { estado: 'rechazada', motivo: `Tope diario del servidor ${e.sucursal} alcanzado: ${otraVez.rows[0].n} de ${tope} ${cuenta.queCosa} hoy` };
+          return { estado: 'rechazada', motivo: `${MOTIVO_TOPE_DIARIO} ${e.sucursal} alcanzado: ${otraVez.rows[0].n} de ${tope} ${cuenta.queCosa} hoy` };
         }
       }
       await c.query(
@@ -718,8 +731,8 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
       //         la compra los recalcula `[PQ.21]` después de los renglones, con las tasas de la ficha.
       //   `c69` hora de captura · `c67` quién capturó: la plantilla los atribuía a una persona que
       //         no capturó nada. `SUITE` dice quién lo escribió.
-      await c.query(
-        `UPDATE _h SET c18 = $1, c14 = 0, c15 = 0, c69 = $2, c67 = $3, c22 = $4, c33 = $5, c34 = $6, c35 = $7`,
+      //   `c62` hora del ticket: la misma hora, no la de la plantilla (`[KR.18]`, ver SQL_ENCABEZADO_CAPTURA).
+      await c.query(SQL_ENCABEZADO_CAPTURA,
         [e.fecha, horaMx(), CAPTURISTA_SUITE, fiscal.c22, fiscal.c33, fiscal.c34, fiscal.c35]);
 
       // ⛔ `[PQ.146]` El PLAZO (`c17`) y su texto (`c30`) son del PROVEEDOR, no de la plantilla. Hasta
@@ -900,7 +913,7 @@ export class KeplerRequisitionSinkAdapter implements KeplerRequisitionSinkPort, 
       if (confirmando) {
         // `[PQ.198]` El COMMIT pudo llegar al servidor y perderse la respuesta: no se da por no escrita.
         this.logger.error(`Requisición ${e.folio_suite}: falló al confirmar en Kepler ${e.sucursal}, NO SE SABE si quedó: ${motivo}`);
-        return { estado: 'rechazada', motivo: `No se sabe si quedó en Kepler (falló al confirmar: ${motivo})`, dudosa: true };
+        return { estado: 'rechazada', motivo: `${MOTIVO_NO_SE_SABE} (falló al confirmar: ${motivo})`, dudosa: true };
       }
       this.logger.error(`Requisición ${e.folio_suite} rechazada por Kepler: ${motivo}`);
       return { estado: 'rechazada', motivo };

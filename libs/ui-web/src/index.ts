@@ -132,5 +132,6 @@ export { etiquetaCajaHtml, etiquetasCajaHtml, CSS_ETIQUETA_CAJA, tamanoNombre, t
 // `[PQ.112.12]` La etiqueta horizontal de la recepción por escaneo: el número de la caja a 3 puntos por módulo.
 export {
   etiquetaCajaRecepcionHtml, etiquetasCajaRecepcionHtml, CSS_ETIQUETA_CAJA_RECEPCION, tamanoNombreH, tamanoConsecutivoH,
+  CSS_CONTENIDO_CAJA_RECEPCION, cssEtiquetaCajaRecepcionSuelta, etiquetasCajaRecepcionSueltasHtml, type RolloSuelto,
 } from './etiquetera/etiqueta-caja-recepcion';
 export { tsplEtiquetasCaja, tsplTexto, GEOMETRIA_TSC_3X, PUNTOS_POR_MM } from './etiquetera/tspl';

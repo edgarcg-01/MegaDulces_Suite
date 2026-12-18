@@ -95,9 +95,9 @@ export function totalesCaja(lineas: LineaCaja[]): TotalesCaja {
 
 export type Comando =
   | { tipo: 'vacio' }
-  | { tipo: 'codigo'; codigo: string; cantidad: number; conCantidad: boolean }
+  | { tipo: 'codigo'; codigo: string; cantidad: number; conCantidad: boolean; comaDeMiles?: string }
   /** `cantidad`: el peso o las piezas tecleadas antes del nombre (`1.58*palomita`); ausente = 1. */
-  | { tipo: 'texto'; texto: string; cantidad?: number }
+  | { tipo: 'texto'; texto: string; cantidad?: number; comaDeMiles?: string }
   | { tipo: 'invalido'; razon: string };
 
 /**
@@ -114,7 +114,7 @@ export function leerComando(entrada: string): Comando {
     if (p && /[a-zñáéíóú]/i.test(p[2])) {
       const cantidad = Number(p[1].replace(',', '.'));
       if (!(cantidad > 0)) return { tipo: 'invalido', razon: 'La cantidad debe ser mayor que cero.' };
-      return { tipo: 'texto', texto: p[2].trim(), cantidad };
+      return { tipo: 'texto', texto: p[2].trim(), cantidad, ...comaDeMiles(p[1]) };
     }
     return { tipo: 'texto', texto: v };
   }
@@ -122,10 +122,19 @@ export function leerComando(entrada: string): Comando {
   if (m) {
     const cantidad = Number(m[1].replace(',', '.'));
     if (!(cantidad > 0)) return { tipo: 'invalido', razon: 'La cantidad debe ser mayor que cero.' };
-    return { tipo: 'codigo', codigo: m[2], cantidad, conCantidad: true };
+    return { tipo: 'codigo', codigo: m[2], cantidad, conCantidad: true, ...comaDeMiles(m[1]) };
   }
   if (/^\d+$/.test(v)) return { tipo: 'codigo', codigo: v, cantidad: 1, conCantidad: false };
   return { tipo: 'invalido', razon: `No entiendo «${v}». Escanea, teclea el código o cantidad*código.` };
+}
+
+/**
+ * `[PDV.SEG]` «1,000» con una coma y tres dígitos detrás: a granel es un peso (1.000 kg, como «1,884»), pero en piezas no
+ * puede ser 1.000, y en el cobro «1,000» es mil. La prueba de romper del 2026-12-17 metió «1,000*código» como UNA pieza.
+ * Se marca para que la caja pregunte cuando el producto va por pieza, en vez de adivinar.
+ */
+function comaDeMiles(cantidad: string): { comaDeMiles?: string } {
+  return /^\d+,\d{3}$/.test(cantidad) ? { comaDeMiles: cantidad } : {};
 }
 
 /** Importe tecleado en el cobro: acepta «1,250.50» y «250»; null si no es un importe. */
@@ -149,10 +158,16 @@ export function errorEfectivo(recibido: number, saldo: number): string | null {
 export const pesos = (n: number): string =>
   '$' + r2(n).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** Corrección inmediata: el último renglón tocado hace menos de 15 s se corrige sin supervisor. */
+/**
+ * Corrección inmediata: el último renglón ESCANEADO, hace menos de 15 s, se corrige sin supervisor, y sólo hasta lo que
+ * ese escaneo agregó (`pendiente`). `[PDV.SEG]` En la prueba de romper del 2026-12-17 la ventana se reabría con cada «+»,
+ * y «+» y luego «−» quitaba cualquier renglón sin supervisor. Ahora sólo el escaneo la abre, y no alcanza para más de lo
+ * que ese escaneo puso.
+ */
 export const VENTANA_CORRECCION_MS = 15_000;
-export function esCorreccionInmediata(ultimo: { indice: number; en: number } | null, indice: number, ahora: number): boolean {
-  return !!ultimo && ultimo.indice === indice && ahora - ultimo.en < VENTANA_CORRECCION_MS;
+export interface UltimoEscaneo { indice: number; en: number; pendiente?: number }
+export function esCorreccionInmediata(ultimo: UltimoEscaneo | null, indice: number, ahora: number): boolean {
+  return !!ultimo && ultimo.indice === indice && ahora - ultimo.en < VENTANA_CORRECCION_MS && (ultimo.pendiente ?? 1) > 0;
 }
 
 export const MOTIVOS_QUITAR = [
@@ -217,6 +232,17 @@ export function aperturaDeGaveta(antes: EstadoGaveta, despues: EstadoGaveta, ord
 /** Con la gaveta abierta no se cobra: primero se entrega el cambio y se cierra. */
 export function bloqueoPorGaveta(estado: EstadoGaveta): string | null {
   return estado === 'abierta' ? 'Cierra la gaveta para cobrar.' : null;
+}
+
+/**
+ * `[PDV.SEG]` G1 — ¿El sensor de la gaveta sigue vivo? Después de cada apertura que mandó la caja se revisa si el sensor
+ * la vio. Una apertura que no ve puede ser un cajón trabado; DOS seguidas, el sensor o su cable (medido el 2026-12-18:
+ * la gaveta abría y la Star seguía diciendo «cerrada»). Una que sí ve lo restablece.
+ */
+export const FALLAS_PARA_SENSOR_CAIDO = 2;
+export function sensorTrasOrden(fallos: number, confirmo: boolean): { fallos: number; caido: boolean } {
+  const f = confirmo ? 0 : fallos + 1;
+  return { fallos: f, caido: f >= FALLAS_PARA_SENSOR_CAIDO };
 }
 
 /** La gaveta se abre al cerrar un ticket sólo si entró o salió efectivo; con tarjeta o transferencia no hay nada que guardar. */

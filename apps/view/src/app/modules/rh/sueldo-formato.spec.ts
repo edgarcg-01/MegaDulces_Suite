@@ -1,5 +1,5 @@
 /** `[NE.4.4]` Formato del sueldo pactado. ⛔ Importes inventados: el repo es público. */
-import { aCampo, aCentavos, leerFormulario, lecturaDeSueldos, pesos } from './sueldo-formato';
+import { aCampo, aCentavos, efectivoDe, leerFormulario, lecturaDeSueldos, pesos } from './sueldo-formato';
 
 describe('[NE.4.4] sueldo-formato', () => {
   it('centavos a pesos, y lo que no es número se declara', () => {
@@ -20,8 +20,8 @@ describe('[NE.4.4] sueldo-formato', () => {
   });
 
   it('el formulario: el semanal es obligatorio y mayor que cero; el desglose vacío es cero', () => {
-    const f = { weeklyPayMinor: '2500', baseMinor: '', pantryMinor: '100.25', punctualityMinor: '', attendanceMinor: '' };
-    expect(leerFormulario(f)).toEqual({ ok: true, importes: { weeklyPayMinor: '250000', baseMinor: '0', pantryMinor: '10025', punctualityMinor: '0', attendanceMinor: '0' } });
+    const f = { weeklyPayMinor: '2500', bankMinor: '', baseMinor: '', pantryMinor: '100.25', punctualityMinor: '', attendanceMinor: '' };
+    expect(leerFormulario(f)).toEqual({ ok: true, importes: { weeklyPayMinor: '250000', bankMinor: '0', baseMinor: '0', pantryMinor: '10025', punctualityMinor: '0', attendanceMinor: '0' } });
     expect(leerFormulario({ ...f, weeklyPayMinor: '0' })).toEqual({ ok: false, rotulo: 'Pactado a la semana' });
     expect(leerFormulario({ ...f, pantryMinor: '1.234' })).toEqual({ ok: false, rotulo: 'Despensa' });
   });
@@ -31,5 +31,13 @@ describe('[NE.4.4] sueldo-formato', () => {
     expect(lecturaDeSueldos(d(0, 0))).toMatch(/esperan la carga única/);
     expect(lecturaDeSueldos(d(3, 0))).toBe('3 personas tienen sueldo vigente.');
     expect(lecturaDeSueldos(d(1, 2))).toBe('1 persona tiene sueldo vigente; 2 sueldos del Access esperan su persona en la Suite.');
+  });
+  it('[R4c] el banco no pasa de lo pactado y el efectivo es la diferencia', () => {
+    const f = { weeklyPayMinor: '2500', bankMinor: '2000.50', baseMinor: '', pantryMinor: '', punctualityMinor: '', attendanceMinor: '' };
+    expect(leerFormulario(f)).toMatchObject({ ok: true, importes: { bankMinor: '200050' } });
+    expect(leerFormulario({ ...f, bankMinor: '2500.01' })).toEqual({ ok: false, rotulo: 'Por banco' });
+    expect(efectivoDe({ weeklyPayMinor: '250000', bankMinor: '200050' })).toBe('49950');
+    expect(efectivoDe({ weeklyPayMinor: '250000', bankMinor: '0' })).toBe('250000');
+    expect(efectivoDe({ weeklyPayMinor: '250000', bankMinor: '250001' })).toBeNull();
   });
 });

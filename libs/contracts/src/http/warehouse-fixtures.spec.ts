@@ -26,6 +26,7 @@ import {
   nombrePieza,
   piezaAlDia,
   piezasDerivadas,
+  tipoDeLasCaras,
   tipoDePieza,
   type WarehouseFixture,
 } from './warehouse-fixtures.contract';
@@ -702,5 +703,36 @@ describe('[UB.CR.4.3] confianzaDeMueble — la cifra dice qué tanto es suya', (
     expect(c.nivel).toBe('mezclada');
     expect(c.dice).toContain('12 de sus 30');
     expect(c.dice).toContain('40%');
+  });
+});
+
+describe('[UB.PL.2] derivar sobre una pieza que ya existe no le inventa caras', () => {
+  // ⛔ El defecto que estas pruebas cierran, medido en prod el 2026-12-17: apretar «Recoger las que
+  // faltan» en Padre Hidalgo le agregó una SEGUNDA cara a sus cinco cabeceras (D, E, F, G y H).
+  // Derivar supone `anaquel` para todo, así que les pedía caras de anaquel: el slot 1 chocaba con la
+  // que ya tenían y el slot 2 entraba como cara nueva. El árbitro es por slot y no podía verlo.
+  it('el tipo GUARDADO manda sobre el que la derivación supone', () => {
+    expect(tipoDeLasCaras('cabecera', 'anaquel')).toBe('cabecera');
+  });
+
+  it('sin pieza previa manda el derivado', () => {
+    expect(tipoDeLasCaras(null, 'anaquel')).toBe('anaquel');
+    expect(tipoDeLasCaras(undefined, 'anaquel')).toBe('anaquel');
+  });
+
+  it('un tipo guardado que ya no se conoce NO manda: cae al derivado en vez de romper el alta', () => {
+    expect(tipoDeLasCaras('pasillo-viejo', 'anaquel')).toBe('anaquel');
+    expect(tipoDeLasCaras('', 'anaquel')).toBe('anaquel');
+  });
+
+  // ⭐ La que de verdad importa: liga la decisión con su CONSECUENCIA. Una cabecera es un mueble de
+  // una sola cara, y volver a derivar sobre ella tiene que seguir pidiendo UNA, no dos.
+  it('volver a derivar sobre una cabecera le pide UNA cara, no dos', () => {
+    expect(carasPorOmision(tipoDeLasCaras('cabecera', 'anaquel'))).toEqual(['todos']);
+    expect(carasPorOmision(tipoDeLasCaras('cabecera', 'anaquel'))).toHaveLength(1);
+  });
+
+  it('y sobre un anaquel sigue pidiendo sus dos caras', () => {
+    expect(carasPorOmision(tipoDeLasCaras('anaquel', 'anaquel'))).toEqual(['nones', 'pares']);
   });
 });

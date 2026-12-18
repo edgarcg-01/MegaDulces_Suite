@@ -1,7 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { ButtonModule } from 'primeng/button';
-import type { ProductoEnCarga } from '@megadulces/contracts';
+import { mesCorto, type ProductoEnCarga } from '@megadulces/contracts';
 import { HapticService } from '../../../../core/services/haptic.service';
 import { SucursalPipe } from '../../../../shared/pipes/sucursal.pipe';
 import { tocarSenal, type Reproductor } from '../../../../shared/senal-de-escaneo';
@@ -79,6 +79,7 @@ const SENAL: Record<AvisoDeCarga['tipo'] | 'a_mano', TipoDeSenal> = {
                 @if (u.lectura; as l) {
                   <p class="ac-gr">+{{ cantidad(l.qty, l.unit) }} @if (equivale(l); as e) { <span class="ac-eq">= {{ e }}</span> }</p>
                   <p class="ac-nm">{{ l.name || l.sku }}</p>
+                  @if (l.box; as b) { <p class="ac-tx">Caja {{ b.consecutive }} · {{ b.expiry ? 'Caduca ' + mesCorto(b.expiry) : 'Sin caducidad' }}</p> }
                 } @else {
                   <p class="ac-gr">{{ u.qty }} {{ u.qty === 1 ? 'leída' : 'leídas' }}</p>
                   <p class="ac-nm">{{ u.barcode }}</p>
@@ -86,7 +87,7 @@ const SENAL: Record<AvisoDeCarga['tipo'] | 'a_mano', TipoDeSenal> = {
                 <p class="ac-va">{{ va() }}</p>
                 <div class="ac-fila">
                   <button type="button" class="ac-bt" [disabled]="quitando()" (pointerdown)="$event.preventDefault()" (click)="deshacer(u)">Deshacer</button>
-                  @if (!u.aMano) {
+                  @if (!u.aMano && !u.lectura?.box) {
                     <button type="button" class="ac-bt" [attr.aria-expanded]="cuantas() !== null" (pointerdown)="$event.preventDefault()" (click)="alternarCuantas(u)">Varias iguales</button>
                   }
                 </div>
@@ -307,6 +308,7 @@ export class AndenContarComponent {
   readonly max = MAX_IGUALES;
   readonly cantidad = cantidad;
   readonly equivale = equivale;
+  readonly mesCorto = mesCorto;
   readonly contado = contado;
   readonly totalDe = totalDe;
   readonly llaveDe = llaveDe;

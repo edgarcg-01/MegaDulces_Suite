@@ -18,7 +18,7 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
-import { SEGUIMIENTO_COMPRA_TABS } from '../seguimiento-compra-tabs';
+import { ORDEN_COMPRA_TABS } from '../cadena-compra-tabs';
 
 /** Una sucursal con sus dos tipos lado a lado: es lo que se compara al decidir. */
 interface FilaSucursal { sucursal: string; compra: KeplerSwitchRow; traspaso: KeplerSwitchRow; telemarketing?: KeplerSwitchRow }
@@ -171,7 +171,7 @@ const ROTULO: Record<KeplerTipo, string> = { compra: 'Compra', traspaso: 'Traspa
   `],
 })
 export class ComprasKeplerEscrituraComponent implements OnInit {
-  readonly apartadoTabs = SEGUIMIENTO_COMPRA_TABS;
+  readonly apartadoTabs = ORDEN_COMPRA_TABS;
   /** [COT.7] El tercer tipo sólo aparece si la API lo trae: una columna vacía diría «apagado» sin saberlo. */
   readonly conTelemarketing = computed(() => this.rows().some((r) => r.tipo === 'telemarketing'));
   get tipos(): KeplerTipo[] {

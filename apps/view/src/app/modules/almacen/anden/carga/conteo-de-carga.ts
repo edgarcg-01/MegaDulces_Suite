@@ -38,7 +38,7 @@ export interface OpDeshacer extends OpBase {
 
 export type OpDeCarga = OpLeer | OpDeshacer;
 
-export type RazonPorResolver = 'desconocido' | 'ambiguo' | 'a_mano' | 'cerrada' | 'otra';
+export type RazonPorResolver = 'desconocido' | 'ambiguo' | 'a_mano' | 'cerrada' | 'caja' | 'otra';
 
 /** Una lectura que no sumó y espera que la persona la resuelva o la quite. Nunca se tira sola. */
 export interface PorResolver {
@@ -193,6 +193,15 @@ export function porResolver(op: OpLeer, e: unknown): PorResolver {
     }
     case 'carga_cerrada':
       return { ...base, razon: 'cerrada', texto: 'La carga ya estaba cerrada.' };
+    // `[PQ.199]` La etiqueta de una caja que no se cuenta: el servidor dice cuál y por qué. Reintentar no la cambia.
+    case 'caja_desconocida':
+    case 'caja_anulada':
+    case 'caja_ya_contada':
+    case 'caja_de_otra_sucursal':
+    case 'caja_una_por_una': {
+      const name = (e as { error?: { name?: unknown } }).error?.name;
+      return { ...base, razon: 'caja', name: typeof name === 'string' ? name : null, texto: motivoHttp(e as ErrorHttpLike, 'contar la caja') };
+    }
     default:
       return { ...base, razon: 'otra', texto: motivoHttp(e as ErrorHttpLike, 'guardar la lectura') };
   }

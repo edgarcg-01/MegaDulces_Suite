@@ -244,6 +244,23 @@ export function preguntaDeCantidad(rotulo: string | null | undefined): string {
   return `¿Cuánto encontraste, en ${n}?`;
 }
 
+/**
+ * `[ICR.SEG.13]` Con una parte ya puesta («1 caja»), la pregunta no supone la unidad que sigue: lo demás pueden ser piezas
+ * o paquetes (Edgar, 2026-12-18: «jamás debemos dejar al usuario bloqueado a una sola unidad de medida»). La unidad la
+ * dicen el botón elegido y la cuenta («1 caja + 2 paquetes = 352 piezas»).
+ */
+export const PREGUNTA_DE_LO_DEMAS = '¿Y cuánto más encontraste?';
+
+/**
+ * `[ICR.SEG.13]` El rótulo corto del botón de unidad (Edgar, 2026-12-18): «PZA», «PAQ», «CJA». El medio kilo, «½ KG»: su
+ * código («500») se leía como «unidades» y se guardaba la mitad (`[ICR.SEG.8]`). El nombre completo con su equivalencia
+ * («Cajas de 320 pz») queda para el lector de pantalla.
+ */
+export function rotuloCorto(unidad: string | null | undefined): string {
+  if (esMedioKilo(unidad)) return '½ KG';
+  return String(unidad ?? '').trim().toUpperCase();
+}
+
 export interface OpcionDeUnidad { unit: string; factor: number; texto: string }
 
 /** Las unidades en que se puede contar, de menor a mayor: «Piezas», «Cajas de 24 pz». */
@@ -281,6 +298,42 @@ export function totalEnBase(valor: number | null, unidad: string | null, t: Pick
   return `Son ${NUM.format(valor * u.factor)} ${nombreDeUnidad(t.unit_base, valor * u.factor !== 1)}`;
 }
 
+// ── `[ICR.SEG.13]` Varias unidades en una captura («1 caja + 2 paquetes») ─────────────────────────────────────
+
+/** Una parte de lo contado, en la unidad de la ficha (`CJA`). */
+export interface ParteContada { unit: string; quantity: number }
+
+/** Agrega una parte; si la unidad ya estaba se suma a esa (el servidor rechaza la unidad repetida). Sin cantidad, nada. */
+export function agregarParte(partes: readonly ParteContada[], unit: string | null, quantity: number | null): ParteContada[] {
+  if (!unit || quantity == null || !Number.isFinite(quantity) || quantity <= 0) return [...partes];
+  const i = partes.findIndex((p) => p.unit === unit);
+  if (i < 0) return [...partes, { unit, quantity }];
+  return partes.map((p, j) => (j === i ? { unit, quantity: +(p.quantity + quantity).toFixed(3) } : p));
+}
+
+/** «1 caja + 2 paquetes», con los nombres del teléfono (el medio kilo, por su nombre). */
+export function textoDePartes(partes: readonly ParteContada[]): string {
+  return partes.map((p) => `${NUM.format(p.quantity)} ${nombreDeUnidad(p.unit, p.quantity !== 1)}`).join(' + ');
+}
+
+/**
+ * «1 caja + 2 paquetes = 352 piezas»: la suma con los factores de la ficha, para que la persona confirme antes de guardar.
+ * Una unidad que la ficha no tiene no se suma con un factor inventado: se dice lo tecleado, sin total.
+ */
+export function cuentaDeLasPartes(partes: readonly ParteContada[], t: Pick<MyFollowUpTask, 'units' | 'unit_base'>): string | null {
+  if (!partes.length) return null;
+  const texto = textoDePartes(partes);
+  const factores = partes.map((p) => (t.units ?? []).find((u) => u.unit === p.unit)?.factor ?? null);
+  if (factores.some((f) => f == null) || !t.unit_base) return texto;
+  const total = +partes.reduce((s, p, i) => s + p.quantity * (factores[i] as number), 0).toFixed(3);
+  return `${texto} = ${NUM.format(total)} ${nombreDeUnidad(t.unit_base, total !== 1)}`;
+}
+
+/** La unidad que sigue: la primera de la ficha que todavía no se usó. */
+export function siguienteUnidad(opciones: readonly { unit: string }[], partes: readonly ParteContada[]): string | null {
+  return opciones.find((o) => !partes.some((p) => p.unit === o.unit))?.unit ?? null;
+}
+
 /** Lo que se pide: «Búscalo» si el inventario no lo encontró, «Recuéntalo» si lo contó distinto a Kepler. */
 export function tituloDeTarea(t: Pick<MyFollowUpTask, 'kind'>): string {
   return t.kind === 'buscar' ? 'Búscalo' : 'Recuéntalo';
@@ -294,11 +347,18 @@ export function lineaDeHistoria(linea: string): string {
   const l = (linea ?? '').replace(/^\[13\+13 · [A-Z0-9]+\]\s*/, '');
   // La nota que escribe el servidor al recontar: «2026-12-14 contó 2 CJA (60 PZA) en TA033, por <uuid>». En pantalla, el
   // día corto y la unidad del vocabulario; sin el uuid de quién (la ficha ya dice «Quién», con su nombre).
-  const r = l.match(/^(\d{4}-\d{2}-\d{2}) contó ([\d.]+) (\S+) \(([\d.]+) (\S+)\)( en \S+)?, por [0-9a-f-]{36}$/i);
+  // `[ICR.SEG.13]` Con varias unidades, lo tecleado son partes: «contó 1 CJA + 2 PAQ (352 PZA)».
+  const r = l.match(/^(\d{4}-\d{2}-\d{2}) contó ([\d.]+ \S+(?: \+ [\d.]+ \S+)*) \(([\d.]+) (\S+)\)( en \S+)?, por [0-9a-f-]{36}$/i);
   if (!r) return l;
-  const tecleado = cantidad(Number(r[2]), r[3]);
-  const base = cantidad(Number(r[4]), r[5]);
-  return `${diaCorto(r[1] + 'T12:00:00')}: contó ${tecleado}${base !== tecleado ? ` (${base})` : ''}${r[6] ?? ''}`;
+  const tecleado = r[2]
+    .split(' + ')
+    .map((p) => {
+      const [n, u] = p.split(' ');
+      return cantidad(Number(n), u);
+    })
+    .join(' + ');
+  const base = cantidad(Number(r[3]), r[4]);
+  return `${diaCorto(r[1] + 'T12:00:00')}: contó ${tecleado}${base !== tecleado ? ` (${base})` : ''}${r[5] ?? ''}`;
 }
 
 /** `[ICR.SEG.12]` Lo que dice la pantalla vacía: terminó su lista, la lista terminó sin ella, o no tiene nada. */

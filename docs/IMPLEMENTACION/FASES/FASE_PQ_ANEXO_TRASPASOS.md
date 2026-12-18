@@ -1184,7 +1184,7 @@ despliegue recibe «recárgala y vuelve a generarlo».
 
 ## 12. Anexo T.7 — El traspaso aprobado que no sale (`[PQ.198]`, ficha, 2026-12-17)
 
-**Estado: R1 en código, el motor (envío 1 de 2), local y sin PR.** Francisco pidió empezar por aquí el 2026-12-17, antes que la R2
+**Estado: R1, el motor (envío 1) en prod: PR #818 fusionado (`2d079439f`) y su migración aplicada (la ficha de prod ya trae las tres columnas, 2026-12-17). Los avisos (envío 2) van en su PR, ya mirados en pantalla (§12.7).** Francisco pidió empezar por aquí el 2026-12-17, antes que la R2
 de §11, y ese día aceptó DT36–DT39; Edgar las firmó el mismo día. Lo hecho y lo que cambió contra el plan, en §12.6.
 
 ```
@@ -1322,5 +1322,134 @@ en `requisicion-oc.spec.ts`.
 revivirlo): la requisición queda aprobada con ese folio y el cierre ya no la ve. El cierre, en cambio, la cancela diciendo el folio.
 Si importa que digan lo mismo, se decide en R2.
 
-**Falta:** el PR (con el «sí» de Francisco), aplicar la migración antes de soltar, mirar la primera corrida del worker contra lo que
-dice Kepler, y el envío 2.
+**Falta:** mirar la primera corrida del worker contra lo que dice Kepler. El PR (#818) y la migración ya están en prod; el envío 2, en §12.7.
+
+### 12.7 R1, envío 2: los avisos (2026-12-17)
+
+Es el punto 7 de §12.3. No lleva migración ni permisos nuevos, y no cambia qué se manda ni cuándo: cambia lo que se lee.
+
+| Pieza | Dónde |
+|---|---|
+| Los motivos fijos del motor (repetido, no salió, tope, no se sabe) viven en un solo lugar, y de ahí se lee la causa | `traspaso-sin-salir.contract.ts` (nuevo); el motor importa de ahí |
+| Al generar o aprobar: «se están mandando a Kepler», no «en camino» | Pedido y «Lo pedido» |
+| «Lo pedido» abre una sección con los traspasos aprobados sin salir: cuántos por causa, los folios de lo que pide decisión, el reparto por quien surte de lo que espera solo, y un enlace a Requisiciones ya filtrada | `lo-pedido.component.ts`; Requisiciones lee `?kepler=sin_documento` |
+| En las filas, un traspaso que espera solo (tope, sin conexión, por confirmar) ya no va en rojo; lo repetido y el error, sí | ídem |
+| La ficha de un traspaso detenido dice por qué, con el nombre de quien surte y el día en que se cierra solo; lo frenado por lo ya pedido ofrece «Mandar de todos modos» (`push-kepler-forzado`) en lugar de «Reintentar» | `requisicion-en-kepler.ts`, `compras-requisicion-detalle.component.ts` |
+| Lo que cerró el sistema dice «No salió» en la ficha, en «Lo pedido» y en Autoabasto, no «Rechazada» ni «Cancelada» | ídem y `cerradoPorNoSalir` |
+| En Autoabasto, lo que Compras planeó y todavía no aprueba va aparte de lo aprobado: su propio aviso, «Compras lo tiene por aprobar» en el renglón y su propio texto en el «por qué» | servidor: `planeado_por_aprobar` y el plan `POR APROBAR`; pantalla: `almacen-autoabasto.component.ts`, `porques.util.ts` |
+
+**Lo que cambió contra el plan.** Nada de fondo. Una prueba nueva encontró un hueco que ya existía: si en «Lo pedido» no había nada
+por aprobar ni reciente, la ventana decía «Todavía no hay nada pedido» y escondía la sección nueva; ya cuenta los detenidos.
+
+**Pruebas.** Unidad (vitest): 48 casos nuevos en seis archivos, contracts 2,889 de 2,889, Compras y Almacén 3,580 de 3,580, y en
+`commercial-replenishment` sólo falla `[RQ.15]` de `requisicion-oc.spec.ts`, que es la heredada que `c21b7716b` arregla en `main`.
+Negativas vistas en rojo: «por aprobar» siempre falso, «por aprobar» con una parte ya aprobada, el día del cierre en UTC en lugar
+de México, la ficha sin «Mandar de todos modos» y el tope pintado en rojo. Cambió una prueba que ya existía, por el punto 7 de
+§12.3: `textoAprobadas` en `compras-pedido-real.component.spec.ts`, que fijaba «en camino»; ahora además exige que no lo diga.
+Las demás pruebas que fijan textos tocados siguen igual: «sale cuando se encienda su escritura a Kepler» en «Lo pedido», el error
+de una compra en la ficha y «Compras ya lo planeó» cuando no llega el dato nuevo.
+
+**Prueba visual (2026-12-17).** La vista del commit se compiló aparte y se miró contra los datos de prod, sólo leyendo (toda
+escritura se cortaba), en escritorio 1440×900, Fold 7 abierto 750×832 y celular 390×844, los dos últimos táctiles.
+
+- «Lo pedido» dice «Traspasos aprobados sin salir · 65»: 2 con error, en rojo y con sus folios, y 63 que esperan el tope, con el
+  reparto por quien surte. La API da lo mismo (63 + 2). «Ver los 65» abre Requisiciones con el filtro puesto y 65 en total.
+- Las fichas dicen por qué no salió y el día en que se cierran. Lo que cerró el sistema dice «No salió». Sin desplazamiento lateral en
+  ningún perfil.
+- El caso «Ya se pidió en Kepler» no existía ese día en prod: se **simuló** en el navegador sobre un traspaso real, para ver «Mandar de
+  todos modos» y su diálogo a 390 px. Sin confirmar nada.
+- Autoabasto no se pudo mirar con lo nuevo: prod todavía no manda `planeado_por_aprobar`, que nace en este envío, y lee como antes.
+
+Lo que se arregló por la prueba: el aviso de error no ponía punto antes de «Si no sale…» (`cierraFrase`, con su prueba). Los enlaces
+nuevos de «Lo pedido» medían 20 px de alto al dedo y ahora miden 44. A 390 px, el botón ancho dejaba el motivo de la ficha en una
+columna de 17 renglones; ahora baja debajo del texto. En el diálogo, el motivo y la nota salían más grandes que el aviso; ahora van
+en su tamaño.
+
+**Falta:** el merge del PR, mirar Autoabasto ya con el servidor nuevo y, en prod, ver que la sección de «Lo pedido»
+cuadre contra Requisiciones filtrada por «sin documento».
+
+## 13. Anexo T.8 — La caja viaja con su etiqueta (`[PQ.199]`, ficha, 2026-12-17)
+
+> ⚠️ **Para el dev de PQ.190 (Francisco):** esto toca la carga de traspaso. Se agrega por pedido de Edgar del 2026-12-17 y
+> cambia **DT26**. Lo que cambia en tu código está en «Rebanadas»; cada rebanada sale en su propio commit `[PQ.199]`.
+
+**El pedido, literal (Edgar, 2026-12-17):** *«por el momento enfoquémonos también en recibir traspasos de esta forma»* (como
+«Recibir camión»: caja por caja, con su caducidad y su etiqueta), y sobre la etiqueta: *«cuando es traspaso, ¿es necesario volver
+a generar la misma etiqueta? analiza o estructura adecuadamente cómo lo debemos hacer»*. Después: *«separemos entonces los
+traspasos de las órdenes de entrada»* y *«sí, sepáralos así y comparte las piezas de caja»*.
+
+```
+FICHA: La caja viaja con su etiqueta
+1. Acto:       que una caja se etiquete UNA vez en su vida, al entrar a la empresa, y que en un traspaso se reconozca
+               por su etiqueta en vez de volver a pedirle caducidad y volver a imprimirla.
+2. Quién:      quien recibe la carga de traspaso en la sucursal destino; la PC del andén imprime.
+3. Cuándo:     con cada carga de traspaso. Piloto: Padre Hidalgo (01), además de la 07 de DT14.
+4. Tamaño:     GRANDE. A.5: un papel · cantidades, sí · cambia un dato que otros leen (la caja y dónde está), sí ·
+               no escribe en Kepler · evento con gente, no.
+5. Datos:      la caja (`commercial.receiving_boxes`, PQ.112.12) y sus eventos; las lecturas de la carga
+               (`commercial.receiving_scans`, PQ.193). Nada nuevo del ODS.
+6. Heredado:   `ReceivingBoxesService.registrarEn` (numera las cajas dentro de la transacción de quien llama), la
+               etiqueta horizontal y el envío a la PC del andén (`recepcion-etiquetas.gateway.ts`), de PQ.112.13.
+7. Decisiones: DT40–DT43, abajo. Edgar aprobó la regla y la separación el 2026-12-17.
+8. Rebanadas:  R1 la caja etiquetada se cuenta por su etiqueta → R2 la caja sin etiqueta se etiqueta una vez con su
+               caducidad → R3 la pantalla de la carga → piloto en Padre Hidalgo.
+9. Pruebas:    contra Postgres real con el rol de la app: una caja no se cuenta dos veces (ni en dos cargas), deshacer la
+               libera, una caja de otra sucursal se rechaza, cerrar deja el evento de traspaso; repetir la etiquetación no
+               duplica cajas.
+```
+
+**Lo medido** (2026-12-17, `pg-prod`, sólo lectura):
+
+- **Las cajas viajan enteras.** De CEDIS a Padre Hidalgo, en 30 días: 1,003 de 1,003 renglones con presentación de caja
+  traen cajas completas (cantidad múltiplo del factor). Control con el factor alterado: 29 de 1,003; con la cantidad
+  alterada: 0. Esos renglones son el 94 % de los de CEDIS (1,051).
+- **Hoy sólo Padre Hidalgo etiqueta:** 143 cajas desde el 2026-12-16, todas por la recepción contra la OC. CEDIS no etiqueta,
+  y de CEDIS sale más de la mitad de lo que llega a Padre Hidalgo (171 de unos 330 embarques en 30 días). Hoy, todo lo que
+  llega por traspaso a Padre Hidalgo viene **sin** etiqueta de la Suite.
+- **El número de caja no se confunde con un código de producto:** de 361,616 códigos de `kdii` (las nueve casillas que lee
+  `kdiiPorCodigo`), ninguno tiene la forma `4` + 9 dígitos; 207 tienen 10 dígitos (control del patrón).
+
+**Compras y traspasos, separados** (Edgar, 2026-12-17). Son dos actos: la compra trae a un proveedor, nace una deuda y se
+escribe la `X-A-40` en una base; el traspaso es nuestro, no mueve dinero y escribe `U-A-50` en el destino y el descuento en el
+origen. Compras se recibe en «Recibir camión»; traspasos, en la carga de traspaso del Andén (DT10). **Lo que se comparte es la
+caja**: su número, su caducidad, su etiqueta, la PC que la imprime y reconocerla al escanearla.
+
+| | Decisión | Estado |
+|---|---|---|
+| **DT40** | **Una caja, una etiqueta, toda su vida.** La etiqueta nace en la primera entrada a la empresa. En un traspaso, la caja etiquetada se **escanea**: el sistema sabe qué producto es, su caducidad y de dónde viene; no se pide caducidad ni se imprime. Si la etiqueta se rompió, se reimprime **la misma** (mismo número) | ✅ Edgar, 2026-12-17 |
+| **DT41** | **La caja que llega sin etiqueta se etiqueta una vez en el destino**, con su caducidad, y desde ahí la acompaña. **Cambia DT26**: en la carga de traspaso sí se pide la caducidad de lo que se cuenta por código de producto | ✅ Edgar, 2026-12-17 |
+| **DT42** | **Lo que no es caja** (piezas sueltas, un producto sin caja en la ficha) no lleva etiqueta de caja; su caducidad sigue en «Por fechar», como decía DT26 | Técnica (Claude), se anuncia |
+| **DT43** | **Dónde está una caja lo dice su último evento** `traspasada` (`despues.sucursal`), no una columna nueva: la caja sigue diciendo dónde se recibió y cada traspaso deja quién, cuándo y a dónde (ley 3) | Técnica (Claude), se anuncia |
+
+**Rebanadas:**
+
+- **R1 — La caja etiquetada se cuenta por su etiqueta** (C0–C2). Una migración: `receiving_scans.box_id` (nulo, con índice
+  único mientras la lectura esté viva: una caja no se cuenta dos veces) y el evento `traspasada` en las cajas. La lectura de
+  una caja guarda como código `C` + su clave, para que el reparto entre embarques la resuelva igual que una caja leída por
+  código. En `leer`, un código `4` + 9 dígitos que es una caja vigente **de la sucursal que embarca** se
+  vuelve una lectura de UNA caja de su producto, con su factor (`uxc`); «Varias iguales» no aplica (cada caja tiene su
+  número). Una caja de otra sucursal, anulada o ya contada se rechaza con su motivo. `deshacer` la libera. `cerrar` deja el
+  evento `traspasada` con el destino y el embarque.
+- **R2 — La caja sin etiqueta se etiqueta una vez** (C1–C2). Después de «Terminé de contar», por producto contado por código:
+  la caducidad, y el servidor numera esas cajas con `registrarEn` (sucursal destino, embarque en la etiqueta) y las manda a la
+  PC. Cerrar exige la caducidad de esos productos, o «No trae».
+- **R3 — La pantalla** (C3). La caducidad de las cajas sin etiqueta va en «Diferencias», antes de «Cerrar recepción»; al
+  cerrar se dice cuántas etiquetas salieron y dónde. Cinco preguntas por escrito antes de dibujarla.
+- **Piloto:** Padre Hidalgo, con sus dos encargados de recibir, que ya tienen el permiso de recibir con alcance a la 01.
+
+**Construido** (2026-12-17, `[PQ.199]`, sin soltar todavía):
+
+| | Decisión | Estado |
+|---|---|---|
+| **DT44** | **R2 se enciende por sucursal** con el interruptor `etiqueta_traspaso` de `commercial.kepler_push_switch` (ley 15). Sin él, pedir la caducidad al cerrar le habría pegado al piloto de Morelia Madero (DT14), que hoy cierra sin fechas (DT26) desde una pantalla que todavía no la pide. Nace sólo para Padre Hidalgo y **apagado**; sin renglón, la sucursal cierra como hoy | Técnica (Claude), se anuncia |
+| **DT45** | **Un cierre repetido no vuelve a pedir la caducidad**: lo que ya se etiquetó con su llave (`pq199:<vale>:<clave>`) sale de «por etiquetar», y repetirlo devuelve las mismas cajas con sus mismas fechas. Desde el teléfono sin PC abierta, «Mandar otra vez» repite el cierre y vuelve a mandar las etiquetas | Técnica (Claude), se anuncia |
+| **DT46** | **La ficha de la caja nueva es la de la sucursal que recibe** (`v_kepler_unit_ladder` de la 01). Si el producto no está en su ficha o no hay color de rollo del mes, ese embarque **no cierra** y dice por qué: un vale cerrado sin las etiquetas de sus cajas no tendría cómo imprimirlas después (ley 6) | Técnica (Claude), se anuncia |
+
+- **Probado:** el servidor tipa sin errores nuevos y pasan sus pruebas (335); las nuevas cubren lo que se etiqueta, las
+  caducidades pedidas y lo ya etiquetado (con prueba negativa). El frente tipa con `ngc` y pasan las 354 del Andén, con las
+  de la carga sin tocar. La prueba contra Postgres real (`receiving-load.caja.it.spec.ts`) corre en el CI: aquí, NO MEDIDO.
+- **Antes de encender en Padre Hidalgo:** el renglón `recepcion_traspaso` de la 01 (que la 01 reciba por carga) y
+  `etiqueta_traspaso` encendido; una carga de prueba con sus dos encargados, mirada en el teléfono y en la PC del andén con
+  la TSC. Sin eso, la pantalla queda **sin validación visual**.
+- ⚠️ **La prueba de la carga contra base real de Francisco** (`receiving-load.servicio-real.spec.ts`, que el CI no corre)
+  cierra sin caducidades: con el interruptor apagado en su sucursal de prueba sigue igual; no se tocó.

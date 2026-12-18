@@ -9,7 +9,8 @@ import { LOCATION_MOTIVO_MAX, type SetLocationEstadoResult } from '@megadulces/c
 import { AlmacenUbicacionesCatalogoService } from '../almacen-ubicaciones-catalogo.service';
 import { motivoHttp, type ErrorHttpLike } from '../shared/http-motivo';
 import {
-  avisoDeLaBaja, contarLaBaja, cuerpo, fraseDeLaCuenta, nombreDelAlcance, porQueNoSePuede,
+  avisoDeLaBaja, contarElAlta, contarLaBaja, cuerpo, fraseDeLaCuenta, fraseDelAlta, loQueSeBorra,
+  nombreDelAlcance, porQueNoSePuede, porQueNoSePuedeAlta,
   type Alcance, type UbicacionDelAlcance,
 } from './ubicaciones-baja.logica';
 
@@ -35,6 +36,22 @@ import {
  * ⛔ **La destructiva se distingue de la navegación**: va en rojo, con su propio renglón, y es la
  * única del diálogo. ⛔ Y el botón de después dice «Volver a darlas de alta», no «Deshacer»:
  * devuelve el LUGAR, no el CONTENIDO.
+ *
+ * ---
+ *
+ * `[UB.VN.12]` **Y el alta, para la que no hay vuelta inmediata.** Hasta hoy reactivar sólo existía
+ * en la barra de deshacer, que vive mientras la pantalla no se recarga: una ubicación que dio de
+ * baja otra persona, o uno mismo la semana pasada, **no tenía salida en ninguna pantalla** y se
+ * reactivaba por SQL. Eso es un estado sin salida (ley 3). El servidor ya aceptaba `activa` desde
+ * `[UB.VN.3]`; lo que faltaba era la puerta. La misma pieza hace los dos actos (ley 9): cambia el
+ * parámetro, no la pantalla.
+ *
+ * — *Medido en prod el 2026-12-18: **34 ubicaciones** dadas de baja sin forma de volver — 24 en La
+ * Piedad Abastos, 9 en el pasillo H de Padre Hidalgo y 1 en su bodega.*
+ *
+ * ⛔ **El alta BORRA el motivo** (`motivo_estado` vuelve a `null`) y **no hay tabla de historial**:
+ * el diálogo lo nombra entero antes de confirmar, porque es la última vez que alguien lo puede
+ * leer. Y no se pinta en rojo: devuelve un lugar, no lo quita.
  */
 @Component({
   selector: 'app-ubicaciones-baja',
@@ -43,8 +60,22 @@ import {
   imports: [FormsModule, ButtonModule, DialogModule, TextareaModule],
   template: `
     <p-dialog [visible]="!!alcance()" (visibleChange)="!$event && cerrar()" [modal]="true"
-      [style]="{ width: '480px' }" [header]="'Dar de baja ' + donde()" [dismissableMask]="!guardando()">
-      @if (alcance()) {
+      [style]="{ width: '480px' }" [header]="(esAlta() ? 'Dar de alta ' : 'Dar de baja ') + donde()" [dismissableMask]="!guardando()">
+      @if (alcance() && esAlta()) {
+        <!-- [UB.VN.12] El alta. Mismo orden que la baja: primero la cuenta, que es lo que decide. -->
+        <div class="ubb">
+          <p class="ubb-cuenta">{{ fraseAlta() }}</p>
+          <!--
+            ⛔ Lo que se borra, con cada razón escrita entera. El servidor pone el motivo en nulo
+            y NO hay historial: después de confirmar, esto no existe en ningún lado.
+          -->
+          @if (borra(); as b) {
+            <p class="ubb-ayuda ubb-bad">{{ b }}</p>
+          }
+          @if (error(); as e) { <p class="ubb-error" role="alert">{{ e }}</p> }
+        </div>
+      }
+      @if (alcance() && !esAlta()) {
         <div class="ubb">
           <!-- 1 · La cuenta por delante: lo primero, porque es lo que decide si sigue. -->
           <p class="ubb-cuenta" [class.ubb-pierde]="cuenta().conProducto > 0">{{ frase() }}</p>
@@ -71,11 +102,19 @@ import {
         <button pButton type="button" [text]="true" severity="secondary" (click)="cerrar()" [disabled]="guardando()">
           <span class="p-button-label">Cancelar</span>
         </button>
-        <!-- ⛔ La única destructiva del diálogo, en rojo y separada de la navegación. -->
-        <button pButton type="button" severity="danger" (click)="confirmar()"
-          [disabled]="!!falta() || guardando()" [attr.aria-disabled]="!!falta() || guardando()">
-          <span class="p-button-label">{{ guardando() ? 'Dando de baja…' : 'Dar de baja' }}</span>
-        </button>
+        @if (esAlta()) {
+          <!-- [UB.VN.12] Devuelve un lugar: NO va en rojo. Lo irreversible (el motivo) ya está dicho arriba. -->
+          <button pButton type="button" (click)="confirmarAlta()"
+            [disabled]="!!faltaAlta() || guardando()" [attr.aria-disabled]="!!faltaAlta() || guardando()">
+            <span class="p-button-label">{{ guardando() ? 'Dando de alta…' : 'Dar de alta' }}</span>
+          </button>
+        } @else {
+          <!-- ⛔ La única destructiva del diálogo, en rojo y separada de la navegación. -->
+          <button pButton type="button" severity="danger" (click)="confirmar()"
+            [disabled]="!!falta() || guardando()" [attr.aria-disabled]="!!falta() || guardando()">
+            <span class="p-button-label">{{ guardando() ? 'Dando de baja…' : 'Dar de baja' }}</span>
+          </button>
+        }
       </ng-template>
     </p-dialog>
 
@@ -136,6 +175,11 @@ export class UbicacionesBajaComponent {
   readonly alcance = input<Alcance | null>(null);
   /** Las ubicaciones del alcance, para contar sin preguntarle al servidor. */
   readonly ubicaciones = input<readonly UbicacionDelAlcance[]>([]);
+  /**
+   * `[UB.VN.12]` Qué acto es. `baja` por omisión para que todo lo que ya la usaba siga igual sin
+   * tocarse: el modo nuevo se pide, no se hereda.
+   */
+  readonly accion = input<'baja' | 'alta'>('baja');
 
   readonly cerrado = output<void>();
   /** Algo cambió en el servidor: la pantalla que la usa vuelve a leer. */
@@ -152,6 +196,13 @@ export class UbicacionesBajaComponent {
   readonly cuenta = computed(() => contarLaBaja(this.ubicaciones()));
   readonly frase = computed(() => fraseDeLaCuenta(this.cuenta(), this.donde()));
   readonly falta = computed(() => porQueNoSePuede(this.cuenta(), this.motivo()));
+
+  /** `[UB.VN.12]` Lo del alta, aparte de lo de la baja: dos actos, dos cuentas, una sola pieza. */
+  readonly esAlta = computed(() => this.accion() === 'alta');
+  readonly cuentaAlta = computed(() => contarElAlta(this.ubicaciones()));
+  readonly fraseAlta = computed(() => fraseDelAlta(this.cuentaAlta(), this.donde()));
+  readonly borra = computed(() => loQueSeBorra(this.cuentaAlta()));
+  readonly faltaAlta = computed(() => porQueNoSePuedeAlta(this.cuentaAlta()));
 
   cerrar(): void {
     if (this.guardando()) return;
@@ -179,6 +230,36 @@ export class UbicacionesBajaComponent {
         error: (e) => {
           this.guardando.set(false);
           this.error.set(this.enPalabras(e, 'dar de baja las ubicaciones'));
+        },
+      });
+  }
+
+  /**
+   * `[UB.VN.12]` El alta pedida desde el mapa, sobre algo que YA estaba de baja. Cierra el diálogo
+   * en cuanto el servidor contesta y deja que la pantalla vuelva a leer: la barra de deshacer no
+   * aplica acá, porque lo que se deshace es la baja, y para volver a bajarla está su propio botón.
+   */
+  confirmarAlta(): void {
+    const a = this.alcance();
+    if (!a || this.faltaAlta() || this.guardando()) return;
+    this.guardando.set(true); this.error.set(null);
+    this.svc.setEstado(cuerpo(this.warehouseId(), a, 'activa'))
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          this.guardando.set(false);
+          this.toast.add({
+            severity: 'success',
+            summary: r.cambiadas === 1 ? '1 ubicación de alta otra vez' : `${r.cambiadas} ubicaciones de alta otra vez`,
+            detail: 'Los lugares volvieron vacíos: lo que tenían asignado no regresa.',
+            life: 10000,
+          });
+          this.cambio.emit(r);
+          this.cerrado.emit();
+        },
+        error: (e) => {
+          this.guardando.set(false);
+          this.error.set(this.enPalabras(e, 'volver a darlas de alta'));
         },
       });
   }

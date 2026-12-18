@@ -22,8 +22,9 @@ const QUIEN = '00000000-0000-0000-0000-0000000004e4';
 const ANA = '00000000-0000-0000-0000-0000000a4401';
 const BETO = '00000000-0000-0000-0000-0000000a4402';
 const MIG = '20261217134701_ne44a_el_sueldo_pactado_con_vigencia';
+const MIG_C = '20261217161208_ne44c_el_banco_pactado';
 const mig = (n: string) => createRequire(__filename)(resolvePath(__dirname, '../../../../../database/migrations-newdb', `${n}.js`)) as { up: (k: Knex) => Promise<void> };
-const IMP = { weeklyPayMinor: '250000', baseMinor: '400000', pantryMinor: '10000', punctualityMinor: '40000', attendanceMinor: '40000' };
+const IMP = { weeklyPayMinor: '250000', baseMinor: '400000', pantryMinor: '10000', punctualityMinor: '40000', attendanceMinor: '40000', bankMinor: '0' };
 
 suite('[NE.4.4] el sueldo pactado (Postgres real, como app_runtime, transacción revertida)', () => {
   let knex: Knex;
@@ -59,6 +60,7 @@ suite('[NE.4.4] el sueldo pactado (Postgres real, como app_runtime, transacción
     }
     await trx.raw(`GRANT SELECT ON identity.users TO app_runtime`);
     if (!(await trx.raw(`SELECT to_regclass('hr.agreed_salaries') AS t`)).rows[0].t) await mig(MIG).up(trx);
+    if (!(await trx.schema.withSchema('hr').hasColumn('agreed_salaries', 'bank_minor'))) await mig(MIG_C).up(trx);
     for (const [id, nombre] of [[ANA, 'Ana Prueba Sueldo'], [BETO, 'Beto Prueba Sueldo'], [QUIEN, 'Quien Firma Prueba']]) {
       await trx.raw(
         `INSERT INTO identity.users (id, tenant_id, username, nombre, password_hash, role_name)
@@ -138,5 +140,17 @@ suite('[NE.4.4] el sueldo pactado (Postgres real, como app_runtime, transacción
     await expect(svc.ligar(sin!.id, BETO)).rejects.toThrow(/otra persona/);
     const despues = await svc.listar();
     expect(despues.sinPersona.find((s) => s.accessCode === 'P-0001')).toBeUndefined();
+  });
+  it('[R4c] el banco pactado viaja con el sueldo: más que lo pactado se rechaza y la app no lo edita', async () => {
+    const NUEVO = '00000000-0000-0000-0000-0000000a4404';
+    await trx.raw(`INSERT INTO identity.users (id, tenant_id, username, nombre, password_hash, role_name) VALUES (?, ?, 'prueba_a4404', 'Dora Prueba Sueldo', 'x', 'administrativo')`, [NUEVO, M]);
+    await expect(svc.cambiar(NUEVO, cambio({ bankMinor: '250001' }))).rejects.toThrow(/efectivo quedaría negativo/);
+    const r = await svc.cambiar(NUEVO, cambio({ bankMinor: '200000' }));
+    expect(r.tramo).toMatchObject({ weeklyPayMinor: '250000', bankMinor: '200000' });
+    expect((await svc.historia(NUEVO)).tramos[0]).toMatchObject({ bankMinor: '200000' });
+    await expect(trx.transaction(async (sp) => {
+      await sp.raw(`SET LOCAL ROLE app_runtime`);
+      await sp.raw(`UPDATE hr.agreed_salaries SET bank_minor = 1 WHERE id = ?`, [r.tramo.id]);
+    })).rejects.toThrow(/permission denied|permiso denegado/i);
   });
 });

@@ -7,7 +7,7 @@ import {
 
 import { claveFicha } from '../../commercial-quotes/kepler-pedido-tlmk';
 import { factorPresentacionFicha, type FilaFichaKepler } from '../../commercial-replenishment/ficha-kepler';
-import { armarTicket, motivoDelCosto, type ClienteTicket, type FichaTicket, type LineaPedidoTicket, type PlanTicket } from './ticket-kepler.armador';
+import { armarTicket, motivoDelCosto, type CapturaTicket, type ClienteTicket, type FichaTicket, type LineaPedidoTicket, type PlanTicket } from './ticket-kepler.armador';
 import { cuentaDeVentas, facturaDelTicket } from './ticket-kepler.factura';
 import { motivoTicketAMano, type TicketAMano } from './ticket-kepler.compuerta';
 
@@ -57,6 +57,8 @@ export interface EntregaTicket {
    * no se escribe. Ausente = no se busca (el ensayo).
    */
   aMano?: { desde: string; ignorar: string[] };
+  /** `[MCP.74]` Con qué pagó el cliente. Ausente = efectivo (el ensayo y las pruebas de antes); el servicio siempre lo manda. */
+  medio?: CapturaTicket['medio'];
 }
 
 export interface KeplerTicketEscrito {
@@ -396,7 +398,7 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
       const fT = await reservarFolioKepler(c, { sucursal: e.sucursal, grupo: 'U', naturaleza: 'D', tipo: 10, serie: e.caja });
       if (!fT.ok) return await this.deshacer(c, rechazo(fT.motivo));
       if (!FOLIO.test(fT.valor.folio)) return await this.deshacer(c, rechazo(`Folio de ticket inválido: ${fT.valor.folio}`));
-      const captura = { caja: e.caja, apertura: caja.apertura, folio: fT.valor.folio, fecha: hoy, hora, usuario: CAPTURISTA_SUITE, vendedor: e.vendedor, marca: e.marca };
+      const captura = { caja: e.caja, apertura: caja.apertura, folio: fT.valor.folio, fecha: hoy, hora, usuario: CAPTURISTA_SUITE, vendedor: e.vendedor, marca: e.marca, medio: e.medio };
       const r = armarTicket({ lineas: e.lineas, descuentoCanasta: e.descuentoCanasta }, mapa, cliente, captura);
       if (!r.ok) return await this.deshacer(c, rechazo(r.motivos));
       const plan = r.plan;

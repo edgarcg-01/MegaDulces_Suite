@@ -2,7 +2,9 @@ import { cobroYaEnKepler, type CobroClienteDto, type CobrosClientesDto, type Mot
 
 import type { FacturaQueCuadra } from '../../collection-deposits/facturas-que-cuadran';
 import type { HechosCobrosClientes } from './cobros-clientes.query';
-import { MOTIVOS_QUE_REPARTE_LA_PERSONA, doctoDe, esFacturaFiscal, formaDePagoDelRenglon, proponerCobro, type PropuestaCobro } from './propuesta-cobro';
+import {
+  FACTURAS_MAXIMAS_POR_COBRO, MOTIVOS_QUE_REPARTE_LA_PERSONA, doctoDe, esFacturaFiscal, formaDePagoDelRenglon, proponerCobro, type EleccionDeReparto, type PropuestaCobro,
+} from './propuesta-cobro';
 import { saldoAlDia, testigoDeKepler, type CobroKepler } from './sombra-cobro';
 
 /**
@@ -245,6 +247,90 @@ export function cuentasParaRepartir(
       return Math.round(vivas.reduce((s, f) => s + Number(f.saldo), 0) * 100) >= centavos;
     })
     .map((k) => ({ sucursal: k.sucursal, cliente: k.cliente.trim().toUpperCase(), nombre: k.nombre ?? null }));
+}
+
+/**
+ * `[CAU.4.6]` **El reparto que hace la Suite sola** (Edgar, 2026-12-18: «hagámoslo en automático»). Puro: devuelve la
+ * elección que haría Crédito, o `null` si el depósito tiene que esperar a una persona. La elección la vuelve a revisar
+ * `repartirCobro` en el servidor y Kepler al armar el alta, igual que la de la persona.
+ *
+ * Sólo reparte cuando no hay nada que decidir:
+ *  - de las cuentas que el depósito reconoce, **una sola** tiene algo por cobrar hasta la fecha del depósito (cualquier
+ *    documento con saldo, fiscal o no): con dos, el dinero puede ser de cualquiera. ⭐ No se pide «una sola cuenta»: el
+ *    mismo código existe en las nueve sucursales (el maestro no está sincronizado), y medido el 2026-12-18 los 12
+ *    depósitos «sin factura exacta» que esperaban a Crédito reconocían 9 cuentas cada uno; con esa regla no se
+ *    repartía ninguno. Sólo cuentan las sucursales donde la Suite registra cobros (`activas`): CEDIS tiene remisiones
+ *    abiertas de 349 clientes y **cero** cobros en Kepler en 120 días (medido el 2026-12-18), así que ningún depósito
+ *    se aplica ahí, y con ella en la cuenta ningún código quedaba con una sola. Y esa cuenta es de las que se pueden repartir (`cuentasParaRepartir`: forma de pago medida,
+ *    sucursal encendida, facturas que alcanzan, Kepler sin el cobro);
+ *  - la Suite nunca lo intentó (lo rechazado o en duda espera a una persona);
+ *  - ⛔ Kepler no tiene **ningún** cobro de **ninguna** de esas cuentas desde 3 días antes del depósito, de cualquier
+ *    importe: si Crédito ya lo capturó partido en varios cobros, `cobroDelDepositoEnKepler` no lo ve (busca el importe
+ *    exacto) y repartirlo otra vez aplicaría dos veces el mismo dinero.
+ *
+ * La regla de imputación: si una factura viva vale exactamente el depósito, ésa (la más vieja, si hay varias): el cliente
+ * pagó esa factura. Si no, de la más vieja a la más nueva, y la última se paga en parte. Sólo facturas fiscales fechadas
+ * hasta el depósito; hasta `FACTURAS_MAXIMAS_POR_COBRO`. Y todas timbradas `PPD`: con una viva PUE o sin timbre, no reparte.
+ */
+export function repartoAutomatico(
+  x: CobroClienteDto,
+  hechos: HechosCobrosClientes,
+  textos: ReadonlyMap<string, HechosCobrosClientes['depositos'][number]['textos']>,
+  activas: ReadonlySet<string>,
+  formasMedidas: ReadonlySet<string>,
+): EleccionDeReparto | null {
+  if (x.registro) return null;
+  const de = (k: { sucursal: string; cliente: string }) => (o: { sucursal: string; cliente: string }) =>
+    o.sucursal === k.sucursal && o.cliente.trim().toUpperCase() === k.cliente.trim().toUpperCase();
+  const conSaldo = x.cuentas.filter((k) => activas.has(k.sucursal)
+    && hechos.facturas.some((f) => de(k)(f) && Number(f.saldo) > 0.005 && f.fecha <= x.fecha_banco));
+  if (conSaldo.length !== 1) return null;
+  const cuentas = cuentasParaRepartir(x, hechos, textos, activas, formasMedidas);
+  if (cuentas.length !== 1 || !de(conSaldo[0])(cuentas[0])) return null;
+  const { sucursal, cliente } = cuentas[0];
+  const desde = sumarDiasIso(x.fecha_banco, -DIAS_COBRO_PREVIO);
+  if (x.cuentas.some((k) => hechos.cobros.some((c) => de(k)(c) && c.fecha_pago.slice(0, 10) >= desde))) return null;
+
+  const vivas = hechos.facturas
+    .filter((f) => f.sucursal === sucursal && f.cliente.trim().toUpperCase() === cliente && esFacturaFiscal(f.doc_code)
+      && Number(f.saldo) > 0.005 && f.fecha <= x.fecha_banco)
+    .sort((a, b) => (a.fecha + doctoDe(a)).localeCompare(b.fecha + doctoDe(b)));
+  // ⛔ Sólo una factura PPD lleva complemento de pago: Kepler no ofrece una PUE ni una sin timbre en el cobro CFDI. Y si
+  // el cliente debe alguna de ésas, el dinero pudo ser para ella: decide Crédito (medido el 2026-12-18: 7 PUE y 14 sin
+  // timbre vivas, en 5 y 11 clientes; el primer reparto automático se rechazó por una PUE).
+  if (vivas.some((f) => f.metodo_pago !== 'PPD')) return null;
+  const importe = Math.round(x.importe * 100);
+  const exacta = vivas.find((f) => Math.round(Number(f.saldo) * 100) === importe);
+  if (exacta) return { sucursal, cliente, facturas: [{ docto: doctoDe(exacta), monto: importe / 100 }] };
+
+  let resta = importe;
+  const facturas: EleccionDeReparto['facturas'] = [];
+  for (const f of vivas) {
+    if (resta <= 0) break;
+    const monto = Math.min(Math.round(Number(f.saldo) * 100), resta);
+    facturas.push({ docto: doctoDe(f), monto: monto / 100 });
+    resta -= monto;
+  }
+  if (resta > 0 || !facturas.length || facturas.length > FACTURAS_MAXIMAS_POR_COBRO) return null;
+  return { sucursal, cliente, facturas };
+}
+
+/**
+ * `[CAU.4.6]` Los depósitos que la pasada sin clic reparte sola, con su elección, de lo más viejo a lo más nuevo: los de
+ * una sucursal con su interruptor de reparto sin clic. Puro.
+ */
+export function candidatosRepartoSinClic(
+  renglones: readonly CobroClienteDto[],
+  hechos: HechosCobrosClientes,
+  activas: ReadonlySet<string>,
+  formasMedidas: ReadonlySet<string>,
+  repartoSinClic: (sucursal: string) => boolean,
+): Array<{ renglon: string; eleccion: EleccionDeReparto }> {
+  const textos = new Map(hechos.depositos.map((d) => [d.line_key, d.textos]));
+  return [...renglones]
+    .sort((p, q) => p.fecha_banco.localeCompare(q.fecha_banco) || p.renglon_banco.localeCompare(q.renglon_banco))
+    .map((x) => ({ renglon: x.renglon_banco, eleccion: repartoAutomatico(x, hechos, textos, activas, formasMedidas) }))
+    .filter((c): c is { renglon: string; eleccion: EleccionDeReparto } => !!c.eleccion && repartoSinClic(c.eleccion.sucursal));
 }
 
 /**

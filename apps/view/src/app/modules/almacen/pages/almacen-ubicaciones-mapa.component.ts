@@ -65,7 +65,7 @@ import { UbicacionesBajaComponent } from '../components/ubicaciones-baja.compone
 import type { Alcance, UbicacionDelAlcance } from '../components/ubicaciones-baja.logica';
 import { UbicacionesRevisionMapaComponent } from '../components/ubicaciones-revision-mapa.component';
 import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
-import { alturaDeCara, techoDeVolumen, fraccionDeAlto, avisoDelVolumen, avisoDeOrientacion, type AlturaDeCara } from '../croquis/volumen.logica';
+import { alturaDeCara, techoDeVolumen, fraccionDeAlto, avisoDelVolumen, avisoDeOrientacion, rielesDelMueble, type AlturaDeCara } from '../croquis/volumen.logica';
 import { numerarFrentes, frentesEnOrden, moverFoco } from '../croquis/navegacion.logica';
 import { carasDelDibujo, planoDelMapa, teclaEnLaCara, type CaraEnElMapa, type CorteDelHueco, type LugarEnElDibujo, type RotuloDeCorredor } from '../croquis/plano-mapa.logica';
 import { PlanoEditorComponent } from '../croquis/plano-editor.component';
@@ -412,7 +412,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
             señal y no pasaba nada en pantalla, y así llegó a prod. El propio diálogo se esconde
             solo cuando no hay alcance ([visible] ligado a alcance()), así que no estorba a nadie.
           -->
-          <app-ubicaciones-baja [warehouseId]="d.warehouse.id" [alcance]="bajaAlcance()" [ubicaciones]="bajaUbis()"
+          <app-ubicaciones-baja [warehouseId]="d.warehouse.id" [alcance]="bajaAlcance()" [ubicaciones]="bajaUbis()" [accion]="bajaAccion()"
             (cerrado)="bajaAlcance.set(null)" (cambio)="reload()" />
           @if (enCaptura()) {
             <app-ubicaciones-captura [warehouse]="d.warehouse" [ubicaciones]="d.ubicaciones" (cambio)="reload()" />
@@ -630,7 +630,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                            entre 0 y 1, nulo cuando no se pudo medir. Entonces la cara se dibuja
                            rasa y lo dice, en vez de fingir que es un mueble bajo. -->
                       <div class="ub-cara-bloque" [class.ub-sin-alto]="capa() === 'volumen' && altoDe(cara.id) === null"
-                        [style.--ub-alto]="altoDe(cara.id)">
+                        [style.--ub-alto]="altoDe(cara.id)" [style.--ub-niveles]="rielesDe(cara.id)">
                         <h3 class="ub-ph">{{ cara.nombre }}@if (capa() === 'volumen') {<span class="ub-vol-h">, {{ altoAria(cara.id) }}</span>}</h3>
                         @if (cara.frente; as fr) {
                           <!-- ⛔ [UB.CR.3.9] --ub-cols se declaraba en UN solo lugar del repo:
@@ -801,6 +801,16 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                           @if (puedeGestionar() && n.estado === 'activa') {
                             <button pButton type="button" class="p-button-sm p-button-text" [attr.aria-label]="'Ubicar productos en ' + n.code" (click)="ubicarAqui(n.code)"><span class="p-button-label">Ubicar aquí</span></button>
                           }
+                          <!--
+                            [UB.VN.12] El alta de UN nivel. Hace falta aparte de la del rack porque
+                            la baja casi nunca es pareja: medido el 2026-12-18, 6 de los 11 racks con
+                            alguna baja tienen niveles mezclados (TF16 de La Piedad: 1 de 5). Con solo
+                            el boton del rack, esos 6 no tendrian salida, y uno que diera de alta el
+                            rack entero reactivaria niveles que nadie pidio.
+                          -->
+                          @if (puedeGestionar() && n.estado === 'baja') {
+                            <button pButton type="button" class="p-button-sm p-button-text" [attr.aria-label]="'Dar de alta ' + n.code" (click)="pedirAltaNivel(n)"><span class="p-button-label">Dar de alta</span></button>
+                          }
                         </li>
                       }
                     </ul>
@@ -873,6 +883,20 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                         <button pButton type="button" class="p-button-sm p-button-text" severity="danger"
                           (click)="pedirBajaRack(s.pasillo, s.celda)" [attr.aria-label]="'Dar de baja el rack ' + zona() + s.pasillo + dos(s.celda.rack)">
                           <span class="p-button-icon pi pi-ban" aria-hidden="true"></span><span class="p-button-label">Dar de baja el rack</span>
+                        </button>
+                      }
+                      <!--
+                        [UB.VN.12] La salida del estado «baja». Hasta hoy el panel de un rack dado de
+                        baja no ofrecia NADA: ni imprimir, ni ubicar, ni volver. La unica vuelta vivia
+                        en la barra de deshacer, que dura lo que dura la pantalla, asi que una baja de
+                        otro dia o de otra persona solo se revertia por SQL. Medido el 2026-12-18: 34
+                        ubicaciones asi en prod, 24 en La Piedad Abastos y 10 en Padre Hidalgo.
+                        Va donde estaba la baja, con la misma llave, y NO en rojo: devuelve el lugar.
+                      -->
+                      @if (puedeGestionar() && s.celda.estado === 'baja') {
+                        <button pButton type="button" class="p-button-sm p-button-outlined"
+                          (click)="pedirAltaRack(s.pasillo, s.celda)" [attr.aria-label]="'Dar de alta el rack ' + zona() + s.pasillo + dos(s.celda.rack)">
+                          <span class="p-button-icon pi pi-check-circle" aria-hidden="true"></span><span class="p-button-label">Dar de alta el rack</span>
                         </button>
                       }
                       <!-- [UB.RF.17] Q.4: el número del mapa lleva a donde se arregla — y desde
@@ -1079,17 +1103,43 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
        mueble; se dibuja sobre el aire de enfrente. En una cara de pie la pared va a su costado. */
     .ub-croquis.volumen .ub-de-lado .ub-cara-bloque::after {
       inset-inline:auto; top:0; left:100%; height:100%; width:calc(var(--ub-alto, 0) * 2.6rem);
-      background:repeating-linear-gradient(to right, var(--hover-bg) 0 .42rem, var(--border-color) .42rem .48rem);
+      background:
+        linear-gradient(to bottom, var(--border-color) 0 var(--ub-poste), transparent var(--ub-poste) calc(100% - var(--ub-poste)), var(--border-color) calc(100% - var(--ub-poste))),
+        linear-gradient(to right, transparent calc(100% - var(--ub-zocalo)), var(--border-color) calc(100% - var(--ub-zocalo))),
+        repeating-linear-gradient(to right, var(--border-color) 0 1px, var(--hover-bg) 1px var(--ub-piso));
       border:1px solid var(--border-color); border-left:0; transform:skewY(-34deg); transform-origin:top left;
     }
     .ub-croquis.volumen .ub-cara-bloque .ub-celdas { position:relative; z-index:1; }
+    /* -- [UB.RC.1] La anatomía del mueble: un riel portaetiqueta POR NIVEL -------------------
+       ⛔ El defecto que corrige: la pared se rayaba con un paso FIJO (.48rem), así que el número
+       de rayas salía del ALTO DIBUJADO y no de los niveles. Medido en prod el 2026-12-18: el
+       techo son los 9 niveles del pasillo TB, así que TA y TC (6 niveles, 22 y 21 racks) medían
+       1.73rem de pared y les tocaban 3.6 rayas para 6 pisos. Quien mira un mueble en volumen
+       cuenta pisos, así que el paso sale del dato
+       (la variable --ub-niveles, que es lo que devuelve rielesDelMueble), no del tamaño.
+       ⭐ Todo es PINTURA sobre el mismo ::after, que no ocupa lugar en la rejilla ([UB.PL.26] R4):
+       el copete, el zócalo, los postes y los rieles no ensanchan la cara, y el plano sigue a escala.
+       El max(1, …) evita dividir por cero si alguna vez llegara --ub-niveles:0 con pared.
+
+       ⛔ Lo que [UB.RC.1] pide y NO cabe acá: el código y la cuenta ESCRITOS en cada riel. La pared
+       mide --ub-alto × 2.6rem, o sea 41.6 px en el techo, y repartida en los 9 niveles de TB deja
+       4.62 px por riel (lo mismo en TA y TC: 27.7 px entre 6). El texto más chico de esta suite es
+       --fs-xs = 12 px y lo legible arranca cerca de 9: pediría 2.6 veces el alto que hay. Así que
+       el riel se dibuja y el código se lee al tocar el rack, que es donde ya vive ([UB.RC.4]). */
+    .ub-croquis.volumen .ub-cara-bloque { --ub-piso:calc(100% / max(1, var(--ub-niveles, 1))); --ub-zocalo:.18rem; --ub-poste:2px; }
     .ub-croquis.volumen .ub-cara-bloque::after {
       content:''; position:absolute; inset-inline:0; top:100%;
       height:calc(var(--ub-alto, 0) * 2.6rem);
-      background:repeating-linear-gradient(to bottom, var(--hover-bg) 0 .42rem, var(--border-color) .42rem .48rem);
+      background:
+        linear-gradient(to right, var(--border-color) 0 var(--ub-poste), transparent var(--ub-poste) calc(100% - var(--ub-poste)), var(--border-color) calc(100% - var(--ub-poste))),
+        linear-gradient(to bottom, transparent calc(100% - var(--ub-zocalo)), var(--border-color) calc(100% - var(--ub-zocalo))),
+        repeating-linear-gradient(to bottom, var(--border-color) 0 1px, var(--hover-bg) 1px var(--ub-piso));
       border:1px solid var(--border-color); border-top:0;
       transform:skewX(-34deg); transform-origin:top left; pointer-events:none;
     }
+    /* El copete: el cartel del pasillo se lee como el copete del mueble. Sólo fondo y una línea
+       por dentro — nada que cambie el alto del rótulo, que ya vive en la pista de la rejilla. */
+    .ub-croquis.volumen .ub-ph { background:var(--hover-bg); box-shadow:inset 0 -1px 0 var(--border-color); }
     /* Sin alto medido no hay pared: se dice con marco punteado, como [UB.CR.3.7] con el acomodo. */
     .ub-croquis.volumen .ub-sin-alto { outline:1px dashed var(--text-faint); outline-offset:3px; border-radius:var(--r-sm); }
     .ub-croquis.volumen .ub-sin-alto::after { content:none; }
@@ -1262,6 +1312,8 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   /** `[UB.VN.9]` Qué se está por dar de baja, y con qué contarlo antes de confirmar. */
   readonly bajaAlcance = signal<Alcance | null>(null);
   readonly bajaUbis = signal<readonly UbicacionDelAlcance[]>([]);
+  /** `[UB.VN.12]` Qué acto abre el diálogo: dar de baja lo que no existe, o devolver al mapa lo que sí. */
+  readonly bajaAccion = signal<'baja' | 'alta'>('baja');
 
 
   /**
@@ -1272,7 +1324,38 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     const rack = `${this.zona()}${pasillo}${this.dos(celda.rack)}`;
     this.bajaUbis.set(celda.niveles.map((n): UbicacionDelAlcance => ({
       code: n.code, estado: n.estado, productos: Number(n.productos_asignados ?? 0),
+      motivo_estado: n.motivo_estado ?? null,
     })));
+    this.bajaAccion.set('baja');
+    this.bajaAlcance.set({ tipo: 'rack', rack });
+  }
+
+  /**
+   * `[UB.VN.12]` Pide volver a dar de alta un rack que está de baja. **La misma pieza y el mismo
+   * alcance que la baja**: lo único que cambia es el acto, así que no hay una segunda forma de
+   * decir «este rack» que pueda desalinearse con la primera (ley 9).
+   *
+   * ⛔ Lleva los motivos de cada nivel, porque el diálogo los nombra antes de borrarlos: el
+   * servidor pone `motivo_estado` en `null` y no hay historial donde buscarlos después.
+   */
+  /**
+   * `[UB.VN.12]` El alta de UN nivel, por su id. Va por `binIds` y no por el código del rack para
+   * que no toque a sus hermanos: en un rack mezclado, dar de alta el rack entero reactivaría
+   * niveles que nadie pidió, y eso es justo lo que la baja por nivel quiso evitar.
+   */
+  pedirAltaNivel(n: { id: string; code: string; estado?: string | null; motivo_estado?: string | null }): void {
+    this.bajaUbis.set([{ code: n.code, estado: n.estado, productos: 0, motivo_estado: n.motivo_estado ?? null }]);
+    this.bajaAccion.set('alta');
+    this.bajaAlcance.set({ tipo: 'niveles', binIds: [n.id], codes: [n.code] });
+  }
+
+  pedirAltaRack(pasillo: string, celda: Celda): void {
+    const rack = `${this.zona()}${pasillo}${this.dos(celda.rack)}`;
+    this.bajaUbis.set(celda.niveles.map((n): UbicacionDelAlcance => ({
+      code: n.code, estado: n.estado, productos: Number(n.productos_asignados ?? 0),
+      motivo_estado: n.motivo_estado ?? null,
+    })));
+    this.bajaAccion.set('alta');
     this.bajaAlcance.set({ tipo: 'rack', rack });
   }
   readonly cargandoProd = signal(false);
@@ -1514,6 +1597,22 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   altoDe(id: string): number | null {
     const a = this.alturasPorCara().get(id);
     return a ? fraccionDeAlto(a, this.techoVolumen()) : null;
+  }
+
+  /**
+   * `[UB.RC.1]` Cuantos rieles portaetiqueta dibuja esta cara: UNO POR NIVEL.
+   *
+   * ⛔ Antes la pared se rayaba con un paso FIJO (.48rem), asi que el numero de rayas salia del
+   * alto dibujado y no de los niveles. Medido en prod el 2026-12-18: el techo son los 9 niveles de
+   * TB, asi que TA y TC (6 niveles) median 1.73rem de pared y les tocaban 3.6 rayas para 6 pisos.
+   * Quien mira un mueble en volumen cuenta pisos.
+   *
+   * Devuelve 0 cuando la cara no se pudo medir, y el CSS entonces no dibuja ningun riel: esa cara
+   * ya lleva el punteado de `.ub-sin-alto`. Nunca se rellena con un numero inventado.
+   */
+  rielesDe(id: string): number {
+    const a = this.alturasPorCara().get(id);
+    return a ? rielesDelMueble(a) : 0;
   }
 
   /** Lo que oye quien no ve el dibujo: cuantos niveles tiene esta cara, o que no se pudo medir. */

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, output, signal } from '@angular/core';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { MessageService } from 'primeng/api';
@@ -29,6 +29,13 @@ import {
   sumarCaja, textoCaja, textoRecibido, vaPorKilo, type ProductoEnCurso,
 } from '../recibir-oc';
 import { imprimirEtiquetasRecepcion } from '../../etiquetas-caja-impresion';
+import { type RolloDeCaja, recordarRolloDeCaja, rolloDeCaja } from '../../shared/almacen-preferido';
+import { AuthService } from '../../../../core/services/auth.service';
+import {
+  CARRETA_VACIA, type Carreta, aTexto, alFrente, deTexto, delCodigo, enLaCarreta, llaveDeCarreta, llaveDeOrdenAbierta, poner,
+  quitar, resumenEnCarreta, tieneAlgo,
+} from '../carreta-de-recepcion';
+import { SegmentedComponent, type SegOption } from '../../../../shared/components/segmented/segmented.component';
 import { imprimeEnEsteEquipo, sucursalDeEntrada } from '../sucursal-para-recibir';
 import { cantidadConUnidad, nombreDelRenglon, planDelCierre, textoDelCierre, textoDelVale } from '../cierre-de-recepcion';
 
@@ -55,14 +62,14 @@ const REFRESCO_MS = 30_000;
 @Component({
   selector: 'app-anden-recibir-oc',
   standalone: true,
-  imports: [ButtonModule, DialogModule, ScanFieldComponent],
+  imports: [ButtonModule, DialogModule, ScanFieldComponent, SegmentedComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ro">
       @if (!sucursal()) {
         <header class="ro-hd">
           <button type="button" class="ro-back" aria-label="Volver al menú de Entradas" (click)="volver.emit()">←</button>
-          <div class="ro-id"><h2 class="ro-t">Recibir camión</h2><p class="ro-sub">¿A qué sucursal entra?</p></div>
+          <div class="ro-id"><h2 class="ro-t">Recibir compra</h2><p class="ro-sub">¿A qué sucursal entra?</p></div>
         </header>
         @if (errorSucursales(); as e) {
           <div class="ro-mal" role="alert">
@@ -86,11 +93,17 @@ const REFRESCO_MS = 30_000;
         <header class="ro-hd">
           <button type="button" class="ro-back" aria-label="Volver al menú de Entradas" (click)="volver.emit()">←</button>
           <div class="ro-id">
-            <h2 class="ro-t">Recibir camión</h2>
+            <h2 class="ro-t">Recibir compra</h2>
             <p class="ro-sub">{{ nombreSucursal() }} · órdenes de compra abiertas</p>
           </div>
         </header>
         @if (avisoPc(); as a) { <p class="ro-pc" [class.ro-pc-no]="a.falta"><i class="pi pi-print" aria-hidden="true"></i> {{ a.texto }}</p> }
+        @if (imprimeAqui) {
+          <div class="ro-sec ro-rollo">
+            <span class="ro-pc">Rollo puesto en la TSC</span>
+            <app-segmented [options]="rollosDeCaja" [value]="rollo()" (valueChange)="elegirRollo($any($event))" ariaLabel="Rollo puesto en la TSC" />
+          </div>
+        }
         @if (ultimaTanda(); as t) {
           <div class="ro-sec ro-tanda">
             <span class="ro-falta"><i class="pi pi-print" aria-hidden="true"></i> {{ t.etiquetas.length }} {{ t.etiquetas.length === 1 ? 'etiqueta' : 'etiquetas' }} de {{ t.nombre }}</span>
@@ -149,10 +162,10 @@ const REFRESCO_MS = 30_000;
         @if (confirmandoSalida()) {
           <div class="ro-aviso" role="alertdialog" aria-label="Salir sin guardar">
             <p class="ro-aviso-t">Lo escaneado no se ha guardado</p>
-            <p>Si sales ahora, se pierde lo escaneado de {{ enCurso()?.nombre || enCurso()?.sku }}.</p>
+            <p>{{ enCarreta().length === 1 ? '1 producto queda' : enCarreta().length + ' productos quedan' }} en este equipo: al volver a esta orden siguen aquí.</p>
             <div class="ro-sec">
-              <button pButton type="button" size="small" (click)="confirmandoSalida.set(false); guardar()">Guardar</button>
-              <button pButton type="button" size="small" severity="secondary" [outlined]="true" (click)="cerrarOc(true)">Salir y perderlo</button>
+              <button pButton type="button" size="small" (click)="confirmandoSalida.set(false); guardarTodo()">Guardar todo</button>
+              <button pButton type="button" size="small" severity="secondary" [outlined]="true" (click)="cerrarOc(true)">Salir</button>
             </div>
           </div>
         }
@@ -174,7 +187,8 @@ const REFRESCO_MS = 30_000;
           </section>
         } @else {
           @if (avisoPc(); as a) { <p class="ro-pc" [class.ro-pc-no]="a.falta"><i class="pi pi-print" aria-hidden="true"></i> {{ a.texto }}</p> }
-          <app-scan-field
+          <!-- Sólo lector (como en la carga de traspaso): el campo se vacía al leer, y en el equipo de mano la siguiente caja no se pega a la anterior. -->
+          <app-scan-field [soloLector]="true"
             [valor]="escaneo()" (valorChange)="escaneo.set($event)" (enter)="leer()"
             [etiqueta]="enCurso() ? 'Escanea la siguiente caja' : 'Escanea la primera caja'"
             [placeholder]="enCurso() ? 'Escanea la siguiente caja' : 'Escanea la primera caja'"
@@ -231,8 +245,29 @@ const REFRESCO_MS = 30_000;
           </section>
         }
 
+        @if (otrosEnCarreta().length) {
+          <!-- La carreta: lo escaneado de otros productos, todavía sin guardar. Se guarda en este equipo. -->
+          <section class="ro-carreta" aria-labelledby="ro-carreta-t">
+            <div class="ro-sec ro-tanda">
+              <h3 id="ro-carreta-t" class="ro-bloque-t">También en la carreta, sin guardar · {{ otrosEnCarreta().length }}</h3>
+              <button pButton type="button" size="small" [outlined]="true" [disabled]="guardando()" (click)="guardarTodo()">Guardar todo ({{ enCarreta().length }})</button>
+            </div>
+            <ul class="ro-prods">
+              @for (x of otrosEnCarreta(); track x.llave) {
+                <li>
+                  <button type="button" class="ro-row ro-carro" (click)="traerAlFrente(x.llave)" [attr.aria-label]="'Traer al frente ' + (x.nombre || x.sku)">
+                    <span class="ro-row-t">{{ x.nombre || x.sku }}</span>
+                    <span class="ro-prod-n">{{ resumenEnCarreta(x).cantidad }}</span>
+                    @if (resumenEnCarreta(x).falta; as f) { <span class="ro-row-s ro-falta">{{ f }}</span> }
+                  </button>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
         @if (enCurso(); as p) {
-          <!-- El producto en curso: lo escaneado todavía sin guardar. -->
+          <!-- El producto al frente: lo escaneado todavía sin guardar. -->
           <section class="ro-curso" aria-labelledby="ro-curso-t">
             <h3 id="ro-curso-t" class="ro-curso-t">{{ p.nombre || p.sku }}</h3>
             <p class="ro-curso-s">
@@ -284,12 +319,14 @@ const REFRESCO_MS = 30_000;
 
               <label class="ro-campo">
                 <span>Piezas sueltas (opcional)</span>
-                <input class="ro-in" type="text" inputmode="numeric" autocomplete="off"
+                <input class="ro-in" data-campo="sueltas" type="text" inputmode="numeric" autocomplete="off"
                   [value]="p.sueltas ?? ''" (input)="cambiarSueltas($any($event.target).value)" />
               </label>
 
               <div class="ro-sec">
-                @if (p.cajas.length) {
+                @if (p.cajas.length === 1 && p.totalTecleado == null) {
+                  <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="soloPiezas()">Llegaron sólo piezas</button>
+                } @else if (p.cajas.length) {
                   <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="quitarCaja()">Quitar última caja</button>
                 }
                 @if (p.totalTecleado == null) {
@@ -381,7 +418,7 @@ const REFRESCO_MS = 30_000;
           </section>
         }
 
-        @if (!cerrada() && !enCurso() && hayRecibido()) {
+        @if (!cerrada() && !enCarreta().length && hayRecibido()) {
           <button pButton type="button" class="ro-principal ro-cerrar" (click)="abrirCierre()">Cerrar recepción</button>
         }
       }
@@ -525,6 +562,8 @@ const REFRESCO_MS = 30_000;
     .ro-caja-falta b { color: var(--bad-fg); }
     .ro-sec { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
     .ro-tanda { justify-content: space-between; }
+    .ro-carro { width: 100%; text-align: left; }
+    .ro-carreta .ro-bloque-t { margin: 0; }
     .ro-pc { margin: 0; padding: var(--sp-1) 0; font-size: var(--fs-sm); color: var(--text-muted); }
     .ro-pc-no { color: var(--warn-soft-fg); font-weight: var(--fw-medium); }
     .ro-pie {
@@ -568,6 +607,7 @@ export class AndenRecibirOcComponent {
   private readonly api = inject(RecepcionOcService);
   private readonly toast = inject(MessageService, { optional: true });
   private readonly canal = inject(RecepcionEtiquetasSocketService);
+  private readonly raiz = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   /** La sucursal asignada a quien recibe; sin ella, se escoge aquí. */
   readonly sucursalInicial = input<string | null>(null);
@@ -585,7 +625,14 @@ export class AndenRecibirOcComponent {
   readonly sucursal = computed(() => sucursalDeEntrada(this.permitidas(), this.sucursalInicial(), this.elegida()));
   /** Las etiquetas del último producto guardado, para reimprimirlas (sólo en la PC, que tiene la TSC). */
   readonly ultimaTanda = signal<{ nombre: string; etiquetas: EtiquetaCajaRecepcion[] } | null>(null);
-  private readonly imprimeAqui = imprimeEnEsteEquipo();
+  readonly imprimeAqui = imprimeEnEsteEquipo();
+  /** `[PQ.199]` El rollo de la TSC de esta PC: la etiqueta de caja sale de su tamaño. Se recuerda en esta PC. */
+  readonly rollo = signal<RolloDeCaja>(rolloDeCaja());
+  readonly rollosDeCaja: SegOption[] = [
+    { label: '3 al paso', value: '3x' },
+    { label: 'Amarillo 6 × 2.9 cm', value: '60x29' },
+    { label: 'Amarillo 5.5 × 2.5 cm', value: '55x25' },
+  ];
   /** Envíos que salieron de esta PC (se imprimen con su respuesta) y envíos ya impresos: una vez por llave. */
   private readonly llavesDeAqui = new Set<string>();
   private readonly impresas = new Set<string>();
@@ -599,7 +646,7 @@ export class AndenRecibirOcComponent {
     if (n == null) return { texto: 'Buscando tu PC del andén…', falta: false };
     return n > 0
       ? { texto: 'Las etiquetas salen en tu PC del andén.', falta: false }
-      : { texto: 'Abre Recibir camión en la PC del andén con tu usuario: ahí salen las etiquetas.', falta: true };
+      : { texto: 'Abre Recibir compra en la PC del andén con tu usuario: ahí salen las etiquetas.', falta: true };
   });
   readonly nombreSucursal = computed(() => warehouseName(this.sucursal()) || 'la sucursal');
 
@@ -630,7 +677,16 @@ export class AndenRecibirOcComponent {
   readonly leyendo = signal(false);
   readonly aviso = signal<Aviso | null>(null);
   readonly ligando = signal(false);
-  readonly enCurso = signal<ProductoEnCurso | null>(null);
+  /** Lo escaneado sin guardar, de uno o varios productos (la mercancía puede venir revuelta). Vive también en el equipo. */
+  readonly carreta = signal<Carreta>(CARRETA_VACIA);
+  /** El producto al frente: el que se escaneó al último o el que se tocó en la carreta. */
+  readonly enCurso = computed(() => this.carreta().productos.find((p) => p.llave === this.carreta().activo) ?? null);
+  readonly enCarreta = computed(() => this.carreta().productos.filter(tieneAlgo));
+  readonly otrosEnCarreta = computed(() => this.enCarreta().filter((p) => p.llave !== this.carreta().activo));
+  readonly resumenEnCarreta = resumenEnCarreta;
+  private readonly auth = inject(AuthService);
+  /** De qué orden es la carreta que está en memoria; sin ella no se escribe en el equipo. */
+  private readonly dondeCarreta = signal<{ usuario: string; sucursal: string; folio: string } | null>(null);
   readonly cajaEditada = signal<number | null>(null);
   readonly guardando = signal(false);
   readonly errorGuardar = signal<string | null>(null);
@@ -695,6 +751,15 @@ export class AndenRecibirOcComponent {
     const t = setInterval(() => { if (this.folio() && !this.guardando()) void this.cargarOc(true); }, REFRESCO_MS);
     inject(DestroyRef).onDestroy(() => clearInterval(t));
     queueMicrotask(() => void this.cargarSucursales());
+    // La carreta se escribe en el equipo con cada cambio: recargar la página o salir de la orden no la pierde.
+    effect(() => {
+      const c = this.carreta();
+      const d = this.dondeCarreta();
+      if (!d) return;
+      const k = llaveDeCarreta(d.usuario, d.sucursal, d.folio);
+      if (c.productos.length) this.escribirEnEquipo(k, aTexto(c));
+      else this.borrarDelEquipo(k);
+    });
     // E2b: la PC se anuncia como impresora; el teléfono sólo escucha cuántas PC hay.
     this.canal.conectar(this.imprimeAqui);
     const sub = this.canal.etiquetas$.subscribe((e) => this.llegaronEtiquetas(e));
@@ -716,8 +781,27 @@ export class AndenRecibirOcComponent {
     try {
       this.permitidas.set((await firstValueFrom(this.api.sucursales())).sucursales);
       if (this.sucursal()) void this.cargarOcs();
+      this.reabrirOrden();
     } catch (e) {
       this.errorSucursales.set(motivoHttp(e as ErrorHttpLike, 'cargar tus sucursales'));
+    }
+  }
+
+  elegirRollo(r: RolloDeCaja): void {
+    recordarRolloDeCaja(r);
+    this.rollo.set(rolloDeCaja());
+  }
+
+  /** La orden que este equipo tenía abierta (el equipo de mano recargó la página): se vuelve a abrir sola. */
+  private reabrirOrden(): void {
+    const usuario = this.usuario();
+    const s = this.sucursal();
+    if (!usuario || !s || this.folio()) return;
+    try {
+      const x = JSON.parse(this.leerDelEquipo(llaveDeOrdenAbierta(usuario)) ?? 'null') as { sucursal?: unknown; folio?: unknown } | null;
+      if (x && x.sucursal === s && typeof x.folio === 'string' && x.folio) this.abrirOc(x.folio);
+    } catch {
+      /* lo guardado no se entiende: se queda en la lista */
     }
   }
 
@@ -729,6 +813,7 @@ export class AndenRecibirOcComponent {
   elegirSucursal(codigo: string): void {
     this.elegida.set(codigo);
     void this.cargarOcs();
+    this.reabrirOrden();
   }
 
   async cargarOcs(): Promise<void> {
@@ -760,8 +845,18 @@ export class AndenRecibirOcComponent {
     this.detalle.set(null);
     this.recibido.set(null);
     this.cierreVista.set(null);
-    this.enCurso.set(null);
     this.aviso.set(null);
+    // Lo escaneado de esta orden que quedó en el equipo (otra visita, o la página se recargó), y la orden queda recordada.
+    const usuario = this.usuario();
+    const sucursal = this.sucursal();
+    if (usuario && sucursal) {
+      this.dondeCarreta.set({ usuario, sucursal, folio });
+      this.carreta.set(deTexto(this.leerDelEquipo(llaveDeCarreta(usuario, sucursal, folio))));
+      this.escribirEnEquipo(llaveDeOrdenAbierta(usuario), JSON.stringify({ sucursal, folio }));
+    } else {
+      this.dondeCarreta.set(null);
+      this.carreta.set(CARRETA_VACIA);
+    }
     void this.cargarOc();
   }
 
@@ -769,15 +864,64 @@ export class AndenRecibirOcComponent {
   cerrarOc(confirmado = false): void {
     if (!confirmado && this.hayAlgoSinGuardar()) { this.confirmandoSalida.set(true); return; }
     this.confirmandoSalida.set(false);
+    // Primero se suelta la orden: lo escaneado ya está en el equipo y no se debe borrar al vaciar la memoria.
+    this.dondeCarreta.set(null);
+    const usuario = this.usuario();
+    if (usuario) this.borrarDelEquipo(llaveDeOrdenAbierta(usuario));
     this.folio.set(null);
-    this.enCurso.set(null);
+    this.carreta.set(CARRETA_VACIA);
     this.aviso.set(null);
     void this.cargarOcs();
   }
 
   private hayAlgoSinGuardar(): boolean {
-    const p = this.enCurso();
-    return !!p && (p.cajas.length > 0 || !!p.kilos || !!p.sueltas || p.totalTecleado != null);
+    return this.enCarreta().length > 0;
+  }
+
+  private usuario(): string | null {
+    const u = this.auth.user?.() as { sub?: unknown; username?: unknown } | null | undefined;
+    const x = u?.sub ?? u?.username;
+    return typeof x === 'string' || typeof x === 'number' ? String(x) : null;
+  }
+
+  private leerDelEquipo(k: string): string | null {
+    try { return localStorage.getItem(k); } catch { return null; }
+  }
+
+  private escribirEnEquipo(k: string, v: string): void {
+    try { localStorage.setItem(k, v); } catch { /* sin almacenamiento: sólo no se recuerda */ }
+  }
+
+  private borrarDelEquipo(k: string): void {
+    try { localStorage.removeItem(k); } catch { /* sin almacenamiento */ }
+  }
+
+  /** Pone el producto (nuevo o cambiado) en la carreta y al frente. */
+  private ponerEnCurso(p: ProductoEnCurso): void {
+    this.carreta.update((c) => poner(c, p));
+  }
+
+  /**
+   * Guardado un producto, la pantalla sube al campo de escaneo: el foco ya vuelve solo (el campo es «sólo lector» y lo
+   * toma sin mover la pantalla), pero quien guardó seguía viendo el botón de abajo, no lo que sigue.
+   */
+  private subirAlCampo(): void {
+    setTimeout(() => this.raiz.querySelector('app-scan-field')?.scrollIntoView?.({ block: 'start' }), 0);
+  }
+
+  traerAlFrente(llave: string): void {
+    this.carreta.update((c) => alFrente(c, llave));
+    this.cajaEditada.set(null);
+    this.errorGuardar.set(null);
+    this.refoco.update((n) => n + 1);
+  }
+
+  /** Guarda todo lo de la carreta, uno por uno, empezando por el del frente. Lo que no se pudo guardar se queda. */
+  async guardarTodo(): Promise<void> {
+    for (const p of [...this.enCarreta()]) {
+      this.carreta.update((c) => alFrente(c, p.llave));
+      if (!(await this.guardar())) return;
+    }
   }
 
   async cargarOc(silencioso = false): Promise<void> {
@@ -864,9 +1008,11 @@ export class AndenRecibirOcComponent {
     if (!codigo || !f || !s || this.leyendo()) return;
     this.escaneo.set('');
     this.aviso.set(null);
-    const p = this.enCurso();
-    // El mismo código del producto en curso suma una caja sin preguntar al servidor: así aguanta la ráfaga.
-    if (p && p.codigo && p.codigo.toUpperCase() === codigo.toUpperCase()) {
+    // El código de un producto que ya está en la carreta suma una caja ahí sin preguntar al servidor: así aguanta la ráfaga,
+    // y la mercancía revuelta (A, B, A…) va sumando a cada uno.
+    const ya = delCodigo(this.carreta(), codigo);
+    if (ya) {
+      this.carreta.update((c) => alFrente(c, ya.llave));
       this.sumar();
       return;
     }
@@ -886,9 +1032,9 @@ export class AndenRecibirOcComponent {
   private async resolver(r: LecturaEnLaOc, codigo: string): Promise<void> {
     switch (r.tipo) {
       case 'producto': {
-        const p = this.enCurso();
-        if (p && p.sku === r.sku) { this.sumar(); return; }
-        if (p && !(await this.guardarAntesDeCambiar())) return;
+        // Ya en la carreta (con otro código de barras): suma ahí. Si no, entra a la carreta sin guardar el anterior.
+        const ya = enLaCarreta(this.carreta(), r.sku);
+        if (ya) { this.carreta.update((c) => alFrente(c, ya.llave)); this.sumar(); return; }
         this.empezar(nuevoEnCurso({
           sku: r.sku, nombre: r.nombre, caja: r.caja, unidad_base: r.unidad_base, unidad_pedida: r.unidad_pedida,
           fuera_de_oc: r.fuera_de_oc, liga_pendiente: r.liga_pendiente, codigo,
@@ -910,16 +1056,11 @@ export class AndenRecibirOcComponent {
     }
   }
 
-  /** Escanear otro producto con lo del anterior sin guardar: se guarda solo, y si no se pudo, no se cambia. */
-  private async guardarAntesDeCambiar(): Promise<boolean> {
-    return this.hayAlgoSinGuardar() ? this.guardar() : true;
-  }
-
   private empezar(p: ProductoEnCurso): void {
     this.errorGuardar.set(null);
     this.confirmandoDescarte.set(false);
     this.cajaEditada.set(null);
-    this.enCurso.set(vaPorKilo(p) ? p : sumarCaja(p));
+    this.ponerEnCurso(vaPorKilo(p) ? p : sumarCaja(p));
     this.anuncio.set(vaPorKilo(p) ? `${p.nombre ?? p.sku}: escribe los kilos.` : `${p.nombre ?? p.sku}: caja 1.`);
   }
 
@@ -928,7 +1069,7 @@ export class AndenRecibirOcComponent {
     if (!p) return;
     if (vaPorKilo(p)) { this.anuncio.set('Este producto va por kilo: escribe los kilos.'); return; }
     const n = sumarCaja(p);
-    this.enCurso.set(n);
+    this.ponerEnCurso(n);
     if (navigator.vibrate) navigator.vibrate(40);
     this.anuncio.set(`Caja ${n.cajas.length}${n.mesPropuesto ? ', ' + mesEnEtiqueta(n.mesPropuesto) : ''}.`);
   }
@@ -936,6 +1077,8 @@ export class AndenRecibirOcComponent {
   elegirCandidato(codigo: string, sku: string, nombre: string | null): void {
     const pedido = (this.detalle()?.productos ?? []).find((p) => p.sku === sku);
     this.aviso.set(null);
+    const ya = enLaCarreta(this.carreta(), sku);
+    if (ya) { this.carreta.update((c) => alFrente(c, ya.llave)); this.sumar(); this.refoco.update((n) => n + 1); return; }
     this.empezar(nuevoEnCurso({
       sku, nombre, caja: null, unidad_base: '', unidad_pedida: pedido?.unidad_pedida ?? null,
       fuera_de_oc: !pedido, liga_pendiente: false, codigo,
@@ -951,7 +1094,6 @@ export class AndenRecibirOcComponent {
     try {
       const r = await firstValueFrom(this.api.ligar(f, { sucursal: s, codigo, sku: p.sku }));
       this.aviso.set(null);
-      if (this.enCurso() && !(await this.guardarAntesDeCambiar())) return;
       await this.resolver(r, codigo);
     } catch (e) {
       this.errorGuardar.set(motivoHttp(e as ErrorHttpLike, 'ligar el código'));
@@ -974,7 +1116,7 @@ export class AndenRecibirOcComponent {
 
   cambiar(c: Partial<ProductoEnCurso>): void {
     const p = this.enCurso();
-    if (p) this.enCurso.set({ ...p, ...c });
+    if (p) this.ponerEnCurso({ ...p, ...c });
     this.errorGuardar.set(null);
   }
 
@@ -997,7 +1139,7 @@ export class AndenRecibirOcComponent {
     const p = this.enCurso();
     if (!p) return;
     const i = this.cajaEditada();
-    this.enCurso.set(anotarMes(p, mes, i ?? undefined));
+    this.ponerEnCurso(anotarMes(p, mes, i ?? undefined));
     this.cajaEditada.set(null);
     this.refoco.update((n) => n + 1);
   }
@@ -1006,10 +1148,19 @@ export class AndenRecibirOcComponent {
     this.cajaEditada.set(this.cajaEditada() === i ? null : i);
   }
 
+  /** Al escanear se cuenta la caja 1; si sólo llegaron piezas, se quita y se escriben las piezas (Padre Hidalgo, punto 9). */
+  soloPiezas(): void {
+    const p = this.enCurso();
+    if (!p) return;
+    this.ponerEnCurso(quitarUltimaCaja(p));
+    this.cajaEditada.set(null);
+    setTimeout(() => this.raiz.querySelector<HTMLInputElement>('input[data-campo="sueltas"]')?.focus(), 0);
+  }
+
   quitarCaja(): void {
     const p = this.enCurso();
     if (!p) return;
-    this.enCurso.set(quitarUltimaCaja(p));
+    this.ponerEnCurso(quitarUltimaCaja(p));
     this.cajaEditada.set(null);
     this.refoco.update((n) => n + 1);
   }
@@ -1018,7 +1169,7 @@ export class AndenRecibirOcComponent {
     const p = this.enCurso();
     const algo = !!p && (p.cajas.length > 0 || !!p.kilos || !!p.sueltas);
     if (algo && !confirmado) { this.confirmandoDescarte.set(true); return; }
-    this.enCurso.set(null);
+    if (p) this.carreta.update((c) => quitar(c, p.llave));
     this.confirmandoDescarte.set(false);
     this.errorGuardar.set(null);
     this.refoco.update((n) => n + 1);
@@ -1050,8 +1201,9 @@ export class AndenRecibirOcComponent {
         // En el teléfono sin PC abierta: lo guardado quedó, pero sus etiquetas no salieron en ningún lado.
         this.toast?.add({ severity: 'warn', summary: 'Sin etiquetas', detail: `No hay PC abierta con tu usuario: las etiquetas de ${res.recibido.nombre ?? res.recibido.sku} no salieron.`, life: 8000 });
       }
-      if (this.enCurso()?.llave === p.llave) this.enCurso.set(null);
+      this.carreta.update((c) => quitar(c, p.llave));
       void this.cargarOc(true);
+      this.subirAlCampo();
       return true;
     } catch (e) {
       this.errorGuardar.set(motivoHttp(e as ErrorHttpLike, 'guardar lo recibido'));
@@ -1087,7 +1239,7 @@ export class AndenRecibirOcComponent {
       } else if (r.pcs_imprimiendo > 0) {
         this.toast?.add({ severity: 'success', summary: 'Mandadas a tu PC', detail: `${r.etiquetas.length} de ${r.nombre}`, life: 3000 });
       } else {
-        this.toast?.add({ severity: 'warn', summary: 'Sin PC abierta', detail: 'Abre Recibir camión en la PC del andén con tu usuario y vuelve a tocar Etiquetas.', life: 8000 });
+        this.toast?.add({ severity: 'warn', summary: 'Sin PC abierta', detail: 'Abre Recibir compra en la PC del andén con tu usuario y vuelve a tocar Etiquetas.', life: 8000 });
       }
     } catch (e) {
       this.toast?.add({ severity: 'error', summary: 'No salieron', detail: motivoHttp(e as ErrorHttpLike, 'mandar las etiquetas'), life: 8000 });

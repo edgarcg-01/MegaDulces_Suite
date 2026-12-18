@@ -1153,6 +1153,38 @@ nada · lo devuelto (`returned`) no es negado.
 | D-60.5, D-60.6 | Edgar |
 | Cambiar las dos pruebas de §20.1 (ley 16) | Edgar, por escrito |
 
+## 21. Ficha MCP.74 — el ticket pregunta el medio de pago antes de cobrar (2026-12-17) · en código 🧪, Edgar decide en el PR
+
+**El hueco.** El armador escribe el total entero en `c83` (efectivo) y deja `c84`–`c88` vacías
+(`ticket-kepler.armador.ts`, cabecera). La pantalla «Cobrar en Kepler» no pregunta el medio. Nació así porque el
+molde fueron los 754 tickets de la ruta (§5), que eran de efectivo, y la transferencia se dejó para el cobro `U-A-5`
+de días después (§5, D-71.8, MCP.40.3.4). Consecuencia: un cliente que paga con tarjeta o transferencia queda en
+Kepler como efectivo, y el corte (`U-D-23`) espera un efectivo que la caja no tiene.
+
+**Lo medido en mostrador** (tickets `U-D-10`, 30 días al 2026-12-16, sólo lectura): los seis medios cuadran contra el
+total en todos los tickets; se usan cuatro (`c83`, `c84`, `c85`, `c87`); `c86` y `c88`, ninguno; el 99.5 % paga con un
+solo medio. Las cifras viven fuera del repo (es público). **NO MEDIDO:** cuántos pedidos de preventa se pagan con
+algo que no es efectivo, y qué tarjeta es `c84` y cuál `c85` (el ODS no trae catálogo: `kdvmedios` es publicidad y
+`kdrhfpag` es nómina).
+
+```text
+ACTO        La checadora dice con qué pagó el cliente antes de cobrar el ticket en Kepler
+QUIÉN       Checadora/cajera que cobra la preventa · la leen la encargada del corte y Caja General
+CUÁNDO      Al cobrar, antes de escribir el ticket (D3 contestada por el dev, 2026-12-17)
+TAMAÑO      GRANDE — escribe dinero en Kepler; lo leen 3 papeles; cambia lo que el corte espera
+HEREDADO    armador (c83 = total), MCP.68, MCP.70, MCP.71 (corte de la caja de la ruta), D-71.8, MCP.40.3.4
+CAPAS       C1 el armador reparte el total en c83–c88 · C2 el cobro manda el medio · C3 selector en «Cobrar en Kepler» · C0 medir preventa
+REGLAS      ley 2 (el dinero suma al centavo) · ley 7 (Kepler decide el formato: se copia el de mostrador) · ley 13 (no se cobra sin medio)
+VERIFICO    C1 prueba: cada medio cae en su columna, la suma da el total, un medio desconocido frena · C2 contra Postgres real con el payload de la pantalla · C3 check:pantalla y captura
+```
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| **D-74.1** | ¿Qué medios se ofrecen? | Los que se usan hoy en mostrador: efectivo (`c83`), tarjeta (`c84`), tarjeta (`c85`) y transferencia (`c87`) — pedido del dev: «agrégalos todos». Antes de construir, confirmar en la pantalla de cobro de Kepler cuál tarjeta es `c84` y cuál `c85` |
+| **D-74.2** | ¿Se parte un pago entre dos medios? | No en la primera versión: en mostrador sólo el 0.5 % lo hace |
+| **D-74.3** | ¿Hay medio por omisión? | No: la checadora elige siempre. Un «efectivo» de omisión repite el hueco de hoy |
+| **D-74.4** | ¿Y lo que ya se cobró? | No se toca (ley 3): sólo los cobros nuevos |
+
 ## Bitácora
 
 - **2026-12-05** — Pedido de Francisco y medición C0 en el ODS (sólo lectura): §1, §2 y §3. D1–D4 respondidas por
@@ -1297,3 +1329,4 @@ nada · lo devuelto (`returned`) no es negado.
 - **2026-12-17** — **Cuatro mediciones en prod, sólo lectura** (autorizadas por el dev): D-68.1 en §17 (Kepler usa la última entrada; con ella en 0, costo 0), MCP.60 en §15 (la cajera rescata 4.2 % de lo surtido en 0; hallazgo de 43 + 16 que negados no cuenta → D-60.5) y MCP.58 en §13 (14 de 861 por RFC, piso: 821 sin RFC propio). Sólo conteos; sin código.
 - **2026-12-17** — **Ficha para Edgar de D-68.1 y D-60.5** (§20), a pedido del dev, con las mediciones de hoy. Agrega D-68.2 (costo cuando la última entrada vale 0) y D-60.6 (quién ve la diferencia de surtido). Sin código.
 - **2026-12-17** — **MCP.68 cobrar en local 🧪** (el dev: Edgar aprueba en el PR). Con existencia 0 sale al costo de la última entrada y a costo 0 si vale 0 (D-68.1 a, D-68.2 a, §20.1). Pruebas de ticket-kepler contra Postgres real 159 de 160 (la saltada es el ensayo en vivo); la nueva se rompió a propósito y salió roja. Ley 16: la tabla falsa de `aviso-de-costo.it.spec.ts` gana la columna `c16`, vacía, con permiso del dev; lo que comprueba no cambia. NO MEDIDO: en pantalla (en local no hay Kepler) y el registro durable del aviso (hoy va a la bitácora del servidor).
+- **2026-12-18** — **MCP.74 en código 🧪** (el dev: «desarróllalo ya, que Edgar lo apruebe en el PR»; se salta el «sí» previo de ADR-134 por decisión del dev y Edgar decide en el PR). El armador escribe siempre las seis columnas de pago (`c83` efectivo, `c84` crédito, `c85` débito, `c87` transferencia; `c86` vacía, `c88` en 0) y `c97` como Kepler; el servidor rechaza un medio que no es de los cuatro y, sin medio, cobra en efectivo (D-74.5 abierta). La pantalla pregunta «¿Con qué pagó?» sin ninguno marcado y no cobra hasta elegir. Pruebas: 10 unitarias del armador (un mutante `c84`↔`c85` sale rojo), 2 contra Postgres real, 5 de pantalla (la negativa sale roja al quitar la guarda); ticket-kepler 135 verdes y 1 saltada; pantalla de cobro 156 de 156. Ley 16: 12 pruebas existentes de la pantalla ganan el paso «elegir Efectivo» antes de cobrar, sin cambiar lo que comprueban (autorizó el dev). NO MEDIDO: crédito/débito de `c84`/`c85` sin confirmar con Caja; la pantalla no se vio contra un Kepler real.

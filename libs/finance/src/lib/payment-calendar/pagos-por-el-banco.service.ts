@@ -7,7 +7,7 @@ import { KeplerPagoSinkAdapter } from './kepler-pago/kepler-pago-sink.adapter';
 import { escrituraDePagoEncendida } from './kepler-pago/pago-kepler.armador';
 import { leerEntregaPagoKepler } from './kepler-pago/ensayo-ods.sql';
 import { AUTOR_PAGO_POR_EL_BANCO } from './pago-por-el-banco';
-import { SQL_PROBADOS_SIN_LIGAR } from './pago-por-el-banco.sql';
+import { MARCA_ESCRIBIENDO, RECLAMO_VENCIDO_MIN, SQL_PROBADOS_SIN_LIGAR } from './pago-por-el-banco.sql';
 import { CANAL_COMPROBANTES, moverComprobanteAKepler } from './pago-por-comprobante';
 
 /** Lo que se espera tras el primer aviso del banco antes de mirar: una carga trae varios avisos seguidos. */
@@ -15,7 +15,7 @@ const ESPERA_MS = 60_000;
 /** Cuántos pagos se escriben en Kepler por pasada: una carga grande no detiene al worker. */
 const MAXIMO_POR_PASADA = 50;
 /** Marca del reclamo mientras se escribe: el pago ya no lo toma otra pasada. */
-const ESCRIBIENDO = `${AUTOR_PAGO_POR_EL_BANCO}:escribiendo`;
+const ESCRIBIENDO = MARCA_ESCRIBIENDO;
 
 export const EVENTO_ESCRITO_EN_KEPLER = 'escrito_en_kepler';
 export const EVENTO_KEPLER_NO_ESCRITO = 'kepler_no_escrito';
@@ -136,9 +136,13 @@ export class PagosPorElBancoService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async escribirUno(tenantId: string, id: string, hoy: string): Promise<'escrito' | 'no_escrito' | 'incierto' | 'ocupado'> {
-    // El reclamo: atómico. Si otra pasada lo tomó, éste no hace nada.
+    // El reclamo: atómico. Si otra pasada lo tomó, éste no hace nada. `[PGP.264]` un reclamo abandonado (el proceso
+    // se reinició a la mitad) se retoma pasados RECLAMO_VENCIDO_MIN; antes de escribir se pregunta a Kepler igual.
     const tomado = await this.tk.run(async (trx) => trx('finance.payment_allocations')
-      .where({ tenant_id: tenantId, id }).whereNull('kepler_payment_folio').whereNull('kepler_payment_linked_by')
+      .where({ tenant_id: tenantId, id }).whereNull('kepler_payment_folio')
+      .where((q) => q.whereNull('kepler_payment_linked_by')
+        .orWhere((v) => v.where('kepler_payment_linked_by', ESCRIBIENDO)
+          .where('kepler_payment_linked_at', '<', trx.raw(`now() - interval '${RECLAMO_VENCIDO_MIN} minutes'`))))
       .update({ kepler_payment_linked_by: ESCRIBIENDO, kepler_payment_linked_at: trx.fn.now() }));
     if (!tomado) return 'ocupado';
 
@@ -159,7 +163,8 @@ export class PagosPorElBancoService implements OnModuleInit, OnModuleDestroy {
     if (antes.length) return this.ligar(tenantId, id, e.sucursal, null, antes, 'ya estaba en Kepler (un intento anterior llegó)', tipo);
 
     const r = await this.kepler.entregar(e);
-    if (r.estado === 'escrito') return this.ligar(tenantId, id, r.kepler.sucursal, r.kepler.serie, r.kepler.folios, null, r.kepler.tipo);
+    // `[PGP.264]` R4: si se escribió hasta el saldo, la bitácora dice qué se escribió y qué quedó sin aplicar.
+    if (r.estado === 'escrito') return this.ligar(tenantId, id, r.kepler.sucursal, r.kepler.serie, r.kepler.folios, e.nota ?? null, r.kepler.tipo);
 
     // «Rechazado» puede ser un COMMIT que llegó y cuya respuesta se perdió: se pregunta antes de soltar.
     const despues = await this.kepler.foliosConReferencia(e.sucursal, e.referencia, tipo);

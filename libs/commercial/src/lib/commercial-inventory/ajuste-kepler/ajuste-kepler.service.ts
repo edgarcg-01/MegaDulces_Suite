@@ -13,6 +13,8 @@ import { TenantContextService, TenantKnexService, todayMx } from '@megadulces/pl
 import {
   KEPLER_INVENTORY_ADJUSTMENT_SINK_PORT,
   type AjusteAcuseDto,
+  type AjusteComplementoDto,
+  type AjusteComplementoRespuesta,
   type AjusteContraajusteDto,
   type AjusteDocumentoCandidato,
   type AjusteDocumento,
@@ -31,7 +33,10 @@ import { SIN_EQUIVALENCIA, sinEquivalenciaPendiente, cuerpoFolioDePrueba } from 
 import { esCuadreACero } from '../cuadre-a-cero';
 import { costosDelInventario, RESOLVEDOR_DEL_COSTO, SIN_COSTO_CONFIABLE } from '../costo-del-inventario';
 import { METODO_13_13 } from '../trece-mas-trece/metodo';
+import { candado13, reconstruir13 } from '../trece-mas-trece/reconciliador';
+import { lecturasDelModelo } from '../trece-mas-trece/recuento13.service';
 import { unidadBaseDeLaFicha } from './unidad-de-la-ficha';
+import { ACCION_YA_AJUSTADO, CLASES_DEL_COMPLEMENTO, SECCION_COMPLEMENTO, calcularComplemento, type ComplementoCalculado, type RenglonParaComplemento } from './complemento';
 import {
   DOCUMENTO_NOMBRE,
   calcularAjusteContraFoto,
@@ -388,11 +393,12 @@ export class AjusteKeplerService {
   }
 
   /**
-   * Los lotes del CIERRE de un folio. ⛔ Los del seguimiento (`[ICR.SEG.5]`) no son del cálculo: sin este filtro,
-   * `generar` los borraría por «ya no estar en el cálculo» y el escritor se negaría a escribir el folio.
+   * Los lotes del CIERRE de un folio. ⛔ Los del seguimiento (`[ICR.SEG.5]`) y los del complemento (`[ICR.13+13.O15.4]`)
+   * no son del cálculo: sin este filtro, `generar` los borraría por «ya no estar en el cálculo» y el escritor se negaría a
+   * escribir el folio.
    */
   private async lotesGuardados(trx: Knex.Transaction, countId: string): Promise<LoteRow[]> {
-    return trx(L).where({ count_id: countId }).whereNot('seccion', SECCION_SEGUIMIENTO).orderBy('created_at', 'asc') as unknown as Promise<LoteRow[]>;
+    return trx(L).where({ count_id: countId }).whereNotIn('seccion', [SECCION_SEGUIMIENTO, SECCION_COMPLEMENTO]).orderBy('created_at', 'asc') as unknown as Promise<LoteRow[]>;
   }
 
   private async renglonesDe(trx: Knex.Transaction, loteId: string): Promise<AjusteRenglon[]> {
@@ -484,6 +490,10 @@ export class AjusteKeplerService {
     const delSeguimiento = (await trx(L).where({ count_id: f.id, seccion: SECCION_SEGUIMIENTO }).orderBy('created_at')) as LoteRow[];
     const seguimiento: AjusteLote[] = [];
     for (const l of delSeguimiento) seguimiento.push(this.aLote(l, null, await this.renglonesDe(trx, l.id)));
+    // `[ICR.13+13.O15.4]` El complemento va aparte del cierre (no suma a su bruto ni a su neto), pero sí cuenta en «falta».
+    const delComplemento = (await trx(L).where({ count_id: f.id, seccion: SECCION_COMPLEMENTO }).orderBy('created_at')) as LoteRow[];
+    const complemento: AjusteLote[] = [];
+    for (const l of delComplemento) complemento.push(this.aLote(l, null, await this.renglonesDe(trx, l.id)));
     const lotes: AjusteLote[] = [];
     for (const l of guardados) lotes.push(this.aLote(l, calc, await this.renglonesDe(trx, l.id)));
     if (calc) {
@@ -515,6 +525,10 @@ export class AjusteKeplerService {
       if (l.difiere_del_calculo) falta.push(`${l.documento} (${l.seccion}): ya no coincide con el cálculo de hoy; ${l.estado === 'generado' ? 'generar de nuevo' : 'corregir con contraajuste'}.`);
     }
     for (const l of contra) if (l.estado !== 'acusado') falta.push(`Contraajuste ${l.documento}: ${l.estado}, falta exportarlo y acusarlo.`);
+    for (const l of complemento) {
+      if (l.estado === 'generado') falta.push(`Complemento ${l.documento}: generado, falta exportarlo.`);
+      else if (l.estado === 'exportado') falta.push(`Complemento ${l.documento}: exportado, falta el acuse (folio de Kepler y quién lo capturó).`);
+    }
     if (apto && calc && !calc.lotes.length && !guardados.length && !falta.length) {
       // Un folio total sin una sola diferencia es posible, pero raro: se dice, no se celebra.
       calc.declarado.push('El cálculo no dio ninguna diferencia: no hay nada que mandar a Kepler.');
@@ -532,7 +546,9 @@ export class AjusteKeplerService {
       fecha_corte: f.fecha_corte, fecha_corte_fuente: f.fecha_corte_fuente, fecha_documento: f.fecha_documento,
       siembra_con_negativos: f.siembra_con_negativos, libro_medido: libroMedido,
       bruto: { entradas_sin_iva: Math.round(entradas * 100) / 100, salidas_sin_iva: Math.round(salidas * 100) / 100 },
-      neto_sin_iva: neto, renglones_sin_costo: sinCosto, lotes, seguimiento, bloqueos: calc?.bloqueos ?? [],
+      neto_sin_iva: neto, renglones_sin_costo: sinCosto, lotes, seguimiento, complemento,
+      complemento_disponible: this.motivoSinComplemento(f) == null,
+      bloqueos: calc?.bloqueos ?? [],
       se_resuelve_capturando: calc?.por_capturar ?? [],
       fuente_del_ajuste: f.fuente_del_ajuste ?? 'calculo',
       control_difiere: calc?.control_difiere ?? [],
@@ -652,6 +668,123 @@ export class AjusteKeplerService {
       fuente_cantidad: r.fuente_cantidad, cantidad: r.cantidad, costo_unitario: r.costo_unitario, costo_fuente: r.costo_fuente,
       costo_veredicto: r.costo_veredicto, importe_sin_iva: r.importe_sin_iva, created_by: uid, updated_by: uid,
     })));
+  }
+
+  // ── `[ICR.13+13.O15.4]` El complemento «todo a lo contado» ─────────────────────────────────────────────
+
+  /** Por qué este folio no admite el complemento; `null` si lo admite. Una sola regla para el resumen y la acción. */
+  private motivoSinComplemento(f: FolioAjuste): string | null {
+    if (f.metodo !== METODO_13_13) return 'El complemento es sólo de un inventario 13+13.';
+    if (f.type !== 'full') return 'El complemento es sólo de un inventario total.';
+    if (f.status !== 'reconciled') return `El folio está «${f.status}»: primero se cierra.`;
+    if (f.es_prueba) return 'Un folio de prueba no sale a Kepler.';
+    return null;
+  }
+
+  /**
+   * El complemento calculado con el modelo de HOY (el mismo que vio el panel al cerrar) y la clase que guardó el cierre.
+   * La regla y su control viven en `complemento.ts` (pura). Toma el candado compartido del 13+13: lee el modelo entero.
+   */
+  private async calcularElComplemento(trx: Knex.Transaction, f: FolioAjuste): Promise<ComplementoCalculado> {
+    await candado13(trx, f.id, 'compartido');
+    const rec = await reconstruir13(trx, f.id);
+    const modelo = lecturasDelModelo(rec.r.folio);
+    const { rows } = await trx.raw<{ rows: {
+      item_id: string; product_id: string | null; sku: string | null; nombre: string | null; unidad: string | null;
+      foto: string | null; clase: string | null; accion: string | null; costo_folio: string | null;
+    }[] }>(
+      `SELECT i.id::text AS item_id, i.product_id::text AS product_id, COALESCE(p.sku, i.product_sku) AS sku, p.nombre,
+              i.unit_label AS unidad, i.expected_qty AS foto, i.close_class AS clase, i.adjustment_action AS accion,
+              i.unit_cost AS costo_folio
+         FROM commercial.inventory_count_items i
+         LEFT JOIN catalog.products p ON p.id = i.product_id
+        WHERE i.count_id = ?`, [f.id]);
+    // Costo y unidad sólo de lo que puede entrar: son miles de renglones y la mayoría ya está en Kepler.
+    const entran = rows.filter((x) => x.accion !== ACCION_YA_AJUSTADO && (CLASES_DEL_COMPLEMENTO as readonly string[]).includes(x.clase ?? ''));
+    const cst = await this.costos(trx, f.warehouse_id, [...new Set(entran.map((x) => x.product_id).filter((x): x is string => !!x))]);
+    const ficha = await unidadBaseDeLaFicha(trx, entran.filter((x) => !x.unidad?.trim()).map((x) => String(x.sku ?? '').trim()), f.kepler_code);
+    const renglones: RenglonParaComplemento[] = rows.map((x) => {
+      const c = x.product_id ? cst.get(x.product_id) : undefined;
+      const sku = String(x.sku ?? '').trim();
+      return {
+        item_id: x.item_id, product_id: x.product_id, sku, nombre: x.nombre,
+        unidad: x.unidad?.trim() || ficha.get(sku) || null,
+        foto: numOrNull(x.foto), clase: x.clase, accion: x.accion, modelo: modelo.get(x.item_id) ?? null,
+        costo_folio: numOrNull(x.costo_folio), costo_resuelto: c?.costo ?? null, costo_fuente_resuelto: c?.fuente ?? null,
+        costo_veredicto: c?.veredicto ?? null,
+      };
+    });
+    return calcularComplemento(renglones, f.fecha_documento);
+  }
+
+  /**
+   * ⭐ `[ICR.13+13.O15.4]` **Generar (o simular) el complemento «todo a lo contado»** de un 13+13 cerrado (Edgar,
+   * 2026-12-18, INV-2026-00027: «salida a cero y entrada con lo contado»). Un par N-A-30/N-D-30 de la sección
+   * `complemento`, fechado al corte, sólo con lo que el cierre dejó como Kepler. Idempotente: con los mismos datos no
+   * cambia nada; uno no exportado se reescribe si el cálculo cambió; uno exportado NUNCA se toca (contraajuste, ley 3).
+   * `simular: true` responde lo mismo sin escribir: es lo que se ve antes de confirmar.
+   */
+  async complemento(countId: string, body: AjusteComplementoDto = {}): Promise<AjusteComplementoRespuesta> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    const simular = body?.simular === true;
+    const uid = this.userId();
+    if (!uid && !simular) throw new ForbiddenException('Sesión sin usuario; el lote tiene que ir firmado.');
+    return this.tk.run(async (trx) => {
+      await trx.raw(`SET LOCAL statement_timeout = '120s'`);
+      const f = await this.leerFolio(trx, countId);
+      const motivo = this.motivoSinComplemento(f);
+      if (motivo) throw new ConflictException({ statusCode: 409, error: 'Conflict', code: 'COMPLEMENTO_NO_APLICA', message: motivo });
+      // Dos generaciones a la vez del mismo folio: la segunda espera y ve la primera (el mismo candado que `generar`).
+      if (!simular) await trx.raw(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, [`icr-ajuste:${countId}`]);
+      const calc = await this.calcularElComplemento(trx, f);
+      const guardados = ((await trx(L).where({ count_id: countId, seccion: SECCION_COMPLEMENTO }).orderBy('created_at')) as LoteRow[]).filter(vivo);
+      const comoLote = (c: (typeof calc.lotes)[number]): AjusteLote => {
+        const g = guardados.find((x) => x.documento === c.documento);
+        return g ? this.aLote(g, null, c.renglones) : this.loteSinGenerar(c, f);
+      };
+      const base = { por_clase: calc.por_clase, fuera: calc.fuera, declarado: calc.declarado, bloqueos: calc.bloqueos };
+      if (simular) {
+        return { ...base, simulado: true, lotes: calc.lotes.map(comoLote), creados: 0, actualizados: 0, sin_cambio: 0, resumen: await this.armarResumen(trx, f) };
+      }
+      if (calc.bloqueos.length) {
+        throw new ConflictException({
+          statusCode: 409, error: 'Conflict', code: 'AJUSTE_BLOQUEADO',
+          message: `${calc.bloqueos.length} renglón(es) ya no coinciden con su clase del cierre: ${calc.bloqueos.slice(0, 5).map((b) => b.sku).join(', ')}`,
+          bloqueos: calc.bloqueos,
+        });
+      }
+      let creados = 0, actualizados = 0, sinCambio = 0;
+      for (const c of calc.lotes) {
+        const g = guardados.find((x) => x.documento === c.documento);
+        if (!g) {
+          await this.insertarLote(trx, f, c, uid as string, { libro_fuente: 'foto' });
+          creados++;
+        } else if (g.estado === 'generado') {
+          if (g.huella === c.huella) { sinCambio++; continue; }
+          await trx(R).where({ batch_id: g.id }).delete();
+          await trx(L).where({ id: g.id }).update({
+            huella: c.huella, renglones: c.renglones.length, cantidad_total: c.cantidad_total,
+            importe_sin_iva: c.importe_sin_iva, renglones_sin_costo: c.renglones_sin_costo,
+            fecha_documento: f.fecha_documento, updated_at: trx.fn.now(), updated_by: uid,
+          });
+          await this.insertarRenglones(trx, f.tenant_id, g.id, c.renglones, uid as string);
+          actualizados++;
+        } else if (g.huella === c.huella) {
+          sinCambio++;
+        } else {
+          throw new ConflictException(`El complemento ${c.documento} ya salió a Kepler y el cálculo de hoy es otro: se corrige con contraajuste.`);
+        }
+      }
+      // Un lote no exportado que el cálculo ya no produce se retira (nunca salió).
+      for (const g of guardados) {
+        if (g.estado === 'generado' && !calc.lotes.some((c) => c.documento === g.documento)) { await trx(L).where({ id: g.id }).delete(); actualizados++; }
+      }
+      this.logger.log(`[ICR.13+13.O15.4] ${f.folio}: complemento ${JSON.stringify(calc.por_clase)} — ${creados} lote(s) nuevos, ${actualizados} actualizados, ${sinCambio} sin cambio (por ${uid}).`);
+      const ahora = ((await trx(L).where({ count_id: countId, seccion: SECCION_COMPLEMENTO }).orderBy('created_at')) as LoteRow[]).filter(vivo);
+      const lotes: AjusteLote[] = [];
+      for (const l of ahora) lotes.push(this.aLote(l, null, await this.renglonesDe(trx, l.id)));
+      return { ...base, simulado: false, lotes, creados, actualizados, sin_cambio: sinCambio, resumen: await this.armarResumen(trx, f) };
+    });
   }
 
   // ── `[ICR.SEG.5]` El lote del seguimiento ───────────────────────────────────────────────────────────────
@@ -789,6 +922,11 @@ export class AjusteKeplerService {
           renglones: rs0.length, cantidad_total: c.cantidad_total, importe_sin_iva: c.importe_sin_iva, renglones_sin_costo: c.renglones_sin_costo,
           updated_at: trx.fn.now(), updated_by: uid,
         });
+      } else if (l.seccion === SECCION_COMPLEMENTO && l.contraajuste_de == null) {
+        // `[ICR.13+13.O15.4]` El complemento se verifica contra SU cálculo (el modelo de hoy) y sale con la fecha del corte.
+        const c = (await this.calcularElComplemento(trx, f)).lotes.find((x) => x.documento === l.documento);
+        if (!c || c.huella !== l.huella) throw new ConflictException('El complemento ya no coincide con el cálculo de hoy: genéralo de nuevo antes de exportar.');
+        await trx(L).where({ id: l.id }).update({ estado: 'exportado', via: 'archivo', exportado_at: trx.fn.now(), exportado_por: uid, updated_at: trx.fn.now(), updated_by: uid });
       } else {
         if (l.contraajuste_de == null) {
           const { calc } = await this.calcular(trx, f);

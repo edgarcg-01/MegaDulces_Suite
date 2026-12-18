@@ -37,6 +37,42 @@ export function decidirPagoEnKepler(c: CierreKeplerPago | null | undefined): Dec
 }
 
 /**
+ * `[PGP.264]` la llave de un documento de Kepler (`sucursal|prefijo|folio`), la misma con la que un pago queda
+ * ligado. Sirve para no ligar dos pagos de la Suite al mismo documento.
+ */
+export function llaveDocKepler(d: { sucursal: string; doc_prefix: string; folio: string }): string {
+  return `${d.sucursal}|${d.doc_prefix}|${d.folio}`;
+}
+
+/** Hasta cuánto pueden diferir el pago de la Suite y lo que el documento de Kepler aplicó a sus facturas. */
+export const TOLERANCIA_LIGA_POR_IMPORTE = 1;
+
+/**
+ * `[PGP.264]` **Tesorería ya lo capturó, pero la factura sigue debiendo.** Un pago que el banco ya probó
+ * (`executed`) y cuyas facturas siguen vivas en Kepler queda `en_parte` y `decidirPagoEnKepler` no lo liga, aunque
+ * Tesorería haya capturado su `X-D-26` por el importe exacto. Sin liga, el escritor lo vuelve a intentar en cada pasada
+ * y lo rechaza («Tesorería ya lo capturó»): es ruido, y el pago parece sin escribir. Medido el 2026-12-18 en prod: 4
+ * pagos ejecutados en ese caso, cada uno con UN solo documento de Kepler por su importe exacto.
+ *
+ * Se liga al documento con dinero que aplicó a sus facturas lo mismo que el pago (±$1), **sólo si hay exactamente
+ * uno** y nadie más lo tiene ligado. Dos candidatos, ninguno, o uno ya ligado a otro pago: no se adivina. Sólo para
+ * pagos ya ejecutados: un pendiente `en_parte` no se da por pagado con esto (eso sigue siendo `decidirPagoEnKepler`).
+ * Pura.
+ */
+export function ligarPorImporte(
+  c: CierreKeplerPago | null | undefined,
+  importe: number,
+  yaLigados: ReadonlySet<string>,
+): DecisionKepler | null {
+  if (!c || c.estado !== 'en_parte' || !Number.isFinite(importe) || importe <= 0) return null;
+  const candidatos = c.pagos.filter((p) => esPagoConDinero(p.tipo)
+    && Math.abs(p.aplicado - importe) <= TOLERANCIA_LIGA_POR_IMPORTE && !yaLigados.has(llaveDocKepler(p)));
+  if (candidatos.length !== 1) return null;
+  const doc = candidatos[0];
+  return { doc, metodo: METODO[doc.tipo] ?? null };
+}
+
+/**
  * Los pagos que todavía no están ligados a un documento de Kepler: los pendientes cuyo día ya llegó (para darlos por
  * pagados) y los que ya pagó el banco o el comprobante (para ligarlos a la captura de Tesorería y sacarlos de la fila
  * del escritor de `X-D-26`). Últimos 90 días. Parámetros: `[tenant, hoy, hoy]`.

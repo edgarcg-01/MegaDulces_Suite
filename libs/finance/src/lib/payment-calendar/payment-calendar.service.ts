@@ -85,7 +85,7 @@ import type { PaymentCalendarSuficiencia } from '@megadulces/contracts';
 // `[PGP.231]` El tope de llaves de una consulta de evidencia (servidor y pantallas lo leen de aquí).
 import { EVIDENCIA_REFS_POR_CONSULTA } from '@megadulces/contracts';
 import { SQL_CREDITOS_A_FAVOR } from './creditos-a-favor.sql';
-import { AUTOR_PAGO_EN_KEPLER, EVENTO_LIGADO_A_KEPLER, EVENTO_PAGADO_EN_KEPLER, SQL_POR_LIGAR_A_KEPLER, decidirPagoEnKepler } from './pago-en-kepler';
+import { AUTOR_PAGO_EN_KEPLER, EVENTO_LIGADO_A_KEPLER, EVENTO_PAGADO_EN_KEPLER, SQL_POR_LIGAR_A_KEPLER, decidirPagoEnKepler, ligarPorImporte, llaveDocKepler } from './pago-en-kepler';
 
 /** `[PGP.117]` Quién libera un pago vencido: queda en `updated_by` y en la bitácora. */
 export const AUTOR_PAGOS_VENCIDOS = 'sistema:pagos-vencidos';
@@ -2861,12 +2861,21 @@ export class PaymentCalendarService {
       const items = (await trx('finance.payment_allocation_items').where({ tenant_id: tenantId })
         .whereIn('allocation_id', filas.map((f) => f.id)).select('allocation_id', 'obligation_source', 'obligation_id')) as ItemParaCierre[];
       const cierres = await this.cierresKepler(trx, filas.map((f) => ({ id: f.id, lotDate: f.dia, alta: f.alta })), items);
-      return { filas, cierres };
+      // [PGP.264] los documentos de Kepler que ya tienen pago en la Suite (no se liga otro al mismo).
+      const ligados = new Set(((await trx('finance.payment_allocations').where({ tenant_id: tenantId })
+        .whereNot('status', 'cancelled').whereNotNull('kepler_payment_folio')
+        .select('kepler_payment_sucursal as sucursal', 'kepler_payment_doc_prefix as doc_prefix', 'kepler_payment_folio as folio')) as
+        { sucursal: string; doc_prefix: string; folio: string }[]).map((r) => llaveDocKepler(r)));
+      return { filas, cierres, ligados };
     });
     if (!leido) return out;
     out.revisados = leido.filas.length;
     for (const f of leido.filas) {
-      const d = decidirPagoEnKepler(leido.cierres.get(f.id));
+      const cierre = leido.cierres.get(f.id);
+      const entero = decidirPagoEnKepler(cierre);
+      // [PGP.264] ya ejecutado y con la factura todavía viva, se liga al X-D-26 de Tesorería por su importe exacto.
+      const porImporte = !entero && f.status === 'executed' ? ligarPorImporte(cierre, Number(f.importe), leido.ligados) : null;
+      const d = entero ?? porImporte;
       if (!d) continue;
       const pendiente = f.status === 'pending';
       const hecho = await this.tk.run(async (trx) => {
@@ -2885,8 +2894,9 @@ export class PaymentCalendarService {
           tenant_id: tenantId, allocation_id: f.id, event: pendiente ? EVENTO_PAGADO_EN_KEPLER : EVENTO_LIGADO_A_KEPLER,
           status_from: f.status, status_to: 'executed', created_by: autor,
           detail: JSON.stringify({
-            regla: 'PGP.132', hoy, autorizado_en_la_suite: f.autorizado,
+            regla: porImporte ? 'PGP.264' : 'PGP.132', hoy, autorizado_en_la_suite: f.autorizado,
             kepler: { sucursal: d.doc.sucursal, doc: `${d.doc.doc_prefix}-${d.doc.folio}`, tipo: d.doc.tipo, fecha: d.doc.fecha, aplicado: d.doc.aplicado },
+            ...(porImporte ? { nota: 'Tesorería lo capturó en Kepler por el importe exacto del pago; la factura sigue debiendo el resto' } : {}),
           }),
         });
         if (pendiente) await this.aplicarRenglonesPagados(trx, tenantId, f.id, autor);
@@ -2895,6 +2905,7 @@ export class PaymentCalendarService {
         return true;
       });
       if (!hecho) continue;
+      leido.ligados.add(llaveDocKepler(d.doc));
       if (pendiente) {
         out.pagados++;
         out.monto = round2(out.monto + Number(f.importe));

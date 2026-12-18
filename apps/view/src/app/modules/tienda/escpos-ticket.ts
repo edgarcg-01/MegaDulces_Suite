@@ -47,7 +47,9 @@ export function aPc437(texto: string): Uint8Array {
 
 /** El ticket completo: inicio, el texto renglón por renglón, el avance y el corte. */
 export function ticketEscPos(cuerpo: string): Uint8Array {
-  const texto = sinEscapeHtml(cuerpo).replace(/\s+$/, '') + '\n'.repeat(1 + AVANCE_ANTES_DEL_CORTE);
+  // `[PDV.SEG]` El «…» de un renglón recortado ocupa UN carácter en el ticket; en la impresora sería «...» y el renglón
+  // pasaría del ancho (44 en vez de 42: el importe saltaba de renglón). En el rollo va como un solo punto.
+  const texto = sinEscapeHtml(cuerpo).replace(/…/g, '.').replace(/\s+$/, '') + '\n'.repeat(1 + AVANCE_ANTES_DEL_CORTE);
   const t = aPc437(texto);
   const out = new Uint8Array(INICIO.length + t.length + CORTE.length);
   out.set(INICIO, 0);

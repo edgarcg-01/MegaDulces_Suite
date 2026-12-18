@@ -137,20 +137,6 @@
   },
   {
     "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tel-360x740 › LISTA vacía",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista vacía: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tel-360x740 › LISTA con folios",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con folios: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + \"a.surf-cell-link«INV-2026-00110» 118×21\", + \"a.surf-cell-link«INV-2026-00100»",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
     "prueba": "tel-360x740 › LISTA con error de lectura",
     "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con error: controles de menos de 44 px + \"button.p-toast-close-button«Close» 24×24\", + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
     "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
@@ -172,29 +158,8 @@
   },
   {
     "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tel-360x740 › PANEL 13+13: página entera, secciones y final",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: panel 13+13: controles de menos de 44 px + \"a.t13-volver«Folios» 52×17\", + \"input.ng-untouched.ng-pristine«Nombre, clave o código» 205×38\", + ]",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
     "prueba": "tel-360x740 › PANEL 13+13: ayuda, «Soltar» (aviso) y el teórico, con el dedo",
     "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: el cajón de ayuda sale por la izquierda expect(received).toBeGreaterThanOrEqual(expected) Expected: >= 0 Received: -56",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tel-390x844 › LISTA vacía",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista vacía: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tel-390x844 › LISTA con folios",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con folios: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + \"a.surf-cell-link«INV-2026-00110» 118×21\", + \"a.surf-cell-link«INV-2026-00100»",
     "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
     "desde": "2026-12-16"
   },
@@ -221,29 +186,8 @@
   },
   {
     "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tel-390x844 › PANEL 13+13: página entera, secciones y final",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: panel 13+13: controles de menos de 44 px + \"a.t13-volver«Folios» 52×17\", + \"input.ng-untouched.ng-pristine«Nombre, clave o código» 205×38\", + ]",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
     "prueba": "tel-390x844 › PANEL 13+13: ayuda, «Soltar» (aviso) y el teórico, con el dedo",
     "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: el cajón de ayuda sale por la izquierda expect(received).toBeGreaterThanOrEqual(expected) Expected: >= 0 Received: -26",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tel-412x915 › LISTA vacía",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista vacía: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tel-412x915 › LISTA con folios",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con folios: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + \"a.surf-cell-link«INV-2026-00110» 118×21\", + \"a.surf-cell-link«INV-2026-00100»",
     "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
     "desde": "2026-12-16"
   },
@@ -270,22 +214,8 @@
   },
   {
     "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tel-412x915 › PANEL 13+13: página entera, secciones y final",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: panel 13+13: controles de menos de 44 px + \"a.t13-volver«Folios» 52×17\", + \"input.ng-untouched.ng-pristine«Nombre, clave o código» 205×38\", + ]",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
     "prueba": "tel-412x915 › PANEL 13+13: ayuda, «Soltar» (aviso) y el teórico, con el dedo",
     "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: el cajón de ayuda sale por la izquierda expect(received).toBeGreaterThanOrEqual(expected) Expected: >= 0 Received: -4",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tel-horizontal-844x390 › LISTA vacía",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista vacía: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
     "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
     "desde": "2026-12-16"
   },
@@ -326,27 +256,6 @@
   },
   {
     "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tel-horizontal-844x390 › PANEL 13+13: página entera, secciones y final",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: panel 13+13: controles de menos de 44 px + \"a.t13-volver«Folios» 52×17\", + \"input.ng-untouched.ng-pristine«Nombre, clave o código» 205×38\", + ]",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tel-horizontal-844x390 › PANEL 13+13: ayuda, «Soltar» (aviso) y el teórico, con el dedo",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: cajón de ayuda: controles chicos + \"button.p-drawer-close-button.p-ripple«» 36×44\", + ]",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tableta-768x1024 › LISTA vacía",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista vacía: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
     "prueba": "tableta-768x1024 › LISTA con folios",
     "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con folios: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + \"a.surf-cell-link«INV-2026-00110» 42×60\", + \"button.p-ripple.p-button«Asignar»",
     "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
@@ -375,34 +284,6 @@
   },
   {
     "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tableta-768x1024 › PANEL 13+13: página entera, secciones y final",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: panel 13+13: controles de menos de 44 px + \"a.t13-volver«Folios» 52×17\", + \"input.ng-untouched.ng-pristine«Nombre, clave o código» 205×38\", + ]",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tableta-768x1024 › PANEL 13+13: ayuda, «Soltar» (aviso) y el teórico, con el dedo",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: cajón de ayuda: controles chicos + \"button.p-drawer-close-button.p-ripple«» 36×44\", + ]",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tableta-1024x768 › LISTA vacía",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista vacía: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tableta-1024x768 › LISTA con folios",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con folios: controles de menos de 44 px + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + \"a.surf-cell-link«INV-2026-00110» 42×60\", + \"button.p-ripple.p-button«Asignar»",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
     "prueba": "tableta-1024x768 › LISTA con error de lectura",
     "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: lista con error: controles de menos de 44 px + \"button.p-toast-close-button«Close» 24×24\", + \"button.p-ripple.p-button«Abrir folio» 92×28\", + \"button.p-ripple.p-button«Actualizar la lista» 131×28\", + ]",
     "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
@@ -419,20 +300,6 @@
     "archivo": "movil-panel-folios.e2e.ts",
     "prueba": "tableta-1024x768 › QUIÉN CUENTA: asignaciones y bodega reservada",
     "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: diálogo Quién cuenta: controles de menos de 44 px + \"button.in-dlg-x.p-ripple«Cerrar» 36×28\", + \"p-multiselect.p-component.p-inputwrapper«8 seleccionados» 422×35\", + \"p-multiselect.in-w-full.p-component«Juan Pablo Zúñiga Méndez — alm",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tableta-1024x768 › PANEL 13+13: página entera, secciones y final",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: panel 13+13: controles de menos de 44 px + \"a.t13-volver«Folios» 52×17\", + \"input.ng-untouched.ng-pristine«Nombre, clave o código» 205×38\", + ]",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-panel-folios.e2e.ts",
-    "prueba": "tableta-1024x768 › PANEL 13+13: ayuda, «Soltar» (aviso) y el teórico, con el dedo",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: cajón de ayuda: controles chicos + \"button.p-drawer-close-button.p-ripple«» 36×44\", + ]",
     "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
     "desde": "2026-12-16"
   },
@@ -545,13 +412,6 @@
     "objetivo": "R6a · D45: hallar por qué depende de la corrida (tiempo, orden o carga) y quitarle la dependencia; se saca de la lista cuando se arregla la causa",
     "desde": "2026-12-16",
     "estado": "intermitente"
-  },
-  {
-    "archivo": "contador-teclado.e2e.ts",
-    "prueba": "pantalla del contador con el teclado abierto (390 x 490) › Kinder (Piezas · Paquetes · Cajas · Otra) en cajas: una sola fila de un renglón, la presentación completa y «Anotar» a ≥ 24 px del borde",
-    "motivo": "Medido el 2026-12-16 en la primera corrida del CI (Linux, bundle del commit 96f57cc6f; en Windows contra producción pasa: el Chromium del runner pinta distinto): Test timeout of 30000ms exceeded.",
-    "objetivo": "R6a · D45: se averigua por qué el Linux del runner la pone roja y se arregla la pantalla o, si la pantalla cambió por decisión firmada, la prueba",
-    "desde": "2026-12-16"
   },
   {
     "archivo": "contador-teclado.e2e.ts",

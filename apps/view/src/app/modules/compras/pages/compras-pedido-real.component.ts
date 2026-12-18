@@ -52,6 +52,8 @@ import { SidePeekComponent } from '../../../shared/components/side-peek/side-pee
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { LoPedidoComponent } from '../lo-pedido.component';
 import { ComprasFlujoComponent } from './compras-flujo.component';
+import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
+import { PEDIDO_TABS } from '../cadena-compra-tabs';
 
 type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
 type Mode = 'pedido' | 'ciclo' | 'muerto' | 'sobrante' | 'flujo';
@@ -182,7 +184,7 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
     LoPedidoComponent,
     LoadStateComponent,
     CommonModule, FormsModule, ButtonModule, TableModule, PaginatorModule, ToastModule, SelectModule, MultiSelectModule,
-    InputNumberModule, InputTextModule, IconFieldModule, InputIconModule, TagModule, DialogModule, ConfirmDialogModule, PopoverModule, MetricStripComponent, ContextHelpComponent, SegmentedComponent, FreshnessPillComponent, SidePeekComponent, ComprasFlujoComponent,
+    InputNumberModule, InputTextModule, IconFieldModule, InputIconModule, TagModule, DialogModule, ConfirmDialogModule, PopoverModule, MetricStripComponent, ContextHelpComponent, SegmentedComponent, FreshnessPillComponent, SidePeekComponent, ComprasFlujoComponent, PageTabsComponent,
     SucursalPipe, RouterLink,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -221,6 +223,9 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
              era un enlace a Requisiciones, otra pantalla con 4 pestañas. -->
         <app-lo-pedido #loPedido class="pr-req-link"></app-lo-pedido>
       </header>
+
+      <!-- [NAV.7] Apartado «Pedido»: armarlo y las requisiciones que genera. -->
+      <app-page-tabs [tabs]="apartadoTabs" />
 
       <!-- [PQ.14] Lo que acabás de generar no se va con el toast: queda acá con su lote y el
            camino a la bandeja, hasta que lo cierres. Antes la persona navegaba por menú y buscaba. -->
@@ -2390,6 +2395,8 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
   `],
 })
 export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
+  /** `[NAV.7]` La barra del apartado «Pedido». */
+  readonly apartadoTabs = PEDIDO_TABS;
   private readonly api = inject(ComprasService);
   private readonly route = inject(ActivatedRoute); // Q.4 — deep-link desde Existencia
   private readonly toast = inject(MessageService);
@@ -4441,12 +4448,14 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
    * `[PQ.31]` Lo aprobado, sin prometer lo que no va a pasar. Auditoría 2026-10-29: decía «N
    * aprobadas y en camino a Kepler» contando traspasos cuya escritura está apagada (0 de 9
    * sucursales encendidas). El servidor dice cuántos no salen; si no lo pudo medir, se declara.
+   * `[PQ.198]` Tampoco «en camino»: el lote contesta antes de terminar de mandar, y un traspaso puede topar el
+   * día de quien surte. Se dice que se están mandando y dónde se ve lo que no salga.
    */
   textoAprobadas(aprobadas: number | null, sinEscritura: number | null): string {
     const n = aprobadas ?? 0;
     if (sinEscritura === null) return `${n} aprobada(s); no se pudo confirmar si los traspasos salen a Kepler`;
     const van = n - sinEscritura;
-    const partes = [`${van} aprobada(s) y en camino a Kepler`];
+    const partes = [`${van} aprobada(s): se están mandando a Kepler, y lo que no salga lo ves en «Lo pedido»`];
     if (sinEscritura > 0) partes.push(`${sinEscritura} traspaso(s) aprobado(s) que no salen: su escritura a Kepler está apagada`);
     return partes.join(' · ');
   }

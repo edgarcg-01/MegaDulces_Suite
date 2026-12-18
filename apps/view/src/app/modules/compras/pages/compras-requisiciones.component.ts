@@ -30,7 +30,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 // ~80 kB del catálogo sólo los necesita una pantalla lazy.
 import { Permission } from '@megadulces/contracts/authz/permissions';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
-import { SEGUIMIENTO_COMPRA_TABS } from '../seguimiento-compra-tabs';
+import { PEDIDO_TABS } from '../cadena-compra-tabs';
 
 type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
 
@@ -616,8 +616,8 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
   `],
 })
 export class ComprasRequisicionesComponent implements OnInit {
-  /** [NAV.6] La barra del apartado «Seguimiento de compra» del sidebar de Compras: la pintan todas sus páginas. */
-  readonly apartadoTabs = SEGUIMIENTO_COMPRA_TABS;
+  /** [NAV.7] La barra del apartado «Pedido» del sidebar de Compras: la pintan todas sus páginas. */
+  readonly apartadoTabs = PEDIDO_TABS;
   /** `[MT.3]` Con la preferencia prendida, el detalle abre en otra ventana. */
   readonly multitarea = inject(MultitareaService);
   private readonly api = inject(ComprasService);
@@ -741,6 +741,11 @@ export class ComprasRequisicionesComponent implements OnInit {
     // `[PQ.18]` `?tab=sucursal` y el enlace viejo `?de_sucursal=1` abren la pestaña de pedidos de sucursal.
     if (qTab === 'sucursal' || this.route.snapshot.queryParamMap.get('de_sucursal') === '1') {
       this.tab.set('sucursal');
+    }
+    // `[PQ.198]` «Lo pedido» enlaza aquí con los traspasos aprobados que no han salido: la lista abre ya filtrada
+    // y por documento, con la cinta que dice el filtro y lo quita.
+    if (this.route.snapshot.queryParamMap.get('kepler') === 'sin_documento') {
+      this.fKepler = 'sin_documento'; this.fEstado = 'approved'; this.vistaDecidida = true;
     }
     this.contarPendientesSuc();
     // `[PQ.14]` «Ver en Requisiciones» desde Pedido llega con el lote en `q`: la bandeja abre ya

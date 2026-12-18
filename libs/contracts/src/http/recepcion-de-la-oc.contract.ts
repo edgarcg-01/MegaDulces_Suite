@@ -43,6 +43,8 @@ export function textoDeRecepcion(r: RecepcionDeLaOc | null | undefined): string 
   if (e === 'sin_dato') return `Sin dato de lo que llegó ${deLaOc}`;
   if (e !== 'parcial') return null;
   const { renglones, sin_llegar } = r as RecepcionDeLaOc;
+  // Visto en prod el 2026-12-17: una OC de un renglón decía «Falta 1 de 1 renglones».
+  if (renglones === 1) return `Falta el único renglón ${deLaOc} por llegar`;
   return sin_llegar === 1
     ? `Falta 1 de ${renglones} renglones ${deLaOc} por llegar`
     : `Faltan ${sin_llegar} de ${renglones} renglones ${deLaOc} por llegar`;

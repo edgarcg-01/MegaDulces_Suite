@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { AlmacenUbicacionesMapaComponent, type Celda } from './almacen-ubicaciones-mapa.component';
+import { AlmacenUbicacionesMapaComponent, estadoDeRack, type Celda } from './almacen-ubicaciones-mapa.component';
 import type { CroquisResponse, WarehouseLocationRow } from '@megadulces/contracts';
 
 /**
@@ -110,5 +110,61 @@ describe('[UB.VN.10] el diálogo de la baja vive donde está su botón', () => {
     const { fixture } = montar();
     const texto = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(texto).not.toContain('Dar de baja TA01');
+  });
+});
+
+/**
+ * `[UB.VN.12]` **La salida del estado «baja».** El panel de un rack dado de baja no ofrecía nada:
+ * ni volver, ni imprimir. La única vuelta vivía en la barra de deshacer, que dura lo que dura la
+ * pantalla, así que una baja de otro día —o de otra persona— sólo se revertía por SQL.
+ *
+ * ⛔ Lo que estas pruebas cuidan es la decisión que NO se ve en el DOM: **el botón del rack entero
+ * no puede aparecer en un rack mezclado**. Medido en prod el 2026-12-18: de los 11 racks con alguna
+ * baja, **6 tienen niveles mezclados** (TF16 de La Piedad: 1 de 5). Un botón de rack ahí daría de
+ * alta cuatro niveles que nadie pidió, y sería peor que no tener botón.
+ */
+describe('[UB.VN.12] dar de alta lo que está de baja', () => {
+  it('⛔ un rack MEZCLADO no se lee como «baja»: su alta va por nivel, no por rack', () => {
+    const mezclado = [
+      nivel({ code: 'TF161', nivel: 1, id: 'm1', estado: 'baja', motivo_estado: 'no existe' }),
+      nivel({ code: 'TF162', nivel: 2, id: 'm2', estado: 'activa' }),
+    ];
+    expect(estadoDeRack(mezclado)).toBe('activa');
+  });
+
+  it('un rack con TODOS sus niveles de baja sí se lee «baja»: ahí el botón del rack es el correcto', () => {
+    const todos = [
+      nivel({ code: 'TH011', nivel: 1, id: 'h1', estado: 'baja', motivo_estado: 'MAL UBICADO' }),
+      nivel({ code: 'TH012', nivel: 2, id: 'h2', estado: 'baja', motivo_estado: 'MAL UBICADO' }),
+    ];
+    expect(estadoDeRack(todos)).toBe('baja');
+  });
+
+  it('pedir el alta de un rack lleva el acto, el alcance y los motivos que se van a borrar', () => {
+    const { fixture } = montar();
+    const c = fixture.componentInstance;
+    c.pedirAltaRack('H', {
+      rack: 1, estado: 'baja' as Celda['estado'], productos: 0, aria: 'rack TH01',
+      niveles: [nivel({ code: 'TH011', nivel: 1, id: 'h1', estado: 'baja', motivo_estado: 'MAL UBICADO' })],
+    });
+    expect(c.bajaAccion()).toBe('alta');
+    expect(c.bajaAlcance()).toEqual({ tipo: 'rack', rack: 'TH01' });
+    expect(c.bajaUbis()[0].motivo_estado).toBe('MAL UBICADO');
+  });
+
+  it('⛔ pedir el alta de UN nivel va por su id, para no tocar a sus hermanos del mismo rack', () => {
+    const { fixture } = montar();
+    const c = fixture.componentInstance;
+    c.pedirAltaNivel({ id: 'm1', code: 'TF161', estado: 'baja', motivo_estado: 'no existe' });
+    expect(c.bajaAccion()).toBe('alta');
+    expect(c.bajaAlcance()).toEqual({ tipo: 'niveles', binIds: ['m1'], codes: ['TF161'] });
+  });
+
+  it('⛔ y pedir la BAJA deja el acto en baja: el modo no se queda pegado del alta anterior', () => {
+    const { fixture } = montar();
+    const c = fixture.componentInstance;
+    c.pedirAltaNivel({ id: 'm1', code: 'TF161', estado: 'baja' });
+    c.pedirBajaRack('A', CELDA);
+    expect(c.bajaAccion()).toBe('baja');
   });
 });

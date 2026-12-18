@@ -8,7 +8,7 @@
  * El dinero va con impuestos (`*_con_impuestos`, MXN), que es como lo cobra la caja; la cantidad, con su unidad.
  */
 import { totalDenominaciones } from '@megadulces/contracts';
-import type { MotivoGaveta } from '@megadulces/contracts/pos/protocolo-caja';
+import type { CausaSensorGaveta, MotivoGaveta } from '@megadulces/contracts/pos/protocolo-caja';
 import { importeRenglon, precioRenglon, r2, type LineaCaja } from '../caja-motor';
 import { formaPorEtiqueta } from './formas-de-pago';
 import type { Acto } from './libro-caja';
@@ -108,11 +108,14 @@ export function actoRenglonQuitado(
 /** `[PDV.CLI]` `cliente`: el cliente registrado del ticket (alta de la Suite, clave de Kepler si ya la tiene, nombre y RFC), o `null` si es venta al público. */
 export function actoTicketCerrado(
   actor: string, ticketId: string, folio: string, lineas: LineaCaja[], total: number, pagos: PagoActo[], cliente: ClienteTicket | null = null,
+  /** `[PDV.VAL]` R1a: la huella SHA-256 del código del QR de factura (`token-factura.ts`). Nunca el código en claro. */
+  facturaTokenSha256: string | null = null,
 ): Acto {
   return {
     kind: 'ticket_cerrado', actor,
     payload: {
       practica: true, moneda: MONEDA, ticket_id: ticketId, folio,
+      ...(facturaTokenSha256 ? { factura_token_sha256: facturaTokenSha256 } : {}),
       cliente: cliente ? { id: cliente.id ?? null, clave: cliente.clave ?? null, nombre: cliente.nombre, rfc: cliente.rfc } : null,
       total_con_impuestos: r2(total),
       renglones: lineas.map(renglon),
@@ -150,8 +153,20 @@ export function actoTicketCancelado(actor: string, ticketId: string, folio: stri
  * `[PDV.VAL]` V1 — Una apertura de la gaveta que vio el sensor, con su motivo. `sin_orden` es la excepción: la gaveta se
  * abrió sin que la caja la mandara abrir. La anota la caja con la cajera que tiene la sesión.
  */
-export function actoGavetaAbierta(actor: string, motivo: MotivoGaveta): Acto {
-  return { kind: 'gaveta_abierta', actor, payload: { practica: true, motivo } };
+/**
+ * La gaveta abierta. Sin `orden`, la vio el sensor. `[PDV.SEG]` S2: con `orden: true` la anota la caja ANTES de abrirla para
+ * un retiro o un corte; si el retiro o el corte no llegan (F8 o F7 y Esc, o recargar a medio conteo), la encargada lo ve.
+ */
+export function actoGavetaAbierta(actor: string, motivo: MotivoGaveta, orden = false): Acto {
+  return { kind: 'gaveta_abierta', actor, payload: { practica: true, motivo, ...(orden ? { orden: true } : {}) } };
+}
+
+/**
+ * `[PDV.SEG]` G3 — El sensor de la gaveta dejó de avisar (`caido`, con su causa) o volvió (`restablecido`). Con el sensor
+ * caído, abrir la gaveta con la llave no deja rastro: por eso va al libro y lo ve la encargada en las excepciones.
+ */
+export function actoSensorGaveta(actor: string, estado: 'caido' | 'restablecido', causa: CausaSensorGaveta | null = null): Acto {
+  return { kind: 'gaveta_sensor', actor, payload: { practica: true, estado, ...(estado === 'caido' && causa ? { causa } : {}) } };
 }
 
 /**

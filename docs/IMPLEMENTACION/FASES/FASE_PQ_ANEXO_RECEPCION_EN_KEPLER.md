@@ -1530,6 +1530,42 @@ antes de empujar):
 | ✅ **DR37** | La piloto del vale | **Padre Hidalgo (01)** en vez de Morelia Abastos (cambia DR1): ahí la factura llega antes que el camión 7 de cada 10 veces (en Morelia Abastos, la mitad), y es el canario de la orden de entrada (DR32), así que la cadena vale → orden de entrada se prueba en un solo lugar |
 | ✅ **DR38** | La condición de R3 (que Compras empareje) | **Se levanta:** con DR33 el vale no depende de que Compras use la pantalla. La cifra que se vigila, cada semana en la piloto, es cuántas facturas pasan solas en una sola sucursal (hoy, 4 de 60 entre las tres) |
 
+**N2 — el apartado «Vale de entrada» (`[PQ.112.5]`, la rebanada V5 de R3, adelantada).** Edgar firmó la ficha y
+DN1–DN4 el 2026-12-18, textual: *«sí, firmo la ficha N2 con DN1 a DN4 como recomiendas»*. Viene de `[NAV.7]`, que el
+mismo día partió el menú de Compras en un apartado por documento (Pedido · Orden de compra · Vale de entrada · Orden de
+entrada · Aplicación).
+
+```
+1. Acto:       Compras ve, de toda la red, las facturas del proveedor que esperan su vale, y las confirma.
+2. Quién:      Compras (confirma); Recepción y Dirección (consultan).
+3. Cuándo:     en cuanto llega la factura del SAT, antes que el camión.
+4. Tamaño:     grande (submódulo nuevo, escribe, dos papeles o más).
+5. Datos:      las facturas recibidas (fiscal.cfdis), la propuesta de [PQ.149] y los avisos (supplier_delivery_notices).
+6. Heredado:   la propuesta, emparejar y confirmar de [PQ.151]; DR33 y DR35.
+7. Decisiones: DN1–DN4 (abajo).
+8. Rebanadas:  N2.0 medir · N2.1 el servicio de la bandeja (sólo lee) · N2.2 la pantalla «Por registrar» y
+               «Confirmadas» · N2.3 que la use Compras en la piloto.
+9. Pruebas:    la bandeja cuenta lo mismo que la suma por sucursal; una factura que cuadra en dos sucursales nunca
+               sale como «pasa sola»; confirmar dos veces no duplica.
+```
+
+| # | Decisión | Lo firmado (✅ Edgar, 2026-12-18, como se recomendó) |
+|---|---|---|
+| ✅ **DN1** | ¿La pantalla antes que el escritor (V2)? | **Sí.** Hoy Compras puede confirmar pero no tiene lista que mirar (4 avisos confirmados en toda la historia, del 6 al 13 de diciembre). Mientras no haya escritor, la pantalla dice que el vale se escribe en Kepler cuando se encienda, nunca «registrado en Kepler» |
+| ✅ **DN2** | La llave del apartado | **`COMPRAS_AVISO_ENTREGA`**, la del aviso: ya la tienen los 4 roles de Compras y es el mismo acto. No nace una llave nueva |
+| ✅ **DN3** | Las pestañas | **«Por registrar» y «Confirmadas»**, además de Captura de facturas y Capturas duplicadas, que ya están en el apartado. «Registrados solos» y «Dados de baja» entran con el escritor: antes estarían siempre vacías |
+| ✅ **DN4** | Qué sucursales | **Toda la red**, y abre en Padre Hidalgo (la piloto, DR37). Sólo 4 sucursales tienen OC nacidas en la Suite (M13); las otras se ven casi vacías y la pantalla lo dice |
+
+**N2.0, medido** (2026-12-18, prod en sólo lectura con la regla real de la propuesta, cada una en una transacción READ
+ONLY; control: la escritura se rechaza):
+
+| # | Qué | Resultado | Consecuencia |
+|---|---|---|---|
+| M19 | El universo: facturas recibidas de 15 días, sin aplicar en Kepler | 432; **93** de un proveedor con OC abiertas en alguna sucursal | Es lo que la bandeja lista |
+| M20 | Armar la propuesta de toda la red al leer | 487 parejas factura × sucursal; mediana 640 ms, p90 1.4 s, máx 5.9 s: **6 minutos en total** | ⛔ La bandeja NO calcula «pasa sola» al leer. Lista la factura con sus sucursales posibles y la propuesta se arma al abrirla (una, ~0.6 s). Saber de antemano cuáles pasan solas es trabajo de la pasada del worker (V4) |
+| M21 | En cuántas sucursales cae cada factura | De 80 con liga a alguna OC, las ligas suman 339 parejas: **cada factura cae en ~4 sucursales**. De las 93 facturas, pasan solas en UNA sucursal 6, en varias 6 y en ninguna 81 | La pregunta que más se repite en la bandeja es «¿a qué sucursal va?», no «¿cuadra?»: la sucursal va en la fila |
+| M22 | La consulta del universo | 1.1 s con la fecha como expresión; con la fecha como rango (usa el índice) **100–350 ms** ya caliente, el mismo resultado (hash igual). En frío, el primer llamado llega a ~0.8–1.5 s | Se escribe con rango. El frío queda declarado |
+
 ## 10. Riesgos y bloqueos
 
 | Bloqueo | Dueño | Causa | Qué lo destraba |
@@ -1560,6 +1596,8 @@ antes de empujar):
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-18 | 🧪 **N2.1 en código: `GET compras/avisos-entrega/bandeja`** (sólo lee, llave del aviso). De las sucursales que la persona ve, las facturas recibidas de 15 días que esperan su vale —sin aviso confirmado y sin aplicar en Kepler— con cada sucursal donde su proveedor tiene OC abiertas y si la persona puede confirmar ahí; y los avisos confirmados de 30 días. No arma la propuesta (M20). Ejercida contra prod en sólo lectura: 106 facturas; las 89 del testigo de N2.0 están todas, con las mismas sucursales, y las 17 de más entran por la liga aprendida de `[PQ.150]` (la misma regla de las facturas del proveedor); cada sucursal pedida sola da lo mismo que su cuenta en la red (las 9); los 4 avisos confirmados cuadran con el conteo directo, y Kepler ya aplicó los 4. Tiempo: 0.3–0.6 s ya caliente, **3.4 s el primer llamado en frío** (declarado). La prueba contra base real del aviso no corre en el CI | Claude |
+| 2026-12-18 | ✅ **Edgar firma la ficha N2 (el apartado «Vale de entrada», V5 de R3 adelantada) y DN1–DN4 como se recomendaron**: la pantalla antes que el escritor, con la llave del aviso, «Por registrar» y «Confirmadas», toda la red abriendo en Padre Hidalgo. N2.0 medido: armar la propuesta de toda la red al leer tarda 6 minutos, así que la bandeja lista la factura con sus sucursales posibles y la propuesta se arma al abrirla; cada factura cae en ~4 sucursales | Edgar · Claude |
 | 2026-12-17 | ✅ **Edgar firma la ficha de R3 y DR35–DR38 como se recomendaron**: el vale se escribe solo sólo si la factura pasa en una sola sucursal; el 10 % del proveedor lo explica Compras; la piloto pasa a Padre Hidalgo (cambia DR1); la condición de R3 se levanta. Arranca V0: la requisición dice «Recibida parcial» cuando a su OC le faltan renglones, calculado al leer y no guardado | Edgar + Claude |
 | 2026-12-17 | **Edgar pide arrancar el escritor del vale (R3).** Su C0, en sólo lectura y con la regla real de la propuesta: un tercio de las órdenes de entrada sale de OC de la Suite; 6 de cada 10 facturas llegan antes que el camión; de 60 facturas sin aplicar, 15 pasan solas, pero 11 de ellas en dos sucursales a la vez (la factura no dice a cuál va). Los permisos del vale ya están. La ficha y DR35–DR38 esperan su firma | Edgar · Claude |
 | 2026-12-17 | **`[PQ.112.16]` C1 arrancado.** Edgar firma encender «Cancelar en Kepler» en las 9 sucursales con tope de 20 al día (migración `20261217134900`, aplicada y leída en prod) y que Francisco pregunte a los proveedores por las 60 OC sin entrada posterior. Las 14 que ya entraron por otra OC van primero, después de que Compras las confirme. | Edgar · Claude |

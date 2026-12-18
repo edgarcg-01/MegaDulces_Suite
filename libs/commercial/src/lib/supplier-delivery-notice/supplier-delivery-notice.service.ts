@@ -2,12 +2,13 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import type { Knex } from 'knex';
 import {
   FACTOR_MANUAL_MAX, FACTOR_MANUAL_MIN, factorManualValido,
-  type AvisoEntrega, type CancelarAvisoEntregaDto, type ConfirmarAvisoEntregaDto, type EvaluacionAvisoEntrega, type FacturasDelProveedor,
+  DIAS_AVISOS_CONFIRMADOS, DIAS_FACTURAS_DEL_PROVEEDOR,
+  type AvisoEntrega, type BandejaValeEntrada, type CancelarAvisoEntregaDto, type ConfirmarAvisoEntregaDto, type EvaluacionAvisoEntrega, type FacturasDelProveedor,
   type OcLineRef, type PropuestaAvisoEntrega,
 } from '@megadulces/contracts/http/supplier-delivery-notice';
 import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import {
-  armarPropuesta, AvisoEntregaError, cancelar, confirmar, evaluar, facturasDelProveedor, leerAviso, sucursalDelAviso, xmlDeFactura, type Quien,
+  armarPropuesta, AvisoEntregaError, bandejaValeEntrada, cancelar, confirmar, evaluar, facturasDelProveedor, leerAviso, sucursalDelAviso, xmlDeFactura, type Quien,
 } from './supplier-delivery-notice.repo';
 
 /** El error del dominio, en el código HTTP que la pantalla sabe leer (con su mensaje en español). */
@@ -97,6 +98,37 @@ export class SupplierDeliveryNoticeService {
     const tenant = this.tenantCtx.requireTenantId();
     try {
       return await this.tk.run((trx: Knex.Transaction) => armarPropuesta(trx, tenant, u, s, p));
+    } catch (e) {
+      return traducir(e);
+    }
+  }
+
+  /**
+   * `[PQ.112.5]` La bandeja del apartado «Vale de entrada»: de las sucursales que la persona VE (toda la red si su alcance
+   * es `all`), las facturas que esperan su vale y los avisos confirmados. Cada sucursal posible dice si la persona puede
+   * confirmar ahí (su alcance de ESCRITURA), para que la pantalla no ofrezca lo que el guardado rechaza con 403.
+   */
+  async bandeja(): Promise<BandejaValeEntrada> {
+    const alcance = await this.scope.current();
+    const visibles = this.scope.intersect(alcance, 'warehouse', null);
+    const escribibles = this.scope.intersectWrite(alcance, 'warehouse', null);
+    const tenant = this.tenantCtx.requireTenantId();
+    const base = { window_days: DIAS_FACTURAS_DEL_PROVEEDOR, confirmed_window_days: DIAS_AVISOS_CONFIRMADOS, visible_sucursales: visibles };
+    if (visibles && !visibles.length) {
+      return { ...base, pending: [], pending_truncated: false, confirmed: [], confirmed_truncated: false, applied_measured: false,
+        notes: ['Tu alcance no incluye ninguna sucursal de Almacén: no hay facturas que mostrarte.'] };
+    }
+    try {
+      const b = await this.tk.run((trx: Knex.Transaction) => bandejaValeEntrada(trx, tenant, visibles));
+      const puede = (s: string) => escribibles === null || escribibles.includes(s);
+      const notes: string[] = [];
+      if (!b.applied_measured) notes.push('La liga factura ↔ aplicación no está calculada en esta base: puede haber facturas que Kepler ya aplicó.');
+      if (b.pending_truncated) notes.push(`Hay más facturas por registrar de las que caben: se muestran las ${b.pending.length} más nuevas.`);
+      if (b.confirmed_truncated) notes.push(`Hay más avisos confirmados de los que caben: se muestran los ${b.confirmed.length} más nuevos.`);
+      return {
+        ...base, ...b, notes,
+        pending: b.pending.map((f) => ({ ...f, destinations: f.destinations.map((d) => ({ ...d, can_confirm: puede(d.sucursal) })) })),
+      };
     } catch (e) {
       return traducir(e);
     }

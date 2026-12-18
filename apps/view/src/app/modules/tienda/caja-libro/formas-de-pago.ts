@@ -54,5 +54,9 @@ export function errorReferencia(forma: FormaDePago, texto: string): string | nul
   const r = normalizarReferencia(texto);
   if (!r) return 'Teclea la referencia del comprobante (' + (forma.tarjeta ? 'el número de autorización' : 'la clave de rastreo') + ').';
   if (!/^[A-Z0-9-]{4,30}$/.test(r)) return 'La referencia lleva de 4 a 30 letras o números, sin otros signos.';
+  // `[PDV.SEG]` La prueba de romper del 2026-12-17 cobró con «----», «0000» y «AAAA»: un comprobante real trae números y no
+  // es un solo signo repetido. No prueba que exista (eso lo dice el banco al conciliar), pero quita lo que se teclea por salir.
+  if (!/\d/.test(r)) return 'La referencia del comprobante lleva números: tecléala como viene en el comprobante.';
+  if (/^(.)\1+$/.test(r.replace(/-/g, '') || '-')) return 'Esa referencia no es de un comprobante: tecléala como viene en él.';
   return null;
 }

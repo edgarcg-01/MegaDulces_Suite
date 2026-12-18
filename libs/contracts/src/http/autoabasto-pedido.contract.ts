@@ -400,6 +400,11 @@ export interface AutoabastoPedidoLinea {
    */
   planeado_compras: number;
   /**
+   * `[PQ.198]` De `planeado_compras`, lo que Compras todavía no aprueba, en cajas. Lo demás ya está aprobado y
+   * sale a Kepler o se cierra al terminar el día siguiente. Ausente = no se midió (una respuesta anterior).
+   */
+  planeado_por_aprobar?: number;
+  /**
    * `[AB.29]` Lo que ESTA sucursal ya pidió a Compras con «Enviar a Compras» (requisición por aprobar,
    * o aprobada de 7 días o menos), en cajas. **NO se resta** (D14: se cuenta el documento de Kepler,
    * nunca la requisición): sólo cambia el estado a «Lo pediste a Compras» para que no se pida dos veces.
@@ -557,6 +562,15 @@ export function estadoRenglon(faltaBase: number, netaBase: number, planeadoCajas
   return 'sin_pedir';
 }
 
+/**
+ * `[PQ.198]` ¿Todo lo que Compras planeó de este producto sigue por aprobar? Sin el dato (`undefined`), no:
+ * se lee como antes, «Compras ya lo planeó».
+ */
+export function planTodoPorAprobar(l: { planeado_compras?: number; planeado_por_aprobar?: number }): boolean {
+  const plan = l.planeado_compras ?? 0;
+  return plan > 0 && l.planeado_por_aprobar !== undefined && l.planeado_por_aprobar >= plan;
+}
+
 /** `[AB.26]` Lo que ya viene de un producto, en la unidad BASE del almacén. */
 export interface VieneBase {
   /** Pedidos abiertos a la matriz de la ventana corta (se restan). */
@@ -592,6 +606,8 @@ export interface EntradaRenglon {
   viene: VieneBase | null;
   /** Lo planeado por Compras para este almacén, en cajas. */
   planeado_compras: number;
+  /** `[PQ.198]` De lo planeado, lo que Compras todavía no aprueba, en cajas. */
+  planeado_por_aprobar?: number;
   /** `[AB.29]` Lo que esta sucursal ya pidió a Compras (requisición viva), en cajas. No se resta. */
   pedido_sucursal: number;
   escalera: EscaleraUnidades | null;
@@ -675,6 +691,8 @@ export function armarRenglon(e: EntradaRenglon): RenglonArmado {
       negado_30d: r1((e.viene?.negado ?? 0) / cf),
       en_camino: r1(caminoBase / cf),
       planeado_compras: r1(e.planeado_compras),
+      // `[PQ.198]` Sólo si se midió: una entrada sin el dato da el renglón de siempre.
+      ...(e.planeado_por_aprobar === undefined ? {} : { planeado_por_aprobar: r1(e.planeado_por_aprobar) }),
       pedido_sucursal: r1(e.pedido_sucursal),
       falta_neta: r1(netaBase / cf),
       a_pedir: aPedir,
@@ -743,7 +761,8 @@ export interface AutoabastoVieneDoc {
   serie: number;
   folio: string;
   /**
-   * `AUTORIZADO` · `SURTIDO` · `CHECADO` (pedido) · `EMBARCADO` (embarque sin recibir) · `PLANEADO` (plan).
+   * `AUTORIZADO` · `SURTIDO` · `CHECADO` (pedido) · `EMBARCADO` (embarque sin recibir) · `PLANEADO` (plan
+   * aprobado) · `[PQ.198]` `POR APROBAR` (plan que Compras todavía no aprueba).
    * `[AB.29]` Requisición: `POR APROBAR` · `APROBADA` · `RECHAZADA`.
    * `[PQ.198]` · `NO SALIÓ`: traspaso aprobado que nunca llegó a Kepler; lo cerró el sistema, no Compras.
    */
@@ -842,10 +861,14 @@ export interface BloqueoRenglon {
  * mano que hace la sucursal no es una costumbre: era la única salida que el sistema dejaba.*
  */
 export function bloqueoDelRenglon(
-  l: Pick<AutoabastoPedidoLinea, 'estado' | 'surte' | 'ajuste' | 'a_pedir'>,
+  l: Pick<AutoabastoPedidoLinea, 'estado' | 'surte' | 'ajuste' | 'a_pedir'>
+    & Partial<Pick<AutoabastoPedidoLinea, 'planeado_compras' | 'planeado_por_aprobar'>>,
 ): BloqueoRenglon | null {
   if (l.estado === 'lo_pediste') return { motivo: 'Ya lo pediste a Compras', clase: 'terminal', accion: null };
-  if (l.estado === 'compras_lo_planeo') return { motivo: 'Compras ya lo planeó', clase: 'terminal', accion: null };
+  // `[PQ.198]` Lo que Compras no ha aprobado no es una decisión todavía: se dice aparte de lo aprobado.
+  if (l.estado === 'compras_lo_planeo') {
+    return { motivo: planTodoPorAprobar(l) ? 'Compras lo tiene por aprobar' : 'Compras ya lo planeó', clase: 'terminal', accion: null };
+  }
   if (l.estado === 'ya_viene') return { motivo: 'Ya viene lo que falta', clase: 'terminal', accion: null };
   if (l.estado === 'en_politica') return { motivo: 'No le falta', clase: 'terminal', accion: null };
   // ⭐ La sucursal sabe a quién se le pide: lo que faltaba era dónde decirlo.

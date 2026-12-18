@@ -16,8 +16,10 @@
  * Aplica desde el segundo intento: en el primero, recién aprobado, no hay nada capturado después.
  */
 
-/** Inicio fijo del motivo: con él la ficha ofrece «Mandar de todos modos» en un traspaso. */
-export const MOTIVO_PEDIDO_REPETIDO = 'Ya se pidió en Kepler';
+/** Inicio fijo del motivo: con él la ficha ofrece «Mandar de todos modos» en un traspaso. Vive en `contracts`
+ *  porque la pantalla lo lee. */
+import { MOTIVO_PEDIDO_REPETIDO } from '@megadulces/contracts';
+export { MOTIVO_PEDIDO_REPETIDO };
 
 /**
  * `$1` servidor (quien surte) · `$2` `TI###` del destino · `$3` fecha de la aprobación (`YYYY-MM-DD`, México)
