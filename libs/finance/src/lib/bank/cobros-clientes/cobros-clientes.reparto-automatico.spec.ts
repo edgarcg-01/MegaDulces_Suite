@@ -62,13 +62,16 @@ describe('[CAU.4.6] el reparto que hace la Suite sola', () => {
   it('no reparte si el depósito apunta a dos cuentas con algo por cobrar: el dinero puede ser de cualquiera', () => {
     const h = hechos(1800, [...DOS, { ...factura('0000400', '2026-11-20', 300), sucursal: '01', doc_code: 'UD1201' }]);
     const x = renglon(h);
-    expect(reparte(h, { ...x, cuentas: [...x.cuentas, { ...x.cuentas[0], sucursal: '01' }] })).toBeNull();
+    const dos = { ...x, cuentas: [...x.cuentas, { ...x.cuentas[0], sucursal: '01' }] };
+    expect(repartoAutomatico(dos, h, textos(h), new Set(['01', '06']), FORMAS)).toBeNull();
   });
 
   it('el mismo código en las nueve sucursales: reparte en la única cuenta que tiene algo por cobrar', () => {
     const SUC = ['00', '01', '02', '03', '04', '05', '06', '07', '08'];
+    // Y una remisión vieja con saldo en CEDIS (00), donde la Suite no registra cobros: no vuelve ambiguo el depósito.
+    const cedis = { ...factura('0000123', '2026-09-10', 700), sucursal: '00', doc_code: 'UD1301' };
     const h: HechosCobrosClientes = {
-      ...hechos(1800, DOS),
+      ...hechos(1800, [...DOS, cedis]),
       depositos: [{ line_key: 'M1', fecha: '2026-12-08', importe: 1800, textos: ['SPEI RECIBIDO C1001'] }],
       clientes: SUC.map((s) => ({ sucursal: s, codigo: 'C1001' })),
     };

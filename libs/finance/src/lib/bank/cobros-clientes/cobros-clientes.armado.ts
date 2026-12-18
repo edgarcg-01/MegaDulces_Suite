@@ -259,7 +259,9 @@ export function cuentasParaRepartir(
  *    documento con saldo, fiscal o no): con dos, el dinero puede ser de cualquiera. ⭐ No se pide «una sola cuenta»: el
  *    mismo código existe en las nueve sucursales (el maestro no está sincronizado), y medido el 2026-12-18 los 12
  *    depósitos «sin factura exacta» que esperaban a Crédito reconocían 9 cuentas cada uno; con esa regla no se
- *    repartía ninguno. Y esa cuenta es de las que se pueden repartir (`cuentasParaRepartir`: forma de pago medida,
+ *    repartía ninguno. Sólo cuentan las sucursales donde la Suite registra cobros (`activas`): CEDIS tiene remisiones
+ *    abiertas de 349 clientes y **cero** cobros en Kepler en 120 días (medido el 2026-12-18), así que ningún depósito
+ *    se aplica ahí, y con ella en la cuenta ningún código quedaba con una sola. Y esa cuenta es de las que se pueden repartir (`cuentasParaRepartir`: forma de pago medida,
  *    sucursal encendida, facturas que alcanzan, Kepler sin el cobro);
  *  - la Suite nunca lo intentó (lo rechazado o en duda espera a una persona);
  *  - ⛔ Kepler no tiene **ningún** cobro de **ninguna** de esas cuentas desde 3 días antes del depósito, de cualquier
@@ -280,7 +282,8 @@ export function repartoAutomatico(
   if (x.registro) return null;
   const de = (k: { sucursal: string; cliente: string }) => (o: { sucursal: string; cliente: string }) =>
     o.sucursal === k.sucursal && o.cliente.trim().toUpperCase() === k.cliente.trim().toUpperCase();
-  const conSaldo = x.cuentas.filter((k) => hechos.facturas.some((f) => de(k)(f) && Number(f.saldo) > 0.005 && f.fecha <= x.fecha_banco));
+  const conSaldo = x.cuentas.filter((k) => activas.has(k.sucursal)
+    && hechos.facturas.some((f) => de(k)(f) && Number(f.saldo) > 0.005 && f.fecha <= x.fecha_banco));
   if (conSaldo.length !== 1) return null;
   const cuentas = cuentasParaRepartir(x, hechos, textos, activas, formasMedidas);
   if (cuentas.length !== 1 || !de(conSaldo[0])(cuentas[0])) return null;
