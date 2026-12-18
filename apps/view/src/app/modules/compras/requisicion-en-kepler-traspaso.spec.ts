@@ -32,6 +32,13 @@ describe('[PQ.198] ficha — el traspaso aprobado que no ha salido', () => {
     expect(b.texto).toMatch(/^No se pudo escribir en Kepler: Kepler \(sucursal 04\) no conoce el producto 70056/);
   });
 
+  it('⭐ el motivo sin punto final se cierra antes del día del cierre (prueba visual del 17-dic, RQ-2026-04904)', () => {
+    const b = bk({ kepler_error: 'El factor de caja de la Suite no coincide con la ficha de Kepler: no se escribe: la cantidad en unidad base saldría distinta' });
+    expect(b.texto).toContain('saldría distinta. Si no sale antes de que termine el vie 18 de dic');
+    // NEGATIVA: el que ya trae punto no queda con dos
+    expect(bk({ kepler_error: 'Kepler no conoce el producto 70056.' }).texto).not.toContain('..');
+  });
+
   it('el tope dice el nombre de quien surte, no su número', () => {
     const b = bk({ kepler_error: `${MOTIVO_TOPE_DIARIO} 04 alcanzado: 5 de 5 pedidos de traspaso hoy` });
     expect(b.texto).toContain('Morelia Abastos ya recibió hoy los traspasos que permite su tope diario');

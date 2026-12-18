@@ -401,8 +401,9 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
               El traspaso {{ r.folio }} se escribe en Kepler <strong>completo</strong>, aunque {{ r.source_warehouse_name || (r.source_warehouse_code | sucursal) }}
               ya tenga un pedido con parte de estos productos. Lo que ya está pedido <strong>se vuelve a pedir</strong>.
             </p>
-            @if (r.kepler_error) { <p class="rd-muted">{{ r.kepler_error }}</p> }
-            <p class="rd-muted">Queda anotado en las notas del traspaso quién lo mandó y qué pedido se ignoró.</p>
+            <!-- El motivo es secundario y la nota terciaria: sin clase de tamaño salían más grandes que el aviso (prueba visual del 17-dic, 390 px). -->
+            @if (r.kepler_error) { <p class="rd-muted rd-canc-que">{{ r.kepler_error }}</p> }
+            <p class="rd-muted rd-canc-hint">Queda anotado en las notas del traspaso quién lo mandó y qué pedido se ignoró.</p>
           } @else {
           <p class="rd-canc-que">
             La {{ r.folio }} ({{ montoTxt(r) }}) se escribe en Kepler <strong>completa</strong>, aunque el ERP ya tenga
@@ -495,6 +496,9 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
        ("Reintent" en escritorio, "einte" a 390 px; medido con la prueba visual del 2026-12-02).
        No se encoge, y al dedo mide lo que pide el token (44 px en pointer coarse, nada en raton). */
     .rd-ruta > button { flex-shrink: 0; min-height: var(--tap-min); }
+    /* [PQ.198] A 390 px un boton ancho («Mandar de todos modos», 170 px) dejaba el motivo en una columna de 17
+       renglones (prueba visual del 2026-12-17). En angosto el texto toma el renglon y las salidas bajan, como .rd-doc. */
+    @media (max-width: 40rem) { .rd-ruta { flex-wrap: wrap; } .rd-ruta > i + span { flex: 1 1 calc(100% - 2rem); } .rd-ruta > button { margin-left: auto; } }
     /* [PQ.174] Los documentos que frenan el envío, debajo de su aviso: texto a la izquierda, su salida a la derecha. */
     .rd-docs { list-style: none; margin: .35rem 0 0; padding: 0; display: grid; gap: .35rem; }
     .rd-doc { display: flex; align-items: center; gap: .75rem; padding: .45rem .7rem;

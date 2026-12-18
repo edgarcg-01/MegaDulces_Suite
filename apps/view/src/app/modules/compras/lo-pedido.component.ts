@@ -315,6 +315,9 @@ const FECHA_HORA_MX = new Intl.DateTimeFormat('es-MX', { timeZone: MX_TZ, day: '
     .lp-causa-decide .lp-causa-n, .lp-causa-decide .lp-causa-t { color: var(--bad-fg); }
     .lp-causa-folios { display: inline-flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin-left: var(--sp-1); }
     .lp-causa-folios a { color: var(--fg-1); text-decoration: underline; text-underline-offset: 2px; }
+    /* [PQ.198] Con el dedo, los enlaces de la sección llegan a la medida táctil (prueba visual del 17-dic: medían
+       20 px de alto en el Fold 7 y en el celular). --tap-min vale 0 con mouse y 44 px con el dedo. */
+    .lp-causa-folios a, .lp-sec-h .lp-link { display: inline-flex; align-items: center; min-height: var(--tap-min); }
   `],
 })
 export class LoPedidoComponent {

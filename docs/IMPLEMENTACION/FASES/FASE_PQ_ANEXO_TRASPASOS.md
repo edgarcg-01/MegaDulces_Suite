@@ -1184,7 +1184,7 @@ despliegue recibe «recárgala y vuelve a generarlo».
 
 ## 12. Anexo T.7 — El traspaso aprobado que no sale (`[PQ.198]`, ficha, 2026-12-17)
 
-**Estado: R1 en código. El motor (envío 1) va en el PR #818 y espera su merge; los avisos (envío 2), local y sin PR (§12.7).** Francisco pidió empezar por aquí el 2026-12-17, antes que la R2
+**Estado: R1, el motor (envío 1) en prod: PR #818 fusionado (`2d079439f`) y su migración aplicada (la ficha de prod ya trae las tres columnas, 2026-12-17). Los avisos (envío 2) van en su PR, ya mirados en pantalla (§12.7).** Francisco pidió empezar por aquí el 2026-12-17, antes que la R2
 de §11, y ese día aceptó DT36–DT39; Edgar las firmó el mismo día. Lo hecho y lo que cambió contra el plan, en §12.6.
 
 ```
@@ -1322,10 +1322,9 @@ en `requisicion-oc.spec.ts`.
 revivirlo): la requisición queda aprobada con ese folio y el cierre ya no la ve. El cierre, en cambio, la cancela diciendo el folio.
 Si importa que digan lo mismo, se decide en R2.
 
-**Falta:** el PR (con el «sí» de Francisco), aplicar la migración antes de soltar, mirar la primera corrida del worker contra lo que
-dice Kepler, y el envío 2.
+**Falta:** mirar la primera corrida del worker contra lo que dice Kepler. El PR (#818) y la migración ya están en prod; el envío 2, en §12.7.
 
-### 12.7 R1, envío 2: los avisos (2026-12-17, local, sin PR)
+### 12.7 R1, envío 2: los avisos (2026-12-17)
 
 Es el punto 7 de §12.3. No lleva migración ni permisos nuevos, y no cambia qué se manda ni cuándo: cambia lo que se lee.
 
@@ -1350,8 +1349,21 @@ de México, la ficha sin «Mandar de todos modos» y el tope pintado en rojo. Ca
 Las demás pruebas que fijan textos tocados siguen igual: «sale cuando se encienda su escritura a Kepler» en «Lo pedido», el error
 de una compra en la ficha y «Compras ya lo planeó» cuando no llega el dato nuevo.
 
-**Sin validación visual.** Ninguna de las cuatro pantallas se miró en un navegador: las pruebas montan los componentes, pero no
-dicen cómo se ven a 1440 px ni en el celular. Hay que mirarlas antes de que las use Compras.
+**Prueba visual (2026-12-17).** La vista del commit se compiló aparte y se miró contra los datos de prod, sólo leyendo (toda
+escritura se cortaba), en escritorio 1440×900, Fold 7 abierto 750×832 y celular 390×844, los dos últimos táctiles.
 
-**Falta:** mirarlas, el PR (con el «sí» de Francisco; depende de #818, porque los motivos que lee nacen ahí) y, ya en prod, ver que la
-sección de «Lo pedido» cuadre contra Requisiciones filtrada por «sin documento».
+- «Lo pedido» dice «Traspasos aprobados sin salir · 65»: 2 con error, en rojo y con sus folios, y 63 que esperan el tope, con el
+  reparto por quien surte. La API da lo mismo (63 + 2). «Ver los 65» abre Requisiciones con el filtro puesto y 65 en total.
+- Las fichas dicen por qué no salió y el día en que se cierran. Lo que cerró el sistema dice «No salió». Sin desplazamiento lateral en
+  ningún perfil.
+- El caso «Ya se pidió en Kepler» no existía ese día en prod: se **simuló** en el navegador sobre un traspaso real, para ver «Mandar de
+  todos modos» y su diálogo a 390 px. Sin confirmar nada.
+- Autoabasto no se pudo mirar con lo nuevo: prod todavía no manda `planeado_por_aprobar`, que nace en este envío, y lee como antes.
+
+Lo que se arregló por la prueba: el aviso de error no ponía punto antes de «Si no sale…» (`cierraFrase`, con su prueba). Los enlaces
+nuevos de «Lo pedido» medían 20 px de alto al dedo y ahora miden 44. A 390 px, el botón ancho dejaba el motivo de la ficha en una
+columna de 17 renglones; ahora baja debajo del texto. En el diálogo, el motivo y la nota salían más grandes que el aviso; ahora van
+en su tamaño.
+
+**Falta:** el merge del PR, mirar Autoabasto ya con el servidor nuevo y, en prod, ver que la sección de «Lo pedido»
+cuadre contra Requisiciones filtrada por «sin documento».

@@ -115,6 +115,12 @@ export function venceTraspaso(r: Pick<RequisitionDetail, 'source_type' | 'estado
   return dia ? `Si no sale antes de que termine el ${dia}, se cierra solo.` : '';
 }
 
+/** Un texto que termina en punto (o en otro cierre de frase); vacío si no hay texto. */
+export function cierraFrase(t: string | null | undefined): string {
+  const s = (t ?? '').trim();
+  return !s || /[.!?»)]$/.test(s) ? s : `${s}.`;
+}
+
 /** Quién surte un traspaso, por nombre. */
 export function surteDe(r: Pick<RequisitionDetail, 'source_warehouse_name' | 'source_warehouse_code'>): string {
   return r.source_warehouse_name || (r.source_warehouse_code ? warehouseName(r.source_warehouse_code) : 'quien surte');
@@ -259,19 +265,22 @@ export function bannerKepler(r: RequisitionDetail, estadoSuite: string): BannerK
     const vence = venceTraspaso(r);
     const fin = vence ? ` ${vence}` : '';
     const surte = surteDe(r);
+    // El motivo de Kepler llega como lo escribió el motor, a veces sin punto final (prueba visual del 17-dic:
+    // «…saldría distinta Si no sale antes…»). Se cierra la frase antes de pegarle el día del cierre.
+    const motivo = cierraFrase(r.kepler_error);
     const espera = (icono: string, texto: string): BannerKepler =>
       ({ icono, tenue: false, reintentable: true, pideCancelar: false, texto: `${texto}${fin}` });
     switch (causaSinSalir(r.kepler_error)) {
       case 'repetido':
         return { icono: 'pi-exclamation-triangle', tenue: false, reintentable: false, forzable: true, pideCancelar: false,
-          texto: `${(r.kepler_error ?? '').trim()}${fin}` };
+          texto: `${motivo}${fin}` };
       case 'por_enviar': return espera('pi-clock', 'Todavía no sale a Kepler: se está mandando.');
       case 'tope': return espera('pi-clock', `No salió: ${surte} ya recibió hoy los traspasos que permite su tope diario.`);
       case 'sin_conexion': return espera('pi-clock', `No salió: el Kepler de ${surte} no contestó.`);
       case 'por_confirmar': return espera('pi-question-circle', 'No se sabe si llegó a Kepler: falló al confirmar. Antes de volver a mandarlo se le pregunta a Kepler.');
       case 'apagada': return espera('pi-clock', `No salió: la escritura a Kepler de ${surte} está apagada.`);
       case 'error': return { icono: 'pi-exclamation-triangle', tenue: false, reintentable: true, pideCancelar: false,
-        texto: `No se pudo escribir en Kepler: ${r.kepler_error}${fin}` };
+        texto: `No se pudo escribir en Kepler: ${motivo}${fin}` };
     }
   }
   // `[PQ.174]` El freno contra el duplicado, con sus documentos: ya no dice «no hay que hacer nada más»
