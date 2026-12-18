@@ -12,6 +12,41 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-14 — `[SE]` `[RGA]` Entrega de Equipos: la auditoría del PM, el plan fundido y la #119 que creció
+
+Checkpoint de Sistemas sobre la fase SE (tarjeta #103 del Tablero PM). **El código de SE sigue local y sin push**: espera
+a que Edgar firme D1 + D8 con dueño y fecha. Este checkpoint registra decisiones y hallazgos; no cambia código.
+
+- **La fase se partió en dos (Edgar, 2026-12-07, `28d31f039`).** La auditoría del PM separó el acta de entrega
+  (`FASE_SE`, se puede abrir) del registro de activos (`FASE_RGA`, todavía no: nace de las órdenes de servicio de la
+  Mesa, y en prod no hay ninguna → `[RGA.0]`).
+- **Respuesta de Sistemas (2026-12-12, en la #103):** de acuerdo con partirla. D3 (quién ve las actas) pasa a Sistemas
+  + RH, con superadministrador y un rol técnico en el piloto; D4 lleva sus preguntas a Dirección antes de `[SE.11]`;
+  `[RGA.0]` se arma con la coordinación de Presupuestos. Siguen siendo de Edgar D1 + D8, D16, D18 (= `[MSP.5]`), D19,
+  D20 y D24; D17 espera a DS49.
+- **Plan fundido (commit local `124cb2c20`, 2026-12-12).** Las dos versiones de `FASE_SE_SISTEMAS_ENTREGAS.md` (la del
+  PM en `main` y la de Sistemas en local) quedan en una: §1–§8 son el plan del PM con 17 líneas ajustadas y 26
+  agregadas, y §9 es el detalle de lo construido (lo medido, las 15 caídas al integrar y los pendientes declarados).
+  Verificado con un diff por líneas contra el plan del PM, sus 9 enlaces y sus 13 tablas; re-medido el 2026-12-14: el
+  PM no volvió a editar el suyo. Entra a `main` con el PR del código, no antes.
+- **La #119 (seguridad, en el Tablero) creció.** Desde `7389f7022` (`[OPS.ERR.1]`, 2026-12-11) el filtro de 5xx manda
+  cada error a GlitchTip con su ruta, así que el dato que la #119 describe ya no queda sólo en el log del pod. Prod
+  sirve `cf064706f`, que lo contiene. Se agregó a la #119 el 2026-12-14 para que Edgar decida quién la toma (sigue sin
+  dueño) y si primero se mide en prod; el arreglo (M5) tiene que cubrir también lo que va a GlitchTip, y el script de
+  ERR.4 (grupo de GlitchTip → issue de GitHub) tiene que esperar a ese arreglo.
+- **Re-medido el 2026-12-18:** Edgar no ha respondido en la #103 ni en la #119; prod sirve `fff4de421`, con el mismo
+  filtro de 5xx; nadie tocó en `main` los dos planes desde el 2026-12-07.
+- **Lo que enseña:**
+  1. Una regla del método se mide contra `origin/main`, no contra el checkout: el 2026-11-30 se contó un cupo de fases
+     🔨 con un `CLAUDE.md` local que todavía lo tenía, cuando `daf868d90` lo había retirado el 2026-11-27.
+  2. Un hallazgo de seguridad abierto se vuelve a medir cada vez que alguien toca su archivo: `7389f7022` amplió el
+     alcance de la #119 sin nombrarla, y sólo releyendo el filtro se vio.
+  3. Dos versiones de un mismo plan se funden con una verificación que corre sola (diff por sección, enlaces, columnas
+     de las tablas), no a ojo: así queda dicho qué cambió del texto del PM y qué no.
+  4. El índice dentro del archivo vuelve con cada fusión hecha con un generador viejo: el #786 (2026-12-15) metió otra
+     vez la tabla en el log y en el tracker, como el #735 el 2026-12-10, porque `docs-indices --check` no es de las
+     compuertas obligatorias. Este checkpoint los devolvió al puntero fijo.
+
 ## 2026-12-14 — `[PQ.3.33]` Varios ejecutivos por proveedor, cada uno con las sucursales que atiende
 
 **Qué pasó.**
