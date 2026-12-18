@@ -5,6 +5,7 @@ import {
   fraccionDeAlto,
   avisoDelVolumen,
   avisoDeOrientacion,
+  rielesDelMueble,
   type AlturaDeCara,
   type FrenteParaVolumen,
 } from './volumen.logica';
@@ -146,5 +147,33 @@ describe('[UB.CR.5.3] la orientación se ve PROPUESTA', () => {
 
   it('con una sola faltante habla en singular', () => {
     expect(avisoDeOrientacion(34, 35)).toContain('1 mueble ');
+  });
+});
+
+describe('[UB.RC.1] los rieles del mueble son UNO POR NIVEL, no un patrón de paso fijo', () => {
+  it('un mueble de 3 niveles dibuja 3 rieles', () => {
+    expect(rielesDelMueble(alturaDeCara(frente(3, 3)))).toBe(3);
+  });
+
+  it('⛔ el riel NO depende del alto dibujado: con techo 9, un mueble de 3 sigue dibujando 3', () => {
+    // El defecto viejo: la pared medía 3/9 × 2.6rem = 0.87rem y, a paso fijo de .48rem, le
+    // tocaban menos de 2 rayas. El número de rieles sale del DATO, no del tamaño del dibujo.
+    const bajo = alturaDeCara(frente(3));
+    const alto = alturaDeCara(frente(9));
+    expect(techoDeVolumen([bajo, alto])).toBe(9);
+    expect(fraccionDeAlto(bajo, 9)).toBeCloseTo(0.333, 2);
+    expect(rielesDelMueble(bajo)).toBe(3);
+  });
+
+  it('un mueble desparejo dibuja los rieles de su rack más alto, igual que su altura', () => {
+    const a = alturaDeCara(frente(4, 9));
+    expect(a.pareja).toBe(false);
+    expect(rielesDelMueble(a)).toBe(a.niveles);
+  });
+
+  it('⛔ NEGATIVA: una cara sin medir no dibuja NI UN riel — no se inventan pisos', () => {
+    expect(rielesDelMueble(alturaDeCara(null))).toBe(0);
+    expect(rielesDelMueble(alturaDeCara(frente()))).toBe(0);
+    expect(rielesDelMueble(alturaDeCara(frente(0, 0)))).toBe(0);
   });
 });
