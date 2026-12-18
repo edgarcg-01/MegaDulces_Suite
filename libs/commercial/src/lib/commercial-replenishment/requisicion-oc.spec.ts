@@ -260,16 +260,21 @@ describe('[RQ.15] la pantalla, que era lo que de verdad faltaba', () => {
     expect(cabeza).toMatch(/if \(!opts\?\.duplicadoYaRevisado\) \{/);
   });
 
-  it('⛔ [PQ.50] la lectura de la bandeja cierra el traspaso que no salió, en su PROPIA transacción', () => {
+  // `[PQ.198]` DT39 (firmada por Edgar el 2026-12-17) cambia lo que esta prueba fijaba desde PQ.50: el cierre ya
+  // no corre al leer la bandeja ni espera 7 días; corre en el worker, al terminar el día siguiente, después de
+  // preguntarle a Kepler, y también cierra lo que pidió la sucursal.
+  it('⛔ [PQ.50][PQ.198] el traspaso que no salió lo cierra el worker, no la lectura de la bandeja', () => {
     const a = posicionDe(CODIGO, 'private async asociarOcDeKepler(');
     const b = tramoDe(CODIGO, a, posicionDe(CODIGO, 'private async reintentarKepler(', a));
-    // Separada de PQ.25/PQ.26: si el cierre falla, no deshace lo que acaba de ligar.
-    expect(b).toMatch(/\}\s*catch[\s\S]{0,200}\[PQ\.25\][\s\S]{0,200}this\.tk\.run\(\(trx\) => cerrarTraspasosNoEjecutados\(trx, tenantId\)\)/);
+    expect(b).not.toContain('cerrarTraspasosNoEjecutados');
     const MOD = sinComentarios(readFileSync(join(DIR, 'traspaso-no-ejecutado.ts'), 'utf8'));
     expect(MOD).toContain(`r.source_type = 'branch'`);
-    expect(MOD).toContain('r.kepler_folio IS NULL AND r.oc_folio IS NULL AND NOT r.requested_by_branch');
-    expect(MOD).toContain('rejected_by = NULL');
+    expect(MOD).toContain('r.kepler_folio IS NULL AND r.oc_folio IS NULL');
+    expect(MOD).not.toContain('NOT r.requested_by_branch');
+    expect(MOD).toContain('rejected_by: null');
     expect(MOD).toMatch(/LIMIT \?/);
+    const CRON = sinComentarios(readFileSync(join(DIR, 'traspaso-reintento.service.ts'), 'utf8'));
+    expect(CRON).toMatch(/cerrarTraspasosNoEjecutados\(trx, tenantId, candidatos, respuestas, ahora\)/);
   });
 
   it('⛔ [PQ.69][PQ.68] D32 corre fuera de la petición, a lo más cada 30 min, y liga por IMPORTE', () => {

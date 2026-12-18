@@ -129,6 +129,13 @@ export interface KeplerRequisitionEntrada {
    * un `c11` inventado deja el documento fuera de todos los filtros del ERP.
    */
   estado_inicial?: string;
+  /**
+   * `[PQ.198]` DT38 — Sólo `traspaso`, y desde el segundo intento: el momento en que se aprobó (ISO). Si en
+   * el Kepler de quien surte hay un pedido vivo a ese mismo destino, capturado desde ese momento y con
+   * alguno de estos productos, **no se escribe**: alguien ya lo pidió (a mano o en otro pedido de la Suite).
+   * Ausente = sin ese freno (el primer envío, o «Mandar de todos modos», que deja constancia).
+   */
+  sin_repetir_desde?: string;
 }
 
 /** `[KR.6]` Qué unidad resolvió el adapter para un SKU, o por qué no pudo. */
@@ -167,7 +174,25 @@ export interface KeplerRequisitionResultado {
    * SKUs que hay que dar de alta en Kepler. Sin esto, "no se pudo" no dice qué arreglar.
    */
   lineas?: KeplerLineaResuelta[];
+  /**
+   * `[PQ.198]` Sólo con `rechazada`: falló al CONFIRMAR, así que no se sabe si el documento quedó en Kepler
+   * (el servidor pudo guardarlo y perderse la respuesta). Quien llama no lo da por no escrito: pregunta por
+   * su folio antes de reintentar o de cerrar.
+   */
+  dudosa?: boolean;
+  /** `[PQ.198]` DT38 — Sólo con `rechazada`: el pedido que ya trae estos productos (ver `sin_repetir_desde`). */
+  repetido?: { folio: string; skus: string[] };
 }
+
+/**
+ * `[PQ.198]` DT39 — Lo que contesta Kepler de quien surte cuando se le pregunta, antes de cerrar, por los
+ * folios de la Suite (`kdm1.c24`). `sin_servidor`: la Suite no tiene conexión con ese Kepler, así que no
+ * pudo haber escrito ahí. `sin_respuesta`: no contestó; nada se cierra.
+ */
+export type KeplerTraspasosBuscados =
+  | { estado: 'contesto'; encontrados: Map<string, { folio: string; cancelado: boolean }> }
+  | { estado: 'sin_servidor'; motivo: string }
+  | { estado: 'sin_respuesta'; motivo: string };
 
 export interface KeplerRequisitionSinkPort {
   /**
@@ -181,4 +206,10 @@ export interface KeplerRequisitionSinkPort {
    * No valida reglas de negocio — eso ya lo hizo `insertRequisition`.
    */
   entregar(entrada: KeplerRequisitionEntrada): Promise<KeplerRequisitionResultado>;
+
+  /**
+   * `[PQ.198]` ¿Estos pedidos de sucursal (`U-D-40`) ya están en el Kepler de `sucursal`? Por el folio de la
+   * Suite en `c24`, en el servidor vivo (no en la réplica, que lleva retraso). Sólo lee. **Nunca lanza.**
+   */
+  buscarTraspasos?(sucursal: string, folios: readonly string[]): Promise<KeplerTraspasosBuscados>;
 }
