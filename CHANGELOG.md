@@ -459,7 +459,7 @@
 - En total cambian 9 productos en las 9 tiendas; ningún otro renglón de la vista se mueve (medido sobre los 84,205).
 - El cotizador no cambia en la práctica: ya cobraba el escalón de la cubeta porque lee la escalera de Kepler por unidad (57009 cotizado a $1,484.18, 99010 a $777.60). La vista sólo es su respaldo cuando no hay escalera, y ninguno de los 9 productos lo usó en 180 días.
 - Internal: migración `20261204082056_v_label_prices_mayoreo_cubeta_bulto` (`CREATE OR REPLACE VIEW`, sin tablas ni permisos nuevos); `palabraBase` usa `unidadLegible`.
-### Added — Tienda › Verificador: los códigos de cada presentación y un historial discreto (VAC.COD.1 · VAC.COD.2 · VAC.HIS.1 · 2026-12-02 · en código, sin soltar)
+### Added — Tienda › Verificador: los códigos de cada presentación y un historial discreto (VAC.COD.1 · VAC.COD.2 · VAC.HIS.1 · 2026-12-02 · en prod por el #686, verificado el 2026-12-18)
 - Al pie de la tarjeta, chicos y tenues, **los códigos de la pieza, el paquete y la caja** como los tiene Kepler, con el código leído marcado. En kiosco también va la clave. Sin los rellenos `CB…` que Kepler escribe solo (129,980 en las tiendas 01–08, ninguno impreso).
 - **Historial a pedido** en el pie: arranca cerrado, sólo códigos (ni precio ni nombre), en memoria (recargar lo borra), los últimos 20. Tocar uno lo vuelve a consultar.
 - Fixed: escanear el código del paquete mostraba el precio de la pieza cuando los dos sólo difieren en ceros (`06001` / `006001`): **235 productos**. Ahora gana la igualdad exacta.
