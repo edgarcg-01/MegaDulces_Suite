@@ -1506,6 +1506,40 @@ sin sesión (una ruta que no existe, 404). Todavía ninguna visita elegida desde
 - **`tsgo` no lee el `baseUrl` del proyecto:** da `TS5102` y no mide nada. El chequeo de la API se hizo con `tsc --noEmit`
   (49 s, sin emitir).
 
+## 2026-12-04 — `[VAC.CUB.1]` El mayoreo de lo que se vende por cubeta o bulto
+
+**Qué pasó.**
+- La lista de Compras del 2026-11-26 había separado 4 productos que eran error nuestro (51008, 57009, 95216, 99191):
+  Kepler les tiene «desde 3» con descuento y el verificador no lo mostraba. 0Sistemas pidió arreglarlos.
+- Causa: `analytics.v_label_prices` resolvía toda base que no fuera `KG`/gramaje/`PAQ`/`CJA` a la llave `PZA`. Con base
+  cubeta o bulto buscaba el escalón de una pieza que no existe: el suyo no salía y, donde Kepler guarda un `PZA` viejo,
+  salía ése (99205, bulto de $568.20, «desde 3 a $320.03»).
+- Arreglo: migración `20261204082056` (generada, `CREATE OR REPLACE`): `CUB`/`BTO` buscan su propia llave. El verificador
+  nombra la unidad con `unidadLegible` («cubetas»/«bultos»). Va en su propio PR, armado el 2026-12-18 sobre `main`;
+  sin soltar.
+- Re-medido el 2026-12-18, antes del PR (prod, sólo lectura): 84,314 renglones, cambian **81** —los mismos 9 SKUs × 9
+  tiendas—; Kepler movió dos precios desde el 4-dic (57009, 99040), no la forma del arreglo.
+
+**Cómo se midió (prod, sólo lectura).**
+- **Árbitro con dinero antes de escribir nada:** `kdm2` U-D, 120 días, tiendas 01–08, renglones de 3 o más de los 12 SKUs
+  con base cubeta/bulto. Escalón de la propia unidad **172**, de `PZA`/`KG` **0**.
+- **Antes/después sobre toda la vista** (la consulta exacta de la migración contra la vista viva, columna por columna):
+  de 84,205 renglones cambian **81** = 9 SKUs × 9 tiendas, todos de base CUB/BTO y sólo en mayoreo. El instrumento se
+  probó con una negativa sembrada (un +1 en 51008 se ve: 9 pares).
+- Lo que el árbitro NO sostiene, dicho: 57007 pasa a «desde 5 cubetas a $412.34», el escalón que Kepler declara, sin
+  venta que lo confirme (lo de 5+ salió a un precio que también se cobra en 1–2: nivel por cliente). El valor anterior
+  sí queda refutado (9 ventas de 3–4 a lista).
+
+**Pruebas.** API `kp` 81 (2 nuevas; negativa en rojo con la palabra vieja) · pantalla 95 · migración ensayada en `:5442`
+dentro de una transacción con ROLLBACK (antes reproduce el defecto, después lo corrige, `up` idempotente, `down` = md5 de
+la definición original, 0 residuos) · `tsc` api 0 · lint 0 en renglones nuevos · `check:mig-colisiones` verde.
+
+**Lecciones.**
+- Un `ELSE` que manda «todo lo demás» a una llave es una afirmación sobre unidades que nadie midió. Al cerrar esta se
+  midió qué cae ahí (`PZA`, vacía, `SER`, `CUB`, `BTO`, `IND`) y sólo se movió lo arbitrado.
+- El mismo mapeo vive en `label-compute.js`, que llena `commercial.product_label_prices`: lo que todavía lee esa tabla
+  conserva el defecto (`[VAC.D1.1]`). No se arregló ahí a propósito: un importer no se extiende.
+
 ## 2026-12-02 — `[VAC.COD.1]` `[VAC.COD.2]` `[VAC.HIS.1]` Los códigos de cada presentación en el verificador, y un historial que no reabre lo del 2026-09-14
 
 **Qué pasó.**
