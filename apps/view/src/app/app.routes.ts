@@ -1744,20 +1744,6 @@ export const routes: Routes = [
         canDeactivate: [unsavedChangesGuard]
       },
       {
-        // `[PQ.112.5]` N2 — el apartado «Vale de entrada»: las facturas del SAT que esperan su vale (abre en Padre
-        // Hidalgo, DN4) y los avisos confirmados. La llave del aviso (DN2).
-        path: 'vale-entrada',
-        loadComponent: () => import('./modules/compras/pages/compras-vale-entrada.component').then(m => m.ComprasValeEntradaComponent),
-        canActivate: [permissionGuard(Permission.COMPRAS_AVISO_ENTREGA)],
-        data: { vista: 'pendientes' }
-      },
-      {
-        path: 'vale-entrada/confirmadas',
-        loadComponent: () => import('./modules/compras/pages/compras-vale-entrada.component').then(m => m.ComprasValeEntradaComponent),
-        canActivate: [permissionGuard(Permission.COMPRAS_AVISO_ENTREGA)],
-        data: { vista: 'confirmadas' }
-      },
-      {
         // `[PQ.151]` Un aviso de entrega ya confirmado (o cancelado), con lo que se decidió de cada concepto.
         path: 'avisos-entrega/:id',
         loadComponent: () => import('./modules/compras/pages/compras-aviso-entrega.component').then(m => m.ComprasAvisoEntregaComponent),

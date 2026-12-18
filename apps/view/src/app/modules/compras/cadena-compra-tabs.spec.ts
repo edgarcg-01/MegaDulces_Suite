@@ -45,13 +45,9 @@ describe('[NAV.7] la cadena de compra', () => {
     }
   });
 
-  it('lo único nuevo es «Armar pedido» y, desde [PQ.112.5], las dos del vale con la llave del aviso (DN2)', () => {
+  it('lo único nuevo es «Armar pedido», con la llave que ya tenía el renglón Pedido del menú', () => {
     const nuevas = CADENA.flat().filter((t) => !(t.route in ANTES));
-    expect(nuevas.map((t) => [t.route, t.permission])).toEqual([
-      ['/compras/pedido', Permission.COMPRAS_PEDIDO_VER],
-      ['/compras/vale-entrada', Permission.COMPRAS_AVISO_ENTREGA],
-      ['/compras/vale-entrada/confirmadas', Permission.COMPRAS_AVISO_ENTREGA],
-    ]);
+    expect(nuevas.map((t) => [t.route, t.permission])).toEqual([['/compras/pedido', Permission.COMPRAS_PEDIDO_VER]]);
   });
 
   it('Aplicación no es pestaña de ningún apartado: es su propio renglón (RE.47)', () => {
@@ -72,8 +68,6 @@ describe('[NAV.7] la cadena de compra', () => {
       ['/compras/oc-abiertas?folio=1', ORDEN_COMPRA_TABS],
       ['/compras/entradas', VALE_ENTRADA_TABS],
       ['/compras/entradas/control/gemelas', VALE_ENTRADA_TABS],
-      ['/compras/vale-entrada', VALE_ENTRADA_TABS],
-      ['/compras/vale-entrada/confirmadas?sucursal=01', VALE_ENTRADA_TABS],
       ['/compras/entradas/control', ORDEN_ENTRADA_TABS],
       ['/compras/entradas/control/ordenes', ORDEN_ENTRADA_TABS],
       ['/compras/entradas/control/ajustes', ORDEN_ENTRADA_TABS],

@@ -2,7 +2,7 @@ import { HttpClient, type HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { Observable } from 'rxjs';
 import type {
-  AvisoEntrega, BandejaValeEntrada, ConfirmarAvisoEntregaDto, EvaluacionAvisoEntrega, FacturasDelProveedor, PropuestaAvisoEntrega,
+  AvisoEntrega, ConfirmarAvisoEntregaDto, EvaluacionAvisoEntrega, FacturasDelProveedor, PropuestaAvisoEntrega,
 } from '@megadulces/contracts/http/supplier-delivery-notice';
 import { environment } from '../../../environments/environment';
 
@@ -15,11 +15,6 @@ import { environment } from '../../../environments/environment';
 export class AvisosEntregaService {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiUrl}/compras/avisos-entrega`;
-
-  /** `[PQ.112.5]` El apartado «Vale de entrada»: las facturas que esperan su vale y los avisos confirmados, de las sucursales que ves. */
-  bandeja(): Observable<BandejaValeEntrada> {
-    return this.http.get<BandejaValeEntrada>(`${this.base}/bandeja`);
-  }
 
   /** Las facturas recibidas del proveedor de una OC, de 15 días, la más nueva primero. */
   facturas(sucursal: string, proveedor: string): Observable<FacturasDelProveedor> {

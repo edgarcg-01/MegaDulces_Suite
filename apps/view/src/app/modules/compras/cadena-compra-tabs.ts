@@ -81,21 +81,6 @@ export const VALE_ENTRADA_TABS: PageTab[] = [
     icon: 'pi pi-clone',
     permission: Permission.COMPRAS_ENTRADAS_VER,
   },
-  {
-    // `[PQ.112.5]` N2 (DN3): las facturas del SAT que esperan su vale, de toda la red; se emparejan con su OC al abrirlas.
-    // Al final del apartado: la llegada de nadie cambia hasta que Compras la use en la piloto (N2.3). Llave del aviso (DN2).
-    label: 'Por registrar',
-    route: '/compras/vale-entrada',
-    icon: 'pi pi-inbox',
-    permission: Permission.COMPRAS_AVISO_ENTREGA,
-  },
-  {
-    // Los avisos ya confirmados (30 días) y si Kepler ya aplicó su factura.
-    label: 'Confirmadas',
-    route: '/compras/vale-entrada/confirmadas',
-    icon: 'pi pi-check-circle',
-    permission: Permission.COMPRAS_AVISO_ENTREGA,
-  },
 ];
 
 /** Orden de entrada: lo que llegó, se consulta y se reclama (se recibe en Almacén). */
