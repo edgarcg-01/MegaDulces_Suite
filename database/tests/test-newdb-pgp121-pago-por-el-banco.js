@@ -15,6 +15,8 @@
  *   6. ⛔ la fila de Kepler (`SQL_PROBADOS_SIN_LIGAR`) pone primero lo nunca intentado y lo más nuevo: un rechazo que
  *      no cambia no le quita el lugar a nadie. El orden viejo (fecha ascendente) se mide en el mismo escenario y debe
  *      tomar los rechazados: es la prueba de que el escenario distingue.
+ *   7. `[PGP.264]` un reclamo «escribiendo» abandonado (más de 30 min) vuelve a la fila; uno en curso, uno con
+ *      `kepler_incierto` y el cargo de un contrato, no.
  */
 const path = require('path');
 try { require('dotenv').config({ path: path.resolve(__dirname, '..', '..', '.env'), quiet: true }); } catch { /* opcional */ }
@@ -135,6 +137,32 @@ function servicio(trx) {
         .whereIn('id', [...nuestros]).orderBy('paid_bank_date').limit(2).pluck('id'));
       ok(viejo.includes(viejoRech) && !viejo.includes(reciente),
         '6. control: con el orden viejo (fecha ascendente, tope 2) el rechazado viejo ocupa un lugar y el reciente no entra');
+
+      // 7. [PGP.264] el reclamo abandonado vuelve a la fila; el reciente, el incierto y el cargo de contrato, no.
+      const { MARCA_ESCRIBIENDO } = require(path.join(__dirname, '../../libs/finance/src/lib/payment-calendar/pago-por-el-banco.sql.ts'));
+      const reclamado = async (monto, hace) => {
+        const id = await probado('2099-03-13', monto, false);
+        await trx('finance.payment_allocations').where({ id })
+          .update({ kepler_payment_linked_by: MARCA_ESCRIBIENDO, kepler_payment_linked_at: trx.raw(`now() - interval '${hace}'`) });
+        return id;
+      };
+      const abandonado = await reclamado(505.05, '2 hours');
+      const enCurso = await reclamado(606.06, '1 minute');
+      const incierto = await reclamado(707.07, '2 hours');
+      await trx('finance.payment_allocation_history').insert({ tenant_id: T, allocation_id: incierto, event: 'kepler_incierto',
+        status_from: 'executed', status_to: 'executed', created_by: 'smoke_pgp121', detail: JSON.stringify({ motivo: 'prueba' }) });
+      const deContrato = await probado('2099-03-13', 808.08, false);
+      const contrato = (await trx('finance.charge_contracts').insert({ tenant_id: T, creditor_name: 'Prueba 263', charge_bank_account_id: bbva.id, day_from: 1, day_to: 1, origin: 'manual', created_by: 'prueba' }).returning('*'))[0];
+      const linea = (await trx('finance.charge_contract_lines').insert({ tenant_id: T, contract_id: contrato.id, concept: 'comision', description: 'Comisión', amount_rule: 'fijo', fixed_amount: 808.08, created_by: 'prueba' }).returning('*'))[0];
+      const cargo = (await trx('finance.financial_commitments').insert({ tenant_id: T, concept: 'Comisión', beneficiary: 'Prueba 263', subtype: 'arrendamiento', original_amount: 808.08,
+        authorized_by: 'prueba', contract_id: contrato.id, contract_line_id: linea.id, period: '2099-03', amount_basis: 'fijo' }).returning('*'))[0];
+      await trx('finance.payment_allocation_items').insert({ tenant_id: T, allocation_id: deContrato, obligation_source: 'financial_commitment', obligation_id: cargo.id, applied_amount: 808.08 });
+      const los7 = new Set([abandonado, enCurso, incierto, deContrato]);
+      const fila7 = (await trx.raw(SQL_PROBADOS_SIN_LIGAR, [T, '2099-01-01', 50])).rows.map((x) => x.id).filter((id) => los7.has(id));
+      ok(fila7.includes(abandonado), '7. un reclamo «escribiendo» de hace 2 horas vuelve a la fila');
+      ok(!fila7.includes(enCurso), '7. ⛔ un reclamo de hace un minuto no: alguien lo está escribiendo');
+      ok(!fila7.includes(incierto), '7. ⛔ un reclamo con «kepler_incierto» no: lo revisa una persona');
+      ok(!fila7.includes(deContrato), '7. ⛔ el cargo de un contrato no va a Kepler: no entra a la fila');
       throw ROLLBACK;
     });
   } catch (e) {

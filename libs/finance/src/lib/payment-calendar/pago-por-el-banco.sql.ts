@@ -4,7 +4,13 @@
  * son la prueba de otro pago.
  */
 import { sqlEsPagoDeContrato } from './comision-o-tarjeta';
+import { AUTOR_PAGO_POR_EL_BANCO } from './pago-por-el-banco';
 import { EVENTO_REBOTADO } from './pago-rebotado';
+
+/** `[PGP.264]` La marca con la que el escritor de `X-D-26` reclama un pago mientras lo escribe. */
+export const MARCA_ESCRIBIENDO = `${AUTOR_PAGO_POR_EL_BANCO}:escribiendo`;
+/** `[PGP.264]` Minutos tras los cuales un reclamo sin soltar se da por abandonado (un intento real tarda segundos). */
+export const RECLAMO_VENCIDO_MIN = 30;
 
 /**
  * Pagos pendientes de los últimos 60 días (hasta hoy) sin prueba de banco. Parámetros: `[tenant, hoy, hoy]`.
@@ -164,13 +170,30 @@ SELECT bm.id::text AS id, bm.bank_account_id::text AS cuenta_id, to_char(bm.move
  * compra) se suelta y vuelve a la fila, y los más viejos ocupaban los `tope` lugares de cada pasada. Medido en la
  * primera pasada encendida (2026-11-14): tomó los 50 más viejos (20-oct a 6-nov), los 50 rechazados, y los 29 más
  * nuevos —con los 3 escribibles del servidor 00— no se habrían intentado nunca.
+ *
+ * `[PGP.264]` **un reclamo que nadie soltó vuelve a la fila.** El escritor marca el pago (`MARCA_ESCRIBIENDO`)
+ * antes de escribir y lo suelta o lo liga al terminar; si el proceso se reinicia a la mitad (cada push reinicia la API),
+ * la marca se quedaba para siempre y el pago no lo volvía a mirar nadie. Medido el 2026-12-18: 2 pagos así desde el
+ * 11 y el 14-dic, los dos ya capturados por Tesorería. Pasados `RECLAMO_VENCIDO_MIN` minutos se vuelve a intentar: es
+ * seguro, porque antes de escribir se pregunta a Kepler si ya hay un documento de la Suite con esa referencia. El
+ * reclamo con `kepler_incierto` (Kepler respondió con error) sigue esperando a una persona, como antes.
+ *
+ * `[PGP.264]` **el cargo de un contrato no va a Kepler** (`sqlEsPagoDeContrato`): no es una factura de proveedor;
+ * el escritor lo rechazaba en cada pasada («renglones que no son facturas de Kepler») y llenaba la bitácora de ruido.
  */
 export const SQL_PROBADOS_SIN_LIGAR = `
 SELECT a.id::text AS id
   FROM finance.payment_allocations a
  WHERE a.tenant_id = ? AND a.status = 'executed'
    AND (a.paid_bank_movement_id IS NOT NULL OR a.paid_proof_id IS NOT NULL)
-   AND a.kepler_payment_folio IS NULL AND a.kepler_payment_linked_by IS NULL
+   AND a.kepler_payment_folio IS NULL
+   AND (a.kepler_payment_linked_by IS NULL
+        OR (a.kepler_payment_linked_by = '${MARCA_ESCRIBIENDO}'
+            AND a.kepler_payment_linked_at < now() - interval '${RECLAMO_VENCIDO_MIN} minutes'
+            AND NOT EXISTS (SELECT 1 FROM finance.payment_allocation_history hi
+                             WHERE hi.tenant_id = a.tenant_id AND hi.allocation_id = a.id
+                               AND hi.event = 'kepler_incierto' AND hi.created_at >= a.kepler_payment_linked_at)))
+   AND NOT ${sqlEsPagoDeContrato('a.id')}
    AND coalesce(a.paid_bank_date, (a.executed_at AT TIME ZONE 'America/Mexico_City')::date) >= ?::date
  ORDER BY EXISTS (SELECT 1 FROM finance.payment_allocation_history h
                    WHERE h.tenant_id = a.tenant_id AND h.allocation_id = a.id
