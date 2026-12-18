@@ -176,6 +176,69 @@ FICHA: Seguimiento después del inventario
   las use su papel con datos reales (Abastos), y eso espera las tres respuestas de Dirección.
 - El permiso de gestionar de Prevención también abre a las auxiliares los expedientes, el monitoreo y el riesgo.
 
+### S.2 Recontar más rápido: varias unidades y el recorrido por pasillos (2026-12-18)
+
+> **Pedido de Edgar, 2026-12-18**, sobre «Buscar y recontar»: *«necesito que aquí podamos agregar una o más unidades de
+> medida: puede haber una caja y 2 paquetes. Y que cada pasillo sea un paso: hoy confunde ir a buscar uno por uno, y
+> tendré que moverme de tienda a bodega y luego bajar a tienda; necesito contar primero toda la tienda y luego
+> bodega»*. El «sí» a las dos rebanadas y a DS13–DS16, el mismo día.
+
+**Lo medido antes (prod, sólo lectura):** la lista de INV-2026-00027 venció el 16-dic con **0 de 135 contados**. De
+sus 135 productos, 48 están sólo en tienda, 13 sólo en bodega, **58 en las dos** y 16 sin ubicación en el mapa. La
+lista va en orden de valor de la diferencia, no de lugar: con un producto a la vez y «cuenta todo, esté donde esté»,
+cada uno de los 58 es un viaje entre tienda y bodega. El mapa de la sucursal trae, en cada ubicación de la lista, la
+zona (tienda o bodega), el pasillo, el rack, el nivel y el orden del recorrido (`warehouse_bins.pick_sequence`). La
+captura con varias unidades ya existe en el conteo del 13+13 (`[ICR.Z1.4]`); el seguimiento no la usaba.
+
+```
+FICHA: Recontar más rápido en el seguimiento
+1. Acto:       la sucursal recuenta su lista en un solo recorrido (toda la tienda, luego la bodega), y en cada lugar dice
+               lo que hay con las unidades en que lo ve («1 caja + 2 paquetes»).
+2. Quién:      la persona designada, en su celular · Prevención lee el recuento y su nota.
+3. Cuándo:     en el plazo de la lista. No es un evento con gente a la vez.
+4. Tamaño:     mediano: dos papeles, escribe cantidades y cambia lo que Prevención lee. No escribe en Kepler.
+5. Datos:      la ficha de Kepler de la sucursal (ODS) para cada factor; el mapa (`warehouse_bins`: zona, pasillo, rack,
+               nivel, `pick_sequence`); los recuentos del seguimiento (`inventory_count_recounts`).
+6. Heredado:   el contrato de `contar()` (una cantidad y una unidad), su nota y su lectura en Prevención
+               (`lineaDeHistoria`); la regla del doble clic (misma suma en la unidad base = la misma captura).
+7. Decisiones: DS13–DS16, abajo.
+8. Rebanadas:  R1, varias unidades en una captura (`[ICR.SEG.13]`) → R2, el recorrido por pasillos con lo contado por
+               lugar y sumado (`[ICR.SEG.14]`).
+9. Pruebas:    la conversión, pura y contra la base real; la pantalla montada; la simulación con el bundle de prod y la
+               API simulada, con sus fallas; una persona de la sucursal antes de anunciarlo.
+```
+
+**Decisiones de Edgar (2026-12-18):**
+
+- **DS13.** Se cuenta por lugar y el sistema suma: un producto que está en tienda y en bodega se cuenta en las dos
+  paradas, y su recuento cierra cuando se contaron todas.
+- **DS14.** El orden es la tienda completa y luego la bodega; dentro de cada zona, por pasillo y en el orden del mapa.
+- **DS15.** Lo que no tiene ubicación en el mapa y lo de «búscalo» va al último paso, «Lo que no tiene lugar».
+- **DS16.** Primero en el seguimiento; después la misma pieza va al Recontar del 13+13, que hoy también pide «cuenta todo,
+  esté donde esté».
+- Pendiente de Edgar: volver a abrir la lista de La Piedad (a quién y con qué plazo) cuando esté R2.
+
+**R1, varias unidades en una captura (`[ICR.SEG.13]`):**
+
+- C1/C2: `contar()` acepta `parts` («1 CJA + 2 PAQ»); cada parte se convierte con el factor de la ficha del ODS y se
+  guarda la suma en la unidad base (factor 1). Una unidad sin equivalencia se rechaza; la forma mala, antes de abrir la
+  transacción. La nota dice las partes: «contó 1 CJA + 2 PAQ (352 PZA)». Repetir la misma suma, dicha de cualquier
+  forma, no duplica; otra suma se rechaza (`TAREA_YA_HECHA`).
+- C3: «Agregar otra unidad» guarda lo tecleado como parte y propone la unidad siguiente; la cuenta dice el total
+  («1 caja + 2 paquetes = 352 piezas»); «Quitar» deshace la última parte; «No está» no se ofrece con partes
+  puestas. En Prevención, «Qué pasó» lee la nota con varias partes.
+- La auditoría de la pantalla entera (agente nuevo, 18-dic) encontró dos maneras de perder o duplicar trabajo, ya
+  corregidas y con su prueba negativa: la tecla «Listo» del teclado guardaba a medias (con varias unidades ya no
+  guarda: lleva a «Guardar conteo»), y si la tarea dejaba de ser suya el producto siguiente heredaba las partes del
+  anterior. Quedan para después: «Salir» no pregunta si hay algo tecleado, y el verde de «Listo: …» no se ha medido
+  contra el contraste mínimo.
+- **DS17 (Edgar, 18-dic): nunca se ata la captura a una unidad.** Lo que sigue a la primera parte puede ser piezas o
+  paquetes, así que la pregunta no nombra una unidad («¿Y cuánto más encontraste?») y las unidades de la ficha siguen
+  todas a la mano en cada parte. Los botones dicen sólo el código (PZA, PAQ, CJA; el medio kilo, «½ KG»); el nombre
+  con su equivalencia («Cajas de 320 pz») va para el lector de pantalla. Vale también para el Recontar del 13+13 (DS16).
+
+**R2, el recorrido por pasillos (`[ICR.SEG.14]`):** por diseñar su C0 (lo contado por lugar, con su dueño y su suma).
+
 ---
 
 ## 0. La conclusión, antes de los detalles

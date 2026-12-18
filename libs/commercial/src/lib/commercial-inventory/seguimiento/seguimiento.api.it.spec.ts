@@ -255,6 +255,40 @@ suite('[ICR.SEG.3] La API del seguimiento (servicio real, rol de la app, base de
     expect((await fila(item)).recount).toMatchObject({ quantity: 24, typed_quantity: 2, unit: 'CJA', unit_factor: 12, unit_factor_source: 'erp_resuelto' });
   });
 
+  it('[ICR.SEG.13] varias unidades en una captura: 1 caja de 12 + 5 piezas = 17 piezas, la nota dice las dos y repetirla no duplica', async () => {
+    const w = (await base.knex('commercial.warehouses').where({ id: almacen }).first('kepler_code')) as { kepler_code: string };
+    // Una tarea viva con costo de pieza (el testigo de la caja), de quien la tenga.
+    let quien: string | null = null;
+    let tarea: { task_id: string; sku: string | null } | undefined;
+    for (const p of ['c1', 'c2']) {
+      const mias = await seg(u[p]).misTareas();
+      const { rows: conCosto } = (await base.knex.raw(
+        `SELECT btrim(c1) AS sku FROM kepler_ods.kdii WHERE sucursal = ? AND btrim(c1) = ANY(?::text[]) AND NULLIF(regexp_replace(c77::text, '[^0-9.]', '', 'g'), '')::numeric > 0`,
+        [w.kepler_code, mias.map((t) => t.sku ?? '')],
+      )) as { rows: { sku: string }[] };
+      tarea = mias.find((t) => conCosto.some((c) => c.sku === t.sku));
+      if (tarea) { quien = p; break; }
+    }
+    expect(tarea).toBeDefined();
+    await base.knex.raw(`UPDATE kepler_ods.kdii SET c80 = 'CJA', c81 = 12, c78 = c77::numeric * 12 WHERE sucursal = ? AND btrim(c1) = ?`, [w.kepler_code, tarea!.sku]);
+    const yo = seg(u[quien!]);
+
+    // ⛔ La forma mala se rechaza antes de tocar nada; una unidad sin equivalencia, también.
+    await expect(yo.contar(tarea!.task_id, { parts: [{ unit: 'CJA', quantity: 0 }] })).rejects.toThrow('cada parte lleva una cantidad mayor que cero');
+    expect(await codigo(yo.contar(tarea!.task_id, { parts: [{ unit: 'CJA', quantity: 1 }, { unit: 'BOLSA', quantity: 2 }] }))).toBe('UNIDAD_SIN_EQUIVALENCIA');
+
+    const r = await yo.contar(tarea!.task_id, { parts: [{ unit: 'cja', quantity: 1 }, { unit: 'PZA', quantity: 5 }] });
+    expect(r.done).toMatchObject({ quantity: 17, unit: 'PZA', unit_factor: 1, repeated: false });
+    const item = (await base.knex('commercial.inventory_count_recounts').where({ id: tarea!.task_id }).first('item_id', 'note')) as { item_id: string; note: string };
+    expect(item.note).toMatch(/contó 1 CJA \+ 5 PZA \(17 PZA\)/);
+    expect((await fila(item.item_id)).recount).toMatchObject({ quantity: 17, typed_quantity: 17, unit: 'PZA', unit_factor: 1, unit_factor_source: 'erp_resuelto' });
+
+    // La misma captura dicha de otra forma (17 piezas) es la misma: no duplica. Otra cantidad se rechaza.
+    expect((await yo.contar(tarea!.task_id, { quantity: 17 })).done.repeated).toBe(true);
+    expect((await yo.contar(tarea!.task_id, { parts: [{ unit: 'CJA', quantity: 1 }, { unit: 'PZA', quantity: 5 }] })).done.repeated).toBe(true);
+    expect(await codigo(yo.contar(tarea!.task_id, { parts: [{ unit: 'CJA', quantity: 1 }, { unit: 'PZA', quantity: 6 }] }))).toBe('TAREA_YA_HECHA');
+  });
+
   it('la tarea de otra persona y la ubicación que no existe se rechazan; la que existe queda en la ficha', async () => {
     const [deC2] = await seg(u['c2']).misTareas();
     expect(await codigo(seg(u['c1']).contar(deC2.task_id, { quantity: 1 }))).toBe('TAREA_NO_ES_TUYA');

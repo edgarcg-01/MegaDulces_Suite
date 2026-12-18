@@ -37,6 +37,7 @@ import {
 import { candado13 } from '../trece-mas-trece/reconciliador';
 import { AjusteKeplerService } from '../ajuste-kepler/ajuste-kepler.service';
 import { designarPersonas, ErrorDelSeguimiento, sembrarSeguimiento, terminarSiToca, type Designacion, type Siembra } from './seguimiento.db';
+import { capturaEnBase, leerCaptura } from './captura';
 
 const SEG = 'commercial.inventory_count_followups';
 const RECUENTOS = 'commercial.inventory_count_recounts';
@@ -192,6 +193,11 @@ export interface CountFollowUpTaskDto {
   unit?: string;
   /** El código de la ubicación donde lo encontraste (opcional). */
   bin_code?: string;
+  /**
+   * `[ICR.SEG.13]` Varias unidades en una captura («1 caja + 2 paquetes»): cada parte con su unidad y su cantidad (mayor
+   * que cero). Con `parts`, `quantity` y `unit` no se leen; se guarda la suma en la unidad base.
+   */
+  parts?: { unit: string; quantity: number }[];
 }
 
 export interface CountedFollowUpTask {
@@ -715,9 +721,9 @@ export class SeguimientoService {
   async contar(taskId: string, dto: CountFollowUpTaskDto): Promise<CountedFollowUpTask> {
     const uid = this.userId();
     if (!UUID.test(taskId ?? '')) throw new BadRequestException('task_id inválido');
-    const tecleado = Number(dto?.quantity);
-    if (dto?.quantity === undefined || dto?.quantity === null || !Number.isFinite(tecleado) || tecleado < 0)
-      throw new BadRequestException('quantity: un número de 0 en adelante');
+    // `[ICR.SEG.13]` Una unidad o varias («1 caja + 2 paquetes»): la forma se revisa antes de abrir la transacción.
+    const leida = leerCaptura(dto);
+    if ('error' in leida) throw new BadRequestException(leida.error);
     // Si la lista venció, termina en su propia transacción: el rechazo de esta captura no puede deshacer el vencimiento.
     const delFolio = await this.tk.run(async (trx) => {
       const r = (await trx(RECUENTOS).where({ id: taskId }).whereIn('list', [...LISTAS_SEGUIMIENTO]).first('count_id')) as { count_id: string } | undefined;
@@ -742,17 +748,17 @@ export class SeguimientoService {
       const sucursal = await this.sucursalDe(trx, t.warehouse_id);
       const u = (await this.unidadesDelODS(trx, [t.sku], sucursal)).get(String(t.sku ?? '').trim());
       if (!u?.base) throw conflicto('SIN_FICHA_EN_KEPLER', 'Este producto no tiene ficha de Kepler en la sucursal: no se puede saber en qué unidad se cuenta. Avisa a Prevención.');
-      const pedida = String(dto.unit ?? '').trim().toUpperCase() || u.base;
-      const elegida = u.unidades.find((x) => x.unit.toUpperCase() === pedida);
-      if (!elegida)
-        throw conflicto('UNIDAD_SIN_EQUIVALENCIA', `No sé cuántas ${u.base} trae una ${pedida}: cuenta en ${u.unidades.map((x) => x.unit).join(' o ')}.`);
-      const cantidad = redondear(tecleado * elegida.factor);
+      // `[ICR.SEG.13]` Cada parte con el factor de la ficha; la suma, en la unidad base.
+      const captura = capturaEnBase(leida.partes, u.base, u.unidades);
+      if ('sinEquivalencia' in captura) throw conflicto('UNIDAD_SIN_EQUIVALENCIA', captura.sinEquivalencia);
+      const cantidad = captura.cantidad;
 
-      // Doble clic: la misma captura devuelve lo mismo; lo asentado no se cambia.
+      // Doble clic: la misma captura devuelve lo mismo; lo asentado no se cambia. Se compara la suma en la unidad base:
+      // «1 caja + 2 paquetes» repetido como «352 piezas» es la misma captura.
       if (t.status === 'hecha' && t.recounted_by === uid) {
         if (num(t.quantity) !== cantidad) throw conflicto('TAREA_YA_HECHA', 'Ese producto ya lo contaste; lo asentado no se cambia. Avisa a Prevención si te equivocaste.');
         const fin = await terminarSiToca(trx, t.count_id, uid);
-        return this.respuesta(trx, uid, t.id, cantidad, t.qty_unit ?? elegida.unit, num(t.qty_factor) ?? elegida.factor, true, fin);
+        return this.respuesta(trx, uid, t.id, cantidad, t.qty_unit ?? captura.unidad, num(t.qty_factor) ?? captura.factor, true, fin);
       }
 
       const h = (await trx(SEG).where({ count_id: t.count_id }).forUpdate().first('status', 'close_reason')) as { status: string; close_reason: string | null } | undefined;
@@ -771,13 +777,13 @@ export class SeguimientoService {
 
       const kepler = await this.keplerAhora(trx, t.warehouse_id, t.product_id);
       const ahora = (await trx.raw('SELECT clock_timestamp() AS t')).rows[0].t as Date;
-      const nota = `${ahora.toISOString().slice(0, 10)} contó ${tecleado} ${elegida.unit} (${cantidad} ${u.base})${codigo ? ` en ${codigo}` : ''}, por ${uid}`;
+      const nota = `${ahora.toISOString().slice(0, 10)} contó ${captura.tecleado} (${cantidad} ${u.base})${codigo ? ` en ${codigo}` : ''}, por ${uid}`;
       await trx(RECUENTOS).where({ id: t.id }).update({
         status: 'hecha',
         quantity: cantidad,
-        qty_unit: elegida.unit,
-        qty_factor: elegida.factor,
-        qty_factor_source: elegida.native ? 'nativa' : 'erp_resuelto',
+        qty_unit: captura.unidad,
+        qty_factor: captura.factor,
+        qty_factor_source: captura.fuente,
         bin_id: binId,
         recounted_by: uid,
         recounted_at: ahora,
@@ -789,7 +795,7 @@ export class SeguimientoService {
       });
       if (kepler === null) this.logger.warn(`[ICR.SEG.3] tarea ${t.id}: contada sin leer Kepler; su rectificación queda NO MEDIDA.`);
       const despues = await terminarSiToca(trx, t.count_id, uid);
-      return this.respuesta(trx, uid, t.id, cantidad, elegida.unit, elegida.factor, false, despues);
+      return this.respuesta(trx, uid, t.id, cantidad, captura.unidad, captura.factor, false, despues);
     });
   }
 
