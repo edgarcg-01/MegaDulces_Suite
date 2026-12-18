@@ -138,8 +138,6 @@ export async function leerEnsayoPagoKepler(
   const cierre = armarCierres([{ id: allocationId, lotDate: a.dia, alta: a.alta ?? a.dia }], llaves, filas).get(allocationId);
   // `[PGP.111]` P7: Tesorería puede haber capturado UNA transferencia como varios X-D-26 (uno por concepto): se leen todos.
   const capturas: CapturaKepler[] = [];
-  /** `[PGP.264]` R4b La fecha (`kdm1.c9`) de cada captura: para saber si es esta salida del banco u otra. */
-  const fechaDeCaptura = new Map<string, string>();
   for (const xd of cierre?.pagos.filter((p) => (p.tipo === 'transferencia' || p.tipo === 'cheque') && p.sucursal === servidor) ?? []) {
     // [PGP.171] El cheque capturado a mano es un X-D-25: su folio vive en otro contador que el del X-D-26.
     const tipoXd = xd.tipo === 'cheque' ? '25' : '26';
@@ -161,7 +159,6 @@ export async function leerEnsayoPagoKepler(
       const renglones = hay ? (await trx.raw(`
         SELECT btrim(c3) AS c3, btrim(c4) AS c4, c5::float8 AS c5 FROM kepler_ods.${tabla}
          WHERE sucursal = ? AND c8 = 'E' AND btrim(c15) = 'X' AND btrim(c16) = 'D' AND btrim(c17::text) = ? AND btrim(c19) = ?`, [servidor, tipoXd, xd.folio])).rows : [];
-      fechaDeCaptura.set(xd.folio, String(h.fecha));
       capturas.push({ folio: xd.folio, acreedor: h.acreedor, importe: h.importe, cuenta: h.cuenta, concepto: h.concepto, iva: h.iva, ieps: h.ieps, aplicaciones: Object.fromEntries(ap.map((x) => [x.factura, Number(x.aplicado)])),
         poliza: renglones.length ? movimientosDePoliza({ tipo: 'E', fecha: String(h.fecha), renglones }) : null });
     }
@@ -213,17 +210,12 @@ export async function leerEnsayoPagoKepler(
   }));
   // `[PGP.264]` R4: si Kepler ya tiene parte del pago o alguna factura debe menos de lo que el pago le aplica, se
   // escribe hasta el saldo de HOY de cada factura, con el candado contra el doble pago (`hastaElSaldo`).
-  // `[PGP.264]` R4b Lo capturado cuenta como parte de este pago sólo si es ESTA salida del banco (su fecha o la del
-  // comprobante, ±2 días). Sin ninguna fecha de la salida no se puede saber, y entonces no se escribe.
-  const yaEnKepler = capturas.map((c) => ({ folio: c.folio, importe: Number(c.importe), fecha: fechaDeCaptura.get(c.folio) ?? null }));
-  const fechasDelPago = [a.paid_bank_date, a.paid_proof_date].filter((x): x is string => !!x).map((x) => String(x).slice(0, 10));
+  const yaEnKepler = capturas.map((c) => ({ folio: c.folio, importe: Number(c.importe) }));
   const facturasHoy = facturas.map((f, k) => ({ ...f, saldo: r2(Number(docDe.get(items[k].oid as string)!.saldo)) }));
-  const sinSalida = capturas.length > 0 && fechasDelPago.length === 0;
-  if (sinSalida) motivos.push('Kepler ya tiene una captura de este pago y el pago no dice en qué fecha salió del banco: no se sabe si es la misma salida, no se escribe');
-  const recorte = !sinSalida && pideRecorte(facturasHoy, yaEnKepler) ? hastaElSaldo(facturasHoy, Number(a.importe), yaEnKepler, fechasDelPago) : null;
+  const recorte = pideRecorte(facturasHoy, yaEnKepler) ? hastaElSaldo(facturasHoy, Number(a.importe), yaEnKepler) : null;
   const porSaldo = recorte?.ok ? recorte : null;
   if (recorte && !recorte.ok && recorte.motivo) motivos.push(recorte.motivo);
-  else if (capturas.length && !porSaldo && !sinSalida) motivos.push(`Tesorería ya lo capturó en Kepler (${cheque ? 'X-D-25' : 'X-D-26'} ${capturas.map((c) => c.folio).join(', ')}): escribirlo otra vez lo duplicaría`);
+  else if (capturas.length && !porSaldo) motivos.push(`Tesorería ya lo capturó en Kepler (${cheque ? 'X-D-25' : 'X-D-26'} ${capturas.map((c) => c.folio).join(', ')}): escribirlo otra vez lo duplicaría`);
   const aEscribir = porSaldo ? porSaldo.facturas : facturas;
   const importeAEscribir = porSaldo ? porSaldo.importe : Number(a.importe);
 

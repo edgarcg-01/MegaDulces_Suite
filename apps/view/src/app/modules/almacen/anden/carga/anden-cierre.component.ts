@@ -65,6 +65,24 @@ import { cuantoDifiere, esConteoCambio } from './conteo-de-carga';
           </ul>
         </section>
       }
+      @if (etiquetas(); as n) {
+        <section aria-labelledby="af-e">
+          <h3 id="af-e" class="af-h">{{ n }} {{ n === 1 ? 'etiqueta' : 'etiquetas' }} de cajas</h3>
+          @if (carga.imprimeAqui) {
+            <div class="af-fila af-et">
+              <p class="af-tx">Se imprimieron en esta PC.</p>
+              <button type="button" class="af-bt" (click)="carga.reimprimir()">Reimprimir</button>
+            </div>
+          } @else if (cierre().pcs_printing) {
+            <p class="af-tx">Salen en tu PC del andén.</p>
+          } @else {
+            <div class="af-fila af-et">
+              <p class="af-tx af-err">No hay PC abierta. Abre Recibir camión en la PC del andén con tu usuario.</p>
+              <button type="button" class="af-bt" [disabled]="carga.cerrando()" (click)="carga.cerrar()">{{ carga.cerrando() ? 'Mandando…' : 'Mandar otra vez' }}</button>
+            </div>
+          }
+        </section>
+      }
       @if (cierre().closed.length) {
         <p class="af-tx">Las caducidades que falten se capturan en Inventario › Por&nbsp;fechar.</p>
       }
@@ -112,6 +130,7 @@ import { cuantoDifiere, esConteoCambio } from './conteo-de-carga';
     .af-bt:disabled { color: var(--text-faint); cursor: not-allowed; }
     .af-bt:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .af-fila { display: flex; gap: var(--sp-2); }
+    .af-et { align-items: center; justify-content: space-between; flex-wrap: wrap; }
     .af-go { flex: 1; min-height: 52px; justify-content: center; font-weight: var(--fw-bold); }
     .af-pie {
       position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: var(--sp-2);
@@ -126,6 +145,8 @@ export class AndenCierreComponent {
   readonly salir = output<void>();
 
   readonly cuantoDifiere = cuantoDifiere;
+  /** `[PQ.199]` Cuántas etiquetas de cajas salieron del cierre (las de cajas que llegaron sin etiqueta). */
+  readonly etiquetas = computed(() => (this.cierre().labels ?? []).reduce((n, e) => n + (e.etiquetas?.length ?? 0), 0));
   readonly origen = computed(() => this.carga.carga()?.origin_name ?? '');
   readonly titulo = computed(() => {
     const n = this.cierre().closed.length;

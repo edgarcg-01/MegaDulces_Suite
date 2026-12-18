@@ -9,6 +9,7 @@
  * cuánto venía, cuántos productos trae, ni que lo leído sobra o no viene en el embarque. Un campo así agregado a
  * `CargaAbierta`, `ConteoDeCarga` o `LecturaEnCarga` rompe el conteo: hay una prueba que lo busca.
  */
+import type { EtiquetasParaLaPc } from './recepcion-por-oc.contract';
 
 /** Una carga por recibir, en la lista de la sucursal. */
 export interface CargaPorRecibir {
@@ -99,6 +100,26 @@ export interface RecontarEnCargaRequest extends CargaRequest {
 export interface CerrarCargaRequest extends CargaRequest {
   /** La de `ResultadoDeCarga`: si alguien contó algo después, no se cierra (409 `conteo_cambio`). */
   revision: string;
+  /**
+   * `[PQ.199]` DT41: la caducidad de cada producto de `to_label`, que se imprime en sus etiquetas. `expiry: null` = no
+   * caduca. Falta uno → 409 `faltan_caducidades` y no se cierra nada.
+   */
+  expiries?: CaducidadEnCarga[];
+}
+
+/** `[PQ.199]` La caducidad de un producto que llegó en cajas sin etiqueta. */
+export interface CaducidadEnCarga {
+  sku: string;
+  /** `AAAA-MM-DD` (el día no importa: el empaque dice el mes), o `null` si no caduca. */
+  expiry: string | null;
+}
+
+/** `[PQ.199]` Un producto que llegó en cajas contadas por su código: se etiqueta al cerrar, una vez (DT41). */
+export interface PorEtiquetarEnCarga {
+  sku: string;
+  name: string | null;
+  /** Cuántas cajas: cuántas etiquetas van a salir. */
+  boxes: number;
 }
 
 /** Una lectura como la ve quien cuenta: «+1 CJA = 22 PAQ, Paleta X». */
@@ -118,6 +139,21 @@ export interface LecturaEnCarga {
   by_hand: boolean;
   /** Ya estaba hecho: es un reintento y no cambió nada. */
   repeated: boolean;
+  /**
+   * `[PQ.199]` La caja, si se leyó su etiqueta de la Suite (DT40): no se le pide caducidad ni se imprime otra vez.
+   * `null` u omitido: se leyó un código de producto.
+   */
+  box?: CajaEnLectura | null;
+}
+
+/** `[PQ.199]` La caja de una lectura por etiqueta. */
+export interface CajaEnLectura {
+  /** El número de la etiqueta (`4` + 9 dígitos). */
+  number: string;
+  /** El número de la caja en su recepción: «caja 4». */
+  consecutive: number;
+  /** `AAAA-MM-DD`, o `null` si se recibió sin caducidad. */
+  expiry: string | null;
 }
 
 /** Un producto contado, en lo que se escaneó. Lo último que se leyó, arriba. */
@@ -194,6 +230,10 @@ export interface ResultadoDeCarga {
   arrived: EmbarqueDeCarga[];
   /** Sin nada suyo contado: no se cierran y siguen pendientes (DT25). */
   not_arrived: EmbarqueDeCarga[];
+  /** `[PQ.199]` Lo que llegó en cajas sin etiqueta: pide su caducidad y al cerrar se etiqueta (DT41). */
+  to_label?: PorEtiquetarEnCarga[];
+  /** `[PQ.199]` Cajas que se contaron por su etiqueta: ya traen caducidad y no se imprimen otra vez (DT40). */
+  labeled_boxes?: number;
 }
 
 export interface CierreDeCarga {
@@ -207,4 +247,16 @@ export interface CierreDeCarga {
   claimed: number;
   /** Se recibió y NO entró a la existencia, porque el producto no está en el catálogo de la Suite. */
   not_stocked: Array<{ sku: string; name: string | null }>;
+  /**
+   * `[PQ.199]` Las etiquetas de lo que llegó sin etiqueta, por producto y vale (DT41). La llave es
+   * `pq199:<vale>:<clave>`: la pantalla la conoce antes de cerrar y así la PC no imprime dos veces lo que ella misma imprimió.
+   */
+  labels?: EtiquetasParaLaPc[];
+  /** `[PQ.199]` Cuántas PC de quien cerró recibieron esas etiquetas. */
+  pcs_printing?: number;
+}
+
+/** `[PQ.199]` La llave del envío de etiquetas de un producto de un vale de la carga. */
+export function llaveDeEtiquetasDeCarga(sessionId: string, sku: string): string {
+  return `pq199:${String(sessionId).trim()}:${String(sku).trim().toUpperCase()}`;
 }

@@ -1,7 +1,9 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, afterNextRender, computed, effect, inject, input, linkedSignal, signal } from '@angular/core';
 import { ButtonModule } from 'primeng/button';
-import type { DiferenciaDeCarga, ResultadoDeCarga } from '@megadulces/contracts';
+import type { DiferenciaDeCarga, PorEtiquetarEnCarga, ResultadoDeCarga } from '@megadulces/contracts';
+import { RecepcionEtiquetasSocketService } from '../../recepcion-etiquetas-socket.service';
+import { hoyMexico } from '../dia-mx';
 import { motivoHttp, type ErrorHttpLike } from '../../shared/http-motivo';
 import { esSinRed } from '../anden-offline';
 import { ScanFieldComponent } from '../components/scan-field.component';
@@ -25,7 +27,7 @@ import { contadoContra, cuantoDifiere, embarques, enSuEmbarque, esConteoCambio, 
       <header class="ad-hd">
         <button type="button" class="ad-bt" [disabled]="carga.cerrando()" (click)="carga.seguirContando()">← Seguir contando</button>
         <h2 class="ad-t">{{ titulo() }}</h2>
-        <p class="ad-tx">De {{ carga.carga()?.origin_name }}@if (cuenta().cuadran; as n) { · {{ n }} {{ n === 1 ? 'producto cuadra' : 'productos cuadran' }} }</p>
+        <p class="ad-tx">De {{ carga.carga()?.origin_name }}@if (cuenta().cuadran; as n) { · {{ n }} {{ n === 1 ? 'producto cuadra' : 'productos cuadran' }} }@if (resultado().labeled_boxes; as n) { · {{ n }} {{ n === 1 ? 'caja con etiqueta' : 'cajas con etiqueta' }} }</p>
       </header>
 
       @if (faltan().length) {
@@ -61,6 +63,30 @@ import { contadoContra, cuantoDifiere, embarques, enSuEmbarque, esConteoCambio, 
           <ul class="ad-lista">
             @for (e of resultado().not_arrived; track e.session_id) {
               <li class="ad-item ad-solo"><p class="ad-nm">Embarque {{ e.shipment }}</p><p class="ad-tx">Sigue pendiente</p></li>
+            }
+          </ul>
+        </section>
+      }
+
+      @if (porEtiquetar().length) {
+        <section aria-labelledby="ad-e">
+          <h3 id="ad-e" class="ad-h">Caducidad de las cajas sin etiqueta <span>{{ porEtiquetar().length }}</span></h3>
+          @if (avisoPc(); as a) { <p class="ad-tx" [class.ad-mal]="a.falta">{{ a.texto }}</p> }
+          <ul class="ad-lista">
+            @for (p of porEtiquetar(); track p.sku) {
+              <li class="ad-item" [attr.data-sku]="p.sku">
+                <div class="ad-ren">
+                  <p class="ad-nm">{{ p.name || p.sku }}</p>
+                  <p class="ad-n">{{ p.boxes }} {{ p.boxes === 1 ? 'caja' : 'cajas' }}</p>
+                </div>
+                <div class="ad-cad">
+                  <input class="ad-in" type="month" [min]="mesHoy" [value]="mesDe(p)" [disabled]="carga.cerrando()"
+                    [attr.aria-label]="'Caducidad de ' + (p.name || p.sku)"
+                    (change)="anotar(p, $any($event.target).value || undefined)" />
+                  <button type="button" class="ad-bt" [attr.aria-pressed]="noTrae(p)" [disabled]="carga.cerrando()" (click)="anotar(p, null)">No trae</button>
+                </div>
+                @if (faltaDe() === p.sku) { <p class="ad-tx ad-mal" role="alert">Falta su caducidad.</p> }
+              </li>
             }
           </ul>
         </section>
@@ -152,6 +178,14 @@ import { contadoContra, cuantoDifiere, embarques, enSuEmbarque, esConteoCambio, 
     .ad-fila { display: flex; gap: var(--sp-2); }
     .ad-go { flex: 1; min-height: 52px; justify-content: center; font-weight: var(--fw-bold); }
     .ad-no { min-height: 52px; }
+    .ad-cad { display: flex; gap: var(--sp-2); width: 100%; }
+    .ad-in {
+      flex: 1; min-width: 0; min-height: 44px; padding: 0 var(--sp-3); box-sizing: border-box;
+      background: var(--card-bg); color: var(--text-main); border: 1px solid var(--border-color); border-radius: var(--r-md);
+      font: inherit; font-size: var(--fs-body); font-variant-numeric: tabular-nums;
+    }
+    .ad-in:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .ad-cad .ad-bt[aria-pressed='true'] { border-color: var(--text-main); }
     .ad-pie {
       position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: var(--sp-2);
       padding: var(--sp-2) 0 calc(var(--sp-2) + env(safe-area-inset-bottom)); background: var(--layout-bg);
@@ -160,8 +194,25 @@ import { contadoContra, cuantoDifiere, embarques, enSuEmbarque, esConteoCambio, 
 })
 export class AndenDiferenciasComponent {
   readonly carga = inject(CargaEnCursoService);
+  private readonly canal = inject(RecepcionEtiquetasSocketService);
+  private readonly raiz = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
 
   readonly resultado = input.required<ResultadoDeCarga>();
+
+  // `[PQ.199]` Las cajas que llegaron sin etiqueta: se etiquetan al cerrar, con su caducidad (DT41).
+  readonly porEtiquetar = computed(() => this.resultado().to_label ?? []);
+  readonly mesHoy = hoyMexico().slice(0, 7);
+  /** El producto cuya caducidad faltó al querer cerrar. */
+  readonly faltaDe = signal<string | null>(null);
+  /** Dónde van a salir las etiquetas: en esta PC, o en la PC del andén de la misma persona. */
+  readonly avisoPc = computed<{ texto: string; falta: boolean } | null>(() => {
+    if (this.carga.imprimeAqui) return { texto: 'Las etiquetas salen en esta PC al cerrar.', falta: false };
+    const n = this.canal.pcs();
+    if (n == null) return null;
+    return n > 0
+      ? { texto: 'Las etiquetas salen en tu PC del andén al cerrar.', falta: false }
+      : { texto: 'Abre Recibir camión en la PC del andén con tu usuario: ahí salen las etiquetas.', falta: true };
+  });
 
   readonly codigo = signal('');
   readonly refoco = signal(0);
@@ -203,8 +254,15 @@ export class AndenDiferenciasComponent {
 
   constructor() {
     // Se llega desde el final de lo contado: sin esto, las primeras diferencias quedan fuera de la vista.
-    const raiz = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-    afterNextRender(() => raiz.scrollIntoView?.({ block: 'start' }));
+    afterNextRender(() => this.raiz.scrollIntoView?.({ block: 'start' }));
+    // En el teléfono, con cajas por etiquetar: saber si hay una PC de la misma persona que las imprima.
+    let conectado = false;
+    effect(() => {
+      if (conectado || this.carga.imprimeAqui || !this.porEtiquetar().length) return;
+      conectado = true;
+      this.canal.conectar(false);
+    });
+    inject(DestroyRef).onDestroy(() => { if (conectado) this.canal.desconectar(); });
   }
 
   /** La clave, para ubicarlo en el anaquel, y de qué embarque es. */
@@ -230,9 +288,32 @@ export class AndenDiferenciasComponent {
   }
 
   cerrar(): void {
+    // Sin la caducidad de una caja sin etiqueta no se cierra: se lleva a la que falta.
+    const falta = this.carga.faltanCaducidades()[0];
+    if (falta) {
+      this.faltaDe.set(falta.sku);
+      this.confirmando.set(false);
+      this.raiz.querySelector<HTMLInputElement>(`[data-sku="${CSS.escape(falta.sku)}"] input`)?.focus();
+      return;
+    }
+    this.faltaDe.set(null);
     if (this.confirmando()) this.carga.cerrar();
     else this.confirmar(true);
     this.enfocar();
+  }
+
+  mesDe(p: PorEtiquetarEnCarga): string {
+    return this.carga.caducidades()[p.sku] ?? '';
+  }
+
+  noTrae(p: PorEtiquetarEnCarga): boolean {
+    return this.carga.caducidades()[p.sku] === null;
+  }
+
+  anotar(p: PorEtiquetarEnCarga, mes: string | null | undefined): void {
+    this.carga.anotarCaducidad(p.sku, mes);
+    if (this.faltaDe() === p.sku && mes !== undefined) this.faltaDe.set(null);
+    this.confirmando.set(false);
   }
 
   confirmar(si: boolean): void {

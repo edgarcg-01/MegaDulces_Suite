@@ -14,24 +14,13 @@ import type { FacturaAPagar } from './pago-kepler.armador';
  * tocaron sus facturas desde que se programó) más lo que se escribiría no puede pasar del importe del pago. Caso que
  * lo exige, medido el 2026-12-18: Tesorería capturó un SPEI completo con un cheque por el mismo importe, pero aplicó
  * una parte a otra factura; la factura del pago seguía «debiendo» y escribirla otra vez habría pagado dos veces.
- *
- * ⛔⛔ **Y lo capturado tiene que ser ESTA salida del banco** (`[PGP.264]` R4b, Edgar, 2026-12-18: «corrige R4»). Una
- * captura de Tesorería de OTRA fecha es otra salida: no es «parte de este pago», es el banco pagando dos veces. Caso
- * medido el mismo día, que R4 escribió mal: Damex, factura pagada por Tesorería el 9-nov (36,331.77, su propio SPEI) y
- * otra vez dentro del SPEI del Calendario del 13-nov (78,516.76). R4 la contó como «ya estaba en Kepler» y escribió sólo
- * el resto, así que el pago de más quedó escondido en vez de avisado. Ahora, si una captura cae a más de
- * `DIAS_MISMA_SALIDA` días de todas las fechas de la salida del pago (la del banco y la del comprobante), no se escribe.
  * Pura.
  */
 export const TOLERANCIA_HASTA_EL_SALDO = 1;
-/** Días entre la captura de Tesorería y la salida del pago para tomarlas como la misma salida (fin de semana, corte). */
-export const DIAS_MISMA_SALIDA = 2;
 const CENTAVO = 0.01;
-const DIA_MS = 86_400_000;
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** `fecha` (AAAA-MM-DD) del documento en Kepler (`kdm1.c9`): sin ella no se compara contra la salida. */
-export interface DocumentoYaEnKepler { folio: string; importe: number; fecha?: string | null }
+export interface DocumentoYaEnKepler { folio: string; importe: number }
 
 export type RecorteHastaElSaldo =
   | { ok: true; facturas: FacturaAPagar[]; importe: number; recortado: number; ya_en_kepler: number; diferencia: number; nota: string }
@@ -43,38 +32,11 @@ export function pideRecorte(facturas: Pick<FacturaAPagar, 'saldo' | 'aplicado'>[
   return yaEnKepler.length > 0 || facturas.some((f) => f.aplicado > f.saldo + CENTAVO);
 }
 
-const diaUtc = (s: string): number => Date.parse(`${s.slice(0, 10)}T00:00:00Z`);
-
-/** Las capturas cuya fecha no cae cerca de NINGUNA fecha de la salida del pago: son otra salida del banco. Pura. */
-export function capturasDeOtraSalida(yaEnKepler: DocumentoYaEnKepler[], fechasDelPago: readonly string[]): DocumentoYaEnKepler[] {
-  const salidas = fechasDelPago.map(diaUtc).filter(Number.isFinite);
-  if (!salidas.length) return [];
-  return yaEnKepler.filter((d) => {
-    if (!d.fecha) return false;
-    const t = diaUtc(d.fecha);
-    return Number.isFinite(t) && salidas.every((s) => Math.abs(t - s) > DIAS_MISMA_SALIDA * DIA_MS);
-  });
-}
-
-/**
- * `fechasDelPago`: las fechas de la salida de ESTE pago (banco y comprobante). Vacío = no se compara (las pruebas de
- * la forma); el ensayo siempre las manda y, si el pago no trae ninguna, no escribe.
- */
-export function hastaElSaldo(facturas: FacturaAPagar[], importePago: number, yaEnKepler: DocumentoYaEnKepler[],
-  fechasDelPago: readonly string[] = []): RecorteHastaElSaldo {
+export function hastaElSaldo(facturas: FacturaAPagar[], importePago: number, yaEnKepler: DocumentoYaEnKepler[]): RecorteHastaElSaldo {
   const quedan = facturas
     .filter((f) => f.saldo > CENTAVO && f.aplicado > CENTAVO)
     .map((f) => ({ ...f, aplicado: r2(Math.min(f.aplicado, f.saldo)) }));
   if (!quedan.length) return { ok: false, motivo: null };
-  const otras = capturasDeOtraSalida(yaEnKepler, fechasDelPago);
-  if (otras.length) {
-    return {
-      ok: false,
-      motivo: `Posible doble pago en el banco: Kepler ya tiene ${otras.map((d) => `${d.importe.toFixed(2)} (${d.folio}, del ${d.fecha})`).join(', ')} `
-        + `por una salida de otra fecha que este pago (${fechasDelPago.join(' / ')}). No se escribe: revisa en el banco si son dos salidas; `
-        + 'si lo son, una es un pago de más al proveedor',
-    };
-  }
   const importe = r2(quedan.reduce((s, f) => s + f.aplicado, 0));
   const enKepler = r2(yaEnKepler.reduce((s, d) => s + d.importe, 0));
   const folios = yaEnKepler.map((d) => d.folio).join(', ');
