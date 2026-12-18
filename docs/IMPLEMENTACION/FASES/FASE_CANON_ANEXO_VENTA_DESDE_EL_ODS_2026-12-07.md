@@ -160,7 +160,8 @@ La huella compara ODS contra mart **por sucursal**, y los dos tienen el mismo de
 
 > **Pedido:** Edgar, 2026-12-18: «sí, escribe la ficha del arreglo», después de pedir «revisa si algún reporte los
 > cuenta dos veces» sobre el hallazgo de la factura por QR (130 notas de tickets que ya estaban en una global).
-> **Estado:** ficha. Nada construido. Espera D-W1…D-W4 y el visto bueno de Comercial, dueño de las vistas.
+> **Estado:** ✅ **D-W1…D-W4 firmadas por Edgar el 2026-12-18, como se recomiendan** (7.4). R0 en curso (sólo
+> lectura). Lo que escribe (R1 en adelante) espera el visto bueno de Comercial, dueño de las vistas (D-W4).
 
 ### 7.1 Lo medido (prod `md`, sólo lectura, 2026-12-18)
 
@@ -179,9 +180,11 @@ La huella compara ODS contra mart **por sucursal**, y los dos tienen el mismo de
 - **Por qué subió en diciembre:** el convertidor de tickets sin factura (`[CSU.35]`–`[CSU.45]`) escribió **8,782** de
   las 10,454 notas de diciembre. El convertidor hace bien su trabajo (es el comprobante del ticket); el defecto es
   que la venta cuente su nota.
-- **Lo que el sell-out muestra:** en `analytics.mv_kepler_sales_daily` la nota cae en el canal **«crédito»** (`c4 = 12`).
-  La semana del 1 al 7-dic ese canal es el 3.4 % del total del sell-out, contra 9.1 % en las cabeceras del mismo periodo:
-  la diferencia **no está medida** (candidatos: el sell-out suma renglones sin servicio y sin impuestos).
+- **Lo que el sell-out muestra:** en `analytics.mv_kepler_sales_daily` la nota **no siempre cae en «crédito»**: el canal
+  se decide primero por el vendedor de la cabecera, así que la nota de un ticket de ruta o de ruta vecinal sale como
+  «ruta» o «preventa». ⛔ **Corrección del mismo día:** el primer borrador medía el doble conteo por el canal «crédito»
+  (3.4 % en la semana del 1 al 7-dic) y se quedaba corto; medido con la regla de la propia vista (renglones de notas de
+  ticket, sin servicio, con producto en catálogo), lo que debe bajar coincide con las cabeceras (R0, abajo).
 - **Lo que NO duplica:** las 130 notas de tickets que ya estaban en una global (las capturaron personas en Kepler, no
   el convertidor) no se cuentan una tercera vez en ningún reporte que se lea: la única vista que suma global y nota,
   `analytics.v_erp_income_daily`, no tiene lector. El ingreso de `/finanzas/ingresos` sólo lee `UD1301`.
@@ -244,6 +247,25 @@ Leído en el código el 2026-12-18; **en prod sólo se midió la primera**. Cada
 | R2 | C1–C2 | `mv_kepler_sales_daily` lee la regla; reconstrucción fuera de horario, y las vistas materializadas de abajo después | sell-out |
 | R3 | C1 | Las demás vistas y las 4 consultas sueltas, una por una | cada pantalla de 7.3 |
 | R4 | C1 | `mart.ventas` / `sales_daily`, junto con el camino A de §3 | Compras |
+
+**R0 del sell-out** (`mv_kepler_sales_daily`, 2026-12-18, sólo lectura): porcentaje de su venta que debe bajar, por
+sucursal y mes. Testigo: los renglones de las notas de ticket con la misma regla de la vista.
+
+| Sucursal | sep | oct | nov | dic (al 18) |
+|---|---|---|---|---|
+| Padre Hidalgo | 5.3 | 4.9 | 4.0 | 10.7 |
+| La Piedad Abastos | 0.3 | 0.4 | 0.1 | 15.5 |
+| 8 Esquinas | 0.6 | 0.3 | 0.6 | 20.5 |
+| Yurécuaro | 0.5 | 0.8 | 1.8 | 0.6 |
+| Zamora Centro | 0.3 | 0.0 | 0.0 | 1.0 |
+| Zamora Abastos | 0.6 | 0.3 | 0.2 | 0.3 |
+| Morelia Madero | **20.3** | **19.5** | **23.2** | 17.7 |
+| Morelia Abastos | 2.6 | 4.7 | 8.3 | 10.5 |
+| **Red** | 3.5 | 4.4 | 5.8 | **10.4** |
+
+Morelia Madero lleva meses con una quinta parte de su venta contada dos veces (no medido aún si son notas de ruta
+vecinal: `v_kepler_sales_lines` ya declaraba un 36 % de re-facturación vecinal sin corregir). Las demás piezas de 7.3
+se miden antes de tocarlas.
 
 ### 7.6 Pruebas
 
