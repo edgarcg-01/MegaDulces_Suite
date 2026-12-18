@@ -84,6 +84,7 @@ describe('AlmacenRevisionPreventaComponent · cobrar en Kepler sin perderse [MCP
 
   it('⭐ a medio cobro no se sale: ni «Seguir», ni F9, ni Alt+←, ni las pastillas, ni «Atrás»; y dice por qué', async () => {
     await montar([fila(REV), OTRO], { abre: 'o-uno' });
+    panel().medio.set('cash'); // [MCP.74] sin medio elegido no se cobra (D-74.3)
     panel().cobrar();
     await quieto();
     expect(texto()).toContain('Escribiendo en Kepler');
@@ -103,6 +104,7 @@ describe('AlmacenRevisionPreventaComponent · cobrar en Kepler sin perderse [MCP
 
   it('terminado el cobro se puede seguir con el siguiente', async () => {
     await montar([fila(REV), OTRO], { abre: 'o-uno' });
+    panel().medio.set('cash'); // [MCP.74] sin medio elegido no se cobra (D-74.3)
     panel().cobrar();
     cobro.next(ESCRITO); cobro.complete();
     await quieto();
@@ -115,6 +117,7 @@ describe('AlmacenRevisionPreventaComponent · cobrar en Kepler sin perderse [MCP
 
   it('si el cobro falla tampoco se queda encerrada', async () => {
     await montar([fila(REV), OTRO], { abre: 'o-uno' });
+    panel().medio.set('cash'); // [MCP.74] sin medio elegido no se cobra (D-74.3)
     panel().cobrar();
     cobro.error({ status: 504 });
     await quieto();
@@ -125,6 +128,7 @@ describe('AlmacenRevisionPreventaComponent · cobrar en Kepler sin perderse [MCP
 
   it('⭐ se fue por el menú a medio cobro: el ticket de lo cobrado sale igual, una vez', async () => {
     await montar([fila(REV)], { abre: 'o-uno' });
+    panel().medio.set('cash'); // [MCP.74] sin medio elegido no se cobra (D-74.3)
     panel().cobrar();
     fix.destroy();
     expect(cobro.observed).toBe(true);
@@ -135,6 +139,7 @@ describe('AlmacenRevisionPreventaComponent · cobrar en Kepler sin perderse [MCP
 
   it('⛔ se fue y Kepler rechazó: no sale papel', async () => {
     await montar([fila(REV)], { abre: 'o-uno' });
+    panel().medio.set('cash'); // [MCP.74] sin medio elegido no se cobra (D-74.3)
     panel().cobrar();
     fix.destroy();
     cobro.next({ status: 'rechazado', order_id: 'o-uno', reasons: ['x'] });

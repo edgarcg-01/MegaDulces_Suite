@@ -52,8 +52,11 @@ export class AlmacenPreventaService {
   }
 
   /** `[MCP.40.3.1]` Escribe en Kepler el ticket del pedido revisado y su factura no fiscal, y lo liga. */
-  keplerTicketCharge(id: string, weights: NonNullable<PresaleKeplerTicketRequest['weights']> = []): Observable<PresaleKeplerTicketResponse> {
-    const body: PresaleKeplerTicketRequest = weights.length ? { weights } : {};
+  /** `[MCP.74]` `paymentMethod`: con qué pagó el cliente. Ligar un ticket que Kepler ya tiene no lo manda. */
+  keplerTicketCharge(
+    id: string, weights: NonNullable<PresaleKeplerTicketRequest['weights']> = [], paymentMethod?: PresaleKeplerTicketRequest['payment_method'],
+  ): Observable<PresaleKeplerTicketResponse> {
+    const body: PresaleKeplerTicketRequest = { ...(weights.length ? { weights } : {}), ...(paymentMethod ? { payment_method: paymentMethod } : {}) };
     return this.http.post<PresaleKeplerTicketResponse>(`${this.base}/${id}/kepler-ticket`, body);
   }
 

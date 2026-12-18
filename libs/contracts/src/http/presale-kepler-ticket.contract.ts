@@ -60,7 +60,21 @@ export interface PresaleKeplerTicketPreview {
  */
 export interface PresaleKeplerTicketRequest {
   weights?: Array<{ line_id: string; kg: number }>;
+  /**
+   * `[MCP.74]` Con qué pagó el cliente. Obligatorio para escribir el ticket (D-74.3: no hay medio por omisión); ligar un
+   * ticket que Kepler ya tiene no lo pide.
+   */
+  payment_method?: PresaleKeplerPaymentMethod;
 }
+
+/**
+ * `[MCP.74]` Los medios que se usan hoy en el mostrador de Kepler (`kdm1.c83`–`c88`, 30 días al 2026-12-16): efectivo
+ * `c83`, tarjeta `c84`, tarjeta `c85` y transferencia `c87`. `c86` y `c88` no se usaron ni una vez y no se ofrecen.
+ * ⚠️ Cuál tarjeta es de crédito y cuál de débito NO está confirmado: el ODS no trae catálogo (anexo TK §21, D-74.1).
+ */
+export type PresaleKeplerPaymentMethod = 'cash' | 'credit_card' | 'debit_card' | 'transfer';
+
+export const PRESALE_KEPLER_PAYMENT_METHODS: readonly PresaleKeplerPaymentMethod[] = ['cash', 'credit_card', 'debit_card', 'transfer'];
 
 export type PresaleKeplerTicketResponse =
   | {

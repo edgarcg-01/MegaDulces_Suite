@@ -41,6 +41,10 @@ export class PresaleKeplerTicketController {
     @Param('id') id: string, @Query() query: Record<string, unknown>, @Body() body: Record<string, unknown>,
   ): Promise<PresaleKeplerTicketResponse> {
     // [MCP.40.3.1b] El cuerpo trae el peso real del granel (`weights`); sin granel va vacío.
-    return this.svc.cobrar(id, query, { weights: body?.['weights'] as PresaleKeplerTicketRequest['weights'] });
+    return this.svc.cobrar(id, query, {
+      weights: body?.['weights'] as PresaleKeplerTicketRequest['weights'],
+      // [MCP.74] Se pasa tal cual: el servicio lo lee y rechaza lo que no es uno de los cuatro medios.
+      payment_method: body?.['payment_method'] as PresaleKeplerTicketRequest['payment_method'],
+    });
   }
 }
