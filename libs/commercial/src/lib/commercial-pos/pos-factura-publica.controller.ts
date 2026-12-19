@@ -5,7 +5,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Knex } from 'knex';
 import { Throttle } from '@nestjs/throttler';
 import { warehouseName } from '@megadulces/contracts';
-import type { FacturaPorQrTicket, PedidoFacturaQrBody, PedidoFacturaQrResp } from '@megadulces/contracts/pos/protocolo-caja';
+import type { FacturaPorQrTicket, FacturaQrCatalogos, PedidoFacturaQrBody, PedidoFacturaQrResp } from '@megadulces/contracts/pos/protocolo-caja';
 import { Public, TenantKnexService, validarRfc } from '@megadulces/platform-core';
 import { estadoDelCpSat, regimenesSat, usoAdmitido, usosCfdiSat } from '../customer-onboarding/catalogos-sat';
 import {
@@ -57,6 +57,15 @@ export class PosFacturaPublicaService {
       solicitud: ya ? 'ya_tiene' : ahora > venceDe(t.fecha) ? 'vencida' : 'disponible',
       cliente_en_ticket: !esGenerico(t.cliente_rfc),
     };
+  }
+
+  /**
+   * R1d — Los catálogos del SAT para el cliente nuevo (régimen y uso), los de Alta de clientes. Sólo con un código de
+   * ticket válido: con cualquier otro, la misma respuesta que la consulta (S1, S2).
+   */
+  async catalogos(codigo: string): Promise<FacturaQrCatalogos> {
+    const { tenantId } = await this.ticket(codigo);
+    return this.tk.run(tenantId, async (trx) => ({ regimenes: await regimenesSat(trx), usos_cfdi: await usosCfdiSat(trx) }));
   }
 
   /**
@@ -144,6 +153,14 @@ export class PosFacturaPublicaController {
   @ApiOperation({ summary: 'Lo que trae el papel de un ticket (sucursal, fecha, total) y si se puede pedir su factura. Sin sesión.' })
   consultar(@Param('codigo') codigo: string): Promise<FacturaPorQrTicket> {
     return this.svc.consultar(codigo);
+  }
+
+  @Public()
+  @Throttle({ medium: { limit: 10, ttl: 60_000 } })
+  @Get(':codigo/catalogos')
+  @ApiOperation({ summary: 'Régimen fiscal y uso del CFDI del SAT, para el cliente nuevo de la página pública. Sólo con un código de ticket válido. Sin sesión.' })
+  catalogos(@Param('codigo') codigo: string): Promise<FacturaQrCatalogos> {
+    return this.svc.catalogos(codigo);
   }
 
   @Public()

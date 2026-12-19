@@ -19,8 +19,18 @@ export const LISTA_RECONTAR = 'seguimiento_recontar' as const;
 export const LISTAS_SEGUIMIENTO = [LISTA_BUSCAR, LISTA_RECONTAR] as const;
 export type ListaSeguimiento = (typeof LISTAS_SEGUIMIENTO)[number];
 
-/** Para apartar las tareas del seguimiento en un SQL del folio: `AND r.list NOT IN (${SQL_LISTAS_SEGUIMIENTO})`. */
-export const SQL_LISTAS_SEGUIMIENTO = LISTAS_SEGUIMIENTO.map((l) => `'${l}'`).join(', ');
+/**
+ * `[ICR.SEG.14]` Lo contado en cada lugar del recorrido: fila hija de la tarea (`parent_id`), sin `item_id`. NO es una
+ * tarea: no entra a `LISTAS_SEGUIMIENTO`, que decide qué se toma, se vence y se cuenta como tarea.
+ */
+export const LISTA_PARADA = 'seguimiento_parada' as const;
+
+/**
+ * Para apartar TODO lo del seguimiento (tareas y paradas) en un SQL del folio: `AND r.list NOT IN (${SQL_LISTAS_SEGUIMIENTO})`.
+ * ⛔ Sus lectores son listas negras (la compuerta, su detalle y el informe del folio): una lista del seguimiento que no
+ * esté aquí entra a ellos como si fuera un recuento del inventario.
+ */
+export const SQL_LISTAS_SEGUIMIENTO = [...LISTAS_SEGUIMIENTO, LISTA_PARADA].map((l) => `'${l}'`).join(', ');
 
 /** Las tres preguntas a Dirección (`[ICR.SEG.2.1]`). */
 export const DEFINICION_DIFERENCIA_MINIMA = 'inventario.seguimiento.diferencia_minima';

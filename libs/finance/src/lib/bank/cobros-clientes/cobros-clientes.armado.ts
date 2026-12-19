@@ -182,7 +182,10 @@ export function facturasParaRepartir(hechos: HechosCobrosClientes, sucursal: str
   const c = cliente.trim().toUpperCase();
   return hechos.facturas
     .filter((f) => f.sucursal === sucursal && f.cliente.trim().toUpperCase() === c && esFacturaFiscal(f.doc_code) && Number(f.saldo) > 0.005)
-    .map((f) => ({ docto: doctoDe(f), folio: f.folio, date: f.fecha, due_date: f.vencimiento, amount: Number(f.importe), balance: Math.round(Number(f.saldo) * 100) / 100 }))
+    .map((f) => ({
+      docto: doctoDe(f), folio: f.folio, date: f.fecha, due_date: f.vencimiento, amount: Number(f.importe), balance: Math.round(Number(f.saldo) * 100) / 100,
+      ...(f.metodo_pago !== undefined ? { payment_method: f.metodo_pago } : {}),
+    }))
     .sort((a, b) => (a.date + a.docto).localeCompare(b.date + b.docto));
 }
 
@@ -191,7 +194,10 @@ export function facturasDeLaCuenta(hechos: HechosCobrosClientes, sucursal: strin
   const c = cliente.trim().toUpperCase();
   return hechos.facturas
     .filter((f) => f.sucursal === sucursal && f.cliente.trim().toUpperCase() === c && Number(f.saldo) > 0.005)
-    .map((f) => ({ doc_code: f.doc_code, folio: f.folio, importe: Number(f.importe), saldo: Number(f.saldo), fecha: f.fecha, vencimiento: f.vencimiento }));
+    .map((f) => ({
+      doc_code: f.doc_code, folio: f.folio, importe: Number(f.importe), saldo: Number(f.saldo), fecha: f.fecha, vencimiento: f.vencimiento,
+      ...(f.metodo_pago !== undefined ? { metodo_pago: f.metodo_pago } : {}),
+    }));
 }
 
 /**
