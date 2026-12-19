@@ -75,6 +75,7 @@ const almacen = (): Storage | null => { try { return globalThis.localStorage ?? 
             @case ('recibido') {
               <section class="fq-card fq-ok" role="status">
                 <h1 class="fq-h fq-recibido" tabindex="-1"><i class="pi pi-check" aria-hidden="true"></i> {{ recibido() }}</h1>
+                @if (registrado()) { <p class="fq-hint">La sucursal confirmará tu registro para tus próximas compras.</p> }
                 <p class="fq-hint">Para recogerla o si tienes dudas, pregunta en la sucursal {{ t.sucursal }} con tu ticket.</p>
               </section>
             }
@@ -143,11 +144,19 @@ const almacen = (): Storage | null => { try { return globalThis.localStorage ?? 
                   <span>Correo, por si la sucursal necesita contactarte (opcional)</span>
                   <input name="correo" type="email" [ngModel]="c().correo" (ngModelChange)="poner('correo', $event)" inputmode="email" autocomplete="email" />
                 </label>
-                @if (paso() === 'rfc' || paso() === 'datos') {
+                <!-- R1d (Edgar, 2026-12-19): guardar los datos para las próximas compras, con el celular. Queda como solicitud que
+                     confirma la sucursal. Con el cliente del ticket no aplica: ya está registrado. -->
+                @if (paso() !== 'cliente') {
                   <label class="fq-check">
                     <input type="checkbox" name="recordar" [ngModel]="recordar()" (ngModelChange)="recordar.set($event)" />
-                    <span>Recordar mis datos en este teléfono</span>
+                    <span>Guardar mis datos para mis próximas compras</span>
                   </label>
+                  @if (recordar()) {
+                    <label class="fq-campo">
+                      <span>Tu celular, para encontrarte en caja</span>
+                      <input name="celular" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="16" [ngModel]="c().celular" (ngModelChange)="poner('celular', $event)" />
+                    </label>
+                  }
                 }
 
                 <div class="fq-aviso">
@@ -244,7 +253,9 @@ export class FacturaQrComponent implements OnInit {
   readonly rfcMal = computed(() => normalizarRfc(this.c().rfc).length >= 12 && !this.tipo());
   readonly regimenes = computed(() => regimenesPara(this.catalogos()?.regimenes ?? [], this.tipo()));
   readonly usos = computed(() => usosPara(this.catalogos()?.usos_cfdi ?? [], this.c().regimen_fiscal));
-  readonly falta = computed(() => faltaParaEnviar(this.paso(), this.c(), this.avisoOk()));
+  readonly falta = computed(() => faltaParaEnviar(this.paso(), this.c(), this.avisoOk(), this.recordar()));
+  /** R1d: el pedido que se mandó pidió guardar los datos (la sucursal lo confirma). */
+  readonly registrado = signal(false);
 
   ngOnInit(): void {
     // S12: la página no se indexa ni manda su dirección (con el código) a otro sitio; el título no lleva datos.
@@ -317,11 +328,13 @@ export class FacturaQrComponent implements OnInit {
     this.enviando.set(true); // idempotencia visual: se apaga en el primer clic, antes de la respuesta
     this.error.set(null);
     const paso = this.paso();
-    this.api.pedir(this.codigo, cuerpoDelPedido(paso, this.c(), this.avisoOk())).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    const guardar = this.recordar() && paso !== 'cliente';
+    this.api.pedir(this.codigo, cuerpoDelPedido(paso, this.c(), this.avisoOk(), guardar)).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         this.enviando.set(false);
         if (r.estado === 'faltan_datos') { this.faltaron.set(true); this.irA('datos'); this.enfocar('.fq-primero'); return; }
         if (paso !== 'cliente') guardarRecordados(almacen(), this.recordar() ? this.c() : null);
+        this.registrado.set(guardar);
         this.recibido.set(textoRecibido(r, this.ticket()?.sucursal ?? ''));
         this.vista.set('recibido');
         this.enfocar('.fq-recibido');

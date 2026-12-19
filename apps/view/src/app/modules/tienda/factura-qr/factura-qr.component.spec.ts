@@ -91,6 +91,10 @@ describe('[PDV.VAL] R1d la página de la factura por QR', () => {
     await escribir('input[name=rfc]', 'aaa010101aa1');
     await marcar('input[name=aviso]');
     await marcar('input[name=recordar]');
+    // R1d: guardar los datos pide el celular; sin él, el botón se apaga y dice qué falta.
+    expect(boton('Pedir mi factura')!.disabled).toBe(true);
+    expect(texto()).toContain('Escribe tu celular a 10 números para guardar tus datos.');
+    await escribir('input[name=celular]', '353 123 4567');
     boton('Pedir mi factura')!.click();
     await pinta();
     http.expectOne((q) => q.method === 'POST').flush({ estado: 'faltan_datos' });
@@ -115,11 +119,12 @@ describe('[PDV.VAL] R1d la página de la factura por QR', () => {
     boton('Pedir mi factura')!.click();
     await pinta();
     const r = http.expectOne((q) => q.method === 'POST');
-    expect(r.request.body).toEqual({ aviso_aceptado: true, rfc: MORAL, razon_social: 'Abarrotes de Prueba', regimen_fiscal: '601', uso_cfdi: 'G03', codigo_postal: '59000' });
+    expect(r.request.body).toEqual({ aviso_aceptado: true, registrar: true, celular: '3531234567', rfc: MORAL, razon_social: 'Abarrotes de Prueba', regimen_fiscal: '601', uso_cfdi: 'G03', codigo_postal: '59000' });
     r.flush({ estado: 'recibido', a_nombre_de: 'datos_escritos', practica: true });
     await pinta();
     expect(texto()).toContain('Solicitud de práctica recibida');
     expect(JSON.parse(localStorage.getItem(LLAVE_RECORDAR)!).rfc).toBe(MORAL);
+    expect(texto()).toContain('La sucursal confirmará tu registro para tus próximas compras.');
   });
 
   it('ya tiene solicitud, venció, o lo dice el servidor al enviar: la página cambia entera', async () => {
@@ -156,7 +161,7 @@ describe('[PDV.VAL] R1d la página de la factura por QR', () => {
   });
 
   it('quien guardó sus datos en el teléfono ve un botón con su nombre, y se mandan los cinco datos', async () => {
-    localStorage.setItem(LLAVE_RECORDAR, JSON.stringify({ rfc: MORAL, razon_social: 'ABARROTES DE PRUEBA', regimen_fiscal: '601', uso_cfdi: 'G03', codigo_postal: '59000', correo: '' }));
+    localStorage.setItem(LLAVE_RECORDAR, JSON.stringify({ rfc: MORAL, razon_social: 'ABARROTES DE PRUEBA', regimen_fiscal: '601', uso_cfdi: 'G03', codigo_postal: '59000', correo: '', celular: '3531234567' }));
     await abrir(ticket());
     expect(texto()).toContain('A nombre de ABARROTES DE PRUEBA · RFC ' + MORAL);
     expect(el('input[name=razon]')).toBeNull();
@@ -165,7 +170,7 @@ describe('[PDV.VAL] R1d la página de la factura por QR', () => {
     boton('Pedir mi factura')!.click();
     await pinta();
     const r = http.expectOne((q) => q.method === 'POST');
-    expect(r.request.body).toEqual({ aviso_aceptado: true, rfc: MORAL, razon_social: 'ABARROTES DE PRUEBA', regimen_fiscal: '601', uso_cfdi: 'G03', codigo_postal: '59000' });
+    expect(r.request.body).toEqual({ aviso_aceptado: true, registrar: true, celular: '3531234567', rfc: MORAL, razon_social: 'ABARROTES DE PRUEBA', regimen_fiscal: '601', uso_cfdi: 'G03', codigo_postal: '59000' });
     r.flush({ estado: 'recibido', a_nombre_de: 'datos_escritos', practica: false });
     await pinta();
   });
@@ -185,6 +190,23 @@ describe('[PDV.VAL] R1d la página de la factura por QR', () => {
     await pinta();
     expect(texto()).not.toContain('No se cargó la lista');
     expect(el<HTMLInputElement>('input[name=razon]')!.value).toBe('Abarrotes');
+  });
+
+  it('NEGATIVA: sin «guardar mis datos» no se pide ni se manda el celular; con el cliente del ticket ni se ofrece', async () => {
+    await abrir(ticket({ cliente_en_ticket: true }));
+    expect(el('input[name=recordar]')).toBeNull(); // el cliente del ticket ya está registrado
+    TestBed.resetTestingModule();
+    await abrir(ticket());
+    await escribir('input[name=rfc]', MORAL);
+    expect(el('input[name=celular]')).toBeNull();
+    await marcar('input[name=aviso]');
+    boton('Pedir mi factura')!.click();
+    await pinta();
+    const r = http.expectOne((q) => q.method === 'POST');
+    expect(r.request.body).toEqual({ aviso_aceptado: true, rfc: MORAL });
+    r.flush({ estado: 'recibido', a_nombre_de: 'rfc_conocido', practica: false });
+    await pinta();
+    expect(texto()).not.toContain('confirmará tu registro');
   });
 
   it('un dato que el servidor rechaza se dice en una línea y el formulario sigue', async () => {
