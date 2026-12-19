@@ -164,7 +164,7 @@ const PROPUESTA_VECINAL = {
                    commission_scale_tiers): sin decirlo, 194,999.99 parecía estar en dos escalones. -->
               <th class="comm-num">{{ esVecinalTab() ? 'Desde (markup)' : 'Desde (venta)' }} · incluido</th>
               <th class="comm-num">Hasta · sin incluir</th>
-              <th class="comm-num">Paga sobre el subtotal</th>
+              <th class="comm-num">Paga sobre el subtotal sin impuestos</th>
               <th></th>
             </tr></thead>
             <tbody>
@@ -300,10 +300,10 @@ const PROPUESTA_VECINAL = {
               <em>este</em> escalón y no otra cosa.
             </p>
             <!-- [RD.C3.1] La simulación es una lista para leer: p-table, con flechas y orden. -->
-            <div class="cm-table-wrap">
+            <div class="cm-table-wrap dt-scope">
               <p-table [value]="s.filas" dataKey="route_code" size="small" [rowHover]="true"
                        selectionMode="single" [(selection)]="filaSimSel"
-                       class="surf-table surf-table--plain surf-table--sticky surf-table--frozen-first">
+                       class="surf-table surf-table--plain surf-table--sticky surf-table--frozen-first dt-stack">
                 <ng-template #header>
                   <tr>
                     <th scope="col" pSortableColumn="route_code">Ruta <p-sort-icon field="route_code" /></th>

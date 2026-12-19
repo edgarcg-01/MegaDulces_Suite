@@ -205,7 +205,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
                    subtotal es ademas la BASE con que se calcula la comision. -->
               <th>Ruta</th><th>Chofer</th><th>Plaza o zona</th>
               <th>Comisiona</th><th>Último día con dato</th>
-              <th class="comm-num">Subtotal (30 d)</th><th>Qué pasa</th>
+              <th class="comm-num">Subtotal sin impuestos (30 d)</th><th>Qué pasa</th>
             </tr></thead>
             <tbody>
               @for (r of padronHallazgos(); track r.route_code) {

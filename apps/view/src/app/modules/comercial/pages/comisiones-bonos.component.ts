@@ -149,10 +149,10 @@ import { PermissionsService } from '../../../core/services/permissions.service';
                         errorTitle="No se pudieron leer los bonos" [isEmpty]="!bonos().length"
                         emptyIcon="pi-gift" emptyTitle="El tabulador vigente no tiene bonos"
                         emptyHint="No es que nadie cobró bono: no hay ninguno que cobrar.">
-        <div class="cm-table-wrap">
+        <div class="cm-table-wrap dt-scope">
           <p-table [value]="bonos()" dataKey="id" size="small" [rowHover]="true"
                    selectionMode="single" [(selection)]="filaSel"
-                   class="surf-table surf-table--plain surf-table--sticky surf-table--frozen-first">
+                   class="surf-table surf-table--plain surf-table--sticky surf-table--frozen-first dt-stack">
             <ng-template #header>
               <tr>
                 <th scope="col" pSortableColumn="nombre">Bono <p-sort-icon field="nombre" /></th>
@@ -184,7 +184,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
                     @else if (!pagaAlgo(b)) { <strong class="cm-aviso-txt">no paga: importe $0</strong> }
                     @else { <span class="cm-muted">activo</span> }
                   </td>
-                  <td>
+                  <td data-label="Acciones">
                     @if (puedeGestionar() && !b.grupo) {
                       <button type="button" class="cm-btn-sec cm-btn-min"
                               (click)="abrirBonoEdicion(b)">Editar</button>
