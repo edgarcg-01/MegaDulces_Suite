@@ -389,7 +389,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
             <strong>decisiones de Direccion</strong> — la 321 y la 322 operan hoy en el ERP
             con codigo nuevo, y si la comision sigue al chofer o al tipo de ruta no lo puede
             resolver una pantalla. Lo que la pantalla si puede hacer es que la contradiccion
-            deje de ser invisible — y, desde <strong>[RD.84]</strong>, que la decision
+            deje de ser invisible — y que la decisión
             <strong>se registre aqui</strong>: la tabla «El padrón», en esta pantalla, se edita.
             <br />
             <strong>De donde sale:</strong> del <em>padron derivado</em> —todas las rutas que
@@ -710,7 +710,7 @@ export class ComisionesQuienCobraComponent {
         },
         error: (e) => {
           this.guardandoNomina.set(null);
-          this.supervisoresErr.set(e?.error?.message ?? 'No se pudo guardar la nómina.');
+          this.supervisoresErr.set(motivoComisiones(e, 'guardar la nómina de los supervisores'));
         },
       });
   }
@@ -771,7 +771,7 @@ export class ComisionesQuienCobraComponent {
     };
     const falla = (e: any) => {
       this.padronGuardando.set(false);
-      const msg = e?.error?.message ?? 'No se pudo guardar.';
+      const msg = motivoComisiones(e, 'guardar el padrón');
       this.padronErr.set(msg);
       // ⭐ El 409 de quincenas pagadas no es un error: es una pregunta. Se convierte en el
       // bloque de confirmación en vez de un mensaje rojo que no ofrece salida.

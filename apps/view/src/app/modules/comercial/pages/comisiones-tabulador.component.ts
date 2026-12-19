@@ -582,7 +582,7 @@ export class ComisionesTabuladorComponent {
       next: (s) => { this.simulando.set(false); this.simulacion.set(s); },
       error: (e) => {
         this.simulando.set(false);
-        this.tabErr.set(e?.error?.message ?? 'No se pudo simular.');
+        this.tabErr.set(motivoComisiones(e, 'simular el tabulador'));
       },
     });
   }
@@ -677,14 +677,14 @@ export class ComisionesTabuladorComponent {
           detail: `${r.escalones} escalón(es) desde el ${this.dia(r.valid_from)} · `
             + (r.bonos_heredados
               ? `${r.bonos_heredados} bono(s) heredado(s).`
-              : 'SIN BONOS: esta versión no paga ninguno. Revisá la pestaña Bonos.'),
+              : 'SIN BONOS: esta versión no paga ninguno. Revisa la pantalla Bonos.'),
           life: r.bonos_heredados ? 5000 : 12000,
         });
         this.cargarEscalas();
       },
       error: (e) => {
         this.estrenando.set(false);
-        this.tabErr.set(e?.error?.message ?? 'No se pudo estrenar el tabulador.');
+        this.tabErr.set(motivoComisiones(e, 'estrenar el tabulador'));
       },
     });
   }

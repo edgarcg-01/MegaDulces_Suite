@@ -331,7 +331,7 @@ export class ComisionesBonosComponent {
     };
     const falla = (e: any) => {
       this.bonoGuardando.set(false);
-      this.bonoErr.set(e?.error?.message ?? 'No se pudo guardar el bono.');
+      this.bonoErr.set(motivoComisiones(e, 'guardar el bono'));
     };
     const comun = {
       nombre: this.bNombre().trim(), metrica: this.bMetrica(), comparador: this.bComp(),
