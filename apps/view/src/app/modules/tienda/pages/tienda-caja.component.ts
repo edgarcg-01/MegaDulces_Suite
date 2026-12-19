@@ -1035,7 +1035,12 @@ export class TiendaCajaComponent implements OnDestroy {
     // [PDV.SEG] El turno lo dice el libro del equipo, no la memoria de esta ventana: en la prueba de romper, otra pestaña
     // entregó el corte y ésta siguió vendiendo en efectivo, y esa venta no entró en ningún esperado.
     if (this.libroActivo()) {
-      const t = await this.libro.turnoAbierto().catch(() => undefined);
+      // [PDV.SEG] Doble F12 (batería e2e, 2026-12-18): mientras se lee el turno, la pantalla sigue en venta con el importe
+      // en el campo, y un segundo F12 cobraba otra vez (dos tickets, el cambio de más y un faltante falso en el corte).
+      // Ocupado desde ANTES de esperar: el teclado descarta las teclas mientras tanto.
+      if (this.ocupado()) return;
+      this.ocupado.set(true);
+      const t = await this.libro.turnoAbierto().catch(() => undefined).finally(() => this.ocupado.set(false));
       if (t === undefined) return this.avisar('error', 'No pude leer el turno guardado en este equipo: no se cobró. Reintenta; si sigue, avisa a Sistemas.');
       if (!t) {
         this.turno.set(null);
@@ -1125,6 +1130,8 @@ export class TiendaCajaComponent implements OnDestroy {
     const g = bloqueoPorGaveta(this.cajon.estado());
     if (g) return this.avisar('error', g);
     const saldo = this.saldo();
+    // [PDV.SEG] Ya pagado: un pago más sólo podía ser una tecla repetida (quedaba aplicado en $0 con todo de cambio).
+    if (saldo <= 0.004) return;
     if (forma === 'Efectivo') { const err = errorEfectivo(recibido, saldo); if (err) return this.avisar('error', err); }
     else if (recibido > saldo) return this.avisar('error', forma + ' no puede ser mayor que lo que falta (' + pesos(saldo) + ').');
     // [PDV.SEG] Un pago con comprobante de $0.00 se aceptaba (y dejaba el cobro trabado: con un pago aplicado no hay Esc).
@@ -1138,7 +1145,15 @@ export class TiendaCajaComponent implements OnDestroy {
   }
 
   /** El ticket queda «cobrado» sólo después de guardarse en el libro de la caja. */
+  private cerrando = false;
   private async cerrarTicket(): Promise<void> {
+    // [PDV.SEG] Un solo cierre por ticket: entre calcular la huella y guardar, una segunda llamada anotaba otro ticket_cerrado.
+    if (this.cerrando || this.estado() === 'cobrado') return;
+    this.cerrando = true;
+    try { await this.cerrarTicketUnaVez(); } finally { this.cerrando = false; }
+  }
+
+  private async cerrarTicketUnaVez(): Promise<void> {
     // [PDV.VAL] R1a: el código del QR de factura. Al libro va sólo su huella; el código vive aquí, para el F9 de este ticket.
     // Si este navegador no puede calcular la huella (sin https), el ticket se cierra igual y sin QR.
     const token = this.tokenFactura() ?? nuevoTokenFactura();
