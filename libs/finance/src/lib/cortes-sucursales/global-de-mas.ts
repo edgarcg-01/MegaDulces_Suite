@@ -1,4 +1,5 @@
 import type { EstadoGlobalDeMas, GlobalDeMasDto, GrupoDeNotasDto, MesDeMasDto, NotaQueCitaDto, TasaDeMasDto, TicketDeMasDto } from '@megadulces/contracts';
+import { normaFiscalDelCfdi } from '@megadulces/contracts/finance/norma-fiscal-cfdi';
 
 import { NOTAS_DIAS_ANTES, NOTAS_DIAS_DESPUES } from './global-de-mas.sql';
 
@@ -53,11 +54,12 @@ export interface TicketDevueltoCrudo {
   renglones: RenglonCrudo[];
 }
 
+/** Un renglón por CFDI de la global y nota que lo cita (también los cancelados: aquí se decide con la norma fiscal). */
 export interface NotaDeGlobalCruda {
   documento: string;
   uuid: string;
-  /** El único CFDI de la global en la Suite está cancelado (si hay uno vigente, gana el vigente). */
-  cancelado?: boolean | null;
+  /** `fiscal.cfdis.estatus_sat` de este CFDI de la global. */
+  estatus_sat?: string | null;
   nota_serie: string | null;
   nota_folio: string | null;
   nota_uuid: string | null;
@@ -65,6 +67,22 @@ export interface NotaDeGlobalCruda {
   nota_total: number | string | null;
   /** Cuántos comprobantes cita la nota en `CfdiRelacionados`. */
   nota_relacionados?: number | string | null;
+  /** `fiscal.cfdis.estatus_sat` de la nota. */
+  nota_estatus_sat?: string | null;
+}
+
+/**
+ * Si el SAT lo tiene cancelado lo decide la norma fiscal (anexo NF, regla N0), no una comparación escrita aquí: es la misma
+ * pregunta que se hace `notas-sat.service.ts`. La global y la nota son emitidas, de venta.
+ */
+export function cfdiCancelado(uuid: string, estatus_sat: string | null | undefined): boolean {
+  return normaFiscalDelCfdi({
+    cfdi: {
+      uuid, rol: 'emitidas', fecha: null, estatus_sat: estatus_sat ?? null, metodo_pago: null, forma_pago: null, receptor_uso_cfdi: null,
+      receptor_regimen: null, emisor_regimen: null, emisor_rfc: null,
+    },
+    uso: 'venta', fecha_operacion: '', hoy: '',
+  }).motivos.some((m) => m.regla === 'cancelada');
 }
 
 const GLOBAL = 6;
@@ -243,7 +261,42 @@ export interface ListaDeMas {
   tickets: TicketDeMasDto[];
 }
 
-type NotaSinCobertura = Omit<NotaQueCitaDto, 'cita_fuera'> & { relacionados: number };
+export type NotaSinCobertura = Omit<NotaQueCitaDto, 'cita_fuera'> & { relacionados: number };
+
+/** El folio fiscal de una global y las notas vivas que lo citan; `cancelado` si sólo tiene CFDI cancelados. */
+export interface FiscalDeGlobal {
+  uuid: string | null;
+  cancelado: boolean;
+  notas: NotaSinCobertura[];
+}
+
+/**
+ * Por documento de global, su CFDI y las notas vivas que lo citan, una vez cada una. Qué está cancelado lo decide la norma
+ * (`cfdiCancelado`). De una global con un CFDI vigente y otro cancelado gana el vigente (el de UUID menor, si hubiera dos); si
+ * sólo los hay cancelados se dice, sin folio que copiar ni notas que buscar.
+ */
+export function fiscalDeLasGlobales(notas: readonly NotaDeGlobalCruda[]): Map<string, FiscalDeGlobal> {
+  // `fiscal.cfdis` es único por (tenant, uuid): todos los renglones de un CFDI traen el mismo estatus.
+  const cfdisDe = new Map<string, Map<string, { cancelado: boolean; notas: NotaSinCobertura[] }>>();
+  for (const n of notas) {
+    const cfdis = cfdisDe.get(n.documento) ?? new Map<string, { cancelado: boolean; notas: NotaSinCobertura[] }>();
+    const c = cfdis.get(n.uuid) ?? { cancelado: cfdiCancelado(n.uuid, n.estatus_sat), notas: [] };
+    if (n.nota_uuid && !cfdiCancelado(n.nota_uuid, n.nota_estatus_sat) && !c.notas.some((x) => x.uuid === n.nota_uuid)) {
+      c.notas.push({
+        serie: n.nota_serie ?? '', folio: n.nota_folio ?? '', uuid: n.nota_uuid, fecha: n.nota_fecha ?? '', total: numero(n.nota_total),
+        relacionados: numero(n.nota_relacionados),
+      });
+    }
+    cfdis.set(n.uuid, c);
+    cfdisDe.set(n.documento, cfdis);
+  }
+  const fiscal = new Map<string, FiscalDeGlobal>();
+  for (const [documento, cfdis] of cfdisDe) {
+    const vigente = [...cfdis].filter(([, c]) => !c.cancelado).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))[0];
+    fiscal.set(documento, vigente ? { uuid: vigente[0], cancelado: false, notas: vigente[1].notas } : { uuid: null, cancelado: true, notas: [] });
+  }
+  return fiscal;
+}
 
 /**
  * La lista: por ticket, por global (con su folio fiscal, las notas vivas que ya la citan y su grupo) y por sucursal, mes de la
@@ -252,18 +305,7 @@ type NotaSinCobertura = Omit<NotaQueCitaDto, 'cita_fuera'> & { relacionados: num
  * cuentan en `cita_fuera`). Así una nota por $1 no compensa, y una nota que se completa con otra sí.
  */
 export function armarListaDeMas(partes: readonly ParteDeMas[], notas: readonly NotaDeGlobalCruda[]): ListaDeMas {
-  const fiscal = new Map<string, { uuid: string | null; cancelado: boolean; notas: NotaSinCobertura[] }>();
-  for (const n of notas) {
-    const cancelado = n.cancelado === true;
-    const f = fiscal.get(n.documento) ?? { uuid: cancelado ? null : n.uuid, cancelado, notas: [] };
-    if (!cancelado && n.nota_uuid && !f.notas.some((x) => x.uuid === n.nota_uuid)) {
-      f.notas.push({
-        serie: n.nota_serie ?? '', folio: n.nota_folio ?? '', uuid: n.nota_uuid, fecha: n.nota_fecha ?? '', total: numero(n.nota_total),
-        relacionados: numero(n.nota_relacionados),
-      });
-    }
-    fiscal.set(n.documento, f);
-  }
+  const fiscal = fiscalDeLasGlobales(notas);
 
   const tickets: TicketDeMasDto[] = [];
   const porGlobal = new Map<string, { sucursal: string; global: TomaCruda; tickets: Set<string>; centavos: number; porTasa: PorTasa }>();

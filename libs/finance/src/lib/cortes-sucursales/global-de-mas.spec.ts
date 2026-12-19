@@ -148,10 +148,30 @@ describe('armarListaDeMas: por global y por sucursal y mes', () => {
   });
 
   it('una global con el CFDI cancelado no da folio fiscal para copiar ni toma notas: va aparte y no entra en la nota por mes', () => {
-    const { globales, meses } = armarListaDeMas(partes, [{ ...cita('0000457'), cancelado: true }]);
+    const { globales, meses } = armarListaDeMas(partes, [{ ...cita('0000457'), estatus_sat: 'cancelado' }]);
     expect(globales[0]).toMatchObject({ folio: '0000457', uuid: null, cfdi_cancelado: true, estado: 'cfdi_cancelado', notas: [], grupo: null });
     expect(globales[1]).toMatchObject({ folio: '0000460', uuid: null, cfdi_cancelado: false, estado: 'falta' });
     expect(meses.map((m) => [m.estado, m.importe])).toEqual([['falta', 50], ['cfdi_cancelado', 174]]);
+  });
+
+  it('de una global con un CFDI cancelado y otro vigente gana el vigente, con sus notas; las que citan al cancelado no cuentan', () => {
+    const cancelado = { ...cita('0000457', 174, '0000009'), uuid: 'A0000000-0000-0000-0000-000000000457', estatus_sat: 'cancelado' };
+    const vigente = { ...cita('0000457', 100, '0000001'), estatus_sat: 'vigente' };
+    for (const filas of [[cancelado, vigente], [vigente, cancelado]]) {
+      expect(armarListaDeMas(partes, filas).globales[0]).toMatchObject({
+        uuid: 'A1B2C3D4-0000-0000-0000-000000000457', cfdi_cancelado: false, estado: 'no_alcanza', notas: [{ folio: '0000001' }], grupo: { notas: 1, total: 100 },
+      });
+    }
+  });
+
+  it('la nota cancelada no compensa, y si está cancelado lo decide la norma fiscal: «Cancelado» con mayúscula también lo es', () => {
+    expect(armarListaDeMas(partes, [{ ...cita('0000457'), nota_estatus_sat: 'Cancelado' }]).globales[0]).toMatchObject({ estado: 'falta', notas: [], grupo: null });
+    expect(armarListaDeMas(partes, [{ ...cita('0000457'), estatus_sat: 'Cancelado' }]).globales[0]).toMatchObject({ estado: 'cfdi_cancelado', uuid: null });
+  });
+
+  it('un CFDI que el SAT todavía no verifica no está cancelado: la global da su folio y la nota compensa', () => {
+    const sinVerificar = { ...cita('0000457'), estatus_sat: null, nota_estatus_sat: 'desconocido' };
+    expect(armarListaDeMas(partes, [sinVerificar]).globales[0]).toMatchObject({ uuid: 'A1B2C3D4-0000-0000-0000-000000000457', cfdi_cancelado: false, estado: 'compensada' });
   });
 
   it('una nota por mes que cita dos globales alcanza si cubre las dos, con centavos de holgura por global', () => {

@@ -22,7 +22,11 @@ const REPO = path.resolve(__dirname, '../..');
 require('dotenv').config({ path: path.join(REPO, '.env'), quiet: true });
 const { Client } = require('pg');
 const { urlDeProd, PROD_CLUSTER_ID } = require('./lib/destino-prod.js');
-const jiti = require(path.join(REPO, 'node_modules/jiti'))(__filename, { alias: { '@megadulces/contracts': path.join(REPO, 'libs/contracts/src/index.ts') } });
+// La norma fiscal se importa por su subruta, como la mapea tsconfig.base.json.
+const jiti = require(path.join(REPO, 'node_modules/jiti'))(__filename, { alias: {
+  '@megadulces/contracts/finance/norma-fiscal-cfdi': path.join(REPO, 'libs/contracts/src/finance/norma-fiscal-cfdi.contract.ts'),
+  '@megadulces/contracts': path.join(REPO, 'libs/contracts/src/index.ts'),
+} });
 const L = path.join(REPO, 'libs/finance/src/lib/cortes-sucursales');
 const FG = jiti(path.join(L, 'factura-global.sql.ts'));
 const FGT = jiti(path.join(L, 'factura-global.ts'));

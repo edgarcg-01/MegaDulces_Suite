@@ -101,30 +101,30 @@ SELECT t.sucursal, t.caja, t.folio, t.fecha, t.total, t.notas, r.renglones
  * globales). La nota puede timbrarse meses después: se busca desde la primera global, sin tope.
  * El total de la nota es el de TODO el CFDI, que puede citar otras globales u otras facturas: `nota_relacionados` dice cuántos
  * comprobantes cita. Lo cancelado no cuenta: de una global con un CFDI vigente y otro cancelado gana el vigente; si sólo hay uno
- * cancelado se dice (`cancelado`) y no se busca quién lo cita (se copiaría un folio que ya no vale); la nota cancelada no
- * compensa.
+ * cancelado se dice y no se busca quién lo cita (se copiaría un folio que ya no vale); la nota cancelada no compensa.
+ * ⛔ Aquí NO se decide qué está cancelado: se trae `estatus_sat` de cada CFDI de la global y de cada nota, y lo decide la norma
+ * fiscal (`normaFiscalDelCfdi`, regla N0, anexo NF) en `armarListaDeMas`. Por eso viene un renglón por CFDI de la global y
+ * nota, también los cancelados (`check-norma-fiscal`).
  */
 export const SQL_NOTAS_DE_LAS_GLOBALES = `
 WITH g AS (SELECT DISTINCT unnest(?::text[]) AS documento),
 u AS MATERIALIZED (
-  SELECT DISTINCT ON (c.serie || '-' || btrim(c.folio)) c.serie || '-' || btrim(c.folio) AS documento, upper(c.uuid) AS uuid,
-         c.estatus_sat IS NOT DISTINCT FROM 'cancelado' AS cancelado
+  SELECT DISTINCT c.serie || '-' || btrim(c.folio) AS documento, upper(c.uuid) AS uuid, c.estatus_sat
     FROM fiscal.cfdis c
    WHERE c.tenant_id = public.current_tenant_id() AND c.rol = 'emitidas' AND c.tipo_comprobante = 'I' AND c.serie LIKE '%UD0601'
      AND c.fecha >= ?::date - 1 AND c.fecha < ?::date + 40 AND c.serie || '-' || btrim(c.folio) IN (SELECT documento FROM g)
-   ORDER BY c.serie || '-' || btrim(c.folio), c.estatus_sat IS NOT DISTINCT FROM 'cancelado', c.uuid
 ),
 e AS MATERIALIZED (
   SELECT c.serie, btrim(c.folio) AS folio, upper(c.uuid) AS uuid, to_char(c.fecha AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') AS fecha,
-         round(c.total::numeric, 2) AS total, upper(m[1]) AS relacionado, count(*) OVER (PARTITION BY c.uuid) AS relacionados
+         round(c.total::numeric, 2) AS total, c.estatus_sat, upper(m[1]) AS relacionado, count(*) OVER (PARTITION BY c.uuid) AS relacionados
     FROM fiscal.cfdis c, regexp_matches(c.xml, 'CfdiRelacionado\\s[^>]*UUID="([0-9A-Fa-f-]{36})"', 'g') m
    WHERE c.tenant_id = public.current_tenant_id() AND c.rol = 'emitidas' AND c.tipo_comprobante = 'E'
-     AND c.estatus_sat <> 'cancelado' AND c.fecha >= ?::date - 1 AND c.xml LIKE '%CfdiRelacionado%'
+     AND c.fecha >= ?::date - 1 AND c.xml LIKE '%CfdiRelacionado%'
 )
-SELECT u.documento, u.uuid, u.cancelado, e.serie AS nota_serie, e.folio AS nota_folio, e.uuid AS nota_uuid, e.fecha AS nota_fecha,
-       e.total AS nota_total, e.relacionados AS nota_relacionados
-  FROM u LEFT JOIN e ON e.relacionado = u.uuid AND NOT u.cancelado
- ORDER BY u.documento, e.fecha, e.uuid
+SELECT u.documento, u.uuid, u.estatus_sat, e.serie AS nota_serie, e.folio AS nota_folio, e.uuid AS nota_uuid, e.fecha AS nota_fecha,
+       e.total AS nota_total, e.relacionados AS nota_relacionados, e.estatus_sat AS nota_estatus_sat
+  FROM u LEFT JOIN e ON e.relacionado = u.uuid
+ ORDER BY u.documento, u.uuid, e.fecha, e.uuid
 `;
 
 /**
