@@ -8,7 +8,7 @@ import { InputNumberModule } from 'primeng/inputnumber';
 import type { CobroAllocationDto, CobroClienteDto, OpenInvoiceDto } from '@megadulces/contracts';
 
 import { diaCorto } from '../pages/bancos/bancos-cobros-clientes';
-import { cambiarMonto, cuentaDelReparto, iniciarReparto, marcarFactura, repartoParaEnviar, type LineaDeReparto } from './cartera-reparto';
+import { cambiarMonto, cuentaDelReparto, iniciarReparto, marcarFactura, repartoParaEnviar, sinComplemento, type LineaDeReparto } from './cartera-reparto';
 
 /**
  * `[CAU.4.5]` Crédito › detalle del cliente › **repartir un depósito entre sus facturas**. La persona marca las facturas
@@ -36,11 +36,13 @@ import { cambiarMonto, cuentaDelReparto, iniciarReparto, marcarFactura, repartoP
         } @else {
           <ul class="rp-lista" aria-label="Facturas con saldo, de la más vieja a la más nueva">
             @for (l of lineas(); track l.f.docto) {
-              <li class="rp-fila" [class.rp-fila--on]="l.monto !== null">
-                <p-checkbox [binary]="true" [inputId]="'rp-' + l.f.docto" [ngModel]="l.monto !== null" (ngModelChange)="marcar(l, $event)" />
+              @let fuera = sinComplemento(l.f);
+              <li class="rp-fila" [class.rp-fila--on]="l.monto !== null" [class.rp-fila--fuera]="fuera">
+                <p-checkbox [binary]="true" [inputId]="'rp-' + l.f.docto" [ngModel]="l.monto !== null" (ngModelChange)="marcar(l, $event)" [disabled]="!!fuera" />
                 <label class="rp-fac" [for]="'rp-' + l.f.docto">
                   <span class="rp-folio">Factura {{ l.f.folio }}</span>
                   <span class="rp-meta">{{ dia(l.f.date) }}@if (l.f.due_date) { · vence {{ dia(l.f.due_date) }} } · le quedan {{ l.f.balance | currency:'MXN':'symbol-narrow':'1.2-2' }}</span>
+                  @if (fuera) { <span class="rp-fuera"><i class="pi pi-ban" aria-hidden="true"></i> {{ fuera }}</span> }
                 </label>
                 <p-inputnumber class="rp-monto" mode="currency" currency="MXN" locale="es-MX" [min]="0" [max]="l.f.balance"
                                [ngModel]="l.monto" (ngModelChange)="monto(l, $event)" [disabled]="l.monto === null"
@@ -69,6 +71,9 @@ import { cambiarMonto, cuentaDelReparto, iniciarReparto, marcarFactura, repartoP
     .rp-fila { display: grid; grid-template-columns: auto 1fr 10rem; align-items: center; gap: var(--sp-2) var(--sp-3);
                padding: var(--sp-1) var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--r-sm); }
     .rp-fila--on { border-color: var(--action); }
+    .rp-fila--fuera .rp-fac { cursor: default; }
+    .rp-fila--fuera .rp-folio { color: var(--text-muted); }
+    .rp-fuera { font-size: var(--fs-xs); color: var(--text-main); }
     .rp-fac { display: flex; flex-direction: column; cursor: pointer; min-width: 0; }
     .rp-folio { font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); }
     .rp-meta { font-size: var(--fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
@@ -92,6 +97,7 @@ export class CarteraRepartoDialogComponent {
   readonly enviado = signal(false);
   readonly cuenta = computed(() => cuentaDelReparto(this.lineas(), this.deposito()?.importe ?? 0));
   readonly dia = diaCorto;
+  readonly sinComplemento = sinComplemento;
 
   constructor() {
     // Cada vez que se abre: las facturas de antes del depósito (una factura posterior no la pudo pagar), sin marcar.

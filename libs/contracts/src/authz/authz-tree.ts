@@ -401,7 +401,7 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // `[PQ.149]` El aviso de entrega compromete renglones de estas OC (lo «en camino» de `[PQ.152]` se verá aquí):
           // por eso su clave cuelga de este nodo mientras su pantalla (`[PQ.151]`) no exista.
           { id: 'compras-oc-abiertas', label: 'Abiertas en Kepler', route: '/compras/oc-abiertas', view: [Permission.COMPRAS_PEDIDO_VER], manage: [Permission.COMPRAS_OC_CANCELAR, Permission.COMPRAS_OC_EDITAR, Permission.COMPRAS_AVISO_ENTREGA] },
-          { id: 'compras-entradas', label: 'Órdenes de entrada', route: '/compras/entradas', view: [Permission.COMPRAS_ENTRADAS_VER], manage: [Permission.COMPRAS_ENTRADAS_GESTIONAR, Permission.COMPRAS_ENTRADAS_VALIDAR] },
+          { id: 'compras-entradas', label: 'Vale de entrada', route: '/compras/entradas', view: [Permission.COMPRAS_ENTRADAS_VER], manage: [Permission.COMPRAS_ENTRADAS_GESTIONAR, Permission.COMPRAS_ENTRADAS_VALIDAR] },
           // RE.20.1 — fusionada con `Control de entradas · Listado`: es la misma pantalla con
           // otro lente, así que la gatea el mismo permiso.
           //
@@ -412,7 +412,7 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // otorgar a un rol nuevo desde `/admin/roles`. Va como `view` junto al otro.
           // `[RE.47]` Antes «Costo por compra» en `/compras/costo-por-compra` (hoy redirect): abre en la
           // cola «Por revisar». El `id` se conserva: lo usan los permisos ya otorgados.
-          { id: 'compras-360', label: 'Revisión de facturas', route: '/compras/revision-facturas', view: [Permission.COMPRAS_ENTRADAS_VER, Permission.COMPRAS_360_VER], manage: [Permission.COMPRAS_COSTO_DECIDIR] },
+          { id: 'compras-360', label: 'Aplicación', route: '/compras/revision-facturas', view: [Permission.COMPRAS_ENTRADAS_VER, Permission.COMPRAS_360_VER], manage: [Permission.COMPRAS_COSTO_DECIDIR] },
           { id: 'compras-costo-neto', label: 'Costo por proveedor', route: '/compras/costo-neto', view: [Permission.COMPRAS_COSTO_NETO_VER], manage: [] },
           { id: 'compras-costo-estandar', label: 'Costo estándar', route: '/compras/costo-estandar', view: [Permission.COMPRAS_COSTO_ESTANDAR_VER], manage: [] },
           { id: 'compras-descuentos', label: 'Descuentos y apoyos', route: '/compras/descuentos', view: [Permission.COMPRAS_DESCUENTOS_VER], manage: [Permission.COMPRAS_DESCUENTOS_GESTIONAR] },

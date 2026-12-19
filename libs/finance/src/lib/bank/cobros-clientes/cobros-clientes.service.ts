@@ -6,7 +6,7 @@ import type {
 import type { Knex } from 'knex';
 
 import {
-  armarCobrosClientes, candidatosSinClic, conRegistro, conReparto, cuentasParaRepartir, facturasDeLaCuenta, facturasParaRepartir, pendientesPorCliente, propuestaDelDeposito, renglonesDeLaCuenta,
+  armarCobrosClientes, candidatosRepartoSinClic, candidatosSinClic, conRegistro, conReparto, cuentasParaRepartir, facturasDeLaCuenta, facturasParaRepartir, pendientesPorCliente, propuestaDelDeposito, renglonesDeLaCuenta,
 } from './cobros-clientes.armado';
 import { leerDepositos, leerHechosCobrosClientes } from './cobros-clientes.query';
 import { leerCodigosDeCliente, repartirCobro, rfcQueIdentifica, type EleccionDeReparto } from './propuesta-cobro';
@@ -176,23 +176,40 @@ export class CobrosClientesService {
     const cuenta: Record<string, number> = {};
     if (!this.kepler.encendidas().some((s) => this.kepler.sinClic(s))) return { apagado: true, candidatos: 0, cuenta };
     const hasta = ahoraMx().hoy;
-    const b = await this.bandeja(restarDias(hasta, DIAS_SIN_CLIC), hasta);
-    const candidatos = candidatosSinClic(b.renglones, (s) => this.kepler.sinClic(s));
+    const desde = restarDias(hasta, DIAS_SIN_CLIC);
+    const b = await this.bandeja(desde, hasta);
+    // Primero lo que cuadra con una factura; después `[CAU.4.6]` lo que la Suite reparte sola. Los dos de lo más viejo a
+    // lo más nuevo, y los dos dentro del mismo tope.
+    const candidatos: Array<{ key: string; reparto: EleccionDeReparto | null }> = [
+      ...candidatosSinClic(b.renglones, (s) => this.kepler.sinClic(s)).map((key) => ({ key, reparto: null })),
+      ...(await this.repartosSinClic(desde, hasta)).map((c) => ({ key: c.renglon, reparto: c.eleccion })),
+    ];
     // `[CAU.1.8]` El tope del día: lo que la Suite ya intentó sola hoy cuenta, salga como salga. Lo que no cabe se queda
     // «por registrar», con su botón, y entra mañana o con un clic.
     const restan = Math.max(0, this.kepler.topeSinClic() - (candidatos.length ? await this.intentosSinClicDeHoy(hasta) : 0));
     if (candidatos.length > restan) cuenta['tope'] = candidatos.length - restan;
-    for (const key of candidatos.slice(0, restan)) {
+    for (const { key, reparto } of candidatos.slice(0, restan)) {
       let estado: string;
       try {
-        estado = (await this.registrar(key, false, 'sin_clic')).estado;
+        estado = (await (reparto ? this.registrar(key, false, 'sin_clic', reparto) : this.registrar(key, false, 'sin_clic'))).estado;
       } catch (e) {
         estado = 'error';
         this.logger.warn(`[CAU.1.7] sin clic ${key}: ${(e as Error).message}`);
       }
-      cuenta[estado] = (cuenta[estado] ?? 0) + 1;
+      const k = reparto ? `reparto ${estado}` : estado;
+      cuenta[k] = (cuenta[k] ?? 0) + 1;
     }
     return { apagado: false, candidatos: candidatos.length, cuenta };
+  }
+
+  /**
+   * `[CAU.4.6]` Los depósitos que la Suite reparte sola, con su elección. Sólo lee si alguna sucursal tiene encendido el
+   * reparto sin clic: con todo apagado no cuesta nada.
+   */
+  protected async repartosSinClic(desde: string, hasta: string): Promise<Array<{ renglon: string; eleccion: EleccionDeReparto }>> {
+    if (!this.kepler.encendidas().some((s) => this.kepler.repartoSinClic(s))) return [];
+    const { bandeja, hechos, activas, formasMedidas } = await this.bandejaConHechos(desde, hasta);
+    return candidatosRepartoSinClic(bandeja.renglones, hechos, activas, formasMedidas, (s) => this.kepler.repartoSinClic(s));
   }
 
   /**
@@ -251,6 +268,10 @@ export class CobrosClientesService {
     // Sin clic sólo actúa sobre lo listo de una sucursal con ese interruptor; lo demás ni se intenta (no reclama la bitácora).
     if (origen === 'sin_clic' && (leido.propuesta.estado !== 'lista' || !this.kepler.sinClic(leido.propuesta.sucursal))) {
       return { estado: leido.propuesta.estado === 'lista' ? 'apagado' : 'no_listo', folio: null, uuid: null, motivo: 'sin clic: no aplica' };
+    }
+    // `[CAU.4.6]` Un reparto sin persona sólo en la sucursal con su interruptor de reparto sin clic.
+    if (origen === 'sin_clic' && reparto && leido.propuesta.estado === 'lista' && !this.kepler.repartoSinClic(leido.propuesta.sucursal)) {
+      return { estado: 'apagado', folio: null, uuid: null, motivo: 'reparto sin clic: apagado en esta sucursal' };
     }
 
     const ahora = ahoraMx();

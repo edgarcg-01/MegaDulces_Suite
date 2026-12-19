@@ -72,12 +72,35 @@ export interface CandidatoTemporada {
   readonly decidido_at: string | null;
 }
 
+/**
+ * `[PQ.99.1]` Por qué un producto NO entra a la propuesta de este año: la primera regla de la propuesta que no
+ * cumple, en el orden en que se revisan (`catalog.v_season_product_sales`).
+ *   sin_venta    · no vendió en los meses de la ventana
+ *   venta_baja   · vendió menos de $5,000 en la ventana
+ *   sin_base     · su venta de 12 meses suma cero: no se puede decir qué parte cayó en la ventana
+ *   todo_el_anio · menos del 60 % de su año cayó en la ventana
+ *   sin_senal    · ni su nombre es de la temporada ni se desplomó el mes siguiente (o ese mes no ha cerrado)
+ */
+export type MotivoFueraDePropuesta = 'sin_venta' | 'venta_baja' | 'sin_base' | 'todo_el_anio' | 'sin_senal';
+
 /** Una decisión vigente de la temporada que NO salió en la propuesta de este año (manual u otro año). */
 export interface DecisionFueraDePropuesta {
   readonly sku: string;
   readonly nombre: string | null;
   readonly decision: DecisionTemporada;
   readonly origin: OrigenDecisionTemporada;
+  // ── [PQ.99.1] Su venta en la misma ventana y el motivo. Opcionales: una API anterior no los manda, y
+  //    `null` = no se pudo medir (la vista de la venta no está en esa base). Nunca se pintan como cero.
+  readonly decidido_at?: string | null;
+  /** Pesos netos en los meses de la ventana. 0 = se midió y no vendió (`motivo` = 'sin_venta'). */
+  readonly venta_temporada?: number | null;
+  readonly venta_12m?: number | null;
+  /** 0..1. `null` = no se puede calcular (no vendió, o su año suma cero). */
+  readonly concentracion?: number | null;
+  readonly venta_mes_siguiente?: number | null;
+  readonly cayo_despues?: boolean | null;
+  readonly por_nombre?: boolean | null;
+  readonly motivo?: MotivoFueraDePropuesta | null;
 }
 
 export interface CandidatosTemporada {
@@ -99,6 +122,12 @@ export interface CandidatosTemporada {
   readonly base: { readonly meses: number; readonly completa: boolean };
   /** Cuándo se calculó (la API lo guarda: una temporada pasada no cambia). */
   readonly calculado_at: string;
+  /**
+   * `[PQ.99.1]` La edad de la VENTA con que se calculó: el sello del último refresco de `mv_sellout_monthly`,
+   * leído ANTES de calcular y guardado junto con las filas (puede decir «un poco más vieja», nunca «más nueva»).
+   * `null` = no se pudo medir. Opcional: una API anterior no lo manda.
+   */
+  readonly venta_al?: string | null;
   readonly candidatos: readonly CandidatoTemporada[];
   readonly fuera_de_propuesta: readonly DecisionFueraDePropuesta[];
   readonly resumen: {

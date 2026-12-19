@@ -35,6 +35,7 @@ import { perfilesDeCaducidad } from './receiving-expiry-profile';
 import { almacenDeSucursal, sugerenciasDeOrigen, type SugerenciaOrigen } from './receiving-transfer-expiry';
 import { motivoValido, renglonesSinFecha, type RenglonParaFecha } from './receiving-expiry-gate';
 import { TIPO_INTERRUPTOR } from './recepcion-traspaso-kepler.pasada';
+import { traspasarCajasDelVale } from './receiving-boxes.service';
 import {
   type LoteCrudo,
   type RenglonValeCrudo,
@@ -1842,6 +1843,19 @@ export class ReceivingSessionService {
     //
     // El faltante NO se recalcula: se lee de `discrepancy_kind`, que es la autoridad.
     const reclamos = await this.claims.raiseForSessionInTx(trx, session);
+
+    // `[PQ.199]` DT43: las cajas que se contaron por su etiqueta quedan en la sucursal que recibe, en el mismo acto que
+    // el cierre y por cualquier camino que cierre el vale. Un vale que no es de traspaso no tiene lecturas de caja.
+    const traspaso = parseTransferRef(session.source_ref);
+    if (traspaso) {
+      const destino = await trx('commercial.warehouses').where({ id: session.warehouse_id }).first('code');
+      if (destino?.code) {
+        await traspasarCajasDelVale(trx, {
+          tenantId: session.tenant_id, sessionId, origen: traspaso.origen, destino: String(destino.code).trim(),
+          embarque: traspaso.folio, quien: this.tenantCtx.get()?.username ?? null,
+        });
+      }
+    }
 
     await trx('commercial.receiving_sessions').where({ id: sessionId }).update({
       status: 'closed', closed_at: trx.fn.now(), closed_by: userId, updated_at: trx.fn.now(),

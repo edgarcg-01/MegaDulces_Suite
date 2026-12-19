@@ -11,7 +11,7 @@ import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tab
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { TOLERANCIA_TEXTO } from '@megadulces/contracts';
-import { ENTRADAS_CONTROL_TABS } from '../entradas-control-tabs';
+import { ORDEN_ENTRADA_TABS } from '../cadena-compra-tabs';
 import { EntradasService, ReceiptSettings } from '../entradas.service';
 
 /**
@@ -45,7 +45,7 @@ import { EntradasService, ReceiptSettings } from '../entradas.service';
 
       <header class="surf-page-head">
         <div class="surf-page-head-text">
-          <h1>Control de entradas · Parámetros</h1>
+          <h1>Orden de entrada · Parámetros</h1>
           <p class="surf-page-sub">
             Los parámetros del proceso de recepción documental. Aplican a toda la red y se ven en
             el mismo click.
@@ -198,7 +198,7 @@ export class ComprasEntradasAjustesComponent {
   private readonly toast = inject(MessageService);
   private readonly destroyRef = inject(DestroyRef);
 
-  readonly tabs = ENTRADAS_CONTROL_TABS;
+  readonly tabs = ORDEN_ENTRADA_TABS;
   readonly error = signal<string | null>(null);
   readonly saving = signal(false);
   readonly guardadoAt = signal<number | null>(null);

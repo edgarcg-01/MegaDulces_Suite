@@ -18,7 +18,7 @@ import { LibroCajaService } from '../caja-libro/libro-caja.service';
 import { avisoDelLibro } from '../caja-libro/aviso-libro';
 import type { Acto } from '../caja-libro/libro-caja';
 import {
-  actoCorte, actoGavetaAbierta, actoRenglonQuitado, actoRetiro, actoTicketCancelado, actoTicketCerrado, actoTurnoAbierto, actoTurnoCerrado,
+  actoCorte, actoGavetaAbierta, actoRenglonQuitado, actoSensorGaveta, actoRetiro, actoTicketCancelado, actoTicketCerrado, actoTurnoAbierto, actoTurnoCerrado,
 } from '../caja-libro/actos-caja';
 import { esperadoEnGaveta, type TurnoDelLibro } from '../caja-libro/turno-del-libro';
 import { limiteQueRige, nivelDeGaveta, type LimiteDelTurno, type NivelGaveta } from '../caja-libro/limite-gaveta';
@@ -35,7 +35,7 @@ import { huellaTokenFactura, ligaFactura, nuevoTokenFactura } from '../caja-libr
 import {
   EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
   leerImporte, moverConteo, pesos, siguienteSinContar, avisoTrasEntrar, precioDeOrigen, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
-  type UltimoEscaneo,
+  type OrdenGaveta, type UltimoEscaneo,
 } from '../caja-motor';
 
 /**
@@ -110,10 +110,14 @@ function horaDelActo(iso: string): string {
         @else if (nivelGaveta() === 'aviso') { <span class="cj-chip cj-chip-warn" role="status">Gaveta cerca del máximo: conviene un retiro (F8)</span> }
         @else if (nivelGaveta() === 'sin_limite') { <span class="cj-sub" role="status"><i class="pi pi-info-circle" aria-hidden="true"></i> Sin límite de gaveta fijado</span> }
       }
+      <!-- [PDV.SEG] G2: el sensor no avisa: se dice fijo, en rojo, hasta que vuelva (la caja sigue abriendo la gaveta al cobrar). -->
+      @if (cajon.sensorCaido()) { <span class="cj-chip cj-chip-bad" role="status">Gaveta sin sensor: revisa su cable a la impresora</span> }
+      @else {
       @switch (cajon.estado()) {
         @case ('abierta') { <span class="cj-chip cj-chip-bad" role="status">Gaveta abierta: ciérrala para cobrar</span> }
         @case ('cerrada') { <span class="cj-sub"><i class="pi pi-lock" aria-hidden="true"></i> Gaveta cerrada</span> }
         @case ('sin_sensor') { <span class="cj-chip cj-chip-warn" role="status">La impresora no reporta la gaveta: no se sabe si está cerrada</span> }
+      }
       }
       <span class="cj-acciones">
         <button type="button" class="cj-hb" tabindex="-1" [class.cj-hb-on]="buscandoCliente()" (click)="abrirClientes()">Cliente <kbd>F5</kbd></button>
@@ -138,6 +142,9 @@ function horaDelActo(iso: string): string {
               @if (!cajon.soportado) { <div class="cj-menu-info">Gaveta: este navegador no la maneja (usa Chrome o Edge)</div> }
               @else if (cajon.estado() === 'desconectada') {
                 <button type="button" role="menuitem" class="cj-menu-op" (click)="menu.set(false); conectarGaveta()">Conectar gaveta<span class="cj-menu-nota">Se abre una vez para calibrarla. Por el programa de la caja o por puerto COM</span></button>
+              } @else if (cajon.sensorCaido()) {
+                <!-- [PDV.SEG] G5: arreglado el cable, la caja tiene que poder volver a probar el sensor sin recargar. -->
+                <button type="button" role="menuitem" class="cj-menu-op" (click)="menu.set(false); conectarGaveta()">Volver a conectar la gaveta<span class="cj-menu-nota">Ya revisado el cable: se abre una vez para probar su sensor</span></button>
               } @else { <div class="cj-menu-info">Gaveta conectada</div> }
               @switch (agente.estado()) {
                 @case ('listo') { <div class="cj-menu-info">Programa de la caja {{ agente.version() }} · impresora {{ agente.responde() === false ? 'no contesta' : 'contesta' }}</div> }
@@ -276,7 +283,12 @@ function horaDelActo(iso: string): string {
             <div class="cj-sub">{{ tot().articulos }} artículos · IVA {{ dinero(tot().iva) }} e IEPS {{ dinero(tot().ieps) }} incluidos</div>
             @if (tot().ahorro > 0) { <div class="cj-ahorro">Ahorro por mayoreo {{ dinero(tot().ahorro) }}</div> }
           </div>
-          @if (cajon.estado() === 'abierta') { <div class="cj-aviso cj-error" role="alert">Cierra la gaveta para cobrar.</div> }
+          @if (cajon.estado() === 'abierta') {
+            <div class="cj-aviso cj-error" role="alert">Cierra la gaveta para cobrar.
+              <!-- [PDV.SEG] R9: un sensor en corto se queda en «abierta» y bloquea el cobro; tras 30 s hay salida, y queda en el libro. -->
+              @if (gavetaLarga()) { <button type="button" class="cj-hb cj-ya-cerrada" tabindex="-1" (click)="gavetaYaCerrada()">Ya está cerrada</button> }
+            </div>
+          }
           <button type="button" class="cj-cta" tabindex="-1" [disabled]="!tot().renglones || cajon.estado() === 'abierta'" (click)="cobrar('')">Cobrar <kbd>F12</kbd></button>
           @if (lineaSel(); as l) {
             <div class="cj-box">
@@ -316,7 +328,11 @@ function horaDelActo(iso: string): string {
             <div class="cj-total cj-cambio">{{ dinero(hayEfectivo() ? cambioTotal() : tot().total) }}</div>
             <div class="cj-sub">Recibido {{ dinero(recibidoTotal()) }} · total {{ dinero(tot().total) }} · {{ formasTexto() }}</div>
           </div>
-          @if (cajon.estado() === 'abierta') { <div class="cj-aviso cj-error" role="status">Entrega el cambio y cierra la gaveta: con la gaveta abierta no se cobra el siguiente ticket.</div> }
+          @if (cajon.estado() === 'abierta') {
+            <div class="cj-aviso cj-error" role="status">Entrega el cambio y cierra la gaveta: con la gaveta abierta no se cobra el siguiente ticket.
+              @if (gavetaLarga()) { <button type="button" class="cj-hb cj-ya-cerrada" tabindex="-1" (click)="gavetaYaCerrada()">Ya está cerrada</button> }
+            </div>
+          }
           <div class="cj-aviso cj-ok">Ticket {{ folio() }} cobrado en práctica: no se mandó a Kepler. <kbd>F9</kbd> imprime el ticket de práctica. Para el siguiente, escanea su primer producto o da <kbd>F5</kbd> para elegir su cliente.</div>
         }
       </aside>
@@ -380,6 +396,7 @@ function horaDelActo(iso: string): string {
     .cj-res-i { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--border-color); cursor: pointer; }
     .cj-on { background: var(--surface-selected-bg); box-shadow: inset 3px 0 0 var(--action); }
     .cj-aviso { border-radius: var(--r-lg); padding: var(--sp-3) var(--sp-4); font-weight: 600; }
+    .cj-ya-cerrada { margin-left: var(--sp-3); }
     .cj-error { background: var(--bad-soft-bg); color: var(--bad-fg); border: 2px solid var(--bad-border); }
     .cj-warn { background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
     .cj-ok { background: var(--ok-soft-bg); color: var(--ok-soft-fg); }
@@ -534,6 +551,8 @@ export class TiendaCajaComponent implements OnDestroy {
   // ── Línea de comandos y paneles ──
   readonly texto = signal('');
   readonly aviso = signal<Aviso | null>(null);
+  /** [PDV.SEG] R9 — La gaveta lleva 30 s «abierta»: se ofrece decir que está cerrada (el sensor falla). */
+  readonly gavetaLarga = signal(false);
   readonly resultados = signal<HalladoCatalogo[]>([]);
   readonly buscandoTexto = signal(false);
   readonly hit = signal(0);
@@ -665,9 +684,18 @@ export class TiendaCajaComponent implements OnDestroy {
       untracked(() => void this.anotar(actoGavetaAbierta(this.yo, a.motivo)));
     });
     effect((alLimpiar) => {
-      if (this.cajon.abiertaDesde() === null) return;
-      const t = setTimeout(() => this.avisar('error', 'La gaveta lleva 30 segundos abierta: ciérrala.'), 30_000);
+      if (this.cajon.abiertaDesde() === null) { untracked(() => this.gavetaLarga.set(false)); return; }
+      const t = setTimeout(() => { this.gavetaLarga.set(true); this.avisar('error', 'La gaveta lleva 30 segundos abierta: ciérrala.'); }, 30_000);
       alLimpiar(() => clearTimeout(t));
+    });
+    // [PDV.SEG] G3 — Cuando el sensor deja de avisar (o vuelve), va al libro: con el sensor caído, abrirla con la llave no
+    // deja rastro, y la encargada lo ve en las excepciones. Sólo los cambios con esta pantalla abierta: el de antes ya se anotó.
+    let sensorVisto = this.cajon.sensorCaido();
+    effect(() => {
+      const c = this.cajon.sensorCaido();
+      if (c === sensorVisto) return;
+      sensorVisto = c;
+      untracked(() => void this.anotar(c ? actoSensorGaveta(this.yo, 'caido', c) : actoSensorGaveta(this.yo, 'restablecido')));
     });
     if (this.canal) this.canal.onmessage = (m: MessageEvent<{ pide?: boolean }>) => { if (m.data?.pide) this.canal?.postMessage(this.paraCliente()); };
   }
@@ -1119,7 +1147,7 @@ export class TiendaCajaComponent implements OnDestroy {
     this.tokenFactura.set(huella ? token : null);
     this.estado.set('cobrado');
     this.efectivoVendido.update((v) => r2(v + this.pagos().filter((p) => p.forma === 'Efectivo').reduce((a, p) => a + p.aplicado, 0)));
-    if (abreGavetaAlCobrar(this.pagos())) void this.cajon.abrir('cobro_efectivo');
+    if (abreGavetaAlCobrar(this.pagos())) this.abrirGaveta('cobro_efectivo');
     this.tono(1320, 60);
   }
 
@@ -1277,7 +1305,7 @@ export class TiendaCajaComponent implements OnDestroy {
     // [PDV.SEG] S2: la orden queda en el libro ANTES de abrir; si el retiro no llega (Esc o recargar), la encargada lo ve.
     if (!(await this.anotar(actoGavetaAbierta(this.yo, 'retiro', true)))) return;
     this.conteo.set({ tipo: 'retiro', i: 0, vals: [], pin: false });
-    void this.cajon.abrir('retiro');
+    this.abrirGaveta('retiro');
     this.limpiar();
     this.enfocar();
   }
@@ -1296,7 +1324,7 @@ export class TiendaCajaComponent implements OnDestroy {
     // [PDV.SEG] S2: igual que el retiro, la orden de abrir para el corte queda en el libro antes de abrir.
     if (!(await this.anotar(actoGavetaAbierta(this.yo, 'arqueo', true)))) return;
     this.conteo.set({ tipo: 'corte', i: 0, vals: [], pin: false });
-    void this.cajon.abrir('arqueo');
+    this.abrirGaveta('arqueo');
     this.limpiar();
     this.enfocar();
   }
@@ -1403,7 +1431,7 @@ export class TiendaCajaComponent implements OnDestroy {
       this.turno.set({ desde: new Date().toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false }), cajera: this.yo, fondo: total, retiros: [], limite });
       this.conteo.set(null);
       this.limpiar();
-      void this.cajon.abrir('apertura_turno');
+      this.abrirGaveta('apertura_turno');
       return this.avisar('ok', 'Turno abierto con ' + pesos(total) + ' de fondo. Escanea el primer producto.');
     }
     if (c.tipo === 'corte') return this.entregarCorte(piezas, total);
@@ -1490,6 +1518,20 @@ export class TiendaCajaComponent implements OnDestroy {
   }
   claseAviso(t: Aviso['tipo']): string { return t === 'error' ? 'cj-error' : t === 'aviso' ? 'cj-warn' : 'cj-ok'; }
   private folioDe(n: number): string { return 'P-' + String(n).padStart(6, '0'); }
+  /** [PDV.SEG] R5 — Manda abrir la gaveta y, si la orden no llegó a la impresora, lo dice: antes la cajera esperaba sin saber. */
+  private abrirGaveta(motivo: OrdenGaveta['motivo']): void {
+    void this.cajon.abrir(motivo).then((err) => { if (err) this.avisar('error', 'No se abrió la gaveta. ' + err); });
+  }
+
+  /**
+   * [PDV.SEG] R9 — La gaveta lleva 30 s «abierta» y la cajera dice que está cerrada: el sensor falla (corto o cable). La caja
+   * sigue sin sensor y lo anota (G3, causa «declarado»), para que no quede bloqueado el cobro y la encargada lo vea.
+   */
+  gavetaYaCerrada(): void {
+    this.cajon.declararCerrada();
+    this.avisar('aviso', 'La caja sigue sin sensor de gaveta; quedó anotado. Avisa a Sistemas para revisar su cable.');
+  }
+
   private avisar(tipo: Aviso['tipo'], texto: string, escaneo = false): void { this.aviso.set({ tipo, texto, escaneo }); if (tipo === 'error') this.tono(180, 260, 'square'); }
   /** El aviso de un escaneo: el siguiente producto que entra al ticket lo quita (`avisoTrasEntrar`). */
   private avisarEscaneo(tipo: Aviso['tipo'], texto: string): void { this.avisar(tipo, texto, true); }

@@ -57,11 +57,14 @@ describe('GavetaService por el programa de la caja', () => {
     expect(gaveta.estado()).toBe('cerrada');
   }, 10_000);
 
-  it('control: si el pulso no mueve el sensor, NO se finge conectada y dice por qué', async () => {
+  it('control: si el pulso no mueve el sensor, NO se finge cerrada: queda «sin sensor», lo dice y sigue abriendo al cobrar', async () => {
+    // [PDV.SEG] G5 (Edgar, 2026-12-18): antes se cortaba la conexión y la caja dejaba de abrir la gaveta al cobrar.
     agente.pulsoMueve = false;
     const err = await gaveta.conectar();
-    expect(err).toMatch(/no cambió/);
-    expect(gaveta.estado()).toBe('desconectada');
+    expect(err).toMatch(/no avisó al abrirse/);
+    expect(gaveta.estado()).toBe('sin_sensor');
+    expect(gaveta.estado()).not.toBe('cerrada');
+    expect(gaveta.sensorCaido()).toBe('calibracion');
   }, 10_000);
 
   it('sin programa y sin Web Serial dice por qué, sin conectar', async () => {

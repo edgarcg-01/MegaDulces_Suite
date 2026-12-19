@@ -25,6 +25,7 @@
  */
 // Sólo el tipo: se borra al compilar, así que este archivo sigue sin pegar nada al bundle de la caja.
 import type { Freshness } from '../http/provenance.contract';
+import type { RegimenFiscalOpcion, UsoCfdiOpcion } from '../http/alta-clientes.contract';
 
 /** Sube cuando cambia la forma del evento o del texto canónico. La central rechaza versiones que no conoce. */
 export const PROTOCOLO_CAJA_VERSION = 1;
@@ -49,6 +50,8 @@ export const TIPOS_EVENTO_CAJA = [
   'corte',
   'gaveta_abierta',
   'autorizacion',
+  // [PDV.SEG] G3: el sensor de la gaveta dejó de avisar o volvió (`payload.estado` y `payload.causa`).
+  'gaveta_sensor',
 ] as const;
 export type TipoEventoCaja = (typeof TIPOS_EVENTO_CAJA)[number];
 
@@ -322,6 +325,15 @@ export const MOTIVOS_GAVETA = ['cobro_efectivo', 'apertura_turno', 'retiro', 'ar
 export type MotivoGaveta = (typeof MOTIVOS_GAVETA)[number];
 
 /**
+ * `[PDV.SEG]` G3 — Por qué la caja dice que el sensor de la gaveta no avisa (`gaveta_sensor.payload.causa`, con
+ * `estado: 'caido'`): `calibracion`, al conectar la gaveta no avisó al abrirse; `no_confirma`, dos aperturas seguidas que
+ * mandó la caja y el sensor no vio; `declarado`, la cajera dijo que estaba cerrada mientras el sensor decía «abierta».
+ * Con el sensor caído la gaveta se abre con la llave sin dejar rastro: por eso lo ve la encargada.
+ */
+export const CAUSAS_SENSOR_GAVETA = ['calibracion', 'no_confirma', 'declarado'] as const;
+export type CausaSensorGaveta = (typeof CAUSAS_SENSOR_GAVETA)[number];
+
+/**
  * Lo que una cajera hizo en la caja de la Suite en un periodo, por sucursal. Sólo sale del libro de la caja
  * (`commercial.pos_events`): nada de Kepler. Dinero en MXN con impuestos, como lo cobra la caja.
  *
@@ -351,6 +363,8 @@ export interface ExcepcionesCajera {
    * medio conteo). No depende del sensor: la caja anota la orden antes de abrir. Ausente = ninguna.
    */
   gaveta_sin_acto?: number;
+  /** `[PDV.SEG]` G3 — Veces que la caja anotó que el sensor de la gaveta dejó de avisar. Ausente = ninguna. */
+  gaveta_sensor_caido?: number;
   retiros: number;
   retirado: number;
   /** El último acto de la cajera en el periodo (hora de la caja, ISO). */
@@ -363,10 +377,10 @@ export interface ExcepcionCaja {
   actor: string;
   practica: boolean;
   /** `renglon_quitado` (con supervisor o corrección de 15 s), `ticket_cancelado` o `gaveta_abierta` sin orden o sin su acto. */
-  kind: 'renglon_quitado' | 'ticket_cancelado' | 'gaveta_abierta';
+  kind: 'renglon_quitado' | 'ticket_cancelado' | 'gaveta_abierta' | 'gaveta_sensor';
   occurred_at: string;
   folio: string | null;
-  /** El motivo del renglón o del ticket. En la gaveta: `retiro` o `arqueo` si se abrió para eso y no se hizo; `null` si fue sin orden. */
+  /** El motivo del renglón o del ticket. En la gaveta: `retiro` o `arqueo` si se abrió para eso y no se hizo; `null` si fue sin orden. En el sensor, su causa ({@link CausaSensorGaveta}). */
   motivo: string | null;
   /** `quitar` o `bajar` (uno), en renglones. */
   accion: string | null;
@@ -561,3 +575,54 @@ export function partirEnLotes<T>(eventos: T[], maxBytes = LOTE_CAJA_MAX_BYTES, m
   if (actual.length) lotes.push(actual);
   return lotes;
 }
+
+// ── `[PDV.VAL]` R1b · La factura por QR: lo que la página pública sabe de un ticket ──────────────────────────────
+
+/**
+ * La respuesta de la consulta pública por el código del QR. Sólo lo que trae el papel (S4 del anexo de la factura por
+ * QR): nunca los artículos, la cajera ni el cliente.
+ *
+ *  · `practica`: el ticket es de la caja de práctica: no se puede facturar.
+ *  · `por_confirmar`: es real, pero la Suite todavía no sabe si Kepler ya lo tiene y si ya tiene factura (R0, C1).
+ */
+export interface FacturaPorQrTicket {
+  /** El nombre de la sucursal, nunca su número. */
+  sucursal: string;
+  /** `YYYY-MM-DD`, en México. */
+  fecha: string;
+  total_con_impuestos: number;
+  estado: 'practica' | 'por_confirmar';
+  /** R1c: `disponible`, `ya_tiene` (ya se pidió; no se dice con qué datos, S4) o `vencida` (pasó el día siguiente, D4 b). */
+  solicitud: 'disponible' | 'ya_tiene' | 'vencida';
+  /** R1c: la cajera puso a un cliente con RFC en el ticket: basta un botón. No se dice quién (S4). */
+  cliente_en_ticket: boolean;
+}
+
+/** R1c: lo que manda la página. Vacío (sólo el aviso) = a nombre del cliente del ticket; sólo `rfc` = un RFC que ya facturó. */
+export interface PedidoFacturaQrBody {
+  /** S9: el aviso de privacidad se mostró y se aceptó antes de enviar. */
+  aviso_aceptado: boolean;
+  rfc?: string;
+  razon_social?: string;
+  regimen_fiscal?: string;
+  uso_cfdi?: string;
+  codigo_postal?: string;
+  correo?: string;
+}
+
+/**
+ * R1c: `recibido` (el pedido quedó; nunca se repiten los datos, S4) o `faltan_datos` (ese RFC no ha facturado con nosotros:
+ * hay que escribir los cinco datos).
+ */
+/**
+ * R1d: los catálogos del SAT que la página pública necesita para el cliente nuevo (régimen y uso del CFDI), los mismos de
+ * Alta de clientes (`catalogos-sat.ts`). Datos públicos del SAT; sólo se entregan con un código de ticket válido.
+ */
+export interface FacturaQrCatalogos {
+  regimenes: RegimenFiscalOpcion[];
+  usos_cfdi: UsoCfdiOpcion[];
+}
+
+export type PedidoFacturaQrResp =
+  | { estado: 'recibido'; a_nombre_de: 'cliente_del_ticket' | 'rfc_conocido' | 'datos_escritos'; practica: boolean }
+  | { estado: 'faltan_datos' };
