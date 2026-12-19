@@ -182,7 +182,7 @@ interface Hoja {
         </div>
       </header>
 
-      <!-- [NAV.7] Captura es la primera pestaña del apartado «Vale de entrada». -->
+      <!-- [NAV.7] Captura es una pestaña del apartado «Vale de entrada»; desde [PQ.112.5] N2.3 la primera es «Por registrar». -->
       <app-page-tabs [tabs]="tabs" />
 
       @if (sinAlcance()) {
@@ -1314,7 +1314,7 @@ interface Hoja {
   `],
 })
 export class ComprasEntradasPendientesComponent {
-  /** `[NAV.7]` La barra del apartado «Vale de entrada»: Captura es su primera pestaña. */
+  /** `[NAV.7]` La barra del apartado «Vale de entrada» (desde `[PQ.112.5]` N2.3 abre en «Por registrar»). */
   readonly tabs = VALE_ENTRADA_TABS;
   /** `[ZN.2]` Sucursales que ESTA persona alcanza, del servidor. */
   private readonly scope = inject(DataScopeService);
