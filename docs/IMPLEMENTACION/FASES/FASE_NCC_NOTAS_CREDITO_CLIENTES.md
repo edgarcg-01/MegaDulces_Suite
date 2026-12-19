@@ -9,7 +9,7 @@ MÉTRICA:  devoluciones de contado cuya pieza devuelta facturó la global sin no
 CAPA TOPE: C0 (R0 medido el 2026-12-15; sin código de producto)
 ÁREA:      Finanzas (Ingresos · Contabilidad)
 DUEÑO:     Francisco (con Claude)
-ESTADO:    🔴 planeada — R0 cerrado; faltan las propuestas de Francisco (D0, D2, D3, D5, D7, D8) y la firma de Edgar
+ESTADO:    🔴 planeada — ficha y D0, D2, D3, D5, D7 y D8 firmadas por Edgar el 2026-12-17; R1 puede empezar
 ```
 
 **Con qué se midió:** pg-prod, `system_identifier` verificado, `BEGIN READ ONLY`, el 2026-12-13. Se cruzaron
@@ -32,12 +32,12 @@ proveedores, [anexo NS](FASE_ECA_ANEXO_NOTAS_SAT_SIN_KEPLER_2026-12-04.md)).
 | | |
 |---|---|
 | **Acto** | Devolver una venta de telemarketing desde la Suite: escoger la factura y las piezas, y que Kepler haga la nota y la timbre. Antes, una lista que sólo lee: lo que la global facturó de más por piezas devueltas. La bonificación sin devolución queda fuera (D0). |
-| **Quién** | Telemarketing de 01, 06 y 08: 8 personas, en escritorio. · Contabilidad usa la lista y hace en Kepler las notas de compensación (D3); quién primero, por nombrar (D7). · Quien diga D5 autoriza las grandes. · Edgar firma y enciende por sucursal. |
+| **Quién** | Telemarketing de 01, 06 y 08: 8 personas, en escritorio. · Contabilidad usa la lista y hace en Kepler las notas de compensación (D3); quién primero, por nombrar (D7). · Prevención autoriza las de mil pesos en adelante (D5). · Edgar firma y enciende por sucursal. |
 | **Cuándo** | No es un evento: unas 4 notas al día entre las tres sucursales, con un máximo medido de 23 en un día en la 06. La lista, antes de cerrar diciembre (D7). El piloto, después del de la global y sin tocar del 30-dic al 2-ene (D8). |
 | **Tamaño** | La lista, chica: sólo lee y reusa una consulta probada. La devolución, **grande:** escribe en Kepler, timbra ante el SAT, mueve inventario y la tocan tres papeles. |
 | **Datos** | §1 y §1.1. Testigo: el XML timbrado de la global (`fiscal.cfdis.xml`), contra Kepler renglón por renglón. |
 | **Heredado** | §1.3 |
-| **Decisiones** | §4. Esperan a Edgar: D0, D2, D3, D5, D7 y D8. D4 es de Contabilidad. |
+| **Decisiones** | §4. D0, D2, D3, D5, D7 y D8 firmadas por Edgar el 2026-12-17 en la tarjeta de decisiones (fuera del repo, lleva importes). D4 es de Contabilidad. |
 | **Rebanadas** | §3: R0 medir en el repo · R1 la lista diaria para Contabilidad (lectura) · R2 la nota de compensación (escribe, con interruptor) · R3 el procedimiento de caja · R4 la autorización |
 | **Pruebas** | Por definir con las rebanadas. Lo mínimo: la cadena contra el XML (control: una devolución cuya pieza NO entró a la global) y, en R2, el ensayo de escritura en una copia con su baja. |
 | **Firma de Edgar** | pendiente |
@@ -214,15 +214,15 @@ Las R2 y R3 anteriores salen si se firma D3(a): la compensación la hace Contabi
 
 | # | Decisión | Opciones | Recomendación | Quién |
 |---|---|---|---|---|
-| D0 | **El acto: ¿qué se hace desde la Suite y en qué orden?** | (a) la lista de lo que la global facturó de más y después la devolución de telemarketing · (b) sólo la lista, por ahora · (c) otra | **(a).** Telemarketing son dos tercios del importe, 8 personas y 306 de 309 notas con su factura. Su valor es control, no dinero perdido: si eso no urge, la respuesta es (b). **La bonificación sin devolución, fuera:** 10 notas y 35 ajustes en todo 2026 | Francisco propone, Edgar firma |
+| D0 | **El acto: ¿qué se hace desde la Suite y en qué orden?** | (a) la lista de lo que la global facturó de más y después la devolución de telemarketing · (b) sólo la lista, por ahora · (c) otra | **(a).** Telemarketing son dos tercios del importe, 8 personas y 306 de 309 notas con su factura. Su valor es control, no dinero perdido: si eso no urge, la respuesta es (b). **La bonificación sin devolución, fuera:** 10 notas y 35 ajustes en todo 2026 | Francisco propuso; **Edgar validó el 2026-12-17** |
 | D1 | Dónde se corta la causa | (a) que la pieza no entre a la global · (b) dejarla y compensar con nota · (c) las dos | **(c).** (a) ya la firmó Edgar el 2026-12-14 en CSU.GL (D2: sin lo devuelto); falta (b), para lo ya facturado | Contador + Edgar |
-| D2 | Quién timbra la devolución de telemarketing | (a) Kepler, pedida por la Suite (`DocNew`, `U-A-21-3`) · (b) la Suite con FE.12 y después reflejarla en Kepler | **(a):** es lo que Edgar firmó para la global; Kepler pone folio, inventario y timbre en un paso, y se reusa el mismo camino y usuario. (b) deja que la nota y el inventario se escriban aparte | Edgar |
-| D3 | Quién hace las notas de lo que la global ya facturó de más | (a) Contabilidad, en Kepler, con la lista de la Suite · (b) la Suite se las pide a Kepler · (c) no se corrige lo pasado | **(a):** es finito (23 combinaciones de sucursal y mes). La nota es la `U-A-26-1`, que no mueve inventario y hay que ensayar en una copia antes de la primera. Una por mes o una por global: lo dice el contador. La repetida (`[NCC.0.6]`) va aparte | Edgar; el criterio, el contador |
+| D2 | Quién timbra la devolución de telemarketing | (a) Kepler, pedida por la Suite (`DocNew`, `U-A-21-3`) · (b) la Suite con FE.12 y después reflejarla en Kepler | **(a):** es lo que Edgar firmó para la global; Kepler pone folio, inventario y timbre en un paso, y se reusa el mismo camino y usuario. (b) deja que la nota y el inventario se escriban aparte | Francisco propuso; **Edgar validó el 2026-12-17** |
+| D3 | Quién hace las notas de lo que la global ya facturó de más | (a) Contabilidad, en Kepler, con la lista de la Suite · (b) la Suite se las pide a Kepler · (c) no se corrige lo pasado | **(a):** es finito (23 combinaciones de sucursal y mes). La nota es la `U-A-26-1`, que no mueve inventario y hay que ensayar en una copia antes de la primera. Una por mes o una por global: lo dice el contador. La repetida (`[NCC.0.6]`) va aparte | Francisco propuso; **Edgar validó el 2026-12-17** |
 | D4 | Las notas fiscales de caja sin `CfdiRelacionados` (238 desde oct) | exigir relación · dejarlas | Lo dice el contador | Contador |
-| D5 | ¿Una devolución grande la autoriza alguien? | (a) desde cinco mil pesos, la gerencia de la sucursal · (b) desde dos mil · (c) no, como hoy | **(a):** 23 de 309 notas (unas dos por semana) y casi la mitad del importe. Sólo vale para lo que se haga en la Suite: en Kepler se podrá seguir devolviendo sin autorización mientras esa opción siga abierta | Edgar |
+| D5 | ¿Una devolución grande la autoriza alguien? | (a) desde cinco mil pesos, la gerencia de la sucursal · (b) desde dos mil · (c) no, como hoy · otra | **Firmada (otra): desde mil pesos, la autoriza Prevención** (rol `prevencion`; las dos personas, nombradas en la tarjeta). Son 137 de 309 notas, unas 13 por semana, y casi nueve de cada diez pesos. El monto es un dato con dueño (ley 5), no una constante. Sólo vale para lo que se haga en la Suite | Francisco propuso; **Edgar validó el 2026-12-17** |
 | D6 | `[CSU.45]`: separar del detector de doble factura los tickets cuya `U-D-12` tiene devolución | — | **Tomada por Claude (técnica), 2026-12-13:** sí. Es otra clase, «pieza devuelta en la global»; mezclarla infla la doble factura. Se hace en CSU, con su dueño | anunciada |
-| D7 | Cuándo usa Contabilidad la lista y quién primero | antes de cerrar diciembre · en enero | **Antes de cerrar diciembre.** El nombre, por dar | Francisco, luego Edgar |
-| D8 | Dónde y cuándo es el piloto de telemarketing | la 06 · la 08 · otra | **La 06, con una nota chica:** una sola persona hace todas. Después del piloto de la global y sin tocar del 30-dic al 2-ene; luego la 08 y la 01 | Edgar |
+| D7 | Cuándo usa Contabilidad la lista y quién primero | antes de cerrar diciembre · en enero | **Antes de cerrar diciembre.** El nombre, por dar | Francisco propuso; **Edgar validó el 2026-12-17** |
+| D8 | Dónde y cuándo es el piloto de telemarketing | la 06 · la 08 · otra | **La 06, con una nota chica:** una sola persona hace todas. Después del piloto de la global y sin tocar del 30-dic al 2-ene; luego la 08 y la 01 | Francisco propuso; **Edgar validó el 2026-12-17** |
 
 ---
 
@@ -256,4 +256,5 @@ Las R2 y R3 anteriores salen si se firma D3(a): la compensación la hace Contabi
 | 2026-12-13 | C0 medido en prod (sólo lectura): Kepler emite y cuadra; FE.12 sin uso; `NCRE` = sistema anterior. Hallazgo: la devolución de contado mete la pieza devuelta a la global (333 de 356, testigo XML 28 de 29, 0 compensadas). Francisco decide hacer el módulo desde la Suite; fase abierta en 🔴 para arrancar el 2026-12-14 | Francisco · Claude |
 | 2026-12-15 | R0 cerrado desde el repo (§1.4): mecanismo confirmado, XML 331 de 331, y los mismos tickets que Factura global. Cae la `U-A-21` como nota de compensación; candidata `U-A-26-1`. R3 pasa a CSU.GL. Hallazgo aparte: una global con todos sus tickets dos veces. Los controles 3 y 5 salieron en rojo la primera vez: el esperado no contaba lo que la caja no convirtió | Francisco · Claude |
 | 2026-12-15 | Contabilidad ya revisa la global repetida (`[NCC.0.6]`). Francisco pide avanzar. Telemarketing medido por dentro: no hay doble factura, falta control. Cambia la recomendación: la compensación es finita y la haría Contabilidad con la lista; lo que se escribe desde la Suite es la devolución de telemarketing. Ficha completa; las decisiones van en una tarjeta para Edgar, fuera del repo | Francisco · Claude |
+| 2026-12-17 | **Edgar firmó la ficha y D0, D2, D3, D5, D7 y D8 tal como las propuso Francisco**, sin negociar ninguna. D5 cambió en la propuesta: desde mil pesos, autoriza Prevención. Faltan los nombres de quién de Contabilidad usa R1 primero y del contador que decide el criterio de D3 | Francisco · Edgar · Claude |
 | 2026-12-17 | El guion marcó en rojo el control 2a: un renglón de la 07 tuvo dos devoluciones el mismo día y su pendiente era la suma. El defecto era del control, no del mecanismo: ahora compara contra lo devuelto en el renglón, sumando sus notas. Re-corrido del 1-oct al 16-dic, los cinco en verde; la negativa (un pendiente alterado en una copia) sale en rojo | Claude |
