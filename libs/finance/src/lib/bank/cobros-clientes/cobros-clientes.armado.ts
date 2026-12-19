@@ -173,6 +173,8 @@ export function candidatosSinClic(renglones: readonly CobroClienteDto[], sinClic
 
 /** `[CAU.4.5]` Días antes del depósito desde los que un cobro de Kepler del mismo importe se toma como el suyo. */
 const DIAS_COBRO_PREVIO = 3;
+/** `[CAU.4.5]` Lo que el cliente redondea hacia arriba al pagar: menos de un peso. */
+const CENTAVOS_DE_REDONDEO = 100;
 
 /**
  * `[CAU.4.5]` Las facturas fiscales vivas de UNA cuenta, con lo que les queda hoy, de la más vieja a la más nueva: entre
@@ -341,8 +343,11 @@ export function candidatosRepartoSinClic(
 
 /**
  * `[CAU.4.5]` El cobro de Kepler que ya tiene un depósito a mano: de CUALQUIERA de sus cuentas (el código del banco no
- * trae sucursal), por el mismo importe al centavo, desde 3 días antes del depósito. `null` si Kepler no lo tiene. La usan
- * la bandeja (lo dice) y el reparto (no lo ofrece). Puro.
+ * trae sucursal), desde 3 días antes del depósito, por el mismo importe al centavo o **hasta un peso menos**: el cliente
+ * redondea hacia arriba y Crédito captura lo que debían las facturas. *Medido el 2026-12-19: en 30 días, 3 depósitos
+ * estaban cobrados en Kepler por 21, 36 y 42 centavos menos, y la Suite los ofrecía para repartir otra vez (un segundo
+ * complemento de pago por el mismo dinero); ninguno de 1 a 5 pesos, y ninguno con dos cobros candidatos.* El exacto gana.
+ * `null` si Kepler no lo tiene. La usan la bandeja (lo dice), el reparto (no lo ofrece) y el registro. Puro.
  */
 export function cobroDelDepositoEnKepler(
   x: { cuentas: ReadonlyArray<{ sucursal: string; cliente: string }>; importe: number; fecha_banco: string },
@@ -352,8 +357,10 @@ export function cobroDelDepositoEnKepler(
   const suyas = new Set(x.cuentas.map((k) => llave(k.sucursal, k.cliente)));
   const centavos = Math.round(x.importe * 100);
   const desde = sumarDiasIso(x.fecha_banco, -DIAS_COBRO_PREVIO);
-  return cobros.find((k) => suyas.has(llave(k.sucursal, k.cliente))
-    && Math.round(Number(k.total) * 100) === centavos && k.fecha_pago.slice(0, 10) >= desde) ?? null;
+  const candidatos = cobros.filter((k) => suyas.has(llave(k.sucursal, k.cliente)) && k.fecha_pago.slice(0, 10) >= desde);
+  const faltan = (k: CobroKepler) => centavos - Math.round(Number(k.total) * 100);
+  return candidatos.find((k) => faltan(k) === 0)
+    ?? candidatos.find((k) => faltan(k) > 0 && faltan(k) < CENTAVOS_DE_REDONDEO) ?? null;
 }
 
 const sumarDiasIso = (dia: string, n: number): string => {
