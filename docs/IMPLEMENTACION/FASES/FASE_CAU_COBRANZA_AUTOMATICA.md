@@ -289,7 +289,7 @@ Las 555 cuentas con factura viva de la 01, 06 y 08:
 | 2026-12-12 | Dueños: Edgar y Claude («nosotros somos los dueños, arranca»). R1 arranca: CAU.1.2 (propuesta pura, 🧪) y la sombra retroactiva — 9 de 9 aciertos, ≈ 1 % de cobertura; la regla 2 de D3 no se sostiene (2 de 30); facturas vivas en la `00` | Edgar · Claude |
 | 2026-12-14 | CAU.3.6 ✅ (la credencial en el secreto de prod), CAU.1.4a 🧪 (la lectura en sombra) y CAU.1.4 🧪: la pestaña Bancos › «Cobros de clientes», sólo lee, con el nombre de cada cliente. Lo que sigue en R1 es la semana en sombra con la capturista (CAU.1.5) y, aparte, la escritura con su interruptor (CAU.1.3). Pendiente de Edgar: quién administra el formato de la factura de Kepler (CAU.3.5) | Claude |
 | 2026-12-18 | **Edgar ordena encender todo «para tener información»**, sabiendo que las sucursales nuevas no tenían ensayo ni revisión de su configuración en Kepler y que el correo de prueba llega a Hotmail como spam (escogió «Todo, con correo a clientes»). Encendidos el registro y el registro sin clic en 01, 02, 03, 04, 05 y 07 (ya estaban 06 y 08; la 00 no, porque CEDIS no lleva cartera de clientes), con el mismo tope de 50 al día entre todas. El recordatorio, en 02, 03, 04, 05 y 07, y **sin modo ensayo: va a los clientes**. El puerto 1801 contestó en las 9. Primera pasada, a los 45 s del reinicio: 2 cobros de Padre Hidalgo escritos y timbrados (folios 0001635 y 0001636, con UUID). El recordatorio a clientes **salió el mismo día**, a las 12:21: el ensayo del 18 sólo había usado 21 de los 50 del tope, y los 29 restantes fueron a clientes (24 de Padre Hidalgo, 4 de La Piedad Abastos, 1 de Yurécuaro), todos «enviado» y ninguno a credito@. Cartera ya lo pinta como último contacto («con el estado de cuenta por correo, recordatorio automático»). *Corrección: en un primer momento se dijo que salía hasta el día siguiente* | Edgar · Claude |
-| 2026-12-19 | Un depósito de Canindo, cobrado en Kepler por 36 centavos menos, se seguía ofreciendo para repartir: la regla pedía el importe al centavo. Medido: 3 en 30 días, ninguno duplicado. Arreglado (`082905e64`): hasta un peso menos cuenta como el mismo cobro, y el servidor niega el reparto. Edgar pide revisar la nueva función de Crédito y reestructurar sus pantallas: §8, propuesta con D13–D17 por firmar | Edgar · Claude |
+| 2026-12-19 | Un depósito de Canindo, cobrado en Kepler por 36 centavos menos, se seguía ofreciendo para repartir: la regla pedía el importe al centavo. Medido: 3 en 30 días, ninguno duplicado. Arreglado (`082905e64`): hasta un peso menos cuenta como el mismo cobro, y el servidor niega el reparto. Edgar pide revisar la nueva función de Crédito y reestructurar sus pantallas: §8, propuesta con D13–D17 por firmar. Edgar agrega el control de depósitos (qué falta depositar, qué ya se depositó, qué falta ligar del banco): medido, sale de la conciliación que ya existe; 70 cobros sin depósito ligado, 53 de ellos a la BB 3660, sin descarga desde el 31-ago (D18) | Edgar · Claude |
 
 ---
 
@@ -297,7 +297,7 @@ Las 555 cuentas con factura viva de la 01, 06 y 08:
 
 > Pedido de Edgar, 2026-12-19: *«con este cambio de cobros automáticos, revisa cuál sería la nueva función de
 > crédito y cobranza»*, y *«una re-estructuración de las interfaces»*. Es **grande** (dos papeles, cambia pantallas
-> que otros leen y retira pantallas con su llave): no se escribe código sin la firma de D13–D17.
+> que otros leen y retira pantallas con su llave): no se escribe código sin la firma de D13–D18.
 
 ### 8.1 Lo medido
 
@@ -312,6 +312,16 @@ del rol `credito_cobranza` (cuenta llamadas a la API, no pantallas abiertas).
 - **La Suite pierde la carrera.** De los 141 cobros cuyo depósito sí traía el código, en **97** Crédito lo capturó
   antes de que el depósito llegara a la Suite: la descarga llega al día siguiente del movimiento (tres días después
   de un fin de semana). La Suite lo reconoce como «ya en Kepler» y no lo duplica, pero no le quita trabajo a nadie.
+- **El control de depósitos ya existe a medias, y nadie lo ve.** La conciliación del cierre de bancos
+  (`finance.bank_recon_matches`) liga cada movimiento del banco con su documento de Kepler, cobros incluidos:
+  - **Cobrado y depositado**: 910 de los 980 cobros tienen su depósito ligado.
+  - **Cobrado sin depósito ligado**: 70 (56 en efectivo), de 4 a 30 días. **53 son de la cuenta BB 3660**, casi todos
+    de Canindo: la cuenta está dada de alta en la Suite pero **su último movimiento es del 31-ago**. O su descarga dejó
+    de subirse, o Crédito captura los cobros a una cuenta que ya no recibe depósitos; ninguno de los dos se ve hoy.
+  - **Depositado sin documento** («falta ligar»): 485 entradas del banco sin conciliar en 30 días, 333 con más de 3
+    días. La mayoría son ventas de tienda, no cobros de clientes; separar la cola de clientes ya lo hace
+    Depósitos por identificar (`[CSU.51]`), que tiene **cero** identificaciones desde que existe: sólo está en el
+    menú de Telemarketing.
 - **El día de Crédito en la Suite** (días con uso, de 30): la ficha del cliente en Cartera, 24 días, unas 45 al día;
   enviar el estado de cuenta por WhatsApp, 24 días, unas 37 al día; cerrar centavos sueltos (Ajuste Abono), 19;
   documentos de venta y guía de cobranza, 18; autorizar pedidos, 5; la bandeja de cobros del banco, **4**.
@@ -371,9 +381,9 @@ Lo que está mal en el conjunto:
 - **Llaves cruzadas**: Sin límite y Por autorizar piden en el servidor `FINANCE_PEDIDOS_AUTORIZAR`, distinta de la
   de su ruta: quien ve Cartera sin poder autorizar ve las pestañas y recibe un error.
 
-### 8.4 La propuesta: un apartado «Crédito» con cuatro pantallas
+### 8.4 La propuesta: un apartado «Crédito» con cinco pantallas
 
-Una entrada en el menú de Finanzas, abierta en la primera. Cada pantalla contesta **una** pregunta y tiene su tipo
+Una entrada en el menú de Finanzas, abierta en Por decidir (o en Depósitos, si D18 se firma). Cada pantalla contesta **una** pregunta y tiene su tipo
 ([`TIPOS_DE_PANTALLA.md`](../../TIPOS_DE_PANTALLA.md)):
 
 | Pantalla | Tipo | La pregunta | Qué junta | Qué se retira |
@@ -381,6 +391,7 @@ Una entrada en el menú de Finanzas, abierta en la primera. Cada pantalla contes
 | **Por decidir** | bandeja | ¿Qué espera hoy una decisión mía? | depósitos que la Suite no pudo aplicar (sin cliente, varias cuentas, no cuadra, pago de más, PUE), cobros rechazados, en duda o sin timbre, pedidos detenidos por crédito, fichas que subió el cliente, clientes nuevos por decidir; cada renglón con **una** acción y su motivo | Bancos › Cobros de clientes (vista «A mano»), Cobranza › Abonos sin cobro y Fichas de clientes, la cola de clientes de Depósitos por identificar, el «Para decidir» de Por autorizar, la banda de pagos por registrar de Cartera |
 | **Por cobrar** | bandeja | ¿A quién le cobro hoy? | vencidos y compromisos que vencen, del mayor vencido al menor; en el renglón, el último contacto (correo automático, WhatsApp, rebote) y los botones de contacto | Cartera › Por día |
 | **Clientes** | lista → detalle | ¿Cómo está este cliente? | la ficha de hoy, **única** fuente de la deuda: estado de cuenta, facturas, pagos, compromisos, límite; «sin límite» es un filtro | Cartera › Sin límite. Por autorizar y Facturación abren esta ficha en vez de repetir la deuda |
+| **Depósitos** (Edgar, 2026-12-19) | tablero | ¿Está en el banco todo lo cobrado, y todo lo del banco tiene su cobro? | por sucursal y día: **cobrado y depositado**, **falta depositar** (cobro en Kepler sin depósito ligado, con su edad, su vendedor y su cuenta) y **falta ligar** (entrada del banco de un cliente sin cobro en Kepler); arriba de todo, **las cuentas cuya descarga no llega**, porque lo que va a ellas no se puede controlar. Cada cifra abre sus documentos. Sale de la conciliación que ya existe (`bank_recon_matches`), sin otra liga | la cola de clientes de Depósitos por identificar (que pasa a este apartado) |
 | **Lo que hizo la Suite** | lista | ¿Qué registró, repartió, autorizó o envió la Suite sola? | cobros escritos y repartidos, pedidos que pasaron solos, recordatorios enviados y rebotados; acuse del día | la banda «Registrados por la Suite» de Cartera y «Pasaron solos» de Por autorizar |
 
 Se quedan donde están: la guía de cobranza (Facturación, que es de Telemarketing), el alta de clientes (Comercial)
@@ -392,9 +403,10 @@ y Cobranza › Cobros, los comprobantes de cobros ya capturados, hasta medir qui
 |---|---|---|
 | **D13** | La función de Crédito pasa a ser decidir lo que la Suite no puede, cobrar, cuidar el riesgo y revisar lo automático (§8.2) | **Sí**, y se le anuncia a Crédito cuando L1 o L2 muevan el volumen: hoy sería anunciar algo que no pasa |
 | **D14** | El orden: L2 (la descarga el mismo día: una persona y una hora) primero, porque cuesta poco; L1 (el efectivo de ruta) como fase propia, que es la que mueve el 70 %; las pantallas en paralelo | **Sí**, en ese orden |
-| **D15** | Las cuatro pantallas y lo que retiran (§8.4), en rebanadas: primero **Por decidir** (junta seis lugares), luego Lo que hizo la Suite, Por cobrar y Clientes | **Sí**. Cada pantalla vieja se retira hasta que Crédito hizo su día completo en la nueva, en su computadora (ley 15), con su llave recorrida en las tres capas |
+| **D15** | Las pantallas y lo que retiran (§8.4), en rebanadas: después de Depósitos (D18), **Por decidir** (junta seis lugares), luego Lo que hizo la Suite, Por cobrar y Clientes | **Sí**. Cada pantalla vieja se retira hasta que Crédito hizo su día completo en la nueva, en su computadora (ley 15), con su llave recorrida en las tres capas |
 | **D16** | Retirar el escritor viejo de cobros (Fichas de clientes › «Registrar el cobro en Kepler»: no timbra y está apagado en las nueve) | **Sí**: un solo camino que escribe cobros (ley 9) |
 | **D17** | Por autorizar y Sin límite piden en la ruta la misma llave que en el servidor, y se esconden a quien no la tiene | **Sí** (ley 8) |
+| **D18** | **El control de depósitos** (pedido de Edgar, 2026-12-19): la pantalla Depósitos (§8.4) va **primero**, antes que Por decidir, porque es dinero que hoy nadie ve: cobros sin depósito ligado de hasta 30 días y una cuenta sin descarga desde el 31-ago. Antes de construirla, Tesorería dice qué pasa con la BB 3660 | **Sí**, y lo de la BB 3660 hoy mismo, sin esperar a la pantalla |
 
 ### 8.6 Lo que sigue después de la firma
 
