@@ -23,7 +23,7 @@ import { crearBaseDesechable, type BaseDesechable } from '../trece-mas-trece/bas
 import { generarAlmacen, type Almacen } from '../trece-mas-trece/piso';
 import { Recuento13Service } from '../trece-mas-trece/recuento13.service';
 import { correrEscenario, TENANT, type Escenario, type ResultadoDelPiso } from '../trece-mas-trece/simulador-de-piso.arnes-it';
-import { DEFINICION_CLASES_ABC, DEFINICION_DIFERENCIA_MINIMA, DEFINICION_PLAZO_DIAS, DEFINICIONES_SEGUIMIENTO, LISTAS_SEGUIMIENTO, prioridad } from './seguimiento';
+import { DEFINICION_CLASES_ABC, DEFINICION_DIFERENCIA_MINIMA, DEFINICION_PLAZO_DIAS, DEFINICIONES_SEGUIMIENTO, LISTAS_SEGUIMIENTO, prioridad, SQL_LISTAS_SEGUIMIENTO } from './seguimiento';
 import { SeguimientoService, type FollowUpRow } from './seguimiento.service';
 import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
@@ -253,6 +253,114 @@ suite('[ICR.SEG.3] La API del seguimiento (servicio real, rol de la app, base de
     expect(r.done).toMatchObject({ quantity: 24, unit: 'CJA', unit_factor: 12 });
     const item = (await base.knex('commercial.inventory_count_recounts').where({ id: caja.task_id }).first('item_id')).item_id as string;
     expect((await fila(item)).recount).toMatchObject({ quantity: 24, typed_quantity: 2, unit: 'CJA', unit_factor: 12, unit_factor_source: 'erp_resuelto' });
+  });
+
+  it('[ICR.SEG.13] varias unidades en una captura: 1 caja de 12 + 5 piezas = 17 piezas, la nota dice las dos y repetirla no duplica', async () => {
+    const w = (await base.knex('commercial.warehouses').where({ id: almacen }).first('kepler_code')) as { kepler_code: string };
+    // Una tarea viva con costo de pieza (el testigo de la caja), de quien la tenga.
+    let quien: string | null = null;
+    let tarea: { task_id: string; sku: string | null } | undefined;
+    for (const p of ['c1', 'c2']) {
+      const mias = await seg(u[p]).misTareas();
+      const { rows: conCosto } = (await base.knex.raw(
+        `SELECT btrim(c1) AS sku FROM kepler_ods.kdii WHERE sucursal = ? AND btrim(c1) = ANY(?::text[]) AND NULLIF(regexp_replace(c77::text, '[^0-9.]', '', 'g'), '')::numeric > 0`,
+        [w.kepler_code, mias.map((t) => t.sku ?? '')],
+      )) as { rows: { sku: string }[] };
+      tarea = mias.find((t) => conCosto.some((c) => c.sku === t.sku));
+      if (tarea) { quien = p; break; }
+    }
+    expect(tarea).toBeDefined();
+    await base.knex.raw(`UPDATE kepler_ods.kdii SET c80 = 'CJA', c81 = 12, c78 = c77::numeric * 12 WHERE sucursal = ? AND btrim(c1) = ?`, [w.kepler_code, tarea!.sku]);
+    const yo = seg(u[quien!]);
+
+    // ⛔ La forma mala se rechaza antes de tocar nada; una unidad sin equivalencia, también.
+    await expect(yo.contar(tarea!.task_id, { parts: [{ unit: 'CJA', quantity: 0 }] })).rejects.toThrow('cada parte lleva una cantidad mayor que cero');
+    expect(await codigo(yo.contar(tarea!.task_id, { parts: [{ unit: 'CJA', quantity: 1 }, { unit: 'BOLSA', quantity: 2 }] }))).toBe('UNIDAD_SIN_EQUIVALENCIA');
+
+    const r = await yo.contar(tarea!.task_id, { parts: [{ unit: 'cja', quantity: 1 }, { unit: 'PZA', quantity: 5 }] });
+    expect(r.done).toMatchObject({ quantity: 17, unit: 'PZA', unit_factor: 1, repeated: false });
+    const item = (await base.knex('commercial.inventory_count_recounts').where({ id: tarea!.task_id }).first('item_id', 'note')) as { item_id: string; note: string };
+    expect(item.note).toMatch(/contó 1 CJA \+ 5 PZA \(17 PZA\)/);
+    expect((await fila(item.item_id)).recount).toMatchObject({ quantity: 17, typed_quantity: 17, unit: 'PZA', unit_factor: 1, unit_factor_source: 'erp_resuelto' });
+
+    // La misma captura dicha de otra forma (17 piezas) es la misma: no duplica. Otra cantidad se rechaza.
+    expect((await yo.contar(tarea!.task_id, { quantity: 17 })).done.repeated).toBe(true);
+    expect((await yo.contar(tarea!.task_id, { parts: [{ unit: 'CJA', quantity: 1 }, { unit: 'PZA', quantity: 5 }] })).done.repeated).toBe(true);
+    expect(await codigo(yo.contar(tarea!.task_id, { parts: [{ unit: 'CJA', quantity: 1 }, { unit: 'PZA', quantity: 6 }] }))).toBe('TAREA_YA_HECHA');
+  });
+
+  it('[ICR.SEG.14] el recorrido: tienda antes que bodega, se cuenta por lugar, la tarea cierra con la suma y las paradas no se cuelan en el inventario', async () => {
+    await mig('20261218141147_icr_seg_14_paradas_del_recorrido.js').up(base.knex);
+    // Una tarea viva de c1 o c2 (la que no usó el caso anterior).
+    let quien: string | null = null;
+    let tarea: { task_id: string; count_id: string } | undefined;
+    for (const p of ['c1', 'c2']) {
+      tarea = (await seg(u[p]).misTareas())[0];
+      if (tarea) { quien = p; break; }
+    }
+    expect(tarea).toBeDefined();
+    const yo = seg(u[quien!]);
+    const madre = (await base.knex('commercial.inventory_count_recounts').where({ id: tarea!.task_id }).first('item_id', 'product_id')) as { item_id: string; product_id: string };
+
+    // El mapa del producto, puesto por la prueba: una ubicación en tienda y otra en bodega. La de bodega lleva un número
+    // de recorrido MENOR: el orden no se le pide a `pick_sequence` solo (DS14, tienda primero).
+    const [binT, binB, binOtro] = (await base.knex('commercial.warehouse_bins').where({ warehouse_id: almacen }).orderBy('code').limit(3).select('id', 'code')) as { id: string; code: string }[];
+    expect(binOtro).toBeDefined();
+    await base.knex('commercial.warehouse_bins').where({ id: binT.id }).update({ zona: 'T', pasillo: 'A', pick_sequence: 500 });
+    await base.knex('commercial.warehouse_bins').where({ id: binB.id }).update({ zona: 'B', pasillo: 'A', pick_sequence: 5 });
+    await base.knex('commercial.bin_assignments').where({ warehouse_id: almacen, product_id: madre.product_id }).whereNull('deleted_at')
+      .update({ deleted_at: base.knex.fn.now(), deleted_by: u['edgar'] });
+    for (const b of [binT, binB])
+      await base.knex('commercial.bin_assignments').insert({ tenant_id: TENANT, warehouse_id: almacen, product_id: madre.product_id, bin_id: b.id, presentacion: 1, papel: 'exhibicion_tienda' });
+
+    const ruta = await yo.miRecorrido();
+    const dondeVa = ruta.steps.flatMap((s) => s.stops.filter((p) => p.task_ids.includes(tarea!.task_id)).map((p) => `${s.key} ${p.bin_code}`));
+    expect(dondeVa).toEqual([`T-A ${binT.code.trim()}`, `B-A ${binB.code.trim()}`]);
+
+    // ⛔ Con lugar en el mapa, «Lo que no tiene lugar» no aplica.
+    expect(await codigo(yo.contarParada(tarea!.task_id, { bin_code: null, quantity: 1 }))).toBe('PARADA_CON_LUGAR');
+
+    const r1 = await yo.contarParada(tarea!.task_id, { bin_code: binT.code, quantity: 3 });
+    expect(r1.task).toEqual({ status: 'tomada', quantity: null, pending_stops: [binB.code.trim()] });
+    // Doble clic: la misma suma no duplica; otra se rechaza. La captura de un solo golpe ya no se puede mezclar.
+    expect((await yo.contarParada(tarea!.task_id, { bin_code: binT.code.toLowerCase(), quantity: 3 })).stop.repeated).toBe(true);
+    expect(await codigo(yo.contarParada(tarea!.task_id, { bin_code: binT.code, quantity: 4 }))).toBe('PARADA_YA_CONTADA');
+    expect(await codigo(yo.contar(tarea!.task_id, { quantity: 9 }))).toBe('USA_EL_RECORRIDO');
+
+    // «Lo vi en otro lugar» se suma, pero no reemplaza a la bodega.
+    const r2 = await yo.contarParada(tarea!.task_id, { bin_code: binOtro.code, quantity: 2 });
+    expect(r2.task.pending_stops).toEqual([binB.code.trim()]);
+
+    const r3 = await yo.contarParada(tarea!.task_id, { bin_code: binB.code, quantity: 4 });
+    expect(r3.task).toEqual({ status: 'hecha', quantity: 9, pending_stops: [] });
+    expect(r3.route.tasks.map((t) => t.task_id)).not.toContain(tarea!.task_id);
+
+    // El testigo, por SQL: la tarea con la suma y Kepler al cerrar; tres paradas sin producto propio.
+    const t = (await base.knex('commercial.inventory_count_recounts').where({ id: tarea!.task_id }).first('status', 'quantity', 'qty_factor', 'book_qty', 'note')) as
+      { status: string; quantity: string; qty_factor: string; book_qty: string | null; note: string };
+    expect([t.status, Number(t.quantity), Number(t.qty_factor)]).toEqual(['hecha', 9, 1]);
+    expect(t.book_qty === null ? null : Number(t.book_qty)).toBe((await testigo(madre.item_id)).kepler);
+    expect(t.note.split('\n').filter((l) => / contó 3 \S+ \(3 \S+\) en | contó 2 \S+ \(2 \S+\) en | contó 4 \S+ \(4 \S+\) en /.test(l))).toHaveLength(3);
+    const hijas = (await base.knex('commercial.inventory_count_recounts').where({ parent_id: tarea!.task_id }).select('list', 'item_id', 'status')) as { list: string; item_id: string | null; status: string }[];
+    expect(hijas).toHaveLength(3);
+    expect(hijas.every((h) => h.list === 'seguimiento_parada' && h.item_id === null && h.status === 'hecha')).toBe(true);
+
+    // Ya cerrada: la misma parada repetida no cambia nada; una nueva se rechaza.
+    expect((await yo.contarParada(tarea!.task_id, { bin_code: binB.code, quantity: 4 })).stop.repeated).toBe(true);
+    expect(await codigo(yo.contarParada(tarea!.task_id, { bin_code: (await base.knex('commercial.warehouse_bins').where({ warehouse_id: almacen }).orderBy('code').offset(3).first('code')).code, quantity: 1 }))).toBe('TAREA_YA_HECHA');
+
+    // ⛔ Las paradas no entran a lo que lee el inventario: quién contó el producto, y los recuentos del folio que leen
+    // la compuerta y el informe (que apartan el seguimiento con SQL_LISTAS_SEGUIMIENTO).
+    expect((await seg(u['edgar']).ficha(folio, madre.item_id)).counted_by.map((p) => p.user_id)).not.toContain(u[quien!]);
+    const { rows: [fuga] } = (await base.knex.raw(
+      `SELECT count(*)::int AS n FROM commercial.inventory_count_recounts WHERE count_id = ? AND list NOT IN (${SQL_LISTAS_SEGUIMIENTO})`,
+      [tarea!.count_id],
+    )) as { rows: { n: number }[] };
+    const { rows: [sinSeguimiento] } = (await base.knex.raw(
+      `SELECT count(*)::int AS n FROM commercial.inventory_count_recounts WHERE count_id = ? AND list NOT LIKE 'seguimiento%'`,
+      [tarea!.count_id],
+    )) as { rows: { n: number }[] };
+    expect(fuga.n).toBe(sinSeguimiento.n);
   });
 
   it('la tarea de otra persona y la ubicación que no existe se rechazan; la que existe queda en la ficha', async () => {

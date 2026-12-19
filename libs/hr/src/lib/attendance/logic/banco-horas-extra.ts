@@ -15,6 +15,8 @@ import { diasEntre } from './fechas';
  * autorizó. No se guarda: una checada que llega tarde o un «Horario distinto» capturado después
  * corrigen el saldo solos. Lo único guardado son los AJUSTES de RH (`hr.overtime_adjustments`).
  */
+// `[RH.33.1]` En prod el arranque lo fija `HR_OVERTIME_SINCE` (ops/k3s/41-redis-worker-api.yaml): el 18-dic-2026 Edgar
+// reinició el banco y todos arrancan en cero. El valor de abajo es el de las pruebas y el desarrollo local.
 export const HORAS_EXTRA_DESDE = process.env['HR_OVERTIME_SINCE'] || '2026-09-24';
 
 /** Un ajuste vigente (no anulado), como lo lee el servicio. */
@@ -38,7 +40,9 @@ export function bancoHorasExtra(p: {
 
   const porCodigo = new Map<string, HrAjusteHorasExtraDto[]>();
   for (const a of p.ajustes) {
-    if (a.fecha > hasta) continue;
+    // `[RH.33.1]` Un ajuste de antes del arranque tampoco cuenta: al reiniciar el banco (18-dic-2026, Edgar) el
+    // «saldo que traía» de antes quedaría sumando y la persona no arrancaría en cero.
+    if (a.fecha > hasta || a.fecha < desde) continue;
     if (!porCodigo.has(a.personCode)) porCodigo.set(a.personCode, []);
     (porCodigo.get(a.personCode) as HrAjusteHorasExtraDto[]).push({
       id: a.id, fecha: a.fecha, minutos: a.minutos, motivo: a.motivo, creadoPor: a.creadoPor, creadoEn: a.creadoEn,

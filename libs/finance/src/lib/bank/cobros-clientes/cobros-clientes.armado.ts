@@ -182,7 +182,10 @@ export function facturasParaRepartir(hechos: HechosCobrosClientes, sucursal: str
   const c = cliente.trim().toUpperCase();
   return hechos.facturas
     .filter((f) => f.sucursal === sucursal && f.cliente.trim().toUpperCase() === c && esFacturaFiscal(f.doc_code) && Number(f.saldo) > 0.005)
-    .map((f) => ({ docto: doctoDe(f), folio: f.folio, date: f.fecha, due_date: f.vencimiento, amount: Number(f.importe), balance: Math.round(Number(f.saldo) * 100) / 100 }))
+    .map((f) => ({
+      docto: doctoDe(f), folio: f.folio, date: f.fecha, due_date: f.vencimiento, amount: Number(f.importe), balance: Math.round(Number(f.saldo) * 100) / 100,
+      ...(f.metodo_pago !== undefined ? { payment_method: f.metodo_pago } : {}),
+    }))
     .sort((a, b) => (a.date + a.docto).localeCompare(b.date + b.docto));
 }
 
@@ -191,7 +194,10 @@ export function facturasDeLaCuenta(hechos: HechosCobrosClientes, sucursal: strin
   const c = cliente.trim().toUpperCase();
   return hechos.facturas
     .filter((f) => f.sucursal === sucursal && f.cliente.trim().toUpperCase() === c && Number(f.saldo) > 0.005)
-    .map((f) => ({ doc_code: f.doc_code, folio: f.folio, importe: Number(f.importe), saldo: Number(f.saldo), fecha: f.fecha, vencimiento: f.vencimiento }));
+    .map((f) => ({
+      doc_code: f.doc_code, folio: f.folio, importe: Number(f.importe), saldo: Number(f.saldo), fecha: f.fecha, vencimiento: f.vencimiento,
+      ...(f.metodo_pago !== undefined ? { metodo_pago: f.metodo_pago } : {}),
+    }));
 }
 
 /**
@@ -259,7 +265,9 @@ export function cuentasParaRepartir(
  *    documento con saldo, fiscal o no): con dos, el dinero puede ser de cualquiera. ⭐ No se pide «una sola cuenta»: el
  *    mismo código existe en las nueve sucursales (el maestro no está sincronizado), y medido el 2026-12-18 los 12
  *    depósitos «sin factura exacta» que esperaban a Crédito reconocían 9 cuentas cada uno; con esa regla no se
- *    repartía ninguno. Y esa cuenta es de las que se pueden repartir (`cuentasParaRepartir`: forma de pago medida,
+ *    repartía ninguno. Sólo cuentan las sucursales donde la Suite registra cobros (`activas`): CEDIS tiene remisiones
+ *    abiertas de 349 clientes y **cero** cobros en Kepler en 120 días (medido el 2026-12-18), así que ningún depósito
+ *    se aplica ahí, y con ella en la cuenta ningún código quedaba con una sola. Y esa cuenta es de las que se pueden repartir (`cuentasParaRepartir`: forma de pago medida,
  *    sucursal encendida, facturas que alcanzan, Kepler sin el cobro);
  *  - la Suite nunca lo intentó (lo rechazado o en duda espera a una persona);
  *  - ⛔ Kepler no tiene **ningún** cobro de **ninguna** de esas cuentas desde 3 días antes del depósito, de cualquier
@@ -268,7 +276,7 @@ export function cuentasParaRepartir(
  *
  * La regla de imputación: si una factura viva vale exactamente el depósito, ésa (la más vieja, si hay varias): el cliente
  * pagó esa factura. Si no, de la más vieja a la más nueva, y la última se paga en parte. Sólo facturas fiscales fechadas
- * hasta el depósito; hasta `FACTURAS_MAXIMAS_POR_COBRO`.
+ * hasta el depósito; hasta `FACTURAS_MAXIMAS_POR_COBRO`. Y todas timbradas `PPD`: con una viva PUE o sin timbre, no reparte.
  */
 export function repartoAutomatico(
   x: CobroClienteDto,
@@ -280,7 +288,8 @@ export function repartoAutomatico(
   if (x.registro) return null;
   const de = (k: { sucursal: string; cliente: string }) => (o: { sucursal: string; cliente: string }) =>
     o.sucursal === k.sucursal && o.cliente.trim().toUpperCase() === k.cliente.trim().toUpperCase();
-  const conSaldo = x.cuentas.filter((k) => hechos.facturas.some((f) => de(k)(f) && Number(f.saldo) > 0.005 && f.fecha <= x.fecha_banco));
+  const conSaldo = x.cuentas.filter((k) => activas.has(k.sucursal)
+    && hechos.facturas.some((f) => de(k)(f) && Number(f.saldo) > 0.005 && f.fecha <= x.fecha_banco));
   if (conSaldo.length !== 1) return null;
   const cuentas = cuentasParaRepartir(x, hechos, textos, activas, formasMedidas);
   if (cuentas.length !== 1 || !de(conSaldo[0])(cuentas[0])) return null;
@@ -292,6 +301,10 @@ export function repartoAutomatico(
     .filter((f) => f.sucursal === sucursal && f.cliente.trim().toUpperCase() === cliente && esFacturaFiscal(f.doc_code)
       && Number(f.saldo) > 0.005 && f.fecha <= x.fecha_banco)
     .sort((a, b) => (a.fecha + doctoDe(a)).localeCompare(b.fecha + doctoDe(b)));
+  // ⛔ Sólo una factura PPD lleva complemento de pago: Kepler no ofrece una PUE ni una sin timbre en el cobro CFDI. Y si
+  // el cliente debe alguna de ésas, el dinero pudo ser para ella: decide Crédito (medido el 2026-12-18: 7 PUE y 14 sin
+  // timbre vivas, en 5 y 11 clientes; el primer reparto automático se rechazó por una PUE).
+  if (vivas.some((f) => f.metodo_pago !== 'PPD')) return null;
   const importe = Math.round(x.importe * 100);
   const exacta = vivas.find((f) => Math.round(Number(f.saldo) * 100) === importe);
   if (exacta) return { sucursal, cliente, facturas: [{ docto: doctoDe(exacta), monto: importe / 100 }] };

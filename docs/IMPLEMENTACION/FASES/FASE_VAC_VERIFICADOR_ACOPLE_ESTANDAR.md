@@ -459,3 +459,27 @@ Hallazgos aparte: **14 SKUs** con la presentación más cara por unidad que la u
 **Cierre (2026-12-03):** PR **#686**. Al re-probar sobre `main` salieron 5 `any` en renglones nuevos de `kp.service.ts` (compuerta de boundary, recaída de §8.0b 8 y 69): `FilaKdii` para las filas de `kdii`, y la búsqueda en `c102` pasa a `filasPorC102`, un método tipado, con lo que el renglón original de la búsqueda por índice queda igual que en `main`. Mismas pruebas, mismo comportamiento.
 
 **Protocolo:** las observaciones del PM de este ciclo están en `ONBOARDING.md` §8.0b **136–140**. Del PM: sólo Edgar fusiona; el dato maestro de otra área se entrega como lista a su dueño (el `89036`); un pedido que choca con una decisión vieja se cumple por su motivo (el historial). Mías: el decode de Kepler se importa del primitivo; la prueba de componente lee el `textContent`.
+
+## 18. `[VAC.CUB.1]` El mayoreo de lo que se vende por cubeta o bulto (2026-12-04)
+
+**El reporte:** la lista de Compras del 2026-11-26 separó 4 productos (51008, 57009, 95216, 99191) que en Kepler sí tienen descuento «desde 3» y en el verificador no salían. No era de Compras: era nuestro.
+
+**La causa:** `analytics.v_label_prices` resuelve la unidad base (`kdii.c11`) a la llave con la que busca el escalón en `kdpv_prod_util.c2`, y mandaba todo lo que no fuera `KG`, gramaje, `PAQ` o `CJA` a `PZA`. Con base `CUB`/`BTO` buscaba el escalón de una pieza que el producto no tiene: el de su cubeta no salía, y donde Kepler conserva un escalón `PZA` viejo se publicaba ése (99205, bulto de $568.20: «desde 3 a $320.03», 44 % abajo).
+
+**El árbitro (regla 10, ADR-059; prod, sólo lectura, 2026-12-04):** `kdm2` U-D, 120 días, tiendas 01–08, renglones de 3 o más de los 12 SKUs con base cubeta/bulto. Kepler cobró el escalón de la **propia** unidad **172** veces (57009: 91; 99040: 78; 99010: 3 de 3) y uno de `PZA` o `KG` **0**. Es la regla 2 de `ERP_KEPLER.md` §2.7 `[E.24]`.
+
+**El arreglo:** migración `20261204082056_v_label_prices_mayoreo_cubeta_bulto.js` (`CREATE OR REPLACE`, conserva permisos): la cubeta y el bulto buscan su llave. `grouped` sigue siendo PAQ/CJA, así que su escalón viaja en `wholesale_piece_*` («el mayoreo de la base», como lo leen el verificador y el motor de cotizaciones). El cotizador ya cobraba bien (arma la escalera de `kdpv_prod_util` por la unidad propia: 57009 cotizado a $1,484.18 y 99010 a $777.60, con fuente `volume_qty`); la vista sólo es su respaldo sin escalera y ninguno de los 9 lo usó en 180 días. El resto del `ELSE` (`PZA`, vacía, `SER`, `IND`) no se tocó: no se midió. En el verificador, `palabraBase` toma el nombre de `unidadLegible` (el diccionario común) para `KG`/`PAQ`/`CJA`/`BTO`/`CUB`: «Llevando 3 o más **cubetas**», no «piezas».
+
+**Antes / después, sobre toda la vista (84,205 renglones):** cambian **81** = 9 SKUs × 9 tiendas, todos de base CUB/BTO y sólo en columnas de mayoreo. Negativa del instrumento: un cambio sembrado en 51008 da 9 pares.
+
+| SKU | Antes | Después | Con qué se sostiene |
+|---|---|---|---|
+| 51008, 57009, 95216, 99191 | sin mayoreo | «desde 3», el de su cubeta/bulto | 57009: 91 cobros a ese escalón |
+| 99040 | `PAQ` fantasma 3+ (el verificador ya lo ocultaba, `[VAC.PAQ.1]`) | «desde 3 cubetas» | 78 cobros a ese escalón |
+| 99010 | `PZA` 3+ | «desde 3 cubetas» | 3 de 3 cobros |
+| 57007 | `PZA` «desde 3» | «desde 5 cubetas» | el «desde 3» queda refutado (9 ventas de 3–4 a lista en noviembre); el «desde 5» es el que Kepler declara pero **no tiene venta que lo confirme**: lo de 5+ salió a un precio que también se cobra en 1–2 (nivel por cliente, §2.7) |
+| 44153, 99205 | `PZA` «desde 3» | sin mayoreo | escalón de una unidad que el producto no tiene; sin tramo propio va la lista |
+
+**Pruebas:** API `kp` 81 (2 nuevas; negativa: con la palabra vieja la nueva se pone roja), pantalla 95 (`verificador-procedencia`, `tienda-verificador`), ensayo de la migración en `:5442` dentro de una transacción con ROLLBACK (antes reproduce el defecto, después lo corrige, `up` idempotente, `down` deja la definición original con el mismo md5, 0 residuos), `tsc` de la API 0, lint 0 en renglones nuevos.
+
+**Lo que no cubre, dicho:** `commercial.product_label_prices` (la llena `label-compute.js`, con el mismo mapeo) conserva el defecto para quien todavía la lee (`[VAC.D1.1]`); un importer no se extiende. Los escalones de una unidad que el producto no tiene son de Compras (`[VAC.CUB.2]`). **Se mide al desplegar:** 51008 en el verificador de una tienda: «Llevando 3 o más cubetas, $234.00». **Re-medido el 2026-12-18**, antes del PR: cambian los mismos 81 renglones; Kepler movió el precio de 57009 (3+ a $1,457.68) y de 99040 (3+ a $55.00) desde el 4-dic.

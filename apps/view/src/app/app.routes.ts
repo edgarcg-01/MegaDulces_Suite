@@ -110,6 +110,13 @@ export const routes: Routes = [
     path: 'pedido/:folio',
     loadComponent: () => import('./modules/almacen/pages/pedido-publico.component').then(m => m.PedidoPublicoComponent),
   },
+  // `[PDV.VAL]` R1d El cliente pide la factura desde el QR de su ticket de la caja, en su celular y sin cuenta. Mismo molde
+  // que `deposito/:token`: al tope, fuera del layout y sin guard; la autoridad es el código del papel (128 bits al azar),
+  // que el servidor busca por su huella en cada uso. `factura` está en `RUTAS_PUBLICAS`.
+  {
+    path: 'factura/t/:token',
+    loadComponent: () => import('./modules/tienda/factura-qr/factura-qr.component').then(m => m.FacturaQrComponent),
+  },
   // ⭐⭐ `[CG.84]` **FIRMAR SIN INICIAR SESIÓN.** Edgar, 2026-10-13: *"el no password para
   // firmar"*.
   //
@@ -1744,6 +1751,20 @@ export const routes: Routes = [
         canDeactivate: [unsavedChangesGuard]
       },
       {
+        // `[PQ.112.5]` N2 — el apartado «Vale de entrada»: las facturas del SAT que esperan su vale (abre en Padre
+        // Hidalgo, DN4) y los avisos confirmados. La llave del aviso (DN2).
+        path: 'vale-entrada',
+        loadComponent: () => import('./modules/compras/pages/compras-vale-entrada.component').then(m => m.ComprasValeEntradaComponent),
+        canActivate: [permissionGuard(Permission.COMPRAS_AVISO_ENTREGA)],
+        data: { vista: 'pendientes' }
+      },
+      {
+        path: 'vale-entrada/confirmadas',
+        loadComponent: () => import('./modules/compras/pages/compras-vale-entrada.component').then(m => m.ComprasValeEntradaComponent),
+        canActivate: [permissionGuard(Permission.COMPRAS_AVISO_ENTREGA)],
+        data: { vista: 'confirmadas' }
+      },
+      {
         // `[PQ.151]` Un aviso de entrega ya confirmado (o cancelado), con lo que se decidió de cada concepto.
         path: 'avisos-entrega/:id',
         loadComponent: () => import('./modules/compras/pages/compras-aviso-entrega.component').then(m => m.ComprasAvisoEntregaComponent),
@@ -2085,9 +2106,11 @@ export const routes: Routes = [
          * ⭐ `[ICR.SEG.4]` **«Buscar y recontar»**: el teléfono de la sucursal en el seguimiento del inventario. Pantalla de
          * foco, fuera del shell, como Recontar. Sin guard propio: la llave es la tarea que Prevención designó y la decide el
          * servidor (`GET follow-up-tasks/mine` sólo devuelve las de quien pregunta).
+         * `[ICR.SEG.14]` Desde el recorrido (DS13–DS15) se cuenta por lugar: toda la tienda, luego la bodega, pasillo por
+         * pasillo (`GET follow-up-tasks/mine/route`).
          */
         path: 'inventory/seguimiento',
-        loadComponent: () => import('./modules/almacen/pages/almacen-seguimiento-contar.component').then(m => m.AlmacenSeguimientoContarComponent),
+        loadComponent: () => import('./modules/almacen/pages/almacen-seguimiento-recorrido.component').then(m => m.AlmacenSeguimientoRecorridoComponent),
       },
       {
         // `[CE.2.2]` La estación vieja de un vale se retiró (Anexo CE, D5): cerraba vales sin pedir
@@ -2650,7 +2673,9 @@ export const routes: Routes = [
       {
         path: 'cajas',
         loadComponent: () => import('./modules/tienda/pages/tienda-cajas.component').then(m => m.TiendaCajasComponent),
-        canActivate: [permissionGuard(Permission.STORE_LIVE_VER)]
+        // [MCP.71] D-71.9: aquí se abre la caja de la ruta. Quien sólo tiene esa llave ve el panel, no el monitor.
+        canActivate: [anyPermissionGuard(Permission.STORE_LIVE_VER, Permission.PREVENTA_ABRIR_CAJA_KEPLER)],
+        canDeactivate: [unsavedChangesGuard]
       },
       {
         // [SM.55] Revisión de turnos: la encargada justifica los turnos con retiros o cajón sin contar.

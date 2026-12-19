@@ -411,6 +411,25 @@ describe('[VAC.L7] KpService.getPrecio', () => {
       expect(r.mayoreo.find((t: any) => t.etiqueta === 'pieza')).toBeUndefined();
     });
 
+    // [VAC.CUB.1] Con base cubeta o bulto la vista ya trae SU escalón (51008: «desde 3 a $234.00»,
+    // arbitrado con dinero 172 a 0). Decir «piezas» de una cubeta afirmaría una unidad que no existe.
+    it('[VAC.CUB.1] con base CUB/BTO el mayoreo se nombra «cubetas»/«bultos», no «piezas»', async () => {
+      const cub = await conEtiqueta({ unit_base: 'CUB', wholesale_piece_price: 79.9, wholesale_piece_min_qty: 3 });
+      expect(cub.mayoreo).toHaveLength(1);
+      expect(cub.mayoreo[0]).toMatchObject({ etiqueta: 'pieza', desde: 3, palabra: 'cubetas', aplica_a: 'base', unidad_monto: 'c/u' });
+      const bto = await conEtiqueta({ unit_base: 'BTO', wholesale_piece_price: 79.9, wholesale_piece_min_qty: 3 });
+      expect(bto.mayoreo[0].palabra).toBe('bultos');
+    });
+
+    it('[VAC.CUB.1] lo demás no cambia: KG «kg», gramaje / PZA / base vacía «piezas»', async () => {
+      const palabra = async (unit_base: string | null) =>
+        (await conEtiqueta({ unit_base, wholesale_piece_price: 79.9, wholesale_piece_min_qty: 3 })).mayoreo[0].palabra;
+      expect(await palabra('KG')).toBe('kg');
+      expect(await palabra('500')).toBe('piezas');
+      expect(await palabra('PZA')).toBe('piezas');
+      expect(await palabra(null)).toBe('piezas');
+    });
+
     it('el gramaje califica al nombre y viaja con el producto', async () => {
       const r = await conEtiqueta({});
       expect(r.contenido).toBe('1.350 ML');

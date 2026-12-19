@@ -458,6 +458,13 @@ corrige «el más barato de tres» de E.23, que acertaba 10,871 contra 11,171 de
 
 Donde precedencia y mínimo difieren, Kepler cobró la precedencia **304** veces y el mínimo **4**.
 
+⭐ **La regla 2 vale igual con base `CUB`/`BTO`** (`[VAC.CUB.1]`, 2026-12-04): el tramo es el de la
+cubeta o el bulto, no uno de `PZA`. Arbitrado con dinero (U-D, 120 d, tiendas 01–08, renglones de 3
+o más de los 12 SKUs con esa base): tramo de la propia unidad **172**, de `PZA`/`KG` **0**. Kepler
+guarda además tramos `PZA` y `KG` en productos que no tienen pieza ni kilo (44153, 57007, 99010,
+99205; 57009): donde hubo venta no se cobraron (57007, 57009, 99010), 44153 y 99205 no vendieron en
+esos 120 días, y ya no se publican.
+
 ⚠️ Esto **explica buena parte** del «28.6 % a lista / 15.9 % abajo del tramo» del bloque de arriba:
 medidos contra la lista de la propia unidad, los renglones prorrateados caían ahí. **Excepción por
 transacción, declarada:** el ~3.7 % que no se prorratea se concentra en una capturista (3 pedidos
