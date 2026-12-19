@@ -330,6 +330,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
         route: '/tienda',
         modules: [
           { id: 'store-live', label: 'Tienda en Vivo', route: '/tienda/live', view: [Permission.STORE_LIVE_VER], manage: [] },
+          // `[MCP.71]` D-71.9: en Cajas abiertas la encargada abre la caja de la ruta. Su llave sola deja entrar y ver el panel, no el monitor.
+          { id: 'store-cajas', label: 'Cajas abiertas', route: '/tienda/cajas', view: [Permission.STORE_LIVE_VER, Permission.PREVENTA_ABRIR_CAJA_KEPLER], manage: [Permission.PREVENTA_ABRIR_CAJA_KEPLER] },
           { id: 'store-labels', label: 'Etiquetas de anaquel', route: '/tienda/etiquetas', view: [Permission.STORE_LABELS_VER], manage: [Permission.STORE_LABELS_COMPARTIR] },
           // [MKT.18] Pestaña del arqueo: la cajera escribe quién vendió cada ticket con promoción.
           { id: 'store-arqueo-promos', label: 'Promociones vendidas (quién vendió)', route: '/tienda/arqueo/promociones', view: [Permission.STORE_ARQUEO_CAPTURAR], manage: [Permission.STORE_ARQUEO_CAPTURAR] },

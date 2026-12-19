@@ -2673,7 +2673,9 @@ export const routes: Routes = [
       {
         path: 'cajas',
         loadComponent: () => import('./modules/tienda/pages/tienda-cajas.component').then(m => m.TiendaCajasComponent),
-        canActivate: [permissionGuard(Permission.STORE_LIVE_VER)]
+        // [MCP.71] D-71.9: aquí se abre la caja de la ruta. Quien sólo tiene esa llave ve el panel, no el monitor.
+        canActivate: [anyPermissionGuard(Permission.STORE_LIVE_VER, Permission.PREVENTA_ABRIR_CAJA_KEPLER)],
+        canDeactivate: [unsavedChangesGuard]
       },
       {
         // [SM.55] Revisión de turnos: la encargada justifica los turnos con retiros o cajón sin contar.
