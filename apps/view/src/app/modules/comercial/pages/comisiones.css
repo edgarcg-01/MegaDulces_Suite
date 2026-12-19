@@ -1,0 +1,224 @@
+:host { display:block; }
+.cm-page { padding:1rem 1.1rem 2rem; }
+.cm-head { display:flex; align-items:flex-start; gap:1rem; margin-bottom:1rem; }
+.cm-head h1 { margin:0; font-size:var(--fs-h2); font-weight:var(--fw-bold); color:var(--c-text-1); }
+.cm-sub { margin:.15rem 0 0; font-size:var(--fs-sm); color:var(--c-text-2); }
+.cm-sub strong { color:var(--c-text-2); font-weight:var(--fw-medium); }
+.cm-year { margin-left:auto; display:inline-flex; gap:.4rem; align-items:center; font-size:var(--fs-sm); color:var(--c-text-2); }
+.cm-year select { padding:.3rem .45rem; border:1px solid var(--border-color); border-radius:var(--r-sm,6px); background:var(--card-bg); color:var(--c-text-1); font:inherit; font-size:var(--fs-sm); }
+
+.cm-answer { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem 1.4rem; margin-bottom:.6rem;
+  padding:.5rem .8rem; border:1px solid var(--border-color); border-left:3px solid var(--action);
+  border-radius:var(--r-md,8px); background:var(--card-bg); }
+.cm-answer.abierta { border-left-color:var(--c-text-3); }
+.cm-answer-que { flex:1 1 16rem; min-width:0; }
+.cm-eyebrow { margin:0; font-size:var(--fs-micro); letter-spacing:.07em; text-transform:uppercase; color:var(--c-text-2); }
+.cm-answer-q { margin:.2rem 0 0; font-size:var(--fs-h3); font-weight:var(--fw-bold); color:var(--c-text-1); }
+.cm-answer-pie { margin:.1rem 0 0; font-size:var(--fs-micro); color:var(--c-text-2); }
+.cm-answer-monto { margin:.1rem 0 0; font-family:var(--font-mono,'Geist Mono',monospace);
+  font-size:1.5rem; font-weight:var(--fw-bold); font-variant-numeric:tabular-nums; color:var(--c-text-1); }
+
+/* RD.52 - la tira del contraste. Sin color como unica senal: cada chip lleva su numero. */
+.cm-contraste { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem 1rem; margin-bottom:1rem;
+  padding:.7rem .9rem; border:1px solid var(--border-color); border-radius:var(--r-md,8px); background:var(--card-bg); }
+.cm-contraste-tit { flex:1 1 15rem; min-width:0; }
+.cm-contraste-chips { display:flex; flex-wrap:wrap; gap:.35rem; }
+.cm-chip { display:inline-flex; align-items:baseline; gap:.3rem; padding:.2rem .5rem;
+  border:1px solid var(--border-color); border-radius:999px; font-size:var(--fs-micro); color:var(--c-text-2); }
+.cm-chip strong { color:var(--c-text-1); font-family:var(--font-mono,'Geist Mono',monospace); }
+/* Los tokens REALES son --c-bad / --c-warn / --c-ok. Escribi --c-negative/warning/positive,
+   que no existen, y el respaldo en hex los habria tapado en silencio: la compuerta de
+   tokens no los vio porque se acota al diff YA commiteado. Sin respaldo a proposito. */
+.cm-chip[data-sev="danger"] { border-color:color-mix(in srgb, var(--c-bad) 45%, transparent); }
+.cm-chip[data-sev="warn"] { border-color:color-mix(in srgb, var(--c-warn) 45%, transparent); }
+.cm-chip[data-sev="success"] { border-color:color-mix(in srgb, var(--c-ok) 40%, transparent); }
+/* [AUD-CM.14] El secundario trae su propia forma: «+ Escalón» y «Descartar cambios» lo usaban sin la base
+   cm-btn y se pintaban como texto suelto de 16 px. Y con cm-btn, «Volver a contrastar» salía naranja. */
+.cm-btn-sec { background:transparent; color:var(--c-text-1); border:1px solid var(--border-color);
+  border-radius:var(--r-sm,6px); padding:.4rem .9rem; font-size:var(--fs-sm); font-weight:var(--fw-medium);
+  cursor:pointer; white-space:nowrap; }
+.cm-btn-sec:disabled { opacity:.55; cursor:default; }
+.cm-aviso-txt { color:var(--warn-soft-fg); }
+.cm-sec-t { margin:0 0 .3rem; }
+.cm-comun { margin:0 0 .4rem; }
+.cm-link { all:unset; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+.cm-link:focus-visible { outline:2px solid var(--action-ring); outline-offset:2px; border-radius:var(--r-sm,6px); }
+/* [AUD-CM.14] Un solo estilo de encabezado en las tablas de la pantalla (eran cuatro), y datos a 13 px. */
+:host ::ng-deep .cm-table-wrap .p-datatable-thead > tr > th { font-size:var(--fs-micro); font-weight:600;
+  text-transform:uppercase; letter-spacing:.04em; color:var(--c-text-2); }
+:host ::ng-deep .cm-table-wrap .p-datatable-tbody > tr > td,
+:host ::ng-deep .cm-table-wrap .p-datatable-tfoot > tr > td { font-size:var(--fs-sm); }
+:host ::ng-deep .cm-tier .p-inputnumber-input { width:9rem; text-align:right; font:inherit; font-size:var(--fs-sm); }
+:host ::ng-deep .cm-tier--pct .p-inputnumber-input { width:6.5rem; }
+
+/* RD.56 - "Lo que falto". Va ARRIBA de la tabla porque es la respuesta, no un anexo. */
+.cm-falto { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem 1.2rem; margin:.6rem 0;
+  padding:.5rem .8rem; border:1px solid var(--border-color); border-left:3px solid var(--c-warn);
+  border-radius:var(--r-md,8px); background:var(--card-bg); }
+.cm-falto-tit { flex:1 1 22rem; min-width:0; }
+/* El token --fs-base NO existe: los reales son --fs-body / --fs-sm / --fs-lg. Sin respaldo. */
+.cm-falto-grito { margin:.2rem 0 .15rem; font-size:var(--fs-body); color:var(--c-text-1); }
+.cm-reglas { margin:.5rem 0; font-size:var(--fs-sm); color:var(--c-text-2); }
+.cm-reglas ul { margin:.15rem 0 .25rem; padding-left:1.1rem; }
+.cm-reglas li { margin:.1rem 0; }
+.cm-reglas-tema { font-weight:var(--fw-medium); color:var(--c-text-1); }
+.cm-reglas-link { color:var(--action); font-size:var(--fs-sm); }
+.cm-reglas-link:focus-visible { outline:2px solid var(--action); outline-offset:2px; }
+.cm-falto-monto { text-align:right; }
+.cm-fila-grito td { background:color-mix(in srgb, var(--c-bad) 7%, transparent); }
+
+/* [AUD-A3] El split deja de ser riel + detalle. El detalle se queda con TODO el ancho,
+   que es lo que hace que la tabla densa quepa a 1366 sin cortar "Nomina". */
+.cm-split { display:grid; grid-template-columns:1fr; gap:1rem; align-items:start; }
+
+/* La tira del ano: las 27 quincenas en 53 px de alto, sin scroll horizontal.
+   El flex 1 1 0 con min-width 0 es lo que las hace repartirse el ancho en vez de
+   desbordar: con un min-width fijo de 46 px medimos que 27 celdas NO entran en 1366.
+   (sin acentos graves aca dentro: esto vive en un template literal de JS) */
+.cm-tira { margin:.6rem 0 .9rem; }
+.cm-tira-celdas { display:flex; gap:2px; }
+.cm-q { flex:1 1 0; min-width:0; height:34px; border:0; border-bottom:2px solid var(--border-color);
+  background:transparent; padding:.1rem 0 .15rem; cursor:pointer; display:flex; flex-direction:column;
+  align-items:center; justify-content:flex-end; gap:2px; font:inherit; color:var(--c-text-2); }
+.cm-q:hover { background:var(--overlay-hover, rgba(0,0,0,.04)); }
+.cm-q:focus-visible { outline:2px solid var(--focus-ring, var(--action)); outline-offset:-2px; border-radius:4px; }
+.cm-q-n { font-size:var(--fs-micro); font-weight:var(--fw-medium); line-height:1; }
+.cm-q-bar { display:block; width:60%; background:var(--c-text-3); border-radius:1px; }
+.cm-q.sel { border-bottom-color:var(--action); color:var(--c-text-1); }
+.cm-q.sel .cm-q-n { font-weight:var(--fw-bold); }
+.cm-q.sel .cm-q-bar { background:var(--action); }
+.cm-q.hoy { border-bottom-style:dashed; border-bottom-color:var(--action); }
+.cm-q.fut { opacity:.45; }
+.cm-q.fut .cm-q-bar { background:transparent; border-top:1px dashed var(--c-text-3); }
+.cm-tira-pie { margin:.3rem 0 0; font-size:var(--fs-micro); color:var(--c-text-2); }
+.cm-tira-pie b { color:var(--c-text-1); }
+/* En pantalla angosta las 27 no caben legibles: se deja scrollar en vez de aplastarlas. */
+@container (max-width:48rem) {
+  .cm-tira-celdas { overflow-x:auto; }
+  .cm-q { flex:0 0 34px; }
+}
+
+.cm-rail { display:flex; flex-direction:column; max-height:78vh; overflow-y:auto; }
+.cm-mes { margin:.9rem 0 .35rem; font-size:var(--fs-micro); letter-spacing:.07em; text-transform:uppercase;
+  color:var(--c-text-2); font-weight:var(--fw-medium); }
+.cm-mes:first-child { margin-top:0; }
+.cm-colapso { border:1px dashed var(--border-color); border-radius:var(--r-md,8px); margin-bottom:.4rem; }
+.cm-colapso summary { padding:.5rem .7rem; font-size:var(--fs-sm); color:var(--c-text-2); cursor:pointer; }
+.cm-colapso p { margin:0; padding:0 .7rem .55rem; font-size:var(--fs-micro); color:var(--c-text-2); }
+.cm-per { display:flex; flex-direction:column; gap:.3rem; text-align:left; margin-bottom:.3rem;
+  padding:.45rem .6rem; border:1px solid var(--border-color); border-radius:var(--r-md,8px);
+  background:var(--card-bg); font:inherit; cursor:pointer; }
+.cm-per:hover { background:var(--overlay-hover); }
+.cm-per.sel { border-color:var(--action); background:color-mix(in srgb, var(--action) 8%, transparent); }
+.cm-per-top { display:flex; align-items:baseline; gap:.45rem; }
+.cm-per-bot { display:flex; align-items:center; justify-content:space-between; gap:.4rem; }
+.cm-per-no { font-weight:var(--fw-bold); font-size:var(--fs-sm); color:var(--c-text-1); font-family:var(--font-mono,'Geist Mono',monospace); }
+.cm-per-fechas { font-size:var(--fs-micro); color:var(--c-text-2); }
+.cm-per-monto { font-size:var(--fs-micro); color:var(--c-text-2); font-family:var(--font-mono,'Geist Mono',monospace); font-variant-numeric:tabular-nums; }
+/* Marca la cifra que es BRUTO y no neto: el subrayado punteado la distingue sin color. */
+.cm-per-monto.cm-tras-nomina { text-decoration:underline dotted; text-underline-offset:3px; }
+
+.cm-per.hoy { border-color:color-mix(in srgb, var(--action) 45%, var(--border-color)); }
+.cm-hoy { margin-left:auto; font-size:var(--fs-micro); letter-spacing:.06em; text-transform:uppercase;
+  color:var(--action); font-weight:var(--fw-bold); }
+.cm-futuras { margin:.7rem 0 0; padding:.5rem .6rem; border:1px dashed var(--border-color);
+  border-radius:var(--r-md,8px); font-size:var(--fs-micro); color:var(--c-text-2); text-align:center; }
+
+.cm-detail { min-width:0; }
+.cm-card { border:1px solid var(--border-color); border-radius:var(--r-md,8px); background:var(--card-bg); padding:1rem 1.1rem; }
+.cm-card h2 { margin:0 0 .3rem; font-size:var(--fs-h3); font-weight:var(--fw-bold); color:var(--c-text-1); }
+.cm-card p { margin:0; font-size:var(--fs-sm); }
+.cm-card-pie { margin-bottom:1rem !important; }
+
+/* El ciclo: lo que va a pasar solo, para que el vacío explique en vez de quedarse callado. */
+.cm-ciclo { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:1px; margin:0;
+  padding:0; list-style:none; background:var(--border-color); border:1px solid var(--border-color);
+  border-radius:var(--r-md,8px); overflow:hidden; }
+@container (max-width:46rem) { .cm-ciclo { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+.cm-ciclo li { display:flex; flex-direction:column; gap:.15rem; padding:.45rem .6rem;
+  background:var(--card-bg); font-size:var(--fs-sm); font-weight:var(--fw-medium); color:var(--c-text-2); }
+.cm-ciclo li.act { background:color-mix(in srgb, var(--action) 7%, var(--card-bg)); color:var(--action); }
+.cm-ciclo li span:last-child { font-size:var(--fs-micro); font-weight:400; color:var(--c-text-2); }
+.cm-paso { display:inline-flex; align-items:center; justify-content:center; width:1.15rem; height:1.15rem;
+  border:1px solid currentColor; border-radius:50%; font-family:var(--font-mono,'Geist Mono',monospace);
+  font-size:var(--fs-micro); }
+
+.cm-table-wrap { overflow-x:auto; border:1px solid var(--border-color); border-radius:var(--r-md,8px); background:var(--card-bg); margin-top:.6rem; }
+.cm-table-wrap tbody tr.muted td { color:var(--c-text-2); }
+.cm-neg { color:var(--bad-fg); }
+/* Ambar y no rojo a proposito: 8 de cada 22 marcadas son legitimas (el camion no salio). */
+.cm-corta { color:var(--warn-fg); font-weight:var(--fw-medium); }
+.cm-tramite { display:flex; gap:.9rem; align-items:center; justify-content:space-between;
+  flex-wrap:wrap; margin-top:.8rem; padding:.7rem .9rem;
+  border:1px solid var(--border-color); border-radius:var(--r-md,8px); background:var(--card-bg); }
+.cm-tramite-txt { margin:0; font-size:var(--fs-sm); }
+.cm-btn { border:1px solid var(--action); background:var(--action); color:#fff;
+  border-radius:var(--r-sm,6px); padding:.4rem .9rem;
+  font-size:var(--fs-sm); font-weight:var(--fw-medium); cursor:pointer; white-space:nowrap; }
+.cm-btn:disabled { opacity:.55; cursor:default; }
+.cm-btn.cm-btn-sec { background:transparent; color:var(--c-text-1); border-color:var(--border-color); }
+.cm-recalc { margin-top:.6rem; font-size:var(--fs-sm); }
+.cm-recalc p { margin:.15rem 0; }
+.cm-name { max-width:14rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cm-nota { display:flex; gap:.25rem; align-items:center; flex-wrap:wrap; }
+.cm-mono { font-family:var(--font-mono,'Geist Mono',monospace); }
+.cm-micro { font-size:var(--fs-micro); }
+
+.cm-gate { display:block; margin:0 0 .4rem; padding:.4rem .6rem; border-radius:var(--r-md,8px); font-size:var(--fs-sm); }
+.cm-gate strong { display:flex; gap:.4rem; align-items:center; }
+.cm-gate ul { margin:.35rem 0 0; padding-left:1.4rem; color:var(--c-text-2); }
+.cm-gate.bad { border:1px solid color-mix(in srgb, var(--bad-fg) 45%, transparent);
+  background:color-mix(in srgb, var(--bad-fg) 9%, transparent); color:var(--bad-fg); }
+.cm-gate.warn { border:1px solid color-mix(in srgb, var(--warn-fg) 35%, transparent);
+  background:color-mix(in srgb, var(--warn-fg) 8%, transparent); color:var(--c-text-2); }
+
+/* [RD.65] El aviso de proyeccion: franja de atencion, no de error. Usa el token de aviso
+   y nunca un hex -- la cifra de abajo es correcta, solo que no es definitiva. */
+.cm-proy { margin:0 0 6px; padding:5px 10px; display:flex; align-items:center; gap:8px;
+  border-left:3px solid var(--c-warn); border-radius:var(--r-md,8px);
+  background:var(--card-bg); color:var(--c-text-2); font-size:var(--fs-sm); }
+.cm-proc { margin:.5rem 0 .6rem; font-size:var(--fs-micro); color:var(--c-text-2); }
+.cm-warn.bad { border-color:color-mix(in srgb, var(--bad-fg) 45%, transparent);
+  background:color-mix(in srgb, var(--bad-fg) 9%, transparent); }
+.cm-warn { display:flex; gap:.4rem; align-items:flex-start; margin:.7rem 0 0; padding:.5rem .65rem;
+  border:1px solid color-mix(in srgb, var(--warn-fg) 35%, transparent); border-radius:var(--r-md,8px);
+  background:color-mix(in srgb, var(--warn-fg) 8%, transparent); font-size:var(--fs-sm); color:var(--c-text-2); }
+.cm-err { display:flex; gap:.4rem; align-items:center; color:var(--bad-fg); font-size:var(--fs-sm); margin:.4rem 0; }
+.cm-empty { color:var(--c-text-2); font-size:var(--fs-sm); }
+.cm-muted { color:var(--c-text-2); }
+/* [RD.83] la barra de actos: el trámite se ejecuta donde se lee el número, no en otra pantalla */
+.cm-actos { display:flex; gap:var(--sp-3,.75rem); align-items:center; justify-content:space-between;
+  flex-wrap:wrap; margin:.7rem 0 0; padding:.6rem .75rem; border:1px solid var(--border-color);
+  border-radius:var(--r-md,8px); background:var(--overlay-hover); }
+.cm-actos-txt { min-width:0; }
+.cm-actos-dice { margin:.15rem 0 0; font-size:var(--fs-sm); color:var(--c-text-2); }
+.cm-actos-btns { display:flex; gap:var(--sp-2,.5rem); flex-shrink:0; }
+.cm-btn--ghost { background:transparent; color:var(--c-text-2); border:1px solid var(--border-color); }
+.cm-btn--anular { color:var(--bad-fg); margin-left:var(--sp-6,1.5rem); }
+/* [RD.84] el padron editable y su dialogo */
+.cm-padron { margin:1.1rem 0 0; }
+.cm-padron-tit { display:flex; gap:var(--sp-3,.75rem); align-items:flex-start;
+  justify-content:space-between; flex-wrap:wrap; margin:0 0 .5rem; }
+/* Von Restorff: una baja NO se pinta como una fila normal, y NO depende solo del color --
+   lleva tambien el texto "de baja" en su columna de vigencia (forced-colors). */
+.cm-fila-baja > td { color:var(--c-text-2); }
+.cm-btn-min { padding:.15rem .5rem; font-size:var(--fs-xs); border-radius:var(--r-sm,6px); }
+.cm-btn--baja { background:var(--bad-fg); border-color:var(--bad-fg); }
+.cm-form { display:flex; flex-direction:column; gap:.55rem; }
+/* Miller: >6 campos seguidos se parten con un titulo. El formulario tiene nueve. */
+.cm-form-sep { margin:.5rem 0 0; font-size:var(--fs-xs); font-weight:600;
+  text-transform:uppercase; letter-spacing:.04em; color:var(--c-text-2); }
+.cm-campo { display:flex; flex-direction:column; gap:.2rem; font-size:var(--fs-sm); }
+.cm-campo > span { color:var(--c-text-1); }
+.cm-campo input, .cm-campo textarea, .cm-campo select { padding:.35rem .5rem; border:1px solid var(--border-color);
+  border-radius:var(--r-sm,6px); background:var(--c-surface-0); color:var(--c-text-1);
+  font:inherit; font-size:var(--fs-sm); }
+.cm-campo--check { flex-direction:row; align-items:center; gap:.4rem; }
+.cm-campo--check input { width:auto; }
+.cm-tier-in { width:7.5rem; padding:.2rem .4rem; text-align:right; font:inherit;
+  font-size:var(--fs-sm); border:1px solid var(--border-color); border-radius:var(--r-sm,6px);
+  background:var(--c-surface-0); color:var(--c-text-1); }
+.cm-tabul-pie { display:flex; gap:var(--sp-2,.5rem); align-items:flex-end; flex-wrap:wrap; margin:.7rem 0 0; }
+.cm-sim { margin:1.1rem 0 0; padding-top:.8rem; border-top:1px solid var(--border-color); }
+.cm-sim-grito { margin:.2rem 0 .1rem; font-size:var(--fs-body); color:var(--c-text-1); }
+.cm-form-pie { display:flex; gap:var(--sp-2,.5rem); justify-content:flex-end; margin-top:.8rem; }

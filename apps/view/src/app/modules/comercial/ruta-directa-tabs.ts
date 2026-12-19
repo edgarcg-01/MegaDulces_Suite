@@ -53,6 +53,9 @@ export const RUTA_DIRECTA_TABS: PageTab[] = [
     route: '/comercial/comisiones',
     icon: 'pi pi-percentage',
     permission: Permission.COMMERCIAL_COMMISSIONS_VER,
+    // [RD.C3.1] Desde el 2026-12-19 son cinco pantallas (/objetivo, /quien-cobra, /bonos,
+    // /tabulador): la pestaña sigue marcada en todas.
+    exact: false,
   },
   // ⛔ `[AUD-A6]` Acá estaba «Objetivo RD» como pestaña propia, con este argumento:
   // *«configurar un bono y verificar una corrida de nómina son dos trabajos distintos»*.

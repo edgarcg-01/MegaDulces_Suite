@@ -21,13 +21,28 @@ MÉTRICA 2: delta del motor contra el libro SIN clasificar
           HOY: $30,721.89 en 65 filas, medido 2026-11-27 → META: $0 sin clasificar
 CAPA TOPE: C3
 ÁREA:      Comercial
-DUEÑO:     <por asignar — Edgar>
+DUEÑO:     Claude (asignado por Edgar el 2026-12-19)
+CIERRE:    2027-01-01 (Edgar, 2026-12-19)
 ESTADO:    🔨 desde el 2026-11-27
 ```
 
 ✅ **Abierta por Edgar el 2026-11-27** («ábrela»), **por encima del cupo**: es la **9ª fase 🔨
 contra el cupo de 4** (§3 del método). Fila puesta en el roadmap de `CLAUDE.md` el mismo día.
-⚠️ Sigue sin **dueño** asignado; el método pide una fase 🔨 por dev.
+
+### 0.1 Ficha de la reestructuración de la pantalla — firmada por Edgar el 2026-12-19
+
+Pedido: *«necesito una re-estructuración total de /comercial/comisiones»*. **Tamaño: grande**
+(§A.5: tres papeles —Comercial calcula, Dirección aprueba, Finanzas paga— y maneja dinero).
+
+| Campo | Contenido |
+|---|---|
+| Acto | Decir cuánto se le paga a cada chofer y supervisor en la quincena, y firmarlo. Configurar las reglas es **otro** acto |
+| Quién | Comercial (calcula y configura) · Dirección (aprueba) · Finanzas (paga) |
+| Decisiones | **D2 ✅ partir** · alcance **pantalla + capturas C1** (C1.1 deducción de supervisor, C1.2 persona de cada ruta) · **no se toca el motor ni la fórmula** · **D3 fuera de alcance** (el entregable C2.1 no entra en esta reestructuración) |
+| Estructura | `/comercial/comisiones` = la quincena (estado, neto una vez y «Aprobar» sobre el pliegue; quién cobra; «no cobró» agrupado por motivo; desglose al clic) · `/comercial/comisiones/reglas` = quién cobra, deducciones, bonos y tabulador (`GESTIONAR`) · `/comercial/comisiones/objetivo` = el bono mensual · «Libro vs motor» = evidencia, carga al abrirse · las rutas viejas siguen llegando a su vista con el mismo permiso |
+| Rebanadas | **R1** el corte: un componente por acto, mismo comportamiento, `check:pantalla` antes→después · **R2** la quincena (RD.UI.16–19, RD.C3.2–C3.10) · **R3** reglas con la captura de C1.1 y C1.2 |
+| Fechas | Veda de inventarios: del **26 al 29-dic no sale nada a prod**. R1 y R2 salen antes del 25; R3 el 30–31, fuera del horario en que se usa |
+| Pruebas | specs de cada lógica partida; pantalla viva en prod con la cuenta de cada papel; instrumento de la skill `auditoria-diseno` (`marco_pct` ≤ 50 %, filas visibles sin scroll ≥ 5) |
 
 ---
 
@@ -208,7 +223,7 @@ archivo. Las observaciones de abajo salen de §6.3 del anexo de auditoría y de 
 
 | # | Item | Estado | `check:pantalla` antes → después |
 |---|---|---|---|
-| RD.C3.1 | **El corte**: `/comercial/comisiones` se queda con la quincena. Padrón, bonos y tabulador se van a `/comercial/comisiones/reglas` (mismo permiso `GESTIONAR`); el bono por objetivo recupera su vista. ⚠️ Depende de **D2** | ⬜ | medir antes y después |
+| RD.C3.1 | **El corte**: `/comercial/comisiones` se queda con la quincena; **Quién cobra**, **Bonos**, **Tabulador** y **Bono por objetivo** tienen ruta propia (`/comercial/comisiones/quien-cobra`, `/bonos`, `/tabulador`, `/objetivo`), una por acto, con la tira `COMISIONES_TABS`. Ver sigue con `VER` y editar con `GESTIONAR`, como antes. ⚠️ La ficha decía `/reglas`: se dejó sin ese nivel porque cada catálogo es su pantalla (`TIPOS_DE_PANTALLA`: «varios catálogos en pestañas, no») | 🧪 2026-12-19 | antes: 1 pantalla, 3,752 líneas, 0 fallas · después: 5 pantallas, **0 NUEVAS** (quincena 1,844 líneas) |
 | RD.C3.2 | 🔴 El monto de las 27 quincenas sale del `[title]` y se lee como texto: hoy **sin mouse ese dato no existe** | ⬜ | |
 | RD.C3.3 | 🔴 El contraste publica su `computed_at` con píldora de frescura (consume RD.C0.6) | ⬜ | |
 | RD.C3.4 | 🟠 La tira de **6 KPIs (≈12 cifras) baja a 3**: Bruto · Tras nómina · **Neto** (el que decide, el más grande). Subtotal y comisión se abren en el desglose | ⬜ | |
@@ -226,8 +241,8 @@ archivo. Las observaciones de abajo salen de §6.3 del anexo de auditoría y de 
 | # | Decisión | Recomendación | Dueño | Estado |
 |---|---|---|---|---|
 | **D1** | La fase abre **por encima del cupo** (8 fases 🔨 contra 4), o espera | — | Edgar | ✅ **Abierta el 2026-11-27** («ábrela»). Queda 9ª 🔨 |
-| **D2** | ¿Se parte la pantalla en «quincena» + «reglas»? Revierte en parte `[AUD-A6]`, que las fusionó por pedido suyo | Partirla: operar la quincena (24 veces al año) y configurar reglas son dos trabajos con distinta gente y distinta frecuencia. **La fusión resolvió un problema real** y por eso la decisión es suya, no de la auditoría | Edgar | ⬜ |
-| **D3** | ¿Cuál es el entregable que Finanzas/RH recibe hoy del Excel? | **Medirlo antes de construirlo** (RD.C2.1). Inventar el formato es la forma segura de que nadie lo use | Comercial + Finanzas | ⬜ |
+| **D2** | ¿Se parte la pantalla en «quincena» + «reglas»? Revierte en parte `[AUD-A6]`, que las fusionó por pedido suyo | Partirla: operar la quincena (24 veces al año) y configurar reglas son dos trabajos con distinta gente y distinta frecuencia. **La fusión resolvió un problema real** y por eso la decisión es suya, no de la auditoría | Edgar | ✅ **Partir — Edgar, 2026-12-19** (ficha §0.1) |
+| **D3** | ¿Cuál es el entregable que Finanzas/RH recibe hoy del Excel? | **Medirlo antes de construirlo** (RD.C2.1). Inventar el formato es la forma segura de que nadie lo use | Comercial + Finanzas | ⏸️ **Fuera del alcance de la reestructuración — Edgar, 2026-12-19.** ⚠️ Sin él no se cumple el punto 8 del DoD: la fase no cierra aunque cierre la pantalla |
 | **D4** | Q4 y Q7: declarar, no recalcular | ✅ **Decidido por Edgar el 2026-11-27** | Edgar | ✅ |
 | **D5** | ¿ADR para «el denominador de una cobertura nunca sale de la misma fuente que el numerador»? | Sí: el defecto ya apareció en más de un módulo | Claude | ⬜ |
 
