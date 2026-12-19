@@ -78,6 +78,14 @@ export function cuerpoCaptura(f: FormCaptura, site: string): HrCapturaIncidencia
     const m = /^(\d{1,2}):(\d{2})$/.exec(t || '');
     return m ? Number(m[1]) * 60 + Number(m[2]) : undefined;
   };
+  // `[RH.33.2]` «Uso de horas extras» acepta las horas como las escribe RH: «1:30» o «1.5» (igual que «Pago de horas
+  // extras»). Antes el campo era una hora del reloj y «2» o «1.5» no viajaban: el servidor contestaba «Indica cuántas horas extra usó».
+  const aMinHoras = (s: string): number | undefined => {
+    const v = (s || '').trim().replace(',', '.');
+    if (/^\d{1,2}(\.\d{1,2})?$/.test(v)) return Math.round(Number(v) * 60) || undefined;
+    const m = /^(\d{1,2}):([0-5]\d)$/.exec(v);
+    return m ? Number(m[1]) * 60 + Number(m[2]) : undefined;
+  };
   const t = f.incident_type;
   const pausa = t === 'desayuno_distinto' || t === 'comida_distinta';
   const autoriza = t in CON_AUTORIZACION;
@@ -97,7 +105,7 @@ export function cuerpoCaptura(f: FormCaptura, site: string): HrCapturaIncidencia
   return {
     site_code: site, person_code: f.person_code.trim(), incident_type: t, date_from: f.date_from,
     date_to: DE_UN_DIA.has(t) ? undefined : f.date_to || undefined, note: f.note.trim() || undefined,
-    minutes: t === 'horas_extra' ? aMin(f.horas) : t === 'horario_distinto' ? aMin(f.entrada) : pausa ? minPausa
+    minutes: t === 'horas_extra' ? aMinHoras(f.horas) : t === 'horario_distinto' ? aMin(f.entrada) : pausa ? minPausa
       : t === 'visita_fuera' ? lapsoVf : t === 'pago_horas_extra' ? minPagados : undefined,
     reason: autoriza ? f.reason.trim() : undefined,
     authorized_by_name: autoriza || t === 'visita_fuera' ? f.authorized_by_name.trim() : undefined,

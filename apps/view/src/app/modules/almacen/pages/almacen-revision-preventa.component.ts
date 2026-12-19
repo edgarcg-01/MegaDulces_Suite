@@ -66,6 +66,7 @@ import { motivoHttp } from '../shared/http-motivo';
 import { esFolioDeSuite } from '../pedido-etiqueta-impresion';
 import { cuantasValidas, nivelesDeEspera } from '../lugares-espera';
 import { EtiquetaPedidoService } from '../etiqueta-pedido.service';
+import { AvisoCajaRutaComponent } from '../components/aviso-caja-ruta.component';
 import { CobrarKeplerComponent } from '../components/cobrar-kepler.component';
 import { TicketDelPedidoComponent } from '../components/ticket-del-pedido.component';
 import { botonDe, campoActivo, escribeFueraDelCampo, moverCon, teclaDe } from '../teclas-revision';
@@ -124,7 +125,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
 @Component({
   selector: 'app-almacen-revision-preventa',
   standalone: true,
-  imports: [CommonModule, FormsModule, ToastModule, DatePickerModule, SegmentedComponent, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, MotivoChipsComponent, JustificantesComponent, CobrarKeplerComponent, TicketDelPedidoComponent],
+  imports: [CommonModule, FormsModule, ToastModule, DatePickerModule, SegmentedComponent, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, MotivoChipsComponent, AvisoCajaRutaComponent, JustificantesComponent, CobrarKeplerComponent, TicketDelPedidoComponent],
   // [MCP.57] Todo con teclado: cada botón dice su tecla.
   host: { '(document:keydown)': 'alTeclado($event)', '(window:beforeunload)': 'alCerrarVentana($event)' },
   providers: [MessageService],
@@ -158,6 +159,12 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
           <app-freshness-pill measures="fetch" [since]="cargadoEn()" [staleAfterSec]="60"></app-freshness-pill>
         </header>
 
+      }
+
+      <!-- [MCP.71] D-71.9: la caja se abre en Tienda › Cajas abiertas. Aquí sólo el aviso, a quien la abre, cuando no deja cobrar. -->
+      @if (puedeAbrirCaja && !abierto()) { <app-aviso-caja-ruta /> }
+
+      @if (!abierto()) {
         @if (bandeja()) {
           <app-metric-strip [items]="metricas()" [instant]="true" ariaLabel="Pedidos de preventa en caja"></app-metric-strip>
         }
@@ -963,7 +970,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
     .rv-etq-scan, .rv-fin { max-width: 60rem; }
     .rv-dos, .rv-izq, .rv-der { min-width: 0; }
     @media (pointer: coarse) { .rv-solo-teclado { display: none; } }
-    @container (max-width: 48rem) { .rv-top { flex-wrap: wrap; } }
+    @container (max-width: 48rem) { .rv-top { flex-wrap: wrap; } .rv-top-mid { flex: 1 1 14rem; } }
     @container (min-width: 60rem) {
       .rv-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(24rem, 1fr)); }
       .rv-grupo { grid-column: 1 / -1; }
@@ -995,6 +1002,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
    * clave no se le ofrece un panel que le contestaría 403.
    */
   readonly puedeCobrarEnKepler = inject(PermissionsService).hasExplicit(Permission.PREVENTA_COBRAR_EN_KEPLER);
+  /** `[MCP.71]` La encargada que abre la caja de la ruta. Explícita por lo mismo: el servidor va sin god-mode. */
+  readonly puedeAbrirCaja = inject(PermissionsService).hasExplicit(Permission.PREVENTA_ABRIR_CAJA_KEPLER);
 
   // ── [MCP.54] Lugares de espera: N1 piso (lleva caja), N2–N3 repisa (va en bolsa) ─────────────────────────────
   /** Quien administra las ubicaciones (D-54.5: Gerencia) da de alta; los demás sólo ven. */

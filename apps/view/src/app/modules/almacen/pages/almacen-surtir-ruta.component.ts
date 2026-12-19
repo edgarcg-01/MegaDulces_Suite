@@ -13,8 +13,11 @@ import { MetricStripComponent, MetricStripItem } from '../../../shared/component
 import { PresalePickingService } from '../presale-picking.service';
 import {
   BolsasGuardadas, PREF_RUTA_BOLSAS, PREF_RUTA_RECOLECTA, acotarCantidad, admiteDecimales, agruparPorMarca,
-  cuerpoTerminar, fmtCantidad, guardarLocal, horaMx, leerJson, nombreRuta, productosUnicos, textoOtrasSucursales, textoParte,
+  cuerpoTerminar, fmtCantidad, guardarLocal, horaMx, leerJson, nombreRuta, productosCortos, productosUnicos, textoOtrasSucursales, textoParte,
 } from '../surtir-ruta/ruta-surtido.util';
+import { MOTIVOS_SURTIDO, MOTIVO_SURTIDO_POR_OMISION } from '@megadulces/contracts';
+import { MotivoChipsComponent } from '../shared/motivo-chips.component';
+import { camposDeMotivo, motivoDe, motivosIncompletos, type MotivoLinea } from '../shared/motivos-preventa';
 
 type Fase = 'cargando' | 'bloqueada' | 'recolectar' | 'repartir';
 
@@ -43,7 +46,7 @@ function plural(n: number, uno: string, varios: string): string {
 @Component({
   selector: 'app-almacen-surtir-ruta',
   standalone: true,
-  imports: [FormsModule, ButtonModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent],
+  imports: [FormsModule, ButtonModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, MotivoChipsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="surf-page in rr-page" [class.rr-page-ancha]="fase() === 'repartir'">
@@ -156,7 +159,17 @@ function plural(n: number, uno: string, varios: string): string {
               @if (faltan()) { <span class="rr-pend">{{ plural(faltan(), 'producto sin marcar', 'productos sin marcar') }}</span> }
               @else { <span class="rr-pend rr-pend-cero">Todo marcado</span> }
             </p>
-            <button type="button" class="rr-btn rr-btn-go rr-btn-fin" [disabled]="faltan() > 0 || terminando()" (click)="terminar()">
+            <!-- [MCP.43] Lo que quedó corto lleva su porqué (ya viene «Sin existencia»), como en el surtido por pedido. -->
+            @if (!faltan()) {
+              @for (p of cortos(); track p.product_id) {
+                <div class="rr-motivo">
+                  <b>{{ p.product_name }}</b>
+                  <app-motivo-chips [opciones]="motivosSurtido" [valor]="motivoDeProducto(p.product_id)" [idBase]="'rr-mot-' + p.product_id"
+                                    [etiqueta]="'Por qué faltó ' + p.product_name" (cambio)="ponerMotivo(p.product_id, $event)"></app-motivo-chips>
+                </div>
+              }
+            }
+            <button type="button" class="rr-btn rr-btn-go rr-btn-fin" [disabled]="faltan() > 0 || terminando() || motivosSinCompletar().length > 0" (click)="terminar()">
               <i class="pi" [class.pi-box]="!terminando()" [class.pi-spin]="terminando()" [class.pi-spinner]="terminando()" aria-hidden="true"></i>
               <span>Ya junté todo</span>
             </button>
@@ -337,6 +350,9 @@ function plural(n: number, uno: string, varios: string): string {
       padding: var(--sp-2) 0 calc(var(--sp-2) + env(safe-area-inset-bottom));
       background: var(--surface-ground, var(--card-bg)); border-top: 1px solid var(--border-color); }
     .rr-pie-n { margin: 0; font-size: var(--fs-body); color: var(--text-muted); text-align: center; }
+    /* [MCP.43] El porqué de cada producto corto, encima de «Ya junté todo». */
+    .rr-motivo { display: grid; gap: var(--sp-2); padding: var(--sp-3) 0; border-top: 1px solid var(--border-color); }
+    .rr-motivo b { font-size: var(--fs-body); color: var(--text-main); }
     .rr-pie-err { margin: 0; display: flex; gap: var(--sp-1); color: var(--bad-fg); font-size: var(--fs-body); font-weight: 600; }
     .rr-pend { font-weight: 800; color: var(--warn-fg); font-variant-numeric: tabular-nums; }
     .rr-pend-cero { color: var(--ok-fg); }
@@ -377,6 +393,22 @@ export class AlmacenSurtirRutaComponent implements OnInit {
   readonly menosDe = signal<string | null>(null);
   readonly borrador = signal(0);
   readonly terminando = signal(false);
+  /** `[MCP.43]` El porqué de cada producto que quedó corto (producto → motivo). Sin elegir = «Sin existencia». */
+  readonly motivosProducto = signal<Record<string, MotivoLinea>>({});
+  readonly motivosSurtido = MOTIVOS_SURTIDO;
+  /** `[MCP.43]` Lo que quedó corto: cada uno pide su motivo antes de «Ya junté todo». */
+  readonly cortos = computed(() => productosCortos(this.productos(), this.recolectado()));
+  /** `[MCP.43]` Cortos con «Otro motivo» sin escribir: «Ya junté todo» espera. */
+  readonly motivosSinCompletar = computed(() =>
+    motivosIncompletos(this.motivosProducto(), this.cortos().map((p) => p.product_id), MOTIVOS_SURTIDO, MOTIVO_SURTIDO_POR_OMISION));
+
+  motivoDeProducto(id: string): MotivoLinea {
+    return motivoDe(this.motivosProducto(), id, MOTIVO_SURTIDO_POR_OMISION);
+  }
+
+  ponerMotivo(id: string, m: MotivoLinea): void {
+    this.motivosProducto.update((x) => ({ ...x, [id]: m }));
+  }
   readonly errorTerminar = signal<string | null>(null);
 
   // ── Repartir ──
@@ -575,10 +607,11 @@ export class AlmacenSurtirRutaComponent implements OnInit {
 
   /** «Ya junté todo»: manda cada producto una vez; si falla, lo marcado se queda y no se avanza. */
   terminar(): void {
-    if (this.faltan() > 0 || this.terminando()) return;
+    if (this.faltan() > 0 || this.terminando() || this.motivosSinCompletar().length > 0) return;
     this.terminando.set(true);
     this.errorTerminar.set(null);
-    this.api.routeFinish(this.id, cuerpoTerminar(this.productos(), this.recolectado())).subscribe({
+    const cuerpo = cuerpoTerminar(this.productos(), this.recolectado(), (id) => camposDeMotivo(this.motivoDeProducto(id)));
+    this.api.routeFinish(this.id, cuerpo).subscribe({
       next: (r) => {
         this.terminando.set(false);
         const route = this.route();

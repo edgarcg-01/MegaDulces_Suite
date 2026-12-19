@@ -1,6 +1,7 @@
 <!-- INDICE-AUTO:INICIO -->
 
 > **Índice navegable** — 4871 KB, 17988 líneas, 82 secciones.
+> **Índice navegable** — 4863 KB, 17980 líneas, 82 secciones.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
 > Lo genera `npm run docs:indices` — no lo edites a mano.
@@ -89,6 +90,85 @@
 | 18000 | 18052 | 22 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
 | 18053 | 18068 | 4 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
 | 18069 | 18082 | 2 | Fase PAM — Plan anual de Mercadotecnia 2027 · 2026-12-17 · plan en [`FASE_PAM_PLAN_ANUAL_MERCADOTECNIA`](FASES |
+| 231 | 5244 | 1374 | 🎯 EN PROGRESO |
+| 5261 | 5298 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
+| 5299 | 5332 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
+| 5333 | 5417 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
+| 5418 | 5521 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
+| 5522 | 5588 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
+| 5589 | 5692 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
+| 5693 | 5776 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
+| 5777 | 5946 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
+| 5947 | 6009 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
+| 6010 | 6082 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
+| 6083 | 6134 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
+| 6135 | 7194 | 383 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
+| 7195 | 7208 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
+| 7209 | 7233 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
+| 7234 | 7256 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
+| 7257 | 7295 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
+| 7296 | 8329 | 98 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
+| 8330 | 8514 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
+| 8515 | 8557 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
+| 8558 | 8635 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
+| 8636 | 8729 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
+| 8730 | 8865 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
+| 8866 | 8882 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
+| 8883 | 8937 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
+| 8938 | 9005 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
+| 9006 | 9258 | 20 | Fase CH — Checadores / Control de asistencia |
+| 9259 | 9324 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
+| 9325 | 9352 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
+| 9353 | 9519 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
+| 9520 | 9548 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
+| 9549 | 9962 | 240 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
+| 9963 | 10025 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
+| 10026 | 10155 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
+| 10156 | 10218 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
+| 10219 | 10379 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
+| 10380 | 10450 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
+| 10451 | 10499 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
+| 10500 | 10532 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
+| 10533 | 11601 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
+| 11602 | 11733 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
+| 11734 | 11841 | 103 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 11842 | 11881 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 11882 | 11934 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 11935 | 12001 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 12002 | 12164 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 12165 | 12448 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 12449 | 12616 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 12617 | 15047 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 15048 | 15056 | 1 | Fase RR — Ventas por ruta |
+| 15057 | 15376 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 15377 | 15387 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 15388 | 15408 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 15409 | 15419 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 15420 | 15431 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 15432 | 15491 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 15492 | 15919 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 15920 | 15934 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 15935 | 15976 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15977 | 16148 | 94 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 16149 | 16180 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 16181 | 16504 | 125 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 16505 | 16617 | 156 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 16618 | 16626 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 16627 | 16829 | 179 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 16836 | 16845 | 1 | 📝 Convenciones |
+| 16846 | 16885 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 16886 | 16904 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 16905 | 16957 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 16958 | 17483 | 309 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 17484 | 17514 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 17515 | 17536 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 17537 | 17638 | 89 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 17639 | 17705 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 17706 | 17986 | 193 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 17987 | 17991 | 5 | Conciliación de Análisis de ventas al detalle |
+| 17992 | 18044 | 22 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
+| 18045 | 18060 | 4 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
+| 18061 | 18074 | 2 | Fase PAM — Plan anual de Mercadotecnia 2027 · 2026-12-17 · plan en [`FASE_PAM_PLAN_ANUAL_MERCADOTECNIA`](FASES |
 > **Índice navegable** — está en `docs/IMPLEMENTACION/01_TRACKER_PROGRESO.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Si falta, generalo con `npm run docs:indices`.
@@ -1716,6 +1796,8 @@ Pedido de Edgar (2026-11-17): *«hagamos que nada se capture a mano»*. Firmó D
 - [ ] **[RH.29.4]** 🧪 2026-12-10 **Quitar una incidencia desde la celda de /rh/asistencia, con justificante, y ver las quitadas del día.** Edgar (vía David, 2026-12-10): sí, con historial de las que se eliminan y justificante al borrar. Ya existía: quitar es ANULAR con motivo (`PASOS.anular`), con su renglón en `hr.attendance_incident_log` (la app no puede editarla ni borrarla) y el filtro «Anuladas» de Incidencias; faltaba hacerlo desde la celda. Ahora el globo de la celda (`rh-incidencias-del-dia`) lista lo que tiene el día con «Quitar» (justificante obligatorio; sólo con `HR_INCIDENTS_CALIFICAR`, el servidor lo vuelve a revisar) y, abajo, las quitadas de ese día con quién, cuándo y por qué. Sin escritura nueva: el mismo `POST /incidents/:id/anular`. 📏 Medido en prod (sólo lectura, 2026-12-10): **0 cierres de semana** en toda la historia y 5 incidencias anuladas, cada una con su bitácora. Pruebas: `rh-incidencias-del-dia.component.spec` 6 (3 negativas), rojas con el arreglo apagado; las de `rh-asistencia` sin cambio y verdes. ⚠️ **Sin validación visual** · la liga de la página al globo (`incidencias: d?.incidencias`) no tiene prueba de página (la revisa `ngc`). ⚠️ **D1 abierta, de Edgar: quitar en una semana YA CERRADA** — hoy responde 409 (no frena a nadie: nunca se ha cerrado una). Recomendado: reabrir con el mismo justificante y quitar en un paso, para que lo cerrado y firmado nunca diga algo distinto. **Falta:** D1, PR, CI y mirarlo con la cuenta de RH.
 - [ ] **[RH.29.5]** 🧪 2026-12-10 **El saldo de horas extra se «moldea» con justificante y deja historial.** Ya se ajustaba con motivo (5+ letras) y se quitaba con motivo, sin borrar (`hr.overtime_adjustments`); pero los ajustes quitados no viajaban a la pantalla (`ajustesHorasExtra` sólo lee vigentes). Ahora `GET /hr/attendance/overtime` manda por persona `ajustesQuitados` (quién lo quitó, cuándo y por qué; opcional: una API anterior no lo manda) y el detalle de Horas extra los lista en gris bajo «Quitados». «Ajustar el saldo» suma «Dejar el saldo en»: RH teclea el saldo correcto y se guarda un ajuste por la DIFERENCIA, al día del saldo visto, con el motivo «Saldo de X a Y: <justificante>». Sin migración ni escritura nueva. Pruebas: `horas-extra-quitados.db.spec` contra base local ✓ (quitado fuera del saldo, con quién y por qué; vigente no; otra persona no se mezcla) · `rh-horas-extra-saldo.component.spec` 5 (2 negativas) · las existentes sin cambio y verdes · rojas con el arreglo apagado. ⚠️ **Sin validación visual.** **Falta:** PR, CI y mirarlo con la cuenta de RH.
 - [ ] **[RH.29.6]** 🧪 2026-12-11 **Quitar una incidencia de una semana YA CERRADA para prenómina: se reabre con el mismo justificante y se quita, en un paso.** Cierra la D1 de [RH.29.4] con la **opción A, elegida por David** (2026-12-10); ⚠️ Edgar aprobó el pedido (historial + justificante) pero **no ha confirmado este mecanismo**. Nuevo `POST /hr/attendance/closures/incidents/:id/void` (`HR_PERIOD_CLOSE`, y el paso de anular vuelve a exigir calificar): en UNA transacción reabre cada cierre vigente que toca la incidencia (motivo «Para quitar una incidencia: <justificante>», queda `reopened_*` y el renglón «reabierta» en la bitácora) y la anula con el mismo `pasoEnTrx` del paso normal; si anular se rechaza, no se reabre nada. Sin migración. La semana queda reabierta hasta que se vuelva a cerrar y a firmar; el globo de la celda lo avisa antes («Reabrir y quitar») y el aviso dice qué semanas se reabrieron. Quien califica pero no cierra semanas no ve el botón y se le dice quién puede. Pruebas: `quitar-reabriendo.db.spec` contra base local ✓ (400 sin motivo · 409 sin cierre · captura → 403 y el cierre sigue vigente · reabre, anula, la otra vuelve a calificada, bitácora · segunda vez 409) · `rh-incidencias-del-dia-semana-cerrada.component.spec` 4 (2 negativas), roja con el arreglo apagado · las existentes sin cambio y verdes (`attendance-logic` «cierre y reapertura» ✓ con RH.26.4 aplicada en local). ⚠️ Las pruebas de base que aplican RH.26.4 dentro de su transacción se bloquean entre sí (deadlock) si corren en paralelo contra la misma base: en local, `--no-file-parallelism`. ⚠️ **Sin validación visual.** **Falta:** que Edgar confirme el mecanismo, PR, CI y mirarlo con la cuenta de RH.
+- [ ] **[RH.33.1]** 🧪 2026-12-18 **Reinicio del banco de horas extra: todos en cero desde el 18-dic** (sí de Edgar, 18-dic, por David). El saldo no se guarda: se mueve el arranque (`HR_OVERTIME_SINCE=2026-12-18` en `ops/k3s/41-redis-worker-api.yaml`) y los ajustes de RH de antes del arranque dejan de contar (antes sumaban sin importar su fecha); un ajuste nuevo con fecha anterior se rechaza con mensaje. Nada se borra. Prueba `banco-horas-extra-reinicio.spec.ts` (rota a propósito: sin el filtro sale roja). Falta: llegar a prod y mirar `/rh/horas-extra` en cero.
+- [ ] **[RH.33.2]** 🧪 2026-12-18 **«Uso de horas extras» acepta `1.5` además de `1:30`**, como «Pago de horas extras». Antes el campo era una hora del reloj (type="time", «02:30 a. m.») y no dejaba escribir `1.5` y el servidor rechazaba la captura. Prueba `incidencia-captura-uso-horas.spec.ts`. NO MEDIDO: si el fallo que vio RH era éste o el de un uso de varios días que se multiplica por día.
 
 ### Fase VEC — Flujo del vendedor vecinal: pedido → aviso a la sucursal → pedido global · 2026-10-06
 
@@ -16630,6 +16712,7 @@ migraciones pendientes"; la medición reencuadró las dos mitades del pedido.
 - [ ] **[MCP.63]** 🧪 **«No vino nada» en Revisión: el último producto que llegó en 0 ya se puede cerrar** (2026-12-15, el dev). Sólo local, sin migración. Con 10 piezas o menos se cuenta escaneando y el de adelante no sale en la lista: no había dónde escribir el 0. Salió al simular 10 revisiones con la cuenta de cajera. Falta: CI y prod.
 - [ ] **[MCP.62]** 🧪 **El comprobante de liquidación también sale en ticket de 80 mm** (2026-12-15, el dev). Sólo local, sin migración; mismas cuentas que la carta. Detalle en la bitácora del anexo TK. Falta: impresora real, CI y prod.
 - [ ] **[MCP.61]** 🧪 **La guía de carga sale en ticket de 80 mm; la carta queda a un toque** (2026-12-15, el dev). Sólo local, sin migración. Detalle y pruebas en la bitácora del anexo TK. Falta: impresora real, CI y prod.
+- [ ] **[MCP.71]** 🔨 **La encargada abre la caja de la ruta desde la Suite, sin ir a Kepler** — 2026-12-16, APAGADO; en PR desde el 2026-12-18. Ocho decisiones aprobadas de palabra por Edgar, vía el dev. Abrir (F1) 🧪: servicio, migración `20261216141304_mcp71…`, permiso sin repartir y panel en Tienda › Cajas abiertas, con aviso en Revisión (D-71.9, 2026-12-17; anexo TK §19). Falta: ensayo con ROLLBACK contra el Kepler vivo, encender. El corte (F2): ficha §22 con el «sí» de Edgar vía el dev (2026-12-18); **ver el corte sin escribir (F2b) 🧪** — 2026-12-18, «Revisar corte» en Cajas abiertas, lee Kepler en vivo y el conteo ciego de Arqueo; falta verlo el dev, F2a (medir un corte real antes/después) y escribirlo (F2c).
 ## 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David la pide)
 
 > Pedido de David (2026-11-05): «monitorear a los vendedores, preventas, surtidores y a quienes revisan los pedidos, muy detallado». Decisiones: lo ven `supervisor_ventas`, `direccion`, `encargado_tienda` (+ superadmin); con ubicación (David declara validado con RH/Edgar); periodos de varios días con total **y** promedio por día; del vendedor se muestran **las dos** ventas: lo LEVANTADO en la app y lo COBRADO en Kepler (la meta, contra lo cobrado, como el tablero `[MCP.3.9]`). ⭐ Reusa el tablero del supervisor y el monitoreo de visitas `[MCP.3.7]` que ya están en prod (dentro de Vendedores › Cartera, **1 visita en 30 días**): no reimplementa «quién visitó a quién» ni «la venta de la ruta».

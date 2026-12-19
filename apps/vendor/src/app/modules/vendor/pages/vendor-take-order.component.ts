@@ -22,7 +22,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Observable, ReplaySubject, forkJoin, from, of, switchMap, catchError, map } from 'rxjs';
+import { Observable, ReplaySubject, forkJoin, from, of, switchMap, catchError, map, timeout } from 'rxjs';
 import type { OfflinePedidoLine } from '../../../core/services/offline-database.service';
 import { VendorService, VendorCustomer, VendorOrder, FrequentProduct, type CatalogoAlAbrir } from '../vendor.service';
 import { type OrigenCatalogo, edadCatalogo, hayQueRefrescar } from '../catalogo-al-abrir';
@@ -54,6 +54,7 @@ import { VendorMotivoSheetComponent } from '../components/vendor-motivo-sheet.co
 import { MOTIVOS_CANCELAR, type MotivoElegido } from '@megadulces/contracts';
 import { ChecadorPreciosService } from '../checador-precios.service';
 import { CodigoTecleado } from '../codigo-tecleado';
+import { repartirTotal } from '../repartir-cantidad';
 import { OfflineOrderService } from '../../../core/services/offline-order.service';
 import { fechaEntregaPorOmision, todayIso } from '../../../core/date/biz-days';
 import {
@@ -74,6 +75,11 @@ import {
   normalizarBusqueda,
   tokensDeBusqueda,
 } from '@megadulces/ui-web';
+
+/** `[MCP.41.3]` La búsqueda del borrador falló: distinto de `null` (= no hay borrador). */
+const FALLO_BORRADOR = 'fallo-borrador' as const;
+/** `[MCP.41.3]` Cuánto se espera al borrador antes de ofrecer Reintentar (sin esto, «Trayendo…» sin salida). */
+const ESPERA_BORRADOR_MS = 15_000;
 
 /**
  * Tomar pedido (rediseño Mercado mobile-first). Catálogo con "+" 44px, carrito con
@@ -163,6 +169,24 @@ import {
               <b>Sin conexión</b>
               <span>El pedido se guarda y se envía solo al recuperar señal. El total puede ajustarse con promos al sincronizar. La existencia es la de la última lectura guardada; si tiene más de 6 h se muestra «Sin dato de existencia».</span>
             </div>
+          </div>
+        }
+        <!-- [MCP.41.3] El cliente ya tenía un pedido empezado y sus productos no han llegado: mientras
+             tanto no se captura (lo tecleado se sumaba a lo que ya llevaba sin que se viera). -->
+        @if (borradorSinCargar(); as estado) {
+          <div class="offline-banner draft-wait" [attr.role]="estado === 'error' ? 'alert' : 'status'">
+            <i class="pi" [ngClass]="estado === 'error' ? 'pi-exclamation-circle' : 'pi-spin pi-spinner'" aria-hidden="true"></i>
+            <div class="ob-body">
+              @if (estado === 'error') {
+                <b>No se trajo lo que ya lleva este pedido</b>
+                <span>Revisa la señal y reintenta antes de capturar.</span>
+              } @else {
+                <b>Trayendo lo que ya lleva este pedido…</b>
+              }
+            </div>
+            @if (estado === 'error') {
+              <button type="button" class="ob-retry" (click)="reintentarBorrador()">Reintentar</button>
+            }
           </div>
         }
         <!-- [VTK.6] Diseño A: avisos y ajustes del pedido en UNA tira de una línea (antes eran 4
@@ -1031,6 +1055,10 @@ import {
       .offline-banner > i { color: var(--info-soft-fg); font-size: 1.1rem; margin-top: 1px; flex-shrink: 0; }
       .offline-banner .ob-body b { display: block; font-size: 0.85rem; color: var(--text-main); }
       .offline-banner .ob-body span { font-size: 0.76rem; color: var(--text-muted); line-height: 1.3; }
+      /* [MCP.41.3] Lo que ya lleva el pedido no ha llegado: mismo marco que el aviso sin señal. */
+      .offline-banner.draft-wait { align-items: center; }
+      .offline-banner.draft-wait .ob-body { flex: 1; }
+      .offline-banner .ob-retry { min-height: 44px; padding: 0 var(--sp-4); border: 1px solid var(--border-color); border-radius: var(--r-md); background: transparent; color: var(--text-main); font-weight: 600; flex-shrink: 0; }
 
       @media (prefers-reduced-motion: reduce) { .add, .cartbar .cb-go, .cart-sheet, .sheet-backdrop, .cart-sheet .sh-go { transition: none; animation: none; } }
     `,
@@ -1675,6 +1703,13 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
   readonly prefilling = signal(false);
   /** El vendedor descartó la oferta de pedido sugerido (banner opt-in). */
   readonly prefillDismissed = signal(false);
+  /**
+   * `[MCP.41.3]` El cliente ya tenía un borrador y sus renglones todavía no llegan (`cargando`) o no
+   * se pudieron traer (`error`). Hasta el 2026-12-09 el error se ignoraba: la pantalla se veía vacía,
+   * lo tecleado se mandaba como renglón nuevo y el servidor lo SUMABA a lo que ya había. Mientras no
+   * sea `null` no se captura y no se ofrece el sugerido (reemplazaría el borrador entero).
+   */
+  readonly borradorSinCargar = signal<'cargando' | 'error' | null>(null);
   /** ¿Ofrecer cargar la canasta predicha? Pedido nuevo, vacío y con predicción. */
   readonly showPrefillOffer = computed(
     () =>
@@ -1683,8 +1718,84 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
       !this.prefilling() &&
       !this.prefillDismissed() &&
       this.cartLines().length === 0 &&
-      this.predictedLines().length > 0,
+      this.predictedLines().length > 0 &&
+      this.nadaCapturadoAun(),
   );
+
+  /**
+   * `[MCP.41.4]` ¿El pedido está de verdad vacío? `cartLines` sólo trae lo que el servidor ya
+   * confirmó: lo tecleado que se está guardando (`pendingQty`, `sentQty`, `adding`) y un borrador
+   * cuyos renglones no han llegado también son «algo». Antes el chip «Sugerido · Cargar» seguía a la
+   * vista en ese hueco, y tocarlo REEMPLAZABA lo capturado por la canasta predicha.
+   */
+  private nadaCapturadoAun(): boolean {
+    return (
+      this.borradorSinCargar() === null &&
+      this.pendingQty().size === 0 &&
+      this.sentQty().size === 0 &&
+      !Object.values(this.adding()).some(Boolean)
+    );
+  }
+
+  /**
+   * `[MCP.41.3]` El borrador del cliente (o el pedido que se corrige). Un fallo viaja como
+   * `FALLO_BORRADOR`, distinto de `null` (= no hay borrador): confundirlos es lo que dejaba capturar
+   * sobre un pedido que el vendedor no veía.
+   */
+  private buscarBorrador$() {
+    const editando = this.editingOrderId();
+    const src$ = editando ? this.api.orderById(editando) : this.api.draftForCustomer(this.customerId);
+    return src$.pipe(
+      timeout(ESPERA_BORRADOR_MS),
+      catchError(() => of(FALLO_BORRADOR)),
+    );
+  }
+
+  /** Hay borrador en curso → se respeta tal cual (no se pisa con el predicho). */
+  private aplicarBorrador(d: { id: string; notes?: string | null; code?: string | null; lines?: OrderLine[] | null }): void {
+    this.cartOrderId.set(d.id);
+    this.indicaciones.set(d.notes ?? '');
+    if (this.editingOrderId()) {
+      this.editingCode.set(d.code || null);
+      // Corrigiendo: se conserva la fecha de entrega que ya tenía, para no
+      // re-agendar en otro día sin que nadie lo pidiera.
+      const fecha = (d as unknown as VendorOrder).requested_delivery_date;
+      if (fecha) this.requestedDate = String(fecha).slice(0, 10);
+    }
+    // Corrigiendo, el pedido YA vino de `GET /orders/:id`, que trae las líneas: re-pedirlo era un
+    // request de más en cada apertura, sobre red de campo. `draftForCustomer` (pedido nuevo) sale de
+    // un listado y no las trae, así que ahí sí hay que ir a buscarlas.
+    if (d.lines) {
+      this.cartLines.set(d.lines);
+      this.borradorSinCargar.set(null);
+    } else {
+      this.cargarLineasDelBorrador(d.id);
+    }
+  }
+
+  /** `[MCP.41.3]` Trae los renglones del borrador que ya tenía el cliente; si falla o tarda, lo dice. */
+  private cargarLineasDelBorrador(orderId: string): void {
+    this.borradorSinCargar.set('cargando');
+    this.api.orderById(orderId).pipe(timeout(ESPERA_BORRADOR_MS), takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (full) => {
+        this.cartLines.set(full?.lines || []);
+        this.borradorSinCargar.set(null);
+      },
+      error: () => this.borradorSinCargar.set('error'),
+    });
+  }
+
+  /** Reintentar: los renglones si ya se sabe cuál es el borrador; si no, buscarlo otra vez. */
+  reintentarBorrador(): void {
+    const id = this.cartOrderId();
+    if (id) { this.cargarLineasDelBorrador(id); return; }
+    this.borradorSinCargar.set('cargando');
+    this.buscarBorrador$().pipe(takeUntilDestroyed(this.destroyRef)).subscribe((d) => {
+      if (d === FALLO_BORRADOR) this.borradorSinCargar.set('error');
+      else if (d) this.aplicarBorrador(d);
+      else this.borradorSinCargar.set(null); // de verdad no hay borrador: pedido nuevo
+    });
+  }
 
   /**
    * Canasta PREDICHA para pre-cargar el pedido: los productos del núcleo de compra
@@ -1967,9 +2078,7 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
       cabecera: cabecera$,
       // Corrigiendo: el pedido viene dado (ya reabierto a borrador). Si no,
       // el borrador suelto del cliente, como siempre.
-      existingDraft: this.editingOrderId()
-        ? this.api.orderById(this.editingOrderId()!).pipe(catchError(() => of(null)))
-        : this.api.draftForCustomer(customerId).pipe(catchError(() => of(null))),
+      existingDraft: this.buscarBorrador$(),
       pending: this.api.pendingForCustomer(customerId).pipe(catchError(() => of([] as VendorOrder[]))),
       frequent: this.api.frequentProducts(customerId).pipe(catchError(() => of([] as FrequentProduct[]))),
     })
@@ -2015,30 +2124,10 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
               this.refrescarCatalogo(customer, warehouseId || '', customerId, frequent);
             }
           }
-          if (existingDraft) {
-            // Hay borrador en curso → se respeta tal cual (no se pisa con el predicho).
-            this.cartOrderId.set(existingDraft.id);
-            this.indicaciones.set(existingDraft.notes ?? '');
-            if (this.editingOrderId()) {
-              this.editingCode.set(existingDraft.code || null);
-              // Corrigiendo: se conserva la fecha de entrega que ya tenía, para no
-              // re-agendar en otro día sin que nadie lo pidiera.
-              const fecha = (existingDraft as VendorOrder).requested_delivery_date;
-              if (fecha) this.requestedDate = String(fecha).slice(0, 10);
-            }
-            // Corrigiendo, `existingDraft` YA vino de `GET /orders/:id`, que trae las
-            // líneas: re-pedirlo era un request de más en cada apertura, sobre red de
-            // campo. `draftForCustomer` (pedido nuevo) sale de un listado y no las
-            // trae, así que ahí sí hay que ir a buscarlas.
-            if (existingDraft.lines) {
-              this.cartLines.set(existingDraft.lines);
-            } else {
-              this.api.orderById(existingDraft.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-                next: (full) => this.cartLines.set(full.lines || []),
-                error: () => void 0,
-              });
-            }
-          }
+          // [MCP.41.3] Que la búsqueda del borrador FALLE no es que no haya: se dice y se reintenta.
+          // Antes se leía como «no hay» y la captura pisaba (o el sugerido borraba) el borrador real.
+          if (existingDraft === FALLO_BORRADOR) this.borradorSinCargar.set('error');
+          else if (existingDraft) this.aplicarBorrador(existingDraft);
           // Pedido nuevo: NO auto-armamos la canasta predicha (evitar agendar de
           // más sin querer). Se ofrece como CTA opt-in (chip "Sugerido · Cargar").
         },
@@ -2224,6 +2313,18 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
   private createLine(p: PriceRow, qty: number): boolean {
     const c = this.customer();
     if (!c || !this.orderWarehouseId()) return false;
+    // [MCP.41.3] Sin los renglones del borrador a la vista, la fila dice 0 aunque el pedido ya lo
+    // lleve: capturar ahí cambiaría una cantidad que el vendedor no está viendo.
+    const espera = this.borradorSinCargar();
+    if (espera) {
+      this.toast.add({
+        severity: espera === 'error' ? 'warn' : 'info',
+        summary: espera === 'error' ? 'No se trajo el pedido' : 'Un momento',
+        detail: espera === 'error' ? 'Toca Reintentar arriba y vuelve a capturar.' : 'Se está trayendo lo que ya lleva este pedido.',
+        life: 4000,
+      });
+      return false;
+    }
     // [MCP.48] Sin piso de «mínimo»: `min_qty` de la fila es el umbral de la lista P2–P4 del cliente (congeladas el
     // 2026-08-16, `p_X_ca`: desde cuántas piezas aplica ese precio), no un mínimo de compra. El servidor tarifica
     // con mínimo 1 (`resolvePriceForQty`, ancla BASE-MXN). Con el piso, el primer «+» y lo tecleado brincaban a 12, 24…
@@ -2265,9 +2366,11 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
           this.cartOrderId.set(draft.id);
           // [MCP.3.13] Con la sucursal elegida en la tira (sin elegir = la del pedido).
           const origen = this.origenDe(p);
+          // [MCP.41.1] `fijar`: la casilla dice «cuánto», no «cuánto más». Si el renglón ya existe en
+          // el servidor (una respuesta perdida, un borrador que no se cargó), queda en `q`, no en el doble.
           return qEnviada != null && sello
-            ? this.api.addLine(draft.id, p.product_id, qEnviada, sello, origen)
-            : this.api.addLine(draft.id, p.product_id, q, undefined, origen);
+            ? this.api.addLine(draft.id, p.product_id, qEnviada, sello, origen, true)
+            : this.api.addLine(draft.id, p.product_id, q, undefined, origen, true);
         }),
         takeUntilDestroyed(this.destroyRef),
       )
@@ -2285,14 +2388,33 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
           });
         },
         error: (err) => {
-          this.adding.update((m) => ({ ...m, [p.product_id]: false }));
-          // Se deshace lo optimista: el renglón no existe.
-          this.pendingQty.update((m) => { const n = new Map(m); n.delete(p.product_id); return n; });
-          this.haptic.notification('error');
-          const motivo = this.motivoDeError(err);
-          // [MCP.3.5] Además del toast (que se va solo), el motivo queda pegado a la fila.
-          this.rowError.update((m) => ({ ...m, [p.product_id]: `No se agregó: ${motivo}` }));
-          this.toast.add({ severity: 'error', summary: 'No se agregó el producto', detail: motivo, life: 6000 });
+          // [MCP.41.1] Antes de decir «No se agregó», se le pregunta al servidor: con poca señal la
+          // respuesta se pierde aunque el renglón SÍ quedó. Decir que no y dejar que lo vuelva a
+          // capturar era como el renglón terminaba al doble.
+          // «Quedó» = un renglón de ESE producto, de ESA sucursal y con la cantidad que se mandó (con
+          // `fijar` el servidor deja exactamente `q`). Un renglón viejo con otra cantidad no cuenta:
+          // así un rechazo real («Cantidad mínima…») no se calla.
+          const origenPedido = origenSurtido ?? null;
+          this.reloadCart(() => {
+            this.adding.update((m) => ({ ...m, [p.product_id]: false }));
+            const quedo = this.cartLines().some((l) =>
+              l.product_id === p.product_id
+              && (l.source_warehouse_id ?? null) === origenPedido
+              && Number(l.quantity) === q);
+            if (quedo) {
+              // Sí quedó: lo que haya tocado mientras tanto se manda contra el renglón real.
+              this.rowError.update((m) => { const n = { ...m }; delete n[p.product_id]; return n; });
+              this.scheduleQtyFlush();
+              return;
+            }
+            // Se deshace lo optimista: el renglón no existe.
+            this.pendingQty.update((m) => { const n = new Map(m); n.delete(p.product_id); return n; });
+            this.haptic.notification('error');
+            const motivo = this.motivoDeError(err);
+            // [MCP.3.5] Además del toast (que se va solo), el motivo queda pegado a la fila.
+            this.rowError.update((m) => ({ ...m, [p.product_id]: `No se agregó: ${motivo}` }));
+            this.toast.add({ severity: 'error', summary: 'No se agregó el producto', detail: motivo, life: 6000 });
+          });
         },
       });
     return true;
@@ -2419,7 +2541,7 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
    * inmediato si no había nada). NO recarga: eso lo decide el caller. Offline →
    * aplica al draft local Dexie en vez de pegar al backend.
    */
-  private flushQty(): Observable<void> {
+  private flushQty(releido = false): Observable<void> {
     if (this.qtyFlushTimer) { clearTimeout(this.qtyFlushTimer); this.qtyFlushTimer = null; }
     // [MCP.3.6] Uno a la vez: si hay un volcado en vuelo, se espera a que vuelva (bien o mal) y
     // entonces se manda lo que se juntó mientras tanto. Dos PUT al mismo renglón en paralelo
@@ -2443,6 +2565,13 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
       return from(this.applyLocalBatch(entries)).pipe(map(() => void 0));
     }
     const lines = this.cartLines();
+    // [MCP.41.2] Repartir entre DOS renglones necesita los renglones al día. Si un envío anterior de
+    // ese producto ya volvió pero el carrito no lo ha releído, repartir sobre lo viejo dejaba otro
+    // total (tecleaba 8 y quedaba 10) o mandaba un cambio a un renglón ya borrado: primero se relee.
+    const sinReleer = (id: string) => this.sentQty().has(id) && lines.filter((l) => l.product_id === id).length > 1;
+    if (!releido && [...pend.keys()].some(sinReleer)) {
+      return this.reloadCart$().pipe(switchMap(() => this.flushQty(true)));
+    }
     const ops: Observable<{ ok: boolean; err?: unknown }>[] = [];
     const enviar = (productId: string, qty: number, op$: Observable<unknown>) => {
       // Lo mandado se sigue mostrando hasta que el carrito releído lo traiga (ver `sentQty`).
@@ -2455,13 +2584,30 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
     const conservar = new Map<string, number>();
     const enCreacion = this.adding();
     for (const [productId, qty] of pend) {
-      const line = lines.find((l) => l.product_id === productId);
+      const suyas = lines.filter((l) => l.product_id === productId);
+      const line = suyas[0];
       if (!line && enCreacion[productId]) { conservar.set(productId, qty); continue; }
       // [MCP.3.6] Contra lo que el servidor YA tiene: si hubo un envío confirmado que el carrito
       // aún no relee, ése es el valor vigente (comparar contra el renglón viejo dejaba sin
-      // mandar un regreso al número anterior).
-      const vigente = this.sentQty().get(productId)?.qty ?? Number(line?.quantity);
+      // mandar un regreso al número anterior). [MCP.41.2] Y lo que tiene es la SUMA de sus
+      // renglones (es lo que la fila muestra), no sólo el primero.
+      const vigente = this.sentQty().get(productId)?.qty ?? suyas.reduce((s, l) => s + Number(l.quantity), 0);
       if (!line || vigente === qty) continue;
+      // [MCP.41.2] Dos renglones (dos sucursales de surtido): la diferencia se reparte para que el
+      // TOTAL quede en lo tecleado. Antes el total caía entero en el primero y se sumaba al otro.
+      // Van en unidad base, sin sello: el número de cada renglón no es el que el vendedor tecleó.
+      if (suyas.length > 1) {
+        // Ni releyendo se tiene el carrito al día (sin señal): se conserva, no se reparte a ciegas.
+        if (this.sentQty().has(productId)) { conservar.set(productId, qty); continue; }
+        for (const c of repartirTotal(suyas, qty)) {
+          enviar(
+            productId,
+            qty,
+            c.quantity <= 0 ? this.api.removeLine(orderId, c.id) : this.api.updateLine(orderId, c.id, c.quantity),
+          );
+        }
+        continue;
+      }
       if (qty <= 0) {
         enviar(productId, 0, this.api.removeLine(orderId, line.id));
         continue;
@@ -2550,6 +2696,8 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
     const lines = this.predictedLines();
     const c = this.customer();
     if (!lines.length || !c || !this.orderWarehouseId()) return;
+    // [MCP.41.4] Reemplaza el pedido entero: nunca sobre algo ya capturado (aunque el chip se viera).
+    if (this.cartLines().length > 0 || !this.nadaCapturadoAun()) return;
     if (this.offlineMode()) {
       const orderId = this.cartOrderId();
       if (!orderId) return;
@@ -2656,6 +2804,12 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
       .subscribe({
         next: () => {
           this.settling.set(false);
+          // [MCP.41.2] Un cambio que no se pudo repartir (carrito sin releer, sin señal) sigue en la
+          // fila: no se agenda un pedido distinto del que el vendedor está viendo.
+          if (this.pendingQty().size > 0) {
+            this.toast.add({ severity: 'warn', summary: 'No se guardó un cambio de cantidad', detail: 'Revisa la señal y vuelve a confirmar.', life: 6000 });
+            return;
+          }
           if (!this.cartLines().length) {
             this.toast.add({ severity: 'warn', summary: 'El pedido quedó vacío' });
             return;
@@ -3211,9 +3365,11 @@ export class VendorTakeOrderComponent implements OnInit, OnDestroy {
     this.api.orderById(orderId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (full) => {
         if (seq === this.cartReadSeq) {
-          const lines = full.lines || [];
+          const lines = full?.lines || [];
           this.cartLines.set(lines);
           soltarConfirmadas();
+          // [MCP.41.3] Una relectura buena del pedido ES tener sus renglones: el aviso se va.
+          this.borradorSinCargar.set(null);
           if (!lines.length) this.cartOpen.set(false); // se vació → cerrar el sheet
         }
         after?.();

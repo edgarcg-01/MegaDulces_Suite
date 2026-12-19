@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, NgZone, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, HostListener, NgZone, OnDestroy, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { encuestarVisible } from '../../../core/utils/poll-visible';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
@@ -7,32 +7,44 @@ import { TableModule } from 'primeng/table';
 import { StoreSocketService, OpenCajasResponse, OpenCaja } from '../store-socket.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { branchName } from '../../../core/constants/store-branches';
+import { Permission } from '../../../core/constants/permissions';
+import { PermissionsService } from '../../../core/services/permissions.service';
+import type { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.guard';
+import { CajaDeRutaComponent } from '../../almacen/components/caja-de-ruta.component';
 
 /**
  * SM.10 — Cajas abiertas AHORA (/tienda/cajas). Muestra qué caja está abierta y
  * QUIÉN está cobrando, cruzando la sesión de caja (kdpv abierta) con la actividad
  * en vivo por cajero (tickets kdm1.c67). `cobrando` = ticket en los últimos 15 min.
  * Superficie Operations, PrimeNG denso, dark-safe. Auto-refresh cada 30s.
+ *
+ * `[MCP.71]` D-71.9: aquí también se ABRE la caja de la ruta, arriba, para quien tiene la llave de abrir. Quien sólo tiene esa
+ * llave ve el panel y no el monitor, que es de `STORE_LIVE_VER`.
  */
 @Component({
   selector: 'app-tienda-cajas',
   standalone: true,
-  imports: [CommonModule, ButtonModule, TableModule],
+  imports: [CommonModule, ButtonModule, TableModule, CajaDeRutaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="surf-page in cj-page">
       <header class="surf-page-head">
         <div class="surf-page-head-text">
           <h1>Cajas abiertas</h1>
-          <p class="surf-page-sub">Qué caja está abierta ahora y <strong>quién está cobrando</strong>, <strong>ordenadas por venta del día</strong> (ranking). Se cruza la sesión de caja con los tickets en vivo por cajera.</p>
+          @if (verMonitor) { <p class="surf-page-sub">Qué caja está abierta ahora y <strong>quién está cobrando</strong>, <strong>ordenadas por venta del día</strong> (ranking). Se cruza la sesión de caja con los tickets en vivo por cajera.</p> }
         </div>
+        @if (verMonitor) {
         <div class="cj-head-right">
           @if (scoped) { <span class="cj-scope"><i class="pi pi-map-marker"></i> {{ branchLabel() }}</span> }
           <button pButton type="button" class="p-button-sm p-button-text" [loading]="loading()" (click)="load()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Actualizar</span></button>
         </div>
+        }
       </header>
 
-      @if (data(); as d) {
+      @if (puedeAbrir) { <app-caja-de-ruta class="cj-caja" /> }
+
+      @if (!verMonitor) {
+      } @else if (data(); as d) {
         @if (d.feed?.sospechoso) {
           <!-- Un cero mudo es peor que un error: en ago-2026 el CDC estuvo 2 días
                congelado y esta pantalla habría dicho "no hay cajas abiertas". -->
@@ -108,6 +120,7 @@ import { branchName } from '../../../core/constants/store-branches';
   `,
   styles: [`
     :host { display: block; }
+    .cj-caja { display: block; margin-bottom: 1rem; }
     .cj-head-right { display: inline-flex; align-items: center; gap: .5rem; margin-left: auto; }
     .cj-scope { display: inline-flex; align-items: center; gap: .35rem; font-size: .78rem; font-weight: 600; color: var(--action); }
     .cj-alerta { display: flex; gap: .7rem; align-items: flex-start; padding: .8rem .9rem; margin-bottom: 1rem;
@@ -138,10 +151,17 @@ import { branchName } from '../../../core/constants/store-branches';
     .mono { font-family: var(--font-mono, ui-monospace, monospace); font-size: .85em; }
   `],
 })
-export class TiendaCajasComponent implements OnInit, OnDestroy {
+export class TiendaCajasComponent implements OnInit, OnDestroy, HasUnsavedChanges {
   private readonly svc = inject(StoreSocketService);
   private readonly auth = inject(AuthService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly perms = inject(PermissionsService);
+
+  /** El monitor, como siempre. */
+  readonly verMonitor = this.perms.has(Permission.STORE_LIVE_VER);
+  /** `[MCP.71]` Explícita: el servidor de abrir caja no deja pasar al administrador. */
+  readonly puedeAbrir = this.perms.hasExplicit(Permission.PREVENTA_ABRIR_CAJA_KEPLER);
+  private readonly panelCaja = viewChild(CajaDeRutaComponent);
 
   readonly scoped = this.auth.user()?.warehouse_code || '';
   readonly branchLabel = computed(() => branchName(this.scoped));
@@ -151,11 +171,18 @@ export class TiendaCajasComponent implements OnInit, OnDestroy {
   private readonly zone = inject(NgZone);
 
   ngOnInit() {
+    if (!this.verMonitor) return;
     this.load();
     // Sólo mientras se vea la pestaña: ver 'core/utils/poll-visible'.
     encuestarVisible(30_000, () => this.load(), { destroyRef: this.destroyRef, zone: this.zone });
   }
   ngOnDestroy() { /* la encuesta se corta sola con el DestroyRef */ }
+
+  /** `[MCP.71]` Salir a media apertura cortaría la respuesta de Kepler y no se sabría si quedó abierta. */
+  hasUnsavedChanges(): boolean { return !!this.panelCaja()?.abriendo(); }
+  mensajeDeSalida(): string { return 'Se está abriendo la caja en Kepler. Si sales ahora no verás qué contestó. ¿Salir de todos modos?'; }
+  @HostListener('window:beforeunload', ['$event'])
+  alCerrarVentana(ev: BeforeUnloadEvent): void { if (this.hasUnsavedChanges()) ev.preventDefault(); }
 
   load() {
     this.loading.set(true);
