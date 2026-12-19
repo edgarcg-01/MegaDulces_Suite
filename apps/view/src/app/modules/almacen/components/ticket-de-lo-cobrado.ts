@@ -1,7 +1,14 @@
 import { warehouseName, type PresaleKeplerTicketPreview, type PresaleKeplerTicketResponse } from '@megadulces/contracts';
-import type { TicketVenta, TicketVentaLinea } from '../../comercial/ticket-venta';
+import type { OpcionesTicket, TicketVenta, TicketVentaLinea } from '../../comercial/ticket-venta';
 
 const centavos = (n: number): number => Math.round((Number(n) || 0) * 100);
+
+/**
+ * Cómo sale el papel del cobro: el ticket de MOSTRADOR de la caja (`[PDV.TKT]` DT2) — la fecha y el folio en un renglón y cada
+ * partida en dos, sin código, y bajo el folio la caja con quién atendió. Es la misma función de la Suite; sólo cambia el modo. La reimpresión desde Kepler
+ * (`TicketDelPedidoComponent`) sigue con el ticket de siempre (DT2: «la reimpresión de Kepler no cambia»).
+ */
+export const PAPEL_DEL_COBRO: Pick<OpcionesTicket, 'mostrador' | 'cajaArriba'> = { mostrador: true, cajaArriba: true };
 
 /**
  * `[MCP.52]` R2 · D-52.4 — El ticket de venta en papel, armado con **lo que se acaba de cobrar** (la vista previa que la
