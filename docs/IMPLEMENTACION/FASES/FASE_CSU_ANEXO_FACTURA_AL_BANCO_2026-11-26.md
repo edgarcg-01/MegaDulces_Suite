@@ -1177,7 +1177,7 @@ reemplace (D17 de BFU). La R2 de `[CSU.49]` (los dos tiempos de cada depósito) 
 **NO MEDIDO:**
 - **Qué tan bien lee la foto** de una ficha real. El 93–96 % supone una lectura correcta; se mide con fichas reales antes de abrir R2.
 - **Para qué más se usa el libro** (saldos, reporte de retiros) y quién lo consulta. Se pregunta a Tesorería; es condición para dejarlo.
-- **Con qué rol entra la gestora de ingresos** a la Suite: se confirma antes de repartir el permiso de R1.
+- ~~Con qué rol entra la gestora de ingresos~~: contestado el 2026-12-16, en «R1 — cómo quedó».
 - **Cuántos clientes mandarían su comprobante**, y por dónde: WhatsApp sigue sin proveedor (ADR-006); el enlace para clientes existe.
 - **Diciembre completo:** el libro llegaba al 15 y los días recientes todavía tenían muchos sin identificar, por eso la carga diaria es la de noviembre.
 
@@ -1185,7 +1185,7 @@ reemplace (D17 de BFU). La R2 de `[CSU.49]` (los dos tiempos de cada depósito) 
 a mostrar como «sin cobro en Kepler»; si se permite y cómo se captura es una decisión aparte de Edgar. Tampoco los retiros del
 libro: siguen su camino en BFU.
 
-### R1 — cómo quedó (🧪 2026-12-16, sin soltar)
+### R1 — cómo quedó (en producción desde el 2026-12-17; falta que la use su gente)
 
 Dos pantallas en Bancos y conciliación, y en el menú de telemarketing: **Depósitos por identificar** (bandeja) y **Depósitos
 identificados** (lista). Ninguna escribe en Kepler ni enseña el saldo. Francisco dio el visto al dibujo el 2026-12-16.
@@ -1214,15 +1214,101 @@ se podía deshacer al recargar, y un reparto escrito que se borraba al marcar ot
 - **La única cuenta que no se concilia es BB 3660** (66 depósitos, salen «Sin dato»). Las otras dos de las que se sospechaba sí se concilian.
 - ⚠️ **El reparto de la migración casi no alcanza a nadie que hoy use Bancos.** El rol `tesoreria` no ha abierto Bancos en 21 días;
   quienes lo usan son `finanzas` y `finanzas_operativo`. Y `vendedor_telemarketing`, que levanta la mayoría de las cotizaciones, no recibe la
-  lista de clientes. Falta que Francisco diga a quién; se da en `/admin/roles`, sin código.
+  lista de clientes. Francisco decidió a quién el 2026-12-16 (abajo).
+
+**A quién se le da cada permiso (Francisco, 2026-12-16).** Sale de quién capturó en Kepler los cobros del 16-nov al 16-dic:
+
+| Lista | Quién la opera | Cómo se da | Qué dice Kepler |
+|---|---|---|---|
+| Sucursales, zona La Piedad (con Yurécuaro) | La auxiliar de Finanzas que captura esa zona | A la persona | Es quien más cobros de sucursal captura a mano; los de Yurécuaro los captura hoy la gerencia de zona |
+| Sucursales, zona Zamora (Zamora Centro y Canindo) | El responsable de los cobros de esa zona | A la persona | Hoy los capturan otras dos personas |
+| Clientes | Crédito y Cobranza: los cobros de los pedidos de telemarketing | Rol `credito_cobranza` (migración) y, a la persona, la auxiliar cuyo rol es `finanzas_operativo` | Captura casi todos los cobros a clientes |
+| Las tres | Finanzas; una de las tres personas lleva además las sucursales de la zona Morelia | Rol `finanzas` | Captura los traspasos y los cobros de Morelia Madero y Morelia Abastos |
+| Las tres, para supervisar | La supervisora de ingresos (auxiliar de Finanzas) | A la persona, con `…_RESTO` | — |
+
+- **Supervisar pide la llave del resto:** la de sucursales sólo deja ver y corregir esa lista; la del resto ve las tres y corrige o deshace
+  lo de cualquiera.
+- ⚠️ **Se aparta de D10 en dos cosas, y Edgar tiene que saberlo.** Los clientes de telemarketing los identifica Crédito y Cobranza:
+  telemarketing no captura ningún cobro en Kepler. Y el resto lo lleva `finanzas`, porque `tesoreria` casi no
+  llega a quien hoy trabaja con Bancos. Los roles `telemarketing` y `tesoreria` conservan lo que les da la migración.
+- **La lista de sucursales es una sola para las tres zonas.** Cada quien la separa con el filtro por cuenta que la pantalla ya tiene: ocho cuentas
+  son casi de una sola zona y dos reciben de dos zonas. Si dos personas contestan el mismo, gana la primera y se avisa. No se
+  da a más personal de tienda.
+- Se asigna en Administración cuando R1 esté en producción, sin código; quien lo reciba vuelve a entrar.
 
 **Pruebas:** 75 comprobaciones del servicio real contra Postgres como `app_runtime`; 94 del servidor y 81 de las pantallas; 56 errores
 puestos a propósito, los 56 salen en rojo; recorrido en escritorio, oscuro, Fold 7 y celular con el
 servicio real, 303 comprobaciones sin fallas.
 
-**Falta:** las dos migraciones antes del código, una por una; repartir los permisos (la llave de las sucursales hoy no la tiene nadie
-fuera de `superadmin`) y que quien los reciba vuelva a entrar; el paralelo con Tesorería del 23 al 30. **NO MEDIDO:** lo que tarda desde
-la API de producción (se midió desde fuera del servidor), lector de pantalla, `forced-colors` y zoom.
+**En producción (2026-12-17):** Edgar fusionó el PR #807; `/api/health` sirve un commit que lo contiene, con sus dos migraciones. Que
+las migraciones están aplicadas se deduce de que el despliegue no avanza con una pendiente; no se vio en la base.
+
+**Falta:** repartir los permisos (la llave de las sucursales hoy no la tiene nadie fuera de `superadmin`) y que quien los reciba vuelva
+a entrar; el paralelo con Tesorería del 23 al 30. **NO MEDIDO:** lector de pantalla, `forced-colors` y zoom. Las dos listas, leídas
+por la API de producción para el ensayo de abajo, contestaron en 1 a 2.6 s con 17 días.
+
+### La compuerta, ensayada con el 1 al 17 de diciembre (2026-12-17)
+
+Se ensayó antes del paralelo para saber desde ahora si la condición 2 se alcanza, y no hasta el 31. **Cómo se midió:** un guion fuera
+del repo lee el libro, exportado de Drive, y las dos listas de la API de producción, sólo con GET y con la sesión de Francisco
+(autorizado por él). Un depósito del libro está en la Suite si coinciden la cuenta, el día y el importe; si no, la misma cuenta y el
+mismo importe con hasta 2 días de diferencia. **Controles:** con los importes del libro movidos un centavo, la condición 1 da 0 %; con
+las sucursales revueltas, la 2 da 39 %; con el nombre del cliente de otro depósito, los clientes dan 4 de 490.
+
+| Condición | Ensayo, 1 al 17 de diciembre | |
+|---|---|---|
+| 1. Todo depósito del libro está en la Suite | 95.8 % (1,847 de 1,928) | Falta: abajo |
+| 2. Lo que la Suite resolvió sola coincide con el libro, 99 % o más | **99.3 %** (1,428 de 1,438). Por terminal 391 de 392; por documento de Kepler 1,037 de 1,046; clientes, comparados por nombre, 483 de 490 | **Pasa** |
+| 3. Al cierre del día, no más pendientes en la Suite que en el libro | 337 contra 325, sin que nadie haya identificado todavía en la Suite | Se juzga en el paralelo |
+| 4. Tesorería no usa el libro para nada más | — | A mano |
+
+- **De los 81 depósitos del libro sin par en la Suite**, 52 son de días que su cuenta todavía no sube y 12 del último día subido, a
+  media jornada. Faltan de verdad 17: 13 de la cuenta de inversión de BanBajío, 3 de Banamex de un mismo día y un ajuste de centavos.
+- ⚠️ **La ficha decía que R1 traía la cuenta de inversión de BanBajío, y no la trae:** la Suite no tiene ninguno de sus movimientos. Son
+  rendimientos de todos los días, no venta. Decide Edgar: se sube su estado de cuenta o sale de la compuerta.
+- **Para que la condición 1 pueda pasar, Tesorería sube cada día del paralelo todas las cuentas completas.** Con una cuenta un día
+  atrás, la condición falla aunque la Suite esté bien.
+- **Cómo escribe el libro en diciembre**, que el guion tuvo que aprender: la columna de clave de sucursal casi no se llena y la tienda va
+  en el texto («VENTAS PH», «MORELIA MADERO»); «TLMK PH» es la mesa de telemarketing, no la sucursal del cliente; 16 renglones traen el
+  año mal tecleado; 16 depósitos están anotados uno o dos días distinto que en el banco. La equivalencia de nombres salió del libro de
+  noviembre, que sí traía la clave.
+- **El día de venta coincide en 94.9 %** (741 de 781 donde los dos lo dicen). No es parte de la compuerta: en 12 el libro está a un mes
+  de distancia (mes mal tecleado) y en casi todos los demás la Suite repite a Kepler, que es el documento que manda.
+- **Las 10 que no coinciden:** dos depósitos iguales del mismo día que Kepler casó cruzados entre dos clientes; una tarjeta que el libro
+  da a otra tienda; un depósito que el libro da a una tienda y Kepler a otra; uno que el libro da a un cliente y Kepler a una tienda;
+  tres donde un lado nombra al negocio y el otro a una persona, que pueden ser el mismo cliente; uno con dos personas distintas; y uno
+  que es el mismo cliente con el nombre cortado, que el guion no reconoció.
+
+### R1.1 — un día que falta en medio (🔨 2026-12-17, en código)
+
+**El defecto (ley 12), encontrado en el ensayo:** a una cuenta de Banamex le falta el estado de cuenta de un día (el 8 de
+diciembre: subieron del 3 al 7 y del 9 en adelante) y la bandeja decía «No te falta ninguno». R1 sólo miraba el último día subido de
+cada cuenta; un hueco en medio no se veía, y sus 3 depósitos no estaban en ninguna lista.
+
+**Ficha.** *Acto:* que la bandeja diga a qué cuenta le faltan movimientos y de qué días. *Quién:* los tres papeles de la bandeja,
+cada uno con sus cuentas; Tesorería, todas. *Cuándo:* al abrir la bandeja, cada vez. *Tamaño:* dentro de CSU.51 (grande, firmada).
+De las cinco preguntas sólo contesta que sí la de los papeles (tres); no escribe, no es módulo nuevo y el cuadre de Bancos sigue
+dando lo mismo (con prueba). Cumple una promesa ya firmada de R1 —«no te falta ninguno» sólo si es verdad— sin decisiones de negocio
+nuevas. *Datos:* los archivos del estado de cuenta y, de sus renglones, sólo los saldos que hacen falta. *Heredado:* el cuadre de la
+descarga de Bancos (`[CB.73]`), el mismo instrumento, ahora con todas sus roturas y no sólo la primera (ley 9: una pieza, no dos).
+
+**Qué es un hueco:** un lugar donde el saldo no sigue de un archivo al otro. Un día sin archivo en el que el saldo no se movió **no**
+es hueco: no hubo movimientos que faltaran. Se miran los archivos del rango, el último de antes y el primero de después (sin éste, un
+hueco al final del rango no se ve: lo cazó la prueba contra Postgres). La frase: «Al estado de cuenta de Banamex 9999 le faltan
+movimientos del martes 8 de diciembre», junto a la de las cuentas atrasadas, y el título pasa a «No te falta ninguno de los que ya
+están aquí».
+
+**Pruebas:** 12 nuevas en el servidor y 4 en la pantalla, sin tocar las que existían; 7 mutantes, los 7 cazados (uno de ellos, que el
+cuadre de Bancos dejara de detenerse en la primera rotura, no lo veían las pruebas viejas: ahora sí). La consulta corrió contra
+Postgres local con datos inventados y el rol de la app: el hueco sale en todo rango que lo toca y en ninguno que no; otro tenant no ve
+nada; quitando el saldo que justifica un archivo encimado, aparece el segundo hueco. 11 ms en local.
+
+**Miré (2026-12-17, 11:55 p.m.):** la pantalla viva en local, con la API local leyendo producción en sólo lectura y la sesión de
+Francisco, del 1 al 17 de diciembre. Las tres listas dicen que a la cuenta de Banamex le faltan movimientos del martes 8 de diciembre
+(el día que encontró el ensayo) y ninguna inventa otro hueco; las dos cuentas de Santander atrasadas siguen saliendo como antes.
+Capturas en escritorio, Fold y celular, claro y oscuro: la frase va en la línea de abajo del título y a 390 px no se corta. La lista
+tardó de 1.1 a 1.5 s ya caliente (la primera, 3.5 s), pidiendo desde la PC de Francisco a la base de `md` por la red. **NO MEDIDO:**
+cuánto suma R1.1 por sí solo (no se aisló de lo que ya tardaba R1) y el tiempo dentro del servidor de producción; se mide al soltarlo.
 
 ## Bitácora
 
@@ -1308,3 +1394,10 @@ la API de producción (se midió desde fuera del servidor), lector de pantalla, 
   en «R1 — cómo quedó». Lección: con pocas filas de prueba el planeador elige bien; un cruce de tres listas se mide con los datos reales.
   Las compuertas del push encontraron además estilos que atravesaban componentes y cinco pruebas que no iban a cargar en el CI; al mirar
   las capturas, que en modo oscuro lo marcado no se distinguía. Corregido todo antes del PR.
+- **2026-12-16 (reparto)** — Francisco decidió quién opera cada lista y quién supervisa, con lo que dice Kepler de quién captura hoy. La tabla
+  está en «R1 — cómo quedó». Falta avisar a Edgar lo que se aparta de D10 y asignarlo cuando R1 llegue a producción.
+- **2026-12-17 (en producción y compuerta ensayada)** — R1 llegó a producción. Se ensayó la compuerta con el 1 al 17 de diciembre: la
+  condición 2 ya pasa (99.3 %); la 1 no, por estados de cuenta sin subir y por la cuenta de inversión de BanBajío, que no está en la Suite.
+  Las cifras están en «La compuerta, ensayada». Lección: el primer resultado dio 91 % y era el lector del libro, no la Suite: en diciembre
+  la tienda se escribe en el texto y no en la clave. Un testigo escrito a mano se lee con controles que lo hagan fallar, igual que la
+  pieza que se mide.
