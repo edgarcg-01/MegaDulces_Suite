@@ -283,6 +283,14 @@ FICHA: Recontar más rápido en el seguimiento
 - **La pantalla de uno por uno se retiró** (Edgar, 18-dic). Sus pruebas de lógica de la captura mixta se mudaron a
   `captura-mixta.spec.ts`; lo que cuidaban sus pruebas de pantalla (número con signo, la tecla «Listo» con varias
   unidades, la lista vencida, el aviso que se queda en el producto) se volvió a probar en el recorrido.
+- **Excepción a la veda, firmada por Edgar (19-dic).** La veda del inventario del 26-dic empezó el 19. Ese día se
+  empujaron `df4147e3e` (DS19 y el retiro de la pantalla de uno por uno) y `79c90bd55` (el arreglo de la prueba del
+  recorrido), sin contar antes los días a la veda. Tocan sólo el seguimiento (Buscar y recontar y el cierre de sus
+  tareas), no el contador, Recontar, el panel 13+13 ni el servicio de conteo. Edgar los dejó como excepción; entraron a
+  prod en `dbfb8ca50` (19-dic, 10:22). Lección: la prueba contra base real de `734140f5c` nació rota (le cambiaba la
+  zona a una ubicación existente) y, por ser de la batería que frena el sello, dejó a prod en `316509e65` del 18-dic
+  17:30 al 19-dic 10:22; una prueba de base real que no se pudo correr antes de empujar se declara así en el commit, y
+  se vigila su primer CI hasta el sello.
 
 ---
 
