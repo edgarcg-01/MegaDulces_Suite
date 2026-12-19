@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { AGUA, CHICLE, CLIENTES, PALETA, SUC, SUC_NOMBRE, cent, impuestosDe, mx } from './apoyo/catalogo';
 import { cabe, leerTicket, type Ticket } from './apoyo/escpos';
-import { aCobro, CAJERA_MAYUS, abrirCaja, abrirTurno, aviso, conectarGaveta, escanear, hallazgo, leerLibro, prepararCaja, sinFugas, teclear, total, type Sim } from './apoyo/simulador';
+import { aCobro, CAJERA_MAYUS, abrirCaja, abrirTurno, aviso, conectarGaveta, escanear, leerLibro, prepararCaja, sinFugas, teclear, total, type Sim } from './apoyo/simulador';
 
 /**
  * Caso 7: F9 con el programa de la caja. Los bytes que llegan a `/v1/enviar` se leen con un lector ESC/POS propio
@@ -122,7 +122,8 @@ test('CONTROL F9: si la impresora no contesta (503) lo dice y no lo manda por el
   expect(dialogos, 'no abre la impresión del navegador').toBe(0);
 });
 
-test('HALLAZGO: con IVA e IEPS a la vez, el IEPS del ticket impreso sale de más (se saca del importe completo, no de la base)', async ({ page }) => {
+// [PDV.SEG] Cerrado el 2026-12-19 en totalesCaja (base = importe / 1.16 / 1.08). Era HALLAZGO.
+test('con IVA e IEPS a la vez, el IEPS del ticket impreso sale de la base, como manda la ley', async ({ page }) => {
   // Por ley el IVA se calcula sobre precio + IEPS: base = importe / 1.16 / 1.08. Con 22.50 y 26.40 (IVA 16 e IEPS 8):
   //   IEPS correcto = 0.08 × (22.50 + 26.40) / 1.2528 = $3.12; la caja calcula 26.40·8/108 + 22.50·8/108 = $3.62.
   //   Subtotal sin impuestos correcto = 60.90 − 6.74 − 3.12 = $51.04 (la caja imprime $50.54).
@@ -132,8 +133,6 @@ test('HALLAZGO: con IVA e IEPS a la vez, el IEPS del ticket impreso sale de más
   expect(ieps).toBe(3.12);
   const textos = t.renglones.map((r) => r.texto);
   const deTicket = (izq: string) => textos.find((x) => x.startsWith(izq))?.split(' ').pop();
-  await hallazgo(async () => {
-    expect({ ieps: deTicket('IEPS 8% incluido'), subtotal: deTicket('Subtotal sin impuestos') })
-      .toEqual({ ieps: mx(ieps), subtotal: mx(cent(60.9 - 6.74 - ieps)) });
-  });
+  expect({ ieps: deTicket('IEPS 8% incluido'), subtotal: deTicket('Subtotal sin impuestos') })
+    .toEqual({ ieps: mx(ieps), subtotal: mx(cent(60.9 - 6.74 - ieps)) });
 });

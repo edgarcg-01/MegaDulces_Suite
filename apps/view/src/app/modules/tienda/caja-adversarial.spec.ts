@@ -99,7 +99,8 @@ describe('QA adversarial · totales e impuestos', () => {
     const ls = Array.from({ length: 1000 }, (_, i) => linea({ lista: i % 2 ? 0.1 : 0.2, ivaPct: 16 }));
     expect(totalesCaja(ls).total).toBe(150);
   });
-  hallazgo('HALLAZGO (latente): un producto con IVA e IEPS a la vez desglosa mal: los impuestos se sacan por separado del mismo importe', () => {
+  // [PDV.SEG] Cerrado el 2026-12-19 (la batería e2e lo vio en el ticket impreso): era HALLAZGO; ahora se exige.
+  it('CERRADO: un producto con IVA e IEPS a la vez desglosa como manda la ley (IEPS sobre la base, IVA sobre base + IEPS)', () => {
     // $100 con IEPS 8 % y luego IVA 16 %: base = 100 / 1.08 / 1.16 = 79.82 → IEPS 6.39, IVA 13.79.
     const t = totalesCaja([linea({ lista: 100, ivaPct: 16, iepsPct: 8 })]);
     expect(t.ieps).toBe(6.39);
@@ -243,8 +244,10 @@ describe('QA adversarial · el valor exacto de cada hallazgo', () => {
     expect(turnoDelLibro(libro)).toBeNull();
     expect(turnoDelLibro([...libro, e('turno_abierto', { fondo: 500 })])!.efectivo_cobrado).toBe(0);
   });
-  it('el desglose con IVA e IEPS juntos: IEPS 7.41 (debería 6.39), la suma de impuestos sobra $1.02', () => {
+  // [PDV.SEG] Cerrado el 2026-12-19: antes afirmaba IEPS 7.41 (lo que la caja hacía mal); el valor esperado es el de la ley.
+  it('el desglose con IVA e IEPS juntos: IEPS 6.39 e IVA 13.79, y base + impuestos = el importe', () => {
     const t = totalesCaja([l({ lista: 100, ivaPct: 16, iepsPct: 8 })]);
-    expect(t).toMatchObject({ iva: 13.79, ieps: 7.41 });
+    expect(t).toMatchObject({ iva: 13.79, ieps: 6.39 });
+    expect(Math.round((100 - t.iva - t.ieps) * 100) / 100).toBe(79.82); // 100 / 1.16 / 1.08
   });
 });

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { AGUA, PALETA, SUC, mx } from './apoyo/catalogo';
-import { aCobro, abrirCaja, abrirTurno, aviso, cmd, escanear, hallazgo, leerLibro, prepararCaja, sinFugas, teclear, total, type FilaLibro, type Sim } from './apoyo/simulador';
+import { aCobro, abrirCaja, abrirTurno, aviso, cmd, escanear, leerLibro, prepararCaja, sinFugas, teclear, total, type FilaLibro, type Sim } from './apoyo/simulador';
 
 /**
  * Caso 4: cobrar. Efectivo con cambio, tarjeta (importe > 0 y referencia de comprobante válida), transferencia, pago
@@ -130,8 +130,9 @@ test('doble Enter en el cobro (vacío = exacto): un solo ticket_cerrado en el li
   expect(c.map((e) => e.payload.folio)).toEqual(['P-000001']);
 });
 
-test('HALLAZGO: dos F12 antes de que el equipo conteste («50» F12 F12): dos ticket_cerrado, la pantalla manda dar $50 de más de cambio y el corte sale con faltante', async ({ page }) => {
-  // Medido el 2026-12-18 con el teclado de Playwright sin pausa: 2 de 4 corridas dejaron DOS ticket_cerrado del mismo
+// [PDV.SEG] Cerrado en c479989e6 (cobrar() ocupado antes de leer el turno, pagar() sin pago de más, un solo cierre).
+test('dos F12 antes de que el equipo conteste («50» F12 F12): un solo ticket, el cambio justo y el corte sin faltante', async ({ page }) => {
+  // Era HALLAZGO. Medido el 2026-12-18 con el teclado de Playwright sin pausa: 2 de 4 corridas dejaron DOS ticket_cerrado del mismo
   // folio; el segundo con un pago de $50 aplicado $0 y cambio $50, y la pantalla dijo «CAMBIO $65.50» (debía $15.50).
   // Aquí se vuelve determinista: los dos F12 llegan en la misma vuelta, antes de que el libro (IndexedDB) conteste
   // `turnoAbierto()`, que es la ventana en la que `cobrar()` todavía está en «venta» con «50» en el campo.
@@ -151,10 +152,8 @@ test('HALLAZGO: dos F12 antes de que el equipo conteste («50» F12 F12): dos ti
   await page.keyboard.press('Enter');
   await expect(page.getByText(/Corte entregado: contaste \$534\.50/)).toBeVisible();
   const corte = (await leerLibro(page)).find((e) => e.kind === 'corte')!;
-  await hallazgo(async () => {
-    expect({ tickets, cambio, esperado: corte.payload.esperado, diferencia: corte.payload.diferencia })
-      .toEqual({ tickets: 1, cambio: mx(15.5), esperado: 534.5, diferencia: 0 });
-  });
+  expect({ tickets, cambio, esperado: corte.payload.esperado, diferencia: corte.payload.diferencia })
+    .toEqual({ tickets: 1, cambio: mx(15.5), esperado: 534.5, diferencia: 0 });
 });
 
 test('CONTROL: «50» F12 y F12 con 150 ms entre teclas (un doble toque humano): un solo cobro', async ({ page }) => {
