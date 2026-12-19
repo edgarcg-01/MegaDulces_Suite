@@ -351,12 +351,16 @@ suite('[ICR.SEG.3] La API del seguimiento (servicio real, rol de la app, base de
     expect(r3.task).toEqual({ status: 'tomada', quantity: null, pending_stops: [] });
     expect(r3.route.steps.flatMap((s) => s.stops.flatMap((p) => p.task_ids))).not.toContain(tarea!.task_id);
 
-    // Para que ésta sea su última parada, lo demás de la persona pasa un momento a otra (se devuelve al final).
-    const otra = quien === 'c1' ? 'c2' : 'c1';
+    // Para que ésta sea su última parada, lo demás de la persona pasa un momento a alguien que no contó nada en el
+    // inventario (se devuelve al final). No a la otra contadora: quien contó un producto no lo puede tomar
+    // (`ck_inv_recounts_13_ciego`, `excluded_user_ids`).
+    const [aparte] = (await base.knex('identity.users')
+      .insert({ tenant_id: TENANT, username: `seg14_aparte_${Date.now()}`, nombre: 'SEG14 aparte', password_hash: 'x', role_name: 'admin' })
+      .returning('id')) as { id: string }[];
     const suyas = (await base.knex('commercial.inventory_count_recounts')
       .where({ taken_by: u[quien!], status: 'tomada' }).whereIn('list', ['seguimiento_buscar', 'seguimiento_recontar']).whereNot({ id: tarea!.task_id })
       .pluck('id')) as string[];
-    if (suyas.length) await base.knex('commercial.inventory_count_recounts').whereIn('id', suyas).update({ taken_by: u[otra] });
+    if (suyas.length) await base.knex('commercial.inventory_count_recounts').whereIn('id', suyas).update({ taken_by: aparte.id });
 
     // «Lo vi en otro lugar» DESPUÉS de su última ubicación del mapa (el producto de tienda que aparece en la bodega): se
     // acepta, y como era lo último del recorrido, el producto cierra con la suma de las cuatro paradas.
