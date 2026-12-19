@@ -210,6 +210,9 @@ spec:
             - { name: API_PORT,       value: "3333" }
             - { name: API_PREFIX,     value: api }
             - { name: TLS_TERMINADO,  value: "true" }
+            # `[RH.33.1]` El banco de horas extra arranca aquí: el 18-dic-2026 Edgar lo reinició y todos quedan en cero.
+            # Lo de antes no se borra: deja de contar. Mover esta fecha mueve el saldo de todos.
+            - { name: HR_OVERTIME_SINCE, value: "2026-12-18" }
           # `readiness` saca del balanceo a la réplica que todavía no sirve; `liveness` reinicia
           # a la que dejó de servir. Son preguntas distintas y por eso son dos sondas.
           readinessProbe:
