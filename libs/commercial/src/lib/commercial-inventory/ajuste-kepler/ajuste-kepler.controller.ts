@@ -3,6 +3,8 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard, SinGodMode } from '@megadulces/platform-core';
 import type {
   AjusteAcuseDto,
+  AjusteComplementoDto,
+  AjusteComplementoRespuesta,
   AjusteContraajusteDto,
   AjusteExportarRespuesta,
   AjusteGenerarRespuesta,
@@ -41,6 +43,13 @@ export class AjusteKeplerController {
   @ApiOperation({ summary: 'Genera los lotes del ajuste (idempotente). Un lote ya exportado no se toca: se contraajusta.' })
   generar(@Param('id') id: string, @Body() body: { releer_libro?: boolean }): Promise<AjusteGenerarRespuesta> {
     return this.service.generar(id, { releer_libro: body?.releer_libro === true });
+  }
+
+  @Post(':id/ajuste-kepler/complemento')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECONCILIAR)
+  @ApiOperation({ summary: '13+13 cerrado: el complemento «todo a lo contado» (N-A-30/N-D-30 al corte) de lo que el cierre dejó como Kepler. `simular: true` no escribe.' })
+  complemento(@Param('id') id: string, @Body() body: AjusteComplementoDto): Promise<AjusteComplementoRespuesta> {
+    return this.service.complemento(id, { simular: body?.simular === true });
   }
 
   @Post(':id/ajuste-kepler/lotes/:loteId/exportar')

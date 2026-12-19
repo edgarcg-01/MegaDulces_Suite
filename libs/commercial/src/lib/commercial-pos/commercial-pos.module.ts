@@ -4,6 +4,7 @@ import { PosCajaService } from './pos-caja.service';
 import { PosClientesController, PosClientesService } from './pos-clientes.controller';
 import { PosCortesController, PosCortesService } from './pos-cortes.controller';
 import { PosExcepcionesController, PosExcepcionesService } from './pos-excepciones.controller';
+import { PosFacturaPublicaController, PosFacturaPublicaService } from './pos-factura-publica.controller';
 import { PosLimitesController, PosLimitesService } from './pos-limites.controller';
 
 /**
@@ -13,7 +14,7 @@ import { PosLimitesController, PosLimitesService } from './pos-limites.controlle
  * el toggle `ENABLE_MULTITENANT`, como el resto de `libs/commercial`.
  */
 @Module({
-  controllers: [PosCajaController, PosClientesController, PosExcepcionesController, PosCortesController, PosLimitesController],
-  providers: [PosCajaService, PosClientesService, PosExcepcionesService, PosCortesService, PosLimitesService],
+  controllers: [PosCajaController, PosClientesController, PosExcepcionesController, PosCortesController, PosLimitesController, PosFacturaPublicaController],
+  providers: [PosCajaService, PosClientesService, PosExcepcionesService, PosCortesService, PosLimitesService, PosFacturaPublicaService],
 })
 export class CommercialPosModule {}

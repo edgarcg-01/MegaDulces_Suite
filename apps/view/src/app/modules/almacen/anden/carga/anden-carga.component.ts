@@ -10,6 +10,7 @@ import { diasDesde, hoyMexico } from '../dia-mx';
 import { AndenCierreComponent } from './anden-cierre.component';
 import { AndenContarComponent } from './anden-contar.component';
 import { AndenDiferenciasComponent } from './anden-diferencias.component';
+import { RecepcionEtiquetasSocketService } from '../../recepcion-etiquetas-socket.service';
 import { CargaEnCursoService } from './carga-en-curso.service';
 
 /** A qué carga se entra: qué sucursal recibe y de dónde viene. */
@@ -134,6 +135,16 @@ export class AndenCargaComponent implements OnInit {
   });
 
   private readonly hoy = hoyMexico();
+
+  constructor() {
+    // `[PQ.199]` La PC se anuncia como impresora: lo que se cierre en el teléfono de la misma persona sale aquí (DR16).
+    // El teléfono no abre el canal aquí: sólo lo necesita si hay cajas por etiquetar (lo abre «Diferencias»).
+    if (!this.carga.imprimeAqui) return;
+    const canal = inject(RecepcionEtiquetasSocketService);
+    canal.conectar(true);
+    const sub = canal.etiquetas$.subscribe((e) => this.carga.imprimirEtiquetas([e]));
+    this.destroyRef.onDestroy(() => { sub.unsubscribe(); canal.desconectar(); });
+  }
 
   ngOnInit(): void {
     if (this.carga.carga()) this.carga.retomar();

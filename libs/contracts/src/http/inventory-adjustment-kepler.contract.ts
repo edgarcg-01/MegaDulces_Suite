@@ -17,7 +17,11 @@
  * `seguimiento` (`[ICR.SEG.5]`): las rectificaciones de Prevención después del inventario, producto por producto,
  * contra lo que Kepler tenía al recontar. No las produce el cálculo del cierre: sus lotes los arma el seguimiento.
  */
-export type AjusteSeccion = 'folio' | 'negativos_fuera_del_folio' | 'seguimiento';
+/**
+ * `complemento` (`[ICR.13+13.O15.4]`): en un 13+13 ya cerrado, lo que el cierre dejó como Kepler y Dirección manda a lo
+ * contado después («salida a cero y entrada con lo contado», Edgar 2026-12-18). Un solo par vivo por folio, fechado al corte.
+ */
+export type AjusteSeccion = 'folio' | 'negativos_fuera_del_folio' | 'seguimiento' | 'complemento';
 export type AjusteDocumento = 'N-A-30' | 'N-D-30';
 export type AjusteLoteEstado = 'generado' | 'exportado' | 'acusado' | 'contraajustado';
 
@@ -181,6 +185,13 @@ export interface AjusteResumen {
    * del cierre. Opcional: una API anterior no lo manda.
    */
   seguimiento?: AjusteLote[];
+  /**
+   * `[ICR.13+13.O15.4]` Los lotes del complemento «todo a lo contado» (sección `complemento`), aparte del cierre: no suman
+   * al bruto ni al neto del cierre, pero sí a «falta» (se exportan y se acusan). Opcional: una API anterior no lo manda.
+   */
+  complemento?: AjusteLote[];
+  /** `[ICR.13+13.O15.4]` ¿Este folio admite el complemento? (13+13 cerrado, no de prueba). Opcional como el anterior. */
+  complemento_disponible?: boolean;
   bloqueos: AjusteBloqueo[];
   /** `adjustment_qty` = folio cerrado con cuadre a cero (manda el cierre); `calculo` = folio viejo. */
   fuente_del_ajuste: 'adjustment_qty' | 'calculo';
@@ -213,6 +224,29 @@ export interface AjusteGenerarRespuesta {
   sin_cambio: number;
   /** Lotes ya exportados cuyo cálculo cambió: no se tocan; se corrigen con contraajuste. */
   requieren_contraajuste: string[];
+}
+
+/** `[ICR.13+13.O15.4]` Lo que pide quien genera el complemento. `simular: true` calcula y no escribe nada. */
+export interface AjusteComplementoDto {
+  simular?: boolean;
+}
+
+/** `[ICR.13+13.O15.4]` El complemento calculado (y guardado, si no fue simulación). */
+export interface AjusteComplementoRespuesta {
+  simulado: boolean;
+  /** Los lotes como quedarían (simulación) o como quedaron. */
+  lotes: AjusteLote[];
+  /** Cuántos productos entran, por clase del cierre. */
+  por_clase: Record<string, number>;
+  /** Cuántos se quedan fuera, por clase (U y N los revisa Prevención). */
+  fuera: Record<string, number>;
+  /** Renglones cuya clase del cierre ya no coincide con el modelo de hoy: con uno solo, no se genera nada. */
+  bloqueos: AjusteBloqueo[];
+  declarado: string[];
+  creados: number;
+  actualizados: number;
+  sin_cambio: number;
+  resumen: AjusteResumen;
 }
 
 export interface AjusteArchivo {

@@ -9,6 +9,7 @@ import { TableModule } from 'primeng/table';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
 import type {
+  AjusteComplementoRespuesta,
   AjusteExportarRespuesta,
   AjusteGenerarRespuesta,
   AjusteLote,
@@ -98,20 +99,33 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
           }
 
           @for (g of grupos(); track g.id) {
-          <section [attr.aria-labelledby]="'aj-docs-' + g.id" [class.aj-bloque]="g.seg">
+          <section [attr.aria-labelledby]="'aj-docs-' + g.id" [class.aj-bloque]="g.tipo !== 'cierre'">
             <div class="aj-seccion-head">
               <h2 [id]="'aj-docs-' + g.id" class="aj-h2">{{ g.titulo }}</h2>
-              @if (!g.seg && puedeGenerar()) {
+              @if (g.tipo === 'cierre' && puedeGenerar()) {
                 <button pButton size="small" [disabled]="ocupado()" (click)="generar()">
                   <span class="p-button-icon p-button-icon-left pi pi-cog" aria-hidden="true"></span>
                   <span class="p-button-label">{{ hayGuardados() ? 'Generar de nuevo' : 'Generar ajuste' }}</span>
+                </button>
+              }
+              <!-- [ICR.13+13.O15.4] El complemento se calcula primero (sin escribir) y se genera desde el diálogo. -->
+              @if (g.tipo === 'complemento' && !r.es_prueba) {
+                <button pButton size="small" [severity]="complementoEsPrimario() ? 'primary' : 'secondary'" [outlined]="!complementoEsPrimario()"
+                        [disabled]="ocupado()" (click)="calcularComplemento()">
+                  <span class="p-button-icon p-button-icon-left pi pi-calculator" aria-hidden="true"></span>
+                  <span class="p-button-label">Calcular complemento</span>
                 </button>
               }
             </div>
             @if (g.seg) {
               <p class="aj-dim">Lo que Prevención rectificó después del inventario, contra lo que Kepler tenía al recontar. Van con la fecha del día en que se descargan.</p>
             }
-            @if (!g.lotes.length) {
+            @if (g.tipo === 'complemento') {
+              <p class="aj-dim">Lo que el cierre dejó como Kepler, a lo contado: no encontrados y negativos a cero. Con fecha del corte.</p>
+            }
+            @if (!g.lotes.length && g.tipo === 'complemento') {
+              <p class="aj-dim">Sin generar.</p>
+            } @else if (!g.lotes.length) {
               <p class="aj-dim">{{ r.estado_folio !== 'reconciled' ? 'El folio todavía no está reconciliado.' : 'Sin diferencias: no hay nada que mandar a Kepler.' }}</p>
             } @else {
               <p-table [value]="g.lotes" dataKey="huella" styleClass="surf-table surf-table--plain" [tableStyle]="{ width: '100%' }">
@@ -276,6 +290,49 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
       }
     </p-dialog>
 
+    <!-- [ICR.13+13.O15.4] Lo que saldría, antes de escribir nada: por motivo, en pesos sin IVA, y lo que se queda fuera. -->
+    <p-dialog header="Complemento: todo a lo contado" [(visible)]="complementoVisible" [modal]="true" [style]="{ width: '34rem' }" [breakpoints]="{ '640px': '95vw' }">
+      @if (simulacion(); as s) {
+        <div class="aj-form">
+          @if (s.bloqueos.length) {
+            <p class="aj-mensaje-error"><i class="pi pi-times-circle" aria-hidden="true"></i> No se genera: {{ s.bloqueos.length }} producto(s) ya no coinciden con lo que dio el cierre.</p>
+            <ul class="aj-lista">
+              @for (b of s.bloqueos.slice(0, 8); track b.sku) { <li><span class="aj-num">{{ b.sku }}</span> · {{ b.motivo }}</li> }
+              @if (s.bloqueos.length > 8) { <li class="aj-dim">y {{ s.bloqueos.length - 8 }} más</li> }
+            </ul>
+          } @else if (!s.lotes.length) {
+            <p>No hay nada que mandar a Kepler: todo lo contado ya está en el ajuste del cierre.</p>
+          } @else {
+            <table class="surf-table surf-table--plain aj-sim" aria-label="Lo que entra al complemento">
+              <thead><tr><th scope="col">Motivo</th><th scope="col" class="comm-num">Productos</th></tr></thead>
+              <tbody>
+                @for (c of porMotivo(s.por_clase); track c.motivo) {
+                  <tr><td>{{ c.motivo }}</td><td class="comm-num">{{ num(c.n) }}</td></tr>
+                }
+              </tbody>
+            </table>
+            <ul class="aj-lista">
+              @for (l of s.lotes; track l.documento) {
+                <li><b>{{ l.documento }}</b> {{ l.documento_nombre }} · {{ num(l.renglones) }} renglones · <span class="aj-num">{{ pesos(l.importe_sin_iva) }}</span> sin IVA
+                  @if (l.renglones_sin_costo) { <span class="aj-dim">({{ l.renglones_sin_costo }} sin costo, no sumados)</span> }
+                </li>
+              }
+            </ul>
+            <p class="aj-dim">Con fecha del corte, {{ resumen()?.fecha_documento }}.</p>
+          }
+          @if (porMotivo(s.fuera).length) {
+            <p class="aj-dim">No entran: {{ textoFuera(s.fuera) }}.</p>
+          }
+          <div class="aj-form-pie">
+            <button pButton type="button" [text]="true" severity="secondary" (click)="complementoVisible = false"><span class="p-button-label">Cancelar</span></button>
+            <button pButton type="button" [disabled]="ocupado() || !!s.bloqueos.length || !s.lotes.length" (click)="generarComplemento()">
+              <span class="p-button-label">Generar complemento</span>
+            </button>
+          </div>
+        </div>
+      }
+    </p-dialog>
+
     <p-dialog header="Contraajuste" [(visible)]="contraVisible" [modal]="true" [style]="{ width: '28rem' }" [breakpoints]="{ '640px': '95vw' }">
       @if (loteActivo(); as l) {
         <form (ngSubmit)="contraajustar()" class="aj-form">
@@ -317,6 +374,7 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
     .aj-lista { margin: 0; padding-left: var(--sp-5); font-size: var(--fs-sm); color: var(--text-main); }
     .aj-declarado { border-top: 1px solid var(--border-color); padding-top: var(--sp-3); }
     .aj-form { display: flex; flex-direction: column; gap: var(--sp-2); }
+    .aj-sim { width: 100%; font-size: var(--fs-sm); }
     .aj-form-pie { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-3); }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   `],
@@ -347,16 +405,25 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
   notas = '';
   motivo = '';
 
-  /** `[ICR.SEG.7]` El cierre siempre; las rectificaciones de Prevención sólo si hay. Una sola tabla para los dos. */
-  readonly grupos = computed<{ id: string; titulo: string; seg: boolean; lotes: AjusteLote[] }[]>(() => {
+  /**
+   * `[ICR.SEG.7]` `[ICR.13+13.O15.4]` Tres grupos: el cierre siempre; el complemento «todo a lo contado» si el folio lo admite (13+13
+   * cerrado) o ya lo tiene; las rectificaciones de Prevención sólo si hay. Una sola tabla para los tres.
+   */
+  readonly grupos = computed<{ id: string; tipo: 'cierre' | 'complemento' | 'seguimiento'; titulo: string; seg: boolean; lotes: AjusteLote[] }[]>(() => {
     const r = this.resumen();
     if (!r) return [];
     const seg = r.seguimiento ?? [];
+    const comp = r.complemento ?? [];
     return [
-      { id: 'cierre', titulo: 'Documentos para Kepler', seg: false, lotes: r.lotes },
-      ...(seg.length ? [{ id: 'seguimiento', titulo: `Rectificaciones de Prevención (${seg.length})`, seg: true, lotes: seg }] : []),
+      { id: 'cierre', tipo: 'cierre' as const, titulo: 'Documentos para Kepler', seg: false, lotes: r.lotes },
+      ...(r.complemento_disponible || comp.length ? [{ id: 'complemento', tipo: 'complemento' as const, titulo: 'Complemento: todo a lo contado', seg: false, lotes: comp }] : []),
+      ...(seg.length ? [{ id: 'seguimiento', tipo: 'seguimiento' as const, titulo: `Rectificaciones de Prevención (${seg.length})`, seg: true, lotes: seg }] : []),
     ];
   });
+
+  /** `[ICR.13+13.O15.4]` La simulación del complemento que se ve en el diálogo antes de generar. */
+  readonly simulacion = signal<AjusteComplementoRespuesta | null>(null);
+  complementoVisible = false;
 
   readonly hayGuardados = computed(() => (this.resumen()?.lotes ?? []).some((l) => l.id !== null));
   /**
@@ -368,11 +435,17 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
     if (this.puedeGenerar()) return null;
     // `[ICR.SEG.7]` Primero el cierre; las rectificaciones de Prevención, sólo cuando el cierre no espera nada.
     const siguiente = (ls: AjusteLote[]) => (ls.find((l) => l.estado === 'generado') ?? ls.find((l) => l.estado === 'exportado'))?.huella ?? null;
-    return siguiente(this.resumen()?.lotes ?? []) ?? siguiente(this.resumen()?.seguimiento ?? []);
+    // `[ICR.13+13.O15.4]` Después del cierre, el complemento; las rectificaciones de Prevención al final.
+    return siguiente(this.resumen()?.lotes ?? []) ?? siguiente(this.resumen()?.complemento ?? []) ?? siguiente(this.resumen()?.seguimiento ?? []);
   });
   esPrimario(l: AjusteLote): boolean {
     return l.huella === this.lotePrimario();
   }
+  /** `[ICR.13+13.O15.4]` «Calcular complemento» es el paso principal sólo si nada más espera y el complemento no existe. */
+  readonly complementoEsPrimario = computed(() => {
+    const r = this.resumen();
+    return !!r?.complemento_disponible && !(r.complemento ?? []).length && !this.puedeGenerar() && this.lotePrimario() === null;
+  });
   readonly puedeGenerar = computed(() => {
     const r = this.resumen();
     return !!r && r.tipo === 'full' && r.estado_folio === 'reconciled'
@@ -442,6 +515,44 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
     });
   }
 
+  /** `[ICR.13+13.O15.4]` Calcula el complemento sin escribir nada y lo muestra para confirmar. */
+  calcularComplemento(): void {
+    const id = this.id();
+    if (!id || this.ocupado()) return;
+    this.ocupado.set(true);
+    this.http.post<AjusteComplementoRespuesta>(`${this.base}/${id}/ajuste-kepler/complemento`, { simular: true }).subscribe({
+      next: (s) => { this.ocupado.set(false); this.simulacion.set(s); this.complementoVisible = true; },
+      error: (e: HttpErrorResponse) => { this.ocupado.set(false); this.mensaje.set({ texto: textoDeError(e, 'No se pudo calcular el complemento.'), error: true }); },
+    });
+  }
+
+  generarComplemento(): void {
+    const id = this.id();
+    if (!id || this.ocupado()) return;
+    this.ocupado.set(true);
+    this.http.post<AjusteComplementoRespuesta>(`${this.base}/${id}/ajuste-kepler/complemento`, {}).subscribe({
+      next: (g) => {
+        this.ocupado.set(false);
+        this.complementoVisible = false;
+        this.resumen.set(g.resumen);
+        this.leidoEn.set(new Date());
+        this.mensaje.set({ texto: g.creados || g.actualizados ? 'Complemento generado: descárgalo y captúralo en Kepler.' : 'El complemento ya estaba generado: sin cambios.', error: false });
+      },
+      error: (e: HttpErrorResponse) => { this.ocupado.set(false); this.mensaje.set({ texto: textoDeError(e, 'No se generó el complemento.'), error: true }); },
+    });
+  }
+
+  /** Las clases del cierre en palabras, con su cuenta, de mayor a menor. */
+  porMotivo(m: Record<string, number>): { motivo: string; n: number }[] {
+    const acc = new Map<string, number>();
+    for (const [k, n] of Object.entries(m ?? {})) { const t = MOTIVO_DE_CLASE[k] ?? k; acc.set(t, (acc.get(t) ?? 0) + n); }
+    return [...acc].map(([motivo, n]) => ({ motivo, n })).sort((a, b) => b.n - a.n);
+  }
+
+  textoFuera(m: Record<string, number>): string {
+    return this.porMotivo(m).map((x) => `${this.num(x.n)} ${x.motivo.toLowerCase()}`).join(' · ');
+  }
+
   abrirAcuse(l: AjusteLote): void { this.loteActivo.set(l); this.folioKepler = ''; this.notas = ''; this.acuseVisible = true; }
   abrirContraajuste(l: AjusteLote): void { this.loteActivo.set(l); this.motivo = ''; this.contraVisible = true; }
 
@@ -470,6 +581,7 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
   seccionNombre(l: AjusteLote): string {
     if (l.contraajuste_de) return 'Contraajuste de un documento ya capturado';
     if (l.seccion === 'seguimiento') return 'Rectificación de Prevención';
+    if (l.seccion === 'complemento') return 'Complemento: a lo contado';
     return l.seccion === 'folio' ? 'Del folio' : 'Negativos fuera del folio (suben a cero)';
   }
 
@@ -499,6 +611,14 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
     return Number(v).toLocaleString('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: dec, maximumFractionDigits: dec });
   }
 }
+
+/** `[ICR.13+13.O15.4]` La clase con que cerró cada producto, en palabras de quien usa la pantalla. */
+const MOTIVO_DE_CLASE: Readonly<Record<string, string>> = {
+  CX: 'Diferencia de más de 50 %', C0: 'Diferencia sin confirmar', C1: 'Diferencia sin confirmar', C2: 'Sobrante sin verificar',
+  A2: 'Tercer conteo sin mayoría', D: 'No se encontró', DV: 'No se encontró y se vendió después del corte',
+  E1: 'Negativo en Kepler, no se contó', U: 'Posible error de unidad', N: 'Contado en una unidad sin equivalencia',
+  K: 'Sin clave en Kepler', P: 'Pasó a Prevención', X: 'Fuera del conteo', E0: 'En cero y no se contó', '(sin clase)': 'En cero y no se contó',
+};
 
 function textoDeError(e: HttpErrorResponse, defecto: string): string {
   const m = (e.error as { message?: unknown } | null)?.message;

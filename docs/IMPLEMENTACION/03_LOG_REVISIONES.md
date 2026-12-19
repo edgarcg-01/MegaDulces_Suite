@@ -500,6 +500,9 @@
 | 18565 | 18641 | 5 | 2026-10-19 — `[VEC.23]`…`[VEC.33]` La ruta vecinal: tres cifras falsas publicadas, $3.2 M escondidos, y una ba |
 | 18642 | 18708 | 5 | 2026-10-19 — Cierre del tramo de unificación de Pagos: O2, O3, O5 y dos defectos que medían de menos |
 | 18709 | 18714 | 1 | 2026-12-09 — [AUD-DAT.21] Corrección de Análisis de ventas al detalle |
+> **Índice navegable** — está en `docs/IMPLEMENTACION/03_LOG_REVISIONES.INDICE.md`, que NO se versiona.
+> ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
+> Si falta, generalo con `npm run docs:indices`.
 
 <!-- INDICE-AUTO:FIN -->
 
@@ -508,6 +511,19 @@
 > Audit log: cada vez que se revisa código, se cierra un checkpoint, o se valida una fase completa, queda registrado aquí.
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
+
+## 2026-12-18 — `[P2.9 paso 4]` En prod: lo que se captura en cajas ya fecha en la unidad del inventario
+
+**Qué pasó:** #593 se fusionó y la migración `20261120172724` se aplicó el 2026-11-21 (batch 1233); el primer renglón con el código nuevo es del 2026-11-23. El «después», medido en prod (sólo lectura, 2026-12-18): 68 renglones en 6 sucursales, 44 fecharon todo, 11 parcial, 10 sin existencia sin fecha, 3 por la unidad y **0** por no tener clave. 9 renglones en una presentación con factor declararon **780** unidades base de 77 capturadas; antes se habrían declarado a lo más 77. Tracker, ADR-125 y plan de fase pasan a ✅. Este cierre ya se había propuesto en #613 (2026-11-24), que Edgar cerró sin fusionar el 2026-11-25 sin dejar comentario; se rehace sobre el `main` de hoy y con las cifras medidas de nuevo.
+
+**Lecciones:**
+- **Un PR cerrado sin fusionar no avisa a nadie.** `main` siguió diciendo «🧪 EN PR» y «⏳ propuesto» 24 días para algo que estaba en prod, y quien lo armó lo seguía reportando como «listo para fusionar». Antes de decir que algo espera el merge, se consulta el estado del PR (`gh pr view <n> --json state`), no la memoria.
+- **Una captura en cero se mide primero por quién entró, y después por el código.** La última entrada por cuenta (`identity.users.last_login_at`) contra la última captura lo dijo en una consulta: las fechas coinciden, así que la gente dejó de entrar, no de poder guardar.
+- Al revisar AUD-DAT.32 conté «cuentas con una marca corta» (23) y concluí que nada había cambiado. El arreglo del 2026-11-23 **agregó** la marca de Kepler sin quitar la corta, así que esa cifra no podía bajar: lo que destraba a una promotora es tener **alguna** marca con productos de Kepler, y sin ninguna quedan **2** (MARS y SNAKY; re-medido el 2026-12-18), no 23. Una cifra se cuenta por el efecto que importa, no por el síntoma que se encontró primero.
+
+**Observación:** desde el 2026-12-09 no hay capturas nuevas en Caducidades (59 renglones la semana del 23-nov, 7, 2 y 0). Medido el mismo día (sólo lectura): no es el sistema (la ruta contesta, el rol conserva sus dos permisos, ninguna cuenta cambió y el código de Caducidades no se tocó salvo pruebas), sino que las promotoras dejaron de entrar: de 78 cuentas, sólo una entró después del 2026-12-10, y no capturó. Huecos de 10 a 18 días ya eran comunes antes de noviembre. No se midió si hubo intentos que fallaron ni por qué dejaron de entrar.
+
+**Pendiente:** `[P2.9.4.D1]` (los renglones viejos) y MARS/SNAKY de AUD-DAT.32, los dos de Edgar; y preguntar a Trade Marketing por qué las promotoras dejaron de entrar.
 
 ## 2026-12-14 — `[PQ.3.33]` Varios ejecutivos por proveedor, cada uno con las sucursales que atiende
 
@@ -1559,6 +1575,40 @@ sin sesión (una ruta que no existe, 404). Todavía ninguna visita elegida desde
 - **`tsgo` no lee el `baseUrl` del proyecto:** da `TS5102` y no mide nada. El chequeo de la API se hizo con `tsc --noEmit`
   (49 s, sin emitir).
 
+## 2026-12-04 — `[VAC.CUB.1]` El mayoreo de lo que se vende por cubeta o bulto
+
+**Qué pasó.**
+- La lista de Compras del 2026-11-26 había separado 4 productos que eran error nuestro (51008, 57009, 95216, 99191):
+  Kepler les tiene «desde 3» con descuento y el verificador no lo mostraba. 0Sistemas pidió arreglarlos.
+- Causa: `analytics.v_label_prices` resolvía toda base que no fuera `KG`/gramaje/`PAQ`/`CJA` a la llave `PZA`. Con base
+  cubeta o bulto buscaba el escalón de una pieza que no existe: el suyo no salía y, donde Kepler guarda un `PZA` viejo,
+  salía ése (99205, bulto de $568.20, «desde 3 a $320.03»).
+- Arreglo: migración `20261204082056` (generada, `CREATE OR REPLACE`): `CUB`/`BTO` buscan su propia llave. El verificador
+  nombra la unidad con `unidadLegible` («cubetas»/«bultos»). Va en su propio PR, armado el 2026-12-18 sobre `main`;
+  sin soltar.
+- Re-medido el 2026-12-18, antes del PR (prod, sólo lectura): 84,314 renglones, cambian **81** —los mismos 9 SKUs × 9
+  tiendas—; Kepler movió dos precios desde el 4-dic (57009, 99040), no la forma del arreglo.
+
+**Cómo se midió (prod, sólo lectura).**
+- **Árbitro con dinero antes de escribir nada:** `kdm2` U-D, 120 días, tiendas 01–08, renglones de 3 o más de los 12 SKUs
+  con base cubeta/bulto. Escalón de la propia unidad **172**, de `PZA`/`KG` **0**.
+- **Antes/después sobre toda la vista** (la consulta exacta de la migración contra la vista viva, columna por columna):
+  de 84,205 renglones cambian **81** = 9 SKUs × 9 tiendas, todos de base CUB/BTO y sólo en mayoreo. El instrumento se
+  probó con una negativa sembrada (un +1 en 51008 se ve: 9 pares).
+- Lo que el árbitro NO sostiene, dicho: 57007 pasa a «desde 5 cubetas a $412.34», el escalón que Kepler declara, sin
+  venta que lo confirme (lo de 5+ salió a un precio que también se cobra en 1–2: nivel por cliente). El valor anterior
+  sí queda refutado (9 ventas de 3–4 a lista).
+
+**Pruebas.** API `kp` 81 (2 nuevas; negativa en rojo con la palabra vieja) · pantalla 95 · migración ensayada en `:5442`
+dentro de una transacción con ROLLBACK (antes reproduce el defecto, después lo corrige, `up` idempotente, `down` = md5 de
+la definición original, 0 residuos) · `tsc` api 0 · lint 0 en renglones nuevos · `check:mig-colisiones` verde.
+
+**Lecciones.**
+- Un `ELSE` que manda «todo lo demás» a una llave es una afirmación sobre unidades que nadie midió. Al cerrar esta se
+  midió qué cae ahí (`PZA`, vacía, `SER`, `CUB`, `BTO`, `IND`) y sólo se movió lo arbitrado.
+- El mismo mapeo vive en `label-compute.js`, que llena `commercial.product_label_prices`: lo que todavía lee esa tabla
+  conserva el defecto (`[VAC.D1.1]`). No se arregló ahí a propósito: un importer no se extiende.
+
 ## 2026-12-02 — `[VAC.COD.1]` `[VAC.COD.2]` `[VAC.HIS.1]` Los códigos de cada presentación en el verificador, y un historial que no reabre lo del 2026-09-14
 
 **Qué pasó.**
@@ -2304,6 +2354,22 @@ los mismos instrumentos; el segundo tramo de PQ.150.
 - La prueba HTTP de la Mesa hace más de 200 peticiones por minuto: en local, la API va con `THROTTLE_DISABLED=true`, o la corrida choca con el 429 y una respuesta frenada la tumba (renglón 693).
 - Con Nx Cloud deshabilitado (401, «FREE plan»), `nx serve api` termina en segundos sin servir nada: `NX_NO_CLOUD=true`.
 - Sin memoria comprometible libre, Node se cae al arrancar con un trazo nativo, y `npm.ps1` lo reporta como «Could not determine Node.js install directory»: no es la instalación, es la memoria.
+## 2026-11-25 — `[ETQ-AVISO.1]` «1 no entra» se leía como «el producto no pasa»: el aviso de la cola dice qué se queda fuera
+
+**El reporte:** una promotora vio «⚠ 1 no entra», en ámbar, debajo del precio grande del ALMENDRA CONFITADA 10 KG (`30540`). Probó con 500 g y con kilo en grande y el aviso seguía: lo leyó como «este producto no pasa».
+
+**Lo que pasaba, medido en prod (sólo lectura):** el 30540 tiene tres presentaciones (500 g, kilo, caja de 10 kg), cada una con su mayoreo «desde 3». Con cualquiera en grande la etiqueta quiere 5 renglones y el papel da para 4: cede el peldaño con menos descuento, que es el de la caja (1.7 %). **El medio kilo y el kilo salen.** En todo prod, 1,901 etiquetas (216 SKUs) tienen algo fuera, y en las 1,901 es sólo un peldaño de mayoreo; ninguna pierde un precio de lista, y en ninguna cambiar el precio grande quita el aviso. El aviso alarmaba sin motivo, no decía qué faltaba y su consejo era falso.
+
+**El arreglo:** la etiqueta dice CUÁLES renglones no entraron (`renglonesFuera`, la resta de la misma regla) y la cola lo dice en llano: «Sale sin el mayoreo de caja 10 kg», atenuado, con el detalle en el título. El ámbar queda para cuando falte un precio de lista.
+
+**Lección:** un aviso que sólo cuenta («1 no entra») obliga a adivinar qué y cuánto importa, y quien lo lee adivina lo peor. Lo que se declara se nombra, y su tono depende de qué se perdió. Y un consejo dentro de un aviso se mide: éste no servía en ninguno de los casos en que aparecía.
+
+**Después, el mismo día (`72c6cdd7f`):** visto en `:4200` con los datos de prod del 30540 inyectados. El ámbar como texto de 11.5 px daba 2.15:1 sobre blanco y pasa a `--warn-soft-fg` (7.09:1); en la columna angosta «caja 10 kg» se partía en «caja 10 / kg» y ahora lleva espacio de no separación entre cifra y unidad.
+
+**2026-12-18:** el PR sale de `origin/main` sólo con los 4 archivos del aviso (el commit local que los traía era una fusión barrida por otra sesión, `816fc6aa8`, y no se empuja `main` compartida); 143/143 en las 5 suites de etiquetas.
+
+**NO MEDIDO:** el último ajuste (ámbar y espacio de no separación) servido en pantalla; las etiquetas en oferta (la medición fue sin oferta).
+
 ## 2026-11-25 — `[PQ.3.17]` Prueba visual: quién cambió cada regla, con dos personas de verdad
 
 **Qué pasó.**

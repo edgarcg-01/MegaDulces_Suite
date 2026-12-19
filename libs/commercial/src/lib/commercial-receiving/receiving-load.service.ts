@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { ScopeService, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import type {
   AbrirCargaRequest,
@@ -21,6 +21,9 @@ import type {
   RecontarEnCargaRequest,
   ResultadoDeCarga,
 } from '@megadulces/contracts';
+import { diaMxDeInstante, llaveDeEtiquetasDeCarga, warehouseName } from '@megadulces/contracts';
+import type { CaducidadEnCarga, EtiquetasParaLaPc, PorEtiquetarEnCarga } from '@megadulces/contracts';
+import { esNumeroDeCaja } from '@megadulces/contracts/http/codigo-de-barras';
 import type { Knex } from 'knex';
 import type { KdiiFila } from '../shared/kdii-codigo';
 import { kdiiPorCodigo } from '../shared/kdii-lectura';
@@ -40,6 +43,8 @@ import {
   type FilaLectura,
   type PlanDeLectura,
 } from './receiving-transfer-scan';
+import { ReceivingBoxesService, cajaPorEtiqueta, mesPasado, type CajaLeida } from './receiving-boxes.service';
+import { RecepcionEtiquetasGateway } from './recepcion-etiquetas.gateway';
 
 /**
  * `[PQ.190]` R1 — **La carga de traspaso: contar junto lo que bajó junto** (anexo T §10.9, DT23–DT26).
@@ -114,7 +119,11 @@ interface ValeAbierto {
   origen_nombre: string | null;
 }
 
-type FilaDeCarga = FilaLectura & { session_id: string; client_uuid: string | null; part: number; created_by: string | null; nombre: string | null };
+type FilaDeCarga = FilaLectura & {
+  session_id: string; client_uuid: string | null; part: number; created_by: string | null; nombre: string | null;
+  /** `[PQ.199]` La caja de la etiqueta leída, si fue por etiqueta. */
+  box_numero?: string | null; box_consecutivo?: number | string | null; box_caducidad?: string | null;
+};
 
 /** Una lectura entera, aunque esté en varias filas. */
 interface LecturaJunta {
@@ -131,6 +140,12 @@ interface Leido {
 }
 
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;
+/** `[PQ.199]` La caja de la lectura, junto a la lectura. La fecha como texto: sin corrimiento de zona. */
+const columnasDeCaja = (trx: Knex.Transaction): Array<string | Knex.Raw> => [
+  trx.raw('b.numero::text as box_numero'),
+  'b.consecutivo as box_consecutivo',
+  trx.raw("to_char(b.caducidad, 'YYYY-MM-DD') as box_caducidad"),
+];
 const igual = (s: string | null | undefined): string => String(s ?? '').trim().toUpperCase();
 const porAntiguedad = (a: TransferKey, b: TransferKey): number => a.serie - b.serie || a.folio.localeCompare(b.folio);
 /** Espera recibirse: Kepler no lo ha recibido y sigue dentro de la ventana del Andén. */
@@ -150,12 +165,20 @@ const embarqueDe = (v: Vale): EmbarqueDeCarga => ({ session_id: v.id, folio: v.f
 export class ReceivingLoadService {
   private readonly logger = new Logger(ReceivingLoadService.name);
 
+  /** `[PQ.199]` La pieza de caja, compartida con la recepción contra la OC: numera, etiqueta y reimprime. */
+  private readonly cajas: ReceivingBoxesService;
+
   constructor(
     private readonly tk: TenantKnexService,
     private readonly tenantCtx: TenantContextService,
     private readonly sessions: ReceivingSessionService,
     private readonly scope: ScopeService,
-  ) {}
+    @Optional() cajas?: ReceivingBoxesService,
+    /** `[PQ.199]` El canal a la PC del andén (DR16). Sin él las etiquetas sólo van en la respuesta. */
+    @Optional() private readonly aLaPc?: RecepcionEtiquetasGateway,
+  ) {
+    this.cajas = cajas ?? new ReceivingBoxesService(tk, tenantCtx, scope);
+  }
 
   /** Las cargas que esperan recibirse en una sucursal, la más vieja primero. Sin importes, productos ni cantidades (DT11). */
   async pendientes(sucursal: string): Promise<CargasPorRecibirResponse> {
@@ -343,12 +366,20 @@ export class ReceivingLoadService {
   async cerrar(dto: CerrarCargaRequest): Promise<CierreDeCarga> {
     const revision = String(dto?.revision ?? '');
     const alcance = await this.scope.current();
-    const { ids, res, motivo } = await this.tk.run(async (trx) => {
+    const hoy = diaMxDeInstante(new Date());
+    if (!hoy) throw new Error('[PQ.199] no se pudo calcular el día de hoy en la Ciudad de México');
+    const { ids, res, motivo, destino, etiqueta } = await this.tk.run(async (trx) => {
       const carga = await this.carga(trx, dto?.session_ids, alcance, null, true);
       const visto = await this.resultado(trx, carga);
       if (visto.revision !== revision) throw this.conteoCambio();
-      return { ids: carga.vales.map((v) => v.id), res: visto, motivo: (await this.esPiloto(trx, carga.almacen)) ? MOTIVO_SIN_FECHAS : null };
+      return {
+        ids: carga.vales.map((v) => v.id), res: visto, destino: carga.almacen.code, etiqueta: await this.etiquetaAlCerrar(trx, carga.almacen),
+        motivo: (await this.esPiloto(trx, carga.almacen)) ? MOTIVO_SIN_FECHAS : null,
+      };
     });
+    // `[PQ.199]` DT41: lo que llegó en cajas sin etiqueta no cierra sin su caducidad. Se revisa antes de cerrar nada.
+    const caducidades = caducidadesPedidas(dto?.expiries, res.to_label ?? [], hoy);
+    const etiquetas: EtiquetasParaLaPc[] = [];
 
     const out: CierreDeCarga = {
       closed: [],
@@ -365,6 +396,8 @@ export class ReceivingLoadService {
           if (ahora.vales.find((v) => v.id === emb.session_id)?.status === 'closed') return;
           if ((await this.revision(trx, ids)) !== revision) throw this.conteoCambio();
           await this.sessions.cerrarEnTx(trx, emb.session_id, motivo);
+          // En el mismo acto que el cierre: un vale cerrado nunca queda sin las etiquetas de sus cajas (ley 6).
+          if (etiqueta) etiquetas.push(...(await this.etiquetarVale(trx, emb.session_id, emb.folio, destino, caducidades, hoy)));
         });
         out.closed.push(emb);
       } catch (e) {
@@ -372,7 +405,93 @@ export class ReceivingLoadService {
         out.failed.push({ ...emb, reason: e instanceof HttpException ? e.message : 'No se pudo cerrar. Vuelve a intentarlo.' });
       }
     }
-    return { ...out, ...(await this.loQueQuedo(out.closed.map((e) => e.session_id))) };
+    // Un vale que ya estaba cerrado (un reintento) devuelve sus mismas etiquetas: la llave no deja numerar otras.
+    const yaCerrados = etiqueta ? out.closed.filter((e) => !etiquetas.some((x) => x.request_key.startsWith(`pq199:${e.session_id}:`))) : [];
+    for (const e of yaCerrados) {
+      try {
+        etiquetas.push(...(await this.tk.run((trx) => this.etiquetarVale(trx, e.session_id, e.folio, destino, caducidades, hoy))));
+      } catch (err) {
+        this.logger.warn(`[PQ.199] vale ${e.folio}: no se pudieron volver a leer sus etiquetas — ${(err as Error).message}`);
+      }
+    }
+    const pcs = await this.mandarALaPc(etiquetas);
+    return { ...out, ...(await this.loQueQuedo(out.closed.map((e) => e.session_id))), labels: etiquetas, pcs_printing: pcs };
+  }
+
+  /**
+   * `[PQ.199]` Las cajas de un vale que se contaron por el código de su producto se numeran y se etiquetan, una vez en su
+   * vida (DT41): en la sucursal que recibe, con la caducidad que se dio y el embarque en la etiqueta. La llave
+   * `pq199:<vale>:<clave>` hace que repetirlo devuelva las mismas cajas.
+   */
+  private async etiquetarVale(
+    trx: Knex.Transaction, sessionId: string, embarque: string, destino: string, caducidades: Map<string, string | null>, hoy: string,
+  ): Promise<EtiquetasParaLaPc[]> {
+    const porProducto: Array<{ sku: string; cajas: string }> = await trx('commercial.receiving_scans')
+      .where({ session_id: sessionId, peldano: 'tres' }).whereNull('undone_at').whereNull('box_id')
+      .groupBy('sku').orderBy('sku').select('sku').sum('qty_units as cajas');
+    const out: EtiquetasParaLaPc[] = [];
+    for (const p of porProducto) {
+      const n = Math.floor(Number(p.cajas));
+      if (n < 1) continue;
+      const sku = igual(p.sku);
+      const llave = llaveDeEtiquetasDeCarga(sessionId, sku);
+      // Ya etiquetado (un reintento): se pide lo mismo que se registró, y la llave devuelve esas mismas cajas.
+      const previas: Array<{ consecutivo: number; caducidad: string | null }> = await trx('commercial.receiving_boxes')
+        .where({ tenant_id: this.tenantCtx.requireTenantId(), request_key: llave }).orderBy('consecutivo')
+        .select('consecutivo', trx.raw("to_char(caducidad, 'YYYY-MM-DD') AS caducidad"));
+      const caducidad = caducidades.has(sku) ? (caducidades.get(sku) ?? null) : null;
+      const r = await this.cajas.registrarEn(trx, {
+        tenantId: this.tenantCtx.requireTenantId(), quien: this.tenantCtx.get()?.username ?? null, dia: hoy,
+        sucursal: destino, sku: p.sku.trim(), llave,
+        pedidas: previas.length
+          ? previas.map((x) => ({ consecutivo: Number(x.consecutivo), caducidad: x.caducidad ?? null }))
+          : Array.from({ length: n }, (_, i) => ({ consecutivo: i + 1, caducidad })),
+        oc_folio: null, vale_folio: embarque, receiving_session_id: sessionId, scan_line_id: null,
+      });
+      out.push({ request_key: llave, nombre: r.cajas[0]?.nombre || sku, etiquetas: r.etiquetas });
+    }
+    return out;
+  }
+
+  /**
+   * `[PQ.199]` Las cajas de la carga: cuántas se contaron por su etiqueta y, si la sucursal etiqueta al cerrar (interruptor
+   * `etiqueta_traspaso`, ley 15), cuáles llegaron sin etiqueta y la piden. Apagado, no se pide nada: se cierra como siempre.
+   */
+  private async cajasDeLaCarga(
+    trx: Knex.Transaction, carga: Carga, vivas: FilaDeCarga[],
+  ): Promise<{ to_label: PorEtiquetarEnCarga[]; labeled_boxes: number }> {
+    const r = lasCajas(vivas, await this.llavesEtiquetadas(trx, carga.vales.map((v) => v.id)));
+    return (await this.etiquetaAlCerrar(trx, carga.almacen)) ? r : { to_label: [], labeled_boxes: r.labeled_boxes };
+  }
+
+  /** `[PQ.199]` ¿La sucursal que recibe etiqueta al cerrar las cajas que llegaron sin etiqueta? Sin renglón, no (falla cerrada). */
+  private async etiquetaAlCerrar(trx: Knex.Transaction, w: Almacen): Promise<boolean> {
+    const fila = await trx('commercial.warehouses as w')
+      .join('commercial.kepler_push_switch as k', function () {
+        this.on('k.tenant_id', '=', 'w.tenant_id').andOn('k.sucursal', '=', trx.raw(`COALESCE(NULLIF(btrim(w.kepler_code), ''), w.code)`));
+      })
+      .where({ 'w.id': w.id, 'k.tipo': TIPO_ETIQUETA_AL_CERRAR, 'k.encendida': true })
+      .first('k.sucursal');
+    return !!fila;
+  }
+
+  /** `[PQ.199]` Las llaves de etiquetas que ya se registraron para estos vales (`pq199:<vale>:<clave>`). */
+  private async llavesEtiquetadas(trx: Knex.Transaction, ids: string[]): Promise<Set<string>> {
+    if (!ids.length) return new Set();
+    const filas: Array<{ k: string }> = await trx('commercial.receiving_boxes')
+      .whereIn('receiving_session_id', ids).whereNotNull('request_key').where('request_key', 'like', 'pq199:%')
+      .distinct('request_key as k');
+    return new Set(filas.map((f) => f.k));
+  }
+
+  /** `[PQ.199]` Las etiquetas, a las PC del andén de quien cerró (DR16). Devuelve cuántas PC las recibieron. */
+  private async mandarALaPc(etiquetas: EtiquetasParaLaPc[]): Promise<number> {
+    if (!this.aLaPc || !etiquetas.length) return 0;
+    const tenantId = this.tenantCtx.requireTenantId();
+    const yo = this.tenantCtx.get()?.username ?? null;
+    let pcs = 0;
+    for (const e of etiquetas) pcs = Math.max(pcs, await this.aLaPc.enviar(tenantId, yo, e));
+    return pcs;
   }
 
   /** Qué dejó el cierre, leído de lo guardado y no de lo que se iba a hacer: en un reintento también cuenta lo del anterior. */
@@ -500,9 +619,13 @@ export class ReceivingLoadService {
     this.exigirAbiertos(carga);
 
     const ctx = this.sessions.contextoDeLectura(trx);
+    // `[PQ.199]` DT40: la etiqueta de una caja se cuenta como ESA caja. Se resuelve como su producto en caja (`C`+clave),
+    // con la misma regla de factor que cualquier caja, y la lectura guarda cuál fue.
+    const caja = await this.cajaDeLaEtiqueta(trx, carga, p);
+    const leido: Leido = caja ? { ...p, codigo: `C${caja.sku.trim()}` } : p;
     const embarcado = await renglonesDeEmbarques(trx, ctx.tenantId, carga.vales.map((v) => v.llave));
-    const filas = await kdiiPorCodigo(trx, carga.origen, p.codigo);
-    const opciones = this.dondeCabe(carga, embarcado, filas, p);
+    const filas = await kdiiPorCodigo(trx, carga.origen, leido.codigo);
+    const opciones = this.dondeCabe(carga, embarcado, filas, leido);
     const sku = opciones[0].plan.sku;
 
     // Provisional: el más viejo donde quepa una entera. Cuál es su embarque se decide al terminar, con todo contado.
@@ -515,11 +638,45 @@ export class ReceivingLoadService {
     const lineId =
       renglonQueRecibe(renglones.filter((r) => r.session_id === o.vale.id)) ??
       (await abrirRenglonSobrante(trx, o.vale.id, { sku, nombre, productId }));
-    await insertarLectura(trx, { sesionId: o.vale.id, lineId, codigo: p.codigo, plan: o.plan, clientUuid: llave, userId: ctx.userId });
+    await insertarLectura(trx, {
+      sesionId: o.vale.id, lineId, codigo: leido.codigo, plan: o.plan, clientUuid: llave, userId: ctx.userId, cajaId: caja?.id ?? null,
+    });
     await recalcularRenglon(trx, lineId, ctx, { product_id: productId, barcode_scanned: p.codigo });
     const hecha = await this.lecturaDeLlave(trx, [o.vale.id], llave);
     if (!hecha) throw new Error('la lectura no quedó guardada');
     return hecha.lectura;
+  }
+
+  /**
+   * `[PQ.199]` La caja de una etiqueta de la Suite, si lo leído es una (DT40). Se cuenta sólo si está vigente, en la sucursal
+   * que embarca y sin otra lectura viva; cada caja tiene su número, así que «Varias iguales» no aplica. `null`: lo leído es
+   * un código de producto.
+   */
+  private async cajaDeLaEtiqueta(trx: Knex.Transaction, carga: Carga, p: Leido): Promise<CajaLeida | null> {
+    const caja = await cajaPorEtiqueta(trx, p.codigo);
+    if (!caja) {
+      if (!esNumeroDeCaja(p.codigo)) return null;
+      throw new NotFoundException({
+        statusCode: 404, error: 'caja_desconocida', numero: p.codigo,
+        message: `La caja ${p.codigo} no está registrada en la Suite.`,
+      });
+    }
+    const cual = `La caja ${caja.consecutivo} de ${caja.nombre || caja.sku}`;
+    const rechazo = (error: string, message: string): ConflictException =>
+      new ConflictException({ statusCode: 409, error, numero: caja.numero, sku: caja.sku, name: caja.nombre, message });
+    if (caja.estado === 'anulada') throw rechazo('caja_anulada', `${cual} está anulada: su etiqueta ya no vale.`);
+    if (caja.contada) throw rechazo('caja_ya_contada', `${cual} ya se contó.`);
+    if (igual(caja.sucursal_actual) !== igual(carga.origen)) {
+      const donde = warehouseName(caja.sucursal_actual) || caja.sucursal_actual;
+      throw rechazo('caja_de_otra_sucursal', `${cual} está en ${donde}, no en ${warehouseName(carga.origen) || carga.origen}.`);
+    }
+    if (p.qty !== 1) {
+      throw new BadRequestException({
+        statusCode: 400, error: 'caja_una_por_una', numero: caja.numero,
+        message: 'Cada caja tiene su número: escanéalas una por una.',
+      });
+    }
+    return caja;
   }
 
   /**
@@ -610,7 +767,8 @@ export class ReceivingLoadService {
       .whereIn('s.session_id', carga.vales.map((v) => v.id))
       .whereNull('s.undone_at')
       .orderBy([{ column: 's.created_at' }, { column: 's.client_uuid' }, { column: 's.part' }, { column: 's.id' }])
-      .select('s.*', 'l.expected_name as nombre');
+      .leftJoin('commercial.receiving_boxes as b', 'b.id', 's.box_id')
+      .select('s.*', 'l.expected_name as nombre', ...columnasDeCaja(trx));
   }
 
   /** Una lectura por su llave, entera. Si ya se deshizo, como estaba al deshacerla. `null` si no es de estos vales. */
@@ -620,7 +778,8 @@ export class ReceivingLoadService {
       .whereIn('s.session_id', ids)
       .where('s.client_uuid', llave)
       .orderBy('s.part')
-      .select('s.*', 'l.expected_name as nombre');
+      .leftJoin('commercial.receiving_boxes as b', 'b.id', 's.box_id')
+      .select('s.*', 'l.expected_name as nombre', ...columnasDeCaja(trx));
     if (!filas.length) return null;
     const hasta = (f: FilaDeCarga): number => (f.undone_at ? new Date(f.undone_at).getTime() : Infinity);
     const ultima = Math.max(...filas.map(hasta));
@@ -631,7 +790,8 @@ export class ReceivingLoadService {
     const f = filas[0];
     return {
       client_uuid: f.client_uuid,
-      barcode: f.code,
+      // `[PQ.199]` La de una caja dice su número, que es lo que se escaneó; el código guardado es su producto en caja.
+      barcode: f.box_numero ?? f.code,
       sku: f.sku,
       name: filas.find((x) => x.nombre)?.nombre ?? null,
       qty: r3(filas.reduce((a, x) => a + Number(x.qty_units), 0)),
@@ -640,6 +800,7 @@ export class ReceivingLoadService {
       line_unit: f.line_unit,
       by_hand: f.origen === 'a_mano',
       repeated: false,
+      box: f.box_numero ? { number: f.box_numero, consecutive: Number(f.box_consecutivo), expiry: f.box_caducidad ?? null } : null,
     };
   }
 
@@ -731,7 +892,7 @@ export class ReceivingLoadService {
       const plan = planes.get(`${m.l.id}|${m.vale}`) ?? this.planDeFila(f);
       await insertarLectura(trx, {
         sesionId: m.vale, lineId: m.lineId, codigo: f.code, plan: { ...plan, qtyUnits: m.unidades },
-        clientUuid: f.client_uuid, userId: f.created_by, parte: n, enLugarDe: f.id,
+        clientUuid: f.client_uuid, userId: f.created_by, parte: n, enLugarDe: f.id, cajaId: f.box_id ?? null,
       });
     }
     for (const id of [...tocados].sort()) {
@@ -796,7 +957,8 @@ export class ReceivingLoadService {
       .select('id', 'session_id', 'expected_sku', 'expected_name', 'expected_qty', 'received_qty', 'product_id');
     const embarcado = await renglonesDeEmbarques(trx, this.tenantCtx.get()?.tenantId || null, carga.vales.map((v) => v.llave));
     const leido = new Map<string, { unidad: string | null; discrepa: boolean }>();
-    for (const f of await this.vivas(trx, carga))
+    const vivas = await this.vivas(trx, carga);
+    for (const f of vivas)
       leido.set(f.line_id, { unidad: f.line_unit, discrepa: !!f.discrepa || !!leido.get(f.line_id)?.discrepa });
 
     const llego = new Set<string>();
@@ -845,6 +1007,7 @@ export class ReceivingLoadService {
       })),
       arrived: carga.vales.filter((v) => llego.has(v.id)).map(embarqueDe),
       not_arrived: carga.vales.filter((v) => !llego.has(v.id)).map(embarqueDe),
+      ...(await this.cajasDeLaCarga(trx, carga, vivas.filter((f) => llego.has(f.session_id)))),
     };
   }
 
@@ -855,4 +1018,60 @@ export class ReceivingLoadService {
       .first(trx.raw(`left(md5(coalesce(string_agg(id::text || '=' || received_qty::text, ',' ORDER BY id), '')), 12) AS q`));
     return `${s.n}.${s.d}.${l.q}`;
   }
+}
+
+/**
+ * `[PQ.199]` De las lecturas vivas de los vales que llegaron: qué productos vinieron en cajas contadas por su código (se
+ * etiquetan al cerrar, DT41) y cuántas cajas se contaron por su etiqueta (DT40). Sólo la caja (`peldano = 'tres'`) lleva
+ * etiqueta de caja: lo que se contó en piezas o paquetes no (DT42).
+ */
+/** `[PQ.199]` El interruptor por sucursal de R2 (DT41): encendido, la carga etiqueta al cerrar las cajas sin etiqueta. */
+export const TIPO_ETIQUETA_AL_CERRAR = 'etiqueta_traspaso';
+
+export function lasCajas(
+  vivas: Array<Pick<FilaDeCarga, 'session_id' | 'sku' | 'peldano' | 'qty_units' | 'box_id' | 'nombre'>>,
+  yaEtiquetadas: ReadonlySet<string> = new Set(),
+): { to_label: PorEtiquetarEnCarga[]; labeled_boxes: number } {
+  const porSku = new Map<string, PorEtiquetarEnCarga>();
+  let etiquetadas = 0;
+  for (const f of vivas) {
+    if (f.box_id) {
+      etiquetadas += 1;
+      continue;
+    }
+    if (f.peldano !== 'tres') continue;
+    const sku = igual(f.sku);
+    // Lo que ya se etiquetó al cerrar su vale no se vuelve a pedir (DT41: una vez en su vida).
+    if (yaEtiquetadas.has(llaveDeEtiquetasDeCarga(f.session_id, sku))) continue;
+    const p = porSku.get(sku) ?? { sku, name: null, boxes: 0 };
+    p.name ??= f.nombre ?? null;
+    p.boxes = r3(p.boxes + Number(f.qty_units));
+    porSku.set(sku, p);
+  }
+  return { to_label: [...porSku.values()].filter((p) => p.boxes >= 1).sort((a, b) => a.sku.localeCompare(b.sku)), labeled_boxes: etiquetadas };
+}
+
+const DIA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * `[PQ.199]` Las caducidades que mandó la pantalla, revisadas contra lo que hay que etiquetar: cada producto la trae (o
+ * `null`, «no caduca»), con forma de día y sin mes ya pasado. Lo que sobre no estorba. La clave, normalizada.
+ */
+export function caducidadesPedidas(pedidas: CaducidadEnCarga[] | undefined, porEtiquetar: PorEtiquetarEnCarga[], hoy: string): Map<string, string | null> {
+  const dadas = new Map<string, string | null>();
+  for (const c of Array.isArray(pedidas) ? pedidas : []) {
+    const sku = igual(c?.sku);
+    if (!sku) continue;
+    const v = c.expiry == null ? null : String(c.expiry).trim();
+    if (v != null && (!DIA_ISO.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`)))) throw new BadRequestException(`La caducidad de ${sku} no es una fecha: ${v}`);
+    if (v != null && mesPasado(v, hoy)) throw new BadRequestException(`La caducidad de ${sku} ya pasó: no se etiqueta mercancía caducada.`);
+    dadas.set(sku, v);
+  }
+  const faltan = porEtiquetar.filter((p) => !dadas.has(igual(p.sku)));
+  if (faltan.length)
+    throw new ConflictException({
+      statusCode: 409, error: 'faltan_caducidades', skus: faltan.map((p) => p.sku),
+      message: `Falta la caducidad de ${faltan.length === 1 ? (faltan[0].name || faltan[0].sku) : `${faltan.length} productos`}: dila antes de cerrar.`,
+    });
+  return dadas;
 }

@@ -54,7 +54,7 @@ import {
 } from '../receipt-roles';
 import { GoodsReceiptsSocketService } from '../goods-receipts-socket.service';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
-import { ENTRADAS_CONTROL_TABS } from '../entradas-control-tabs';
+import { ORDEN_ENTRADA_TABS } from '../cadena-compra-tabs';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { DocViewerComponent, DocViewerFile } from '../../../shared/components/doc-viewer/doc-viewer.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
@@ -134,7 +134,7 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
               @if (report()) { <strong>{{ ventanaTexto() }}</strong> }
               , lo más reciente primero. Busca por los <strong>últimos 4 dígitos</strong> del folio,
               o por proveedor / RFC / OC / vale. Para el trabajo diario están las pantallas por
-              oficio: <strong>Captura de facturas</strong> y <strong>Revisión de facturas</strong>.
+              oficio: <strong>Vale de entrada</strong> y <strong>Aplicación</strong>.
             }
           </p>
         </div>
@@ -145,7 +145,8 @@ function deRutaDinero(data: { [k: string]: unknown } | undefined): boolean { ret
         </div>
       </header>
 
-      <app-page-tabs [tabs]="tabs" />
+      <!-- [NAV.7] En /compras/revision-facturas esta página es el apartado «Aplicación», sin pestañas. -->
+      @if (!enAplicacion) { <app-page-tabs [tabs]="tabs" /> }
 
       <!-- [RE.35.4] Barra compacta: sin "Ver" (una sola vista, la completa), periodo con Rango y
            Rezago adentro, sucursal múltiple, Hallazgo (absorbe Ajuste y OC) y Buscar + Subir factura
@@ -2144,7 +2145,9 @@ export class ComprasEntradasComponent {
   readonly density = inject(TableDensityService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-  readonly tabs = ENTRADAS_CONTROL_TABS;
+  readonly tabs = ORDEN_ENTRADA_TABS;
+  /** `[NAV.7]` Entró por Aplicación (`/compras/revision-facturas`), no por Orden de entrada › Listado. */
+  readonly enAplicacion = deRutaDinero(this.route.snapshot.data);
   /** Momento de la última carga — lo lee la píldora de frescura del header. */
   readonly cargadoAt = signal<number | null>(null);
   // RE.10 — órdenes de entrada nuevas detectadas por WS (pill "N nuevas — actualizar").
@@ -2594,7 +2597,8 @@ export class ComprasEntradasComponent {
     const deRuta = this.route.snapshot.data?.['lente'];
     this.lente.set('dinero');
     // `[RE.47]` La puerta que abre en «Por revisar» se llama por ese trabajo (antes «Costo por compra»).
-    this.titulo = deRuta === 'dinero' ? 'Revisión de facturas' : 'Control de entradas · Listado';
+    // `[NAV.7]` El título es el apartado del menú por el que se entró.
+    this.titulo = deRuta === 'dinero' ? 'Aplicación' : 'Orden de entrada · Listado';
     const est = qp.get('estado');
     if (est && this.estadoOpts.some((o) => o.value === est)) this.estadoSel.set(est as any);
     // [RE.35.5] La Bandeja manda. Un ?estado= de un link viejo se traduce; ?bandeja= gana.
@@ -2742,7 +2746,7 @@ export class ComprasEntradasComponent {
    */
   /** [RE.35.4] Selección múltiple: vacía = todas las sucursales que la persona puede ver. */
   readonly sucursalesSel = signal<string[]>([]);
-  titulo = 'Revisión de facturas';
+  titulo = 'Aplicación';
   /**
    * `[RE.25]` — el cuadre del documento. `sin_evidencia` NO se ofrece acá: para eso ya está
    * `Estado = Pendientes`, y dos controles que contestan lo mismo con nombres distintos es la

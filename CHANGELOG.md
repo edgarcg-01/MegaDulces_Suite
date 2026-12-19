@@ -9,6 +9,9 @@
 ---
 
 ## [Unreleased]
+### Fixed — Etiquetas: el aviso de la cola dice qué se queda fuera de la etiqueta (ETQ-AVISO.1 · 2026-11-25 · en PR, sin soltar)
+- Donde decía «⚠ 1 no entra», ahora dice qué no cabe: «Sale sin el mayoreo de caja 10 kg», sin tono de alerta, porque la etiqueta sale con todos sus precios. Pasaba en 1,901 etiquetas de 216 productos, y en todas lo único que faltaba era un precio de mayoreo.
+- El aviso en ámbar queda sólo para cuando no cabe el precio de una presentación.
 ### Fixed — Lo que la Suite escribe en Kepler lleva la hora real del ticket (KR.18 · 2026-12-18 · en código, sin soltar)
 - Los traspasos y las compras que la Suite escribe en Kepler llevaban la hora del documento plantilla: en el Tablero de pedidos se veían «en el futuro» (escritos a las 00:10, decían 22:10). Ahora llevan la hora de México en que se escribieron.
 - Internal: `kdm1.c62` va con el mismo parámetro que `c69` (`SQL_ENCABEZADO_CAPTURA`, `kepler-requisition-sink`), como ya lo hace el pedido de Telemarketing.
@@ -452,7 +455,14 @@
 - **Dos cuidados que evitan repetir el mismo error.** «Ya cerrados» no se arma por el estado del día sino por el cargo que ya tiene su pago: por estado serían 806 y la barra promete 980, o sea otro rótulo que miente. Y «Todas» no es la suma de las vistas: cada día aparece una sola vez con todos sus cargos, porque juntarlas mostraba el mismo día dos veces.
 - Si no hay trabajo pendiente en ninguna vista, la pantalla abre en «Todas» en vez de en una lista vacía que haría creer que no hay nada.
 - Internal: `cerradosDeComisiones()` y `todasLasComisiones()` puras, `MetricStripItem.drill` por segmento y `[selected]`/`(drill)` en la tira. 49 pruebas, con dos anclas que fallan si una lista deja de sumar lo que la barra publica. Verificado además contra la propuesta real de producción: las dos listas cuadran al cargo y sin claves repetidas. **NO MEDIDO:** la pantalla viva.
-### Added — Tienda › Verificador: los códigos de cada presentación y un historial discreto (VAC.COD.1 · VAC.COD.2 · VAC.HIS.1 · 2026-12-02 · en código, sin soltar)
+### Fixed — Tienda › Verificador: el mayoreo de lo que se vende por cubeta o bulto (VAC.CUB.1 · 2026-12-04 · en código, sin soltar)
+- Los productos que Kepler vende por **cubeta o bulto** buscaban su descuento por cantidad como si se vendieran por pieza. Ahora toman el de su propia cubeta o bulto, que es el que cobra la caja: medido en 120 días de ventas, **172 a 0**.
+- **Ganan su mayoreo** 51008 (cueritos, «desde 3 a $234.00»), 57009, 95216, 99191 y 99040. **Se corrige** el de 99010 ($777.60, el que cobra Kepler) y 57007. **Dejan de mostrar** un descuento de una pieza que no existe 44153 y 99205 (éste anunciaba «desde 3 a $320.03» sobre un bulto de $568.20).
+- El verificador dice «Llevando 3 o más **cubetas**» (o bultos), no «piezas».
+- En total cambian 9 productos en las 9 tiendas; ningún otro renglón de la vista se mueve (medido sobre los 84,205).
+- El cotizador no cambia en la práctica: ya cobraba el escalón de la cubeta porque lee la escalera de Kepler por unidad (57009 cotizado a $1,484.18, 99010 a $777.60). La vista sólo es su respaldo cuando no hay escalera, y ninguno de los 9 productos lo usó en 180 días.
+- Internal: migración `20261204082056_v_label_prices_mayoreo_cubeta_bulto` (`CREATE OR REPLACE VIEW`, sin tablas ni permisos nuevos); `palabraBase` usa `unidadLegible`.
+### Added — Tienda › Verificador: los códigos de cada presentación y un historial discreto (VAC.COD.1 · VAC.COD.2 · VAC.HIS.1 · 2026-12-02 · en prod por el #686, verificado el 2026-12-18)
 - Al pie de la tarjeta, chicos y tenues, **los códigos de la pieza, el paquete y la caja** como los tiene Kepler, con el código leído marcado. En kiosco también va la clave. Sin los rellenos `CB…` que Kepler escribe solo (129,980 en las tiendas 01–08, ninguno impreso).
 - **Historial a pedido** en el pie: arranca cerrado, sólo códigos (ni precio ni nombre), en memoria (recargar lo borra), los últimos 20. Tocar uno lo vuelve a consultar.
 - Fixed: escanear el código del paquete mostraba el precio de la pieza cuando los dos sólo difieren en ceros (`06001` / `006001`): **235 productos**. Ahora gana la igualdad exacta.
@@ -1062,7 +1072,7 @@
 - En pantallas táctiles el buscador dice «Código de barras, SKU o nombre», el teclado muestra «Buscar» y ya no aparecen los atajos de teclado (Alt, Ctrl y flechas no existen en el celular).
 - En computadora no cambia nada.
 
-### Fixed — Caducidades: lo capturado entra al control de caducidad en la unidad del inventario (P2.9 paso 4 · 2026-11-20)
+### Fixed — Caducidades: lo capturado entra al control de caducidad en la unidad del inventario (P2.9 paso 4 · 2026-11-20 · en producción desde el 2026-11-21, #593)
 - Una caducidad capturada en cajas fechaba en el inventario el mismo número, pero en paquetes o piezas: 3 cajas de 24 paquetes fechaban 3 paquetes. Ahora fecha 72, con el factor de la presentación en Kepler de esa sucursal. En el historial, 47 renglones fecharon 1,248 unidades donde eran 24,365.
 - Si Kepler no dice cuánto trae esa unidad (la pieza de la escalera de mayoreo, una unidad que el producto no tiene, un producto sin presentaciones), la caducidad se guarda pero no se fecha en el inventario, y la pantalla dice por qué en vez de «no hay existencia sin fecha».
 - La hoja impresa y el expediente siguen diciendo la cantidad en la unidad capturada («3 cajas»).

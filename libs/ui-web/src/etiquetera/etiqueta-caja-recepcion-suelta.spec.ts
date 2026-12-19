@@ -1,4 +1,3 @@
-import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
 import { CSS_ETIQUETA_CAJA_RECEPCION, cssEtiquetaCajaRecepcionSuelta, etiquetaCajaRecepcionHtml, etiquetasCajaRecepcionSueltasHtml } from './etiqueta-caja-recepcion';
 

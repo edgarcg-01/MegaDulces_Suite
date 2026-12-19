@@ -89,6 +89,11 @@ export interface OpenInvoiceDto {
   amount: number;
   /** Lo que le queda hoy. */
   balance: number;
+  /**
+   * `[CAU.4.5]` Con qué método la timbró Kepler: `PPD`, `PUE`, o `null` sin timbre. Ausente = no se leyó. Sólo una `PPD`
+   * lleva complemento de pago: Kepler no acepta las demás en un cobro CFDI.
+   */
+  payment_method?: string | null;
 }
 
 /** `[CAU.4.5]` Lo que la persona escogió: la cuenta y cuánto va a cada factura (`docto` como en `OpenInvoiceDto`). */

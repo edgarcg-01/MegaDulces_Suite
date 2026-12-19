@@ -12,7 +12,7 @@ import { SegmentedComponent } from '../../../shared/components/segmented/segment
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
-import { ENTRADAS_CONTROL_TABS } from '../entradas-control-tabs';
+import { VALE_ENTRADA_TABS } from '../cadena-compra-tabs';
 import { EntradasService, TwinPair, TwinsReport, TwinLines, EntradaLinea } from '../entradas.service';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
@@ -59,7 +59,7 @@ import { Permission } from '../../../core/constants/permissions';
 
       <header class="surf-page-head">
         <div class="surf-page-head-text">
-          <h1>Control de entradas · Capturas duplicadas</h1>
+          <h1>Vale de entrada · Capturas duplicadas</h1>
           <p class="surf-page-sub">
             La misma recepción vive en el Kepler de la <strong>sucursal</strong> y en el de
             <strong>oficinas</strong>. El motor las enlaza solo cada 5 minutos; acá quedan las que
@@ -314,7 +314,7 @@ export class ComprasEntradasGemelasComponent {
   private readonly destroyRef = inject(DestroyRef);
   readonly density = inject(TableDensityService);
 
-  readonly tabs = ENTRADAS_CONTROL_TABS;
+  readonly tabs = VALE_ENTRADA_TABS;
   readonly report = signal<TwinsReport | null>(null);
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);

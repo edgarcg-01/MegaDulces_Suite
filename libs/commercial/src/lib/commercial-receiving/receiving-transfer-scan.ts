@@ -64,6 +64,8 @@ export interface FilaLectura {
   id: string; line_id: string; code: string; sku: string; unidad: string | null; peldano: string | null;
   factor: string; origen: OrigenGuardado; qty_units: string; qty_line: string; line_unit: string | null;
   discrepa: boolean; created_at: Date | string; undone_at: Date | string | null;
+  /** `[PQ.199]` La caja cuya etiqueta se leyó; `null` si fue por código de producto. */
+  box_id?: string | null;
 }
 
 const aLectura = (f: FilaLectura, repetida: boolean): LecturaGuardada => ({
@@ -200,6 +202,8 @@ export async function insertarLectura(
     parte?: number;
     /** `[PQ.190]` La fila a la que sustituye al cambiar de embarque: conserva cuándo se leyó, hasta el microsegundo. */
     enLugarDe?: string;
+    /** `[PQ.199]` La caja cuya etiqueta se leyó (DT40). */
+    cajaId?: string | null;
   },
 ): Promise<FilaLectura> {
   const [fila] = (await trx('commercial.receiving_scans')
@@ -219,6 +223,7 @@ export async function insertarLectura(
       discrepa: l.plan.discrepa,
       ...(l.clientUuid ? { client_uuid: l.clientUuid } : {}),
       ...(l.parte && l.parte > 1 ? { part: l.parte } : {}),
+      ...(l.cajaId ? { box_id: l.cajaId } : {}),
       ...(l.enLugarDe ? { created_at: trx.raw('(SELECT o.created_at FROM commercial.receiving_scans o WHERE o.id = ?)', [l.enLugarDe]) } : {}),
       created_by: l.userId,
     })

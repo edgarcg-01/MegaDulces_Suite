@@ -3063,6 +3063,39 @@ code.comm-code,
     min-width: var(--tap-min);
     min-height: var(--tap-min);
   }
+  /* `[ICR.R6a]` (D46, 2026-12-18) Los controles de PrimeNG también llegan a 44 px con el dedo. Medido con la e2e
+   * del inventario a 360-1024 px con toque: botones chicos de 28 px, selects de 32-35, sus opciones de 29, el
+   * filtro y los campos de 38, el cerrar del aviso de 24 y del cajón de 36 de ancho, y el folio de la tabla de 21
+   * de alto. Con `min-*` y no con `height`: lo que ya mide más no cambia, y con mouse (`--tap-min: 0`) nada. */
+  .p-button,
+  .p-toast-close-button,
+  .p-drawer-close-button,
+  .p-dialog-close-button {
+    min-width: var(--tap-min);
+    min-height: var(--tap-min);
+  }
+  .p-select,
+  .p-multiselect,
+  .p-inputtext,
+  .p-select-option,
+  .p-multiselect-option {
+    min-height: var(--tap-min);
+  }
+  .p-select-option,
+  .p-multiselect-option {
+    display: flex;
+    align-items: center;
+  }
+  .p-select,
+  .p-multiselect {
+    align-items: center;
+  }
+  .surf-cell-link {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--tap-min);
+    min-height: var(--tap-min);
+  }
 }
 
 /* ============================================================

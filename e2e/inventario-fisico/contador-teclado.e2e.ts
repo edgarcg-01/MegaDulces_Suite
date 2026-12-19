@@ -85,6 +85,8 @@ async function productoEnCajas(page: Page, codigo = '8000500003787'): Promise<vo
   await page.getByRole('button', { name: 'Iniciar conteo' }).click();
   await page.fill('#ic-cambio-etiqueta', 'TC061');
   await page.press('#ic-cambio-etiqueta', 'Enter');
+  // `[ICR.R6a]` (firmado por Edgar, 2026-12-18) El foco en el código antes de escanear: ver `enElNivel1` en apoyo/contador-falso.ts.
+  await expect(page.locator('#ic-code')).toBeFocused();
   await page.fill('#ic-code', codigo);
   await page.press('#ic-code', 'Enter');
   await page.waitForSelector('.ic-submit');

@@ -22,6 +22,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { ETIQUETAS_TABS } from '../etiquetas-tabs';
 import { ModoPrecio, esModoPrecio, unidadDeModo } from '../etiquetas-modo';
+import { AvisoFuera, avisoFuera } from '../etiqueta-aviso';
 
 /** `freshness` = la edad del precio en el momento en que ESTE ítem se resolvió. Viaja con él. */
 interface QueueItem { model: LabelModel; copies: number; hero: HeroKey; freshness: Freshness | null; }
@@ -199,10 +200,15 @@ function worstFreshness(list: (Freshness | null | undefined)[]): Freshness | nul
     /* Selector de precio grande por ticket (hero dinámico) — p-select. */
     .etqp-hero-sel{ width:100%; max-width: 12rem; }
     /* [ETQ-PRES.4] Aviso de presentaciones que no entran en el papel. Tono de advertencia, no de
-       error: la etiqueta esta bien, lo que hay es mas dato del que cabe en 82x35 mm. */
+       error: la etiqueta esta bien, lo que hay es mas dato del que cabe en 82x35 mm.
+       [ETQ-AVISO.1] «--warn-soft-fg», no «--warn-fg»: el ámbar claro como texto chico da 2.15:1 sobre
+       blanco (deuda de AUD.4 en DESIGN.md); el oscuro pasa AA en los dos temas. El respaldo #92400e
+       ya decía la intención, pero el token lo pisaba. */
     .etqp-ocultos{ display:inline-flex; align-items:center; gap:.25rem; margin-top:.25rem;
-      font-size:.72rem; line-height:1.1; color: var(--warn-fg, #92400e); cursor:help; }
+      font-size:.72rem; line-height:1.1; color: var(--warn-soft-fg, #92400e); cursor:help; }
     .etqp-ocultos .pi{ font-size:.7rem; }
+    /* [ETQ-AVISO.1] Sólo cayó mayoreo: la etiqueta sale completa. Texto atenuado, sin tono de alerta. */
+    .etqp-ocultos--info{ color: var(--text-muted); }
     td.etqp-cnum, th.etqp-cnum{ text-align:right; white-space:nowrap; }
     td.etqp-cact, th.etqp-cact{ text-align:right; width:2.5rem; }
 
@@ -515,14 +521,14 @@ function worstFreshness(list: (Freshness | null | undefined)[]): Freshness | nul
                     <p-select [options]="heroOptions(it.model)" [ngModel]="it.hero" (onChange)="setHero(i, $event.value)"
                       optionLabel="label" optionValue="value" appendTo="body" styleClass="etqp-hero-sel"
                       [ariaLabel]="'Precio grande de ' + it.model.name"></p-select>
-                    <!-- [ETQ-PRES.4] Lo que no cupo en el papel se DICE. Medido: pasa en el 2.06%
-                         de las etiquetas (las de cinco renglones), y callarlo seria repetir en
-                         chico el defecto que esta fase cierra: una unidad que desaparece sin que
-                         nadie se entere. Con esto el operador sabe que existe y la puede poner en
-                         grande, que es lo que la deja impresa. -->
-                    @if (ocultos(it.model, it.hero); as n) {
-                      <span class="etqp-ocultos" [title]="'El papel no da para todas las presentaciones. Pone en grande la que te falte y se imprime.'">
-                        <i class="pi pi-exclamation-triangle"></i> {{ n }} no {{ n === 1 ? 'entra' : 'entran' }}
+                    <!-- [ETQ-PRES.4] Lo que no cupo en el papel se DICE, y [ETQ-AVISO.1] se dice QUE
+                         es: «1 no entra» en ambar se leyo como «el producto no pasa» (30540,
+                         2026-11-25). En las 1,901 etiquetas con algo fuera lo que cae es un peldano
+                         de mayoreo: informativo. Ambar sólo si falta un precio de lista. -->
+                    @if (ocultos(it.model, it.hero); as fuera) {
+                      <span class="etqp-ocultos" [class.etqp-ocultos--info]="fuera.soloMayoreo" [title]="fuera.detalle">
+                        <i class="pi" [class.pi-info-circle]="fuera.soloMayoreo" [class.pi-exclamation-triangle]="!fuera.soloMayoreo" aria-hidden="true"></i>
+                        {{ fuera.texto }}
                       </span>
                     }
                   </td>
@@ -1376,8 +1382,8 @@ export class TiendaEtiquetasComponent {
    * observadores y los ajustes nacen en `ngAfterViewInit`, que acá no corre. Una por (modelo, hero,
    * secciones), guardada mientras viva el modelo.
    */
-  private readonly ocultosCache = new WeakMap<LabelModel, Map<string, number>>();
-  ocultos(m: LabelModel, hero: HeroKey): number {
+  private readonly ocultosCache = new WeakMap<LabelModel, Map<string, AvisoFuera | null>>();
+  ocultos(m: LabelModel, hero: HeroKey): AvisoFuera | null {
     const show = this.showMap();
     const clave = `${hero ?? ''}|${+show.presentaciones}${+show.mayoreo}${+show.barcode}`;
     let porModelo = this.ocultosCache.get(m);
@@ -1386,9 +1392,9 @@ export class TiendaEtiquetasComponent {
     if (visto !== undefined) return visto;
     const etq = runInInjectionContext(this.injector, () => new LabelComponent());
     etq.model = m; etq.hero = hero; etq.show = show;
-    const n = etq.renglonesOcultos;
-    porModelo.set(clave, n);
-    return n;
+    const aviso = avisoFuera(etq.renglonesFuera);
+    porModelo.set(clave, aviso);
+    return aviso;
   }
 
   heroOptions(m: LabelModel): { value: HeroKey; label: string }[] {

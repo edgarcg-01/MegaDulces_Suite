@@ -145,7 +145,8 @@ const r4n = (v: number | null): number | null => (v == null ? null : r4(v));
 const positivo = (v: number | null | undefined): number | null =>
   v != null && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null;
 
-function costoDe(folio: number | null, resuelto: number | null, fuente: string | null) {
+/** El costo del renglón: el congelado del folio y, si no hay, el del resolvedor. Una sola regla (también la usa el complemento). */
+export function costoDe(folio: number | null, resuelto: number | null, fuente: string | null) {
   const f = positivo(folio);
   if (f != null && r6(f) > 0) return { costo: r6(f), fuente: 'renglón del folio (congelado al abrir)' };
   const r = positivo(resuelto);
