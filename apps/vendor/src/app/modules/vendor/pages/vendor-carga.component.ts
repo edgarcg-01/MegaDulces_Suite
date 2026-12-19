@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { SkeletonModule } from 'primeng/skeleton';
+import { MessageService } from 'primeng/api';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forkJoin, of } from 'rxjs';
 import { map, catchError } from 'rxjs/operators';
@@ -308,6 +309,7 @@ const NOT_LOADED_REASONS: { key: string; label: string }[] = [
 export class VendorCargaComponent implements OnInit {
   private readonly api = inject(VendorService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly toast = inject(MessageService);
 
   readonly loading = signal(true);
   readonly loadError = signal(false);
@@ -474,8 +476,10 @@ export class VendorCargaComponent implements OnInit {
     const next = new Set(this.rescheduling());
     next.add(o.id);
     this.rescheduling.set(next);
+    // [MCP.43] Mover también se justifica: el motivo es el del botón (estaba mal fechado), y queda en la historia
+    // del pedido con quién lo movió. Antes el cambio no dejaba rastro ni movía las otras partes del pedido agrupado.
     this.api
-      .rescheduleOrder(o.id, this.nextBizIso)
+      .modificarPedido(o.id, { reason_code: 'fecha', note: 'Estaba mal fechado: se movió al siguiente día hábil desde Carga.' }, [], false, this.nextBizIso)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
@@ -485,7 +489,15 @@ export class VendorCargaComponent implements OnInit {
           this.selectedIso.set(this.nextBizIso); // saltar a donde aterrizó
           this.clearRescheduling(o.id);
         },
-        error: () => this.clearRescheduling(o.id),
+        error: (err: { error?: { message?: unknown } }) => {
+          this.clearRescheduling(o.id);
+          // [MCP.43] Antes el error se tragaba: el botón volvía como si nada. Ahora se dice por qué no se movió.
+          const m = err?.error?.message;
+          this.toast.add({
+            severity: 'error', summary: 'No se movió el pedido',
+            detail: typeof m === 'string' && m.trim() ? m.trim() : 'Revisa la señal y vuelve a intentar.', life: 6000,
+          });
+        },
       });
   }
   private clearRescheduling(id: string): void {

@@ -11,6 +11,7 @@ import { VendorMotivoSheetComponent } from '../components/vendor-motivo-sheet.co
 import { RouteDayService } from '../route-day.service';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { PresaleStatusService } from '../presale-status.service';
+import { textoSurte } from '../surte-en';
 import { VendorService } from '../vendor.service';
 import { RecuentoDiaService } from '../recuento-dia.service';
 import { articulosDelPedido, enOrdenDeCaptura, filtrarPedidos, type Articulo, type FiltroMisPedidos, type LineaDelPedido } from '../articulos-pedido';
@@ -266,6 +267,8 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
                   <span>entrega {{ fechaCorta(p.requested_delivery_date) }}</span>
                   <span class="mp-total">{{ dinero(p.total) }}</span>
                 </span>
+                <!-- [MCP.47] De qué sucursal se surte; si es agrupado, en cuáles otras o de qué pedido es la parte. -->
+                <span class="mp-r2 mp-surte"><i class="pi pi-building" aria-hidden="true"></i> {{ textoSurte(p) }}</span>
                 <!-- [MCP.28] En los resultados del buscador: de qué día es y, si no es tuyo, de quién. -->
                 @if (p.created_date) {
                   <span class="mp-r2">
@@ -500,6 +503,8 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
     .mp-r1 { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
     .mp-r1 strong { font-size: var(--fs-body); }
     .mp-r2 { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-xs); color: var(--text-muted); }
+    /* [MCP.47] La sucursal que surte, con el texto del pedido (no atenuada: decide a dónde ir por la mercancía). */
+    .mp-surte { color: var(--text-main); align-items: center; }
     .mp-folio { font-family: var(--font-mono); }
     .mp-total { margin-left: auto; font-family: var(--font-mono); font-weight: 700; color: var(--text-main); font-variant-numeric: tabular-nums; }
     .chip { font-size: var(--fs-xs); font-weight: 700; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-pill); white-space: nowrap; }
@@ -618,6 +623,8 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
 })
 export class VendorMisPedidosComponent implements OnInit {
   private readonly api = inject(PresaleStatusService);
+  /** `[MCP.47]` De qué sucursal se surte el pedido (y, si es agrupado, sus otras partes). */
+  readonly textoSurte = textoSurte;
   private readonly destroyRef = inject(DestroyRef);
 
   readonly datos = signal<PresaleSellerStatusResponse | null>(null);
