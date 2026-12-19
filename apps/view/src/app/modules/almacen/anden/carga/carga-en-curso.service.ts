@@ -1,9 +1,12 @@
 import { Injectable, WritableSignal, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Observable, Subscription, firstValueFrom, tap, timeout } from 'rxjs';
-import type { CargaAbierta, CierreDeCarga, ConteoDeCarga, LecturaEnCarga, ProductoEnCarga, ResultadoDeCarga } from '@megadulces/contracts';
+import type { CargaAbierta, CierreDeCarga, ConteoDeCarga, EtiquetasParaLaPc, LecturaEnCarga, ProductoEnCarga, ResultadoDeCarga } from '@megadulces/contracts';
 import { AuthService } from '../../../../core/services/auth.service';
 import { ReceivingLoadService } from '../../receiving-load.service';
+import { imprimirEtiquetasRecepcion } from '../../etiquetas-caja-impresion';
 import { MAX_INTENTOS_500, TOPE, esFallaDeRed, esSinRed, nuevaLlave } from '../anden-offline';
+import { finDeMes } from '../recibir-oc';
+import { imprimeEnEsteEquipo } from '../sucursal-para-recibir';
 import {
   type CargaEnPantalla, type OpDeCarga, type OpLeer, type PorResolver,
   esCargaCerrada, leerGuardado, porCuantas, porResolver, restar, sumar,
@@ -70,6 +73,17 @@ export class CargaEnCursoService {
   readonly recontando = signal(false);
   /** Por qué no se pudo leer lo contado. Sin red no es error: se dice aparte y se reintenta solo. */
   readonly errorConteo = signal<unknown>(null);
+
+  // ── `[PQ.199]` Las cajas sin etiqueta y sus etiquetas (anexo T.8, DT41) ──────────
+  /** El mes de caducidad de cada producto que llegó en cajas sin etiqueta (`2027-08`), o `null`: no trae. */
+  readonly caducidades = signal<Readonly<Record<string, string | null>>>({});
+  /** Los productos por etiquetar a los que todavía no se les dio caducidad: con uno, no se cierra. */
+  readonly faltanCaducidades = computed(() => (this.resultado()?.to_label ?? []).filter((p) => !(p.sku in this.caducidades())));
+  /** En la PC, que tiene la impresora de etiquetas. */
+  readonly imprimeAqui = imprimeEnEsteEquipo();
+  /** Lo último que imprimió esta PC, para reimprimirlo. */
+  readonly ultimaTanda = signal<readonly EtiquetasParaLaPc[]>([]);
+  private readonly impresas = new Set<string>();
 
   readonly pendientes = computed(() => this.cola().length);
   /** Las lecturas de ESTA carga que no sumaron: con una sola no se termina (DT27). */
@@ -168,6 +182,32 @@ export class CargaEnCursoService {
     this.revelada.set(false);
     this.falla.set(null);
     this.porRecontar.set(null);
+    this.caducidades.set({});
+  }
+
+  /** `[PQ.199]` La caducidad de un producto por etiquetar: un mes, `null` (no trae) o `undefined` (se borró: falta). */
+  anotarCaducidad(sku: string, mes: string | null | undefined): void {
+    this.caducidades.update((c) => {
+      const x = { ...c };
+      if (mes === undefined) delete x[sku];
+      else x[sku] = mes;
+      return x;
+    });
+  }
+
+  /** `[PQ.199]` En la PC, las etiquetas de un cierre o de otro equipo de la misma persona: una vez por envío. */
+  imprimirEtiquetas(etiquetas: readonly EtiquetasParaLaPc[]): void {
+    if (!this.imprimeAqui) return;
+    const nuevas = etiquetas.filter((e) => e.etiquetas?.length && !this.impresas.has(String(e.request_key ?? '').toLowerCase()));
+    if (!nuevas.length) return;
+    for (const e of nuevas) this.impresas.add(String(e.request_key ?? '').toLowerCase());
+    this.ultimaTanda.set(nuevas);
+    imprimirEtiquetasRecepcion(nuevas.flatMap((e) => e.etiquetas));
+  }
+
+  reimprimir(): void {
+    const t = this.ultimaTanda();
+    if (t.length) imprimirEtiquetasRecepcion(t.flatMap((e) => e.etiquetas));
   }
 
   // ── Lo que hace quien cuenta ─────────────────────────────────────────────
@@ -268,10 +308,17 @@ export class CargaEnCursoService {
     const c = this.carga();
     const r = this.resultado();
     if (!c || !r || this.ocupado) return;
-    this.darPaso(this.aSolas(this.cerrando, this.api.cerrar({ session_ids: c.session_ids, revision: r.revision }), TOPE_CARGA_MS, (x) => {
+    // `[PQ.199]` La caducidad de cada producto por etiquetar, en el último día de su mes (como en «Recibir camión»).
+    const expiries = (r.to_label ?? []).map((p) => {
+      const mes = this.caducidades()[p.sku];
+      return { sku: p.sku, expiry: mes ? finDeMes(mes) : null };
+    });
+    const pedido = { session_ids: c.session_ids, revision: r.revision, ...(expiries.length ? { expiries } : {}) };
+    this.darPaso(this.aSolas(this.cerrando, this.api.cerrar(pedido), TOPE_CARGA_MS, (x) => {
       this.sinRed.set(false);
       this.cierre.set(x);
       this.guardar();
+      this.imprimirEtiquetas(x.labels ?? []);
     }));
   }
 

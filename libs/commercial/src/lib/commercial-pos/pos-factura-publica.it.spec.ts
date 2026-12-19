@@ -12,7 +12,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import knexFactory, { type Knex } from 'knex';
 import { PROTOCOLO_CAJA_VERSION, textoParaHuella, type EventoCaja, type EventoSinHuella, type TipoEventoCaja } from '@megadulces/contracts/pos/protocolo-caja';
 import { huellaDe, ingerirLoteCaja, registrarDispositivo } from './pos-libro';
-import { huellaDeCodigo, ticketPorHuella } from './pos-factura-publica';
+import { hayPedido, huellaDeCodigo, insertarPedido, rfcProbados, ticketPorHuella, venceDe } from './pos-factura-publica';
 import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
 const URL = process.env.TP_IT_DB ?? '';
@@ -69,7 +69,7 @@ suite('[PDV.VAL] R1b el ticket por la huella del código (transacción revertida
   });
 
   it('el código A encuentra su ticket de práctica, con la fecha de México (23:30 del 18 sigue siendo el 18)', async () => {
-    expect(await ticketPorHuella(trx, M, huellaDeCodigo(A))).toEqual({ warehouse_code: SUC, fecha: '2026-12-18', total_con_impuestos: 384.28, practica: true });
+    expect(await ticketPorHuella(trx, M, huellaDeCodigo(A))).toMatchObject({ warehouse_code: SUC, folio: 'P-000001', cliente_rfc: null, fecha: '2026-12-18', total_con_impuestos: 384.28, practica: true });
   });
 
   it('el código B encuentra el ticket real', async () => {
@@ -83,5 +83,28 @@ suite('[PDV.VAL] R1b el ticket por la huella del código (transacción revertida
 
   it('NEGATIVA: el código en claro no sirve como huella', async () => {
     expect(await ticketPorHuella(trx, M, A)).toBeNull();
+  });
+
+  it('R1c: un pedido por ticket; el segundo no entra ni duplica (S5)', async () => {
+    const t = (await ticketPorHuella(trx, M, huellaDeCodigo(A)))!;
+    expect(await hayPedido(trx, M, t.event_id)).toBe(false);
+    const p = { rfc: 'AAA010101AA1', razon_social: 'ABARROTES DE PRUEBA', regimen_fiscal: '601', uso_cfdi: 'G03', codigo_postal: '59000',
+      tokenSha: huellaDeCodigo(A), ticket: t, correo: null, origen: 'capturado' as const, vence: venceDe(t.fecha) };
+    expect(await insertarPedido(trx, M, p)).toBe(true);
+    expect(await hayPedido(trx, M, t.event_id)).toBe(true);
+    expect(await insertarPedido(trx, M, { ...p, rfc: 'AAA010101ABA' })).toBe(false);
+    const { rows } = await trx.raw('SELECT count(*)::int AS n, max(rfc) AS rfc FROM commercial.pos_factura_pedidos WHERE ticket_event_id = ?', [t.event_id]);
+    expect(rows[0]).toEqual({ n: 1, rfc: 'AAA010101AA1' });
+  });
+
+  it('R1c: cada RFC distinto probado con un código cuenta una vez, y se guarda en huella (S3, S11)', async () => {
+    const h = huellaDeCodigo(B);
+    expect(await rfcProbados(trx, M, h, 'AAA010101AA1')).toBe(1);
+    expect(await rfcProbados(trx, M, h, 'AAA010101AA1')).toBe(1);
+    expect(await rfcProbados(trx, M, h, 'AAA010101ABA')).toBe(2);
+    expect(await rfcProbados(trx, M, h, 'BBB010101AA1')).toBe(3);
+    expect(await rfcProbados(trx, M, h, 'CCC010101AA1')).toBe(4);
+    const { rows } = await trx.raw('SELECT count(*)::int AS n, bool_and(rfc_sha256 !~ ?) AS sin_rfc FROM commercial.pos_factura_consultas_rfc WHERE token_sha256 = ?', ['[G-Z]', h]);
+    expect(rows[0]).toEqual({ n: 3, sin_rfc: true });
   });
 });

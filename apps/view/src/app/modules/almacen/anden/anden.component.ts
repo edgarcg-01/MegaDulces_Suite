@@ -179,6 +179,35 @@ import { CargaEnCursoService } from './carga/carga-en-curso.service';
                  cualquier día; dar de alta, sólo cuando llega un camión.
                  WMS-REC.21: acomodar lleva a Ubicaciones, donde vive ahora. -->
             <div class="an-inicio">
+              <!-- Compras y traspasos, separados (Edgar, 2026-12-18): la compra se cuadra con su vale; el traspaso, con su salida. -->
+              <button type="button" class="an-card" (click)="modo.set('oc')">
+                <span class="an-card-ic an-card-ic--suave" aria-hidden="true">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 7h11v10H3z"></path><path d="M14 10h4l3 3v4h-7"></path>
+                    <circle cx="7" cy="18" r="1.6"></circle><circle cx="17" cy="18" r="1.6"></circle>
+                  </svg>
+                </span>
+                <span class="an-card-tx">
+                  <b>Recibir compra</b>
+                  <small>Del proveedor: se escanea y se cuadra con su vale.</small>
+                </span>
+              </button>
+
+              <button type="button" class="an-card" (click)="irAAlta('traspasos')">
+                <span class="an-card-ic an-card-ic--suave" aria-hidden="true">
+                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M4 8h13"></path><path d="M14 5l3 3-3 3"></path>
+                    <path d="M20 16H7"></path><path d="M10 13l-3 3 3 3"></path>
+                  </svg>
+                </span>
+                <span class="an-card-tx">
+                  <b>Recibir traspaso</b>
+                  <small>De CEDIS u otra sucursal: se cuadra con su salida.</small>
+                </span>
+              </button>
+
               <a class="an-card" routerLink="/almacen/inventory/ubicaciones">
                 <span class="an-card-ic an-card-ic--suave" aria-hidden="true">
                   <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -194,7 +223,7 @@ import { CargaEnCursoService } from './carga/carga-en-curso.service';
                 </span>
               </a>
 
-              <button type="button" class="an-card an-card--go" (click)="irAAlta()">
+              <button type="button" class="an-card an-card--go" (click)="irAAlta('compras')">
                 <span class="an-card-ic" aria-hidden="true">
                   <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -209,19 +238,6 @@ import { CargaEnCursoService } from './carga/carga-en-curso.service';
                 </span>
               </button>
 
-              <button type="button" class="an-card" (click)="modo.set('oc')">
-                <span class="an-card-ic an-card-ic--suave" aria-hidden="true">
-                  <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M3 7h11v10H3z"></path><path d="M14 10h4l3 3v4h-7"></path>
-                    <circle cx="7" cy="18" r="1.6"></circle><circle cx="17" cy="18" r="1.6"></circle>
-                  </svg>
-                </span>
-                <span class="an-card-tx">
-                  <b>Recibir camión</b>
-                  <small>Contra la orden de compra, escaneando cada caja.</small>
-                </span>
-              </button>
             </div>
           } @else if (!s.abierto() && modo() === 'oc') {
             <app-anden-recibir-oc [sucursalInicial]="sucursalPropia()" (volver)="modo.set('inicio')" />
@@ -240,7 +256,7 @@ import { CargaEnCursoService } from './carga/carga-en-curso.service';
               (reintentar)="cargarSucursales()" />
           } @else if (!s.abierto() && modo() === 'vales') {
             <app-anden-vales
-              [sucursal]="sucursalElegida()!" [vales]="valesDelDia()"
+              [sucursal]="sucursalElegida()!" [vales]="valesDelDia()" [solo]="enfoque()"
               [cargando]="cargandoVales()" [abriendo]="s.cargando()" [error]="errorVales()"
               [cargas]="cargas()" [cargandoCargas]="cargandoCargas()" [errorCargas]="errorCargas()"
               (abrir)="abrirVale($event)" (volver)="volverASucursales()"
@@ -1582,11 +1598,19 @@ export class AndenComponent implements OnInit {
    * está en el menú, se entra DIRECTO a sus vales: elegirla cada vez era un toque por camión, y la
    * mitad de los camiones trae 3 renglones o menos (medido 2026-11-11). «← Sucursales» sigue ahí.
    */
-  irAAlta(): void {
+  irAAlta(enfoque: 'compras' | 'traspasos' | null = null): void {
+    this.enfoque.set(enfoque);
     this.modo.set('alta');
     this.entrarASuSucursal = true;
     this.cargarSucursales();
   }
+
+  /**
+   * Qué se recibe en la lista de la sucursal (Edgar, 2026-12-18: compras y traspasos separados en la portada):
+   * «Recibir traspaso» muestra sólo lo que viene de otra sucursal, y «Dar de alta caducidades» sólo las compras
+   * (Edgar, 2026-12-18: «quita los traspasos de dar de alta caducidades»). `null` (todo) ya no lo usa ninguna tarjeta.
+   */
+  readonly enfoque = signal<'compras' | 'traspasos' | null>(null);
 
   /** `[CE.4.1]` Sólo la primera carga del menú salta a la sucursal propia; volver al menú no rebota. */
   private entrarASuSucursal = false;

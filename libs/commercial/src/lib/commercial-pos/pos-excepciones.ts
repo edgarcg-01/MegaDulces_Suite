@@ -18,6 +18,8 @@ import type { ExcepcionCaja, ExcepcionesCajera } from '@megadulces/contracts/pos
  *    `orden: true`, que la caja anota ANTES de abrirla) y su siguiente acto de dinero en ese equipo no fue ese retiro o
  *    ese corte: F8 o F7 y Esc, o recargar a medio conteo. No depende del sensor. Una apertura al final del periodo cuyo
  *    retiro cayó después de la medianoche, o que todavía no sube, también se cuenta: se ve con su hora.
+ *  · `gaveta_sensor_caido` (`[PDV.SEG]` G3): `gaveta_sensor` con `estado: 'caido'`. Con el sensor caído, abrir la gaveta
+ *    con la llave no deja rastro: la cifra dice que las de «sin orden» de esa cajera pueden faltar.
  *  · Práctica y real nunca se suman: `practica` es parte del grupo.
  *
  * Las fechas son de México sobre la hora de la caja (`occurred_at`), inclusivas.
@@ -82,6 +84,7 @@ export async function excepcionesDeCaja(
             count(*) FILTER (WHERE kind = 'gaveta_abierta' AND payload->>'orden' IS DISTINCT FROM 'true')::int AS gaveta,
             count(*) FILTER (WHERE sin_acto)::int AS gaveta_sin_acto,
             count(*) FILTER (WHERE kind = 'gaveta_abierta' AND payload->>'motivo' = 'sin_orden')::int AS gaveta_sin_orden,
+            count(*) FILTER (WHERE kind = 'gaveta_sensor' AND payload->>'estado' = 'caido')::int AS sensor_caido,
             count(*) FILTER (WHERE kind = 'retiro')::int AS retiros,
             coalesce(sum((payload->>'monto')::numeric) FILTER (WHERE kind = 'retiro'), 0) AS retirado,
             max(occurred_at) AS ultimo_evento,
@@ -90,7 +93,8 @@ export async function excepcionesDeCaja(
       GROUP BY e.warehouse_code, e.actor, e.practica
       ORDER BY e.practica, e.warehouse_code,
                count(*) FILTER (WHERE kind IN ('renglon_quitado', 'ticket_cancelado')
-                                 OR (kind = 'gaveta_abierta' AND payload->>'motivo' = 'sin_orden')) DESC,
+                                 OR (kind = 'gaveta_abierta' AND payload->>'motivo' = 'sin_orden')
+                                 OR (kind = 'gaveta_sensor' AND payload->>'estado' = 'caido')) DESC,
                e.actor`,
     params,
   );
@@ -116,6 +120,7 @@ export async function excepcionesDeCaja(
       gaveta_sin_orden: Number(r['gaveta_sin_orden']),
       // Sólo cuando hay: ausente quiere decir ninguna (el contrato es opcional para no romper a quien ya lo lee).
       ...(Number(r['gaveta_sin_acto']) > 0 ? { gaveta_sin_acto: Number(r['gaveta_sin_acto']) } : {}),
+      ...(Number(r['sensor_caido']) > 0 ? { gaveta_sensor_caido: Number(r['sensor_caido']) } : {}),
       retiros: Number(r['retiros']),
       retirado: n(r['retirado']),
       ultimo_evento: new Date(r['ultimo_evento'] as string).toISOString(),
@@ -126,7 +131,7 @@ export async function excepcionesDeCaja(
 
 /**
  * Los actos detrás de las cifras de {@link excepcionesDeCaja}: cada renglón quitado (con supervisor o corrección de 15 s),
- * cada ticket cancelado y cada apertura de gaveta sin orden, del más nuevo al más viejo. Se pide uno más que el tope para
+ * cada ticket cancelado, cada apertura de gaveta sin orden y cada vez que el sensor de la gaveta dejó de avisar (G3), del más nuevo al más viejo. Se pide uno más que el tope para
  * saber si hubo más: la pantalla no puede decir «todos» si no lo son.
  */
 export async function actosDeExcepcion(
@@ -141,6 +146,7 @@ export async function actosDeExcepcion(
      SELECT e.warehouse_code, e.actor, e.kind, e.occurred_at, e.practica, e.sin_acto,
             nullif(e.payload->>'folio', '') AS folio,
             nullif(e.payload->>'motivo', '') AS motivo,
+            nullif(e.payload->>'causa', '') AS causa,
             e.payload->>'accion' AS accion,
             (e.payload->>'autorizacion') = 'correccion_inmediata' AS inmediata,
             e.payload->'renglon'->>'nombre' AS producto,
@@ -153,6 +159,7 @@ export async function actosDeExcepcion(
        FROM e
       WHERE e.kind IN ('renglon_quitado', 'ticket_cancelado')
          OR (e.kind = 'gaveta_abierta' AND e.payload->>'motivo' = 'sin_orden')
+         OR (e.kind = 'gaveta_sensor' AND e.payload->>'estado' = 'caido')
          OR e.sin_acto
       ORDER BY e.occurred_at DESC, e.event_id
       LIMIT ?`,
@@ -168,7 +175,8 @@ export async function actosDeExcepcion(
     folio: (r['folio'] as string | null) ?? null,
     // En la gaveta, sin orden el motivo es la clave técnica `sin_orden` (la pantalla dice qué fue, no la clave); abierta
     // para un retiro o un corte que no se hizo, va `retiro` o `arqueo`, que la pantalla traduce.
-    motivo: r['kind'] === 'gaveta_abierta' ? (r['sin_acto'] === true ? ((r['motivo'] as string | null) ?? null) : null) : ((r['motivo'] as string | null) ?? null),
+    // G3: en el sensor, su causa (`calibracion`, `no_confirma` o `declarado`), que la pantalla traduce.
+    motivo: r['kind'] === 'gaveta_sensor' ? ((r['causa'] as string | null) ?? null) : r['kind'] === 'gaveta_abierta' ? (r['sin_acto'] === true ? ((r['motivo'] as string | null) ?? null) : null) : ((r['motivo'] as string | null) ?? null),
     accion: (r['accion'] as string | null) ?? null,
     correccion_inmediata: r['inmediata'] === true,
     producto: (r['producto'] as string | null) ?? null,

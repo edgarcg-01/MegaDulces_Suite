@@ -71,7 +71,7 @@ describe('[ICR.SEG.4] AlmacenSeguimientoContarComponent', () => {
     const f = await montar();
     mias([tarea('t1'), tarea('t2', { name: 'Chicle', map_bins: ['TE09'] })]);
     f.detectChanges();
-    boton(f, 'Cajas de 24 pz')!.click();
+    boton(f, 'CJA')!.click(); // [ICR.SEG.13] el botón dice CJA (Edgar, 18-dic); «Cajas de 24 pz» queda en aria-label
     f.detectChanges();
     await teclear(f, 'input.bc-num', '2');
     expect(texto(f)).toContain('Son 48 piezas');

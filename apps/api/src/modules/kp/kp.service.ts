@@ -8,11 +8,17 @@ import { pgRaw } from './pg-raw.util';
 import {
   type MayoreoTier, type UnidadPrecioVerificador, type VerificadorPrecioResponse,
   type VerificadorSnapshot, type VerificadorSnapshotItem, VERIFICADOR_SNAPSHOT_FORMATO, compactarTier,
-  esCodigoSimbolico,
+  esCodigoSimbolico, unidadLegible,
 } from '@megadulces/contracts';
 
 /** Una unidad de venta con su precio, para el verificador. `[VAC.L1]` Una sola definición: el contrato. */
 export type UnidadPrecio = UnidadPrecioVerificador;
+
+/**
+ * Las unidades BASE cuyo mayoreo se nombra con su propia palabra («desde 3 cubetas»). El resto
+ * —`PZA`, gramajes, base vacía— dice «piezas». `[VAC.CUB.1]` sumó `BTO` y `CUB`.
+ */
+const PALABRA_BASE_PROPIA: ReadonlySet<string> = new Set(['KG', 'PAQ', 'CJA', 'BTO', 'CUB']);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Kepler guarda casi todo como texto, incluidos costos y cantidades, y hay
@@ -324,13 +330,17 @@ export class KpService {
     };
 
     // La palabra de lo que se lleva sale de la unidad BASE del producto, no del tier: si la base
-    // es KG, "desde 20 piezas" sería falso — son 20 kilos.
+    // es KG, "desde 20 piezas" sería falso — son 20 kilos. `[VAC.CUB.1]` Igual con la cubeta y el
+    // bulto: desde que la vista les trae SU escalón (51008: «desde 3 a $234.00»), «piezas» diría
+    // algo que el producto no tiene. El nombre sale del diccionario común (`unidadLegible`), no de
+    // una copia; gramajes, `PZA` y base vacía siguen diciendo «piezas», como antes.
     const ub = String(r.unit_base || '').trim().toUpperCase();
-    const palabraBase = ub === 'KG' ? 'kg' : ub === 'PAQ' ? 'paquetes' : ub === 'CJA' ? 'cajas' : 'piezas';
+    const palabraBase = PALABRA_BASE_PROPIA.has(ub) ? unidadLegible(ub).plural : 'piezas';
 
     // `[TDA.7]` La unidad BASE agrupada es SOLO PAQ/CJA, igual que `baseUnit` de la etiquetera:
-    // todo lo demás —KG, gramajes numéricos (500/250/400), BTO, CUB— cae en "pieza". Alinear esto
-    // importa porque de acá salen las dos bases de comparación.
+    // todo lo demás —KG, gramajes numéricos (500/250/400), BTO, CUB— se compara contra `piece_price`
+    // y su escalón viaja en `wholesale_piece_*`. Alinear esto importa porque de acá salen las dos
+    // bases de comparación.
     const baseAgrupada = ub === 'PAQ' || ub === 'CJA';
     const precioBase = Number(r.piece_price) || 0;   // Kepler c90: el precio de la unidad BASE
     const packPrice = Number(r.pack_price) || 0;

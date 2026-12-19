@@ -662,3 +662,99 @@ export interface EvaluacionAvisoEntrega {
   /** Pasaría solo con estas decisiones (todo cuadra y lo pendiente se midió). `false` si hay errores. */
   passes_alone: boolean;
 }
+
+// ── `[PQ.112.5]` N2 · La bandeja del apartado «Vale de entrada» (anexo R, ficha N2) ─────────────────────────────
+
+/**
+ * Hasta cuántos días atrás (por fecha de creación) lista la bandeja los avisos confirmados. Los por registrar usan la
+ * ventana de la factura, `DIAS_FACTURAS_DEL_PROVEEDOR`.
+ */
+export const DIAS_AVISOS_CONFIRMADOS = 30;
+/**
+ * Tope de cada lista de la bandeja. Medido el 2026-12-18 (anexo R, M19): 93 facturas por registrar en toda la red; en
+ * toda la historia, 4 avisos confirmados. Si se alcanza, se dice (`truncated`).
+ */
+export const MAX_BANDEJA_VALE = 300;
+
+/**
+ * Una sucursal a la que puede ir la factura: el proveedor de Kepler al que lleva su RFC (`kdxd.c10` o la liga aprendida
+ * de `[PQ.150]`) tiene ahí OC abiertas de 120 días. La factura no dice a qué sucursal va (anexo R, M21: cada una cae en
+ * unas 4), así que la bandeja da todas y la persona elige. No dice si «pasa sola»: armarla para toda la red tarda
+ * 6 minutos (M20), y se arma al abrir una (`GET propuesta`).
+ */
+export interface DestinoDelVale {
+  sucursal: string;
+  supplier_code: string;
+  /** El nombre del proveedor en sus OC de esa sucursal (`kdm1.c32`). */
+  supplier_name: string | null;
+  /** Cuántas OC abiertas tiene el proveedor en esa sucursal. */
+  open_oc: number;
+  /** La persona puede confirmar el aviso en esa sucursal (su alcance de escritura en Almacén). */
+  can_confirm: boolean;
+}
+
+/** Una factura recibida que espera su vale: de la ventana, vigente o sin confirmar ante el SAT, sin aviso confirmado y sin aplicar en Kepler. */
+export interface FacturaPorRegistrar {
+  uuid: string;
+  serie: string | null;
+  folio: string | null;
+  /** Fecha de emisión en México (ISO). */
+  invoice_date: string;
+  issuer_rfc: string;
+  issuer_name: string | null;
+  /** Total del CFDI, CON impuestos. */
+  total_with_tax: number | null;
+  sat_status: string;
+  concept_count: number | null;
+  /** Al menos uno; ordenados por sucursal. */
+  destinations: DestinoDelVale[];
+}
+
+/** Un aviso confirmado. Mientras no se encienda el escritor del vale (R3), el vale NO está en Kepler: la pantalla no lo dice «registrado». */
+export interface AvisoConfirmadoEnBandeja {
+  id: string;
+  sucursal: string;
+  supplier_code: string;
+  uuid: string;
+  serie: string | null;
+  folio: string | null;
+  invoice_date: string;
+  issuer_name: string | null;
+  /** Total del CFDI, CON impuestos. */
+  total_with_tax: number | null;
+  /** Conceptos de la factura guardados en el aviso, y cuántos quedaron ligados a un renglón de OC. */
+  lines: number;
+  linked_lines: number;
+  created_by: string;
+  created_at: string;
+  /** Kepler ya aplicó la factura (`X-A-20`, la liga de `[PQ.150]`). `null` también si no se midió (`applied_measured`). */
+  applied: { sucursal: string; folio: string; date: string } | null;
+}
+
+/** `GET compras/avisos-entrega/bandeja` — el apartado «Vale de entrada»: lo que espera su vale y lo ya confirmado, de las sucursales que la persona ve. */
+export interface BandejaValeEntrada {
+  window_days: number;
+  confirmed_window_days: number;
+  /** Las sucursales que la persona ve; `null` = toda la red. */
+  visible_sucursales: string[] | null;
+  pending: FacturaPorRegistrar[];
+  pending_truncated: boolean;
+  confirmed: AvisoConfirmadoEnBandeja[];
+  confirmed_truncated: boolean;
+  /** Se pudo descontar lo que Kepler ya aplicó. `false`: la liga de `[PQ.150]` no está calculada y en «por registrar» puede haber facturas ya aplicadas. */
+  applied_measured: boolean;
+  notes: string[];
+}
+
+/**
+ * Cuántas facturas por registrar puede llevar cada sucursal. Una factura cuenta UNA vez por sucursal aunque dos
+ * proveedores suyos tengan OC ahí. La suma de las sucursales es mayor que el número de facturas: cada factura cae en
+ * varias (M21), y por eso la pantalla nunca suma estas cifras para dar un total.
+ */
+export function facturasPorSucursal(pendientes: readonly Pick<FacturaPorRegistrar, 'destinations'>[]): Record<string, number> {
+  const cuenta: Record<string, number> = {};
+  for (const f of pendientes) {
+    for (const s of new Set(f.destinations.map((d) => d.sucursal))) cuenta[s] = (cuenta[s] ?? 0) + 1;
+  }
+  return cuenta;
+}

@@ -24,7 +24,7 @@ import {
   ReceivingClaimsService, ReceivingClaim, ReceivingClaimKpis, TransferOriginPending,
 } from '../receiving-claims.service';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
-import { ENTRADAS_CONTROL_TABS } from '../entradas-control-tabs';
+import { ORDEN_ENTRADA_TABS } from '../cadena-compra-tabs';
 
 /**
  * **WMS-REC.8 (ADR-053) — Reclamos de recepción.**
@@ -433,8 +433,8 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
   `],
 })
 export class ComprasReclamosComponent implements OnInit {
-  /** [NAV.6] La barra del apartado «Control de entradas» del sidebar de Compras: la pintan todas sus páginas. */
-  readonly apartadoTabs = ENTRADAS_CONTROL_TABS;
+  /** [NAV.7] La barra del apartado «Orden de entrada» del sidebar de Compras: la pintan todas sus páginas. */
+  readonly apartadoTabs = ORDEN_ENTRADA_TABS;
   private readonly api = inject(ReceivingClaimsService);
   private readonly comercial = inject(ComercialService);
   private readonly toast = inject(MessageService);

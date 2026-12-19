@@ -11,7 +11,7 @@ import { LoadStateComponent } from '../../../shared/components/load-state/load-s
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { SegmentedComponent } from '../../../shared/components/segmented/segmented.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
-import { ENTRADAS_CONTROL_TABS } from '../entradas-control-tabs';
+import { ORDEN_ENTRADA_TABS } from '../cadena-compra-tabs';
 import { TableDensityComponent } from '../../../shared/components/table-density/table-density.component';
 import { TableDensityService } from '../../../shared/components/table-density/table-density.service';
 import { EntradasService, CoverageReport, CoverageRow } from '../entradas.service';
@@ -57,7 +57,7 @@ type Periodo = 'hoy' | 'semana' | 'mes' | 'arranque';
     <div class="surf-page in ec">
       <header class="surf-page-head">
         <div class="surf-page-head-text">
-          <h1>Control de entradas</h1>
+          <h1>Orden de entrada</h1>
           <p class="surf-page-sub">
             Cada sucursal responde por lo suyo. Esto es lectura:
             @if (canManage() || canValidate()) {
@@ -424,7 +424,7 @@ export class ComprasEntradasControlComponent {
   readonly canManage = computed(() => this.perms.isAdmin() || this.auth.user()?.permissions?.[Permission.COMPRAS_ENTRADAS_GESTIONAR] === true);
   readonly canValidate = computed(() => this.perms.isAdmin() || this.auth.user()?.permissions?.[Permission.COMPRAS_ENTRADAS_VALIDAR] === true);
 
-  readonly tabs = ENTRADAS_CONTROL_TABS;
+  readonly tabs = ORDEN_ENTRADA_TABS;
   readonly report = signal<CoverageReport | null>(null);
   readonly loading = signal(true);
   readonly error = signal<string | null>(null);

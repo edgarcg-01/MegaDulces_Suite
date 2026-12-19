@@ -556,6 +556,8 @@ const SIGUE_EL_ROTO: Record<string, string> = {
       .t13 { max-width: 64rem; }
       .t13-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-3); align-items: flex-start; }
       .t13-volver, .t13-liga { font-size: var(--fs-sm); color: var(--text-muted); text-decoration: none; }
+      /* [ICR.R6a] (D46) «Folios» llega a 44 px con el dedo; con mouse, --tap-min vale 0 y no cambia. */
+      .t13-volver { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--tap-min); }
       .t13-volver:hover, .t13-liga:hover { color: var(--text-main); text-decoration: underline; }
       /* [ICR.13+13.O15] La liga al ajuste, con aire de botón para el dedo. */
       .t13-v-liga { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 44px; margin-top: var(--sp-2); }

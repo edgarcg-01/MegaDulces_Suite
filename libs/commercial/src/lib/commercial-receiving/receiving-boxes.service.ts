@@ -471,6 +471,79 @@ export function mesPasado(caducidad: string, hoy: string): boolean {
   return String(caducidad).slice(0, 7) < String(hoy).slice(0, 7);
 }
 
+// ── `[PQ.199]` La caja que viaja: piezas compartidas con la carga de traspaso (anexo T.8, DT40 y DT43) ─────────────
+
+/**
+ * Dónde está hoy una caja: la sucursal de su último traspaso o, si nunca se traspasó, donde se recibió (DT43). Es SQL para
+ * ponerlo junto a `commercial.receiving_boxes` con el alias que se le dé.
+ */
+export function sucursalActualSql(alias: string): string {
+  return `COALESCE((SELECT e.despues->>'sucursal' FROM commercial.receiving_box_events e
+                     WHERE e.box_id = ${alias}.id AND e.evento = 'traspasada'
+                     ORDER BY e.created_at DESC, e.id DESC LIMIT 1), ${alias}.sucursal)`;
+}
+
+/** Una caja leída por su etiqueta, con lo que la carga de traspaso necesita para contarla. */
+export interface CajaLeida {
+  id: string;
+  numero: string;
+  sku: string;
+  nombre: string | null;
+  consecutivo: number;
+  /** `AAAA-MM-DD`, o `null` si se recibió sin caducidad. */
+  caducidad: string | null;
+  estado: 'vigente' | 'anulada';
+  /** Dónde está hoy (DT43). */
+  sucursal_actual: string;
+  /** `true` si ya hay una lectura viva de esta caja, en esta carga o en otra. */
+  contada: boolean;
+}
+
+/**
+ * La caja de una etiqueta, con su fila bloqueada: dos personas que escanean la misma caja a la vez no la cuentan las dos.
+ * `null` si el texto no es un número de caja o si ninguna caja lo tiene.
+ */
+export async function cajaPorEtiqueta(trx: Knex, codigo: string): Promise<CajaLeida | null> {
+  const n = String(codigo ?? '').trim();
+  if (!esNumeroDeCaja(n)) return null;
+  const { rows } = await trx.raw(
+    `SELECT b.id, b.numero::text AS numero, b.sku, b.nombre, b.consecutivo, to_char(b.caducidad, 'YYYY-MM-DD') AS caducidad, b.estado,
+            ${sucursalActualSql('b')} AS sucursal_actual,
+            EXISTS (SELECT 1 FROM commercial.receiving_scans s WHERE s.box_id = b.id AND s.undone_at IS NULL) AS contada
+       FROM commercial.receiving_boxes b
+      WHERE b.numero = ?::bigint
+        FOR UPDATE OF b`,
+    [n],
+  );
+  const f = rows[0] as (Omit<CajaLeida, 'consecutivo'> & { consecutivo: number | string }) | undefined;
+  return f ? { ...f, consecutivo: Number(f.consecutivo) } : null;
+}
+
+/**
+ * Las cajas leídas en un vale de traspaso que se acaba de cerrar quedan en la sucursal que lo recibe: un evento
+ * `traspasada` por caja, con de dónde a dónde y por qué embarque (ley 3). Repetirlo no duplica: la caja que ya tiene el
+ * traspaso de ESE vale no se vuelve a anotar. Devuelve cuántas cajas se anotaron.
+ */
+export async function traspasarCajasDelVale(
+  trx: Knex,
+  v: { tenantId: string; sessionId: string; origen: string; destino: string; embarque: string; quien: string | null },
+): Promise<number> {
+  const { rows } = await trx.raw(
+    `INSERT INTO commercial.receiving_box_events (tenant_id, box_id, evento, antes, despues, motivo, created_by)
+     SELECT ?::uuid, s.box_id, 'traspasada',
+            jsonb_build_object('sucursal', ?::text),
+            jsonb_build_object('sucursal', ?::text, 'vale', ?::text, 'embarque', ?::text),
+            'Traspaso recibido', ?
+       FROM (SELECT DISTINCT box_id FROM commercial.receiving_scans
+              WHERE session_id = ?::uuid AND box_id IS NOT NULL AND undone_at IS NULL) s
+      WHERE NOT EXISTS (SELECT 1 FROM commercial.receiving_box_events e
+                         WHERE e.box_id = s.box_id AND e.evento = 'traspasada' AND e.despues->>'vale' = ?::text)
+     RETURNING id`,
+    [v.tenantId, v.origen, v.destino, v.sessionId, v.embarque, v.quien, v.sessionId, v.sessionId],
+  );
+  return rows.length;
+}
+
 /** La fila con el nombre de la sucursal (por nombre, nunca por número) y sin el id interno. */
 function conNombre(f: FilaCaja): CajaRegistrada {
   const { id: _id, ...resto } = f;

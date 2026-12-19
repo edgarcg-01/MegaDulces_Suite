@@ -2,12 +2,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { PROVEEDORES_LABEL, PROVEEDORES_TABS } from './proveedores-tabs';
-import { SEGUIMIENTO_COMPRA_LABEL, SEGUIMIENTO_COMPRA_TABS } from './seguimiento-compra-tabs';
+import {
+  ORDEN_COMPRA_LABEL, ORDEN_COMPRA_TABS, ORDEN_ENTRADA_LABEL, ORDEN_ENTRADA_TABS, PEDIDO_LABEL, PEDIDO_TABS,
+  VALE_ENTRADA_LABEL, VALE_ENTRADA_TABS,
+} from './cadena-compra-tabs';
 import { ALERTAS_ABASTO_LABEL, ALERTAS_ABASTO_TABS } from './alertas-abasto-tabs';
 import { PAGO_PROVEEDOR_LABEL, PAGO_PROVEEDOR_TABS } from './pago-proveedor-tabs';
 import { COSTOS_COMPRA_LABEL, COSTOS_COMPRA_TABS } from './costos-compra-tabs';
 import { PARAMETROS_COMPRA_LABEL, PARAMETROS_COMPRA_TABS } from './parametros-compra-tabs';
-import { ENTRADAS_CONTROL_TABS } from './entradas-control-tabs';
 import { CATALOGO_TABS } from './catalogo-tabs';
 import { primeraPestanaVisible } from '../../shared/components/page-tabs/pestanas-de-area';
 import { Permission } from '../../core/constants/permissions';
@@ -23,12 +25,14 @@ import type { PageTab } from '../../shared/components/page-tabs/page-tabs.compon
  *  3. Que alguna de las tres llaves del calendario (DC7) se quede sin la entrada del menú.
  */
 const TODAS_LAS_PESTANAS: Array<[string, readonly PageTab[]]> = [
-  [SEGUIMIENTO_COMPRA_LABEL, SEGUIMIENTO_COMPRA_TABS],
+  [PEDIDO_LABEL, PEDIDO_TABS],
+  [ORDEN_COMPRA_LABEL, ORDEN_COMPRA_TABS],
+  [VALE_ENTRADA_LABEL, VALE_ENTRADA_TABS],
+  [ORDEN_ENTRADA_LABEL, ORDEN_ENTRADA_TABS],
   [ALERTAS_ABASTO_LABEL, ALERTAS_ABASTO_TABS],
   [PAGO_PROVEEDOR_LABEL, PAGO_PROVEEDOR_TABS],
   [COSTOS_COMPRA_LABEL, COSTOS_COMPRA_TABS],
   [PARAMETROS_COMPRA_LABEL, PARAMETROS_COMPRA_TABS],
-  ['Control de entradas', ENTRADAS_CONTROL_TABS],
   ['Catálogo', CATALOGO_TABS],
   [PROVEEDORES_LABEL, PROVEEDORES_TABS],
 ];
