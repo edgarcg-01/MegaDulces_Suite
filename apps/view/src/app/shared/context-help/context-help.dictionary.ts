@@ -354,7 +354,7 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
   // distintos leen los mismos números y cada uno les daba un nombre propio.
   'compras-entradas': {
     title: 'Facturas de entrada — guía',
-    intro: 'Cada orden de entrada de Kepler necesita su factura del proveedor en PDF. La sucursal la captura, un revisor la valida o la devuelve, y Control de entradas mira la red completa. No escribe nada en Kepler: es evidencia.',
+    intro: 'Cada orden de entrada de Kepler necesita su factura del proveedor en PDF. La sucursal la captura, un revisor la valida o la devuelve, y Orden de entrada mira la red completa. No escribe nada en Kepler: es evidencia.',
     groups: [
       {
         heading: 'Los cuatro estados del papel (mismos nombres en todas las pantallas)',
@@ -588,8 +588,8 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
     ],
   },
   'compras-360': {
-    title: 'Revisión de facturas — guía',
-    intro: 'Aquí se revisa la factura de cada compra antes de entregarla a Finanzas: abre en «Por revisar», las que ya se subieron y nadie ha validado. Una fila por compra —la orden de entrada de Kepler— con su OC, la factura, el ajuste ligado y el neto que realmente se pagó. Es la MISMA lista que el Listado de Control de entradas: allá abre en «Sin papel» (¿falta subir?), acá en «Por revisar» (¿está bien lo que se subió?). Antes se llamaba «Costo por compra».',
+    title: 'Aplicación — guía',
+    intro: 'Aquí se revisa la factura de cada compra antes de entregarla a Finanzas: abre en «Por revisar», las que ya se subieron y nadie ha validado. Una fila por compra —la orden de entrada de Kepler— con su OC, la factura, el ajuste ligado y el neto que realmente se pagó. Es la MISMA lista que Orden de entrada › Listado: allá abre en «Sin papel» (¿falta subir?), acá en «Por revisar» (¿está bien lo que se subió?). Antes se llamaba «Costo por compra».',
     groups: [
       {
         heading: 'Qué es cada columna',
@@ -614,7 +614,7 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
   },
   'compras-costo-neto': {
     title: 'Costo por proveedor — guía',
-    intro: 'Tu costo neto con cada proveedor: lo comprado menos los descuentos que de verdad conseguiste. Sirve para decidir el reabasto con el costo verdadero, no con el de lista. Es lectura sobre datos de Kepler, no edita nada. Compra por compra (factura, ajuste y neto de cada orden de entrada) está en Recepción › Revisión de facturas.',
+    intro: 'Tu costo neto con cada proveedor: lo comprado menos los descuentos que de verdad conseguiste. Sirve para decidir el reabasto con el costo verdadero, no con el de lista. Es lectura sobre datos de Kepler, no edita nada. Compra por compra (factura, ajuste y neto de cada orden de entrada) está en Cadena de compra › Aplicación.',
     groups: [
       {
         heading: 'Los números',

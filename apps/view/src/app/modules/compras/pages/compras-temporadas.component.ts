@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
@@ -12,7 +13,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { TextareaModule } from 'primeng/textarea';
 import {
   TEMPORADAS_LOTE_MAX, validarDecisionTemporada, validarFechasTemporada,
-  type CandidatoTemporada, type CandidatosTemporada, type ConfirmarFechasTemporadaDto, type DecisionProductoTemporadaDto,
+  type CandidatosTemporada, type ConfirmarFechasTemporadaDto, type DecisionProductoTemporadaDto,
   type DecisionTemporada, type FechasTemporada, type MomentoTemporada, type RecurrenciaTemporada, type ReposicionTemporada,
   type TemporadaResumen, type TemporadasVista,
 } from '@megadulces/contracts';
@@ -25,6 +26,11 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { TemporadasService } from '../temporadas.service';
 import { fechaRelevante, motivoTemporadas } from '../temporadas-reglas';
+import {
+  avisosAlConfirmar, avisosAlDescartar, baseDeDecision, cuentasDeProductos, decididosEn, esFiltroLlego, filasDeProductos, filtrarFilas, seleccionQueSeVe, seMideEl, textoCayo,
+  textoLlego, textoPorque, totalVenta,
+  type FiltroLlego, type FilaProductoTemporada, type LlegoTemporada,
+} from '../temporadas-productos';
 
 const MOMENTO: Record<MomentoTemporada, string> = { por_iniciar: 'Por iniciar', en_venta: 'En venta', terminada: 'Terminada' };
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -41,10 +47,11 @@ interface FilaCalendario {
  *
  * Dos vistas de una sola pregunta cada una:
  *  · Calendario — ¿qué temporada está en venta o viene, y qué falta confirmar?
- *  · Productos de una temporada-año — ¿cuáles de los productos que propone la venta son de esta temporada?
+ *  · Productos de una temporada-año — ¿cuáles son de esta temporada? Lo que propone la venta y lo decidido antes,
+ *    en UNA tabla con su venta y, si no lo propone la venta, por qué (PQ.99.1, ficha D1–D5).
  *
- * ⛔ Veracidad: lo PROPUESTO no frena nada (ADR-056) y hoy confirmar sólo REGISTRA la decisión: el sugerido
- * de Pedido todavía no la usa (PQ.45). La pantalla lo dice en las dos vistas.
+ * ⛔ Veracidad: lo PROPUESTO no frena nada (ADR-056). Lo confirmado sale marcado en Pedido (PQ.95) cuando las
+ * fechas están confirmadas; el sugerido no cambia (PQ.95.2). La pantalla lo dice en las dos vistas.
  * ⛔ Una sola puerta de escritura: estos POST son el único lugar donde se escribe la temporada de un producto.
  * Lo que no existe todavía (preliminar, remate, informes con IA) no tiene pestaña.
  */
@@ -68,13 +75,16 @@ interface FilaCalendario {
           } @else {
             <h1>Temporadas</h1>
           }
-          <p class="surf-page-sub">
-            <span>Las ventanas son de <strong>venta del mayorista</strong>: van adelantadas a la fecha del consumidor. Lo propuesto no frena nada; hoy confirmar sólo registra la decisión, el sugerido de Pedido todavía no la usa.</span>
-          </p>
+          <p class="surf-page-sub">Lo confirmado sale marcado en Pedido; el sugerido no cambia.</p>
         </div>
         <div class="tp-head-acc">
           @if (fechaSel()) {
-            <app-freshness-pill measures="fetch" label="calculado" [since]="cands()?.calculado_at ?? null" />
+            <!-- [PQ.99.1] D4: la edad de la VENTA (el refresco de cada noche), no la hora en que se armó la lista. -->
+            @if (ventaAl(); as al) {
+              <app-freshness-pill measures="data" label="Venta actualizada" [since]="al" [staleAfterSec]="ventaVieja" />
+            } @else if (cands()) {
+              <span class="tp-sin-dato">Venta: sin dato</span>
+            }
           } @else {
             <app-freshness-pill measures="fetch" [since]="cargadoCalEn()" />
           }
@@ -167,117 +177,142 @@ interface FilaCalendario {
 
         @if (cands(); as c) {
           <p class="tp-nota">
-            Venta del {{ dia(c.sale_from) }} al {{ dia(c.sale_to) }} de {{ c.year }}, medida con los meses de {{ mes(c.meses.desde) }} a {{ mes(c.meses.hasta) }}
-            (un mes cuenta si la ventana cubre la mitad de sus días). Venta neta en pesos de Wincaja y Kepler.
-            @if (c.fechas_status === 'propuesta') { Las fechas de esta temporada siguen propuestas. }
+            Venta del {{ dia(c.sale_from) }} al {{ dia(c.sale_to) }} de {{ c.year }}, contada por meses: de {{ mes(c.meses.desde) }} a {{ mes(c.meses.hasta) }}.
+            Venta en pesos: Wincaja sin impuestos y Kepler con impuestos.
           </p>
           <!-- Advertencias de LECTURA (nivel secundario, no banner rojo): lo que el numero de abajo no puede decir solo. -->
+          @if (c.fechas_status === 'propuesta') {
+            <!-- [PQ.99.1] Pedido sólo marca lo confirmado de fechas CONFIRMADAS (v_product_season_status): con fechas propuestas, la tira no es lo que marca Pedido. -->
+            <p class="tp-advertencia">Las fechas siguen propuestas: Pedido no marca estos productos hasta confirmarlas.</p>
+          }
           @if (!c.ventana_cerrada) {
-            <p class="tp-advertencia">La ventana todavía no cierra: la propuesta puede cambiar y «cayó después» sale sin medir.</p>
+            <p class="tp-advertencia">La propuesta puede cambiar hasta el {{ seMide(c.meses.hasta) }}.</p>
           }
           @if (!c.base.completa) {
             <p class="tp-advertencia">El «% de su año» se calculó con {{ c.base.meses }} de 12 meses (antes de 2025 no hay historia): sale inflado, revísalo con más cuidado.</p>
           }
-          <app-metric-strip [items]="kpisProd()" density="compact" ariaLabel="Productos que propone la venta para esta temporada" />
+          <app-metric-strip [items]="kpisProd()" density="compact" ariaLabel="Productos de esta temporada: por decidir, confirmados y descartados" />
         }
-        <!-- Fuera del estado de carga: si la propuesta sale vacia, el resultado del lote no se esconde. -->
+        <!-- Fuera del estado de carga: si la tabla sale vacia, el resultado del lote no se esconde. -->
         @if (aviso()) { <p class="tp-aviso" role="status">{{ aviso() }}</p> }
 
-        <app-load-state class="dt-scope" [loading]="cargandoCand()" [error]="errorCand()" [isEmpty]="!!cands() && !cands()!.candidatos.length"
+        <app-load-state class="dt-scope" [loading]="cargandoCand()" [error]="errorCand()" [isEmpty]="!!cands() && !productos().length"
                         [skeletonRows]="8" emptyIcon="pi-search"
-                        emptyTitle="La venta de esta ventana no propone productos"
-                        emptyHint="Ningún producto juntó 60 % o más de su venta del año en esta ventana con $5,000 o más y con el nombre de la temporada o con caída después. Revisa otro año."
+                        emptyTitle="Esta temporada no tiene productos"
+                        emptyHint="La venta no propone ninguno y nadie ha decidido uno. Revisa otro año."
                         (retry)="cargarCandidatos()">
           <div class="tp-barra">
             <input pInputText type="search" class="tp-buscar" [value]="busqueda()" (input)="alBuscar($any($event.target).value)"
-                   placeholder="Buscar por nombre o clave" aria-label="Buscar productos por nombre o clave" autocomplete="off" />
+                   placeholder="Buscar por nombre o SKU" aria-label="Buscar productos por nombre o SKU" autocomplete="off" enterkeyhint="search" />
+            <app-segmented [options]="opcionesLlego()" [value]="filtroLlego()" (valueChange)="cambiarLlego($event)" ariaLabel="Cómo llegó el producto" />
+            <span class="tp-sel">{{ filasVisibles().length }} de {{ productos().length }}</span>
             @if (puedeGestionar()) {
-              <span class="tp-sel" role="status">{{ seleccion().length }} seleccionados</span>
-              <button pButton type="button" class="p-button-sm" [disabled]="!seleccion().length || ocupado()" (click)="abrirConfirmar()">
+              <span class="tp-sel" role="status">{{ seleccionVisible().length }} seleccionados</span>
+              <button pButton type="button" class="p-button-sm" [disabled]="!seleccionVisible().length || ocupado()" (click)="abrirConfirmar()">
                 <span class="p-button-label">Confirmar</span>
               </button>
               <span class="tp-esp"></span>
-              <button pButton type="button" class="p-button-sm p-button-text tp-btn-bad" [disabled]="!seleccion().length || ocupado()" (click)="abrirDescartar()">
+              <button pButton type="button" class="p-button-sm p-button-text tp-btn-bad" [disabled]="!seleccionVisible().length || ocupado()" (click)="abrirDescartar()">
                 <span class="p-button-label">Descartar</span>
               </button>
             }
           </div>
 
-          <p-table [value]="candidatos()" dataKey="sku" class="tp-table dt-stack surf-table surf-table--plain surf-table--sticky" size="small"
-                   [rowHover]="true" [tableStyle]="{ 'min-width': '56rem' }"
+          <!-- [PQ.99.1] D2: UNA tabla con la propuesta y lo decidido antes; D3: el motivo en la fila; contrato de tabla T.1/T.2. -->
+          <p-table [value]="filasVisibles()" dataKey="sku" class="tp-table dt-stack surf-table surf-table--plain surf-table--sticky" size="small"
+                   [rowHover]="true" [tableStyle]="{ 'min-width': '44rem' }"
                    [selection]="seleccion()" (selectionChange)="seleccion.set($event)">
             <ng-template #header>
               <tr>
                 @if (puedeGestionar()) { <th class="tp-chk"><p-table-header-checkbox ariaLabel="Seleccionar todos los que se ven" /></th> }
-                <th>Producto</th>
-                <th class="comm-num">Venta en la temporada</th>
-                <th class="comm-num">% de su año</th>
+                <th pSortableColumn="nombre">Producto <p-sort-icon field="nombre" /></th>
+                <th pSortableColumn="venta_temporada" class="comm-num">Venta en la temporada <p-sort-icon field="venta_temporada" /></th>
+                <th pSortableColumn="concentracion" class="comm-num">% de su año <p-sort-icon field="concentracion" /></th>
                 <th>Cayó después</th>
-                <th>Nombre de la temporada</th>
-                <th>Decisión</th>
+                <th>Cómo llegó</th>
+                <th pSortableColumn="orden_decision">Decisión <p-sort-icon field="orden_decision" /></th>
               </tr>
             </ng-template>
             <ng-template #body let-c>
               <tr [class.tp-fallo]="!!fallidas()[c.sku]">
                 @if (puedeGestionar()) {
-                  <td class="tp-chk"><p-table-checkbox [value]="c" [ariaLabel]="'Seleccionar ' + c.nombre" /></td>
+                  <td class="tp-chk"><p-table-checkbox [value]="c" [ariaLabel]="'Seleccionar ' + (c.nombre || c.sku)" /></td>
                 }
                 <td role="cell" data-label="Producto">
-                  <span class="tp-pri">{{ c.nombre }}</span>
-                  <span class="tp-sub">clave {{ c.sku }}</span>
+                  <span class="tp-pri">{{ c.nombre || '—' }}</span>
+                  <span class="tp-sub">SKU {{ c.sku }}</span>
                 </td>
-                <td role="cell" data-label="Venta en la temporada" class="comm-num">{{ pesos(c.venta_temporada) }}</td>
-                <td role="cell" data-label="% de su año" class="comm-num">{{ pct(c.concentracion) }}</td>
+                <td role="cell" data-label="Venta en la temporada" class="comm-num">
+                  @if (c.venta_temporada === null) { <span class="tp-falta">—</span> } @else { {{ pesos(c.venta_temporada) }} }
+                </td>
+                <td role="cell" data-label="% de su año" class="comm-num">
+                  @if (c.concentracion === null) { <span class="tp-falta">—</span> } @else { {{ pct(c.concentracion) }} }
+                </td>
                 <td role="cell" data-label="Cayó después">
-                  <span [class.tp-falta]="c.cayo_despues === null">{{ cayo(c.cayo_despues) }}</span>
+                  <!-- Sin venta en la ventana (o sin dato) no hay de qué caer: «—», no «se mide el…». -->
+                  @if (c.llego !== 'propuesta' && (c.venta_temporada === null || c.motivo === 'sin_venta')) {
+                    <span class="tp-falta">—</span>
+                  } @else {
+                    <span [class.tp-falta]="c.cayo_despues === null">{{ cayoTxt(c.cayo_despues) }}</span>
+                  }
                 </td>
-                <td role="cell" data-label="Nombre de la temporada">{{ c.por_nombre ? 'Sí' : 'No' }}</td>
+                <td role="cell" data-label="Cómo llegó">
+                  <span class="tp-pri">{{ llegoTxt(c.llego) }}</span>
+                  <span class="tp-sub">{{ porque(c) }}</span>
+                </td>
                 <td role="cell" data-label="Decisión">
                   @if (c.decision === 'confirmada') {
-                    <p-tag value="Confirmado" severity="success" />
+                    <p-tag value="Confirmado" icon="pi pi-check" severity="secondary" />
                   } @else if (c.decision === 'descartada') {
                     <p-tag value="Descartado" severity="secondary" />
                   } @else {
-                    <span class="tp-pri">por decidir</span>
+                    <span class="tp-pri">Por decidir</span>
                   }
                   @if (fallidas()[c.sku]; as m) { <span class="tp-error">No se guardó: {{ m }}</span> }
                 </td>
               </tr>
             </ng-template>
+            <ng-template #footer>
+              @if (filasVisibles().length) {
+                <tr class="tp-total">
+                  @if (puedeGestionar()) { <td class="tp-chk"></td> }
+                  <td role="cell" data-label="Productos">Total · {{ filasVisibles().length }} productos</td>
+                  <td role="cell" data-label="Venta en la temporada" class="comm-num">
+                    @if (total().total === null) { <span class="tp-falta">—</span> } @else { {{ pesos(total().total!) }} }
+                    @if (total().sinDato) { <span class="tp-sub">{{ total().sinDato }} sin dato</span> }
+                  </td>
+                  <td></td><td></td><td></td><td></td>
+                </tr>
+              }
+            </ng-template>
             <ng-template #emptymessage>
-              <tr><td [attr.colspan]="puedeGestionar() ? 7 : 6" class="tp-nota">Ningún producto coincide con «{{ busqueda() }}».</td></tr>
+              <tr><td [attr.colspan]="puedeGestionar() ? 7 : 6" class="tp-nota">Ningún producto coincide con la búsqueda y el filtro.</td></tr>
             </ng-template>
           </p-table>
+          <!-- [PQ.99.1] dense-table.css esconde el pie al apilar: a esa anchura el total va en esta línea, fuera de la tabla, como
+               indica esa hoja (sin perforar el encapsulado). Fuera del apilado no se ve: lo lleva el pie. -->
+          @if (filasVisibles().length) {
+            <p class="tp-total-movil">
+              <span>Total · {{ filasVisibles().length }} productos</span>
+              <span class="comm-num">
+                @if (total().total === null) { <span class="tp-falta">—</span> } @else { {{ pesos(total().total!) }} }
+                @if (total().sinDato) { <span class="tp-sub">{{ total().sinDato }} sin dato</span> }
+              </span>
+            </p>
+          }
           <p class="tp-nota">
-            «% de su año»: qué parte de la venta de 12 meses del producto cayó en esta ventana. «Cayó después»: si el mes siguiente vendió menos de la cuarta parte; «sin medir» si ese mes no ha cerrado.
+            «% de su año»: qué parte de la venta de 12 meses del producto cayó en esta ventana. «Cayó después»: si el mes siguiente vendió menos de la cuarta parte.
           </p>
         </app-load-state>
-
-        <!-- Fuera del estado de carga: con la propuesta vacia, lo ya decidido a mano se sigue viendo. -->
-        @if (cands()?.fuera_de_propuesta?.length) {
-            <section class="tp-fuera" aria-label="Decisiones fuera de la propuesta de este año">
-              <h2>También decididos en esta temporada, fuera de la propuesta de este año</h2>
-              <p-table [value]="$any(cands()!.fuera_de_propuesta)" dataKey="sku" class="tp-table dt-stack surf-table surf-table--plain" size="small">
-                <ng-template #header>
-                  <tr><th>Producto</th><th>Decisión</th><th>Cómo entró</th></tr>
-                </ng-template>
-                <ng-template #body let-d>
-                  <tr>
-                    <td role="cell" data-label="Producto"><span class="tp-pri">{{ d.nombre ?? 'sin nombre' }}</span><span class="tp-sub">clave {{ d.sku }}</span></td>
-                    <td role="cell" data-label="Decisión">{{ d.decision === 'confirmada' ? 'Confirmado' : 'Descartado' }}</td>
-                    <td role="cell" data-label="Cómo entró">{{ origen(d.origin) }}</td>
-                  </tr>
-                </ng-template>
-              </p-table>
-            </section>
-        }
       }
 
       <!-- ===== Confirmar productos ===== -->
       <p-dialog [visible]="dlgConfirmar()" (visibleChange)="dlgConfirmar.set($event)" [modal]="true" [draggable]="false"
                 header="Confirmar productos de la temporada" [style]="{ width: '34rem' }" appendTo="body">
         <div class="tp-form">
-          <p>{{ seleccion().length }} productos de {{ cands()?.temporada }} {{ cands()?.year }}.</p>
+          <p>{{ seleccionVisible().length }} productos de {{ cands()?.temporada }} {{ cands()?.year }}.</p>
+          <!-- [PQ.99.1] Ley 13: la decisión es de la temporada, no del año; lo que ya estaba decidido se pisa y se dice antes. -->
+          @for (a of avisosConfirmar(); track a) { <p class="tp-advertencia">{{ a }}</p> }
           <span class="tp-label" id="tp-rec-l">¿Vuelven cada año?</span>
           <app-segmented [options]="opcionesRecurrencia" [value]="recurrencia" (valueChange)="cambiarRecurrencia($event)" ariaLabel="Si los productos vuelven cada año" />
           @if (recurrencia === 'solo_un_anio') {
@@ -290,7 +325,7 @@ interface FilaCalendario {
           @if (errorDlg()) { <p class="tp-error" role="alert">{{ errorDlg() }}</p> }
           <div class="tp-acc">
             <button pButton type="button" class="p-button-sm" [disabled]="!!problemaLote('confirmada') || ocupado()" (click)="enviar('confirmada')">
-              <span class="p-button-label">{{ ocupado() ? 'Guardando…' : 'Confirmar ' + seleccion().length }}</span>
+              <span class="p-button-label">{{ ocupado() ? 'Guardando…' : 'Confirmar ' + seleccionVisible().length }}</span>
             </button>
             <button pButton type="button" class="p-button-sm p-button-text" [disabled]="ocupado()" (click)="dlgConfirmar.set(false)">
               <span class="p-button-label">Cancelar</span>
@@ -303,7 +338,8 @@ interface FilaCalendario {
       <p-dialog [visible]="dlgDescartar()" (visibleChange)="dlgDescartar.set($event)" [modal]="true" [draggable]="false"
                 header="Descartar productos de la temporada" [style]="{ width: '32rem' }" appendTo="body">
         <div class="tp-form">
-          <p>{{ seleccion().length }} productos dejan de proponerse para {{ cands()?.temporada }}.</p>
+          <p>{{ seleccionVisible().length }} productos dejan de proponerse para {{ cands()?.temporada }}.</p>
+          @for (a of avisosDescartar(); track a) { <p class="tp-advertencia">{{ a }}</p> }
           <label class="tp-label" for="tp-motivo">¿Por qué no son de esta temporada? (obligatorio)</label>
           <textarea pTextarea id="tp-motivo" rows="3" [(ngModel)]="motivo" maxlength="500"
                     placeholder="Ejemplo: se vende todo el año; fue un lanzamiento"></textarea>
@@ -311,7 +347,7 @@ interface FilaCalendario {
           @if (errorDlg()) { <p class="tp-error" role="alert">{{ errorDlg() }}</p> }
           <div class="tp-acc">
             <button pButton type="button" class="p-button-sm tp-btn-bad-solid" [disabled]="!!problemaLote('descartada') || ocupado()" (click)="enviar('descartada')">
-              <span class="p-button-label">{{ ocupado() ? 'Guardando…' : 'Descartar ' + seleccion().length }}</span>
+              <span class="p-button-label">{{ ocupado() ? 'Guardando…' : 'Descartar ' + seleccionVisible().length }}</span>
             </button>
             <button pButton type="button" class="p-button-sm p-button-text" [disabled]="ocupado()" (click)="dlgDescartar.set(false)">
               <span class="p-button-label">Cancelar</span>
@@ -364,6 +400,7 @@ export class ComprasTemporadasComponent implements OnInit {
   private readonly perms = inject(PermissionsService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
+  private readonly location = inject(Location);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly puedeGestionar = this.perms.has$(Permission.COMPRAS_TEMPORADAS_GESTIONAR);
@@ -382,7 +419,11 @@ export class ComprasTemporadasComponent implements OnInit {
   readonly cargandoCand = signal(false);
   readonly errorCand = signal<string | null>(null);
   readonly busqueda = signal('');
-  readonly seleccion = signal<CandidatoTemporada[]>([]);
+  /** [PQ.99.1] Filtro «Cómo llegó». Va en la dirección (`?como=`) con la búsqueda (`?q=`): un enlace abre lo mismo. */
+  readonly filtroLlego = signal<FiltroLlego>('todos');
+  readonly seleccion = signal<FilaProductoTemporada[]>([]);
+  /** La venta se refresca de noche: si su sello pasa de 30 h, la píldora lo marca atrasado. */
+  readonly ventaVieja = 30 * 60 * 60;
   /** Motivo por clave de lo que NO se guardó en el último lote: la fila lo muestra y sigue seleccionada. */
   readonly fallidas = signal<Record<string, string>>({});
   readonly aviso = signal<string | null>(null);
@@ -474,31 +515,54 @@ export class ComprasTemporadasComponent implements OnInit {
   readonly anios = computed<SegOption[]>(() =>
     (this.temporadaAbierta()?.fechas ?? []).map((f) => ({ label: String(f.year), value: f.id })));
 
-  /** Por decidir primero; después por venta en la temporada (la mayor arriba). */
-  readonly candidatos = computed<CandidatoTemporada[]>(() => {
+  /**
+   * [PQ.99.1] Todas las filas de la temporada-año: lo que propone la venta y lo decidido antes (D2). Por decidir
+   * primero; después del que más vendió al que menos (`filasDeProductos`).
+   */
+  readonly productos = computed<FilaProductoTemporada[]>(() => filasDeProductos(this.cands()));
+
+  /** Lo que se ve: filtro «Cómo llegó» y búsqueda. La tira NO lo usa (cuenta la temporada entera); el total sí. */
+  readonly filasVisibles = computed<FilaProductoTemporada[]>(() => {
     const q = this.busqueda();
-    const rango = (c: CandidatoTemporada) => (c.decision === null ? 0 : 1);
-    return [...(this.cands()?.candidatos ?? [])]
-      .filter((c) => coincideBusqueda(q, c.nombre, c.sku))
-      .sort((a, b) => rango(a) - rango(b) || Number(b.venta_temporada) - Number(a.venta_temporada));
+    return filtrarFilas(this.productos(), this.filtroLlego(), (f) => coincideBusqueda(q, f.nombre, f.sku));
   });
 
-  /** Cuentas de la PROPUESTA (el universo se dice en cada una): se derivan de las filas, no se repiten del servidor. */
-  readonly cuentas = computed(() => {
-    const cs = this.cands()?.candidatos ?? [];
-    const conf = cs.filter((c) => c.decision === 'confirmada').length;
-    const desc = cs.filter((c) => c.decision === 'descartada').length;
-    return { propuestos: cs.length, confirmados: conf, descartados: desc, porDecidir: cs.length - conf - desc };
-  });
+  /** Lo seleccionado que se ve: el lote actúa sólo sobre esto (lo escondido por el filtro sigue marcado, no viaja). */
+  readonly seleccionVisible = computed<FilaProductoTemporada[]>(() => seleccionQueSeVe(this.seleccion(), this.filasVisibles()));
+
+  /** Lo seleccionado que ya tiene decisión: el diálogo dice qué se pisa antes de enviar (ley 13). */
+  readonly yaDecididos = computed(() => decididosEn(this.seleccionVisible()));
+  readonly avisosConfirmar = computed(() => avisosAlConfirmar(this.yaDecididos()));
+  readonly avisosDescartar = computed(() => avisosAlDescartar(this.yaDecididos()));
+
+  /** El total al pie: la venta de lo que se ve (contrato de tabla T.2). */
+  readonly total = computed(() => totalVenta(this.filasVisibles()));
+
+  /** Cuentas de la temporada-año entera (D1): lo que aplica a este año, propuesto o decidido antes. */
+  readonly cuentas = computed(() => cuentasDeProductos(this.productos()));
 
   readonly kpisProd = computed<MetricStripItem[]>(() => {
     const c = this.cuentas();
     return [
       { label: 'Por decidir', value: c.porDecidir, format: 'number', sub: `de ${c.propuestos} que propone la venta` },
-      { label: 'Confirmados', value: c.confirmados, format: 'number', sub: 'de la propuesta' },
-      { label: 'Descartados', value: c.descartados, format: 'number', sub: 'de la propuesta, con su motivo' },
+      { label: 'Confirmados', value: c.confirmados, format: 'number', sub: `${c.confirmadosPropuesta} de la propuesta · ${c.confirmadosFuera} fuera de ella` },
+      { label: 'Descartados', value: c.descartados, format: 'number', sub: `${c.descartadosPropuesta} de la propuesta · ${c.descartadosFuera} fuera de ella` },
     ];
   });
+
+  /** El filtro con su conteo: se ve cuántos hay detrás de cada opción antes de elegirla. */
+  readonly opcionesLlego = computed<SegOption[]>(() => {
+    const fs = this.productos();
+    const prop = fs.filter((f) => f.llego === 'propuesta').length;
+    return [
+      { label: `Todos (${fs.length})`, value: 'todos' },
+      { label: `De la propuesta (${prop})`, value: 'propuesta' },
+      { label: `Fuera de la propuesta (${fs.length - prop})`, value: 'antes' },
+    ];
+  });
+
+  /** D4: el sello del refresco de la venta. `null` (o una API anterior) = sin dato, nunca la hora de la lista. */
+  readonly ventaAl = computed<string | null>(() => this.cands()?.venta_al ?? null);
 
   ngOnInit(): void {
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((p) => {
@@ -506,7 +570,13 @@ export class ComprasTemporadasComponent implements OnInit {
       if (id !== this.fechaSel()) {
         this.fechaSel.set(id);
         this.limpiarProductos();
-        if (id) this.cargarCandidatos();
+        // [PQ.99.1] T.5: un enlace con ?como= y ?q= abre la tabla como se compartió.
+        if (id) {
+          const como = p.get('como');
+          if (esFiltroLlego(como)) this.filtroLlego.set(como);
+          this.busqueda.set(p.get('q') ?? '');
+          this.cargarCandidatos();
+        }
       }
     });
     this.cargarCalendario();
@@ -525,13 +595,14 @@ export class ComprasTemporadasComponent implements OnInit {
   cargarCandidatos(conservar: string[] = []): void {
     const id = this.fechaSel();
     if (!id) return;
-    this.cargandoCand.set(true);
+    // Con la tabla ya pintada (después de un lote) se recarga sin esqueleto: no se pierde el lugar ni el foco.
+    if (!this.cands()) this.cargandoCand.set(true);
     this.errorCand.set(null);
     this.api.candidatos(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         if (this.fechaSel() !== id) return; // el usuario ya abrió otra temporada-año
         this.cands.set(r);
-        this.seleccion.set(r.candidatos.filter((c) => conservar.includes(c.sku)));
+        this.seleccion.set(filasDeProductos(r).filter((c) => conservar.includes(c.sku)));
         this.cargandoCand.set(false);
       },
       error: (e) => {
@@ -544,17 +615,18 @@ export class ComprasTemporadasComponent implements OnInit {
 
   // ── Navegación ──────────────────────────────────────────────────────────────────────────────
   abrirProductos(seasonDateId: string): void {
-    void this.router.navigate([], { relativeTo: this.route, queryParams: { fecha: seasonDateId }, queryParamsHandling: 'merge' });
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { fecha: seasonDateId, como: null, q: null }, queryParamsHandling: 'merge' });
   }
 
   volverAlCalendario(): void {
-    void this.router.navigate([], { relativeTo: this.route, queryParams: { fecha: null }, queryParamsHandling: 'merge' });
+    void this.router.navigate([], { relativeTo: this.route, queryParams: { fecha: null, como: null, q: null }, queryParamsHandling: 'merge' });
   }
 
   private limpiarProductos(): void {
     this.cands.set(null);
     this.errorCand.set(null);
     this.busqueda.set('');
+    this.filtroLlego.set('todos');
     this.seleccion.set([]);
     this.fallidas.set({});
     this.aviso.set(null);
@@ -585,13 +657,15 @@ export class ComprasTemporadasComponent implements OnInit {
     this.reposicion = v === 'hasta_corte' ? 'hasta_corte' : v === 'compra_unica' ? 'compra_unica' : null;
   }
 
-  /** Lo que viaja: una decisión por fila seleccionada, con la evidencia que la fila mostró. */
+  /**
+   * Lo que viaja: una decisión por fila seleccionada, con la evidencia que la fila mostró. [PQ.99.1] El origen es
+   * el GUARDADO (`baseDeDecision`): volver a decidir algo agregado a mano no lo convierte en «propuesta».
+   */
   private decisiones(decision: DecisionTemporada): DecisionProductoTemporadaDto[] {
     const year = this.cands()?.year ?? null;
-    return this.seleccion().map((c) => ({
-      sku: c.sku,
+    return this.seleccionVisible().map((c) => ({
+      ...baseDeDecision(c, year),
       decision,
-      origin: 'propuesta_del_sistema' as const,
       ...(decision === 'confirmada'
         ? {
             recurrence: this.recurrencia,
@@ -599,19 +673,12 @@ export class ComprasTemporadasComponent implements OnInit {
             replenishment: this.reposicion,
           }
         : { reason: this.motivo.trim() }),
-      evidence: {
-        venta_temporada: Number(c.venta_temporada),
-        concentracion: Number(c.concentracion),
-        cayo_despues: c.cayo_despues,
-        por_nombre: c.por_nombre,
-        year,
-      },
     }));
   }
 
   /** La MISMA validación del servidor (contrato), antes de enviar. `null` = se puede enviar. */
   problemaLote(decision: DecisionTemporada): string | null {
-    const n = this.seleccion().length;
+    const n = this.seleccionVisible().length;
     if (!n) return 'Elige al menos un producto.';
     if (n > TEMPORADAS_LOTE_MAX) return `Elige hasta ${TEMPORADAS_LOTE_MAX} productos a la vez.`;
     for (const d of this.decisiones(decision)) {
@@ -744,17 +811,47 @@ export class ComprasTemporadasComponent implements OnInit {
     return `${Math.round(Number(v ?? 0) * 100)} %`;
   }
 
-  /** `null` = el mes siguiente no ha cerrado: «sin medir», nunca «No». */
-  cayo(v: boolean | null): string {
-    return v === null ? 'sin medir' : v ? 'Sí' : 'No';
+  /** [PQ.99.1] `null` = el mes siguiente no ha cerrado: dice cuándo se mide; nunca «No» ni «sin medir». */
+  cayoTxt(v: boolean | null): string {
+    return textoCayo(v, this.cands()?.meses.hasta);
   }
 
-  origen(o: string): string {
-    return o === 'manual' ? 'agregado a mano' : 'de otra propuesta';
+  llegoTxt(l: LlegoTemporada): string {
+    return textoLlego(l);
+  }
+
+  /** D3: por qué lo propone la venta, o por qué no. */
+  porque(f: FilaProductoTemporada): string {
+    return textoPorque(f);
+  }
+
+  seMide(hasta: string | null | undefined): string {
+    return seMideEl(hasta);
   }
 
   alBuscar(v: string): void {
     this.busqueda.set(v);
+    this.filtrosEnLaDireccion();
+  }
+
+  cambiarLlego(v: string): void {
+    this.filtroLlego.set(esFiltroLlego(v) ? v : 'todos');
+    this.filtrosEnLaDireccion();
+  }
+
+  /**
+   * T.5: el filtro y la búsqueda viajan en la dirección. `replaceState` (no `navigate`): no recarga ni llena el
+   * historial con cada letra. El router no los ve: un enlace compartido los deja en su estado, así que
+   * `abrirProductos` y `volverAlCalendario` los mandan en null (si no, cambiar de año revivía el filtro del enlace).
+   */
+  private filtrosEnLaDireccion(): void {
+    const como = this.filtroLlego();
+    const q = this.busqueda().trim();
+    const url = this.router.createUrlTree([], {
+      relativeTo: this.route,
+      queryParams: { fecha: this.fechaSel(), como: como === 'todos' ? null : como, q: q || null },
+    });
+    this.location.replaceState(url.toString());
   }
 
   cambiarAnio(id: string): void {

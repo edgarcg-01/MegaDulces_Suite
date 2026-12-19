@@ -36,7 +36,7 @@ import { SidePeekComponent } from '../../../shared/components/side-peek/side-pee
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { RouterLink } from '@angular/router';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
-import { SEGUIMIENTO_COMPRA_TABS } from '../seguimiento-compra-tabs';
+import { ORDEN_COMPRA_TABS } from '../cadena-compra-tabs';
 import { coincideOc, origenOc, ORIGEN_OC_LABEL, type OrigenOc } from '../oc-abiertas-filtros';
 
 /**
@@ -1001,8 +1001,8 @@ type FilaOc = OpenOcRow & { _clase: ClaseOc; _claseLabel: string };
   `],
 })
 export class ComprasOcAbiertasComponent implements OnInit {
-  /** [NAV.6] La barra del apartado «Seguimiento de compra» del sidebar de Compras: la pintan todas sus páginas. */
-  readonly apartadoTabs = SEGUIMIENTO_COMPRA_TABS;
+  /** [NAV.7] La barra del apartado «Orden de compra» del sidebar de Compras: la pintan todas sus páginas. */
+  readonly apartadoTabs = ORDEN_COMPRA_TABS;
 
   /**
    * `[UIM.8]` La barra «Ordenar» de la tabla apilada (el encabezado, que ordena, no se ve apilado). Llama al MISMO
