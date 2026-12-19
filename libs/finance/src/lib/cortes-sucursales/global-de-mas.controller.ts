@@ -18,7 +18,7 @@ export class GlobalDeMasController {
 
   @Get()
   @RequirePermissions(Permission.FINANCE_CORTES_VER)
-  @ApiOperation({ summary: '[NCC.R1] Por sucursal y mes de la global: lo que facturó de más por piezas devueltas en caja, por global (con su folio fiscal y las notas de crédito que ya la citan) y por ticket. Sólo lee. Filtros: from y to, días de la global (AAAA-MM-DD, 92 días o menos; sin ellos, del primero del mes anterior a hoy).' })
+  @ApiOperation({ summary: '[NCC.R1] Por sucursal y mes de la global: lo que facturó de más por piezas devueltas en caja, por global (con su folio fiscal y las notas de crédito que ya la citan) y por ticket. Sólo lee. Filtros: from y to, días de la global (AAAA-MM-DD, 92 días o menos; sin ellos, los tres meses de calendario hasta hoy: del primero de hace dos meses a hoy).' })
   lista(@Query('from') from?: string, @Query('to') to?: string): Promise<GlobalDeMasListaDto> {
     return this.svc.lista({ from, to });
   }
