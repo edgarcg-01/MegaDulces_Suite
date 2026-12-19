@@ -54,10 +54,13 @@ export interface Captura {
 export const capturaVacia = (): Captura => ({ rfc: '', razon_social: '', regimen_fiscal: '', uso_cfdi: '', codigo_postal: '', correo: '' });
 
 /**
- * El cuerpo del pedido según el paso: `cliente` (a nombre del cliente del ticket: nada), `rfc` (sólo el RFC) o `datos`
- * (los cinco). El aviso va siempre: sin él el servidor no guarda nada (S9).
+ * Los pasos de la página: `cliente` (a nombre del cliente del ticket: nada), `rfc` (sólo el RFC), `datos` (los cinco) y
+ * `guardados` (los cinco que el cliente guardó en su teléfono: un botón, §4b).
  */
-export function cuerpoDelPedido(paso: 'cliente' | 'rfc' | 'datos', c: Captura, aviso: boolean): PedidoFacturaQrBody {
+export type PasoFactura = 'cliente' | 'rfc' | 'datos' | 'guardados';
+
+/** El cuerpo del pedido según el paso. El aviso va siempre: sin él el servidor no guarda nada (S9). */
+export function cuerpoDelPedido(paso: PasoFactura, c: Captura, aviso: boolean): PedidoFacturaQrBody {
   const correo = c.correo.trim();
   const b: PedidoFacturaQrBody = { aviso_aceptado: aviso, ...(correo ? { correo } : {}) };
   if (paso === 'cliente') return b;
@@ -73,13 +76,23 @@ export function cuerpoDelPedido(paso: 'cliente' | 'rfc' | 'datos', c: Captura, a
 }
 
 /** ¿Se puede enviar ya? El botón se apaga mientras falte algo (poka-yoke), no después de enviar. */
-export function puedeEnviar(paso: 'cliente' | 'rfc' | 'datos', c: Captura, aviso: boolean): boolean {
-  if (!aviso) return false;
-  if (paso === 'cliente') return true;
-  const tipo = tipoPorRfc(normalizarRfc(c.rfc));
-  if (!tipo) return false;
-  if (paso === 'rfc') return true;
-  return !!c.razon_social.trim() && !!c.regimen_fiscal && !!c.uso_cfdi && /^\d{5}$/.test(c.codigo_postal.trim());
+export function puedeEnviar(paso: PasoFactura, c: Captura, aviso: boolean): boolean {
+  return faltaParaEnviar(paso, c, aviso) === null;
+}
+
+/** Lo primero que falta para poder enviar, dicho al cliente (el botón apagado dice por qué); `null` si nada. */
+export function faltaParaEnviar(paso: PasoFactura, c: Captura, aviso: boolean): string | null {
+  if (paso !== 'cliente') {
+    if (!tipoPorRfc(normalizarRfc(c.rfc))) return 'Escribe tu RFC: 12 caracteres si es empresa, 13 si es persona.';
+    if (paso !== 'rfc') {
+      if (!c.razon_social.trim()) return 'Escribe tu razón social o nombre.';
+      if (!c.regimen_fiscal) return 'Elige tu régimen fiscal.';
+      if (!/^\d{5}$/.test(c.codigo_postal.trim())) return 'El código postal lleva 5 números.';
+      if (!c.uso_cfdi) return 'Elige el uso del CFDI.';
+    }
+  }
+  if (!aviso) return 'Acepta el aviso de privacidad.';
+  return null;
 }
 
 /** Lo que dice la página cuando quedó el pedido. Nunca repite los datos (S4) ni promete un canal que no existe (D6). */

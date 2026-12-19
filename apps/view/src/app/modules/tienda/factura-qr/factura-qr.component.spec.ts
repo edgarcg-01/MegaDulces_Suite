@@ -140,6 +140,53 @@ describe('[PDV.VAL] R1d la página de la factura por QR', () => {
     expect(el('form')).toBeNull();
   });
 
+  it('sin red, el título NO dice que el ticket no existe (auditoría: rótulo falso)', async () => {
+    TestBed.configureTestingModule({
+      imports: [FacturaQrComponent],
+      providers: [provideHttpClient(), provideHttpClientTesting(), { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ token: CODIGO }) } } }],
+    });
+    http = TestBed.inject(HttpTestingController);
+    fx = TestBed.createComponent(FacturaQrComponent);
+    fx.detectChanges();
+    http.expectOne(URL).error(new ProgressEvent('error'), { status: 0 });
+    await pinta();
+    expect(texto()).toContain('No pudimos abrir tu ticket');
+    expect(texto()).not.toContain('No encontramos ese ticket');
+    expect(texto()).toContain('Revisa tu internet');
+  });
+
+  it('quien guardó sus datos en el teléfono ve un botón con su nombre, y se mandan los cinco datos', async () => {
+    localStorage.setItem(LLAVE_RECORDAR, JSON.stringify({ rfc: MORAL, razon_social: 'ABARROTES DE PRUEBA', regimen_fiscal: '601', uso_cfdi: 'G03', codigo_postal: '59000', correo: '' }));
+    await abrir(ticket());
+    expect(texto()).toContain('A nombre de ABARROTES DE PRUEBA · RFC ' + MORAL);
+    expect(el('input[name=razon]')).toBeNull();
+    expect(texto()).toContain('Acepta el aviso de privacidad.'); // el botón apagado dice qué falta
+    await marcar('input[name=aviso]');
+    boton('Pedir mi factura')!.click();
+    await pinta();
+    const r = http.expectOne((q) => q.method === 'POST');
+    expect(r.request.body).toEqual({ aviso_aceptado: true, rfc: MORAL, razon_social: 'ABARROTES DE PRUEBA', regimen_fiscal: '601', uso_cfdi: 'G03', codigo_postal: '59000' });
+    r.flush({ estado: 'recibido', a_nombre_de: 'datos_escritos', practica: false });
+    await pinta();
+  });
+
+  it('si no carga la lista de regímenes se dice, y «Reintentar» la vuelve a pedir sin perder lo escrito', async () => {
+    await abrir(ticket());
+    await escribir('input[name=rfc]', MORAL);
+    boton('Cambiar mis datos')!.click();
+    await pinta();
+    http.expectOne(URL + '/catalogos').flush({ message: 'x' }, { status: 500, statusText: 'x' });
+    await pinta();
+    await escribir('input[name=razon]', 'Abarrotes');
+    expect(texto()).toContain('No se cargó la lista de regímenes.');
+    boton('Reintentar')!.click();
+    await pinta();
+    http.expectOne(URL + '/catalogos').flush({ regimenes: [{ clave: '601', descripcion: 'General', persona_fisica: false, persona_moral: true }], usos_cfdi: [] });
+    await pinta();
+    expect(texto()).not.toContain('No se cargó la lista');
+    expect(el<HTMLInputElement>('input[name=razon]')!.value).toBe('Abarrotes');
+  });
+
   it('un dato que el servidor rechaza se dice en una línea y el formulario sigue', async () => {
     await abrir(ticket());
     await escribir('input[name=rfc]', MORAL);
@@ -148,7 +195,7 @@ describe('[PDV.VAL] R1d la página de la factura por QR', () => {
     await pinta();
     http.expectOne((q) => q.method === 'POST').flush({ message: 'Ese es el RFC de público en general: escribe el RFC al que va la factura.' }, { status: 400, statusText: 'x' });
     await pinta();
-    expect(el('[role=alert]')?.textContent).toContain('público en general');
+    expect(el('.fq-accion [role=alert]')?.textContent).toContain('público en general'); // junto al botón, siempre a la vista
     expect(el('form')).not.toBeNull();
   });
 });
