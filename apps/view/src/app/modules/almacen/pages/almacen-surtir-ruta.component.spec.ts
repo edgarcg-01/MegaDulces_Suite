@@ -208,12 +208,34 @@ describe('AlmacenSurtirRutaComponent · recolectar y repartir una ruta (MCP.3.6)
     const [id, body] = api.routeFinish.mock.calls[0];
     expect(id).toBe('rd-1');
     expect(body).toEqual({ products: [
-      { product_id: 'p-mazapan', picked: 2 },
+      // [MCP.43] Lo que quedó corto lleva su porqué (sin elegir, «Sin existencia»); lo completo no lleva nada.
+      { product_id: 'p-mazapan', picked: 2, reason: 'sin_existencia' },
       { product_id: 'p-pulpa', picked: 5 },
       { product_id: 'p-chicle', picked: 2.5 },
     ] });
     const ids = (body as { products: Array<{ product_id: string }> }).products.map((x) => x.product_id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('⭐ [MCP.43] el producto que quedó corto pide su motivo; el elegido viaja y «Otro motivo» sin escribir no deja terminar', async () => {
+    await montar();
+    clic('Hay menos');
+    c.teclear(c.productos()[0], 2);
+    clic('Guardar');
+    clic('Lo tomé');
+    clic('Lo tomé');
+    const el = fix.nativeElement as HTMLElement;
+    const grupos = Array.from(el.querySelectorAll('.rr-motivo b')).map((b) => b.textContent?.trim());
+    expect(grupos).toHaveLength(1);
+    c.ponerMotivo('p-mazapan', { reason: 'otro', note: '' });
+    fix.detectChanges();
+    expect(c.motivosSinCompletar()).toEqual(['p-mazapan']);
+    c.terminar();
+    expect(api.routeFinish).not.toHaveBeenCalled();
+    c.ponerMotivo('p-mazapan', { reason: 'danado', note: '' });
+    fix.detectChanges();
+    clic('Ya junté todo');
+    expect(api.routeFinish.mock.calls[0][1].products[0]).toEqual({ product_id: 'p-mazapan', picked: 2, reason: 'danado' });
   });
 
   it('cuerpoTerminar no repite aunque el detalle traiga el producto dos veces', () => {

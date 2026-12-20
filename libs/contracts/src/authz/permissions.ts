@@ -556,6 +556,9 @@ export enum Permission {
   // fiscal (anexo TK, ADR-132). Llave de ACCIÓN y propia (D15): escribir en el ERP no es lo mismo que ver la guía. Nace SIN
   // repartir: se da por persona a quien cobra (la cajera de la ruta vecinal), y sin el interruptor encendido no escribe.
   PREVENTA_COBRAR_EN_KEPLER = 'PREVENTA_COBRAR_EN_KEPLER',
+  // `[MCP.71]` Abrir en Kepler la caja de la ruta (anexo TK §19, D-71.2): sustituye a la contraseña del gerente en Kepler, así
+  // que va aparte de la de cobrar. Nace SIN repartir: sólo las encargadas, por persona.
+  PREVENTA_ABRIR_CAJA_KEPLER = 'PREVENTA_ABRIR_CAJA_KEPLER',
   // `[UB.0]` Ubicaciones de mercancía (Fase UB, ADR-090) — /almacen/ubicaciones. Claves PROPIAS y
   // no COMMERCIAL_INVENTORY_*: hoy las ubicaciones cuelgan de INVENTORY_VER/RECIBIR/ASIGNAR, y
   // ASIGNAR es la clave que arma los EQUIPOS DE CONTEO — reusarla dejaría que quien arma equipos

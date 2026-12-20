@@ -4,6 +4,7 @@ import { TagModule } from 'primeng/tag';
 import { TableModule } from 'primeng/table';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
+import { COMISIONES_TABS } from './comisiones-tabs';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import {
@@ -47,7 +48,11 @@ import { PermissionsService } from '../../../core/services/permissions.service';
            pestanas del sub-modulo y el H1 ya los pinta la pantalla anfitriona, y repetirlos
            da DOS titulos y DOS tiras en la misma vista. Suelto (su ruta propia sigue viva)
            se pinta como siempre. -->
-      @if (!embebido()) { <app-page-tabs [tabs]="tabsRD" /> }
+      <!-- [RD.C3.1] Desde el 2026-12-19 es otra vez una pantalla propia, con la tira de comisiones. -->
+      @if (!embebido()) {
+        <app-page-tabs [tabs]="tabsRD" />
+        <app-page-tabs [tabs]="tabsComisiones" variant="underline" ariaLabel="Secciones de comisiones" />
+      }
       <header class="ob-head">
         @if (!embebido()) {
           <div>
@@ -420,6 +425,7 @@ export class ComercialComisionesObjetivoComponent {
   readonly embebido = input(false);
 
   readonly tabsRD = RUTA_DIRECTA_TABS;
+  readonly tabsComisiones = COMISIONES_TABS;
   private readonly svc = inject(ComercialService);
   private readonly perms = inject(PermissionsService);
 

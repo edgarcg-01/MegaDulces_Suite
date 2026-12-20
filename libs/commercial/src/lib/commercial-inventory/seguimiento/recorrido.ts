@@ -140,3 +140,13 @@ export function armarRecorrido(
   if (sinLugar.length) pasos.push({ clave: PASO_SIN_LUGAR, zona: null, pasillo: null, paradas: [{ bin_code: null, task_ids: sinLugar }] });
   return pasos;
 }
+
+/**
+ * DS19 (Edgar, 18-dic): **el recorrido terminó** cuando ya no queda ninguna parada de un producto que se puede contar.
+ * Hasta entonces ningún producto cierra, aunque ya tenga contadas todas sus ubicaciones del mapa: un producto de tienda
+ * que aparece en la bodega todavía se suma con «Lo vi en otro lugar». Un producto que no se puede contar (sin unidad en
+ * Kepler) no detiene el final: se queda vivo para Prevención.
+ */
+export function terminoElRecorrido(pasos: readonly { stops: readonly { task_ids: readonly string[] }[] }[], contables: ReadonlySet<string>): boolean {
+  return !pasos.some((p) => p.stops.some((s) => s.task_ids.some((id) => contables.has(id))));
+}

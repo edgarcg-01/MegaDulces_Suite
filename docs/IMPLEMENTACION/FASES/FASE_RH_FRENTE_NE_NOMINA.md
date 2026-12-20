@@ -223,6 +223,120 @@ y el de efectivo cuadra con pactado − banco. R5b, contra Postgres real como `a
 motivo, uno repetido y uno en una semana cerrada se rechazan, y la base niega editar un importe. R5c,
 simulacro de la entrega con la gente de Caja antes de soltarlo.
 
+### 0.2 Ficha de `[NE.5]` · la dispersión por banco y quién va por cheque (propuesta el 2026-12-19; Francisco contestó lo suyo el 2026-12-20; SIN FIRMAR por Edgar)
+
+> Pedido de Francisco, 2026-12-18: *«de las listas de raya de NomiPAQ se hace a mano en un Excel el pago
+> para enviar un layout al banco del que se paga, o para darles cheques a los que no tienen tarjeta o
+> cuenta de banco; es la parte que tenemos que transformar digitalmente»*. Es el renglón NE.2.3 de la tabla
+> de C2, más el dato que le faltaba: la cuenta de cada persona. Lleva el código `[NE.5]` (rebanadas `NE.5.0`
+> a `NE.5.4`, como `NE.4.x` lleva el recibo) porque en el tracker `[NE.2.3]` ya nombra otra cosa: el servicio
+> del puente de alias (2026-11-24).
+
+| | |
+|---|---|
+| **Acto** | Cada semana de pago, la Suite arma el pago de cada persona por su vía —el layout del banco donde tiene cuenta, o el cheque si no tiene— con el neto que calculó NomiPAQ |
+| **Quién** | Contabilidad calcula la nómina en NomiPAQ · RH lleva las cuentas y arma la dispersión · Dirección la autoriza · el Analista de Egresos la programa en el banco · Caja General entrega el efectivo y los cheques. En escritorio, en oficinas; una persona por papel |
+| **Cuándo** | Cada semana de pago, antes del viernes (periodo sábado a viernes). No es un evento con gente a la vez. Uso en real: después de 4 semanas en paralelo con el Excel |
+| **Tamaño** | **Grande** (§A.5): cinco papeles, maneja dinero y cuentas de personas, cambia lo que lee la lista de cheques (`[NE.3.3]`) y es un submódulo nuevo. No escribe en Kepler ni en NomiPAQ |
+| **Datos** | El neto por persona: NomiPAQ (hoy sólo el timbrado, ver D10). La cuenta y el banco: sólo en el Excel de cada semana (D11, D12). El grupo de cada archivo: emisora o departamento, sucursal o área (D15). Testigos: la salida del estado de cuenta por archivo, al centavo, y el neto timbrado por persona. Unidad: pesos con centavos, neto (ya sin retenciones) |
+| **Heredado** | La lista de cheques `[NE.3.3]` (`hr.payroll_cheque_payees`: hoy propone altas recientes y bajas porque nadie sabe quién tiene cuenta; con esto lo sabe la Suite) · el pago de nómina en partes del Calendario (PGP.234: una transferencia o un cheque por parte) · el puente de padrones `[NE.4.1]` para ligar el código de NomiPAQ con la persona · el recibo consolidado `[NE.4.5]` · la D5 de §4 |
+
+**Lo medido antes (2026-12-18 y 19: prod en sólo lectura y los layouts de una semana real leídos en
+local; las cifras, en el anexo privado):**
+
+- La dispersión de una semana son **15 archivos en 3 bancos**: 9 de Banorte (uno por emisora —cada
+  emisora es un departamento— y grupo de sucursales), 2 de Santander (por sucursal) y 4 de BanBajío
+  (por área), más los cheques. **209 personas, cada una en un solo banco**, sin cuentas ni nombres
+  repetidos.
+- ⭐ **El banco ya sirve de testigo por archivo.** Los 11 archivos de Banorte y Santander de la semana
+  del 18-dic salieron ese día por la suma exacta de cada archivo (control: la suma más un peso, 0). Un
+  archivo es una salida del estado de cuenta. La de BanBajío todavía no aparece en lo cargado. *Esto
+  pone al día el addendum de §40.6 de `VERDAD_ABSOLUTA.md`: la ingesta ya cubre las cuentas de nómina.*
+- **El importe es el neto fiscal de NomiPAQ** (§40.6: 20 de 20). La semana del 18-dic aún no está
+  timbrada; contra la del 4-dic, 2 de cada 3 importes igualan un neto (control +$1: 5 de 209), porque
+  los sueldos se repiten.
+- ⛔ **Ningún layout trae el código de NomiPAQ.** El «Id» de Banorte es una numeración propia (0 de 172
+  coinciden en código e importe en 4 semanas), Santander numera 1, 2, 3… y BanBajío no trae número. La
+  persona se liga a su cuenta sólo por el nombre escrito en el Excel.
+- ⛔ **NomiPAQ no guarda la cuenta** (ninguna en todo el padrón) y su forma de pago es la fiscal: no
+  dice quién va por banco y quién por cheque.
+- ⛔ **El neto llega tarde.** `v_nomina_pago_periodo` lee el CFDI timbrado, y se timbra después de
+  pagar. Armar el layout antes del pago necesita el periodo calculado sin timbrar, que el ODS no publica.
+- Cada banco tiene su forma: columnas, largo de la cuenta, clave de banco y tipo de cuenta, referencia
+  de la semana, consecutivo del día. Todos son `.xls` de Excel 97-2003. Todos los importes son
+  múltiplos de 10 centavos.
+
+**Rebanadas** (cada una C0 → C4 antes de abrir la siguiente):
+
+| # | Qué | Escribe | Cuándo sale |
+|---|---|---|---|
+| R0 · `NE.5.0` | **Medir 4 semanas en sombra**: cada archivo contra su salida del banco; cada renglón contra el neto timbrado; los duplicados dentro del repositorio vigente; cuántas personas ligan su código; cuántas partes tendría la semana en el Calendario; los rechazos del banco; y si el cálculo previo al timbre se puede leer | no | empezada con la semana del 18-dic |
+| R1 · `NE.5.1` | **El método de pago de cada persona, como fuente única**: banco y cuenta, o cheque, con vigencia, colgado del usuario de la Suite (`tenant_id + user_id`, como el sueldo pactado) y ligado al código de NomiPAQ por el alias verificado del puente. Un cambio es una solicitud que confirma otro papel (D13); la vigencia se releva cerrando el día anterior en la misma transacción. Sin `dev_ro`; la API da la cuenta enmascarada y completa sólo al generar el archivo autorizado. La lista de cheques pasa a leer de aquí, y sus cuatro caminos que escriben entran a esta rebanada | sí, en la Suite | al pasar el CI, sin tocar el pago |
+| R2 · `NE.5.2` | **La propuesta de la semana en sombra**: cada persona con una sola vía (un archivo o un cheque) o una excepción con nombre (sin cuenta, sin neto, sin liga, dos códigos con neto). Quien no liga queda a la vista y bloqueado: nunca pasa solo a cheque. Comparada contra los layouts reales, y con la forma que tendría en el Calendario | no | 4 semanas en paralelo con el Excel |
+| R3 · `NE.5.3` | **Autorizar y descargar**: Dirección autoriza una versión cerrada del lote (renglones, importes, cuentas, grupos, formato y huella del contenido); la descarga entrega esos mismos bytes y queda registrada; cualquier cambio después cancela la versión y pide otra autorización. Se registran la presentación al portal, el rechazo de renglones y la reposición, sólo del saldo identificado. Necesita D10 | produce archivo | después de las 4 semanas y del ensayo en cada portal |
+| R4 · `NE.5.4` | **El cuadre**: cada archivo contra su salida del banco, al centavo y ligado a la versión autorizada; cada cheque contra su cobro; y el CFDI, cuando llegue, contra lo pagado | no | con R3 |
+
+**Lo que cambió con la crítica de Codex** (2026-12-19, sólo lectura; cada punto lo comprobó Claude en el código
+antes de anotarlo). La primera versión trataba la dispersión como «generar archivos»; en realidad es llevar la
+obligación de pago de cada persona por varios estados y módulos:
+
+- **La lista de cheques no se puede estirar a «método de pago».** Su sola vigencia significa «va por cheque»: su
+  motivo sólo admite alta sin cuenta o permanente, y la semana de cheques mete a todos los vigentes. Tiene cuatro
+  caminos que escriben con la misma llave, y deshacer la decisión de la semana no cierra la vigencia que abrió
+  decidirla.
+- **El cheque de hoy no se puede confirmar antes del timbre**: la base exige el documento del CFDI. D10 tiene que
+  servir también a los cheques, y el CFDI se liga después.
+- **Lo autorizado no queda congelado**: al rearmar la semana de cheques se lee sólo la decisión y el importe se
+  vuelve a sacar de NomiPAQ. R3 no puede repetir eso.
+- **La tabla de cheques le da lectura a `dev_ro`**; la del sueldo pactado no. Una cuenta bancaria va, por lo menos,
+  tan cerrada como el sueldo.
+- **El Calendario no recibe una semana de nómina tal como es**: parte un pago en 2 a 10 partes, cada cheque necesita
+  su número, y la conciliación automática da un pago por hecho con la tolerancia y la ventana generales.
+- **Los cheques no filtran la nómina ordinaria** (el servicio de periodos sí): D17 todavía no la garantiza el código.
+- **El sueldo pactado llama «banco» al bruto**, y el recibo sólo conoce banco o efectivo: hay que separar el
+  pactado, el neto fiscal y el instrumento con que sale (banco o cheque).
+
+**Decisiones:**
+
+| | Decisión | Recomendación | De quién | Estado |
+|---|---|---|---|---|
+| D10 | De dónde sale el neto antes de timbrar | Una vista mínima del cálculo de NomiPAQ antes del timbre, que sirva a la dispersión **y a los cheques**: código, periodo, neto, tipo de nómina, la corrida y si Contabilidad ya terminó. El CFDI se liga después | Edgar | ⬜ |
+| D11 | Dónde vive el método de pago | **Reformulada tras la crítica:** una fuente propia de método de pago por persona en `hr`, no la lista de cheques estirada. La lista de cheques la lee y conserva sus decisiones de la semana; su tabla de vigencias (hoy vacía) se absorbe sin borrarse. Una pieza por acto (ley 9): el acto es «cómo se le paga a cada persona» | Edgar | ⬜ |
+| D12 | Cómo entran las cuentas la primera vez | Una sola carga desde los layouts de una semana que crea **solicitudes** por archivo y renglón (repetirla no duplica), revisa duplicados y ceros iniciales, y que Dirección confirma como cualquier cambio. Quien no estaba esa semana queda sin método y a la vista. Es un importer: pide autorización explícita | Edgar | ⬜ |
+| D13 | Quién cambia una cuenta y quién lo confirma | RH solicita con motivo y Dirección confirma; quien solicita no confirma su propio cambio; un cambio sin confirmar no entra a ningún archivo | Francisco → Edgar | ◐ **Francisco, 2026-12-19: de acuerdo**; falta Edgar |
+| D14 | Qué formato sale | El que hoy acepta cada portal, columna por columna; se ensaya en cada portal antes de usarlo | Francisco | ✅ **Francisco, 2026-12-19**, tal como se recomendó |
+| D15 | Cómo se agrupan los archivos | Como hoy (emisora y departamento, sucursal o área), guardado como dato con dueño y no en el código (ley 5) | Francisco | ✅ **Francisco, 2026-12-19**, tal como se recomendó |
+| D16 | Quién ve y quién hace qué | Una llave por acto: ver enmascarado, solicitar un cambio (RH), confirmarlo (Dirección), autorizar el lote (Dirección), descargarlo y registrar su presentación (Analista de Egresos), resolver un rechazo | Edgar | ⬜ |
+| D17 | Aguinaldo, finiquitos y pagos fuera de la semana | Fuera de la primera vuelta: sólo la nómina semanal ordinaria | Francisco | ✅ **Francisco, 2026-12-19**, tal como se recomendó |
+| D18 | Quién entrega el efectivo y los cheques | Hoy los entrega **Caja General** (Francisco, 2026-12-19). Choca con dos firmas: D9 de R5 (los sobres, RH) y D5 de `[PGP.172]` (el cheque, Dirección General). Esta ficha no las cambia; Edgar dice si son el destino o si se corrigen a «como hoy» | Edgar | ⬜ |
+| D19 | Cómo se guarda la cuenta | Cifrada en la aplicación, con la llave fuera de la base, además del enmascarado y sin `dev_ro`; el archivo generado caduca. NO MEDIDO si la infraestructura ya cifra discos y respaldos | Edgar | ⬜ |
+| D20 | Cómo entra la semana al Calendario | Un pago del Calendario por archivo, conciliado al centavo contra su salida y ligado a la versión autorizada, sin la tolerancia general; los cheques, como partes de su propio pago. R0 mide cuántas partes serían | Francisco | ✅ **Francisco, 2026-12-20**, tal como se recomendó |
+| D21 | Qué se hace si un cambio de cuenta sigue sin confirmar el día de pago | Se paga a la cuenta vigente; si RH marca que esa cuenta ya no sirve, esa semana va por cheque | Francisco | ✅ **Francisco, 2026-12-20**, tal como se recomendó |
+| D22 | El cheque en el recibo de R5 | Separar tres cosas: el pactado, el neto fiscal de la semana y el instrumento con que sale (banco o cheque). El cheque es otra forma de entregar el neto, no efectivo | Edgar | ⬜ |
+
+**Lo que esto no resuelve:** el efectivo (es R5), quien cobra sólo en efectivo y no está en NomiPAQ, y el
+timbrado, que sigue en NomiPAQ.
+
+**Sin estos tres controles no se autoriza ni se descarga una semana:**
+
+1. **Por persona:** cada pago ordinario tiene una sola vía autorizada o una excepción con nombre. Nadie sale
+   en un archivo y en un cheque la misma semana.
+2. **Por importe:** el neto calculado se explica completo entre archivos, cheques y excepciones, en centavos.
+3. **Por documento:** cada renglón lleva su origen, la versión del método y la autorización, y se recorre
+   hasta su salida del banco y su CFDI.
+
+**Pruebas:** R1, contra Postgres real como `app_runtime`: una cuenta con el largo equivocado para su banco,
+un cambio sin motivo, un cambio que confirma quien lo pidió, un cambio sin confirmar que intenta entrar a un
+archivo, `dev_ro` y un usuario sin la llave que piden las cuentas, y dos primeras altas a la vez de la misma
+persona: se rechazan, y de las dos altas sólo una queda; el aislamiento con un segundo tenant. R2, por
+semana, cada archivo armado contra el real renglón por renglón (banco, cuenta, importe): coincide, difiere
+o está en uno solo; una persona en un archivo y en un cheque se rechaza; y la suma de cada archivo contra
+su salida del banco, con su control de un peso. R3, generar dos veces devuelve la misma versión;
+descargar dos veces da los mismos bytes que la huella autorizada; una cuenta cambiada después de
+autorizar cancela la versión; un rechazo parcial deja sólo el saldo identificado; el archivo generado
+contra el de esa semana columna por columna (byte a byte no aplica: el `.xls` guarda formato); el ensayo
+en cada portal sin aplicar; y el simulacro con RH, Dirección y Egresos una semana antes de dejar el Excel.
+
 ## 1. Qué problema resuelve
 
 **El sistema de nómina ya existe y lleva 15 años funcionando.** No hay que construirlo: hay que
@@ -333,7 +447,7 @@ estaría uniendo personas por su nombre escrito.
 |---|---|---|---|---|
 | NE.2.1 | Consultar la nómina de una semana y su cuadre | ⬜ | no | |
 | NE.2.2 | **Acuse de recibo**: registrar que la persona recibió su efectivo | ⬜ | **sí** | ⛔ obligatoria, con el payload de la pantalla |
-| NE.2.3 | Generar el archivo de dispersión bancaria desde la Suite | ⬜ | no (produce archivo) | el archivo generado contra el de esa semana, byte a byte |
+| NE.2.3 | Generar el archivo de dispersión bancaria desde la Suite → ficha en §0.2, código `[NE.5]` (en el tracker `[NE.2.3]` es otro item) | ⬜ | no (produce archivo) | el archivo generado contra el de esa semana, byte a byte |
 
 ### C3 · UI
 

@@ -166,7 +166,8 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
                   @if (f.destino; as d) {
                     <td role="cell" class="ta-r num" data-label="OC abiertas">{{ f.oc }}</td>
                     <td role="cell" class="ta-r ve-acc" data-label="">
-                      <a pButton class="p-button-sm" [class.p-button-outlined]="!d.puede" [routerLink]="['/compras/avisos-entrega/emparejar']"
+                      <!-- N2.3: una fila de 75 no lleva 75 botones de acción principal; contorno para emparejar, texto para sólo revisar -->
+                      <a pButton class="p-button-sm" [class.p-button-outlined]="d.puede" [class.p-button-text]="!d.puede" [routerLink]="['/compras/avisos-entrega/emparejar']"
                          [queryParams]="paramsEmparejar(f.uuid, d.sucursal, d.proveedor)"
                          [attr.aria-label]="(d.puede ? 'Emparejar' : 'Revisar') + ' la factura ' + f.factura + ' en ' + nombre(d.sucursal)">
                         <span class="p-button-label">{{ d.puede ? 'Emparejar' : 'Revisar' }}</span>
@@ -225,7 +226,7 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
               <ng-template #body let-a>
                 <tr>
                   <td role="cell" class="num" data-label="Confirmado">
-                    <a class="ve-destino" [routerLink]="['/compras/avisos-entrega', a.id]" [attr.aria-label]="'Ver el aviso de la factura ' + a.factura">{{ dia(diaMx(a.created_at)) }}</a>
+                    <a class="ve-destino" [routerLink]="['/compras/avisos-entrega', a.id]" [queryParams]="paramsVolver('vale-confirmadas')" [attr.aria-label]="'Ver el aviso de la factura ' + a.factura">{{ dia(diaMx(a.created_at)) }}</a>
                     <span class="ve-sub">{{ a.created_by }}</span>
                   </td>
                   <td role="cell" data-label="Sucursal">{{ nombre(a.sucursal) }}</td>
@@ -425,7 +426,14 @@ export class ComprasValeEntradaComponent implements OnInit {
   }
 
   paramsEmparejar(uuid: string, sucursal: string, proveedor: string | null): Record<string, string> {
-    return proveedor ? { uuid, sucursal, proveedor } : { uuid, sucursal };
+    const p: Record<string, string> = { uuid, sucursal, ...this.paramsVolver('vale-entrada') };
+    if (proveedor) p['proveedor'] = proveedor;
+    return p;
+  }
+
+  /** `[PQ.112.5]` N2.3 — «Volver» en Emparejar y en el aviso regresa a esta lista, con la misma sucursal. */
+  paramsVolver(lista: 'vale-entrada' | 'vale-confirmadas'): Record<string, string> {
+    return { from: lista, from_branch: this.sucursal() };
   }
 
   vacioPendientes(): string {

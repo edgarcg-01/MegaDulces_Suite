@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
 import { CommercialSalesDocumentsModule } from '../commercial-sales-documents/commercial-sales-documents.module';
+import { CajaRutaService } from './caja-ruta/caja-ruta.service';
+import { PresaleRegisterController } from './caja-ruta/caja-ruta.controller';
+import { KeplerAperturaCajaSinkAdapter } from './caja-ruta/kepler-apertura-caja-sink.adapter';
 import { PresaleControlController } from './presale-control.controller';
 import { PresaleControlService } from './presale-control.service';
 import { LoadGuideService } from './load-guide.service';
@@ -18,8 +21,8 @@ import { TicketKeplerService } from './ticket-kepler/ticket-kepler.service';
  */
 @Module({
   imports: [CommercialSalesDocumentsModule],
-  controllers: [PresaleControlController, PresaleFieldController, PresaleGuidesController, PresaleKeplerTicketController],
-  providers: [PresaleControlService, LoadGuideService, KeplerTicketPreventaSinkAdapter, TicketKeplerService],
+  controllers: [PresaleControlController, PresaleFieldController, PresaleGuidesController, PresaleKeplerTicketController, PresaleRegisterController],
+  providers: [PresaleControlService, LoadGuideService, KeplerTicketPreventaSinkAdapter, TicketKeplerService, KeplerAperturaCajaSinkAdapter, CajaRutaService],
   exports: [PresaleControlService, LoadGuideService],
 })
 export class PresaleControlModule {}

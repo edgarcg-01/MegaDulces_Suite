@@ -84,6 +84,10 @@ const GRUPO_SELECT_SQL = [
       WHERE g.tenant_id = o.tenant_id AND g.group_id = o.group_id AND g.deleted_at IS NULL
         AND g.status <> 'cancelled' AND g.warehouse_id <> o.warehouse_id
       ORDER BY 1) END AS group_other_warehouses`,
+  // [MCP.47] La sucursal del pedido principal (de ahí es el vendedor que pasa a recoger esta parte), por su NOMBRE.
+  `(SELECT mw.name FROM commercial.orders m
+     JOIN commercial.warehouses mw ON mw.id = m.warehouse_id AND mw.tenant_id = m.tenant_id
+    WHERE m.tenant_id = o.tenant_id AND m.id = o.group_id) AS group_main_warehouse`,
 ];
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -827,6 +831,10 @@ export class PresalePickingService {
         status: p.status,
         scheduled_at: iso(confirmadoDe.get(p.id)),
         warehouse_name: p.warehouse_name,
+        // [MCP.47] Si es agrupado: el principal y las sucursales de sus partes (claves; la pantalla las nombra).
+        group_code: p.group_code ?? null,
+        group_main_branch: p.group_main_branch ?? null,
+        group_branches: p.group_branches ?? [],
         started: pk ? { user_id: pk.started_by, name: pk.started_by_name, at: iso(pk.started_at) as string } : null,
         finished: pk?.finished_at
           ? { user_id: pk.finished_by ?? '', name: pk.finished_by_name ?? '', at: iso(pk.finished_at) as string, outcome: pk.outcome ?? 'completo' }
@@ -1003,6 +1011,7 @@ export class PresalePickingService {
       group_code: (f['group_code'] as string | null | undefined) ?? null,
       group_parts: f['group_parts'] == null ? null : Number(f['group_parts']),
       group_other_warehouses: Array.isArray(f['group_other_warehouses']) ? (f['group_other_warehouses'] as unknown[]).map(String) : [],
+      group_main_warehouse: (f['group_main_warehouse'] as string | null | undefined) ?? null,
       // [MCP.3.15] Lo que el vendedor dictó o escribió para el surtidor; vacío = sin indicaciones.
       instructions: typeof f['notes'] === 'string' && f['notes'].trim() ? f['notes'].trim() : null,
     };

@@ -215,7 +215,8 @@ export class AlmacenSeguimientoRecorridoComponent {
     const fuera = this.saltadas();
     return r ? loQueSigue({ ...r, tasks: r.tasks.filter((t) => !fuera.has(t.task_id)) }) : null;
   });
-  readonly productos = computed(() => this.ruta()?.tasks.length ?? 0);
+  /** Productos con algo por contar. Uno con todos sus lugares contados sigue vivo hasta el final del recorrido (DS19): no falta. */
+  readonly productos = computed(() => new Set((this.ruta()?.steps ?? []).flatMap((p) => p.stops.flatMap((s) => s.task_ids))).size);
   readonly resto = computed(() => {
     const s = this.sigue();
     if (!s) return '';

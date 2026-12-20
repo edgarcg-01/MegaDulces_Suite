@@ -6,7 +6,7 @@ import type {
 import type { Knex } from 'knex';
 
 import {
-  armarCobrosClientes, candidatosRepartoSinClic, candidatosSinClic, conRegistro, conReparto, cuentasParaRepartir, facturasDeLaCuenta, facturasParaRepartir, pendientesPorCliente, propuestaDelDeposito, renglonesDeLaCuenta,
+  armarCobrosClientes, candidatosRepartoSinClic, candidatosSinClic, cobroDelDepositoEnKepler, conRegistro, conReparto, cuentasParaRepartir, facturasDeLaCuenta, facturasParaRepartir, pendientesPorCliente, propuestaDelDeposito, renglonesDeLaCuenta,
 } from './cobros-clientes.armado';
 import { leerDepositos, leerHechosCobrosClientes } from './cobros-clientes.query';
 import { leerCodigosDeCliente, repartirCobro, rfcQueIdentifica, type EleccionDeReparto } from './propuesta-cobro';
@@ -247,7 +247,17 @@ export class CobrosClientesService {
       if (!base) return null;
       let propuesta = base;
       let negado: string | null = null;
-      if (reparto) {
+      // `[CAU.4.5]` Un reparto de un depósito que Kepler ya tiene cobrado se niega AQUÍ, no sólo en la pantalla: sería un
+      // segundo complemento de pago por el mismo dinero (medido el 2026-12-19: tres, por centavos de redondeo).
+      const yaEnKepler = reparto
+        ? cobroDelDepositoEnKepler({
+          cuentas: [...(base.estado === 'a_mano' ? base.cuentas : []), { sucursal: String(reparto.sucursal ?? '').trim(), cliente: String(reparto.cliente ?? '') }],
+          importe: base.importe, fecha_banco: renglon.fecha,
+        }, hechos.cobros)
+        : null;
+      if (yaEnKepler) {
+        negado = `Kepler ya tiene este depósito: el cobro ${yaEnKepler.folio} por $${Number(yaEnKepler.total).toFixed(2)}. No se reparte otra vez`;
+      } else if (reparto) {
         const deposito = hechos.depositos.find((x) => x.line_key === key);
         const r = repartirCobro(base, deposito?.textos ?? [], reparto, facturasDeLaCuenta(hechos, String(reparto.sucursal ?? '').trim(), String(reparto.cliente ?? '')));
         if (r.ok) propuesta = r.propuesta; else negado = r.motivo;

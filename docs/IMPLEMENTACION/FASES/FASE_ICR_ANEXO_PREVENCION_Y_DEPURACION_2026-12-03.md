@@ -268,17 +268,29 @@ FICHA: Recontar más rápido en el seguimiento
   la ubicación; abajo el producto y la cantidad en las unidades de la ficha, mezcladas si hace falta (DS17). «Guardar
   conteo», «No hay aquí» (con confirmación), «Lo vi en otro lugar» (pide la ubicación). El cambio de pasillo se anuncia
   («Ahora: Bodega · pasillo A»), también al lector; y se dice a dónde se camina después. Un producto sin unidad en Kepler
-  no atora el recorrido: «Seguir con otro». La pantalla de uno por uno queda sin ruta, con sus pruebas, hasta que Edgar
-  diga si se retira.
+  no atora el recorrido: «Seguir con otro». Reemplaza a la pantalla de uno por uno, ya retirada (abajo).
 - **DS18, decidido (Edgar, 18-dic):** el recuento se compara contra Kepler en la última parada, como hoy, y Prevención
   ve en la fila cuánto se movió Kepler mientras se contaba, para decidir producto por producto (DS9) si rectifica.
   Cada parada ya guarda lo que Kepler tenía en ese momento (`book_qty`); falta pintarlo en la fila de Prevención (la
   diferencia neta entre la primera y la última parada). Las entradas y salidas por separado (`kdil` `c8`/`c9`) se dejan
   para después: la neta basta para avisar.
-- **DS19, por decidir (Edgar):** un producto cierra al contar su última ubicación del mapa. Si todas sus ubicaciones
-  están en tienda, cierra antes de entrar a la bodega, y si después aparece en la bodega, «Lo vi en otro lugar» ya no
-  se acepta (lo asentado no se cambia): la suma queda corta y Prevención la lee como faltante. Recomendación: que el
-  producto cierre cuando la persona termine el recorrido, no en su última ubicación.
+- **DS19, decidido (Edgar, 18-dic): el producto cierra cuando la persona termina el recorrido**, no al contar su
+  última ubicación del mapa. Así, un producto de tienda que aparece en la bodega todavía se suma con «Lo vi en otro
+  lugar». El recorrido termina cuando no le queda ninguna parada de un producto que se pueda contar (uno sin unidad en
+  Kepler no lo detiene); entonces cierran todos los completos, con su suma y Kepler de su última parada. Si la lista
+  vence antes, los completos cierran igual y sólo se cancelan los incompletos: un recorrido contado no se pierde
+  porque la persona no llegó al final. Prevención ve «falta» sólo lo que tiene paradas por contar.
+- **La pantalla de uno por uno se retiró** (Edgar, 18-dic). Sus pruebas de lógica de la captura mixta se mudaron a
+  `captura-mixta.spec.ts`; lo que cuidaban sus pruebas de pantalla (número con signo, la tecla «Listo» con varias
+  unidades, la lista vencida, el aviso que se queda en el producto) se volvió a probar en el recorrido.
+- **Excepción a la veda, firmada por Edgar (19-dic).** La veda del inventario del 26-dic empezó el 19. Ese día se
+  empujaron `df4147e3e` (DS19 y el retiro de la pantalla de uno por uno) y `79c90bd55` (el arreglo de la prueba del
+  recorrido), sin contar antes los días a la veda. Tocan sólo el seguimiento (Buscar y recontar y el cierre de sus
+  tareas), no el contador, Recontar, el panel 13+13 ni el servicio de conteo. Edgar los dejó como excepción; entraron a
+  prod en `dbfb8ca50` (19-dic, 10:22). Lección: la prueba contra base real de `734140f5c` nació rota (le cambiaba la
+  zona a una ubicación existente) y, por ser de la batería que frena el sello, dejó a prod en `316509e65` del 18-dic
+  17:30 al 19-dic 10:22; una prueba de base real que no se pudo correr antes de empujar se declara así en el commit, y
+  se vigila su primer CI hasta el sello.
 
 ---
 

@@ -5,7 +5,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Knex } from 'knex';
 import { Throttle } from '@nestjs/throttler';
 import { warehouseName } from '@megadulces/contracts';
-import type { FacturaPorQrTicket, FacturaQrCatalogos, PedidoFacturaQrBody, PedidoFacturaQrResp } from '@megadulces/contracts/pos/protocolo-caja';
+import { celularDeMexico, type FacturaPorQrTicket, type FacturaQrCatalogos, type PedidoFacturaQrBody, type PedidoFacturaQrResp } from '@megadulces/contracts/pos/protocolo-caja';
 import { Public, TenantKnexService, validarRfc } from '@megadulces/platform-core';
 import { estadoDelCpSat, regimenesSat, usoAdmitido, usosCfdiSat } from '../customer-onboarding/catalogos-sat';
 import {
@@ -112,8 +112,12 @@ export class PosFacturaPublicaService {
 
       const correo = String(body.correo ?? '').trim();
       if (correo && !CORREO.test(correo)) throw new BadRequestException('El correo no tiene la forma nombre@dominio.');
+      // R1d: «guardar mis datos» pide el celular; sin registrarse, el celular no se guarda (sólo lo que hace falta, S11).
+      const registrar = body.registrar === true;
+      const celular = registrar ? celularDeMexico(body.celular) : null;
+      if (registrar && !celular) throw new BadRequestException('Escribe tu celular a 10 números para guardar tus datos.');
       const ok = await insertarPedido(trx, tenantId, {
-        ...datos, tokenSha: huella, ticket: t, correo: correo || null, origen, vence: venceDe(t.fecha),
+        ...datos, tokenSha: huella, ticket: t, correo: correo || null, origen, vence: venceDe(t.fecha), registrar, celular,
       });
       if (!ok) throw new ConflictException('Este ticket ya tiene una solicitud de factura.');
       return { estado: 'recibido', a_nombre_de: aNombre, practica: t.practica } as const;
