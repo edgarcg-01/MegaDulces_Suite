@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Added — Compras › Temporadas: proponer las fechas del año siguiente (PQ.99.2 R1 · 2026-12-19 · en código, sin soltar)
+- Cuando a alguna temporada le falta el año, la pantalla lo dice arriba («Falta proponer 2027…») con un solo botón, «Proponer 2027». El diálogo lista cada temporada con las fechas que quedarían y de qué año se copian.
+- Las fechas se copian del último año de cada temporada: la fija cae en la misma fecha; la móvil, en el mismo día de la semana y la misma semana del mes (el Día del Padre sigue en el tercer domingo de junio). Quedan como propuesta: no frenan ni marcan nada en Pedido hasta que alguien las confirme.
+- En el calendario, la fila de una temporada en curso muestra también la propuesta del año siguiente y su botón «Confirmar 2027».
+- Internal: `POST /api/compras/temporadas/proponer`, sólo con `COMPRAS_TEMPORADAS_GESTIONAR`; sin migración. Lo que ya existía no se pisa (`ON CONFLICT … DO NOTHING`), y repetirlo no duplica.
+
 ### Fixed — Etiquetas: el aviso de la cola dice qué se queda fuera de la etiqueta (ETQ-AVISO.1 · 2026-11-25 · en PR, sin soltar)
 - Donde decía «⚠ 1 no entra», ahora dice qué no cabe: «Sale sin el mayoreo de caja 10 kg», sin tono de alerta, porque la etiqueta sale con todos sus precios. Pasaba en 1,901 etiquetas de 216 productos, y en todas lo único que faltaba era un precio de mayoreo.
 - El aviso en ámbar queda sólo para cuando no cabe el precio de una presentación.

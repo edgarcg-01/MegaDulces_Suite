@@ -89,3 +89,20 @@
 @media (pointer: coarse) {
   .tp-volver, .tp-acc button, .tp-barra button { min-height: 44px; }
 }
+
+/* ── [PQ.99.2] Falta proponer un año: lo que espera decisión, arriba (bandeja). Neutro; sólo el botón lleva acción. ── */
+.tp-falta-anio {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border-color); border-radius: var(--r-md);
+}
+.tp-falta-anio-txt { font-size: var(--fs-lg); font-weight: var(--fw-medium); color: var(--fg-1); }
+.tp-celda { display: flex; flex-direction: column; min-width: 0; }
+.tp-otra { margin-top: var(--sp-1); }
+.tp-fuentes { margin: var(--sp-1) 0 0; padding-left: var(--sp-4); }
+.tp-lista { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.tp-lista > li { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color); }
+.tp-lista > li:last-child { border-bottom: 0; }
+#tp-aviso-cal:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .tp-falta-anio button { min-height: 44px; }
+}

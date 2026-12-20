@@ -5,7 +5,7 @@
  * archivo con ts-node y ejerce el mismo SQL que la API, con el payload de la pantalla (CLAUDE.md regla 13).
  * Una copia del SQL en la prueba se pondría verde midiendo una consulta que ya nadie corre.
  *
- * ⛔ Una sola puerta de escritura (plan §19.8): `guardarDecisiones` y `confirmarFechas` son las únicas que
+ * ⛔ Una sola puerta de escritura (plan §19.8): `guardarDecisiones`, `proponerAnio` y `confirmarFechas` son las únicas que
  *    escriben la temporada. Lo propuesto no frena nada (ADR-056): sólo `confirmada` llega al estado de hoy.
  * ⚠️ Las fechas salen de SQL como TEXTO (`to_char`): un `date` de node-pg llega como medianoche LOCAL y
  *    `toISOString()` daría el día anterior en un proceso con zona UTC+.
@@ -13,6 +13,8 @@
 import type { Knex } from 'knex';
 import {
   TEMPORADAS_LOTE_MAX, validarDecisionTemporada, validarFechasTemporada,
+  aniosQueSePuedenProponer, fechasParaCopiar, fuenteDePropuesta, proponerFechasTemporada,
+  type FechasPropuestas, type ProponerAnioTemporadasDto, type ProponerAnioTemporadasRespuesta, type PropuestaDeTemporada,
   type CandidatoTemporada, type CandidatosTemporada, type ConfirmarFechasTemporadaDto, type ConfirmarFechasTemporadaRespuesta,
   type DecisionesTemporadaDto, type DecisionesTemporadaRespuesta, type DecisionFueraDePropuesta, type FechasTemporada,
   type MomentoTemporada, type MotivoFueraDePropuesta, type TemporadaResumen, type TemporadasVista,
@@ -375,4 +377,79 @@ export async function confirmarFechas(
       updated_at: trx.fn.now(), updated_by: quien.userId, updated_by_username: quien.username,
     });
   return { id: seasonDateId, status: 'confirmada' };
+}
+
+/** [PQ.99.2] Una sola transacción para todas las temporadas activas. */
+export async function proponerAnio(
+  trx: Knex.Transaction, tenant: string, quien: Quien, dto: ProponerAnioTemporadasDto,
+): Promise<ProponerAnioTemporadasRespuesta> {
+  if (!quien.userId) throw new TemporadasError('invalida', 'No sabemos quién propone: vuelve a entrar.');
+  const year = Number(dto?.year);
+  const hoy = await hoyMx(trx);
+  const [a, b] = aniosQueSePuedenProponer(hoy);
+  if (!Number.isInteger(year) || (year !== a && year !== b)) {
+    throw new TemporadasError('invalida', `Sólo se puede proponer ${a} o ${b}.`);
+  }
+
+  const { rows: activas } = await trx.raw(
+    `SELECT id, name, date_rule FROM catalog.seasons
+      WHERE tenant_id = ? AND deleted_at IS NULL AND active
+      ORDER BY sort_order, name`,
+    [tenant],
+  );
+  const { rows } = await trx.raw(
+    `SELECT season_id, year, ${dia('sale_from', 'sale_from')}, ${dia('sale_to', 'sale_to')},
+            ${dia('buy_by', 'buy_by')}, ${dia('cutoff', 'cutoff')}, ${dia('clearance_from', 'clearance_from')}
+       FROM catalog.season_dates WHERE tenant_id = ? AND deleted_at IS NULL`,
+    [tenant],
+  );
+  const porTemporada = new Map<string, Array<FechasPropuestas & { year: number }>>();
+  for (const fila of rows) {
+    const lista = porTemporada.get(fila.season_id) ?? [];
+    lista.push({ ...fila, year: Number(fila.year) });
+    porTemporada.set(fila.season_id, lista);
+  }
+
+  const temporadas: PropuestaDeTemporada[] = [];
+  for (const temporada of activas) {
+    const base = { season_id: temporada.id, temporada: temporada.name, desde_anio: null, fechas: null, motivo: null };
+    const existente: PropuestaDeTemporada = { ...base, resultado: 'ya_existia' };
+    const filas = porTemporada.get(temporada.id) ?? [];
+    if (filas.some((f) => f.year === year)) {
+      temporadas.push(existente);
+      continue;
+    }
+    const desde = fechasParaCopiar(filas, year);
+    if (!desde) {
+      temporadas.push({ ...base, resultado: 'sin_anio_anterior', motivo: 'No tiene un año anterior de dónde copiar.' });
+      continue;
+    }
+    const p = proponerFechasTemporada(desde, temporada.date_rule, year);
+    if (!p.ok) {
+      temporadas.push({ ...base, resultado: 'invalida', desde_anio: desde.year, motivo: p.motivo });
+      continue;
+    }
+    const creada = await insertarPropuesta(
+      trx, tenant, quien, temporada.id, year, p.fechas, fuenteDePropuesta(desde, temporada.date_rule, year),
+    );
+    temporadas.push(creada ? { ...base, resultado: 'creada', desde_anio: desde.year, fechas: p.fechas } : existente);
+  }
+  return { year, temporadas };
+}
+
+/** El índice único parcial resuelve la carrera si otra persona propone el mismo año. */
+export async function insertarPropuesta(
+  trx: Knex | Knex.Transaction, tenant: string, quien: Quien, seasonId: string, year: number, f: FechasPropuestas, fuente: string,
+): Promise<boolean> {
+  const { rows } = await trx.raw(
+    `INSERT INTO catalog.season_dates
+       (tenant_id, season_id, year, sale_from, sale_to, buy_by, cutoff, clearance_from, status, proposal_source,
+        created_by, created_by_username, updated_by, updated_by_username)
+     VALUES (?, ?, ?, ?::date, ?::date, ?::date, ?::date, ?::date, 'propuesta', ?, ?, ?, ?, ?)
+     ON CONFLICT (tenant_id, season_id, year) WHERE deleted_at IS NULL DO NOTHING
+     RETURNING id`,
+    [tenant, seasonId, year, f.sale_from, f.sale_to, f.buy_by, f.cutoff, f.clearance_from, fuente,
+      quien.userId, quien.username, quien.userId, quien.username],
+  );
+  return rows.length > 0;
 }

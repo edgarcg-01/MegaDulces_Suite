@@ -2,12 +2,12 @@ import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnav
 import type { Knex } from 'knex';
 import type {
   CandidatosTemporada, ConfirmarFechasTemporadaDto, ConfirmarFechasTemporadaRespuesta, DecisionesTemporadaDto,
-  DecisionesTemporadaRespuesta, TemporadasVista,
+  DecisionesTemporadaRespuesta, ProponerAnioTemporadasDto, ProponerAnioTemporadasRespuesta, TemporadasVista,
 } from '@megadulces/contracts';
 import { selloDeRefresco, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import {
   calcularFilas, calcularVentas, confirmarFechas, guardarDecisiones, leerCabecera, leerTemporadas, TemporadasError, unirDecisiones,
-  type FilasCalculadas, type Quien,
+  proponerAnio, type FilasCalculadas, type Quien,
 } from './temporadas.repo';
 
 /**
@@ -148,6 +148,11 @@ export class TemporadasService {
   decidir(quien: Quien, seasonId: string, dto: DecisionesTemporadaDto): Promise<DecisionesTemporadaRespuesta> {
     const tenant = this.tenantCtx.requireTenantId();
     return this.tk.run((trx: Knex.Transaction) => guardarDecisiones(trx, tenant, quien, seasonId, dto)).catch(traducir);
+  }
+
+  proponerAnio(quien: Quien, dto: ProponerAnioTemporadasDto): Promise<ProponerAnioTemporadasRespuesta> {
+    const tenant = this.tenantCtx.requireTenantId();
+    return this.tk.run((trx: Knex.Transaction) => proponerAnio(trx, tenant, quien, dto)).catch(traducir);
   }
 
   confirmarFechas(quien: Quien, seasonDateId: string, dto: ConfirmarFechasTemporadaDto): Promise<ConfirmarFechasTemporadaRespuesta> {
