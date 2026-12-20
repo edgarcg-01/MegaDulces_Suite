@@ -92,6 +92,9 @@ suite('[PDV.VAL] R2 la bandeja de la sucursal (transacción revertida)', () => {
   it('los tres pedidos llegan por facturar, y el CFDI vigente a su RFC se propone (el de otro RFC no)', async () => {
     const ps = await bandeja();
     expect(ps.map((p) => p.estado)).toEqual(['por_facturar', 'por_facturar', 'por_facturar']);
+    // La fecha es la del TICKET en México (no la del CFDI, que se llama igual en la consulta): sin CFDI, no sale nula.
+    const hoyMx = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
+    expect(ps.map((p) => p.fecha)).toEqual([hoyMx, hoyMx, hoyMx]);
     expect((await de(ids[0])).candidatos.map((c) => c.uuid)).toEqual([UUID_A]);
   });
 

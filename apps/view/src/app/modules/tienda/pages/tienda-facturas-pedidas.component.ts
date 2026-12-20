@@ -252,7 +252,8 @@ export class TiendaFacturasPedidasComponent {
   readonly corto = folioCorto;
   readonly vence = (p: PedidoFacturaSucursal) => venceTexto(p, new Date());
   readonly dinero = (n: number) => Number(n).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
-  readonly dia = (ymd: string) => new Date(`${ymd}T12:00:00`).toLocaleDateString('es-MX', { day: 'numeric', month: 'short' });
+  /** La fecha del ticket; una que no se puede leer se dice con «—», nunca «Invalid Date» (regla 19). */
+  readonly dia = (ymd: string) => { const d = new Date(`${ymd}T12:00:00`); return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }); };
   readonly hora = (iso: string) => new Date(iso).toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Mexico_City' });
 
   abrir(p: PedidoFacturaSucursal): void {

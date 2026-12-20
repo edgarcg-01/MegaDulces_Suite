@@ -43,7 +43,9 @@ export async function pedidosDeLaSucursal(
      )
      SELECT p.id, p.warehouse_code, p.folio, p.practica, p.rfc, p.razon_social, p.regimen_fiscal, p.uso_cfdi, p.codigo_postal,
             p.correo, p.origen_datos, p.registrar, p.celular, p.created_at AS pedido_at, p.vence_at,
-            (e.occurred_at AT TIME ZONE 'America/Mexico_City')::date::text AS fecha,
+            -- ⚠️ ticket_fecha, no fecha: las columnas del CFDI (COLUMNAS_NORMA) traen su propia fecha, y sin CFDI la
+            -- nula tapaba a la del ticket (la bandeja decía «Invalid Date», prueba de punta a punta del 2026-12-20).
+            (e.occurred_at AT TIME ZONE 'America/Mexico_City')::date::text AS ticket_fecha,
             (e.payload->>'total_con_impuestos')::numeric AS total,
             u.uuid AS cfdi_uuid, u.created_by AS cfdi_por, u.created_at AS cfdi_at,
             upper(btrim(c.receptor_rfc)) AS t_rfc, c.total AS t_total, ${COLUMNAS_NORMA}
@@ -66,7 +68,7 @@ export async function pedidosDeLaSucursal(
       testigo: r.uuid ? { receptor_rfc: String(r['t_rfc'] ?? ''), total: n2(r['t_total']), vigente: vigente(r, hoy) } : null,
     } : null;
     const base = {
-      id: String(r['id']), warehouse_code: String(r['warehouse_code']), folio: String(r['folio']), fecha: String(r['fecha']),
+      id: String(r['id']), warehouse_code: String(r['warehouse_code']), folio: String(r['folio']), fecha: String(r['ticket_fecha']),
       total_con_impuestos: n2(r['total']), practica: r['practica'] === true, rfc: String(r['rfc']), razon_social: String(r['razon_social']),
       regimen_fiscal: String(r['regimen_fiscal']), uso_cfdi: String(r['uso_cfdi']), codigo_postal: String(r['codigo_postal']),
       correo: (r['correo'] as string | null) ?? null,
