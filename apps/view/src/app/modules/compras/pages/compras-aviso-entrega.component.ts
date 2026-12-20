@@ -111,7 +111,7 @@ const SIN_EQUIVALENCIA_UTIL = new Set<EstadoRenglonAviso>(['sin_codigo', 'sin_eq
         </div>
         <div class="ae-head-act">
           <app-freshness-pill measures="fetch" [since]="cargadoEn()" />
-          <a class="ae-link" [routerLink]="['/compras/oc-abiertas']" [queryParams]="volverQs()">Volver a las órdenes</a>
+          <a class="ae-link" [routerLink]="volver().ruta" [queryParams]="volver().qs">{{ volver().texto }}</a>
         </div>
       </header>
 
@@ -432,6 +432,11 @@ export class ComprasAvisoEntregaComponent implements OnInit, HasUnsavedChanges {
   readonly proveedor = signal<string | null>(null);
   /** El folio de la OC desde la que se entró: «Volver a las órdenes» la busca. Señal: `volverQs` la lee. */
   private readonly ocFolio = signal<string | null>(null);
+  /**
+   * `[PQ.112.5]` N2.3 — de qué lista se entró (`from`) y con qué sucursal estaba filtrada (`from_branch`), para que
+   * «Volver» regrese ahí y no a Órdenes abiertas. Sin `from`, como antes: a las órdenes.
+   */
+  private readonly desde = signal<{ lista: string | null; sucursal: string | null }>({ lista: null, sucursal: null });
 
   readonly cargando = signal(true);
   readonly error = signal<string | null>(null);
@@ -472,6 +477,7 @@ export class ComprasAvisoEntregaComponent implements OnInit, HasUnsavedChanges {
     const id = this.route.snapshot.paramMap.get('id');
     const q = this.route.snapshot.queryParamMap;
     this.ocFolio.set(q.get('oc'));
+    this.desde.set({ lista: q.get('from'), sucursal: q.get('from_branch') });
     if (id) {
       this.modo.set('aviso');
       this.avisoId = id;
@@ -525,6 +531,17 @@ export class ComprasAvisoEntregaComponent implements OnInit, HasUnsavedChanges {
   readonly candidatos = computed(() => (this.propuesta()?.supplier_candidates ?? [])
     .map((c) => ({ label: `${c.supplier_code} · ${c.name ?? 'sin nombre'}${c.has_open_oc ? '' : ' (sin OC abiertas aquí)'}`, value: c.supplier_code })));
   readonly volverQs = computed(() => ({ suc: this.sucursal() || null, q: this.ocFolio() || null }));
+  readonly volver = computed<{ ruta: string[]; qs: Record<string, string | null>; texto: string }>(() => {
+    const d = this.desde();
+    if (d.lista === 'vale-entrada') return { ruta: ['/compras/vale-entrada'], qs: { sucursal: d.sucursal ?? '' }, texto: 'Volver a Por registrar' };
+    if (d.lista === 'vale-confirmadas') return { ruta: ['/compras/vale-entrada/confirmadas'], qs: { sucursal: d.sucursal ?? '' }, texto: 'Volver a Confirmadas' };
+    return { ruta: ['/compras/oc-abiertas'], qs: this.volverQs(), texto: 'Volver a las órdenes' };
+  });
+  /** Lo que viaja a la siguiente pantalla para que su «Volver» siga regresando a la misma lista. */
+  private paramsDesde(): Record<string, string | null> {
+    const d = this.desde();
+    return d.lista ? { from: d.lista, from_branch: d.sucursal ?? '' } : {};
+  }
 
   private readonly ocPorClave = computed(() => new Map((this.propuesta()?.oc_lines ?? []).map((l) => [claveRenglonOc(l), l] as const)));
   private readonly propuestaPorConcepto = computed(() => new Map((this.propuesta()?.lines ?? []).map((l) => [l.concepto, l] as const)));
@@ -752,7 +769,7 @@ export class ComprasAvisoEntregaComponent implements OnInit, HasUnsavedChanges {
     this.api.confirmar(dto).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (a) => {
         this.confirmado = true;
-        this.router.navigate(['/compras/avisos-entrega', a.id], { replaceUrl: true, queryParams: { nuevo: 1, oc: this.ocFolio() || null } });
+        this.router.navigate(['/compras/avisos-entrega', a.id], { replaceUrl: true, queryParams: { nuevo: 1, oc: this.ocFolio() || null, ...this.paramsDesde() } });
       },
       error: (e) => { this.confirmando.set(false); this.errorConfirmar.set(motivoAviso(e, 'confirmar el aviso')); },
     });

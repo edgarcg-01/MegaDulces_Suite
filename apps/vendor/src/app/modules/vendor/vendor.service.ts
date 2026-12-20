@@ -573,8 +573,10 @@ export class VendorService {
     sello?: { qty_unit: string; qty_factor: number },
     /** [MCP.3.13] Otra sucursal de la zona de la que se surte; sin ella, la del pedido. */
     origen?: string | null,
+    /** [MCP.41.1] `true` = fijar la cantidad del renglón (repetir la petición no la duplica). */
+    fijar?: boolean,
   ): Observable<OrderLine> {
-    return this.portal.addLine(orderId, productId, quantity, sello, origen);
+    return this.portal.addLine(orderId, productId, quantity, sello, origen, fijar);
   }
 
   updateLine(
@@ -746,16 +748,8 @@ export class VendorService {
       .pipe(map((r) => r.data || []));
   }
 
-  /**
-   * Reagenda la fecha de entrega de un pedido ya `confirmed` (o `pending_approval`).
-   * `updateDraft` solo acepta drafts; esto corrige un pedido mal fechado (p.ej. el
-   * default viejo que caía en domingo) sin tener que retomarlo.
-   */
-  rescheduleOrder(orderId: string, requestedDeliveryDate: string): Observable<VendorOrder> {
-    return this.http.patch<VendorOrder>(`${this.base}/orders/${orderId}/delivery-date`, {
-      requested_delivery_date: requestedDeliveryDate,
-    });
-  }
+  // [MCP.43] `rescheduleOrder` (PATCH delivery-date sin motivo) se retiró el 2026-12-09: mover la fecha va por
+  // `modificarPedido(..., nuevaEntrega)`, que lleva motivo, mueve el grupo entero y deja su fila en la historia.
 
   // ─── Carga: checklist 'sí cargamos / no cargamos' (registrado en backend) ───
 

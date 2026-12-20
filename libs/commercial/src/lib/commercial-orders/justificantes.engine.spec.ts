@@ -13,6 +13,7 @@ import {
   MotivoInvalido,
   armarJustificantes,
   bloqueoParaCorregir,
+  cambiosDeRenglones,
   conMotivosEnReporte,
   conMotivosEnRevision,
   exigirMotivosDeRenglones,
@@ -223,5 +224,21 @@ describe('[MCP.29] justificante de cambio de fecha', () => {
         { from_status: 'confirmed', to_status: 'confirmed', reason: 'x', changed_at: '2026-11-20T16:01:00Z', by_name: 'X', by_seller: true, delivery_date: null }],
     });
     expect(js).toEqual([]);
+  });
+});
+
+describe('[MCP.43] cambiosDeRenglones: qué renglón cambió al modificar', () => {
+  const r = (line_id: string, quantity: number, extra: Partial<import('./justificantes.engine').RenglonDeHistoria> = {}) => ({
+    line_id, product_id: `p-${line_id}`, product_name: `Producto ${line_id}`, quantity, qty_unit: 'PZA', qty_factor: 1, source_warehouse_id: null, ...extra,
+  });
+  it('quitado (después 0), cambiado de cantidad y nuevo; lo igual no aparece', () => {
+    const antes = [r('a', 5), r('b', 3), r('c', 2)];
+    const despues = [r('a', 5), r('b', 7), r('d', 4)];
+    expect(cambiosDeRenglones(antes, despues).map((c) => [c.line_id, c.before, c.after])).toEqual([
+      ['b', 3, 7], ['c', 2, 0], ['d', 0, 4],
+    ]);
+  });
+  it('NEGATIVO: sin cambios no hay nada que anotar', () => {
+    expect(cambiosDeRenglones([r('a', 5)], [r('a', 5)])).toEqual([]);
   });
 });

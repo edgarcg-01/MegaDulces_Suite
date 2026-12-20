@@ -55,11 +55,22 @@
 /* La fila que no se guardó se distingue con borde, no sólo con color (forced-colors). */
 .tp-fallo td:first-child { box-shadow: inset 3px 0 0 var(--bad-border); }
 
-.tp-fuera { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-4); }
-.tp-fuera h2 {
-  margin: 0; font-size: var(--fs-micro); font-weight: var(--fw-medium);
-  text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-2);
+/* [PQ.99.1] Sin sello de la venta: se dice en gris, nunca se pinta como al día (regla 19). */
+.tp-sin-dato { font-size: var(--fs-xs); color: var(--fg-2); }
+
+/* [PQ.99.1] El renglón de total (contrato de tabla T.2): separado por su borde, no por color. */
+.tp-table tr.tp-total > td { border-top: 2px solid var(--border-color); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
+/* dense-table.css esconde el pie al apilar (34rem): a esa anchura el total va en su propia línea, fuera de la tabla. */
+.tp-total-movil { display: none; }
+@container densetable (max-width: 34rem) {
+  .tp-total-movil {
+    display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3);
+    margin: 0; padding: var(--sp-2) 0; border-top: 2px solid var(--border-color);
+    font-weight: var(--fw-medium); font-variant-numeric: tabular-nums;
+  }
+  .tp-total-movil .comm-num { display: flex; flex-direction: column; align-items: flex-end; }
 }
+
 
 /* ── Diálogos ─────────────────────────────────────────────────────────────── */
 .tp-form { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }

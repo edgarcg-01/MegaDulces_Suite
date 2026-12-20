@@ -12,6 +12,27 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-18 — `[MSP.4]` Mesa de Servicio · Presupuestos: el traslado ya existe, y el cuello es el dictamen
+
+Checkpoint de Sistemas, medido en pg-prod (sólo lectura, `system_identifier` verificado).
+
+- **El traslado de TI a Presupuestos funciona sin código desde `[MSP.7]`.** La lista de quién levanta
+  (`requester_positions`) también decide quién ve el área en «Transferir»: el diálogo usa el mismo catálogo y el
+  servidor no revisa el puesto al trasladar. Hubo 3 traslados de TI a «Compra de activos» (12 y 14 de diciembre). Hoy
+  lo pueden hacer los 2 coordinadores activos de Mantenimiento y 3 de los 5 de TI. Los dos primeros llegaron sin
+  asignar, mientras que lo levantado directo se asigna solo a la coordinación. Es lo que pedía `[MSP.5.0]`, revertido
+  el 2026-11-25; si queda así lo decide Edgar (Tablero PM).
+- **El cuello es el dictamen, no el botón de la orden.** El área tiene 12 solicitudes y 1 con dictamen (la de prueba,
+  «no autorizada»): ninguna se ha autorizado nunca, y 11 siguen abiertas sin dictamen, 9 con más de 5 días. Sin
+  «Autorizado» el servidor no genera la orden, así que la Mesa sigue con 0 órdenes en 255 solicitudes y `[MSP.4]`
+  sigue 🔨.
+- **Configuración hecha en pantalla, sin migración ni código:** el área Procesos Administrativos recibió como técnicos
+  a cinco personas de Compras (gerencia, auxiliares, abastecimiento y operaciones), cada una con el permiso de atender.
+- **Lo que enseña:**
+  - Una lista de permisos gobierna todos los actos que leen el mismo catálogo. Al ampliar quién levanta se amplió
+    quién traslada, y nadie lo pidió con ese nombre. Antes de ampliar una lista, buscar quién más la lee.
+  - Un cero se investiga desde el primer paso del flujo. «0 órdenes» parecía desuso del botón de la orden, y el paso
+    que nadie ha dado es el anterior: la autorización.
 ## 2026-12-18 — `[P2.9 paso 4]` En prod: lo que se captura en cajas ya fecha en la unidad del inventario
 
 **Qué pasó:** #593 se fusionó y la migración `20261120172724` se aplicó el 2026-11-21 (batch 1233); el primer renglón con el código nuevo es del 2026-11-23. El «después», medido en prod (sólo lectura, 2026-12-18): 68 renglones en 6 sucursales, 44 fecharon todo, 11 parcial, 10 sin existencia sin fecha, 3 por la unidad y **0** por no tener clave. 9 renglones en una presentación con factor declararon **780** unidades base de 77 capturadas; antes se habrían declarado a lo más 77. Tracker, ADR-125 y plan de fase pasan a ✅. Este cierre ya se había propuesto en #613 (2026-11-24), que Edgar cerró sin fusionar el 2026-11-25 sin dejar comentario; se rehace sobre el `main` de hoy y con las cifras medidas de nuevo.
@@ -24,6 +45,41 @@
 **Observación:** desde el 2026-12-09 no hay capturas nuevas en Caducidades (59 renglones la semana del 23-nov, 7, 2 y 0). Medido el mismo día (sólo lectura): no es el sistema (la ruta contesta, el rol conserva sus dos permisos, ninguna cuenta cambió y el código de Caducidades no se tocó salvo pruebas), sino que las promotoras dejaron de entrar: de 78 cuentas, sólo una entró después del 2026-12-10, y no capturó. Huecos de 10 a 18 días ya eran comunes antes de noviembre. No se midió si hubo intentos que fallaron ni por qué dejaron de entrar.
 
 **Pendiente:** `[P2.9.4.D1]` (los renglones viejos) y MARS/SNAKY de AUD-DAT.32, los dos de Edgar; y preguntar a Trade Marketing por qué las promotoras dejaron de entrar.
+
+## 2026-12-14 — `[SE]` `[RGA]` Entrega de Equipos: la auditoría del PM, el plan fundido y la #119 que creció
+
+Checkpoint de Sistemas sobre la fase SE (tarjeta #103 del Tablero PM). **El código de SE sigue local y sin push**: espera
+a que Edgar firme D1 + D8 con dueño y fecha. Este checkpoint registra decisiones y hallazgos; no cambia código.
+
+- **La fase se partió en dos (Edgar, 2026-12-07, `28d31f039`).** La auditoría del PM separó el acta de entrega
+  (`FASE_SE`, se puede abrir) del registro de activos (`FASE_RGA`, todavía no: nace de las órdenes de servicio de la
+  Mesa, y en prod no hay ninguna → `[RGA.0]`).
+- **Respuesta de Sistemas (2026-12-12, en la #103):** de acuerdo con partirla. D3 (quién ve las actas) pasa a Sistemas
+  + RH, con superadministrador y un rol técnico en el piloto; D4 lleva sus preguntas a Dirección antes de `[SE.11]`;
+  `[RGA.0]` se arma con la coordinación de Presupuestos. Siguen siendo de Edgar D1 + D8, D16, D18 (= `[MSP.5]`), D19,
+  D20 y D24; D17 espera a DS49.
+- **Plan fundido (commit local `124cb2c20`, 2026-12-12).** Las dos versiones de `FASE_SE_SISTEMAS_ENTREGAS.md` (la del
+  PM en `main` y la de Sistemas en local) quedan en una: §1–§8 son el plan del PM con 17 líneas ajustadas y 26
+  agregadas, y §9 es el detalle de lo construido (lo medido, las 15 caídas al integrar y los pendientes declarados).
+  Verificado con un diff por líneas contra el plan del PM, sus 9 enlaces y sus 13 tablas; re-medido el 2026-12-14: el
+  PM no volvió a editar el suyo. Entra a `main` con el PR del código, no antes.
+- **La #119 (seguridad, en el Tablero) creció.** Desde `7389f7022` (`[OPS.ERR.1]`, 2026-12-11) el filtro de 5xx manda
+  cada error a GlitchTip con su ruta, así que el dato que la #119 describe ya no queda sólo en el log del pod. Prod
+  sirve `cf064706f`, que lo contiene. Se agregó a la #119 el 2026-12-14 para que Edgar decida quién la toma (sigue sin
+  dueño) y si primero se mide en prod; el arreglo (M5) tiene que cubrir también lo que va a GlitchTip, y el script de
+  ERR.4 (grupo de GlitchTip → issue de GitHub) tiene que esperar a ese arreglo.
+- **Re-medido el 2026-12-18:** Edgar no ha respondido en la #103 ni en la #119; prod sirve `fff4de421`, con el mismo
+  filtro de 5xx; nadie tocó en `main` los dos planes desde el 2026-12-07.
+- **Lo que enseña:**
+  1. Una regla del método se mide contra `origin/main`, no contra el checkout: el 2026-11-30 se contó un cupo de fases
+     🔨 con un `CLAUDE.md` local que todavía lo tenía, cuando `daf868d90` lo había retirado el 2026-11-27.
+  2. Un hallazgo de seguridad abierto se vuelve a medir cada vez que alguien toca su archivo: `7389f7022` amplió el
+     alcance de la #119 sin nombrarla, y sólo releyendo el filtro se vio.
+  3. Dos versiones de un mismo plan se funden con una verificación que corre sola (diff por sección, enlaces, columnas
+     de las tablas), no a ojo: así queda dicho qué cambió del texto del PM y qué no.
+  4. El índice dentro del archivo vuelve con cada fusión hecha con un generador viejo: el #786 (2026-12-15) metió otra
+     vez la tabla en el log y en el tracker, como el #735 el 2026-12-10, porque `docs-indices --check` no es de las
+     compuertas obligatorias. Este checkpoint los devolvió al puntero fijo.
 
 ## 2026-12-14 — `[PQ.3.33]` Varios ejecutivos por proveedor, cada uno con las sucursales que atiende
 
@@ -103,6 +159,57 @@ exige el conteo y que lo cobrado sea lo contado.
   cubría los de 8+ dígitos; el verificador encontró `006001`, un caso real de producción.
 - **Cambiar qué significa «resuelto» rompe lo guardado en el navegador.** Un progreso a medias del día anterior dejaba
   la tarjeta en blanco: todo cambio de regla de estado necesita su saneo de lo persistido.
+
+**Sin validación visual. Sin migración. Commit local, sin subir.**
+
+## 2026-12-09 — `[MCP.43]` Modificar un pedido se justifica: los caminos que no lo pedían
+
+**Pedido de David:** que checadores, vendedores y surtidores puedan modificar, pero justificando.
+
+**Lo que ya estaba:** los tres podían, y el servidor ya exigía motivo en el camino principal de cada uno. El trabajo
+fue encontrar los caminos paralelos: mover la fecha desde Carga (sin motivo ni historia), el surtido por ruta (con la
+exigencia apagada), los ajustes de Comercial a un pedido por aprobar (sin rastro) y «Modificar» guardando sólo el
+total. Se cerraron los cuatro.
+
+**Lecciones:**
+
+- **Un requisito «ya cumplido» se audita por sus caminos paralelos, no por el principal.** El motivo obligatorio
+  existía desde MCP.18; seguían vivos un PATCH viejo y una bandera `exigirMotivos: false` con un comentario que decía
+  «apagado» sin que nada lo apagara.
+- **En una transacción todas las filas tienen la misma hora.** Buscar «la última fila de historia» por hora encontraba
+  la de creación del borrador; la prueba contra base real lo cazó. Se busca por la transición exacta.
+
+**Sin validación visual. Sin migración. Commit local, sin subir.**
+
+## 2026-12-09 — `[MCP.41]` Tomar pedido: «se reescriben las cantidades que ingresan»
+
+**Reporte de vendedores (vía David):** «me arrojan error que se rescribe las cantidades que ingresan».
+
+**Qué se encontró, leyendo el código** (la telemetría de prod no respondió: NO MEDIDO): cuatro caminos por los que el
+pedido guarda otra cantidad que la tecleada. Dos los dispara la poca señal, que es lo normal en ruta: la respuesta de
+«agregar» se pierde aunque el servidor guardó, o el borrador del cliente no carga y el error se tragaba. En los dos, lo
+que el vendedor vuelve a capturar el servidor lo **suma**. Los otros dos son de la pantalla: un producto con dos
+renglones recibía el total en el primero, y el sugerido podía reemplazar lo capturado.
+
+**Qué cambió:** `addLine` acepta `set_quantity` (fijar en vez de sumar; opcional, el portal sigue sumando); la app lo
+manda, relee el pedido antes de decir «No se agregó», reparte el total entre renglones, no captura sobre un borrador
+que no ha llegado (lo dice, con Reintentar) y no ofrece el sugerido con algo capturado.
+
+**Lecciones:**
+
+- **«Agregar» que suma no es idempotente**, y en una app de campo cada petición se reintenta tarde o temprano. La casilla
+  dice «cuánto»; el contrato tiene que decir lo mismo.
+- **Un `error: () => void 0` en una lectura que precede a una escritura** no es un detalle de UX: convierte «no sé qué
+  hay» en «no hay nada», y la escritura siguiente se apoya en eso.
+- **Una prueba que no se vio en rojo no prueba nada:** la de 41.4 pasaba con el código viejo porque el sugerido de la
+  prueba estaba vacío (`orders` en vez de `order_count`). Se corrigió y se hizo obligatorio el control.
+- Arreglar 41.1 rompió dos pruebas de MCP.3.5: una cuyo doble tenía el renglón desde antes del alta buena (escenario
+  imposible con la regla nueva) y otra que destapó que `reloadCart` tronaba con una relectura vacía.
+- **La revisión independiente encontró lo que mis pruebas no podían ver:** cinco huecos, dos graves. Con dos renglones,
+  un segundo cambio en vuelo se repartía sobre el carrito sin releer. Y un fallo al *buscar* el borrador seguía
+  leyéndose como «no hay», o sea el mismo error que se estaba arreglando, sólo que un paso antes. Mis dobles contestaban
+  las relecturas al instante, y eso tapaba la carrera: una prueba de concurrencia necesita relecturas que tarden.
+- `null` no puede significar a la vez «no hay» y «no sé»: el fallo viaja como su propio valor (`FALLO_BORRADOR`).
 
 **Sin validación visual. Sin migración. Commit local, sin subir.**
 

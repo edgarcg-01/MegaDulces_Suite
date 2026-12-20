@@ -64,6 +64,7 @@ import { UbicacionesTipoInventarioComponent } from '../components/ubicaciones-ti
 import { UbicacionesBajaComponent } from '../components/ubicaciones-baja.component';
 import type { Alcance, UbicacionDelAlcance } from '../components/ubicaciones-baja.logica';
 import { UbicacionesRevisionMapaComponent } from '../components/ubicaciones-revision-mapa.component';
+import { DevolverFocoDirective } from '../../../shared/directives/devolver-foco.directive';
 import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
 import { alturaDeCara, techoDeVolumen, fraccionDeAlto, avisoDelVolumen, avisoDeOrientacion, rielesDelMueble, type AlturaDeCara } from '../croquis/volumen.logica';
 import { numerarFrentes, frentesEnOrden, moverFoco } from '../croquis/navegacion.logica';
@@ -318,7 +319,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
   // [UB.VN.10] El diálogo de la baja inyecta MessageService y en esta app cada pantalla lo declara:
   // sin esta línea, montarlo acá tira NG0201 y la pantalla entera deja de cargar. Contenido ya lo tenía.
   providers: [MessageService],
-  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent, UbicacionesBajaComponent, DialogModule, PlanoEditorComponent],
+  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent, UbicacionesBajaComponent, DialogModule, DevolverFocoDirective, PlanoEditorComponent],
   template: `
     <div class="surf-page in">
       <header class="surf-page-head ub-head">
@@ -441,7 +442,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                    gira, se parte en un rack y se une con su otro tramo. Es captura dentro de un tablero,
                    así que va en una ventana encima (TIPOS_DE_PANTALLA, regla 8 de la hoja). Esc es del
                    editor (suelta la cara en la mano), no de la ventana. -->
-              <p-dialog header="Acomodar el croquis" [visible]="acomodando()" (visibleChange)="acomodando.set($event)" [modal]="true"
+              <p-dialog appDevolverFoco closeAriaLabel="Cerrar" header="Acomodar el croquis" [visible]="acomodando()" (visibleChange)="acomodando.set($event)" [modal]="true"
                 [draggable]="false" [resizable]="false" [closeOnEscape]="false" [closable]="!editorOcupado()" [style]="{ width: '96vw', maxWidth: '100rem' }">
                 @if (acomodando() && warehouseId(); as w) {
                 <div class="ub-acomodo">
@@ -1014,12 +1015,22 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
        vacia mide media celda (--ub-q2), asi que un corredor de un cuadro mide una celda; la que lleva
        una cara crece a lo que la cara pida. A lo ancho se desplaza dentro de su caja; a lo alto, con
        la pagina (un desplazamiento vertical dentro de otro atrapa el dedo). */
-    .ub-croquis { --ub-q3:.583rem; display:grid; justify-content:start; align-content:start; padding:.75rem .85rem .25rem; overflow-x:auto; }
+    .ub-croquis { --ub-q3:.625rem; display:grid; justify-content:start; align-content:start; padding:.75rem .85rem .25rem; overflow-x:auto; }
     .ub-mueble { display:flex; flex-direction:column; gap:.3rem; padding:.35rem; margin:.15rem; min-width:0; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); }
     /* El nombre se acomoda al largo de sus racks, y no al reves: sin esto, «ANAQUEL DE PASILLO A ·
        NONES» ensancha las pistas y una cara de 3 racks se ve de 5. En una cara de pie el eje en
        linea es el vertical, asi que la misma regla vale para las dos. */
     .ub-croquis .ub-ph { contain:inline-size; overflow-wrap:anywhere; }
+    /* [UB.PL.26] Los racks se reparten el ancho de su mueble, y no al reves. Con un minimo propio en
+       la columna (1.75rem; 2.75rem con el dedo), cuando la pantalla no alcanza las pistas se quedan en
+       --ub-q3 y la fila se sale del marco: medido el 2026-12-18 a 390 px con el dedo, el anaquel media
+       448 px y sus racks 530, y del 19 al 22 quedaban fuera. Ahora el cuadro pide su ancho (lo que hace
+       crecer las pistas cuando hay lugar, igual que antes: 28 px en escritorio) pero cede hasta caber.
+       Cuando cede, lo que lo sostiene es --ub-q3: con .625rem el anaquel de 11 racks deja 24 px por
+       cuadro; con el dedo, 1.1rem deja 44 px desde 4 racks y ~31 px con uno solo (alto, siempre 44).
+       Una cara de pie no entra: sus racks corren hacia abajo y el alto no tiene ese tope. */
+    .ub-croquis .ub-mueble:not(.ub-de-lado) .ub-nums, .ub-croquis .ub-mueble:not(.ub-de-lado) .ub-celdas { grid-template-columns:repeat(var(--ub-cols), minmax(0, 1fr)); }
+    .ub-croquis .ub-mueble:not(.ub-de-lado) .ub-cell { inline-size:1.75rem; max-inline-size:100%; justify-self:center; }
     .ub-croquis .ub-via { contain:size; white-space:nowrap; }
     .ub-croquis .ub-via span { font-size:var(--fs-micro); }
     /* El frente de la cara es el lado de su regleta: arriba si mira arriba, abajo si mira abajo. */
@@ -1177,7 +1188,8 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
       .ub-cell { height:2.75rem; }
       .ub-nums, .ub-celdas { grid-template-columns:repeat(var(--ub-cols), minmax(2.75rem, 1fr)); }
       /* [UB.PL.26] R4: con el dedo la celda mide 44 px por lado, tambien de pie. */
-      .ub-croquis { --ub-q3:.917rem; }
+      .ub-croquis { --ub-q3:1.1rem; }
+      .ub-croquis .ub-mueble:not(.ub-de-lado) .ub-cell { inline-size:2.75rem; }
       .ub-de-lado .ub-celdas { grid-template-columns:minmax(2.75rem, auto); }
       .ub-de-lado .ub-rh { height:2.75rem; }
       /* Los botones de la capa tambien se tocan con el dedo. */

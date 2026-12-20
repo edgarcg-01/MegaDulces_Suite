@@ -1,7 +1,11 @@
 # `[MKT.6]` — Medición de la activación: ¿la promoción movió la aguja?
 
-> **Estado:** 🧪 EN CÓDIGO y PROBADO EN LOCAL · 2026-09-28
-> **Depende de:** `[MKT.1]` (acuerdos con proveedor / formato MKTN001), sin mergear todavía.
+> **Estado (medido el 2026-12-18):** 🟡 el código está en prod desde el 2026-10-01. Lo subió el #201 tal como estaba,
+> y su propio commit dice que no es «MKT.6 terminado». La vista `v_promo_agreement_sellout` está en el ledger de prod y
+> la pantalla vive en `/mkt/resultado`. No mide nada todavía: hay 0 acuerdos, y desde el #697 «Resultado» no está en el
+> menú, aunque la URL sigue viva. Desde el 2026-12-18 lo lleva Francisco (David dejó el proyecto); la R2 de la fase
+> [PAM](FASE_PAM_PLAN_ANUAL_MERCADOTECNIA.md) la retoma. Probado en local el 2026-09-28.
+> **Depende de:** `[MKT.1]` (acuerdos con proveedor / formato MKTN001), en prod desde el 2026-10-01.
 > **Hereda:** ADR-056 (lo que no se pudo medir se DECLARA) · ADR-059 (el dinero arbitra) ·
 > ADR-055 / ADR-057 (la unidad se resuelve una vez, y no se suma a ciegas) · ADR-050 (alcance).
 

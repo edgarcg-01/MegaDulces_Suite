@@ -23,7 +23,7 @@ import { crearBaseDesechable, type BaseDesechable } from '../trece-mas-trece/bas
 import { generarAlmacen, type Almacen } from '../trece-mas-trece/piso';
 import { Recuento13Service } from '../trece-mas-trece/recuento13.service';
 import { correrEscenario, TENANT, type Escenario, type ResultadoDelPiso } from '../trece-mas-trece/simulador-de-piso.arnes-it';
-import { DEFINICION_CLASES_ABC, DEFINICION_DIFERENCIA_MINIMA, DEFINICION_PLAZO_DIAS, DEFINICIONES_SEGUIMIENTO, LISTAS_SEGUIMIENTO, prioridad } from './seguimiento';
+import { DEFINICION_CLASES_ABC, DEFINICION_DIFERENCIA_MINIMA, DEFINICION_PLAZO_DIAS, DEFINICIONES_SEGUIMIENTO, LISTAS_SEGUIMIENTO, prioridad, SQL_LISTAS_SEGUIMIENTO } from './seguimiento';
 import { SeguimientoService, type FollowUpRow } from './seguimiento.service';
 import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-base-real';
 
@@ -287,6 +287,116 @@ suite('[ICR.SEG.3] La API del seguimiento (servicio real, rol de la app, base de
     expect((await yo.contar(tarea!.task_id, { quantity: 17 })).done.repeated).toBe(true);
     expect((await yo.contar(tarea!.task_id, { parts: [{ unit: 'CJA', quantity: 1 }, { unit: 'PZA', quantity: 5 }] })).done.repeated).toBe(true);
     expect(await codigo(yo.contar(tarea!.task_id, { parts: [{ unit: 'CJA', quantity: 1 }, { unit: 'PZA', quantity: 6 }] }))).toBe('TAREA_YA_HECHA');
+  });
+
+  it('[ICR.SEG.14] el recorrido: tienda antes que bodega, se cuenta por lugar, la tarea cierra con la suma y las paradas no se cuelan en el inventario', async () => {
+    await mig('20261218141147_icr_seg_14_paradas_del_recorrido.js').up(base.knex);
+    // Una tarea viva de c1 o c2 (la que no usó el caso anterior).
+    let quien: string | null = null;
+    let tarea: { task_id: string; count_id: string } | undefined;
+    for (const p of ['c1', 'c2']) {
+      tarea = (await seg(u[p]).misTareas())[0];
+      if (tarea) { quien = p; break; }
+    }
+    expect(tarea).toBeDefined();
+    const yo = seg(u[quien!]);
+    const madre = (await base.knex('commercial.inventory_count_recounts').where({ id: tarea!.task_id }).first('item_id', 'product_id')) as { item_id: string; product_id: string };
+
+    // El mapa del producto, puesto por la prueba: una ubicación en tienda y otra en bodega. La de bodega lleva un número
+    // de recorrido MENOR: el orden no se le pide a `pick_sequence` solo (DS14, tienda primero). Ubicaciones propias, en el
+    // pasillo Q: el código se arma con zona, pasillo, rack y nivel (`ck_wh_bins_formato`), así que no se le cambia la zona
+    // a una que ya existe.
+    const ubicacion = async (zona: 'T' | 'B', rack: number, seq: number): Promise<{ id: string; code: string }> => {
+      const code = `${zona}Q${rack}1`;
+      const ya = (await base.knex('commercial.warehouse_bins').where({ warehouse_id: almacen, code }).first('id', 'code')) as { id: string; code: string } | undefined;
+      if (ya) {
+        await base.knex('commercial.warehouse_bins').where({ id: ya.id }).update({ pick_sequence: seq });
+        return ya;
+      }
+      const [b] = (await base.knex('commercial.warehouse_bins')
+        .insert({ tenant_id: TENANT, warehouse_id: almacen, code, familia: 'ubicacion', zona, pasillo: 'Q', rack, nivel: 1, estado: 'activa', pick_sequence: seq })
+        .returning(['id', 'code'])) as { id: string; code: string }[];
+      return b;
+    };
+    const binT = await ubicacion('T', 91, 500);
+    const binB = await ubicacion('B', 91, 5);
+    const binOtro = await ubicacion('T', 92, 600);
+    await base.knex('commercial.bin_assignments').where({ warehouse_id: almacen, product_id: madre.product_id }).whereNull('deleted_at')
+      .update({ deleted_at: base.knex.fn.now(), deleted_by: u['edgar'] });
+    for (const b of [binT, binB])
+      await base.knex('commercial.bin_assignments').insert({ tenant_id: TENANT, warehouse_id: almacen, product_id: madre.product_id, bin_id: b.id, presentacion: 1, papel: 'exhibicion_tienda' });
+
+    const ruta = await yo.miRecorrido();
+    const dondeVa = ruta.steps.flatMap((s) => s.stops.filter((p) => p.task_ids.includes(tarea!.task_id)).map((p) => `${s.key} ${p.bin_code}`));
+    expect(dondeVa).toEqual([`T-Q ${binT.code.trim()}`, `B-Q ${binB.code.trim()}`]);
+    // DS19: la persona tiene más recorrido que este producto (con unidad en Kepler); si no, la bodega cerraría todo.
+    expect(ruta.tasks.filter((t) => t.task_id !== tarea!.task_id && t.unit_base).length, 'otra tarea contable de la persona').toBeGreaterThan(0);
+
+    // ⛔ Con lugar en el mapa, «Lo que no tiene lugar» no aplica.
+    expect(await codigo(yo.contarParada(tarea!.task_id, { bin_code: null, quantity: 1 }))).toBe('PARADA_CON_LUGAR');
+
+    const r1 = await yo.contarParada(tarea!.task_id, { bin_code: binT.code, quantity: 3 });
+    expect(r1.task).toEqual({ status: 'tomada', quantity: null, pending_stops: [binB.code.trim()] });
+    // Doble clic: la misma suma no duplica; otra se rechaza. La captura de un solo golpe ya no se puede mezclar.
+    expect((await yo.contarParada(tarea!.task_id, { bin_code: binT.code.toLowerCase(), quantity: 3 })).stop.repeated).toBe(true);
+    expect(await codigo(yo.contarParada(tarea!.task_id, { bin_code: binT.code, quantity: 4 }))).toBe('PARADA_YA_CONTADA');
+    expect(await codigo(yo.contar(tarea!.task_id, { quantity: 9 }))).toBe('USA_EL_RECORRIDO');
+
+    // «Lo vi en otro lugar» se suma, pero no reemplaza a la bodega.
+    const r2 = await yo.contarParada(tarea!.task_id, { bin_code: binOtro.code, quantity: 2 });
+    expect(r2.task.pending_stops).toEqual([binB.code.trim()]);
+
+    // DS19 (Edgar, 18-dic): con todas sus ubicaciones contadas, el producto NO cierra mientras la persona tenga recorrido.
+    const r3 = await yo.contarParada(tarea!.task_id, { bin_code: binB.code, quantity: 4 });
+    expect(r3.task).toEqual({ status: 'tomada', quantity: null, pending_stops: [] });
+    expect(r3.route.steps.flatMap((s) => s.stops.flatMap((p) => p.task_ids))).not.toContain(tarea!.task_id);
+
+    // Para que ésta sea su última parada, lo demás de la persona pasa un momento a alguien que no contó nada en el
+    // inventario (se devuelve al final). No a la otra contadora: quien contó un producto no lo puede tomar
+    // (`ck_inv_recounts_13_ciego`, `excluded_user_ids`).
+    const [aparte] = (await base.knex('identity.users')
+      .insert({ tenant_id: TENANT, username: `seg14_aparte_${Date.now()}`, nombre: 'SEG14 aparte', password_hash: 'x', role_name: 'admin' })
+      .returning('id')) as { id: string }[];
+    const suyas = (await base.knex('commercial.inventory_count_recounts')
+      .where({ taken_by: u[quien!], status: 'tomada' }).whereIn('list', ['seguimiento_buscar', 'seguimiento_recontar']).whereNot({ id: tarea!.task_id })
+      .pluck('id')) as string[];
+    if (suyas.length) await base.knex('commercial.inventory_count_recounts').whereIn('id', suyas).update({ taken_by: aparte.id });
+
+    // «Lo vi en otro lugar» DESPUÉS de su última ubicación del mapa (el producto de tienda que aparece en la bodega): se
+    // acepta, y como era lo último del recorrido, el producto cierra con la suma de las cuatro paradas.
+    const bin4 = await ubicacion('B', 93, 700);
+    const bin5 = await ubicacion('B', 94, 800);
+    const r4 = await yo.contarParada(tarea!.task_id, { bin_code: bin4.code, quantity: 1 });
+    expect(r4.task).toEqual({ status: 'hecha', quantity: 10, pending_stops: [] });
+    expect(r4.route.tasks.map((t) => t.task_id)).not.toContain(tarea!.task_id);
+
+    // El testigo, por SQL: la tarea con la suma y Kepler de su última parada (DS18); cuatro paradas sin producto propio.
+    const t = (await base.knex('commercial.inventory_count_recounts').where({ id: tarea!.task_id }).first('status', 'quantity', 'qty_factor', 'book_qty', 'note')) as
+      { status: string; quantity: string; qty_factor: string; book_qty: string | null; note: string };
+    expect([t.status, Number(t.quantity), Number(t.qty_factor)]).toEqual(['hecha', 10, 1]);
+    expect(t.book_qty === null ? null : Number(t.book_qty)).toBe((await testigo(madre.item_id)).kepler);
+    expect(t.note.split('\n').filter((l) => / contó 3 \S+ \(3 \S+\) en | contó 2 \S+ \(2 \S+\) en | contó 4 \S+ \(4 \S+\) en | contó 1 \S+ \(1 \S+\) en /.test(l))).toHaveLength(4);
+    const hijas = (await base.knex('commercial.inventory_count_recounts').where({ parent_id: tarea!.task_id }).select('list', 'item_id', 'status')) as { list: string; item_id: string | null; status: string }[];
+    expect(hijas).toHaveLength(4);
+    expect(hijas.every((h) => h.list === 'seguimiento_parada' && h.item_id === null && h.status === 'hecha')).toBe(true);
+
+    // Ya cerrada: la misma parada repetida no cambia nada; una nueva se rechaza.
+    expect((await yo.contarParada(tarea!.task_id, { bin_code: binB.code, quantity: 4 })).stop.repeated).toBe(true);
+    expect(await codigo(yo.contarParada(tarea!.task_id, { bin_code: bin5.code, quantity: 1 }))).toBe('TAREA_YA_HECHA');
+    if (suyas.length) await base.knex('commercial.inventory_count_recounts').whereIn('id', suyas).update({ taken_by: u[quien!] });
+
+    // ⛔ Las paradas no entran a lo que lee el inventario: quién contó el producto, y los recuentos del folio que leen
+    // la compuerta y el informe (que apartan el seguimiento con SQL_LISTAS_SEGUIMIENTO).
+    expect((await seg(u['edgar']).ficha(folio, madre.item_id)).counted_by.map((p) => p.user_id)).not.toContain(u[quien!]);
+    const { rows: [fuga] } = (await base.knex.raw(
+      `SELECT count(*)::int AS n FROM commercial.inventory_count_recounts WHERE count_id = ? AND list NOT IN (${SQL_LISTAS_SEGUIMIENTO})`,
+      [tarea!.count_id],
+    )) as { rows: { n: number }[] };
+    const { rows: [sinSeguimiento] } = (await base.knex.raw(
+      `SELECT count(*)::int AS n FROM commercial.inventory_count_recounts WHERE count_id = ? AND list NOT LIKE 'seguimiento%'`,
+      [tarea!.count_id],
+    )) as { rows: { n: number }[] };
+    expect(fuga.n).toBe(sinSeguimiento.n);
   });
 
   it('la tarea de otra persona y la ubicación que no existe se rechazan; la que existe queda en la ficha', async () => {

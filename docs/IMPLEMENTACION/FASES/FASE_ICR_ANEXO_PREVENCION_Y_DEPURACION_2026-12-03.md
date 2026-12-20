@@ -237,7 +237,60 @@ FICHA: Recontar más rápido en el seguimiento
   todas a la mano en cada parte. Los botones dicen sólo el código (PZA, PAQ, CJA; el medio kilo, «½ KG»); el nombre
   con su equivalencia («Cajas de 320 pz») va para el lector de pantalla. Vale también para el Recontar del 13+13 (DS16).
 
-**R2, el recorrido por pasillos (`[ICR.SEG.14]`):** por diseñar su C0 (lo contado por lugar, con su dueño y su suma).
+**R2, el recorrido por pasillos (`[ICR.SEG.14]`), construido el 18-dic (C0 a C3):**
+
+- **Lo medido.** De los 135 productos de la lista de La Piedad, entre 69 y 115 tuvieron movimiento en Kepler cada día
+  de las dos semanas anteriores (`kepler_ods.kdm2`, sucursal 02), unos 6 renglones por producto. Con la tienda completa
+  primero y la bodega después (DS14), entre la parada en tienda y la de bodega de un mismo producto pasan horas, y en
+  ese rato Kepler casi siempre se mueve: el recuento ya no se compara contra un solo momento de Kepler.
+- **Dónde se guarda lo contado en cada lugar:** en la misma tabla de recuentos (`inventory_count_recounts`), como fila
+  hija de la tarea (`parent_id`), con su ubicación (`bin_id`), su cantidad en la unidad base, su unidad y lo que
+  Kepler tenía en ese momento (`book_qty`). Es el patrón que el 13+13 ya usa (`barrido_hallazgo`); no se crea otra
+  tabla. La lista nueva es `seguimiento_parada`, **sin `item_id`**: así ningún lector que cuenta tareas por renglón del
+  folio la confunde con una tarea. La migración `20261218141147_icr_seg_14_paradas_del_recorrido` sólo agrega el valor
+  de la lista, la forma de una parada (`CHECK`) y una parada por producto y lugar (índice único): el doble toque no
+  duplica.
+- **Las paradas no se siembran: se derivan del mapa al leer** (zona, pasillo y `pick_sequence` de `warehouse_bins`), y
+  sólo se escribe la fila cuando la parada ya se contó (nace `hecha`, una transición que el mapa de estados ya
+  permite). Así no hay paradas pendientes que cancelar, vencer ni cuidar. La tarea cierra cuando todas las ubicaciones
+  de su mapa tienen su parada; la suma va a la tarea, que es lo que Prevención ya lee y rectifica.
+- **«Lo vi en otro lugar»** agrega una parada en esa ubicación; **«Lo que no tiene lugar»** es una sola parada sin
+  ubicación. «No hay aquí» es una parada en cero.
+- **Los lectores de la tabla** (revisión de los 14 archivos, 18-dic): la compuerta del inventario, el informe del
+  folio y la vista del seguimiento excluyen el seguimiento con una lista negra que sale de una sola constante
+  (`SQL_LISTAS_SEGUIMIENTO`), y la constante ya trae `seguimiento_parada`; la vista de quién contó pide `item_id`, que
+  la parada no tiene. Ninguna vista se reescribe. La prueba contra base real lo comprueba: la persona que cuenta
+  paradas no aparece entre quienes contaron el folio.
+- **El servidor:** `GET follow-up-tasks/mine/route` da el recorrido (sólo lo que falta) y `POST
+  follow-up-tasks/:taskId/stops` cuenta un producto en un lugar y devuelve el recorrido que queda. El conteo de uno por
+  uno (`/count`) se niega para un producto que ya se empezó por lugar.
+- **La pantalla** («Buscar y recontar», tipo `piso`, misma ruta): arriba y grande el pasillo («Tienda · pasillo A») y
+  la ubicación; abajo el producto y la cantidad en las unidades de la ficha, mezcladas si hace falta (DS17). «Guardar
+  conteo», «No hay aquí» (con confirmación), «Lo vi en otro lugar» (pide la ubicación). El cambio de pasillo se anuncia
+  («Ahora: Bodega · pasillo A»), también al lector; y se dice a dónde se camina después. Un producto sin unidad en Kepler
+  no atora el recorrido: «Seguir con otro». Reemplaza a la pantalla de uno por uno, ya retirada (abajo).
+- **DS18, decidido (Edgar, 18-dic):** el recuento se compara contra Kepler en la última parada, como hoy, y Prevención
+  ve en la fila cuánto se movió Kepler mientras se contaba, para decidir producto por producto (DS9) si rectifica.
+  Cada parada ya guarda lo que Kepler tenía en ese momento (`book_qty`); falta pintarlo en la fila de Prevención (la
+  diferencia neta entre la primera y la última parada). Las entradas y salidas por separado (`kdil` `c8`/`c9`) se dejan
+  para después: la neta basta para avisar.
+- **DS19, decidido (Edgar, 18-dic): el producto cierra cuando la persona termina el recorrido**, no al contar su
+  última ubicación del mapa. Así, un producto de tienda que aparece en la bodega todavía se suma con «Lo vi en otro
+  lugar». El recorrido termina cuando no le queda ninguna parada de un producto que se pueda contar (uno sin unidad en
+  Kepler no lo detiene); entonces cierran todos los completos, con su suma y Kepler de su última parada. Si la lista
+  vence antes, los completos cierran igual y sólo se cancelan los incompletos: un recorrido contado no se pierde
+  porque la persona no llegó al final. Prevención ve «falta» sólo lo que tiene paradas por contar.
+- **La pantalla de uno por uno se retiró** (Edgar, 18-dic). Sus pruebas de lógica de la captura mixta se mudaron a
+  `captura-mixta.spec.ts`; lo que cuidaban sus pruebas de pantalla (número con signo, la tecla «Listo» con varias
+  unidades, la lista vencida, el aviso que se queda en el producto) se volvió a probar en el recorrido.
+- **Excepción a la veda, firmada por Edgar (19-dic).** La veda del inventario del 26-dic empezó el 19. Ese día se
+  empujaron `df4147e3e` (DS19 y el retiro de la pantalla de uno por uno) y `79c90bd55` (el arreglo de la prueba del
+  recorrido), sin contar antes los días a la veda. Tocan sólo el seguimiento (Buscar y recontar y el cierre de sus
+  tareas), no el contador, Recontar, el panel 13+13 ni el servicio de conteo. Edgar los dejó como excepción; entraron a
+  prod en `dbfb8ca50` (19-dic, 10:22). Lección: la prueba contra base real de `734140f5c` nació rota (le cambiaba la
+  zona a una ubicación existente) y, por ser de la batería que frena el sello, dejó a prod en `316509e65` del 18-dic
+  17:30 al 19-dic 10:22; una prueba de base real que no se pudo correr antes de empujar se declara así en el commit, y
+  se vigila su primer CI hasta el sello.
 
 ---
 

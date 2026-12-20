@@ -223,7 +223,7 @@ import { CargaEnCursoService } from './carga/carga-en-curso.service';
                 </span>
               </a>
 
-              <button type="button" class="an-card an-card--go" (click)="irAAlta()">
+              <button type="button" class="an-card an-card--go" (click)="irAAlta('compras')">
                 <span class="an-card-ic" aria-hidden="true">
                   <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -1607,8 +1607,8 @@ export class AndenComponent implements OnInit {
 
   /**
    * Qué se recibe en la lista de la sucursal (Edgar, 2026-12-18: compras y traspasos separados en la portada):
-   * «Recibir traspaso» muestra sólo lo que viene de otra sucursal. «Dar de alta caducidades» (`null`) sigue mostrando todo,
-   * como antes. `compras` queda para cuando también se quiten de ahí los traspasos.
+   * «Recibir traspaso» muestra sólo lo que viene de otra sucursal, y «Dar de alta caducidades» sólo las compras
+   * (Edgar, 2026-12-18: «quita los traspasos de dar de alta caducidades»). `null` (todo) ya no lo usa ninguna tarjeta.
    */
   readonly enfoque = signal<'compras' | 'traspasos' | null>(null);
 

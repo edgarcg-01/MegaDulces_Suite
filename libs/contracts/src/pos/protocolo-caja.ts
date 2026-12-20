@@ -25,6 +25,7 @@
  */
 // Sólo el tipo: se borra al compilar, así que este archivo sigue sin pegar nada al bundle de la caja.
 import type { Freshness } from '../http/provenance.contract';
+import type { RegimenFiscalOpcion, UsoCfdiOpcion } from '../http/alta-clientes.contract';
 
 /** Sube cuando cambia la forma del evento o del texto canónico. La central rechaza versiones que no conoce. */
 export const PROTOCOLO_CAJA_VERSION = 1;
@@ -607,12 +608,39 @@ export interface PedidoFacturaQrBody {
   uso_cfdi?: string;
   codigo_postal?: string;
   correo?: string;
+  /**
+   * R1d: «Guardar mis datos para mis próximas compras». Queda como solicitud en el pedido: el alta la confirma la sucursal
+   * (R2/R3), nunca la página sola. Pide `celular`.
+   */
+  registrar?: boolean;
+  /** R1d: el celular del cliente, como lo teclee (10 dígitos de México; se aceptan espacios, guiones y el +52). */
+  celular?: string;
 }
 
 /**
  * R1c: `recibido` (el pedido quedó; nunca se repiten los datos, S4) o `faltan_datos` (ese RFC no ha facturado con nosotros:
  * hay que escribir los cinco datos).
  */
+/**
+ * R1d: los catálogos del SAT que la página pública necesita para el cliente nuevo (régimen y uso del CFDI), los mismos de
+ * Alta de clientes (`catalogos-sat.ts`). Datos públicos del SAT; sólo se entregan con un código de ticket válido.
+ */
+export interface FacturaQrCatalogos {
+  regimenes: RegimenFiscalOpcion[];
+  usos_cfdi: UsoCfdiOpcion[];
+}
+
+/**
+ * R1d: el celular como lo teclean (`353 123 4567`, `+52 1 353-123-4567`) a sus 10 dígitos de México; `null` si no los tiene.
+ * Liberal en la forma (Postel), nunca adivina: con otro largo, no es un celular de México.
+ */
+export function celularDeMexico(t: unknown): string | null {
+  let d = String(t ?? '').replace(/\D/g, '');
+  if (d.length === 13 && d.startsWith('521')) d = d.slice(3);
+  else if (d.length === 12 && d.startsWith('52')) d = d.slice(2);
+  return /^\d{10}$/.test(d) ? d : null;
+}
+
 export type PedidoFacturaQrResp =
   | { estado: 'recibido'; a_nombre_de: 'cliente_del_ticket' | 'rfc_conocido' | 'datos_escritos'; practica: boolean }
   | { estado: 'faltan_datos' };
