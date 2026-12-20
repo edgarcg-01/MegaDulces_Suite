@@ -25,6 +25,7 @@ import { providePrimeNG } from 'primeng/config';
 import { PRIMENG_ES } from './core/i18n/primeng-es';
 import { OperationsPreset } from './core/theme/operations-preset';
 import { ConfirmationService } from 'primeng/api';
+import { enRutaPublica } from './core/auth/rutas-publicas';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -75,7 +76,9 @@ export const appConfig: ApplicationConfig = {
     }),
     ConfirmationService,
     provideServiceWorker('ngsw-worker.js', {
-      enabled: !isDevMode() && !isCapacitorNative(),
+      // [PDV.VAL] R1d: quien entra por una pantalla pública (el QR de un ticket, un enlace) no es personal: sin service
+      // worker, su teléfono no se baja la Suite entera (medido el 2026-12-19: 677 archivos, 7.5 MB, en la página de factura).
+      enabled: !isDevMode() && !isCapacitorNative() && !enRutaPublica(),
       registrationStrategy: 'registerWhenStable:30000'
     })
   ]

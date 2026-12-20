@@ -145,6 +145,8 @@ export async function rfcProbados(trx: Knex | Knex.Transaction, tenantId: string
 
 export interface NuevoPedido extends DatosFiscales {
   tokenSha: string; ticket: TicketDelCodigo; correo: string | null;
+  /** R1d: pidió guardar sus datos para sus próximas compras, con su celular (10 dígitos). */
+  registrar?: boolean; celular?: string | null;
   origen: 'cliente_del_ticket' | 'ultimo_cfdi' | 'capturado'; vence: Date;
 }
 
@@ -153,12 +155,12 @@ export async function insertarPedido(trx: Knex | Knex.Transaction, tenantId: str
   const { rows } = await trx.raw(
     `/* pdv:factura-pedido-alta */
      INSERT INTO commercial.pos_factura_pedidos (tenant_id, ticket_event_id, token_sha256, warehouse_code, device_id, folio, practica,
-       rfc, razon_social, regimen_fiscal, uso_cfdi, codigo_postal, correo, origen_datos, vence_at, created_by, updated_by)
-     VALUES (?, ?::uuid, ?, ?, ?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'publico', 'publico')
+       rfc, razon_social, regimen_fiscal, uso_cfdi, codigo_postal, correo, origen_datos, vence_at, registrar, celular, created_by, updated_by)
+     VALUES (?, ?::uuid, ?, ?, ?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'publico', 'publico')
      ON CONFLICT (tenant_id, ticket_event_id) DO NOTHING
      RETURNING id`,
     [tenantId, p.ticket.event_id, p.tokenSha, p.ticket.warehouse_code, p.ticket.device_id, p.ticket.folio, p.ticket.practica,
-      p.rfc, p.razon_social, p.regimen_fiscal, p.uso_cfdi, p.codigo_postal, p.correo, p.origen, p.vence.toISOString()],
+      p.rfc, p.razon_social, p.regimen_fiscal, p.uso_cfdi, p.codigo_postal, p.correo, p.origen, p.vence.toISOString(), p.registrar ?? false, p.celular ?? null],
   );
   return rows.length === 1;
 }

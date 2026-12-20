@@ -57,7 +57,7 @@ export interface RecorteDeHechos {
   deposito?: { codigo: string; rfc: string | null } | null;
   /** Códigos (en mayúsculas) y RFC (normalizados) de las fichas a leer. */
   fichas?: { codigos: string[]; rfcs: string[] } | null;
-  /** Importes de los cobros de Kepler a leer. */
+  /** Importes de los cobros de Kepler a leer: cada uno, o hasta un peso menos (`[CAU.4.5]`, el redondeo del cliente). */
   importes?: number[] | null;
 }
 
@@ -137,7 +137,7 @@ export async function leerHechosCobrosClientes(
                                   AND m.c4::text = '7' AND m.c6 = h.c6
       WHERE btrim(h.c1) = h.sucursal AND h.c2 = 'U' AND h.c3 = 'A' AND h.c4::text = '7' AND btrim(h.c43) <> 'C'
         AND h.c9::date BETWEEN (?::date - ${DIAS_DE_COBROS}) AND (?::date + ${DIAS_DE_COBROS})
-        ${importes ? 'AND round(h.c16::numeric, 2) = ANY(?::numeric[])' : ''}
+        ${importes ? 'AND EXISTS (SELECT 1 FROM unnest(?::numeric[]) i WHERE round(h.c16::numeric, 2) > i - 1 AND round(h.c16::numeric, 2) <= i)' : ''}
       GROUP BY h.sucursal, h.c6, h.c10, h.c16, h.c9`,
     importes ? [desde, hasta, importes] : [desde, hasta],
   )).rows;

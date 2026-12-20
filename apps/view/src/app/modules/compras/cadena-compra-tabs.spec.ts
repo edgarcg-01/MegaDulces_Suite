@@ -5,6 +5,7 @@ import {
 } from './cadena-compra-tabs';
 import { areaDeLaUrl, urlEnPestanas } from '../../shared/components/page-tabs/pestanas-de-area';
 import { Permission } from '../../core/constants/permissions';
+import { primeraPestanaVisible } from '../../shared/components/page-tabs/pestanas-de-area';
 
 /**
  * `[NAV.7]` La cadena de compra en cinco apartados.
@@ -98,5 +99,29 @@ describe('[NAV.7] la cadena de compra', () => {
     for (const s of ['VALE_ENTRADA_TABS', 'ORDEN_ENTRADA_TABS']) {
       expect(new RegExp(`tabs: ${s}, exact: true`).test(grupo)).toBe(true);
     }
+  });
+});
+
+/**
+ * `[PQ.112.5]` N2.3 (Edgar, 2026-12-19): el menú «Vale de entrada» abre en «Por registrar» para quien tiene la llave
+ * del aviso, desde la piloto del lunes 21. El menú lleva a la PRIMERA pestaña que la persona ve, así que lo que se
+ * prueba es esa primera pestaña según las llaves de cada quien. Las llaves vienen del papel, no de la constante.
+ */
+describe('[PQ.112.5] N2.3 el menú «Vale de entrada» abre en «Por registrar»', () => {
+  const con = (...llaves: Permission[]) => (p: Permission) => llaves.includes(p);
+
+  it('con la llave del aviso y la de captura, abre en Por registrar', () => {
+    const t = primeraPestanaVisible(VALE_ENTRADA_TABS, con(Permission.COMPRAS_AVISO_ENTREGA, Permission.COMPRAS_ENTRADAS_GESTIONAR, Permission.COMPRAS_ENTRADAS_VER));
+    expect(t?.route).toBe('/compras/vale-entrada');
+  });
+
+  it('sin la llave del aviso, sigue abriendo en Captura de facturas', () => {
+    const t = primeraPestanaVisible(VALE_ENTRADA_TABS, con(Permission.COMPRAS_ENTRADAS_GESTIONAR, Permission.COMPRAS_ENTRADAS_VER));
+    expect(t?.route).toBe('/compras/entradas');
+  });
+
+  it('quien sólo observa sigue cayendo en Capturas duplicadas (RE.48)', () => {
+    const t = primeraPestanaVisible(VALE_ENTRADA_TABS, con(Permission.COMPRAS_ENTRADAS_VER));
+    expect(t?.route).toBe('/compras/entradas/control/gemelas');
   });
 });

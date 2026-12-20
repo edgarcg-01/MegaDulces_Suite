@@ -8,6 +8,7 @@ import {
 } from '@megadulces/contracts/http/suite-usage';
 import { environment } from '../../../environments/environment';
 import { valorWebVital } from './web-vital-valor';
+import { enRutaPublica } from '../auth/rutas-publicas';
 
 /**
  * `[SN.12]` — Registro de USO de la suite: qué abre cada persona.
@@ -196,6 +197,9 @@ export class UsoService {
   }
 
   private enviar(evento: Record<string, unknown>): void {
+    // [PDV.VAL] R1d: desde una pantalla pública no se manda: quien la abre no tiene sesión (el endpoint es autenticado y
+    // contestaba 401) y la dirección lleva la llave del enlace. Medido en la auditoría del 2026-12-19.
+    if (enRutaPublica()) return;
     const cuerpo = {
       events: [
         {
