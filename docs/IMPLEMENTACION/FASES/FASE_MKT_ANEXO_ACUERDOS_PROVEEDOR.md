@@ -15,9 +15,20 @@ MÉTRICA:  promociones con expediente en la Suite — HOY: 0 (prod, 2026-11-20) 
           2ª: promociones terminadas «esperando al proveedor», con días — HOY: NO MEDIDO (no existe registro)
 CAPA TOPE: C3
 ÁREA:      Comercial / Mercadotecnia
-DUEÑO:     dev responsable de MKT (ver Tablero PM)
-ESTADO:    ⬜ — propuesto; espera la firma del PM a este plan
+DUEÑO:     Francisco desde el 2026-12-18 (David dejó el proyecto); antes, el dev de MKT
+ESTADO:    ✅ en prod desde el 2026-12-04 (#697), sin uso: 0 acuerdos el 2026-12-18 · lo que falta va a PAM
 ```
+
+**Estado medido en prod el 2026-12-18** (sólo lectura, verificada por `system_identifier`; prod sirve `798ffc967`, que
+contiene el #697):
+
+| Qué | Estado |
+|---|---|
+| `[MKT.32]`, `[MKT.35]`, `[MKT.37]`, `[MKT.38]`, `[MKT.40]`–`[MKT.42]`, `[MKT.55]` y `[MKT.68]` | ✅ en prod con #697 (2026-12-04). La migración de `[MKT.32]` se aplicó ese día |
+| Uso | **0 filas** en las cuatro tablas de acuerdos: nadie ha levantado un acuerdo |
+| `[MKT.33]`, `[MKT.34]`, `[MKT.36]`, `[MKT.39]`, `[MKT.43]` y `[MKT.44]` | ⬜ nunca se hicieron. Los toma la fase [PAM](FASE_PAM_PLAN_ANUAL_MERCADOTECNIA.md): lo vendido por acuerdo en R2 y el PDF para el proveedor en R4 |
+| `[MKT.43]` | La decisión D29 de PAM (2026-12-17) cambia lo que dice su fila en C3: el importe cobrado va **a la vista** en el estado de inversión, para que cuadre con las notas de crédito del proveedor |
+| La llave | `MKT_AGREEMENTS_GESTIONAR` y `_VER` repartidas a `jefe_marketing` y `marketing` (`[PAM.0.1]`) |
 
 **Cómo se midió el HOY** (2026-11-20, sólo lectura, `pg-prod` verificada por `system_identifier`, transacción `READ ONLY`):
 `commercial.promo_agreements` / `_codes` / `_channels` / `_files` = **0 filas** · migraciones de `[MKT.1]` aplicadas el
@@ -128,7 +139,7 @@ Cada capa se trabaja con su skill y se verifica antes de subir (`diseno`, `audit
 
 | # | Item | Estado | Verificado contra |
 |---|---|---|---|
-| MKT.32 | **El acuerdo guarda canal + sucursal, su propio folio, el proveedor del catálogo y la prueba de cumplimiento** — migración generada (`node scripts/nueva-migracion.js`), idempotente: secuencia propia del folio; `promo_agreement_channels` con `canal` (CHECK de las 4 palabras) y `warehouse_id` opcional, nueva llave única canal + sucursal; `supplier_id` con FK a `catalog.suppliers`; tipo de archivo `cumplimiento`; `promo_agreement_codes` con su vigencia | 🔨 en local (2026-11-21): migración escrita y aplicada en la base local; revisada contra el esquema de prod en sólo lectura (0 filas en las 4 tablas, Postgres 18, sólo depende `v_promo_agreement_sellout` y no pierde columnas); idempotente, `down` devuelve el esquema de antes; 14 pruebas negativas de los candados nuevos dan lo esperado. **El folio propio va en C1**, sin tabla nueva | Prueba de migración en el CI. Regla 14: recorrer **todos** los caminos que insertan (`promo-agreements.service.ts`, 2 semillas, 2 pruebas de base). Prod tiene 0 filas: sin conversión de datos |
+| MKT.32 | **El acuerdo guarda canal + sucursal, su propio folio, el proveedor del catálogo y la prueba de cumplimiento** — migración generada (`node scripts/nueva-migracion.js`), idempotente: secuencia propia del folio; `promo_agreement_channels` con `canal` (CHECK de las 4 palabras) y `warehouse_id` opcional, nueva llave única canal + sucursal; `supplier_id` con FK a `catalog.suppliers`; tipo de archivo `cumplimiento`; `promo_agreement_codes` con su vigencia | ✅ en prod con #697: migración aplicada el 2026-12-04 (medido el 2026-12-18). En local desde el 2026-11-21: migración escrita y aplicada en la base local; revisada contra el esquema de prod en sólo lectura (0 filas en las 4 tablas, Postgres 18, sólo depende `v_promo_agreement_sellout` y no pierde columnas); idempotente, `down` devuelve el esquema de antes; 14 pruebas negativas de los candados nuevos dan lo esperado. **El folio propio va en C1**, sin tabla nueva | Prueba de migración en el CI. Regla 14: recorrer **todos** los caminos que insertan (`promo-agreements.service.ts`, 2 semillas, 2 pruebas de base). Prod tiene 0 filas: sin conversión de datos |
 | MKT.33 | **Lo vendido de una promoción, de su primer día a hoy, por canal y sucursal** — lectura de `analytics.v_kepler_sales_lines` por **código + vigencia** (los códigos se reutilizan), sin copiar nada | ⬜ | **Dos implementaciones:** para una semana completa debe cuadrar con el Ranking de esa semana · placebo: un código fuera de su vigencia da 0 renglones de este acuerdo · tiempo medido con la promoción más larga (NO MEDIDO hoy; la semana del Ranking tarda ~2.6 s) |
 | MKT.34 | **El dinero de preventa, ruta y mayoreo queda contrastado** — `DINERO_CONTRASTADO` pasa a `true` sólo canal por canal, después del arbitraje | ⬜ | Contra el importe de Kepler (`kdm1.c16`) del mismo documento; si no cuadra, se queda en `false` y se dice |
 
@@ -136,15 +147,15 @@ Cada capa se trabaja con su skill y se verifica antes de subir (`diseno`, `audit
 
 | # | Item | Estado | Prueba que lo ejerce |
 |---|---|---|---|
-| MKT.35 | **El ciclo de la promoción es una regla pura**: borrador → autorizada → activa / esperando al proveedor (**derivadas de la vigencia**, sin botón) → cerrada · cancelada con motivo. **No se autoriza sin evidencia del proveedor; no se cierra sin prueba de cumplimiento** | 🧪 en local (2026-11-23): `promo-agreements.ciclo.ts` + 32 unitarias, prueba negativa roja verificada | Unitarias con los cinco caminos (feliz, sin evidencia, vigencia «hasta agotar», cancelada, cerrada que intenta reabrirse) |
+| MKT.35 | **El ciclo de la promoción es una regla pura**: borrador → autorizada → activa / esperando al proveedor (**derivadas de la vigencia**, sin botón) → cerrada · cancelada con motivo. **No se autoriza sin evidencia del proveedor; no se cierra sin prueba de cumplimiento** | ✅ en prod con #697 (2026-12-04), sin uso al 2026-12-18. En local desde el 2026-11-23: `promo-agreements.ciclo.ts` + 32 unitarias, prueba negativa roja verificada | Unitarias con los cinco caminos (feliz, sin evidencia, vigencia «hasta agotar», cancelada, cerrada que intenta reabrirse) |
 | MKT.36 | **Lo vendido por promoción reutiliza la lógica del Ranking** (`mkt-venta.logic.ts`) con un rango de fechas en vez de una semana — un solo cálculo para Ranking y expediente (ADR-056) | ⬜ | Unitarias + la misma semana da la misma cifra por los dos caminos |
 
 ### C2 · API
 
 | # | Item | Estado | ¿Escribe? | Prueba contra base real |
 |---|---|---|---|---|
-| MKT.37 | **Alta, autorización y cierre aplican el ciclo**: crear/editar borrador, autorizar (**409** sin evidencia), cerrar (**409** sin cumplimiento), agregar código de Kepler con su vigencia. Permisos existentes, ya repartidos: `MKT_AGREEMENTS_GESTIONAR` / `_VER` | 🧪 en local (2026-11-23): servicio contra Postgres real, 18 casos (`promo-agreements.it.spec.ts`); capa HTTP NO MEDIDA | sí | ⛔ Obligatoria, con el payload de la pantalla: alta → archivo → autorizar → cerrar; y los dos 409 |
-| MKT.38 | **Se sube el archivo, no un enlace** — multipart (un archivo por envío, 15 MB) con `ObjectStorageService`; lista blanca de tipos (D3) validada por contenido; se sirve con URL firmada. No se toca el límite global del cuerpo JSON en `main.ts` | 🧪 en local (2026-11-23): `promo-agreements.archivo.ts` + 10 unitarias; `.exe` como `.pdf` rechazado; bucket simulado en la prueba | sí | ⛔ Obligatoria: un PDF entra; un `.exe` renombrado a `.pdf` **se rechaza** (prueba negativa) |
+| MKT.37 | **Alta, autorización y cierre aplican el ciclo**: crear/editar borrador, autorizar (**409** sin evidencia), cerrar (**409** sin cumplimiento), agregar código de Kepler con su vigencia. Permisos existentes, ya repartidos: `MKT_AGREEMENTS_GESTIONAR` / `_VER` | ✅ en prod con #697 (2026-12-04), sin uso al 2026-12-18. En local desde el 2026-11-23: servicio contra Postgres real, 18 casos (`promo-agreements.it.spec.ts`); capa HTTP NO MEDIDA | sí | ⛔ Obligatoria, con el payload de la pantalla: alta → archivo → autorizar → cerrar; y los dos 409 |
+| MKT.38 | **Se sube el archivo, no un enlace** — multipart (un archivo por envío, 15 MB) con `ObjectStorageService`; lista blanca de tipos (D3) validada por contenido; se sirve con URL firmada. No se toca el límite global del cuerpo JSON en `main.ts` | ✅ en prod con #697 (2026-12-04), sin uso al 2026-12-18. En local desde el 2026-11-23: `promo-agreements.archivo.ts` + 10 unitarias; `.exe` como `.pdf` rechazado; bucket simulado en la prueba | sí | ⛔ Obligatoria: un PDF entra; un `.exe` renombrado a `.pdf` **se rechaza** (prueba negativa) |
 | MKT.39 | **Historial por proveedor y por producto, con buscador** — usa `applySmartSearch` (`libs/platform-core/src/lib/search/smart-search.ts`), no un buscador nuevo | ⬜ | no | Contra base real con datos de prueba ficticios |
 
 ### C3 · Interfaz
@@ -153,9 +164,9 @@ Cada capa se trabaja con su skill y se verifica antes de subir (`diseno`, `audit
 
 | # | Item | Estado | `check:pantalla` antes → después |
 |---|---|---|---|
-| MKT.40 | **La bandeja abre en las promociones activas con lo que llevan vendido** — pestañas Activas · Esperando al proveedor · Borradores · Cerradas; cifras sin texto de relleno; el dinero sin contrastar marcado con «*» y su ayuda | 🧪 en local (2026-11-23): pestañas por etapa con su cuenta, «esperando» con días (la más vieja arriba), resumen de lo urgente; **«lo vendido» NO** (falta `[MKT.33]`): se dice y se manda al Ranking | antes 2 fallas en deuda (§2, §9) + 3 avisos → después **0 fallas, 0 avisos** |
-| MKT.41 | **La alta empieza por la evidencia del proveedor** — 5 pasos: evidencia · proveedor y vigencia · mecánica · qué prometió · canales. «Autorizar» deshabilitado hasta tener evidencia | 🧪 en local (2026-11-23): `/mkt/acuerdos/nueva` (`?borrador=` continúa); evidencia primero, buscador de proveedores propio (`GET …/proveedores`, `applySmartSearch`), canales por las 4 palabras del Ranking; guarda el borrador antes de subir (si una subida falla, no se duplica) | pantalla nueva → **0 fallas** (10 reglas) |
-| MKT.42 | **El expediente lleva el ciclo hasta cerrar con la prueba** — pasos del ciclo, lo pactado, lo vendido por canal, archivos con el visor que ya existe (`app-doc-viewer`), historial de movimientos, «agregar código» | 🧪 en local (2026-11-23): `/mkt/acuerdos/:id`; lo que falta para avanzar primero, pasos del ciclo, archivos con `app-doc-viewer` (URL firmada), códigos con su vigencia y aviso de cruce, cerrar / «no cumplió» / cancelar con motivo, historia armada con lo que ya se guarda. **Lo vendido y el PDF NO** (`[MKT.33]`, `[MKT.43]`) | pantalla nueva → **0 fallas** (10 reglas) |
+| MKT.40 | **La bandeja abre en las promociones activas con lo que llevan vendido** — pestañas Activas · Esperando al proveedor · Borradores · Cerradas; cifras sin texto de relleno; el dinero sin contrastar marcado con «*» y su ayuda | ✅ en prod con #697 (2026-12-04), sin uso al 2026-12-18. En local desde el 2026-11-23: pestañas por etapa con su cuenta, «esperando» con días (la más vieja arriba), resumen de lo urgente; **«lo vendido» NO** (falta `[MKT.33]`): se dice y se manda al Ranking | antes 2 fallas en deuda (§2, §9) + 3 avisos → después **0 fallas, 0 avisos** |
+| MKT.41 | **La alta empieza por la evidencia del proveedor** — 5 pasos: evidencia · proveedor y vigencia · mecánica · qué prometió · canales. «Autorizar» deshabilitado hasta tener evidencia | ✅ en prod con #697 (2026-12-04), sin uso al 2026-12-18. En local desde el 2026-11-23: `/mkt/acuerdos/nueva` (`?borrador=` continúa); evidencia primero, buscador de proveedores propio (`GET …/proveedores`, `applySmartSearch`), canales por las 4 palabras del Ranking; guarda el borrador antes de subir (si una subida falla, no se duplica) | pantalla nueva → **0 fallas** (10 reglas) |
+| MKT.42 | **El expediente lleva el ciclo hasta cerrar con la prueba** — pasos del ciclo, lo pactado, lo vendido por canal, archivos con el visor que ya existe (`app-doc-viewer`), historial de movimientos, «agregar código» | ✅ en prod con #697 (2026-12-04), sin uso al 2026-12-18. En local desde el 2026-11-23: `/mkt/acuerdos/:id`; lo que falta para avanzar primero, pasos del ciclo, archivos con `app-doc-viewer` (URL firmada), códigos con su vigencia y aviso de cruce, cerrar / «no cumplió» / cancelar con motivo, historia armada con lo que ya se guarda. **Lo vendido y el PDF NO** (`[MKT.33]`, `[MKT.43]`) | pantalla nueva → **0 fallas** (10 reglas) |
 | MKT.43 | **PDF para el proveedor** desde el expediente y el historial — reutiliza `compras-pdf-comun.ts` como lo hace `mkt-venta-pdf.ts`. El importe cobrado va **apagado** por defecto (dato interno); **nunca** salen notas internas, quién autorizó, adjuntos ni otros proveedores | ⬜ | medir antes |
 | MKT.44 | **Historial de promociones con buscador** — por promoción y por producto; filtros proveedor, periodo, canal | ⬜ | medir antes |
 
@@ -165,7 +176,7 @@ La entrada ya existe en el menú: «Promociones MKT» › pestaña «Acuerdos».
 
 | Paso | Cómo |
 |---|---|
-| Migración `[MKT.32]` en prod | Una por una con `apply-one-migration-prod.js`, **fuera de horario hábil**; lo decide el PM |
+| Migración `[MKT.32]` en prod | ✅ Aplicada el 2026-12-04 (ledger de prod, medido el 2026-12-18) |
 | Despliegue | Carril de la skill `entrega`; testigo único: `/api/health` con el commit |
 | Almacenamiento de archivos | Ya funciona en prod (Mesa de Servicio guarda archivos; último el 2026-11-19). Sin cambios de configuración |
 
@@ -189,8 +200,8 @@ La entrada ya existe en el menú: «Promociones MKT» › pestaña «Acuerdos».
 | D9 · piezas regaladas | Jefe de Mercadotecnia | Kepler no liga código ↔ producto regalado | Cómo lo calcula hoy; hasta entonces «por definir», nunca 0 |
 | D10 · reutilización de códigos | Jefe de Mercadotecnia | Si no se reutilizan, el diseño sigue sirviendo; si sí, la vigencia es obligatoria | Confirmación |
 | D12 · `/mkt/resultado` | PM | Dos medidas del mismo hecho | Decisión antes de `[MKT.42]` |
-| Tiempo de «lo vendido» en promociones largas | dev de MKT | NO MEDIDO | Medirlo en `[MKT.33]`; si pasa de 500 ms, se carga aparte y no frena la bandeja |
-| Archivos con cambios de otra sesión (`main.ts`) | dev de MKT | Árbol compartido | Subida por multipart: no se toca `main.ts` |
+| Tiempo de «lo vendido» en promociones largas | Francisco | NO MEDIDO | Medirlo en `[MKT.33]`; si pasa de 500 ms, se carga aparte y no frena la bandeja |
+| Archivos con cambios de otra sesión (`main.ts`) | — | Árbol compartido | ✅ Cerrado: entró con #697 por multipart, sin tocar `main.ts` |
 
 ---
 
@@ -219,3 +230,4 @@ La entrada ya existe en el menú: «Promociones MKT» › pestaña «Acuerdos».
 | 2026-11-27 | **Commit local** del trabajo de alta (`[MKT.32]`–`[MKT.42]`, 21 archivos; en `app.routes.ts` sólo el bloque de MKT con índice temporal). ⚠️ El primer armado dejó el bloque de rutas DENTRO de `resultado` (aplicar un parche sin contexto): no compilaba; se corrigió en un commit aparte y se verificó parseando el archivo commiteado (0 errores contra 93 del roto). Pruebas antes del commit: 73 + **20 contra Postgres real (local)** + 39 de la pantalla. `check:mig-colisiones`: verde en git, NO MEDIDO contra el ledger de prod | dev de MKT + Claude |
 | 2026-11-27 (2) | `[MKT.55]` **validar el código de Kepler** (PM, punto 1): `GET …/codigo-kepler/:code` (sólo lectura, `GESTIONAR`) y, en el expediente, al salir del campo «Código»: su nombre HOY en Kepler, si es promoción (regla `esCodigoSimbolico` de `libs/contracts`, no se copia), **con qué nombres se ha vendido** (`kdm2.c10`, por nombre: fechas, tickets, sucursales) y avisos (no existe · no es promoción · reutilizado · nunca vendido · sin venta en más de 28 días). **Sólo avisa** (recomendación aceptada por el dev). «Vencida» nunca se afirma: Kepler no guarda vigencia; se dice la última venta. ⚠️ La historia es de mostrador y mayoreo (el anti-réplica descarta los documentos de ruta, ERP_KEPLER §3.z.3): se dice en pantalla. **Rendimiento medido en prod (sólo lectura):** la unión directa `kdm2`↔`kdm1` tardaba 12–18 s por código; con las líneas primero por `ix_kdm2_sku_venta` (CTE `MATERIALIZED`), **20–153 ms**, mismos resultados (`00917` 1 nombre / 50 tickets; `04023` y `95489` 3 nombres; un código inexistente, vacío). Pruebas: 9 (con negativas: no existe, producto, 28 días justos, código mal formado → 400 sin tocar la base). `ngc` 0 · `check:pantalla` 0 fallas. NO MEDIDO: la pantalla viva y la capa HTTP | dev de MKT + Claude |
 | 2026-12-01 | **Aviso desde Compras** (`[PQ.3.10.2]`, [anexo C §10.24](FASE_PQ_ANEXO_CALENDARIO_COMPRAS.md)): los acuerdos de Mercadotecnia que salen de una reunión con el proveedor (Citas) ya se ligan a su MKTN001, del lado de Compras: columna `commercial.supplier_agreements.promo_agreement_id` (+ quién y cuándo; un MKTN001 cumple a lo más un acuerdo). **Este módulo no cambió.** Para `[MKT.32]`/`[MKT.41]`: el alta puede nacer ligada al acuerdo que la origina; guardar `supplier_id` hace que Compras sepa si es el mismo proveedor (hoy el alta sólo guarda el texto); abrir un MKTN001 por id (`/mkt/acuerdos?acuerdo=`) dejaría llegar directo desde el acuerdo | Francisco + sesión Claude (Compras) |
+| 2026-12-18 | **Medido en prod** (sólo lectura): `[MKT.32]`, `[MKT.35]`, `[MKT.37]`, `[MKT.38]`, `[MKT.40]`–`[MKT.42]`, `[MKT.55]` y `[MKT.68]` están en prod con #697 desde el 2026-12-04, con la migración de `[MKT.32]` aplicada ese día; las cuatro tablas siguen en 0 filas. `[MKT.33]`, `[MKT.34]`, `[MKT.36]`, `[MKT.39]`, `[MKT.43]` y `[MKT.44]` nunca se hicieron y pasan a la fase PAM. David dejó el proyecto: desde hoy lo lleva Francisco | Francisco y Claude |
