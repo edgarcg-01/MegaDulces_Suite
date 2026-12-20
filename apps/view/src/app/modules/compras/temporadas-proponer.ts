@@ -74,16 +74,22 @@ export function otraPropuesta(fechas: readonly FechasTemporada[], relevante: Fec
 
 /**
  * De dónde salen las fechas propuestas que se ven, agrupadas por su origen. Con la siembra era UNA para todas;
- * con «Proponer» la fecha fija y la móvil dicen cosas distintas, y una sola línea mentiría para la otra.
+ * con «Proponer» la fecha fija y la móvil dicen cosas distintas, y una sola línea mentiría para la otra. La línea
+ * del otro año de una fila («2027 · propuesta» bajo Navidad 2026) también se ve, así que también dice de dónde sale.
  */
-export function fuentesDePropuesta(filas: readonly { readonly t: TemporadaResumen; readonly f: FechasTemporada | null }[]):
-  readonly { readonly fuente: string; readonly temporadas: readonly string[] }[] {
+export function fuentesDePropuesta(
+  filas: readonly { readonly t: TemporadaResumen; readonly f: FechasTemporada | null; readonly otra?: FechasTemporada | null }[],
+): readonly { readonly fuente: string; readonly temporadas: readonly string[] }[] {
   const grupos = new Map<string, string[]>();
-  for (const { t, f } of filas) {
-    if (f?.status !== 'propuesta' || !f.proposal_source) continue;
-    const g = grupos.get(f.proposal_source) ?? [];
-    g.push(t.name);
-    grupos.set(f.proposal_source, g);
+  const agregar = (x: FechasTemporada | null | undefined, nombre: string) => {
+    if (x?.status !== 'propuesta' || !x.proposal_source) return;
+    const g = grupos.get(x.proposal_source) ?? [];
+    g.push(nombre);
+    grupos.set(x.proposal_source, g);
+  };
+  for (const { t, f, otra } of filas) {
+    agregar(f, t.name);
+    if (otra) agregar(otra, `${t.name} ${otra.year}`);
   }
   return [...grupos].map(([fuente, temporadas]) => ({ fuente, temporadas }));
 }

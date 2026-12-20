@@ -116,6 +116,16 @@ describe('fuentesDePropuesta (una sola línea mentiría para la fecha móvil)', 
       { fuente: movil, temporadas: ['Día del Padre'] },
     ]);
   });
+
+  it('la línea del otro año de una fila también dice de dónde sale, con su año', () => {
+    const nav = temporada('Navidad y posadas');
+    const g = fuentesDePropuesta([
+      { t: nav, f: fecha('d', 2026, '2026-10-20', 'en_venta', { status: 'confirmada', proposal_source: 'siembra' }),
+        otra: fecha('e', 2027, '2027-10-20', 'por_iniciar', { proposal_source: fija }) },
+      { t: temporada('San Valentín'), f: fecha('a', 2027, '2027-01-05', 'por_iniciar', { proposal_source: fija }), otra: null },
+    ]);
+    expect(g).toEqual([{ fuente: fija, temporadas: ['Navidad y posadas 2027', 'San Valentín'] }]);
+  });
 });
 
 describe('textoMovil (calendario impreso)', () => {

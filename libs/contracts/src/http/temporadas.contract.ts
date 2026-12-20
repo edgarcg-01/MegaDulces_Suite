@@ -327,7 +327,9 @@ export function proponerFechasTemporada(
   let mover: (s: string) => string;
   if (regla === 'movil') {
     const ancla = desde.sale_to;
-    const nueva = nEsimoDelMes(year, Number(ancla.slice(5, 7)), aUtc(ancla).getUTCDay(), ordinalEnElMes(ancla));
+    // El ancla avanza desde SU propio año: un fin de venta en enero del año siguiente sigue en enero del siguiente.
+    const anioAncla = Number(ancla.slice(0, 4)) + (year - desde.year);
+    const nueva = nEsimoDelMes(anioAncla, Number(ancla.slice(5, 7)), aUtc(ancla).getUTCDay(), ordinalEnElMes(ancla));
     mover = (s) => masDias(nueva, diasEntre(ancla, s));
   } else {
     const k = year - desde.year;
@@ -386,30 +388,30 @@ export function aniosQueSePuedenProponer(hoy: string): readonly [number, number]
  *  · Si alguna temporada no tiene el año en curso, ese es el que falta (ya va tarde).
  *  · Si no, el siguiente, pero sólo cuando alguna temporada ya no tiene fechas por delante (ninguna por iniciar ni
  *    en venta): es cuando el calendario deja de poder decir qué sigue. Antes, el aviso sería ruido.
+ *  · Un año sólo «falta» si al menos una temporada se puede proponer: una temporada sin ningún año (o cuya copia no
+ *    cumple las reglas) no ata el aviso al año en curso ni deja fuera a las que sí necesitan el siguiente.
  */
 export function planDePropuesta(vista: Pick<TemporadasVista, 'hoy' | 'temporadas'>): PlanDePropuesta | null {
   const [actual, siguiente] = aniosQueSePuedenProponer(vista.hoy);
-  const sinAnio = (y: number) => vista.temporadas.filter((t) => !t.fechas.some((f) => f.year === y));
-  let year = actual;
-  let faltan = sinAnio(actual);
-  if (!faltan.length) {
-    const sinNadaDelante = vista.temporadas.some((t) => !t.fechas.some((f) => f.momento === 'por_iniciar' || f.momento === 'en_venta'));
-    if (!sinNadaDelante) return null;
-    year = siguiente;
-    faltan = sinAnio(siguiente);
-  }
-  if (!faltan.length) return null;
-  return {
-    year,
-    temporadas: faltan.map((t) => {
-      const desde = fechasParaCopiar(t.fechas, year);
-      if (!desde) {
-        return { season_id: t.id, temporada: t.name, date_rule: t.date_rule, desde_anio: null, fechas: null, motivo: 'No tiene un año anterior de dónde copiar.' };
-      }
-      const p = proponerFechasTemporada(desde, t.date_rule, year);
-      return p.ok
-        ? { season_id: t.id, temporada: t.name, date_rule: t.date_rule, desde_anio: desde.year, fechas: p.fechas, motivo: null }
-        : { season_id: t.id, temporada: t.name, date_rule: t.date_rule, desde_anio: desde.year, fechas: null, motivo: p.motivo };
-    }),
+  const plan = (year: number): PlanDePropuesta | null => {
+    const temporadas = vista.temporadas.filter((t) => !t.fechas.some((f) => f.year === year)).map((t) => lineaDePropuesta(t, year));
+    return temporadas.some((t) => t.fechas) ? { year, temporadas } : null;
   };
+  const enCurso = plan(actual);
+  if (enCurso) return enCurso;
+  const sinNadaDelante = vista.temporadas.some(
+    (t) => t.fechas.length > 0 && !t.fechas.some((f) => f.momento === 'por_iniciar' || f.momento === 'en_venta'),
+  );
+  return sinNadaDelante ? plan(siguiente) : null;
+}
+
+function lineaDePropuesta(t: TemporadaResumen, year: number): PropuestaPlaneada {
+  const desde = fechasParaCopiar(t.fechas, year);
+  if (!desde) {
+    return { season_id: t.id, temporada: t.name, date_rule: t.date_rule, desde_anio: null, fechas: null, motivo: 'No tiene un año anterior de dónde copiar.' };
+  }
+  const p = proponerFechasTemporada(desde, t.date_rule, year);
+  return p.ok
+    ? { season_id: t.id, temporada: t.name, date_rule: t.date_rule, desde_anio: desde.year, fechas: p.fechas, motivo: null }
+    : { season_id: t.id, temporada: t.name, date_rule: t.date_rule, desde_anio: desde.year, fechas: null, motivo: p.motivo };
 }

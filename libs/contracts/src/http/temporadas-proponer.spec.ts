@@ -77,6 +77,12 @@ describe('[PQ.99.2] fecha móvil: manda el fin de la venta (el Día del Padre) y
     // 31-may-2026 es el quinto domingo de mayo; mayo de 2028 tiene cuatro (7, 14, 21 y 28).
     expect(ok(proponerFechasTemporada(de(2026, f('2026-05-10', '2026-05-31', '2026-06-01')), 'movil', 2028)).sale_to).toBe('2028-05-28');
   });
+
+  it('una venta móvil que cruza diciembre se ancla en el año de su propio fin de venta', () => {
+    // 10-ene-2027 es el segundo domingo de enero (3, 10); en enero de 2028 los domingos son 2, 9, 16…: el segundo, el 9.
+    // La venta empezaba 21 días antes: 19-dic-2027.
+    expect(ok(proponerFechasTemporada(de(2026, f('2026-12-20', '2027-01-10')), 'movil', 2027))).toEqual(f('2027-12-19', '2028-01-09'));
+  });
 });
 
 describe('[PQ.99.2] D3: copia todo lo que traiga el año anterior; lo vacío se queda vacío', () => {
@@ -177,6 +183,11 @@ describe('[PQ.99.2] el aviso del calendario: qué año falta proponer y qué se 
     ['muertos', 'Día de Muertos y Halloween', 'fija', { 2025: f('2025-09-01', '2025-11-02', '2025-11-03'), 2026: f('2026-09-01', '2026-11-02', '2026-11-03') }],
     ['navidad', 'Navidad y posadas', 'fija', { 2025: f('2025-10-20', '2025-12-24', '2025-12-26'), 2026: f('2026-10-20', '2026-12-24', '2026-12-26') }],
   ];
+  // El mismo año de 2026 pasado a 2027 en TODAS sus fechas (ninguna de estas cruza diciembre).
+  const a2027 = (x: FechasPropuestas): FechasPropuestas => {
+    const m = (d: string | null) => (d ? `2027${d.slice(4)}` : null);
+    return { sale_from: `2027${x.sale_from.slice(4)}`, sale_to: `2027${x.sale_to.slice(4)}`, buy_by: m(x.buy_by), cutoff: m(x.cutoff), clearance_from: m(x.clearance_from) };
+  };
   const momento = (hoy: string, x: FechasPropuestas) => (hoy < x.sale_from ? 'por_iniciar' : hoy <= x.sale_to ? 'en_venta' : 'terminada');
   const vista = (hoy: string, extra: Record<string, Record<number, FechasPropuestas>> = {}, quitar: string[] = []) => ({
     hoy,
@@ -210,19 +221,20 @@ describe('[PQ.99.2] el aviso del calendario: qué año falta proponer y qué se 
   });
 
   it('con todas las de 2027 por delante, no hay aviso', () => {
-    const todas = Object.fromEntries(TEMPORADAS.map(([id, , , porAnio]) => [id, { 2027: { ...porAnio[2026], sale_from: `2027${porAnio[2026].sale_from.slice(4)}`, sale_to: `2027${porAnio[2026].sale_to.slice(4)}` } }]));
+    const todas = Object.fromEntries(TEMPORADAS.map(([id, , , porAnio]) => [id, { 2027: a2027(porAnio[2026]) }]));
     expect(planDePropuesta(vista('2027-01-02', todas))).toBeNull();
   });
 
   it('cuando una temporada de 2027 ya terminó y no tiene nada por delante, el aviso pasa a 2028', () => {
-    const todas = Object.fromEntries(TEMPORADAS.map(([id, , , porAnio]) => [id, { 2027: { ...porAnio[2026], sale_from: `2027${porAnio[2026].sale_from.slice(4)}`, sale_to: `2027${porAnio[2026].sale_to.slice(4)}` } }]));
+    const todas = Object.fromEntries(TEMPORADAS.map(([id, , , porAnio]) => [id, { 2027: a2027(porAnio[2026]) }]));
     const p = planDePropuesta(vista('2027-02-20', todas));
     expect(p?.year).toBe(2028);
     expect(p?.temporadas.length).toBe(7);
+    expect(p?.temporadas.every((t) => t.fechas !== null)).toBe(true);
   });
 
   it('si en 2027 una temporada todavía no tiene 2027, ese es el que falta (va tarde), sólo para ella', () => {
-    const casi = Object.fromEntries(TEMPORADAS.filter(([id]) => id !== 'patrias').map(([id, , , porAnio]) => [id, { 2027: { ...porAnio[2026], sale_from: `2027${porAnio[2026].sale_from.slice(4)}`, sale_to: `2027${porAnio[2026].sale_to.slice(4)}` } }]));
+    const casi = Object.fromEntries(TEMPORADAS.filter(([id]) => id !== 'patrias').map(([id, , , porAnio]) => [id, { 2027: a2027(porAnio[2026]) }]));
     const p = planDePropuesta(vista('2027-03-01', casi));
     expect(p?.year).toBe(2027);
     expect(p?.temporadas.map((t) => t.season_id)).toEqual(['patrias']);
@@ -234,5 +246,21 @@ describe('[PQ.99.2] el aviso del calendario: qué año falta proponer y qué se 
     const r = planDePropuesta(sinFechas)?.temporadas.find((t) => t.season_id === 'reyes');
     expect(r?.fechas).toBeNull();
     expect(r?.motivo).toBe('No tiene un año anterior de dónde copiar.');
+  });
+
+  const reyes: TemporadaResumen = { id: 'reyes', key: 'reyes', name: 'Reyes', date_rule: 'fija', fechas: [], productos: { confirmados: 0, descartados: 0 } };
+
+  it('una temporada sin ningún año no ata el aviso al año en curso: pasa a 2027 con las 7 que sí se pueden proponer', () => {
+    const v = vista('2026-12-20');
+    const p = planDePropuesta({ ...v, temporadas: [...v.temporadas, reyes] });
+    expect(p?.year).toBe(2027);
+    expect(p?.temporadas.filter((t) => t.fechas).map((t) => t.season_id)).toEqual(['sv', 'nino', 'madres', 'padre', 'patrias', 'muertos', 'navidad']);
+    expect(p?.temporadas.find((t) => t.season_id === 'reyes')?.motivo).toBe('No tiene un año anterior de dónde copiar.');
+  });
+
+  it('si ninguna de las que faltan se puede proponer, no hay aviso', () => {
+    const todas = Object.fromEntries(TEMPORADAS.map(([id, , , porAnio]) => [id, { 2027: a2027(porAnio[2026]) }]));
+    const v = vista('2027-01-02', todas);
+    expect(planDePropuesta({ ...v, temporadas: [...v.temporadas, reyes] })).toBeNull();
   });
 });
