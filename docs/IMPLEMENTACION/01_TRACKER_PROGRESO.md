@@ -1,5 +1,174 @@
 <!-- INDICE-AUTO:INICIO -->
 
+> **Índice navegable** — 4871 KB, 17988 líneas, 82 secciones.
+> **Índice navegable** — 4863 KB, 17980 líneas, 82 secciones.
+> ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
+> Buscá tu tema acá y leé sólo ese tramo: `sed -n 'DESDE,HASTAp' docs/IMPLEMENTACION/01_TRACKER_PROGRESO.md`.
+> Lo genera `npm run docs:indices` — no lo edites a mano.
+
+| Desde | Hasta | KB | Sección |
+|---:|---:|---:|---|
+| 95 | 102 | 15 | Tracker de Progreso |
+| 103 | 203 | 288 | 📊 Estado global de fases |
+| 204 | 230 | 1 | 🚦 Estado por item (granular) |
+| 231 | 5250 | 1378 | 🎯 EN PROGRESO |
+| 5267 | 5304 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
+| 5305 | 5338 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
+| 5339 | 5423 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
+| 5424 | 5527 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
+| 5528 | 5594 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
+| 5595 | 5698 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
+| 5699 | 5782 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
+| 5783 | 5952 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
+| 5953 | 6015 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
+| 6016 | 6088 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
+| 6089 | 6140 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
+| 6141 | 7200 | 383 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
+| 7201 | 7214 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
+| 7215 | 7239 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
+| 7240 | 7262 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
+| 7263 | 7301 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
+| 7302 | 8335 | 98 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
+| 8336 | 8520 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
+| 8521 | 8563 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
+| 8564 | 8641 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
+| 8642 | 8735 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
+| 8736 | 8871 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
+| 8872 | 8888 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
+| 8889 | 8943 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
+| 8944 | 9011 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
+| 9012 | 9264 | 20 | Fase CH — Checadores / Control de asistencia |
+| 9265 | 9330 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
+| 9331 | 9358 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
+| 9359 | 9525 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
+| 9526 | 9554 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
+| 9555 | 9968 | 240 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
+| 9969 | 10031 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
+| 10032 | 10161 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
+| 10162 | 10224 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
+| 10225 | 10385 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
+| 10386 | 10456 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
+| 10457 | 10505 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
+| 10506 | 10538 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
+| 10539 | 11607 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
+| 11608 | 11739 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
+| 11740 | 11847 | 103 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 11848 | 11887 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 11888 | 11940 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 11941 | 12007 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 12008 | 12170 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 12171 | 12454 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 12455 | 12622 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 12623 | 15053 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 15054 | 15062 | 1 | Fase RR — Ventas por ruta |
+| 15063 | 15382 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 15383 | 15393 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 15394 | 15414 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 15415 | 15425 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 15426 | 15437 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 15438 | 15497 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 15498 | 15925 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 15926 | 15940 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 15941 | 15982 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15983 | 16154 | 94 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 16155 | 16186 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 16187 | 16510 | 125 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 16511 | 16623 | 156 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 16624 | 16632 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 16633 | 16837 | 183 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 16844 | 16853 | 1 | 📝 Convenciones |
+| 16854 | 16893 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 16894 | 16912 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 16913 | 16965 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 16966 | 17491 | 309 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 17492 | 17522 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 17523 | 17544 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 17545 | 17646 | 89 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 17647 | 17713 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 17714 | 17994 | 193 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 17995 | 17999 | 5 | Conciliación de Análisis de ventas al detalle |
+| 18000 | 18052 | 22 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
+| 18053 | 18068 | 4 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
+| 18069 | 18082 | 2 | Fase PAM — Plan anual de Mercadotecnia 2027 · 2026-12-17 · plan en [`FASE_PAM_PLAN_ANUAL_MERCADOTECNIA`](FASES |
+| 231 | 5244 | 1374 | 🎯 EN PROGRESO |
+| 5261 | 5298 | 2 | GX.11 — El folio no identifica nada por sí solo · la evidencia se exige al capturar 🧪 2026-09-17 (en código) |
+| 5299 | 5332 | 2 | GX.13 — El ticket se lee solo, la sucursal se puede escribir, y el texto habla mexicano 🧪 2026-09-18 (en códi |
+| 5333 | 5417 | 6 | GX.14 — Cómo se pagó, y la foto tomada en vivo 🧪 2026-09-24 (en código) |
+| 5418 | 5521 | 6 | GX.15 — El expediente del gasto: los cuatro eslabones juntos, y su PDF 🧪 2026-09-24 (en código) |
+| 5522 | 5588 | 4 | GX.16 — Áreas de gasto: el motor propone, la persona confirma 🧪 2026-09-24 (en código) |
+| 5589 | 5692 | 7 | IG — Ingresos contables: el otro lado del libro 🧪 2026-09-25 (en código) |
+| 5693 | 5776 | 6 | GX.19 — Egresos: el número no cambia, ahora dice con qué se calculó 🧪 2026-09-25 (en código) |
+| 5777 | 5946 | 13 | GX.20 — Aprobación de gastos: el día, en tres pestañas 🧪 2026-09-25 (en código) |
+| 5947 | 6009 | 4 | GX.26 — El historial de toda la empresa pasa a god-mode 🧪 2026-09-25 (en código) |
+| 6010 | 6082 | 5 | GX.27 — El Historial de gastos, como calendario 🧪 2026-09-26 (en código) |
+| 6083 | 6134 | 3 | GX.59 — La evidencia del gasto: comprueba el monto, no decide 🧪 2026-10-02 (en código) |
+| 6135 | 7194 | 383 | Fase PERF — lo que la pantalla paga por consulta (2026-09-24) |
+| 7195 | 7208 | 1 | GX.28 — Lo que Kepler decidió sobre el vale, en pantalla ✅ 2026-09-26 |
+| 7209 | 7233 | 2 | GX.29 — Reapertura de un vale ya aprobado ✅ 2026-09-26 |
+| 7234 | 7256 | 2 | GX.30 — «Apruebo, pero es provisional», y la reapertura en pantalla ✅ 2026-09-27 |
+| 7257 | 7295 | 3 | GX.31 — ⛔ La captura de gastos estaba MUERTA desde GX.18 ✅ 2026-09-28 |
+| 7296 | 8329 | 98 | GX.39 — «Por ejercer» y «Ejercido»: el vale después de que firmamos 🧪 2026-09-29 (en código) |
+| 8330 | 8514 | 16 | 📋 BACKLOG — Fase A: Fundaciones |
+| 8515 | 8557 | 6 | 📋 BACKLOG — Fase B: Core Comercial (construido desde cero) |
+| 8558 | 8635 | 10 | 📋 BACKLOG — Fase C: Sales Intelligence ampliado |
+| 8636 | 8729 | 12 | 📋 BACKLOG — Fase D: Catálogo + Pedidos + Portal B2B |
+| 8730 | 8865 | 13 | 📋 BACKLOG — Fase K: AI product match en captures (pgvector + Voyage + Haiku) |
+| 8866 | 8882 | 3 | 📋 SPRINT — Vendor Capture Offline-First ✅ (2026-06-08) |
+| 8883 | 8937 | 100 | Fase SM — Supervisor de Movimientos (Cuadre) — ADR-029 |
+| 8938 | 9005 | 9 | 📋 BACKLOG — Fase F: Comercio Conversacional por WhatsApp |
+| 9006 | 9258 | 20 | Fase CH — Checadores / Control de asistencia |
+| 9259 | 9324 | 10 | COMM — Transportes de comunicación (auditoría ADR-045) — ✅ CERRADO 2026-08-18 |
+| 9325 | 9352 | 4 | ER — "Todo es clickeable" (resolvedor de refs + panel de ficha) — 2026-08-20 |
+| 9353 | 9519 | 49 | FASE UN — Normalización de usuarios, departamentos y puestos |
+| 9520 | 9548 | 6 | 📋 BACKLOG — RE.ETQ: Etiquetas de caja en la TSC TE200 (dentro de Recepción) |
+| 9549 | 9962 | 240 | 📋 BACKLOG — Fase RE.13: Órdenes de entrada por trabajo (sucursal · CEDIS · revisor · global) |
+| 9963 | 10025 | 31 | Fase MR — Motor de Rentabilidad (ADR-051) · plan en [`FASE_MR`](FASES/FASE_MR_MOTOR_RENTABILIDAD.md) |
+| 10026 | 10155 | 44 | Fase OBS — Ingesta que no se cae en silencio (ADR-053) · plan en [`FASE_OBS`](FASES/FASE_OBS_INGESTA_OBSERVABL |
+| 10156 | 10218 | 27 | Fase VP — Verdad y Procedencia (ADR-056) · plan en [`FASE_VP`](FASES/FASE_VP_VERDAD_Y_PROCEDENCIA.md) |
+| 10219 | 10379 | 66 | Fase IDG — Integridad del padrón (hermana de AUTHZ e ID) |
+| 10380 | 10450 | 16 | Fase AUTHZ — Retiro de CASL (ADR-054) |
+| 10451 | 10499 | 11 | Fase AUTHZ-HARD — Auditoría a fondo + endurecimiento (fail-closed en todo) |
+| 10500 | 10532 | 4 | ADR-055 — La cantidad se muestra en la unidad MÁS GRANDE, con el divisor del ERP dueño del almacén |
+| 10533 | 11601 | 111 | Fase CV — Catálogo, verificador de precios y tienda mayorista · plan en [`FASE_CV`](FASES/FASE_CV_CATALOGO_TIE |
+| 11602 | 11733 | 10 | Fase REP — Réplica viva de prod para desarrollo (2026-09-08) |
+| 11734 | 11841 | 103 | Fase VL — VPS local: sacar la ingesta de la máquina de trabajo · plan en [`FASE_VL`](FASES/FASE_VL_VPS_LOCAL.m |
+| 11842 | 11881 | 23 | Fase OR — El usuario es una persona con un puesto (2026-09-11) |
+| 11882 | 11934 | 7 | Fase GT — Telemarketing: área propia + Guía de Cobranza (2026-09-11) |
+| 11935 | 12001 | 20 | Fase WMS-BI — Análisis BI de Almacén |
+| 12002 | 12164 | 11 | Fase PP — Programa de Pagos / Tesorería · plan en [`FASE_PP`](FASES/FASE_PP_PROGRAMA_PAGOS.md) |
+| 12165 | 12448 | 24 | Fase TP — Calendario de Pagos (ADR-064) — ✅ TP.0-TP.5 2026-09-14 |
+| 12449 | 12616 | 14 | 🎟️ FASE TK — Tickets de venta (buscar cualquier folio y reimprimirlo) |
+| 12617 | 15047 | 189 | 📋 BACKLOG — Fase CG: Caja General (del Access "Control" a la plataforma) |
+| 15048 | 15056 | 1 | Fase RR — Ventas por ruta |
+| 15057 | 15376 | 33 | Fase CAT — Catálogo de productos (proyecto Compras) |
+| 15377 | 15387 | 2 | VTK — Tomar pedido (vendedor) homologado con cotizaciones 🔨 2026-10-04 (en código) — ADR-083 |
+| 15388 | 15408 | 2 | VK.8 — Vecinales de Morelia y Zamora con Kepler + rutas nombradas "<código Kepler> <EJECUTIVO>" 🔨 2026-10-03  |
+| 15409 | 15419 | 1 | VS.1 — Buscar cliente: pestañas "Tu ruta" / "Clientes otras rutas" 🔨 2026-10-03 (en código) |
+| 15420 | 15431 | 1 | VR.SUP.1 — El supervisor escoge qué ruta de su equipo trabaja hoy 🔨 2026-09-28 (en código) |
+| 15432 | 15491 | 5 | VK — La cartera del vendedor la gobierna Kepler 🔨 2026-09-28 (en código, piloto 4 rutas vecinales) |
+| 15492 | 15919 | 37 | VSO — Verdad absoluta del Sell-Out: canal, sucursal y vendedor 🧪 2026-09-28 (en código · DB en prod) |
+| 15920 | 15934 | 5 | 🔍 Fase DC — Descuentos de cliente · auditoría de `/comercial/tickets` (2026-09-28) |
+| 15935 | 15976 | 4 | BND — El bundle de `view` — 2026-09-29 (🧪 en código · sin validación visual) |
+| 15977 | 16148 | 94 | UIM — La tabla densa en un teléfono — 2026-09-28 (🧪 en código · sin validación visual) |
+| 16149 | 16180 | 3 | 🚦 FASE CD — Despliegue desacoplado y CI legible (2026-10-02) |
+| 16181 | 16504 | 125 | 📦 FASE GP — Gestión de pedidos en almacén (surtido, checado y embarque sin papel) · ADR-086 · plan en [`FASE_ |
+| 16505 | 16617 | 156 | 📦 FASE MCP — Mesa de Control de Preventa (pedidos del vendedor: surtido Suite → cobro Kepler → entrega) · ADR |
+| 16618 | 16626 | 5 | 📦 FASE MV — Monitoreo vecinal (Comercial › Ruta y vendedores) · en PR · ⚠️ SIN tarjeta del PM todavía (David  |
+| 16627 | 16829 | 179 | 📦 FASE UB — Ubicación de mercancía (almacén y tienda) · ADR-090 · plan en [`FASE_UB`](FASES/FASE_UB_UBICACION |
+| 16836 | 16845 | 1 | 📝 Convenciones |
+| 16846 | 16885 | 18 | NP — Productos nuevos: seguimiento a 30, 60 y 90 días 🧪 2026-10-07 (en código, probado en local) |
+| 16886 | 16904 | 9 | Fase PVI — Integridad del supuesto de VENTAS (auditoría PU.VI · ADR por asignar) |
+| 16905 | 16957 | 28 | Fase PU.VG — Integridad del presupuesto de EGRESOS (auditoría PU.VG · ADR por asignar) |
+| 16958 | 17483 | 309 | Fase CP.8 — El puente Suite ↔ ContPAQi — ADR-040 |
+| 17484 | 17514 | 8 | Fase CP.9 — Cobertura total de ContPAQi |
+| 17515 | 17536 | 9 | Fase DN — Demanda negada por agotado, para Compras (planeada 2026-10-10) |
+| 17537 | 17638 | 89 | Fase ALC — Alta de clientes desde la constancia del SAT (2026-11-04) |
+| 17639 | 17705 | 79 | CANON.5 — Retiro de los importers vivos · anexo [`FASE_CANON_ANEXO_RETIRO_IMPORTERS_2026-11-05`](FASES/FASE_CA |
+| 17706 | 17986 | 193 | MKT.7 — Auditoría de Promociones MKT (2026-11-11) · ficha [`docs/MODULOS/mkt-promociones.md`](../MODULOS/mkt-p |
+| 17987 | 17991 | 5 | Conciliación de Análisis de ventas al detalle |
+| 17992 | 18044 | 22 | Fase PDV — La caja de mostrador local primero · 2026-12-12 · plan en [`FASE_PDV_PUNTO_DE_VENTA`](FASES/FASE_PD |
+| 18045 | 18060 | 4 | Fase NCC — Notas de crédito a clientes · 2026-12-13 · plan en [`FASE_NCC_NOTAS_CREDITO_CLIENTES`](FASES/FASE_N |
+| 18061 | 18074 | 2 | Fase PAM — Plan anual de Mercadotecnia 2027 · 2026-12-17 · plan en [`FASE_PAM_PLAN_ANUAL_MERCADOTECNIA`](FASES |
 > **Índice navegable** — está en `docs/IMPLEMENTACION/01_TRACKER_PROGRESO.INDICE.md`, que NO se versiona.
 > ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
 > Si falta, generalo con `npm run docs:indices`.
@@ -16509,6 +16678,7 @@ migraciones pendientes"; la medición reencuadró las dos mitades del pedido.
 - [ ] **[MCP.40]** 🔨 **La Suite escribe en Kepler el ticket del pedido de preventa ya revisado, y su factura no fiscal** (2026-12-05, pedido de Francisco: *«una vez checado el pedido se escriba el ticket»*; anexo TK [`FASE_MCP_ANEXO_TK_TICKET_EN_KEPLER`](FASES/FASE_MCP_ANEXO_TK_TICKET_EN_KEPLER_2026-12-05.md), ADR-132 ✅ aprobado para construir y probar por Edgar —verbal, lo comunicó Francisco el mismo día—; el encendido de la escritura en Kepler lo hace Edgar; enmienda la D1 de MCP). Medido en prod (sólo lectura): de las 7 pruebas del día en Padre Hidalgo, 3 no cuadran con el pedido revisado (una, en el orden correcto, salió con 5 paquetes en vez de 1: +$283.50); de los 25 pedidos de preventa ligados alguna vez a un ticket, 18 no cuadran ($2,876.60); los 18 de la ruta 1V001 del 3 y 4 de diciembre no tienen ticket ligado; y la caja hace DOS documentos (de 407 tickets de la ruta en 30 días, 366 terminan en factura no fiscal y 39 en fiscal). D1–D4 de Francisco: escribe ticket **y** factura no fiscal · con **botón** de la cajera · manda el **precio del pedido** · la factura fiscal se queda en Kepler. **C0 en el ODS (🧪 MCP.40.0.1):** el ticket deja `sqliov` `KFUD1004.01` (contador compartido con la caja viva), `kdm1` (175 de 200 columnas iguales en 754 tickets), `kdm2` (46 de 70 en 2,949 renglones; importe = cantidad × precio en 2,949), `kdij` (uno por renglón, salida del almacén 01, 2,949 de 2,949) y el saldo en `kdil`/`kdik`; la póliza de la factura no fiscal de la ruta usa `401-004` (762 de 788) salvo 3 clientes que van siempre a `401-001`: «la cuenta de la última factura del cliente» reproduce las 788. **Apertura y corte (misma tarde):** la caja 4 del almacén 01 es de la ruta (754 de 759 tickets); el corte `U-D-23` suma al centavo los tickets de su apertura, y otra persona lo deposita 1–5 días después (efectivo a Caja General, transferencias al banco). La factura **no** es lo que se cobra: saca al ticket de la global (16,722 de 16,796 tickets sin convertir de la 01 caen en ella). ⚠️ Hallazgo: las facturas de la ruta nunca se saldan (desde octubre, 1,573 no fiscales por $1,303,018.23 y 95 fiscales por $114,466.00, cero cobros). D16 y D17 de Francisco (misma tarde): abrir caja y corte siguen en Kepler, y la Suite controla el dinero de la ruta con la liquidación contra la guía, que no se usa desde el 16-oct. **Prueba en vivo (misma noche, caja 4):** apertura, ticket, factura no fiscal y corte medidos paso a paso; el ticket escribe también su cartera (`kdue`, 755 de 755) y suma la venta acumulada de la apertura. **C1.1 🧪:** el armador del ticket (`presale-control/ticket-kepler`) rearma columna por columna cinco tickets reales (32/32; sabotajes del kárdex y del impuesto en rojo; `tsc` y eslint limpios). **C1.2–C1.4 🧪:** la factura del mismo día reusa el plan de CSU —mudado con la contabilidad de Kepler a `libs/platform-core` (ADR-056), con puentes en finanzas (666/666)— y reproduce la factura y la póliza 4741 de la prueba en vivo; cuenta de ventas por cliente; compuerta de 18 candados (caja abierta y abierta hoy, revisión, marca, interruptor…). Al mudar, tres ensayos (pago, comprobación de gasto, traspaso) se empaquetaban SIN las funciones contables y sin aviso: arreglados y comprobados. 63/63. **C2.1 🧪:** el escritor del ticket (`kepler-ticket-preventa-sink.adapter.ts`), una transacción con ticket, kárdex, cartera, saldo, apertura y factura; el ensayo local contra la prueba en vivo escribe lo mismo que Kepler en todas las tablas (33/33, «Todo igual»), con sus negativas y el todo-o-nada visto en rojo. `kepler-filas` y la factura escrita se mudaron a platform-core; CSU las usa y su ensayo `csu39` sigue «Todo igual» (estaba roto por #717: arreglado en ese PR). **C2.2 🧪:** el endpoint `GET`/`POST warehouse/presale/:id/kepler-ticket` (vista previa con todos los motivos de la compuerta; cobrar escribe y liga con origen `suite`; si Kepler ya tiene el ticket con la marca, lo liga y no escribe otro), con la clave propia `PREVENTA_COBRAR_EN_KEPLER` que **nace sin repartir** y la migración `20261205230057` (interruptor `ticket_preventa` de la 01 apagado con tope 1; `suite` como origen de la liga; `up`/`down` reales): 6/6 contra Postgres real con la migración aplicada, el arranque de Nest leído del grafo del módulo y la clave declarada llave de acción en SN.4. El granel en kg se rechaza hasta que C3 capture el peso real (D10). **C2.3 + 0.5 🧪:** el ensayo en `md` con ROLLBACK (`KeplerTicketPreventaEnsayo` + `revisarEscrituraTicket`: lo armado = lo planeado, sin choques con las llaves únicas del `md` real, sin disparadores, y los permisos que no se ejercen) empaquetado en `ops/prod/ensayo-ticket-preventa/`, y los permisos en `ops/prod/kepler-grants/mcp40_ticket_preventa.sql`. Probado en local con un `kepler_push` que sólo tiene esos permisos: el paquete sale limpio sin dejar nada, cuatro negativas en rojo (sin un permiso, un choque de llave, un disparador, la caja cortada) y la escritura de verdad con ese rol deja lo mismo que Kepler (41/41). La revisión de la factura se mudó a platform-core. **C2.4 🧪** (lo que encontró la revisión independiente antes del PR): el tope del día se cuenta en Kepler bajo el candado de la apertura (antes, dos clics de pedidos distintos lo pasaban), el controlador va sin god-mode (`@SinGodMode`: sólo quien tiene la clave; `superoot` conserva el atajo) y la liga que falla después de escribir dice su folio; prueba local 44/44 y un mutante en rojo por arreglo. **2026-12-06: permisos aplicados en la 01 (autorizado por Edgar; faltaban 11 de 31) y el ensayo en `md` contra el Kepler vivo salió VERDE** (`fallas: []`; ticket `01UD1004-0004013`, factura `UD1201-0003462` y póliza 4742 armados y deshechos; control 0 y contadores iguales; sin choque con las llaves únicas reales, sin disparadores, los 19 permisos en `true`). No ejercido: el candado «caja abierta hoy» (se corrió de madrugada con `ultima`). **C3.1 y C3.3 🧪 (2026-12-06):** el panel «Cobrar en Kepler» en el pedido ya revisado de `/almacen/pedidos/revision`, sólo para quien tiene la clave explícita (el servidor va sin god-mode): veredicto con todos los motivos, vista previa con total con impuestos, caja y apertura, un botón con confirmación y el resultado con los folios; 18 pruebas nuevas, mutante del doble toque en rojo, `check:pantalla` de la página igual que antes (10 de 10); sin validación visual. Los doce pasos de diseño, en §6b del anexo. Medido para el diseño: uno de cada tres pedidos revisados lleva granel, y el servidor los rechaza hasta que viaje el peso (MCP.40.3.1b). **C3.1b 🧪 (2026-12-06): el peso real del granel (D10)** — la cajera teclea los kg de cada renglón suelto, el servidor rehace el renglón con el precio por kg del pedido y sólo entonces deja cobrar; un peso ilegible o fuera de la mitad y el doble de lo pedido no se escribe. Control con Kepler: el ticket `0004003` (22 kg pedidos, 20.86 pesados, $1,221.77 con impuestos). Dominio 7/7, `presale-control` 161/161, panel 58/58, mutante en rojo; el caso de integración contra Postgres queda NO MEDIDO en local (corre en el CI); sin validación visual. ⛔ D18 (Edgar): si el pedido de la Suite se actualiza con el peso. **Encendido y auditado (2026-12-07):** ensayo de día VERDE con la caja 4 abierta (sin fallas ni avisos, `ROLLBACK`); bandera puesta, interruptor de Padre Hidalgo encendido con tope de 1 al día y la clave dada sólo a una cuenta de prueba. **El canario NO se hizo:** la auditoría de diseño del panel (`FASE_MCP_ANEXO_TK_AUDITORIA_COBRAR_EN_KEPLER_2026-12-07.md`, 15 hallazgos) lo detiene — el panel ofrece cobrar pedidos que la cajera ya tecleó a mano (255 de 265 revisados en 14 días no tienen su ticket ligado) y no está decidido cómo se imprime el ticket. Suite Playwright `e2e/cobrar-kepler` (13 pruebas + instrumento de medición) y ocho arreglos de diseño en código, sin validación visual. **Falta:** el candado contra tickets tecleados a mano (TK.UI.1) y la decisión de impresión (TK.UI.2) antes del canario; la factura fiscal y el aviso de presentación (3.1c–3.1d); la huella de lo que no se replica (MCP.40.0.2) y la columna 0.4 que queda; C3 (botón en Revisión, peso del granel, liquidación), el encendido de Edgar y el canario de 1 por día. MCP no tiene fila en el roadmap de `CLAUDE.md`: el PM le pone dueño y fecha.
 - [ ] **[MCP.51]** 🧪 **Revisión: al darle «revisado» sale sola la etiqueta del pedido (QR + barras)** (2026-12-14, el dev: *«sale el ticket, sale el QR»*; chico: un papel, no escribe, no cambia una regla). `terminar()` llama a `imprimirEtiqueta` con el pedido revisado; si el cierre volvió con error pero el pedido sí quedó revisado por la misma persona (GP.RF.46), sale al releer; si lo revisó otra caja, no. El botón «Etiqueta» sigue para reimprimir. Pruebas: `almacen-revision-preventa.etiqueta-sola.spec.ts` 4 casos (2 negativos) + las de Revisión sin tocar, 55/55; 2 mutantes en rojo (sin imprimir al terminar; imprimir aunque lo haya revisado otra caja); `check:pantalla -- almacen-revision-preventa` 0 fallas; `check:templates-types` verde. NO MEDIDO: que en la PC de la caja salga sin cuadro de diálogo (depende de abrir el navegador con `--kiosk-printing`, como el ticket de mostrador); la pantalla con una cajera. **Falta:** verlo en la caja; subirlo (lo decide el dev). El ticket de Kepler y la guía de carga juntos van en la ficha de MCP.52 (grande, espera al PM).
 - [ ] **[MCP.52]** ⬜ **Al darle «revisado»: cobrado solo en Kepler, e impresos juntos ticket, etiqueta y la guía del último pedido del vendedor** (2026-12-14, el dev, que dice tener el «sí» del PM). **Grande**: escribe dinero en Kepler y cambia D2 del anexo TK (botón) y D12 de MCP (guía por ruta, armada por la pesca). Ficha en `FASE_MCP_ANEXO_TK_TICKET_EN_KEPLER_2026-12-05.md` §9, D-52.1 a D-52.6. Primero R1 = TK.UI.1 (hoy el botón puede escribir un segundo ticket a un pedido cobrado a mano). **Espera la firma escrita del PM** y la respuesta de Gerencia de la 01 sobre quién firma y liquida la guía del vendedor.
+  - 2026-12-18: **R2, el papel del cobro, sale como ticket de mostrador y del largo del rollo** (PR del dev; 🧪, falta verlo impreso en la impresora de la caja). Usa el modo mostrador de `[PDV.TKT]` DT2 (la fecha y el folio en un renglón, la partida en dos, sin código) con la opción nueva `cajaArriba`: bajo el folio, «Caja N · Atendió …». La caja de tienda no la pide y su ticket no cambia (prueba negativa: sin la opción, sale roja). Y la hoja mide lo que mide el ticket: `size: 80mm auto` no es CSS válido y el navegador imprimía en carta. Medido en Edge, impresión a PDF con la hoja del CSS: antes 215.9×279.4 mm con 2 y con 20 productos; ahora 80.1×61.0 y 80.1×179.9 mm. La hoja medida vale para los cuatro que imprimen por navegador (cobro, reimpresión del pedido, Tickets de comercial y la caja de tienda sin su programa).
 - [ ] **[TK.UI.1]** 🧪 **«Cobrar en Kepler» ya no escribe un segundo ticket a un pedido que la cajera cobró a mano** (2026-12-14, el dev; R1 de MCP.52; hallazgo 🔴 de la auditoría del 2026-12-07). Se pregunta a Kepler en vivo por los tickets vivos del cliente en la caja de la ruta desde la captura, sin la marca `PD-`; los ligados a otro pedido vivo no cuentan; si queda alguno no se cobra y se dice cuál. Otra vez dentro de la escritura, bajo el candado de la apertura. Pruebas 9/9 (3 puras + 6 contra Postgres local), cuatro mutantes en rojo, `presale-control` 174/174. NO MEDIDO: contra el Kepler de la 01. Ajuste de la prueba existente `ticket-kepler.service.it.spec.ts` autorizado (ley 16). **Falta:** subirlo (el dev) y ver en la caja que un pedido ya tecleado sale «ya cobrado a mano».
   - [ ] **[MCP.40.4.1]** 🔨 (2026-12-11; la vuelta completa —cobro en Kepler, guía, entrega y liquidación LQP-2026-00006— cerró el 2026-12-12) **Primer ticket del canario en la 01**: PD-2026-03546 → ticket `01UD1004-0004206` y factura no fiscal `UD1201-0003801`, ligados con origen `suite`; la venta de la apertura subió exactamente el importe del pedido. Huella medida en el ODS el 2026-12-12: la factura no fiscal apunta a su ticket y sus 7 renglones a los del ticket; el ticket quedó cerrado como lo cierra Kepler a mano (saldo 0, estado `F`, nada pendiente de facturar), un solo documento lo apunta, la global del día no lo tomó, la póliza cuadra, el kárdex (`kdij`) trae sus 7 renglones, y el corte de su apertura (`UD2301-0000375`) cuadra con sus tickets menos una nota de crédito ajena. Falta el ticket impreso (TK.UI.2), `kdik` y lo que Kepler no replica al ODS (MCP.40.0.2). Detalle en la bitácora del anexo TK.
   - [x] **[MCP.40.4.3]** ✅ (2026-12-12, en prod con #747 `d4bbbf599`; mirado en prod con el pedido del canario: la repartidora registró su entrega en la guía al primer intento, sin errores, y la caja liquidó la guía en LQP-2026-00006 sin diferencia sin explicar; el pedido quedó sin CFDI y con un solo ticket en Kepler) **La entrega en la guía ya no se atasca por «Marcar entregado»** (encontrado en el canario: el pedido cargado se marcó «Entregado» en Pendientes, quedó `fulfilled` y la guía rebotaba «regrésalo a caja»). `fulfill` y la entrega inmediata se niegan para un pedido cargado o entregado en una guía (con el folio de la guía); la guía entrega un pedido `fulfilled` que ya tiene su liga, y «No se pudo entregar» se niega para uno `fulfilled`. `fulfill` toma el candado del pedido antes de frenar, el mismo que toma cargar en una guía (lo encontró la revisión independiente: sin él, un «Marcar entregado» simultáneo a la carga se colaba). Probado en local (Playwright: el atascado se entrega y la guía se liquida; los dos rechazos con su mensaje); 6 pruebas del freno y 5 de `entregableEnGuia`, cada pieza con su mutante en rojo. NO MEDIDO / declarado: `deliver-collect` (pagos) y el cierre de logística llaman `fulfillInTransaction` sin freno; un `fulfilled` sin liga no se puede ligar en la guía (medido en prod el 2026-12-11: el único `fulfilled` cargado es el del canario, y tiene liga); un `fulfilled` con datos fiscales completos lo reintentaría timbrar FE.13 (el cliente del canario no los tiene, y en 30 días la Suite no ha timbrado ninguno). Quedan **[MCP.40.4.4]** ⬜ (Pendientes lista en «Listos para entregar» los pedidos de una guía) y **[MCP.40.4.5]** ⬜ (las salidas de existencia que dejó el canario; Edgar).
