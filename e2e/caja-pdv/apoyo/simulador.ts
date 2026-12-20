@@ -333,11 +333,21 @@ export async function escanear(page: Page, codigo: string): Promise<void> {
   await teclear(page, codigo, 'Enter');
 }
 
-/** Las filas del ticket: [nombre, presentación, cantidad, precio, importe]. */
+/**
+ * Las filas del ticket EN EL ORDEN DEL TICKET: [nombre, presentación, cantidad, precio, importe]. La pantalla las pinta del
+ * más nuevo al más viejo (Edgar, 2026-12-19); cada fila lleva su índice en el ticket (`data-i`) y aquí se ordena por él.
+ * Lo que se ve en pantalla, en su orden: {@link filasEnPantalla}.
+ */
 export async function filas(page: Page): Promise<string[][]> {
   return page.locator('.cj-ticket tbody tr').evaluateAll((trs) => trs
     .filter((tr) => tr.querySelectorAll('td').length >= 5)
+    .sort((a, b) => Number(a.getAttribute('data-i') ?? 0) - Number(b.getAttribute('data-i') ?? 0))
     .map((tr) => [...tr.querySelectorAll('td')].map((td) => (td.textContent || '').replace(/\s+/g, ' ').trim())));
+}
+
+/** Los nombres de los productos como se ven en la pantalla, de arriba abajo. */
+export async function filasEnPantalla(page: Page): Promise<string[]> {
+  return page.locator('.cj-ticket tbody tr .cj-desc').allInnerTexts();
 }
 
 /** «Conectar gaveta» por el programa de la caja (la primera vez se empareja). */

@@ -76,8 +76,8 @@ test('F10 quita el renglón seleccionado con supervisor; Esc no deja nada en el 
   await escanear(page, PALETA.clave);
   await escanear(page, AGUA.clave);
   await page.clock.fastForward(16_000);
-  // ↑ selecciona la paleta.
-  await page.keyboard.press('ArrowUp');
+  // El ticket se pinta del más nuevo al más viejo: el agua arriba y seleccionada; ↓ baja a la paleta.
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('F10');
   await expect(page.locator('.cj-box-act .cj-h2')).toHaveText('Quitar renglón: PALETA FRESA E2E · ' + mx(7.5));
   await page.keyboard.press('Escape');
