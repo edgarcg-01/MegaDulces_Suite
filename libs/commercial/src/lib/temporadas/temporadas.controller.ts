@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from '@nestjs/
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type {
   CandidatosTemporada, ConfirmarFechasTemporadaDto, ConfirmarFechasTemporadaRespuesta, DecisionesTemporadaDto,
-  DecisionesTemporadaRespuesta, TemporadasVista,
+  DecisionesTemporadaRespuesta, ProponerAnioTemporadasDto, ProponerAnioTemporadasRespuesta, TemporadasVista,
 } from '@megadulces/contracts';
 import { Permission, RequireAnyPermission, RequirePermissions } from '@megadulces/platform-core';
 import { TemporadasService } from './temporadas.service';
@@ -14,7 +14,7 @@ interface Sesion {
 /**
  * `[PQ.94]` Compras › Temporadas. Plan `FASE_PQ_PEDIDO_VERDAD_Y_CIERRE.md` §19.8–§19.11.
  * Leer con `COMPRAS_TEMPORADAS_VER` o `_GESTIONAR` (quien decide también lee: la ruta de la pantalla acepta
- * las dos, `landing-guards.spec` NO REBOTE); confirmar fechas y decidir productos sólo con
+ * las dos, `landing-guards.spec` NO REBOTE); proponer o confirmar fechas y decidir productos sólo con
  * `COMPRAS_TEMPORADAS_GESTIONAR` (D35: Compras, Mercadotecnia y Dirección). Es la ÚNICA puerta que escribe la
  * temporada de un producto.
  */
@@ -35,6 +35,13 @@ export class TemporadasController {
   @ApiOperation({ summary: 'PQ.94: productos que la venta propone para una temporada-año, con la decisión vigente de cada uno' })
   candidatos(@Param('id', ParseUUIDPipe) id: string): Promise<CandidatosTemporada> {
     return this.service.candidatos(id);
+  }
+
+  @Post('proponer')
+  @RequirePermissions(Permission.COMPRAS_TEMPORADAS_GESTIONAR)
+  @ApiOperation({ summary: 'PQ.99.2: proponer las fechas de un año (el en curso o el siguiente) copiando las del último año anterior de cada temporada; repetir no duplica' })
+  proponer(@Body() dto: ProponerAnioTemporadasDto, @Req() req: Sesion): Promise<ProponerAnioTemporadasRespuesta> {
+    return this.service.proponerAnio({ userId: String(req?.user?.sub ?? ''), username: req?.user?.username ?? null }, dto);
   }
 
   @Post(':id/decisiones')

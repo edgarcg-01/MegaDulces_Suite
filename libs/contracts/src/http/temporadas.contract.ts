@@ -222,3 +222,196 @@ export function validarFechasTemporada(f: Partial<ConfirmarFechasTemporadaDto> |
   if (f.clearance_from != null && (!esFecha(f.clearance_from) || f.clearance_from <= f.sale_to)) return 'El remate empieza después de que termina la venta.';
   return null;
 }
+
+// ── [PQ.99.2] Proponer el año siguiente ──────────────────────────────────────────────────────────────────────────
+//
+// Ficha «Temporadas: proponer el año siguiente» (firmada el 2026-12-19). La copia vive AQUÍ, pura, para que el
+// diálogo muestre exactamente lo que la API guarda: las dos llaman a `planDePropuesta` / `proponerFechasTemporada`.
+// ⛔ Lo propuesto no frena ni marca nada (ADR-056): sólo «Confirmar fechas» lo vuelve confirmado.
+
+/** Las cinco fechas de una temporada-año, `YYYY-MM-DD`; `null` = nadie la definió y se queda vacía (D3). */
+export interface FechasPropuestas {
+  readonly sale_from: string;
+  readonly sale_to: string;
+  readonly buy_by: string | null;
+  readonly cutoff: string | null;
+  readonly clearance_from: string | null;
+}
+
+export interface ProponerAnioTemporadasDto {
+  readonly year: number;
+}
+
+/**
+ * Lo que pasó con UNA temporada al proponer el año:
+ *  · `creada`            · se creó la fila del año, como propuesta, copiada de `desde_anio`
+ *  · `ya_existia`        · ya había fila de ese año (la creó otra persona, antes o al mismo tiempo): no se toca
+ *  · `sin_anio_anterior` · la temporada no tiene ningún año anterior de dónde copiar
+ *  · `invalida`          · la copia no cumple las reglas de la tabla (`motivo`), y no se creó
+ */
+export type ResultadoPropuestaTemporada = 'creada' | 'ya_existia' | 'sin_anio_anterior' | 'invalida';
+
+export interface PropuestaDeTemporada {
+  readonly season_id: string;
+  readonly temporada: string;
+  readonly resultado: ResultadoPropuestaTemporada;
+  /** De qué año se copió; `null` si no hubo de dónde. */
+  readonly desde_anio: number | null;
+  /** Las fechas copiadas (las guardadas, si `creada`); `null` si no se calcularon. */
+  readonly fechas: FechasPropuestas | null;
+  readonly motivo: string | null;
+}
+
+/** La respuesta separa lo creado, lo que ya existía y lo que no se pudo, temporada por temporada. */
+export interface ProponerAnioTemporadasRespuesta {
+  readonly year: number;
+  readonly temporadas: readonly PropuestaDeTemporada[];
+}
+
+const DIA_MS = 86_400_000;
+const DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const ORDINALES = ['primer', 'segundo', 'tercer', 'cuarto', 'último'];
+
+const aUtc = (s: string): Date => {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+};
+const deUtc = (f: Date): string => f.toISOString().slice(0, 10);
+const diasEntre = (a: string, b: string): number => Math.round((aUtc(b).getTime() - aUtc(a).getTime()) / DIA_MS);
+const masDias = (s: string, n: number): string => deUtc(new Date(aUtc(s).getTime() + n * DIA_MS));
+
+/** Fecha fija: la misma fecha `k` años después, desde SU propio año (una venta que cruza diciembre conserva el cruce). El 29-feb pasa al 28-feb. */
+function enAnios(s: string, k: number): string {
+  const [y, m, d] = s.split('-').map(Number);
+  const y2 = y + k;
+  const ultimo = new Date(Date.UTC(y2, m, 0)).getUTCDate();
+  return `${y2}-${String(m).padStart(2, '0')}-${String(Math.min(d, ultimo)).padStart(2, '0')}`;
+}
+
+/** Qué número de su día de la semana es una fecha dentro de su mes (1-5). */
+const ordinalEnElMes = (s: string): number => Math.ceil(Number(s.slice(8, 10)) / 7);
+
+/** El `n`-ésimo `diaSemana` (0 = domingo) de un mes; si no existe (un quinto), el último del mes. */
+function nEsimoDelMes(year: number, mes: number, diaSemana: number, n: number): string {
+  const primero = new Date(Date.UTC(year, mes - 1, 1)).getUTCDay();
+  let dia = 1 + ((diaSemana - primero + 7) % 7) + (n - 1) * 7;
+  const ultimo = new Date(Date.UTC(year, mes, 0)).getUTCDate();
+  while (dia > ultimo) dia -= 7;
+  return `${year}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+}
+
+/**
+ * De qué fila se copia el año `year`: la del último año ANTERIOR que exista, propuesta o confirmada (D2). Si faltó
+ * un año intermedio, se copia del último que haya. `null` = no hay año anterior.
+ */
+export function fechasParaCopiar<T extends FechasPropuestas & { readonly year: number }>(fechas: readonly T[], year: number): T | null {
+  return fechas.filter((f) => f.year < year).sort((a, b) => b.year - a.year)[0] ?? null;
+}
+
+/**
+ * Las fechas de `year` copiadas de las de otro año anterior, con la regla de la temporada (D2 y D3):
+ *  · fija  · cada fecha avanza los mismos años desde su propio año; el 29-feb pasa al 28-feb.
+ *  · móvil · manda el fin de la venta: cae en el mismo día de la semana y el mismo número dentro de su mes (el
+ *            Día del Padre: tercer domingo de junio; si alguien lo corrigió, se copia la corrección). Las demás
+ *            fechas conservan su distancia en días. Si ese número no existe ese año (un quinto), el último del mes.
+ * Copia todo lo que traiga el año anterior; lo vacío se queda vacío (D3). Si la copia no cumple las reglas de la
+ * tabla, devuelve el motivo en llano y no se crea.
+ */
+export function proponerFechasTemporada(
+  desde: FechasPropuestas & { readonly year: number },
+  regla: 'fija' | 'movil',
+  year: number,
+): { readonly ok: true; readonly fechas: FechasPropuestas } | { readonly ok: false; readonly motivo: string } {
+  if (!Number.isInteger(year) || year <= desde.year) return { ok: false, motivo: `Se copia de un año anterior a ${year}.` };
+  let mover: (s: string) => string;
+  if (regla === 'movil') {
+    const ancla = desde.sale_to;
+    // El ancla avanza desde SU propio año: un fin de venta en enero del año siguiente sigue en enero del siguiente.
+    const anioAncla = Number(ancla.slice(0, 4)) + (year - desde.year);
+    const nueva = nEsimoDelMes(anioAncla, Number(ancla.slice(5, 7)), aUtc(ancla).getUTCDay(), ordinalEnElMes(ancla));
+    mover = (s) => masDias(nueva, diasEntre(ancla, s));
+  } else {
+    const k = year - desde.year;
+    mover = (s) => enAnios(s, k);
+  }
+  const opc = (s: string | null): string | null => (s ? mover(s) : null);
+  const fechas: FechasPropuestas = {
+    sale_from: mover(desde.sale_from), sale_to: mover(desde.sale_to),
+    buy_by: opc(desde.buy_by), cutoff: opc(desde.cutoff), clearance_from: opc(desde.clearance_from),
+  };
+  const motivo = validarFechasTemporada(fechas, year);
+  return motivo ? { ok: false, motivo } : { ok: true, fechas };
+}
+
+/**
+ * «De dónde salen las fechas» de una fila creada al proponer: se guarda en `proposal_source` y la pantalla lo
+ * muestra, para que nadie tome la copia por un dato medido.
+ */
+export function fuenteDePropuesta(desde: { readonly year: number; readonly sale_to: string }, regla: 'fija' | 'movil', year: number): string {
+  const base = `copiadas de ${desde.year} con «Proponer ${year}»`;
+  if (regla === 'fija') {
+    const k = year - desde.year;
+    return `${base}: cada fecha, ${k === 1 ? 'un año' : `${k} años`} después`;
+  }
+  const n = ordinalEnElMes(desde.sale_to);
+  const cual = ORDINALES[Math.min(n, 5) - 1];
+  return `${base}: la venta termina el ${cual} ${DIAS_SEMANA[aUtc(desde.sale_to).getUTCDay()]} de ${MESES_LARGOS[Number(desde.sale_to.slice(5, 7)) - 1]}, y las demás fechas guardan su distancia`;
+}
+
+/** Lo que se propondría en UNA temporada que no tiene el año. */
+export interface PropuestaPlaneada {
+  readonly season_id: string;
+  readonly temporada: string;
+  readonly date_rule: 'fija' | 'movil';
+  readonly desde_anio: number | null;
+  readonly fechas: FechasPropuestas | null;
+  /** Por qué no se puede proponer (sin año anterior o la copia no cumple las reglas); `null` si se puede. */
+  readonly motivo: string | null;
+}
+
+export interface PlanDePropuesta {
+  readonly year: number;
+  /** Sólo las temporadas que NO tienen ese año, en el orden del calendario. */
+  readonly temporadas: readonly PropuestaPlaneada[];
+}
+
+/** Los años que se pueden proponer hoy: el año en curso y el siguiente (hora de México). */
+export function aniosQueSePuedenProponer(hoy: string): readonly [number, number] {
+  const y = Number(hoy.slice(0, 4));
+  return [y, y + 1];
+}
+
+/**
+ * El año que falta proponer HOY y lo que se propondría, con TODAS las fechas de cada temporada (no sólo la que
+ * muestra su fila). `null` = no falta nada que avisar.
+ *  · Si alguna temporada no tiene el año en curso, ese es el que falta (ya va tarde).
+ *  · Si no, el siguiente, pero sólo cuando alguna temporada ya no tiene fechas por delante (ninguna por iniciar ni
+ *    en venta): es cuando el calendario deja de poder decir qué sigue. Antes, el aviso sería ruido.
+ *  · Un año sólo «falta» si al menos una temporada se puede proponer: una temporada sin ningún año (o cuya copia no
+ *    cumple las reglas) no ata el aviso al año en curso ni deja fuera a las que sí necesitan el siguiente.
+ */
+export function planDePropuesta(vista: Pick<TemporadasVista, 'hoy' | 'temporadas'>): PlanDePropuesta | null {
+  const [actual, siguiente] = aniosQueSePuedenProponer(vista.hoy);
+  const plan = (year: number): PlanDePropuesta | null => {
+    const temporadas = vista.temporadas.filter((t) => !t.fechas.some((f) => f.year === year)).map((t) => lineaDePropuesta(t, year));
+    return temporadas.some((t) => t.fechas) ? { year, temporadas } : null;
+  };
+  const enCurso = plan(actual);
+  if (enCurso) return enCurso;
+  const sinNadaDelante = vista.temporadas.some(
+    (t) => t.fechas.length > 0 && !t.fechas.some((f) => f.momento === 'por_iniciar' || f.momento === 'en_venta'),
+  );
+  return sinNadaDelante ? plan(siguiente) : null;
+}
+
+function lineaDePropuesta(t: TemporadaResumen, year: number): PropuestaPlaneada {
+  const desde = fechasParaCopiar(t.fechas, year);
+  if (!desde) {
+    return { season_id: t.id, temporada: t.name, date_rule: t.date_rule, desde_anio: null, fechas: null, motivo: 'No tiene un año anterior de dónde copiar.' };
+  }
+  const p = proponerFechasTemporada(desde, t.date_rule, year);
+  return p.ok
+    ? { season_id: t.id, temporada: t.name, date_rule: t.date_rule, desde_anio: desde.year, fechas: p.fechas, motivo: null }
+    : { season_id: t.id, temporada: t.name, date_rule: t.date_rule, desde_anio: desde.year, fechas: null, motivo: p.motivo };
+}

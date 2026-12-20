@@ -2566,6 +2566,12 @@ tenants, inyección ni mensajes de Postgres expuestos). Lo confirmado se corrigi
 y se compra en diciembre. Propuesta: una acción «Proponer {año+1}» que copie las fechas del año anterior (fecha fija:
 +1 año; móvil: +364 días, que conserva el día de la semana) como propuesta.
 
+> **Saldada en código el 2026-12-19 (`[PQ.99.2]`, ficha firmada por Edgar).** Una corrección a la propuesta de arriba:
+> «+364 días» conserva el día de la semana pero no el ordinal (el tercer domingo de junio se corre de semana unos años
+> sí y otros no). La móvil se ancla en el fin de venta y busca el mismo día de la semana y el mismo ordinal del mes en
+> el año destino; las demás fechas guardan su distancia. La fija suma años, y el 29 de febrero cae en el 28. Una rota a
+> propósito con «+364 días» queda en rojo en la prueba de reglas.
+
 **Declarado, no corregido:** `origin` y `evidence` los afirma el cliente (se guardan como su declaración, no se
 cotejan); la vista de candidatos depende de `analytics.mv_sellout_monthly` (una reconstrucción con `DROP … CASCADE`
 la borraría y la API daría 500: quien reconstruya esa cadena tiene que recrearla).

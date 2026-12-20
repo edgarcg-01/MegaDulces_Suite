@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, Injector, OnInit, afterNextRender, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -12,10 +12,10 @@ import { InputNumberModule } from 'primeng/inputnumber';
 import { InputTextModule } from 'primeng/inputtext';
 import { TextareaModule } from 'primeng/textarea';
 import {
-  TEMPORADAS_LOTE_MAX, validarDecisionTemporada, validarFechasTemporada,
+  TEMPORADAS_LOTE_MAX, planDePropuesta, validarDecisionTemporada, validarFechasTemporada,
   type CandidatosTemporada, type ConfirmarFechasTemporadaDto, type DecisionProductoTemporadaDto,
   type DecisionTemporada, type FechasTemporada, type MomentoTemporada, type RecurrenciaTemporada, type ReposicionTemporada,
-  type TemporadaResumen, type TemporadasVista,
+  type FechasPropuestas, type PlanDePropuesta, type TemporadaResumen, type TemporadasVista,
 } from '@megadulces/contracts';
 import { coincideBusqueda } from '@megadulces/ui-web';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -27,6 +27,9 @@ import { Permission } from '../../../core/constants/permissions';
 import { TemporadasService } from '../temporadas.service';
 import { fechaRelevante, motivoTemporadas } from '../temporadas-reglas';
 import {
+  etiquetaProponer, fuentesDePropuesta, lineaDeFechas, otraPropuesta, proponibles, textoFaltaProponer, textoMovil, textoPropuesta,
+} from '../temporadas-proponer';
+import {
   avisosAlConfirmar, avisosAlDescartar, baseDeDecision, cuentasDeProductos, decididosEn, esFiltroLlego, filasDeProductos, filtrarFilas, seleccionQueSeVe, seMideEl, textoCayo,
   textoLlego, textoPorque, totalVenta,
   type FiltroLlego, type FilaProductoTemporada, type LlegoTemporada,
@@ -36,17 +39,22 @@ const MOMENTO: Record<MomentoTemporada, string> = { por_iniciar: 'Por iniciar', 
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 const PESOS = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 });
 
-/** Una temporada del calendario con su temporada-año relevante (`fechaRelevante`). */
+/**
+ * Una temporada del calendario con su temporada-año relevante (`fechaRelevante`) y, si la hay, la propuesta de
+ * OTRO año por confirmar (`otraPropuesta`, PQ.99.2): Navidad 2026 en venta y su 2027 propuesta.
+ */
 interface FilaCalendario {
   readonly t: TemporadaResumen;
   readonly f: FechasTemporada | null;
+  readonly otra: FechasTemporada | null;
 }
 
 /**
  * `[PQ.94]` Compras › Temporadas (PQ.99, primera entrega). Plan: FASE_PQ §19.8–§19.11.
  *
  * Dos vistas de una sola pregunta cada una:
- *  · Calendario — ¿qué temporada está en venta o viene, y qué falta confirmar?
+ *  · Calendario — ¿qué temporada está en venta o viene, y qué falta confirmar? (PQ.99.2: si falta dar de alta el
+ *    año, eso va primero, con «Proponer 2027» como la acción principal.)
  *  · Productos de una temporada-año — ¿cuáles son de esta temporada? Lo que propone la venta y lo decidido antes,
  *    en UNA tabla con su venta y, si no lo propone la venta, por qué (PQ.99.1, ficha D1–D5).
  *
@@ -98,6 +106,18 @@ interface FilaCalendario {
         <!-- ===== Calendario ===== -->
         <!-- Respuesta y cifras SOLO con el calendario leido: cargando o con error no se dibuja un cero. -->
         @if (vista() && !errorCal()) {
+          <!-- [PQ.99.2] Lo que espera decisión va primero: falta dar de alta un año. Mientras se vea, su botón es la acción principal. -->
+          @if (plan(); as p) {
+            <div class="tp-falta-anio">
+              <span class="tp-falta-anio-txt">{{ faltaTxt() }}</span>
+              @if (puedeGestionar()) {
+                <button pButton type="button" class="p-button-sm" [disabled]="ocupado()" (click)="abrirProponer()">
+                  <span class="p-button-label">Proponer {{ p.year }}</span>
+                </button>
+              }
+            </div>
+          }
+          @if (avisoCal()) { <p class="tp-aviso" id="tp-aviso-cal" tabindex="-1" role="status">{{ avisoCal() }}</p> }
           @if (respuestaCal()) { <p class="tp-respuesta" role="status">{{ respuestaCal() }}</p> }
           <app-metric-strip [items]="kpisCal()" density="compact" ariaLabel="Resumen del calendario de temporadas" />
         }
@@ -134,6 +154,8 @@ interface FilaCalendario {
                   @if (x.f) { <p-tag [value]="momento(x.f.momento)" severity="secondary" /> } @else { — }
                 </td>
                 <td role="cell" data-label="Fechas">
+                  <!-- [PQ.99.2] Un solo bloque: apilada en el celular, la línea de 2027 va debajo y no en una tercera columna. -->
+                  <div class="tp-celda">
                   @if (!x.f) {
                     <span class="tp-falta">sin definir</span>
                   } @else if (x.f.status === 'confirmada') {
@@ -142,6 +164,10 @@ interface FilaCalendario {
                   } @else {
                     <span class="tp-falta">Propuestas, sin confirmar</span>
                   }
+                  @if (x.otra; as o) {
+                    <span class="tp-sub tp-otra">{{ o.year }} · propuesta · {{ dia(o.sale_from) }} al {{ dia(o.sale_to) }}</span>
+                  }
+                  </div>
                 </td>
                 <td role="cell" data-label="Productos confirmados" class="comm-num">{{ x.t.productos.confirmados }}</td>
                 <td role="cell" data-label="Descartados" class="comm-num">{{ x.t.productos.descartados }}</td>
@@ -160,13 +186,27 @@ interface FilaCalendario {
                         </button>
                       }
                     }
+                    @if (x.otra && puedeGestionar()) {
+                      <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" (click)="abrirFechas(x.t, x.otra)"
+                              [attr.aria-label]="'Confirmar las fechas de ' + x.t.name + ' ' + x.otra.year">
+                        <span class="p-button-label">Confirmar {{ x.otra.year }}</span>
+                      </button>
+                    }
                   </div>
                 </td>
               </tr>
             </ng-template>
           </p-table>
-          @if (fuentePropuesta(); as fuente) {
-            <p class="tp-nota">De dónde salen las fechas propuestas: {{ fuente }}.</p>
+          <!-- [PQ.99.2] Con «Proponer», la fecha fija y la móvil salen de reglas distintas: una sola línea mentiría para la otra. -->
+          @if (fuentes().length === 1) {
+            <p class="tp-nota">De dónde salen las fechas propuestas: {{ fuentes()[0].fuente }}.</p>
+          } @else if (fuentes().length > 1) {
+            <div class="tp-nota">
+              De dónde salen las fechas propuestas:
+              <ul class="tp-fuentes">
+                @for (g of fuentes(); track g.fuente) { <li>{{ g.temporadas.join(', ') }}: {{ g.fuente }}.</li> }
+              </ul>
+            </div>
           }
         </app-load-state>
       } @else {
@@ -356,6 +396,39 @@ interface FilaCalendario {
         </div>
       </p-dialog>
 
+      <!-- ===== [PQ.99.2] Proponer las fechas de un año ===== -->
+      <p-dialog [visible]="dlgProponer()" (visibleChange)="dlgProponer.set($event)" [modal]="true" [draggable]="false"
+                [header]="'Proponer las fechas de ' + (planAbierto()?.year ?? '')" [style]="{ width: '40rem' }" appendTo="body">
+        <div class="tp-form">
+          <p class="tp-sub">Quedan como propuesta: no frenan ni marcan nada en Pedido hasta que alguien las confirme.</p>
+          <ul class="tp-lista">
+            @for (p of planAbierto()?.temporadas ?? []; track p.season_id) {
+              <li>
+                <span class="tp-pri">{{ p.temporada }}</span>
+                @if (p.fechas; as f) {
+                  <span>{{ linea(f) }}</span>
+                  <span class="tp-sub">copiadas de {{ p.desde_anio }}{{ p.date_rule === 'movil' ? ' · fecha móvil: ' + movil(f) : '' }}</span>
+                } @else {
+                  <span class="tp-falta">No se propone: {{ p.motivo }}</span>
+                }
+              </li>
+            }
+          </ul>
+          @if (!proponiblesAbierto().length) {
+            <p class="tp-sub" role="status">Ninguna se puede proponer: corrige primero las fechas del año anterior.</p>
+          }
+          @if (errorDlg()) { <p class="tp-error" role="alert">{{ errorDlg() }}</p> }
+          <div class="tp-acc">
+            <button pButton type="button" class="p-button-sm" [disabled]="!proponiblesAbierto().length || ocupado()" (click)="proponer()">
+              <span class="p-button-label">{{ ocupado() ? 'Proponiendo…' : botonProponer() }}</span>
+            </button>
+            <button pButton type="button" class="p-button-sm p-button-text" [disabled]="ocupado()" (click)="dlgProponer.set(false)">
+              <span class="p-button-label">Cancelar</span>
+            </button>
+          </div>
+        </div>
+      </p-dialog>
+
       <!-- ===== Confirmar o corregir fechas (mismo endpoint) ===== -->
       <p-dialog [visible]="dlgFechas()" (visibleChange)="dlgFechas.set($event)" [modal]="true" [draggable]="false"
                 [header]="(corrigiendo() ? 'Corregir' : 'Confirmar') + ' fechas de ' + (fechasDe()?.t?.name ?? '') + ' ' + (fechasDe()?.f?.year ?? '')"
@@ -402,6 +475,7 @@ export class ComprasTemporadasComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly location = inject(Location);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   readonly puedeGestionar = this.perms.has$(Permission.COMPRAS_TEMPORADAS_GESTIONAR);
   readonly loteMax = TEMPORADAS_LOTE_MAX;
@@ -432,6 +506,12 @@ export class ComprasTemporadasComponent implements OnInit {
   readonly dlgConfirmar = signal(false);
   readonly dlgDescartar = signal(false);
   readonly dlgFechas = signal(false);
+  /** [PQ.99.2] El plan tal como se abrió: lo que el diálogo muestra es lo que se manda, aunque el calendario se recargue. */
+  readonly dlgProponer = signal(false);
+  readonly planAbierto = signal<PlanDePropuesta | null>(null);
+  readonly proponiblesAbierto = computed(() => proponibles(this.planAbierto()));
+  /** [PQ.99.2] La línea después de proponer: lo creado, lo que ya estaba y lo que no se pudo. */
+  readonly avisoCal = signal<string | null>(null);
   readonly fechasDe = signal<{ t: TemporadaResumen; f: FechasTemporada } | null>(null);
   readonly ocupado = signal(false);
   readonly errorDlg = signal<string | null>(null);
@@ -467,7 +547,23 @@ export class ComprasTemporadasComponent implements OnInit {
    * sigue en venta no puede desaparecer del calendario.
    */
   readonly filas = computed<FilaCalendario[]>(() =>
-    (this.vista()?.temporadas ?? []).map((t) => ({ t, f: fechaRelevante(t.fechas) })));
+    (this.vista()?.temporadas ?? []).map((t) => {
+      const f = fechaRelevante(t.fechas);
+      return { t, f, otra: otraPropuesta(t.fechas, f) };
+    }));
+
+  /**
+   * [PQ.99.2] El año que falta proponer, con TODAS las fechas de cada temporada (no sólo la de la fila): el en curso
+   * si a alguna le falta; si no, el siguiente, en cuanto alguna temporada se queda sin nada por delante. `null` = nada.
+   */
+  readonly plan = computed<PlanDePropuesta | null>(() => {
+    const v = this.vista();
+    return v ? planDePropuesta(v) : null;
+  });
+  readonly faltaTxt = computed(() => {
+    const p = this.plan();
+    return p ? textoFaltaProponer(p) : '';
+  });
 
   readonly respuestaCal = computed(() => {
     const fs = this.filas();
@@ -499,11 +595,8 @@ export class ComprasTemporadasComponent implements OnInit {
     ];
   });
 
-  /** La fuente de la propuesta, una sola vez (es la misma para toda la siembra). */
-  readonly fuentePropuesta = computed(() => {
-    const f = this.filas().find((x) => x.f?.status === 'propuesta' && x.f.proposal_source)?.f;
-    return f?.proposal_source ?? null;
-  });
+  /** De dónde salen las fechas propuestas que se ven, agrupadas por origen (con la siembra, una sola para todas). */
+  readonly fuentes = computed(() => fuentesDePropuesta(this.filas()));
 
   // ── Derivados de la vista de productos ─────────────────────────────────────────────────────
   readonly temporadaAbierta = computed<TemporadaResumen | null>(() => {
@@ -724,6 +817,52 @@ export class ComprasTemporadasComponent implements OnInit {
         this.errorAccion.set(m); // por si el diálogo ya se cerró
       },
     });
+  }
+
+  // ── [PQ.99.2] Proponer el año ───────────────────────────────────────────────────────────────
+  abrirProponer(): void {
+    this.errorDlg.set(null);
+    this.errorAccion.set(null);
+    this.avisoCal.set(null);
+    this.planAbierto.set(this.plan());
+    this.dlgProponer.set(true);
+  }
+
+  proponer(): void {
+    const p = this.planAbierto();
+    if (!p || this.ocupado() || !this.proponiblesAbierto().length) return;
+    this.ocupado.set(true); // en el primer clic, antes de esperar la respuesta
+    this.errorDlg.set(null);
+    this.errorAccion.set(null);
+    this.api.proponer({ year: p.year }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.ocupado.set(false);
+        this.dlgProponer.set(false);
+        this.avisoCal.set(textoPropuesta(r, (s) => this.dia(s)));
+        this.cargarCalendario();
+        // El botón que abrió el diálogo desaparece con el aviso: el foco va a la respuesta, no se pierde en la página.
+        afterNextRender(() => document.getElementById('tp-aviso-cal')?.focus(), { injector: this.injector });
+      },
+      error: (e) => {
+        this.ocupado.set(false);
+        // El servidor propone todo en una sola transacción: si falla, no quedó ninguna fecha a medias.
+        const m = `No se propuso ninguna fecha. ${this.mensajeDe(e, 'proponer las fechas')}`;
+        this.errorDlg.set(m);
+        this.errorAccion.set(m); // por si el diálogo ya se cerró
+      },
+    });
+  }
+
+  botonProponer(): string {
+    return etiquetaProponer(this.proponiblesAbierto().length);
+  }
+
+  linea(f: FechasPropuestas): string {
+    return lineaDeFechas(f, (s) => this.dia(s));
+  }
+
+  movil(f: FechasPropuestas): string {
+    return textoMovil(f.sale_to);
   }
 
   // ── Confirmar fechas ────────────────────────────────────────────────────────────────────────

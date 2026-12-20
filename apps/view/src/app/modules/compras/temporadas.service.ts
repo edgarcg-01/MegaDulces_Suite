@@ -3,7 +3,7 @@ import { inject, Injectable } from '@angular/core';
 import type { Observable } from 'rxjs';
 import type {
   CandidatosTemporada, ConfirmarFechasTemporadaDto, ConfirmarFechasTemporadaRespuesta,
-  DecisionesTemporadaDto, DecisionesTemporadaRespuesta, TemporadasVista,
+  DecisionesTemporadaDto, DecisionesTemporadaRespuesta, ProponerAnioTemporadasDto, ProponerAnioTemporadasRespuesta, TemporadasVista,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -28,6 +28,11 @@ export class TemporadasService {
   /** Lote parcial: la respuesta dice cuántos entraron y cuáles no, con su motivo. */
   decidir(seasonId: string, dto: DecisionesTemporadaDto): Observable<DecisionesTemporadaRespuesta> {
     return this.http.post<DecisionesTemporadaRespuesta>(`${this.base}/${encodeURIComponent(seasonId)}/decisiones`, dto);
+  }
+
+  /** [PQ.99.2] Propone las fechas de un año (el en curso o el siguiente) en las temporadas que no lo tienen. Repetir no duplica. */
+  proponer(dto: ProponerAnioTemporadasDto): Observable<ProponerAnioTemporadasRespuesta> {
+    return this.http.post<ProponerAnioTemporadasRespuesta>(`${this.base}/proponer`, dto);
   }
 
   confirmarFechas(seasonDateId: string, dto: ConfirmarFechasTemporadaDto): Observable<ConfirmarFechasTemporadaRespuesta> {
