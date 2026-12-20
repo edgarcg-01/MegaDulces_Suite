@@ -512,6 +512,27 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-18 — `[MSP.4]` Mesa de Servicio · Presupuestos: el traslado ya existe, y el cuello es el dictamen
+
+Checkpoint de Sistemas, medido en pg-prod (sólo lectura, `system_identifier` verificado).
+
+- **El traslado de TI a Presupuestos funciona sin código desde `[MSP.7]`.** La lista de quién levanta
+  (`requester_positions`) también decide quién ve el área en «Transferir»: el diálogo usa el mismo catálogo y el
+  servidor no revisa el puesto al trasladar. Hubo 3 traslados de TI a «Compra de activos» (12 y 14 de diciembre). Hoy
+  lo pueden hacer los 2 coordinadores activos de Mantenimiento y 3 de los 5 de TI. Los dos primeros llegaron sin
+  asignar, mientras que lo levantado directo se asigna solo a la coordinación. Es lo que pedía `[MSP.5.0]`, revertido
+  el 2026-11-25; si queda así lo decide Edgar (Tablero PM).
+- **El cuello es el dictamen, no el botón de la orden.** El área tiene 12 solicitudes y 1 con dictamen (la de prueba,
+  «no autorizada»): ninguna se ha autorizado nunca, y 11 siguen abiertas sin dictamen, 9 con más de 5 días. Sin
+  «Autorizado» el servidor no genera la orden, así que la Mesa sigue con 0 órdenes en 255 solicitudes y `[MSP.4]`
+  sigue 🔨.
+- **Configuración hecha en pantalla, sin migración ni código:** el área Procesos Administrativos recibió como técnicos
+  a cinco personas de Compras (gerencia, auxiliares, abastecimiento y operaciones), cada una con el permiso de atender.
+- **Lo que enseña:**
+  - Una lista de permisos gobierna todos los actos que leen el mismo catálogo. Al ampliar quién levanta se amplió
+    quién traslada, y nadie lo pidió con ese nombre. Antes de ampliar una lista, buscar quién más la lee.
+  - Un cero se investiga desde el primer paso del flujo. «0 órdenes» parecía desuso del botón de la orden, y el paso
+    que nadie ha dado es el anterior: la autorización.
 ## 2026-12-18 — `[P2.9 paso 4]` En prod: lo que se captura en cajas ya fecha en la unidad del inventario
 
 **Qué pasó:** #593 se fusionó y la migración `20261120172724` se aplicó el 2026-11-21 (batch 1233); el primer renglón con el código nuevo es del 2026-11-23. El «después», medido en prod (sólo lectura, 2026-12-18): 68 renglones en 6 sucursales, 44 fecharon todo, 11 parcial, 10 sin existencia sin fecha, 3 por la unidad y **0** por no tener clave. 9 renglones en una presentación con factor declararon **780** unidades base de 77 capturadas; antes se habrían declarado a lo más 77. Tracker, ADR-125 y plan de fase pasan a ✅. Este cierre ya se había propuesto en #613 (2026-11-24), que Edgar cerró sin fusionar el 2026-11-25 sin dejar comentario; se rehace sobre el `main` de hoy y con las cifras medidas de nuevo.
