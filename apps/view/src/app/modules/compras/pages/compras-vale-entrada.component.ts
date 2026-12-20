@@ -9,6 +9,7 @@ import { SelectModule } from 'primeng/select';
 import { InputTextModule } from 'primeng/inputtext';
 import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
+import { DatePickerModule } from 'primeng/datepicker';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import { warehouseName } from '@megadulces/contracts';
 import {
@@ -21,8 +22,14 @@ import { MetricStripComponent, type MetricStripItem } from '../../../shared/comp
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { money } from '../../../shared/util/money.util';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
+import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
+import { exportXlsx, type XlsxCol } from '../../../shared/export/xlsx-export';
 import { AvisosEntregaService } from '../avisos-entrega.service';
 import { VALE_ENTRADA_TABS } from '../cadena-compra-tabs';
+import {
+  SIN_RANGO_DIAS, camposDeAviso, camposDeFactura, cumpleFiltroKepler, enRangoDias, fechaLocalDeIso, filtroKeplerDeLaDireccion,
+  hayRangoDias, isoDeFechaLocal, rangoDeLaDireccion, textoDelRango, type FiltroKepler, type RangoDias,
+} from '../vale-entrada-filtros';
 
 /** La sucursal piloto del vale (anexo R, DR37): la pantalla abre ahí si la persona la ve (DN4). */
 export const SUCURSAL_PILOTO_VALE = '01';
@@ -93,7 +100,7 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, FormsModule, ButtonModule, TableModule, SelectModule, InputTextModule, IconFieldModule, InputIconModule,
-    PageTabsComponent, LoadStateComponent, MetricStripComponent, FreshnessPillComponent],
+    DatePickerModule, PageTabsComponent, LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SegmentedComponent],
   template: `
     <div class="surf-page in ve">
       <header class="surf-page-head">
@@ -123,9 +130,27 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
           <p-iconfield class="ve-buscar">
             <p-inputicon class="pi pi-search" />
             <input pInputText type="search" enterkeyhint="search" autocomplete="off" [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event)"
-                   placeholder="Folio, proveedor o RFC" aria-label="Buscar factura" />
+                   placeholder="Folio, proveedor, RFC, UUID o importe" aria-label="Buscar por folio, proveedor, RFC, UUID o importe" />
           </p-iconfield>
-          <span class="ve-cuenta">{{ cuenta() }}</span>
+          <div class="ve-campo">
+            <label for="ve-rango">{{ vista === 'confirmadas' ? 'Confirmado' : 'Emitida' }}</label>
+            <p-datepicker inputId="ve-rango" selectionMode="range" [ngModel]="rangoSel()" (ngModelChange)="cambiarRango($event)"
+                          (onClose)="alCerrarRango()" (onClear)="quitarRango()" dateFormat="dd/mm/yy" [readonlyInput]="true"
+                          [showIcon]="true" [showClear]="true" appendTo="body" placeholder="Todas las fechas" class="ve-rango" />
+          </div>
+          @if (vista === 'confirmadas' && datos()?.applied_measured) {
+            <app-segmented [options]="opcionesKepler" [value]="enKepler()" (valueChange)="enKepler.set($any($event))" ariaLabel="En Kepler" />
+          }
+          <span class="ve-cuenta" aria-live="polite">{{ cuenta() }}</span>
+          @if (hayFiltros()) {
+            <button pButton type="button" class="p-button-text p-button-sm" (click)="quitarFiltros()">
+              <span class="p-button-label">Quitar filtros</span>
+            </button>
+          }
+          <button pButton type="button" class="p-button-text p-button-sm ve-exportar" icon="pi pi-download" (click)="exportar()"
+                  [disabled]="vista === 'confirmadas' ? !confirmadas().length : !filas().length" aria-label="Exportar lo que se ve a Excel">
+            <span class="p-button-label">Exportar</span>
+          </button>
         </div>
         @for (n of d.notes; track n) { <p class="ve-nota">{{ n }}</p> }
       }
@@ -138,8 +163,8 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
         } @else if (vista === 'pendientes') {
           @if (!filas().length) {
             <app-load-state [isEmpty]="true" emptyIcon="pi-check-circle"
-                            [emptyTitle]="busqueda() ? 'Ninguna factura coincide' : 'Nada por registrar'"
-                            [emptyHint]="busqueda() ? 'Quita el texto de la búsqueda o elige otra sucursal.' : vacioPendientes()" />
+                            [emptyTitle]="hayFiltros() ? 'Ninguna factura coincide' : 'Nada por registrar'"
+                            [emptyHint]="hayFiltros() ? 'Quita los filtros o elige otra sucursal.' : vacioPendientes()" />
           } @else {
             <p-table [value]="filas()" size="small" class="surf-table surf-table--sticky dt-stack" dataKey="uuid"
                      sortField="fecha" [sortOrder]="1" [rowHover]="true">
@@ -207,8 +232,8 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
         } @else {
           @if (!confirmadas().length) {
             <app-load-state [isEmpty]="true" emptyIcon="pi-inbox"
-                            [emptyTitle]="busqueda() ? 'Ningún aviso coincide' : 'Sin avisos confirmados'"
-                            [emptyHint]="busqueda() ? 'Quita el texto de la búsqueda o elige otra sucursal.' : vacioConfirmadas()" />
+                            [emptyTitle]="hayFiltros() ? 'Ningún aviso coincide' : 'Sin avisos confirmados'"
+                            [emptyHint]="hayFiltros() ? 'Quita los filtros o elige otra sucursal.' : vacioConfirmadas()" />
           } @else {
             <p-table [value]="confirmadas()" size="small" class="surf-table surf-table--sticky dt-stack" dataKey="id"
                      sortField="created_at" [sortOrder]="-1" [rowHover]="true">
@@ -271,6 +296,10 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
     .ve-buscar { flex: 1 1 16rem; max-width: 24rem; }
     .ve-buscar input { width: 100%; }
     .ve-cuenta { color: var(--text-muted); font-size: var(--fs-sm); }
+    .ve-campo { display: flex; align-items: center; gap: var(--sp-2); }
+    .ve-campo label { color: var(--text-muted); font-size: var(--fs-sm); }
+    .ve-rango { min-width: 13rem; }
+    .ve-exportar { margin-left: auto; }
     .ve-nota { margin: 0 0 var(--sp-2); color: var(--text-muted); font-size: var(--fs-sm); }
     .ve-destinos { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); }
     .ve-destino { color: var(--text-main); text-decoration: underline; text-underline-offset: 2px; min-height: 2rem; display: inline-flex; align-items: center; }
@@ -302,20 +331,33 @@ export class ComprasValeEntradaComponent implements OnInit {
   /** '' = toda la red. Lo que pidió la dirección manda; si no, la piloto cuando se ve (se resuelve al cargar). */
   readonly sucursal = signal<string>(this.route.snapshot.queryParamMap.get('sucursal') ?? SUCURSAL_PILOTO_VALE);
   readonly busqueda = signal<string>(this.route.snapshot.queryParamMap.get('q') ?? '');
+  /** Rango de días (emitida en «Por registrar», confirmado en «Confirmadas»). Recorta la tira, la tabla y el total por igual. */
+  readonly rango = signal<RangoDias>(rangoDeLaDireccion(this.route.snapshot.queryParamMap.get('desde'), this.route.snapshot.queryParamMap.get('hasta')));
+  /** Lo que muestra el calendario mientras se elige el segundo día. */
+  readonly rangoSel = signal<Date[] | null>(hayRangoDias(this.rango())
+    ? [fechaLocalDeIso(this.rango().desde ?? this.rango().hasta!), fechaLocalDeIso(this.rango().hasta ?? this.rango().desde!)]
+    : null);
+  readonly enKepler = signal<FiltroKepler>(filtroKeplerDeLaDireccion(this.route.snapshot.queryParamMap.get('kepler')));
+  readonly opcionesKepler: SegOption[] = [
+    { label: 'Todas', value: 'todas' }, { label: 'Sin aplicar', value: 'sin-aplicar' }, { label: 'Aplicadas', value: 'aplicadas' },
+  ];
   private readonly hoyMx = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' }).format(new Date());
 
-  private readonly todas = computed(() => filasPorRegistrar(this.datos()?.pending ?? [], this.sucursal()));
-  readonly filas = computed(() => filtrarPorBusqueda(this.todas(), this.busqueda(),
-    (f) => [f.factura, f.proveedor, f.rfc, ...f.destinos.map((d) => d.supplier_name)]));
+  private readonly todas = computed(() => filasPorRegistrar(this.datos()?.pending ?? [], this.sucursal())
+    .filter((f) => enRangoDias(f.fecha, this.rango())));
+  readonly filas = computed(() => filtrarPorBusqueda(this.todas(), this.busqueda(), camposDeFactura));
   readonly totalFilas = computed(() => Math.round(this.filas().reduce((s, f) => s + Math.round((f.total ?? 0) * 100), 0)) / 100);
   /** Facturas visibles sin total: el pie las dice en vez de sumarlas como cero. */
   readonly sinTotal = computed(() => this.filas().filter((f) => f.total == null).length);
 
   private readonly todasConfirmadas = computed<FilaConfirmada[]>(() => (this.datos()?.confirmed ?? [])
-    .filter((a) => !this.sucursal() || a.sucursal === this.sucursal())
+    .filter((a) => (!this.sucursal() || a.sucursal === this.sucursal()) && enRangoDias(this.diaMx(a.created_at), this.rango()))
     .map((a) => ({ ...a, factura: folioDe(a), proveedor: a.issuer_name ?? a.supplier_code, aplicada: a.applied ? `Aplicada ${a.applied.folio}` : '' })));
-  readonly confirmadas = computed(() => filtrarPorBusqueda(this.todasConfirmadas(), this.busqueda(),
-    (a) => [a.factura, a.proveedor, a.supplier_code, a.created_by]));
+  /** «Sin aplicar» sólo filtra si se midió la aplicación: sin dato, el filtro no se ofrece y no recorta. */
+  private readonly kepler = computed<FiltroKepler>(() => (this.datos()?.applied_measured ? this.enKepler() : 'todas'));
+  readonly confirmadas = computed(() => filtrarPorBusqueda(
+    this.todasConfirmadas().filter((a) => cumpleFiltroKepler(a, this.kepler())), this.busqueda(),
+    (a) => [...camposDeAviso(a), a.created_by]));
   readonly totalConfirmadas = computed(() => Math.round(this.confirmadas().reduce((s, a) => s + Math.round((a.total_with_tax ?? 0) * 100), 0)) / 100);
 
   /** Cuántas facturas lleva cada sucursal: la de toda la red es el número de facturas, nunca la suma (una cae en varias). */
@@ -335,11 +377,12 @@ export class ComprasValeEntradaComponent implements OnInit {
 
   readonly cifras = computed<MetricStripItem[]>(() => {
     const donde = this.sucursal() ? warehouseName(this.sucursal()) : 'toda la red';
+    const rangoTxt = textoDelRango(this.rango()) ? ` · ${textoDelRango(this.rango())}` : '';
     if (this.vista === 'confirmadas') {
       const c = this.todasConfirmadas();
       const medido = !!this.datos()?.applied_measured;
       return [
-        { label: 'Confirmadas', value: c.length, format: 'number', sub: `${this.datos()?.confirmed_window_days ?? 30} días · ${donde}` },
+        { label: 'Confirmadas', value: c.length, format: 'number', sub: `${this.datos()?.confirmed_window_days ?? 30} días · ${donde}${rangoTxt}` },
         medido
           ? { label: 'Sin aplicar en Kepler', value: c.filter((a) => !a.applied).length, format: 'number', sub: 'la factura aún no se aplica allá' }
           : { label: 'Sin aplicar en Kepler', value: '—', format: 'text', sub: 'sin dato' },
@@ -354,7 +397,7 @@ export class ComprasValeEntradaComponent implements OnInit {
       .filter(Boolean).join(' · ');
     return [
       { label: 'Por registrar', value: t.length, format: 'number',
-        sub: `facturas de ${d?.window_days ?? 15} días · ${universo}${avisos ? ` · ${avisos}` : ''}` },
+        sub: `facturas de ${d?.window_days ?? 15} días · ${universo}${rangoTxt}${avisos ? ` · ${avisos}` : ''}` },
       { label: 'La más antigua', value: vieja ? `${diasDesde(vieja, this.hoyMx)} días` : '—', format: 'text', sub: vieja ? `emitida el ${this.dia(vieja)}` : 'sin facturas' },
     ];
   });
@@ -363,8 +406,13 @@ export class ComprasValeEntradaComponent implements OnInit {
     const [n, de] = this.vista === 'confirmadas'
       ? [this.confirmadas().length, this.todasConfirmadas().length]
       : [this.filas().length, this.todas().length];
-    return this.busqueda() ? `${n} de ${de}` : '';
+    const recorta = this.busqueda().trim() || (this.vista === 'confirmadas' && this.kepler() !== 'todas');
+    return recorta ? `${n} de ${de}` : '';
   });
+
+  /** Búsqueda, rango o «En Kepler»: la sucursal no cuenta, es el universo y no un filtro que se quite. */
+  readonly hayFiltros = computed(() => !!this.busqueda().trim() || hayRangoDias(this.rango())
+    || (this.vista === 'confirmadas' && this.kepler() !== 'todas'));
 
   constructor() {
     // Los filtros viajan en la dirección: un enlace compartido abre lo mismo.
@@ -372,6 +420,10 @@ export class ComprasValeEntradaComponent implements OnInit {
       const params = new URLSearchParams();
       params.set('sucursal', this.sucursal());
       if (this.busqueda().trim()) params.set('q', this.busqueda().trim());
+      const r = this.rango();
+      if (r.desde) params.set('desde', r.desde);
+      if (r.hasta) params.set('hasta', r.hasta);
+      if (this.vista === 'confirmadas' && this.enKepler() !== 'todas') params.set('kepler', this.enKepler());
       this.location.replaceState(this.location.path().split('?')[0], params.toString());
     });
   }
@@ -434,6 +486,65 @@ export class ComprasValeEntradaComponent implements OnInit {
   /** `[PQ.112.5]` N2.3 — «Volver» en Emparejar y en el aviso regresa a esta lista, con la misma sucursal. */
   paramsVolver(lista: 'vale-entrada' | 'vale-confirmadas'): Record<string, string> {
     return { from: lista, from_branch: this.sucursal() };
+  }
+
+  cambiarRango(r: Date[] | null): void {
+    if (!r || !r[0]) { this.quitarRango(); return; }
+    this.rangoSel.set(r);
+    if (r[1]) this.rango.set({ desde: isoDeFechaLocal(r[0]), hasta: isoDeFechaLocal(r[1]) });
+  }
+
+  /** Cerrar el calendario con un solo día elegido filtra ese día, en vez de quedar a medias. */
+  alCerrarRango(): void {
+    const r = this.rangoSel();
+    if (r?.[0] && !r[1]) {
+      this.rangoSel.set([r[0], r[0]]);
+      this.rango.set({ desde: isoDeFechaLocal(r[0]), hasta: isoDeFechaLocal(r[0]) });
+    }
+  }
+
+  quitarRango(): void {
+    this.rangoSel.set(null);
+    this.rango.set(SIN_RANGO_DIAS);
+  }
+
+  quitarFiltros(): void {
+    this.busqueda.set('');
+    this.quitarRango();
+    this.enKepler.set('todas');
+  }
+
+  /** Exporta lo que se ve: la misma sucursal, rango, búsqueda y orden de llegada que la tabla. */
+  exportar(): void {
+    const donde = this.sucursal() ? warehouseName(this.sucursal()) : 'Toda la red';
+    const filtros = [donde, textoDelRango(this.rango()), this.busqueda().trim() ? `búsqueda «${this.busqueda().trim()}»` : '',
+      this.vista === 'confirmadas' && this.kepler() !== 'todas' ? (this.kepler() === 'aplicadas' ? 'aplicadas en Kepler' : 'sin aplicar en Kepler') : '']
+      .filter(Boolean).join(' · ');
+    if (this.vista === 'confirmadas') {
+      const cols: XlsxCol<FilaConfirmada>[] = [
+        { header: 'Confirmado', get: (a) => this.diaMx(a.created_at), type: 'text', width: 12 },
+        { header: 'Confirmó', get: (a) => a.created_by, type: 'text', width: 22 },
+        { header: 'Sucursal', get: (a) => warehouseName(a.sucursal), type: 'text', width: 20 },
+        { header: 'Factura', get: (a) => a.factura, type: 'text', width: 16 },
+        { header: 'UUID', get: (a) => a.uuid, type: 'text', width: 38 },
+        { header: 'Proveedor', get: (a) => a.proveedor, type: 'text', width: 36 },
+        { header: 'Total con impuestos', get: (a) => a.total_with_tax, type: 'money', width: 16, total: true },
+        { header: 'Conceptos con OC', get: (a) => `${a.linked_lines} de ${a.lines}`, type: 'text', width: 14 },
+        { header: 'En Kepler', get: (a) => (a.applied ? `Aplicada ${a.applied.folio}` : this.datos()?.applied_measured ? 'Sin aplicar' : 'Sin dato'), type: 'text', width: 18 },
+      ];
+      void exportXlsx(`vale-entrada-confirmadas-${this.hoyMx}`, [{ name: 'Confirmadas', cols, rows: this.confirmadas(), title: 'Vale de entrada · Confirmadas', subtitle: filtros }]);
+      return;
+    }
+    const cols: XlsxCol<FilaPorRegistrar>[] = [
+      { header: 'Emitida', get: (f) => f.fecha.slice(0, 10), type: 'text', width: 12 },
+      { header: 'Factura', get: (f) => f.factura, type: 'text', width: 16 },
+      { header: 'UUID', get: (f) => f.uuid, type: 'text', width: 38 },
+      { header: 'Proveedor', get: (f) => f.proveedor, type: 'text', width: 36 },
+      { header: 'RFC', get: (f) => f.rfc, type: 'text', width: 15 },
+      { header: 'Total con impuestos', get: (f) => f.total, type: 'money', width: 16, total: true },
+      { header: 'Puede ir a', get: (f) => this.sucursalesDe(f).map((s) => warehouseName(s.sucursal)).join(', '), type: 'text', width: 30 },
+    ];
+    void exportXlsx(`vale-entrada-por-registrar-${this.hoyMx}`, [{ name: 'Por registrar', cols, rows: this.filas(), title: 'Vale de entrada · Por registrar', subtitle: filtros }]);
   }
 
   vacioPendientes(): string {

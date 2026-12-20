@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { Location } from '@angular/common';
+import { vi } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
@@ -185,5 +187,69 @@ describe('[PQ.112.5] N2.3 — Emparejar y el aviso saben a qué lista volver', (
     const qs = new URLSearchParams(emparejar.getAttribute('href')!.split('?')[1]);
     expect([qs.get('uuid') !== null, qs.get('sucursal'), qs.get('from'), qs.get('from_branch')]).toEqual([true, '01', 'vale-entrada', '01']);
     expect(m.c.paramsVolver('vale-confirmadas')).toEqual({ from: 'vale-confirmadas', from_branch: '01' });
+  });
+});
+
+describe('[PQ.112.5] N2.3 — los filtros: rango, importe, UUID y «En Kepler»', () => {
+  const aplicado = {
+    id: 'aviso-2', sucursal: '01', supplier_code: 'PRV01', uuid: '22222222-2222-4222-8222-222222222010', serie: 'B', folio: '78',
+    invoice_date: '2026-12-12', issuer_name: 'PROVEEDOR UNO', total_with_tax: 750, lines: 2, linked_lines: 2,
+    created_by: 'compras2', created_at: '2026-12-13T17:00:00.000Z', applied: { folio: '0009001' },
+  } as BandejaValeEntrada['confirmed'][number];
+
+  it('el rango de la dirección recorta la tira, la tabla y el total por igual, y vuelve a la dirección', () => {
+    const m = montar('pendientes', { sucursal: '01', desde: '2026-12-12', hasta: '2026-12-12' });
+    const url = vi.spyOn(TestBed.inject(Location), 'replaceState');
+    m.responder(BANDEJA());
+    const t = m.ver();
+    expect(m.c.filas().map((f) => f.factura)).toEqual(['A-1002']);
+    expect(m.c.cifras()[0].value).toBe(1);
+    expect(t).toContain('del 12/12/26');
+    expect(m.c.totalFilas()).toBe(200);
+    m.c.busqueda.set('1002');
+    m.fixture.detectChanges();
+    const qs = new URLSearchParams(url.mock.calls.at(-1)![1]);
+    expect([qs.get('desde'), qs.get('hasta'), qs.get('q')]).toEqual(['2026-12-12', '2026-12-12', '1002']);
+  });
+
+  it('un rango sin facturas dice «Quita los filtros», no «Nada por registrar»', () => {
+    const m = montar('pendientes', { sucursal: '01', desde: '2026-11-01', hasta: '2026-11-30' });
+    m.responder(BANDEJA());
+    const t = m.ver();
+    expect(t).toContain('Ninguna factura coincide');
+    expect(t).toContain('Quita los filtros');
+    m.c.quitarFiltros();
+    expect(m.c.filas().length).toBe(2);
+  });
+
+  it('se busca por el importe como se ve, como se dicta y por el UUID', () => {
+    const m = montar('pendientes', { sucursal: '01' });
+    m.responder(BANDEJA());
+    for (const q of ['$200.00', '200.00', '22222222-2222-4222-8222-222222222002']) {
+      m.c.busqueda.set(q);
+      expect(m.c.filas().map((f) => f.factura)).toEqual(['A-1002']);
+    }
+    m.c.busqueda.set('$555,555.55');
+    expect(m.c.filas()).toEqual([]);
+  });
+
+  it('confirmadas: «Aplicadas» deja sólo lo que Kepler aplicó, se busca por su folio y dice cuántas de cuántas', () => {
+    const m = montar('confirmadas', { sucursal: '01', kepler: 'aplicadas' });
+    m.responder(BANDEJA({ confirmed: [...BANDEJA().confirmed, aplicado] }));
+    expect(m.c.confirmadas().map((a) => a.id)).toEqual(['aviso-2']);
+    expect(m.ver()).toContain('1 de 2');
+    m.c.enKepler.set('sin-aplicar');
+    expect(m.c.confirmadas().map((a) => a.id)).toEqual(['aviso-1']);
+    m.c.enKepler.set('todas');
+    m.c.busqueda.set('0009001');
+    expect(m.c.confirmadas().map((a) => a.id)).toEqual(['aviso-2']);
+  });
+
+  it('sin la aplicación medida, «En Kepler» no recorta ni se ofrece aunque la dirección lo pida', () => {
+    const m = montar('confirmadas', { sucursal: '01', kepler: 'sin-aplicar' });
+    m.responder(BANDEJA({ applied_measured: false, confirmed: [...BANDEJA().confirmed, aplicado] }));
+    expect(m.c.confirmadas().length).toBe(2);
+    expect(m.el.querySelector('app-segmented')).toBeNull();
+    expect(m.c.hayFiltros()).toBe(false);
   });
 });
