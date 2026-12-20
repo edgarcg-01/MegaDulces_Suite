@@ -27,7 +27,7 @@ import { BANCOS_CONCILIACION_TABS } from '../../bancos-conciliacion-tabs';
 import { DeQuienEsDepositoComponent } from '../../components/de-quien-es-deposito.component';
 import { RangoDeLlegadaComponent, rangoDeLaUrl, type RangoDeLlegada } from '../../components/rango-de-llegada.component';
 import { DepositosPorIdentificarApi } from '../../depositos-por-identificar.service';
-import { LISTA, LISTA_DE, buscables, cuando, cuentaDe, cuentasAtrasadas, dePeriodo, diaCorto, enUnaLinea, leerImporte, ordenar, periodo, plural, porCuenta, porQue, quienGano, sumar } from './depositos.ui';
+import { LISTA, LISTA_DE, buscables, cuando, cuentaDe, cuentasAtrasadas, cuentasConHueco, dePeriodo, diaCorto, enUnaLinea, leerImporte, ordenar, periodo, plural, porCuenta, porQue, quienGano, sumar } from './depositos.ui';
 
 type Fila = DepositoPorIdentificarDto & { cuenta_t: string; concepto: string };
 interface Reciente { act_id: string; que: string; importe: number }
@@ -295,7 +295,9 @@ export class FinanzasDepositosPorIdentificarComponent implements OnInit, HasUnsa
     if (!d.descarga_hasta) return { titulo: 'No hay estado de cuenta de esos días', detalle: `Falta la descarga del banco ${dePeriodo(d.desde, d.hasta)}.` };
     const dias = periodo(d.desde, d.descarga_hasta < d.hasta ? d.descarga_hasta : d.hasta);
     const n = d.depositos.length, ya = d.solos + d.por_persona, miles = ya.toLocaleString('es-MX');
-    const atrasadas = d.atrasadas.length ? ` ${cuentasAtrasadas(d.atrasadas)}` : '';
+    // [CSU.51] R1.1 Un día en medio sin subir pesa como una cuenta atrasada: de esos días no se sabe si falta alguno.
+    const faltan = [cuentasConHueco(d.huecos), cuentasAtrasadas(d.atrasadas)].filter(Boolean).join(' ');
+    const atrasadas = faltan ? ` ${faltan}` : '';
     if (!n) {
       const cuantos = ya === 1 ? `El que llegó ${dias} ya está identificado.` : `Los ${miles} que llegaron ${dias} ya están identificados.`;
       // Con una cuenta atrasada no se sabe si falta alguno: sólo que de lo subido, ninguno.

@@ -8,6 +8,7 @@ import { acreedoresDeLasCuentas, terminalesDeLaVentana } from '../comisiones-kep
 import { depositoDeTarjeta } from '../comisiones-kepler/comisiones-kepler.armador';
 import { calendarioBancarioDe } from '../depositos-terminal/depositos-terminal.query';
 import { diaDeDeposito } from '../depositos-terminal/detector';
+import { roturasDeLaDescarga, type ArchivoParaCuadre, type RoturaDelCuadre, type SaldoDelBanco } from '../estado-de-cuenta/cuadre-de-la-descarga';
 import { referenciaDelDepositante } from '../estado-de-cuenta/referencia-del-depositante';
 import { colasPorCuenta, type ContextoDeLectura, type ReglaDeCola } from './identificacion';
 
@@ -74,12 +75,22 @@ export interface RespuestaGuardada {
 
 /** Hasta dónde llega el estado de cuenta subido de una cuenta. */
 export interface CoberturaDeCuenta {
+  /** `finance.bank_accounts.id`. Siempre viene de la base; las pruebas que no lo necesitan lo omiten. */
+  id?: string;
   banco: string;
   cuenta: string;
   /** El último día que cubre lo subido, de cualquier fecha. `null` = nunca se ha subido. */
   hasta: string | null;
   /** El último día DEL RANGO que está cubierto. `null` = de esos días no hay archivo. */
   en_rango: string | null;
+}
+
+/** `[CSU.51]` R1.1 — Días del rango en que el saldo de una cuenta no sigue de un archivo al otro: le faltan movimientos. */
+export interface HuecoDeCuenta {
+  banco: string;
+  cuenta: string;
+  desde: string;
+  hasta: string;
 }
 
 export interface HechosDelRango {
@@ -142,12 +153,61 @@ export async function leerUltimosClics(db: Db, tenantId: string, persona: string
  */
 export async function leerCobertura(db: Db, tenantId: string, desde: string, hasta: string): Promise<CoberturaDeCuenta[]> {
   return (await db.raw(`
-    SELECT btrim(coalesce(ba.bank, '')) AS banco, btrim(ba.account_label) AS cuenta, to_char(max(f.date_to), 'YYYY-MM-DD') AS hasta,
+    SELECT ba.id::text AS id, btrim(coalesce(ba.bank, '')) AS banco, btrim(ba.account_label) AS cuenta, to_char(max(f.date_to), 'YYYY-MM-DD') AS hasta,
            to_char(max(least(f.date_to, ?::date)) FILTER (WHERE f.date_from <= ?::date AND f.date_to >= ?::date), 'YYYY-MM-DD') AS en_rango
       FROM finance.bank_accounts ba
       LEFT JOIN finance.bank_statement_files f ON f.bank_account_id = ba.id AND f.tenant_id = ba.tenant_id
      WHERE ba.tenant_id = ? AND ba.kind = 'bank' AND ba.active
-     GROUP BY ba.id HAVING NOT ${sqlCuentaDormida('ba')} ORDER BY 1, 2`, [hasta, hasta, desde, tenantId])).rows;
+     GROUP BY ba.id HAVING NOT ${sqlCuentaDormida('ba')} ORDER BY 2, 3`, [hasta, hasta, desde, tenantId])).rows;
+}
+
+/**
+ * `[CSU.51]` R1.1 — **Los días en medio que no se subieron.** «No te falta ninguno» sólo se puede decir si el estado de
+ * cuenta va de punta a punta: con el 7 y el 9 subidos y el 8 no, los depósitos del 8 no están en la lista y nadie lo sabía
+ * (Banamex, medido el 2026-12-17). Se juzga con el cuadre de Bancos (`roturasDeLaDescarga`, `[CB.73]`): un día sin archivo
+ * en el que el saldo no se movió no es hueco; uno en el que sí se movió, sí.
+ *
+ * Lee los archivos que tocan el rango y, de cada cuenta, el último que terminó antes (de ahí sale el saldo con que debe
+ * abrir el siguiente) y el primero que empieza después (sin él, un hueco al final del rango no se ve), y de los renglones
+ * sólo los saldos que coinciden con el que abre un archivo encimado, en su semana: es lo único que el cuadre les pregunta.
+ */
+export async function leerHuecos(db: Db, tenantId: string, cuentas: readonly CoberturaDeCuenta[], desde: string, hasta: string): Promise<HuecoDeCuenta[]> {
+  const deId = new Map(cuentas.flatMap((c) => (c.id && c.hasta ? [[c.id, c] as const] : [])));
+  if (!deId.size) return [];
+  const archivos = (await db.raw(`
+    SELECT f.bank_account_id::text AS id, to_char(f.date_from, 'YYYY-MM-DD') AS desde, to_char(f.date_to, 'YYYY-MM-DD') AS hasta,
+           f.opening_balance AS abre, f.closing_balance AS cierra, to_char(f.created_at, 'YYYY-MM-DD"T"HH24:MI:SS.US') AS subido
+      FROM finance.bank_statement_files f
+     WHERE f.tenant_id = ? AND f.bank_account_id = ANY(?::uuid[])
+       AND f.date_from <= coalesce((SELECT min(g.date_from) FROM finance.bank_statement_files g
+                                     WHERE g.tenant_id = f.tenant_id AND g.bank_account_id = f.bank_account_id AND g.date_from > ?::date), ?::date)
+       AND f.date_to >= coalesce((SELECT max(g.date_to) FROM finance.bank_statement_files g
+                                   WHERE g.tenant_id = f.tenant_id AND g.bank_account_id = f.bank_account_id AND g.date_to < ?::date), ?::date)`,
+  [tenantId, [...deId.keys()], hasta, hasta, desde, desde])).rows as (ArchivoParaCuadre & { id: string })[];
+  if (!archivos.length) return [];
+  const saldos = (await db.raw(`
+    WITH a(id, desde, abre) AS (SELECT * FROM unnest(?::uuid[], ?::date[], ?::numeric[]))
+    SELECT DISTINCT a.id::text AS id, to_char(l.movement_date, 'YYYY-MM-DD') AS fecha, l.running_balance AS saldo
+      FROM a JOIN finance.bank_statement_lines l
+        ON l.tenant_id = ? AND l.bank_account_id = a.id AND l.movement_date BETWEEN a.desde - 7 AND a.desde AND l.running_balance = a.abre`,
+  [archivos.map((a) => a.id), archivos.map((a) => a.desde), archivos.map((a) => String(a.abre)), tenantId])).rows as (SaldoDelBanco & { id: string })[];
+  const huecos: HuecoDeCuenta[] = [];
+  for (const [id, c] of deId) {
+    const roturas = roturasDeLaDescarga(archivos.filter((a) => a.id === id), saldos.filter((s) => s.id === id));
+    for (const d of diasSinMovimientos(roturas, desde, hasta)) huecos.push({ banco: c.banco, cuenta: c.cuenta, ...d });
+  }
+  return huecos;
+}
+
+/**
+ * De cada rotura, los días en que faltan movimientos, si caen en el rango: los de en medio de los dos archivos; si no hay
+ * días en medio (un archivo encimado que abre en un saldo que la cuenta no tuvo), el día en que abre.
+ */
+export function diasSinMovimientos(roturas: readonly RoturaDelCuadre[], desde: string, hasta: string): { desde: string; hasta: string }[] {
+  return roturas.flatMap((r) => {
+    const de = masDias(r.despues_de, 1), a = r.antes_de > de ? masDias(r.antes_de, -1) : de;
+    return de <= hasta && a >= desde ? [{ desde: de, hasta: a }] : [];
+  });
 }
 
 /** Las sucursales que existen: las que tienen arqueo de caja en los últimos 90 días (del dato, no de una lista escrita). */
