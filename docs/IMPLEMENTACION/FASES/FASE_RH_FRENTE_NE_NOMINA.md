@@ -223,7 +223,11 @@ y el de efectivo cuadra con pactado − banco. R5b, contra Postgres real como `a
 motivo, uno repetido y uno en una semana cerrada se rechazan, y la base niega editar un importe. R5c,
 simulacro de la entrega con la gente de Caja antes de soltarlo.
 
-### 0.2 Ficha de `[NE.5]` · la dispersión por banco y quién va por cheque (propuesta el 2026-12-19; Francisco contestó lo suyo el 2026-12-20; SIN FIRMAR por Edgar)
+### 0.2 Ficha de `[NE.5]` · la dispersión por banco y quién va por cheque (propuesta el 2026-12-19; Francisco contestó lo suyo el 2026-12-20; ✅ FIRMADA por Edgar el 2026-12-20: «sí a todo como recomiendas»)
+
+> ✅ **Firmada por Edgar el 2026-12-20**: D10, D11, D12, D13, D16, D18, D19 y D22, todas como se recomendó y con
+> las condiciones anotadas en su fila. Con las de Francisco, no queda ninguna abierta. Lo que sigue es R0
+> (`NE.5.0`, sólo lectura): sin su resultado sobre D10 no se abre R3.
 
 > Pedido de Francisco, 2026-12-18: *«de las listas de raya de NomiPAQ se hace a mano en un Excel el pago
 > para enviar un layout al banco del que se paga, o para darles cheques a los que no tienen tarjeta o
@@ -300,19 +304,19 @@ obligación de pago de cada persona por varios estados y módulos:
 
 | | Decisión | Recomendación | De quién | Estado |
 |---|---|---|---|---|
-| D10 | De dónde sale el neto antes de timbrar | Una vista mínima del cálculo de NomiPAQ antes del timbre, que sirva a la dispersión **y a los cheques**: código, periodo, neto, tipo de nómina, la corrida y si Contabilidad ya terminó. El CFDI se liga después | Edgar | ⬜ |
-| D11 | Dónde vive el método de pago | **Reformulada tras la crítica:** una fuente propia de método de pago por persona en `hr`, no la lista de cheques estirada. La lista de cheques la lee y conserva sus decisiones de la semana; su tabla de vigencias (hoy vacía) se absorbe sin borrarse. Una pieza por acto (ley 9): el acto es «cómo se le paga a cada persona» | Edgar | ⬜ |
-| D12 | Cómo entran las cuentas la primera vez | Una sola carga desde los layouts de una semana que crea **solicitudes** por archivo y renglón (repetirla no duplica), revisa duplicados y ceros iniciales, y que Dirección confirma como cualquier cambio. Quien no estaba esa semana queda sin método y a la vista. Es un importer: pide autorización explícita | Edgar | ⬜ |
-| D13 | Quién cambia una cuenta y quién lo confirma | RH solicita con motivo y Dirección confirma; quien solicita no confirma su propio cambio; un cambio sin confirmar no entra a ningún archivo | Francisco → Edgar | ◐ **Francisco, 2026-12-19: de acuerdo**; falta Edgar |
+| D10 | De dónde sale el neto antes de timbrar | Una vista mínima del cálculo de NomiPAQ antes del timbre, que sirva a la dispersión **y a los cheques**: código, periodo, neto, tipo de nómina, la corrida y si Contabilidad ya terminó. El CFDI se liga después | Edgar | ✅ **Edgar, 2026-12-20**, tal como se recomendó, con una condición: R0 tiene que probar que ese cálculo se puede leer antes del timbre; si no se puede, R3 no sale y se vuelve a esta decisión |
+| D11 | Dónde vive el método de pago | **Reformulada tras la crítica:** una fuente propia de método de pago por persona en `hr`, no la lista de cheques estirada. La lista de cheques la lee y conserva sus decisiones de la semana; su tabla de vigencias (hoy vacía) se absorbe sin borrarse. Una pieza por acto (ley 9): el acto es «cómo se le paga a cada persona» | Edgar | ✅ **Edgar, 2026-12-20**, tal como se recomendó |
+| D12 | Cómo entran las cuentas la primera vez | Una sola carga desde los layouts de una semana que crea **solicitudes** por archivo y renglón (repetirla no duplica), revisa duplicados y ceros iniciales, y que Dirección confirma como cualquier cambio. Quien no estaba esa semana queda sin método y a la vista. Es un importer: pide autorización explícita | Edgar | ✅ **Edgar, 2026-12-20: autorizado el importer (regla ⛔1), UNA sola vez**, con dos condiciones: los layouts con cuentas **nunca entran al repo** (es público) y la carga sólo crea solicitudes que Dirección confirma; ningún renglón entra firme |
+| D13 | Quién cambia una cuenta y quién lo confirma | RH solicita con motivo y Dirección confirma; quien solicita no confirma su propio cambio; un cambio sin confirmar no entra a ningún archivo | Francisco → Edgar | ✅ **Francisco, 2026-12-19: de acuerdo · Edgar, 2026-12-20**, tal como se recomendó |
 | D14 | Qué formato sale | El que hoy acepta cada portal, columna por columna; se ensaya en cada portal antes de usarlo | Francisco | ✅ **Francisco, 2026-12-19**, tal como se recomendó |
 | D15 | Cómo se agrupan los archivos | Como hoy (emisora y departamento, sucursal o área), guardado como dato con dueño y no en el código (ley 5) | Francisco | ✅ **Francisco, 2026-12-19**, tal como se recomendó |
-| D16 | Quién ve y quién hace qué | Una llave por acto: ver enmascarado, solicitar un cambio (RH), confirmarlo (Dirección), autorizar el lote (Dirección), descargarlo y registrar su presentación (Analista de Egresos), resolver un rechazo | Edgar | ⬜ |
+| D16 | Quién ve y quién hace qué | Una llave por acto: ver enmascarado, solicitar un cambio (RH), confirmarlo (Dirección), autorizar el lote (Dirección), descargarlo y registrar su presentación (Analista de Egresos), resolver un rechazo | Edgar | ✅ **Edgar, 2026-12-20**, tal como se recomendó |
 | D17 | Aguinaldo, finiquitos y pagos fuera de la semana | Fuera de la primera vuelta: sólo la nómina semanal ordinaria | Francisco | ✅ **Francisco, 2026-12-19**, tal como se recomendó |
-| D18 | Quién entrega el efectivo y los cheques | Hoy los entrega **Caja General** (Francisco, 2026-12-19). Choca con dos firmas: D9 de R5 (los sobres, RH) y D5 de `[PGP.172]` (el cheque, Dirección General). Esta ficha no las cambia; Edgar dice si son el destino o si se corrigen a «como hoy» | Edgar | ⬜ |
-| D19 | Cómo se guarda la cuenta | Cifrada en la aplicación, con la llave fuera de la base, además del enmascarado y sin `dev_ro`; el archivo generado caduca. NO MEDIDO si la infraestructura ya cifra discos y respaldos | Edgar | ⬜ |
+| D18 | Quién entrega el efectivo y los cheques | Hoy los entrega **Caja General** (Francisco, 2026-12-19). Choca con dos firmas: D9 de R5 (los sobres, RH) y D5 de `[PGP.172]` (el cheque, Dirección General). Esta ficha no las cambia; Edgar dice si son el destino o si se corrigen a «como hoy» | Edgar | ✅ **Edgar, 2026-12-20: son el destino y no se corrigen.** Sigue D9 de R5 (RH entrega los sobres y marca el acuse) y D5 de `[PGP.172]` queda como está. El paso desde Caja General, que es quien entrega hoy, se resuelve en R5; no frena a NE.5, que arma los archivos y la lista de cheques pero no entrega |
+| D19 | Cómo se guarda la cuenta | Cifrada en la aplicación, con la llave fuera de la base, además del enmascarado y sin `dev_ro`; el archivo generado caduca. NO MEDIDO si la infraestructura ya cifra discos y respaldos | Edgar | ✅ **Edgar, 2026-12-20**, tal como se recomendó. Vale aunque los discos ya vayan cifrados, porque protege contra quien lee la base; la llave vive en un secreto del servidor, como las demás credenciales. Lo de la infraestructura sigue NO MEDIDO |
 | D20 | Cómo entra la semana al Calendario | Un pago del Calendario por archivo, conciliado al centavo contra su salida y ligado a la versión autorizada, sin la tolerancia general; los cheques, como partes de su propio pago. R0 mide cuántas partes serían | Francisco | ✅ **Francisco, 2026-12-20**, tal como se recomendó |
 | D21 | Qué se hace si un cambio de cuenta sigue sin confirmar el día de pago | Se paga a la cuenta vigente; si RH marca que esa cuenta ya no sirve, esa semana va por cheque | Francisco | ✅ **Francisco, 2026-12-20**, tal como se recomendó |
-| D22 | El cheque en el recibo de R5 | Separar tres cosas: el pactado, el neto fiscal de la semana y el instrumento con que sale (banco o cheque). El cheque es otra forma de entregar el neto, no efectivo | Edgar | ⬜ |
+| D22 | El cheque en el recibo de R5 | Separar tres cosas: el pactado, el neto fiscal de la semana y el instrumento con que sale (banco o cheque). El cheque es otra forma de entregar el neto, no efectivo | Edgar | ✅ **Edgar, 2026-12-20**, tal como se recomendó |
 
 **Lo que esto no resuelve:** el efectivo (es R5), quien cobra sólo en efectivo y no está en NomiPAQ, y el
 timbrado, que sigue en NomiPAQ.
@@ -510,6 +514,7 @@ no se publica en ninguna pantalla general.
 | 2026-11-23 | Empate rehecho y **métrica corregida de 69.9 % a 73.7 %**: el primer número contaba como acierto a quien coincidía con más de un usuario. La ambigüedad eran registros duplicados e inactivos, no homónimos; preferir el activo la lleva a 0 %. Quedan **65 sin candidato** y **3 con usuario inactivo** como lista de trabajo de RH | Claude |
 | 2026-11-23 | Medido el catálogo de centros: **17 de 34 son sitios físicos, 17 son áreas**. Conclusión de diseño: la columna se parte en dos al migrar, no se copia | Claude |
 | 2026-11-23 | ⚠️ **Corregida una afirmación falsa de este documento**: no es cierto que los días y las horas se tecleen recibo por recibo — `HorasTrabajadas` vale 0 en los 254 recibos de la semana y los días están vacíos en 235. Medido en su lugar: **82.7 % de los recibos son el catálogo tal cual** y el bono de asistencia lo cobran **154 de 155**. Refuerza D3: lo que el Access hace es registrar y repartir un pago, no calcularlo | Claude |
+| 2026-12-20 | **Ficha de `[NE.5]` (§0.2) firmada por Edgar**: D10, D11, D12 (el importer de la carga inicial, autorizado una sola vez), D13, D16, D18, D19 y D22, como se recomendó y con sus condiciones. Sigue R0 (`NE.5.0`, sólo lectura) | Edgar · Claude asienta |
 
 ---
 
