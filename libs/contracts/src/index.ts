@@ -159,6 +159,8 @@ export * from './http/cortes-sucursales.contract';
 export * from './http/tickets-sin-factura.contract';
 // [CSU.GL.1] La factura global de contado: por sucursal y día, qué debe entrar y qué tomó Kepler (sólo lee).
 export * from './http/factura-global.contract';
+// [NCC.R1] Lo que la global de contado facturó de más por piezas devueltas, y si ya tiene nota (sólo lee).
+export * from './http/global-de-mas.contract';
 // [ECA.1] Estado de cuenta de acreedores: documento de Kepler con sus pagos casados (kdxe + kdxf).
 export * from './http/creditor-statements.contract';
 // [ECA.10] Notas de crédito del SAT que Kepler no descontó (anexo NS de ECA).
