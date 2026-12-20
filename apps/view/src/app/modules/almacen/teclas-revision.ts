@@ -50,4 +50,6 @@ export function moverCon(raiz: ParentNode, desde: HTMLElement, baja: boolean): H
 
 /** Una letra o número con el foco en un botón: casi siempre es el lector escribiendo fuera de su campo. */
 export const escribeFueraDelCampo = (ev: KeyboardEvent, desde: HTMLElement | null): boolean =>
-  ev.key?.length === 1 && ev.key !== ' ' && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !!desde?.closest('button, body') && !desde.matches('input, textarea, select');
+  ev.key?.length === 1 && ev.key !== ' ' && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !!desde?.closest('button, body') && !desde.matches('input, textarea, select')
+  // Una lista que se busca tecleando (p-select) usa sus propias letras.
+  && !desde.closest('[role="combobox"], [role="listbox"]');

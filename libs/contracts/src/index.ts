@@ -432,3 +432,5 @@ export * from './http/embarque-carga.contract';
 export * from './http/bulto-contenido.contract';
 // `[GP.16]` La devolución de un pedido cancelado a medio camino («Por regresar»).
 export * from './http/devolucion-pedido.contract';
+// [MCP.71] Abrir en Kepler la caja de la ruta vecinal desde la Suite.
+export * from './http/presale-register.contract';

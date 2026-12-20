@@ -3,7 +3,7 @@
  * `[MCP.40.2.3]` Empaqueta `ensayo.ts` del ticket de la preventa —con el escritor REAL, `pg` y nada más— en UN archivo `.cjs`
  * que corre con `node` pelón dentro de un contenedor en `md`. Ver `README.md`.
  *
- *   node ops/prod/ensayo-ticket-preventa/empaquetar.js <salida.cjs>
+ *   node ops/prod/ensayo-ticket-preventa/empaquetar.js <salida.cjs> [ensayo-apertura.ts]   (sin el segundo: ensayo.ts, el del ticket)
  *
  * `@nestjs/common` se cambia por un sustituto de diez líneas (`Injectable` y `Logger` son lo único que el escritor usa). Los
  * alias apuntan a ARCHIVOS, no a barriles: el de platform-core trae media API.
@@ -39,8 +39,7 @@ const comun = {
   alias: {
     '@megadulces/platform-core': MINIMO,
     '@megadulces/contracts/http/warehouse-order': path.join(RAIZ, 'libs/contracts/src/http/warehouse-order.contract.ts'),
-    // Sólo `redondear2` y `totalesCotizacion` (valores) salen del barril de contratos; su archivo no arrastra nada más.
-    '@megadulces/contracts': path.join(RAIZ, 'libs/contracts/src/money/quote-totals.ts'),
+    '@megadulces/contracts': path.join(__dirname, 'contracts-minimo.ts'),
   },
   plugins: [{
     name: 'nest-minimo',
@@ -73,7 +72,7 @@ function valoresDePlatformCore(archivo) {
 }
 
 async function main() {
-  const r = await esbuild.build({ ...comun, entryPoints: [path.join(__dirname, 'ensayo.ts')], outfile: salida, metafile: true });
+  const r = await esbuild.build({ ...comun, entryPoints: [path.join(__dirname, path.basename(process.argv[3] || 'ensayo.ts'))], outfile: salida, metafile: true });
   const pedidos = new Map();
   for (const entrada of Object.keys(r.metafile.inputs)) {
     if (!/\.ts$/.test(entrada) || entrada.includes('node_modules')) continue;

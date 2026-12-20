@@ -84,8 +84,12 @@ export function totalesCaja(lineas: LineaCaja[]): TotalesCaja {
     const p = precioRenglon(l);
     const imp = r2(l.cantidad * p.precio);
     total += imp;
-    if (l.ivaPct) iva += (imp * l.ivaPct) / (100 + l.ivaPct);
-    if (l.iepsPct) ieps += (imp * l.iepsPct) / (100 + l.iepsPct);
+    // [PDV.SEG] Por ley (LIVA art. 18) el IEPS va sobre el precio sin impuestos y el IVA sobre el precio + IEPS: con las dos
+    // tasas, base = importe / (1 + IVA) / (1 + IEPS). Antes cada uno se sacaba del importe completo y el IEPS salía de más
+    // (00 con IVA 16 e IEPS 8: 7.41 en vez de 6.39). Con un solo impuesto, la cuenta es la misma de siempre.
+    const base = imp / (1 + (l.ivaPct || 0) / 100) / (1 + (l.iepsPct || 0) / 100);
+    if (l.iepsPct) ieps += (base * l.iepsPct) / 100;
+    if (l.ivaPct) iva += (base * (1 + (l.iepsPct || 0) / 100) * l.ivaPct) / 100;
     ahorro += r2(l.cantidad * (p.lista - p.precio));
     articulos += l.granel ? 1 : l.cantidad;
     renglones++;

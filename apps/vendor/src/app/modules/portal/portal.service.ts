@@ -555,6 +555,11 @@ export class PortalService {
     sello?: { qty_unit: string; qty_factor: number },
     /** [MCP.3.13] Otra sucursal de la zona de la que se surte; sin ella, la del pedido. */
     origen?: string | null,
+    /**
+     * `[MCP.41.1]` `true` = el servidor FIJA la cantidad del renglón en vez de sumarla. Sin él suma,
+     * como siempre (el portal re-agrega desde rails y quiere sumar).
+     */
+    fijar?: boolean,
   ): Observable<OrderLine> {
     return this.http
       .post<OrderLine>(`${this.base}/orders/${orderId}/lines`, {
@@ -562,6 +567,7 @@ export class PortalService {
         quantity,
         ...(sello ?? {}),
         ...(origen ? { source_warehouse_id: origen } : {}),
+        ...(fijar ? { set_quantity: true } : {}),
       })
       .pipe(tap(() => this.refreshCart()));
   }

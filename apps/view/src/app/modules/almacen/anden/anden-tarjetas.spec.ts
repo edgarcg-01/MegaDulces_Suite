@@ -117,9 +117,9 @@ describe('Andén — una tarjeta por acto: Recibir compra y Recibir traspaso', (
     expect(texto()).not.toContain('Compras de hoy');
   });
 
-  it('«Dar de alta caducidades» sigue enseñando todo, como antes', async () => {
+  it('⭐ «Dar de alta caducidades» enseña las compras y ya no los traspasos', async () => {
     await entrarPor('Dar de alta caducidades');
-    expect(texto()).toContain('De Morelia Abastos');
     expect(texto()).toContain('0009911');
+    expect(texto()).not.toContain('De Morelia Abastos');
   });
 });

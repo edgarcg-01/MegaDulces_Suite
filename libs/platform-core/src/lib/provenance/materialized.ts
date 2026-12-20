@@ -98,6 +98,24 @@ export async function preferMaterialized(
 }
 
 /**
+ * `[PQ.99.1]` El sello del último refresco bueno de una MV, SÓLO de `analytics.mv_refresh_stamps`.
+ *
+ * Para quien necesita la EDAD de una copia que no eligió con `preferMaterialized`: una vista que la lee
+ * dentro de su propia definición (las temporadas leen `analytics.mv_sellout_monthly` así). No lee la columna
+ * de la MV porque no todas la llevan (`mv_sellout_monthly` no) y porque esa lectura interpola el nombre.
+ * Si la tabla de sellos no existe o no se deja leer: `null` = no medido, nunca fresco (ADR-056).
+ * Sale en ISO-8601 UTC (`…Z`): el texto de `timestamptz` (`2026-12-17 06:24:11.1-06`) no lo lee igual
+ * cualquier navegador.
+ */
+export async function selloDeRefresco(trx: any, mv: string): Promise<string | null> {
+  if (!IDENT.test(mv)) throw new Error(`selloDeRefresco: identificador inválido (${mv})`);
+  return leerProtegido(trx,
+    `SELECT to_char(refreshed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS t
+       FROM analytics.mv_refresh_stamps
+      WHERE mv_name = ? ORDER BY refreshed_at DESC LIMIT 1`, [mv]);
+}
+
+/**
  * El sello de la última materialización: el más nuevo entre dos testigos.
  *
  *  1. **`analytics.mv_refresh_stamps`** (`[OPS.WAL.1]`): la hora en que ARRANCÓ el último refresco

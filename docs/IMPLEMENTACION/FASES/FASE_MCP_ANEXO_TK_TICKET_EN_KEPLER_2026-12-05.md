@@ -1069,6 +1069,88 @@ atorada la cajera. Lo encontrado se partió por tamaño (método §A.5).
 | D-70.3 | Dice «Listo para cobrar» y Kepler lo rechaza después de confirmar (precio que no sale a 2 decimales, importe en 0, producto sin ficha) | Avisarlo antes. Qué se cobra cuando el precio no sale exacto es regla de dinero: la dice Edgar |
 | D-70.4 | Si hay otro ticket del cliente hecho a mano, manda a «Pedidos › Preventa», donde la cajera no puede ligarlo | Decidir quién liga o descarta ese ticket |
 
+## 19. Ficha MCP.71 — abrir la caja de la ruta y hacer su corte desde la Suite (2026-12-16) · decisiones aprobadas, en construcción
+
+> Pedido del dev: que la caja se abra «de una vez en Suite». Relata que el PM lo quiere a la brevedad y dio el «sí». Es de palabra y anterior a
+> esta ficha. **2026-12-16, después de la ficha: el dev relata el «sí» de Edgar a las 8 decisiones** (D-71.1 a D-71.8, con lo recomendado). Es de palabra: falta su comentario escrito. Cubre construir apagado; **no** cubre encender, subir ni desplegar. **Enmienda D16, D-57.6, §5 y el ADR-132**, que dejan abrir y cortar en Kepler.
+
+```text
+1. Acto:       F1 abrir la caja de la ruta · F2 hacer su corte (dos entregas)
+2. Quién:      quien está de encargado en el turno abre, elige a la cajera que cobrará y entrega el fondo; la cajera cobra y cuenta
+3. Cuándo:     una vez al día cada uno (en 20 de 364 días hubo dos o tres turnos)
+4. Tamaño:     GRANDE — escribe en Kepler y maneja efectivo
+5. Datos:      md.kdpv_folio_caja en vivo · la caja, de kepler_push_switch · la persona, de identity.user_kepler_logins
+6. Heredado:   el arqueo de tienda busca el turno por la cajera (c8); el cobro exige apertura de hoy; Caja General lee los cortes
+7. Decisiones: D-71.1 a D-71.8
+8. Rebanadas:  F1a ver el estado · F1b abrir, con ensayo · F1c la 01 · F1d las demás, una por una · F2 el corte, con su propia medición
+9. Pruebas:    doble clic, dos equipos, Kepler abriendo a la vez, la de ayer sin cortar, COMMIT sin respuesta, quien no tiene la clave
+```
+
+**No frena «Cobrar en Kepler»:** la 05, 07, 04, 02 y 08 se encienden abriendo la caja en Kepler (§16.5). **F1 va después del #805**: usa su columna `caja`.
+**F1 sola quita una de las dos entradas diarias a Kepler**; la otra es el corte.
+
+### 19.1 Lo medido en prod (2026-12-16, sólo lectura, cajas de ruta de la 01, 02, 04, 05, 07 y 08, desde el 1-oct)
+
+| Pregunta | Resultado |
+|---|---|
+| ¿Qué guarda una apertura? | Un renglón. Con valor sólo `c1`–`c8`, `c13`, `c46` y `c47`; `c49` lo suben los tickets. **Las demás columnas tienen su valor por defecto en la base** (leído en el Kepler de la 01): no hay que inventarlas |
+| ¿El número `c3`? | Consecutivo **por punto de venta y caja**, sin saltos en las seis. **Ningún contador lo lleva**: en 42 cajas de la red, sólo 3 coinciden con alguno, lo que da el azar. Apunta a «último + 1». En la 01 la «caja 4» también existe en `01-004` y `01-006`: se identifica por `c1` + `c2` |
+| ¿Y si dos abren a la vez? | La llave primaria es (`c1`, `c2`, `c3`): la base **rechaza el número repetido**. No hay disparadores ni reglas en la tabla |
+| ¿Se abre con la anterior abierta? | Desde octubre, 0 de 2,358 pares en las cajas propias. ⚠️ La réplica muestra abiertas de septiembre que ya no lo están en el Kepler de la 01: **el estado se lee en la sucursal, no en el ODS** |
+| ¿Quién? | `c7` y `c8` son distintos en el 72 %: cuadra con «la encargada autoriza y asigna» (`FASE_PDV` §5) |
+| ¿El fondo? | Kepler **sí tiene** dónde: `c9` es el «Monto Inicial» y el corte lo **suma al efectivo esperado**. Nadie lo llena: 0 en los 380 turnos cerrados |
+| ¿Los límites? | En la 04 y la 05 casi siempre se repiten; en la 01, 02, 07 y 08 cambian cerca de la mitad de las veces o más. No se copian a ciegas |
+| ¿El turno `c13`? | `01` o `02`; no depende sólo de la hora |
+| ¿Corte por turno? | Uno por turno (`c11` = «Caja k-turno»); sin corte sólo los de venta en cero |
+| ¿Importe del corte? | **Lo contado por forma de pago (`c25` a `c29`) menos las notas de crédito (`c30`): exacto en 363 de 363**. Las notas son `U-A-21` y `U-A-25`; ya lo había visto `[CSU.7]` |
+| ¿Lo esperado? | Suma de las formas de pago de los tickets del turno (`c80`), **sin** restar las notas: tarjeta, cheque y transferencia, 363 de 363; efectivo, 357 de 363 (los otros 6, sin revisar) |
+
+### 19.2 Decisiones
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| **D-71.1** | ¿Con qué usuario queda? | `c7` = encargado en turno, `c8` = la cajera que él elige (así se hace hoy, dicho por el dev, 2026-12-16), con su clave de Kepler. Una cajera por caja y turno: `c8` guarda una sola. **Nunca `SUITE`**: el arqueo perdería a la dueña del turno. Sin liga persona–clave, no abre y lo dice |
+| **D-71.2** | Kepler pide la contraseña del gerente. ¿Basta con una clave de permiso de la Suite? | Sí: permiso nuevo, sólo para encargadas, aparte del de cobrar |
+| **D-71.3** | ¿Dónde vive el fondo? | En la Suite. **$500 parejos en todas las sucursales** (dicho por el dev, 2026-12-16), guardados como dato; quien abre confirma la entrega. En Kepler, `c9` **se queda en 0 como hoy**: con 500 ahí, el corte esperaría $500 más |
+| **D-71.4** | ¿Los límites de aviso y máximo? | Se proponen los del turno anterior y la encargada los confirma o cambia |
+| **D-71.5** | ¿Segundo turno el mismo día? | Sí, si el anterior ya se cortó |
+| **D-71.6** | ¿Si la de ayer sigue abierta? | No abre otra: pide el corte primero |
+| **D-71.7** | ¿El corte se cuenta a ciegas? | Sí, con el conteo que ya existe en Arqueo, y los $500 aparte. La diferencia no frena, queda registrada |
+| **D-71.8** | ¿Las transferencias de la ruta en el corte? | Que el ticket lleve su forma de pago real: el corte ya separa transferencia de efectivo, y Kepler deja corregirla antes de cortar. Falta ver si ese dato se conoce a la hora del corte |
+| **D-71.9** | ¿Dónde se abre la caja? | **Elegido por el dev (2026-12-17): en Tienda, junto a «Cajas abiertas» (`/tienda/cajas`)**, porque abrir y cortar una caja de Kepler es un acto de caja: ahí ya se ve qué caja está abierta, el corte (F2) irá a Arqueo, al lado, y servirá para mostrador cuando llegue PDV (ley 9). En Revisión queda sólo un aviso de una línea con liga, para quien tiene la llave. Cambia la §19.4 (el panel estaba en Revisión). Implica: `/tienda/cajas` y su entrada del menú hoy piden `STORE_LIVE_VER`; deben aceptar también `PREVENTA_ABRIR_CAJA_KEPLER` sin mostrar el monitor a quien sólo abre. **Tamaño mediano (§A.5: dos papeles y cambia el acceso a una pantalla que otros usan).** «Sí» de Edgar **de palabra, vía el dev, 2026-12-17**; construido en local, apagado. Falta su firma escrita, junto con D-71.1 a D-71.8 |
+
+### 19.3 Qué falta antes de escribir
+
+1. **F1b:** comprobar si al abrir Kepler escribe en alguna otra tabla: comparación de antes y después en la 01, en sólo lectura, el 2026-12-17.
+   Lo que el programa **valida** antes de abrir no se ve en la base; lo cubren D-71.1 a D-71.6. `PV_abre_caja.kpl` lo confirmaría, pero no está en
+   `Z:\Kepler` ni en `C:\K95_Cliente`.
+2. **F1b:** permiso `INSERT` en `md.kdpv_folio_caja` (hoy sólo hay lectura y `c49`), y que encargadas y cajeras tengan su clave ligada.
+3. **F2:** qué columnas lleva el documento `U-D-23`, cómo se cancela un corte y el programa vigente. El importe ya está resuelto (§19.1). Se leyó una copia de
+   `PV_corte_caja.kpl` de noviembre de 2025: marca los tickets con su turno (`c27`), cierra la apertura y hace una póliza, pero **no crea el `U-D-23`** que hoy
+   sí nace. Es anterior al cambio del 1-oct-2026: sirve para entender la apertura y las sumas, no para copiar la escritura.
+
+**Si falla al guardar,** se vuelve a preguntar a Kepler antes de contestar; nunca se dice «no se abrió» sin haberlo comprobado. **Caja General no se toca**;
+F2 cambia documentos que lee, así que se le avisa antes.
+
+### 19.4 Abrir la caja (F1), por capas (2026-12-16) · en código local, apagado
+
+| Capa | Estado | Verificado contra |
+|---|---|---|
+| C0 | 🧪 | Migración `20261216141304_mcp71…`: libro de aperturas con RLS, fondo como dato, interruptor apagado en seis sucursales con tope 2. Sube, se repite y se deshace en un Postgres temporal. ⚠️ Va después de la de MCP.64 |
+| C1–C2 | 🧪 | `presale-control/caja-ruta/`: 78 pruebas, con el rol de la app, el rol `kepler_push` y sólo los permisos de `mcp71_apertura_caja.sql`. La tabla de Kepler de la prueba lleva tipos supuestos: **contra la verdadera no se ha probado** |
+| C3 | 🧪 | Panel «Caja de la ruta» en **Tienda › Cajas abiertas** (D-71.9); en Revisión, sólo un aviso con liga (`aviso-caja-ruta`). Quien sólo abre ve el panel sin el monitor, y salir a media apertura pide confirmar. Pruebas de componente: panel 12, aviso 7, Cajas abiertas 5. De navegador: 13 (`e2e/cobrar-kepler/caja-de-ruta.e2e.ts`), con `/api` simulada |
+| C4 | ⬜ | Sin PR, migración, permiso en Kepler, variable ni reparto de la clave |
+
+**Lo que frena encender**, y de quién depende:
+
+| Qué | Dueño |
+|---|---|
+| El ensayo con ROLLBACK contra el Kepler vivo, con la caja cerrada (`ensayo-apertura.ts`) | Edgar |
+| Comparar una apertura real en el Kepler de la 01, antes y después (lectura programada el 2026-12-17) | Dev |
+| Ligar a cada encargada con su clave de Kepler y darle el permiso | Edgar |
+| Declarar la llave nueva en `landing-guards.spec.ts`, que ya existía (ley 16) | Dev, con permiso |
+| La firma escrita de las ocho decisiones | Edgar |
+
 ## 20. Ficha para Edgar: D-68.1 y D-60.5 (2026-12-17) · espera su firma
 
 > Dos decisiones medianas (método §A.5), medidas hoy en prod, en sólo lectura (§13, §15 y §17). Sin código hasta su «sí».
@@ -1184,6 +1266,73 @@ VERIFICO    C1 prueba: cada medio cae en su columna, la suma da el total, un med
 | **D-74.2** | ¿Se parte un pago entre dos medios? | No en la primera versión: en mostrador sólo el 0.5 % lo hace |
 | **D-74.3** | ¿Hay medio por omisión? | No: la checadora elige siempre. Un «efectivo» de omisión repite el hueco de hoy |
 | **D-74.4** | ¿Y lo que ya se cobró? | No se toca (ley 3): sólo los cobros nuevos |
+
+## 22. Ficha MCP.71 F2 — el corte de la caja de la ruta desde la Suite (2026-12-18) · investigación, espera el «sí» de Edgar
+
+> Pedido del dev (2026-12-18): *«desarrollar el cierre de la caja, investiga en kepler como funciona el cierre de caja y
+> corte final para implementarlo»*. Es **F2 de §19**, la caja de la ruta (confirmado por el dev el mismo día). La caja propia de la Suite (PDV) ya
+> corta a ciegas en su libro, sin Kepler (`FASE_PDV_PUNTO_DE_VENTA.md` §0.1f, AUT.2): no es esto. Sin código.
+
+### 22.1 Cómo corta Kepler, leído en la copia de `PV_corte_caja.kpl` (noviembre de 2025)
+
+| Paso | Qué hace | Columnas |
+|---|---|---|
+| 1 | Elige sucursal y caja, y busca la apertura abierta | `kdpv_folio_caja.c4` = 1 abierta, 0 cerrada; trae cajera `c8`, monto inicial `c9`, turno `c13`, retirado `c48` |
+| 2 | Suma los tickets `U-D-10` del turno, por forma de pago | `kdm1.c5` = caja y `c80` = apertura. `c83` efectivo · `c84` **tarjeta de crédito** · `c85` **tarjeta de débito** · `c86` cheque · `c87` transferencia o depósito · `c88` nota de crédito |
+| 3 | Arma lo esperado. Efectivo = monto inicial + efectivo de los tickets; **los retiros no se restan** | Lo real del efectivo es «retirado» (`c48`) + «lo del cajón» |
+| 4 | Deja corregir el medio de un ticket **antes del corte** (F10), si no está facturado | `kdm1.c43` = N |
+| 5 | La cajera captura lo real por forma de pago, y billetes, morralla y boucher | — |
+| 6 | Autoriza un gerente de la sucursal con su contraseña | `kdpv_gerentes` |
+| 7 | Escribe | cada ticket del turno: `kdm1.c27` = apertura · la apertura: `c4` = 0, `c10` fecha, `c11` hora, `c12` gerente, `c15–c20` esperado, `c25–c30` real, `c35–c40` = esperado − real, `c43` billetes, `c44` morralla, `c45` boucher · una póliza tipo D por el efectivo esperado. El faltante o sobrante lo deja a una póliza manual |
+| 8 | Imprime el corte en hoja carta | `pv_corte_fto.kpl` |
+
+**Lo que la copia no hace y hoy sí pasa** (desde el 1-oct): nace el `U-D-23` «Corte de Caja POS» por lo contado menos las
+notas de crédito (363 de 363, §19.1), con `kdm1.c11` = «Caja ‹caja›-‹apertura›», y un cargo a CONTADO en `kdue` que después
+salda un `U-A-5` (`[CSU.0]`). El programa vigente que lo crea no está en el repo ni en la caché de esta máquina.
+
+**«Corte final».** En Kepler no hay un corte parcial y uno final: lo parcial son los **retiros**, que se acumulan en `c48`
+(con aviso y máximo, §19.1 y PDV §5), y el corte es **uno por turno** y cierra la apertura.
+
+### 22.2 Lo que sale de la lectura
+
+1. **`c84` es crédito y `c85` es débito**: la pantalla del corte los rotula así (§22.1, paso 2). Respalda la etiqueta de
+   D-74.1 en el PR #826. Falta verlo en la pantalla vigente.
+2. **La Suite lee `c17`/`c27`/`c37` como «transferencia»** (`analytics.cash_cuts`, `cash-cuts-sync.service.ts`,
+   `import-cash-cuts.js`), pero el corte los escribe como **tarjeta de débito**. La transferencia es `c19`/`c29`/`c39` y el
+   cheque `c18`/`c28`/`c38`, que no se leen; `venta_total` = `c15+c16+c17` tampoco los suma. Lo leen `/almacen/cuadre`,
+   Cortes de sucursales y la conciliación vecinal. **NO MEDIDO** cuánto cae en cada columna. No es de este frente: se avisa
+   a Edgar y F2 no lo toca.
+
+### 22.3 La ficha
+
+```text
+1. Acto:       la encargada hace el corte de la caja de la ruta desde la Suite, con el conteo ciego de la cajera, sin entrar a Kepler
+2. Quién:      cajera de la ruta (cuenta a ciegas) · encargada en turno (autoriza) · Caja General (recibe el U-D-23 y lo salda) · Contabilidad (la póliza)
+3. Cuándo:     una vez por turno y caja, al cierre; seis cajas de ruta (01, 02, 04, 05, 07, 08)
+4. Tamaño:     GRANDE — escribe en Kepler (apertura, tickets, U-D-23 con su cargo, póliza), maneja efectivo, cuatro papeles
+5. Datos:      md.kdpv_folio_caja en vivo · tickets U-D-10 del turno (c80) · notas U-A-21 y U-A-25 · conteo ciego del Arqueo · fondo de la Suite (D-71.3)
+6. Heredado:   F1 (abrir, local y apagado) · Arqueo de tienda (conteo de la ruta) · analytics.cash_cuts y Cortes de sucursales leen el corte · Caja General lee el U-D-23 (no se toca: se le avisa) · MCP.74 (el medio de cada ticket hace cuadrar lo esperado por forma)
+7. Decisiones: D-71.10 a D-71.15
+8. Rebanadas:  F2a medir · F2b ver el corte sin escribir · F2c ensayo con ROLLBACK · F2d la 01 · F2e las demás, una por una
+9. Pruebas:    doble clic, dos equipos, Kepler cortando a la vez, apertura ya cerrada en Kepler, ticket sin forma de pago, nota de crédito, COMMIT sin respuesta, cancelar un corte
+```
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| **D-71.10** | ¿Qué escribe la Suite en Kepler? | Lo mismo que el programa vigente, campo por campo, sacado de un antes y después de un corte real. Hasta tenerlo, no se escribe: un `U-D-23` incompleto rompe lo que lee Caja General |
+| **D-71.11** | ¿Lo «real» (`c25–c30`) es el conteo ciego de la cajera? | Sí. Hoy el contado es igual al esperado al centavo en la mayoría de los cortes (§19.1, PDV §4): no es un conteo. Consecuencia: el `U-D-23` sale por lo que de verdad se contó, y Caja General debe saberlo antes |
+| **D-71.12** | ¿Y el faltante o sobrante? | La Suite lo deja registrado (ya lo hace el Arqueo) y no escribe póliza de diferencia: sigue manual, como pide Kepler, hasta que Contabilidad diga otra cosa |
+| **D-71.13** | ¿Quién autoriza? | Una llave nueva sólo para encargadas, aparte de la de abrir (ley 8: una llave por acto). Reemplaza la contraseña del gerente |
+| **D-71.14** | ¿Se corrige el medio de un ticket antes de cortar (el F10 de Kepler)? | No en la primera versión: con MCP.74 se elige al cobrar. Si sale mal, se corrige en Kepler antes de cortar, y se mide cuántas veces pasa |
+| **D-71.15** | ¿Se imprime el corte? | Sí, en el ticket de 80 mm del Arqueo, no en hoja carta |
+
+### 22.4 Qué falta medir antes de escribir (F2a)
+
+1. Con una consulta de sólo lectura (lista, fuera del repo): qué columnas llena hoy el `U-D-23`, cuántos se cancelan, si el
+   corte marca los tickets en `c27`, qué columnas de la apertura llena y si los retiros dejan documento.
+2. El antes y después de un corte real en el Kepler de la 01, como el de la apertura (§19.3).
+3. La pantalla vigente: abrir «Corte de Caja» en el cliente de Kepler deja su página en la caché, como pasó con `pv_tk.kpl`.
+4. La póliza no se ve en el ODS (`kdc2*` no se copia, `replicate-ods-live.js`): se mira en Kepler o en ContPAQi.
 
 ## Bitácora
 
@@ -1326,7 +1475,12 @@ VERIFICO    C1 prueba: cada medio cae en su columna, la suma da el total, un med
 - **2026-12-16** — **MCP.64.1 🧪 en local** (D-64.6 = a; «sí» de Edgar, vía el dev, también a subir MCP.64 y encender la 05 con tope 1 si el ensayo sale bien). Origen: en prod las cajeras de otras sucursales ven «sólo escribe el ticket en Padre Hidalgo». El ticket de ruta tecleado en otra caja ya frena en la 05 y la 07. Pruebas nuevas 3/3 contra un Postgres temporal; 2 mutantes en rojo (sin filtro de vendedor, la 01 buscando en todas). NO MEDIDO: el tiempo de la consulta en el Kepler de la 05, la suite de integración que ya existía (sin base local en la sesión) y el CI.
 - **2026-12-16** — **MCP.67 🧪 y MCP.68 (aviso) 🧪 en local** (el dev: *«el 2 y el 1 corrígelos ahora»*). MCP.67: lo único del pedido faltó y se cambió por otro producto (o se contó en otra unidad) → ya termina; el servidor contaba los renglones sin mirar el cambio. Sin sustituto sigue siendo «quedaría vacío». MCP.68: un producto en 0 en Kepler se dice antes de confirmar; cobrarlo es D-68.1 (§17). Pruebas nuevas 10, la consulta del costo contra un Postgres temporal; 3 mutantes en rojo; ninguna prueba existente cambió. NO MEDIDO: la revisión completa contra base real, la pantalla, el CI y el Kepler vivo.
 - **2026-12-16** — **MCP.69 🧪 en local** (el dev: *«desarróllalo para que quede cobrar desde suite»*). Cobrar sin salirse a medias, «Revisados» y las etiquetas de otro día se abren para cobrar, y el cierre con respuesta perdida también lleva a cobrar (§18). 11 pruebas nuevas; al quitar el arreglo, fallan. Miré: la pantalla en local con `/api` simulado. NO MEDIDO: API real, Kepler, impresora y prod. MCP.70 (servidor) espera la firma de Edgar.
+- **2026-12-16** — **MCP.71, abrir la caja 🧪 en local, apagado** (el dev relata el «sí» de Edgar a las ocho decisiones). Por capas en §19.4. Dos rondas de revisión y la auditoría de la pantalla encontraron 25 defectos del panel y del servidor, todos corregidos; el peor: si el primer intento no abría, el formulario volvía a la cajera propuesta y el reintento podía abrir a nombre de otra. Miré: el panel en local con `/api` simulada, a 1366 y 390 px, claro y oscuro. NO MEDIDO: Kepler real, API real, la encargada usándolo. Trampa: PrimeNG truena al segundo toque del botón de confirmar (`ObjectUnsubscribedError`) y la pantalla dice «Algo falló»; aquí se corrigió, «Cobrar en Kepler» usa el mismo diálogo y no se revisó. Pendiente de la pantalla, de antes: un refresco fallido tapa la lista de pedidos ya cargada.
 - **2026-12-17** — **Cuatro mediciones en prod, sólo lectura** (autorizadas por el dev): D-68.1 en §17 (Kepler usa la última entrada; con ella en 0, costo 0), MCP.60 en §15 (la cajera rescata 4.2 % de lo surtido en 0; hallazgo de 43 + 16 que negados no cuenta → D-60.5) y MCP.58 en §13 (14 de 861 por RFC, piso: 821 sin RFC propio). Sólo conteos; sin código.
 - **2026-12-17** — **Ficha para Edgar de D-68.1 y D-60.5** (§20), a pedido del dev, con las mediciones de hoy. Agrega D-68.2 (costo cuando la última entrada vale 0) y D-60.6 (quién ve la diferencia de surtido). Sin código.
 - **2026-12-17** — **MCP.68 cobrar en local 🧪** (el dev: Edgar aprueba en el PR). Con existencia 0 sale al costo de la última entrada y a costo 0 si vale 0 (D-68.1 a, D-68.2 a, §20.1). Pruebas de ticket-kepler contra Postgres real 159 de 160 (la saltada es el ensayo en vivo); la nueva se rompió a propósito y salió roja. Ley 16: la tabla falsa de `aviso-de-costo.it.spec.ts` gana la columna `c16`, vacía, con permiso del dev; lo que comprueba no cambia. NO MEDIDO: en pantalla (en local no hay Kepler) y el registro durable del aviso (hoy va a la bitácora del servidor).
+- **2026-12-17** — **D-71.9:** el dev elige dónde se abre la caja, en Tienda junto a «Cajas abiertas», con un aviso en Revisión. Sin código: es mediano y espera el «sí» de Edgar junto con la firma escrita de D-71.1 a D-71.8.
+- **2026-12-17** — **D-71.9 construida en local, apagada.** El «sí» de Edgar llegó de palabra, vía el dev. El panel pasa a `/tienda/cajas`: la ruta, el menú y el árbol de permisos aceptan `PREVENTA_ABRIR_CAJA_KEPLER` sin dar el monitor, y la entrada de Tienda lleva ahí a quien sólo tiene esa llave. En Revisión queda un aviso que sólo aparece con la caja cerrada o abierta desde otro día. Se quitó de la lista DEUDA de `landing-guards.spec.ts` la excepción que se había agregado el 2026-12-16 para Revisión (la lista baja). Verde: vitest de `tienda`, `almacen` (aviso, panel, Revisión), `layout` y `contracts/authz`; 13 de 13 en el navegador (Edge, front local, `/api` simulada); `ngc` limpio; `check:pantalla` sin nuevas. Sigue **NO MEDIDA** la comparación de una apertura real en el Kepler de la 01: la lectura empezó con la caja ya abierta, así que no hubo antes.
 - **2026-12-18** — **MCP.74 en código 🧪** (el dev: «desarróllalo ya, que Edgar lo apruebe en el PR»; se salta el «sí» previo de ADR-134 por decisión del dev y Edgar decide en el PR). El armador escribe siempre las seis columnas de pago (`c83` efectivo, `c84` crédito, `c85` débito, `c87` transferencia; `c86` vacía, `c88` en 0) y `c97` como Kepler; el servidor rechaza un medio que no es de los cuatro y, sin medio, cobra en efectivo (D-74.5 abierta). La pantalla pregunta «¿Con qué pagó?» sin ninguno marcado y no cobra hasta elegir. Pruebas: 10 unitarias del armador (un mutante `c84`↔`c85` sale rojo), 2 contra Postgres real, 5 de pantalla (la negativa sale roja al quitar la guarda); ticket-kepler 135 verdes y 1 saltada; pantalla de cobro 156 de 156. Ley 16: 12 pruebas existentes de la pantalla ganan el paso «elegir Efectivo» antes de cobrar, sin cambiar lo que comprueban (autorizó el dev). NO MEDIDO: crédito/débito de `c84`/`c85` sin confirmar con Caja; la pantalla no se vio contra un Kepler real.
+- **2026-12-18** — **Ficha MCP.71 F2, el corte** (§22), a pedido del dev. Se leyó la copia de `PV_corte_caja.kpl` de noviembre de 2025: los pasos, las columnas que escribe, que `c84` es crédito y `c85` débito, y que la Suite lee como «transferencia» la columna de débito (`c17`/`c27`/`c37`; se avisa a Edgar, no se toca). GRANDE: espera el «sí» de Edgar a D-71.10–D-71.15. NO MEDIDO: el programa vigente que crea el `U-D-23` y la consulta F2a (la sesión no puede leer el `.env`). Sin código.
+- **2026-12-18** — **MCP.71 F2b «ver el corte» en código 🧪, sólo local** (el dev relayó el «sí» de Edgar a §22 y pidió verlo en local antes del PR). No escribe en Kepler (D-71.10). Lo esperado se lee en vivo de `md.kdm1` como el programa de corte (tickets U-D-10 de la caja y la apertura con importe > 0, por forma `c83`…`c88`; más `c9`; sin restar retiros). Lo contado, del conteo ciego de cierre en Arqueo, y el efectivo cuadra con la misma `cuadreTurno` del Arqueo (retiros contados + cajón). El fondo va aparte (D-71.7). `GET warehouse/presale-register/cut` con la llave de abrir, así que la cajera no ve lo esperado y su conteo sigue ciego. En pantalla, Tienda › Cajas abiertas › «Revisar corte», a pedido. Pruebas: 12 unitarias del cálculo (una halló un «−$0.00»), 8 de la pantalla (prueba negativa: invertir el signo da 2 rojas), las 12 de F1 y las 5 de Cajas abiertas sin cambios, y 8 contra Postgres real que corren en el CI (en local, sin `TP_IT_DB`, NO MEDIDO). NO MEDIDO: el tiempo de la consulta contra el Kepler vivo; los tipos reales de `c80`/`c81` (se comparan como número tolerante); si la cajera aparta el fondo antes de contar (D-71.7, por confirmar con el dev). Falta: verlo el dev en local, F2a (antes/después de un corte real) y F2c (escribir).

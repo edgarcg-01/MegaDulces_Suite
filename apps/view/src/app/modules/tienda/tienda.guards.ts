@@ -30,5 +30,7 @@ export const storeEntryRedirect = (): string => {
   // CAPTURAR, así que caía en `etiquetas` y el guard de esa ruta lo rebotaba a
   // `/dashboard/captures` — el mismo síntoma que ya había tenido la cajera.
   if (legacy?.[Permission.COMMERCIAL_EXPIRY_CAPTURAR] === true || legacy?.[Permission.COMMERCIAL_EXPIRY_VER] === true) return 'caducidades';
+  // [MCP.71] D-71.9: quien sólo abre la caja de la ruta entra a donde se abre.
+  if (legacy?.[Permission.PREVENTA_ABRIR_CAJA_KEPLER] === true) return 'cajas';
   return 'etiquetas';
 };

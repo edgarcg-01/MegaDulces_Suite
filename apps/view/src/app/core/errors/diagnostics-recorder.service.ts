@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { Router, NavigationCancel, NavigationEnd, NavigationError, NavigationStart } from '@angular/router';
+import { enRutaPublica, sinLlaves } from '../auth/rutas-publicas';
 
 /**
  * Grabadora de lo que pasa MIENTRAS la app se usa.
@@ -99,6 +100,8 @@ export class DiagnosticsRecorderService {
 
   /** Marca el inicio de algo y devuelve la función que lo cierra. */
   begin(t: DiagEvent['t'], url: string): (out?: string) => void {
+    // [PDV.VAL] R1d: en una pantalla pública la dirección lleva la llave (el código del QR): se guarda sin ella.
+    if (enRutaPublica()) url = sinLlaves(url);
     const ev: DiagEvent = { t, url, at: new Date().toISOString(), ms: null };
     const t0 = performance.now();
     this.push(ev);
@@ -183,7 +186,7 @@ export class DiagnosticsRecorderService {
             at: new Date().toISOString(),
             fps: frames,
             gapMs: Math.round(gap),
-            url: location.pathname,
+            url: enRutaPublica() ? sinLlaves(location.pathname) : location.pathname,
           });
           if (this.freezes.length > MAX_FREEZES) this.freezes.shift();
           this.schedule();

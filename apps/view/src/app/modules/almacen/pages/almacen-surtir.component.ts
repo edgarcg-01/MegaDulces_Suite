@@ -30,7 +30,7 @@ import { UsoService } from '../../../core/services/uso.service';
 import { AlmacenRutasHoyComponent } from '../surtir-ruta/almacen-rutas-hoy.component';
 import { ClientesNuevosAvisoComponent } from '../clientes-nuevos-aviso.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
-import { horaMx, textoParte } from '../surtir-ruta/ruta-surtido.util';
+import { horaMx, textoParte, textoRecoge } from '../surtir-ruta/ruta-surtido.util';
 import { leerEscaneo, ordenarPorRecorrido } from '../escaneo-surtido';
 import { agruparPorVendedor } from '../pedidos-por-vendedor';
 import { deVendedor, etiquetaDia, pendientesDeOtrosDias, vendedoresDe } from '../pedidos-por-dia';
@@ -168,6 +168,8 @@ function plural(n: number, uno: string, varios: string): string {
             <span class="sr-top-sub">{{ p.code }} · {{ p.seller_name || 'Sin vendedor' }}</span>
             <!-- [MCP.3.13] Parte de un pedido agrupado. -->
             @if (textoParte(p); as tp) { <span class="sr-top-sub">{{ tp }}</span> }
+            <!-- [MCP.47] Esta parte la recoge el vendedor del pedido principal, que viene de otra sucursal. -->
+            @if (textoRecoge(p); as tr) { <span class="sr-top-sub sr-recoge"><i class="pi pi-user" aria-hidden="true"></i> {{ tr }}</span> }
           </div>
         } @else {
           <button pButton type="button" [text]="true" severity="secondary" class="sr-tap" (click)="salir()">
@@ -381,11 +383,13 @@ function plural(n: number, uno: string, varios: string): string {
                     @if (p.days_late > 0) { <span class="sr-tag-tarde">{{ p.days_late === 1 ? 'Atrasado 1 día' : 'Atrasado ' + p.days_late + ' días' }}</span> }
                     @else if (dia() === 'proximos') { <span>Entrega {{ fechaCorta(p.requested_delivery_date) }}</span> }
                   </span>
-                  @if (sinClave().has(p.order_id) || textoParte(p) || p.instructions) {
+                  @if (sinClave().has(p.order_id) || textoParte(p) || textoRecoge(p) || p.instructions) {
                     <span class="sr-ped-tags">
                       @if (sinClave().has(p.order_id)) { <span class="sr-tag-nuevo">Cliente nuevo · sin clave de Kepler</span> }
                       <!-- [MCP.3.13] Parte de un pedido agrupado: el resto se surte en otra sucursal. -->
                       @if (textoParte(p); as tp) { <span class="sr-tag-parte">{{ tp }}</span> }
+                      <!-- [MCP.47] Quién pasa a recoger esta parte, y de qué sucursal viene. -->
+                      @if (textoRecoge(p); as tr) { <span class="sr-tag-parte"><i class="pi pi-user" aria-hidden="true"></i> {{ tr }}</span> }
                       <!-- [MCP.3.15] Trae indicaciones del vendedor: se ven completas al abrirlo. -->
                       @if (p.instructions) { <span class="sr-tag-ind"><i class="pi pi-megaphone" aria-hidden="true"></i> Con indicaciones del vendedor</span> }
                     </span>
@@ -1289,6 +1293,7 @@ export class AlmacenSurtirComponent implements OnInit {
   readonly plural = plural;
   /** [MCP.3.13] «Parte de P-10482 · también surte PH»; suelto → null. */
   readonly textoParte = textoParte;
+  readonly textoRecoge = textoRecoge;
   readonly origenes: ReadonlyArray<{ v: Origen; l: string }> = [
     // [MCP.3.2] Sucursal primero (decisión de David, 2026-10-19): es lo que surte la sucursal.
     // [GP.RF.35] Se rotula «Preventa»: lo levantan vendedoras y preventa (la sucursal surte los dos orígenes).

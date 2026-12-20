@@ -239,6 +239,21 @@ describe('PresaleRouteService · el surtidor', () => {
     expect(alerts.emitTo).toHaveBeenCalledWith(T, '42pmpb', expect.objectContaining({ title: 'Reporte de surtido de tu ruta: 1 de 3 pedidos con faltantes' }));
   });
 
+  it('⭐ [MCP.43] el motivo del producto corto viaja a cada pedido y la exigencia ya no se apaga', async () => {
+    const { svc, picking } = armar({ ruta: RUTA_SURTIENDO(YO), renglones: TRES() });
+    await svc.routeFinish(RUTA, { products: [{ product_id: 'paleta', picked: 80, reason: 'danado' }] });
+    for (const llamada of picking.cerrarPedido.mock.calls) {
+      // Antes iba { exigirMotivos: false }: el surtido por ruta quitaba y recortaba sin porqué.
+      expect(llamada[5]).toBeUndefined();
+      const marcados = llamada[3] as Array<{ reason?: string }>;
+      expect(marcados.every((m) => m.reason === 'danado')).toBe(true);
+    }
+    // CONTROL: sin motivo en el cuerpo, los marcados no inventan uno (lo exige cerrarPedido, que lo rechaza).
+    const otro = armar({ ruta: RUTA_SURTIENDO(YO), renglones: TRES() });
+    await otro.svc.routeFinish(RUTA, { products: [{ product_id: 'paleta', picked: 80 }] });
+    expect((otro.picking.cerrarPedido.mock.calls[0][3] as Array<{ reason?: string }>).some((m) => m.reason)).toBe(false);
+  });
+
   it('un pedido al que no le tocó nada NO se cierra: se reporta sin_mercancia', async () => {
     const { svc, picking } = armar({ ruta: RUTA_SURTIENDO(YO), renglones: TRES() });
     const r = await svc.routeFinish(RUTA, { products: [{ product_id: 'paleta', picked: 60 }] });

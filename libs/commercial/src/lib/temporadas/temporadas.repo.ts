@@ -15,7 +15,7 @@ import {
   TEMPORADAS_LOTE_MAX, validarDecisionTemporada, validarFechasTemporada,
   type CandidatoTemporada, type CandidatosTemporada, type ConfirmarFechasTemporadaDto, type ConfirmarFechasTemporadaRespuesta,
   type DecisionesTemporadaDto, type DecisionesTemporadaRespuesta, type DecisionFueraDePropuesta, type FechasTemporada,
-  type MomentoTemporada, type TemporadaResumen, type TemporadasVista,
+  type MomentoTemporada, type MotivoFueraDePropuesta, type TemporadaResumen, type TemporadasVista,
 } from '@megadulces/contracts';
 
 export interface Quien {
@@ -143,10 +143,71 @@ export async function leerCabecera(trx: Knex | Knex.Transaction, tenant: string,
   };
 }
 
+/** `[PQ.99.1]` La venta de un producto que NO entra a la propuesta, con el motivo. Sin nombre: lo pone el catálogo. */
+export interface VentaFuera {
+  readonly venta_temporada: number;
+  readonly venta_12m: number;
+  readonly concentracion: number | null;
+  readonly venta_mes_siguiente: number;
+  readonly cayo_despues: boolean | null;
+  readonly por_nombre: boolean;
+  readonly motivo: MotivoFueraDePropuesta;
+}
+
 /** Lo caro (la vista sobre el sell-out, ~0.4-1.6 s): lo que propone la venta, SIN decisiones, para guardarlo en caché. */
 export interface FilasCalculadas {
   readonly filas: ReadonlyArray<Omit<CandidatoTemporada, 'decision' | 'decidido_at'>>;
   readonly base: { readonly meses: number; readonly completa: boolean };
+  /**
+   * `[PQ.99.1]` La venta de los que vendieron en la ventana y NO entran a la propuesta, por SKU. Un SKU que no
+   * está aquí no vendió en la ventana. `undefined` = no se midió (la vista no existe en esa base): la unión
+   * deja la venta en `null`, nunca en cero.
+   */
+  readonly fuera?: ReadonlyMap<string, VentaFuera>;
+}
+
+const MOTIVOS: ReadonlySet<string> = new Set<MotivoFueraDePropuesta>(['sin_venta', 'venta_baja', 'sin_base', 'todo_el_anio', 'sin_senal']);
+
+/**
+ * `[PQ.99.1]` La venta de TODOS los productos que vendieron en la ventana, con el motivo de los que no entran a la
+ * propuesta, en UNA lectura de `catalog.v_season_product_sales`. La propuesta es lo que no tiene motivo: la prueba
+ * `test-newdb-pq991-temporadas-motivo.js` comprueba que coincide renglón por renglón con `v_season_candidates`.
+ *
+ * ⚠️ Lo que no vendió en la ventana (`sales_window` NULL) no se trae: serían todos los productos con venta en el
+ *    año, sólo para decir «no vendió». La unión lo deduce de que no está.
+ * ⚠️ Si dos productos comparten SKU (la vista agrupa por `product_id`), se queda el de más venta: el orden lo
+ *    pone primero. Medido en el plan de reabasto: van 1 a 1.
+ */
+export async function calcularVentas(trx: Knex | Knex.Transaction, tenant: string, seasonDateId: string): Promise<FilasCalculadas> {
+  const { rows } = await trx.raw(
+    `SELECT sku, nombre, sales_window, sales_12m, concentration, sales_next_month, collapsed_after, name_match, base_months, motivo
+       FROM catalog.v_season_product_sales
+      WHERE tenant_id = ? AND season_date_id = ? AND sales_window IS NOT NULL
+      ORDER BY sales_window DESC, sku`,
+    [tenant, seasonDateId],
+  );
+  const meses = rows.length ? Number(rows[0].base_months) : 0;
+  const filas: Array<Omit<CandidatoTemporada, 'decision' | 'decidido_at'>> = [];
+  const fuera = new Map<string, VentaFuera>();
+  for (const r of rows as Array<Record<string, unknown>>) {
+    const sku = String(r.sku);
+    const cayo = r.collapsed_after == null ? null : Boolean(r.collapsed_after);
+    if (r.motivo == null) {
+      filas.push({
+        sku, nombre: String(r.nombre ?? ''),
+        venta_temporada: num(r.sales_window), venta_12m: num(r.sales_12m), concentracion: num(r.concentration),
+        venta_mes_siguiente: num(r.sales_next_month), cayo_despues: cayo, por_nombre: Boolean(r.name_match),
+      });
+    } else if (!fuera.has(sku) && MOTIVOS.has(String(r.motivo))) {
+      fuera.set(sku, {
+        venta_temporada: num(r.sales_window), venta_12m: num(r.sales_12m),
+        concentracion: r.concentration == null ? null : Number(r.concentration),
+        venta_mes_siguiente: num(r.sales_next_month), cayo_despues: cayo, por_nombre: Boolean(r.name_match),
+        motivo: String(r.motivo) as MotivoFueraDePropuesta,
+      });
+    }
+  }
+  return { filas, base: { meses, completa: meses >= 12 }, fuera };
 }
 
 export async function calcularFilas(trx: Knex | Knex.Transaction, tenant: string, seasonDateId: string): Promise<FilasCalculadas> {
@@ -171,9 +232,26 @@ export async function calcularFilas(trx: Knex | Knex.Transaction, tenant: string
   };
 }
 
+/**
+ * `[PQ.99.1]` La venta de una decisión que no salió en la propuesta. Tres casos, y ninguno se pinta como cero sin
+ * haberse medido: no se midió (`calc.fuera` ausente) → todo `null`; no está en lo medido → no vendió en la ventana;
+ * está → su venta y su motivo.
+ */
+export function ventaDeFuera(calc: Pick<FilasCalculadas, 'fuera'>, sku: string): Omit<DecisionFueraDePropuesta, 'sku' | 'nombre' | 'decision' | 'origin' | 'decidido_at'> {
+  if (!calc.fuera) {
+    return { venta_temporada: null, venta_12m: null, concentracion: null, venta_mes_siguiente: null, cayo_despues: null, por_nombre: null, motivo: null };
+  }
+  const v = calc.fuera.get(sku);
+  if (!v) {
+    return { venta_temporada: 0, venta_12m: null, concentracion: null, venta_mes_siguiente: null, cayo_despues: null, por_nombre: null, motivo: 'sin_venta' };
+  }
+  return { ...v };
+}
+
 /** Lo barato y siempre fresco: las decisiones vigentes que APLICAN a ese año, unidas a lo calculado. */
 export async function unirDecisiones(
   trx: Knex | Knex.Transaction, tenant: string, cab: CabeceraCandidatos, calc: FilasCalculadas, calculadoAt: string,
+  ventaAl: string | null = null,
 ): Promise<CandidatosTemporada> {
   const { rows: dec } = await trx.raw(
     `SELECT sp.sku, sp.decision, sp.origin, sp.recurrence, sp.only_year, sp.decided_at, p.nombre
@@ -191,7 +269,7 @@ export async function unirDecisiones(
   const enPropuesta = new Set(calc.filas.map((f) => f.sku));
   const fuera: DecisionFueraDePropuesta[] = [...porSku.entries()]
     .filter(([sku]) => !enPropuesta.has(sku))
-    .map(([sku, d]) => ({ sku, nombre: d.nombre ?? null, decision: d.decision, origin: d.origin }))
+    .map(([sku, d]) => ({ sku, nombre: d.nombre ?? null, decision: d.decision, origin: d.origin, decidido_at: iso(d.decided_at), ...ventaDeFuera(calc, sku) }))
     .sort((a, b) => a.sku.localeCompare(b.sku));
   const confirmados = candidatos.filter((x) => x.decision === 'confirmada').length;
   const descartados = candidatos.filter((x) => x.decision === 'descartada').length;
@@ -199,6 +277,7 @@ export async function unirDecisiones(
     ...cab,
     base: calc.base,
     calculado_at: calculadoAt,
+    venta_al: ventaAl,
     candidatos,
     fuera_de_propuesta: fuera,
     resumen: { propuestos: candidatos.length, confirmados, descartados, por_decidir: candidatos.length - confirmados - descartados },
