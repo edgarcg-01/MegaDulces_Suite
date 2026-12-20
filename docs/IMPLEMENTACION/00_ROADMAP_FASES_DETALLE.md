@@ -35,7 +35,7 @@
 | **A.0bis** | Plan correctivo audit (post-multitenant) | ⏸️ |
 | **A.1-A.7** | Fundaciones (Sentry, Pino, Redis, CI, etc.) | ⏸️ |
 | **F** | WhatsApp Bot conversacional | ⏸️ |
-| **G** | Growth (campañas + promociones) | ⏸️ |
+| **G** | Growth (campañas + promociones). Medido el 2026-12-18: el Ranking, el sell-out de MKT y la alta de acuerdos están en prod (#535 a #697), sin un solo acuerdo. Lo que falta lo lleva [PAM](FASES/FASE_PAM_PLAN_ANUAL_MERCADOTECNIA.md), y G4 (campañas B2B) sigue en espera | ⏸️ |
 | **H** | Fintech (wallet) | ⏸️ |
 | **I** | ML credit risk + WS scaling | ⏸️ |
 | **Horus** | Supervisor AI de ejecución (Trade) | ⏸️ |

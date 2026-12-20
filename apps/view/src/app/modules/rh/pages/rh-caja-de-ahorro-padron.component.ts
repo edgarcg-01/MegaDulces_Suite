@@ -298,7 +298,7 @@ import {
                     <tr>
                       <th scope="col">Semana</th>
                       <th scope="col">Movimiento</th>
-                      <th scope="col" class="comm-num">Importe</th>
+                      <th scope="col" class="comm-num">Importe sin impuestos</th>
                       <th scope="col" class="comm-num">Acumulado</th>
                     </tr>
                   </ng-template>
@@ -310,7 +310,7 @@ import {
                         @if (m.nota) { <span class="pd-desde">{{ m.nota }}</span> }
                         @if (m.recibos) { <span class="pd-desde">{{ m.recibos }}</span> }
                       </td>
-                      <td data-label="Importe" role="cell" class="comm-num">{{ m.importe }}</td>
+                      <td data-label="Importe sin impuestos" role="cell" class="comm-num">{{ m.importe }}</td>
                       <td data-label="Acumulado" role="cell" class="comm-num">{{ m.queda }}</td>
                     </tr>
                   </ng-template>

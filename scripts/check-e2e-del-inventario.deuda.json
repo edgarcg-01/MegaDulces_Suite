@@ -444,5 +444,13 @@
     "objetivo": "R6a · D45: hallar por qué depende de la corrida (tiempo, orden o carga) y quitarle la dependencia; se saca de la lista cuando se arregla la causa",
     "desde": "2026-12-16",
     "estado": "intermitente"
+  },
+  {
+    "archivo": "contador-teclado.e2e.ts",
+    "prueba": "pantalla del contador con el teclado abierto (390 x 490) › Kinder (Piezas · Paquetes · Cajas · Otra) en cajas: una sola fila de un renglón, la presentación completa y «Anotar» a ≥ 24 px del borde",
+    "motivo": "Intermitente, medido el 2026-12-19 sobre las últimas 40 corridas del CI de main en que corrió este job (623d52bf2 a dbfb8ca50): verde en 19 y roja en 21; roja en 18 seguidas de 316509e65 a cc4655d5f y verde otra vez en 5888e8924 y dbfb8ca50, sin cambios en la pantalla del contador ni en su pieza de cantidad (sin commits desde el 2026-12-11). Empezó a fallar en 316509e65, que sólo toca Compras. En la roja: Error: los rótulos de unidad se parten en dos renglones o en dos filas. Mientras estuvo roja frenó el sello de todo commit que tocara pantallas del inventario (prod quedó en 316509e65 del 2026-12-18 17:30 al 2026-12-19 10:22). Declarada con la firma de Edgar del 2026-12-19.",
+    "objetivo": "R6a · D45: hallar por qué depende de la corrida (tiempo, orden o carga) y quitarle la dependencia antes del ensayo del 2026-12-24; se saca de la lista cuando se arregla la causa",
+    "desde": "2026-12-19",
+    "estado": "intermitente"
   }
 ]

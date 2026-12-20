@@ -51,9 +51,11 @@ describe('[CAU.4.5] conReparto — cuándo se ofrece repartir', () => {
   it('⛔ si Kepler ya tiene un cobro de ese cliente por ese importe (Crédito lo tecleó), no se ofrece', () => {
     const cobro = { sucursal: '06', folio: '0001200', cliente: 'C1001', total: 10000, fecha_pago: '2026-12-10', forma_pago: '01', facturas: [] };
     expect(splittable(renglon(), hechos({ cobros: [cobro] }))).toBe(false);
-    // de otro cliente, de otro importe o de antes del depósito, no cuenta
+    // por unos centavos menos (el cliente redondeó) también es el mismo dinero (Edgar, 2026-12-19)
+    expect(splittable(renglon(), hechos({ cobros: [{ ...cobro, total: 9999.99 }] }))).toBe(false);
+    // de otro cliente, de un peso o más de diferencia o de antes del depósito, no cuenta
     expect(splittable(renglon(), hechos({ cobros: [{ ...cobro, cliente: 'C2002' }] }))).toBe(true);
-    expect(splittable(renglon(), hechos({ cobros: [{ ...cobro, total: 9999.99 }] }))).toBe(true);
+    expect(splittable(renglon(), hechos({ cobros: [{ ...cobro, total: 9999 }] }))).toBe(true);
     expect(splittable(renglon(), hechos({ cobros: [{ ...cobro, fecha_pago: '2026-12-01' }] }))).toBe(true);
   });
 

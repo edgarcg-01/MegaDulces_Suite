@@ -333,9 +333,9 @@ decida guardar el sentido.
 |---|---|---|
 | **R1** C0+C1 | Migración que afloja los candados (16 caras, tramos de nones y pares, 120 × 120, `mira` de 12 letras) y el dominio puro en `libs/contracts/src/http/warehouse-plano.contract.ts`: mover varias caras en un solo gesto, todo o nada; mover y girar el mueble entero; qué tiene enfrente; partir y unir; y pasar el croquis de la rejilla al plano sin cambiar lo que dice | ✅ en prod |
 | **R2** C2 | La API valida y guarda con el dominio nuevo: un arrastre, una petición; partir y unir en una transacción. `PUT fixtures/plano/acomodo`, `POST fixtures/caras/:id/partir` y `POST fixtures/caras/unir`, con el permiso de dibujar la planta. El plano se lee bloqueado (`FOR UPDATE`) y se revisa con lo que hay en la base, no con lo que manda la pantalla; los lugares se escriben en dos pasadas, para que un pasillo partido se recorra entero sin chocar consigo mismo. Unir retira la otra cara, no la borra | ✅ en prod |
-| **R3** C3 | El editor: arrastrar a cualquier cuadro, girar, partir y unir, mover el mueble completo, deshacer, con teclado. Al entrar, las 6 caras de hoy se pasan al plano con `deLaRejillaAlPlano` | 🚀 en prod, sin validación visual |
-| **R4** C3 | El Mapa de consulta dibuja el plano, también en 390 px. ⛔ Veda: el Mapa es el universo del inventario 13+13; sin inventario en los 7 días (Edgar, 2026-12-17) | 🧪 probado, sin validación visual |
-| **R5** C1+C3 | `[UB.PL.24]`: el panel del rack dice qué tiene enfrente leyéndolo del plano, y no con aritmética; las cabeceras dejan de decir «nones» y «enfrente del 02» | 🧪 probado, sin validación visual |
+| **R3** C3 | El editor: arrastrar a cualquier cuadro, girar, partir y unir, mover el mueble completo, deshacer, con teclado. Al entrar, las 6 caras de hoy se pasan al plano con `deLaRejillaAlPlano` | ✅ en prod; mirado el 2026-12-19 sin mover nada (el arrastre se ejerce en las pruebas, no sobre el plano vivo) |
+| **R4** C3 | El Mapa de consulta dibuja el plano, también en 390 px. ⛔ Veda: el Mapa es el universo del inventario 13+13; sin inventario en los 7 días (Edgar, 2026-12-17) | ✅ en prod; mirado el 2026-12-19 en escritorio y a 390 px táctil, claro y oscuro |
+| **R5** C1+C3 | `[UB.PL.24]`: el panel del rack dice qué tiene enfrente leyéndolo del plano, y no con aritmética; las cabeceras dejan de decir «nones» y «enfrente del 02» | ✅ en prod; mirado el 2026-12-19 |
 
 ⭐ **Hasta R3 la pantalla no cambia.** La migración sólo afloja, así que puede llegar a prod antes
 que el código que la usa; el editor de la rejilla sigue igual hasta que lo reemplace el del plano.
@@ -543,6 +543,66 @@ croquis. No se agrega ninguna cifra, botón ni captura.
   propuesta. El pie, sin la regla de los dos frentes.
 - Las mutaciones de la caminata (dirección, espalda, rack del cuadro) tienen que dar rojo.
 
+### R6 — agregar y retirar un mueble desde el editor (`[UB.PL.20]`, ficha del 2026-12-19)
+
+**El acto.** Quien configura la tienda agrega un mueble que no existe todavía (una cabecera entre dos
+pasillos, una isla, una caja o un mostrador) desde «Acomodar el croquis», y lo suelta en su lugar. Es la
+mitad del pedido de Edgar que R1–R5 no cubren: hoy se mueve, se parte y se gira **lo que ya existe**,
+pero no se puede **poner** algo nuevo.
+
+**Lo que hay hoy** (medido en prod, sólo lectura, 2026-12-19):
+- 34 muebles vivos en 4 almacenes (25 anaqueles y 9 cabeceras); **ninguna caja ni mostrador**, que no
+  tienen códigos y por eso no pueden nacer de otro modo que dándolos de alta.
+- Ningún componente llama a `POST fixtures` (`crearPieza` del servicio de la pantalla). Todo mueble nació
+  de «Recoger las que faltan» (`derivar`), que los saca de ubicaciones **ya capturadas**.
+- El camino de hoy para una cabecera nueva es de tres pantallas: capturar sus códigos en «Captura
+  masiva», apretar «Recoger las que faltan», y cambiarle el tipo de anaquel a cabecera. Se está usando
+  ahora mismo: **hoy** Padre Hidalgo dio de alta 125 ubicaciones de bodega en 7 letras, y ninguna tiene
+  mueble todavía.
+
+**Lo heredado.** `POST fixtures` ya existe y ya hace casi todo: valida la forma (`expandFixture`: tope
+de racks y niveles por tipo), niega una letra que ya es de otro mueble de la zona (`cabeEnElCroquis`),
+crea los códigos que falten, **cuelga los que ya existan sin tocarlos** y hace nacer al mueble con sus
+caras **sin lugar**. Le falta: no está probado contra base real (ley 6), todavía valida el lugar con
+la rejilla vieja (`fila`/`columna`), y **no hay cómo retirar un mueble** (no existe `DELETE fixtures/:id`):
+sin eso el ciclo no está completo.
+
+**Tamaño: mediano.** Toca la API (una prueba contra base real y una ruta nueva para retirar) y el
+editor (una ventana chica y una acción). No lleva migración ni permiso nuevo: es la misma llave de
+dibujar la planta (`ALMACEN_UBICACIONES_GESTIONAR`, ya repartida). Cuántas personas la tienen hoy:
+NO MEDIDO.
+
+**Decisiones para Edgar.**
+
+| | Pregunta | Recomendación y por qué |
+|---|---|---|
+| D-R6.1 | ¿Agregar un mueble crea sus códigos de ubicación en el mismo paso? | **Sí.** Es lo que ya hace el endpoint, y es lo que quita las tres pantallas de hoy. Los códigos que ya existan con esa letra se cuelgan sin cambiar; ninguno se borra ni se renombra. Una caja o un mostrador no crean ninguno |
+| D-R6.2 | ¿Se puede retirar un mueble? | **Sí, con candado:** sólo si ninguna de sus ubicaciones tiene producto asignado ni existencia. Si tiene, la pantalla dice cuántas y no deja. Se retira, no se borra: sus códigos se quedan, sin mueble, y vuelven a aparecer en «Recoger las que faltan» |
+| D-R6.3 | ¿Cuándo sale a prod? | **Después del 29-dic.** El Mapa es el universo del inventario, y hay inventarios del 26 al 29 (la veda de CEDIS empieza hoy y la de Padre Hidalgo el lunes 21). Como lo sellado se suelta solo, el código no entra a `main` hasta el 30-dic: hasta entonces se hace y se prueba fuera de `main` |
+
+**Tipo.** El editor es una `captura` dentro del `tablero` del Mapa. Se agrega un botón y una ventana
+chica; no cambia ninguna cifra del Mapa.
+
+| # | Pregunta | Respuesta |
+|---|---|---|
+| 1 | Qué ve, en orden | En el editor, junto a la bandeja de caras sin lugar, «Agregar mueble». Abre una ventana con cuatro campos: qué es (cabecera, isla, anaquel, caja o mostrador, con su ayuda de una línea), su letra, cuántos racks y cuántos niveles, con los topes del tipo ya puestos. Debajo, en una línea, lo que va a pasar: «Se crean 8 ubicaciones nuevas; 2 ya existían y sólo se cuelgan de este mueble». Al guardar, el mueble aparece en la bandeja, listo para arrastrarlo |
+| 2 | Qué no ve | Fila y columna: el lugar se da arrastrando, como todo lo demás del plano. Para una caja o un mostrador no se piden letra, racks ni niveles |
+| 3 | Accesibilidad | La ventana se abre y se cierra con teclado y devuelve el foco a su botón (la misma pieza que «Acomodar el croquis»). Una letra repetida se dice al escribirla, no al guardar. Retirar está en el panel del mueble, separado de lo diario, y pide confirmación con lo que pasa con sus códigos |
+| 4 | Ligas | Los códigos nuevos son los mismos que crea «Captura masiva», y salen en «Imprimir etiquetas». Un mueble retirado devuelve sus códigos a «Recoger las que faltan» |
+| 5 | Le toca | Sí: dibujar la planta vive en el editor. La captura de códigos sueltos sigue en «Captura masiva» |
+
+**Rebanadas.**
+- **R6a (C2):** una prueba contra Postgres con el rol de la app y el cuerpo que manda la pantalla
+  (crea; cuelga los códigos que ya existen sin tocarlos; niega la letra repetida; caja sin códigos; un
+  segundo clic no duplica). En el plano, el mueble nace sin lugar. `DELETE fixtures/:id` con el candado
+  de D-R6.2, todo o nada.
+- **R6b (C3):** el botón, la ventana y la acción de retirar en el editor, con su prueba montada y la
+  auditoría con agente nuevo.
+
+**Pruebas antes de que lo use alguien.** Las de R6a contra base real, y sus mutaciones en rojo (sin el
+candado de retirar, sin el control de letra repetida). El editor, montado. Antes de soltarlo, se mira
+en prod sin crear nada: el botón, la ventana, y el mensaje con la cuenta de códigos.
+
 ## 12. Bitácora
 
 | Fecha | Qué |
@@ -555,3 +615,5 @@ croquis. No se agrega ninguna cifra, botón ni captura.
 | 2026-12-17 | **R4** (C3, `[UB.PL.26]`): el Mapa dibuja el plano a escala, con tres pistas por cuadro, los huecos largos cortados y la propuesta armada en el plano. La auditoría con agente nuevo dio 13 hallazgos: 12 arreglados (islas y esquinas encimadas, un aviso que mandaba a una corrección imposible, nombres que ensanchaban el dibujo, la capa de volumen que movía los muebles) y 1 declarado. Lógica con 26 pruebas, Mapa montado con 19, batería del Mapa 204 de 204 y 14 mutaciones en rojo. Sin validación visual |
 | 2026-12-17 | **R4 en prod** (`45528ee4a`, `/api/health` a las 15:31), sin validación visual. **Ficha de R5** (`[UB.PL.24]`): re-medido, el pie ya no contradice al croquis y la cifra ya dice su unidad; lo que queda falso es el panel del rack, que deduce «enfrente» con aritmética y lo afirma en 26 racks de cabecera, en lo que no está en el plano y en lo que se mueva en el editor. Se deriva del plano. Tablero: `[UB.PL.21]`, `[UB.PL.22]` y `[UB.PL.25]` pasan a reemplazados por `[UB.PL.26]` |
 | 2026-12-17 | **R5** (C1+C3, `[UB.PL.24]`): el panel del rack dice qué tiene enfrente leyéndolo del plano (`rackDeEnfrenteEnElPlano`), y lo que el plano no sabe lo dice. Una cabecera deja de decir «nones» y «enfrente del D02». Dominio con 15 pruebas, panel montado con 8, 8 mutaciones en rojo. Sin validación visual. De paso se reponen en el tracker los renglones de `[UB.PL.21]`, `[UB.PL.22]`, `[UB.PL.24]`, `[UB.PL.25]` y `[UB.PL.26]`, que dos commits de otras sesiones armados sobre una copia vieja habían devuelto a su texto anterior |
+| 2026-12-19 | **Mirado en prod R3, R4 y R5**, en Padre Hidalgo, zona Tienda: escritorio y celular táctil de 390 px, claro y oscuro, sin mover nada del plano. El panel del rack dice bien qué tiene enfrente (C01 frente a C02, B01 frente a B02, A22 frente a A21, C19 frente a C20) y el croquis enfrenta las caras cruzando su corredor, con las espaldas juntas. Salieron dos defectos y se arreglaron el mismo día (`6396864d9`): en celular táctil los racks se salían del marco de su mueble, y al cerrar «Acomodar el croquis» el teclado caía en la página. Mirado después en prod: en táctil los 6 muebles contienen sus racks, cuadros de 44 × 44, la página no se desplaza a lo ancho; en escritorio, igual que antes (28 × 36); al cerrar con clic o con teclado el foco vuelve a «Acomodar el croquis», y la equis se lee «Cerrar». Queda a la vista, sin tocar: arriba dice «14 de 16 caras» y el almacén tiene 20 (las cabeceras «pares» que sobran; su limpieza espera la autorización de Edgar) |
+| 2026-12-19 | **Ficha de R6** (`[UB.PL.20]`): agregar y retirar un mueble desde el editor, la mitad del pedido («poner cabeceras») que R1–R5 no cubren. Medido: ningún componente llama a `POST fixtures`, los 34 muebles nacieron de «Recoger las que faltan», no hay cajas ni mostradores, no hay cómo retirar un mueble, y hoy mismo Padre Hidalgo dio de alta 125 ubicaciones de bodega que todavía no tienen mueble. Mediano. Esperan a Edgar tres decisiones: que agregar cree los códigos, retirar con candado, y soltarlo después del 29-dic por la veda del inventario |

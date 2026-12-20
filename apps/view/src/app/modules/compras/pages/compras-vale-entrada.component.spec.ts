@@ -176,3 +176,14 @@ describe('[PQ.112.5] N2.2 — la pantalla', () => {
     expect(m.ver()).toContain('No se pudieron cargar las facturas');
   });
 });
+
+describe('[PQ.112.5] N2.3 — Emparejar y el aviso saben a qué lista volver', () => {
+  it('«Emparejar» lleva la lista y la sucursal filtrada; el aviso confirmado, que viene de Confirmadas', () => {
+    const m = montar('pendientes', { sucursal: '01' });
+    m.responder(BANDEJA());
+    const emparejar = [...m.el.querySelectorAll('a')].find((a) => a.getAttribute('aria-label') === 'Emparejar la factura A-1001 en Padre Hidalgo')!;
+    const qs = new URLSearchParams(emparejar.getAttribute('href')!.split('?')[1]);
+    expect([qs.get('uuid') !== null, qs.get('sucursal'), qs.get('from'), qs.get('from_branch')]).toEqual([true, '01', 'vale-entrada', '01']);
+    expect(m.c.paramsVolver('vale-confirmadas')).toEqual({ from: 'vale-confirmadas', from_branch: '01' });
+  });
+});

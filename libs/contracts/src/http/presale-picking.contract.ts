@@ -72,6 +72,11 @@ export interface PresalePickInboxRow {
   /** Etiqueta corta (`warehouses.short_label`, si no el nombre) de las sucursales de las OTRAS partes. `[]` = suelto. */
   group_other_warehouses?: string[];
   /**
+   * `[MCP.47]` Nombre de la sucursal del pedido PRINCIPAL del grupo: de ahí viene el vendedor que pasa a recoger esta
+   * parte. `null` = pedido suelto. Opcional por compatibilidad.
+   */
+  group_main_warehouse?: string | null;
+  /**
    * `[MCP.3.15]` Indicaciones del vendedor para el surtidor (un solo texto por pedido; `orders.notes`).
    * `null` = sin indicaciones. Opcional por compatibilidad.
    */
@@ -333,6 +338,13 @@ export interface PresaleSellerOrder {
   report_unseen: boolean;
   /** `[MCP.18]` Por qué cambió el pedido (quién, cuándo, motivo). Ausente = servidor anterior. */
   justifications?: OrderJustification[];
+  /**
+   * `[MCP.47]` Pedido agrupado (productos que se surten en otra sucursal): folio del principal, la sucursal del principal y
+   * las de todas sus partes, como CLAVES de sucursal (la pantalla las nombra con `warehouseName`). Suelto = `null` / `[]`.
+   */
+  group_code?: string | null;
+  group_main_branch?: string | null;
+  group_branches?: string[];
 }
 
 export interface PresaleSellerStatusResponse {
