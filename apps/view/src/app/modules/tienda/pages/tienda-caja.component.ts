@@ -197,12 +197,15 @@ function horaDelActo(iso: string): string {
 
         <div class="cj-ticket">
           <div class="cj-cap"><b>Ticket {{ folio() }}</b>@if (cliente(); as c) { <span><b>{{ c.nombre }}</b> · <span class="mono">{{ identidad(c) }}</span></span> } @else { <span>Público en general</span> }<span class="cj-der">{{ tot().renglones }} renglones</span></div>
-          <p-table [value]="lineas()" tableStyleClass="surf-table surf-table--plain surf-table--sticky" [scrollable]="true" scrollHeight="flex">
+          <!-- Edgar, 2026-12-19: el último producto que se agrega se ve ARRIBA, para que siempre se vea lo que entra. Sólo se pinta
+               al revés: el orden del ticket (libro, ticket impreso) y el índice de cada renglón no cambian. -->
+          <p-table [value]="vista()" tableStyleClass="surf-table surf-table--plain surf-table--sticky" [scrollable]="true" scrollHeight="flex">
             <ng-template #header>
               <tr><th>Producto</th><th>Present.</th><th class="comm-num">Cantidad</th><th class="comm-num">Precio</th><th class="comm-num">Importe</th></tr>
             </ng-template>
-            <ng-template #body let-l let-i="rowIndex">
-              <tr [class.cj-sel]="i === sel()" [class.cj-quitado]="!!l.quitado" [class.cj-flash]="i === destello()" (mousedown)="seleccionar(i, $event)">
+            <ng-template #body let-r>
+              @let l = r.l; @let i = r.i;
+              <tr [attr.data-i]="i" [class.cj-sel]="i === sel()" [class.cj-quitado]="!!l.quitado" [class.cj-flash]="i === destello()" (mousedown)="seleccionar(i, $event)">
                 <td>
                   <div class="cj-desc">{{ l.nombre }}</div>
                   <div class="cj-sub"><span class="mono">{{ l.codigo }}</span> · {{ tasaTexto(l) }}@if (l.respaldo) { · <span class="cj-resp">precio de respaldo</span> }</div>
@@ -590,6 +593,8 @@ export class TiendaCajaComponent implements OnDestroy {
 
   readonly tot = computed(() => totalesCaja(this.lineas()));
   readonly lineaSel = computed(() => this.lineas()[this.sel()] ?? null);
+  /** Los renglones como se pintan: del más nuevo al más viejo, cada uno con su índice en el ticket. */
+  readonly vista = computed(() => this.lineas().map((l, i) => ({ l, i })).reverse());
   readonly esUltimo = computed(() => this.ultimo()?.indice === this.sel());
   readonly saldo = computed(() => r2(Math.max(this.tot().total - this.pagos().reduce((a, p) => a + p.aplicado, 0), 0)));
   readonly recibidoVivo = computed(() => (this.estado() === 'cobro' && !this.refPendiente() && this.texto() ? leerImporte(this.texto()) : null));
@@ -672,7 +677,7 @@ export class TiendaCajaComponent implements OnDestroy {
     effect(() => {
       const i = this.sel();
       if (i < 0) return;
-      setTimeout(() => this.host.nativeElement.querySelectorAll('.cj-ticket tbody tr')[i]?.scrollIntoView({ block: 'nearest' }));
+      setTimeout(() => this.host.nativeElement.querySelector('.cj-ticket tbody tr[data-i="' + i + '"]')?.scrollIntoView({ block: 'nearest' }));
     });
     // [PDV.VAL] V1 — Cada apertura que ve el sensor va al libro con su motivo; 'sin_orden' es la excepción. Sólo las que
     // pasan con esta pantalla abierta: el servicio vive más que la pantalla y su última apertura ya se anotó.
@@ -800,7 +805,8 @@ export class TiendaCajaComponent implements OnDestroy {
         return;
       case 'ArrowDown': case 'ArrowUp': {
         e.preventDefault();
-        const d = k === 'ArrowDown' ? 1 : -1;
+        // El ticket se pinta del más nuevo al más viejo: bajar en la pantalla es ir al renglón anterior.
+        const d = k === 'ArrowDown' ? -1 : 1;
         const n = this.resultados().length;
         if (n) this.hit.set((this.hit() + d + n) % n);
         else if (this.lineas().length) this.sel.set(Math.min(Math.max(this.sel() + d, 0), this.lineas().length - 1));
@@ -1276,7 +1282,8 @@ export class TiendaCajaComponent implements OnDestroy {
       sucursal: this.suc() ? warehouseName(this.suc()) : '',
       cliente: this.cliente() ? { nombre: this.cliente()!.nombre, rfc: this.cliente()!.rfc } : null,
       empujon: p?.siguiente ? 'Llevando ' + (p.siguiente.desde - l!.cantidad) + ' más de ' + l!.nombre + ', te quedan en ' + pesos(p.siguiente.precio) + ' cada uno.' : '',
-      lineas: this.lineas().map((x, i) => ({ nombre: x.nombre, cantidad: x.granel ? x.cantidad.toFixed(3) + ' kg' : x.cantidad + ' ' + x.unidad.toLowerCase(), importe: importeRenglon(x), quitado: !!x.quitado, sel: i === this.sel() })),
+      // El cliente lo ve como la cajera: lo último que entra, arriba.
+      lineas: this.lineas().map((x, i) => ({ nombre: x.nombre, cantidad: x.granel ? x.cantidad.toFixed(3) + ' kg' : x.cantidad + ' ' + x.unidad.toLowerCase(), importe: importeRenglon(x), quitado: !!x.quitado, sel: i === this.sel() })).reverse(),
     };
   }
 

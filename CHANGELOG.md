@@ -16,6 +16,7 @@
 - Internal: `POST /api/compras/temporadas/proponer`, sólo con `COMPRAS_TEMPORADAS_GESTIONAR`; sin migración. Lo que ya existía no se pisa (`ON CONFLICT … DO NOTHING`), y repetirlo no duplica.
 
 ### Fixed — Etiquetas: el aviso de la cola dice qué se queda fuera de la etiqueta (ETQ-AVISO.1 · 2026-11-25 · en PR, sin soltar)
+### Fixed — Etiquetas: el aviso de la cola dice qué se queda fuera de la etiqueta (ETQ-AVISO.1 · 2026-11-25 · en prod con #833)
 - Donde decía «⚠ 1 no entra», ahora dice qué no cabe: «Sale sin el mayoreo de caja 10 kg», sin tono de alerta, porque la etiqueta sale con todos sus precios. Pasaba en 1,901 etiquetas de 216 productos, y en todas lo único que faltaba era un precio de mayoreo.
 - El aviso en ámbar queda sólo para cuando no cabe el precio de una presentación.
 ### Fixed — Lo que la Suite escribe en Kepler lleva la hora real del ticket (KR.18 · 2026-12-18 · en código, sin soltar)
@@ -461,7 +462,7 @@
 - **Dos cuidados que evitan repetir el mismo error.** «Ya cerrados» no se arma por el estado del día sino por el cargo que ya tiene su pago: por estado serían 806 y la barra promete 980, o sea otro rótulo que miente. Y «Todas» no es la suma de las vistas: cada día aparece una sola vez con todos sus cargos, porque juntarlas mostraba el mismo día dos veces.
 - Si no hay trabajo pendiente en ninguna vista, la pantalla abre en «Todas» en vez de en una lista vacía que haría creer que no hay nada.
 - Internal: `cerradosDeComisiones()` y `todasLasComisiones()` puras, `MetricStripItem.drill` por segmento y `[selected]`/`(drill)` en la tira. 49 pruebas, con dos anclas que fallan si una lista deja de sumar lo que la barra publica. Verificado además contra la propuesta real de producción: las dos listas cuadran al cargo y sin claves repetidas. **NO MEDIDO:** la pantalla viva.
-### Fixed — Tienda › Verificador: el mayoreo de lo que se vende por cubeta o bulto (VAC.CUB.1 · 2026-12-04 · en código, sin soltar)
+### Fixed — Tienda › Verificador: el mayoreo de lo que se vende por cubeta o bulto (VAC.CUB.1 · 2026-12-04 · en prod por el #835 el 2026-12-18)
 - Los productos que Kepler vende por **cubeta o bulto** buscaban su descuento por cantidad como si se vendieran por pieza. Ahora toman el de su propia cubeta o bulto, que es el que cobra la caja: medido en 120 días de ventas, **172 a 0**.
 - **Ganan su mayoreo** 51008 (cueritos, «desde 3 a $234.00»), 57009, 95216, 99191 y 99040. **Se corrige** el de 99010 ($777.60, el que cobra Kepler) y 57007. **Dejan de mostrar** un descuento de una pieza que no existe 44153 y 99205 (éste anunciaba «desde 3 a $320.03» sobre un bulto de $568.20).
 - El verificador dice «Llevando 3 o más **cubetas**» (o bultos), no «piezas».

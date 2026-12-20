@@ -6,7 +6,7 @@ import type { PresaleKeplerPaymentMethod, PresaleKeplerTicketPreview } from '@me
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { TicketDelPedidoComponent } from './ticket-del-pedido.component';
-import { ticketDeLoCobrado } from './ticket-de-lo-cobrado';
+import { PAPEL_DEL_COBRO, ticketDeLoCobrado } from './ticket-de-lo-cobrado';
 import { imprimirTicketVenta, type TicketVenta } from '../../comercial/ticket-venta';
 import { todayMx } from '../../../core/utils/mx-date';
 import { AlmacenPreventaService } from '../almacen-preventa.service';
@@ -403,7 +403,7 @@ export class CobrarKeplerComponent {
   /** `[MCP.52]` R2. Un fallo al imprimir no toca el cobro: ya quedó, y la pantalla lo sigue diciendo. */
   imprimirPapel(t: TicketVenta): void {
     let salio = false;
-    try { salio = imprimirTicketVenta(t); } catch { salio = false; }
+    try { salio = imprimirTicketVenta(t, PAPEL_DEL_COBRO); } catch { salio = false; }
     this.avisoPapel.set(salio ? null : 'Ya se cobró, pero el navegador no dejó imprimir el ticket. Permite la impresión para este sitio y toca «Imprimir otra vez el ticket».');
     // [MCP.69] El papel se lleva el foco y al quitarse (1.5 s) lo deja en la nada: se le regresa al resultado.
     if (salio) setTimeout(() => this.regresarFoco(), 1800);

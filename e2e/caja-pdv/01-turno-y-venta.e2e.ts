@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { AGUA, CACAHUATE, CHICLE, PALETA, SERVILLETA, SUC, SUC_NOMBRE, cent, impuestosDe, mx } from './apoyo/catalogo';
 import {
-  CAJERA_MAYUS, abrirCaja, abrirTurno, aviso, cmd, escanear, filas, leerLibro, prepararCaja, registrarCaja, sinFugas, teclear, tipos, total, contar,
+  CAJERA_MAYUS, abrirCaja, abrirTurno, aviso, cmd, escanear, filas, filasEnPantalla, leerLibro, prepararCaja, registrarCaja, sinFugas, teclear, tipos, total, contar,
   type Sim,
 } from './apoyo/simulador';
 
@@ -151,5 +151,17 @@ test.describe('Caso 2 · venta', () => {
     await escanear(page, AGUA.clave);
     await expect(page.locator('.cj-aviso')).toHaveCount(0);
     await expect(cmd(page)).toBeFocused();
+  });
+
+  test('lo último que entra se ve arriba (Edgar, 2026-12-19), y el ticket guarda su orden de llegada', async ({ page }) => {
+    await escanear(page, PALETA.clave);
+    await escanear(page, AGUA.clave);
+    await escanear(page, SERVILLETA.clave);
+    expect(await filasEnPantalla(page)).toEqual([SERVILLETA.nombre, AGUA.nombre, PALETA.nombre]);
+    // Control: en el ticket (lo que va al libro y al papel) el orden es el de llegada.
+    const nombreDe = (celda: string) => [PALETA, AGUA, SERVILLETA].find((p) => celda.startsWith(p.nombre))?.nombre;
+    expect((await filas(page)).map((r) => nombreDe(r[0]))).toEqual([PALETA.nombre, AGUA.nombre, SERVILLETA.nombre]);
+    // Lo recién escaneado es lo seleccionado, arriba.
+    await expect(page.locator('.cj-ticket tbody tr').first()).toHaveClass(/cj-sel/);
   });
 });

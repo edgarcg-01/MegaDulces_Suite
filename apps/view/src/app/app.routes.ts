@@ -642,6 +642,12 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.FINANCE_CORTES_VER)]
       },
       {
+        // [NCC.R1] Lo que la global de contado volvió a facturar por piezas devueltas, para las notas de compensación de Contabilidad. Sólo lee; permiso de Cortes.
+        path: 'cortes-sucursales/devoluciones-en-global',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-devoluciones-en-global.component').then(m => m.FinanzasDevolucionesEnGlobalComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_CORTES_VER)]
+      },
+      {
         path: 'egresos/detalle',
         loadComponent: () => import('./modules/comercial/pages/comercial-egreso-detalle.component').then(m => m.ComercialEgresoDetalleComponent),
         canActivate: [permissionGuard(Permission.FINANCE_EXPENSES_VER)]
