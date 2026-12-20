@@ -242,6 +242,9 @@ export enum Permission {
   // `[PDV.AUT]` AUT.3 R2 — fijar y quitar el límite de efectivo en la gaveta de las cajas (aviso y máximo), por
   // sucursal o por caja. DL2 (Edgar, 2026-12-15): lo fija quien supervisa —supervisor y Dirección—, no la encargada.
   STORE_POS_LIMITE_FIJAR = 'STORE_POS_LIMITE_FIJAR',
+  // `[PDV.VAL]` R2 de la factura por QR — atender en la sucursal los pedidos de factura que dejan los clientes desde el QR de
+  // su ticket: ver sus datos para facturar en Kepler y dar el folio fiscal del CFDI (D2 a: la sucursal del ticket).
+  STORE_POS_FACTURA_ATENDER = 'STORE_POS_FACTURA_ATENDER',
 
   // Módulo: Comercial — Clientes B2B (Fase B)
   COMMERCIAL_CUSTOMERS_VER = 'COMMERCIAL_CUSTOMERS_VER',
@@ -576,6 +579,12 @@ export enum Permission {
   // propósito: hoy sólo la ve el modo god (superadmin y admin pasan todas las claves). Que sea una
   // clave y no un candado por rol deja dársela mañana a otro puesto desde Roles, sin tocar código.
   ALMACEN_LLEGADAS_VER = 'ALMACEN_LLEGADAS_VER',
+  // `[ICR.SB.1]` Salidas de bodega (/almacen/salidas-bodega): el almacenista registra lo que saca de la
+  // bodega para surtir el piso (producto, cantidad con su unidad, caducidad) y lo cancela con motivo si se
+  // equivocó. Dos claves: quien registra y quien sólo consulta la lista (el gerente). Repartidas por
+  // migración en la misma entrega (anexo de preconteo § M8, decisiones de Edgar del 2026-12-20).
+  ALMACEN_SALIDAS_BODEGA_REGISTRAR = 'ALMACEN_SALIDAS_BODEGA_REGISTRAR',
+  ALMACEN_SALIDAS_BODEGA_VER = 'ALMACEN_SALIDAS_BODEGA_VER',
   // `[GP.3c]` Consola de surtido: quién prioriza la fila (urgentes, hora de salida por destino),
   // libera o cancela un surtido y ajusta el umbral de la tanda. Clave PROPIA y no
   // COMMERCIAL_PICKING_GESTIONAR: ésa la tiene el surtidor, y el que surte no se prioriza a sí

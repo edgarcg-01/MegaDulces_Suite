@@ -787,6 +787,8 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: 'Etiquetas', icon: 'pi pi-tag', route: '/tienda/etiquetas', tabs: ETIQUETAS_TABS },
         // `[PDV.AUT]` AUT.3 R2: el límite de efectivo de las cajas, para quien supervisa (DL2).
         { label: 'Límites de la gaveta', icon: 'pi pi-wallet', route: '/tienda/limites-gaveta', permission: Permission.STORE_POS_LIMITE_FIJAR },
+        // `[PDV.VAL]` R2: los pedidos de factura que dejan los clientes desde el QR del ticket, para quien factura en la sucursal.
+        { label: 'Facturas pedidas', icon: 'pi pi-file-edit', route: '/tienda/facturas-pedidas', permission: Permission.STORE_POS_FACTURA_ATENDER },
       ],
     },
   ];

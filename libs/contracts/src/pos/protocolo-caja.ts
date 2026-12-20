@@ -644,3 +644,83 @@ export function celularDeMexico(t: unknown): string | null {
 export type PedidoFacturaQrResp =
   | { estado: 'recibido'; a_nombre_de: 'cliente_del_ticket' | 'rfc_conocido' | 'datos_escritos'; practica: boolean }
   | { estado: 'faltan_datos' };
+
+// ── `[PDV.VAL]` R2 · La bandeja de la sucursal: los pedidos de factura que llegan del QR ────────────────────────────
+
+/**
+ * El estado de un pedido en la bandeja, DERIVADO (nunca guardado a mano, ley 3): «facturado» lo dice el testigo del SAT
+ * (`fiscal.cfdis`), no un clic.
+ *  · `por_facturar`: nadie ha dado el folio fiscal de su factura.
+ *  · `por_confirmar`: quien factura dio el folio fiscal y el CFDI todavía no llega a la Suite (se carga varias veces al día).
+ *  · `facturado`: el CFDI llegó, vigente, emitido al RFC del pedido.
+ *  · `no_cuadra`: el CFDI llegó pero es de otro RFC o está cancelado: hay que revisar el folio.
+ *  · `vencido`: pasó el plazo (D4 b) sin folio fiscal; se atiende en el mostrador, como hoy.
+ */
+export type EstadoPedidoFactura = 'por_facturar' | 'por_confirmar' | 'facturado' | 'no_cuadra' | 'vencido';
+
+/** El folio fiscal (UUID) de un CFDI, como lo muestra Kepler o el PDF (mayúsculas o minúsculas). */
+export const UUID_CFDI = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Lo que dice el testigo del CFDI que dieron, ya leído con la norma fiscal. `null` = todavía no llega a la Suite. */
+export interface CfdiDelPedido {
+  uuid: string;
+  capturado_por: string;
+  capturado_at: string;
+  /** El CFDI en `fiscal.cfdis`: su receptor, su total y si vale (vigente según `normaFiscalDelCfdi`). */
+  testigo: { receptor_rfc: string; total: number; vigente: boolean } | null;
+}
+
+export function estadoDelPedidoFactura(p: { rfc: string; vence_at: string; cfdi: CfdiDelPedido | null }, ahora: Date): EstadoPedidoFactura {
+  if (p.cfdi) {
+    if (!p.cfdi.testigo) return 'por_confirmar';
+    return p.cfdi.testigo.vigente && p.cfdi.testigo.receptor_rfc.toUpperCase() === p.rfc.toUpperCase() ? 'facturado' : 'no_cuadra';
+  }
+  return ahora.getTime() > new Date(p.vence_at).getTime() ? 'vencido' : 'por_facturar';
+}
+
+/** Un pedido en la bandeja de la sucursal: el ticket, los datos para facturar y el registro que pidió el cliente. */
+export interface PedidoFacturaSucursal {
+  id: string;
+  warehouse_code: string;
+  folio: string;
+  /** Fecha del ticket, `YYYY-MM-DD` de México. */
+  fecha: string;
+  /** Total del ticket, MXN con impuestos. */
+  total_con_impuestos: number;
+  practica: boolean;
+  rfc: string;
+  razon_social: string;
+  regimen_fiscal: string;
+  uso_cfdi: string;
+  codigo_postal: string;
+  correo: string | null;
+  origen_datos: 'cliente_del_ticket' | 'ultimo_cfdi' | 'capturado';
+  /** R1d.2: pidió guardar sus datos para sus próximas compras, con su celular. */
+  registrar: boolean;
+  celular: string | null;
+  pedido_at: string;
+  vence_at: string;
+  cfdi: CfdiDelPedido | null;
+  estado: EstadoPedidoFactura;
+  /**
+   * Mientras está `por_facturar`: los CFDI vigentes que se emitieron a ese RFC desde que llegó el pedido y que no son de otro
+   * pedido. La bandeja los propone ("¿es ésta?"): lo que el sistema ya sabe no se teclea. Se elige por su folio fiscal,
+   * nunca por el importe; el total va al lado como control.
+   */
+  candidatos: { uuid: string; total: number; fecha: string }[];
+}
+
+/** Cuántos días atrás trae la bandeja lo ya resuelto (facturados y vencidos), para el historial. Lo pendiente, todo. */
+export const DIAS_HISTORIAL_PEDIDOS = 7;
+
+export interface PedidosFacturaRespuesta {
+  pedidos: PedidoFacturaSucursal[];
+  generated_at: string;
+  /** La edad del testigo: cuándo llegó a la Suite el último CFDI emitido. Sin esa edad, «por confirmar» no se entiende. */
+  freshness: Freshness;
+}
+
+/** Lo que manda quien factura: el folio fiscal del CFDI que timbró Kepler para ese pedido. */
+export interface CfdiDelPedidoBody {
+  uuid: string;
+}

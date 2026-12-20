@@ -251,6 +251,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // `[WMS-REC.22]` Llegadas al andén: superficie de LECTURA. La clave nace sin repartir
           // (sólo el modo god la ve) y se otorga desde Roles cuando haga falta.
           { id: 'llegadas', label: 'Llegadas al andén', route: '/almacen/inventory/llegadas', view: [Permission.ALMACEN_LLEGADAS_VER], manage: [] },
+          // `[ICR.SB.1]` Salidas de bodega: el almacenista registra (y cancela), el gerente sólo ve. Repartidas por migración.
+          { id: 'salidas-bodega', label: 'Salidas de bodega', route: '/almacen/salidas-bodega', view: [Permission.ALMACEN_SALIDAS_BODEGA_VER, Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR], manage: [Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR] },
           { id: 'ubicaciones', label: 'Ubicaciones', route: '/almacen/ubicaciones', view: [Permission.ALMACEN_UBICACIONES_VER], manage: [Permission.ALMACEN_UBICACIONES_ACOMODAR, Permission.ALMACEN_UBICACIONES_GESTIONAR] },
           // [GP.3c] Consola de surtido: una sola clave, que ve Y maneja (la pantalla existe para decidir).
           // [GP.4] Checado: pantalla de foco del checador. Una clave, que hace (no hay sólo-ver).
@@ -352,6 +354,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // dos claves. Quien sólo registra su autorización tiene que poder entrar a la pantalla
           // donde la registra, aunque no le toque mirar la bitácora completa de la plaza.
           // `[PDV.AUT]` AUT.3 R2 — el límite de efectivo de las cajas lo fija quien supervisa (DL2), en su pantalla.
+          // `[PDV.VAL]` R2 — los pedidos de factura del QR del ticket, en la sucursal que los atiende (D2 a).
+          { id: 'store-pos-facturas', label: 'Facturas pedidas', route: '/tienda/facturas-pedidas', view: [], manage: [Permission.STORE_POS_FACTURA_ATENDER] },
           { id: 'store-pos-limits', label: 'Límites de la gaveta', route: '/tienda/limites-gaveta', view: [], manage: [Permission.STORE_POS_LIMITE_FIJAR] },
           { id: 'store-pos-voids', label: 'Retiros en caja', route: '/tienda/retiros', view: [Permission.STORE_POS_VOID_VER], manage: [Permission.STORE_POS_VOID_CAPTURAR] },
           // `[CH.1.2]` SIN `route` a propósito: la pantalla del checador es `[CH.0.10]` y

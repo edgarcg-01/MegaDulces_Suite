@@ -2809,6 +2809,12 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.STORE_POS_LIMITE_FIJAR)]
       },
       {
+        // `[PDV.VAL]` R2 de la factura por QR: los pedidos de factura del QR del ticket, en la sucursal que los atiende (D2 a).
+        path: 'facturas-pedidas',
+        loadComponent: () => import('./modules/tienda/pages/tienda-facturas-pedidas.component').then(m => m.TiendaFacturasPedidasComponent),
+        canActivate: [permissionGuard(Permission.STORE_POS_FACTURA_ATENDER)]
+      },
+      {
         // Caducidades de tienda (2026-09-08): captura directa, un producto a la
         // vez, en la sucursal del usuario. Reemplaza el alta por "hoja" que
         // vivía acá; `/almacen/inventory/caducidades` sigue con la lista de hojas.
