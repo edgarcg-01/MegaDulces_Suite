@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Added — Comercial › Comisiones: Solicitudes, en ensayo (RD.C3.11 · 2026-12-20)
+- Pestaña nueva en Comisiones: por cada solicitud de gasto que armaría la Suite con la catorcena (una por zona y tipo, un renglón por chofer), pone al lado los renglones de la solicitud que se tecleó y dice cuáles cuadran, cuáles difieren y cuáles quedaron solos.
+- La persona elige con qué solicitud tecleada se compara cada una, porque lo tecleado no dice a quién se paga. Telemarketing y lo que no tiene pareja se listan aparte; los supervisores, sin solicitud.
+- Sólo lee: nada se guarda ni se escribe en Kepler.
+- Internal: migración `20261220151411` (vista `analytics.v_rd_commission_solicitudes_tecleadas`), `GET commercial/commissions/periods/:id/solicitudes-tecleadas` con la llave de ver comisiones. Sin permiso nuevo.
+
 ### Added — Compras › Temporadas: proponer las fechas del año siguiente (PQ.99.2 R1 · 2026-12-19 · en código, sin soltar)
 - Cuando a alguna temporada le falta el año, la pantalla lo dice arriba («Falta proponer 2027…») con un solo botón, «Proponer 2027». El diálogo lista cada temporada con las fechas que quedarían y de qué año se copian.
 - Las fechas se copian del último año de cada temporada: la fija cae en la misma fecha; la móvil, en el mismo día de la semana y la misma semana del mes (el Día del Padre sigue en el tercer domingo de junio). Quedan como propuesta: no frenan ni marcan nada en Pedido hasta que alguien las confirme.

@@ -13,6 +13,8 @@ import { Permission } from '../../../core/constants/permissions';
  */
 export const COMISIONES_TABS: PageTab[] = [
   { label: 'Quincena', route: '/comercial/comisiones', icon: 'pi pi-calendar', permission: Permission.COMMERCIAL_COMMISSIONS_VER },
+  // [RD.C3.11] El ensayo de las solicitudes de gasto: sólo lee, con la misma llave de ver.
+  { label: 'Solicitudes', route: '/comercial/comisiones/solicitudes', icon: 'pi pi-file', permission: Permission.COMMERCIAL_COMMISSIONS_VER },
   { label: 'Bono por objetivo', route: '/comercial/comisiones/objetivo', icon: 'pi pi-flag', permission: Permission.COMMERCIAL_COMMISSIONS_VER },
   { label: 'Quién cobra', route: '/comercial/comisiones/quien-cobra', icon: 'pi pi-users', permission: Permission.COMMERCIAL_COMMISSIONS_VER },
   { label: 'Bonos', route: '/comercial/comisiones/bonos', icon: 'pi pi-gift', permission: Permission.COMMERCIAL_COMMISSIONS_VER },

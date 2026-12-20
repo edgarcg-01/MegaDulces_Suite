@@ -387,6 +387,13 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.COMMERCIAL_COMMISSIONS_VER)]
       },
       {
+        // [RD.C3.11] Las solicitudes de gasto de la catorcena: lo que la Suite armaría junto a lo
+        // tecleado. Ensayo de sólo lectura, con la llave de ver comisiones.
+        path: 'comisiones/solicitudes',
+        loadComponent: () => import('./modules/comercial/pages/comisiones-solicitudes.component').then(m => m.ComisionesSolicitudesComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_COMMISSIONS_VER)]
+      },
+      {
         // [RD.C3.1] Quién cobra: el padrón editable y la nómina de banco de los supervisores.
         // Ver con VER, como cuando era una vista; editar pide GESTIONAR dentro de la pantalla.
         path: 'comisiones/quien-cobra',

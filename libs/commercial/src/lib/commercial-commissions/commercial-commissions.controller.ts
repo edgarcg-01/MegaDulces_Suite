@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import {
   RolesGuard, RequirePermissions, RequireAnyPermission, Permission, isPlatformAdminRole,
@@ -22,6 +22,7 @@ import {
   CommissionObjectiveService, type ObjetivoConfig, type ObjetivoResultado,
   type Criterio, type EditarCriterio, type MarcarDto, type ObjetivoMarca,
 } from './commission-objective.service';
+import { CommissionSolicitudesService, type SolicitudTecleada } from './commission-solicitudes.service';
 
 /** Lo que `RolesGuard` deja en `request.user`: el mapa y los roles FRESCOS de DB, no los del token. */
 interface ActorComisiones {
@@ -53,6 +54,7 @@ export class CommercialCommissionsController {
     private readonly autoRunSvc: CommissionAutoRunService,
     private readonly beneficiariosSvc: CommissionBeneficiariosService,
     private readonly defs: BusinessDefinitionsService,
+    private readonly solicitudesSvc: CommissionSolicitudesService,
   ) {}
 
   /**
@@ -470,6 +472,17 @@ export class CommercialCommissionsController {
    * marca pagada. Antes las tres colgaban de GESTIONAR y el que calculaba podía aprobarse y
    * pagarse solo, lo que dejaba los cuatro pasos de la corrida en decorado.
    */
+  /**
+   * `[RD.C2.4]` Lo que Prevención tecleó para pagar esta catorcena (solicitudes de gasto de
+   * comisiones), para el ensayo que lo pone junto a lo que la Suite habría generado. Sólo lee.
+   */
+  @Get('periods/:id/solicitudes-tecleadas')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_VER)
+  @ApiOperation({ summary: 'Las solicitudes de gasto de comisiones tecleadas en la catorcena, con sus renglones en orden' })
+  solicitudesTecleadas(@Param('id', new ParseUUIDPipe()) id: string): Promise<SolicitudTecleada[]> {
+    return this.solicitudesSvc.tecleadasDelPeriodo(id);
+  }
+
   @Post('runs/:id/approve')
   @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_APROBAR)
   @ApiOperation({ summary: 'borrador → aprobado. El motor calcula; aprobar es humano (ADR-016) y no lo hace quien calculó' })

@@ -2454,6 +2454,10 @@ export class ComercialService {
   commissionRun(runId: string) {
     return this.http.get<CommissionRunDetail>(`${this.base}/commissions/runs/${runId}`);
   }
+  /** `[RD.C2.4]` Las solicitudes de gasto de comisiones que se teclearon para pagar la catorcena. */
+  commissionSolicitudesTecleadas(periodId: string) {
+    return this.http.get<SolicitudTecleadaRD[]>(`${this.base}/commissions/periods/${periodId}/solicitudes-tecleadas`);
+  }
   /** `[RD.111]` Por qué una ruta cobra lo que cobra: escalones, bonos y la venta día por día. */
   commissionDesglose(routeCode: string, periodId: string, scaleId: string | null | undefined) {
     let params = new HttpParams().set('route_code', routeCode).set('period_id', periodId);
@@ -5242,6 +5246,22 @@ export interface CommissionRunPayload {
   beneficiarios: CommissionBeneficiario[];
   fuera: CommissionFuera[];
   lines: CommissionLine[];
+}
+/**
+ * `[RD.C2.4]` Una solicitud de gasto de comisiones tecleada en la catorcena. Sus renglones NO dicen
+ * a quién se paga: el orden de captura es lo único que hay para ponerlos frente a una persona.
+ */
+export interface SolicitudTecleadaRD {
+  proof_id: string;
+  folio_solicitud: string | null;
+  sucursal: string | null;
+  status: string;
+  created_at: string;
+  comentarios: string | null;
+  importe: number | null;
+  kepler_expense_folio: string | null;
+  kepler_expense_status: string | null;
+  renglones: { line_no: number; amount: number; project_code: string | null; department_code: string | null }[];
 }
 export interface CommissionRunDetail {
   id: string; status: string; total_subtotal: string | number; total_venta: string | number;
