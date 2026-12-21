@@ -10,6 +10,8 @@ export * from './lib/maat/maat-chat.service';
 export * from './lib/maat/maat-findings-sink.service';
 export * from './lib/expense-proofs/finance-expense-proofs.module';
 export * from './lib/expense-proofs/expense-proofs.service';
+// [RD.C2.8] Comisiones pide y firma sus solicitudes de gasto por esta puerta.
+export * from './lib/expense-proofs/commission-expense-request.adapter';
 export * from './lib/expense-comprobaciones/finance-expense-comprobaciones.module';
 // [GX.15] El expediente del gasto: los cuatro eslabones juntos + su PDF.
 export * from './lib/expense-dossier/finance-expediente-gasto.module';

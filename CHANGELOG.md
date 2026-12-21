@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Added — Comercial › Comisiones: autorizar la catorcena genera y firma sus solicitudes de gasto (RD.C3.15 · 2026-12-21)
+- Al aprobar una catorcena, desde la que se paga el 2 de enero de 2027, la Suite pide una solicitud de gasto por zona y tipo, a nombre de quien de Prevención dio el visto bueno, y la firma a nombre de quien aprobó: se escriben en Kepler como cualquier solicitud firmada. Prevención ya no las teclea.
+- Lo que no se puede pedir (sin destino decidido, presupuesto de otro año, interruptor apagado en la sucursal) queda en la quincena con su motivo, y ésa la teclea Prevención como antes.
+- La quincena muestra cada solicitud generada y cómo va en Kepler, con «Reintentar las que fallaron» para quien aprueba. Una corrida con solicitudes ya pedidas no se puede anular: primero se cancelan en Aprobación de gastos.
+- Se apaga por sucursal con el interruptor `comisiones_solicitudes`.
+- Internal: migración `20261221083523` (bandeja, `genera_solicitudes`, interruptor y disparador), puerto `COMMISSION_EXPENSE_REQUEST_PORT` con su adaptador en Finanzas, `GET/POST commercial/commissions/runs/:id/solicitudes-generadas`.
+
 ### Added — Comercial › Comisiones: la revisión de Prevención antes de aprobar (RD.C3.14 · 2026-12-21)
 - En la quincena, una corrida en borrador espera primero la revisión de Prevención: «Dar visto bueno» o «Devolver» diciendo qué revisar.
 - Dirección sólo la aprueba con el visto bueno de esa corrida, y no la aprueba quien lo dio. Si se vuelve a calcular, hay que revisarla otra vez.

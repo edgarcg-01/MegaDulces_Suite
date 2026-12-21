@@ -222,3 +222,6 @@
 .cm-sim { margin:1.1rem 0 0; padding-top:.8rem; border-top:1px solid var(--border-color); }
 .cm-sim-grito { margin:.2rem 0 .1rem; font-size:var(--fs-body); color:var(--c-text-1); }
 .cm-form-pie { display:flex; gap:var(--sp-2,.5rem); justify-content:flex-end; margin-top:.8rem; }
+/* [RD.C3.15] Las solicitudes que generó la autorización, bajo la barra de actos */
+.cm-gen { margin-top:.7rem; }
+.cm-gen .cm-actos { margin:0 0 .5rem; }

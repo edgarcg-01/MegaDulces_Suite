@@ -13,6 +13,7 @@ import { AutorizacionKeplerLecturaService } from './autorizacion-kepler/autoriza
 import { AutorizacionKeplerController } from './autorizacion-kepler/autorizacion-kepler.controller';
 import { KeplerSolicitudGastoSinkAdapter } from './solicitud-kepler/kepler-solicitud-gasto-sink.adapter';
 import { SolicitudGastoService } from './solicitud-kepler/solicitud-gasto.service';
+import { CommissionExpenseRequestAdapter } from './commission-expense-request.adapter';
 import { SolicitudGastoController } from './solicitud-kepler/solicitud-gasto.controller';
 import { SolicitudPorEventoService } from './solicitud-kepler/solicitud-por-evento.service';
 import { CancelacionSolicitudService } from './solicitud-kepler/cancelacion-solicitud.service';
@@ -61,10 +62,12 @@ import { FinancePaymentCalendarModule } from '../payment-calendar/finance-paymen
   // PgListenService NO es global: cada módulo que escucha lo provee (como CarteraPorEventoService).
   providers: [ExpenseProofsService, ExpenseProofsGateway, ExpenseCaptureLinksService, CierreKeplerService, KeplerAutorizacionGastoAdapter, AutorizacionKeplerLecturaService,
     KeplerSolicitudGastoSinkAdapter, SolicitudGastoService, FacturasSatService, KeplerGastoSinkAdapter, ComprobacionGastoService,
-    PgListenService, SolicitudPorEventoService, GastosPorPagarService, PagoDeGastoEnEfectivoService, CancelacionSolicitudService],
+    PgListenService, SolicitudPorEventoService, GastosPorPagarService, PagoDeGastoEnEfectivoService, CancelacionSolicitudService,
+    // `[RD.C2.8]` La puerta por la que Comisiones pide y firma sus solicitudes (el enlace vive en apps/api/src/composition).
+    CommissionExpenseRequestAdapter],
   // `[CB.62.4]` Los dos escritores de Kepler se EXPORTAN para que las comisiones de la terminal (Bancos) los
   // encadenen en vez de inventar un tercero: una segunda instancia abriría su propio pozo de conexiones a cada
   // Kepler de sucursal.
-  exports: [ExpenseProofsService, ExpenseCaptureLinksService, KeplerSolicitudGastoSinkAdapter, KeplerGastoSinkAdapter],
+  exports: [ExpenseProofsService, ExpenseCaptureLinksService, KeplerSolicitudGastoSinkAdapter, KeplerGastoSinkAdapter, CommissionExpenseRequestAdapter],
 })
 export class FinanceExpenseProofsModule {}

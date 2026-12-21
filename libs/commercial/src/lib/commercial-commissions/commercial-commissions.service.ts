@@ -1062,7 +1062,14 @@ export class CommercialCommissionsService {
   async setStatus(
     runId: string,
     status: 'aprobado' | 'pagado' | 'anulado',
-    opts: { puedeDesaprobar?: boolean } = {},
+    opts: {
+      puedeDesaprobar?: boolean;
+      /**
+       * `[RD.C1.7]` Corre en la MISMA transacción, después del cambio de estado: si falla, el cambio se deshace.
+       * Al aprobar, encola las solicitudes de gasto; al anular, frena si ya hay solicitudes pedidas.
+       */
+      alCambiar?: (trx: Knex.Transaction, status: 'aprobado' | 'pagado' | 'anulado') => Promise<unknown>;
+    } = {},
   ): Promise<CorridaConLineas> {
     const userId = this.tenantCtx.get()?.userId ?? null;
     return this.tk.run(async (trx) => {
@@ -1133,6 +1140,7 @@ export class CommercialCommissionsService {
         if (motivo) throw new ConflictException(motivo);
         throw e;
       }
+      if (opts.alCambiar) await opts.alCambiar(trx as Knex.Transaction, status);
       return this.getRunInTrx(trx, runId);
     });
   }

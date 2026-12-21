@@ -25,6 +25,8 @@ import {
   CommissionHeadroom, CommissionHeadroomRow, CommissionRunPayload, RevisionDeCorridaRD,
 } from '../comercial.service';
 import { estadoRevision, motivoValido, revisionDe, revisionesAnteriores, revisoYo } from './comisiones-revision.logic';
+import { estadoGenerada, hayQueReintentar, resumenGeneracion, rotuloGrupo, type GeneracionRD } from './comisiones-generacion.logic';
+import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { Permission } from '../../../core/constants/permissions';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { AuthService } from '../../../core/services/auth.service';
@@ -72,7 +74,7 @@ import { AuthService } from '../../../core/services/auth.service';
 @Component({
   selector: 'app-comercial-comisiones',
   standalone: true,
-  imports: [PageTabsComponent, RouterLink, FormsModule, TagModule, LoadStateComponent, MetricStripComponent, SegmentedComponent, FreshnessPillComponent, TableModule, ContextHelpComponent, ComisionesReglasFaltantesComponent, ToastModule, ConfirmDialogModule, DialogModule, SidePeekComponent, ComisionesDesgloseComponent],
+  imports: [PageTabsComponent, RouterLink, FormsModule, TagModule, LoadStateComponent, MetricStripComponent, SegmentedComponent, FreshnessPillComponent, TableModule, ContextHelpComponent, ComisionesReglasFaltantesComponent, ToastModule, ConfirmDialogModule, DialogModule, SidePeekComponent, ComisionesDesgloseComponent, SucursalPipe],
   providers: [MessageService, ConfirmationService, ComisionesDefinicionesStore],
   template: `
     <div class="cm-page">
@@ -358,6 +360,61 @@ import { AuthService } from '../../../core/services/auth.service';
                   <p class="cm-micro cm-muted">{{ motivo }}</p>
                 }
               </section>
+              <!-- [RD.C3.15] Lo que generó la autorización: una solicitud de gasto por zona y tipo, pedida y
+                   firmada por la Suite, o sin generar con su motivo (ésa la teclea Prevención). -->
+              @if (generacion(); as g) {
+                @if (g.run_id === r.id && g.solicitudes.length) {
+                  <section class="cm-gen" aria-labelledby="cm-gen-tit">
+                    <div class="cm-actos">
+                      <div class="cm-actos-txt">
+                        <p class="cm-eyebrow" id="cm-gen-tit">Solicitudes de gasto que generó la autorización</p>
+                        <p class="cm-actos-dice">{{ resumenGeneracion(g) }}. Lo que no se generó lo teclea Prevención en Kepler, como antes.</p>
+                      </div>
+                      <div class="cm-actos-btns">
+                        <button type="button" class="cm-btn cm-btn--ghost" [disabled]="cargandoGen()"
+                                (click)="cargarGeneracion(g.run_id)">{{ cargandoGen() ? 'Leyendo…' : 'Actualizar' }}</button>
+                        @if (hayQueReintentar(g) && puedeAprobar()) {
+                          <button type="button" class="cm-btn" [disabled]="reintentando()"
+                                  (click)="reintentarGeneracion(g.run_id)">{{ reintentando() ? 'Pidiendo…' : 'Reintentar las que fallaron' }}</button>
+                        }
+                      </div>
+                    </div>
+                    <p-table [value]="g.solicitudes" dataKey="id" size="small"
+                             class="dt-stack surf-table surf-table--plain">
+                      <ng-template #header>
+                        <tr>
+                          <th scope="col" pSortableColumn="group_key">Zona y tipo <p-sort-icon field="group_key" /></th>
+                          <th scope="col" pSortableColumn="sucursal">Sucursal <p-sort-icon field="sucursal" /></th>
+                          <th scope="col" pSortableColumn="renglones" class="comm-num">Renglones <p-sort-icon field="renglones" /></th>
+                          <th scope="col" pSortableColumn="total" class="comm-num">Total sin impuestos <p-sort-icon field="total" /></th>
+                          <th scope="col">Qué pasó</th>
+                        </tr>
+                      </ng-template>
+                      <ng-template #body let-s>
+                        <tr>
+                          <td role="cell" data-label="Zona y tipo">{{ rotuloGrupo(s.group_key) }}</td>
+                          <td role="cell" data-label="Sucursal">{{ s.sucursal ? (s.sucursal | sucursal) : '—' }}</td>
+                          <td role="cell" data-label="Renglones" class="comm-num">{{ s.renglones }}</td>
+                          <td role="cell" data-label="Total sin impuestos" class="comm-num">{{ money(s.total) }}</td>
+                          <td role="cell" data-label="Qué pasó" class="cm-nota">
+                            <p-tag [value]="estadoGenerada(s).texto" [severity]="estadoGenerada(s).tono" />
+                            @if (s.motivo) { <p class="cm-micro cm-muted">{{ s.motivo }}</p> }
+                          </td>
+                        </tr>
+                      </ng-template>
+                      <ng-template #footer>
+                        <tr>
+                          <td colspan="3">Total de las {{ g.solicitudes.length }} zonas y tipos</td>
+                          <td class="comm-num is-strong">{{ money(totalGeneracion(g)) }}</td>
+                          <td></td>
+                        </tr>
+                      </ng-template>
+                    </p-table>
+                  </section>
+                }
+              } @else if (generacionFallo()) {
+                <p class="cm-micro cm-muted">No se pudieron leer las solicitudes que generó la autorización. Usa «Actualizar» de la quincena o vuelve a abrirla.</p>
+              }
             }
 
             @if (faltoDelPeriodo().length) {
@@ -1126,7 +1183,7 @@ export class ComercialComisionesComponent {
     const sigue = () => this.sel()?.period_id === p.period_id;
     if (p.run_id) {
       this.api.commissionRun(p.run_id).subscribe({
-        next: (d) => { if (sigue()) { this.run.set(d); this.cargarRevision(d.id); } },
+        next: (d) => { if (sigue()) { this.run.set(d); this.cargarRevision(d.id); this.cargarGeneracion(d.id); } },
         error: () => { if (sigue()) this.err.set('No se pudo cargar la corrida.'); },
       });
       return;
@@ -1754,6 +1811,49 @@ export class ComercialComisionesComponent {
   readonly dMotivo = signal('');
   readonly motivoOk = computed(() => motivoValido(this.dMotivo()));
 
+  // ── [RD.C3.15] Las solicitudes que generó la autorización ──────────────────────────────
+  readonly generacion = signal<GeneracionRD | null>(null);
+  readonly generacionFallo = signal(false);
+  readonly cargandoGen = signal(false);
+  readonly reintentando = signal(false);
+  readonly rotuloGrupo = rotuloGrupo;
+  readonly estadoGenerada = estadoGenerada;
+  readonly hayQueReintentar = hayQueReintentar;
+  readonly resumenGeneracion = resumenGeneracion;
+
+  totalGeneracion(g: GeneracionRD): number {
+    return g.solicitudes.reduce((c, s) => c + Math.round(Number(s.total) * 100), 0) / 100;
+  }
+
+  cargarGeneracion(runId: string): void {
+    this.generacionFallo.set(false);
+    this.cargandoGen.set(true);
+    if (this.generacion()?.run_id !== runId) this.generacion.set(null);
+    this.api.commissionSolicitudesGeneradas(runId).subscribe({
+      next: (g) => { this.cargandoGen.set(false); if (this.run()?.id === runId) this.generacion.set(g); },
+      error: () => { this.cargandoGen.set(false); if (this.run()?.id === runId) this.generacionFallo.set(true); },
+    });
+  }
+
+  reintentarGeneracion(runId: string): void {
+    if (this.reintentando()) return;
+    this.reintentando.set(true);
+    this.api.commissionReintentarSolicitudes(runId).subscribe({
+      next: (g) => {
+        this.reintentando.set(false);
+        if (this.run()?.id === runId) this.generacion.set(g);
+        const quedan = g.solicitudes.filter((s) => s.status === 'fallo').length;
+        this.toast.add(quedan
+          ? { severity: 'warn', summary: 'Siguen fallando', detail: `${quedan} solicitud(es) volvieron a fallar: su motivo está en la tabla.`, life: 8000 }
+          : { severity: 'success', summary: 'Pedidas', detail: 'Las solicitudes que faltaban ya se pidieron y firmaron.' });
+      },
+      error: (e) => {
+        this.reintentando.set(false);
+        this.toast.add({ severity: 'error', summary: 'No se reintentó', detail: e?.error?.message ?? 'No se pudo volver a pedir. Inténtalo de nuevo.', life: 8000 });
+      },
+    });
+  }
+
   private cargarRevision(runId: string): void {
     this.revisionFallo.set(false);
     this.api.commissionRevision(runId).subscribe({
@@ -1847,7 +1947,11 @@ export class ComercialComisionesComponent {
       approve: {
         header: `Aprobar ${q}`,
         message: `Se aprueba ${q} por ${monto} (${this.pagan()} chofer(es) que cobran). `
-          + 'Aprobar no paga: habilita el paso de pago. Queda registrado con tu nombre y la hora.',
+          + (this.generacion()?.run_id === r.id && this.generacion()?.genera
+            ? 'Al aprobar, la Suite pide una solicitud de gasto por zona y tipo y la firma a tu nombre: se escriben en '
+              + 'Kepler y Prevención ya no las teclea. Lo que no se pueda pedir queda dicho, con su motivo. '
+            : 'Aprobar no paga: habilita el paso de pago. ')
+          + 'Queda registrado con tu nombre y la hora.',
         accept: 'Aprobar',
       },
       pay: {
@@ -1881,6 +1985,7 @@ export class ComercialComisionesComponent {
         this.actuando.set(false);
         this.run.set(detalle);
         this.cargarRevision(detalle.id);
+        this.cargarGeneracion(detalle.id);
         this.toast.add({
           severity: 'success',
           summary: accion === 'approve' ? 'Aprobada' : accion === 'pay' ? 'Marcada pagada' : 'Anulada',

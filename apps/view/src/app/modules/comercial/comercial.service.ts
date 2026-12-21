@@ -24,6 +24,7 @@ import type { ViajesTlmkResponse } from '@megadulces/contracts';
 // `[ICR.Z1.16]` Ayuda por niveles: los tipos viven con sus reglas (sin Angular, probadas).
 import type { AyudaDeLaCola, MiParteCerrada, RepartoDeLaCola } from './pages/conteo-ayuda';
 import type { EstadoDeLaSucursal } from './pages/inventario-real';
+import type { GeneracionRD } from './pages/comisiones-generacion.logic';
 import type { CatalogoDelTelefono } from '../../core/services/inventory-offline.service';
 import type { IncomeGroupBy as IncomeGroupByT, IncomeReport as IncomeReportT, IncomeTree as IncomeTreeT, IncomeTreeChildren as IncomeTreeChildrenT, IncomeDocumento as IncomeDocumentoT, IncomeSources as IncomeSourcesT, IncomeRecon as IncomeReconT, IncomeReconDetalle as IncomeReconDetalleT, IncomeGrain as IncomeGrainT } from '@megadulces/contracts';
 
@@ -2508,6 +2509,14 @@ export class ComercialService {
   /** `[RD.C2.7]` Prevención da su visto bueno o la devuelve con su motivo. Sólo agrega. */
   commissionRevisar(runId: string, body: { verdict: 'visto_bueno' | 'devuelta'; note: string | null; idempotency_key: string }) {
     return this.http.post<RevisionDeCorridaRD>(`${this.base}/commissions/runs/${runId}/revision`, body);
+  }
+  /** `[RD.C3.15]` Las solicitudes de gasto que generó la autorización de la corrida. */
+  commissionSolicitudesGeneradas(runId: string) {
+    return this.http.get<GeneracionRD>(`${this.base}/commissions/runs/${runId}/solicitudes-generadas`);
+  }
+  /** `[RD.C3.15]` Vuelve a pedir las que fallaron. Repetir no duplica: el vale es el mismo. */
+  commissionReintentarSolicitudes(runId: string) {
+    return this.http.post<GeneracionRD>(`${this.base}/commissions/runs/${runId}/solicitudes-generadas/reintentar`, {});
   }
   /** borrador → aprobado → pagado. El motor calcula; aprobar es humano. */
   commissionSetStatus(runId: string, accion: 'approve' | 'pay' | 'void') {
