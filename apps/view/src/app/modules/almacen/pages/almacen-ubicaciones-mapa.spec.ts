@@ -119,6 +119,67 @@ describe('[UB.RF.18] mapa · los dos frentes del pasillo', () => {
 });
 
 /**
+ * `[UB.RC.2]` **La cabecera se dibuja distinta del anaquel, porque lo es.**
+ *
+ * Un anaquel es un corredor con dos frentes; una cabecera es la punta de ese anaquel y se ve de un
+ * solo lado (`FIXTURE_KINDS.cabecera.dosFrentes === false`). Hasta hoy la rejilla repartía los racks
+ * de TODA letra por paridad, así que una cabecera salía con los nones arriba, los pares abajo y un
+ * corredor en medio que no existe.
+ *
+ * ⛔ Lo que esto corrige, medido en prod el 2026-12-21: **9 cabeceras** — Padre Hidalgo D, E, F, G,
+ * H, J y K, y Yurécuaro D y E — contra 25 anaqueles. Las nueve se dibujaban con corredor.
+ */
+describe('[UB.RC.2] mapa · una cabecera no tiene corredor', () => {
+  const letraDe = (racks: number[], pasillo = 'D') =>
+    racks.map((rack) => nivel({ code: `T${pasillo}${String(rack).padStart(2, '0')}1`, zona: 'T', pasillo, rack, nivel: 1 }));
+  const comoCabecera = new Map([['D', 'cabecera' as const]]);
+
+  it('⭐ sus racks van TODOS en una fila, en orden, y el frente de enfrente queda sin celdas', () => {
+    const [p] = armarPasillos(letraDe([1, 2, 3, 4]), 'T', comoCabecera);
+    expect(p.unaCara).toBe(true);
+    expect(p.nones.celdas.map((c) => c.rack)).toEqual([1, 2, 3, 4]);
+    expect(p.pares.celdas).toEqual([]);
+    expect(p.columnas).toBe(4);
+  });
+
+  it('⭐ se llama por lo que es: «Cabecera D», no «Pasillo D»', () => {
+    const [p] = armarPasillos(letraDe([1, 2]), 'T', comoCabecera);
+    expect(p.rotulo).toBe(FIXTURE_KINDS.cabecera.label);
+    expect(p.tipo).toBe('cabecera');
+  });
+
+  it('⭐ y quien no ve la pantalla tampoco oye un frente que no existe', () => {
+    const [p] = armarPasillos(letraDe([1, 2]), 'T', comoCabecera);
+    expect(p.nones.celdas[1].aria).toContain('Rack D02,');
+    expect(p.nones.celdas[1].aria).not.toContain('frente de');
+  });
+
+  it('⛔ NEGATIVA: un ANAQUEL con los mismos racks sigue con sus dos frentes y su corredor', () => {
+    const [p] = armarPasillos(letraDe([1, 2, 3, 4], 'A'), 'T', new Map([['A', 'anaquel' as const]]));
+    expect(p.unaCara).toBe(false);
+    expect(p.rotulo).toBe(FIXTURE_KINDS.anaquel.label);
+    expect(p.nones.celdas.map((c) => c.rack)).toEqual([1, 3]);
+    expect(p.pares.celdas.map((c) => c.rack)).toEqual([2, 4]);
+    expect(p.nones.celdas[0].aria).toContain('frente de nones');
+  });
+
+  it('⛔ NEGATIVA: sin croquis no se inventa un mueble — se dibuja como el pasillo que casi siempre es', () => {
+    const [p] = armarPasillos(letraDe([1, 2, 3, 4]), 'T');
+    expect(p.unaCara).toBe(false);
+    expect(p.tipo).toBeNull();
+    expect(p.rotulo).toBe('Pasillo');
+    expect(p.pares.celdas.map((c) => c.rack)).toEqual([2, 4]);
+  });
+
+  it('⭐ el frente vacío NO es una parada de tabulador: los índices sólo cuentan frentes que llevan racks', () => {
+    const ps = armarPasillos([...letraDe([1, 2], 'D'), ...letraDe([1, 2], 'A')], 'T', comoCabecera);
+    const recorribles = ps.flatMap((p) => (p.unaCara ? [p.nones] : [p.nones, p.pares]));
+    expect(recorribles.map((f) => [f.pasillo, f.cara])).toEqual([['A', 'nones'], ['A', 'pares'], ['D', 'nones']]);
+    expect(recorribles.every((f) => f.celdas.length > 0)).toBe(true);
+  });
+});
+
+/**
  * `[UB.RF.19]` «Los productos no se están almacenando ni mostrando» (Edgar, 2026-11-25). Sí se estaban
  * almacenando: dos a las 13:54 y 13:55 en TA011 de Padre Hidalgo, sin un solo error. Lo que pasaba es
  * que quien no tiene almacén en su ficha abre en el primero por código —CEDIS, 375 ubicaciones y **0
