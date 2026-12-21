@@ -75,6 +75,11 @@ export interface RegistrarSalidaDeCajaRequest {
   sucursal: string;
   /** El número de la etiqueta de la caja (`4000000001…`). */
   numero_caja: string;
+  /**
+   * `[SDB.5]` Sacarla aunque haya en bodega una caja MÁS VIEJA del mismo producto (D6: se avisa y se deja seguir). Sin
+   * esto, el servidor contesta 409 con `codigo: 'HAY_UNA_MAS_VIEJA'` y no registra nada.
+   */
+  skip_older?: boolean;
 }
 
 export type EstadoSalidaDeBodega = 'registrada' | 'cancelada';
@@ -94,6 +99,11 @@ export interface SalidaDeBodega {
   sin_caducidad: boolean;
   /** `[SDB.4]` El número de la caja que salió; null si salió por producto. */
   numero_caja: string | null;
+  /**
+   * `[SDB.5]` La caja más vieja del mismo producto que seguía en bodega cuando salió ésta; null si no había. El servidor la
+   * manda siempre; opcional sólo para que lo armado antes de SDB.5 siga siendo una salida válida.
+   */
+  numero_caja_mas_vieja?: string | null;
   dia: string;
   estado: EstadoSalidaDeBodega;
   registrada_por: string;
@@ -107,6 +117,59 @@ export interface RegistrarSalidaDeBodegaResponse {
   salida: SalidaDeBodega;
   /** El mismo envío ya había llegado: no se registró otra vez. */
   repetido: boolean;
+  /** `[SDB.5]` Sólo en la salida por caja: las cajas del mismo producto que siguen en bodega, por caducidad. */
+  quedan?: CajasPorCaducidad[];
+}
+
+/** `[SDB.5]` Cajas de un producto que siguen en la bodega con la misma caducidad. */
+export interface CajasPorCaducidad {
+  /** `AAAA-MM-DD`; null las que se recibieron sin caducidad. */
+  caducidad: string | null;
+  cajas: number;
+}
+
+/**
+ * `GET commercial/bodega-exits/boxes?sucursal=&sku=` — `[SDB.5]` las cajas CON ETIQUETA de un producto que siguen en la
+ * bodega: recibidas o traspasadas a la sucursal, vigentes y sin salida viva. La más vieja primero; las «sin fecha» al
+ * final. Lo que está en bodega sin etiqueta no aparece (no tiene número): se declara en pantalla, no se cuenta.
+ */
+export interface CajasEnBodegaResponse {
+  sucursal: string;
+  sku: string;
+  grupos: CajasPorCaducidad[];
+  total: number;
+}
+
+/** `[SDB.5]` El código del 409 cuando sale una caja habiendo una más vieja del mismo producto. */
+export const HAY_UNA_MAS_VIEJA = 'HAY_UNA_MAS_VIEJA' as const;
+
+/** `[SDB.5]` El cuerpo de ese 409: la caja más vieja que sigue en bodega y cuántas más viejas hay. */
+export interface HayUnaMasViejaError {
+  codigo: typeof HAY_UNA_MAS_VIEJA;
+  mensaje: string;
+  /** La que conviene sacar: la de caducidad más próxima (y, a igual fecha, el número menor). */
+  mas_vieja: { numero: string; caducidad: string };
+  /** Cuántas cajas del producto en bodega caducan antes que la escaneada. */
+  mas_viejas: number;
+  /** La caducidad de la caja escaneada. */
+  caducidad_escaneada: string;
+}
+
+/** `AAAA-MM-DD` → `DD/MM/AAAA`. Lo que no es fecha se devuelve tal cual. */
+export function fechaDeCaja(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+}
+
+/** «3 cajas caducan el 28/02/2027 · 1 caja sin fecha». Vacío si no hay ninguna. Puro. */
+export function cajasEnPalabras(grupos: readonly CajasPorCaducidad[]): string {
+  return grupos
+    .filter((g) => g.cajas > 0)
+    .map((g) => {
+      const c = `${g.cajas} ${g.cajas === 1 ? 'caja' : 'cajas'}`;
+      return g.caducidad ? `${c} ${g.cajas === 1 ? 'caduca' : 'caducan'} el ${fechaDeCaja(g.caducidad)}` : `${c} sin fecha`;
+    })
+    .join(' · ');
 }
 
 /** `POST commercial/bodega-exits/:id/cancel` */

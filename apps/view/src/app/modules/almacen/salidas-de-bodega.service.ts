@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import type {
   BuscarProductoParaSalidaResponse,
+  CajasEnBodegaResponse,
   RegistrarSalidaDeBodegaRequest,
   RegistrarSalidaDeBodegaResponse,
   RegistrarSalidaDeCajaRequest,
@@ -35,6 +36,11 @@ export class SalidasDeBodegaService {
   /** `[SDB.4]` La salida de una caja por el número de su etiqueta. */
   registrarCaja(body: RegistrarSalidaDeCajaRequest): Observable<RegistrarSalidaDeBodegaResponse> {
     return this.http.post<RegistrarSalidaDeBodegaResponse>(`${this.base}/box`, body);
+  }
+
+  /** `[SDB.5]` Las cajas con etiqueta del producto que siguen en la bodega, por caducidad. */
+  enBodega(sucursal: string, sku: string): Observable<CajasEnBodegaResponse> {
+    return this.http.get<CajasEnBodegaResponse>(`${this.base}/boxes`, { params: new HttpParams().set('sucursal', sucursal).set('sku', sku) });
   }
 
   delDia(sucursal: string, dia?: string): Observable<SalidasDelDiaResponse> {

@@ -108,7 +108,8 @@ suite('[SDB.4] la salida de una caja (Postgres real, como app_runtime, transacci
   });
 
   it('⭐ la caja sale con SU caducidad y sus piezas, sin que nadie capture nada', async () => {
-    const r = await svc.registrarCaja(sacar(caja.mar));
+    // [SDB.5] La de febrero sigue en bodega: sin «sacar de todos modos», marzo avisa (se prueba en la suite de SDB.5).
+    const r = await svc.registrarCaja(sacar(caja.mar, { skip_older: true }));
     expect(r.repetido).toBe(false);
     expect(r.salida).toMatchObject({
       sucursal: SUC, sku: SKU, nombre: 'DULCE DE PRUEBA CAJAS', unidad: 'CJA', unidad_base: 'PZA', factor: 24, cantidad: 1,

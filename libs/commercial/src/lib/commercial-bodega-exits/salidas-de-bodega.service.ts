@@ -4,6 +4,8 @@ import { ScopeService, TenantContextService, TenantKnexService } from '@megadulc
 import {
   diaMxDeInstante,
   esFechaValida,
+  fechaDeCaja,
+  HAY_UNA_MAS_VIEJA,
   MAX_MOTIVO_CANCELACION,
   MAX_SALIDAS_POR_DIA,
   piezasDeSalida,
@@ -12,6 +14,9 @@ import {
   validarSalidaDeCaja,
   warehouseName,
   type BuscarProductoParaSalidaResponse,
+  type CajasEnBodegaResponse,
+  type CajasPorCaducidad,
+  type HayUnaMasViejaError,
   type ProductoParaSalida,
   type RegistrarSalidaDeBodegaRequest,
   type RegistrarSalidaDeBodegaResponse,
@@ -32,7 +37,16 @@ const DIA = /^\d{4}-\d{2}-\d{2}$/;
 const COLS = `id, sucursal, sku, nombre, unidad, unidad_base, factor, cantidad, piezas,
   to_char(caducidad, 'YYYY-MM-DD') AS caducidad, sin_caducidad, to_char(dia, 'YYYY-MM-DD') AS dia, estado,
   created_by, created_at, cancelada_by, cancelada_at, cancelada_motivo,
-  (SELECT rb.numero::text FROM commercial.receiving_boxes rb WHERE rb.id = box_id) AS numero_caja`;
+  (SELECT rb.numero::text FROM commercial.receiving_boxes rb WHERE rb.id = box_id) AS numero_caja,
+  (SELECT rb.numero::text FROM commercial.receiving_boxes rb WHERE rb.id = skipped_box_id) AS numero_caja_mas_vieja`;
+
+/**
+ * `[SDB.5]` La caja `alias` sigue en la bodega de la sucursal `?`: vigente, está ahí (su último traspaso, DT43) y no tiene una
+ * salida viva. Lleva UN parámetro: la sucursal.
+ */
+const enBodegaSql = (alias: string) => `${alias}.estado = 'vigente'
+   AND ${sucursalActualSql(alias)} = ?
+   AND NOT EXISTS (SELECT 1 FROM commercial.bodega_exits x WHERE x.box_id = ${alias}.id AND x.estado = 'registrada')`;
 
 interface FilaSalida {
   id: string;
@@ -47,6 +61,7 @@ interface FilaSalida {
   caducidad: string | null;
   sin_caducidad: boolean;
   numero_caja: string | null;
+  numero_caja_mas_vieja?: string | null;
   dia: string;
   estado: 'registrada' | 'cancelada';
   created_by: string;
@@ -67,7 +82,8 @@ export function salidaDeFila(f: FilaSalida): SalidaDeBodega {
   return {
     id: f.id, sucursal: f.sucursal, sku: f.sku, nombre: f.nombre, unidad: f.unidad, unidad_base: f.unidad_base,
     factor: num(f.factor), cantidad: Number(f.cantidad), piezas: num(f.piezas),
-    caducidad: f.caducidad, sin_caducidad: f.sin_caducidad, numero_caja: f.numero_caja ?? null, dia: f.dia, estado: f.estado,
+    caducidad: f.caducidad, sin_caducidad: f.sin_caducidad, numero_caja: f.numero_caja ?? null,
+    numero_caja_mas_vieja: f.numero_caja_mas_vieja ?? null, dia: f.dia, estado: f.estado,
     registrada_por: f.created_by, registrada_at: iso(f.created_at) as string,
     cancelada_por: f.cancelada_by, cancelada_at: iso(f.cancelada_at), motivo_cancelacion: f.cancelada_motivo,
   };
@@ -218,7 +234,7 @@ export class SalidasDeBodegaService {
         if (previa.numero_caja !== numero || previa.sucursal !== sucursal) {
           throw new ConflictException('Esa llave ya se usó para otra salida. Vuelve a escanear la caja.');
         }
-        return { salida: previa, repetido: true };
+        return { salida: previa, repetido: true, quedan: await this.cajasEnBodega(trx, sucursal, previa.sku) };
       }
 
       const { rows: cajas } = await trx.raw(
@@ -243,20 +259,50 @@ export class SalidasDeBodegaService {
       const yaSalio = await this.salidaVivaDeLaCaja(trx, caja.id);
       if (yaSalio) throw new ConflictException(this.yaSalio(numero, yaSalio));
 
+      // [SDB.5] La más vieja primero (D6): si queda en esta bodega una caja del mismo producto que caduca antes, se avisa
+      // y no se registra nada; con `skip_older` sale de todos modos y la salida guarda cuál dejó. Una caja «sin fecha»
+      // no se compara (ni la escaneada ni las otras): no se sabe si es más vieja, y no se inventa.
+      type CajaMasVieja = { id: string; numero: string; caducidad: string; n: number };
+      let masVieja: CajaMasVieja | null = null;
+      if (caja.caducidad) {
+        const { rows: viejas } = await trx.raw(
+          `SELECT o.id, o.numero::text AS numero, to_char(o.caducidad, 'YYYY-MM-DD') AS caducidad, count(*) OVER ()::int AS n
+             FROM commercial.receiving_boxes o
+            WHERE o.sku = ? AND o.id <> ? AND o.caducidad IS NOT NULL AND o.caducidad < ?::date
+              AND ${enBodegaSql('o')}
+            ORDER BY o.caducidad, o.numero
+            LIMIT 1`,
+          [caja.sku, caja.id, caja.caducidad, sucursal],
+        );
+        masVieja = (viejas[0] as CajaMasVieja | undefined) ?? null;
+      }
+      if (masVieja && body.skip_older !== true) {
+        const otra = masVieja.n === 1 ? 'una caja más vieja' : `${masVieja.n} cajas más viejas`;
+        const error: HayUnaMasViejaError = {
+          codigo: HAY_UNA_MAS_VIEJA,
+          mensaje: `En bodega hay ${otra} de ${caja.nombre || caja.sku}: la ${masVieja.numero} caduca el ${fechaDeCaja(masVieja.caducidad)}, y ésta el ${fechaDeCaja(caja.caducidad as string)}.`,
+          mas_vieja: { numero: masVieja.numero, caducidad: masVieja.caducidad },
+          mas_viejas: masVieja.n,
+          caducidad_escaneada: caja.caducidad as string,
+        };
+        throw new ConflictException(error);
+      }
+
       const factor = Number(caja.uxc);
       try {
         const { rows } = await trx.raw(
           `INSERT INTO commercial.bodega_exits
              (tenant_id, sucursal, sku, nombre, codigo_escaneado, unidad, unidad_base, factor, cantidad, piezas,
-              caducidad, sin_caducidad, dia, request_key, box_id, created_by, updated_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?::date, ?, ?::date, ?, ?, ?, ?)
+              caducidad, sin_caducidad, dia, request_key, box_id, skipped_box_id, created_by, updated_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?::date, ?, ?::date, ?, ?, ?, ?, ?)
            RETURNING ${COLS}`,
           [
             tenantId, sucursal, caja.sku, caja.nombre, numero, caja.unidad, caja.unidad_base, factor, piezasDeSalida(1, factor),
-            caja.caducidad, caja.caducidad == null, dia, llave, caja.id, quien, quien,
+            caja.caducidad, caja.caducidad == null, dia, llave, caja.id, masVieja?.id ?? null, quien, quien,
           ],
         );
-        return { salida: salidaDeFila(rows[0] as FilaSalida), repetido: false };
+        if (masVieja) this.logger.log(`[SDB.5] la caja ${numero} salió dejando la ${masVieja.numero}, más vieja; la sacó ${quien}`);
+        return { salida: salidaDeFila(rows[0] as FilaSalida), repetido: false, quedan: await this.cajasEnBodega(trx, sucursal, caja.sku) };
       } catch (e) {
         // La otra mitad de la carrera: el índice único dice que ya tiene una salida viva.
         if ((e as { code?: string }).code === '23505' && String((e as { constraint?: string }).constraint ?? '').includes('caja_viva')) {
@@ -264,6 +310,22 @@ export class SalidasDeBodegaService {
         }
         throw e;
       }
+    });
+  }
+
+  /**
+   * `GET commercial/bodega-exits/boxes?sucursal=&sku=` — `[SDB.5]` las cajas con etiqueta de un producto que siguen en la
+   * bodega, juntas por caducidad: la más vieja primero, las «sin fecha» al final. Es la suma del control: entraron (o se
+   * traspasaron a la sucursal) menos las que salieron, menos las anuladas.
+   */
+  async enBodega(sucursalRaw: string, skuRaw: string): Promise<CajasEnBodegaResponse> {
+    const sucursal = this.sucursal(sucursalRaw);
+    const sku = String(skuRaw ?? '').trim();
+    if (!sku || sku.length > 40) throw new BadRequestException('Falta el producto.');
+    await this.scope.assertCanRead('warehouse', sucursal, AREA_RECEPCION);
+    return this.tenantKnex.run(async (trx) => {
+      const grupos = await this.cajasEnBodega(trx, sucursal, sku);
+      return { sucursal, sku, grupos, total: grupos.reduce((s, g) => s + g.cajas, 0) };
     });
   }
 
@@ -339,6 +401,19 @@ export class SalidasDeBodegaService {
       m.get(k)!.push(r);
     }
     return m;
+  }
+
+  /** `[SDB.5]` Las cajas del producto que siguen en la bodega, por caducidad; la más vieja primero, «sin fecha» al final. */
+  private async cajasEnBodega(trx: Knex, sucursal: string, sku: string): Promise<CajasPorCaducidad[]> {
+    const { rows } = await trx.raw(
+      `SELECT to_char(b.caducidad, 'YYYY-MM-DD') AS caducidad, count(*)::int AS cajas
+         FROM commercial.receiving_boxes b
+        WHERE b.sku = ? AND ${enBodegaSql('b')}
+        GROUP BY b.caducidad
+        ORDER BY b.caducidad NULLS LAST`,
+      [sku, sucursal],
+    );
+    return (rows as { caducidad: string | null; cajas: number }[]).map((r) => ({ caducidad: r.caducidad, cajas: Number(r.cajas) }));
   }
 
   /** La salida viva de una caja, si ya salió: cuándo y quién. */
