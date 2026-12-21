@@ -4,16 +4,16 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
-import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { ComercialService, type BuscadorProducto } from '../comercial.service';
 import { TreceMasTreceApi, type FolioDondeRecuento, type HacerRecuento13, type Siguiente13, type TareaCiega13 } from '../components/trece-mas-trece.api';
+import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { CantidadContadaComponent } from '../components/cantidad-contada.component';
 import { AuthService } from '../../../core/services/auth.service';
 import type { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.guard';
 import { esCeroTecleado, unidadParaEnviar } from '../components/cantidad-contada.logic';
 import {
   agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, paradas, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
-  avisoSinEquivalencia, unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
+  avisoSinEquivalencia, sinTareasEnPalabras, textoDeHecho, unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
   borrarRespuesta, guardarRespuesta, leerRespuesta, seGuardaYSeReintenta, textoDeLaGuardada,
   type RespuestaGuardada, type VistoEnPantalla,
 } from './recuento-13.logic';
@@ -43,10 +43,14 @@ import {
     <div class="rc-page">
       <header class="rc-head">
         <div class="rc-head-text">
-          <h1>Recontar</h1>
-          @if (folio(); as f) {
-            <span class="rc-folio">{{ f.folio }}@if (f.sucursal) { · {{ f.sucursal }} }@if (f.es_prueba) { · PRUEBA }</span>
-          }
+          <!-- [ICR.RD.M3] El título y el folio en una línea (con dos de la misma sucursal, el folio los distingue); si no cabe, se recorta. -->
+          <div class="rc-titulo">
+            <h1>Recontar</h1>
+            @if (folio(); as f) {
+              <span class="rc-folio">· {{ f.folio }}@if (f.sucursal) { · {{ f.sucursal }} }@if (f.es_prueba) { · prueba }</span>
+            }
+          </div>
+          <!-- La edad de lo que se ve se queda: el supervisor puede soltar una tarea que está en pantalla. -->
           @if (leidoEn(); as l) { <app-freshness-pill class="rc-leido" measures="fetch" [since]="l" label="Leído" /> }
         </div>
         <button pButton type="button" [text]="true" severity="secondary" size="small" (click)="salir()" aria-label="Salir de Recontar">
@@ -116,7 +120,7 @@ import {
           @if (t.pide !== 'vistos') {
             <!-- [ICR.R2a] La cantidad contada: la misma pieza que Contar, con la unidad en botones y su equivalente. -->
             <!-- [ICR.RD13] Todas las unidades (Edgar, 2026-12-21); la que no tiene equivalencia lo dice bajo el campo. -->
-            <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDe(t, unidad())" [unidades]="unidades()" claseDelCampo="rc-num" [maximoDeBotones]="6"
+            <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDe(t, unidad())" [unidades]="unidades()" claseDelCampo="rc-num" [maximoDeBotones]="6" [nombreCompleto]="true"
                                   [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null)"
                                   [unidad]="unidad()" (unidadChange)="unidad.set($event); error.set(null)" (listo)="listo()" [invalido]="!!errorCantidad()" describedBy="rc-error"
                                   [conNoHay]="true" [noHayDeshabilitado]="enviando()" (noHay)="noHay()">
@@ -208,14 +212,28 @@ import {
               <p><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Buscando un recuento…</p>
             } @else {
               @if (soltada()) { <p>Soltaste la tarea: volvió a la fila. Si pides otra en seguida, puede tocarte la misma.</p> }
-              @else if (sig()?.motivo; as m) { <p>{{ m }}</p> }
+              @else if (sig(); as s) {
+                <!-- [ICR.RD.M4] En palabras, sin códigos, y con lo que sigue. -->
+                @let st = sinTareasEnPalabras(s);
+                <p class="rc-vacio-titulo">{{ st.titulo }}</p>
+                @if (st.detalle) { <p>{{ st.detalle }}</p> }
+                @if (st.sigue) { <p class="rc-vacio-sigue">{{ st.sigue }}</p> }
+              }
               @if (error(); as e) { <p class="rc-error" role="alert">{{ e }}</p> }
             }
           </div>
           <div class="rc-barra">
-            <button pButton type="button" class="rc-listo" [disabled]="pidiendo()" [loading]="pidiendo()" (click)="pedir()">
-              <span class="p-button-label">{{ sig() ? 'Buscar otra vez' : 'Pedir un recuento' }}</span>
-            </button>
+            @if (sig() && !pidiendo()) {
+              <!-- [ICR.RD.M4] Sin tareas, lo que sigue es salir; buscar otra vez queda por si se libera un recuento. -->
+              <button pButton type="button" class="rc-listo" (click)="salir()"><span class="p-button-label">Salir de Recontar</span></button>
+              <button pButton type="button" severity="secondary" [outlined]="true" class="rc-otra-vez" (click)="pedir()">
+                <span class="p-button-label">Buscar otra vez</span>
+              </button>
+            } @else {
+              <button pButton type="button" class="rc-listo" [disabled]="pidiendo()" [loading]="pidiendo()" (click)="pedir()">
+                <span class="p-button-label">{{ sig() ? 'Buscar otra vez' : 'Pedir un recuento' }}</span>
+              </button>
+            }
           </div>
         }
       }
@@ -237,10 +255,14 @@ import {
     }
     .rc-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
     .rc-head h1 { margin: 0; font-size: var(--fs-h3); font-weight: 700; color: var(--text-main); }
-    .rc-folio { display: block; font-size: var(--fs-sm); color: var(--text-muted); }
+    .rc-head-text { min-width: 0; }
+    .rc-titulo { display: flex; align-items: baseline; gap: var(--sp-1); min-width: 0; }
+    .rc-folio { font-size: var(--fs-sm); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
     .rc-pregunta { margin: 0; color: var(--text-muted); font-size: var(--fs-body); }
     .rc-vacio { padding: var(--sp-6) var(--sp-2); text-align: center; color: var(--text-muted); }
     .rc-vacio p { margin: 0 0 var(--sp-2); }
+    .rc-vacio .rc-vacio-titulo { font-size: var(--fs-lg); font-weight: 700; color: var(--text-main); }
+    .rc-vacio .rc-vacio-sigue { font-size: var(--fs-sm); }
     .rc-folios { display: flex; flex-direction: column; gap: var(--sp-2); }
     .rc-folio-btn { justify-content: flex-start; min-height: 2.75rem; }
     .rc-hecho { margin: 0; font-size: var(--fs-sm); color: var(--ok-fg); }
@@ -286,6 +308,7 @@ import {
       padding: var(--sp-3) 0 calc(var(--sp-3) + env(safe-area-inset-bottom)); background: var(--surface-ground); }
     .rc-listo { flex: 1 1 0; min-width: 0; min-height: 3rem; justify-content: center; font-size: var(--fs-lg); }
     .rc-soltar { flex: none; min-height: 3rem; }
+    .rc-otra-vez { flex: 1 1 100%; min-height: 2.75rem; justify-content: center; }
     /* [EA.1.5] Soltar con algo escrito: la pregunta y sus dos respuestas, del alto de un dedo. */
     .rc-confirmar { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--warn-border);
       border-radius: var(--radius-md); background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
@@ -311,11 +334,11 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   readonly folioId = signal<string | null>(null);
   readonly folio = computed(() => this.folios()?.find((f) => f.id === this.folioId()) ?? null);
 
+  readonly leidoEn = signal<Date | null>(null);
   readonly sig = signal<Siguiente13 | null>(null);
   readonly tarea = computed(() => this.sig()?.tarea ?? null);
   readonly pidiendo = signal(false);
   /** Cuándo contestó el servidor por última vez qué tarea toca (o que no hay): la edad de lo que se ve. */
-  readonly leidoEn = signal<Date | null>(null);
   readonly enviando = signal(false);
   readonly error = signal<string | null>(null);
   readonly hecho = signal<string | null>(null);
@@ -348,6 +371,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   readonly confirmarSoltar = signal(false);
   /** `[EA.1.5]` La unidad del producto elegido en el barrido (la nativa, en la que el servidor guarda el número). */
   readonly cantidadEnPalabras = cantidadEnPalabras;
+  readonly sinTareasEnPalabras = sinTareasEnPalabras;
   readonly unidadElegida = computed(() => unidadNativa(this.elegido()));
   readonly preguntaVisto = computed(() => preguntaDelVisto(this.nivelCodigo(), this.unidadElegida()));
 
@@ -528,6 +552,9 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   private enviar(id: string, tareaId: string, dto: HacerRecuento13): void {
     this.enviando.set(true);
     this.error.set(null);
+    // [ICR.RD.M2] Lo que se mandó, con su lugar, para el aviso de «Listo» (la tarea de ahora; la respuesta trae la siguiente).
+    const t = this.tarea();
+    const mandado = t && t.tarea_id === tareaId ? textoDeHecho(t, dto) : null;
     this.api
       .hacer(id, tareaId, dto)
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -536,7 +563,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
           this.enviando.set(false);
           this.olvidarGuardada();
           this.retirada.set(null);
-          this.hecho.set(rotuloDeTarea(h.hecho.tipo));
+          this.hecho.set(mandado ?? rotuloDeTarea(h.hecho.tipo));
           this.motorNoMedido.set(h.motor === 'NO_MEDIDO');
           this.ponerTarea(h.siguiente);
         },

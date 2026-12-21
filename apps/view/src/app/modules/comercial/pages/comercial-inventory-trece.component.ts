@@ -20,7 +20,7 @@ import { Permission } from '../../../core/constants/permissions';
 import { quitarLaBodega, reservadosDeBodega } from './reserva-de-bodega';
 import { TreceMasTreceApi, type Cierre13, type Estado13, type ModoDeCierre13, type Teorico13 } from '../components/trece-mas-trece.api';
 import { textoDeError } from './recuento-13.logic';
-import { renglonesDePrevencion, seOfreceCerrarReconteo, textoDeCalidad } from './reconteo-diferencias.logic';
+import { avanceDelRecuento, laCalidadMasBaja, renglonesDePrevencion, seOfreceCerrarReconteo, textoDeCalidad, textoDeCerrarRecuento, textoDelAvance } from './reconteo-diferencias.logic';
 import {
   esSupervisorDelFolio, hayTercerConteoPendiente, lineasDeTareas, nombreDeVeredicto, textoDeCondicion, textoDelMotor,
   tomadasViejas, totalQueEspera, veredictoDelActa, MINUTOS_DE_TOMADA_VIEJA,
@@ -134,13 +134,16 @@ const SIGUE_EL_ROTO: Record<string, string> = {
             @if (veredicto().detalle) { <p class="t13-v-det">{{ veredicto().detalle }}</p> }
             <!-- [ICR.RD3c] (D33) Cerrar el reconteo de diferencias: lo que falta recontar pasa a Prevención. Una sola vez. -->
             @if (e.diferencias; as d) {
+              <!-- [ICR.RD.M9] Cuánto avanzó el recuento, por ubicación. -->
+              @if (avance(); as a) { <p class="t13-v-det">Recuento: {{ textoDelAvance(a) }}</p> }
               @if (d.corte) {
                 <p class="t13-v-det">Recuento cerrado a las {{ d.corte.en | mxFecha: 'hora' }} por {{ d.corte.nombre || 'sin nombre' }}.</p>
               }
               @if (ofreceCerrarReconteo()) {
                 @if (confirmarReconteo()) {
                   <div class="t13-motivos" role="group" aria-label="Confirmar el cierre del recuento">
-                    <span class="t13-gris">Lo que falta recontar pasa a Prevención y se queda como Kepler. No se deshace.</span>
+                    <!-- [ICR.RD.M8] Lo irreversible se confirma con su cifra. -->
+                    <span class="t13-gris">{{ textoDeCerrarRecuento(avance()) }}</span>
                     <p-button label="Cerrar el recuento" icon="pi pi-check" [loading]="cerrandoReconteo()" [disabled]="cerrandoReconteo()" (onClick)="cerrarReconteo()" styleClass="t13-rec-ok" />
                     <p-button label="Todavía no" [text]="true" [disabled]="cerrandoReconteo()" (onClick)="confirmarReconteo.set(false)" />
                   </div>
@@ -411,7 +414,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                       <span><b>{{ c.nombre }}</b> · {{ c.termino ? (c.renglones === 0 ? 'terminó sin anotar productos' : 'terminó ' + (c.termino | mxFecha: 'hora')) : c.ahora }}@if (c.termino && c.ahora) { · {{ c.ahora }} }@if (c.bodega) { · cuenta la bodega }</span>
                       @if (c.muestra) { <span class="t13-gris">muestra ronda {{ c.muestra.ronda }}: {{ c.muestra.texto }}</span> }
                       <!-- [ICR.RD3c] (D32) La calidad del conteo sale del reconteo de diferencias. -->
-                      @if (c.calidad) { <span class="t13-gris">{{ c.calidad }}</span> }
+                      @if (c.calidad) { <span class="t13-gris">{{ c.calidad }}@if (c.calidad_baja) { · <b class="t13-baja">la más baja</b> }</span> }
                       <!-- [ICR.13+13.RC] Quien contó poco: el supervisor decide si se recuenta todo lo suyo. -->
                       @if (c.recontar !== null) {
                         @if (confirmarRecuento() === c.user_id) {
@@ -584,6 +587,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
       .t13-lista li.is-quieta, .t13-lista li.is-quieta b { color: var(--text-faint); font-weight: 400; }
       .t13-nada { color: var(--text-faint); font-size: var(--fs-sm); margin: 0; }
       .t13-gris { color: var(--text-faint); font-size: var(--fs-sm); }
+      .t13-baja { color: var(--bad-soft-fg); font-weight: var(--fw-bold); }
       .t13-lista { list-style: none; margin: 0; padding: 0; }
       .t13-lista li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-3); align-items: center;
         padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color); font-size: var(--fs-body); color: var(--text-main); }
@@ -767,6 +771,8 @@ export class ComercialInventoryTreceComponent {
         bodega: this.bodega().includes(c.user_id),
         /** `[ICR.RD3c]` (D32) De sus ubicaciones recontadas, en cuántas coincidió; `null` sin reconteo. */
         calidad: textoDeCalidad(e.diferencias, c.user_id),
+        /** `[ICR.RD.M10]` La calidad más baja del recuento se señala; un empate no señala a nadie. */
+        calidad_baja: laCalidadMasBaja(e.diferencias) === c.user_id,
         /** `[ICR.13+13.RC]` Cuántos renglones contó, si el supervisor le puede ordenar recontar todo; si no, null. */
         recontar: this.puedeOrdenarRecuento() ? renglonesSiSePuedeRecontar(e.recuento_completo, c.user_id) : null,
       };
@@ -854,6 +860,10 @@ export class ComercialInventoryTreceComponent {
   readonly confirmarCorte = signal(false);
   /** `[ICR.RD3c]` (D31) Lo que pasó a Prevención, por motivo. Vacío fuera del flujo de diferencias. */
   readonly prevencion = computed(() => renglonesDePrevencion(this.estado()?.diferencias));
+  /** `[ICR.RD.M9]` El avance del recuento de diferencias, por ubicación; null fuera de ese flujo. */
+  readonly avance = computed(() => (this.estado()?.diferencias ? avanceDelRecuento(this.estado()) : null));
+  readonly textoDelAvance = textoDelAvance;
+  readonly textoDeCerrarRecuento = textoDeCerrarRecuento;
   /** `[ICR.RD3c]` (D33) Cerrar el reconteo: lo decide el servidor; si el acta ya se puede firmar, firmar va primero. */
   readonly ofreceCerrarReconteo = computed(() => {
     const e = this.estado();

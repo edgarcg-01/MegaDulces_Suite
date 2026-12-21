@@ -71,7 +71,7 @@ describe('[ICR.RD13] Recontar una diferencia en cualquier unidad', () => {
     expect(texto(f)).toContain('¿Cuántas cajas hay?');
     expect(texto(f)).not.toContain('Prevención');
 
-    unidad(f, 'Pz')!.click();
+    unidad(f, 'Pieza')!.click();
     f.detectChanges();
     expect(texto(f)).toContain('¿Cuántas piezas hay?');
     expect(texto(f)).toContain('No sabemos cuántas piezas trae una caja de este producto. Cuéntalo así: este producto lo revisa Prevención.');
@@ -83,10 +83,10 @@ describe('[ICR.RD13] Recontar una diferencia en cualquier unidad', () => {
 
   it('paquete se dice en masculino, y volver a caja quita el aviso y la unidad del envío', async () => {
     const f = await montar(tarea('CJA', CAJA_SIN_ESCALERA));
-    unidad(f, 'Pa')!.click();
+    unidad(f, 'Paquete')!.click();
     f.detectChanges();
     expect(texto(f)).toContain('No sabemos cuántos paquetes trae una caja de este producto.');
-    unidad(f, 'Cj')!.click();
+    unidad(f, 'Caja')!.click();
     f.detectChanges();
     expect(texto(f)).not.toContain('Prevención');
     await teclear(f, '2');

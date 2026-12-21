@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, ViewChild, computed, input, model, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { nombreDeUnidad } from '../pages/conteo-niveles';
 import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, esCeroTecleado, nativaDe, numeroDeLaCantidad, presentacionDeLaUnidad, SI_NO_HAY, type UnidadContable } from './cantidad-contada.logic';
 
 /**
@@ -139,6 +140,8 @@ export class CantidadContadaComponent {
   readonly cuentaAparte = input<string | null>(null);
   /** `[ICR.RD13]` Cuántos botones de unidad caben (Contar: 3 y su «Otra»; Recontar: todas). */
   readonly maximoDeBotones = input(3);
+  /** `[ICR.RD.M5]` Los botones dicen la unidad con su nombre («Caja», «Pieza»), siempre igual; la presentación va en la cuenta. */
+  readonly nombreCompleto = input(false);
   /** `false` mientras la pantalla tiene abierto su selector completo («Otra»): ningún botón se marca. */
   readonly marcarBoton = input(true);
   /** La pieza dice «Sólo números enteros» si lo tecleado no se puede guardar (Recontar lo dice por su cuenta). */
@@ -169,7 +172,14 @@ export class CantidadContadaComponent {
   readonly idAviso = `cc-aviso-${this.num}`;
   readonly idCampo = computed(() => this.idDelCampo() ?? `cc-num-${this.num}`);
 
-  readonly botones = computed(() => botonesDeLaPieza(this.unidades(), this.usadas(), this.conOtra(), this.maximoDeBotones()));
+  readonly botones = computed(() => {
+    const bs = botonesDeLaPieza(this.unidades(), this.usadas(), this.conOtra(), this.maximoDeBotones());
+    if (!this.nombreCompleto()) return bs;
+    return bs.map((b) => {
+      const n = nombreDeUnidad(b.unit, 1);
+      return n ? { ...b, etiqueta: n.charAt(0).toUpperCase() + n.slice(1) } : b;
+    });
+  });
   readonly unidadElegida = computed(() => this.unidad() ?? nativaDe(this.unidades())?.unidad ?? null);
   readonly numero = computed(() => numeroDeLaCantidad(this.cantidad(), this.admiteDecimales()));
   readonly noValido = computed(() => !!String(this.cantidad() ?? '').trim() && this.numero() === null);

@@ -1,4 +1,4 @@
-import type { Diferencias13, MotivoPrevencion13 } from '../components/trece-mas-trece.api';
+import type { Diferencias13, Estado13, MotivoPrevencion13 } from '../components/trece-mas-trece.api';
 
 /**
  * ⭐ `[ICR.RD3c]` Lo que la pantalla del supervisor del 13+13 dice del conteo y reconteo de diferencias (D30–D34').
@@ -40,4 +40,54 @@ export function textoDeCalidad(d: Diferencias13 | null | undefined, userId: stri
  */
 export function seOfreceCerrarReconteo(d: Diferencias13 | null | undefined, actaCumple: boolean, firmada: boolean): boolean {
   return !!d && d.puede_cortar && !d.corte && !actaCumple && !firmada;
+}
+
+/**
+ * `[ICR.RD.M9]` Cuánto avanzó el recuento de diferencias, por ubicación (una tarea `diferencia` es una ubicación).
+ * ⛔ No se mezcla con Prevención, que cuenta productos: «41 recontadas, 33 cuadraron» pediría el resultado por ubicación,
+ * que el estado no trae. `null` si el folio no tiene recuentos de diferencias.
+ */
+export function avanceDelRecuento(e: Pick<Estado13, 'tareas' | 'tomadas'> | null | undefined): { recontadas: number; faltan: number; recontando: string[] } | null {
+  const t = e?.tareas.find((x) => x.tipo === 'diferencia');
+  if (!t || t.pendiente + t.tomada + t.hecha === 0) return null;
+  const recontando = (e?.tomadas ?? []).filter((x) => x.tipo === 'diferencia').map((x) => x.nombre || 'Sin nombre');
+  return { recontadas: t.hecha, faltan: t.pendiente + t.tomada, recontando };
+}
+
+const ubicaciones = (n: number) => `${n} ${n === 1 ? 'ubicación' : 'ubicaciones'}`;
+const quienes = (xs: string[]) => (xs.length <= 2 ? xs.join(' y ') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`);
+
+/** `[ICR.RD.M9]` La línea del avance: «41 recontadas · 14 por recontar · Carla está recontando una». */
+export function textoDelAvance(a: { recontadas: number; faltan: number; recontando: string[] }): string {
+  const partes = [`${a.recontadas} ${a.recontadas === 1 ? 'recontada' : 'recontadas'}`];
+  partes.push(a.faltan ? `${a.faltan} por recontar` : 'nada por recontar');
+  if (a.recontando.length === 1) partes.push(`${a.recontando[0]} está recontando una`);
+  else if (a.recontando.length > 1) partes.push(`${quienes(a.recontando)} están recontando`);
+  return partes.join(' · ');
+}
+
+/**
+ * `[ICR.RD.M8]` La confirmación de «Cerrar el recuento», con su cifra (ley 13). Al cerrar, también la ubicación que alguien
+ * tiene en pantalla se cancela y pasa a Prevención (`aplicarCorte` cancela pendientes y tomadas).
+ */
+export function textoDeCerrarRecuento(a: { recontadas: number; faltan: number; recontando: string[] } | null): string {
+  if (!a) return 'Lo que falta recontar pasa a Prevención y se queda como dice Kepler. No se deshace.';
+  if (!a.faltan) return 'No queda nada por recontar: desde ahora no se abre ningún recuento. No se deshace.';
+  const pasan = a.faltan === 1 ? '1 ubicación sin recontar pasa a Prevención y se queda' : `${ubicaciones(a.faltan)} sin recontar pasan a Prevención y se quedan`;
+  const en = a.recontando.length === 1 ? ` ${a.recontando[0]} está recontando una ahora: también pasa.`
+    : a.recontando.length > 1 ? ` ${quienes(a.recontando)} están recontando ahora: lo suyo también pasa.` : '';
+  return `${pasan} como dice Kepler.${en} No se deshace.`;
+}
+
+/**
+ * `[ICR.RD.M10]` Quién tiene la calidad más baja, para señalarla. Sólo con dos o más personas recontadas, y sólo si hay
+ * una sola más baja (un empate no señala a nadie). La meta todavía no existe: no se dice «bajo la meta».
+ */
+export function laCalidadMasBaja(d: Diferencias13 | null | undefined): string | null {
+  const qs = (d?.calidad ?? []).filter((q) => q.revisados > 0);
+  if (qs.length < 2) return null;
+  const r = (q: { aciertos: number; revisados: number }) => q.aciertos / q.revisados;
+  const min = Math.min(...qs.map(r));
+  const bajos = qs.filter((q) => r(q) === min);
+  return bajos.length === 1 && min < Math.max(...qs.map(r)) ? bajos[0].user_id : null;
 }

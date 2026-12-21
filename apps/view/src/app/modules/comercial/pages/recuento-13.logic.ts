@@ -299,3 +299,51 @@ export function textoDeLaGuardada(r: RespuestaGuardada): string {
   if (n === undefined) return 'tu respuesta';
   return cantidadEnPalabras(n, d.unidad ?? r.sig.tarea?.producto?.unidad ?? null);
 }
+
+// ── `[ICR.RD2]`…`[ICR.RD4]` del anexo (Edgar, 2026-12-21: «aplícalas») ─────────────────────────────────────────────
+
+/**
+ * `[ICR.RD.M2]` Lo que se mandó, en palabras y con su lugar: «2 cajas en TE04 · nivel 3», «no había en BB02 · nivel 1»,
+ * «3 productos anotados en BA09». La persona confirma lo que mandó sin volver atrás. Pura.
+ */
+export function textoDeHecho(t: TareaCiega13, dto: HacerRecuento13): string {
+  const lugar = paradas(t)[0] ?? null;
+  const en = lugar ? ` en ${lugar}` : '';
+  if (dto.none_found) return `no había${en}`;
+  if (dto.vistos) {
+    const n = dto.vistos.length;
+    return n ? `${n} ${n === 1 ? 'producto anotado' : 'productos anotados'}${en}` : `nada que anotar${en}`;
+  }
+  const valor = dto.cantidad ?? dto.encontrado;
+  if (valor == null) return rotuloDeTarea(t.tipo);
+  return `${cantidadEnPalabras(valor, dto.unidad ?? t.producto?.unidad)}${en}`;
+}
+
+/** Por qué no le toca, dicho de los recuentos que quedan («de lo que tú contaste»), en singular y en plural. */
+const POR_QUE_NO_TE_TOCA: Record<string, [string, string]> = {
+  RECONTADOR_YA_LO_CONTO: ['de lo que tú contaste: lo hace otra persona', 'de lo que tú contaste: los hace otra persona'],
+  RECONTADOR_VIO_EL_TEORICO: ['de un producto cuyo teórico viste: lo hace otra persona', 'de productos cuyo teórico viste: los hace otra persona'],
+  NO_ES_RECONTADOR: ['que hacen los recontadores', 'que hacen los recontadores'],
+  NO_ES_SUPERVISOR: ['de tercer conteo: lo hace un supervisor', 'de tercer conteo: los hace un supervisor'],
+  EL_MODELO_NO_LA_PIDE: ['que ya no hace falta', 'que ya no hacen falta'],
+  TAREA_NO_DISPONIBLE: ['que ya tomó otra persona', 'que ya tomaron otras personas'],
+};
+
+/**
+ * `[ICR.RD.M4]` Sin tareas, en palabras de quien recuenta: sin códigos, sin «regla 5» y sin paréntesis anidados, y con lo
+ * que sigue. Se arma de los motivos que el servidor ya manda contados (`rechazos`); sin ellos, el texto del servidor.
+ * Pura.
+ */
+export function sinTareasEnPalabras(s: Pick<Siguiente13, 'motivo' | 'rechazos'>): { titulo: string; detalle: string | null; sigue: string | null } {
+  const r = s.rechazos ?? {};
+  if (r['CONTADOR_SIGUE_CONTANDO']) return { titulo: 'Primero termina de contar tus anaqueles', detalle: 'Después te tocan recuentos.', sigue: null };
+  const partes = Object.entries(r).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const total = partes.reduce((acc, [, n]) => acc + n, 0);
+  const sigue = 'Avísale a tu supervisor que terminaste.';
+  if (!total) return { titulo: 'No hay más recuentos para ti', detalle: s.motivo ?? null, sigue };
+  const frase = (c: string, n: number) => (POR_QUE_NO_TE_TOCA[c] ?? ['que no te toca', 'que no te tocan'])[n === 1 ? 0 : 1];
+  const queda = (n: number) => `${n === 1 ? 'Queda' : 'Quedan'} ${n} ${n === 1 ? 'recuento' : 'recuentos'}`;
+  if (partes.length === 1) return { titulo: 'No hay más recuentos para ti', detalle: `${queda(total)} ${frase(partes[0][0], total)}.`, sigue };
+  const lista = partes.map(([c, n]) => `${n} ${frase(c, n).split(':')[0]}`);
+  return { titulo: 'No hay más recuentos para ti', detalle: `${queda(total)} y ninguno te toca: ${lista.slice(0, -1).join(', ')} y ${lista[lista.length - 1]}.`, sigue };
+}
