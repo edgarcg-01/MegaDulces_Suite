@@ -70,13 +70,13 @@ import { diaCorto, leerUbicacion, rotuloCorto, tituloDeTarea, vacioDeLaLista } f
             @if (otro()) {
               <label class="bc-campo">
                 <span class="bc-campo-et">¿Dónde lo viste?</span>
-                <input #otroCampo type="text" autocomplete="off" autocapitalize="characters" enterkeyhint="next" class="bc-texto" placeholder="Ubicación"
+                <input #otroCampo type="text" (focus)="alEnfocar($event)" autocomplete="off" autocapitalize="characters" enterkeyhint="next" class="bc-texto" placeholder="Ubicación"
                        [ngModel]="otroBin()" (ngModelChange)="otroBin.set($event); error.set(null)" />
               </label>
             }
             <label class="bc-campo">
               <span class="bc-campo-et">{{ otro() && !cap.partes().length ? '¿Cuánto hay ahí?' : cap.pregunta() }}</span>
-              <input #campo type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" class="bc-num"
+              <input #campo type="text" (focus)="alEnfocar($event)" inputmode="decimal" enterkeyhint="done" autocomplete="off" class="bc-num"
                      [ngModel]="cap.texto()" (ngModelChange)="cap.texto.set($event); error.set(null)" (keydown.enter)="alTerminar()"
                      [attr.aria-invalid]="!!cap.errorNumero()" aria-describedby="bc-error" />
             </label>
@@ -108,7 +108,7 @@ import { diaCorto, leerUbicacion, rotuloCorto, tituloDeTarea, vacioDeLaLista } f
 
           @if (error() || cap.errorNumero(); as e) { <p id="bc-error" class="bc-error" role="alert">{{ e }}</p> }
 
-          <div class="bc-barra">
+          <div #barra class="bc-barra">
             @if (cap.unidades().length) {
               <button #guardarBtn pButton type="button" class="bc-listo" [disabled]="enviando() || !puedeGuardar()" [loading]="enviando()" (click)="guardar()">
                 <span class="p-button-label">Guardar conteo</span>
@@ -211,6 +211,7 @@ export class AlmacenSeguimientoRecorridoComponent {
   @ViewChild('campo') private campo?: ElementRef<HTMLInputElement>;
   @ViewChild('otroCampo') private otroCampo?: ElementRef<HTMLInputElement>;
   @ViewChild('guardarBtn', { read: ElementRef }) private guardarBtn?: ElementRef<HTMLButtonElement>;
+  @ViewChild('barra') private barra?: ElementRef<HTMLElement>;
 
   /** `null` = todavía no se sabe; nunca se pinta «no tienes» antes de saberlo. */
   readonly ruta = signal<MyFollowUpRoute | null>(null);
@@ -284,6 +285,23 @@ export class AlmacenSeguimientoRecorridoComponent {
     this.otroBin.set('');
     this.confirmarNoHay.set(false);
     setTimeout(() => this.campo?.nativeElement.focus(), 0);
+  }
+
+  /**
+   * Que la barra de «Guardar conteo» (pegada abajo) nunca tape el campo donde se escribe. Visto el 21-dic en prod a
+   * 390 × 490 (teclado abierto): sin el marco, todo «cabe» y el navegador no desplaza al enfocar, pero la barra fija
+   * queda encima del campo y la persona no ve lo que teclea. Se desplaza lo justo para dejarlo arriba de la barra.
+   */
+  alEnfocar(ev: FocusEvent): void {
+    const campo = ev.target as HTMLElement | null;
+    setTimeout(() => {
+      const barra = this.barra?.nativeElement;
+      if (!campo || !barra) return;
+      const c = campo.getBoundingClientRect();
+      if (!c.height) return; // sin diseño (pruebas): nada que medir
+      const tapado = c.bottom + 8 - barra.getBoundingClientRect().top;
+      if (tapado > 0) window.scrollBy({ top: tapado });
+    }, 0);
   }
 
   /** Con una sola unidad, «Listo» del teclado guarda; con varias, el foco va a «Guardar conteo» (puede seguir con otra). */
