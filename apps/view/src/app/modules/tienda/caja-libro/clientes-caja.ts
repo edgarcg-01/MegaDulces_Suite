@@ -13,6 +13,8 @@ import { firstValueFrom, timeout } from 'rxjs';
 import { coincideBusqueda } from '@megadulces/ui-web';
 import { environment } from '../../../../environments/environment';
 import { OfflineDatabaseService } from '../../../core/services/offline-database.service';
+import { celularDeMexico, textoHuellaCelular, type CelularDeCliente } from '@megadulces/contracts/pos/protocolo-caja';
+import { sha256HexJs } from './huella';
 
 /** Como lo contesta `GET commercial/pos/customers`. */
 export interface ClienteCaja {
@@ -37,12 +39,29 @@ export function buscarClientes(lista: readonly ClienteCaja[], q: string): { hits
   return { hits: todos.slice(0, MAX_RESULTADOS_CLIENTE), total: todos.length };
 }
 
+/**
+ * F5 por celular: si lo tecleado es un celular de México (10 dígitos, con espacios, guiones o +52 si quiere), se busca por
+ * su huella entre los celulares de los clientes; si no, como siempre (nombre, RFC o clave). El número no está en el equipo:
+ * sólo su huella. `porCelular` = se buscó por celular (para decir «ningún cliente con ese celular»).
+ */
+export function buscarClientesCaja(
+  lista: readonly ClienteCaja[], celulares: readonly CelularDeCliente[], q: string,
+): { hits: ClienteCaja[]; total: number; porCelular: boolean } {
+  const cel = /^[\d\s()+-]+$/.test(q.trim()) ? celularDeMexico(q) : null;
+  if (!cel) return { ...buscarClientes(lista, q), porCelular: false };
+  const huella = sha256HexJs(textoHuellaCelular(cel));
+  const ids = new Set(celulares.filter((c) => c.huella === huella).map((c) => c.id));
+  const todos = lista.filter((c) => !!c.id && ids.has(c.id));
+  return { hits: todos.slice(0, MAX_RESULTADOS_CLIENTE), total: todos.length, porCelular: true };
+}
+
 export const clienteDelTicket = (c: ClienteCaja): ClienteTicket => ({ id: c.id ?? null, clave: c.clave ?? null, nombre: c.nombre, rfc: c.rfc });
 
 /** Cómo se identifica al cliente en una fila: el RFC y la clave, o «clave pendiente» si aún no la tiene. */
 export const identidadDeCliente = (c: { rfc: string; clave: string | null }): string => c.rfc + ' · ' + (c.clave ? 'clave ' + c.clave : 'clave pendiente');
 
 const ID_RESPALDO = 'caja-clientes';
+const ID_RESPALDO_CELULARES = 'caja-clientes-celulares';
 
 @Injectable({ providedIn: 'root' })
 export class ClientesCajaService {
@@ -51,6 +70,8 @@ export class ClientesCajaService {
   private readonly url = `${environment.apiUrl}/commercial/pos/customers`;
 
   readonly lista = signal<ClienteCaja[]>([]);
+  /** F5 por celular: las huellas de los celulares de la lista (nunca el número). */
+  readonly celulares = signal<CelularDeCliente[]>([]);
   /** Cuándo la generó el servidor. `null` = nunca se ha bajado en este equipo. */
   readonly generado = signal<string | null>(null);
   /** `red` = recién bajada; `equipo` = la copia guardada, porque no hubo red. */
@@ -71,6 +92,22 @@ export class ClientesCajaService {
         this.generado.set(g.version ?? null);
         this.origen.set('equipo');
       }
+    }
+    await this.cargarCelulares();
+  }
+
+  /**
+   * Las huellas de los celulares, aparte de la lista: si no bajan (sin red, o un servidor que todavía no las da), la
+   * lista sigue sirviendo por nombre, RFC o clave, y se usa la copia del equipo si hay.
+   */
+  private async cargarCelulares(): Promise<void> {
+    try {
+      const r = await firstValueFrom(this.http.get<{ celulares: CelularDeCliente[]; generated_at: string }>(`${this.url}/phone-prints`).pipe(timeout(8000)));
+      this.celulares.set(r.celulares ?? []);
+      await this.offline.catalogos.put({ id: ID_RESPALDO_CELULARES, tipo: 'caja-clientes', datos: r.celulares ?? [], version: r.generated_at, ultima_sincronizacion: new Date().toISOString() }).catch(() => undefined);
+    } catch {
+      const g = await this.offline.catalogos.get(ID_RESPALDO_CELULARES).catch(() => undefined);
+      if (g && Array.isArray(g.datos)) this.celulares.set(g.datos as CelularDeCliente[]);
     }
   }
 }

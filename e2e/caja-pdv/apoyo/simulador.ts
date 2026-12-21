@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
-import { CLIENTES, SUC, SUC_NOMBRE, copiaDePrecios } from './catalogo';
+import { CELULARES, CLIENTES, SUC, SUC_NOMBRE, copiaDePrecios } from './catalogo';
 
 /**
  * El simulador de la caja: la API de la Suite y el programa local de la caja (`127.0.0.1:17411`), los dos dentro del
@@ -188,6 +188,7 @@ export async function prepararCaja(page: Page, context: BrowserContext, o: Opcio
       // La caja cobra desde su copia; la consulta en vivo sólo se usa sin copia. Si llega, «no encontrado».
       if (ruta === 'kp/precio') return json(r, 200, { ok: false, error: 'no encontrado (simulado)' });
       if (ruta === 'commercial/pos/customers') return json(r, 200, { clientes: CLIENTES, generated_at: generado });
+      if (ruta === 'commercial/pos/customers/phone-prints') return json(r, 200, { celulares: CELULARES, generated_at: generado });
       if (ruta === 'commercial/pos/devices') {
         return json(r, 200, sim.registros.filter((x) => x.warehouse_code === url.searchParams.get('warehouse_code')).map((x) => ({ label: x.label })));
       }

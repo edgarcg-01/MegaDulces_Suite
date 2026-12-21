@@ -24,7 +24,7 @@ import { esperadoEnGaveta, type TurnoDelLibro } from '../caja-libro/turno-del-li
 import { limiteQueRige, nivelDeGaveta, type LimiteDelTurno, type NivelGaveta } from '../caja-libro/limite-gaveta';
 import { LimiteGavetaService } from '../caja-libro/limite-gaveta.service';
 import type { LimiteGavetaRespuesta } from '@megadulces/contracts/pos/protocolo-caja';
-import { ClientesCajaService, buscarClientes, clienteDelTicket, identidadDeCliente, type ClienteCaja } from '../caja-libro/clientes-caja';
+import { ClientesCajaService, buscarClientesCaja, clienteDelTicket, identidadDeCliente, type ClienteCaja } from '../caja-libro/clientes-caja';
 import { errorReferencia, formaPorTecla, normalizarReferencia, type EtiquetaForma, type FormaDePago } from '../caja-libro/formas-de-pago';
 import { pagoDesdeTerminal, TERMINAL_DE_PAGO, type DatosTerminal } from '../caja-libro/terminal-de-pago';
 import { MARCA_PRACTICA, ticketDeCaja } from '../caja-libro/ticket-de-caja';
@@ -262,7 +262,7 @@ function horaDelActo(iso: string): string {
               <div class="cj-h2">{{ c.nombre }}</div>
               <div class="cj-sub mono">{{ identidad(c) }}</div>
             } @else { <div class="cj-h2">Público en general</div> }
-            <div class="cj-sub">Busca por nombre, RFC o clave entre los clientes dados de alta.</div>
+            <div class="cj-sub">Busca por nombre, RFC, clave o celular entre los clientes dados de alta.</div>
             @if (edadClientes(); as e) { <div class="cj-sub">{{ e }}</div> }
             @else { <div class="cj-chip cj-chip-warn" role="status">Este equipo no tiene la lista de clientes: se baja cuando haya red.</div> }
           </div>
@@ -345,7 +345,7 @@ function horaDelActo(iso: string): string {
     <footer class="cj-pie" aria-label="Teclas de este momento">
       @if (conteo(); as c) { <span>Teclea cuántas piezas y <kbd>Enter</kbd> (vacío = 0)</span><span><kbd>↑</kbd> <kbd>↓</kbd> corregir otra</span><span><kbd>Esc</kbd> {{ c.tipo === 'apertura' ? 'empezar de nuevo' : c.tipo === 'corte' ? 'no cortar todavía' : 'no retirar' }}</span> }
       @else if (auth()) { <span><kbd>1</kbd>–<kbd>4</kbd> motivo</span><span>PIN y <kbd>Enter</kbd></span><span><kbd>Esc</kbd> no hacerlo</span> }
-      @else if (buscandoCliente()) { <span>Escribe nombre, RFC o clave y elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>Enter</kbd> ponerlo en el ticket</span><span><kbd>Enter</kbd> vacío = público en general</span><span><kbd>Esc</kbd> volver a vender</span> }
+      @else if (buscandoCliente()) { <span>Escribe nombre, RFC, clave o celular y elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>Enter</kbd> ponerlo en el ticket</span><span><kbd>Enter</kbd> vacío = público en general</span><span><kbd>Esc</kbd> volver a vender</span> }
       @else if (verificando()) { <span>Escanea el código, o escribe parte del nombre y elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>Enter</kbd> ver el precio</span><span><kbd>F9</kbd> ver todos</span><span><kbd>Esc</kbd> volver a vender</span> }
       @else if (estado() === 'venta') { <span><kbd>Enter</kbd> agregar</span><span><kbd>5*</kbd>código cantidad</span><span>letras o <kbd>F9</kbd> buscar</span><span><kbd>F5</kbd> cliente</span><span><kbd>Ctrl</kbd>+<kbd>Supr</kbd> cancelar ticket</span><span><b>250 <kbd>F12</kbd></b> cobra $250 en efectivo</span> }
       @else if (estado() === 'cobro') { <span>Teclea lo que te dieron</span><span><b><kbd>Enter</kbd> efectivo</b> (vacío = exacto)</span><span><kbd>F2</kbd> crédito</span><span><kbd>F3</kbd> débito</span><span><kbd>F4</kbd> transferencia</span><span><kbd>Esc</kbd> volver</span> }
@@ -568,6 +568,8 @@ export class TiendaCajaComponent implements OnDestroy {
   readonly clientesHit = signal<ClienteCaja[]>([]);
   readonly clientesTotal = signal(0);
   readonly hitCliente = signal(0);
+  /** F5 por celular: lo tecleado se buscó como celular (para decir «ningún cliente con ese celular»). */
+  readonly clientesPorCelular = signal(false);
   readonly identidad = identidadDeCliente;
   readonly edadClientes = computed(() => {
     const g = this.clientesCaja.generado();
@@ -830,8 +832,8 @@ export class TiendaCajaComponent implements OnDestroy {
   alTeclear(valor: string): void {
     if (this.buscandoCliente()) {
       this.texto.set(valor);
-      const r = buscarClientes(this.clientesCaja.lista(), valor);
-      this.clientesHit.set(r.hits); this.clientesTotal.set(r.total); this.hitCliente.set(0);
+      const r = buscarClientesCaja(this.clientesCaja.lista(), this.clientesCaja.celulares(), valor);
+      this.clientesHit.set(r.hits); this.clientesTotal.set(r.total); this.hitCliente.set(0); this.clientesPorCelular.set(r.porCelular);
       return;
     }
     if (this.estado() === 'cobrado' && valor && !this.auth() && !this.verificando()) this.siguienteCliente();
@@ -1247,7 +1249,13 @@ export class TiendaCajaComponent implements OnDestroy {
     if (k !== 'Enter') return;
     e.preventDefault();
     if (!v) { const habia = !!this.cliente(); this.cliente.set(null); this.cerrarClientes(); if (habia) this.avisar('ok', 'Ticket de público en general.'); return; }
-    if (!this.clientesHit().length) return this.avisar('error', 'Ningún cliente registrado con «' + v + '».');
+    if (!this.clientesHit().length) {
+      if (!this.clientesPorCelular()) return this.avisar('error', 'Ningún cliente registrado con «' + v + '».');
+      // Sin las huellas en el equipo, «ninguno» sería falso: se dice que no se pudo buscar por celular.
+      return this.avisar('error', this.clientesCaja.celulares().length
+        ? 'Ningún cliente registrado con ese celular. Pídele su nombre o su RFC.'
+        : 'Este equipo todavía no tiene los celulares de los clientes: busca por nombre o RFC.');
+    }
     this.elegirCliente(this.hitCliente());
   }
 

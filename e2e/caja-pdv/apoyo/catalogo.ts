@@ -5,6 +5,7 @@
  * (precio al público CON impuestos, redondeo a centavos del importe de cada renglón). Si la caja y esta hoja no
  * coinciden, la prueba lo dice.
  */
+import { createHash } from 'node:crypto';
 
 /** La sucursal de la prueba. `warehouseName('04')` = Yurécuaro (WAREHOUSE_DISPLAY_ORDER). */
 export const SUC = '04';
@@ -77,6 +78,15 @@ export function copiaDePrecios(generado: string) {
 export const CLIENTES = [
   { id: '11111111-1111-4111-8111-111111111111', clave: 'C0457', nombre: 'ABARROTES LA ESQUINA E2E', nombre_comercial: 'LA ESQUINA', rfc: 'AES010101AB1' },
   { id: '22222222-2222-4222-8222-222222222222', clave: null, nombre: 'DULCERIA SIN CLAVE E2E', nombre_comercial: null, rfc: 'DSC020202CD2' },
+];
+
+/**
+ * F5 por celular (`GET commercial/pos/customers/phone-prints`): la huella del celular de LA ESQUINA, calculada aquí con
+ * node (SHA-256 de «celular-v1:» + los 10 dígitos), no con el código de la caja.
+ */
+export const CELULAR_ESQUINA = '3531234567';
+export const CELULARES = [
+  { huella: createHash('sha256').update(`celular-v1:${CELULAR_ESQUINA}`, 'utf8').digest('hex'), id: CLIENTES[0].id },
 ];
 
 /**

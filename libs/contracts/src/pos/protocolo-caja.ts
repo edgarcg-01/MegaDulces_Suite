@@ -641,6 +641,17 @@ export function celularDeMexico(t: unknown): string | null {
   return /^\d{10}$/.test(d) ? d : null;
 }
 
+/**
+ * F5 por celular (R3 de la factura por QR): la caja encuentra al cliente registrado por su celular sin guardar el número.
+ * El servidor manda la huella (SHA-256 de este texto) de cada teléfono de la ficha de Alta de clientes y la caja calcula la
+ * de los 10 dígitos que se teclean. La cajera no ve teléfonos (decisión de Edgar, PDV.CLI). ⚠️ Un celular tiene pocos
+ * dígitos: la huella lo saca de la vista y del equipo, pero no lo vuelve irrecuperable para quien se proponga adivinarlo.
+ */
+export const textoHuellaCelular = (celular10: string): string => `celular-v1:${celular10}`;
+
+/** Una huella de celular y el cliente de la caja (`ClienteCaja.id`, el alta de la Suite) al que pertenece. */
+export interface CelularDeCliente { huella: string; id: string }
+
 export type PedidoFacturaQrResp =
   | { estado: 'recibido'; a_nombre_de: 'cliente_del_ticket' | 'rfc_conocido' | 'datos_escritos'; practica: boolean }
   | { estado: 'faltan_datos' };

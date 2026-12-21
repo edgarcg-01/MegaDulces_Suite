@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import type { Knex } from 'knex';
+import { celularDeMexico, textoHuellaCelular, type CelularDeCliente } from '@megadulces/contracts/pos/protocolo-caja';
 
 /**
  * `[PDV.CLI]` — Los clientes registrados que la caja puede poner en un ticket (pedido de Edgar, 2026-12-14).
@@ -56,4 +58,41 @@ export async function clientesDeCaja(trx: Knex | Knex.Transaction, tenantId: str
   return (rows as ClienteDeCaja[]).map((c) => ({
     id: c.id, clave: c.clave, nombre: c.nombre, nombre_comercial: c.nombre_comercial, rfc: c.rfc,
   }));
+}
+
+/**
+ * F5 por celular: la huella de cada teléfono de la ficha de Alta de clientes (`kepler_sheet` teléfono 1, 2 y 3), ligada
+ * al cliente de la caja que lo representa — el de su clave, si está ligado; el alta misma, si espera su clave. El número
+ * no sale del servidor (la cajera no ve teléfonos, PDV.CLI): sólo su huella (ver `textoHuellaCelular`). Un teléfono que
+ * no es de 10 dígitos de México no se manda. Un mismo celular en dos clientes da las dos: la cajera elige.
+ */
+export async function celularesDeCaja(
+  trx: Knex | Knex.Transaction, tenantId: string, clientes: readonly ClienteDeCaja[],
+): Promise<CelularDeCliente[]> {
+  const { rows } = await trx.raw(
+    `/* pdv:celulares-de-caja */
+     SELECT id::text AS id, status,
+            nullif(btrim(replace(coalesce(erp_customer_code, ''), E'\\r', '')), '') AS clave,
+            kepler_sheet->>'telefono_1' AS t1, kepler_sheet->>'telefono_2' AS t2, kepler_sheet->>'telefono_3' AS t3
+       FROM commercial.customer_onboarding_requests
+      WHERE tenant_id = ? AND deleted_at IS NULL AND status IN ('ligada', 'lista_para_kepler')`,
+    [tenantId],
+  );
+  const porClave = new Map(clientes.filter((c) => c.clave).map((c) => [c.clave as string, c.id]));
+  const esperando = new Set(clientes.filter((c) => !c.clave).map((c) => c.id));
+  const vistos = new Set<string>();
+  const out: CelularDeCliente[] = [];
+  for (const r of rows as Array<Record<string, string | null>>) {
+    const id = r['status'] === 'ligada' ? (r['clave'] ? porClave.get(r['clave']) : undefined) : (esperando.has(String(r['id'])) ? String(r['id']) : undefined);
+    if (!id) continue;
+    for (const t of [r['t1'], r['t2'], r['t3']]) {
+      const cel = celularDeMexico(t);
+      if (!cel) continue;
+      const huella = createHash('sha256').update(textoHuellaCelular(cel), 'utf8').digest('hex');
+      if (vistos.has(huella + id)) continue;
+      vistos.add(huella + id);
+      out.push({ huella, id });
+    }
+  }
+  return out;
 }
