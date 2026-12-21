@@ -82,6 +82,8 @@ const DOCS = [
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_PQ_ANEXO_TRASPASOS.md', niveles: 2, omitir: [] },
   // [UB.PL.26] El anexo del planograma pasó de 40 KB con la ficha de R4 y su auditoría (§11b, 2026-12-17).
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_UB_ANEXO_PLANOGRAMA.md', niveles: 2, omitir: [] },
+  // [CPK.1.2] La ficha de costos y precios en Kepler pasó de 40 KB con la investigación y R1 (§2, §4.11–§4.12, 2026-12-20).
+  { archivo: 'docs/IMPLEMENTACION/FASES/FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER.md', niveles: 2, omitir: [] },
 ].map((d) => ({ externo: true, ...d }));
 // ⭐ TODOS los indices son externos `[CSU.12b]`: medido el 2026-12-10, el bloque INDICE-AUTO no
 // chocaba solo en el tracker -- en el PR #731, de 11 conflictos, 5 eran el indice de TRES

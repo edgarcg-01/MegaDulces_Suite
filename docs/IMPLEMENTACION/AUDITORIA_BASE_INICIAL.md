@@ -1811,3 +1811,41 @@ cuenta del proveedor», porque el padrón que ese rótulo sugiere cubre el 1.8 %
 
 **NO MEDIDO:** si las cuentas que el OCR leyó son correctas —para saberlo hay que mirar los PDF, no la base—, cuántos de
 los 213 siguen activos, y cuánto del dinero de los 42 se paga por un convenio o domiciliación que no necesita cuenta.
+
+## Addendum — `AUD-DAT.47`: en 406 productos el costo de la ficha lleva el IEPS en unas sucursales y no en otras, y la mayoría tiene el que no cuadra con el precio (2026-12-20)
+
+**Cómo salió.** En la fase CPK (`[CPK.0]`, la Suite escribe costos y precios en Kepler) se iba a emparejar las fichas
+distintas entre sucursales con la mayoría de las nueve como árbitro. Antes se midió si la mayoría cuadra con el precio.
+
+**Medido el 2026-12-20 en prod, sólo lectura** (`system_identifier` 7688376744939610156, `kepler_ods.kdii` de las 9
+sucursales y `analytics.kepler_ficha_history`):
+
+| Qué | Resultado |
+|---|---|
+| Productos que viven en las 9 con costo (`c77`) distinto entre sucursales | 419 |
+| … que difieren exactamente en 8 %, el IEPS | **406**, 37 de ellos con venta en 30 días |
+| Fichas de esos 406 con el costo **sin** IEPS que reproducen su precio (`c90` = costo × (1 + markup) × impuestos incluidos) | **1,021 de 1,021** |
+| Fichas con el costo **con** IEPS que lo reproducen | **0 de 2,633** |
+| Productos del catálogo con precio base distinto entre sucursales | 24: el precio está parejo; lo que se aparta es el costo |
+| Cambios de costo de una sola sucursal en 60 días (sin el mismo cambio central visto otro día) | 234; **159 son exactamente el costo entre 1.08** |
+
+**Lo que quiere decir:**
+- **El precio está bien y el costo no.** La fórmula de Kepler supone el costo sin impuestos y le suma el IEPS al
+  precio. En esos 406 productos, unas 6.5 de cada 9 fichas guardan el costo con el IEPS dentro.
+- **Todo lo que lee `c77` de esas fichas ve un costo 8 % más alto que el que usó el precio:**
+  - el margen y los avisos de «precio bajo su margen» de la Suite;
+  - la valuación del inventario cuando falta `kdik`;
+  - las comisiones de ruta vecinal (cantidad × `c77`);
+  - el factor que se deriva del costo.
+- **Alguien está corrigiendo sucursal por sucursal**, sin dueño ni registro: son los 159 ajustes entre 1.08.
+
+Es la ley 2: el costo de la ficha no dice si lleva IEPS.
+
+**Toca a `[CPK]` D7:** el árbitro del emparejamiento no puede ser la mayoría. Tiene que ser el costo que reproduce el
+precio, con el visto de Contabilidad sobre si el costo de la ficha lleva IEPS (D10 de la fase).
+
+**NO MEDIDO:**
+- por qué camino entra el costo con IEPS: la lista del proveedor, una entrada de compra o una corrección masiva de
+  fichas;
+- quién hace los ajustes entre 1.08;
+- el efecto en pesos sobre la valuación y las comisiones.
