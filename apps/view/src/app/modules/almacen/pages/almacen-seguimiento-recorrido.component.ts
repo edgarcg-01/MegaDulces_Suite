@@ -81,7 +81,7 @@ import { diaCorto, leerUbicacion, rotuloCorto, tituloDeTarea, vacioDeLaLista } f
                      [attr.aria-invalid]="!!cap.errorNumero()" aria-describedby="bc-error" />
             </label>
             @if (cap.unidades().length > 1) {
-              <div class="bc-chips" role="group" aria-label="En qué unidad contaste">
+              <div #unidadesEl class="bc-chips" role="group" aria-label="En qué unidad contaste">
                 @for (u of cap.unidades(); track u.unit) {
                   <button type="button" class="bc-chip bc-chip--unidad" [class.bc-chip--sel]="u.unit === cap.unidad()" [attr.aria-pressed]="u.unit === cap.unidad()"
                           [attr.aria-label]="u.texto" (click)="cap.unidad.set(u.unit)">{{ corto(u.unit) }}</button>
@@ -213,6 +213,7 @@ export class AlmacenSeguimientoRecorridoComponent {
   @ViewChild('otroCampo') private otroCampo?: ElementRef<HTMLInputElement>;
   @ViewChild('guardarBtn', { read: ElementRef }) private guardarBtn?: ElementRef<HTMLButtonElement>;
   @ViewChild('barra') private barra?: ElementRef<HTMLElement>;
+  @ViewChild('unidadesEl') private unidadesEl?: ElementRef<HTMLElement>;
 
   /** `null` = todavía no se sabe; nunca se pinta «no tienes» antes de saberlo. */
   readonly ruta = signal<MyFollowUpRoute | null>(null);
@@ -318,8 +319,23 @@ export class AlmacenSeguimientoRecorridoComponent {
     if (!campo || !barra) return;
     const c = campo.getBoundingClientRect();
     if (!c.height) return; // sin diseño (pruebas): nada que medir
-    const tapado = c.bottom + 8 - barra.getBoundingClientRect().top;
-    if (tapado > 0) window.scrollBy({ top: tapado });
+    // Con el número, también los botones de la unidad (DS17): con el teclado abierto hay que poder elegirla.
+    const u = campo.matches('input.bc-num') ? this.unidadesEl?.nativeElement.getBoundingClientRect() : undefined;
+    const abajo = Math.max(c.bottom, u?.height ? u.bottom : 0);
+    const tapado = abajo + 8 - barra.getBoundingClientRect().top;
+    if (tapado > 0) this.contenedorQueSeDesplaza(campo).scrollBy({ top: tapado });
+  }
+
+  /**
+   * Quién se desplaza de verdad: el layout pone la pantalla dentro de un `section.pane` con su propio desplazamiento
+   * (medido en prod el 21-dic: la ventana mide 490 de 490 y no se mueve, el `section` mide 587 de 490). Con
+   * `window.scrollBy` (`31aa0a661`) el campo se detectaba tapado y no se movía nada.
+   */
+  private contenedorQueSeDesplaza(desde: HTMLElement): Pick<Window, 'scrollBy'> {
+    for (let e = desde.parentElement; e; e = e.parentElement) {
+      if (/(auto|scroll)/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight) return e;
+    }
+    return window;
   }
 
   /** Con una sola unidad, «Listo» del teclado guarda; con varias, el foco va a «Guardar conteo» (puede seguir con otra). */

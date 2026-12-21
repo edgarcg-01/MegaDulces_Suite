@@ -13,7 +13,7 @@ import type { CountedFollowUpStop, MyFollowUpRoute, MyFollowUpTask } from '../se
  */
 const tarea = (id: string, bins: string[]): MyFollowUpTask => ({
   task_id: id, count_id: 'c1', folio: 'INV-2026-00027', warehouse: 'La Piedad Abastos', kind: 'recontar', sku: id, name: `Producto ${id}`,
-  map_bins: bins, unit_base: 'PZA', units: [{ unit: 'PZA', factor: 1, native: true }], due_at: '2026-12-28T18:00:00Z',
+  map_bins: bins, unit_base: 'PZA', units: [{ unit: 'PZA', factor: 1, native: true }, { unit: 'CJA', factor: 12, native: false }], due_at: '2026-12-28T18:00:00Z',
 });
 const T1 = tarea('t1', ['TA041']);
 const T2 = tarea('t2', ['BA012']);
@@ -120,6 +120,58 @@ describe('[ICR.SEG.14] AlmacenSeguimientoRecorridoComponent · en el celular', (
       window.dispatchEvent(new Event('resize'));
       vi.runAllTimers();
       expect(sube).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('⭐ se desplaza el contenedor que de verdad se desplaza (el `section.pane` del layout), no la ventana', async () => {
+    vi.useFakeTimers();
+    try {
+      await montar();
+      const el = f.nativeElement as HTMLElement;
+      // Como en prod el 21-dic: la ventana no se mueve; el contenedor de la pantalla mide 587 de 490.
+      const pane = el.parentElement!;
+      pane.style.overflowY = 'auto';
+      Object.defineProperty(pane, 'scrollHeight', { configurable: true, get: () => 587 });
+      Object.defineProperty(pane, 'clientHeight', { configurable: true, get: () => 490 });
+      const subePane = vi.fn();
+      (pane as unknown as { scrollBy: unknown }).scrollBy = subePane;
+      const subeVentana = vi.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
+      const caja = (top: number, bottom: number) => ({ top, bottom, height: bottom - top, left: 0, right: 390, width: 390, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+      const campo = el.querySelector('input.bc-num') as HTMLInputElement;
+      vi.spyOn(campo, 'getBoundingClientRect').mockReturnValue(caja(355, 403));
+      vi.spyOn(el.querySelector('.bc-barra') as HTMLElement, 'getBoundingClientRect').mockReturnValue(caja(374, 490));
+      campo.dispatchEvent(new FocusEvent('focus'));
+      vi.runAllTimers();
+      expect(subePane).toHaveBeenCalledWith({ top: 403 + 8 - 374 });
+      expect(subeVentana).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      // El contenedor de las pruebas se reusa: se deja como estaba, o la prueba siguiente desplazaría éste.
+      const pane = (f.nativeElement as HTMLElement).parentElement!;
+      pane.style.overflowY = '';
+      delete (pane as unknown as Record<string, unknown>)['scrollHeight'];
+      delete (pane as unknown as Record<string, unknown>)['clientHeight'];
+      delete (pane as unknown as Record<string, unknown>)['scrollBy'];
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('DS17: con el teclado abierto también quedan a la mano los botones de la unidad, no sólo el número', async () => {
+    vi.useFakeTimers();
+    try {
+      await montar();
+      const el = f.nativeElement as HTMLElement;
+      const caja = (top: number, bottom: number) => ({ top, bottom, height: bottom - top, left: 0, right: 390, width: 390, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+      const campo = el.querySelector('input.bc-num') as HTMLInputElement;
+      vi.spyOn(campo, 'getBoundingClientRect').mockReturnValue(caja(300, 348)); // el número, libre
+      vi.spyOn(el.querySelector('[aria-label="En qué unidad contaste"]') as HTMLElement, 'getBoundingClientRect').mockReturnValue(caja(356, 400));
+      vi.spyOn(el.querySelector('.bc-barra') as HTMLElement, 'getBoundingClientRect').mockReturnValue(caja(374, 490));
+      const sube = vi.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
+      campo.dispatchEvent(new FocusEvent('focus'));
+      vi.runAllTimers();
+      expect(sube).toHaveBeenCalledWith({ top: 400 + 8 - 374 });
     } finally {
       vi.useRealTimers();
     }
