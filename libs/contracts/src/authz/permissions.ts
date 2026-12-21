@@ -905,6 +905,11 @@ export enum Permission {
   // `[NP.7.L.15]` Catálogo digital — REVISAR lo levantado: publicar, pedir otra foto o descartar. Clave PROPIA:
   // no se reusa `CATALOGO_GESTIONAR` (abre /dashboard/admin/catalogs) ni se hereda de `CATALOGO_LEVANTAR`.
   CATALOGO_FICHAS_REVISAR = 'CATALOGO_FICHAS_REVISAR',
+  // `[CPK.1.3]` Costos y precios a Kepler (D4, validada por Edgar el 2026-12-20): PROPONER un cambio de costo, markup o
+  // precio (Compras) y APROBARLO (Jefe de Compras, Dirección, Jefe de Mercadotecnia). Dos claves PROPIAS y separadas:
+  // quien propone no decide (también lo frena la base), y ninguna va a un MODULE_GROUP: se reparten por migración.
+  COMMERCIAL_PRICE_CHANGE_PROPONER = 'COMMERCIAL_PRICE_CHANGE_PROPONER',
+  COMMERCIAL_PRICE_CHANGE_APROBAR = 'COMMERCIAL_PRICE_CHANGE_APROBAR',
   // `[PQ.94]` Compras › Temporadas: VER el calendario de temporadas y los productos que propone la venta;
   // GESTIONAR = confirmar las fechas y confirmar o descartar productos (D35: Compras, Mercadotecnia y Dirección).
   // Claves PROPIAS: la temporada frena el sugerido de Pedido, y quien la decide no es sólo quien pide.

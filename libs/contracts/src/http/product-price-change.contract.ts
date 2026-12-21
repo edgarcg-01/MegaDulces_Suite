@@ -1,0 +1,210 @@
+/**
+ * `[CPK.1.3]` — El contrato del cambio de costo o precio de un producto: proponer, ver el plan y decidir.
+ * Plan: `docs/IMPLEMENTACION/FASES/FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER.md` §4.11–§4.13. R1 firmada por Edgar el
+ * 2026-12-20. **En R1 la Suite no escribe en Kepler**: guarda la propuesta, la decisión y el plan casilla por casilla,
+ * y Compras captura en el Concentrador como hoy.
+ *
+ * ── El dinero dice qué es (ley 2) ───────────────────────────────────────────────────────────
+ *  · Los costos (`cost`, `costs`, `totals`) son los de Kepler: en pesos y **sin impuestos**.
+ *  · Los precios (`prices`, `tiers[].price`) son los que guarda la ficha: en pesos y **con los impuestos que la ficha
+ *    marca como incluidos** (IVA o IEPS en negativo, `kdii.c18`/`c19`). Por eso cada estado trae `iva` e `ieps`.
+ *  · Todo viaja como texto decimal, igual que en Kepler: el armador redondea como la base (2.825 → 2.83), y un `number`
+ *    de JavaScript lo rompería al centavo.
+ */
+
+export type ProductPriceChangeKind = 'supplier_cost' | 'markup' | 'price' | 'branch_cost';
+export type ProductPriceChangeStatus = 'proposed' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'captured';
+export type ProductPriceKeplerTable = 'kdii' | 'kdpv_prov_prod' | 'kdpv_prod_util' | 'kdpv_bitacora_precios';
+/** Las tres unidades de la ficha: base, segunda y tercera. `null` = vacía en Kepler; nunca se pinta como cero. */
+export type ProductPriceThree<T> = [T, T, T];
+
+export const PRODUCT_PRICE_MONEY = {
+  currency: 'MXN',
+  cost_taxes: 'excluded',
+  price_taxes: 'as_in_ficha',
+} as const;
+
+/** Un renglón de la lista del proveedor (`kdpv_prov_prod`). El tercer descuento no está en el ODS: viaja `null`. */
+export interface ProductPriceSupplierRowDto {
+  supplier_code: string;
+  cost: string | null;
+  discounts: ProductPriceThree<string | null>;
+  totals: ProductPriceThree<string | null>;
+}
+
+/** Un tramo de volumen (`kdpv_prod_util`). */
+export interface ProductPriceTierDto {
+  unit: string;
+  level: string;
+  from: string | null;
+  to: string | null;
+  markup: string | null;
+  price: string | null;
+}
+
+/** La ficha de un producto en una base de Kepler, tal como la leyó el ODS. */
+export interface ProductPriceServerStateDto {
+  server: string;
+  description: string;
+  supplier_code: string;
+  units: ProductPriceThree<string | null>;
+  factors: ProductPriceThree<string | null>;
+  costs: ProductPriceThree<string | null>;
+  markups: ProductPriceThree<string | null>;
+  prices: ProductPriceThree<string | null>;
+  iva: string | null;
+  ieps: string | null;
+  supplier_rows: ProductPriceSupplierRowDto[];
+  tiers: ProductPriceTierDto[];
+}
+
+export interface ProductPriceActiveChangeDto {
+  id: string;
+  folio: string;
+  status: ProductPriceChangeStatus;
+  kind: ProductPriceChangeKind;
+  proposed_by: string | null;
+}
+
+/** `GET commercial/product-price-changes/product/:code` — lo que hay hoy en las bases, para proponer. */
+export interface ProductPriceStateDto {
+  product_code: string;
+  description: string;
+  money: typeof PRODUCT_PRICE_MONEY;
+  /** Hora del último empuje del ODS por tabla. `null` = no se sabe: la lectura no se da por fresca. */
+  read_at: Record<'kdii' | 'kdpv_prov_prod' | 'kdpv_prod_util', string | null>;
+  servers: ProductPriceServerStateDto[];
+  /** Las bases que deberían tener la ficha y no la tienen en el ODS. */
+  missing_servers: string[];
+  /** Las casillas de la ficha que no coinciden entre bases (R1 sólo acepta productos homogéneos). */
+  mismatched_fields: string[];
+  active_change: ProductPriceActiveChangeDto | null;
+}
+
+/** Lo que captura quien propone. Según `kind`, se llenan unos campos u otros; el servidor rechaza lo que sobra. */
+export interface ProposeProductPriceChangeDto {
+  product_code: string;
+  kind: ProductPriceChangeKind;
+  /** `supplier_cost` y `branch_cost`: el proveedor del renglón que cambia. */
+  supplier_code?: string;
+  /** `supplier_cost` y `branch_cost`: el costo de la unidad mayor, sin impuestos. */
+  cost?: string;
+  /** `supplier_cost` y `branch_cost`: los tres descuentos en porcentaje (el tercero, '0' si no hay). */
+  discounts?: [string, string, string];
+  /** `markup`: el markup de cada unidad, en porcentaje; `null` = esa unidad no cambia. */
+  markups?: ProductPriceThree<string | null>;
+  /** `price`: el precio de cada unidad tal como lo guarda la ficha; `null` = esa unidad no cambia. */
+  prices?: ProductPriceThree<string | null>;
+  /** `branch_cost`: el código de dos dígitos de la sucursal. */
+  branch?: string;
+  /** Va a la bitácora de precios de Kepler (`kdpv_bitacora_precios.c9`). Mínimo 3 letras. */
+  reason: string;
+  /** La lista o la factura del proveedor, o el acuerdo. Obligatoria en `branch_cost`. */
+  evidence_url?: string | null;
+}
+
+export interface ProductPriceFieldPlanDto {
+  server: string;
+  table: ProductPriceKeplerTable;
+  /** El proveedor en la lista, `unidad|nivel` en los tramos, la unidad en la bitácora; '' en la ficha. */
+  row_key: string;
+  field: string;
+  /** Lo que decía esa base. `null` = no había (un renglón nuevo de bitácora) o no se pudo leer. */
+  old_value: string | null;
+  new_value: string;
+}
+
+export interface ProductPriceServerPlanDto {
+  server: string;
+  fields: ProductPriceFieldPlanDto[];
+  /** Por qué esta base no se puede escribir. Vacío = el plan de la base es bueno. */
+  blockers: string[];
+  /** Lo que conviene saber sin frenar. */
+  notices: string[];
+}
+
+/** `POST commercial/product-price-changes/preview` — el plan, sin guardar nada. */
+export interface ProductPriceChangePlanDto {
+  product_code: string;
+  kind: ProductPriceChangeKind;
+  money: typeof PRODUCT_PRICE_MONEY;
+  servers: ProductPriceServerPlanDto[];
+  missing_servers: string[];
+  mismatched_fields: string[];
+  fields_total: number;
+  /** Se puede guardar como propuesta. Si no, `why_not` dice por qué, en palabras. */
+  can_propose: boolean;
+  why_not: string[];
+  /** D4: un costo de lista con su evidencia, que conserva el markup, lo aplica Compras sin segunda firma. */
+  applies_without_second_signature: boolean;
+}
+
+export interface ProductPriceChangeSummaryDto {
+  id: string;
+  folio: string;
+  product_code: string;
+  description: string;
+  kind: ProductPriceChangeKind;
+  branch: string | null;
+  status: ProductPriceChangeStatus;
+  reason: string;
+  proposed_by: string | null;
+  proposed_at: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  fields_total: number;
+}
+
+export interface ProductPriceChangeListQuery {
+  status?: ProductPriceChangeStatus;
+  product_code?: string;
+  limit?: number | string;
+  offset?: number | string;
+}
+
+/** `GET commercial/product-price-changes` — la cola. `total` es el conteo real, no el de la página. */
+export interface ProductPriceChangeListDto {
+  items: ProductPriceChangeSummaryDto[];
+  total: number;
+  by_status: Record<ProductPriceChangeStatus, number>;
+}
+
+export interface ProductPriceChangeHistoryEntryDto {
+  at: string;
+  from: string | null;
+  to: string;
+  who: string | null;
+  reason: string | null;
+}
+
+/** `GET commercial/product-price-changes/:id` — el cambio con su plan y su historia. */
+export interface ProductPriceChangeDetailDto extends ProductPriceChangeSummaryDto {
+  money: typeof PRODUCT_PRICE_MONEY;
+  proposed: Record<string, unknown>;
+  evidence_url: string | null;
+  decision_note: string | null;
+  planner_version: string;
+  servers: ProductPriceServerPlanDto[];
+  history: ProductPriceChangeHistoryEntryDto[];
+  /** `false` = el rastro no trae el nacimiento del documento: no se rellena. */
+  history_complete: boolean;
+  captured_at: string | null;
+  match: 'match' | 'mismatch' | 'partial' | null;
+}
+
+/** Aprobar, rechazar o cancelar. Rechazar y cancelar exigen nota (mínimo 3 letras). */
+export interface DecideProductPriceChangeDto {
+  note?: string;
+}
+
+/**
+ * Lo que pasó al pedir una acción. `already` = ya estaba así y lo hizo la misma persona (el doble clic no repite).
+ * `expired` = lo vivo en Kepler cambió desde que se propuso: la propuesta se venció y hay que proponer de nuevo.
+ */
+export interface ProductPriceChangeActionResultDto {
+  id: string;
+  folio: string;
+  status: ProductPriceChangeStatus;
+  outcome: 'done' | 'already' | 'expired';
+  message: string;
+}

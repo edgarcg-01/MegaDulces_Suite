@@ -442,6 +442,9 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           { id: 'compras-levantamiento', label: 'Levantamiento de fichas', route: '', view: [Permission.CATALOGO_LEVANTAR], manage: [] },
           // `[NP.7.L.3b]` Catálogo digital › Por revisar: quien decide lo levantado (otra clave que quien levanta).
           { id: 'compras-catalogo-digital', label: 'Catálogo digital', route: '/compras/catalogo/digital', view: [], manage: [Permission.CATALOGO_FICHAS_REVISAR] },
+          // `[CPK.1.3]` Cambios de costo y precio a Kepler: Compras propone y uno de los cuatro aprueba (D4). ⚠️ SIN ruta mientras
+          // no hay pantalla (llega en C3, `[CPK.1.4]`): un destino sin pantalla rebotaría (SN.4). Las dos claves son actos.
+          { id: 'compras-cambios-precio', label: 'Cambios de costo y precio', route: '', view: [], manage: [Permission.COMMERCIAL_PRICE_CHANGE_PROPONER, Permission.COMMERCIAL_PRICE_CHANGE_APROBAR] },
           // Fase TP (ADR-064) — la "cuenta por pagar" a proveedor de mercancía que
           // alimenta el Calendario de Pagos de Finanzas. Permiso propio.
           { id: 'compras-obligaciones', label: 'Obligaciones a proveedor', route: '/compras/obligaciones', view: [Permission.COMPRAS_OBLIGACIONES_VER], manage: [Permission.COMPRAS_OBLIGACIONES_GESTIONAR, Permission.COMPRAS_PLAZOS_AUTORIZAR] },
