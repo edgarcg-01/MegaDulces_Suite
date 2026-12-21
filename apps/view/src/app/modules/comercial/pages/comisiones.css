@@ -245,3 +245,42 @@ td.comm-num { white-space:nowrap; }
 @container densetable (max-width: 34rem) {
   td.cm-name { max-width:none; white-space:normal; overflow:visible; }
 }
+/* [RD.C3.16] La catorcena como la maqueta: pasos, cuatro cifras, avisos con su botón, una tabla por
+   zona y un solo botón al pie. Los grupos se forman con espacio, no con cajas. */
+.cm-head-der { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem .8rem; margin-left:auto; }
+.cm-head .cm-year { margin-left:0; }
+.cm-pendiente { margin:0 0 .6rem; color:var(--c-text-2); }
+.cm-pasos { display:flex; flex-wrap:wrap; gap:.4rem 1.4rem; margin:0 0 1rem; padding:0; list-style:none;
+  font-size:var(--fs-sm); color:var(--c-text-2); }
+.cm-pasos li { display:flex; align-items:center; gap:.4rem; }
+.cm-pasos li[data-estado="hecho"] { color:var(--c-text-1); }
+.cm-pasos li[data-estado="aqui"] { color:var(--c-text-1); font-weight:var(--fw-bold); }
+.cm-pasos li[data-estado="aqui"] .cm-paso { background:var(--action); border-color:var(--action); color:#fff; }
+.cm-pasos .pi { font-size:.65rem; }
+.cm-paso-nota { margin-left:.25rem; font-weight:400; color:var(--c-text-2); }
+.cm-sec { margin:1.6rem 0 0; }
+.cm-sec-tit { margin:0 0 .5rem; font-size:var(--fs-lg); font-weight:var(--fw-bold); color:var(--c-text-1); }
+.cm-sec-cab { display:flex; flex-wrap:wrap; gap:.6rem 1rem; align-items:flex-start; justify-content:space-between; margin-bottom:.4rem; }
+.cm-avisos { margin:0; padding:0; list-style:none; border-top:1px solid var(--border-color); }
+.cm-aviso { display:flex; flex-wrap:wrap; gap:.5rem 1.2rem; align-items:center; justify-content:space-between;
+  padding:.7rem 0; border-bottom:1px solid var(--border-color); }
+.cm-av-txt { flex:1 1 24rem; min-width:0; }
+.cm-aviso-tit { margin:0; font-size:var(--fs-body); font-weight:var(--fw-bold); color:var(--c-text-1); }
+.cm-aviso-dice { margin:.15rem 0 0; font-size:var(--fs-sm); color:var(--c-text-2); }
+.cm-aviso-btns { display:flex; flex-wrap:wrap; gap:var(--sp-2,.5rem); }
+a.cm-btn-sec { display:inline-flex; align-items:center; text-decoration:none; }
+.cm-btn-sec:focus-visible, .cm-btn:focus-visible { outline:2px solid var(--action-ring, var(--action)); outline-offset:2px; }
+.cm-mas { margin:1rem 0 0; }
+.cm-mas > summary { cursor:pointer; padding:.35rem 0; font-size:var(--fs-sm); color:var(--c-text-2);
+  text-decoration:underline; text-underline-offset:2px; }
+.cm-mas > summary:focus-visible { outline:2px solid var(--action-ring, var(--action)); outline-offset:2px; border-radius:var(--r-sm,6px); }
+.cm-sub-tit { margin:1rem 0 .3rem; font-size:var(--fs-body); font-weight:var(--fw-bold); color:var(--c-text-1); }
+.cm-zona-pie { display:none; margin:.3rem 0 0; }
+.cm-actos--pie { margin-top:1.6rem; background:var(--card-bg); }
+.cm-actos-tit { margin:0; font-size:var(--fs-body); font-weight:var(--fw-bold); color:var(--c-text-1); }
+.cm-actos-btns { flex-wrap:wrap; }
+/* En celular el pie de la tabla se esconde al apilar: el total de cada zona va en una línea propia. */
+@media (max-width: 40rem) {
+  .cm-zona-pie { display:block; }
+  .cm-head-der { margin-left:0; }
+}
