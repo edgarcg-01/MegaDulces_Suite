@@ -17,8 +17,19 @@ export const ETIQUETA_CLASE: Record<DepositoClase, string> = {
   falta_ligar: 'Falta ligar',
   no_se_sabe: 'Todavía no se sabe',
   en_banco: 'En el banco',
-  otro: 'Sin cuenta de banco',
+  otro: 'En otra cuenta',
 };
+
+/**
+ * Un cobro «en el banco» que la conciliación ligó con un pase débil: se dice «probable», como en Cortes, que usa la misma pieza
+ * (auditoría del 2026-12-21 v2, hallazgo 1: dos pantallas decían cosas distintas del mismo cobro).
+ */
+export const esProbable = (c: Pick<DepositoCobro, 'clase' | 'renglones'>): boolean => c.clase === 'en_banco' && c.renglones.some((r) => r.debil);
+
+/** Lo que dice la columna y el panel de un cobro. */
+export function etiquetaDe(c: Pick<DepositoCobro, 'clase' | 'renglones'>): string {
+  return esProbable(c) ? 'En el banco, probable' : ETIQUETA_CLASE[c.clase];
+}
 
 export interface Cifra { cobros: number; monto: number }
 
@@ -33,8 +44,8 @@ export function sumar(cobros: ReadonlyArray<Pick<DepositoCobro, 'monto'>>): Cifr
   return deCentavos(t);
 }
 
-/** Las clases que pueden traer cobros de antes del periodo. */
-type ClaseConAntes = 'falta_depositar' | 'falta_ligar' | 'no_se_sabe';
+/** Las clases que pueden traer cobros de antes del periodo: todo lo que no está confirmado en el banco. */
+type ClaseConAntes = 'falta_depositar' | 'falta_ligar' | 'no_se_sabe' | 'otro';
 
 export interface Resumen {
   falta_depositar: Cifra;
@@ -43,36 +54,49 @@ export interface Resumen {
   en_banco: Cifra;
   otro: Cifra;
   total: Cifra;
+  /** Lo que no está confirmado en el banco: todas las clases menos «en el banco». */
+  sin_confirmar: Cifra;
   /** La parte de cada clase que es de antes del periodo (ya está dentro de la clase). */
   antes: Record<ClaseConAntes, Cifra>;
+  /** De «en el banco», cuántos ligó un pase débil (se dicen «probable»). */
+  probables: number;
 }
 
 export function resumir(cobros: ReadonlyArray<DepositoCobro>): Resumen {
   const by: Record<DepositoClase, { cobros: number; c: number }> = { falta_depositar: cero(), falta_ligar: cero(), no_se_sabe: cero(), en_banco: cero(), otro: cero() };
-  const antes: Record<ClaseConAntes, { cobros: number; c: number }> = { falta_depositar: cero(), falta_ligar: cero(), no_se_sabe: cero() };
+  const antes: Record<ClaseConAntes, { cobros: number; c: number }> = { falta_depositar: cero(), falta_ligar: cero(), no_se_sabe: cero(), otro: cero() };
   const tot = cero();
+  const sin = cero();
+  let probables = 0;
   for (const c of cobros) {
     const m = centavos(c.monto);
     by[c.clase].cobros += 1; by[c.clase].c += m;
     tot.cobros += 1; tot.c += m;
+    if (c.clase !== 'en_banco') { sin.cobros += 1; sin.c += m; }
+    if (esProbable(c)) probables += 1;
     if (c.antes_del_rango && c.clase in antes) { antes[c.clase as ClaseConAntes].cobros += 1; antes[c.clase as ClaseConAntes].c += m; }
   }
   return {
     falta_depositar: deCentavos(by.falta_depositar), falta_ligar: deCentavos(by.falta_ligar), no_se_sabe: deCentavos(by.no_se_sabe),
-    en_banco: deCentavos(by.en_banco), otro: deCentavos(by.otro), total: deCentavos(tot),
-    antes: { falta_depositar: deCentavos(antes.falta_depositar), falta_ligar: deCentavos(antes.falta_ligar), no_se_sabe: deCentavos(antes.no_se_sabe) },
+    en_banco: deCentavos(by.en_banco), otro: deCentavos(by.otro), total: deCentavos(tot), sin_confirmar: deCentavos(sin),
+    antes: {
+      falta_depositar: deCentavos(antes.falta_depositar), falta_ligar: deCentavos(antes.falta_ligar), no_se_sabe: deCentavos(antes.no_se_sabe),
+      otro: deCentavos(antes.otro),
+    },
+    probables,
   };
 }
 
 export interface OpcionSucursal { value: string; label: string; count: number }
 
 /**
- * El filtro por sucursal: «Todas» y cada sucursal con cobros, con cuántos le faltan por depositar. La que más tiene, primero. La
- * sucursal se nombra, nunca se numera.
+ * El filtro por sucursal: «Todas» y cada sucursal con cobros, con cuántos tiene de la tarjeta elegida (por omisión, «Falta
+ * depositar»): el número junto a la sucursal es el que la lista da al elegirla (auditoría v2, hallazgo 6). La que más tiene,
+ * primero. La sucursal se nombra, nunca se numera.
  */
-export function opcionesSucursal(cobros: ReadonlyArray<DepositoCobro>): OpcionSucursal[] {
+export function opcionesSucursal(cobros: ReadonlyArray<DepositoCobro>, clase: FiltroClase = 'falta_depositar'): OpcionSucursal[] {
   const falta = new Map<string, number>();
-  for (const c of cobros) falta.set(c.sucursal, (falta.get(c.sucursal) ?? 0) + (c.clase === 'falta_depositar' ? 1 : 0));
+  for (const c of cobros) falta.set(c.sucursal, (falta.get(c.sucursal) ?? 0) + (clase === 'todos' || c.clase === clase ? 1 : 0));
   const total = [...falta.values()].reduce((a, n) => a + n, 0);
   const suc = [...falta.entries()]
     .map(([s, n]) => ({ value: s, label: warehouseName(s), count: n }))
@@ -119,8 +143,8 @@ export function subDeClase(c: Cifra, antes: Cifra | null, desde: string, hoy: st
 }
 
 /**
- * La respuesta en una línea, arriba de todo (Q.1), del universo que se ve (todas las sucursales o la elegida). «Todo en el banco»
- * sólo si TODOS los cobros están en el banco: lo que no se sabe, lo que falta ligar o lo que no tiene cuenta no se pinta como bien.
+ * @deprecated Ya no la usa la pantalla (auditoría v2, hallazgo 4: contestaba con «Falta depositar» y callaba lo que falta ligar
+ * y lo que no se sabe). Sigue aquí sólo porque su prueba ya existía en `main`; la reemplaza `respuesta`.
  */
 export function veredicto(r: Resumen, desde: string, hoy: string): string {
   if (!r.total.cobros) return 'No hay cobros de clientes en estas fechas.';
@@ -138,11 +162,74 @@ export function veredicto(r: Resumen, desde: string, hoy: string): string {
   return `No falta depositar ningún cobro que se pueda revisar; de los demás, ${resto.join(', ')}.`;
 }
 
+/**
+ * La respuesta en una línea, arriba de todo (Q.1), del universo que se ve (todas las sucursales o la elegida): cuánto NO está
+ * confirmado en el banco y de qué se compone. «Todo en el banco» sólo si todos lo están (auditoría v2, hallazgo 4: el titular
+ * contaba sólo «Falta depositar» y callaba lo que falta ligar y lo que no se sabe).
+ */
+export function respuesta(r: Resumen, desde: string, hoy: string): string {
+  if (!r.total.cobros) return 'No hay cobros de crédito en estas fechas.';
+  if (!r.sin_confirmar.cobros) {
+    return r.probables
+      ? `Todos los cobros de estas fechas están en el banco; en ${plural(r.probables, 'cobro', 'cobros')} es probable, no seguro.`
+      : 'Todos los cobros de estas fechas ya están en el banco.';
+  }
+  const partes = ([
+    ['falta depositar', r.falta_depositar.cobros], ['falta ligar', r.falta_ligar.cobros],
+    ['todavía no se sabe', r.no_se_sabe.cobros], ['en otra cuenta', r.otro.cobros],
+  ] as const).filter(([, n]) => n).map(([t, n]) => `${t} ${n.toLocaleString('es-MX')}`);
+  const a = r.antes.falta_depositar.cobros + r.antes.falta_ligar.cobros + r.antes.no_se_sabe.cobros + r.antes.otro.cobros;
+  const antes = a ? ` ${plural(a, 'es', 'son')} de antes del ${fechaCorta(desde, hoy)}.` : '';
+  return `${plural(r.sin_confirmar.cobros, 'cobro', 'cobros')} sin confirmar en el banco, ${pesos(r.sin_confirmar.monto)} con impuestos: `
+    + `${partes.join(', ')}.${antes}`;
+}
+
 /** El universo del número (regla 15 de la hoja): periodo, sucursales y base, y desde cuándo cuenta «lo de antes». */
 export function universo(resp: Pick<DepositosRespuesta, 'desde' | 'hasta' | 'hoy' | 'conciliacion_desde'>, sucursal: string | null): string {
   const donde = sucursal ? warehouseName(sucursal) : 'todas las sucursales';
-  return `Cobros de clientes del ${fechaCorta(resp.desde, resp.hoy)} al ${fechaCorta(resp.hasta, resp.hoy)}, ${donde}, con impuestos. `
-    + `Incluye lo de antes (desde el ${fechaCorta(resp.conciliacion_desde, resp.hoy)}) que sigue sin estar en el banco.`;
+  return `Cobros de crédito del ${fechaCorta(resp.desde, resp.hoy)} al ${fechaCorta(resp.hasta, resp.hoy)}, ${donde}, con impuestos. `
+    + `Incluye los de antes (desde el ${fechaCorta(resp.conciliacion_desde, resp.hoy)}) que todavía no están confirmados en el banco.`;
+}
+
+/** El título del Excel: dice lo que trae con el filtro y la búsqueda; «lo de antes» sólo si la clase puede traerlo. */
+export function tituloExport(
+  lista: string, clase: FiltroClase, q: string, resp: Pick<DepositosRespuesta, 'desde' | 'hasta' | 'hoy' | 'conciliacion_desde'>,
+): string {
+  const antes = clase === 'en_banco' ? '' : ` y los de antes (desde el ${fechaCorta(resp.conciliacion_desde, resp.hoy)}) sin confirmar en el banco`;
+  const busca = q.trim() ? ` · búsqueda «${q.trim()}»` : '';
+  return `${lista} — pagos del ${fechaCorta(resp.desde, resp.hoy)} al ${fechaCorta(resp.hasta, resp.hoy)}${antes}${busca}; importes con impuestos`;
+}
+
+/**
+ * Las cuentas cuyo banco no llega, contadas sobre los cobros que se ven (la sucursal elegida): el aviso sigue al filtro y su
+ * cifra es la que da «Todavía no se sabe» buscando esa cuenta (auditoría v2, hallazgo 5). Una cuenta sin cobros aquí no avisa.
+ */
+export function avisosDeCuentas(cuentas: ReadonlyArray<DepositoCuentaSinDescarga>, cobros: ReadonlyArray<DepositoCobro>): DepositoCuentaSinDescarga[] {
+  return cuentas.map((cu) => {
+    const suyos = cobrosDeCuentaSinBanco(cobros, cu.cuenta_bancos);
+    return { ...cu, sucursales: [...new Set(suyos.map((c) => c.sucursal))].sort(), sin_revisar: sumar(suyos) };
+  }).filter((cu) => cu.sin_revisar.cobros > 0);
+}
+
+/** Los cobros que no se pueden revisar porque el banco de esa cuenta no llega. */
+export function cobrosDeCuentaSinBanco(cobros: ReadonlyArray<DepositoCobro>, cuentaBancos: string): DepositoCobro[] {
+  return cobros.filter((c) => c.clase === 'no_se_sabe' && c.motivo === 'banco_sin_cargar' && c.cuenta_bancos === cuentaBancos);
+}
+
+/** Lo que no se pudo leer, en palabras (la pantalla no lo pinta como dato). */
+export function avisosNoMedido(noMedido: ReadonlyArray<string> | null | undefined): string[] {
+  const out: string[] = [];
+  if (noMedido?.includes('vendedores')) out.push('No se pudo leer el vendedor de cada cliente: la columna dice «Sin dato».');
+  if (noMedido?.includes('posibles')) out.push('No se pudieron buscar depósitos del mismo importe: algunos de «Falta depositar» podrían ser sólo «Falta ligar».');
+  return out;
+}
+
+/** Lo que dice el panel junto a un abono del banco cuyo importe no es el del cobro (auditoría v2, hallazgo 11). */
+export function notaDeAbono(c: Pick<DepositoCobro, 'monto' | 'renglones'>, m: { monto: number; debil: boolean }): string | null {
+  const partes: string[] = [];
+  if (c.renglones.length === 1 && centavos(m.monto) > centavos(c.monto)) partes.push('El abono es mayor que el cobro: trae también otros cobros.');
+  if (m.debil) partes.push('Lo ligó un pase débil de la conciliación: es probable, no seguro.');
+  return partes.length ? partes.join(' ') : null;
 }
 
 /** Si el servidor subió el inicio del periodo (no hay conciliación antes), se dice. `null` si no lo cambió. */
@@ -168,9 +255,10 @@ export function avisoDeCuenta(c: DepositoCuentaSinDescarga, nombre: string, hoy:
 export function explicacion(c: DepositoCobro, hoy: string): string {
   switch (c.clase) {
     case 'en_banco':
+      if (esProbable(c)) return 'La conciliación de bancos lo ligó con un pase débil: es probable que esté, no seguro. Si no es este movimiento, pide a Tesorería que lo revise.';
       return c.renglones.length === 1
         ? 'La conciliación de bancos lo encontró en este movimiento del banco.'
-        : 'La conciliación de bancos lo encontró en estos movimientos del banco.';
+        : 'La conciliación de bancos lo encontró en estos movimientos del banco: el cobro entró repartido.';
     case 'falta_ligar':
       return c.posibles.length === 1
         ? 'La conciliación de bancos no lo ligó, pero este depósito del banco tiene el mismo importe y tampoco está ligado a nada. Si es este, pide a Tesorería que lo ligue.'
@@ -182,6 +270,11 @@ export function explicacion(c: DepositoCobro, hoy: string): string {
       if (c.motivo === 'sin_documento') return 'La conciliación de bancos no encuentra este cobro en Kepler.';
       return `El estado de cuenta de ${c.cuenta_nombre ?? c.cuenta_bancos ?? 'esa cuenta'} sólo llega hasta el ${fechaCorta(c.libro_hasta, hoy)}.`;
     default:
+      // `otro`: dice a qué clase de cuenta entró, según la pieza de Cortes (auditoría v2, hallazgo 3).
+      if (c.estado === 'en_caja_general') return 'Se capturó a una caja y está en Caja General: no entró a un banco por esta cuenta.';
+      if (c.estado === 'caja_sin_asiento') return 'Se capturó a una caja y Caja General no lo tiene registrado.';
+      if (c.estado === 'puente') return 'Se capturó a una cuenta puente: la conciliación de bancos no lo sigue hasta el banco.';
+      if (c.estado === 'sin_cuenta') return 'Su cuenta en Kepler no es de banco ni de caja: la conciliación de bancos no lo sigue.';
       return 'Este cobro no dice a qué cuenta de banco entró.';
   }
 }

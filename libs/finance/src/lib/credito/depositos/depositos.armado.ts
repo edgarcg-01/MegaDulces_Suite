@@ -6,7 +6,7 @@ import {
   type CobroLlegada, type CorteMedioCobro, type DepositoPosible, type Freshness, type DepositoCifra, type DepositoClase, type DepositoCobro, type DepositoCuentaSinDescarga,
   type DepositoMotivoNoSeSabe, type DepositoSucursal, type DepositosRespuesta,
 } from '@megadulces/contracts';
-import { LLEGO, clasificarLlegada, llaveDeposito, type EvidenciaCruda } from '../../cortes-sucursales/llegada-al-banco';
+import { clasificarLlegada, llaveDeposito, type EvidenciaCruda } from '../../cortes-sucursales/llegada-al-banco';
 import {
   CONCILIACION_DE_COBROS_DESDE, DIAS_HABILES_SIN_DESCARGA, DIAS_POSIBLE, DIAS_VIEJO, MARGEN_FECHA_DOCUMENTO, VENTANA_DIAS,
 } from './depositos.reglas';
@@ -17,6 +17,13 @@ import {
  */
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+/** `2026-08-01` → «1 de agosto de 2026», para un mensaje que lee una persona. */
+export function fechaLarga(iso: string): string {
+  const [a, m, d] = iso.split('-').map(Number);
+  return `${d} de ${MESES[m - 1]} de ${a}`;
+}
 
 /** Error de entrada que el servicio traduce a 400 (el armado no conoce a Nest). */
 export class RangoInvalido extends Error {}
@@ -45,6 +52,11 @@ export function rangoDe(q: { desde?: string | null; hasta?: string | null }, hoy
   let desde = d ?? sumarDias(hasta, -VENTANA_DIAS);
   if (desde > hasta) throw new RangoInvalido('La fecha de inicio no puede ser posterior a la final.');
   const piso = CONCILIACION_DE_COBROS_DESDE;
+  // Un rango entero antes del piso no tiene cobros que se puedan juzgar: decir «no hay cobros» sería falso (auditoría del
+  // 2026-12-21, hallazgo 7). Se rechaza con el porqué, en vez de subir el inicio por encima del final.
+  if (hasta < piso) {
+    throw new RangoInvalido(`La conciliación de bancos revisa los cobros desde el ${fechaLarga(piso)}: antes no se puede saber si llegaron al banco. Elige fechas desde ese día.`);
+  }
   if (desde < piso) desde = piso;
   return {
     hoy, desde, hasta, piso,
@@ -89,7 +101,11 @@ export function cobrosParaMedir(cobros: ReadonlyArray<CobroCrudo>, llaves: Reado
 
 const MEDIOS: ReadonlySet<string> = new Set(['banco', 'caja', 'puente', 'sin_declarar', 'no_resuelve']);
 
-/** La clase de cada cobro con `clasificarLlegada` (la pieza de Cortes), por `sucursal|folio`. Sin evidencia, la pieza decide. */
+/**
+ * La clase de cada cobro con `clasificarLlegada` (la pieza de Cortes), por `sucursal|folio`. ⛔ Un cobro SIN evidencia (la
+ * conciliación no lo encontró en `kdm1`) no entra al mapa: el armado lo dice «todavía no se sabe · no se encuentra el documento».
+ * Antes entraba como `sin_cuenta` y salía «Sin cuenta de banco», una afirmación falsa (auditoría del 2026-12-21, hallazgo 3).
+ */
 export function clasificarCobros(
   cobros: ReadonlyArray<CobroCrudo>, evidencias: ReadonlyArray<EvidenciaCruda>,
 ): Map<string, CobroLlegada & { fecha_documento: string | null }> {
@@ -97,6 +113,7 @@ export function clasificarCobros(
   const out = new Map<string, CobroLlegada & { fecha_documento: string | null }>();
   for (const c of cobros) {
     const e = porLlave.get(llaveDeposito(c.sucursal, 7, 1, c.folio)) ?? null;
+    if (!e) continue;
     const medio = c.medio_cobro && MEDIOS.has(c.medio_cobro) ? (c.medio_cobro as CorteMedioCobro) : null;
     out.set(llaveCobro(c.sucursal, c.folio), { ...clasificarLlegada(medio, e), fecha_documento: e?.fecha ?? null });
   }
@@ -110,9 +127,13 @@ export interface Vendedor {
 
 export const llaveCliente = (sucursal: string, cliente: string | null): string => `${sucursal}|${cliente ?? ''}`;
 
-/** De la clase de la conciliación a la de Crédito. ⛔ Lo que no se puede saber nunca se cuenta como «falta». */
+/**
+ * De la clase de la conciliación a la de Crédito. ⛔ Lo que no se puede saber nunca se cuenta como «falta», y sólo un renglón del
+ * banco cuenta como «en el banco»: un cobro en Caja General llegó a la caja, no al banco (Cortes lo da por llegado porque ahí el
+ * efectivo sí termina en Caja General; aquí la pregunta es el banco). Cae en `otro`, con su estado para explicarlo.
+ */
 export function claseDe(l: CobroLlegada): { clase: DepositoClase; motivo: DepositoMotivoNoSeSabe | null } {
-  if (LLEGO.has(l.estado)) return { clase: 'en_banco', motivo: null };
+  if (l.estado === 'en_banco') return { clase: 'en_banco', motivo: null };
   if (l.estado === 'banco_sin_libro') return { clase: 'no_se_sabe', motivo: 'banco_sin_cargar' };
   // `clasificarLlegada` también da `sin_conciliar` cuando Bancos no tiene una cuenta que concilie esa cuenta de Kepler: eso no
   // es «falta depositar», es que no hay con qué compararlo.
@@ -159,6 +180,8 @@ export interface EntradaDelArmado {
   vendedores: ReadonlyMap<string, Vendedor>;
   /** Los depósitos sin ligar que leyó `SQL_POSIBLES` (todos los de los importes buscados; aquí se casan por importe y fecha). */
   posibles: ReadonlyArray<DepositoPosible>;
+  /** Las lecturas secundarias que fallaron (la pantalla lo dice en vez de pintar «sin vendedor» o «falta depositar»). */
+  no_medido?: ReadonlyArray<'vendedores' | 'posibles'>;
 }
 
 export const llaveCobro = (sucursal: string, folio: string): string => `${sucursal}|${folio}`;
@@ -168,7 +191,7 @@ export function armarDepositos(e: EntradaDelArmado): DepositosRespuesta {
   const { rango } = e;
   const total = Object.fromEntries(CLASES.map((c) => [c, cero()])) as Record<DepositoClase, { cobros: number; c: number }>;
   const tot = cero();
-  const antes = { falta_depositar: cero(), falta_ligar: cero(), no_se_sabe: cero() };
+  const antes = { falta_depositar: cero(), falta_ligar: cero(), no_se_sabe: cero(), otro: cero() };
   const porSuc = new Map<string, Record<DepositoClase | 'total', { cobros: number; c: number }>>();
   const cuentas = new Map<string, { libro_hasta: string; sucursales: Set<string>; s: { cobros: number; c: number } }>();
   const cobros: DepositoCobro[] = [];
@@ -179,22 +202,22 @@ export function armarDepositos(e: EntradaDelArmado): DepositosRespuesta {
     if (vistos.has(k) || x.fecha > rango.hasta || x.fecha < rango.piso) continue;
     vistos.add(k);
     const l = e.llegadas.get(k);
-    // Sin llegada medida: la conciliación no encontró el documento. Se dice como «otro», nunca como «en el banco».
+    // Sin llegada: la conciliación no encontró el documento. No se sabe, nunca «en el banco» ni «sin cuenta».
     const llegada: CobroLlegada = l ?? {
       estado: 'sin_cuenta', cuenta: null, renglones: [], caja_general: [], cuenta_bancos: null, libro_hasta: null, total_deposito: null,
     };
-    // Sin llegada: la conciliación no encontró el documento. No se sabe, nunca «en el banco» ni «sin cuenta».
     const base = l ? claseDe(llegada) : { clase: 'no_se_sabe' as const, motivo: 'sin_documento' as const };
     const posibles = base.clase === 'falta_depositar' ? posiblesDe(x, e.posibles) : [];
     const clase: DepositoClase = posibles.length ? 'falta_ligar' : base.clase;
     const motivo = base.motivo;
     const antesDelRango = x.fecha < rango.desde;
-    if (antesDelRango && (clase === 'en_banco' || clase === 'otro')) continue; // D22 sólo sube lo que falta o no se sabe
+    // D22 sube todo lo de antes que no está confirmado en el banco, también lo que entró a una cuenta que no es de banco.
+    if (antesDelRango && clase === 'en_banco') continue;
     const c = centavos(x.monto);
     const v = e.vendedores.get(llaveCliente(x.sucursal, x.cliente_code)) ?? { code: null, nombre: null };
 
     if (antesDelRango) {
-      const a = antes[clase as 'falta_depositar' | 'falta_ligar' | 'no_se_sabe'];
+      const a = antes[clase as 'falta_depositar' | 'falta_ligar' | 'no_se_sabe' | 'otro'];
       a.cobros += 1; a.c += c;
     } else {
       total[clase].cobros += 1; total[clase].c += c;
@@ -239,7 +262,10 @@ export function armarDepositos(e: EntradaDelArmado): DepositosRespuesta {
       en_banco: cifra(total.en_banco), falta_depositar: cifra(total.falta_depositar), falta_ligar: cifra(total.falta_ligar),
       no_se_sabe: cifra(total.no_se_sabe), otro: cifra(total.otro), total: cifra(tot),
     },
-    antes_del_rango: { falta_depositar: cifra(antes.falta_depositar), falta_ligar: cifra(antes.falta_ligar), no_se_sabe: cifra(antes.no_se_sabe) },
+    antes_del_rango: {
+      falta_depositar: cifra(antes.falta_depositar), falta_ligar: cifra(antes.falta_ligar), no_se_sabe: cifra(antes.no_se_sabe), otro: cifra(antes.otro),
+    },
+    no_medido: [...(e.no_medido ?? [])],
     sucursales: [...porSuc.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([sucursal, s]): DepositoSucursal => ({
       sucursal, en_banco: cifra(s.en_banco), falta_depositar: cifra(s.falta_depositar), falta_ligar: cifra(s.falta_ligar), no_se_sabe: cifra(s.no_se_sabe),
       otro: cifra(s.otro), total: cifra(s.total),

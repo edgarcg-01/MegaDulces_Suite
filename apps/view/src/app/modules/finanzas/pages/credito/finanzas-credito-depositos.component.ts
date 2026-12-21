@@ -22,12 +22,17 @@ import { exportXlsx } from '../../../../shared/export/xlsx-export';
 import { motivoHttp } from '../../../almacen/shared/http-motivo';
 import { CreditoDepositosService } from '../../credito-depositos.service';
 import {
-  ETIQUETA_CLASE, aParametros, avisoDeCuenta, avisoDeInicio, camposBuscables, deParametros, explicacion, fechaCorta, fechaDeIso,
-  filtrar, isoDeFecha, nombreDeCuenta, opcionesSucursal, pesos, plural, resumir, subDeClase, sumar, universo, vacio, veredicto,
-  type FiltroClase,
+  ETIQUETA_CLASE, aParametros, avisoDeCuenta, avisoDeInicio, avisosDeCuentas, avisosNoMedido, camposBuscables, deParametros,
+  esProbable, etiquetaDe, explicacion, fechaCorta, fechaDeIso, filtrar, isoDeFecha, nombreDeCuenta, notaDeAbono, opcionesSucursal,
+  pesos, plural, respuesta, resumir, subDeClase, sumar, tituloExport, universo, vacio, type FiltroClase,
 } from './credito-depositos.shared';
 
-type Fila = DepositoCobro & { llave: string; sucursal_nombre: string; cuenta_txt: string };
+type Fila = DepositoCobro & { llave: string; sucursal_nombre: string; cuenta_txt: string; etiqueta: string };
+
+/** Filas por página (contrato de tabla: 25). */
+const FILAS = 25;
+/** Espera entre teclas antes de filtrar (contrato de tabla: 250 ms). */
+const ESPERA_BUSQUEDA_MS = 250;
 
 /**
  * `[CAU.8.3]` R-D1 — **Crédito › Depósitos.** Contesta una pregunta: *¿qué cobro de crédito todavía no está en el banco?*
@@ -62,20 +67,24 @@ type Fila = DepositoCobro & { llave: string; sucursal_nombre: string; cuenta_txt
         <div class="cd-campo cd-buscar"><label for="cd-q">Buscar</label>
           <p-iconfield>
             <p-inputicon><i class="pi pi-search" aria-hidden="true"></i></p-inputicon>
-            <input pInputText id="cd-q" type="search" autocomplete="off" enterkeyhint="search" [ngModel]="q()" (ngModelChange)="ponerQ($event)"
-                   (keydown.escape)="ponerQ('')" placeholder="Cliente, folio o vendedor" />
+            <input pInputText id="cd-q" type="search" autocomplete="off" enterkeyhint="search" [ngModel]="qTxt()" (ngModelChange)="teclearQ($event)"
+                   (keydown.escape)="ponerQ('')" placeholder="Cliente, folio, vendedor o cuenta" />
           </p-iconfield></div>
       </div>
 
       <app-load-state [loading]="cargando()" [error]="error()" [isEmpty]="!cargando() && !error() && !cobros().length"
-                      emptyIcon="pi-calendar" emptyTitle="Sin cobros de clientes en estas fechas"
+                      emptyIcon="pi-calendar" emptyTitle="Sin cobros de crédito en estas fechas"
                       emptyHint="Cambia el rango de fechas." (retry)="cargar()">
         @if (resp(); as r) {
-          @for (c of r.cuentas_sin_descarga; track c.cuenta_bancos) {
-            <p class="cd-aviso" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ aviso(c) }}</p>
+          @for (c of avisos(); track c.cuenta_bancos) {
+            <p class="cd-aviso"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+              <span>{{ aviso(c) }} <button type="button" class="cd-enlace" (click)="verCuenta(c.cuenta_bancos)">Ver {{ c.sin_revisar.cobros === 1 ? 'ese cobro' : 'esos cobros' }}</button></span></p>
           }
           @if (inicioMovido(); as t) {
-            <p class="cd-nota" role="status"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ t }}</p>
+            <p class="cd-nota"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ t }}</p>
+          }
+          @for (t of noMedido(); track t) {
+            <p class="cd-nota"><i class="pi pi-exclamation-circle" aria-hidden="true"></i> {{ t }}</p>
           }
 
           <div class="cd-veredicto">
@@ -85,8 +94,9 @@ type Fila = DepositoCobro & { llave: string; sucursal_nombre: string; cuenta_txt
 
           @if (opcionesSuc().length > 2) {
             <div class="cd-suc">
+              <span class="cd-suc-h" id="cd-suc-h">{{ leyendaSuc() }}</span>
               <app-segmented [options]="opcionesSuc()" [value]="sucursal() ?? ''" (valueChange)="ponerSucursal($event)"
-                             ariaLabel="Sucursal; el número es cuántos cobros falta depositar" />
+                             [ariaLabel]="leyendaSuc()" />
             </div>
           }
 
@@ -97,50 +107,55 @@ type Fila = DepositoCobro & { llave: string; sucursal_nombre: string; cuenta_txt
             <div class="cd-bh">
               <h2 id="cd-h-cobros" class="cd-h2">{{ tituloLista() }}</h2>
               <span class="cd-cuenta" [attr.aria-live]="q().trim() ? 'polite' : null">{{ cuentaTxt() }}</span>
-              @if (sucursal() || q().trim()) {
+              @if (clase() !== 'todos') {
+                <button pButton type="button" class="p-button-text p-button-sm" (click)="verTodos()">Ver todos los cobros</button>
+              }
+              @if (sucursal() || q().trim() || clase() !== 'falta_depositar') {
                 <button pButton type="button" class="p-button-text p-button-sm" (click)="limpiar()">Quitar filtros</button>
               }
               <span class="cd-espacio"></span>
-              <button pButton type="button" class="p-button-outlined p-button-sm" [disabled]="!visibles().length" (click)="exportar()">
+              <button pButton type="button" class="p-button-outlined p-button-sm" [disabled]="!visibles().length || exportando()" (click)="exportar()">
                 <span class="p-button-icon p-button-icon-left pi pi-file-excel" aria-hidden="true"></span><span class="p-button-label">Exportar a Excel</span></button>
             </div>
 
             @if (visibles().length) {
               <p-table [value]="visibles()" size="small" class="surf-table surf-table--plain surf-table--sticky dt-stack" dataKey="llave"
-                       [paginator]="visibles().length > 100" [rows]="100" [rowHover]="true">
+                       [paginator]="paginada()" [rows]="FILAS" [rowHover]="true">
                 <ng-template #header>
                   <tr>
                     <th scope="col" pSortableColumn="fecha">Fecha del pago <p-sort-icon field="fecha" /></th>
-                    <th scope="col" class="comm-num" pSortableColumn="dias">Días desde el pago <p-sort-icon field="dias" /></th>
                     <th scope="col" pSortableColumn="sucursal_nombre">Sucursal <p-sort-icon field="sucursal_nombre" /></th>
                     <th scope="col" pSortableColumn="cliente_nombre">Cliente <p-sort-icon field="cliente_nombre" /></th>
                     <th scope="col" pSortableColumn="vendedor_nombre">Vendedor <p-sort-icon field="vendedor_nombre" /></th>
                     <th scope="col" pSortableColumn="folio">Folio del cobro <p-sort-icon field="folio" /></th>
                     <th scope="col" pSortableColumn="cuenta_txt">Cuenta <p-sort-icon field="cuenta_txt" /></th>
                     <th scope="col" class="comm-num" pSortableColumn="monto">Importe con impuestos <p-sort-icon field="monto" /></th>
-                    <th scope="col" pSortableColumn="clase">¿En el banco? <p-sort-icon field="clase" /></th>
+                    @if (conColumnaClase()) {
+                      <th scope="col" pSortableColumn="etiqueta">¿En el banco? <p-sort-icon field="etiqueta" /></th>
+                    }
                   </tr>
                 </ng-template>
                 <ng-template #body let-c>
-                  <tr class="cd-fila" tabindex="0" (click)="abrir(c)" (keydown.enter)="abrir(c)">
-                    <td data-label="Fecha del pago">{{ fecha(c.fecha) }}@if (c.antes_del_rango) { <span class="cd-antes">antes del periodo</span> }</td>
-                    <td class="comm-num" data-label="Días desde el pago">{{ c.dias }}</td>
+                  <tr class="cd-fila" tabindex="0" (click)="abrir(c)" (keydown.enter)="abrir(c)" (keydown.space)="abrirConTecla($event, c)">
+                    <td data-label="Fecha del pago">{{ fecha(c.fecha) }}<span class="cd-sub">hace {{ plural(c.dias, 'día', 'días') }}</span>@if (c.antes_del_rango) { <span class="cd-antes">antes del periodo</span> }</td>
                     <td data-label="Sucursal">{{ c.sucursal_nombre }}</td>
                     <td data-label="Cliente"><span class="cd-fuerte">{{ c.cliente_nombre ?? 'Sin nombre' }}</span><span class="cd-sub">{{ c.cliente_code ?? 'Sin clave' }}</span></td>
-                    <td data-label="Vendedor">{{ c.vendedor_nombre ?? 'Sin vendedor' }}</td>
+                    <td data-label="Vendedor">{{ vendedorDe(c) }}</td>
                     <td class="cd-mono" data-label="Folio del cobro">{{ c.folio }}</td>
                     <td data-label="Cuenta">{{ c.cuenta_txt }}</td>
                     <td class="comm-num" data-label="Importe con impuestos">{{ pesos(c.monto) }}</td>
-                    <td data-label="¿En el banco?"><span class="cd-clase">
-                      <i class="pi" [class.pi-exclamation-circle]="c.clase === 'falta_depositar'" [class.pi-link]="c.clase === 'falta_ligar'" [class.pi-question-circle]="c.clase === 'no_se_sabe' || c.clase === 'otro'"
-                         [class.pi-check]="c.clase === 'en_banco'" aria-hidden="true"></i> {{ etiquetaDe(c) }}</span></td>
+                    @if (conColumnaClase()) {
+                      <td data-label="¿En el banco?"><span class="cd-clase">
+                        <i class="pi" [class.pi-exclamation-circle]="c.clase === 'falta_depositar'" [class.pi-link]="c.clase === 'falta_ligar'" [class.pi-question-circle]="c.clase === 'no_se_sabe' || c.clase === 'otro' || probable(c)"
+                           [class.pi-check]="c.clase === 'en_banco' && !probable(c)" aria-hidden="true"></i> {{ c.etiqueta }}</span></td>
+                    }
                   </tr>
                 </ng-template>
                 <ng-template #footer>
                   <tr class="cd-total">
-                    <td data-label="Fecha del pago" colspan="7">Total de lo que ves</td>
-                    <td class="comm-num" data-label="Importe con impuestos">{{ pesos(totalVisible().monto) }}<span class="cd-sub">{{ plural(totalVisible().cobros, 'cobro', 'cobros') }}</span></td>
-                    <td></td>
+                    <td colspan="6">{{ rotuloTotal() }}</td>
+                    <td class="comm-num" data-label="Importe con impuestos">{{ pesos(totalVisible().monto) }}</td>
+                    @if (conColumnaClase()) { <td></td> }
                   </tr>
                 </ng-template>
               </p-table>
@@ -155,13 +170,13 @@ type Fila = DepositoCobro & { llave: string; sucursal_nombre: string; cuenta_txt
                      [title]="sel() ? 'Cobro ' + sel()!.folio : 'Cobro'" [subtitle]="sel() ? (sel()!.cliente_nombre ?? 'Sin nombre') : null">
         @if (sel(); as c) {
           <dl class="cd-ficha">
-            <dt>¿En el banco?</dt><dd>{{ etiquetaDe(c) }}</dd>
+            <dt>¿En el banco?</dt><dd>{{ c.etiqueta }}</dd>
             <dt>Importe</dt><dd>{{ pesos(c.monto) }} con impuestos</dd>
             <dt>Fecha del pago</dt><dd>{{ fecha(c.fecha) }} · hace {{ plural(c.dias, 'día', 'días') }}@if (c.antes_del_rango) { <span class="cd-antes">antes del periodo</span> }</dd>
             <dt>Fecha del documento</dt><dd>{{ fecha(c.fecha_documento) }}</dd>
             <dt>Sucursal</dt><dd>{{ c.sucursal_nombre }}</dd>
             <dt>Cliente</dt><dd>{{ c.cliente_nombre ?? 'Sin nombre' }} · {{ c.cliente_code ?? 'sin clave' }}</dd>
-            <dt>Vendedor</dt><dd>{{ c.vendedor_nombre ?? 'Sin vendedor' }}</dd>
+            <dt>Vendedor</dt><dd>{{ vendedorDe(c) }}</dd>
             <dt>Cuenta</dt><dd>{{ c.cuenta_txt }}@if (c.libro_hasta) { <span class="cd-sub">estado de cuenta hasta el {{ fecha(c.libro_hasta) }}</span> }</dd>
           </dl>
           <p class="cd-porque">{{ porque(c) }}</p>
@@ -185,6 +200,7 @@ type Fila = DepositoCobro & { llave: string; sucursal_nombre: string; cuenta_txt
                   <span class="cd-fuerte">{{ fecha(m.fecha) }} · {{ m.cuenta }}</span>
                   <span class="comm-num">{{ pesos(m.monto) }}</span>
                   @if (m.concepto) { <span class="cd-sub">{{ m.concepto }}</span> }
+                  @if (nota(c, m); as n) { <span class="cd-sub cd-nota-abono">{{ n }}</span> }
                 </li>
               }
             </ul>
@@ -210,7 +226,11 @@ type Fila = DepositoCobro & { llave: string; sucursal_nombre: string; cuenta_txt
     .cd-veredicto { margin-bottom: var(--sp-3); }
     .cd-titular { margin: 0; font-size: var(--fs-lg); font-weight: 600; color: var(--text-main); }
     .cd-universo { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
-    .cd-suc { margin-bottom: var(--sp-3); overflow-x: auto; }
+    .cd-suc { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: var(--sp-3); overflow-x: auto; }
+    .cd-suc-h { font-size: var(--fs-sm); color: var(--text-muted); }
+    .cd-enlace { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
+    .cd-enlace:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+    .cd-nota-abono { color: var(--text-main); }
     app-metric-strip { display: block; margin-bottom: var(--sp-4); }
     .cd-bloque { margin-bottom: var(--sp-6); }
     .cd-bh { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-2); }
@@ -253,9 +273,11 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
   private readonly location = inject(Location);
   private readonly destroyRef = inject(DestroyRef);
   private carga: Subscription | null = null;
+  private esperaQ: ReturnType<typeof setTimeout> | null = null;
 
   protected readonly pesos = pesos;
   protected readonly plural = plural;
+  protected readonly FILAS = FILAS;
 
   readonly cargando = signal(true);
   readonly error = signal<string | null>(null);
@@ -268,24 +290,43 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
   readonly clase = signal<FiltroClase>('falta_depositar');
   readonly sucursal = signal<string | null>(null);
   readonly q = signal('');
+  /** Lo que está tecleado en el buscador; `q` lo toma 250 ms después de la última tecla. */
+  readonly qTxt = signal('');
+  readonly exportando = signal(false);
   readonly sel = signal<Fila | null>(null);
 
   /** El universo de toda la pantalla, con lo que la tabla necesita para ordenar (el nombre de la sucursal y el de la cuenta). */
   readonly cobros = computed<Fila[]>(() => (this.resp()?.cobros ?? []).map((c) => ({
     ...c, llave: `${c.sucursal}|${c.folio}`, sucursal_nombre: warehouseName(c.sucursal),
-    cuenta_txt: c.cuenta_nombre ?? c.cuenta_bancos ?? c.cuenta ?? 'Sin cuenta',
+    cuenta_txt: c.cuenta_nombre ?? c.cuenta_bancos ?? c.cuenta ?? 'Sin cuenta', etiqueta: etiquetaDe(c),
   })));
-  readonly opcionesSuc = computed(() => opcionesSucursal(this.cobros()));
+  /** El número junto a cada sucursal es el de la tarjeta elegida, y lo dice (auditoría v2, hallazgo 6). */
+  readonly opcionesSuc = computed(() => opcionesSucursal(this.cobros(), this.clase()));
+  readonly leyendaSuc = computed(() => {
+    const c = this.clase();
+    return c === 'todos' ? 'Sucursal; el número es cuántos cobros tiene' : `Sucursal; el número es cuántos tiene en «${ETIQUETA_CLASE[c]}»`;
+  });
   /** Lo que se ve con la sucursal elegida, de todas las clases: de aquí salen la respuesta y la tira (hallazgo 2). */
   readonly deLaSucursal = computed(() => filtrar(this.cobros(), { clase: 'todos', sucursal: this.sucursal() }));
   readonly resumen = computed(() => resumir(this.deLaSucursal()));
   readonly filtrados = computed(() => filtrar(this.cobros(), { clase: this.clase(), sucursal: this.sucursal() }));
   readonly visibles = computed(() => filtrarPorBusqueda(this.filtrados(), this.q(), camposBuscables));
   readonly totalVisible = computed(() => sumar(this.visibles()));
+  readonly paginada = computed(() => this.visibles().length > FILAS);
+  /** El total suma todas las páginas, y el rótulo lo dice (auditoría v2, hallazgo 2). */
+  readonly rotuloTotal = computed(() => {
+    const n = this.visibles().length;
+    return this.paginada() ? `Total de los ${plural(n, 'cobro', 'cobros')}, todas las páginas` : `Total de ${plural(n, 'cobro', 'cobros')}`;
+  });
+  /** «¿En el banco?» sólo cuando la lista mezcla clases o puede traer «probable»; con una sola clase repetía el filtro. */
+  readonly conColumnaClase = computed(() => this.clase() === 'todos' || this.clase() === 'en_banco');
+  /** Las cuentas cuyo banco no llega, contadas sobre la sucursal elegida (auditoría v2, hallazgo 5). */
+  readonly avisos = computed(() => avisosDeCuentas(this.resp()?.cuentas_sin_descarga ?? [], this.deLaSucursal()));
+  readonly noMedido = computed(() => avisosNoMedido(this.resp()?.no_medido));
 
   readonly titular = computed(() => {
     const r = this.resp();
-    return r ? veredicto(this.resumen(), r.desde, r.hoy) : '';
+    return r ? respuesta(this.resumen(), r.desde, r.hoy) : '';
   });
   readonly universoTxt = computed(() => {
     const r = this.resp();
@@ -302,19 +343,22 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
     const r = this.resp();
     const desde = r?.desde ?? '';
     const hoy = r?.hoy ?? '';
+    // El lector de pantalla oye la cifra: el `drillLabel` reemplaza el contenido del botón (auditoría v2, hallazgo 9).
+    const voz = (label: string, sub: string, n: number): string => `${label}: ${plural(n, 'cobro', 'cobros')}, ${sub}. Ver la lista.`;
+    const fd = subDeClase(s.falta_depositar, s.antes.falta_depositar, desde, hoy);
+    const fl = subDeClase(s.falta_ligar, s.antes.falta_ligar, desde, hoy);
+    const ns = subDeClase(s.no_se_sabe, s.antes.no_se_sabe, desde, hoy);
+    const eb = `${pesos(s.en_banco.monto)} con impuestos · del periodo${s.probables ? ` · ${plural(s.probables, 'probable', 'probables')}` : ''}`;
     const items: MetricStripItem[] = [
       { label: 'Falta depositar', value: s.falta_depositar.cobros, format: 'number', tone: s.falta_depositar.cobros ? 'bad' : 'default',
-        sub: subDeClase(s.falta_depositar, s.antes.falta_depositar, desde, hoy), drill: 'falta_depositar', drillLabel: 'Ver los cobros que falta depositar' },
-      { label: 'Falta ligar', value: s.falta_ligar.cobros, format: 'number',
-        sub: subDeClase(s.falta_ligar, s.antes.falta_ligar, desde, hoy), drill: 'falta_ligar', drillLabel: 'Ver los cobros que falta ligar' },
-      { label: 'Todavía no se sabe', value: s.no_se_sabe.cobros, format: 'number',
-        sub: subDeClase(s.no_se_sabe, s.antes.no_se_sabe, desde, hoy), drill: 'no_se_sabe', drillLabel: 'Ver los cobros que todavía no se saben' },
-      { label: 'En el banco', value: s.en_banco.cobros, format: 'number',
-        sub: `${pesos(s.en_banco.monto)} con impuestos · del periodo`, drill: 'en_banco', drillLabel: 'Ver los cobros que ya están en el banco' },
+        sub: fd, drill: 'falta_depositar', drillLabel: voz('Falta depositar', fd, s.falta_depositar.cobros) },
+      { label: 'Falta ligar', value: s.falta_ligar.cobros, format: 'number', sub: fl, drill: 'falta_ligar', drillLabel: voz('Falta ligar', fl, s.falta_ligar.cobros) },
+      { label: 'Todavía no se sabe', value: s.no_se_sabe.cobros, format: 'number', sub: ns, drill: 'no_se_sabe', drillLabel: voz('Todavía no se sabe', ns, s.no_se_sabe.cobros) },
+      { label: 'En el banco', value: s.en_banco.cobros, format: 'number', sub: eb, drill: 'en_banco', drillLabel: voz('En el banco', eb, s.en_banco.cobros) },
     ];
     if (s.otro.cobros) {
-      items.push({ label: 'Sin cuenta de banco', value: s.otro.cobros, format: 'number',
-        sub: `${pesos(s.otro.monto)} con impuestos`, drill: 'otro', drillLabel: 'Ver los cobros sin cuenta de banco' });
+      const ot = subDeClase(s.otro, s.antes.otro, desde, hoy);
+      items.push({ label: 'En otra cuenta', value: s.otro.cobros, format: 'number', sub: ot, drill: 'otro', drillLabel: voz('En otra cuenta', ot, s.otro.cobros) });
     }
     return items;
   });
@@ -341,8 +385,9 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
     this.clase.set(p.clase);
     this.sucursal.set(p.sucursal);
     this.q.set(p.q);
+    this.qTxt.set(p.q);
     if (p.desde || p.hasta) this.rangoSel.set([fechaDeIso(p.desde ?? p.hasta), fechaDeIso(p.hasta)].filter((x): x is Date => !!x));
-    this.destroyRef.onDestroy(() => this.carga?.unsubscribe());
+    this.destroyRef.onDestroy(() => { this.carga?.unsubscribe(); if (this.esperaQ) clearTimeout(this.esperaQ); });
     this.cargar();
   }
 
@@ -377,16 +422,36 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
     this.guardarEnDireccion();
   }
 
+  /** Al teclear, filtra 250 ms después de la última tecla (con 1,900 cobros, filtrar en cada tecla traba). */
+  teclearQ(v: string): void {
+    this.qTxt.set(v ?? '');
+    if (this.esperaQ) clearTimeout(this.esperaQ);
+    this.esperaQ = setTimeout(() => { this.esperaQ = null; this.ponerQ(this.qTxt()); }, ESPERA_BUSQUEDA_MS);
+  }
+
   ponerQ(v: string): void {
+    if (this.esperaQ) { clearTimeout(this.esperaQ); this.esperaQ = null; }
+    this.qTxt.set(v ?? '');
     this.q.set(v ?? '');
     this.guardarEnDireccion();
   }
 
-  /** Quita la sucursal y la búsqueda; la tarjeta elegida se cambia en la tira. */
+  /** Vuelve a como abre la pantalla: «Falta depositar», todas las sucursales, sin búsqueda. */
   limpiar(): void {
+    this.clase.set('falta_depositar');
     this.sucursal.set(null);
-    this.q.set('');
+    this.ponerQ('');
+  }
+
+  verTodos(): void {
+    this.clase.set('todos');
     this.guardarEnDireccion();
+  }
+
+  /** Desde el aviso de una cuenta: los cobros que no se pueden revisar, buscando esa cuenta (la cifra del aviso se recorre). */
+  verCuenta(cuentaBancos: string): void {
+    this.clase.set('no_se_sabe');
+    this.ponerQ(cuentaBancos);
   }
 
   /** El rango se aplica al elegir el segundo día; con uno solo, al cerrar, es ese día. */
@@ -418,8 +483,15 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
   }
 
   abrir(c: Fila): void { this.sel.set(c); }
+  abrirConTecla(e: Event, c: Fila): void { e.preventDefault(); this.abrir(c); }
 
-  protected etiquetaDe(c: DepositoCobro): string { return ETIQUETA_CLASE[c.clase]; }
+  protected probable(c: DepositoCobro): boolean { return esProbable(c); }
+  /** Si no se pudo leer el vendedor, no se dice «sin vendedor» (auditoría v2, hallazgo 12). */
+  protected vendedorDe(c: DepositoCobro): string {
+    if (this.resp()?.no_medido.includes('vendedores')) return 'Sin dato';
+    return c.vendedor_nombre ?? 'Sin vendedor';
+  }
+  protected nota(c: DepositoCobro, m: DepositoCobro['renglones'][number]): string | null { return notaDeAbono(c, m); }
   protected fecha(iso: string | null): string { return fechaCorta(iso, this.resp()?.hoy); }
   protected aviso(c: DepositosRespuesta['cuentas_sin_descarga'][number]): string {
     return avisoDeCuenta(c, nombreDeCuenta(c.cuenta_bancos, this.cobros()), this.resp()?.hoy ?? '');
@@ -431,14 +503,25 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
     this.location.replaceState(this.location.path().split('?')[0], p.toString());
   }
 
-  /** Exporta lo que se ve: con el filtro, la búsqueda y el orden de la lista, y dice qué renglones son de antes del periodo. */
+  /**
+   * Exporta lo que se ve: con el filtro y la búsqueda (el orden es el de la pantalla al abrir, no el de una columna que se haya
+   * elegido), y dice qué renglones son de antes del periodo. Un segundo clic mientras exporta no baja otro archivo.
+   */
   async exportar(): Promise<void> {
     const r = this.resp();
-    if (!r) return;
+    if (!r || this.exportando()) return;
+    this.exportando.set(true);
+    try {
+      await this.exportarXlsx(r);
+    } finally {
+      this.exportando.set(false);
+    }
+  }
+
+  private async exportarXlsx(r: DepositosRespuesta): Promise<void> {
     await exportXlsx(`depositos-${r.desde}-${r.hasta}`, [{
       name: 'Depósitos',
-      title: `${this.tituloLista()} — pagos del ${fechaCorta(r.desde, r.hoy)} al ${fechaCorta(r.hasta, r.hoy)} y lo de antes `
-        + `(desde el ${fechaCorta(r.conciliacion_desde, r.hoy)}) que sigue sin estar en el banco; importes con impuestos`,
+      title: tituloExport(this.tituloLista(), this.clase(), this.q(), r),
       rows: this.visibles(),
       cols: [
         { header: 'Fecha del pago', get: (c: Fila) => c.fecha, type: 'date' },
@@ -447,12 +530,12 @@ export class FinanzasCreditoDepositosComponent implements OnInit {
         { header: 'Sucursal', get: (c: Fila) => c.sucursal_nombre },
         { header: 'Cliente', get: (c: Fila) => c.cliente_nombre ?? '' },
         { header: 'Clave del cliente', get: (c: Fila) => c.cliente_code ?? '' },
-        { header: 'Vendedor', get: (c: Fila) => c.vendedor_nombre ?? '' },
+        { header: 'Vendedor', get: (c: Fila) => (r.no_medido.includes('vendedores') ? 'Sin dato' : c.vendedor_nombre ?? '') },
         { header: 'Folio del cobro', get: (c: Fila) => c.folio },
         { header: 'Cuenta', get: (c: Fila) => c.cuenta_txt },
         { header: 'Estado de cuenta hasta', get: (c: Fila) => c.libro_hasta ?? '', type: 'date' },
         { header: 'Importe con impuestos', get: (c: Fila) => Number(c.monto), type: 'money', total: true },
-        { header: '¿En el banco?', get: (c: Fila) => ETIQUETA_CLASE[c.clase] },
+        { header: '¿En el banco?', get: (c: Fila) => c.etiqueta },
       ],
     }]);
   }

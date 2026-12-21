@@ -16,7 +16,9 @@ import type { Freshness } from './provenance.contract';
  *  · `falta_depositar`  el banco ya está cargado DESPUÉS de la fecha del cobro y la conciliación no lo ligó.
  *  · `no_se_sabe`       el banco no está cargado hasta esa fecha, o Bancos no concilia la cuenta de Kepler: todavía no se
  *                       puede decir. ⛔ Nunca se cuenta como «falta».
- *  · `otro`             el cobro no trae cuenta de banco (sin cuenta, caja o cuenta puente): no viaja a un banco.
+ *  · `otro`             el cobro se capturó a una cuenta que no es de banco (caja, Caja General, cuenta puente o una cuenta
+ *                       sin clase): la conciliación de bancos no lo sigue. ⛔ No cuenta como «en el banco» (auditoría del
+ *                       2026-12-21, hallazgo 3: un cobro en Caja General decía «En el banco»).
  */
 /**
  * `falta_ligar`: Bancos no lo ligó, pero en el banco hay un depósito del mismo importe y cerca de la fecha que Bancos tampoco ligó a
@@ -129,14 +131,20 @@ export interface DepositosRespuesta {
     otro: DepositoCifra;
     total: DepositoCifra;
   };
-  /** Los cobros ANTERIORES al rango (desde `conciliacion_desde`) que no están en el banco. */
+  /** Los cobros ANTERIORES al rango (desde `conciliacion_desde`) que no están confirmados en el banco. */
   antes_del_rango: {
     falta_depositar: DepositoCifra;
     falta_ligar: DepositoCifra;
     no_se_sabe: DepositoCifra;
+    otro: DepositoCifra;
   };
+  /**
+   * Las lecturas secundarias que fallaron. Con `vendedores`, ningún renglón trae vendedor (no es que no tenga); con `posibles`,
+   * no se buscaron depósitos del mismo importe y algunos «falta depositar» podrían ser «falta ligar». Vacío si todo se leyó.
+   */
+  no_medido: Array<'vendedores' | 'posibles'>;
   sucursales: DepositoSucursal[];
   cuentas_sin_descarga: DepositoCuentaSinDescarga[];
-  /** Todos los cobros del rango y los de antes del rango que no están en el banco. */
+  /** Todos los cobros del rango y los de antes del rango que no están confirmados en el banco. */
   cobros: DepositoCobro[];
 }

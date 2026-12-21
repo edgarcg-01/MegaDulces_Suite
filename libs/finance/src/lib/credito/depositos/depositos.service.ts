@@ -66,10 +66,11 @@ export class CreditoDepositosService {
 
     // Lo que Bancos no ligó: ¿hay en el banco un depósito sin ligar del mismo importe y cerca de la fecha? (falta ligar)
     const sinLigar = cobros.filter((c) => { const l = llegadas.get(llaveCobro(c.sucursal, c.folio)); return !!l && claseDe(l).clase === 'falta_depositar'; });
-    const [vendedores, posibles, freshness] = await Promise.all([this.vendedores(tenantId, cobros), this.posibles(tenantId, sinLigar), edad]);
+    const noMedido: Array<'vendedores' | 'posibles'> = [];
+    const [vendedores, posibles, freshness] = await Promise.all([this.vendedores(tenantId, cobros, noMedido), this.posibles(tenantId, sinLigar, noMedido), edad]);
     const t3 = Date.now();
 
-    const resp = armarDepositos({ rango, calculado_en: new Date().toISOString(), freshness, posibles, cobros, llegadas, vendedores });
+    const resp = armarDepositos({ rango, calculado_en: new Date().toISOString(), freshness, posibles, cobros, llegadas, vendedores, no_medido: noMedido });
     this.logger.log(`[CAU.8.3] depósitos ${rango.desde}..${rango.hasta}: ${llaves.length} llaves, ${leidos.length} cobros leídos, ${cobros.length} medidos; `
       + `llaves ${t1 - t0} ms, cobros y llegada ${t2 - t1} ms, vendedores y sin ligar ${t3 - t2} ms, total ${Date.now() - t0} ms`);
     return resp;
@@ -82,14 +83,15 @@ export class CreditoDepositosService {
     return this.tk.run(tenantId, async (trx) => (await trx.raw(SQL_LLEGADA, parametrosLlegada(deps, tenantId))).rows as EvidenciaCruda[]);
   }
 
-  /** Los depósitos sin ligar de los importes de `cobros`, en sus fechas. Si la lectura falla, ninguno (el cobro queda en «falta»). */
-  private async posibles(tenantId: string, cobros: ReadonlyArray<CobroCrudo>): Promise<DepositoPosible[]> {
+  /** Los depósitos sin ligar de los importes de `cobros`, en sus fechas. Si la lectura falla, ninguno, y la respuesta lo dice. */
+  private async posibles(tenantId: string, cobros: ReadonlyArray<CobroCrudo>, noMedido: string[]): Promise<DepositoPosible[]> {
     const b = busquedaDePosibles(cobros);
     if (!b) return [];
     try {
       return await this.tk.run(tenantId, async (trx) => (await trx.raw(SQL_POSIBLES, [tenantId, b.importes, b.desde, b.hasta])).rows as DepositoPosible[]);
     } catch (e) {
       this.logger.warn(`[CAU.8.3] depósitos sin ligar NO medidos: ${(e as Error)?.message}`);
+      noMedido.push('posibles');
       return [];
     }
   }
@@ -109,8 +111,8 @@ export class CreditoDepositosService {
     }
   }
 
-  /** El vendedor de cada cliente. Si la lectura falla, la pantalla sigue sin vendedor (y no inventa uno). */
-  private async vendedores(tenantId: string, cobros: ReadonlyArray<CobroCrudo>): Promise<Map<string, Vendedor>> {
+  /** El vendedor de cada cliente. Si la lectura falla, la respuesta lo dice (la pantalla no pinta «sin vendedor»). */
+  private async vendedores(tenantId: string, cobros: ReadonlyArray<CobroCrudo>, noMedido: string[]): Promise<Map<string, Vendedor>> {
     const out = new Map<string, Vendedor>();
     const pares = cobros.filter((c) => c.cliente_code);
     if (!pares.length) return out;
@@ -121,6 +123,7 @@ export class CreditoDepositosService {
       for (const r of rows) out.set(llaveCliente(r.sucursal, r.cliente), { code: r.vendedor, nombre: r.vendedor_nombre });
     } catch (e) {
       this.logger.warn(`[CAU.8.3] vendedor NO medido: ${(e as Error)?.message}`);
+      noMedido.push('vendedores');
     }
     return out;
   }

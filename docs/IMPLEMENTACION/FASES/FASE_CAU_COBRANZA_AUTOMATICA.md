@@ -458,7 +458,7 @@ Tesorería.
 |---|---|---|---|---|
 | CAU.8.1 | — | Tesorería dice qué pasa con la cuenta BB 3660 (D18) | ⬜ ⚠️ Edgar con Tesorería | la descarga llega, o la cuenta se da de baja |
 | CAU.8.2 | — | Crédito corrige en Kepler los límites de los 30 que más se detienen y pone los 116 que faltan (D19) | ⬜ ⚠️ Edgar con Crédito | `finance.order_authorizations`: autorizadas solas contra a mano, antes y después |
-| CAU.8.3 | C0–C4 | **Depósitos** (tablero), sobre `bank_recon_matches`; ficha en §8.7 | 🔨 R-D1 (ficha y D20–D24 firmadas el 2026-12-21) | la cifra contra la conciliación; el día de Crédito en ella |
+| CAU.8.3 | C0–C4 | **Depósitos** (tablero), sobre `bank_recon_matches`; ficha en §8.7 | 🔨 R-D1 construida y oculta: sólo superadmin la ve hasta mirarla en prod y firmar el tiempo (2026-12-21) | la cifra contra la conciliación; el día de Crédito en ella |
 | CAU.8.4 | C0–C4 | **Crédito › Pedidos detenidos** (bandeja), sobre el endpoint de Por autorizar; el motivo se guarda solo | ⬜ | `order_authorizations` con el motivo armado; el día de Crédito en ella |
 | CAU.8.5 | C0–C4 | **Crédito › Límites** (lista): veces detenido, límite de Kepler, qué lo detiene | ⬜ | la suma por filtro da el total (316 = 116 + 200 hoy) |
 | CAU.8.6 | C0–C4 | Por decidir, Lo que hizo la Suite, Por cobrar y Clientes, en ese orden | ⬜ | cada una con su día de Crédito antes de retirar la vieja |
@@ -590,3 +590,39 @@ nunca como «falta». El efectivo sigue sin decir de qué cliente es (L1).
   «todo en el banco». Corregido: un solo universo, la sucursal acota toda la pantalla, cada cifra que trae lo de antes
   lo dice, y la lista vacía no dice «todo bien» si hay cobros sin aclarar. La segunda versión no la ha vuelto a ver
   el auditor. Falta la ayuda contextual del diccionario (aviso, no falla).
+
+**Cierre de R-D1 antes de abrirla (2026-12-21, pedido de Edgar: «todo listo antes de seguir sacando interfaces»).**
+La llave se retiró de los cuatro puestos (migración `20261221111920`); sólo superadmin la ve hasta cerrar esto. Esto
+reemplaza las dos notas de arriba que decían «no hecho todavía» y «el auditor no ha vuelto a ver».
+
+- ✅ **Contra la base real, con el rol de la app.** Cada consulta de Depósitos corrió en prod como `app_runtime`, en
+  sólo lectura: devuelve lo mismo que como superusuario, renglón por renglón. Control negativo: con otro tenant en la
+  sesión, cero llaves y cero movimientos del banco. La frescura también se lee con ese rol.
+- ✅ **El pareo de grupo tiene sus casos**: un depósito que paga dos cobros (los dos «en el banco»), un cobro pagado con
+  dos depósitos, y el límite declarado: dos cobros depositados juntos y sin ligar siguen «falta depositar».
+- ✅ **Ayuda contextual** `credito_depositos`, con cada término de la pantalla.
+- ✅ **Segunda auditoría (v2)**, del mismo auditor independiente, en nivel C: 🔴 otra vez, por dos defectos de veracidad.
+  Corregidos los dos y los diez 🟠:
+  - un cobro que la conciliación ligó con un pase débil decía «En el banco» sin matiz, cuando Cortes, con la misma
+    pieza, dice «probable». Ahora dice «En el banco, probable» (en prod: 4 cobros);
+  - «Total de lo que ves» sumaba todas las páginas; ahora dice «Total de los N cobros, todas las páginas»;
+  - el titular contaba sólo «Falta depositar»; ahora cuenta todo lo que no está confirmado en el banco y de qué se compone;
+  - un cobro sin documento en la conciliación caía en «sin cuenta de banco», y uno en Caja General contaba «en el banco».
+    Ahora el primero es «todavía no se sabe» y el segundo, «en otra cuenta». En prod hoy hay cero casos de los dos: las
+    cifras no se movieron (mismas cinco clases, mismo total); una prueba nueva recorre el camino real y da rojo sin el
+    arreglo;
+  - el aviso de la cuenta sin estado de cuenta sigue a la sucursal y se recorre («Ver esos cobros»); el número junto a
+    cada sucursal es el de la tarjeta elegida y lo dice; un rango entero antes del 1 de agosto se rechaza con el porqué;
+    el lector de pantalla oye la cifra de cada tarjeta; una lectura que falla (vendedor, depósitos del mismo importe) se
+    dice en vez de pintarse como dato; el panel dice cuando un abono trae otros cobros; búsqueda con espera de 250 ms,
+    25 filas por página, «Ver todos los cobros» y exportar sin archivos dobles.
+  - Sin hacer, del 🟡: el título «Depósitos» junto a «Depósitos por identificar» en el menú (se resuelve al retirar la
+    vieja, R-D3), el calendario que no deja teclear la fecha y los botones de sucursal de ~30 px en pantalla táctil (es
+    la pieza compartida `app-segmented`).
+- ◐ **Tiempo**: un índice nuevo de la conciliación por folio y las lecturas en paralelo bajan el camino crítico de
+  ~0.9 s a ~0.55 s con el rol de la app. Sigue arriba de 0.5 s. Causa medida: con el rol de la app Postgres no usa
+  trabajadores en paralelo porque `current_tenant_id()` está marcada `PARALLEL UNSAFE` (la consulta de cobros tarda
+  0.17 s como superusuario y 0.31 s como la app). Cambiar esa función toca a toda la Suite: va aparte. ⚠️ Advertencia
+  para firmar.
+- ⚠️ **No medido**: la pantalla en el navegador (nivel A): 390 px, modo oscuro, Alto Contraste, teclado y lector de
+  pantalla. Se mira en prod con superadmin antes de devolver la llave.
