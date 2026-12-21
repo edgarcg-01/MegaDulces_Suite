@@ -403,10 +403,10 @@ export class ComisionesDesgloseComponent {
     const l = this.linea();
     const e = this.escalon();
     if (l.motivo_no_pago) return `No cobra esta quincena: ${this.motivoTexto() || l.motivo_no_pago}.`;
-    if (!e) return 'Vendió ' + this.money(l.venta) + '.';
+    if (!e) return 'Vendió ' + this.money(l.venta) + ' con impuestos.';
     const bonos = Number(l.bonos) ? `, más ${this.money(l.bonos)} de bonos` : '';
     const nomina = Number(l.nomina_banco) ? `, menos ${this.money(l.nomina_banco)} de nómina de banco` : '';
-    return `Vendió ${this.money(l.venta)}: el tabulador le da ${this.pct(e.pct)}% sobre ${this.nombreBase()} y al chofer le tocan `
+    return `Vendió ${this.money(l.venta)} con impuestos: el tabulador le da ${this.pct(e.pct)}% sobre ${this.nombreBase()} y al chofer le tocan `
       + `${this.money(l.comision)}${bonos}${nomina}.`;
   });
 

@@ -12,7 +12,7 @@ import { ContextHelpComponent } from '../../../shared/context-help/context-help.
 import { SegmentedComponent, SegOption } from '../../../shared/components/segmented/segmented.component';
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
 import { COMISIONES_TABS } from './comisiones-tabs';
-import { dia, money, motivoComisiones, pct, pctSupervisorVigente } from './comisiones-comun';
+import { dia, money, motivoComisiones, ordenarFilas, pct, pctSupervisorVigente, sumaEnCentavos } from './comisiones-comun';
 import { ComercialService, EscalaRD, EscalasRD, TierRD, SimulacionEscalaRD, FamiliaTabulador } from '../comercial.service';
 import { Permission } from '../../../core/constants/permissions';
 import { PermissionsService } from '../../../core/services/permissions.service';
@@ -303,12 +303,13 @@ const PROPUESTA_VECINAL = {
             <div class="cm-table-wrap dt-scope">
               <p-table [value]="s.filas" dataKey="route_code" size="small" [rowHover]="true"
                        selectionMode="single" [(selection)]="filaSimSel"
+                       [customSort]="true" (sortFunction)="ordenar($event)"
                        class="surf-table surf-table--plain surf-table--sticky surf-table--frozen-first dt-stack">
                 <ng-template #header>
                   <tr>
                     <th scope="col" pSortableColumn="route_code">Ruta <p-sort-icon field="route_code" /></th>
                     <th scope="col">Chofer</th>
-                    <th scope="col" class="comm-num" pSortableColumn="venta">Vendió <p-sort-icon field="venta" /></th>
+                    <th scope="col" class="comm-num" pSortableColumn="venta">Vendió con impuestos <p-sort-icon field="venta" /></th>
                     <th scope="col" class="comm-num">% hoy</th><th scope="col" class="comm-num">% nuevo</th>
                     <th scope="col" class="comm-num" pSortableColumn="comision_hoy">Cobra hoy <p-sort-icon field="comision_hoy" /></th>
                     <th scope="col" class="comm-num" pSortableColumn="comision_nueva">Cobraría <p-sort-icon field="comision_nueva" /></th>
@@ -317,19 +318,28 @@ const PROPUESTA_VECINAL = {
                 </ng-template>
                 <ng-template #body let-f>
                     <tr [pSelectableRow]="f" [class.cm-fila-grito]="f.cae_del_acantilado">
-                      <td data-label="Ruta" class="comm-num">{{ f.route_code }}</td>
-                      <td data-label="Chofer" class="cm-name">{{ f.beneficiario_nombre || '—' }}</td>
-                      <td data-label="Vendió" class="comm-num cm-mono">{{ money(f.venta) }}</td>
-                      <td data-label="% hoy" class="comm-num">{{ f.pct_hoy != null ? pct(f.pct_hoy) + '%' : '—' }}</td>
-                      <td data-label="% nuevo" class="comm-num" [class.cm-neg]="f.cae_del_acantilado">
+                      <td role="cell" data-label="Ruta" class="comm-num">{{ f.route_code }}</td>
+                      <td role="cell" data-label="Chofer" class="cm-name">{{ f.beneficiario_nombre || '—' }}</td>
+                      <td role="cell" data-label="Vendió con impuestos" class="comm-num cm-mono">{{ money(f.venta) }}</td>
+                      <td role="cell" data-label="% hoy" class="comm-num">{{ f.pct_hoy != null ? pct(f.pct_hoy) + '%' : '—' }}</td>
+                      <td role="cell" data-label="% nuevo" class="comm-num" [class.cm-neg]="f.cae_del_acantilado">
                         {{ f.pct_nuevo != null ? pct(f.pct_nuevo) + '%' : 'sin escalón' }}
                       </td>
-                      <td data-label="Cobra hoy" class="comm-num cm-mono">{{ money(f.comision_hoy) }}</td>
-                      <td data-label="Cobraría" class="comm-num cm-mono">{{ money(f.comision_nueva) }}</td>
-                      <td data-label="Diferencia" class="comm-num cm-mono is-strong" [class.cm-neg]="f.delta < 0">
+                      <td role="cell" data-label="Cobra hoy" class="comm-num cm-mono">{{ money(f.comision_hoy) }}</td>
+                      <td role="cell" data-label="Cobraría" class="comm-num cm-mono">{{ money(f.comision_nueva) }}</td>
+                      <td role="cell" data-label="Diferencia" class="comm-num cm-mono is-strong" [class.cm-neg]="f.delta < 0">
                         {{ f.delta === 0 ? '—' : money(f.delta) }}
                       </td>
                     </tr>
+                </ng-template>
+                <!-- [RD.C3.1] Contrato de tabla T.2: la suma de lo que se ve, en centavos. -->
+                <ng-template #footer>
+                  <tr class="cm-total">
+                    <td colspan="5">Total de las {{ s.filas.length }} rutas</td>
+                    <td class="comm-num cm-mono is-strong" data-label="Cobra hoy">{{ money(sumaSim(s.filas, 'comision_hoy')) }}</td>
+                    <td class="comm-num cm-mono is-strong" data-label="Cobraría">{{ money(sumaSim(s.filas, 'comision_nueva')) }}</td>
+                    <td class="comm-num cm-mono is-strong" data-label="Diferencia" [class.cm-neg]="sumaSim(s.filas, 'delta') < 0">{{ money(sumaSim(s.filas, 'delta')) }}</td>
+                  </tr>
                 </ng-template>
               </p-table>
             </div>
@@ -403,6 +413,10 @@ export class ComisionesTabuladorComponent {
   readonly escalas = signal<EscalasRD | null>(null);
   readonly borrador = signal<TierRD[]>([]);
   readonly simulacion = signal<SimulacionEscalaRD | null>(null);
+  readonly ordenar = ordenarFilas;
+  sumaSim(filas: SimulacionEscalaRD['filas'], campo: 'comision_hoy' | 'comision_nueva' | 'delta'): number {
+    return sumaEnCentavos(filas, (f) => f[campo]);
+  }
   readonly simulando = signal(false);
   readonly estrenando = signal(false);
   readonly tabErr = signal<string | null>(null);

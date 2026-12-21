@@ -1863,6 +1863,25 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       },
     ],
   },
+  // `[CAU.8.3]` Crédito › Depósitos. Lo lee Crédito y Cobranza (y Tesorería): qué dice cada clase y qué hacer con ella.
+  credito_depositos: {
+    title: 'Depósitos',
+    intro: 'De cada cobro de crédito que se registró en Kepler, si el dinero ya está en el banco. Lo dice la conciliación de bancos (Tesorería liga cada movimiento del estado de cuenta con su documento de Kepler): un cobro está en el banco cuando la conciliación lo ligó a un movimiento. Los importes llevan impuestos. Se ven los pagos de las fechas elegidas y, además, lo de antes que todavía no está confirmado en el banco.',
+    groups: [
+      {
+        heading: 'Qué quiere decir cada tarjeta',
+        entries: [
+          { term: 'Falta depositar', def: 'El estado de cuenta de esa cuenta ya llega a días posteriores al pago y el cobro no aparece, ni hay un depósito del mismo importe sin ligar. Es lo que hay que buscar con el vendedor o el cliente.' },
+          { term: 'Falta ligar', def: 'La conciliación no ligó el cobro, pero en el banco hay un depósito del mismo importe, al centavo, a 10 días o menos, que tampoco está ligado a nada. Probablemente es ese: se pide a Tesorería que lo ligue. No es prueba, sólo coincide el importe.' },
+          { term: 'Todavía no se sabe', def: 'No se puede decir si llegó: el estado de cuenta de esa cuenta no está cargado hasta después del pago, la cuenta no se concilia, o la conciliación no encuentra el documento. No es «falta»: hay que esperar o pedir el estado de cuenta.' },
+          { term: 'En el banco', def: 'La conciliación lo ligó a uno o más movimientos del banco. Un depósito que pagó varios cobros aparece en cada uno con su importe entero.' },
+          { term: 'En el banco, probable', def: 'La conciliación lo ligó con un pase débil (uno que la Suite no usa para decidir sola). Lo más seguro es que esté, pero conviene que Tesorería lo confirme.' },
+          { term: 'En otra cuenta', def: 'El cobro se capturó en Kepler a una cuenta que no es de banco: una caja, Caja General o una cuenta puente. La conciliación de bancos no lo sigue, así que no se puede decir aquí si llegó al banco.' },
+          { term: 'Antes del periodo', def: 'Un cobro con fecha anterior a las fechas elegidas que todavía no está confirmado en el banco. Se muestra siempre, para que lo viejo no se pierda al cambiar las fechas.' },
+        ],
+      },
+    ],
+  },
   bancos_efectivo_tienda: {
     title: 'Efectivo de las tiendas',
     intro: 'Cada tienda deposita el efectivo de su venta con una referencia de seis dígitos: su clave, el mes y el día de la venta, sin espacios. La venta del 11 de diciembre de la tienda 06 se deposita con 061211, aunque se deposite el 12. Con esa referencia la Suite sabe de qué tienda y de qué día es cada depósito.',

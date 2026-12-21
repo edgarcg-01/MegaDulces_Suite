@@ -113,15 +113,17 @@ async function abrir(page: Page, vista: 'Tabulador' | 'Quién cobra', opts: { es
   for (let intento = 1; ; intento++) {
     const escalas = opts.esperarEscalas === false ? null
       : page.waitForResponse((r) => /\/commissions\/scales$/.test(r.url()) && r.request().method() === 'GET');
-    await (intento === 1 ? page.goto(RUTA) : page.reload());
+    // [RD.C3.1] Desde el corte por acto cada vista tiene su dirección: ya no hay un selector
+    // «Qué se está viendo» en /comercial/comisiones que lleve al tabulador o a quién cobra.
+    await (intento === 1 ? page.goto(`${RUTA}/${VISTA_RUTA[vista]}`) : page.reload());
     const r = await escalas;
     if (!r || r.status() !== 429 || intento === 3) break;
     await page.waitForTimeout(11_000);
   }
-  const vistas = page.getByRole('radiogroup', { name: 'Qué se está viendo' });
-  await expect(vistas).toBeVisible({ timeout: 20_000 });
-  await vistas.getByRole('radio', { name: new RegExp(`^${vista}`) }).click();
+  await expect(page.locator(`app-comisiones-${VISTA_RUTA[vista]}`)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { level: 1, name: 'Comisiones de Ruta Directa' })).toBeVisible({ timeout: 20_000 });
 }
+const VISTA_RUTA = { 'Tabulador': 'tabulador', 'Quién cobra': 'quien-cobra' } as const;
 
 async function familia(page: Page, nombre: 'Ruta Directa' | 'Vecinal') {
   await page.getByRole('radiogroup', { name: 'De qué familia es el tabulador' })

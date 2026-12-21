@@ -226,8 +226,9 @@ simulacro de la entrega con la gente de Caja antes de soltarlo.
 ### 0.2 Ficha de `[NE.5]` · la dispersión por banco y quién va por cheque (propuesta el 2026-12-19; Francisco contestó lo suyo el 2026-12-20; ✅ FIRMADA por Edgar el 2026-12-20: «sí a todo como recomiendas»)
 
 > ✅ **Firmada por Edgar el 2026-12-20**: D10, D11, D12, D13, D16, D18, D19 y D22, todas como se recomendó y con
-> las condiciones anotadas en su fila. Con las de Francisco, no queda ninguna abierta. Lo que sigue es R0
-> (`NE.5.0`, sólo lectura): sin su resultado sobre D10 no se abre R3.
+> las condiciones anotadas en su fila. Con las de Francisco, no queda abierta ninguna de D10 a D22. Lo que sigue es R0
+> (`NE.5.0`, sólo lectura): sin su resultado sobre D10 no se abre R3. **Para arrancar faltan D23 a D25**
+> (2026-12-21): las define Francisco y las firma Edgar; están debajo de la tabla de decisiones.
 
 > Pedido de Francisco, 2026-12-18: *«de las listas de raya de NomiPAQ se hace a mano en un Excel el pago
 > para enviar un layout al banco del que se paga, o para darles cheques a los que no tienen tarjeta o
@@ -317,6 +318,27 @@ obligación de pago de cada persona por varios estados y módulos:
 | D20 | Cómo entra la semana al Calendario | Un pago del Calendario por archivo, conciliado al centavo contra su salida y ligado a la versión autorizada, sin la tolerancia general; los cheques, como partes de su propio pago. R0 mide cuántas partes serían | Francisco | ✅ **Francisco, 2026-12-20**, tal como se recomendó |
 | D21 | Qué se hace si un cambio de cuenta sigue sin confirmar el día de pago | Se paga a la cuenta vigente; si RH marca que esa cuenta ya no sirve, esa semana va por cheque | Francisco | ✅ **Francisco, 2026-12-20**, tal como se recomendó |
 | D22 | El cheque en el recibo de R5 | Separar tres cosas: el pactado, el neto fiscal de la semana y el instrumento con que sale (banco o cheque). El cheque es otra forma de entregar el neto, no efectivo | Edgar | ✅ **Edgar, 2026-12-20**, tal como se recomendó |
+
+**Lo que falta para arrancar (2026-12-21): lo define Francisco y lo firma Edgar.** Con la ficha firmada, el código
+no puede empezar todavía: faltan quién la hace, la llave de las cuentas y las personas de cada papel. Edgar pidió que
+Francisco revise y defina estas decisiones y se las pase para firma.
+
+| | Decisión | Recomendación | De quién | Estado |
+|---|---|---|---|---|
+| D23 | Quién desarrolla NE.5 y para cuándo cierra | Un dueño con nombre y una fecha de cierre para cada rebanada. Se proponen estas fechas: R0 a mediados de enero, porque son 4 semanas de pago desde la del 18-dic; R1 antes del jueves 25-dic o después del 30-dic, porque del 26 al 29 no sale nada a producción (veda del inventario) y R1 lleva migración. Sin esto no hay renglón en el tracker ni tarjeta en el tablero | Francisco define → Edgar firma | ⬜ |
+| D24 | La llave con que se cifran las cuentas (D19) | Una llave nueva, guardada como secreto del servidor y nunca en el repo ni en el chat. Por la regla 7 la crea Edgar, o Edgar autoriza por escrito que la cree Claude. Hace falta antes de R1, la primera rebanada que guarda cuentas. Francisco confirma que R1 la necesita en esa fecha | Francisco define → Edgar firma | ⬜ |
+| D25 | Quién ocupa cada papel (D16) | Una persona con nombre por llave: RH solicita los cambios de cuenta (propuesta: `tania_solorio`, la de D6 y D9); Dirección confirma los cambios y autoriza el lote (propuesta: `jesus_carrillo`, el de R5); el Analista de Egresos descarga, presenta al portal y resuelve los rechazos (falta el nombre); Caja General y RH entregan los cheques según D18. Por D13, nadie confirma su propio cambio: quien solicita y quien confirma no pueden ser la misma cuenta. Un módulo no está entregado hasta que sus llaves están repartidas en producción (ley 8) | Francisco define → Edgar firma | ⬜ |
+
+**Lo que Francisco consigue, sin firma:**
+
+- **El estado de cuenta de BanBajío de la cuenta de nómina**, cargado como los de Banorte y Santander. Sin él, los
+  archivos de BanBajío no tienen testigo en R0 ni en R4.
+- **Una fecha para que `tania_solorio` abra la cola «Nómina sin persona»** (NE.4.1). Quien no liga queda fuera de
+  la propuesta de R2; mientras nadie resuelva la cola, R2 sale llena de excepciones.
+
+**Tomada por Claude (técnica, D12):** la carga inicial de cuentas es una acción de la Suite —RH sube el layout de
+una semana y se crean las solicitudes— y no un script. Así no se escribe por fuera del sistema (regla 11), el rol de
+lectura de la laptop no estorba y el Excel con cuentas nunca pasa por el repo ni por una máquina de desarrollo.
 
 **Lo que esto no resuelve:** el efectivo (es R5), quien cobra sólo en efectivo y no está en NomiPAQ, y el
 timbrado, que sigue en NomiPAQ.

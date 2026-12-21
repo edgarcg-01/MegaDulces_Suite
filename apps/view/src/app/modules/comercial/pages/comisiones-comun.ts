@@ -31,6 +31,41 @@ export function money(n: number | string | null | undefined): string {
   return new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 2 }).format(Number(n));
 }
 
+/**
+ * `[RD.C3.1]` El orden de las tablas de comisiones. PrimeNG compara texto con `localeCompare` sin
+ * `numeric`, así que la ruta 10 quedaba antes que la 2. Aquí: números como números, texto con
+ * orden natural (`2V001` antes que `10`), y lo vacío siempre al final, sea cual sea la dirección.
+ */
+export function compararParaOrden(a: unknown, b: unknown): number {
+  const vacioA = a == null || a === '';
+  const vacioB = b == null || b === '';
+  if (vacioA || vacioB) return vacioA === vacioB ? 0 : vacioA ? 1 : -1;
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  return String(a).localeCompare(String(b), 'es', { numeric: true, sensitivity: 'base' });
+}
+
+/** Para `(sortFunction)` de un `p-table` con `[customSort]="true"`: ordena `data` en su lugar. */
+export function ordenarFilas(e: { data?: unknown[]; field?: string; order?: number }): void {
+  const campo = e.field;
+  if (!e.data || !campo) return;
+  const dir = e.order === -1 ? -1 : 1;
+  e.data.sort((x, y) => {
+    const a = (x as Record<string, unknown>)[campo];
+    const b = (y as Record<string, unknown>)[campo];
+    const vacioA = a == null || a === '';
+    const vacioB = b == null || b === '';
+    if (vacioA || vacioB) return compararParaOrden(a, b);
+    return dir * compararParaOrden(a, b);
+  });
+}
+
+/** La suma de un campo de dinero, en centavos para que no arrastre el error de coma flotante. */
+export function sumaEnCentavos<T>(filas: readonly T[], campo: (f: T) => number | string | null | undefined): number {
+  let c = 0;
+  for (const f of filas) c += Math.round(Number(campo(f) ?? 0) * 100);
+  return c / 100;
+}
+
 export function pct(n: number | null | undefined): string {
   if (n == null) return '—';
   return String(Math.round(Number(n) * 1000) / 1000);

@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { KpController, SucursalesController } from './kp.controller';
 import { KpService } from './kp.service';
 import { SucursalesService } from './sucursales.service';
+import { PreciosAlDiaService } from './precios-al-dia.service';
+import { PreciosAlDiaController } from './precios-al-dia.controller';
 
 /**
  * Verificador de precios de mostrador (KP). Rutas públicas de sólo lectura sobre
@@ -16,8 +18,8 @@ import { SucursalesService } from './sucursales.service';
  * copia ya trae la frescura correcta (`analytics.cron_runs`).
  */
 @Module({
-  controllers: [KpController, SucursalesController],
-  providers: [KpService, SucursalesService],
+  controllers: [KpController, SucursalesController, PreciosAlDiaController],
+  providers: [KpService, SucursalesService, PreciosAlDiaService],
   exports: [SucursalesService],
 })
 export class KpModule {}
