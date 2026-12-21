@@ -38,6 +38,12 @@ export interface IdentidadCaja {
   warehouse_code: string | null;
   label: string | null;
   registrada: boolean;
+  /**
+   * El folio de ticket más alto que esta caja anotó (`P-000123` → 123). Sobrevive a la recarga y a la poda de la copia
+   * local: sin él, el folio volvía a `P-000001` cada vez que se abría la caja (medido en prod el 2026-12-21: P-000001
+   * trece veces en el mismo equipo). Ausente en una caja anterior al cambio.
+   */
+  ultimo_folio?: number;
 }
 
 export interface AlmacenLibro {
@@ -130,6 +136,11 @@ export class LibroCaja {
       };
       const ev = await sellarEvento(siguienteEvento(id.device_id, await this.almacen.ultimo(), datos), this.dep.sha256);
       await this.almacen.agregar({ ev, destino: 'pendiente', intentos: 0 });
+      const n = numeroDeFolio(acto.payload['folio']);
+      if (n !== null && n > (id.ultimo_folio ?? 0)) {
+        // El acto ya quedó escrito: si guardar el número fallara, no se desdice; `siguienteFolio` también lee los actos.
+        try { await this.almacen.guardarIdentidad({ ...((await this.almacen.identidad()) ?? id), ultimo_folio: n }); } catch { /* lo cubren los actos */ }
+      }
       return ev;
     });
   }
@@ -194,6 +205,19 @@ export class LibroCaja {
     return turnoDelLibro(await this.almacen.desdeElUltimo(BORDES_DE_TURNO));
   }
 
+  /**
+   * El número del siguiente folio de ticket de esta caja: uno más que el mayor entre el que guardó la caja y los que traen
+   * los actos que conserva (un ticket que se quedó a medias también cuenta). 1 si nunca anotó un ticket.
+   */
+  async siguienteFolio(): Promise<number> {
+    let mayor = (await this.almacen.identidad())?.ultimo_folio ?? 0;
+    for (const e of await this.almacen.desdeElUltimo([])) {
+      const n = numeroDeFolio(e.payload['folio']);
+      if (n !== null && n > mayor) mayor = n;
+    }
+    return mayor + 1;
+  }
+
   /** `[PDV.SEG]` D9 — Los actos desde el último borde de turno (inclusive): de ahí salen los tickets que se pueden devolver o reimprimir. */
   eventosDelTurno(): Promise<EventoCaja[]> {
     return this.almacen.desdeElUltimo(BORDES_DE_TURNO);
@@ -248,4 +272,10 @@ export class AlmacenEnMemoria implements AlmacenLibro {
     for (let k = orden.length - 1; k >= 0; k--) if (tipos.includes(orden[k].kind)) { i = k; break; }
     return orden.slice(i);
   }
+}
+
+/** El número de un folio de ticket (`P-000123` → 123); null si no es uno (un retiro `R-0001`, nada). */
+export function numeroDeFolio(v: unknown): number | null {
+  const m = typeof v === 'string' ? /^P-(\d+)$/.exec(v) : null;
+  return m ? Number(m[1]) : null;
 }

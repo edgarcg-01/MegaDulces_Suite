@@ -1535,6 +1535,10 @@ export class TiendaCajaComponent implements OnDestroy {
    * pierde el fondo ni los retiros. Si el libro no se puede leer, se dice y no se inventa un turno.
    */
   private async recuperarTurno(): Promise<void> {
+    // El folio sigue al último que esta caja anotó: al abrirla ya no vuelve a P-000001 (medido en prod el 2026-12-21:
+    // P-000001 trece veces en el mismo equipo). Sólo si no hay un ticket empezado: sus actos ya llevan su folio.
+    const n = await this.libro.siguienteFolio().catch(() => null);
+    if (n !== null && n > this.numero && !this.lineas().length) { this.numero = n; this.folio.set(this.folioDe(n)); }
     let t: TurnoDelLibro | null;
     try {
       t = await this.libro.turnoAbierto();
