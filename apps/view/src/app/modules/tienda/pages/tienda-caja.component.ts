@@ -22,6 +22,7 @@ import {
   actoCorte, actoGavetaAbierta, actoRenglonQuitado, actoSensorGaveta, actoRetiro, actoTicketCancelado, actoTicketCerrado, actoTurnoAbierto, actoTurnoCerrado,
 } from '../caja-libro/actos-caja';
 import { esperadoEnGaveta, type TurnoDelLibro } from '../caja-libro/turno-del-libro';
+import { retiroCabe } from '../caja-libro/retiro-cabe';
 import {
   MOTIVOS_DEVOLUCION, actoTicketDevuelto, actoTicketImpreso, efectivoDelTicket, lineasDelTicket, marcaConCopia, porQueNoSeDevuelve,
   reembolsosEnPalabras, ticketsDelTurno, type TicketDelTurno,
@@ -1666,6 +1667,14 @@ export class TiendaCajaComponent implements OnDestroy {
     if (c.tipo === 'corte') return this.entregarCorte(piezas, total);
     if (!(total > 0)) return this.avisar('error', 'El retiro está en cero: cuenta lo que vas a retirar (Esc para no retirar).');
     if (v.length < 4) return this.avisar('error', 'Quien recibe el dinero teclea su PIN (al menos 4 dígitos). En práctica no se valida.');
+    // [PDV.SEG] S19 — No se retira más de lo que debe haber en la gaveta. A ciegas: no se dice cuánto hay, y se vuelve
+    // al conteo con lo tecleado para corregirlo.
+    const hay = await this.efectivoEnGaveta();
+    if (hay === undefined) return this.avisar('error', 'No pude leer el turno guardado en este equipo: no se registró el retiro. Reintenta; si sigue, avisa a Sistemas.');
+    if (!retiroCabe(total, hay)) {
+      this.irADenominacion(0, '');
+      return this.avisar('error', 'Ese retiro es mayor que el efectivo que debe haber en la gaveta. Cuenta otra vez lo que vas a retirar (Esc para no retirar).');
+    }
     const t = this.turno()!;
     const folio = 'R-' + String(t.retiros.length + 1).padStart(4, '0');
     if (!(await this.anotar(actoRetiro(this.yo, folio, piezas)))) return;
@@ -1673,6 +1682,20 @@ export class TiendaCajaComponent implements OnDestroy {
     this.conteo.set(null);
     this.limpiar();
     this.avisar('ok', 'Retiro ' + folio + ' por ' + pesos(total) + ' registrado en práctica: entra al corte del turno.');
+  }
+
+  /** El efectivo que debe haber en la gaveta, del LIBRO (como el corte); sin libro en esta sucursal, el de la pantalla. */
+  private async efectivoEnGaveta(): Promise<number | undefined> {
+    if (!this.libroActivo()) return this.gaveta();
+    this.ocupado.set(true);
+    try {
+      const t = await this.libro.turnoAbierto();
+      return t ? esperadoEnGaveta(t) : undefined;
+    } catch {
+      return undefined;
+    } finally {
+      this.ocupado.set(false);
+    }
   }
 
   /**
