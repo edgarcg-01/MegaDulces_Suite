@@ -15,7 +15,8 @@ const d = (sucursal: string, o: Partial<DestinoDelVale> = {}): DestinoDelVale =>
   ({ sucursal, supplier_code: 'PRV01', supplier_name: 'PROVEEDOR UNO', open_oc: 2, can_confirm: true, ...o });
 const fac = (n: number, destinations: DestinoDelVale[], o: Partial<FacturaPorRegistrar> = {}): FacturaPorRegistrar => ({
   uuid: `22222222-2222-4222-8222-22222222200${n}`, serie: 'A', folio: String(1000 + n), invoice_date: `2026-12-1${n}`,
-  issuer_rfc: 'AAA010101AAA', issuer_name: `PROVEEDOR ${n}`, total_with_tax: 100 * n, sat_status: 'vigente', concept_count: 3,
+  issuer_rfc: 'AAA010101AAA', issuer_name: `PROVEEDOR ${n}`,
+  subtotal_before_tax: 90 * n, discount_before_tax: 0, taxes: 10 * n, total_with_tax: 100 * n, sat_status: 'vigente', concept_count: 3,
   destinations, ...o,
 });
 const BANDEJA = (o: Partial<BandejaValeEntrada> = {}): BandejaValeEntrada => ({
@@ -28,7 +29,8 @@ const BANDEJA = (o: Partial<BandejaValeEntrada> = {}): BandejaValeEntrada => ({
   pending_truncated: false,
   confirmed: [{
     id: 'aviso-1', sucursal: '01', supplier_code: 'PRV01', uuid: '22222222-2222-4222-8222-222222222009', serie: 'B', folio: '77',
-    invoice_date: '2026-12-10', issuer_name: 'PROVEEDOR UNO', total_with_tax: 500, lines: 4, linked_lines: 3,
+    invoice_date: '2026-12-10', issuer_name: 'PROVEEDOR UNO',
+    subtotal_before_tax: 450, discount_before_tax: 0, taxes: 50, total_with_tax: 500, lines: 4, linked_lines: 3,
     created_by: 'compras1', created_at: '2026-12-11T17:00:00.000Z', applied: null,
   }],
   confirmed_truncated: false, applied_measured: true, notes: [], ...o,
@@ -128,7 +130,7 @@ describe('[PQ.112.5] N2.2 — la pantalla', () => {
     m.responder(BANDEJA({ pending: [fac(1, [d('01')]), fac(2, [d('01')], { total_with_tax: null })] }));
     const t = m.ver();
     expect(t).toContain('$100.00');
-    expect(t).toContain('1 sin total, no suman');
+    expect(t).toContain('1 sin desglose, no suman');
   });
 
   it('toda la red: la sucursal donde la persona no puede confirmar se marca «sólo ver»', () => {
@@ -193,7 +195,8 @@ describe('[PQ.112.5] N2.3 — Emparejar y el aviso saben a qué lista volver', (
 describe('[PQ.112.5] N2.3 — los filtros: rango, importe, UUID y «En Kepler»', () => {
   const aplicado = {
     id: 'aviso-2', sucursal: '01', supplier_code: 'PRV01', uuid: '22222222-2222-4222-8222-222222222010', serie: 'B', folio: '78',
-    invoice_date: '2026-12-12', issuer_name: 'PROVEEDOR UNO', total_with_tax: 750, lines: 2, linked_lines: 2,
+    invoice_date: '2026-12-12', issuer_name: 'PROVEEDOR UNO',
+    subtotal_before_tax: 700, discount_before_tax: 0, taxes: 50, total_with_tax: 750, lines: 2, linked_lines: 2,
     created_by: 'compras2', created_at: '2026-12-13T17:00:00.000Z', applied: { folio: '0009001' },
   } as BandejaValeEntrada['confirmed'][number];
 
@@ -205,7 +208,7 @@ describe('[PQ.112.5] N2.3 — los filtros: rango, importe, UUID y «En Kepler»'
     expect(m.c.filas().map((f) => f.factura)).toEqual(['A-1002']);
     expect(m.c.cifras()[0].value).toBe(1);
     expect(t).toContain('del 12/12/26');
-    expect(m.c.totalFilas()).toBe(200);
+    expect(m.c.ticketFilas().total).toBe(200);
     m.c.busqueda.set('1002');
     m.fixture.detectChanges();
     const qs = new URLSearchParams(url.mock.calls.at(-1)![1]);
@@ -251,5 +254,44 @@ describe('[PQ.112.5] N2.3 — los filtros: rango, importe, UUID y «En Kepler»'
     expect(m.c.confirmadas().length).toBe(2);
     expect(m.el.querySelector('app-segmented')).toBeNull();
     expect(m.c.hayFiltros()).toBe(false);
+  });
+});
+
+describe('[PQ.112.5] el monto se lee como ticket: Subtotal, Descuento, Impuestos y Total (Edgar, 2026-12-20)', () => {
+  it('cada fila y el pie llevan Subtotal, Impuestos y Total con centavos; el Descuento sólo si alguna lo trae', () => {
+    const m = montar('pendientes');
+    m.responder(BANDEJA());
+    const enc = () => [...m.el.querySelectorAll('th')].map((th) => th.textContent?.trim());
+    expect(enc()).toEqual(expect.arrayContaining(['Subtotal sin impuestos', 'Impuestos', 'Total con impuestos']));
+    expect(enc()).not.toContain('Descuento');
+    const t = m.ver();
+    expect(t).toContain('$270.00');   // pie: subtotal 90 + 180
+    expect(t).toContain('$30.00');    // pie: impuestos 10 + 20
+    expect(t).toContain('$300.00');   // pie: total 100 + 200
+  });
+
+  it('con descuento aparece su columna, y el descuento del 100 % da total $0.00 sin marcarse como error', () => {
+    const m = montar('pendientes');
+    m.responder(BANDEJA({ pending: [fac(1, [d('01')], { subtotal_before_tax: 500, discount_before_tax: 500, taxes: 0, total_with_tax: 0 }), fac(2, [d('01')])] }));
+    expect([...m.el.querySelectorAll('th')].map((th) => th.textContent?.trim())).toContain('Descuento');
+    const t = m.ver();
+    expect(t).toContain('$500.00');
+    expect(t).not.toContain('no cuadra');
+  });
+
+  it('CONTROL: la factura cuyo desglose no da el total lo dice con la diferencia', () => {
+    const m = montar('pendientes');
+    m.responder(BANDEJA({ pending: [fac(1, [d('01')], { total_with_tax: 114.87 })] }));
+    expect(m.ver()).toContain('no cuadra por $14.87');
+  });
+
+  it('confirmadas lleva el mismo ticket', () => {
+    const m = montar('confirmadas');
+    m.responder(BANDEJA());
+    m.c.sucursal.set('');
+    const t = m.ver();
+    expect(t).toContain('$450.00');
+    expect(t).toContain('$50.00');
+    expect(t).toContain('$500.00');
   });
 });

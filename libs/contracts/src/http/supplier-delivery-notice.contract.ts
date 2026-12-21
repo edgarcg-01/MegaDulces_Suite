@@ -702,6 +702,15 @@ export interface FacturaPorRegistrar {
   invoice_date: string;
   issuer_rfc: string;
   issuer_name: string | null;
+  /**
+   * El desglose del CFDI, como un ticket (Edgar, 2026-12-20: en compras el monto va con Subtotal, Impuestos y Total).
+   * `subtotal_before_tax` es el SubTotal del CFDI: SIN impuestos y ANTES del descuento. `taxes` = trasladados menos
+   * retenidos. Subtotal − descuento + impuestos da el total al centavo salvo en unas pocas (medido 2026-12-20);
+   * la pantalla dice cuando no cuadra.
+   */
+  subtotal_before_tax: number | null;
+  discount_before_tax: number | null;
+  taxes: number | null;
   /** Total del CFDI, CON impuestos. */
   total_with_tax: number | null;
   sat_status: string;
@@ -720,6 +729,10 @@ export interface AvisoConfirmadoEnBandeja {
   folio: string | null;
   invoice_date: string;
   issuer_name: string | null;
+  /** El desglose del CFDI, como un ticket: ver `FacturaPorRegistrar`. */
+  subtotal_before_tax: number | null;
+  discount_before_tax: number | null;
+  taxes: number | null;
   /** Total del CFDI, CON impuestos. */
   total_with_tax: number | null;
   /** Conceptos de la factura guardados en el aviso, y cuántos quedaron ligados a un renglón de OC. */

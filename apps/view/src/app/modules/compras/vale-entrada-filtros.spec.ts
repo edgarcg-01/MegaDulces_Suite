@@ -1,7 +1,7 @@
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import {
   SIN_RANGO_DIAS, camposDeAviso, camposDeFactura, cumpleFiltroKepler, enRangoDias, fechaLocalDeIso, filtroKeplerDeLaDireccion,
-  formasDelImporte, hayRangoDias, isoDeFechaLocal, rangoDeLaDireccion, textoDelRango,
+  diferenciaDelTicket, formasDelImporte, hayRangoDias, isoDeFechaLocal, rangoDeLaDireccion, sumaDelTicket, textoDelRango,
 } from './vale-entrada-filtros';
 
 /**
@@ -86,5 +86,29 @@ describe('[PQ.112.5] N2.3 los filtros del vale de entrada', () => {
     expect([cumpleFiltroKepler(aplicada, 'todas'), cumpleFiltroKepler(pendiente, 'todas')]).toEqual([true, true]);
     expect(filtroKeplerDeLaDireccion('cualquier-cosa')).toBe('todas');
     expect(filtroKeplerDeLaDireccion('sin-aplicar')).toBe('sin-aplicar');
+  });
+});
+
+/**
+ * El ticket de la factura (Edgar, 2026-12-20). Los casos tienen la forma de los que dio prod el 2026-12-20 con valores
+ * ficticios: uno con descuento, uno sin, y uno con descuento del 100 % (total $0.00, como F-685156).
+ */
+describe("[PQ.112.5] el monto de compras se lee como ticket", () => {
+  const conDescuento = { subtotal: 1000, descuento: 100, impuestos: 144, total: 1044 };
+  const sinDescuento = { subtotal: 224.5, descuento: 0, impuestos: 35.92, total: 260.42 };
+  const todoDescuento = { subtotal: 500, descuento: 500, impuestos: 0, total: 0 };
+
+  it("cuadra cuando subtotal − descuento + impuestos da el total, al centavo", () => {
+    expect([conDescuento, sinDescuento, todoDescuento].map(diferenciaDelTicket)).toEqual([0, 0, 0]);
+  });
+
+  it("CONTROL: dice cuánto falta cuando no cuadra, y null si falta un dato", () => {
+    expect(diferenciaDelTicket({ ...sinDescuento, total: 275.29 })).toBe(14.87);
+    expect(diferenciaDelTicket({ ...sinDescuento, impuestos: null })).toBeNull();
+  });
+
+  it("la suma es la de cada columna, y lo que no tiene desglose se cuenta aparte, no se suma como cero", () => {
+    const t = sumaDelTicket([conDescuento, sinDescuento, todoDescuento, { subtotal: null, descuento: null, impuestos: null, total: 99 }]);
+    expect(t).toEqual({ subtotal: 1724.5, descuento: 600, impuestos: 179.92, total: 1304.42, sinDesglose: 1, noCuadran: 0 });
   });
 });

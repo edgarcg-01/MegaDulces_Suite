@@ -80,3 +80,36 @@ export function filtroKeplerDeLaDireccion(v: string | null): FiltroKepler {
 
 export const cumpleFiltroKepler = (a: { applied: unknown }, k: FiltroKepler): boolean =>
   k === 'todas' || (k === 'sin-aplicar' ? !a.applied : !!a.applied);
+
+/**
+ * En compras el monto se lee como un ticket (Edgar, 2026-12-20): Subtotal, Descuento, Impuestos y Total con impuestos,
+ * siempre con centavos. Los cuatro salen del CFDI; nada se calcula para tapar un hueco.
+ */
+export interface TicketDeFactura {
+  /** SubTotal del CFDI: sin impuestos y antes del descuento. */
+  subtotal: number | null;
+  descuento: number | null;
+  /** Trasladados menos retenidos. */
+  impuestos: number | null;
+  total: number | null;
+}
+
+const centavos = (v: number) => Math.round(v * 100);
+
+/** Cuánto le falta (o sobra) a subtotal − descuento + impuestos para dar el total; `null` si falta un dato, 0 si cuadra. */
+export function diferenciaDelTicket(t: TicketDeFactura): number | null {
+  if (t.subtotal == null || t.impuestos == null || t.total == null) return null;
+  const d = centavos(t.total) - (centavos(t.subtotal) - centavos(t.descuento ?? 0) + centavos(t.impuestos));
+  return Math.abs(d) <= 1 ? 0 : d / 100;
+}
+
+/** La suma de lo que se ve, renglón por renglón en centavos. `sinDesglose` = facturas a las que les falta un dato: no suman. */
+export function sumaDelTicket(filas: readonly TicketDeFactura[]): TicketDeFactura & { sinDesglose: number; noCuadran: number } {
+  const completas = filas.filter((t) => diferenciaDelTicket(t) != null);
+  const suma = (k: keyof TicketDeFactura) => completas.reduce((s, t) => s + centavos(t[k] ?? 0), 0) / 100;
+  return {
+    subtotal: suma('subtotal'), descuento: suma('descuento'), impuestos: suma('impuestos'), total: suma('total'),
+    sinDesglose: filas.length - completas.length,
+    noCuadran: completas.filter((t) => diferenciaDelTicket(t) !== 0).length,
+  };
+}

@@ -644,6 +644,15 @@ export interface BandejaLeida {
 const DESDE_DIAS_MX = `((now() AT TIME ZONE 'America/Mexico_City')::date - ?::int)::timestamp AT TIME ZONE 'America/Mexico_City'`;
 
 /**
+ * El desglose del CFDI como un ticket (Edgar, 2026-12-20): SubTotal (sin impuestos, antes del descuento), descuento e
+ * impuestos (trasladados menos retenidos). Sin ningún dato de impuestos sale `null`, no cero: no se pinta lo no medido.
+ */
+const DESGLOSE_CFDI = (c: string) => `${c}.subtotal::float8 AS subtotal_before_tax,
+              CASE WHEN ${c}.subtotal IS NULL THEN NULL ELSE coalesce(${c}.descuento, 0)::float8 END AS discount_before_tax,
+              CASE WHEN ${c}.total_trasladados IS NULL AND ${c}.total_retenidos IS NULL THEN NULL
+                   ELSE (coalesce(${c}.total_trasladados, 0) - coalesce(${c}.total_retenidos, 0))::float8 END AS taxes`;
+
+/**
  * `[PQ.112.5]` La bandeja: las facturas recibidas de la ventana que esperan su vale, cada una con las sucursales donde su
  * proveedor tiene OC abiertas, y los avisos confirmados. `sucursales` = las que la persona ve (`null` = toda la red);
  * una factura sin ninguna sucursal visible no sale. No arma la propuesta (6 minutos para la red, anexo R M20).
@@ -659,6 +668,7 @@ export async function bandejaValeEntrada(trx: Knex.Transaction, tenant: string, 
        SELECT c.id, c.uuid, c.fecha, NULLIF(btrim(c.serie), '') AS serie, NULLIF(btrim(c.folio), '') AS folio,
               upper(btrim(c.emisor_rfc)) AS issuer_rfc, NULLIF(btrim(c.emisor_nombre), '') AS issuer_name,
               c.total::float8 AS total_with_tax, coalesce(c.estatus_sat, 'desconocido') AS sat_status, c.conceptos_count AS concept_count,
+              ${DESGLOSE_CFDI('c')},
               ${RFC_NORMAL('c.emisor_rfc')} AS rfc
          FROM fiscal.cfdis c
         WHERE c.tenant_id = ? AND c.rol = 'recibidas' AND c.tipo_comprobante = 'I'
@@ -679,11 +689,11 @@ export async function bandejaValeEntrada(trx: Knex.Transaction, tenant: string, 
           AND btrim(h.c10) IN (SELECT code FROM prov) ${enSucursal}
         GROUP BY 1, 2)
      SELECT f.uuid, f.serie, f.folio, to_char((f.fecha AT TIME ZONE 'America/Mexico_City')::date, 'YYYY-MM-DD') AS invoice_date,
-            f.issuer_rfc, f.issuer_name, f.total_with_tax, f.sat_status, f.concept_count,
+            f.issuer_rfc, f.issuer_name, f.subtotal_before_tax, f.discount_before_tax, f.taxes, f.total_with_tax, f.sat_status, f.concept_count,
             jsonb_agg(jsonb_build_object('sucursal', oc.sucursal, 'supplier_code', oc.code, 'supplier_name', oc.name, 'open_oc', oc.n)
                       ORDER BY oc.sucursal, oc.code) AS destinations
        FROM f JOIN (SELECT DISTINCT rfc, code FROM prov) p ON p.rfc = f.rfc JOIN oc ON oc.code = p.code
-      GROUP BY f.id, f.uuid, f.fecha, f.serie, f.folio, f.issuer_rfc, f.issuer_name, f.total_with_tax, f.sat_status, f.concept_count
+      GROUP BY f.id, f.uuid, f.fecha, f.serie, f.folio, f.issuer_rfc, f.issuer_name, f.subtotal_before_tax, f.discount_before_tax, f.taxes, f.total_with_tax, f.sat_status, f.concept_count
       ORDER BY f.fecha DESC, f.uuid
       LIMIT ?`,
     [tenant, DIAS_FACTURAS_DEL_PROVEEDOR, ...(conHistoria ? [tenant] : []), ...(sucursales ? [lista(sucursales)] : []), MAX_BANDEJA_VALE + 1],
@@ -693,7 +703,7 @@ export async function bandejaValeEntrada(trx: Knex.Transaction, tenant: string, 
     `SELECT n.id::text AS id, n.sucursal, n.supplier_code, n.created_by, ${ISO('n.created_at')} AS created_at,
             c.uuid, NULLIF(btrim(c.serie), '') AS serie, NULLIF(btrim(c.folio), '') AS folio,
             to_char((c.fecha AT TIME ZONE 'America/Mexico_City')::date, 'YYYY-MM-DD') AS invoice_date,
-            NULLIF(btrim(c.emisor_nombre), '') AS issuer_name, c.total::float8 AS total_with_tax,
+            NULLIF(btrim(c.emisor_nombre), '') AS issuer_name, c.total::float8 AS total_with_tax, ${DESGLOSE_CFDI('c')},
             (SELECT count(*)::int FROM ${L} l WHERE l.tenant_id = n.tenant_id AND l.notice_id = n.id) AS lines,
             (SELECT count(l.oc_folio)::int FROM ${L} l WHERE l.tenant_id = n.tenant_id AND l.notice_id = n.id) AS linked_lines,
             ${conHistoria ? `ap.sucursal AS ap_sucursal, ap.folio AS ap_folio, to_char(ap.fecha_aplicacion, 'YYYY-MM-DD') AS ap_fecha`

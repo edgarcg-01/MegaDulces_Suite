@@ -28,7 +28,8 @@ import { AvisosEntregaService } from '../avisos-entrega.service';
 import { VALE_ENTRADA_TABS } from '../cadena-compra-tabs';
 import {
   SIN_RANGO_DIAS, camposDeAviso, camposDeFactura, cumpleFiltroKepler, enRangoDias, fechaLocalDeIso, filtroKeplerDeLaDireccion,
-  hayRangoDias, isoDeFechaLocal, rangoDeLaDireccion, textoDelRango, type FiltroKepler, type RangoDias,
+  diferenciaDelTicket, hayRangoDias, isoDeFechaLocal, rangoDeLaDireccion, sumaDelTicket, textoDelRango, type FiltroKepler, type RangoDias,
+  type TicketDeFactura,
 } from '../vale-entrada-filtros';
 
 /** La sucursal piloto del vale (anexo R, DR37): la pantalla abre ahí si la persona la ve (DN4). */
@@ -43,6 +44,10 @@ export interface FilaPorRegistrar {
   factura: string;
   proveedor: string;
   rfc: string;
+  /** El ticket de la factura (Edgar, 2026-12-20): Subtotal, Descuento, Impuestos y Total, del CFDI. */
+  subtotal: number | null;
+  descuento: number | null;
+  impuestos: number | null;
   total: number | null;
   /** OC abiertas del proveedor en la sucursal elegida (`null` en toda la red). */
   oc: number | null;
@@ -51,7 +56,7 @@ export interface FilaPorRegistrar {
   destino: { sucursal: string; proveedor: string | null; puede: boolean } | null;
 }
 
-export interface FilaConfirmada extends AvisoConfirmadoEnBandeja {
+export interface FilaConfirmada extends AvisoConfirmadoEnBandeja, TicketDeFactura {
   factura: string;
   proveedor: string;
   aplicada: string;
@@ -78,7 +83,7 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
       return {
         uuid: f.uuid, fecha: f.invoice_date, factura: folioDe(f), rfc: f.issuer_rfc,
         proveedor: f.issuer_name ?? f.destinations[0]?.supplier_name ?? f.issuer_rfc,
-        total: f.total_with_tax,
+        subtotal: f.subtotal_before_tax, descuento: f.discount_before_tax, impuestos: f.taxes, total: f.total_with_tax,
         oc: sucursal ? aqui.reduce((s, d) => s + d.open_oc, 0) : null,
         destinos: f.destinations,
         destino: sucursal ? { sucursal, proveedor: codigos.length === 1 ? codigos[0] : null, puede: aqui.some((d) => d.can_confirm) } : null,
@@ -173,6 +178,9 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
                   <th scope="col" pSortableColumn="fecha">Emitida <p-sort-icon field="fecha" /></th>
                   <th scope="col" pSortableColumn="factura">Factura <p-sort-icon field="factura" /></th>
                   <th scope="col" pSortableColumn="proveedor">Proveedor <p-sort-icon field="proveedor" /></th>
+                  <th scope="col" class="ta-r comm-num" pSortableColumn="subtotal">Subtotal sin impuestos <p-sort-icon field="subtotal" /></th>
+                  @if (descuentoFilas()) { <th scope="col" class="ta-r comm-num" pSortableColumn="descuento">Descuento <p-sort-icon field="descuento" /></th> }
+                  <th scope="col" class="ta-r comm-num" pSortableColumn="impuestos">Impuestos <p-sort-icon field="impuestos" /></th>
                   <th scope="col" class="ta-r comm-num" pSortableColumn="total">Total con impuestos <p-sort-icon field="total" /></th>
                   @if (sucursal()) {
                     <th scope="col" class="ta-r comm-num" pSortableColumn="oc">OC abiertas <p-sort-icon field="oc" /></th>
@@ -187,7 +195,10 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
                   <td role="cell" class="num" data-label="Emitida">{{ dia(f.fecha) }}</td>
                   <td role="cell" data-label="Factura"><span class="comm-code">{{ f.factura }}</span></td>
                   <td role="cell" data-label="Proveedor">{{ f.proveedor }}</td>
-                  <td role="cell" class="ta-r num" data-label="Total con impuestos">{{ f.total == null ? '—' : money(f.total) }}</td>
+                  <td role="cell" class="ta-r num" data-label="Subtotal sin impuestos">{{ importe(f.subtotal) }}</td>
+                  @if (descuentoFilas()) { <td role="cell" class="ta-r num" data-label="Descuento">{{ importe(f.descuento) }}</td> }
+                  <td role="cell" class="ta-r num" data-label="Impuestos">{{ importe(f.impuestos) }}</td>
+                  <td role="cell" class="ta-r num" data-label="Total con impuestos">{{ importe(f.total) }}@if (diferencia(f); as d) { <span class="ve-sub">no cuadra por {{ money(d) }}</span> }</td>
                   @if (f.destino; as d) {
                     <td role="cell" class="ta-r num" data-label="OC abiertas">{{ f.oc }}</td>
                     <td role="cell" class="ta-r ve-acc" data-label="">
@@ -216,7 +227,10 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
                   <td role="cell"><b>Total</b></td>
                   <td role="cell">{{ filas().length.toLocaleString('es-MX') }} {{ filas().length === 1 ? 'factura' : 'facturas' }}</td>
                   <td role="cell"></td>
-                  <td role="cell" class="ta-r num"><b>{{ money(totalFilas()) }}</b>@if (sinTotal(); as n) { <span class="ve-sub">{{ n }} sin total, no suman</span> }</td>
+                  <td role="cell" class="ta-r num"><b>{{ money(ticketFilas().subtotal) }}</b></td>
+                  @if (descuentoFilas()) { <td role="cell" class="ta-r num"><b>{{ money(ticketFilas().descuento) }}</b></td> }
+                  <td role="cell" class="ta-r num"><b>{{ money(ticketFilas().impuestos) }}</b></td>
+                  <td role="cell" class="ta-r num"><b>{{ money(ticketFilas().total) }}</b>@if (ticketFilas().sinDesglose; as n) { <span class="ve-sub">{{ n }} sin desglose, no suman</span> }</td>
                   @if (sucursal()) { <td role="cell"></td><td role="cell"></td> } @else { <td role="cell"></td> }
                 </tr>
               </ng-template>
@@ -224,8 +238,11 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
             <div class="dt-totales" role="group" aria-label="Totales de lo que se ve">
               <p>Lo que se ve · <strong>{{ filas().length.toLocaleString('es-MX') }}</strong> {{ filas().length === 1 ? 'factura' : 'facturas' }}</p>
               <dl>
-                <div><dt>Total con impuestos</dt><dd><strong>{{ money(totalFilas()) }}</strong></dd></div>
-                @if (sinTotal(); as n) { <div><dt>Sin total</dt><dd>{{ n }}, no suman</dd></div> }
+                <div><dt>Subtotal sin impuestos</dt><dd>{{ money(ticketFilas().subtotal) }}</dd></div>
+                @if (descuentoFilas()) { <div><dt>Descuento</dt><dd>{{ money(ticketFilas().descuento) }}</dd></div> }
+                <div><dt>Impuestos</dt><dd>{{ money(ticketFilas().impuestos) }}</dd></div>
+                <div><dt>Total con impuestos</dt><dd><strong>{{ money(ticketFilas().total) }}</strong></dd></div>
+                @if (ticketFilas().sinDesglose; as n) { <div><dt>Sin desglose</dt><dd>{{ n }}, no suman</dd></div> }
               </dl>
             </div>
           }
@@ -243,7 +260,10 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
                   <th scope="col" pSortableColumn="sucursal">Sucursal <p-sort-icon field="sucursal" /></th>
                   <th scope="col" pSortableColumn="factura">Factura <p-sort-icon field="factura" /></th>
                   <th scope="col" pSortableColumn="proveedor">Proveedor <p-sort-icon field="proveedor" /></th>
-                  <th scope="col" class="ta-r comm-num" pSortableColumn="total_with_tax">Total con impuestos <p-sort-icon field="total_with_tax" /></th>
+                  <th scope="col" class="ta-r comm-num" pSortableColumn="subtotal">Subtotal sin impuestos <p-sort-icon field="subtotal" /></th>
+                  @if (descuentoConfirmadas()) { <th scope="col" class="ta-r comm-num" pSortableColumn="descuento">Descuento <p-sort-icon field="descuento" /></th> }
+                  <th scope="col" class="ta-r comm-num" pSortableColumn="impuestos">Impuestos <p-sort-icon field="impuestos" /></th>
+                  <th scope="col" class="ta-r comm-num" pSortableColumn="total">Total con impuestos <p-sort-icon field="total" /></th>
                   <th scope="col" class="ta-r comm-num" pSortableColumn="linked_lines">Conceptos con OC <p-sort-icon field="linked_lines" /></th>
                   <th scope="col" pSortableColumn="aplicada">En Kepler <p-sort-icon field="aplicada" /></th>
                 </tr>
@@ -257,7 +277,10 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
                   <td role="cell" data-label="Sucursal">{{ nombre(a.sucursal) }}</td>
                   <td role="cell" data-label="Factura"><span class="comm-code">{{ a.factura }}</span></td>
                   <td role="cell" data-label="Proveedor">{{ a.proveedor }}</td>
-                  <td role="cell" class="ta-r num" data-label="Total con impuestos">{{ a.total_with_tax == null ? '—' : money(a.total_with_tax) }}</td>
+                  <td role="cell" class="ta-r num" data-label="Subtotal sin impuestos">{{ importe(a.subtotal) }}</td>
+                  @if (descuentoConfirmadas()) { <td role="cell" class="ta-r num" data-label="Descuento">{{ importe(a.descuento) }}</td> }
+                  <td role="cell" class="ta-r num" data-label="Impuestos">{{ importe(a.impuestos) }}</td>
+                  <td role="cell" class="ta-r num" data-label="Total con impuestos">{{ importe(a.total) }}@if (diferencia(a); as d) { <span class="ve-sub">no cuadra por {{ money(d) }}</span> }</td>
                   <td role="cell" class="ta-r num" data-label="Conceptos con OC">{{ a.linked_lines }} de {{ a.lines }}</td>
                   <td role="cell" data-label="En Kepler">
                     @if (a.applied; as ap) { <i class="pi pi-check" aria-hidden="true"></i> Aplicada · {{ ap.folio }} }
@@ -271,7 +294,10 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
                   <td role="cell"><b>Total</b></td>
                   <td role="cell">{{ confirmadas().length.toLocaleString('es-MX') }} {{ confirmadas().length === 1 ? 'aviso' : 'avisos' }}</td>
                   <td role="cell"></td><td role="cell"></td>
-                  <td role="cell" class="ta-r num"><b>{{ money(totalConfirmadas()) }}</b></td>
+                  <td role="cell" class="ta-r num"><b>{{ money(ticketConfirmadas().subtotal) }}</b></td>
+                  @if (descuentoConfirmadas()) { <td role="cell" class="ta-r num"><b>{{ money(ticketConfirmadas().descuento) }}</b></td> }
+                  <td role="cell" class="ta-r num"><b>{{ money(ticketConfirmadas().impuestos) }}</b></td>
+                  <td role="cell" class="ta-r num"><b>{{ money(ticketConfirmadas().total) }}</b>@if (ticketConfirmadas().sinDesglose; as n) { <span class="ve-sub">{{ n }} sin desglose, no suman</span> }</td>
                   <td role="cell"></td><td role="cell"></td>
                 </tr>
               </ng-template>
@@ -279,7 +305,11 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
             <div class="dt-totales" role="group" aria-label="Totales de lo que se ve">
               <p>Lo que se ve · <strong>{{ confirmadas().length.toLocaleString('es-MX') }}</strong> {{ confirmadas().length === 1 ? 'aviso' : 'avisos' }}</p>
               <dl>
-                <div><dt>Total con impuestos</dt><dd><strong>{{ money(totalConfirmadas()) }}</strong></dd></div>
+                <div><dt>Subtotal sin impuestos</dt><dd>{{ money(ticketConfirmadas().subtotal) }}</dd></div>
+                @if (descuentoConfirmadas()) { <div><dt>Descuento</dt><dd>{{ money(ticketConfirmadas().descuento) }}</dd></div> }
+                <div><dt>Impuestos</dt><dd>{{ money(ticketConfirmadas().impuestos) }}</dd></div>
+                <div><dt>Total con impuestos</dt><dd><strong>{{ money(ticketConfirmadas().total) }}</strong></dd></div>
+                @if (ticketConfirmadas().sinDesglose; as n) { <div><dt>Sin desglose</dt><dd>{{ n }}, no suman</dd></div> }
               </dl>
             </div>
           }
@@ -322,6 +352,9 @@ export class ComprasValeEntradaComponent implements OnInit {
   readonly tabs = VALE_ENTRADA_TABS;
   readonly vista: VistaVale = this.route.snapshot.data['vista'] === 'confirmadas' ? 'confirmadas' : 'pendientes';
   readonly money = money;
+  /** Un importe del ticket: con centavos, y «—» donde el CFDI no lo trae. */
+  importe(v: number | null): string { return v == null ? '—' : money(v); }
+  readonly diferencia = diferenciaDelTicket;
 
   readonly datos = signal<BandejaValeEntrada | null>(null);
   readonly cargando = signal(false);
@@ -345,20 +378,22 @@ export class ComprasValeEntradaComponent implements OnInit {
 
   private readonly todas = computed(() => filasPorRegistrar(this.datos()?.pending ?? [], this.sucursal())
     .filter((f) => enRangoDias(f.fecha, this.rango())));
-  readonly filas = computed(() => filtrarPorBusqueda(this.todas(), this.busqueda(), camposDeFactura));
-  readonly totalFilas = computed(() => Math.round(this.filas().reduce((s, f) => s + Math.round((f.total ?? 0) * 100), 0)) / 100);
-  /** Facturas visibles sin total: el pie las dice en vez de sumarlas como cero. */
-  readonly sinTotal = computed(() => this.filas().filter((f) => f.total == null).length);
+  readonly filas = computed(() => filtrarPorBusqueda<FilaPorRegistrar>(this.todas(), this.busqueda(), camposDeFactura));
+  /** El ticket de lo que se ve (Edgar, 2026-12-20). Lo que no trae desglose se dice en el pie, no se suma como cero. */
+  readonly ticketFilas = computed(() => sumaDelTicket(this.filas()));
+  readonly descuentoFilas = computed(() => this.filas().some((f) => !!f.descuento));
 
   private readonly todasConfirmadas = computed<FilaConfirmada[]>(() => (this.datos()?.confirmed ?? [])
     .filter((a) => (!this.sucursal() || a.sucursal === this.sucursal()) && enRangoDias(this.diaMx(a.created_at), this.rango()))
-    .map((a) => ({ ...a, factura: folioDe(a), proveedor: a.issuer_name ?? a.supplier_code, aplicada: a.applied ? `Aplicada ${a.applied.folio}` : '' })));
+    .map((a) => ({ ...a, factura: folioDe(a), proveedor: a.issuer_name ?? a.supplier_code,
+      subtotal: a.subtotal_before_tax, descuento: a.discount_before_tax, impuestos: a.taxes, total: a.total_with_tax, aplicada: a.applied ? `Aplicada ${a.applied.folio}` : '' })));
   /** «Sin aplicar» sólo filtra si se midió la aplicación: sin dato, el filtro no se ofrece y no recorta. */
   private readonly kepler = computed<FiltroKepler>(() => (this.datos()?.applied_measured ? this.enKepler() : 'todas'));
-  readonly confirmadas = computed(() => filtrarPorBusqueda(
+  readonly confirmadas = computed(() => filtrarPorBusqueda<FilaConfirmada>(
     this.todasConfirmadas().filter((a) => cumpleFiltroKepler(a, this.kepler())), this.busqueda(),
     (a) => [...camposDeAviso(a), a.created_by]));
-  readonly totalConfirmadas = computed(() => Math.round(this.confirmadas().reduce((s, a) => s + Math.round((a.total_with_tax ?? 0) * 100), 0)) / 100);
+  readonly ticketConfirmadas = computed(() => sumaDelTicket(this.confirmadas()));
+  readonly descuentoConfirmadas = computed(() => this.confirmadas().some((a) => !!a.descuento));
 
   /** Cuántas facturas lleva cada sucursal: la de toda la red es el número de facturas, nunca la suma (una cae en varias). */
   readonly opcionesSucursal = computed(() => {
@@ -528,7 +563,10 @@ export class ComprasValeEntradaComponent implements OnInit {
         { header: 'Factura', get: (a) => a.factura, type: 'text', width: 16 },
         { header: 'UUID', get: (a) => a.uuid, type: 'text', width: 38 },
         { header: 'Proveedor', get: (a) => a.proveedor, type: 'text', width: 36 },
-        { header: 'Total con impuestos', get: (a) => a.total_with_tax, type: 'money', width: 16, total: true },
+        { header: 'Subtotal sin impuestos', get: (a) => a.subtotal, type: 'money', width: 16, total: true },
+        { header: 'Descuento', get: (a) => a.descuento, type: 'money', width: 14, total: true },
+        { header: 'Impuestos', get: (a) => a.impuestos, type: 'money', width: 14, total: true },
+        { header: 'Total con impuestos', get: (a) => a.total, type: 'money', width: 16, total: true },
         { header: 'Conceptos con OC', get: (a) => `${a.linked_lines} de ${a.lines}`, type: 'text', width: 14 },
         { header: 'En Kepler', get: (a) => (a.applied ? `Aplicada ${a.applied.folio}` : this.datos()?.applied_measured ? 'Sin aplicar' : 'Sin dato'), type: 'text', width: 18 },
       ];
@@ -541,6 +579,9 @@ export class ComprasValeEntradaComponent implements OnInit {
       { header: 'UUID', get: (f) => f.uuid, type: 'text', width: 38 },
       { header: 'Proveedor', get: (f) => f.proveedor, type: 'text', width: 36 },
       { header: 'RFC', get: (f) => f.rfc, type: 'text', width: 15 },
+      { header: 'Subtotal sin impuestos', get: (f) => f.subtotal, type: 'money', width: 16, total: true },
+      { header: 'Descuento', get: (f) => f.descuento, type: 'money', width: 14, total: true },
+      { header: 'Impuestos', get: (f) => f.impuestos, type: 'money', width: 14, total: true },
       { header: 'Total con impuestos', get: (f) => f.total, type: 'money', width: 16, total: true },
       { header: 'Puede ir a', get: (f) => this.sucursalesDe(f).map((s) => warehouseName(s.sucursal)).join(', '), type: 'text', width: 30 },
     ];
