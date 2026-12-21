@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { AGUA, PALETA, SUC, mx } from './apoyo/catalogo';
-import { abrirCaja, abrirTurno, aviso, cmd, escanear, hallazgo, filas, leerLibro, prepararCaja, sinFugas, teclear, tipos, total, type Sim } from './apoyo/simulador';
+import { abrirCaja, abrirTurno, aviso, cmd, escanear, filas, leerLibro, prepararCaja, sinFugas, teclear, tipos, total, type Sim } from './apoyo/simulador';
 
 /**
  * Caso 3: quitar un renglón. Dentro de los 15 s del escaneo, sin supervisor y sólo hasta lo que ese escaneo puso;
@@ -111,19 +111,16 @@ test('Ctrl+Supr cancela el ticket con supervisor: el libro guarda lo que traía 
   expect(c.payload.renglones.map((r: { codigo: string; cantidad: number }) => [r.codigo, r.cantidad])).toEqual([[PALETA.clave, 2], [AGUA.clave, 1]]);
 });
 
-test('HALLAZGO: «−» seguido (tecla sostenida, ~0 ms) mientras se guarda en el libro: las teclas se pierden y caen como texto en la línea de comandos', async ({ page }) => {
-  // Medido el 2026-12-18 contra el bundle de prod: 3 «−» sin pausa → una sola baja ($22.50 → $15.00) y «--» en la línea
-  // de comandos; con 30 ms entre teclas, las tres pasan. Mientras `anotar` guarda, `ocupado()` devuelve sin
-  // `preventDefault()` para «−», así que el carácter entra al campo (ley 13: ninguna acción pierde trabajo).
-  // La misma familia, vista al armar esta batería: F8 justo después de cobrar, F7 justo después de cancelar, F3 justo
-  // después de F12 (mientras `cobrar()` lee el turno del libro) y F9 justo cuando el sensor ve abrirse la gaveta del
-  // cobro se DESCARTAN sin aviso. El comentario de `ocupado` dice «las teclas esperan»; no esperan: se tiran.
+test('«−» seguido (tecla sostenida, ~0 ms) mientras se guarda en el libro: las tres teclas esperan y bajan las tres piezas', async ({ page }) => {
+  // Fue HALLAZGO hasta S18 (2026-12-21). Medido el 2026-12-18 contra el bundle de prod: 3 «−» sin pausa → una sola baja
+  // ($22.50 → $15.00) y «--» en la línea de comandos, porque mientras `anotar` guardaba la tecla se tiraba. Desde S18 la
+  // tecla se forma y se atiende al terminar de guardar (`caja-libro/teclas-en-espera.ts`).
   await escanear(page, '3*' + PALETA.clave);
   await page.keyboard.press('-');
   await page.keyboard.press('-');
   await page.keyboard.press('-');
-  await page.waitForTimeout(800);
-  await hallazgo(async () => {
-    expect({ total: await total(page).innerText(), linea: await cmd(page).inputValue() }).toEqual({ total: mx(0), linea: '' });
-  });
+  await expect(total(page)).toHaveText(mx(0));
+  await expect(cmd(page)).toHaveValue('');
+  const quitados = (await leerLibro(page)).filter((e) => e.kind === 'renglon_quitado');
+  expect(quitados.map((e) => e.payload.accion)).toEqual(['bajar', 'bajar', 'quitar']);
 });

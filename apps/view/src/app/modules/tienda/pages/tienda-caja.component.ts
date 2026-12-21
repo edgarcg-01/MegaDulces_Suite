@@ -16,6 +16,7 @@ import { uuidV4 } from '../../../core/utils/uuid';
 import { motivoHttp, type ErrorHttpLike } from '../../almacen/shared/http-motivo';
 import { LibroCajaService } from '../caja-libro/libro-caja.service';
 import { avisoDelLibro } from '../caja-libro/aviso-libro';
+import { TOPE_TECLAS_EN_ESPERA, esAccion, seEncola, sinDobleGolpe, textoTrasTecla, type TeclaEnEspera, type UltimaAccion } from '../caja-libro/teclas-en-espera';
 import type { Acto } from '../caja-libro/libro-caja';
 import {
   actoCorte, actoGavetaAbierta, actoRenglonQuitado, actoSensorGaveta, actoRetiro, actoTicketCancelado, actoTicketCerrado, actoTurnoAbierto, actoTurnoCerrado,
@@ -561,8 +562,12 @@ export class TiendaCajaComponent implements OnDestroy {
   readonly libro = inject(LibroCajaService);
   readonly puedeRegistrarCaja = inject(PermissionsService).has(Permission.STORE_POS_CAJA_REGISTRAR);
   readonly registrando = signal(false);
-  /** Mientras se guarda un acto en el libro, las teclas esperan: un Enter doble no lo repite. */
+  /** Mientras se guarda un acto en el libro, las teclas esperan en `enEspera`: un Enter doble no lo repite. */
   private readonly ocupado = signal(false);
+  /** [PDV.SEG] S18 — Las teclas apretadas mientras la caja guarda, en orden; se atienden al terminar de guardar. */
+  private enEspera: TeclaEnEspera[] = [];
+  private ultimaAccion: UltimaAccion | null = null;
+  private soltando = false;
   readonly avisoLibro = computed(() => avisoDelLibro(this.libro.resumen(), { sucursal: this.suc(), puedeRegistrar: this.puedeRegistrarCaja, nombre: warehouseName }));
   /** Se escribe en el libro sólo si esta caja está registrada en la sucursal de la pantalla; si no, el aviso lo dice. */
   readonly libroActivo = computed(() => { const id = this.libro.resumen().identidad; return !!id?.registrada && id.warehouse_code === this.suc(); });
@@ -694,6 +699,8 @@ export class TiendaCajaComponent implements OnDestroy {
     if (this.sucursalPropia) this.sucursal.set(this.sucursalPropia);
     const destruir = inject(DestroyRef);
     void this.libro.iniciar(destruir);
+    // [PDV.SEG] S18 — Al terminar de guardar, se atienden las teclas que esperaban.
+    effect(() => { if (!this.ocupado()) untracked(() => this.soltarEspera()); });
     // [PDV.AUT.1] La copia de precios se refresca sola cada 30 min (DA1 de Edgar); sin red se queda la que hay.
     const reloj = setInterval(() => this.minuto.set(Date.now()), 60_000);
     const refresco = setInterval(() => { if (navigator.onLine) { void this.actualizarPrecios(true); void this.refrescarLimite(); } }, REFRESCO_COPIA_CAJA_MS);
@@ -800,12 +807,46 @@ export class TiendaCajaComponent implements OnDestroy {
 
   @HostListener('document:keydown', ['$event'])
   alPresionar(e: KeyboardEvent): void {
+    // [PDV.SEG] S18 — Mientras guarda (o mientras atiende las que esperaban), la tecla se forma: así no se pierde ni se
+    // adelanta a las anteriores. Antes se tiraba: tres «−» bajaban una pieza y dejaban «--» en la línea de comandos.
+    if (this.ocupado() || this.enEspera.length) {
+      const t: TeclaEnEspera = { key: e.key, ctrlKey: e.ctrlKey, altKey: e.altKey, shiftKey: e.shiftKey, t: performance.now() };
+      if (!seEncola(t)) return;
+      e.preventDefault();
+      if (this.enEspera.length < TOPE_TECLAS_EN_ESPERA) this.enEspera.push(t);
+      return;
+    }
+    this.atender(e, performance.now());
+  }
+
+  /** Atiende las teclas que esperaban, una por vuelta del navegador, mientras la caja no vuelva a guardar. */
+  private soltarEspera(): void {
+    if (this.soltando || this.ocupado() || !this.enEspera.length) return;
+    this.soltando = true;
+    setTimeout(() => {
+      this.soltando = false;
+      if (this.ocupado()) return; // Volvió a guardar: el efecto la retoma al terminar.
+      this.enEspera = sinDobleGolpe(this.enEspera, this.ultimaAccion);
+      const s = this.enEspera.shift();
+      if (!s) return;
+      let tomada = false;
+      const e = { key: s.key, ctrlKey: s.ctrlKey, altKey: s.altKey, shiftKey: s.shiftKey, preventDefault: () => { tomada = true; } } as unknown as KeyboardEvent;
+      this.atender(e, s.t);
+      if (!tomada) {
+        const v = textoTrasTecla(this.texto(), s);
+        if (v !== null) { if (this.cmd) this.cmd.nativeElement.value = v; this.alTeclear(v); }
+      }
+      this.soltarEspera();
+    });
+  }
+
+  private atender(e: KeyboardEvent, cuando: number): void {
     const k = e.key;
-    if (this.ocupado()) { if (k === 'Enter' || /^F\d+$/.test(k)) e.preventDefault(); return; }
+    if (esAccion(k)) this.ultimaAccion = { key: k, t: cuando };
     // Cualquier tecla cierra el menú; Esc sólo lo cierra (no sale de lo que se esté haciendo).
     if (this.menu()) { this.menu.set(false); if (k === 'Escape') { e.preventDefault(); return; } }
     if (/^F\d+$/.test(k)) e.preventDefault();
-    if (k.length === 1 && !e.ctrlKey && !e.altKey) this.teclas.push(performance.now());
+    if (k.length === 1 && !e.ctrlKey && !e.altKey) this.teclas.push(cuando);
     const a = this.aviso();
     if (a && a.tipo !== 'error' && k !== 'Shift') this.aviso.set(null);
     const v = this.texto().trim();
@@ -1091,7 +1132,7 @@ export class TiendaCajaComponent implements OnDestroy {
     if (this.libroActivo()) {
       // [PDV.SEG] Doble F12 (batería e2e, 2026-12-18): mientras se lee el turno, la pantalla sigue en venta con el importe
       // en el campo, y un segundo F12 cobraba otra vez (dos tickets, el cambio de más y un faltante falso en el corte).
-      // Ocupado desde ANTES de esperar: el teclado descarta las teclas mientras tanto.
+      // Ocupado desde ANTES de esperar: las teclas esperan, y un segundo F12 antes de un segundo se descarta (S18).
       if (this.ocupado()) return;
       this.ocupado.set(true);
       const t = await this.libro.turnoAbierto().catch(() => undefined).finally(() => this.ocupado.set(false));
