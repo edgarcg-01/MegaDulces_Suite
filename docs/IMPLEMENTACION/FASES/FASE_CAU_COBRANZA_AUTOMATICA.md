@@ -458,7 +458,7 @@ Tesorería.
 |---|---|---|---|---|
 | CAU.8.1 | — | Tesorería dice qué pasa con la cuenta BB 3660 (D18) | ⬜ ⚠️ Edgar con Tesorería | la descarga llega, o la cuenta se da de baja |
 | CAU.8.2 | — | Crédito corrige en Kepler los límites de los 30 que más se detienen y pone los 116 que faltan (D19) | ⬜ ⚠️ Edgar con Crédito | `finance.order_authorizations`: autorizadas solas contra a mano, antes y después |
-| CAU.8.3 | C0–C4 | **Depósitos** (tablero), sobre `bank_recon_matches`; ficha en §8.7 | 🔨 R-D1 construida y oculta: sólo superadmin la ve hasta mirarla en prod y firmar el tiempo (2026-12-21) | la cifra contra la conciliación; el día de Crédito en ella |
+| CAU.8.3 | C0–C4 | **Depósitos** (tablero), sobre `bank_recon_matches`; ficha en §8.7 | 🚀 R-D1 en prod y abierta a Crédito, Finanzas operativo, Tesorería y Dirección (2026-12-21); falta el ensayo de Crédito (D24) para ✅ | la cifra contra la conciliación; el día de Crédito en ella |
 | CAU.8.4 | C0–C4 | **Crédito › Pedidos detenidos** (bandeja), sobre el endpoint de Por autorizar; el motivo se guarda solo | ⬜ | `order_authorizations` con el motivo armado; el día de Crédito en ella |
 | CAU.8.5 | C0–C4 | **Crédito › Límites** (lista): veces detenido, límite de Kepler, qué lo detiene | ⬜ | la suma por filtro da el total (316 = 116 + 200 hoy) |
 | CAU.8.6 | C0–C4 | Por decidir, Lo que hizo la Suite, Por cobrar y Clientes, en ese orden | ⬜ | cada una con su día de Crédito antes de retirar la vieja |
@@ -626,3 +626,19 @@ reemplaza las dos notas de arriba que decían «no hecho todavía» y «el audit
   para firmar.
 - ⚠️ **No medido**: la pantalla en el navegador (nivel A): 390 px, modo oscuro, Alto Contraste, teclado y lector de
   pantalla. Se mira en prod con superadmin antes de devolver la llave.
+
+**Abierta el 2026-12-21, con el «sí» de Edgar.** Edgar la miró en prod (`b4d3a1794`) con superadmin. Esto cambia las
+dos últimas líneas de arriba:
+
+- ✅ **Tiempo**: en el registro de la API de prod, una carga real de 60 días tardó 479 ms (85 ms llaves, 339 ms cobros y
+  llegada, 38 ms vendedores y depósitos sin ligar). Una sola medición; con la base cargada se han visto hasta 0.59 s.
+  La causa de fondo (`current_tenant_id()` sin paralelo) sigue aparte.
+- ✅ **Nivel A, en prod**: escritorio, 731 px, 390 px, claro y oscuro, y el panel de un cobro. Ninguna página se desplaza
+  de lado; el titular suma sus tres partes; a 390 px las filas se apilan, el total se ve y los botones de sucursal
+  miden 44 px en táctil (resuelve ese 🟡).
+- ⚠️ **No medido todavía**: Alto Contraste de Windows, sólo teclado, lector de pantalla y un teléfono real.
+- **La llave**: migración `20261221174340` la devuelve a `credito_cobranza`, `finanzas_operativo`, `tesoreria` y
+  `direccion`; la alcanzan 22 personas, ensayado antes con ROLLBACK. Quien tenga la sesión abierta vuelve a entrar.
+- **Limpieza**: se borró `veredicto` (el titular viejo) y sus dos pruebas, con permiso de Edgar; `respuesta` las
+  reemplaza y tiene las suyas.
+- **Sigue**: el ensayo de Crédito en su equipo (D24), el 24-dic; si no alcanza, el 30, por la veda del 26 al 29.

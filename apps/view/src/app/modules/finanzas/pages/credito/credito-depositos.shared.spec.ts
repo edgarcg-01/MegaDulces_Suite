@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { warehouseName, type DepositoCobro } from '@megadulces/contracts';
 import {
   aParametros, avisoDeCuenta, avisoDeInicio, camposBuscables, deParametros, explicacion, fechaCorta, filtrar, nombreDeCuenta,
-  opcionesSucursal, resumir, subDeClase, sumar, universo, vacio, veredicto,
+  opcionesSucursal, resumir, subDeClase, sumar, universo, vacio,
 } from './credito-depositos.shared';
 
 /**
@@ -88,24 +88,6 @@ describe('[CAU.8.3] Depósitos: un solo universo', () => {
 });
 
 describe('[CAU.8.3] Depósitos: los textos', () => {
-  it('la respuesta dice cuánto falta, con su base y cuántos son de antes', () => {
-    expect(veredicto(resumir(LISTA), '2026-10-22', HOY))
-      .toBe('Falta depositar 2 cobros, $0.30 con impuestos: 1 es de antes del 22 oct.');
-  });
-
-  it('sin nada por depositar, lo que falta ligar, lo que no se sabe y lo sin cuenta NO se pintan como «todo en el banco»', () => {
-    const sinFalta = LISTA.filter((c) => c.clase !== 'falta_depositar');
-    const v = veredicto(resumir(sinFalta), '2026-10-22', HOY);
-    expect(v).toContain('1 falta ligar');
-    expect(v).toContain('1 todavía no se sabe');
-    expect(v).not.toContain('ya están en el banco');
-    const conOtro = veredicto(resumir([cobro({ folio: 'X' }), cobro({ folio: 'Y', clase: 'otro' })]), '2026-10-22', HOY);
-    expect(conOtro).toContain('1 no tiene cuenta de banco');
-    expect(conOtro).not.toContain('ya están en el banco');
-    expect(veredicto(resumir([cobro({ folio: 'X' })]), '2026-10-22', HOY)).toBe('Todos los cobros de estas fechas ya están en el banco.');
-    expect(veredicto(resumir([]), '2026-10-22', HOY)).toBe('No hay cobros de clientes en estas fechas.');
-  });
-
   it('la lista vacía de «Falta depositar» no sale como «todo bien» si hay cobros sin aclarar', () => {
     const r = resumir(LISTA.filter((c) => c.clase !== 'falta_depositar'));
     expect(vacio('falta_depositar', '', r)).toEqual({ texto: 'Nada por depositar de lo que se puede revisar; 2 cobros todavía no están claros.', bien: false });

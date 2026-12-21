@@ -143,26 +143,6 @@ export function subDeClase(c: Cifra, antes: Cifra | null, desde: string, hoy: st
 }
 
 /**
- * @deprecated Ya no la usa la pantalla (auditoría v2, hallazgo 4: contestaba con «Falta depositar» y callaba lo que falta ligar
- * y lo que no se sabe). Sigue aquí sólo porque su prueba ya existía en `main`; la reemplaza `respuesta`.
- */
-export function veredicto(r: Resumen, desde: string, hoy: string): string {
-  if (!r.total.cobros) return 'No hay cobros de clientes en estas fechas.';
-  if (r.falta_depositar.cobros) {
-    const base = `Falta depositar ${plural(r.falta_depositar.cobros, 'cobro', 'cobros')}, ${pesos(r.falta_depositar.monto)} con impuestos`;
-    const a = r.antes.falta_depositar.cobros;
-    return a ? `${base}: ${a.toLocaleString('es-MX')} ${a === 1 ? 'es' : 'son'} de antes del ${fechaCorta(desde, hoy)}.` : `${base}.`;
-  }
-  if (r.en_banco.cobros === r.total.cobros) return 'Todos los cobros de estas fechas ya están en el banco.';
-  const resto = [
-    r.falta_ligar.cobros ? plural(r.falta_ligar.cobros, 'falta ligar', 'faltan ligar') : '',
-    r.no_se_sabe.cobros ? plural(r.no_se_sabe.cobros, 'todavía no se sabe', 'todavía no se saben') : '',
-    r.otro.cobros ? plural(r.otro.cobros, 'no tiene cuenta de banco', 'no tienen cuenta de banco') : '',
-  ].filter(Boolean);
-  return `No falta depositar ningún cobro que se pueda revisar; de los demás, ${resto.join(', ')}.`;
-}
-
-/**
  * La respuesta en una línea, arriba de todo (Q.1), del universo que se ve (todas las sucursales o la elegida): cuánto NO está
  * confirmado en el banco y de qué se compone. «Todo en el banco» sólo si todos lo están (auditoría v2, hallazgo 4: el titular
  * contaba sólo «Falta depositar» y callaba lo que falta ligar y lo que no se sabe).
