@@ -26,7 +26,8 @@ const rfc = () => `ZZZ010101${randomBytes(2).toString('hex').toUpperCase().slice
 const RFC_1 = rfc();
 const RFC_2 = rfc();
 const COD = [0, 1].map(() => randomBytes(16).toString('base64url'));
-const FOLIO_LIGADA = 900_000 + Math.floor(Math.random() * 90_000);
+/** El folio de la solicitud ligada lo genera la base (`folio_num` es GENERATED ALWAYS): se lee al sembrarla. */
+let folioLigada = 0;
 
 const suite = baseRealDisponible('la bandeja no liga el pedido con su alta contra la base', '[PDV.VAL]').medir ? describe : describe.skip;
 
@@ -40,15 +41,16 @@ suite('[PDV.VAL] R3 la bandeja liga el pedido con su solicitud de alta (transacc
     if (rows[0].id === PROD_SYSTEM_ID) throw new Error('TP_IT_DB es PRODUCCIÓN. Me niego.');
     trx = await knex.transaction();
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [M]);
-    const alta = (r: string, status: string, folio: number, creada: string, clave: string | null) => trx.raw(
+    const alta = async (r: string, status: string, creada: string, clave: string | null): Promise<number> => (await trx.raw(
       `INSERT INTO commercial.customer_onboarding_requests
-         (tenant_id, folio_num, status, origin, branch, person_type, rfc, fiscal_name, tax_regime, fiscal_zip, kepler_sheet,
+         (tenant_id, status, origin, branch, person_type, rfc, fiscal_name, tax_regime, fiscal_zip, kepler_sheet,
           erp_customer_code, created_at)
-       VALUES (?, ?, ?, 'manual', ?, 'moral', ?, 'PRUEBA IT', '601', '59000', '{}'::jsonb, ?, ?)`,
-      [M, folio, status, SUC, r, clave, creada]);
-    await alta(RFC_1, 'ligada', FOLIO_LIGADA, '2026-01-01T12:00:00Z', '77001');
-    await alta(RFC_1, 'cancelada', FOLIO_LIGADA + 1, '2026-06-01T12:00:00Z', null);
-    await alta(RFC_2, 'cancelada', FOLIO_LIGADA + 2, '2026-06-01T12:00:00Z', null);
+       VALUES (?, ?, 'manual', ?, 'moral', ?, 'PRUEBA IT', '601', '59000', '{}'::jsonb, ?, ?)
+       RETURNING folio_num`,
+      [M, status, SUC, r, clave, creada])).rows[0].folio_num;
+    folioLigada = Number(await alta(RFC_1, 'ligada', '2026-01-01T12:00:00Z', '77001'));
+    await alta(RFC_1, 'cancelada', '2026-06-01T12:00:00Z', null);
+    await alta(RFC_2, 'cancelada', '2026-06-01T12:00:00Z', null);
 
     await trx.raw('SET LOCAL ROLE app_runtime');
     const deviceId = randomUUID();
@@ -85,7 +87,9 @@ suite('[PDV.VAL] R3 la bandeja liga el pedido con su solicitud de alta (transacc
     const ps = (await pedidosDeLaSucursal(trx, M, [SUC])).pedidos;
     expect(ps).toHaveLength(2);
     const p1 = ps.find((p) => p.rfc === RFC_1)!;
-    expect(p1.alta).toEqual({ folio: `ALC-${FOLIO_LIGADA}`, estado: 'ligada', kepler_clave: '77001' });
+    // El folio se escribe como lo muestra Alta de clientes: ALC- y cinco dígitos con ceros a la izquierda.
+    expect(folioLigada).toBeGreaterThan(0);
+    expect(p1.alta).toEqual({ folio: `ALC-${String(folioLigada).padStart(5, '0')}`, estado: 'ligada', kepler_clave: '77001' });
     expect(p1.registrar).toBe(true);
   });
 
