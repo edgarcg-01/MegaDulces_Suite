@@ -859,6 +859,9 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: 'Crédito', icon: 'pi pi-address-book', route: '/finanzas/cartera',
           permission: Permission.FINANCE_RECEIVABLES_VER,
           anyOf: [Permission.FINANCE_RECEIVABLES_VER, Permission.FINANCE_COLLECTIONS_VER] },
+        // `[CAU.8.3]` Qué cobro de crédito ya está en el banco (Crédito, Tesorería, Dirección; D23).
+        { label: 'Depósitos', icon: 'pi pi-inbox', route: '/finanzas/credito/depositos',
+          permission: Permission.FINANCE_CREDITO_DEPOSITOS_VER },
       ],
     },
     {

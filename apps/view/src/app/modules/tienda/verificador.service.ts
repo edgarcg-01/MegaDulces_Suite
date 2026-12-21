@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
-import { Observable, from, of, switchMap } from 'rxjs';
+import { Observable, firstValueFrom, from, of, switchMap } from 'rxjs';
 import { catchError, map, timeout } from 'rxjs/operators';
 import { environment } from '../../../environments/environment';
 import { OfflineDatabaseService } from '../../core/services/offline-database.service';
@@ -10,7 +10,10 @@ import {
   type MayoreoTier, type SucursalVerificador as SucursalContrato, type UnidadPrecioVerificador,
   type VerificadorPrecioResponse, type VerificadorSnapshot, type VerificadorSnapshotItem,
   VERIFICADOR_SNAPSHOT_FORMATO, expandirTier,
+  PRECIOS_DE_TOPE, cambiosDelCatalogo, huellaDelCatalogo, huellasDeTexto, huellasDelCatalogo,
+  type VerificadorHuellaRespuesta, type VerificadorPreciosDe,
 } from '@megadulces/contracts';
+import { mezclarCopia } from './precios-al-dia';
 import { esRellenoDeKepler } from '@megadulces/contracts/http/codigo-de-barras';
 import { aBuscable, buscarEnCatalogo, type Buscable, type CampoCoincidencia } from './mostrador-catalogo';
 
@@ -182,7 +185,15 @@ export interface EstadoSnapshot {
    * la unidad escaneada o el mayoreo. Se DECLARA en vez de interpretar campos ausentes.
    */
   formatoAnterior?: boolean;
+  /**
+   * `[PDV.AUT.5]` Última vez que la caja comprobó con el servidor que su copia es igual a la lista vigente (huella
+   * igual, o puesta al día con sólo lo que cambió). La edad de la copia se cuenta desde aquí si es más reciente.
+   */
+  verificadoAl?: string;
 }
+
+/** `[PDV.AUT.5]` Qué hizo la puesta al día. */
+export type ResultadoAlDia = 'igual' | 'parcial' | 'completa' | 'sin-red' | 'fallo';
 
 /** `[VAC.L11]` ¿Este snapshot es de un formato anterior al vigente? Sin `v` = formato 1. */
 export function esFormatoAnterior(payload: Partial<VerificadorSnapshot> | null | undefined): boolean {
@@ -241,6 +252,9 @@ export function causaRespaldo(motivo?: MotivoRespaldo): { prefijo: string; vuelv
 
 /** Cuánto se espera al ODS antes de caer al respaldo. En mostrador, 2.5s ya es una eternidad. */
 const TIMEOUT_LIVE_MS = 2500;
+
+/** `[PDV.AUT.5]` La puesta al día corre de fondo: si el servidor tiene que rearmar su lista tarda ~1 s; se le dan 8. */
+const TIMEOUT_AL_DIA_MS = 8000;
 
 /** Un respaldo más viejo que esto se re-descarga solo al entrar (elección de Edgar, CV.24). */
 const SNAPSHOT_TTL_MS = 12 * 60 * 60 * 1000;
@@ -307,6 +321,12 @@ export class VerificadorService {
   private proveedores: string[] = [];
   /** `[VAC.COD.1]` ¿El respaldo cargado trae todos los códigos de cada presentación? (formato ≥ 5) */
   private codigosEnIndice = false;
+  /** `[PDV.AUT.5]` La copia indexada, para ponerla al día sin volver a leer IndexedDB en cada ticket. */
+  private copiaCargada: SnapshotPayload | null = null;
+  /** `[PDV.AUT.5]` Las huellas de esa copia, calculadas una vez por copia. */
+  private huellasCargadas: { de: SnapshotPayload; mapa: Map<string, string> } | null = null;
+  /** `[PDV.AUT.5]` Una sola puesta al día a la vez: dos tickets seguidos no lanzan dos. */
+  private alDiaEnCurso: Promise<ResultadoAlDia> | null = null;
 
   /** Estado del respaldo de la sucursal activa. `null` = no hay respaldo descargado. */
   readonly snapshot = signal<EstadoSnapshot | null>(null);
@@ -525,6 +545,79 @@ export class VerificadorService {
   }
 
   /**
+   * `[PDV.AUT.5]` Pone la copia al día con SÓLO los productos que cambiaron (Edgar, 2026-12-21: «cada ticket nuevo
+   * detectar los cambios de precios y sólo actualizar los que hayan cambiado»).
+   *
+   * 1. Manda la huella de su copia. Si es igual a la del servidor, no baja nada y anota la hora de la comprobación.
+   * 2. Si no, compara producto por producto con las huellas del servidor y pide sólo los distintos (de 400 en 400).
+   * 3. Los mete en la copia (`mezclarCopia`) y comprueba que la copia nueva dé EXACTAMENTE la huella del servidor. Si
+   *    no la da (la lista cambió entre las dos llamadas, o algo no cuadra), baja la copia completa: nunca se queda con
+   *    una mezcla que no se pudo comprobar.
+   *
+   * Sin copia, con una de formato anterior, con otro formato en el servidor o con demasiados cambios, baja la copia
+   * completa. Sin red no hace nada: la caja sigue con la copia del equipo y la declara vieja.
+   */
+  ponerAlDia(sucursal: string): Promise<ResultadoAlDia> {
+    if (!this.alDiaEnCurso) {
+      this.alDiaEnCurso = this.ponerAlDiaAhora(sucursal).finally(() => { this.alDiaEnCurso = null; });
+    }
+    return this.alDiaEnCurso;
+  }
+
+  private async ponerAlDiaAhora(sucursal: string): Promise<ResultadoAlDia> {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return 'sin-red';
+    const completa = async (): Promise<ResultadoAlDia> => {
+      try { await firstValueFrom(this.descargarSnapshot(sucursal)); return 'completa'; } catch { return 'fallo'; }
+    };
+    try {
+      if (!(this.indiceDe === sucursal && this.copiaCargada) && !(await this.cargarIndice(sucursal))) return completa();
+      const copia = this.copiaCargada;
+      if (!copia || esFormatoAnterior(copia)) return completa();
+      const local = this.huellasDe(copia);
+      const headers = { 'ngsw-bypass': 'true' };
+      const r = await firstValueFrom(
+        this.http.get<VerificadorHuellaRespuesta>(`${this.base}/kp/precios-huella`, { params: { sucursal, huella: huellaDelCatalogo(local) }, headers })
+          .pipe(timeout(TIMEOUT_AL_DIA_MS)),
+      );
+      if (r.igual) { this.marcarVerificada(sucursal); return 'igual'; }
+      if (r.v !== copia.v || !r.h) return completa();
+      const { cambiados, quitados } = cambiosDelCatalogo(local, huellasDeTexto(r.h));
+      if (cambiados.length > PRECIOS_DE_TOPE * 3) return completa();
+      const lotes: VerificadorPreciosDe[] = [];
+      for (let i = 0; i < cambiados.length; i += PRECIOS_DE_TOPE) {
+        const c = cambiados.slice(i, i + PRECIOS_DE_TOPE).join(',');
+        lotes.push(await firstValueFrom(
+          this.http.get<VerificadorPreciosDe>(`${this.base}/kp/precios-de`, { params: { sucursal, c }, headers }).pipe(timeout(TIMEOUT_AL_DIA_MS)),
+        ));
+      }
+      const faltan = lotes.flatMap((l) => l.faltan ?? []);
+      const nueva = mezclarCopia(copia, lotes, [...quitados, ...faltan], r.generado);
+      const mapa = huellasDelCatalogo(nueva.productos, nueva.pr ?? []);
+      if (huellaDelCatalogo(mapa) !== r.huella) return completa();
+      await this.offline.guardarSnapshotPrecios(sucursal, nueva, nueva.generado);
+      const ahora = new Date().toISOString();
+      this.snapshot.set({ sucursal, total: nueva.total, generado: nueva.generado, descargadoAl: ahora, verificadoAl: ahora, formatoAnterior: false });
+      this.armarIndice(sucursal, nueva);
+      this.huellasCargadas = { de: nueva, mapa };
+      return 'parcial';
+    } catch {
+      // Un servidor sin la ruta todavía (404), lento o caído: la caja sigue con su copia. El refresco completo de cada
+      // 30 min y el del arranque del turno siguen como red de seguridad.
+      return 'fallo';
+    }
+  }
+
+  private huellasDe(copia: SnapshotPayload): Map<string, string> {
+    if (this.huellasCargadas?.de !== copia) this.huellasCargadas = { de: copia, mapa: huellasDelCatalogo(copia.productos, copia.pr ?? []) };
+    return this.huellasCargadas.mapa;
+  }
+
+  private marcarVerificada(sucursal: string): void {
+    const e = this.snapshot();
+    if (e && e.sucursal === sucursal) this.snapshot.set({ ...e, verificadoAl: new Date().toISOString() });
+  }
+
+  /**
    * `[FLT.8]` BÚSQUEDA POR NOMBRE — la que el verificador nunca tuvo.
    *
    * Hasta acá esta pantalla sólo resolvía por CÓDIGO. Cuando el código no pasa (etiqueta borrada,
@@ -625,6 +718,7 @@ export class VerificadorService {
     // `[MOS.1]` Un renglón por PRODUCTO para buscar: el índice de arriba repite el mismo producto
     // por cada código, y buscar ahí devolvería el mismo dulce cuatro veces.
     this.proveedores = payload.pr ?? [];
+    this.copiaCargada = payload;
     this.buscables = payload.productos.filter((it) => it?.c).map((it) => aBuscable(it, this.proveedores));
   }
 }

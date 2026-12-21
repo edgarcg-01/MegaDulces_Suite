@@ -225,3 +225,8 @@
 /* [RD.C3.15] Las solicitudes que generó la autorización, bajo la barra de actos */
 .cm-gen { margin-top:.7rem; }
 .cm-gen .cm-actos { margin:0 0 .5rem; }
+/* [RD.C3.1] El renglón de total: separado por su borde, no por color. Sin perforar el encapsulado: el <tr> y
+   sus <td> son de la plantilla de cada pantalla, así que llevan su atributo de encapsulado. En
+   celular dense-table.css esconde el pie al apilar, y el total ya está fuera de la tabla: la tira
+   de cifras en la quincena, y «$X hoy → $Y» encima de la simulación. */
+tr.cm-total > td { border-top:2px solid var(--border-color); font-variant-numeric:tabular-nums; }

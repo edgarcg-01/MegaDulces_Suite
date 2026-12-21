@@ -11,7 +11,7 @@ import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tab
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
 import { COMISIONES_TABS } from './comisiones-tabs';
 import { ComisionesDefinicionesStore, ComisionesReglasFaltantesComponent } from '../components/comisiones-reglas-faltantes.component';
-import { CODIGO_VECINAL, MESES, dia, money, motivoComisiones, pct } from './comisiones-comun';
+import { CODIGO_VECINAL, MESES, dia, money, motivoComisiones, ordenarFilas, pct } from './comisiones-comun';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
@@ -463,7 +463,7 @@ import { AuthService } from '../../../core/services/auth.service';
                 <table class="surf-table surf-table--plain surf-table--sticky">
                   <thead><tr>
                     <th>Ruta</th><th>Chofer</th>
-                    <th class="comm-num">Vendió</th><th class="comm-num">% tabulador</th>
+                    <th class="comm-num">Vendió con impuestos</th><th class="comm-num">% tabulador</th>
                     <th class="comm-num">Siguiente escalón</th><th class="comm-num">Le faltó</th>
                     <th class="comm-num">Habría ganado</th>
                     <th>Bono al alcance</th><th></th>
@@ -648,14 +648,16 @@ import { AuthService } from '../../../core/services/auth.service';
                 -->
                 <p-table [value]="choferes()" dataKey="route_code" size="small" [rowHover]="true"
                          selectionMode="single" [(selection)]="filaSel" (onRowSelect)="abrirDesglose($event.data)"
+                         [customSort]="true" (sortFunction)="ordenar($event)"
                          class="dt-stack surf-table surf-table--plain surf-table--sticky surf-table--frozen-first"
                          [tableStyle]="{ 'min-width': '78rem' }">
                   <ng-template #header>
                     <tr>
-                      <th scope="col">Ruta</th><th scope="col">Chofer</th><th scope="col" class="comm-num">Días</th>
-                      <th scope="col" class="comm-num">Subtotal</th><th scope="col" class="comm-num">Venta</th><th scope="col" class="comm-num">% chofer</th>
-                      <th scope="col" class="comm-num">Markup</th><th scope="col" class="comm-num">Comisión</th><th scope="col" class="comm-num">Bonos</th>
-                      <th scope="col" class="comm-num">Nómina</th><th scope="col" class="comm-num">A pagar</th><th scope="col">Procedencia</th>
+                      <!-- [RD.C3.1] Contrato de tabla T.1: cada columna con valor se ordena; la ruta, como número. -->
+                      <th scope="col" pSortableColumn="route_code">Ruta <p-sort-icon field="route_code" /></th><th scope="col" pSortableColumn="beneficiario_nombre">Chofer <p-sort-icon field="beneficiario_nombre" /></th><th scope="col" class="comm-num" pSortableColumn="dias_con_venta">Días <p-sort-icon field="dias_con_venta" /></th>
+                      <th scope="col" class="comm-num" pSortableColumn="subtotal">Subtotal sin impuestos <p-sort-icon field="subtotal" /></th><th scope="col" class="comm-num" pSortableColumn="venta">Venta con impuestos <p-sort-icon field="venta" /></th><th scope="col" class="comm-num">% chofer</th>
+                      <th scope="col" class="comm-num" pSortableColumn="markup_sobre_costo_pct">Markup <p-sort-icon field="markup_sobre_costo_pct" /></th><th scope="col" class="comm-num" pSortableColumn="comision">Comisión <p-sort-icon field="comision" /></th><th scope="col" class="comm-num" pSortableColumn="bonos">Bonos <p-sort-icon field="bonos" /></th>
+                      <th scope="col" class="comm-num">Nómina</th><th scope="col" class="comm-num" pSortableColumn="a_pagar">A pagar <p-sort-icon field="a_pagar" /></th><th scope="col">Procedencia</th>
                     </tr>
                   </ng-template>
                   <ng-template #body let-l>
@@ -668,8 +670,8 @@ import { AuthService } from '../../../core/services/auth.service';
                       <td role="cell" data-label="Días" class="comm-num" [class.cm-corta]="diasCortos(l)" [title]="tipDias(l)">
                         {{ l.dias_con_venta != null ? (l.dias_con_venta + ' / ' + (l.dias_esperados ?? '?')) : '—' }}
                       </td>
-                      <td role="cell" data-label="Subtotal" class="comm-num">{{ l.subtotal != null ? money(l.subtotal) : '—' }}</td>
-                      <td role="cell" data-label="Venta" class="comm-num cm-muted">{{ l.venta != null ? money(l.venta) : '—' }}</td>
+                      <td role="cell" data-label="Subtotal sin impuestos" class="comm-num">{{ l.subtotal != null ? money(l.subtotal) : '—' }}</td>
+                      <td role="cell" data-label="Venta con impuestos" class="comm-num cm-muted">{{ l.venta != null ? money(l.venta) : '—' }}</td>
                       <!-- [AUD-CM.12] Era el % del TABULADOR (5) en la fila del chofer, que cobra 4:
                            el otro 1 es del supervisor. Ahora la celda dice lo que cobra el chofer. -->
                       <td role="cell" data-label="% chofer" class="comm-num" [title]="tipPctChofer(l)">{{ pctChofer(l) != null ? (pct(pctChofer(l)) + '%') : '—' }}</td>
@@ -707,15 +709,15 @@ import { AuthService } from '../../../core/services/auth.service';
                     </tr>
                   </ng-template>
                   <ng-template #footer>
-                    <tr>
+                    <tr class="cm-total">
                       <td colspan="3">{{ pagan() }} de {{ choferes().length }} pagan</td>
-                      <td class="comm-num">{{ money(sumCh('subtotal')) }}</td>
-                      <td class="comm-num">{{ money(sumCh('venta')) }}</td>
+                      <td class="comm-num" data-label="Subtotal sin impuestos">{{ money(sumCh('subtotal')) }}</td>
+                      <td class="comm-num" data-label="Venta con impuestos">{{ money(sumCh('venta')) }}</td>
                       <td></td><td></td>
-                      <td class="comm-num">{{ money(sumCh('comision')) }}</td>
-                      <td class="comm-num">{{ money(sumCh('bonos')) }}</td>
-                      <td class="comm-num cm-muted">−{{ money(sumChNominaAplicada()) }}</td>
-                      <td class="comm-num is-strong">{{ money(sumCh('a_pagar')) }}</td>
+                      <td class="comm-num" data-label="Comisión">{{ money(sumCh('comision')) }}</td>
+                      <td class="comm-num" data-label="Bonos">{{ money(sumCh('bonos')) }}</td>
+                      <td class="comm-num cm-muted" data-label="Nómina">−{{ money(sumChNominaAplicada()) }}</td>
+                      <td class="comm-num is-strong" data-label="A pagar">{{ money(sumCh('a_pagar')) }}</td>
                       <td></td>
                     </tr>
                   </ng-template>
@@ -1050,6 +1052,9 @@ export class ComercialComisionesComponent {
   esHoy(p: CommissionBoardRow): boolean {
     return p.date_from <= this.hoy && this.hoy <= p.date_to;
   }
+
+  /** `[RD.C3.1]` El orden de la tabla: la ruta como número y lo vacío al final. */
+  readonly ordenar = ordenarFilas;
 
   readonly choferes = computed(() =>
     (this.run()?.lines ?? []).filter((l) => l.beneficiario === 'chofer' && !this.esFuera(l)));

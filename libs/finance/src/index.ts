@@ -75,6 +75,8 @@ export * from './lib/cortes-sucursales/cortes-sucursales.service';
 export * from './lib/cortes-sucursales/factura-global.module';
 export * from './lib/cortes-sucursales/factura-global-pedidos.module';
 export * from './lib/cortes-sucursales/global-de-mas.module';
+// [CAU.8.3] Crédito › Depósitos: qué cobro de crédito todavía no está en el banco.
+export * from './lib/credito/depositos/finance-credito-depositos.module';
 // [ECA.1] Estado de cuenta de acreedores. El motor tampoco se reexporta (r2 chocaría con el de CSU).
 export * from './lib/creditor-statements/finance-creditor-statements.module';
 export * from './lib/creditor-statements/creditor-statements.service';

@@ -95,6 +95,36 @@ describe('[ICR.SEG.14] AlmacenSeguimientoRecorridoComponent · en el celular', (
     }
   });
 
+  it('⭐ el teclado sube DESPUÉS del foco: al encogerse la pantalla se vuelve a medir y la página sube', async () => {
+    vi.useFakeTimers();
+    try {
+      await montar();
+      const el = f.nativeElement as HTMLElement;
+      const caja = (top: number, bottom: number) => ({ top, bottom, height: bottom - top, left: 0, right: 390, width: 390, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+      const campo = el.querySelector('input.bc-num') as HTMLInputElement;
+      const barra = el.querySelector('.bc-barra') as HTMLElement;
+      vi.spyOn(campo, 'getBoundingClientRect').mockReturnValue(caja(385, 433));
+      const rectBarra = vi.spyOn(barra, 'getBoundingClientRect').mockReturnValue(caja(730, 844)); // sin teclado: libre
+      const sube = vi.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
+      campo.focus();
+      vi.runAllTimers();
+      expect(sube).not.toHaveBeenCalled();
+      // Sube el teclado: la pantalla mide 490 y la barra queda encima del campo.
+      rectBarra.mockReturnValue(caja(386, 490));
+      window.dispatchEvent(new Event('resize'));
+      vi.runAllTimers();
+      expect(sube).toHaveBeenCalledWith({ top: 433 + 8 - 386 });
+      // Control: sin un campo de la pantalla enfocado, encogerse no mueve nada.
+      sube.mockClear();
+      campo.blur();
+      window.dispatchEvent(new Event('resize'));
+      vi.runAllTimers();
+      expect(sube).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('⛔ sin marco mientras está abierta, y el marco vuelve al salir (si no, la suite se queda sin navegación)', async () => {
     await montar();
     const foco = TestBed.inject(CountFocusService);

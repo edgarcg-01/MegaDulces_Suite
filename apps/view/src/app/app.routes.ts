@@ -672,6 +672,12 @@ export const routes: Routes = [
         canDeactivate: [unsavedChangesGuard]
       },
       {
+        // `[CAU.8.3]` Crédito › Depósitos: qué cobro de crédito ya está en el banco. Sólo lee; su propia llave (D23).
+        path: 'credito/depositos',
+        loadComponent: () => import('./modules/finanzas/pages/credito/finanzas-credito-depositos.component').then(m => m.FinanzasCreditoDepositosComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_CREDITO_DEPOSITOS_VER)]
+      },
+      {
         path: 'depositos-identificados',
         loadComponent: () => import('./modules/finanzas/pages/depositos/finanzas-depositos-identificados.component').then(m => m.FinanzasDepositosIdentificadosComponent),
         canActivate: [anyPermissionGuard(Permission.FINANCE_BANK_IDENTIFICAR_TIENDAS, Permission.FINANCE_BANK_IDENTIFICAR_CLIENTES, Permission.FINANCE_BANK_IDENTIFICAR_RESTO)],
