@@ -26,6 +26,7 @@
     "apps/view/src/app/modules/dashboard/admin-promoters/admin-promoters.component.ts": "catalogo",
     "apps/view/src/app/modules/dashboard/admin-roles/admin-roles-permissions.component.ts": "captura",
     "apps/view/src/app/modules/dashboard/home/home.component.ts": "tablero",
+    "apps/view/src/app/modules/finanzas/pages/credito/finanzas-credito-depositos.component.ts": "lista",
     "apps/view/src/app/modules/finanzas/pages/depositos/finanzas-depositos-identificados.component.ts": "lista",
     "apps/view/src/app/modules/finanzas/pages/depositos/finanzas-depositos-por-identificar.component.ts": "bandeja",
     "apps/view/src/app/modules/finanzas/pages/finanzas-aprobacion-gastos.component.ts": "bandeja",

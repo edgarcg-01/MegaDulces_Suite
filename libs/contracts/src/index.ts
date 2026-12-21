@@ -98,6 +98,7 @@ export * from './http/cobros-terminal-kepler.contract';
 export * from './http/cobros-clientes.contract';
 export * from './http/efectivo-tienda.contract';
 export * from './http/depositos-por-identificar.contract';
+export * from './http/credito-depositos.contract';
 // `[CB.113]` Las compras con la tarjeta empresarial: lo que se propone, lo escrito y lo que espera a una persona.
 export * from './http/compras-tarjeta.contract';
 // `[PGP.219]` El interés del crédito, calculado: saldo × tasa implícita del último cargo × días (DCR8/DCR10).

@@ -458,7 +458,7 @@ Tesorería.
 |---|---|---|---|---|
 | CAU.8.1 | — | Tesorería dice qué pasa con la cuenta BB 3660 (D18) | ⬜ ⚠️ Edgar con Tesorería | la descarga llega, o la cuenta se da de baja |
 | CAU.8.2 | — | Crédito corrige en Kepler los límites de los 30 que más se detienen y pone los 116 que faltan (D19) | ⬜ ⚠️ Edgar con Crédito | `finance.order_authorizations`: autorizadas solas contra a mano, antes y después |
-| CAU.8.3 | C0–C4 | **Depósitos** (tablero), sobre `bank_recon_matches`; ficha en §8.7 | ⬜ ⚠️ espera el «sí» y D20–D24 | la cifra contra la conciliación; el día de Crédito en ella |
+| CAU.8.3 | C0–C4 | **Depósitos** (tablero), sobre `bank_recon_matches`; ficha en §8.7 | 🔨 R-D1 (ficha y D20–D24 firmadas el 2026-12-21) | la cifra contra la conciliación; el día de Crédito en ella |
 | CAU.8.4 | C0–C4 | **Crédito › Pedidos detenidos** (bandeja), sobre el endpoint de Por autorizar; el motivo se guarda solo | ⬜ | `order_authorizations` con el motivo armado; el día de Crédito en ella |
 | CAU.8.5 | C0–C4 | **Crédito › Límites** (lista): veces detenido, límite de Kepler, qué lo detiene | ⬜ | la suma por filtro da el total (316 = 116 + 200 hoy) |
 | CAU.8.6 | C0–C4 | Por decidir, Lo que hizo la Suite, Por cobrar y Clientes, en ese orden | ⬜ | cada una con su día de Crédito antes de retirar la vieja |
@@ -477,9 +477,10 @@ Tesorería.
   **por decidir** al cierre de cada día; la función nueva está terminada cuando ese número, y no la captura, es el
   trabajo de Crédito.
 
-### 8.7 Ficha de CAU.8.3 — Depósitos (propuesta del 2026-12-20; espera el «sí» de Edgar y D20–D24)
+### 8.7 Ficha de CAU.8.3 — Depósitos (firmada por Edgar el 2026-12-21, con D20–D24 como se recomiendan)
 
 > Pedido de Edgar, 2026-12-20: *«sí, arranca con la ficha de Depósitos»*. Medido en `pg-prod`, sólo lectura, ese día.
+> Firma, 2026-12-21: *«SI»* al «sí» de la ficha y a D20–D24 como se recomiendan.
 > Aquí van conteos; los importes viven en la maqueta privada (el repo es público).
 
 ```text
@@ -568,3 +569,24 @@ nunca como «falta». El efectivo sigue sin decir de qué cliente es (L1).
 - **Simulacro**: D24.
 - **Calendario**: R-D1 en prod a más tardar el 23-dic y la mañana de Crédito el 24; si no alcanza, el 30-dic. Del 26
   al 29 no sale nada.
+
+**Lo que cambió al construir R-D1 (2026-12-21), para la firma de Edgar.**
+
+- **Una quinta clase, «Falta ligar»** (afina D21). Al revisar a mano los «falta depositar» contra el estado de cuenta,
+  43 de 93 tenían en el banco un depósito del **mismo importe al centavo**, a 10 días o menos, que la conciliación no
+  ligó a nada; 13 de ellos en **otra cuenta** que la capturada en Kepler. Eso no prueba que sea el mismo dinero, pero
+  tampoco es «falta depositar»: se muestra aparte, con el depósito posible, y se pide a Tesorería que lo ligue. Con
+  60 días: 25 falta depositar, 3 falta ligar; de antes del periodo, 25 y 40. La suma de las cinco clases da el total.
+- **Un cobro sin documento en la conciliación** ya no cae en «falta»: es «todavía no se sabe», con su motivo.
+- **Un hallazgo de dato (C0)**: un cobro de la 08 se capturó a una cuenta y su depósito entró a otra. Es lo que
+  «Falta ligar» deja ver; no se corrige desde la Suite.
+- **Tiempo**: la lectura entera tarda de 0.5 a 0.8 s según la carga de prod, arriba de los 500 ms de C2. ⚠️ Advertencia
+  para firmar.
+- ⚠️ **No hecho todavía de las pruebas de arriba**: el endpoint no ha corrido en el CI con el rol de la app (se
+  midió con lecturas como superusuario), y el pareo de grupo no tiene su caso propio. Se cierran antes de anunciar la
+  pantalla, o Edgar firma la excepción.
+- **Auditoría de la pantalla**: un auditor que no la construyó la reprobó (🔴) en su primera versión: la tira mezclaba
+  el periodo con lo de antes sin decirlo, no seguía a la sucursal elegida, y lo que no se sabía podía leerse como
+  «todo en el banco». Corregido: un solo universo, la sucursal acota toda la pantalla, cada cifra que trae lo de antes
+  lo dice, y la lista vacía no dice «todo bien» si hay cobros sin aclarar. La segunda versión no la ha vuelto a ver
+  el auditor. Falta la ayuda contextual del diccionario (aviso, no falla).

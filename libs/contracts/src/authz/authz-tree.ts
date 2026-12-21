@@ -461,6 +461,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           { id: 'depositos-resto', label: 'Depósitos por identificar: todos', route: '/finanzas/depositos-por-identificar', view: [Permission.FINANCE_BANK_IDENTIFICAR_RESTO], manage: [] },
           { id: 'cobranza', label: 'Cobranza (comprobantes)', route: '/finanzas/cobranza', view: [Permission.FINANCE_COLLECTIONS_VER], manage: [Permission.FINANCE_COLLECTIONS_GESTIONAR] },
           { id: 'cartera', label: 'Crédito de clientes', route: '/finanzas/cartera', view: [Permission.FINANCE_RECEIVABLES_VER], manage: [Permission.FINANCE_CARTERA_TELEFONOS, Permission.FINANCE_PEDIDOS_AUTORIZAR] },
+          // [CAU.8.3] Crédito › Depósitos: qué cobro de crédito todavía no está en el banco. Sólo lee (D23).
+          { id: 'credito-depositos', label: 'Depósitos de crédito', route: '/finanzas/credito/depositos', view: [Permission.FINANCE_CREDITO_DEPOSITOS_VER], manage: [] },
           { id: 'pagos-comprobantes', label: 'Pagos a proveedor (comprobantes)', route: '/finanzas/pagos-comprobantes', view: [Permission.FINANCE_PAYMENTS_VER], manage: [Permission.FINANCE_PAYMENTS_GESTIONAR] },
           // [PP.1] Pronto pago. Sólo lectura (pagar se hace en Tesorería, no acá): reusa
           // FINANCE_PAYMENTS_VER, sin permiso nuevo → sin migración ni re-login.

@@ -1,0 +1,233 @@
+import { warehouseName } from '@megadulces/contracts';
+import type { DepositoClase, DepositoCobro, DepositoCuentaSinDescarga, DepositosRespuesta } from '@megadulces/contracts';
+
+/**
+ * `[CAU.8.3]` Lo que la pantalla «Depósitos» calcula sin base: los filtros, los totales y los textos. Vive aparte del componente
+ * para probarlo sin montar nada.
+ *
+ * ⛔ **Un solo universo para toda la pantalla**: los cobros que trae la respuesta, o sea los del periodo (de todas las clases) más
+ * los de antes del periodo que siguen sin estar en el banco (D22). La tira, el filtro por sucursal, la lista y su total salen de
+ * esa misma lista, y cada cifra que mezcla periodo y «de antes» lo dice en su rótulo (auditoría del 2026-12-21, hallazgo 1).
+ */
+
+export type FiltroClase = DepositoClase | 'todos';
+
+export const ETIQUETA_CLASE: Record<DepositoClase, string> = {
+  falta_depositar: 'Falta depositar',
+  falta_ligar: 'Falta ligar',
+  no_se_sabe: 'Todavía no se sabe',
+  en_banco: 'En el banco',
+  otro: 'Sin cuenta de banco',
+};
+
+export interface Cifra { cobros: number; monto: number }
+
+const cero = (): { cobros: number; c: number } => ({ cobros: 0, c: 0 });
+const centavos = (m: number): number => Math.round(Number(m) * 100);
+const deCentavos = (x: { cobros: number; c: number }): Cifra => ({ cobros: x.cobros, monto: x.c / 100 });
+
+/** Suma en centavos: con 1,900 renglones, sumar pesos flotantes deja centavos sueltos. */
+export function sumar(cobros: ReadonlyArray<Pick<DepositoCobro, 'monto'>>): Cifra {
+  const t = cero();
+  for (const c of cobros) { t.cobros += 1; t.c += centavos(c.monto); }
+  return deCentavos(t);
+}
+
+/** Las clases que pueden traer cobros de antes del periodo. */
+type ClaseConAntes = 'falta_depositar' | 'falta_ligar' | 'no_se_sabe';
+
+export interface Resumen {
+  falta_depositar: Cifra;
+  falta_ligar: Cifra;
+  no_se_sabe: Cifra;
+  en_banco: Cifra;
+  otro: Cifra;
+  total: Cifra;
+  /** La parte de cada clase que es de antes del periodo (ya está dentro de la clase). */
+  antes: Record<ClaseConAntes, Cifra>;
+}
+
+export function resumir(cobros: ReadonlyArray<DepositoCobro>): Resumen {
+  const by: Record<DepositoClase, { cobros: number; c: number }> = { falta_depositar: cero(), falta_ligar: cero(), no_se_sabe: cero(), en_banco: cero(), otro: cero() };
+  const antes: Record<ClaseConAntes, { cobros: number; c: number }> = { falta_depositar: cero(), falta_ligar: cero(), no_se_sabe: cero() };
+  const tot = cero();
+  for (const c of cobros) {
+    const m = centavos(c.monto);
+    by[c.clase].cobros += 1; by[c.clase].c += m;
+    tot.cobros += 1; tot.c += m;
+    if (c.antes_del_rango && c.clase in antes) { antes[c.clase as ClaseConAntes].cobros += 1; antes[c.clase as ClaseConAntes].c += m; }
+  }
+  return {
+    falta_depositar: deCentavos(by.falta_depositar), falta_ligar: deCentavos(by.falta_ligar), no_se_sabe: deCentavos(by.no_se_sabe),
+    en_banco: deCentavos(by.en_banco), otro: deCentavos(by.otro), total: deCentavos(tot),
+    antes: { falta_depositar: deCentavos(antes.falta_depositar), falta_ligar: deCentavos(antes.falta_ligar), no_se_sabe: deCentavos(antes.no_se_sabe) },
+  };
+}
+
+export interface OpcionSucursal { value: string; label: string; count: number }
+
+/**
+ * El filtro por sucursal: «Todas» y cada sucursal con cobros, con cuántos le faltan por depositar. La que más tiene, primero. La
+ * sucursal se nombra, nunca se numera.
+ */
+export function opcionesSucursal(cobros: ReadonlyArray<DepositoCobro>): OpcionSucursal[] {
+  const falta = new Map<string, number>();
+  for (const c of cobros) falta.set(c.sucursal, (falta.get(c.sucursal) ?? 0) + (c.clase === 'falta_depositar' ? 1 : 0));
+  const total = [...falta.values()].reduce((a, n) => a + n, 0);
+  const suc = [...falta.entries()]
+    .map(([s, n]) => ({ value: s, label: warehouseName(s), count: n }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  return [{ value: '', label: 'Todas', count: total }, ...suc];
+}
+
+export interface Filtros {
+  clase: FiltroClase;
+  sucursal: string | null;
+}
+
+export function filtrar(cobros: ReadonlyArray<DepositoCobro>, f: Filtros): DepositoCobro[] {
+  return cobros.filter((c) => (f.clase === 'todos' || c.clase === f.clase) && (!f.sucursal || c.sucursal === f.sucursal));
+}
+
+/** Los campos que encuentra el buscador: cliente (nombre y clave), folio, vendedor, la sucursal por su nombre y su código, y la cuenta. */
+export function camposBuscables(c: DepositoCobro): Array<string | null> {
+  return [c.cliente_nombre, c.cliente_code, c.folio, c.vendedor_nombre, c.vendedor_code, warehouseName(c.sucursal), c.sucursal,
+    c.cuenta_nombre, c.cuenta_bancos];
+}
+
+const FECHA = new Intl.DateTimeFormat('es-MX', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+const FECHA_ANIO = new Intl.DateTimeFormat('es-MX', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
+
+/** `YYYY-MM-DD` → «31 ago» (o «31 ago 2025» si no es de este año). Sin fecha, «—». */
+export function fechaCorta(iso: string | null | undefined, hoy?: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? '');
+  if (!m) return '—';
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return (hoy && hoy.slice(0, 4) !== m[1] ? FECHA_ANIO : FECHA).format(d).replace('.', '');
+}
+
+export const plural = (n: number, uno: string, varios: string): string => `${n.toLocaleString('es-MX')} ${n === 1 ? uno : varios}`;
+
+export function pesos(m: number): string {
+  return Number(m).toLocaleString('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/** El texto bajo una tarjeta que mezcla periodo y «de antes»: el importe y cuántos son de antes. */
+export function subDeClase(c: Cifra, antes: Cifra | null, desde: string, hoy: string): string {
+  const base = `${pesos(c.monto)} con impuestos`;
+  return antes && antes.cobros ? `${base} · ${antes.cobros.toLocaleString('es-MX')} de antes del ${fechaCorta(desde, hoy)}` : base;
+}
+
+/**
+ * La respuesta en una línea, arriba de todo (Q.1), del universo que se ve (todas las sucursales o la elegida). «Todo en el banco»
+ * sólo si TODOS los cobros están en el banco: lo que no se sabe, lo que falta ligar o lo que no tiene cuenta no se pinta como bien.
+ */
+export function veredicto(r: Resumen, desde: string, hoy: string): string {
+  if (!r.total.cobros) return 'No hay cobros de clientes en estas fechas.';
+  if (r.falta_depositar.cobros) {
+    const base = `Falta depositar ${plural(r.falta_depositar.cobros, 'cobro', 'cobros')}, ${pesos(r.falta_depositar.monto)} con impuestos`;
+    const a = r.antes.falta_depositar.cobros;
+    return a ? `${base}: ${a.toLocaleString('es-MX')} ${a === 1 ? 'es' : 'son'} de antes del ${fechaCorta(desde, hoy)}.` : `${base}.`;
+  }
+  if (r.en_banco.cobros === r.total.cobros) return 'Todos los cobros de estas fechas ya están en el banco.';
+  const resto = [
+    r.falta_ligar.cobros ? plural(r.falta_ligar.cobros, 'falta ligar', 'faltan ligar') : '',
+    r.no_se_sabe.cobros ? plural(r.no_se_sabe.cobros, 'todavía no se sabe', 'todavía no se saben') : '',
+    r.otro.cobros ? plural(r.otro.cobros, 'no tiene cuenta de banco', 'no tienen cuenta de banco') : '',
+  ].filter(Boolean);
+  return `No falta depositar ningún cobro que se pueda revisar; de los demás, ${resto.join(', ')}.`;
+}
+
+/** El universo del número (regla 15 de la hoja): periodo, sucursales y base, y desde cuándo cuenta «lo de antes». */
+export function universo(resp: Pick<DepositosRespuesta, 'desde' | 'hasta' | 'hoy' | 'conciliacion_desde'>, sucursal: string | null): string {
+  const donde = sucursal ? warehouseName(sucursal) : 'todas las sucursales';
+  return `Cobros de clientes del ${fechaCorta(resp.desde, resp.hoy)} al ${fechaCorta(resp.hasta, resp.hoy)}, ${donde}, con impuestos. `
+    + `Incluye lo de antes (desde el ${fechaCorta(resp.conciliacion_desde, resp.hoy)}) que sigue sin estar en el banco.`;
+}
+
+/** Si el servidor subió el inicio del periodo (no hay conciliación antes), se dice. `null` si no lo cambió. */
+export function avisoDeInicio(pedido: string | null, resp: Pick<DepositosRespuesta, 'desde' | 'hoy' | 'conciliacion_desde'>): string | null {
+  if (!pedido || pedido >= resp.desde) return null;
+  return `La conciliación de bancos revisa cobros desde el ${fechaCorta(resp.conciliacion_desde, resp.hoy)}: el periodo empieza ahí.`;
+}
+
+/** El nombre de una cuenta como lo dice la columna «Cuenta» (el de Kepler), para que el aviso y la lista digan lo mismo. */
+export function nombreDeCuenta(cuentaBancos: string, cobros: ReadonlyArray<DepositoCobro>): string {
+  return cobros.find((c) => c.cuenta_bancos === cuentaBancos && c.cuenta_nombre)?.cuenta_nombre ?? cuentaBancos;
+}
+
+/** El aviso de una cuenta cuyo banco no llega: qué pasó y qué hacer, en una línea (regla 14). */
+export function avisoDeCuenta(c: DepositoCuentaSinDescarga, nombre: string, hoy: string): string {
+  const suc = c.sucursales.map((s) => warehouseName(s)).join(' y ');
+  return `${nombre} no tiene movimientos del banco desde el ${fechaCorta(c.libro_hasta, hoy)}: `
+    + `${plural(c.sin_revisar.cobros, 'cobro', 'cobros')} de ${suc}, ${pesos(c.sin_revisar.monto)} con impuestos, no se pueden revisar. `
+    + 'Pide a Tesorería su estado de cuenta.';
+}
+
+/** Por qué un cobro está en su clase, para el panel del cobro. Dice qué tiene el banco, no cómo funciona el sistema. */
+export function explicacion(c: DepositoCobro, hoy: string): string {
+  switch (c.clase) {
+    case 'en_banco':
+      return c.renglones.length === 1
+        ? 'La conciliación de bancos lo encontró en este movimiento del banco.'
+        : 'La conciliación de bancos lo encontró en estos movimientos del banco.';
+    case 'falta_ligar':
+      return c.posibles.length === 1
+        ? 'La conciliación de bancos no lo ligó, pero este depósito del banco tiene el mismo importe y tampoco está ligado a nada. Si es este, pide a Tesorería que lo ligue.'
+        : 'La conciliación de bancos no lo ligó, pero estos depósitos del banco tienen el mismo importe y tampoco están ligados a nada. Si uno es este, pide a Tesorería que lo ligue.';
+    case 'falta_depositar':
+      return `El estado de cuenta de ${c.cuenta_nombre ?? c.cuenta_bancos ?? 'esa cuenta'} llega hasta el ${fechaCorta(c.libro_hasta, hoy)} y este cobro no aparece.`;
+    case 'no_se_sabe':
+      if (c.motivo === 'cuenta_sin_bancos') return `Ninguna cuenta de la conciliación de bancos recibe los depósitos de ${c.cuenta_nombre ?? 'esta cuenta de Kepler'}.`;
+      if (c.motivo === 'sin_documento') return 'La conciliación de bancos no encuentra este cobro en Kepler.';
+      return `El estado de cuenta de ${c.cuenta_nombre ?? c.cuenta_bancos ?? 'esa cuenta'} sólo llega hasta el ${fechaCorta(c.libro_hasta, hoy)}.`;
+    default:
+      return 'Este cobro no dice a qué cuenta de banco entró.';
+  }
+}
+
+/** Lo que dice la lista vacía. Si hay cobros que no están claros, no sale como «todo bien». */
+export function vacio(clase: FiltroClase, q: string, r: Resumen): { texto: string; bien: boolean } {
+  if (q.trim()) return { texto: `Ningún cobro coincide con «${q.trim()}».`, bien: false };
+  if (clase !== 'falta_depositar') return { texto: 'No hay cobros con este filtro.', bien: false };
+  const dudas = r.no_se_sabe.cobros + r.falta_ligar.cobros + r.otro.cobros;
+  return dudas
+    ? { texto: `Nada por depositar de lo que se puede revisar; ${plural(dudas, 'cobro todavía no está claro', 'cobros todavía no están claros')}.`, bien: false }
+    : { texto: 'Nada por depositar.', bien: true };
+}
+
+/** Los filtros en la dirección (T.5): un enlace compartido abre lo mismo. */
+export function aParametros(p: { desde: string | null; hasta: string | null; clase: FiltroClase; sucursal: string | null; q: string }): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (p.desde) out['desde'] = p.desde;
+  if (p.hasta) out['hasta'] = p.hasta;
+  if (p.clase !== 'falta_depositar') out['clase'] = p.clase;
+  if (p.sucursal) out['sucursal'] = p.sucursal;
+  if (p.q.trim()) out['q'] = p.q.trim();
+  return out;
+}
+
+const CLASES_VALIDAS: readonly FiltroClase[] = ['falta_depositar', 'falta_ligar', 'no_se_sabe', 'en_banco', 'otro', 'todos'];
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+export function deParametros(q: { get(k: string): string | null }): { desde: string | null; hasta: string | null; clase: FiltroClase; sucursal: string | null; q: string } {
+  const clase = q.get('clase') as FiltroClase | null;
+  const desde = q.get('desde');
+  const hasta = q.get('hasta');
+  return {
+    desde: desde && ISO.test(desde) ? desde : null,
+    hasta: hasta && ISO.test(hasta) ? hasta : null,
+    clase: clase && CLASES_VALIDAS.includes(clase) ? clase : 'falta_depositar',
+    sucursal: /^\d{2}$/.test(q.get('sucursal') ?? '') ? q.get('sucursal') : null,
+    q: q.get('q') ?? '',
+  };
+}
+
+export function isoDeFecha(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function fechaDeIso(s: string | null): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s ?? '');
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+}
