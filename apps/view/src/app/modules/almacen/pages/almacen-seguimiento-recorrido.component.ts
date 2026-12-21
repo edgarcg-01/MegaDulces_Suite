@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
+import { CountFocusService } from '../../../core/services/count-focus.service';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { motivoHttp } from '../shared/http-motivo';
 import { CapturaMixta } from '../seguimiento/captura-mixta';
@@ -51,8 +52,8 @@ import { diaCorto, leerUbicacion, rotuloCorto, tituloDeTarea, vacioDeLaLista } f
         @if (sigue(); as s) {
           <!-- Dónde estás: el pasillo y la ubicación, grandes y arriba; su cambio se anuncia (regla 11). -->
           <section class="bc-lugar" aria-live="polite" aria-atomic="true" [attr.aria-label]="'Dónde contar: ' + s.donde">
-            @if (cambio(); as c) { <p class="bc-cambio"><i class="pi pi-directions" aria-hidden="true"></i> {{ c }}</p> }
-            <p class="bc-paso">{{ s.donde }}</p>
+            <!-- Una sola línea: al cambiar de pasillo dice «Ahora: Bodega · pasillo A» en vez de repetir el pasillo abajo. -->
+            <p class="bc-paso" [class.bc-cambio]="!!cambio()">@if (cambio()) {<i class="pi pi-directions" aria-hidden="true"></i> Ahora: }{{ s.donde }}</p>
             @if (s.bin) { <p class="bc-bin">{{ s.bin }}</p> } @else { <p class="bc-sin-lugar">Búscalo en tienda y bodega</p> }
             <p class="bc-resto">{{ resto() }}</p>
           </section>
@@ -158,8 +159,8 @@ import { diaCorto, leerUbicacion, rotuloCorto, tituloDeTarea, vacioDeLaLista } f
     .bc-sub { display: block; font-size: var(--fs-sm); color: var(--text-muted); }
     .bc-hecho { margin: 0; font-size: var(--fs-sm); color: var(--ok-fg); }
     .bc-lugar { border: 1px solid var(--border-color); border-radius: var(--r-lg); background: var(--card-bg); padding: var(--sp-4); }
-    .bc-cambio { margin: 0 0 var(--sp-2); font-size: var(--fs-body); font-weight: 700; color: var(--text-main); }
     .bc-paso { margin: 0; font-size: var(--fs-lg); font-weight: 600; color: var(--text-muted); }
+    .bc-paso.bc-cambio { font-weight: 700; color: var(--text-main); }
     .bc-bin { margin: var(--sp-1) 0 0; font-family: var(--font-mono); font-size: var(--fs-h1); font-weight: 700; line-height: 1.1; color: var(--text-main);
       font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
     .bc-sin-lugar { margin: var(--sp-1) 0 0; font-size: var(--fs-lg); font-weight: 600; color: var(--text-main); }
@@ -200,6 +201,12 @@ export class AlmacenSeguimientoRecorridoComponent {
   private readonly api = inject(SeguimientoApi);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  /**
+   * Pantalla de foco SIN marco (`[ICR.M22]`, como el contador): ni barra de arriba, ni migas, ni barra de abajo. Medido
+   * el 21-dic en prod a 390 px: el marco se comía unos 150 px y, con el teclado abierto, la ubicación se salía por arriba.
+   * `salir()` SIEMPRE al destruir: si no, la suite entera se queda sin navegación.
+   */
+  private readonly foco = inject(CountFocusService);
 
   @ViewChild('campo') private campo?: ElementRef<HTMLInputElement>;
   @ViewChild('otroCampo') private otroCampo?: ElementRef<HTMLInputElement>;
@@ -245,6 +252,8 @@ export class AlmacenSeguimientoRecorridoComponent {
   private antes: { paso: string; tarea: string; bin: string | null } | null = null;
 
   constructor() {
+    this.foco.entrar();
+    this.destroyRef.onDestroy(() => this.foco.salir());
     this.cargar();
   }
 
