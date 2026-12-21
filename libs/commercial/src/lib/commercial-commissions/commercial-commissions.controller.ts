@@ -29,6 +29,7 @@ import {
 import {
   CommissionDestinoService, type CatalogoDeDestino, type DestinosDeLaCatorcena, type GuardarDestino,
 } from './commission-destino.service';
+import { CommissionRevisionService, type GuardarRevision, type RevisionDeCorrida } from './commission-revision.service';
 
 /** Lo que `RolesGuard` deja en `request.user`: el mapa y los roles FRESCOS de DB, no los del token. */
 interface ActorComisiones {
@@ -63,6 +64,7 @@ export class CommercialCommissionsController {
     private readonly solicitudesSvc: CommissionSolicitudesService,
     private readonly cotejoSvc: CommissionCotejoService,
     private readonly destinoSvc: CommissionDestinoService,
+    private readonly revisionSvc: CommissionRevisionService,
   ) {}
 
   /**
@@ -538,6 +540,22 @@ export class CommercialCommissionsController {
   @ApiOperation({ summary: 'Decide a dónde va una solicitud de comisiones desde esta catorcena. Sólo agrega; la anterior queda' })
   guardarDestino(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: GuardarDestino): Promise<DestinosDeLaCatorcena> {
     return this.destinoSvc.guardar(id, body);
+  }
+
+  // `[RD.C2.7]` La revisión de Prevención: se lee con la llave de ver y se asienta con la de revisar.
+  // Sin su visto bueno, `approve` falla con 409 (lo frena un disparador en la base, no este controlador).
+  @Get('runs/:id/revision')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_VER)
+  @ApiOperation({ summary: 'La revisión de Prevención de esta corrida: la vigente y el historial de la catorcena' })
+  revision(@Param('id', new ParseUUIDPipe()) id: string): Promise<RevisionDeCorrida> {
+    return this.revisionSvc.leer(id);
+  }
+
+  @Post('runs/:id/revision')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_REVISAR)
+  @ApiOperation({ summary: 'Prevención da su visto bueno a la corrida, o la devuelve con su motivo. Sólo agrega' })
+  revisar(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: GuardarRevision): Promise<RevisionDeCorrida> {
+    return this.revisionSvc.registrar(id, body);
   }
 
   @Post('runs/:id/approve')

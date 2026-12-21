@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Added — Comercial › Comisiones: la revisión de Prevención antes de aprobar (RD.C3.14 · 2026-12-21)
+- En la quincena, una corrida en borrador espera primero la revisión de Prevención: «Dar visto bueno» o «Devolver» diciendo qué revisar.
+- Dirección sólo la aprueba con el visto bueno de esa corrida, y no la aprueba quien lo dio. Si se vuelve a calcular, hay que revisarla otra vez.
+- Se ve quién dio el visto bueno, cuándo y por qué monto sin impuestos; una devuelta muestra su motivo.
+- Llave nueva «Revisar la catorcena de comisiones de ruta» para Prevención y Prevención auxiliar. Hay que volver a entrar para que aplique.
+- Internal: migración `20261221075833` (libro que sólo agrega y un disparador que frena la aprobación sin visto bueno), `GET/POST commercial/commissions/runs/:id/revision`.
+
 ### Added — Comercial › Comisiones: Solicitudes, a dónde va cada una (RD.C3.13 · 2026-12-20)
 - Cada solicitud que armaría la Suite dice en qué sucursal se pide y con qué proyecto (presupuesto) y departamento de Kepler, por su nombre, desde qué catorcena y quién lo decidió.
 - Avisa si lo tecleado usó otra sucursal, otro proyecto u otro departamento, y si el presupuesto es de otro año que el pago (Kepler la rechazaría).

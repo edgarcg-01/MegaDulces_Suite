@@ -11,6 +11,7 @@ import { TenantKnexService, TenantContextService, todayMx } from '@megadulces/pl
 import { totalesDeCorrida, type TotalesDeCorrida } from './commission-totales.logic';
 import { decidirEscalon, elegirEscalon } from './commission-escalon.logic';
 import { pagoDelChofer } from './commission-piso-pago.logic';
+import { rechazoDeRevision } from './commission-revision.service';
 import { escalaVigente, esFamiliaTabulador, type EscalaFila, type FamiliaTabulador } from './commission-escala';
 
 /**
@@ -1123,7 +1124,15 @@ export class CommercialCommissionsService {
       const patch: Record<string, unknown> = { status, updated_at: trx.fn.now(), updated_by: userId };
       if (status === 'aprobado') { patch.approved_at = trx.fn.now(); patch.approved_by = userId; }
       if (status === 'pagado') { patch.paid_at = trx.fn.now(); patch.paid_by = userId; }
-      await trx('commercial.commission_runs').where({ id: runId }).update(patch);
+      // `[RD.C1.6]` Sin el visto bueno de Prevención, el disparador de la base rechaza el paso a
+      // `aprobado` (o si aprueba quien revisó). Su texto ya está en llano: se devuelve tal cual, como 409.
+      try {
+        await trx('commercial.commission_runs').where({ id: runId }).update(patch);
+      } catch (e) {
+        const motivo = rechazoDeRevision(e);
+        if (motivo) throw new ConflictException(motivo);
+        throw e;
+      }
       return this.getRunInTrx(trx, runId);
     });
   }

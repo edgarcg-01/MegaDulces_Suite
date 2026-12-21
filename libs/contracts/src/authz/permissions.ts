@@ -499,6 +499,9 @@ export enum Permission {
   // `[RD.C2.6]` Decidir a qué sucursal, proyecto (presupuesto) y departamento de Kepler va cada
   // solicitud de comisiones. No explica diferencias, no aprueba ni paga.
   COMMERCIAL_COMMISSIONS_IMPUTAR = 'COMMERCIAL_COMMISSIONS_IMPUTAR',
+  // `[RD.C1.6]` Prevención da su visto bueno a la corrida de una catorcena, o la devuelve con su
+  // motivo. Sin visto bueno, Dirección no la aprueba (lo frena un disparador en la base).
+  COMMERCIAL_COMMISSIONS_REVISAR = 'COMMERCIAL_COMMISSIONS_REVISAR',
   // `[RD.57]` /comercial/ruta-directa/rentabilidad — ¿la ruta GANA dinero?, que no es
   // la misma pregunta que cuánto vendió ni que cuánto cobra su chofer. Permiso PROPIO y
   // no COMMERCIAL_ROUTE_SALES_VER: esta pantalla publica el gasto del departamento, que

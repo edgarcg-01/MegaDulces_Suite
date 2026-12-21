@@ -5,12 +5,13 @@ import { TagModule } from 'primeng/tag';
 import { TableModule } from 'primeng/table';
 import { ToastModule } from 'primeng/toast';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
+import { DialogModule } from 'primeng/dialog';
 import { MessageService, ConfirmationService } from 'primeng/api';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
 import { COMISIONES_TABS } from './comisiones-tabs';
 import { ComisionesDefinicionesStore, ComisionesReglasFaltantesComponent } from '../components/comisiones-reglas-faltantes.component';
-import { CODIGO_VECINAL, MESES, dia, money, pct } from './comisiones-comun';
+import { CODIGO_VECINAL, MESES, dia, money, motivoComisiones, pct } from './comisiones-comun';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
@@ -21,8 +22,9 @@ import { ComisionesDesgloseComponent } from './comisiones-desglose.component';
 import {
   ComercialService, CommissionBoardRow, CommissionRunDetail, CommissionLine,
   CommissionGate, CommissionRecalcResult, CommissionContrast, CommissionContrastRow,
-  CommissionHeadroom, CommissionHeadroomRow, CommissionRunPayload,
+  CommissionHeadroom, CommissionHeadroomRow, CommissionRunPayload, RevisionDeCorridaRD,
 } from '../comercial.service';
+import { estadoRevision, motivoValido, revisionDe, revisionesAnteriores, revisoYo } from './comisiones-revision.logic';
 import { Permission } from '../../../core/constants/permissions';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { AuthService } from '../../../core/services/auth.service';
@@ -70,12 +72,38 @@ import { AuthService } from '../../../core/services/auth.service';
 @Component({
   selector: 'app-comercial-comisiones',
   standalone: true,
-  imports: [PageTabsComponent, RouterLink, FormsModule, TagModule, LoadStateComponent, MetricStripComponent, SegmentedComponent, FreshnessPillComponent, TableModule, ContextHelpComponent, ComisionesReglasFaltantesComponent, ToastModule, ConfirmDialogModule, SidePeekComponent, ComisionesDesgloseComponent],
+  imports: [PageTabsComponent, RouterLink, FormsModule, TagModule, LoadStateComponent, MetricStripComponent, SegmentedComponent, FreshnessPillComponent, TableModule, ContextHelpComponent, ComisionesReglasFaltantesComponent, ToastModule, ConfirmDialogModule, DialogModule, SidePeekComponent, ComisionesDesgloseComponent],
   providers: [MessageService, ConfirmationService, ComisionesDefinicionesStore],
   template: `
     <div class="cm-page">
       <p-toast />
       <p-confirmdialog />
+      <!-- [RD.C3.14] Devolver la corrida a quien la calcula, diciendo qué revisar. -->
+      <p-dialog [visible]="!!devolviendo()" (visibleChange)="$event ? null : cerrarDevolver()" [modal]="true" [draggable]="false"
+                [style]="{ width: '32rem' }" header="Devolver la corrida">
+        @if (devolviendo(); as d) {
+          <form class="cm-form" (ngSubmit)="devolver()">
+            <p class="cm-micro">
+              Se devuelve {{ d.q }} por {{ money(d.monto) }} sin impuestos. Dirección no la puede aprobar
+              hasta que vuelvas a darle tu visto bueno.
+            </p>
+            <label class="cm-campo">
+              <span>Qué hay que revisar</span>
+              <textarea name="motivo" rows="3" maxlength="1000" required
+                        [ngModel]="dMotivo()" (ngModelChange)="dMotivo.set($event)"></textarea>
+            </label>
+            @if (errRev(); as e) {
+              <p class="cm-err" role="alert"><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</p>
+            }
+            <div class="cm-form-pie">
+              <button type="button" class="cm-btn-sec" (click)="cerrarDevolver()">Cancelar</button>
+              <button type="submit" class="cm-btn" [disabled]="!motivoOk() || guardandoRev()">
+                {{ guardandoRev() ? 'Guardando…' : 'Devolver' }}
+              </button>
+            </div>
+          </form>
+        }
+      </p-dialog>
 
 
       <app-page-tabs [tabs]="tabsRD" />
@@ -278,6 +306,11 @@ import { AuthService } from '../../../core/services/auth.service';
                   <p class="cm-eyebrow">{{ tituloActo(r) }}</p>
                   <p class="cm-actos-dice">{{ explicaActo(r) }}</p>
                   @if (selloAprobacion(r); as s) { <p class="cm-micro cm-muted">{{ s }}</p> }
+                  <!-- [RD.C3.14] Quién revisó, cuándo y qué monto. Una devuelta dice su motivo entero. -->
+                  @if (selloRevision(r); as s) { <p class="cm-micro">{{ s }}</p> }
+                  @if (revisionFallo()) {
+                    <p class="cm-micro cm-muted">No se pudo leer la revisión de Prevención. Vuelve a abrir la quincena.</p>
+                  }
                 </div>
                 <!-- [RD.101] (D6) Tres llaves: calcula Comercial, aprueba Dirección, paga Finanzas.
                      Cada botón se ofrece a quien tiene SU llave; el servidor vuelve a decidir. -->
@@ -290,8 +323,18 @@ import { AuthService } from '../../../core/services/auth.service';
                       {{ recalculando() ? 'Recalculando…' : 'Recalcular Q' + (r.period?.period_no ?? '') }}
                     </button>
                   </div>
-                } @else if (actoPropio(r) || sePuedeAnularYo(r)) {
+                } @else if (actoPropio(r) || sePuedeAnularYo(r) || puedeDevolver(r)) {
                   <div class="cm-actos-btns">
+                    @if (actoPropio(r) === 'review') {
+                      <button type="button" class="cm-btn" [disabled]="guardandoRev()"
+                              (click)="confirmarVistoBueno(r)">
+                        {{ guardandoRev() ? 'Guardando…' : 'Dar visto bueno' }}
+                      </button>
+                    }
+                    @if (puedeDevolver(r)) {
+                      <button type="button" class="cm-btn cm-btn--ghost" [disabled]="guardandoRev()"
+                              (click)="abrirDevolver(r)">Devolver</button>
+                    }
                     @if (actoPropio(r) === 'approve') {
                       <button type="button" class="cm-btn" [disabled]="actuando()"
                               (click)="confirmarActo(r, 'approve')">
@@ -1073,6 +1116,8 @@ export class ComercialComisionesComponent {
   elegir(p: CommissionBoardRow) {
     this.sel.set(p);
     this.run.set(null);
+    this.revision.set(null);
+    this.revisionFallo.set(false);
     this.proyectando.set(false);
     this.proyeccionFallo.set(false);
     // ⛔ `[RD.92]` Una respuesta que llega cuando ya se eligió OTRA quincena se tira. Con la
@@ -1081,7 +1126,7 @@ export class ComercialComisionesComponent {
     const sigue = () => this.sel()?.period_id === p.period_id;
     if (p.run_id) {
       this.api.commissionRun(p.run_id).subscribe({
-        next: (d) => { if (sigue()) this.run.set(d); },
+        next: (d) => { if (sigue()) { this.run.set(d); this.cargarRevision(d.id); } },
         error: () => { if (sigue()) this.err.set('No se pudo cargar la corrida.'); },
       });
       return;
@@ -1570,10 +1615,13 @@ export class ComercialComisionesComponent {
   // desincroniza y termina ofreciendo un botón que siempre falla.
 
   /** El acto que toca, o `null` si no hay nada que hacer con esta corrida. */
-  proximoActo(r: CommissionRunDetail): 'approve' | 'pay' | null {
+  proximoActo(r: CommissionRunDetail): 'review' | 'approve' | 'pay' | null {
     // ⛔ Una corrida con compuertas que bloquean NO se aprueba. La compuerta ya se pinta arriba
     // con su motivo; ofrecer el botón igual la volvería decorativa.
-    if (r.status === 'borrador' && !this.bloqueantes(r).length && !this.costoRancio(r)) return 'approve';
+    // `[RD.C3.14]` Y antes de aprobar, Prevención la revisa: sin su visto bueno lo que toca es eso.
+    if (r.status === 'borrador' && !this.bloqueantes(r).length && !this.costoRancio(r)) {
+      return estadoRevision(this.revision(), r.id) === 'visto_bueno' ? 'approve' : 'review';
+    }
     if (r.status === 'aprobado') return 'pay';
     return null;
   }
@@ -1598,9 +1646,16 @@ export class ComercialComisionesComponent {
   }
 
   /** El acto que toca Y que esta persona puede hacer. */
-  actoPropio(r: CommissionRunDetail): 'approve' | 'pay' | null {
+  actoPropio(r: CommissionRunDetail): 'review' | 'approve' | 'pay' | null {
     const acto = this.proximoActo(r);
-    if (acto === 'approve') return this.puedeAprobar() && !this.calculeYo(r) ? 'approve' : null;
+    // Sin leer la revisión no se ofrece revisar: se podría estar revisando algo ya revisado.
+    if (acto === 'review') {
+      const e = estadoRevision(this.revision(), r.id);
+      return this.puedeRevisar() && (e === 'sin_revisar' || e === 'devuelta') ? 'review' : null;
+    }
+    if (acto === 'approve') {
+      return this.puedeAprobar() && !this.calculeYo(r) && !revisoYo(this.revision(), r.id, this.yo()) ? 'approve' : null;
+    }
     if (acto === 'pay') return this.puedePagar() ? 'pay' : null;
     return null;
   }
@@ -1617,6 +1672,16 @@ export class ComercialComisionesComponent {
     if (!acto || this.actoPropio(r)) return null;
     if (acto === 'approve' && this.puedeAprobar() && this.calculeYo(r))
       return 'Tú calculaste esta corrida: la aprueba otra persona de Dirección.';
+    if (acto === 'approve' && this.puedeAprobar() && revisoYo(this.revision(), r.id, this.yo()))
+      return 'Tú diste el visto bueno: la aprueba otra persona de Dirección.';
+    if (acto === 'review') {
+      const e = estadoRevision(this.revision(), r.id);
+      if (e === 'sin_leer') return null;
+      if (e === 'devuelta') return this.puedeRevisar()
+        ? 'Cuando esté corregida, vuelve a darle tu visto bueno.'
+        : 'Se corrige y Prevención vuelve a revisarla.';
+      return 'La revisa Prevención (permiso «Revisar la catorcena de comisiones de ruta»).';
+    }
     return acto === 'approve'
       ? 'La aprueba Dirección (permiso «Aprobar comisiones de ruta»).'
       : 'La marca pagada Finanzas (permiso «Marcar pagadas las comisiones de ruta»).';
@@ -1624,6 +1689,8 @@ export class ComercialComisionesComponent {
 
   tituloActo(r: CommissionRunDetail): string {
     switch (this.proximoActo(r)) {
+      case 'review':
+        return estadoRevision(this.revision(), r.id) === 'devuelta' ? 'Devuelta por Prevención' : 'Falta la revisión de Prevención';
       case 'approve': return 'Falta aprobarla';
       case 'pay': return 'Falta marcarla pagada';
       default:
@@ -1637,9 +1704,14 @@ export class ComercialComisionesComponent {
 
   explicaActo(r: CommissionRunDetail): string {
     switch (this.proximoActo(r)) {
+      case 'review': {
+        const v = revisionDe(this.revision(), r.id);
+        if (v?.verdict === 'devuelta') return `Motivo: «${v.note ?? ''}».`;
+        return 'Prevención revisa que cada ruta tenga quién cobre y que los montos tengan sentido. '
+          + 'Después la aprueba Dirección.';
+      }
       case 'approve':
-        return 'El motor ya produjo el número y las compuertas pasan. Aprobar es un acto humano: '
-          + 'el motor nunca aprueba solo.';
+        return 'Prevención ya le dio su visto bueno. Aprobar es un acto humano: el motor nunca aprueba solo.';
       case 'pay':
         return 'Aprobada. Al marcarla pagada queda congelada — lo pagado no se recalcula.';
       default:
@@ -1668,6 +1740,98 @@ export class ComercialComisionesComponent {
     if (r.paid_at) partes.push(`pagada ${this.cuando(r.paid_at)}`);
     if (!partes.length) return 'sin sello de aprobación — entró como espejo del libro';
     return partes.join(' · ');
+  }
+
+  // ── [RD.C3.14] La revisión de Prevención ─────────────────────────────────────────────────
+  // ⛔ El candado lo pone la base: sin visto bueno de ESTA corrida, aprobar da 409. Esto sólo
+  // decide qué ofrecer y dice quién revisó.
+  readonly puedeRevisar = computed(() => this.perms.has(Permission.COMMERCIAL_COMMISSIONS_REVISAR));
+  readonly revision = signal<RevisionDeCorridaRD | null>(null);
+  readonly revisionFallo = signal(false);
+  readonly guardandoRev = signal(false);
+  readonly errRev = signal<string | null>(null);
+  readonly devolviendo = signal<{ runId: string; q: string; monto: number } | null>(null);
+  readonly dMotivo = signal('');
+  readonly motivoOk = computed(() => motivoValido(this.dMotivo()));
+
+  private cargarRevision(runId: string): void {
+    this.revisionFallo.set(false);
+    this.api.commissionRevision(runId).subscribe({
+      next: (rv) => { if (this.run()?.id === runId) this.revision.set(rv); },
+      error: () => { if (this.run()?.id === runId) this.revisionFallo.set(true); },
+    });
+  }
+
+  /** Quien revisa puede devolver mientras la corrida siga en borrador, aunque ya le haya dado su visto bueno. */
+  puedeDevolver(r: CommissionRunDetail): boolean {
+    if (!this.puedeRevisar() || r.status !== 'borrador' || this.costoRancio(r) || this.bloqueantes(r).length) return false;
+    const e = estadoRevision(this.revision(), r.id);
+    return e === 'sin_revisar' || e === 'visto_bueno';
+  }
+
+  selloRevision(r: CommissionRunDetail): string | null {
+    if (r.status !== 'borrador' && r.status !== 'aprobado' && r.status !== 'pagado') return null;
+    const v = revisionDe(this.revision(), r.id);
+    const antes = revisionesAnteriores(this.revision(), r.id);
+    const nota = antes ? ` Se volvió a calcular después de ${antes} revisión(es) anterior(es), que ya no valen.` : '';
+    if (!v) return nota ? nota.trim() : null;
+    const quien = v.created_by_name ?? 'Prevención';
+    const monto = v.total_a_pagar == null ? '' : ` por ${this.money(v.total_a_pagar)} sin impuestos`;
+    return (v.verdict === 'visto_bueno'
+      ? `Visto bueno de ${quien} ${this.cuando(v.created_at)}${monto}.`
+      : `Devuelta por ${quien} ${this.cuando(v.created_at)}.`) + nota;
+  }
+
+  confirmarVistoBueno(r: CommissionRunDetail): void {
+    const q = r.period ? `Q${r.period.period_no}` : 'esta catorcena';
+    this.confirm.confirm({
+      header: `Visto bueno a ${q}`,
+      message: `Das tu visto bueno a ${q} por ${this.money(r.total_a_pagar)} sin impuestos. Después la aprueba Dirección. `
+        + 'Queda con tu nombre y la hora.',
+      acceptLabel: 'Dar visto bueno', rejectLabel: 'Cancelar',
+      accept: () => this.revisar(r.id, 'visto_bueno', null),
+    });
+  }
+
+  abrirDevolver(r: CommissionRunDetail): void {
+    this.errRev.set(null);
+    this.dMotivo.set('');
+    this.devolviendo.set({ runId: r.id, q: r.period ? `Q${r.period.period_no}` : 'esta catorcena', monto: Number(r.total_a_pagar) });
+  }
+
+  cerrarDevolver(): void {
+    if (this.guardandoRev()) return;
+    this.devolviendo.set(null);
+  }
+
+  devolver(): void {
+    const d = this.devolviendo();
+    if (!d || !this.motivoOk()) return;
+    this.revisar(d.runId, 'devuelta', this.dMotivo().trim());
+  }
+
+  private revisar(runId: string, verdict: 'visto_bueno' | 'devuelta', note: string | null): void {
+    if (this.guardandoRev()) return;
+    this.guardandoRev.set(true);
+    this.errRev.set(null);
+    this.api.commissionRevisar(runId, { verdict, note, idempotency_key: crypto.randomUUID() }).subscribe({
+      next: (rv) => {
+        this.guardandoRev.set(false);
+        if (this.run()?.id === runId) this.revision.set(rv);
+        this.devolviendo.set(null);
+        this.toast.add({
+          severity: 'success',
+          summary: verdict === 'visto_bueno' ? 'Visto bueno guardado' : 'Corrida devuelta',
+          detail: verdict === 'visto_bueno' ? 'Ya la puede aprobar Dirección.' : 'Dirección no la aprueba hasta tu visto bueno.',
+        });
+      },
+      error: (e) => {
+        this.guardandoRev.set(false);
+        const msg = motivoComisiones(e, verdict === 'visto_bueno' ? 'guardar el visto bueno' : 'devolver la corrida');
+        if (this.devolviendo()) this.errRev.set(msg);
+        else this.toast.add({ severity: 'error', summary: 'No se guardó', detail: msg, life: 8000 });
+      },
+    });
   }
 
   readonly actuando = signal(false);
@@ -1716,6 +1880,7 @@ export class ComercialComisionesComponent {
       next: (detalle) => {
         this.actuando.set(false);
         this.run.set(detalle);
+        this.cargarRevision(detalle.id);
         this.toast.add({
           severity: 'success',
           summary: accion === 'approve' ? 'Aprobada' : accion === 'pay' ? 'Marcada pagada' : 'Anulada',

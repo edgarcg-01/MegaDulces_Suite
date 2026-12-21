@@ -2501,6 +2501,14 @@ export class ComercialService {
       params: new HttpParams().set('route_code', routeCode).set('dia', dia),
     });
   }
+  /** `[RD.C2.7]` La revisión de Prevención de una corrida: la vigente y el historial de la catorcena. */
+  commissionRevision(runId: string) {
+    return this.http.get<RevisionDeCorridaRD>(`${this.base}/commissions/runs/${runId}/revision`);
+  }
+  /** `[RD.C2.7]` Prevención da su visto bueno o la devuelve con su motivo. Sólo agrega. */
+  commissionRevisar(runId: string, body: { verdict: 'visto_bueno' | 'devuelta'; note: string | null; idempotency_key: string }) {
+    return this.http.post<RevisionDeCorridaRD>(`${this.base}/commissions/runs/${runId}/revision`, body);
+  }
   /** borrador → aprobado → pagado. El motor calcula; aprobar es humano. */
   commissionSetStatus(runId: string, accion: 'approve' | 'pay' | 'void') {
     return this.http.post<CommissionRunDetail>(`${this.base}/commissions/runs/${runId}/${accion}`, {});
@@ -5340,6 +5348,27 @@ export interface ExplicacionRD {
   suite_amount: number | string | null; typed_amount: number | string | null;
   reason_code: MotivoDiferenciaRD | null; note: string | null; created_at: string; created_by_name: string | null;
 }
+/** `[RD.C1.6]` Una revisión de Prevención. Los totales son los que se revisaron, sin impuestos. */
+export interface RevisionRD {
+  id: string;
+  run_id: string;
+  verdict: 'visto_bueno' | 'devuelta';
+  note: string | null;
+  total_a_pagar: number | null;
+  total_neto: number | null;
+  created_at: string;
+  created_by: string;
+  created_by_name: string | null;
+}
+export interface RevisionDeCorridaRD {
+  run_id: string;
+  run_status: string;
+  /** La última revisión de ESTA corrida; null = nadie la ha revisado. */
+  vigente: RevisionRD | null;
+  /** Las de toda la catorcena, la más nueva primero (las de corridas anteriores traen otro run_id). */
+  historial: RevisionRD[];
+}
+
 export interface CommissionRunDetail {
   id: string; status: string; total_subtotal: string | number; total_venta: string | number;
   total_comision: string | number; total_a_pagar: string | number;
