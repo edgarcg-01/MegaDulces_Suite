@@ -79,7 +79,7 @@ describe('[PDV.SEG] tickets del turno — lista, reimpresión y devolución', ()
     const despues = ticketsDelTurno(await delTurno()).find((t) => t.ticket_id === 't1')!;
     expect(despues.impresiones).toBe(2);
     expect(marcaConCopia('TICKET DE PRÁCTICA', 0)).toBe('TICKET DE PRÁCTICA');
-    expect(marcaConCopia('TICKET DE PRÁCTICA', 2)).toBe('TICKET DE PRÁCTICA · COPIA 2');
+    expect(marcaConCopia('TICKET DE PRÁCTICA', 2)).toBe('TICKET DE PRÁCTICA - COPIA 2');
   });
 
   it('la copia impresa dice el mismo total que el ticket cobrado', async () => {

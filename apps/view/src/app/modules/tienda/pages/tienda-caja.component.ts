@@ -1238,8 +1238,11 @@ export class TiendaCajaComponent implements OnDestroy {
     this.mandarAImprimir(datos, copia, ligaFactura(this.tokenFactura()));
   }
 
-  /** Manda el ticket ya anotado: al programa de la caja si está listo, si no por el navegador. */
-  private mandarAImprimir(datos: DatosTicketCaja, copia: number, urlFactura: string | null): void {
+  /**
+   * Manda el ticket ya anotado: al programa de la caja si está listo, si no por el navegador. `listo` es el aviso cuando la
+   * impresora lo recibió (uno solo: el del programa llega después y taparía otro que se pusiera antes).
+   */
+  private mandarAImprimir(datos: DatosTicketCaja, copia: number, urlFactura: string | null, listo = 'Ticket enviado a la impresora.'): void {
     const ticket = { ...ticketDeCaja(datos), marca: marcaConCopia(MARCA_PRACTICA, copia) };
     // `[PDV.AGT]` R1: con el programa de la caja, el mismo texto va directo a la impresora y corta. Si falla NO se manda
     // por el navegador: la impresora por omisión de Windows podría ser otra, y el ticket saldría dos veces o donde no es.
@@ -1252,11 +1255,12 @@ export class TiendaCajaComponent implements OnDestroy {
         fiscal: null, urlFactura,
       }, ancho), ancho);
       void this.agente.enviar(crypto.randomUUID(), bytes).then((err) =>
-        err ? this.avisar('error', err + ' Luego vuelve a dar F9.') : this.avisar('ok', 'Ticket enviado a la impresora.'));
+        err ? this.avisar('error', err + ' Luego vuelve a dar F9.') : this.avisar('ok', listo));
       return;
     }
     const ok = imprimirTicketVenta(ticket, { mostrador: true });
     if (!ok) this.avisar('error', 'No se pudo preparar la impresión. Vuelve a dar F9.');
+    else if (copia) this.avisar('ok', listo);
   }
 
   private siguienteCliente(): void {
@@ -1337,8 +1341,9 @@ export class TiendaCajaComponent implements OnDestroy {
     const tk = this.tickets();
     if (tk) this.tickets.set({ ...tk, lista: tk.lista.map((x) => (x.ticket_id === t.ticket_id ? { ...x, impresiones: x.impresiones + 1 } : x)) });
     // La copia no lleva el QR de factura: el código vive sólo en la pantalla del cobro, y al libro va su huella.
-    this.mandarAImprimir(datos, copia, null);
-    this.avisar('ok', copia ? 'Copia ' + copia + ' del ticket ' + t.folio + ' anotada y enviada a imprimir.' : 'Ticket ' + t.folio + ' anotado y enviado a imprimir.');
+    this.mandarAImprimir(datos, copia, null, copia
+      ? 'Copia ' + copia + ' del ticket ' + t.folio + ' enviada a la impresora; quedó anotada.'
+      : 'Ticket ' + t.folio + ' enviado a la impresora; quedó anotado.');
   }
 
   /**

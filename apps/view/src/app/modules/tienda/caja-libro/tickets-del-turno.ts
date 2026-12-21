@@ -134,7 +134,8 @@ export function lineasDelTicket(t: Pick<TicketDelTurno, 'renglones'>): LineaCaja
 
 /** Lo que dice arriba del papel: la marca, y desde la segunda impresión «COPIA n». */
 export function marcaConCopia(marca: string, copia: number): string {
-  return copia > 0 ? marca + ' · COPIA ' + copia : marca;
+  // Con guion y no con «·»: la impresora usa la tabla PC850, donde «·» no existe y saldría «?».
+  return copia > 0 ? marca + ' - COPIA ' + copia : marca;
 }
 
 /** `[PDV.SEG]` PDV.25 — Cada impresión del ticket, ANTES de mandarla: la original es la copia 0. */
