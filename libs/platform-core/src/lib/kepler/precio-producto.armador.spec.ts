@@ -70,7 +70,7 @@ describe('la aritmética de Kepler [CPK.1.2]', () => {
 
   it('despeja el markup de 4 decimales que da el precio, o dice que no hay ninguno', () => {
     expect(despejarMarkup('2.83', '2.50', '0', '0')).toBe('13.2000');
-    const m = despejarMarkup('12.96', '10.00', '0', '-8')!;
+    const m = despejarMarkup('12.96', '10.00', '0', '-8') as string;
     expect(precioKepler('10.00', m, '0', '-8').guardado).toBe('12.96');
     expect(despejarMarkup('50000.02', '50000.00', '0', '0')).toBeNull(); // un paso de markup mueve 5 centavos
     expect(despejarMarkup('3.00', '0.00', '0', '0')).toBeNull();
@@ -182,7 +182,7 @@ describe('el plan, casilla por casilla [CPK.1.2]', () => {
     const [p03] = planes;
     expect(casilla(p03, 'kdii', 'c77')).toMatchObject({ nuevo: '2.60' });
     expect(casilla(p03, 'kdii', 'c90')).toBeUndefined();
-    expect(precioKepler('2.60', casilla(p03, 'kdii', 'c87')!.nuevo, '0', '0').guardado).toBe('2.75');
+    expect(precioKepler('2.60', casilla(p03, 'kdii', 'c87')?.nuevo ?? '', '0', '0').guardado).toBe('2.75');
     // el volumen tampoco se mueve (D3): el markup del tramo absorbe y su precio no se escribe
     expect(casilla(p03, 'kdpv_prod_util', 'c7')).toBeUndefined();
     expect(casilla(p03, 'kdpv_prod_util', 'c6')).toMatchObject({ renglon: 'PZA|0', anterior: '5.0000', nuevo: '1.1538' });

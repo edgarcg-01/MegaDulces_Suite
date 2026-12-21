@@ -262,7 +262,7 @@ export function armarPlanDePrecioEnServidor(e: EstadoDePrecioEnServidor, propues
     plan.avisos.push(`la ficha no tiene el costo del primer renglón de la lista en el peldaño ${desalineados.map((p) => p + 1).join(', ')}: al guardar, Kepler lo copia y el precio se mueve aunque el cambio sea otro`);
 
   // 1 · La lista y el costo que la ficha va a copiar.
-  let lista = e.lista.map((r) => ({ ...r }));
+  const lista = e.lista.map((r) => ({ ...r }));
   if (propuesta.kind === 'supplier_cost' || propuesta.kind === 'branch_cost') {
     const r = lista.find((x) => x.proveedor === propuesta.proveedor);
     if (!r) { plan.motivos.push(`el proveedor ${propuesta.proveedor} no tiene renglón en la lista de esta base`); return plan; }
