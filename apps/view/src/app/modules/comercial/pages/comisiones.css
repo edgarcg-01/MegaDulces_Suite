@@ -230,3 +230,18 @@
    celular dense-table.css esconde el pie al apilar, y el total ya está fuera de la tabla: la tira
    de cifras en la quincena, y «$X hoy → $Y» encima de la simulación. */
 tr.cm-total > td { border-top:2px solid var(--border-color); font-variant-numeric:tabular-nums; }
+/* [RD.C3.1] Lo que se vio al mirar la quincena en prod (1440 y 390 px, 2026-12-21):
+   · una cifra no se parte en dos renglones («12 / 12», «−$51,250.96»);
+   · el encabezado se acomoda en dos renglones si no cabe (a 390 px cortaba «Venta medida»);
+   · en angosto la tira rotula sólo la catorcena elegida, la de hoy y una de cada cuatro: con las
+     27 rotuladas se encimaban. Cada botón conserva su nombre en el title;
+   · en la ficha apilada el nombre del chofer se lee completo. */
+td.comm-num { white-space:nowrap; }
+.cm-head { flex-wrap:wrap; }
+.cm-head > div:first-child { flex:1 1 18rem; min-width:0; }
+@media (max-width: 40rem) {
+  .cm-q:not(.sel):not(.hoy):not(:nth-child(4n+1)) .cm-q-n { visibility:hidden; }
+}
+@container densetable (max-width: 34rem) {
+  td.cm-name { max-width:none; white-space:normal; overflow:visible; }
+}
