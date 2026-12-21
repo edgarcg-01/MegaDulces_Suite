@@ -23,6 +23,9 @@ import {
   type Criterio, type EditarCriterio, type MarcarDto, type ObjetivoMarca,
 } from './commission-objective.service';
 import { CommissionSolicitudesService, type SolicitudTecleada } from './commission-solicitudes.service';
+import {
+  CommissionCotejoService, type CotejoGuardado, type GuardarExplicacion, type GuardarPareja,
+} from './commission-cotejo.service';
 
 /** Lo que `RolesGuard` deja en `request.user`: el mapa y los roles FRESCOS de DB, no los del token. */
 interface ActorComisiones {
@@ -55,6 +58,7 @@ export class CommercialCommissionsController {
     private readonly beneficiariosSvc: CommissionBeneficiariosService,
     private readonly defs: BusinessDefinitionsService,
     private readonly solicitudesSvc: CommissionSolicitudesService,
+    private readonly cotejoSvc: CommissionCotejoService,
   ) {}
 
   /**
@@ -481,6 +485,33 @@ export class CommercialCommissionsController {
   @ApiOperation({ summary: 'Las solicitudes de gasto de comisiones tecleadas en la catorcena, con sus renglones en orden' })
   solicitudesTecleadas(@Param('id', new ParseUUIDPipe()) id: string): Promise<SolicitudTecleada[]> {
     return this.solicitudesSvc.tecleadasDelPeriodo(id);
+  }
+
+  /**
+   * `[RD.C2.5]` El cotejo guardado de la catorcena: la pareja de cada solicitud de la Suite y la
+   * explicación vigente de cada renglón. Lo ve quien ve comisiones.
+   */
+  @Get('periods/:id/cotejo')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_VER)
+  @ApiOperation({ summary: 'Con qué solicitud tecleada se compara cada una de la Suite, y por qué difiere cada renglón' })
+  cotejo(@Param('id', new ParseUUIDPipe()) id: string): Promise<CotejoGuardado> {
+    return this.cotejoSvc.leer(id);
+  }
+
+  /** `[RD.C2.5]` Elige (o quita) la tecleada con la que se compara una solicitud de la Suite. Sólo agrega. */
+  @Post('periods/:id/cotejo/pairings')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_CONCILIAR)
+  @ApiOperation({ summary: 'Guarda la pareja de una solicitud. Body: `{ group_key, proof_id|null, idempotency_key }`' })
+  cotejoPareja(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: GuardarPareja): Promise<CotejoGuardado> {
+    return this.cotejoSvc.guardarPareja(id, body);
+  }
+
+  /** `[RD.C2.5]` Explica (o quita la explicación de) un renglón, con los montos con que se explicó. Sólo agrega. */
+  @Post('periods/:id/cotejo/explanations')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_CONCILIAR)
+  @ApiOperation({ summary: 'Guarda por qué difiere un renglón. `reason_code: null` la quita; «other» exige nota' })
+  cotejoExplicacion(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: GuardarExplicacion): Promise<CotejoGuardado> {
+    return this.cotejoSvc.guardarExplicacion(id, body);
   }
 
   @Post('runs/:id/approve')

@@ -1,4 +1,4 @@
-import type { CommissionLine } from '../comercial.service';
+import type { CommissionLine, ExplicacionRD, MotivoDiferenciaRD } from '../comercial.service';
 import { CODIGO_VECINAL } from './comisiones-comun';
 
 /**
@@ -173,13 +173,59 @@ export function emparejar(
   return pares;
 }
 
+/** Un renglón pide explicación si difiere o si sólo está de un lado (y del lado de la Suite, sólo si cobra). */
+export function pideExplicacion(p: Par): boolean {
+  return p.veredicto === 'difiere'
+    || p.veredicto === 'solo_tecleado'
+    || (p.veredicto === 'solo_suite' && !!p.suite?.genera);
+}
+
 /** Cuántos renglones piden una explicación: los que difieren y los que sólo están de un lado. */
 export function porExplicar(pares: readonly Par[]): number {
-  return pares.filter((p) => p.veredicto === 'difiere'
-    || (p.veredicto === 'solo_tecleado')
-    || (p.veredicto === 'solo_suite' && !!p.suite?.genera)).length;
+  return pares.filter(pideExplicacion).length;
 }
 
 export function sumaTecleada(pares: readonly Par[]): number {
   return pesos(pares.reduce((s, p) => s + cent(p.tecleado?.amount ?? 0), 0));
+}
+
+/**
+ * `[RD.C2.5]` La llave con que se guarda la explicación de un renglón: la ruta si tiene lado de la
+ * Suite (la ruta no cambia aunque cambie el emparejamiento), y si no, la solicitud y el renglón
+ * tecleados.
+ */
+export function claveDeRenglon(p: Par, proofId: string | null): string {
+  if (p.suite) return `r:${p.suite.route_code}`;
+  return `t:${proofId ?? '-'}:${p.tecleado?.line_no ?? '-'}`;
+}
+
+/** Lo que la Suite pagaría en ese renglón, en pesos (cero si no genera), o null si no hay lado de la Suite. */
+export function montoSuite(p: Par): number | null {
+  return p.suite ? pesos(efectivo(p.suite)) : null;
+}
+
+/**
+ * `[RD.C2.5]` Si la explicación guardada todavía es la de este renglón: se guardó con dos montos, y
+ * si la corrida o lo tecleado cambiaron, ya explica otra diferencia. Se dice; no se da por explicada.
+ */
+export function explicacionVigente(p: Par, e: ExplicacionRD | undefined): 'vigente' | 'otros_montos' | null {
+  if (!e || !e.reason_code) return null;
+  const igual = (a: number | string | null, b: number | null) =>
+    (a == null && b == null) || (a != null && b != null && cent(Number(a)) === cent(b));
+  return igual(e.suite_amount, montoSuite(p)) && igual(e.typed_amount, p.tecleado?.amount ?? null) ? 'vigente' : 'otros_montos';
+}
+
+/** `[RD.C2.5]` Los motivos, en el orden en que se ofrecen, con su texto en pantalla. */
+export const MOTIVOS_RD: readonly { value: MotivoDiferenciaRD; label: string }[] = [
+  { value: 'other_deduction', label: 'Se descuenta otra cantidad (nómina u otra)' },
+  { value: 'different_person', label: 'Se le pagó a otra persona' },
+  { value: 'typing_error', label: 'Error al teclear' },
+  { value: 'suite_error', label: 'La Suite lo calcula mal' },
+  { value: 'not_in_suite', label: 'La Suite no la calcula' },
+  { value: 'rounding', label: 'Redondeo' },
+  { value: 'other', label: 'Otra razón (escribe cuál)' },
+];
+
+export function motivoTxt(m: MotivoDiferenciaRD | null | undefined): string {
+  return MOTIVOS_RD.find((x) => x.value === m)?.label ?? '—';
 }

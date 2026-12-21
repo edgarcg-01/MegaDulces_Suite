@@ -2458,6 +2458,22 @@ export class ComercialService {
   commissionSolicitudesTecleadas(periodId: string) {
     return this.http.get<SolicitudTecleadaRD[]>(`${this.base}/commissions/periods/${periodId}/solicitudes-tecleadas`);
   }
+  /** `[RD.C2.5]` El cotejo guardado de la catorcena (pareja de cada solicitud y explicación de cada renglón). */
+  commissionCotejo(periodId: string) {
+    return this.http.get<CotejoRD>(`${this.base}/commissions/periods/${periodId}/cotejo`);
+  }
+  /** `[RD.C2.5]` Guarda con qué tecleada se compara una solicitud de la Suite (`proof_id: null` = ninguna). */
+  commissionCotejoPareja(periodId: string, body: { group_key: string; proof_id: string | null; idempotency_key: string }) {
+    return this.http.post<CotejoRD>(`${this.base}/commissions/periods/${periodId}/cotejo/pairings`, body);
+  }
+  /** `[RD.C2.5]` Guarda por qué difiere un renglón (`reason_code: null` quita la explicación). */
+  commissionCotejoExplicacion(periodId: string, body: {
+    group_key: string; row_key: string; route_code: string | null; proof_id: string | null; line_no: number | null;
+    suite_amount: number | null; typed_amount: number | null; reason_code: MotivoDiferenciaRD | null; note: string | null;
+    idempotency_key: string;
+  }) {
+    return this.http.post<CotejoRD>(`${this.base}/commissions/periods/${periodId}/cotejo/explanations`, body);
+  }
   /** `[RD.111]` Por qué una ruta cobra lo que cobra: escalones, bonos y la venta día por día. */
   commissionDesglose(routeCode: string, periodId: string, scaleId: string | null | undefined) {
     let params = new HttpParams().set('route_code', routeCode).set('period_id', periodId);
@@ -5262,6 +5278,22 @@ export interface SolicitudTecleadaRD {
   kepler_expense_folio: string | null;
   kepler_expense_status: string | null;
   renglones: { line_no: number; amount: number; project_code: string | null; department_code: string | null }[];
+}
+
+/** `[RD.C2.5]` Por qué difiere un renglón. Los mismos códigos que el CHECK de la base. */
+export type MotivoDiferenciaRD =
+  'rounding' | 'other_deduction' | 'different_person' | 'not_in_suite' | 'typing_error' | 'suite_error' | 'other';
+
+/** `[RD.C2.5]` El cotejo guardado de una catorcena: la pareja vigente de cada solicitud y cada explicación vigente. */
+export interface CotejoRD {
+  parejas: { group_key: string; proof_id: string | null; created_at: string; created_by_name: string | null }[];
+  explicaciones: ExplicacionRD[];
+}
+export interface ExplicacionRD {
+  group_key: string; row_key: string; route_code: string | null; proof_id: string | null; line_no: number | null;
+  /** Los montos con los que se explicó, sin impuestos. Si hoy son otros, la explicación ya no vale. */
+  suite_amount: number | string | null; typed_amount: number | string | null;
+  reason_code: MotivoDiferenciaRD | null; note: string | null; created_at: string; created_by_name: string | null;
 }
 export interface CommissionRunDetail {
   id: string; status: string; total_subtotal: string | number; total_venta: string | number;

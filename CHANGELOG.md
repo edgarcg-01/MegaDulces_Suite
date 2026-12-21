@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Added — Comercial › Comisiones: Solicitudes, el cotejo se guarda (RD.C3.12 · 2026-12-20)
+- Elegir con qué solicitud tecleada se compara cada solicitud de la Suite se guarda al momento, con quién la eligió y cuándo.
+- Cada renglón que difiere tiene «Explicar»: un motivo (redondeo, otra deducción, otra persona, error al teclear, la Suite calcula mal, la Suite no la calcula u otra razón) y una nota. Si los montos cambian después, la pantalla dice «se explicó con otros montos» y lo vuelve a contar por explicar.
+- Llave nueva «Explicar diferencias de comisiones de ruta» (`COMMERCIAL_COMMISSIONS_CONCILIAR`) para Prevención, Prevención auxiliar y Dirección; Prevención recibe además la de ver comisiones. Hay que volver a entrar para que aplique.
+- Internal: migración `20261220185908` (dos tablas que sólo agregan, RLS por tenant), `GET/POST commercial/commissions/periods/:id/cotejo…`. Nada va a Kepler.
+
 ### Added — Comercial › Comisiones: Solicitudes, en ensayo (RD.C3.11 · 2026-12-20)
 - Pestaña nueva en Comisiones: por cada solicitud de gasto que armaría la Suite con la catorcena (una por zona y tipo, un renglón por chofer), pone al lado los renglones de la solicitud que se tecleó y dice cuáles cuadran, cuáles difieren y cuáles quedaron solos.
 - La persona elige con qué solicitud tecleada se compara cada una, porque lo tecleado no dice a quién se paga. Telemarketing y lo que no tiene pareja se listan aparte; los supervisores, sin solicitud.
