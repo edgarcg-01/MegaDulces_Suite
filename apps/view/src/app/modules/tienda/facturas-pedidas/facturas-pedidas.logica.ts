@@ -1,3 +1,4 @@
+import type { SolicitudAltaBody } from '@megadulces/contracts';
 import type { EstadoPedidoFactura, PedidoFacturaSucursal } from '@megadulces/contracts/pos/protocolo-caja';
 
 /**
@@ -71,3 +72,69 @@ export const celularLegible = (c: string | null): string => (c && /^\d{10}$/.tes
 
 /** El folio fiscal acortado para una lista (los primeros 8 y los últimos 4); el completo va en su `title` y al copiar. */
 export const folioCorto = (u: string): string => (u.length > 16 ? `${u.slice(0, 8)}…${u.slice(-4)}` : u);
+
+/** Los RFC genéricos del SAT (público en general, extranjero) no son una persona: no se registran como cliente. */
+const RFC_GENERICOS = ['XAXX010101000', 'XEXX010101000'];
+
+/**
+ * R3 (D3 b): qué se ofrece para registrar al cliente que pidió guardar sus datos. `registrar` = el botón, con lo que hace;
+ * `no` = por qué no hay botón, en una línea; `null` = el cliente no pidió registrarse, o ya hay solicitud (se muestra ésa).
+ */
+export function registroDelPedido(p: PedidoFacturaSucursal): { accion: 'registrar' | 'no'; texto: string } | null {
+  if (!p.registrar) return null;
+  if (p.alta) return null; // ya hay solicitud: la pantalla muestra su folio y su estado
+  if (p.practica) return { accion: 'no', texto: 'Es un pedido de práctica: el cliente no se registra.' };
+  if (RFC_GENERICOS.includes(p.rfc)) return { accion: 'no', texto: 'Con el RFC genérico no se registra un cliente.' };
+  return { accion: 'registrar', texto: 'Crea su solicitud en Alta de clientes con estos datos y su celular.' };
+}
+
+/** El estado de la solicitud de alta en palabras de la sucursal: qué sigue y quién lo hace. */
+export function textoAlta(a: NonNullable<PedidoFacturaSucursal['alta']>): string {
+  switch (a.estado) {
+    case 'credito_por_aprobar': return `Registro ${a.folio}: espera a Crédito y Cobranza.`;
+    case 'lista_para_kepler': return `Registro ${a.folio}: falta darlo de alta en Kepler.`;
+    case 'ligada': return `Ya es cliente de Kepler${a.kepler_clave ? ` (clave ${a.kepler_clave})` : ''} · ${a.folio}.`;
+    case 'cancelada': return `Registro ${a.folio}: cancelado.`;
+  }
+}
+
+/**
+ * La solicitud de Alta de clientes que sale del pedido: los datos que el cliente ya capturó, sin pedir nada más (lo que el
+ * sistema ya sabe no se teclea). El celular va al primer teléfono de la ficha de Kepler; el estado lo pone el servidor por
+ * el código postal. Lo que no cabe en una casilla de Kepler lo marca la revisión del alta, nunca se corta aquí.
+ */
+export function solicitudAltaDelPedido(p: PedidoFacturaSucursal): SolicitudAltaBody {
+  return {
+    branch: p.warehouse_code,
+    origen: 'manual',
+    tipo_persona: p.rfc.length === 12 ? 'moral' : 'fisica',
+    rfc: p.rfc,
+    nombre_fiscal: p.razon_social,
+    regimen_fiscal: p.regimen_fiscal,
+    codigo_postal_fiscal: p.codigo_postal,
+    uso_cfdi: p.uso_cfdi,
+    ficha: {
+      nombre: p.razon_social, direccion_1: '', direccion_2: '', estado: '', codigo_postal: p.codigo_postal,
+      telefono_1: p.celular ?? '', telefono_2: '', telefono_3: '', rfc: p.rfc, curp: '', email: p.correo ?? '',
+    },
+    comentarios: `Pidió guardar sus datos al pedir su factura con el QR del ticket ${p.folio}.`,
+  };
+}
+
+/**
+ * Lo que dijo Alta de clientes al rechazar el registro, en una línea que la sucursal pueda usar. Un dato que no se puede
+ * guardar dice cuál (de la revisión del alta); un cliente que ya está en Kepler no se confirma desde aquí: no hace falta
+ * duplicarlo, y si de verdad es otra persona, se da de alta en Alta de clientes. `null` = se usa el motivo general.
+ */
+export function motivoDelAlta(status: number, cuerpo: unknown): string | null {
+  const c = (cuerpo && typeof cuerpo === 'object' ? cuerpo : {}) as {
+    message?: unknown; revision?: { hallazgos?: { gravedad?: string; mensaje?: string }[] };
+  };
+  const msg = typeof c.message === 'string' ? c.message : '';
+  if (status === 409 && msg.includes('confírmalo')) {
+    return msg.replace(/\s*Si de verdad es otra ficha, confírmalo\.?\s*$/, '') + ' No hace falta registrarlo otra vez; si es otra persona, dala de alta en Alta de clientes.';
+  }
+  const bloquean = (c.revision?.hallazgos ?? []).filter((h) => h.gravedad === 'bloquea' && h.mensaje).map((h) => h.mensaje as string);
+  if (status === 400 && bloquean.length) return `No se pudo registrar: ${bloquean.join(' ')}`;
+  return null;
+}

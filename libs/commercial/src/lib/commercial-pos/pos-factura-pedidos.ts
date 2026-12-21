@@ -76,11 +76,12 @@ export async function pedidosDeLaSucursal(
       registrar: r['registrar'] === true, celular: (r['celular'] as string | null) ?? null,
       pedido_at: iso(r['pedido_at']), vence_at: iso(r['vence_at']), cfdi,
     };
-    return { ...base, estado: estadoDelPedidoFactura(base, ahora), candidatos: [] };
+    return { ...base, estado: estadoDelPedidoFactura(base, ahora), candidatos: [], alta: null };
   });
 
   const porFacturar = pedidos.filter((p) => p.estado === 'por_facturar');
   if (porFacturar.length) await proponerCandidatos(trx, tenantId, porFacturar, hoy);
+  if (pedidos.length) await altaDeCadaRfc(trx, tenantId, pedidos);
 
   const { rows: [u] } = await trx.raw(
     `/* pdv:factura-pedidos-testigo */ SELECT max(created_at) AS ultimo FROM fiscal.cfdis WHERE tenant_id = ? AND rol = 'emitidas'`, [tenantId]);
@@ -110,6 +111,33 @@ async function proponerCandidatos(trx: Knex | Knex.Transaction, tenantId: string
       .filter((r) => r['t_rfc'] === p.rfc && new Date(r.fecha as string).toISOString() >= p.pedido_at && vigente(r, hoy))
       .slice(0, 5)
       .map((r) => ({ uuid: String(r.uuid), total: n2(r['t_total']), fecha: iso(r.fecha) }));
+  }
+}
+
+/**
+ * R3: la solicitud de Alta de clientes más reciente de cada RFC que no está cancelada (de cualquier fecha). Se liga por el
+ * RFC, la identidad fiscal; los RFC genéricos del SAT no se ligan (no son una persona). Llena `alta` de cada pedido.
+ */
+async function altaDeCadaRfc(trx: Knex | Knex.Transaction, tenantId: string, pedidos: PedidoFacturaSucursal[]): Promise<void> {
+  const rfcs = [...new Set(pedidos.map((p) => p.rfc))].filter((r) => r !== 'XAXX010101000' && r !== 'XEXX010101000');
+  if (!rfcs.length) return;
+  const { rows } = await trx.raw(
+    `/* pdv:factura-pedidos-alta */
+     SELECT DISTINCT ON (upper(btrim(a.rfc))) upper(btrim(a.rfc)) AS rfc, a.folio_num, a.status,
+            nullif(btrim(coalesce(a.kepler_code, a.erp_customer_code, '')), '') AS clave
+       FROM commercial.customer_onboarding_requests a
+      WHERE a.tenant_id = ? AND a.deleted_at IS NULL AND a.status <> 'cancelada' AND upper(btrim(a.rfc)) = ANY(?::text[])
+      ORDER BY upper(btrim(a.rfc)), a.created_at DESC`,
+    [tenantId, rfcs],
+  );
+  const porRfc = new Map((rows as Array<Record<string, unknown>>).map((r) => [String(r['rfc']), r]));
+  for (const p of pedidos) {
+    const a = porRfc.get(p.rfc);
+    p.alta = a ? {
+      folio: `ALC-${String(a['folio_num']).padStart(5, '0')}`,
+      estado: a['status'] as NonNullable<PedidoFacturaSucursal['alta']>['estado'],
+      kepler_clave: (a['clave'] as string | null) ?? null,
+    } : null;
   }
 }
 

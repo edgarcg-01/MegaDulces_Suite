@@ -25,7 +25,7 @@
  */
 // Sólo el tipo: se borra al compilar, así que este archivo sigue sin pegar nada al bundle de la caja.
 import type { Freshness } from '../http/provenance.contract';
-import type { RegimenFiscalOpcion, UsoCfdiOpcion } from '../http/alta-clientes.contract';
+import type { EstadoSolicitudAlta, RegimenFiscalOpcion, UsoCfdiOpcion } from '../http/alta-clientes.contract';
 
 /** Sube cuando cambia la forma del evento o del texto canónico. La central rechaza versiones que no conoce. */
 export const PROTOCOLO_CAJA_VERSION = 1;
@@ -708,6 +708,12 @@ export interface PedidoFacturaSucursal {
    * nunca por el importe; el total va al lado como control.
    */
   candidatos: { uuid: string; total: number; fecha: string }[];
+  /**
+   * R3 (D3 b): la solicitud de Alta de clientes más reciente de ese RFC que no está cancelada, de cualquier fecha. La
+   * bandeja la muestra en vez del botón «Registrar cliente», para no pedir dos veces el alta del mismo RFC. Se liga por
+   * el RFC, que es la identidad fiscal; `null` si ese RFC no tiene solicitud viva.
+   */
+  alta?: { folio: string; estado: EstadoSolicitudAlta; kepler_clave: string | null } | null;
 }
 
 /** Cuántos días atrás trae la bandeja lo ya resuelto (facturados y vencidos), para el historial. Lo pendiente, todo. */

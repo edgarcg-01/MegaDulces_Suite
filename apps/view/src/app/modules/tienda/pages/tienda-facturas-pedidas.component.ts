@@ -14,8 +14,10 @@ import { MetricStripComponent, type MetricStripItem } from '../../../shared/comp
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { FacturasPedidasApi } from '../facturas-pedidas/facturas-pedidas.api';
+import { AltaClientesService } from '../../comercial/alta-clientes.service';
 import {
-  celularLegible, cuenta, datosParaCopiar, folioCorto, pendientes, porQueNoCuadra, resueltos, textoEstado, venceTexto,
+  celularLegible, cuenta, datosParaCopiar, folioCorto, motivoDelAlta, pendientes, porQueNoCuadra, registroDelPedido, resueltos, solicitudAltaDelPedido,
+  textoAlta, textoEstado, venceTexto,
 } from '../facturas-pedidas/facturas-pedidas.logica';
 
 /**
@@ -33,7 +35,7 @@ import {
  *  3. **Accesibilidad:** escritorio del mostrador, con Kepler en la misma computadora: cada dato con su botón de copiar; la
  *     factura que ya se timbró se propone sola («Es ésta») y sólo si no aparece se pega el folio; todo con teclado.
  *  4. **Ligas:** viene del QR del ticket (folio del ticket en la fila); va al CFDI (su folio fiscal, confirmado con el SAT); el
- *     cliente que pidió registrarse va a Alta de clientes (R3).
+ *     cliente que pidió registrarse va a Alta de clientes con un clic (R3): se ve el folio de su solicitud y en qué va.
  *  5. **¿Le toca?** Sí: la sucursal del ticket factura (D2 a). Cobranza y Contabilidad no la necesitan.
  */
 @Component({
@@ -145,6 +147,19 @@ import {
           @if (p.registrar) {
             <p class="fp-registro"><i class="pi pi-user-plus" aria-hidden="true"></i>
               Pidió guardar sus datos para sus próximas compras · celular {{ celular(p.celular) }}</p>
+            @if (p.alta; as a) {
+              <p class="fp-terc">{{ alta(a) }}</p>
+            } @else if (registro(p); as r) {
+              @if (r.accion === 'registrar') {
+                <div class="fp-alta">
+                  <button pButton type="button" icon="pi pi-user-plus" [outlined]="true" [disabled]="registrando()" (click)="registrar(p)">Registrar cliente</button>
+                  <span class="fp-terc">{{ r.texto }}</span>
+                </div>
+              } @else {
+                <p class="fp-terc">{{ r.texto }}</p>
+              }
+            }
+            @if (errorAlta(); as e) { <p class="fp-mal" role="alert">{{ e }}</p> }
           }
 
           <h2 class="fp-h">Folio fiscal</h2>
@@ -201,6 +216,7 @@ import {
     .fp-dato dt { color: var(--text-muted); font-size: var(--fs-sm); }
     .fp-dato dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
     .fp-registro { display: flex; gap: var(--sp-2); align-items: center; margin: var(--sp-3) 0 0; }
+    .fp-alta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-2); }
     .fp-cfdi { margin: 0 0 var(--sp-2); overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-sm); }
     .fp-cfdi .fp-terc { font-family: inherit; }
     .fp-cands { list-style: none; margin: 0 0 var(--sp-3); padding: 0; }
@@ -215,6 +231,7 @@ import {
 })
 export class TiendaFacturasPedidasComponent {
   private readonly api = inject(FacturasPedidasApi);
+  private readonly altas = inject(AltaClientesService);
 
   readonly res = rxResource({ stream: () => this.api.listar() });
   readonly pedidos = computed(() => this.res.value()?.pedidos ?? []);
@@ -229,6 +246,8 @@ export class TiendaFacturasPedidasComponent {
   readonly enviando = signal(false);
   readonly errorDar = signal<string | null>(null);
   readonly copiado = signal<string | null>(null);
+  readonly registrando = signal(false);
+  readonly errorAlta = signal<string | null>(null);
 
   readonly error = computed(() => {
     const e = this.res.error() as HttpErrorResponse | undefined;
@@ -249,6 +268,8 @@ export class TiendaFacturasPedidasComponent {
   readonly motivo = porQueNoCuadra;
   readonly datos = datosParaCopiar;
   readonly celular = celularLegible;
+  readonly registro = registroDelPedido;
+  readonly alta = textoAlta;
   readonly corto = folioCorto;
   readonly vence = (p: PedidoFacturaSucursal) => venceTexto(p, new Date());
   readonly dinero = (n: number) => Number(n).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' });
@@ -260,6 +281,7 @@ export class TiendaFacturasPedidasComponent {
     this.abiertoId.set(p.id);
     this.folio.set('');
     this.errorDar.set(null);
+    this.errorAlta.set(null);
     this.copiado.set(null);
   }
 
@@ -267,6 +289,28 @@ export class TiendaFacturasPedidasComponent {
 
   copiar(rotulo: string, valor: string): void {
     navigator.clipboard?.writeText(valor).then(() => this.copiado.set(rotulo), () => this.copiado.set(null));
+  }
+
+  /**
+   * R3: crea la solicitud de Alta de clientes con lo que el cliente ya capturó (un clic: nada se teclea otra vez). La
+   * revisión, los duplicados en Kepler y el alta en Kepler son de Alta de clientes, con su interruptor; si el RFC ya es
+   * cliente de Kepler, el alta lo dice y no se duplica.
+   */
+  registrar(p: PedidoFacturaSucursal): void {
+    if (this.registrando()) return;
+    this.registrando.set(true); // el doble clic no pide dos altas
+    this.errorAlta.set(null);
+    this.altas.crear(solicitudAltaDelPedido(p)).subscribe({
+      next: ({ solicitud: s }) => {
+        this.registrando.set(false);
+        const alta = { folio: s.folio, estado: s.estado, kepler_clave: null };
+        this.res.update((v) => (v ? { ...v, pedidos: v.pedidos.map((x) => (x.rfc === p.rfc ? { ...x, alta } : x)) } : v));
+      },
+      error: (e: HttpErrorResponse) => {
+        this.registrando.set(false);
+        this.errorAlta.set(motivoDelAlta(e.status, e.error) ?? motivoHttp(e, 'registrar al cliente'));
+      },
+    });
   }
 
   /** Da el folio fiscal (elegido de los propuestos o pegado). El estado que vuelve lo dice el SAT. */
