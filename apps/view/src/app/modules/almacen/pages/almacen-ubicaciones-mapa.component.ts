@@ -632,7 +632,10 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                            rasa y lo dice, en vez de fingir que es un mueble bajo. -->
                       <div class="ub-cara-bloque" [class.ub-sin-alto]="capa() === 'volumen' && altoDe(cara.id) === null"
                         [style.--ub-alto]="altoDe(cara.id)" [style.--ub-niveles]="rielesDe(cara.id)">
-                        <h3 class="ub-ph">{{ cara.nombre }}@if (capa() === 'volumen') {<span class="ub-vol-h">, {{ altoAria(cara.id) }}</span>}</h3>
+                        <!-- El copete se recorta a dos renglones en volumen (ver el CSS), así que el
+                             texto entero se ofrece también al puntero. Al lector de pantalla le
+                             llega completo igual: el recorte es visual, el texto sigue en el DOM. -->
+                        <h3 class="ub-ph" [title]="cara.nombre + (capa() === 'volumen' ? ', ' + altoAria(cara.id) : '')">{{ cara.nombre }}@if (capa() === 'volumen') {<span class="ub-vol-h">, {{ altoAria(cara.id) }}</span>}</h3>
                         @if (cara.frente; as fr) {
                           <!-- ⛔ [UB.CR.3.9] --ub-cols se declaraba en UN solo lugar del repo:
                                .ub-corredor, que vive dentro de la rejilla de pasillos. El
@@ -1149,8 +1152,26 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
       transform:skewX(-34deg); transform-origin:top left; pointer-events:none;
     }
     /* El copete: el cartel del pasillo se lee como el copete del mueble. Sólo fondo y una línea
-       por dentro — nada que cambie el alto del rótulo, que ya vive en la pista de la rejilla. */
-    .ub-croquis.volumen .ub-ph { background:var(--hover-bg); box-shadow:inset 0 -1px 0 var(--border-color); }
+       por dentro — nada que cambie el alto del rótulo, que ya vive en la pista de la rejilla.
+
+       ⛔ Y TOPE DE DOS RENGLONES, que es lo que la pantalla enseñó el 2026-12-18. Con fondo y sin
+       tope, en una cara angosta el cartel dejaba de ser un copete y se volvía el mueble entero, con
+       los cuadros de producto aplastados abajo. Medido en prod, en los 4 almacenes que tienen caras
+       dibujadas — alto del rótulo antes → después:
+         CEDIS              cara  60×220   162 px (74 % de la cara) → 36 px (38 %)
+         La Piedad Abastos  cara  32×328   270 px (82 %)            → 36 px (38 %)
+         Yurécuaro          cara  32×328   270 px (82 %)            → 36 px (38 %)
+         Padre Hidalgo      cara 352×94     36 px (38 %)            → 36 px (38 %)
+       Padre Hidalgo es el control: donde el rótulo ya entraba en dos renglones, la regla no cambia
+       nada. El texto completo no se pierde — sigue en el DOM para el lector de pantalla, se oye en
+       altoAria y queda en el title.
+       ⚠️ Lo que esto NO arregla: en una cara de 32 px el copete recortado dice «Anaquel de…» y no
+       identifica el pasillo. Para eso hace falta un rótulo corto propio de las caras angostas. */
+    .ub-croquis.volumen .ub-ph {
+      background:var(--hover-bg); box-shadow:inset 0 -1px 0 var(--border-color);
+      display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2;
+      overflow:hidden; text-overflow:ellipsis;
+    }
     /* Sin alto medido no hay pared: se dice con marco punteado, como [UB.CR.3.7] con el acomodo. */
     .ub-croquis.volumen .ub-sin-alto { outline:1px dashed var(--text-faint); outline-offset:3px; border-radius:var(--r-sm); }
     .ub-croquis.volumen .ub-sin-alto::after { content:none; }
