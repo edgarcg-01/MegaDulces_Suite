@@ -1,3 +1,10 @@
+<!-- INDICE-AUTO:INICIO -->
+
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER.INDICE.md`, que NO se versiona.
+> ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
+> Si falta, generalo con `npm run docs:indices`.
+
+<!-- INDICE-AUTO:FIN -->
 # Fase CPK — Costos y precios: la Suite escribe la ficha del producto en Kepler
 
 > Pedido de Francisco, 2026-12-20: *«escribir costos y precios desde la Suite en el catálogo de productos;
@@ -29,10 +36,10 @@ ESTADO:    ⬜ — investigación hecha, D1–D9 propuestas y confirmadas por Fr
 | **Tamaño** | **Grande.** ¿Dos papeles o más? Sí (propone, aprueba, enciende). ¿Escribe dinero? Sí (costo, margen y precio). ¿Cambia un dato que otras piezas leen? Sí: caja de Kepler, cotizaciones, preventa, factura no fiscal, etiquetas, PDV, analítica (§3.2). ¿Escribe en Kepler? Sí. ¿Evento con gente a la vez? No, pero un precio mal escrito se cobra al instante en las cajas de nueve sucursales. D5 amplía el alcance a toda la ficha: impuestos y claves del SAT (fiscal), unidades y factores (kárdex) y códigos de barras (cobro en caja). |
 | **Datos** | Todo medido en prod, sólo lectura, el 2026-12-20 (§2). El 2026-12-20 se leyó también el código de las formas de Kepler (§2.9). La fórmula de Kepler se reproduce en el 100 % del catálogo que vende. |
 | **Heredado** | Nada escribe hoy la ficha del producto. Sí existe la pieza que escribe la ficha del **cliente** casilla por casilla, con su interruptor, su bandeja de intentos y su ensayo con ROLLBACK (§3.1). Diez consumidores leen el precio o el costo (§3.2). |
-| **Decisiones** | D1–D9 propuestas y confirmadas por Francisco el 2026-12-20, con lo que implica cada una (§5, §5.1). Edgar validó D1–D9 el 2026-12-20. Nueva D10: ¿el costo de la ficha lleva IEPS? Quedan abiertos la segunda firma en cambios de costo (D4) y los 5 ejemplos de N5. Lo que esta fase no puede resolver: quién cambió cada precio hasta hoy, porque Kepler no lo guarda. |
+| **Decisiones** | D1–D9 propuestas y confirmadas por Francisco el 2026-12-20, con lo que implica cada una (§5, §5.1). Edgar validó D1–D9 el 2026-12-20. Nueva D10: ¿el costo de la ficha lleva IEPS? Nueva D11: ¿qué hace la Suite con un tramo de volumen que no sale de la fórmula? Además, el costo de una sucursal también conserva el volumen (§4.12), y eso lo confirma Francisco. Quedan abiertos la segunda firma en cambios de costo (D4) y los 5 ejemplos de N5. Lo que esta fase no puede resolver: quién cambió cada precio hasta hoy, porque Kepler no lo guarda. |
 | **Rebanadas** | R0 lo que falta medir · R1 propuesta y aprobación sin escribir, con el Concentrador de testigo · R2 la Suite escribe costo y margen (ola 1) en las 9 + el Concentrador · R3 ficha descriptiva (ola 2) · R4 unidades, códigos, impuestos y SAT (ola 3) · R5 cerrar la puerta vieja (§6). |
 | **Pruebas** | 32 escenarios con su respuesta, a la escala del pico (217 productos × 10 servidores, con fallos), y simulacro con gente en una copia (§7). La fecha del simulacro la fija Edgar. El plan ya pasó por una crítica adversarial en sólo lectura (§12). |
-| **Firma de Edgar** | **R1 firmada** el 2026-12-20 en la tarjeta de decisiones: validó «Arranca R1» y D1–D9 tal como las propuso Francisco. Queda por confirmar D9, que choca con la veda de la 02 (§5); D10 espera la propuesta de Francisco; el cambio de árbitro de D7 se le avisó en la tarjeta. R2 en vivo sigue sin firma: necesita el ensayo del escritor y su condición de 100 %. |
+| **Firma de Edgar** | **R1 firmada** el 2026-12-20 en la tarjeta de decisiones: validó «Arranca R1» y D1–D9 tal como las propuso Francisco. Queda por confirmar D9, que choca con la veda de la 02 (§5); D10 y D11 esperan la propuesta de Francisco; el cambio de árbitro de D7 se le avisó en la tarjeta. R2 en vivo sigue sin firma: necesita el ensayo del escritor y su condición de 100 %. |
 
 ---
 
@@ -161,9 +168,16 @@ markup y precio.
 - **Unidades:** entre 615 y 820 renglones por nivel apuntan a una unidad que la ficha ya no tiene.
 - **Recálculo:** **Kepler recalcula el precio de cada tramo** (sólo el precio, con el markup del tramo) cada vez
   que se guarda la ficha o el costo del proveedor. Sólo toca los tramos cuya unidad es una de las tres de la
-  ficha; los huérfanos no los toca. «Desde», «hasta» y el markup del tramo no se tocan en esas formas. Falta
-  saber por qué el ~30 % de los niveles 1 a 3 no cumple la fórmula, si Kepler los reescribe en cada guardado.
-  Hasta saberlo (R1), un producto con esos tramos no se habilita.
+  ficha; los huérfanos no los toca. «Desde», «hasta» y el markup del tramo no se tocan en esas formas.
+- **Por qué no cumplen (medido en R1 · C1, 2026-12-20, productos que venden):** las dos formas recalculan
+  **todos** los tramos de las tres unidades desde jun-2025, cada una por su camino. La de la ficha parte del costo
+  guardado; la de costos del Concentrador, del total de la lista **sin redondear**, con impuestos. La de costos de
+  **sucursal** omite los impuestos, y es un defecto: dejó 118 tramos así. De 116,187 tramos con precio, 97,182
+  salen por el primer camino y 9,278 por el segundo (91.6 %). Los 9,609 restantes no salen por ninguno y están
+  en 5,406 producto × sucursal: 5,546 difieren un centavo, 2,058 están más caros que la fórmula, 1,569 más
+  baratos, 266 difieren justo el IVA y 170 justo el IEPS. Aparte, 1,081 tramos están en precio 0, y 1,018 de
+  ellos tienen markup y «desde»: la próxima vez que se guarde la ficha, Kepler los llena.
+- Un producto con un tramo que no sale por ningún camino, o en 0, **no se habilita** hasta decidir D11.
 - **Qué nivel se cobra** lo decide cada venta (no derivable, `ERP_KEPLER.md` §2.7).
 
 ### 2.7 La bitácora de precios
@@ -354,6 +368,66 @@ y de ahí lo copian la caja y la ingesta.
     - El ajuste lleva adjunta la lista o el acuerdo que lo justifica.
     - Más adelante, el costo de una compra puntual viaja en la OC y en la recepción de la Suite (`[PQ.112]`), y
       no tiene que tocar la ficha (R5).
+11. **R1 · C0: lo que guarda la Suite** (`[CPK.1.1]`, diseño del 2026-12-20, ya con el «sí» de R1). Dos tablas en
+    `commercial`, sin copiar la ficha (punto 1):
+    - **`product_price_changes`, el cambio.** Una fila por cambio de un producto: qué se propone (`kind`:
+      costo de la lista, markup, precio, o costo de una sola sucursal con su lista o acuerdo adjunto, punto 10),
+      lo que se leyó para calcularlo (`inputs`), lo que capturó quien propone (`proposed`), la versión del
+      armador, el motivo, quién propuso y quién decidió. **Su contenido no se edita** (punto 8): un disparador
+      rechaza cualquier cambio a esas columnas; corregir es cancelar y proponer otro.
+    - **`product_price_change_fields`, el registro.** Una fila por casilla × servidor (las nueve y `SC`) × renglón
+      (proveedor, tramo, peldaño de la bitácora): el valor leído, el que va a escribir el plan y, en R1, **el que
+      dejó el Concentrador** y si es igual. Es el molde de `customer_field_changes` (`[ALC.7.2]`): el valor anterior
+      no es uno, es el de cada base. El plan vive aquí y no en la cabecera, para que no haya dos verdades.
+    - **El estado pasa por la máquina compartida** (`cambiarEstado()`, `analytics.state_machine_transitions`,
+      ley 3), máquina `product_price_change`. En R1: nace `proposed`; de ahí `approved`, `rejected`, `cancelled`
+      o `expired`; de `approved`, `captured` (la Suite la vio en las nueve), `expired` o `cancelled`. R2 agrega los
+      estados de la escritura con su propia migración.
+    - **Frenos en la base:** una sola operación activa (`proposed` o `approved`) por producto; quien propone no
+      decide (escenario 24); rechazar exige nota; `captured` exige el resultado de la comparación; app_runtime
+      no borra. Aislamiento por tenant con RLS forzado (ley 8).
+    - Se estudió `commercial.price_experiments` (punto de §3.1): es otro acto, un experimento con ramas y semilla,
+      no una propuesta con aprobación. No se reusa; su detección de «aplicada» es el precedente del testigo de R1.
+    - Las dos llaves (`proponer` y `aprobar`) nacen en C2, con los endpoints que protegen.
+12. **R1 · C1: el armador** (`[CPK.1.2]`, `libs/platform-core/src/lib/kepler/precio-producto.armador.ts`).
+    Funciones puras: con la ficha, la lista del proveedor y los tramos de una base, y la propuesta (costo de la
+    lista, markup, precio o costo de una sucursal), devuelve las casillas que cambian por servidor, o los
+    motivos por los que esa base no se escribe.
+    - **Aritmética de Kepler:** double, a texto con 6 decimales, y Postgres redondea la mitad lejos del cero
+      (2.825 se guarda 2.83). Contra el testigo de las nueve sucursales, en TypeScript, da **las mismas cifras**:
+      - precio: 19,083 peldaños no se reproducen, 404 de productos que venden, y casi todos son `AUD-DAT.47`;
+      - lista: 847 de 85,987;
+      - la ficha copia el primer renglón de la lista en 76,541 de 85,965;
+      - tramos: 106,460 de 116,187 salen por uno de los dos caminos.
+    - **Cada acto sigue la forma que reemplaza.** El markup y el precio, la de la ficha; el costo del proveedor,
+      la del Concentrador, en la cadena lista → proveedor de la ficha → costo y precio → bitácora (sólo si el
+      precio cambia al centavo, punto 3) → tramos. Si se le da un precio, despeja el markup de 4 decimales que lo
+      da exacto, o dice que no existe.
+    - **Dos desviaciones declaradas de Kepler, porque ahí Kepler se equivoca:**
+      - no copia el defecto de la forma de sucursal, que deja los tramos sin impuestos;
+      - si el proveedor cambiado no es el primero de la lista, cambia su renglón y no mueve los tramos. Kepler
+        los recalcularía con un costo que no es el de la ficha.
+
+      En el piloto contra el Concentrador (D6) estas dos se cuentan aparte.
+    - **Costo de una sucursal (punto 10):** ni el precio ni el volumen se mueven; el markup de la ficha y el de
+      cada tramo absorben la diferencia. Esto escribe el markup del tramo, cosa que las formas de Kepler no hacen
+      en ese acto. Es la consecuencia de D3 tal como se leyó; **Francisco la confirma**.
+    - **Prueba de no-cambio:** proponer lo que ya tiene la base no escribe nada. Pasa en 34,789 de 34,821
+      producto × sucursal habilitados. Los 32 restantes tienen la ficha desalineada con su lista: al guardar,
+      Kepler copia el costo del primer renglón y el precio se mueve. La Suite lo muestra con un aviso. Si el
+      único efecto es mover tramos un centavo por el camino de cálculo, el plan sale vacío.
+    - **Lo que frena** (de 42,170 producto × sucursal que venden, se habilitan 34,821, el 82.6 %):
+      - un tramo que no sale de la fórmula: 6,156 (D11);
+      - la promoción 0.01: 951;
+      - la ficha que no reproduce su precio (D10): 212;
+      - la escalera corrida: 99;
+      - el producto sin lista: 7.
+
+      Además, un renglón de la lista que no sale de su costo y sus descuentos frena el cambio de costo. Puede
+      traer el tercer descuento, que el ODS no lee, y el lector de R2 lo leerá de Kepler.
+    - **Pruebas:** 20 de 20 en la prueba unitaria; cuatro mutantes atrapados (redondeo binario, sin el camino del
+      Concentrador, sin el freno de D10, volumen que se mueve en el costo de sucursal); tipos limpios. La corrida
+      contra el testigo y sus datos quedan fuera del repo.
 
 ---
 
@@ -373,6 +447,7 @@ Primero las propone Francisco; Edgar valida, negocia o impone después. **Propue
 | **D8** | ¿Acceso al Concentrador? | Ya lo tiene Edgar | No está en el ODS. Falta que Edgar entregue dirección, puerto y un usuario para la Suite: lectura para el testigo de R1 y escritura por columnas para la convivencia (D1) | ✅ Validada, 2026-12-20 |
 | **D9** | ¿Fecha? | Empezar hoy y tenerlo listo antes del 31 de diciembre | ⚠️ **Completo no cabe, y se firma.** (1) Es GRANDE: sin código antes del «sí» de Edgar, y con crítica previa del plan. (2) La veda del inventario de la 02 empieza el **29-dic**: ensayo el 4-ene, inventario el 5-ene, y ese día no sale nada de ningún módulo. Además, la valuación usa el costo de la ficha cuando falta el promedio. (3) 24-25 y 31-1 son festivos. (4) Escribir en vivo exige ensayo y simulacro con gente. **Propuesta: al 31-dic, R1 en uso con productos homogéneos; el ensayo local del escritor, si da el tiempo; el 6-ene, la primera fecha posible para escribir en vivo, con condiciones** (§6.1) | ⚠️ Validó la propuesta de Francisco, «todo antes del 31», no la recomendación. **Por confirmar:** escribir costos en la 02 desde el 29-dic entra al alcance de su inventario (regla 10), y escribir en vivo sin ensayo choca con la ley 6. Una validación no autoriza saltar la veda |
 | **D10** | ¿El costo de la ficha lleva IEPS? | Pendiente: Francisco (finanzas) con Contabilidad | **Recomendación: no, el costo va sin impuestos**, como lo supone la fórmula de Kepler. En 406 productos, las fichas con el costo sin IEPS reproducen su precio (1,021 de 1,021) y las que lo llevan dentro no (0 de 2,633). Decide el árbitro de D7, qué casillas emparejar y cómo la Suite valida un costo antes de escribirlo (ley 2). Quién hace hoy los ajustes entre 1.08 se pregunta con N5 | Espera la propuesta de Francisco |
+| **D11** | ¿Qué hace la Suite con un tramo de volumen que no sale de la fórmula? (§2.6) | Pendiente: Francisco | **Recomendación:** (1) el que difiere **un centavo** se recalcula. Kepler ya lo haría en el siguiente guardado de la ficha, y eso habilita **3,813** de los 6,156 producto × sucursal frenados. (2) El más caro, el más barato, el que difiere justo un impuesto y el que está en 0 se quedan frenados. Se le listan a Mario para que los alinee en el segundo paso de la ola 1 (edición de tramos), porque pueden ser precios por volumen puestos a mano. Kepler los reescribiría en silencio; la Suite no | Espera la propuesta de Francisco |
 
 ### 5.1 Confirmaciones de Francisco (2026-12-20, segunda vuelta)
 
@@ -514,6 +589,8 @@ por escrito.
 | 2026-12-20 | Segunda vuelta de Francisco (§5.1): D6 al aprobar; basta uno de los cuatro; la Suite edita también los tramos de volumen; empareja la Suite; con el banderazo, el Concentrador deja costos y precios; las sucursales no tienen autonomía. Se mide N5: de 373 cambios de una sola sucursal, 120 son el mismo cambio central desfasado y 253 son locales, y en 95 de esos 253 se movió el precio local. Nuevo §4.10: costo por sucursal con un solo precio | Francisco con Claude |
 | 2026-12-20 | Se mide el alcance de R1: 6,399 productos homogéneos, el 87 % de los que cambian de precio. Al revisar los ejemplos de N5 sale `AUD-DAT.47`: en 406 de los 419 desparejados la diferencia es justo el IEPS y la mayoría tiene el costo que no reproduce el precio. El árbitro de D7 deja de ser la mayoría; nace D10 | Claude |
 | 2026-12-20 | Edgar valida en la tarjeta «Arranca R1» y D1–D9, tal como las propuso Francisco: **R1 tiene su «sí»**. Se le agregan a la tarjeta la D10 y el aviso del cambio de árbitro de D7. D9 queda por confirmar contra la veda de la 02 | Edgar, Francisco con Claude |
+| 2026-12-20 | R1 · C0 (`[CPK.1.1]`, §4.11): migración de las dos tablas y de la máquina `product_price_change` en el mapa compartido. Prueba de base en la batería del CI: 36 de 36 contra Postgres local con las migraciones reales de la máquina de estados; contra una copia mutada (sin la autoaprobación ni la inmutabilidad), 4 rojos. Sin enviar: una migración empujada se aplica sola, así que va en su PR con el OK de Francisco | Claude |
+| 2026-12-20 | R1 · C1 (`[CPK.1.2]`, §4.12): el armador en `libs/`. Contra el testigo de las nueve sucursales da las mismas cifras en precio, lista, primer renglón y tramos. Al leer las formas sale el segundo camino de los tramos, el del Concentrador, y el defecto de la forma de sucursal, que los deja sin impuestos. Se explican §2.6 y nace D11. Prueba de no-cambio, 34,789 de 34,821; prueba unitaria, 20 de 20; cuatro mutantes en rojo. Sin enviar, junto con C0 | Claude |
 
 ---
 

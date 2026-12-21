@@ -18180,13 +18180,17 @@ Pedido de Francisco (2026-12-17): el calendario comercial es la columna vertebra
 
 ## Fase CPK — Costos y precios a Kepler · 2026-12-20 · plan en [`FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER`](FASES/FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER.md)
 
-Pedido de Francisco (2026-12-20): escribir costos y precios desde la Suite en el catálogo de productos de Kepler, en lugar del Concentrador. Grande (§A.5): Edgar validó en la tarjeta de decisiones «Arranca R1» y D1–D9 el 2026-12-20; D9 queda por confirmar contra la veda de la 02, y D10 (¿el costo de la ficha lleva IEPS?) espera la propuesta de Francisco. Absorbe `[CAT-PRECIO.0]`, que pasa a `[CPK.0.3]`.
+Pedido de Francisco (2026-12-20): escribir costos y precios desde la Suite en el catálogo de productos de Kepler, en lugar del Concentrador. Grande (§A.5): Edgar validó en la tarjeta de decisiones «Arranca R1» y D1–D9 el 2026-12-20; D9 queda por confirmar contra la veda de la 02; D10 (¿el costo de la ficha lleva IEPS?) y D11 (¿qué hace la Suite con un tramo de volumen que no sale de la fórmula?) esperan la propuesta de Francisco. Absorbe `[CAT-PRECIO.0]`, que pasa a `[CPK.0.3]`.
 
 - [x] **[CPK.0.1]** ✅ Formas del Concentrador leídas (§2.9): el costo nace en la lista del proveedor, la ficha se guarda entera en las nueve y una sucursal caída deja la red a medias.
 - [ ] **[CPK.0.2]** ⬜ Disparadores, llaves, tipos y longitudes en vivo de `kdii` y `kdpv_*`, desde `md`. Lo corre Edgar.
 - [ ] **[CPK.0.3]** ⬜ El Concentrador: dirección, puerto y usuario para la Suite (D8, Edgar). Era `[CAT-PRECIO.0]`.
 - [ ] **[CPK.0.4]** 🔨 De dónde salen los cambios de costo de una sola sucursal (N5): 159 de 234 son el costo entre 1.08. Faltan los 5 ejemplos con Compras y saber quién los hace.
-- [ ] **[CPK.R1]** ⬜ Propuesta y aprobación en la Suite, sin escribir en Kepler, con el Concentrador de testigo (`[CPK.1.6]`); en diciembre sólo productos homogéneos, que cubren el 87 % de los cambios de precio. Firmada por Edgar el 2026-12-20. Se cierra cuando Compras la usa con un cambio real y el testigo cuadra casilla por casilla.
+- [ ] **[CPK.R1]** 🔨 Propuesta y aprobación en la Suite, sin escribir en Kepler, con el Concentrador de testigo (`[CPK.1.6]`); en diciembre sólo productos homogéneos, que cubren el 87 % de los cambios de precio. Firmada por Edgar el 2026-12-20. Se cierra cuando Compras la usa con un cambio real y el testigo cuadra casilla por casilla.
+  - [ ] **[CPK.1.1]** 🔨 C0: `commercial.product_price_changes` y `product_price_change_fields` con RLS forzado, contenido inmutable y la máquina `product_price_change` en el mapa compartido (ficha §4.11). Prueba de base 36/36, mutante 4 rojos. En el PR #847.
+  - [ ] **[CPK.1.2]** 🔨 C1: el armador del plan en `libs/platform-core/src/lib/kepler/precio-producto.armador.ts`, igual al de Kepler contra el testigo de las nueve sucursales (ficha §4.12). Prueba unitaria 20/20, cuatro mutantes en rojo. En el PR #847.
+  - [ ] **[CPK.1.3]** ⬜ C2: la API con las llaves `proponer` y `aprobar`.
+  - [ ] **[CPK.1.4]** ⬜ C3: la pantalla, con las cinco preguntas y su tipo.
 - [ ] **[CPK.R2]** ⬜ Escritor de la ola 1 en las nueve, con interruptor, ensayo con ROLLBACK y simulacro con gente en copia; el emparejamiento de D7 usa el costo que reproduce el precio, no la mayoría. Sin firma: necesita el ensayo y el 100 % en las casillas de dinero contra el Concentrador.
 - [ ] **[CPK.R3]** ⬜ Ola 2: campos descriptivos de la ficha.
 - [ ] **[CPK.R4]** ⬜ Ola 3: unidades, factores, códigos de barras, impuestos y claves del SAT, con sus candados.
