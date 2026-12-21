@@ -52,6 +52,10 @@ export const TIPOS_EVENTO_CAJA = [
   'autorizacion',
   // [PDV.SEG] G3: el sensor de la gaveta dejó de avisar o volvió (`payload.estado` y `payload.causa`).
   'gaveta_sensor',
+  // [PDV.SEG] D9: la devolución del ticket entero, con supervisor y el dinero en la misma forma en que entró.
+  'ticket_devuelto',
+  // [PDV.SEG] PDV.25: cada impresión del ticket (`payload.copia`: 0 la original, 1 en adelante las copias).
+  'ticket_impreso',
 ] as const;
 export type TipoEventoCaja = (typeof TIPOS_EVENTO_CAJA)[number];
 
@@ -317,11 +321,11 @@ export function destinoDelResultado(r: ResultadoEventoCaja, marca: number): Dest
 // ── `[PDV.VAL]` V1 · Las excepciones de la caja, leídas del libro ─────────────────────────────────────────────────
 
 /**
- * Por qué se abrió la gaveta (`gaveta_abierta.payload.motivo`). Los cinco primeros los ordena la caja con su pulso;
+ * Por qué se abrió la gaveta (`gaveta_abierta.payload.motivo`). Los seis primeros los ordena la caja con su pulso;
  * `sin_orden` es que el sensor la vio pasar de cerrada a abierta sin que la caja la mandara abrir (con la llave, o a
  * mano): es la excepción que se cuenta.
  */
-export const MOTIVOS_GAVETA = ['cobro_efectivo', 'apertura_turno', 'retiro', 'arqueo', 'calibracion', 'sin_orden'] as const;
+export const MOTIVOS_GAVETA = ['cobro_efectivo', 'apertura_turno', 'retiro', 'arqueo', 'calibracion', 'devolucion', 'sin_orden'] as const;
 export type MotivoGaveta = (typeof MOTIVOS_GAVETA)[number];
 
 /**

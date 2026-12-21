@@ -193,6 +193,11 @@ export class LibroCaja {
   async turnoAbierto(): Promise<TurnoDelLibro | null> {
     return turnoDelLibro(await this.almacen.desdeElUltimo(BORDES_DE_TURNO));
   }
+
+  /** `[PDV.SEG]` D9 — Los actos desde el último borde de turno (inclusive): de ahí salen los tickets que se pueden devolver o reimprimir. */
+  eventosDelTurno(): Promise<EventoCaja[]> {
+    return this.almacen.desdeElUltimo(BORDES_DE_TURNO);
+  }
 }
 
 /** El almacén en memoria: el de las pruebas, y la referencia de lo que el de Dexie tiene que cumplir. */
