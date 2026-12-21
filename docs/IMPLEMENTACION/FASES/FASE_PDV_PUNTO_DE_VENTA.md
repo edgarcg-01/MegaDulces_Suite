@@ -306,7 +306,7 @@ reemplaza:
 | AUT.2 | F8 hace el arqueo real sobre el turno de Kepler; la caja lee los turnos de Kepler y avisa «Kepler pide retiro» | `ArqueoService` (turnos de Kepler), `elegirTurnoDeCaja` | ✅ R1 y R2 en prod y mirados (2026-12-15): el turno, el retiro y el corte son de la caja y salen de su libro, y la encargada ve la diferencia de cada corte |
 | AUT.3 | Los límites de la gaveta están escritos en el código, y PDV.5 decía traerlos de Kepler | `avisoGaveta`, `maximoGaveta` | ✅ R1 en prod y mirado (2026-12-15): la regla vive en la Suite, por sucursal y con excepción por caja, con dueño y vigencia; cada turno guarda la que regía al abrir. ✅ R2 en prod y mirado (2026-12-16): la pantalla «Límites de la gaveta» para fijarla, con su llave |
 | AUT.4 | Al poner un cliente, la caja frena si en la ficha de Kepler de su sucursal la clave es de otra persona | `pos-clientes.ts` (central), sobre `kepler_ods.kdud` | ✅ R1 en prod y mirado (2026-12-16, D1 y D2 de Edgar): la lista sale sólo de Alta de clientes, entran también los que esperan su clave, y la caja ya no frena ni avisa por el Kepler de su sucursal. R2 (2026-12-16): la respuesta deja de mandar los campos de Kepler, y la revisión de la clave pasa a R4, que es donde se copia a Kepler |
-| AUT.5 | La copia de precios del equipo se bajaba entera cada 30 min: entre una bajada y otra, un precio que cambió en el ODS no llegaba a la caja | `actualizarPrecios`, `REFRESCO_COPIA_CAJA_MS` | 🧪 R1 en código (2026-12-21, pedido de Edgar): al cerrar cada ticket la caja compara la huella de su copia con la de la lista vigente y pide sólo los productos que cambiaron |
+| AUT.5 | La copia de precios del equipo se bajaba entera cada 30 min: entre una bajada y otra, un precio que cambió en el ODS no llegaba a la caja | `actualizarPrecios`, `REFRESCO_COPIA_CAJA_MS` | ✅ R1 en prod y mirado (2026-12-21, pedido de Edgar, `1491c2dc8`): al cerrar cada ticket la caja compara la huella de su copia con la de la lista vigente y pide sólo los productos que cambiaron |
 
 AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
 
@@ -525,8 +525,8 @@ AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
   con nombres, se le entregó a Comercial fuera del repo (el repo es público).
 
 **AUT.5, R1: cómo quedó** (2026-12-21; pedido de Edgar: «mientras todo esté sano debe tomar los precios del ODS; cada
-ticket nuevo debemos detectar los cambios de precios y sólo actualizar los que hayan cambiado»). 🧪 En main, esperando
-el despliegue.
+ticket nuevo debemos detectar los cambios de precios y sólo actualizar los que hayan cambiado»). ✅ En prod y mirado
+(`1491c2dc8`, 2026-12-21).
 
 - **Cuándo revisa:** al cerrar cada ticket (mientras el cliente se va, para que el siguiente ya cobre al día) y cada
   30 min. Al abrir el turno se sigue bajando la copia completa: es la red de seguridad.
@@ -547,6 +547,10 @@ el despliegue.
   cada una con su prueba en contra. En el navegador (`e2e/caja-pdv/14`): la paleta sube de precio en el «servidor», el
   ticket cobrado conserva el precio viejo y el siguiente cobra el nuevo sin bajar la lista entera; contra la caja de
   prod anterior, las dos pruebas salen en rojo.
+- **Mirado en prod (2026-12-21):** en Yurécuaro y en Padre Hidalgo, la huella que calcula la caja sobre la lista completa
+  (`/kp/precios-todos`) es la misma que da la central, y una huella falsa da «distinta» con las huellas por producto;
+  `/kp/precios-de` trae los mismos productos que la lista completa. Con la caja desplegada, la prueba nueva y la batería
+  entera pasan. La pregunta tarda 10–80 ms con la lista ya armada; la primera que arma cada pod tarda 1–3 s, de fondo.
 
 ### 0.2 DF — los usuarios en la sucursal (✅ firmada: 72 h)
 
