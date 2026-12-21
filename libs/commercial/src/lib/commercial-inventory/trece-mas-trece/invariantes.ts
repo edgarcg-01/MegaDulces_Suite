@@ -81,6 +81,8 @@ export function reconstruir(bitacora: readonly Evento[], hasta = bitacora.length
   let flujo = false;
   let cortado = false;
   const enPrevencion = new Set<Sku>();
+  /** `[ICR.RD13]` Recontados en una unidad sin equivalencia: se quedan en Prevención aunque llegue otra captura. */
+  const sinEquivalencia = new Set<Sku>();
   const sumaDe = (sku: Sku, revisado: boolean) => {
     let t = 0;
     for (const r of R.renglones.values()) if (r.sku === sku) t += revisado ? (r.revisado ?? r.capturado) : r.capturado;
@@ -93,6 +95,7 @@ export function reconstruir(bitacora: readonly Evento[], hasta = bitacora.length
   };
   /** Contado (x), recontado (z) y Kepler (y), sin tercer conteo: si ninguno coincide, a Prevención. */
   const decidirDiferencia = (sku: Sku) => {
+    if (sinEquivalencia.has(sku)) return aPrevencion(sku);
     const x = sumaDe(sku, false);
     const z = sumaDe(sku, true);
     const y = R.kepler[sku] ?? 0;
@@ -127,6 +130,7 @@ export function reconstruir(bitacora: readonly Evento[], hasta = bitacora.length
         R.resueltos.delete(s.sku);
         dirigidoX.delete(s.sku);
         enPrevencion.delete(s.sku);
+        if (sinEquivalencia.has(s.sku)) aPrevencion(s.sku);
         break;
       }
       case 'declarar_vacio':
@@ -190,6 +194,17 @@ export function reconstruir(bitacora: readonly Evento[], hasta = bitacora.length
             R.exactitud.revisados++;
             if (igual(r.capturado, ev.cantidad)) R.exactitud.aciertos++;
           }
+        }
+        break;
+      }
+      case 'recuento_sin_equivalencia': {
+        // `[ICR.RD13]` Sin número: el producto pasa a Prevención con lo de Kepler y no cuenta para la exactitud.
+        const t = R.tareas.get(ev.tarea);
+        if (!t) break;
+        t.estado = 'hecha';
+        if (t.sku) {
+          sinEquivalencia.add(t.sku);
+          aPrevencion(t.sku);
         }
         break;
       }
@@ -427,6 +442,7 @@ export function verificarReglas(
         revisarQuien(i, ev.por, ev.tarea, 'tomó');
         break;
       case 'recuento':
+      case 'recuento_sin_equivalencia':
         revisarQuien(i, ev.por, ev.tarea, 'recontó');
         break;
       case 'busqueda':

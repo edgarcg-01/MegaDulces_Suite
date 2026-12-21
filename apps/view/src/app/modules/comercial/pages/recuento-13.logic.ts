@@ -72,13 +72,47 @@ export function pregunta(t: TareaCiega13, unidad?: string | null): string {
 /**
  * `[ICR.R2a]` Las unidades en que se puede recontar la tarea, la nativa primero. Un servidor anterior no manda la
  * lista: entonces sólo la nativa (sin botones). Sin nativa, ninguna (el aviso de unidad lo dice). Puro.
+ *
+ * `[ICR.RD13]` Ninguna se repite (sin distinguir mayúsculas): el servidor manda la nativa en su lista.
+ * ⭐ `[ICR.RD13]` Las de `factor: null` también van (el reconteo de diferencias ofrece todas): se cuenta en ellas y el
+ * producto pasa a Prevención.
  */
-export function unidadesDeLaTarea(t: TareaCiega13 | null): { unidad: string; factor: number }[] {
+export function unidadesDeLaTarea(t: TareaCiega13 | null): { unidad: string; factor: number | null }[] {
   const p = t?.producto;
   const nativa = palabraDeUnidad(p?.unidad);
   if (!p || !nativa) return [];
-  const otras = (p.unidades ?? []).filter((u) => u.unidad !== nativa && u.factor > 0);
+  const vistas = new Set([nativa.toUpperCase()]);
+  const otras = (p.unidades ?? []).filter((u) => {
+    const palabra = palabraDeUnidad(u.unidad)?.toUpperCase();
+    if (!palabra || vistas.has(palabra) || (u.factor != null && !(u.factor > 0))) return false;
+    vistas.add(palabra);
+    return true;
+  });
   return [{ unidad: nativa, factor: 1 }, ...otras];
+}
+
+/** Las unidades que se nombran en masculino («un paquete», «cuántos paquetes»). */
+const EN_MASCULINO = new Set(['paquete', 'kilo', 'exhibidor', 'bulto']);
+/** De la más chica a la más grande; una unidad fuera de la lista no se ordena. */
+const TAMANO: Record<string, number> = { pieza: 1, paquete: 2, caja: 3 };
+
+/**
+ * `[ICR.RD13]` Lo que se dice bajo el campo si la unidad elegida no tiene equivalencia conocida con la del producto;
+ * `null` si la tiene. Nombra las dos unidades: «No sabemos cuántas piezas trae una caja de este producto». Puro.
+ */
+export function avisoSinEquivalencia(unidades: readonly { unidad: string; factor: number | null }[], elegida: string | null, nativa: string | null | undefined): string | null {
+  const u = elegida ? unidades.find((x) => x.unidad === elegida) : null;
+  if (!u || u.factor != null) return null;
+  const cierre = ' Cuéntalo así: este producto lo revisa Prevención.';
+  const a = nombreDeUnidad(u.unidad, 1);
+  const b = nombreDeUnidad(nativa, 1);
+  if (!b || a === b) return `No sabemos a cuántas piezas equivale ${EN_MASCULINO.has(a) ? 'un' : 'una'} ${a} de este producto.${cierre}`;
+  const [chica, grande] = (TAMANO[a] ?? 0) <= (TAMANO[b] ?? 0) ? [a, b] : [b, a];
+  if (TAMANO[a] && TAMANO[b]) {
+    const plural = nombreDeUnidad(chica === a ? u.unidad : nativa, null);
+    return `No sabemos ${EN_MASCULINO.has(chica) ? 'cuántos' : 'cuántas'} ${plural} trae ${EN_MASCULINO.has(grande) ? 'un' : 'una'} ${grande} de este producto.${cierre}`;
+  }
+  return `No sabemos cuánto equivale ${EN_MASCULINO.has(a) ? 'un' : 'una'} ${a} en ${nombreDeUnidad(nativa, null)} de este producto.${cierre}`;
 }
 
 /** `[ICR.13+13.SIM]` Lo anotado en el barrido, con la unidad en palabras («3 cajas», «1 caja»). */

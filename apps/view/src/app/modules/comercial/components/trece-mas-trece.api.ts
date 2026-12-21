@@ -49,7 +49,8 @@ export interface TareaCiega13 {
     sku: string | null;
     nombre: string | null;
     unidad: string | null;
-    unidades?: { unidad: string; factor: number }[];
+    /** `[ICR.RD13]` `factor: null`: se ofrece sin equivalencia (reconteo de diferencias); lo recontado así pasa a Prevención. */
+    unidades?: { unidad: string; factor: number | null }[];
   } | null;
   anaquel: Lugar13 | null;
   nivel: Lugar13 | null;
@@ -163,7 +164,7 @@ export interface Estado13 {
 }
 
 /** `[ICR.RD3b]` (D33) Los motivos por los que un producto pasa a Prevención y se queda como Kepler. */
-export type MotivoPrevencion13 = 'reconteo_no_cuadra' | 'no_se_encontro' | 'sobrante' | 'corte';
+export type MotivoPrevencion13 = 'reconteo_no_cuadra' | 'no_se_encontro' | 'sobrante' | 'corte' | 'sin_equivalencia';
 
 /** `[ICR.RD3b]` Lo que el supervisor ve del reconteo de diferencias: su cierre, lo que pasó a Prevención y la calidad del conteo. */
 export interface Diferencias13 {
@@ -173,7 +174,7 @@ export interface Diferencias13 {
   puede_cortar: boolean;
   /** Por qué no puede, en palabras; `null` si puede o si ya se cerró. */
   no_corta: string | null;
-  prevencion: { total: number; por_motivo: Record<MotivoPrevencion13, number> };
+  prevencion: { total: number; por_motivo: Partial<Record<MotivoPrevencion13, number>> };
   /** (D32) Por contador: ubicaciones que le recontaron y en cuántas coincidió. */
   calidad: { user_id: string; nombre: string | null; revisados: number; aciertos: number }[];
 }

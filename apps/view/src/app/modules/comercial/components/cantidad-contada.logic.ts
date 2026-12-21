@@ -37,9 +37,9 @@ const paraContar = (unidades: readonly UnidadContable[]) => {
  * Los botones de unidad, con el rótulo de Contar («Pza», «Cja de 24 pza»), las más usadas primero y tres como máximo.
  * Con una sola unidad no hay botones, salvo que la pantalla ofrezca «Otra» al lado (`aunqueSeaUna`). Puro.
  */
-export function botonesDeLaPieza(unidades: readonly UnidadContable[], usadas: readonly string[] = [], aunqueSeaUna = false): BotonDeUnidad[] {
+export function botonesDeLaPieza(unidades: readonly UnidadContable[], usadas: readonly string[] = [], aunqueSeaUna = false, maximo = 3): BotonDeUnidad[] {
   if (!unidades.length || (unidades.length < 2 && !aunqueSeaUna)) return [];
-  return botonesDeUnidad(paraContar(unidades), usadas).botones;
+  return botonesDeUnidad(paraContar(unidades), usadas, maximo).botones;
 }
 
 /**

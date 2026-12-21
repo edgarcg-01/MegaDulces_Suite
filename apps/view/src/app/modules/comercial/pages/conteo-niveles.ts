@@ -453,6 +453,8 @@ const mayuscula = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slic
 export function botonesDeUnidad(
   unidades: readonly { unit: string; factor: number | null; es_nativa?: boolean }[],
   usadas: readonly string[] = [],
+  /** `[ICR.RD13]` Cuántos botones caben. Contar deja 3 y su «Otra»; Recontar los muestra todos (no tiene «Otra»). */
+  maximo = 3,
 ): { botones: BotonDeUnidad[]; hayMas: boolean } {
   const usos = new Map<string, number>();
   for (const u of usadas) usos.set(u.toUpperCase(), (usos.get(u.toUpperCase()) ?? 0) + 1);
@@ -461,7 +463,7 @@ export function botonesDeUnidad(
     || Number(!!b.es_nativa) - Number(!!a.es_nativa)
     || (a.factor ?? Number.MAX_SAFE_INTEGER) - (b.factor ?? Number.MAX_SAFE_INTEGER));
   const nativa = unidades.find((u) => u.es_nativa)?.unit ?? null;
-  const elegidas = orden.slice(0, 3);
+  const elegidas = orden.slice(0, maximo);
   const cabeLaLarga = elegidas.length < 3;
   const botones = elegidas.map((u) => {
     const plural = mayuscula(palabraDeUnidad(u.unit));
@@ -470,7 +472,7 @@ export function botonesDeUnidad(
       : u.factor != null ? `${plural} de ${cantidadConUnidad(u.factor, nativa)}` : `${plural} (no sé cuánto trae)`;
     return { unit: u.unit, etiqueta: cabeLaLarga ? completa : plural, completa };
   });
-  return { botones, hayMas: unidades.length > 3 };
+  return { botones, hayMas: unidades.length > maximo };
 }
 
 /**

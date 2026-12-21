@@ -13,7 +13,7 @@ import type { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.gua
 import { esCeroTecleado, unidadParaEnviar } from '../components/cantidad-contada.logic';
 import {
   agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, paradas, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
-  unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
+  avisoSinEquivalencia, unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
   borrarRespuesta, guardarRespuesta, leerRespuesta, seGuardaYSeReintenta, textoDeLaGuardada,
   type RespuestaGuardada, type VistoEnPantalla,
 } from './recuento-13.logic';
@@ -115,10 +115,13 @@ import {
           } @else {
           @if (t.pide !== 'vistos') {
             <!-- [ICR.R2a] La cantidad contada: la misma pieza que Contar, con la unidad en botones y su equivalente. -->
-            <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDe(t, unidad())" [unidades]="unidades()" claseDelCampo="rc-num"
+            <!-- [ICR.RD13] Todas las unidades (Edgar, 2026-12-21); la que no tiene equivalencia lo dice bajo el campo. -->
+            <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDe(t, unidad())" [unidades]="unidades()" claseDelCampo="rc-num" [maximoDeBotones]="6"
                                   [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null)"
                                   [unidad]="unidad()" (unidadChange)="unidad.set($event); error.set(null)" (listo)="listo()" [invalido]="!!errorCantidad()" describedBy="rc-error"
-                                  [conNoHay]="true" [noHayDeshabilitado]="enviando()" (noHay)="noHay()" />
+                                  [conNoHay]="true" [noHayDeshabilitado]="enviando()" (noHay)="noHay()">
+              @if (sinEquivalencia(); as a) { <p class="rc-aviso rc-aviso--atencion" role="note">{{ a }}</p> }
+            </app-cantidad-contada>
           } @else {
             <!-- Barrido: el nivel, el producto (el lector teclea su código aquí) y cuántas hay. -->
             <div class="rc-niveles" role="group" aria-label="Nivel del anaquel">
@@ -325,6 +328,8 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   /** `[ICR.R2a]` La unidad elegida para recontar; `null` = la nativa. */
   readonly unidad = signal<string | null>(null);
   readonly unidades = computed(() => unidadesDeLaTarea(this.tarea()));
+  /** `[ICR.RD13]` La unidad elegida no tiene equivalencia: se dice antes de mandar, no después. */
+  readonly sinEquivalencia = computed(() => avisoSinEquivalencia(this.unidades(), this.unidad(), this.tarea()?.producto?.unidad));
   /** El error de la cantidad se dice al teclear, no al enviar (poka-yoke). */
   readonly errorCantidad = computed(() => leerCantidad(this.cantidad()).error);
 

@@ -137,6 +137,8 @@ export class CantidadContadaComponent {
   readonly conOtra = input(false);
   /** Una cuenta que arma la pantalla (la mixta: «3 cajas + 2 piezas = 74 pza»), en lugar de la de una unidad. */
   readonly cuentaAparte = input<string | null>(null);
+  /** `[ICR.RD13]` Cuántos botones de unidad caben (Contar: 3 y su «Otra»; Recontar: todas). */
+  readonly maximoDeBotones = input(3);
   /** `false` mientras la pantalla tiene abierto su selector completo («Otra»): ningún botón se marca. */
   readonly marcarBoton = input(true);
   /** La pieza dice «Sólo números enteros» si lo tecleado no se puede guardar (Recontar lo dice por su cuenta). */
@@ -167,7 +169,7 @@ export class CantidadContadaComponent {
   readonly idAviso = `cc-aviso-${this.num}`;
   readonly idCampo = computed(() => this.idDelCampo() ?? `cc-num-${this.num}`);
 
-  readonly botones = computed(() => botonesDeLaPieza(this.unidades(), this.usadas(), this.conOtra()));
+  readonly botones = computed(() => botonesDeLaPieza(this.unidades(), this.usadas(), this.conOtra(), this.maximoDeBotones()));
   readonly unidadElegida = computed(() => this.unidad() ?? nativaDe(this.unidades())?.unidad ?? null);
   readonly numero = computed(() => numeroDeLaCantidad(this.cantidad(), this.admiteDecimales()));
   readonly noValido = computed(() => !!String(this.cantidad() ?? '').trim() && this.numero() === null);

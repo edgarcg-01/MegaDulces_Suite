@@ -13,6 +13,7 @@ export const MOTIVOS_DE_PREVENCION: readonly { motivo: MotivoPrevencion13; texto
   { motivo: 'reconteo_no_cuadra', texto: 'El recuento tampoco cuadró' },
   { motivo: 'no_se_encontro', texto: 'Kepler lo tiene y nadie lo encontró' },
   { motivo: 'sobrante', texto: 'Sobrante: Kepler no lo tenía' },
+  { motivo: 'sin_equivalencia', texto: 'Se recontó en una unidad sin equivalencia' },
   { motivo: 'corte', texto: 'No se recontó antes de cerrar el recuento' },
 ];
 

@@ -123,6 +123,8 @@ export type Evento =
   | { e: 'tomar'; tarea: string; por: Persona }
   | { e: 'cancelar_tarea'; tarea: string; motivo: string }
   | { e: 'recuento'; tarea: string; por: Persona; cantidad: number }
+  /** `[ICR.RD13]` Un reconteo de diferencias en una unidad cuya equivalencia no se conoce: no tiene número, el producto pasa a Prevención. */
+  | { e: 'recuento_sin_equivalencia'; tarea: string; por: Persona; unidad: string; en: number }
   | { e: 'busqueda'; tarea: string; por: Persona; encontrado: number }
   | { e: 'barrido'; tarea: string; por: Persona; vistos: { nivel: string; sku: Sku; cantidad: number }[] }
   | { e: 'veredicto'; persona: Persona; veredicto: 'aprobado' | 'escalado' | 'recuento_completo' }
@@ -180,9 +182,11 @@ export interface EstadoActa {
  *  · `reconteo_no_cuadra` — el reconteo no dio lo del conteo ni lo de Kepler;
  *  · `no_se_encontro` — Kepler tiene y nadie encontró nada, con todo cerrado;
  *  · `sobrante` — Kepler no tiene (≤ 0) y se encontró algo;
- *  · `corte` — no se alcanzó a recontar antes de la hora de corte (D33).
+ *  · `corte` — no se alcanzó a recontar antes de la hora de corte (D33);
+ *  · `sin_equivalencia` — `[ICR.RD13]` se recontó en una unidad cuya equivalencia no se conoce (Edgar, 2026-12-21:
+ *    «siempre debemos ofrecer todas las unidades de medida» y «que pase a Prevención»): no hay número que comparar.
  */
-export type MotivoPrevencion = 'reconteo_no_cuadra' | 'no_se_encontro' | 'sobrante' | 'corte';
+export type MotivoPrevencion = 'reconteo_no_cuadra' | 'no_se_encontro' | 'sobrante' | 'corte' | 'sin_equivalencia';
 
 /** `[ICR.RD3b]` Por qué no se puede dar la hora de corte (los códigos de `cortarReconteo`). */
 export type NoCorta = 'NO_ES_FLUJO_DE_DIFERENCIAS' | 'NO_PUEDE_CORTAR' | 'ANAQUELES_ABIERTOS' | 'YA_SE_CORTO';
@@ -294,6 +298,8 @@ export class Folio1313 {
   private ubicacionesQueCoinciden = 0;
   /** `[ICR.RD1]` (D33) Ya pasó la hora de corte: no nace ningún reconteo más. */
   private cortado = false;
+  /** `[ICR.RD13]` Los productos recontados en una unidad sin equivalencia: se quedan en Prevención pase lo que pase. */
+  private readonly sinEquivalencia = new Set<Sku>();
 
   constructor(private readonly cfg: ConfiguracionFolio) {
     this.p = cfg.parametros ?? PARAMETROS_13_13;
@@ -773,6 +779,8 @@ export class Folio1313 {
    * encontrado y lo sobrante van directo a Prevención. Después de la hora de corte no nace ningún reconteo.
    */
   private repartirDiferencia(sku: Sku, c: Cajon | 'resuelto') {
+    // `[ICR.RD13]` Antes que todo: un reconteo sin equivalencia lo deja en Prevención, aunque llegue otra captura.
+    if (this.sinEquivalencia.has(sku)) return this.aPrevencion(sku, 'sin_equivalencia', null);
     if (c === 'buscar') return this.aPrevencion(sku, 'no_se_encontro', null);
     if (c === 'sobrante_por_verificar') return this.aPrevencion(sku, 'sobrante', null);
     if (c !== 'recontar') return;
@@ -790,6 +798,7 @@ export class Folio1313 {
 
   /** `[ICR.RD1]` Contado (X), recontado (Z) y Kepler (Y), sin tercer conteo: si no se decide, pasa a Prevención. */
   private decidirDiferencia(sku: Sku) {
+    if (this.sinEquivalencia.has(sku)) return this.aPrevencion(sku, 'sin_equivalencia', null);
     const suyos = (this.rPorSku.get(sku) ?? []).filter((r) => r.sku !== VACIO);
     const x = suyos.reduce((s, r) => s + r.capturado, 0);
     const z = suyos.reduce((s, r) => s + (r.revisado ?? r.capturado), 0);
@@ -978,6 +987,31 @@ export class Folio1313 {
     if (t.tipo === 'dirigido' || t.tipo === 'tercer_conteo') this.decidirProducto(t, cantidad);
     else if (t.tipo === 'diferencia') this.revisarDiferencia(t, cantidad);
     else this.revisarRenglon(t, cantidad, en);
+    this.repartir();
+  }
+
+  /**
+   * ⭐ `[ICR.RD13]` (Edgar, 2026-12-21) El reconteo de una ubicación en una unidad cuya equivalencia no se conoce
+   * («2 paquetes» de un producto que Kepler lleva en cajas sin factor verificado). No hay número que comparar con lo
+   * contado ni con Kepler: la tarea queda hecha, el producto pasa a Prevención (queda con lo de Kepler, D35) y sus
+   * otros reconteos pendientes se cancelan, porque ya no deciden nada. No cuenta para la calidad de nadie (D32): no se
+   * puede decir si coincidió. Sólo en el conteo y reconteo de diferencias: en el flujo de La Piedad no hay Prevención.
+   */
+  recontarSinEquivalencia(persona: Persona, tareaId: string, unidad: string, en: number): void {
+    this.exigir(this.flujo, 'NO_APLICA_AL_FLUJO', `${this.cfg.folio}: sólo el conteo y reconteo de diferencias manda a Prevención`);
+    this.exigir(typeof unidad === 'string' && unidad.trim().length > 0, 'UNIDAD_REQUERIDA', 'el reconteo sin equivalencia dice en qué unidad se contó');
+    const t = this.exigirDueno(persona, tareaId, ['diferencia']);
+    t.estado = 'hecha';
+    const sku = t.sku!;
+    this.sucios.add(sku);
+    this.registrar({ e: 'recuento_sin_equivalencia', tarea: tareaId, por: persona, unidad: unidad.trim(), en });
+    this.sinEquivalencia.add(sku);
+    for (const o of this.tPorSku.get(sku) ?? []) {
+      if (o.tipo !== 'diferencia' || (o.estado !== 'pendiente' && o.estado !== 'tomada')) continue;
+      o.estado = 'cancelada';
+      this.registrar({ e: 'cancelar_tarea', tarea: o.id, motivo: 'se recontó en una unidad sin equivalencia: pasa a Prevención' });
+    }
+    this.aPrevencion(sku, 'sin_equivalencia', null);
     this.repartir();
   }
 
