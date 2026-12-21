@@ -12,6 +12,41 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-21 — `[VAC]` Los estados de la fase al día, y `[VAC.D1.1]` re-medido: la tabla ya no la llena un importer
+
+Checkpoint de Sistemas. Medido en pg-prod (sólo lectura, `system_identifier` verificado); `/api/health` sirve
+`c922c39f0`, que es `main`.
+
+- **18 items pasan a ✅.** Estaban en prod y seguían en 🧪 o 🚀:
+  - los de octubre (U11/U12, H2–H4, 4a, U15, L1/L9, L3, L6, L7, L10, L11 y FIX), en prod desde el #414 hace dos meses;
+  - D3 y D4, desde el #569;
+  - los tres del protocolo, que ya están en `ONBOARDING.md` §8.0b.
+
+  Cada uno dice qué se miró: el código que sirve prod, la API, `/api/sucursales` o el `ONBOARDING`. Los de pantalla
+  dicen además que no se miró el mostrador (`[VAC.VISUAL]` ⏸️). `[VAC.U16]` se queda en 🚀, porque su propio renglón
+  pide verla en el monitor real.
+- **El renglón `[VAC.D1–D6]` estaba repetido** (uno en ⬜ y otro en ⏸️). Se quitó el ⬜ y el ⏸️ dice qué quedó de
+  cada D. Sigue abierto el D6: el candado de paridad `[CV.26]` todavía compara contra `computeLabels`.
+- **`[VAC.D1.1]` re-medido: su premisa ya no se sostiene.**
+  - **Quién escribe la tabla.** Desde `[CANON.6.19]` (2026-11-14), `commercial.product_label_prices` la escribe el
+    hop-2 de la ingesta al llegar el cambio de Kepler, y la vigila el árbitro `etiquetas_evento`. La última escritura
+    fue ese mismo día a las 10:15.
+  - **Contra la vista viva.** De 79,462 pares difieren 81, todos de mayoreo y de base `CUB`/`BTO`. Es la regla que
+    `[VAC.CUB.1]` corrigió en la vista y que `label-compute.js` conserva. Por eso la ficha y el buscador del catálogo,
+    el reporte de precios y la etiqueta sin plaza siguen con el mayoreo viejo de esos 9 SKUs.
+  - **La clave de 6 dígitos.** Es una sola (`027112`): el verificador la muestra como `02711` y sin mayoreo.
+  - **El cotizador** no lee esta tabla.
+
+**Lecciones.**
+- Una deuda «con nombre» puede nacer con la premisa ya vencida. `[VAC.D1.1]` (2026-11-25) culpaba a un importer que
+  `[CANON.6.19]` había retirado once días antes. Antes de dimensionar una deuda se re-mide quién escribe hoy, no quién
+  escribía cuando se redactó el plan.
+- Cuando una regla vive en dos lugares, antes de decidir no tocar uno se mide quién lo usa. `[VAC.CUB.1]` dejó
+  `label-compute.js` como «un importer no se extiende». Pero ese archivo es también el escritor vivo del hop-2, así que
+  la tabla conservó el defecto para quien la lee.
+- Aceptar una fase (`[VAC.ATERRIZAJE]`) no es cerrar sus 🧪. Al aceptarla se recorren todos sus renglones; si no, se
+  quedan dos meses diciendo «probado» de algo que está en prod (punto 101, recaída).
+
 ## 2026-12-18 — `[MSP.4]` Mesa de Servicio · Presupuestos: el traslado ya existe, y el cuello es el dictamen
 
 Checkpoint de Sistemas, medido en pg-prod (sólo lectura, `system_identifier` verificado).
