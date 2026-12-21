@@ -2474,6 +2474,21 @@ export class ComercialService {
   }) {
     return this.http.post<CotejoRD>(`${this.base}/commissions/periods/${periodId}/cotejo/explanations`, body);
   }
+  /** `[RD.C2.6]` A dónde va cada solicitud de la Suite en esta catorcena (sucursal, proyecto, departamento). */
+  commissionDestinos(periodId: string) {
+    return this.http.get<DestinosRD>(`${this.base}/commissions/periods/${periodId}/destinos`);
+  }
+  /** `[RD.C2.6]` Proyectos y departamentos de Kepler de una sucursal, marcados contra la fecha de pago. */
+  commissionDestinosCatalogo(periodId: string, sucursal: string) {
+    const params = new HttpParams().set('sucursal', sucursal);
+    return this.http.get<CatalogoDestinoRD>(`${this.base}/commissions/periods/${periodId}/destinos/catalogo`, { params });
+  }
+  /** `[RD.C2.6]` Decide a dónde va una solicitud desde esta catorcena. La anterior queda en el historial. */
+  commissionGuardarDestino(periodId: string, body: {
+    group_key: string; sucursal: string; project_code: string; department_code: string; note: string | null; idempotency_key: string;
+  }) {
+    return this.http.post<DestinosRD>(`${this.base}/commissions/periods/${periodId}/destinos`, body);
+  }
   /** `[RD.111]` Por qué una ruta cobra lo que cobra: escalones, bonos y la venta día por día. */
   commissionDesglose(routeCode: string, periodId: string, scaleId: string | null | undefined) {
     let params = new HttpParams().set('route_code', routeCode).set('period_id', periodId);
@@ -5278,6 +5293,36 @@ export interface SolicitudTecleadaRD {
   kepler_expense_folio: string | null;
   kepler_expense_status: string | null;
   renglones: { line_no: number; amount: number; project_code: string | null; department_code: string | null }[];
+}
+
+/** `[RD.C2.6]` El destino vigente de una solicitud de la Suite para una catorcena. */
+export interface DestinoRD {
+  group_key: string;
+  sucursal: string;
+  project_code: string;
+  project_name: string | null;
+  department_code: string;
+  department_name: string | null;
+  valid_from: string;
+  period_no: number | null;
+  note: string | null;
+  created_at: string;
+  created_by_name: string | null;
+  /** Por qué Kepler la rechazaría por el año del presupuesto, o null. */
+  otro_ano: string | null;
+}
+
+export interface DestinosRD {
+  pay_date: string;
+  destinos: DestinoRD[];
+  nombres: { proyectos: Record<string, string>; departamentos: Record<string, string> };
+}
+
+export interface CatalogoDestinoRD {
+  sucursal: string;
+  pay_date: string;
+  proyectos: { codigo: string; nombre: string; de_otro_ano?: string }[];
+  departamentos: { codigo: string; nombre: string }[];
 }
 
 /** `[RD.C2.5]` Por qué difiere un renglón. Los mismos códigos que el CHECK de la base. */

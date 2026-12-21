@@ -496,6 +496,9 @@ export enum Permission {
   // `[RD.C2.5]` Explicar por qué difiere lo tecleado de lo que armaría la Suite. No calcula,
   // no aprueba ni paga: es el trabajo de Prevención al cotejar las solicitudes de la catorcena.
   COMMERCIAL_COMMISSIONS_CONCILIAR = 'COMMERCIAL_COMMISSIONS_CONCILIAR',
+  // `[RD.C2.6]` Decidir a qué sucursal, proyecto (presupuesto) y departamento de Kepler va cada
+  // solicitud de comisiones. No explica diferencias, no aprueba ni paga.
+  COMMERCIAL_COMMISSIONS_IMPUTAR = 'COMMERCIAL_COMMISSIONS_IMPUTAR',
   // `[RD.57]` /comercial/ruta-directa/rentabilidad — ¿la ruta GANA dinero?, que no es
   // la misma pregunta que cuánto vendió ni que cuánto cobra su chofer. Permiso PROPIO y
   // no COMMERCIAL_ROUTE_SALES_VER: esta pantalla publica el gasto del departamento, que

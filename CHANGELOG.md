@@ -9,6 +9,11 @@
 ---
 
 ## [Unreleased]
+### Added — Comercial › Comisiones: Solicitudes, a dónde va cada una (RD.C3.13 · 2026-12-20)
+- Cada solicitud que armaría la Suite dice en qué sucursal se pide y con qué proyecto (presupuesto) y departamento de Kepler, por su nombre, desde qué catorcena y quién lo decidió.
+- Avisa si lo tecleado usó otra sucursal, otro proyecto u otro departamento, y si el presupuesto es de otro año que el pago (Kepler la rechazaría).
+- «Decidir a dónde va» lee el catálogo de Kepler de la sucursal; la decisión vale desde esa catorcena y la anterior queda en el historial. Llave nueva: decidir a dónde va cada solicitud de comisiones.
+
 ### Added — Comercial › Comisiones: Solicitudes, el cotejo se guarda (RD.C3.12 · 2026-12-20)
 - Elegir con qué solicitud tecleada se compara cada solicitud de la Suite se guarda al momento, con quién la eligió y cuándo.
 - Cada renglón que difiere tiene «Explicar»: un motivo (redondeo, otra deducción, otra persona, error al teclear, la Suite calcula mal, la Suite no la calcula u otra razón) y una nota. Si los montos cambian después, la pantalla dice «se explicó con otros montos» y lo vuelve a contar por explicar.

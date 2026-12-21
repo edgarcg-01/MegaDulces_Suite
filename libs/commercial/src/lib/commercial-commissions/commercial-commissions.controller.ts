@@ -26,6 +26,9 @@ import { CommissionSolicitudesService, type SolicitudTecleada } from './commissi
 import {
   CommissionCotejoService, type CotejoGuardado, type GuardarExplicacion, type GuardarPareja,
 } from './commission-cotejo.service';
+import {
+  CommissionDestinoService, type CatalogoDeDestino, type DestinosDeLaCatorcena, type GuardarDestino,
+} from './commission-destino.service';
 
 /** Lo que `RolesGuard` deja en `request.user`: el mapa y los roles FRESCOS de DB, no los del token. */
 interface ActorComisiones {
@@ -59,6 +62,7 @@ export class CommercialCommissionsController {
     private readonly defs: BusinessDefinitionsService,
     private readonly solicitudesSvc: CommissionSolicitudesService,
     private readonly cotejoSvc: CommissionCotejoService,
+    private readonly destinoSvc: CommissionDestinoService,
   ) {}
 
   /**
@@ -512,6 +516,28 @@ export class CommercialCommissionsController {
   @ApiOperation({ summary: 'Guarda por qué difiere un renglón. `reason_code: null` la quita; «other» exige nota' })
   cotejoExplicacion(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: GuardarExplicacion): Promise<CotejoGuardado> {
     return this.cotejoSvc.guardarExplicacion(id, body);
+  }
+
+  /** `[RD.C2.6]` A dónde va cada solicitud de la Suite en esta catorcena: sucursal, proyecto y departamento de Kepler. */
+  @Get('periods/:id/destinos')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_VER)
+  @ApiOperation({ summary: 'El destino vigente de cada solicitud de comisiones (sucursal, proyecto, departamento) para la catorcena' })
+  destinos(@Param('id', new ParseUUIDPipe()) id: string): Promise<DestinosDeLaCatorcena> {
+    return this.destinoSvc.leer(id);
+  }
+
+  @Get('periods/:id/destinos/catalogo')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_VER)
+  @ApiOperation({ summary: 'Proyectos y departamentos de Kepler de una sucursal, marcados contra la fecha de pago de la catorcena' })
+  destinosCatalogo(@Param('id', new ParseUUIDPipe()) id: string, @Query('sucursal') sucursal: string): Promise<CatalogoDeDestino> {
+    return this.destinoSvc.catalogo(id, sucursal);
+  }
+
+  @Post('periods/:id/destinos')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_IMPUTAR)
+  @ApiOperation({ summary: 'Decide a dónde va una solicitud de comisiones desde esta catorcena. Sólo agrega; la anterior queda' })
+  guardarDestino(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: GuardarDestino): Promise<DestinosDeLaCatorcena> {
+    return this.destinoSvc.guardar(id, body);
   }
 
   @Post('runs/:id/approve')

@@ -229,3 +229,34 @@ export const MOTIVOS_RD: readonly { value: MotivoDiferenciaRD; label: string }[]
 export function motivoTxt(m: MotivoDiferenciaRD | null | undefined): string {
   return MOTIVOS_RD.find((x) => x.value === m)?.label ?? '—';
 }
+
+/** `[RD.C2.6]` Con qué sucursal, proyectos y departamentos se tecleó una solicitud (sin repetir, en orden). */
+export interface DestinoTecleado { sucursal: string | null; proyectos: string[]; departamentos: string[] }
+
+export function destinoTecleado(t: {
+  sucursal: string | null;
+  renglones: readonly { project_code: string | null; department_code: string | null }[];
+}): DestinoTecleado {
+  const uno = (xs: (string | null)[]) => [...new Set(xs.map((x) => (x ?? '').trim()).filter(Boolean))].sort();
+  return {
+    sucursal: (t.sucursal ?? '').trim() || null,
+    proyectos: uno(t.renglones.map((r) => r.project_code)),
+    departamentos: uno(t.renglones.map((r) => r.department_code)),
+  };
+}
+
+/**
+ * `[RD.C2.6]` La regla frente a lo que se tecleó: qué no coincide, en palabras. Vacío = coincide.
+ * `null` si falta uno de los dos lados (sin regla o sin pareja): no se puede decir nada.
+ */
+export function difiereDelDestino(
+  d: { sucursal: string; project_code: string; department_code: string } | null | undefined,
+  t: DestinoTecleado | null | undefined,
+): string[] | null {
+  if (!d || !t) return null;
+  const no: string[] = [];
+  if (t.sucursal !== d.sucursal) no.push('la sucursal');
+  if (t.proyectos.length !== 1 || t.proyectos[0] !== d.project_code) no.push('el proyecto');
+  if (t.departamentos.length !== 1 || t.departamentos[0] !== d.department_code) no.push('el departamento');
+  return no;
+}
