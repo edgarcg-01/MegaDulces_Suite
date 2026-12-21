@@ -112,6 +112,24 @@ export interface PasilloMapa {
   columnas: number;
   nones: Fila;
   pares: Fila;
+  /**
+   * `[UB.RC.2]` Qué mueble es esta letra, según el croquis. `null` mientras el croquis no llegue —
+   * entonces se dibuja como lo que casi siempre es, un anaquel.
+   */
+  tipo: FixtureKind | null;
+  /** Cómo se llama en pantalla: «Pasillo D» miente sobre una cabecera, que no es un pasillo. */
+  rotulo: string;
+  /**
+   * `[UB.RC.2]` La pieza de esta letra **no tiene dos frentes**, así que sus racks van en una sola
+   * fila y no hay corredor que dibujar. Entonces `nones` lleva TODOS sus racks, en orden, y `pares`
+   * queda sin celdas — no se recorre ni se pinta.
+   *
+   * ⛔ Lo que corrige, medido en prod el 2026-12-21: hay **9 cabeceras** (Padre Hidalgo D, E, F, G,
+   * H, J y K; Yurécuaro D y E) y las nueve se dibujaban con los nones arriba, los pares abajo y un
+   * corredor en medio que `FIXTURE_KINDS.cabecera.dosFrentes === false` dice que no existe. Una
+   * cabecera es la punta de un anaquel: se ve de un solo lado.
+   */
+  unaCara: boolean;
 }
 
 /**
@@ -632,7 +650,10 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                            rasa y lo dice, en vez de fingir que es un mueble bajo. -->
                       <div class="ub-cara-bloque" [class.ub-sin-alto]="capa() === 'volumen' && altoDe(cara.id) === null"
                         [style.--ub-alto]="altoDe(cara.id)" [style.--ub-niveles]="rielesDe(cara.id)">
-                        <h3 class="ub-ph">{{ cara.nombre }}@if (capa() === 'volumen') {<span class="ub-vol-h">, {{ altoAria(cara.id) }}</span>}</h3>
+                        <!-- El copete se recorta a dos renglones en volumen (ver el CSS), así que el
+                             texto entero se ofrece también al puntero. Al lector de pantalla le
+                             llega completo igual: el recorte es visual, el texto sigue en el DOM. -->
+                        <h3 class="ub-ph" [title]="cara.nombre + (capa() === 'volumen' ? ', ' + altoAria(cara.id) : '')">{{ cara.nombre }}@if (capa() === 'volumen') {<span class="ub-vol-h">, {{ altoAria(cara.id) }}</span>}</h3>
                         @if (cara.frente; as fr) {
                           <!-- ⛔ [UB.CR.3.9] --ub-cols se declaraba en UN solo lugar del repo:
                                .ub-corredor, que vive dentro de la rejilla de pasillos. El
@@ -692,12 +713,20 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                      croquis y tenerlas juntas es el doble de pantalla para la misma pregunta. -->
                 <div class="ub-grid-wrap" role="group" aria-label="Mapa de pasillos: flechas para moverse, Enter para ver el rack" (keydown)="onGridKey($event)" [hidden]="acomodando()">
                   @for (p of pasillos(); track p.pasillo) {
-                    <section class="ub-pasillo" [attr.aria-label]="'Pasillo ' + p.pasillo">
-                      <h3 class="ub-ph">Pasillo <b class="num">{{ p.pasillo }}</b></h3>
+                    <!-- [UB.RC.2] El rotulo dice QUE MUEBLE es, no «Pasillo» siempre: una cabecera es la
+                         punta de un anaquel y no un pasillo, y llamarla pasillo es un rotulo que miente
+                         (ley 12). Y como no tiene dos frentes, va UNA fila de racks y ningun corredor:
+                         medido en prod el 2026-12-21, las 9 cabeceras de la empresa se dibujaban con los
+                         nones arriba, los pares abajo y un corredor en medio que su propio contrato
+                         (dosFrentes: false) dice que no existe. -->
+                    <section class="ub-pasillo" [class.una-cara]="p.unaCara" [attr.aria-label]="p.rotulo + ' ' + p.pasillo">
+                      <h3 class="ub-ph">{{ p.rotulo }} <b class="num">{{ p.pasillo }}</b></h3>
                       <div class="ub-corredor" [style.--ub-cols]="p.columnas">
-                        @for (f of [p.nones, p.pares]; track f.cara) {
-                          @if (f.cara === 'pares') { <div class="ub-via" aria-hidden="true"><span>corredor</span></div> }
-                          <span class="ub-cara">{{ f.cara }}</span>
+                        @for (f of (p.unaCara ? [p.nones] : [p.nones, p.pares]); track f.cara) {
+                          @if (!p.unaCara) {
+                            @if (f.cara === 'pares') { <div class="ub-via" aria-hidden="true"><span>corredor</span></div> }
+                            <span class="ub-cara">{{ f.cara }}</span>
+                          }
                           <div class="ub-frente">
                             @if (f.cara === 'nones') {
                               <div class="ub-nums">@for (c of f.celdas; track c.rack) { <span class="ub-rh num">{{ dos(c.rack) }}</span> }</div>
@@ -1149,8 +1178,26 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
       transform:skewX(-34deg); transform-origin:top left; pointer-events:none;
     }
     /* El copete: el cartel del pasillo se lee como el copete del mueble. Sólo fondo y una línea
-       por dentro — nada que cambie el alto del rótulo, que ya vive en la pista de la rejilla. */
-    .ub-croquis.volumen .ub-ph { background:var(--hover-bg); box-shadow:inset 0 -1px 0 var(--border-color); }
+       por dentro — nada que cambie el alto del rótulo, que ya vive en la pista de la rejilla.
+
+       ⛔ Y TOPE DE DOS RENGLONES, que es lo que la pantalla enseñó el 2026-12-18. Con fondo y sin
+       tope, en una cara angosta el cartel dejaba de ser un copete y se volvía el mueble entero, con
+       los cuadros de producto aplastados abajo. Medido en prod, en los 4 almacenes que tienen caras
+       dibujadas — alto del rótulo antes → después:
+         CEDIS              cara  60×220   162 px (74 % de la cara) → 36 px (38 %)
+         La Piedad Abastos  cara  32×328   270 px (82 %)            → 36 px (38 %)
+         Yurécuaro          cara  32×328   270 px (82 %)            → 36 px (38 %)
+         Padre Hidalgo      cara 352×94     36 px (38 %)            → 36 px (38 %)
+       Padre Hidalgo es el control: donde el rótulo ya entraba en dos renglones, la regla no cambia
+       nada. El texto completo no se pierde — sigue en el DOM para el lector de pantalla, se oye en
+       altoAria y queda en el title.
+       ⚠️ Lo que esto NO arregla: en una cara de 32 px el copete recortado dice «Anaquel de…» y no
+       identifica el pasillo. Para eso hace falta un rótulo corto propio de las caras angostas. */
+    .ub-croquis.volumen .ub-ph {
+      background:var(--hover-bg); box-shadow:inset 0 -1px 0 var(--border-color);
+      display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2;
+      overflow:hidden; text-overflow:ellipsis;
+    }
     /* Sin alto medido no hay pared: se dice con marco punteado, como [UB.CR.3.7] con el acomodo. */
     .ub-croquis.volumen .ub-sin-alto { outline:1px dashed var(--text-faint); outline-offset:3px; border-radius:var(--r-sm); }
     .ub-croquis.volumen .ub-sin-alto::after { content:none; }
@@ -1169,6 +1216,10 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
     .ub-ph { font-size:var(--fs-xs); font-weight:600; color:var(--text-muted); margin:0; text-transform:uppercase; letter-spacing:.04em; }
     .ub-ph b { color:var(--text-main); font-size:var(--fs-sm); }
     .ub-corredor { display:grid; grid-template-columns:3.5rem 1fr; gap:.15rem .6rem; align-items:center; }
+    /* [UB.RC.2] Una pieza de un solo frente -- hoy las 9 cabeceras -- no lleva la columna de
+       3.5rem de la etiqueta «nones/pares», porque no hay dos frentes que distinguir: sin esta
+       regla la unica fila de racks quedaria sangrada contra un hueco vacio. */
+    .ub-pasillo.una-cara .ub-corredor { grid-template-columns:1fr; }
     .ub-cara { font-size:var(--fs-micro); color:var(--text-muted); text-align:right; white-space:nowrap; }
     .ub-frente { display:flex; flex-direction:column; gap:.15rem; }
     .ub-nums, .ub-celdas { display:grid; grid-template-columns:repeat(var(--ub-cols), minmax(1.75rem, 1fr)); gap:.25rem; }
@@ -1528,10 +1579,29 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
    * `[UB.RF.18]` Un pasillo por bloque, y **cada bloque con sus dos frentes** enfrentados. Cada pasillo
    * usa sólo las columnas que necesita: uno de 6 racks ya no arrastra las 25 columnas del más largo.
    */
-  readonly pasillos = computed<PasilloMapa[]>(() => armarPasillos(this.conFormato(), this.zona()));
+  /**
+   * `[UB.RC.2]` Las letras cuya pieza **no tiene dos frentes** — hoy, las cabeceras.
+   *
+   * Sale del croquis, que es donde vive el tipo de cada mueble; las ubicaciones no lo saben, porque
+   * una cabecera de 9 racks y un anaquel de 9 racks tienen exactamente los mismos códigos. Si el
+   * croquis todavía no llegó, el conjunto va vacío y la rejilla se dibuja como hasta hoy: eso es un
+   * frente de más por un momento, nunca un rack de menos.
+   */
+  private readonly tipoPorLetra = computed<ReadonlyMap<string, FixtureKind>>(() => {
+    const m = new Map<string, FixtureKind>();
+    for (const p of this.piezasDeZona()) if (p.pasillo) m.set(p.pasillo, p.tipo);
+    return m;
+  });
 
-  /** Los frentes en una sola lista, en el orden en que se recorren: es lo que mueven las flechas. */
-  readonly filas = computed<Fila[]>(() => this.pasillos().flatMap((p) => [p.nones, p.pares]));
+  readonly pasillos = computed<PasilloMapa[]>(() => armarPasillos(this.conFormato(), this.zona(), this.tipoPorLetra()));
+
+  /**
+   * Los frentes en una sola lista, en el orden en que se recorren: es lo que mueven las flechas.
+   *
+   * `[UB.RC.2]` El frente sin celdas de una pieza de una sola cara **no entra**: una parada de
+   * tabulador sobre una fila vacía es una parada que no lleva a ningún rack.
+   */
+  readonly filas = computed<Fila[]>(() => this.pasillos().flatMap((p) => (p.unaCara ? [p.nones] : [p.nones, p.pares])));
 
   // ── `[UB.PL]` El croquis: el mapa dibuja la tienda que es, no una rejilla ──────────────────
   readonly croquis = signal<CroquisResponse | null>(null);
@@ -1831,7 +1901,12 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   private tragarCaras(caras: FixtureFace[]): void {
     this.guardandoCfg.set(false);
     this.cfgErr.set(null);
-    this.croquis.update((c) => (c ? { ...c, caras } : c));
+    // ⛔ `[UB.RC.2]` El endpoint devuelve las caras DE ESA PIEZA, no las del croquis. Hasta hoy se
+    // pegaban como si fueran todas, así que al quitar, cambiar o agregar una cara el almacén entero
+    // se quedaba con las de ese mueble: los demás desaparecían del plano y de la bandeja hasta
+    // recargar. Medido en prod el 2026-12-21 quitando la cara de más de las cabeceras de Padre
+    // Hidalgo: la bandeja pasó de 13 caras a 1, y había que recargar entre cada mueble.
+    this.croquis.update((c) => (c ? { ...c, caras: fundirCaras(c.caras, caras, this.piezaEnMano()?.id ?? null) } : c));
   }
 
   private seQuejo(e: HttpErrorResponse): void {
@@ -2588,32 +2663,70 @@ export function frenteDeLaCara(cara: FixtureFace, pieza: WarehouseFixture, bloqu
   const enTramo = (r: number) => (cara.rack_desde == null || r >= cara.rack_desde) && (cara.rack_hasta == null || r <= cara.rack_hasta);
   const celdas = new Map(delPasillo.filter((c) => enTramo(c.rack)).map((c) => [c.rack, c] as const));
   for (const rack of racksDeLaCara(cara, Number(pieza.racks) || 0)) {
-    if (!celdas.has(rack)) celdas.set(rack, { rack, estado: 'vacio', niveles: [], productos: 0, aria: ariaDeRack(pasillo, rack, 'vacio', 0, 0) });
+    if (!celdas.has(rack)) celdas.set(rack, { rack, estado: 'vacio', niveles: [], productos: 0, aria: ariaDeRack(pasillo, rack, 'vacio', 0, 0, FIXTURE_KINDS[pieza.tipo]?.dosFrentes !== false) });
   }
   if (!celdas.size) return null;
   return { pasillo, cara: cara.racks_modo === 'pares' ? 'pares' : 'nones', fi: -1, celdas: [...celdas.values()].sort((x, y) => x.rack - y.rack) };
 }
 
-export function armarPasillos(conFormato: WarehouseLocationRow[], zona: LocationZone): PasilloMapa[] {
+/**
+ * `[UB.RC.2]` Mete en el croquis las caras que el servidor acaba de devolver **de UNA pieza**, sin
+ * tirar las de los demás muebles.
+ *
+ * Quitar, cambiar o agregar una cara contesta con las caras de ese mueble, que es lo que hace falta
+ * para repintarlo. Pegarlas como si fueran las del croquis entero deja el almacén con un solo
+ * mueble: *medido en prod el 2026-12-21, la bandeja «Fuera del plano» pasó de 13 caras a 1 al quitar
+ * la primera*, y había que recargar la página entre un mueble y el siguiente.
+ *
+ * Las de esa pieza se reemplazan **en su lugar**, para que la bandeja no se reordene sola bajo la
+ * mano de quien está acomodando; las que el servidor ya no devuelve salen, y las nuevas entran al
+ * final. `pieza` es de quién son: se saca de la primera cara devuelta, y si no viniera ninguna
+ * —hoy el servidor siempre deja al menos una— del mueble que se tiene abierto.
+ */
+export function fundirCaras(enElCroquis: FixtureFace[], deLaPieza: FixtureFace[], piezaAbierta: string | null): FixtureFace[] {
+  const pieza = deLaPieza[0]?.fixture_id ?? piezaAbierta;
+  if (!pieza) return enElCroquis;
+  const porId = new Map(deLaPieza.map((c) => [c.id, c] as const));
+  const sigueViva = new Set(deLaPieza.map((c) => c.id));
+  const quedan = enElCroquis
+    .filter((x) => x.fixture_id !== pieza || sigueViva.has(x.id))
+    .map((x) => porId.get(x.id) ?? x);
+  const yaEstaban = new Set(enElCroquis.map((x) => x.id));
+  return [...quedan, ...deLaPieza.filter((c) => !yaEstaban.has(c.id))];
+}
+
+export function armarPasillos(conFormato: WarehouseLocationRow[], zona: LocationZone, tipoPorLetra: ReadonlyMap<string, FixtureKind> = new Map()): PasilloMapa[] {
   const deZona = conFormato.filter((u) => u.zona === zona);
   const nombres = [...new Set(deZona.map((u) => u.pasillo as string))].sort((a, b) => aisleOrder(a) - aisleOrder(b));
   let fi = 0;
   return nombres.map((pasillo) => {
     const suyas = deZona.filter((u) => u.pasillo === pasillo);
-    const columnas = Math.ceil(Math.max(0, ...suyas.map((u) => u.rack ?? 0)) / 2);
+    const ultimo = Math.max(0, ...suyas.map((u) => u.rack ?? 0));
+    // `[UB.RC.2]` Una pieza de un solo frente no reparte sus racks por paridad: los lleva todos
+    // seguidos, en una fila, y por eso necesita tantas columnas como racks.
+    const tipo = tipoPorLetra.get(pasillo) ?? null;
+    const forma = tipo ? FIXTURE_KINDS[tipo] : null;
+    const unaCara = forma ? forma.dosFrentes === false : false;
+    // Sin croquis no se inventa un nombre: la letra sigue siendo un pasillo, que es lo que es en 25
+    // de las 34 piezas de la empresa.
+    const rotulo = forma?.label ?? 'Pasillo';
+    const columnas = unaCara ? ultimo : Math.ceil(ultimo / 2);
+    const celdaDe = (rack: number): Celda => {
+      const niveles = suyas.filter((u) => u.rack === rack).sort((a, b) => (a.nivel ?? 0) - (b.nivel ?? 0));
+      const estado = estadoDeRack(niveles);
+      const productos = productosDeRack(niveles);
+      return { rack, estado, niveles, productos, aria: ariaDeRack(pasillo, rack, estado, niveles.length, productos, !unaCara) };
+    };
     const frente = (cara: RackFace): Fila => ({
       pasillo,
       cara,
       fi: fi++,
-      celdas: Array.from({ length: columnas }, (_, k) => {
-        const rack = cara === 'nones' ? 2 * k + 1 : 2 * k + 2;
-        const niveles = suyas.filter((u) => u.rack === rack).sort((a, b) => (a.nivel ?? 0) - (b.nivel ?? 0));
-        const estado = estadoDeRack(niveles);
-        const productos = productosDeRack(niveles);
-        return { rack, estado, niveles, productos, aria: ariaDeRack(pasillo, rack, estado, niveles.length, productos) };
-      }),
+      celdas:
+        unaCara && cara === 'pares'
+          ? [] // su frente de enfrente no existe: no se recorre ni se pinta
+          : Array.from({ length: columnas }, (_, k) => celdaDe(unaCara ? k + 1 : cara === 'nones' ? 2 * k + 1 : 2 * k + 2)),
     });
-    return { pasillo, columnas, nones: frente('nones'), pares: frente('pares') };
+    return { pasillo, columnas, nones: frente('nones'), pares: frente('pares'), tipo, rotulo, unaCara };
   });
 }
 
@@ -2646,9 +2759,14 @@ export function productosDeRack(niveles: WarehouseLocationRow[]): number {
  * `[UB.RF.17]` Lo que oye quien no ve el cuadro. Dice las tres cosas que el ojo saca del mapa —estado,
  * cuántos niveles y cuántos productos— porque el color no es portador de nada por sí solo.
  */
-export function ariaDeRack(pasillo: string, rack: number, estado: EstadoRack, niveles: number, productos: number): string {
+export function ariaDeRack(pasillo: string, rack: number, estado: EstadoRack, niveles: number, productos: number, dosFrentes = true): string {
   // [UB.RF.18] El frente va en el aria: sin ver el dibujo, «A05» no dice de qué lado del corredor está.
-  const code = `${pasillo}${String(rack).padStart(2, '0')}, frente de ${rackFace(rack)}`;
+  // [UB.RC.2] ⛔ Salvo que la pieza NO tenga dos frentes: en una cabecera no hay dos lados, así que
+  // decir «frente de pares» le afirma a quien no ve la pantalla un corredor que no existe. Entonces
+  // el frente simplemente no se nombra, que es lo que pasa cuando no hay nada que distinguir.
+  const code = dosFrentes
+    ? `${pasillo}${String(rack).padStart(2, '0')}, frente de ${rackFace(rack)}`
+    : `${pasillo}${String(rack).padStart(2, '0')}`;
   if (estado === 'vacio') return `Rack ${code}, ${ESTADO_LABEL.vacio}`;
   const cuantos = `${niveles} ${niveles === 1 ? 'nivel' : 'niveles'}`;
   // [UB.RF.31] «lugares», no «productos»: el cuadro suma renglones de asignacion y el panel cuenta

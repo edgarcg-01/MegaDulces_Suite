@@ -16,8 +16,8 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { FacturasPedidasApi } from '../facturas-pedidas/facturas-pedidas.api';
 import { AltaClientesService } from '../../comercial/alta-clientes.service';
 import {
-  celularLegible, cuenta, datosParaCopiar, folioCorto, motivoDelAlta, pendientes, porQueNoCuadra, registroDelPedido, resueltos, solicitudAltaDelPedido,
-  textoAlta, textoEstado, venceTexto,
+  avisoDevuelto, celularLegible, cuenta, datosParaCopiar, faltaNotaDeCredito, folioCorto, motivoDelAlta, pendientes, porQueNoCuadra, registroDelPedido, resueltos, solicitudAltaDelPedido,
+  textoAlta, textoDelPedido, venceTexto,
 } from '../facturas-pedidas/facturas-pedidas.logica';
 
 /**
@@ -163,6 +163,7 @@ import {
           }
 
           <h2 class="fp-h">Folio fiscal</h2>
+          @if (devuelto(p); as d) { <p class="fp-mal" role="alert">{{ d }}</p> }
           @if (p.cfdi; as c) {
             <p class="fp-cfdi"><span [title]="c.uuid">{{ c.uuid }}</span>
               <span class="fp-terc">Lo dio {{ c.capturado_por }} · {{ hora(c.capturado_at) }}</span></p>
@@ -257,14 +258,17 @@ export class TiendaFacturasPedidasComponent {
   /** De 1 a 3 cifras que deciden: lo que hay que facturar, lo que no cuadra y lo que espera al SAT (sólo si hay). */
   readonly cifras = computed<MetricStripItem[]>(() => {
     const c = cuenta(this.pedidos());
+    const nc = this.pedidos().filter(faltaNotaDeCredito).length;
     return [
       { label: 'Por facturar', value: c.por_facturar, format: 'number' },
+      ...(nc ? [{ label: 'Falta nota de crédito', value: nc, format: 'number' as const, tone: 'bad' as const }] : []),
       ...(c.no_cuadra ? [{ label: 'Revisa el folio', value: c.no_cuadra, format: 'number' as const, tone: 'bad' as const }] : []),
       ...(c.por_confirmar ? [{ label: 'Esperando al SAT', value: c.por_confirmar, format: 'number' as const }] : []),
     ];
   });
 
-  readonly estado = (p: PedidoFacturaSucursal) => textoEstado(p.estado);
+  readonly estado = textoDelPedido;
+  readonly devuelto = avisoDevuelto;
   readonly motivo = porQueNoCuadra;
   readonly datos = datosParaCopiar;
   readonly celular = celularLegible;

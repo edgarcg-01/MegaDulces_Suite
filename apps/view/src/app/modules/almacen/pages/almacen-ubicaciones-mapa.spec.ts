@@ -1,5 +1,5 @@
-import { FIXTURE_KINDS, nombrePieza, type WarehouseLocationRow } from '@megadulces/contracts';
-import { ariaDeRack, armarPasillos, avanceDelPlano, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, hayQueAvisarDelBorrador, loQueDiceUnRack, loQueSeAnuncia, textoDeRetiro, nivelesEnElRack, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
+import { FIXTURE_KINDS, nombrePieza, type FixtureFace, type WarehouseLocationRow } from '@megadulces/contracts';
+import { ariaDeRack, armarPasillos, fundirCaras, avanceDelPlano, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, hayQueAvisarDelBorrador, loQueDiceUnRack, loQueSeAnuncia, textoDeRetiro, nivelesEnElRack, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
 import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
 
 const nivel = (p: Partial<WarehouseLocationRow>): WarehouseLocationRow => ({
@@ -115,6 +115,114 @@ describe('[UB.RF.18] mapa · los dos frentes del pasillo', () => {
 
   it('NEGATIVA: la zona que no se mira no entra al mapa', () => {
     expect(armarPasillos(pasilloDe([1, 2]), 'B')).toEqual([]);
+  });
+});
+
+/**
+ * `[UB.RC.2]` **La cabecera se dibuja distinta del anaquel, porque lo es.**
+ *
+ * Un anaquel es un corredor con dos frentes; una cabecera es la punta de ese anaquel y se ve de un
+ * solo lado (`FIXTURE_KINDS.cabecera.dosFrentes === false`). Hasta hoy la rejilla repartía los racks
+ * de TODA letra por paridad, así que una cabecera salía con los nones arriba, los pares abajo y un
+ * corredor en medio que no existe.
+ *
+ * ⛔ Lo que esto corrige, medido en prod el 2026-12-21: **9 cabeceras** — Padre Hidalgo D, E, F, G,
+ * H, J y K, y Yurécuaro D y E — contra 25 anaqueles. Las nueve se dibujaban con corredor.
+ */
+describe('[UB.RC.2] mapa · una cabecera no tiene corredor', () => {
+  const letraDe = (racks: number[], pasillo = 'D') =>
+    racks.map((rack) => nivel({ code: `T${pasillo}${String(rack).padStart(2, '0')}1`, zona: 'T', pasillo, rack, nivel: 1 }));
+  const comoCabecera = new Map([['D', 'cabecera' as const]]);
+
+  it('⭐ sus racks van TODOS en una fila, en orden, y el frente de enfrente queda sin celdas', () => {
+    const [p] = armarPasillos(letraDe([1, 2, 3, 4]), 'T', comoCabecera);
+    expect(p.unaCara).toBe(true);
+    expect(p.nones.celdas.map((c) => c.rack)).toEqual([1, 2, 3, 4]);
+    expect(p.pares.celdas).toEqual([]);
+    expect(p.columnas).toBe(4);
+  });
+
+  it('⭐ se llama por lo que es: «Cabecera D», no «Pasillo D»', () => {
+    const [p] = armarPasillos(letraDe([1, 2]), 'T', comoCabecera);
+    expect(p.rotulo).toBe(FIXTURE_KINDS.cabecera.label);
+    expect(p.tipo).toBe('cabecera');
+  });
+
+  it('⭐ y quien no ve la pantalla tampoco oye un frente que no existe', () => {
+    const [p] = armarPasillos(letraDe([1, 2]), 'T', comoCabecera);
+    expect(p.nones.celdas[1].aria).toContain('Rack D02,');
+    expect(p.nones.celdas[1].aria).not.toContain('frente de');
+  });
+
+  it('⛔ NEGATIVA: un ANAQUEL con los mismos racks sigue con sus dos frentes y su corredor', () => {
+    const [p] = armarPasillos(letraDe([1, 2, 3, 4], 'A'), 'T', new Map([['A', 'anaquel' as const]]));
+    expect(p.unaCara).toBe(false);
+    expect(p.rotulo).toBe(FIXTURE_KINDS.anaquel.label);
+    expect(p.nones.celdas.map((c) => c.rack)).toEqual([1, 3]);
+    expect(p.pares.celdas.map((c) => c.rack)).toEqual([2, 4]);
+    expect(p.nones.celdas[0].aria).toContain('frente de nones');
+  });
+
+  it('⛔ NEGATIVA: sin croquis no se inventa un mueble — se dibuja como el pasillo que casi siempre es', () => {
+    const [p] = armarPasillos(letraDe([1, 2, 3, 4]), 'T');
+    expect(p.unaCara).toBe(false);
+    expect(p.tipo).toBeNull();
+    expect(p.rotulo).toBe('Pasillo');
+    expect(p.pares.celdas.map((c) => c.rack)).toEqual([2, 4]);
+  });
+
+  it('⭐ el frente vacío NO es una parada de tabulador: los índices sólo cuentan frentes que llevan racks', () => {
+    const ps = armarPasillos([...letraDe([1, 2], 'D'), ...letraDe([1, 2], 'A')], 'T', comoCabecera);
+    const recorribles = ps.flatMap((p) => (p.unaCara ? [p.nones] : [p.nones, p.pares]));
+    expect(recorribles.map((f) => [f.pasillo, f.cara])).toEqual([['A', 'nones'], ['A', 'pares'], ['D', 'nones']]);
+    expect(recorribles.every((f) => f.celdas.length > 0)).toBe(true);
+  });
+});
+
+/**
+ * `[UB.RC.2]` **Tocar una cara no borra del plano los demás muebles.**
+ *
+ * Quitar, cambiar o agregar una cara contesta con las caras de ESE mueble. Pegarlas como si fueran
+ * las del croquis entero dejaba el almacén con un solo mueble hasta recargar.
+ *
+ * ⛔ Medido en prod el 2026-12-21, quitando la cara de más de las cabeceras de Padre Hidalgo: la
+ * bandeja «Fuera del plano» pasó de **13 caras a 1** en cuanto se quitó la primera, y hubo que
+ * recargar la página entre un mueble y el siguiente para poder seguir.
+ */
+describe('[UB.RC.2] croquis · las caras de una pieza no pisan las de las otras', () => {
+  const cara = (id: string, fixture_id: string, racks_modo: FixtureFace['racks_modo'] = 'todos'): FixtureFace =>
+    ({ id, fixture_id, slot: 1, racks_modo, rack_desde: null, rack_hasta: null, label: null, fila: null, columna: null, mira: null });
+
+  const croquis = [cara('a1', 'A'), cara('a2', 'A', 'pares'), cara('b1', 'B'), cara('c1', 'C')];
+
+  it('⭐ QUITAR una cara deja en pie las de los demás muebles', () => {
+    const r = fundirCaras(croquis, [cara('a1', 'A')], 'A');
+    expect(r.map((c) => c.id)).toEqual(['a1', 'b1', 'c1']);
+  });
+
+  it('⭐ CAMBIAR una cara la actualiza EN SU LUGAR: la bandeja no se reordena sola', () => {
+    const r = fundirCaras(croquis, [cara('a1', 'A', 'nones'), cara('a2', 'A', 'pares')], 'A');
+    expect(r.map((c) => c.id)).toEqual(['a1', 'a2', 'b1', 'c1']);
+    expect(r[0].racks_modo).toBe('nones');
+  });
+
+  it('⭐ AGREGAR una cara la pone al final y no toca a nadie más', () => {
+    const r = fundirCaras(croquis, [cara('b1', 'B'), cara('b2', 'B', 'pares')], 'B');
+    expect(r.map((c) => c.id)).toEqual(['a1', 'a2', 'b1', 'c1', 'b2']);
+  });
+
+  it('⛔ NEGATIVA: el defecto que esto corrige — pegar la respuesta tal cual dejaba UN solo mueble', () => {
+    const comoAntes = [cara('a1', 'A')];
+    expect(comoAntes.map((c) => c.id)).toEqual(['a1']);
+    expect(fundirCaras(croquis, comoAntes, 'A').length).toBeGreaterThan(comoAntes.length);
+  });
+
+  it('⛔ NEGATIVA: sin saber de qué pieza son, no se tira nada', () => {
+    expect(fundirCaras(croquis, [], null)).toBe(croquis);
+  });
+
+  it('una respuesta vacía con la pieza abierta sabida retira TODAS las de esa pieza, y sólo ésas', () => {
+    expect(fundirCaras(croquis, [], 'A').map((c) => c.id)).toEqual(['b1', 'c1']);
   });
 });
 

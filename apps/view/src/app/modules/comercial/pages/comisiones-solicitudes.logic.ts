@@ -1,5 +1,8 @@
 import type { CommissionLine, ExplicacionRD, MotivoDiferenciaRD } from '../comercial.service';
-import { CODIGO_VECINAL } from './comisiones-comun';
+import {
+  familiaDeRuta, solicitudesDeLaCorrida,
+  type FamiliaDeSolicitud, type RenglonDeComision, type SolicitudDeComision, type SolicitudesDeLaCorrida, type SupervisorDeComision,
+} from '@megadulces/contracts';
 
 /**
  * `[RD.C1.5]` Lo que la Suite habría puesto en las solicitudes de gasto de una catorcena, armado
@@ -10,104 +13,23 @@ import { CODIGO_VECINAL } from './comisiones-comun';
  * supervisores van aparte y sin solicitud: hoy no se sabe por dónde se les paga.
  */
 
-export type Familia = 'ruta_directa' | 'vecinal';
-
-/** Un renglón de la solicitud que la Suite armaría. Se listan TODAS las rutas del grupo, también
- *  las que no generan renglón (en cero o sin persona): es lo que permite poner frente a frente lo
- *  que se tecleó para ellas. */
-export interface RenglonSuite {
-  route_code: string;
-  persona: string | null;
-  /** Lo que el motor dice a pagar, en pesos con centavos. */
-  monto: number;
-  /** Sólo genera renglón si hay a quién pagarle y algo que pagar. */
-  genera: boolean;
-  /** Por qué no genera, en palabras, o null si genera. */
-  porQueNo: string | null;
-}
-
-export interface SolicitudSuite {
-  clave: string;
-  zona: string;
-  familia: Familia;
-  renglones: RenglonSuite[];
-  /** La suma de los renglones que SÍ se generarían. */
-  total: number;
-  /** Cuántos renglones se generarían. */
-  generados: number;
-}
-
-export interface SupervisorSuite { persona: string; monto: number; rutas: string[] }
-
-export interface VistaPreviaSuite {
-  solicitudes: SolicitudSuite[];
-  supervisores: SupervisorSuite[];
-  totalSupervisores: number;
-  /** Rutas que el motor dejó fuera del cálculo (no son camión, sin tipo declarado). */
-  fuera: number;
-}
+// `[RD.C1.7]` El agrupado vive en `@megadulces/contracts`: el servidor lo usa para generar las solicitudes al
+// autorizar, y aquí se pinta el mismo. Una sola pieza (ley 9); los nombres de aquí se conservan.
+export type Familia = FamiliaDeSolicitud;
+export type RenglonSuite = RenglonDeComision;
+export type SolicitudSuite = SolicitudDeComision;
+export type SupervisorSuite = SupervisorDeComision;
+export type VistaPreviaSuite = SolicitudesDeLaCorrida;
 
 const cent = (n: unknown): number => Math.round((Number(n) || 0) * 100);
 const pesos = (c: number): number => c / 100;
-const porRuta = (a: string, b: string) => a.localeCompare(b, 'es', { numeric: true });
-
-/** Las que el motor no cuenta como parte de la comisión: no van ni a la solicitud ni a la comparación. */
-function estaFuera(l: CommissionLine): boolean {
-  const m = l.motivo_no_pago ?? '';
-  return m.startsWith('fuera') || m === 'tipo_sin_declarar';
-}
 
 export function familiaDe(routeCode: string): Familia {
-  return CODIGO_VECINAL.test(routeCode) ? 'vecinal' : 'ruta_directa';
+  return familiaDeRuta(routeCode);
 }
 
 export function solicitudesQueGeneraria(lines: readonly CommissionLine[]): VistaPreviaSuite {
-  const grupos = new Map<string, { zona: string; familia: Familia; renglones: RenglonSuite[] }>();
-  const sup = new Map<string, { cents: number; rutas: Set<string> }>();
-  let fuera = 0;
-
-  for (const l of lines) {
-    if (estaFuera(l)) { if (l.beneficiario === 'chofer') fuera++; continue; }
-    const persona = (l.beneficiario_nombre ?? '').trim() || null;
-    const c = cent(l.a_pagar);
-    if (l.beneficiario === 'supervisor') {
-      if (c <= 0) continue;
-      const k = persona ?? 'Sin nombre en el padrón';
-      const s = sup.get(k) ?? { cents: 0, rutas: new Set<string>() };
-      s.cents += c;
-      s.rutas.add(l.route_code);
-      sup.set(k, s);
-      continue;
-    }
-    const familia = familiaDe(l.route_code);
-    const zona = (l.zona ?? '').trim() || 'Sin zona';
-    const clave = `${zona}|${familia}`;
-    const g = grupos.get(clave) ?? { zona, familia, renglones: [] };
-    const porQueNo = !persona ? 'sin chofer en el padrón' : c <= 0 ? 'no cobra esta catorcena' : null;
-    g.renglones.push({ route_code: l.route_code, persona, monto: pesos(c), genera: porQueNo === null, porQueNo });
-    grupos.set(clave, g);
-  }
-
-  const solicitudes: SolicitudSuite[] = [...grupos.entries()].map(([clave, g]) => {
-    g.renglones.sort((a, b) => porRuta(a.route_code, b.route_code));
-    const hechos = g.renglones.filter((r) => r.genera);
-    return {
-      clave, zona: g.zona, familia: g.familia, renglones: g.renglones,
-      total: pesos(hechos.reduce((s, r) => s + cent(r.monto), 0)),
-      generados: hechos.length,
-    };
-  }).sort((a, b) => a.zona.localeCompare(b.zona, 'es') || a.familia.localeCompare(b.familia));
-
-  const supervisores = [...sup.entries()]
-    .map(([persona, s]) => ({ persona, monto: pesos(s.cents), rutas: [...s.rutas].sort(porRuta) }))
-    .sort((a, b) => a.persona.localeCompare(b.persona, 'es'));
-
-  return {
-    solicitudes,
-    supervisores,
-    totalSupervisores: pesos(supervisores.reduce((s, x) => s + cent(x.monto), 0)),
-    fuera,
-  };
+  return solicitudesDeLaCorrida(lines);
 }
 
 /** Lo que la Suite pagaría por esa ruta, en centavos: cero si no genera renglón (sin chofer, no cobra). */
@@ -228,4 +150,35 @@ export const MOTIVOS_RD: readonly { value: MotivoDiferenciaRD; label: string }[]
 
 export function motivoTxt(m: MotivoDiferenciaRD | null | undefined): string {
   return MOTIVOS_RD.find((x) => x.value === m)?.label ?? '—';
+}
+
+/** `[RD.C2.6]` Con qué sucursal, proyectos y departamentos se tecleó una solicitud (sin repetir, en orden). */
+export interface DestinoTecleado { sucursal: string | null; proyectos: string[]; departamentos: string[] }
+
+export function destinoTecleado(t: {
+  sucursal: string | null;
+  renglones: readonly { project_code: string | null; department_code: string | null }[];
+}): DestinoTecleado {
+  const uno = (xs: (string | null)[]) => [...new Set(xs.map((x) => (x ?? '').trim()).filter(Boolean))].sort();
+  return {
+    sucursal: (t.sucursal ?? '').trim() || null,
+    proyectos: uno(t.renglones.map((r) => r.project_code)),
+    departamentos: uno(t.renglones.map((r) => r.department_code)),
+  };
+}
+
+/**
+ * `[RD.C2.6]` La regla frente a lo que se tecleó: qué no coincide, en palabras. Vacío = coincide.
+ * `null` si falta uno de los dos lados (sin regla o sin pareja): no se puede decir nada.
+ */
+export function difiereDelDestino(
+  d: { sucursal: string; project_code: string; department_code: string } | null | undefined,
+  t: DestinoTecleado | null | undefined,
+): string[] | null {
+  if (!d || !t) return null;
+  const no: string[] = [];
+  if (t.sucursal !== d.sucursal) no.push('la sucursal');
+  if (t.proyectos.length !== 1 || t.proyectos[0] !== d.project_code) no.push('el proyecto');
+  if (t.departamentos.length !== 1 || t.departamentos[0] !== d.department_code) no.push('el departamento');
+  return no;
 }

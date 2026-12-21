@@ -3,9 +3,11 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { isPlatformAdminRole, Permission, RequireAnyPermission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import type {
   BuscarProductoParaSalidaResponse,
+  CajasEnBodegaResponse,
   CancelarSalidaDeBodegaRequest,
   RegistrarSalidaDeBodegaRequest,
   RegistrarSalidaDeBodegaResponse,
+  RegistrarSalidaDeCajaRequest,
   SalidaDeBodega,
   SalidasDelDiaResponse,
   SucursalesDeSalidaResponse,
@@ -44,6 +46,13 @@ export class SalidasDeBodegaController {
     return this.service.buscarProducto(sucursal, q);
   }
 
+  @Get('boxes')
+  @RequireAnyPermission(Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR, Permission.ALMACEN_SALIDAS_BODEGA_VER)
+  @ApiOperation({ summary: '[SDB.5] Las cajas con etiqueta de un producto que siguen en la bodega, juntas por caducidad (la más vieja primero).' })
+  enBodega(@Query('sucursal') sucursal: string, @Query('sku') sku: string): Promise<CajasEnBodegaResponse> {
+    return this.service.enBodega(sucursal, sku);
+  }
+
   @Get()
   @RequireAnyPermission(Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR, Permission.ALMACEN_SALIDAS_BODEGA_VER)
   @ApiOperation({ summary: 'Lo que salió de la bodega ese día en la sucursal, lo más reciente primero. Con tope.' })
@@ -57,6 +66,14 @@ export class SalidasDeBodegaController {
   @ApiOperation({ summary: 'Registra una salida de bodega. Repetir el envío con la misma llave no duplica.' })
   registrar(@Body() body: RegistrarSalidaDeBodegaRequest): Promise<RegistrarSalidaDeBodegaResponse> {
     return this.service.registrar(body);
+  }
+
+  @Post('box')
+  @HttpCode(200)
+  @RequirePermissions(Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR)
+  @ApiOperation({ summary: '[SDB.4] Registra la salida de UNA caja por el número de su etiqueta; la caducidad y las piezas salen de la caja. Una caja sale una vez. [SDB.5] Si en bodega hay una más vieja del mismo producto, contesta 409 HAY_UNA_MAS_VIEJA salvo con skip_older.' })
+  registrarCaja(@Body() body: RegistrarSalidaDeCajaRequest): Promise<RegistrarSalidaDeBodegaResponse> {
+    return this.service.registrarCaja(body);
   }
 
   @Post(':id/cancel')

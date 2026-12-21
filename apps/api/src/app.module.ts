@@ -130,6 +130,8 @@ import { HealthNotifierBindingModule } from './composition/health-notifier.bindi
 import { ReconNotifierBindingModule } from './composition/recon-notifier.binding.module';
 // FISCAL.1.1 — binding del Port de consolidación de hallazgos → Maat (finance.findings).
 import { FinanceFindingsSinkBindingModule } from './composition/finance-findings-sink.binding.module';
+// [RD.C2.8] Comisiones pide y firma sus solicitudes de gasto por la puerta de Finanzas.
+import { CommissionExpenseRequestBindingModule } from './composition/commission-expense-request.binding.module';
 import { CfdiEstatusBindingModule } from './composition/cfdi-estatus.binding.module';
 // [PQ.3.9] La ficha de Revisión (commercial) pregunta el saldo del proveedor a Finanzas (ECA) sin cruzar la frontera.
 import { SupplierBalanceBindingModule } from './composition/supplier-balance.binding.module';
@@ -313,6 +315,7 @@ const multitenantModules = process.env.ENABLE_MULTITENANT === 'true'
       FinanceTripPayModule,
       FinanceFeedNotifyModule,
       FinanceFindingsSinkBindingModule,
+      CommissionExpenseRequestBindingModule,
       InvoiceIssuerBindingModule,
       FiscalListasModule,
       FiscalVaultModule,

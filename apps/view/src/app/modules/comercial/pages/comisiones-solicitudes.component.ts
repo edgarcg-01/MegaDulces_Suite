@@ -16,13 +16,13 @@ import { COMISIONES_TABS } from './comisiones-tabs';
 import { dia, money, motivoComisiones } from './comisiones-comun';
 import type { ErrorHttpLike } from '../../almacen/shared/http-motivo';
 import {
-  claveDeRenglon, emparejar, explicacionVigente, montoSuite, MOTIVOS_RD, motivoTxt, pideExplicacion,
-  solicitudesQueGeneraria, sumaTecleada,
-  type Familia, type Par, type SolicitudSuite, type VistaPreviaSuite,
+  claveDeRenglon, destinoTecleado, difiereDelDestino, emparejar, explicacionVigente, montoSuite, MOTIVOS_RD, motivoTxt,
+  pideExplicacion, solicitudesQueGeneraria, sumaTecleada,
+  type DestinoTecleado, type Familia, type Par, type SolicitudSuite, type VistaPreviaSuite,
 } from './comisiones-solicitudes.logic';
 import {
-  ComercialService, type CommissionBoardRow, type CotejoRD, type ExplicacionRD, type MotivoDiferenciaRD,
-  type SolicitudTecleadaRD,
+  ComercialService, type CatalogoDestinoRD, type CommissionBoardRow, type CotejoRD, type DestinoRD, type DestinosRD,
+  type ExplicacionRD, type MotivoDiferenciaRD, type SolicitudTecleadaRD,
 } from '../comercial.service';
 
 /** Un renglón de la comparación, plano para que la tabla lo ordene por cualquier columna de dinero. */
@@ -54,6 +54,12 @@ interface GrupoComparado {
   /** Los que piden explicación y no la tienen vigente. */
   porExplicar: number;
   explicadas: number;
+  /** `[RD.C2.6]` A dónde va esta solicitud en esta catorcena, o null si nadie lo ha decidido. */
+  destino: DestinoRD | null;
+  /** Con qué destino se tecleó la solicitud con la que se compara, o null si no tiene pareja. */
+  tecleadoDestino: DestinoTecleado | null;
+  /** Qué no coincide entre la regla y lo tecleado; vacío = coincide; null = falta un lado. */
+  difiereDestino: string[] | null;
 }
 
 /**
@@ -67,8 +73,9 @@ interface GrupoComparado {
  *  1. Ve, en orden: la catorcena y cuántos renglones faltan por explicar; cada solicitud de la
  *     Suite (zona y tipo) con sus renglones frente a los tecleados y el porqué de cada diferencia;
  *     lo tecleado sin pareja; los supervisores, que ninguna solicitud paga.
- *  2. No ve: proyecto y departamento de la Suite (nadie los ha definido) ni el detalle del cálculo
- *     (vive en Quincena).
+ *  2. No ve: el detalle del cálculo (vive en Quincena).
+ * `[RD.C3.13]` Cada solicitud dice a dónde va (sucursal, proyecto y departamento de Kepler, con su
+ * nombre) y si lo tecleado usó otro; quien tiene la llave de decidirlo lo cambia desde esta catorcena.
  *  3. Alcance: la catorcena se elige arriba y queda en la dirección; la tabla se apila a 390 px;
  *     explicar es un botón por renglón que abre un diálogo con teclado.
  *  4. Ligas: viene de la corrida de Quincena; cada tecleada dice su folio y su gasto en Kepler.
@@ -103,6 +110,8 @@ interface GrupoComparado {
     .sl-vieja { text-decoration: line-through; color: var(--text-muted); }
     .sl-explica { margin-top: var(--sp-1); }
     tfoot td { font-weight: var(--fw-bold); }
+    .sl-destino { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); margin-top: var(--sp-2); font-size: var(--fs-body); color: var(--text-main); }
+    .sl-aviso { display: inline-flex; gap: var(--sp-1); align-items: baseline; font-size: var(--fs-sm); color: var(--warn-fg); font-weight: var(--fw-bold); }
     @media (pointer: coarse) { .sl-elige select { min-height: 44px; } }
   `],
   template: `
@@ -144,6 +153,9 @@ interface GrupoComparado {
             } @else {
               <span>Nadie ha elegido con qué solicitud tecleada se compara cada una.</span>
             }
+            @if (sinDestino()) {
+              <span><strong>{{ sinDestino() }}</strong> {{ sinDestino() === 1 ? 'solicitud' : 'solicitudes' }} sin decidir a dónde va.</span>
+            }
             @if (!puedeConciliar()) {
               <span class="cm-muted">Sólo lectura: explicar diferencias pide su propio permiso.</span>
             }
@@ -164,6 +176,30 @@ interface GrupoComparado {
                       La Suite no armaría esta solicitud: ninguna ruta cobra.
                     }
                   </p>
+                  <div class="sl-destino">
+                    @if (g.destino; as d) {
+                      <span>Se pide en <strong>{{ d.sucursal | sucursal }}</strong> · proyecto <strong>{{ d.project_name || d.project_code }}</strong> ({{ d.project_code }})
+                        · departamento <strong>{{ d.department_name || d.department_code }}</strong> ({{ d.department_code }})</span>
+                      <span class="sl-nota">Desde la catorcena {{ d.period_no ?? '—' }}, lo decidió {{ d.created_by_name || 'alguien sin nombre' }} el {{ dia(d.created_at) }}@if (d.note) { · «{{ d.note }}» }</span>
+                      @if (d.otro_ano) {
+                        <span class="sl-aviso" role="note"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ d.otro_ano }}.</span>
+                      }
+                    } @else {
+                      <span class="sl-no">Falta decidir en qué sucursal, proyecto y departamento se pide.</span>
+                    }
+                    @if (g.difiereDestino?.length && g.tecleadoDestino; as td) {
+                      <span class="sl-aviso" role="note"><i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+                        Se tecleó con otro destino ({{ g.difiereDestino!.join(', ') }}): {{ td.sucursal | sucursal }} · {{ nombresDe(td.proyectos, 'p') }} · {{ nombresDe(td.departamentos, 'd') }}</span>
+                    } @else if (g.difiereDestino && !g.difiereDestino.length) {
+                      <span class="sl-nota"><i class="pi pi-check" aria-hidden="true"></i> Lo tecleado usó este mismo destino.</span>
+                    }
+                    @if (puedeImputar()) {
+                      <button type="button" class="cm-btn-sec cm-btn-min" (click)="abrirDestino(g)"
+                              [attr.aria-label]="(g.destino ? 'Cambiar a dónde va ' : 'Decidir a dónde va ') + g.s.zona + ', ' + familiaTxt(g.s.familia)">
+                        {{ g.destino ? 'Cambiar destino' : 'Decidir a dónde va' }}
+                      </button>
+                    }
+                  </div>
                 </div>
                 <label class="sl-elige">Se compara con
                   <select [ngModel]="pareja()[g.s.clave] ?? ''" (ngModelChange)="emparejarCon(g.s.clave, $event)"
@@ -376,6 +412,60 @@ interface GrupoComparado {
           </form>
         }
       </p-dialog>
+
+      <p-dialog [visible]="!!editDestino()" (visibleChange)="$event ? null : cerrarDestino()" [modal]="true" [draggable]="false"
+                [style]="{ width: '36rem' }" [header]="tituloDestino()">
+        @if (editDestino(); as g) {
+          <form class="cm-form" (ngSubmit)="guardarDestino()">
+            <p class="cm-micro">Vale desde esta catorcena, que se paga el {{ dia(payDate()) }}, y para las siguientes hasta que alguien lo cambie. Lo anterior queda en el historial.</p>
+            @if (prellenado(); as pr) { <p class="cm-micro cm-muted">{{ pr }}</p> }
+            <label class="cm-campo">
+              <span>Sucursal donde se pide</span>
+              <select name="sucursal" [ngModel]="dSucursal()" (ngModelChange)="elegirSucursal($event)" required>
+                <option value="" disabled>Elige la sucursal</option>
+                @for (c of sucursales; track c) { <option [value]="c">{{ c | sucursal }}</option> }
+              </select>
+            </label>
+            @if (cargandoCat()) {
+              <p class="cm-micro" role="status">Leyendo el catálogo de Kepler…</p>
+            } @else if (catalogo(); as cat) {
+              <label class="cm-campo">
+                <span>Proyecto (presupuesto)</span>
+                <select name="proyecto" [ngModel]="dProyecto()" (ngModelChange)="dProyecto.set($event)" required>
+                  <option value="" disabled>Elige el proyecto</option>
+                  @for (p of cat.proyectos; track p.codigo) {
+                    <option [value]="p.codigo" [disabled]="!!p.de_otro_ano">{{ p.nombre }} ({{ p.codigo }}){{ p.de_otro_ano ? ' · de otro año' : '' }}</option>
+                  }
+                </select>
+                @if (!proyectosDelAno()) {
+                  <span class="sl-aviso" role="note"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                    Kepler no tiene ningún presupuesto del año en que se paga esta catorcena en esa sucursal: Finanzas tiene que darlos de alta.</span>
+                }
+              </label>
+              <label class="cm-campo">
+                <span>Departamento</span>
+                <select name="departamento" [ngModel]="dDepto()" (ngModelChange)="dDepto.set($event)" required>
+                  <option value="" disabled>Elige el departamento</option>
+                  @for (d of cat.departamentos; track d.codigo) { <option [value]="d.codigo">{{ d.nombre }} ({{ d.codigo }})</option> }
+                </select>
+              </label>
+            }
+            <label class="cm-campo">
+              <span>Nota (opcional)</span>
+              <textarea name="notaDestino" rows="2" maxlength="500" [ngModel]="dNota()" (ngModelChange)="dNota.set($event)"></textarea>
+            </label>
+            @if (errDestino(); as e) {
+              <p class="cm-err" role="alert"><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</p>
+            }
+            <div class="cm-form-pie">
+              <button type="button" class="cm-btn-sec" (click)="cerrarDestino()">Cancelar</button>
+              <button type="submit" class="cm-btn" [disabled]="!destinoOk() || guardandoDestino()">
+                {{ guardandoDestino() ? 'Guardando…' : 'Guardar' }}
+              </button>
+            </div>
+          </form>
+        }
+      </p-dialog>
     </div>
   `,
 })
@@ -412,6 +502,37 @@ export class ComisionesSolicitudesComponent {
   /** La solicitud cuya pareja se está guardando: su selector se apaga hasta que contesta el servidor. */
   readonly guardandoPareja = signal<string | null>(null);
 
+  // ── `[RD.C2.6]` A dónde va cada solicitud ─────────────────────────────────────────────
+  readonly puedeImputar = computed(() => this.perms.has(Permission.COMMERCIAL_COMMISSIONS_IMPUTAR));
+  /** group_key → destino vigente para la catorcena abierta. */
+  readonly destinos = signal<Record<string, DestinoRD>>({});
+  readonly nombres = signal<DestinosRD['nombres']>({ proyectos: {}, departamentos: {} });
+  readonly payDate = signal<string | null>(null);
+  /** Las sucursales de Kepler donde se puede pedir; en pantalla, por su nombre. */
+  readonly sucursales = ['00', '01', '02', '03', '04', '05', '06', '07', '08'];
+  readonly editDestino = signal<GrupoComparado | null>(null);
+  readonly dSucursal = signal('');
+  readonly dProyecto = signal('');
+  readonly dDepto = signal('');
+  readonly dNota = signal('');
+  readonly prellenado = signal<string | null>(null);
+  readonly catalogo = signal<CatalogoDestinoRD | null>(null);
+  readonly cargandoCat = signal(false);
+  readonly errDestino = signal<string | null>(null);
+  readonly guardandoDestino = signal(false);
+  readonly destinoOk = computed(() => {
+    const cat = this.catalogo();
+    const p = cat?.proyectos.find((x) => x.codigo === this.dProyecto());
+    return !!this.dSucursal() && !!p && !p.de_otro_ano
+      && !!cat?.departamentos.some((x) => x.codigo === this.dDepto()) && this.dNota().trim().length <= 500;
+  });
+  readonly proyectosDelAno = computed(() => (this.catalogo()?.proyectos ?? []).some((p) => !p.de_otro_ano));
+  readonly tituloDestino = computed(() => {
+    const g = this.editDestino();
+    return g ? `A dónde va · ${g.s.zona} · ${this.familiaTxt(g.s.familia)}` : '';
+  });
+  readonly sinDestino = computed(() => this.grupos().filter((g) => g.s.generados > 0 && !g.destino).length);
+
   readonly motivos = MOTIVOS_RD;
   readonly motivoTxt = motivoTxt;
   readonly editando = signal<FilaComparada | null>(null);
@@ -441,6 +562,7 @@ export class ComisionesSolicitudesComponent {
     const porId = new Map(this.tecleadas().map((t) => [t.proof_id, t]));
     const par = this.pareja();
     const notas = this.explicaciones();
+    const dest = this.destinos();
     return (this.vista()?.solicitudes ?? []).map((s) => {
       const t = par[s.clave] ? porId.get(par[s.clave]) : undefined;
       const pares = emparejar(s.renglones, t?.renglones ?? []);
@@ -466,7 +588,10 @@ export class ComisionesSolicitudesComponent {
         };
       });
       const tecleadoTotal = t ? sumaTecleada(pares) : null;
+      const destino = dest[s.clave] ?? null;
+      const tecleadoDestino = t ? destinoTecleado(t) : null;
       return {
+        destino, tecleadoDestino, difiereDestino: difiereDelDestino(destino, tecleadoDestino),
         s, filas, tecleadoTotal,
         diferencia: tecleadoTotal == null ? null : Math.round((s.total - tecleadoTotal) * 100) / 100,
         porExplicar: filas.filter((f) => f.pide && f.estado !== 'vigente').length,
@@ -530,6 +655,8 @@ export class ComisionesSolicitudesComponent {
     this.pareja.set({});
     this.parejaInfo.set({});
     this.explicaciones.set(new Map());
+    this.destinos.set({});
+    this.payDate.set(null);
     this.errGuardar.set(null);
     this.vista.set(null);
     this.cargando.set(true);
@@ -539,8 +666,9 @@ export class ComisionesSolicitudesComponent {
       run: this.api.commissionRun(p.run_id!),
       tecleadas: this.api.commissionSolicitudesTecleadas(p.period_id),
       cotejo: this.api.commissionCotejo(p.period_id),
+      destinos: this.api.commissionDestinos(p.period_id),
     }).subscribe({
-      next: ({ run, tecleadas, cotejo }) => {
+      next: ({ run, tecleadas, cotejo, destinos }) => {
         if (!sigue()) return;
         this.vista.set(solicitudesQueGeneraria(run.lines ?? []));
         this.tecleadas.set((tecleadas ?? []).map((t) => ({
@@ -549,6 +677,7 @@ export class ComisionesSolicitudesComponent {
           renglones: t.renglones.map((r) => ({ ...r, amount: Number(r.amount) })),
         })));
         this.aplicarCotejo(cotejo);
+        this.aplicarDestinos(destinos);
         this.leidoEn.set(new Date());
         this.cargando.set(false);
       },
@@ -634,6 +763,92 @@ export class ComisionesSolicitudesComponent {
       error: (e) => {
         this.guardandoExpl.set(false);
         this.errExplicar.set(motivoComisiones(e as ErrorHttpLike, 'guardar la explicación'));
+      },
+    });
+  }
+
+  private aplicarDestinos(d: DestinosRD | null | undefined): void {
+    this.destinos.set(Object.fromEntries((d?.destinos ?? []).map((x) => [x.group_key, x])));
+    this.nombres.set(d?.nombres ?? { proyectos: {}, departamentos: {} });
+    this.payDate.set(d?.pay_date ?? null);
+  }
+
+  /** Los códigos tecleados, con su nombre del catálogo cuando se conoce. */
+  nombresDe(codigos: readonly string[], tipo: 'p' | 'd'): string {
+    if (!codigos.length) return 'sin dato';
+    const n = tipo === 'p' ? this.nombres().proyectos : this.nombres().departamentos;
+    return codigos.map((c) => (n[c] ? `${n[c]} (${c})` : c)).join(' y ');
+  }
+
+  /**
+   * Abre el diálogo con lo que ya hay: la regla vigente, o si no hay, lo que se tecleó en la pareja
+   * (dicho, para que se revise: lo tecleado no siempre usó el presupuesto de su tipo).
+   */
+  abrirDestino(g: GrupoComparado): void {
+    const d = g.destino;
+    const t = g.tecleadoDestino;
+    const deT = !d && t && t.proyectos.length === 1 && t.departamentos.length === 1 ? t : null;
+    this.editDestino.set(g);
+    this.dSucursal.set(d?.sucursal ?? deT?.sucursal ?? '');
+    this.dProyecto.set(d?.project_code ?? deT?.proyectos[0] ?? '');
+    this.dDepto.set(d?.department_code ?? deT?.departamentos[0] ?? '');
+    this.dNota.set('');
+    this.prellenado.set(deT ? 'Prellenado con lo que se tecleó en la solicitud con la que se compara. Revísalo: no siempre se usó el presupuesto de este tipo.' : null);
+    this.errDestino.set(null);
+    this.catalogo.set(null);
+    if (this.dSucursal()) this.leerCatalogo(this.dSucursal());
+  }
+
+  elegirSucursal(s: string): void {
+    this.dSucursal.set(s);
+    this.leerCatalogo(s);
+  }
+
+  private leerCatalogo(sucursal: string): void {
+    const periodo = this.periodoId();
+    if (!periodo || !sucursal) return;
+    this.cargandoCat.set(true);
+    this.catalogo.set(null);
+    this.api.commissionDestinosCatalogo(periodo, sucursal).subscribe({
+      next: (c) => {
+        if (this.dSucursal() !== sucursal) return;
+        this.catalogo.set(c);
+        // Lo prellenado que no existe en el catálogo de esa sucursal no se queda elegido en silencio.
+        if (!c.proyectos.some((p) => p.codigo === this.dProyecto() && !p.de_otro_ano)) this.dProyecto.set('');
+        if (!c.departamentos.some((d) => d.codigo === this.dDepto())) this.dDepto.set('');
+        this.cargandoCat.set(false);
+      },
+      error: (e) => {
+        this.cargandoCat.set(false);
+        this.errDestino.set(motivoComisiones(e as ErrorHttpLike, 'leer el catálogo de Kepler'));
+      },
+    });
+  }
+
+  cerrarDestino(): void {
+    if (this.guardandoDestino()) return;
+    this.editDestino.set(null);
+  }
+
+  /** Guarda desde esta catorcena. El botón se apaga en el primer clic. */
+  guardarDestino(): void {
+    const g = this.editDestino();
+    const periodo = this.periodoId();
+    if (!g || !periodo || this.guardandoDestino() || !this.destinoOk()) return;
+    this.guardandoDestino.set(true);
+    this.errDestino.set(null);
+    this.api.commissionGuardarDestino(periodo, {
+      group_key: g.s.clave, sucursal: this.dSucursal(), project_code: this.dProyecto(), department_code: this.dDepto(),
+      note: this.dNota().trim() || null, idempotency_key: crypto.randomUUID(),
+    }).subscribe({
+      next: (d) => {
+        if (this.periodoId() === periodo) this.aplicarDestinos(d);
+        this.guardandoDestino.set(false);
+        this.editDestino.set(null);
+      },
+      error: (e) => {
+        this.guardandoDestino.set(false);
+        this.errDestino.set(motivoComisiones(e as ErrorHttpLike, 'guardar a dónde va la solicitud'));
       },
     });
   }

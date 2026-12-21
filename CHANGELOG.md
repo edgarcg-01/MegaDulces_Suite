@@ -9,6 +9,25 @@
 ---
 
 ## [Unreleased]
+### Added — Comercial › Comisiones: autorizar la catorcena genera y firma sus solicitudes de gasto (RD.C3.15 · 2026-12-21)
+- Al aprobar una catorcena, desde la que se paga el 2 de enero de 2027, la Suite pide una solicitud de gasto por zona y tipo, a nombre de quien de Prevención dio el visto bueno, y la firma a nombre de quien aprobó: se escriben en Kepler como cualquier solicitud firmada. Prevención ya no las teclea.
+- Lo que no se puede pedir (sin destino decidido, presupuesto de otro año, interruptor apagado en la sucursal) queda en la quincena con su motivo, y ésa la teclea Prevención como antes.
+- La quincena muestra cada solicitud generada y cómo va en Kepler, con «Reintentar las que fallaron» para quien aprueba. Una corrida con solicitudes ya pedidas no se puede anular: primero se cancelan en Aprobación de gastos.
+- Se apaga por sucursal con el interruptor `comisiones_solicitudes`.
+- Internal: migración `20261221083523` (bandeja, `genera_solicitudes`, interruptor y disparador), puerto `COMMISSION_EXPENSE_REQUEST_PORT` con su adaptador en Finanzas, `GET/POST commercial/commissions/runs/:id/solicitudes-generadas`.
+
+### Added — Comercial › Comisiones: la revisión de Prevención antes de aprobar (RD.C3.14 · 2026-12-21)
+- En la quincena, una corrida en borrador espera primero la revisión de Prevención: «Dar visto bueno» o «Devolver» diciendo qué revisar.
+- Dirección sólo la aprueba con el visto bueno de esa corrida, y no la aprueba quien lo dio. Si se vuelve a calcular, hay que revisarla otra vez.
+- Se ve quién dio el visto bueno, cuándo y por qué monto sin impuestos; una devuelta muestra su motivo.
+- Llave nueva «Revisar la catorcena de comisiones de ruta» para Prevención y Prevención auxiliar. Hay que volver a entrar para que aplique.
+- Internal: migración `20261221075833` (libro que sólo agrega y un disparador que frena la aprobación sin visto bueno), `GET/POST commercial/commissions/runs/:id/revision`.
+
+### Added — Comercial › Comisiones: Solicitudes, a dónde va cada una (RD.C3.13 · 2026-12-20)
+- Cada solicitud que armaría la Suite dice en qué sucursal se pide y con qué proyecto (presupuesto) y departamento de Kepler, por su nombre, desde qué catorcena y quién lo decidió.
+- Avisa si lo tecleado usó otra sucursal, otro proyecto u otro departamento, y si el presupuesto es de otro año que el pago (Kepler la rechazaría).
+- «Decidir a dónde va» lee el catálogo de Kepler de la sucursal; la decisión vale desde esa catorcena y la anterior queda en el historial. Llave nueva: decidir a dónde va cada solicitud de comisiones.
+
 ### Added — Comercial › Comisiones: Solicitudes, el cotejo se guarda (RD.C3.12 · 2026-12-20)
 - Elegir con qué solicitud tecleada se compara cada solicitud de la Suite se guarda al momento, con quién la eligió y cuándo.
 - Cada renglón que difiere tiene «Explicar»: un motivo (redondeo, otra deducción, otra persona, error al teclear, la Suite calcula mal, la Suite no la calcula u otra razón) y una nota. Si los montos cambian después, la pantalla dice «se explicó con otros montos» y lo vuelve a contar por explicar.

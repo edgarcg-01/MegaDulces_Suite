@@ -47,6 +47,10 @@ export async function pedidosDeLaSucursal(
             -- nula tapaba a la del ticket (la bandeja decía «Invalid Date», prueba de punta a punta del 2026-12-20).
             (e.occurred_at AT TIME ZONE 'America/Mexico_City')::date::text AS ticket_fecha,
             (e.payload->>'total_con_impuestos')::numeric AS total,
+            -- S16: el ticket se devolvió en la caja.
+            EXISTS (SELECT 1 FROM commercial.pos_events d
+                     WHERE d.tenant_id = e.tenant_id AND d.device_id = e.device_id AND d.kind = 'ticket_devuelto'
+                       AND d.payload->>'ticket_id' = e.payload->>'ticket_id') AS devuelto,
             u.uuid AS cfdi_uuid, u.created_by AS cfdi_por, u.created_at AS cfdi_at,
             upper(btrim(c.receptor_rfc)) AS t_rfc, c.total AS t_total, ${COLUMNAS_NORMA}
        FROM commercial.pos_factura_pedidos p
@@ -74,7 +78,7 @@ export async function pedidosDeLaSucursal(
       correo: (r['correo'] as string | null) ?? null,
       origen_datos: r['origen_datos'] as PedidoFacturaSucursal['origen_datos'],
       registrar: r['registrar'] === true, celular: (r['celular'] as string | null) ?? null,
-      pedido_at: iso(r['pedido_at']), vence_at: iso(r['vence_at']), cfdi,
+      pedido_at: iso(r['pedido_at']), vence_at: iso(r['vence_at']), cfdi, devuelto: r['devuelto'] === true,
     };
     return { ...base, estado: estadoDelPedidoFactura(base, ahora), candidatos: [], alta: null };
   });

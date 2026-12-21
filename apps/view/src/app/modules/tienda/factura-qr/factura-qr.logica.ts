@@ -113,12 +113,16 @@ export function textoRecibido(r: Extract<PedidoFacturaQrResp, { estado: 'recibid
  * demás es una línea. El mensaje del servidor manda cuando lo hay (`motivoHttp`, regla 20); sin respuesta o con un 5xx
  * se dice qué hacer con palabras de cliente, no de bodega («avisa a sistemas» no le sirve a quien compró).
  */
-export type Falla = { tipo: 'ya_tiene' } | { tipo: 'vencida' } | { tipo: 'sin_ticket'; texto: string } | { tipo: 'linea'; texto: string };
+export type Falla = { tipo: 'ya_tiene' } | { tipo: 'vencida' } | { tipo: 'devuelto' } | { tipo: 'sin_ticket'; texto: string } | { tipo: 'linea'; texto: string };
 
 export function leerFalla(e: ErrorHttpLike | null | undefined, accion: string): Falla {
   const status = Number(e?.status ?? 0);
   if (status === 409) return { tipo: 'ya_tiene' };
-  if (status === 410) return { tipo: 'vencida' };
+  // S16: el servidor dice con `motivo` cuál de los dos 410 es: el ticket se devolvió, o pasó el plazo.
+  if (status === 410) {
+    const motivo = e?.error && typeof e.error === 'object' ? (e.error as { motivo?: unknown }).motivo : undefined;
+    return { tipo: motivo === 'devuelto' ? 'devuelto' : 'vencida' };
+  }
   if (!status) return { tipo: 'linea', texto: 'No pudimos conectarnos. Revisa tu internet y vuelve a intentar.' };
   if (status >= 500) return { tipo: 'linea', texto: 'No pudimos atender tu solicitud. Intenta en unos minutos o pide tu factura en la sucursal.' };
   if (status === 404) return { tipo: 'sin_ticket', texto: motivoHttp(e, accion) };

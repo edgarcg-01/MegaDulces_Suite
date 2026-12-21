@@ -3,11 +3,17 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import {
+  cajasEnPalabras,
+  HAY_UNA_MAS_VIEJA,
   unidadLegible,
+  type CajasEnBodegaResponse,
+  type CajasPorCaducidad,
+  type HayUnaMasViejaError,
   type ProductoParaSalida,
   type SalidaDeBodega,
   type SucursalParaRecibir,
 } from '@megadulces/contracts';
+import { esNumeroDeCaja } from '@megadulces/contracts/http/codigo-de-barras';
 import { CantidadContadaComponent } from '../../comercial/components/cantidad-contada.component';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import type { UnidadContable } from '../../comercial/components/cantidad-contada.logic';
@@ -43,6 +49,20 @@ export function caducidadEnPalabras(s: Pick<SalidaDeBodega, 'caducidad' | 'sin_c
  *
  * Al registrar, vuelve sola al escaneo con el teclado cerrado (lo aprendido en el conteo, F1): el siguiente producto
  * no pide ni un toque. El último registro queda a la vista con «Cancelar salida», que pide el motivo.
+ *
+ * `[SDB.4]` Si lo que se escanea es la ETIQUETA de una caja (`4000000001…`), la salida de esa caja se registra en ese
+ * momento: el producto, la cantidad y la caducidad salen de la caja (lo que el sistema ya sabe no se pide, ley 13).
+ * Se escanea la siguiente sin tocar la pantalla; un error se deshace con «Cancelar salida».
+ *
+ * `[SDB.5]` La más vieja primero (D6): si en esta bodega queda una caja del mismo producto que caduca antes, NO se
+ * registra y se avisa en una línea con las dos fechas; la persona escanea la más vieja (el aviso se va solo) o toca
+ * «Sacar esta caja», que la saca con la misma llave y deja marcado cuál quedó. Ficha, con lo que cambia:
+ *  1. Ve, además: tras sacar una caja, las cajas con etiqueta que quedan de ese producto, por caducidad; al escoger un
+ *     producto por su código, cuántas cajas con etiqueta tiene en bodega.
+ *  2. No ve: las cajas sin etiqueta (no tienen número; el rótulo dice «con etiqueta»).
+ *  3. Alcance: el aviso deja el foco en el escaneo, así que la más vieja se lee sin tocar nada; dos botones de 48 px.
+ *  4. Ligas: la marca de la más vieja también sale en «Salidas del día».
+ *  5. Le toca: sí; el recorrido de la bodega completa es otra pantalla.
  */
 @Component({
   selector: 'app-salidas-de-bodega',
@@ -70,16 +90,29 @@ export function caducidadEnPalabras(s: Pick<SalidaDeBodega, 'caducidad' | 'sin_c
                       emptyHint="Pídela a tu gerente." errorTitle="No se pudieron cargar tus sucursales" (retry)="iniciar()">
         @if (!producto()) {
           <section class="sb-scan" aria-labelledby="sb-scan-et">
-            <label id="sb-scan-et" class="sb-et-campo" for="sb-codigo">Escanea el producto que sale</label>
+            <label id="sb-scan-et" class="sb-et-campo" for="sb-codigo">Escanea la caja o el producto que sale</label>
             <div class="sb-scan-fila">
               <input #codigo id="sb-codigo" class="sb-input" type="text" autocomplete="off" enterkeyhint="search"
                      [attr.inputmode]="teclado() ? 'search' : 'none'" [ngModel]="texto()" (ngModelChange)="texto.set($event)"
-                     (keydown.enter)="buscar()" placeholder="Código, SKU o nombre" />
+                     (keydown.enter)="buscar()" placeholder="Caja, código, SKU o nombre"
+                     aria-describedby="sb-scan-nota" />
               <button type="button" class="sb-btn sb-btn--icono" [attr.aria-pressed]="teclado()" aria-label="Escribir con el teclado"
                       (click)="abrirTeclado()"><i class="pi pi-pencil" aria-hidden="true"></i></button>
             </div>
-            @if (buscando()) { <p class="sb-nota" role="status">Buscando…</p> }
+            <p id="sb-scan-nota" class="sb-nota">Con la etiqueta de la caja, se registra sola con su caducidad.</p>
+            @if (buscando()) { <p class="sb-nota" role="status">{{ porCaja() ? 'Registrando la caja…' : 'Buscando…' }}</p> }
             @if (avisoBusqueda()) { <p class="sb-aviso" role="alert">{{ avisoBusqueda() }}</p> }
+            @if (masVieja(); as mv) {
+              <div class="sb-vieja" role="alert">
+                <p class="sb-vieja-titulo"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Hay una caja más vieja</p>
+                <p class="sb-vieja-texto">{{ mv.mensaje }}</p>
+                <p class="sb-nota">Escanea la más vieja, o saca ésta.</p>
+                <div class="sb-scan-fila">
+                  <button type="button" class="sb-btn" [disabled]="buscando()" (click)="sacarDeTodosModos()">Sacar esta caja</button>
+                  <button type="button" class="sb-btn" (click)="noSacarla()">No sacarla</button>
+                </div>
+              </div>
+            }
             @if (candidatos().length) {
               <ul class="sb-cands" aria-label="¿Cuál es?">
                 @for (p of candidatos(); track p.sku) {
@@ -93,6 +126,13 @@ export function caducidadEnPalabras(s: Pick<SalidaDeBodega, 'caducidad' | 'sin_c
           <section class="sb-prod" aria-live="polite">
             <p class="sb-prod-nombre">{{ producto()!.nombre || 'Producto sin nombre en la ficha' }}</p>
             <p class="sb-prod-sku">SKU {{ producto()!.sku }}</p>
+            @if (enBodegaProducto(); as eb) {
+              @if (eb.total) {
+                <p class="sb-nota">Cajas con etiqueta en bodega: {{ cajasEnTexto(eb.grupos) }}. Para descontar una, escanea su etiqueta.</p>
+              }
+            } @else if (enBodegaFallo()) {
+              <p class="sb-nota">Cajas con etiqueta en bodega: sin dato.</p>
+            }
             <button type="button" class="sb-link sb-link--btn" (click)="otroProducto()">¿No es este producto?</button>
           </section>
 
@@ -132,7 +172,14 @@ export function caducidadEnPalabras(s: Pick<SalidaDeBodega, 'caducidad' | 'sin_c
               @else { <i class="pi pi-check-circle" aria-hidden="true"></i> Registrada }
             </p>
             <p><b>{{ enPalabras(u) }}</b> de {{ u.nombre || u.sku }}</p>
+            @if (u.numero_caja) { <p class="sb-nota">Caja {{ u.numero_caja }}</p> }
             <p class="sb-nota">Caducidad: {{ cadEnPalabras(u) }}</p>
+            @if (u.numero_caja_mas_vieja) {
+              <p class="sb-nota"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Salió habiendo una más vieja: caja {{ u.numero_caja_mas_vieja }}</p>
+            }
+            @if (u.estado === 'registrada' && u.numero_caja && quedan(); as q) {
+              <p class="sb-nota">{{ q.length ? 'Con etiqueta quedan en bodega: ' + cajasEnTexto(q) : 'Ya no quedan en bodega cajas con etiqueta de este producto.' }}</p>
+            }
             @if (u.estado === 'registrada') {
               @if (!cancelando()) {
                 <button type="button" class="sb-link sb-link--btn" (click)="cancelando.set(true)">Cancelar salida</button>
@@ -186,6 +233,10 @@ export function caducidadEnPalabras(s: Pick<SalidaDeBodega, 'caducidad' | 'sin_c
       .sb-ultima { padding: var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-lg); display: flex; flex-direction: column; gap: var(--sp-1); }
       .sb-ultima p { margin: 0; color: var(--text-main); }
       .sb-ultima-titulo { font-weight: var(--fw-bold, 700); display: inline-flex; gap: var(--sp-1); align-items: center; }
+      .sb-vieja { margin: var(--sp-2) 0 var(--sp-4); padding: var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-lg); display: flex; flex-direction: column; gap: var(--sp-2); }
+      .sb-vieja p { margin: 0; color: var(--text-main); }
+      .sb-vieja-titulo { font-weight: var(--fw-bold, 700); font-size: var(--fs-lg); display: inline-flex; gap: var(--sp-2); align-items: center; }
+      .sb-vieja-texto { font-size: var(--fs-body); }
     `,
   ],
 })
@@ -207,7 +258,16 @@ export class SalidasDeBodegaComponent implements OnInit {
   readonly avisoBusqueda = signal<string | null>(null);
   readonly candidatos = signal<ProductoParaSalida[]>([]);
   readonly masCandidatos = signal(false);
+  /** `[SDB.4]` Lo que se está mandando es la etiqueta de una caja (registra en vez de buscar). */
+  readonly porCaja = signal(false);
   private codigoLeido: string | null = null;
+  /** `[SDB.5]` La caja escaneada que no salió porque hay una más vieja; su llave se reusa al «Sacar esta caja». */
+  readonly masVieja = signal<{ sucursal: string; numero: string; llave: string; mensaje: string } | null>(null);
+  /** `[SDB.5]` Tras sacar una caja: las del mismo producto con etiqueta que siguen en bodega. */
+  readonly quedan = signal<CajasPorCaducidad[] | null>(null);
+  /** `[SDB.5]` Al escoger un producto: sus cajas con etiqueta en bodega (o que no se pudo leer). */
+  readonly enBodegaProducto = signal<CajasEnBodegaResponse | null>(null);
+  readonly enBodegaFallo = signal(false);
 
   readonly producto = signal<ProductoParaSalida | null>(null);
   readonly cantidad = signal('');
@@ -234,6 +294,7 @@ export class SalidasDeBodegaComponent implements OnInit {
 
   readonly enPalabras = cantidadEnPalabras;
   readonly cadEnPalabras = caducidadEnPalabras;
+  readonly cajasEnTexto = cajasEnPalabras;
   readonly eco = formatExpiryEcho;
   readonly mascara = maskExpiryMx;
 
@@ -270,6 +331,11 @@ export class SalidasDeBodegaComponent implements OnInit {
     const q = this.texto().trim();
     const suc = this.sucursal();
     if (!q || !suc || this.buscando()) return;
+    this.masVieja.set(null);
+    if (esNumeroDeCaja(q)) {
+      await this.sacarCaja(suc, q);
+      return;
+    }
     this.buscando.set(true);
     this.avisoBusqueda.set(null);
     this.candidatos.set([]);
@@ -294,8 +360,64 @@ export class SalidasDeBodegaComponent implements OnInit {
     }
   }
 
+  /**
+   * `[SDB.4]` La etiqueta de una caja: se registra su salida en ese momento, con lo que la caja ya sabe. Cada lectura lleva
+   * su llave (el servidor no saca dos veces la misma caja: la segunda lectura dice cuándo y quién la sacó).
+   */
+  private async sacarCaja(suc: string, numero: string, llave: string = crypto.randomUUID(), skipOlder = false): Promise<void> {
+    this.buscando.set(true);
+    this.porCaja.set(true);
+    this.avisoBusqueda.set(null);
+    this.masVieja.set(null);
+    this.candidatos.set([]);
+    try {
+      const r = await firstValueFrom(this.api.registrarCaja({
+        request_key: llave, sucursal: suc, numero_caja: numero, ...(skipOlder ? { skip_older: true } : {}),
+      }));
+      this.ultima.set(r.salida);
+      this.quedan.set(r.quedan ?? null);
+      this.cancelando.set(false);
+      this.motivo.set('');
+    } catch (e) {
+      const cuerpo = (e as { status?: number; error?: Partial<HayUnaMasViejaError> | null }).error;
+      if ((e as { status?: number }).status === 409 && cuerpo?.codigo === HAY_UNA_MAS_VIEJA && cuerpo.mensaje) {
+        // [SDB.5] No salió: hay una más vieja. Se guarda la llave para sacarla de todos modos sin duplicar.
+        this.masVieja.set({ sucursal: suc, numero, llave, mensaje: cuerpo.mensaje });
+      } else {
+        this.avisoBusqueda.set(motivoHttp(e as never, 'registrar la salida de la caja'));
+      }
+    } finally {
+      this.buscando.set(false);
+      this.porCaja.set(false);
+      this.texto.set('');
+      this.enfocarCodigo();
+    }
+  }
+
+  /** `[SDB.5]` «Sacar esta caja»: la misma lectura, con su misma llave, aunque haya una más vieja. */
+  async sacarDeTodosModos(): Promise<void> {
+    const mv = this.masVieja();
+    if (!mv || this.buscando()) return;
+    await this.sacarCaja(mv.sucursal, mv.numero, mv.llave, true);
+  }
+
+  noSacarla(): void {
+    this.masVieja.set(null);
+    this.enfocarCodigo();
+  }
+
   elegir(p: ProductoParaSalida): void {
     this.producto.set(p);
+    this.enBodegaProducto.set(null);
+    this.enBodegaFallo.set(false);
+    const suc = this.sucursal();
+    if (suc) {
+      // [SDB.5] Cuántas cajas con etiqueta tiene en bodega; si la persona ya cambió de producto, la respuesta se descarta.
+      firstValueFrom(this.api.enBodega(suc, p.sku)).then(
+        (r) => { if (this.producto()?.sku === p.sku) this.enBodegaProducto.set(r); },
+        () => { if (this.producto()?.sku === p.sku) this.enBodegaFallo.set(true); },
+      );
+    }
     this.candidatos.set([]);
     this.cantidad.set('');
     // La unidad base de entrada: casi todo sale en piezas o en su caja, y la persona la cambia con un toque.
@@ -348,6 +470,7 @@ export class SalidasDeBodegaComponent implements OnInit {
         sin_caducidad: this.sinFecha(),
       }));
       this.ultima.set(r.salida);
+      this.quedan.set(null);
       this.cancelando.set(false);
       this.motivo.set('');
       // Listo: al siguiente producto, con el lector y el teclado cerrado.
@@ -366,6 +489,8 @@ export class SalidasDeBodegaComponent implements OnInit {
     this.enviando.set(true);
     try {
       this.ultima.set(await firstValueFrom(this.api.cancelar(s.id, m)));
+      // La caja volvió a bodega: lo que «quedaba» ya no es cierto.
+      this.quedan.set(null);
       this.cancelando.set(false);
       this.motivo.set('');
       this.enfocarCodigo();

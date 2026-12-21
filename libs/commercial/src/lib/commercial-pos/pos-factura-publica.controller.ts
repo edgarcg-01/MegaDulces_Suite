@@ -54,7 +54,7 @@ export class PosFacturaPublicaService {
       fecha: t.fecha,
       total_con_impuestos: t.total_con_impuestos,
       estado: t.practica ? 'practica' : 'por_confirmar',
-      solicitud: ya ? 'ya_tiene' : ahora > venceDe(t.fecha) ? 'vencida' : 'disponible',
+      solicitud: t.devuelto ? 'devuelto' : ya ? 'ya_tiene' : ahora > venceDe(t.fecha) ? 'vencida' : 'disponible',
       cliente_en_ticket: !esGenerico(t.cliente_rfc),
     };
   }
@@ -75,6 +75,8 @@ export class PosFacturaPublicaService {
   async pedir(codigo: string, body: PedidoFacturaQrBody, ahora = new Date()): Promise<PedidoFacturaQrResp> {
     const { tenantId, huella, t } = await this.ticket(codigo);
     if (body?.aviso_aceptado !== true) throw new BadRequestException('Para pedir tu factura, lee y acepta el aviso de privacidad.');
+    // S16: devuelto gana sobre el plazo. `motivo` deja a la página distinguirlo del plazo vencido (los dos son 410).
+    if (t.devuelto) throw new GoneException({ message: 'Este ticket se devolvió en la sucursal: ya no se puede facturar.', motivo: 'devuelto' });
     if (ahora > venceDe(t.fecha)) throw new GoneException('Ya pasó el plazo para pedirla aquí: pídela en la sucursal con tu ticket.');
 
     return this.tk.run(tenantId, async (trx) => {

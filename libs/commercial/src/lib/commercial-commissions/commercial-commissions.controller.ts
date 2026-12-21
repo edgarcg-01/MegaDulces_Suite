@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Logger, Param, ParseUUIDPipe, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import {
   RolesGuard, RequirePermissions, RequireAnyPermission, Permission, isPlatformAdminRole,
@@ -26,6 +26,11 @@ import { CommissionSolicitudesService, type SolicitudTecleada } from './commissi
 import {
   CommissionCotejoService, type CotejoGuardado, type GuardarExplicacion, type GuardarPareja,
 } from './commission-cotejo.service';
+import {
+  CommissionDestinoService, type CatalogoDeDestino, type DestinosDeLaCatorcena, type GuardarDestino,
+} from './commission-destino.service';
+import { CommissionRevisionService, type GuardarRevision, type RevisionDeCorrida } from './commission-revision.service';
+import { CommissionGeneracionService, type GeneracionDeLaCorrida } from './commission-generacion.service';
 
 /** Lo que `RolesGuard` deja en `request.user`: el mapa y los roles FRESCOS de DB, no los del token. */
 interface ActorComisiones {
@@ -47,6 +52,8 @@ interface ActorComisiones {
 @UseGuards(RolesGuard)
 @Controller('commercial/commissions')
 export class CommercialCommissionsController {
+  private readonly logger = new Logger(CommercialCommissionsController.name);
+
   constructor(
     private readonly service: CommercialCommissionsService,
     private readonly recalc: CommissionRecalcService,
@@ -59,6 +66,9 @@ export class CommercialCommissionsController {
     private readonly defs: BusinessDefinitionsService,
     private readonly solicitudesSvc: CommissionSolicitudesService,
     private readonly cotejoSvc: CommissionCotejoService,
+    private readonly destinoSvc: CommissionDestinoService,
+    private readonly revisionSvc: CommissionRevisionService,
+    private readonly generacionSvc: CommissionGeneracionService,
   ) {}
 
   /**
@@ -514,11 +524,76 @@ export class CommercialCommissionsController {
     return this.cotejoSvc.guardarExplicacion(id, body);
   }
 
+  /** `[RD.C2.6]` A dónde va cada solicitud de la Suite en esta catorcena: sucursal, proyecto y departamento de Kepler. */
+  @Get('periods/:id/destinos')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_VER)
+  @ApiOperation({ summary: 'El destino vigente de cada solicitud de comisiones (sucursal, proyecto, departamento) para la catorcena' })
+  destinos(@Param('id', new ParseUUIDPipe()) id: string): Promise<DestinosDeLaCatorcena> {
+    return this.destinoSvc.leer(id);
+  }
+
+  @Get('periods/:id/destinos/catalogo')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_VER)
+  @ApiOperation({ summary: 'Proyectos y departamentos de Kepler de una sucursal, marcados contra la fecha de pago de la catorcena' })
+  destinosCatalogo(@Param('id', new ParseUUIDPipe()) id: string, @Query('sucursal') sucursal: string): Promise<CatalogoDeDestino> {
+    return this.destinoSvc.catalogo(id, sucursal);
+  }
+
+  @Post('periods/:id/destinos')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_IMPUTAR)
+  @ApiOperation({ summary: 'Decide a dónde va una solicitud de comisiones desde esta catorcena. Sólo agrega; la anterior queda' })
+  guardarDestino(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: GuardarDestino): Promise<DestinosDeLaCatorcena> {
+    return this.destinoSvc.guardar(id, body);
+  }
+
+  // `[RD.C2.7]` La revisión de Prevención: se lee con la llave de ver y se asienta con la de revisar.
+  // Sin su visto bueno, `approve` falla con 409 (lo frena un disparador en la base, no este controlador).
+  @Get('runs/:id/revision')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_VER)
+  @ApiOperation({ summary: 'La revisión de Prevención de esta corrida: la vigente y el historial de la catorcena' })
+  revision(@Param('id', new ParseUUIDPipe()) id: string): Promise<RevisionDeCorrida> {
+    return this.revisionSvc.leer(id);
+  }
+
+  @Post('runs/:id/revision')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_REVISAR)
+  @ApiOperation({ summary: 'Prevención da su visto bueno a la corrida, o la devuelve con su motivo. Sólo agrega' })
+  revisar(@Param('id', new ParseUUIDPipe()) id: string, @Body() body: GuardarRevision): Promise<RevisionDeCorrida> {
+    return this.revisionSvc.registrar(id, body);
+  }
+
+  /**
+   * `[RD.C1.7]` Autorizar ya es firmar (Edgar, 2026-12-21): en la MISMA transacción se encolan las solicitudes de
+   * gasto de la catorcena, y después del commit se piden y firman por la puerta de Finanzas. La respuesta no las
+   * espera (cada una escribe en Kepler); la pantalla pregunta cómo van.
+   */
   @Post('runs/:id/approve')
   @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_APROBAR)
-  @ApiOperation({ summary: 'borrador → aprobado. El motor calcula; aprobar es humano (ADR-016) y no lo hace quien calculó' })
-  approve(@Param('id') id: string) {
-    return this.service.setStatus(id, 'aprobado');
+  @ApiOperation({ summary: 'borrador → aprobado, y genera las solicitudes de gasto. No lo hace quien calculó ni quien revisó' })
+  async approve(@Param('id', new ParseUUIDPipe()) id: string): Promise<CorridaConLineas> {
+    let porPedir = 0;
+    const run = await this.service.setStatus(id, 'aprobado', {
+      alCambiar: async (trx) => { porPedir = await this.generacionSvc.encolar(trx, id); },
+    });
+    if (porPedir > 0) {
+      void this.generacionSvc.procesar(id).catch((e) =>
+        this.logger.error(`[RD.C1.7] no se pudieron pedir las solicitudes de la corrida ${id}: ${(e as Error)?.message ?? e}`));
+    }
+    return run;
+  }
+
+  @Get('runs/:id/solicitudes-generadas')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_VER)
+  @ApiOperation({ summary: 'Las solicitudes de gasto que generó la autorización: pedidas, sin generar (con motivo) o fallidas' })
+  solicitudesGeneradas(@Param('id', new ParseUUIDPipe()) id: string): Promise<GeneracionDeLaCorrida> {
+    return this.generacionSvc.leer(id);
+  }
+
+  @Post('runs/:id/solicitudes-generadas/reintentar')
+  @RequirePermissions(Permission.COMMERCIAL_COMMISSIONS_APROBAR)
+  @ApiOperation({ summary: 'Vuelve a pedir las solicitudes que fallaron. Repetir no duplica: el vale es el mismo' })
+  reintentarSolicitudes(@Param('id', new ParseUUIDPipe()) id: string): Promise<GeneracionDeLaCorrida> {
+    return this.generacionSvc.procesar(id, { reintentar: true });
   }
 
   @Post('runs/:id/pay')
@@ -535,6 +610,7 @@ export class CommercialCommissionsController {
     const actor = req?.user;
     const esAdmin = (actor?.roles_frescos ?? []).some((r) => isPlatformAdminRole(r));
     const puedeDesaprobar = esAdmin || actor?.permissions?.[Permission.COMMERCIAL_COMMISSIONS_APROBAR] === true;
+    // `[RD.C1.7]` Con solicitudes ya pedidas, la base no deja anular (disparador `tg_commission_run_anula_solicitudes`).
     return this.service.setStatus(id, 'anulado', { puedeDesaprobar });
   }
 }

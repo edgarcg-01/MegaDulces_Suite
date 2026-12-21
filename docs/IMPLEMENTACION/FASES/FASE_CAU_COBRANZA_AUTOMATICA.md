@@ -458,7 +458,7 @@ Tesorería.
 |---|---|---|---|---|
 | CAU.8.1 | — | Tesorería dice qué pasa con la cuenta BB 3660 (D18) | ⬜ ⚠️ Edgar con Tesorería | la descarga llega, o la cuenta se da de baja |
 | CAU.8.2 | — | Crédito corrige en Kepler los límites de los 30 que más se detienen y pone los 116 que faltan (D19) | ⬜ ⚠️ Edgar con Crédito | `finance.order_authorizations`: autorizadas solas contra a mano, antes y después |
-| CAU.8.3 | C0–C4 | **Depósitos** (tablero), sobre `bank_recon_matches` | ⬜ | la cifra contra la conciliación; el día de Crédito en ella |
+| CAU.8.3 | C0–C4 | **Depósitos** (tablero), sobre `bank_recon_matches`; ficha en §8.7 | ⬜ ⚠️ espera el «sí» y D20–D24 | la cifra contra la conciliación; el día de Crédito en ella |
 | CAU.8.4 | C0–C4 | **Crédito › Pedidos detenidos** (bandeja), sobre el endpoint de Por autorizar; el motivo se guarda solo | ⬜ | `order_authorizations` con el motivo armado; el día de Crédito en ella |
 | CAU.8.5 | C0–C4 | **Crédito › Límites** (lista): veces detenido, límite de Kepler, qué lo detiene | ⬜ | la suma por filtro da el total (316 = 116 + 200 hoy) |
 | CAU.8.6 | C0–C4 | Por decidir, Lo que hizo la Suite, Por cobrar y Clientes, en ese orden | ⬜ | cada una con su día de Crédito antes de retirar la vieja |
@@ -476,3 +476,95 @@ Tesorería.
 - **La métrica de la fase cambia de lado**: además de los cobros que registra la Suite, se cuenta lo que queda
   **por decidir** al cierre de cada día; la función nueva está terminada cuando ese número, y no la captura, es el
   trabajo de Crédito.
+
+### 8.7 Ficha de CAU.8.3 — Depósitos (propuesta del 2026-12-20; espera el «sí» de Edgar y D20–D24)
+
+> Pedido de Edgar, 2026-12-20: *«sí, arranca con la ficha de Depósitos»*. Medido en `pg-prod`, sólo lectura, ese día.
+> Aquí van conteos; los importes viven en la maqueta privada (el repo es público).
+
+```text
+FICHA: Depósitos
+1. Acto:       saber qué cobro de crédito todavía no está en el banco
+2. Quién:      Crédito (credito_cobranza, 2 personas con cuenta; finanzas_operativo lee), en su computadora, en
+               oficina. Tesorería es dueña del aviso de cuentas sin descarga. Dirección lee.
+3. Cuándo:     uso diario; no es un evento. Primer uso real: el 24-dic si sale el 23; si no, después de la veda (30-dic)
+4. Tamaño:     GRANDE (A.5): dos papeles o más (sí); maneja dinero (sí); lee piezas que otra pantalla ya usa (sí);
+               inaugura el apartado Crédito, un submódulo nuevo (sí); evento con gente (no). No escribe nada.
+5. Datos:      ver la tabla de abajo
+6. Heredado:   ver la tabla de abajo
+7. Decisiones: D20–D24, abajo; y lo que esto no puede resolver
+8. Rebanadas:  R-D1 falta depositar y cuentas sin descarga · R-D2 falta ligar · R-D3 retirar lo viejo
+9. Pruebas:    abajo; el simulacro es la mañana de Crédito con su cuenta (D24)
+```
+
+**Datos (C0), medidos el 2026-12-20.** El cobro es el U-A-7 de Kepler no cancelado (`analytics.erp_collections`,
+`doc_prefix = 'UA0701'`; la cuenta, `kdm1.c45`). Que llegó al banco lo dice la conciliación de Bancos
+(`finance.bank_recon_matches`), que ya liga cada cobro con su renglón del estado de cuenta. Hasta qué día está
+cargado cada banco, `max(finance.bank_movements.movement_date)` de la cuenta que concilia esa cuenta de Kepler.
+
+| Clase (la de `clasificarLlegada`) | Qué significa | Cobros, 60 días |
+|---|---|---|
+| **En el banco** | la conciliación lo ligó con un renglón del banco | 1,682 |
+| **Falta depositar** | el banco ya está cargado después de esa fecha y la conciliación no lo ligó | 31 (20 de más de 30 días) |
+| **Todavía no se sabe** | el banco no está cargado hasta esa fecha | 101, **todos de la BB 3660** (97 de Canindo), que no trae movimientos desde el 31-ago |
+| **Sin cuenta** o **cuenta que Bancos no concilia** | | 0 |
+| **Control** | la suma por clase da el total de cobros de la vista | 1,682 + 31 + 101 = **1,814** ✓ |
+
+- Las cuentas con la descarga atrasada son cinco (dos de Santander, el factoraje, la BB 3660 y Caja General), pero
+  **sólo la BB 3660 recibe cobros de crédito**: la banda de arriba muestra sólo las cuentas que reciben cobros, para
+  no avisar de lo que no toca a Crédito.
+- ⚠️ **Los cobros de los últimos días llegan incompletos**: en Kepler hay 7 cobros con fecha del 17-dic y 1 del
+  18-dic, contra unos 40 en un día hábil normal. Hay dos explicaciones posibles: Crédito los captura después con
+  la fecha del depósito, o no se han capturado. Todavía no sé cuál es (NO MEDIDO); decide cuántos días se espera
+  antes de llamar «falta ligar» a una entrada del banco (D21).
+- «Falta ligar» (la entrada del banco de un cliente que no tiene cobro en Kepler) lo calcula la cola de clientes de
+  Depósitos por identificar en TypeScript, no en SQL: su conteo de hoy está **NO MEDIDO**. Se mide leyendo ese
+  endpoint en prod antes de R-D2. El conteo crudo del 2026-12-19 (485 entradas sin conciliar en 30 días) mezcla
+  ventas de tienda.
+
+**Heredado (C1–C2): no se construye ningún motor nuevo (ley 9).**
+
+| Pieza que ya existe | Qué hace hoy | Cómo la usa Depósitos | Choque posible |
+|---|---|---|---|
+| `cortes-sucursales/llegada-al-banco.ts` (`[CSU.26]`): `SQL_LLEGADA` y `clasificarLlegada` | dice dónde está cada depósito de un corte de tienda; ya acepta cualquier `U-A-*` | la misma consulta y la misma clase, con `UA0701` | si se cambia, cambia la pantalla de Cortes: no se toca; si algo falta, va con sus pruebas. Su comentario midió que 1,298 depósitos pasaban de 90 s antes de su arreglo: con 1,814 cobros hay que medir el tiempo (C2) |
+| `depositos-por-identificar` (`[CSU.51]`), cola de clientes | dice de qué cliente es una entrada del banco; la usan Telemarketing y Dirección | R-D2: «falta ligar» es esa cola, recortada a clientes | su llave `FINANCE_BANK_IDENTIFICAR_CLIENTES` ya la tiene Crédito (2 personas, por puesto), pero la pantalla no está en su menú |
+| `collection-deposits/ficha-en-banco.ts` (`[CC.21]`) | dice si la ficha que subió el cliente entró al banco | no la usa: el comprobante del cliente va a Por decidir | — |
+| `/finanzas/depositos-identificados` | cero visitas en 30 días, de ningún puesto | se retira en R-D3, después del día de Crédito | su llave, recorrida en las tres capas antes de quitarla |
+
+**Decisiones de Edgar.**
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| **D20** | El universo: sólo los cobros de clientes (U-A-7) de todas las sucursales; los cortes de tienda (U-A-5) siguen en Cortes, que ya los mide con la misma pieza | **Sí**: Depósitos es de Crédito; mezclar la venta de tienda es el ruido que dejó sin uso a Depósitos por identificar |
+| **D21** | Cuándo se dice «falta»: un cobro es «falta depositar» sólo si el banco ya está cargado **después** de su fecha (la regla de `clasificarLlegada`: el último día del libro no cuenta como cubierto); una entrada del banco es «falta ligar» a partir del **tercer día hábil** sin cobro | **Sí**. Los tres días salen de lo que tarda Crédito en capturar; se ajusta cuando se mida el atraso del 17 y 18-dic |
+| **D22** | La ventana: por omisión los últimos 60 días, con rango de fechas; arriba, siempre, lo que tiene más de 30 días aunque quede fuera del rango | **Sí**: hoy 20 de los 31 «falta depositar» tienen más de 30 días, y una ventana de 30 los escondería |
+| **D23** | Una llave nueva para ver Depósitos, repartida a Crédito, finanzas_operativo, Tesorería y Dirección; la pantalla no escribe nada | **Sí** (ley 8): reusar la llave de identificar clientes le daría Depósitos a Telemarketing |
+| **D24** | El simulacro de esta pantalla es una mañana de Crédito usándola en prod con su cuenta y su computadora, antes de anunciarla. Como la pantalla sólo lee, no hay folio de prueba ni copia | **Sí**: no escribe, así que verla en prod no interviene en nada |
+
+**Lo que esto no puede resolver**: los 101 cobros de la BB 3660 siguen sin poderse revisar hasta que Tesorería traiga
+la descarga de esa cuenta o diga por qué no llega (CAU.8.1). La pantalla lo dice arriba como «todavía no se sabe»,
+nunca como «falta». El efectivo sigue sin decir de qué cliente es (L1).
+
+**Rebanadas, cada una C0 → C4.**
+
+| Rebanada | Qué entrega | Quién la usa primero |
+|---|---|---|
+| **R-D1** | Por sucursal: en el banco, falta depositar (con su edad, cliente, vendedor y cuenta), todavía no se sabe, y arriba las cuentas que reciben cobros y no tienen descarga. Cada cifra abre sus cobros, y cada cobro, su renglón del banco | Crédito, en su computadora |
+| **R-D2** | Falta ligar: las entradas de clientes sin cobro, desde la cola de `[CSU.51]`, y la decisión de cada una manda a Depósitos por identificar mientras no exista Por decidir | Crédito |
+| **R-D3** | Retirar para Crédito Depósitos identificados y Cobranza › comprobantes, con su llave recorrida en las tres capas | después del día completo de Crédito en R-D1 y R-D2 (D15) |
+
+**Pruebas (A.3b).**
+
+- **C0**: el testigo es la conciliación de Bancos. La suma por clase da el total de cobros de la vista (hoy 1,814), y
+  cinco cobros de «falta depositar» se revisan a mano contra el estado de cuenta.
+- **C1**: cada clase con un caso que la cumple y otro que la rompe: ligado; el banco cargado sólo hasta el día del
+  cobro (no cubierto); cuenta que Bancos no concilia; cobro cancelado después de ligarse; un depósito que paga dos
+  cobros (pareo de grupo).
+- **C2**: el endpoint corre en el CI contra base real con el rol de la app y su tenant (RLS), y responde en menos de
+  500 ms con el volumen de 60 días (1,814 cobros).
+- **Simulación**: el banco llega tarde (todavía no se sabe, no «falta»), una cuenta sin descarga (banda de arriba),
+  un cobro capturado tarde con fecha atrasada, y el ODS detenido (se ve la edad del dato, nunca ceros). Cada
+  escenario tiene su control: sin la falla, el mismo caso pasa.
+- **Simulacro**: D24.
+- **Calendario**: R-D1 en prod a más tardar el 23-dic y la mañana de Crédito el 24; si no alcanza, el 30-dic. Del 26
+  al 29 no sale nada.

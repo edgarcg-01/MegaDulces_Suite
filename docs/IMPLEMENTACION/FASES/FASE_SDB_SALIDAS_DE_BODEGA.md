@@ -136,7 +136,7 @@ ocurrió con datos**, y se mide cuando ocurra. Y desde el 16-dic **no se ha dado
 | # | Pregunta | Recomendación |
 |---|---|---|
 | D5 | Una caja que se abre en bodega, ¿se descuenta pieza por pieza o sale como «abierta»? | **Sale como «abierta»** y deja de seguirse como caja; lo suelto va por producto. Descontar piezas pide escanear cada pieza |
-| D6 | Si sacan una caja más nueva habiendo una más vieja, ¿se frena o se avisa? | **Se avisa y deja seguir con un toque** («Sacar ésta de todos modos»), y queda marcado. Frenar detiene el surtido cuando la vieja está tapada |
+| D6 | Si sacan una caja más nueva habiendo una más vieja, ¿se frena o se avisa? | **Se avisa y deja seguir con un toque** («Sacar ésta de todos modos»), y queda marcado. Frenar detiene el surtido cuando la vieja está tapada. ✅ **Tomada el 2026-12-21** con la recomendación, al pedir Edgar la siguiente rebanada |
 | D7 | Lo que está en bodega sin etiqueta, ¿se etiqueta? | **Poco a poco, al acomodar o en el recorrido** (SDB.8). No en el inventario del 28-dic: está en veda |
 | D8 | ¿Por qué salida empezar? | **Surtido a tienda** (SDB.4 + SDB.5): es la del ejemplo y la que más se repite. Traspasos y mayoreo después |
 | D9 | ¿Dónde se prueba primero? | **Padre Hidalgo**, la única sucursal con cajas etiquetadas; se puede apagar por sucursal (ley 15) |
@@ -146,6 +146,35 @@ ocurrió con datos**, y se mide cuando ocurra. Y desde el 16-dic **no se ha dado
 ⛔ **Veda:** la bodega de Padre Hidalgo entra al inventario del 28-dic (veda desde el 19). Se construye y se prueba en
 el CI y en una copia; **a Padre Hidalgo no llega nada antes del 30-dic**. Orden propuesto: SDB.4 y SDB.5 juntas (una
 semana), después SDB.6, después SDB.7 y SDB.8.
+
+### `[SDB.4]` construida el 2026-12-20 🧪
+
+Edgar, 2026-12-20: *«sí, arranca con la salida por caja»* (D8). D5–D7 y D9 se deciden con su rebanada.
+
+| Capa | Qué quedó | Cómo se probó |
+|---|---|---|
+| C0 | Migración `20261220213119_sdb4_salida_por_caja`: `bodega_exits.box_id` (nulo, apunta a la caja), `ux_bodega_exits_caja_viva` (una salida viva por caja), `bodega_exits_caja_es_una` (`cantidad = 1`). Aditiva; revisa que la app no pueda cambiar `box_id` | `salidas-de-bodega.caja.it.spec.ts`, 10 casos contra Postgres local como `app_runtime`, transacción revertida. Negativa: sin el índice, la base acepta dos salidas vivas de la misma caja y la prueba da rojo |
+| C1–C2 | `POST commercial/bodega-exits/box` (`{request_key, sucursal, numero_caja}`, llave de registrar): el producto, la unidad, el factor, las piezas y la caducidad salen de la caja; se rechaza la caja anulada, la de otra sucursal (dónde está la dice `sucursalActualSql`), la que no existe y la que ya salió («ya salió el 20/12 a las 17:05; la registró …»). La misma llave no duplica. Cada salida dice `numero_caja` | Los 10 casos (febrero sigue en bodega cuando sale marzo, misma llave, ya salió, cancelar y volver a sacar, sin fecha, anulada, otra sucursal, no existe, otro tenant, la app no cambia la caja). Negativa: sin la revisión del servidor, la prueba de «ya salió» da rojo. La rebanada 1 sigue en verde (11/11) |
+| C3 | En `/almacen/salidas-bodega`, escanear una etiqueta de caja registra su salida en ese momento, sin pedir cantidad ni caducidad, y deja el campo listo para la siguiente; un código de producto sigue como antes. La lista del día dice «Caja …» | `salidas-de-bodega.caja.spec.ts` (3); negativa: sin la rama de la caja, rojo. `ngc` sin errores; `check:pantalla` 0 nuevas. Mirada a 390 px (volcado del componente, sin la fuente de iconos) |
+| C4 | Un almacenista de Padre Hidalgo saca cajas escaneándolas | En prod desde el 2026-12-20 (Edgar: *«empújalo hoy y aplica la migración»*). Sin uso real medido todavía |
+
+### `[SDB.5]` construida el 2026-12-21 🧪
+
+Edgar, 2026-12-21: *«arranca con la siguiente rebanada de salidas por caja»*. D6 con su recomendación: se avisa y se deja
+seguir con un toque, y la salida queda marcada.
+
+| Capa | Qué quedó | Cómo se probó |
+|---|---|---|
+| C0 | Migración `20261221091323_sdb5_la_mas_vieja_primero`: `bodega_exits.skipped_box_id` (nulo, la caja más vieja que quedó), `bodega_exits_mas_vieja_es_de_caja` (sólo en una salida por caja, y nunca la misma caja). Aditiva; revisa que la app no pueda cambiarla | `salidas-de-bodega.mas-vieja.it.spec.ts`, 8 casos contra Postgres local como `app_runtime`, transacción revertida |
+| C1–C2 | «En bodega» = caja vigente, que está en la sucursal (su último traspaso, DT43) y sin salida viva. `GET commercial/bodega-exits/boxes?sucursal=&sku=` da sus cajas por caducidad, la más vieja primero y «sin fecha» al final. `POST …/box` contesta 409 `HAY_UNA_MAS_VIEJA` (con la más vieja, cuántas y las dos fechas) si queda una más vieja del producto, y no registra; con `skip_older` la saca y guarda cuál quedó. Una caja «sin fecha» no se compara. La salida por caja devuelve lo que queda | La cuenta por caducidad = entraron (o llegaron por traspaso) − salieron, con febrero y marzo; marzo avisa y no registra; con la misma llave y `skip_older` sale marcada; «sin fecha» no avisa; cancelar devuelve la caja a la cuenta; la caja que se fue por traspaso no cuenta. Negativas: sin el aviso, 3 en rojo; midiendo la sucursal sin el traspaso, 5 en rojo. SDB.1 y SDB.4 siguen en verde (29/29) |
+| C3 | En `/almacen/salidas-bodega`: el aviso «Hay una caja más vieja» con las dos fechas, «Sacar esta caja» y «No sacarla»; escanear la más vieja lo quita. Tras sacar una caja, «Con etiqueta quedan en bodega: …». Al escoger un producto, sus cajas con etiqueta en bodega. La lista del día marca «Había una más vieja: caja …» | `salidas-de-bodega.mas-vieja.spec.ts` (4); negativa: sin la rama del aviso, 2 en rojo. `ngc` sin errores; `check:pantalla` 0 nuevas. Mirada a 390 px (volcado del componente, sin la fuente de iconos) |
+| C4 | Un almacenista de Padre Hidalgo saca la más vieja primero | Pendiente. Hoy no hay en prod ningún producto con cajas de dos caducidades: el aviso no va a saltar hasta que ocurra |
+
+⚠️ **Cambió una prueba que ya existía:** la primera de `salidas-de-bodega.caja.it.spec.ts` (SDB.4) saca marzo habiendo
+febrero; con D6 eso avisa, así que ahora la saca con `skip_older`. El resto de esa prueba no cambió.
+
+**Lo que no cubre:** las cajas sin etiqueta (no se cuentan ni se comparan; el rótulo dice «con etiqueta»); la caja que va
+en una carga de traspaso sigue contando en el origen hasta que el destino la recibe (SDB.7).
 
 ## 4. Riesgos
 
@@ -159,3 +188,5 @@ semana), después SDB.6, después SDB.7 y SDB.8.
 |---|---|---|
 | 2026-12-20 | Ficha y rebanada 1 construida, primero como `[ICR.SB.1]` dentro del anexo de preconteo; el mismo día, a pedido de Edgar, pasa a submódulo propio de Almacén con su fase, su código `[SDB]` y su módulo en el servidor. Sin empujar | Claude, pedido por Edgar |
 | 2026-12-20 | §3b: plan de la caja como unidad (SDB.4–SDB.8), con lo que cubre y lo que no, medido en prod; decisiones D5–D9 abiertas. Sin código | Claude, pedido por Edgar |
+| 2026-12-20 | `[SDB.4]` salida por caja construida y probada (C0–C3); sin empujar | Claude, pedido por Edgar |
+| 2026-12-21 | `[SDB.5]` qué queda en bodega y la más vieja primero, construida y probada (C0–C3); D6 tomada con su recomendación | Claude, pedido por Edgar |
