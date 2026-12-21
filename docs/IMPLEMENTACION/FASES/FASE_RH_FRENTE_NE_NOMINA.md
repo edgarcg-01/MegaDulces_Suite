@@ -325,16 +325,45 @@ Francisco revise y defina estas decisiones y se las pase para firma.
 
 | | Decisión | Recomendación | De quién | Estado |
 |---|---|---|---|---|
-| D23 | Quién desarrolla NE.5 y para cuándo cierra | Un dueño con nombre y una fecha de cierre para cada rebanada. Se proponen estas fechas: R0 a mediados de enero, porque son 4 semanas de pago desde la del 18-dic; R1 antes del jueves 25-dic o después del 30-dic, porque del 26 al 29 no sale nada a producción (veda del inventario) y R1 lleva migración. Sin esto no hay renglón en el tracker ni tarjeta en el tablero | Francisco define → Edgar firma | ⬜ |
-| D24 | La llave con que se cifran las cuentas (D19) | Una llave nueva, guardada como secreto del servidor y nunca en el repo ni en el chat. Por la regla 7 la crea Edgar, o Edgar autoriza por escrito que la cree Claude. Hace falta antes de R1, la primera rebanada que guarda cuentas. Francisco confirma que R1 la necesita en esa fecha | Francisco define → Edgar firma | ⬜ |
-| D25 | Quién ocupa cada papel (D16) | Una persona con nombre por llave: RH solicita los cambios de cuenta (propuesta: `tania_solorio`, la de D6 y D9); Dirección confirma los cambios y autoriza el lote (propuesta: `jesus_carrillo`, el de R5); el Analista de Egresos descarga, presenta al portal y resuelve los rechazos (falta el nombre); Caja General y RH entregan los cheques según D18. Por D13, nadie confirma su propio cambio: quien solicita y quien confirma no pueden ser la misma cuenta. Un módulo no está entregado hasta que sus llaves están repartidas en producción (ley 8) | Francisco define → Edgar firma | ⬜ |
+| D23 | Quién desarrolla NE.5 y para cuándo cierra | Un dueño con nombre y una fecha de cierre para cada rebanada. Se proponen estas fechas: R0 a mediados de enero, porque son 4 semanas de pago desde la del 18-dic; R1 antes del jueves 25-dic o después del 30-dic, porque del 26 al 29 no sale nada a producción (veda del inventario) y R1 lleva migración. Sin esto no hay renglón en el tracker ni tarjeta en el tablero | Francisco define → Edgar firma | ◐ **Francisco, 2026-12-21: tal como se recomendó.** Dueño: Francisco, con Claude. Cierres: R0 el vie 9-ene-2027 (cuatro pagos medidos); R1 sale a prod el lun 12-ene y cierra el vie 16-ene; R2 (cuatro pagos en sombra) el 13-feb; R3 el 27-feb, sólo si R0 probó D10; R4 el 6-mar. Falta la firma de Edgar |
+| D24 | La llave con que se cifran las cuentas (D19) | Una llave nueva, guardada como secreto del servidor y nunca en el repo ni en el chat. Por la regla 7 la crea Edgar, o Edgar autoriza por escrito que la cree Claude. Hace falta antes de R1, la primera rebanada que guarda cuentas. Francisco confirma que R1 la necesita en esa fecha | Francisco define → Edgar firma | ◐ **Francisco, 2026-12-21:** R1 la necesita antes del 9-ene. La crea Edgar como secreto del servidor: desde la máquina de Francisco no hay acceso a `md`. Falta la firma de Edgar |
+| D25 | Quién ocupa cada papel (D16) | Una persona con nombre por llave: RH solicita los cambios de cuenta (propuesta: `tania_solorio`, la de D6 y D9); Dirección confirma los cambios y autoriza el lote (propuesta: `jesus_carrillo`, el de R5); el Analista de Egresos descarga, presenta al portal y resuelve los rechazos (falta el nombre); Caja General y RH entregan los cheques según D18. Por D13, nadie confirma su propio cambio: quien solicita y quien confirma no pueden ser la misma cuenta. Un módulo no está entregado hasta que sus llaves están repartidas en producción (ley 8) | Francisco define → Edgar firma | ◐ **Francisco, 2026-12-21:** `tania_solorio` solicita y `jesus_carrillo` confirma y autoriza, como se propuso. **Falta el usuario del Analista de Egresos**, que lo da Francisco. Falta la firma de Edgar |
 
 **Lo que Francisco consigue, sin firma:**
 
-- **El estado de cuenta de BanBajío de la cuenta de nómina**, cargado como los de Banorte y Santander. Sin él, los
-  archivos de BanBajío no tienen testigo en R0 ni en R4.
-- **Una fecha para que `tania_solorio` abra la cola «Nómina sin persona»** (NE.4.1). Quien no liga queda fuera de
+- ✅ **El estado de cuenta de BanBajío de la cuenta de nómina**, cargado como los de Banorte y Santander. Sin él, los
+  archivos de BanBajío no tienen testigo en R0 ni en R4. **Ya está**: cargado hasta el 21-dic, con las cuatro salidas
+  del 18-dic (medido el 2026-12-21; Francisco lo confirmó con el movimiento del banco).
+- **Una fecha para que `tania_solorio` abra la cola «Nómina sin persona»** (NE.4.1). **Francisco, 2026-12-21: antes
+  del 9-ene**, para que R1 cargue cuentas al salir el 12-ene (R0 midió el puente en 0 alias). Quien no liga queda fuera de
   la propuesta de R2; mientras nadie resuelva la cola, R2 sale llena de excepciones.
+
+**R0 (`NE.5.0`), semana 1 de 4: el pago del 18-dic, medido el 2026-12-21** (prod en sólo lectura, clúster
+7688376744939610156; los layouts se leyeron sólo en la máquina de Francisco y a la base viajó archivo, Id e importe,
+sin nombres ni cuentas):
+
+- **Archivo contra banco: 15 de 15.** Cada layout es una sola salida de su cuenta, el mismo día y por la suma exacta
+  del archivo (control +$1: 0). Con BanBajío ya cargado, los tres bancos tienen testigo, y ninguna salida de nómina de
+  esa semana quedó sin su archivo.
+- **Renglón contra neto timbrado: 209 de 209.** Tomados como multiconjunto, porque ningún layout trae el código, cada
+  importe es un neto ordinario de esa semana (control +$1: 5 de 209). De 216 personas timbradas, 7 no salieron en un
+  layout: van por cheque o en efectivo, y cuál de las dos no se puede decir hasta R1.
+- **Duplicados dentro del repositorio vigente: 0** (persona, pago y tipo) desde el 20-nov. Cada recibo sigue
+  apareciendo una vez en cada uno de los dos repositorios, así que se filtra por el vigente.
+- **D10, el cálculo antes del timbre: se puede leer, pero falta saber si llega antes del pago.** La tabla de
+  movimientos del periodo abierto de NomiPAQ sí llega a prod: cientos de miles de altas y bajas acumuladas, y hoy
+  vacía porque la semana siguiente aún no se calcula. El 19-dic la semana 51 no tenía ningún recibo timbrado; hoy está
+  afectada (226 personas con movimiento) y timbrada (216). NO MEDIDO: si se calcula y se afecta antes de la salida del
+  banco, y por qué hay 10 personas con movimiento y sin recibo (la consulta se pasó del tiempo). Se mide la víspera
+  del próximo pago, y mientras tanto R3 no se abre, como pide la condición de D10.
+- ⛔ **El puente está vacío: `hr.person_aliases` tiene 0 filas.** Ninguna de las 221 personas que cobraron la semana
+  del 11-dic liga con su usuario. R1 cuelga el método de pago del usuario (D11), así que mientras no se resuelva la
+  cola de NE.4.1 no se puede cargar a nadie ni armar R2. Es la dependencia que más pesa.
+- **La lista de cheques está vacía** (0 vigencias, 0 decisiones): R1 no tiene nada que absorber.
+- **Rechazos del banco: 0.** No hay abonos de devolución en las tres cuentas desde el 18-dic. Santander está cargado
+  hasta el 18-dic.
+- **Calendario:** la semana trae 15 archivos, más que el tope de 10 partes por pago. Con D20, un pago por archivo, el
+  tope no estorba.
 
 **Tomada por Claude (técnica, D12):** la carga inicial de cuentas es una acción de la Suite —RH sube el layout de
 una semana y se crean las solicitudes— y no un script. Así no se escribe por fuera del sistema (regla 11), el rol de
@@ -537,6 +566,7 @@ no se publica en ninguna pantalla general.
 | 2026-11-23 | Medido el catálogo de centros: **17 de 34 son sitios físicos, 17 son áreas**. Conclusión de diseño: la columna se parte en dos al migrar, no se copia | Claude |
 | 2026-11-23 | ⚠️ **Corregida una afirmación falsa de este documento**: no es cierto que los días y las horas se tecleen recibo por recibo — `HorasTrabajadas` vale 0 en los 254 recibos de la semana y los días están vacíos en 235. Medido en su lugar: **82.7 % de los recibos son el catálogo tal cual** y el bono de asistencia lo cobran **154 de 155**. Refuerza D3: lo que el Access hace es registrar y repartir un pago, no calcularlo | Claude |
 | 2026-12-20 | **Ficha de `[NE.5]` (§0.2) firmada por Edgar**: D10, D11, D12 (el importer de la carga inicial, autorizado una sola vez), D13, D16, D18, D19 y D22, como se recomendó y con sus condiciones. Sigue R0 (`NE.5.0`, sólo lectura) | Edgar · Claude asienta |
+| 2026-12-21 | **R0 de `[NE.5]`, semana 1 (pago del 18-dic)**: 15 de 15 archivos casan con su salida del banco y 209 de 209 renglones con un neto timbrado; el cálculo previo al timbre llega a prod, pero falta medir si llega antes del pago; el puente de personas está en 0 alias. Francisco contesta D23 a D25 (falta el Analista de Egresos) | Claude |
 
 ---
 
