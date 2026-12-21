@@ -104,7 +104,9 @@ describe('zonasDeChoferes', () => {
 describe('las cifras de arriba', () => {
   it('a pagar y quién cobra', () => {
     expect(aPagar(Q25)).toBe(19435.99); // 3,850.27 + 1,713.15 + 2,460.24 + 6,371.47 + 2,762.57 + 2,278.29
-    expect(quienCobra(Q25)).toEqual({ personas: 5, choferes: 4, supervisores: 1, rutas: 4 });
+    // La ruta 505 cobra y no tiene chofer: no es una persona. Contada como persona, prod decía «16 personas»
+    // en la catorcena 25, que son 15 (visto en pantalla el 2026-12-21).
+    expect(quienCobra(Q25)).toEqual({ personas: 4, choferes: 3, supervisores: 1, rutas: 4, sinNombre: 1 });
   });
   it('la nómina en el piso sólo descuenta lo ganado', () => {
     expect(nominaAplicada({ nomina_banco: 5000, deduccion_status: 'tope_piso', comision: 1200, bonos: 0 })).toBe(1200);

@@ -289,7 +289,7 @@ import { AuthService } from '../../../core/services/auth.service';
                         <td role="cell" data-label="Menos lo cobrado en nómina" class="comm-num cm-muted">
                           {{ !l.motivo_no_pago && nominaAplicada(l) ? ('−' + money(nominaAplicada(l))) : '—' }}
                         </td>
-                        <td role="cell" data-label="A pagar" class="comm-num is-strong">{{ l.motivo_no_pago ? '$0' : money(l.a_pagar) }}</td>
+                        <td role="cell" data-label="A pagar" class="comm-num is-strong">{{ money(l.motivo_no_pago ? 0 : l.a_pagar) }}</td>
                         <td role="cell" data-label="Días con venta" class="comm-num" [class.cm-corta]="diasCortos(l)">
                           {{ l.dias_con_venta != null ? (l.dias_con_venta + ' de ' + (l.dias_esperados ?? '?')) : '—' }}
                         </td>
@@ -784,10 +784,11 @@ export class ComercialComisionesComponent {
     const avisos = this.avisosRev().length;
     const contra = this.sel() ? contraLaAnterior(this.board(), this.sel()!.period_id) : null;
     const items: MetricStripItem[] = [
-      { label: this.esProyeccion() ? 'Acumulado, según el motor' : 'A pagar, según el motor', value: aPagar(r.lines), format: 'currency',
+      { label: this.esProyeccion() ? 'Acumulado, según el motor' : 'A pagar, según el motor', value: this.money(aPagar(r.lines)),
         sub: 'comisión: no lleva IVA' },
       { label: 'Quién cobra', value: `${q.personas} ${q.personas === 1 ? 'persona' : 'personas'}`,
-        sub: `${q.choferes} ${q.choferes === 1 ? 'chofer' : 'choferes'} y ${q.supervisores} ${q.supervisores === 1 ? 'supervisor' : 'supervisores'}, en ${q.rutas} ${q.rutas === 1 ? 'ruta' : 'rutas'}` },
+        sub: `${q.choferes} ${q.choferes === 1 ? 'chofer' : 'choferes'} y ${q.supervisores} ${q.supervisores === 1 ? 'supervisor' : 'supervisores'}, en ${q.rutas} ${q.rutas === 1 ? 'ruta' : 'rutas'}`
+          + (q.sinNombre ? ` · ${q.sinNombre === 1 ? 'una ruta sin chofer' : q.sinNombre + ' rutas sin chofer'}` : '') },
       this.esProyeccion()
         ? { label: 'Espera revisión', value: '—', sub: 'se revisa cuando cierre la catorcena' }
         : { label: 'Espera revisión', value: `${avisos} ${avisos === 1 ? 'aviso' : 'avisos'}`,

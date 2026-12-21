@@ -284,3 +284,5 @@ a.cm-btn-sec { display:inline-flex; align-items:center; text-decoration:none; }
   .cm-zona-pie { display:block; }
   .cm-head-der { margin-left:0; }
 }
+/* El pie de la catorcena en celular: los botones se acomodan en el ancho, no se salen. */
+.cm-actos--pie .cm-actos-btns { flex:1 1 auto; flex-shrink:1; justify-content:flex-end; min-width:0; }

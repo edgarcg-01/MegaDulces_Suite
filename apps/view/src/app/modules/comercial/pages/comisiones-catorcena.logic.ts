@@ -241,19 +241,23 @@ export function zonasDeChoferes<L extends CommissionLine>(lines: readonly L[]): 
 
 // ── Las cuatro cifras ───────────────────────────────────────────────────────────────────
 
-export interface QuienCobra { personas: number; choferes: number; supervisores: number; rutas: number }
+/** Una ruta que cobra sin nombre en el padrón no es una persona: se cuenta aparte (`sinNombre`). */
+export interface QuienCobra { personas: number; choferes: number; supervisores: number; rutas: number; sinNombre: number }
 
 export function quienCobra(lines: readonly CommissionLine[]): QuienCobra {
   const ch = new Set<string>();
   const sp = new Set<string>();
   const rutas = new Set<string>();
+  let sinNombre = 0;
   for (const l of lines) {
     if (l.motivo_no_pago || cent(l.a_pagar) <= 0) continue;
     const nombre = l.beneficiario_nombre?.trim();
-    if (l.beneficiario === 'chofer') { ch.add(nombre || `ruta ${l.route_code}`); rutas.add(l.route_code); }
-    else sp.add(nombre || `ruta ${l.route_code}`);
+    if (l.beneficiario === 'chofer') rutas.add(l.route_code);
+    if (!nombre) { sinNombre++; continue; }
+    if (l.beneficiario === 'chofer') ch.add(nombre);
+    else sp.add(nombre);
   }
-  return { personas: ch.size + sp.size, choferes: ch.size, supervisores: sp.size, rutas: rutas.size };
+  return { personas: ch.size + sp.size, choferes: ch.size, supervisores: sp.size, rutas: rutas.size, sinNombre };
 }
 
 /** Lo que se paga: la suma de «A pagar» de quien sí cobra, choferes y supervisores. */
