@@ -33,7 +33,7 @@ en vez de prohibir que algo salga de una bodega precapturada, se registra cada s
 | **Datos** | Producto y presentaciones del catálogo de Kepler por el ODS (el factor de la caja con su testigo de costo, ley 2); la sucursal; la caducidad que se captura. No copia nada, no escribe en Kepler y no mueve los lotes de caducidad (`commercial.stock_lots`) |
 | **Heredado (ley 9)** | La búsqueda del producto de la recepción (`ReceivingBoxesService`, que el módulo de recepción publica); la captura de cantidad con unidad del conteo (`app-cantidad-contada`, sin cambios); la máscara de caducidad del andén. No se escribe otra |
 | **Decisiones** | Firmadas por Edgar el 2026-12-20 como se recomendaron: D1 una caja sin fecha se registra «sin fecha» y queda declarada · D2 un error se cancela con motivo; nunca se edita ni se borra (ley 3) · D3 dos llaves, registrar y ver, repartidas por migración (ley 8) · D4 vive en el menú de Almacén como área propia |
-| **Rebanadas** | 1 · el registro y la lista del día (§3). 2 · el inventario lo considera. 3 · las caducidades lo consideran |
+| **Rebanadas** | 1 · el registro y la lista del día (§3). 2 · el inventario lo considera. 3 · las caducidades lo consideran. 4–8 · la caja como unidad: cada entrada y cada salida por su número (§3b, plan sin firmar) |
 | **Pruebas** | Contra base real con el rol de la app: registrar, repetir sin duplicar, cancelar, sin permiso rechaza, otro tenant no ve, la app no edita ni borra, una caja de 24 = 24 piezas. Simulacro: un almacenista registra y cancela una salida de prueba en su sucursal |
 | **Firma de Edgar** | 2026-12-20: «construyamos ya» |
 
@@ -70,7 +70,82 @@ Después del 29 de diciembre.
 ### `[SDB.3]` Rebanada 3 — las caducidades lo consideran ⬜
 
 Qué caducidad pasó al piso y qué queda en bodega cerca de vencer. Pide decidir si la salida mueve el lote de
-`commercial.stock_lots` o sólo se cruza con él.
+`commercial.stock_lots` o sólo se cruza con él. ⭐ Para lo que trae etiqueta de caja, la respuesta la da el §3b: la
+caja es el lote.
+
+## 3b. La caja como unidad — cada entrada y cada salida por su número (plan, 2026-12-20) ⬜
+
+> **Pedido de Edgar (2026-12-20):** *«¿cómo podemos identificar cada entrada y cada salida de las cajas de bodega?»*, con
+> su ejemplo: *«el sistema tiene 5 cajas con caducidad de febrero y 5 de marzo; ¿cómo sabremos cuál caja sacaron a
+> tienda?»*. Y: *«desglósalo y agrégalo como un submódulo de almacén, planéalo de forma adecuada, entendiendo la
+> necesidad y lo que pueda cubrirse»*. ⛔ **Es plan: no hay código hasta el «sí» de Edgar** (tamaño grande, §A.5).
+
+### La necesidad
+
+La rebanada 1 sabe **qué producto** salió y con **qué caducidad dijo** el almacenista. No sabe **qué caja**. Con 5 cajas
+de febrero y 5 de marzo del mismo producto, si sale una, el registro por producto obliga a que la persona capture la
+fecha a mano (y puede equivocarse) y no deja saber cuáles cajas siguen en bodega. Lo que hace falta:
+
+1. **Que la salida diga cuál caja fue**, sin capturar nada: la caducidad ya está en la caja desde que entró.
+2. **Saber qué cajas quedan en bodega**, con su caducidad, para sacar primero la más vieja.
+3. **Encontrar la caja que salió sin registro**, para que el registro no se vuelva una lista en la que nadie cree.
+
+### Lo que ya existe y se reusa (ley 9)
+
+| Pieza | Qué da | Dónde |
+|---|---|---|
+| El **número de caja** (`4000000001…`) | La identidad de cada caja desde que entra: producto, sucursal, unidad y factor, caducidad, día de recepción, OC o traspaso de origen | `commercial.receiving_boxes` ([PQ.112.12], [PQ.199]) |
+| Su **historia** y **dónde está** | `commercial.receiving_box_events` (impresa, reimpresa, caducidad corregida, anulada, traspasada) y `sucursalActualSql` | `receiving-boxes.service.ts` |
+| El **escaneo del número** encuentra el producto en cualquier buscador | `sqlClavesDeCodigoDeBarras` → `esNumeroDeCaja` | `libs/platform-core/src/lib/kepler/codigo-de-barras.ts` |
+| La **salida de bodega** con llaves, cancelación con motivo e idempotencia | rebanada 1 | este módulo |
+
+⛔ **No se crea otra tabla de cajas ni otro registro de salidas**: la salida por caja es una salida de esta fase que
+además nombra su caja.
+
+### Lo que puede cubrirse, y lo que no (medido en prod el 2026-12-20)
+
+| Caso | ¿Se identifica por caja? | Cómo |
+|---|---|---|
+| Caja recibida en «Recibir compra» desde el 16-dic (hoy sólo Padre Hidalgo) | **Sí** | Trae número desde que entró |
+| Traspaso con etiqueta de la Suite, o etiquetado al cerrar la carga ([PQ.199]) | **Sí** | Mismo número, viaja con la caja |
+| Caja que ya estaba en bodega antes del 16-dic, sin etiqueta | **No**, sólo por producto | La rebanada 1, con su caducidad capturada. Se agota sola con el tiempo, o se etiqueta (D7) |
+| Caja recibida con «No trae» caducidad | **Sí la caja**, sin fecha | Cuatro de cada diez cajas etiquetadas entraron así: la caja se sigue y su caducidad se declara «sin fecha», nunca se inventa |
+| Caja abierta en bodega para sacar piezas | Hasta que se abre | Sale como «abierta» (D5); lo suelto sigue por producto |
+| Sucursal que todavía no recibe por escaneo | **No** | Por producto, hasta que reciba con etiqueta |
+| Existencia de bodega contra Kepler | **No hay testigo en Kepler** | Kepler tiene bodega y piso en el mismo almacén. El testigo es el **recorrido por escaneo** (SDB.6) |
+
+Hoy no hay ningún producto con cajas de dos caducidades distintas en bodega: el ejemplo de febrero y marzo **todavía no
+ocurrió con datos**, y se mide cuando ocurra. Y desde el 16-dic **no se ha dado de alta ningún lote** en
+`commercial.stock_lots`: en lo recibido por escaneo, la caducidad ya vive en la caja.
+
+### Las rebanadas (cada una C0 → C4, delgada)
+
+| # | Rebanada | Qué cambia | Prueba que la cierra |
+|---|---|---|---|
+| `[SDB.4]` | **Salida por caja** | En `/almacen/salidas-bodega`, escanear un número de caja registra **esa caja**: 1 caja con su factor, la caducidad **de la caja** (no se pregunta) y la salida queda ligada a ella. Una caja que ya salió se rechaza diciendo cuándo y quién la sacó; cancelar la salida la devuelve a bodega. C0: la salida nombra su caja (columna nueva, nula para lo que sale por producto) con **una sola salida viva por caja** (índice único parcial), y la historia de la caja suma `salio` y `salida_cancelada`. Escanear el código del producto sigue como hoy | Contra base real como `app_runtime`: escanear dos veces la misma caja no duplica; cancelar y volver a sacar funciona; la caducidad guardada es la de la caja; una caja anulada o de otra sucursal se rechaza. Negativa: sin el índice único, la doble salida pasa |
+| `[SDB.5]` | **Qué queda en bodega, y la más vieja primero** | Por producto: las cajas en bodega agrupadas por caducidad («5 de febrero · 4 de marzo»), las «sin fecha» aparte. Al escanear una caja más nueva habiendo una más vieja del mismo producto, **avisa** antes de registrar (D6) | La cuenta por caducidad = cajas que entraron − cajas que salieron, para cada producto; un caso con febrero y marzo |
+| `[SDB.6]` | **Recorrido por escaneo** (el testigo) | Se escanean las cajas que están físicamente en la bodega; el sistema dice **cuáles faltan** (salieron sin registro) y cuáles aparecen sin estar (entraron sin registro). Cada faltante se resuelve con una acción del sistema (registrar su salida con motivo), nunca editando | Un recorrido de prueba con una caja escondida: aparece como faltante, por número, producto y caducidad |
+| `[SDB.7]` | **Las otras salidas** | El traspaso ya cambia la caja de sucursal cuando el destino la recibe (`traspasada`, [PQ.199]; dónde está una caja lo dice `sucursalActualSql`); falta que **salga del origen al cargarla**. El checado de un pedido de mayoreo la marca vendida, y la merma sale con motivo. Cada una en la pantalla donde ya se escanea | Por camino: la caja escaneada en ese documento deja de estar en bodega |
+| `[SDB.8]` | **Lo que no tiene etiqueta** (si D7 = etiquetar) | Al acomodar o en el recorrido, una caja sin número se etiqueta: producto + caducidad → número nuevo | La caja etiquetada aparece en SDB.5 |
+
+**Los tres controles (ley 4):** la suma (en bodega = entraron − salieron, por producto y caducidad) · uno por documento
+(cada salida, recepción o carga dice sus cajas) · el testigo externo (el recorrido de SDB.6; Kepler no separa bodega).
+
+### Decisiones de Edgar (con recomendación)
+
+| # | Pregunta | Recomendación |
+|---|---|---|
+| D5 | Una caja que se abre en bodega, ¿se descuenta pieza por pieza o sale como «abierta»? | **Sale como «abierta»** y deja de seguirse como caja; lo suelto va por producto. Descontar piezas pide escanear cada pieza |
+| D6 | Si sacan una caja más nueva habiendo una más vieja, ¿se frena o se avisa? | **Se avisa y deja seguir con un toque** («Sacar ésta de todos modos»), y queda marcado. Frenar detiene el surtido cuando la vieja está tapada |
+| D7 | Lo que está en bodega sin etiqueta, ¿se etiqueta? | **Poco a poco, al acomodar o en el recorrido** (SDB.8). No en el inventario del 28-dic: está en veda |
+| D8 | ¿Por qué salida empezar? | **Surtido a tienda** (SDB.4 + SDB.5): es la del ejemplo y la que más se repite. Traspasos y mayoreo después |
+| D9 | ¿Dónde se prueba primero? | **Padre Hidalgo**, la única sucursal con cajas etiquetadas; se puede apagar por sucursal (ley 15) |
+
+### Calendario
+
+⛔ **Veda:** la bodega de Padre Hidalgo entra al inventario del 28-dic (veda desde el 19). Se construye y se prueba en
+el CI y en una copia; **a Padre Hidalgo no llega nada antes del 30-dic**. Orden propuesto: SDB.4 y SDB.5 juntas (una
+semana), después SDB.6, después SDB.7 y SDB.8.
 
 ## 4. Riesgos
 
@@ -83,3 +158,4 @@ Qué caducidad pasó al piso y qué queda en bodega cerca de vencer. Pide decidi
 | Fecha | Qué pasó | Quién |
 |---|---|---|
 | 2026-12-20 | Ficha y rebanada 1 construida, primero como `[ICR.SB.1]` dentro del anexo de preconteo; el mismo día, a pedido de Edgar, pasa a submódulo propio de Almacén con su fase, su código `[SDB]` y su módulo en el servidor. Sin empujar | Claude, pedido por Edgar |
+| 2026-12-20 | §3b: plan de la caja como unidad (SDB.4–SDB.8), con lo que cubre y lo que no, medido en prod; decisiones D5–D9 abiertas. Sin código | Claude, pedido por Edgar |
