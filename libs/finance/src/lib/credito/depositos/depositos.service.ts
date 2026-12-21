@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { FRESHNESS_UNKNOWN, TenantContextService, TenantKnexService, composeFreshness, evalInput, todayMx } from '@megadulces/platform-core';
-import type { CobroLlegada, DepositoPosible, DepositosRespuesta, Freshness } from '@megadulces/contracts';
+import type { DepositoPosible, DepositosRespuesta, Freshness } from '@megadulces/contracts';
 import { SQL_LLEGADA, parametrosLlegada, type EvidenciaCruda } from '../../cortes-sucursales/llegada-al-banco';
 import {
   RangoInvalido, armarDepositos, busquedaDePosibles, claseDe, clasificarCobros, cobrosParaMedir, llaveCliente, llaveCobro, llavesParaLeer, rangoDe,
@@ -11,9 +11,10 @@ import { SQL_COBROS, SQL_LLAVES, SQL_POSIBLES, SQL_VENDEDORES } from './deposito
 /**
  * `[CAU.8.3]` R-D1 — **Depósitos**: qué cobro de crédito todavía no está en el banco. Sólo lee.
  *
- * Cuatro lecturas, en este orden: las llaves de `kdm1` (20 ms), los cobros de la vista por esas llaves (165 ms), y en paralelo la
- * llegada al banco con la pieza de Cortes (`SQL_LLEGADA`) y el vendedor de cada cliente. Medido en prod el 2026-12-21, sin JIT
- * (el rol de la app lo tiene apagado): unos 0.45 s con 3,174 cobros.
+ * Tres tandas: las llaves de `kdm1`; luego, a la vez, los cobros de la vista y su llegada al banco con la pieza de Cortes
+ * (`SQL_LLEGADA`); luego, a la vez, el vendedor de cada cliente y los depósitos sin ligar. La edad del dato corre desde el
+ * principio. Medido en prod el 2026-12-21 como app_runtime y sin JIT, en serie: llaves 90, cobros 280, llegada 410,
+ * vendedores 40 y sin ligar 45 ms.
  *
  * Alcance: todas las sucursales. Las cuatro llaves que ven la pantalla (D23) son de puestos centrales; no hay encargado de
  * tienda que la vea, así que no pasa por `ScopeService`.
@@ -43,34 +44,42 @@ export class CreditoDepositosService {
     const leer = llavesParaLeer(llaves);
     const t1 = Date.now();
 
-    const leidos: CobroCrudo[] = leer.length
-      ? await this.tk.run(tenantId, async (trx) => (await trx.raw(SQL_COBROS, [
-        tenantId, [...new Set(leer.map((k) => k.sucursal))], [...new Set(leer.map((k) => k.folio))], rango.piso, rango.hasta,
-      ])).rows as CobroCrudo[])
-      : [];
+    // La edad del dato no depende de nada: se pide desde ya.
+    const edad = this.edadDeLosCobros(tenantId);
+    // Los cobros y su llegada al banco, a la vez: la llegada se pide con las mismas llaves que la vista (es por renglón, así
+    // que da lo mismo que pedirla con los cobros ya leídos; paridad medida en prod el 2026-12-21: 1,919 de 1,919 iguales).
+    const [leidos, evLlaves] = await Promise.all([
+      leer.length
+        ? this.tk.run(tenantId, async (trx) => (await trx.raw(SQL_COBROS, [
+          tenantId, [...new Set(leer.map((k) => k.sucursal))], [...new Set(leer.map((k) => k.folio))], rango.piso, rango.hasta,
+        ])).rows as CobroCrudo[])
+        : Promise.resolve([] as CobroCrudo[]),
+      this.evidencia(tenantId, leer),
+    ]);
     const cobros = cobrosParaMedir(leidos, llaves, rango.desde);
+    // La vista cruza sucursales × folios: un cobro que no era llave candidata no trae evidencia todavía; se pide aparte.
+    const pedidas = new Set(leer.map((k) => llaveCobro(k.sucursal, k.folio)));
+    const sueltos = cobros.filter((c) => !pedidas.has(llaveCobro(c.sucursal, c.folio)));
+    const evidencias = sueltos.length ? [...evLlaves, ...await this.evidencia(tenantId, sueltos)] : evLlaves;
+    const llegadas = clasificarCobros(cobros, evidencias);
     const t2 = Date.now();
 
-    const [llegadas, vendedores, freshness] = await Promise.all([
-      this.llegadas(tenantId, cobros), this.vendedores(tenantId, cobros), this.edadDeLosCobros(tenantId),
-    ]);
     // Lo que Bancos no ligó: ¿hay en el banco un depósito sin ligar del mismo importe y cerca de la fecha? (falta ligar)
     const sinLigar = cobros.filter((c) => { const l = llegadas.get(llaveCobro(c.sucursal, c.folio)); return !!l && claseDe(l).clase === 'falta_depositar'; });
-    const posibles = await this.posibles(tenantId, sinLigar);
+    const [vendedores, posibles, freshness] = await Promise.all([this.vendedores(tenantId, cobros), this.posibles(tenantId, sinLigar), edad]);
     const t3 = Date.now();
 
     const resp = armarDepositos({ rango, calculado_en: new Date().toISOString(), freshness, posibles, cobros, llegadas, vendedores });
     this.logger.log(`[CAU.8.3] depósitos ${rango.desde}..${rango.hasta}: ${llaves.length} llaves, ${leidos.length} cobros leídos, ${cobros.length} medidos; `
-      + `llaves ${t1 - t0} ms, cobros ${t2 - t1} ms, llegada y vendedores ${t3 - t2} ms, total ${Date.now() - t0} ms`);
+      + `llaves ${t1 - t0} ms, cobros y llegada ${t2 - t1} ms, vendedores y sin ligar ${t3 - t2} ms, total ${Date.now() - t0} ms`);
     return resp;
   }
 
-  /** La llegada de cada cobro con la pieza de Cortes, por `sucursal|folio`. */
-  private async llegadas(tenantId: string, cobros: ReadonlyArray<CobroCrudo>): Promise<Map<string, CobroLlegada & { fecha_documento: string | null }>> {
-    if (!cobros.length) return new Map();
-    const deps = cobros.map((c) => ({ sucursal: c.sucursal, doc_prefix: 'UA0701', folio: c.folio }));
-    const ev = await this.tk.run(tenantId, async (trx) => (await trx.raw(SQL_LLEGADA, parametrosLlegada(deps, tenantId))).rows as EvidenciaCruda[]);
-    return clasificarCobros(cobros, ev);
+  /** La evidencia de llegada al banco (la pieza de Cortes) de esas llaves de U-A-7. */
+  private async evidencia(tenantId: string, llaves: ReadonlyArray<{ sucursal: string; folio: string }>): Promise<EvidenciaCruda[]> {
+    if (!llaves.length) return [];
+    const deps = llaves.map((c) => ({ sucursal: c.sucursal, doc_prefix: 'UA0701', folio: c.folio }));
+    return this.tk.run(tenantId, async (trx) => (await trx.raw(SQL_LLEGADA, parametrosLlegada(deps, tenantId))).rows as EvidenciaCruda[]);
   }
 
   /** Los depósitos sin ligar de los importes de `cobros`, en sus fechas. Si la lectura falla, ninguno (el cobro queda en «falta»). */

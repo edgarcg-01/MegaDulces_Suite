@@ -247,3 +247,32 @@ describe('[CAU.8.3] falta ligar: un depósito sin ligar del mismo importe es un 
     expect(posiblesDe({ fecha: '2026-11-10', monto: 250.25 }, [posible({ monto: '250.25' as unknown as number })])[0].monto).toBe(250.25);
   });
 });
+
+describe('[CAU.8.3] pareo de grupo: un depósito del banco con varios cobros, o un cobro en varios depósitos', () => {
+  it('un depósito que paga dos cobros: los dos están en el banco, y cada uno muestra el depósito entero', () => {
+    const grupo = { ...renglon, monto: '3000.00', pareo: 'grupo' };
+    const r = armar(
+      [cobro({ folio: 'G1', monto: '1000.00' }), cobro({ folio: 'G2', monto: '2000.00' })],
+      [ev({ folio: 'G1', total: '1000.00', renglones: [grupo] }), ev({ folio: 'G2', total: '2000.00', renglones: [grupo] })],
+    );
+    expect(r.cobros.map((c) => [c.folio, c.clase])).toEqual([['G1', 'en_banco'], ['G2', 'en_banco']]);
+    expect(r.cobros.map((c) => c.renglones[0]?.monto)).toEqual([3000, 3000]);
+    // El dinero del cobro cuenta una vez, con su importe, aunque el depósito sea más grande.
+    expect(r.rango.en_banco).toEqual({ cobros: 2, monto: 3000 });
+  });
+
+  it('un cobro pagado con dos depósitos: en el banco, con sus dos renglones', () => {
+    const r = armar([cobro({ folio: 'P1', monto: '1000.00' })],
+      [ev({ folio: 'P1', renglones: [{ ...renglon, monto: '400.00' }, { ...renglon, fecha: '2026-12-03', monto: '600.00' }] })]);
+    expect(r.cobros[0].clase).toBe('en_banco');
+    expect(r.cobros[0].renglones.map((x) => x.monto)).toEqual([400, 600]);
+    expect(r.rango.en_banco).toEqual({ cobros: 1, monto: 1000 });
+  });
+
+  it('LÍMITE declarado: si el cliente depositó dos cobros juntos y Bancos no los ligó, ninguno es «falta ligar» (el importe no coincide)', () => {
+    const r = armar([cobro({ folio: 'J1', monto: '1000.00' }), cobro({ folio: 'J2', monto: '2000.00' })],
+      [ev({ folio: 'J1' }), ev({ folio: 'J2', total: '2000.00' })],
+      [{ cuenta: 'BBVA 4176', fecha: '2026-12-02', monto: '3000.00' as unknown as number, concepto: null }]);
+    expect(r.cobros.map((c) => c.clase)).toEqual(['falta_depositar', 'falta_depositar']);
+  });
+});

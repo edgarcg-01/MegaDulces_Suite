@@ -17,6 +17,7 @@ import { MetricStripComponent, type MetricStripItem } from '../../../../shared/c
 import { FreshnessPillComponent } from '../../../../shared/components/freshness-pill/freshness-pill.component';
 import { SidePeekComponent } from '../../../../shared/components/side-peek/side-peek.component';
 import { SegmentedComponent } from '../../../../shared/components/segmented/segmented.component';
+import { ContextHelpComponent } from '../../../../shared/context-help/context-help.component';
 import { exportXlsx } from '../../../../shared/export/xlsx-export';
 import { motivoHttp } from '../../../almacen/shared/http-motivo';
 import { CreditoDepositosService } from '../../credito-depositos.service';
@@ -42,12 +43,12 @@ type Fila = DepositoCobro & { llave: string; sucursal_nombre: string; cuenta_txt
   selector: 'app-finanzas-credito-depositos',
   standalone: true,
   imports: [FormsModule, RouterLink, ButtonModule, TableModule, DatePickerModule, InputTextModule, IconFieldModule, InputIconModule,
-    LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SidePeekComponent, SegmentedComponent],
+    LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SidePeekComponent, SegmentedComponent, ContextHelpComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="surf-page">
       <header class="surf-page-head">
-        <h1>Depósitos</h1>
+        <h1>Depósitos <app-context-help topic="credito_depositos" /></h1>
         @if (resp(); as r) {
           <app-freshness-pill measures="data" [freshness]="r.freshness" [since]="r.freshness.data_as_of" label="Cobros actualizados" />
         }
