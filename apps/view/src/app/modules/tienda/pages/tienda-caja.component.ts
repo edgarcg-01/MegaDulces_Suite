@@ -582,7 +582,9 @@ export class TiendaCajaComponent implements OnDestroy {
     const e = this.svc.snapshot();
     if (!e || !copiaSirveParaCobrar(e, this.suc())) return null;
     const ahora = this.minuto();
-    return { generado: e.generado, edad: edadTexto(e.generado, ahora), vieja: ahora - Date.parse(e.generado) > COPIA_CAJA_VIEJA_MS };
+    // [PDV.AUT.5] La edad se cuenta desde la última vez que se comprobó igual a la lista del servidor, si es más reciente.
+    const desde = e.verificadoAl && Date.parse(e.verificadoAl) > Date.parse(e.generado) ? e.verificadoAl : e.generado;
+    return { generado: desde, edad: edadTexto(desde, ahora), vieja: ahora - Date.parse(desde) > COPIA_CAJA_VIEJA_MS };
   });
 
   // ── Ticket ──
@@ -702,9 +704,10 @@ export class TiendaCajaComponent implements OnDestroy {
     void this.libro.iniciar(destruir);
     // [PDV.SEG] S18 — Al terminar de guardar, se atienden las teclas que esperaban.
     effect(() => { if (!this.ocupado()) untracked(() => this.soltarEspera()); });
-    // [PDV.AUT.1] La copia de precios se refresca sola cada 30 min (DA1 de Edgar); sin red se queda la que hay.
+    // [PDV.AUT.1] La copia de precios se revisa sola cada 30 min (DA1 de Edgar); sin red se queda la que hay.
+    // [PDV.AUT.5] Ya no se baja entera: se pone al día con sólo lo que cambió, igual que antes de cada ticket.
     const reloj = setInterval(() => this.minuto.set(Date.now()), 60_000);
-    const refresco = setInterval(() => { if (navigator.onLine) { void this.actualizarPrecios(true); void this.refrescarLimite(); } }, REFRESCO_COPIA_CAJA_MS);
+    const refresco = setInterval(() => { if (navigator.onLine) { void this.revisarPrecios(); void this.refrescarLimite(); } }, REFRESCO_COPIA_CAJA_MS);
     destruir.onDestroy(() => { clearInterval(reloj); clearInterval(refresco); });
     // [PDV.AUT] AUT.2: en cuanto el libro de esta sucursal está activo, el turno abierto se toma de él (una vez).
     effect(() => {
@@ -792,6 +795,18 @@ export class TiendaCajaComponent implements OnDestroy {
       this.actualizandoPrecios.set(false);
       this.enfocar();
     }
+  }
+
+  /**
+   * [PDV.AUT.5] Al cerrar cada ticket (y cada 30 min): pone la copia al día con SÓLO los productos que cambiaron en el ODS
+   * (Edgar, 2026-12-21). De fondo y sin avisar: si falla o no hay red, se sigue con la copia del equipo y la cabecera
+   * dice su edad. Lo que ya está en el ticket conserva el precio con que se escaneó.
+   */
+  private async revisarPrecios(): Promise<void> {
+    const s = this.suc();
+    if (!s || this.actualizandoPrecios() || !navigator.onLine) return;
+    await this.svc.ponerAlDia(s);
+    this.minuto.set(Date.now());
   }
 
   /** [PDV.AUT.1] El precio de un código: primero la copia del equipo; sólo si no hay copia con la que cobrar, la central. */
@@ -1260,6 +1275,8 @@ export class TiendaCajaComponent implements OnDestroy {
     this.efectivoVendido.update((v) => r2(v + this.pagos().filter((p) => p.forma === 'Efectivo').reduce((a, p) => a + p.aplicado, 0)));
     if (abreGavetaAlCobrar(this.pagos())) this.abrirGaveta('cobro_efectivo');
     this.tono(1320, 60);
+    // [PDV.AUT.5] Cerrado el ticket, se revisan los precios mientras el cliente se va: el siguiente ya cobra al día.
+    void this.revisarPrecios();
   }
 
   /**
@@ -1662,6 +1679,8 @@ export class TiendaCajaComponent implements OnDestroy {
       this.conteo.set(null);
       this.limpiar();
       this.abrirGaveta('apertura_turno');
+      // [PDV.AUT.5] Al abrir el turno, la copia completa: la red de seguridad de la puesta al día por ticket.
+      void this.actualizarPrecios(true);
       return this.avisar('ok', 'Turno abierto con ' + pesos(total) + ' de fondo. Escanea el primer producto.');
     }
     if (c.tipo === 'corte') return this.entregarCorte(piezas, total);
