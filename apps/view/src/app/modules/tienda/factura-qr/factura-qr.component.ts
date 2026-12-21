@@ -11,7 +11,7 @@ import {
   leerRecordados, normalizarRfc, PasoFactura, pesos, regimenesPara, textoRecibido, tipoPorRfc, usoPropuesto, usosPara,
 } from './factura-qr.logica';
 
-type Vista = 'form' | 'ya_tiene' | 'vencida' | 'recibido';
+type Vista = 'form' | 'ya_tiene' | 'vencida' | 'devuelto' | 'recibido';
 
 const almacen = (): Storage | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
 
@@ -64,6 +64,12 @@ const almacen = (): Storage | null => { try { return globalThis.localStorage ?? 
               <section class="fq-card" role="status">
                 <h1 class="fq-h">Este ticket ya tiene una solicitud de factura</h1>
                 <p class="fq-hint">Si necesitas cambiarla, pídelo en la sucursal {{ t.sucursal }} con tu ticket.</p>
+              </section>
+            }
+            @case ('devuelto') {
+              <section class="fq-card" role="status">
+                <h1 class="fq-h">Este ticket se devolvió</h1>
+                <p class="fq-hint">La compra se devolvió en la sucursal {{ t.sucursal }}, así que ya no tiene factura. Si tienes dudas, pregunta ahí con tu ticket.</p>
               </section>
             }
             @case ('vencida') {
@@ -271,7 +277,7 @@ export class FacturaQrComponent implements OnInit {
     this.api.consultar(this.codigo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (t) => {
         this.ticket.set(t);
-        this.vista.set(t.solicitud === 'ya_tiene' ? 'ya_tiene' : t.solicitud === 'vencida' ? 'vencida' : 'form');
+        this.vista.set(t.solicitud === 'disponible' ? 'form' : t.solicitud);
         const r = leerRecordados(almacen());
         if (r) { this.c.set(r); this.recordar.set(true); }
         // Lo que el sistema ya sabe se propone hecho (regla 7): el cliente del ticket, luego lo guardado en el teléfono.
@@ -342,7 +348,7 @@ export class FacturaQrComponent implements OnInit {
       error: (e) => {
         this.enviando.set(false);
         const f = leerFalla(e, 'pedir tu factura');
-        if (f.tipo === 'ya_tiene' || f.tipo === 'vencida') { this.vista.set(f.tipo); return; }
+        if (f.tipo === 'ya_tiene' || f.tipo === 'vencida' || f.tipo === 'devuelto') { this.vista.set(f.tipo); return; }
         this.error.set(f.texto);
         this.enfocar('.fq-error');
       },

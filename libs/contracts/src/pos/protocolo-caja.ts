@@ -603,8 +603,11 @@ export interface FacturaPorQrTicket {
   fecha: string;
   total_con_impuestos: number;
   estado: 'practica' | 'por_confirmar';
-  /** R1c: `disponible`, `ya_tiene` (ya se pidió; no se dice con qué datos, S4) o `vencida` (pasó el día siguiente, D4 b). */
-  solicitud: 'disponible' | 'ya_tiene' | 'vencida';
+  /**
+   * R1c: `disponible`, `ya_tiene` (ya se pidió; no se dice con qué datos, S4) o `vencida` (pasó el día siguiente, D4 b).
+   * S16: `devuelto` = la cajera devolvió el ticket (`ticket_devuelto`): ya no hay venta que facturar. Gana sobre las otras.
+   */
+  solicitud: 'disponible' | 'ya_tiene' | 'vencida' | 'devuelto';
   /** R1c: la cajera puso a un cliente con RFC en el ticket: basta un botón. No se dice quién (S4). */
   cliente_en_ticket: boolean;
 }
@@ -677,8 +680,11 @@ export type PedidoFacturaQrResp =
  *  · `facturado`: el CFDI llegó, vigente, emitido al RFC del pedido.
  *  · `no_cuadra`: el CFDI llegó pero es de otro RFC o está cancelado: hay que revisar el folio.
  *  · `vencido`: pasó el plazo (D4 b) sin folio fiscal; se atiende en el mostrador, como hoy.
+ *  · `devuelto` (S16): la cajera devolvió el ticket antes de que nadie diera su folio fiscal: ya no se factura.
+ *    Si se devolvió DESPUÉS de facturarse, el estado lo sigue diciendo el CFDI y `devuelto: true` avisa que falta la nota
+ *    de crédito en Kepler.
  */
-export type EstadoPedidoFactura = 'por_facturar' | 'por_confirmar' | 'facturado' | 'no_cuadra' | 'vencido';
+export type EstadoPedidoFactura = 'por_facturar' | 'por_confirmar' | 'facturado' | 'no_cuadra' | 'vencido' | 'devuelto';
 
 /** El folio fiscal (UUID) de un CFDI, como lo muestra Kepler o el PDF (mayúsculas o minúsculas). */
 export const UUID_CFDI = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -692,11 +698,14 @@ export interface CfdiDelPedido {
   testigo: { receptor_rfc: string; total: number; vigente: boolean } | null;
 }
 
-export function estadoDelPedidoFactura(p: { rfc: string; vence_at: string; cfdi: CfdiDelPedido | null }, ahora: Date): EstadoPedidoFactura {
+export function estadoDelPedidoFactura(
+  p: { rfc: string; vence_at: string; cfdi: CfdiDelPedido | null; devuelto?: boolean }, ahora: Date,
+): EstadoPedidoFactura {
   if (p.cfdi) {
     if (!p.cfdi.testigo) return 'por_confirmar';
     return p.cfdi.testigo.vigente && p.cfdi.testigo.receptor_rfc.toUpperCase() === p.rfc.toUpperCase() ? 'facturado' : 'no_cuadra';
   }
+  if (p.devuelto) return 'devuelto';
   return ahora.getTime() > new Date(p.vence_at).getTime() ? 'vencido' : 'por_facturar';
 }
 
@@ -723,6 +732,8 @@ export interface PedidoFacturaSucursal {
   pedido_at: string;
   vence_at: string;
   cfdi: CfdiDelPedido | null;
+  /** S16: el ticket se devolvió en la caja (`ticket_devuelto` del mismo ticket, en el libro). */
+  devuelto?: boolean;
   estado: EstadoPedidoFactura;
   /**
    * Mientras está `por_facturar`: los CFDI vigentes que se emitieron a ese RFC desde que llegó el pedido y que no son de otro

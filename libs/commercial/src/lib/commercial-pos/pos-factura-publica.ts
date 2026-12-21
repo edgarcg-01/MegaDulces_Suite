@@ -40,6 +40,8 @@ export interface TicketDelCodigo {
   fecha: string;
   total_con_impuestos: number;
   practica: boolean;
+  /** S16: hay un `ticket_devuelto` de este ticket en el libro. */
+  devuelto?: boolean;
 }
 
 /** El ticket cerrado cuya huella es ésta, o `null`. Con el tenant de la transacción (RLS) y el explícito. */
@@ -51,7 +53,11 @@ export async function ticketPorHuella(trx: Knex | Knex.Transaction, tenantId: st
             e.warehouse_code,
             to_char((e.occurred_at AT TIME ZONE 'America/Mexico_City')::date, 'YYYY-MM-DD') AS fecha,
             e.payload->>'total_con_impuestos' AS total,
-            coalesce((e.payload->>'practica')::boolean, false) AS practica
+            coalesce((e.payload->>'practica')::boolean, false) AS practica,
+            -- S16: la cajera lo devolvió (F2 → F10): ya no hay venta que facturar.
+            EXISTS (SELECT 1 FROM commercial.pos_events d
+                     WHERE d.tenant_id = e.tenant_id AND d.device_id = e.device_id AND d.kind = 'ticket_devuelto'
+                       AND d.payload->>'ticket_id' = e.payload->>'ticket_id') AS devuelto
        FROM commercial.pos_events e
       WHERE e.tenant_id = ? AND e.kind = 'ticket_cerrado' AND e.payload->>'factura_token_sha256' = ?
       LIMIT 2`,
@@ -66,6 +72,7 @@ export async function ticketPorHuella(trx: Knex | Knex.Transaction, tenantId: st
     event_id: String(r['event_id']), device_id: String(r['device_id']), folio: String(r['folio'] ?? ''),
     cliente_rfc: (r['cliente_rfc'] as string | null) ?? null,
     warehouse_code: String(r['warehouse_code']), fecha: String(r['fecha']), total_con_impuestos: Math.round(total * 100) / 100, practica: r['practica'] === true,
+    devuelto: r['devuelto'] === true,
   };
 }
 

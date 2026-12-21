@@ -8,20 +8,33 @@ import type { EstadoPedidoFactura, PedidoFacturaSucursal } from '@megadulces/con
 /** Lo que pide algo de quien factura, del más urgente al menos: un folio que no cuadra, luego lo que vence primero. */
 const PENDIENTES: EstadoPedidoFactura[] = ['no_cuadra', 'por_facturar', 'por_confirmar'];
 
+/** S16: facturado y después devuelto en la caja. Falta su nota de crédito en Kepler: es trabajo, no historial. */
+export const faltaNotaDeCredito = (p: PedidoFacturaSucursal): boolean => p.estado === 'facturado' && p.devuelto === true;
+
+/** El lugar en la cola: lo que no cuadra, luego la nota de crédito que falta, luego por facturar y lo que espera al SAT. */
+function turno(p: PedidoFacturaSucursal): number {
+  if (faltaNotaDeCredito(p)) return 0.5;
+  const i = PENDIENTES.indexOf(p.estado);
+  return i < 0 ? -1 : i;
+}
+
 export function pendientes(ps: readonly PedidoFacturaSucursal[]): PedidoFacturaSucursal[] {
   return ps
-    .filter((p) => PENDIENTES.includes(p.estado))
-    .sort((a, b) => PENDIENTES.indexOf(a.estado) - PENDIENTES.indexOf(b.estado) || a.vence_at.localeCompare(b.vence_at));
+    .filter((p) => turno(p) >= 0)
+    .sort((a, b) => turno(a) - turno(b) || a.vence_at.localeCompare(b.vence_at));
 }
 
 /** Lo resuelto (facturadas y vencidas), lo más nuevo primero: el historial, a un clic. */
 export function resueltos(ps: readonly PedidoFacturaSucursal[]): PedidoFacturaSucursal[] {
-  return ps.filter((p) => !PENDIENTES.includes(p.estado)).sort((a, b) => b.pedido_at.localeCompare(a.pedido_at));
+  return ps.filter((p) => turno(p) < 0).sort((a, b) => b.pedido_at.localeCompare(a.pedido_at));
 }
 
-export function cuenta(ps: readonly PedidoFacturaSucursal[]): Record<EstadoPedidoFactura, number> {
-  const c: Record<EstadoPedidoFactura, number> = { por_facturar: 0, por_confirmar: 0, facturado: 0, no_cuadra: 0, vencido: 0 };
-  for (const p of ps) c[p.estado]++;
+/** Los estados que se cuentan para las cifras de arriba. Un devuelto (S16) no pide trabajo ni cifra: no se cuenta. */
+export type EstadoContado = Exclude<EstadoPedidoFactura, 'devuelto'>;
+
+export function cuenta(ps: readonly PedidoFacturaSucursal[]): Record<EstadoContado, number> {
+  const c: Record<EstadoContado, number> = { por_facturar: 0, por_confirmar: 0, facturado: 0, no_cuadra: 0, vencido: 0 };
+  for (const p of ps) if (p.estado !== 'devuelto') c[p.estado]++;
   return c;
 }
 
@@ -33,10 +46,24 @@ export function textoEstado(e: EstadoPedidoFactura): { texto: string; severidad:
     case 'por_confirmar': return { texto: 'Esperando al SAT', severidad: 'secondary' };
     case 'facturado': return { texto: 'Facturada', severidad: 'success' };
     case 'vencido': return { texto: 'Venció', severidad: 'secondary' };
+    case 'devuelto': return { texto: 'Devuelto', severidad: 'secondary' };
   }
 }
 
 /** Por qué un folio no cuadra, para decirlo en una línea. */
+/** La pastilla de un pedido: la del estado, salvo la nota de crédito que falta (S16), que es trabajo y va en rojo. */
+export function textoDelPedido(p: PedidoFacturaSucursal): ReturnType<typeof textoEstado> {
+  return faltaNotaDeCredito(p) ? { texto: 'Falta nota de crédito', severidad: 'danger' } : textoEstado(p.estado);
+}
+
+/** S16: lo que dice la bandeja de un ticket que la cajera devolvió; `null` si no se devolvió. */
+export function avisoDevuelto(p: PedidoFacturaSucursal): string | null {
+  if (!p.devuelto) return null;
+  if (faltaNotaDeCredito(p)) return 'Se devolvió en la caja después de facturarse: haz su nota de crédito en Kepler.';
+  if (p.estado === 'devuelto') return 'Se devolvió en la caja: ya no se factura.';
+  return 'Se devolvió en la caja: revisa esta factura antes de seguir.';
+}
+
 export function porQueNoCuadra(p: PedidoFacturaSucursal): string | null {
   const t = p.cfdi?.testigo;
   if (p.estado !== 'no_cuadra' || !t) return null;

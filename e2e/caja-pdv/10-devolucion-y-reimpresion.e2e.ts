@@ -63,7 +63,7 @@ test.describe('sin programa de la caja', () => {
     await page.keyboard.press('1');
     await teclear(page, '12', 'Enter');
     await expect(aviso(page)).toHaveText('El PIN del supervisor lleva al menos 4 dígitos.');
-    await teclear(page, '34', 'Enter');
+    await teclear(page, '1234', 'Enter');
     await expect(aviso(page)).toHaveText(`Ticket ${f1} devuelto. Entrega $22.50 en efectivo de la gaveta.`);
 
     const dev = (await leerLibro(page)).at(-1)!;
@@ -76,6 +76,7 @@ test.describe('sin programa de la caja', () => {
     // Otra vez el mismo: ya se devolvió.
     await page.keyboard.press('F2');
     await expect(opciones.nth(1)).toContainText('Devuelto');
+    await expect(opciones.nth(0)).toHaveAttribute('aria-selected', 'true');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('F10');
     await expect(aviso(page)).toHaveText('Este ticket ya se devolvió.');
@@ -84,6 +85,7 @@ test.describe('sin programa de la caja', () => {
     // El corte: 500 + 22.50 − 22.50 = 500.
     await page.keyboard.press('F7');
     await contar(page, { '500': 1 });
+    await expect(aviso(page)).toContainText('Corte entregado');
     const corte = (await leerLibro(page)).find((e) => e.kind === 'corte')!;
     expect(corte.payload).toMatchObject({ esperado: 500, contado: 500, diferencia: 0 });
   });
@@ -96,6 +98,7 @@ test.describe('sin programa de la caja', () => {
     await teclear(page, '445566', 'Enter');
     await expect(page.locator('.cj-box-ok .cj-lbl')).toHaveText('Cobrado con tarjeta de crédito');
     await page.keyboard.press('F2');
+    await expect(panel(page)).toContainText('Tickets cobrados en este turno · 2');
     await page.keyboard.press('F10');
     await expect(panel(page)).toContainText('Cancela en la terminal el cobro de $7.50 (ref. 445566)');
     await page.keyboard.press('3');
@@ -103,6 +106,7 @@ test.describe('sin programa de la caja', () => {
     await expect(aviso(page)).toContainText('devuelto. Cancela en la terminal el cobro de $7.50 (ref. 445566).');
     await page.keyboard.press('F7');
     await contar(page, { '500': 1 });
+    await expect(aviso(page)).toContainText('Corte entregado');
     const corte = (await leerLibro(page)).find((e) => e.kind === 'corte')!;
     // 500 + 22.50 (el de efectivo sigue cobrado) = 522.50.
     expect(corte.payload).toMatchObject({ esperado: 522.5 });
@@ -129,7 +133,8 @@ test('F9 al cobrar es la original y queda anotada; F9 en F2 sale «COPIA 1» y t
   await page.keyboard.press('F9');
   await expect(aviso(page)).toHaveText('Ticket enviado a la impresora.');
   expect(sim!.agente.envios.length).toBe(antes + 1);
-  const original = leerTicket(sim!.agente.envios.at(-1)!);
+  const original = leerTicket(sim!.agente.envios.at(-1)!.bytes);
+  expect(original.renglones.length).toBeGreaterThan(5); // control: se leyó un ticket, no un envío vacío
   expect(original.renglones.map((r) => r.texto).join('\n')).not.toContain('COPIA');
   let impresos = (await leerLibro(page)).filter((e) => e.kind === 'ticket_impreso');
   expect(impresos.map((e) => e.payload.copia)).toEqual([0]);
@@ -139,7 +144,7 @@ test('F9 al cobrar es la original y queda anotada; F9 en F2 sale «COPIA 1» y t
   await page.keyboard.press('F9');
   await expect(aviso(page)).toHaveText(/^Copia 1 del ticket P-\d+ enviada a la impresora; quedó anotada\.$/);
   await expect.poll(() => sim!.agente.envios.length).toBe(antes + 2);
-  const copia = leerTicket(sim!.agente.envios.at(-1)!);
+  const copia = leerTicket(sim!.agente.envios.at(-1)!.bytes);
   expect(copia.renglones.map((r) => r.texto)).toContain('TICKET DE PRÁCTICA - COPIA 1');
   impresos = (await leerLibro(page)).filter((e) => e.kind === 'ticket_impreso');
   expect(impresos.map((e) => e.payload.copia)).toEqual([0, 1]);
