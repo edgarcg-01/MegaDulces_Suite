@@ -147,6 +147,17 @@ ocurrió con datos**, y se mide cuando ocurra. Y desde el 16-dic **no se ha dado
 el CI y en una copia; **a Padre Hidalgo no llega nada antes del 30-dic**. Orden propuesto: SDB.4 y SDB.5 juntas (una
 semana), después SDB.6, después SDB.7 y SDB.8.
 
+### `[SDB.4]` construida el 2026-12-20 🧪
+
+Edgar, 2026-12-20: *«sí, arranca con la salida por caja»* (D8). D5–D7 y D9 se deciden con su rebanada.
+
+| Capa | Qué quedó | Cómo se probó |
+|---|---|---|
+| C0 | Migración `20261220213119_sdb4_salida_por_caja`: `bodega_exits.box_id` (nulo, apunta a la caja), `ux_bodega_exits_caja_viva` (una salida viva por caja), `bodega_exits_caja_es_una` (`cantidad = 1`). Aditiva; revisa que la app no pueda cambiar `box_id` | `salidas-de-bodega.caja.it.spec.ts`, 10 casos contra Postgres local como `app_runtime`, transacción revertida. Negativa: sin el índice, la base acepta dos salidas vivas de la misma caja y la prueba da rojo |
+| C1–C2 | `POST commercial/bodega-exits/box` (`{request_key, sucursal, numero_caja}`, llave de registrar): el producto, la unidad, el factor, las piezas y la caducidad salen de la caja; se rechaza la caja anulada, la de otra sucursal (dónde está la dice `sucursalActualSql`), la que no existe y la que ya salió («ya salió el 20/12 a las 17:05; la registró …»). La misma llave no duplica. Cada salida dice `numero_caja` | Los 10 casos (febrero sigue en bodega cuando sale marzo, misma llave, ya salió, cancelar y volver a sacar, sin fecha, anulada, otra sucursal, no existe, otro tenant, la app no cambia la caja). Negativa: sin la revisión del servidor, la prueba de «ya salió» da rojo. La rebanada 1 sigue en verde (11/11) |
+| C3 | En `/almacen/salidas-bodega`, escanear una etiqueta de caja registra su salida en ese momento, sin pedir cantidad ni caducidad, y deja el campo listo para la siguiente; un código de producto sigue como antes. La lista del día dice «Caja …» | `salidas-de-bodega.caja.spec.ts` (3); negativa: sin la rama de la caja, rojo. `ngc` sin errores; `check:pantalla` 0 nuevas. Mirada a 390 px (volcado del componente, sin la fuente de iconos) |
+| C4 | Un almacenista de Padre Hidalgo saca cajas escaneándolas | Pendiente; después de la veda |
+
 ## 4. Riesgos
 
 - **Una salida que nadie registra no se ve.** En el inventario, el sello sigue como testigo: roto sin salida registrada
@@ -159,3 +170,4 @@ semana), después SDB.6, después SDB.7 y SDB.8.
 |---|---|---|
 | 2026-12-20 | Ficha y rebanada 1 construida, primero como `[ICR.SB.1]` dentro del anexo de preconteo; el mismo día, a pedido de Edgar, pasa a submódulo propio de Almacén con su fase, su código `[SDB]` y su módulo en el servidor. Sin empujar | Claude, pedido por Edgar |
 | 2026-12-20 | §3b: plan de la caja como unidad (SDB.4–SDB.8), con lo que cubre y lo que no, medido en prod; decisiones D5–D9 abiertas. Sin código | Claude, pedido por Edgar |
+| 2026-12-20 | `[SDB.4]` salida por caja construida y probada (C0–C3); sin empujar | Claude, pedido por Edgar |

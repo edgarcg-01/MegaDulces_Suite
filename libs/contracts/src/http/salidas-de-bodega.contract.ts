@@ -9,6 +9,7 @@
  * Sólo control: no mueve existencia, no toca el inventario ni los lotes de caducidad, y no escribe en Kepler.
  */
 import type { SucursalParaRecibir } from './recepcion-por-oc.contract';
+import { esNumeroDeCaja } from './codigo-de-barras.contract';
 
 /** Cuántas salidas trae la lista de un día; más que eso se avisa (`has_more`). */
 export const MAX_SALIDAS_POR_DIA = 300;
@@ -64,6 +65,18 @@ export interface RegistrarSalidaDeBodegaRequest {
   sin_caducidad: boolean;
 }
 
+/**
+ * `POST commercial/bodega-exits/box` — `[SDB.4]` la salida de UNA caja, por el número de su etiqueta. Lo demás (producto,
+ * unidad, piezas, caducidad) lo pone el servidor desde la caja: la persona no captura nada.
+ */
+export interface RegistrarSalidaDeCajaRequest {
+  /** Uuid que la pantalla genera una vez por lectura: repetir el envío no duplica. */
+  request_key: string;
+  sucursal: string;
+  /** El número de la etiqueta de la caja (`4000000001…`). */
+  numero_caja: string;
+}
+
 export type EstadoSalidaDeBodega = 'registrada' | 'cancelada';
 
 export interface SalidaDeBodega {
@@ -79,6 +92,8 @@ export interface SalidaDeBodega {
   piezas: number | null;
   caducidad: string | null;
   sin_caducidad: boolean;
+  /** `[SDB.4]` El número de la caja que salió; null si salió por producto. */
+  numero_caja: string | null;
   dia: string;
   estado: EstadoSalidaDeBodega;
   registrada_por: string;
@@ -139,6 +154,15 @@ export function validarSalidaDeBodega(b: Partial<RegistrarSalidaDeBodegaRequest>
   } else if (!esFechaValida(b.caducidad)) {
     return 'Escribe la caducidad o marca «Sin fecha».';
   }
+  return null;
+}
+
+/** `[SDB.4]` Lo que está mal en la salida de una caja, en palabras para la persona; null si está bien. */
+export function validarSalidaDeCaja(b: Partial<RegistrarSalidaDeCajaRequest> | null | undefined): string | null {
+  if (!b) return 'Falta la caja.';
+  if (!UUID.test(String(b.request_key ?? ''))) return 'Falta la llave del registro.';
+  if (!/^[0-9]{2}$/.test(String(b.sucursal ?? '').trim())) return 'Falta la sucursal.';
+  if (!esNumeroDeCaja(b.numero_caja)) return 'Eso no es el número de una etiqueta de caja.';
   return null;
 }
 

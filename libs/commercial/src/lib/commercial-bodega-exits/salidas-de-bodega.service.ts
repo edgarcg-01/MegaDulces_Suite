@@ -9,11 +9,13 @@ import {
   piezasDeSalida,
   sucursalesParaRecibir,
   validarSalidaDeBodega,
+  validarSalidaDeCaja,
   warehouseName,
   type BuscarProductoParaSalidaResponse,
   type ProductoParaSalida,
   type RegistrarSalidaDeBodegaRequest,
   type RegistrarSalidaDeBodegaResponse,
+  type RegistrarSalidaDeCajaRequest,
   type SalidaDeBodega,
   type SalidasDelDiaResponse,
   type SucursalesDeSalidaResponse,
@@ -21,7 +23,7 @@ import {
 } from '@megadulces/contracts';
 import { factorDeLaEscalera, type FilaDeEscalera } from '../commercial-inventory/presentaciones/presentaciones.lectura';
 import { unidadCanonica } from '../commercial-inventory/presentaciones/presentaciones';
-import { ReceivingBoxesService } from '../commercial-receiving/receiving-boxes.service';
+import { ReceivingBoxesService, sucursalActualSql } from '../commercial-receiving/receiving-boxes.service';
 import { AREA_RECEPCION } from '../commercial-receiving/recepcion-por-oc.area';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,7 +31,8 @@ const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
 const COLS = `id, sucursal, sku, nombre, unidad, unidad_base, factor, cantidad, piezas,
   to_char(caducidad, 'YYYY-MM-DD') AS caducidad, sin_caducidad, to_char(dia, 'YYYY-MM-DD') AS dia, estado,
-  created_by, created_at, cancelada_by, cancelada_at, cancelada_motivo`;
+  created_by, created_at, cancelada_by, cancelada_at, cancelada_motivo,
+  (SELECT rb.numero::text FROM commercial.receiving_boxes rb WHERE rb.id = box_id) AS numero_caja`;
 
 interface FilaSalida {
   id: string;
@@ -43,6 +46,7 @@ interface FilaSalida {
   piezas: string | number | null;
   caducidad: string | null;
   sin_caducidad: boolean;
+  numero_caja: string | null;
   dia: string;
   estado: 'registrada' | 'cancelada';
   created_by: string;
@@ -63,7 +67,7 @@ export function salidaDeFila(f: FilaSalida): SalidaDeBodega {
   return {
     id: f.id, sucursal: f.sucursal, sku: f.sku, nombre: f.nombre, unidad: f.unidad, unidad_base: f.unidad_base,
     factor: num(f.factor), cantidad: Number(f.cantidad), piezas: num(f.piezas),
-    caducidad: f.caducidad, sin_caducidad: f.sin_caducidad, dia: f.dia, estado: f.estado,
+    caducidad: f.caducidad, sin_caducidad: f.sin_caducidad, numero_caja: f.numero_caja ?? null, dia: f.dia, estado: f.estado,
     registrada_por: f.created_by, registrada_at: iso(f.created_at) as string,
     cancelada_por: f.cancelada_by, cancelada_at: iso(f.cancelada_at), motivo_cancelacion: f.cancelada_motivo,
   };
@@ -185,6 +189,84 @@ export class SalidasDeBodegaService {
     });
   }
 
+  /**
+   * `[SDB.4]` **La salida de UNA caja**, por el número de su etiqueta. El producto, la unidad, las piezas y la caducidad
+   * salen de la caja (lo que se le puso al recibirla): la persona no captura nada.
+   *
+   *  · Una caja sale una sola vez mientras su salida esté viva (índice único parcial; la fila de la caja se bloquea para
+   *    que dos lecturas a la vez no la saquen dos veces). Cancelar la salida la devuelve a bodega.
+   *  · No sale la caja anulada, ni la que está en otra sucursal (dónde está la dice su último traspaso, DT43).
+   *  · Repetir el envío con la misma llave devuelve lo que ya quedó (ley 6).
+   */
+  async registrarCaja(body: RegistrarSalidaDeCajaRequest): Promise<RegistrarSalidaDeBodegaResponse> {
+    const problema = validarSalidaDeCaja(body);
+    if (problema) throw new BadRequestException(problema);
+    const sucursal = String(body.sucursal).trim();
+    const numero = String(body.numero_caja).trim();
+    await this.scope.assertCanWrite('warehouse', sucursal, AREA_RECEPCION);
+    const tenantId = this.tenantCtx.requireTenantId();
+    const quien = this.quien() ?? 'sin usuario';
+    const dia = diaMxDeInstante(new Date());
+    if (!dia) throw new Error('[SDB.4] no se pudo calcular el día de hoy en la Ciudad de México');
+    const llave = String(body.request_key).trim().toLowerCase();
+
+    return this.tenantKnex.run(async (trx) => {
+      await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`icr.sb1:salida:${tenantId}:${llave}`]);
+      const { rows: previas } = await trx.raw(`SELECT ${COLS} FROM commercial.bodega_exits WHERE request_key = ?`, [llave]);
+      if (previas.length) {
+        const previa = salidaDeFila(previas[0] as FilaSalida);
+        if (previa.numero_caja !== numero || previa.sucursal !== sucursal) {
+          throw new ConflictException('Esa llave ya se usó para otra salida. Vuelve a escanear la caja.');
+        }
+        return { salida: previa, repetido: true };
+      }
+
+      const { rows: cajas } = await trx.raw(
+        `SELECT b.id, b.sku, b.nombre, b.unidad, b.unidad_base, b.uxc, to_char(b.caducidad, 'YYYY-MM-DD') AS caducidad, b.estado,
+                ${sucursalActualSql('b')} AS sucursal_actual
+           FROM commercial.receiving_boxes b
+          WHERE b.numero = ?::bigint
+            FOR UPDATE OF b`,
+        [numero],
+      );
+      const caja = cajas[0] as
+        | { id: string; sku: string; nombre: string | null; unidad: string; unidad_base: string; uxc: string | number;
+            caducidad: string | null; estado: 'vigente' | 'anulada'; sucursal_actual: string }
+        | undefined;
+      if (!caja) throw new NotFoundException(`La etiqueta ${numero} no es de ninguna caja registrada.`);
+      if (caja.estado === 'anulada') throw new ConflictException(`La caja ${numero} se anuló: su etiqueta ya no vale.`);
+      if (caja.sucursal_actual !== sucursal) {
+        throw new ConflictException(
+          `La caja ${numero} está en ${warehouseName(caja.sucursal_actual) || caja.sucursal_actual}, no en ${warehouseName(sucursal) || sucursal}.`,
+        );
+      }
+      const yaSalio = await this.salidaVivaDeLaCaja(trx, caja.id);
+      if (yaSalio) throw new ConflictException(this.yaSalio(numero, yaSalio));
+
+      const factor = Number(caja.uxc);
+      try {
+        const { rows } = await trx.raw(
+          `INSERT INTO commercial.bodega_exits
+             (tenant_id, sucursal, sku, nombre, codigo_escaneado, unidad, unidad_base, factor, cantidad, piezas,
+              caducidad, sin_caducidad, dia, request_key, box_id, created_by, updated_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?::date, ?, ?::date, ?, ?, ?, ?)
+           RETURNING ${COLS}`,
+          [
+            tenantId, sucursal, caja.sku, caja.nombre, numero, caja.unidad, caja.unidad_base, factor, piezasDeSalida(1, factor),
+            caja.caducidad, caja.caducidad == null, dia, llave, caja.id, quien, quien,
+          ],
+        );
+        return { salida: salidaDeFila(rows[0] as FilaSalida), repetido: false };
+      } catch (e) {
+        // La otra mitad de la carrera: el índice único dice que ya tiene una salida viva.
+        if ((e as { code?: string }).code === '23505' && String((e as { constraint?: string }).constraint ?? '').includes('caja_viva')) {
+          throw new ConflictException(`La caja ${numero} ya salió de la bodega.`);
+        }
+        throw e;
+      }
+    });
+  }
+
   /** `GET commercial/bodega-exits?sucursal=&dia=` — lo que salió ese día en la sucursal, lo más reciente primero. */
   async delDia(sucursalRaw: string, diaRaw?: string | null): Promise<SalidasDelDiaResponse> {
     const sucursal = this.sucursal(sucursalRaw);
@@ -257,6 +339,24 @@ export class SalidasDeBodegaService {
       m.get(k)!.push(r);
     }
     return m;
+  }
+
+  /** La salida viva de una caja, si ya salió: cuándo y quién. */
+  private async salidaVivaDeLaCaja(trx: Knex, boxId: string): Promise<{ created_at: Date | string; created_by: string } | null> {
+    const { rows } = await trx.raw(
+      `SELECT created_at, created_by FROM commercial.bodega_exits WHERE box_id = ? AND estado = 'registrada' LIMIT 1`,
+      [boxId],
+    );
+    return (rows[0] as { created_at: Date | string; created_by: string } | undefined) ?? null;
+  }
+
+  /** «La caja 4000000123 ya salió el 20/12 a las 17:05; la registró ana.» En la hora de la Ciudad de México. */
+  private yaSalio(numero: string, s: { created_at: Date | string; created_by: string }): string {
+    const cuando = new Intl.DateTimeFormat('es-MX', {
+      timeZone: 'America/Mexico_City', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(new Date(s.created_at));
+    const p = (t: string) => cuando.find((x) => x.type === t)?.value ?? '';
+    return `La caja ${numero} ya salió el ${p('day')}/${p('month')} a las ${p('hour')}:${p('minute')}; la registró ${s.created_by}.`;
   }
 
   private quien(): string | null {

@@ -6,6 +6,7 @@ import type {
   CancelarSalidaDeBodegaRequest,
   RegistrarSalidaDeBodegaRequest,
   RegistrarSalidaDeBodegaResponse,
+  RegistrarSalidaDeCajaRequest,
   SalidaDeBodega,
   SalidasDelDiaResponse,
   SucursalesDeSalidaResponse,
@@ -57,6 +58,14 @@ export class SalidasDeBodegaController {
   @ApiOperation({ summary: 'Registra una salida de bodega. Repetir el envío con la misma llave no duplica.' })
   registrar(@Body() body: RegistrarSalidaDeBodegaRequest): Promise<RegistrarSalidaDeBodegaResponse> {
     return this.service.registrar(body);
+  }
+
+  @Post('box')
+  @HttpCode(200)
+  @RequirePermissions(Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR)
+  @ApiOperation({ summary: '[SDB.4] Registra la salida de UNA caja por el número de su etiqueta; la caducidad y las piezas salen de la caja. Una caja sale una vez.' })
+  registrarCaja(@Body() body: RegistrarSalidaDeCajaRequest): Promise<RegistrarSalidaDeBodegaResponse> {
+    return this.service.registrarCaja(body);
   }
 
   @Post(':id/cancel')

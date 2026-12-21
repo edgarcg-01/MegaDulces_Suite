@@ -8,6 +8,7 @@ import {
   type SalidaDeBodega,
   type SucursalParaRecibir,
 } from '@megadulces/contracts';
+import { esNumeroDeCaja } from '@megadulces/contracts/http/codigo-de-barras';
 import { CantidadContadaComponent } from '../../comercial/components/cantidad-contada.component';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import type { UnidadContable } from '../../comercial/components/cantidad-contada.logic';
@@ -43,6 +44,10 @@ export function caducidadEnPalabras(s: Pick<SalidaDeBodega, 'caducidad' | 'sin_c
  *
  * Al registrar, vuelve sola al escaneo con el teclado cerrado (lo aprendido en el conteo, F1): el siguiente producto
  * no pide ni un toque. El último registro queda a la vista con «Cancelar salida», que pide el motivo.
+ *
+ * `[SDB.4]` Si lo que se escanea es la ETIQUETA de una caja (`4000000001…`), la salida de esa caja se registra en ese
+ * momento: el producto, la cantidad y la caducidad salen de la caja (lo que el sistema ya sabe no se pide, ley 13).
+ * Se escanea la siguiente sin tocar la pantalla; un error se deshace con «Cancelar salida».
  */
 @Component({
   selector: 'app-salidas-de-bodega',
@@ -70,15 +75,17 @@ export function caducidadEnPalabras(s: Pick<SalidaDeBodega, 'caducidad' | 'sin_c
                       emptyHint="Pídela a tu gerente." errorTitle="No se pudieron cargar tus sucursales" (retry)="iniciar()">
         @if (!producto()) {
           <section class="sb-scan" aria-labelledby="sb-scan-et">
-            <label id="sb-scan-et" class="sb-et-campo" for="sb-codigo">Escanea el producto que sale</label>
+            <label id="sb-scan-et" class="sb-et-campo" for="sb-codigo">Escanea la caja o el producto que sale</label>
             <div class="sb-scan-fila">
               <input #codigo id="sb-codigo" class="sb-input" type="text" autocomplete="off" enterkeyhint="search"
                      [attr.inputmode]="teclado() ? 'search' : 'none'" [ngModel]="texto()" (ngModelChange)="texto.set($event)"
-                     (keydown.enter)="buscar()" placeholder="Código, SKU o nombre" />
+                     (keydown.enter)="buscar()" placeholder="Caja, código, SKU o nombre"
+                     aria-describedby="sb-scan-nota" />
               <button type="button" class="sb-btn sb-btn--icono" [attr.aria-pressed]="teclado()" aria-label="Escribir con el teclado"
                       (click)="abrirTeclado()"><i class="pi pi-pencil" aria-hidden="true"></i></button>
             </div>
-            @if (buscando()) { <p class="sb-nota" role="status">Buscando…</p> }
+            <p id="sb-scan-nota" class="sb-nota">Con la etiqueta de la caja, se registra sola con su caducidad.</p>
+            @if (buscando()) { <p class="sb-nota" role="status">{{ porCaja() ? 'Registrando la caja…' : 'Buscando…' }}</p> }
             @if (avisoBusqueda()) { <p class="sb-aviso" role="alert">{{ avisoBusqueda() }}</p> }
             @if (candidatos().length) {
               <ul class="sb-cands" aria-label="¿Cuál es?">
@@ -132,6 +139,7 @@ export function caducidadEnPalabras(s: Pick<SalidaDeBodega, 'caducidad' | 'sin_c
               @else { <i class="pi pi-check-circle" aria-hidden="true"></i> Registrada }
             </p>
             <p><b>{{ enPalabras(u) }}</b> de {{ u.nombre || u.sku }}</p>
+            @if (u.numero_caja) { <p class="sb-nota">Caja {{ u.numero_caja }}</p> }
             <p class="sb-nota">Caducidad: {{ cadEnPalabras(u) }}</p>
             @if (u.estado === 'registrada') {
               @if (!cancelando()) {
@@ -207,6 +215,8 @@ export class SalidasDeBodegaComponent implements OnInit {
   readonly avisoBusqueda = signal<string | null>(null);
   readonly candidatos = signal<ProductoParaSalida[]>([]);
   readonly masCandidatos = signal(false);
+  /** `[SDB.4]` Lo que se está mandando es la etiqueta de una caja (registra en vez de buscar). */
+  readonly porCaja = signal(false);
   private codigoLeido: string | null = null;
 
   readonly producto = signal<ProductoParaSalida | null>(null);
@@ -270,6 +280,10 @@ export class SalidasDeBodegaComponent implements OnInit {
     const q = this.texto().trim();
     const suc = this.sucursal();
     if (!q || !suc || this.buscando()) return;
+    if (esNumeroDeCaja(q)) {
+      await this.sacarCaja(suc, q);
+      return;
+    }
     this.buscando.set(true);
     this.avisoBusqueda.set(null);
     this.candidatos.set([]);
@@ -291,6 +305,30 @@ export class SalidasDeBodegaComponent implements OnInit {
       this.avisoBusqueda.set(motivoHttp(e as never, 'buscar el producto'));
     } finally {
       this.buscando.set(false);
+    }
+  }
+
+  /**
+   * `[SDB.4]` La etiqueta de una caja: se registra su salida en ese momento, con lo que la caja ya sabe. Cada lectura lleva
+   * su llave (el servidor no saca dos veces la misma caja: la segunda lectura dice cuándo y quién la sacó).
+   */
+  private async sacarCaja(suc: string, numero: string): Promise<void> {
+    this.buscando.set(true);
+    this.porCaja.set(true);
+    this.avisoBusqueda.set(null);
+    this.candidatos.set([]);
+    try {
+      const r = await firstValueFrom(this.api.registrarCaja({ request_key: crypto.randomUUID(), sucursal: suc, numero_caja: numero }));
+      this.ultima.set(r.salida);
+      this.cancelando.set(false);
+      this.motivo.set('');
+    } catch (e) {
+      this.avisoBusqueda.set(motivoHttp(e as never, 'registrar la salida de la caja'));
+    } finally {
+      this.buscando.set(false);
+      this.porCaja.set(false);
+      this.texto.set('');
+      this.enfocarCodigo();
     }
   }
 

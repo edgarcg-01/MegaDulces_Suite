@@ -94,7 +94,7 @@ export function diaEnPalabras(dia: string): string {
           <ng-template #body let-s>
             <tr [class.sd-cancelada]="s.estado === 'cancelada'">
               <td data-label="Hora" class="sd-mono">{{ hora(s.registrada_at) }}</td>
-              <td data-label="Producto"><span class="sd-nombre">{{ s.nombre || 'Sin nombre' }}</span><span class="sd-sub">SKU {{ s.sku }}</span></td>
+              <td data-label="Producto"><span class="sd-nombre">{{ s.nombre || 'Sin nombre' }}</span><span class="sd-sub">SKU {{ s.sku }}</span>@if (s.numero_caja) {<span class="sd-sub">Caja {{ s.numero_caja }}</span>}</td>
               <td data-label="Cantidad" class="comm-num">{{ enPalabras(s) }}</td>
               <td data-label="Caducidad">{{ cadEnPalabras(s) }}</td>
               <td data-label="Quién">{{ s.registrada_por }}</td>

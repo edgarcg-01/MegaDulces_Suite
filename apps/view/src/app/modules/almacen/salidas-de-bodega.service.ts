@@ -5,6 +5,7 @@ import type {
   BuscarProductoParaSalidaResponse,
   RegistrarSalidaDeBodegaRequest,
   RegistrarSalidaDeBodegaResponse,
+  RegistrarSalidaDeCajaRequest,
   SalidaDeBodega,
   SalidasDelDiaResponse,
   SucursalesDeSalidaResponse,
@@ -29,6 +30,11 @@ export class SalidasDeBodegaService {
 
   registrar(body: RegistrarSalidaDeBodegaRequest): Observable<RegistrarSalidaDeBodegaResponse> {
     return this.http.post<RegistrarSalidaDeBodegaResponse>(this.base, body);
+  }
+
+  /** `[SDB.4]` La salida de una caja por el número de su etiqueta. */
+  registrarCaja(body: RegistrarSalidaDeCajaRequest): Observable<RegistrarSalidaDeBodegaResponse> {
+    return this.http.post<RegistrarSalidaDeBodegaResponse>(`${this.base}/box`, body);
   }
 
   delDia(sucursal: string, dia?: string): Observable<SalidasDelDiaResponse> {
