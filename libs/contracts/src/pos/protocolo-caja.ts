@@ -369,6 +369,11 @@ export interface ExcepcionesCajera {
   gaveta_sin_acto?: number;
   /** `[PDV.SEG]` G3 — Veces que la caja anotó que el sensor de la gaveta dejó de avisar. Ausente = ninguna. */
   gaveta_sensor_caido?: number;
+  /** `[PDV.SEG]` S15 — Tickets devueltos en la caja (D9, con supervisor) y su importe con impuestos. Ausentes = ninguno. */
+  tickets_devueltos?: number;
+  devuelto_con_impuestos?: number;
+  /** `[PDV.SEG]` S15 — Copias impresas de un ticket (de la segunda impresión en adelante). Ausente = ninguna. */
+  reimpresiones?: number;
   retiros: number;
   retirado: number;
   /** El último acto de la cajera en el periodo (hora de la caja, ISO). */
@@ -381,7 +386,7 @@ export interface ExcepcionCaja {
   actor: string;
   practica: boolean;
   /** `renglon_quitado` (con supervisor o corrección de 15 s), `ticket_cancelado` o `gaveta_abierta` sin orden o sin su acto. */
-  kind: 'renglon_quitado' | 'ticket_cancelado' | 'gaveta_abierta' | 'gaveta_sensor';
+  kind: 'renglon_quitado' | 'ticket_cancelado' | 'gaveta_abierta' | 'gaveta_sensor' | 'ticket_devuelto' | 'ticket_impreso';
   occurred_at: string;
   folio: string | null;
   /** El motivo del renglón o del ticket. En la gaveta: `retiro` o `arqueo` si se abrió para eso y no se hizo; `null` si fue sin orden. En el sensor, su causa ({@link CausaSensorGaveta}). */
@@ -390,8 +395,10 @@ export interface ExcepcionCaja {
   accion: string | null;
   correccion_inmediata: boolean;
   producto: string | null;
-  /** Lo que salió del ticket: el renglón, un precio al bajar uno, o el ticket entero. `null` en la gaveta. */
+  /** Lo que salió del ticket: el renglón, un precio al bajar uno, o el ticket entero (cancelado o devuelto). `null` en la gaveta y en la copia. */
   importe_con_impuestos: number | null;
+  /** `[PDV.SEG]` S15 — En `ticket_impreso`, el número de copia (1 en adelante). Ausente en los demás. */
+  copia?: number | null;
 }
 
 /** Tope de actos de detalle por respuesta; si hay más, `excepciones_completas` es `false` y la pantalla lo dice. */
