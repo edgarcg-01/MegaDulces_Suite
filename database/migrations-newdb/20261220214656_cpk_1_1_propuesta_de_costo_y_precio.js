@@ -238,8 +238,11 @@ exports.up = async function up(knex) {
       );
     }
   }
-  await knex.raw(`DROP TRIGGER IF EXISTS trg_state_transitions ON ${CAMBIO}`);
-  await knex.raw(`CREATE TRIGGER trg_state_transitions
+  // ⚠️ El nombre NO es `trg_state_transitions`: `estado-del-folio.it.spec.ts` (ICR.R3a, prueba 5) cuenta ese nombre
+  // en TODA la base y espera 2 (los del folio y sus recuentos). Con el mismo nombre, el CI del PR #847 dio 3 y frenó
+  // el sello. La función es la misma; sólo cambia el nombre del disparador.
+  await knex.raw(`DROP TRIGGER IF EXISTS trg_ppc_state_transitions ON ${CAMBIO}`);
+  await knex.raw(`CREATE TRIGGER trg_ppc_state_transitions
                     AFTER INSERT OR UPDATE OF status ON ${CAMBIO}
                     FOR EACH ROW EXECUTE FUNCTION analytics.log_state_transition('${MAQUINA}')`);
 
