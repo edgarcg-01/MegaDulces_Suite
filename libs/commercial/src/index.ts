@@ -23,6 +23,8 @@ export type { SucursalStock, LecturaSucursal } from './lib/commercial-inventory/
 // [CANON.7.2] La existencia del ODS con la forma de la copia: la usan también las composiciones de apps/api.
 export { EXISTENCIA_ODS_SQL, existenciaOds } from './lib/commercial-inventory/stock-state';
 export * from './lib/commercial-receiving/commercial-receiving.module';
+// [SDB.1] Salidas de bodega, submódulo de Almacén.
+export * from './lib/commercial-bodega-exits/commercial-bodega-exits.module';
 export * from './lib/commercial-expiry-reviews/commercial-expiry-reviews.module';
 // [FLT] Lista de faltantes: la venta que NO ocurrió, reportada desde el piso.
 export * from './lib/commercial-stockouts/commercial-stockouts.module';

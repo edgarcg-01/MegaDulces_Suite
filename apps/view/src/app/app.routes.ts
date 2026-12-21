@@ -2240,6 +2240,18 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_RECIBIR)]
       },
       {
+        // [SDB.1] Salidas de bodega: registrar lo que sale de la bodega hacia el piso (foco, teléfono).
+        path: 'salidas-bodega',
+        loadComponent: () => import('./modules/almacen/pages/salidas-de-bodega.component').then(m => m.SalidasDeBodegaComponent),
+        canActivate: [permissionGuard(Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR)]
+      },
+      {
+        // [SDB.1] Lo que salió de la bodega en el día, para el gerente y el almacenista (foco).
+        path: 'salidas-bodega/dia',
+        loadComponent: () => import('./modules/almacen/pages/salidas-de-bodega-dia.component').then(m => m.SalidasDeBodegaDiaComponent),
+        canActivate: [anyPermissionGuard(Permission.ALMACEN_SALIDAS_BODEGA_VER, Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR)]
+      },
+      {
         // DM — Diario de movimientos (mejora del reporte Kepler): entradas/salidas agregadas + drill por folio.
         // También es superficie de auditoría/prevención → accesible con RECONCILIATION_VER.
         //

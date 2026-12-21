@@ -1188,6 +1188,8 @@ export class LayoutComponent implements OnInit, OnDestroy {
     // sidebar con el mismo icono se leen como el mismo lugar.
     rutas: 'pi pi-directions',
     conteo: 'pi pi-qrcode',
+    // [SDB.1] Lo que sale de la bodega hacia el piso.
+    'salidas-bodega': 'pi pi-sign-out',
     control: 'pi pi-shield',
     'analisis-bi': 'pi pi-chart-line',
   };

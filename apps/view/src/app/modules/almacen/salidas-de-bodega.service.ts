@@ -1,0 +1,43 @@
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+import type {
+  BuscarProductoParaSalidaResponse,
+  RegistrarSalidaDeBodegaRequest,
+  RegistrarSalidaDeBodegaResponse,
+  SalidaDeBodega,
+  SalidasDelDiaResponse,
+  SucursalesDeSalidaResponse,
+} from '@megadulces/contracts';
+import { environment } from '../../../environments/environment';
+
+/** `[SDB.1]` Salidas de bodega: lo que el almacenista saca de la bodega para surtir el piso (sólo control). */
+@Injectable({ providedIn: 'root' })
+export class SalidasDeBodegaService {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${environment.apiUrl}/commercial/bodega-exits`;
+
+  sucursales(): Observable<SucursalesDeSalidaResponse> {
+    return this.http.get<SucursalesDeSalidaResponse>(`${this.base}/branches`);
+  }
+
+  buscar(sucursal: string, q: string): Observable<BuscarProductoParaSalidaResponse> {
+    return this.http.get<BuscarProductoParaSalidaResponse>(`${this.base}/products`, {
+      params: new HttpParams().set('sucursal', sucursal).set('q', q),
+    });
+  }
+
+  registrar(body: RegistrarSalidaDeBodegaRequest): Observable<RegistrarSalidaDeBodegaResponse> {
+    return this.http.post<RegistrarSalidaDeBodegaResponse>(this.base, body);
+  }
+
+  delDia(sucursal: string, dia?: string): Observable<SalidasDelDiaResponse> {
+    let params = new HttpParams().set('sucursal', sucursal);
+    if (dia) params = params.set('dia', dia);
+    return this.http.get<SalidasDelDiaResponse>(this.base, { params });
+  }
+
+  cancelar(id: string, motivo: string): Observable<SalidaDeBodega> {
+    return this.http.post<SalidaDeBodega>(`${this.base}/${id}/cancel`, { motivo });
+  }
+}

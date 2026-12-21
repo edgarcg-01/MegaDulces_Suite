@@ -49,6 +49,7 @@ import { RecepcionEtiquetasGateway } from './recepcion-etiquetas.gateway';
     KeplerOrdenEntradaAdapter, OrdenEntradaKeplerService, PgListenService, OrdenEntradaKeplerAvisoService,
     // [PQ.112.13] E2b: el teléfono escanea y la PC del andén imprime.
     RecepcionEtiquetasGateway],
-  exports: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService],
+  // [SDB.1] Salidas de bodega busca el producto con la misma pieza que la recepción (ley 9).
+  exports: [ReceivingAuditorService, ReceivingSessionService, ReceivingClaimsService, ReceivingBoxesService],
 })
 export class CommercialReceivingModule {}

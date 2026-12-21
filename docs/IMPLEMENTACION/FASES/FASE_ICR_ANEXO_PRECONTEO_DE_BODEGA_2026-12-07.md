@@ -250,6 +250,120 @@ pieza A.
    de `md`. Es decisión de Edgar: no se cambia una credencial por cuenta propia.
 4. **Empujar, aplicar la migración en prod y soltar.** Nada de esto el 8.
 
+## 11. Plan de mejoras: la bodega a la par y los equipos por pasillo (2026-12-19)
+
+> Pedido de Edgar, 2026-12-19: *«la precaptura puede funcionar a la par que la captura siempre y cuando se autorice
+> que inicie el conteo, y [cuando] terminen la pre-captura en bodega se dividen. […] que tengas preparado lo de
+> equipos por pasillo para que no se vayan todos a un solo pasillo.»* Y enseguida: *«no hagas nada aún, sólo
+> documéntalo para hacer un plan de mejoras.»* Esta sección es ese plan: **no hay código nuevo**.
+
+### Qué hace hoy el sistema (leído en el código el 2026-12-19, sin correrlo)
+
+⚠️ Nivel C: se leyó `inventory-rack-queue.service.ts` (`takeNext`) y `preconteo.it.spec.ts`. La corrida contra la base
+local se interrumpió a pedido de Edgar, así que nada de esto quedó ejercido hoy.
+
+| Lo que pide Edgar | Hoy | Dónde |
+|---|---|---|
+| **La bodega a la par del conteo, una vez autorizado** | ✅ **Ya pasa sin preconteo.** Un 13+13 con la bodega reservada (sin «Contar la bodega un día antes») arranca con todos: quien tiene la reserva recibe primero la bodega, y nadie más la recibe. El resto cuenta el piso al mismo tiempo | `condicionDeReserva` y `primeroLoReservado` en `takeNext` |
+| **Con preconteo, el corte es la autorización** | ✅ Al cortar empiezan todos. Un anaquel de bodega que quedó a medias sigue con quien lo tenía | `cortarPreconteo` (cuenta `anaqueles_a_medias`) |
+| **Al terminar la bodega, se dividen por los pasillos** | ◐ **Sin preconteo, sí:** quien acaba su bodega sigue con el piso como cualquiera (§5). **Con preconteo, no:** quien termina la bodega el día anterior queda «terminado» para siempre (D-PB7) y el día del inventario no recibe anaqueles | `terminar13`; la prueba 5 de `preconteo.it.spec.ts` espera `terminado` |
+| **Que no se vayan todos a un pasillo** | ◐ Existe desde el 2-dic (`[ICR.Z1.28]`, `b51e73d84`, después de Yurécuaro): la cola manda al pasillo (zona + pasillo) con **menos gente contando en ese momento**, y dentro, el orden del recorrido. **Ninguna prueba lo ejerce**, y sólo sirve si el croquis tiene pasillos | el `ORDER BY` de `takeNext` |
+| **Equipos fijos por pasillo** | ⬜ Hay un reparto de equipos parejos por pasillo (`inventory-team.service.ts`, PA.3), pero **la cola no lo usa**: reparte por menos gente, no por equipo asignado | comentario de cabecera de `inventory-rack-queue.service.ts` |
+
+### Lo que cambia el pedido
+
+- **D-PB7 cambia de «no» a «sí»**: quien preconteó la bodega, al terminar, **se suma al conteo del día** cuando se
+  autoriza el inicio (el corte). Hoy el modelo trata «terminó» como definitivo, y eso es lo que hay que cambiar.
+- **Lo que pesa:** la muestra 13+13. Lo preconteado no lleva muestra (`[ICR.PB.6]`: su garantía es el sello), pero lo
+  que esa persona cuente el día **sí** la necesita. Hay que decidir cómo se sortea la muestra de quien vuelve a contar.
+
+### Las mejoras, en orden
+
+| # | Mejora | Capa | Tamaño | Necesita |
+|---|---|---|---|---|
+| M1 | **Prueba contra base real del reparto por pasillo** (`[ICR.Z1.28]`): 3 pasillos y 6 personas → nadie se amontona; quien termina la bodega va al pasillo con menos gente; y la negativa (quitar el orden por pasillo la pone en rojo). Sólo prueba, sin cambiar la cola | C4 | S | — |
+| M2 | **Quien preconteó se suma al día (D-PB7 = sí):** en preconteo, sin bodega pendiente, la persona **espera el corte** en vez de terminar; después del corte recibe piso, y su muestra sale sólo de lo que contó el día | C1–C2 | M | Edgar firma el cambio de D-PB7 y que la prueba 5 de `preconteo.it.spec.ts` cambie lo que espera |
+| M3 | **Equipos por pasillo:** decidir si basta «el pasillo con menos gente» o si el capitán arma equipos por pasillo (PA.3) y la cola los respeta | C1–C3 | M | Decisión de Edgar |
+| M4 | **El panel 13+13 dice cuánta gente hay en cada pasillo**, para que el capitán vea el reparto | C3 | S–M | M3 |
+| M5 | **Los defectos de la pantalla de la pre-captura** (ver «Pre-captura de bodega, captura por captura», 2026-12-18): la casilla se ofrece con 0 anaqueles de bodega; interruptores aplastados; no hay pre-captura en folio de prueba; el aviso que tapa «Quién cuenta»; la caja vacía; el campo que corta su texto; «Sí, está roto» bajo la barra | C3 | M | — |
+| M6 | **El croquis de cada sucursal con pasillos y niveles de bodega marcados.** Sin pasillos, M1–M4 no reparten nada; sin niveles de bodega, no hay qué precontar | Operación | — | Cada sucursal, antes de su inventario |
+| M7 | **La bodega precapturada no se vuelve a abrir el día del inventario, salvo sello roto** (ver abajo) | C1–C2 | M | Decisión de Edgar |
+
+### ⛔ La bodega precapturada sí se vuelve a tocar, y casi toda (medido el 2026-12-20)
+
+Edgar, 2026-12-20: *«si se pre-captura la bodega, en teoría la misma ya no se debería tocar, ¿o sí?»*
+
+En teoría no: se cuenta, se sella, y el día sólo se revisa el sello. **Pero el diseño de hoy la vuelve a abrir en tres
+casos:**
+
+1. **Sello roto.** Es correcto: el sello avisa que algo se movió.
+2. **La muestra 13+13 de quien preconteó se hace el día del inventario**, porque el motor no sortea sin corte (§
+   «Lo que la prueba encontró»). Para muestrear hay que abrir anaqueles sellados.
+3. **El recuento dirigido y el tercer conteo cuentan todas las ubicaciones del producto** (§ fase 3), bodega incluida.
+
+**Cuánto pesa el tercero, medido con La Piedad (`INV-2026-00027`, sólo lectura).** Esa sucursal no precapturó, así que
+es lo que habría pasado con sus mismos recuentos:
+- 418 de 2,122 productos (20 %) tenían algo en un nivel de bodega.
+- De 699 recuentos dirigidos, 203 (29 %) eran de productos que también viven en bodega; del tercer conteo, 45 de 95.
+- **51 de los 55 niveles de bodega con producto se habrían vuelto a abrir.** La precaptura casi no habría ahorrado nada.
+
+⚠️ La clase «bodega» de cada nivel es la de hoy (`warehouse_bins.inventory_class`, sin fecha de cuándo se marcó), no
+necesariamente la del 8-dic.
+
+**Lo que propone M7:**
+- **El recuento no abre un sello intacto:** recuenta las ubicaciones de venta y toma la de bodega del preconteo,
+  porque el sello garantiza que no se movió. Si la diferencia no se explica sin la bodega, el capitán decide abrirla
+  (una acción, no algo automático).
+- **La muestra de quien preconteó se hace el día anterior, antes de sellar** (D-PB5 en su versión original). Es más
+  código: el motor hoy no sortea sin corte.
+- **Sin las dos, la precaptura no cumple su promesa.**
+
+**Lo que no cambia y la operación tiene que cumplir** (§ regla 4): entre el preconteo y el corte nada entra ni sale de la
+bodega sellada. El piso se surte **antes** de sellar, y lo que llegue va a «Recibido después».
+
+### M8 · Registrar lo que sale de la bodega, en vez de prohibirlo (propuesta de Edgar, 2026-12-20)
+
+Edgar, 2026-12-20: *«podemos pre-capturar entre ese día y ayer. Y algo que nos funcionaría en caducidades y hoy sería
+registrar lo que sale de bodega.»*
+
+Leído como: la precaptura se hace desde el día anterior hasta el mismo día, antes del corte. En vez de prohibir que algo
+salga de la bodega precapturada, **se registra cada salida** (al surtir el piso), y la bodega al corte es la
+**precaptura − las salidas registradas + lo recibido después**.
+
+| | Hoy (sello) | Con el registro de salidas |
+|---|---|---|
+| Surtir el piso después de precapturar | Prohibido: rompe el sello y obliga a recontar | Permitido: se escanea el producto y la cantidad que sale |
+| Ventana para precapturar | Un día; más días, más sellos rotos (D-PB4) | Puede ser más larga, porque lo que sale queda escrito |
+| El sello | Es la garantía | Sigue como testigo: un sello roto sin salida registrada es la señal de alarma |
+| Caducidades | — | Si la salida lee la caducidad del lote (ya se captura al recibir en el andén), dice qué caducidad pasó al piso y qué queda en bodega cerca de vencer |
+
+**Lo que hay que saber antes de decidir:**
+- **Cuánto sale de la bodega al piso en un día: NO MEDIDO.** Kepler no lo distingue (bodega y piso son el mismo
+  almacén) y la Suite no lo registra hoy. De eso depende cuántas capturas de salida haría el almacenista.
+- **Es un documento nuevo de la Suite, no un dato del ERP.** Lleva sus estados (ley 3), su permiso repartido (ley 8) y
+  una pantalla de captura para el almacenista.
+- **El riesgo:** una salida que nadie registra no se ve. Por eso el sello se queda: romperlo sin registrar es lo que se
+  revisa.
+- **Tamaño: grande.** Es después del 29 y necesita el «sí» de Edgar.
+
+**Contestado por Edgar, 2026-12-20:** **siempre**; lo registra **el almacenista**; **con caducidad desde el inicio**.
+Y acota: *«dejemos nuestro enfoque ahora únicamente en registrar las salidas de bodega, para llevar un control.»*
+O sea: **primero sólo el registro.** Usarlo en el inventario (precaptura − salidas) y mover lotes de caducidad quedan
+para después.
+
+**El registro es un submódulo propio de Almacén, no una parte del inventario** (Edgar, 2026-12-20: *«no debe ser
+únicamente del inventario, debe ser un sub-módulo, y nosotros considerarlo»*). Su ficha, lo construido y cómo se probó
+viven en [**fase SDB · Salidas de bodega**](FASE_SDB_SALIDAS_DE_BODEGA.md). Aquí queda sólo cómo lo **considera** el
+inventario, que es su rebanada `[SDB.2]`: la bodega al corte = precaptura − salidas registradas + lo recibido después,
+con el sello como testigo. Se diseña junto con M7, después del 29.
+
+### Para el 26 al 29, sin código (veda)
+
+- Se usa la **reserva de bodega sin «Contar la bodega un día antes»** (opción C de la sesión del 2026-12-18): la bodega
+  se cuenta el mismo día, a la par, y quien la termina sigue con el piso.
+- El reparto por pasillo funciona sólo donde el croquis tenga pasillos (M6). Lo que hay que revisar en cada sucursal
+  antes de su fecha: que el croquis tenga sus pasillos y sus niveles de bodega.
+
 ## Bitácora
 
 | Fecha | Qué | Quién |
@@ -260,3 +374,5 @@ pieza A.
 | 2026-12-07 | **Pieza A, panel del supervisor, en local:** en el panel 13+13, «Personas» dice quién cuenta la bodega, y «Quitar reserva» la suelta para quien siga contando (sólo con la llave de asignar y el folio vivo; quien ya terminó no vuelve a recibir anaqueles, y el panel lo dice). Probado: 17 de 17 con 4 mutaciones en rojo; una de ellas quedó verde la primera vez y la prueba se apretó. Sin validación visual. Ese mismo día, a pedido de Edgar, se borró en prod la única ubicación de bodega de La Piedad Abastos (BA011, vacía y sin referencias): el 8 la bodega se cuenta de palabra (§7) | Claude, pedido por Edgar |
 | 2026-12-07 | Empujado en `8e6ac6785` (pedido de Edgar) y migración `20261207103703` aplicada en prod: la columna y su restricción existen y ningún contador tiene reserva. La pantalla llega a prod cuando alguien suelte; no el 8. Sin reserva la cola no cambia | Claude, pedido por Edgar |
 | 2026-12-07 | **PB.4, backend, en local** (`11f2807f6`, pedido de Edgar: «que ya se construya»): abrir en preconteo, cortar y revisar el sello; §10 con cómo cambia la operación. Probado contra base local: 5 de 5, y la negativa (sin la regla de la reserva) pone 4 en rojo. La corrida contra prod, autorizada por Edgar, quedó NO MEDIDA: el usuario de la laptop es de sólo lectura. Medido en prod: La Piedad, 28 de 91 anaqueles de bodega pura y ninguno mixto | Claude, pedido por Edgar |
+| 2026-12-19 | §11, plan de mejoras a pedido de Edgar: la bodega a la par del conteo una vez autorizado, quien termina la bodega se suma a los pasillos (D-PB7 pasa a «sí»), y los equipos por pasillo. Leído en el código, sin correrlo y sin código nuevo | Claude, pedido por Edgar |
+| 2026-12-20 | M8: el registro de salidas se construyó y pasó a submódulo propio de Almacén, con su [fase SDB](FASE_SDB_SALIDAS_DE_BODEGA.md); el inventario lo considera en `[SDB.2]` | Claude, pedido por Edgar |

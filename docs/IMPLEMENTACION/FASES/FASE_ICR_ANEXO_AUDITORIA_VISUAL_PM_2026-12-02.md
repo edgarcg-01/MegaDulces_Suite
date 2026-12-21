@@ -79,3 +79,115 @@ Arnés: `.playwright-mcp/arranque-buscador.js`, 14 productos simulados del folio
 **Lección de instrumento:** la ventana abierta bajo el puntero dejó «activo» el renglón que quedó debajo
 (Ferrero, el producto equivocado). Repetido sólo con teclado no queda nada activo. En un teléfono no hay
 puntero, pero la prueba debe abrir la hoja sin ratón. Dueño de los 🟠 y 🟡: T.
+
+## Mejoras propuestas, para el artefacto (abierto el 2026-12-19)
+
+> Pedido de Edgar, 2026-12-19, sobre una captura de «¿Cuántas hay?» (BO033, nivel 1 de 5, 6 cajas de 24):
+> *«especificamos dos veces que son 144 pz, cuando podemos optimizar ese espacio y darle más al producto en verde,
+> mejorando su descripción y agregando su SKU. En general siento que la interfaz puede mejorar bastante. Agreguemos un
+> apartado para generar un artefacto en un futuro de mejoras propuestas.»*
+>
+> **Cómo se usa este apartado:** cada propuesta se anota aquí con su pantalla, lo que se ve hoy y lo que se propone.
+> Cuando Edgar lo pida, se arma con esto un artefacto con capturas del antes y la maqueta del después. Nada de esto
+> entra a prod del 20 al 29 de diciembre (veda de los inventarios del 26 al 29).
+> Otras listas que se suman al artefacto: el plan de la bodega a la par y los equipos por pasillo
+> ([anexo de preconteo §11](FASE_ICR_ANEXO_PRECONTEO_DE_BODEGA_2026-12-07.md)) y los defectos de la página
+> «Pre-captura de bodega, captura por captura» (2026-12-18).
+
+### Contador · «¿Cuántas hay?» (captura de la cantidad)
+
+Leído en la captura de Edgar y en `comercial-inventory-count.component.ts`. Sin medir en un teléfono.
+
+| # | Hoy | Propuesta | Por qué |
+|---|---|---|---|
+| C1 | **El total sale dos veces:** la caja gris «6 cja × 24 = **144 pza**» y el botón «Anotar 6 cja = 144 pza» | Una sola vez, en el botón: «Anotar 6 cajas × 24 = 144 piezas». La caja gris sale | Repetir no informa nada; libera ~60 px |
+| C2 | **El producto en verde es una línea:** nombre recortado («Chocolate relleno 24P») y «Cja de 24 pza» | Con el espacio de C1, la tarjeta dice el **nombre completo**, la **marca**, el **SKU** y la presentación en palabras («Caja de 24 piezas») | Lo que confirma que es el producto correcto es el nombre completo y el SKU, no el abreviado |
+| C3 | ⚠️ La tarjeta se hizo de una línea **a propósito** (ronda 2, pm-41/42): con el teclado abierto (390 × 490) no cabían la tarjeta grande, la cantidad, la unidad, la cuenta y «Anotar» | C2 sólo entra si cabe con el teclado abierto: se mide a 390 × 490 **antes** de decidirlo. Si no cabe, la tarjeta crece sin teclado y se encoge con él | Evitar repetir el defecto que la ronda 2 ya corrigió |
+| C4 | **La presentación sale dos veces:** «Cja de 24 pza» en la tarjeta verde y en el botón de unidad | En la tarjeta, la presentación en palabras; en el botón, sólo «Caja» | Lo mismo dicho dos veces compite por la vista |
+| C5 | **Siglas:** «cja», «pza» | «caja», «pieza», en todas partes | El vocabulario de pantalla pide palabras completas |
+| C6 | **La pregunta de verificación sale cortada:** «¿La caja trae 24? Si no, toca otra unida…» | Junto a la presentación, en la tarjeta: «¿La caja trae 24 piezas?» con «No» que abre «Otra» | Hoy se lee a medias, y es la pregunta que evita multiplicar mal |
+| C7 | **Dos salidas parecidas:** «Cambiar» (en la tarjeta) borra y vuelve a escanear; «¿No es este producto?» (abajo) busca y marca el código como equivocado | Una sola, en la tarjeta: «¿No es este producto?». Escanear otro código ya cambia de producto | Dos botones que suenan igual y hacen cosas distintas confunden |
+| C8 | **Tres enlaces abajo** compiten: «¿No es este producto?», «¿No sale el teclado? Usa el de la app», «Agregar otra unidad» | «Agregar otra unidad» junto a la fila de unidades; el teclado de la app, como ícono del campo de cantidad | Cada acción va junto a lo que cambia |
+| C9 | «Pza», «Cja de 24 pza» y «··· Otra» | «Pieza», «Caja», «Otra unidad» | Botones que se leen sin saber las siglas |
+| C10 | «Llevas 0 productos anotados en este teléfono» al pie, mientras se anota | Fuera de esta pantalla: mientras se anota no decide nada | Un contador más que leer en el paso que pide atención |
+
+### Contador · después de anotar (escanear el siguiente)
+
+Segunda captura de Edgar, 2026-12-19: BO033, nivel 1 de 5, «Bodega · primer conteo», recién anotadas 6 cajas.
+
+| # | Hoy | Propuesta | Por qué |
+|---|---|---|---|
+| D1 | **La misma captura sale dos veces, con dos «Deshacer»:** la tarjeta verde «Anotado: Chocolate relleno 24P · 6 cja (= 144 pza) … Deshacer esta captura» y, abajo, el renglón «Chocolate relleno 24P · SKU 020202 · 6 cja · Deshacer» | Una sola: el renglón de la lista, resaltado unos segundos como «recién anotado», con su «Deshacer». La tarjeta verde sale | Dos botones que deshacen lo mismo; no se sabe si son dos capturas |
+| D2 | **Tres conteos del mismo «1 producto»:** «Llevas 1 producto anotado en este teléfono», «Lo anotado en BO033 · 1 producto» y «Nivel 1 · aquí estás · 1 producto» | Uno, el del nivel, en el encabezado de la lista. Lo del teléfono, sólo si hay algo por subir | Repetir no informa; empuja la lista hacia abajo |
+| D3 | **El siguiente paso está escondido:** «¿Terminaste el nivel 1? Escanea la etiqueta del nivel 2» va en letra chica al fondo del encabezado | Es la instrucción principal después de anotar: junto al campo de escaneo y con más peso. «Escanea otro producto o la etiqueta del nivel 2» | Lo que la persona tiene que hacer después es lo primero que debe leer |
+| D4 | **«Terminé el anaquel BO033» arriba, después de un solo producto del nivel 1 de 5** | Abajo y separado; con niveles sin contar, que diga cuántos faltan («Faltan 4 niveles») antes de confirmar | Cerrar el anaquel por error es caro, y hoy está a un toque de los niveles |
+| D5 | **El ✓ del nivel 1 se lee como «terminado»** cuando sólo es el nivel donde estás | El nivel actual se marca como «aquí estás» (borde o punto), y el ✓ sólo para el nivel que se dio por contado | Hoy el ✓ y el texto «¿Terminaste el nivel 1?» se contradicen |
+| D6 | **El campo de escaneo es lo más chico de su fila** («o escrib…», cortado) al lado de «# SKU», «Buscar» y la cámara | El campo a todo el ancho; «SKU», «Buscar» y la cámara debajo, o como íconos dentro del campo | Es el control que más se usa; hoy no se lee ni su texto de ayuda |
+| D7 | **El encabezado cambia de tamaño entre pasos:** «BO033» enorme aquí y en una línea al anotar | Un solo encabezado, compacto, en los dos pasos | El salto de tamaño mueve todo y desorienta |
+| D8 | **Unidades distintas para lo mismo:** «6 cja (= 144 pza)» en la tarjeta, «6 cja» en la lista | Las mismas palabras en todo: «6 cajas · 144 piezas» | Ver dos formas del mismo número obliga a compararlas |
+| D9 | El SKU sólo sale en la lista, no al anotar | Que salga también al anotar (C2) | Es lo que confirma el producto antes de anotar, no después |
+| D10 | El encabezado completo va en fondo rosa | Revisar si el rosa dice algo; si sólo decora, fondo neutro | En «Mercado» el color de acción se reserva para la acción principal |
+
+### Contador · de un producto al siguiente, sin tocar nada (fluidez)
+
+Edgar, 2026-12-19: *«después de terminar de contar un producto, que se mueva automáticamente a la barra de búsqueda para
+el siguiente producto; necesito esa fluidez en la forma de trabajar.»*
+
+Leído en `comercial-inventory-count.component.ts` (nivel C, sin correrlo en un teléfono). **El regreso ya existe:** al
+anotar, `submit()` limpia el producto y llama a `focusCode()`, que enfoca y selecciona el campo «Escanea un producto»;
+el campo tiene `inputmode="none"`, así que el lector escribe ahí sin abrir el teclado, y anotar suena y vibra. En la
+captura del 18-dic el campo aparece enfocado (borde naranja) justo después de anotar. Lo que rompe la fluidez es esto:
+
+| # | Hoy | Propuesta | Por qué |
+|---|---|---|---|
+| F1 | **El teclado de letras se queda pegado:** al tocar el campo una vez (`(pointerdown)` → `tecladoEnCodigo = true`), la señal no vuelve a `false`. Desde ahí, cada regreso automático al campo abre el teclado de letras, que tapa media pantalla | Después de anotar, el campo vuelve al modo lector (sin teclado). El teclado se abre sólo cuando la persona toca el campo o «Buscar» | Quien buscó un producto a mano una vez queda con el teclado encima el resto del inventario |
+| F2 | **Con la cámara, cada producto empieza con un toque:** al anotar, la cámara no se vuelve a abrir | Si el producto anterior se leyó con la cámara, la cámara se abre sola para el siguiente, con «Cerrar cámara» para salir de ese modo | Quien no tiene lector paga un toque de más en cada producto |
+| F3 | **El regreso no se ve:** el campo enfocado es lo más angosto de su fila y dice «o escrib…» (D6) | El campo a todo el ancho y, al volver, un estado claro: «Listo: escanea el siguiente producto» | La persona tiene que saber, sin buscarlo, que ya puede escanear |
+| F4 | Tras «No hay», «anotar sin nombre», un candidato elegido o un aviso cerrado, el foco **también** debería volver al campo (hoy hay 22 llamadas a `focusCode()`) | Recorrer cada salida del paso de cantidad y comprobar que todas terminan en el campo de escaneo | Un solo camino que no regrese rompe el ritmo |
+| F6 | La pantalla del conteo no pide quedarse encendida (no usa Wake Lock; el seguimiento de rutas sí) | Pantalla encendida mientras se cuenta; al volver a la app, el foco en el campo de escaneo | En La Piedad, 146 de las 310 pausas largas tienen dentro una salida de la app o pantalla apagada (R3) |
+| F5 | No está medido cuántos toques cuesta un producto | La meta: **con lector, un producto = escanear, teclear la cantidad y Enter (cero toques)**; con cámara, un toque. Medirlo con Playwright y en un teléfono con lector | La fluidez se mide en toques por producto, no a ojo |
+
+### Lo que midieron los inventarios reales (medido en prod el 2026-12-20, sólo lectura)
+
+Edgar, 2026-12-20: *«antes de empezar, analicemos clics o errores en nuestros inventarios físicos para ver si podemos
+mejorar algo».* Dos inventarios reales: **La Piedad Abastos, `INV-2026-00027`** (13+13, 8-dic, 34 personas, 3,116
+capturas) y **Yurécuaro, `INV-2026-00023`** (dos vueltas, 2-dic, 28 personas). Fuente: `scan_log`, `recounts`,
+`interruptions`, `unidentified_scans`, `rack_state` y `analytics.ui_usage`. Las cifras de abajo son de La Piedad salvo
+que se diga otra cosa.
+
+⛔ **Los toques en el teléfono NO están medidos:** ninguna tabla guarda clics. El ritmo se mide por el tiempo entre
+capturas, que incluye contar físicamente. Los toques por producto se miden con Playwright (F5).
+
+| # | Medido | Lectura | Propuesta |
+|---|---|---|---|
+| R1 | Captura de 15:25 a 19:33 (el 95 % a las 19:03); recuentos hasta las 22:00 | Unas 4 h de captura y 6.5 h en total, contra la meta de menos de 2 h | Lo que sigue ataca dónde se va el tiempo |
+| R2 | Mediana **29 s** por producto en el mismo nivel; **66 s** al cambiar de nivel o anaquel; **173 s** al cambiar de pasillo. Por persona: mediana 64 productos por hora (el 10 % más lento, 36; el más rápido, 101) | Contar producto a producto es el ritmo base; cambiar de nivel cuesta el doble | F1–F5 (de un producto al siguiente) y el encabezado que no cambia (D7) |
+| R3 | **310 pausas de 2 a 10 min** que suman **1,041 min**, casi tanto como contar producto a producto (1,438 min). **146 de las 310** (47 %) tienen dentro una salida de la app o pantalla apagada; sólo 5 son cantidades de 100 o más | La mitad del tiempo muerto coincide con que el teléfono dejó la app | **F6 · pantalla siempre encendida mientras se cuenta** (Wake Lock; ya lo usa el seguimiento de rutas, `route-ping.service.ts`, y la pantalla del conteo no), y al volver, el foco en el campo de escaneo |
+| R4 | **497 salidas de la app** (pantalla apagada o cambio de app) de 30 personas, mediana 23 s cada una, **724 min** en total | Unos 24 min por persona fuera de la app | F6, y medir de qué app vienen no se puede: sólo se sabe que salió |
+| R5 | **286 capturas deshechas (9 %)**: 54 en los primeros 30 s; 152 después de 5 min. Después de deshacer: 177 veces anotó **otro** producto, 59 el mismo con otra cantidad, 17 con otra unidad, 22 lo mismo otra vez | El error más común no es la cantidad: es haber anotado el producto equivocado o donde no iba | C2 y D9 (nombre completo y SKU **antes** de anotar), C7 (una sola salida «¿No es este producto?»), D1 (un solo «Deshacer») |
+| R6 | El 8-dic, **523 de 1,885 envíos de capturas (28 %) regresaron error 4xx** (2-dic: 252 de 3,843, 7 %). Incluye los folios de prueba de ese día | ⚠️ **NO MEDIDO el motivo:** el servidor no guarda por qué rechaza una captura, y `ui_usage` sólo cuenta | **R6a · guardar el código de cada rechazo** (por folio, persona y causa) antes del siguiente inventario grande; sin eso no se puede saber si fue el reinicio de la API del 8-dic, un anaquel ajeno o un folio cerrado |
+| R7 | **52 códigos no reconocidos; 0 resueltos** después. La búsqueda de un código dio 4xx en el 12 % de las consultas | Lo que no se reconoce se queda sin nombre para siempre | Que el capitán vea y resuelva los no reconocidos durante el conteo, no después |
+| R8 | Muestra 13+13: **181 recontadas, 146 iguales (81 %)**, 35 distintas (6 parecen error de unidad). **12 personas** pasaron a recuento completo → **735 recuentos que nadie hizo**; además 773 de búsqueda y 474 dirigidos sin hacer: **~2,280 tareas canceladas al cerrar el folio** | La verificación generó más trabajo del que el equipo pudo hacer, y el folio se cerró con él pendiente | **Decisión de Edgar:** cuándo escala una persona a recuento completo, y qué pasa con lo pendiente al cerrar (hoy se cancela en silencio) |
+| R9 | 3 anaqueles soltados, 1 cerrado vacío, 0 hallazgos registrados | El reparto de anaqueles casi no se trabó | — |
+
+### Supervisor · panel 13+13 con sellos por revisar (paso 6 de la pre-captura)
+
+Las cuatro capturas del paso 6 de la página «Pre-captura de bodega, captura por captura» (390 × 844, **datos simulados**).
+Edgar, 2026-12-19: *«estas interfaces no me dicen nada. Su pantalla principal no muestra nada y necesita mucho scroll.»*
+
+| # | Hoy | Propuesta | Por qué |
+|---|---|---|---|
+| S1 | **El trabajo empieza al fondo:** antes de «Sellos por revisar» van el aviso, las pestañas, «← Folios», el título, «Leído ahora · Actualizar», la tarjeta roja del acta y 4 cifras. En el teléfono cabe **un solo** sello sin desplazar | Arriba, lo que espera una decisión: «5 sellos por revisar» con la lista. El título y el estado del folio, en una línea | La pantalla abre con lo que la persona vino a hacer |
+| S2 | **Tres ceros ocupan media pantalla:** «0 tareas que esperan», «0 terceros conteos sin tomar», «0 tomadas hace más de 15 min» | Un cero no se muestra como cifra grande: «Nada atorado» en una línea, y cada cifra aparece sólo cuando no es cero | Un cero grande se lee como alarma y empuja el trabajo hacia abajo |
+| S3 | **Una alarma roja para lo normal:** «Falta: Todos los anaqueles cerrados · abiertos (34): BA001, BA002…» recién empezado el inventario | El avance como barra: «5 de 44 anaqueles cerrados». Lo que falta para firmar el acta, en su lugar (el acta), no arriba en rojo | Al empezar todos están abiertos: no es un error |
+| S4 | **El sello no dice nada para decidir:** sólo «BO033» con «Intacto» y «Roto», y «Revísalo en el anaquel» | Cada sello dice dónde está (pasillo), quién lo contó, cuándo y cuántos productos tiene. Ordenados por pasillo, para recorrerlos en orden | Quien revisa tiene que ir al anaquel y saber qué está confirmando |
+| S5 | **«Roto» en rojo pegado a «Intacto»** | Separados; «Roto» pide confirmar (ya lo hace) y su botón de confirmar no queda bajo la barra de abajo (hoy sí) | Un toque equivocado borra lo contado de un anaquel |
+| S6 | **El resumen del corte desaparece:** «3,120 productos por contar · tienda congelada · 5 sellos · 2 anaqueles a medias» sólo vive en el aviso, que se cierra | Ese resumen queda en la pantalla mientras el folio esté contando | Lo que importa del corte no puede depender de no cerrar un aviso |
+| S7 | **Los avisos se apilan y tapan el encabezado** (dos avisos encimados en la 2ª y 3ª captura) | Un aviso a la vez, y el del sello, junto al sello | Se leen a medias y tapan el título |
+| S8 | **Dos navegaciones:** pestañas «Programa · Folios · Diferencias» arriba y la barra «Inventario · Ubicaciones · Conteo · Más» abajo | Una sola en el teléfono | Las dos juntas se comen alto y no dicen dónde estás |
+| S9 | **Las cifras no suman:** «abiertos (34)» y «5 de 44 cerrados» dan 39, no 44 | ⚠️ Puede ser de los **datos simulados**; antes de corregir, se mide en un folio real o de prueba si el panel deja anaqueles fuera de las dos cuentas | Toda cifra se tiene que poder recorrer (ley 12) |
+| S10 | Las etiquetas de las cifras en mayúsculas y letra chica («TERCEROS CONTEOS SIN TOMAR») | Minúsculas y en palabras de la persona | Se leen mejor y no gritan |
+
+**Por revisar antes de la maqueta:** la pantalla entera en cada estado (sin producto, con candidatos, sin nombre, con
+otra unidad, sin señal), en claro y oscuro, a 390 × 844 y 390 × 490, con la skill `auditoria-diseno`, para que el
+artefacto no proponga sólo lo que se vio en una captura.

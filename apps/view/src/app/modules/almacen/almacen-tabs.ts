@@ -356,6 +356,19 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
     ],
   },
   {
+    // `[SDB.1]` Salidas de bodega: el almacenista registra lo que saca de la bodega para surtir el piso, y el
+    // gerente lo consulta. Las dos son pantallas de FOCO (sin barra), como Entradas: se pasa de una a otra con
+    // su propio enlace. Quien sólo ve (`_VER`) aterriza en la lista; quien registra, en el registro.
+    key: 'salidas-bodega',
+    label: 'Salidas de bodega',
+    match: ['/almacen/salidas-bodega'],
+    tabs: [],
+    focusEntries: [
+      { label: 'Registrar salida', icon: 'pi pi-sign-out', route: '/almacen/salidas-bodega', permission: Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR, exact: true },
+      { label: 'Salidas del día', icon: 'pi pi-list', route: '/almacen/salidas-bodega/dia', anyOf: [Permission.ALMACEN_SALIDAS_BODEGA_VER, Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR], exact: true },
+    ],
+  },
+  {
     key: 'control',
     label: 'Control',
     // `/almacen/movimientos` NO está acá a propósito: el **Diario de
