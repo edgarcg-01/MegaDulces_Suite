@@ -47,7 +47,7 @@ suite('[PDV.VAL] R3 la bandeja liga el pedido con su solicitud de alta (transacc
           erp_customer_code, created_at)
        VALUES (?, ?, 'manual', ?, 'moral', ?, 'PRUEBA IT', '601', '59000', '{}'::jsonb, ?, ?)
        RETURNING folio_num`,
-      [M, status, SUC, r, clave, creada])).rows[0].folio_num;
+      [M, status, '04', r, clave, creada])).rows[0].folio_num; // branch es varchar(4): no cabe la sucursal inventada de la prueba
     folioLigada = Number(await alta(RFC_1, 'ligada', '2026-01-01T12:00:00Z', '77001'));
     await alta(RFC_1, 'cancelada', '2026-06-01T12:00:00Z', null);
     await alta(RFC_2, 'cancelada', '2026-06-01T12:00:00Z', null);
