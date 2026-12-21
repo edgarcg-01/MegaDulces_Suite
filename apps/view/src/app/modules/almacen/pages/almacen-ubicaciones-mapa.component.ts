@@ -64,6 +64,7 @@ import { UbicacionesTipoInventarioComponent } from '../components/ubicaciones-ti
 import { UbicacionesBajaComponent } from '../components/ubicaciones-baja.component';
 import type { Alcance, UbicacionDelAlcance } from '../components/ubicaciones-baja.logica';
 import { UbicacionesRevisionMapaComponent } from '../components/ubicaciones-revision-mapa.component';
+import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { DevolverFocoDirective } from '../../../shared/directives/devolver-foco.directive';
 import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
 import { alturaDeCara, techoDeVolumen, fraccionDeAlto, avisoDelVolumen, avisoDeOrientacion, rielesDelMueble, type AlturaDeCara } from '../croquis/volumen.logica';
@@ -337,7 +338,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
   // [UB.VN.10] El diálogo de la baja inyecta MessageService y en esta app cada pantalla lo declara:
   // sin esta línea, montarlo acá tira NG0201 y la pantalla entera deja de cargar. Contenido ya lo tenía.
   providers: [MessageService],
-  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent, UbicacionesBajaComponent, DialogModule, DevolverFocoDirective, PlanoEditorComponent],
+  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent, UbicacionesBajaComponent, DialogModule, DevolverFocoDirective, PlanoEditorComponent, SidePeekComponent],
   template: `
     <div class="surf-page in">
       <header class="surf-page-head ub-head">
@@ -806,11 +807,19 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
               }
             </section>
 
-            <aside class="ub-block ub-side" aria-label="Detalle">
+            <!-- [UB.RC.5] El detalle del rack se escribe UNA vez y se muestra en los dos sitios: al
+                 lado cuando hay ancho, y encima cuando no lo hay. Antes vivia sólo al lado, y en un
+                 telefono de 390 px eso lo dejaba 3.8 pantallas por debajo de lo que la persona acaba
+                 de tocar (medido en prod el 2026-12-21). -->
+            <ng-template #detalleDelRack let-enPeek="enPeek">
               @if (sel(); as s) {
                 <div class="ub-step">
                   <!-- [UB.RF.18] Dice de que frente es y que tiene enfrente: parado en el pasillo, eso es lo que ubica. -->
-                  <h3>Rack {{ s.pasillo }}{{ dos(s.celda.rack) }} · {{ zona() === 'B' ? 'bodega' : 'tienda' }}</h3>
+                  <!-- [UB.RC.5] Encima, ese mismo rótulo YA lo pone el encabezado del panel: repetirlo
+                       sería el mismo título dos veces seguidas. -->
+                  @if (!enPeek) {
+                    <h3>{{ tituloDelRack() }}</h3>
+                  }
                   <!-- [UB.PL.24] Lo de enfrente se LEE del plano, no se deduce del número: una cabecera tiene
                        una sola cara, y un pasillo partido o una isla en el corredor cambian lo que hay
                        enfrente. Lo que el plano no sabe, se dice. -->
@@ -939,6 +948,14 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                   }
                 </div>
               }
+            </ng-template>
+
+            <!-- El alta y los códigos libres NO son respuesta a tocar un rack: no viajan al panel de
+                 encima, se quedan en la columna. -->
+            <aside class="ub-block ub-side" [attr.aria-label]="angosto() ? 'Altas y códigos libres' : 'Detalle'">
+              @if (!angosto()) {
+                <ng-container [ngTemplateOutlet]="detalleDelRack" [ngTemplateOutletContext]="{ enPeek: false }" />
+              }
 
               @if (puedeGestionar()) {
                 <form class="ub-step" (ngSubmit)="crear()" aria-labelledby="ub-h-alta">
@@ -977,6 +994,15 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
               }
             </aside>
           </div>
+
+          <!-- [UB.RC.5] Sin ancho, encima: el panel no cabe al lado y abajo queda fuera de la vista.
+               app-side-peek es la pieza del sistema para esto (ley 14) y trae lo que una hoja
+               inventada no traeria: cierra con Esc, atrapa el foco y lo devuelve al rack. -->
+          @if (angosto()) {
+            <app-side-peek [open]="!!sel()" (openChange)="alCerrarElPeek($event)" [title]="tituloDelRack()">
+              <ng-container [ngTemplateOutlet]="detalleDelRack" [ngTemplateOutletContext]="{ enPeek: true }" />
+            </app-side-peek>
+          }
           }
         }
       }
@@ -996,7 +1022,9 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
     app-metric-strip { display:block; margin-bottom:.75rem; }
     .ub-split { display:flex; flex-wrap:wrap; gap:.75rem; align-items:flex-start; }
     .ub-block { border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); min-width:0; flex:999 1 36rem; }
-    .ub-side { flex:1 1 20rem; scroll-margin-top:.75rem; }
+    /* [UB.RC.5] Sin scroll-margin-top: era el aire que necesitaba el auto-scroll de [UB.RF.35], y el
+       auto-scroll se retiro. Las dos medidas de aqui son la cuenta que decide si el panel cabe al lado. */
+    .ub-side { flex:1 1 20rem; }
     .ub-bh { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.5rem; padding:.6rem .85rem; border-bottom:1px solid var(--border-color); }
     /* [UB.RF.17] --focus-ring (anillo SÓLIDO), no --action-ring: ése es el halo translúcido de un
        box-shadow y como outline daba 1.56:1 en claro y 1.07:1 sobre una celda pintada. El mapa se
@@ -1620,6 +1648,23 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   /** Qué pinta el piso: el estado de cada ubicación (lo de siempre) o cuánto se trabaja. */
   readonly capa = signal<'estado' | 'trabajo' | 'volumen'>('estado');
 
+  /**
+   * `[UB.RC.5]` **Si la pantalla es angosta, el detalle del rack no cabe al lado.**
+   *
+   * `.ub-split` envuelve por debajo de ~908 px, y entonces el panel queda después del mapa entero,
+   * de la rejilla de pasillos y del editor del croquis. *Medido en prod el 2026-12-21 a 390×846: el
+   * contenedor que desplaza mide 697 px y el panel empieza a **2,655 px** del tope — 3.8 pantallas
+   * abajo.* Y el módulo es de teléfono: **37 persona-días en celular y 11 personas** en 30 días,
+   * contra 59 en computadora; en Asignación, 30 contra 16.
+   *
+   * ⚠️ **El ancho que decide es el del contenedor, no el de la ventana**, y por eso esto no es un
+   * `matchMedia`: la barra de navegación se come ~16rem, así que la misma ventana de 1,100 px tiene
+   * el panel al lado con la barra plegada y envuelto con la barra abierta. El umbral sale de la
+   * cuenta del propio flex: `.ub-block` 36rem + `.ub-side` 20rem + el gap de .75rem = **908 px**.
+   */
+  private readonly anchoAngosto = signal(false);
+  readonly angosto = this.anchoAngosto.asReadonly();
+
   /** Para buscar en O(1) desde la plantilla: pasillo+rack → lo que se trabaja ese rack. */
   private readonly actividadPorRack = computed(() => {
     const m = new Map<string, FixtureActivity>();
@@ -2206,6 +2251,26 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   ngOnInit(): void {
     this.warehouseId.set(almacenPreferido());
     this.reload();
+    this.vigilarElAncho();
+  }
+
+  /**
+   * `[UB.RC.5]` Mide el ancho **del contenedor**, no el de la ventana, porque es el contenedor el que
+   * decide si el panel cabe al lado: la misma ventana cambia de respuesta según esté la barra de
+   * navegación abierta o plegada. Escucha, además de medir una vez, porque el ancho cambia al girar
+   * el teléfono y al plegar la barra: sin esto, quien gira se queda con la forma de la otra
+   * orientación hasta recargar.
+   */
+  private vigilarElAncho(): void {
+    const el = this.host.nativeElement;
+    const medir = (w: number): void => this.anchoAngosto.set(noCabeAlLado(w));
+    medir(el.getBoundingClientRect().width);
+    if (typeof ResizeObserver !== 'function') return;
+    const ro = new ResizeObserver((entradas) => {
+      for (const e of entradas) medir(e.contentRect.width);
+    });
+    ro.observe(el);
+    this.destroyRef.onDestroy(() => ro.disconnect());
   }
 
   reload(): void {
@@ -2342,30 +2407,30 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     this.sel.set(cierra ? null : { pasillo, celda });
     if (cierra) { this.prodRack.set(null); this.errProd.set(null); return; }
     this.cargarProductosDelRack(pasillo, celda.rack);
-    this.irAlDetalle();
   }
 
+  /** `[UB.RC.5]` El rótulo del rack. El mismo para el `h3` de al lado y el encabezado de encima. */
+  readonly tituloDelRack = computed(() => {
+    const s = this.sel();
+    return s ? rotuloDelRack(s.pasillo, s.celda.rack, this.zona()) : '';
+  });
+
   /**
-   * `[UB.RF.35]` **Tocar un rack tiene que LLEVARTE a su detalle.** Medido en la pantalla viva el
-   * 2026-11-30, Yurécuaro en un teléfono de 390×846: el panel del rack nace **1,320 px por debajo del
-   * pliegue**, así que al tocar un cuadro no pasa nada visible y hay que bajar más de una pantalla y
-   * media para encontrar lo que uno acaba de pedir. *Edgar: «muestra la cantidad de productos, pero no
-   * te dice cuáles y no te permite borrarlos».* Estaban los dos — fuera de la vista.
-   *
-   * Es el mismo defecto que `[UB.RF.42]` arregló en Asignación y que acá seguía entero.
-   *
-   * ⚠️ `scroll-margin-top` deja aire arriba para que el título del panel no quede pegado al borde, y
-   * `block: 'start'` sube el panel en vez de centrarlo: en un teléfono, centrar lo deja a la mitad.
+   * `[UB.RC.5]` Cerrar el panel de encima **suelta el rack**, porque el panel ES el rack seleccionado:
+   * dejarlo marcado en el mapa con el panel cerrado diría que hay algo abierto que no está.
    */
-  private irAlDetalle(): void {
-    queueMicrotask(() => {
-      const p = this.host.nativeElement.querySelector<HTMLElement>('.ub-side');
-      if (!p) return;
-      // [UB.CR.3.17] Quien pidio menos movimiento en su sistema no recibe un desplazamiento animado.
-      const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-      try { p.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); } catch { p.scrollIntoView(); }
-    });
+  alCerrarElPeek(abierto: boolean): void {
+    if (abierto) return;
+    this.sel.set(null);
+    this.prodRack.set(null);
+    this.errProd.set(null);
   }
+
+  /* [UB.RC.5] Acá vivía `irAlDetalle()`, de `[UB.RF.35]`: un `scrollIntoView` que al tocar un rack
+     bajaba la página hasta el panel. **Un auto-scroll no es una jerarquía: es la confesión de que el
+     orden está mal.** Y encima no alcanzaba: dejaba el panel en la vista, pero el rack que la persona
+     acababa de tocar quedaba fuera, o sea perdía el contexto justo cuando más hace falta. Con el panel
+     encima ya no hay a dónde desplazarse, así que se retira en vez de quedarse «por si acaso». */
 
   /**
    * `[UB.RF.30]` Los productos que ya tienen lugar en este rack. Usa el filtro `?rack=` que el
@@ -2587,6 +2652,30 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
 /** `[UB.RF.12]` Lo que se imprime por omisión en cada zona: tienda → etiqueta chica; bodega → cartel. */
 export function formatoPorZona(zona: LocationZone): FormatoCartel {
   return zona === 'T' ? 'etiqueta' : 'cartel';
+}
+
+/**
+ * `[UB.RC.5]` **¿Cabe el detalle al lado del mapa?** La cuenta es la del propio flex de `.ub-split`:
+ * el mapa pide 36rem, el panel 20rem y entre los dos hay un gap de .75rem — 908 px. Por debajo, el
+ * panel envuelve y cae **después** del mapa entero, de la rejilla y del editor del croquis.
+ *
+ * ⚠️ Mide el **contenedor**, no la ventana: la barra de navegación se come ~16rem, así que la misma
+ * ventana de 1,100 px responde distinto con la barra abierta y con la barra plegada. Un ancho de 0 es
+ * «todavía no se midió» (el elemento no está en el documento) y **no** cuenta como angosto: si contara,
+ * la pantalla nacería con el panel encima y lo cerraría sola al primer dibujo.
+ */
+export const ENVUELVE_PX = 908;
+export function noCabeAlLado(anchoDelContenedor: number): boolean {
+  return anchoDelContenedor > 0 && anchoDelContenedor < ENVUELVE_PX;
+}
+
+/**
+ * `[UB.RC.5]` El rótulo del rack, **en un solo lugar**. Lo usan el `h3` del panel de al lado y el
+ * encabezado del panel de encima: si cada uno lo armara por su cuenta, la misma pantalla podría
+ * llamar al mismo rack de dos maneras según el ancho.
+ */
+export function rotuloDelRack(pasillo: string, rack: number, zona: LocationZone): string {
+  return `Rack ${pasillo}${String(rack).padStart(2, '0')} · ${zona === 'B' ? 'bodega' : 'tienda'}`;
 }
 
 export function cartelesDe(

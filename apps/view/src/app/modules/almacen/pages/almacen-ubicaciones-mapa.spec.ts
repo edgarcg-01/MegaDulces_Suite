@@ -1,5 +1,5 @@
 import { FIXTURE_KINDS, nombrePieza, type FixtureFace, type WarehouseLocationRow } from '@megadulces/contracts';
-import { ariaDeRack, armarPasillos, fundirCaras, avanceDelPlano, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, hayQueAvisarDelBorrador, loQueDiceUnRack, loQueSeAnuncia, textoDeRetiro, nivelesEnElRack, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
+import { ENVUELVE_PX, ariaDeRack, armarPasillos, fundirCaras, noCabeAlLado, rotuloDelRack, avanceDelPlano, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, hayQueAvisarDelBorrador, loQueDiceUnRack, loQueSeAnuncia, textoDeRetiro, nivelesEnElRack, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
 import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
 
 const nivel = (p: Partial<WarehouseLocationRow>): WarehouseLocationRow => ({
@@ -606,5 +606,50 @@ describe('[UB.CR.4] cuánto falta del plano, en la cifra de arriba', () => {
   it('⭐ las cuatro ramas dan un rótulo distinto: ninguna se puede confundir con otra', () => {
     const rotulos = [avanceDelPlano(0, 0, 0), avanceDelPlano(14, 2, 2), avanceDelPlano(15, 15, 9), avanceDelPlano(15, 15, 0)].map((m) => `${m.label}=${m.value}`);
     expect(new Set(rotulos).size).toBe(4);
+  });
+});
+
+/**
+ * `[UB.RC.5]` **El detalle del rack no puede caer 3.8 pantallas abajo.** Medido en prod el 2026-12-21
+ * a 390×846, CEDIS: el contenedor que desplaza mide 697 px, el contenido 2,938 px y el panel del rack
+ * empieza a **2,655 px** del tope. Tocar un cuadro no mostraba nada; había que bajar casi cuatro
+ * pantallas para encontrar lo que uno acababa de pedir. Y el módulo es de teléfono: **37 persona-días
+ * en celular y 11 personas** en 30 días, contra 59 en computadora.
+ */
+describe('[UB.RC.5] mapa · dónde cabe el detalle del rack', () => {
+  it('a 390 px (el teléfono medido) el panel NO cabe al lado', () => {
+    expect(noCabeAlLado(390)).toBe(true);
+  });
+
+  it('justo por debajo del punto en que el flex envuelve, tampoco', () => {
+    expect(noCabeAlLado(ENVUELVE_PX - 1)).toBe(true);
+  });
+
+  it('⭐ justo en el punto, y por encima, SÍ cabe: el panel se queda al lado', () => {
+    expect(noCabeAlLado(ENVUELVE_PX)).toBe(false);
+    expect(noCabeAlLado(1440)).toBe(false);
+  });
+
+  it('⭐ un ancho de 0 es «todavía no se midió», NO angosto: si contara, la pantalla nacería con el panel encima', () => {
+    expect(noCabeAlLado(0)).toBe(false);
+  });
+
+  it('el umbral es la cuenta del propio flex: 36rem del mapa + 20rem del panel + .75rem de gap', () => {
+    expect(ENVUELVE_PX).toBe(16 * (36 + 20 + 0.75));
+  });
+});
+
+/**
+ * `[UB.RC.5]` El rack se llama igual esté el panel al lado o encima. Vive en una sola función porque
+ * son dos lugares de la plantilla los que lo escriben, y dos lugares es donde empiezan a divergir.
+ */
+describe('[UB.RC.5] mapa · el rótulo del rack', () => {
+  it('lleva el pasillo, el rack a dos dígitos y la zona en palabras', () => {
+    expect(rotuloDelRack('D', 1, 'T')).toBe('Rack D01 · tienda');
+    expect(rotuloDelRack('A', 14, 'B')).toBe('Rack A14 · bodega');
+  });
+
+  it('⭐ el rack de dos dígitos no se rellena de más', () => {
+    expect(rotuloDelRack('K', 22, 'B')).toBe('Rack K22 · bodega');
   });
 });
