@@ -207,6 +207,7 @@ export class AlmacenSeguimientoRecorridoComponent {
    * `salir()` SIEMPRE al destruir: si no, la suite entera se queda sin navegación.
    */
   private readonly foco = inject(CountFocusService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   @ViewChild('campo') private campo?: ElementRef<HTMLInputElement>;
   @ViewChild('otroCampo') private otroCampo?: ElementRef<HTMLInputElement>;
@@ -255,6 +256,12 @@ export class AlmacenSeguimientoRecorridoComponent {
   constructor() {
     this.foco.entrar();
     this.destroyRef.onDestroy(() => this.foco.salir());
+    window.addEventListener('resize', this.alCambiarDeTamano);
+    window.visualViewport?.addEventListener('resize', this.alCambiarDeTamano);
+    this.destroyRef.onDestroy(() => {
+      window.removeEventListener('resize', this.alCambiarDeTamano);
+      window.visualViewport?.removeEventListener('resize', this.alCambiarDeTamano);
+    });
     this.cargar();
   }
 
@@ -294,14 +301,25 @@ export class AlmacenSeguimientoRecorridoComponent {
    */
   alEnfocar(ev: FocusEvent): void {
     const campo = ev.target as HTMLElement | null;
-    setTimeout(() => {
-      const barra = this.barra?.nativeElement;
-      if (!campo || !barra) return;
-      const c = campo.getBoundingClientRect();
-      if (!c.height) return; // sin diseño (pruebas): nada que medir
-      const tapado = c.bottom + 8 - barra.getBoundingClientRect().top;
-      if (tapado > 0) window.scrollBy({ top: tapado });
-    }, 0);
+    setTimeout(() => this.destapar(campo), 0);
+  }
+
+  /**
+   * El teclado sube DESPUÉS del foco y encoge la pantalla: es entonces cuando la barra tapa el campo (visto en prod el
+   * 21-dic con `07a1f99b7`, que sólo medía al enfocar). Con un campo de la pantalla enfocado, se vuelve a medir.
+   */
+  private alCambiarDeTamano = (): void => {
+    const activo = document.activeElement as HTMLElement | null;
+    if (activo && this.host.nativeElement.contains(activo) && activo.matches('input.bc-num, input.bc-texto')) setTimeout(() => this.destapar(activo), 0);
+  };
+
+  private destapar(campo: HTMLElement | null): void {
+    const barra = this.barra?.nativeElement;
+    if (!campo || !barra) return;
+    const c = campo.getBoundingClientRect();
+    if (!c.height) return; // sin diseño (pruebas): nada que medir
+    const tapado = c.bottom + 8 - barra.getBoundingClientRect().top;
+    if (tapado > 0) window.scrollBy({ top: tapado });
   }
 
   /** Con una sola unidad, «Listo» del teclado guarda; con varias, el foco va a «Guardar conteo» (puede seguir con otra). */
