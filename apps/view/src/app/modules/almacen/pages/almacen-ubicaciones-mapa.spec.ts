@@ -1,5 +1,5 @@
-import { FIXTURE_KINDS, nombrePieza, type WarehouseLocationRow } from '@megadulces/contracts';
-import { ariaDeRack, armarPasillos, avanceDelPlano, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, hayQueAvisarDelBorrador, loQueDiceUnRack, loQueSeAnuncia, textoDeRetiro, nivelesEnElRack, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
+import { FIXTURE_KINDS, nombrePieza, type FixtureFace, type WarehouseLocationRow } from '@megadulces/contracts';
+import { ariaDeRack, armarPasillos, fundirCaras, avanceDelPlano, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, hayQueAvisarDelBorrador, loQueDiceUnRack, loQueSeAnuncia, textoDeRetiro, nivelesEnElRack, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
 import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
 
 const nivel = (p: Partial<WarehouseLocationRow>): WarehouseLocationRow => ({
@@ -176,6 +176,53 @@ describe('[UB.RC.2] mapa · una cabecera no tiene corredor', () => {
     const recorribles = ps.flatMap((p) => (p.unaCara ? [p.nones] : [p.nones, p.pares]));
     expect(recorribles.map((f) => [f.pasillo, f.cara])).toEqual([['A', 'nones'], ['A', 'pares'], ['D', 'nones']]);
     expect(recorribles.every((f) => f.celdas.length > 0)).toBe(true);
+  });
+});
+
+/**
+ * `[UB.RC.2]` **Tocar una cara no borra del plano los demás muebles.**
+ *
+ * Quitar, cambiar o agregar una cara contesta con las caras de ESE mueble. Pegarlas como si fueran
+ * las del croquis entero dejaba el almacén con un solo mueble hasta recargar.
+ *
+ * ⛔ Medido en prod el 2026-12-21, quitando la cara de más de las cabeceras de Padre Hidalgo: la
+ * bandeja «Fuera del plano» pasó de **13 caras a 1** en cuanto se quitó la primera, y hubo que
+ * recargar la página entre un mueble y el siguiente para poder seguir.
+ */
+describe('[UB.RC.2] croquis · las caras de una pieza no pisan las de las otras', () => {
+  const cara = (id: string, fixture_id: string, racks_modo: FixtureFace['racks_modo'] = 'todos'): FixtureFace =>
+    ({ id, fixture_id, slot: 1, racks_modo, rack_desde: null, rack_hasta: null, label: null, fila: null, columna: null, mira: null });
+
+  const croquis = [cara('a1', 'A'), cara('a2', 'A', 'pares'), cara('b1', 'B'), cara('c1', 'C')];
+
+  it('⭐ QUITAR una cara deja en pie las de los demás muebles', () => {
+    const r = fundirCaras(croquis, [cara('a1', 'A')], 'A');
+    expect(r.map((c) => c.id)).toEqual(['a1', 'b1', 'c1']);
+  });
+
+  it('⭐ CAMBIAR una cara la actualiza EN SU LUGAR: la bandeja no se reordena sola', () => {
+    const r = fundirCaras(croquis, [cara('a1', 'A', 'nones'), cara('a2', 'A', 'pares')], 'A');
+    expect(r.map((c) => c.id)).toEqual(['a1', 'a2', 'b1', 'c1']);
+    expect(r[0].racks_modo).toBe('nones');
+  });
+
+  it('⭐ AGREGAR una cara la pone al final y no toca a nadie más', () => {
+    const r = fundirCaras(croquis, [cara('b1', 'B'), cara('b2', 'B', 'pares')], 'B');
+    expect(r.map((c) => c.id)).toEqual(['a1', 'a2', 'b1', 'c1', 'b2']);
+  });
+
+  it('⛔ NEGATIVA: el defecto que esto corrige — pegar la respuesta tal cual dejaba UN solo mueble', () => {
+    const comoAntes = [cara('a1', 'A')];
+    expect(comoAntes.map((c) => c.id)).toEqual(['a1']);
+    expect(fundirCaras(croquis, comoAntes, 'A').length).toBeGreaterThan(comoAntes.length);
+  });
+
+  it('⛔ NEGATIVA: sin saber de qué pieza son, no se tira nada', () => {
+    expect(fundirCaras(croquis, [], null)).toBe(croquis);
+  });
+
+  it('una respuesta vacía con la pieza abierta sabida retira TODAS las de esa pieza, y sólo ésas', () => {
+    expect(fundirCaras(croquis, [], 'A').map((c) => c.id)).toEqual(['b1', 'c1']);
   });
 });
 

@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
-import { CELULARES, CLIENTES, SUC, SUC_NOMBRE, copiaDePrecios } from './catalogo';
+import { CELULARES, CLIENTES, SUC, SUC_NOMBRE, cent, copiaDePrecios } from './catalogo';
+// [PDV.AUT.5] La huella de la lista de precios la calculan igual el servidor y la caja: el simulador usa la del contrato.
+// El testigo de las pruebas no es la huella sino el PRECIO que cobra la caja, que pone la prueba.
+import { huellaDelCatalogo, huellasDelCatalogo, huellasEnTexto } from '../../../libs/contracts/src/http/huella-catalogo';
 
 /**
  * El simulador de la caja: la API de la Suite y el programa local de la caja (`127.0.0.1:17411`), los dos dentro del
@@ -87,6 +90,17 @@ export interface Sim {
   limite: { aviso: number; maximo: number } | null;
   /** Peticiones contestadas, en orden (para depurar). */
   vistas: string[];
+  /** [PDV.AUT.5] La lista de precios vigente del «servidor»: la prueba la cambia con `cambiarPrecio`. */
+  precios: ReturnType<typeof copiaDePrecios>;
+}
+
+/** [PDV.AUT.5] Cambia en el «servidor» el precio con impuestos de la unidad base de un producto. */
+export function cambiarPrecio(sim: Sim, clave: string, precio: number): void {
+  const it = sim.precios.productos.find((x) => x.c === clave);
+  if (!it) throw new Error('no está en la lista: ' + clave);
+  const [iva, ieps] = it.t;
+  it.u[0] = { ...it.u[0], p: precio, s: cent(precio / (1 + iva / 100) / (1 + ieps / 100)) };
+  sim.precios.generado = new Date().toISOString();
 }
 
 export interface Opciones {
@@ -112,6 +126,7 @@ export async function prepararCaja(page: Page, context: BrowserContext, o: Opcio
     agente: { presente: true, sensor: 'avisa', abierta: false, responde: true, fallaEnvio: null, llave: null, envios: [], pulsos: 0, ...o.agente },
     centralCaida: false,
     limite: o.limite ?? null,
+    precios: copiaDePrecios(new Date(Date.now() - 5 * 60_000).toISOString()),
   };
   const base = new URL(process.env.E2E_BASE_URL || 'https://megadulcessuite.com');
 
@@ -183,7 +198,21 @@ export async function prepararCaja(page: Page, context: BrowserContext, o: Opcio
       }
       if (ruta === 'kp/precios-todos') {
         if (url.searchParams.get('sucursal') !== SUC) return json(r, 200, { v: 6, total: 0, sucursal: url.searchParams.get('sucursal'), generado, productos: [] });
-        return json(r, 200, copiaDePrecios(generado));
+        return json(r, 200, sim.precios);
+      }
+      if (ruta === 'kp/precios-huella' || ruta === 'kp/precios-de') {
+        if (url.searchParams.get('sucursal') !== SUC) return json(r, 400, { message: 'otra sucursal (e2e)' });
+        const lista = sim.precios;
+        const hs = huellasDelCatalogo(lista.productos as never, lista.pr);
+        const huella = huellaDelCatalogo(hs);
+        if (ruta === 'kp/precios-huella') {
+          const igual = url.searchParams.get('huella') === huella;
+          return json(r, 200, { v: lista.v, sucursal: SUC, generado: lista.generado, huella, igual, ...(igual ? {} : { h: huellasEnTexto(hs) }) });
+        }
+        const claves = (url.searchParams.get('c') || '').split(',').filter(Boolean);
+        const productos = lista.productos.filter((x) => claves.includes(x.c));
+        const faltan = claves.filter((c) => !productos.some((x) => x.c === c));
+        return json(r, 200, { v: lista.v, sucursal: SUC, generado: lista.generado, huella, productos, pr: [], faltan });
       }
       // La caja cobra desde su copia; la consulta en vivo sólo se usa sin copia. Si llega, «no encontrado».
       if (ruta === 'kp/precio') return json(r, 200, { ok: false, error: 'no encontrado (simulado)' });

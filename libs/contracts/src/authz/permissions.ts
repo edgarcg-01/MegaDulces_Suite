@@ -712,6 +712,10 @@ export enum Permission {
   FINANCE_BANK_IDENTIFICAR_TIENDAS = 'FINANCE_BANK_IDENTIFICAR_TIENDAS',
   FINANCE_BANK_IDENTIFICAR_CLIENTES = 'FINANCE_BANK_IDENTIFICAR_CLIENTES',
   FINANCE_BANK_IDENTIFICAR_RESTO = 'FINANCE_BANK_IDENTIFICAR_RESTO',
+  // [CAU.8.3] «Depósitos» (Crédito): ver qué cobro de crédito todavía no está en el banco. Sólo lee. D23, firmada por Edgar
+  // el 2026-12-21: Crédito y Cobranza, Finanzas operativo, Tesorería y Dirección. Llave propia para no darle Depósitos a
+  // Telemarketing (que tiene la de identificar clientes).
+  FINANCE_CREDITO_DEPOSITOS_VER = 'FINANCE_CREDITO_DEPOSITOS_VER',
   // Comprobantes de Cobranza (CC) — adjuntar ficha de depósito + OCR a un cobro
   // de Kepler (UA0501). VER = capturista adjunta; GESTIONAR = revisor valida/rechaza.
   FINANCE_COLLECTIONS_VER = 'FINANCE_COLLECTIONS_VER',

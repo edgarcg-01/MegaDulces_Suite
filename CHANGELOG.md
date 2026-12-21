@@ -9,6 +9,12 @@
 ---
 
 ## [Unreleased]
+### Added — Finanzas › Ingresos › Depósitos: qué cobro de crédito todavía no está en el banco (CAU.8.3 R-D1 · 2026-12-21)
+- Pantalla nueva para Crédito, Tesorería y Dirección. De cada cobro de cliente de los últimos 60 días (o del rango elegido) dice si ya está en el banco, si falta depositarlo, si hay un depósito del mismo importe sin ligar o si todavía no se puede saber porque el banco no está cargado. Lo de antes del periodo que sigue sin estar en el banco se ve siempre, marcado.
+- Arriba avisa de la cuenta cuyo estado de cuenta no llega. Se filtra por sucursal; cada cobro abre sus movimientos del banco o el depósito posible, y lleva a la cartera del cliente. Se exporta a Excel lo que se ve.
+- Sólo lee: no escribe nada ni toca Kepler.
+- Internal: llave nueva `FINANCE_CREDITO_DEPOSITOS_VER` repartida por la migración `20261221100316` a credito_cobranza, finanzas_operativo, tesoreria, direccion y superadmin; `GET finance/credit/deposits`. La consulta de llegada al banco que comparte con Cortes se reordenó sin cambiar su resultado.
+
 ### Added — Comercial › Comisiones: autorizar la catorcena genera y firma sus solicitudes de gasto (RD.C3.15 · 2026-12-21)
 - Al aprobar una catorcena, desde la que se paga el 2 de enero de 2027, la Suite pide una solicitud de gasto por zona y tipo, a nombre de quien de Prevención dio el visto bueno, y la firma a nombre de quien aprobó: se escriben en Kepler como cualquier solicitud firmada. Prevención ya no las teclea.
 - Lo que no se puede pedir (sin destino decidido, presupuesto de otro año, interruptor apagado en la sucursal) queda en la quincena con su motivo, y ésa la teclea Prevención como antes.

@@ -381,3 +381,49 @@ export type VerificadorPrecioQuery = z.infer<typeof VerificadorPrecioQuery>;
 
 export const VerificadorPreciosTodosQuery = z.object({ sucursal: sucursalOpcional });
 export type VerificadorPreciosTodosQuery = z.infer<typeof VerificadorPreciosTodosQuery>;
+
+// ── `[PDV.AUT.5]` Precios al día por ticket: la caja pregunta si cambió algo y pide sólo lo que cambió ──
+export * from './huella-catalogo';
+
+const sucursalRequerida = z.string().regex(/^[0-9]{2}$/, 'sucursal debe ser de dos dígitos');
+
+/** `GET /kp/precios-huella?sucursal=04&huella=…` — `huella` es la de la copia de la caja (`huellaDelCatalogo`). */
+export const VerificadorHuellaQuery = z.object({
+  sucursal: sucursalRequerida,
+  huella: z.string().max(40, 'huella admite hasta 40 caracteres').optional(),
+});
+export type VerificadorHuellaQuery = z.infer<typeof VerificadorHuellaQuery>;
+
+/** Respuesta de `/kp/precios-huella`. Si `igual`, la copia de la caja está al día y no viaja nada más. */
+export interface VerificadorHuellaRespuesta {
+  v: number;
+  sucursal: string;
+  /** Cuándo armó el servidor la lista con la que comparó. */
+  generado: string;
+  huella: string;
+  igual: boolean;
+  /** Sólo si no es igual: las huellas por producto, «clave:huella;…» (`huellasDeTexto`). */
+  h?: string;
+}
+
+/** Cuántos productos se piden por vuelta a `/kp/precios-de`; más que eso, la caja baja la lista entera. */
+export const PRECIOS_DE_TOPE = 400;
+
+/** `GET /kp/precios-de?sucursal=04&c=00610,01234` — sólo esos productos, de la misma lista con la que se comparó. */
+export const VerificadorPreciosDeQuery = z.object({
+  sucursal: sucursalRequerida,
+  c: z.string().max(PRECIOS_DE_TOPE * 15, 'demasiadas claves').regex(/^[0-9A-Za-z,]*$/, 'claves separadas por coma'),
+});
+export type VerificadorPreciosDeQuery = z.infer<typeof VerificadorPreciosDeQuery>;
+
+/** Respuesta de `/kp/precios-de`: los productos pedidos con su propio diccionario de proveedores. */
+export interface VerificadorPreciosDe {
+  v: number;
+  sucursal: string;
+  generado: string;
+  huella: string;
+  productos: VerificadorSnapshotItem[];
+  pr: string[];
+  /** Claves pedidas que ya no están en la lista de la sucursal. */
+  faltan: string[];
+}
