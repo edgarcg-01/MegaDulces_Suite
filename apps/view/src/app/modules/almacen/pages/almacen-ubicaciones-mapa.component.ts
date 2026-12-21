@@ -1901,7 +1901,12 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   private tragarCaras(caras: FixtureFace[]): void {
     this.guardandoCfg.set(false);
     this.cfgErr.set(null);
-    this.croquis.update((c) => (c ? { ...c, caras } : c));
+    // ⛔ `[UB.RC.2]` El endpoint devuelve las caras DE ESA PIEZA, no las del croquis. Hasta hoy se
+    // pegaban como si fueran todas, así que al quitar, cambiar o agregar una cara el almacén entero
+    // se quedaba con las de ese mueble: los demás desaparecían del plano y de la bandeja hasta
+    // recargar. Medido en prod el 2026-12-21 quitando la cara de más de las cabeceras de Padre
+    // Hidalgo: la bandeja pasó de 13 caras a 1, y había que recargar entre cada mueble.
+    this.croquis.update((c) => (c ? { ...c, caras: fundirCaras(c.caras, caras, this.piezaEnMano()?.id ?? null) } : c));
   }
 
   private seQuejo(e: HttpErrorResponse): void {
@@ -2662,6 +2667,32 @@ export function frenteDeLaCara(cara: FixtureFace, pieza: WarehouseFixture, bloqu
   }
   if (!celdas.size) return null;
   return { pasillo, cara: cara.racks_modo === 'pares' ? 'pares' : 'nones', fi: -1, celdas: [...celdas.values()].sort((x, y) => x.rack - y.rack) };
+}
+
+/**
+ * `[UB.RC.2]` Mete en el croquis las caras que el servidor acaba de devolver **de UNA pieza**, sin
+ * tirar las de los demás muebles.
+ *
+ * Quitar, cambiar o agregar una cara contesta con las caras de ese mueble, que es lo que hace falta
+ * para repintarlo. Pegarlas como si fueran las del croquis entero deja el almacén con un solo
+ * mueble: *medido en prod el 2026-12-21, la bandeja «Fuera del plano» pasó de 13 caras a 1 al quitar
+ * la primera*, y había que recargar la página entre un mueble y el siguiente.
+ *
+ * Las de esa pieza se reemplazan **en su lugar**, para que la bandeja no se reordene sola bajo la
+ * mano de quien está acomodando; las que el servidor ya no devuelve salen, y las nuevas entran al
+ * final. `pieza` es de quién son: se saca de la primera cara devuelta, y si no viniera ninguna
+ * —hoy el servidor siempre deja al menos una— del mueble que se tiene abierto.
+ */
+export function fundirCaras(enElCroquis: FixtureFace[], deLaPieza: FixtureFace[], piezaAbierta: string | null): FixtureFace[] {
+  const pieza = deLaPieza[0]?.fixture_id ?? piezaAbierta;
+  if (!pieza) return enElCroquis;
+  const porId = new Map(deLaPieza.map((c) => [c.id, c] as const));
+  const sigueViva = new Set(deLaPieza.map((c) => c.id));
+  const quedan = enElCroquis
+    .filter((x) => x.fixture_id !== pieza || sigueViva.has(x.id))
+    .map((x) => porId.get(x.id) ?? x);
+  const yaEstaban = new Set(enElCroquis.map((x) => x.id));
+  return [...quedan, ...deLaPieza.filter((c) => !yaEstaban.has(c.id))];
 }
 
 export function armarPasillos(conFormato: WarehouseLocationRow[], zona: LocationZone, tipoPorLetra: ReadonlyMap<string, FixtureKind> = new Map()): PasilloMapa[] {
