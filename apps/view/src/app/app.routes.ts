@@ -3050,6 +3050,8 @@ export const routes: Routes = [
           { path: '', pathMatch: 'full', redirectTo: 'viajes' },
           {
             path: 'viajes',
+            // [CML.K] Historial: se consulta y se reabre con motivo; los viajes se cierran en Embarques › Cerrar viajes.
+            data: { modo: 'historial' },
             loadComponent: () => import('./modules/logistica/pages/logistica-pagos-viajes.component').then(m => m.LogisticaPagosViajesComponent),
             canActivate: [permissionGuard(Permission.LOGISTICS_PAGOS_VER)]
           },

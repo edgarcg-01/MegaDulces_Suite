@@ -4352,6 +4352,14 @@ El embarque `U-D-41` llegaba por tres puertas (detalle de artículos DM, dinero 
   y Zamora se cargan al centro de la sucursal que paga (`SUCURSAL_QUE_PAGA_EL_CENTRO`, derivado de
   1,147 renglones). Abierto con Leonardo: ¿por viaje o por guía?, tarifas locales, viático.
   ⛔ Migración sin aplicar en prod.
+- [ ] **[CML.C]** 🔨 **La maniobra del chofer en «Por persona» antes de registrar a los cargadores** (2026-12-16,
+  autorizado por Edgar, según David). Su mitad de cajas × tarifa vigente, como «maniobra por registrar»: no entra
+  en el total, el vale ni «Mi pago». Falta verla en pantalla y capturar la tarifa de los traspasos locales.
+- [ ] **[CML.D]** 🔨 **La descarga la cobran el chofer y sus ayudantes** (2026-12-17, autorizado por Edgar, según
+  David). Cajas × `tarifa_maniobra_descarga` (ya existía y nadie la leía), en partes iguales entre la tripulación;
+  concepto 054 y, en el vale, maniobra amarrada a la guía (sin migración). Viaje sin cerrar: la mitad del chofer,
+  por cerrar. «Por persona» tiene su columna. ⛔ Antes de soltar: la tarifa de descarga en prod tiene otro valor y
+  hay que corregirla (Edgar). Falta: ver la pantalla, flete (tabulador por destino), León y Guanajuato «por guía».
 - [ ] **[EMB.55]** 🧪 **Trackers ligados por identidad, no por parecido** (2026-10-26). Hino y
   Freightliner ligados a su IMEI (mig `20261026131431`, verificado GPS contra guías); la placa se
   compara normalizada y con dos candidatas no se adivina; `rellenarHuecos` reconstruye los días sin
