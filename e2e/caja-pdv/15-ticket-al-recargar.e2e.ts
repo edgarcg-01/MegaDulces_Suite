@@ -24,7 +24,7 @@ test('a media venta se recarga y el ticket vuelve con sus productos y su folio; 
 
   await abrirCaja(page); // recarga
   await expect(page.getByText('Recuperé el ticket P-000001 que quedó sin cobrar, con 1 producto. Sigue donde ibas.')).toBeVisible();
-  await expect(page.getByText('Ticket P-000001')).toBeVisible();
+  await expect(page.getByText('Ticket P-000001', { exact: true })).toBeVisible();
   expect((await filas(page)).map((f) => f[2])).toEqual(['3']);
 
   await teclear(page, '50', 'F12');
@@ -32,10 +32,10 @@ test('a media venta se recarga y el ticket vuelve con sus productos y su folio; 
   expect(await cerrados(page)).toEqual(['P-000001']);
 
   await escanear(page, PALETA.clave); // el siguiente cliente
-  await expect(page.getByText('Ticket P-000002')).toBeVisible();
+  await expect(page.getByText('Ticket P-000002', { exact: true })).toBeVisible();
 });
 
-test('ya cobrado y se recarga: sigue cobrado, no se cobra otra vez, y el siguiente es P-000002', async ({ page, context }) => {
+test('ya cobrado y se recarga: no vuelve (ya está en el libro), no se cobra otra vez, y sigue P-000002', async ({ page, context }) => {
   sim = await prepararCaja(page, context, { sucursalPropia: SUC });
   await abrirCaja(page);
   await abrirTurno(page, { '500': 1 }, '$500.00');
@@ -43,10 +43,10 @@ test('ya cobrado y se recarga: sigue cobrado, no se cobra otra vez, y el siguien
   await teclear(page, '50', 'F12');
   await expect(page.locator('.cj-box-ok .cj-total')).toHaveText(mx(27.5));
 
+  expect(await page.evaluate((k) => localStorage.getItem(k), CLAVE)).toBeNull();
   await abrirCaja(page);
-  await expect(page.getByText(/El ticket P-000001 ya está cobrado/)).toBeVisible();
-  await escanear(page, PALETA.clave);
-  await expect(page.getByText('Ticket P-000002')).toBeVisible();
+  await expect(page.getByText('Ticket P-000002', { exact: true })).toBeVisible();
+  expect(await filas(page)).toEqual([]);
   expect(await cerrados(page)).toEqual(['P-000001']);
 });
 
@@ -55,14 +55,17 @@ test('guardado «a medio cobro» pero el libro ya lo cobró: no se cobra dos vec
   await abrirCaja(page);
   await abrirTurno(page, { '500': 1 }, '$500.00');
   await escanear(page, '3*' + PALETA.clave);
+  // Lo guardado justo antes de cobrar: es lo que quedaría si la recarga cae entre que el libro asienta y la pantalla guarda.
+  const antes = await page.evaluate((k) => localStorage.getItem(k), CLAVE);
+  expect(antes).not.toBeNull();
   await teclear(page, '50', 'F12');
   await expect(page.locator('.cj-box-ok .cj-total')).toHaveText(mx(27.5));
-  // La carrera: el libro ya asentó el cobro, pero lo guardado en el equipo se quedó en «cobro».
-  await page.evaluate((k) => { const t = JSON.parse(localStorage.getItem(k) || '{}'); t.estado = 'cobro'; localStorage.setItem(k, JSON.stringify(t)); }, CLAVE);
+  await page.evaluate(([k, v]) => { const t = JSON.parse(v); t.estado = 'cobro'; localStorage.setItem(k, JSON.stringify(t)); }, [CLAVE, antes as string]);
 
   await abrirCaja(page);
-  await expect(page.getByText(/El ticket P-000001 ya (está|estaba) cobrado: no se cobra otra vez/)).toBeVisible();
-  await teclear(page, '50', 'F12'); // aunque la cajera insista
+  await expect(page.getByText(/El ticket P-000001 ya estaba cobrado: no se cobra otra vez/)).toBeVisible();
+  await expect(page.getByText('Ticket P-000002', { exact: true })).toBeVisible();
+  await teclear(page, '50', 'F12'); // aunque la cajera insista, no hay qué cobrar
   expect(await cerrados(page)).toEqual(['P-000001']);
 });
 
