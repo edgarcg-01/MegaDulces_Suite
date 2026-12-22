@@ -6,7 +6,7 @@ import type { CobroEscritoPorSuiteDto, CobrosEscritosPorSuiteDto } from '@megadu
 
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { CobrosClientesApi } from '../cobros-clientes.service';
-import { aLaVista, escritaEnPalabras, ordenEscritas, quienEnPalabras, resumenEscritas } from './cartera-escritas-suite';
+import { aLaVista, canceladoReciente, escritaEnPalabras, ordenEscritas, quienEnPalabras, resumenEscritas } from './cartera-escritas-suite';
 
 /**
  * `[CAU.1.8]` «Escritas por la Suite», en la lista de Crédito, debajo de los pagos por registrar: lo que la Suite
@@ -38,6 +38,7 @@ import { aLaVista, escritaEnPalabras, ordenEscritas, quienEnPalabras, resumenEsc
         } @else {
           <p class="es-cifras">
             <b>{{ r().total }}</b> {{ r().total === 1 ? 'cobro' : 'cobros' }} · {{ r().solos }} {{ r().solos === 1 ? 'automático' : 'automáticos' }}
+            @if (cancelados()) { · {{ cancelados() }} {{ cancelados() === 1 ? 'cancelado' : 'cancelados' }} en Kepler }
             @if (r().problemas) { · <span class="es-mal"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ r().problemas }} {{ r().problemas === 1 ? 'pide' : 'piden' }} revisión</span> }
           </p>
           <ul class="es-lista">
@@ -105,15 +106,17 @@ export class CarteraEscritasSuiteComponent implements OnInit {
   private readonly ahora = signal(new Date());
 
   readonly ordenados = computed(() => { const d = this.data(); return d ? ordenEscritas(d.cobros, this.ahora(), d.desde_horas) : []; });
-  /** Sin abrir: lo que pide una mano o va en camino, y lo que la Suite registró en los últimos 7 días (`aLaVista`). */
+  /** Sin abrir: lo que pide una mano o va en camino, lo que la Suite registró en los últimos 7 días (`aLaVista`) y lo que se le canceló en ese lapso. */
   private readonly pendientes = computed(() => {
     const d = this.data();
-    return d ? this.ordenados().filter((x) => aLaVista(x, this.ahora(), d.desde_horas)) : [];
+    return d ? this.ordenados().filter((x) => aLaVista(x, this.ahora(), d.desde_horas) || canceladoReciente(x, this.ahora())) : [];
   });
   readonly visibles = computed(() => (this.todos() ? this.ordenados() : this.pendientes()));
   readonly ocultos = computed(() => this.ordenados().length - this.pendientes().length);
   readonly r = computed(() => { const d = this.data(); return d ? resumenEscritas(d, this.ahora()) : { total: 0, solos: 0, problemas: 0, tope: '' }; });
   readonly quien = quienEnPalabras;
+  /** Cobros de la Suite que alguien canceló en Kepler en los últimos 7 días. */
+  readonly cancelados = computed(() => (this.data()?.cobros ?? []).filter((x) => canceladoReciente(x, this.ahora())).length);
 
   ngOnInit(): void { this.cargar(); }
 

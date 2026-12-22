@@ -31,7 +31,7 @@ export function escritaEnPalabras(x: CobroEscritoPorSuiteDto, ahora: Date, desde
     case 'cedido':
       return { tono: 'ok', estado: 'Ya estaba', detalle: `Kepler ya lo tenía${x.folio ? ` (${x.folio})` : ''}: lo tecleó una persona.` };
     case 'escrito': {
-      if (x.cancelado) return { tono: 'info', estado: 'Cancelado', detalle: `Se canceló en Kepler (${x.folio ?? 'sin folio'}).` };
+      if (x.cancelado) return { tono: 'info', estado: 'Cancelado', detalle: `Se canceló en Kepler (${x.folio ?? 'sin folio'}): el depósito ya no tiene este cobro y sus facturas vuelven a quedar por pagar. Revisa que se haya registrado de otra forma.` };
       if (x.duplicados?.length) return { tono: 'mal', estado: 'Duplicado en Kepler', detalle: detalleDuplicado(x) };
       if (x.timbrado) return { tono: 'ok', estado: 'Timbrado', detalle: `Ya está en Kepler (${x.folio}) y timbrado: no lo captures otra vez.` };
       const horas = (ahora.getTime() - Date.parse(x.registrado_en)) / HORA;
@@ -74,6 +74,15 @@ export function aLaVista(x: CobroEscritoPorSuiteDto, ahora: Date, desdeHoras: nu
   if (tono === 'mal' || tono === 'espera') return true;
   if (tono !== 'ok') return false;
   return ahora.getTime() - Date.parse(x.registrado_en) <= DIAS_A_LA_VISTA * 24 * HORA;
+}
+
+/**
+ * `[CAU.1.9]` Un cobro que la Suite registró y alguien canceló en Kepler en los últimos 7 días (`DIAS_A_LA_VISTA`) también
+ * se ve: es trabajo de la Suite deshecho, y el depósito puede quedar sin cobro. Medido el 2026-12-22: Crédito canceló los
+ * dos repartos de Canindo (0001126 y 0001127) sin volver a capturarlos, y la banda los escondía.
+ */
+export function canceladoReciente(x: CobroEscritoPorSuiteDto, ahora: Date): boolean {
+  return x.estado === 'escrito' && x.cancelado && ahora.getTime() - Date.parse(x.registrado_en) <= DIAS_A_LA_VISTA * 24 * HORA;
 }
 
 const PESO: Record<TonoEscrita, number> = { mal: 0, espera: 1, ok: 2, info: 3 };
