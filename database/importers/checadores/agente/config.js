@@ -12,8 +12,29 @@
 //   HR_AGENT_SERIES        opcional: series separadas por coma (qué relojes le tocan a ESTA copia)
 //   HR_AGENT_BACKFILL_MIN · HR_AGENT_PADRON_MIN · HR_AGENT_VIGILANCIA_MIN   (opcionales)
 //   HR_AGENT_CORREGIR_HORA opcional: «0» apaga que el vigía le corrija la hora a los relojes ([RH.26.3])
+//   HR_AGENT_RELEER_DESDE  opcional: «reloj=AAAA-MM-DD,…» — la primera lectura completa de ESE reloj tras arrancar
+//                          manda desde esa fecha y no sólo desde su marca de agua ([RH.31.10]). «reloj» es su serie,
+//                          su IP o su alias. Un renglón mal escrito se ignora (no tumba al lector).
 
 const path = require('path');
+
+/**
+ * `[RH.31.10]` «192.168.10.2=2026-12-14,ABC123=2026-12-10» → { '192.168.10.2': '2026-12-14 00:00:00', … }.
+ * Lo que no tenga la forma reloj=AAAA-MM-DD (fecha real) se ignora: un error de dedo no puede dejar sin lector a
+ * los demás relojes. El formato del valor es el de la marca de agua de la cola, para compararse con ella como texto.
+ */
+function releerDesdeDelEntorno(texto) {
+  const out = {};
+  for (const par of String(texto || '').split(',')) {
+    const m = /^\s*([^=\s]+)\s*=\s*(\d{4})-(\d{2})-(\d{2})\s*$/.exec(par);
+    if (!m) continue;
+    const [, reloj, a, mes, d] = m;
+    const f = new Date(Number(a), Number(mes) - 1, Number(d));
+    if (f.getFullYear() !== Number(a) || f.getMonth() !== Number(mes) - 1 || f.getDate() !== Number(d)) continue;
+    out[reloj] = `${a}-${mes}-${d} 00:00:00`;
+  }
+  return out;
+}
 
 /** Lee y valida la configuración. Lanza con el nombre de lo que falta: nunca arranca a medias. */
 function configDelEntorno(env = process.env, base = __dirname) {
@@ -44,8 +65,10 @@ function configDelEntorno(env = process.env, base = __dirname) {
       avisos: String(env.HR_AGENT_AVISOS ?? '').trim() !== '0',
       // [RH.26.3] El vigía le pone la hora del servidor al reloj que va más de 2 min corrido. HR_AGENT_CORREGIR_HORA=0 lo apaga.
       corregirHora: String(env.HR_AGENT_CORREGIR_HORA ?? '').trim() !== '0',
+      // [RH.31.10] Una relectura más larga, por reloj, para recuperar lo que una caída larga dejó fuera de la ventana.
+      releerDesde: releerDesdeDelEntorno(env.HR_AGENT_RELEER_DESDE),
     },
   };
 }
 
-module.exports = { configDelEntorno };
+module.exports = { configDelEntorno, releerDesdeDelEntorno };

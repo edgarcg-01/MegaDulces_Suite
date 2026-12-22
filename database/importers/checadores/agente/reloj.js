@@ -211,6 +211,15 @@ class RelojJob {
     this.fallosLista = 0;
     // `[RH.31.1]` Lo checado con la sesión caída: la marca de agua que había al caer, hasta que una relectura lo encola.
     this.releerDesde = null;
+    // `[RH.31.10]` Pedido a mano por el entorno (HR_AGENT_RELEER_DESDE): la primera lectura completa manda desde esa
+    // fecha. Caso: PH perdió del 15 al 19-dic por un cable, y al volver la marca ya iba en el 21 (ventana de 36 h).
+    // Usa el mismo carril que una caída: se borra en cuanto lo leído llegó a la cola. Reenviar de más no duplica.
+    const pedido = this.intervalos?.releerDesde || {};
+    const desdePedido = pedido[this.reloj.serie] || pedido[this.reloj.ip] || pedido[this.reloj.alias] || null;
+    if (desdePedido) {
+      this.releerDesde = desdePedido;
+      this.log(`relectura pedida: la primera lectura completa manda desde ${desdePedido}`);
+    }
     this.ultimoBackfillEn = 0;
     // `[RH.31.4]` La lectura inicial (al arrancar el proceso): ¿ya tocaba? ¿ya salió bien?
     this.backfillInicialPedido = false;

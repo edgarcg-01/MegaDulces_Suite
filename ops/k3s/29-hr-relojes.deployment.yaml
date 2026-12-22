@@ -84,6 +84,10 @@ spec:
               value: http://api:10000/api/hr/attendance/ingest/mt
             - name: HR_AGENT_DATA_DIR
               value: /datos
+            # [RH.31.10] PH: recuperar del 15 al 19-dic (cable caído; quedó fuera de la ventana de 36 h). Una sola vez
+            # por arranque y sin duplicar (la API descarta lo repetido). ⚠️ Quitarlo cuando esas checadas ya estén en la Suite.
+            - name: HR_AGENT_RELEER_DESDE
+              value: "192.168.10.2=2026-12-14"
           volumeMounts:
             - name: datos
               mountPath: /datos
