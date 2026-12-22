@@ -276,6 +276,24 @@ export interface CobroEscritoPorSuiteDto {
   registrado_en: string;
   /** El motivo de un rechazo o lo que dijo Kepler. */
   nota: string | null;
+  /**
+   * Otros cobros vivos de Kepler, que NO escribió la Suite, por el mismo importe del depósito (±50 centavos), en la
+   * misma sucursal y entre 3 días antes y 5 después de la fecha del banco: el posible duplicado de una persona que
+   * tecleó otra vez lo que la Suite ya registró. Vacío o ausente = ninguno.
+   */
+  duplicados?: CobroDuplicadoEnKepler[];
+}
+
+export interface CobroDuplicadoEnKepler {
+  folio: string;
+  cliente: string;
+  cliente_nombre: string | null;
+  /** Con impuestos, como el depósito. */
+  total: number;
+  /** Fecha del cobro en Kepler, `YYYY-MM-DD`. */
+  fecha: string;
+  /** Fecha en que se capturó en Kepler, `YYYY-MM-DD`. */
+  capturado: string | null;
 }
 
 /** `[CAU.1.8]` Lo que contesta `GET finance/bank/cobros-clientes/escritas?dias=`. */

@@ -6,12 +6,13 @@ import type { CobroEscritoPorSuiteDto, CobrosEscritosPorSuiteDto } from '@megadu
 
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { CobrosClientesApi } from '../cobros-clientes.service';
-import { escritaEnPalabras, ordenEscritas, quienEnPalabras, resumenEscritas } from './cartera-escritas-suite';
+import { aLaVista, escritaEnPalabras, ordenEscritas, quienEnPalabras, resumenEscritas } from './cartera-escritas-suite';
 
 /**
  * `[CAU.1.8]` «Escritas por la Suite», en la lista de Crédito, debajo de los pagos por registrar: lo que la Suite
- * registró (o intentó) en Kepler en 30 días, sola o con el botón. Lo que pide una mano (no entró, en duda, sin timbre)
- * se ve siempre; lo que quedó bien, a un clic. Cada renglón abre el detalle del cliente. Sin la llave de Bancos (403) no
+ * registró (o intentó) en Kepler en 30 días, sola o con el botón. Lo que pide una mano (no entró, en duda, sin timbre,
+ * duplicado en Kepler) se ve siempre, y también lo que la Suite registró en los últimos 7 días: es lo que Crédito no debe
+ * capturar otra vez (`[CAU.1.9]`, 2026-12-22: escondido, se repitió un cobro). Lo más viejo, a un clic. Cada renglón abre el detalle del cliente. Sin la llave de Bancos (403) no
  * ocupa lugar.
  */
 @Component({
@@ -29,7 +30,7 @@ import { escritaEnPalabras, ordenEscritas, quienEnPalabras, resumenEscritas } fr
       <section class="es" aria-labelledby="es-titulo" data-testid="escritas-por-suite">
         <h2 id="es-titulo" class="es-titulo">
           <i class="pi pi-check-square" aria-hidden="true"></i>
-          Registrados por la Suite en Kepler
+          Ya registrados por la Suite en Kepler: no los captures otra vez
           <span class="es-sub">· últimos 30 días · {{ r().tope }}</span>
         </h2>
         @if (!d.cobros.length) {
@@ -48,7 +49,8 @@ import { escritaEnPalabras, ordenEscritas, quienEnPalabras, resumenEscritas } fr
                   <p-tag [value]="p.estado" [severity]="p.tono === 'mal' ? 'danger' : 'secondary'" />
                   <span class="es-cli"><b>{{ nombre(x) }}</b> · {{ x.sucursal | sucursal }}</span>
                   <span class="es-det">
-                    {{ x.importe | currency:'MXN':'symbol-narrow':'1.2-2' }} con impuestos · factura {{ x.factura }}
+                    Depósito del {{ x.fecha_banco | date:'d MMM':'UTC' }} · {{ x.importe | currency:'MXN':'symbol-narrow':'1.2-2' }} con impuestos
+                    @if (x.folio) { · cobro {{ x.folio }} } · {{ facturas(x) }}
                     · {{ quien(x) }} · {{ x.registrado_en | date:'d MMM, HH:mm' }}
                   </span>
                   <span class="es-nota">{{ p.detalle }}</span>
@@ -58,7 +60,7 @@ import { escritaEnPalabras, ordenEscritas, quienEnPalabras, resumenEscritas } fr
           </ul>
           @if (ocultos() > 0 || todos()) {
             <button type="button" class="es-link" (click)="todos.set(!todos())" [attr.aria-expanded]="todos()">
-              {{ todos() ? 'Ver sólo lo que pide revisión' : 'Ver los ' + d.cobros.length }}
+              {{ todos() ? 'Ver sólo lo reciente y lo que pide revisión' : 'Ver los ' + d.cobros.length + ' de los 30 días' }}
             </button>
           }
         }
@@ -103,10 +105,10 @@ export class CarteraEscritasSuiteComponent implements OnInit {
   private readonly ahora = signal(new Date());
 
   readonly ordenados = computed(() => { const d = this.data(); return d ? ordenEscritas(d.cobros, this.ahora(), d.desde_horas) : []; });
-  /** Sin abrir: lo que pide una mano o va en camino. */
+  /** Sin abrir: lo que pide una mano o va en camino, y lo que la Suite registró en los últimos 7 días (`aLaVista`). */
   private readonly pendientes = computed(() => {
     const d = this.data();
-    return d ? this.ordenados().filter((x) => ['mal', 'espera'].includes(escritaEnPalabras(x, this.ahora(), d.desde_horas).tono)) : [];
+    return d ? this.ordenados().filter((x) => aLaVista(x, this.ahora(), d.desde_horas)) : [];
   });
   readonly visibles = computed(() => (this.todos() ? this.ordenados() : this.pendientes()));
   readonly ocultos = computed(() => this.ordenados().length - this.pendientes().length);
@@ -126,4 +128,8 @@ export class CarteraEscritasSuiteComponent implements OnInit {
 
   palabras(x: CobroEscritoPorSuiteDto) { return escritaEnPalabras(x, this.ahora(), (this.data() as CobrosEscritosPorSuiteDto).desde_horas); }
   nombre(x: CobroEscritoPorSuiteDto): string { return x.cliente_nombre || `Cliente ${x.cliente}`; }
+  facturas(x: CobroEscritoPorSuiteDto): string {
+    const n = x.factura ? x.factura.split(',').filter((f) => f.trim()).length : 0;
+    return n > 1 ? `${n} facturas: ${x.factura}` : `factura ${x.factura}`;
+  }
 }
