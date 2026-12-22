@@ -571,6 +571,10 @@ export enum Permission {
   // `[MCP.71]` Abrir en Kepler la caja de la ruta (anexo TK §19, D-71.2): sustituye a la contraseña del gerente en Kepler, así
   // que va aparte de la de cobrar. Nace SIN repartir: sólo las encargadas, por persona.
   PREVENTA_ABRIR_CAJA_KEPLER = 'PREVENTA_ABRIR_CAJA_KEPLER',
+  // `[MCP.72]` Devoluciones de preventa (anexo DV): registrar es de la caja; autorizar, de la encargada y la auxiliar. Van aparte
+  // porque nadie autoriza lo que registró. Nacen SIN repartir: por persona, no por rol (`encargado_tienda` lo tienen otros puestos).
+  PREVENTA_DEVOLUCION_REGISTRAR = 'PREVENTA_DEVOLUCION_REGISTRAR',
+  PREVENTA_DEVOLUCION_AUTORIZAR = 'PREVENTA_DEVOLUCION_AUTORIZAR',
   // `[UB.0]` Ubicaciones de mercancía (Fase UB, ADR-090) — /almacen/ubicaciones. Claves PROPIAS y
   // no COMMERCIAL_INVENTORY_*: hoy las ubicaciones cuelgan de INVENTORY_VER/RECIBIR/ASIGNAR, y
   // ASIGNAR es la clave que arma los EQUIPOS DE CONTEO — reusarla dejaría que quien arma equipos

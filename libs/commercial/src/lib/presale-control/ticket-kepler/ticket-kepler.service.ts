@@ -281,19 +281,26 @@ export class TicketKeplerService {
    * dé por no cobrado. Un nuevo intento no escribe otro: encuentra la marca y vuelve a intentar sólo la liga.
    */
   private async ligarLoDeKepler(orderId: string, query: Record<string, unknown> | undefined, folio: string, userId: string, marca: string): Promise<void> {
+    let estado: string;
     try {
-      await this.ligar(orderId, query, folio, userId);
+      estado = await this.ligar(orderId, query, folio, userId);
     } catch (err) {
       const motivo = (err as Error).message;
       this.logger.error(`[MCP.40] ${marca}: Kepler YA tiene el ticket ${folio}, pero la Suite no lo pudo ligar: ${motivo}`);
       throw new ConflictException(`Kepler ya tiene el ticket ${folio} de este pedido, pero la Suite no lo pudo ligar: ${motivo}. No se escribió otro; avisa a Sistemas para revisar la liga.`);
     }
+    // [MCP.72.1] El candado mira la liga, y mientras se escribe en Kepler todavía no hay. La liga se queda: es la verdad.
+    if (estado === 'cancelled') {
+      this.logger.error(`[MCP.72.1] ${marca}: se canceló mientras se cobraba; el ticket ${folio} quedó ligado a un pedido cancelado`);
+      throw new ConflictException(`El pedido ${marca} se canceló mientras se cobraba y Kepler ya tiene el ticket ${folio}. No entregues la mercancía y avisa a la encargada: ese ticket va por devolución.`);
+    }
   }
 
-  private async ligar(orderId: string, query: Record<string, unknown> | undefined, folio: string, userId: string): Promise<void> {
-    await this.tk.run(async (trx) => {
+  private async ligar(orderId: string, query: Record<string, unknown> | undefined, folio: string, userId: string): Promise<string> {
+    return this.tk.run(async (trx) => {
       const { fila } = await this.mesa.pedidoParaCobrar(trx, orderId, query);
       await this.mesa.ligarDesdeSuite(trx, fila, folio, userId);
+      return t(fila['status']);
     });
   }
 }

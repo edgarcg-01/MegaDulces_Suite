@@ -439,6 +439,8 @@ export * from './http/bulto-contenido.contract';
 export * from './http/devolucion-pedido.contract';
 // [MCP.71] Abrir en Kepler la caja de la ruta vecinal desde la Suite.
 export * from './http/presale-register.contract';
+// [MCP.72] Devoluciones de preventa ya cobrada.
+export * from './http/presale-returns.contract';
 // `[RD.C1.7]` Una corrida de comisiones, agrupada en solicitudes de gasto (pantalla y servidor, una sola pieza).
 export * from './http/comisiones-solicitudes.contract';
 // `[RD.C2.8]` Comisiones pide y firma sus solicitudes de gasto por la puerta de Finanzas.

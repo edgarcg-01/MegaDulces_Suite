@@ -86,8 +86,9 @@ export class AlmacenPreventaService {
     return this.http.post<PresaleLinkResponse>(`${this.base}/${id}/link`, { folio_digital: folioDigital });
   }
 
-  unlink(id: string, reason: string): Observable<PresaleLinkResponse> {
-    return this.http.post<PresaleLinkResponse>(`${this.base}/${id}/unlink`, { reason });
+  /** `[MCP.72.2]` `code`: sólo si el ticket lo cobró la Suite. */
+  unlink(id: string, reason: string, code?: string): Observable<PresaleLinkResponse> {
+    return this.http.post<PresaleLinkResponse>(`${this.base}/${id}/unlink`, code ? { reason, authorization_code: code } : { reason });
   }
 
   /** `[MCP.3.13]` Liga la clave de Kepler del cliente en otra sucursal (las claves son por sucursal). */
