@@ -5,6 +5,7 @@ import {
 import { CommonModule } from '@angular/common';
 import JsBarcode from 'jsbarcode';
 import { unidadLegible, type PresentacionPrecio } from '@megadulces/contracts';
+import { cuantasTrae } from '../etiqueta-cuenta';
 
 /**
  * `[ETQ-PRES.4]` Qué secciones se imprimen. **Dos ejes, no cuatro cajones.**
@@ -968,7 +969,8 @@ export class LabelComponent implements AfterViewInit, OnChanges, OnDestroy {
 
   get contenidoDelHero(): string | null {
     const h = this.heroPres;
-    if (h) return h.contenido ?? null;
+    // `[ETQ-CAJA.1]` Con la caja en grande, la meta dice cuántos paquetes trae, no un peso.
+    if (h) return cuantasTrae(h, this.presentaciones);
     return this.presentaciones.length ? null : (this.model?.content ?? null);
   }
 
@@ -1031,7 +1033,8 @@ export class LabelComponent implements AfterViewInit, OnChanges, OnDestroy {
             clave: u + '|mayoreo',
             unidad: leg.singular.charAt(0).toUpperCase() + leg.singular.slice(1),
             unidadPlural: leg.plural,
-            contenido: p.contenido ?? null,
+            // `[ETQ-CAJA.1]` La misma regla que el renglón de lista: el aviso de la cola lo nombra con esto.
+            contenido: this.detalleDe(p, leg),
             precio: may, mayoreo: true, desde,
             descuento: lista > 0 ? (lista - may) / lista : 0,
             factor: Number(p.factor) || 0,
@@ -1062,12 +1065,13 @@ export class LabelComponent implements AfterViewInit, OnChanges, OnDestroy {
    * ⛔ **Y el rótulo se repetía a sí mismo**: el renglón del kilo salía "KG 1 KG" y el selector
    * decía "500 g · 500 g $57.88". Cuando la unidad legible YA ES la medida, el contenido no
    * agrega nada — lo hace parecer dos datos.
+   *
+   * ⭐ `[ETQ-CAJA.1]` Y cuando la base cuenta unidades, el factor YA NO es el respaldo: es lo que
+   * se imprime, aunque haya peso. El peso salía del nombre del producto, y por eso la misma caja
+   * decía «15 paquetes» o «1.65 kg». La regla vive en `cuantasTrae`.
    */
   private detalleDe(p: PresentacionPrecio, leg: { singular: string }): string | null {
-    const base = this.presentaciones.find((x) => x.origen === 'base');
-    const factor = Number(p.factor) || 0;
-    const det = p.contenido
-      ?? (factor > 1 && base ? `${factor} ${unidadLegible(base.unidad).plural}` : null);
+    const det = cuantasTrae(p, this.presentaciones);
     if (!det) return null;
     // "1 kg" contra la unidad "kg", o "500 g" contra "500 g": el mismo dato dicho dos veces.
     return det.replace(/^1\s+/, '').toLowerCase() === leg.singular.toLowerCase() ? null : det;

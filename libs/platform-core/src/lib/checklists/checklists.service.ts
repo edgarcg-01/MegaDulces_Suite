@@ -13,6 +13,7 @@ import { TenantKnexService } from '../database/tenant-knex.service';
 import { TenantContextService } from '../tenant/tenant-context.service';
 import { ObjectStorageService } from '../storage/object-storage.service';
 import { sanitizarNombre, validarAdjunto } from '../storage/attachment-signature';
+import { limpiarEvidencia } from './evidencia-limpia';
 
 /**
  * `[MDT.1.3]` `[MDT.2.*]` — El motor de checklist (Fase MDT): el manual de cada puesto, entregado con
@@ -182,12 +183,18 @@ export class ChecklistsService {
     });
   }
 
-  /** Sube una foto o documento a un punto. Valida por firma; sube fuera de la transacción. */
+  /**
+   * Sube una foto o documento a un punto. Valida por firma, guarda la foto SIN metadatos (`[MDT.5.0]`:
+   * el EXIF trae el GPS de donde se tomó) y sube fuera de la transacción.
+   */
   async subirEvidencia(runId: string, itemId: string, body: SubirEvidencia): Promise<DetalleEntrega> {
     const userId = this.requireUser();
     this.idsValidos(runId, itemId);
     // 1. Validar todo antes de tocar el bucket.
-    const r = validarAdjunto(body?.file_base64, MAX_BYTES_ARCHIVO);
+    const v = validarAdjunto(body?.file_base64, MAX_BYTES_ARCHIVO);
+    if (!v.ok) throw new BadRequestException(v.detalle);
+    // Lo que no se puede limpiar no se guarda: nunca se cae a «tal cual».
+    const r = limpiarEvidencia(v.adjunto);
     if (!r.ok) throw new BadRequestException(r.detalle);
     const capturada = body?.captured_at && !Number.isNaN(Date.parse(body.captured_at)) ? new Date(body.captured_at).toISOString() : null;
     await this.tk.run(async (trx) => {
@@ -195,7 +202,7 @@ export class ChecklistsService {
       if (punto.evidence !== 'photos') {
         throw new BadRequestException('Este punto se prueba con lo escrito, no con archivos.');
       }
-      if (r.adjunto.contentType === 'application/pdf' && !punto.accepts_documents) {
+      if (r.contentType === 'application/pdf' && !punto.accepts_documents) {
         throw new BadRequestException('Este punto pide foto, no documento.');
       }
       if ((await this.archivosVivos(trx, runId, itemId)) >= MAX_ARCHIVOS_POR_PUNTO) {
@@ -203,15 +210,15 @@ export class ChecklistsService {
       }
     });
     // 2. Subir fuera de la transacción.
-    const nombre = sanitizarNombre(body?.file_name, r.adjunto.contentType);
-    const { key } = await this.storage.putBuffer(r.adjunto.buffer, r.adjunto.contentType, `checklists/${runId}`, nombre);
+    const nombre = sanitizarNombre(body?.file_name, r.contentType);
+    const { key } = await this.storage.putBuffer(r.buffer, r.contentType, `checklists/${runId}`, nombre);
     // 3. Registrar; si la base no confirma, se borra del bucket.
     try {
       return await this.tk.run(async (trx) => {
         const { run, punto } = await this.miEntregaAbierta(trx, runId, userId, itemId);
         await trx('platform.checklist_run_files').insert({
           tenant_id: trx.raw('public.current_tenant_id()'), run_id: runId, item_id: itemId, storage_key: key,
-          mime: r.adjunto.contentType, size_bytes: r.adjunto.sizeBytes, original_name: nombre,
+          mime: r.contentType, size_bytes: r.sizeBytes, original_name: nombre,
           captured_at: capturada, uploaded_by: userId,
         });
         const previa: RespuestaPunto = run.responses?.[itemId] ?? {};

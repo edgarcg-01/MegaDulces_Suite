@@ -14,6 +14,7 @@ import type {
   PresaleReviewSearchHit,
 } from '@megadulces/contracts';
 import { coincideBusqueda } from '@megadulces/ui-web';
+import type { PresaleReviewSwap } from '@megadulces/contracts';
 import { MOTIVOS_CAJA, MOTIVO_CAJA_POR_OMISION, NOTA_MOTIVO_MAX } from '@megadulces/contracts';
 import { MotivoChipsComponent } from '../shared/motivo-chips.component';
 import { JustificantesComponent } from '../shared/justificantes.component';
@@ -662,6 +663,17 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                       <i class="pi pi-print" aria-hidden="true"></i> Imprimir la etiqueta del pedido
                     </button>
                   }
+                  <!-- [MCP.78] Un producto duplicado sin clave de Kepler que tiene versión activa: se cambia por ella aquí mismo. -->
+                  @for (l of porCambiar(); track l.key) {
+                    <p class="rv-aviso-clave" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+                      «{{ l.product_name }}» es un producto duplicado, sin clave de Kepler: cámbialo por su versión activa, «{{ l.active_version?.product_name }}» (SKU {{ l.active_version?.sku }}). La cantidad y el precio no cambian.
+                      <button type="button" class="rv-btn rv-btn-version" (click)="cambiarPorVersion(l)"><i class="pi pi-sync" aria-hidden="true"></i> Cambiar por su versión activa</button></p>
+                  }
+                  @for (l of marcadosParaCambiar(); track l.key) {
+                    <p class="rv-items-tip" role="status"><i class="pi pi-sync" aria-hidden="true"></i>
+                      «{{ l.product_name }}» se cobra como «{{ l.active_version?.product_name }}» (SKU {{ l.active_version?.sku }}).
+                      <button type="button" class="rv-btn rv-btn-sm" (click)="deshacerCambioDeVersion(l)">Deshacer</button></p>
+                  }
                   <!-- [MCP.40.2.2] Lo que no tiene clave de Kepler no se puede cobrar: se dice ANTES de terminar, cuando aún se puede quitar. -->
                   @if (puedeCobrarEnKepler && sinClaveKepler().length) {
                     <p class="rv-aviso-clave" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
@@ -722,6 +734,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                   @else if (resuelto(marca(x))) { <i class="pi pi-check" aria-hidden="true"></i> }
                   {{ x.product_name }}{{ marca(x)?.despues && !resuelto(marca(x)) ? ' · esperando al surtidor' : '' }}
                   @if (x.sku) { <span class="rv-sku">SKU {{ x.sku }}</span> }
+                  @else if (x.active_version && cambiarAVersion()[x.key]) { <span class="rv-sku">Se cobra como {{ x.active_version.product_name }} · SKU {{ x.active_version.sku }}</span> }
                   @else if (puedeCobrarEnKepler && estadoDe(x) !== 'quitado' && estadoDe(x) !== 'nohay') { <span class="rv-sin-clave"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Sin clave de Kepler</span> }
                   @if (x.substitutes_for) { <span class="rv-en-lugar"><i class="pi pi-sync" aria-hidden="true"></i> En lugar de {{ x.substitutes_for }}</span> }
                   @if (x.removal_request && estadoDe(x) !== 'quitado') { <span class="rv-pide-quitar"><i class="pi pi-flag" aria-hidden="true"></i> {{ textoPideQuitar(x.removal_request) }}</span> }
@@ -843,6 +856,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
     /* [MCP.13] El surtidor puso este producto en lugar de otro que no hubo. */
     .rv-pide-quitar { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-body); font-weight: 700; color: var(--warn-soft-fg); }
     .rv-sin-clave { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-body); font-weight: 700; color: var(--warn-soft-fg); }
+    .rv-btn-version { margin-left: var(--sp-2); }
     .rv-aviso-clave { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-md); background: var(--warn-soft-bg); color: var(--warn-soft-fg); font-weight: 600; }
     .rv-en-lugar { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-body); font-weight: 700; color: var(--info-fg); }
     .rv-cant, .rv-pregunta { font-size: var(--fs-lg); font-weight: 700; }
@@ -1300,9 +1314,41 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   readonly sinClaveKepler = computed<PresaleReviewLine[]>(() => {
     const d = this.detalle();
     const p = this.progreso();
-    return d ? d.lines.filter((l) => !l.sku?.trim() && !['nohay', 'quitado'].includes(p.marcas[l.key]?.estado ?? '')) : [];
+    // [MCP.78] Lo que tiene versión activa no entra aquí: tiene su propio aviso, con el botón para cambiarlo.
+    return d ? d.lines.filter((l) => !l.sku?.trim() && !l.active_version && !['nohay', 'quitado'].includes(p.marcas[l.key]?.estado ?? '')) : [];
   });
   readonly nombresSinClave = computed(() => this.sinClaveKepler().map((l) => l.product_name).join(', '));
+  /** `[MCP.78]` Los renglones que la caja ya marcó para cambiar por su versión activa (por `key`, que es el id del renglón). */
+  readonly cambiarAVersion = signal<Record<string, true>>({});
+  /** `[MCP.78]` Los renglones duplicados que siguen en el pedido y todavía no se marcan para cambiar. */
+  readonly porCambiar = computed<PresaleReviewLine[]>(() => {
+    const d = this.detalle();
+    const p = this.progreso();
+    const c = this.cambiarAVersion();
+    return d ? d.lines.filter((l) => !!l.active_version && !c[l.key] && !['nohay', 'quitado'].includes(p.marcas[l.key]?.estado ?? '')) : [];
+  });
+  /** `[MCP.78]` Lo marcado para cambiar que sigue en el pedido: se dice arriba de «Terminar», con su «Deshacer». */
+  readonly marcadosParaCambiar = computed<PresaleReviewLine[]>(() => {
+    const d = this.detalle();
+    return d ? d.lines.filter((l) => this.cambiosAVersion(d).some((c) => c.key === l.key)) : [];
+  });
+  cambiarPorVersion(l: PresaleReviewLine): void {
+    if (!l.active_version) return;
+    this.cambiarAVersion.update((c) => ({ ...c, [l.key]: true }));
+    this.anuncio.set(`«${l.product_name}» se cobra como «${l.active_version.product_name}». Se guarda al terminar la revisión.`);
+  }
+  deshacerCambioDeVersion(l: PresaleReviewLine): void {
+    this.cambiarAVersion.update((c) => { const n = { ...c }; delete n[l.key]; return n; });
+    this.anuncio.set(`«${l.product_name}» ya no se cambia.`);
+  }
+  /** `[MCP.78]` Lo que viaja al terminar: sólo lo marcado que sigue en el pedido. */
+  private cambiosAVersion(d: PresaleReviewDetail): PresaleReviewSwap[] {
+    const c = this.cambiarAVersion();
+    const p = this.progreso();
+    return d.lines
+      .filter((l) => l.active_version && c[l.key] && !['nohay', 'quitado'].includes(p.marcas[l.key]?.estado ?? ''))
+      .map((l) => ({ key: l.key, product_id: (l.active_version as NonNullable<PresaleReviewLine['active_version']>).product_id }));
+  }
   readonly motivosSinCompletar = computed(() => {
     const m = this.motivosLinea();
     return motivosIncompletos(m, this.pidenMotivo().map((l) => l.key), MOTIVOS_CAJA, MOTIVO_CAJA_POR_OMISION);
@@ -1989,6 +2035,9 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     const conMotivo = new Set(this.pidenMotivo().map((l) => l.key));
     // [MCP.46] Sin perder lo demás del cuerpo (los productos puestos en lugar de un faltante).
     cuerpo = { ...cuerpo, lines: cuerpo.lines.map((x) => (conMotivo.has(x.key) ? { ...x, ...camposDeMotivo(this.motivoDeLinea(x.key)) } : x)) };
+    // [MCP.78] Los duplicados que la caja cambia por su versión activa.
+    const swaps = this.cambiosAVersion(d);
+    if (swaps.length) cuerpo = { ...cuerpo, swaps };
     this.trabajando.set(true);
     this.api.finish(d.order.order_id, cuerpo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {

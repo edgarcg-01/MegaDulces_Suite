@@ -107,14 +107,15 @@ export type Comando =
 /**
  * La línea de comandos: `código`, `5*código` (cantidad antes del código, como en caja de
  * supermercado), `1.884*código` (peso) o letras (buscar por nombre). Liberal en la FORMA: tolera
- * espacios y la coma decimal; nunca adivina el significado.
+ * espacios, la coma decimal y el peso sin el cero de adelante («.133», como lo marca la báscula: 133 gramos);
+ * nunca adivina el significado.
  */
 export function leerComando(entrada: string): Comando {
   const v = entrada.trim().replace(/\s+/g, ' ');
   if (!v) return { tipo: 'vacio' };
   if (/[a-zñáéíóú]/i.test(v)) {
     // `[PDV.CLI]` El peso o las piezas también van antes del nombre: `1.58*palomita` busca «palomita» y entra con 1.58.
-    const p = v.match(/^(\d+(?:[.,]\d+)?)\s*\*\s*(.+)$/);
+    const p = v.match(/^(\d*[.,]\d+|\d+)\s*\*\s*(.+)$/);
     if (p && /[a-zñáéíóú]/i.test(p[2])) {
       const cantidad = Number(p[1].replace(',', '.'));
       if (!(cantidad > 0)) return { tipo: 'invalido', razon: 'La cantidad debe ser mayor que cero.' };
@@ -122,7 +123,7 @@ export function leerComando(entrada: string): Comando {
     }
     return { tipo: 'texto', texto: v };
   }
-  const m = v.replace(/\s/g, '').match(/^(\d+(?:[.,]\d+)?)\*(\d+)$/);
+  const m = v.replace(/\s/g, '').match(/^(\d*[.,]\d+|\d+)\*(\d+)$/);
   if (m) {
     const cantidad = Number(m[1].replace(',', '.'));
     if (!(cantidad > 0)) return { tipo: 'invalido', razon: 'La cantidad debe ser mayor que cero.' };

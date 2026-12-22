@@ -33,6 +33,7 @@ import { ScopeService, TenantContextService, TenantKnexService } from '@megadulc
 import { PickingConsolaService } from './picking-consola.service';
 import { etiquetasCJ } from './checado.service';
 import { EmbarcadoKeplerService } from './embarcado-kepler.service';
+import { KeplerPasadasService } from './kepler-pasadas-en-orden.service';
 import {
   bultosDelPedido,
   decidirAcomodo,
@@ -120,6 +121,8 @@ export class EmbarqueCargaService {
     @Optional() @Inject(EMBARQUE_PARADAS) private readonly paradas?: FuenteDeParadas,
     /** [GP.12.5] La bandeja de EMBARCADO hacia Kepler. Opcional: sin ella, terminar la carga no pide nada a Kepler. */
     @Optional() private readonly keplerEmbarcado?: EmbarcadoKeplerService,
+    /** [GP.12.6] Las tres pasadas en orden tras cada acto. Opcional: sin él, sólo la de embarcado, como antes. */
+    @Optional() private readonly keplerPasadas?: KeplerPasadasService,
   ) {}
 
   /** Las sucursales donde puede cargar quien consulta (su alcance). */
@@ -439,7 +442,10 @@ export class EmbarqueCargaService {
       return this.armar(trx, loadId);
     });
     // Ya con la carga guardada: la pasada lleva a Kepler lo encolado; si falla, queda pendiente para la siguiente.
-    if (aKepler > 0 && this.keplerEmbarcado) {
+    // [GP.12.6] Las tres pasadas, haya entrado algo o no: lo pendiente de cualquier etapa se reintenta con este acto.
+    if (this.keplerPasadas) {
+      void this.keplerPasadas.correr(this.tenantCtx.requireTenantId(), 'terminar una carga');
+    } else if (aKepler > 0 && this.keplerEmbarcado) {
       const tenantId = this.tenantCtx.requireTenantId();
       void this.keplerEmbarcado.pasada(tenantId)
         .catch((e: unknown) => this.logger.error(`[GP.12.5] la pasada de embarcado → Kepler falló: ${(e as Error)?.message}`));
