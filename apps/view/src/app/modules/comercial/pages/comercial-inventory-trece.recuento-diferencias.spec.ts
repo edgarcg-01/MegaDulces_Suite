@@ -117,7 +117,8 @@ describe('[ICR.RD.M8-10] recuento de diferencias en el panel', () => {
 
   it('dice cuánto avanzó el recuento, por ubicación, y quién está recontando', async () => {
     const f = await montar({ e: conDiferencias() });
-    expect(texto(f)).toContain('Recuento: 41 recontadas · 14 por recontar · Rosa está recontando una');
+    expect(texto(f)).toContain('Recuento: 41 recontadas · Rosa está recontando una');
+    expect(texto(f)).not.toContain('14 por recontar');
   });
 
   it('la confirmación de cerrar dice cuántas pasan a Prevención y que lo de Rosa también pasa', async () => {

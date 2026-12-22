@@ -23,15 +23,15 @@ describe('[ICR.RD.M9] avance del recuento, por ubicación', () => {
   it('cuenta sólo las tareas de diferencia; lo que alguien tiene en pantalla cuenta como por recontar', () => {
     const a = avanceDelRecuento(estado(13, 1, 41, ['Carla']));
     expect(a).toEqual({ recontadas: 41, faltan: 14, recontando: ['Carla'] });
-    expect(textoDelAvance(a!)).toBe('41 recontadas · 14 por recontar · Carla está recontando una');
+    expect(textoDelAvance(a!)).toBe('41 recontadas · Carla está recontando una');
   });
   it('sin recuentos de diferencias no afirma nada', () => {
     expect(avanceDelRecuento(estado(0, 0, 0))).toBeNull();
     expect(avanceDelRecuento({ tareas: [], tomadas: [] })).toBeNull();
   });
-  it('singular, y varias personas recontando', () => {
-    expect(textoDelAvance({ recontadas: 1, faltan: 0, recontando: [] })).toBe('1 recontada · nada por recontar');
-    expect(textoDelAvance({ recontadas: 2, faltan: 3, recontando: ['Ana', 'Beto', 'Carla'] })).toBe('2 recontadas · 3 por recontar · Ana, Beto y Carla están recontando');
+  it('singular, y varias personas recontando; lo que falta no se repite (lo dice el veredicto)', () => {
+    expect(textoDelAvance({ recontadas: 1, faltan: 0, recontando: [] })).toBe('1 recontada');
+    expect(textoDelAvance({ recontadas: 2, faltan: 3, recontando: ['Ana', 'Beto', 'Carla'] })).toBe('2 recontadas · Ana, Beto y Carla están recontando');
   });
 });
 
