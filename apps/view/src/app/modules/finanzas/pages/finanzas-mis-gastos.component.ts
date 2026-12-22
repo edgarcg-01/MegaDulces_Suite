@@ -30,6 +30,13 @@ import { diaMxDe, parseLocalDate } from '../../../core/utils/mx-date';
 // `[GX.39]` La etapa la decide el SERVIDOR con `etapaDeEjercicio()`; acá sólo se lee el tipo.
 import type { EtapaEjercicio, ValeAsignado, TransferenciaGasto } from '@megadulces/contracts';
 import { aceptaEvidenciaAdicional } from '@megadulces/contracts';
+// `[GX.115]` borrar un vale repetido y el historial de lo borrado.
+import { ESTADO_QUE_SE_BORRA } from '@megadulces/contracts';
+import { BorrarValeDialogComponent } from '../components/borrar-vale-dialog.component';
+// `[GX.116]` Corregir tu vale mientras nadie lo aprueba.
+import { sePuedeEditarElVale, type ResultadoDeEdicion } from '@megadulces/contracts';
+import { EditarValeDialogComponent } from '../components/editar-vale-dialog.component';
+import { ValesBorradosDialogComponent } from '../components/vales-borrados-dialog.component';
 import {
   DIAS_ATORADO, diasDesde, notaDePago, situacionDe, textoAntiguedad,
   type AQuien, type NotaDePago, type Situacion,
@@ -115,7 +122,8 @@ const FILTROS: readonly { value: AQuien; label: string; vacio: string }[] = [
   selector: 'app-finanzas-mis-gastos',
   standalone: true,
   imports: [CommonModule, FormsModule, ButtonModule, InputTextModule, TableModule, RouterLink, BuscadorGastosComponent,
-    ValeGastoPeekComponent, EvidenciaAdicionalDialogComponent, CancelarSolicitudDialogComponent, LoadStateComponent, FreshnessPillComponent, SegmentedComponent, RutaMiniComponent],
+    ValeGastoPeekComponent, EvidenciaAdicionalDialogComponent, CancelarSolicitudDialogComponent, LoadStateComponent, FreshnessPillComponent, SegmentedComponent, RutaMiniComponent,
+    BorrarValeDialogComponent, ValesBorradosDialogComponent, EditarValeDialogComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="surf-page in mg dt-scope">
@@ -133,6 +141,9 @@ const FILTROS: readonly { value: AQuien; label: string; vacio: string }[] = [
                     <app-freshness-pill measures="fetch" [since]="ultimaCarga()" />
           <button pButton type="button" class="p-button-text p-button-sm" (click)="cargar()" [loading]="cargando()"
                   aria-label="Actualizar"><i class="pi pi-refresh" aria-hidden="true"></i></button>
+          <!-- [GX.115] Tus vales repetidos que se borraron; de ahí se restauran. -->
+          <button pButton type="button" class="p-button-text p-button-sm" (click)="verBorrados.set(true)">
+            <i class="pi pi-trash" aria-hidden="true"></i>&nbsp;Borrados</button>
           <!-- [GX.97] La única acción primaria. Antes «Mis gastos» no tenía entrada a la captura. -->
           <!-- [PGP.122.10] Decía «Capturar gasto»: no se sabía que ahí también se PIDE. Mismo nombre que su pestaña. -->
           <a pButton class="mg-capturar" routerLink="/finanzas/gastos"><i class="pi pi-plus" aria-hidden="true"></i>&nbsp;Pedir un gasto</a>
@@ -329,12 +340,21 @@ const FILTROS: readonly { value: AQuien; label: string; vacio: string }[] = [
                            [gastoKepler]="gastoDelAbierto()" [puedeReintentarGasto]="true" [ocupado]="!!generando()"
                            (reintentarGasto)="generarDesdePanel($event)"
                            (agregarEvidencia)="paraEvidencia.set($any($event))"
-                           (cancelarSolicitud)="paraCancelar.set($any($event))" />
+                           (cancelarSolicitud)="paraCancelar.set($any($event))"
+                           (borrar)="paraBorrar.set($any($event))"
+                           (editar)="paraEditar.set($any($event))" />
       <!-- [PGP.122.23] Cancelar la solicitud (o pedirlo), con su motivo. -->
       <app-cancelar-solicitud-dialog [open]="paraCancelar() !== null" (openChange)="cerrarCancelar($event)"
                                      [vale]="paraCancelar()" (hecho)="alCancelar($event)" />
       <app-evidencia-adicional-dialog [open]="paraEvidencia() !== null" (openChange)="cerrarEvidencia($event)"
                                       [vale]="paraEvidencia()" (agregado)="alAgregarEvidencia($event)" />
+      <!-- [GX.115] Borrar tu vale repetido (con su porqué) y lo que ya borraste, con Restaurar. -->
+      <app-borrar-vale-dialog [open]="paraBorrar() !== null" (openChange)="$event || paraBorrar.set(null)"
+                              [vale]="paraBorrar()" (borrado)="alBorrar()" />
+      <app-vales-borrados-dialog [(open)]="verBorrados" (restaurado)="cargar()" />
+      <!-- [GX.116] Corregir tu vale (concepto, forma de pago, su dato y archivos) mientras nadie lo aprueba, con su porqué. -->
+      <app-editar-vale-dialog [open]="paraEditar() !== null" (openChange)="$event || paraEditar.set(null)"
+                              [vale]="paraEditar()" (editado)="alEditar($event)" />
     </div>
   `,
   styles: [FINANZAS_SHARED_STYLES, `
@@ -692,8 +712,17 @@ export class FinanzasMisGastosComponent {
     return v?.status === 'aprobada' ? { folio: v.folio_solicitud, sucursal: v.sucursal } : null;
   }
   accionesDelVale(): readonly AccionVale[] {
+    const status = this.abierto()?.status;
+    const base: readonly AccionVale[] = aceptaEvidenciaAdicional(status) ? ['agregar_evidencia'] : [];
     // `[PGP.122.23]` Cancelar se ofrece siempre aquí: lo tuyo. Si se pinta, y con qué botón, lo dice el vale (`cancelacion`).
-    return [...(aceptaEvidenciaAdicional(this.abierto()?.status) ? ['agregar_evidencia' as const] : []), 'cancelar_solicitud'];
+    const conCancelar: readonly AccionVale[] = [...base, 'cancelar_solicitud'];
+    // `[GX.115]` Tu vale repetido se borra mientras nadie lo ha revisado. Lo demás (nació en la Suite, está en Kepler, lo
+    // usa un viaje) lo dice el servidor al intentarlo.
+    const conBorrar: readonly AccionVale[] = status === ESTADO_QUE_SE_BORRA ? [...conCancelar, 'borrar'] : conCancelar;
+    // `[GX.116]` Y se corrige mientras nadie lo aprueba, con la MISMA regla del contrato que aplica el servidor: una
+    // solicitud que nació en la Suite no ofrece «Editar» (el servidor la rechazaría al guardar). Lo que la lista no trae
+    // (si un viaje lo usa) lo sigue diciendo el servidor al guardar.
+    return sePuedeEditarElVale(this.abierto()) ? [...conBorrar, 'editar'] : conBorrar;
   }
   cerrarCancelar(abierto: boolean): void { if (!abierto) this.paraCancelar.set(null); }
 
@@ -702,6 +731,26 @@ export class FinanzasMisGastosComponent {
     const folio = this.filas().find((x) => x.id === r.proof_id)?.folio_solicitud || 'la solicitud';
     this.avisoCancelacion.set(r.estado === 'cancelada' ? `Cancelaste ${folio}.` : `Pediste cancelar ${folio}: te avisamos cuando la autoricen.`);
     this.paraCancelar.set(null);
+    this.cargar();
+  }
+
+  /** `[GX.115]` El vale que se va a borrar (abre el diálogo del porqué) y la ventana de lo borrado. */
+  readonly paraBorrar = signal<ValeGasto | null>(null);
+  readonly verBorrados = signal(false);
+  /** `[GX.115]` Se borró: se cierra el visor, se avisa y la lista se pone al día (el vale ya no está). */
+  alBorrar(): void {
+    this.paraBorrar.set(null);
+    this.abierto.set(null);
+    this.avisoGasto.set({ texto: 'Vale borrado. Quedó en «Borrados», de donde lo puedes restaurar.', mal: false });
+    this.cargar();
+  }
+  /** `[GX.116]` El vale que se corrige (abre el diálogo). */
+  readonly paraEditar = signal<ValeGasto | null>(null);
+  /** `[GX.116]` Se guardó: se avisa y la lista se pone al día; el visor se re-apunta solo y muestra «Editado». */
+  alEditar(r: ResultadoDeEdicion): void {
+    this.paraEditar.set(null);
+    const folio = this.filas().find((x) => x.id === r.id)?.folio_solicitud || 'tu vale';
+    this.avisoGasto.set({ texto: `Corregiste ${folio}. Quien lo revise verá qué cambió y por qué.`, mal: false });
     this.cargar();
   }
   cerrarEvidencia(abierto: boolean): void { if (!abierto) this.paraEvidencia.set(null); }
