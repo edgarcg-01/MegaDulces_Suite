@@ -2,12 +2,13 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import type { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import * as reader from './attendance-reader';
-import { calcularAsistencia, desdeVentanaHorario, type AsistenciaPersonas } from './logic/asistencia-persona';
+import { calcularAsistencia, desdeVentanaHorario, type AsistenciaPersonas, type FilaDia } from './logic/asistencia-persona';
 import { diasEntre, hoyMexico, masDias, RE_FECHA } from './logic/fechas';
 import { bancoHorasExtra, errorDeAjuste, HORAS_EXTRA_DESDE, type AjusteLeido } from './logic/banco-horas-extra';
 import { inicioSemana } from './logic/horario-deducido';
 import { crucesEntrePlazas } from './logic/cruces';
 import { conOtraPlaza } from './logic/otra-plaza';
+import { repartirOtraPlaza, type RepartoOtraPlaza } from './logic/otra-plaza-cuenta';
 import { limitesLegales } from './logic/jornada-legal';
 import { numerosDe } from './attendance-firma-digital.service';
 import type {
@@ -131,7 +132,10 @@ export class HrAttendanceReportService {
     // En serie, no con Promise.all: una transacción es UNA conexión, y encimarle consultas es lo
     // que `pg@9` va a prohibir (hoy ya lo avisa).
     const cfg = await reader.cargarConfig(trx, site);
-    const filas = await reader.diasPorPersona(trx, site, desdeHorario, hasta);
+    const deAqui = await reader.diasPorPersona(trx, site, desdeHorario, hasta);
+    // `[RH.34.2]` Lo que checó en otra plaza cuenta: el día se queda en la plaza de su primera checada (una sola, para no
+    // pagar dos veces la hora extra) y en la otra queda justificado. También lo ve el cierre y el banco: usan este cálculo.
+    const { filas, contoEn } = await this.otraPlazaCuenta(trx, site, deAqui, desdeHorario, hasta);
     const ctx = await reader.contextoHistorico(trx, site);
     const padron = await reader.padron(trx, site);
     const conf = await reader.confirmados(trx, site);
@@ -143,8 +147,18 @@ export class HrAttendanceReportService {
     return calcularAsistencia({
       siteCode: site, desde, hasta, soloPromotoras, cfg, filas,
       silencio: ctx.silencio, unaMarca: ctx.unaMarca, padron: padron.fichas,
-      turnosConfirmados: conf.turnos, asignados: conf.asignados, revisiones, incidencias,
+      turnosConfirmados: conf.turnos, asignados: conf.asignados, revisiones, incidencias, contoEnOtraPlaza: contoEn,
     });
+  }
+
+  /** `[RH.34.2]` Reparte entre plazas el día de quien checó en más de una (`logic/otra-plaza-cuenta.ts`). */
+  private async otraPlazaCuenta(trx: Knex.Transaction, site: string, filas: FilaDia[], desde: string, hasta: string): Promise<RepartoOtraPlaza> {
+    const altas = (await reader.personasMultisitio(trx)).flatMap((p) => p.altas.map((a) => ({ user_id: p.user_id, site_code: a.site_code, codigo: a.codigo })));
+    const ids = [...new Set(altas.filter((a) => a.site_code === site).map((a) => a.user_id))];
+    if (!ids.length) return { filas, contoEn: new Map() };
+    const otras = await reader.checadasDeCuentas(trx, ids, desde, hasta);
+    const sitios: Array<{ code: string; name: string }> = await trx('hr.attendance_sites').select('code', 'name');
+    return repartirOtraPlaza(site, filas, altas, otras, new Map(sitios.map((x) => [x.code, x.name])));
   }
 
   /** Los sitios de checado, para el selector de las pantallas. */

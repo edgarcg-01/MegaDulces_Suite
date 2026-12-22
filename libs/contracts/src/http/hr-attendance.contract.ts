@@ -107,6 +107,14 @@ export interface HrDiaAsistencia {
    * se adelantó: quien se fue sin comer no debe su hora de comida). Sin la llave = no aplica. El día en curso no ha terminado: no se usa.
    */
   faltoPorSalirMin?: number;
+  /**
+   * `[RH.34.1]` Checó sólo entrada y salida un día que su horario trae comida, y nadie lo ha confirmado: los minutos de la comida
+   * de su horario (no la tomó). Se PROPONE a RH; no cuenta hasta que RH captura «Comida distinta» en 0 y otra persona la califica.
+   * Sin la llave = no aplica.
+   */
+  sinComerMin?: number;
+  /** `[RH.34.1]` Las horas extra (min) que le daría ese día confirmar que trabajó sin comer. Viene sólo con `sinComerMin`. */
+  extraSinComerMin?: number;
   esperadoMin?: number | null;
   // ── `[RH.1.10]` Horas extra y ajustes del día (Mega Talento ee4ff38) ──
   /** A qué hora debía salir ese día (su referencia de entrada + su jornada). */

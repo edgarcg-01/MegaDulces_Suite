@@ -152,6 +152,16 @@ export function sugerenciasDelDia(d: HrDiaAsistencia | undefined, fecha: string,
   }
 }
 
+/** `[RH.34.1]` El motivo con que llega «Comida distinta» desde la lista «Sin comer». RH lo puede cambiar. */
+export const MOTIVO_SIN_COMER = 'Trabajó corrido: no salió a comer';
+
+/**
+ * `[RH.34.1]` Lo que se pone en el globo al confirmar desde «Sin comer»: «Comida distinta» en 0 minutos (`[RH.19.1]`: la comida
+ * que no tomó cuenta como trabajo) y el motivo. Quién lo autorizó lo escribe RH, y otra persona la califica: no cuenta sola.
+ */
+export const confirmarSinComer = (): Pick<FormCaptura, 'incident_type' | 'minutos' | 'reason'> =>
+  ({ incident_type: 'comida_distinta', minutos: '0', reason: MOTIVO_SIN_COMER });
+
 /** `[RH.30.6]` Los minutos que cubriría con su saldo ese día (0 = no aplica, o no se pudo leer su saldo). Hoy no: no ha terminado. */
 const porUsar = (d: HrDiaAsistencia, fecha: string, hoy: string, saldoMin: number | null): number =>
   (fecha < hoy ? Math.max(0, Math.min(d.faltoPorSalirMin ?? 0, saldoMin ?? 0)) : 0);
