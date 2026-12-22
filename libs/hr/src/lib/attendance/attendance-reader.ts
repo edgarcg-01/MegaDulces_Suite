@@ -340,6 +340,27 @@ export async function estanciasDelRango(trx: Knex.Transaction, userIds: string[]
   return rows;
 }
 
+/**
+ * `[RH.34.2]` Todas las checadas de esas cuentas en el rango, por cuenta, plaza y día (hora local, `HH24:MI:SS` como
+ * `v_site_punches`). Arranca de los enrolamientos, igual que `estanciasDelRango`: lee por la llave de `attendance_logs`
+ * sólo lo de esas personas. Con la fecha real del reloj que la perdió (`[RH.26.4]`) y sin códigos `ignorado`.
+ */
+export async function checadasDeCuentas(trx: Knex.Transaction, userIds: string[], desde: string, hasta: string): Promise<Array<{ user_id: string; site_code: string; fecha: string; horas: string[] }>> {
+  if (!userIds.length) return [];
+  const { rows } = await trx.raw<{ rows: Array<{ user_id: string; site_code: string; fecha: string; horas: string[] }> }>(`
+    SELECT e.user_id, d.site_code, to_char(l.punched_local, 'YYYY-MM-DD') AS fecha,
+           array_agg(DISTINCT to_char(l.punched_local, 'HH24:MI:SS')) AS horas
+      FROM hr.device_enrollments e
+      JOIN hr.attendance_devices d ON d.tenant_id = e.tenant_id AND d.id = e.device_id
+      JOIN hr.v_attendance_logs_real l ON l.tenant_id = e.tenant_id AND l.device_id = e.device_id AND l.device_user_id = e.device_user_id
+     WHERE e.user_id = ANY(?::uuid[]) AND e.match_status <> 'ignorado' AND d.site_code IS NOT NULL
+       AND l.punched_at >= (?::date - 1)::timestamptz AND l.punched_at < (?::date + 2)::timestamptz
+       AND l.punched_local >= ?::date AND l.punched_local < (?::date + 1)
+       AND l.punched_local >= '${DATO_VALIDO_DESDE}'::date
+     GROUP BY 1, 2, 3`, [userIds, desde, hasta, desde, hasta]);
+  return rows.map((r) => ({ ...r, horas: [...r.horas].sort() }));
+}
+
 /** Un renglón por persona-día con todas sus horas (la pantalla de asistencia). */
 export async function diasPorPersona(trx: Knex.Transaction, siteCode: string, desde: string, hasta: string): Promise<FilaDia[]> {
   const { rows } = await trx.raw<{ rows: Array<{ codigo: string; nombre_reloj: string | null; fecha: string; horas: string[] }> }>(`

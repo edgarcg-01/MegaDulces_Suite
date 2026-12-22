@@ -376,6 +376,27 @@ export function salidasSinCapturar(
   return out.sort((a, b) => Number((b.saldoMin ?? 0) > 0) - Number((a.saldoMin ?? 0) > 0) || a.dia.fecha.localeCompare(b.dia.fecha) || nombre(a).localeCompare(nombre(b), 'es'));
 }
 
+/** `[RH.34.1]` Un día en que trabajó sin comer y nadie lo ha confirmado. */
+export interface SinComer { persona: HrPersonaAsistencia; dia: HrDiaAsistencia; comidaMin: number; extraMin: number; }
+
+/**
+ * `[RH.34.1]` Los días del periodo en que checó sólo entrada y salida y su horario trae comida (lo decide el servidor:
+ * `sinComerMin`). Sin hoy (no ha terminado) y sin el día que ya tiene una incidencia por calificar. Primero el que más
+ * horas extra le daría confirmarlo; luego por día y nombre. Nada cuenta solo: RH lo confirma y otra persona lo califica.
+ */
+export function sinComerSinConfirmar(d: HrAsistenciaResponse | null, hoy: string, pendientes: readonly SalidaPendiente[]): SinComer[] {
+  const out: SinComer[] = [];
+  for (const p of d?.personas ?? []) {
+    for (const dia of p.semanas.flatMap((s) => s.dias)) {
+      if (!dia.sinComerMin || !dia.extraSinComerMin || dia.fecha >= hoy) continue;
+      if (pendientes.some((i) => i.person_code === p.codigo && i.date_from <= dia.fecha && (i.date_to || i.date_from) >= dia.fecha)) continue;
+      out.push({ persona: p, dia, comidaMin: dia.sinComerMin, extraMin: dia.extraSinComerMin });
+    }
+  }
+  const nombre = (x: SinComer) => x.persona.nombreCompleto || x.persona.nombre;
+  return out.sort((a, b) => b.extraMin - a.extraMin || a.dia.fecha.localeCompare(b.dia.fecha) || nombre(a).localeCompare(nombre(b), 'es'));
+}
+
 // ── Agrupado por departamento ───────────────────────────────────────────────────────────────
 
 export const SIN_DEPARTAMENTO = 'SIN DEPARTAMENTO';

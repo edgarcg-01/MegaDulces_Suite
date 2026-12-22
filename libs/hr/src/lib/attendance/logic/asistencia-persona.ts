@@ -8,6 +8,7 @@ import { esPromotora, type ReglaConfig } from './tipos';
 import { tipoIncidencia } from './incidencias';
 import { minutosDeHHMM, rangoFechas, siguienteDia } from './fechas';
 import { semanaContraLey } from './jornada-legal';
+import { justificacionOtraPlaza } from './otra-plaza-cuenta';
 
 /**
  * Fase RH · `[RH.1.5]` — ASISTENCIA POR PERSONA, con las reglas del horario deducido. Lógica PURA.
@@ -138,6 +139,11 @@ export interface EntradaAsistencia {
    * Sólo excusan los que dicen vacaciones, incapacidad o permiso (`revisionExcusa`).
    */
   revisiones: Map<string, Map<string, string>>;
+  /**
+   * `[RH.34.2]` Por código y fecha: la plaza donde contó su día (checó primero allá). Aquí el día queda justificado, no es
+   * falta: sus checadas de ese día ya salieron del cálculo de esta plaza (`logic/otra-plaza-cuenta.ts`).
+   */
+  contoEnOtraPlaza?: Map<string, Map<string, string>>;
   incidencias: IncidenciaVigente[];
   diasExTrabajador?: number;
   ventanaHorarioDias?: number;
@@ -520,7 +526,11 @@ export function calcularAsistencia(e: EntradaAsistencia): AsistenciaPersonas {
     // Los días que RH ya justificó dejan de ser falta. Se descuentan aquí y no en
     // horario-deducido: ése es la REGLA y el justificante es una DECISIÓN de RH.
     // Mega Talento filtraba en la consulta; aquí se filtra en la regla, que es donde se prueba.
-    const excusadas = new Map([...(e.revisiones.get(cod) || new Map<string, string>())].filter(([, t]) => revisionExcusa(t)));
+    const excusadas = new Map([
+      // `[RH.34.2]` El día que contó en otra plaza: aquí no es falta. Un justificante de RH, si lo hay, manda.
+      ...[...(e.contoEnOtraPlaza?.get(cod) ?? new Map<string, string>())].map(([f, plaza]) => [f, justificacionOtraPlaza(plaza)] as [string, string]),
+      ...[...(e.revisiones.get(cod) || new Map<string, string>())].filter(([, t]) => revisionExcusa(t)),
+    ]);
     const incDeEl = incPorDia.get(cod) || new Map<string, IncidenciaDia[]>();
     let faltasJustificadas = 0;
     // Días que el cálculo tomó como descanso pero RH marcó "falta injustificada": manda RH.
@@ -617,6 +627,22 @@ export function calcularAsistencia(e: EntradaAsistencia): AsistenciaPersonas {
         }
         extraGanadas += extraMin;
         extraUsadasPeriodo += extraUsadas;
+        // `[RH.34.1]` TRABAJÓ SIN COMER Y NADIE LO HA CONFIRMADO (opción B, «sí» de Edgar 2026-12-22). Checó sólo entrada y
+        // salida un día que su horario trae comida: se PROPONE a RH, con las horas extra que le daría confirmarlo. No cuenta
+        // solo —quien olvidó checar la comida no cobra—: RH lo confirma con la «Comida distinta» en 0 de `[RH.19.1]`, que
+        // otra persona califica. Sólo con horario asignado, un día que le toca, sin «Horario distinto» ni comida ya
+        // autorizada, no el sábado (su comida es 0) y sólo si confirmarlo le da horas extra.
+        let sinComer: { sinComerMin: number; extraSinComerMin: number } | null = null;
+        if (asig && hDia && laboralesAsig && !hc && !d.horarioDistinto && !incs.some((i) => i.tipo === 'horario_distinto')
+          && minutosDe(incs, 'comida_distinta') === null && hDia.comidaMin > 0
+          && hd.diaSemana(d.fecha) !== 6 && laboralesAsig.includes(hd.diaSemana(d.fecha))
+          && (d.estado === 'a_tiempo' || d.estado === 'absorbido' || d.estado === 'retardo')
+          && d.marcas === 2 && det.comidaMin === null
+          && refMin !== null && jornadaDia !== null && det.salidaMin !== null && det.netasMin !== null) {
+          const bruto = det.salidaMin - (refMin + jornadaDia - hDia.comidaMin) - ((d.atrasoMin || 0) + (det.desayunoExcesoMin || 0));
+          const extraSi = bruto >= EXTRA_BLOQUE_MIN ? Math.min(EXTRA_MAX_DIA_MIN, Math.floor(bruto / EXTRA_BLOQUE_MIN) * EXTRA_BLOQUE_MIN) : 0;
+          if (extraSi > extraMin) sinComer = { sinComerMin: hDia.comidaMin, extraSinComerMin: extraSi };
+        }
         // `[RH.30.6]` Lo que podría cubrir con horas extra. Lo que ya está justificado (o ya usó horas ese día) no se vuelve a pedir.
         // `[RH.30.8]` Sólo con el día completo y de a pares: con checadas nones (salida no leída, o salió después de
         // medianoche) la última marca no es su salida. Y no el día que por «Cambio de descanso» o «Descanso» no trabajaba.
@@ -626,6 +652,7 @@ export function calcularAsistencia(e: EntradaAsistencia): AsistenciaPersonas {
           ? Math.min(salidaAntesMin as number, esperadoMin - netas) : 0;
         const extra = {
           ...(faltoPorSalir >= EXTRA_BLOQUE_MIN ? { faltoPorSalirMin: faltoPorSalir } : {}),
+          ...(sinComer ?? {}),
           comida: det.comida,
           horasNetas: formatHoras(netas),
           netasMin: netas || det.netasMin,
