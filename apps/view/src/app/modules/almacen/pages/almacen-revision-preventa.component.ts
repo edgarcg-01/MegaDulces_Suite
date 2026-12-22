@@ -7,6 +7,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
 import type {
+  PresaleReviewAddition,
   PresaleReviewDetail,
   PresaleReviewInboxResponse,
   PresaleReviewInboxRow,
@@ -14,7 +15,7 @@ import type {
   PresaleReviewSearchHit,
 } from '@megadulces/contracts';
 import { coincideBusqueda } from '@megadulces/ui-web';
-import { MOTIVOS_CAJA, MOTIVO_CAJA_POR_OMISION, NOTA_MOTIVO_MAX } from '@megadulces/contracts';
+import { MOTIVOS_AGREGAR_EN_CAJA, MOTIVOS_CAJA, MOTIVO_CAJA_POR_OMISION, NOTA_MOTIVO_MAX } from '@megadulces/contracts';
 import { MotivoChipsComponent } from '../shared/motivo-chips.component';
 import { JustificantesComponent } from '../shared/justificantes.component';
 import { camposDeMotivo, motivoDe, motivosIncompletos, pidenMotivoEnCaja, type MotivoLinea } from '../shared/motivos-preventa';
@@ -38,6 +39,7 @@ import {
   type ProgresoPedido,
   alEscanear,
   aplicar,
+  lecturaEscaner,
   cantidadTexto,
   cuerpoDeCierre,
   deshacer,
@@ -60,10 +62,12 @@ import {
   preguntaCantidad,
   textoPideQuitar,
   motivoAlQuitar,
+  sumaAlAgregar,
 } from '../revision-caja';
-import { coincidenciaDeCodigo, folioDeLectura, topeEnUnidad, type PresaleReviewPlace, type PresaleSubstituteCandidate, type PresaleSubstituteUnit } from '@megadulces/contracts';
+import { coincidenciaDeCodigo, folioDeLectura, topeEnUnidad, type PresaleReviewPlace, type PresaleReviewAddCandidate, type PresaleSubstituteCandidate, type PresaleSubstituteUnit } from '@megadulces/contracts';
 import { motivoHttp } from '../shared/http-motivo';
-import { esFolioDeSuite } from '../pedido-etiqueta-impresion';
+import { esFolioDeSuite, type DatosEtiquetaPedido } from '../pedido-etiqueta-impresion';
+import type { PapelExtra } from '../../comercial/ticket-venta';
 import { cuantasValidas, nivelesDeEspera } from '../lugares-espera';
 import { EtiquetaPedidoService } from '../etiqueta-pedido.service';
 import { AvisoCajaRutaComponent } from '../components/aviso-caja-ruta.component';
@@ -71,6 +75,7 @@ import { CobrarKeplerComponent } from '../components/cobrar-kepler.component';
 import { TicketDelPedidoComponent } from '../components/ticket-del-pedido.component';
 import { botonDe, campoActivo, escribeFueraDelCampo, moverCon, teclaDe } from '../teclas-revision';
 import { PermissionsService } from '../../../core/services/permissions.service';
+import { tocarSenal, type Reproductor } from '../../../shared/senal-de-escaneo';
 import { Permission } from '../../../core/constants/permissions';
 
 /** Cada cuánto se vuelve a pedir la bandeja mientras se ve: así llegan solos los pedidos que el surtidor termina. */
@@ -84,7 +89,16 @@ const LLAVE = 'mcp10:revision:';
 type AvanceGuardado = ProgresoPedido & {
   de?: string | null; motivos?: Record<string, MotivoLinea>; conteo?: { key: string; texto: string; por: Identificacion } | null;
   porQuitar?: string | null;
+  /** `[MCP.77]` Lo agregado en caja: sobrevive a una recarga como lo demás del avance. */
+  agregados?: AgregadoCaja[];
 };
+
+/** `[MCP.77]` D1: un producto que la caja agrega aunque no faltara nada, con su motivo. */
+interface AgregadoCaja {
+  product_id: string; product_name: string; sku: string | null; unit: string; factor: number; contado: number; por: Identificacion;
+  motivo: MotivoLinea;
+}
+const MOTIVO_AGREGAR_POR_OMISION = 'cliente_lo_pidio';
 
 const pesos = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
 const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', hour12: false });
@@ -120,6 +134,12 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
 export function textoLugar(p: PresaleReviewPlace | null | undefined): string | null {
   if (!p || !p.code || p.nivel == null) return null;
   return `N${p.nivel} · ${p.code} · ${p.tier === 'piso' ? 'piso' : 'repisa'}`;
+}
+
+/** `[MCP.77]` El modo escáner se recuerda en el equipo: el celular con lector lo deja puesto. */
+const LLAVE_MODO_ESCANER = 'rv-modo-escaner';
+function leerModoEscaner(): boolean {
+  try { return typeof localStorage !== 'undefined' && localStorage.getItem(LLAVE_MODO_ESCANER) === '1'; } catch { return false; }
 }
 
 @Component({
@@ -363,7 +383,11 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
               </div>
               <!-- [MCP.40.3.1] Quien tiene la clave cobra aquí el pedido ya revisado: la Suite escribe el ticket en Kepler. -->
               @if (puedeCobrarEnKepler) {
-                <app-cobrar-kepler [orderId]="d.order.order_id" [cliente]="d.order.customer_name || ''" (cobrado)="alCobrarEnKepler(d, $event)"></app-cobrar-kepler>
+                <app-cobrar-kepler [orderId]="d.order.order_id" [cliente]="d.order.customer_name || ''" [etiqueta]="papelParaCobro(d.order.order_id)" (etiquetaTomada)="alTomarEtiqueta()" (cobrado)="alCobrarEnKepler(d, $event)"></app-cobrar-kepler>
+                <!-- [MCP.77.4] La etiqueta espera al cobro para salir con el ticket: se dice, para que no la busque en la impresora. -->
+                @if (etiquetaParaCobro()?.orderId === d.order.order_id) {
+                  <p class="rv-nota" role="note"><i class="pi pi-print" aria-hidden="true"></i><span>La etiqueta del pedido sale junto con el ticket al cobrar. Si no lo cobras, sale al dejar el pedido.</span></p>
+                }
                 <!-- [MCP.40.3.1] Al terminar la revisión se queda aquí para cobrar; de aquí se sigue. -->
                 @if (otros()[0]; as sig) {
                   <button type="button" class="rv-btn" data-tecla="F9" aria-keyshortcuts="F9" (click)="abrir(sig.order_id)">Seguir con el siguiente · {{ sig.code }}</button>
@@ -384,8 +408,14 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
               <!-- [MCP.10.3] El lector escribe aquí; también se escribe a mano: código, SKU o nombre. Si el campo
                    pierde el foco se dice: un escaneo perdido no avisa. -->
               <div class="rv-scan" [class.rv-contando]="!!editando()">
-                <label class="rv-scan-l" for="rv-scan-in"><i class="pi pi-barcode" aria-hidden="true"></i> Escanea o escribe: código, SKU o nombre</label>
-                <input #escaner id="rv-scan-in" class="rv-scan-in" type="text" inputmode="search" autocomplete="off" enterkeyhint="search"
+                <div class="rv-scan-cab">
+                  <label class="rv-scan-l" for="rv-scan-in"><i class="pi pi-barcode" aria-hidden="true"></i> {{ modoEscaner() ? 'Escanea cada producto: cada lectura suma' : 'Escanea o escribe: código, SKU o nombre' }}</label>
+                  <!-- [MCP.77] Modo escáner: el celular con lector integrado; cada lectura cuenta y no se abre el teclado. -->
+                  <button type="button" class="rv-modo" [attr.aria-pressed]="modoEscaner()" (click)="cambiarModoEscaner()">
+                    <i class="pi" [class.pi-check-square]="modoEscaner()" [class.pi-stop]="!modoEscaner()" aria-hidden="true"></i> Sólo escáner
+                  </button>
+                </div>
+                <input #escaner id="rv-scan-in" class="rv-scan-in" type="text" [attr.inputmode]="modoEscaner() ? 'none' : 'search'" autocomplete="off" enterkeyhint="search"
                        (input)="alEscribir($event)" (keydown.enter)="alEnter($event)" (keydown.escape)="limpiarBusqueda()" />
                 <label class="rv-scan-off" for="rv-scan-in">El lector no está listo: toca aquí antes de escanear.</label>
                 @if (!hayCodigos()) {
@@ -404,7 +434,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                   } @else if (o.estado === 'error') {
                     <p class="rv-scan-msg rv-scan-warn"><i class="pi pi-info-circle" aria-hidden="true"></i><span>«{{ o.q }}» no está en este pedido y no pude buscar en los otros. Revisa la conexión e inténtalo otra vez.</span></p>
                   } @else if (!o.hits.length) {
-                    <p class="rv-scan-msg rv-scan-mal"><i class="pi pi-times" aria-hidden="true"></i><span>«{{ o.q }}» no está en este pedido ni en los otros por revisar{{ o.truncated ? ' (busqué sólo en los primeros)' : '' }}. Apártalo.</span></p>
+                    <p class="rv-scan-msg rv-scan-mal"><i class="pi pi-times" aria-hidden="true"></i><span>«{{ o.q }}» no está en este pedido ni en los otros por revisar{{ o.truncated ? ' (busqué sólo en los primeros)' : '' }}. Apártalo, o agrégalo si el cliente lo quiere.</span></p>
                   } @else {
                     <p class="rv-scan-msg rv-scan-warn"><i class="pi pi-info-circle" aria-hidden="true"></i><span>«{{ o.q }}» no es de este pedido. Está en {{ o.hits.length === 1 ? 'este otro' : 'estos ' + o.hits.length }}:</span></p>
                     <ul class="rv-hits">
@@ -420,7 +450,16 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                     @if (o.truncated) { <p class="rv-scan-sin">Hay más coincidencias: escribe más del nombre para acotar.</p> }
                   }
                 }
+                <!-- [MCP.77] D1: lo leído que no viene en el pedido se puede agregar ahí mismo, sin esperar al final. -->
+                @if (otrosPedidos(); as o) {
+                  @if (o.estado !== 'buscando' && !agregando()) {
+                    <button type="button" class="rv-btn rv-btn-sm" (click)="agregarLoLeido(o.q)"><i class="pi pi-plus" aria-hidden="true"></i> El cliente lo quiere: agregarlo al pedido</button>
+                  }
+                }
               </div>
+              @if (actual() && (agregando() || agregados().length)) {
+                <ng-container *ngTemplateOutlet="bloqueAgregar"></ng-container>
+              }
               @if (progreso().hist.length && !editando()) {
                 <button type="button" class="rv-btn rv-btn-atras" data-tecla="F7" aria-keyshortcuts="F7" (click)="anterior()"><i class="pi pi-arrow-left" aria-hidden="true"></i> Anterior</button>
               }
@@ -657,6 +696,7 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
                                         [etiqueta]="'Por qué no se cobra todo de ' + l.product_name" (cambio)="ponerMotivo(l.key, $event)"></app-motivo-chips>
                     </div>
                   }
+                  <ng-container *ngTemplateOutlet="bloqueAgregar"></ng-container>
                   @if (esFolioDeSuite(d.order.code)) {
                     <button type="button" class="rv-btn" [disabled]="imprimiendo()" (click)="imprimirEtiqueta(d)">
                       <i class="pi pi-print" aria-hidden="true"></i> Imprimir la etiqueta del pedido
@@ -746,6 +786,86 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
         }
       }
     </div>
+    <!-- [MCP.77] D1: «Agregar un producto», el mismo bloque al final de la revisión y a la mitad (lo leído que no es del pedido). -->
+    <ng-template #bloqueAgregar>
+          <!-- [MCP.77] D1: el cliente quiere algo más o aceptó un cambio: se agrega con su motivo y su precio de Kepler. -->
+          @if (agregados().length) {
+            <div class="rv-agregados" role="group" aria-label="Productos agregados en caja">
+              <span class="rv-aviso">Se agrega al pedido:</span>
+              <ul class="rv-hits">
+                @for (a of agregados(); track a.product_id; let i = $index) {
+                  <li class="rv-agregado">
+                    <span class="rv-hit-n">{{ cantidadTexto(a.contado, a.unit) }} de {{ a.product_name }}<small>{{ motivoAgregarTxt(a.motivo) }}</small></span>
+                    <button type="button" class="rv-btn rv-btn-sm rv-btn-mal" (click)="quitarAgregado(i)" [attr.aria-label]="'Quitar ' + a.product_name + ' de lo agregado'">Quitar</button>
+                  </li>
+                }
+              </ul>
+            </div>
+          }
+          @if (agregando(); as ag) {
+            <div class="rv-cambio" role="group" aria-label="Agregar un producto al pedido">
+              @if (ag.elegido; as e) {
+                @if (e.c.units.length > 1) {
+                  <div class="rv-unidades" role="radiogroup" [attr.aria-label]="'Unidad de ' + e.c.product_name">
+                    @for (u of e.c.units; track u.unit) {
+                      <button type="button" role="radio" class="rv-unidad" [class.on]="u.unit === e.unit" [attr.aria-checked]="u.unit === e.unit"
+                              (pointerdown)="$event.preventDefault()" (click)="unidadAgregar(u)">
+                        {{ u.unit }}@if (u.factor > 1) { <small>de {{ u.factor }}</small> }@if (u.price != null) { <small>{{ u.price | currency:'MXN':'symbol-narrow':'1.2-2' }}</small> }
+                      </button>
+                    }
+                  </div>
+                }
+                <!-- [MCP.77] D2: con «Sólo escáner», cada lectura suma lo que trae su código (pieza o caja); teclear sigue abajo. -->
+                @if (modoEscaner()) {
+                  <label class="rv-scan-l" for="rv-ag-lee"><i class="pi pi-barcode" aria-hidden="true"></i> Escanea cada {{ e.c.product_name }}: cada lectura suma</label>
+                  <input id="rv-ag-lee" class="rv-scan-in" type="text" inputmode="none" autocomplete="off" enterkeyhint="done"
+                         (keydown.enter)="leerAlAgregar($event)" (keydown.escape)="cancelarAgregar()" />
+                  @if (ag.lectura; as lx) {
+                    <p class="rv-scan-msg" [class.rv-scan-ok]="lx.tono === 'ok'" [class.rv-scan-warn]="lx.tono === 'warn'" role="status">
+                      <i class="pi" [class.pi-check]="lx.tono === 'ok'" [class.pi-info-circle]="lx.tono === 'warn'" aria-hidden="true"></i><span>{{ lx.texto }}</span>
+                    </p>
+                  }
+                }
+                <label class="rv-pregunta" for="rv-ag-conteo">¿Cuántos de {{ e.c.product_name }} agregas? <small>en {{ unidadTexto(2, e.unit) }}</small></label>
+                <input id="rv-ag-conteo" class="rv-conteo-in" type="text" autocomplete="off" enterkeyhint="done"
+                       [attr.inputmode]="esPesable(e.unit) ? 'decimal' : 'numeric'" [value]="ag.texto"
+                       (input)="alTeclearAgregar($event)" (keydown.enter)="guardarAgregado($event)" (keydown.escape)="cancelarAgregar()" />
+                @if (errorAgregar(); as msg) { <p class="rv-scan-msg rv-scan-mal"><i class="pi pi-times" aria-hidden="true"></i><span>{{ msg }}</span></p> }
+                <div class="rv-motivo">
+                  <b>¿Por qué se agrega?</b>
+                  <app-motivo-chips [opciones]="motivosAgregar" [valor]="ag.motivo" [idBase]="'rv-ag-mot'"
+                                    [etiqueta]="'Por qué se agrega ' + e.c.product_name" (cambio)="motivoDeAgregar($event)"></app-motivo-chips>
+                </div>
+                <button type="button" class="rv-btn rv-btn-ok" [disabled]="!!errorAgregar() || !ag.texto.trim() || motivoAgregarIncompleto()" (click)="guardarAgregado($event)">Agregar al pedido</button>
+              } @else {
+                <label class="rv-scan-l" for="rv-ag-q"><i class="pi pi-plus" aria-hidden="true"></i> ¿Qué agregas al pedido?</label>
+                <input id="rv-ag-q" class="rv-scan-in" type="text" [attr.inputmode]="modoEscaner() ? 'none' : 'search'" autocomplete="off" enterkeyhint="search"
+                       placeholder="Escanéalo, escribe el SKU o el nombre" (keydown.enter)="buscarAgregar($event)" (keydown.escape)="cancelarAgregar()" />
+                @if (ag.estado === 'buscando') {
+                  <p class="rv-scan-msg"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i><span>Buscando…</span></p>
+                } @else if (ag.estado === 'error') {
+                  <p class="rv-scan-msg rv-scan-warn"><i class="pi pi-info-circle" aria-hidden="true"></i><span>{{ ag.error }}</span></p>
+                } @else if (ag.q && !ag.candidatos.length) {
+                  <p class="rv-scan-msg"><i class="pi pi-info-circle" aria-hidden="true"></i><span>Nada coincide con «{{ ag.q }}» con precio en esta sucursal, o ya está en el pedido.</span></p>
+                } @else if (ag.candidatos.length) {
+                  <ul class="rv-hits">
+                    @for (c of ag.candidatos; track c.product_id) {
+                      <li>
+                        <button type="button" class="rv-hit" (click)="elegirAgregar(c)">
+                          <span class="rv-hit-n">{{ c.product_name }}<small>{{ c.sku ? 'SKU ' + c.sku : '' }}@if (c.units[0]; as u) { · {{ u.price != null ? (u.price | currency:'MXN':'symbol-narrow':'1.2-2') + ' / ' + u.unit + ' (precio de Kepler)' : u.unit }} }{{ c.stock_state === 'sin_dato' ? ' · existencia sin dato' : '' }}</small></span>
+                          <span class="rv-hit-go">Agregar <i class="pi pi-arrow-right" aria-hidden="true"></i></span>
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                }
+              }
+              <button type="button" class="rv-btn rv-btn-sm" (click)="cancelarAgregar()">Cancelar</button>
+            </div>
+          } @else {
+            <button type="button" class="rv-btn" (click)="abrirAgregar()"><i class="pi pi-plus" aria-hidden="true"></i> Agregar un producto</button>
+          }
+    </ng-template>
   `,
   styles: [`
     :host { display: block; container-type: inline-size; }
@@ -911,6 +1031,12 @@ export function textoLugar(p: PresaleReviewPlace | null | undefined): string | n
     .rv-items-h { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-lg); font-weight: 800; color: var(--text-main); }
     /* [MCP.10.3] El campo del lector. Sin foco se pone ámbar y lo dice: el escáner escribiría en ningún lado. */
     .rv-scan { display: flex; flex-direction: column; gap: var(--sp-1); margin-bottom: var(--sp-3); scroll-margin-top: var(--sp-6); }
+    .rv-agregados { display: flex; flex-direction: column; gap: var(--sp-1); }
+    .rv-agregado { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+    .rv-scan-cab { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
+    .rv-modo { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--tap-min); padding: 0 var(--sp-3); border: 1px solid var(--border-color);
+      border-radius: var(--r-md); background: transparent; color: var(--text-main); font-size: var(--fs-body); cursor: pointer; }
+    .rv-modo[aria-pressed='true'] { border-color: var(--action); color: var(--action); font-weight: 700; }
     .rv-scan-l { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); font-weight: 700; color: var(--text-main); }
     .rv-scan-in { min-height: var(--tap-min); padding: 0 var(--sp-3); border: 2px solid var(--border-color); border-radius: var(--r-md);
       background: var(--card-bg); color: var(--text-main); font-family: var(--font-mono); font-size: var(--fs-lg); }
@@ -1070,6 +1196,12 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   readonly avisoEtiqueta = signal<string | null>(null);
   /** `[MCP.32]` Mientras se arma la etiqueta (el QR se baja la primera vez): un toque, una impresión. */
   readonly imprimiendo = signal(false);
+  /**
+   * `[MCP.77.4]` La etiqueta del pedido recién revisado espera al cobro para salir en el mismo envío que el ticket (el dev,
+   * 2026-12-21: «quiero que salgan al mismo tiempo»). Sólo para quien cobra aquí; quien no cobra la recibe al terminar (MCP.51).
+   * `papel` es `null` mientras se arma (la liga tarda hasta 4 s): si se cobra antes, la etiqueta sale sola al dejar el pedido.
+   */
+  readonly etiquetaParaCobro = signal<{ orderId: string; datos: DatosEtiquetaPedido; papel: PapelExtra | null } | null>(null);
   readonly sePuedeEscanear = sePuedeEscanear;
   readonly cuentaPiezaPorPieza = cuentaPiezaPorPieza;
   readonly puedeQuitarse = puedeQuitarse;
@@ -1324,6 +1456,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
 
   ngOnInit(): void {
     this.cargar();
+    // [MCP.77.4] Salir de Revisión por el menú sin cobrar: la etiqueta pendiente sale igual.
+    this.destroyRef.onDestroy(() => this.soltarEtiquetaPendiente());
     if (!this.route.snapshot?.queryParamMap?.get('pedido')) this.enfocarEtiqueta();
     encuestarVisible(REFRESCO_MS, () => this.cargar(true), { destroyRef: this.destroyRef, zone: this.zone });
     // `?pedido=<id>` abre el pedido; volver atrás en el navegador regresa a la lista.
@@ -1362,6 +1496,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   abrir(orderId: string, navegar = true): void {
     if (navegar && this.ocupadoCobrando()) return;
     if (navegar) { this.router.navigate([], { relativeTo: this.route, queryParams: { pedido: orderId } }); return; }
+    this.soltarEtiquetaPendiente(orderId);
     this.abierto.set(orderId);
     this.detalle.set(null);
     // [MCP.18] Las llaves «borrado:N» se repiten entre pedidos: los motivos son de UN pedido.
@@ -1384,6 +1519,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
         // [MCP.42] Un progreso de antes del conteo obligatorio se sanea: lo «resuelto» sin conteo se vuelve a contar.
         this.progreso.set(guardado ? sanearProgreso(d.lines, guardado) : progresoInicial(d.lines));
         this.motivosLinea.set(guardado?.motivos ?? {});
+        this.agregados.set(Array.isArray(guardado?.agregados) ? guardado!.agregados : []);
+        this.agregando.set(null);
         const pq = guardado?.porQuitar;
         if (pq && d.lines.some((x) => x.key === pq && x.removal_request) && !resuelto(this.progreso().marcas[pq])) this.porQuitar.set(pq);
         this.detalle.set(d);
@@ -1433,7 +1570,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
 
   /** `[MCP.69]` Cerrar o recargar a medio cobro: el navegador pregunta. */
   alCerrarVentana(ev: BeforeUnloadEvent): void {
-    if (this.panelCobro()?.cobrando()) ev.preventDefault();
+    // [MCP.77.4] Una etiqueta esperando al cobro no sale si se recarga o se cierra (no hay onDestroy): se pregunta antes.
+    if (this.panelCobro()?.cobrando() || this.etiquetaParaCobro()) ev.preventDefault();
   }
 
   /**
@@ -1520,6 +1658,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     const d = this.detalle();
     if (!d || d.order.state === 'revisado') return true;
     const q = String(texto ?? '').trim();
+    if (this.modoEscaner()) return this.leerConEscaner(d.lines, q);
     // [MCP.42] Escanear (o escribir SKU o nombre) sólo IDENTIFICA: el producto se abre para que la cajera teclee
     // cuántos vienen. Hasta aquí un escaneo marcaba «bien» o «completo» con lo PEDIDO, y cobraba lo que no llegó.
     const { escaneo } = alEscanear(d.lines, this.progreso(), q);
@@ -1589,6 +1728,85 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     return limpiar;
   }
 
+  /** `[MCP.77]` La cajera con lector integrado: sólo escanea. Se recuerda por equipo, no por persona. */
+  readonly modoEscaner = signal<boolean>(leerModoEscaner());
+  private readonly reproductor: Reproductor = { audio: null };
+
+  cambiarModoEscaner(): void {
+    const v = !this.modoEscaner();
+    this.modoEscaner.set(v);
+    try { localStorage.setItem(LLAVE_MODO_ESCANER, v ? '1' : '0'); } catch { /* sin almacenamiento: dura lo que la pantalla */ }
+    this.editando.set(null);
+    this.avisoEscaneo.set(null);
+    const campo = this.escanerInput()?.nativeElement;
+    if (campo) campo.focus({ preventScroll: true });
+  }
+
+  /**
+   * `[MCP.77]` Una lectura en modo escáner: SUMA lo que trae el código (`lecturaEscaner`) y lo dice con sonido,
+   * vibración y texto. Lo que no puede sumar (sin factor, pesable) abre el conteo como siempre: ahí sí hay teclado.
+   */
+  private leerConEscaner(lines: PresaleReviewLine[], q: string): boolean {
+    const r = lecturaEscaner(lines, q);
+    if (r.tipo === 'vacio') return true;
+    this.editando.set(null);
+    this.otrosPedidos.set(null);
+    let aviso: { tono: 'ok' | 'info' | 'warn' | 'mal'; texto: string };
+    switch (r.tipo) {
+      case 'suma': {
+        const l = r.line;
+        this.elegido.set(l.key);
+        this.cambiar(aplicar(this.progreso(), l, { tipo: 'leido', n: r.n }));
+        const n = this.marca(l)?.contado ?? 0;
+        const estado = this.estadoDe(l);
+        const cuenta = `${cantidadTexto(n, l.unit)} de ${cantidadTexto(l.ordered, l.unit)}`;
+        if (estado === 'sobra') aviso = { tono: 'warn', texto: `${l.product_name}: ${cuenta}. Sobra.` };
+        else if (n >= l.ordered) aviso = { tono: 'ok', texto: `${l.product_name}: ${cuenta}. Completo.` };
+        else aviso = { tono: 'info', texto: `${l.product_name}: ${cuenta}.` };
+        tocarSenal(estado === 'sobra' ? 'pregunta' : n >= l.ordered ? 'anotado' : 'reconocido', this.reproductor);
+        if (resuelto(this.progreso().marcas[l.key])) this.elegido.set(null);
+        break;
+      }
+      case 'no_suma': {
+        const l = r.line;
+        this.elegido.set(l.key);
+        if (r.motivo === 'sin_factor' || esPesable(l.unit)) {
+          // Se identifica y se cuenta con teclado: el pesable (D2) y el código que no dice cuántas trae.
+          this.abrirConteo(l, 'codigo');
+          aviso = { tono: 'info', texto: `${l.product_name}: escribe cuántos vienen y presiona Enter.` };
+          tocarSenal('reconocido', this.reproductor);
+        } else {
+          aviso = { tono: 'warn', texto: `${l.product_name}: ${r.texto}` };
+          tocarSenal('pregunta', this.reproductor);
+        }
+        break;
+      }
+      case 'varios':
+        aviso = { tono: 'warn', texto: `Ese código es de ${r.lines.length} productos de este pedido: toca el correcto en la lista.` };
+        tocarSenal('pregunta', this.reproductor);
+        break;
+      case 'no_es': {
+        const folio = folioDeLectura(q);
+        if (folio) {
+          const msg = this.abrirPorFolio(folio);
+          if (msg) aviso = { tono: 'warn', texto: msg };
+          else return true;
+          break;
+        }
+        aviso = { tono: 'mal', texto: `«${q}» no es de este pedido. No se sumó: apártalo, o agrégalo si el cliente lo quiere.` };
+        tocarSenal('error', this.reproductor);
+        this.buscarEnOtros(q);
+        break;
+      }
+      default:
+        return true;
+    }
+    this.avisoEscaneo.set(aviso);
+    this.anuncio.set(aviso.texto);
+    this.listoParaEscanear();
+    return true;
+  }
+
   /**
    * `[MCP.33]` Enter en el campo de la etiqueta (lista). Lo que no es etiqueta de pedido o no está en la lista
    * lo DICE; un pedido encontrado se abre. El campo se limpia siempre para la siguiente lectura.
@@ -1631,9 +1849,10 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   imprimirEtiqueta(d: PresaleReviewDetail, lugar?: PresaleReviewPlace | null): void {
     if (this.imprimiendo()) return;
     this.imprimiendo.set(true);
-    const o = d.order;
+    // [MCP.77.4] Imprimirla a mano ya la entrega: no vuelve a salir con el ticket.
+    if (this.etiquetaParaCobro()?.orderId === d.order.order_id) this.etiquetaParaCobro.set(null);
     this.etiquetas.imprimir(
-      { folio: o.code, cliente: o.customer_name, vendedor: o.seller_name, entrega: o.requested_delivery_date, productos: d.lines.length, lugar: textoLugar(lugar) },
+      this.datosEtiqueta(d, lugar),
       () => { this.imprimiendo.set(false); this.listoParaEscanear(); },
     ).then((r) => {
       if (r === 'sin_liga') this.toast.add({ severity: 'warn', summary: 'La etiqueta salió sin la liga: la cámara del celular no abrirá el pedido (la pistola sí). Reimprímela cuando vuelva la red.', life: 8000 });
@@ -1641,6 +1860,49 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
       this.imprimiendo.set(false);
       this.toast.add({ severity: 'error', summary: 'No se pudo armar la etiqueta. Inténtalo otra vez.', life: 6000 });
     });
+  }
+
+  private datosEtiqueta(d: PresaleReviewDetail, lugar?: PresaleReviewPlace | null): DatosEtiquetaPedido {
+    const o = d.order;
+    return { folio: o.code, cliente: o.customer_name, vendedor: o.seller_name, entrega: o.requested_delivery_date, productos: d.lines.length, lugar: textoLugar(lugar) };
+  }
+
+  /** `[MCP.77.4]` Al terminar la revisión: quien cobra aquí la recibe con el ticket; quien no, al momento (MCP.51). */
+  private etiquetaAlTerminar(d: PresaleReviewDetail, lugar?: PresaleReviewPlace | null): void {
+    if (!this.puedeCobrarEnKepler) { this.imprimirEtiqueta(d, lugar); return; }
+    const orderId = d.order.order_id;
+    this.soltarEtiquetaPendiente(orderId);
+    const datos = this.datosEtiqueta(d, lugar);
+    this.etiquetaParaCobro.set({ orderId, datos, papel: null });
+    // Por promesa también lo que falla al llamarlo: cualquier falla cae en el camino de siempre (`catch`).
+    Promise.resolve().then(() => this.etiquetas.armar(datos)).then((r) => {
+      if (this.etiquetaParaCobro()?.orderId !== orderId) return;
+      this.etiquetaParaCobro.set({ orderId, datos, papel: r.papel });
+      if (r.liga === 'sin_liga') this.toast.add({ severity: 'warn', summary: 'La etiqueta va a salir sin la liga: la cámara del celular no abrirá el pedido (la pistola sí). Reimprímela cuando vuelva la red.', life: 8000 });
+    }).catch(() => {
+      // No se pudo armar: no se espera al cobro, se intenta como siempre (y si falla, lo dice).
+      if (this.etiquetaParaCobro()?.orderId !== orderId) return;
+      this.etiquetaParaCobro.set(null);
+      this.imprimirEtiqueta(d, lugar);
+    });
+  }
+
+  papelParaCobro(orderId: string): PapelExtra | null {
+    const p = this.etiquetaParaCobro();
+    return p && p.orderId === orderId ? p.papel : null;
+  }
+
+  /** `[MCP.77.4]` El cobro se la llevó: sale con el ticket (o sola, si el ticket no sale). */
+  alTomarEtiqueta(): void {
+    this.etiquetaParaCobro.set(null);
+  }
+
+  /** `[MCP.77.4]` Se deja el pedido sin cobrarlo: la etiqueta sale ahora. Nunca se queda un pedido revisado sin etiqueta. */
+  private soltarEtiquetaPendiente(salvo?: string): void {
+    const p = this.etiquetaParaCobro();
+    if (!p || p.orderId === salvo) return;
+    this.etiquetaParaCobro.set(null);
+    this.etiquetas.imprimir(p.datos).catch(() => undefined);
   }
 
   /** `[MCP.10.3]` Lo abre y vuelve a buscar ahí lo mismo, para que quede señalado sin escanear otra vez. */
@@ -1844,6 +2106,170 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     afterNextRender(() => this.host.nativeElement.querySelector<HTMLInputElement>('#rv-sus-conteo')?.focus({ preventScroll: true }), { injector: this.injector });
   }
 
+  // ── [MCP.77] D1: agregar un producto que no venía en el pedido (el cliente lo pidió o aceptó un cambio) ───────
+  readonly motivosAgregar = MOTIVOS_AGREGAR_EN_CAJA;
+  readonly agregados = signal<AgregadoCaja[]>([]);
+  readonly agregando = signal<{
+    q: string; estado: 'inicio' | 'buscando' | 'listo' | 'error'; error?: string; candidatos: PresaleReviewAddCandidate[];
+    elegido?: { c: PresaleReviewAddCandidate; unit: string; factor: number; por: Identificacion }; texto: string; motivo: MotivoLinea;
+    /** `[MCP.77]` D2: lo escaneado, en piezas (ausente = se tecleó) y qué dijo la última lectura. */
+    piezas?: number; lectura?: { tono: 'ok' | 'warn'; texto: string } | null;
+  } | null>(null);
+
+  abrirAgregar(): void {
+    this.agregando.set({ q: '', estado: 'inicio', candidatos: [], texto: '', motivo: { reason: MOTIVO_AGREGAR_POR_OMISION, note: '' } });
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLInputElement>('#rv-ag-q')?.focus({ preventScroll: true }), { injector: this.injector });
+  }
+
+  cancelarAgregar(): void {
+    this.agregando.set(null);
+    this.listoParaEscanear();
+  }
+
+  buscarAgregar(ev: Event): void {
+    ev.preventDefault();
+    const d = this.detalle();
+    const ag = this.agregando();
+    const campo = ev.target as HTMLInputElement;
+    if (!d || !ag || campo.value.trim().length < 2) return;
+    const q = campo.value.trim();
+    campo.value = '';
+    this.buscarParaAgregar(q);
+  }
+
+  /** `[MCP.77]` D1: lo escaneado o escrito que no viene en el pedido: se abre «Agregar» con eso ya buscado. */
+  agregarLoLeido(q: string): void {
+    this.otrosPedidos.set(null);
+    this.avisoEscaneo.set(null);
+    this.agregando.set({ q: '', estado: 'inicio', candidatos: [], texto: '', motivo: { reason: MOTIVO_AGREGAR_POR_OMISION, note: '' } });
+    this.buscarParaAgregar(q);
+  }
+
+  private buscarParaAgregar(q: string): void {
+    const d = this.detalle();
+    const ag = this.agregando();
+    if (!d || !ag || q.length < 2) return;
+    this.agregando.set({ ...ag, q, estado: 'buscando', candidatos: [] });
+    this.api.addCandidates(d.order.order_id, q).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        const x = this.agregando();
+        if (!x || x.q !== q) return;
+        // Lo que ya se agregó no se ofrece otra vez: se cuenta en lo agregado.
+        const ya = new Set(this.agregados().map((a) => a.product_id));
+        const data = r.data.filter((c) => !ya.has(c.product_id));
+        this.agregando.set({ ...x, estado: 'listo', candidatos: data });
+        // Lo escaneado o el SKU exacto se elige solo (se tiene en la mano); el nombre deja escoger.
+        const unico = data.length === 1 && (data[0].sku === q || /^\d{8,}$/.test(q)) ? data[0] : null;
+        if (unico) {
+          this.elegirAgregar(unico);
+          // [MCP.77] D2: con «Sólo escáner», la lectura que lo encontró ya es la primera pieza (o caja).
+          if (this.modoEscaner() && /^\d{8,}$/.test(q)) this.aplicarLecturaAgregar(q);
+        }
+      },
+      error: (e) => {
+        const x = this.agregando();
+        if (x && x.q === q) this.agregando.set({ ...x, estado: 'error', error: motivoHttp(e, 'buscar el producto') });
+      },
+    });
+  }
+
+  elegirAgregar(c: PresaleReviewAddCandidate): void {
+    const ag = this.agregando();
+    const u = c.units[0];
+    if (!ag || !u) return;
+    const por: Identificacion = c.sku === ag.q ? 'sku' : /^\d{8,}$/.test(ag.q) ? 'codigo' : 'busqueda';
+    this.agregando.set({ ...ag, elegido: { c, unit: u.unit, factor: u.factor, por }, texto: '', piezas: undefined, lectura: null });
+    // [MCP.77] D2: con «Sólo escáner» el foco va al lector (cada lectura suma); si no, a teclear cuántos.
+    const campo = this.modoEscaner() ? '#rv-ag-lee' : '#rv-ag-conteo';
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLInputElement>(campo)?.focus({ preventScroll: true }), { injector: this.injector });
+  }
+
+  unidadAgregar(u: PresaleSubstituteUnit): void {
+    const ag = this.agregando();
+    if (!ag?.elegido) return;
+    this.agregando.set({ ...ag, elegido: { ...ag.elegido, unit: u.unit, factor: u.factor }, piezas: undefined, lectura: null });
+  }
+
+  alTeclearAgregar(ev: Event): void {
+    const ag = this.agregando();
+    // Teclear manda: lo escaneado deja de contar aparte.
+    if (ag) this.agregando.set({ ...ag, texto: (ev.target as HTMLInputElement).value, piezas: undefined, lectura: null });
+  }
+
+  /** `[MCP.77]` D2: una lectura del lector mientras se agrega (el campo no abre teclado). */
+  leerAlAgregar(ev: Event): void {
+    ev.preventDefault();
+    const campo = ev.target as HTMLInputElement;
+    const q = campo.value.trim();
+    campo.value = '';
+    if (q) this.aplicarLecturaAgregar(q);
+  }
+
+  /** Suma lo que trae el código leído (D2.1), o dice por qué no (D2.2, D2.3). Lo de antes, en piezas: lo escaneado o lo tecleado. */
+  private aplicarLecturaAgregar(q: string): void {
+    const ag = this.agregando();
+    const e = ag?.elegido;
+    if (!ag || !e) return;
+    const t = ag.texto.trim() ? leerConteo(ag.texto, e.unit) : null;
+    const antes = ag.piezas ?? (t && 'n' in t && t.n > 0 ? t.n * e.factor : 0);
+    const r = sumaAlAgregar(e.c, antes, q);
+    if (r.tipo === 'no_suma') {
+      this.agregando.set({ ...ag, lectura: { tono: 'warn', texto: r.texto } });
+      this.anuncio.set(r.texto);
+      tocarSenal('pregunta', this.reproductor);
+      return;
+    }
+    const txt = `${cantidadTexto(r.cantidad, r.unit)} de ${e.c.product_name}.`;
+    this.agregando.set({ ...ag, elegido: { ...e, unit: r.unit, factor: r.factor, por: 'codigo' }, texto: String(r.cantidad), piezas: r.piezas, lectura: { tono: 'ok', texto: txt } });
+    this.anuncio.set(txt);
+    tocarSenal('reconocido', this.reproductor);
+  }
+
+  motivoDeAgregar(m: MotivoLinea): void {
+    const ag = this.agregando();
+    if (ag) this.agregando.set({ ...ag, motivo: m });
+  }
+
+  motivoAgregarIncompleto(): boolean {
+    const ag = this.agregando();
+    return !!ag && motivosIncompletos({ x: ag.motivo }, ['x'], MOTIVOS_AGREGAR_EN_CAJA, MOTIVO_AGREGAR_POR_OMISION).length > 0;
+  }
+
+  errorAgregar(): string | null {
+    const ag = this.agregando();
+    if (!ag?.elegido || !ag.texto.trim()) return null;
+    const r = leerConteo(ag.texto, ag.elegido.unit);
+    if (r && 'codigo' in r) return 'Eso parece un código, no una cantidad.';
+    if (r && 'n' in r && r.n <= 0) return 'Pon al menos uno.';
+    return r && 'error' in r ? r.error : null;
+  }
+
+  guardarAgregado(ev: Event): void {
+    ev.preventDefault();
+    const ag = this.agregando();
+    if (!ag?.elegido || this.motivoAgregarIncompleto()) return;
+    const r = leerConteo(ag.texto, ag.elegido.unit);
+    if (!r || !('n' in r) || r.n <= 0) return;
+    const e = ag.elegido;
+    this.agregados.update((xs) => [...xs, {
+      product_id: e.c.product_id, product_name: e.c.product_name, sku: e.c.sku, unit: e.unit, factor: e.factor, contado: r.n, por: e.por, motivo: ag.motivo,
+    }]);
+    this.agregando.set(null);
+    this.guardarAvance();
+    this.anuncio.set(`Se agregan ${cantidadTexto(r.n, e.unit)} de ${e.c.product_name} al pedido.`);
+    this.listoParaEscanear();
+  }
+
+  quitarAgregado(i: number): void {
+    this.agregados.update((xs) => xs.filter((_, j) => j !== i));
+    this.guardarAvance();
+  }
+
+  motivoAgregarTxt(m: MotivoLinea): string {
+    const l = MOTIVOS_AGREGAR_EN_CAJA.find((x) => x.key === m.reason)?.label ?? m.reason;
+    return m.note.trim() ? `${l}: ${m.note.trim()}` : l;
+  }
+
   // ── [MCP.50] Contar el MISMO producto en una presentación más chica (no llegó la caja completa) ─────────────
   readonly otraUnidad = signal<{
     key: string; estado: 'buscando' | 'listo' | 'error'; error?: string; units: PresaleSubstituteUnit[]; elegida?: PresaleSubstituteUnit; texto: string;
@@ -1972,6 +2398,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   /** `[MCP.40.3.1]` El ticket quedó escrito y ligado: se dice y se refresca la bandeja (el pedido ya no espera cobro). */
   alCobrarEnKepler(d: PresaleReviewDetail, folio: string): void {
     const t = `${d.order.code} cobrado en Kepler: ticket ${folio}`;
+    // [MCP.77.4] Si se cobró antes de que la etiqueta estuviera lista, sale ahora (sola).
+    this.soltarEtiquetaPendiente();
     this.toast.add({ severity: 'success', summary: t, life: 7000 });
     this.anuncio.set(t);
     this.cargar(true);
@@ -1989,6 +2417,12 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     const conMotivo = new Set(this.pidenMotivo().map((l) => l.key));
     // [MCP.46] Sin perder lo demás del cuerpo (los productos puestos en lugar de un faltante).
     cuerpo = { ...cuerpo, lines: cuerpo.lines.map((x) => (conMotivo.has(x.key) ? { ...x, ...camposDeMotivo(this.motivoDeLinea(x.key)) } : x)) };
+    // [MCP.77] D1: lo agregado en caja viaja aparte, con su motivo; el servidor pone la unidad y el precio de Kepler.
+    const adds: PresaleReviewAddition[] = this.agregados().map((a) => {
+      const m = camposDeMotivo(a.motivo);
+      return { product_id: a.product_id, quantity: a.contado, qty_unit: a.unit, qty_factor: a.factor, identified_by: a.por, reason: m.reason, reason_note: m.reason_note ?? null };
+    });
+    if (adds.length) cuerpo = { ...cuerpo, additions: adds };
     this.trabajando.set(true);
     this.api.finish(d.order.order_id, cuerpo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
@@ -2006,7 +2440,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
         this.ultimoLugar.set({ folio: d.order.code, texto: tl ?? lugar?.note ?? 'Déjalo donde siempre.', conLugar: !!tl });
         if (tl) this.anuncio.set(`${t}. Déjalo en ${tl}.`);
         // [MCP.51] Revisado = sale sola la etiqueta del pedido (QR + barras), sin tocar «Etiqueta» (el dev, 2026-12-14).
-        this.imprimirEtiqueta(d, lugar);
+        // [MCP.77.4] Si quien revisa cobra aquí, espera al cobro y sale con el ticket.
+        this.etiquetaAlTerminar(d, lugar);
         // [MCP.40.3.1] Quien cobra en Kepler se queda en el pedido ya revisado: ahí está «Cobrar en Kepler».
         // Antes saltaba al siguiente y el botón no se veía nunca sin volver a abrirlo desde la lista.
         if (this.puedeCobrarEnKepler) {
@@ -2050,7 +2485,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
         this.anuncio.set(txt);
         // [MCP.51] Si el primer toque fue suyo, la respuesta se perdió y la etiqueta no salió: sale ahora. Si lo
         // revisó otra caja, la imprimió esa caja.
-        if (r.user_id === this.auth.user()?.sub) this.imprimirEtiqueta(d);
+        if (r.user_id === this.auth.user()?.sub) this.etiquetaAlTerminar(d);
         // [MCP.69] La misma regla de `terminar()`: quien cobra se queda aquí; saltar al siguiente lo dejaba sin cobrar.
         if (this.puedeCobrarEnKepler) {
           this.cargar(true);
@@ -2151,7 +2586,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   private guardarAvance(): void {
     const id = this.abierto();
     if (!id) return;
-    const a: AvanceGuardado = { ...this.progreso(), de: this.auth.user()?.sub ?? null, motivos: this.motivosLinea(), conteo: this.editando(), porQuitar: this.porQuitar() };
+    const a: AvanceGuardado = { ...this.progreso(), de: this.auth.user()?.sub ?? null, motivos: this.motivosLinea(), conteo: this.editando(), porQuitar: this.porQuitar(), agregados: this.agregados() };
     try { localStorage.setItem(LLAVE + id, JSON.stringify(a)); } catch { /* sin almacenamiento: sólo se pierde al recargar */ }
   }
 
@@ -2177,7 +2612,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     // En celular (dedo, sin lector) no se le da el foco al campo: abriría el teclado en cada toque.
     const tactil = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
     const campo = this.escanerInput()?.nativeElement;
-    if (campo && !tactil) campo.focus({ preventScroll: true });
+    // [MCP.77] En modo escáner el campo no abre teclado (inputmode none): el foco se le queda siempre.
+    if (campo && (!tactil || this.modoEscaner())) campo.focus({ preventScroll: true });
     else raiz.querySelector<HTMLElement>('.rv-actual')?.focus({ preventScroll: true });
   }
 
@@ -2205,6 +2641,7 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
   }
 
   private limpiarDetalle(): void {
+    this.soltarEtiquetaPendiente();
     this.abierto.set(null);
     this.folioFuera.set(null);
     this.enfocarEtiqueta();
@@ -2218,6 +2655,8 @@ export class AlmacenRevisionPreventaComponent implements OnInit {
     this.buscarAlAbrir = null;
     this.progreso.set({ marcas: {}, hist: [] });
     this.motivosLinea.set({});
+    this.agregados.set([]);
+    this.agregando.set(null);
   }
 }
 

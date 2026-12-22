@@ -530,10 +530,35 @@ export function paginaDelRollo(altoPx: number): string | null {
 }
 
 /**
+ * `[MCP.77.4]` Otro papel que sale en el MISMO envío que el ticket, después de un salto de página (la impresora corta entre
+ * los dos): la etiqueta del pedido al cobrar. Un solo diálogo de impresión en vez de dos. `html` ya viene escapado por quien
+ * lo arma; `css` son sus reglas, que no deben tocar `pre` ni `body`.
+ */
+export interface PapelExtra {
+  html: string;
+  css: string;
+}
+
+/**
  * Abre la ventana de impresión. Devuelve `false` si el navegador la bloqueó — el llamador debe
  * avisarlo en vez de dejar al usuario esperando un diálogo que nunca aparece.
  */
-export function imprimirTicketVenta(t: TicketVenta, opciones: Pick<OpcionesTicket, 'mostrador' | 'cajaArriba'> = {}): boolean {
+export function imprimirTicketVenta(
+  t: TicketVenta, opciones: Pick<OpcionesTicket, 'mostrador' | 'cajaArriba'> = {}, despues: PapelExtra | null = null,
+): boolean {
+  return imprimirEnRollo(
+    `Ticket ${esc(t.id)}`,
+    `<pre>${cuerpoTicketVenta(t, new Date(), { mostrador: !!opciones.mostrador, cajaArriba: !!opciones.cajaArriba })}</pre>`,
+    despues,
+  );
+}
+
+/** `[MCP.77.4]` Sólo el papel extra, cuando el ticket no salió (cobro fallido, ya estaba en Kepler, total que no cuadra). */
+export function imprimirPapelExtra(p: PapelExtra): boolean {
+  return imprimirEnRollo('Etiqueta', '', p);
+}
+
+function imprimirEnRollo(titulo: string, cuerpo: string, extra: PapelExtra | null): boolean {
   const marco = document.createElement('iframe');
   marco.setAttribute('aria-hidden', 'true');
   marco.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
@@ -544,7 +569,7 @@ export function imprimirTicketVenta(t: TicketVenta, opciones: Pick<OpcionesTicke
   if (!doc || !win) { marco.remove(); return false; }
 
   doc.open();
-  doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>Ticket ${esc(t.id)}</title>
+  doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${titulo}</title>
 <style>
   /* Rollo de 80 mm con alto continuo. Los 72 mm útiles (80 menos 4 de margen por lado) son
      los que dan los 45 caracteres de ANCHO — está medido, ver la cabecera de ticket-venta.ts.
@@ -555,7 +580,11 @@ export function imprimirTicketVenta(t: TicketVenta, opciones: Pick<OpcionesTicke
   body { width: 72mm; padding: 3mm 4mm; color: #000;
          font-family: "Courier New", ui-monospace, monospace; font-size: 10px; line-height: 1.25; }
   pre { margin: 0; white-space: pre; }
-</style></head><body><pre>${cuerpoTicketVenta(t, new Date(), { mostrador: !!opciones.mostrador, cajaArriba: !!opciones.cajaArriba })}</pre></body></html>`);
+  /* La etiqueta trae su ancho (72 mm con su propio margen): se saca del margen del ticket para que quede donde sale sola. */
+  .papel-extra { margin: -3mm -4mm 0; }
+  .papel-extra.tras-ticket { break-before: page; page-break-before: always; margin-top: 0; }
+  ${extra ? extra.css : ''}
+</style></head><body>${cuerpo}${extra ? `<div class="papel-extra${cuerpo ? ' tras-ticket' : ''}">${extra.html}</div>` : ''}</body></html>`);
   doc.close();
 
   const lanzar = () => {

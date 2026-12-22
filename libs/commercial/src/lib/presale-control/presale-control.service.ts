@@ -294,7 +294,11 @@ export class PresaleControlService {
    * ticket todavía no se replica, y no hace falta adivinarlo — lo escribió la Suite con la marca de este pedido. Si el pedido
    * ya tiene ese mismo documento (un reintento), no hace nada; si tiene otro, se detiene.
    */
-  async ligarDesdeSuite(trx: Knex.Transaction, fila: Record<string, unknown>, folioDigital: string, userId: string): Promise<void> {
+  async ligarDesdeSuite(
+    trx: Knex.Transaction, fila: Record<string, unknown>, folioDigital: string, userId: string,
+    // [MCP.77] D3: con qué medio lo cobró la Suite. `null` = no se sabe (el ticket ya estaba en Kepler).
+    paymentMethod: string | null = null,
+  ): Promise<void> {
     const folio = String(folioDigital ?? '').trim();
     const partes = partesFolio(folio);
     if (!partes) throw new BadRequestException(`folio_digital inválido: ${folio}`);
@@ -309,6 +313,7 @@ export class PresaleControlService {
         folio_digital: folio,
         link_source: 'suite',
         linked_by: userId,
+        ...(paymentMethod ? { payment_method: paymentMethod } : {}),
       });
     } catch (e) {
       if (/ux_okd_|duplicate key/i.test((e as Error).message)) {

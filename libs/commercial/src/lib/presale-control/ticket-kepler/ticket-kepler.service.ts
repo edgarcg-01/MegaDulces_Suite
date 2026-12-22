@@ -266,7 +266,8 @@ export class TicketKeplerService {
       await this.ligarLoDeKepler(orderId, query, w.folioDigital, userId, t(r.fila['code']));
       return { status: 'ya_estaba', order_id: orderId, folio_digital: w.folioDigital };
     }
-    await this.ligarLoDeKepler(orderId, query, w.kepler.folioDigital, userId, t(r.fila['code']));
+    // [MCP.77] D3: sólo lo que la Suite escribió sabe con qué medio se cobró (sin medio en la petición, Kepler lo cobró en efectivo).
+    await this.ligarLoDeKepler(orderId, query, w.kepler.folioDigital, userId, t(r.fila['code']), medio);
     const pesados = r.lineas.filter((l) => l.cantidadPedida != null).map((l) => `${l.sku} ${l.cantidadPedida}→${l.cantidad} kg`);
     this.logger.log(`[MCP.40] ${t(r.fila['code'])}: ${w.kepler.folioDigital} + UD1201-${w.kepler.factura} escritos y ligados por ${userId} · pago: ${medio}${pesados.length ? ` · granel pesado: ${pesados.join(', ')}` : ''}`);
     return {
@@ -280,9 +281,11 @@ export class TicketKeplerService {
    * contestó), el ticket existe igual en Kepler: se dice con su folio —en el registro y en la respuesta— para que nadie lo
    * dé por no cobrado. Un nuevo intento no escribe otro: encuentra la marca y vuelve a intentar sólo la liga.
    */
-  private async ligarLoDeKepler(orderId: string, query: Record<string, unknown> | undefined, folio: string, userId: string, marca: string): Promise<void> {
+  private async ligarLoDeKepler(
+    orderId: string, query: Record<string, unknown> | undefined, folio: string, userId: string, marca: string, medio: string | null = null,
+  ): Promise<void> {
     try {
-      await this.ligar(orderId, query, folio, userId);
+      await this.ligar(orderId, query, folio, userId, medio);
     } catch (err) {
       const motivo = (err as Error).message;
       this.logger.error(`[MCP.40] ${marca}: Kepler YA tiene el ticket ${folio}, pero la Suite no lo pudo ligar: ${motivo}`);
@@ -290,10 +293,10 @@ export class TicketKeplerService {
     }
   }
 
-  private async ligar(orderId: string, query: Record<string, unknown> | undefined, folio: string, userId: string): Promise<void> {
+  private async ligar(orderId: string, query: Record<string, unknown> | undefined, folio: string, userId: string, medio: string | null): Promise<void> {
     await this.tk.run(async (trx) => {
       const { fila } = await this.mesa.pedidoParaCobrar(trx, orderId, query);
-      await this.mesa.ligarDesdeSuite(trx, fila, folio, userId);
+      await this.mesa.ligarDesdeSuite(trx, fila, folio, userId, medio);
     });
   }
 }

@@ -7,7 +7,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { TicketDelPedidoComponent } from './ticket-del-pedido.component';
 import { PAPEL_DEL_COBRO, ticketDeLoCobrado } from './ticket-de-lo-cobrado';
-import { imprimirTicketVenta, type TicketVenta } from '../../comercial/ticket-venta';
+import { imprimirPapelExtra, imprimirTicketVenta, type PapelExtra, type TicketVenta } from '../../comercial/ticket-venta';
 import { todayMx } from '../../../core/utils/mx-date';
 import { AlmacenPreventaService } from '../almacen-preventa.service';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -273,6 +273,13 @@ export class CobrarKeplerComponent {
   readonly cliente = input<string>('');
   /** Se escribió (o se ligó) el ticket: la pantalla que lo aloja refresca su lista. */
   readonly cobrado = output<string>();
+  /**
+   * `[MCP.77.4]` La etiqueta del pedido recién revisado, para que salga en el MISMO envío que el ticket (un solo diálogo).
+   * Al empezar el cobro se toma (`etiquetaTomada`) y desde ahí sale exactamente una vez: detrás del ticket si el ticket
+   * sale, o sola si no (falló el cobro, ya estaba en Kepler, el total no cuadra). Nunca se pierde ni se repite.
+   */
+  readonly etiqueta = input<PapelExtra | null>(null);
+  readonly etiquetaTomada = output<void>();
   /** `[MCP.57]` Reimprimir el ticket pide la clave de Tickets de venta: sin ella no se ofrece. */
   readonly puedeReimprimir = inject(PermissionsService).has(Permission.COMMERCIAL_TICKETS_VER);
   /** El ticket que se acaba de escribir. */
@@ -401,9 +408,9 @@ export class CobrarKeplerComponent {
   }
 
   /** `[MCP.52]` R2. Un fallo al imprimir no toca el cobro: ya quedó, y la pantalla lo sigue diciendo. */
-  imprimirPapel(t: TicketVenta): void {
+  imprimirPapel(t: TicketVenta, etiqueta: PapelExtra | null = null): void {
     let salio = false;
-    try { salio = imprimirTicketVenta(t, PAPEL_DEL_COBRO); } catch { salio = false; }
+    try { salio = imprimirTicketVenta(t, PAPEL_DEL_COBRO, etiqueta); } catch { salio = false; }
     this.avisoPapel.set(salio ? null : 'Ya se cobró, pero el navegador no dejó imprimir el ticket. Permite la impresión para este sitio y toca «Imprimir otra vez el ticket».');
     // [MCP.69] El papel se lleva el foco y al quitarse (1.5 s) lo deja en la nada: se le regresa al resultado.
     if (salio) setTimeout(() => this.regresarFoco(), 1800);
@@ -440,6 +447,10 @@ export class CobrarKeplerComponent {
     // Lo que la cajera confirmó, antes de que nada lo refresque: con eso se imprime.
     const confirmado = this.previa();
     const cliente = this.cliente();
+    // [MCP.77.4] La etiqueta se toma al mandar el cobro: desde aquí es de este cobro, salga como salga.
+    const etiqueta = this.etiqueta();
+    if (etiqueta) this.etiquetaTomada.emit();
+    const sola = () => { if (etiqueta) { try { imprimirPapelExtra(etiqueta); } catch { /* queda el botón «Etiqueta» */ } } };
     // [MCP.69] Sin `takeUntilDestroyed`: cerrar esta pantalla no detiene al servidor, sólo haría perder la respuesta. Si la
     // cajera se fue por el menú, el ticket de lo que se cobró sale igual.
     this.api.keplerTicketCharge(id, pesos.weights, medio).subscribe({
@@ -447,7 +458,8 @@ export class CobrarKeplerComponent {
         this.cobrando.set(false);
         if (this.cerrado || id !== this.orderId()) {
           const t = r.status === 'escrito' && confirmado ? ticketDeLoCobrado(confirmado, r, cliente, todayMx()) : null;
-          if (t) this.imprimirPapel(t);
+          if (t) this.imprimirPapel(t, etiqueta);
+          else sola();
           return;
         }
         const res = resultadoDe(r, (n) => this.dinero(n));
@@ -456,14 +468,15 @@ export class CobrarKeplerComponent {
         if (r.status === 'escrito' && confirmado) {
           const papel = ticketDeLoCobrado(confirmado, r, cliente, todayMx());
           this.papel.set(papel);
-          if (papel) this.imprimirPapel(papel);
-          else this.avisoPapel.set('No se imprimió el ticket: el total que quedó en Kepler no es el de esta pantalla. Reimprímelo desde Kepler y avisa a Sistemas.');
-        }
+          if (papel) this.imprimirPapel(papel, etiqueta);
+          else { sola(); this.avisoPapel.set('No se imprimió el ticket: el total que quedó en Kepler no es el de esta pantalla. Reimprímelo desde Kepler y avisa a Sistemas.'); }
+        } else sola();
         this.anuncio.set(`${res.titulo}. ${res.datos.map((d) => `${d.etiqueta} ${d.valor}`).join('. ')} ${res.motivos.join('. ')}`);
         if (r.status === 'escrito' || r.status === 'ya_estaba') this.cobrado.emit(r.folio_digital);
       },
       error: (e) => {
         this.cobrando.set(false);
+        sola();
         if (this.cerrado || id !== this.orderId()) return;
         const texto = errorDeCobro(e);
         this.errorCobro.set(texto);

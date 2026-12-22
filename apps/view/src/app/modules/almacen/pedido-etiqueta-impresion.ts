@@ -1,6 +1,7 @@
 import { codigoDeBarrasDePedido } from '@megadulces/contracts';
 import { anchoBarrasMm, barrasSvg, escHtml, qrSvg } from '@megadulces/ui-web';
 import { printIsolated } from '../../shared/util/print-isolated';
+import type { PapelExtra } from '../comercial/ticket-venta';
 
 /**
  * `[MCP.32]` La **etiqueta del pedido** de preventa: para que quien recoge (el vendedor) sepa de qué pedido es
@@ -117,6 +118,11 @@ export async function dibujarCodigos(folio: string, liga?: string | null): Promi
   const ancho = codigo ? anchoBarrasMm(codigo) : null;
   const barras = codigo ? barrasSvg(codigo, 'pt-bar', ancho == null ? null : Math.round(ancho * 1.5 * 100) / 100) || null : null;
   return { qr: await qrTexto(folio, 'pt-qrsvg', liga || folio), barras };
+}
+
+/** `[MCP.77.4]` La misma etiqueta, armada para salir detrás del ticket del cobro (un solo envío a la impresora). */
+export async function papelDelPedido(d: DatosEtiquetaPedido, liga?: string | null): Promise<PapelExtra> {
+  return { html: ticketPedidoHtml(d, await dibujarCodigos(d.folio, liga)), css: CSS_TICKET_PEDIDO };
 }
 
 /** El ticket de 80 mm: lo imprimen el surtidor (Surtir) y la cajera (Revisión). */

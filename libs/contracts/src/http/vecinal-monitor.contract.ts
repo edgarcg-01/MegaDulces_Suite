@@ -108,6 +108,29 @@ export interface VecinalCashierOrder {
   /** Lo que debió cobrarse (total tras la revisión). Si no se ha revisado, el total del pedido hoy. */
   should_charge: number;
   lines: VecinalMonitorLine[];
+  /** `[MCP.77]` D2: cada cosa que la caja cambió del pedido, con su motivo. Ausente = servidor anterior; `[]` = no cambió nada. */
+  movements?: VecinalCashierMovement[];
+  /**
+   * `[MCP.77]` D3: el ticket de Kepler ligado y cómo se cobró. `null` = sin ticket ligado. `payment_method: null` = el cobro
+   * es anterior a que la Suite lo guardara, o el ticket se ligó y no lo escribió la Suite: se declara «sin dato».
+   */
+  ticket?: { folio_digital: string; payment_method: 'cash' | 'credit_card' | 'debit_card' | 'transfer' | null } | null;
+}
+
+/** `[MCP.77]` Qué hizo la caja con un producto. */
+export type VecinalCashierMovementKind = 'completo' | 'no_hubo' | 'quito' | 'devolvio' | 'de_mas' | 'cambio' | 'agrego';
+
+export interface VecinalCashierMovement {
+  kind: VecinalCashierMovementKind;
+  product_name: string;
+  /** En `unit`. Lo que se movió: lo completado, lo que no hubo, lo quitado, lo devuelto, lo de más, lo puesto o agregado. */
+  quantity: number;
+  unit: string;
+  /** En un cambio: el producto que faltó. */
+  for_product_name: string | null;
+  /** El motivo en palabras. `null` = no se registró (revisión anterior o no lo pide). */
+  reason: string | null;
+  reason_note: string | null;
 }
 
 export interface VecinalCashiersResponse {
