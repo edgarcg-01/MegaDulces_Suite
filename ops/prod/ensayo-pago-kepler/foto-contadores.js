@@ -34,9 +34,15 @@ function urlDe(suc) {
   throw new Error(`El maestro no tiene KEPLER_PUSH_URL_${suc}`);
 }
 
-function foto(suc) {
-  const r = spawnSync('ssh', ['-o', 'BatchMode=yes', MD, 'IFS= read -r U; psql "$U" -X -q'], { input: `${urlDe(suc)}\n${SQL}\n`, encoding: 'utf8' });
+/** Corre `sql` con psql en `md`, contra el Kepler de `suc`; la conexión viaja por stdin. Lo usa también `[PGP.265]`. */
+function correrEnMd(suc, sql, banderas = '') {
+  const r = spawnSync('ssh', ['-o', 'BatchMode=yes', MD, `IFS= read -r U; psql "$U" -X -q ${banderas}`], { input: `${urlDe(suc)}\n${sql}\n`, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(r.stderr || 'psql falló');
+  return r;
+}
+
+function foto(suc) {
+  const r = correrEnMd(suc, SQL);
   const tablas = {};
   for (const l of r.stdout.split(/\r?\n/)) {
     const [t, i, u, d] = l.split(',');
@@ -58,7 +64,11 @@ function comparar(a, b) {
   console.log(n ? `${n} tablas cambiaron.` : 'Ninguna tabla cambió.');
 }
 
-const [, , cmd, x, y] = process.argv;
-if (cmd === 'foto') foto(x || '00');
-else if (cmd === 'comparar') comparar(x, y);
-else { console.error('Uso: foto <sucursal> | comparar <antes.json> <despues.json>'); process.exit(1); }
+module.exports = { correrEnMd };
+
+if (require.main === module) {
+  const [, , cmd, x, y] = process.argv;
+  if (cmd === 'foto') foto(x || '00');
+  else if (cmd === 'comparar') comparar(x, y);
+  else { console.error('Uso: foto <sucursal> | comparar <antes.json> <despues.json>'); process.exit(1); }
+}
