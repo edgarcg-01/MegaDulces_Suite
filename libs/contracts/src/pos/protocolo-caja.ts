@@ -56,9 +56,6 @@ export const TIPOS_EVENTO_CAJA = [
   'ticket_devuelto',
   // [PDV.SEG] PDV.25: cada impresión del ticket (`payload.copia`: 0 la original, 1 en adelante las copias).
   'ticket_impreso',
-  // [PDV.ESP] El ticket queda en espera mientras se cobra otro, y cuando se retoma (`payload.minutos`).
-  'ticket_en_espera',
-  'ticket_retomado',
 ] as const;
 export type TipoEventoCaja = (typeof TIPOS_EVENTO_CAJA)[number];
 
@@ -377,10 +374,6 @@ export interface ExcepcionesCajera {
   devuelto_con_impuestos?: number;
   /** `[PDV.SEG]` S15 — Copias impresas de un ticket (de la segunda impresión en adelante). Ausente = ninguna. */
   reimpresiones?: number;
-  /** `[PDV.ESP]` De los cancelados y quitados, cuántos eran de un ticket que estuvo en espera. Ya están contados ahí. Ausente = ninguno. */
-  incidentes_de_espera?: number;
-  /** `[PDV.ESP]` Tickets que se pusieron en espera y siguen sin cobrarse ni cancelarse. Ausente = ninguno. */
-  esperas_sin_cobrar?: number;
   retiros: number;
   retirado: number;
   /** El último acto de la cajera en el periodo (hora de la caja, ISO). */
@@ -393,7 +386,7 @@ export interface ExcepcionCaja {
   actor: string;
   practica: boolean;
   /** `renglon_quitado` (con supervisor o corrección de 15 s), `ticket_cancelado` o `gaveta_abierta` sin orden o sin su acto. */
-  kind: 'renglon_quitado' | 'ticket_cancelado' | 'gaveta_abierta' | 'gaveta_sensor' | 'ticket_devuelto' | 'ticket_impreso' | 'ticket_en_espera';
+  kind: 'renglon_quitado' | 'ticket_cancelado' | 'gaveta_abierta' | 'gaveta_sensor' | 'ticket_devuelto' | 'ticket_impreso';
   occurred_at: string;
   folio: string | null;
   /** El motivo del renglón o del ticket. En la gaveta: `retiro` o `arqueo` si se abrió para eso y no se hizo; `null` si fue sin orden. En el sensor, su causa ({@link CausaSensorGaveta}). */
@@ -406,8 +399,6 @@ export interface ExcepcionCaja {
   importe_con_impuestos: number | null;
   /** `[PDV.SEG]` S15 — En `ticket_impreso`, el número de copia (1 en adelante). Ausente en los demás. */
   copia?: number | null;
-  /** `[PDV.ESP]` El renglón o el ticket era de uno que estuvo en espera. Ausente = no. */
-  de_espera?: boolean;
 }
 
 /** Tope de actos de detalle por respuesta; si hay más, `excepciones_completas` es `false` y la pantalla lo dice. */

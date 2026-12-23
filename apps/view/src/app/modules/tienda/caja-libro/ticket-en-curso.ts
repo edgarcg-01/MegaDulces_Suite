@@ -27,8 +27,6 @@ export interface TicketEnCurso<P = unknown, C = unknown, R = unknown> {
   ref_pendiente: R | null;
   token_factura: string | null;
   impresiones: number;
-  /** `[PDV.ESP]` Estuvo en espera: cancelarlo o quitarle algo lo autoriza la encargada y lo ve Prevención. */
-  de_espera?: boolean;
   guardado_at: string;
 }
 
@@ -61,7 +59,6 @@ export function leerTicketEnCurso<P = unknown, C = unknown, R = unknown>(raw: st
     v: 1, sucursal, ticket_id: t.ticket_id, numero: t.numero as number, folio: t.folio, lineas: t.lineas, pagos: t.pagos,
     cliente: t.cliente ?? null, estado: t.estado, ref_pendiente: t.ref_pendiente ?? null, token_factura: t.token_factura ?? null,
     impresiones: Number.isInteger(t.impresiones) && (t.impresiones as number) > 0 ? (t.impresiones as number) : 0,
-    ...(t.de_espera === true ? { de_espera: true } : {}),
     guardado_at: typeof t.guardado_at === 'string' ? t.guardado_at : '',
   };
 }

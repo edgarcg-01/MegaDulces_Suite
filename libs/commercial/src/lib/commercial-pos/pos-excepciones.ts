@@ -20,9 +20,6 @@ import type { ExcepcionCaja, ExcepcionesCajera } from '@megadulces/contracts/pos
  *    retiro cayó después de la medianoche, o que todavía no sube, también se cuenta: se ve con su hora.
  *  · `gaveta_sensor_caido` (`[PDV.SEG]` G3): `gaveta_sensor` con `estado: 'caido'`. Con el sensor caído, abrir la gaveta
  *    con la llave no deja rastro: la cifra dice que las de «sin orden» de esa cajera pueden faltar.
- *  · `incidentes_de_espera` (`[PDV.ESP]`): los quitados y cancelados cuyo ticket estuvo en espera (`de_espera`). Ya van en sus
- *    columnas; ésta sólo dice cuántos eran. `esperas_sin_cobrar`: la última vez que el ticket se puso en espera, sin un
- *    cierre ni una cancelación después en ese equipo, aunque hayan sido fuera del periodo.
  *  · Práctica y real nunca se suman: `practica` es parte del grupo.
  *
  * Las fechas son de México sobre la hora de la caja (`occurred_at`), inclusivas.
@@ -41,7 +38,7 @@ export interface FiltroExcepciones {
  * sucursales.
  */
 const CON_SIN_ACTO = `base AS (
-       SELECT /*COLUMNAS*/ e.tenant_id, e.event_id, e.device_id, e.seq,
+       SELECT /*COLUMNAS*/ e.event_id, e.device_id, e.seq,
               coalesce((e.payload->>'practica')::boolean, false) AS practica
          FROM commercial.pos_events e
         WHERE e.tenant_id = ?
@@ -56,12 +53,7 @@ const CON_SIN_ACTO = `base AS (
      e AS (
        SELECT b.*, (b.kind = 'gaveta_abierta' AND b.payload->>'orden' = 'true'
                     AND NOT ((b.payload->>'motivo' = 'retiro' AND d.siguiente IS NOT DISTINCT FROM 'retiro')
-                          OR (b.payload->>'motivo' = 'arqueo' AND d.siguiente IS NOT DISTINCT FROM 'corte'))) AS sin_acto,
-              (b.kind = 'ticket_en_espera' AND NOT EXISTS (
-                 SELECT 1 FROM commercial.pos_events z
-                  WHERE z.tenant_id = b.tenant_id AND z.device_id = b.device_id AND z.seq > b.seq
-                    AND z.kind IN ('ticket_cerrado', 'ticket_cancelado', 'ticket_en_espera')
-                    AND z.payload->>'ticket_id' = b.payload->>'ticket_id')) AS espera_sin_cobrar
+                          OR (b.payload->>'motivo' = 'arqueo' AND d.siguiente IS NOT DISTINCT FROM 'corte'))) AS sin_acto
          FROM base b LEFT JOIN dinero d USING (event_id)
      )`;
 
@@ -96,8 +88,6 @@ export async function excepcionesDeCaja(
             count(*) FILTER (WHERE kind = 'ticket_devuelto')::int AS devueltos,
             coalesce(sum((payload->>'total_con_impuestos')::numeric) FILTER (WHERE kind = 'ticket_devuelto'), 0) AS devuelto,
             count(*) FILTER (WHERE kind = 'ticket_impreso' AND (payload->>'copia')::int > 0)::int AS reimpresiones,
-            count(*) FILTER (WHERE kind IN ('renglon_quitado', 'ticket_cancelado') AND payload->>'de_espera' = 'true')::int AS incidentes_de_espera,
-            count(*) FILTER (WHERE espera_sin_cobrar)::int AS esperas_sin_cobrar,
             count(*) FILTER (WHERE kind = 'retiro')::int AS retiros,
             coalesce(sum((payload->>'monto')::numeric) FILTER (WHERE kind = 'retiro'), 0) AS retirado,
             max(occurred_at) AS ultimo_evento,
@@ -108,8 +98,7 @@ export async function excepcionesDeCaja(
                count(*) FILTER (WHERE kind IN ('renglon_quitado', 'ticket_cancelado', 'ticket_devuelto')
                                  OR (kind = 'gaveta_abierta' AND payload->>'motivo' = 'sin_orden')
                                  OR (kind = 'gaveta_sensor' AND payload->>'estado' = 'caido')
-                                 OR (kind = 'ticket_impreso' AND (payload->>'copia')::int > 0)
-                                 OR espera_sin_cobrar) DESC,
+                                 OR (kind = 'ticket_impreso' AND (payload->>'copia')::int > 0)) DESC,
                e.actor`,
     params,
   );
@@ -138,8 +127,6 @@ export async function excepcionesDeCaja(
       ...(Number(r['sensor_caido']) > 0 ? { gaveta_sensor_caido: Number(r['sensor_caido']) } : {}),
       ...(Number(r['devueltos']) > 0 ? { tickets_devueltos: Number(r['devueltos']), devuelto_con_impuestos: n(r['devuelto']) } : {}),
       ...(Number(r['reimpresiones']) > 0 ? { reimpresiones: Number(r['reimpresiones']) } : {}),
-      ...(Number(r['incidentes_de_espera']) > 0 ? { incidentes_de_espera: Number(r['incidentes_de_espera']) } : {}),
-      ...(Number(r['esperas_sin_cobrar']) > 0 ? { esperas_sin_cobrar: Number(r['esperas_sin_cobrar']) } : {}),
       retiros: Number(r['retiros']),
       retirado: n(r['retirado']),
       ultimo_evento: new Date(r['ultimo_evento'] as string).toISOString(),
@@ -168,13 +155,11 @@ export async function actosDeExcepcion(
             nullif(e.payload->>'causa', '') AS causa,
             e.payload->>'accion' AS accion,
             (e.payload->>'autorizacion') = 'correccion_inmediata' AS inmediata,
-            (e.payload->>'de_espera') = 'true' AS de_espera,
             e.payload->'renglon'->>'nombre' AS producto,
             CASE WHEN e.kind = 'ticket_impreso' THEN (e.payload->>'copia')::int END AS copia,
             CASE e.kind
               WHEN 'ticket_cancelado' THEN (e.payload->>'total_con_impuestos')::numeric
               WHEN 'ticket_devuelto' THEN (e.payload->>'total_con_impuestos')::numeric
-              WHEN 'ticket_en_espera' THEN (e.payload->>'total_con_impuestos')::numeric
               WHEN 'renglon_quitado' THEN CASE WHEN e.payload->>'accion' = 'bajar'
                                                THEN (e.payload->'renglon'->>'precio_con_impuestos')::numeric
                                                ELSE (e.payload->'renglon'->>'importe_con_impuestos')::numeric END
@@ -185,7 +170,6 @@ export async function actosDeExcepcion(
          OR (e.kind = 'gaveta_sensor' AND e.payload->>'estado' = 'caido')
          OR (e.kind = 'ticket_impreso' AND (e.payload->>'copia')::int > 0)
          OR e.sin_acto
-         OR e.espera_sin_cobrar
       ORDER BY e.occurred_at DESC, e.event_id
       LIMIT ?`,
     params,
@@ -207,7 +191,6 @@ export async function actosDeExcepcion(
     producto: (r['producto'] as string | null) ?? null,
     importe_con_impuestos: r['importe'] == null ? null : Math.round(Number(r['importe']) * 100) / 100,
     ...(r['copia'] != null ? { copia: Number(r['copia']) } : {}),
-    ...(r['de_espera'] === true ? { de_espera: true } : {}),
   }));
   return { excepciones, completas };
 }

@@ -33,6 +33,9 @@ import { aceptaEvidenciaAdicional } from '@megadulces/contracts';
 // `[GX.115]` borrar un vale repetido y el historial de lo borrado.
 import { ESTADO_QUE_SE_BORRA } from '@megadulces/contracts';
 import { BorrarValeDialogComponent } from '../components/borrar-vale-dialog.component';
+// `[GX.116]` Corregir tu vale mientras nadie lo aprueba.
+import { sePuedeEditarElVale, type ResultadoDeEdicion } from '@megadulces/contracts';
+import { EditarValeDialogComponent } from '../components/editar-vale-dialog.component';
 import { ValesBorradosDialogComponent } from '../components/vales-borrados-dialog.component';
 import {
   DIAS_ATORADO, diasDesde, notaDePago, situacionDe, textoAntiguedad,
@@ -120,7 +123,7 @@ const FILTROS: readonly { value: AQuien; label: string; vacio: string }[] = [
   standalone: true,
   imports: [CommonModule, FormsModule, ButtonModule, InputTextModule, TableModule, RouterLink, BuscadorGastosComponent,
     ValeGastoPeekComponent, EvidenciaAdicionalDialogComponent, CancelarSolicitudDialogComponent, LoadStateComponent, FreshnessPillComponent, SegmentedComponent, RutaMiniComponent,
-    BorrarValeDialogComponent, ValesBorradosDialogComponent],
+    BorrarValeDialogComponent, ValesBorradosDialogComponent, EditarValeDialogComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="surf-page in mg dt-scope">
@@ -338,7 +341,8 @@ const FILTROS: readonly { value: AQuien; label: string; vacio: string }[] = [
                            (reintentarGasto)="generarDesdePanel($event)"
                            (agregarEvidencia)="paraEvidencia.set($any($event))"
                            (cancelarSolicitud)="paraCancelar.set($any($event))"
-                           (borrar)="paraBorrar.set($any($event))" />
+                           (borrar)="paraBorrar.set($any($event))"
+                           (editar)="paraEditar.set($any($event))" />
       <!-- [PGP.122.23] Cancelar la solicitud (o pedirlo), con su motivo. -->
       <app-cancelar-solicitud-dialog [open]="paraCancelar() !== null" (openChange)="cerrarCancelar($event)"
                                      [vale]="paraCancelar()" (hecho)="alCancelar($event)" />
@@ -348,6 +352,9 @@ const FILTROS: readonly { value: AQuien; label: string; vacio: string }[] = [
       <app-borrar-vale-dialog [open]="paraBorrar() !== null" (openChange)="$event || paraBorrar.set(null)"
                               [vale]="paraBorrar()" (borrado)="alBorrar()" />
       <app-vales-borrados-dialog [(open)]="verBorrados" (restaurado)="cargar()" />
+      <!-- [GX.116] Corregir tu vale (concepto, forma de pago, su dato y archivos) mientras nadie lo aprueba, con su porqué. -->
+      <app-editar-vale-dialog [open]="paraEditar() !== null" (openChange)="$event || paraEditar.set(null)"
+                              [vale]="paraEditar()" (editado)="alEditar($event)" />
     </div>
   `,
   styles: [FINANZAS_SHARED_STYLES, `
@@ -711,7 +718,11 @@ export class FinanzasMisGastosComponent {
     const conCancelar: readonly AccionVale[] = [...base, 'cancelar_solicitud'];
     // `[GX.115]` Tu vale repetido se borra mientras nadie lo ha revisado. Lo demás (nació en la Suite, está en Kepler, lo
     // usa un viaje) lo dice el servidor al intentarlo.
-    return status === ESTADO_QUE_SE_BORRA ? [...conCancelar, 'borrar'] : conCancelar;
+    const conBorrar: readonly AccionVale[] = status === ESTADO_QUE_SE_BORRA ? [...conCancelar, 'borrar'] : conCancelar;
+    // `[GX.116]` Y se corrige mientras nadie lo aprueba, con la MISMA regla del contrato que aplica el servidor: una
+    // solicitud que nació en la Suite no ofrece «Editar» (el servidor la rechazaría al guardar). Lo que la lista no trae
+    // (si un viaje lo usa) lo sigue diciendo el servidor al guardar.
+    return sePuedeEditarElVale(this.abierto()) ? [...conBorrar, 'editar'] : conBorrar;
   }
   cerrarCancelar(abierto: boolean): void { if (!abierto) this.paraCancelar.set(null); }
 
@@ -731,6 +742,15 @@ export class FinanzasMisGastosComponent {
     this.paraBorrar.set(null);
     this.abierto.set(null);
     this.avisoGasto.set({ texto: 'Vale borrado. Quedó en «Borrados», de donde lo puedes restaurar.', mal: false });
+    this.cargar();
+  }
+  /** `[GX.116]` El vale que se corrige (abre el diálogo). */
+  readonly paraEditar = signal<ValeGasto | null>(null);
+  /** `[GX.116]` Se guardó: se avisa y la lista se pone al día; el visor se re-apunta solo y muestra «Editado». */
+  alEditar(r: ResultadoDeEdicion): void {
+    this.paraEditar.set(null);
+    const folio = this.filas().find((x) => x.id === r.id)?.folio_solicitud || 'tu vale';
+    this.avisoGasto.set({ texto: `Corregiste ${folio}. Quien lo revise verá qué cambió y por qué.`, mal: false });
     this.cargar();
   }
   cerrarEvidencia(abierto: boolean): void { if (!abierto) this.paraEvidencia.set(null); }
