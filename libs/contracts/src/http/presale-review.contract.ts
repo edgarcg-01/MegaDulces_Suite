@@ -104,6 +104,25 @@ export interface PresaleReviewLine {
   count_mode?: PresaleReviewCountMode;
   /** `[MCP.56]` El vendedor pidió quitar este producto con el surtido ya empezado. Ausente = no lo pidió. */
   removal_request?: OrderLineRemovalRequest | null;
+  /**
+   * `[MCP.78]` El producto del renglón es un duplicado sin clave de Kepler (un «fantasma») y tiene una versión activa:
+   * el producto vigente del mismo artículo de Kepler. La caja lo cambia por él sin tocar cantidad ni precio
+   * (`PresaleReviewFinishRequest.swaps`). Ausente = el producto está bien, o no tiene versión activa.
+   */
+  active_version?: PresaleReviewActiveVersion | null;
+}
+
+/** `[MCP.78]` La versión activa de un producto duplicado: el producto vigente con la clave de Kepler. */
+export interface PresaleReviewActiveVersion {
+  product_id: string;
+  sku: string;
+  product_name: string;
+}
+
+/** `[MCP.78]` «Cambiar por su versión activa»: el renglón `key` pasa a ser `product_id` (su versión activa). */
+export interface PresaleReviewSwap {
+  key: string;
+  product_id: string;
 }
 
 /** `[MCP.56]` La petición del vendedor de quitar un renglón: la cajera la aplica con «Quitar del pedido». */
@@ -234,6 +253,11 @@ export interface PresaleReviewFinishRequest {
    * está, identificado y contado como cualquier renglón. Se agrega al pedido con su precio de Kepler.
    */
   substitutes?: PresaleReviewSubstitute[];
+  /**
+   * `[MCP.78]` Los renglones con un producto duplicado que la caja cambia por su versión activa. Mismo renglón, misma
+   * cantidad, mismo precio: sólo cambia el producto. El servidor vuelve a calcular la versión activa y rechaza otra.
+   */
+  swaps?: PresaleReviewSwap[];
 }
 
 /** `[MCP.46]` Un producto que la caja pone en lugar de lo que faltó de un renglón. */
@@ -388,6 +412,8 @@ export interface PresaleReviewResult {
   substitutes?: Array<{ for_key: string; for_product_name: string; product_id: string; product_name: string; quantity: number; unit: string; line_total: number }>;
   /** `[MCP.54]` Dónde se deja el pedido revisado. Ausente = revisión anterior. */
   place?: PresaleReviewPlace;
+  /** `[MCP.78]` Los renglones cuyo producto duplicado se cambió por su versión activa. Ausente = ninguno. */
+  swapped?: Array<{ key: string; from_product_id: string; from_product_name: string; product_id: string; product_name: string; sku: string }>;
 }
 
 export interface PresaleReviewFinishResponse {

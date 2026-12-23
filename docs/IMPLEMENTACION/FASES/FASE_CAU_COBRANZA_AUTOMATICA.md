@@ -459,8 +459,8 @@ Tesorería.
 | CAU.8.1 | — | Tesorería dice qué pasa con la cuenta BB 3660 (D18) | ⬜ ⚠️ Edgar con Tesorería | la descarga llega, o la cuenta se da de baja |
 | CAU.8.2 | — | Crédito corrige en Kepler los límites de los 30 que más se detienen y pone los 116 que faltan (D19) | ⬜ ⚠️ Edgar con Crédito | `finance.order_authorizations`: autorizadas solas contra a mano, antes y después |
 | CAU.8.3 | C0–C4 | **Depósitos** (tablero), sobre `bank_recon_matches`; ficha en §8.7 | 🚀 R-D1 en prod y abierta a Crédito, Finanzas operativo, Tesorería y Dirección (2026-12-21); falta el ensayo de Crédito (D24) para ✅ | la cifra contra la conciliación; el día de Crédito en ella |
-| CAU.8.4 | C0–C4 | **Crédito › Pedidos detenidos** (bandeja), sobre el endpoint de Por autorizar; el motivo se guarda solo | ⬜ | `order_authorizations` con el motivo armado; el día de Crédito en ella |
-| CAU.8.5 | C0–C4 | **Crédito › Límites** (lista): veces detenido, límite de Kepler, qué lo detiene | ⬜ | la suma por filtro da el total (316 = 116 + 200 hoy) |
+| CAU.8.4 | C0–C4 | **Crédito › Pedidos detenidos** (bandeja), sobre el endpoint de Por autorizar; el motivo se guarda solo | ⬜ ficha en §8.8, espera el «sí» de Edgar y D25–D28 | `order_authorizations` con el motivo armado; el día de Crédito en ella |
+| CAU.8.5 | C0–C4 | **Crédito › Límites** (lista): veces detenido, límite de Kepler, qué lo detiene | ⬜ ficha en §8.8, espera el «sí» de Edgar | la suma por filtro da el total (316 = 116 + 200 hoy) |
 | CAU.8.6 | C0–C4 | Por decidir, Lo que hizo la Suite, Por cobrar y Clientes, en ese orden | ⬜ | cada una con su día de Crédito antes de retirar la vieja |
 | CAU.8.7 | C2 | Retirar el escritor viejo de cobros de Fichas de clientes (D16) | ⬜ | un solo camino escribe cobros |
 | CAU.8.8 | C3 | Por autorizar y Sin límite piden en la ruta la llave del servidor (D17) | ⬜ | las tres capas de la llave |
@@ -642,3 +642,79 @@ dos últimas líneas de arriba:
 - **Limpieza**: se borró `veredicto` (el titular viejo) y sus dos pruebas, con permiso de Edgar; `respuesta` las
   reemplaza y tiene las suyas.
 - **Sigue**: el ensayo de Crédito en su equipo (D24), el 24-dic; si no alcanza, el 30, por la veda del 26 al 29.
+
+### 8.8 Ficha de CAU.8.4 y CAU.8.5 — Crédito › Pedidos detenidos y Límites (propuesta, 2026-12-22; espera el «sí» de Edgar)
+
+> Pedido de Edgar, 2026-12-22: *«si, siguye»*, tras abrir Depósitos. Medido en `pg-prod`, sólo lectura, ese día, sobre
+> `finance.order_authorizations` de los últimos 30 días. Aquí van conteos; los importes se le dan a Edgar en privado.
+
+```text
+FICHA: Crédito › Pedidos detenidos (CAU.8.4) y Límites (CAU.8.5)
+1. Acto:       decidir hoy cada pedido detenido por crédito (8.4), y corregir el límite que lo detiene (8.5)
+2. Quién:      Crédito (credito_cobranza) decide; Dirección General recibe lo que se le pasa; Finanzas operativo lee.
+               En su computadora, en oficina. Hoy una sola persona toma 98 de cada 100 decisiones.
+3. Cuándo:     todos los días, varias veces; no es un evento
+4. Tamaño:     GRANDE (A.5): dos papeles o más (sí); escribe y maneja dinero (sí); cambia una regla que otra pieza lee
+               (el motivo obligatorio, sí); autorizar escribe en Kepler (sí: el camino ya existe y no cambia);
+               evento con gente (no)
+5. Datos:      los de la bandeja de hoy, sin fuente nueva (tabla de abajo)
+6. Heredado:   Por autorizar (25 días de uso en 30) y Sin límite (0); se retiran en R-P3
+7. Decisiones: D25–D28, abajo
+8. Rebanadas:  R-P1 Pedidos detenidos · R-P2 Límites · R-P3 retirar Por autorizar y Sin límite
+9. Pruebas:    abajo; el ensayo es un día de Crédito decidiendo en la pestaña nueva con su cuenta
+```
+
+**Lo medido (30 días):**
+
+| Hecho | Cifra |
+|---|---|
+| Pedidos autorizados a mano | 1,655, de 319 clientes; 94 de cada 100, el mismo día que llegan |
+| Autorizados solos por la regla | 16 |
+| No autorizados (rechazar o pasar a Dirección) | 4 |
+| Autorizados con un motivo de 1 a 3 letras | 1,637 de 1,655: el motivo obligatorio no registra nada |
+| Por qué se detuvieron (un pedido puede tener varias) | vencido 1,223 · pasa su límite 1,154 · sucursal sin autorización automática 638 · sin límite en Kepler 395 |
+| Combinación más común | pasa su límite y tiene vencido: 917 |
+| Clientes por razón | 205 con vencido · 188 pasan su límite · 117 sin límite |
+| Concentración | 30 clientes suman 707 decisiones (43 %); 10 suman 501 |
+| Vencido de más de 90 días, autorizado igual | 640 pedidos, de 72 clientes |
+| Saldo más pedido de más de 3 veces su límite, autorizado igual | 691 pedidos |
+
+⭐ **La política real no es la de Kepler.** Se autoriza casi todo, también con más de 90 días de vencido o tres veces el
+límite. Eso no lo arregla una pantalla: lo deciden Edgar y Crédito (D19 corrige los límites; D27 pide la política).
+
+**Lo que se reutiliza, sin fuente nueva:** la bandeja (`GET finance/receivables/autorizacion-pedidos`) ya trae, por pedido,
+las razones de la regla en palabras, el límite, el saldo, los otros pedidos abiertos y cómo paga el cliente; la decisión
+(`POST finance/autorizacion-pedidos/:sucursal/:serie/:folio`) ya escribe en Kepler detrás de su interruptor; Límites sale de
+`limites-sin-capturar` más la misma bitácora agrupada por cliente. La llave es la que ya está repartida
+(`FINANCE_PEDIDOS_AUTORIZAR`).
+
+**Decisiones (recomendación: sí en las cuatro):**
+
+| # | Decisión | Recomendación y por qué |
+|---|---|---|
+| **D25** | **Autorizar sin escribir motivo**: el servidor guarda las razones de la regla en palabras («pasa su límite; vencido desde hace 41 días») y una nota opcional. Rechazar, regresar y pasar a Dirección siguen pidiendo el motivo | **Sí**: hoy 99 de cada 100 motivos no dicen nada; así queda el porqué real y se quitan ~1,650 capturas al mes |
+| **D26** | **El orden de Pedidos detenidos**: arriba lo de más riesgo (vencido más viejo, luego cuántas veces su límite), con la razón en palabras en el renglón y un solo botón «Autorizar» | **Sí**: 94 de cada 100 se deciden el mismo día; lo que importa es que lo riesgoso no se pierda entre lo rutinario |
+| **D27** | **Política de crédito**: con más de 90 días de vencido o más de 3 veces su límite, ¿se sigue autorizando con un clic, se pide motivo escrito o va a Dirección? | **Motivo escrito en esos dos casos**, mientras D19 corrige los límites: son 4 de cada 10 autorizaciones y es donde está el riesgo. Decide Edgar: es dinero |
+| **D28** | **Límites** lista los clientes detenidos en 30 días con su límite de Kepler, su saldo, cuántas veces se detuvo, cuántas se autorizó igual y qué hacer, en palabras: poner límite, revisar límite o cobrar lo vencido | **Sí**: es la lista de trabajo de D19, y Sin límite (que nadie abre) cabe adentro |
+
+**Rebanadas:**
+
+1. **R-P1 · Pedidos detenidos.** C2: la decisión acepta autorizar sin motivo y guarda las razones (D25, D27); C3: la pestaña,
+   oculta (sólo superadmin) hasta mirarla en prod y hacer el ensayo. Por autorizar sigue viva.
+2. **R-P2 · Límites.** C2: la lista por cliente; C3: la pestaña, igual de oculta al principio.
+3. **R-P3 · Retirar Por autorizar y Sin límite**, después del día de Crédito en las nuevas, con sus llaves revisadas
+   (no dejar una llave sin puerta).
+
+**Calendario:** R-P1 lista y oculta a más tardar el 24-dic; se abre después de la veda (30-dic) con el ensayo de Crédito.
+Del 26 al 29 no sale nada.
+
+**Pruebas:**
+
+- Unidad: el motivo armado sale de las razones de la regla; autorizar con nota la conserva; rechazar, regresar y pasar a
+  Dirección sin motivo dan 400 (prueba negativa: quitar el guardia la pone roja); con D27, riesgo alto sin motivo da 400.
+- Contra la base real, con `app_runtime` y RLS, en sólo lectura: la bandeja y Límites devuelven lo mismo que como
+  superusuario; otro tenant, cero.
+- Límites: la suma por filtro da el total de clientes; cada cliente se recorre hasta sus pedidos.
+- Nivel A en prod: escritorio, 390 px, claro y oscuro, el panel y el doble clic en «Autorizar» (no repite).
+- Ensayo: un día de Crédito decidiendo en la pestaña nueva con su cuenta; se compara contra Por autorizar ese día.
+- **No se prueba en prod escribiendo**: autorizar escribe en Kepler. El ensayo usa pedidos reales del día, como hoy.

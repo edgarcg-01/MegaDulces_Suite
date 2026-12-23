@@ -8,7 +8,7 @@ import type {
 import { relojMx } from '../../warehouse-orders/warehouse-orders.engine';
 import { PresaleControlService } from '../presale-control.service';
 import { KeplerTicketPreventaSinkAdapter } from './kepler-ticket-preventa-sink.adapter';
-import { medioDelCobro, type LineaPedidoTicket } from './ticket-kepler.armador';
+import { medioDelCobro, motivoDelRenglonSinKepler, type LineaPedidoTicket } from './ticket-kepler.armador';
 import { motivosParaCobrar, type EstadoParaCobrar, type TicketAMano } from './ticket-kepler.compuerta';
 import { aplicarPesos, esGranel, leerPesos } from './ticket-kepler.peso';
 
@@ -151,6 +151,12 @@ export class TicketKeplerService {
     }
     if (!r.lineas.length) motivos.push('El pedido no tiene renglones con cantidad');
     motivos.push(...r.motivosPeso);
+    // [MCP.70] D-70.3: lo que Kepler rechazaría después de confirmar y se sabe desde aquí. El granel sin peso lo dice la compuerta.
+    for (const l of r.lineas) {
+      if (!l.sku || (esGranel(l) && !l.pesoConfirmado)) continue;
+      const m = motivoDelRenglonSinKepler(l.sku, l.cantidad, l.importe);
+      if (m) motivos.push(`«${l.descripcion?.trim() || l.sku}» ${m}. Corrige el precio del pedido o cóbralo en Kepler y lígalo en Pedidos › Preventa`);
+    }
     const kepler = r.caja == null ? null : await this.kepler.estadoParaCobrar(
       r.sucursal, r.caja, t(r.fila['code']), r.cliente ? { cliente: r.cliente, desde: r.desde } : undefined,
     );
@@ -223,6 +229,8 @@ export class TicketKeplerService {
       register: r.caja,
       opening: e.apertura,
       linked_document: r.ligado,
+      // [MCP.70] D-70.2: el motivo dice «se liga»; esto le da el botón para hacerlo.
+      ticket_to_link: !r.ligado && e.marcaEnKepler ? e.marcaEnKepler : null,
       lines,
       total_with_taxes: Math.round(r.lineas.reduce((s, l) => s + Math.round(l.importe * 100), 0)) / 100,
     };

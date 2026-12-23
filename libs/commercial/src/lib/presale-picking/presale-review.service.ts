@@ -31,6 +31,8 @@ import { MOTIVOS_CAJA, MOTIVO_OBLIGATORIO_EN_SERVIDOR } from '@megadulces/contra
 import { columnasPeticionQuitar, peticionQuitarDe, type FilaPeticionQuitar } from './peticion-quitar';
 import { MotivoInvalido, armarJustificantes, conMotivosEnRevision, exigirMotivosDeRenglones, motivosPorRenglon } from '../commercial-orders/justificantes.engine';
 import { historiaDeCambios } from '../commercial-orders/justificantes.lectura';
+import { CambioInvalido, validarCambios, versionesActivas } from './version-activa';
+import type { PresaleReviewActiveVersion } from '@megadulces/contracts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
@@ -141,6 +143,9 @@ export class PresaleReviewService {
       const codigos = await this.codigosDeSkus(trx, fila, renglones.map(skuDeRenglon));
       // [MCP.54] El umbral de «pieza por pieza» que contestó Dirección; sin él, todo de una pasada.
       const regla = await this.umbralPiezaPorPieza(trx);
+      // [MCP.78] La versión activa de los renglones sin clave de Kepler. Ayuda, no requisito: si no se lee, la caja sigue
+      // con el aviso de siempre (quitarlo o cobrar a mano).
+      const versiones = await this.versionesDe(trx, renglones.filter((r) => !skuDeRenglon(r) && r.product_id).map((r) => r.product_id as string));
       const lines: PresaleReviewLine[] = renglones.map((r) => {
         let stock: PresaleReviewLine['stock'] = null;
         if (estado && r.product_id) {
@@ -157,6 +162,8 @@ export class PresaleReviewService {
           ...(r.removal_request ? { removal_request: r.removal_request } : {}),
           ...(codigos ? { codes: sku ? codigos.get(sku) ?? [] : [] } : {}),
           count_mode: modoDeConteo(r, regla.umbral),
+          // [MCP.78] El producto es un duplicado sin clave de Kepler y tiene versión activa: la caja lo cambia por ella.
+          ...(!sku && r.product_id && versiones.get(r.product_id) ? { active_version: versiones.get(r.product_id) } : {}),
         };
       });
       // [MCP.18] Por qué cambió antes de llegar a caja: lo que corrigió la vendedora y lo que quitó el surtido.
@@ -275,6 +282,18 @@ export class PresaleReviewService {
           throw e;
         }
       }
+      // [MCP.78] Los renglones duplicados que la caja cambia por su versión activa: se valida ANTES de escribir nada.
+      const pedidos = (dto as { swaps?: unknown })?.swaps;
+      let cambios: ReturnType<typeof validarCambios> = [];
+      if (Array.isArray(pedidos) && pedidos.length) {
+        const versiones = await versionesActivas(trx, renglones.filter((r) => !!r.product_id).map((r) => r.product_id as string));
+        try {
+          cambios = validarCambios(pedidos, renglones, versiones);
+        } catch (e) {
+          if (e instanceof CambioInvalido) throw new BadRequestException(e.message);
+          throw e;
+        }
+      }
       // [MCP.46] Lo que la caja pone en lugar de un faltante: se valida ANTES de escribir nada.
       let sustitutos: ReturnType<typeof validarSustitutos>;
       try {
@@ -311,6 +330,17 @@ export class PresaleReviewService {
         }));
         totales = { total_before: totales.total_before, total_after: await this.orders.recalcularTotalEnTrx(trx, orderId) };
       }
+      // [MCP.78] El renglón se queda con su cantidad y su precio; sólo cambia el producto por su versión activa. Lo que se
+      // quitó del pedido en esta revisión ya no se cambia. Queda dicho en la nota del renglón y en la revisión guardada.
+      const cambiados: NonNullable<PresaleReviewResult['swapped']> = [];
+      for (const c of cambios) {
+        if (!((plan.lines.find((l) => l.key === c.key)?.final ?? 0) > 1e-9)) continue;
+        const n = await trx('commercial.order_lines').where({ id: c.line_id, order_id: orderId, product_id: c.from_product_id }).update({
+          product_id: c.to.product_id,
+          notes: trx.raw(`concat_ws(' · ', NULLIF(notes, ''), ?::text)`, [`Cambiado en caja por su versión activa (antes: ${c.from_product_name})`]),
+        });
+        if (n) cambiados.push({ key: c.key, from_product_id: c.from_product_id, from_product_name: c.from_product_name, product_id: c.to.product_id, product_name: c.to.product_name, sku: c.to.sku });
+      }
       // [MCP.54] Dónde se deja: piso si lleva caja, bulto o cubeta; repisa si todo va en bolsa. No tumba la revisión.
       const lugar = await this.asignarLugar(trx, String(fila['warehouse_id']), [
         ...plan.lines.filter((l) => l.final > 1e-9).map((l) => l.unit), ...puestos.map((p) => p.unit),
@@ -319,6 +349,7 @@ export class PresaleReviewService {
         lines: conMotivosEnRevision(plan.lines, motivos), ...totales, ...(puestos.length ? { substitutes: puestos } : {}),
         place: lugar.place,
       };
+      if (cambiados.length) review.swapped = cambiados;
       await trx('commercial.presale_picks').where({ id: pick.id }).update({
         reviewed_by: userId,
         reviewed_by_name: nombre,
@@ -480,6 +511,17 @@ export class PresaleReviewService {
     } catch (e) {
       this.logger.warn(`[MCP.54] no se pudo leer el umbral: ${(e as Error).message}`);
       return { umbral: null, motivo: 'no se pudo leer la regla' };
+    }
+  }
+
+  /** `[MCP.78]` Versión activa de cada producto sin clave. En un savepoint: si falla, no tumba el detalle. */
+  private async versionesDe(trx: Knex.Transaction, productIds: string[]): Promise<Map<string, PresaleReviewActiveVersion>> {
+    if (!productIds.length) return new Map();
+    try {
+      return await trx.transaction((sp) => versionesActivas(sp, productIds));
+    } catch (e) {
+      this.logger.warn(`[MCP.78] no se pudo leer la versión activa: ${(e as Error).message}`);
+      return new Map();
     }
   }
 
