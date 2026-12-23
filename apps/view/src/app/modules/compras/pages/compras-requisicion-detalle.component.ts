@@ -217,6 +217,12 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
                   <span class="p-button-icon p-button-icon-left pi pi-send" aria-hidden="true"></span><span class="p-button-label">Mandar de todos modos</span>
                 </button>
               </div>
+            } @else if (sinSalida(r)) {
+              <!-- [PQ.202] Sin la llave, la unica salida a la vista era Reintentar, que el freno vuelve a detener. -->
+              <div class="rd-ruta rd-ruta-tenue" role="status">
+                <i class="pi pi-info-circle" aria-hidden="true"></i>
+                <span>Mientras Kepler tenga esos documentos, «Reintentar» no la manda. Si es una compra aparte, <strong>pídele a un administrador que la mande</strong>.</span>
+              </div>
             }
           }
           @if (cancFicha(kb).nota; as nota) {
