@@ -194,7 +194,8 @@ correr(async () => {
     const otro = await R.leerEnCurso(trx, OTRO, sdId);
     check('otra empresa: la temporada no existe para ella', otro.estado === 'no_encontrada', otro.estado);
   } finally {
-    await trx.rollback().catch(() => {});
+    // La transacción puede haber terminado ya (un error a medias): deshacerla otra vez no es una falla.
+    await trx.rollback().catch(() => undefined);
     await knex.destroy();
   }
   console.log(`\n  ${ok} bien · ${ko} mal\n`);
