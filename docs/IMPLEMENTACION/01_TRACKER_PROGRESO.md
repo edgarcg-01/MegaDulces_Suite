@@ -18101,7 +18101,7 @@ Pedido de Francisco (2026-12-17): el calendario comercial es la columna vertebra
 
 ## Fase CPK — Costos y precios a Kepler · 2026-12-20 · plan en [`FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER`](FASES/FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER.md)
 
-Pedido de Francisco (2026-12-20): escribir costos y precios desde la Suite en el catálogo de productos de Kepler, en lugar del Concentrador. Grande (§A.5): Edgar validó en la tarjeta de decisiones «Arranca R1» y D1–D9 el 2026-12-20; D9 queda por confirmar contra la veda de la 02; D10 (¿el costo de la ficha lleva IEPS?) y D11 (¿qué hace la Suite con un tramo de volumen que no sale de la fórmula?) esperan la propuesta de Francisco. Absorbe `[CAT-PRECIO.0]`, que pasa a `[CPK.0.3]`.
+Pedido de Francisco (2026-12-20): escribir costos y precios desde la Suite en el catálogo de productos de Kepler, en lugar del Concentrador. Grande (§A.5): Edgar validó en la tarjeta de decisiones «Arranca R1» y D1–D9 el 2026-12-20; D9 queda por confirmar contra la veda de la 02; D10 (¿el costo de la ficha lleva IEPS?) quedó validada el 2026-12-20: sin IEPS; D11 (¿qué hace la Suite con un tramo de volumen que no sale de la fórmula?) la propuso Francisco el 2026-12-23 —recalcular el que difiere un centavo y frenar los demás— y espera a Edgar. Absorbe `[CAT-PRECIO.0]`, que pasa a `[CPK.0.3]`.
 
 - [x] **[CPK.0.1]** ✅ Formas del Concentrador leídas (§2.9): el costo nace en la lista del proveedor, la ficha se guarda entera en las nueve y una sucursal caída deja la red a medias.
 - [ ] **[CPK.0.2]** ⬜ Disparadores, llaves, tipos y longitudes en vivo de `kdii` y `kdpv_*`, desde `md`. Lo corre Edgar.
