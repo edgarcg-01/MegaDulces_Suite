@@ -5,6 +5,7 @@ import type {
   PresaleKeplerTicketLine, PresaleKeplerTicketPreview, PresaleKeplerTicketRequest, PresaleKeplerTicketResponse, PresaleLinkBlock,
 } from '@megadulces/contracts';
 
+import { skusDeKepler } from '../../commercial-inventory/stock-state';
 import { relojMx } from '../../warehouse-orders/warehouse-orders.engine';
 import { PresaleControlService } from '../presale-control.service';
 import { KeplerTicketPreventaSinkAdapter } from './kepler-ticket-preventa-sink.adapter';
@@ -81,12 +82,19 @@ export class TicketKeplerService {
          LEFT JOIN trade.catalogs c ON c.tenant_id = o.tenant_id AND c.id = u.route_id
         WHERE o.id = ?`, [orderId])).rows[0] ?? {};
     const lineas = (await trx.raw(
-      `SELECT ol.id::text AS id, btrim(p.sku) AS sku, p.nombre AS descripcion, ol.quantity::float8 AS cantidad, nullif(btrim(ol.qty_unit), '') AS presentacion,
-              ol.qty_factor::float8 AS factor, ol.line_total::float8 AS importe
+      `SELECT ol.id::text AS id, ol.product_id::text AS product_id, btrim(p.sku) AS sku, p.nombre AS descripcion, ol.quantity::float8 AS cantidad,
+              nullif(btrim(ol.qty_unit), '') AS presentacion, ol.qty_factor::float8 AS factor, ol.line_total::float8 AS importe
          FROM commercial.order_lines ol
          LEFT JOIN catalog.products p ON p.id = ol.product_id
         WHERE ol.order_id = ? AND ol.quantity > 0
-        ORDER BY ol.line_number`, [orderId])).rows as Array<{ id: string; sku: string; descripcion: string | null; cantidad: number; presentacion: string | null; factor: number | null; importe: number }>;
+        ORDER BY ol.line_number`, [orderId])).rows as Array<{ id: string; product_id: string | null; sku: string; descripcion: string | null; cantidad: number; presentacion: string | null; factor: number | null; importe: number }>;
+    // [MCP.75.1] D10: el renglón de un legado sin sku (el «fantasma» que el vendedor eligió) se cobra con el sku de su gemelo,
+    // la MISMA regla (VEX.3) con la que el catálogo y el motor del pedido le pusieron precio: lo que se vendió es lo que se cobra.
+    // Se resuelve aparte y no con un JOIN: dos productos vivos con el mismo sku duplicarían el renglón. Sin gemelo sigue sin
+    // clave y la vista previa lo nombra, como antes. (PD-2026-04341, 2026-12-18: un renglón así frenaba el pedido entero.)
+    const sinClave = lineas.filter((l) => !t(l.sku) && l.product_id).map((l) => String(l.product_id));
+    const gemelos = sinClave.length ? await skusDeKepler(trx, sinClave) : new Map<string, string>();
+    for (const l of lineas) if (!t(l.sku) && l.product_id) l.sku = gemelos.get(String(l.product_id)) ?? l.sku;
     const sw = sucursal ? (await trx.raw(
       `SELECT encendida, tope_dia, caja FROM commercial.kepler_push_switch WHERE tenant_id = ? AND sucursal = ? AND tipo = ?`,
       [tenantId, sucursal, TIPO_INTERRUPTOR])).rows[0] as { encendida: boolean; tope_dia: number | null; caja: number | null } | undefined : undefined;
