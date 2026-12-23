@@ -3265,14 +3265,14 @@ FICHA: Comprarle a quien de verdad entrega
 1. Acto:       el comprador genera la compra a nombre del proveedor que la va a entregar.
 2. Quién:      los compradores, en la PC de la oficina. Quien aprueba la requisición y quien recibe ven el
                proveedor real, sin pantalla nueva. Cuántas personas: NO MEDIDO; se cuenta en R0.
-3. Cuándo:     uso diario, sin evento con gente a la vez. La fecha la fija Edgar (D65).
+3. Cuándo:     uso diario, sin evento con gente a la vez. R1 sale después del 5-ene, al terminar el inventario de la 02 (D65).
 4. Tamaño:     GRANDE. A.5: dos papeles o más → sí · maneja dinero → sí · cambia un dato que otra pieza lee
                (proveedor y costo de la requisición) → sí · escribe en Kepler → sí · evento → no.
 5. Datos:      ver §23.2.
 6. Heredado:   ver §23.3.
-7. Decisiones: D57 y D58 contestadas por Francisco; D59–D66 esperan a Edgar. Ver §23.4.
+7. Decisiones: D57–D66 firmadas por Edgar el 2026-12-23. Ver §23.4.
 8. Rebanadas:  ver §23.5.
-9. Pruebas:    ver §23.6. La fecha del simulacro la fija Edgar junto con D65.
+9. Pruebas:    ver §23.6. La fecha del simulacro sigue sin fijarse: va antes de encender R1.
 ```
 
 ### 23.2 De dónde sale cada dato — medido en prod, sólo lectura, 2026-12-23
@@ -3325,16 +3325,16 @@ tienen regla en el Calendario; cuántos compradores las piden, y cuántas de sus
 
 | # | Pregunta | Propuesta | Por qué | Estado |
 |---|---|---|---|---|
-| D57 | ¿El mejor postor se elige por producto o por orden completa? | **Las dos opciones.** «Orden completa» pone un proveedor a todos los productos; «por producto» deja elegir en cada uno. Se puede empezar con la orden completa y cambiar algunos productos | A veces un proveedor gana todo el pedido, y a veces sólo unos productos | Francisco ✓ 2026-12-23 · Edgar ⬜ |
-| D58 | ¿Alguien autoriza la elección? | No: el comprador decide solo. La Suite guarda qué eligió y qué opciones vio; no le pide motivo. La requisición se aprueba como hoy | Deja rastro sin agregar un paso | Francisco ✓ 2026-12-23 (decide solo) · Edgar ⬜ |
-| D59 | ¿A quién propone la Suite? | A la línea, si entregó ese producto en 180 días; si no, al último que lo entregó. Sin entradas, no propone y pide elegir | Una compra de emergencia no debe quitarle el lugar al proveedor de siempre | ⬜ Edgar |
-| D60 | ¿Para qué líneas se enciende? | Sólo `CD012` y `CA022`. Cada línea se enciende con una marca que guarda quién y cuándo; la pone el gerente de Compras | Son 162 productos contra 1,163, y se puede apagar | ⬜ Edgar |
-| D61 | ¿Con qué costo sale la orden? | Con el de la última entrada del elegido. Si no hay, o parece traer impuestos, dice «por revisar» y no se genera hasta que el comprador capture el costo | Un costo con IVA adentro inflaría la orden 16 % sin que nadie lo vea | ⬜ Edgar |
-| D62 | ¿Y las líneas con un solo proveedor fijo que no es el suyo? | Compras corrige la liga del producto en Kepler; la Suite no la rodea | Es un dato mal puesto, no una elección | ⬜ Edgar |
-| D63 | ¿El Calendario cuenta la compra al proveedor real como pedido de la línea? | Sí, si los productos son de esa línea | Si no, avisaría que falta pedir lo ya pedido | ⬜ Edgar |
-| D64 | ¿Se cambian las órdenes ya abiertas a `CD012`? | No: se reciben como hasta hoy | Cambiarlas es tocar documentos asentados (ley 3) | ⬜ Edgar |
-| D66 | ¿Y si la clave del proveedor cambió de dueño en Kepler? | No se propone: si el nombre de la entrada no es el que la clave tiene hoy, se muestra y el comprador elige | `CD045` tiene entradas de este año con dos nombres distintos: la orden saldría a otra empresa | ⬜ Edgar |
-| D65 | ¿Cuándo sale R1? | Después del 5-ene, al terminar el inventario de la 02. R0 puede empezar con el «sí» | Respeta la veda | ⬜ Edgar |
+| D57 | ¿El mejor postor se elige por producto o por orden completa? | **Las dos opciones.** «Orden completa» pone un proveedor a todos los productos; «por producto» deja elegir en cada uno. Se puede empezar con la orden completa y cambiar algunos productos | A veces un proveedor gana todo el pedido, y a veces sólo unos productos | Francisco ✓ 2026-12-23 · **Edgar ✓ 2026-12-23** |
+| D58 | ¿Alguien autoriza la elección? | No: el comprador decide solo. La Suite guarda qué eligió y qué opciones vio; no le pide motivo. La requisición se aprueba como hoy | Deja rastro sin agregar un paso | Francisco ✓ 2026-12-23 (decide solo) · **Edgar ✓ 2026-12-23** |
+| D59 | ¿A quién propone la Suite? | A la línea, si entregó ese producto en 180 días; si no, al último que lo entregó. Sin entradas, no propone y pide elegir | Una compra de emergencia no debe quitarle el lugar al proveedor de siempre | **Edgar ✓ 2026-12-23** |
+| D60 | ¿Para qué líneas se enciende? | Sólo `CD012` y `CA022`. Cada línea se enciende con una marca que guarda quién y cuándo; la pone el gerente de Compras | Son 162 productos contra 1,163, y se puede apagar | **Edgar ✓ 2026-12-23** |
+| D61 | ¿Con qué costo sale la orden? | Con el de la última entrada del elegido. Si no hay, o parece traer impuestos, dice «por revisar» y no se genera hasta que el comprador capture el costo | Un costo con IVA adentro inflaría la orden 16 % sin que nadie lo vea | **Edgar ✓ 2026-12-23** |
+| D62 | ¿Y las líneas con un solo proveedor fijo que no es el suyo? | Compras corrige la liga del producto en Kepler; la Suite no la rodea | Es un dato mal puesto, no una elección | **Edgar ✓ 2026-12-23** |
+| D63 | ¿El Calendario cuenta la compra al proveedor real como pedido de la línea? | Sí, si los productos son de esa línea | Si no, avisaría que falta pedir lo ya pedido | **Edgar ✓ 2026-12-23** |
+| D64 | ¿Se cambian las órdenes ya abiertas a `CD012`? | No: se reciben como hasta hoy | Cambiarlas es tocar documentos asentados (ley 3) | **Edgar ✓ 2026-12-23** |
+| D66 | ¿Y si la clave del proveedor cambió de dueño en Kepler? | No se propone: si el nombre de la entrada no es el que la clave tiene hoy, se muestra y el comprador elige | `CD045` tiene entradas de este año con dos nombres distintos: la orden saldría a otra empresa | **Edgar ✓ 2026-12-23** |
+| D65 | ¿Cuándo sale R1? | Después del 5-ene, al terminar el inventario de la 02. R0 puede empezar con el «sí» | Respeta la veda | **Edgar ✓ 2026-12-23** |
 
 **Lo que esto no puede resolver:** conocer el precio de un proveedor que nunca ha entregado el producto (se captura, en
 R2), ni corregir en Kepler las entradas ya capturadas con el IVA adentro.
@@ -3388,7 +3388,10 @@ primera orden real. **Simulacro:** un comprador arma un pedido de cada línea, y
 
 ### 23.7 Firma
 
-⬜ **Espera el «sí» de Edgar** a D57–D66 y a la fecha. Sin él no se escribe código.
+✅ **Firmada por Edgar el 2026-12-23:** «sí a todo» a D57–D66, contestado a Francisco por mensaje. Autoriza empezar **R0** (sólo
+lectura). R1 sale después del 5-ene, al terminar el inventario de la 02, y lo que R0 no haya medido la sigue frenando (§23.2).
+
+**Sigue abierto:** la fecha del simulacro, y la clave con que Compras capturó a los dos proveedores que faltan (§23.4).
 
 ---
 
@@ -3396,6 +3399,7 @@ primera orden real. **Simulacro:** un comprador arma un pedido de cada línea, y
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-23 | **§23 `[PQ.203]` firmada**: Edgar contestó «sí a todo» a D57–D66. Sigue R0, sólo lectura; R1, después del 5-ene. Sin código todavía | Edgar, por Francisco |
 | 2026-12-23 | **§23 `[PQ.203]` ⬜**: la compra sale a nombre de la línea y no de quien entrega. Ficha con lo medido, D57–D58 contestadas por Francisco y D59–D66 para Edgar. Sin código | sesión de Francisco |
 | 2026-12-15 | **§22.8 `[PQ.196.1]` 🧪**: tres arreglos de la revisión de R1: no decir «Cuadra» con una edición en camino, el aviso arriba de la tabla y el pie sin encimar. Falta usarlo con una orden real recién editada | Francisco + sesión Claude |
 | 2026-12-15 | **§22 `[PQ.196]` 🧪 R1**: Edgar firma D51–D56. La repartición en el panel de la orden de `oc-abiertas` y la hoja sin precios desde ahí y desde la requisición. Ejercido con el servicio real contra prod (sólo lectura): 385 de 389 cuadran. Una auditoría de diseño con un agente nuevo encontró que el total juntaba pz y kg y que una orden cancelada imprimía hoja; corregido. Falta la llamada con el rol de la app, mirar la pantalla en su equipo y el ensayo en el CEDIS | sesión Claude + PM |
