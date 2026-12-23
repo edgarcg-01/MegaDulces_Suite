@@ -15,6 +15,8 @@
 //   HR_AGENT_RELEER_DESDE  opcional: «reloj=AAAA-MM-DD,…» — la primera lectura completa de ESE reloj tras arrancar
 //                          manda desde esa fecha y no sólo desde su marca de agua ([RH.31.10]). «reloj» es su serie,
 //                          su IP o su alias. Un renglón mal escrito se ignora (no tumba al lector).
+//   HR_AGENT_PISO_DIAS     opcional (default 7): cada lectura completa manda AL MENOS los últimos N días, aunque la
+//                          marca de agua vaya adelante ([RH.31.11]). Lo ya encolado no se repite. «0» lo apaga.
 
 const path = require('path');
 
@@ -67,6 +69,8 @@ function configDelEntorno(env = process.env, base = __dirname) {
       corregirHora: String(env.HR_AGENT_CORREGIR_HORA ?? '').trim() !== '0',
       // [RH.31.10] Una relectura más larga, por reloj, para recuperar lo que una caída larga dejó fuera de la ventana.
       releerDesde: releerDesdeDelEntorno(env.HR_AGENT_RELEER_DESDE),
+      // [RH.31.11] El piso fijo: cada lectura completa repone sola lo que falte de los últimos N días (default 7).
+      pisoDias: String(env.HR_AGENT_PISO_DIAS ?? '').trim() === '0' ? 0 : num('HR_AGENT_PISO_DIAS', 7),
     },
   };
 }

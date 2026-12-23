@@ -967,7 +967,15 @@ class RelojJob {
       const desde = [marca?.ultima_fecha_hora, releerDesde].filter(Boolean).sort()[0] || null;
       let nuevas = todas;
       if (desde) {
-        const corte = new Date(new Date(desde).getTime() - MARGEN_MS);
+        let corte = new Date(new Date(desde).getTime() - MARGEN_MS);
+        // `[RH.31.11]` El piso fijo: al menos los últimos `pisoDias` días, aunque la marca vaya adelante. Cubre lo que el
+        // detector de caídas no ve — un reinicio con la caída en curso olvida `releerDesde`, y lo avisado en vivo sube la
+        // marca por encima del hueco. No cuesta red: la cola no acepta lo que ya tiene (UNIQUE), y guarda 30 días.
+        const pisoDias = Number(this.intervalos?.pisoDias) || 0;
+        if (pisoDias > 0) {
+          const piso = new Date(Date.now() - pisoDias * 86400000);
+          if (piso < corte) corte = piso;
+        }
         const corteTxt = fmt(corte).fechaHora;
         nuevas = todas.filter((c) => c.fechaHora >= corteTxt);
       }
