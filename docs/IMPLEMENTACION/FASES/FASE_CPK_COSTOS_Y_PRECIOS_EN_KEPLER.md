@@ -466,6 +466,85 @@ y de ahí lo copian la caja y la ingesta.
 
       Sin pantalla todavía: llega en C3 (`[CPK.1.4]`).
 
+14. **R1 · C3: la pantalla** (`[CPK.1.4]`, diseño del 2026-12-22, antes del código). Dos pantallas, porque son dos
+    preguntas, y las dos viven como pestaña «Cambios» del Catálogo de Compras, junto a Costos y Precios. La pestaña la
+    ve quien tiene cualquiera de las dos llaves. «Cambios de precio» ya es el nombre de la pantalla de Etiquetas que
+    muestra lo que cambió en Kepler; ésta se llama **«Cambios de costo y precio»**.
+    - **Bandeja** (`/compras/catalogo/cambios`, tipo `bandeja`). Pregunta: «¿qué cambios de costo y precio esperan
+      decisión?».
+      1. **Ve, en orden:**
+         - cuántos esperan decisión y hace cuánto espera el más antiguo;
+         - la lista «Por aprobar», del más antiguo al más nuevo: folio, producto (SKU y descripción), qué cambia en
+           palabras, motivo, quién lo propuso y hace cuánto. El número de casillas va en la ventana, al pie del plan.
+
+         La fila entera abre una ventana al costado (también con flechas y Enter). Arriba de la ventana va lo que cambia
+         de la ficha, en una línea por casilla: antes, después y cuánto se mueve el dinero. Debajo, el plan completo, con
+         el historial de precios de Kepler plegado; la evidencia, la historia y las acciones. Lo rechazado, cancelado o
+         vencido no dice «Lo que cambia» sino «Lo que se propuso». Aprobar es el botón principal; rechazar pide nota;
+         cancelar queda lejos y pide nota. Al pedir la nota, el foco va a ella y el botón que confirma es rojo. A quien lo
+         propuso no se le ofrece aprobar, y la cifra de arriba dice cuántos son suyos. Aprobado, el cambio dice qué hacer
+         ahora: «Captúralo en el Concentrador».
+      2. **No ve:**
+         - lo ya decidido, que queda a un clic con su conteo (Aprobados, Rechazados, Vencidos, Cancelados);
+         - nombres de tablas ni columnas de Kepler: cada casilla se dice en palabras («Precio · caja», «Tramo 2 · caja:
+           precio», «Lista del proveedor: descuento 1»).
+      3. **Alcance:**
+         - el folio y el SKU se buscan;
+         - la evidencia (PDF o imagen) se abre desde la ventana;
+         - la lista se ordena por fecha y lleva su conteo real («12 de 40»). Trae hasta 200: «Por aprobar» trae los más
+           antiguos (los que más esperan) y lo demás los más recientes, y si hay más lo dice;
+         - el filtro queda en la dirección;
+         - a 390 px, la tabla se apila y las acciones van abajo, al alcance del pulgar.
+      4. **Ligas:** viene de la lista o factura del proveedor (evidencia) y va al Concentrador (R1) y, desde R2, a Kepler.
+         El producto desparejado se manda a Mantenimiento.
+      5. **Le toca:** sí. La historia de precios ya vive en Precios y en Etiquetas, y no se repite aquí.
+    - **Captura** (`/compras/catalogo/cambios/nuevo`, tipo `captura`, abre también con `?sku=`). Pregunta: «¿cómo
+      propongo el costo o el precio nuevo de este producto?».
+      1. **Ve, en orden:**
+         - el producto: su descripción y lo que tiene hoy, por unidad (costo, markup y precio), con qué impuestos lleva
+           el precio y la edad de la lectura;
+         - qué cambia: costo del proveedor, markup, precio o costo de una sucursal;
+         - los campos de ese cambio, con el valor de hoy al lado;
+         - el plan: las casillas que cambiarían, antes y después, y en qué sucursales («Las 9» cuando es igual en todas);
+         - motivo y evidencia;
+         - un botón: «Proponer cambio», o «Proponer y aprobar» cuando es un costo del proveedor con su lista adjunta
+           (D4). El pie dice antes del clic si queda aprobado o por aprobar.
+      2. **No ve:** lo que no decide. Si el producto no está en las nueve, no es igual en todas o ya tiene un cambio
+         abierto, lo dice arriba con su liga (Mantenimiento o el cambio abierto) y no pide capturar. Si el armador frena
+         la propuesta, lo dice en el plan, con las palabras del servidor, y el botón no se habilita.
+      3. **Alcance:**
+         - el plan lo pide la pantalla sola, medio segundo después de la última tecla, al mismo armador del servidor
+           (la pantalla no calcula precios). El botón se habilita sólo con el plan de lo que se ve, y se apaga al primer
+           clic;
+         - el teclado es decimal en dinero y porcentaje;
+         - el motivo cuenta sus 80 letras;
+         - con la lista adjunta, un costo del proveedor queda aprobado al proponerlo (D4), y la pantalla lo dice antes del
+           clic;
+         - un campo que no es número se dice al salir de él, no con la primera tecla;
+         - el renglón del historial de precios dice el motivo que se está escribiendo;
+         - al proponer, la pantalla se queda: dice el folio arriba, limpia el producto y deja el motivo y el documento
+           puestos, porque una lista del proveedor trae varios productos;
+         - lo tecleado no se pierde: salir, recargar o buscar otro producto con valores escritos pregunta antes, y cambiar
+           de tipo no borra lo que se escribió en el otro.
+      4. **Ligas:** el folio que nace (CPK-n) se dice arriba con «Ver el cambio», que abre la bandeja con su ventana.
+      5. **Le toca:** sí; la decisión vive en la bandeja.
+    - **Tres niveles:** primario = el plan y su botón; secundario = lo que tiene hoy el producto; terciario = edad de la
+      lectura y la historia.
+    - **Lo que pide al servidor** (va en la misma rebanada):
+      - subir la evidencia al almacenamiento privado, con la pieza que ya existe, y abrirla con un enlace que caduca;
+      - el nombre del proveedor del catálogo;
+      - si el cambio lo propuso quien mira;
+      - que los mensajes que llegan a pantalla vengan en palabras de quien la usa (regla 20): sin «R1», «ODS», «D4»,
+        códigos de sucursal ni estados en inglés. Se corrigieron en el servidor, con una prueba negativa.
+    - **Lo que la pantalla no resuelve:**
+      - escribir en Kepler (R2);
+      - reconocer el cambio capturado en el Concentrador (`[CPK.1.6]`), así que «Visto en Kepler» no aparece todavía.
+        ⚠️ Mientras no exista, **un cambio aprobado se queda abierto y no deja proponer otro para ese producto** hasta que
+        alguien lo cancela. La pantalla lo dice así («mientras no se cancele, no se propone otro»). Un botón «ya lo
+        capturé» no se pone, porque saltaría al testigo. Antes de que Mario la use a diario hace falta `[CPK.1.6]`, o que
+        Edgar decida qué pasa con lo aprobado;
+      - los productos que frenan D10 y D11.
+
 ---
 
 ## 5. Decisiones
@@ -629,6 +708,7 @@ por escrito.
 | 2026-12-20 | R1 · C0 (`[CPK.1.1]`, §4.11): migración de las dos tablas y de la máquina `product_price_change` en el mapa compartido. Prueba de base en la batería del CI: 36 de 36 contra Postgres local con las migraciones reales de la máquina de estados; contra una copia mutada (sin la autoaprobación ni la inmutabilidad), 4 rojos. Sin enviar: una migración empujada se aplica sola, así que va en su PR con el OK de Francisco | Claude |
 | 2026-12-20 | R1 · C1 (`[CPK.1.2]`, §4.12): el armador en `libs/`. Contra el testigo de las nueve sucursales da las mismas cifras en precio, lista, primer renglón y tramos. Al leer las formas sale el segundo camino de los tramos, el del Concentrador, y el defecto de la forma de sucursal, que los deja sin impuestos. Se explican §2.6 y nace D11. Prueba de no-cambio, 34,789 de 34,821; prueba unitaria, 20 de 20; cuatro mutantes en rojo. Sin enviar, junto con C0 | Claude |
 | 2026-12-21 | R1 · C2 (`[CPK.1.3]`, §4.13): la API para proponer, ver el plan y decidir, con las dos llaves repartidas por migración y D4 en la base. Prueba contra Postgres real, 9 de 9 con el rol de la app; siete mutantes en rojo. El reparto por rol, incluida la jefatura de zona de `direccion`, lo confirmó Francisco el 2026-12-22. Sin pantalla todavía | Claude |
+| 2026-12-23 | R1 · C3 (`[CPK.1.4]`, §4.14): la pestaña «Cambios» del Catálogo, con la bandeja para decidir y la captura para proponer. El servidor suma la evidencia (PDF o foto al almacenamiento privado, abierta con un enlace que caduca), el nombre del proveedor y «lo propuse yo», y sus mensajes salen en palabras de pantalla. Tras una revisión de diseño con ojos nuevos: «Proponer y aprobar» cuando trae la lista, la captura se queda para el siguiente producto de la misma lista, lo tecleado no se pierde, el resumen de antes y después arriba de la ventana y el historial plegado. Pruebas: servidor 29 de 29 y 10 de 10 contra Postgres; pantalla 12 de 12 montada y 20 de funciones puras; diecisiete mutantes en rojo. Las dos pantallas pasan `check:pantalla` (13 reglas). **Sin validación visual**: falta mirarla en escritorio, Fold y celular con la Suite local. ⚠️ Lo aprobado bloquea el producto hasta `[CPK.1.6]` (§4.14) | Claude |
 
 ---
 

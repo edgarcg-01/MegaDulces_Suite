@@ -83,25 +83,25 @@ describe('lo que frena el plan [CPK.1.2]', () => {
     expect(peldanosQueNoReproducen(e.ficha)).toEqual([1]);
     const [plan] = armarPlanDePrecio([e], { kind: 'markup', markups: ['25', null, null] }, MOTIVO);
     expect(plan.casillas).toEqual([]);
-    expect(plan.motivos.join(' ')).toMatch(/no reproduce su precio en el peldaño 1/);
+    expect(plan.motivos.join(' ')).toMatch(/el precio de la ficha por pieza no sale de su costo y su markup/);
   });
 
   it('la promoción, la escalera corrida, el producto sin lista y el tramo viejo frenan con su motivo', () => {
     const promo = armarPlanDePrecioEnServidor(base({ precios: ['0.01', '0.00', '0.00'], markups: ['-99.6000', '0', '0'] }), { kind: 'markup', markups: ['12', null, null] }, MOTIVO);
     expect(promo.motivos.join(' ')).toMatch(/promoción/);
     const corrida = armarPlanDePrecioEnServidor(base({ unidades: ['PZA', 'CJA', null], factores: ['1', null, null] }), { kind: 'markup', markups: ['12', null, null] }, MOTIVO);
-    expect(corrida.motivos.join(' ')).toMatch(/escalera de unidades está corrida/);
+    expect(corrida.motivos.join(' ')).toMatch(/las unidades de la ficha están corridas/);
     const sinLista = armarPlanDePrecioEnServidor({ ...base(), lista: [] }, { kind: 'markup', markups: ['12', null, null] }, MOTIVO);
-    expect(sinLista.motivos.join(' ')).toMatch(/no tiene renglón en la lista/);
+    expect(sinLista.motivos.join(' ')).toMatch(/no tiene proveedor en la lista de proveedores/);
     const viejo = armarPlanDePrecioEnServidor({ ...base(), tramos: [{ unidad: 'PZA', nivel: '1', markup: '5.0000', precio: '2.99' }] }, { kind: 'markup', markups: ['12', null, null] }, MOTIVO);
-    expect(viejo.motivos.join(' ')).toMatch(/1 tramo\(s\) de volumen no salen de la fórmula/);
+    expect(viejo.motivos.join(' ')).toMatch(/un precio por volumen no sale de su costo y su markup/);
     for (const p of [promo, corrida, sinLista, viejo]) expect(p.casillas).toEqual([]);
   });
 
   it('un tramo en cero no cumple: la forma de la ficha lo llenaría y la Suite no lo enciende en silencio', () => {
     const e = { ...base(), tramos: [{ unidad: 'PZA', nivel: '2', markup: '3.0000', precio: '0.00' }] };
     expect(tramoCumple(e.tramos[0], e.ficha, e.lista[0])).toBe(false);
-    expect(armarPlanDePrecioEnServidor(e, { kind: 'markup', markups: ['12', null, null] }, MOTIVO).motivos.join(' ')).toMatch(/tramo/);
+    expect(armarPlanDePrecioEnServidor(e, { kind: 'markup', markups: ['12', null, null] }, MOTIVO).motivos.join(' ')).toMatch(/precio por volumen/);
   });
 
   it('el tramo cumple por cualquiera de los dos caminos de Kepler; el huérfano no se mira', () => {
@@ -171,7 +171,7 @@ describe('el plan, casilla por casilla [CPK.1.2]', () => {
 
   it('el costo de un proveedor que no es el primero: cambia su renglón y nada más (desviación declarada)', () => {
     const [plan] = armarPlanDePrecio([base()], { kind: 'supplier_cost', proveedor: '00020', costo: '2.60', descuentos: ['0', '0', '0'] }, MOTIVO);
-    expect(plan.avisos.join(' ')).toMatch(/primer renglón de la lista es de otro proveedor/);
+    expect(plan.avisos.join(' ')).toMatch(/el primer proveedor de la lista es otro \(00010\)/);
     expect(plan.casillas.every((c) => c.tabla === 'kdpv_prov_prod' || (c.tabla === 'kdii' && c.campo === 'c8'))).toBe(true);
     expect(casilla(plan, 'kdpv_prov_prod', 'c4')).toMatchObject({ renglon: '00020', nuevo: '2.60' });
   });
@@ -202,7 +202,7 @@ describe('el plan, casilla por casilla [CPK.1.2]', () => {
   it('la ficha desalineada con su lista se avisa: Kepler copia el costo al guardar y el precio se mueve', () => {
     const e = base({ costos: ['2.40', '0.00', '0.00'], precios: ['2.64', '0.00', '0.00'] }); // 2.40 × 1.10
     const [plan] = armarPlanDePrecio([e], { kind: 'markup', markups: ['10.0000', null, null] }, MOTIVO);
-    expect(plan.avisos.join(' ')).toMatch(/no tiene el costo del primer renglón/);
+    expect(plan.avisos.join(' ')).toMatch(/el costo de la ficha por pieza no es el de la lista del proveedor/);
     expect(casilla(plan, 'kdii', 'c77')).toMatchObject({ anterior: '2.40', nuevo: '2.50' });
     expect(casilla(plan, 'kdii', 'c90')).toMatchObject({ anterior: '2.64', nuevo: '2.75' });
   });

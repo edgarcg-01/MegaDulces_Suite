@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ObjectStorageService } from '@megadulces/platform-core';
 import { ProductPriceChangesController } from './product-price-changes.controller';
 import { ProductPriceChangesService } from './product-price-changes.service';
 
@@ -10,7 +11,8 @@ import { ProductPriceChangesService } from './product-price-changes.service';
  */
 @Module({
   controllers: [ProductPriceChangesController],
-  providers: [ProductPriceChangesService],
+  // `[CPK.1.4]` El almacenamiento privado de la evidencia, como en los acuerdos de MKT.
+  providers: [ProductPriceChangesService, ObjectStorageService],
   exports: [ProductPriceChangesService],
 })
 export class ProductPriceChangesModule {}

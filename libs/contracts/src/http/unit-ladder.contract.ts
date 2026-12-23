@@ -39,6 +39,16 @@ export function abreviaturaDeUnidad(rotulo: string | null | undefined): string {
 }
 
 /**
+ * `[CPK.1.4]` El nombre de la unidad en minúsculas, para una frase (`CJA` → «caja», `500` → «unidad»). Vacío si no hay
+ * rótulo. Lo usan la pantalla de cambios de costo y precio y los mensajes de su servidor: se convierte en un solo lugar.
+ */
+export function nombreDeUnidad(rotulo: string | null | undefined): string {
+  const abr = abreviaturaDeUnidad(rotulo);
+  if (!abr) return '';
+  return (NOMBRE[abr] ?? abr).toLowerCase();
+}
+
+/**
  * `[RA-PRO.70]` La escalera REAL de unidades del artículo, de menor a mayor: 1, 2 o 3 unidades.
  *
  * Kepler RELLENA los tres peldaños aunque el artículo no los tenga: repite el rótulo con factor 1

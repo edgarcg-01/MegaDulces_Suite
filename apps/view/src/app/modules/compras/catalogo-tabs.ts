@@ -77,6 +77,17 @@ export const CATALOGO_TABS: PageTab[] = [
     icon: 'pi pi-dollar',
     permission: Permission.COMMERCIAL_PRODUCTS_VER,
   },
+  /**
+   * `[CPK.1.4]` Cambios de costo y precio: Compras propone y uno de los cuatro aprueba (D4). La ve quien tiene
+   * cualquiera de las dos claves, igual que su ruta; «Proponer cambio» (`/compras/catalogo/cambios/nuevo`) la enciende.
+   */
+  {
+    label: 'Cambios',
+    route: '/compras/catalogo/cambios',
+    icon: 'pi pi-arrow-right-arrow-left',
+    anyOf: [Permission.COMMERCIAL_PRICE_CHANGE_PROPONER, Permission.COMMERCIAL_PRICE_CHANGE_APROBAR],
+    alsoActiveOn: ['/compras/catalogo/cambios/nuevo'],
+  },
   {
     label: 'Códigos',
     route: '/compras/catalogo/codigos',
