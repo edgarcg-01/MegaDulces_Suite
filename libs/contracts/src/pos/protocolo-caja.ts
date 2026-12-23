@@ -408,6 +408,10 @@ export interface ExcepcionCaja {
   copia?: number | null;
   /** `[PDV.ESP]` El renglón o el ticket era de uno que estuvo en espera. Ausente = no. */
   de_espera?: boolean;
+  /** `[PDV.QR]` Quién autorizó, por nombre; `null` si nadie lo comprobó. Ausente = el acto no pide autorización. */
+  autorizo?: string | null;
+  /** Quién comprobó esa autorización: la central, la caja sin red, o nadie. */
+  autorizacion_comprobada?: 'central' | 'caja' | 'nadie';
 }
 
 /** Tope de actos de detalle por respuesta; si hay más, `excepciones_completas` es `false` y la pantalla lo dice. */

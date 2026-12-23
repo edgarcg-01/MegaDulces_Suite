@@ -73,6 +73,8 @@ export interface Agente {
   pulsos: number;
 }
 
+export interface PedidaAutorizacion { id: string; warehouse_code: string; device_id: string | null; acto: string; codigo?: string; pin?: string }
+
 export interface Sim {
   fugas: string[];
   /** Otros orígenes que la página intentó (fuentes, etc.): se abortan. */
@@ -90,6 +92,12 @@ export interface Sim {
   limite: { aviso: number; maximo: number } | null;
   /** Peticiones contestadas, en orden (para depurar). */
   vistas: string[];
+  /** [PDV.QR] Quién autoriza en la sucursal (sus llaves públicas). Vacío = nadie se ha registrado, como hasta el QR. */
+  autorizan: { llaves: { key_code: string; public_key: string; username: string; nombre: string | null }[]; hay_pin: boolean };
+  /** [PDV.QR] Lo que contesta la central a cada autorización; `caida` = 503. */
+  autoriza: ((p: PedidaAutorizacion) => object) | 'caida';
+  /** [PDV.QR] Cada autorización que pidió la caja, tal cual llegó. */
+  pedidas: PedidaAutorizacion[];
   /** [PDV.AUT.5] La lista de precios vigente del «servidor»: la prueba la cambia con `cambiarPrecio`. */
   precios: ReturnType<typeof copiaDePrecios>;
 }
@@ -125,6 +133,9 @@ export async function prepararCaja(page: Page, context: BrowserContext, o: Opcio
     fugas: [], externos: [], lotes: [], central: new Map(), rechazos: [], registros: [], vistas: [],
     agente: { presente: true, sensor: 'avisa', abierta: false, responde: true, fallaEnvio: null, llave: null, envios: [], pulsos: 0, ...o.agente },
     centralCaida: false,
+    autorizan: { llaves: [], hay_pin: false },
+    autoriza: () => ({ ok: false, motivo: 'sin_configurar', mensaje: 'Nadie de esta sucursal ha registrado su teléfono ni su PIN.' }),
+    pedidas: [],
     limite: o.limite ?? null,
     precios: copiaDePrecios(new Date(Date.now() - 5 * 60_000).toISOString()),
   };
@@ -218,6 +229,7 @@ export async function prepararCaja(page: Page, context: BrowserContext, o: Opcio
       if (ruta === 'kp/precio') return json(r, 200, { ok: false, error: 'no encontrado (simulado)' });
       if (ruta === 'commercial/pos/customers') return json(r, 200, { clientes: CLIENTES, generated_at: generado });
       if (ruta === 'commercial/pos/customers/phone-prints') return json(r, 200, { celulares: CELULARES, generated_at: generado });
+      if (ruta === 'commercial/pos/approvals/keys') return json(r, 200, { warehouse_code: url.searchParams.get('warehouse_code'), ...sim.autorizan, generated_at: new Date().toISOString() });
       if (ruta === 'commercial/pos/devices') {
         return json(r, 200, sim.registros.filter((x) => x.warehouse_code === url.searchParams.get('warehouse_code')).map((x) => ({ label: x.label })));
       }
@@ -232,6 +244,11 @@ export async function prepararCaja(page: Page, context: BrowserContext, o: Opcio
       }
       // Lo demás del marco (menú, avisos…) no es de esta prueba: se contesta «no existe», no se inventa.
       return json(r, 404, { message: 'no simulado (e2e)' });
+    }
+    if (m === 'POST' && ruta === 'commercial/pos/approvals') {
+      const p = req.postDataJSON() as PedidaAutorizacion;
+      sim.pedidas.push(p);
+      return sim.autoriza === 'caida' ? json(r, 503, { message: 'central caída (simulada)' }) : json(r, 200, sim.autoriza(p));
     }
     if (m === 'POST' && ruta === 'commercial/pos/devices') {
       const b = req.postDataJSON() as { device_id: string; warehouse_code: string; label: string };

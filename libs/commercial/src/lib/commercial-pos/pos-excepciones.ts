@@ -161,7 +161,7 @@ export async function actosDeExcepcion(
   const params: Knex.RawBinding[] = [tenantId, f.desde, f.hasta, ...(f.warehouse_codes ? [f.warehouse_codes] : []), tope + 1];
   const { rows } = await trx.raw(
     `/* pdv:actos-de-excepcion */
-     WITH ${CON_SIN_ACTO.replace('/*COLUMNAS*/', 'e.warehouse_code, e.actor, e.kind, e.payload, e.occurred_at,').replace('/*SUCURSAL*/', porSucursal)}
+     WITH ${CON_SIN_ACTO.replace('/*COLUMNAS*/', 'e.warehouse_code, e.actor, e.authorized_by, e.kind, e.payload, e.occurred_at,').replace('/*SUCURSAL*/', porSucursal)}
      SELECT e.warehouse_code, e.actor, e.kind, e.occurred_at, e.practica, e.sin_acto,
             nullif(e.payload->>'folio', '') AS folio,
             nullif(e.payload->>'motivo', '') AS motivo,
@@ -169,6 +169,13 @@ export async function actosDeExcepcion(
             e.payload->>'accion' AS accion,
             (e.payload->>'autorizacion') = 'correccion_inmediata' AS inmediata,
             (e.payload->>'de_espera') = 'true' AS de_espera,
+            e.payload->>'autorizacion' AS autorizacion, e.authorized_by,
+            (SELECT nullif(btrim(u.nombre), '') FROM identity.users u
+              WHERE u.tenant_id = e.tenant_id AND upper(btrim(u.username)) = e.authorized_by AND u.deleted_at IS NULL LIMIT 1) AS autorizo_nombre,
+            -- [PDV.QR] Lo que dice la caja se coteja con lo que contestó la central: esa persona, ese día, ese acto.
+            EXISTS (SELECT 1 FROM commercial.pos_approvals ap JOIN identity.users u ON u.tenant_id = ap.tenant_id AND u.id = ap.approved_by
+                     WHERE ap.tenant_id = e.tenant_id AND ap.ok AND ap.id::text = e.payload->>'autorizacion_id'
+                       AND upper(btrim(u.username)) = e.authorized_by) AS autorizacion_cotejada,
             e.payload->'renglon'->>'nombre' AS producto,
             CASE WHEN e.kind = 'ticket_impreso' THEN (e.payload->>'copia')::int END AS copia,
             CASE e.kind
@@ -208,6 +215,19 @@ export async function actosDeExcepcion(
     importe_con_impuestos: r['importe'] == null ? null : Math.round(Number(r['importe']) * 100) / 100,
     ...(r['copia'] != null ? { copia: Number(r['copia']) } : {}),
     ...(r['de_espera'] === true ? { de_espera: true } : {}),
+    ...autorizacionDelActo(r),
   }));
   return { excepciones, completas };
+}
+
+/**
+ * `[PDV.QR]` Quién autorizó el acto y qué tanto se comprobó. `central`: la central aceptó el código o el PIN de esa persona.
+ * `caja`: la caja comprobó la firma sin red. `nadie`: el PIN no se comprobó, o la caja dice una autorización que la central
+ * no dio. Las correcciones de 15 s y lo que no pide a nadie no llevan nada.
+ */
+export function autorizacionDelActo(r: Record<string, unknown>): Pick<ExcepcionCaja, 'autorizo' | 'autorizacion_comprobada'> {
+  const sello = r['autorizacion'] as string | null;
+  if (!sello || sello === 'correccion_inmediata') return {};
+  const comprobada = sello === 'qr_sin_red' ? 'caja' as const : (sello === 'qr' || sello === 'pin') && r['autorizacion_cotejada'] === true ? 'central' as const : 'nadie' as const;
+  return { autorizo: comprobada === 'nadie' ? null : ((r['autorizo_nombre'] as string | null) ?? (r['authorized_by'] as string | null) ?? null), autorizacion_comprobada: comprobada };
 }

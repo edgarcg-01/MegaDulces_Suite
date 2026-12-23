@@ -100,6 +100,13 @@ export function totalExcepciones(c: ExcepcionesCajera): number {
     + (c.tickets_devueltos ?? 0) + (c.reimpresiones ?? 0) + (c.esperas_sin_cobrar ?? 0);
 }
 
+/** `[PDV.QR]` Quién lo autorizó y si alguien lo comprobó. Los actos de antes del QR, y los que no piden a nadie, no dicen nada. */
+export function textoDeQuienAutorizo(x: Pick<ExcepcionCaja, 'autorizo' | 'autorizacion_comprobada'>): string {
+  if (!x.autorizacion_comprobada) return '';
+  if (x.autorizacion_comprobada === 'nadie') return ' · PIN sin comprobar';
+  return ` · autorizó ${x.autorizo ?? 'alguien sin nombre'}${x.autorizacion_comprobada === 'caja' ? ' (comprobado sin conexión)' : ''}`;
+}
+
 /** Qué pasó, en una línea, con las palabras de la encargada. El importe va aparte, con su signo. */
 export function textoDelActo(x: ExcepcionCaja): string {
   const folio = x.folio ? ` · ticket ${x.folio}` : '';
@@ -113,12 +120,13 @@ export function textoDelActo(x: ExcepcionCaja): string {
   if (x.kind === 'gaveta_abierta') return 'Abrió la gaveta a mano, sin cobrar ni retirar';
   // [PDV.ESP] Lo que estuvo en espera se dice: es el incidente que revisa Prevención.
   const espera = x.de_espera ? ' · estuvo en espera' : '';
+  const quien = textoDeQuienAutorizo(x);
   if (x.kind === 'ticket_en_espera') return `Puso el ticket en espera y sigue sin cobrarse${folio}`;
-  if (x.kind === 'ticket_cancelado') return `Canceló el ticket${x.motivo ? ' · ' + x.motivo : ''}${espera}${folio}`;
+  if (x.kind === 'ticket_cancelado') return `Canceló el ticket${x.motivo ? ' · ' + x.motivo : ''}${espera}${folio}${quien}`;
   // [PDV.SEG] S15: la devolución del ticket entero (D9) y la copia impresa de un ticket.
-  if (x.kind === 'ticket_devuelto') return `Devolvió el ticket${x.motivo ? ' · ' + x.motivo : ''}${folio}`;
+  if (x.kind === 'ticket_devuelto') return `Devolvió el ticket${x.motivo ? ' · ' + x.motivo : ''}${folio}${quien}`;
   if (x.kind === 'ticket_impreso') return (x.copia ? 'Imprimió la copia ' + x.copia : 'Imprimió una copia') + folio;
   const que = x.accion === 'bajar' ? 'Bajó uno de' : 'Quitó';
   const como = x.correccion_inmediata ? 'corrección en 15 s, sin supervisor' : (x.motivo ?? 'con supervisor');
-  return `${que} ${x.producto ?? 'un producto'} · ${como}${espera}${folio}`;
+  return `${que} ${x.producto ?? 'un producto'} · ${como}${espera}${folio}${quien}`;
 }

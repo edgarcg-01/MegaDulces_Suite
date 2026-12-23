@@ -360,6 +360,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // donde la registra, aunque no le toque mirar la bitácora completa de la plaza.
           // `[PDV.AUT]` AUT.3 R2 — el límite de efectivo de las cajas lo fija quien supervisa (DL2), en su pantalla.
           // `[PDV.VAL]` R2 — los pedidos de factura del QR del ticket, en la sucursal que los atiende (D2 a).
+          // `[PDV.QR]` — quien supervisa autoriza en la caja con el QR de su teléfono; el PIN es el respaldo.
+          { id: 'store-pos-autorizar', label: 'Autorizar en caja', route: '/tienda/autorizar', view: [], manage: [Permission.STORE_POS_AUTORIZAR] },
           { id: 'store-pos-facturas', label: 'Facturas pedidas', route: '/tienda/facturas-pedidas', view: [], manage: [Permission.STORE_POS_FACTURA_ATENDER] },
           { id: 'store-pos-limits', label: 'Límites de la gaveta', route: '/tienda/limites-gaveta', view: [], manage: [Permission.STORE_POS_LIMITE_FIJAR] },
           { id: 'store-pos-voids', label: 'Retiros en caja', route: '/tienda/retiros', view: [Permission.STORE_POS_VOID_VER], manage: [Permission.STORE_POS_VOID_CAPTURAR] },

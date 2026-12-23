@@ -2871,6 +2871,12 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.STORE_POS_LIMITE_FIJAR)]
       },
       {
+        // `[PDV.QR]` El teléfono de quien autoriza en la caja: su QR y su PIN de respaldo.
+        path: 'autorizar',
+        loadComponent: () => import('./modules/tienda/pages/tienda-autorizar.component').then(m => m.TiendaAutorizarComponent),
+        canActivate: [permissionGuard(Permission.STORE_POS_AUTORIZAR)]
+      },
+      {
         // `[PDV.VAL]` R2 de la factura por QR: los pedidos de factura del QR del ticket, en la sucursal que los atiende (D2 a).
         path: 'facturas-pedidas',
         loadComponent: () => import('./modules/tienda/pages/tienda-facturas-pedidas.component').then(m => m.TiendaFacturasPedidasComponent),

@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Added — Caja: la encargada autoriza con el QR de su teléfono (PDV.QR.1 · 2026-12-23)
+- En «Autorizar en caja», su teléfono muestra un código que el lector de la caja lee: sirve una sola vez y vence en un minuto. Con él se autoriza quitar un producto, cancelar o devolver un ticket y recibir un retiro.
+- Queda un PIN de respaldo de seis números para cuando no trae el teléfono. Antes cualquier número de cuatro dígitos pasaba y el acto quedaba sin nombre.
+- La cajera no se autoriza a sí misma. Arqueos por cajera dice quién autorizó cada acto y cuáles quedaron sin comprobar.
+- Sin conexión la caja comprueba el código sola. Mientras nadie de la sucursal registre su teléfono, la caja sigue como hoy.
+- Internal: llave `STORE_POS_AUTORIZAR` (encargado de tienda), tablas `commercial.pos_approver_credentials` y `commercial.pos_approvals`, y `commercial/pos/approvals`. No escribe en Kepler.
+
 ### Added — Compras › Vale de entrada: la factura se registra contestando preguntas (PQ.112.5 N2.4 · 2026-12-23)
 - Desde «Por registrar», «Emparejar» abre la factura con una duda a la vez y botones grandes: qué producto de tus órdenes es, de cuál orden, y si se recibe lo que viene de más. Lo que ya cuadra no se pregunta.
 - Si la orden ya llegó completa, la primera opción es dejarlo fuera del vale, para no recibir dos veces la misma mercancía.

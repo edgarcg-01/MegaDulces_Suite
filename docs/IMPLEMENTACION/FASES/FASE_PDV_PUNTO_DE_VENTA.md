@@ -74,7 +74,7 @@ FICHA: PDV-OFF — caja de mostrador local primero
 | **DE** | **Precios y promociones** se siguen configurando en Kepler; la caja vende con la copia y dice su edad | ✅ Edgar, 2026-12-12 |
 | **DF** | **Usuarios para un día entero sin internet**, en el nodo de la sucursal (no en Kepler), sólo huellas, refrescados por evento y con **vencimiento de 72 h** sin hablar con la central — ver 0.2 | ✅ Edgar, 2026-12-12 («firmo DF con 72 h») |
 | **DG** | **Caja siempre operativa, nivel 3**: local primero + respaldo físico (réplica a una caja vecina, turno de la cajera y no del equipo, no-break, actualizaciones sólo fuera de horario) + contingencia en papel con talonario foliado preregistrado — ver 0.2c | ✅ Edgar, 2026-12-12 · costo de los no-break NO MEDIDO |
-| **DH** | **El supervisor autoriza con su teléfono** (opción B): el teléfono muestra un QR firmado, de un solo uso y que vence en segundos, y el **lector de la caja lo lee** como un producto. Reemplaza el PIN de supervisor y el de quien recibe un retiro. Sin teléfono: códigos de un solo uso impresos por supervisor, cada uso marcado como contingencia | ✅ Edgar, 2026-12-14 (0.1b) |
+| **DH** | **El supervisor autoriza con su teléfono** (opción B): el teléfono muestra un QR firmado, de un solo uso y que vence en segundos, y el **lector de la caja lo lee** como un producto. Reemplaza el PIN de supervisor y el de quien recibe un retiro. Sin teléfono: un **PIN de respaldo** de seis números por persona, que la central comprueba (cambia los códigos impresos) | ✅ Edgar, 2026-12-14 (0.1b); el PIN de respaldo, 2026-12-23 |
 | D0 | Que la Suite opere la caja con dinero real (§6) | ⬜ Dirección General: R0–R3 no cobran en real y avanzan sin ella; R5 la exige |
 
 ### 0.1b DH — el supervisor autoriza con su teléfono (✅ firmada: opción B, 2026-12-14)
@@ -97,18 +97,23 @@ Edgar pidió cambiar el PIN de supervisor por el teléfono. Se compararon dos se
 - **Alfabeto:** sólo `[A-Z0-9]`. El lector teclea como teclado, y un símbolo puede salir distinto según la
   distribución del teclado de la caja.
 - **Dónde aplica:** quitar un renglón pasados los 15 s, cancelar un ticket y quien recibe un retiro.
-- **Sin teléfono (DG, siempre operativa):** códigos de un solo uso impresos por supervisor; cada uso queda marcado como
-  contingencia y se ve en la central.
+- **Sin teléfono (DG, siempre operativa):** el PIN de respaldo (Edgar, 2026-12-23: el QR es lo que se usa y el PIN queda de
+  respaldo). La central guarda sólo su huella y lo bloquea a los cinco fallos en 15 minutos. Sin red no se puede comprobar:
+  pasa y queda marcado `pin_sin_validar`, que Arqueos por cajera muestra como «PIN sin comprobar».
+- **Quién autoriza:** quien tiene `STORE_POS_AUTORIZAR` y la sucursal en su alcance, medido en cada autorización. Nadie se
+  autoriza a sí mismo: si la única encargada está cobrando, autoriza otra persona con la llave.
+- **Un solo uso:** con red lo decide un índice único de la central, para todas las cajas a la vez. Sin red, cada caja sólo
+  sabe de los códigos que ella usó: el mismo código podría pasar en dos cajas sin red dentro del mismo minuto.
 - **En la caja sin https** (nodo en http, DD): `crypto.subtle` no existe y la firma se comprueba con una librería chica,
   como la huella del libro (R1a).
 
 | # | Rebanada | Estado | Se cierra cuando |
 |---|---|---|---|
 | QR.0 | **¿El lector lee QR desde una pantalla?** Paso nuevo del censo (`ops/cajas/censo-caja.ps1` v2) con `ops/cajas/qr-prueba.gif`: 154 caracteres de `[A-Z0-9]`, el largo y el alfabeto del código real; la ficha dice si lo leyó completo, mal o nada, y en cuánto tiempo | 🔨 herramienta lista | una caja por sucursal probada; si algún lector no lee QR, se decide antes de QR.1 (cambiar lector o quedarse en A ahí) |
-| QR.1 | Registrar el teléfono y que muestre su código | ⬜ | el teléfono de un supervisor real muestra un código que la central comprueba |
-| QR.2 | La caja de práctica lee el código, lo comprueba sin red y anota la autorización con la persona | ⬜ | prueba negativa: firma mala, vencido, repetido y persona sin la llave, rechazados |
-| QR.3 | Códigos impresos de contingencia | ⬜ | un uso se ve en la central marcado como contingencia |
-| QR.4 | Quitar el PIN | ⬜ | ninguna autorización de la caja pide PIN |
+| QR.1 | Registrar el teléfono y que muestre su código (`/tienda/autorizar`) y el PIN de respaldo | 🔨 | el teléfono de un supervisor real muestra un código que la central comprueba |
+| QR.2 | La caja de práctica lee el código, lo comprueba (la central; sin red, la caja) y anota la autorización con la persona | 🔨 | prueba negativa: firma mala, vencido, repetido y persona sin la llave, rechazados |
+| QR.3 | Códigos impresos de contingencia | ❌ | los reemplaza el PIN de respaldo (Edgar, 2026-12-23) |
+| QR.4 | Quitar el PIN que nadie comprueba | ⬜ | cada sucursal tiene a alguien registrado y, con red, ninguna autorización queda como `pin_sin_validar` |
 
 ### 0.1c Lista para conectar la terminal bancaria (`[PDV.TPV]`, pedido de Edgar, 2026-12-14)
 

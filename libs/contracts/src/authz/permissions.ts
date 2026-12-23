@@ -245,6 +245,9 @@ export enum Permission {
   // `[PDV.VAL]` R2 de la factura por QR — atender en la sucursal los pedidos de factura que dejan los clientes desde el QR de
   // su ticket: ver sus datos para facturar en Kepler y dar el folio fiscal del CFDI (D2 a: la sucursal del ticket).
   STORE_POS_FACTURA_ATENDER = 'STORE_POS_FACTURA_ATENDER',
+  // `[PDV.QR]` DH — autorizar en la caja lo que la cajera no puede sola (quitar, cancelar, devolver, recibir un retiro), con el
+  // QR del propio teléfono o, de respaldo, un PIN. Es de quien supervisa la sucursal; la cajera no se autoriza a sí misma.
+  STORE_POS_AUTORIZAR = 'STORE_POS_AUTORIZAR',
 
   // Módulo: Comercial — Clientes B2B (Fase B)
   COMMERCIAL_CUSTOMERS_VER = 'COMMERCIAL_CUSTOMERS_VER',
