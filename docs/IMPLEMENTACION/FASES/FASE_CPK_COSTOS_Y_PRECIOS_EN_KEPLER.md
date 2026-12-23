@@ -454,7 +454,7 @@ y de ahí lo copian la caja y la ingesta.
       - `COMMERCIAL_PRICE_CHANGE_APROBAR`: `gerente_compras`, `direccion` y `jefe_marketing`.
 
       Las escrituras no entran por god-mode (`@SinGodMode()`), porque D4 nombra quién propone y quién aprueba.
-      **El rol `direccion` incluye a una jefatura de zona: Francisco confirma si aprueba precios.**
+      El rol `direccion` incluye a una jefatura de zona. Francisco confirmó el 2026-12-22 que la llave se reparte por rol, así que esa jefatura también aprueba.
     - **Lo no medido:** la longitud de `kdpv_bitacora_precios.c9`, adonde va el motivo (`[CPK.0.2]`, desde `md`).
       Mientras tanto, el motivo se limita a 80 caracteres.
     - **Pruebas:**
@@ -628,7 +628,7 @@ por escrito.
 | 2026-12-20 | Edgar valida en la tarjeta «Arranca R1» y D1–D9, tal como las propuso Francisco: **R1 tiene su «sí»**. Se le agregan a la tarjeta la D10 y el aviso del cambio de árbitro de D7. D9 queda por confirmar contra la veda de la 02 | Edgar, Francisco con Claude |
 | 2026-12-20 | R1 · C0 (`[CPK.1.1]`, §4.11): migración de las dos tablas y de la máquina `product_price_change` en el mapa compartido. Prueba de base en la batería del CI: 36 de 36 contra Postgres local con las migraciones reales de la máquina de estados; contra una copia mutada (sin la autoaprobación ni la inmutabilidad), 4 rojos. Sin enviar: una migración empujada se aplica sola, así que va en su PR con el OK de Francisco | Claude |
 | 2026-12-20 | R1 · C1 (`[CPK.1.2]`, §4.12): el armador en `libs/`. Contra el testigo de las nueve sucursales da las mismas cifras en precio, lista, primer renglón y tramos. Al leer las formas sale el segundo camino de los tramos, el del Concentrador, y el defecto de la forma de sucursal, que los deja sin impuestos. Se explican §2.6 y nace D11. Prueba de no-cambio, 34,789 de 34,821; prueba unitaria, 20 de 20; cuatro mutantes en rojo. Sin enviar, junto con C0 | Claude |
-| 2026-12-21 | R1 · C2 (`[CPK.1.3]`, §4.13): la API para proponer, ver el plan y decidir, con las dos llaves repartidas por migración y D4 en la base. Prueba contra Postgres real, 9 de 9 con el rol de la app; siete mutantes en rojo. Queda por confirmar si la jefatura de zona del rol `direccion` aprueba precios. Sin pantalla todavía | Claude |
+| 2026-12-21 | R1 · C2 (`[CPK.1.3]`, §4.13): la API para proponer, ver el plan y decidir, con las dos llaves repartidas por migración y D4 en la base. Prueba contra Postgres real, 9 de 9 con el rol de la app; siete mutantes en rojo. El reparto por rol, incluida la jefatura de zona de `direccion`, lo confirmó Francisco el 2026-12-22. Sin pantalla todavía | Claude |
 
 ---
 
