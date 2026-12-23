@@ -34,9 +34,8 @@ import {
 import type { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.guard';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
-import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
-import { CATALOGO_TABS } from '../catalogo-tabs';
+import { CatalogoMenuComponent } from './catalogo-menu.component';
 import { CambiosPrecioService } from '../cambios-precio.service';
 import {
   MOTIVO_MAXIMO,
@@ -93,7 +92,7 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
 @Component({
   selector: 'app-compras-cambio-precio-nuevo',
   standalone: true,
-  imports: [FormsModule, RouterLink, ButtonModule, ConfirmDialogModule, InputTextModule, SelectModule, TableModule, ToastModule, LoadStateComponent, SegmentedComponent, PageTabsComponent],
+  imports: [FormsModule, RouterLink, ButtonModule, ConfirmDialogModule, InputTextModule, SelectModule, TableModule, ToastModule, LoadStateComponent, SegmentedComponent, CatalogoMenuComponent],
   providers: [MessageService, ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(window:beforeunload)': 'alCerrarVentana($event)' },
@@ -110,7 +109,7 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
         </a>
       </header>
 
-      <app-page-tabs [tabs]="tabs" />
+      <app-catalogo-menu />
 
       @if (hecho(); as h) {
         <section class="cpn-hecho" role="status" aria-labelledby="cpn-hecho-t">
@@ -369,7 +368,6 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   private readonly destroyRef = inject(DestroyRef);
   private readonly skuInput = viewChild<ElementRef<HTMLInputElement>>('skuInput');
 
-  readonly tabs = CATALOGO_TABS;
   readonly motivoMaximo = MOTIVO_MAXIMO;
   readonly pesos = pesos;
   readonly porcentaje = porcentaje;
