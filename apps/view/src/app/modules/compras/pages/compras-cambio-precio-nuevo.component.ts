@@ -44,10 +44,12 @@ import {
   armarPropuesta,
   avisosDelPlan,
   haceCuanto,
+  hoyDelDescuento,
   impuestosDelPrecio,
   motivoDelCambio,
   motivoValido,
   normalizarDecimal,
+  notaDeTramos,
   pesos,
   porcentaje,
   proveedorTexto,
@@ -222,7 +224,7 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
                     <input pInputText [id]="'cpn-d' + i" inputmode="decimal" autocomplete="off" [ngModel]="descuentos()[i]"
                            (ngModelChange)="poner(descuentos, i, $event)" (blur)="tocar('d' + i)"
                            [attr.aria-invalid]="malo('d' + i, descuentos()[i])" [attr.aria-describedby]="'cpn-d' + i + '-hoy'" />
-                    <small class="cpn-sub" [id]="'cpn-d' + i + '-hoy'">Hoy: {{ porcentaje(renglonDeLista()?.discounts?.[i]) }}</small>
+                    <small class="cpn-sub" [id]="'cpn-d' + i + '-hoy'">{{ hoyDelDescuento(i, renglonDeLista()?.discounts?.[i], !!renglonDeLista()) }}</small>
                     @if (malo('d' + i, descuentos()[i])) { <small class="cpn-error">No es un porcentaje.</small> }
                   </div>
                 }
@@ -245,6 +247,9 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
             }
             @for (m of avisos(); track m) {
               <p class="cpn-sub"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ m }}</p>
+            }
+            @if (notaTramos(); as n) {
+              <p class="cpn-sub" id="cpn-nota-tramos"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ n }}</p>
             }
             <p class="cpn-sub">Costos sin impuestos · precios {{ impuestos() }}</p>
             <div class="dt-scope">
@@ -371,6 +376,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   readonly motivoMaximo = MOTIVO_MAXIMO;
   readonly pesos = pesos;
   readonly porcentaje = porcentaje;
+  readonly hoyDelDescuento = hoyDelDescuento;
   readonly haceCuanto = haceCuanto;
   readonly proveedorTexto = proveedorTexto;
   readonly tipos: SegOption[] = (['supplier_cost', 'markup', 'price', 'branch_cost'] as ProductPriceChangeKind[]).map((k) => ({ label: TIPO_TEXTO[k], value: k }));
@@ -459,7 +465,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
       const a = st.active_change;
       out.push({
         texto: a.status === 'approved'
-          ? `Ya tiene el cambio ${a.folio} aprobado: mientras no se cancele, no se propone otro.`
+          ? `Ya tiene el cambio ${a.folio} aprobado: se libera solo cuando se vea en Kepler, o si se cancela.`
           : `Ya tiene el cambio ${a.folio} por aprobar: decídelo o cancélalo antes de proponer otro.`,
         liga: { ruta: '/compras/catalogo/cambios', params: { cambio: a.id }, texto: 'Ver el cambio' },
       });
@@ -499,6 +505,8 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   /** Por qué no se puede proponer, sin el motivo (tiene su campo) y en palabras del servidor. */
   readonly frenos = computed(() => (this.plan()?.why_not ?? []).filter((m) => m !== FALTA_EL_MOTIVO).map(mayuscula));
   readonly avisos = computed(() => avisosDelPlan(this.plan()?.servers ?? []));
+  /** Los precios por volumen: conservan el markup de su tramo, y cuántos se mueven un centavo por redondeo. */
+  readonly notaTramos = computed(() => notaDeTramos(this.plan()?.servers ?? []));
 
   /** D4: un costo del proveedor con su lista adjunta queda aprobado al proponerlo (la misma regla que el servidor). */
   readonly sinSegundaFirma = computed(() => this.kind() === 'supplier_cost' && !!this.evidencia());

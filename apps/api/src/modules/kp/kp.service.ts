@@ -6,19 +6,15 @@ import { pgRaw } from './pg-raw.util';
 // `[TDA.4]` El tier y su codificación de cable viven en el vocabulario común: los entienden el
 // backend que los emite y la pantalla que los consume, en vivo y en el respaldo offline.
 import {
-  type MayoreoTier, type UnidadPrecioVerificador, type VerificadorPrecioResponse,
+  type UnidadPrecioVerificador, type VerificadorPrecioResponse,
   type VerificadorSnapshot, type VerificadorSnapshotItem, VERIFICADOR_SNAPSHOT_FORMATO, compactarTier,
-  esCodigoSimbolico, unidadLegible,
+  esCodigoSimbolico,
 } from '@megadulces/contracts';
+// `[VAC.MAY.1]` El mayoreo, presentación por presentación, de la misma vista que la etiquetera.
+import { type FilaPresentacion, mayoreoPorPresentacion } from './mayoreo-por-presentacion';
 
 /** Una unidad de venta con su precio, para el verificador. `[VAC.L1]` Una sola definición: el contrato. */
 export type UnidadPrecio = UnidadPrecioVerificador;
-
-/**
- * Las unidades BASE cuyo mayoreo se nombra con su propia palabra («desde 3 cubetas»). El resto
- * —`PZA`, gramajes, base vacía— dice «piezas». `[VAC.CUB.1]` sumó `BTO` y `CUB`.
- */
-const PALABRA_BASE_PROPIA: ReadonlySet<string> = new Set(['KG', 'PAQ', 'CJA', 'BTO', 'CUB']);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Kepler guarda casi todo como texto, incluidos costos y cantidades, y hay
@@ -49,27 +45,30 @@ export function tasasDeFila(r: { iva_raw?: unknown; ieps_raw?: unknown }): [numb
 
 
 /**
- * Descuento mínimo para PINTAR el mayoreo como oferta. Mismo valor y mismo motivo que
- * `label.component.ts`: por debajo de esto el precio es materialmente igual y la señal visual
- * sería falsa.
- */
-const MAYOREO_MIN_DESC = 0.01;
-/**
  * `[TDA.2]` Tenant para leer la ficha (`catalog.products`, `catalog.suppliers`), con RLS **FORCE**.
- * `[VAC.D1]` El mayoreo ya no sale de `commercial.product_label_prices` sino de la vista viva
- * `analytics.v_label_prices`; la ficha sigue necesitando el tenant.
+ * `[VAC.D1]` El mayoreo ya no sale de `commercial.product_label_prices` sino de las vistas vivas sobre el
+ * ODS (`[VAC.MAY.1]`: `analytics.v_label_presentations`); la ficha sigue necesitando el tenant.
  * Misma constante y mismo default que `StoreService`: estos endpoints son `@Public()`, así que no
  * hay interceptor de tenant del que sacarlo.
  */
 const TENANT = process.env.MEGA_DULCES_TENANT_ID || '00000000-0000-0000-0000-00000000d01c';
 
-/** Lo que el lote del snapshot sabe de cada SKU además del precio: mayoreo, gramaje y proveedor. */
+/**
+ * Lo que el lote del snapshot sabe de cada producto además del precio. `[VAC.MAY.1]` Trae las FILAS de
+ * presentación y no los escalones: el escalón se arma contra las presentaciones de `kdii` (`unidades`), y
+ * eso sólo lo tiene `getPreciosTodos`. Así el respaldo y la consulta en vivo pasan por la misma función.
+ */
 interface DatosDeLote {
-  mayoreo: MayoreoTier[];
-  contenido: string | null;
-  /** `[MOS.1]` `null` = la ficha no tiene proveedor. */
-  proveedor: string | null;
+  /** Las filas de `analytics.v_label_presentations`, por `plaza|clave` (la clave TAL CUAL, sin LPAD). */
+  presentaciones: Map<string, FilaPresentacion[]>;
+  /** El gramaje del nombre (`v_label_prices.content`), por `plaza|clave`. */
+  contenido: Map<string, string>;
+  /** `[MOS.1]` El proveedor de la ficha, por clave SIN ceros (así guarda `catalog.products.sku`). */
+  proveedor: Map<string, string>;
 }
+
+/** La llave del lote: la plaza y la clave tal como la guarda Kepler. */
+const llaveDeLote = (sucursal: unknown, clave: unknown) => `${String(sucursal ?? '').trim()}|${String(clave ?? '').trim()}`;
 
 /** Una fila de `kdii` con las columnas de `COLS_PRECIO`, tal como la entrega la consulta: sin tipar campo por campo. */
 type FilaKdii = Record<string, unknown>;
@@ -220,9 +219,19 @@ export class KpService {
     `, [code]);
   }
 
+  /**
+   * `[VAC.MAY.1]` La clave con ceros a la izquierda hasta 5, como siempre, pero SIN TRUNCAR la que mide
+   * más: `LPAD` de Postgres corta a 5 (`lpad('027112', 5, '0')` = `'02711'`, ver `[BUG.1]`), y el `027112`
+   * se publicaba como `02711`, otro código, sin mayoreo ni gramaje. Medido el 2026-12-23: las claves de
+   * más de 5 caracteres son pocas, pero ninguna salía con su código. La usan `COLS_PRECIO` y
+   * `centavoEnTodasLasPlazas`, que tienen que casar.
+   */
+  private static readonly CODIGO_SQL =
+    `CASE WHEN length(TRIM(c1::text)) > 5 THEN TRIM(c1::text) ELSE LPAD(TRIM(c1::text), 5, '0') END`;
+
   /** Columnas que necesita el verificador, iguales para uno o para todos. */
   private static readonly COLS_PRECIO = `
-    LPAD(TRIM(c1::text), 5, '0') AS codigo,
+    ${KpService.CODIGO_SQL} AS codigo,
     -- [VAC.COD.1] La clave TAL CUAL: los rellenos CB de Kepler terminan en ella, no en su LPAD.
     TRIM(c1::text)  AS clave,
     -- [TDA.3] Las casillas de codigo. Que alias es cada casilla lo dice ALIAS_CASILLA, y a que
@@ -245,214 +254,53 @@ export class KpService {
     ${NUMC_NULL('c19')} AS ieps_raw`;
 
   /**
-   * `[TDA.4]` — Convierte UNA fila de etiqueta (hoy `analytics.v_label_prices`, `[VAC.D1]`) en sus
-   * escalones de mayoreo.
-   *
-   * Vive aparte porque lo usan los dos caminos —la consulta de un producto y el lote del snapshot
-   * offline— y la regla del descuento mínimo no puede existir dos veces: el modo sin red
-   * terminaría contestando distinto que el modo en línea el día que una copia cambie. Es el mismo
-   * defecto que `[TDA.3]` arregló con la unidad escaneada.
-   *
-   * ── Las cuatro guardas, heredadas de la etiquetera ──────────────────────────
-   * Cada una salió de un defecto real en producción:
-   *  1. precio > 0
-   *  2. **umbral > 1** — un tier "desde 1" es el precio normal con otro nombre
-   *  3. **más barato que el unitario** — si no, no es un mayoreo
-   *  4. el unitario tiene que existir, o no hay contra qué comparar
-   *
-   * Lo que NO se hace, y es deliberado: **inventar un umbral**. La etiquetera ponía "desde 3" por
-   * default y afirmaba una condición que la caja no iba a respetar — *"un mayoreo cuya condición
-   * de cantidad no se conoce fabrica una discusión en el mostrador"*. Medido en prod: **17
-   * productos** tienen precio de mayoreo de paquete sin umbral; a esos no se les muestra mayoreo.
-   */
-  /**
-   * `[VAC.PAQ.1]` Fuera el escalón de «paquete» de un producto que en Kepler NO tiene paquete.
-   *
-   * Reportado en el mostrador el 2026-11-25 con el `18016` (Cajeta envinada 1 kg): su ficha tiene
-   * pieza y caja, pero `kdpv_prod_util` trae escalones para una unidad `PAQ` que el producto no
-   * tiene, y el verificador publicaba «desde 3 paquetes, $136.12 c/u». Medido ese día en prod
-   * (sólo lectura): **620 productos** lo mostraban en las tiendas 01–08; en **606** Kepler nunca cobró
-   * ese precio en 60 días, y en **14** lo cobra pero a la PIEZA, con una regla que no se pudo derivar
-   * del ODS. Mostrar nada es mejor que mostrar una presentación que no existe.
-   *
-   * Se decide con las presentaciones de Kepler (`kdii`, ya armadas en `unidades`) y NO con la fila
-   * de etiqueta: ésta deja sin paquete al `PAQ` de factor 1 (`95684`, canela, tiene un PAQ real a
-   * $393.60), y quitarle su mayoreo sería una regresión. Sólo se quita el escalón «paquete» que se
-   * compara contra la base (`aplica_a: 'base'`) cuando la base NO es agrupada: con base PAQ/CJA ese
-   * escalón ES el de la base, y con paquete registrado viene como `aplica_a: 'paquete'`.
-   */
-  private sinPaqueteInexistente(mayoreo: MayoreoTier[], unidades: UnidadPrecio[]): MayoreoTier[] {
-    const base = String(unidades[0]?.u ?? '').toUpperCase();
-    if (base === 'PAQ' || base === 'CJA') return mayoreo;
-    if (unidades.some((x) => String(x.u).toUpperCase() === 'PAQ')) return mayoreo;
-    return mayoreo.filter((t) => !(t.etiqueta === 'paquete' && t.aplica_a === 'base'));
-  }
-
-  private tiersDeFila(r: any): { mayoreo: MayoreoTier[]; contenido: string | null } {
-    const tier = (o: {
-      etiqueta: string;
-      precio: unknown;
-      desde: unknown;
-      palabra: string;
-      /** El precio contra el que se compara. Es lo que decide si el descuento significa algo. */
-      base: number;
-      aplica_a: 'base' | 'paquete';
-      unidad_monto: string;
-      /** `[VAC.H3]` Cuántas unidades BASE trae cada unidad del escalón (sólo el de paquete). */
-      en_base?: { factor: number; palabra: string };
-    }): MayoreoTier | null => {
-      const p = o.precio != null ? Number(o.precio) : NaN;
-      const n = o.desde != null ? Number(o.desde) : NaN;
-      if (!Number.isFinite(p) || p <= 0) return null;
-      if (!Number.isFinite(n) || n <= 1) return null;            // "desde 1" no es mayoreo
-      if (!(o.base > 0) || p >= o.base) return null;              // tiene que ser MÁS barato
-      const desc = (o.base - p) / o.base;
-      const nn = Math.trunc(n);
-      return {
-        etiqueta: o.etiqueta,
-        desde: nn,
-        palabra: o.palabra,
-        precio_con_iva: redondea(p),
-        ahorro_por_unidad: redondea(o.base - p),
-        // Lo que de verdad cierra la venta: cuánto se ahorra llevando el mínimo.
-        ahorro_en_el_minimo: redondea((o.base - p) * nn),
-        descuento_pct: Math.round(desc * 1000) / 10,
-        // Debajo del 1 % el descuento es cierto pero no perceptible: se muestra el DATO y no la
-        // señal de oferta. Medido: 98 productos caen acá.
-        realza: desc >= MAYOREO_MIN_DESC,
-        aplica_a: o.aplica_a,
-        unidad_monto: o.unidad_monto,
-        equivale_a:
-          o.en_base && Number.isFinite(o.en_base.factor) && o.en_base.factor > 1
-            ? `${redondea(nn * o.en_base.factor)} ${o.en_base.palabra}`
-            : null,
-      };
-    };
-
-    // La palabra de lo que se lleva sale de la unidad BASE del producto, no del tier: si la base
-    // es KG, "desde 20 piezas" sería falso — son 20 kilos. `[VAC.CUB.1]` Igual con la cubeta y el
-    // bulto: desde que la vista les trae SU escalón (51008: «desde 3 a $234.00»), «piezas» diría
-    // algo que el producto no tiene. El nombre sale del diccionario común (`unidadLegible`), no de
-    // una copia; gramajes, `PZA` y base vacía siguen diciendo «piezas», como antes.
-    const ub = String(r.unit_base || '').trim().toUpperCase();
-    const palabraBase = PALABRA_BASE_PROPIA.has(ub) ? unidadLegible(ub).plural : 'piezas';
-
-    // `[TDA.7]` La unidad BASE agrupada es SOLO PAQ/CJA, igual que `baseUnit` de la etiquetera:
-    // todo lo demás —KG, gramajes numéricos (500/250/400), BTO, CUB— se compara contra `piece_price`
-    // y su escalón viaja en `wholesale_piece_*`. Alinear esto importa porque de acá salen las dos
-    // bases de comparación.
-    const baseAgrupada = ub === 'PAQ' || ub === 'CJA';
-    const precioBase = Number(r.piece_price) || 0;   // Kepler c90: el precio de la unidad BASE
-    const packPrice = Number(r.pack_price) || 0;
-    const packSize = Number(r.pack_size) || 0;
-    const paqueteReal = !baseAgrupada && packPrice > 0 && packSize > 0;
-
-    const mayoreo = [
-      // ── Mayoreo de la unidad BASE ──────────────────────────────────────────────────────────
-      // Se omite cuando la base es agrupada: un producto que se vende por paquete no tiene
-      // "pieza suelta" que mayorear. Textual de la etiquetera. Medido en prod: 0 productos con
-      // base PAQ/CJA traen dato ahí, así que hoy la guarda no quita nada — es el candado para
-      // que un hueco de datos no se publique como un hecho.
-      baseAgrupada ? null : tier({
-        etiqueta: 'pieza',
-        precio: r.wholesale_piece_price,
-        desde: r.wholesale_piece_min_qty,
-        palabra: palabraBase,
-        base: precioBase,
-        aplica_a: 'base',
-        unidad_monto: 'c/u',
-      }),
-      // ── Mayoreo de PAQUETE — y acá estaba el defecto de unidad ─────────────────────────────
-      // `wholesale_pack_price` trae DOS unidades en la misma columna (ver `MayoreoTier` en
-      // `store.contract.ts` para la medición que lo prueba con un árbitro de precio):
-      //  · base PAQ/CJA  -> el paquete/caja ES la base, así que `piece_price` (c90) es su precio
-      //                     y el escalón pertenece a la escalera BASE. Medido: mediana 0.92.
-      //  · base pieza CON `pack_price` y `pack_size` -> el monto es el precio de un PAQUETE y hay
-      //                     que compararlo contra `pack_price`. Medido: mediana 0.93 contra
-      //                     `pack_price`, y 8.99 (= `pack_size`) contra `piece_price`. Comparar
-      //                     contra la pieza daba un "descuento" de -798 %: 376 de 380 escalones
-      //                     se caían por la guarda de "más barato" y los 4 que pasaban
-      //                     publicaban un ahorro que mezclaba paquete con pieza.
-      //  · base pieza SIN paquete registrado -> queda `piece_price`, que es lo que había. La
-      //                     mediana (0.91) lo respalda pero 83 de 704 la contradicen y NO hay
-      //                     árbitro por fila; se deja como estaba y la duda queda DECLARADA en
-      //                     el tracker, no resuelta a ojo.
-      tier({
-        etiqueta: 'paquete',
-        precio: r.wholesale_pack_price,
-        desde: r.wholesale_pack_min_qty,
-        palabra: baseAgrupada ? palabraBase : 'paquetes',
-        base: paqueteReal ? packPrice : precioBase,
-        aplica_a: paqueteReal ? 'paquete' : 'base',
-        unidad_monto: paqueteReal ? 'por paquete' : 'c/u',
-        // Sólo cuando el escalón ES de paquete: ahí el umbral cuenta paquetes y el de la pieza
-        // cuenta piezas; la equivalencia es lo que los vuelve comparables.
-        en_base: paqueteReal ? { factor: packSize, palabra: palabraBase } : undefined,
-      }),
-    ].filter((x): x is MayoreoTier => x !== null);
-
-    return { mayoreo, contenido: r.content ? String(r.content) : null };
-  }
-
-  /**
-   * `[TDA.4]` — Los tiers de mayoreo de TODO el catálogo, en una sola lectura.
+   * `[TDA.4]` — El mayoreo de TODO el catálogo, en una sola lectura.
    *
    * El snapshot offline lo bajan los kioscos una vez cada 12 h: pedir la etiqueta producto por
-   * producto serían ~9,000 viajes. Se lee la tabla entera y se indexa por SKU.
+   * producto serían ~9,000 viajes. Se leen las vistas enteras de la plaza y se indexan.
    *
    * El snapshot lleva **el mismo objeto** que la respuesta en vivo, no una forma comprimida. La
    * tentación era mandar sólo `{desde, precio}` y que el kiosco derivara el ahorro y el realce —
    * pero eso pondría la regla del 1 % en DOS lugares, y el modo offline terminaría contestando
    * distinto que el modo en línea el día que una de las dos copias cambie. Es exactamente el
-   * defecto que `[TDA.3]` acaba de arreglar con la unidad escaneada. El costo es tamaño de
-   * descarga en una LAN, una vez cada 12 h; el beneficio es una sola definición.
+   * defecto que `[TDA.3]` acaba de arreglar con la unidad escaneada. `[VAC.MAY.1]` Por eso esto trae
+   * las FILAS y el escalón lo arma `mayoreoPorPresentacion`, la misma función de la consulta en vivo.
    */
-  private async mayoreoDeTodos(sucursal: string | null): Promise<Map<string, DatosDeLote>> {
-    const idx = new Map<string, DatosDeLote>();
-    // `[NORM.3]` El defecto que esto cierra: el snapshot se arma **por sucursal** (cada kiosco baja
-    // el de su plaza) y esta consulta leía la tabla **sin filtrar por sucursal**. O sea el modo sin
-    // red servía el mayoreo de la moda a las 8 tiendas. Medido: 1,164 grupos de mayoreo de paquete
-    // (6.3 %) difieren entre plazas.
+  private async mayoreoDeTodos(sucursal: string | null): Promise<DatosDeLote> {
+    const lote: DatosDeLote = { presentaciones: new Map(), contenido: new Map(), proveedor: new Map() };
+    // `[NORM.3]` El snapshot se arma **por sucursal** (cada kiosco baja el de su plaza) y estas lecturas
+    // van filtradas por ella. Sin plaza se leen TODAS y la llave lleva la plaza: así cada producto toma
+    // el mayoreo de la MISMA fila de `kdii` de la que sale su precio.
     const suc = /^[0-9]{2}$/.test(String(sucursal ?? '')) ? String(sucursal) : null;
     try {
       await this.db.transaction(async (trx) => {
         await trx.raw(`SET LOCAL app.tenant_id = '${TENANT}'`);
-        const { rows } = await trx.raw(
-          // `[VAC.D1]` (2026-11-25) De la vista VIVA sobre el ODS, igual que el modo en línea
-          // (`datosDeEtiqueta`), y ya no de la tabla que recalcula un importer sin latido. Medido:
-          // la tienda entera tarda ~0.64 s contra 18 ms de la tabla, y el respaldo se baja una vez
-          // cada 12 h por kiosco. La llave es la clave SIN ceros, la misma con la que la busca
-          // `getPreciosTodos`. Sin plaza: una fila por clave, tienda antes que CEDIS.
-          // `[TDA.7]` `pack_price`/`pack_size` NO son adorno: son la base contra la que se compara
-          // el mayoreo de paquete cuando la base es pieza. Sin ellas `tiersDeFila` recibe
-          // `undefined`, cae al camino viejo y el arreglo de unidad queda en no-op silencioso.
-          suc
-            ? `SELECT ltrim(v.sku, '0') AS sku, v.piece_price, v.content, v.unit_base,
-                      v.wholesale_piece_price, v.wholesale_piece_min_qty,
-                      v.wholesale_pack_price,  v.wholesale_pack_min_qty,
-                      v.pack_price,            v.pack_size
-                 FROM analytics.v_label_prices v
-                WHERE v.sucursal = ?
-                -- Claves que sólo difieren en ceros (01000/1000, 027112/27112): la de 5 va AL FINAL
-                -- para que sea la que se queda en el índice, que es la que busca getPreciosTodos.
-                ORDER BY (length(v.sku) = 5), v.sku`
-            : `SELECT DISTINCT ON (ltrim(v.sku, '0'))
-                      ltrim(v.sku, '0') AS sku, v.piece_price, v.content, v.unit_base,
-                      v.wholesale_piece_price, v.wholesale_piece_min_qty,
-                      v.wholesale_pack_price,  v.wholesale_pack_min_qty,
-                      v.pack_price,            v.pack_size
-                 FROM analytics.v_label_prices v
-                ORDER BY ltrim(v.sku, '0'), (length(v.sku) = 5) DESC, (v.sucursal = '00'), v.sucursal`,
+        // `[VAC.MAY.1]` (2026-12-23) El mayoreo sale de `analytics.v_label_presentations`, la vista de la
+        // etiquetera: una fila por presentación con su tramo del nivel de mostrador y su veredicto. Antes
+        // salía de `v_label_prices` (dos columnas, niveles aplastados, sin caja ni veredicto).
+        const pres = await trx.raw(
+          `SELECT p.sucursal, p.sku, p.unidad, p.mayoreo_precio, p.mayoreo_desde, p.mayoreo_veredicto
+             FROM analytics.v_label_presentations p
+            WHERE p.mayoreo_precio IS NOT NULL${suc ? ' AND p.sucursal = ?' : ''}`,
           suc ? [suc] : [],
         );
-        for (const r of rows || []) {
-          const t = this.tiersDeFila(r);
-          if (t.mayoreo.length || t.contenido) idx.set(String(r.sku), { ...t, proveedor: null });
+        for (const r of pres.rows || []) {
+          const k = llaveDeLote(r.sucursal, r.sku);
+          const lista = lote.presentaciones.get(k);
+          if (lista) lista.push(r); else lote.presentaciones.set(k, [r]);
         }
 
+        // El gramaje del nombre: lo publica `v_label_prices` (`content`), igual que antes.
+        const cont = await trx.raw(
+          `SELECT v.sucursal, v.sku, v.content
+             FROM analytics.v_label_prices v
+            WHERE v.content IS NOT NULL${suc ? ' AND v.sucursal = ?' : ''}`,
+          suc ? [suc] : [],
+        );
+        for (const r of cont.rows || []) lote.contenido.set(llaveDeLote(r.sucursal, r.sku), String(r.content));
+
         // `[MOS.1]` El proveedor de la ficha, para que el mostrador busque por proveedor. Lectura
-        // APARTE y no un JOIN de la de arriba: ésa sólo trae productos con fila de etiqueta, y un
-        // producto sin mayoreo también tiene proveedor. Es el mismo que ve Compras en su Catálogo.
+        // APARTE: un producto sin mayoreo también tiene proveedor. Es el mismo que ve Compras en su Catálogo.
         const prov = await trx.raw(
           `SELECT btrim(p.sku) AS sku, btrim(s.name) AS proveedor
              FROM catalog.products p
@@ -461,25 +309,23 @@ export class KpService {
               AND btrim(coalesce(p.sku,'')) <> '' AND btrim(coalesce(s.name,'')) <> ''`,
           [TENANT],
         );
-        for (const r of prov.rows || []) {
-          const k = String(r.sku);
-          const prev = idx.get(k);
-          idx.set(k, { mayoreo: prev?.mayoreo ?? [], contenido: prev?.contenido ?? null, proveedor: String(r.proveedor) });
-        }
+        for (const r of prov.rows || []) lote.proveedor.set(String(r.sku), String(r.proveedor));
       });
     } catch (e: any) {
       // Sin mayoreo el snapshot sigue sirviendo para lo que servía: el precio unitario. Se
       // degrada, no se cae.
       this.logger.warn(`mayoreoDeTodos: no se pudo leer, el snapshot va sin mayoreo — ${e.message}`);
     }
-    return idx;
+    return lote;
   }
 
   /**
    * `[TDA.4]` — Lo que la etiqueta del anaquel sabe de este producto y el mostrador no leía.
    *
-   * Devuelve **los tiers de mayoreo**, el gramaje, la llave del aviso y el proveedor: todo sale de
-   * la misma fila, así que separarlo sería pagar varios viajes por un solo hecho.
+   * Devuelve **las filas de mayoreo de cada presentación**, el gramaje, la llave del aviso y el
+   * proveedor, en una sola transacción. `[VAC.MAY.1]` Las filas salen de `analytics.v_label_presentations`
+   * (la vista de la etiquetera) y el escalón lo arma `mayoreoPorPresentacion` contra las presentaciones
+   * de `kdii`, la misma función que el respaldo sin red.
    *
    * `[VAC.D3]` Ya NO devuelve una corrección manual del precio (firmado por 0Sistemas el
    * 2026-11-19). Era la rama `source = 'manual'`, que pisaba el precio de Kepler; la etiquetera ya
@@ -502,6 +348,8 @@ export class KpService {
    *  · **El precio de mayoreo tiene que ser MENOR** que el unitario, o no es un mayoreo.
    *  · **Realce sólo con descuento ≥ 1 %** (`MAYOREO_MIN_DESC`). Medido: **98 productos** tienen
    *    menos de 1 % y pintarlos como oferta sería una señal falsa sobre un precio igual.
+   *  · `[VAC.MAY.1]` **El nivel de mostrador y el veredicto de la etiquetera** (`[ETQ.NIV.1]`): el tramo
+   *    de un nivel de cliente o uno incoherente con su propio precio de lista no se publica.
    *
    * ── Por qué acá y no vía `/store/labels/resolve` ────────────────────────────
    * Ese endpoint ya devuelve todo esto, pero exige **sesión + `STORE_LABELS_VER`**, y este
@@ -514,8 +362,9 @@ export class KpService {
    *
    * Ante cualquier problema devuelve todo en `null`: es un refinamiento del precio, no el precio.
    */
-  private async datosDeEtiqueta(codigo: string, sucursal: string | null): Promise<{
-    mayoreo: MayoreoTier[];
+  private async datosDeEtiqueta(clave: string, sucursal: string | null): Promise<{
+    /** `[VAC.MAY.1]` Las filas de `analytics.v_label_presentations` del producto en la plaza. */
+    presentaciones: FilaPresentacion[];
     contenido: string | null;
     /**
      * `[TDA.8]` La llave con la que viaja el aviso `label_prices_changed`.
@@ -530,33 +379,25 @@ export class KpService {
     /** `[MOS.1]` El proveedor de la ficha (`catalog.suppliers`), el mismo que ve Compras. */
     proveedor: string | null;
   }> {
-    const vacio = { mayoreo: [] as MayoreoTier[], contenido: null, product_id: null, proveedor: null };
+    const vacio = { presentaciones: [] as FilaPresentacion[], contenido: null, product_id: null, proveedor: null };
     // `[NORM.3]` La plaza de la que salió el precio: el mayoreo se pide para ESA tienda (1,164 grupos
-    // de mayoreo de paquete, 6.3 %, tienen precio distinto entre plazas). Sin plaza conocida se
-    // elige determinista, igual que `getPrecio`: tienda antes que CEDIS, luego la sucursal más baja.
+    // de mayoreo de paquete, 6.3 %, tienen precio distinto entre plazas). `getPrecio` siempre la tiene:
+    // es la de la fila de `kdii` elegida.
     const suc = /^[0-9]{2}$/.test(String(sucursal ?? '')) ? String(sucursal) : null;
-    // La clave tal como la guarda Kepler y sin ceros: 36 claves de `kdii` no miden 5 (medido
-    // 2026-11-25) y `codigo` viene rellenado a 5.
-    const clave = String(codigo).trim();
-    const claveSinCeros = clave.replace(/^0+/, '') || clave;
+    // `[VAC.MAY.1]` La clave TAL CUAL (`kdii.c1`), no su LPAD: las vistas la guardan así, y Kepler tiene
+    // claves que sólo difieren en ceros (`01000`/`1000`, `027112`/`27112`: dos productos). La ficha de
+    // `catalog.products` la guarda sin ceros.
+    const k = String(clave).trim();
+    const claveSinCeros = k.replace(/^0+/, '') || k;
+    if (!k || !suc) return vacio;
     try {
       return await this.db.transaction(async (trx) => {
         await trx.raw(`SET LOCAL app.tenant_id = '${TENANT}'`);
         const { rows } = await trx.raw(
-          // `[VAC.D1]` (2026-11-25) El mayoreo sale de `analytics.v_label_prices`, la vista VIVA
-          // sobre el ODS (`kdii` + `kdpv_prod_util`) que la etiquetera ya lee desde `[ETQ-ODS.1]`,
-          // y ya NO de `commercial.product_label_prices`, la tabla que recalcula un importer
-          // (`import-label-data.js`) sin dejar latido: si se detenía, el mayoreo se quedaba viejo
-          // en silencio mientras el precio seguía al día. Lo que Compras corrige en Kepler llega
-          // con el carril del ODS (~5 min), sin intermediario.
-          // `[TDA.7]` Las mismas columnas que el lote del snapshot: son la base del mayoreo de
-          // paquete, y los dos caminos tienen que ver lo mismo.
-          // La ficha (`catalog.products`) va con LEFT JOIN: da la llave del aviso y el proveedor,
-          // pero un producto que no está en el catálogo también tiene su mayoreo en Kepler.
-          `SELECT v.piece_price, v.content, v.unit_base,
-                  v.wholesale_piece_price, v.wholesale_piece_min_qty,
-                  v.wholesale_pack_price,  v.wholesale_pack_min_qty,
-                  v.pack_price,            v.pack_size,
+          // `[VAC.D1]` La vista VIVA sobre el ODS, que la etiquetera ya lee desde `[ETQ-ODS.1]`. De ella
+          // sólo sale ya el gramaje del nombre; la ficha (`catalog.products`) va con LEFT JOIN: da la
+          // llave del aviso y el proveedor.
+          `SELECT v.content,
                   -- [TDA.8] La llave del aviso en vivo.
                   p.id AS product_id,
                   -- [MOS.1] El proveedor de la ficha: el mismo que ve Compras en su Catalogo.
@@ -565,29 +406,29 @@ export class KpService {
              LEFT JOIN catalog.products p
                ON p.tenant_id = ? AND p.deleted_at IS NULL AND btrim(p.sku) = ?
              LEFT JOIN catalog.suppliers s ON s.id = p.supplier_id
-            WHERE v.sku IN (?, ?)
-              ${suc ? 'AND v.sucursal = ?' : ''}
-            ORDER BY (v.sku = ?) DESC, (v.sucursal = '00'), v.sucursal
+            WHERE v.sku = ? AND v.sucursal = ?
             LIMIT 1`,
-          // La clave EXACTA gana: Kepler tiene claves que sólo difieren en ceros (`01000` y `1000`,
-          // CANCELADA; `027112` y `27112`, dos productos), medido 2026-11-25.
-          suc
-            ? [TENANT, claveSinCeros, clave, claveSinCeros, suc, clave]
-            : [TENANT, claveSinCeros, clave, claveSinCeros, clave],
+          [TENANT, claveSinCeros, k, suc],
+        );
+        // `[VAC.MAY.1]` Las presentaciones del producto en la plaza, con su tramo de mostrador y su
+        // veredicto. Sirve el índice `ix_kdpv_prod_util_suc_sku_btrim` (mig 20261223102737): sin él,
+        // cada escaneo barría la escalera (245–315 ms medidos).
+        const pres = await trx.raw(
+          `SELECT p.unidad, p.mayoreo_precio, p.mayoreo_desde, p.mayoreo_veredicto
+             FROM analytics.v_label_presentations p
+            WHERE p.sucursal = ? AND p.sku = ?`,
+          [suc, k],
         );
         const r = rows?.[0];
-        if (!r) return vacio;
-
-        // El cómputo vive en `tiersDeFila` porque el snapshot offline usa el MISMO: la regla del
-        // descuento mínimo no puede existir dos veces.
-        const { mayoreo, contenido } = this.tiersDeFila(r);
         return {
-          mayoreo, contenido, product_id: r.product_id ?? null,
-          proveedor: r.proveedor ? String(r.proveedor).trim() || null : null,
+          presentaciones: (pres.rows || []) as FilaPresentacion[],
+          contenido: r?.content ? String(r.content) : null,
+          product_id: r?.product_id ?? null,
+          proveedor: r?.proveedor ? String(r.proveedor).trim() || null : null,
         };
       });
     } catch (e: any) {
-      this.logger.warn(`datosDeEtiqueta(${codigo}) no se pudo leer: ${e.message}`);
+      this.logger.warn(`datosDeEtiqueta(${k}) no se pudo leer: ${e.message}`);
       return vacio;
     }
   }
@@ -730,7 +571,10 @@ export class KpService {
       // pide para esa MISMA plaza: si se pidieran por caminos distintos, el precio unitario y su
       // mayoreo podrían salir de dos tiendas diferentes.
       // `[VAC.D3]` El precio es SIEMPRE el de Kepler: ya no hay corrección manual que lo pise.
-      const etiqueta = await this.datosDeEtiqueta(r.codigo, r.sucursal || null);
+      // `[VAC.MAY.1]` Con la clave TAL CUAL: `r.codigo` va rellenado a 5 y no es la llave de las vistas.
+      const etiqueta = await this.datosDeEtiqueta(String(r.clave ?? r.codigo), r.sucursal || null);
+      // `[VAC.MAY.1]` Los escalones, presentación por presentación, con la misma función que el respaldo.
+      const { mayoreo, mayoreo_otras } = mayoreoPorPresentacion(unidades, etiqueta.presentaciones);
 
       return {
         ok: true,
@@ -749,8 +593,11 @@ export class KpService {
         // decía y el mostrador callaba: el 94 % de los productos tiene mayoreo real, así que
         // omitirlo no era una simplificación, era esconder el argumento de venta.
         // Llega vacío cuando no hay tier con umbral REAL — nunca con un umbral inventado.
-        // `[VAC.PAQ.1]` Ni con un paquete que el producto no tiene en Kepler.
-        mayoreo: this.sinPaqueteInexistente(etiqueta.mayoreo, unidades),
+        // `[VAC.PAQ.1]` Ni con un paquete que el producto no tiene en Kepler: sólo se recorren sus
+        // presentaciones de `kdii`.
+        mayoreo,
+        // `[VAC.MAY.1]` Caja, bulto, kg, cubeta: campo aparte, para que quien lee `mayoreo` lea lo mismo.
+        mayoreo_otras,
         contenido: etiqueta.contenido,
         // `[TDA.8]` La llave del aviso en vivo (`label_prices_changed` viaja por product_id).
         // Puede llegar `null`: si el código no casó una fila de etiqueta, la pantalla NO puede
@@ -814,17 +661,20 @@ export class KpService {
     const suc = /^[0-9]{2}$/.test(String(sucursal ?? '')) ? String(sucursal) : null;
 
     try {
+      // `[VAC.MAY.1]` Con la plaza de cada fila: el mayoreo se busca por plaza y clave. Sin plaza pedida,
+      // cada código se queda con la de tienda antes que CEDIS, como `getPrecio` (antes, la que Postgres
+      // devolviera primero).
       const rows = await this.query<any>(`
-        SELECT ${KpService.COLS_PRECIO}
+        SELECT ${KpService.COLS_PRECIO}, TRIM(sucursal::text) AS sucursal
         FROM kepler_ods.kdii
         WHERE c1 IS NOT NULL AND c1::text ~ '^[0-9]'
           ${suc ? 'AND sucursal = $1' : ''}
-        ORDER BY c1
+        ORDER BY c1, (TRIM(sucursal::text) = '00'), TRIM(sucursal::text)
       `, suc ? [suc] : undefined);
 
       // `[TDA.4]` Las etiquetas de TODO el catálogo en una sola lectura: el snapshot lo bajan los
       // kioscos una vez cada 12 h y pedir producto por producto serían ~9,000 viajes.
-      const etiquetas = await this.mayoreoDeTodos(suc);
+      const lote = await this.mayoreoDeTodos(suc);
 
       // `[ETQ-PROMO.2]` Por código: ¿$0.01 en TODAS las plazas? Se mide sobre todas (no sólo `suc`): un
       // producto real puede tener un precio de paso en UNA tienda. Una lectura para todo el catálogo.
@@ -867,21 +717,22 @@ export class KpService {
           }
         }
 
-        // El SKU sin ceros a la izquierda: `catalog.products.sku` no los lleva y `r.codigo` viene
-        // con LPAD(5). Sin normalizar, el join en memoria fallaría para TODO el catálogo.
-        const et = etiquetas.get(String(r.codigo).replace(/^0+/, ''));
-        const gramaje = et?.contenido ?? null;
-        const mayoreoPublicable = this.sinPaqueteInexistente(et?.mayoreo ?? [], unidades);
+        // `[VAC.MAY.1]` El mayoreo y el gramaje, por plaza y clave TAL CUAL (las vistas la guardan así);
+        // el proveedor, por clave sin ceros (`catalog.products.sku` no los lleva).
+        const llave = llaveDeLote(r.sucursal, r.clave);
+        const gramaje = lote.contenido.get(llave) ?? null;
+        const proveedor = lote.proveedor.get(String(r.clave ?? '').trim().replace(/^0+/, '')) ?? null;
+        const { mayoreo, mayoreo_otras } = mayoreoPorPresentacion(unidades, lote.presentaciones.get(llave) ?? []);
 
         // `[MOS.1]` El proveedor viaja como índice en un diccionario: el mismo nombre se repite
         // en cientos de productos y el snapshot es una descarga por kiosco.
         let pv: number | undefined;
-        if (et?.proveedor) {
-          pv = indiceProveedor.get(et.proveedor);
+        if (proveedor) {
+          pv = indiceProveedor.get(proveedor);
           if (pv === undefined) {
             pv = proveedores.length;
-            proveedores.push(et.proveedor);
-            indiceProveedor.set(et.proveedor, pv);
+            proveedores.push(proveedor);
+            indiceProveedor.set(proveedor, pv);
           }
         }
 
@@ -896,9 +747,10 @@ export class KpService {
           // `[TDA.4]` Mayoreo y gramaje, con la MISMA forma que la respuesta en vivo — una sola
           // definición para los dos modos. Se OMITEN cuando no hay nada que decir: un array vacío
           // por producto son ~9,000 arrays vacíos en la descarga del kiosco.
-          // `[VAC.PAQ.1]` El mismo filtro que la respuesta en vivo: sin paquete en Kepler, no hay
-          // escalón de paquete — o el modo sin red contestaría distinto que el modo en línea.
-          ...(mayoreoPublicable.length ? { m: mayoreoPublicable.map(compactarTier) } : {}),
+          // `[VAC.MAY.1]` La misma función que la respuesta en vivo (`mayoreoPorPresentacion`): el modo sin
+          // red contesta lo mismo que el modo en línea. Las demás presentaciones, en `mo` (formato 7).
+          ...(mayoreo.length ? { m: mayoreo.map(compactarTier) } : {}),
+          ...(mayoreo_otras.length ? { mo: mayoreo_otras.map(compactarTier) } : {}),
           ...(gramaje ? { g: gramaje } : {}),
           ...(pv !== undefined ? { pv } : {}),
           // `[PDV.AUT.1]` Formato 6: las tasas, con la MISMA regla que la respuesta en vivo (`tasasDeFila`). La caja de la
@@ -926,13 +778,13 @@ export class KpService {
   }
 
   /**
-   * `[ETQ-PROMO.2]` Por código (con `LPAD` a 5, igual que `codigo`): ¿el precio es EXACTAMENTE $0.01 en
+   * `[ETQ-PROMO.2]` Por código (`CODIGO_SQL`, igual que `codigo`): ¿el precio es EXACTAMENTE $0.01 en
    * TODAS las plazas, en la pieza y en el paquete/caja? Un valor que no es número cuenta como «no
    * es $0.01» (falso), no se ignora: una celda con basura no puede sostener la afirmación.
    */
   private async centavoEnTodasLasPlazas(): Promise<Map<string, boolean>> {
     const rows = await this.query<{ codigo: string; centavo_en_todas: boolean | null }>(`
-      SELECT LPAD(TRIM(c1::text), 5, '0') AS codigo,
+      SELECT ${KpService.CODIGO_SQL} AS codigo,
              bool_and(coalesce(${NUMC_NULL('c90')} = 0.01, false)
                       AND coalesce(${NUMC_NULL('c91')}, 0) <= 0.01) AS centavo_en_todas
         FROM kepler_ods.kdii

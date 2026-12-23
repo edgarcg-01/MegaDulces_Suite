@@ -10,7 +10,7 @@
  * ya surte la bandeja del surtidor (`/almacen/surtir-preventa`).
  */
 import type { StockState } from './stock-state.contract';
-import type { PresalePickPerson } from './presale-picking.contract';
+import type { PresalePickPerson, PresaleSubstituteCandidate } from './presale-picking.contract';
 import type { OrderJustification } from './order-justification.contract';
 
 /**
@@ -254,10 +254,51 @@ export interface PresaleReviewFinishRequest {
    */
   substitutes?: PresaleReviewSubstitute[];
   /**
+   * `[MCP.77]` D1 (Edgar, 2026-12-21): lo que la caja AGREGA aunque no faltara nada —el cliente lo pidió al recoger o
+   * aceptó un cambio por teléfono—. Identificado, contado y con su motivo; entra con su precio de Kepler.
+   */
+  additions?: PresaleReviewAddition[];
+  /**
    * `[MCP.78]` Los renglones con un producto duplicado que la caja cambia por su versión activa. Mismo renglón, misma
    * cantidad, mismo precio: sólo cambia el producto. El servidor vuelve a calcular la versión activa y rechaza otra.
    */
   swaps?: PresaleReviewSwap[];
+}
+
+/** `[MCP.77]` Un producto que la caja agrega al pedido sin que esté en lugar de un faltante. */
+export interface PresaleReviewAddition {
+  product_id: string;
+  /** Cuánto se agrega, en `qty_unit`. */
+  quantity: number;
+  qty_unit: string;
+  /** Lo calcula el servidor con la escalera de Kepler de la sucursal: el que venga aquí se ignora. */
+  qty_factor: number;
+  identified_by: Exclude<PresaleReviewIdentifiedBy, 'no_vino'>;
+  /** Clave de `MOTIVOS_AGREGAR_EN_CAJA`. Obligatorio. */
+  reason: string;
+  /** Obligatoria con «Otro motivo». */
+  reason_note?: string | null;
+}
+
+/** `[MCP.77]` Por qué la caja agrega un producto que no venía en el pedido. */
+export const MOTIVOS_AGREGAR_EN_CAJA: ReadonlyArray<{ key: string; label: string }> = [
+  { key: 'cliente_lo_pidio', label: 'El cliente lo pidió al recoger' },
+  { key: 'cambio_aceptado', label: 'Cambio que el cliente aceptó' },
+  { key: 'otro', label: 'Otro motivo' },
+];
+
+/** `[MCP.77]` Lo que se puede agregar desde la caja: el mismo buscador del cambio, sin renglón de origen. */
+export interface PresaleReviewAddCandidatesResponse {
+  data: PresaleReviewAddCandidate[];
+}
+
+/**
+ * `[MCP.77]` D2: un producto que se puede agregar, con los códigos de Kepler de la sucursal y lo que trae cada uno (la misma
+ * lectura que los renglones, `codes`). Con ellos, en «Sólo escáner» cada lectura suma con su factor. Ausente = no se
+ * pudieron leer: la cantidad se teclea.
+ */
+export interface PresaleReviewAddCandidate extends PresaleSubstituteCandidate {
+  codes?: PresaleReviewCode[];
 }
 
 /** `[MCP.46]` Un producto que la caja pone en lugar de lo que faltó de un renglón. */
@@ -412,6 +453,8 @@ export interface PresaleReviewResult {
   substitutes?: Array<{ for_key: string; for_product_name: string; product_id: string; product_name: string; quantity: number; unit: string; line_total: number }>;
   /** `[MCP.54]` Dónde se deja el pedido revisado. Ausente = revisión anterior. */
   place?: PresaleReviewPlace;
+  /** `[MCP.77]` Lo que la caja agregó sin que faltara nada. Ausente = no agregó. */
+  added?: Array<{ product_id: string; product_name: string; quantity: number; unit: string; line_total: number; reason: string; reason_note?: string }>;
   /** `[MCP.78]` Los renglones cuyo producto duplicado se cambió por su versión activa. Ausente = ninguno. */
   swapped?: Array<{ key: string; from_product_id: string; from_product_name: string; product_id: string; product_name: string; sku: string }>;
 }

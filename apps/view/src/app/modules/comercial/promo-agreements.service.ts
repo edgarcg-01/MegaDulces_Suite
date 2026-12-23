@@ -65,6 +65,57 @@ export interface AcuerdoResumen {
    * lo tiene activo hasta que se cierra. Ausente = un servidor anterior.
    */
   closed_on?: string | null;
+  /** `[PAM.1.1]` De dónde nace, activación, mueve y medios. `null` = sin clasificar; ausente = un servidor anterior. */
+  clasificacion?: ClasificacionAcuerdo | null;
+}
+
+/** `[PAM.1.1]` R1.2 — de dónde nace un acuerdo. */
+export type Origen = 'plan_proveedor' | 'campana' | 'oportunidad';
+/** `[PAM.1.1]` Qué mueve: al canal, al consumidor, en el piso de venta, o las dos vías. */
+export type Mueve = 'push' | 'pull' | 'piso' | 'push_y_pull';
+
+/** `[PAM.1.1]` La clasificación tal como la devuelve el servidor (lista y expediente). */
+export interface ClasificacionAcuerdo {
+  origin: Origen;
+  campaign: { id: string; name: string | null; start_date: string | null; end_date: string | null; status: string | null } | null;
+  opportunity_reason: { id: string; label: string | null } | null;
+  opportunity_note: string | null;
+  activity: { id: string; label: string | null };
+  moves: Mueve;
+  media: { id: string; label: string }[];
+  media_none: boolean;
+  classified_by_username: string | null;
+  classified_at: string | null;
+}
+
+/** `[PAM.1.1]` Lo que manda la pantalla: en el alta, al corregir un borrador y en «Clasificar». */
+export interface ClasificacionDto {
+  origin: Origen | null;
+  campaign_id: string | null;
+  opportunity_reason_id: string | null;
+  opportunity_note: string | null;
+  activity_id: string | null;
+  moves: Mueve | null;
+  media_ids: string[];
+  media_none: boolean;
+}
+
+/** `[PAM.1.1]` Una campaña de Presupuesto, tal como la publica para Mercadotecnia (sin el presupuesto). */
+export interface CampanaOpcion {
+  id: string;
+  name: string;
+  campaign_type: string;
+  start_date: string | null;
+  end_date: string | null;
+  status: string;
+}
+
+/** `[PAM.1.1]` Las listas del alta: sólo las activas. */
+export interface CatalogosMkt {
+  activities: { id: string; code: string; label: string; moves_default: Mueve | null }[];
+  media: { id: string; code: string; label: string }[];
+  opportunity_reasons: { id: string; code: string; label: string }[];
+  campaigns: CampanaOpcion[];
 }
 
 /** Un expediente de plaza dentro del acuerdo. */
@@ -164,6 +215,8 @@ export interface AcuerdoDetalle {
   codigos: CodigoDelAcuerdo[];
   canales: CanalExpediente[];
   archivos: ArchivoExpediente[];
+  /** `[PAM.1.1]` `null` = sin clasificar (lo de antes del 4 de enero); ausente = un servidor anterior. */
+  clasificacion?: ClasificacionAcuerdo | null;
 }
 
 export interface ResumenAcuerdos {
@@ -216,6 +269,15 @@ export interface AltaDto {
   distribucion_codigo?: string | null;
   distribucion_cargo?: 'con_cargo' | 'sin_cargo' | null;
   canales?: CanalDto[];
+  /** `[PAM.1.1]` R1.2: la clasificación es obligatoria al dar de alta y al corregir un borrador. */
+  origin?: Origen | null;
+  campaign_id?: string | null;
+  opportunity_reason_id?: string | null;
+  opportunity_note?: string | null;
+  activity_id?: string | null;
+  moves?: Mueve | null;
+  media_ids?: string[];
+  media_none?: boolean;
 }
 
 export interface ProveedorOpcion {
@@ -287,6 +349,16 @@ export class PromoAgreementsService {
   /** `[MKT.41]` Proveedores del catálogo (máx. 20; vacío con menos de 2 letras). */
   buscarProveedores(search: string): Observable<ProveedorOpcion[]> {
     return this.http.get<ProveedorOpcion[]>(`${this.base}/proveedores`, { params: { search } });
+  }
+
+  /** `[PAM.1.1]` Las listas del alta (activaciones, medios, motivos) y las campañas de Presupuesto. */
+  catalogos(): Observable<CatalogosMkt> {
+    return this.http.get<CatalogosMkt>(`${this.base}/catalogos`);
+  }
+
+  /** `[PAM.1.1]` Clasificar un acuerdo de antes de R1.2 (una sola vez). */
+  clasificar(id: string, dto: ClasificacionDto) {
+    return this.http.post<{ id: string; clasificacion: ClasificacionAcuerdo | null }>(`${this.base}/${id}/clasificar`, dto);
   }
 
   crear(dto: AltaDto) {

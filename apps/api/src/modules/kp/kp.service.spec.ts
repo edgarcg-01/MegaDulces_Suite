@@ -18,27 +18,46 @@ import { KpService } from './kp.service';
 
 type Fila = Record<string, unknown>;
 
-/** Una fila de `kdii` con los campos que `COLS_PRECIO` entrega, y valores neutros. */
+/**
+ * Una fila de `kdii` con los campos que `COLS_PRECIO` entrega, y valores neutros. `[VAC.MAY.1]` La clave
+ * sigue al código si no se da: en Kepler las dos salen de la misma `c1`, y el mayoreo y el proveedor se
+ * buscan por la clave.
+ */
 const kdii = (o: Fila = {}): Fila => ({
-  codigo: '00610', clave: '00610', bc1: '7501000000001', bc2: '', bc3: '', bc4: '', bc5: '', bc6: '', bc7: '',
+  codigo: '00610', clave: String(o['clave'] ?? o['codigo'] ?? '00610'), bc1: '7501000000001', bc2: '', bc3: '', bc4: '', bc5: '', bc6: '', bc7: '',
   nombre: 'GEL EGO GRANDE',
   u1: 'PZA', pv1: 85.49, u2: '', pv2: null, f2: null, u3: '', pv3: null, f3: null,
   costo: 60, margen: 40, iva_raw: 16, ieps_raw: 0, sucursal: '03',
   ...o,
 });
 
-/** Una fila de etiqueta: hoy `analytics.v_label_prices` (`[VAC.D1]`), la vista viva sobre el ODS. */
+/**
+ * Una fila de etiqueta: `analytics.v_label_prices` (`[VAC.D1]`) con la ficha. `[VAC.MAY.1]` De ella sólo
+ * sale ya el gramaje, la llave del aviso y el proveedor: el mayoreo viene de `presentacion()`.
+ */
 const etiqueta = (o: Fila = {}): Fila => ({
-  piece_price: 85.49, source: 'kepler', content: '1.350 ML', unit_base: 'PZA',
-  wholesale_piece_price: null, wholesale_piece_min_qty: null,
-  wholesale_pack_price: null, wholesale_pack_min_qty: null,
-  pack_price: null, pack_size: null, product_id: 'aaaaaaaa-0000-4000-8000-000000000001',
+  sucursal: '03', sku: '00610', content: '1.350 ML', product_id: 'aaaaaaaa-0000-4000-8000-000000000001',
   ...o,
 });
+
+/**
+ * `[VAC.MAY.1]` Una fila de `analytics.v_label_presentations`: UNA presentación con su tramo del nivel de
+ * mostrador y el veredicto de la etiquetera. Los numéricos llegan como texto, igual que de Postgres.
+ */
+const presentacion = (o: Fila = {}): Fila => ({
+  sucursal: '03', sku: '00610', unidad: 'PZA',
+  mayoreo_precio: null, mayoreo_desde: null, mayoreo_veredicto: 'sin_mayoreo',
+  ...o,
+});
+/** Atajo: una presentación con mayoreo que la vista da por bueno. */
+const conMayoreo = (unidad: string, precio: number, desde: number, o: Fila = {}): Fila =>
+  presentacion({ unidad, mayoreo_precio: String(precio), mayoreo_desde: desde, mayoreo_veredicto: 'ok', ...o });
 
 interface Opciones {
   kdii?: Fila[];
   etiqueta?: Fila[];
+  /** `[VAC.MAY.1]` Las filas de `analytics.v_label_presentations`. */
+  presentaciones?: Fila[];
   /** Falla TODA consulta con un mensaje que parece de Postgres (para probar que no se filtra). */
   falla?: boolean;
   /** Falla sólo la lectura de la etiqueta: el precio tiene que salir igual. */
@@ -66,6 +85,10 @@ function dbFalso(o: Opciones = {}) {
     if (sql.includes('FROM kepler_ods.kdii')) return { rows: o.kdii ?? [] };
     if (sql.includes('catalog.suppliers') && !sql.includes('v_label_prices')) {
       return { rows: o.proveedores ?? [] };
+    }
+    if (sql.includes('v_label_presentations')) {
+      if (o.fallaEtiqueta) throw new Error(MENSAJE_PG);
+      return { rows: o.presentaciones ?? [] };
     }
     if (sql.includes('v_label_prices')) {
       if (o.fallaEtiqueta) throw new Error(MENSAJE_PG);
@@ -350,88 +373,112 @@ describe('[VAC.L7] KpService.getPrecio', () => {
     });
   });
 
-  describe('mayoreo: las cuatro guardas [TDA.4]', () => {
-    const conEtiqueta = async (o: Fila) => {
-      const { svc } = servicio({ kdii: [kdii()], etiqueta: [etiqueta(o)] });
+  /**
+   * `[VAC.MAY.1]` (2026-12-23) El mayoreo sale de `analytics.v_label_presentations`, presentación por
+   * presentación, y pasa por las mismas guardas de `[TDA.4]`. Reescritas con filas de presentación: las de
+   * antes describían la fila de dos columnas de `v_label_prices`, que el verificador ya no lee. Los casos
+   * con datos de Kepler (el 70500, el nivel de cliente, el incoherente) viven en
+   * `mayoreo-por-presentacion.spec.ts`; aquí se comprueba que el servicio los recorre igual.
+   */
+  describe('mayoreo: presentación por presentación [VAC.MAY.1], con las guardas de [TDA.4]', () => {
+    const conPresentaciones = async (presentaciones: Fila[], k: Fila = {}) => {
+      const { svc } = servicio({ kdii: [kdii(k)], etiqueta: [etiqueta()], presentaciones });
       return (await svc.getPrecio('00610', '03')) as any;
     };
+    const conPaquete = { u2: 'PAQ', pv2: 1010, f2: 12 };
 
     it('un mayoreo de pieza y uno de paquete salen con su unidad, su ahorro y su equivalencia', async () => {
-      const r = await conEtiqueta({
-        wholesale_piece_price: 79.9, wholesale_piece_min_qty: 3,
-        wholesale_pack_price: 940, wholesale_pack_min_qty: 12,
-        pack_price: 1010, pack_size: 12,
-      });
+      const r = await conPresentaciones([conMayoreo('PZA', 79.9, 3), conMayoreo('PAQ', 940, 12)], conPaquete);
       const [pieza, paquete] = r.mayoreo;
       expect(pieza).toMatchObject({
         etiqueta: 'pieza', desde: 3, palabra: 'piezas', precio_con_iva: 79.9, unidad_monto: 'c/u',
-        aplica_a: 'base', ahorro_por_unidad: 5.59, ahorro_en_el_minimo: 16.77, realza: true,
+        aplica_a: 'base', ahorro_por_unidad: 5.59, ahorro_en_el_minimo: 16.77, realza: true, unidad: 'PZA',
       });
       expect(pieza.equivale_a).toBeNull();
       expect(paquete).toMatchObject({
         etiqueta: 'paquete', desde: 12, palabra: 'paquetes', precio_con_iva: 940,
-        unidad_monto: 'por paquete', aplica_a: 'paquete',
+        unidad_monto: 'por paquete', aplica_a: 'paquete', unidad: 'PAQ',
+        // contra el precio del PAQUETE ($1,010), no contra la pieza
+        ahorro_por_unidad: 70,
       });
       // [VAC.H3] 12 paquetes de 12 = 144 piezas, calculado una vez aquí.
       expect(paquete.equivale_a).toBe('144 piezas');
+      expect(r.mayoreo_otras).toEqual([]);
     });
 
     it('⛔ guarda 2: un umbral "desde 1" no es mayoreo', async () => {
-      const r = await conEtiqueta({ wholesale_piece_price: 79.9, wholesale_piece_min_qty: 1 });
-      expect(r.mayoreo).toEqual([]);
+      expect((await conPresentaciones([conMayoreo('PZA', 79.9, 1)])).mayoreo).toEqual([]);
+      // control: el mismo escalón desde 3 sí sale (la guarda es la que lo quita, no la falta de dato)
+      expect((await conPresentaciones([conMayoreo('PZA', 79.9, 3)])).mayoreo).toHaveLength(1);
     });
 
     it('⛔ guarda: sin umbral real NO se muestra (no se inventa un "desde 3")', async () => {
-      const r = await conEtiqueta({ wholesale_piece_price: 79.9, wholesale_piece_min_qty: null });
-      expect(r.mayoreo).toEqual([]);
+      expect((await conPresentaciones([conMayoreo('PZA', 79.9, 3, { mayoreo_desde: null })])).mayoreo).toEqual([]);
     });
 
     it('⛔ guarda 3: si no es más barato que el unitario, no es mayoreo', async () => {
-      const r = await conEtiqueta({ wholesale_piece_price: 85.49, wholesale_piece_min_qty: 3 });
-      expect(r.mayoreo).toEqual([]);
-      const r2 = await conEtiqueta({ wholesale_piece_price: 90, wholesale_piece_min_qty: 3 });
-      expect(r2.mayoreo).toEqual([]);
+      expect((await conPresentaciones([conMayoreo('PZA', 85.49, 3)])).mayoreo).toEqual([]);
+      expect((await conPresentaciones([conMayoreo('PZA', 90, 3)])).mayoreo).toEqual([]);
     });
 
-    it('⛔ guarda 4: sin precio unitario no hay contra qué comparar', async () => {
-      const r = await conEtiqueta({ piece_price: null, wholesale_piece_price: 79.9, wholesale_piece_min_qty: 3 });
+    it('⛔ guarda 4: una presentación sin precio de lista en Kepler no tiene contra qué compararse', async () => {
+      // La caja trae tramo en la escalera, pero `kdii` no le publica precio: no es una presentación con precio.
+      const r = await conPresentaciones([conMayoreo('CJA', 900, 3)], { u2: 'CJA', pv2: null, f2: 12 });
       expect(r.mayoreo).toEqual([]);
+      expect(r.mayoreo_otras).toEqual([]);
     });
 
     it('un descuento menor a 1 % se muestra pero NO se realza como oferta', async () => {
-      const r = await conEtiqueta({ wholesale_piece_price: 85.0, wholesale_piece_min_qty: 3 });
+      const r = await conPresentaciones([conMayoreo('PZA', 85.0, 3)]);
       expect(r.mayoreo).toHaveLength(1);
       expect(r.mayoreo[0].realza).toBe(false);
     });
 
-    it('con base PAQ/CJA no hay "pieza suelta" que mayorear', async () => {
-      const r = await conEtiqueta({
-        unit_base: 'PAQ', wholesale_piece_price: 79.9, wholesale_piece_min_qty: 3,
-      });
-      expect(r.mayoreo.find((t: any) => t.etiqueta === 'pieza')).toBeUndefined();
+    it('⛔ sólo se publica lo que la etiquetera publica: un nivel de cliente o un tramo incoherente no salen', async () => {
+      for (const v of ['bajo_nivel_publico', 'incoherente', 'sin_mayoreo']) {
+        const r = await conPresentaciones([conMayoreo('PZA', 79.9, 3, { mayoreo_veredicto: v })]);
+        expect(r.mayoreo).toEqual([]);
+      }
     });
 
-    // [VAC.CUB.1] Con base cubeta o bulto la vista ya trae SU escalón (51008: «desde 3 a $234.00»,
-    // arbitrado con dinero 172 a 0). Decir «piezas» de una cubeta afirmaría una unidad que no existe.
+    it('con base PAQ/CJA no hay "pieza suelta": su escalón es el de la base y se llama «paquete»', async () => {
+      const r = await conPresentaciones([conMayoreo('PAQ', 79.9, 3)], { u1: 'PAQ' });
+      expect(r.mayoreo.map((t: any) => [t.etiqueta, t.aplica_a, t.palabra, t.unidad])).toEqual([['paquete', 'base', 'paquetes', 'PAQ']]);
+    });
+
+    it('[VAC.MAY.1] la caja, el bulto y las demás van en mayoreo_otras, con su monto y su equivalencia', async () => {
+      const r = await conPresentaciones(
+        [conMayoreo('PZA', 79.9, 3), conMayoreo('PAQ', 940, 12), conMayoreo('CJA', 4900, 2)],
+        { ...conPaquete, u3: 'CJA', pv3: 5000, f3: 60 },
+      );
+      expect(r.mayoreo.map((t: any) => t.unidad)).toEqual(['PZA', 'PAQ']);
+      expect(r.mayoreo_otras).toHaveLength(1);
+      expect(r.mayoreo_otras[0]).toMatchObject({
+        etiqueta: 'caja', desde: 2, palabra: 'cajas', precio_con_iva: 4900, unidad_monto: 'por caja',
+        aplica_a: 'paquete', unidad: 'CJA', ahorro_por_unidad: 100, equivale_a: '120 piezas',
+      });
+    });
+
+    // [VAC.CUB.1] Con base cubeta o bulto el escalón es el de SU unidad. Decir «piezas» de una cubeta
+    // afirmaría una unidad que no existe.
     it('[VAC.CUB.1] con base CUB/BTO el mayoreo se nombra «cubetas»/«bultos», no «piezas»', async () => {
-      const cub = await conEtiqueta({ unit_base: 'CUB', wholesale_piece_price: 79.9, wholesale_piece_min_qty: 3 });
+      const cub = await conPresentaciones([conMayoreo('CUB', 79.9, 3)], { u1: 'CUB' });
       expect(cub.mayoreo).toHaveLength(1);
-      expect(cub.mayoreo[0]).toMatchObject({ etiqueta: 'pieza', desde: 3, palabra: 'cubetas', aplica_a: 'base', unidad_monto: 'c/u' });
-      const bto = await conEtiqueta({ unit_base: 'BTO', wholesale_piece_price: 79.9, wholesale_piece_min_qty: 3 });
+      expect(cub.mayoreo[0]).toMatchObject({ etiqueta: 'pieza', desde: 3, palabra: 'cubetas', aplica_a: 'base', unidad_monto: 'c/u', unidad: 'CUB' });
+      const bto = await conPresentaciones([conMayoreo('BTO', 79.9, 3)], { u1: 'BTO' });
       expect(bto.mayoreo[0].palabra).toBe('bultos');
     });
 
-    it('[VAC.CUB.1] lo demás no cambia: KG «kg», gramaje / PZA / base vacía «piezas»', async () => {
-      const palabra = async (unit_base: string | null) =>
-        (await conEtiqueta({ unit_base, wholesale_piece_price: 79.9, wholesale_piece_min_qty: 3 })).mayoreo[0].palabra;
+    it('[VAC.MAY.1] KG «kg», PZA «piezas» y el gramaje ya no dice «piezas»: «de 500 g»', async () => {
+      const palabra = async (u1: string) =>
+        (await conPresentaciones([conMayoreo(u1, 79.9, 3)], { u1 })).mayoreo[0].palabra;
       expect(await palabra('KG')).toBe('kg');
-      expect(await palabra('500')).toBe('piezas');
+      expect(await palabra('500')).toBe('de 500 g');
       expect(await palabra('PZA')).toBe('piezas');
-      expect(await palabra(null)).toBe('piezas');
     });
 
     it('el gramaje califica al nombre y viaja con el producto', async () => {
-      const r = await conEtiqueta({});
+      const r = await conPresentaciones([]);
       expect(r.contenido).toBe('1.350 ML');
       expect(r.product_id).toBe('aaaaaaaa-0000-4000-8000-000000000001');
     });
@@ -522,20 +569,34 @@ describe('[VAC.L7] KpService.getPreciosTodos', () => {
   });
 
   it('el mayoreo del snapshot es el MISMO tier que el modo en línea y sobrevive a la codificación', async () => {
-    const { svc } = servicio({
-      kdii: [kdii()],
-      etiqueta: [etiqueta({
-        sku: '610',
-        wholesale_pack_price: 940, wholesale_pack_min_qty: 12, pack_price: 1010, pack_size: 12,
-      })],
-    });
-    const r: any = await svc.getPreciosTodos('03');
-    // La consulta indexa la etiqueta por SKU (sin ceros): `sku` es la llave de la unión en memoria.
+    // `[VAC.MAY.1]` Las mismas filas de presentación, por plaza y clave TAL CUAL.
+    const datos = {
+      kdii: [kdii({ u2: 'PAQ', pv2: 1010, f2: 12, u3: 'CJA', pv3: 5000, f3: 60 })],
+      etiqueta: [etiqueta()],
+      presentaciones: [conMayoreo('PAQ', 940, 12), conMayoreo('CJA', 4900, 2)],
+    };
+    const r: any = await servicio(datos).svc.getPreciosTodos('03');
     const compacto = r.productos[0].m?.[0];
     expect(compacto).toBeDefined();
     const tier = expandirTier(compacto);
     expect(compactarTier(tier)).toEqual(compacto);
     expect(tier.equivale_a).toBe('144 piezas');
+    expect(tier.unidad).toBe('PAQ');
+    // Las demás presentaciones viajan en `mo` (formato 7), con la misma codificación.
+    expect(r.productos[0].mo.map(expandirTier).map((t: any) => [t.unidad, t.precio_con_iva])).toEqual([['CJA', 4900]]);
+    // Y es lo MISMO que contesta en vivo para la misma fila.
+    const vivo: any = await servicio(datos).svc.getPrecio('00610', '03');
+    expect(r.productos[0].m.map(expandirTier)).toEqual(vivo.mayoreo);
+    expect(r.productos[0].mo.map(expandirTier)).toEqual(vivo.mayoreo_otras);
+  });
+
+  it('[VAC.MAY.1] el mayoreo del lote se busca por plaza y clave: el de otra plaza no se cuela', async () => {
+    const { svc } = servicio({
+      kdii: [kdii()],
+      presentaciones: [conMayoreo('PZA', 79.9, 3, { sucursal: '05' }), conMayoreo('PZA', 80.5, 3, { sku: '610' })],
+    });
+    const r: any = await svc.getPreciosTodos('03');
+    expect(r.productos[0].m).toBeUndefined();
   });
 
   describe('[MOS.1] lo que necesita el buscador del mostrador', () => {
@@ -676,9 +737,11 @@ describe('[ETQ-PROMO.2] KpService avisa que un código es una promoción', () =>
  * `[VAC.PAQ.1]` (2026-11-25) Sin paquete en Kepler, no hay escalón de «paquete».
  *
  * El `18016` (Cajeta envinada 1 kg) tiene pieza y caja; `kdpv_prod_util` trae escalones de una
- * unidad `PAQ` que el producto no tiene, y el verificador publicaba «desde 3 paquetes, $136.12 c/u».
- * La decisión se toma con las presentaciones de `kdii`, no con la fila de etiqueta: el `95684` tiene
- * un PAQ REAL de factor 1 que la etiqueta no registra como paquete, y no se le quita su mayoreo.
+ * unidad `PAQ` que el producto no tiene, y el verificador publicaba «desde 3 paquetes». `[VAC.MAY.1]`
+ * Ahora no puede pasar por construcción: se recorren sólo las presentaciones de `kdii`. El `95684`
+ * tiene un PAQ REAL de factor 1, que la vista deja `sin_arbitro` (no lo toma como ranura); `kdii` sí le
+ * publica precio y contra él se arbitra con la misma banda, así que no se le quita su mayoreo.
+ * Reescritas el 2026-12-23 con filas de presentación (las de antes describían `v_label_prices`).
  */
 describe('[VAC.PAQ.1] el escalón de paquete sólo si Kepler tiene paquete', () => {
   beforeEach(() => {
@@ -687,55 +750,58 @@ describe('[VAC.PAQ.1] el escalón de paquete sólo si Kepler tiene paquete', () 
   });
   afterEach(() => vi.restoreAllMocks());
 
-  // La fila de etiqueta del 18016: mayoreo de pieza Y un «paquete» sin paquete registrado.
-  const etiqueta18016 = (o: Fila = {}) => etiqueta({
-    sku: '610', piece_price: 85.49, unit_base: 'PZA', pack_price: null, pack_size: null,
-    wholesale_piece_price: 79.9, wholesale_piece_min_qty: 3,
-    wholesale_pack_price: 81.5, wholesale_pack_min_qty: 3,
-    ...o,
-  });
+  // Las filas del 18016: tramo de pieza Y un «paquete» que sólo vive en la escalera.
+  const filas18016 = [
+    conMayoreo('PZA', 79.9, 3),
+    conMayoreo('PAQ', 81.5, 3, { mayoreo_veredicto: 'sin_arbitro' }),
+  ];
   const etiquetas = (r: any) => (r.mayoreo as Array<{ etiqueta: string }>).map((t) => t.etiqueta);
 
   it('pieza y caja en Kepler: se publica el mayoreo de pieza y NO el «paquete»', async () => {
-    const { svc } = servicio({ kdii: [kdii({ u3: 'CJA', pv3: 980, f3: 12 })], etiqueta: [etiqueta18016()] });
+    const { svc } = servicio({ kdii: [kdii({ u3: 'CJA', pv3: 980, f3: 12 })], presentaciones: filas18016 });
+    const r: any = await svc.getPrecio('00610', '03');
+    expect(etiquetas(r)).toEqual(['pieza']);
+    expect(r.mayoreo_otras).toEqual([]);
+  });
+
+  it('con un PAQ real en Kepler de factor 1 (sin árbitro en la vista) el escalón de paquete se queda', async () => {
+    const { svc } = servicio({ kdii: [kdii({ u2: 'PAQ', pv2: 85, f2: 1, u3: 'CJA', pv3: 980, f3: 12 })], presentaciones: filas18016 });
+    const r: any = await svc.getPrecio('00610', '03');
+    expect(etiquetas(r)).toEqual(['pieza', 'paquete']);
+    // factor 1: no hay equivalencia que decir
+    expect(r.mayoreo[1].equivale_a).toBeNull();
+  });
+
+  it('⛔ sin árbitro y fuera de la banda contra el precio de Kepler, no sale', async () => {
+    // $81.50 contra un paquete de $200: 0.41, debajo del piso de la banda (0.5).
+    const { svc } = servicio({ kdii: [kdii({ u2: 'PAQ', pv2: 200, f2: 1 })], presentaciones: filas18016 });
     expect(etiquetas(await svc.getPrecio('00610', '03'))).toEqual(['pieza']);
   });
 
-  it('con un PAQ real en Kepler (aunque sea de factor 1) el escalón de paquete se queda', async () => {
-    const { svc } = servicio({ kdii: [kdii({ u2: 'PAQ', pv2: 80, f2: 1, u3: 'CJA', pv3: 980, f3: 12 })], etiqueta: [etiqueta18016()] });
-    expect(etiquetas(await svc.getPrecio('00610', '03'))).toEqual(['pieza', 'paquete']);
-  });
-
   it('con base PAQ el escalón de «paquete» ES el de la base y se queda', async () => {
-    const { svc } = servicio({
-      kdii: [kdii({ u1: 'PAQ', pv1: 85.49 })],
-      etiqueta: [etiqueta18016({ unit_base: 'PAQ', wholesale_piece_price: null, wholesale_piece_min_qty: null })],
-    });
+    const { svc } = servicio({ kdii: [kdii({ u1: 'PAQ', pv1: 85.49 })], presentaciones: [conMayoreo('PAQ', 81.5, 3)] });
     expect(etiquetas(await svc.getPrecio('00610', '03'))).toEqual(['paquete']);
   });
 
   it('con base CJA (sin PAQ en Kepler) el escalón de «paquete» también es el de la base y se queda', async () => {
-    const { svc } = servicio({
-      kdii: [kdii({ u1: 'CJA', pv1: 85.49 })],
-      etiqueta: [etiqueta18016({ unit_base: 'CJA', wholesale_piece_price: null, wholesale_piece_min_qty: null })],
-    });
+    const { svc } = servicio({ kdii: [kdii({ u1: 'CJA', pv1: 85.49 })], presentaciones: [conMayoreo('CJA', 81.5, 3)] });
     expect(etiquetas(await svc.getPrecio('00610', '03'))).toEqual(['paquete']);
   });
 
   it('el respaldo del kiosco aplica el MISMO filtro que el modo en línea', async () => {
-    const sinPaq = servicio({ kdii: [kdii({ u3: 'CJA', pv3: 980, f3: 12 })], etiqueta: [etiqueta18016()] });
+    const sinPaq = servicio({ kdii: [kdii({ u3: 'CJA', pv3: 980, f3: 12 })], presentaciones: filas18016 });
     const r1: any = await sinPaq.svc.getPreciosTodos('03');
     expect((r1.productos[0].m ?? []).map((t: any) => expandirTier(t).etiqueta)).toEqual(['pieza']);
 
-    const conPaq = servicio({ kdii: [kdii({ u2: 'PAQ', pv2: 80, f2: 1 })], etiqueta: [etiqueta18016()] });
+    const conPaq = servicio({ kdii: [kdii({ u2: 'PAQ', pv2: 85, f2: 1 })], presentaciones: filas18016 });
     const r2: any = await conPaq.svc.getPreciosTodos('03');
     expect((r2.productos[0].m ?? []).map((t: any) => expandirTier(t).etiqueta)).toEqual(['pieza', 'paquete']);
   });
 });
 
 /**
- * `[VAC.D1]` (2026-11-25) El mayoreo sale de la vista VIVA sobre el ODS (`analytics.v_label_prices`)
- * y no de la tabla que recalcula un importer sin latido. Lo que Compras corrige en Kepler llega sin
+ * `[VAC.D1]` (2026-11-25) El mayoreo sale de una vista VIVA sobre el ODS (`[VAC.MAY.1]`: hoy
+ * `analytics.v_label_presentations`, la de la etiquetera) y no de la tabla que recalcula un importer sin latido. Lo que Compras corrige en Kepler llega sin
  * intermediario: el 18016 se limpió ese día y la tabla lo reflejó sólo porque el importer corrió.
  */
 describe('[VAC.D1] el mayoreo se lee de la vista viva sobre el ODS', () => {
@@ -745,20 +811,37 @@ describe('[VAC.D1] el mayoreo se lee de la vista viva sobre el ODS', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it('en línea: lee analytics.v_label_prices de ESA plaza, con la clave tal cual y sin ceros', async () => {
+  it('[VAC.MAY.1] en línea: lee analytics.v_label_presentations de ESA plaza, con la clave TAL CUAL', async () => {
     const { svc, llamadas } = servicio({ kdii: [kdii()], etiqueta: [etiqueta()] });
     await svc.getPrecio('00610', '03');
-    const lectura = llamadas.find((l) => l.sql.includes('v_label_prices'));
+    const lectura = llamadas.find((l) => l.sql.includes('v_label_presentations'));
     expect(lectura).toBeDefined();
-    expect(lectura!.sql).toMatch(/FROM analytics\.v_label_prices v/);
+    expect(lectura!.sql).toMatch(/FROM analytics\.v_label_presentations p/);
     expect(lectura!.sql).not.toMatch(/commercial\.(v_)?product_label_prices/);
-    expect(lectura!.bindings).toEqual(expect.arrayContaining(['00610', '610', '03']));
+    expect(lectura!.bindings).toEqual(['03', '00610']);
+    // La ficha y el gramaje, de la vista de la etiqueta: con la clave tal cual, y sin ceros para la ficha.
+    const ficha = llamadas.find((l) => l.sql.includes('v_label_prices'));
+    expect(ficha!.bindings).toEqual(expect.arrayContaining(['00610', '610', '03']));
+  });
+
+  it('[VAC.MAY.1] una clave de más de 5 caracteres NO se trunca: el 027112 no es el 02711', async () => {
+    const { svc, llamadas } = servicio({
+      kdii: [kdii({ codigo: '027112', clave: '027112' })],
+      presentaciones: [conMayoreo('PZA', 79.9, 3, { sku: '027112' })],
+    });
+    const r: any = await svc.getPrecio('027112', '03');
+    expect(r.codigo).toBe('027112');
+    expect(r.mayoreo).toHaveLength(1);
+    expect(llamadas.find((l) => l.sql.includes('v_label_presentations'))!.bindings).toEqual(['03', '027112']);
+    // El SQL ya no corta a 5 lo que mide más: el código se rellena sólo hasta 5.
+    const q = llamadas.find((l) => l.sql.includes('FROM kepler_ods.kdii'))!.sql;
+    expect(q).toMatch(/CASE WHEN length\(TRIM\(c1::text\)\) > 5 THEN TRIM\(c1::text\) ELSE LPAD\(TRIM\(c1::text\), 5, '0'\) END AS codigo/);
   });
 
   it('el respaldo del kiosco lee la MISMA vista, por plaza', async () => {
-    const { svc, llamadas } = servicio({ kdii: [kdii()], etiqueta: [etiqueta({ sku: '610' })] });
+    const { svc, llamadas } = servicio({ kdii: [kdii()], etiqueta: [etiqueta()] });
     await svc.getPreciosTodos('03');
-    const lectura = llamadas.find((l) => l.sql.includes('v_label_prices'));
+    const lectura = llamadas.find((l) => l.sql.includes('v_label_presentations'));
     expect(lectura).toBeDefined();
     expect(lectura!.sql).not.toMatch(/commercial\.(v_)?product_label_prices/);
     expect(lectura!.bindings).toEqual(['03']);
@@ -767,7 +850,8 @@ describe('[VAC.D1] el mayoreo se lee de la vista viva sobre el ODS', () => {
   it('un producto sin ficha en el catálogo conserva su mayoreo (la ficha es LEFT JOIN): sólo falta la llave del aviso', async () => {
     const { svc } = servicio({
       kdii: [kdii()],
-      etiqueta: [etiqueta({ product_id: null, wholesale_piece_price: 79.9, wholesale_piece_min_qty: 3 })],
+      etiqueta: [etiqueta({ product_id: null })],
+      presentaciones: [conMayoreo('PZA', 79.9, 3)],
     });
     const r: any = await svc.getPrecio('00610', '03');
     expect(r.mayoreo.map((t: any) => t.etiqueta)).toEqual(['pieza']);

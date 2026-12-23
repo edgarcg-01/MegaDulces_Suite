@@ -22,6 +22,8 @@ import { EvidenciaAdicionalDialogComponent, type EvidenciaAgregada } from '../co
 import { BorrarValeDialogComponent } from '../components/borrar-vale-dialog.component';
 import { ValesBorradosDialogComponent } from '../components/vales-borrados-dialog.component';
 import { ESTADO_QUE_SE_BORRA } from '@megadulces/contracts';
+// `[GX.116]` Si el vale se editó mientras lo veías, la firma no pasa: este es el texto.
+import { MENSAJE_EDITADO_MIENTRAS_LO_VEIAS } from '@megadulces/contracts';
 import { BuscadorGastosEstado } from '../components/buscador-gastos.estado';
 import { BuscadorGastosComponent } from '../components/buscador-gastos.component';
 import { CierreCanceladaDialogComponent, type CierreHecho, type ModoCierre } from '../components/cierre-cancelada-dialog.component';
@@ -1135,6 +1137,9 @@ export class FinanzasAprobacionGastosComponent {
    * perdía el departamento elegido (reportado por el usuario, 2026-11-06). Se usa al actualizar y
    * después de decidir sobre un vale. Sólo la primera carga muestra «Cargando…».
    */
+  /** `[GX.116]` El id del vale que se reabre cuando llegue la lista (se rechazó su firma porque lo editaron). */
+  private reabrirTrasCargar: string | null = null;
+
   cargar(silencioso = false): void {
     const enSilencio = silencioso && this.datos() !== null;
     if (enSilencio) this.actualizando.set(true); else this.cargando.set(true);
@@ -1145,6 +1150,13 @@ export class FinanzasAprobacionGastosComponent {
         next: (d) => {
           this.datos.set(d);
           this.datosAt = Date.now();
+          // `[GX.116]` El vale que no se firmó porque lo editaron se vuelve a abrir con su versión nueva.
+          const reabrir = this.reabrirTrasCargar;
+          this.reabrirTrasCargar = null;
+          if (reabrir) {
+            const nuevo = [...d.filas, ...(d.atrasados ?? [])].find((x) => x.id === reabrir);
+            if (nuevo) this.abrir(nuevo); else this.abierto.set(null);
+          }
           // El departamento elegido se CONSERVA mientras exista (otra persona pudo firmar lo último).
           const g = this.grupo();
           if (g && !this.gruposVisibles().some((x) => x.clave === g)) this.grupo.set(null);
@@ -1861,9 +1873,12 @@ export class FinanzasAprobacionGastosComponent {
     if (this.actuando()) return;
     const p = a.vale;
     this.actuando.set(p.id);
+    // `[GX.116]` Viajan las ediciones que tenía el vale cuando se abrió: si su dueño lo corrigió mientras tanto, el
+    // servidor no firma (409) y se vuelve a abrir con lo nuevo. Sin el dato (servidor anterior), no se manda.
+    const vistas = typeof p.ediciones === 'number' ? { ediciones_vistas: p.ediciones } : {};
     const body = a.provisional
-      ? { provisional: true, ...(a.comprobante_esperado_at ? { comprobante_esperado_at: a.comprobante_esperado_at } : {}) }
-      : undefined;
+      ? { provisional: true, ...(a.comprobante_esperado_at ? { comprobante_esperado_at: a.comprobante_esperado_at } : {}), ...vistas }
+      : (typeof p.ediciones === 'number' ? vistas : undefined);
     this.svc.approve(p.id, body).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
         this.actuando.set(null);
@@ -1902,7 +1917,19 @@ export class FinanzasAprobacionGastosComponent {
         // `[GX.100]` Silenciosa: la lista no se vacía ni regresa al inicio.
         this.cargar(true);
       },
-      error: (e) => this.falla('No se pudo aprobar', e),
+      error: (e) => {
+        // `[GX.116]` Lo editaron mientras lo veías: no es una falla, es que lo que viste ya no existe. Se dice, y el vale
+        // se vuelve a abrir con lo nuevo (el panel muestra «Editado» y qué cambió) para revisarlo antes de firmar.
+        if ((e as { status?: number })?.status === 409 && (e as { error?: { ediciones?: unknown } })?.error?.ediciones !== undefined) {
+          this.actuando.set(null);
+          this.toast.add({ severity: 'warn', summary: 'No se aprobó', life: 8000,
+            detail: MENSAJE_EDITADO_MIENTRAS_LO_VEIAS });
+          this.reabrirTrasCargar = p.id;
+          this.cargar(true);
+          return;
+        }
+        this.falla('No se pudo aprobar', e);
+      },
     });
   }
 

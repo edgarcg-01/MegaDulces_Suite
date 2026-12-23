@@ -9,6 +9,26 @@
 ---
 
 ## [Unreleased]
+### Added — Comercial › Mercadotecnia › Acuerdos: el acuerdo dice de dónde nace y qué acción es (PAM.1.1 R1.2 · 2026-12-23 · sale después del 5 de enero)
+- Al dar de alta un acuerdo con proveedor, Mercadotecnia dice de dónde nace (el plan del proveedor, una campaña del año o una oportunidad con su motivo), qué activación es, si mueve al canal, al consumidor o en el piso, y con qué medios se anuncia. La activación sugiere lo que mueve.
+- El expediente muestra el acuerdo en el plan del año, con la temporada que sale de sus fechas. Lo capturado antes se clasifica una sola vez desde ahí, y un borrador sin clasificar no se autoriza.
+- El calendario pinta las campañas de Presupuesto, da de alta un acuerdo desde una campaña con la campaña puesta, suma a su tabla la activación, lo que mueve y de dónde nace, y cuenta los acuerdos sin clasificar, a un clic.
+- La sucursal no ve nada nuevo. No escribe en Kepler.
+- Internal: migración `20261223132102_pam_1_2_acuerdo_nace_en_el_calendario` (listas `commercial.mkt_activities`, `mkt_media` y `mkt_opportunity_reasons` con RLS y sembradas; columnas nuevas en `commercial.promo_agreements`; `commercial.promo_agreement_media`; vista `budget.v_campaign_options` con `security_invoker`); `GET commercial/promo-agreements/catalogos` y `POST commercial/promo-agreements/:id/clasificar`, con las llaves de Acuerdos que ya existen.
+
+### Fixed — Verificador de precios: el mayoreo de cada presentación, el mismo de la etiqueta (VAC.MAY.1 · 2026-12-23)
+- Al escanear una bolsa de 1 kg, el verificador mostraba el mayoreo de la unidad de 500 g como si fuera el de la bolsa, y no el de la bolsa («desde 3 paquetes»). Ahora cada presentación lleva su propio mayoreo: el de la pieza o la unidad base, el del paquete y, nuevo, el de la caja, el bulto, el kilo o la cubeta. Se destaca el de lo que se escaneó y se muestran a lo más dos.
+- El mayoreo sale de la misma regla que la etiqueta del anaquel: el precio de mostrador, nunca el de un nivel de cliente (46 productos lo mostraban), y no se publica un mayoreo incoherente con su precio ni el de un cliente (14 productos, a revisar con Compras).
+- Dice «Llevando 3 o más de 500 g», «cajas» o «bultos» en vez de «piezas», y la presentación dice lo que trae: «Caja (10 kg)».
+- La clave de 6 dígitos se ve completa (antes salía recortada a 5 y sin mayoreo).
+- Internal: `mayoreo-por-presentacion.ts` (la misma función en vivo y en la copia sin red); lectura de `analytics.v_label_presentations`; formato 7 de la copia (`mo`, `un`); migración `20261223102737` (índice de `kdpv_prod_util` por plaza y clave, va antes de soltar). La caja de la Suite toma las mismas cifras de base y paquete.
+
+### Changed — Compras › Catálogo › Cambios: lo aprobado se cierra solo al verse en Kepler (CPK.1.6 · 2026-12-23)
+- Un cambio de costo o precio aprobado ya no se queda abierto hasta que alguien lo cancela. Cuando se captura en el Concentrador y llega a Kepler igual a lo aprobado, la Suite lo marca «Visto en Kepler» y el producto queda libre para el siguiente cambio.
+- Si en Kepler quedó otro valor, y así se queda dos horas, el cambio vence y se propone de nuevo con lo que hay hoy.
+- En la bandeja, cada casilla dice qué hay en Kepler junto a lo aprobado (igual, distinto, sin dato o falta), y lo aprobado a medias dice en qué sucursales falta.
+- Internal: `TestigoDeKeplerService` (cada 10 minutos, se apaga con `ENABLE_CPK_TESTIGO=false`), lee el ODS y cambia el estado por `cambiarEstado()`; sin migración ni llave nueva.
+
 ### Added — Comercial › Mercadotecnia › Calendario: qué corre, qué arranca y qué espera en el mes (PAM.1.5 · 2026-12-22 · en prod con #868)
 - Pantalla nueva para Mercadotecnia: el mes en un calendario con los acuerdos con proveedor que corren cada día, sobre las temporadas de Compras.
 - Arriba, cuántos corren en el mes (y cuántos el mes anterior), cuántos arrancan, los borradores sin autorizar y los que esperan al proveedor; cada cifra pone abajo la lista de esos acuerdos, y cada acuerdo abre su expediente.

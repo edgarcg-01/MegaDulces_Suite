@@ -15,7 +15,8 @@
  *    DOS, **aunque su `c23` esté vacío** (`[PGP.123]`, re-medido el 2026-11-15: 117 de 117 cuentas con gastos de
  *    referencia vacía; la regla anterior, «excluye todo `c23` vacío», acertaba 259 de 429 renglones de octubre).
  *    La subcuenta (`611-003`) suma además a su mayor (`611`): ver `filasKdc126`.
- *  - **`kdxg`**, una fila por acreedor: abonos del mes en `c35`–`c46` y cargos (los gastos) en `c47`–`c58`; `c4` la
+ *  - **`kdxg`**, una fila por acreedor: abonos del mes en `c35`–`c46`, cargos (los gastos) en `c47`–`c58` y esos
+ *    mismos cargos sin IVA en `c11`–`c22` (`[PGP.265]`, ver `columnaCargoSinIvaKdxg`); `c4` la
  *    fecha del último movimiento (324 de 324), `c6` la del último cargo (283 de 285) y `c7` la del último pago
  *    `X-D-25`/`26` (317 de 324). `c5` NO se deriva (casa en 42 %): no se toca.
  *  - **`kdcn26`**, el ejercido por centro de costo (`[PGP.123]`): `c7 += cargo − abono` por (concepto, departamento,
@@ -78,6 +79,16 @@ export function columnaAbonoKdxg(mes: number): string {
 /** La columna de `kdxg` con los cargos (los gastos `X-A-10`) del acreedor en ese mes: `c47`–`c58`. */
 export function columnaCargoKdxg(mes: number): string {
   return `c${46 + mesValido(mes)}`;
+}
+
+/**
+ * `[PGP.265]` La columna de `kdxg` con los cargos SIN IVA del acreedor en ese mes: `c11`–`c22` (el subtotal del cargo,
+ * `kdxe.c11 − c13`). Medido en el ODS el 2026-12-23 (anexo de cancelación de gasto §3, punto 10; `AUD-DAT.48`): Kepler
+ * la suma al capturar un gasto en 281 de 283 pares acreedor-mes, y la resta al cancelarlo (R0, `0010428`). El
+ * escritor del gasto de la Suite no la sumaba hasta D8.
+ */
+export function columnaCargoSinIvaKdxg(mes: number): string {
+  return `c${10 + mesValido(mes)}`;
 }
 
 /**

@@ -15,6 +15,8 @@ import {
 } from '../comprobaciones.service';
 import type { Subscription } from 'rxjs';
 import { aceptaEvidenciaAdicional, detallesParaMostrar, esEvidenciaAdicional } from '@megadulces/contracts';
+// `[GX.116]` Cómo se nombra cada campo editado en el historial del vale.
+import { CAMPO_EDITADO_LABEL, type CampoEditable } from '@megadulces/contracts';
 // `[PGP.79]` La misma lectura que el renglón de la bandeja: una regla, no dos.
 import { activoEnUnaLinea, explicacionKepler, lecturaKepler, type DetalleDeLaSolicitud, type KeplerDelVale } from '@megadulces/contracts';
 // `[PGP.123]` G.UI.5 — La misma línea del gasto que la cola «Esperan a Kepler»: una regla, no dos.
@@ -36,7 +38,9 @@ export type AccionVale = 'aprobar' | 'comprobar' | 'rechazar' | 'pedir_reapertur
    */
   | 'cancelar_como_autoriza'
   /** `[GX.115]` Borrar un vale repetido. Destructivo: va aparte del pie, al final, sin el color de acción. */
-  | 'borrar';
+  | 'borrar'
+  /** `[GX.116]` Su dueño lo corrige mientras nadie lo aprueba. No es una decisión: va en la fila de «Borrar vale», a la izquierda. */
+  | 'editar';
 
 /**
  * `[GX.30]` Lo que viaja al aprobar. **No es sólo el vale**: quien firma puede decir que
@@ -196,6 +200,25 @@ type DocDelExpediente = DocEvidencia;
         @if (p.comentarios) { <p class="vp-nota">“{{ p.comentarios }}”</p> }
         @if (p.revision_nota) { <p class="vp-nota warn">{{ p.revision_nota }}</p> }
         @if (p.motivo_rechazo) { <p class="vp-nota bad">Rechazado: {{ p.motivo_rechazo }}</p> }
+        <!-- [GX.116] Si quien lo capturó lo corrigió, se dice cuántas veces y qué cambió la última, con su porqué: quien
+             aprueba firma sabiendo que lo que ve no es lo primero que se capturó. -->
+        @if ((p.ediciones ?? 0) > 0) {
+          <div class="vp-editado">
+            <p class="vp-editado-t"><i class="pi pi-pencil" aria-hidden="true"></i>
+              Editado {{ p.ediciones }} {{ p.ediciones === 1 ? 'vez' : 'veces' }}@if (p.ultima_edicion; as e) {<span> · la última {{ e.created_at | date: 'dd/MM/yy HH:mm' }} por {{ e.created_by || 'sin nombre' }}</span>}
+            </p>
+            @if (p.ultima_edicion; as e) {
+              <p class="vp-nota">“{{ e.reason }}”</p>
+              <ul class="vp-cambios">
+                @for (c of e.cambios; track c.campo) {
+                  <li><span class="vp-cambio-campo">{{ campoEditado(c.campo) }}:</span>
+                    <span class="sr-only">antes</span><s class="vp-cambio-antes">{{ c.antes }}</s>
+                    <i class="pi pi-arrow-right" aria-hidden="true"></i><span class="sr-only">ahora</span> {{ c.despues }}</li>
+                }
+              </ul>
+            }
+          </div>
+        }
 
         <!--
           [PGP.79] La solicitud en Kepler: como se busca alla, en que estado esta HOY y que hizo
@@ -477,14 +500,23 @@ type DocDelExpediente = DocEvidencia;
                     (click)="cancelarSolicitud.emit(p)"><i class="pi pi-ban" aria-hidden="true"></i>&nbsp;{{ b }}…</button>
           }
         }
-        @if (acciones().includes('borrar')) {
+        @if (acciones().includes('borrar') || acciones().includes('editar')) {
           <!-- [GX.115] Borrar un vale repetido: lejos de las decisiones, en rojo de texto y sin el color de acción
                (Von Restorff). La página decide si se ofrece; el diálogo pide el porqué y el servidor tiene la última palabra. -->
           <div class="vp-borrar">
+            @if (acciones().includes('editar')) {
+              <!-- [GX.116] Corregir lo que aportó su dueño. A la izquierda y lejos de «Borrar vale»: no comparten color ni lugar. -->
+              <button pButton type="button" class="p-button-sm p-button-text vp-editar" [disabled]="ocupado()"
+                      (click)="editar.emit(p)">
+                <span class="p-button-icon p-button-icon-left pi pi-pencil" aria-hidden="true"></span>
+                <span class="p-button-label">Editar</span></button>
+            }
+            @if (acciones().includes('borrar')) {
             <button pButton type="button" class="p-button-sm p-button-text p-button-danger" [disabled]="ocupado()"
                     (click)="borrar.emit(p)">
               <span class="p-button-icon p-button-icon-left pi pi-trash" aria-hidden="true"></span>
               <span class="p-button-label">Borrar vale</span></button>
+            }
           </div>
         }
         </div>
@@ -494,6 +526,16 @@ type DocDelExpediente = DocEvidencia;
   `,
   styles: [`
   /* [GX.115] Borrar va solo, al final y separado de las decisiones por un filete. */
+  /* [GX.116] «Editar» se va a la izquierda; «Borrar vale» se queda a la derecha. */
+  .vp-editar { margin-right: auto; }
+  /* [GX.116] Lo que cambió la última edición: el campo, lo de antes tachado y lo de ahora. */
+  .vp-editado { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-2); }
+  .vp-editado-t { margin: 0; font-size: var(--fs-sm); color: var(--warn-soft-fg); display: flex; align-items: baseline; gap: var(--sp-1); flex-wrap: wrap; }
+  .vp-cambios { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-xs); color: var(--fg-2); }
+  /* Angular quita el espacio entre etiquetas: sin margen se leía «Forma de pago:Efectivo». */
+  .vp-cambio-campo { color: var(--fg-3); margin-right: var(--sp-1); }
+  .vp-cambio-antes { color: var(--fg-3); }
+  .vp-cambios .pi { font-size: var(--fs-micro); color: var(--fg-3); margin: 0 var(--sp-1); }
   .vp-borrar { display: flex; justify-content: flex-end; margin-top: var(--sp-4); padding-top: var(--sp-3);
     border-top: 1px solid var(--border-color); }
   /* [GX.51] La nota de «queda abierto», donde estaba la fecha limite. */
@@ -877,6 +919,8 @@ export class ValeGastoPeekComponent {
   readonly cancelarSolicitud = output<ValeGasto>();
   /** `[GX.115]` Borrar el vale repetido. La página abre el diálogo del porqué. */
   readonly borrar = output<ValeGasto>();
+  /** `[GX.116]` Corregir el vale (su dueño, mientras nadie lo aprueba). La página abre el diálogo y recarga. */
+  readonly editar = output<ValeGasto>();
 
   /**
    * `[GX.87]` Las acciones que DECIDEN sobre el vale (las del pie). Agregar evidencia no
@@ -884,7 +928,7 @@ export class ValeGastoPeekComponent {
    * decisión con un «Rechazar» que nadie le ofreció. `[PGP.122.23]` Cancelar la solicitud tampoco: es de quien la pidió. Y
    * la de quien autoriza (DS76) acompaña a una decisión, no la abre: sola, el pie pintaría un «Rechazar» que nadie ofreció.
    */
-  readonly decisiones = computed(() => this.acciones().filter((a) => a !== 'agregar_evidencia' && a !== 'cancelar_solicitud' && a !== 'cancelar_como_autoriza' && a !== 'borrar'));
+  readonly decisiones = computed(() => this.acciones().filter((a) => a !== 'agregar_evidencia' && a !== 'cancelar_solicitud' && a !== 'cancelar_como_autoriza' && a !== 'borrar' && a !== 'editar'));
   /** `[PGP.122.23]` Lo que se dice de la cancelación y el botón, sólo donde la página la ofrece. */
   readonly lineaCancelacion = computed(() =>
     (this.acciones().includes('cancelar_solicitud') ? lineaDeCancelacion(this.vale()?.cancelacion) : null));
@@ -1036,6 +1080,8 @@ export class ValeGastoPeekComponent {
   }
 
   formaPago(id: string): string { return FORMA_PAGO_LABEL[id] ?? id; }
+  /** `[GX.116]` El nombre del campo editado, como lo dice el contrato. */
+  campoEditado(c: CampoEditable): string { return CAMPO_EDITADO_LABEL[c] ?? c; }
   /** `[GX.74]` Varios renglones de detalle (dos tarjetas, dos referencias) en una línea. */
   readonly detallePago = detallesParaMostrar;
   estado(s: string): string { return ESTADO_LABEL[s] ?? s; }

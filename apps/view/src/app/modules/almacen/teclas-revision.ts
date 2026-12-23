@@ -16,8 +16,8 @@ export function teclaDe(ev: Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | '
   return /^[a-z]$/i.test(k) ? `Alt+${k.toUpperCase()}` : null;
 }
 
-/** Los campos donde se escribe, del más urgente al de siempre: a ése vuelve el foco. */
-export const CAMPOS = ['#rv-conteo', '#rv-sus-conteo', '#rv-ou-conteo', '#rv-sus-q', '#rv-scan-in', '#rv-etq-in'] as const;
+/** Los campos donde se escribe, del más urgente al de siempre: a ése vuelve el foco. [MCP.77] «Agregar» antes que el lector. */
+export const CAMPOS = ['#rv-conteo', '#rv-sus-conteo', '#rv-ou-conteo', '#rv-sus-q', '#rv-ag-lee', '#rv-ag-conteo', '#rv-ag-q', '#rv-scan-in', '#rv-etq-in'] as const;
 /** Lo que se recorre con ↑ y ↓. */
 const RECORRIBLES = '.rv-hit, .rv-item-tocar, .rv-card';
 

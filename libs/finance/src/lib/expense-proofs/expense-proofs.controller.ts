@@ -12,6 +12,8 @@ import type { SolicitudKepler } from './expense-proofs.service';
 import type { CanceladaResuelta, ComprobacionEnLaCola, EstadoKeplerDelGasto, ValeAsignado } from '@megadulces/contracts';
 // `[GX.115]` borrar y restaurar un vale repetido.
 import type { ResultadoDeBorrado, ValeBorrado } from '@megadulces/contracts';
+// `[GX.116]` editar un vale mientras nadie lo aprueba.
+import type { EdicionDeVale, ResultadoDeEdicion } from '@megadulces/contracts';
 // `[GX.71]` Quién ve el historial de TODOS: una regla, la misma que usa la pantalla.
 import { leerFiltroHistorial, puedeVerHistorialDeTodos } from '@megadulces/contracts';
 import type { CalendarioDelMes } from './calendario-gastos';
@@ -421,7 +423,9 @@ export class ExpenseProofsController {
   @ApiOperation({ summary: 'Aprueba la solicitud capturada (con reclasificación opcional). Comprobable → aprobada (falta evidencia); no comprobable → validada. Auditado.' })
   approve(@Param('id') id: string,
     @Body() body: { clasificacion?: string; comprobacion_nota?: string;
-                    provisional?: boolean; comprobante_esperado_at?: string },
+                    provisional?: boolean; comprobante_esperado_at?: string;
+                    /** `[GX.116]` D2: cuántas ediciones vio quien firma. */
+                    ediciones_vistas?: number },
     @Req() req: AuthedRequest): Promise<{ id: string; status: string }> {
     return this.svc.approve(id, req?.user?.full_name || req?.user?.username, body, quienDecide(req));
   }
@@ -500,6 +504,17 @@ export class ExpenseProofsController {
   @ApiOperation({ summary: '[GX.115] Borra un vale repetido que nadie ha revisado (con motivo). No borra la fila: la deja rechazada y marcada como borrada.' })
   borrar(@Param('id') id: string, @Body() body: { motivo?: string } | undefined, @Req() req?: AuthedRequest): Promise<ResultadoDeBorrado> {
     return this.svc.borrar(id, body?.motivo, quienDecide(req), esAprobadorDeGastos(req));
+  }
+
+  /**
+   * `[GX.116]` Edita un vale en «Espera firma»: concepto, forma de pago, su detalle y archivos, con su porqué. Sólo su
+   * dueño (D3); el decorador deja entrar a quien trabaja con gastos y la cerradura de verdad es la del servicio.
+   */
+  @Post(':id/editar')
+  @RequireAnyPermission(Permission.FINANCE_EXPENSES_VER, Permission.FINANCE_EXPENSES_CAPTURAR, Permission.FINANCE_EXPENSES_COMPROBAR)
+  @ApiOperation({ summary: '[GX.116] Edita lo que aportó quien capturó el vale (concepto, forma de pago, detalle, archivos) mientras nadie lo aprueba. Con motivo; queda en la bitácora.' })
+  editar(@Param('id') id: string, @Body() body: EdicionDeVale | undefined, @Req() req?: AuthedRequest): Promise<ResultadoDeEdicion> {
+    return this.svc.editar(id, body, quienDecide(req));
   }
 
   /** `[GX.115]` Restaura un vale borrado (vuelve a «Espera firma»), si no hay otro vivo de la misma solicitud. */

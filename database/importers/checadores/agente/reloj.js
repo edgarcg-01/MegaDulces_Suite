@@ -806,7 +806,16 @@ class RelojJob {
       const marca = this.cola.marca(this.reloj.serie);
       let nuevas = todas;
       if (marca?.ultima_fecha_hora) {
-        const corte = new Date(new Date(marca.ultima_fecha_hora).getTime() - MARGEN_MS);
+        let corte = new Date(new Date(marca.ultima_fecha_hora).getTime() - MARGEN_MS);
+        // `[RH.31.11]` El piso fijo: aunque la marca vaya adelante, se reenvían AL MENOS los últimos `pisoDias`.
+        // Una caída de red deja un hueco DETRÁS de la marca (lo avisado en vivo al volver la sube) y la ventana
+        // de 36 h ya no lo alcanza; con el piso, la siguiente lectura completa lo repone sola. No cuesta red:
+        // la cola no acepta lo que ya tiene (UNIQUE) y lo guarda 30 días.
+        const pisoDias = Number(this.intervalos?.pisoDias) || 0;
+        if (pisoDias > 0) {
+          const piso = new Date(Date.now() - pisoDias * 86400000);
+          if (piso < corte) corte = piso;
+        }
         const corteTxt = fmt(corte).fechaHora;
         nuevas = todas.filter((c) => c.fechaHora >= corteTxt);
       }

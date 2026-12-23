@@ -20,7 +20,8 @@ export type CifraCalendario = 'corren' | 'arrancan' | 'borradores' | 'esperando'
  * Lo que muestra la tabla: una cifra, un día elegido, las canceladas del mes o los «hasta agotar» que siguen abiertos
  * y cuyo fin no se conoce (`sinfin`).
  */
-export type VistaTabla = CifraCalendario | 'canceladas' | 'sinfin' | { dia: string };
+/** `[PAM.1.1]` R1.2: «sinclasificar» son los acuerdos sin su lugar en el plan del año, de cualquier mes. */
+export type VistaTabla = CifraCalendario | 'canceladas' | 'sinfin' | 'sinclasificar' | { dia: string };
 
 const RE_MES = /^(\d{4})-(0[1-9]|1[0-2])$/;
 const RE_DIA = /^\d{4}-\d{2}-\d{2}$/;
@@ -310,6 +311,10 @@ export function filasDe(vista: VistaTabla, acuerdos: readonly AcuerdoResumen[], 
         const r = seDibuja(a) ? rangoDe(a, hoy) : null;
         return !!r && r.sigueAbierto && r.desde <= fin && hoy < fin;
       }).sort(porArranque);
+    case 'sinclasificar':
+      // [PAM.1.1] Lo de antes del plan del año que sigue vivo o ya terminó: se clasifica desde su expediente. Una
+      // lista de un servidor anterior (sin el campo) no cuenta aquí: no se sabe, y no se dice que falte.
+      return acuerdos.filter((a) => a.clasificacion === null && a.status !== 'cancelado').sort(porArranque);
   }
 }
 
@@ -356,7 +361,7 @@ export function vigenciaDelCalendario(
 export function vistaDe(param: string | null | undefined): VistaTabla {
   if (
     param === 'corren' || param === 'arrancan' || param === 'borradores' || param === 'esperando' ||
-    param === 'canceladas' || param === 'sinfin'
+    param === 'canceladas' || param === 'sinfin' || param === 'sinclasificar'
   ) return param;
   if (esDia(param)) return { dia: param };
   return 'corren';

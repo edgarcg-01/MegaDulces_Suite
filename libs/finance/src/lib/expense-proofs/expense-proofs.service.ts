@@ -15,6 +15,11 @@ import {
   ESTADO_DEL_BORRADO, ESTADO_QUE_SE_BORRA, PREFIJO_MOTIVO_BORRADO, faltaMotivoDeBorrado, normalizarMotivo,
   porQueNoSeBorra, porQueNoSeRestaura, type ResultadoDeBorrado, type ValeBorrado,
 } from '@megadulces/contracts';
+// `[GX.116]` editar un vale mientras nadie lo aprueba: la regla vive en el contrato, la misma que usa la pantalla.
+import {
+  MENSAJE_EDITADO_MIENTRAS_LO_VEIAS, cambiosDelVale, camposQueNoSeEditan, faltaMotivoDeEdicion, firmaConVersionVieja,
+  porQueNoSeEdita, type CambioDelVale, type EdicionDeVale, type EdicionRegistrada, type ResultadoDeEdicion,
+} from '@megadulces/contracts';
 /** `[GX.115]` Cuántos borrados trae el historial. Son pocos por naturaleza (sólo repetidos). */
 const TOPE_BORRADOS = 500;
 /**
@@ -326,6 +331,9 @@ export interface ExpedienteDelDiaDetallado extends ExpedienteParaAprobar {
    * (suman el importe). `[]` = Kepler no le tiene departamento; `null` = no se pudo leer.
    */
   departamentos: DepartamentoDelVale[] | null;
+  /** `[GX.116]` Cuántas veces lo editó quien lo capturó (lo manda la firma: D2) y la última edición. */
+  ediciones?: number;
+  ultima_edicion?: EdicionRegistrada | null;
 }
 
 /**
@@ -1289,7 +1297,9 @@ export class ExpenseProofsService {
      * desde cuando. Sin la marca, un vale asi era indistinguible de uno cerrado con su
      * factura, y ese numero no se podia contestar.
      */
-    provisional?: boolean; comprobante_esperado_at?: string }, quien?: IdentidadQueDecide): Promise<{ id: string; status: string }> {
+    provisional?: boolean; comprobante_esperado_at?: string;
+    /** `[GX.116]` D2: cuántas ediciones tenía el vale cuando quien firma lo abrió. Si ya tiene más, no se firma. */
+    ediciones_vistas?: number }, quien?: IdentidadQueDecide): Promise<{ id: string; status: string }> {
     this.tenantCtx.requireTenantId();
     // `[GX.65.4a]` Antes que nada: el dueño del vale no lo decide.
     await this.tk.run((trx) => this.asegurarQueNoEsSuyo(trx, id, quien));
@@ -1394,6 +1404,15 @@ export class ExpenseProofsService {
     const aviso = hasEvidence ? await this.leerParaAvisar(files, Number(base.cur.importe) || 0) : null;
 
     const firmado = await this.tk.run(async (trx) => {
+      // `[GX.116]` D2: el vale no cambió desde que quien firma lo abrió. Bajo el candado de la fila, el mismo que toma
+      // `editar()`: una edición y una firma simultáneas se forman en fila y la segunda ve a la primera.
+      if (dto?.ediciones_vistas !== undefined && dto?.ediciones_vistas !== null) {
+        await trx('finance.expense_proofs').where({ id }).forUpdate().first('id');
+        const actuales = (await this.edicionesDe(trx, [id])).get(id)?.ediciones ?? 0;
+        if (firmaConVersionVieja(dto.ediciones_vistas, actuales)) {
+          throw new ConflictException({ message: MENSAJE_EDITADO_MIENTRAS_LO_VEIAS, ediciones: actuales });
+        }
+      }
       const cierra = nextStatus === 'validada';
       // `[CGA-A.62]` La hora y el autor de la FIRMA, aparte del cierre: sin esto un vale que queda
       // `aprobada` no dice cuándo se aprobó, y no se puede revisar si fue antes del pago. Con
@@ -1929,6 +1948,9 @@ export class ExpenseProofsService {
           // `[GX.54]` Viaja para que la tarea diga QUE falta: el vale aprobado con cotizacion
           // debe la FACTURA, y «subi la evidencia» se lee como que no se recibio nada.
           'provisional',
+          // `[GX.116]` Viaja para que «Mis gastos» no ofrezca «Editar» en una solicitud que nació en la Suite: el servidor
+          // la rechazaría al guardar (`porQueNoSeEdita`), y pedir trabajo para luego negarlo es lo que la ley 13 prohíbe.
+          'origen',
           'validated_by', 'validated_at', 'motivo_rechazo', 'created_by', 'created_at')
         .orderBy('created_at', 'desc').limit(limit);
       /**
@@ -2019,13 +2041,17 @@ export class ExpenseProofsService {
           datosKeplerDeLaFila(undefined, gastos, r.folio_solicitud, r.sucursal).gasto_folios
             .map((g) => ({ sucursal: r.sucursal, gasto_folio: g }))))
         : null;
+      // `[GX.116]` En «lo mío», cuántas veces se editó cada vale y la última edición (el dueño ve lo que cambió).
+      const ediciones = q.mine ? await this.edicionesDe(trx, crudas.map((r) => String((r as { id?: unknown }).id ?? ''))) : null;
       const rows = this.conEtapa(crudas, kep).map((r) => {
         const dk = datosKeplerDeLaFila(kep.get(this.claveKepler(String(r.folio_solicitud || ''), r.sucursal)),
           gastos, r.folio_solicitud, r.sucursal);
+        const ed = ediciones?.get(String((r as { id?: unknown }).id ?? ''));
         return {
           ...r,
           ...dk,
           ...(q.mine ? { transferencias: transf ? transferenciasDelVale(r.sucursal, dk.gasto_folios, transf) : null } : {}),
+          ...(ediciones ? { ediciones: ed?.ediciones ?? 0, ultima_edicion: ed?.ultima ?? null } : {}),
         };
       });
 
@@ -3144,6 +3170,8 @@ export class ExpenseProofsService {
     // `[PGP.122.12]` La solicitud nacida en la Suite todavía no está en Kepler (sin folio): su departamento es el de
     // sus renglones, el que eligió quien la pidió y el que la Suite escribe en `kdm6.c16` al firmar.
     const departamentosSuite = await this.departamentosDeLaSuite(trx, filas.filter((f) => !String(f.folio_solicitud ?? '').trim()).map((f) => f.id));
+    // `[GX.116]` Cuántas veces se editó cada vale y la última edición: quien firma lo ve marcado «Editado».
+    const ediciones = await this.edicionesDe(trx, filas.map((f) => f.id));
 
     return Promise.all(filas.map(async (f): Promise<ExpedienteDelDiaDetallado> => {
       const arch: ProofFile[] = typeof f.files === 'string' ? JSON.parse(f.files || '[]') : (f.files ?? []);
@@ -3184,6 +3212,8 @@ export class ExpenseProofsService {
             ? repartirPorDepartamento(departamentosDe.get(`${f.sucursal}|${f.folio_solicitud}`) ?? [], Number(f.importe) || 0)
             : null,
         files: await this.storage.signFiles(arch, 1800),
+        ediciones: ediciones.get(f.id)?.ediciones ?? 0,
+        ultima_edicion: ediciones.get(f.id)?.ultima ?? null,
       };
     }));
   }
@@ -4429,6 +4459,134 @@ export class ExpenseProofsService {
       });
       this.logger.log(`[GX.115] vale ${id} restaurado por ${autor ?? '?'}`);
       return row;
+    });
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // `[GX.116]` Editar un vale mientras nadie lo aprueba
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /**
+   * `[GX.116]` Cuántas ediciones tiene cada vale y la última, de la bitácora `expense_proof_edits`. Sin la tabla (el
+   * código llegó antes que la migración) no hay ediciones: mapa vacío, y la firma no se frena.
+   */
+  private async edicionesDe(trx: Knex, ids: readonly string[]): Promise<Map<string, { ediciones: number; ultima: EdicionRegistrada }>> {
+    const mapa = new Map<string, { ediciones: number; ultima: EdicionRegistrada }>();
+    const limpios = [...new Set(ids.filter(Boolean))];
+    if (!limpios.length) return mapa;
+    if (!(await trx.schema.withSchema('finance').hasTable('expense_proof_edits'))) return mapa;
+    interface FilaEdicion { proof_id: string; n: number; created_at: string | Date; created_by: string | null; reason: string; cambios: CambioDelVale[] | string }
+    const filas = await trx('finance.expense_proof_edits as e')
+      .whereIn('e.proof_id', limpios)
+      .select('e.proof_id', 'e.created_at', 'e.created_by', 'e.reason', 'e.cambios',
+        trx.raw('count(*) OVER (PARTITION BY e.proof_id)::int AS n'),
+        trx.raw('row_number() OVER (PARTITION BY e.proof_id ORDER BY e.created_at DESC, e.id DESC) AS rn'))
+      .then((r: (FilaEdicion & { rn: number | string })[]) => r.filter((x) => Number(x.rn) === 1)) as FilaEdicion[];
+    for (const f of filas) {
+      mapa.set(f.proof_id, {
+        ediciones: Number(f.n) || 0,
+        ultima: {
+          created_at: f.created_at instanceof Date ? f.created_at.toISOString() : String(f.created_at),
+          created_by: f.created_by ?? null,
+          reason: f.reason,
+          cambios: typeof f.cambios === 'string' ? JSON.parse(f.cambios || '[]') : (f.cambios ?? []),
+        },
+      });
+    }
+    return mapa;
+  }
+
+  /**
+   * `[GX.116]` **Edita un vale en «Espera firma».** Sólo su dueño (D3: quien aprueba no edita, devuelve o rechaza), sólo
+   * lo que la persona aporta (D1: concepto, forma de pago, su detalle y los archivos) y con su porqué (D5). Las puertas
+   * son las de borrar (`porQueNoSeEdita`, contrato). La compuerta de lo que falta para mandar es la MISMA de la captura
+   * (`faltaParaMandar`): editar no puede dejar un vale que la captura no habría aceptado.
+   *
+   * Con candado de fila: dos clics no dejan dos ediciones, y una firma simultánea se forma detrás (D2). Cada edición
+   * queda en la bitácora de sólo inserción `expense_proof_edits`, con lo que cambió en palabras.
+   */
+  async editar(id: string, cuerpo: EdicionDeVale | null | undefined, quien: IdentidadQueDecide): Promise<ResultadoDeEdicion> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    const dto = (cuerpo ?? {}) as EdicionDeVale & Record<string, unknown>;
+    const sobran = camposQueNoSeEditan(dto);
+    if (sobran.length) {
+      throw new BadRequestException(`No se edita aquí: ${sobran.join(', ')}. El importe, el proveedor, la fecha y la sucursal vienen de la solicitud de Kepler.`);
+    }
+    const falta = faltaMotivoDeEdicion(dto.motivo);
+    if (falta) throw new BadRequestException(falta);
+    const motivo = normalizarMotivo(dto.motivo);
+    const req = (v?: string | null) => (v ?? '').trim();
+
+    return this.tk.run(async (trx) => {
+      interface ValeAEditar {
+        id: string; status: string; deleted_at: string | null; origen: string | null; kepler_expense_status: string | null;
+        created_by: string | null; evidencia_por: string | null; proveedor: string | null; clasificacion: string | null;
+        comentarios: string | null; forma_pago: string | null; forma_pago_detalle: string | null; files: string | ProofFile[] | null;
+      }
+      const vale = await trx('finance.expense_proofs').where({ id }).forUpdate()
+        .first('id', 'status', 'deleted_at', 'origen', 'kepler_expense_status', 'created_by', 'evidencia_por', 'proveedor',
+          'clasificacion', 'comentarios', 'forma_pago', 'forma_pago_detalle', 'files') as ValeAEditar | undefined;
+      if (!vale) throw new NotFoundException('No encuentro ese vale.');
+      const yo = await this.identidadConNombre(trx, quien);
+      // D3: sólo el dueño. Quien aprueba no edita: si algo está mal, lo rechaza con su motivo.
+      if (!esDuenoDelVale(vale, yo)) {
+        throw new ForbiddenException('Sólo quien capturó el vale lo puede editar. Si algo está mal, recházalo con su motivo.');
+      }
+      const ligado = await trx.schema.withSchema('finance').hasTable('trip_pay_lines')
+        ? !!(await trx('finance.trip_pay_lines').where({ expense_proof_id: id }).first('id'))
+        : false;
+      const no = porQueNoSeEdita({ ...vale, ligado_a_pago_de_viaje: ligado });
+      if (no) throw new ConflictException(no);
+
+      // Lo nuevo: lo que mandó la persona, y lo guardado en lo que no mandó.
+      const antesFiles = archivosDe(vale.files);
+      const concepto = dto.comentarios !== undefined ? req(dto.comentarios) : req(vale.comentarios);
+      const formaPago = dto.forma_pago !== undefined ? req(dto.forma_pago) : req(vale.forma_pago);
+      const detalle = dto.forma_pago_detalle !== undefined
+        ? unirDetallesDePago(detallesDePago(dto.forma_pago_detalle))
+        : req(vale.forma_pago_detalle);
+      const files: ProofFile[] = dto.files !== undefined && dto.files !== null
+        ? (Array.isArray(dto.files) ? dto.files : []).filter((f) => f && f.url && f.role) as ProofFile[]
+        : antesFiles;
+
+      // La MISMA compuerta de la captura: editar no deja un vale que la captura no habría aceptado.
+      const faltan = faltaParaMandar({
+        forma_pago: formaPago, forma_pago_detalle: detalle, archivos: files, exige_evidencia: true,
+        concepto, es_nomina: esSolicitudDeNomina(vale.proveedor),
+      } satisfies EstadoAporte);
+      if (faltan.length) throw new BadRequestException(faltan.map((f) => f.motivo).join('; '));
+
+      const guardaDetalle = exigeDetalle(formaPago) ? detalle : null;
+      const cambios = cambiosDelVale(
+        { comentarios: vale.comentarios, forma_pago: vale.forma_pago, forma_pago_detalle: vale.forma_pago_detalle, files: antesFiles },
+        { comentarios: concepto, forma_pago: formaPago, forma_pago_detalle: guardaDetalle, files },
+      );
+      if (!cambios.length) throw new BadRequestException('No cambiaste nada: el vale ya dice eso.');
+
+      const autor = String(yo.full_name || yo.username || '').trim() || null;
+      const llevaEvidencia = requiereEvidencia(vale.clasificacion);
+      const subioComprobante = files.some((f) => String(f.role).startsWith('comprobante'));
+      const [row] = await trx('finance.expense_proofs').where({ id, status: vale.status }).whereNull('deleted_at')
+        .update({
+          comentarios: concepto || null,
+          forma_pago: formaPago,
+          forma_pago_detalle: guardaDetalle,
+          files: JSON.stringify(files),
+          // Como en la captura: el motivo de un no comprobable vive también en comprobacion_nota (lo lee la firma).
+          ...(llevaEvidencia ? {} : { comprobacion_nota: concepto || null }),
+          // Como en la captura: sólo una cotización = queda debiendo el comprobante.
+          provisional: quedaDebiendoComprobante({ archivos: files, exige_evidencia: true, forma_pago: formaPago }),
+          ...(subioComprobante && !vale.evidencia_por ? { evidencia_por: autor, evidencia_at: trx.fn.now() } : {}),
+          updated_at: trx.fn.now(),
+        })
+        .returning(['id', 'status']) as { id: string; status: string }[];
+      if (!row) throw new ConflictException('El vale cambió mientras lo editabas: vuelve a abrirlo.');
+      await trx('finance.expense_proof_edits').insert({
+        tenant_id: tenantId, proof_id: id, reason: motivo, cambios: JSON.stringify(cambios), previous_status: vale.status, created_by: autor,
+      });
+      const ediciones = (await this.edicionesDe(trx, [id])).get(id)?.ediciones ?? 1;
+      this.logger.log(`[GX.116] vale ${id} editado por ${autor ?? '?'} (${cambios.map((c) => c.campo).join(', ')}) — ${motivo}`);
+      return { id: row.id, status: row.status, ediciones };
     });
   }
 

@@ -483,3 +483,65 @@ Hallazgos aparte: **14 SKUs** con la presentación más cara por unidad que la u
 **Pruebas:** API `kp` 81 (2 nuevas; negativa: con la palabra vieja la nueva se pone roja), pantalla 95 (`verificador-procedencia`, `tienda-verificador`), ensayo de la migración en `:5442` dentro de una transacción con ROLLBACK (antes reproduce el defecto, después lo corrige, `up` idempotente, `down` deja la definición original con el mismo md5, 0 residuos), `tsc` de la API 0, lint 0 en renglones nuevos.
 
 **Lo que no cubre, dicho:** `commercial.product_label_prices` (la llena `label-compute.js`, con el mismo mapeo) conserva el defecto para quien todavía la lee (`[VAC.D1.1]`); un importer no se extiende. Los escalones de una unidad que el producto no tiene son de Compras (`[VAC.CUB.2]`). **Se mide al desplegar:** 51008 en el verificador de una tienda: «Llevando 3 o más cubetas, $234.00». **Re-medido el 2026-12-18**, antes del PR: cambian los mismos 81 renglones; Kepler movió el precio de 57009 (3+ a $1,457.68) y de 99040 (3+ a $55.00) desde el 4-dic. **En prod el 2026-12-18** (#835, `917182433`; la migración se aplicó un minuto después del merge): la API del verificador de la tienda 01 da 51008 «desde 3 cubetas» a $234.00; la pantalla del mostrador no se miró (`[VAC.VISUAL]`).
+
+## 19. `[VAC.MAY.1]` El mayoreo, de la misma vista que la etiquetera (2026-12-23)
+
+**El reporte:** del mostrador, con una foto del `70500` (licor, bolsa de 1 kg): «el precio y sobre todo el de mayoreo sale mal». El precio estaba bien. El mayoreo no: la pantalla decía «Llevando 3 o más **piezas**» con el precio de la unidad de **500 g**, junto al precio de la bolsa, así que se leía como si la bolsa saliera a la mitad. El escalón de la bolsa («desde 3 paquetes»), que Kepler cobra, no salía.
+
+**La causa: dos reglas para el mismo acto.** La etiquetera arma el mayoreo con `analytics.v_label_presentations` (`[ETQ.NIV.1]`): una fila por presentación de `kdii` (base y ranuras), el tramo del **nivel de mostrador** de `kdpv_prod_util` y un **veredicto** contra la lista (`ok`, `sin_mayoreo`, `bajo_nivel_publico`, `sin_arbitro`, `incoherente`, banda 50–100 %). El verificador lo armaba con `analytics.v_label_prices`: dos columnas, `wholesale_piece_*` y `wholesale_pack_*`, donde:
+- el escalón del paquete sólo se llenaba con base de pieza; con base de gramaje o de kilo quedaba vacío (el caso del `70500`);
+- los niveles de cliente se aplastaban con el de mostrador, así que a veces salía el tramo de un cliente;
+- no había veredicto: un tramo de centavos sobre un paquete se publicaba;
+- no había caja, bulto, kilo ni cubeta.
+
+Encima, el verificador tenía su propia copia del nombre de las unidades: pintaba «500», «CUB» y «BTO» crudos y decía «piezas» donde la unidad era 500 g.
+
+**El arreglo** (una sola regla):
+
+| Pieza | Qué hace |
+|---|---|
+| `apps/api/src/modules/kp/mayoreo-por-presentacion.ts` (nuevo) | Función pura: de las presentaciones de `kdii` y las filas de la vista, el escalón de cada presentación. Publica sólo lo que la etiquetera publica (`mayoreoPublicable`, veredicto `ok`), o un `sin_arbitro` dentro de la banda contra su lista. Conserva las guardas de `[TDA.4]` (umbral > 1, precio > 0 y menor que la lista, realce ≥ 1 %). La usan la consulta en vivo y el respaldo sin red. |
+| `kp.service.ts` | Lee `v_label_presentations` por plaza y clave (en vivo) o por plaza (respaldo); `v_label_prices` queda sólo para el gramaje. La clave se compara tal cual: `CODIGO_SQL` ya no recorta las de más de 5 caracteres. |
+| `libs/contracts` `store.contract.ts` | `MayoreoTier.unidad` (`un` en el respaldo); `mayoreo_otras` (`mo`) con caja, bulto, kilo y cubeta; formato del respaldo **7**. |
+| `tienda-verificador.component.ts` | Junta `mayoreo` y `mayoreo_otras`, destaca el escalón de la unidad escaneada y muestra a lo más **2**. La palabra sale de `unidadLegible` (`@megadulces/contracts`): «de 500 g», «paquetes», «cajas», «bultos». El chip de la presentación dice lo que trae en la base, «(10 kg)» o «(12 piezas)», y no «(20 500)». |
+| `20261223102737_kdpv_prod_util_indice_sucursal_sku.js` | Índice `ix_kdpv_prod_util_suc_sku_btrim` sobre `(btrim(sucursal), btrim(c1))`, las expresiones de la vista. `CONCURRENTLY`, idempotente, con verificación de validez al final. |
+
+**Lo que NO cambia de forma:** `mayoreo` sigue siendo «la base y el paquete» para la caja (`tienda-caja`), el mostrador (`catalogo-mostrador`) y la app de vendedores; las otras presentaciones viajan aparte y sólo las pinta el verificador. **Sí cambian sus cifras** en los pares de la tabla de abajo, también en la caja de la Suite, que todavía no cobra dinero real.
+
+**Antes / después, con el servicio mismo** (prod, sólo lectura, 2026-12-23): el `KpService` de `origin/main` y el nuevo, con una conexión de sólo lectura, `getPreciosTodos` de las tiendas 01–08, 73,480 pares producto × tienda.
+
+| | Pares | Productos | Qué pasa |
+|---|---:|---:|---|
+| Sin cambio | 73,264 | | |
+| Gana el escalón del paquete | 56 | 7 | base de 500 g o de kilo (`70500` y su familia) |
+| Cambia de precio | 61 | 46 | salía el tramo de un nivel de cliente; ahora el de mostrador (un paquete de 12 pasaba de 77 % a 5.8 % de descuento) |
+| Pierde el mayoreo | 91 | 14 | 12 con el tramo incoherente con su lista y 2 cuyo único escalón con umbral es de un nivel de cliente; se queda la lista (`[VAC.MAY.2]`, a Compras) |
+| Cambia sólo a qué unidad aplica | 8 | 1 | `95684`, un `PAQ` de factor 1 |
+| Gana caja, bulto, kilo o cubeta | | 7,442 | 58,098 pares de caja, 1,184 de bulto, 224 de kilo, 16 de cubeta |
+| Clave de 6 dígitos | | 1 | `027112` deja de salir como `02711` |
+
+**El costo, medido:**
+- Escaneo en vivo sin el índice: de ~15–25 ms a **180–770 ms**. El plan muestra cuatro Parallel Seq Scan sobre `kdpv_prod_util` (~358 mil filas): la tabla sólo tiene índices sobre las columnas crudas y la vista filtra con `btrim`. Con el índice (en `:5442`, `enable_seqscan = off`) las cuatro lecturas pasan a Index Scan. **En prod se mide al aplicar la migración**; el vigía no despliega con una migración pendiente, así que el código no llega sin el índice.
+- Respaldo de una tienda: 2.0 → **3.1 s**, 551 → **668 KB** comprimido. Sin tienda: 10.7 → 17.3 s, pero ninguna pantalla lo pide así (el verificador, la caja y la app de vendedores mandan la tienda).
+
+**Pruebas:**
+- API `kp`: 107 pruebas (eran 94).
+  - `mayoreo-por-presentacion.spec.ts` es nuevo, con 8 pruebas: el `70500` real, los veredictos, el `PAQ` de factor 1, el paquete fantasma de `[VAC.PAQ.1]`, las equivalencias, las guardas y las entradas vacías.
+  - Con permiso (ley 16) se reescribieron las de mayoreo que ya existían:
+    - en `kp.service.spec.ts`, las guardas de `[TDA.4]`, `[VAC.PAQ.1]` y `[VAC.D1]`, porque ahora leen otra vista;
+    - en `kp-tasas-copia.spec.ts`, el formato pasa de `6` a «6 o más»;
+    - en `verificador-procedencia.spec.ts`, las aserciones de texto apuntan al archivo nuevo.
+  - Ninguna afloja lo que pedía: cada prueba de «no se publica» trae ahora un control que sí se publica (punto 142).
+- Pantalla `tienda`: 901. `ui-web`: 204. `vendor`: 522.
+- Negativas:
+  - con el filtro de veredicto siempre verdadero, 4 rojas;
+  - con un error de tipo sembrado en la plantilla, `ngc` da 1 error;
+  - la migración en `:5442`: `up`, otra vez `up` sin cambio, y `down`.
+- `tsc` de la API: 0. `ngc` de `view`: 0. Lint: 0 errores.
+
+**Lo que no cubre, dicho:**
+- `commercial.product_label_prices` (la escribe `label-compute.js`) sigue con la regla vieja para quien la lee: la ficha y el buscador del catálogo, el reporte de precios y la etiqueta sin plaza. Son los **81** pares de cubeta y bulto de `[VAC.D1.1]`, más la regla del paquete con base de gramaje.
+- El candado de paridad `[CV.26]` sigue comparando contra `computeLabels` (D6).
+- El buscador por nombre del verificador muestra el mayoreo de la base y el paquete, no el de la caja.
+- El nombre de las unidades vive en dos diccionarios: `unidadLegible` y el de `catalogo-mostrador` (`libs/ui-web`). El del verificador se retiró.
+- No miré la pantalla en un mostrador (`[VAC.VISUAL]`).

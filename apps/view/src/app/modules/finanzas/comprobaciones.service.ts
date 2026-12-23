@@ -86,6 +86,15 @@ export interface ProofByFolio {
 export interface ExpenseProof {
   id: string;
   /**
+   * `[GX.116]` Cuántas veces quien lo capturó lo editó mientras nadie lo aprobaba, y la última edición (qué cambió,
+   * quién, cuándo, por qué). Ausente = este endpoint no lo trae; `0` = nunca se editó. Aprobación lo manda de vuelta
+   * al aprobar (`ediciones_vistas`) para que no se firme una versión que ya no existe.
+   */
+  ediciones?: number;
+  ultima_edicion?: EdicionRegistrada | null;
+  /** `[GX.116]` De dónde nació el vale (`solicitud` = en la Suite). Sólo lo trae /mine; ausente = no se sabe y decide el servidor. */
+  origen?: string | null;
+  /**
    * [PGP.122.23] Sólo en /mine: si se le ofrece cancelar su solicitud (y por qué puerta), la cancelación pedida, la
    * negada o la ya cancelada. Ausente = servidor anterior: no se ofrece.
    */
@@ -384,6 +393,13 @@ export interface GrupoAprobacion {
 
 export interface ExpedienteDelDia {
   id: string;
+  /**
+   * `[GX.116]` Cuántas veces quien lo capturó lo editó mientras nadie lo aprobaba, y la última edición (qué cambió,
+   * quién, cuándo, por qué). Ausente = este endpoint no lo trae; `0` = nunca se editó. Aprobación lo manda de vuelta
+   * al aprobar (`ediciones_vistas`) para que no se firme una versión que ya no existe.
+   */
+  ediciones?: number;
+  ultima_edicion?: EdicionRegistrada | null;
   folio_solicitud: string;
   sucursal: string | null;
   /** Cuando OCURRIO el gasto. No es el dia de la pantalla — ver `created_at`. */
@@ -481,6 +497,15 @@ export interface ResultadoBusquedaGastos {
  */
 export interface ValeGasto {
   id: string;
+  /**
+   * `[GX.116]` Cuántas veces quien lo capturó lo editó mientras nadie lo aprobaba, y la última edición (qué cambió,
+   * quién, cuándo, por qué). Ausente = este endpoint no lo trae; `0` = nunca se editó. Aprobación lo manda de vuelta
+   * al aprobar (`ediciones_vistas`) para que no se firme una versión que ya no existe.
+   */
+  ediciones?: number;
+  ultima_edicion?: EdicionRegistrada | null;
+  /** `[GX.116]` De dónde nació el vale (`solicitud` = en la Suite). Sólo lo trae /mine; ausente = no se sabe y decide el servidor. */
+  origen?: string | null;
   /** [PGP.122.23] Igual que en ExpenseProof: sólo lo trae /mine. */
   cancelacion?: CancelacionDelVale | null;
   folio_solicitud: string | null;
@@ -576,6 +601,8 @@ import type { ReaperturaPendiente } from '@megadulces/contracts';
 import type { CancelacionDecidida, CancelacionDelVale, CancelacionPedida, CancelacionesDeSolicitudes } from '@megadulces/contracts';
 // `[GX.115]` borrar y restaurar un vale repetido.
 import type { ResultadoDeBorrado, ValeBorrado } from '@megadulces/contracts';
+// `[GX.116]` editar un vale mientras nadie lo aprueba.
+import type { EdicionDeVale, EdicionRegistrada, ResultadoDeEdicion } from '@megadulces/contracts';
 export type { ReaperturaPendiente };
 
 // `[GX.78]` Los filtros del Historial: la misma regla la usa el servidor para el calendario.
@@ -772,6 +799,8 @@ export class ComprobacionesService {
   approve(id: string, body?: {
     clasificacion?: string; comprobacion_nota?: string;
     provisional?: boolean; comprobante_esperado_at?: string;
+    /** `[GX.116]` Las ediciones que tenía el vale cuando se abrió: si cambió desde entonces, el servidor contesta 409. */
+    ediciones_vistas?: number;
   }): Observable<RespuestaAprobacion> {
     return this.http.post<RespuestaAprobacion>(`${this.base}/${id}/approve`, body || {});
   }
@@ -791,6 +820,14 @@ export class ComprobacionesService {
    */
   borrar(id: string, motivo: string): Observable<ResultadoDeBorrado> {
     return this.http.post<ResultadoDeBorrado>(`${this.base}/${id}/borrar`, { motivo });
+  }
+  /**
+   * `[GX.116]` Corrige un vale que nadie ha revisado: concepto, forma de pago, su detalle y archivos, con su porqué.
+   * Sólo quien lo capturó; lo que viene de Kepler (importe, proveedor, fecha, sucursal) no se toca. Viajan sólo los
+   * campos que cambiaron.
+   */
+  editar(id: string, cambios: EdicionDeVale): Observable<ResultadoDeEdicion> {
+    return this.http.post<ResultadoDeEdicion>(`${this.base}/${id}/editar`, cambios);
   }
   /** `[GX.115]` Devuelve un vale borrado a «Espera firma», si no hay otro vivo de la misma solicitud. */
   restaurar(id: string): Observable<ResultadoDeBorrado> {

@@ -96,3 +96,43 @@ sumado, y el escritor del gasto de la Suite nunca lo sumó. Medido después en e
 
 **Dos defectos del kit que salieron ese día, corregidos:** decía que la póliza se había borrado (la buscaba por `c19`, que Kepler
 vacía) y que se habían borrado 4 filas de `kdcn26` (perdía el concepto vacío). Los contadores los delataron.
+
+## R1: el ensayo del adaptador que cancela (no escribe nada)
+
+Corre el `KeplerGastoCancelacionAdapter` **real**: el gasto, su solicitud, su cuenta por pagar, su póliza y el acumulado
+del acreedor con candado; los permisos de `pgp265_cancelar_gasto.sql`; la regla del C1; y las sentencias **de verdad**,
+dentro de la transacción. En el lugar del `COMMIT` revisa lo que quedó contra la tabla de arriba (`revisarCancelacionGasto`)
+y hace `ROLLBACK`. Prueba contra Postgres real (CI): `database/tests/test-newdb-kepler-gasto-cancelacion.js`.
+
+Antes, los permisos, desde `md` como `postgres`: `node ops/prod/kepler-sql-todos.js ops/prod/kepler-grants/pgp265_cancelar_gasto.sql`
+revisa los 9 sin cambiar nada, y con `--aplicar` los da. Sin ellos el ensayo contesta `apagado` y dice cuál falta.
+
+```bash
+# en la laptop: empaquetar (adaptador real + revisión + pg, un solo .cjs)
+node ops/prod/ensayo-cancelar-gasto/empaquetar.js /ruta/ensayo-cancelar-gasto.cjs
+scp /ruta/ensayo-cancelar-gasto.cjs superoot@192.168.0.222:/tmp/
+
+# en md: la URL viaja por stdin, nunca en la línea de comandos
+n=05; URL=$(kubectl -n prod get secret kepler-push -o jsonpath="{.data.KEPLER_PUSH_URL_$n}" | base64 -d)
+printf '%s\n%s\n' "$URL" '{"sucursal":"05","gasto":"0000123"}' \
+  | docker run --rm -i --network host -v /tmp/ensayo-cancelar-gasto.cjs:/e.cjs:ro node:22-alpine node /e.cjs
+rm -f /tmp/ensayo-cancelar-gasto.cjs
+```
+
+El gasto tiene que ser uno que escribió la Suite (`c67 = SUITE`), vivo, del mes en curso y sin pagos: uno que una persona
+podría pedir cancelar. Si no cumple, sale `rechazado` con su motivo, y eso también es un resultado: la regla lo frenaría.
+
+Cómo leer la salida:
+- **Verde:** `fallas: []`, los 12 `permisos` en `true` y `control.igual: true` (el gasto, la solicitud, sus renglones, la
+  cuenta por pagar, la póliza, el acumulado del acreedor y el contador, como estaban). Código 1 = fallas o no llegó a
+  revisar; 2 = el control falló.
+- ⚠️ `resultado.estado` dice `cancelado` porque el adaptador no sabe que es un ensayo. **Lo que vale es el control.**
+- ⚠️ Un aviso de que `kdxg` del acreedor ya venía en negativo es `AUD-DAT.48` (D8b), no una falla.
+- ⛔ La salida se guarda fuera del repo, como las fotos de R0.
+
+**2026-12-23, en una base desechable (no es un servidor de Kepler):** G.7 escribió un gasto y el `.cjs` empaquetado lo
+ensayó por stdin, como en `md`. Corrió las 25 sentencias, sin fallas, con los 12 permisos y `control.igual: true`; el
+bloque por mes del archivo de permisos dio la póliza del mes en curso. Falta correrlo en los 9 servidores.
+
+| Fecha | Servidor | Gasto | Resultado |
+|---|---|---|---|

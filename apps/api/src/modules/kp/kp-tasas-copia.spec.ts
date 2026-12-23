@@ -47,8 +47,9 @@ describe('[PDV.AUT.1] las tasas en la copia de precios del equipo', () => {
     expect(tasasDeFila({ iva_raw: -18, ieps_raw: 0 })).toEqual([18, 0]);
   });
 
-  it('el formato sube a 6: una copia anterior se declara vieja y se vuelve a bajar', () => {
-    expect(VERIFICADOR_SNAPSHOT_FORMATO).toBe(6);
+  // `[VAC.MAY.1]` El formato subió a 7 (el mayoreo cambió de regla): las tasas viajan desde el 6 y se quedan.
+  it('las tasas viajan desde el formato 6: una copia anterior se declara vieja y se vuelve a bajar', () => {
+    expect(VERIFICADOR_SNAPSHOT_FORMATO).toBeGreaterThanOrEqual(6);
   });
 
   it('cada producto de la copia trae las mismas tasas que el camino en vivo para la misma fila', async () => {
@@ -58,7 +59,7 @@ describe('[PDV.AUT.1] las tasas en la copia de precios del equipo', () => {
       kdii({ codigo: '00800', bc1: '7501000000003', iva_raw: '-18.0000', ieps_raw: '0.0000' }),
     ];
     const snap = await servicio(filas).getPreciosTodos('03');
-    expect(snap.v).toBe(6);
+    expect(snap.v).toBe(VERIFICADOR_SNAPSHOT_FORMATO);
     const porCodigo = new Map(snap.productos.map((p) => [p.c, p.t]));
     expect(porCodigo.get('00610')).toEqual([16, 8]);
     expect(porCodigo.get('00700')).toEqual([0, 0]);

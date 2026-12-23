@@ -34,7 +34,7 @@ import { VENTANA_YA_PEDIDO_DIAS } from './ya-pedido-sucursal';
 import { libreSql } from './traspaso-no-ejecutado';
 import { MOTIVO_PEDIDO_REPETIDO } from './traspaso-repetido';
 import { limpiarComprasSinDocumento, INICIO_ENVIO_AUTOMATICO } from './compra-sin-documento';
-import { docsDeFila, docsYaEnKepler, docsYaEnKeplerSql, ligarAOcDeKepler, motivoYaEnKepler } from './ya-en-kepler';
+import { conRechazoPrevio, docsDeFila, docsYaEnKepler, docsYaEnKeplerSql, ligarAOcDeKepler, MOTIVO_FALLO_ENVIO, motivoYaEnKepler } from './ya-en-kepler';
 import { bajoReorden, frenadoPorReorden, segunReorden } from './faltante';
 import { FICHA_KEPLER_SQL } from './ficha-kepler';
 import { juntarPorUnidad, levantadaParaGuardar, levantadosNoValidos, mensajeLevantados, type LevantadoNoValido } from './traspaso-levantado';
@@ -784,7 +784,7 @@ export function motivoSinRespuesta(
   // `[PQ.198]` El traspaso aprobado también lo reintenta el worker, pero NO todos (sólo los que guardan su
   // unidad, dentro de su plazo y con la migración puesta): prometerlo aquí sería falso para los demás. El
   // botón de la ficha sigue sirviendo, y el apartado impide que los dos escriban a la vez.
-  return `${conexion ? `El Kepler de ${nombre} no contestó` : `Falló el envío al Kepler de ${nombre}`} (${detalle}); `
+  return `${conexion ? `El Kepler de ${nombre} no contestó` : `${MOTIVO_FALLO_ENVIO} ${nombre}`} (${detalle}); `
     + `${solo ? 'la Suite la reintenta sola cada 30 min' : 'reintenta desde la ficha'}.`;
 }
 
@@ -5829,7 +5829,9 @@ export class CommercialReplenishmentService {
     return this.tk.run(async (trx) => {
       const docs = await docsYaEnKepler(trx, tenantId, id);
       if (!docs.length) return null;
-      const motivo = motivoYaEnKepler(docs);
+      // `[PQ.202]` Con el renglón apartado: un rechazo que se esté anotando a la vez no se pierde.
+      const antes = await trx('commercial.purchase_requisitions').where({ tenant_id: tenantId, id }).forUpdate().first('kepler_error');
+      const motivo = conRechazoPrevio(motivoYaEnKepler(docs), antes?.kepler_error);
       await trx('commercial.purchase_requisitions').where({ tenant_id: tenantId, id }).update({ kepler_error: motivo });
       return motivo;
     });
@@ -5877,11 +5879,15 @@ export class CommercialReplenishmentService {
             AND r.kepler_folio IS NULL AND r.oc_folio IS NULL AND r.approved_at >= '2026-10-27'
           ORDER BY r.approved_at LIMIT 200`, [tenantId])).rows)) as Array<{ id: string; kepler_error: string | null; ya_en_kepler: unknown }>;
       const avisos = filas.filter((f) => f.ya_en_kepler)
-        .map((f) => ({ id: f.id, motivo: motivoYaEnKepler(docsDeFila(f.ya_en_kepler)) }))
-        .filter((a) => a.motivo !== filas.find((f) => f.id === a.id)?.kepler_error);
+        .map((f) => ({ id: f.id, antes: f.kepler_error, motivo: conRechazoPrevio(motivoYaEnKepler(docsDeFila(f.ya_en_kepler)), f.kepler_error) }))
+        .filter((a) => a.motivo !== a.antes);
       if (avisos.length) {
         await this.tk.run(async (trx) => {
-          for (const a of avisos) await trx('commercial.purchase_requisitions').where({ tenant_id: tenantId, id: a.id }).update({ kepler_error: a.motivo });
+          // `[PQ.202]` Sólo si nadie lo cambió desde que se leyó: si cambió, lo toma la siguiente vuelta.
+          for (const a of avisos) {
+            await trx('commercial.purchase_requisitions').where({ tenant_id: tenantId, id: a.id })
+              .whereRaw('kepler_error IS NOT DISTINCT FROM ?', [a.antes]).update({ kepler_error: a.motivo });
+          }
         });
       }
       const ids = filas.filter((f) => !f.ya_en_kepler).map((f) => f.id)

@@ -5632,3 +5632,29 @@ gh run list --branch main --workflow "Imágenes (GHCR)" --limit 3 \
 
 ⚠️ No lo reemplaza: `sellar` sigue dependiendo de `CI / Build & typecheck`, así que un verde allá
 **no destraba producción**. Sirve para saber dónde estás parado, no para soltar.
+
+## 106. ⛔ `LPAD` de Postgres RECORTA: `LPAD('027112', 5, '0')` es `02711`, otra clave
+
+`LPAD(texto, n, relleno)` no sólo rellena: si el texto mide más que `n`, **lo corta por la derecha** hasta `n`.
+Es el comportamiento documentado de Postgres, no un error. El patrón `LPAD(TRIM(c1::text), 5, '0')` sirve para que
+una clave tecleada sin ceros («123») case con la de Kepler («00123»). Con una clave más larga que 5, **devuelve otra
+clave**.
+
+**Medido el 2026-12-23 (`[VAC.MAY.1]`):** la única clave de 6 dígitos del catálogo (`027112`) salía en el verificador
+como `02711`. Así se publicaba, y con ese código no casaba con su mayoreo ni con su gramaje: salía sin mayoreo en las
+9 tiendas. Si existiera la `2711`, las dos claves se habrían fundido en una y el respaldo sin red habría tirado una (lo
+deduplica por código).
+
+**Cómo:**
+
+```sql
+-- rellenar SÓLO lo corto; lo largo va tal cual
+CASE WHEN length(TRIM(c1::text)) > 5 THEN TRIM(c1::text) ELSE LPAD(TRIM(c1::text), 5, '0') END
+```
+
+- Se compara la clave **tal cual** (`btrim(c1)`) contra las vistas, que la guardan así. El `LPAD` es sólo para
+  mostrarla o para casar lo que alguien tecleó.
+- Kepler tiene claves que sólo difieren en ceros: `01000` y `1000` son dos productos, y `027112` y `27112` también.
+  Son 3 grupos, medidos el 2026-12-23. Rellenar o quitar ceros para comparar puede juntar dos productos.
+- Un índice de expresión con `LPAD` (`ix_kdii_clave_lpad5`) tiene el mismo recorte. Sirve para buscar lo tecleado
+  corto, no como llave.

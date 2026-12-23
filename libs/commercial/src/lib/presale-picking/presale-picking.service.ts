@@ -28,7 +28,10 @@ import type {
   PresaleOtherUnitsResponse,
   PresaleOrderRow,
   PresaleSubstituteCandidate,
+  PresaleReviewAddCandidate,
+  PresaleReviewCode,
   PresaleSubstituteResponse,
+  PresaleReviewAddCandidatesResponse,
 } from '@megadulces/contracts';
 import { esNombreDePromocion } from '@megadulces/contracts';
 import { columnasPeticionQuitar, peticionQuitarDe, type FilaPeticionQuitar } from './peticion-quitar';
@@ -65,6 +68,8 @@ import { STATUS_EN_MESA } from '../presale-control/presale-control.engine';
 import { MOTIVOS_SURTIDO, MOTIVO_OBLIGATORIO_EN_SERVIDOR } from '@megadulces/contracts';
 import { MotivoInvalido, armarJustificantes, conMotivosEnReporte, exigirMotivosDeRenglones, motivosPorRenglon } from '../commercial-orders/justificantes.engine';
 import { historiaDeCambios } from '../commercial-orders/justificantes.lectura';
+import { kdiiPorSku } from '../shared/kdii-lectura';
+import { codigosDeFicha } from './presale-review.engine';
 import { escalerasDeClaves } from '../warehouse-locations/warehouse-locations-assign.service';
 import { presentacionesConCodigo, ubicacionDe, type AsignacionDeSurtido } from './apoyo-surtido';
 
@@ -689,6 +694,74 @@ export class PresalePickingService {
         .filter((x) => x.candidate.stock_state === 'con_existencia' || x.candidate.stock_state === 'sin_dato');
       return { ...vacio, data: ordenarSugerencias(filasSugeridas).slice(0, 12).map((x) => x.candidate) };
     });
+  }
+
+  /**
+   * `[MCP.77]` D1: lo que la caja puede AGREGAR a un pedido (no va en lugar de nada). El mismo buscador que el cambio
+   * —nombre, SKU o cualquier código de Kepler, activo, que no esté ya en el pedido, con precio en la sucursal y sin
+   * los agotados—, pero siempre con lo escrito: sin renglón de origen no hay qué sugerir.
+   */
+  async productosParaAgregar(orderId: string, q: string, query: Record<string, unknown> = {}): Promise<PresaleReviewAddCandidatesResponse> {
+    if (!UUID_RE.test(orderId)) throw new BadRequestException('id inválido');
+    const busca = String(q ?? '').trim().slice(0, 60);
+    if (busca.length < 2) return { data: [] };
+    const almacenes = await this.scope.warehouseIds(query, AREA);
+    return this.tk.run(async (trx) => {
+      const fila = await this.pedidoEnAlcance(trx, orderId, almacenes);
+      const warehouseId = String(fila['warehouse_id']);
+      const yaEnPedido = (await trx('commercial.order_lines').where({ order_id: orderId }).pluck('product_id')) as string[];
+      const filas = (await trx('catalog.products as p')
+        .whereNull('p.deleted_at').where('p.activo', true)
+        .whereNotIn('p.id', yaEnPedido)
+        .whereNotNull('p.sku')
+        .where((w) => { w.whereILike('p.nombre', `%${busca}%`).orWhere('p.sku', busca).orWhere('p.barcode', busca); orPorCodigoDeBarras(w, 'p.sku', busca); })
+        .orderByRaw('p.sales_units_90d DESC NULLS LAST').limit(60)
+        .select('p.id', 'p.sku', 'p.nombre')) as Array<{ id: string; sku: string; nombre: string }>;
+      const utiles = filas.filter((p) => !esNombreDePromocion(p.nombre));
+      if (!utiles.length) return { data: [] };
+      const escaleras = await this.orders.escalerasDeAlmacen(trx, warehouseId, utiles.map((p) => String(p.sku).trim()));
+      const conPrecio = utiles
+        .map((p) => ({ p, units: unidadesDeEscalera(escaleras.get(String(p.sku).trim())).filter((u) => u.price != null) }))
+        .filter((x) => x.units.length > 0);
+      const estado = await this.existenciaEn(trx, warehouseId, conPrecio.map((x) => x.p.id));
+      // [MCP.77] D2: los códigos de Kepler de cada uno, con lo que trae: en «Sólo escáner» cada lectura suma con su factor.
+      const codigos = await this.codigosParaAgregar(trx, warehouseId, conPrecio.map((x) => String(x.p.sku).trim()));
+      const data = conPrecio
+        .map((x) => {
+          const e = estado?.(warehouseId, x.p.id);
+          const stockState = e?.state ?? 'sin_dato';
+          const candidate: PresaleReviewAddCandidate = {
+            product_id: x.p.id, sku: x.p.sku, product_name: x.p.nombre, units: x.units,
+            stock_qty: e && e.state !== 'sin_dato' ? e.qty : null, stock_state: stockState, match: 'busqueda',
+            ...(codigos ? { codes: codigos.get(String(x.p.sku).trim()) ?? [] } : {}),
+          };
+          return { score: 0, stock_qty: candidate.stock_qty, candidate };
+        })
+        .filter((x) => x.candidate.stock_state === 'con_existencia' || x.candidate.stock_state === 'sin_dato');
+      return { data: ordenarSugerencias(data).slice(0, 12).map((x) => x.candidate) };
+    });
+  }
+
+  /**
+   * `[MCP.77]` D2: los códigos de Kepler de la sucursal del pedido por SKU, cada uno con lo que trae (la misma lectura que los
+   * renglones de la revisión, `codigosDeFicha`). Ayuda, no requisito: `null` = no se pudieron leer y la cantidad se teclea.
+   * En un savepoint: una lectura que falla no puede abortar la transacción de la búsqueda.
+   */
+  private async codigosParaAgregar(trx: Knex.Transaction, warehouseId: string, skus: string[]): Promise<Map<string, PresaleReviewCode[]> | null> {
+    const unicos = [...new Set(skus.filter(Boolean))];
+    if (!unicos.length) return null;
+    try {
+      return await trx.transaction(async (sp) => {
+        const w = (await sp('commercial.warehouses').where({ id: warehouseId }).first('code')) as { code?: string } | undefined;
+        const sucursal = String(w?.code ?? '').trim();
+        if (!sucursal) return null;
+        const fichas = await kdiiPorSku(sp, sucursal, unicos);
+        return new Map(fichas.map((f) => [String(f.sku).trim(), codigosDeFicha(f)]));
+      });
+    } catch (e) {
+      this.logger.warn(`[MCP.77] no se pudieron leer los códigos de Kepler para agregar: ${(e as Error).message}`);
+      return null;
+    }
   }
 
   // ───────────────────────────── Vendedora ─────────────────────────────

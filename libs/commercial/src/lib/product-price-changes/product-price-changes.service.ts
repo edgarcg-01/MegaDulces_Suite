@@ -32,7 +32,6 @@ import {
 import {
   armarEstados,
   casillasAFilas,
-  ESTADO_ACTIVO,
   estadoADto,
   faltantes,
   filasAPlan,
@@ -41,6 +40,7 @@ import {
   mismaCaptura,
   MOTIVO_DE_VISTA_PREVIA,
   planADto,
+  porQueNoOtro,
   seAplicaSinSegundaFirma,
   sePuedeProponer,
   validarPropuesta,
@@ -105,6 +105,7 @@ interface FilaCambio {
 }
 
 const iso = (v: Date | string | null | undefined): string | null => (v == null ? null : new Date(v).toISOString());
+const mayuscula = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
  * `[CPK.1.3]` — **Proponer y decidir el cambio de costo o precio de un producto** (R1 C2, firmada por Edgar el
@@ -113,8 +114,8 @@ const iso = (v: Date | string | null | undefined): string | null => (v == null ?
  *  · Lee la ficha, la lista y los tramos del producto en cada base desde el ODS (no copia nada) y arma el plan con el
  *    armador de `[CPK.1.2]`, el mismo que reproduce las cifras de Kepler contra el testigo de las nueve sucursales.
  *  · Guarda la propuesta y el plan casilla por casilla (`[CPK.1.1]`); el estado pasa por `cambiarEstado()` (ley 3).
- *  · ⛔ **En R1 no escribe en Kepler.** Compras captura en el Concentrador como hoy; la Suite lo compara después
- *    (`[CPK.1.6]`).
+ *  · ⛔ **En R1 no escribe en Kepler.** Compras captura en el Concentrador como hoy; la Suite lo compara después y lo
+ *    libera sola (`[CPK.1.6]`, `testigo-de-kepler.service.ts`).
  *
  * Frenos (los de la base son el respaldo, éstos dan el mensaje en palabras):
  *  · quien propone no decide (escenario 24), salvo D4: el costo de lista con su evidencia lo aplica Compras;
@@ -288,7 +289,7 @@ export class ProductPriceChangesService {
           if (mismo) return this.resultado(previo, 'already', 'Ya estaba propuesto: no se duplicó.');
           throw new ConflictException({
             statusCode: 409, error: 'Conflict', code: 'CAMBIO_ACTIVO',
-            message: `El producto ya tiene el cambio ${folioDe(previo.number)} ${ESTADO_ACTIVO[previo.status] ?? 'abierto'}: decídelo o cancélalo antes de proponer otro.`,
+            message: `${mayuscula(porQueNoOtro(folioDe(previo.number), previo.status))}.`,
           });
         }
 
@@ -327,7 +328,7 @@ export class ProductPriceChangesService {
             set: { decided_by: uid, decided_at: trx.fn.now(), decision_note: nota, updated_by: uid, updated_at: trx.fn.now() },
           });
           this.logger.log(`[CPK.1.3] ${folioDe(c.number)} ${v.codigo}: ${filas.length} casillas, aplicado por D4`);
-          return this.resultado({ ...c, status: 'approved' }, 'done', 'Aprobado sin segunda firma porque trae la lista del proveedor: ya se puede capturar en el Concentrador.');
+          return this.resultado({ ...c, status: 'approved' }, 'done', 'Aprobado sin segunda firma porque trae la lista del proveedor: captúralo en el Concentrador y la Suite lo cierra sola cuando lo vea en Kepler.');
         }
         this.logger.log(`[CPK.1.3] ${folioDe(c.number)} ${v.codigo}: ${filas.length} casillas, propuesto`);
         return this.resultado(c, 'done', 'Propuesto: espera la aprobación de Jefe de Compras, Dirección o Jefe de Mercadotecnia.');
@@ -380,7 +381,7 @@ export class ProductPriceChangesService {
         machine: MAQUINA, table: CAMBIO, id, to: 'approved', actor: uid, reason: nota, nombre,
         set: { decided_by: uid, decided_at: trx.fn.now(), decision_note: nota, updated_by: uid, updated_at: trx.fn.now() },
       });
-      return this.resultado({ ...c, status: 'approved' }, 'done', 'Aprobado: ya se puede capturar en el Concentrador.');
+      return this.resultado({ ...c, status: 'approved' }, 'done', 'Aprobado: captúralo en el Concentrador y la Suite lo cierra sola cuando lo vea en Kepler.');
     });
   }
 
@@ -433,7 +434,7 @@ export class ProductPriceChangesService {
   private columnas(trx: Knex.Transaction) {
     const quien = this.tenantCtx.get()?.userId ?? null;
     return [
-      'c.id', 'c.number', 'c.product_code', 'c.kind', 'c.branch', 'c.status', 'c.reason', 'c.created_at', 'c.decided_at',
+      'c.id', 'c.number', 'c.product_code', 'c.kind', 'c.branch', 'c.status', 'c.reason', 'c.created_at', 'c.decided_at', 'c.match',
       // `[CPK.1.4]` Para que la pantalla no ofrezca decidir lo propio; el servidor lo niega igual.
       trx.raw(`COALESCE(c.created_by = ?::uuid, false) AS mine`, [quien]),
       trx.raw(`COALESCE(NULLIF(btrim(p.nombre), ''), NULLIF(btrim(p.username), '')) AS proposed_by`),
@@ -460,6 +461,7 @@ export class ProductPriceChangesService {
       decided_at: iso(r['decided_at'] as Date | null),
       fields_total: Number(r['fields_total'] ?? 0),
       proposed_by_me: r['mine'] === true,
+      match: (r['match'] as ProductPriceChangeSummaryDto['match']) ?? null,
     };
   }
 
@@ -489,7 +491,7 @@ export class ProductPriceChangesService {
   async detalle(id: string): Promise<ProductPriceChangeDetailDto> {
     return this.tk.run(async (trx) => {
       const r = (await this.base(trx)
-        .select([...this.columnas(trx), 'c.inputs', 'c.proposed', 'c.evidence_url', 'c.decision_note', 'c.planner_version', 'c.captured_at', 'c.match'])
+        .select([...this.columnas(trx), 'c.inputs', 'c.proposed', 'c.evidence_url', 'c.decision_note', 'c.planner_version', 'c.captured_at'])
         .where('c.id', id)
         .first()) as Record<string, unknown> | undefined;
       if (!r) throw new NotFoundException('El cambio no existe.');
@@ -497,7 +499,7 @@ export class ProductPriceChangesService {
         // El orden de Kepler (lista, ficha, bitácora, tramos): las casillas nacen en la misma transacción, con la
         // misma hora, así que el orden se reconstruye y no se lee de created_at.
         trx(CASILLA).where({ change_id: id })
-          .select('server', 'kepler_table', 'row_key', 'field', 'old_value', 'planned_value')
+          .select('server', 'kepler_table', 'row_key', 'field', 'old_value', 'planned_value', 'observed_value', 'result')
           .orderByRaw(`server, CASE kepler_table WHEN 'kdpv_prov_prod' THEN 1 WHEN 'kdii' THEN 2 WHEN 'kdpv_bitacora_precios' THEN 3 ELSE 4 END, row_key, length(field), field`));
       const historia = await historialDeEstados(trx, { tenantId: this.tenantCtx.requireTenantId(), table: CAMBIO, id });
       // `[CPK.1.4]` Las unidades, los impuestos y los proveedores salen de lo que se leyó al proponer (inputs), no de
@@ -526,7 +528,6 @@ export class ProductPriceChangesService {
         history: historia.cambios.map((h) => ({ at: h.en, from: h.de, to: h.a, who: h.quien, reason: h.motivo })),
         history_complete: historia.completo,
         captured_at: iso(r['captured_at'] as Date | null),
-        match: (r['match'] as ProductPriceChangeDetailDto['match']) ?? null,
       };
     });
   }

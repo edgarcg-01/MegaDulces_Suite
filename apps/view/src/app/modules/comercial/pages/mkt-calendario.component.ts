@@ -18,13 +18,26 @@ import { todayMx } from '../../../core/utils/mx-date';
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
-import { motivoHttp } from '../../almacen/shared/http-motivo';
+import { motivoHttp, type ErrorHttpLike } from '../../almacen/shared/http-motivo';
 import { TemporadasService } from '../../compras/temporadas.service';
-import { PromoAgreementsService, AcuerdoResumen } from '../promo-agreements.service';
+import { PromoAgreementsService, AcuerdoResumen, CampanaOpcion } from '../promo-agreements.service';
+import {
+  ETIQUETA_MUEVE_CORTA,
+  ETIQUETA_ORIGEN,
+  acuerdosPorCampana,
+  campanasComoTemporadas,
+  campanasDelMes,
+  campanasSinFechas,
+  esClaveDeCampana,
+  servidorMandaClasificacion,
+  sinClasificar,
+} from '../mkt-clasificacion';
 import { ETIQUETA_ETAPA, TONO_ETAPA, type PestanaBandeja } from '../mkt-acuerdos-ciclo';
 import {
   armarSemanas,
   cuentasDelMes,
+  primerDia,
+  ultimoDia,
   diaLargo,
   esDia,
   fechaCorta,
@@ -50,7 +63,7 @@ import {
  * La pestaña de la bandeja de Acuerdos que cuenta EXACTAMENTE lo mismo que la vista. Sólo las de «de cualquier mes»:
  * «corren», «arrancan» y las canceladas son del mes, y la bandeja cuenta todo, así que llevar ahí sería otro universo.
  */
-const PESTANA_DE: Partial<Record<CifraCalendario | 'canceladas' | 'sinfin', PestanaBandeja>> = {
+const PESTANA_DE: Partial<Record<CifraCalendario | 'canceladas' | 'sinfin' | 'sinclasificar', PestanaBandeja>> = {
   borradores: 'borradores',
   esperando: 'esperando',
 };
@@ -73,7 +86,9 @@ interface EventosDia { visibles: EventoDia[]; masArrancan: number; masTerminan: 
  * la bandeja de Acuerdos, no aquí. Ficha: `FASE_PAM_PLAN_ANUAL_MERCADOTECNIA.md` §R1.1.
  *
  * ── Lo que NO está, y se dice ────────────────────────────────────────────────────────────────
- * Montos (su base se declara en R4); campañas, TOP, folleto y plan del proveedor (R1.2 a R1.4).
+ * Montos (su base se declara en R4); TOP, folleto y plan del proveedor (R1.3 y R1.4). `[PAM.1.1]` R1.2 suma las
+ * campañas de Presupuesto (franja si tienen fechas; en su renglón con «Nuevo acuerdo»), el lugar de cada acuerdo en
+ * el plan del año en la tabla, y los acuerdos sin clasificar, contados y a un clic.
  * Un «hasta agotar» abierto se dibuja hasta hoy: lo que sigue no se sabe y se declara aparte.
  *
  * ── Datos ────────────────────────────────────────────────────────────────────────────────────
@@ -131,6 +146,14 @@ interface EventosDia { visibles: EventoDia[]; masArrancan: number; masTerminan: 
             <button pButton type="button" [text]="true" severity="secondary" size="small" (click)="cargarTemporadas()">Reintentar</button>
           </p>
         }
+        @if (errorCampanas(); as e) {
+          <p class="cal-aviso" role="status">
+            <i class="pi pi-info-circle" aria-hidden="true"></i>
+            <strong>Sin campañas de Presupuesto.</strong>
+            <span>{{ e }}</span>
+            <button pButton type="button" [text]="true" severity="secondary" size="small" (click)="cargarCampanas()">Reintentar</button>
+          </p>
+        }
 
         <p class="cal-unidad">Cada número es cuántos acuerdos corren ese día; el punto, que alguno arranca.</p>
         <section class="cal" aria-label="Días del mes">
@@ -141,11 +164,12 @@ interface EventosDia { visibles: EventoDia[]; masArrancan: number; masTerminan: 
             <div class="cal-semana">
               @for (f of franjas()[w]; track f.clave) {
                 <span class="cal-franja" aria-hidden="true"
+                      [class.cal-franja--campana]="esCampana(f.clave)"
                       [class.cal-franja--propuesta]="!f.confirmada"
                       [class.cal-franja--antes]="f.vieneDeAntes" [class.cal-franja--despues]="f.sigueDespues"
                       [style.grid-column]="f.colDesde + ' / ' + (f.colHasta + 1)" [style.grid-row]="f.carril + 1"
                       [style.--tono]="tonoDe(f.clave)" [title]="tituloFranja(f)">
-                  {{ f.nombre }}@if (!f.confirmada) { <em> · propuesta</em> }
+                  @if (esCampana(f.clave)) { <span class="cal-franja-tipo">Campaña · </span> }{{ f.nombre }}@if (!f.confirmada) { <em> · propuesta</em> }
                 </span>
               }
               @for (d of semana; track d.fecha) {
@@ -185,6 +209,37 @@ interface EventosDia { visibles: EventoDia[]; masArrancan: number; masTerminan: 
             <span>{{ n }} {{ n === 1 ? 'acuerdo «hasta agotar» sigue abierto' : 'acuerdos «hasta agotar» siguen abiertos' }}: se dibujan hasta hoy, porque no se sabe cuándo terminan.</span>
             <button pButton type="button" [text]="true" severity="secondary" size="small" (click)="elegirVista('sinfin')">Ver cuáles</button>
           </p>
+        }
+        @if (nSinClasificar(); as n) {
+          <p class="cal-nota cal-nota--plan">
+            <i class="pi pi-info-circle" aria-hidden="true"></i>
+            <span>{{ n }} {{ n === 1 ? 'acuerdo no dice' : 'acuerdos no dicen' }} de dónde nace ni qué activación es (de cualquier mes): se clasifican desde su expediente.</span>
+            <button pButton type="button" [text]="true" severity="secondary" size="small" (click)="elegirVista('sinclasificar')">Ver cuáles</button>
+          </p>
+        }
+
+        @if (campanasDelRenglon().length) {
+          <section class="cal-campanas" aria-labelledby="cal-campanas-titulo">
+            <h3 id="cal-campanas-titulo" class="cal-campanas-titulo">Campañas de Presupuesto</h3>
+            <ul class="cal-campanas-lista">
+              @for (c of campanasDelRenglon(); track c.id) {
+                <li class="cal-campana">
+                  <span class="cal-campana-nombre">{{ c.name }}</span>
+                  <span class="cal-campana-meta">
+                    @if (c.start_date && c.end_date) { {{ fecha(c.start_date) }} → {{ fecha(c.end_date) }} } @else { sin fechas: no se dibuja en el mes }
+                    · {{ acuerdosDe(c) }} {{ acuerdosDe(c) === 1 ? 'acuerdo' : 'acuerdos' }}
+                  </span>
+                  @if (gestiona() && admiteAcuerdo(c)) {
+                    <a pButton [text]="true" severity="secondary" size="small" routerLink="/mkt/acuerdos/nueva"
+                       [queryParams]="parametrosNuevo(c)" [attr.aria-label]="'Nuevo acuerdo en la campaña ' + c.name">
+                      <span class="p-button-icon p-button-icon-left pi pi-plus" aria-hidden="true"></span>
+                      <span class="p-button-label">Nuevo acuerdo</span>
+                    </a>
+                  }
+                </li>
+              }
+            </ul>
+          </section>
         }
 
         @if (leyenda().length) {
@@ -241,6 +296,9 @@ interface EventosDia { visibles: EventoDia[]; masArrancan: number; masTerminan: 
                     <th scope="col" pSortableColumn="folio">Folio <p-sort-icon field="folio" /></th>
                     <th scope="col" pSortableColumn="proveedor">Proveedor <p-sort-icon field="proveedor" /></th>
                     <th scope="col" pSortableColumn="vigencia_desde">Vigencia <p-sort-icon field="vigencia_desde" /></th>
+                    <th scope="col" pSortableColumn="clasificacion.activity.label">Activación <p-sort-icon field="clasificacion.activity.label" /></th>
+                    <th scope="col" class="cal-th-nw" pSortableColumn="clasificacion.moves">Mueve <p-sort-icon field="clasificacion.moves" /></th>
+                    <th scope="col" class="cal-th-nw" pSortableColumn="clasificacion.origin">Nace de <p-sort-icon field="clasificacion.origin" /></th>
                     @if (vista() === 'esperando') {
                       <th scope="col" class="cal-num-col" pSortableColumn="dias_esperando">Días esperando <p-sort-icon field="dias_esperando" /></th>
                     }
@@ -256,6 +314,17 @@ interface EventosDia { visibles: EventoDia[]; masArrancan: number; masTerminan: 
                     </td>
                     <td class="cal-prov" data-label="Proveedor" role="cell">{{ a.proveedor }}</td>
                     <td class="cal-vig" data-label="Vigencia" role="cell">{{ vigencia(a) }}</td>
+                    @if (a.clasificacion; as c) {
+                      <td data-label="Activación" role="cell">{{ c.activity.label || 'Sin dato' }}</td>
+                      <td data-label="Mueve" role="cell">{{ mueveCorto(c.moves) }}</td>
+                      <td data-label="Nace de" role="cell"><span class="cal-nace">{{ naceDe(c.origin) }}@if (c.campaign?.name) { <small class="cal-sub">{{ c.campaign?.name }}</small> }</span></td>
+                    } @else {
+                      <td data-label="Activación" role="cell">
+                        <span class="cal-sin-dato">{{ a.clasificacion === null ? 'Sin clasificar' : 'Sin dato' }}</span>
+                      </td>
+                      <td data-label="Mueve" role="cell"><span class="cal-sin-dato">—</span></td>
+                      <td data-label="Nace de" role="cell"><span class="cal-sin-dato">—</span></td>
+                    }
                     @if (vista() === 'esperando') {
                       <td class="cal-num-col" data-label="Días esperando" role="cell">
                         @if (a.dias_esperando === null || a.dias_esperando === undefined) { <span class="cal-sin-dato">sin dato</span> }
@@ -271,7 +340,7 @@ interface EventosDia { visibles: EventoDia[]; masArrancan: number; masTerminan: 
                 </ng-template>
                 <ng-template #footer>
                   <tr class="cal-total">
-                    <td data-label="En la lista" [attr.colspan]="vista() === 'esperando' ? 6 : 5">{{ filasVisibles().length }} {{ filasVisibles().length === 1 ? 'acuerdo' : 'acuerdos' }}</td>
+                    <td data-label="En la lista" [attr.colspan]="vista() === 'esperando' ? 9 : 8">{{ filasVisibles().length }} {{ filasVisibles().length === 1 ? 'acuerdo' : 'acuerdos' }}</td>
                   </tr>
                 </ng-template>
               </p-table>
@@ -311,6 +380,19 @@ interface EventosDia { visibles: EventoDia[]; masArrancan: number; masTerminan: 
     .cal-franja--propuesta { background: transparent; border: 1px dashed var(--fg-2); border-left: 3px solid var(--tono); }
     .cal-franja--propuesta.cal-franja--antes { border-left: 1px dashed var(--fg-2); }
     .cal-franja em { font-style: italic; color: var(--fg-2); }
+    /* [PAM.1.1] La campaña: sin relleno, borde fino de texto y su palabra delante; el color no la distingue sola. */
+    .cal-franja--campana { background: transparent; border: 1px solid var(--fg-2); border-left: 3px solid var(--fg-1); }
+    .cal-franja--campana.cal-franja--antes { border-left: 1px solid var(--fg-2); }
+    .cal-franja-tipo { color: var(--fg-2); }
+    th.cal-th-nw { white-space: nowrap; }
+    .cal-nace { display: inline-block; }
+    .cal-campanas { margin: var(--sp-3) 0 0; display: grid; gap: var(--sp-1); }
+    .cal-campanas-titulo { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--fg-1); }
+    .cal-campanas-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+    .cal-campana { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); font-size: var(--fs-sm); }
+    .cal-campana-nombre { font-weight: 600; color: var(--fg-1); }
+    .cal-campana-meta { color: var(--fg-2); font-variant-numeric: tabular-nums; }
+    .cal-sub { display: block; font-size: var(--fs-xs); color: var(--fg-2); }
     .cal-dia { display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-height: 6.5rem; min-width: 0;
       padding: var(--sp-1) var(--sp-2) var(--sp-2); text-align: left; font: inherit; color: var(--fg-1);
       background: transparent; border: 0; border-right: 1px solid var(--border-color); cursor: pointer; }
@@ -414,6 +496,9 @@ export class MktCalendarioComponent implements OnInit {
   readonly cargadoAt = signal<Date | null>(null);
   readonly temporadas = signal<readonly TemporadaResumen[]>([]);
   readonly errorTemporadas = signal<string | null>(null);
+  /** `[PAM.1.1]` Las campañas que publica Presupuesto. Si fallan, el mes se ve sin ellas y lo dice. */
+  readonly campanas = signal<readonly CampanaOpcion[]>([]);
+  readonly errorCampanas = signal<string | null>(null);
 
   ngOnInit(): void {
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((p) => {
@@ -427,6 +512,7 @@ export class MktCalendarioComponent implements OnInit {
     });
     this.recargar();
     this.cargarTemporadas();
+    this.cargarCampanas();
   }
 
   recargar(): void {
@@ -446,13 +532,36 @@ export class MktCalendarioComponent implements OnInit {
     });
   }
 
+  cargarCampanas(): void {
+    this.errorCampanas.set(null);
+    try {
+      this.acuerdosSvc.catalogos().subscribe({
+        next: (c) => this.campanas.set(c?.campaigns ?? []),
+        error: (e) => this.errorCampanas.set(motivoHttp(e, 'cargar las campañas de Presupuesto')),
+      });
+    } catch (e) {
+      // Si pedirlas truena antes de salir, el calendario sigue con los acuerdos y lo declara.
+      this.errorCampanas.set(motivoHttp(e as ErrorHttpLike, 'cargar las campañas de Presupuesto'));
+    }
+  }
+
   // ── El mes ────────────────────────────────────────────────────────────────
   readonly mesAnterior = computed(() => mesVecino(this.mes(), -1));
   readonly mesSiguiente = computed(() => mesVecino(this.mes(), 1));
   readonly semanas = computed<DiaCalendario[][]>(() => armarSemanas(this.acuerdos(), this.mes(), this.hoy));
   readonly franjas = computed<FranjaSemana[][]>(() =>
-    semanasDelMes(this.mes()).map((semana) => franjasDeSemana(this.temporadas(), semana)),
+    semanasDelMes(this.mes()).map((semana) => franjasDeSemana(this.franjeables(), semana)),
   );
+  /** Temporadas y campañas con fechas, en los mismos carriles para que no se enciman. */
+  private readonly franjeables = computed(() => [...this.temporadas(), ...campanasComoTemporadas(this.campanas())]);
+  /** Las campañas del mes que se ve y, después, las vivas sin fechas (no se dibujan; se nombran). */
+  readonly campanasDelRenglon = computed(() => [
+    ...campanasDelMes(this.campanas(), primerDia(this.mes()), ultimoDia(this.mes())),
+    ...campanasSinFechas(this.campanas()),
+  ]);
+  private readonly cuentaPorCampana = computed(() => acuerdosPorCampana(this.acuerdos()));
+  /** `[PAM.1.1]` Cuántos no dicen su lugar en el plan. Con una lista de un servidor anterior, no se cuenta. */
+  readonly nSinClasificar = computed(() => (servidorMandaClasificacion(this.acuerdos()) ? sinClasificar(this.acuerdos()).length : 0));
   readonly leyenda = computed(() => temporadasDelMes(this.temporadas(), this.mes()));
   readonly diaElegido = computed(() => { const v = this.vista(); return typeof v === 'object' ? v.dia : null; });
   readonly diaConFoco = computed(() => {
@@ -560,7 +669,7 @@ export class MktCalendarioComponent implements OnInit {
   private readonly cuentasAntes = computed(() => cuentasDelMes(this.acuerdos(), this.mesAnterior(), this.hoy));
   readonly cifraElegida = computed(() => {
     const v = this.vista();
-    return typeof v === 'string' && v !== 'canceladas' && v !== 'sinfin' ? v : null;
+    return typeof v === 'string' && v !== 'canceladas' && v !== 'sinfin' && v !== 'sinclasificar' ? v : null;
   });
 
   readonly kpis = computed<MetricStripItem[]>(() => {
@@ -579,7 +688,7 @@ export class MktCalendarioComponent implements OnInit {
 
   elegirCifra(c: CifraCalendario): void { this.elegirVista(c); }
 
-  elegirVista(v: CifraCalendario | 'canceladas' | 'sinfin'): void {
+  elegirVista(v: CifraCalendario | 'canceladas' | 'sinfin' | 'sinclasificar'): void {
     this.vista.set(v);
     this.busqueda.set('');
     this.alDireccion();
@@ -604,6 +713,7 @@ export class MktCalendarioComponent implements OnInit {
       esperando: 'Esperando al proveedor',
       canceladas: `Canceladas de ${mes}`,
       sinfin: `Hasta agotar sin fecha de fin en ${mes}`,
+      sinclasificar: 'Sin clasificar en el plan del año',
     }[v];
   });
   readonly vacioTitulo = computed(() => {
@@ -617,6 +727,7 @@ export class MktCalendarioComponent implements OnInit {
       esperando: 'Nadie te debe una prueba',
       canceladas: 'Ninguna cancelada este mes',
       sinfin: 'Ningún «hasta agotar» abierto en este mes',
+      sinclasificar: 'Todos dicen de dónde nacen',
     }[v];
   });
   readonly vacioPista = computed<string | null>(() => {
@@ -657,6 +768,7 @@ export class MktCalendarioComponent implements OnInit {
   /** «10 mar», con el año si no es el del mes que se ve. */
   fecha(dia: string): string { return fechaCorta(dia, this.mes()); }
   tituloFranja(f: FranjaSemana): string {
+    if (esClaveDeCampana(f.clave)) return `Campaña ${f.nombre}: ${this.fecha(f.desde)} → ${this.fecha(f.hasta)}`;
     return `${f.nombre}: ${this.fecha(f.desde)} → ${this.fecha(f.hasta)} (${f.confirmada ? 'confirmada' : 'propuesta, sin confirmar'})`;
   }
   /**
@@ -670,10 +782,25 @@ export class MktCalendarioComponent implements OnInit {
     return m;
   });
   tonoDe(clave: string): string {
+    if (esClaveDeCampana(clave)) return 'var(--fg-2)';
     const i = this.lugarDeTemporada().get(clave.split(':')[0]) ?? 0;
     return `var(--chart-${(i % 8) + 1})`;
   }
   diaLargoDe(dia: string): string { return diaLargo(dia); }
+  esCampana(clave: string): boolean { return esClaveDeCampana(clave); }
+  acuerdosDe(c: CampanaOpcion): number { return this.cuentaPorCampana().get(c.id) ?? 0; }
+  mueveCorto(m: keyof typeof ETIQUETA_MUEVE_CORTA): string { return ETIQUETA_MUEVE_CORTA[m] ?? 'Sin dato'; }
+  naceDe(o: keyof typeof ETIQUETA_ORIGEN): string { return ETIQUETA_ORIGEN[o] ?? 'Sin dato'; }
+  /** Una campaña cerrada o ya terminada no recibe acuerdos nuevos (el servidor dice lo mismo de la cerrada). */
+  admiteAcuerdo(c: CampanaOpcion): boolean {
+    return c.status !== 'cerrada' && !(esDia(c.end_date) && (c.end_date as string) < this.hoy);
+  }
+  /** La alta llega con la campaña puesta y, si tiene fechas, arrancando el día que empieza (u hoy, si ya empezó). */
+  parametrosNuevo(c: CampanaOpcion): Record<string, string> {
+    const p: Record<string, string> = { campana: c.id };
+    if (esDia(c.start_date)) p['desde'] = (c.start_date as string) < this.hoy ? this.hoy : (c.start_date as string);
+    return p;
+  }
   vigencia(a: AcuerdoResumen): string { return vigenciaDelCalendario(a, this.mes()); }
   etiqueta(a: AcuerdoResumen): string { return a.etapa ? ETIQUETA_ETAPA[a.etapa] : a.status; }
   tono(a: AcuerdoResumen): 'success' | 'info' | 'warn' | 'danger' | 'secondary' { return a.etapa ? TONO_ETAPA[a.etapa] : 'secondary'; }
