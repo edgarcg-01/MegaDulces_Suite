@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, OnInit, signal, viewChild } from '@angular/core';
 import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
@@ -13,8 +13,6 @@ import { base64ToBlob } from '../../../core/http/visit-form-data';
 import { AuthService } from '../../../core/services/auth.service';
 import { UsoService } from '../../../core/services/uso.service';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
-import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
-import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { ProductScanFieldComponent } from '../../comercial/components/product-scan-field.component';
 import { CameraShotComponent } from '../../finanzas/components/camera-shot.component';
 import { LevantamientoService } from '../levantamiento.service';
@@ -55,12 +53,15 @@ export interface TarjetaEscaneo {
   buscar: boolean;
 }
 
-/** Cada acción del servidor, con palabras e icono (nunca sólo color). El texto largo es el del servidor. */
+/**
+ * Cada acción del servidor, con palabras e icono (nunca sólo color). El texto largo es el del servidor, salvo en lo
+ * ya hecho (`[NP.7.L.29]`): ahí se dice que no se repite, que es lo que la persona necesita saber.
+ */
 export function tarjetaDe(r: Pick<LevantamientoEscaneoRespuesta, 'action' | 'message' | 'name' | 'code' | 'candidates'>): TarjetaEscaneo {
   const base = { mensaje: r.message, nombre: r.name, codigo: r.code, candidatos: [] as TarjetaEscaneo['candidatos'], buscar: false };
   switch (r.action) {
-    case 'ya_esta': return { ...base, tono: 'ok', icono: 'pi-check-circle', titulo: 'Ya tiene fotos' };
-    case 'en_revision': return { ...base, tono: 'ok', icono: 'pi-check-circle', titulo: 'Ya se le tomaron fotos' };
+    case 'ya_esta': return { ...base, tono: 'ok', icono: 'pi-lock', titulo: 'Ya tiene fotos', mensaje: 'No se vuelve a tomar foto.' };
+    case 'en_revision': return { ...base, tono: 'ok', icono: 'pi-lock', titulo: 'Ya se le tomaron fotos', mensaje: 'Catálogo las está revisando. No se vuelve a tomar foto.' };
     case 'apartado_por_otro': return { ...base, tono: 'curso', icono: 'pi-clock', titulo: 'Alguien más lo está tomando' };
     case 'no_registrado': return { ...base, tono: 'warn', icono: 'pi-exclamation-circle', titulo: 'No está en tus sucursales', buscar: true };
     case 'codigo_compartido': return { ...base, tono: 'warn', icono: 'pi-clone', titulo: '¿Cuál de estos es?', candidatos: r.candidates ?? [] };
@@ -72,6 +73,16 @@ export function tarjetaDe(r: Pick<LevantamientoEscaneoRespuesta, 'action' | 'mes
 /** `[NP.7.L.24]` Nombre completo de cada foto para el título del paso (el corto va en espacios chicos). */
 const CARA_LARGO: Partial<Record<LevantamientoCara, string>> = {
   lateral_izq: 'Lado izquierdo', lateral_der: 'Lado derecho', tabla_nutricional: 'Tabla nutrimental', informacion: 'Ingredientes y fabricante', codigo_barras: 'Código de barras',
+};
+
+/** `[NP.7.L.29]` Qué parte del empaque toca, en trazos (lienzo de 120 × 120). Reemplaza al marco vacío que parecía cámara. */
+const EMPAQUE = 'M30 12h60v96H30z';
+const DIBUJO: Partial<Record<LevantamientoCara, string>> = {
+  frente: EMPAQUE + 'M40 28h40v18H40zM60 60a14 14 0 1 0 .01 0',
+  reverso: EMPAQUE + 'M40 26h40M40 34h40M40 42h26M40 54h22v26H40zM40 62h22M40 70h22M70 54v26M75 54v26M80 54v26M40 92h40',
+  tabla_nutricional: 'M22 16h76v88H22zM22 34h76M22 52h76M22 70h76M22 88h76M70 34v70',
+  informacion: 'M22 24h76M22 38h76M22 52h58M22 66h76M22 80h76M22 94h42',
+  codigo_barras: 'M24 28v50M32 28v50M37 28v50M46 28v50M54 28v50M59 28v50M68 28v50M76 28v50M81 28v50M90 28v50M96 28v50M24 92h72',
 };
 
 const MOTIVOS: Array<{ id: LevantamientoMotivoSalto; texto: string }> = [
@@ -101,6 +112,9 @@ const TIPOS_DETALLE: Array<{ id: LevantamientoDetalleTipo; texto: string }> = [
 ];
 
 
+/** Cuántos faltantes se ven al entrar. */
+const POR_PAGINA = 10;
+
 const PALABRA: Record<string, string> = { PZA: 'pieza', PAQ: 'paquete', CJA: 'caja', BTO: 'bulto', CUB: 'cubeta', KG: 'kilo', BOL: 'bolsa', DSP: 'exhibidor' };
 
 /**
@@ -108,7 +122,7 @@ const PALABRA: Record<string, string> = { PZA: 'pieza', PAQ: 'paquete', CJA: 'ca
  * Maquetas A → B0 → B → C de `FASE_NP7_ALTA_DESDE_FOTOS.md` §10b.4 (HTML en `C:\DEV\_reportes`).
  *
  * Las cinco preguntas (skill `diseno` §0b), contestadas en el plan §10b.2:
- *  1. Ve primero «Escanear código»; debajo el buscador; luego cuántos faltan y su semana; luego qué buscar.
+ *  1. Ve primero cuántos faltan y cuáles (cada uno se toca y empieza); buscar y escanear, en una barra fija arriba. `[NP.7.L.29]`
  *  2. No ve costo, precio, margen, proveedor ni lo que leyó la IA (el servidor no los manda).
  *  3. Una mano, objetivos ≥ 44 px, sin teclear en el camino normal; sucursal por nombre.
  *  4. Ligada a Productos nuevos (sugeridos), Recepción (después) y Altas (código que no existe).
@@ -121,87 +135,97 @@ const PALABRA: Record<string, string> = { PZA: 'pieza', PAQ: 'paquete', CJA: 'ca
 @Component({
   selector: 'app-levantamiento-page',
   standalone: true,
-  imports: [DecimalPipe, NgTemplateOutlet, LoadStateComponent, MetricStripComponent, FreshnessPillComponent, ProductScanFieldComponent, CameraShotComponent],
+  imports: [DecimalPipe, NgTemplateOutlet, LoadStateComponent, ProductScanFieldComponent, CameraShotComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="lv" [attr.aria-busy]="ocupado()">
       @switch (paso()) {
         @case ('inicio') {
-          <!-- [NP.7.L.24] Pulido (maqueta docs/maquetas/NP7-levantamiento-pulido.html): buscador arriba, avance en el
-               centro, la lista, y «Escanear» fijo abajo donde cae el pulgar. Entradas: 5 → 2. -->
+          <!-- [NP.7.L.29] La barra de buscar o escanear, fija arriba (pedido de producto, 2026-12-23), y la lista. -->
           <header class="lv-appbar">
             <!-- [NP.7.L.26] La pantalla va sin el marco de la app: ésta es su salida a la suite. -->
-            <button type="button" class="lv-back" (click)="volverASuite()" aria-label="Volver a Mi trabajo" title="Volver a Mi trabajo"><i class="pi pi-home" aria-hidden="true"></i></button>
-            <div class="lv-grow"><p class="lv-eyebrow">Levantamiento de fotos</p>
-              <h1 class="lv-title">{{ ctx()?.branch_name ?? ctx()?.branch_code ?? '' }}</h1></div>
+            <!-- [NP.7.L.27] «Atrás» con texto: la casita sola no se leía como salida. -->
+            <button type="button" class="lv-back lv-back-tx" (click)="volverASuite()" title="Volver a Mi trabajo"><i class="pi pi-chevron-left" aria-hidden="true"></i> Atrás</button>
+            <!-- [NP.7.L.27] Sin la sucursal en el título: el catálogo es uno solo para toda la empresa. -->
+            <div class="lv-grow"><h1 class="lv-title">Levantamiento de fotos</h1></div>
             <div class="lv-quien">{{ ctx()?.user?.name || ctx()?.user?.username || auth.user()?.username }}
               <button type="button" class="lv-link lv-link-sm" (click)="noSoyYo()">No soy yo</button></div>
           </header>
+          <div class="lv-barra">
+            <!-- [NP.7.L.29] Buscar y escanear son lo mismo (encontrar el producto): una sola barra. Escanear abre el producto. -->
+            <div class="lv-search lv-search-inicio">
+              <button type="button" class="lv-sbar" [disabled]="ocupado()" (click)="abrirBuscador()"><i class="pi pi-search" aria-hidden="true"></i> Buscar producto</button>
+              <button type="button" class="lv-btn lv-pri lv-search-scan" [disabled]="ocupado()" (click)="lector()?.abrirCamara()"><i class="pi pi-qrcode" aria-hidden="true"></i> Escanear</button>
+            </div>
+            <!-- El aviso va dentro de la barra fija: suelto sobre la lista quedaba fuera de la vista al bajar. -->
+            @if (aviso()) { <p class="lv-aviso lv-aviso-barra" role="status">{{ aviso() }}</p> }
+          </div>
           <section class="lv-body lv-body-inicio">
-            <button type="button" class="lv-sbar" (click)="abrirBuscador()"><i class="pi pi-search" aria-hidden="true"></i> Buscar por nombre, SKU o código</button>
-            <ng-container [ngTemplateOutlet]="tarjetaTpl" />
-            @if (aviso()) { <p class="lv-aviso" role="status">{{ aviso() }}</p> }
-
-            <app-load-state [loading]="cargando()" [error]="error()" [isEmpty]="false" (retry)="cargar()">
-              @if (ctx(); as c) {
-                <div class="lv-cov">
-                  <div class="lv-cov-k"><span class="lv-eyebrow">Por fotografiar</span><app-freshness-pill measures="fetch" [since]="cargadoEn()" /></div>
-                  <p class="lv-cov-big"><b>{{ c.missing | number }}</b> <span>productos sin foto</span></p>
-                  <div class="lv-cov-bar" role="progressbar" [attr.aria-valuenow]="cobertura()" aria-valuemin="0" aria-valuemax="100" aria-label="Productos con foto">
-                    <i [style.width.%]="cobertura()"></i></div>
-                  <p class="lv-cov-lg"><span>{{ c.universe - c.missing | number }} de {{ c.universe | number }} con foto · {{ cobertura() | number: '1.0-1' }} %</span>
-                    @if (!c.ai_enabled) { <span>Catálogo revisa cada uno</span> }</p>
-                </div>
-                <app-metric-strip [items]="kpis()" density="compact" ariaLabel="Tu semana en el levantamiento" />
-                @if (c.week.rank) { <p class="lv-ter">Vas <b>{{ c.week.rank }}.º</b> en tu sucursal esta semana</p> }
-                @if (sugeridos().length) {
-                  <div class="lv-sect"><h2>Búscalos en el anaquel: los más vendidos sin foto</h2></div>
-                  <ul class="lv-items" aria-label="Los más vendidos sin foto">
-                    @for (s of sugeridos(); track s.sku) {
-                      <li class="lv-item"><span class="lv-item-ic" aria-hidden="true"><i class="pi pi-camera"></i></span>
-                        <span class="lv-item-tx"><span class="lv-item-nm">{{ s.name }}</span><small>{{ mayuscula(unidad(s.unit_label, s.unit_factor)) }}</small></span></li>
-                    }
-                  </ul>
-                  @if (totalSugeridos() > sugeridos().length) {
-                    <button type="button" class="lv-btn" [disabled]="masCargando()" (click)="masSugeridos()">Ver más · {{ totalSugeridos() - sugeridos().length | number }} restantes</button>
-                  }
-                }
-              }
-            </app-load-state>
-          </section>
-          <footer class="lv-dock">
-            <button type="button" class="lv-btn lv-pri lv-xl" [disabled]="ocupado()" (click)="lector()?.abrirCamara()">
-              <i class="pi pi-qrcode" aria-hidden="true"></i> Escanear código de barras</button>
-          </footer>
-        }
-
-        @case ('buscar') {
-          <header class="lv-appbar"><button type="button" class="lv-back" (click)="paso.set('inicio')" aria-label="Regresar"><i class="pi pi-chevron-left"></i></button>
-            <h1 class="lv-title lv-grow">Buscar producto</h1></header>
-          <section class="lv-body">
-            <div class="lv-search"><i class="pi pi-search" aria-hidden="true"></i>
-              <input type="search" [value]="termino()" (input)="alTeclear($any($event.target).value)" placeholder="Nombre, SKU o código"
-                aria-label="Buscar por nombre, SKU o código" autocomplete="off" enterkeyhint="search" />
-              <button type="button" class="lv-search-scan" aria-label="Escanear el código con la cámara" (click)="lector()?.abrirCamara()"><i class="pi pi-qrcode" aria-hidden="true"></i></button></div>
-            <p class="lv-ter">Palabras en cualquier orden. Sin escribir nada: lo más vendido.</p>
-            <ng-container [ngTemplateOutlet]="tarjetaTpl" />
-            <!-- [NP.7.L.22] Una búsqueda que FALLÓ se dice como error, no como «No aparece» (auditoría 2026-11-26). -->
-            <app-load-state [loading]="buscando()" [error]="errorBusqueda()" errorTitle="No se pudo buscar" (retry)="buscarAhora(termino())"
-              [isEmpty]="!buscando() && !errorBusqueda() && resultados().length === 0"
-              emptyTitle="No aparece" emptyHint="Puede ser un producto que el sistema no tiene en tus sucursales. Avísale a tu encargado.">
-              <ul class="lv-list" aria-label="Resultados">
-                @for (p of resultados(); track p.sku) {
-                  <!-- Se puede tocar aunque ya tenga foto: el servidor responde «ya tiene fotos, escanea otro». -->
-                  <li><button type="button" class="lv-res" [class.lv-res-hecha]="p.photo_status !== 'falta'" [disabled]="ocupado()" (click)="elegir(p)">
-                    <span class="lv-item-tx"><span class="lv-item-nm">{{ p.name }}</span>
-                      <small>@if (p.content) { <span>{{ p.content }}</span> }
-                        <span class="lv-pill" [class]="'lv-pill lv-pill-' + p.photo_status"><i [class]="'pi ' + estadoFoto[p.photo_status].icono" aria-hidden="true"></i> {{ estadoFoto[p.photo_status].texto }}</span></small></span>
+            <!-- [NP.7.L.29] Contesta «¿qué sigue?»: cuántos faltan y cuáles. El número es el total de ESTA lista (sin lo que
+                 ya está en revisión), así que se puede recorrer completo con «Ver más». Fuera barra, % y cifras de la semana. -->
+            <app-load-state [loading]="cargando()" [error]="error()" [isEmpty]="totalSugeridos() === 0" (retry)="cargar()"
+              emptyTitle="No hay productos por fotografiar" emptyHint="Si tienes uno en la mano, escanéalo.">
+              <p class="lv-falta"><b>{{ totalSugeridos() | number }}</b> {{ totalSugeridos() === 1 ? 'producto sin foto' : 'productos sin foto' }}</p>
+              <p class="lv-sec lv-falta-sub">Con existencia en tu sucursal, los más vendidos primero. Toca uno para empezar.</p>
+              <ul class="lv-list" aria-label="Productos sin foto">
+                @for (s of sugeridos(); track s.sku) {
+                  <li><button type="button" class="lv-res" [disabled]="ocupado()" (click)="elegirSugerido(s)">
+                    <span class="lv-item-ic" aria-hidden="true"><i class="pi pi-camera"></i></span>
+                    <span class="lv-item-tx"><span class="lv-item-nm">{{ s.name }}</span><small>{{ mayuscula(unidad(s.unit_label, s.unit_factor)) }}</small></span>
                     <i class="pi pi-chevron-right lv-chev" aria-hidden="true"></i>
                   </button></li>
                 }
               </ul>
+              @if (totalSugeridos() > sugeridos().length) {
+                <button type="button" class="lv-btn lv-mas" [disabled]="masCargando()" (click)="masSugeridos()">Ver más · {{ totalSugeridos() - sugeridos().length | number }} restantes</button>
+              }
             </app-load-state>
+          </section>
+        }
+
+        @case ('buscar') {
+          <header class="lv-appbar"><button type="button" class="lv-back" (click)="cerrarBuscador()" aria-label="Regresar"><i class="pi pi-chevron-left"></i></button>
+            <h1 class="lv-title lv-grow">Buscar producto</h1></header>
+          <section class="lv-body">
+            <div class="lv-search"><i class="pi pi-search" aria-hidden="true"></i>
+              <input type="search" [value]="termino()" (input)="alTeclear($any($event.target).value)" (keydown.enter)="alEnter()" placeholder="Nombre, SKU o código"
+                aria-label="Buscar por nombre, SKU o código" autocomplete="off" enterkeyhint="search" />
+              <button type="button" class="lv-btn lv-pri lv-search-scan" [disabled]="ocupado()" (click)="lector()?.abrirCamara()"><i class="pi pi-qrcode" aria-hidden="true"></i> Escanear</button></div>
             @if (aviso()) { <p class="lv-aviso" role="status">{{ aviso() }}</p> }
+            <!-- [NP.7.L.22] Una búsqueda que FALLÓ se dice como error, no como «No aparece» (auditoría 2026-11-26). -->
+            <app-load-state [loading]="buscando()" [error]="errorBusqueda()" errorTitle="No se pudo buscar" (retry)="buscarAhora(termino())"
+              [isEmpty]="!buscando() && !errorBusqueda() && resultados().length === 0"
+              emptyTitle="No aparece" emptyHint="Puede ser un producto que el sistema no tiene en tus sucursales. Avísale a tu encargado.">
+              <!-- [NP.7.L.29] Primero lo que falta. Lo que ya tiene foto va aparte, con candado y sin botón: no se repite. -->
+              @if (porTomar().length) {
+                <h2 class="lv-h2">{{ termino().trim() ? 'Sin foto' : 'Sin foto, los más vendidos' }}</h2>
+                <ul class="lv-list" aria-label="Productos sin foto">
+                  @for (p of porTomar(); track p.sku) {
+                    <li><button type="button" class="lv-res" [disabled]="ocupado()" (click)="elegir(p)">
+                      <span class="lv-item-ic" aria-hidden="true"><i class="pi pi-camera"></i></span>
+                      <span class="lv-item-tx"><span class="lv-item-nm">{{ p.name }}</span>
+                        @if (p.content || p.photo_status === 'en_curso') {
+                          <small>@if (p.content) { <span>{{ p.content }}</span> }
+                            @if (p.photo_status === 'en_curso') { <span class="lv-pill"><i [class]="'pi ' + estadoFoto.en_curso.icono" aria-hidden="true"></i> {{ estadoFoto.en_curso.texto }}</span> }</small>
+                        }</span>
+                      <i class="pi pi-chevron-right lv-chev" aria-hidden="true"></i>
+                    </button></li>
+                  }
+                </ul>
+              }
+              @if (yaTomados().length) {
+                <h2 class="lv-h2">Ya tienen foto, no se vuelven a tomar</h2>
+                <ul class="lv-list" aria-label="Productos que ya tienen foto">
+                  @for (p of yaTomados(); track p.sku) {
+                    <li class="lv-res lv-res-hecha">
+                      <span class="lv-item-ic" aria-hidden="true"><i class="pi pi-lock"></i></span>
+                      <span class="lv-item-tx"><span class="lv-item-nm">{{ p.name }}</span>
+                        <small>@if (p.content) { <span>{{ p.content }}</span> } <span>{{ estadoFoto.tiene_foto.texto }}</span></small></span>
+                    </li>
+                  }
+                </ul>
+              }
+            </app-load-state>
           </section>
         }
         @case ('confirmar') {
@@ -210,7 +234,7 @@ const PALABRA: Record<string, string> = { PZA: 'pieza', PAQ: 'paquete', CJA: 'ca
           <section class="lv-body">
             <div class="lv-prod">
               @if (escaneo()?.code) { <p class="lv-prod-code"><i class="pi pi-qrcode" aria-hidden="true"></i> {{ escaneo()?.code }}</p> }
-              @else { <p class="lv-prod-code"><i class="pi pi-search" aria-hidden="true"></i> Elegido por nombre: Catálogo lo revisará</p> }
+              @else { <p class="lv-prod-code"><i class="pi pi-search" aria-hidden="true"></i> Elegido de la lista</p> }
               <p class="lv-prod-nm">{{ escaneo()?.name }}</p>
             </div>
             <!-- [NP.7.L.23] Elige UNA presentación (viene marcada la del código o la más vendida). Sólo al empezar:
@@ -257,8 +281,10 @@ const PALABRA: Record<string, string> = { PZA: 'pieza', PAQ: 'paquete', CJA: 'ca
               }
             </ol>
             <p class="lv-stepline"><b>{{ nombreCaraLargo(caraActual()) }}</b><span>Foto {{ indice() + 1 }} de {{ caras().length }}</span></p>
-            <div class="lv-marco" aria-hidden="true"><span class="lv-esq"></span><span class="lv-esq"></span><span class="lv-esq"></span><span class="lv-esq"></span>
-              <p class="lv-indic">{{ indicacion() }}</p></div>
+            @if (!mostrarGuia()) {
+              <div class="lv-dibujo" aria-hidden="true"><svg viewBox="0 0 120 120"><path [attr.d]="dibujo()" /></svg></div>
+            }
+            <p class="lv-indic">{{ indicacion() }}</p>
             @if (aviso()) { <p class="lv-aviso" role="status">{{ aviso() }}</p> }
           </section>
           <footer class="lv-foot">
@@ -343,6 +369,7 @@ const PALABRA: Record<string, string> = { PZA: 'pieza', PAQ: 'paquete', CJA: 'ca
                     <i class="pi pi-plus" aria-hidden="true"></i> Agregar detalle ({{ detalles().length }} de {{ maxDetalles }})</button>
                 </div>
               }
+              <ng-container [ngTemplateOutlet]="sigueTpl" />
             } @else {
               <i class="pi pi-exclamation-triangle lv-bad-ico" aria-hidden="true"></i>
               <p class="lv-t">Subieron {{ subidas() }} de {{ caras().length }}</p>
@@ -365,10 +392,10 @@ const PALABRA: Record<string, string> = { PZA: 'pieza', PAQ: 'paquete', CJA: 'ca
       <!-- [NP.7.L.24] Un solo escáner para toda la pantalla: sólo su cámara (el inicio y el buscador ponen sus botones). -->
       <app-product-scan-field [soloCamara]="true" [valor]="codigo()" (valorChange)="codigo.set($event)" (buscar)="escanear($event)"
         (sinCamara)="aviso.set($event)" (pidioTeclear)="abrirBuscador()" [ocupado]="ocupado()" [conPie]="false" [autoEnfoque]="false" />
-      <!-- [NP.7.L.25] El resultado de un escaneo que NO abre la captura, en una tarjeta visible (antes, un renglón de
-           13 px bajo el buscador: en la prueba en celular se leyó como «no hizo nada»). -->
-      <ng-template #tarjetaTpl>
-        @if (resultado(); as t) {
+      <!-- [NP.7.L.25] El resultado de un escaneo que NO abre la captura. [NP.7.L.29] Fijo abajo, sobre el botón: arriba de
+           la lista quedaba fuera de la vista (medido: 647 px por encima del borde) y se sentía como «no hizo nada». -->
+      @if (resultado(); as t) {
+        <div class="lv-hoja">
           <div [class]="'lv-card lv-card-' + t.tono" role="alert">
             <i [class]="'pi ' + t.icono + ' lv-card-ico'" aria-hidden="true"></i>
             <div class="lv-card-tx">
@@ -376,17 +403,29 @@ const PALABRA: Record<string, string> = { PZA: 'pieza', PAQ: 'paquete', CJA: 'ca
               @if (t.nombre) { <p class="lv-card-nm">{{ t.nombre }}</p> }
               <p class="lv-card-msg">{{ t.mensaje }}</p>
               @if (t.codigo) { <p class="lv-card-code"><i class="pi pi-qrcode" aria-hidden="true"></i> {{ t.codigo }}</p> }
-              @if (t.candidatos.length) {
-                <div class="lv-card-acc" role="group" aria-label="¿Cuál de estos es?">
-                  @for (p of t.candidatos; track p.sku) {
-                    <button type="button" class="lv-btn" [disabled]="ocupado()" (click)="elegirCandidato(p.sku)">{{ p.name ?? p.sku }}</button>
-                  }
-                </div>
-              }
-              @if (t.buscar) { <button type="button" class="lv-btn lv-card-btn" (click)="abrirBuscador()"><i class="pi pi-search" aria-hidden="true"></i> Buscarlo por nombre</button> }
             </div>
             <button type="button" class="lv-card-x" aria-label="Cerrar aviso" (click)="resultado.set(null)"><i class="pi pi-times" aria-hidden="true"></i></button>
           </div>
+          @if (t.candidatos.length) {
+            <div class="lv-motivos" role="group" aria-label="¿Cuál de estos es?">
+              @for (p of t.candidatos; track p.sku) {
+                <button type="button" class="lv-btn" [disabled]="ocupado()" (click)="elegirCandidato(p.sku)">{{ p.name ?? p.sku }}</button>
+              }
+            </div>
+          }
+          @if (t.buscar) { <button type="button" class="lv-btn" (click)="abrirBuscador()"><i class="pi pi-search" aria-hidden="true"></i> Buscarlo por nombre</button> }
+          @if (t.tono === 'ok' || t.tono === 'curso') { <ng-container [ngTemplateOutlet]="sigueTpl" /> }
+          <button type="button" class="lv-btn lv-pri lv-cta" [disabled]="ocupado()" (click)="escanearOtro()"><i class="pi pi-qrcode" aria-hidden="true"></i> Escanear otro</button>
+        </div>
+      }
+      <!-- [NP.7.L.29] Cuál sigue: el más vendido que todavía no tiene foto. Un toque y empieza. -->
+      <ng-template #sigueTpl>
+        @if (siguienteFalta(); as s) {
+          <button type="button" class="lv-sigue" [disabled]="ocupado()" (click)="elegirSugerido(s)">
+            <span class="lv-item-ic" aria-hidden="true"><i class="pi pi-camera"></i></span>
+            <span class="lv-item-tx"><small>Te falta éste</small><span class="lv-item-nm">{{ s.name }}</span></span>
+            <i class="pi pi-chevron-right lv-chev" aria-hidden="true"></i>
+          </button>
         }
       </ng-template>
       <ng-template #camaraTpl>
@@ -426,14 +465,10 @@ const PALABRA: Record<string, string> = { PZA: 'pieza', PAQ: 'paquete', CJA: 'ca
     .lv-list { list-style: none; margin: var(--sp-2) 0 0; padding: 0; border-top: 1px solid var(--border-color); }
     .lv-aviso { margin: 0; font-size: var(--fs-sm); color: var(--fg-1); }
     .lv-q { margin: var(--sp-3) 0 0; font-weight: 700; }
-    /* [NP.7.L.24] Captura: marco con esquinas y el recordatorio dentro, donde esta la vista. */
-    .lv-marco { position: relative; flex: 1; min-height: 200px; border-radius: var(--r-lg); background: var(--surface-ground); }
-    .lv-esq { position: absolute; width: 26px; height: 26px; border: 0 solid var(--fg-1); }
-    .lv-esq:nth-child(1) { top: 16%; left: 16%; border-width: 3px 0 0 3px; border-top-left-radius: 10px; }
-    .lv-esq:nth-child(2) { top: 16%; right: 16%; border-width: 3px 3px 0 0; border-top-right-radius: 10px; }
-    .lv-esq:nth-child(3) { bottom: 22%; left: 16%; border-width: 0 0 3px 3px; border-bottom-left-radius: 10px; }
-    .lv-esq:nth-child(4) { bottom: 22%; right: 16%; border-width: 0 3px 3px 0; border-bottom-right-radius: 10px; }
-    .lv-indic { position: absolute; left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); margin: 0; font-size: var(--fs-sm); font-weight: 600; text-align: center; color: var(--fg-1); }
+    /* [NP.7.L.29] Captura: el dibujo dice que parte del empaque toca. No imita una camara. */
+    .lv-dibujo { flex: 1; min-height: 160px; display: grid; place-items: center; }
+    .lv-dibujo svg { width: min(56vw, 220px); height: auto; fill: none; stroke: var(--fg-2); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+    .lv-indic { margin: 0; font-size: var(--fs-body); font-weight: 600; text-align: center; color: var(--fg-1); }
     .lv-progress { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
     .lv-progress li { height: 4px; border-radius: 2px; background: var(--border-color); }
     .lv-progress li.hecha { background: var(--ok-fg); }
@@ -456,37 +491,35 @@ const PALABRA: Record<string, string> = { PZA: 'pieza', PAQ: 'paquete', CJA: 'ca
     .lv-quien { text-align: right; font-size: var(--fs-xs); color: var(--fg-3); line-height: 1.3; }
     .lv-link-sm { min-height: var(--tap-min, 32px); padding: 0; font-size: var(--fs-xs); display: block; margin-left: auto; }
     .lv-body-inicio { gap: var(--sp-3); padding-top: var(--sp-1); }
-    .lv-sbar { display: flex; align-items: center; gap: var(--sp-2); min-height: 48px; padding: 0 var(--sp-4); width: 100%; border: 1px solid var(--border-color); border-radius: var(--r-pill); background: var(--surface-ground); color: var(--fg-3); font-size: var(--fs-body); text-align: left; cursor: pointer; }
+    .lv-sbar { display: flex; align-items: center; gap: var(--sp-2); min-height: 48px; padding: 0 var(--sp-4); flex: 1; min-width: 0; border: 0; border-radius: var(--r-md); background: none; color: var(--fg-2); font-size: var(--fs-body); text-align: left; cursor: pointer; }
     .lv-sbar:focus-visible, .lv-search-scan:focus-visible, .lv-op:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-    .lv-cov { border: 1px solid var(--border-color); border-radius: var(--r-lg); padding: var(--sp-4); background: var(--surface-ground); }
-    .lv-cov-k { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-    .lv-cov-big { margin: var(--sp-2) 0 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-2); }
-    .lv-cov-big b { font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; font-size: var(--fs-display); line-height: 1; letter-spacing: -.02em; }
-    .lv-cov-big span { font-size: var(--fs-body); color: var(--fg-2); }
-    .lv-cov-bar { height: 6px; margin-top: var(--sp-3); border-radius: 3px; background: var(--border-color); overflow: hidden; }
-    .lv-cov-bar i { display: block; height: 100%; min-width: 6px; border-radius: 3px; background: var(--ok-fg); }
-    .lv-cov-lg { margin: var(--sp-1) 0 0; display: flex; justify-content: space-between; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-xs); color: var(--fg-3); }
-    .lv-sect h2 { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); font-weight: 700; }
-    .lv-items { list-style: none; margin: 0; padding: 0; }
-    .lv-item { display: flex; align-items: center; gap: var(--sp-3); min-height: 60px; padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color); }
-    .lv-item:last-child { border-bottom: 0; }
+    .lv-search-inicio { min-height: 60px; padding-left: 0; }
+    .lv-back-tx { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-2); font-size: var(--fs-body); font-weight: 600; }
+    .lv-falta { margin: var(--sp-2) 0 0; font-size: var(--fs-h3); font-weight: 700; }
+    .lv-falta b { font-variant-numeric: tabular-nums; font-size: var(--fs-display); line-height: 1; letter-spacing: -.02em; }
+    .lv-falta-sub { margin-top: var(--sp-1); }
+    .lv-mas { min-height: 48px; margin-top: var(--sp-3); }
+    .lv-h2 { margin: var(--sp-4) 0 0; font-size: var(--fs-sm); font-weight: 700; }
+    .lv-aviso-barra { margin-top: var(--sp-2); }
+    .lv-hoja { position: fixed; inset: auto 0 0; z-index: 10; display: grid; gap: var(--sp-2); max-height: 85dvh; overflow-y: auto; overscroll-behavior: contain; padding: var(--sp-4) var(--sp-4) max(var(--sp-4), env(safe-area-inset-bottom, 0)); background: var(--card-bg); border-top: 1px solid var(--border-color); border-radius: var(--r-lg) var(--r-lg) 0 0; box-shadow: var(--shadow-float); }
+    .lv-sigue { display: flex; align-items: center; gap: var(--sp-3); width: 100%; min-height: 60px; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md); background: var(--card-bg); color: var(--fg-1); cursor: pointer; }
+    .lv-sigue:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .lv-sigue:disabled { opacity: .5; cursor: not-allowed; }
     .lv-item-ic { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--r-sm); background: var(--surface-ground); border: 1px solid var(--border-color); color: var(--fg-2); }
     .lv-item-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left; }
     .lv-item-nm { font-size: var(--fs-body); font-weight: 600; overflow-wrap: anywhere; }
     .lv-item-tx small { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-xs); color: var(--fg-3); }
-    .lv-dock { padding: var(--sp-3) var(--sp-4) max(var(--sp-4), env(safe-area-inset-bottom, 0)); border-top: 1px solid var(--border-color); background: var(--card-bg); position: sticky; bottom: 0; }
+    .lv-barra { position: sticky; top: 0; z-index: 5; padding: var(--sp-1) var(--sp-4) var(--sp-2); background: var(--card-bg); }
     .lv-xl { min-height: 60px; font-size: var(--fs-lg); font-weight: 700; border-radius: var(--r-lg); }
     .lv-cta { min-height: 52px; font-size: var(--fs-h3); font-weight: 700; }
     .lv-search { min-height: 52px; padding-right: var(--sp-1); }
     .lv-search input { font-size: 16px; }
-    .lv-search-scan { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--r-sm); border: 1px solid var(--border-color); background: var(--card-bg); color: var(--fg-1); cursor: pointer; }
+    .lv-search-scan { flex: none; width: auto; min-height: 48px; padding: 0 var(--sp-4); font-weight: 700; }
     .lv-res { flex-direction: row; align-items: center; gap: var(--sp-2); min-height: 60px; }
-    .lv-res-hecha .lv-item-nm { color: var(--fg-2); }
+    .lv-res-hecha { box-sizing: border-box; cursor: default; }
+    .lv-res-hecha .lv-item-nm { color: var(--fg-2); font-weight: 400; }
     .lv-chev { color: var(--fg-3); }
-    .lv-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: 700; white-space: nowrap; }
-    .lv-pill-falta { background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
-    .lv-pill-tiene_foto { background: var(--ok-soft-bg); color: var(--ok-soft-fg); }
-    .lv-pill-en_curso { background: var(--surface-ground); color: var(--fg-2); border: 1px solid var(--border-color); }
+    .lv-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--r-pill); font-size: var(--fs-micro); font-weight: 700; white-space: nowrap; background: var(--surface-ground); color: var(--fg-2); border: 1px solid var(--border-color); }
     .lv-prod { border: 1px solid var(--border-color); border-radius: var(--r-lg); padding: var(--sp-4); background: var(--surface-ground); }
     .lv-prod-code { margin: 0; display: flex; align-items: center; gap: var(--sp-1); font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--fg-2); overflow-wrap: anywhere; }
     .lv-prod-nm { margin: var(--sp-2) 0 0; font-size: var(--fs-lg); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
@@ -511,8 +544,6 @@ const PALABRA: Record<string, string> = { PZA: 'pieza', PAQ: 'paquete', CJA: 'ca
     .lv-card-nm { margin: 0; font-size: var(--fs-body); font-weight: 600; color: var(--fg-1); overflow-wrap: anywhere; }
     .lv-card-msg { margin: 0; font-size: var(--fs-sm); color: var(--fg-1); }
     .lv-card-code { margin: 2px 0 0; display: flex; align-items: center; gap: var(--sp-1); font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; font-size: var(--fs-xs); color: var(--fg-2); }
-    .lv-card-acc { display: grid; gap: var(--sp-1); margin-top: var(--sp-2); }
-    .lv-card-btn { margin-top: var(--sp-2); width: auto; justify-self: start; padding: 0 var(--sp-3); }
     .lv-card-x { flex: none; width: var(--tap-min, 36px); height: var(--tap-min, 36px); margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-1)) 0 0; display: grid; place-items: center; border: 0; background: none; color: var(--fg-2); border-radius: var(--r-md); cursor: pointer; }
     .lv-card-x:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .lv-guia { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md); background: var(--surface-ground); }
@@ -547,24 +578,6 @@ export class LevantamientoComponent implements OnInit {
   protected readonly ctx = signal<LevantamientoContexto | null>(null);
   /** `[NP.7.L.25]` El último escaneo que no abrió la captura, como tarjeta (null = ninguno). */
   protected readonly resultado = signal<TarjetaEscaneo | null>(null);
-  /** Cuándo se leyó el conteo (se deriva en vivo del ODS; la pastilla dice su edad). */
-  protected readonly cargadoEn = signal<Date | null>(null);
-  /** Answer-first (Q.1): cuánto falta, y lo que lleva la persona esta semana. Lo que está en revisión no suma. */
-  protected readonly kpis = computed<MetricStripItem[]>(() => {
-    const c = this.ctx();
-    if (!c) return [];
-    return [
-      // [NP.7.L.24] «Sin fotos» pasó a la tarjeta de avance; aquí queda sólo la semana de la persona.
-      { label: 'Tus publicadas esta semana', value: c.week.published, format: 'number' },
-      { label: 'Tuyas en revisión', value: c.week.in_review, format: 'number', sub: 'no suman hasta publicarse' },
-    ];
-  });
-  /** `[NP.7.L.24]` % del universo de la sucursal que ya tiene ficha: sale de lo que manda el servidor, no se calcula aparte. */
-  protected readonly cobertura = computed(() => {
-    const c = this.ctx();
-    if (!c || !(c.universe > 0)) return 0;
-    return Math.max(0, Math.min(100, ((c.universe - c.missing) / c.universe) * 100));
-  });
   /** El botón de confirmar dice qué va a pasar: «Tomar 4 fotos del paquete». */
   protected readonly textoEmpezar = computed(() => {
     if (this.hechas().size > 0) return 'Seguir tomando fotos';
@@ -574,6 +587,9 @@ export class LevantamientoComponent implements OnInit {
   });
   protected readonly sugeridos = signal<LevantamientoSugerido[]>([]);
   protected readonly totalSugeridos = signal(0);
+  /** `[NP.7.L.29]` El último producto que se escaneó o tocó: no se ofrece como «Te falta éste». */
+  private readonly ultimoSku = signal<string | null>(null);
+  protected readonly siguienteFalta = computed(() => this.sugeridos().find((s) => s.sku !== this.ultimoSku()) ?? null);
   protected readonly codigo = signal('');
   protected readonly escaneo = signal<LevantamientoEscaneoRespuesta | null>(null);
   protected readonly caras = signal<LevantamientoCara[]>([]);
@@ -591,6 +607,7 @@ export class LevantamientoComponent implements OnInit {
   });
   protected readonly caraActual = computed<LevantamientoCara>(() => this.caras()[this.indice()] ?? 'frente');
   protected readonly indicacion = computed(() => CARA[this.caraActual()]?.indicacion ?? '');
+  protected readonly dibujo = computed(() => DIBUJO[this.caraActual()] ?? EMPAQUE);
   private readonly esAcercamiento = computed(() => LEVANTAMIENTO_ACERCAMIENTOS.includes(this.caraActual()));
   /** `[NP.7.L.21]` La guía de fotos: sólo antes de la primera foto, y sólo hasta que la persona la cierra una vez. */
   private readonly guiaVista = signal(leerGuiaVista());
@@ -630,15 +647,22 @@ export class LevantamientoComponent implements OnInit {
   });
   protected readonly faltanTexto = computed(() => this.fallidas().map((f) => this.nombreCara(f.face)).join(', '));
 
+  /** Cada paso empieza arriba: al tocar un renglón de abajo, el paso siguiente se abría a media pantalla. */
+  private readonly alCambiarPaso = effect(() => {
+    this.paso();
+    document.body.scrollTop = 0; // en esta app se desplaza el body, no el documento
+  });
+
   ngOnInit(): void { void this.cargar(); }
 
   async cargar(): Promise<void> {
     this.cargando.set(true);
     this.error.set(null);
     try {
-      const [c, s] = await Promise.all([firstValueFrom(this.api.contexto()), firstValueFrom(this.api.sugeridos(3, 0))]);
-      this.ctx.set(c);
-      this.cargadoEn.set(new Date());
+      // El contexto sólo pone el nombre de la persona: no frena la lista (cuenta todo el catálogo y es la lenta).
+      firstValueFrom(this.api.contexto()).then((c) => this.ctx.set(c), () => undefined);
+      // Al volver de un producto se conserva hasta dónde había bajado la lista (el servidor da 100 por página).
+      const s = await firstValueFrom(this.api.sugeridos(Math.min(100, Math.max(POR_PAGINA, this.sugeridos().length)), 0));
       this.sugeridos.set(s.rows);
       this.totalSugeridos.set(s.total);
     } catch (e) {
@@ -658,7 +682,8 @@ export class LevantamientoComponent implements OnInit {
     this.masCargando.set(true);
     try {
       const s = await firstValueFrom(this.api.sugeridos(30, this.sugeridos().length));
-      this.sugeridos.update((xs) => [...xs, ...s.rows]);
+      // Si la lista se recorrió mientras tanto (otra persona tomó uno), no se repite ningún renglón.
+      this.sugeridos.update((xs) => { const ya = new Set(xs.map((x) => x.sku)); return [...xs, ...s.rows.filter((r) => !ya.has(r.sku))]; });
       this.totalSugeridos.set(s.total);
     } catch (e) {
       this.aviso.set(this.mensajeDe(e, 'No se pudieron cargar más. Intenta de nuevo.'));
@@ -685,6 +710,9 @@ export class LevantamientoComponent implements OnInit {
 
   protected readonly termino = signal('');
   protected readonly resultados = signal<LevantamientoBusquedaFila[]>([]);
+  /** `[NP.7.L.29]` Lo que se puede tomar (falta, o alguien lo tiene a medias) y lo que ya no se repite. */
+  protected readonly porTomar = computed(() => this.resultados().filter((p) => p.photo_status !== 'tiene_foto'));
+  protected readonly yaTomados = computed(() => this.resultados().filter((p) => p.photo_status === 'tiene_foto'));
   protected readonly buscando = signal(false);
   /** `[NP.7.L.22]` La búsqueda falló (red, servidor): distinto de «no aparece». */
   protected readonly errorBusqueda = signal<string | null>(null);
@@ -705,11 +733,37 @@ export class LevantamientoComponent implements OnInit {
     void this.buscarAhora('');
   }
 
+  protected cerrarBuscador(): void {
+    this.resultado.set(null);
+    this.aviso.set(null);
+    this.paso.set('inicio');
+  }
+
+  protected escanearOtro(): void {
+    this.resultado.set(null);
+    this.lector()?.abrirCamara();
+  }
+
+  /** `[NP.7.L.29]` Ya tiene fotos: sale de los que faltan sin esperar a recargar. */
+  private yaNoFalta(sku: string | null | undefined): void {
+    if (!sku || !this.sugeridos().some((s) => s.sku === sku)) return;
+    this.sugeridos.update((xs) => xs.filter((s) => s.sku !== sku));
+    this.totalSugeridos.update((n) => Math.max(0, n - 1));
+  }
+
   /** 250 ms después de dejar de teclear (el mismo ritmo que Cotización nueva). */
   protected alTeclear(v: string): void {
     this.termino.set(v);
     if (this.espera) clearTimeout(this.espera);
     this.espera = setTimeout(() => void this.buscarAhora(v), 250);
+  }
+
+  /** `[NP.7.L.29]` Un código de barras con Enter (lector de mano, o tecleado) abre su producto, igual que la cámara. */
+  protected alEnter(): void {
+    const code = this.termino().trim();
+    if (!/^\d{8,14}$/.test(code)) return;
+    if (this.espera) clearTimeout(this.espera);
+    void this.escanear(code);
   }
 
   protected async buscarAhora(q: string): Promise<void> {
@@ -731,6 +785,8 @@ export class LevantamientoComponent implements OnInit {
   /** `[NP.7.L.25]` Código compartido: la persona elige cuál de los productos tiene en la mano. */
   protected elegirCandidato(sku: string): void { void this.resolver({ sku }); }
 
+  protected elegirSugerido(s: LevantamientoSugerido): void { void this.resolver({ sku: s.sku }); }
+
   protected elegir(p: LevantamientoBusquedaFila): void { void this.resolver({ sku: p.sku }); }
 
   async escanear(code: string): Promise<void> {
@@ -748,6 +804,8 @@ export class LevantamientoComponent implements OnInit {
     try {
       const r = await firstValueFrom(this.api.escanear(dto));
       this.codigo.set('');
+      this.ultimoSku.set(r.sku);
+      if (r.action === 'ya_esta' || r.action === 'en_revision') this.yaNoFalta(r.sku);
       if (r.action === 'capturar') {
         this.escaneo.set(r);
         this.caras.set(r.faces);
@@ -860,7 +918,10 @@ export class LevantamientoComponent implements OnInit {
     if (res.complete || this.hechas().size >= this.caras().length) {
       // «Enviado» pinta el aviso (para los detalles): uno viejo de una subida o un salto que ya se resolvieron
       // no puede quedarse junto al éxito. Con fotos fallidas el aviso sigue valiendo y se conserva.
-      if (this.fallidas().length === 0) this.aviso.set(null);
+      if (this.fallidas().length === 0) {
+        this.aviso.set(null);
+        this.yaNoFalta(this.escaneo()?.sku);
+      }
       this.paso.set('listo');
     }
   }
