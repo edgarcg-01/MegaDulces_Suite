@@ -33,6 +33,8 @@ const MARCA = `IT-MKT37-${Date.now()}`;
 const MIGS = [
   '../../../../../database/migrations-newdb/20260928120000_commercial_promo_agreements.js',
   '../../../../../database/migrations-newdb/20261121090019_mkt32_promo_agreements_ciclo_proveedor.js',
+  // [PAM.1.1] R1.2: la clasificación del acuerdo (listas, columnas, medios y la vista de campañas).
+  '../../../../../database/migrations-newdb/20261223132102_pam_1_2_acuerdo_nace_en_el_calendario.js',
 ];
 const TABLAS = ['promo_agreement_files', 'promo_agreement_codes', 'promo_agreement_channels', 'promo_agreements'];
 
@@ -47,6 +49,12 @@ const dia = (n: number): string => {
   return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 };
 
+/**
+ * `[PAM.1.1]` R1.2: desde la clasificación obligatoria, el alta la trae. La mínima: nace del plan del
+ * proveedor, TOP 52 y el flyer; las ids salen de la siembra de la migración (`beforeAll`).
+ */
+let CLASIFICACION: Partial<CrearAcuerdoDto> = {};
+
 /** Lo que manda el alta: proveedor, vigencia, mecánica y canales (D2: canal + sucursal). */
 const alta = (desde: number, hasta: number, extra: Partial<CrearAcuerdoDto> = {}): CrearAcuerdoDto => ({
   empresa: 'Mega Dulces',
@@ -57,6 +65,7 @@ const alta = (desde: number, hasta: number, extra: Partial<CrearAcuerdoDto> = {}
   mecanica: '2x1 en la presentación de 12',
   recurso: 'proveedor_sin_cargo',
   canales: [{ canal: 'mostrador', warehouse_code: '01' }, { canal: 'preventa' }],
+  ...CLASIFICACION,
   ...extra,
 });
 
@@ -106,6 +115,10 @@ suite(titulo, () => {
     }
     const req = createRequire(__filename);
     for (const m of MIGS) await (req(resolvePath(__dirname, m)) as { up: (k: Knex) => Promise<void> }).up(trx);
+    // [PAM.1.1] Las ids de la clasificación mínima del ayudante `alta`, de lo que sembró la migración.
+    const top = await trx('commercial.mkt_activities').where({ tenant_id: M, code: 'top_52' }).first('id');
+    const flyer = await trx('commercial.mkt_media').where({ tenant_id: M, code: 'flyer_top' }).first('id');
+    CLASIFICACION = { origin: 'plan_proveedor', activity_id: String(top.id), media_ids: [String(flyer.id)] };
 
     const tk = {
       run: async <T>(fn: (t: Knex.Transaction) => Promise<T>): Promise<T> => {
@@ -332,6 +345,8 @@ suite(titulo, () => {
         { canal: 'ruta', warehouse_code: null, cajas_lp: null, cajas_can: null, cajas_mor: null, con_cargo: false },
         { canal: 'preventa', warehouse_code: null, cajas_texto: null, con_cargo: true },
       ],
+      // [PAM.1.1] desde R1.2 la alta también manda «En el plan del año» (de dónde nace, activación y medios).
+      ...CLASIFICACION,
     };
     const r = await resultado(svc.crear(dto, JEFE));
     expect(r.status).toBe(200);

@@ -13,6 +13,7 @@ import type {
   AgregarCodigoDto,
   CierreConMotivoDto,
   ArchivoSubidoMkt,
+  ClasificacionDto,
 } from './promo-agreements.service';
 
 /**
@@ -148,6 +149,17 @@ export class PromoAgreementsController {
     return this.service.buscarProveedores(search);
   }
 
+  // [PAM.1.1] También antes de `@Get(':id')`: `catalogos` se leería como un id.
+  @Get('catalogos')
+  @RequireAnyPermission(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR)
+  @ApiOperation({
+    summary: '[PAM.1.1] Las listas del alta: activaciones con su «mueve», medios, motivos de oportunidad y las campañas de Presupuesto',
+    description: 'Sólo las activas. Las campañas salen de la vista que publica Presupuesto, sin el presupuesto.',
+  })
+  catalogos(): ReturnType<PromoAgreementsService['catalogos']> {
+    return this.service.catalogos();
+  }
+
   // ── EXPEDIENTE ────────────────────────────────────────────────────────────────────────────
 
   @Get(':id')
@@ -204,8 +216,27 @@ export class PromoAgreementsController {
   @Patch(':id')
   @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
   @ApiOperation({ summary: 'Corregir la carátula de un borrador (409 si ya se autorizó)' })
-  editarBorrador(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CrearAcuerdoDto): ReturnType<PromoAgreementsService['editarBorrador']> {
-    return this.service.editarBorrador(id, dto);
+  editarBorrador(
+    @Req() req: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CrearAcuerdoDto,
+  ): ReturnType<PromoAgreementsService['editarBorrador']> {
+    // [PAM.1.1] Con el usuario: si cambia la clasificación, queda quién la cambió.
+    return this.service.editarBorrador(id, dto, quien(req));
+  }
+
+  @Post(':id/clasificar')
+  @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
+  @ApiOperation({
+    summary: '[PAM.1.1] Clasificar un acuerdo capturado antes de R1.2 (de dónde nace, activación, mueve y medios)',
+    description: 'Una sola vez (409 si ya está clasificado), en autorizado, vigente, cerrado o no cumplió; nunca cancelado.',
+  })
+  clasificar(
+    @Req() req: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ClasificacionDto,
+  ): ReturnType<PromoAgreementsService['clasificar']> {
+    return this.service.clasificar(id, dto ?? {}, quien(req));
   }
 
   @Delete(':id')
