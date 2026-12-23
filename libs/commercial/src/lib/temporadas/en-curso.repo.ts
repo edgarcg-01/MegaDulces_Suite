@@ -58,14 +58,18 @@ export async function leerCabeceraEnCurso(trx: Db, tenant: string, seasonDateId:
   };
 }
 
-/** Los almacenes: a qué sucursal suma cada ruta (la que la surte) y quién surte a otras sucursales (CEDIS). */
+/**
+ * Los almacenes: a qué sucursal suma cada ruta (la que la surte) y cuál es CEDIS.
+ * CEDIS = el almacén que no vende al público (`sells_to_public` falso, el dato del catálogo de almacenes).
+ * No se deriva de quién surte a quién: 01, 06 y 08 surten a otras sucursales y también venden, así que
+ * para mover mercancía entre tiendas son tiendas (medido en prod el 23-dic: la derivación marcaba cuatro CEDIS).
+ * Sin el dato (nulo) cuenta como tienda.
+ */
 export async function leerRed(trx: Db, tenant: string): Promise<AlmacenDeLaRed[]> {
   const { rows } = await trx.raw(
     `SELECT w.code AS codigo,
             CASE WHEN w.code ~ '^RUTA' AND p.code IS NOT NULL AND p.code !~ '^RUTA' THEN p.code ELSE w.code END AS suma_a,
-            EXISTS (SELECT 1 FROM commercial.warehouses c
-                     WHERE c.tenant_id = w.tenant_id AND c.source_warehouse_id = w.id
-                       AND c.deleted_at IS NULL AND c.code !~ '^RUTA') AS es_cedis
+            (w.sells_to_public IS FALSE) AS es_cedis
        FROM commercial.warehouses w
        LEFT JOIN commercial.warehouses p ON p.tenant_id = w.tenant_id AND p.id = w.source_warehouse_id
       WHERE w.tenant_id = ? AND w.deleted_at IS NULL`,

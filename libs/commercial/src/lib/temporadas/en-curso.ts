@@ -16,7 +16,7 @@ import {
   type TotalesTemporada, type VentaAnterior, type VentanasFactor,
 } from './luces';
 
-/** Un almacén de la red: a qué sucursal suma (una ruta, a su madre) y si surte a otras sucursales (CEDIS). */
+/** Un almacén de la red: a qué sucursal suma (una ruta, a su madre) y si es CEDIS (no vende al público). */
 export interface AlmacenDeLaRed {
   readonly codigo: string;
   readonly sumaA: string;
