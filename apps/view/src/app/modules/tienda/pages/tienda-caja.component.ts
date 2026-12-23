@@ -40,6 +40,7 @@ import { imprimirTicketVenta } from '../../comercial/ticket-venta';
 import { AgenteCajaService } from '../agente-caja.service';
 import { PIE_PRACTICA_CORTO, bloquesTicketMostrador, escPosDeBloques } from '../ticket-mostrador';
 import { huellaTokenFactura, ligaFactura, nuevoTokenFactura } from '../caja-libro/token-factura';
+import { asentadoEnElLibro, claveTicketEnCurso, decidirRecuperacion, hayQueGuardar, leerTicketEnCurso, type TicketEnCurso } from '../caja-libro/ticket-en-curso';
 import {
   EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
   leerImporte, moverConteo, pesos, siguienteSinContar, avisoTrasEntrar, precioDeOrigen, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
@@ -573,6 +574,11 @@ export class TiendaCajaComponent implements OnDestroy {
   /** Se escribe en el libro sólo si esta caja está registrada en la sucursal de la pantalla; si no, el aviso lo dice. */
   readonly libroActivo = computed(() => { const id = this.libro.resumen().identidad; return !!id?.registrada && id.warehouse_code === this.suc(); });
   private ticketId = uuidV4();
+  /** [PDV.SEG] Ningún ticket se pierde: la sucursal cuyo ticket guardado ya se leyó (antes no se guarda nada encima). */
+  private readonly ticketLeidoEn = signal<string | null>(null);
+  /** El ticket que se recuperó del equipo: antes de cobrarlo se revisa que el libro no lo tenga ya cobrado. */
+  private ticketRecuperado: string | null = null;
+  private avisoSinGuardar = false;
   readonly datosAl = computed(() => this.sucursales().find((s) => s.codigo === this.suc())?.datos_al ?? null);
   /** [PDV.AUT.1] La hora, de minuto en minuto: lo que hace que la copia de precios se declare vieja sin recargar. */
   private readonly minuto = signal(Date.now());
@@ -714,7 +720,14 @@ export class TiendaCajaComponent implements OnDestroy {
       const s = this.suc();
       if (!this.libroActivo() || !s || this.turnoBuscadoEn === s) return;
       this.turnoBuscadoEn = s;
-      untracked(() => void this.recuperarTurno());
+      untracked(() => void this.recuperarTurno().then(() => this.revisarTicketRecuperado()));
+    });
+    // [PDV.SEG] Ningún ticket se pierde: el ticket en curso vuelve del equipo al abrir la caja y se guarda con cada cambio.
+    effect(() => { const s = this.suc(); if (s && this.ticketLeidoEn() !== s) untracked(() => this.recuperarTicket(s)); });
+    effect(() => {
+      const s = this.suc(), leido = this.ticketLeidoEn();
+      this.lineas(); this.pagos(); this.cliente(); this.estado(); this.folio(); this.refPendiente(); this.tokenFactura();
+      if (s && leido === s) untracked(() => this.guardarTicket());
     });
     // [PDV.AUT] AUT.3: con el libro activo, el límite de gaveta de este equipo: primero lo guardado, luego la central.
     effect(() => {
@@ -1267,6 +1280,16 @@ export class TiendaCajaComponent implements OnDestroy {
   private async cerrarTicketUnaVez(): Promise<void> {
     // [PDV.VAL] R1a: el código del QR de factura. Al libro va sólo su huella; el código vive aquí, para el F9 de este ticket.
     // Si este navegador no puede calcular la huella (sin https), el ticket se cierra igual y sin QR.
+    // [PDV.SEG] Un ticket recuperado tras recargar se revisa contra el libro: si ya se cobró, no se cobra otra vez.
+    if (this.ticketRecuperado === this.ticketId && this.libroActivo()) {
+      const ev = await this.libro.eventosDelTurno().catch(() => null);
+      const asentado = ev ? asentadoEnElLibro(this.ticketId, ev) : null;
+      if (asentado) {
+        const r = decidirRecuperacion({ ticket_id: this.ticketId, folio: this.folio(), lineas: this.lineas(), pagos: this.pagos(), estado: this.estado() }, ev!);
+        this.siguienteCliente();
+        return this.avisar(asentado === 'cerrado' ? 'ok' : 'aviso', r.aviso);
+      }
+    }
     const token = this.tokenFactura() ?? nuevoTokenFactura();
     const huella = await huellaTokenFactura(token).catch(() => null);
     if (!(await this.anotar(actoTicketCerrado(this.yo, this.ticketId, this.folio(), this.lineas(), this.tot().total, this.pagos(), this.cliente() ? clienteDelTicket(this.cliente()!) : null, huella)))) { this.tokenFactura.set(token); return; }
@@ -1593,6 +1616,64 @@ export class TiendaCajaComponent implements OnDestroy {
    * [PDV.AUT] AUT.2 — Al abrir la pantalla con el libro activo, el turno sale del libro del equipo: una recarga ya no
    * pierde el fondo ni los retiros. Si el libro no se puede leer, se dice y no se inventa un turno.
    */
+  /** [PDV.SEG] Al abrir la caja: el ticket que quedó en este equipo, tal como estaba (renglones, cliente, pagos, folio). */
+  private recuperarTicket(s: string): void {
+    let raw: string | null = null;
+    try { raw = localStorage.getItem(claveTicketEnCurso(s)); } catch { /* sin almacenamiento: lo dice guardarTicket */ }
+    const t = leerTicketEnCurso<Pago, ClienteCaja, { forma: FormaDePago; importe: number }>(raw, s);
+    if (t && t.estado === 'cobrado') {
+      // Ya está en el libro (F2 lo reimprime): no vuelve, y la caja sigue con el siguiente folio.
+      try { localStorage.removeItem(claveTicketEnCurso(s)); } catch { /* nada que hacer */ }
+    } else if (t && !this.lineas().length && this.estado() === 'venta') {
+      const r = decidirRecuperacion(t, null);
+      this.ticketId = t.ticket_id;
+      this.numero = t.numero;
+      this.folio.set(t.folio);
+      this.lineas.set(t.lineas);
+      this.pagos.set(t.pagos);
+      this.cliente.set(t.cliente);
+      this.refPendiente.set(t.ref_pendiente);
+      this.tokenFactura.set(t.token_factura);
+      this.impresionesActual = t.impresiones;
+      this.estado.set(t.estado);
+      this.sel.set(t.lineas.length - 1);
+      this.ticketRecuperado = t.ticket_id;
+      this.avisar('aviso', r.aviso);
+    }
+    this.ticketLeidoEn.set(s);
+  }
+
+  /** Lo que se guarda en el equipo: el ticket en curso entero, o nada si no hay ticket. */
+  private guardarTicket(): void {
+    const s = this.suc();
+    if (!s || this.ticketLeidoEn() !== s) return;
+    const t: TicketEnCurso<Pago, ClienteCaja, { forma: FormaDePago; importe: number }> = {
+      v: 1, sucursal: s, ticket_id: this.ticketId, numero: this.numero, folio: this.folio(), lineas: this.lineas(),
+      pagos: this.pagos(), cliente: this.cliente(), estado: this.estado(), ref_pendiente: this.refPendiente(),
+      token_factura: this.tokenFactura(), impresiones: this.impresionesActual, guardado_at: new Date().toISOString(),
+    };
+    try {
+      if (hayQueGuardar(t)) localStorage.setItem(claveTicketEnCurso(s), JSON.stringify(t));
+      else localStorage.removeItem(claveTicketEnCurso(s));
+    } catch {
+      if (this.avisoSinGuardar) return;
+      this.avisoSinGuardar = true;
+      this.avisar('aviso', 'Este equipo no deja guardar el ticket en curso: si recargas la página, se pierde. Avisa a Sistemas.');
+    }
+  }
+
+  /** Ya con el libro leído: lo que el libro asentó de ese ticket manda sobre lo guardado (cobrado no se cobra otra vez). */
+  private async revisarTicketRecuperado(): Promise<void> {
+    const id = this.ticketRecuperado;
+    if (!id || id !== this.ticketId || !this.libroActivo()) return;
+    if (this.estado() === 'cobrado') return;
+    const ev = await this.libro.eventosDelTurno().catch(() => null);
+    if (id !== this.ticketId) return;
+    const r = decidirRecuperacion({ ticket_id: id, folio: this.folio(), lineas: this.lineas(), pagos: this.pagos(), estado: this.estado() }, ev);
+    if (r.accion !== 'retomar') { this.siguienteCliente(); return this.avisar(r.accion === 'cobrado' ? 'ok' : 'aviso', r.aviso); }
+    if (this.lineas().length || this.pagos().length) this.avisar('aviso', r.aviso);
+  }
+
   private async recuperarTurno(): Promise<void> {
     // El folio sigue al último que esta caja anotó: al abrirla ya no vuelve a P-000001 (medido en prod el 2026-12-21:
     // P-000001 trece veces en el mismo equipo). Sólo si no hay un ticket empezado: sus actos ya llevan su folio.

@@ -98,7 +98,16 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
                   <b><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Todavía no se puede cobrar en Kepler</b>
                   <ul class="ck-motivos">@for (m of motivos(); track m) { <li>{{ m }}</li> }</ul>
                 </div>
-                @if (granel().length) {
+                <!-- [MCP.70] D-70.2: el ticket de este pedido ya está en Kepler y falta ligarlo. Ligar no escribe en Kepler. -->
+                @if (p.ticket_to_link; as folio) {
+                  @if (errorCobro(); as e) {
+                    <div class="ck-veredicto ck-mal" role="alert"><b><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</b></div>
+                  }
+                  <button type="button" class="ck-btn ck-btn-ok" [disabled]="cobrando() || cargando()" (click)="ligarLoDeKepler()">
+                    @if (cobrando()) { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Ligando }
+                    @else { <i class="pi pi-link" aria-hidden="true"></i> Ligar el ticket {{ folio }} }
+                  </button>
+                } @else if (granel().length) {
                   <ng-container [ngTemplateOutlet]="pesos"></ng-container>
                 } @else {
                   <button type="button" class="ck-btn" [disabled]="cargando()" (click)="preguntar()">
@@ -434,6 +443,23 @@ export class CobrarKeplerComponent {
     // [MCP.74] Sin medio elegido no se cobra.
     const medio = this.medio();
     if (!medio) return;
+    this.enviarCobro(pesos.weights, medio);
+  }
+
+  /**
+   * `[MCP.70]` D-70.2: el ticket ya está en Kepler y falta ligarlo. Va por el mismo `POST`: el servidor encuentra la marca, lo
+   * liga y contesta `ya_estaba` sin escribir otro. No pide confirmación de dinero: no escribe en Kepler ni pide pesos.
+   * `[MCP.74]` Ligar no manda el medio: el ticket ya existe en Kepler con el suyo.
+   */
+  ligarLoDeKepler(): void {
+    if (this.cobrando() || !this.previa()?.ticket_to_link) return;
+    this.enviarCobro(undefined);
+  }
+
+  private enviarCobro(
+    weights: Parameters<AlmacenPreventaService['keplerTicketCharge']>[1],
+    medio?: Parameters<AlmacenPreventaService['keplerTicketCharge']>[2],
+  ): void {
     this.cobrando.set(true);
     this.errorCobro.set(null);
     const id = this.orderId();
@@ -442,7 +468,7 @@ export class CobrarKeplerComponent {
     const cliente = this.cliente();
     // [MCP.69] Sin `takeUntilDestroyed`: cerrar esta pantalla no detiene al servidor, sólo haría perder la respuesta. Si la
     // cajera se fue por el menú, el ticket de lo que se cobró sale igual.
-    this.api.keplerTicketCharge(id, pesos.weights, medio).subscribe({
+    this.api.keplerTicketCharge(id, weights, medio).subscribe({
       next: (r) => {
         this.cobrando.set(false);
         if (this.cerrado || id !== this.orderId()) {
