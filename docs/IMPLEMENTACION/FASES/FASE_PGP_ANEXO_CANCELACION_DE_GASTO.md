@@ -166,7 +166,14 @@ El vale `0011069` está en los dos casos a la vez. **Lo que falta es cancelar el
 8. **El mapa de `kdxf`, medido** (no hay columna de naturaleza): `c4/c5/c6` = el documento que
    **paga**; `c7/c8/c9` = el documento **pagado** (`c7=10` es el `X-A-10`); `c2` = acreedor;
    `c10` = importe aplicado. Filtrar `c7='A'` es un error de tipo: `c7` es numérico.
-9. **NO MEDIDO (necesita el Kepler VIVO, desde `md`):** si al cancelar el gasto Kepler deshace la
+9. **MEDIDO en el Kepler vivo el 2026-12-22 (R0), con el gasto `0010428` de la 00:** la póliza D **no se borra**, queda en ceros
+   con su número, el texto `BAJA - …` y sin el folio del gasto; se restan `kdc126` (también la cuenta padre), `kdcn26` y
+   `kdxg`; el cargo queda en cero y el contador no se mueve. Columna por columna:
+   [`ops/prod/ensayo-cancelar-gasto/`](../../../ops/prod/ensayo-cancelar-gasto/README.md#qué-deshace-kepler-2026-12-22).
+   ⛔ **Sigue sin medir** el estado, el saldo y los renglones de la solicitud revivida: se canceló desde la Suite antes de la
+   foto. R1 debe leerlos dentro de su transacción; **R2 no se construye** sin medirlos con otra cancelación real.
+   ⚠️ **D5 se queda sin canario:** las 4 detenidas ya se cancelaron a mano, así que R1 estrena con la próxima petición real.
+   Lo que decía este punto antes de R0: si al cancelar el gasto Kepler deshace la
    **póliza D** (`kdc2AAMM`), los acumulados (`kdc126`, `kdcn26`), el cargo del acreedor (`kdxg`) y
    el contador (`KFXA1001.NN`). El ODS no puede contestarlo: no ve los DELETE. **Sin esta medición
    no se escribe una línea del motor** — es el primer trabajo del frente.
