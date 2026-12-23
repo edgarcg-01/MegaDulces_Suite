@@ -5,11 +5,12 @@ import { firstValueFrom, map } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { MessageService } from 'primeng/api';
+import { MessageService, type MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
 import { InputTextModule } from 'primeng/inputtext';
 import { DialogModule } from 'primeng/dialog';
+import { MenuModule } from 'primeng/menu';
 import {
   aisleOrder,
   describeLocationCode,
@@ -338,7 +339,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
   // [UB.VN.10] El diálogo de la baja inyecta MessageService y en esta app cada pantalla lo declara:
   // sin esta línea, montarlo acá tira NG0201 y la pantalla entera deja de cargar. Contenido ya lo tenía.
   providers: [MessageService],
-  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent, UbicacionesBajaComponent, DialogModule, DevolverFocoDirective, PlanoEditorComponent, SidePeekComponent],
+  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent, UbicacionesBajaComponent, DialogModule, DevolverFocoDirective, PlanoEditorComponent, SidePeekComponent, MenuModule],
   template: `
     <div class="surf-page in">
       <header class="surf-page-head ub-head">
@@ -352,28 +353,44 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
           @if (almacenOpts().length > 1) {
             <p-select [options]="almacenOpts()" optionLabel="label" optionValue="value" [ngModel]="warehouseId()" (onChange)="pickAlmacen($event.value)" ariaLabel="Almacén" appendTo="body" class="ub-sel" />
           }
-          @if (data()?.warehouse && !enCaptura() && !enCarretas()) {
+          <!--
+            [UB.IU.1] En un telefono, los cuatro accesos a OTROS modos (etiquetas, captura masiva,
+            revisar, carretas) se apilaban en tres renglones y empujaban el mapa fuera de la vista.
+            No son la tarea de esta pantalla —la tarea es mirar donde esta cada cosa—, asi que en
+            angosto van juntos detras de un boton que dice que son, con sus rotulos completos: a la
+            gente del piso no se le dan iconos pelados. En ancho siguen a la vista, uno por uno.
+            Medido en prod el 2026-12-23 a 390x846: quince botones visibles antes del primer rack.
+          -->
+          @if (enTelefono() && otrosModos().length) {
+            <button pButton type="button" class="p-button-sm p-button-outlined" (click)="menuModos.toggle($event)" aria-haspopup="true">
+              <span class="p-button-icon pi pi-ellipsis-h" aria-hidden="true"></span><span class="p-button-label">Más de este almacén</span>
+            </button>
+            <p-menu #menuModos [model]="otrosModos()" [popup]="true" appendTo="body" />
+          }
+          @if (!enTelefono() && data()?.warehouse && !enCaptura() && !enCarretas()) {
             <!-- [UB.RF.10] Carteles para pegar en el rack: uno, un rack, un pasillo o toda la zona. -->
             <!-- [UB.RF.12] En tienda son etiquetas chicas para el canto del anaquel (un cartel le quita vista al producto). -->
             <!-- [ICR.Z.P2] Abre «Etiquetas de nivel»: una por nivel de cada anaquel, para el conteo por nivel. -->
             <button pButton type="button" class="p-button-sm p-button-outlined" [attr.aria-pressed]="imprimirAbierto()" (click)="abrirImpresion()"><span class="p-button-icon pi pi-print" aria-hidden="true"></span><span class="p-button-label">Imprimir etiquetas</span></button>
           }
+          <!-- [UB.IU.1] ⚠️ «Volver al mapa» NUNCA se va al menú: es la SALIDA de un modo, y esconder
+               la salida deja a la persona adentro. Al menú sólo se van las ENTRADAS. -->
           @if (puedeGestionar() && data()?.warehouse) {
             @if (enCaptura()) {
               <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verCaptura(false)"><span class="p-button-icon pi pi-map" aria-hidden="true"></span><span class="p-button-label">Volver al mapa</span></button>
-            } @else {
-              <button pButton type="button" class="p-button-sm" (click)="verCaptura(true)"><span class="p-button-icon pi pi-table" aria-hidden="true"></span><span class="p-button-label">Captura masiva</span></button>
+            } @else if (!enTelefono()) {
+              <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verCaptura(true)"><span class="p-button-icon pi pi-table" aria-hidden="true"></span><span class="p-button-label">Captura masiva</span></button>
             }
           }
           <!-- [ICR.Z0.2] La revisión del mapa contra el piso, antes del conteo total. -->
-          @if (data()?.warehouse && puedeRevisar() && !enCaptura() && !enCarretas() && !enRevision()) {
+          @if (!enTelefono() && data()?.warehouse && puedeRevisar() && !enCaptura() && !enCarretas() && !enRevision()) {
             <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verRevision(true)"><span class="p-button-icon pi pi-check-square" aria-hidden="true"></span><span class="p-button-label">Revisar el mapa</span></button>
           }
           <!-- [GP.11.5] Carretas y carritos: el mismo catálogo, su propia vista. -->
           @if (data()?.warehouse && !enCaptura()) {
             @if (enCarretas()) {
               <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verCarretas(false)"><span class="p-button-icon pi pi-map" aria-hidden="true"></span><span class="p-button-label">Volver al mapa</span></button>
-            } @else {
+            } @else if (!enTelefono()) {
               <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verCarretas(true)"><span class="p-button-icon pi pi-shopping-cart" aria-hidden="true"></span><span class="p-button-label">Carretas</span></button>
             }
           }
@@ -388,7 +405,15 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
         @if (!d.warehouse) {
           <div class="ub-note ub-note-bad" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i><span>Tu ficha no tiene un almacén asignado, así que no hay ubicaciones que mostrarte. Pide que te lo asignen en <b>Administración › Personas</b>.</span></div>
         } @else {
-          <app-metric-strip [items]="kpis()" ariaLabel="Resumen de ubicaciones" />
+          <!-- [UB.IU.1] En un telefono la misma tira se come 213 px ANTES del mapa (74 en escritorio),
+               y el primer rack nacia a 1,097 px de una pantalla de 846: en una pantalla que se llama
+               Mapa habia que desplazar para ver el mapa. Aqui no se esconde ninguna cifra: se dicen
+               todas en una linea. -->
+          @if (enTelefono()) {
+            <p class="ub-kpis-linea">{{ resumenCorto() }}</p>
+          } @else {
+            <app-metric-strip [items]="kpis()" ariaLabel="Resumen de ubicaciones" />
+          }
 
           <!-- [UB.RF.19] Si este almacen no tiene productos ubicados y otro si, se DICE con su nombre y
                su cifra. «No hay nada» sobre el almacen equivocado se lee como «se perdio lo que guarde». -->
@@ -1020,6 +1045,9 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
     /* ::ng-deep sólo para el ancho del p-select de PrimeNG (vendor). */
     :host ::ng-deep .ub-sel { min-width:12rem; }
     app-metric-strip { display:block; margin-bottom:.75rem; }
+    /* [UB.IU.1] La tira en una linea. Mismo tamano de letra que un subtitulo, no mas chico: lo que
+       se lee de pie en un pasillo no se achica para que entre. */
+    .ub-kpis-linea { margin:0 0 .6rem; font-size:var(--fs-sm); color:var(--text-muted); line-height:1.45; }
     .ub-split { display:flex; flex-wrap:wrap; gap:.75rem; align-items:flex-start; }
     .ub-block { border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); min-width:0; flex:999 1 36rem; }
     /* [UB.RC.5] Sin scroll-margin-top: era el aire que necesitaba el auto-scroll de [UB.RF.35], y el
@@ -1566,6 +1594,33 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     return items;
   });
 
+  /** `[UB.IU.1]` Las mismas cifras de la tira, en una línea, para cuando la tira no cabe. */
+  readonly resumenCorto = computed(() => resumenEnUnaLinea(this.kpis()));
+
+  /**
+   * `[UB.IU.1]` Las ENTRADAS a los otros modos de este almacén, para el teléfono. Son exactamente las
+   * mismas condiciones y los mismos permisos que los botones de ancho: si alguien no puede entrar a
+   * Captura masiva, tampoco la ve acá. ⛔ «Volver al mapa» no está: una salida no se esconde.
+   */
+  readonly otrosModos = computed<MenuItem[]>(() => {
+    const hayAlmacen = !!this.data()?.warehouse;
+    if (!hayAlmacen) return [];
+    const m: MenuItem[] = [];
+    if (!this.enCaptura() && !this.enCarretas()) {
+      m.push({ label: 'Imprimir etiquetas', icon: 'pi pi-print', command: () => this.abrirImpresion() });
+    }
+    if (this.puedeGestionar() && !this.enCaptura()) {
+      m.push({ label: 'Captura masiva', icon: 'pi pi-table', command: () => this.verCaptura(true) });
+    }
+    if (this.puedeRevisar() && !this.enCaptura() && !this.enCarretas() && !this.enRevision()) {
+      m.push({ label: 'Revisar el mapa', icon: 'pi pi-check-square', command: () => this.verRevision(true) });
+    }
+    if (!this.enCaptura() && !this.enCarretas()) {
+      m.push({ label: 'Carretas', icon: 'pi pi-shopping-cart', command: () => this.verCarretas(true) });
+    }
+    return m;
+  });
+
   readonly codigo = signal('');
   readonly tipo = signal<LocationKind | null>(null);
   readonly creando = signal(false);
@@ -1662,8 +1717,16 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
    * el panel al lado con la barra plegada y envuelto con la barra abierta. El umbral sale de la
    * cuenta del propio flex: `.ub-block` 36rem + `.ub-side` 20rem + el gap de .75rem = **908 px**.
    */
-  private readonly anchoAngosto = signal(false);
-  readonly angosto = this.anchoAngosto.asReadonly();
+  private readonly anchoDelContenedor = signal(0);
+  readonly angosto = computed(() => noCabeAlLado(this.anchoDelContenedor()));
+
+  /**
+   * `[UB.IU.1]` **Teléfono**, que es menos que angosto: una tableta de 768 px entra acá como «angosta»
+   * —el detalle del rack no cabe al lado— pero la tira de cifras todavía se lee en una fila. Lo que no
+   * entra en un teléfono es la tira: son de 4 a 6 cifras y cada una pide ~140 px, así que por debajo de
+   * 34rem envuelve en tres renglones y se come 213 px antes del mapa.
+   */
+  readonly enTelefono = computed(() => esTelefono(this.anchoDelContenedor()));
 
   /** Para buscar en O(1) desde la plantilla: pasillo+rack → lo que se trabaja ese rack. */
   private readonly actividadPorRack = computed(() => {
@@ -2263,7 +2326,7 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
    */
   private vigilarElAncho(): void {
     const el = this.host.nativeElement;
-    const medir = (w: number): void => this.anchoAngosto.set(noCabeAlLado(w));
+    const medir = (w: number): void => this.anchoDelContenedor.set(Math.round(w));
     medir(el.getBoundingClientRect().width);
     if (typeof ResizeObserver !== 'function') return;
     const ro = new ResizeObserver((entradas) => {
@@ -2655,6 +2718,25 @@ export function formatoPorZona(zona: LocationZone): FormatoCartel {
 }
 
 /**
+ * `[UB.IU.1]` **La misma tira de cifras, en una línea.** No esconde ninguna: las dice todas, en el
+ * mismo orden, con su valor y lo que no se midió. Es derivar, no plegar — plegar dejaría a la persona
+ * buscando la cifra, y en un teléfono la tira pide **213 px antes del mapa** (medido en prod el
+ * 2026-12-23 a 390×846, CEDIS: la misma tira ocupa 74 px en escritorio, y el primer rack del mapa
+ * nace a 1,097 px, o sea por debajo de una pantalla de 846).
+ *
+ * ⚠️ Una cifra sin medir dice «sin medir», nunca cero: el rótulo sale del propio `value`, que ya trae
+ * la palabra cuando `state` es `no_medido` (ADR-056).
+ */
+export function resumenEnUnaLinea(items: readonly MetricStripItem[]): string {
+  return items
+    .map((m) => {
+      const v = typeof m.value === 'number' ? String(m.value) : m.value;
+      return m.label.toLocaleLowerCase('es-MX') + ' ' + v;
+    })
+    .join(' · ');
+}
+
+/**
  * `[UB.RC.5]` **¿Cabe el detalle al lado del mapa?** La cuenta es la del propio flex de `.ub-split`:
  * el mapa pide 36rem, el panel 20rem y entre los dos hay un gap de .75rem — 908 px. Por debajo, el
  * panel envuelve y cae **después** del mapa entero, de la rejilla y del editor del croquis.
@@ -2667,6 +2749,18 @@ export function formatoPorZona(zona: LocationZone): FormatoCartel {
 export const ENVUELVE_PX = 908;
 export function noCabeAlLado(anchoDelContenedor: number): boolean {
   return anchoDelContenedor > 0 && anchoDelContenedor < ENVUELVE_PX;
+}
+
+/**
+ * `[UB.IU.1]` **Un teléfono es menos que un contenedor angosto**, y la diferencia importa: a 768 px el
+ * detalle del rack ya no cabe al lado, pero la tira de cifras sí se lee en una fila. Por debajo de
+ * 34rem no: de 4 a 6 cifras a ~140 px cada una envuelven en tres renglones.
+ *
+ * ⚠️ Mismo guardia que `noCabeAlLado`: un ancho de 0 es «todavía no se midió», no un teléfono.
+ */
+export const TELEFONO_PX = 544;
+export function esTelefono(anchoDelContenedor: number): boolean {
+  return anchoDelContenedor > 0 && anchoDelContenedor < TELEFONO_PX;
 }
 
 /**

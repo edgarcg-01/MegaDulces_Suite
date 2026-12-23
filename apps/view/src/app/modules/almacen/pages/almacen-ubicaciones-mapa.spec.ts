@@ -1,5 +1,5 @@
 import { FIXTURE_KINDS, nombrePieza, type FixtureFace, type WarehouseLocationRow } from '@megadulces/contracts';
-import { ENVUELVE_PX, ariaDeRack, armarPasillos, fundirCaras, noCabeAlLado, rotuloDelRack, avanceDelPlano, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, hayQueAvisarDelBorrador, loQueDiceUnRack, loQueSeAnuncia, textoDeRetiro, nivelesEnElRack, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
+import { ENVUELVE_PX, TELEFONO_PX, ariaDeRack, esTelefono, resumenEnUnaLinea, armarPasillos, fundirCaras, noCabeAlLado, rotuloDelRack, avanceDelPlano, cartelesDe, elAlmacenQueSiTieneTrabajo, estaAcomodada, estadoDeRack, formatoPorZona, hayQueAvisarDelBorrador, loQueDiceUnRack, loQueSeAnuncia, textoDeRetiro, nivelesEnElRack, nombresDeCarasSinLugar, productosDeRack, zonaConUbicaciones } from './almacen-ubicaciones-mapa.component';
 import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
 
 const nivel = (p: Partial<WarehouseLocationRow>): WarehouseLocationRow => ({
@@ -651,5 +651,70 @@ describe('[UB.RC.5] mapa · el rótulo del rack', () => {
 
   it('⭐ el rack de dos dígitos no se rellena de más', () => {
     expect(rotuloDelRack('K', 22, 'B')).toBe('Rack K22 · bodega');
+  });
+});
+
+/**
+ * `[UB.IU.1]` **En un teléfono, el mapa estaba por debajo del pliegue.** Medido en prod el 2026-12-23
+ * a 390×846, CEDIS: el primer rack nacía a **1,097 px** de una pantalla de 846 — en una pantalla que se
+ * llama «Mapa» había que desplazar para ver el mapa. El marco pesaba: el encabezado **234 px** (59 en
+ * escritorio) y la tira de cifras **213** (74 en escritorio), porque las piezas envuelven.
+ */
+describe('[UB.IU.1] mapa · un teléfono no es sólo una pantalla angosta', () => {
+  it('a 390 px el contenedor es de teléfono', () => {
+    expect(esTelefono(358)).toBe(true); // el ancho real del .ub-split a 390 px, medido en prod
+  });
+
+  it('⭐ una tableta de 768 px es angosta pero NO es teléfono: el detalle no cabe al lado, la tira sí', () => {
+    expect(noCabeAlLado(768)).toBe(true);
+    expect(esTelefono(768)).toBe(false);
+  });
+
+  it('justo en el umbral, y por encima, deja de ser teléfono', () => {
+    expect(esTelefono(TELEFONO_PX)).toBe(false);
+    expect(esTelefono(TELEFONO_PX - 1)).toBe(true);
+  });
+
+  it('⭐ un ancho de 0 es «todavía no se midió», NO un teléfono', () => {
+    expect(esTelefono(0)).toBe(false);
+  });
+
+  it('el umbral son 34rem: por debajo, de 4 a 6 cifras de ~140 px envuelven en tres renglones', () => {
+    expect(TELEFONO_PX).toBe(16 * 34);
+  });
+});
+
+/**
+ * `[UB.IU.1]` La tira en una línea **no esconde ninguna cifra**: las dice todas. Plegar dejaría a la
+ * persona buscándolas; derivar se las da leídas.
+ */
+describe('[UB.IU.1] mapa · las mismas cifras, en una línea', () => {
+  const tira = [
+    { label: 'Ubicaciones en tienda', value: 1, sub: 'las que recorre este mapa' },
+    { label: 'Ubicaciones con producto', value: 0, sub: 'nadie tiene lugar fijo todavia' },
+    { label: 'Con mercancía', value: 'sin medir', format: 'text' as const, state: 'no_medido' as const },
+    { label: 'Plano por dibujar', value: 2, sub: 'las 2 caras del almacén, ninguna en su lugar' },
+  ];
+
+  it('dice las cuatro, en el mismo orden', () => {
+    expect(resumenEnUnaLinea(tira)).toBe(
+      'ubicaciones en tienda 1 · ubicaciones con producto 0 · con mercancía sin medir · plano por dibujar 2',
+    );
+  });
+
+  it('⛔ lo NO MEDIDO sigue diciendo «sin medir», nunca cero (ADR-056)', () => {
+    const l = resumenEnUnaLinea(tira);
+    expect(l).toContain('con mercancía sin medir');
+    expect(l).not.toContain('con mercancía 0');
+  });
+
+  it('⭐ ninguna cifra se queda fuera: hay tantos tramos como cifras', () => {
+    expect(resumenEnUnaLinea(tira).split(' · ')).toHaveLength(tira.length);
+    const seis = [...tira, { label: 'Bloqueadas', value: 3 }, { label: 'Código libre', value: 7 }];
+    expect(resumenEnUnaLinea(seis).split(' · ')).toHaveLength(6);
+  });
+
+  it('sin cifras no inventa texto', () => {
+    expect(resumenEnUnaLinea([])).toBe('');
   });
 });
