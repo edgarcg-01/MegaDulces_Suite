@@ -76,7 +76,8 @@ function foto(suc, folioCrudo, antesArchivo) {
   const doc = `c1 = ${S} AND c2 = 'X' AND c3 = 'A' AND c5 = 1 AND ((c4 = 10 AND c6 = ${F}) OR (c4 = 15 AND c6 = ${SOL}))`;
   const delGasto = `btrim(c15) = 'X' AND btrim(c16) = 'A' AND c17 = 10 AND btrim(c19) = ${F}`;
   const cuentasAntes = lista(antes?.llaves.cuentas ?? [], CLAVE, 'Cuenta');
-  const conceptosAntes = lista(antes?.llaves.conceptos ?? [], CLAVE, 'Concepto');
+  // Los conceptos salen de las filas de antes, con el vacío incluido: es el acumulado general, y sin él «se borraba».
+  const conceptosAntes = [...new Set((antes?.filas.kdcn26 ?? []).map((x) => String(x.c1 ?? '').trim()))].map((v) => (v ? lit(v, CLAVE, 'Concepto') : "''")).join(', ');
 
   const q = [
     linea('kdm1', `SELECT * FROM md.kdm1 WHERE ${doc}`, 't.c4, t.c6'),
@@ -93,7 +94,9 @@ function foto(suc, folioCrudo, antesArchivo) {
         OR btrim(c1) IN (SELECT btrim(c20) FROM md.${T1} WHERE ${delGasto})${conceptosAntes ? `\n        OR btrim(c1) IN (${conceptosAntes})` : ''})`, 't.c1, t.c2, t.c3, t.c4'),
   ];
   for (const t of tablas) {
-    q.push(linea(`poliza:${t}`, `SELECT * FROM md.${t} WHERE ${delGasto}`, 't.c8, t.c1, t.c10'));
+    // Al cancelar, Kepler le quita a la póliza el folio del gasto (`c19`): la de antes se busca también por su número.
+    const suyas = [...new Set((antes?.filas[`poliza:${t}`] ?? []).map((x) => `(btrim(c8) = ${lit(x.c8, /^[A-Z]{1,2}$/, 'Tipo de póliza')} AND c1 = ${Number(x.c1)})`))];
+    q.push(linea(`poliza:${t}`, `SELECT * FROM md.${t} WHERE (${delGasto})${suyas.map((x) => ` OR ${x}`).join('')}`, 't.c8, t.c1, t.c10'));
     q.push(linea(`maximo:${t}`, `SELECT btrim(c8) AS tipo, max(c1) AS maximo FROM md.${t} GROUP BY 1`, 't.tipo'));
     const max = antes?.filas[`maximo:${t}`];
     if (max) {

@@ -6,6 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { EstadoDePrecioEnServidor, PlanDePrecioEnServidor, PropuestaDePrecio } from '@megadulces/platform-core';
+import { warehouseName } from '@megadulces/contracts';
 import type {
   ProductPriceChangeKind,
   ProductPriceFieldPlanDto,
@@ -222,6 +223,14 @@ export interface Veredicto { puede: boolean; porQueNo: string[]; casillas: numbe
  * R1 sólo acepta productos **homogéneos** (§4.11): la misma ficha en las nueve, ninguna base frenada por el armador y
  * algo que escribir. Un costo de una sola sucursal sólo mira la suya.
  */
+/** `[CPK.1.4]` El motivo que falta: la pantalla lo pide en su propio campo, así que lo reconoce por este texto. */
+export const FALTA_EL_MOTIVO = 'falta el motivo';
+const CAMPO_DE_FICHA: Record<string, string> = {
+  proveedor: 'proveedor', unidades: 'unidades', factores: 'factores', costos: 'costos', markups: 'markups', precios: 'precios', iva: 'IVA', ieps: 'IEPS',
+};
+/** El estado de un cambio abierto, en las palabras de la pantalla (nunca el valor en inglés de la base). */
+export const ESTADO_ACTIVO: Record<string, string> = { proposed: 'por aprobar', approved: 'aprobado' };
+
 export function sePuedeProponer(a: {
   kind: ProductPriceChangeKind;
   sucursal: string | null;
@@ -232,19 +241,28 @@ export function sePuedeProponer(a: {
   motivo: string | null;
   activo: { folio: string; status: string } | null;
 }): Veredicto {
+  // `[CPK.1.4]` Estos textos se pintan tal cual en la pantalla (regla 20 de la hoja): la sucursal por su nombre, nunca
+  // por su número, y sin palabras de ingeniería ni de proyecto.
   const porQueNo: string[] = [];
-  if (!a.estados.length) porQueNo.push('el producto no tiene ficha en ninguna base del ODS');
+  const nombres = (cs: string[]) => cs.map((c) => warehouseName(c)).join(', ');
+  if (!a.estados.length) porQueNo.push('el producto no está en Kepler');
   if (a.kind === 'branch_cost') {
-    if (a.sucursal && !a.estados.some((e) => e.servidor === a.sucursal)) porQueNo.push(`la sucursal ${a.sucursal} no tiene la ficha en el ODS`);
+    if (a.sucursal && !a.estados.some((e) => e.servidor === a.sucursal)) porQueNo.push(`${warehouseName(a.sucursal)} no tiene la ficha del producto`);
   } else {
-    if (a.faltantes.length) porQueNo.push(`falta la ficha en ${a.faltantes.join(', ')}: R1 sólo acepta productos con ficha en todas las bases`);
-    if (a.distintos.length) porQueNo.push(`la ficha no es la misma en todas las bases (${a.distintos.join(', ')}): R1 sólo acepta productos homogéneos`);
+    if (a.faltantes.length) porQueNo.push(`falta la ficha en ${nombres(a.faltantes)}: sólo se proponen productos que están en todas las sucursales`);
+    if (a.distintos.length) porQueNo.push(`sólo se proponen productos homogéneos, y la ficha no es igual en todas las sucursales (${a.distintos.map((d) => CAMPO_DE_FICHA[d] ?? d).join(', ')})`);
   }
-  for (const p of a.planes) for (const m of p.motivos) porQueNo.push(`${p.servidor}: ${m}`);
+  // El mismo freno en varias sucursales se dice una vez, con dónde: «En todas las sucursales: …» o sus nombres.
+  const dondeFrena = new Map<string, string[]>();
+  for (const p of a.planes) for (const m of p.motivos) dondeFrena.set(m, [...(dondeFrena.get(m) ?? []), p.servidor]);
+  for (const [m, servidores] of dondeFrena) {
+    const todas = a.estados.length > 1 && servidores.length === a.estados.length;
+    porQueNo.push(`${todas ? 'En todas las sucursales' : nombres(servidores)}: ${m}`);
+  }
   const casillas = a.planes.reduce((n, p) => n + p.casillas.length, 0);
   if (a.estados.length && !a.planes.some((p) => p.motivos.length) && casillas === 0) porQueNo.push('la propuesta no cambia la lista, el markup, el costo ni el precio');
-  if (!a.motivo || a.motivo.length < 3) porQueNo.push('falta el motivo');
-  if (a.activo) porQueNo.push(`el producto ya tiene el cambio ${a.activo.folio} en «${a.activo.status}»: se decide o se cancela antes de proponer otro`);
+  if (!a.motivo || a.motivo.length < 3) porQueNo.push(FALTA_EL_MOTIVO);
+  if (a.activo) porQueNo.push(`el producto ya tiene el cambio ${a.activo.folio} ${ESTADO_ACTIVO[a.activo.status] ?? 'abierto'}: decídelo o cancélalo antes de proponer otro`);
   return { puede: porQueNo.length === 0, porQueNo, casillas };
 }
 

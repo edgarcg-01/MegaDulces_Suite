@@ -14,29 +14,25 @@
  *   node foto-contadores.js foto  <sucursal> > despues.json
  *   node foto-contadores.js comparar antes.json despues.json
  *
- * La conexión sale del maestro `~/kepler-push-secretos/kepler-push.env` y viaja por stdin.
+ * La conexión sale del maestro `~/kepler-push.env` de `md` y nunca sale de ahí: las contraseñas se rotaron el
+ * 2026-12-16, una por sucursal, y las copias de las máquinas de trabajo dejaron de servir.
  */
 const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const MD = process.env.MD_SSH || 'superoot@192.168.0.222';
 const SQL = `SET default_transaction_read_only = on;
 COPY (SELECT relname, n_tup_ins, n_tup_upd, n_tup_del FROM pg_stat_user_tables WHERE schemaname='md' ORDER BY relname) TO STDOUT WITH CSV;`;
 
-function urlDe(suc) {
-  const maestro = path.join(os.homedir(), 'kepler-push-secretos', 'kepler-push.env');
-  for (const l of fs.readFileSync(maestro, 'utf8').split(/\r?\n/)) {
-    const m = l.match(/^#?\s*KEPLER_PUSH_URL_(\d{2})=(\S+)\s*$/);
-    if (m && m[1] === suc) return m[2];
-  }
-  throw new Error(`El maestro no tiene KEPLER_PUSH_URL_${suc}`);
-}
-
-/** Corre `sql` con psql en `md`, contra el Kepler de `suc`; la conexión viaja por stdin. Lo usa también `[PGP.265]`. */
+/**
+ * Corre `sql` con psql en `md`, contra el Kepler de `suc`. Lo usa también `[PGP.265]`. La conexión se lee allá, sólo su
+ * renglón: el maestro no se ejecuta con `.`, porque trae valores con espacios sin comillas.
+ */
 function correrEnMd(suc, sql, banderas = '') {
-  const r = spawnSync('ssh', ['-o', 'BatchMode=yes', MD, `IFS= read -r U; psql "$U" -X -q ${banderas}`], { input: `${urlDe(suc)}\n${sql}\n`, encoding: 'utf8' });
+  if (!/^\d{2}$/.test(suc)) throw new Error(`Sucursal fuera de formato: «${suc}»`);
+  const llave = `KEPLER_PUSH_URL_${suc}`;
+  const remoto = `U=$(sed -n "s/^${llave}=//p" ~/kepler-push.env | tail -n 1 | tr -d "\\r\\042\\047"); [ -n "$U" ] || { echo "El maestro de md no tiene ${llave}" >&2; exit 3; }; psql "$U" -X -q ${banderas}`;
+  const r = spawnSync('ssh', ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', MD, remoto], { input: `${sql}\n`, encoding: 'utf8' });
   if (r.status !== 0) throw new Error(r.stderr || 'psql falló');
   return r;
 }

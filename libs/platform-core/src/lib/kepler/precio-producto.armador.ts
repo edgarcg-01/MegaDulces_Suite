@@ -34,6 +34,8 @@
  * precio, redondeado para mostrar). La pantalla de R1 usará éste; unirlos es deuda con nombre (ley 9).
  */
 
+import { nombreDeUnidad } from '@megadulces/contracts';
+
 export type TablaDePrecioKepler = 'kdii' | 'kdpv_prov_prod' | 'kdpv_prod_util' | 'kdpv_bitacora_precios';
 type Tres<T> = [T, T, T];
 
@@ -239,6 +241,12 @@ export function tramoCumple(t: TramoKepler, f: FichaKepler, primero: RenglonList
  * El plan de UNA base. Devuelve las casillas que cambian (sólo las que cambian), en el orden de Kepler: la lista, el
  * proveedor de la ficha, los markups, el costo y el precio, la bitácora y los tramos.
  */
+/** La unidad de un peldaño por su nombre («caja»); sin rótulo, su lugar («la unidad 2»). Para los mensajes que ve la persona. */
+function unidadDe(f: FichaKepler, p: number): string {
+  return nombreDeUnidad(f.unidades[p]) || `unidad ${p + 1}`;
+}
+const lasUnidades = (f: FichaKepler, ps: number[]) => ps.map((p) => unidadDe(f, p)).join(' y ');
+
 export function armarPlanDePrecioEnServidor(e: EstadoDePrecioEnServidor, propuesta: PropuestaDePrecio, motivo: string): PlanDePrecioEnServidor {
   const f = e.ficha;
   const plan: PlanDePrecioEnServidor = { servidor: e.servidor, casillas: [], motivos: [], avisos: [] };
@@ -249,26 +257,26 @@ export function armarPlanDePrecioEnServidor(e: EstadoDePrecioEnServidor, propues
 
   if (propuesta.kind === 'branch_cost' && propuesta.servidor !== e.servidor) return plan; // no es su base
   const { activos, corrida } = peldanos(f);
-  if (corrida) plan.motivos.push('la escalera de unidades está corrida (unidad sin factor o factor sin unidad)');
-  if (f.precios.some((p) => p != null && n(p) === 0.01)) plan.motivos.push('es un producto de promoción (precio 0.01)');
+  if (corrida) plan.motivos.push('las unidades de la ficha están corridas (una unidad sin factor o un factor sin unidad): corrígelas en Kepler');
+  if (f.precios.some((p) => p != null && n(p) === 0.01)) plan.motivos.push('es un producto de promoción (precio de un centavo): no se cambia desde aquí');
   const noReproduce = peldanosQueNoReproducen(f);
-  if (noReproduce.length) plan.motivos.push(`la ficha no reproduce su precio en el peldaño ${noReproduce.join(', ')}: su costo o su markup no son los que usó Kepler (D10)`);
+  if (noReproduce.length) plan.motivos.push(`el precio de la ficha por ${lasUnidades(f, noReproduce.map((x) => x - 1))} no sale de su costo y su markup: corrígelo en Kepler antes de proponer`);
   const tramosMalos = e.tramos.filter((t) => tramoCumple(t, f, primerRenglonDeLista(e.lista)) === false);
-  if (tramosMalos.length) plan.motivos.push(`${tramosMalos.length} tramo(s) de volumen no salen de la fórmula por ningún camino de Kepler: el producto no se habilita (§2.6)`);
+  if (tramosMalos.length) plan.motivos.push(`${tramosMalos.length === 1 ? 'un precio por volumen no sale' : `${tramosMalos.length} precios por volumen no salen`} de su costo y su markup: este producto todavía no se cambia desde aquí`);
   if (plan.motivos.length) return plan;
   const primeroHoy = primerRenglonDeLista(e.lista);
   const desalineados = [0, 1, 2].filter((p) => activos[p] && primeroHoy && !mismo(f.costos[p], primeroHoy.totales[p] ?? null));
   if (desalineados.length)
-    plan.avisos.push(`la ficha no tiene el costo del primer renglón de la lista en el peldaño ${desalineados.map((p) => p + 1).join(', ')}: al guardar, Kepler lo copia y el precio se mueve aunque el cambio sea otro`);
+    plan.avisos.push(`el costo de la ficha por ${lasUnidades(f, desalineados)} no es el de la lista del proveedor: al guardar, Kepler copia el de la lista y el precio también se mueve`);
 
   // 1 · La lista y el costo que la ficha va a copiar.
   const lista = e.lista.map((r) => ({ ...r }));
   if (propuesta.kind === 'supplier_cost' || propuesta.kind === 'branch_cost') {
     const r = lista.find((x) => x.proveedor === propuesta.proveedor);
-    if (!r) { plan.motivos.push(`el proveedor ${propuesta.proveedor} no tiene renglón en la lista de esta base`); return plan; }
+    if (!r) { plan.motivos.push(`el proveedor ${propuesta.proveedor} no está en la lista de proveedores de esta sucursal`); return plan; }
     const hoy = r.costo == null ? null : totalesDeLista(r.costo, r.descuentos, f.factores);
     if (!hoy || [0, 1, 2].some((i) => !mismo(hoy[i], r.totales[i] ?? '0') && !(n(hoy[i]) === 0 && !(n(r.totales[i]) > 0)))) {
-      plan.motivos.push(`el renglón del proveedor ${propuesta.proveedor} no sale de su costo y sus descuentos (puede traer un tercer descuento, que el ODS no lee): se lee de Kepler antes de escribir`);
+      plan.motivos.push(`el renglón del proveedor ${propuesta.proveedor} no sale de su costo y sus descuentos: puede traer un tercer descuento; revísalo en Kepler`);
       return plan;
     }
     const totales = totalesDeLista(propuesta.costo, propuesta.descuentos, f.factores);
@@ -282,11 +290,11 @@ export function armarPlanDePrecioEnServidor(e: EstadoDePrecioEnServidor, propues
     poner('kdii', '', 'c8', f.proveedor, k); // la forma fija al proveedor guardado como el de la ficha
   }
   const primero = primerRenglonDeLista(lista);
-  if (!primero) { plan.motivos.push('el producto no tiene renglón en la lista del proveedor'); return plan; }
+  if (!primero) { plan.motivos.push('el producto no tiene proveedor en la lista de proveedores'); return plan; }
   const porLista = propuesta.kind === 'supplier_cost' || propuesta.kind === 'branch_cost';
   const otroPrimero = porLista && primero.proveedor !== (propuesta as { proveedor: string }).proveedor;
   if (otroPrimero)
-    plan.avisos.push(`el primer renglón de la lista es de otro proveedor (${primero.proveedor}): la ficha conserva ese costo y su precio. Kepler recalcularía los tramos con el costo de este proveedor; la Suite no los toca`);
+    plan.avisos.push(`el primer proveedor de la lista es otro (${primero.proveedor}): la ficha se queda con su costo y su precio, y los precios por volumen no cambian`);
   const costos = primero.totales.map((t) => (t == null ? null : redondearDecimal(t, 2))) as Tres<string | null>;
 
   // 2 · Los markups.
@@ -298,7 +306,7 @@ export function armarPlanDePrecioEnServidor(e: EstadoDePrecioEnServidor, propues
       const objetivo = propuesta.precios[p];
       if (objetivo == null || !activos[p]) continue;
       const m = despejarMarkup(objetivo, costos[p] ?? '0', f.iva, f.ieps);
-      if (m == null) { plan.motivos.push(`ningún markup de 4 decimales da ${objetivo} en el peldaño ${p + 1}`); continue; }
+      if (m == null) { plan.motivos.push(`ningún markup da exactamente $${objetivo} por ${unidadDe(f, p)}: prueba con otro precio`); continue; }
       markups[p] = m;
     }
   } else if (propuesta.kind === 'branch_cost') {
@@ -306,7 +314,7 @@ export function armarPlanDePrecioEnServidor(e: EstadoDePrecioEnServidor, propues
     for (const p of [0, 1, 2]) {
       if (!activos[p] || f.precios[p] == null) continue;
       const m = despejarMarkup(f.precios[p] as string, costos[p] ?? '0', f.iva, f.ieps);
-      if (m == null) { plan.motivos.push(`con el costo nuevo ningún markup conserva el precio ${f.precios[p]} del peldaño ${p + 1}`); continue; }
+      if (m == null) { plan.motivos.push(`con el costo nuevo ningún markup conserva el precio de $${f.precios[p]} por ${unidadDe(f, p)}`); continue; }
       markups[p] = m;
     }
   }
@@ -318,7 +326,7 @@ export function armarPlanDePrecioEnServidor(e: EstadoDePrecioEnServidor, propues
   for (const p of [0, 1, 2]) {
     if (!activos[p]) continue;
     const costo = costos[p], m = markups[p];
-    if (costo == null || m == null) { plan.motivos.push(`el peldaño ${p + 1} no tiene costo en la lista o markup en la ficha`); continue; }
+    if (costo == null || m == null) { plan.motivos.push(`la ${unidadDe(f, p)} no tiene costo en la lista o markup en la ficha`); continue; }
     poner('kdii', '', ['c77', 'c78', 'c79'][p], f.costos[p], costo);
     const pv = precioKepler(costo, m, f.iva, f.ieps);
     precios[p] = pv.guardado;

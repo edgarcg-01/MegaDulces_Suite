@@ -29,6 +29,11 @@ describe('[CPK.1.3] cada acto con su clave', () => {
     expect(alguna('proponer')).toEqual([]);
   });
 
+  it('[CPK.1.4] subir la evidencia exige PROPONER: quien sólo aprueba no sube archivos', () => {
+    expect(todas('subirEvidencia')).toEqual([P]);
+    expect(alguna('subirEvidencia')).toEqual([]);
+  });
+
   it('⭐ aprobar y rechazar exigen APROBAR; ⛔ no aceptan PROPONER', () => {
     for (const m of ['aprobar', 'rechazar'] as Metodo[]) {
       expect(todas(m)).toEqual([A]);
@@ -45,7 +50,7 @@ describe('[CPK.1.3] cada acto con su clave', () => {
   });
 
   it('⛔ las escrituras no entran por god-mode (D4 nombra quién propone y quién aprueba); leer sí', () => {
-    for (const m of ['proponer', 'aprobar', 'rechazar', 'cancelar'] as Metodo[]) expect(meta(SIN_GOD_MODE_KEY, m)).toBe(true);
+    for (const m of ['proponer', 'subirEvidencia', 'aprobar', 'rechazar', 'cancelar'] as Metodo[]) expect(meta(SIN_GOD_MODE_KEY, m)).toBe(true);
     for (const m of ['listar', 'estado', 'vistaPrevia', 'detalle'] as Metodo[]) expect(meta(SIN_GOD_MODE_KEY, m)).toBeFalsy();
   });
 
@@ -69,7 +74,9 @@ describe('[CPK.1.3] las claves nuevas están bien colocadas', () => {
     }
   });
 
-  it('tienen casa en el árbol, en Compras, y sin ruta hasta que llegue la pantalla (C3)', () => {
+  // `[CPK.1.4]` La pantalla vive como pestaña del Catálogo de Compras: el nodo sigue sin ruta para no volverse puerta
+  // de entrada (aterrizaje) de los cinco roles que reciben las claves.
+  it('tienen casa en el árbol, en Compras, y sin ruta: la pantalla es una pestaña del Catálogo', () => {
     const compras = AUTHZ_TREE.flatMap((app) => app.projects).find((p) => p.id === 'compras');
     const modulo = compras?.modules.find((m) => m.id === 'compras-cambios-precio');
     expect(modulo?.manage).toEqual([P, A]);

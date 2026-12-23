@@ -1865,6 +1865,21 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.CATALOGO_FICHAS_REVISAR)]
       },
       {
+        // [CPK.1.4] Cambios de costo y precio: lo que espera decisión y lo aprobado para capturarlo en el Concentrador.
+        // La abre quien propone o quien aprueba: las dos claves son actos, y cualquiera de las dos ve la bandeja.
+        path: 'catalogo/cambios',
+        loadComponent: () => import('./modules/compras/pages/compras-cambios-precio.component').then(m => m.ComprasCambiosPrecioComponent),
+        canActivate: [anyPermissionGuard(Permission.COMMERCIAL_PRICE_CHANGE_PROPONER, Permission.COMMERCIAL_PRICE_CHANGE_APROBAR)]
+      },
+      {
+        // [CPK.1.4] Proponer un cambio de costo o precio: sólo quien propone (quien sólo aprueba no captura).
+        path: 'catalogo/cambios/nuevo',
+        loadComponent: () => import('./modules/compras/pages/compras-cambio-precio-nuevo.component').then(m => m.ComprasCambioPrecioNuevoComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_PRICE_CHANGE_PROPONER)],
+        // Lo tecleado no se pierde al navegar: la captura dice si tiene un cambio sin proponer.
+        canDeactivate: [unsavedChangesGuard]
+      },
+      {
         // [NP.22] Productos nuevos se unio a Productos (decision de David, 2026-11-04): «Mostrar › Productos nuevos».
         // La ruta vieja NO se rompe: marcadores y enlaces aterrizan en la lista con el filtro puesto, conservando lo
         // demas de la URL (p. ej. ?resultado=sacar). El permiso lo pide la ruta destino (el mismo del catalogo).

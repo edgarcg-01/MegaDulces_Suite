@@ -4,13 +4,17 @@ import {
   armarPlanDePrecio,
   cambiarEstado,
   fichasDistintasEntreServidores,
+  detectarTipo,
   historialDeEstados,
+  ObjectStorageService,
+  sanitizarNombre,
   TenantContextService,
   TenantKnexService,
   TransicionNoPermitida,
   type EstadoDePrecioEnServidor,
 } from '@megadulces/platform-core';
 import {
+  PRODUCT_PRICE_EVIDENCE_MAX_BYTES,
   PRODUCT_PRICE_MONEY,
   type DecideProductPriceChangeDto,
   type ProductPriceActiveChangeDto,
@@ -21,12 +25,14 @@ import {
   type ProductPriceChangePlanDto,
   type ProductPriceChangeStatus,
   type ProductPriceChangeSummaryDto,
+  type ProductPriceEvidenceDto,
   type ProductPriceStateDto,
   type ProposeProductPriceChangeDto,
 } from '@megadulces/contracts';
 import {
   armarEstados,
   casillasAFilas,
+  ESTADO_ACTIVO,
   estadoADto,
   faltantes,
   filasAPlan,
@@ -52,6 +58,21 @@ const MAQUINA = 'product_price_change';
 /** ⛔ Súbela cuando cambie el armador (`precio-producto.armador.ts`): el plan guardado se reproduce con su versión. */
 export const VERSION_DEL_ARMADOR = 'CPK.1.2@2026-12-21';
 const ESTADOS: ProductPriceChangeStatus[] = ['proposed', 'approved', 'rejected', 'cancelled', 'expired', 'captured'];
+/** `[CPK.1.4]` Dónde vive la evidencia en el almacenamiento privado. Sólo lo que está aquí se firma para abrirse. */
+const CARPETA_DE_EVIDENCIA = 'cpk/evidencia';
+
+/** `[CPK.1.4]` Lo que entrega el interceptor de archivos (multer) por cada archivo subido. */
+export interface ArchivoDeEvidencia {
+  originalname?: string;
+  buffer?: Buffer;
+  size?: number;
+}
+
+/** `[CPK.1.4]` Lo que se guardó en `inputs.servers` al proponer: la ficha de cada base tal como se leyó. */
+interface FichaGuardada {
+  ficha?: { proveedor?: string; unidades?: [string | null, string | null, string | null]; iva?: string | null; ieps?: string | null };
+  lista?: { proveedor?: string }[];
+}
 
 interface Lectura {
   estados: EstadoDePrecioEnServidor[];
@@ -107,6 +128,7 @@ export class ProductPriceChangesService {
   constructor(
     private readonly tk: TenantKnexService,
     private readonly tenantCtx: TenantContextService,
+    private readonly storage: ObjectStorageService,
   ) {}
 
   private usuario(): string {
@@ -148,12 +170,30 @@ export class ProductPriceChangesService {
     return { id: r.id, folio: folioDe(r.number), status: r.status, kind: r.kind, proposed_by: r.nombre ?? null };
   }
 
+  /**
+   * `[CPK.1.4]` El nombre de cada proveedor, del catálogo de la Suite (la misma clave que Kepler). Lo que no está en el
+   * catálogo no se inventa: la pantalla muestra la clave.
+   */
+  private async nombresDeProveedores(trx: Knex.Transaction, codigos: Iterable<string>): Promise<Record<string, string>> {
+    const claves = [...new Set([...codigos].map((c) => String(c ?? '').trim()).filter(Boolean))];
+    if (!claves.length) return {};
+    const filas = (await trx('catalog.suppliers')
+      .where('tenant_id', this.tenantCtx.requireTenantId())
+      .whereNull('deleted_at')
+      .whereRaw(`btrim(code) IN (${claves.map(() => '?').join(', ')})`, claves)
+      .select(trx.raw('btrim(code) AS code'), trx.raw('btrim(name) AS name'))) as { code: string; name: string | null }[];
+    const nombres: Record<string, string> = {};
+    for (const f of filas) if (f.name && !nombres[f.code]) nombres[f.code] = f.name;
+    return nombres;
+  }
+
   async estado(codigoCrudo: string): Promise<ProductPriceStateDto> {
     const codigo = String(codigoCrudo ?? '').trim();
     if (!codigo) throw new BadRequestException('Falta la clave del producto.');
     return this.tk.run(async (trx) => {
       const l = await this.leer(trx, codigo);
       const activo = await this.activo(trx, codigo);
+      const nombres = await this.nombresDeProveedores(trx, l.estados.flatMap((e) => [e.ficha.proveedor, ...e.lista.map((r) => r.proveedor)]));
       return {
         product_code: codigo,
         description: l.estados.find((e) => e.ficha.descripcion)?.ficha.descripcion ?? '',
@@ -163,8 +203,36 @@ export class ProductPriceChangesService {
         missing_servers: l.faltantes,
         mismatched_fields: l.distintos,
         active_change: activo,
+        supplier_names: nombres,
       };
     });
+  }
+
+  /**
+   * `[CPK.1.4]` Sube la lista o la factura del proveedor al almacenamiento privado y devuelve su llave, que la propuesta
+   * guarda en `evidence_url`. Se valida lo que el archivo ES (sus primeros bytes), no lo que dice ser: sólo PDF e
+   * imagen, hasta 10 MB. Corre sin transacción: no toca la base.
+   */
+  async subirEvidencia(archivo: ArchivoDeEvidencia | undefined): Promise<ProductPriceEvidenceDto> {
+    this.usuario();
+    const buffer = archivo?.buffer;
+    if (!buffer?.length) throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: 'FALTA_EL_ARCHIVO', message: 'Falta el archivo de la lista o la factura.' });
+    if (buffer.length > PRODUCT_PRICE_EVIDENCE_MAX_BYTES) {
+      throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: 'ARCHIVO_GRANDE', message: 'El archivo pasa de 10 MB.' });
+    }
+    const tipo = detectarTipo(buffer);
+    if (!tipo) throw new BadRequestException({ statusCode: 400, error: 'Bad Request', code: 'TIPO_NO_PERMITIDO', message: 'Sólo se aceptan PDF o imagen.' });
+    const nombre = sanitizarNombre(archivo?.originalname, tipo);
+    const { key } = await this.storage.putBuffer(buffer, tipo, CARPETA_DE_EVIDENCIA, nombre);
+    return { key, file_name: nombre, content_type: tipo };
+  }
+
+  /** `[CPK.1.4]` El enlace para abrir la evidencia: la llave propia se firma por 10 minutos; un enlace externo va tal cual. */
+  private async enlaceDeEvidencia(evidencia: string | null): Promise<string | null> {
+    const e = (evidencia ?? '').trim();
+    if (!e) return null;
+    if (e.startsWith(`${CARPETA_DE_EVIDENCIA}/`)) return (await this.storage.signedUrl(e, 600)) || null;
+    return /^https?:\/\//i.test(e) ? e : null;
   }
 
   // ── El plan ────────────────────────────────────────────────────────────────────────────────
@@ -220,7 +288,7 @@ export class ProductPriceChangesService {
           if (mismo) return this.resultado(previo, 'already', 'Ya estaba propuesto: no se duplicó.');
           throw new ConflictException({
             statusCode: 409, error: 'Conflict', code: 'CAMBIO_ACTIVO',
-            message: `El producto ya tiene el cambio ${folioDe(previo.number)} en «${previo.status}»: se decide o se cancela antes de proponer otro.`,
+            message: `El producto ya tiene el cambio ${folioDe(previo.number)} ${ESTADO_ACTIVO[previo.status] ?? 'abierto'}: decídelo o cancélalo antes de proponer otro.`,
           });
         }
 
@@ -252,13 +320,14 @@ export class ProductPriceChangesService {
         await trx(CASILLA).insert(filas.map((f) => ({ ...f, tenant_id: tenantId, change_id: c.id, created_by: uid, updated_by: uid })));
 
         if (seAplicaSinSegundaFirma(v)) {
-          const nota = 'D4: costo de la lista con su evidencia; conserva el markup y lo aplica Compras sin segunda firma';
+          // D4: este texto queda en la historia y en «Decidió», que se leen en la pantalla (regla 18: sin palabras del proyecto).
+          const nota = 'Aprobado al proponer: trae la lista del proveedor y conserva el markup';
           await cambiarEstado(trx, {
             machine: MAQUINA, table: CAMBIO, id: c.id, to: 'approved', actor: uid, reason: nota, nombre: `El cambio ${folioDe(c.number)}`,
             set: { decided_by: uid, decided_at: trx.fn.now(), decision_note: nota, updated_by: uid, updated_at: trx.fn.now() },
           });
           this.logger.log(`[CPK.1.3] ${folioDe(c.number)} ${v.codigo}: ${filas.length} casillas, aplicado por D4`);
-          return this.resultado({ ...c, status: 'approved' }, 'done', 'Aplicado sin segunda firma (D4): ya se puede capturar en el Concentrador.');
+          return this.resultado({ ...c, status: 'approved' }, 'done', 'Aprobado sin segunda firma porque trae la lista del proveedor: ya se puede capturar en el Concentrador.');
         }
         this.logger.log(`[CPK.1.3] ${folioDe(c.number)} ${v.codigo}: ${filas.length} casillas, propuesto`);
         return this.resultado(c, 'done', 'Propuesto: espera la aprobación de Jefe de Compras, Dirección o Jefe de Mercadotecnia.');
@@ -304,7 +373,7 @@ export class ProductPriceChangesService {
           const motivo = 'lo vivo en Kepler cambió desde que se propuso: el plan guardado ya no corresponde';
           await cambiarEstado(trx, { machine: MAQUINA, table: CAMBIO, id, to: 'expired', actor: uid, reason: motivo, nombre, set: { updated_by: uid, updated_at: trx.fn.now() } });
           this.logger.warn(`[CPK.1.3] ${folioDe(c.number)} vencido al aprobar: ${motivo}`);
-          return this.resultado({ ...c, status: 'expired' }, 'expired', `Se venció: ${motivo}. Hay que proponerlo de nuevo con lo que hay hoy.`);
+          return this.resultado({ ...c, status: 'expired' }, 'expired', 'Se venció: Kepler cambió desde que se propuso. Propónlo de nuevo con lo que hay hoy.');
         }
       }
       await cambiarEstado(trx, {
@@ -362,8 +431,11 @@ export class ProductPriceChangesService {
   }
 
   private columnas(trx: Knex.Transaction) {
+    const quien = this.tenantCtx.get()?.userId ?? null;
     return [
       'c.id', 'c.number', 'c.product_code', 'c.kind', 'c.branch', 'c.status', 'c.reason', 'c.created_at', 'c.decided_at',
+      // `[CPK.1.4]` Para que la pantalla no ofrezca decidir lo propio; el servidor lo niega igual.
+      trx.raw(`COALESCE(c.created_by = ?::uuid, false) AS mine`, [quien]),
       trx.raw(`COALESCE(NULLIF(btrim(p.nombre), ''), NULLIF(btrim(p.username), '')) AS proposed_by`),
       trx.raw(`COALESCE(NULLIF(btrim(d.nombre), ''), NULLIF(btrim(d.username), '')) AS decided_by_name`),
       // La descripción se lee de Kepler, no se copia: la de la base más baja que tenga la ficha.
@@ -387,6 +459,7 @@ export class ProductPriceChangesService {
       decided_by: (r['decided_by_name'] as string | null) ?? null,
       decided_at: iso(r['decided_at'] as Date | null),
       fields_total: Number(r['fields_total'] ?? 0),
+      proposed_by_me: r['mine'] === true,
     };
   }
 
@@ -401,7 +474,9 @@ export class ProductPriceChangesService {
         if (codigo) b.where('c.product_code', codigo);
         return b;
       };
-      const filas = await filtrar(this.base(trx).select(this.columnas(trx))).orderBy('c.created_at', 'desc').limit(limite).offset(desde);
+      // Lo que espera decisión, del más antiguo al más nuevo: si se topa, quedan fuera los más nuevos, no los urgentes.
+      const orden = estado === 'proposed' ? 'asc' : 'desc';
+      const filas = await filtrar(this.base(trx).select(this.columnas(trx))).orderBy('c.created_at', orden).limit(limite).offset(desde);
       const total = await filtrar(trx(`${CAMBIO} as c`)).count<{ n: string }[]>({ n: '*' });
       const porEstado = await (codigo ? trx(CAMBIO).where('product_code', codigo) : trx(CAMBIO))
         .select('status').count<{ status: string; n: string }[]>({ n: '*' }).groupBy('status');
@@ -414,7 +489,7 @@ export class ProductPriceChangesService {
   async detalle(id: string): Promise<ProductPriceChangeDetailDto> {
     return this.tk.run(async (trx) => {
       const r = (await this.base(trx)
-        .select([...this.columnas(trx), 'c.proposed', 'c.evidence_url', 'c.decision_note', 'c.planner_version', 'c.captured_at', 'c.match'])
+        .select([...this.columnas(trx), 'c.inputs', 'c.proposed', 'c.evidence_url', 'c.decision_note', 'c.planner_version', 'c.captured_at', 'c.match'])
         .where('c.id', id)
         .first()) as Record<string, unknown> | undefined;
       if (!r) throw new NotFoundException('El cambio no existe.');
@@ -425,11 +500,26 @@ export class ProductPriceChangesService {
           .select('server', 'kepler_table', 'row_key', 'field', 'old_value', 'planned_value')
           .orderByRaw(`server, CASE kepler_table WHEN 'kdpv_prov_prod' THEN 1 WHEN 'kdii' THEN 2 WHEN 'kdpv_bitacora_precios' THEN 3 ELSE 4 END, row_key, length(field), field`));
       const historia = await historialDeEstados(trx, { tenantId: this.tenantCtx.requireTenantId(), table: CAMBIO, id });
+      // `[CPK.1.4]` Las unidades, los impuestos y los proveedores salen de lo que se leyó al proponer (inputs), no de
+      // una lectura nueva: el plan se dice con la ficha que lo produjo.
+      const leidas = (((r['inputs'] as { servers?: FichaGuardada[] } | null)?.servers) ?? []) as FichaGuardada[];
+      const ficha = leidas.find((s) => s.ficha)?.ficha;
+      const proveedores = [
+        ...leidas.flatMap((s) => [s.ficha?.proveedor ?? '', ...(s.lista ?? []).map((x) => x.proveedor ?? '')]),
+        ...(filas as FilaCasilla[]).filter((f) => f.kepler_table === 'kdpv_prov_prod').map((f) => f.row_key),
+      ];
+      const nombres = await this.nombresDeProveedores(trx, proveedores);
+      const evidencia = (r['evidence_url'] as string | null) ?? null;
       return {
         ...this.resumen(r),
         money: PRODUCT_PRICE_MONEY,
         proposed: (r['proposed'] as Record<string, unknown>) ?? {},
-        evidence_url: (r['evidence_url'] as string | null) ?? null,
+        evidence_url: evidencia,
+        evidence_view_url: await this.enlaceDeEvidencia(evidencia),
+        units: ficha?.unidades ?? [null, null, null],
+        iva: ficha?.iva ?? null,
+        ieps: ficha?.ieps ?? null,
+        supplier_names: nombres,
         decision_note: (r['decision_note'] as string | null) ?? null,
         planner_version: r['planner_version'] as string,
         servers: filasAPlan(filas as FilaCasilla[]),
