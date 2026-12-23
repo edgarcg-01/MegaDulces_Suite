@@ -202,18 +202,21 @@ const dmy = (v: string | null | undefined): string => {
                 @if (g.status !== 'abierta') {
                   <p class="gc-hint">Impresa {{ fechaHora(g.printed_at) }}@if (g.printed_by_name) { por {{ g.printed_by_name }}}@if (g.print_count > 1) { · {{ g.print_count - 1 }} {{ g.print_count === 2 ? 'reimpresión' : 'reimpresiones' }} }. Lo que el repartidor pesque después va en una guía nueva.</p>
                 }
-                <table class="gc-tbl">
-                  <thead><tr><th>Pedido</th><th>Cliente</th><th>Entrega</th><th>Documento Kepler</th><th class="ta-r">Importe</th>@if (g.status !== 'abierta') { <th><span class="sr-only">Acciones</span></th> }</tr></thead>
+                <!-- [MCP.76] En el celular de la cajera (393 px) la tabla se apila en tarjetas con la pieza compartida
+                     (libs/ui-web/src/dense-table.css), igual que «Liquidaciones» abajo: sin desplazarse a lo ancho. -->
+                <div class="dt-scope">
+                <table class="gc-tbl dt-stack">
+                  <thead><tr><th>Pedido</th><th>Cliente</th><th>Entrega</th><th>Documento Kepler</th><th class="ta-r" title="Con impuestos (IVA e IEPS), como el documento de Kepler; si aún no hay documento, el total del pedido.">Importe</th>@if (g.status !== 'abierta') { <th><span class="sr-only">Acciones</span></th> }</tr></thead>
                   <tbody>
                     @for (o of g.orders; track o.order_id) {
                       <tr>
-                        <td class="mono">{{ o.code }}</td>
-                        <td>{{ o.customer_name || '—' }}@if (o.customer_erp_code) { <span class="muted mono"> · {{ o.customer_erp_code }}</span> }@if (grupoOrden(o, g); as gt) { <span class="gc-cobro gc-grp">{{ gt }}</span> }@if (o.order_cancelled && o.status === 'cargado') { <span class="gc-cobro gc-bad">Pedido cancelado: registra su regreso</span> }</td>
-                        <td class="mono">{{ dmy(o.requested_delivery_date) }}</td>
-                        <td class="mono" [class.muted]="!o.folio_digital">{{ o.folio_digital || (o.status === 'cargado' ? 'se elige al entregar' : '—') }}</td>
-                        <td class="ta-r num" [class.gc-tachado]="o.status === 'no_entregado' || o.status === 'regreso'">{{ money(o.document_total ?? o.total) }}</td>
+                        <td role="cell" data-label="Pedido" class="mono">{{ o.code }}</td>
+                        <td role="cell" class="dt-id"><div>{{ o.customer_name || '—' }}@if (o.customer_erp_code) { <span class="muted mono"> · {{ o.customer_erp_code }}</span> }@if (grupoOrden(o, g); as gt) { <span class="gc-cobro gc-grp">{{ gt }}</span> }@if (o.order_cancelled && o.status === 'cargado') { <span class="gc-cobro gc-bad">Pedido cancelado: registra su regreso</span> }</div></td>
+                        <td role="cell" data-label="Entrega" class="mono" [attr.aria-label]="'Entrega ' + dmy(o.requested_delivery_date)">{{ dmy(o.requested_delivery_date) }}</td>
+                        <td role="cell" data-label="Documento Kepler" class="mono" [class.muted]="!o.folio_digital">{{ o.folio_digital || (o.status === 'cargado' ? 'se elige al entregar' : '—') }}</td>
+                        <td role="cell" data-label="Importe con impuestos" class="ta-r num dt-num" [class.gc-tachado]="o.status === 'no_entregado' || o.status === 'regreso'">{{ money(o.document_total ?? o.total) }}</td>
                         @if (g.status !== 'abierta') {
-                          <td class="ta-r">
+                          <td role="cell" class="ta-r dt-actions"><div>
                             @if (o.status === 'entregado') {
                               <span class="gc-ent" [class.dif]="o.delivery_outcome === 'con_diferencia'">{{ o.delivery_outcome === 'con_diferencia' ? 'Entregado con diferencia' : 'Entregado' }}</span>
                               <span class="gc-cobro num">{{ cobroTexto(o.cash_amount, o.transfer_amount) }}@if (o.transfer_ref) { · ref. {{ o.transfer_ref }} }</span>
@@ -223,7 +226,7 @@ const dmy = (v: string | null | undefined): string => {
                             } @else if (regresando() !== o.order_id) {
                               <button type="button" class="gc-link" (click)="abrirRegreso(o.order_id)">Regresó sin entregar</button>
                             }
-                          </td>
+                          </div></td>
                         }
                       </tr>
                       @if (regresando() === o.order_id) {
@@ -240,6 +243,7 @@ const dmy = (v: string | null | undefined): string => {
                     }
                   </tbody>
                 </table>
+                </div>
               </section>
             }
           </div>
@@ -338,7 +342,14 @@ const dmy = (v: string | null | undefined): string => {
     .gc-liq-acc { display:flex; gap:.5rem; flex-wrap:wrap; margin-top:.75rem; }
     .gc-reg td { background:var(--hover-bg); }
     .gc-reg-form { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; font-size:var(--fs-sm); }
-    .gc-reg-form input { min-width:14rem; height:2.25rem; }
+    .gc-reg-form input { flex:1 1 12rem; min-width:0; height:2.25rem; }
+    /* [MCP.76] En pantalla táctil (el celular de la cajera, 393 px) cada toque llega a 44 px (DESIGN.md, Fitts). */
+    @media (pointer: coarse) {
+      .gc-link, .gc-carta { min-height:44px; display:inline-flex; align-items:center; }
+      .gc-fecha input, .gc-reg-form input, .gc-den-in { height:44px; }
+      .gc-guia-op { min-height:44px; }
+      .gc-guia-op input { width:1.25rem; height:1.25rem; }
+    }
     .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); border:0; }
     .ta-r { text-align:right !important; }
     .num, .mono { font-family:var(--font-mono); font-variant-numeric:tabular-nums; white-space:nowrap; }
