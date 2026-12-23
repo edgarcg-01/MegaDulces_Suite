@@ -9,6 +9,7 @@ import { TagModule } from 'primeng/tag';
 import { TooltipModule } from 'primeng/tooltip';
 import type {
   VecinalCashierOrder,
+  VecinalCashierMovementKind,
   VecinalCashiersResponse,
   VecinalDeniedProductRow,
   VecinalDeniedProductsResponse,
@@ -360,7 +361,7 @@ const MOTIVO_SURTIDO: Record<string, string> = Object.fromEntries(MOTIVOS_SURTID
                           <div class="mv-det-h"><span>Debió cobrar en total <b class="mv-mono">{{ dinero(totalDebio(d.data)) }}</b> en {{ d.data.length }} {{ d.data.length === 1 ? 'pedido' : 'pedidos' }}</span></div>
                           <div class="mv-tw">
                             <table class="mv-tabla">
-                              <thead><tr><th>Pedido</th><th>Cliente</th><th>Revisó</th><th class="comm-num">Espera</th><th>Qué quedó</th><th class="comm-num">Antes</th><th class="comm-num">Debió cobrar</th></tr></thead>
+                              <thead><tr><th>Pedido</th><th>Cliente</th><th>Revisó</th><th class="comm-num">Espera</th><th>Qué quedó</th><th>Qué hizo la caja</th><th>Cobro</th><th class="comm-num">Antes</th><th class="comm-num">Debió cobrar</th></tr></thead>
                               <tbody>
                                 @for (o of d.data; track o.order_id) {
                                   <tr>
@@ -376,6 +377,33 @@ const MOTIVO_SURTIDO: Record<string, string> = Object.fromEntries(MOTIVOS_SURTID
                                           <span class="mv-imp">{{ notaCaja(l) }}</span>
                                         }
                                       </span>
+                                    </td>
+                                    <!-- [MCP.77] D2: cada cambio de la caja, con su motivo. Ausente = servidor anterior (se dice). -->
+                                    <td class="mv-ancho">
+                                      @if (o.movements === undefined) {
+                                        <span class="mv-mini">Sin dato</span>
+                                      } @else if (!o.movements.length) {
+                                        <span class="mv-mini">Sin cambios</span>
+                                      } @else {
+                                        <ul class="mv-movs">
+                                          @for (m of o.movements; track $index) {
+                                            <li>
+                                              <b>{{ verboMov(m.kind) }}</b> {{ m.quantity }} {{ m.unit }} {{ m.product_name }}@if (m.for_product_name) { <span class="mv-mini">en lugar de {{ m.for_product_name }}</span>}
+                                              @if (m.reason) { <span class="mv-mini">· {{ m.reason }}{{ m.reason_note ? ': ' + m.reason_note : '' }}</span> }
+                                            </li>
+                                          }
+                                        </ul>
+                                      }
+                                    </td>
+                                    <!-- [MCP.77] D3: el ticket de Kepler y cómo se cobró; lo que no se guardó dice «sin dato», no «efectivo». -->
+                                    <td class="mv-nw">
+                                      @if (o.ticket === undefined) {
+                                        <span class="mv-mini">Sin dato</span>
+                                      } @else if (o.ticket === null) {
+                                        <span class="mv-mini">Sin cobrar</span>
+                                      } @else {
+                                        <b>{{ medioTxt(o.ticket.payment_method) }}</b><span class="mv-mini mv-mono">{{ o.ticket.folio_digital }}</span>
+                                      }
                                     </td>
                                     <td class="comm-num">{{ o.total_before !== null ? dinero(o.total_before) : '—' }}</td>
                                     <td class="comm-num"><b>{{ dinero(o.should_charge) }}</b></td>
@@ -525,6 +553,7 @@ const MOTIVO_SURTIDO: Record<string, string> = Object.fromEntries(MOTIVOS_SURTID
     .mv-q { text-align: right; font-family: var(--font-mono); }
     .mv-pn { overflow: hidden; text-overflow: ellipsis; }
     .mv-sku { margin-left: var(--sp-1); font-family: var(--font-mono); color: var(--text-muted); }
+    .mv-movs { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
     .mv-imp { text-align: right; font-family: var(--font-mono); color: var(--text-muted); }
     .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   `],
@@ -737,6 +766,14 @@ export class ComercialMonitoreoVecinalComponent implements OnInit {
     if (l.substitutes_for) return `en lugar de ${l.substitutes_for}`;
     if (l.picked < l.ordered) return `faltó ${+(l.ordered - l.picked).toFixed(3)}`;
     return '✓';
+  }
+  /** `[MCP.77]` El verbo de cada movimiento de la caja. */
+  verboMov(k: VecinalCashierMovementKind): string {
+    return ({ completo: 'Completó', no_hubo: 'No hubo', quito: 'Quitó', devolvio: 'Devolvió', de_mas: 'Se quedó de más', cambio: 'Cambió por', agrego: 'Agregó' } as const)[k];
+  }
+  /** `[MCP.77]` El medio de pago en palabras; `null` = la Suite no lo guardó (cobro anterior o ticket ligado a mano). */
+  medioTxt(m: 'cash' | 'credit_card' | 'debit_card' | 'transfer' | null): string {
+    return m === 'cash' ? 'Efectivo' : m === 'credit_card' ? 'Tarjeta de crédito' : m === 'debit_card' ? 'Tarjeta de débito' : m === 'transfer' ? 'Transferencia' : 'Medio sin dato';
   }
   notaCaja(l: VecinalMonitorLine): string {
     if (l.final == null) return '';

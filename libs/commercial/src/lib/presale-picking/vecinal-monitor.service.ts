@@ -18,6 +18,7 @@ import {
   cajaAjusto,
   iso,
   lineasDelPedido,
+  movimientosDeCaja,
   minutos,
   periodoDe,
   resumenCajeras,
@@ -131,6 +132,7 @@ export class VecinalMonitorService {
         .limit(TOPE_DETALLE + 1)) as Fila[];
       const corte = filas.slice(0, TOPE_DETALLE);
       const lineas = await this.lineas(trx, corte);
+      const tickets = await this.ticketsLigados(trx, corte.map((f) => f.order_id));
       return {
         period,
         total: filas.length > TOPE_DETALLE ? await this.contar(trx, almacenes, 'pp.reviewed_by', userId, 'pp.reviewed_at', period) : filas.length,
@@ -146,6 +148,8 @@ export class VecinalMonitorService {
           total_before: f.review ? Number(f.review.total_before) : null,
           should_charge: f.review ? Number(f.review.total_after) : Number(f.total),
           lines: lineas(f),
+          movements: movimientosDeCaja(f.review),
+          ticket: tickets.get(f.order_id) ?? null,
         })),
       };
     });
@@ -282,6 +286,21 @@ export class VecinalMonitorService {
     const r = (await this.picks(trx, almacenes).clearSelect().where(quien, userId).modify((q) => this.enPeriodo(q, cuando, p))
       .count({ n: '*' }).first()) as { n: string | number } | undefined;
     return Number(r?.n ?? 0);
+  }
+
+  /** `[MCP.77]` D3: el ticket de Kepler ligado (vivo) de cada pedido y con qué medio lo cobró la Suite. */
+  private async ticketsLigados(
+    trx: Knex.Transaction, ids: string[],
+  ): Promise<Map<string, NonNullable<VecinalCashierOrder['ticket']>>> {
+    if (!ids.length) return new Map();
+    const filas = (await trx('commercial.order_kepler_documents')
+      .whereIn('order_id', ids).whereNull('unlinked_at')
+      .select('order_id', 'folio_digital', 'payment_method')) as Array<{ order_id: string; folio_digital: string; payment_method: string | null }>;
+    const medios = ['cash', 'credit_card', 'debit_card', 'transfer'] as const;
+    return new Map(filas.map((r) => [r.order_id, {
+      folio_digital: r.folio_digital,
+      payment_method: (medios as readonly string[]).includes(r.payment_method ?? '') ? r.payment_method as (typeof medios)[number] : null,
+    }]));
   }
 
   /** Arma, para cada pedido, sus productos como los dejó cada etapa (una sola lectura de renglones). */

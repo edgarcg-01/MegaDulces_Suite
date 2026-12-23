@@ -23,11 +23,12 @@ import { relojMx } from '../warehouse-orders/warehouse-orders.engine';
 import { CommercialOrdersService } from '../commercial-orders/commercial-orders.service';
 import { estadoDeProductos, type EstadoEnSucursal } from '../commercial-inventory/stock-state';
 import { PresalePickingService } from './presale-picking.service';
-import { RevisionInvalida, armarRenglonesRevision, buscarEnRenglones, codigosDeFicha, planearRevision, unidadDelSustituto, validarSustitutos, type RenglonVivo } from './presale-review.engine';
+import { RevisionInvalida, armarRenglonesRevision, buscarEnRenglones, codigosDeFicha, planearRevision, unidadDelSustituto, validarAgregados, validarSustitutos, type RenglonVivo } from './presale-review.engine';
 import { unidadesDeEscalera } from './presale-substitute.engine';
 import { kdiiPorSku } from '../shared/kdii-lectura';
 import { DiaInvalido, diaDeConsulta } from './bandeja-dia';
-import { MOTIVOS_CAJA, MOTIVO_OBLIGATORIO_EN_SERVIDOR } from '@megadulces/contracts';
+import { MOTIVOS_AGREGAR_EN_CAJA, MOTIVOS_CAJA, MOTIVO_OBLIGATORIO_EN_SERVIDOR } from '@megadulces/contracts';
+import type { PresaleReviewAddCandidatesResponse } from '@megadulces/contracts';
 import { columnasPeticionQuitar, peticionQuitarDe, type FilaPeticionQuitar } from './peticion-quitar';
 import { MotivoInvalido, armarJustificantes, conMotivosEnRevision, exigirMotivosDeRenglones, motivosPorRenglon } from '../commercial-orders/justificantes.engine';
 import { historiaDeCambios } from '../commercial-orders/justificantes.lectura';
@@ -302,8 +303,18 @@ export class PresaleReviewService {
         if (e instanceof RevisionInvalida) throw new BadRequestException(e.message);
         throw e;
       }
+      // [MCP.77] D1: lo que la caja agrega sin que faltara nada, con su motivo. Se valida ANTES de escribir nada.
+      let agregados: ReturnType<typeof validarAgregados>;
+      try {
+        agregados = validarAgregados((dto as { additions?: Array<Record<string, unknown>> })?.additions, renglones, sustitutos, MOTIVOS_AGREGAR_EN_CAJA);
+      } catch (e) {
+        if (e instanceof RevisionInvalida) throw new BadRequestException(e.message);
+        throw e;
+      }
       // [MCP.49][MCP.50] La unidad y su factor salen de la escalera de Kepler de la sucursal, no de la pantalla.
       const unidadesPuestas = await this.unidadesDeSustitutos(trx, String(fila['warehouse_id']), sustitutos, plan, renglones);
+      const unidadesAgregadas = await this.unidadesDeSustitutos(trx, String(fila['warehouse_id']),
+        agregados.map((a) => ({ ...a, for_key: '', for_product_name: 'lo agregado' })), plan, renglones);
       let totales = { total_before: Number(fila['total']), total_after: Number(fila['total']) };
       const ajustar = async (): Promise<void> => {
         if (plan.cambia) totales = await this.orders.ajustarTrasRevision(trx, orderId, plan, `revisión en caja: ${nombre}`);
@@ -312,6 +323,22 @@ export class PresaleReviewService {
       // antes lo dejaba sin renglones y `ajustarTrasRevision` lo rechaza (con razón). Todo va en la misma transacción.
       if (!sustitutos.length) await ajustar();
       const puestos: NonNullable<PresaleReviewResult['substitutes']> = [];
+      const agregadosEscritos: NonNullable<PresaleReviewResult['added']> = [];
+      if (agregados.length) {
+        // [MCP.77] Entran por la misma pieza que el cambio: precio de Kepler de la sucursal; sin precio, no se escribe nada.
+        const escritos = await this.orders.agregarSustitutos(trx, orderId, agregados.map((x, i) => ({
+          product_id: x.product_id, quantity: x.quantity, qty_unit: unidadesAgregadas[i].unit, qty_factor: unidadesAgregadas[i].factor,
+          for_product_name: '',
+          notes: `Agregado en caja: ${MOTIVOS_AGREGAR_EN_CAJA.find((m) => m.key === x.reason)?.label ?? x.reason}${x.reason_note ? ` (${x.reason_note})` : ''}`,
+        })));
+        const nombres = new Map((await trx('catalog.products').whereIn('id', agregados.map((x) => x.product_id)).select('id', 'nombre'))
+          .map((p: { id: string; nombre: string }) => [p.id, p.nombre] as const));
+        agregados.forEach((x, i) => agregadosEscritos.push({
+          product_id: x.product_id, product_name: nombres.get(x.product_id) ?? '', quantity: x.quantity, unit: unidadesAgregadas[i].unit,
+          line_total: escritos[i]?.line_total ?? 0, reason: x.reason, ...(x.reason_note ? { reason_note: x.reason_note } : {}),
+        }));
+        if (!sustitutos.length) totales = { total_before: totales.total_before, total_after: await this.orders.recalcularTotalEnTrx(trx, orderId) };
+      }
       if (sustitutos.length) {
         // El precio es el de Kepler de la sucursal (MCP.13): sin precio, se rechaza y no se escribe nada.
         const escritos = await this.orders.agregarSustitutos(trx, orderId, sustitutos.map((x, i) => ({
@@ -343,10 +370,11 @@ export class PresaleReviewService {
       }
       // [MCP.54] Dónde se deja: piso si lleva caja, bulto o cubeta; repisa si todo va en bolsa. No tumba la revisión.
       const lugar = await this.asignarLugar(trx, String(fila['warehouse_id']), [
-        ...plan.lines.filter((l) => l.final > 1e-9).map((l) => l.unit), ...puestos.map((p) => p.unit),
+        ...plan.lines.filter((l) => l.final > 1e-9).map((l) => l.unit), ...puestos.map((p) => p.unit), ...agregadosEscritos.map((p) => p.unit),
       ]);
       const review: PresaleReviewResult = {
         lines: conMotivosEnRevision(plan.lines, motivos), ...totales, ...(puestos.length ? { substitutes: puestos } : {}),
+        ...(agregadosEscritos.length ? { added: agregadosEscritos } : {}),
         place: lugar.place,
       };
       if (cambiados.length) review.swapped = cambiados;
@@ -361,7 +389,7 @@ export class PresaleReviewService {
         } : {}),
         updated_at: trx.fn.now(),
       });
-      if (plan.cambia || puestos.length) {
+      if (plan.cambia || puestos.length || agregadosEscritos.length) {
         const completos = plan.lines.filter((l) => l.resolution === 'completo').length;
         const titulo = completos ? `La caja completó ${completos} ${completos === 1 ? 'producto' : 'productos'}` : 'La caja ajustó tu pedido';
         this.picking.avisarVendedora(fila, titulo, `${fila['customer_name'] ?? fila['code']} · nuevo total ${totales.total_after.toFixed(2)}`);
@@ -374,6 +402,11 @@ export class PresaleReviewService {
    * `[MCP.50]` Las presentaciones más chicas del mismo producto de un renglón que quedó corto, para contarlo en
    * otra unidad desde la caja. Sólo lectura; es la misma lectura de Surtir (MCP.17) con la llave de la caja.
    */
+  /** `[MCP.77]` D1: qué se puede agregar al pedido desde la caja (nombre, SKU o código), con precio y existencia. */
+  addCandidates(orderId: string, q: string, query: Record<string, unknown> = {}): Promise<PresaleReviewAddCandidatesResponse> {
+    return this.picking.productosParaAgregar(orderId, q, query);
+  }
+
   otherUnits(orderId: string, lineId: string, query: Record<string, unknown> = {}): Promise<PresaleOtherUnitsResponse> {
     return this.picking.otherUnits(orderId, lineId, query);
   }

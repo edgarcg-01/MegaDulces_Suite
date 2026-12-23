@@ -1623,7 +1623,10 @@ export class CommercialOrdersService {
       const quantity = +(Number(it.quantity) * Number(it.qty_factor)).toFixed(4);
       const p = await this.tarificarConMotor(trx, order.warehouse_id, it.product_id, quantity, it.qty_unit, 0);
       if (!p) {
-        throw new BadRequestException(`El producto que pusiste en lugar de «${it.for_product_name}» no tiene precio en Kepler para esta sucursal: elige otro.`);
+        // [MCP.77] Lo agregado en caja no va en lugar de nada.
+        throw new BadRequestException(it.for_product_name
+          ? `El producto que pusiste en lugar de «${it.for_product_name}» no tiene precio en Kepler para esta sucursal: elige otro.`
+          : `Un producto que agregaste no tiene precio en Kepler para esta sucursal: elige otro.`);
       }
       siguiente += 1;
       const [fila] = await trx('commercial.order_lines')
