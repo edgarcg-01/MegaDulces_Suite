@@ -855,6 +855,41 @@ D25 a). Construido el mismo día:
 revisiones guardadas, en sólo lectura y con permiso); si el precio de Kepler que muestra el selector lleva impuestos
 (mismo NO MEDIDO que MCP.46).
 
+### 6.14 MCP.79 — la liquidación con todos los medios, contra los tickets de Kepler (🧪 en código, 2026-12-23)
+
+**El problema.** La liquidación de MCP.7 cuadraba el efectivo contado contra lo que la vendedora *declaró*. Lo que
+entraba por tarjeta, cheque, crédito o retiro no se contaba en ningún lado, y la diferencia contra Kepler se explicaba
+con una nota libre. El arqueo de tienda sí cuenta esos medios; la liquidación no. Decisión del dev: **se cuenta una sola
+vez, en la liquidación** (no en el arqueo de la ruta).
+
+**Qué cambia para la cajera.** Al liquidar escribe el efectivo (por denominación, como antes) y **lo demás que entrega**:
+tarjeta, transferencia, créditos, cheques y retiros. La pantalla suma y lo pone contra el total de los tickets de Kepler:
+«Cuadra», «Faltan $X» o «Sobran $X». Si no cuadra, escoge la incidencia (faltante justificado, billete falso, robo, error
+de cobro, otro) y escribe por qué. Arriba del tope no la puede cerrar ella: la cierra quien autoriza en preventa.
+
+| Capa | Qué | Verificado contra / prueba |
+|---|---|---|
+| C0 | Migración `20261223001905`: `commercial.presale_liquidation_settings` (tolerancia, tope, medios; RLS, `GRANT SELECT` a `app_runtime`, sembrada para el primer tenant) y en `load_guide_liquidations` `counted_media`, `kepler_difference`, `incident_type`, `authorized_by`, `rules`. Cuatro CHECK: los dos modos no se mezclan, la incidencia lleva nota, sin incidencia sólo si se midió y cuadró, arriba del tope hay quién autorizó. El `down` se niega si ya hay liquidaciones nuevas | `load-guide.liquidacion-medios.it.spec.ts`: cada CHECK frena su caso (con prueba de que una fila válida sí entra) |
+| C1 | La regla vive en `libs/contracts/src/money/liquidacion-cuadre.ts` (`cuadreContraKepler`, `motivosParaLiquidar`), la misma para pantalla y servidor | `liquidacion-cuadre.spec.ts`: 16 casos, incluidos los que deben frenar |
+| C2 | `POST liquidar` acepta `counted_media` e `incident_type`; valida montos estrictos, medios de la regla, que los tickets de Kepler no cambiaron desde la vista previa (409), el tope también sin medios (403) y guarda `rules` con `measured`/`balanced`. La vista previa trae la regla y si quien pide puede autorizar | 9 pruebas contra Postgres real, rol `app_runtime`, transacción revertida; con los candados quitados se ponen en rojo |
+| C3 | `/almacen/preventa-guias`, diálogo de liquidar: medios, barra «Recibido vs tickets de Kepler», incidencia, aviso del tope; el historial dice Cuadra / Faltan / Sobran / No medido según lo que decidió la regla. PDF y ticket con el desglose y el veredicto | `check:pantalla` 4 → 4 (0 nuevas), `check:templates`, `ngc` sin errores. **Sin validación visual con la cajera en su equipo** |
+| C4 | Sin cambios de CI | La migración la aplica Edgar en prod, una por una, **antes** de soltar |
+
+**Lo NO MEDIDO.** (1) La pantalla no se ha visto con la cuenta de la cajera en su equipo. (2) La `it.spec` corre sólo en
+local: el job de integración del CI corre las de `libs/finance`. (3) Dos `it.spec` que aplican su migración dentro de una
+transacción chocan (deadlock) si corren en paralelo contra la misma base; en serie pasan.
+
+**Decisiones abiertas (Edgar).**
+- **D-79.1** Arriba del tope, ¿basta la llave de autorizar en preventa, o debe ser una segunda persona distinta de quien
+  liquida (código de un solo uso, como en devoluciones)? Hoy, una encargada que liquida se autoriza a sí misma.
+- **D-79.2** ¿Cada medio distinto del efectivo exige su referencia (últimos dígitos, folio del cheque)? Hoy sólo el monto.
+- **D-79.3** El medio con que Kepler registró el cobro, ¿se captura al cobrar o se queda en la liquidación? Escribir el
+  medio en Kepler es ley 7 (interruptor y ensayo).
+
+**Pendiente para usarse.** Migración en prod; repartir `PREVENTA_DEVOLUCION_AUTORIZAR` a la encargada (hoy no lo tiene
+nadie en prod, así que arriba del tope sólo cerraría superadmin); la app de la vendedora («¿Cómo te pagó?») va en un
+segundo PR.
+
 ## 7. Fuera de alcance
 
 - **Embudo de altas de clientes** (D7): módulo propio, fase aparte. Esta fase sólo **bloquea** el

@@ -197,6 +197,23 @@ export interface LoadGuideLiquidationPreview {
    * sucursal en su Kepler (lo que hay que transferirle). Mismo criterio que `documents_total`.
    */
   by_branch?: LoadGuideLiquidationBranch[];
+  /**
+   * `[MCP.79]` Las reglas del cuadre contra Kepler (`commercial.presale_liquidation_settings`): la
+   * pantalla las usa con `cuadreContraKepler` para mostrar en vivo lo mismo que el servidor decide.
+   */
+  rules?: LiquidationRules;
+  /** `[MCP.79]` true si quien pide puede cerrar una diferencia arriba del tope (quien autoriza en preventa). */
+  can_authorize?: boolean;
+}
+
+/** `[MCP.79]` La regla del cuadre como dato (ley 5), por tenant. */
+export interface LiquidationRules {
+  /** Diferencia en pesos aceptada sin incidencia. */
+  tolerance: number;
+  /** Arriba de esta diferencia absoluta, la cierra quien autoriza en preventa. */
+  authorization_cap: number;
+  /** Los medios que la caja recibe además del efectivo (subconjunto de `MEDIOS_LIQUIDACION`). */
+  media: string[];
 }
 
 /** `[MCP.3.13]` Lo entregado de una sucursal dentro de una liquidación. */
@@ -228,6 +245,20 @@ export interface PresaleLiquidateRequest {
    */
   expected_declared_cash: number;
   expected_declared_transfer: number;
+  /**
+   * `[MCP.79]` Lo que la caja recibió además del efectivo, por medio (`MEDIOS_LIQUIDACION`). Si viene, la
+   * liquidación se cuadra contra los tickets de Kepler (`cuadreContraKepler`) y no contra lo declarado.
+   * Si no viene, se liquida como antes (MCP.7).
+   */
+  counted_media?: Record<string, number>;
+  /** `[MCP.79]` De `INCIDENCIAS_LIQUIDACION`. Obligatoria si no cuadra contra Kepler. */
+  incident_type?: string;
+  /**
+   * `[MCP.79]` Lo que la caja VIO de Kepler en la vista previa (`documents_total` y `documents_without_total`).
+   * Obligatorios con `counted_media`: si cambiaron mientras se contaba, el servidor responde 409.
+   */
+  expected_documents_total?: number;
+  expected_documents_without_total?: number;
 }
 
 export interface LoadGuideLiquidation {
@@ -248,6 +279,15 @@ export interface LoadGuideLiquidation {
   /** Lo que Kepler cobró y no se declaró en pedidos "completo" (explicado en la nota). */
   unexplained_difference: number;
   notes: string | null;
+  /** `[MCP.79]` Medios además del efectivo; `null` en las liquidaciones anteriores. */
+  counted_media?: Record<string, number> | null;
+  /** `[MCP.79]` (efectivo + medios) − tickets de Kepler; `null` en las anteriores. */
+  kepler_difference?: number | null;
+  incident_type?: string | null;
+  /** `[MCP.79]` Si cuadró contra Kepler con la tolerancia de ese momento; `null` en las anteriores. */
+  kepler_balanced?: boolean | null;
+  /** `[MCP.79]` false si había tickets sin total: la diferencia no es una cifra medida; `null` en las anteriores. */
+  kepler_measured?: boolean | null;
   /** ISO. */
   liquidated_at: string;
   liquidated_by_name: string | null;

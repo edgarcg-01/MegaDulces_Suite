@@ -54,6 +54,43 @@ export interface LiquidationSnapshot {
    * sucursal (la de la caja primero). Ausente = una sola sucursal (y en las fotos viejas).
    */
   por_sucursal?: Array<{ sucursal: string; sucursal_nombre: string | null; documents_total: number; documentos_sin_total: number; entregados: number }>;
+  /**
+   * `[MCP.79]` Lo que la caja recibió además del efectivo, por medio. Ausente = liquidación de antes de
+   * MCP.79 (cuadraba el efectivo contra lo declarado).
+   */
+  medios?: Record<string, number>;
+  /** `[MCP.79]` (efectivo + medios) − documentos de Kepler. */
+  diferencia_kepler?: number;
+  /** `[MCP.79]` Lo que decidió la regla al liquidar: cuadró dentro de la tolerancia / se pudo medir. */
+  cuadra_kepler?: boolean;
+  medido_kepler?: boolean;
+  incidencia?: string | null;
+}
+
+/** `[MCP.79]` Cómo se lee cada medio y cada incidencia en el papel. */
+const MEDIO_TXT: Record<string, string> = {
+  tarjeta: 'Tarjeta', transferencia: 'Transferencias', creditos: 'Créditos', cheques: 'Cheques', retiros: 'Retiros (gastos de ruta)',
+};
+const INCIDENCIA_TXT: Record<string, string> = {
+  faltante_justificado: 'Faltante justificado', billete_falso: 'Billete falso', robo: 'Robo', error_cobro: 'Error de cobro', otro: 'Otro',
+};
+
+/** `[MCP.79]` Los renglones del cuadre contra Kepler: [etiqueta, monto] y el veredicto. */
+function cuadreKepler(s: LiquidationSnapshot): { filas: Array<[string, number]>; total: number; veredicto: string } | null {
+  if (!s.medios) return null;
+  const filas: Array<[string, number]> = [['Efectivo contado en caja', s.counted_cash]];
+  for (const [k, v] of Object.entries(s.medios)) filas.push([MEDIO_TXT[k] ?? k, v]);
+  const total = Math.round(filas.reduce((t, [, v]) => t + Number(v || 0), 0) * 100) / 100;
+  const dif = Number(s.diferencia_kepler ?? 0);
+  const inc = s.incidencia ? ` · ${INCIDENCIA_TXT[s.incidencia] ?? s.incidencia}` : '';
+  // Lo que decidió la regla, no una comparación contra 0: dentro de la tolerancia es «Cuadra», y con tickets sin
+  // total la diferencia no es una cifra medida (ADR-056).
+  const txt = s.medido_kepler === false || Number(s.documentos_sin_total) > 0
+    ? `NO MEDIDO (${s.documentos_sin_total} ticket(s) sin total)`
+    : s.cuadra_kepler ?? dif === 0
+      ? (dif === 0 ? 'Cuadra' : `Cuadra (dif. $${m(Math.abs(dif))}, dentro de tolerancia)`)
+      : dif < 0 ? `Faltan $${m(-dif)}` : `Sobran $${m(dif)}`;
+  return { filas, total, veredicto: `Contra Kepler: ${txt}${inc}` };
 }
 
 const esc = (s: unknown): string =>
@@ -169,6 +206,7 @@ export function htmlLiquidacion(s: LiquidationSnapshot, opts: { reimpresion: boo
 
   const dif = s.cash_difference;
   const difTxt = difTexto(dif);
+  const kep = cuadreKepler(s);
 
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(s.folio)}</title>
 <style>
@@ -230,8 +268,12 @@ ${bloqueEntregados}
       <tr><td>Efectivo declarado al entregar</td><td class="r mono">$${m(s.declared_cash)}</td></tr>
       <tr><td>Documentos − lo declarado</td><td class="r mono">$${m(s.por_cobrar)}</td></tr>
       ${s.sin_explicar ? `<tr><td colspan="2"><b>Sin explicar por pedido: $${m(Math.abs(s.sin_explicar))}</b> (pedidos entregados "completo" cuyo cobro no cuadra con su documento; ver notas).</td></tr>` : ''}
-      <tr><td>Efectivo contado en caja</td><td class="r mono">$${m(s.counted_cash)}</td></tr>
-      <tr class="tot"><td>Efectivo: ${esc(difTxt)}</td><td class="r mono">${dif === 0 ? '—' : '$' + m(Math.abs(dif))}</td></tr>
+      ${kep
+        ? kep.filas.map(([l, v]) => `<tr><td>${esc(l)}</td><td class="r mono">$${m(v)}</td></tr>`).join('') +
+          `<tr><td><b>Total recibido</b></td><td class="r mono"><b>$${m(kep.total)}</b></td></tr>
+      <tr class="tot"><td>${esc(kep.veredicto)}</td><td class="r mono">${s.diferencia_kepler ? '$' + m(Math.abs(s.diferencia_kepler)) : '—'}</td></tr>`
+        : `<tr><td>Efectivo contado en caja</td><td class="r mono">$${m(s.counted_cash)}</td></tr>
+      <tr class="tot"><td>Efectivo: ${esc(difTxt)}</td><td class="r mono">${dif === 0 ? '—' : '$' + m(Math.abs(dif))}</td></tr>`}
     </tbody>
   </table>
   <table style="flex:1">
@@ -311,8 +353,13 @@ ${f('Transferencias declaradas', $(s.declared_transfer))}
 ${f('Efectivo declarado al entregar', $(s.declared_cash))}
 ${f('Documentos − lo declarado', $(s.por_cobrar))}
 ${s.sin_explicar ? `<div><b>Sin explicar por pedido: ${$(Math.abs(s.sin_explicar))}</b> (pedidos entregados "completo" cuyo cobro no cuadra con su documento; ver notas).</div>` : ''}
-${f('Efectivo contado en caja', $(s.counted_cash))}
-<div class="tot c">Efectivo: ${esc(difTexto(s.cash_difference))}</div>
+${(() => {
+  const kep = cuadreKepler(s);
+  if (!kep) return `${f('Efectivo contado en caja', $(s.counted_cash))}
+<div class="tot c">Efectivo: ${esc(difTexto(s.cash_difference))}</div>`;
+  return kep.filas.map(([l, v]) => f(esc(l), $(v))).join('') + f('<b>Total recibido</b>', `<b>${$(kep.total)}</b>`) +
+    `<div class="tot c">${esc(kep.veredicto)}</div>`;
+})()}
 ${s.notas ? `<p class="chico"><b>Notas:</b> ${esc(s.notas)}</p>` : ''}
 <p class="chico">${LEGAL}</p>
 <div class="firma"><b>${esc(s.repartidor || '')}</b>Nombre y firma de quien entregó</div>
