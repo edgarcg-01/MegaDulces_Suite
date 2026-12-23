@@ -311,7 +311,7 @@ interface FilaCanal {
                                 dateFormat="dd/mm/yy" appendTo="body" [showClear]="true" />
                 </div>
                 <div class="al-campo al-s2">
-                  <label for="al-monto">Monto pactado <span class="al-opc">opcional · vacío si no se pactó, nunca 0</span></label>
+                  <label for="al-monto">Monto pactado, sin IVA <span class="al-opc">opcional · vacío si no se pactó, nunca 0</span></label>
                   <input pInputText id="al-monto" name="monto" inputmode="decimal" [(ngModel)]="f.monto" placeholder="$" />
                 </div>
                 <div class="al-campo al-s4">
