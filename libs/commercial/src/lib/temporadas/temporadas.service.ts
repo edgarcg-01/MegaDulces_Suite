@@ -1,14 +1,22 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { Knex } from 'knex';
+import { createHash } from 'node:crypto';
 import type {
   CandidatosTemporada, ConfirmarFechasTemporadaDto, ConfirmarFechasTemporadaRespuesta, DecisionesTemporadaDto,
-  DecisionesTemporadaRespuesta, ProponerAnioTemporadasDto, ProponerAnioTemporadasRespuesta, TemporadasVista,
+  DecisionesTemporadaRespuesta, EnCursoTemporada, ProponerAnioTemporadasDto, ProponerAnioTemporadasRespuesta, TemporadasVista,
 } from '@megadulces/contracts';
 import { selloDeRefresco, TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import {
   calcularFilas, calcularVentas, confirmarFechas, guardarDecisiones, leerCabecera, leerTemporadas, TemporadasError, unirDecisiones,
   proponerAnio, type FilasCalculadas, type Quien,
 } from './temporadas.repo';
+import type { FilaImpuesto } from './en-curso';
+import { GuardaConCaducidad } from './en-curso.guarda';
+import {
+  leerCabeceraEnCurso, leerEnCurso, leerHuellaTemporadas, leerImpuestos, leerNombres, leerTemporadasPorId,
+} from './en-curso.repo';
+import { grupoEnCurso, llaveEnCurso, porNombrar, vistaEnCurso } from './en-curso.vista';
+import type { Ventana } from './luces';
 
 /**
  * `[PQ.94]` Los candidatos tardan ~0.4-1.6 s por temporada-año (vista sobre el sell-out canónico, plan §19.11): más de
@@ -54,6 +62,22 @@ export function llaveCandidatos(
   return ventaAl === undefined ? base : `${base}:${ventaAl ?? 'sin-sello'}`;
 }
 
+/**
+ * `[PQ.97]` «En curso» (D10). Medido en producción el 23-dic: 19 s la primera vez y 8 s la segunda, contra el medio
+ * segundo de la regla. Se guarda 10 minutos (la existencia y la venta del día se mueven) bajo una llave con las fechas y
+ * la huella de las decisiones (`llaveEnCurso`), así que decidir un producto o corregir una fecha se ve al instante.
+ * La lectura más lenta (11 s) son los impuestos de Wincaja del año anterior: Wincaja dejó de alimentarse en sep-2026,
+ * así que esa historia no cambia y se guarda 6 horas, aparte.
+ */
+export const EN_CURSO_MS = 10 * 60 * 1000;
+export const IMPUESTOS_WINCAJA_MS = 6 * 60 * 60 * 1000;
+
+/** La llave de los impuestos de Wincaja: la empresa, las fechas y los productos (en huella: son cientos). Pura. */
+export function llaveImpuestos(tenant: string, skus: readonly string[], rangos: readonly Ventana[]): string {
+  const h = createHash('sha1').update([...skus].sort().join(',')).digest('hex');
+  return `${tenant}:${rangos.map((r) => `${r.desde}..${r.hasta}`).join('|')}:${h}`;
+}
+
 function traducir(e: unknown): never {
   if (e instanceof TemporadasError) {
     throw e.tipo === 'no_encontrada' ? new NotFoundException(e.message) : new BadRequestException(e.message);
@@ -65,6 +89,8 @@ function traducir(e: unknown): never {
 export class TemporadasService {
   private readonly logger = new Logger(TemporadasService.name);
   private readonly cache = new Map<string, Guardado>();
+  private readonly enCursoGuardado = new GuardaConCaducidad<EnCursoTemporada>(EN_CURSO_MS, 32);
+  private readonly impuestosGuardados = new GuardaConCaducidad<FilaImpuesto[]>(IMPUESTOS_WINCAJA_MS, 32);
   /** Para avisar UNA vez, y no en cada consulta, que falta la vista de PQ.99.1. */
   private avisado = false;
 
@@ -143,6 +169,55 @@ export class TemporadasService {
     for (const k of [...this.cache.keys()]) if (k !== llave && k.startsWith(prefijo)) this.cache.delete(k);
     if (this.cache.size >= CACHE_MAX) this.cache.delete(this.cache.keys().next().value as string);
     this.cache.set(llave, g);
+  }
+
+  /**
+   * `[PQ.97]` Las luces de la temporada-año que se está vendiendo. Lo guardado vale si la llave (fechas, día y huella
+   * de decisiones) sigue igual. Si las fechas o las decisiones cambian MIENTRAS se calcula (2 réplicas, READ
+   * COMMITTED), lo calculado se contesta pero no se guarda: puede ser de cualquiera de los dos estados.
+   */
+  async enCurso(seasonDateId: string): Promise<EnCursoTemporada> {
+    const tenant = this.tenantCtx.requireTenantId();
+    return this.tk.run(async (trx: Knex.Transaction) => {
+      const cab = await leerCabeceraEnCurso(trx, tenant, seasonDateId);
+      if (!cab) throw new NotFoundException('No encontramos esa temporada.');
+      const llave = llaveEnCurso(tenant, cab, await leerHuellaTemporadas(trx, tenant));
+      const { valor } = await this.enCursoGuardado.obtener(llave, async () => {
+        const t0 = Date.now();
+        const r = await this.leerLuces(trx, tenant, seasonDateId);
+        if (r.estado === 'no_encontrada') throw new NotFoundException('No encontramos esa temporada.');
+        const falta = porNombrar(r);
+        const [nombres, temporadas] = await Promise.all([
+          leerNombres(trx, tenant, falta.skus), leerTemporadasPorId(trx, tenant, falta.temporadas),
+        ]);
+        const despues = await leerCabeceraEnCurso(trx, tenant, seasonDateId);
+        const guardar = !!despues && llaveEnCurso(tenant, despues, await leerHuellaTemporadas(trx, tenant)) === llave;
+        if (!guardar) this.logger.warn(`En curso ${seasonDateId}: las fechas o las decisiones cambiaron durante el cálculo; se contesta sin guardar.`);
+        const vista = vistaEnCurso(r, { nombres, temporadas, calculadoAt: new Date().toISOString(), calculoMs: Date.now() - t0 });
+        return { valor: vista, guardar };
+      }, grupoEnCurso(tenant, seasonDateId));
+      return valor;
+    });
+  }
+
+  /**
+   * El cálculo, con los impuestos de Wincaja guardados aparte. Una fuente sin poblar (55000) o que todavía no existe
+   * en esa base (42P01) se DICE: no se contesta un vacío que parezca «nada que remate».
+   */
+  private async leerLuces(trx: Knex.Transaction, tenant: string, seasonDateId: string) {
+    const leerImpuestosGuardados = async (skus: readonly string[], rangos: readonly Ventana[]): Promise<FilaImpuesto[]> =>
+      (await this.impuestosGuardados.obtener(llaveImpuestos(tenant, skus, rangos), async () => ({
+        valor: await leerImpuestos(trx, tenant, skus, rangos), guardar: true,
+      }))).valor;
+    try {
+      return await leerEnCurso(trx, tenant, seasonDateId, {}, { leerImpuestos: leerImpuestosGuardados });
+    } catch (e) {
+      const code = (e as { code?: string })?.code;
+      if (code === '55000' || code === '42P01') {
+        throw new ServiceUnavailableException('Una fuente de «En curso» (venta, existencia o costo) no está cargada en esta base: no se pueden calcular las luces. En producción sí lo está.');
+      }
+      throw e;
+    }
   }
 
   decidir(quien: Quien, seasonId: string, dto: DecisionesTemporadaDto): Promise<DecisionesTemporadaRespuesta> {

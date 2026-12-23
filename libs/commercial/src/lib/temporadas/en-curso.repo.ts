@@ -237,6 +237,47 @@ export async function leerTransito(trx: Db, tenant: string, skus: readonly strin
   return rows.map((r: Record<string, unknown>) => ({ almacen: String(r.almacen), sku: String(r.sku), unidades: num(r.unidades), costo: num(r.costo) }));
 }
 
+/** El nombre de cada producto en el catálogo de la Suite (el que no está, no sale: la pantalla dice «sin ficha»). */
+export async function leerNombres(trx: Db, tenant: string, skus: readonly string[]): Promise<Map<string, string>> {
+  if (!skus.length) return new Map();
+  const { rows } = await trx.raw(
+    `SELECT DISTINCT ON (sku) sku, nombre FROM catalog.products
+      WHERE tenant_id = ? AND sku = ANY(?::text[]) AND deleted_at IS NULL
+      ORDER BY sku, updated_at DESC NULLS LAST`,
+    [tenant, [...skus]],
+  );
+  return new Map(rows.map((r: { sku: string; nombre: string | null }) => [r.sku, String(r.nombre ?? '')]));
+}
+
+/** El nombre y el año de otras temporadas-año (D12: «se cuenta en»). */
+export async function leerTemporadasPorId(trx: Db, tenant: string, ids: readonly string[]): Promise<Map<string, { temporada: string; year: number }>> {
+  if (!ids.length) return new Map();
+  const { rows } = await trx.raw(
+    `SELECT d.id, s.name AS temporada, d.year
+       FROM catalog.season_dates d
+       JOIN catalog.seasons s ON s.tenant_id = d.tenant_id AND s.id = d.season_id
+      WHERE d.tenant_id = ? AND d.id = ANY(?::uuid[])`,
+    [tenant, [...ids]],
+  );
+  return new Map(rows.map((r: { id: string; temporada: string; year: number }) => [r.id, { temporada: r.temporada, year: Number(r.year) }]));
+}
+
+/**
+ * Una huella del calendario y las decisiones de la empresa: cambia cuando alguien confirma o descarta un producto,
+ * o confirma o corrige fechas, en cualquier temporada (D12 cruza temporadas). Va en la llave de lo guardado, para que
+ * una decisión se vea en «En curso» al instante y en las dos réplicas, sin esperar a que caduque.
+ */
+export async function leerHuellaTemporadas(trx: Db, tenant: string): Promise<string> {
+  const { rows } = await trx.raw(
+    `SELECT (SELECT count(*) FROM catalog.season_products WHERE tenant_id = ?)::text || '/' ||
+            coalesce((SELECT to_char(max(updated_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') FROM catalog.season_products WHERE tenant_id = ?), '-') || '/' ||
+            (SELECT count(*) FROM catalog.season_dates WHERE tenant_id = ?)::text || '/' ||
+            coalesce((SELECT to_char(max(updated_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') FROM catalog.season_dates WHERE tenant_id = ?), '-') AS h`,
+    [tenant, tenant, tenant, tenant],
+  );
+  return String(rows[0]?.h ?? '');
+}
+
 export type ResultadoEnCurso =
   | { readonly estado: 'no_encontrada' }
   | { readonly estado: 'sin_corte'; readonly cabecera: CabeceraEnCurso }
@@ -254,10 +295,20 @@ export interface FijoParaComparar {
 }
 
 /**
+ * Cómo se lee lo que no cambia. La venta de Wincaja es historia (dejó de alimentarse en sep-2026): la API guarda sus
+ * impuestos más tiempo que el resto, y aquí le pasa su lector. Sin lector, se lee de la base.
+ */
+export interface OpcionesEnCurso {
+  readonly leerImpuestos?: (skus: readonly string[], rangos: readonly Ventana[]) => Promise<FilaImpuesto[]>;
+}
+
+/**
  * Todo «En curso» de una temporada-año, de la base a las luces. `ms` dice cuánto tardó cada lectura (D10 se mide,
  * no se supone).
  */
-export async function leerEnCurso(trx: Db, tenant: string, seasonDateId: string, fijo: FijoParaComparar = {}): Promise<ResultadoEnCurso> {
+export async function leerEnCurso(
+  trx: Db, tenant: string, seasonDateId: string, fijo: FijoParaComparar = {}, opciones: OpcionesEnCurso = {},
+): Promise<ResultadoEnCurso> {
   const ms: Record<string, number> = {};
   const medir = async <T>(nombre: string, fn: () => Promise<T>): Promise<T> => {
     const t0 = Date.now();
@@ -291,7 +342,8 @@ export async function leerEnCurso(trx: Db, tenant: string, seasonDateId: string,
   const rangosWincaja: Ventana[] = [{ desde: cabecera.este.sale_from, hasta: corte }];
   if (cabecera.anterior) rangosWincaja.push({ desde: cabecera.anterior.sale_from, hasta: cabecera.anterior.colaHasta });
   const hayWincaja = ventas.some((x) => x.fuente === FUENTE_SIN_IMPUESTOS);
-  const impuestos = hayWincaja ? await medir('impuestos', () => leerImpuestos(trx, tenant, skus, rangosWincaja)) : [];
+  const lector = opciones.leerImpuestos ?? ((k: readonly string[], r: readonly Ventana[]) => leerImpuestos(trx, tenant, k, r));
+  const impuestos = hayWincaja ? await medir('impuestos', () => lector(skus, rangosWincaja)) : [];
   const existencias = await medir('existencias', () => leerExistencias(trx, tenant, skus));
   const transitos = await medir('transito', () => leerTransito(trx, tenant, skus));
   const armadas = armarCeldas(red, new Set(productos.confirmados), ventas, impuestos, existencias, transitos);

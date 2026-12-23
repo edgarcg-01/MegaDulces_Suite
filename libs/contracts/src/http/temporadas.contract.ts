@@ -415,3 +415,132 @@ function lineaDePropuesta(t: TemporadaResumen, year: number): PropuestaPlaneada 
     ? { season_id: t.id, temporada: t.name, date_rule: t.date_rule, desde_anio: desde.year, fechas: p.fechas, motivo: null }
     : { season_id: t.id, temporada: t.name, date_rule: t.date_rule, desde_anio: desde.year, fechas: null, motivo: p.motivo };
 }
+
+// ── `[PQ.97]` «En curso»: las luces de la temporada que se está vendiendo ─────────────────────────────────────────────
+//
+// `GET /compras/temporadas/fechas/:id/en-curso`. Ficha «Temporadas: el semáforo de la temporada en curso y el remate»
+// (D1–D14). Sólo lee. Las cantidades van en la unidad base del producto (pieza o kilo; `unidad_mezclada` avisa cuando
+// el producto se vendió en las dos y se suman tal cual). El dinero va en pesos (MXN): la FALTA a precio de venta con
+// impuestos (la base de Kepler; la venta de Wincaja se lleva a esa base con su IVA e IEPS) y la SOBRA, el REMATE y
+// lo MOVIBLE a costo neto del ERP. Lo que no se pudo medir llega `null`, nunca 0 (ADR-056).
+
+/** `listo` trae luces · `sin_corte` = ninguna sucursal vendió en 14 días · `terminada` = ya pasó su cola. */
+export type EstadoEnCurso = 'listo' | 'sin_corte' | 'terminada';
+/** El CEDIS es el almacén que no vende al público; las demás son tiendas (una ruta suma a la sucursal que la surte). */
+export type TipoAlmacenEnCurso = 'tienda' | 'cedis';
+/** `confirmado` = está en la temporada este año · `por_decidir` = la venta lo propone y nadie lo ha decidido. */
+export type GrupoEnCurso = 'confirmado' | 'por_decidir';
+/** Por qué un producto no tiene luces: sin año anterior con qué medir el ritmo, o sin existencia leída en ningún almacén. */
+export type MotivoSinLuz = 'sin_factor' | 'sin_existencia';
+
+export interface VentanaEnCurso {
+  readonly desde: string;
+  readonly hasta: string;
+}
+
+export interface LuzSucursalEnCurso {
+  /** Código del almacén: la pantalla lo nombra (`| sucursal`), nunca lo muestra crudo. */
+  readonly almacen: string;
+  readonly tipo: TipoAlmacenEnCurso;
+  /** `null` = no hay existencia leída en ese almacén. */
+  readonly existencia: number | null;
+  readonly en_camino: number;
+  readonly demanda_resto: number;
+  readonly falta: number;
+  readonly sobra: number;
+  readonly remate: number;
+  /** Lo que esta tienda manda a otras tiendas y lo que recibe de ellas (Movible). */
+  readonly envia: number;
+  readonly recibe: number;
+  /** Lo que el CEDIS le surte a esta tienda (D4: después de lo que sobra en otras tiendas). */
+  readonly del_cedis: number;
+}
+
+export interface LuzEnCurso {
+  readonly sku: string;
+  /** `''` = el producto no está en el catálogo de la Suite. */
+  readonly nombre: string;
+  readonly grupo: GrupoEnCurso;
+  /** `false` = no hay con qué calcular sus luces; `motivo` dice por qué. */
+  readonly medido: boolean;
+  readonly motivo: MotivoSinLuz | null;
+  readonly existencia: number;
+  readonly en_camino: number;
+  /** Lo que vendió en los 14 días que terminan en el corte. */
+  readonly venta_u14: number;
+  /** Lo que se espera vender en lo que falta de la venta y en la cola (`null` = sin factor). */
+  readonly demanda_resto: number | null;
+  readonly demanda_cola: number | null;
+  /** Precio de venta por unidad (14 días o la temporada) y costo por unidad; `null` = sin dato. */
+  readonly precio: number | null;
+  readonly costo: number | null;
+  /** D6: el costo salió de lo que viene en camino porque el producto no tiene costo propio. */
+  readonly costo_de_lo_que_viene: boolean;
+  readonly falta: number | null;
+  readonly sobra: number | null;
+  readonly remate: number | null;
+  readonly movible: number | null;
+  readonly falta_dinero: number | null;
+  readonly sobra_dinero: number | null;
+  readonly remate_dinero: number | null;
+  readonly movible_dinero: number | null;
+  /** La existencia valorada a costo (lo que pesa un «Por decidir»). */
+  readonly existencia_dinero: number | null;
+  /** D12: el producto se cuenta en otra temporada viva; aquí se muestra con esa nota y no suma. */
+  readonly se_cuenta_en: { readonly season_date_id: string; readonly temporada: string; readonly year: number | null } | null;
+  readonly unidad_mezclada: boolean;
+  readonly sucursales: readonly LuzSucursalEnCurso[];
+}
+
+export interface TotalesEnCurso {
+  readonly confirmados: number;
+  readonly no_medidos: number;
+  readonly falta_dinero: number;
+  /** D7: la falta sin las de menos de una pieza (lo que se ve sin abrir «menores»). */
+  readonly falta_dinero_desde_una_pieza: number;
+  readonly sobra_dinero: number;
+  readonly remate_dinero: number;
+  readonly movible_dinero: number;
+  /** Productos con luz y sin costo (D6): su dinero no está en los totales; sus piezas sí. */
+  readonly sin_costo: number;
+  readonly por_decidir: number;
+  readonly por_decidir_existencia_dinero: number;
+}
+
+export interface EnCursoTemporada {
+  readonly season_date_id: string;
+  readonly season_id: string;
+  readonly temporada: string;
+  readonly year: number;
+  /** Hoy en México, `YYYY-MM-DD`. */
+  readonly hoy: string;
+  readonly sale_from: string;
+  readonly sale_to: string;
+  readonly clearance_from: string | null;
+  /** Hasta cuándo cuenta la cola (D14): 60 días desde que empieza el remate, el plazo de `v_product_season_status`. */
+  readonly cola_hasta: string;
+  readonly estado: EstadoEnCurso;
+  /** El último día COMPLETO de venta en toda la red; `null` si no hay corte. */
+  readonly corte: string | null;
+  /** La sucursal más atrasada, la que fija el corte. */
+  readonly corte_lo_fija: string | null;
+  /** `false` = no hay fechas del año anterior: no hay factores y las luces salen sin medir. */
+  readonly con_anterior: boolean;
+  /** Qué parte de la venta de los últimos 14 días falta por venderse en la temporada y en la cola (año anterior). */
+  readonly factores: { readonly resto: number | null; readonly cola: number | null };
+  /** Las ventanas con que se midieron los factores (este año y el anterior). `null` si no hubo corte. */
+  readonly ventanas: {
+    readonly u14: VentanaEnCurso;
+    readonly u14_anterior: VentanaEnCurso;
+    readonly resto_anterior: VentanaEnCurso | null;
+    readonly cola_anterior: VentanaEnCurso | null;
+  } | null;
+  /** D5: las sucursales que vendieron la temporada los dos años; sólo con ellas se compara contra el anterior. */
+  readonly mismas_sucursales: readonly string[];
+  /** `null` mientras `estado` no sea `listo`. */
+  readonly totales: TotalesEnCurso | null;
+  readonly productos: readonly LuzEnCurso[];
+  /** Cuándo se calculó (D10: la API lo guarda unos minutos) y cuánto tardó el cálculo. */
+  readonly calculado_at: string;
+  readonly calculo_ms: number;
+}
