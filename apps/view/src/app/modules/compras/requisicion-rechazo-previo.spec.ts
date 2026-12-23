@@ -37,4 +37,17 @@ describe('[PQ.202] el rechazo previo en la ficha', () => {
     expect(src.split('@if (porCorregir(r); as motivo)').length - 1).toBe(2);
     expect(src.indexOf('header="Mandar a Kepler de todos modos"')).toBeLessThan(src.lastIndexOf('@if (porCorregir(r); as motivo)'));
   });
+
+  it('⭐ a quien no puede mandarla le dice a quién pedírselo, en lugar del botón', () => {
+    const src = readFileSync(join(__dirname, 'pages', 'compras-requisicion-detalle.component.ts'), 'utf8');
+    const desde = src.indexOf('@if (sinSalida(r) && canForzar)');
+    const sino = src.indexOf('} @else if (sinSalida(r)) {', desde);
+    expect(desde).toBeGreaterThan(-1);
+    expect(sino).toBeGreaterThan(desde);
+    const fin = src.indexOf('</div>', sino);
+    expect(fin, 'el recorte no halló el cierre').toBeGreaterThan(sino);
+    const sinLlave = src.slice(sino, fin);
+    expect(sinLlave).toContain('pídele a un administrador que la mande');
+    expect(sinLlave).not.toContain('abrirForzar()');
+  });
 });
