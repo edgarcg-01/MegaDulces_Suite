@@ -25,9 +25,7 @@ export interface TicketEnCurso<P = unknown, C = unknown, R = unknown> {
   estado: EstadoTicket;
   /** Cobro con tarjeta o transferencia que espera la referencia de su comprobante. */
   ref_pendiente: R | null;
-  /** El código del QR de factura del ticket cobrado (sólo en este equipo). */
   token_factura: string | null;
-  /** Cuántas veces se imprimió: desde la segunda sale «COPIA n». */
   impresiones: number;
   guardado_at: string;
 }
@@ -36,8 +34,12 @@ export function claveTicketEnCurso(sucursal: string): string {
   return 'md.caja.ticket-en-curso.' + sucursal;
 }
 
-/** Un ticket sin renglones, sin pagos y en venta no es trabajo: no se guarda (y lo guardado se borra). */
+/**
+ * Se guarda el ticket que todavía es trabajo: con renglones, pagos, en cobro o con una referencia pendiente. Uno vacío
+ * no; y uno ya COBRADO tampoco, porque ya está en el libro (F2 lo reimprime) y al abrir la caja sigue el siguiente folio.
+ */
 export function hayQueGuardar(t: Pick<TicketEnCurso, 'lineas' | 'pagos' | 'estado' | 'ref_pendiente'>): boolean {
+  if (t.estado === 'cobrado') return false;
   return t.lineas.length > 0 || t.pagos.length > 0 || t.estado !== 'venta' || !!t.ref_pendiente;
 }
 
@@ -59,18 +61,6 @@ export function leerTicketEnCurso<P = unknown, C = unknown, R = unknown>(raw: st
     impresiones: Number.isInteger(t.impresiones) && (t.impresiones as number) > 0 ? (t.impresiones as number) : 0,
     guardado_at: typeof t.guardado_at === 'string' ? t.guardado_at : '',
   };
-}
-
-/**
- * Un ticket ya cobrado se guarda para que F9 lo siga imprimiendo con su QR tras una recarga. Pasadas 2 horas ya no se
- * muestra al abrir: está en el libro y F2 lo reimprime.
- */
-export const COBRADO_SE_MUESTRA_MS = 2 * 60 * 60 * 1000;
-
-export function cobradoViejo(t: Pick<TicketEnCurso, 'estado' | 'guardado_at'>, ahora: number): boolean {
-  if (t.estado !== 'cobrado') return false;
-  const at = Date.parse(t.guardado_at);
-  return !Number.isFinite(at) || ahora - at > COBRADO_SE_MUESTRA_MS;
 }
 
 /** Lo que el libro del equipo dice de ese ticket: lo asentado manda sobre lo guardado en la pantalla. */
@@ -101,7 +91,7 @@ export function decidirRecuperacion(
   const asentado = eventos ? asentadoEnElLibro(t.ticket_id, eventos) : null;
   if (asentado === 'cancelado') return { accion: 'descartar', aviso: 'El ticket ' + t.folio + ' ya se había cancelado: empieza uno nuevo.' };
   if (asentado === 'cerrado' || t.estado === 'cobrado') {
-    return { accion: 'cobrado', aviso: 'El ticket ' + t.folio + ' ya está cobrado: no se cobra otra vez. F9 lo imprime; escanea para el siguiente.' };
+    return { accion: 'cobrado', aviso: 'El ticket ' + t.folio + ' ya estaba cobrado: no se cobra otra vez. F2 lo reimprime; escanea para el siguiente.' };
   }
   const vivos = t.lineas.filter((l) => !l.quitado).length;
   const productos = vivos === 1 ? '1 producto' : vivos + ' productos';

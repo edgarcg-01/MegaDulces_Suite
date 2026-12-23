@@ -40,7 +40,7 @@ import { imprimirTicketVenta } from '../../comercial/ticket-venta';
 import { AgenteCajaService } from '../agente-caja.service';
 import { PIE_PRACTICA_CORTO, bloquesTicketMostrador, escPosDeBloques } from '../ticket-mostrador';
 import { huellaTokenFactura, ligaFactura, nuevoTokenFactura } from '../caja-libro/token-factura';
-import { asentadoEnElLibro, claveTicketEnCurso, cobradoViejo, decidirRecuperacion, hayQueGuardar, leerTicketEnCurso, type TicketEnCurso } from '../caja-libro/ticket-en-curso';
+import { asentadoEnElLibro, claveTicketEnCurso, decidirRecuperacion, hayQueGuardar, leerTicketEnCurso, type TicketEnCurso } from '../caja-libro/ticket-en-curso';
 import {
   EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
   leerImporte, moverConteo, pesos, siguienteSinContar, avisoTrasEntrar, precioDeOrigen, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
@@ -1284,8 +1284,11 @@ export class TiendaCajaComponent implements OnDestroy {
     if (this.ticketRecuperado === this.ticketId && this.libroActivo()) {
       const ev = await this.libro.eventosDelTurno().catch(() => null);
       const asentado = ev ? asentadoEnElLibro(this.ticketId, ev) : null;
-      if (asentado === 'cerrado') { this.estado.set('cobrado'); return this.avisar('ok', 'El ticket ' + this.folio() + ' ya estaba cobrado: no se cobra otra vez. F9 lo imprime.'); }
-      if (asentado === 'cancelado') { const f = this.folio(); this.siguienteCliente(); return this.avisar('aviso', 'El ticket ' + f + ' ya se había cancelado: empieza uno nuevo.'); }
+      if (asentado) {
+        const r = decidirRecuperacion({ ticket_id: this.ticketId, folio: this.folio(), lineas: this.lineas(), pagos: this.pagos(), estado: this.estado() }, ev!);
+        this.siguienteCliente();
+        return this.avisar(asentado === 'cerrado' ? 'ok' : 'aviso', r.aviso);
+      }
     }
     const token = this.tokenFactura() ?? nuevoTokenFactura();
     const huella = await huellaTokenFactura(token).catch(() => null);
@@ -1314,7 +1317,6 @@ export class TiendaCajaComponent implements OnDestroy {
     const copia = this.impresionesActual;
     if (!(await this.anotar(actoTicketImpreso(this.yo, { ticket_id: this.ticketId, folio: this.folio() }, copia)))) return;
     this.impresionesActual++;
-    this.guardarTicket(); // la siguiente impresión de este ticket sale «COPIA», aunque se recargue
     this.mandarAImprimir(datos, copia, ligaFactura(this.tokenFactura()));
   }
 
@@ -1619,7 +1621,8 @@ export class TiendaCajaComponent implements OnDestroy {
     let raw: string | null = null;
     try { raw = localStorage.getItem(claveTicketEnCurso(s)); } catch { /* sin almacenamiento: lo dice guardarTicket */ }
     const t = leerTicketEnCurso<Pago, ClienteCaja, { forma: FormaDePago; importe: number }>(raw, s);
-    if (t && cobradoViejo(t, Date.now())) {
+    if (t && t.estado === 'cobrado') {
+      // Ya está en el libro (F2 lo reimprime): no vuelve, y la caja sigue con el siguiente folio.
       try { localStorage.removeItem(claveTicketEnCurso(s)); } catch { /* nada que hacer */ }
     } else if (t && !this.lineas().length && this.estado() === 'venta') {
       const r = decidirRecuperacion(t, null);
@@ -1632,10 +1635,10 @@ export class TiendaCajaComponent implements OnDestroy {
       this.refPendiente.set(t.ref_pendiente);
       this.tokenFactura.set(t.token_factura);
       this.impresionesActual = t.impresiones;
-      this.estado.set(r.accion === 'cobrado' ? 'cobrado' : t.estado);
+      this.estado.set(t.estado);
       this.sel.set(t.lineas.length - 1);
       this.ticketRecuperado = t.ticket_id;
-      this.avisar(r.accion === 'cobrado' ? 'ok' : 'aviso', r.aviso);
+      this.avisar('aviso', r.aviso);
     }
     this.ticketLeidoEn.set(s);
   }
@@ -1663,12 +1666,11 @@ export class TiendaCajaComponent implements OnDestroy {
   private async revisarTicketRecuperado(): Promise<void> {
     const id = this.ticketRecuperado;
     if (!id || id !== this.ticketId || !this.libroActivo()) return;
-    if (this.estado() === 'cobrado') return this.avisar('ok', 'El ticket ' + this.folio() + ' ya está cobrado: F9 lo imprime; escanea para el siguiente.');
+    if (this.estado() === 'cobrado') return;
     const ev = await this.libro.eventosDelTurno().catch(() => null);
     if (id !== this.ticketId) return;
     const r = decidirRecuperacion({ ticket_id: id, folio: this.folio(), lineas: this.lineas(), pagos: this.pagos(), estado: this.estado() }, ev);
-    if (r.accion === 'cobrado') { this.estado.set('cobrado'); return this.avisar('ok', r.aviso); }
-    if (r.accion === 'descartar') { this.siguienteCliente(); return this.avisar('aviso', r.aviso); }
+    if (r.accion !== 'retomar') { this.siguienteCliente(); return this.avisar(r.accion === 'cobrado' ? 'ok' : 'aviso', r.aviso); }
     if (this.lineas().length || this.pagos().length) this.avisar('aviso', r.aviso);
   }
 

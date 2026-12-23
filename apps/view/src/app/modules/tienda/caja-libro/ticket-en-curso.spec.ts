@@ -1,7 +1,7 @@
 // [PDV.SEG] Sin `import ... from 'vitest'`: la config usa `globals: true`.
 // Ningún ticket se pierde (2026-12-22). Los valores esperados están escritos a mano, no salen del código que se prueba.
 import type { LineaCaja } from '../caja-motor';
-import { asentadoEnElLibro, claveTicketEnCurso, cobradoViejo, decidirRecuperacion, hayQueGuardar, leerTicketEnCurso } from './ticket-en-curso';
+import { asentadoEnElLibro, claveTicketEnCurso, decidirRecuperacion, hayQueGuardar, leerTicketEnCurso } from './ticket-en-curso';
 
 const linea = (codigo: string, cantidad: number, quitado = false): LineaCaja => ({
   codigo, nombre: 'P ' + codigo, unidad: 'PZA', lista: 10, escalera: [], ivaPct: 0, iepsPct: 8, granel: false, cantidad,
@@ -19,13 +19,14 @@ describe('ticket en curso: qué se guarda', () => {
     expect(claveTicketEnCurso('05')).toBe('md.caja.ticket-en-curso.05');
   });
 
-  it('un ticket vacío en venta no se guarda; con un renglón, un pago, en cobro o con referencia pendiente, sí', () => {
+  it('un ticket vacío en venta no se guarda; con un renglón, un pago, en cobro o con referencia pendiente, sí; cobrado, no', () => {
     const vacio = { lineas: [], pagos: [], estado: 'venta' as const, ref_pendiente: null };
     expect(hayQueGuardar(vacio)).toBe(false);
     expect(hayQueGuardar({ ...vacio, lineas: [linea('100', 1)] })).toBe(true);
     expect(hayQueGuardar({ ...vacio, pagos: [{}] })).toBe(true);
     expect(hayQueGuardar({ ...vacio, estado: 'cobro' })).toBe(true);
-    expect(hayQueGuardar({ ...vacio, estado: 'cobrado' })).toBe(true);
+    expect(hayQueGuardar({ ...vacio, estado: 'cobrado' })).toBe(false);
+    expect(hayQueGuardar({ ...vacio, estado: 'cobrado', lineas: [linea('100', 1)], pagos: [{}] })).toBe(false);
     expect(hayQueGuardar({ ...vacio, ref_pendiente: { forma: 'Tarjeta de débito', importe: 50 } })).toBe(true);
   });
 });
@@ -70,7 +71,7 @@ describe('ticket en curso: lo asentado en el libro manda', () => {
     const t = { ticket_id: 't-1', folio: 'P-000007', lineas: [linea('100', 2)], pagos: [{}], estado: 'cobro' as const };
     const r = decidirRecuperacion(t, [ev('ticket_cerrado', 't-1')]);
     expect(r.accion).toBe('cobrado');
-    expect(r.aviso).toBe('El ticket P-000007 ya está cobrado: no se cobra otra vez. F9 lo imprime; escanea para el siguiente.');
+    expect(r.aviso).toBe('El ticket P-000007 ya estaba cobrado: no se cobra otra vez. F2 lo reimprime; escanea para el siguiente.');
   });
 
   it('cancelado en el libro: se descarta', () => {
@@ -95,12 +96,3 @@ describe('ticket en curso: lo asentado en el libro manda', () => {
   });
 });
 
-describe('ticket en curso: un cobrado viejo no reaparece', () => {
-  const ahora = Date.parse('2026-12-22T12:00:00Z');
-  it('cobrado hace 1 h se muestra; hace 3 h o sin hora, no; uno sin cobrar nunca es viejo', () => {
-    expect(cobradoViejo({ estado: 'cobrado', guardado_at: '2026-12-22T11:00:00Z' }, ahora)).toBe(false);
-    expect(cobradoViejo({ estado: 'cobrado', guardado_at: '2026-12-22T09:00:00Z' }, ahora)).toBe(true);
-    expect(cobradoViejo({ estado: 'cobrado', guardado_at: '' }, ahora)).toBe(true);
-    expect(cobradoViejo({ estado: 'venta', guardado_at: '2026-12-01T09:00:00Z' }, ahora)).toBe(false);
-  });
-});
