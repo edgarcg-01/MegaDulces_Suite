@@ -21,7 +21,7 @@ import { OrderStockService } from './order-stock.service';
 import { QuotePricingService, rungDeRotulo, type Ladder, type Rung } from '../commercial-quotes/quote-pricing.service';
 import type { Knex } from 'knex';
 import { SURTIDO_DE_RUTA } from '../presale-picking/presale-route.engine';
-import { revisionDeRenglones, llaveDestino, skusDeKepler, type DestinoRenglon } from '../commercial-inventory/stock-state';
+import { GEMELO_JOIN_SQL, revisionDeRenglones, llaveDestino, skusDeKepler, type DestinoRenglon } from '../commercial-inventory/stock-state';
 import { lineasConExistencia } from './lineas-con-existencia';
 import { completarRegistro, marcaDeVersion, marcarAlAgendar } from './order-stock-notices';
 import type { LineStockReview, PresalePickRestore, StockState } from '@megadulces/contracts';
@@ -1180,18 +1180,26 @@ export class CommercialOrdersService {
           throw new ForbiddenException('No tienes acceso a la información de este cliente.');
         }
       }
+      // [MCP.75.3] El frecuente es el producto que HOY se vende: un legado sin sku (el «fantasma») se ofrece como su gemelo
+      // de Kepler (`GEMELO_JOIN_SQL`, la regla VEX.3 con la que el catálogo y el cobro lo resuelven) y lo desactivado no se
+      // ofrece. Antes devolvía el product_id del renglón viejo: la app volvía a ofrecer el MACHINE BALL dado de baja el
+      // 22-dic y el pedido se tomó con él (PD-2026-04801, 23-dic), aunque el catálogo ya no lo mostraba.
       return trx('commercial.order_lines as ol')
         .join('commercial.orders as o', 'o.id', 'ol.order_id')
-        .leftJoin('public.products as p', 'p.id', 'ol.product_id')
-        .leftJoin('public.brands as b', 'b.id', 'p.brand_id')
+        .join('catalog.products as p', 'p.id', 'ol.product_id')
+        .joinRaw(GEMELO_JOIN_SQL)
+        .joinRaw('JOIN public.products e ON e.id = coalesce(tw.id, p.id)')
+        .leftJoin('public.brands as b', 'b.id', 'e.brand_id')
         .where('o.customer_id', customerId)
         .whereIn('o.status', ['confirmed', 'fulfilled'])
         .whereRaw(`o.created_at >= now() - (? || ' days')::interval`, [days])
-        .groupBy('ol.product_id', 'p.nombre', 'p.sku', 'b.nombre')
+        .where('e.activo', true)
+        .whereNull('e.deleted_at')
+        .groupBy('e.id', 'e.nombre', 'e.sku', 'b.nombre')
         .select(
-          'ol.product_id',
-          trx.raw('p.nombre as product_name'),
-          trx.raw('p.sku as sku'),
+          trx.raw('e.id as product_id'),
+          trx.raw('e.nombre as product_name'),
+          trx.raw('e.sku as sku'),
           trx.raw('b.nombre as brand_name'),
           trx.raw('count(distinct o.id)::int as order_count'),
           trx.raw('sum(ol.quantity)::numeric as total_qty'),
