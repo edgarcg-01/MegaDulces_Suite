@@ -465,7 +465,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
       const a = st.active_change;
       out.push({
         texto: a.status === 'approved'
-          ? `Ya tiene el cambio ${a.folio} aprobado: mientras no se cancele, no se propone otro.`
+          ? `Ya tiene el cambio ${a.folio} aprobado: se libera solo cuando se vea en Kepler, o si se cancela.`
           : `Ya tiene el cambio ${a.folio} por aprobar: decídelo o cancélalo antes de proponer otro.`,
         liga: { ruta: '/compras/catalogo/cambios', params: { cambio: a.id }, texto: 'Ver el cambio' },
       });

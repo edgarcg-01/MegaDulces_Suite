@@ -31,6 +31,8 @@ import {
   ESTADO_TEXTO,
   ESTADOS_DEL_FILTRO,
   agruparPlan,
+  avanceEnKepler,
+  comparacionTexto,
   fechaMx,
   motivoDelCambio,
   notaDeTramos,
@@ -39,6 +41,7 @@ import {
   impuestosDelPrecio,
   queCambia,
   queSigue,
+  seComparaConKepler,
   sucursalesTexto,
   type LineaDelResumen,
   type RenglonDelPlan,
@@ -58,6 +61,8 @@ const TOPE_DE_LA_LISTA = 200;
  *    es el botón principal; rechazar y cancelar piden nota. A quien lo propuso no se le ofrece decidir (el servidor
  *    también lo niega).
  *  · ⛔ En R1 la Suite no escribe en Kepler: aprobado, el cambio dice «Captúralo en el Concentrador de Kepler».
+ *  · `[CPK.1.6]` El testigo lo cierra solo cuando lo ve allá. El detalle dice qué hay en Kepler casilla por casilla
+ *    (igual, distinto con su valor, sin dato o falta) y, si va a medias, en qué sucursales falta, por nombre.
  */
 @Component({
   selector: 'app-compras-cambios-precio',
@@ -123,7 +128,9 @@ const TOPE_DE_LA_LISTA = 200;
               <td role="cell" data-label="Producto">
                 <div class="cpc-celda"><span>{{ c.description || 'Sin descripción' }}</span><span class="cpc-sub">SKU {{ c.product_code }}</span></div>
               </td>
-              <td role="cell" data-label="Qué cambia">{{ queCambia(c.kind, c.branch) }}</td>
+              <td role="cell" data-label="Qué cambia">
+                <div class="cpc-celda"><span>{{ queCambia(c.kind, c.branch) }}</span>@if (c.status === 'captured' && c.match && c.match !== 'match') { <span class="cpc-sub">{{ comparacion(c.match) }}</span> }</div>
+              </td>
               <td role="cell" data-label="Motivo">{{ c.reason }}</td>
               <td role="cell" data-label="Propuso">
                 <div class="cpc-celda"><span>{{ c.proposed_by ?? '—' }}</span>@if (c.proposed_by_me) { <span class="cpc-sub">Tú</span> }</div>
@@ -156,6 +163,10 @@ const TOPE_DE_LA_LISTA = 200;
             <section class="cpc-estado">
               <p-tag [value]="estadoTexto(c.status)" [severity]="c.status === 'expired' ? 'danger' : 'secondary'" />
               <span>{{ queSigue(c.status) }}</span>
+              @if (c.status === 'captured' && comparacion(c.match); as t) {
+                <span class="cpc-sub" id="cpc-comparacion">{{ t }}@if (c.captured_at) { · desde {{ fechaMx(c.captured_at) }} }</span>
+              }
+              @if (avance(); as a) { <span class="cpc-sub" id="cpc-avance">{{ a }}</span> }
             </section>
 
             <dl class="cpc-datos">
@@ -194,21 +205,22 @@ const TOPE_DE_LA_LISTA = 200;
               <div class="dt-scope">
               <p-table [value]="lasQueCambian()" dataKey="clave" class="dt-stack surf-table surf-table--plain" size="small">
                 <ng-template #header>
-                  <tr><th>Casilla</th><th class="comm-num">Antes</th><th class="comm-num">Después</th><th>Sucursales</th></tr>
+                  <tr><th>Casilla</th><th class="comm-num">Antes</th><th class="comm-num">Después</th>@if (conKepler()) { <th>En Kepler</th> }<th>Sucursales</th></tr>
                 </ng-template>
                 <ng-template #body let-r>
                   <tr>
                     <td role="cell" data-label="Casilla">{{ r.rotulo }}</td>
                     <td role="cell" data-label="Antes" class="comm-num">{{ r.antes }}</td>
                     <td role="cell" data-label="Después" class="comm-num cpc-nuevo">{{ r.despues }}</td>
+                    @if (conKepler()) { <td role="cell" data-label="En Kepler" class="cpc-kepler">{{ r.kepler ?? '—' }}</td> }
                     <td role="cell" data-label="Sucursales">{{ sucursales(r) }}</td>
                   </tr>
                 </ng-template>
                 <ng-template #footer>
-                  <tr><td colspan="4" class="cpc-sub">{{ c.fields_total }} casillas en {{ c.servers.length }} sucursales</td></tr>
+                  <tr><td [attr.colspan]="columnasDelPlan()" class="cpc-sub">{{ c.fields_total }} casillas en {{ c.servers.length }} sucursales</td></tr>
                 </ng-template>
                 <ng-template #emptymessage>
-                  <tr><td colspan="4" class="cpc-nota">Sin casillas que cambien.</td></tr>
+                  <tr><td [attr.colspan]="columnasDelPlan()" class="cpc-nota">Sin casillas que cambien.</td></tr>
                 </ng-template>
               </p-table>
               </div>
@@ -218,13 +230,14 @@ const TOPE_DE_LA_LISTA = 200;
                   <div class="dt-scope">
                     <p-table [value]="historial()" dataKey="clave" class="dt-stack surf-table surf-table--plain" size="small">
                       <ng-template #header>
-                        <tr><th>Casilla</th><th class="comm-num">Antes</th><th class="comm-num">Después</th><th>Sucursales</th></tr>
+                        <tr><th>Casilla</th><th class="comm-num">Antes</th><th class="comm-num">Después</th>@if (conKepler()) { <th>En Kepler</th> }<th>Sucursales</th></tr>
                       </ng-template>
                       <ng-template #body let-r>
                         <tr>
                           <td role="cell" data-label="Casilla">{{ r.rotulo }}</td>
                           <td role="cell" data-label="Antes" class="comm-num">{{ r.antes }}</td>
                           <td role="cell" data-label="Después" class="comm-num">{{ r.despues }}</td>
+                          @if (conKepler()) { <td role="cell" data-label="En Kepler" class="cpc-kepler">{{ r.kepler ?? '—' }}</td> }
                           <td role="cell" data-label="Sucursales">{{ sucursales(r) }}</td>
                         </tr>
                       </ng-template>
@@ -332,6 +345,7 @@ export class ComprasCambiosPrecioComponent implements OnInit {
 
   readonly queCambia = queCambia;
   readonly queSigue = queSigue;
+  readonly comparacion = comparacionTexto;
   readonly fechaMx = fechaMx;
   readonly haceCuanto = haceCuanto;
 
@@ -396,6 +410,11 @@ export class ComprasCambiosPrecioComponent implements OnInit {
   });
   readonly lasQueCambian = computed(() => this.plan().filter((r) => !r.historial));
   readonly historial = computed(() => this.plan().filter((r) => r.historial));
+  /** `[CPK.1.6]` La columna «En Kepler» aparece en cuanto el testigo vio algo de este cambio. */
+  readonly conKepler = computed(() => { const c = this.sel(); return !!c && seComparaConKepler(c.servers); });
+  readonly columnasDelPlan = computed(() => (this.conKepler() ? 5 : 4));
+  /** `[CPK.1.6]` Aprobado y a medias en Kepler: dónde ya está igual, dónde distinto y dónde falta. */
+  readonly avance = computed(() => { const c = this.sel(); return c && c.status === 'approved' ? avanceEnKepler(c.servers) : null; });
   /** Los precios por volumen: conservan el markup de su tramo, y cuántos se mueven un centavo por redondeo. */
   readonly notaTramos = computed(() => { const c = this.sel(); return c ? notaDeTramos(c.servers) : null; });
   /** Arriba del plan, sólo lo que cambia de la ficha: antes, después y cuánto se mueve. */

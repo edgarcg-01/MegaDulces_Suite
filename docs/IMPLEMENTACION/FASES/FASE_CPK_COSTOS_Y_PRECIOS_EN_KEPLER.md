@@ -538,12 +538,56 @@ y de ahí lo copian la caja y la ingesta.
         códigos de sucursal ni estados en inglés. Se corrigieron en el servidor, con una prueba negativa.
     - **Lo que la pantalla no resuelve:**
       - escribir en Kepler (R2);
-      - reconocer el cambio capturado en el Concentrador (`[CPK.1.6]`), así que «Visto en Kepler» no aparece todavía.
-        ⚠️ Mientras no exista, **un cambio aprobado se queda abierto y no deja proponer otro para ese producto** hasta que
-        alguien lo cancela. La pantalla lo dice así («mientras no se cancele, no se propone otro»). Un botón «ya lo
-        capturé» no se pone, porque saltaría al testigo. Antes de que Mario la use a diario hace falta `[CPK.1.6]`, o que
-        Edgar decida qué pasa con lo aprobado;
+      - reconocer el cambio capturado en el Concentrador. Al salir C3, un cambio aprobado se quedaba abierto y no dejaba
+        proponer otro para ese producto hasta que alguien lo cancelaba. Un botón «ya lo capturé» no se puso, porque
+        saltaría al testigo. Lo resuelve `[CPK.1.6]` (§4.15);
       - los productos que frenan D10 y D11.
+15. **R1 · El testigo: lo aprobado se libera solo** (`[CPK.1.6]`, `libs/commercial/src/lib/product-price-changes/testigo-de-kepler*.ts`,
+    diseño del 2026-12-23, dentro del «sí» de R1). Cada 10 minutos la Suite lee del ODS la ficha, la lista y los tramos
+    de cada cambio aprobado y los compara, casilla por casilla, con el plan guardado. Se apaga con
+    `ENABLE_CPK_TESTIGO=false` o `DISABLE_CRONS=true`. Antes del código hubo una crítica de Codex en sólo lectura, y sus
+    nueve hallazgos quedaron aplicados.
+    - **Se reconoce por lo que se teclea**: costo y descuentos de la lista (o sus totales, si sólo cambia el tercer
+      descuento), markup y precio. Una sucursal está capturada cuando todo lo que se teclea quedó igual a lo aprobado.
+      Si algo quedó en otro valor, es «otra». Lo calculado (tramos, totales, historial) no identifica la captura,
+      porque cualquier guardado lo recalcula.
+    - **Visto en Kepler** (`captured`, lo cierra el sistema, sin persona). Pasa cuando todas las sucursales están
+      capturadas:
+      - si lo calculado también salió igual: «igual a lo aprobado», al momento;
+      - si algo salió distinto o no se pudo ver: espera a que se asiente y queda «con casillas distintas» o «con
+        casillas sin dato».
+    - **Vencido** (`expired`): alguna sucursal quedó con otro valor tecleado, y así se asentó. «En Kepler quedó otro
+      valor…: lo aprobado ya no corresponde». El producto se libera y se propone de nuevo con lo de hoy. Capturar una
+      sola de las casillas que se teclean cuenta como otro valor.
+    - **Asentado** quiere decir dos cosas a la vez:
+      - lleva dos horas sin cambiar lo observado;
+      - cada tabla del ODS que usa el plan llegó después del último cambio.
+
+      Las tablas del ODS llegan a destiempo: sin esperar, una captura buena se leería distinta.
+    - **No cuentan** el tercer descuento y el motivo del historial:
+      - el tercer descuento, porque el ODS no lo trae (la columna llega en cero). Medido el 2026-12-23: el 99.9 % de los
+        renglones de lista cuadra sin él;
+      - el motivo, porque lo escribe quien captura.
+
+      La regla vive en una sola pieza del contrato (`noCuentaContraKepler`), que usan el testigo y la pantalla.
+    - **El historial de precios** se lee sólo cuando algo ya se movió, porque es la consulta cara. Se toma el renglón de
+      esa sucursal y unidad que deja el precio de hoy, escrito después de la propuesta.
+    - **Decisiones tomadas en el código**, por confirmar con Francisco:
+      - otro valor tecleado vence lo aprobado al asentarse, y no se lee como «visto»;
+      - tecleado igual pero con algo calculado distinto se lee «visto», con casillas distintas;
+      - lo capturado a medias se queda aprobado sin tope de tiempo, y la bandeja dice dónde falta;
+      - el motivo del Concentrador y el tercer descuento no cuentan;
+      - lo aprobado que nunca se captura no vence por ahora.
+    - **Pantalla**:
+      - en la bandeja, la columna «En Kepler» junto a lo aprobado (Igual · Distinto: valor · Sin dato · Falta);
+      - en lo visto, cómo quedó;
+      - en lo aprobado a medias, dónde está igual, distinto, sin dato o falta, con la sucursal por nombre;
+      - los textos que decían «mientras no se cancele» ahora dicen que se libera solo al verse en Kepler, o si se
+        cancela.
+    - **Sin migración**: las casillas ya guardaban lo observado y la máquina ya tenía las dos salidas.
+    - **Lo que no resuelve**:
+      - escribir en Kepler (R2);
+      - más de un tenant por ODS (el ODS es de un solo tenant, igual que en el servicio que ya existe).
 
 ---
 
@@ -709,6 +753,7 @@ por escrito.
 | 2026-12-20 | R1 · C1 (`[CPK.1.2]`, §4.12): el armador en `libs/`. Contra el testigo de las nueve sucursales da las mismas cifras en precio, lista, primer renglón y tramos. Al leer las formas sale el segundo camino de los tramos, el del Concentrador, y el defecto de la forma de sucursal, que los deja sin impuestos. Se explican §2.6 y nace D11. Prueba de no-cambio, 34,789 de 34,821; prueba unitaria, 20 de 20; cuatro mutantes en rojo. Sin enviar, junto con C0 | Claude |
 | 2026-12-21 | R1 · C2 (`[CPK.1.3]`, §4.13): la API para proponer, ver el plan y decidir, con las dos llaves repartidas por migración y D4 en la base. Prueba contra Postgres real, 9 de 9 con el rol de la app; siete mutantes en rojo. El reparto por rol, incluida la jefatura de zona de `direccion`, lo confirmó Francisco el 2026-12-22. Sin pantalla todavía | Claude |
 | 2026-12-23 | R1 · C3 (`[CPK.1.4]`, §4.14): la pestaña «Cambios» del Catálogo, con la bandeja para decidir y la captura para proponer. El servidor suma la evidencia (PDF o foto al almacenamiento privado, abierta con un enlace que caduca), el nombre del proveedor y «lo propuse yo», y sus mensajes salen en palabras de pantalla. Tras una revisión de diseño con ojos nuevos: «Proponer y aprobar» cuando trae la lista, la captura se queda para el siguiente producto de la misma lista, lo tecleado no se pierde, el resumen de antes y después arriba de la ventana y el historial plegado. Pruebas: servidor 29 de 29 y 10 de 10 contra Postgres; pantalla 12 de 12 montada y 20 de funciones puras; diecisiete mutantes en rojo. Las dos pantallas pasan `check:pantalla` (13 reglas). **Sin validación visual**: falta mirarla en escritorio, Fold y celular con la Suite local. ⚠️ Lo aprobado bloquea el producto hasta `[CPK.1.6]` (§4.14) | Claude |
+| 2026-12-23 | R1 · testigo (`[CPK.1.6]`, §4.15): lo aprobado se cierra solo cuando se ve en Kepler, o vence si quedó otro valor, y el producto se libera. Crítica de Codex en sólo lectura antes del código, con sus nueve hallazgos aplicados. Pruebas: servidor 15 de 15 puras, 58 de 58 con Postgres local (5 nuevas del testigo); pantalla 54 de 54 (10 nuevas); once mutantes en rojo. Sin migración. **Sin validación visual** y sin un cambio real capturado: falta verlo con Mario | Claude |
 
 ---
 

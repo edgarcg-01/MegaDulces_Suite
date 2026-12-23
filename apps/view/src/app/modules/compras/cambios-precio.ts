@@ -1,8 +1,11 @@
 import {
   nombreDeUnidad,
+  noCuentaContraKepler,
   warehouseName,
   type ProductPriceChangeKind,
+  type ProductPriceChangeMatch,
   type ProductPriceChangeStatus,
+  type ProductPriceFieldResult,
   type ProductPriceKeplerTable,
   type ProductPriceServerPlanDto,
   type ProductPriceThree,
@@ -19,6 +22,8 @@ import { motivoHttp } from '../almacen/shared/http-motivo';
  *    leer, se dice «Sin dato» (vocabulario): un «—» ahí parecía un descuento vacío.
  *  · Los porcentajes se leen con dos decimales; Kepler guarda el markup con cuatro y el plan escribe esos cuatro.
  *  · Todo monto dice su base (regla 21): el costo de Kepler va sin impuestos; el precio, con los que marca la ficha.
+ *  · `[CPK.1.6]` Lo que la Suite ve en Kepler se dice junto a lo aprobado: igual, distinto (con el valor), sin dato, o
+ *    falta, en las sucursales donde todavía no llega.
  */
 
 export const TIPO_TEXTO: Record<ProductPriceChangeKind, string> = {
@@ -37,17 +42,17 @@ export const ESTADO_TEXTO: Record<ProductPriceChangeStatus, string> = {
   captured: 'Visto en Kepler',
 };
 
-/** El orden de las opciones del filtro: lo que espera decisión primero; «Visto en Kepler» llega con `[CPK.1.6]`. */
+/** El orden de las opciones del filtro: lo que espera decisión primero; «Visto en Kepler» lo pone el testigo (`[CPK.1.6]`). */
 export const ESTADOS_DEL_FILTRO: ProductPriceChangeStatus[] = ['proposed', 'approved', 'rejected', 'expired', 'cancelled', 'captured'];
 
 /** Lo que sigue después de cada estado, en una línea y con las palabras de quien lo usa (regla 14). */
 export function queSigue(status: ProductPriceChangeStatus): string {
   switch (status) {
     case 'proposed': return 'Espera a quien aprueba.';
-    case 'approved': return 'Captúralo en el Concentrador de Kepler.';
+    case 'approved': return 'Captúralo en el Concentrador de Kepler. Al verlo allá, se cierra solo.';
     case 'rejected': return 'No se captura.';
     case 'cancelled': return 'No se captura.';
-    case 'expired': return 'Kepler cambió desde que se propuso. Propónlo de nuevo.';
+    case 'expired': return 'Kepler quedó distinto de lo propuesto. Propónlo de nuevo con lo que hay hoy.';
     case 'captured': return 'Ya está en Kepler.';
   }
 }
@@ -162,12 +167,14 @@ export function rotuloDeCasilla(c: Casilla, unidades: ProductPriceThree<string |
   return `Historial de precios · ${unidadTexto(c.row_key)} · ${deQue[c.field] ?? 'otra casilla'}`;
 }
 
-/** Un renglón del plan: la misma casilla con el mismo antes y después en una o varias sucursales. */
+/** Un renglón del plan: la misma casilla con el mismo antes, después y lo visto en Kepler, en una o varias sucursales. */
 export interface RenglonDelPlan {
   clave: string;
   rotulo: string;
   antes: string;
   despues: string;
+  /** `[CPK.1.6]` Lo que hay en Kepler. `null` = el cambio todavía no se compara. */
+  kepler: string | null;
   sucursales: string[];
   /** Es un renglón del historial de precios de Kepler: se muestra plegado, debajo de lo que cambia. */
   historial: boolean;
@@ -186,7 +193,7 @@ export function agruparPlan(
   const porClave = new Map<string, RenglonDelPlan>();
   for (const s of servers) {
     for (const f of s.fields) {
-      const clave = [f.table, f.row_key, f.field, f.old_value ?? '∅', f.new_value].join('\u0001');
+      const clave = [f.table, f.row_key, f.field, f.old_value ?? '∅', f.new_value, f.result ?? '', f.observed_value ?? '∅'].join('\u0001');
       const r = porClave.get(clave);
       if (r) { r.sucursales.push(s.server); continue; }
       const historial = f.table === 'kdpv_bitacora_precios';
@@ -197,12 +204,68 @@ export function agruparPlan(
         rotulo: rotuloDeCasilla(f, unidades, nombres),
         antes: valorDeCasilla(f, f.old_value, nombres),
         despues: motivoDelHistorial ? (motivoTecleado.trim() || '—') : valorDeCasilla(f, f.new_value, nombres),
+        kepler: enKeplerTexto(f, nombres),
         sucursales: [s.server],
         historial,
       });
     }
   }
   return [...porClave.values()];
+}
+
+/** `[CPK.1.6]` Lo que hay en Kepler en una casilla del plan. `null` = el cambio todavía no se compara. */
+export function enKeplerTexto(
+  c: Casilla & { result?: ProductPriceFieldResult; observed_value?: string | null },
+  nombres: Record<string, string> = {},
+): string | null {
+  switch (c.result) {
+    case 'equal': return 'Igual';
+    case 'different': return `Distinto: ${valorDeCasilla(c, c.observed_value ?? null, nombres)}`;
+    case 'not_seen': return 'Sin dato';
+    case 'pending': return 'Falta';
+    default: return null;
+  }
+}
+
+/** `[CPK.1.6]` ¿Ya se compara contra Kepler? Con una sola casilla vista basta para mostrar la columna. */
+export function seComparaConKepler(servers: ProductPriceServerPlanDto[]): boolean {
+  return servers.some((s) => s.fields.some((f) => f.result != null && f.result !== 'pending'));
+}
+
+/** `[CPK.1.6]` Visto en Kepler: cómo quedó contra lo aprobado, en una línea. */
+export function comparacionTexto(match: ProductPriceChangeMatch | null | undefined): string | null {
+  switch (match) {
+    case 'match': return 'Igual a lo aprobado';
+    case 'mismatch': return 'Con casillas distintas de lo aprobado';
+    case 'partial': return 'Con casillas sin dato en Kepler';
+    default: return null;
+  }
+}
+
+/**
+ * `[CPK.1.6]` Un cambio aprobado que ya empezó a verse en Kepler: dónde está igual, dónde distinto, dónde no se pudo
+ * ver y dónde falta, por nombre de sucursal. `null` = todavía no se ve en ninguna.
+ */
+export function avanceEnKepler(servers: ProductPriceServerPlanDto[]): string | null {
+  if (!seComparaConKepler(servers)) return null;
+  const igual: string[] = [], distinto: string[] = [], sinDato: string[] = [], falta: string[] = [];
+  for (const s of servers) {
+    // El tercer descuento y el motivo del historial no dicen si quedó igual: la misma regla que el testigo.
+    const r = s.fields.filter((f) => !noCuentaContraKepler(f.table, f.field)).map((f) => f.result ?? 'pending');
+    if (r.length && r.every((x) => x === 'equal')) igual.push(s.server);
+    else if (r.includes('different')) distinto.push(s.server);
+    else if (r.includes('not_seen')) sinDato.push(s.server);
+    else falta.push(s.server);
+  }
+  const total = servers.length;
+  const donde = (cs: string[]) => (total > 1 && cs.length === total ? `las ${total}` : cs.map((c) => warehouseName(c)).join(', '));
+  const partes = [
+    igual.length ? `igual en ${donde(igual)}` : '',
+    distinto.length ? `distinto en ${donde(distinto)}` : '',
+    sinDato.length ? `sin dato en ${donde(sinDato)}` : '',
+    falta.length ? `falta en ${donde(falta)}` : '',
+  ].filter(Boolean);
+  return `En Kepler: ${partes.join(' · ')}`;
 }
 
 /** Lo que cambia de la ficha, en una línea por casilla: «Precio · caja: $10.00 → $11.00 (+10 %)». Arriba del plan. */

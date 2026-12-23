@@ -51,3 +51,28 @@ SELECT DISTINCT w.kepler_code AS s
  WHERE w.deleted_at IS NULL AND w.kepler_code ~ '^[0-9]{2}$'
  ORDER BY 1
 `;
+
+/**
+ * `[CPK.1.6]` El historial de precios de Kepler de UN producto en las bases del plan, posterior a un momento (la
+ * propuesta), sólo los renglones que mueven el precio al centavo (la misma condición que la ficha de sucursales y el
+ * índice parcial de la bitácora). La fecha (c1, a medianoche) y la hora (c2, texto) son hora local de México. Una hora
+ * mal escrita no truena la consulta: el CASE la deja fuera antes de convertirla. Entra por la llave primaria
+ * (sucursal, c1, c2, c3, c4): medido el 2026-12-23, 9 búsquedas y 43 ms sobre tres días.
+ * Parámetros: las bases separadas por coma, la clave del producto y el momento dos veces (timestamptz). Sin signos de
+ * interrogación en la expresión regular: knex los tomaría por parámetros.
+ */
+export const HISTORIAL_DEL_PRODUCTO_SQL = `
+SELECT h.s, h.unidad, to_char(h.momento, 'YYYY-MM-DD"T"HH24:MI:SS.US') AS en, h.c6, h.c7, h.c8, h.c9
+  FROM (
+    SELECT b.sucursal AS s, upper(btrim(b.c4)) AS unidad, b.c6::text AS c6, b.c7::text AS c7, b.c8::text AS c8, b.c9 AS c9,
+           CASE WHEN btrim(b.c2) ~ '^[0-9]{1,2}:[0-9]{2}(:[0-9]{2}([.][0-9]+){0,1}){0,1}$'
+                THEN b.c1::date + btrim(b.c2)::time END AS momento
+      FROM kepler_ods.kdpv_bitacora_precios b
+     WHERE b.sucursal = ANY(string_to_array(?, ','))
+       AND b.c3 = ?
+       AND b.c1 >= (?::timestamptz AT TIME ZONE 'America/Mexico_City')::date
+       AND round(b.c6, 2) IS DISTINCT FROM round(b.c7, 2)
+  ) h
+ WHERE h.momento > (?::timestamptz AT TIME ZONE 'America/Mexico_City')
+ ORDER BY 1, 2, 3
+`;
