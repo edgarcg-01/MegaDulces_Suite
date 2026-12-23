@@ -245,6 +245,7 @@ export * from './http/budget-capacity-proposal.contract';
 export * from './http/kepler-costos.contract';
 // [CAT-PRECIO.1] Precios › Diferencias entre sucursales: la ficha de venta campo por campo.
 export * from './http/precios-sucursales.contract';
+export * from './http/product-price-change.contract';
 // [CAT-PRECIO.2–5] Precios (catálogo por sucursal + historia) y Mantenimiento › Sin clasificar.
 export * from './http/precios-catalogo.contract';
 export * from './http/oc-seguimiento.contract';
