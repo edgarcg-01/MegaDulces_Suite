@@ -177,8 +177,25 @@ El vale `0011069` está en los dos casos a la vez. **Lo que falta es cancelar el
    **póliza D** (`kdc2AAMM`), los acumulados (`kdc126`, `kdcn26`), el cargo del acreedor (`kdxg`) y
    el contador (`KFXA1001.NN`). El ODS no puede contestarlo: no ve los DELETE. **Sin esta medición
    no se escribe una línea del motor** — es el primer trabajo del frente.
+10. **Lo que R0 dejó ver en el ODS (2026-12-23, sólo lectura), y una columna que la Suite nunca sumó:**
+    - La póliza dada de baja **se ve en el ODS**: Kepler la reescribe, no la borra. En las 9 sucursales, todas las bajas
+      de diciembre siguen la misma forma, sea cual sea el documento:
+      `c6 = 'BAJA - ' || c2 || c3 || lpad(c4, 2) || lpad(c5, 3) || '-' || folio` (el gasto: `BAJA - XA10001-<folio>`).
+      Todos sus renglones llevan `c5` y `c9` en 0 y `c19` vacío, y conservan `c15`–`c17` (siguen diciendo `X-A-10`).
+      La de `0010428` es la D que escribió la Suite, con sus 2 renglones.
+    - En la cabecera del gasto, Kepler pone además la fecha en `c68`, junto a `c67` (su usuario) y `c69` (`HH:MM`):
+      igual que la F3 en la solicitud.
+    - ⛔ **En `kdxg`, `c11`–`c22` son los «cargos sin IVA del mes», y la Suite nunca los sumó.** Kepler los sube cuando
+      una persona captura el gasto. En los acreedores-mes de 2026 cuyo único movimiento fueron gastos capturados a mano,
+      la columna del mes es el total menos el IVA (`kdxe.c11 − c13`) en **281 de 283**. En los que sólo tienen gastos de
+      la Suite, está en cero en **61 de 62**. Los pagos no la tocan: sólo suben los abonos `c35`–`c46` (446 de 447).
+    - Por eso, al cancelar a mano un gasto de la Suite, Kepler resta lo que nunca se sumó. Los 7 acreedores con un gasto de
+      la Suite cancelado en diciembre (8 gastos) quedaron con la columna en **negativo: 7 de 7**, el de `0010428` incluido.
+      Otros 12 acreedores están en negativo sin ningún gasto cancelado en diciembre: es otra causa, fuera de esta ficha.
+    - **901** gastos vivos de la Suite, de noviembre y diciembre, no sumaron su cifra. No toca la deuda ni la cuenta por
+      pagar: es una estadística de Kepler. **No está medido qué reporte la lee.** Hallazgo `AUD-DAT.48`; decide D8.
 
-## 4. Las decisiones (2026-12-22)
+## 4. Las decisiones (2026-12-22; D8 y D8b, 2026-12-23)
 
 > Primero propone Francisco, dueño del trabajo; después Edgar valida, negocia o impone. Las contesta cada uno
 > en la tarjeta de decisiones (privada, la comparte Francisco), y aquí se anota el resultado. Reemplazan a las
@@ -196,6 +213,8 @@ El vale `0011069` está en los dos casos a la vez. **Lo que falta es cancelar el
 | **D5** | ¿Con qué se prueba antes de encender? | GOTCHAS §94: una prueba en el Kepler vivo es un documento real | Ensayo con `ROLLBACK` en las 9 y **canario con una cancelación real pedida**, avisando a quien la pidió; al principio, una por día y por sucursal | Propone la recomendación (22-dic) | Valida (22-dic) |
 | **D6** | ¿Quién mide R0, y cuándo? | Sólo se mide en el Kepler vivo, desde `md`; desde la PC de Francisco no hay llave | **Edgar**, esta semana, con la próxima cancelación hecha a mano: la `X-A-10` `0010428` de la 00, que Francisco va a cancelar de todos modos | Propone la recomendación (22-dic) | Valida (22-dic) |
 | **D7** | ¿Qué se hace hoy con las detenidas? | 4, la más vieja de hace 12 días; ninguna pagada | **Cancelarlas a mano ya** (§6), una de ellas con Edgar midiendo (D6). No esperan a R1 | Propone la recomendación (22-dic) | Valida (22-dic) |
+| **D8** | R0 (§3, punto 10): ¿qué hacen el escritor del gasto y R1 con los «cargos sin IVA del mes» del acreedor (`kdxg` `c11`–`c22`)? | Kepler los suma al capturar (281 de 283); la Suite nunca (61 de 62 en cero; 901 gastos vivos). Cancelar a mano un gasto de la Suite deja la columna en negativo (7 de 7) | **Arreglar el escritor del gasto** para que la sume como Kepler y guarde en el vale que la sumó; **R1 deshace exactamente lo que escribió la Suite**: la resta sólo si ese gasto la sumó. El arreglo sale antes de encender R1, con su ensayo `ROLLBACK` | Propone la recomendación (23-dic) | Pendiente |
+| **D8b** | ¿Y lo que ya quedó mal en esa columna? | 901 gastos vivos sin su cifra; 7 acreedores en negativo por esta causa | **No corregir todavía.** Francisco pregunta a Contabilidad si algún reporte de Kepler la usa; si la usan, va en una ficha aparte | Propone la recomendación (23-dic) | Pendiente |
 
 ### Las decisiones del 1-dic, para el registro
 
@@ -226,6 +245,68 @@ El vale `0011069` está en los dos casos a la vez. **Lo que falta es cancelar el
 2. **El cargo en cero se VERIFICA, no se asume.** Cuatro cancelaciones dejaron $632.63 vivos en la
    CxP de dos acreedores. La sentencia que cancela lleva su `esperadas` sobre `kdxe`, y si el cargo
    no quedó en cero, **la transacción entera se deshace y el vale lo dice**.
+
+### El plan de R1 (2026-12-23, con R0 medido)
+
+> Lo que se deshace sale de las 9 escrituras de G.7 y de R0 (§3, puntos 9 y 10), no de suponer. Lo que se resta se
+> calcula de **la póliza leída en Kepler**, no de un plan guardado: es lo mismo que deshace Kepler cuando cancela una
+> persona. El contador (`sqliov`) no se toca. Sin código hasta que Edgar conteste D8.
+
+**En Kepler, en una sola transacción y en una sola conexión.** Primero se leen con `FOR UPDATE`: el gasto, su cargo, su
+solicitud, los renglones de la póliza y la fila del acreedor. También se cuentan los renglones de `kdm6` y se leen
+`kdxf` y `kdc3`. Después, en este orden:
+
+| # | Tabla | Qué escribe | Candado en el `WHERE` | Filas |
+|---|---|---|---|---|
+| 1 | `kdm1`, el gasto | `c43 = 'C'`, `c16 = 0`, `c42 = 0`, `c67`/`c68`/`c69` | en `N`, la solicitud del vale en `c39`, el total y el saldo leídos | 1 |
+| 2 | `kdm6` | borra los renglones del gasto | — | las leídas |
+| 3 | `kdxe`, el cargo | `c11`, `c17` y `c20` en 0 | los tres iguales al total, o sea sin abonos; sin aplicaciones en `kdxf` | 1 |
+| 4 | Póliza D | `c5 = 0`, `c9 = 0`, `c6 = 'BAJA - XA10001-<folio>'`, `c19 = ''` | el tipo, el número y el documento (`c15`–`c19`) del vale | los renglones leídos |
+| 5 | `kdc126` | resta lo que la póliza leída sumó (cuenta y mayor, los dos juegos del mes) | la columna alcanza: `>=` lo que se resta | 1 por cuenta |
+| 6 | `kdcn26` | resta `c7` en las celdas que movió la póliza leída (con las del concepto vacío) | la celda es una sola | 1 por celda |
+| 7 | `kdxg` | resta el total de los cargos del mes (`c46 + mes`); y de `c10 + mes`, sólo si el gasto lo sumó (D8) | la fila propia es una sola y la columna alcanza | 1 |
+| 8 | `kdm1`, la solicitud | la revive como Kepler (GOTCHAS §94.2): de `F` a `A` con su saldo, lo inverso de G.7 | en `F`, saldo 0 y el mismo total que el gasto | 1 |
+| 9 | La F3, tal cual | cancela la solicitud y borra sus renglones | los suyos | 1 y las leídas |
+
+**Por capa:**
+
+- **C0** ✅ R0 (22-dic, Edgar) y su complemento en el ODS (23-dic): §3, puntos 9 y 10.
+- **C1** — `libs/finance/src/lib/expense-proofs/comprobacion-kepler/gasto-kepler.cancelacion.ts` y su spec, hermano de
+  `solicitud-kepler.cancelacion.ts`:
+  - `decidirCancelacionGasto`, que niega por defecto. Exige:
+    - un solo gasto, vivo, del vale y escrito por la Suite, del mes en curso (D3);
+    - sin pago de ninguna clase (D4);
+    - una póliza que cuadra y es la del vale;
+    - la solicitud en `F` con saldo 0 y sin otro gasto vivo;
+    - que quien autoriza no sea el dueño del vale (D2).
+  - `sentenciasCancelacionGasto` arma la tabla de arriba, cada sentencia con sus `esperadas`.
+  - Mutantes que deben quedar en rojo: quitar cualquier candado de D3 o D4, el `>=` de los acumulados, o invertir el
+    orden de 8 y 9.
+- **C2** —
+  - Partir la F3 (`kepler-solicitud-gasto-sink.adapter.ts`) para que su parte transaccional corra en una conexión dada.
+  - El adaptador nuevo del gasto, con su ensayo `ROLLBACK` en las 9.
+  - En el servicio de `[PGP.122.23]`, el plan `gasto_vivo` pasa a ser una acción, en cuatro pasos:
+    1. **Reclamo** atómico de la petición, de `pending_approval` a `approved`. El `CHECK` de
+       `finance.proposed_actions` ya admite ese estado: no hace falta migración. Cierra también la carrera entre
+       «Autorizar» y «no autorizar».
+    2. **El intento y la identidad del gasto** (folio, póliza, tabla, fecha y solicitud) se guardan en el `payload` de la
+       petición, que el lazo de G.5 no limpia.
+    3. **En duda:** si el `COMMIT` no contesta, se lee el Kepler vivo antes de cualquier reintento. Lo mismo se corrige en
+       la F3 de hoy, que en ese caso dice «no la canceló».
+    4. **El cierre en la Suite** (el vale, la petición y `kepler_expense_status = 'cancelled'`) es igual al del lazo, para
+       que el lazo no lo cuente dos veces.
+  - Interruptor: la variable `KEPLER_GASTO_CANCELACION` y el renglón `cancelacion_gasto` de
+    `commercial.kepler_push_switch`, por sucursal.
+  - Permisos nuevos (`ops/prod/kepler-grants/pgp265_cancelar_gasto.sql`): `UPDATE (c11, c17)` en `kdxe` y
+    `UPDATE (c5, c6, c9, c19)` en las pólizas del año. Lo demás ya existe (`pq110`, `pgp123`, `pgp1228`, `pgp106`).
+  - Prueba contra Postgres real en el CI, con el rol de la app.
+- **D8, antes de encender** — el escritor del gasto (`kepler-gasto-sink.adapter.ts`) suma el subtotal a `kdxg`
+  `c10 + mes`, como Kepler, y lo deja dicho en el vale; con su ensayo `ROLLBACK`.
+- **C3** — en Aprobación › Solicitudes · cancelaciones:
+  - «Autorizar», en una petición con gasto vivo, dice qué va a cancelar (gasto, póliza y solicitud) y pide confirmación.
+  - Una petición en curso o en duda sigue a la vista: no desaparece de la lista (skill `diseno`).
+- **C4** — D5 se queda sin canario, porque las 4 detenidas ya se cancelaron a mano: R1 estrena con la próxima petición
+  real, una por día y por sucursal. Se mira en el Kepler vivo y en la Suite, con la cuenta de quien autoriza.
 
 ## 6. Lo inmediato: lo detenido no espera a R1
 

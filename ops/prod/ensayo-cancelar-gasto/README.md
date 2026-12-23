@@ -91,5 +91,8 @@ foto de después. La F3 sólo cancela solicitudes en `A` o `N`, así que Kepler 
 renglones, no se vio. Tampoco se sabe cuál de las dos
 cancelaciones borró el renglón de la solicitud en `kdm6`: la F3 también los borra. R2 lo necesita.
 
+**`kdxg` `c22` (los «cargos sin IVA» de diciembre) quedó en negativo**, porque Kepler resta ahí lo que su captura habría
+sumado, y el escritor del gasto de la Suite nunca lo sumó. Medido después en el ODS: anexo §3, punto 10, y D8.
+
 **Dos defectos del kit que salieron ese día, corregidos:** decía que la póliza se había borrado (la buscaba por `c19`, que Kepler
 vacía) y que se habían borrado 4 filas de `kdcn26` (perdía el concepto vacío). Los contadores los delataron.
