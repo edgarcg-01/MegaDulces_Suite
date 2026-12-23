@@ -27,7 +27,8 @@ nuevo, con una conexión de sólo lectura, sin levantar servidor.
 - **El alcance, tiendas 01–08** (73,480 pares producto × tienda; 73,264 quedan iguales):
   - 56 pares ganan el escalón del paquete;
   - 61 dejan el tramo de un nivel de cliente por el de mostrador;
-  - 91 dejan de publicar un tramo incoherente con su lista;
+  - 91 dejan de publicar un tramo que la etiquetera tampoco publica (12 productos incoherentes con su lista y 2 con
+    sólo tramo de cliente);
   - 8 sólo cambian la unidad a la que aplica el escalón;
   - 7,442 productos ganan el de caja, bulto, kilo o cubeta;
   - la clave `027112` deja de salir como `02711`.
@@ -41,7 +42,7 @@ nuevo, con una conexión de sólo lectura, sin levantar servidor.
 - **Abierto:**
   - `label-compute.js` (`[VAC.D1.1]`, 81 pares);
   - `[CV.26]`;
-  - los 14 incoherentes, para Compras (`[VAC.MAY.2]`);
+  - los 14 productos sin mayoreo publicable, para Compras (`[VAC.MAY.2]`);
   - la pantalla en un mostrador (`[VAC.VISUAL]`).
 
 **Lecciones.**

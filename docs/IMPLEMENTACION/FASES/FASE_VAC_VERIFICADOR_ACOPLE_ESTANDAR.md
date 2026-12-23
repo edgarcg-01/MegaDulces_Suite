@@ -515,7 +515,7 @@ Encima, el verificador tenía su propia copia del nombre de las unidades: pintab
 | Sin cambio | 73,264 | | |
 | Gana el escalón del paquete | 56 | 7 | base de 500 g o de kilo (`70500` y su familia) |
 | Cambia de precio | 61 | 46 | salía el tramo de un nivel de cliente; ahora el de mostrador (un paquete de 12 pasaba de 77 % a 5.8 % de descuento) |
-| Pierde el mayoreo | 91 | 14 | tramo incoherente con su lista; se queda la lista (`[VAC.MAY.2]`, a Compras) |
+| Pierde el mayoreo | 91 | 14 | 12 con el tramo incoherente con su lista y 2 cuyo único escalón con umbral es de un nivel de cliente; se queda la lista (`[VAC.MAY.2]`, a Compras) |
 | Cambia sólo a qué unidad aplica | 8 | 1 | `95684`, un `PAQ` de factor 1 |
 | Gana caja, bulto, kilo o cubeta | | 7,442 | 58,098 pares de caja, 1,184 de bulto, 224 de kilo, 16 de cubeta |
 | Clave de 6 dígitos | | 1 | `027112` deja de salir como `02711` |
