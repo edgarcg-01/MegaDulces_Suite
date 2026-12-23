@@ -23,6 +23,11 @@ export interface LineaCaja {
   /** Se vende por peso: la cantidad admite decimales. */
   granel: boolean;
   cantidad: number;
+  /**
+   * `[PDV.MOS]` Lo que lleva el ticket de este mismo producto y presentación, sumando sus renglones: con eso se busca el
+   * mayoreo. La pone {@link conMayoreo}; ausente = sólo este renglón.
+   */
+  cantidadPrecio?: number;
   /** Quitado: queda a la vista, tachado, con su motivo. Nada se borra. */
   quitado: { motivo: string; quien: string } | null;
   /** Las otras presentaciones del producto, para cambiar con F4. */
@@ -54,12 +59,34 @@ export interface PrecioRenglon {
 }
 
 export const r2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
+/** Kilos a gramos exactos: sumar 0.1 + 0.2 kg no deja 0.30000000000000004. */
+export const r3 = (n: number): number => Math.round((n + Number.EPSILON) * 1000) / 1000;
 
-export function precioRenglon(l: Pick<LineaCaja, 'lista' | 'escalera' | 'cantidad'>): PrecioRenglon {
+/** Con cuánto se busca el escalón de mayoreo: lo que suma el ticket de ese producto, o el renglón si va solo. */
+export const cantidadParaPrecio = (l: Pick<LineaCaja, 'cantidad' | 'cantidadPrecio'>): number => l.cantidadPrecio ?? l.cantidad;
+
+/**
+ * `[PDV.MOS]` El mayoreo se gana con lo que el cliente lleva, no con cómo se escaneó: dos bolsas de 0.500 kg del mismo
+ * producto son 1.000 kg. Antes cada renglón buscaba su escalón solo, y la caja cobraba de más (pruebas del 2026-12-22).
+ * Suma los renglones vivos del mismo código y presentación; no los junta: cada pesada sigue en su renglón.
+ */
+export function conMayoreo(lineas: readonly LineaCaja[]): LineaCaja[] {
+  const llave = (l: LineaCaja) => l.codigo + '|' + l.unidad;
+  const suma = new Map<string, number>();
+  for (const l of lineas) if (!l.quitado) suma.set(llave(l), r3((suma.get(llave(l)) ?? 0) + l.cantidad));
+  return lineas.map((l) => {
+    const { cantidadPrecio: _antes, ...solo } = l;
+    const total = suma.get(llave(l));
+    return l.quitado || total === undefined || total === l.cantidad ? solo : { ...solo, cantidadPrecio: total };
+  });
+}
+
+export function precioRenglon(l: Pick<LineaCaja, 'lista' | 'escalera' | 'cantidad' | 'cantidadPrecio'>): PrecioRenglon {
+  const lleva = cantidadParaPrecio(l);
   const esc = [...l.escalera].sort((a, b) => a.desde - b.desde);
   let escalon: EscalonCaja | null = null;
-  for (const e of esc) if (l.cantidad >= e.desde) escalon = e;
-  const siguiente = esc.find((e) => l.cantidad < e.desde) ?? null;
+  for (const e of esc) if (lleva >= e.desde) escalon = e;
+  const siguiente = esc.find((e) => lleva < e.desde) ?? null;
   return { precio: escalon ? escalon.precio : l.lista, lista: l.lista, escalon, siguiente };
 }
 
@@ -141,6 +168,29 @@ export function leerComando(entrada: string): Comando {
 function comaDeMiles(cantidad: string): { comaDeMiles?: string } {
   return /^\d+,\d{3}$/.test(cantidad) ? { comaDeMiles: cantidad } : {};
 }
+
+/** `[PDV.MOS]` El peso solo, sin código (para sumarlo con «+» a un renglón a granel): «.250», «0,5», «1.884»; null si no es un peso. */
+export function leerPeso(entrada: string): number | null {
+  const v = entrada.trim().replace(/\s/g, '');
+  if (!/^(\d*[.,]\d+|\d+)$/.test(v)) return null;
+  const n = Number(v.replace(',', '.'));
+  return n > 0 ? n : null;
+}
+
+/**
+ * `[PDV.MOS]` Desde aquí un peso de mostrador se pregunta antes de entrar: «500*código» casi siempre son 500 gramos, y
+ * entraba como 500 kg (pruebas del 2026-12-22). No se convierte solo: la caja pregunta, y repetirlo igual lo confirma.
+ */
+export const PESO_QUE_SE_PREGUNTA_KG = 50;
+export const pesoDudoso = (kg: number): boolean => kg >= PESO_QUE_SE_PREGUNTA_KG;
+/** «500» leído como gramos y escrito como lo pide la caja: «.500». */
+export const comoGramos = (n: number): string => r3(n / 1000).toFixed(3).replace(/^0/, '');
+
+/**
+ * `[PDV.MOS]` Más piezas que esto en una denominación no es un conteo, es un código escaneado: en las pruebas del
+ * 2026-12-22 un código entró como 18,022 billetes de $1,000.
+ */
+export const PIEZAS_MAXIMAS = 2000;
 
 /** Importe tecleado en el cobro: acepta «1,250.50» y «250»; null si no es un importe. */
 export function leerImporte(entrada: string): number | null {
