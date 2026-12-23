@@ -16,7 +16,7 @@
 - Sólo lee: no escribe nada ni toca Kepler.
 - Internal: ruta `/mkt/calendario` con las llaves de Acuerdos que ya existen (`MKT_AGREEMENTS_VER` y `_GESTIONAR`), sin migración ni llave nueva; `GET commercial/promo-agreements` suma `closed_on`, el día de México en que se cerró el acuerdo.
 
-### Fixed — Etiquetas: la caja dice cuántos paquetes o piezas trae, no lo que pesa (ETQ-CAJA.1 · 2026-12-19 · en PR, sin soltar)
+### Fixed — Etiquetas: la caja dice cuántos paquetes o piezas trae, no lo que pesa (ETQ-CAJA.1 · 2026-12-19 · en prod con #849)
 - Donde la etiqueta decía «Caja 1.65 kg» (el peso del paquete por los que trae la caja), ahora dice «Caja 15 paquetes». Pasaba en 3,661 productos de las 9 tiendas, y en algunos el peso era falso.
 - Si el producto se cuenta por pieza y la caja trae paquetes completos, dice paquetes («Caja 9 paquetes»); si no, piezas. Lo que se vende por peso (kilo o gramaje) sigue en peso («Caja 10 kg»).
 - La cola dice lo mismo que la etiqueta al elegir el precio grande.
@@ -63,7 +63,6 @@
 - En el calendario, la fila de una temporada en curso muestra también la propuesta del año siguiente y su botón «Confirmar 2027».
 - Internal: `POST /api/compras/temporadas/proponer`, sólo con `COMPRAS_TEMPORADAS_GESTIONAR`; sin migración. Lo que ya existía no se pisa (`ON CONFLICT … DO NOTHING`), y repetirlo no duplica.
 
-### Fixed — Etiquetas: el aviso de la cola dice qué se queda fuera de la etiqueta (ETQ-AVISO.1 · 2026-11-25 · en PR, sin soltar)
 ### Fixed — Etiquetas: el aviso de la cola dice qué se queda fuera de la etiqueta (ETQ-AVISO.1 · 2026-11-25 · en prod con #833)
 - Donde decía «⚠ 1 no entra», ahora dice qué no cabe: «Sale sin el mayoreo de caja 10 kg», sin tono de alerta, porque la etiqueta sale con todos sus precios. Pasaba en 1,901 etiquetas de 216 productos, y en todas lo único que faltaba era un precio de mayoreo.
 - El aviso en ámbar queda sólo para cuando no cabe el precio de una presentación.
