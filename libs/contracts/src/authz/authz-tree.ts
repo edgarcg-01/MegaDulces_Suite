@@ -187,6 +187,9 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
         icon: 'pi pi-megaphone',
         route: '/mkt',
         modules: [
+          // `[PAM.1.5]` R1.1 El calendario del mes, casa de Mercadotecnia: lee Acuerdos y Temporadas, no escribe.
+          // Sin la clave de evidencia: la plaza trabaja su expediente, no el mes de Mercadotecnia.
+          { id: 'calendario', label: 'Calendario de Mercadotecnia', route: '/mkt/calendario', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },
           // [MKT.11] Ranking de promociones, sus objetivos e incentivos (reemplazan el Excel semanal).
           { id: 'ranking', label: 'Ranking de promociones', route: '/mkt/ranking', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },
           { id: 'ranking-objetivos', label: 'Objetivos del ranking', route: '/mkt/ranking/promociones', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },

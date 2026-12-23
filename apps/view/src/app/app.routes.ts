@@ -1115,6 +1115,14 @@ export const routes: Routes = [
         canActivate: [mktHomeGuard],
         loadComponent: () => import('./modules/comercial/pages/comercial-promotions.component').then(m => m.ComercialPromotionsComponent),
       },
+      // `[PAM.1.5]` R1.1 El calendario del mes: qué corre, qué arranca y qué espera, sobre las temporadas de Compras.
+      // Sólo lee las dos lecturas que ya existen (Acuerdos y Temporadas). Mismas claves que la bandeja de Acuerdos
+      // sin la de evidencia: la plaza sigue entrando a su expediente, no al mes de Mercadotecnia.
+      {
+        path: 'calendario',
+        loadComponent: () => import('./modules/comercial/pages/mkt-calendario.component').then(m => m.MktCalendarioComponent),
+        canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR)]
+      },
       // [MKT.11] Ranking de promociones (reemplaza el Excel semanal de Mercadotecnia), sus objetivos y los
       // incentivos de venta. Mismas claves que los acuerdos: GESTIONAR va en la lista por la misma razón.
       {

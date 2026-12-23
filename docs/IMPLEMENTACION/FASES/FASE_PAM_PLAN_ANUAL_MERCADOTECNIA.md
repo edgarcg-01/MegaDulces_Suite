@@ -97,9 +97,70 @@ nuevo). El TOP y el folleto se anotan en el mismo acuerdo hasta que R1 les dé s
 
 ### R1 · Registro
 
-**Al terminar se puede:** registrar cada acción del año en su acuerdo, con su tipo del catálogo de activaciones,
-si es *push* o *pull*, su medio, su temporada, su lugar en el TOP o su edición del folleto, y apartar TOP y
-folleto con sus avisos. **Se cierra cuando:** pasa un mes sin acciones «sin explicar».
+**Al terminar se puede:** ver el año y el mes de Mercadotecnia sobre las temporadas que confirma Compras; abrir
+cada acuerdo desde el calendario, a partir del plan del proveedor, dentro de una campaña o como oportunidad con su
+motivo, con su actividad del catálogo, su medio y si es *push* o *pull*; apartar TOP y folleto con sus avisos;
+armar el aviso a sucursales; y cargar el plan anual de cada proveedor (de febrero a enero) con su avance:
+comprometido, contratado, ejecutado y cobrado. **Se cierra cuando:** pasa un mes sin acciones «sin explicar».
+
+Este es el modelo del 2026-12-20 («todo converge en el calendario»), validado por Edgar en la ficha: el plan del
+proveedor pasa de R3 a R1 y la propuesta de acciones detectadas en Kepler pasa de R1 a R2.
+
+**Orden de entrega.** R1 se entrega en tramos, cada uno de C0 a C4, y la jefatura usa cada tramo antes de abrir
+el siguiente. Francisco pidió empezar por la plataforma de trabajo del jefe de Marketing (2026-12-21).
+
+| Tramo | Al terminar se puede | Toca la base |
+|---|---|---|
+| **R1.1 · Calendario del mes** | Ver en un mes qué corre, qué arranca y qué espera mano, sobre las temporadas de Compras | No |
+| R1.2 · El acuerdo nace en el calendario | Abrir un acuerdo desde un día, con su campaña u oportunidad, actividad, medio y *push*/*pull* | Sí, columnas nuevas en el acuerdo (PAM.1.1) |
+| R1.3 · Plan del proveedor | Cargar el plan de febrero a enero y ver su avance; antes de la feria del 8 al 12 de febrero de 2027 | Sí, tabla nueva |
+| R1.4 · TOP 52 y folleto | Apartar lugares con su cupo, y que dos personas no tomen el último (PAM.1.4) | Sí |
+| R1.5 · Aviso a sucursales | Armar el aviso desde el acuerdo, que hoy se escribe en Excel | Sí |
+
+#### R1.1 · Calendario del mes — la ficha
+
+| | |
+|---|---|
+| **Acto** | Ver en un mes qué corre, qué arranca y qué espera mano en Mercadotecnia. |
+| **Quién** | La jefatura de Marketing (una cuenta) y las auxiliares (cuatro), en computadora, en oficina. Medido en prod el 2026-12-21, últimos 30 días: la jefatura entró 20 días, sobre todo a Sell-out y a Temporadas; Acuerdos tiene cero filas. |
+| **Cuándo** | Desde el lunes 4 de enero de 2027, cuando entren los primeros MKTN001 de R0. |
+| **Tamaño** | Mediano dentro de la fase grande firmada (§A.5): lo usan dos papeles; sólo lee; no escribe ni cambia una regla o un dato que otra pieza lea; no muestra montos. La lectura de Acuerdos suma un campo (abajo). |
+| **Datos** | Los acuerdos, por la lectura de Acuerdos que ya existe, con su alcance: a quien gestiona le llega el monto, pero aquí no se pinta. La lectura suma un campo, `closed_on`: el día (de México) en que se cerró el acuerdo, sacado de `closed_at`, que ya existe; es el fin de un «hasta agotar». Las temporadas, por la lectura de Temporadas de Compras que ya existe: las siete de 2027 están confirmadas desde el 2026-12-20, y las dos cuentas de Marketing tienen la llave de verlas (medido el 2026-12-21). Nada nuevo en la base. |
+| **Heredado** | La bandeja, el expediente y la alta de Acuerdos; Temporadas de Compras; la entrada de `/mkt`, que hoy abre en Ranking. |
+| **Decisiones** | Ninguna nueva de negocio (usa D20). De proceso, anunciada: `/mkt` abre en el calendario para quien gestiona acuerdos; quien sólo ve sigue entrando a Ranking. |
+| **Pruebas** | Unitarias de «vigente en el día» (hasta agotar abierto y cerrado, cancelada con y sin fin, cerrada, cruza de mes, temporada de un día); de cada cifra contra sus renglones; del día de cierre en la hora de México; la pantalla con la cuenta de la jefatura, a 1440 y a 390 px, en claro y en oscuro. |
+
+**Ficha de pantalla** (tipo `tablero`: «¿cómo vamos este mes y dónde meto la mano?»):
+
+1. **Ve, en orden:** cuatro cifras: corren y arrancan en el mes (cada una con la del mes anterior al lado),
+   borradores y esperando al proveedor (de cualquier mes); el mes de lunes a domingo, con la franja de cada
+   temporada y, en cada día, cuántos corren y qué arranca o termina, en palabras; y el día elegido, con sus
+   acuerdos.
+2. **No ve:** montos (su base se declara en R4); campañas, TOP, folleto y plan del proveedor, que llegan en R1.2
+   a R1.4; los acuerdos cancelados, a un clic con su conteo. Un «hasta agotar» cerrado corre hasta el día en que
+   se cerró; uno abierto se dibuja hasta hoy, porque lo que sigue no se sabe, y se declara con su conteo.
+3. **Alcance:** cada cifra y cada día abren sus acuerdos en la tabla de abajo (con orden por columna, total y
+   búsqueda por folio o proveedor); desde Borradores y Esperando, la bandeja de Acuerdos con su pestaña puesta
+   (sólo ahí cuentan lo mismo: corren y arrancan son del mes y la bandeja cuenta todo); Esperando trae los días
+   que lleva, lo más viejo arriba; cada acuerdo abre su expediente; el mes, la vista y la búsqueda viven en la
+   dirección; el mes se recorre con teclado (flechas, Inicio, Fin, AvPág y RePág), con los atajos escritos en
+   pantalla. Sin exportar: nadie concilia ni firma con esta tabla.
+4. **Ligas:** viene de Temporadas (Compras) y de Acuerdos; «Nuevo acuerdo» abre la alta con la fecha del día.
+5. **Le toca:** sí; es la casa de Mercadotecnia. Lo pendiente se resuelve en la bandeja de Acuerdos, no aquí.
+
+**Archivos:** `apps/view/src/app/modules/comercial/mkt-calendario.ts` (lo que se dibuja, puro, con su prueba) ·
+`apps/view/src/app/modules/comercial/pages/mkt-calendario.component.ts` (con su prueba) · la ruta en
+`app.routes.ts` · la entrada del menú en `layout.component.ts` y `authz-tree.ts` · el inicio de `/mkt` en
+`permission.guard.ts` · la pestaña por dirección en `mkt-acuerdos.component.ts` · la fecha del día en
+`mkt-acuerdo-alta.component.ts` (las dos ligas, con su prueba aparte en `mkt-calendario.ligas.spec.ts`) · el tipo
+en `scripts/tipos-de-pantalla.json` · el día de cierre en la lectura de Acuerdos: `promo-agreements.service.ts` y
+`promo-agreements.mapper.ts` de `libs/commercial`, con su prueba aparte en `promo-agreements.mapper.cierre.spec.ts`,
+y el campo en el tipo de la vista.
+
+**Deuda con nombre:** la lectura de Acuerdos trae todos los acuerdos y el calendario recorta el mes. El filtro
+por rango en el servidor entra antes de que la lectura pase de 2,000 acuerdos.
+
+#### R1 completo
 
 | Capa | # | Item | Estado |
 |---|---|---|---|
@@ -107,7 +168,7 @@ folleto con sus avisos. **Se cierra cuando:** pasa un mes sin acciones «sin exp
 | C1 | PAM.1.2 | Reglas que frenan o avisan: TOP sólo del lugar 1 al 300 del negocio y sin repetir proveedor en la semana; cupo de lugares del TOP por semana y de la edición del folleto; menos de 14 días de anticipación avisa; no se autoriza sin MKTN001 ni con un producto sin clave; cancelada sin motivo y cerrada sin resultado no pasan | ⬜ |
 | C1 | PAM.1.3 | **Quién autoriza.** Hoy las auxiliares también tienen `MKT_AGREEMENTS_GESTIONAR` (levanta, edita, autoriza y cierra); la ficha dice que autoriza la jefatura. Propuesta: una llave aparte para autorizar (ley 8, una llave por acto), repartida sólo a la jefatura | ⬜ |
 | C2 | PAM.1.4 | Apartar un lugar del TOP o del folleto es completo o no ocurre: dos personas por el último lugar, entra una (ley 6) | ⬜ |
-| C3 | PAM.1.5 | Pantallas Año, TOP 52 y Folleto, y los dos bloques nuevos del expediente (maqueta, pantallas 1 a 4) | ⬜ |
+| C3 | PAM.1.5 | Pantallas Año, TOP 52 y Folleto, y los dos bloques nuevos del expediente (maqueta, pantallas 1 a 4). El mes es R1.1 | 🔨 R1.1 |
 | C4 | PAM.1.6 | Migración una por una fuera de horario hábil; la llave nueva repartida en prod; la jefatura la usa con un mes real | ⬜ |
 
 ### R2 · Impacto

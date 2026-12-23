@@ -60,6 +60,11 @@ export interface AcuerdoResumen {
   evidencia_total: number;
   etapa?: Etapa;
   dias_esperando?: number | null;
+  /**
+   * `[PAM.1.5]` Día (de México) en que se cerró; `null` si sigue abierto. Para un «hasta agotar» es su fin: la Suite
+   * lo tiene activo hasta que se cierra. Ausente = un servidor anterior.
+   */
+  closed_on?: string | null;
 }
 
 /** Un expediente de plaza dentro del acuerdo. */
