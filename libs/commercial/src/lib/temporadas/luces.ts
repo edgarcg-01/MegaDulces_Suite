@@ -320,8 +320,9 @@ export interface VentanasFactor {
   /** Lo que falta de la venta (vacío desde que terminó) y la cola que queda, en el año anterior. */
   readonly restoAnterior: Ventana | null;
   readonly colaAnterior: Ventana | null;
-  /** Lo que va de la temporada este año, para el precio de respaldo y para saber qué sucursales vendieron. */
+  /** Lo que va de la temporada este año y lo mismo el anterior: el precio de respaldo y qué sucursales vendieron. */
   readonly temporada: Ventana;
+  readonly temporadaAnterior: Ventana;
 }
 
 const DIA = 86_400_000;
@@ -349,7 +350,12 @@ export function ventanasDelFactor(este: FechasLuz, anterior: FechasLuz, corte: s
   const colaAnterior = inicioCola <= colaFin && alAnterior(inicioCola) <= colaFinAnt
     ? { desde: aFecha(alAnterior(inicioCola)), hasta: aFecha(colaFinAnt) }
     : null;
-  return { u14, u14Anterior, restoAnterior, colaAnterior, temporada: { desde: este.sale_from, hasta: aFecha(Math.min(c, fin)) } };
+  const hastaT = Math.min(c, fin);
+  return {
+    u14, u14Anterior, restoAnterior, colaAnterior,
+    temporada: { desde: este.sale_from, hasta: aFecha(hastaT) },
+    temporadaAnterior: { desde: anterior.sale_from, hasta: aFecha(alAnterior(hastaT)) },
+  };
 }
 
 /** Venta del año anterior de UNA sucursal en las tres ventanas, en pesos de una sola base. */

@@ -239,6 +239,7 @@ describe('ventanasDelFactor', () => {
       restoAnterior: { desde: '2025-12-21', hasta: '2025-12-24' },
       colaAnterior: { desde: '2025-12-25', hasta: '2026-02-02' },
       temporada: { desde: '2026-10-20', hasta: '2026-12-20' },
+      temporadaAnterior: { desde: '2025-10-20', hasta: '2025-12-20' },
     });
   });
 
@@ -265,6 +266,7 @@ describe('ventanasDelFactor', () => {
     expect(v?.colaAnterior).toEqual({ desde: '2026-04-01', hasta: '2026-04-14' });
     expect(v?.u14).toEqual({ desde: '2027-03-18', hasta: '2027-03-31' });
     expect(v?.temporada).toEqual({ desde: '2027-01-05', hasta: '2027-02-14' });
+    expect(v?.temporadaAnterior).toEqual({ desde: '2026-01-05', hasta: '2026-02-14' });
     // Y el factor de lo que falta es 0, no null: se midió y ya no queda venta.
     const f = factores([{ almacen: 'A', u14: 100, resto: 999, cola: 30 }], new Set(['A']), v as NonNullable<typeof v>);
     expect(f).toEqual({ resto: 0, cola: 0.3 });
