@@ -71,3 +71,29 @@ describe('[NP.16] componerEnEscalera', () => {
     expect(texto(componerEnEscalera({ KG: 12.5 }, una))).toBe('12.5 KG');
   });
 });
+
+/**
+ * `[PQ.200]` Las unidades de la ficha de Kepler, tal como estaban el 2026-12-22 (leídas en prod, sólo lectura):
+ * el granel muestra la caja o el bulto de Kepler, y un peldaño que no es un número entero de unidades base no se ofrece.
+ */
+describe('[PQ.200] el granel en las unidades de su ficha de Kepler', () => {
+  const abrs = (e: ReturnType<typeof escaleraUnidades>) => e.map((u) => `${u.abr}:${u.factor}`);
+
+  it('con la caja de Kepler: 94203 bolsa de 250 g y bulto de 24; 20555 paquete y caja de 18; 89122 kilo y bulto de 20', () => {
+    expect(abrs(escaleraUnidades({ u1: '250', u2: '250', u3: 'BTO', f2: 1, f3: 24, uxc: 24 }))).toEqual(['u.:1', 'bto:24']);
+    expect(abrs(escaleraUnidades({ u1: 'PAQ', u2: 'PAQ', u3: 'CJA', f2: 1, f3: 18, uxc: 18 }))).toEqual(['paq:1', 'cj:18']);
+    expect(abrs(escaleraUnidades({ u1: 'KG', u2: 'KG', u3: 'BTO', f2: 1, f3: 20, uxc: 20 }))).toEqual(['kg:1', 'bto:20']);
+  });
+
+  it('⛔ con caja 1 (el ajuste de julio) quedaba una sola unidad: la «u. única» de la mesa', () => {
+    expect(abrs(escaleraUnidades({ u1: '250', u2: '250', u3: 'BTO', f2: 1, f3: 24, uxc: 1 }))).toEqual(['u.:1']);
+  });
+
+  it('30540: Kepler trae KG = 2 bolsas de 500 g, y el kilo se ofrece entre la bolsa y la caja de 20', () => {
+    expect(abrs(escaleraUnidades({ u1: '500', u2: 'KG', u3: 'CJA', f2: 2, f3: 20, uxc: 20 }))).toEqual(['u.:1', 'kg:2', 'cj:20']);
+  });
+
+  it('⛔ 95436: KG = 2.5 bolsas de 400 g no se redondea a un «kg» de 3 bolsas (1.2 kg): no se ofrece', () => {
+    expect(abrs(escaleraUnidades({ u1: '400', u2: 'KG', u3: 'CJA', f2: 2.5, f3: 27, uxc: 27 }))).toEqual(['u.:1', 'cj:27']);
+  });
+});

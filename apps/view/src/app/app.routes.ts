@@ -1115,6 +1115,14 @@ export const routes: Routes = [
         canActivate: [mktHomeGuard],
         loadComponent: () => import('./modules/comercial/pages/comercial-promotions.component').then(m => m.ComercialPromotionsComponent),
       },
+      // `[PAM.1.5]` R1.1 El calendario del mes: qué corre, qué arranca y qué espera, sobre las temporadas de Compras.
+      // Sólo lee las dos lecturas que ya existen (Acuerdos y Temporadas). Mismas claves que la bandeja de Acuerdos
+      // sin la de evidencia: la plaza sigue entrando a su expediente, no al mes de Mercadotecnia.
+      {
+        path: 'calendario',
+        loadComponent: () => import('./modules/comercial/pages/mkt-calendario.component').then(m => m.MktCalendarioComponent),
+        canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR)]
+      },
       // [MKT.11] Ranking de promociones (reemplaza el Excel semanal de Mercadotecnia), sus objetivos y los
       // incentivos de venta. Mismas claves que los acuerdos: GESTIONAR va en la lista por la misma razón.
       {
@@ -1857,6 +1865,21 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.CATALOGO_FICHAS_REVISAR)]
       },
       {
+        // [CPK.1.4] Cambios de costo y precio: lo que espera decisión y lo aprobado para capturarlo en el Concentrador.
+        // La abre quien propone o quien aprueba: las dos claves son actos, y cualquiera de las dos ve la bandeja.
+        path: 'catalogo/cambios',
+        loadComponent: () => import('./modules/compras/pages/compras-cambios-precio.component').then(m => m.ComprasCambiosPrecioComponent),
+        canActivate: [anyPermissionGuard(Permission.COMMERCIAL_PRICE_CHANGE_PROPONER, Permission.COMMERCIAL_PRICE_CHANGE_APROBAR)]
+      },
+      {
+        // [CPK.1.4] Proponer un cambio de costo o precio: sólo quien propone (quien sólo aprueba no captura).
+        path: 'catalogo/cambios/nuevo',
+        loadComponent: () => import('./modules/compras/pages/compras-cambio-precio-nuevo.component').then(m => m.ComprasCambioPrecioNuevoComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_PRICE_CHANGE_PROPONER)],
+        // Lo tecleado no se pierde al navegar: la captura dice si tiene un cambio sin proponer.
+        canDeactivate: [unsavedChangesGuard]
+      },
+      {
         // [NP.22] Productos nuevos se unio a Productos (decision de David, 2026-11-04): «Mostrar › Productos nuevos».
         // La ruta vieja NO se rompe: marcadores y enlaces aterrizan en la lista con el filtro puesto, conservando lo
         // demas de la URL (p. ej. ?resultado=sacar). El permiso lo pide la ruta destino (el mismo del catalogo).
@@ -2370,6 +2393,12 @@ export const routes: Routes = [
         path: 'pedidos/revision',
         loadComponent: () => import('./modules/almacen/pages/almacen-revision-preventa.component').then(m => m.AlmacenRevisionPreventaComponent),
         canActivate: [permissionGuard(Permission.PREVENTA_GUIAS_GESTIONAR)]
+      },
+      {
+        // [MCP.72] Devoluciones de clientes: lo que regresan de un pedido de preventa ya cobrado. Registra la caja, autoriza la encargada.
+        path: 'pedidos/devoluciones',
+        loadComponent: () => import('./modules/almacen/pages/almacen-devoluciones-clientes.component').then(m => m.AlmacenDevolucionesClientesComponent),
+        canActivate: [anyPermissionGuard(Permission.PREVENTA_DEVOLUCION_REGISTRAR, Permission.PREVENTA_DEVOLUCION_AUTORIZAR)]
       },
       {
         // [MCP.2] Mesa de Control de Preventa: pedidos PD- del vendedor + su documento de Kepler.
@@ -3050,6 +3079,8 @@ export const routes: Routes = [
           { path: '', pathMatch: 'full', redirectTo: 'viajes' },
           {
             path: 'viajes',
+            // [CML.K] Historial: se consulta y se reabre con motivo; los viajes se cierran en Embarques › Cerrar viajes.
+            data: { modo: 'historial' },
             loadComponent: () => import('./modules/logistica/pages/logistica-pagos-viajes.component').then(m => m.LogisticaPagosViajesComponent),
             canActivate: [permissionGuard(Permission.LOGISTICS_PAGOS_VER)]
           },

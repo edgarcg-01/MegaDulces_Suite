@@ -304,6 +304,8 @@ export class PromoAgreementsService {
         .select(
           'a.id', 'a.folio', 'a.proveedor', 'a.apoyo', 'a.mecanica', 'a.status',
           'a.vigencia_desde', 'a.vigencia_hasta', 'a.vigencia_hasta_texto', 'a.monto',
+          // [PAM.1.5] El calendario dibuja un «hasta agotar» cerrado hasta el día en que se cerró.
+          'a.closed_at',
         )
         .select(
           trx.raw(`(SELECT count(*) FROM commercial.promo_agreement_channels c

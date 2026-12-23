@@ -28,6 +28,7 @@ import type { LineStockReview, PresalePickRestore, StockState } from '@megadulce
 import { INVOICE_ISSUER_PORT, InvoiceIssuerPort, IssueInvoiceInput, IssueInvoiceResult } from '@megadulces/contracts';
 import { AVISO_PANTALLA_VIEJA, MAX_CAMBIOS_PEDIDO, MOTIVOS_PEDIR_QUITAR, POLITICA_CORREGIR, etiquetaDeMotivo, motivoDeHistoria, textoDeMotivo, type OrderLineRemovalRequest, type OrderModifyChange } from '@megadulces/contracts';
 import { bloqueoParaCorregir, bloqueoParaPedirQuitar, cambiosDeRenglones, type RenglonDeHistoria, type SurtidoDelPedido } from './justificantes.engine';
+import { avisarSiHayTicketPosible, frenarSiYaSeCobro } from './pedido-cobrado';
 import { FechaDeEntregaInvalida, fechaDeEntregaNueva, razonDeHistoria } from './reagendar.engine';
 import { relojMx } from '../warehouse-orders/warehouse-orders.engine';
 import type { PasoAVenta } from '@megadulces/contracts';
@@ -2871,7 +2872,7 @@ export class CommercialOrdersService {
    * Si está pending_approval o confirmed, libera reservas (stock se reserva en
    * el confirm del cliente, sigue reservado hasta cancel o fulfill).
    */
-  async cancel(orderId: string, reason?: string, opts: { motivoObligatorio?: boolean } = {}): Promise<PedidoEscrito> {
+  async cancel(orderId: string, reason?: string, opts: { motivoObligatorio?: boolean; ticketRevisado?: boolean } = {}): Promise<PedidoEscrito> {
     if (!UUID_REGEX.test(orderId))
       throw new BadRequestException('orderId inválido');
 
@@ -2898,6 +2899,9 @@ export class CommercialOrdersService {
           'Este pedido ya se entregó en su guía de carga: no se cancela, va por devolución y nota de crédito en Kepler.',
         );
 
+      // [MCP.72.1] Con su ticket en Kepler no se cancela, en ningún estado ni por ningún camino.
+      await frenarSiYaSeCobro(trx, orderId, 'cancelar');
+
       // [MCP.18] D4: la vendedora que cancela SU pedido ya agendado dice por qué; el texto fijo de antes no
       // cuenta. Fuera: el cliente del portal B2B (customer_b2b) y Comercial cancelando el de otra persona.
       const agendado = order.status === 'confirmed' || order.status === 'pending_approval';
@@ -2912,6 +2916,11 @@ export class CommercialOrdersService {
       if (opts.motivoObligatorio && agendado && esSuyo) {
         const bloqueo = bloqueoParaCorregir(await this.surtidosDelGrupo(trx, order), POLITICA_CORREGIR, 'cancelar');
         if (bloqueo) throw new ConflictException(bloqueo);
+      }
+      // [MCP.72.1] DV1: sólo a quien cancela el pedido de otro (la vendedora ya no puede con el surtido empezado, y antes de
+      // surtir no hay cobro). Confirmarlo es de quien lo revisó.
+      if (opts.motivoObligatorio && agendado && !esSuyo && !opts.ticketRevisado) {
+        await avisarSiHayTicketPosible(trx, orderId, (m) => this.logger.warn(`[MCP.72.1] ${orderId}: no se pudo buscar un ticket posible antes de cancelar: ${m}`));
       }
 
       if (order.status === 'confirmed' || order.status === 'pending_approval') {
@@ -3088,6 +3097,9 @@ export class CommercialOrdersService {
       .select('id', 'status', trx.raw(`to_char(requested_delivery_date, 'YYYY-MM-DD') AS dia`))) as Array<{ id: string; status: string; dia: string | null }>;
     const principal = filas.find((f) => f.id === orderId);
     if (!principal || principal.dia === fecha) return null;
+    // [MCP.72.1] Lo ya cobrado en Kepler no cambia de día (anexo DV §4: «cancelarlo, reabrirlo o modificarlo»). Se mira cada
+    // parte del grupo, porque el grupo se mueve entero: si una está cobrada, no se mueve ninguna.
+    for (const f of filas) await frenarSiYaSeCobro(trx, f.id, 'mover');
     for (const f of filas) {
       if (f.dia === fecha) continue;
       await trx('commercial.orders').where({ id: f.id }).update({ requested_delivery_date: fecha, updated_at: trx.fn.now(), updated_by: userId });
@@ -3197,6 +3209,8 @@ export class CommercialOrdersService {
     ) {
       throw new ForbiddenException('Este pedido lo tomó otro vendedor');
     }
+
+    await frenarSiYaSeCobro(trx, orderId, 'corregir'); // [MCP.72.1]
 
     // [MCP.18] D1: lo que el surtidor ya tomó no se reabre. Reabrir lo saca de su bandeja (sólo lee
     // confirmados) y `replaceLines` cambia los ids de renglón: sus marcas y su reporte quedan sueltos.

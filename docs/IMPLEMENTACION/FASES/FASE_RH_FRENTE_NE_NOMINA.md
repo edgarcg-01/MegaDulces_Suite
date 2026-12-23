@@ -464,7 +464,48 @@ de «sin ligar». Las llaves de Egresos se crean en R3: hoy `johana_tafoya` sól
 |---|---|---|---|---|
 | D26 | Si la autorización de la semana vale también en el Calendario | Sí: los pagos que nacen de una versión autorizada entran al Calendario ya autorizados, con el quién y el cuándo de la semana, y el Calendario no pide otra firma. Si la versión se cancela, sus pagos se cancelan con ella. Sin esto, Dirección firma dos veces lo mismo y el segundo «sí» no revisa nada | Francisco propone → Edgar firma | ◐ **Francisco la propone, 2026-12-21.** Falta la firma de Edgar |
 | D27 | Desde cuándo aplica un cambio de cuenta confirmado | Desde la primera semana que todavía no se envía a autorizar. La que ya se envió sale con las cuentas vigentes (D21); si el cambio tiene que entrar esa misma semana, Dirección la regresa a RH y se vuelve a autorizar | Francisco propone → Edgar firma | ◐ **Francisco la propone, 2026-12-21.** Falta la firma de Edgar |
-| D28 | Qué prueba acompaña un cambio de cuenta | La carátula del banco o un estado de cuenta a nombre de la persona, adjunto a la solicitud y guardado tan cerrado como la cuenta (D19). Sin la prueba no se puede confirmar. Las solicitudes de la carga única (D12) llevan como prueba el pago de esa semana que el banco no rechazó | Francisco propone → Edgar firma | ◐ **Francisco la propone, 2026-12-21.** Falta la firma de Edgar |
+| D28 | Qué prueba acompaña un cambio de cuenta | La carátula del banco o un estado de cuenta a nombre de la persona, adjunto a la solicitud y guardado tan cerrado como la cuenta (D19). Sin la prueba no se puede confirmar. Las solicitudes de la carga única (D12) llevan como prueba el pago de esa semana que el banco no rechazó. **Precisada tras la crítica de Codex:** la prueba se pide sólo para pasar a banco (quien pasa a cheque no tiene carátula que mostrar); la prueba de la carga única es la salida del banco de esa semana, ligada por su movimiento; y la carátula sólo la abre quien confirma, con cada lectura registrada, porque trae la cuenta completa | Francisco propone → Edgar firma | ◐ **Francisco la propone, 2026-12-21.** Falta la firma de Edgar |
+
+**El plan técnico de R1 (`NE.5.1`), revisado por Codex** (2026-12-21, sólo lectura; cada hallazgo lo comprobó Claude
+en el código antes de anotarlo). Codex no lo dio por listo: el modelo de D11 se sostiene, pero había caminos por los
+que el destino del dinero podía contradecir una decisión firmada. Lo que cambia:
+
+- **Las cuatro tablas.** `hr.payroll_banks` (catálogo con dueño: clave del banco y largos de cuenta),
+  `hr.payroll_dispersion_groups` (el grupo de cada archivo, D15; se llena en R2), `hr.payroll_payment_method_requests`
+  (la solicitud) y `hr.payroll_payment_methods` (la versión vigente, sin traslapes, como el sueldo pactado). RLS
+  forzado, sin `dev_ro`, cuenta cifrada con su terminación y una huella para ver si otra persona ya tiene esa cuenta.
+- **La solicitud usa la máquina de estados compartida tal como es**: la columna se llama `status` (es la que lee
+  `cambiarEstado()`) y el mapa lleva también el nacimiento, no sólo `pedida → confirmada | rechazada | cancelada`.
+- **Confirmar dos veces no cambia nada.** Se bloquea la solicitud y, si ya estaba confirmada, se devuelve lo que hay
+  sin tocar la firma ni crear otra vigencia. Cada solicitud da a lo más una versión.
+- **Una versión sólo nace de una solicitud confirmada de esa misma persona y con esa misma cuenta**, y la base lo
+  revisa al insertar, no sólo el servicio.
+- **La prueba se sube en el mismo acto que la solicitud.** Si la base falla, el archivo se borra. Ya asentada, no se
+  puede reemplazar.
+- **Dos cambios el mismo día:** el segundo rige desde el día siguiente, con la regla del sueldo pactado (una
+  versión nueva siempre empieza después de la anterior).
+- **Para pagar sólo cuenta el alias guardado** del puente, nunca el empate por nombre calculado al vuelo. Una
+  persona con dos códigos con neto sale como excepción, no en dos renglones.
+- **Reusa lo que existe:** `clabeValida()` de contratos, la regla de vigencias del sueldo pactado y el cifrado de la
+  bóveda fiscal, que pasa a una pieza compartida con la llave por parámetro. La bóveda fiscal se queda como está y su
+  paso a la pieza compartida queda como deuda con nombre.
+- **La carga única (D12) va en su propia rebanada**, R1b: la llave de cada renglón sale del contenido del archivo,
+  repetirla no duplica, y sólo ese camino puede declarar que una solicitud viene de un layout.
+
+**Lo que falta decidir para que R1 no deje un hueco** (2026-12-21). Las cuatro tocan código de Edgar o una regla que
+él puso:
+
+| | Decisión | Recomendación | De quién | Estado |
+|---|---|---|---|---|
+| D29 | Qué pasa si cambia la persona a la que apunta un código de nómina después de confirmar su cuenta | Hoy «Nómina sin persona» puede reasignar un código a otra persona con una nota; con R1 eso mandaría el pago a la cuenta de otra persona sin que Dirección lo vea. Recomendación: cada versión confirmada guarda los códigos que Dirección vio ligados; si después cambia la liga de uno, ese código queda detenido en la semana hasta que Dirección lo vuelva a confirmar | Edgar | ⬜ |
+| D30 | La lista de cheques (`[NE.3.3]`) con la fuente nueva | Hay tres caminos que escriben la lista: agregar, cerrar y, sin que lo diga su nombre, confirmar un cheque de alta reciente (`decide()`). Recomendación: la lista sólo se lee de la fuente nueva; agregar y cerrar se mudan a «Cuentas de nómina» como solicitudes, con la llave nueva y no con la de cheques; el alta reciente sólo se propone si la persona no tiene banco confirmado; y confirmar el cheque de la semana ya no abre una vigencia. La decisión semanal no cambia | Edgar | ⬜ |
+| D31 | Quién escribe el puente | La función que guarda los empates por nombre (`registra()`) sólo existe en la API: ninguna pantalla ni tarea la llama, y por eso hay 0 alias. Recomendación: un botón en «Nómina sin persona» («Guardar las que ligan por nombre», con su conteo) o una tarea diaria. Llamarla a mano sería intervenir por fuera del sistema (regla 11) | Edgar | ⬜ |
+| D32 | Quién puede solicitar y confirmar una cuenta | Llaves repartidas sólo a las personas de D25. Las rutas de cuentas no admiten modo god, ni siquiera la llave maestra, porque mueven dinero. Nadie confirma un cambio de su propia cuenta. Lo que queda: una persona con dos usuarios podría pedir con uno y confirmar con el otro; se cubre repartiendo las llaves por nombre y revisando quién las tiene | Edgar | ⬜ |
+
+**Aviso para Edgar, NO MEDIDO todavía:** los periodos de nómina de la Suite exigen que el pago caiga en viernes (la
+tabla de periodos lo frena y la prenómina se pide por su viernes), y el pago de la semana 52 es el jueves 24-dic. Si
+NomiPAQ registra el 24 como fecha de pago, la sincronización de periodos rechazará esa semana. La medición de D10
+del 23 y del 24-dic lee esa fecha y lo dirá.
 
 ## 1. Qué problema resuelve
 
@@ -643,6 +684,7 @@ no se publica en ninguna pantalla general.
 | 2026-12-20 | **Ficha de `[NE.5]` (§0.2) firmada por Edgar**: D10, D11, D12 (el importer de la carga inicial, autorizado una sola vez), D13, D16, D18, D19 y D22, como se recomendó y con sus condiciones. Sigue R0 (`NE.5.0`, sólo lectura) | Edgar · Claude asienta |
 | 2026-12-21 | **R0 de `[NE.5]`, semana 1 (pago del 18-dic)**: 15 de 15 archivos casan con su salida del banco y 209 de 209 renglones con un neto timbrado; el cálculo previo al timbre llega a prod, pero falta medir si llega antes del pago; el puente de personas está en 0 alias. Francisco contesta D23 a D25 | Claude |
 | 2026-12-21 | **Las pantallas de cada papel de `[NE.5]`**: cuatro fichas (RH arma la semana y lleva las cuentas, Dirección decide en su bandeja, Egresos trabaja en el Calendario que ya usa) y D26 a D28, que propone Francisco y firma Edgar. Maqueta privada con datos inventados | Francisco · Claude |
+| 2026-12-21 | **Plan técnico de R1 de `[NE.5]` criticado por Codex** (sólo lectura) y comprobado por Claude en el código: cambia la máquina de estados, la confirmación repetida, el origen de cada versión, la prueba y la carga única; quedan D29 a D32 para Edgar, porque tocan el puente, la lista de cheques y el modo god | Claude · Codex |
 
 ---
 
