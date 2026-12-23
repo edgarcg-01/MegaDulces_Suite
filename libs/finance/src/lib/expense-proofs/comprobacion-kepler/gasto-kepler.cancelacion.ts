@@ -205,8 +205,11 @@ export function decidirCancelacionGasto(e: EntradaCancelacionGasto): DecisionCan
   return { ok: true };
 }
 
-/** Los renglones leídos, como la póliza que suma G.7 (mismas funciones: lo que se resta es lo que se sumó). */
-function polizaLeida(renglones: ReadonlyArray<RenglonPolizaLeido>, fecha: string): PolizaKepler {
+/**
+ * Los renglones leídos, como la póliza que suma G.7 (mismas funciones: lo que se resta es lo que se sumó). La usa también
+ * la revisión del ensayo (`kepler-gasto-cancelacion.revision.ts`), para comprobar que cada acumulado bajó eso.
+ */
+export function polizaLeida(renglones: ReadonlyArray<RenglonPolizaLeido>, fecha: string): PolizaKepler {
   return {
     tipo: 'D',
     fecha,
