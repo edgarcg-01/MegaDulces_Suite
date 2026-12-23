@@ -314,6 +314,7 @@ const TOPE_DE_LA_LISTA = 200;
     .cpc-num { font-variant-numeric: tabular-nums; }
     .cpc-historial { margin-top: var(--sp-3); }
     .cpc-historial summary { cursor: pointer; font-size: var(--fs-sm); color: var(--text-muted); }
+    @media (pointer: coarse) { .cpc-historial summary { min-height: var(--tap-min); display: flex; align-items: center; } }
     .cpc-peek { display: flex; flex-direction: column; gap: var(--sp-5); }
     .cpc-estado { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
     .cpc-datos { display: grid; gap: var(--sp-2); margin: 0; }

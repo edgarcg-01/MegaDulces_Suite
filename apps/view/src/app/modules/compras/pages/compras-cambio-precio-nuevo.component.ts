@@ -359,6 +359,7 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
     .cpn-nuevo { font-weight: 600; }
     .cpn-historial { margin-top: var(--sp-3); }
     .cpn-historial summary { cursor: pointer; font-size: var(--fs-sm); color: var(--text-muted); }
+    @media (pointer: coarse) { .cpn-historial summary { min-height: var(--tap-min); display: flex; align-items: center; } }
     .cpn-archivo { display: flex; align-items: center; gap: var(--sp-2); margin: 0; }
     .cpn-subir { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
     .cpn-pie { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-3);
