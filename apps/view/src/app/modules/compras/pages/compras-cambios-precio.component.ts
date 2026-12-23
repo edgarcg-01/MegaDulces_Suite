@@ -23,10 +23,9 @@ import { MetricStripComponent, type MetricStripItem } from '../../../shared/comp
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
-import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
-import { CATALOGO_TABS } from '../catalogo-tabs';
+import { CatalogoMenuComponent } from './catalogo-menu.component';
 import { CambiosPrecioService } from '../cambios-precio.service';
 import {
   ESTADO_TEXTO,
@@ -64,7 +63,7 @@ const TOPE_DE_LA_LISTA = 200;
   standalone: true,
   imports: [
     FormsModule, RouterLink, ButtonModule, InputTextModule, TableModule, TagModule, TextareaModule, ToastModule,
-    LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SegmentedComponent, SidePeekComponent, PageTabsComponent,
+    LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SegmentedComponent, SidePeekComponent, CatalogoMenuComponent,
   ],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -83,7 +82,7 @@ const TOPE_DE_LA_LISTA = 200;
         }
       </header>
 
-      <app-page-tabs [tabs]="tabs" />
+      <app-catalogo-menu />
 
       @if (datos() && !error()) {
         <app-metric-strip [items]="kpis()" density="compact" [instant]="true" ariaLabel="Cambios por aprobar" (drill)="irAlMasAntiguo()" />
@@ -327,7 +326,6 @@ export class ComprasCambiosPrecioComponent implements OnInit {
   private readonly injector = inject(Injector);
   private readonly notaTxt = viewChild<ElementRef<HTMLTextAreaElement>>('notaTxt');
 
-  readonly tabs = CATALOGO_TABS;
   readonly queCambia = queCambia;
   readonly queSigue = queSigue;
   readonly fechaMx = fechaMx;
