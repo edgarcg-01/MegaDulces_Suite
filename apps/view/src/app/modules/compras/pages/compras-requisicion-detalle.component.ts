@@ -7,7 +7,7 @@ import {
   type RequisicionCancelacionDisponibleDto, type RequisicionCancelacionDto, type RequisicionDocYaEnKeplerDto,
 } from '@megadulces/contracts';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
-import { bannerKepler, cancelacionEnFicha, docFreno, type BannerKepler, type CancelacionFicha, type DocFreno, sinSalidaDelFreno } from '../requisicion-en-kepler';
+import { bannerKepler, cancelacionEnFicha, docFreno, type BannerKepler, type CancelacionFicha, type DocFreno, rechazoPorCorregir, sinSalidaDelFreno } from '../requisicion-en-kepler';
 import { avisoVigencia, type AvisoVigencia } from '../requisicion-vigencia';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { generarReparticionPdf } from '../reparticion-pdf';
@@ -196,6 +196,15 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
                 </li>
               }
             </ul>
+          }
+          <!-- [PQ.202] El rechazo que ya traía antes del duplicado, junto a las salidas. No dice que siga mal: la ficha pudo corregirse después. -->
+          @if (porCorregir(r); as motivo) {
+            <div class="rd-ruta" role="status">
+              <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+              <span><strong>Kepler ya la había rechazado.</strong> Antes de mandarla, revisa que esto ya esté corregido: {{ motivo }}</span>
+            </div>
+          }
+          @if (kb.docs?.length) {
             <!-- [PQ.186] LA TERCERA SALIDA. Sale solo cuando NINGUN documento es ligable: si hay OC
                  que ligar, ligar es la salida correcta y esta no compite con ella. Destructiva de
                  verdad (puede comprar dos veces), asi que va en danger, separada, y el dialogo dice
@@ -203,7 +212,7 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
             @if (sinSalida(r) && canForzar) {
               <div class="rd-ruta rd-ruta-tenue" role="status">
                 <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
-                <span>Ninguna de esas OC se puede ligar: ya son de otra requisicion.</span>
+                <span>Ninguna de esas OC se puede ligar: ya son de otra requisición.</span>
                 <button pButton type="button" class="p-button-sm p-button-text p-button-danger rd-canc-btn" (click)="abrirForzar()">
                   <span class="p-button-icon p-button-icon-left pi pi-send" aria-hidden="true"></span><span class="p-button-label">Mandar de todos modos</span>
                 </button>
@@ -407,7 +416,7 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
           } @else {
           <p class="rd-canc-que">
             La {{ r.folio }} ({{ montoTxt(r) }}) se escribe en Kepler <strong>completa</strong>, aunque el ERP ya tenga
-            parte de esta compra. Lo que ya esta alla <strong>se vuelve a pedir</strong>.
+            parte de esta compra. Lo que ya está allá <strong>se vuelve a pedir</strong>.
           </p>
           @if (docsQueFrenan(r); as ds) {
             <ul class="rd-docs" aria-label="Lo que Kepler ya tiene de esta compra">
@@ -417,7 +426,10 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
               }
             </ul>
           }
-          <p class="rd-muted">Queda anotado en las notas de la requisicion quien lo mando y que documentos se ignoraron.</p>
+          @if (porCorregir(r); as motivo) {
+            <p class="rd-canc-que"><strong>Kepler ya la había rechazado.</strong> Antes de mandarla, revisa que esto ya esté corregido: {{ motivo }}</p>
+          }
+          <p class="rd-muted rd-canc-hint">Queda anotado en las notas de la requisición quién la mandó y qué documentos se ignoraron.</p>
           }
           @if (forzarError(); as err) { <p class="rd-canc-err" role="alert">{{ err }}</p> }
         }
@@ -470,6 +482,7 @@ type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary' | 'contrast';
     /* [KR.7] Cancelar en Kepler: destructiva (p-button-danger), nunca --action; empujada al final del renglón. */
     .rd-canc-btn { margin-left: auto; flex-shrink: 0; }
     .rd-canc-que { margin: 0 0 .6rem; font-size: var(--fs-sm); line-height: 1.5; }
+    .rd-docs + .rd-canc-que { margin-top: .6rem; }
     .rd-canc-hint { margin: .35rem 0 0; font-size: var(--fs-xs); }
     .rd-canc-ok { display: flex; gap: .45rem; align-items: flex-start; margin: 0; font-size: var(--fs-sm); line-height: 1.5; }
     .rd-canc-ok .pi { color: var(--ok-fg); margin-top: .2rem; }
@@ -882,6 +895,8 @@ export class ComprasRequisicionDetalleComponent implements OnInit {
   docsQueFrenan(r: RequisitionDetail): RequisicionDocYaEnKeplerDto[] { return r.ya_en_kepler ?? []; }
   /** `[PQ.186]` La regla vive en `requisicion-en-kepler.ts`, donde la prueba la ejerce de verdad. */
   sinSalida(r: RequisitionDetail): boolean { return sinSalidaDelFreno(this.docsQueFrenan(r)); }
+  /** `[PQ.202]` El rechazo que ya traía cuando la frenó el duplicado (la regla vive en `requisicion-en-kepler.ts`). */
+  porCorregir(r: RequisitionDetail): string | null { return rechazoPorCorregir(r); }
   abrirForzar(): void {
     if (!this.canForzar) return;
     this.forzarError.set(null);
