@@ -233,7 +233,7 @@ type Desenlace = 'no_cumplio' | 'cancelar';
                 @if (a.oferta_negociada) { <div><dt>Instrucciones para la sucursal</dt><dd>{{ a.oferta_negociada }}</dd></div> }
                 <div><dt>Qué prometió</dt><dd>{{ recurso(a) }}</dd></div>
                 @if (verDinero(a)) {
-                  <div><dt>Presupuesto</dt><dd>{{ presupuesto(a) }}@if (a.presupuesto_fecha) { · {{ fecha(a.presupuesto_fecha) }} } · monto:
+                  <div><dt>Presupuesto</dt><dd>{{ presupuesto(a) }}@if (a.presupuesto_fecha) { · {{ fecha(a.presupuesto_fecha) }} } · monto sin IVA:
                     @if (a.monto == null) { <span class="ex-sin">no se pactó</span> } @else { {{ +a.monto | currency:'MXN':'symbol-narrow':'1.2-2' }} }
                     @if (a.presupuesto_detalle) { <br />{{ a.presupuesto_detalle }} }
                   </dd></div>

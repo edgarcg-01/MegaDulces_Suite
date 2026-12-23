@@ -112,7 +112,7 @@ import {
                 <th scope="col">Vigencia</th>
                 @if (pestana() === 'esperando') { <th scope="col" class="ac-num">Días esperando</th> }
                 <th scope="col" class="ac-num">Plazas con evidencia</th>
-                @if (veDinero()) { <th scope="col" class="ac-num">Monto pactado</th> }
+                @if (veDinero()) { <th scope="col" class="ac-num">Monto pactado, sin IVA</th> }
                 <th scope="col">Etapa</th>
               </tr>
             </ng-template>
@@ -134,7 +134,7 @@ import {
                   } @else { <span class="ac-sin-dato">sin canales</span> }
                 </td>
                 @if (veDinero()) {
-                  <td class="ac-num" data-label="Monto pactado" role="cell">
+                  <td class="ac-num" data-label="Monto pactado, sin IVA" role="cell">
                     <!-- «null» = te toca verlo y NO se pactó monto. Nunca $0 (ADR-056). -->
                     @if (a.monto === null || a.monto === undefined) { <span class="ac-sin-dato">sin monto</span> }
                     @else { {{ a.monto | currency:'MXN':'symbol-narrow':'1.2-2' }} }
@@ -359,8 +359,8 @@ export class MktAcuerdosComponent {
       if ('monto_comprometido' in r) {
         const m = r.monto_comprometido;
         items.push(m === null || m === undefined
-          ? { label: 'Comprometido', value: 'sin monto pactado', format: 'text', tone: 'default' }
-          : { label: 'Comprometido', value: Number(m), format: 'currency' });
+          ? { label: 'Comprometido', value: 'sin monto pactado', format: 'text', tone: 'default', sub: 'sin IVA' }
+          : { label: 'Comprometido', value: Number(m), format: 'currency', sub: 'sin IVA' });
       }
     }
     return items;
