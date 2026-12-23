@@ -442,7 +442,10 @@ export class TareasEntregaComponent {
       next: (r) => { this.quitar(this.subiendo, p.id); this.quitar(this.fallidas, p.id); this.terminar(r); },
       error: (err: HttpErrorResponse) => {
         this.quitar(this.subiendo, p.id);
-        this.fallidas.update((s) => ({ ...s, [p.id]: f }));
+        // `[MDT.5.0]` Un 400 es el servidor rechazando el ARCHIVO (formato que no se puede limpiar, foto
+        // dañada, tope de archivos): reintentarlo daría el mismo 400. Sólo lo que falló por la red o el
+        // servidor se conserva para «Reintentar» (`[MDT.UI.5]`).
+        if (err.status !== 400) this.fallidas.update((s) => ({ ...s, [p.id]: f }));
         this.terminar(null);
         this.fallo('No se subió la foto', err);
       },
@@ -498,7 +501,13 @@ export class TareasEntregaComponent {
     this.toast.add({ severity: 'error', summary: titulo, detail: err.error?.message || err.message });
   }
 
-  /** Data URI del archivo; las fotos JPEG/PNG/WebP se reducen a {@link LADO_MAX} px de lado. PDF y HEIC van tal cual. */
+  /**
+   * Data URI del archivo. Toda imagen que el navegador sepa leer se RE-CODIFICA a JPEG por el lienzo
+   * —aunque ya mida {@link LADO_MAX} px o menos— porque el lienzo no copia los metadatos: así la foto
+   * sale de este teléfono sin el EXIF (GPS, modelo) (`[MDT.5.0]`). Antes, una foto chica viajaba tal
+   * cual. El PDF va tal cual (documento, D2b); lo que el navegador no pueda leer (p. ej. HEIC fuera de
+   * Safari) también, y el servidor lo rechaza con su motivo en vez de guardarlo con sus datos.
+   */
   private async preparar(archivo: File): Promise<string> {
     const leer = (b: Blob) => new Promise<string>((ok, mal) => {
       const r = new FileReader();
@@ -506,11 +515,10 @@ export class TareasEntregaComponent {
       r.onerror = () => mal(r.error);
       r.readAsDataURL(b);
     });
-    if (!/^image\/(jpeg|png|webp)$/.test(archivo.type)) return leer(archivo);
+    if (!archivo.type.startsWith('image/')) return leer(archivo);
     const bmp = await createImageBitmap(archivo).catch(() => null);
     if (!bmp) return leer(archivo);
     const escala = Math.min(1, LADO_MAX / Math.max(bmp.width, bmp.height));
-    if (escala === 1) { bmp.close(); return leer(archivo); }
     const lienzo = document.createElement('canvas');
     lienzo.width = Math.round(bmp.width * escala);
     lienzo.height = Math.round(bmp.height * escala);
