@@ -282,9 +282,16 @@ solicitud, los renglones de la póliza y la fila del acreedor. También se cuent
   - `sentenciasCancelacionGasto` arma la tabla de arriba, cada sentencia con sus `esperadas`.
   - Mutantes que deben quedar en rojo: quitar cualquier candado de D3 o D4, el `>=` de los acumulados, o invertir el
     orden de 8 y 9.
-- **C2** —
+- **C2** — en dos PRs: **C2a**, el lado de Kepler (🧪 2026-12-23: la prueba contra Postgres real en verde, 51 casos, y 5 mutantes
+  en rojo), y **C2b**, el lado de la Suite.
   - Partir la F3 (`kepler-solicitud-gasto-sink.adapter.ts`) para que su parte transaccional corra en una conexión dada.
-  - El adaptador nuevo del gasto, con su ensayo `ROLLBACK` en las 9.
+    **C2a: no hizo falta.** La regla y las sentencias de la F3 ya son puras (`solicitud-kepler.cancelacion.ts`) y el
+    adaptador nuevo las corre en su propia conexión, en la misma transacción que el gasto.
+  - El adaptador nuevo del gasto, con su ensayo `ROLLBACK` en las 9. **C2a:** `kepler-gasto-cancelacion.adapter.ts` y su
+    revisión (`kepler-gasto-cancelacion.revision.ts`). Pregunta los permisos antes de tomar una fila; lee el Kepler vivo en
+    cada llamada, así que volver a llamarlo no repite (`ya_estaba`), y si el gasto ya estaba cancelado a mano cancela sólo la
+    solicitud revivida (`solo_solicitud`), salvo que la sucursal lo haya rehecho. El ensayo se empaqueta para `md`:
+    `ops/prod/ensayo-cancelar-gasto/`, README «R1». **Falta correrlo en las 9.**
   - En el servicio de `[PGP.122.23]`, el plan `gasto_vivo` pasa a ser una acción, en cuatro pasos:
     1. **Reclamo** atómico de la petición, de `pending_approval` a `approved`. El `CHECK` de
        `finance.proposed_actions` ya admite ese estado: no hace falta migración. Cierra también la carrera entre
@@ -299,7 +306,10 @@ solicitud, los renglones de la póliza y la fila del acreedor. También se cuent
     `commercial.kepler_push_switch`, por sucursal.
   - Permisos nuevos (`ops/prod/kepler-grants/pgp265_cancelar_gasto.sql`): `UPDATE (c11, c17)` en `kdxe` y
     `UPDATE (c5, c6, c9, c19)` en las pólizas del año. Lo demás ya existe (`pq110`, `pgp123`, `pgp1228`, `pgp106`).
-  - Prueba contra Postgres real en el CI, con el rol de la app.
+    **C2a:** las pólizas del mes en curso y del siguiente, no del año: así lo hace `pgp123`, y se vuelve a correr cada mes.
+    El archivo repite lo que ya dan los otros, para que un servidor quede listo con uno solo.
+  - Prueba contra Postgres real en el CI, con el rol de la app. **C2a, el lado de Kepler:**
+    `database/tests/test-newdb-kepler-gasto-cancelacion.js`, con un rol que sólo tiene `pgp265`. **El servicio va en C2b.**
 - **D8, antes de encender** — el escritor del gasto (`kepler-gasto-sink.adapter.ts`) suma el subtotal a `kdxg`
   `c10 + mes`, como Kepler, y lo deja dicho en el vale; con su ensayo `ROLLBACK`.
 - **C3** — en Aprobación › Solicitudes · cancelaciones:
