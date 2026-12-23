@@ -57,10 +57,12 @@ export function avanceDelRecuento(e: Pick<Estado13, 'tareas' | 'tomadas'> | null
 const ubicaciones = (n: number) => `${n} ${n === 1 ? 'ubicación' : 'ubicaciones'}`;
 const quienes = (xs: string[]) => (xs.length <= 2 ? xs.join(' y ') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`);
 
-/** `[ICR.RD.M9]` La línea del avance: «41 recontadas · 14 por recontar · Carla está recontando una». */
+/**
+ * `[ICR.RD.M9]` La línea del avance: «41 recontadas · Carla está recontando una». Lo que falta no se repite: el veredicto
+ * del acta ya lo dice justo arriba («14 ubicaciones por recontar»).
+ */
 export function textoDelAvance(a: { recontadas: number; faltan: number; recontando: string[] }): string {
   const partes = [`${a.recontadas} ${a.recontadas === 1 ? 'recontada' : 'recontadas'}`];
-  partes.push(a.faltan ? `${a.faltan} por recontar` : 'nada por recontar');
   if (a.recontando.length === 1) partes.push(`${a.recontando[0]} está recontando una`);
   else if (a.recontando.length > 1) partes.push(`${quienes(a.recontando)} están recontando`);
   return partes.join(' · ');

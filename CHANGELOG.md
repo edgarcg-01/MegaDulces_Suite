@@ -9,6 +9,10 @@
 ---
 
 ## [Unreleased]
+### Fixed — Etiquetas: la caja dice cuántos paquetes o piezas trae, no lo que pesa (ETQ-CAJA.1 · 2026-12-19 · en PR, sin soltar)
+- Donde la etiqueta decía «Caja 1.65 kg» (el peso del paquete por los que trae la caja), ahora dice «Caja 15 paquetes». Pasaba en 3,661 productos de las 9 tiendas, y en algunos el peso era falso.
+- Si el producto se cuenta por pieza y la caja trae paquetes completos, dice paquetes («Caja 9 paquetes»); si no, piezas. Lo que se vende por peso (kilo o gramaje) sigue en peso («Caja 10 kg»).
+- La cola dice lo mismo que la etiqueta al elegir el precio grande.
 ### Added — Finanzas › Ingresos › Depósitos: qué cobro de crédito todavía no está en el banco (CAU.8.3 R-D1 · 2026-12-21)
 - Pantalla nueva para Crédito, Tesorería y Dirección. De cada cobro de cliente de los últimos 60 días (o del rango elegido) dice si ya está en el banco, si falta depositarlo, si hay un depósito del mismo importe sin ligar o si todavía no se puede saber porque el banco no está cargado. Lo de antes del periodo que sigue sin estar en el banco se ve siempre, marcado.
 - Arriba avisa de la cuenta cuyo estado de cuenta no llega. Se filtra por sucursal; cada cobro abre sus movimientos del banco o el depósito posible, y lleva a la cartera del cliente. Se exporta a Excel lo que se ve.
