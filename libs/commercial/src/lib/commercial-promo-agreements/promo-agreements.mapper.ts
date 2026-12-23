@@ -84,6 +84,60 @@ export interface AcuerdoResumen {
    * «hasta agotar» es su fin: `etapaDe` lo tiene «activa» hasta que alguien lo cierra.
    */
   closed_on: string | null;
+  /**
+   * `[PAM.1.1]` R1.2 — De dónde nace, activación, mueve y medios. `null` = **sin clasificar** (lo
+   * capturado antes de R1.2), nunca un valor inventado. Ausente en la vista de la sucursal (D18).
+   */
+  clasificacion?: ClasificacionAcuerdo | null;
+}
+
+/** `[PAM.1.1]` La clasificación tal como la leen el calendario, la bandeja y el expediente. */
+export interface ClasificacionAcuerdo {
+  origin: 'plan_proveedor' | 'campana' | 'oportunidad';
+  campaign: { id: string; name: string | null; start_date: string | null; end_date: string | null; status: string | null } | null;
+  opportunity_reason: { id: string; label: string | null } | null;
+  opportunity_note: string | null;
+  activity: { id: string; label: string | null };
+  moves: 'push' | 'pull' | 'piso' | 'push_y_pull';
+  media: { id: string; label: string }[];
+  media_none: boolean;
+  classified_by_username: string | null;
+  classified_at: string | null;
+}
+
+/**
+ * `[PAM.1.1]` Arma la clasificación desde una fila con las columnas del acuerdo y las de sus listas
+ * (`campaign_name`, `activity_label`, `opportunity_reason_label`, `media` en JSON). Sin `origin`, el
+ * acuerdo está sin clasificar: `null`.
+ */
+export function mapearClasificacion(r: Record<string, unknown>): ClasificacionAcuerdo | null {
+  const origin = r['origin'];
+  if (origin === null || origin === undefined || origin === '') return null;
+  const crudo = r['media'];
+  const media = (Array.isArray(crudo) ? crudo : typeof crudo === 'string' ? JSON.parse(crudo) : []) as Record<string, unknown>[];
+  const campaignId = r['campaign_id'];
+  const reasonId = r['opportunity_reason_id'];
+  const clasificadoEn = r['classified_at'];
+  return {
+    origin: origin as ClasificacionAcuerdo['origin'],
+    campaign: campaignId
+      ? {
+          id: String(campaignId),
+          name: (r['campaign_name'] as string) ?? null,
+          start_date: soloFecha(r['campaign_start_date']),
+          end_date: soloFecha(r['campaign_end_date']),
+          status: (r['campaign_status'] as string) ?? null,
+        }
+      : null,
+    opportunity_reason: reasonId ? { id: String(reasonId), label: (r['opportunity_reason_label'] as string) ?? null } : null,
+    opportunity_note: (r['opportunity_note'] as string) ?? null,
+    activity: { id: String(r['activity_id']), label: (r['activity_label'] as string) ?? null },
+    moves: r['moves'] as ClasificacionAcuerdo['moves'],
+    media: media.map((m) => ({ id: String(m['id']), label: String(m['label'] ?? '') })),
+    media_none: r['media_none'] === true,
+    classified_by_username: (r['classified_by_username'] as string) ?? null,
+    classified_at: clasificadoEn instanceof Date ? clasificadoEn.toISOString() : ((clasificadoEn as string) ?? null),
+  };
 }
 
 export interface CanalExpediente {

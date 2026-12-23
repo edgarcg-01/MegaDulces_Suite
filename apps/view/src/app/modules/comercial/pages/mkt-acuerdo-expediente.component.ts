@@ -30,9 +30,25 @@ import { LoadStateComponent } from '../../../shared/components/load-state/load-s
 import { DocViewerComponent, DocViewerFile } from '../../../shared/components/doc-viewer/doc-viewer.component';
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
+import type { TemporadaResumen } from '@megadulces/contracts';
+import { TemporadasService } from '../../compras/temporadas.service';
+import { motivoHttp } from '../../almacen/shared/http-motivo';
+import { MktClasificacionCamposComponent } from '../components/mkt-clasificacion-campos.component';
+import {
+  ETIQUETA_MUEVE,
+  armarClasificacion,
+  clasificacionVacia,
+  faltantesClasificacion,
+  mediosTexto,
+  naceDeTexto,
+  temporadasDeAcuerdo,
+  type FormaClasificacion,
+} from '../mkt-clasificacion';
 import {
   PromoAgreementsService,
   AcuerdoDetalle,
+  CatalogosMkt,
+  ClasificacionAcuerdo,
   ArchivoExpediente,
   CanalExpediente,
   CodigoKepler,
@@ -80,7 +96,7 @@ type Desenlace = 'no_cumplio' | 'cancelar';
   imports: [
     CommonModule, FormsModule, RouterLink, ButtonModule, TagModule, ToastModule, DialogModule, InputTextModule,
     TextareaModule, DatePickerModule, ConfirmDialogModule, LoadStateComponent, DocViewerComponent, MetricStripComponent, FreshnessPillComponent, SucursalPipe,
-    TableModule, SegmentedComponent,
+    TableModule, SegmentedComponent, MktClasificacionCamposComponent,
   ],
   providers: [MessageService, ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -148,7 +164,7 @@ type Desenlace = 'no_cumplio' | 'cancelar';
                 </label>
               }
               @if (acc().autorizar) {
-                <button pButton size="small" (click)="autorizar()" [disabled]="ocupado() || !aprobaciones().length" [loading]="ocupado()">Autorizar y dar folio</button>
+                <button pButton size="small" (click)="autorizar()" [disabled]="ocupado() || !aprobaciones().length || a.clasificacion === null" [loading]="ocupado()">Autorizar y dar folio</button>
               }
               @if (acc().subirCumplimiento) {
                 <label class="p-button p-button-sm p-button-outlined ex-elegir">
@@ -170,6 +186,9 @@ type Desenlace = 'no_cumplio' | 'cancelar';
               }
             </div>
             @if (subiendo()) { <p class="ex-ayuda" role="status">Subiendo archivo…</p> }
+            @if (acc().autorizar && a.clasificacion === null) {
+              <p class="ex-ayuda">Para autorizar falta decir de dónde nace, qué activación es y con qué medios se anuncia: «Continuar editando».</p>
+            }
             @if (acc().cerrar && !cumplimientos().length) {
               <p class="ex-ayuda">«Cerrar» se activa cuando haya al menos una prueba de cumplimiento.</p>
             }
@@ -178,6 +197,34 @@ type Desenlace = 'no_cumplio' | 'cancelar';
 
         <div class="ex-cuerpo">
           <div class="ex-col">
+            <!-- [PAM.1.1] R1.2: el acuerdo en el plan del año. La temporada sale de las fechas; lo demás lo guardó quien la dio de alta. -->
+            <section class="ex-caja" aria-labelledby="ex-plan">
+              <h2 id="ex-plan">En el plan del año
+                @if (puedeClasificar(a)) {
+                  <button pButton type="button" size="small" [outlined]="true" severity="secondary" (click)="abrirClasificar()">Clasificar</button>
+                }
+              </h2>
+              <dl class="ex-datos">
+                <div><dt>Temporada</dt><dd>
+                  @if (errorTemporadas()) { <span class="ex-sin">Sin dato: no se cargaron las temporadas de Compras</span> }
+                  @else if (temporadaTexto(a)) { {{ temporadaTexto(a) }} }
+                  @else { <span class="ex-sin">Fuera de las temporadas de Compras</span> }
+                </dd></div>
+                @if (a.clasificacion; as c) {
+                  <div><dt>Nace de</dt><dd>{{ naceDe(c) }}@if (c.opportunity_note) { <br /><span class="ex-meta">{{ c.opportunity_note }}</span> }</dd></div>
+                  <div><dt>Activación</dt><dd>{{ c.activity.label || 'Sin dato' }} · {{ mueve(c) }}</dd></div>
+                  <div><dt>Medios</dt><dd>{{ medios(c) }}</dd></div>
+                  <div><dt>Clasificó</dt><dd class="ex-meta">{{ c.classified_by_username || 'Sin dato' }}@if (c.classified_at) { · {{ fecha(c.classified_at) }} }</dd></div>
+                } @else if (a.clasificacion === null) {
+                  <div><dt>Nace de</dt><dd class="ex-sin">
+                    @if (a.etapa === 'borrador') { Sin clasificar: se completa al continuar editando. }
+                    @else if (a.etapa === 'cancelada') { Sin clasificar: se canceló antes del plan del año. }
+                    @else { Sin clasificar: se dio de alta antes del plan del año. }
+                  </dd></div>
+                }
+              </dl>
+            </section>
+
             <!-- Lo pactado -->
             <section class="ex-caja" aria-labelledby="ex-pactado">
               <h2 id="ex-pactado">Lo pactado</h2>
@@ -361,6 +408,20 @@ type Desenlace = 'no_cumplio' | 'cancelar';
         </ng-template>
       </p-dialog>
 
+      <!-- [PAM.1.1] Clasificar un acuerdo de antes del plan del año. Una sola vez: el servidor no deja repetirlo. -->
+      <p-dialog [(visible)]="clasificarAbierto" [modal]="true" [style]="{ width: 'min(44rem, 96vw)' }" header="Clasificar en el plan del año">
+        <div class="ex-form">
+          <p class="ex-ayuda">Se guarda una sola vez, con tu nombre. La campaña puede ser una ya cerrada.</p>
+          <app-mkt-clasificacion-campos pre="ex-cl" modo="clasificar" [catalogos]="catalogos()" [errorCatalogos]="errorCatalogos()"
+                                        [forma]="formaClasif()" (formaChange)="formaClasif.set($event)" />
+          @if (faltaClasif().length) { <p class="ex-ayuda" role="status">Falta: {{ faltaClasif().join(', ') }}.</p> }
+        </div>
+        <ng-template #footer>
+          <button pButton [text]="true" severity="secondary" (click)="clasificarAbierto = false">Volver</button>
+          <button pButton (click)="guardarClasificacion()" [disabled]="!!faltaClasif().length || ocupado()" [loading]="ocupado()">Guardar clasificación</button>
+        </ng-template>
+      </p-dialog>
+
       <!-- [MKT.68] Códigos libres y ocupados para las fechas del formulario -->
       <p-dialog [(visible)]="libresAbierto" [modal]="true" [style]="{ width: 'min(60rem, 96vw)' }" header="Códigos de promoción: libres y ocupados"
                 [maximizable]="true">
@@ -498,6 +559,7 @@ export class MktAcuerdoExpedienteComponent implements OnInit {
   private readonly svc = inject(PromoAgreementsService);
   private readonly toast = inject(MessageService);
   private readonly confirm = inject(ConfirmationService);
+  private readonly temporadasSvc = inject(TemporadasService);
   private readonly perms = inject(PermissionsService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -517,6 +579,14 @@ export class MktAcuerdoExpedienteComponent implements OnInit {
 
   desenlaceAbierto = false;
   visorAbierto = false;
+  clasificarAbierto = false;
+  /** `[PAM.1.1]` La temporada sale de las fechas contra las temporadas de Compras; si fallan, se dice «sin dato». */
+  readonly temporadas = signal<readonly TemporadaResumen[]>([]);
+  readonly errorTemporadas = signal<string | null>(null);
+  readonly catalogos = signal<CatalogosMkt | null>(null);
+  readonly errorCatalogos = signal<string | null>(null);
+  readonly formaClasif = signal<FormaClasificacion>(clasificacionVacia());
+  readonly faltaClasif = computed(() => faltantesClasificacion(this.formaClasif()));
   motivo = '';
   nota = '';
   codNuevo = '';
@@ -583,7 +653,13 @@ export class MktAcuerdoExpedienteComponent implements OnInit {
     return items;
   });
 
-  ngOnInit(): void { this.cargar(); }
+  ngOnInit(): void {
+    this.cargar();
+    this.temporadasSvc.calendario().subscribe({
+      next: (r) => this.temporadas.set(r?.temporadas ?? []),
+      error: (e) => this.errorTemporadas.set(motivoHttp(e, 'cargar las temporadas de Compras')),
+    });
+  }
 
   private get id(): string { return this.route.snapshot.paramMap.get('id') ?? ''; }
 
@@ -622,6 +698,37 @@ export class MktAcuerdoExpedienteComponent implements OnInit {
       this.toast.add({ severity: 'info', summary: `Folio ${r.folio}` });
     }, 'Promoción autorizada');
   }
+
+  // ── [PAM.1.1] El plan del año ─────────────────────────────────────────────
+  /** Sólo lo de antes del plan, ya autorizado o terminado, y sólo quien gestiona: el servidor dice lo mismo. */
+  puedeClasificar(a: AcuerdoDetalle): boolean {
+    return this.gestiona() && a.clasificacion === null && ['autorizado', 'vigente', 'cerrado', 'no_cumplio'].includes(a.status);
+  }
+
+  abrirClasificar(): void {
+    this.formaClasif.set(clasificacionVacia());
+    this.clasificarAbierto = true;
+    if (this.catalogos()) return;
+    this.errorCatalogos.set(null);
+    this.svc.catalogos().subscribe({
+      next: (c) => this.catalogos.set(c),
+      error: (e) => this.errorCatalogos.set(`No se cargaron las listas (${motivoDelError(e, 'error')}). Cierra y vuelve a abrir.`),
+    });
+  }
+
+  guardarClasificacion(): void {
+    if (this.faltaClasif().length) return;
+    const dto = armarClasificacion(this.formaClasif());
+    void this.correr(async () => {
+      await firstValueFrom(this.svc.clasificar(this.id, dto));
+      this.clasificarAbierto = false;
+    }, 'Clasificada en el plan del año');
+  }
+
+  temporadaTexto(a: AcuerdoDetalle): string { return temporadasDeAcuerdo(a, this.temporadas()).join(' · '); }
+  naceDe(c: ClasificacionAcuerdo): string { return naceDeTexto(c); }
+  mueve(c: ClasificacionAcuerdo): string { return ETIQUETA_MUEVE[c.moves] ?? 'Sin dato'; }
+  medios(c: ClasificacionAcuerdo): string { return mediosTexto(c); }
 
   cerrar(): void {
     this.confirm.confirm({

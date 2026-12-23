@@ -18,9 +18,18 @@ import { SegmentedComponent, SegOption } from '../../../shared/components/segmen
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
+import { MktClasificacionCamposComponent } from '../components/mkt-clasificacion-campos.component';
+import {
+  armarClasificacion,
+  clasificacionDe,
+  clasificacionVacia,
+  faltantesClasificacion,
+  type FormaClasificacion,
+} from '../mkt-clasificacion';
 import {
   PromoAgreementsService,
   ArchivoExpediente,
+  CatalogosMkt,
   ProveedorOpcion,
   PresupuestoTipo,
   RecursoTipo,
@@ -87,6 +96,7 @@ interface FilaCanal {
   imports: [
     CommonModule, FormsModule, RouterLink, ButtonModule, InputTextModule, TextareaModule, DatePickerModule,
     AutoCompleteModule, RadioButtonModule, ToastModule, ConfirmDialogModule, CheckboxModule, SegmentedComponent, LoadStateComponent, MetricStripComponent, FreshnessPillComponent,
+    MktClasificacionCamposComponent,
   ],
   providers: [MessageService, ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -165,6 +175,12 @@ interface FilaCanal {
                   <p-checkbox inputId="al-agotar" name="agotar" [binary]="true" [(ngModel)]="f.hasta_agotar" />
                   <label for="al-agotar">Hasta agotar existencias</label>
                 </div>
+              </div>
+              <!-- [PAM.1.1] R1.2: de dónde nace, activación, mueve y medios, junto a las fechas. -->
+              <div class="al-plan" role="group" aria-labelledby="b1-plan">
+                <h3 id="b1-plan" class="al-sub">En el plan del año</h3>
+                <app-mkt-clasificacion-campos pre="al-cl" [catalogos]="catalogos()" [errorCatalogos]="errorCatalogos()"
+                                              [forma]="clasif()" [campanaActual]="campanaGuardada()" (formaChange)="clasif.set($event)" />
               </div>
             </div>
           </section>
@@ -404,6 +420,8 @@ interface FilaCanal {
   `,
   styles: [`
     :host { display: block; container-type: inline-size; }
+    .al-plan { margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--border-color); display: grid; gap: var(--sp-3); }
+    .al-sub { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--fg-1); }
     .al-migas { display: flex; gap: .375rem; font-size: var(--fs-sm); color: var(--text-muted); margin-bottom: .5rem; }
     .al-migas a { color: inherit; }
 
@@ -563,16 +581,35 @@ export class MktAcuerdoAltaComponent implements OnInit {
   /** Hora del navegador en que se leyó o guardó el borrador por última vez. */
   readonly guardadoAt = signal<Date | null>(null);
   readonly hayEvidencia = computed(() => this.subidos().length + this.pendientes().length > 0);
+  /** `[PAM.1.1]` R1.2 — el bloque «En el plan del año» y sus listas. */
+  readonly clasif = signal<FormaClasificacion>(clasificacionVacia());
+  readonly catalogos = signal<CatalogosMkt | null>(null);
+  readonly errorCatalogos = signal<string | null>(null);
+  /** La campaña que el borrador ya tenía: se sigue ofreciendo aunque se haya cerrado. */
+  readonly campanaGuardada = signal<string | null>(null);
 
   ngOnInit(): void {
     const q = this.route.snapshot.queryParamMap;
+    this.cargarCatalogos();
     if (q.get('borrador')) { this.cargarBorrador(); return; }
+    // `[PAM.1.1]` «Nuevo acuerdo» desde una campaña del calendario: nace de esa campaña (se puede cambiar).
+    const campana = q.get('campana');
+    if (campana) this.clasif.set(clasificacionVacia(campana));
     // `[PAM.1.5]` R1.1 «Nuevo acuerdo» desde un día del calendario: la vigencia arranca ese día (se puede cambiar).
     const desde = q.get('desde');
     if (esDia(desde)) {
       this.f.vigencia_desde = desde;
       this.fechas = { ...this.fechas, desde: this.aFecha(desde) };
     }
+  }
+
+  /** `[PAM.1.1]` Las listas del bloque. Si fallan, el bloque lo dice y no se puede guardar a ciegas. */
+  cargarCatalogos(): void {
+    this.errorCatalogos.set(null);
+    this.svc.catalogos().subscribe({
+      next: (c) => { this.catalogos.set(c); this.cdr.markForCheck(); },
+      error: (e) => this.errorCatalogos.set(`No se cargaron las listas (${motivoDelError(e, 'error')}). Recarga la página.`),
+    });
   }
 
   /** Continuar un borrador: se llena la forma con lo guardado. Si ya no es borrador, al expediente. */
@@ -592,6 +629,9 @@ export class MktAcuerdoAltaComponent implements OnInit {
         };
         this.proveedorModelo = d.supplier_id ? { id: d.supplier_id, code: null, name: d.proveedor } : d.proveedor;
         this.subidos.set(d.archivos.filter((a) => a.kind === 'negociacion'));
+        // [PAM.1.1] Un borrador de antes de R1.2 llega sin clasificar: el bloque sale vacío y lo pide.
+        this.clasif.set(clasificacionDe(d.clasificacion));
+        this.campanaGuardada.set(d.clasificacion?.campaign?.id ?? null);
         this.guardadoAt.set(new Date());
         this.cargando.set(false);
         this.cdr.markForCheck();
@@ -627,7 +667,7 @@ export class MktAcuerdoAltaComponent implements OnInit {
     ];
     return this.resumenCache;
   }
-  faltan(): string[] { return faltantesPorBanda(this.f).map((x) => x.texto); }
+  faltan(): string[] { return [...faltantesPorBanda(this.f).map((x) => x.texto), ...faltantesClasificacion(this.clasif())]; }
   nCanales(): number { return totalCanales(this.f.canales); }
   puedeAutorizar(): boolean { return this.hayEvidencia() && this.nCanales() > 0; }
   listaParaAutorizar(): boolean { return this.puedeAutorizar() && !this.faltan().length; }
@@ -641,6 +681,8 @@ export class MktAcuerdoAltaComponent implements OnInit {
     if (!this.hayEvidencia()) out.push({ texto: 'Evidencia del proveedor', banda: null });
     if (!this.nCanales()) out.push({ texto: 'Al menos un canal', banda: 2 });
     for (const x of faltantesPorBanda(this.f)) out.push({ texto: x.texto.charAt(0).toUpperCase() + x.texto.slice(1), banda: x.banda });
+    // [PAM.1.1] El bloque «En el plan del año» vive en la banda 1, junto a las fechas.
+    for (const t of faltantesClasificacion(this.clasif())) out.push({ texto: t.charAt(0).toUpperCase() + t.slice(1), banda: 1 });
     return out;
   }
   /** Lo que ya está, para que la persona vea que no se le olvidó nada (en gris, después de lo que falta). */
@@ -648,7 +690,7 @@ export class MktAcuerdoAltaComponent implements OnInit {
     const out: string[] = [];
     if (this.hayEvidencia()) out.push('Evidencia del proveedor');
     if (this.nCanales()) out.push(`Al menos un canal (${this.nCanales()})`);
-    if (!this.faltan().length) out.push('Proveedor, fechas, mecánica y recurso');
+    if (!this.faltan().length) out.push('Proveedor, fechas, mecánica, recurso y plan del año');
     return out;
   }
   estadoAutorizar(): string {
@@ -752,7 +794,8 @@ export class MktAcuerdoAltaComponent implements OnInit {
     if (this.faltan().length) return;
     this.guardando.set(true);
     this.autorizando.set(autorizar);
-    const dto = armarAlta(this.f);
+    // [PAM.1.1] El alta y la corrección llevan la clasificación (el servidor la exige: 400 sin ella).
+    const dto = { ...armarAlta(this.f), ...armarClasificacion(this.clasif()) };
     try {
       let id = this.borradorId();
       if (!id) {

@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Added — Comercial › Mercadotecnia › Acuerdos: el acuerdo dice de dónde nace y qué acción es (PAM.1.1 R1.2 · 2026-12-23 · sale después del 5 de enero)
+- Al dar de alta un acuerdo con proveedor, Mercadotecnia dice de dónde nace (el plan del proveedor, una campaña del año o una oportunidad con su motivo), qué activación es, si mueve al canal, al consumidor o en el piso, y con qué medios se anuncia. La activación sugiere lo que mueve.
+- El expediente muestra el acuerdo en el plan del año, con la temporada que sale de sus fechas. Lo capturado antes se clasifica una sola vez desde ahí, y un borrador sin clasificar no se autoriza.
+- El calendario pinta las campañas de Presupuesto, da de alta un acuerdo desde una campaña con la campaña puesta, suma a su tabla la activación, lo que mueve y de dónde nace, y cuenta los acuerdos sin clasificar, a un clic.
+- La sucursal no ve nada nuevo. No escribe en Kepler.
+- Internal: migración `20261223132102_pam_1_2_acuerdo_nace_en_el_calendario` (listas `commercial.mkt_activities`, `mkt_media` y `mkt_opportunity_reasons` con RLS y sembradas; columnas nuevas en `commercial.promo_agreements`; `commercial.promo_agreement_media`; vista `budget.v_campaign_options` con `security_invoker`); `GET commercial/promo-agreements/catalogos` y `POST commercial/promo-agreements/:id/clasificar`, con las llaves de Acuerdos que ya existen.
+
 ### Fixed — Verificador de precios: el mayoreo de cada presentación, el mismo de la etiqueta (VAC.MAY.1 · 2026-12-23)
 - Al escanear una bolsa de 1 kg, el verificador mostraba el mayoreo de la unidad de 500 g como si fuera el de la bolsa, y no el de la bolsa («desde 3 paquetes»). Ahora cada presentación lleva su propio mayoreo: el de la pieza o la unidad base, el del paquete y, nuevo, el de la caja, el bulto, el kilo o la cubeta. Se destaca el de lo que se escaneó y se muestran a lo más dos.
 - El mayoreo sale de la misma regla que la etiqueta del anaquel: el precio de mostrador, nunca el de un nivel de cliente (46 productos lo mostraban), y no se publica un mayoreo incoherente con su precio ni el de un cliente (14 productos, a revisar con Compras).

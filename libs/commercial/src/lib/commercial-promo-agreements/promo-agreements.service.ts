@@ -5,9 +5,11 @@ import {
   mapearResumen,
   mapearCabecera,
   mapearCanal,
+  mapearClasificacion,
   num,
   soloFecha,
   CANALES,
+  type ClasificacionAcuerdo,
   type AgreementStatus,
   type ApoyoTipo,
   type AcuerdoResumen,
@@ -28,11 +30,23 @@ import {
   type Etapa,
   type CruceDeCodigo,
 } from './promo-agreements.ciclo';
+import {
+  revisarClasificacion,
+  revisarClasificar,
+  revisarClasificadoParaAutorizar,
+  cambioLaClasificacion,
+  normalizarMedios,
+  type ClasificacionDto,
+  type ClasificacionRevisada,
+  type ContextoClasificacion,
+  type Mueve,
+  type VeredictoClasificacion,
+} from './promo-agreements.clasificacion';
 import { revisarArchivoMkt } from './promo-agreements.archivo';
 import { CodigoKepler, esCodigoValido, leerCodigoKepler } from './promo-agreements.codigo-kepler';
 
 // Se re-exportan para que los consumidores sigan importando de un solo lugar.
-export type { AgreementStatus, ApoyoTipo, AcuerdoResumen, CanalExpediente, CanalVenta, Etapa, CruceDeCodigo };
+export type { AgreementStatus, ApoyoTipo, AcuerdoResumen, CanalExpediente, CanalVenta, Etapa, CruceDeCodigo, ClasificacionAcuerdo, ClasificacionDto };
 
 /** Lo que multer entrega (sin depender de `Express.Multer`). Misma forma que `levantamiento`. */
 export interface ArchivoSubidoMkt {
@@ -43,8 +57,25 @@ export interface ArchivoSubidoMkt {
 }
 
 /** Un rechazo de la regla del ciclo se vuelve un 409 con la frase que ve la persona. */
-function exigir(v: Veredicto): void {
+function exigir(v: Veredicto | VeredictoClasificacion): void {
   if (!v.ok) throw new ConflictException({ statusCode: 409, codigo: v.codigo, message: v.motivo });
+}
+
+/** Una clasificación incompleta o incoherente es un dato mal mandado: 400, con la frase que ve la persona. */
+function exigirDato(v: VeredictoClasificacion | { ok: false; codigo: string; motivo: string }): void {
+  if (!v.ok) throw new BadRequestException({ statusCode: 400, codigo: v.codigo, message: v.motivo });
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Un id que no es UUID no se manda a Postgres (daría 500 por el tipo): para la regla, no existe. */
+const comoUuid = (v: unknown): string | null => (typeof v === 'string' && UUID.test(v.trim()) ? v.trim() : null);
+
+/** `[PAM.1.1]` Las listas del alta y las campañas que Presupuesto publica. */
+export interface CatalogosMkt {
+  activities: { id: string; code: string; label: string; moves_default: Mueve | null }[];
+  media: { id: string; code: string; label: string }[];
+  opportunity_reasons: { id: string; code: string; label: string }[];
+  campaigns: { id: string; name: string; campaign_type: string; start_date: string | null; end_date: string | null; status: string }[];
 }
 
 /**
@@ -202,6 +233,8 @@ export type AcuerdoDetalle = ReturnType<typeof mapearCabecera> & {
   codigos: CodigoDelAcuerdo[];
   canales: ReturnType<typeof mapearCanal>[];
   archivos: ArchivoDelExpediente[];
+  /** `[PAM.1.1]` `null` = sin clasificar (lo de antes de R1.2). */
+  clasificacion: ClasificacionAcuerdo | null;
 };
 
 export interface CrearAcuerdoDto {
@@ -231,6 +264,18 @@ export interface CrearAcuerdoDto {
   autoriza_nombre?: string | null;
   canales?: CanalDto[];
   codigos?: CodigoDto[];
+  /**
+   * `[PAM.1.1]` R1.2 — de dónde nace, campaña o motivo, activación, mueve y medios. Opcionales en el
+   * tipo, obligatorios en la regla (`revisarClasificacion`): un alta sin ellos es 400.
+   */
+  origin?: ClasificacionDto['origin'];
+  campaign_id?: string | null;
+  opportunity_reason_id?: string | null;
+  opportunity_note?: string | null;
+  activity_id?: string | null;
+  moves?: ClasificacionDto['moves'];
+  media_ids?: string[] | null;
+  media_none?: boolean | null;
 }
 
 
@@ -318,6 +363,8 @@ export class PromoAgreementsService {
         )
         .whereNull('a.deleted_at')
         .orderBy('a.vigencia_desde', 'desc');
+      // [PAM.1.1] De dónde nace, activación, mueve y medios (una fila por acuerdo: los medios van agregados).
+      q = this.conClasificacion(trx, q);
 
       if (opts.status) q = q.where('a.status', opts.status);
 
@@ -338,6 +385,7 @@ export class PromoAgreementsService {
       const hoy = todayMx();
       return rows.map((r) => {
         const fila = mapearResumen(r, opts.verDinero);
+        fila.clasificacion = mapearClasificacion(r);
         // [MKT.35] La etapa se deriva de la vigencia HOY; no se guarda.
         fila.etapa = etapaDe(fila, hoy);
         fila.dias_esperando = diasEsperando(fila, hoy);
@@ -424,10 +472,13 @@ export class PromoAgreementsService {
         })
         .orderBy('uploaded_at', 'desc');
 
+      const clasificacion = await this.leerClasificacion(trx, id);
+
       const hoy = todayMx();
       const enCiclo = { status: cab.status as AgreementStatus, vigencia_desde: soloFecha(cab.vigencia_desde), vigencia_hasta: soloFecha(cab.vigencia_hasta) };
       return {
         ...mapearCabecera(cab, verDinero),
+        clasificacion,
         etapa: etapaDe(enCiclo, hoy),
         dias_esperando: diasEsperando(enCiclo, hoy),
         codigos,
@@ -488,16 +539,21 @@ export class PromoAgreementsService {
     const tenantId = this.tenantCtx.requireTenantId();
 
     return this.tk.run(async (trx) => {
+      // [PAM.1.1] La clasificación se revisa ANTES de insertar: sin ella el alta es 400 y no queda nada.
+      const clasif = await this.revisarClasificacionContraLaBase(trx, tenantId, dto, 'alta', null);
       const [fila] = await trx('commercial.promo_agreements')
         .insert({
           tenant_id: tenantId,
           ...this.carátula(dto),
+          ...this.columnasDeClasificacion(clasif, usuario, trx),
           status: 'borrador',
           created_by: usuario?.id ?? null,
           created_by_username: usuario?.username ?? null,
         })
         .returning('*');
 
+      // Acuerdo y medios en la misma transacción: si un medio falla, no queda el acuerdo.
+      await this.escribirMedios(trx, tenantId, fila.id, clasif.media_ids, usuario);
       if (dto.canales?.length) await this.escribirCanales(trx, tenantId, fila.id, dto.canales);
       if (dto.codigos?.length) {
         await this.escribirCodigos(trx, tenantId, fila.id, dto.codigos, {
@@ -516,18 +572,109 @@ export class PromoAgreementsService {
    * por `fijarCanales` y los códigos por `agregarCodigo`. Lo autorizado ya no se edita: es lo
    * que se pactó con el proveedor.
    */
-  async editarBorrador(id: string, dto: CrearAcuerdoDto): Promise<ReturnType<typeof mapearCabecera>> {
+  async editarBorrador(
+    id: string,
+    dto: CrearAcuerdoDto,
+    usuario: { id?: string; username?: string } = {},
+  ): Promise<ReturnType<typeof mapearCabecera>> {
     this.validarCarátula(dto);
+    const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(async (trx) => {
       const a = await this.leerParaCiclo(trx, id);
       if (a.status !== 'borrador') {
         throw new ConflictException('Sólo un borrador se edita: lo autorizado es lo que se pactó con el proveedor.');
       }
+      // [PAM.1.1] Lo que ya tenía se conserva aunque esa opción ya no se ofrezca («lo viejo conserva su nombre»).
+      const mediosAntes = await this.mediosDelAcuerdo(trx, id);
+      const antes = {
+        origin: a['origin'] as ClasificacionRevisada['origin'],
+        campaign_id: (a['campaign_id'] as string) ?? null,
+        opportunity_reason_id: (a['opportunity_reason_id'] as string) ?? null,
+        opportunity_note: (a['opportunity_note'] as string) ?? null,
+        activity_id: (a['activity_id'] as string) ?? null,
+        moves: a['moves'] as Mueve,
+        media_ids: mediosAntes,
+        media_none: a['media_none'] === true,
+      };
+      const clasif = await this.revisarClasificacionContraLaBase(trx, tenantId, dto, 'alta', antes);
+      // Quién y cuándo clasificó cambia sólo si cambió la clasificación, no si se corrigió la mecánica.
+      const cambio = cambioLaClasificacion(antes, clasif);
+
       const [fila] = await trx('commercial.promo_agreements')
         .where('id', id)
-        .update({ ...this.carátula(dto), updated_at: trx.fn.now() })
+        .update({
+          ...this.carátula(dto),
+          ...(cambio ? this.columnasDeClasificacion(clasif, usuario, trx) : {}),
+          updated_at: trx.fn.now(),
+        })
         .returning('*');
+      if (cambio) {
+        await trx('commercial.promo_agreement_media').where('agreement_id', id).del();
+        await this.escribirMedios(trx, tenantId, id, clasif.media_ids, usuario);
+      }
       return mapearCabecera(fila, true);
+    });
+  }
+
+  /**
+   * `[PAM.1.1]` R1.2 — Clasificar lo capturado antes de R1.2: una sola vez, en autorizado, vigente,
+   * cerrado o no cumplió. El acuerdo se bloquea (`FOR UPDATE`): dos personas a la vez, entra una; y
+   * con quien lo cancela o lo cierra al mismo tiempo, se serializa. Aquí sí vale una campaña cerrada:
+   * lo de antes pudo correr en una campaña que ya terminó.
+   */
+  async clasificar(
+    id: string,
+    dto: ClasificacionDto,
+    usuario: { id?: string; username?: string },
+  ): Promise<{ id: string; clasificacion: ClasificacionAcuerdo | null }> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run(async (trx) => {
+      const a = await this.leerParaCiclo(trx, id);
+      exigir(revisarClasificar({ status: a.status, clasificado: !!a['origin'] }));
+      const clasif = await this.revisarClasificacionContraLaBase(trx, tenantId, dto, 'clasificar', null);
+      await trx('commercial.promo_agreements')
+        .where('id', id)
+        .update({ ...this.columnasDeClasificacion(clasif, usuario, trx), updated_at: trx.fn.now() });
+      await this.escribirMedios(trx, tenantId, id, clasif.media_ids, usuario);
+      this.logger.log(`[PAM.1.1] Acuerdo clasificado · ${id} · ${clasif.origin}`);
+      return { id, clasificacion: await this.leerClasificacion(trx, id) };
+    });
+  }
+
+  /** `[PAM.1.1]` Las listas del alta (sólo las activas) y las campañas que publica Presupuesto. */
+  async catalogos(): Promise<CatalogosMkt> {
+    return this.tk.run(async (trx) => {
+      const lista = (tabla: string, extra: string[] = []) =>
+        trx(tabla)
+          .select('id', 'code', 'label', ...extra)
+          .whereNull('deleted_at')
+          .where('active', true)
+          .orderBy([{ column: 'sort_order' }, { column: 'label' }]);
+      const [activities, media, opportunity_reasons, campaigns] = await Promise.all([
+        lista('commercial.mkt_activities', ['moves_default']),
+        lista('commercial.mkt_media'),
+        lista('commercial.mkt_opportunity_reasons'),
+        trx('budget.v_campaign_options')
+          .select('id', 'name', 'campaign_type', 'start_date', 'end_date', 'status')
+          .orderBy([{ column: 'start_date', nulls: 'last' }, { column: 'name' }]),
+      ]);
+      return {
+        activities: activities.map((x: Record<string, unknown>) => ({
+          id: String(x['id']), code: String(x['code']), label: String(x['label']), moves_default: (x['moves_default'] as Mueve) ?? null,
+        })),
+        media: media.map((x: Record<string, unknown>) => ({ id: String(x['id']), code: String(x['code']), label: String(x['label']) })),
+        opportunity_reasons: opportunity_reasons.map((x: Record<string, unknown>) => ({
+          id: String(x['id']), code: String(x['code']), label: String(x['label']),
+        })),
+        campaigns: campaigns.map((x: Record<string, unknown>) => ({
+          id: String(x['id']),
+          name: String(x['name']),
+          campaign_type: String(x['campaign_type']),
+          start_date: soloFecha(x['start_date']),
+          end_date: soloFecha(x['end_date']),
+          status: String(x['status']),
+        })),
+      };
     });
   }
 
@@ -588,6 +735,8 @@ export class PromoAgreementsService {
       const [{ n: canales }] = await trx('commercial.promo_agreement_channels').where('agreement_id', id).count({ n: '*' });
       const aprobaciones = await this.contarArchivos(trx, id, 'negociacion');
       exigir(revisarAutorizar({ status: a.status, aprobaciones, canales: Number(canales) }));
+      // [PAM.1.1] Ningún borrador se autoriza sin clasificar, tampoco los de antes de R1.2.
+      exigir(revisarClasificadoParaAutorizar({ origin: a['origin'] }));
 
       const folio = await this.siguienteFolio(trx, tenantId);
       const [fila] = await trx('commercial.promo_agreements')
@@ -958,6 +1107,134 @@ export class PromoAgreementsService {
     const a = await q.first();
     if (!a) throw new NotFoundException('Acuerdo no encontrado');
     return a;
+  }
+
+  // ── [PAM.1.1] La clasificación ──────────────────────────────────────────────────────────────
+
+  /**
+   * Lee de la base lo que el acuerdo nombra (campaña, activación, motivo y medios) y le pregunta a la
+   * regla pura. La campaña se lee por la vista que publica Presupuesto (ley 7); con `security_invoker`,
+   * la de otro tenant no existe para esta consulta. El `tenant_id` va además explícito: un id de otro
+   * tenant da 400 con su frase, no un 500 por la llave compuesta, aunque la RLS estuviera mal puesta.
+   */
+  private async revisarClasificacionContraLaBase(
+    trx: Knex,
+    tenantId: string,
+    dto: ClasificacionDto,
+    modo: ContextoClasificacion['modo'],
+    antes: (Partial<ClasificacionRevisada> & { media_ids?: string[] }) | null,
+  ): Promise<ClasificacionRevisada> {
+    const campaignId = comoUuid(dto?.campaign_id);
+    const activityId = comoUuid(dto?.activity_id);
+    const reasonId = comoUuid(dto?.opportunity_reason_id);
+    const medios = normalizarMedios(dto?.media_ids);
+    const mediosUuid = medios.map(comoUuid).filter((x): x is string => !!x);
+
+    const [campana, actividad, motivo, filasMedios] = await Promise.all([
+      campaignId
+        ? trx('budget.v_campaign_options').select('id', 'status').where({ tenant_id: tenantId, id: campaignId }).first()
+        : null,
+      activityId
+        ? trx('commercial.mkt_activities').select('id', 'active', 'moves_default')
+            .where({ tenant_id: tenantId, id: activityId }).whereNull('deleted_at').first()
+        : null,
+      reasonId
+        ? trx('commercial.mkt_opportunity_reasons').select('id', 'active')
+            .where({ tenant_id: tenantId, id: reasonId }).whereNull('deleted_at').first()
+        : null,
+      mediosUuid.length
+        ? trx('commercial.mkt_media').select('id', 'active').where('tenant_id', tenantId).whereIn('id', mediosUuid).whereNull('deleted_at')
+        : [],
+    ]);
+
+    const r = revisarClasificacion(dto, {
+      modo,
+      campana: campana ? { id: String(campana.id), status: String(campana.status) } : null,
+      actividad: actividad
+        ? { id: String(actividad.id), active: actividad.active === true, moves_default: (actividad.moves_default as Mueve) ?? null }
+        : null,
+      motivo: motivo ? { id: String(motivo.id), active: motivo.active === true } : null,
+      medios: (filasMedios as { id: string; active: boolean }[]).map((m) => ({ id: String(m.id), active: m.active === true })),
+      actual: antes
+        ? {
+            campaign_id: antes.campaign_id ?? null,
+            activity_id: antes.activity_id ?? null,
+            opportunity_reason_id: antes.opportunity_reason_id ?? null,
+            media_ids: antes.media_ids ?? [],
+          }
+        : null,
+    });
+    if (!r.ok) exigirDato(r);
+    return (r as { ok: true; valor: ClasificacionRevisada }).valor;
+  }
+
+  /** Las columnas del acuerdo para una clasificación nueva o cambiada, con quién y cuándo. */
+  private columnasDeClasificacion(c: ClasificacionRevisada, usuario: { id?: string; username?: string } | undefined, trx: Knex): Record<string, unknown> {
+    return {
+      origin: c.origin,
+      campaign_id: c.campaign_id,
+      opportunity_reason_id: c.opportunity_reason_id,
+      opportunity_note: c.opportunity_note,
+      activity_id: c.activity_id,
+      moves: c.moves,
+      media_none: c.media_none,
+      classified_by: comoUuid(usuario?.id),
+      classified_by_username: usuario?.username ?? null,
+      classified_at: trx.fn.now(),
+    };
+  }
+
+  private async escribirMedios(
+    trx: Knex,
+    tenantId: string,
+    agreementId: string,
+    mediaIds: string[],
+    usuario: { id?: string } | undefined,
+  ): Promise<void> {
+    if (!mediaIds.length) return;
+    await trx('commercial.promo_agreement_media').insert(
+      mediaIds.map((medium_id) => ({ tenant_id: tenantId, agreement_id: agreementId, medium_id, created_by: comoUuid(usuario?.id) })),
+    );
+  }
+
+  private async mediosDelAcuerdo(trx: Knex, agreementId: string): Promise<string[]> {
+    const filas = await trx('commercial.promo_agreement_media').select('medium_id').where('agreement_id', agreementId);
+    return filas.map((f: { medium_id: string }) => String(f.medium_id));
+  }
+
+  /**
+   * Suma a una consulta de `commercial.promo_agreements as a` la clasificación con los nombres de sus
+   * listas. Los medios van agregados en JSON: un acuerdo con tres medios sigue siendo una fila.
+   */
+  private conClasificacion(trx: Knex, q: Knex.QueryBuilder): Knex.QueryBuilder {
+    return q
+      .leftJoin('commercial.mkt_activities as pam_act', function (this: Knex.JoinClause) {
+        this.on('pam_act.id', '=', 'a.activity_id').andOn('pam_act.tenant_id', '=', 'a.tenant_id');
+      })
+      .leftJoin('commercial.mkt_opportunity_reasons as pam_mot', function (this: Knex.JoinClause) {
+        this.on('pam_mot.id', '=', 'a.opportunity_reason_id').andOn('pam_mot.tenant_id', '=', 'a.tenant_id');
+      })
+      .leftJoin('budget.v_campaign_options as pam_camp', function (this: Knex.JoinClause) {
+        this.on('pam_camp.id', '=', 'a.campaign_id').andOn('pam_camp.tenant_id', '=', 'a.tenant_id');
+      })
+      .select(
+        'a.origin', 'a.campaign_id', 'a.opportunity_reason_id', 'a.opportunity_note', 'a.activity_id', 'a.moves',
+        'a.media_none', 'a.classified_by_username', 'a.classified_at',
+        'pam_act.label as activity_label', 'pam_mot.label as opportunity_reason_label',
+        'pam_camp.name as campaign_name', 'pam_camp.start_date as campaign_start_date',
+        'pam_camp.end_date as campaign_end_date', 'pam_camp.status as campaign_status',
+      )
+      .select(
+        trx.raw(`(SELECT coalesce(json_agg(json_build_object('id', m.id, 'label', m.label) ORDER BY m.sort_order, m.label), '[]'::json)
+                    FROM commercial.promo_agreement_media pm
+                    JOIN commercial.mkt_media m ON m.tenant_id = pm.tenant_id AND m.id = pm.medium_id
+                   WHERE pm.tenant_id = a.tenant_id AND pm.agreement_id = a.id) AS media`),
+      );
+  }
+
+  private async leerClasificacion(trx: Knex, id: string): Promise<ClasificacionAcuerdo | null> {
+    const r = await this.conClasificacion(trx, trx('commercial.promo_agreements as a').where('a.id', id)).first();
+    return r ? mapearClasificacion(r as Record<string, unknown>) : null;
   }
 
   private enCiclo(a: Record<string, unknown>): { status: AgreementStatus; vigencia_desde: string | null; vigencia_hasta: string | null } {
