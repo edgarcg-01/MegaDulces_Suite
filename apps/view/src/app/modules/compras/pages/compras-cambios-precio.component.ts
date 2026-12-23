@@ -33,6 +33,7 @@ import {
   agruparPlan,
   fechaMx,
   motivoDelCambio,
+  notaDeTramos,
   resumenDelPlan,
   haceCuanto,
   impuestosDelPrecio,
@@ -186,6 +187,9 @@ const TOPE_DE_LA_LISTA = 200;
                     <li><span>{{ l.rotulo }}</span> <span class="cpc-num">{{ l.antes }} → <strong>{{ l.despues }}</strong></span>@if (l.cambio) { <span class="cpc-sub cpc-num">{{ l.cambio }}</span> }</li>
                   }
                 </ul>
+              }
+              @if (notaTramos(); as n) {
+                <p class="cpc-sub" id="cpc-nota-tramos"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ n }}</p>
               }
               <div class="dt-scope">
               <p-table [value]="lasQueCambian()" dataKey="clave" class="dt-stack surf-table surf-table--plain" size="small">
@@ -392,6 +396,8 @@ export class ComprasCambiosPrecioComponent implements OnInit {
   });
   readonly lasQueCambian = computed(() => this.plan().filter((r) => !r.historial));
   readonly historial = computed(() => this.plan().filter((r) => r.historial));
+  /** Los precios por volumen: conservan el markup de su tramo, y cuántos se mueven un centavo por redondeo. */
+  readonly notaTramos = computed(() => { const c = this.sel(); return c ? notaDeTramos(c.servers) : null; });
   /** Arriba del plan, sólo lo que cambia de la ficha: antes, después y cuánto se mueve. */
   readonly resumen = computed<LineaDelResumen[]>(() => {
     const c = this.sel();
