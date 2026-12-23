@@ -1326,13 +1326,13 @@ interface Entrega { code: string; name: string; direct: boolean; cajas: number; 
               </p>
               <label class="pr-uov-f">
                 <span>Sub-unidades por unidad de stock (SUF)</span>
-                <input pInputText type="number" min="1" step="0.1" [(ngModel)]="ovSuf" placeholder="auto" />
-                <small>Para granel: kg (o piezas) por cubeta/bulto. Ej. cobertura 20K → 20.</small>
+                <input pInputText type="number" min="0" step="any" inputmode="decimal" [(ngModel)]="ovSuf" placeholder="auto" />
+                <small>Para granel: kg por unidad de stock. Bolsa de 250 g → 0.25; cubeta de 20 kg → 20.</small>
               </label>
               <label class="pr-uov-f">
                 <span>Unidades de stock por caja de pedido (BF)</span>
                 <input pInputText type="number" min="1" step="1" [(ngModel)]="ovBf" placeholder="auto" />
-                <small>Cuántas unidades de stock trae una caja de compra. Granel = 1.</small>
+                <small>Cuántas unidades de stock trae una caja de compra, la misma de Kepler.</small>
               </label>
               <div class="pr-uov-actions">
                 <p-button type="button" label="Volver a automático" styleClass="p-button-sm p-button-text" (click)="clearUnit()" [disabled]="unitSaving()"></p-button>
@@ -6264,7 +6264,10 @@ export class ComprasPedidoRealComponent implements OnInit, HasUnsavedChanges {
   openUnit(r: PurchaseSuggestionRow): void {
     this.recordarFoco();
     this.unitRow.set(r);
-    this.ovSuf = r.unit_source === 'manual' && r.stock_unit_factor && r.stock_unit_factor > 1 ? Number(r.stock_unit_factor) : null;
+    // [PQ.200] El granel en bolsa guarda kg por bolsa (0.25): con «> 1» el diálogo reabría vacío y
+    // Guardar borraba el factor (el pedido salía 4 veces más chico). Sólo el 1 se deja vacío, como antes.
+    const suf = Number(r.stock_unit_factor);
+    this.ovSuf = r.unit_source === 'manual' && suf > 0 && suf !== 1 ? suf : null;
     this.ovBf = r.unit_source === 'manual' ? Number(r.uxc) || null : null;
     this.unitVisible = true;
   }

@@ -86,10 +86,13 @@ export function escaleraUnidades(o: {
 
   // El del medio: el peldaño 2 cuando es real, no es la mayor, cabe exacto en la caja y su rótulo
   // no repite el de la base (20323 trae PAQ/PAQ: "1 paq 3 paq" no se lee como nada).
+  // `[PQ.200]` Y su factor es un número entero de unidades base: en 95436 (y otros 4, medido el
+  // 2026-12-22) Kepler trae KG = 2.5 bolsas de 400 g, y redondearlo ofrecía un «kg» de 3 bolsas
+  // (1.2 kg). Un peldaño que no se puede contar entero no se ofrece; no se inventa.
   let medio: UnidadEscalera | null = null;
   if (tieneFactores) {
     const m = Math.round(f2);
-    if (real2 && mayorRaw !== u2 && m > 1 && m < uxc && cerca(uxc / m, Math.round(uxc / m)) && u2 !== u1) medio = mk(u2, m);
+    if (real2 && mayorRaw !== u2 && m > 1 && m < uxc && cerca(f2, m) && cerca(uxc / m, Math.round(uxc / m)) && u2 !== u1) medio = mk(u2, m);
   } else {
     // Feed viejo: la etiquetera (pack que cabe exacto en la caja y caja = factor del motor).
     const pack = Number(o.packSize), box = Number(o.boxSize);

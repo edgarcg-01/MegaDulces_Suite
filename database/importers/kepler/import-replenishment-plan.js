@@ -50,6 +50,23 @@ const HB_LABEL = `Fact del pedido (replenishment_plan${HB_SUFIJO ? ', ' + HB_SUF
 // guarda anti-pallet) — la MISMA fuente que lee sell-out. uxc = box_factor de la vista.
 const uxc = `GREATEST(COALESCE(kbf.bf, 1), 1)`;
 
+// [PQ.200] GRANEL CON LA CAJA DE KEPLER. Los ajustes granel del 2026-07-28 (nota auto-seed KG) guardan en
+// pieces_per_unit los kg de la CAJA y box_factor = 1. El renglón quedaba con caja 1 (u. única)
+// aunque Kepler tuviera la caja (BTO x24 en el 94203): la mesa levantaba el traspaso en la unidad
+// base x1 y el servidor rechazaba el lote entero (no_cuadra). Aquí la caja pasa a ser la de Kepler
+// y el factor se reparte, suf = kg de la caja / caja, así que suf x bf (el divisor de la demanda)
+// no cambia y la cantidad pedida tampoco. Medido en prod el 2026-12-22, sólo lectura: caen 12
+// ajustes y ningún otro. Testigo, precio por unidad de la Suite contra el de la unidad base de
+// Kepler en 60 días: 4.000 en el 94203, o sea 0.25 kg por bolsa = 6 / 24.
+const GRANEL_CAJA_KEPLER = `(uov.sold_as = 'granel' AND uov.pieces_per_unit > 0 AND COALESCE(uov.box_factor, 1) <= 1 AND ${uxc} > 1)`;
+// Un ajuste con suf explícito se respeta tal cual, también debajo de 1 (kg por bolsa de 250 g =
+// 0.25): el GREATEST(..., 1) de antes lo subía a 1 y pedía 4 veces menos. Sin ajuste, igual que antes.
+const SUF_ECON = `(CASE WHEN ${GRANEL_CAJA_KEPLER} THEN uov.pieces_per_unit / ${uxc}
+                       WHEN uov.pieces_per_unit > 0 THEN uov.pieces_per_unit
+                       ELSE GREATEST(CASE WHEN ${uxc} <= 1 AND ur.ratio >= 3 THEN ur.ratio ELSE 1 END, 1) END)`;
+const BF_ECON = `(CASE WHEN ${GRANEL_CAJA_KEPLER} THEN ${uxc}
+                      ELSE GREATEST(COALESCE(uov.box_factor, CASE WHEN ${uxc} <= 1 AND ur.ratio >= 3 THEN 1 ELSE ${uxc} END), 1) END)`;
+
 const urBody = `SELECT z.product_id,
     (sum(z.rev) FILTER (WHERE z.ch='mayoreo')/NULLIF(sum(z.u) FILTER (WHERE z.ch='mayoreo'),0))
     / NULLIF(sum(z.rev) FILTER (WHERE z.ch='retail')/NULLIF(sum(z.u) FILTER (WHERE z.ch='retail'),0),0) AS ratio
@@ -386,7 +403,7 @@ const cte = (hist, tr, lead) => `
            FROM catalog.products WHERE tenant_id=$1 AND activo=true AND deleted_at IS NULL),
   lbl AS (SELECT product_id, max(box_size) bs, max(pack_size) ps
             FROM commercial.v_product_label_prices WHERE tenant_id=$1 GROUP BY product_id),
-  uov AS (SELECT product_id, pieces_per_unit, box_factor
+  uov AS (SELECT product_id, pieces_per_unit, box_factor, sold_as
             FROM commercial.product_unit_overrides WHERE tenant_id=$1 AND deleted_at IS NULL),
   kbf AS (SELECT product_id, box_factor AS bf
             FROM analytics.v_product_box_factor WHERE tenant_id=$1),
@@ -404,8 +421,8 @@ const cte = (hist, tr, lead) => `
   econ AS (
     SELECT pf.product_id, pf.sku, pf.nombre, pf.supplier_id, pf.category_id,
            ${uxc} AS uxc,
-           GREATEST(COALESCE(uov.pieces_per_unit, CASE WHEN ${uxc} <= 1 AND ur.ratio >= 3 THEN ur.ratio ELSE 1 END), 1) AS suf,
-           GREATEST(COALESCE(uov.box_factor,      CASE WHEN ${uxc} <= 1 AND ur.ratio >= 3 THEN 1 ELSE ${uxc} END), 1) AS bf,
+           ${SUF_ECON} AS suf,   -- [PQ.200] ver GRANEL_CAJA_KEPLER
+           ${BF_ECON} AS bf,
            ur.ratio,
            (uov.product_id IS NOT NULL) AS is_manual,
            COALESCE(pv.cost, pf.cwt, 0) AS real_cost,
