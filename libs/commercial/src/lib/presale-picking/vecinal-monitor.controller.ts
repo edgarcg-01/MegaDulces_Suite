@@ -4,6 +4,7 @@ import { Permission, RequireAuthGuard, RequirePermissions, RolesGuard } from '@m
 import type {
   VecinalCashierOrder,
   VecinalCashiersResponse,
+  VecinalDeniedProductsResponse,
   VecinalOrdersResponse,
   VecinalPickerOrder,
   VecinalPickersResponse,
@@ -49,5 +50,12 @@ export class VecinalMonitorController {
   @ApiOperation({ summary: 'Pedidos que revisó una cajera en el periodo: cliente, cómo quedó cada producto y cuánto debió cobrarse' })
   cashierOrders(@Param('userId') userId: string, @Query() query: Record<string, unknown>): Promise<VecinalOrdersResponse<VecinalCashierOrder>> {
     return this.service.cashierOrders(userId, query);
+  }
+
+  @Get('denied-products')
+  @RequirePermissions(Permission.COMMERCIAL_MONITOREO_VECINAL_VER)
+  @ApiOperation({ summary: '[MV.5] Productos negados del periodo: lo que el cliente pidió y no le salió al surtir, por producto, con sus pedidos' })
+  deniedProducts(@Query() query: Record<string, unknown>): Promise<VecinalDeniedProductsResponse> {
+    return this.service.deniedProducts(query);
   }
 }

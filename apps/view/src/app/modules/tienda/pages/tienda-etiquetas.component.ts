@@ -23,6 +23,7 @@ import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tab
 import { ETIQUETAS_TABS } from '../etiquetas-tabs';
 import { ModoPrecio, esModoPrecio, unidadDeModo } from '../etiquetas-modo';
 import { AvisoFuera, avisoFuera } from '../etiqueta-aviso';
+import { cuantasTrae } from '../etiqueta-cuenta';
 
 /** `freshness` = la edad del precio en el momento en que ESTE ítem se resolvió. Viaja con él. */
 interface QueueItem { model: LabelModel; copies: number; hero: HeroKey; freshness: Freshness | null; }
@@ -1411,7 +1412,9 @@ export class TiendaEtiquetasComponent {
         // `400` — 1,027 pares en prod) `unidadLegible` devuelve "500 g" y el contenido derivado
         // es "500 g", así que el selector decía **"500 g · 500 g $57.88"**. Repetir un dato no lo
         // hace más claro: lo hace parecer dos.
-        const cont = p.contenido && p.contenido !== leg.singular ? ` · ${p.contenido}` : '';
+        // `[ETQ-CAJA.1]` Lo mismo que imprime la etiqueta: «Caja · 15 paquetes», no un peso del nombre.
+        const det = cuantasTrae(p, m.presentaciones ?? []);
+        const cont = det && det !== leg.singular ? ` · ${det}` : '';
         return { value: String(p.unidad) as HeroKey, label: `${nombre}${cont} ${fmt(this.n(p.precio_lista))}` };
       });
   }

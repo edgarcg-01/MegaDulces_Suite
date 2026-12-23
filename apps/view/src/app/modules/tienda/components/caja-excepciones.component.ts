@@ -82,8 +82,11 @@ import {
                 <span>{{ f.c.renglones_quitados }} @if (f.c.renglones_quitados) { <span class="cx-u">· {{ money(f.c.quitado_con_impuestos) }}</span> }</span>
               </td>
               <td role="cell" class="comm-num" data-label="Corregidos en 15 s, sin supervisor">{{ f.c.correcciones_inmediatas }}</td>
-              <td role="cell" class="comm-num" data-label="Cancelados y su importe con impuestos" [class.cx-hay]="f.c.tickets_cancelados > 0">
-                <span>{{ f.c.tickets_cancelados }} @if (f.c.tickets_cancelados) { <span class="cx-u">· {{ money(f.c.cancelado_con_impuestos) }}</span> }</span>
+              <td role="cell" class="comm-num" data-label="Cancelados y su importe con impuestos" [class.cx-hay]="f.c.tickets_cancelados + (f.c.incidentes_de_espera ?? 0) + (f.c.esperas_sin_cobrar ?? 0) > 0">
+                <span>{{ f.c.tickets_cancelados }} @if (f.c.tickets_cancelados) { <span class="cx-u">· {{ money(f.c.cancelado_con_impuestos) }}</span> }
+                  <!-- [PDV.ESP] El incidente que revisa Prevención: se canceló o se le quitó algo a un ticket que estuvo en espera. -->
+                  @if (f.c.incidentes_de_espera) { <span class="cx-u">· {{ f.c.incidentes_de_espera }} {{ f.c.incidentes_de_espera === 1 ? 'incidente' : 'incidentes' }} con ticket en espera</span> }
+                  @if (f.c.esperas_sin_cobrar) { <span class="cx-u">· {{ f.c.esperas_sin_cobrar }} en espera sin cobrar</span> }</span>
               </td>
               <td role="cell" class="comm-num" data-label="Devueltos y su importe con impuestos" [class.cx-hay]="(f.c.tickets_devueltos ?? 0) > 0">
                 <span>{{ f.c.tickets_devueltos ?? 0 }} @if (f.c.tickets_devueltos) { <span class="cx-u">· {{ money(f.c.devuelto_con_impuestos ?? 0) }}</span> }</span>
@@ -111,7 +114,7 @@ import {
                       <li>
                         <span class="cx-hora">{{ hora(x) }}</span>
                         <span class="cx-que">{{ texto(x) }}</span>
-                        @if (x.importe_con_impuestos != null) { <span class="cx-monto">−{{ money(x.importe_con_impuestos) }}</span> }
+                        @if (x.importe_con_impuestos != null) { <span class="cx-monto">{{ x.kind === 'ticket_en_espera' ? '' : '−' }}{{ money(x.importe_con_impuestos) }}</span> }
                       </li>
                     }
                   </ul>

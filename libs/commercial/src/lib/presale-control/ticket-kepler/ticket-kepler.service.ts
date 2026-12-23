@@ -9,7 +9,7 @@ import { skusDeKepler } from '../../commercial-inventory/stock-state';
 import { relojMx } from '../../warehouse-orders/warehouse-orders.engine';
 import { PresaleControlService } from '../presale-control.service';
 import { KeplerTicketPreventaSinkAdapter } from './kepler-ticket-preventa-sink.adapter';
-import { medioDelCobro, type LineaPedidoTicket } from './ticket-kepler.armador';
+import { medioDelCobro, motivoDelRenglonSinKepler, type LineaPedidoTicket } from './ticket-kepler.armador';
 import { motivosParaCobrar, type EstadoParaCobrar, type TicketAMano } from './ticket-kepler.compuerta';
 import { aplicarPesos, esGranel, leerPesos } from './ticket-kepler.peso';
 
@@ -159,6 +159,12 @@ export class TicketKeplerService {
     }
     if (!r.lineas.length) motivos.push('El pedido no tiene renglones con cantidad');
     motivos.push(...r.motivosPeso);
+    // [MCP.70] D-70.3: lo que Kepler rechazaría después de confirmar y se sabe desde aquí. El granel sin peso lo dice la compuerta.
+    for (const l of r.lineas) {
+      if (!l.sku || (esGranel(l) && !l.pesoConfirmado)) continue;
+      const m = motivoDelRenglonSinKepler(l.sku, l.cantidad, l.importe);
+      if (m) motivos.push(`«${l.descripcion?.trim() || l.sku}» ${m}. Corrige el precio del pedido o cóbralo en Kepler y lígalo en Pedidos › Preventa`);
+    }
     const kepler = r.caja == null ? null : await this.kepler.estadoParaCobrar(
       r.sucursal, r.caja, t(r.fila['code']), r.cliente ? { cliente: r.cliente, desde: r.desde } : undefined,
     );
@@ -231,6 +237,8 @@ export class TicketKeplerService {
       register: r.caja,
       opening: e.apertura,
       linked_document: r.ligado,
+      // [MCP.70] D-70.2: el motivo dice «se liga»; esto le da el botón para hacerlo.
+      ticket_to_link: !r.ligado && e.marcaEnKepler ? e.marcaEnKepler : null,
       lines,
       total_with_taxes: Math.round(r.lineas.reduce((s, l) => s + Math.round(l.importe * 100), 0)) / 100,
     };
@@ -289,19 +297,26 @@ export class TicketKeplerService {
    * dé por no cobrado. Un nuevo intento no escribe otro: encuentra la marca y vuelve a intentar sólo la liga.
    */
   private async ligarLoDeKepler(orderId: string, query: Record<string, unknown> | undefined, folio: string, userId: string, marca: string): Promise<void> {
+    let estado: string;
     try {
-      await this.ligar(orderId, query, folio, userId);
+      estado = await this.ligar(orderId, query, folio, userId);
     } catch (err) {
       const motivo = (err as Error).message;
       this.logger.error(`[MCP.40] ${marca}: Kepler YA tiene el ticket ${folio}, pero la Suite no lo pudo ligar: ${motivo}`);
       throw new ConflictException(`Kepler ya tiene el ticket ${folio} de este pedido, pero la Suite no lo pudo ligar: ${motivo}. No se escribió otro; avisa a Sistemas para revisar la liga.`);
     }
+    // [MCP.72.1] El candado mira la liga, y mientras se escribe en Kepler todavía no hay. La liga se queda: es la verdad.
+    if (estado === 'cancelled') {
+      this.logger.error(`[MCP.72.1] ${marca}: se canceló mientras se cobraba; el ticket ${folio} quedó ligado a un pedido cancelado`);
+      throw new ConflictException(`El pedido ${marca} se canceló mientras se cobraba y Kepler ya tiene el ticket ${folio}. No entregues la mercancía y avisa a la encargada: ese ticket va por devolución.`);
+    }
   }
 
-  private async ligar(orderId: string, query: Record<string, unknown> | undefined, folio: string, userId: string): Promise<void> {
-    await this.tk.run(async (trx) => {
+  private async ligar(orderId: string, query: Record<string, unknown> | undefined, folio: string, userId: string): Promise<string> {
+    return this.tk.run(async (trx) => {
       const { fila } = await this.mesa.pedidoParaCobrar(trx, orderId, query);
       await this.mesa.ligarDesdeSuite(trx, fila, folio, userId);
+      return t(fila['status']);
     });
   }
 }

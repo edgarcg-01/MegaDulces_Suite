@@ -7,7 +7,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Knex } from 'knex';
-import { TenantKnexService, TenantContextService, ScopeService, branchKeySql } from '@megadulces/platform-core';
+import { TenantKnexService, TenantContextService, ScopeService, branchKeySql, usarCodigo } from '@megadulces/platform-core';
 import type {
   PresaleCandidate,
   PresaleCandidatesResponse,
@@ -412,17 +412,27 @@ export class PresaleControlService {
    * documento de un pedido que no se va a entregar); en `fulfilled` no, porque esa entrega ya se
    * cerró con ese documento.
    */
-  async unlink(orderId: string, reason: string, query?: Record<string, unknown>): Promise<PresaleLinkResponse> {
+  async unlink(orderId: string, reason: string, query?: Record<string, unknown>, codigo?: string): Promise<PresaleLinkResponse> {
     const motivo = String(reason ?? '').trim();
     if (motivo.length < 5) throw new BadRequestException('Escribe el motivo (mínimo 5 letras).');
     const userId = this.tenantCtx.get()?.userId || null;
     if (!userId) throw new UnauthorizedException('Sin usuario en la sesión: corregir la liga necesita autor.');
 
-    return this.tk.run(async (trx) => {
+    const r = await this.tk.run(async (trx): Promise<PresaleLinkResponse | { no: string }> => {
       const fila = await this.pedidoEnAlcance(trx, orderId, query, true);
       await this.sinEntregaEnGuia(trx, orderId);
       if (fila['status'] !== 'confirmed' && fila['status'] !== 'cancelled') {
         throw new ConflictException(`El pedido está ${fila['status']}: su liga ya no se corrige aquí.`);
+      }
+      // [MCP.72.2] Con una devolución registrada, quitarle su ticket la dejaría sin de qué devolver.
+      const dev = await trx('commercial.presale_returns').where({ order_id: orderId }).whereIn('status', ['solicitada', 'autorizada', 'cerrada']).first('number');
+      if (dev) throw new ConflictException(`Este ticket tiene la devolución DEV-${dev.number as string}: su liga ya no se corrige aquí.`);
+      // [MCP.72.2] DV2: el ticket que cobró la Suite sí es de este pedido; quitarlo pide el código de la encargada o la auxiliar.
+      if (fila['link_source'] === 'suite') {
+        if (!String(codigo ?? '').trim()) return { no: 'Este ticket lo cobró la Suite: para quitarlo hace falta el código de la encargada o la auxiliar.' };
+        const uso = await usarCodigo(trx, { tenantId: this.tenantCtx.requireTenantId(), purpose: 'presale_unlink', subjectId: orderId }, userId, String(codigo));
+        if (!uso.ok) return { no: uso.reason };
+        this.logger.log(`[MCP.72] quitar el ticket de ${fila['code'] as string} lo autorizó ${uso.authorizedBy}`);
       }
       const n = await trx('commercial.order_kepler_documents')
         .where({ order_id: orderId })
@@ -432,6 +442,9 @@ export class PresaleControlService {
       this.logger.log(`[MCP.4] ${fila['code'] as string} desligado por ${userId}: ${motivo}`);
       return { ok: true as const, order_id: orderId };
     });
+    // Fuera de la transacción: el intento fallido del código tiene que quedar anotado.
+    if ('no' in r) throw new ConflictException(r.no);
+    return r;
   }
 
   // ─────────────────────────────────────── [MCP.3.13] clave por sucursal ──
@@ -719,7 +732,7 @@ export class PresaleControlService {
               lg.id AS guide_id, lg.folio AS guide_folio, lg.status AS guide_status, lg.rider_name AS guide_rider_name,
               en.delivered_at, en.delivery_outcome, en.delivery_note, en.cash_amount, en.transfer_amount,
               en.transfer_ref, en.guide_folio AS delivery_guide_folio, en.delivered_by_name,
-              en.delivered_folio_digital,
+              en.delivered_folio_digital, en.declared_media AS delivery_declared_media,
               ${FALLIDOS_SQL} AS failed_attempts,
               bk.erp_customer_code AS branch_key_code,
               o.group_id, grp.group_code, grp.group_main_branch, grp.group_parts, grp.group_branches
@@ -759,7 +772,8 @@ export class PresaleControlService {
          -- [MCP.6] La entrega de conformidad (a lo más una: llave ux_lgo_pedido_entregado).
          LEFT JOIN LATERAL (
            SELECT e.delivered_at, e.delivery_outcome, e.delivery_note, e.cash_amount, e.transfer_amount,
-                  e.transfer_ref, eg.folio AS guide_folio, eu.nombre AS delivered_by_name, e.delivered_folio_digital
+                  e.transfer_ref, eg.folio AS guide_folio, eu.nombre AS delivered_by_name, e.delivered_folio_digital,
+                  e.declared_media
              FROM commercial.load_guide_orders e
              JOIN commercial.load_guides eg ON eg.id = e.guide_id AND eg.tenant_id = e.tenant_id
              LEFT JOIN identity.users eu ON eu.id = e.delivered_by AND eu.tenant_id = e.tenant_id
@@ -949,6 +963,8 @@ export class PresaleControlService {
               cash_amount: Number(f['cash_amount']),
               transfer_amount: Number(f['transfer_amount']),
               transfer_ref: (f['transfer_ref'] as string) ?? null,
+              // [MCP.79] R2 Tarjeta, crédito y cheque que declaró la vendedora.
+              declared_media: (f['delivery_declared_media'] as Partial<Record<'tarjeta' | 'creditos' | 'cheques', number>> | null) ?? null,
               guide_folio: f['delivery_guide_folio'] as string,
               folio_digital: f['delivered_folio_digital'] as string,
             }
@@ -1217,7 +1233,7 @@ export class PresaleControlService {
       fecha: (l['fecha'] as string) ?? null,
       caja: l['caja'] == null ? null : Number(l['caja']),
       total: l['total'] == null ? null : Number(l['total']),
-      link_source: l['link_source'] as 'mesa' | 'celular',
+      link_source: l['link_source'] as 'mesa' | 'celular' | 'suite',
       linked_at: l['linked_at'] ? new Date(l['linked_at'] as string).toISOString() : '',
       linked_by_name: (l['linked_by_name'] as string) ?? null,
     };

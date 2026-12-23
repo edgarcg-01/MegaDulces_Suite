@@ -36,7 +36,12 @@ type ReqUsuario = { user?: { permissions?: Record<string, boolean>; roles_fresco
 function quienPide(req: ReqUsuario): QuienPide {
   const u = req.user;
   const god = !!u?.roles_frescos?.some((r) => isPlatformAdminRole(r));
-  return { god, repartidor: god || u?.permissions?.[Permission.REPARTO_ENTREGAR] === true };
+  return {
+    god,
+    repartidor: god || u?.permissions?.[Permission.REPARTO_ENTREGAR] === true,
+    // [MCP.79] Quien autoriza en preventa (la encargada) cierra una liquidación arriba del tope.
+    autorizaPreventa: god || u?.permissions?.[Permission.PREVENTA_DEVOLUCION_AUTORIZAR] === true,
+  };
 }
 
 /**
@@ -56,7 +61,7 @@ export class PresaleFieldController {
   @RequireAnyPermission(Permission.REPARTO_ENTREGAR, Permission.COMMERCIAL_ORDERS_FULFILL)
   @ApiOperation({ summary: 'Pedidos de preventa que puedo pescar (confirmados, sin guía) y mis guías abiertas y de hoy.' })
   campo(@Query() query: Record<string, unknown>, @Req() req: ReqUsuario): Promise<PresaleFieldResponse> {
-    return this.svc.campo(query, quienPide(req));
+    return this.svc.campoConMedios(query, quienPide(req));
   }
 
   @Post('load')

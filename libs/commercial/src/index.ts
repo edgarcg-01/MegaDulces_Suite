@@ -94,6 +94,8 @@ export * from './lib/commercial-recommendations/commercial-recommendations.modul
 export * from './lib/commercial-intelligence/commercial-intelligence.module';
 export * from './lib/commercial-promotions/commercial-promotions.module';
 export * from './lib/commercial-products/commercial-products.module';
+// [CPK.1.3] Cambios de costo y precio de un producto: proponer, ver el plan y decidir (en R1 no escribe en Kepler).
+export * from './lib/product-price-changes/product-price-changes.module';
 export * from './lib/commercial-catalog-search/commercial-catalog-search.module';
 export * from './lib/commercial-catalog-search/commercial-catalog-search.service';
 export * from './lib/commercial-televenta/commercial-televenta.module';

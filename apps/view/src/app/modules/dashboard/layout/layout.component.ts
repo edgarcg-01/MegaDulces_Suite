@@ -465,6 +465,11 @@ export class LayoutComponent implements OnInit, OnDestroy {
    * `[MKT.67]` (2026-12-03, pendiente del PM): ahora son Ranking · Acuerdos · Sell-out, cada una con su entrada.
    */
   private mktNavItems: NavItem[] = [
+    // `[PAM.1.5]` R1.1 El calendario del mes va primero: es donde converge el trabajo de Mercadotecnia.
+    {
+      label: 'Calendario', icon: 'pi pi-calendar', route: '/mkt/calendario',
+      anyOf: [Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR],
+    },
     // `[MKT.57]` Entra por /mkt: el inicio manda a la primera pantalla que la persona ve (el Ranking para
     // Mercadotecnia), no a /mkt/promotions, que está vacía.
     // `[MKT.67]` (2026-12-03, pendiente del PM): de «Promociones MKT» sólo queda el Ranking, y la entrada dice eso.

@@ -2155,7 +2155,7 @@ export class CommercialReplenishmentService {
           SELECT pr.id AS product_id, COALESCE(:selwh::uuid, plan.primary_wh) AS warehouse_id, w.code AS warehouse_code,
                  pr.sku, pr.nombre, sup.id AS supplier_id, sup.name AS supplier_name,
                  ${BF} AS uxc,
-                 round((${SUF})::numeric, 2) AS stock_unit_factor,
+                 round((${SUF})::numeric, 4) AS stock_unit_factor,   -- [PQ.200] 4 decimales: 11 / 27 = 0.4074, no 0.41
                  round(COALESCE(plan.price_ratio, 0)::numeric, 1) AS price_ratio,
                  COALESCE(plan.unit_source, 'catalog') AS unit_source,
                  round(COALESCE(plan.buy_rate,0)::numeric, 3) AS daily_rate,
@@ -2322,8 +2322,14 @@ export class CommercialReplenishmentService {
           lc AS MATERIALIZED (SELECT sku, max(box_cost) AS box_cost FROM analytics.v_supplier_cost_ladder
                                WHERE sku IN (SELECT sku FROM fz0) GROUP BY sku),
           fz AS MATERIALIZED (
-            SELECT fz0.product_id, GREATEST(COALESCE(uov.box_factor, kb.box_factor, 1), 1) AS bf,
-                   COALESCE(uov.pieces_per_unit, 1) AS suf, lc.box_cost, fz0.cwt
+            -- [PQ.200] El granel con la caja de Kepler, igual que el plan (import-replenishment-plan,
+            -- GRANEL_CAJA_KEPLER): la caja es la de Kepler y suf = kg de la caja / caja.
+            SELECT fz0.product_id,
+                   CASE WHEN uov.sold_as = 'granel' AND uov.pieces_per_unit > 0 AND COALESCE(uov.box_factor, 1) <= 1 AND kb.box_factor > 1
+                        THEN kb.box_factor ELSE GREATEST(COALESCE(uov.box_factor, kb.box_factor, 1), 1) END AS bf,
+                   CASE WHEN uov.sold_as = 'granel' AND uov.pieces_per_unit > 0 AND COALESCE(uov.box_factor, 1) <= 1 AND kb.box_factor > 1
+                        THEN uov.pieces_per_unit / kb.box_factor ELSE COALESCE(uov.pieces_per_unit, 1) END AS suf,
+                   lc.box_cost, fz0.cwt
               FROM fz0
               LEFT JOIN kb ON kb.product_id = fz0.product_id
               LEFT JOIN lc ON lc.sku = fz0.sku
@@ -3895,7 +3901,8 @@ export class CommercialReplenishmentService {
                -- unitario sin ellos, porque es el que se GUARDA en el renglon de la requisicion.
                ${FACTOR_IMP('ti')} AS imp_f,
                -- RA-PRO.41: el traspaso también anticipa la estación
-               rp.daily_pieces * COALESCE(rp.season_ratio,1) * :cov / (GREATEST(rp.suf,1) * GREATEST(rp.bf,1)) AS dem_cjs,
+               -- [PQ.200] suf puede ser menor que 1 (kg por bolsa de 250 g = 0.25): subirlo a 1 dividía de más.
+               rp.daily_pieces * COALESCE(rp.season_ratio,1) * :cov / (COALESCE(NULLIF(rp.suf, 0), 1) * GREATEST(rp.bf,1)) AS dem_cjs,
                rp.stock_pz / GREATEST(COALESCE(rp.display_bf, rp.bf, 1), 1) AS stock_cjs,
                COALESCE(cs.stock_pz / GREATEST(COALESCE(cs.display_bf, cs.bf, 1), 1), 0) AS avail_cjs,
                -- U.2 — el traspaso resta DOS existencias, cada una con el divisor de SU almacén.
@@ -4041,12 +4048,12 @@ export class CommercialReplenishmentService {
       const cte = `WITH ov AS (
         SELECT rp.warehouse_id AS wh, rp.product_id, rp.sku, rp.nombre, rp.supplier_id, rp.category_id,
                rp.bf AS uxc, rp.caja_cost * ${FACTOR_IMP('oi')} AS caja_cost, rp.source_warehouse_id,   -- [PQ.164] con impuestos
-               rp.eff_daily * COALESCE(rp.season_ratio,1) / (GREATEST(rp.suf,1) * GREATEST(rp.bf,1)) AS eff_daily_cjs,
+               rp.eff_daily * COALESCE(rp.season_ratio,1) / (COALESCE(NULLIF(rp.suf, 0), 1) * GREATEST(rp.bf,1)) AS eff_daily_cjs,
                rp.stock_pz / GREATEST(COALESCE(rp.display_bf, rp.bf, 1), 1) AS on_hand_cjs,
                -- RA-PRO.41: el sobrestock se mide contra la demanda del HORIZONTE (un SKU navideño con
                -- pila en noviembre no es sobrestock; el mismo en enero sí).
                GREATEST(0, rp.stock_pz / GREATEST(COALESCE(rp.display_bf, rp.bf, 1), 1)
-                           - rp.eff_daily * COALESCE(rp.season_ratio,1) * :over / (GREATEST(rp.suf,1) * GREATEST(rp.bf,1))) AS surplus_cjs,
+                           - rp.eff_daily * COALESCE(rp.season_ratio,1) * :over / (COALESCE(NULLIF(rp.suf, 0), 1) * GREATEST(rp.bf,1))) AS surplus_cjs,
                -- U.2 — el excedente resta existencia (divisor del almacén) menos demanda (peldaño
                -- base): si el costo de compra contradice ese divisor, el excedente no es una
                -- cantidad de cajas y no se puede valuar. Se declara, no se dibuja en cero.

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
@@ -248,6 +248,7 @@ export class MktAcuerdosComponent {
   private readonly auth = inject(AuthService);
   private readonly perms = inject(PermissionsService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
   readonly vistas = [
     { label: 'Bandeja', value: 'tablero' },
@@ -265,7 +266,8 @@ export class MktAcuerdosComponent {
 
   /** Quien sólo sube evidencia arranca en su plaza, no en una bandeja que verá recortada. */
   readonly vista = signal<string>(this.puedeTablero() ? 'tablero' : 'plaza');
-  readonly pestana = signal<PestanaBandeja>('activas');
+  /** `[PAM.1.5]` R1.1 El calendario abre la bandeja con su pestaña puesta (`?pestana=`); sin una válida, Activas. */
+  readonly pestana = signal<PestanaBandeja>(this.pestanaDeLaDireccion());
 
   // ── Estado ────────────────────────────────────────────────────────────────
   readonly acuerdos = signal<AcuerdoResumen[]>([]);
@@ -363,6 +365,11 @@ export class MktAcuerdosComponent {
     }
     return items;
   });
+
+  private pestanaDeLaDireccion(): PestanaBandeja {
+    const p = this.route.snapshot?.queryParamMap?.get('pestana');
+    return PESTANAS.some((x) => x.value === p) ? (p as PestanaBandeja) : 'activas';
+  }
 
   abrir(a: AcuerdoResumen): void {
     if (a.status === 'borrador' && this.gestiona()) {

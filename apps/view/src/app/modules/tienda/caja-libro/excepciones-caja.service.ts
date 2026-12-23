@@ -94,10 +94,10 @@ export function actosDe(c: ExcepcionesCajera, todos: readonly ExcepcionCaja[]): 
   return todos.filter((x) => claveCajera(x) === k);
 }
 
-/** Cuántas excepciones tiene la cajera: lo que se quitó (con supervisor o en 15 s), lo cancelado, lo devuelto, las copias y la gaveta abierta a mano. */
+/** Cuántas excepciones tiene la cajera: lo que se quitó (con supervisor o en 15 s), lo cancelado, lo devuelto, las copias, la gaveta abierta a mano y lo que sigue en espera sin cobrar. */
 export function totalExcepciones(c: ExcepcionesCajera): number {
   return c.renglones_quitados + c.correcciones_inmediatas + c.tickets_cancelados + c.gaveta_sin_orden + (c.gaveta_sin_acto ?? 0) + (c.gaveta_sensor_caido ?? 0)
-    + (c.tickets_devueltos ?? 0) + (c.reimpresiones ?? 0);
+    + (c.tickets_devueltos ?? 0) + (c.reimpresiones ?? 0) + (c.esperas_sin_cobrar ?? 0);
 }
 
 /** Qué pasó, en una línea, con las palabras de la encargada. El importe va aparte, con su signo. */
@@ -111,11 +111,14 @@ export function textoDelActo(x: ExcepcionCaja): string {
   if (x.kind === 'gaveta_abierta' && x.motivo === 'retiro') return 'Abrió la gaveta para un retiro y no lo hizo';
   if (x.kind === 'gaveta_abierta' && x.motivo === 'arqueo') return 'Abrió la gaveta para el corte y no lo entregó';
   if (x.kind === 'gaveta_abierta') return 'Abrió la gaveta a mano, sin cobrar ni retirar';
-  if (x.kind === 'ticket_cancelado') return `Canceló el ticket${x.motivo ? ' · ' + x.motivo : ''}${folio}`;
+  // [PDV.ESP] Lo que estuvo en espera se dice: es el incidente que revisa Prevención.
+  const espera = x.de_espera ? ' · estuvo en espera' : '';
+  if (x.kind === 'ticket_en_espera') return `Puso el ticket en espera y sigue sin cobrarse${folio}`;
+  if (x.kind === 'ticket_cancelado') return `Canceló el ticket${x.motivo ? ' · ' + x.motivo : ''}${espera}${folio}`;
   // [PDV.SEG] S15: la devolución del ticket entero (D9) y la copia impresa de un ticket.
   if (x.kind === 'ticket_devuelto') return `Devolvió el ticket${x.motivo ? ' · ' + x.motivo : ''}${folio}`;
   if (x.kind === 'ticket_impreso') return (x.copia ? 'Imprimió la copia ' + x.copia : 'Imprimió una copia') + folio;
   const que = x.accion === 'bajar' ? 'Bajó uno de' : 'Quitó';
   const como = x.correccion_inmediata ? 'corrección en 15 s, sin supervisor' : (x.motivo ?? 'con supervisor');
-  return `${que} ${x.producto ?? 'un producto'} · ${como}${folio}`;
+  return `${que} ${x.producto ?? 'un producto'} · ${como}${espera}${folio}`;
 }

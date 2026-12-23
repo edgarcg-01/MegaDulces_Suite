@@ -45,6 +45,7 @@ import {
   type Cargo,
   type FormaAlta,
 } from '../mkt-acuerdos-ciclo';
+import { esDia } from '../mkt-calendario';
 
 /** Un renglón de «Canales de venta participantes y distribución de cajas». */
 interface FilaCanal {
@@ -564,7 +565,14 @@ export class MktAcuerdoAltaComponent implements OnInit {
   readonly hayEvidencia = computed(() => this.subidos().length + this.pendientes().length > 0);
 
   ngOnInit(): void {
-    if (this.route.snapshot.queryParamMap.get('borrador')) this.cargarBorrador();
+    const q = this.route.snapshot.queryParamMap;
+    if (q.get('borrador')) { this.cargarBorrador(); return; }
+    // `[PAM.1.5]` R1.1 «Nuevo acuerdo» desde un día del calendario: la vigencia arranca ese día (se puede cambiar).
+    const desde = q.get('desde');
+    if (esDia(desde)) {
+      this.f.vigencia_desde = desde;
+      this.fechas = { ...this.fechas, desde: this.aFecha(desde) };
+    }
   }
 
   /** Continuar un borrador: se llena la forma con lo guardado. Si ya no es borrador, al expediente. */

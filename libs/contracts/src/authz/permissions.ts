@@ -571,6 +571,10 @@ export enum Permission {
   // `[MCP.71]` Abrir en Kepler la caja de la ruta (anexo TK §19, D-71.2): sustituye a la contraseña del gerente en Kepler, así
   // que va aparte de la de cobrar. Nace SIN repartir: sólo las encargadas, por persona.
   PREVENTA_ABRIR_CAJA_KEPLER = 'PREVENTA_ABRIR_CAJA_KEPLER',
+  // `[MCP.72]` Devoluciones de preventa (anexo DV): registrar es de la caja; autorizar, de la encargada y la auxiliar. Van aparte
+  // porque nadie autoriza lo que registró. Nacen SIN repartir: por persona, no por rol (`encargado_tienda` lo tienen otros puestos).
+  PREVENTA_DEVOLUCION_REGISTRAR = 'PREVENTA_DEVOLUCION_REGISTRAR',
+  PREVENTA_DEVOLUCION_AUTORIZAR = 'PREVENTA_DEVOLUCION_AUTORIZAR',
   // `[UB.0]` Ubicaciones de mercancía (Fase UB, ADR-090) — /almacen/ubicaciones. Claves PROPIAS y
   // no COMMERCIAL_INVENTORY_*: hoy las ubicaciones cuelgan de INVENTORY_VER/RECIBIR/ASIGNAR, y
   // ASIGNAR es la clave que arma los EQUIPOS DE CONTEO — reusarla dejaría que quien arma equipos
@@ -905,6 +909,11 @@ export enum Permission {
   // `[NP.7.L.15]` Catálogo digital — REVISAR lo levantado: publicar, pedir otra foto o descartar. Clave PROPIA:
   // no se reusa `CATALOGO_GESTIONAR` (abre /dashboard/admin/catalogs) ni se hereda de `CATALOGO_LEVANTAR`.
   CATALOGO_FICHAS_REVISAR = 'CATALOGO_FICHAS_REVISAR',
+  // `[CPK.1.3]` Costos y precios a Kepler (D4, validada por Edgar el 2026-12-20): PROPONER un cambio de costo, markup o
+  // precio (Compras) y APROBARLO (Jefe de Compras, Dirección, Jefe de Mercadotecnia). Dos claves PROPIAS y separadas:
+  // quien propone no decide (también lo frena la base), y ninguna va a un MODULE_GROUP: se reparten por migración.
+  COMMERCIAL_PRICE_CHANGE_PROPONER = 'COMMERCIAL_PRICE_CHANGE_PROPONER',
+  COMMERCIAL_PRICE_CHANGE_APROBAR = 'COMMERCIAL_PRICE_CHANGE_APROBAR',
   // `[PQ.94]` Compras › Temporadas: VER el calendario de temporadas y los productos que propone la venta;
   // GESTIONAR = confirmar las fechas y confirmar o descartar productos (D35: Compras, Mercadotecnia y Dirección).
   // Claves PROPIAS: la temporada frena el sugerido de Pedido, y quien la decide no es sólo quien pide.
