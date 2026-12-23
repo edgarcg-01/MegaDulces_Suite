@@ -258,6 +258,11 @@ export interface PresaleReviewFinishRequest {
    * aceptó un cambio por teléfono—. Identificado, contado y con su motivo; entra con su precio de Kepler.
    */
   additions?: PresaleReviewAddition[];
+  /**
+   * `[MCP.78]` Los renglones con un producto duplicado que la caja cambia por su versión activa. Mismo renglón, misma
+   * cantidad, mismo precio: sólo cambia el producto. El servidor vuelve a calcular la versión activa y rechaza otra.
+   */
+  swaps?: PresaleReviewSwap[];
 }
 
 /** `[MCP.77]` Un producto que la caja agrega al pedido sin que esté en lugar de un faltante. */
@@ -294,10 +299,6 @@ export interface PresaleReviewAddCandidatesResponse {
  */
 export interface PresaleReviewAddCandidate extends PresaleSubstituteCandidate {
   codes?: PresaleReviewCode[];
-   * `[MCP.78]` Los renglones con un producto duplicado que la caja cambia por su versión activa. Mismo renglón, misma
-   * cantidad, mismo precio: sólo cambia el producto. El servidor vuelve a calcular la versión activa y rechaza otra.
-   */
-  swaps?: PresaleReviewSwap[];
 }
 
 /** `[MCP.46]` Un producto que la caja pone en lugar de lo que faltó de un renglón. */
