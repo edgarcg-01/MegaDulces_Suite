@@ -637,6 +637,13 @@ La explicación sin medir empujaba a un arreglo más grande (reescribir 64 etiqu
 
 **140. Una prueba de componente asevera el `textContent`, no lo que se ve: Angular quita los espacios entre elementos.** *Origen: `[VAC.COD.1]` y `[VAC.HIS.1]`.* Con `gap` los códigos se veían separados, pero el texto real era «Pieza0060017506174512248» para el lector de pantalla y al copiar. Lo cazó la prueba que leía el texto, no la vista. **Cómo:** separar con `&ngsp;` o con texto real, y aseverar la cadena con sus espacios.
 
+**141. Una cifra que dos pantallas publican sale de la MISMA vista y la arma la MISMA función; antes de arreglarla en una, se busca quién más la publica.** *Origen: `[VAC.MAY.1]`, un reporte del mostrador (`70500`, «el mayoreo sale mal»).* La etiquetera armaba el mayoreo con `analytics.v_label_presentations`, que tiene una fila por presentación, el tramo de mostrador y un veredicto. El verificador lo armaba con `analytics.v_label_prices`, dos columnas con los niveles aplastados. Los arreglos del verificador (`[TDA.4]`, `[VAC.PAQ.1]`, `[VAC.CUB.1]`) parcharon la segunda, y nadie vio que, desde el 2026-10-07 (`[ETQ.NIV.1]`), la primera ya resolvía lo que faltaba. Medido el 2026-12-23 (tiendas 01–08), al pasar a una sola regla cambian 216 pares producto × tienda, y 7,442 productos ganan el escalón de su caja. **Cómo:**
+- `grep` del nombre de la cifra en `apps/api` y `services/` antes de tocarla;
+- si sale de dos lugares, se elige uno y el otro queda como deuda con nombre;
+- la regla va en una función pura que importan los dos caminos (en vivo y sin red), no en dos copias.
+
+**142. Al cambiar la fuente de una regla, toda prueba de «no se publica» lleva un control que SÍ se publica.** *Origen: `[VAC.MAY.1]`.* Con la vista nueva, los fixtures de las guardas de `[TDA.4]` ya no traían filas, y «sin umbral no se publica» daba verde porque no había nada que publicar. Una prueba negativa sin su positivo pasa igual con la guarda rota. **Cómo:** en la misma prueba, un caso con todo igual salvo la condición, que sí sale. Y una mutación: la guarda apagada tiene que poner algo en rojo (aquí, 4 pruebas).
+
 > 🤖 Los comentarios de `nx-cloud` («AI Fix») en los PR son ruido del bot (la organización de Nx Cloud está deshabilitada): no son feedback ni hay que atenderlos.
 
 ---

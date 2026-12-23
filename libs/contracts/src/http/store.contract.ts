@@ -88,7 +88,10 @@ export interface LabelPricesChanged {
  *   PAQUETE, y decirle "c/u" a $65.11 cuando la pieza cuesta $9.37 es errar la cifra por 7×.
  */
 export interface MayoreoTier {
-  /** `pieza` | `paquete` — de qué escalera es este tier. */
+  /**
+   * `pieza` | `paquete` — de qué escalera es este tier. `[VAC.MAY.1]` En `mayoreo_otras`, el nombre
+   * de su presentación en singular (`caja`, `bulto`, `kg`, `cubeta`).
+   */
   etiqueta: string;
   /** El umbral REAL del ERP. Nunca un default. */
   desde: number;
@@ -103,7 +106,8 @@ export interface MayoreoTier {
   /**
    * `[TDA.7]` A qué unidad de venta pertenece este escalón: `base` = la unidad de factor 1 del
    * producto (pieza, o el paquete/caja cuando ESA es la base) · `paquete` = el paquete de piezas.
-   * La pantalla destaca el que coincide con la unidad escaneada.
+   * La pantalla destaca el que coincide con la unidad escaneada. `[VAC.MAY.1]` En `mayoreo_otras` vale
+   * `paquete` («no es la base»); la presentación exacta la dice `unidad`.
    */
   aplica_a: 'base' | 'paquete';
   /** `[TDA.7]` Cómo se rotula `precio_con_iva`: `c/u` o `por paquete`. Nunca se asume. */
@@ -116,6 +120,13 @@ export interface MayoreoTier {
    * equivalencia. Los respaldos bajados antes de `VAC.H3` no lo traen y se leen como siempre.
    */
   equivale_a?: string | null;
+  /**
+   * `[VAC.MAY.1]` La presentación de Kepler a la que pertenece el escalón, con su rótulo del ERP
+   * (`PZA`, `500`, `KG`, `PAQ`, `CJA`, `BTO`, `CUB`): la misma `u` de `unidades`. Con ella la pantalla
+   * destaca el escalón de lo que se escaneó sin adivinarlo por `aplica_a`, que sólo distingue base y
+   * paquete. Ausente = un servidor o un respaldo anteriores a esta marca: la pantalla vuelve a `aplica_a`.
+   */
+  unidad?: string | null;
 }
 
 /**
@@ -141,6 +152,8 @@ export interface MayoreoTierCompacto {
   um?: string;
   /** `[VAC.H3]` `equivale_a`. Ausente en respaldos previos a VAC.H3 y en escalones de base. */
   eq?: string;
+  /** `[VAC.MAY.1]` `unidad`. Ausente en respaldos previos a VAC.MAY.1 (formato < 7). */
+  un?: string;
 }
 
 /**
@@ -160,6 +173,7 @@ export function compactarTier(t: MayoreoTier): MayoreoTierCompacto {
     a: t.aplica_a === 'paquete' ? 1 : 0,
     um: t.unidad_monto,
     ...(t.equivale_a ? { eq: t.equivale_a } : {}),
+    ...(t.unidad ? { un: t.unidad } : {}),
   };
 }
 
@@ -186,6 +200,8 @@ export function expandirTier(t: MayoreoTierCompacto): MayoreoTier {
     aplica_a: t.a === 1 ? 'paquete' : 'base',
     unidad_monto: t.um || 'c/u',
     equivale_a: t.eq || null,
+    // `[VAC.MAY.1]` Sin `un` no se inventa una unidad: la clave no aparece y la pantalla usa `aplica_a`.
+    ...(t.un ? { unidad: t.un } : {}),
   };
 }
 
@@ -233,7 +249,14 @@ export interface VerificadorPrecioOk {
   /** De qué unidad es el código escaneado. `null` = "no sé", nunca "es la base". */
   unidad_escaneada: string | null;
   unidad_base: string | null;
+  /** Los escalones de la base y del paquete. Vacío = no hay mayoreo que se pueda afirmar. */
   mayoreo: MayoreoTier[];
+  /**
+   * `[VAC.MAY.1]` Los escalones de las DEMÁS presentaciones (caja, bulto, kg, cubeta), con la misma
+   * regla que `mayoreo`. Campo aparte para que la caja, el mostrador y los kioscos anteriores, que leen
+   * `mayoreo` como «base y paquete», sigan leyendo lo mismo. Ausente = servidor anterior a esta marca.
+   */
+  mayoreo_otras?: MayoreoTier[];
   contenido: string | null;
   /** Llave del aviso en vivo. `null` = no se puede saber si un aviso le habla a esta pantalla. */
   product_id: string | null;
@@ -286,6 +309,8 @@ export interface VerificadorSnapshotItem {
   u: Array<{ u: string; p: number; s: number; f?: number }>;
   /** Mayoreo compacto. Ausente = "este respaldo no sabe de mayoreo". */
   m?: MayoreoTierCompacto[];
+  /** `[VAC.MAY.1]` `mayoreo_otras` compacto. Se OMITE cuando no hay (formato ≥ 7). */
+  mo?: MayoreoTierCompacto[];
   /** Gramaje. */
   g?: string;
   /** `[ETQ-PROMO.2]` `1` = promoción/ajuste de Kepler (no un producto). Se OMITE si no lo es (formato ≥ 4). */
@@ -330,9 +355,14 @@ export interface VerificadorSnapshotItem {
  *  · 6 = `[PDV.AUT.1]` además las tasas de IVA e IEPS de cada producto (`t`): la caja de la Suite cobra desde esta
  *        copia (decisión DI de Edgar, 2026-12-15), y un precio sin sus tasas no se puede cobrar.
  *
+ *  · 7 = `[VAC.MAY.1]` el mayoreo sale de `analytics.v_label_presentations`, la misma vista que la etiquetera,
+ *        presentación por presentación: `m` trae los escalones de base y paquete con el nivel de mostrador y su
+ *        veredicto, cada escalón dice su presentación (`un`), y las demás presentaciones viajan en `mo`. Una copia
+ *        de formato 6 trae el mayoreo de la regla anterior: se declara y se re-descarga.
+ *
  * Se sube al CAMBIAR la forma del snapshot —o lo que garantizan sus campos—, no en cada release.
  */
-export const VERIFICADOR_SNAPSHOT_FORMATO = 6;
+export const VERIFICADOR_SNAPSHOT_FORMATO = 7;
 
 /** `GET /kp/precios-todos`. */
 export interface VerificadorSnapshot {

@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Fixed — Verificador de precios: el mayoreo de cada presentación, el mismo de la etiqueta (VAC.MAY.1 · 2026-12-23)
+- Al escanear una bolsa de 1 kg, el verificador mostraba el mayoreo de la unidad de 500 g como si fuera el de la bolsa, y no el de la bolsa («desde 3 paquetes»). Ahora cada presentación lleva su propio mayoreo: el de la pieza o la unidad base, el del paquete y, nuevo, el de la caja, el bulto, el kilo o la cubeta. Se destaca el de lo que se escaneó y se muestran a lo más dos.
+- El mayoreo sale de la misma regla que la etiqueta del anaquel: el precio de mostrador, nunca el de un nivel de cliente (46 productos lo mostraban), y no se publica un mayoreo incoherente con su precio ni el de un cliente (14 productos, a revisar con Compras).
+- Dice «Llevando 3 o más de 500 g», «cajas» o «bultos» en vez de «piezas», y la presentación dice lo que trae: «Caja (10 kg)».
+- La clave de 6 dígitos se ve completa (antes salía recortada a 5 y sin mayoreo).
+- Internal: `mayoreo-por-presentacion.ts` (la misma función en vivo y en la copia sin red); lectura de `analytics.v_label_presentations`; formato 7 de la copia (`mo`, `un`); migración `20261223102737` (índice de `kdpv_prod_util` por plaza y clave, va antes de soltar). La caja de la Suite toma las mismas cifras de base y paquete.
+
 ### Added — Comercial › Mercadotecnia › Calendario: qué corre, qué arranca y qué espera en el mes (PAM.1.5 · 2026-12-22 · en prod con #868)
 - Pantalla nueva para Mercadotecnia: el mes en un calendario con los acuerdos con proveedor que corren cada día, sobre las temporadas de Compras.
 - Arriba, cuántos corren en el mes (y cuántos el mes anterior), cuántos arrancan, los borradores sin autorizar y los que esperan al proveedor; cada cifra pone abajo la lista de esos acuerdos, y cada acuerdo abre su expediente.
