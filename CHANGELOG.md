@@ -9,7 +9,7 @@
 ---
 
 ## [Unreleased]
-### Added — Comercial › Mercadotecnia › Calendario: qué corre, qué arranca y qué espera en el mes (PAM.1.5 · 2026-12-22 · en PR, sin soltar)
+### Added — Comercial › Mercadotecnia › Calendario: qué corre, qué arranca y qué espera en el mes (PAM.1.5 · 2026-12-22 · en prod con #868)
 - Pantalla nueva para Mercadotecnia: el mes en un calendario con los acuerdos con proveedor que corren cada día, sobre las temporadas de Compras.
 - Arriba, cuántos corren en el mes (y cuántos el mes anterior), cuántos arrancan, los borradores sin autorizar y los que esperan al proveedor; cada cifra pone abajo la lista de esos acuerdos, y cada acuerdo abre su expediente.
 - Elegir un día muestra lo que corre ese día, y quien gestiona puede dar de alta uno que arranque ese día. Los «hasta agotar» que siguen abiertos se ven aparte; los cerrados sin fecha de fin se pintan hasta el día en que cerraron.
