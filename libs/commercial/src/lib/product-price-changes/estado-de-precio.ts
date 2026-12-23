@@ -10,6 +10,7 @@ import { warehouseName } from '@megadulces/contracts';
 import type {
   ProductPriceChangeKind,
   ProductPriceFieldPlanDto,
+  ProductPriceFieldResult,
   ProductPriceKeplerTable,
   ProductPriceServerPlanDto,
   ProductPriceServerStateDto,
@@ -231,6 +232,16 @@ const CAMPO_DE_FICHA: Record<string, string> = {
 /** El estado de un cambio abierto, en las palabras de la pantalla (nunca el valor en inglés de la base). */
 export const ESTADO_ACTIVO: Record<string, string> = { proposed: 'por aprobar', approved: 'aprobado' };
 
+/**
+ * `[CPK.1.6]` Por qué no se propone otro mientras hay uno abierto, y qué lo libera: el aprobado se libera solo cuando
+ * el testigo lo ve en Kepler (o se vence si allá quedó otro valor); el que espera aprobación, cuando se decide.
+ */
+export function porQueNoOtro(folio: string, status: string): string {
+  return status === 'approved'
+    ? `el producto ya tiene el cambio ${folio} aprobado: se libera solo cuando se vea en Kepler, o si se cancela`
+    : `el producto ya tiene el cambio ${folio} ${ESTADO_ACTIVO[status] ?? 'abierto'}: decídelo o cancélalo antes de proponer otro`;
+}
+
 export function sePuedeProponer(a: {
   kind: ProductPriceChangeKind;
   sucursal: string | null;
@@ -262,7 +273,7 @@ export function sePuedeProponer(a: {
   const casillas = a.planes.reduce((n, p) => n + p.casillas.length, 0);
   if (a.estados.length && !a.planes.some((p) => p.motivos.length) && casillas === 0) porQueNo.push('la propuesta no cambia la lista, el markup, el costo ni el precio');
   if (!a.motivo || a.motivo.length < 3) porQueNo.push(FALTA_EL_MOTIVO);
-  if (a.activo) porQueNo.push(`el producto ya tiene el cambio ${a.activo.folio} ${ESTADO_ACTIVO[a.activo.status] ?? 'abierto'}: decídelo o cancélalo antes de proponer otro`);
+  if (a.activo) porQueNo.push(porQueNoOtro(a.activo.folio, a.activo.status));
   return { puede: porQueNo.length === 0, porQueNo, casillas };
 }
 
@@ -284,6 +295,9 @@ export interface FilaCasilla {
   field: string;
   old_value: string | null;
   planned_value: string;
+  /** `[CPK.1.6]` Lo que el testigo vio en Kepler. Sólo al leer del registro; al proponer no van. */
+  observed_value?: string | null;
+  result?: ProductPriceFieldResult;
 }
 
 export function casillasAFilas(planes: PlanDePrecioEnServidor[]): FilaCasilla[] {
@@ -297,7 +311,10 @@ export function filasAPlan(filas: FilaCasilla[]): ProductPriceServerPlanDto[] {
   const por = new Map<string, ProductPriceFieldPlanDto[]>();
   for (const f of filas) {
     const lista = por.get(f.server) ?? [];
-    lista.push({ server: f.server, table: f.kepler_table, row_key: f.row_key, field: f.field, old_value: f.old_value, new_value: f.planned_value });
+    lista.push({
+      server: f.server, table: f.kepler_table, row_key: f.row_key, field: f.field, old_value: f.old_value, new_value: f.planned_value,
+      ...(f.result ? { observed_value: f.observed_value ?? null, result: f.result } : {}),
+    });
     por.set(f.server, lista);
   }
   return [...por.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([server, fields]) => ({ server, fields, blockers: [], notices: [] }));

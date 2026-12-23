@@ -23,6 +23,12 @@
 - La clave de 6 dígitos se ve completa (antes salía recortada a 5 y sin mayoreo).
 - Internal: `mayoreo-por-presentacion.ts` (la misma función en vivo y en la copia sin red); lectura de `analytics.v_label_presentations`; formato 7 de la copia (`mo`, `un`); migración `20261223102737` (índice de `kdpv_prod_util` por plaza y clave, va antes de soltar). La caja de la Suite toma las mismas cifras de base y paquete.
 
+### Changed — Compras › Catálogo › Cambios: lo aprobado se cierra solo al verse en Kepler (CPK.1.6 · 2026-12-23)
+- Un cambio de costo o precio aprobado ya no se queda abierto hasta que alguien lo cancela. Cuando se captura en el Concentrador y llega a Kepler igual a lo aprobado, la Suite lo marca «Visto en Kepler» y el producto queda libre para el siguiente cambio.
+- Si en Kepler quedó otro valor, y así se queda dos horas, el cambio vence y se propone de nuevo con lo que hay hoy.
+- En la bandeja, cada casilla dice qué hay en Kepler junto a lo aprobado (igual, distinto, sin dato o falta), y lo aprobado a medias dice en qué sucursales falta.
+- Internal: `TestigoDeKeplerService` (cada 10 minutos, se apaga con `ENABLE_CPK_TESTIGO=false`), lee el ODS y cambia el estado por `cambiarEstado()`; sin migración ni llave nueva.
+
 ### Added — Comercial › Mercadotecnia › Calendario: qué corre, qué arranca y qué espera en el mes (PAM.1.5 · 2026-12-22 · en prod con #868)
 - Pantalla nueva para Mercadotecnia: el mes en un calendario con los acuerdos con proveedor que corren cada día, sobre las temporadas de Compras.
 - Arriba, cuántos corren en el mes (y cuántos el mes anterior), cuántos arrancan, los borradores sin autorizar y los que esperan al proveedor; cada cifra pone abajo la lista de esos acuerdos, y cada acuerdo abre su expediente.

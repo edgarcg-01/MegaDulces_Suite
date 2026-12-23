@@ -14,7 +14,17 @@
 
 export type ProductPriceChangeKind = 'supplier_cost' | 'markup' | 'price' | 'branch_cost';
 export type ProductPriceChangeStatus = 'proposed' | 'approved' | 'rejected' | 'cancelled' | 'expired' | 'captured';
+/** `[CPK.1.6]` Cómo quedó una casilla contra Kepler. */
+export type ProductPriceFieldResult = 'pending' | 'equal' | 'different' | 'not_seen';
+/** `[CPK.1.6]` Visto en Kepler: igual a lo aprobado, alguna casilla distinta, o alguna sin ver. */
+export type ProductPriceChangeMatch = 'match' | 'mismatch' | 'partial';
 export type ProductPriceKeplerTable = 'kdii' | 'kdpv_prov_prod' | 'kdpv_prod_util' | 'kdpv_bitacora_precios';
+/**
+ * `[CPK.1.6]` Casillas que no cuentan para decir si Kepler quedó igual: el tercer descuento de la lista (el espejo de
+ * Kepler no lo trae) y el motivo del historial (lo escribe quien captura). La usan el testigo y la pantalla.
+ */
+export const noCuentaContraKepler = (table: ProductPriceKeplerTable, field: string): boolean =>
+  (table === 'kdpv_prov_prod' && field === 'c7') || (table === 'kdpv_bitacora_precios' && field === 'c9');
 /** Las tres unidades de la ficha: base, segunda y tercera. `null` = vacía en Kepler; nunca se pinta como cero. */
 export type ProductPriceThree<T> = [T, T, T];
 
@@ -114,6 +124,10 @@ export interface ProductPriceFieldPlanDto {
   /** Lo que decía esa base. `null` = no había (un renglón nuevo de bitácora) o no se pudo leer. */
   old_value: string | null;
   new_value: string;
+  /** `[CPK.1.6]` Lo que el testigo vio en Kepler en esa casilla (sólo en el detalle). `null` = no se vio o está vacío. */
+  observed_value?: string | null;
+  /** `[CPK.1.6]` `pending` = todavía no se compara; `equal` / `different` contra lo planeado; `not_seen` = no se pudo ver. */
+  result?: ProductPriceFieldResult;
 }
 
 export interface ProductPriceServerPlanDto {
@@ -157,6 +171,8 @@ export interface ProductPriceChangeSummaryDto {
   fields_total: number;
   /** `[CPK.1.4]` Lo propuso quien consulta: la pantalla no le ofrece aprobarlo ni rechazarlo (el servidor lo niega igual). */
   proposed_by_me: boolean;
+  /** `[CPK.1.6]` Visto en Kepler, cómo quedó. `null` mientras no se ve. */
+  match?: ProductPriceChangeMatch | null;
 }
 
 export interface ProductPriceChangeListQuery {
@@ -204,8 +220,8 @@ export interface ProductPriceChangeDetailDto extends ProductPriceChangeSummaryDt
   history: ProductPriceChangeHistoryEntryDto[];
   /** `false` = el rastro no trae el nacimiento del documento: no se rellena. */
   history_complete: boolean;
+  /** `[CPK.1.6]` Desde cuándo la Suite lo ve en Kepler. */
   captured_at: string | null;
-  match: 'match' | 'mismatch' | 'partial' | null;
 }
 
 /** `[CPK.1.4]` La evidencia: PDF o imagen, hasta 10 MB. Se valida por lo que el archivo es, no por su extensión. */
