@@ -38,6 +38,23 @@ export interface RequisicionDocYaEnKeplerDto {
   ligada_a: string | null;
 }
 
+/** Inicio del motivo del freno contra el duplicado (`kepler_error`). Las pantallas lo reconocen por él. */
+export const MOTIVO_YA_EN_KEPLER = 'No se envió: Kepler ya tiene';
+
+/**
+ * `[PQ.202]` Lo que separa el aviso del duplicado del rechazo que ya traía la requisición. Lo escribe el
+ * servidor al final de `kepler_error` y lo lee la ficha con `rechazoPrevio`.
+ */
+export const MARCA_RECHAZO_PREVIO = ' Además, un envío anterior no salió: ';
+
+/** `[PQ.202]` El rechazo que el aviso del duplicado conserva, o `null` si no es del freno o no traía ninguno. */
+export function rechazoPrevio(keplerError: string | null | undefined): string | null {
+  const m = keplerError ?? '';
+  if (!m.startsWith(MOTIVO_YA_EN_KEPLER)) return null;
+  const i = m.indexOf(MARCA_RECHAZO_PREVIO);
+  return i < 0 ? null : m.slice(i + MARCA_RECHAZO_PREVIO.length).trim() || null;
+}
+
 /** Cuerpo de `POST …/requisitions/:id/ligar-oc-kepler`: la OC de Kepler, con sus dos coordenadas. */
 export interface RequisicionLigarOcInputDto {
   oc_sucursal: string;
