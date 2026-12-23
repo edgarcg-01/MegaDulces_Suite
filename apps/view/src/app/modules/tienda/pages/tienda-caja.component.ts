@@ -772,7 +772,7 @@ export class TiendaCajaComponent implements OnDestroy {
     effect(() => { const s = this.suc(); if (s && this.turnoLeidoEn() !== s) untracked(() => this.recuperarTurnoDePractica(s)); });
     effect(() => {
       const s = this.suc(), leido = this.turnoLeidoEn();
-      this.turno(); this.efectivoVendido(); this.folio(); this.libroActivo();
+      this.turno(); this.efectivoVendido(); this.folio(); this.estado(); this.libroActivo();
       if (s && leido === s) untracked(() => this.guardarTurnoDePractica(s));
     });
     // [PDV.MOS] Dos pestañas de la caja comparten el mismo ticket: al volver a ésta, se pone como quedó en la otra.
@@ -1380,11 +1380,14 @@ export class TiendaCajaComponent implements OnDestroy {
     // [PDV.SEG] Un ticket recuperado tras recargar se revisa contra el libro: si ya se cobró, no se cobra otra vez.
     // [PDV.MOS] Y cualquier otro: con la caja abierta en dos pestañas, la otra pudo cobrarlo primero.
     if (this.libroActivo()) {
+      // Ocupado desde ANTES de leer y hasta que `anotar` termine: sin esto, la tecla que llega en ese hueco se pierde (S18).
+      this.ocupado.set(true);
       const ev = await this.libro.eventosDelTurno().catch(() => null);
       const asentado = ev ? asentadoEnElLibro(this.ticketId, ev) : null;
       if (asentado) {
         const r = decidirRecuperacion({ ticket_id: this.ticketId, folio: this.folio(), lineas: this.lineas(), pagos: this.pagos(), estado: this.estado() }, ev!);
         this.siguienteCliente();
+        this.ocupado.set(false);
         return this.avisar(asentado === 'cerrado' ? 'ok' : 'aviso', r.aviso);
       }
     }
@@ -1805,7 +1808,9 @@ export class TiendaCajaComponent implements OnDestroy {
     try {
       if (!t || this.libroActivo()) { this.turnoAbiertoAt = null; localStorage.removeItem(claveTurnoDePractica(s)); return; }
       this.turnoAbiertoAt ??= new Date().toISOString();
-      const g: TurnoDePractica<TurnoCaja> = { v: 1, sucursal: s, abierto_at: this.turnoAbiertoAt, turno: t, efectivo_vendido: this.efectivoVendido(), numero: this.numero };
+      const g: TurnoDePractica<TurnoCaja> = { v: 1, sucursal: s, abierto_at: this.turnoAbiertoAt, turno: t, efectivo_vendido: this.efectivoVendido(),
+        // Ya cobrado, ese folio está usado: al recargar sigue el siguiente.
+        numero: this.estado() === 'cobrado' ? this.numero + 1 : this.numero };
       localStorage.setItem(claveTurnoDePractica(s), JSON.stringify(g));
     } catch { /* el aviso de que este equipo no guarda ya lo da el ticket */ }
   }
