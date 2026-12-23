@@ -213,8 +213,8 @@ El vale `0011069` está en los dos casos a la vez. **Lo que falta es cancelar el
 | **D5** | ¿Con qué se prueba antes de encender? | GOTCHAS §94: una prueba en el Kepler vivo es un documento real | Ensayo con `ROLLBACK` en las 9 y **canario con una cancelación real pedida**, avisando a quien la pidió; al principio, una por día y por sucursal | Propone la recomendación (22-dic) | Valida (22-dic) |
 | **D6** | ¿Quién mide R0, y cuándo? | Sólo se mide en el Kepler vivo, desde `md`; desde la PC de Francisco no hay llave | **Edgar**, esta semana, con la próxima cancelación hecha a mano: la `X-A-10` `0010428` de la 00, que Francisco va a cancelar de todos modos | Propone la recomendación (22-dic) | Valida (22-dic) |
 | **D7** | ¿Qué se hace hoy con las detenidas? | 4, la más vieja de hace 12 días; ninguna pagada | **Cancelarlas a mano ya** (§6), una de ellas con Edgar midiendo (D6). No esperan a R1 | Propone la recomendación (22-dic) | Valida (22-dic) |
-| **D8** | R0 (§3, punto 10): ¿qué hacen el escritor del gasto y R1 con los «cargos sin IVA del mes» del acreedor (`kdxg` `c11`–`c22`)? | Kepler los suma al capturar (281 de 283); la Suite nunca (61 de 62 en cero; 901 gastos vivos). Cancelar a mano un gasto de la Suite deja la columna en negativo (7 de 7) | **Arreglar el escritor del gasto** para que la sume como Kepler y guarde en el vale que la sumó; **R1 deshace exactamente lo que escribió la Suite**: la resta sólo si ese gasto la sumó. El arreglo sale antes de encender R1, con su ensayo `ROLLBACK` | Propone la recomendación (23-dic) | Pendiente |
-| **D8b** | ¿Y lo que ya quedó mal en esa columna? | 901 gastos vivos sin su cifra; 7 acreedores en negativo por esta causa | **No corregir todavía.** Francisco pregunta a Contabilidad si algún reporte de Kepler la usa; si la usan, va en una ficha aparte | Propone la recomendación (23-dic) | Pendiente |
+| **D8** | R0 (§3, punto 10): ¿qué hacen el escritor del gasto y R1 con los «cargos sin IVA del mes» del acreedor (`kdxg` `c11`–`c22`)? | Kepler los suma al capturar (281 de 283); la Suite nunca (61 de 62 en cero; 901 gastos vivos). Cancelar a mano un gasto de la Suite deja la columna en negativo (7 de 7) | **Arreglar el escritor del gasto** para que la sume como Kepler y guarde en el vale que la sumó; **R1 deshace exactamente lo que escribió la Suite**: la resta sólo si ese gasto la sumó. El arreglo sale antes de encender R1, con su ensayo `ROLLBACK` | Propone la recomendación (23-dic) | Valida (23-dic) |
+| **D8b** | ¿Y lo que ya quedó mal en esa columna? | 901 gastos vivos sin su cifra; 7 acreedores en negativo por esta causa | **No corregir todavía.** Francisco pregunta a Contabilidad si algún reporte de Kepler la usa; si la usan, va en una ficha aparte | Propone la recomendación (23-dic) | Valida (23-dic) |
 
 ### Las decisiones del 1-dic, para el registro
 
@@ -250,7 +250,7 @@ El vale `0011069` está en los dos casos a la vez. **Lo que falta es cancelar el
 
 > Lo que se deshace sale de las 9 escrituras de G.7 y de R0 (§3, puntos 9 y 10), no de suponer. Lo que se resta se
 > calcula de **la póliza leída en Kepler**, no de un plan guardado: es lo mismo que deshace Kepler cuando cancela una
-> persona. El contador (`sqliov`) no se toca. Sin código hasta que Edgar conteste D8.
+> persona. El contador (`sqliov`) no se toca. Edgar validó D8 y D8b el 2026-12-23.
 
 **En Kepler, en una sola transacción y en una sola conexión.** Primero se leen con `FOR UPDATE`: el gasto, su cargo, su
 solicitud, los renglones de la póliza y la fila del acreedor. También se cuentan los renglones de `kdm6` y se leen
@@ -271,7 +271,7 @@ solicitud, los renglones de la póliza y la fila del acreedor. También se cuent
 **Por capa:**
 
 - **C0** ✅ R0 (22-dic, Edgar) y su complemento en el ODS (23-dic): §3, puntos 9 y 10.
-- **C1** — `libs/finance/src/lib/expense-proofs/comprobacion-kepler/gasto-kepler.cancelacion.ts` y su spec, hermano de
+- **C1** ✅ (2026-12-23: 38 pruebas en verde; los 12 mutantes de abajo, en rojo) — `libs/finance/src/lib/expense-proofs/comprobacion-kepler/gasto-kepler.cancelacion.ts` y su spec, hermano de
   `solicitud-kepler.cancelacion.ts`:
   - `decidirCancelacionGasto`, que niega por defecto. Exige:
     - un solo gasto, vivo, del vale y escrito por la Suite, del mes en curso (D3);
