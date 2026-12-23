@@ -445,15 +445,16 @@ export interface LuzSucursalEnCurso {
   /** `null` = no hay existencia leída en ese almacén. */
   readonly existencia: number | null;
   readonly en_camino: number;
-  readonly demanda_resto: number;
-  readonly falta: number;
-  readonly sobra: number;
-  readonly remate: number;
+  /** De aquí a `del_cedis`: `null` cuando el producto no se pudo medir (`medido: false`), nunca 0. */
+  readonly demanda_resto: number | null;
+  readonly falta: number | null;
+  readonly sobra: number | null;
+  readonly remate: number | null;
   /** Lo que esta tienda manda a otras tiendas y lo que recibe de ellas (Movible). */
-  readonly envia: number;
-  readonly recibe: number;
+  readonly envia: number | null;
+  readonly recibe: number | null;
   /** Lo que el CEDIS le surte a esta tienda (D4: después de lo que sobra en otras tiendas). */
-  readonly del_cedis: number;
+  readonly del_cedis: number | null;
 }
 
 export interface LuzEnCurso {
@@ -464,7 +465,8 @@ export interface LuzEnCurso {
   /** `false` = no hay con qué calcular sus luces; `motivo` dice por qué. */
   readonly medido: boolean;
   readonly motivo: MotivoSinLuz | null;
-  readonly existencia: number;
+  /** `null` = vendió y ningún almacén tiene renglón de existencia (motivo `sin_existencia`). */
+  readonly existencia: number | null;
   readonly en_camino: number;
   /** Lo que vendió en los 14 días que terminan en el corte. */
   readonly venta_u14: number;
@@ -495,16 +497,20 @@ export interface LuzEnCurso {
 export interface TotalesEnCurso {
   readonly confirmados: number;
   readonly no_medidos: number;
-  readonly falta_dinero: number;
+  /** El dinero de las luces: `null` cuando ningún confirmado se pudo medir (o no hay confirmados), nunca $0. */
+  readonly falta_dinero: number | null;
   /** D7: la falta sin las de menos de una pieza (lo que se ve sin abrir «menores»). */
-  readonly falta_dinero_desde_una_pieza: number;
-  readonly sobra_dinero: number;
-  readonly remate_dinero: number;
-  readonly movible_dinero: number;
+  readonly falta_dinero_desde_una_pieza: number | null;
+  readonly sobra_dinero: number | null;
+  readonly remate_dinero: number | null;
+  readonly movible_dinero: number | null;
   /** Productos con luz y sin costo (D6): su dinero no está en los totales; sus piezas sí. */
   readonly sin_costo: number;
   readonly por_decidir: number;
-  readonly por_decidir_existencia_dinero: number;
+  /** La existencia a costo de los «Por decidir» con valor; `null` = ninguno lo tiene. */
+  readonly por_decidir_existencia_dinero: number | null;
+  /** «Por decidir» sin valor (sin costo o sin renglón de existencia): no están en la suma de arriba. */
+  readonly por_decidir_sin_valor: number;
 }
 
 export interface EnCursoTemporada {

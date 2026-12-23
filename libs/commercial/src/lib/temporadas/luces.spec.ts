@@ -16,7 +16,7 @@ const celda = (almacen: string, tipo: TipoAlmacen, x: Partial<CeldaTemporada> = 
 });
 const F = (resto: number | null, cola: number | null): Factores => ({ resto, cola });
 const suma = (p: LuzProducto, k: 'falta' | 'sobra' | 'remate' | 'envia' | 'recibe' | 'delCedis'): number =>
-  p.sucursales.reduce((t, s) => t + s[k], 0);
+  p.sucursales.reduce((t, s) => t + (s[k] ?? 0), 0);
 const reparto = (rs: { almacen: string; tipo: TipoAlmacen; saldo: number }[]) => {
   const r = repartir(rs);
   const de = (m: Map<string, number>) => Object.fromEntries(rs.map((s) => [s.almacen, m.get(s.almacen) ?? 0]));
@@ -132,6 +132,15 @@ describe('lucesDelProducto', () => {
     expect([p.falta, p.sobra, p.remate, p.movible, p.faltaDinero]).toEqual([null, null, null, null, null]);
   });
 
+  it('sin ningún renglón: la existencia, su valor y el reparto por sucursal llegan null, no 0 (ley 12)', () => {
+    // Vendió 5 y ningún almacén tiene renglón: no se sabe cuánto hay, ni cuánto vale, ni cómo se reparte.
+    const p = lucesDelProducto('X', 'por_decidir', [celda('A', 'tienda', { ventaU14: 5, ventaM14: 50, existencia: null }), celda('C', 'cedis', { existencia: null })], F(0.3, 0.2));
+    expect([p.existencia, p.existenciaDinero]).toEqual([null, null]);
+    for (const s of p.sucursales) {
+      expect([s.existencia, s.demandaResto, s.falta, s.sobra, s.remate, s.envia, s.recibe, s.delCedis]).toEqual([null, null, null, null, null, null, null, null]);
+    }
+  });
+
   it('con un renglón en algún almacén sí se mide aunque otro no lo tenga', () => {
     const p = lucesDelProducto('X', 'confirmado', [celda('A', 'tienda', { ventaU14: 5, ventaM14: 50, existencia: null }), celda('C', 'cedis', { existencia: 0 })], F(1, 0));
     expect(p.medido).toBe(true);
@@ -143,6 +152,24 @@ describe('lucesDelProducto', () => {
     expect(p.medido).toBe(false);
     expect(p.motivo).toBe('sin_factor');
     expect(p.falta).toBeNull();
+    // La existencia sí se sabe (3); lo que no se sabe es la demanda, así que el reparto tampoco.
+    expect(p.existencia).toBe(3);
+    expect([p.sucursales[0].existencia, p.sucursales[0].demandaResto, p.sucursales[0].falta, p.sucursales[0].sobra]).toEqual([3, null, null, null]);
+  });
+
+  it('una sucursal con más devoluciones que venta no resta demanda ni hace sobrar más de lo que hay', () => {
+    // A devolvió 4 más de lo que vendió y tiene 10; B vendió 6 y tiene 0. F_resto 1, F_cola 0.
+    // Demanda: A max(0, −4) = 0, B 6 → 6 (sin piso sería −4 + 6 = 2). Oferta 10 → falta 0, sobra 4, remate 4.
+    // Saldos: A 10 − 0 = +10, B 0 − 6 = −6 → movible min(10, 6) = 6; a A le sobran 4. La venta que se reporta es la neta: 2.
+    const p = lucesDelProducto('X', 'confirmado', [
+      celda('A', 'tienda', { ventaU14: -4, ventaM14: -40, existencia: 10 }),
+      celda('B', 'tienda', { ventaU14: 6, ventaM14: 60, existencia: 0 }),
+    ], F(1, 0));
+    expect([p.ventaU14, p.demandaResto, p.falta, p.sobra, p.remate, p.movible]).toEqual([2, 6, 0, 4, 4, 6]);
+    const a = p.sucursales.find((s) => s.almacen === 'A');
+    const b = p.sucursales.find((s) => s.almacen === 'B');
+    expect([a?.demandaResto, a?.sobra, a?.envia, b?.demandaResto, b?.recibe, b?.falta]).toEqual([0, 4, 6, 6, 6, 0]);
+    expect(p.sobra ?? 0).toBeLessThanOrEqual((p.existencia ?? 0) + p.enCamino);
   });
 
   it('el precio cae a la temporada cuando no vendió en 14 días', () => {
@@ -217,6 +244,25 @@ describe('totales', () => {
       luz('e', 'confirmado', { sobraDinero: 4 }),
     ]);
     expect([t.porDecidir, t.porDecidirExistenciaDinero, t.confirmados, t.sobraDinero]).toEqual([1, 70, 1, 4]);
+  });
+
+  it('sin ningún confirmado medido el dinero de las luces es null, no $0 (ley 12)', () => {
+    const t = totales([luz('a', 'confirmado', { medido: false, motivo: 'sin_factor', falta: null, sobra: null, remate: null, movible: null,
+      faltaDinero: null, sobraDinero: null, remateDinero: null, movibleDinero: null })]);
+    expect([t.confirmados, t.noMedidos]).toEqual([1, 1]);
+    expect([t.faltaDinero, t.faltaDineroDesdeUnaPieza, t.sobraDinero, t.remateDinero, t.movibleDinero]).toEqual([null, null, null, null, null]);
+    // Sin confirmados tampoco hay suma que decir.
+    const v = totales([]);
+    expect([v.confirmados, v.faltaDinero, v.sobraDinero, v.porDecidir, v.porDecidirExistenciaDinero, v.porDecidirSinValor]).toEqual([0, null, null, 0, null, 0]);
+  });
+
+  it('«Por decidir» sin valor se cuenta aparte y no suma como cero', () => {
+    // d vale 70; f no tiene valor (sin renglón o sin costo) → la suma es 70 y 1 queda sin valor.
+    const t = totales([luz('d', 'por_decidir', { existenciaDinero: 70 }), luz('f', 'por_decidir', { existenciaDinero: null })]);
+    expect([t.porDecidir, t.porDecidirExistenciaDinero, t.porDecidirSinValor]).toEqual([2, 70, 1]);
+    // Si ninguno tiene valor, la suma es null.
+    const u = totales([luz('f', 'por_decidir', { existenciaDinero: null })]);
+    expect([u.porDecidir, u.porDecidirExistenciaDinero, u.porDecidirSinValor]).toEqual([1, null, 1]);
   });
 
   it('sin costo cuenta los productos con piezas que sobran y dinero no dicho', () => {

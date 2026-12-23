@@ -70,6 +70,7 @@ function totales(t: TotalesTemporada): TotalesEnCurso {
     falta_dinero_desde_una_pieza: t.faltaDineroDesdeUnaPieza, sobra_dinero: t.sobraDinero,
     remate_dinero: t.remateDinero, movible_dinero: t.movibleDinero, sin_costo: t.sinCosto,
     por_decidir: t.porDecidir, por_decidir_existencia_dinero: t.porDecidirExistenciaDinero,
+    por_decidir_sin_valor: t.porDecidirSinValor,
   };
 }
 

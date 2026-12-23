@@ -19,8 +19,17 @@
  *     Falta 0 · Sobra 50−12 = 38 → $304 · Remate 50−12−6 = 32 → $256.
  *     Movible: saldos 01 = 5−4 = +1, 02 = 5−8 = −3 → min(1, 3) = 1 → $8; el CEDIS cubre los 2 que faltan en 02.
  *     El remate queda todo en el CEDIS: con 0.6, 01 = 5−6 = −1 y 02 = 5−12 = −7; el CEDIS cubre 8 y le sobran 32.
- *   Q: 01 vendió 4 pz; existencia 10 a $5 → «Por decidir» con $50.
+ *   Q: 01 vendió 4 pz por $40 (Kepler, con impuestos) y 02, 6 pz por $60 en Wincaja (SIN impuestos; sus renglones
+ *     dicen $60 + $9.60 de IVA → factor 1.16) → u14 = 10, $40 + $69.60 = $109.60, precio $10.96. La otra empresa trae
+ *     $60 de impuestos sobre los mismos $60 del mismo producto: si contara, el precio sería $13.48.
+ *     Existencia 10 a $5 → «Por decidir» con $50.
+ *   S: 01 vendió 2 pz y ningún almacén tiene renglón de existencia → «Por decidir» SIN valor: existencia y valor null,
+ *     motivo sin_existencia, renglones por sucursal null (ley 12). Totales: 2 por decidir, $50, 1 sin valor.
  *   Corte: 01 y 02 vendieron hoy (otro producto) → el último día completo es H−1; lo fija 01 (empate, el primero).
+ *     El CEDIS vendió por última vez hace 10 días y NO lo detiene; la otra empresa vendió hace 8 en una 05 que esta
+ *     empresa no tiene, y TAMPOCO (si contara, el corte sería H−9 y lo fijaría 05).
+ *   El costo de P en 01 de la otra empresa es $999, en el mismo almacén y producto: si contara, el costo no sería $8.
+ *   La huella cambia al mover una fecha SIN tocar updated_at y al desactivar la temporada.
  *
  * ⛔ Escribe (y revierte): no corre contra producción (`assertSafeTarget`). A mano, con `DATABASE_URL_NEW` apuntando a
  * una base local: node database/tests/test-newdb-pq97-en-curso.js
@@ -115,24 +124,34 @@ correr(async () => {
     await trx('catalog.season_dates').insert({ tenant_id: TENANT, season_id: seasonId, year: d.anio - 1, sale_from: d.a_sf, sale_to: d.a_st, clearance_from: d.a_cf });
     const sdId = sdEste.id ?? sdEste;
 
-    // 4 · Qué productos son de la temporada: P confirmado (vivo hasta el corte) y Q propuesto.
+    // 4 · Qué productos son de la temporada: P confirmado (vivo hasta el corte), Q y S propuestos.
     const P = 'PQ97-P';
     const Q = 'PQ97-Q';
+    const S = 'PQ97-S';
     await trx('catalog.v_product_season_status').insert({ tenant_id: TENANT, season_date_id: sdId, sku: P, state: 'en_venta', sale_to: d.st });
-    await trx('catalog.v_season_candidates').insert([{ tenant_id: TENANT, season_date_id: sdId, sku: P }, { tenant_id: TENANT, season_date_id: sdId, sku: Q }]);
+    await trx('catalog.v_season_candidates').insert([P, Q, S].map((sku) => ({ tenant_id: TENANT, season_date_id: sdId, sku })));
 
     // 5 · La venta (Kepler: ya con impuestos).
-    const v = (tenant, wh, fecha, sku, units, monto) => ({ tenant_id: tenant, warehouse_code: wh, business_date: fecha, sku, source: 'kepler', units, monto_neto: monto, unit_kind: 'pieza' });
+    const v = (tenant, wh, fecha, sku, units, monto, source = 'kepler') => ({ tenant_id: tenant, warehouse_code: wh, business_date: fecha, sku, source, units, monto_neto: monto, unit_kind: 'pieza' });
     await trx('analytics.v_sellout_daily').insert([
       v(TENANT, '01', dia(d.a_st, -10), P, 1, 100), v(TENANT, '02', dia(d.a_st, -10), P, 1, 100),
       v(TENANT, '01', dia(d.a_st, -2), P, 1, 50), v(TENANT, '02', dia(d.a_st, -2), P, 1, 30),
       v(TENANT, '01', dia(d.a_st, 10), P, 1, 30), v(TENANT, '02', dia(d.a_st, 10), P, 1, 10),
       v(TENANT, '01', dia(d.a_st, -10), Q, 1, 1000), v(TENANT, '01', dia(d.a_st, -2), Q, 1, 1000), v(TENANT, '01', dia(d.a_st, 10), Q, 1, 1000),
       v(TENANT, '01', dia(d.h, -5), P, 10, 150), v(TENANT, '02', dia(d.h, -3), P, 20, 300),
-      v(TENANT, '01', dia(d.h, -4), Q, 4, 40),
+      v(TENANT, '01', dia(d.h, -4), Q, 4, 40), v(TENANT, '02', dia(d.h, -4), Q, 6, 60, 'wincaja'),
+      v(TENANT, '01', dia(d.h, -6), S, 2, 20),
       v(TENANT, '01', d.h, 'PQ97-R', 1, 1), v(TENANT, '02', d.h, 'PQ97-R', 1, 1),
-      // Otra empresa, el mismo producto y el mismo código de sucursal: no debe sumar nada.
+      // El CEDIS vendió por última vez hace 10 días: no detiene el corte.
+      v(TENANT, '00', dia(d.h, -10), 'PQ97-R', 1, 1),
+      // Otra empresa, el mismo producto y el mismo código de sucursal: no debe sumar nada. Ni su 05 detiene el corte.
       v(OTRO, '01', dia(d.a_st, -10), P, 1, 9000), v(OTRO, '01', dia(d.a_st, -2), P, 1, 9000), v(OTRO, '01', dia(d.h, -5), P, 900, 9000),
+      v(OTRO, '05', dia(d.h, -8), 'PQ97-R', 1, 1),
+    ]);
+    // Los renglones de Wincaja con sus impuestos: los de esta empresa (16 %) y los de la otra (100 %), mismo día y producto.
+    await trx('wincaja.v_sales_lines').insert([
+      { tenant_id: TENANT, warehouse_code: '02', business_date: dia(d.h, -4), sku: Q, qty: 6, importe: 60, iva: 9.6, ieps: 0 },
+      { tenant_id: OTRO, warehouse_code: '02', business_date: dia(d.h, -4), sku: Q, qty: 6, importe: 60, iva: 60, ieps: 0 },
     ]);
 
     // 6 · Existencia, costo y tránsito.
@@ -142,6 +161,8 @@ correr(async () => {
     await trx('analytics.mv_kepler_unit_cost').insert([
       ...['00', '01', '02'].map((wh) => ({ tenant_id: TENANT, warehouse_id: alm[wh], product_id: prod[P], costo_unitario: 8 })),
       { tenant_id: TENANT, warehouse_id: alm['01'], product_id: prod[Q], costo_unitario: 5 },
+      // Otra empresa con el MISMO almacén y producto: si el cruce no pidiera la empresa, P costaría $999 en 01.
+      { tenant_id: OTRO, warehouse_id: alm['01'], product_id: prod[P], costo_unitario: 999 },
     ]);
     await trx('analytics.replenishment_plan').insert({ tenant_id: TENANT, warehouse_id: alm['02'], product_id: prod[P], sku: P, transit_eff_cajas: 1, transit_cajas: 1, display_bf: 3, bf: 3, caja_cost: 30 });
 
@@ -154,7 +175,7 @@ correr(async () => {
     check('la temporada está lista (hay corte y no ha pasado su cola)', r.estado === 'listo', r.estado);
     if (r.estado !== 'listo') throw new Error('sin cálculo: no se puede seguir');
     const e = r.enCurso;
-    check(`el corte es ayer (${d.ayer}) y lo fija 01`, e.corte === d.ayer && r.quienDetiene === '01', [e.corte, r.quienDetiene]);
+    check(`el corte es ayer (${d.ayer}) y lo fija 01: ni el CEDIS (hace 10 días) ni la 05 de otra empresa (hace 8) lo detienen`, e.corte === d.ayer && r.quienDetiene === '01', [e.corte, r.quienDetiene]);
     check('el CEDIS es sólo 00 (el que no vende al público) y no detiene el corte', e.productos.every((p) => p.luz.sucursales.every((s) => (s.almacen === '00') === (s.tipo === 'cedis'))));
     check('las mismas sucursales son 01 y 02', JSON.stringify([...e.mismas].sort()) === '["01","02"]', e.mismas);
     check('factores 0.4 y 0.2: sólo lo confirmado y sólo esta empresa', cerca(e.factores.resto, 0.4) && cerca(e.factores.cola, 0.2), e.factores);
@@ -170,9 +191,15 @@ correr(async () => {
       lp?.sucursales);
     const lq = e.productos.find((p) => p.luz.sku === Q)?.luz;
     check('Q queda «por decidir» con $50 de existencia', lq && lq.grupo === 'por_decidir' && cerca(lq.existenciaDinero, 50), lq && [lq.grupo, lq.existenciaDinero]);
-    check('totales: 1 confirmado · sobra $304 · remate $256 · movible $8 · falta $0 · por decidir 1 con $50',
+    check('Q: Wincaja con sus impuestos y sólo los de esta empresa → 10 pz, precio $10.96', lq && lq.ventaU14 === 10 && cerca(lq.precio, 10.96), lq && [lq.ventaU14, lq.precio]);
+    const ls = e.productos.find((p) => p.luz.sku === S)?.luz;
+    check('S (vendió, sin ningún renglón de existencia): por decidir, no medido, existencia y valor null, renglones null',
+      ls && ls.grupo === 'por_decidir' && ls.medido === false && ls.motivo === 'sin_existencia' && ls.existencia === null && ls.existenciaDinero === null
+      && ls.sucursales.length > 0 && ls.sucursales.every((x) => x.existencia === null && x.falta === null && x.sobra === null && x.demandaResto === null),
+      ls && [ls.medido, ls.motivo, ls.existencia, ls.existenciaDinero, ls.sucursales]);
+    check('totales: 1 confirmado · sobra $304 · remate $256 · movible $8 · falta $0 · por decidir 2 con $50 y 1 sin valor',
       e.totales.confirmados === 1 && cerca(e.totales.sobraDinero, 304) && cerca(e.totales.remateDinero, 256) && cerca(e.totales.movibleDinero, 8)
-      && cerca(e.totales.faltaDinero, 0) && e.totales.porDecidir === 1 && cerca(e.totales.porDecidirExistenciaDinero, 50), e.totales);
+      && cerca(e.totales.faltaDinero, 0) && e.totales.porDecidir === 2 && cerca(e.totales.porDecidirExistenciaDinero, 50) && e.totales.porDecidirSinValor === 1, e.totales);
     check('PQ97-R (vendió hoy pero no es de la temporada) no aparece', !e.productos.some((p) => p.luz.sku === 'PQ97-R'));
 
     // 8 · Lo que contesta la API.
@@ -180,14 +207,22 @@ correr(async () => {
     check('la respuesta trae la cola hasta remate + 59 días y los totales en el contrato',
       vista.cola_hasta === dia(d.cf, 59) && vista.totales?.sobra_dinero === 304 && vista.corte_lo_fija === '01', [vista.cola_hasta, vista.totales?.sobra_dinero]);
     check('un producto que no está en el catálogo de la Suite llega sin nombre (no se inventa)', vista.productos.every((p) => p.nombre === ''));
+    check('la respuesta dice null, no 0, en lo no medido de S', vista.productos.some((p) => p.sku === S && p.existencia === null && p.existencia_dinero === null && p.sucursales.every((x) => x.falta === null)) && vista.totales?.por_decidir_sin_valor === 1);
 
-    // 9 · La huella cambia cuando cambia una fecha (lo guardado deja de coincidir).
+    // 9 · La huella cambia cuando cambia una fecha o la temporada (lo guardado deja de coincidir), aunque quien escribe
+    //     no toque updated_at.
     const h1 = await R.leerHuellaTemporadas(trx, TENANT);
     await trx.raw('RESET ROLE');
-    await trx.raw(`UPDATE catalog.season_dates SET updated_at = updated_at + interval '1 second' WHERE id = ?`, [sdId]);
+    await trx.raw(`UPDATE catalog.season_dates SET sale_to = sale_to + 1 WHERE id = ?`, [sdId]);
     await trx.raw('SET LOCAL ROLE app_runtime');
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [TENANT]);
-    check('la huella del calendario cambia al tocar una fecha', h1 !== (await R.leerHuellaTemporadas(trx, TENANT)), h1);
+    const h2 = await R.leerHuellaTemporadas(trx, TENANT);
+    check('la huella cambia al mover una fecha, sin tocar updated_at', h1 !== h2, [h1, h2]);
+    await trx.raw('RESET ROLE');
+    await trx.raw(`UPDATE catalog.seasons SET active = NOT coalesce(active, true) WHERE id = ?`, [seasonId]);
+    await trx.raw('SET LOCAL ROLE app_runtime');
+    await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [TENANT]);
+    check('la huella cambia al desactivar la temporada', h2 !== (await R.leerHuellaTemporadas(trx, TENANT)), h2);
 
     // 10 · Otra empresa no ve esta temporada.
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [OTRO]);

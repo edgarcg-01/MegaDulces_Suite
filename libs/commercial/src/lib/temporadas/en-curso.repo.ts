@@ -264,16 +264,18 @@ export async function leerTemporadasPorId(trx: Db, tenant: string, ids: readonly
 
 /**
  * Una huella del calendario y las decisiones de la empresa: cambia cuando alguien confirma o descarta un producto,
- * o confirma o corrige fechas, en cualquier temporada (D12 cruza temporadas). Va en la llave de lo guardado, para que
- * una decisión se vea en «En curso» al instante y en las dos réplicas, sin esperar a que caduque.
+ * confirma o corrige fechas, o activa o borra una temporada, en cualquiera (D12 cruza temporadas). Va en la llave de
+ * lo guardado, para que una decisión se vea en «En curso» al instante y en las dos réplicas, sin esperar a que caduque.
+ *
+ * Es la suma de un hash de cada renglón COMPLETO, no el último `updated_at`: no depende de que quien escribe lo
+ * actualice, ni del orden en que terminan dos transacciones (`now()` es la hora en que empezó cada una).
  */
 export async function leerHuellaTemporadas(trx: Db, tenant: string): Promise<string> {
   const { rows } = await trx.raw(
-    `SELECT (SELECT count(*) FROM catalog.season_products WHERE tenant_id = ?)::text || '/' ||
-            coalesce((SELECT to_char(max(updated_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') FROM catalog.season_products WHERE tenant_id = ?), '-') || '/' ||
-            (SELECT count(*) FROM catalog.season_dates WHERE tenant_id = ?)::text || '/' ||
-            coalesce((SELECT to_char(max(updated_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') FROM catalog.season_dates WHERE tenant_id = ?), '-') AS h`,
-    [tenant, tenant, tenant, tenant],
+    `SELECT (SELECT count(*)::text || ':' || coalesce(sum(hashtextextended(t::text, 0)), 0)::text FROM catalog.season_products t WHERE t.tenant_id = ?) || '/' ||
+            (SELECT count(*)::text || ':' || coalesce(sum(hashtextextended(t::text, 0)), 0)::text FROM catalog.season_dates t WHERE t.tenant_id = ?) || '/' ||
+            (SELECT count(*)::text || ':' || coalesce(sum(hashtextextended(t::text, 0)), 0)::text FROM catalog.seasons t WHERE t.tenant_id = ?) AS h`,
+    [tenant, tenant, tenant],
   );
   return String(rows[0]?.h ?? '');
 }

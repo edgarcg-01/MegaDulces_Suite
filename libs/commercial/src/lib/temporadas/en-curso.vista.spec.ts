@@ -31,13 +31,13 @@ const prod = (l: LuzProducto, over: Partial<ProductoEnCurso> = {}): ProductoEnCu
 
 const TOT: TotalesTemporada = {
   confirmados: 2, noMedidos: 1, faltaDinero: 300, faltaDineroDesdeUnaPieza: 280, sobraDinero: 192, remateDinero: 152,
-  movibleDinero: 48, sinCosto: 0, porDecidir: 1, porDecidirExistenciaDinero: 75,
+  movibleDinero: 48, sinCosto: 0, porDecidir: 3, porDecidirExistenciaDinero: 75, porDecidirSinValor: 2,
 };
 
 const listo = (productos: ProductoEnCurso[]): ResultadoEnCurso => ({
   estado: 'listo', cabecera: cab(), quienDetiene: '02', ms: { cabecera: 1 },
   enCurso: {
-    corte: '2026-12-21', conAnterior: true, factores: { resto: 0.216, cola: 0.252 }, mismas: ['01', '02'],
+    corte: '2026-12-21', conAnterior: true, factores: { resto: 0.3, cola: 0.25 }, mismas: ['01', '02'],
     ventanas: {
       u14: { desde: '2026-12-08', hasta: '2026-12-21' }, u14Anterior: { desde: '2025-12-08', hasta: '2025-12-21' },
       restoAnterior: { desde: '2025-12-22', hasta: '2025-12-24' }, colaAnterior: { desde: '2025-12-25', hasta: '2026-02-23' },
@@ -66,7 +66,7 @@ describe('vistaEnCurso · listo', () => {
     expect(v).toMatchObject({
       season_date_id: 'sd-nav-26', temporada: 'Navidad', year: 2026, hoy: '2026-12-23', estado: 'listo',
       sale_from: '2026-10-20', sale_to: '2026-12-24', clearance_from: '2026-12-26', cola_hasta: '2027-02-23',
-      corte: '2026-12-21', corte_lo_fija: '02', con_anterior: true, factores: { resto: 0.216, cola: 0.252 },
+      corte: '2026-12-21', corte_lo_fija: '02', con_anterior: true, factores: { resto: 0.3, cola: 0.25 },
       mismas_sucursales: ['01', '02'], calculado_at: '2026-12-23T18:00:00.000Z', calculo_ms: 8433,
     });
     expect(v.ventanas).toEqual({
@@ -78,8 +78,24 @@ describe('vistaEnCurso · listo', () => {
   it('los totales, campo por campo', () => {
     expect(v.totales).toEqual({
       confirmados: 2, no_medidos: 1, falta_dinero: 300, falta_dinero_desde_una_pieza: 280, sobra_dinero: 192,
-      remate_dinero: 152, movible_dinero: 48, sin_costo: 0, por_decidir: 1, por_decidir_existencia_dinero: 75,
+      remate_dinero: 152, movible_dinero: 48, sin_costo: 0, por_decidir: 3, por_decidir_existencia_dinero: 75,
+      por_decidir_sin_valor: 2,
     });
+  });
+
+  it('sin nada medido, los totales y el reparto por sucursal llegan null, no cero', () => {
+    const nulos: TotalesTemporada = {
+      confirmados: 1, noMedidos: 1, faltaDinero: null, faltaDineroDesdeUnaPieza: null, sobraDinero: null, remateDinero: null,
+      movibleDinero: null, sinCosto: 0, porDecidir: 1, porDecidirExistenciaDinero: null, porDecidirSinValor: 1,
+    };
+    const base = listo([prod(luz('S1', {
+      medido: false, motivo: 'sin_existencia', existencia: null, existenciaDinero: null, demandaResto: null, falta: null, sobra: null,
+      sucursales: [{ almacen: '01', tipo: 'tienda', existencia: null, enCamino: 0, demandaResto: null, falta: null, sobra: null, remate: null, envia: null, recibe: null, delCedis: null }],
+    }))]) as Extract<ResultadoEnCurso, { estado: 'listo' }>;
+    const w = vistaEnCurso({ ...base, enCurso: { ...base.enCurso, totales: nulos } }, X);
+    expect(w.totales).toMatchObject({ falta_dinero: null, sobra_dinero: null, remate_dinero: null, movible_dinero: null, por_decidir_existencia_dinero: null, por_decidir_sin_valor: 1 });
+    expect(w.productos[0]).toMatchObject({ existencia: null, existencia_dinero: null, motivo: 'sin_existencia' });
+    expect(w.productos[0].sucursales[0]).toEqual({ almacen: '01', tipo: 'tienda', existencia: null, en_camino: 0, demanda_resto: null, falta: null, sobra: null, remate: null, envia: null, recibe: null, del_cedis: null });
   });
 
   it('cada producto con su nombre del catálogo, ordenados por clave; el que no está en el catálogo, sin nombre', () => {

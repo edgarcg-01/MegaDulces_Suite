@@ -54,21 +54,24 @@ export interface Factores {
 
 export type Grupo = 'confirmado' | 'por_decidir';
 
-/** El reparto de un producto en una sucursal. Todo suma, por producto, al total de la red. */
+/**
+ * El reparto de un producto en una sucursal. Todo suma, por producto, al total de la red. Si el producto no se pudo
+ * medir, su reparto tampoco: demanda, luces y movimientos llegan `null`, nunca 0 (ley 12).
+ */
 export interface LuzSucursal {
   readonly almacen: string;
   readonly tipo: TipoAlmacen;
   readonly existencia: number | null;
   readonly enCamino: number;
-  readonly demandaResto: number;
-  readonly falta: number;
-  readonly sobra: number;
-  readonly remate: number;
+  readonly demandaResto: number | null;
+  readonly falta: number | null;
+  readonly sobra: number | null;
+  readonly remate: number | null;
   /** Lo que esta tienda manda a otras (Movible) y lo que recibe. */
-  readonly envia: number;
-  readonly recibe: number;
+  readonly envia: number | null;
+  readonly recibe: number | null;
   /** Lo que el CEDIS le surte a esta tienda por reabasto. */
-  readonly delCedis: number;
+  readonly delCedis: number | null;
 }
 
 export interface LuzProducto {
@@ -77,7 +80,8 @@ export interface LuzProducto {
   /** `false` = no hay con qué calcular las luces; `motivo` dice por qué. */
   readonly medido: boolean;
   readonly motivo: 'sin_factor' | 'sin_existencia' | null;
-  readonly existencia: number;
+  /** `null` = vendió y ningún almacén tiene renglón de existencia (motivo `sin_existencia`). */
+  readonly existencia: number | null;
   readonly enCamino: number;
   readonly ventaU14: number;
   readonly demandaResto: number | null;
@@ -206,9 +210,12 @@ export function repartir(saldos: readonly Saldo[]): Reparto {
 
 /** Las cinco luces de UN producto, a partir de sus celdas (una por almacén). */
 export function lucesDelProducto(sku: string, grupo: Grupo, celdas: readonly CeldaTemporada[], f: Factores): LuzProducto {
-  const existencia = celdas.reduce((s, c) => s + pos(c.existencia ?? 0), 0);
   const enCamino = celdas.reduce((s, c) => s + c.enCamino, 0);
   const u14 = celdas.reduce((s, c) => s + c.ventaU14, 0);
+  // La demanda sale de lo vendido en cada almacén, nunca menos de cero: un almacén con más devoluciones que venta en
+  // 14 días no le quita demanda a los demás ni hace que sobre más de lo que tiene. Sin devoluciones, es la del Excel.
+  const ventaDemanda = (c: CeldaTemporada): number => pos(c.ventaU14);
+  const u14Demanda = celdas.reduce((s, c) => s + ventaDemanda(c), 0);
   const m14 = celdas.reduce((s, c) => s + c.ventaM14, 0);
   const uT = celdas.reduce((s, c) => s + c.ventaUTemporada, 0);
   const mT = celdas.reduce((s, c) => s + c.ventaMTemporada, 0);
@@ -217,33 +224,35 @@ export function lucesDelProducto(sku: string, grupo: Grupo, celdas: readonly Cel
   // Sin renglón de existencia en NINGÚN almacén: si no vendió, nunca llegó y su existencia es cero (lo que viene en
   // camino sí cuenta: es dinero en riesgo); si vendió, la llave del producto no cuadra entre venta y existencia, y
   // las luces no se pueden decir.
-  const sinExistencia = u14 > 0 && celdas.every((c) => c.existencia === null);
+  const sinExistencia = u14Demanda > 0 && celdas.every((c) => c.existencia === null);
   const motivo = f.resto === null || f.cola === null ? 'sin_factor' : sinExistencia ? 'sin_existencia' : null;
+  const existencia = sinExistencia ? null : celdas.reduce((s, c) => s + pos(c.existencia ?? 0), 0);
 
   const base = {
-    sku, grupo, existencia, enCamino, ventaU14: u14, precio, costo, costoDeLoQueViene: deLoQueViene, existenciaDinero,
+    sku, grupo, existencia, enCamino, ventaU14: u14, precio, costo, costoDeLoQueViene: deLoQueViene,
+    existenciaDinero: sinExistencia ? null : existenciaDinero,
   };
   if (motivo !== null) {
     return {
       ...base, medido: false, motivo, demandaResto: null, demandaCola: null, falta: null, sobra: null, remate: null, movible: null,
       faltaDinero: null, sobraDinero: null, remateDinero: null, movibleDinero: null,
       sucursales: celdas.map((c) => ({
-        almacen: c.almacen, tipo: c.tipo, existencia: c.existencia, enCamino: c.enCamino, demandaResto: 0,
-        falta: 0, sobra: 0, remate: 0, envia: 0, recibe: 0, delCedis: 0,
+        almacen: c.almacen, tipo: c.tipo, existencia: c.existencia, enCamino: c.enCamino, demandaResto: null,
+        falta: null, sobra: null, remate: null, envia: null, recibe: null, delCedis: null,
       })),
     };
   }
   const FR = f.resto as number;
   const FC = f.cola as number;
-  const demandaResto = u14 * FR;
-  const demandaCola = u14 * FC;
-  const oferta = existencia + enCamino;
+  const demandaResto = u14Demanda * FR;
+  const demandaCola = u14Demanda * FC;
+  const oferta = (existencia ?? 0) + enCamino;
   const falta = pos(demandaResto - oferta);
   const sobra = pos(oferta - demandaResto);
   const remate = pos(oferta - demandaResto - demandaCola);
 
   const saldo = (c: CeldaTemporada, factor: number): Saldo => ({
-    almacen: c.almacen, tipo: c.tipo, saldo: pos(c.existencia ?? 0) + c.enCamino - c.ventaU14 * factor,
+    almacen: c.almacen, tipo: c.tipo, saldo: pos(c.existencia ?? 0) + c.enCamino - ventaDemanda(c) * factor,
   });
   const r1 = repartir(celdas.map((c) => saldo(c, FR)));
   const r2 = repartir(celdas.map((c) => saldo(c, FR + FC)));
@@ -253,7 +262,7 @@ export function lucesDelProducto(sku: string, grupo: Grupo, celdas: readonly Cel
     ...base, medido: true, motivo: null, demandaResto, demandaCola, falta, sobra, remate, movible: r1.movible,
     faltaDinero: din(falta, precio), sobraDinero: din(sobra, costo), remateDinero: din(remate, costo), movibleDinero: din(r1.movible, costo),
     sucursales: celdas.map((c) => ({
-      almacen: c.almacen, tipo: c.tipo, existencia: c.existencia, enCamino: c.enCamino, demandaResto: c.ventaU14 * FR,
+      almacen: c.almacen, tipo: c.tipo, existencia: c.existencia, enCamino: c.enCamino, demandaResto: ventaDemanda(c) * FR,
       falta: r1.falta.get(c.almacen) ?? 0, sobra: r1.sobra.get(c.almacen) ?? 0, remate: r2.sobra.get(c.almacen) ?? 0,
       envia: r1.envia.get(c.almacen) ?? 0, recibe: r1.recibe.get(c.almacen) ?? 0, delCedis: r1.delCedis.get(c.almacen) ?? 0,
     })),
@@ -264,15 +273,19 @@ export function lucesDelProducto(sku: string, grupo: Grupo, celdas: readonly Cel
 export interface TotalesTemporada {
   readonly confirmados: number;
   readonly noMedidos: number;
-  readonly faltaDinero: number;
-  readonly faltaDineroDesdeUnaPieza: number;
-  readonly sobraDinero: number;
-  readonly remateDinero: number;
-  readonly movibleDinero: number;
+  /** `null` = ningún confirmado se pudo medir (o no hay confirmados): no hay suma que decir, ni cero. */
+  readonly faltaDinero: number | null;
+  readonly faltaDineroDesdeUnaPieza: number | null;
+  readonly sobraDinero: number | null;
+  readonly remateDinero: number | null;
+  readonly movibleDinero: number | null;
   /** Productos con luz y sin costo (D6): su dinero no está en los totales; sus piezas sí se cuentan. */
   readonly sinCosto: number;
   readonly porDecidir: number;
-  readonly porDecidirExistenciaDinero: number;
+  /** La existencia a costo de los «Por decidir» que tienen valor; `null` = ninguno lo tiene. */
+  readonly porDecidirExistenciaDinero: number | null;
+  /** «Por decidir» sin valor (sin costo o sin renglón de existencia): no están en la suma de arriba. */
+  readonly porDecidirSinValor: number;
 }
 
 export function totales(todos: readonly LuzProducto[]): TotalesTemporada {
@@ -286,8 +299,12 @@ export function totales(todos: readonly LuzProducto[]): TotalesTemporada {
   const productos = [...unico.values()];
   const c = productos.filter((p) => p.grupo === 'confirmado');
   const m = c.filter((p) => p.medido);
-  const s = (xs: readonly LuzProducto[], k: (p: LuzProducto) => number | null): number => xs.reduce((t, p) => t + (k(p) ?? 0), 0);
+  // Sin ningún confirmado medido no hay suma: se dice `null`, no $0 (ley 12). Con alguno, suma los medidos y
+  // `noMedidos` / `sinCosto` declaran lo que no entró.
+  const s = (xs: readonly LuzProducto[], k: (p: LuzProducto) => number | null): number | null =>
+    m.length === 0 ? null : xs.reduce((t, p) => t + (k(p) ?? 0), 0);
   const pd = productos.filter((p) => p.grupo === 'por_decidir');
+  const pdConValor = pd.filter((p) => p.existenciaDinero !== null);
   return {
     confirmados: c.length,
     noMedidos: c.length - m.length,
@@ -298,7 +315,8 @@ export function totales(todos: readonly LuzProducto[]): TotalesTemporada {
     movibleDinero: s(m, (p) => p.movibleDinero),
     sinCosto: m.filter((p) => p.costo === null && ((p.sobra ?? 0) > 0 || (p.remate ?? 0) > 0)).length,
     porDecidir: pd.length,
-    porDecidirExistenciaDinero: s(pd, (p) => p.existenciaDinero),
+    porDecidirExistenciaDinero: pdConValor.length === 0 ? null : pdConValor.reduce((t, p) => t + (p.existenciaDinero as number), 0),
+    porDecidirSinValor: pd.length - pdConValor.length,
   };
 }
 
