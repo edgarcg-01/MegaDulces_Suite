@@ -2372,6 +2372,12 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.PREVENTA_GUIAS_GESTIONAR)]
       },
       {
+        // [MCP.72] Devoluciones de clientes: lo que regresan de un pedido de preventa ya cobrado. Registra la caja, autoriza la encargada.
+        path: 'pedidos/devoluciones',
+        loadComponent: () => import('./modules/almacen/pages/almacen-devoluciones-clientes.component').then(m => m.AlmacenDevolucionesClientesComponent),
+        canActivate: [anyPermissionGuard(Permission.PREVENTA_DEVOLUCION_REGISTRAR, Permission.PREVENTA_DEVOLUCION_AUTORIZAR)]
+      },
+      {
         // [MCP.2] Mesa de Control de Preventa: pedidos PD- del vendedor + su documento de Kepler.
         // [GP.10.4c] D1: sin pestaña. Es el detalle de un PD- del Tablero (?pedido=<id>); sin pedido,
         // lleva al Tablero filtrado por preventa.
@@ -3050,6 +3056,8 @@ export const routes: Routes = [
           { path: '', pathMatch: 'full', redirectTo: 'viajes' },
           {
             path: 'viajes',
+            // [CML.K] Historial: se consulta y se reabre con motivo; los viajes se cierran en Embarques › Cerrar viajes.
+            data: { modo: 'historial' },
             loadComponent: () => import('./modules/logistica/pages/logistica-pagos-viajes.component').then(m => m.LogisticaPagosViajesComponent),
             canActivate: [permissionGuard(Permission.LOGISTICS_PAGOS_VER)]
           },

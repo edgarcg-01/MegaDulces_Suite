@@ -74,7 +74,8 @@ export interface PresaleDocumentRef {
 }
 
 export interface PresaleLink extends PresaleDocumentRef {
-  link_source: 'mesa' | 'celular';
+  /** `suite`: lo cobró la Suite en Kepler (`[MCP.40]`); quitarlo pide código (`[MCP.72.2]`). */
+  link_source: 'mesa' | 'celular' | 'suite';
   linked_at: string;
   linked_by_name: string | null;
 }
@@ -242,6 +243,16 @@ export interface PresaleLinkRequest {
 
 export interface PresaleUnlinkRequest {
   reason: string;
+  /** `[MCP.72.2]` Obligatorio si el ticket lo cobró la Suite: los seis números que genera la encargada o la auxiliar. */
+  authorization_code?: string;
+}
+
+/** `[MCP.72.1]` Un ticket de Kepler que podría ser el cobro de un pedido sin liga. Viaja en el 409 `ticket_posible` al cancelar. */
+export interface PresaleSuspectedTicket {
+  folio_digital: string;
+  fecha: string;
+  /** MXN, con impuestos. */
+  total: number;
 }
 
 export interface PresaleLinkResponse {

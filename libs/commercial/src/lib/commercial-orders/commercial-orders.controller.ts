@@ -31,7 +31,7 @@ import type { OrderLineRemovalRequest, PasoAVenta, PasoAVentaBody } from '@megad
 import { MotivoInvalido, motivoDelCuerpo, motivoDePeticion } from './justificantes.engine';
 
 /** `[MCP.18]` Cuerpo de «Corregir» y «Cancelar»: el motivo nuevo (clave + nota) o el texto de antes. */
-type CuerpoConMotivo = { reason?: string; reason_code?: string; note?: string | null; check_only?: boolean };
+type CuerpoConMotivo = { reason?: string; reason_code?: string; note?: string | null; check_only?: boolean; ticket_reviewed?: boolean };
 
 /** `[MCP.18]` El motivo del cuerpo como texto para la historia; uno inválido es un 400 con su porqué. */
 function motivoO400(body: CuerpoConMotivo | undefined, catalogo: readonly MotivoOpcion[], obligatorio: boolean): string | undefined {
@@ -454,6 +454,10 @@ export class CommercialOrdersController {
   cancel(@Param('id') id: string, @Body() body: CuerpoConMotivo): Promise<PedidoEscrito> {
     // [MCP.18] D4: el servicio lo exige sólo si el pedido estaba agendado y es de quien cancela
     // (Comercial cancelando el de otra persona no pide motivo).
-    return this.service.cancel(id, motivoO400(body, MOTIVOS_CANCELAR, false), { motivoObligatorio: MOTIVO_OBLIGATORIO_EN_SERVIDOR });
+    return this.service.cancel(id, motivoO400(body, MOTIVOS_CANCELAR, false), {
+      motivoObligatorio: MOTIVO_OBLIGATORIO_EN_SERVIDOR,
+      // [MCP.72.1] Quien cancela ya vio el ticket posible que le avisó el 409 y dice que no es de este pedido.
+      ticketRevisado: body?.ticket_reviewed === true,
+    });
   }
 }

@@ -202,6 +202,8 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
       { label: 'Guías de carga', icon: 'pi pi-print', route: '/almacen/pedidos/guias', permission: Permission.PREVENTA_GUIAS_GESTIONAR, exact: true },
       // [MCP.10] Antes de cobrar, la caja revisa cada pedido de preventa surtido. Mismo permiso que las guías.
       { label: 'Revisión de pedidos', icon: 'pi pi-list-check', route: '/almacen/pedidos/revision', permission: Permission.PREVENTA_GUIAS_GESTIONAR, exact: true },
+      // [MCP.72] Lo que regresa un cliente después de cobrado. «De clientes» para no confundirla con «Por regresar».
+      { label: 'Devoluciones de clientes', icon: 'pi pi-undo', route: '/almacen/pedidos/devoluciones', anyOf: [Permission.PREVENTA_DEVOLUCION_REGISTRAR, Permission.PREVENTA_DEVOLUCION_AUTORIZAR], exact: true },
       // [GP.15] Cargar la unidad escaneando cada bulto. Pestaña y no foco: la pantalla no tiene «Salir» propio, y
       // quien sólo carga aterriza aquí con la barra a la vista. Clave propia ALMACEN_EMBARQUE_GESTIONAR.
       { label: 'Embarque', icon: 'pi pi-truck', route: '/almacen/embarque', permission: Permission.ALMACEN_EMBARQUE_GESTIONAR, exact: true },

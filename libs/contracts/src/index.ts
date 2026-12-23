@@ -362,6 +362,8 @@ export * from './finance/archivo-gasto.contract';
 export * from './finance/rondas-revision-gastos.contract';
 // `[GX.87]` evidencia adicional en un vale ya capturado: se agrega con su porqué, sin cambiar el estado.
 export * from './finance/evidencia-adicional.contract';
+// `[GX.115]` borrar un vale repetido (queda `rechazada` + quién, cuándo y por qué) y restaurarlo.
+export * from './finance/borrar-vale.contract';
 // `[PVI.17]` qué lados tiene un ejercicio de presupuesto y cuáles hacen falta para declarar un
 // resultado. Lo leen la pantalla del módulo y el desglose de la cola en «Mi trabajo».
 export * from './finance/budget-lados.contract';
@@ -439,6 +441,8 @@ export * from './http/bulto-contenido.contract';
 export * from './http/devolucion-pedido.contract';
 // [MCP.71] Abrir en Kepler la caja de la ruta vecinal desde la Suite.
 export * from './http/presale-register.contract';
+// [MCP.72] Devoluciones de preventa ya cobrada.
+export * from './http/presale-returns.contract';
 // `[RD.C1.7]` Una corrida de comisiones, agrupada en solicitudes de gasto (pantalla y servidor, una sola pieza).
 export * from './http/comisiones-solicitudes.contract';
 // `[RD.C2.8]` Comisiones pide y firma sus solicitudes de gasto por la puerta de Finanzas.

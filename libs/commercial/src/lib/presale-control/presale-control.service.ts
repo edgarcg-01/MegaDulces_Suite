@@ -7,7 +7,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Knex } from 'knex';
-import { TenantKnexService, TenantContextService, ScopeService, branchKeySql } from '@megadulces/platform-core';
+import { TenantKnexService, TenantContextService, ScopeService, branchKeySql, usarCodigo } from '@megadulces/platform-core';
 import type {
   PresaleCandidate,
   PresaleCandidatesResponse,
@@ -412,17 +412,27 @@ export class PresaleControlService {
    * documento de un pedido que no se va a entregar); en `fulfilled` no, porque esa entrega ya se
    * cerró con ese documento.
    */
-  async unlink(orderId: string, reason: string, query?: Record<string, unknown>): Promise<PresaleLinkResponse> {
+  async unlink(orderId: string, reason: string, query?: Record<string, unknown>, codigo?: string): Promise<PresaleLinkResponse> {
     const motivo = String(reason ?? '').trim();
     if (motivo.length < 5) throw new BadRequestException('Escribe el motivo (mínimo 5 letras).');
     const userId = this.tenantCtx.get()?.userId || null;
     if (!userId) throw new UnauthorizedException('Sin usuario en la sesión: corregir la liga necesita autor.');
 
-    return this.tk.run(async (trx) => {
+    const r = await this.tk.run(async (trx): Promise<PresaleLinkResponse | { no: string }> => {
       const fila = await this.pedidoEnAlcance(trx, orderId, query, true);
       await this.sinEntregaEnGuia(trx, orderId);
       if (fila['status'] !== 'confirmed' && fila['status'] !== 'cancelled') {
         throw new ConflictException(`El pedido está ${fila['status']}: su liga ya no se corrige aquí.`);
+      }
+      // [MCP.72.2] Con una devolución registrada, quitarle su ticket la dejaría sin de qué devolver.
+      const dev = await trx('commercial.presale_returns').where({ order_id: orderId }).whereIn('status', ['solicitada', 'autorizada', 'cerrada']).first('number');
+      if (dev) throw new ConflictException(`Este ticket tiene la devolución DEV-${dev.number as string}: su liga ya no se corrige aquí.`);
+      // [MCP.72.2] DV2: el ticket que cobró la Suite sí es de este pedido; quitarlo pide el código de la encargada o la auxiliar.
+      if (fila['link_source'] === 'suite') {
+        if (!String(codigo ?? '').trim()) return { no: 'Este ticket lo cobró la Suite: para quitarlo hace falta el código de la encargada o la auxiliar.' };
+        const uso = await usarCodigo(trx, { tenantId: this.tenantCtx.requireTenantId(), purpose: 'presale_unlink', subjectId: orderId }, userId, String(codigo));
+        if (!uso.ok) return { no: uso.reason };
+        this.logger.log(`[MCP.72] quitar el ticket de ${fila['code'] as string} lo autorizó ${uso.authorizedBy}`);
       }
       const n = await trx('commercial.order_kepler_documents')
         .where({ order_id: orderId })
@@ -432,6 +442,9 @@ export class PresaleControlService {
       this.logger.log(`[MCP.4] ${fila['code'] as string} desligado por ${userId}: ${motivo}`);
       return { ok: true as const, order_id: orderId };
     });
+    // Fuera de la transacción: el intento fallido del código tiene que quedar anotado.
+    if ('no' in r) throw new ConflictException(r.no);
+    return r;
   }
 
   // ─────────────────────────────────────── [MCP.3.13] clave por sucursal ──
@@ -1217,7 +1230,7 @@ export class PresaleControlService {
       fecha: (l['fecha'] as string) ?? null,
       caja: l['caja'] == null ? null : Number(l['caja']),
       total: l['total'] == null ? null : Number(l['total']),
-      link_source: l['link_source'] as 'mesa' | 'celular',
+      link_source: l['link_source'] as 'mesa' | 'celular' | 'suite',
       linked_at: l['linked_at'] ? new Date(l['linked_at'] as string).toISOString() : '',
       linked_by_name: (l['linked_by_name'] as string) ?? null,
     };

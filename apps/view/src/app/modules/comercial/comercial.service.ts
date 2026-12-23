@@ -1688,8 +1688,9 @@ export class ComercialService {
   fulfillOrder(id: string) {
     return this.http.post<Order>(`${this.base}/orders/${id}/fulfill`, {});
   }
-  cancelOrder(id: string, reason?: string) {
-    return this.http.post<Order>(`${this.base}/orders/${id}/cancel`, { reason });
+  /** `[MCP.72.1]` `ticketReviewed`: quien cancela ya revisó el ticket posible que avisó el 409 `ticket_posible`. */
+  cancelOrder(id: string, reason?: string, ticketReviewed = false) {
+    return this.http.post<Order>(`${this.base}/orders/${id}/cancel`, { reason, ...(ticketReviewed ? { ticket_reviewed: true } : {}) });
   }
   /** FE.5 — emite y timbra el CFDI (nominativa) de un pedido entregado. */
   facturarOrder(id: string) {
