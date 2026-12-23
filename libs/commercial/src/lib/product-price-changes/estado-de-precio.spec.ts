@@ -1,4 +1,5 @@
 import { armarPlanDePrecio, fichasDistintasEntreServidores, type EstadoDePrecioEnServidor } from '@megadulces/platform-core';
+import { warehouseName } from '@megadulces/contracts';
 import {
   armarEstados,
   casillasAFilas,
@@ -166,14 +167,34 @@ describe('cuándo se puede guardar: R1 sólo acepta productos homogéneos (§4.1
     expect(v.porQueNo).toEqual([]);
   });
 
-  it('⛔ falta la ficha en una base que debería tenerla', () => {
-    expect(veredicto(red(), { esperados: ['00', '01', '02'] }).porQueNo.join(' ')).toMatch(/falta la ficha en 00/);
+  // `[CPK.1.4]` La sucursal se dice por su nombre: el mensaje se pinta tal cual en la pantalla (regla 20 de la hoja).
+  it('⛔ falta la ficha en una base que debería tenerla, y se nombra la sucursal', () => {
+    expect(veredicto(red(), { esperados: ['00', '01', '02'] }).porQueNo.join(' ')).toContain(`falta la ficha en ${warehouseName('00')}`);
   });
 
   it('⛔ una base frenada por el armador frena todo, y dice cuál y por qué', () => {
-    const v = veredicto(red(['01', '02'], { '01': { p1: '0.01' }, '02': { p1: '0.01' } }));
+    const v = veredicto(red(['01', '02'], { '01': { p1: '0.01' } }));
     expect(v.puede).toBe(false);
-    expect(v.porQueNo.some((m) => m.startsWith('01: ') && /promoción/.test(m))).toBe(true);
+    expect(v.porQueNo.some((m) => m.startsWith(`${warehouseName('01')}: `) && /promoción/.test(m))).toBe(true);
+  });
+
+  it('[CPK.1.4] el mismo freno en todas las sucursales se dice una vez, no una por sucursal', () => {
+    const v = veredicto(red(['01', '02'], { '01': { p1: '0.01' }, '02': { p1: '0.01' } }));
+    expect(v.porQueNo.filter((m) => /promoción/.test(m))).toEqual([expect.stringMatching(/^En todas las sucursales: es un producto de promoción/)]);
+  });
+
+  it('[CPK.1.4] ⛔ ningún motivo deja ver un número de sucursal ni palabras de ingeniería o de proyecto', () => {
+    const todos = [
+      ...veredicto(red(), { esperados: ['00', '01', '02'] }).porQueNo,
+      ...veredicto(red(['01', '02'], { '02': { k1: '2.40', p1: '2.64' } }), { kind: 'markup' }).porQueNo,
+      ...veredicto(red(['01', '02'], { '01': { p1: '0.01' }, '02': { p1: '0.01' } })).porQueNo,
+      ...veredicto(red(), { activo: { folio: 'CPK-7', status: 'proposed' } }).porQueNo,
+    ];
+    expect(todos.length).toBeGreaterThan(3);
+    for (const m of todos) {
+      expect(m).not.toMatch(/\bODS\b|\bR1\b|\bD4\b|«proposed»|\bproposed\b|\bbases?\b|peldaño|renglón|la Suite no/);
+      expect(m).not.toMatch(/(^|\s)0\d(:|,|\s|$)/);
+    }
   });
 
   it('⛔ una propuesta que no cambia nada, sin motivo o con un cambio activo no se guarda', () => {

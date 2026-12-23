@@ -1,7 +1,9 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Permission, RequireAnyPermission, RequirePermissions, RolesGuard, SinGodMode } from '@megadulces/platform-core';
-import { ProductPriceChangesService } from './product-price-changes.service';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Permission, RequireAnyPermission, RequirePermissions, RolesGuard, SinGodMode, SkipTenantTx } from '@megadulces/platform-core';
+import { PRODUCT_PRICE_EVIDENCE_MAX_BYTES } from '@megadulces/contracts';
+import { ProductPriceChangesService, type ArchivoDeEvidencia } from './product-price-changes.service';
 // Sólo tipos: con emitDecoratorMetadata + isolatedModules un tipo en una firma decorada va como `import type` (TS1272).
 import type {
   DecideProductPriceChangeDto,
@@ -10,6 +12,7 @@ import type {
   ProductPriceChangeListDto,
   ProductPriceChangeListQuery,
   ProductPriceChangePlanDto,
+  ProductPriceEvidenceDto,
   ProductPriceStateDto,
   ProposeProductPriceChangeDto,
 } from '@megadulces/contracts';
@@ -74,6 +77,22 @@ export class ProductPriceChangesController {
   })
   proponer(@Body() dto: ProposeProductPriceChangeDto): Promise<ProductPriceChangeActionResultDto> {
     return this.service.proponer(dto);
+  }
+
+  /**
+   * `[CPK.1.4]` La lista o la factura del proveedor, antes de proponer. Sin la transacción automática: la subida al
+   * almacenamiento puede tardar y no toca la base (patrón de `[MKT.38]`). El límite del interceptor deja pasar un poco
+   * más que el del servicio, para que el rechazo llegue con su mensaje y no como un 413 sin palabras.
+   */
+  @Post('evidence')
+  @SinGodMode()
+  @RequirePermissions(Permission.COMMERCIAL_PRICE_CHANGE_PROPONER)
+  @SkipTenantTx()
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: PRODUCT_PRICE_EVIDENCE_MAX_BYTES + 1, files: 1 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Subir la lista o la factura del proveedor (PDF o imagen, hasta 10 MB); devuelve la llave para proponer' })
+  subirEvidencia(@UploadedFile() file: ArchivoDeEvidencia | undefined): Promise<ProductPriceEvidenceDto> {
+    return this.service.subirEvidencia(file);
   }
 
   @Get(':id')

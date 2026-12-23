@@ -79,6 +79,8 @@ export interface ProductPriceStateDto {
   /** Las casillas de la ficha que no coinciden entre bases (R1 sólo acepta productos homogéneos). */
   mismatched_fields: string[];
   active_change: ProductPriceActiveChangeDto | null;
+  /** `[CPK.1.4]` El nombre de cada proveedor de la lista y de la ficha, del catálogo de proveedores. Sin nombre, la pantalla muestra la clave. */
+  supplier_names: Record<string, string>;
 }
 
 /** Lo que captura quien propone. Según `kind`, se llenan unos campos u otros; el servidor rechaza lo que sobra. */
@@ -153,6 +155,8 @@ export interface ProductPriceChangeSummaryDto {
   decided_by: string | null;
   decided_at: string | null;
   fields_total: number;
+  /** `[CPK.1.4]` Lo propuso quien consulta: la pantalla no le ofrece aprobarlo ni rechazarlo (el servidor lo niega igual). */
+  proposed_by_me: boolean;
 }
 
 export interface ProductPriceChangeListQuery {
@@ -162,7 +166,10 @@ export interface ProductPriceChangeListQuery {
   offset?: number | string;
 }
 
-/** `GET commercial/product-price-changes` — la cola. `total` es el conteo real, no el de la página. */
+/**
+ * `GET commercial/product-price-changes` — la cola. `total` es el conteo real, no el de la página. «Por aprobar» viene del más
+ * antiguo al más nuevo (si se topa, quedan fuera los más nuevos); los demás estados, del más reciente al más antiguo.
+ */
 export interface ProductPriceChangeListDto {
   items: ProductPriceChangeSummaryDto[];
   total: number;
@@ -182,6 +189,15 @@ export interface ProductPriceChangeDetailDto extends ProductPriceChangeSummaryDt
   money: typeof PRODUCT_PRICE_MONEY;
   proposed: Record<string, unknown>;
   evidence_url: string | null;
+  /** `[CPK.1.4]` Enlace para abrir la evidencia, que caduca en 10 minutos. `null` = no hay evidencia o no se puede abrir. */
+  evidence_view_url: string | null;
+  /** `[CPK.1.4]` Las tres unidades de la ficha cuando se propuso, para decir cada casilla en palabras. */
+  units: ProductPriceThree<string | null>;
+  /** `[CPK.1.4]` IVA e IEPS de la ficha cuando se propuso: negativos = incluidos en el precio. */
+  iva: string | null;
+  ieps: string | null;
+  /** `[CPK.1.4]` El nombre de cada proveedor que aparece en el plan. */
+  supplier_names: Record<string, string>;
   decision_note: string | null;
   planner_version: string;
   servers: ProductPriceServerPlanDto[];
@@ -190,6 +206,16 @@ export interface ProductPriceChangeDetailDto extends ProductPriceChangeSummaryDt
   history_complete: boolean;
   captured_at: string | null;
   match: 'match' | 'mismatch' | 'partial' | null;
+}
+
+/** `[CPK.1.4]` La evidencia: PDF o imagen, hasta 10 MB. Se valida por lo que el archivo es, no por su extensión. */
+export const PRODUCT_PRICE_EVIDENCE_MAX_BYTES = 10 * 1024 * 1024;
+
+/** `POST commercial/product-price-changes/evidence` — la lista o factura subida; `key` va en `evidence_url` al proponer. */
+export interface ProductPriceEvidenceDto {
+  key: string;
+  file_name: string;
+  content_type: string;
 }
 
 /** Aprobar, rechazar o cancelar. Rechazar y cancelar exigen nota (mínimo 3 letras). */
