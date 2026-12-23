@@ -15,7 +15,9 @@ import { motivoHttp } from '../almacen/shared/http-motivo';
  * pantalla. Plan: `FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER.md` §4.14.
  *
  *  · Ninguna casilla se nombra por su columna de Kepler (regla 18 de la hoja): «Precio · caja», no `c92`.
- *  · Lo que no se pudo leer se dice «—», nunca cero (regla 19).
+ *  · Lo que no se pudo leer se dice «—», nunca cero (regla 19). El tercer descuento de la lista, que Kepler no da a
+ *    leer, se dice «Sin dato» (vocabulario): un «—» ahí parecía un descuento vacío.
+ *  · Los porcentajes se leen con dos decimales; Kepler guarda el markup con cuatro y el plan escribe esos cuatro.
  *  · Todo monto dice su base (regla 21): el costo de Kepler va sin impuestos; el precio, con los que marca la ficha.
  */
 
@@ -80,7 +82,8 @@ export function impuestosDelPrecio(iva: string | null | undefined, ieps: string 
 }
 
 const PESOS = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 2, maximumFractionDigits: 4 });
-const PCT = new Intl.NumberFormat('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 4 });
+/** Dos decimales: un markup derivado de un precio («45.7476 %») se lee «45.75 %». */
+const PCT = new Intl.NumberFormat('es-MX', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
 export function pesos(v: string | null | undefined): string {
   const n = num(v);
@@ -109,9 +112,12 @@ export function claseDeCasilla(c: Casilla): Clase {
   return c.field === 'c9' ? 'texto' : 'dinero';
 }
 
-/** El valor de una casilla escrito para leerse: pesos, porcentaje o texto. `null` = «—». */
+/** El tercer descuento de la lista del proveedor: Kepler no lo da a leer, así que su «antes» siempre falta. */
+const esTercerDescuento = (c: Casilla): boolean => c.table === 'kdpv_prov_prod' && c.field === 'c7';
+
+/** El valor de una casilla escrito para leerse: pesos, porcentaje o texto. `null` = «—»; el tercer descuento, «Sin dato». */
 export function valorDeCasilla(c: Casilla, v: string | null, nombres: Record<string, string> = {}): string {
-  if (v == null || v === '') return '—';
+  if (v == null || v === '') return esTercerDescuento(c) ? 'Sin dato' : '—';
   const clase = claseDeCasilla(c);
   if (clase === 'dinero') return pesos(v);
   if (clase === 'porcentaje') return porcentaje(v);
@@ -215,6 +221,38 @@ export function resumenDelPlan(servers: ProductPriceServerPlanDto[], unidades: P
   }
   // Orden de la ficha: costos, markups y precios, de la unidad menor a la mayor.
   return ['c77', 'c78', 'c79', 'c87', 'c88', 'c89', 'c90', 'c91', 'c92'].map((c) => vistas.get(c)).filter((x): x is LineaDelResumen => !!x);
+}
+
+/**
+ * Lo que dice debajo de cada descuento de la lista: el de hoy. El tercero no se lee de Kepler: se dice «sin dato» y
+ * qué pasa si se deja vacío (el plan escribe 0). Sin renglón de lista, los tres son «—».
+ */
+export function hoyDelDescuento(i: number, valor: string | null | undefined, conRenglon: boolean): string {
+  if (i === 2 && conRenglon && num(valor) == null) return 'Hoy: sin dato; si lo dejas vacío, se escribe 0';
+  return `Hoy: ${porcentaje(valor)}`;
+}
+
+/**
+ * La lectura de los precios por volumen del plan, en una línea (regla 15): conservan el markup de su tramo, y cuántos
+ * se mueven un centavo por redondeo, para que nadie busque un error donde sólo hay redondeo. Cada tramo cuenta una vez
+ * aunque cambie en las nueve sucursales. Sin precios de tramo en el plan: `null`.
+ */
+export function notaDeTramos(servers: ProductPriceServerPlanDto[]): string | null {
+  const tramos = new Map<string, boolean>(); // unidad|nivel → se mueve a lo más un centavo
+  for (const s of servers) {
+    for (const f of s.fields) {
+      if (f.table !== 'kdpv_prod_util' || f.field !== 'c7') continue;
+      const a = num(f.old_value), d = num(f.new_value);
+      const dif = a != null && d != null ? Math.abs(d - a) : null;
+      const centavo = dif != null && dif > 0.000001 && dif <= 0.010001;
+      tramos.set(f.row_key, (tramos.get(f.row_key) ?? false) || centavo);
+    }
+  }
+  if (!tramos.size) return null;
+  const base = 'Los precios por volumen conservan el markup de su tramo';
+  const n = [...tramos.values()].filter(Boolean).length;
+  if (!n) return `${base}.`;
+  return `${base}; ${n === 1 ? 'uno se mueve' : `${n} se mueven`} un centavo por redondeo.`;
 }
 
 /** Los avisos del plan, una vez cada uno, con dónde: «En todas las sucursales: …» o los nombres. */
