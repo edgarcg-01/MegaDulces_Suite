@@ -272,6 +272,8 @@ export interface RenglonLiquidacion {
   document_total: number | null;
   cash_amount: number | null;
   transfer_amount: number | null;
+  /** `[MCP.79]` R2 Tarjeta, crédito y cheque declarados al entregar: también son lo cobrado. */
+  declared_media?: Partial<Record<string, number>> | null;
   /** Cómo se entregó: los "con diferencia" traen su nota por pedido. */
   delivery_outcome?: 'completo' | 'con_diferencia' | null;
 }
@@ -287,7 +289,7 @@ export interface ResumenLiquidacion {
   documentos_sin_total: number;
   declared_cash: number;
   declared_transfer: number;
-  /** Documentos entregados − lo declarado (efectivo + transferencia), sólo donde el documento trae total. */
+  /** Documentos entregados − lo declarado (efectivo + transferencia + otros medios), sólo donde el documento trae total. */
   por_cobrar: number;
   /**
    * La parte de `por_cobrar` que nadie explicó: pedidos entregados "completo" cuyo cobro no cuadra
@@ -313,7 +315,8 @@ export function resumenLiquidacion(renglones: readonly RenglonLiquidacion[]): Re
     r.entregados++;
     if (x.document_total == null) r.documentos_sin_total++;
     else r.documents_total += Number(x.document_total);
-    const cobrado = Number(x.cash_amount ?? 0) + Number(x.transfer_amount ?? 0);
+    const otros = Object.values(x.declared_media ?? {}).reduce<number>((s, v) => s + (Number(v) || 0), 0);
+    const cobrado = Number(x.cash_amount ?? 0) + Number(x.transfer_amount ?? 0) + otros;
     r.declared_cash += Number(x.cash_amount ?? 0);
     r.declared_transfer += Number(x.transfer_amount ?? 0);
     if (x.document_total != null) {

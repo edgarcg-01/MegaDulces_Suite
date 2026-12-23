@@ -7,7 +7,11 @@ import { Subscription } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { TagModule } from 'primeng/tag';
-import { DENOMINACIONES_MXN, totalDenominaciones } from '@megadulces/contracts';
+import { SelectModule } from 'primeng/select';
+import {
+  DENOMINACIONES_MXN, INCIDENCIAS_LIQUIDACION, MEDIOS_EN_ENTREGA, MEDIO_EN_ENTREGA_TXT, cuadreContraKepler, motivosParaLiquidar, sumaMedios,
+  totalDenominaciones, type MediosDeclarados,
+} from '@megadulces/contracts';
 import type { LoadGuide, LoadGuideLiquidationPreview, LoadGuideLiquidationsResponse, LoadGuideOrderRow, LoadGuidesResponse } from '@megadulces/contracts';
 import { money } from '../../../shared/util/money.util';
 import { AlmacenPreventaService } from '../almacen-preventa.service';
@@ -17,6 +21,20 @@ const pad = (n: number): string => String(n).padStart(2, '0');
 const hoyMx = (): string => {
   const d = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Mexico_City' }));
   return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+};
+/** `[MCP.79]` Cómo se lee cada medio (las llaves son las del arqueo). */
+const MEDIO_TXT: Record<string, { label: string; hint: string }> = {
+  tarjeta: { label: 'Tarjeta', hint: 'vouchers de la terminal' },
+  transferencia: { label: 'Transferencias', hint: 'las que se ven en el banco' },
+  creditos: { label: 'Créditos', hint: 'venta que el cliente paga después' },
+  cheques: { label: 'Cheques', hint: 'el fajo de cheques' },
+  retiros: { label: 'Retiros', hint: 'gastos de ruta con comprobante' },
+};
+const medioTxt = (k: string): { label: string; hint: string } => MEDIO_TXT[k] ?? { label: k, hint: '' };
+/** El mismo tope que el servidor (`MAX_IMPORTE` de load-guide.service). */
+const MAX_MONTO = 9_999_999.99;
+const INCIDENCIA_TXT: Record<string, string> = {
+  faltante_justificado: 'Faltante justificado', billete_falso: 'Billete falso', robo: 'Robo', error_cobro: 'Error de cobro', otro: 'Otro',
 };
 const dmy = (v: string | null | undefined): string => {
   if (!v) return '—';
@@ -39,7 +57,7 @@ const dmy = (v: string | null | undefined): string => {
   selector: 'app-almacen-preventa-guias',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, ButtonModule, InputTextModule, TagModule],
+  imports: [CommonModule, FormsModule, ButtonModule, InputTextModule, TagModule, SelectModule],
   template: `
     <div class="surf-page in">
       <header class="surf-page-head gc-head">
@@ -75,7 +93,7 @@ const dmy = (v: string | null | undefined): string => {
           @if (porLiquidar().length) {
             <section class="gc-sec" aria-labelledby="gc-liq-h">
               <h2 id="gc-liq-h" class="gc-sec-h">Por liquidar</h2>
-              <p class="gc-hint gc-hint-top">Cuando regrese quien entregó: cuenta el efectivo contra lo que declaró al entregar. Se liquidan juntas las guías de su vuelta.</p>
+              <p class="gc-hint gc-hint-top">Cuando regrese quien entregó: cuenta el efectivo y lo demás que trae (vouchers, transferencias, créditos) contra los tickets de Kepler. Se liquidan juntas las guías de su vuelta.</p>
               @for (r of porLiquidar(); track r.key) {
                 <div class="gc-liq-row">
                   <div class="gc-liq-who">
@@ -134,7 +152,7 @@ const dmy = (v: string | null | undefined): string => {
                           }
                           <div class="gc-kv gc-kv-tot"><span>Efectivo declarado al entregar</span><b class="num">{{ money(p.declared_cash) }}</b></div>
                           <div class="gc-kv"><span>Documentos − lo declarado</span><span class="num">{{ money(p.pending_collection) }}</span></div>
-                          @if (p.unexplained_difference !== 0) {
+                          @if (!p.rules && p.unexplained_difference !== 0) {
                             <p class="gc-bad">Hay {{ money(abs(p.unexplained_difference)) }} entre lo que cobró Kepler y lo que se declaró en pedidos entregados «completo»: explícalo en la nota.</p>
                           }
                           @if (p.not_delivered) { <p class="gc-hint">{{ p.not_delivered }} {{ p.not_delivered === 1 ? 'pedido volvió' : 'pedidos volvieron' }} sin entregarse: no se cobran.</p> }
@@ -154,19 +172,49 @@ const dmy = (v: string | null | undefined): string => {
                             </tbody>
                           </table>
                           @if (piezasMal(); as pm) { <p class="gc-bad" role="alert">{{ pm }}</p> }
+                          @if (p.rules; as reglas) {
+                            <h4 class="gc-sub-h gc-medios-h">Lo demás que entrega</h4>
+                            @for (k of reglas.media; track k) {
+                              <div class="gc-medio">
+                                <label [for]="'gc-medio-' + k"><span>{{ medioTxt(k).label }}</span><span class="gc-cobro">{{ medioTxt(k).hint }}@if (declarado(p, k); as dv) { · declaró {{ money(dv) }} }</span></label>
+                                <input pInputText class="gc-den-in num" type="text" inputmode="decimal" autocomplete="off" [id]="'gc-medio-' + k" [disabled]="liquidando()" [ngModel]="medios()[k] ?? ''" (ngModelChange)="setMedio(k, $event)" placeholder="0.00" />
+                              </div>
+                            }
+                            @if (mediosMal(); as mm) { <p class="gc-bad" role="alert">{{ mm }}</p> }
+                          }
                         </div>
                       </div>
+                      @if (cuadre(); as c) {
+                        <!-- [MCP.79] El cuadre es contra los tickets de Kepler, con la MISMA función que el servidor. -->
+                        <div class="gc-cuadre" [class.gc-cuadre-mal]="!c.cuadra">
+                          <span>Recibido <b class="num">{{ money(c.entregado) }}</b> · tickets de Kepler <b class="num">{{ money(p.documents_total) }}</b></span>
+                          <b aria-live="polite">{{ !c.medido ? 'No se puede afirmar: hay tickets sin total' : c.cuadra ? 'Cuadra' : (c.diferencia < 0 ? 'Faltan ' : 'Sobran ') + money(abs(c.diferencia)) }}</b>
+                        </div>
+                        @if (c.diferencia_declarada !== 0 && c.cuadra) {
+                          <p class="gc-hint">Lo que se declaró al entregar difiere {{ money(abs(c.diferencia_declarada)) }} de Kepler: es un error de captura, el dinero cuadra.</p>
+                        }
+                        @if (c.requiere_incidencia) {
+                          <label class="gc-nota-l" for="gc-liq-inc">Incidencia</label>
+                          <p-select inputId="gc-liq-inc" [options]="incidencias" optionLabel="label" optionValue="value" [ngModel]="incidencia()" (ngModelChange)="incidencia.set($event)" [disabled]="liquidando()" placeholder="Escoge qué pasó" appendTo="body" />
+                          <label class="gc-nota-l" for="gc-liq-nota">¿Por qué no cuadra? (queda en el comprobante)</label>
+                          <textarea pInputText id="gc-liq-nota" class="gc-nota" rows="2" maxlength="500" [disabled]="liquidando()" [ngModel]="notaLiq()" (ngModelChange)="notaLiq.set($event)" placeholder="Ej. faltaron $30, los repone mañana"></textarea>
+                          @if (c.requiere_autorizacion && !p.can_authorize) {
+                            <p class="gc-bad" role="alert">Pasa de {{ money(p.rules?.authorization_cap ?? 0) }}: esta liquidación la cierra la encargada desde su sesión.</p>
+                          }
+                        }
+                      } @else if (!p.rules) {
                       <div class="gc-cuadre" [class.gc-cuadre-mal]="diferencia() !== 0">
                         <span>Contado <b class="num">{{ money(contado()) }}</b> · declarado <b class="num">{{ money(p.declared_cash) }}</b></span>
                         <b aria-live="polite">{{ diferencia() === 0 ? 'Cuadra' : (diferencia() < 0 ? 'Faltan ' : 'Sobran ') + money(abs(diferencia())) }}</b>
                       </div>
-                      @if (requiereNota()) {
+                      }
+                      @if (!p.rules && requiereNota()) {
                         <label class="gc-nota-l" for="gc-liq-nota">¿Por qué no cuadra? (queda en el comprobante)</label>
                         <textarea pInputText id="gc-liq-nota" class="gc-nota" rows="2" maxlength="500" [disabled]="liquidando()" [ngModel]="notaLiq()" (ngModelChange)="notaLiq.set($event)" placeholder="Ej. faltaron $30, los repone mañana"></textarea>
                       }
                       <div class="gc-liq-acc">
-                        <button pButton type="button" class="p-button-sm" [loading]="liquidando()" [disabled]="!!p.blocked_reason || liquidando() || !!piezasMal() || (requiereNota() && notaLiq().trim().length < 5)" (click)="liquidar()">
-                          <span class="p-button-icon pi pi-print" aria-hidden="true"></span><span class="p-button-label">{{ requiereNota() && notaLiq().trim().length < 5 ? 'Escribe por qué no cuadra' : 'Liquidar e imprimir comprobante' }}</span>
+                        <button pButton type="button" class="p-button-sm" [loading]="liquidando()" [disabled]="!!p.blocked_reason || liquidando() || !!piezasMal() || !!mediosMal() || !!faltaParaLiquidar()" (click)="liquidar()">
+                          <span class="p-button-icon pi pi-print" aria-hidden="true"></span><span class="p-button-label">{{ faltaParaLiquidar() || 'Liquidar e imprimir comprobante' }}</span>
                         </button>
                         <button pButton type="button" class="p-button-sm p-button-text" [disabled]="liquidando()" (click)="cerrarLiquidacion()"><span class="p-button-label">Cancelar</span></button>
                       </div>
@@ -219,7 +267,7 @@ const dmy = (v: string | null | undefined): string => {
                           <td role="cell" class="ta-r dt-actions"><div>
                             @if (o.status === 'entregado') {
                               <span class="gc-ent" [class.dif]="o.delivery_outcome === 'con_diferencia'">{{ o.delivery_outcome === 'con_diferencia' ? 'Entregado con diferencia' : 'Entregado' }}</span>
-                              <span class="gc-cobro num">{{ cobroTexto(o.cash_amount, o.transfer_amount) }}@if (o.transfer_ref) { · ref. {{ o.transfer_ref }} }</span>
+                              <span class="gc-cobro num">{{ cobroTexto(o.cash_amount, o.transfer_amount, o.declared_media) }}@if (o.transfer_ref) { · ref. {{ o.transfer_ref }} }</span>
                             } @else if (o.status !== 'cargado') {
                               <span class="gc-ent gc-no">{{ o.status === 'regreso' ? 'Regresó a caja' : 'No se entregó (lo dijo el repartidor)' }}</span>
                               @if (o.removed_reason) { <span class="gc-cobro">{{ o.removed_reason }}</span> }
@@ -267,7 +315,18 @@ const dmy = (v: string | null | undefined): string => {
                     <td role="cell" data-label="Transferencias" class="ta-r num">{{ money(x.declared_transfer) }}</td>
                     <td role="cell" data-label="Efectivo contado" class="ta-r num">{{ money(x.counted_cash) }}</td>
                     <td role="cell" data-label="Diferencia" class="ta-r">
-                      <span class="num" [class.gc-bad]="x.cash_difference < 0" [class.gc-warn]="x.cash_difference > 0">{{ x.cash_difference === 0 ? 'Cuadra' : (x.cash_difference < 0 ? 'Faltan ' : 'Sobran ') + money(abs(x.cash_difference)) }}</span>
+                      @if (x.kepler_difference != null) {
+                        @if (x.kepler_measured === false) {
+                          <span class="gc-warn">No medido</span>
+                        } @else if (x.kepler_balanced) {
+                          <span class="num">Cuadra</span>
+                        } @else {
+                          <span class="num" [class.gc-bad]="x.kepler_difference < 0" [class.gc-warn]="x.kepler_difference > 0">{{ (x.kepler_difference < 0 ? 'Faltan ' : 'Sobran ') + money(abs(x.kepler_difference)) }}</span>
+                        }
+                        <span class="gc-cobro">contra Kepler@if (x.incident_type) { · {{ incidenciaTxt(x.incident_type) }} }</span>
+                      } @else {
+                        <span class="num" [class.gc-bad]="x.cash_difference < 0" [class.gc-warn]="x.cash_difference > 0">{{ x.cash_difference === 0 ? 'Cuadra' : (x.cash_difference < 0 ? 'Faltan ' : 'Sobran ') + money(abs(x.cash_difference)) }}</span>
+                      }
                       @if (x.notes) { <span class="gc-cobro">{{ x.notes }}</span> }
                     </td>
                     <td role="cell" data-label="Comprobante" class="ta-r"><button pButton type="button" class="p-button-sm p-button-outlined" [loading]="reimprimiendo() === x.id" [disabled]="!!reimprimiendo()" (click)="reimprimirLiquidacion(x.id)" [attr.aria-label]="'Reimprimir ' + x.folio"><span class="p-button-icon pi pi-print" aria-hidden="true"></span></button>
@@ -354,6 +413,9 @@ const dmy = (v: string | null | undefined): string => {
     .ta-r { text-align:right !important; }
     .num, .mono { font-family:var(--font-mono); font-variant-numeric:tabular-nums; white-space:nowrap; }
     .muted { color:var(--text-muted); }
+    .gc-medios-h { margin-top:.75rem; }
+    .gc-medio { display:flex; justify-content:space-between; align-items:center; gap:.75rem; padding:.2rem .3rem; border-bottom:1px dashed var(--border-color); font-size:var(--fs-sm); }
+    .gc-medio label { display:flex; flex-direction:column; min-width:0; }
     /* [GP.RF.12] 11 px (antes 10): piso de letra para etiquetas y chips. */ :host ::ng-deep .gc-tag, :host ::ng-deep .gc-tag .p-tag { font-size:var(--fs-micro); }
     .gc-errbox { display:flex; align-items:center; gap:.6rem; padding:.7rem .85rem; margin:.2rem 0 .6rem; border:1px solid var(--border-color); border-left:3px solid var(--bad-fg); border-radius:var(--r-md); background:var(--card-bg); }
     .gc-errbox .pi { color:var(--bad-fg); } .gc-errbox-txt { flex:1; font-size:var(--fs-sm); }
@@ -374,11 +436,19 @@ export class AlmacenPreventaGuiasComponent implements OnInit {
   readonly money = money;
 
   /** `[MCP.6]` Lo que cobró el repartidor al entregar, para que la caja lo vea antes de liquidar. */
-  cobroTexto(efectivo: number | null, transferencia: number | null): string {
+  cobroTexto(efectivo: number | null, transferencia: number | null, medios?: MediosDeclarados | null): string {
     const partes: string[] = [];
     if (efectivo) partes.push(money(efectivo) + ' efectivo');
     if (transferencia) partes.push(money(transferencia) + ' transf.');
+    // [MCP.79] R2 Tarjeta, crédito y cheque que declaró al entregar.
+    for (const m of MEDIOS_EN_ENTREGA) if (medios?.[m]) partes.push(money(medios[m]!) + ' ' + MEDIO_EN_ENTREGA_TXT[m].toLowerCase());
     return partes.length ? partes.join(' + ') : 'sin cobro';
+  }
+
+  /** `[MCP.79]` R2 Lo que la vendedora declaró de un medio al entregar, para ponerlo junto a lo que cuenta la cajera. */
+  declarado(p: LoadGuideLiquidationPreview, k: string): number | null {
+    const v = k === 'transferencia' ? p.declared_transfer : (p.declared_media as Record<string, number> | undefined)?.[k];
+    return v ? v : null;
   }
   readonly dmy = dmy;
 
@@ -413,6 +483,10 @@ export class AlmacenPreventaGuiasComponent implements OnInit {
   /** Una captura de piezas que no es un entero ≥ 0: se avisa, no se corrige en silencio. */
   readonly piezasMal = signal<string | null>(null);
   readonly notaLiq = signal('');
+  /** `[MCP.79]` Lo que la caja recibe además del efectivo, tal como se tecleó (se valida al calcular). */
+  readonly medios = signal<Record<string, string>>({});
+  readonly incidencia = signal<string | null>(null);
+  readonly incidencias = INCIDENCIAS_LIQUIDACION.map((v) => ({ value: v, label: INCIDENCIA_TXT[v] }));
   readonly liquidando = signal(false);
   readonly reimprimiendo = signal<string | null>(null);
   private prevSub: Subscription | null = null;
@@ -453,6 +527,55 @@ export class AlmacenPreventaGuiasComponent implements OnInit {
   });
   /** Nota obligatoria: el efectivo no cuadra, o Kepler cobró algo que nadie declaró ni explicó. */
   readonly requiereNota = computed(() => this.diferencia() !== 0 || (this.preview()?.unexplained_difference ?? 0) !== 0);
+  /** `[MCP.79]` Los medios como números; un texto que no es un monto ≥ 0 se avisa, no se toma como 0. */
+  readonly mediosNum = computed((): { ok: Record<string, number>; mal: string | null } => {
+    const ok: Record<string, number> = {};
+    for (const [k, v] of Object.entries(this.medios())) {
+      const t = String(v ?? '').replace(/[$,\s]/g, '');
+      if (!t) continue;
+      const n = Number(t);
+      if (!/^\d+(\.\d{1,2})?$/.test(t) || !Number.isFinite(n) || n > MAX_MONTO) return { ok, mal: medioTxt(k).label + ': escribe un monto (ej. 750.50).' };
+      if (n > 0) ok[k] = Math.round(n * 100) / 100;
+    }
+    return { ok, mal: null };
+  });
+  readonly mediosMal = computed(() => this.mediosNum().mal);
+  /** `[MCP.79]` El cuadre contra Kepler: sólo si el servidor manda sus reglas (si no, la liquidación de antes). */
+  readonly cuadre = computed(() => {
+    const p = this.preview();
+    if (!p?.rules || this.mediosMal()) return null;
+    return cuadreContraKepler(
+      {
+        documents_total: p.documents_total,
+        documentos_sin_total: p.documents_without_total,
+        efectivo_contado: this.contado(),
+        otros: this.mediosNum().ok,
+        declarado_total: p.declared_cash + p.declared_transfer + sumaMedios(p.declared_media),
+      },
+      { tolerancia: p.rules.tolerance, tope_autorizacion: p.rules.authorization_cap },
+    );
+  });
+  /** Lo primero que falta para poder liquidar, dicho en el botón; `null` = se puede. */
+  readonly faltaParaLiquidar = computed((): string | null => {
+    const p = this.preview();
+    if (p?.rules && this.mediosMal()) return 'Corrige los montos';
+    const c = this.cuadre();
+    if (!c) return this.requiereNota() && this.notaLiq().trim().length < 5 ? 'Escribe por qué no cuadra' : null;
+    const motivos = motivosParaLiquidar(c, { incidencia: this.incidencia(), nota: this.notaLiq(), autorizo: p?.can_authorize ? 'yo' : null });
+    return motivos[0] ?? null;
+  });
+
+  medioTxt(k: string): { label: string; hint: string } {
+    return medioTxt(k);
+  }
+
+  incidenciaTxt(k: string): string {
+    return INCIDENCIA_TXT[k] ?? k;
+  }
+
+  setMedio(k: string, v: unknown): void {
+    this.medios.set({ ...this.medios(), [k]: String(v ?? '') });
+  }
 
   enCamino(g: LoadGuide): number {
     return g.orders.filter((o) => o.status === 'cargado').length;
@@ -480,6 +603,8 @@ export class AlmacenPreventaGuiasComponent implements OnInit {
     this.piezas.set({});
     this.piezasMal.set(null);
     this.notaLiq.set('');
+    this.medios.set({});
+    this.incidencia.set(null);
     this.msg.set(null);
     this.cargarPreview(key);
     setTimeout(() => document.getElementById('gc-liq-t')?.focus());
@@ -547,6 +672,15 @@ export class AlmacenPreventaGuiasComponent implements OnInit {
       notes: nota || undefined,
       expected_declared_cash: p.declared_cash,
       expected_declared_transfer: p.declared_transfer,
+      // [MCP.79] Con reglas del servidor, se cuadra contra Kepler; la incidencia sólo si no cuadra.
+      ...(p.rules
+        ? {
+            counted_media: this.mediosNum().ok,
+            incident_type: this.cuadre()?.cuadra ? undefined : (this.incidencia() ?? undefined),
+            expected_documents_total: p.documents_total,
+            expected_documents_without_total: p.documents_without_total,
+          }
+        : {}),
     })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({

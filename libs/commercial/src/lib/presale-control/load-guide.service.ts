@@ -9,12 +9,16 @@ import {
 } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { TenantKnexService, TenantContextService, ScopeService, branchName, branchKeySql, parseScopeParam } from '@megadulces/platform-core';
-import { DENOMINACIONES_MXN, denomDe, totalDenominaciones } from '@megadulces/contracts';
+import {
+  DENOMINACIONES_MXN, INCIDENCIAS_LIQUIDACION, MEDIOS_EN_ENTREGA, MEDIOS_LIQUIDACION, cuadreContraKepler, denomDe, motivosParaLiquidar,
+  sumaMedios, totalDenominaciones, validarMediosDeclarados, type MediosDeclarados,
+} from '@megadulces/contracts';
 import type {
   LoadGuide,
   LoadGuideLiquidation,
   LoadGuideLiquidationPreview,
   LoadGuideLiquidationsResponse,
+  LiquidationRules,
   LoadGuideOrderRow,
   LoadGuidesResponse,
   PresaleLiquidateRequest,
@@ -65,6 +69,11 @@ export interface QuienPide {
    * principal (`direccion`) les recortaría la escritura.
    */
   god: boolean;
+  /**
+   * `[MCP.79]` Trae `PREVENTA_DEVOLUCION_AUTORIZAR` (la encargada o la auxiliar): puede cerrar una
+   * liquidación cuya diferencia contra Kepler pasa del tope. Opcional: quien no lo trae, no autoriza.
+   */
+  autorizaPreventa?: boolean;
 }
 
 type GuideRow = {
@@ -139,6 +148,17 @@ export class LoadGuideService {
       const mine = await this.guias(trx, { riderId: userId, fecha: hoy, conAbiertas: true, conPendientes: true, branches: null });
       return { available, mine, source: quien.repartidor ? 'sucursal' : 'propios', today: hoy };
     });
+  }
+
+  /**
+   * `[MCP.79]` R2 Lo de `campo` más los medios que la vendedora puede declarar al entregar (los de la regla de la caja
+   * que se reciben en la ruta). Es lo que contestan el GET y cada acción del celular: si una respuesta no los trajera,
+   * la app los perdería después de la primera entrega. Va aparte de `campo` para que la lista no dependa de la regla.
+   */
+  async campoConMedios(query: Record<string, unknown> | undefined, quien: QuienPide): Promise<PresaleFieldResponse> {
+    const r = await this.campo(query, quien);
+    const payment_media = await this.tk.run(async (trx) => this.mediosEnRuta(await this.reglasLiquidacion(trx)));
+    return { ...r, payment_media };
   }
 
   /** Pesca pedidos: los agrega a su guía abierta de hoy de esa sucursal y ruta (la crea si no hay). */
@@ -219,7 +239,7 @@ export class LoadGuideService {
       }
       this.logger.log(`[MCP.5] ${userId} pescó ${pedidos.length} pedido(s) en ${grupos.size} guía(s)`);
     });
-    return this.campo(query, quien);
+    return this.campoConMedios(query, quien);
   }
 
   /** Quita un pedido de su guía, sólo mientras la guía siga abierta (no impresa). */
@@ -240,7 +260,7 @@ export class LoadGuideService {
         .where({ id: ahora.id, status: 'cargado' })
         .update({ status: 'quitado', removed_at: trx.fn.now(), removed_by: userId });
     });
-    return this.campo(query, quien);
+    return this.campoConMedios(query, quien);
   }
 
   // ──────────────────────────────────────────────────────────────── caja ──
@@ -437,6 +457,11 @@ export class LoadGuideService {
     await this.tk.run(async (trx) => {
       const r = await this.tomarParaEntrega(trx, orderId, userId, quien, 'entregado');
       if (!r) return; // ya estaba entregado por quien pregunta: reintento
+      // [MCP.79] R2 Tarjeta, crédito y cheque: sólo los medios que la regla de la caja recibe en la ruta. Va DESPUÉS
+      // del reintento: si la caja cambió la regla mientras tanto, repetir una entrega ya hecha no contesta un error.
+      const v = validarMediosDeclarados(body?.declared_media, this.mediosEnRuta(await this.reglasLiquidacion(trx)));
+      if (v.error !== null) throw new BadRequestException(`${v.error}.`);
+      const medios = Object.keys(v.medios).length ? v.medios : null;
       // `[MCP.40]` `fulfilled` también se entrega aquí: la vendedora lo marcó «Entregado» en Pendientes
       // estando ya cargado (antes del candado de `fulfill`). Es el mismo hecho; sin esto se quedaba atascado.
       if (!entregableEnGuia(r.order_status)) {
@@ -458,12 +483,13 @@ export class LoadGuideService {
           cash_amount: cash,
           transfer_amount: transfer,
           transfer_ref: transfer > 0 ? ref : null,
+          declared_media: medios ? JSON.stringify(medios) : null,
         });
       if (n !== 1) throw new ConflictException('Ese pedido cambió mientras lo entregabas: actualiza.');
       await trx('commercial.load_guides').where({ id: r.guide_id }).update({ updated_at: trx.fn.now(), updated_by: userId });
-      this.logger.log(`[MCP.6] ${r.order_code} entregado (${outcome}) con ${folio} por ${userId}: efectivo ${cash}, transferencia ${transfer}`);
+      this.logger.log(`[MCP.6] ${r.order_code} entregado (${outcome}) con ${folio} por ${userId}: efectivo ${cash}, transferencia ${transfer}${medios ? `, otros ${JSON.stringify(medios)}` : ''}`);
     });
-    return this.campo(query, quien);
+    return this.campoConMedios(query, quien);
   }
 
   /** `[MCP.6]` No se pudo entregar (con motivo): el pedido queda libre para salir otro día (D10). */
@@ -492,7 +518,7 @@ export class LoadGuideService {
       await trx('commercial.load_guides').where({ id: r.guide_id }).update({ updated_at: trx.fn.now(), updated_by: userId });
       this.logger.log(`[MCP.6] ${r.order_code} no se entregó: ${motivo}`);
     });
-    return this.campo(query, quien);
+    return this.campoConMedios(query, quien);
   }
 
   /**
@@ -561,7 +587,11 @@ export class LoadGuideService {
     const ids = this.idsGuias(body?.guide_ids);
     const branches = await this.sucursalesCaja(query, quien);
     if (branches !== null && branches.length === 0) throw new NotFoundException('Guía no encontrada.');
-    return this.tk.run((trx) => this.armarPreview(trx, ids, branches, branches));
+    return this.tk.run(async (trx) => ({
+      ...(await this.armarPreview(trx, ids, branches, branches)),
+      rules: await this.reglasLiquidacion(trx),
+      can_authorize: quien.autorizaPreventa === true,
+    }));
   }
 
   /**
@@ -578,6 +608,8 @@ export class LoadGuideService {
     const ids = this.idsGuias(body?.guide_ids);
     const conteo = this.conteo(body?.cash_breakdown);
     const notas = this.texto(body?.notes, 'La nota');
+    const medios = this.mediosContados(body?.counted_media);
+    const incidencia = this.incidencia(body?.incident_type);
     const userId = this.usuario();
     const tenantId = this.tenantCtx.requireTenantId();
     const hoy = relojMx(new Date()).fecha;
@@ -602,14 +634,40 @@ export class LoadGuideService {
       if (c2(Number(body?.expected_declared_cash)) !== p.declared_cash || c2(Number(body?.expected_declared_transfer)) !== p.declared_transfer) {
         throw new ConflictException('Lo declarado cambió mientras contabas (se registró otra entrega). Revisa las cifras y vuelve a confirmar.');
       }
+      // [MCP.79] R2 Si la vendedora declaró tarjeta, crédito o cheque, la caja tiene que contarlos: sin `counted_media`
+      // (pantalla vieja o llamada directa) lo declarado bajaría «sin explicar» sin que nadie viera el voucher ni la nota.
+      if (medios === null && sumaMedios(p.declared_media) > 0) {
+        throw new ConflictException('La vendedora declaró tarjeta, crédito o cheque: cuéntalos en los medios de pago antes de liquidar (actualiza la pantalla).');
+      }
 
       const contado = c2(conteo.total);
       const diferencia = c2(contado - p.declared_cash);
-      if ((diferencia !== 0 || p.unexplained_difference !== 0) && notas.length < 5) {
+      // [MCP.79] Con medios, el cuadre es contra los tickets de Kepler: lo que la caja VIO de Kepler tiene que ser lo
+      // que se cierra (el ODS puede traer un total mientras se cuenta).
+      if (medios !== null && (
+        c2(Number(body?.expected_documents_total)) !== p.documents_total
+        || Number(body?.expected_documents_without_total ?? -1) !== p.documents_without_total)) {
+        throw new ConflictException('Los tickets de Kepler cambiaron mientras contabas. Revisa las cifras y vuelve a confirmar.');
+      }
+      const nuevo = medios === null ? null : await this.cuadrarConMedios(trx, p, contado, medios, incidencia, notas, quien, userId);
+      if (nuevo === null && incidencia !== null) throw new BadRequestException('La incidencia va con los medios de pago (counted_media).');
+      if (nuevo === null && (diferencia !== 0 || p.unexplained_difference !== 0) && notas.length < 5) {
         const partes: string[] = [];
         if (diferencia !== 0) partes.push(`el efectivo ${diferencia < 0 ? 'falta' : 'sobra'} $${Math.abs(diferencia).toFixed(2)}`);
         if (p.unexplained_difference !== 0) partes.push(`hay $${Math.abs(p.unexplained_difference).toFixed(2)} entre lo que cobró Kepler y lo declarado sin explicar`);
         throw new BadRequestException(`No cuadra: ${partes.join(' y ')}. Escribe la nota (mínimo 5 letras).`);
+      }
+      // [MCP.79] El tope vale también sin medios (una pantalla vieja en caché o una llamada directa): si no, el
+      // cliente escogería no tener tope con sólo no mandar counted_media.
+      let autorizoAnterior: string | null = null;
+      if (nuevo === null) {
+        const tope = (await this.reglasLiquidacion(trx)).authorization_cap;
+        if (Math.max(Math.abs(diferencia), Math.abs(p.unexplained_difference)) > tope) {
+          if (quien.autorizaPreventa !== true) {
+            throw new ForbiddenException(`La diferencia pasa de $${tope.toFixed(2)}: esta liquidación la cierra la encargada.`);
+          }
+          autorizoAnterior = userId;
+        }
       }
 
       const year = Number(hoy.slice(0, 4));
@@ -650,6 +708,7 @@ export class LoadGuideService {
               efectivo: o.cash_amount,
               transferencia: o.transfer_amount,
               referencia: o.transfer_ref,
+              ...(o.declared_media ? { medios_declarados: o.declared_media } : {}),
               nota: o.status === 'entregado' ? o.delivery_note : o.removed_reason,
             })),
         ),
@@ -667,6 +726,7 @@ export class LoadGuideService {
           importe: c2((conteo.piezas[d.key] ?? 0) * d.valor),
         })),
         notas: notas || null,
+        ...(nuevo ? { medios: nuevo.medios, diferencia_kepler: nuevo.diferencia, cuadra_kepler: nuevo.cuadra, medido_kepler: nuevo.medido, incidencia } : {}),
         // [MCP.3.13] Con guías de recolección: cuánto cobró el Kepler de cada sucursal (para Finanzas).
         ...((p.by_branch?.length ?? 0) > 1
           ? {
@@ -693,6 +753,15 @@ export class LoadGuideService {
           cash_difference: diferencia,
           unexplained_difference: p.unexplained_difference,
           notes: notas || null,
+          ...(nuevo
+            ? {
+                counted_media: JSON.stringify(nuevo.medios),
+                kepler_difference: nuevo.diferencia,
+                incident_type: incidencia,
+                authorized_by: nuevo.autorizo,
+                rules: JSON.stringify({ ...nuevo.reglas, measured: nuevo.medido, balanced: nuevo.cuadra }),
+              }
+            : autorizoAnterior ? { authorized_by: autorizoAnterior } : {}),
           snapshot: JSON.stringify(snap),
           liquidated_by: userId,
         })
@@ -712,6 +781,80 @@ export class LoadGuideService {
       this.logger.log(`[MCP.7] ${folio}: ${ids.length} guía(s) de ${p.rider_user_id}, contado ${contado} vs declarado ${p.declared_cash} (dif ${diferencia})`);
       return { pdf, liquidacion };
     });
+  }
+
+  /** `[MCP.79]` R2 De los medios de la regla, los que la vendedora puede declarar al entregar. */
+  private mediosEnRuta(reglas: LiquidationRules): string[] {
+    return MEDIOS_EN_ENTREGA.filter((m) => reglas.media.includes(m));
+  }
+
+  /** `[MCP.79]` La regla del cuadre (ley 5). Sin renglón del tenant, los defaults de la migración. */
+  private async reglasLiquidacion(trx: Knex.Transaction): Promise<LiquidationRules> {
+    const r = (await trx('commercial.presale_liquidation_settings')
+      .first('cash_tolerance', 'authorization_cap', 'media')) as { cash_tolerance: string; authorization_cap: string; media: unknown } | undefined;
+    const todos: readonly string[] = MEDIOS_LIQUIDACION;
+    const media = Array.isArray(r?.media) ? (r?.media as unknown[]).map(String).filter((m) => todos.includes(m)) : [...todos];
+    return { tolerance: Number(r?.cash_tolerance ?? 1), authorization_cap: Number(r?.authorization_cap ?? 100), media };
+  }
+
+  /** `[MCP.79]` `counted_media` → montos por medio; `null` si no vino (se liquida como antes). */
+  private mediosContados(v: unknown): Record<string, number> | null {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== 'object' || Array.isArray(v)) throw new BadRequestException('counted_media debe ser { medio: monto }.');
+    const todos: readonly string[] = MEDIOS_LIQUIDACION;
+    const out: Record<string, number> = {};
+    for (const [k, raw] of Object.entries(v as Record<string, unknown>)) {
+      if (!todos.includes(k)) throw new BadRequestException(`Medio desconocido: ${k}.`);
+      // Sólo un número o un texto con forma de monto: `true`, `[2500]` o `'0x1F4'` no son montos.
+      const forma = typeof raw === 'number' || (typeof raw === 'string' && /^\s*\d+(\.\d{1,2})?\s*$/.test(raw));
+      if (!forma) throw new BadRequestException(`El monto de ${k} no es válido.`);
+      const n = Number(raw);
+      if (!Number.isFinite(n) || n < 0 || n > MAX_IMPORTE) throw new BadRequestException(`El monto de ${k} no es válido.`);
+      if (c2(n) !== 0) out[k] = c2(n);
+    }
+    return out;
+  }
+
+  /** `[MCP.79]` La incidencia, de la lista del arqueo; `null` si no vino. */
+  private incidencia(v: unknown): string | null {
+    const s = String(v ?? '').trim();
+    if (!s) return null;
+    const todas: readonly string[] = INCIDENCIAS_LIQUIDACION;
+    if (!todas.includes(s)) throw new BadRequestException('Incidencia desconocida.');
+    return s;
+  }
+
+  /**
+   * `[MCP.79]` El cuadre contra Kepler con la regla de `contracts` (la misma que ve la pantalla). Frena con
+   * los motivos que faltan: incidencia, nota, o que la cierre quien autoriza en preventa.
+   */
+  private async cuadrarConMedios(
+    trx: Knex.Transaction, p: LoadGuideLiquidationPreview, contado: number, medios: Record<string, number>,
+    incidencia: string | null, notas: string, quien: QuienPide, userId: string,
+  ): Promise<{ medios: Record<string, number>; diferencia: number; cuadra: boolean; medido: boolean; autorizo: string | null; reglas: LiquidationRules }> {
+    const reglas = await this.reglasLiquidacion(trx);
+    const fuera = Object.keys(medios).filter((k) => !reglas.media.includes(k));
+    if (fuera.length) throw new BadRequestException(`Esta caja no recibe: ${fuera.join(', ')}.`);
+    const c = cuadreContraKepler(
+      {
+        documents_total: p.documents_total,
+        documentos_sin_total: p.documents_without_total,
+        efectivo_contado: contado,
+        otros: medios,
+        declarado_total: c2(p.declared_cash + p.declared_transfer + sumaMedios(p.declared_media)),
+      },
+      { tolerancia: reglas.tolerance, tope_autorizacion: reglas.authorization_cap },
+    );
+    const autorizo = c.requiere_autorizacion && quien.autorizaPreventa === true ? userId : null;
+    const motivos = motivosParaLiquidar(c, { incidencia, nota: notas, autorizo });
+    if (motivos.length) {
+      const dif = c.medido
+        ? `${c.diferencia < 0 ? 'faltan' : 'sobran'} $${Math.abs(c.diferencia).toFixed(2)} contra los tickets de Kepler`
+        : 'hay tickets entregados sin total en Kepler';
+      throw new BadRequestException(`No cuadra: ${dif}. ${motivos.join('. ')}.`);
+    }
+    if (c.cuadra && incidencia !== null) throw new BadRequestException('Cuadra contra los tickets de Kepler: quita la incidencia.');
+    return { medios, diferencia: c.diferencia, cuadra: c.cuadra, medido: c.medido, autorizo, reglas };
   }
 
   /** `[MCP.7]` Las liquidaciones de un día (default hoy) de las sucursales de mi alcance. */
@@ -768,12 +911,18 @@ export class LoadGuideService {
       `SELECT count(*) FILTER (WHERE status = 'cargado')::int AS cargados,
               count(*) FILTER (WHERE status = 'entregado')::int AS entregados,
               coalesce(sum(cash_amount) FILTER (WHERE status = 'entregado'), 0)::float8 AS efectivo,
-              coalesce(sum(transfer_amount) FILTER (WHERE status = 'entregado'), 0)::float8 AS transferencia
+              coalesce(sum(transfer_amount) FILTER (WHERE status = 'entregado'), 0)::float8 AS transferencia,
+              coalesce(sum((declared_media->>'tarjeta')::numeric) FILTER (WHERE status = 'entregado'), 0)::float8 AS tarjeta,
+              coalesce(sum((declared_media->>'creditos')::numeric) FILTER (WHERE status = 'entregado'), 0)::float8 AS creditos,
+              coalesce(sum((declared_media->>'cheques')::numeric) FILTER (WHERE status = 'entregado'), 0)::float8 AS cheques
          FROM commercial.load_guide_orders
         WHERE guide_id = ANY(?::uuid[])`,
       [ids],
     );
-    const c = crudo[0] as { cargados: number; entregados: number; efectivo: number; transferencia: number };
+    const c = crudo[0] as { cargados: number; entregados: number; efectivo: number; transferencia: number } & Record<'tarjeta' | 'creditos' | 'cheques', number>;
+    // [MCP.79] R2 Lo declarado por medio, sólo lo que tiene importe.
+    const declaredMedia: MediosDeclarados = {};
+    for (const m of MEDIOS_EN_ENTREGA) if (c2(c[m]) > 0) declaredMedia[m] = c2(c[m]);
     const cancelados = renglones.filter((o) => o.status === 'cargado' && o.order_cancelled);
 
     // [MCP.3.13] Una sola caja: la de las guías, o la del principal en las guías de recolección.
@@ -816,6 +965,7 @@ export class LoadGuideService {
       pending: c.cargados,
       declared_cash: c2(c.efectivo),
       declared_transfer: c2(c.transferencia),
+      declared_media: declaredMedia,
       pending_collection: r.por_cobrar,
       unexplained_difference: r.sin_explicar,
       transfers: renglones
@@ -850,7 +1000,7 @@ export class LoadGuideService {
         'l.id', 'l.folio', 'l.rider_user_id', 'ru.nombre as rider_name', 'l.branch',
         trx.raw(`to_char(l.business_date, 'YYYY-MM-DD') AS business_date`),
         'l.documents_total', 'l.declared_cash', 'l.declared_transfer', 'l.counted_cash', 'l.cash_difference', 'l.unexplained_difference',
-        'l.notes', 'l.liquidated_at', 'lu.nombre as liquidated_by_name', 'l.print_count',
+        'l.notes', 'l.counted_media', 'l.kepler_difference', 'l.incident_type', 'l.rules', 'l.liquidated_at', 'lu.nombre as liquidated_by_name', 'l.print_count',
         trx.raw(`(SELECT coalesce(array_agg(g.folio ORDER BY g.folio), '{}') FROM commercial.load_guides g
                    WHERE g.liquidation_id = l.id AND g.tenant_id = l.tenant_id) AS guide_folios`),
       )
@@ -871,6 +1021,11 @@ export class LoadGuideService {
       cash_difference: Number(r['cash_difference']),
       unexplained_difference: Number(r['unexplained_difference']),
       notes: (r['notes'] as string) ?? null,
+      counted_media: (r['counted_media'] as Record<string, number> | null) ?? null,
+      kepler_difference: r['kepler_difference'] == null ? null : Number(r['kepler_difference']),
+      incident_type: (r['incident_type'] as string | null) ?? null,
+      kepler_balanced: r['rules'] == null ? null : (r['rules'] as { balanced?: boolean }).balanced === true,
+      kepler_measured: r['rules'] == null ? null : (r['rules'] as { measured?: boolean }).measured === true,
       liquidated_at: new Date(r['liquidated_at'] as string).toISOString(),
       liquidated_by_name: (r['liquidated_by_name'] as string) ?? null,
       print_count: Number(r['print_count']) || 0,
@@ -1186,7 +1341,7 @@ export class LoadGuideService {
     // (con su motivo). Sólo `quitado` (antes de imprimir) no forma parte de la carga.
     type Renglon = {
       guide_id: string; order_id: string; status: LoadGuideOrderRow['status'];
-      cash_amount: string | null; transfer_amount: string | null; transfer_ref: string | null;
+      cash_amount: string | null; transfer_amount: string | null; transfer_ref: string | null; declared_media: MediosDeclarados | null;
       delivery_outcome: 'completo' | 'con_diferencia' | null; delivery_note: string | null; removed_reason: string | null;
       delivered_folio_digital: string | null;
     };
@@ -1194,7 +1349,7 @@ export class LoadGuideService {
       .whereIn('guide_id', rows.map((r) => r.id))
       .whereIn('status', ['cargado', 'entregado', 'no_entregado', 'regreso'])
       .orderBy('added_at')
-      .select('guide_id', 'order_id', 'status', 'cash_amount', 'transfer_amount', 'transfer_ref',
+      .select('guide_id', 'order_id', 'status', 'cash_amount', 'transfer_amount', 'transfer_ref', 'declared_media',
         'delivery_outcome', 'delivery_note', 'removed_reason', 'delivered_folio_digital')) as Renglon[];
     const pedidos = lgo.length
       ? await this.presale.pedidosParaGuias(trx, { almacenes: null, orderIds: lgo.map((x) => x.order_id) })
@@ -1226,6 +1381,7 @@ export class LoadGuideService {
           cash_amount: x.cash_amount == null ? null : Number(x.cash_amount),
           transfer_amount: x.transfer_amount == null ? null : Number(x.transfer_amount),
           transfer_ref: x.transfer_ref,
+          declared_media: x.declared_media ?? null,
           delivery_outcome: x.delivery_outcome,
           delivery_note: x.delivery_note,
           removed_reason: x.removed_reason,

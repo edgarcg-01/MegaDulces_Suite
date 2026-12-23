@@ -732,7 +732,7 @@ export class PresaleControlService {
               lg.id AS guide_id, lg.folio AS guide_folio, lg.status AS guide_status, lg.rider_name AS guide_rider_name,
               en.delivered_at, en.delivery_outcome, en.delivery_note, en.cash_amount, en.transfer_amount,
               en.transfer_ref, en.guide_folio AS delivery_guide_folio, en.delivered_by_name,
-              en.delivered_folio_digital,
+              en.delivered_folio_digital, en.declared_media AS delivery_declared_media,
               ${FALLIDOS_SQL} AS failed_attempts,
               bk.erp_customer_code AS branch_key_code,
               o.group_id, grp.group_code, grp.group_main_branch, grp.group_parts, grp.group_branches
@@ -772,7 +772,8 @@ export class PresaleControlService {
          -- [MCP.6] La entrega de conformidad (a lo más una: llave ux_lgo_pedido_entregado).
          LEFT JOIN LATERAL (
            SELECT e.delivered_at, e.delivery_outcome, e.delivery_note, e.cash_amount, e.transfer_amount,
-                  e.transfer_ref, eg.folio AS guide_folio, eu.nombre AS delivered_by_name, e.delivered_folio_digital
+                  e.transfer_ref, eg.folio AS guide_folio, eu.nombre AS delivered_by_name, e.delivered_folio_digital,
+                  e.declared_media
              FROM commercial.load_guide_orders e
              JOIN commercial.load_guides eg ON eg.id = e.guide_id AND eg.tenant_id = e.tenant_id
              LEFT JOIN identity.users eu ON eu.id = e.delivered_by AND eu.tenant_id = e.tenant_id
@@ -962,6 +963,8 @@ export class PresaleControlService {
               cash_amount: Number(f['cash_amount']),
               transfer_amount: Number(f['transfer_amount']),
               transfer_ref: (f['transfer_ref'] as string) ?? null,
+              // [MCP.79] R2 Tarjeta, crédito y cheque que declaró la vendedora.
+              declared_media: (f['delivery_declared_media'] as Partial<Record<'tarjeta' | 'creditos' | 'cheques', number>> | null) ?? null,
               guide_folio: f['delivery_guide_folio'] as string,
               folio_digital: f['delivered_folio_digital'] as string,
             }

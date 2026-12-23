@@ -91,12 +91,17 @@ export function motivoDelMotivo(codigo: unknown, nota: unknown): string | null {
   return codigo === 'otro' && String(nota ?? '').trim().length < 5 ? 'Escribe el motivo (mínimo 5 letras)' : null;
 }
 
-/** Cómo se cobró, según la entrega registrada en su guía. */
-export function comoSeCobro(g: { entregado: boolean; enGuia: boolean; efectivo: number | null; transferencia: number | null }): { medio: PresaleCollected; cobrado: number | null } {
+/**
+ * Cómo se cobró, según la entrega registrada en su guía. `[MCP.79]` R2 `otros` = tarjeta o cheque que declaró la
+ * vendedora: con alguno, el cobro es `otro_medio` (no «sin cobrar», que diría que el cliente no pagó). Una venta a
+ * CRÉDITO no entra: el cliente no pagó, y para devoluciones es «sin cobrar» (su nota baja lo que debe).
+ */
+export function comoSeCobro(g: { entregado: boolean; enGuia: boolean; efectivo: number | null; transferencia: number | null; otros?: number | null }): { medio: PresaleCollected; cobrado: number | null } {
   if (!g.entregado) return g.enGuia ? { medio: 'sin_cobrar', cobrado: 0 } : { medio: 'sin_dato', cobrado: null };
   const e = cent(g.efectivo ?? 0);
   const t = cent(g.transferencia ?? 0);
-  return { medio: e && t ? 'mixto' : e ? 'efectivo' : t ? 'transferencia' : 'sin_cobrar', cobrado: (e + t) / 100 };
+  const o = cent(g.otros ?? 0);
+  return { medio: o ? 'otro_medio' : e && t ? 'mixto' : e ? 'efectivo' : t ? 'transferencia' : 'sin_cobrar', cobrado: (e + t + o) / 100 };
 }
 
 /**
@@ -147,7 +152,7 @@ export function motivosParaCerrar(p: {
   if (cent(p.nota.importe) > cent(p.autorizado) + cent(TOLERANCIA)) m.push('La nota es por más de lo autorizado: cancélala en Kepler o registra otra devolución');
   if (cent(p.nota.importe) < cent(p.autorizado) - cent(TOLERANCIA) && !explica) m.push('La nota es por menos de lo autorizado: escribe por qué');
   if (!p.ligada && !explica) m.push('La nota no está ligada al ticket en Kepler: escribe por qué');
-  if (!['efectivo', 'sin_dinero'].includes(p.medio) || (p.medio === 'efectivo' && (p.cobro === 'transferencia' || p.cobro === 'mixto'))) {
+  if (!['efectivo', 'sin_dinero'].includes(p.medio) || (p.medio === 'efectivo' && (p.cobro === 'transferencia' || p.cobro === 'mixto' || p.cobro === 'otro_medio'))) {
     m.push('Por ahora sólo se regresa en efectivo lo que se cobró en efectivo: avisa a la encargada');
   }
   if (p.regresa != null && p.regresa > 0 && p.medio === 'sin_dinero') m.push('El cliente ya pagó esa parte: falta regresarle su dinero');
