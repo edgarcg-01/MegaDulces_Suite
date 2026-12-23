@@ -18,6 +18,14 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { CountUpDirective } from '../../../shared/directives/count-up.directive';
 import { StoreSocketService, type LabelPricesChanged } from '../store-socket.service';
 import { EstadoSnapshot, MotivoRespaldo, OrigenPrecio, ProductoPrecio, ResultadoBusqueda, SucursalVerificador, VerificadorService, causaRespaldo } from '../verificador.service';
+import { unidadLegible } from '@megadulces/contracts';
+
+/**
+ * `[VAC.MAY.1]` Cuántos escalones de mayoreo caben en la tarjeta: el de lo escaneado y el que le sigue. Con
+ * caja y bulto un producto puede traer más, y en un kiosco de pantalla fija la tarjeta no puede crecer sin
+ * dejar el precio fuera de la vista; los demás precios siguen en las píldoras de abajo.
+ */
+const MAYOREO_FILAS = 2;
 
 /**
  * El precio en dos partes: entero (grande) y centavos (chicos, arriba). Pura, para que el precio
@@ -277,7 +285,7 @@ export interface ConsultaHistorial {
                   @if (mayoreo().length) {
                     <div class="vf-mayoreo">
                       <div class="vf-may-titulo"><i class="pi pi-tags" aria-hidden="true"></i> Precio por mayoreo</div>
-                      @for (x of mayoreoConFoco(); track x.t.etiqueta) {
+                      @for (x of mayoreoConFoco(); track x.t.unidad ?? x.t.etiqueta) {
                         @let t = x.t;
                         @let pm = partes(t.precio_con_iva);
                         <div class="vf-may-row" [class.is-realza]="t.realza" [class.is-foco]="x.destacado">
@@ -319,7 +327,7 @@ export interface ConsultaHistorial {
                       <span class="vf-u-item">
                         <b>{{ unidadLabel(u.u) }}</b>
                         <span class="vf-u-precio"><span class="vf-peso">$</span>{{ pu.entero }}@if (pu.centavos) {<span class="vf-cent"><span class="vf-punto">.</span>{{ pu.centavos }}</span>}</span>
-                        @if (u.factor > 1 && unidadBase()) { <span class="vf-u-f">({{ u.factor }} {{ unidadBase() }})</span> }
+                        @if (u.factor > 1 && unidadBase()) { <span class="vf-u-f">({{ traeEnBase(u.factor, unidadBase()) }})</span> }
                       </span>
                     }
                   </div>
@@ -973,8 +981,11 @@ export class TiendaVerificadorComponent implements OnInit, OnDestroy {
    * Llegan ya filtrados por el backend: si un tier está acá, su umbral es real y su precio es
    * más barato que el unitario. La pantalla **pinta, no decide** — poner acá una segunda regla
    * sería tener la condición del mayoreo en dos lugares.
+   *
+   * `[VAC.MAY.1]` Son los de base y paquete (`mayoreo`) y los de las demás presentaciones
+   * (`mayoreo_otras`: caja, bulto, kg, cubeta), juntos y en ese orden. Se juntan, no se filtran.
    */
-  readonly mayoreo = computed(() => this.producto()?.mayoreo ?? []);
+  readonly mayoreo = computed(() => [...(this.producto()?.mayoreo ?? []), ...(this.producto()?.mayoreo_otras ?? [])]);
 
   /**
    * `[TDA.7]` El escalón que va en GRANDE es el de la unidad que se escaneó.
@@ -995,15 +1006,25 @@ export class TiendaVerificadorComponent implements OnInit, OnDestroy {
    * contestar "cuánto cuesta", incluido "y si llevo piezas". La etiquetera sí lo oculta porque
    * imprime en papel sin contexto; la diferencia es de ÉNFASIS, no de cifra — las cifras ahora
    * salen del mismo cálculo en las dos.
+   *
+   * `[VAC.MAY.1]` Cada escalón dice su presentación (`unidad`), así que se destaca el de la unidad
+   * escaneada tal cual: escanear la caja destaca el de la caja, y si lo escaneado no tiene mayoreo no se
+   * destaca ninguno (antes, con sólo `aplica_a`, escanear la caja destacaba el del paquete). Un escalón
+   * sin `unidad` (servidor o respaldo anteriores) sigue con `aplica_a`. Se muestran a lo más
+   * `MAYOREO_FILAS`: el destacado y el que le sigue en el orden de las presentaciones; las demás tienen
+   * su precio en las píldoras de abajo.
    */
   readonly mayoreoConFoco = computed(() => {
     const ts = this.mayoreo();
     if (!ts.length) return [];
+    const hero = this.unidadHero()?.u ?? null;
     const quiere: 'base' | 'paquete' =
       this.unidadHero()?.u === this.unidadBase() ? 'base' : 'paquete';
     return ts
-      .map((t) => ({ t, destacado: (t.aplica_a ?? 'base') === quiere }))
-      .sort((a, b) => Number(b.destacado) - Number(a.destacado));
+      .map((t, i) => ({ t, i, destacado: t.unidad ? t.unidad === hero : (t.aplica_a ?? 'base') === quiere }))
+      .sort((a, b) => Number(b.destacado) - Number(a.destacado) || a.i - b.i)
+      .slice(0, MAYOREO_FILAS)
+      .map(({ t, destacado }) => ({ t, destacado }));
   });
 
   readonly precioPrincipal = computed(() => this.unidadHero()?.precio_con_iva ?? null);
@@ -1545,14 +1566,29 @@ export class TiendaVerificadorComponent implements OnInit, OnDestroy {
     return partesPrecio(v);
   }
 
-  /** Mismo mapeo de `unidadLabel()` del HTML original. */
+  /**
+   * `[VAC.MAY.1]` Lo que trae una presentación, en la unidad base y con palabras: «20 piezas», «20 kg», y
+   * en peso cuando la base es un gramaje («10 kg», no «20 500», que es lo que se leía en el 70500).
+   */
+  traeEnBase(factor: number, base: string | null): string {
+    const b = String(base || '').trim().toUpperCase();
+    if (/^[0-9]+$/.test(b)) {
+      const g = factor * Number(b);
+      return g >= 1000 ? `${parseFloat((g / 1000).toFixed(3))} kg` : `${g} g`;
+    }
+    const l = unidadLegible(b);
+    return `${factor} ${l.conocida ? l.plural : b}`;
+  }
+
+  /**
+   * El nombre de una unidad para la pantalla. `[VAC.MAY.1]` Del diccionario común (`unidadLegible`, el
+   * de la etiqueta) y no de una copia propia: la copia sólo conocía cuatro y dejaba el rótulo crudo del
+   * ERP a la vista («500», «BTO», «CUB»). Lo que el diccionario no conoce sigue saliendo tal cual.
+   */
   unidadLabel(u: string): string {
-    const s = String(u || '').toUpperCase();
-    if (s === 'PZA') return 'Pieza';
-    if (s === 'PAQ') return 'Paquete';
-    if (s === 'CJA') return 'Caja';
-    if (s === 'KG') return 'Kilo';
-    return s || '';
+    const l = unidadLegible(u);
+    if (!l.conocida) return String(u || '').toUpperCase();
+    return /^[a-z]{3,}/.test(l.singular) ? l.singular[0].toUpperCase() + l.singular.slice(1) : l.singular;
   }
 
   private httpMsg(e: any): string {

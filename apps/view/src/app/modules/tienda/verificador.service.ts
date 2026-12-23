@@ -35,6 +35,11 @@ export interface ProductoPrecio {
    * "no se consultó": el backend descarta el tier sin umbral real en vez de inventar uno.
    */
   mayoreo: MayoreoTier[];
+  /**
+   * `[VAC.MAY.1]` Los escalones de las demás presentaciones (caja, bulto, kg, cubeta). Opcional: la caja de
+   * la Suite y el mostrador leen `mayoreo` («base y paquete») y no lo necesitan.
+   */
+  mayoreo_otras?: MayoreoTier[];
   /** Gramaje de la etiqueta ("50 g"), o `null` si el catálogo no lo tiene. */
   contenido: string | null;
   /**
@@ -378,6 +383,8 @@ export class VerificadorService {
             ieps_pct: r.ieps_pct ?? null,
             // `[TDA.4]` Vienen computados y filtrados por el backend: la pantalla pinta, no decide.
             mayoreo: Array.isArray(r.mayoreo) ? r.mayoreo : [],
+            // `[VAC.MAY.1]` Caja, bulto y demás. Un servidor anterior no lo manda: se lee vacío.
+            mayoreo_otras: Array.isArray(r.mayoreo_otras) ? r.mayoreo_otras : [],
             contenido: r.contenido ?? null,
             // `[TDA.8]` La llave del aviso en vivo. El backend la publica desde la misma fila de
             // etiqueta de la que sale el mayoreo.
@@ -461,6 +468,8 @@ export class VerificadorService {
         ...tasasDeItem(item),
         // `[TDA.4]` Se expande con la inversa que vive junto a su compresora, en el contrato.
         mayoreo: (item.m || []).map(expandirTier),
+        // `[VAC.MAY.1]` Formato 7. Una copia anterior no trae `mo` y se declara «formato anterior».
+        mayoreo_otras: (item.mo || []).map(expandirTier),
         contenido: item.g ?? null,
         // `[TDA.8]` El snapshot NO lleva product_id y no se inventa uno: desde el respaldo la
         // pantalla no puede casar un aviso, y eso se DECLARA con null. En la práctica casi no

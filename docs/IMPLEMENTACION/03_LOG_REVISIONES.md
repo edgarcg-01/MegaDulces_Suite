@@ -12,6 +12,50 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-23 — `[VAC.MAY.1]` El mayoreo del verificador sale de la misma vista que la etiquetera
+
+Checkpoint de Sistemas. Empezó con un reporte del mostrador: en el `70500` el mayoreo salía mal. Medido en pg-prod
+(sólo lectura, `system_identifier` verificado) y con el servicio mismo: el `KpService` de `origin/main` contra el
+nuevo, con una conexión de sólo lectura, sin levantar servidor.
+
+- **La causa no era un dato: eran dos reglas para el mismo acto.**
+  - La etiquetera arma el mayoreo con `analytics.v_label_presentations`: una fila por presentación, el tramo de
+    mostrador y un veredicto.
+  - El verificador lo armaba con `analytics.v_label_prices`: dos columnas, los niveles aplastados y sin veredicto.
+  - Los arreglos del verificador (`[TDA.4]`, `[VAC.PAQ.1]`, `[VAC.CUB.1]`) parchaban la segunda regla. Desde el
+    2026-10-07 (`[ETQ.NIV.1]`) la primera ya tenía resuelto lo que los dos últimos parchaban.
+- **El alcance, tiendas 01–08** (73,480 pares producto × tienda; 73,264 quedan iguales):
+  - 56 pares ganan el escalón del paquete;
+  - 61 dejan el tramo de un nivel de cliente por el de mostrador;
+  - 91 dejan de publicar un tramo incoherente con su lista;
+  - 8 sólo cambian la unidad a la que aplica el escalón;
+  - 7,442 productos ganan el de caja, bulto, kilo o cubeta;
+  - la clave `027112` deja de salir como `02711`.
+- **Lo que se movió:**
+  - la regla vive en `mayoreo-por-presentacion.ts` (pura, la misma en vivo y sin red);
+  - el verificador usa el diccionario común de unidades (`unidadLegible`) en vez de su copia;
+  - la migración `20261223102737` agrega el índice que la vista necesita para leer un producto sin barrer la
+    escalera. Sin él, un escaneo pasa de ~20 ms a 180–770 ms.
+- **Pruebas que cambiaron, con permiso** (ley 16): las de mayoreo de `kp.service.spec`, `kp-tasas-copia.spec` y
+  `verificador-procedencia.spec`. Se reescribieron porque leen otra vista. Ninguna afloja lo que pedía.
+- **Abierto:**
+  - `label-compute.js` (`[VAC.D1.1]`, 81 pares);
+  - `[CV.26]`;
+  - los 14 incoherentes, para Compras (`[VAC.MAY.2]`);
+  - la pantalla en un mostrador (`[VAC.VISUAL]`).
+
+**Lecciones.**
+- **Antes de arreglar una cifra, se busca quién más la publica.** `grep` de `mayoreo` en `apps/api` daba dos
+  vistas. Dos arreglos se hicieron sobre la de menos información cuando la etiquetera ya tenía el veredicto que les
+  faltaba. Si dos pantallas muestran la misma cifra, leen la misma vista y la arma la misma función (punto 141).
+- **Al cambiar la fuente, las pruebas de «no se publica» pasan solas.** Con la vista nueva, los fixtures viejos no
+  traían filas, y las guardas de `[TDA.4]` daban verde sin probar nada. Cada prueba negativa lleva ahora su control
+  positivo (punto 142).
+- **`LPAD` de Postgres recorta.** `LPAD('027112', 5, '0')` es `02711`: el relleno a 5 que servía para teclear sin
+  ceros convertía una clave en otra (GOTCHAS §106).
+- **El costo de leer una vista se mide antes de cambiarle la fuente a un camino caliente.** La vista de la etiquetera
+  servía para lotes; para un escaneo, sin índice, cuesta diez veces más. Se midió en prod antes del PR, no después.
+
 ## 2026-12-21 — `[VAC]` Los estados de la fase al día, y `[VAC.D1.1]` re-medido: la tabla ya no la llena un importer
 
 Checkpoint de Sistemas. Medido en pg-prod (sólo lectura, `system_identifier` verificado); `/api/health` sirve
