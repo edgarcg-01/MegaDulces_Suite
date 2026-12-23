@@ -572,12 +572,12 @@ y de ahí lo copian la caja y la ingesta.
       La regla vive en una sola pieza del contrato (`noCuentaContraKepler`), que usan el testigo y la pantalla.
     - **El historial de precios** se lee sólo cuando algo ya se movió, porque es la consulta cara. Se toma el renglón de
       esa sucursal y unidad que deja el precio de hoy, escrito después de la propuesta.
-    - **Decisiones tomadas en el código**, por confirmar con Francisco:
-      - otro valor tecleado vence lo aprobado al asentarse, y no se lee como «visto»;
-      - tecleado igual pero con algo calculado distinto se lee «visto», con casillas distintas;
-      - lo capturado a medias se queda aprobado sin tope de tiempo, y la bandeja dice dónde falta;
-      - el motivo del Concentrador y el tercer descuento no cuentan;
-      - lo aprobado que nunca se captura no vence por ahora.
+    - **Decisiones tomadas en el código**, confirmadas por Francisco el 2026-12-23 tal como se recomendaron:
+      - D-1.6.1: otro valor tecleado vence lo aprobado al asentarse, y no se lee como «visto»;
+      - D-1.6.2: tecleado igual pero con algo calculado distinto se lee «visto», con casillas distintas;
+      - D-1.6.3: lo capturado a medias se queda aprobado sin tope de tiempo, y la bandeja dice dónde falta;
+      - D-1.6.4: el motivo del Concentrador y el tercer descuento no cuentan;
+      - D-1.6.5: lo aprobado que nunca se captura no vence por ahora.
     - **Pantalla**:
       - en la bandeja, la columna «En Kepler» junto a lo aprobado (Igual · Distinto: valor · Sin dato · Falta);
       - en lo visto, cómo quedó;
@@ -754,6 +754,7 @@ por escrito.
 | 2026-12-21 | R1 · C2 (`[CPK.1.3]`, §4.13): la API para proponer, ver el plan y decidir, con las dos llaves repartidas por migración y D4 en la base. Prueba contra Postgres real, 9 de 9 con el rol de la app; siete mutantes en rojo. El reparto por rol, incluida la jefatura de zona de `direccion`, lo confirmó Francisco el 2026-12-22. Sin pantalla todavía | Claude |
 | 2026-12-23 | R1 · C3 (`[CPK.1.4]`, §4.14): la pestaña «Cambios» del Catálogo, con la bandeja para decidir y la captura para proponer. El servidor suma la evidencia (PDF o foto al almacenamiento privado, abierta con un enlace que caduca), el nombre del proveedor y «lo propuse yo», y sus mensajes salen en palabras de pantalla. Tras una revisión de diseño con ojos nuevos: «Proponer y aprobar» cuando trae la lista, la captura se queda para el siguiente producto de la misma lista, lo tecleado no se pierde, el resumen de antes y después arriba de la ventana y el historial plegado. Pruebas: servidor 29 de 29 y 10 de 10 contra Postgres; pantalla 12 de 12 montada y 20 de funciones puras; diecisiete mutantes en rojo. Las dos pantallas pasan `check:pantalla` (13 reglas). **Sin validación visual**: falta mirarla en escritorio, Fold y celular con la Suite local. ⚠️ Lo aprobado bloquea el producto hasta `[CPK.1.6]` (§4.14) | Claude |
 | 2026-12-23 | R1 · testigo (`[CPK.1.6]`, §4.15): lo aprobado se cierra solo cuando se ve en Kepler, o vence si quedó otro valor, y el producto se libera. Crítica de Codex en sólo lectura antes del código, con sus nueve hallazgos aplicados. Pruebas: servidor 15 de 15 puras, 58 de 58 con Postgres local (5 nuevas del testigo); pantalla 54 de 54 (10 nuevas); once mutantes en rojo. Sin migración. **Sin validación visual** y sin un cambio real capturado: falta verlo con Mario | Claude |
+| 2026-12-23 | Francisco confirma las cinco decisiones del testigo (D-1.6.1 a D-1.6.5, §4.15) tal como se recomendaron | Francisco con Claude |
 
 ---
 
