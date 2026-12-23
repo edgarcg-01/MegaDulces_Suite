@@ -217,6 +217,8 @@ export const comercialHomeGuard: CanActivateFn = landingRedirectGuard(COMERCIAL_
 
 /** `[MKT.0]` Promociones y Promos ERP salieron de COMERCIAL_LANDING y viven acá. */
 export const MKT_LANDING: LandingCandidate[] = withTreeCandidates('mkt', [
+  // `[PAM.1.5]` R1.1 Quien gestiona acuerdos abre en el calendario del mes; quien sólo ve sigue en el Ranking.
+  { perm: Permission.MKT_AGREEMENTS_GESTIONAR, url: '/mkt/calendario' },
   // [MKT.11] El ranking semanal es la superficie que Mercadotecnia usa; el motor de promociones está vacío.
   { perm: Permission.MKT_AGREEMENTS_VER, url: '/mkt/ranking' },
   // [MKT.57] Los descuentos de caja (datos reales) antes que el motor de la Suite (0 filas).

@@ -265,7 +265,7 @@ import {
     .rc-vacio .rc-vacio-sigue { font-size: var(--fs-sm); }
     .rc-folios { display: flex; flex-direction: column; gap: var(--sp-2); }
     .rc-folio-btn { justify-content: flex-start; min-height: 2.75rem; }
-    .rc-hecho { margin: 0; font-size: var(--fs-sm); color: var(--ok-fg); }
+    .rc-hecho { margin: 0; font-size: var(--fs-sm); color: var(--ok-soft-fg); }
     .rc-tarea { border: 1px solid var(--border-color); border-radius: var(--r-lg); background: var(--card-bg); padding: var(--sp-4); }
     .rc-tipo { margin: 0 0 var(--sp-1); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
     .rc-producto { margin: 0; font-size: var(--fs-h2); font-weight: 700; line-height: 1.2; color: var(--text-main); }

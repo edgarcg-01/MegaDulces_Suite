@@ -1,0 +1,549 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, OnInit, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
+import { Location } from '@angular/common';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ButtonModule } from 'primeng/button';
+import { InputTextModule } from 'primeng/inputtext';
+import { TableModule } from 'primeng/table';
+import { TagModule } from 'primeng/tag';
+import { TextareaModule } from 'primeng/textarea';
+import { ToastModule } from 'primeng/toast';
+import { MessageService } from 'primeng/api';
+import { filtrarPorBusqueda } from '@megadulces/ui-web';
+import type {
+  ProductPriceChangeActionResultDto,
+  ProductPriceChangeDetailDto,
+  ProductPriceChangeListDto,
+  ProductPriceChangeStatus,
+  ProductPriceChangeSummaryDto,
+} from '@megadulces/contracts';
+import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
+import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
+import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
+import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
+import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
+import { AuthService } from '../../../core/services/auth.service';
+import { Permission } from '../../../core/constants/permissions';
+import { CatalogoMenuComponent } from './catalogo-menu.component';
+import { CambiosPrecioService } from '../cambios-precio.service';
+import {
+  ESTADO_TEXTO,
+  ESTADOS_DEL_FILTRO,
+  agruparPlan,
+  fechaMx,
+  motivoDelCambio,
+  resumenDelPlan,
+  haceCuanto,
+  impuestosDelPrecio,
+  queCambia,
+  queSigue,
+  sucursalesTexto,
+  type LineaDelResumen,
+  type RenglonDelPlan,
+} from '../cambios-precio';
+
+type Nota = { accion: 'rechazar' | 'cancelar'; texto: string } | null;
+/** Cuántos cambios trae la lista de una vez (el tope del servidor). Si hay más, la pantalla lo dice: «Por aprobar» trae los más antiguos; lo demás, los más recientes. */
+const TOPE_DE_LA_LISTA = 200;
+
+/**
+ * `[CPK.1.4]` — **Cambios de costo y precio** (bandeja). Pregunta: «¿qué cambios de costo y precio esperan decisión?».
+ * Ficha de pantalla: `FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER.md` §4.14.
+ *
+ *  · Arriba, cuántos esperan decisión y hace cuánto espera el más antiguo; la lista «Por aprobar», del más antiguo al
+ *    más nuevo. Lo ya decidido queda a un clic, con su conteo.
+ *  · La fila abre la ventana con el plan (cada casilla en palabras), la evidencia, la historia y las acciones. Aprobar
+ *    es el botón principal; rechazar y cancelar piden nota. A quien lo propuso no se le ofrece decidir (el servidor
+ *    también lo niega).
+ *  · ⛔ En R1 la Suite no escribe en Kepler: aprobado, el cambio dice «Captúralo en el Concentrador de Kepler».
+ */
+@Component({
+  selector: 'app-compras-cambios-precio',
+  standalone: true,
+  imports: [
+    FormsModule, RouterLink, ButtonModule, InputTextModule, TableModule, TagModule, TextareaModule, ToastModule,
+    LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SegmentedComponent, SidePeekComponent, CatalogoMenuComponent,
+  ],
+  providers: [MessageService],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <p-toast />
+    <div class="surf-page cpc">
+      <header class="surf-page-head">
+        <div class="surf-page-head-text">
+          <h1>Cambios de costo y precio</h1>
+          <p class="surf-page-sub"><app-freshness-pill measures="fetch" [since]="cargadoEn()" /></p>
+        </div>
+        @if (puedeProponer()) {
+          <a pButton routerLink="/compras/catalogo/cambios/nuevo" class="p-button-outlined p-button-sm">
+            <i class="pi pi-plus" aria-hidden="true"></i><span class="p-button-label">Proponer cambio</span>
+          </a>
+        }
+      </header>
+
+      <app-catalogo-menu />
+
+      @if (datos() && !error()) {
+        <app-metric-strip [items]="kpis()" density="compact" [instant]="true" ariaLabel="Cambios por aprobar" (drill)="irAlMasAntiguo()" />
+      }
+
+      <div class="cpc-barra">
+        <app-segmented [options]="opcionesEstado()" [value]="estado()" (valueChange)="cambiarEstado($event)" ariaLabel="Estado del cambio" />
+        <input pInputText type="search" class="cpc-buscar" [ngModel]="q()" (ngModelChange)="buscar($event)"
+               placeholder="Buscar folio, SKU, producto o motivo" aria-label="Buscar folio, SKU, producto o motivo"
+               autocomplete="off" enterkeyhint="search" />
+        @if (datos()) {
+          <span class="cpc-cuenta" aria-live="polite">{{ filtrados().length }} de {{ datos()!.total }}</span>
+        }
+      </div>
+
+      <app-load-state class="dt-scope" [loading]="cargando()" [error]="error()" [isEmpty]="!!datos() && datos()!.items.length === 0"
+                      [skeletonRows]="5" emptyIcon="pi-check-circle" [emptyTitle]="vacioTitulo()"
+                      [emptyCta]="puedeProponer() ? 'Proponer cambio' : null" (cta)="irANuevo()" (retry)="cargar()">
+        <p-table [value]="filtrados()" dataKey="id" class="dt-stack surf-table surf-table--plain surf-table--sticky" size="small"
+                 [rowHover]="true" [tableStyle]="{ 'min-width': '48rem' }" sortField="proposed_at" [sortOrder]="orden()"
+                 selectionMode="single" [selection]="filaSel()" (onRowSelect)="abrir($any($event).data.id)" (onRowUnselect)="abrir($any($event).data.id)">
+          <ng-template #header>
+            <tr>
+              <th>Folio</th>
+              <th pSortableColumn="product_code">Producto <p-sort-icon field="product_code" /></th>
+              <th>Qué cambia</th>
+              <th>Motivo</th>
+              <th pSortableColumn="proposed_by">Propuso <p-sort-icon field="proposed_by" /></th>
+              <th pSortableColumn="proposed_at">Fecha <p-sort-icon field="proposed_at" /></th>
+            </tr>
+          </ng-template>
+          <ng-template #body let-c>
+            <tr [pSelectableRow]="c" [class.cpc-sel]="sel()?.id === c.id">
+              <td role="cell" data-label="Folio">
+                <span class="cpc-folio">{{ c.folio }}</span>
+              </td>
+              <td role="cell" data-label="Producto">
+                <div class="cpc-celda"><span>{{ c.description || 'Sin descripción' }}</span><span class="cpc-sub">SKU {{ c.product_code }}</span></div>
+              </td>
+              <td role="cell" data-label="Qué cambia">{{ queCambia(c.kind, c.branch) }}</td>
+              <td role="cell" data-label="Motivo">{{ c.reason }}</td>
+              <td role="cell" data-label="Propuso">
+                <div class="cpc-celda"><span>{{ c.proposed_by ?? '—' }}</span>@if (c.proposed_by_me) { <span class="cpc-sub">Tú</span> }</div>
+              </td>
+              <td role="cell" data-label="Fecha">
+                <div class="cpc-celda"><span>{{ haceCuanto(c.proposed_at) }}</span><span class="cpc-sub">{{ fechaMx(c.proposed_at) }}</span></div>
+              </td>
+            </tr>
+          </ng-template>
+          <ng-template #emptymessage>
+            <tr><td colspan="6" class="cpc-nota">Ningún cambio con esa búsqueda.</td></tr>
+          </ng-template>
+        </p-table>
+        @if (datos(); as d) {
+          @if (d.total > d.items.length) {
+            <p class="cpc-nota">Se ven los {{ d.items.length }} {{ estado() === 'proposed' ? 'más antiguos' : 'más recientes' }} de {{ d.total }}: el buscador mira sólo ésos.</p>
+          }
+        }
+      </app-load-state>
+
+      <app-side-peek [open]="!!sel()" (openChange)="!$event && cerrar()" [width]="560"
+                     [title]="sel() ? sel()!.folio + ' · ' + queCambia(sel()!.kind, sel()!.branch) : 'Cambio'"
+                     [subtitle]="sel() ? (sel()!.description || 'Sin descripción') + ' · SKU ' + sel()!.product_code : null"
+                     [sucio]="!!nota()?.texto">
+        @if (detalleError(); as e) {
+          <p class="cpc-error" role="alert">{{ e }}</p>
+        }
+        @if (sel(); as c) {
+          <div class="cpc-peek">
+            <section class="cpc-estado">
+              <p-tag [value]="estadoTexto(c.status)" [severity]="c.status === 'expired' ? 'danger' : 'secondary'" />
+              <span>{{ queSigue(c.status) }}</span>
+            </section>
+
+            <dl class="cpc-datos">
+              <div><dt>Motivo</dt><dd>{{ c.reason }}</dd></div>
+              <div><dt>Propuso</dt><dd>{{ c.proposed_by ?? '—' }} · {{ fechaMx(c.proposed_at) }}</dd></div>
+              @if (c.decided_at) {
+                <div><dt>Decidió</dt><dd>{{ c.decided_by ?? '—' }} · {{ fechaMx(c.decided_at) }}@if (c.decision_note) { · «{{ c.decision_note }}» }</dd></div>
+              }
+              <div><dt>Lista o factura</dt>
+                <dd>
+                  @if (c.evidence_view_url) {
+                    <a [href]="c.evidence_view_url" target="_blank" rel="noopener noreferrer"><i class="pi pi-file" aria-hidden="true"></i> Abrir</a>
+                  } @else if (c.evidence_url) {
+                    <span class="cpc-sub">No se pudo abrir.</span>
+                    <button pButton type="button" class="p-button-text p-button-sm" (click)="abrir(c.id)"><span class="p-button-label">Volver a abrir</span></button>
+                  } @else {
+                    <span class="cpc-sub">Sin lista adjunta</span>
+                  }
+                </dd>
+              </div>
+            </dl>
+
+            <section aria-labelledby="cpc-plan-t">
+              <h2 id="cpc-plan-t" class="cpc-h2">{{ tituloDelPlan() }}</h2>
+              <p class="cpc-sub">Costos sin impuestos · precios {{ impuestos() }}</p>
+              @if (resumen().length) {
+                <ul class="cpc-resumen">
+                  @for (l of resumen(); track l.rotulo) {
+                    <li><span>{{ l.rotulo }}</span> <span class="cpc-num">{{ l.antes }} → <strong>{{ l.despues }}</strong></span>@if (l.cambio) { <span class="cpc-sub cpc-num">{{ l.cambio }}</span> }</li>
+                  }
+                </ul>
+              }
+              <div class="dt-scope">
+              <p-table [value]="lasQueCambian()" dataKey="clave" class="dt-stack surf-table surf-table--plain" size="small">
+                <ng-template #header>
+                  <tr><th>Casilla</th><th class="comm-num">Antes</th><th class="comm-num">Después</th><th>Sucursales</th></tr>
+                </ng-template>
+                <ng-template #body let-r>
+                  <tr>
+                    <td role="cell" data-label="Casilla">{{ r.rotulo }}</td>
+                    <td role="cell" data-label="Antes" class="comm-num">{{ r.antes }}</td>
+                    <td role="cell" data-label="Después" class="comm-num cpc-nuevo">{{ r.despues }}</td>
+                    <td role="cell" data-label="Sucursales">{{ sucursales(r) }}</td>
+                  </tr>
+                </ng-template>
+                <ng-template #footer>
+                  <tr><td colspan="4" class="cpc-sub">{{ c.fields_total }} casillas en {{ c.servers.length }} sucursales</td></tr>
+                </ng-template>
+                <ng-template #emptymessage>
+                  <tr><td colspan="4" class="cpc-nota">Sin casillas que cambien.</td></tr>
+                </ng-template>
+              </p-table>
+              </div>
+              @if (historial().length) {
+                <details class="cpc-historial">
+                  <summary>Historial de precios de Kepler ({{ historial().length }})</summary>
+                  <div class="dt-scope">
+                    <p-table [value]="historial()" dataKey="clave" class="dt-stack surf-table surf-table--plain" size="small">
+                      <ng-template #header>
+                        <tr><th>Casilla</th><th class="comm-num">Antes</th><th class="comm-num">Después</th><th>Sucursales</th></tr>
+                      </ng-template>
+                      <ng-template #body let-r>
+                        <tr>
+                          <td role="cell" data-label="Casilla">{{ r.rotulo }}</td>
+                          <td role="cell" data-label="Antes" class="comm-num">{{ r.antes }}</td>
+                          <td role="cell" data-label="Después" class="comm-num">{{ r.despues }}</td>
+                          <td role="cell" data-label="Sucursales">{{ sucursales(r) }}</td>
+                        </tr>
+                      </ng-template>
+                    </p-table>
+                  </div>
+                </details>
+              }
+            </section>
+
+            <section aria-labelledby="cpc-hist-t">
+              <h2 id="cpc-hist-t" class="cpc-h2">Historia</h2>
+              <ol class="cpc-hist">
+                @for (h of c.history; track $index) {
+                  <li>
+                    <span class="cpc-hist-a">{{ estadoTexto($any(h.to)) }}</span>
+                    <span class="cpc-sub">{{ h.who ?? '—' }} · {{ fechaMx(h.at) }}</span>
+                    @if (h.reason) { <span class="cpc-sub">«{{ h.reason }}»</span> }
+                  </li>
+                }
+              </ol>
+              @if (!c.history_complete) { <p class="cpc-sub">La historia no trae cómo nació este cambio.</p> }
+            </section>
+
+            @if (nota(); as n) {
+              <section class="cpc-nota-caja">
+                <label for="cpc-nota-txt">{{ n.accion === 'rechazar' ? 'Por qué se rechaza' : 'Por qué se cancela' }}</label>
+                <textarea #notaTxt pTextarea id="cpc-nota-txt" rows="2" maxlength="500" [ngModel]="n.texto" (ngModelChange)="escribirNota($event)"></textarea>
+                <div class="cpc-acciones">
+                  <button pButton type="button" class="p-button-sm p-button-outlined p-button-danger" [disabled]="enviando() || n.texto.trim().length < 3" (click)="confirmarNota()">
+                    <span class="p-button-label">{{ n.accion === 'rechazar' ? 'Rechazar cambio' : 'Cancelar cambio' }}</span>
+                  </button>
+                  <button pButton type="button" class="p-button-sm p-button-text" (click)="nota.set(null)"><span class="p-button-label">Volver</span></button>
+                </div>
+              </section>
+            } @else if (puedeDecidir() || puedeCancelar()) {
+              <div class="cpc-acciones cpc-acciones--pie">
+                @if (puedeDecidir()) {
+                  <button pButton type="button" class="p-button-sm" [disabled]="enviando()" (click)="aprobar()">
+                    <i class="pi pi-check" aria-hidden="true"></i><span class="p-button-label">Aprobar</span>
+                  </button>
+                  <button pButton type="button" class="p-button-sm p-button-outlined" [disabled]="enviando()" (click)="pedirNota('rechazar')">
+                    <span class="p-button-label">Rechazar</span>
+                  </button>
+                }
+                @if (puedeCancelar()) {
+                  <button pButton type="button" class="p-button-sm p-button-text cpc-lejos" [disabled]="enviando()" (click)="pedirNota('cancelar')">
+                    <span class="p-button-label">Cancelar cambio</span>
+                  </button>
+                }
+              </div>
+            } @else if (c.status === 'proposed' && c.proposed_by_me) {
+              <p class="cpc-sub">Lo propusiste tú: lo decide otra persona.</p>
+            }
+          </div>
+        } @else if (cargandoDetalle()) {
+          <p class="cpc-sub" role="status">Cargando el cambio…</p>
+        }
+      </app-side-peek>
+    </div>
+  `,
+  styles: [`
+    :host { display: block; }
+    .cpc-barra { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin: var(--sp-3) 0; }
+    .cpc-buscar { flex: 1 1 16rem; min-width: 0; }
+    .cpc-cuenta { color: var(--text-muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+    .cpc-folio { font-weight: 600; }
+    .cpc-celda { display: flex; flex-direction: column; gap: 2px; }
+    .cpc-sub { color: var(--text-muted); font-size: var(--fs-sm); }
+    .cpc-nota { color: var(--text-muted); font-size: var(--fs-sm); padding: var(--sp-2) 0; }
+    .cpc-error { color: var(--bad-fg); font-size: var(--fs-sm); }
+    tr.cpc-sel > td { background: var(--overlay-selected); }
+    .cpc-resumen { list-style: none; margin: var(--sp-2) 0 var(--sp-3); padding: 0; display: grid; gap: var(--sp-1); }
+    .cpc-resumen li { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: baseline; }
+    .cpc-num { font-variant-numeric: tabular-nums; }
+    .cpc-historial { margin-top: var(--sp-3); }
+    .cpc-historial summary { cursor: pointer; font-size: var(--fs-sm); color: var(--text-muted); }
+    .cpc-peek { display: flex; flex-direction: column; gap: var(--sp-5); }
+    .cpc-estado { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+    .cpc-datos { display: grid; gap: var(--sp-2); margin: 0; }
+    .cpc-datos > div { display: grid; grid-template-columns: 9rem 1fr; gap: var(--sp-3); }
+    .cpc-datos dt { color: var(--text-muted); font-size: var(--fs-sm); }
+    .cpc-datos dd { margin: 0; }
+    .cpc-h2 { font-size: var(--fs-body); font-weight: 600; margin: 0 0 var(--sp-1); }
+    .cpc-nuevo { font-weight: 600; }
+    .cpc-hist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+    .cpc-hist li { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: baseline; }
+    .cpc-hist-a { font-weight: 600; }
+    .cpc-nota-caja { display: grid; gap: var(--sp-2); }
+    .cpc-acciones { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+    .cpc-acciones--pie { position: sticky; bottom: 0; padding: var(--sp-3) 0 calc(var(--sp-3) + env(safe-area-inset-bottom)); background: var(--card-bg); border-top: 1px solid var(--border-color); }
+    .cpc-lejos { margin-left: auto; }
+    @container densetable (max-width: 34rem) { .cpc-datos > div { grid-template-columns: 1fr; gap: 0; } }
+  `],
+})
+export class ComprasCambiosPrecioComponent implements OnInit {
+  private readonly svc = inject(CambiosPrecioService);
+  private readonly auth = inject(AuthService);
+  private readonly toast = inject(MessageService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly location = inject(Location);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly notaTxt = viewChild<ElementRef<HTMLTextAreaElement>>('notaTxt');
+
+  readonly queCambia = queCambia;
+  readonly queSigue = queSigue;
+  readonly fechaMx = fechaMx;
+  readonly haceCuanto = haceCuanto;
+
+  readonly estado = signal<ProductPriceChangeStatus>('proposed');
+  readonly q = signal('');
+  readonly datos = signal<ProductPriceChangeListDto | null>(null);
+  readonly cargando = signal(false);
+  readonly error = signal<string | null>(null);
+  readonly cargadoEn = signal<Date | null>(null);
+  readonly sel = signal<ProductPriceChangeDetailDto | null>(null);
+  readonly cargandoDetalle = signal(false);
+  readonly detalleError = signal<string | null>(null);
+  readonly nota = signal<Nota>(null);
+  readonly enviando = signal(false);
+
+  private tiene(p: Permission): boolean {
+    return this.auth.user()?.permissions?.[p] === true;
+  }
+  readonly puedeProponer = computed(() => this.tiene(Permission.COMMERCIAL_PRICE_CHANGE_PROPONER));
+  readonly puedeAprobar = computed(() => this.tiene(Permission.COMMERCIAL_PRICE_CHANGE_APROBAR));
+
+  /** Lo que espera decisión, del más antiguo al más nuevo; lo ya decidido, lo más reciente primero. */
+  readonly orden = computed(() => (this.estado() === 'proposed' ? 1 : -1));
+
+  /** La fila del cambio abierto: la tabla la marca y las flechas siguen desde ahí (Enter abre la que tiene el foco). */
+  readonly filaSel = computed(() => {
+    const id = this.sel()?.id;
+    return (id && this.datos()?.items.find((c) => c.id === id)) || null;
+  });
+
+  readonly filtrados = computed<ProductPriceChangeSummaryDto[]>(() =>
+    filtrarPorBusqueda(this.datos()?.items ?? [], this.q(), (c) => [c.folio, c.product_code, c.description, c.reason, c.proposed_by]));
+
+  readonly opcionesEstado = computed<SegOption[]>(() => {
+    const n = this.datos()?.by_status;
+    return ESTADOS_DEL_FILTRO
+      // «Visto en Kepler» llega con la comparación contra el Concentrador: sin ninguno, no se ofrece.
+      .filter((s) => s !== 'captured' || (n?.captured ?? 0) > 0)
+      .map((s) => ({ label: ESTADO_TEXTO[s], value: s, count: n ? n[s] : undefined }));
+  });
+
+  readonly kpis = computed<MetricStripItem[]>(() => {
+    const d = this.datos();
+    const pendientes = d?.by_status.proposed ?? 0;
+    // Los que propuso quien mira no los decide él: se dice cuántos son, si la lista está completa en pantalla.
+    const completa = this.estado() === 'proposed' && !!d && d.total === d.items.length;
+    const mios = completa ? d.items.filter((c) => c.proposed_by_me).length : 0;
+    const items: MetricStripItem[] = [{ label: 'Por aprobar', value: pendientes, format: 'number', ...(mios ? { sub: `${mios} los propusiste tú` } : {}) }];
+    // El más antiguo sólo se afirma si la lista «Por aprobar» está completa en pantalla.
+    if (this.estado() === 'proposed' && d && d.total === d.items.length && d.items.length) {
+      const viejo = [...d.items].sort((a, b) => a.proposed_at.localeCompare(b.proposed_at))[0];
+      items.push({ label: 'Espera desde', value: haceCuanto(viejo.proposed_at), format: 'text', sub: viejo.folio, drill: 'antiguo', drillLabel: `Ver el cambio ${viejo.folio}` });
+    }
+    return items;
+  });
+
+  readonly vacioTitulo = computed(() => (this.estado() === 'proposed' ? 'Nada pendiente' : `Ningún cambio ${ESTADO_TEXTO[this.estado()].toLowerCase()}`));
+
+  readonly plan = computed<RenglonDelPlan[]>(() => {
+    const c = this.sel();
+    return c ? agruparPlan(c.servers, c.units, c.supplier_names) : [];
+  });
+  readonly lasQueCambian = computed(() => this.plan().filter((r) => !r.historial));
+  readonly historial = computed(() => this.plan().filter((r) => r.historial));
+  /** Arriba del plan, sólo lo que cambia de la ficha: antes, después y cuánto se mueve. */
+  readonly resumen = computed<LineaDelResumen[]>(() => {
+    const c = this.sel();
+    return c ? resumenDelPlan(c.servers, c.units) : [];
+  });
+  /** Lo rechazado, cancelado o vencido no cambia nada: se dice que es lo que se propuso. */
+  readonly tituloDelPlan = computed(() => {
+    const s = this.sel()?.status;
+    if (s === 'proposed' || s === 'approved') return 'Lo que cambia en Kepler';
+    if (s === 'captured') return 'Lo que cambió en Kepler';
+    return 'Lo que se propuso';
+  });
+  readonly impuestos = computed(() => {
+    const c = this.sel();
+    return c ? impuestosDelPrecio(c.iva, c.ieps) : '';
+  });
+
+  readonly puedeDecidir = computed(() => {
+    const c = this.sel();
+    return !!c && c.status === 'proposed' && !c.proposed_by_me && this.puedeAprobar();
+  });
+  readonly puedeCancelar = computed(() => {
+    const c = this.sel();
+    return !!c && (c.status === 'proposed' || c.status === 'approved') && (c.proposed_by_me || this.puedeAprobar());
+  });
+
+  ngOnInit(): void {
+    const qp = this.route.snapshot.queryParamMap;
+    const e = qp.get('estado') as ProductPriceChangeStatus | null;
+    if (e && ESTADOS_DEL_FILTRO.includes(e)) this.estado.set(e);
+    this.q.set(qp.get('q') ?? '');
+    this.cargar();
+    const id = qp.get('cambio');
+    if (id) this.abrir(id);
+  }
+
+  cargar(): void {
+    this.cargando.set(true);
+    this.error.set(null);
+    this.svc.lista({ status: this.estado(), limit: TOPE_DE_LA_LISTA }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => { this.datos.set(d); this.cargadoEn.set(new Date()); this.cargando.set(false); },
+      error: (e) => { this.error.set(motivoDelCambio(e, 'ver los cambios de precio')); this.cargando.set(false); },
+    });
+  }
+
+  cambiarEstado(v: string): void {
+    this.estado.set(v as ProductPriceChangeStatus);
+    this.datos.set(null);
+    this.guardarEnDireccion();
+    this.cargar();
+  }
+
+  buscar(v: string): void {
+    this.q.set(v);
+    this.guardarEnDireccion();
+  }
+
+  estadoTexto(s: ProductPriceChangeStatus): string {
+    return ESTADO_TEXTO[s] ?? s;
+  }
+
+  sucursales(r: RenglonDelPlan): string {
+    return sucursalesTexto(r.sucursales, this.sel()?.servers.length ?? 0);
+  }
+
+  abrir(id: string): void {
+    this.nota.set(null);
+    this.detalleError.set(null);
+    this.cargandoDetalle.set(true);
+    this.svc.detalle(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (d) => { this.sel.set(d); this.cargandoDetalle.set(false); this.guardarEnDireccion(); },
+      error: (e) => { this.detalleError.set(motivoDelCambio(e, 'ver los cambios de precio')); this.cargandoDetalle.set(false); },
+    });
+  }
+
+  cerrar(): void {
+    this.sel.set(null);
+    this.nota.set(null);
+    this.guardarEnDireccion();
+  }
+
+  irAlMasAntiguo(): void {
+    const d = this.datos();
+    if (!d?.items.length) return;
+    this.abrir([...d.items].sort((a, b) => a.proposed_at.localeCompare(b.proposed_at))[0].id);
+  }
+
+  irANuevo(): void {
+    void this.router.navigate(['/compras/catalogo/cambios/nuevo']);
+  }
+
+  /** Rechazar o cancelar piden por qué: el foco va directo a la nota. */
+  pedirNota(accion: 'rechazar' | 'cancelar'): void {
+    this.nota.set({ accion, texto: '' });
+    afterNextRender(() => this.notaTxt()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  escribirNota(t: string): void {
+    const n = this.nota();
+    if (n) this.nota.set({ ...n, texto: t });
+  }
+
+  aprobar(): void {
+    const c = this.sel();
+    if (!c || this.enviando()) return;
+    this.enviando.set(true); // síncrono en el primer clic: el doble clic no repite
+    this.svc.aprobar(c.id).subscribe({ next: (r) => this.resuelto(r, true), error: (e) => this.fallo(e, 'aprobar cambios de precio') });
+  }
+
+  confirmarNota(): void {
+    const c = this.sel();
+    const n = this.nota();
+    if (!c || !n || this.enviando()) return;
+    this.enviando.set(true);
+    const dto = { note: n.texto.trim() };
+    const pedido = n.accion === 'rechazar' ? this.svc.rechazar(c.id, dto) : this.svc.cancelar(c.id, dto);
+    pedido.subscribe({
+      next: (r) => this.resuelto(r, n.accion === 'rechazar'),
+      error: (e) => this.fallo(e, n.accion === 'rechazar' ? 'rechazar cambios de precio' : 'cancelar este cambio'),
+    });
+  }
+
+  /** Resuelto uno: se avisa, se recarga y, en la bandeja, el foco pasa al siguiente que espera decisión. */
+  private resuelto(r: ProductPriceChangeActionResultDto, pasarAlSiguiente: boolean): void {
+    this.enviando.set(false);
+    this.nota.set(null);
+    const vencido = r.outcome === 'expired';
+    this.toast.add({
+      severity: vencido ? 'warn' : 'success',
+      summary: vencido ? `${r.folio} se venció` : `${r.folio}: ${ESTADO_TEXTO[r.status].toLowerCase()}`,
+      detail: vencido ? 'Kepler cambió desde que se propuso. Propónlo de nuevo.' : r.message,
+    });
+    const siguiente = pasarAlSiguiente && this.estado() === 'proposed'
+      ? [...(this.datos()?.items ?? [])].sort((a, b) => a.proposed_at.localeCompare(b.proposed_at)).find((x) => x.id !== r.id && x.status === 'proposed' && !x.proposed_by_me)
+      : undefined;
+    this.cargar();
+    if (siguiente) this.abrir(siguiente.id);
+    else this.abrir(r.id);
+  }
+
+  private fallo(e: unknown, accion: string): void {
+    this.enviando.set(false);
+    this.toast.add({ severity: 'error', summary: 'No se guardó la decisión', detail: motivoDelCambio(e, accion) });
+  }
+
+  private guardarEnDireccion(): void {
+    const params: Record<string, string> = {};
+    if (this.estado() !== 'proposed') params['estado'] = this.estado();
+    if (this.q().trim()) params['q'] = this.q().trim();
+    const sel = this.sel();
+    if (sel) params['cambio'] = sel.id;
+    const url = this.router.createUrlTree([], { relativeTo: this.route, queryParams: params }).toString();
+    this.location.replaceState(url);
+  }
+}

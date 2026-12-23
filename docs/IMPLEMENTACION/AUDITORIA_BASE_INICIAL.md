@@ -1849,3 +1849,38 @@ precio, con el visto de Contabilidad sobre si el costo de la ficha lleva IEPS (D
   fichas;
 - quién hace los ajustes entre 1.08;
 - el efecto en pesos sobre la valuación y las comisiones.
+
+## Addendum — `AUD-DAT.48`: el gasto que escribe la Suite no suma sus «cargos sin IVA» al acumulado del acreedor, y cancelarlo a mano lo deja en negativo (2026-12-23)
+
+**Cómo salió.** En R0 de `[PGP.265]` (cancelar desde la Suite el gasto `X-A-10`), Edgar midió en el Kepler vivo qué
+deshace una cancelación hecha a mano. Todo cuadró con lo que escribe la Suite, salvo una columna de `kdxg` que Kepler
+restó y que la Suite nunca había sumado.
+
+**Medido el 2026-12-23 en prod, sólo lectura** (`system_identifier` 7688376744939610156, `kepler_ods.kdxg` y
+`kepler_ods.kdxe` de las 9 sucursales, 2026):
+
+| Qué | Resultado |
+|---|---|
+| Acreedores-mes con sólo gastos capturados a mano: `kdxg` `c10 + mes` = total − IVA (`kdxe.c11 − c13`) | **281 de 283** |
+| Acreedores-mes con sólo gastos escritos por la Suite: esa columna en cero | **61 de 62** |
+| Acreedores-mes con sólo pagos: suben los abonos `c35`–`c46` y nada más | 446 de 447 |
+| Gastos vivos escritos por la Suite (noviembre y diciembre) que no sumaron su cifra | **901** |
+| Acreedores con un gasto de la Suite cancelado a mano en diciembre que quedaron con `c22` en negativo | **7 de 7** (8 gastos) |
+| Otros acreedores con `c22` en negativo, sin ningún gasto cancelado en diciembre | 12: otra causa, no medida |
+
+**Lo que quiere decir:**
+- `kdxg` `c11`–`c22` son los **cargos sin IVA de cada mes**. El escritor del gasto (`[PGP.123]` G.7,
+  `kepler-gasto-sink.adapter.ts`) sólo sube los cargos con IVA (`c47`–`c58`) y las fechas. El mapa de `kdxg` en
+  `ERP_KEPLER.md` nombraba abonos y cargos, pero no este juego.
+- La deuda y la cuenta por pagar cuadran. Lo que queda corto es una estadística de Kepler por acreedor y por mes.
+- Cada gasto de la Suite que una persona cancela en Kepler deja a su acreedor **por debajo de cero** en esa columna.
+
+Es la ley 4: el acumulado no tenía su testigo contra los documentos.
+
+**Toca a `[PGP.265]` D8:** arreglar el escritor y que la cancelación desde la Suite deshaga exactamente lo que escribió.
+**D8b:** antes de corregir el pasado, preguntar a Contabilidad si algún reporte la usa.
+
+**NO MEDIDO:**
+- qué reporte o proceso de Kepler lee `c11`–`c22`;
+- de dónde vienen los otros 12 negativos;
+- qué es `c23`–`c34`.

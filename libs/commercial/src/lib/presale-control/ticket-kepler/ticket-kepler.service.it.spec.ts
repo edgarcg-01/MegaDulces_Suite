@@ -243,4 +243,22 @@ suite('[MCP.40.2.2] Cobrar en Kepler: compuerta y liga del lado de la Suite (Pos
       carrera = null;
     }
   });
+
+  it('[MCP.70] D-70.2 la vista previa ofrece ligar el ticket que Kepler ya tiene; con la liga hecha, ya no', async () => {
+    await trx('commercial.order_kepler_documents').where({ order_id: pedido }).whereNull('unlinked_at').update({ unlinked_at: trx.fn.now(), unlinked_by: usuario, unlink_reason: 'MCP70IT' });
+    marcaEnKepler = '01UD1004-0004013';
+    try {
+      const v = await svc.vistaPrevia(pedido, {});
+      expect(v.can_write).toBe(false);
+      expect(v.ticket_to_link).toBe('01UD1004-0004013');
+      // El botón usa el mismo cobro: liga ése y no le pide otro al escritor.
+      const antes = llamadas.length;
+      expect(await svc.cobrar(pedido, {})).toEqual({ status: 'ya_estaba', order_id: pedido, folio_digital: '01UD1004-0004013' });
+      expect(llamadas).toHaveLength(antes);
+      // NEGATIVO: ya ligado, no se ofrece otra vez.
+      expect((await svc.vistaPrevia(pedido, {})).ticket_to_link).toBeNull();
+    } finally {
+      marcaEnKepler = null;
+    }
+  });
 });

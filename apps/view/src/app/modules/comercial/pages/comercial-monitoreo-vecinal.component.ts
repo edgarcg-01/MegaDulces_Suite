@@ -11,6 +11,8 @@ import type {
   VecinalCashierOrder,
   VecinalCashierMovementKind,
   VecinalCashiersResponse,
+  VecinalDeniedProductRow,
+  VecinalDeniedProductsResponse,
   VecinalMonitorLine,
   VecinalPickerOrder,
   VecinalPickersResponse,
@@ -19,6 +21,7 @@ import type {
   VecinalVendorVisit,
   VecinalVendorsResponse,
 } from '@megadulces/contracts';
+import { MOTIVOS_SURTIDO } from '@megadulces/contracts';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
@@ -30,7 +33,7 @@ import { todayMx } from '../../../core/utils/mx-date';
 import { VecinalMonitorService, type FiltroMonitoreo } from '../vecinal-monitor.service';
 import { type AtajoPeriodo, type Periodo, diasConActividad, etiquetaPeriodo, rangoDe, rangoValido } from '../monitoreo-periodo';
 
-type Vista = 'resumen' | 'vendedores' | 'surtidores' | 'cajeras';
+type Vista = 'resumen' | 'vendedores' | 'surtidores' | 'cajeras' | 'negados';
 type Modo = 'total' | 'promedio';
 /** Un detalle que se carga al desplegar la fila. */
 interface Carga<T> { cargando: boolean; error: string | null; data: T | null }
@@ -41,6 +44,8 @@ const MOTIVO: Record<string, string> = {
   cerrado: 'estaba cerrado', no_atendio: 'no lo atendieron', con_inventario: 'tiene mercancía',
   sin_recursos: 'sin dinero', no_interesado: 'no le interesó', otro: 'otro',
 };
+/** `[MV.5]` Los motivos del surtidor, con el texto que vio al marcarlos. */
+const MOTIVO_SURTIDO: Record<string, string> = Object.fromEntries(MOTIVOS_SURTIDO.map((m) => [m.key, m.label]));
 
 /**
  * `[MV.3]` **Monitoreo vecinal** (Comercial › Ruta y vendedores): lo que hace cada persona de la
@@ -94,7 +99,7 @@ const MOTIVO: Record<string, string> = {
 
       <div class="mv-bar">
         <app-segmented [options]="vistas()" [value]="vista()" (valueChange)="vista.set($any($event))" ariaLabel="Vista"></app-segmented>
-        @if (periodo().days > 1) {
+        @if (periodo().days > 1 && vista() !== 'negados') {
           <app-segmented [options]="modos" [value]="modo()" (valueChange)="modo.set($any($event))" ariaLabel="Total del periodo o promedio por día"></app-segmented>
         }
       </div>
@@ -106,7 +111,7 @@ const MOTIVO: Record<string, string> = {
             <h2 class="mv-h2">Vendedores</h2>
             <app-load-state [loading]="vend().cargando && !vend().data" [error]="vend().error" [isEmpty]="!!vend().data && !vend().data!.rows.length"
                             emptyIcon="pi-users" emptyTitle="Ningún vendedor con ruta vecinal" emptyHint="En la sucursal, ruta y periodo elegidos." (retry)="cargarVendedores()">
-              <p-table [value]="vend().data?.rows ?? []" styleClass="surf-table surf-table--plain" [rowHover]="true">
+              <p-table [value]="vend().data?.rows ?? []" size="small" class="surf-table surf-table--plain" [rowHover]="true">
                 <ng-template #header><tr><th>Vendedor</th><th class="comm-num">Visitas</th><th class="comm-num">Levantado</th><th class="comm-num">Cobrado</th><th class="comm-num">Meta</th></tr></ng-template>
                 <ng-template #body let-v>
                   <tr class="mv-click" tabindex="0" (click)="irA('vendedores', v.user_id)" (keydown.enter)="irA('vendedores', v.user_id)">
@@ -122,7 +127,7 @@ const MOTIVO: Record<string, string> = {
             <h2 class="mv-h2">Surtidores</h2>
             <app-load-state [loading]="surt().cargando && !surt().data" [error]="surt().error" [isEmpty]="!!surt().data && !surt().data!.rows.length"
                             emptyIcon="pi-box" emptyTitle="Nadie surtió preventa" emptyHint="En la sucursal y periodo elegidos." (retry)="cargarSurtidores()">
-              <p-table [value]="surt().data?.rows ?? []" styleClass="surf-table surf-table--plain" [rowHover]="true">
+              <p-table [value]="surt().data?.rows ?? []" size="small" class="surf-table surf-table--plain" [rowHover]="true">
                 <ng-template #header><tr><th>Surtidor</th><th class="comm-num">Pedidos</th><th class="comm-num">Prom.</th><th class="comm-num">Con faltante</th></tr></ng-template>
                 <ng-template #body let-s>
                   <tr class="mv-click" tabindex="0" (click)="irA('surtidores', s.user_id)" (keydown.enter)="irA('surtidores', s.user_id)">
@@ -139,7 +144,7 @@ const MOTIVO: Record<string, string> = {
               @if (caja().data?.pending?.count) {
                 <p class="mv-pend"><i class="pi pi-clock" aria-hidden="true"></i> {{ caja().data!.pending.count }} por revisar · {{ dinero(caja().data!.pending.should_charge) }}</p>
               }
-              <p-table [value]="caja().data?.rows ?? []" styleClass="surf-table surf-table--plain" [rowHover]="true">
+              <p-table [value]="caja().data?.rows ?? []" size="small" class="surf-table surf-table--plain" [rowHover]="true">
                 <ng-template #header><tr><th>Cajera</th><th class="comm-num">Revisados</th><th class="comm-num">Espera</th><th class="comm-num">Debió cobrar</th></tr></ng-template>
                 <ng-template #body let-c>
                   <tr class="mv-click" tabindex="0" (click)="irA('cajeras', c.user_id)" (keydown.enter)="irA('cajeras', c.user_id)">
@@ -157,34 +162,36 @@ const MOTIVO: Record<string, string> = {
         <section class="mv-card">
           <app-load-state [loading]="vend().cargando && !vend().data" [error]="vend().error" [isEmpty]="!!vend().data && !vend().data!.rows.length"
                           emptyIcon="pi-users" emptyTitle="Ningún vendedor con ruta vecinal" emptyHint="En la sucursal, ruta y periodo elegidos." (retry)="cargarVendedores()">
-            <p-table [value]="vend().data?.rows ?? []" dataKey="user_id" [expandedRowKeys]="abiertos()" styleClass="surf-table surf-table--plain surf-table--sticky" [rowHover]="true">
+            <!-- En el celular la tabla se apila en tarjetas con la pieza compartida (libs/ui-web/src/dense-table.css). -->
+            <div class="dt-scope">
+            <p-table [value]="vend().data?.rows ?? []" dataKey="user_id" [expandedRowKeys]="abiertos()" size="small" class="surf-table surf-table--plain surf-table--sticky dt-stack" [rowHover]="true">
               <ng-template #header>
                 <tr><th style="width:2rem"><span class="sr-only">Detalle</span></th><th>Vendedor</th><th>Estado</th><th>Actividad</th><th class="comm-num">Visitas</th><th class="comm-num">Con pedido</th>
                   <th class="comm-num">Sin pedido</th><th class="comm-num">En cada cliente</th><th class="comm-num">Levantado</th><th class="comm-num">Cobrado Kepler</th><th>Meta</th><th>Ubicación</th></tr>
               </ng-template>
               <ng-template #body let-v let-expanded="expanded">
                 <tr class="mv-click" tabindex="0" [attr.aria-expanded]="expanded" (click)="alternar(v.user_id, 'v')" (keydown.enter)="alternar(v.user_id, 'v')">
-                  <td><i class="pi" [class.pi-chevron-down]="expanded" [class.pi-chevron-right]="!expanded" aria-hidden="true"></i></td>
-                  <td><b>{{ v.name }}</b><span class="mv-mini">{{ v.routes.join(' · ') }}</span></td>
-                  <td>
+                  <td role="cell" data-label="Detalle"><i class="pi" [class.pi-chevron-down]="expanded" [class.pi-chevron-right]="!expanded" aria-hidden="true"></i></td>
+                  <td role="cell" class="dt-id"><b>{{ v.name }}</b><span class="mv-mini">{{ v.routes.join(' · ') }}</span></td>
+                  <td role="cell" data-label="Estado">
                     @if (v.day_state) { <p-tag [value]="estadoTxt(v)" [severity]="estadoSev(v)"></p-tag> }
                     @else { <span class="mv-mini">{{ v.days_on_route }} {{ v.days_on_route === 1 ? 'día' : 'días' }} en ruta</span> }
                   </td>
-                  <td class="mv-mono">{{ horaDe(v.first_at) || '—' }}<span class="mv-mini">últ. {{ horaDe(v.last_at) || '—' }}</span></td>
-                  <td class="comm-num">{{ cuenta(v.visits) }}@if (v.planned_customers !== null) {<span class="mv-mini">de {{ v.planned_customers }}</span>}</td>
-                  <td class="comm-num">{{ cuenta(v.with_order) }}</td>
-                  <td class="comm-num">{{ cuenta(v.no_sale_with_reason + v.no_sale_without_reason) }}@if (v.no_sale_without_reason) {<span class="mv-mini mv-flag">{{ cuenta(v.no_sale_without_reason) }} sin motivo</span>}</td>
-                  <td class="comm-num">{{ minutos(v.avg_visit_minutes) }}@if (v.open_visits) {<span class="mv-mini mv-flag">{{ v.open_visits }} sin cerrar</span>}</td>
-                  <td class="comm-num">{{ dinero(v.ordered_total, true) }}</td>
-                  <td class="comm-num">@if (v.charged !== null) { {{ dinero(v.charged, true) }} } @else { <span class="mv-nm" [pTooltip]="v.charged_unmeasured_reason ?? ''">sin medir</span> }</td>
-                  <td>
+                  <td role="cell" data-label="Actividad" class="mv-mono">{{ horaDe(v.first_at) || '—' }}<span class="mv-mini">últ. {{ horaDe(v.last_at) || '—' }}</span></td>
+                  <td role="cell" data-label="Visitas" class="comm-num dt-num">{{ cuenta(v.visits) }}@if (v.planned_customers !== null) {<span class="mv-mini">de {{ v.planned_customers }}</span>}</td>
+                  <td role="cell" data-label="Con pedido" class="comm-num dt-num">{{ cuenta(v.with_order) }}</td>
+                  <td role="cell" data-label="Sin pedido" class="comm-num dt-num">{{ cuenta(v.no_sale_with_reason + v.no_sale_without_reason) }}@if (v.no_sale_without_reason) {<span class="mv-mini mv-flag">{{ cuenta(v.no_sale_without_reason) }} sin motivo</span>}</td>
+                  <td role="cell" data-label="En cada cliente" class="comm-num dt-num">{{ minutos(v.avg_visit_minutes) }}@if (v.open_visits) {<span class="mv-mini mv-flag">{{ v.open_visits }} sin cerrar</span>}</td>
+                  <td role="cell" data-label="Levantado" class="comm-num dt-num">{{ dinero(v.ordered_total, true) }}</td>
+                  <td role="cell" data-label="Cobrado Kepler" class="comm-num dt-num">@if (v.charged !== null) { {{ dinero(v.charged, true) }} } @else { <span class="mv-nm" [pTooltip]="v.charged_unmeasured_reason ?? ''">sin medir</span> }</td>
+                  <td role="cell" data-label="Meta">
                     @if (v.target !== null) {
                       <span class="mv-meta"><span class="mv-barra" aria-hidden="true"><i [style.width.%]="min100(v.progress_pct)"></i></span>
                         <span class="mv-mono">{{ v.progress_pct !== null ? v.progress_pct + ' %' : 'sin medir' }}</span></span>
                       <span class="mv-mini">de {{ dinero(v.target) }}</span>
                     } @else { <span class="mv-nm">sin meta</span> }
                   </td>
-                  <td>@if (v.gps_points) { <span class="mv-mini">{{ v.gps_points }} puntos · últ. {{ horaDe(v.gps_last_at) }}</span> } @else { <span class="mv-nm">sin ubicación</span> }</td>
+                  <td role="cell" data-label="Ubicación">@if (v.gps_points) { <span class="mv-mini">{{ v.gps_points }} puntos · últ. {{ horaDe(v.gps_last_at) }}</span> } @else { <span class="mv-nm">sin ubicación</span> }</td>
                 </tr>
               </ng-template>
               <ng-template #expandedrow let-v>
@@ -244,6 +251,7 @@ const MOTIVO: Record<string, string> = {
                 </td></tr>
               </ng-template>
             </p-table>
+            </div>
           </app-load-state>
         </section>
       }
@@ -253,7 +261,7 @@ const MOTIVO: Record<string, string> = {
         <section class="mv-card">
           <app-load-state [loading]="surt().cargando && !surt().data" [error]="surt().error" [isEmpty]="!!surt().data && !surt().data!.rows.length"
                           emptyIcon="pi-box" emptyTitle="Nadie surtió preventa" emptyHint="En la sucursal y periodo elegidos." (retry)="cargarSurtidores()">
-            <p-table [value]="surt().data?.rows ?? []" dataKey="user_id" [expandedRowKeys]="abiertos()" styleClass="surf-table surf-table--plain surf-table--sticky" [rowHover]="true">
+            <p-table [value]="surt().data?.rows ?? []" dataKey="user_id" [expandedRowKeys]="abiertos()" size="small" class="surf-table surf-table--plain surf-table--sticky" [rowHover]="true">
               <ng-template #header>
                 <tr><th style="width:2rem"><span class="sr-only">Detalle</span></th><th>Surtidor</th><th>Actividad</th><th class="comm-num">Tomados</th><th class="comm-num">Terminados</th><th class="comm-num">En curso</th>
                   <th class="comm-num">Prom. por pedido</th><th class="comm-num">El más lento</th><th class="comm-num">Con faltante</th><th class="comm-num">Cambiados por otro</th><th class="comm-num">Ajustados en caja</th></tr>
@@ -326,7 +334,7 @@ const MOTIVO: Record<string, string> = {
           }
           <app-load-state [loading]="caja().cargando && !caja().data" [error]="caja().error" [isEmpty]="!!caja().data && !caja().data!.rows.length"
                           emptyIcon="pi-wallet" emptyTitle="Nadie revisó pedidos" emptyHint="En la sucursal y periodo elegidos." (retry)="cargarCajeras()">
-            <p-table [value]="caja().data?.rows ?? []" dataKey="user_id" [expandedRowKeys]="abiertos()" styleClass="surf-table surf-table--plain surf-table--sticky" [rowHover]="true">
+            <p-table [value]="caja().data?.rows ?? []" dataKey="user_id" [expandedRowKeys]="abiertos()" size="small" class="surf-table surf-table--plain surf-table--sticky" [rowHover]="true">
               <ng-template #header>
                 <tr><th style="width:2rem"><span class="sr-only">Detalle</span></th><th>Cajera</th><th>Actividad</th><th class="comm-num">Revisados</th><th class="comm-num">Espera media</th>
                   <th class="comm-num">Por revisión</th><th class="comm-num">Completó</th><th class="comm-num">Quitó</th><th class="comm-num">Movió el total</th><th class="comm-num">Debió cobrar</th></tr>
@@ -416,6 +424,82 @@ const MOTIVO: Record<string, string> = {
           </app-load-state>
         </section>
       }
+
+      <!-- ─────────── [MV.5] PRODUCTOS NEGADOS ─────────── -->
+      @if (vista() === 'negados') {
+        <section class="mv-card">
+          <app-load-state [loading]="neg().cargando && !neg().data" [error]="neg().error" [isEmpty]="!!neg().data && !neg().data!.rows.length"
+                          [emptyIcon]="negVacio().icon" [emptyTitle]="negVacio().title" [emptyHint]="negVacio().hint" (retry)="cargarNegados()">
+            @if (neg().data; as d) {
+              <!-- Answer-first: el veredicto del periodo antes de la tabla. -->
+              <p class="mv-veredicto">
+                <b>{{ d.rows.length }} {{ d.rows.length === 1 ? 'producto' : 'productos' }}</b> no le salieron completos al cliente en
+                <b>{{ d.totals.orders_with_denied }} de {{ d.totals.orders_finished }}</b> pedidos surtidos ·
+                <b>{{ dinero(d.totals.amount) }}</b> sin entregar, con IVA
+                @if (d.totals.lines_without_price) { <span class="mv-aviso">· {{ d.totals.lines_without_price }} sin precio, no sumados</span> }
+              </p>
+              <p-table [value]="d.rows" dataKey="key" [expandedRowKeys]="abiertos()" size="small" class="surf-table surf-table--plain surf-table--sticky" [rowHover]="true">
+                <ng-template #header>
+                  <tr><th style="width:2rem"><span class="sr-only">Detalle</span></th><th>Producto</th><th class="comm-num">Pedidos</th><th class="comm-num">Clientes</th>
+                    <th class="comm-num">Negado</th><th class="comm-num">Importe con IVA</th><th class="comm-num">Se veía agotado al agendar</th><th class="comm-num">Cambiado por otro</th><th>Motivo del surtidor</th></tr>
+                </ng-template>
+                <ng-template #body let-r let-expanded="expanded">
+                  <tr class="mv-click" tabindex="0" [attr.aria-expanded]="expanded" (click)="alternarNegado(r.key)" (keydown.enter)="alternarNegado(r.key)">
+                    <td><i class="pi" [class.pi-chevron-down]="expanded" [class.pi-chevron-right]="!expanded" aria-hidden="true"></i></td>
+                    <td><b>{{ r.product_name }}</b>@if (r.sku) {<span class="mv-sku">{{ r.sku }}</span>}</td>
+                    <td class="comm-num">{{ r.orders }}</td>
+                    <td class="comm-num">{{ r.customers }}</td>
+                    <td class="comm-num mv-nw">{{ cantidades(r) }}</td>
+                    <td class="comm-num">
+                      @if (r.amount !== null) { {{ dinero(r.amount) }} } @else { <span class="mv-nm">sin precio</span> }
+                      @if (r.amount !== null && r.lines_without_price) { <span class="mv-mini">+{{ r.lines_without_price }} sin precio</span> }
+                    </td>
+                    <td class="comm-num">@if (r.predicted_known) { {{ r.predicted }} de {{ r.predicted_known }} } @else { <span class="mv-nm">sin dato</span> }</td>
+                    <td class="comm-num">{{ r.substituted || '—' }}</td>
+                    <td>{{ motivoPrincipal(r) }}</td>
+                  </tr>
+                </ng-template>
+                <ng-template #expandedrow let-r>
+                  <tr class="mv-sub"><td colspan="9">
+                    <div class="mv-det">
+                      <div class="mv-tw">
+                        <table class="mv-tabla">
+                          <thead><tr><th>Folio</th><th>Cliente</th><th>Terminó de surtir</th><th class="comm-num" title="En la unidad en que se pidió cada renglón: cajas, piezas o paquetes.">Negado / pedido</th><th class="comm-num">Importe con IVA</th><th>Motivo</th><th>Qué pasó después</th><th>¿Se veía agotado?</th></tr></thead>
+                          <tbody>
+                            @for (o of r.detail; track o.order_id + o.unit) {
+                              <tr>
+                                <td class="mv-mono">{{ o.code }}</td>
+                                <td class="mv-nw"><b>{{ o.customer_name || 'Cliente' }}</b><span class="mv-mini">de {{ o.seller_name || 'sin vendedor' }}</span></td>
+                                <td class="mv-mono mv-nw">{{ diaDe(o.finished_at) }} {{ horaDe(o.finished_at) }}</td>
+                                <td class="comm-num mv-nw">{{ o.denied }} / {{ o.ordered }} {{ o.unit }}</td>
+                                <td class="comm-num">@if (o.amount !== null) { {{ dinero(o.amount) }} } @else { <span class="mv-nm">sin precio</span> }</td>
+                                <td>{{ motivoSurtido(o.reason) }}</td>
+                                <td>
+                                  @if (o.substitute) { <span>Se cambió por {{ o.substitute }}</span> }
+                                  @if (o.completed_by_cashier) { <span class="mv-mini">La caja completó {{ o.completed_by_cashier }} {{ o.unit }}</span> }
+                                  @if (!o.substitute && !o.completed_by_cashier) { <span class="mv-mute">—</span> }
+                                </td>
+                                <td>@if (o.predicted === null) { <span class="mv-nm">sin dato</span> } @else if (o.predicted) { Sí } @else { No, se veía con existencia }</td>
+                              </tr>
+                            }
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </td></tr>
+                </ng-template>
+              </p-table>
+              <p class="mv-nota">
+                Negado = lo pedido − lo surtido − lo que la caja completó después ({{ d.totals.covered_by_cashier }} renglones los completó la caja).
+                No cuenta {{ d.totals.excluded_requested_removal }} que se quitaron porque lo pidió el vendedor o el cliente.
+                «Se veía agotado» compara con lo que vio el vendedor al agendar: hay registro desde el 9 de noviembre de 2026; antes dice «sin dato».
+                En un producto recortado (hubo menos), el precio es el de después del recorte: si el precio cambia por volumen, puede diferir unos pesos.
+                @if (ruta()) { El filtro de ruta no aplica aquí: el surtido no guarda la ruta, se muestra toda la sucursal. }
+              </p>
+            }
+          </app-load-state>
+        </section>
+      }
     </div>
   `,
   styles: [`
@@ -444,6 +528,9 @@ const MOTIVO: Record<string, string> = {
     .mv-nw { white-space: nowrap; }
     .mv-nm { color: var(--text-muted); font-style: italic; }
     .mv-flag { color: var(--warn-fg); font-weight: 700; }
+    .mv-veredicto { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--text-muted); }
+    .mv-veredicto b { color: var(--text-main); }
+    .mv-aviso { color: var(--warn-soft-fg); font-weight: 700; }
     .mv-ok { color: var(--ok-fg); font-weight: 700; }
     .mv-mute { color: var(--text-muted); }
     .mv-pend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md);
@@ -497,6 +584,7 @@ export class ComercialMonitoreoVecinalComponent implements OnInit {
   readonly vend = signal<Carga<VecinalVendorsResponse>>({ cargando: false, error: null, data: null });
   readonly surt = signal<Carga<VecinalPickersResponse>>({ cargando: false, error: null, data: null });
   readonly caja = signal<Carga<VecinalCashiersResponse>>({ cargando: false, error: null, data: null });
+  readonly neg = signal<Carga<VecinalDeniedProductsResponse>>({ cargando: false, error: null, data: null });
   readonly detV = signal<Record<string, Carga<VecinalVendorDetail>>>({});
   readonly detS = signal<Record<string, Carga<{ data: VecinalPickerOrder[]; total: number; truncated: boolean }>>>({});
   readonly detC = signal<Record<string, Carga<{ data: VecinalCashierOrder[]; total: number; truncated: boolean }>>>({});
@@ -511,7 +599,13 @@ export class ComercialMonitoreoVecinalComponent implements OnInit {
     { value: 'vendedores', label: 'Vendedores', count: this.vend().data?.rows.length },
     { value: 'surtidores', label: 'Surtidores', count: this.surt().data?.rows.length },
     { value: 'cajeras', label: 'Cajeras', count: this.caja().data?.rows.length },
+    { value: 'negados', label: 'Productos negados', count: this.neg().data?.rows.length },
   ] as SegOption[]);
+
+  /** `[MV.5]` Vacío no es lo mismo si nadie surtió que si se surtió todo completo. */
+  readonly negVacio = computed(() => (this.neg().data?.totals.orders_finished
+    ? { icon: 'pi-check-circle', title: 'No se negó ningún producto', hint: `Los ${this.neg().data!.totals.orders_finished} pedidos surtidos salieron completos.` }
+    : { icon: 'pi-box', title: 'Nadie terminó de surtir preventa', hint: 'En la sucursal y periodo elegidos.' }));
 
   /**
    * El resumen del periodo. Lo cobrado en Kepler sólo se suma si TODOS los vendedores se pudieron
@@ -544,7 +638,7 @@ export class ComercialMonitoreoVecinalComponent implements OnInit {
 
   recargar(): void {
     this.detV.set({}); this.detS.set({}); this.detC.set({}); this.abiertos.set({});
-    this.cargarVendedores(); this.cargarSurtidores(); this.cargarCajeras();
+    this.cargarVendedores(); this.cargarSurtidores(); this.cargarCajeras(); this.cargarNegados();
   }
 
   elegirAtajo(a: AtajoPeriodo): void {
@@ -582,6 +676,19 @@ export class ComercialMonitoreoVecinalComponent implements OnInit {
       next: (data) => this.caja.set({ cargando: false, error: null, data }),
       error: (e) => this.caja.set({ cargando: false, error: mensaje(e, 'No se pudo cargar a las cajeras.'), data: null }),
     });
+  }
+
+  cargarNegados(): void {
+    this.neg.update((c) => ({ ...c, cargando: true, error: null }));
+    this.api.deniedProducts(this.filtro()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (data) => this.neg.set({ cargando: false, error: null, data }),
+      error: (e) => this.neg.set({ cargando: false, error: mensaje(e, 'No se pudieron cargar los productos negados.'), data: null }),
+    });
+  }
+
+  /** `[MV.5]` El detalle de un producto ya viene en la respuesta: sólo se abre o se cierra. */
+  alternarNegado(key: string): void {
+    this.abiertos.update((m) => { const n = { ...m }; if (n[key]) delete n[key]; else n[key] = true; return n; });
   }
 
   /** Desde el resumen: ir a la pestaña de esa persona con su detalle abierto. */
@@ -640,6 +747,17 @@ export class ComercialMonitoreoVecinalComponent implements OnInit {
   }
   min100(p: number | null): number { return Math.max(0, Math.min(100, Number(p) || 0)); }
   motivo(m: string | null): string { return m ? MOTIVO[m] ?? m : ''; }
+  motivoSurtido(m: string | null): string { return m ? MOTIVO_SURTIDO[m] ?? m : 'Sin motivo registrado'; }
+  /** El motivo de más renglones; si hay más, cuántos otros. */
+  motivoPrincipal(r: VecinalDeniedProductRow): string {
+    const xs = Object.entries(r.reasons).sort((a, b) => b[1] - a[1]);
+    if (!xs.length) return '—';
+    const [k] = xs[0];
+    const txt = k === 'sin_motivo' ? 'Sin motivo registrado' : MOTIVO_SURTIDO[k] ?? k;
+    return xs.length > 1 ? `${txt} (+${xs.length - 1} más)` : txt;
+  }
+  /** Lo negado por presentación: «16 KG · 1 BTO». */
+  cantidades(r: VecinalDeniedProductRow): string { return r.quantities.map((u) => `${u.denied} ${u.unit}`).join(' · '); }
   codigos(x: VecinalVendorVisit): string { return x.orders.length ? x.orders.map((o) => o.code).join(', ') : 'con venta'; }
   lineasVenta(x: VecinalVendorVisit) { return x.orders.flatMap((o) => o.lines); }
   totalDebio(xs: VecinalCashierOrder[]): number { return xs.reduce((a, o) => a + (Number(o.should_charge) || 0), 0); }

@@ -6,6 +6,7 @@ import type {
   PresaleReviewResult,
   VecinalCashierOrder,
   VecinalCashiersResponse,
+  VecinalDeniedProductsResponse,
   VecinalMonitorPeriod,
   VecinalOrdersResponse,
   VecinalPickerOrder,
@@ -25,12 +26,15 @@ import {
   type PickParaMonitor,
   type RenglonVivoMonitor,
 } from './vecinal-monitor.engine';
+import { productosNegados, type AvisosAlAgendar, type FuentesNegados, type PickParaNegados, type RenglonVivoNegado } from './vecinal-negados.engine';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** El alcance por sucursal: quien tiene sucursal en su ficha ve la suya; oficinas, la que elijan. */
 const RUTA = 'commercial/vecinal-monitor';
 /** Tope del detalle de UNA persona. Si se corta, la respuesta lo dice (`truncated`). */
 const TOPE_DETALLE = 200;
+/** Sin alcance no hay nada que leer: el motor sobre cero surtidos da totales en cero y sin filas. */
+const SIN_FUENTES: FuentesNegados = { vivo: () => undefined, skuDe: () => null, avisos: new Map() };
 
 type Fila = PickParaMonitor & { total: string | number; customer_name: string | null; seller_name: string | null; finished_by_name: string | null };
 
@@ -147,6 +151,76 @@ export class VecinalMonitorService {
           movements: movimientosDeCaja(f.review),
           ticket: tickets.get(f.order_id) ?? null,
         })),
+      };
+    });
+  }
+
+  /**
+   * `[MV.5]` Productos negados del periodo: lo que el cliente pidió y no le salió, por producto. El día
+   * es cuándo se TERMINÓ de surtir (es cuando se sabe qué faltó). Reglas en `vecinal-negados.engine.ts`.
+   * La ruta no filtra (igual que surtidores y cajeras): el surtido no guarda la ruta vecinal.
+   */
+  async deniedProducts(query: Record<string, unknown> = {}): Promise<VecinalDeniedProductsResponse> {
+    const period = this.periodo(query);
+    const almacenes = await this.scope.warehouseIds(query, RUTA);
+    if (almacenes !== null && almacenes.length === 0) return { period, scope: 'ninguno', ...productosNegados([], SIN_FUENTES) };
+    return this.tk.run(async (trx) => {
+      const filas = (await this.picks(trx, almacenes)
+        .select('o.customer_id')
+        .whereNotNull('pp.finished_at')
+        .modify((q) => this.enPeriodo(q, 'pp.finished_at', period))) as Array<Fila & { customer_id: string | null }>;
+      const conReporte = filas.filter((f) => f.report);
+      const reportes = conReporte.map((f) => f.report as PresalePickReport);
+
+      // Los `adjusted` siguen vivos en `order_lines`: de ahí su producto y su precio.
+      const vivosIds = [...new Set(reportes.flatMap((r) => (r.adjusted ?? []).map((a) => a.line_id).filter((x): x is string => !!x)))];
+      const vivos = new Map<string, RenglonVivoNegado>(
+        vivosIds.length
+          ? ((await trx('commercial.order_lines as l')
+              .leftJoin('catalog.products as p', 'p.id', 'l.product_id')
+              .whereIn('l.id', vivosIds)
+              .select('l.id', 'l.product_id', 'p.sku', 'l.unit_price', 'l.discount_percent', 'l.tax_rate', 'l.qty_unit', 'l.qty_factor')) as Array<{
+              id: string; product_id: string; sku: string | null; unit_price: string | number; discount_percent: string | number | null;
+              tax_rate: string | number | null; qty_unit: string | null; qty_factor: string | number | null;
+            }>).map((v) => [v.id, {
+              product_id: v.product_id, sku: v.sku ?? null, unit_price: Number(v.unit_price),
+              discount_percent: v.discount_percent == null ? null : Number(v.discount_percent),
+              tax_rate: v.tax_rate == null ? null : Number(v.tax_rate),
+              qty_unit: v.qty_unit, qty_factor: v.qty_factor == null ? null : Number(v.qty_factor),
+            }])
+          : [],
+      );
+
+      // Los `removed` ya no tienen renglón: su SKU sale del catálogo, por producto.
+      const borrados = [...new Set(reportes.flatMap((r) => (r.removed ?? []).map((x) => x.restore?.product_id).filter((x): x is string => !!x)))];
+      const skus = new Map<string, string>(
+        borrados.length
+          ? ((await trx('catalog.products').whereIn('id', borrados).select('id', 'sku')) as Array<{ id: string; sku: string | null }>)
+              .filter((p) => !!p.sku).map((p) => [p.id, String(p.sku)])
+          : [],
+      );
+
+      // ¿Se veía agotado al agendar? (`[DN.6]`, desde el 2026-11-09). Sólo filas vigentes.
+      const pedidos = conReporte.map((f) => f.order_id);
+      const avisos: AvisosAlAgendar = new Map();
+      if (pedidos.length) {
+        const rows = (await trx('commercial.order_stock_notices')
+          .whereIn('order_id', pedidos)
+          .whereNull('superseded_at')
+          .select('order_id', 'product_id', 'stock_state')) as Array<{ order_id: string; product_id: string; stock_state: string }>;
+        for (const r of rows) (avisos.get(r.order_id) ?? avisos.set(r.order_id, new Map()).get(r.order_id)!).set(r.product_id, r.stock_state);
+      }
+
+      const picks: PickParaNegados[] = filas.map((f) => ({
+        order_id: f.order_id, code: f.code, customer_id: f.customer_id ?? null, customer_name: f.customer_name, seller_name: f.seller_name,
+        finished_at: f.finished_at as string | Date,
+        report: (f.report as PresalePickReport | null) ?? null,
+        review: (f.review as PresaleReviewResult | null) ?? null,
+      }));
+      return {
+        period,
+        scope: almacenes === null ? 'todos' : 'propios',
+        ...productosNegados(picks, { vivo: (id) => vivos.get(id), skuDe: (id) => skus.get(id) ?? null, avisos }),
       };
     });
   }

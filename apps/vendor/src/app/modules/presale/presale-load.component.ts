@@ -6,9 +6,12 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription, catchError, forkJoin, of } from 'rxjs';
 import { SelectModule } from 'primeng/select';
 import { coincideBusqueda } from '@megadulces/ui-web';
-import { warehouseName } from '@megadulces/contracts';
+import { MEDIO_EN_ENTREGA_TXT, hojaDeLiquidacion, importeEstricto, sumaMedios, warehouseName } from '@megadulces/contracts';
 import type {
+  HojaLiquidacion,
   LoadGuide,
+  MedioEnEntrega,
+  MediosDeclarados,
   LoadGuideOrderRow,
   PresaleCandidate,
   PresaleFieldOrderDetail,
@@ -105,7 +108,7 @@ const dm = (v: string | null | undefined): string => {
                     @if (o.status === 'entregado') {
                       <div class="pl-o-cobro">
                         <span class="pl-chip ok" [class.dif]="o.delivery_outcome === 'con_diferencia'">{{ o.delivery_outcome === 'con_diferencia' ? 'Entregado con diferencia' : 'Entregado' }}</span>
-                        <span class="num">{{ cobroTexto(o.cash_amount, o.transfer_amount) }}</span>
+                        <span class="num">{{ cobroTexto(o.cash_amount, o.transfer_amount, o.declared_media) }}</span>
                       </div>
                     } @else if (o.status !== 'cargado') {
                       <div class="pl-o-cobro">
@@ -128,6 +131,21 @@ const dm = (v: string | null | undefined): string => {
                 <span>{{ enCarga(g.orders) }} {{ enCarga(g.orders) === 1 ? 'pedido' : 'pedidos' }} · <b class="num">{{ money(g.total) }}</b></span>
                 <span class="muted">{{ g.status === 'liquidada' ? 'Liquidada en caja (' + (g.liquidation?.folio ?? '') + ').' : g.status === 'impresa' ? pendientesTexto(g.orders) : 'Pide en caja que la impriman para firmarla.' }}</span>
               </div>
+              @if (g.status !== 'abierta' && hojas().get(g.id); as h) {
+                <details class="pl-hoja">
+                  <summary>Mi hoja de liquidación · entregas <b class="num">{{ money(h.cobrado) }}</b></summary>
+                  <div class="pl-hoja-r"><span>Efectivo</span><b class="num">{{ money(h.efectivo) }}</b></div>
+                  @if (h.transferencia.total) { <div class="pl-hoja-r"><span>Transferencias · {{ h.transferencia.pedidos }}</span><b class="num">{{ money(h.transferencia.total) }}</b></div> }
+                  @for (m of mediosHoja; track m) {
+                    @if (h.medios[m].total) { <div class="pl-hoja-r"><span>{{ medioHoja(m) }} · {{ h.medios[m].pedidos }}</span><b class="num">{{ money(h.medios[m].total) }}</b></div> }
+                  }
+                  <div class="pl-hoja-r pl-hoja-t"><span>Tickets de Kepler de lo entregado</span><b class="num">{{ money(h.tickets) }}</b></div>
+                  <p class="pl-hoja-v" [class.bad]="h.diferencia !== null && h.diferencia !== 0">{{ veredictoHoja(h) }}</p>
+                  @if (h.regresa.pedidos) { <div class="pl-hoja-r"><span>Regresa a caja · {{ h.regresa.pedidos }} {{ h.regresa.pedidos === 1 ? 'pedido' : 'pedidos' }}</span><b class="num">{{ money(h.regresa.total) }}</b></div> }
+                  @if (h.por_entregar) { <p class="pl-src">Te {{ h.por_entregar === 1 ? 'falta 1 pedido' : 'faltan ' + h.por_entregar + ' pedidos' }} por entregar: la hoja cambia al entregarlos.</p> }
+                  <p class="pl-src">Es lo que dices que cobraste. En caja cuentan lo que entregas y lo comparan contra los tickets de Kepler.</p>
+                </details>
+              }
             </section>
           }
         }
@@ -231,14 +249,30 @@ const dm = (v: string | null | undefined): string => {
                 <textarea class="pl-q pl-ta" rows="2" maxlength="500" [ngModel]="nota()" (ngModelChange)="nota.set($event)" placeholder="Qué fue diferente (faltó, sobró, se rechazó…)" aria-label="Qué fue diferente"></textarea>
               }
 
-              <h3 class="pl-h3">Lo que cobraste</h3>
+              <h3 class="pl-h3">¿Cómo te pagó?</h3>
               @if (totalDoc(); as t) {
-                <button type="button" class="pl-total" (click)="cobrarTotal(t)">Cobré el total en efectivo · {{ money(t) }}</button>
+                <div class="pl-medios" role="group" aria-label="Cómo te pagó el cliente">
+                  <button type="button" [attr.aria-pressed]="pagoCon() === 'efectivo'" [class.on]="pagoCon() === 'efectivo'" (click)="pagoTodo('efectivo', t)">Efectivo<span class="num">{{ money(t) }}</span></button>
+                  @for (m of mediosRuta(); track m) {
+                    @if (m !== 'cheques') {
+                      <button type="button" [attr.aria-pressed]="pagoCon() === m" [class.on]="pagoCon() === m" (click)="pagoTodo(m, t)">{{ medioHoja(m) }}<span class="num">{{ money(t) }}</span></button>
+                    }
+                  }
+                  <button type="button" [attr.aria-pressed]="pagoCon() === 'partes'" [class.on]="pagoCon() === 'partes'" (click)="pagoPartes()">Parte y parte<span>u otro medio</span></button>
+                </div>
               }
+              @if (pagoCon() && pagoCon() !== 'partes') {
+                <p class="pl-src">{{ pagoTexto() }} Si fue de otra forma, toca «Parte y parte».</p>
+              }
+              @if (!totalDoc() || pagoCon() === 'partes') {
               <div class="pl-pago">
                 <label>Efectivo<input class="pl-q num" type="number" inputmode="decimal" min="0" max="9999999.99" step="0.01" placeholder="0.00" [ngModel]="efectivo()" (ngModelChange)="efectivo.set($event)" /></label>
                 <label>Transferencia<input class="pl-q num" type="number" inputmode="decimal" min="0" max="9999999.99" step="0.01" placeholder="0.00" [ngModel]="transf()" (ngModelChange)="transf.set($event)" /></label>
+                @for (m of mediosRuta(); track m) {
+                  <label>{{ medioHoja(m) }}<input class="pl-q num" type="number" inputmode="decimal" min="0" max="9999999.99" step="0.01" placeholder="0.00" [ngModel]="medios()[m] ?? null" (ngModelChange)="setMedio(m, $event)" /></label>
+                }
               </div>
+              }
               @if (num(transf()) > 0) {
                 <input class="pl-q" type="text" maxlength="60" [ngModel]="ref()" (ngModelChange)="ref.set($event)" placeholder="Referencia de la transferencia" aria-label="Referencia de la transferencia" />
               }
@@ -346,6 +380,17 @@ const dm = (v: string | null | undefined): string => {
     .pl-seg button.on { border-color:var(--action); box-shadow:0 0 0 1px var(--action); }
     .pl-ta { height:auto; padding:.6rem .75rem; margin-top:.5rem; font-family:inherit; resize:vertical; }
     .pl-pago { display:grid; grid-template-columns:1fr 1fr; gap:.5rem; }
+    .pl-medios { display:grid; grid-template-columns:repeat(auto-fit, minmax(6.5rem, 1fr)); gap:.4rem; margin-bottom:.5rem; }
+    .pl-medios button { min-height:3rem; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.1rem; border:1px solid var(--border-color); border-radius:10px; background:var(--card-bg); color:var(--text-main); font-size:var(--fs-body); font-weight:600; }
+    .pl-medios button span { font-size:var(--fs-xs); font-weight:500; color:var(--text-muted); }
+    .pl-medios button.on { border-color:var(--action); box-shadow:0 0 0 1px var(--action); }
+    .pl-medios button:focus-visible, .pl-hoja summary:focus-visible { outline:2px solid var(--action-ring); outline-offset:2px; }
+    .pl-hoja { margin-top:.5rem; border-top:1px solid var(--border-color); padding-top:.4rem; font-size:var(--fs-xs); }
+    .pl-hoja summary { min-height:2.75rem; display:flex; align-items:center; gap:.3rem; cursor:pointer; font-weight:600; font-size:var(--fs-body); }
+    .pl-hoja-r { display:flex; justify-content:space-between; gap:.5rem; padding:.3rem 0; border-bottom:1px solid var(--border-color); }
+    .pl-hoja-t { font-weight:600; }
+    .pl-hoja-v { margin:.35rem 0; font-weight:600; }
+    .pl-hoja-v.bad { color:var(--bad-fg); }
     .pl-pago label { display:flex; flex-direction:column; gap:.2rem; font-size:var(--fs-xs); color:var(--text-muted); }
     .pl-pago .pl-q { margin-bottom:0; }
     .pl-sheet .pl-go { margin-top:1rem; }
@@ -414,6 +459,28 @@ export class PresaleLoadComponent implements OnInit {
   readonly efectivo = signal<number | string | null>(null);
   readonly transf = signal<number | string | null>(null);
   readonly ref = signal('');
+  /** `[MCP.79]` R2 Tarjeta, crédito y cheque: también vacíos hasta que la vendedora los escribe o toca un medio. */
+  readonly medios = signal<Partial<Record<MedioEnEntrega, number | string | null>>>({});
+  /** Qué tocó en «¿Cómo te pagó?»: un medio por el total del ticket, o «parte y parte» (escribe cada importe). */
+  readonly pagoCon = signal<'efectivo' | MedioEnEntrega | 'partes' | null>(null);
+  /** Los medios que la caja recibe en la ruta (los manda el servidor; sin él, sólo efectivo y transferencia). */
+  readonly mediosRuta = computed<MedioEnEntrega[]>(() =>
+    (this.data()?.payment_media ?? []).filter((m): m is MedioEnEntrega => m in MEDIO_EN_ENTREGA_TXT));
+  readonly mediosHoja: MedioEnEntrega[] = ['tarjeta', 'creditos', 'cheques'];
+  /** La hoja de cada guía: lo que entrega en caja, por medio. Una sola suma, la de contracts. */
+  readonly hojas = computed(() => new Map((this.data()?.mine ?? []).map((g) => [g.id, hojaDeLiquidacion(g.orders)] as const)));
+  /** Los importes por medio, ya validados. `mal` = alguno no es un importe. */
+  readonly mediosNum = computed<{ ok: MediosDeclarados; mal: boolean }>(() => {
+    const ok: MediosDeclarados = {};
+    let mal = false;
+    for (const [k, v] of Object.entries(this.medios()) as Array<[MedioEnEntrega, number | string | null]>) {
+      if (this.vacio(v)) continue;
+      const n = importeEstricto(v);
+      if (n === null) mal = true;
+      else if (n > 0) ok[k] = n;
+    }
+    return { ok, mal };
+  });
   readonly motivo = signal('');
   private subDet: Subscription | null = null;
   private regresarFoco: HTMLElement | null = null;
@@ -432,15 +499,17 @@ export class PresaleLoadComponent implements OnInit {
     return [mismo ?? { ...link, cashier_name: null, shared_products: 0, order_products: 0, linked_to_order_code: null }];
   });
   readonly totalDoc = computed(() => this.opciones().find((c) => c.folio_digital === this.folio())?.total ?? null);
-  private readonly escribio = computed(() => this.vacio(this.efectivo()) === false || this.vacio(this.transf()) === false);
+  private readonly escribio = computed(() => this.vacio(this.efectivo()) === false || this.vacio(this.transf()) === false
+    || Object.values(this.medios()).some((v) => !this.vacio(v)));
   /** Lo que falta para poder confirmar; `null` = listo. Es el texto del botón. */
   readonly faltaEntrega = computed<string | null>(() => {
     if (!this.folio()) return 'Elige el documento';
     if (this.outcome() === 'con_diferencia' && this.nota().trim().length < 5) return 'Escribe qué fue diferente';
-    if (!this.escribio()) return 'Escribe lo que cobraste (0 si nada)';
+    if (!this.escribio()) return this.totalDoc() && this.pagoCon() !== 'partes' ? 'Elige cómo te pagó' : 'Escribe lo que cobraste (0 si nada)';
     const e = this.num(this.efectivo());
     const t = this.num(this.transf());
     if (!Number.isFinite(e) || !Number.isFinite(t) || e < 0 || t < 0 || e > 9999999.99 || t > 9999999.99) return 'Revisa los importes';
+    if (this.mediosNum().mal) return 'Revisa los importes';
     if (t > 0 && !this.ref().trim()) return 'Falta la referencia';
     return null;
   });
@@ -449,10 +518,11 @@ export class PresaleLoadComponent implements OnInit {
     const doc = this.totalDoc();
     const e = this.num(this.efectivo());
     const t = this.num(this.transf());
-    if (doc === null || !this.escribio() || !Number.isFinite(e) || !Number.isFinite(t)) return null;
-    const dif = Math.round((e + t - doc) * 100) / 100;
-    if (Math.abs(dif) < 0.01) return { texto: 'Cobrado completo: ' + money(e + t) + '.', mal: false };
-    return { texto: 'Cobras ' + money(e + t) + ' de un documento de ' + money(doc) + (dif < 0 ? ' (faltan ' + money(-dif) + ').' : ' (sobran ' + money(dif) + ').'), mal: true };
+    if (doc === null || !this.escribio() || !Number.isFinite(e) || !Number.isFinite(t) || this.mediosNum().mal) return null;
+    const cobrado = Math.round((e + t + sumaMedios(this.mediosNum().ok)) * 100) / 100;
+    const dif = Math.round((cobrado - doc) * 100) / 100;
+    if (Math.abs(dif) < 0.01) return { texto: 'Cobrado completo: ' + money(cobrado) + '.', mal: false };
+    return { texto: 'Cobras ' + money(cobrado) + ' de un documento de ' + money(doc) + (dif < 0 ? ' (faltan ' + money(-dif) + ').' : ' (sobran ' + money(dif) + ').'), mal: true };
   });
 
   readonly visibles = computed<PresaleOrderRow[]>(() =>
@@ -584,6 +654,8 @@ export class PresaleLoadComponent implements OnInit {
     this.efectivo.set(null);
     this.transf.set(null);
     this.ref.set('');
+    this.medios.set({});
+    this.pagoCon.set(null);
     this.motivo.set('');
     // El foco entra a la hoja: quien usa lector de pantalla o teclado sabe dónde quedó.
     setTimeout(() => this.sheetTitle()?.nativeElement.focus());
@@ -618,14 +690,64 @@ export class PresaleLoadComponent implements OnInit {
 
   /** Elegir el documento NO llena importes: lo cobrado lo declara quien entrega. */
   elegirDocumento(folio: string): void {
+    const antes = this.folio();
     this.folio.set(folio);
+    if (antes === folio || this.pagoCon() === 'partes') return;
+    // [MCP.79] R2 Un toque de «¿Cómo te pagó?» puso el total del OTRO ticket, o lo escrito sin documento se
+    // escondería ahora que hay total (se mandaría sin verse): se borra para que lo vuelva a elegir.
+    if (this.pagoCon() !== null || this.totalDoc() !== null) {
+      this.pagoCon.set(null);
+      this.efectivo.set(null);
+      this.transf.set(null);
+      this.ref.set('');
+      this.medios.set({});
+    }
   }
 
-  /** Atajo para el caso común: todo en efectivo, por el total del documento. */
-  cobrarTotal(total: number): void {
-    this.efectivo.set(total);
+  /** `[MCP.79]` R2 Lo que quedó registrado con un toque, dicho en una frase. */
+  pagoTexto(): string {
+    const p = this.pagoCon();
+    const t = money(this.totalDoc());
+    if (p === 'efectivo') return 'Te pagó ' + t + ' en efectivo.';
+    if (p === 'creditos') return 'Te quedó a deber ' + t + ' a crédito (firmó la nota).';
+    if (p === 'tarjeta' || p === 'cheques') return 'Te pagó ' + t + ' con ' + MEDIO_EN_ENTREGA_TXT[p].toLowerCase() + '.';
+    return '';
+  }
+
+  /**
+   * `[MCP.79]` R2 Un toque: le pagó TODO el ticket con un medio. Es un acto de la vendedora (como el atajo
+   * «Cobré el total en efectivo» de MCP.6): nada se llena sin que lo toque.
+   */
+  pagoTodo(medio: 'efectivo' | MedioEnEntrega, total: number): void {
+    this.pagoCon.set(medio);
+    this.efectivo.set(medio === 'efectivo' ? total : 0);
     this.transf.set(0);
     this.ref.set('');
+    this.medios.set(medio === 'efectivo' ? {} : { [medio]: total });
+  }
+
+  /** Parte y parte (u otro medio): escribe cada importe; empiezan vacíos. */
+  pagoPartes(): void {
+    this.pagoCon.set('partes');
+    this.efectivo.set(null);
+    this.transf.set(null);
+    this.ref.set('');
+    this.medios.set({});
+  }
+
+  setMedio(m: MedioEnEntrega, v: number | string | null): void {
+    this.medios.update((x) => ({ ...x, [m]: v }));
+  }
+
+  medioHoja(m: MedioEnEntrega): string {
+    return MEDIO_EN_ENTREGA_TXT[m];
+  }
+
+  /** Lo que dice la hoja contra los tickets de Kepler. Con un ticket sin total no se afirma nada (ADR-056). */
+  veredictoHoja(h: HojaLiquidacion): string {
+    if (h.diferencia === null) return 'No se puede comparar: ' + h.tickets_sin_total + (h.tickets_sin_total === 1 ? ' ticket no trae' : ' tickets no traen') + ' total en Kepler.';
+    if (h.diferencia === 0) return 'Lo que entregas cuadra con tus tickets.';
+    return h.diferencia < 0 ? 'Te faltan ' + money(-h.diferencia) + ' contra tus tickets.' : 'Llevas ' + money(h.diferencia) + ' de más contra tus tickets.';
   }
 
   confirmarEntrega(): void {
@@ -643,6 +765,7 @@ export class PresaleLoadComponent implements OnInit {
       cash_amount: this.num(this.efectivo()),
       transfer_amount: t,
       transfer_ref: t > 0 ? this.ref().trim() : undefined,
+      ...(Object.keys(this.mediosNum().ok).length ? { declared_media: this.mediosNum().ok } : {}),
     }, this.sucursal()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => {
         this.ocupado.set(null);
@@ -678,10 +801,11 @@ export class PresaleLoadComponent implements OnInit {
     return 'Todavía no aparece ningún documento de Kepler de este cliente (puede tardar unos minutos en llegar). Actualiza en un momento.' + ojo;
   }
 
-  cobroTexto(efectivo: number | null, transferencia: number | null): string {
+  cobroTexto(efectivo: number | null, transferencia: number | null, medios?: MediosDeclarados | null): string {
     const partes: string[] = [];
     if (efectivo) partes.push(money(efectivo) + ' efectivo');
     if (transferencia) partes.push(money(transferencia) + ' transf.');
+    for (const m of this.mediosHoja) if (medios?.[m]) partes.push(money(medios[m]) + ' ' + MEDIO_EN_ENTREGA_TXT[m].toLowerCase());
     return partes.length ? partes.join(' + ') : 'sin cobro';
   }
 

@@ -88,6 +88,6 @@ export class PresaleControlController {
   @RequirePermissions(Permission.COMMERCIAL_PICKING_GESTIONAR)
   @ApiOperation({ summary: 'Corrige una liga equivocada: la cierra con motivo (no la borra).' })
   unlink(@Param('id') id: string, @Body() body: PresaleUnlinkRequest, @Query() query: Record<string, unknown>): Promise<PresaleLinkResponse> {
-    return this.svc.unlink(id, body?.reason, query);
+    return this.svc.unlink(id, body?.reason, query, body?.authorization_code);
   }
 }

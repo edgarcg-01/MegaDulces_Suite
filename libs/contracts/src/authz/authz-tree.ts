@@ -187,6 +187,9 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
         icon: 'pi pi-megaphone',
         route: '/mkt',
         modules: [
+          // `[PAM.1.5]` R1.1 El calendario del mes, casa de Mercadotecnia: lee Acuerdos y Temporadas, no escribe.
+          // Sin la clave de evidencia: la plaza trabaja su expediente, no el mes de Mercadotecnia.
+          { id: 'calendario', label: 'Calendario de Mercadotecnia', route: '/mkt/calendario', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },
           // [MKT.11] Ranking de promociones, sus objetivos e incentivos (reemplazan el Excel semanal).
           { id: 'ranking', label: 'Ranking de promociones', route: '/mkt/ranking', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },
           { id: 'ranking-objetivos', label: 'Objetivos del ranking', route: '/mkt/ranking/promociones', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },
@@ -245,6 +248,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // [MCP.10] Revisión en caja de la preventa surtida, antes de cobrar. Mismo permiso de la caja
           // que las guías: ya repartido a cajero y encargado_tienda (sin permiso nuevo que repartir).
           { id: 'preventa-revision', label: 'Revisión de pedidos (caja)', route: '/almacen/pedidos/revision', view: [Permission.PREVENTA_GUIAS_GESTIONAR], manage: [Permission.PREVENTA_GUIAS_GESTIONAR, Permission.PREVENTA_COBRAR_EN_KEPLER] },
+          // [MCP.72] Devoluciones de preventa ya cobrada: registrar (caja) y autorizar (encargada o auxiliar). Las dos entran.
+          { id: 'preventa-devoluciones', label: 'Devoluciones de clientes', route: '/almacen/pedidos/devoluciones', view: [Permission.PREVENTA_DEVOLUCION_REGISTRAR, Permission.PREVENTA_DEVOLUCION_AUTORIZAR], manage: [Permission.PREVENTA_DEVOLUCION_REGISTRAR, Permission.PREVENTA_DEVOLUCION_AUTORIZAR] },
           // `[UB.0]` Ubicaciones de mercancía (Fase UB, ADR-090). Permisos PROPIOS (ver el
           // comentario en permissions.ts) y repartidos por migración en la misma entrega.
           // La ruta llegó con la pantalla en `[UB.1]` (el Mapa, /almacen/ubicaciones).
@@ -442,6 +447,10 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           { id: 'compras-levantamiento', label: 'Levantamiento de fichas', route: '', view: [Permission.CATALOGO_LEVANTAR], manage: [] },
           // `[NP.7.L.3b]` Catálogo digital › Por revisar: quien decide lo levantado (otra clave que quien levanta).
           { id: 'compras-catalogo-digital', label: 'Catálogo digital', route: '/compras/catalogo/digital', view: [], manage: [Permission.CATALOGO_FICHAS_REVISAR] },
+          // `[CPK.1.3]` Cambios de costo y precio a Kepler: Compras propone y uno de los cuatro aprueba (D4). Las dos claves son
+          // actos. `[CPK.1.4]` La pantalla es la pestaña «Cambios» del Catálogo (`/compras/catalogo/cambios`, CATALOGO_TABS), y
+          // por eso el nodo va SIN ruta propia: se llega por el Catálogo (quien aprueba sin ver el Catálogo no la alcanza).
+          { id: 'compras-cambios-precio', label: 'Cambios de costo y precio', route: '', view: [], manage: [Permission.COMMERCIAL_PRICE_CHANGE_PROPONER, Permission.COMMERCIAL_PRICE_CHANGE_APROBAR] },
           // Fase TP (ADR-064) — la "cuenta por pagar" a proveedor de mercancía que
           // alimenta el Calendario de Pagos de Finanzas. Permiso propio.
           { id: 'compras-obligaciones', label: 'Obligaciones a proveedor', route: '/compras/obligaciones', view: [Permission.COMPRAS_OBLIGACIONES_VER], manage: [Permission.COMPRAS_OBLIGACIONES_GESTIONAR, Permission.COMPRAS_PLAZOS_AUTORIZAR] },

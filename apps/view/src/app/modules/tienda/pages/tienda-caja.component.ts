@@ -40,9 +40,15 @@ import { imprimirTicketVenta } from '../../comercial/ticket-venta';
 import { AgenteCajaService } from '../agente-caja.service';
 import { PIE_PRACTICA_CORTO, bloquesTicketMostrador, escPosDeBloques } from '../ticket-mostrador';
 import { huellaTokenFactura, ligaFactura, nuevoTokenFactura } from '../caja-libro/token-factura';
+import { asentadoEnElLibro, claveTicketEnCurso, decidirRecuperacion, hayQueGuardar, leerTicketEnCurso, type TicketEnCurso } from '../caja-libro/ticket-en-curso';
+import {
+  ESPERA_LARGA_MS, actoTicketEnEspera, actoTicketRetomado, claveEnEspera, leerEnEspera, losQueEsperan, marcarDeEspera, minutosEnEspera, numeroSiguiente,
+  porQueNoEspera, productosDeLaEspera, type TicketEnEspera,
+} from '../caja-libro/tickets-en-espera';
+import { CLAVE_SUCURSAL_DE_LA_CAJA, claveTurnoDePractica, leerTurnoDePractica, type TurnoDePractica } from '../caja-libro/turno-de-practica';
 import {
   EscalonCaja, LineaCaja, MOTIVOS_QUITAR, abreGavetaAlCobrar, bloqueoPorGaveta, edadTexto, errorEfectivo, esCorreccionInmediata, importeRenglon, leerComando,
-  leerImporte, moverConteo, pesos, siguienteSinContar, avisoTrasEntrar, precioDeOrigen, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
+  leerImporte, leerPeso, moverConteo, pesos, siguienteSinContar, PIEZAS_MAXIMAS, cantidadParaPrecio, comoGramos, conMayoreo, pesoDudoso, r3, avisoTrasEntrar, precioDeOrigen, precioRenglon, r2, teclaTrasCobrar, totalesCaja,
   type OrdenGaveta, type UltimoEscaneo,
 } from '../caja-motor';
 
@@ -76,7 +82,13 @@ interface Aviso { tipo: 'error' | 'aviso' | 'ok'; texto: string; escaneo?: boole
 /** [PDV.AUT] AUT.2: `corte` es el conteo ciego que cierra el turno (DT2). */
 /** `vals[i]`: piezas de la denominación i; `undefined` = todavía no se cuenta (se puede volver con ↑ ↓ o un clic). */
 interface Conteo { tipo: 'apertura' | 'retiro' | 'corte'; i: number; vals: (number | undefined)[]; pin: boolean }
-interface Autorizacion { accion: 'quitar' | 'bajar' | 'cancelar'; indice: number; motivo: number }
+/** `quedan`: con «Se escaneó de más», cuántas piezas se queda el cliente; ausente = todavía no se pregunta o no aplica. */
+interface Autorizacion { accion: 'quitar' | 'bajar' | 'cancelar'; indice: number; motivo: number; quedan?: number }
+/** «Se escaneó de más» en {@link MOTIVOS_QUITAR}, contado desde 1 como lo teclea la cajera. */
+const MOTIVO_DE_MAS = 2;
+/** Un Enter repetido al cobrar no puede cerrar la pantalla del cambio antes de que se lea. */
+const ESPERA_TRAS_COBRAR_MS = 1500;
+interface TurnoCaja { desde: string; cajera: string; fondo: number; retiros: { folio: string; monto: number; hora: string }[]; limite: LimiteDelTurno | null }
 
 const CANAL_CLIENTE = 'md-caja-cliente';
 
@@ -130,6 +142,9 @@ function horaDelActo(iso: string): string {
       <span class="cj-acciones">
         <button type="button" class="cj-hb" tabindex="-1" [class.cj-hb-on]="buscandoCliente()" (click)="abrirClientes()">Cliente <kbd>F5</kbd></button>
         <button type="button" class="cj-hb" tabindex="-1" [class.cj-hb-on]="verificando()" (click)="abrirVerificador()">Verificar precio <kbd>F6</kbd></button>
+        @if (turno() && (esperando().length || (estado() === 'venta' && tot().renglones))) {
+          <button type="button" class="cj-hb" tabindex="-1" [class.cj-hb-on]="verEspera() !== null" [class.cj-espera-hay]="esperando().length > 0" [class.cj-espera-larga]="esperaLarga()" (click)="teclaEspera()">{{ esperando().length ? esperando().length + ' en espera' + (esperaLarga() ? ', ' + minutosEspera(esperando()[0]) + ' min' : '') : 'Poner en espera' }} <kbd>F3</kbd></button>
+        }
         @if (turno()) {
           <button type="button" class="cj-hb" tabindex="-1" [class.cj-hb-on]="conteo()?.tipo === 'corte'" (click)="cerrarTurno()">Corte <kbd>F7</kbd></button>
           <button type="button" class="cj-hb" tabindex="-1" [class.cj-hb-on]="conteo()?.tipo === 'retiro'" (click)="retiro()">Retiro <kbd>F8</kbd></button>
@@ -199,12 +214,12 @@ function horaDelActo(iso: string): string {
           }
         </div>
         @if (verificando()) {
-          <div class="cj-verif-banda" role="status"><b>Verificador de precios</b><span>Lo que escanees NO entra al ticket</span><span><kbd>Esc</kbd> vuelve a la venta</span></div>
+          <div class="cj-verif-banda" role="status"><b>Verificador de precios</b><span>Lo que escanees NO entra al ticket</span><span><kbd>Esc</kbd> {{ conteo() ? 'vuelve al conteo' : 'vuelve a la venta' }}</span></div>
         }
         @if (aviso(); as a) { <div [class]="'cj-aviso ' + claseAviso(a.tipo)" role="status">{{ a.texto }}</div> }
 
         <div class="cj-ticket">
-          <div class="cj-cap"><b>Ticket {{ folio() }}</b>@if (cliente(); as c) { <span><b>{{ c.nombre }}</b> · <span class="mono">{{ identidad(c) }}</span></span> } @else { <span>Público en general</span> }<span class="cj-der">{{ tot().renglones }} renglones</span></div>
+          <div class="cj-cap"><b>Ticket {{ folio() }}</b>@if (estado() === 'cobrado') { <span class="cj-sello"><i class="pi pi-check-circle" aria-hidden="true"></i> Cobrado</span> }@if (cliente(); as c) { <span><b>{{ c.nombre }}</b> · <span class="mono">{{ identidad(c) }}</span></span> } @else { <span>Público en general</span> }<span class="cj-der">{{ tot().renglones }} renglones</span></div>
           <!-- Edgar, 2026-12-19: el último producto que se agrega se ve ARRIBA, para que siempre se vea lo que entra. Sólo se pinta
                al revés: el orden del ticket (libro, ticket impreso) y el índice de cada renglón no cambian. -->
           <p-table [value]="vista()" tableStyleClass="surf-table surf-table--plain surf-table--sticky" [scrollable]="true" scrollHeight="flex">
@@ -236,7 +251,7 @@ function horaDelActo(iso: string): string {
       </section>
 
       <aside class="cj-panel" aria-live="polite">
-        @if (conteo(); as c) {
+        @if (conteoVivo(); as c) {
           <div class="cj-box cj-box-act">
             <span class="cj-lbl">{{ c.tipo === 'apertura' ? 'Abrir turno · cuenta el fondo que recibes' : c.tipo === 'corte' ? 'Corte del turno · conteo ciego' : 'Retiro de efectivo · conteo ciego' }}</span>
             <div class="cj-sub">{{ c.tipo === 'apertura' ? 'Cuenta por pieza; la caja suma. Sin turno abierto no se vende.' : c.tipo === 'corte' ? 'Cuenta todo lo que hay en la gaveta. La caja no dice cuánto debería haber: la diferencia la ve tu encargada.' : 'La caja no dice cuánto hay en la gaveta: lo cuentas tú y lo cuenta quien lo recibe.' }}</div>
@@ -261,7 +276,24 @@ function horaDelActo(iso: string): string {
             @for (m of motivos; track m; let i = $index) {
               <div class="cj-opt" [class.cj-opt-on]="a.motivo === i + 1"><kbd>{{ i + 1 }}</kbd>{{ m }}</div>
             }
-            <div class="cj-sub">{{ a.motivo ? 'El supervisor teclea su PIN arriba y Enter. En práctica el PIN no se valida todavía.' : 'Elige el motivo con su número.' }}</div>
+            @if (pideQuedan()) { <div class="cj-h3">¿Cuántas se lleva el cliente? Tecléalas arriba y Enter. Con 0 se quita el renglón.</div> }
+            @else { <div class="cj-sub">{{ a.motivo ? 'El supervisor teclea su PIN arriba y Enter. En práctica el PIN no se valida todavía.' : 'Elige el motivo con su número.' }}</div> }
+            @if (deEspera()) { <div class="cj-chip cj-chip-warn" role="status">Este ticket estuvo en espera: se cobra. Sólo la encargada autoriza esto{{ libroActivo() ? ', y Prevención lo ve' : '' }}.</div> }
+          </div>
+        } @else if (verEspera() !== null) {
+          <div class="cj-box cj-box-act">
+            <span class="cj-lbl">Tickets en espera · {{ esperando().length }}</span>
+            <div class="cj-chip cj-chip-bad" role="status">No entregues la mercancía: están sin cobrar</div>
+            <div class="cj-tks" role="listbox" aria-label="Tickets en espera">
+              @for (x of esperando(); track x.ticket.ticket_id; let i = $index) {
+                <div class="cj-opt cj-tk" role="option" [attr.aria-selected]="i === verEspera()" [class.cj-opt-on]="i === verEspera()">
+                  <span class="mono">{{ x.ticket.folio }}</span><span>{{ hora(x.desde) }}</span><span>{{ minutosEspera(x) }} min</span>
+                  <span class="num">{{ dinero(totalEspera(x)) }}</span>
+                  <span class="cj-sub">{{ x.ticket.cliente ? x.ticket.cliente.nombre + ' · ' : '' }}{{ productosEspera(x) }}</span>
+                </div>
+              }
+            </div>
+            <div class="cj-sub">Uno en espera sólo se cobra. Para cancelarlo se retoma y lo autoriza la encargada.</div>
           </div>
         } @else if (tickets(); as tk) {
           <div class="cj-box cj-box-act">
@@ -298,7 +330,8 @@ function horaDelActo(iso: string): string {
             } @else { <div class="cj-h2">Público en general</div> }
             <div class="cj-sub">Busca por nombre, RFC, clave o celular entre los clientes dados de alta.</div>
             @if (edadClientes(); as e) { <div class="cj-sub">{{ e }}</div> }
-            @else { <div class="cj-chip cj-chip-warn" role="status">Este equipo no tiene la lista de clientes: se baja cuando haya red.</div> }
+            @if (clientesCaja.sinPermiso()) { <div class="cj-chip cj-chip-warn" role="status">Tu usuario no tiene permiso para bajar la lista de clientes. Pide a Sistemas el permiso de la caja.</div> }
+            @else if (!edadClientes()) { <div class="cj-chip cj-chip-warn" role="status">Este equipo no tiene la lista de clientes: se baja cuando haya red.</div> }
           </div>
         } @else if (verificando()) {
           <div class="cj-box cj-box-act">
@@ -333,7 +366,7 @@ function horaDelActo(iso: string): string {
               <div class="cj-h3">{{ l.quitado ? 'Quitado: ' : '' }}{{ l.nombre }} · {{ l.granel ? l.cantidad.toFixed(3) + ' kg' : l.cantidad + ' ' + l.unidad }} · {{ dinero(importe(l)) }}</div>
               @if (!l.quitado) {
                 <div class="cj-teclas">
-                  @if (!l.granel) { <span><kbd>+</kbd> <kbd>-</kbd> cantidad</span> } @else { <span>Peso de báscula</span> }
+                  @if (!l.granel) { <span><kbd>+</kbd> <kbd>-</kbd> cantidad</span> } @else { <span><kbd>+</kbd> sumar peso</span> }
                   @if (l.presentaciones.length > 1) { <span><kbd>F4</kbd> presentación</span> }
                   <span><kbd>F10</kbd> quitar</span><span><kbd>↑</kbd><kbd>↓</kbd> otro renglón</span>
                 </div>
@@ -370,22 +403,25 @@ function horaDelActo(iso: string): string {
               @if (gavetaLarga()) { <button type="button" class="cj-hb cj-ya-cerrada" tabindex="-1" (click)="gavetaYaCerrada()">Ya está cerrada</button> }
             </div>
           }
-          <div class="cj-aviso cj-ok">Ticket {{ folio() }} cobrado en práctica: no se mandó a Kepler. <kbd>F9</kbd> imprime el ticket de práctica. Para el siguiente, escanea su primer producto o da <kbd>F5</kbd> para elegir su cliente.</div>
+          <div class="cj-aviso cj-ok">Ticket {{ folio() }} cobrado en práctica: no se mandó a Kepler. @if (faltaImprimir()) { <b>Estuvo en espera: entrega la mercancía con su ticket impreso.</b> } <kbd>F9</kbd> imprime el ticket de práctica. Para el siguiente, <kbd>Enter</kbd>, escanea su primer producto o da <kbd>F5</kbd> para elegir su cliente.</div>
         }
       </aside>
     </main>
     </app-load-state>
 
     <footer class="cj-pie" aria-label="Teclas de este momento">
-      @if (conteo(); as c) { <span>Teclea cuántas piezas y <kbd>Enter</kbd> (vacío = 0)</span><span><kbd>↑</kbd> <kbd>↓</kbd> corregir otra</span><span><kbd>Esc</kbd> {{ c.tipo === 'apertura' ? 'empezar de nuevo' : c.tipo === 'corte' ? 'no cortar todavía' : 'no retirar' }}</span> }
+      @if (conteoVivo(); as c) { <span>Teclea cuántas piezas y <kbd>Enter</kbd> (vacío = 0)</span><span><kbd>↑</kbd> <kbd>↓</kbd> corregir otra</span><span><kbd>Esc</kbd> {{ c.tipo === 'apertura' ? 'empezar de nuevo' : c.tipo === 'corte' ? 'no cortar todavía' : 'no retirar' }}</span> }
+      @else if (pideQuedan()) { <span>Teclea cuántas se lleva el cliente y <kbd>Enter</kbd></span><span><kbd>Esc</kbd> no hacerlo</span> }
       @else if (auth()) { <span><kbd>1</kbd>–<kbd>4</kbd> motivo</span><span>PIN y <kbd>Enter</kbd></span><span><kbd>Esc</kbd> no hacerlo</span> }
+      @else if (verEspera() !== null) { <span>Elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>Enter</kbd> retomarlo para cobrar</span><span><kbd>Esc</kbd> volver a vender</span> }
       @else if (tickets(); as tk) {
         @if (tk.devolver) { <span><kbd>1</kbd>–<kbd>4</kbd> motivo</span><span>PIN y <kbd>Enter</kbd> devuelve</span><span><kbd>Esc</kbd> no devolver</span> }
         @else { <span>Elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>F9</kbd> reimprimir (sale «COPIA»)</span><span><kbd>F10</kbd> devolver el ticket</span><span><kbd>Esc</kbd> volver a vender</span> }
       }
       @else if (buscandoCliente()) { <span>Escribe nombre, RFC, clave o celular y elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>Enter</kbd> ponerlo en el ticket</span><span><kbd>Enter</kbd> vacío = público en general</span><span><kbd>Esc</kbd> volver a vender</span> }
-      @else if (verificando()) { <span>Escanea el código, o escribe parte del nombre y elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>Enter</kbd> ver el precio</span><span><kbd>F9</kbd> ver todos</span><span><kbd>Esc</kbd> volver a vender</span> }
-      @else if (estado() === 'venta') { <span><kbd>Enter</kbd> agregar</span><span><kbd>5*</kbd>código cantidad</span><span>letras o <kbd>F9</kbd> buscar</span><span><kbd>F5</kbd> cliente</span><span><kbd>F2</kbd> tickets del turno</span><span><kbd>Ctrl</kbd>+<kbd>Supr</kbd> cancelar ticket</span><span><b>250 <kbd>F12</kbd></b> cobra $250 en efectivo</span> }
+      @else if (verificando()) { <span>Escanea el código, o escribe parte del nombre y elige con <kbd>↑</kbd><kbd>↓</kbd></span><span><kbd>Enter</kbd> ver el precio</span><span><kbd>F9</kbd> ver todos</span><span><kbd>Esc</kbd> {{ conteo() ? 'volver al conteo' : 'volver a vender' }}</span> }
+      @else if (sumandoPeso()) { <span>Teclea el peso que se suma, por ejemplo <b>.250</b></span><span><kbd>Enter</kbd> sumarlo</span><span><kbd>Esc</kbd> dejarlo igual</span> }
+      @else if (estado() === 'venta') { <span><kbd>Enter</kbd> agregar</span><span><kbd>5*</kbd>código cantidad</span><span>letras o <kbd>F9</kbd> buscar</span><span><kbd>F5</kbd> cliente</span><span><kbd>F2</kbd> tickets del turno</span><span><kbd>F3</kbd> {{ tot().renglones ? 'poner en espera' : 'ver en espera' }}</span><span><kbd>Ctrl</kbd>+<kbd>Supr</kbd> cancelar ticket</span><span><b>250 <kbd>F12</kbd></b> cobra $250 en efectivo</span> }
       @else if (estado() === 'cobro') { <span>Teclea lo que te dieron</span><span><b><kbd>Enter</kbd> efectivo</b> (vacío = exacto)</span><span><kbd>F2</kbd> crédito</span><span><kbd>F3</kbd> débito</span><span><kbd>F4</kbd> transferencia</span><span><kbd>Esc</kbd> volver</span> }
       @else { <span>Escanea o teclea para el siguiente cliente</span><span><kbd>F5</kbd> cliente del siguiente</span><span><kbd>F9</kbd> imprimir ticket de práctica</span><span><kbd>F2</kbd> tickets del turno</span> }
     </footer>
@@ -405,6 +441,8 @@ function horaDelActo(iso: string): string {
     .cj-chip { font-size: var(--fs-sm); font-weight: 600; border-radius: var(--r-pill); padding: var(--sp-1) var(--sp-3); }
     .cj-chip-warn { background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
     .cj-chip-bad { background: var(--bad-soft-bg); color: var(--bad-fg); }
+    .cj-espera-hay { background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
+    .cj-espera-larga { background: var(--bad-soft-bg); color: var(--bad-fg); border-color: var(--bad-fg); }
     .cj-libro { display: inline-flex; align-items: center; gap: var(--sp-1); }
     .cj-dens { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--sp-3); font-size: var(--fs-body); }
     .cj-suc { display: inline-flex; align-items: center; gap: var(--sp-2); font-weight: 600; }
@@ -443,6 +481,7 @@ function horaDelActo(iso: string): string {
     .cj-ok { background: var(--ok-soft-bg); color: var(--ok-soft-fg); }
     .cj-ticket { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--r-lg); overflow: hidden; }
     .cj-cap { display: flex; gap: var(--sp-3); align-items: baseline; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--border-color); font-size: var(--fs-sm); color: var(--text-muted); }
+    .cj-sello { display: inline-flex; align-items: center; gap: var(--sp-1); padding: 2px var(--sp-3); border-radius: var(--r-pill); background: var(--ok-soft-bg); color: var(--ok-soft-fg); font-weight: 700; }
     .cj-cap b { color: var(--text-main); font-size: var(--fs-body); }
     .cj-der { margin-left: auto; }
     .cj-sel td { background: var(--surface-selected-bg); }
@@ -519,7 +558,10 @@ export class TiendaCajaComponent implements OnDestroy {
   readonly denomsMx = DENOMINACIONES_MXN;
   private readonly yo = (inject(AuthService).user()?.username || '').trim().toUpperCase();
   // ── Turno de la caja: fondo, gaveta ciega, retiros y corte. Con el libro activo, se reconstruye de él al abrir ──
-  readonly turno = signal<{ desde: string; cajera: string; fondo: number; retiros: { folio: string; monto: number; hora: string }[]; limite: LimiteDelTurno | null } | null>(null);
+  readonly turno = signal<TurnoCaja | null>(null);
+  /** [PDV.MOS] Caja sin registrar: la sucursal cuyo turno guardado en el equipo ya se leyó, y cuándo se abrió. */
+  private readonly turnoLeidoEn = signal<string | null>(null);
+  private turnoAbiertoAt: string | null = null;
   /** La sucursal cuyo turno ya se buscó en el libro (una vez por sucursal y por apertura de la pantalla). */
   private turnoBuscadoEn: string | null = null;
   readonly conteo = signal<Conteo | null>(null);
@@ -542,8 +584,15 @@ export class TiendaCajaComponent implements OnDestroy {
     const t = this.turno();
     return t ? nivelDeGaveta(this.gaveta(), t.limite) : 'ok';
   });
+  /** [PDV.MOS] El conteo que recibe lo tecleado. Con el verificador abierto, ninguno: un código escaneado no son billetes. */
+  readonly conteoVivo = computed(() => (this.verificando() ? null : this.conteo()));
+  /** «Se escaneó de más»: falta decir cuántas piezas se queda el cliente. */
+  readonly pideQuedan = computed(() => {
+    const a = this.auth(), l = a ? this.lineas()[a.indice] : null;
+    return !!a && !!l && a.accion === 'quitar' && a.motivo === MOTIVO_DE_MAS && a.quedan === undefined && !l.granel && l.cantidad > 1;
+  });
   /** El PIN (de supervisor o de quien recibe un retiro) no se ve al teclearlo. */
-  readonly ocultar = computed(() => { const c = this.conteo(); return !!this.auth()?.motivo || (!!c && c.tipo === 'retiro' && c.i >= this.denomsMx.length); });
+  readonly ocultar = computed(() => { const c = this.conteoVivo(); return (!!this.auth()?.motivo && !this.pideQuedan()) || (!!c && c.tipo === 'retiro' && c.i >= this.denomsMx.length); });
   /** Lo que la pantalla suma mientras cuentas; lo que se guarda lo vuelve a calcular el acto con el catálogo. */
   readonly sumaConteo = computed(() => {
     const c = this.conteo();
@@ -573,6 +622,13 @@ export class TiendaCajaComponent implements OnDestroy {
   /** Se escribe en el libro sólo si esta caja está registrada en la sucursal de la pantalla; si no, el aviso lo dice. */
   readonly libroActivo = computed(() => { const id = this.libro.resumen().identidad; return !!id?.registrada && id.warehouse_code === this.suc(); });
   private ticketId = uuidV4();
+  /** [PDV.SEG] Ningún ticket se pierde: la sucursal cuyo ticket guardado ya se leyó (antes no se guarda nada encima). */
+  private readonly ticketLeidoEn = signal<string | null>(null);
+  /** El ticket que se recuperó del equipo: antes de cobrarlo se revisa que el libro no lo tenga ya cobrado. */
+  private ticketRecuperado: string | null = null;
+  private avisoSinGuardar = false;
+  /** Lo último que ESTA pestaña leyó o guardó de su ticket: si en el equipo hay otra cosa, la escribió otra pestaña. */
+  private ticketGuardado: string | null = null;
   readonly datosAl = computed(() => this.sucursales().find((s) => s.codigo === this.suc())?.datos_al ?? null);
   /** [PDV.AUT.1] La hora, de minuto en minuto: lo que hace que la copia de precios se declare vieja sin recargar. */
   private readonly minuto = signal(Date.now());
@@ -588,7 +644,14 @@ export class TiendaCajaComponent implements OnDestroy {
   });
 
   // ── Ticket ──
-  readonly lineas = signal<LineaCaja[]>([]);
+  /** Los renglones como se capturaron. Se leen de `lineas`, que ya trae el mayoreo de lo que suma el ticket. */
+  private readonly renglones = signal<LineaCaja[]>([]);
+  readonly lineas = computed(() => conMayoreo(this.renglones()));
+  /** [PDV.MOS] «+» en un renglón a granel: se espera el peso que se le suma. */
+  readonly sumandoPeso = signal(false);
+  /** El peso dudoso que ya se preguntó: teclearlo igual otra vez lo confirma. */
+  private pesoPreguntado: string | null = null;
+  private cobradoEn = 0;
   readonly sel = signal(-1);
   readonly destello = signal(-1);
   private readonly ultimo = signal<UltimoEscaneo | null>(null);
@@ -601,6 +664,18 @@ export class TiendaCajaComponent implements OnDestroy {
   /** La terminal bancaria de esta caja; hoy ninguna (`SIN_TERMINAL`): se cobra en la terminal suelta. */
   private readonly terminal = inject(TERMINAL_DE_PAGO);
   private numero = 1;
+  /** El número más alto que ya usó esta caja: al cobrar uno retomado de la espera, el siguiente no repite folio. */
+  private numeroTope = 0;
+
+  // ── [PDV.ESP] Tickets en espera (F3) ──
+  readonly esperando = signal<TicketEnEspera<Pago, ClienteCaja, { forma: FormaDePago; importe: number }>[]>([]);
+  /** La lista abierta: el índice elegido; `null` = cerrada. */
+  readonly verEspera = signal<number | null>(null);
+  /** El ticket en pantalla estuvo en espera: se cobra, o lo autoriza la encargada y lo ve Prevención. */
+  readonly deEspera = signal(false);
+  private readonly impreso = signal(false);
+  readonly faltaImprimir = computed(() => this.deEspera() && this.estado() === 'cobrado' && !this.impreso());
+  readonly esperaLarga = computed(() => { const x = this.esperando()[0]; return !!x && this.minuto() - Date.parse(x.desde) >= ESPERA_LARGA_MS; });
   readonly folio = signal(this.folioDe(1));
 
   // ── Línea de comandos y paneles ──
@@ -663,10 +738,12 @@ export class TiendaCajaComponent implements OnDestroy {
   readonly formasTexto = computed(() => [...new Set(this.pagos().map((p) => p.forma.toLowerCase()))].join(' + '));
 
   readonly modo = computed(() => {
-    const c = this.conteo();
+    const c = this.conteoVivo();
     if (c) return c.i >= this.denomsMx.length ? (c.tipo === 'retiro' ? 'PIN' : 'Confirmar') : 'Piezas';
     const a = this.auth();
-    if (a) return a.motivo ? 'PIN' : 'Motivo';
+    if (a) return this.pideQuedan() ? 'Quedan' : a.motivo ? 'PIN' : 'Motivo';
+    if (this.verEspera() !== null) return 'En espera';
+    if (this.sumandoPeso()) return 'Sumar kg';
     if (this.buscandoCliente()) return 'Cliente';
     if (this.verificando()) return 'Verificar';
     if (this.estado() === 'cobro') return this.refPendiente() ? 'Referencia' : 'Recibido $';
@@ -674,14 +751,16 @@ export class TiendaCajaComponent implements OnDestroy {
     return /[a-zñ]/i.test(this.texto()) ? 'Buscar' : 'Escanear';
   });
   readonly placeholder = computed(() => {
-    const c = this.conteo();
+    const c = this.conteoVivo();
     if (c) return c.i < this.denomsMx.length ? (this.denomsMx[c.i].familia === 'moneda' ? 'Monedas de ' : 'Billetes de ') + this.denomsMx[c.i].label + ': cuántas, y Enter' : c.tipo === 'retiro' ? 'PIN de quien recibe' : c.tipo === 'corte' ? 'Enter entrega el corte' : 'Enter abre el turno';
     const a = this.auth();
-    if (a) return a.motivo ? 'PIN del supervisor' : 'Elige 1, 2, 3 o 4';
+    if (a) return this.pideQuedan() ? 'Cuántas se lleva el cliente, y Enter' : a.motivo ? (this.deEspera() ? 'PIN de la encargada' : 'PIN del supervisor') : 'Elige 1, 2, 3 o 4';
+    if (this.verEspera() !== null) return 'Elige con las flechas, y Enter';
+    if (this.sumandoPeso()) return 'Peso que se suma, por ejemplo .250, y Enter';
     if (this.buscandoCliente()) return 'Nombre, RFC o clave del cliente';
     if (this.verificando()) return 'Código o nombre del producto';
     if (this.estado() === 'cobro') return this.refPendiente() ? 'Referencia del comprobante y Enter' : 'Importe recibido y Enter · vacío = exacto';
-    if (this.estado() === 'cobrado') return 'Escanea el siguiente producto';
+    if (this.estado() === 'cobrado') return 'Escanea el siguiente producto, o Enter para empezar';
     return 'Escanea, teclea el código o escribe el nombre';
   });
   readonly authTitulo = computed(() => {
@@ -689,17 +768,23 @@ export class TiendaCajaComponent implements OnDestroy {
     if (!a) return '';
     if (a.accion === 'cancelar') return 'Cancelar el ticket completo · ' + pesos(this.tot().total);
     const l = this.lineas()[a.indice];
+    if (a.quedan) return 'Quitar ' + (l.cantidad - a.quedan) + ' de ' + l.cantidad + ', quedan ' + a.quedan + ': ' + l.nombre;
     return (a.accion === 'bajar' ? 'Bajar a ' + (l.cantidad - 1) + ': ' : 'Quitar renglón: ') + l.nombre + ' · ' + pesos(importeRenglon(l));
   });
   readonly authTotalDespues = computed(() => {
     const a = this.auth();
     if (!a || a.accion === 'cancelar') return 0;
-    return totalesCaja(this.lineas().map((l, i) => (i !== a.indice ? l : a.accion === 'bajar' ? { ...l, cantidad: l.cantidad - 1 } : { ...l, quitado: { motivo: '', quien: '' } }))).total;
+    return totalesCaja(conMayoreo(this.renglones().map((l, i) => (i !== a.indice ? l : a.accion === 'bajar' ? { ...l, cantidad: l.cantidad - 1 } : a.quedan ? { ...l, cantidad: a.quedan } : { ...l, quitado: { motivo: '', quien: '' } })))).total;
   });
 
   constructor() {
     // La sucursal del usuario, si la tiene: la caja es de UNA sucursal.
+    // [PDV.MOS] Si no la tiene, la última que se eligió en este equipo: al recargar no se pide otra vez.
     if (this.sucursalPropia) this.sucursal.set(this.sucursalPropia);
+    else {
+      try { this.sucursal.set(localStorage.getItem(CLAVE_SUCURSAL_DE_LA_CAJA)); } catch { /* sin almacenamiento: se elige a mano */ }
+      effect(() => { const s = this.suc(); if (s) try { localStorage.setItem(CLAVE_SUCURSAL_DE_LA_CAJA, s); } catch { /* se elige a mano */ } });
+    }
     const destruir = inject(DestroyRef);
     void this.libro.iniciar(destruir);
     // [PDV.SEG] S18 — Al terminar de guardar, se atienden las teclas que esperaban.
@@ -714,8 +799,26 @@ export class TiendaCajaComponent implements OnDestroy {
       const s = this.suc();
       if (!this.libroActivo() || !s || this.turnoBuscadoEn === s) return;
       this.turnoBuscadoEn = s;
-      untracked(() => void this.recuperarTurno());
+      untracked(() => void this.recuperarTurno().then(() => this.revisarTicketRecuperado()));
     });
+    // [PDV.SEG] Ningún ticket se pierde: el ticket en curso vuelve del equipo al abrir la caja y se guarda con cada cambio.
+    effect(() => { const s = this.suc(); if (s && this.ticketLeidoEn() !== s) untracked(() => this.recuperarTicket(s)); });
+    effect(() => {
+      const s = this.suc(), leido = this.ticketLeidoEn();
+      this.lineas(); this.pagos(); this.cliente(); this.estado(); this.folio(); this.refPendiente(); this.tokenFactura(); this.deEspera();
+      if (s && leido === s) untracked(() => this.guardarTicket());
+    });
+    // [PDV.MOS] Caja sin registrar: su turno se guarda en el equipo. Con el libro activo manda el libro y esto se borra.
+    effect(() => { const s = this.suc(); if (s && this.turnoLeidoEn() !== s) untracked(() => this.recuperarTurnoDePractica(s)); });
+    effect(() => {
+      const s = this.suc(), leido = this.turnoLeidoEn();
+      this.turno(); this.efectivoVendido(); this.folio(); this.estado(); this.libroActivo();
+      if (s && leido === s) untracked(() => this.guardarTurnoDePractica(s));
+    });
+    // [PDV.MOS] Dos pestañas de la caja comparten el mismo ticket: al volver a ésta, se pone como quedó en la otra.
+    const alVolver = () => { if (document.visibilityState === 'visible') this.sincronizarConOtraPestana(); };
+    document.addEventListener('visibilitychange', alVolver);
+    destruir.onDestroy(() => document.removeEventListener('visibilitychange', alVolver));
     // [PDV.AUT] AUT.3: con el libro activo, el límite de gaveta de este equipo: primero lo guardado, luego la central.
     effect(() => {
       const id = this.libro.resumen().identidad?.device_id;
@@ -867,9 +970,11 @@ export class TiendaCajaComponent implements OnDestroy {
     if (a && a.tipo !== 'error' && k !== 'Shift') this.aviso.set(null);
     const v = this.texto().trim();
 
-    if (this.conteo()) return this.teclaConteo(e, k, v);
+    if (this.conteoVivo() && k === 'F6') { this.abrirVerificador(); return; }
+    if (this.conteoVivo()) return this.teclaConteo(e, k, v);
     if (this.tickets()) return this.teclaTickets(e, k);
-    if (!this.auth() && (k === 'F6' || k === 'F7')) { if (this.buscandoCliente()) this.cerrarClientes(); if (k === 'F6') this.abrirVerificador(); else void this.cerrarTurno(); return; }
+    if (this.verEspera() !== null) return this.teclaListaEspera(e, k);
+    if (!this.auth() && (k === 'F6' || k === 'F7')) { this.sumandoPeso.set(false); if (this.buscandoCliente()) this.cerrarClientes(); if (k === 'F6') this.abrirVerificador(); else void this.cerrarTurno(); return; }
     if (this.auth()) return this.teclaAutorizacion(e, k);
     if (this.buscandoCliente()) return this.teclaCliente(e, k, v);
     if (this.verificando()) {
@@ -889,15 +994,19 @@ export class TiendaCajaComponent implements OnDestroy {
       } else if (k === 'F9') { e.preventDefault(); void this.buscarTexto(v || ' ', true); }
       return;
     }
+    if (this.sumandoPeso()) return this.teclaSumarPeso(e, k, v);
     if (this.estado() === 'cobro') return this.teclaCobro(e, k, v);
     // F8 (retiro) también justo después de cobrar: es el momento natural de vaciar la gaveta.
     if (k === 'F8' && this.estado() !== 'cobro') { void this.retiro(); return; }
     if (k === 'F2' && !this.auth() && !this.buscandoCliente() && !this.verificando()) { void this.abrirTickets(); return; }
     if (this.estado() === 'cobrado') {
+      if (k === 'F3') { e.preventDefault(); if (!this.faltaSuTicket()) { this.siguienteCliente(); this.teclaEspera(); } return; }
       const t = teclaTrasCobrar(k);
       if (t === 'imprimir') { e.preventDefault(); void this.imprimirTicket(); return; }
       if (t === 'cliente') { e.preventDefault(); this.abrirClientes(); return; }
-      if (k === 'Enter' || /^F\d+$/.test(k)) e.preventDefault();
+      // [PDV.MOS] La operación se cierra a la vista: Enter o Esc dejan la caja lista para el siguiente cliente.
+      if (k === 'Escape' || k === 'Enter') { e.preventDefault(); if (Date.now() - this.cobradoEn >= ESPERA_TRAS_COBRAR_MS && !this.faltaSuTicket()) this.siguienteCliente(); return; }
+      if (/^F\d+$/.test(k)) e.preventDefault();
       return;
     }
 
@@ -919,6 +1028,7 @@ export class TiendaCajaComponent implements OnDestroy {
       }
       case '+': if (v) return; e.preventDefault(); this.sumar(); return;
       case '-': if (v) return; e.preventDefault(); this.restar(); return;
+      case 'F3': this.teclaEspera(); return;
       case 'F4': this.cambiarPresentacion(); return;
       case 'F5': this.abrirClientes(); return;
       case 'F8': void this.retiro(); return;
@@ -939,8 +1049,13 @@ export class TiendaCajaComponent implements OnDestroy {
       this.clientesHit.set(r.hits); this.clientesTotal.set(r.total); this.hitCliente.set(0); this.clientesPorCelular.set(r.porCelular);
       return;
     }
-    if (this.estado() === 'cobrado' && valor && !this.auth() && !this.verificando()) this.siguienteCliente();
+    if (this.verEspera() !== null) { this.limpiar(); return; }
+    if (this.estado() === 'cobrado' && valor && !this.auth() && !this.verificando()) {
+      if (this.faltaSuTicket()) { this.limpiar(); return; }
+      this.siguienteCliente();
+    }
     this.texto.set(valor);
+    if (this.sumandoPeso()) return;
     if ((this.estado() === 'venta' || this.verificando()) && !this.auth()) {
       const c = leerComando(valor);
       if (c.tipo === 'texto') void this.buscarTexto(c.texto, false);
@@ -983,14 +1098,19 @@ export class TiendaCajaComponent implements OnDestroy {
       precioDe: precioDeOrigen(r.origen, r.snapshotAl),
     };
     if (linea.granel && !conCantidad) return this.avisarEscaneo('error', 'A granel: teclea el peso, *, y el código. Ejemplo: 1.884*' + codigo);
+    if (linea.granel && pesoDudoso(cantidad) && this.pesoPreguntado !== codigo + '*' + cantidad) {
+      this.pesoPreguntado = codigo + '*' + cantidad;
+      return this.avisarEscaneo('error', this.preguntaPeso(cantidad, linea.nombre, comoGramos(cantidad) + '*' + codigo) + ' El producto NO entró al ticket.');
+    }
+    this.pesoPreguntado = null;
     if (!linea.granel && cantidad % 1) return this.avisarEscaneo('error', 'Este producto se vende por ' + linea.unidad + ': la cantidad va sin decimales.');
     // [PDV.SEG] «1,000» en piezas: ¿mil o uno? No se adivina (entraba como UNA pieza).
     if (!linea.granel && comaDeMiles) return this.avisarEscaneo('error', '¿' + comaDeMiles + ' es ' + comaDeMiles.replace(',', '') + '? Teclea la cantidad sin coma: ' + comaDeMiles.replace(',', '') + '*' + codigo + '. El producto NO entró al ticket.');
-    const ls = [...this.lineas()];
+    const ls = [...this.renglones()];
     const i = linea.granel ? -1 : ls.findIndex((l) => !l.quitado && l.codigo === linea.codigo && l.unidad === linea.unidad);
     if (i >= 0) ls[i] = { ...ls[i], cantidad: ls[i].cantidad + cantidad };
     else ls.push({ ...linea, cantidad });
-    this.lineas.set(ls);
+    this.renglones.set(ls);
     this.aviso.set(avisoTrasEntrar(this.aviso()));
     const k = i >= 0 ? i : ls.length - 1;
     this.tocar(k);
@@ -1014,9 +1134,32 @@ export class TiendaCajaComponent implements OnDestroy {
   private sumar(): void {
     const i = this.sel(), l = this.lineas()[i];
     if (!l || l.quitado) return;
-    if (l.granel) return this.avisar('aviso', 'El peso viene de la báscula: no se suma con +.');
+    if (l.granel) { this.cerrarResultados(); this.limpiar(); this.pesoPreguntado = null; this.sumandoPeso.set(true); return; }
     this.cambiarLinea(i, { cantidad: l.cantidad + 1 });
     this.tono(1320, 60);
+  }
+
+  /** [PDV.MOS] «+» a granel (Edgar, 2026-12-23): el peso tecleado se suma al renglón. Enter lo suma, Esc lo deja igual. */
+  private teclaSumarPeso(e: KeyboardEvent, k: string, v: string): void {
+    if (/^F\d+$/.test(k)) { e.preventDefault(); return; }
+    if (k === 'Escape') { e.preventDefault(); this.sumandoPeso.set(false); this.limpiar(); return; }
+    if (k !== 'Enter') { if (k.length === 1 && !/[\d.,]/.test(k) && !e.ctrlKey) e.preventDefault(); return; }
+    e.preventDefault();
+    const i = this.sel(), l = this.lineas()[i];
+    if (!l || l.quitado || !l.granel) { this.sumandoPeso.set(false); this.limpiar(); return; }
+    const kg = leerPeso(v);
+    if (kg === null) return this.avisar('error', 'Teclea el peso que se suma, por ejemplo .250 para 250 gramos.');
+    if (pesoDudoso(kg) && this.pesoPreguntado !== '+' + kg) { this.pesoPreguntado = '+' + kg; return this.avisar('error', this.preguntaPeso(kg, l.nombre, comoGramos(kg)) + ' No se sumó.'); }
+    this.pesoPreguntado = null;
+    this.sumandoPeso.set(false);
+    this.limpiar();
+    this.cambiarLinea(i, { cantidad: r3(l.cantidad + kg) });
+    this.tono(1320, 60);
+    this.avisar('ok', 'Se sumaron ' + kg.toFixed(3) + ' kg: ' + r3(l.cantidad + kg).toFixed(3) + ' kg de ' + l.nombre + '.');
+  }
+
+  private preguntaPeso(kg: number, nombre: string, enGramos: string): string {
+    return '¿' + kg + ' kg de ' + nombre + '? Si son gramos, teclea ' + enGramos + '. Si de verdad son ' + kg + ' kg, tecléalo igual otra vez.';
   }
 
   private restar(): void {
@@ -1052,7 +1195,7 @@ export class TiendaCajaComponent implements OnDestroy {
   }
 
   private cambiarLinea(i: number, cambio: Partial<LineaCaja>): void {
-    this.lineas.update((ls) => ls.map((l, j) => (j === i ? { ...l, ...cambio } : l)));
+    this.renglones.update((ls) => ls.map((l, j) => (j === i ? { ...l, ...cambio } : l)));
     this.tocar(i);
   }
 
@@ -1099,6 +1242,18 @@ export class TiendaCajaComponent implements OnDestroy {
     const a = this.auth()!;
     if (k === 'Escape') { e.preventDefault(); this.auth.set(null); this.limpiar(); return; }
     if (!a.motivo) { if (k.length === 1) e.preventDefault(); if (/^[1-4]$/.test(k)) this.auth.set({ ...a, motivo: Number(k) }); return; }
+    if (this.pideQuedan()) {
+      if (k === 'Enter') {
+        e.preventDefault();
+        const t = this.texto().trim(), hay = this.lineas()[a.indice].cantidad;
+        if (!/^\d+$/.test(t) || Number(t) >= hay) return this.avisar('error', 'Teclea cuántas se lleva el cliente: de 0 a ' + (hay - 1) + '.');
+        this.auth.set({ ...a, quedan: Number(t) });
+        this.limpiar();
+        return;
+      }
+      if (k.length === 1 && !/\d/.test(k)) e.preventDefault();
+      return;
+    }
     if (k === 'Enter') {
       e.preventDefault();
       if (this.texto().trim().length < 4) return this.avisar('error', 'El PIN del supervisor lleva al menos 4 dígitos.');
@@ -1113,12 +1268,15 @@ export class TiendaCajaComponent implements OnDestroy {
     const l = this.lineas()[a.indice];
     const acto = a.accion === 'cancelar'
       ? actoTicketCancelado(this.yo, this.ticketId, this.folio(), this.lineas(), this.tot().total, motivo)
-      : actoRenglonQuitado(this.yo, this.ticketId, this.folio(), l, { accion: a.accion === 'bajar' && l.cantidad > 1 ? 'bajar' : 'quitar', motivo, inmediata: false });
-    if (!(await this.anotar(acto))) return;
+      // [PDV.MOS] Con «quedan», al libro va lo que SALIÓ (sus piezas, al precio que tenían), no el renglón entero.
+      : actoRenglonQuitado(this.yo, this.ticketId, this.folio(), a.quedan ? { ...l, cantidad: l.cantidad - a.quedan, cantidadPrecio: cantidadParaPrecio(l) } : l, { accion: a.accion === 'bajar' && l.cantidad > 1 ? 'bajar' : 'quitar', motivo, inmediata: false });
+    if (!(await this.anotar(marcarDeEspera(acto, this.deEspera())))) return;
     this.auth.set(null);
     this.limpiar();
-    if (a.accion === 'cancelar') { this.siguienteCliente(); return this.avisar('ok', 'Ticket cancelado con autorización.'); }
+    const fue = this.deEspera();
+    if (a.accion === 'cancelar') { this.siguienteCliente(); return this.avisar('ok', fue && this.libroActivo() ? 'Ticket cancelado con autorización. Estuvo en espera: el incidente queda para Prevención.' : 'Ticket cancelado con autorización.'); }
     if (a.accion === 'bajar' && l.cantidad > 1) this.cambiarLinea(a.indice, { cantidad: l.cantidad - 1 });
+    else if (a.quedan) this.cambiarLinea(a.indice, { cantidad: a.quedan });
     else this.cambiarLinea(a.indice, { quitado: { motivo, quien } });
     this.avisar('ok', 'Autorizado: ' + motivo.toLowerCase() + '.');
   }
@@ -1267,14 +1425,32 @@ export class TiendaCajaComponent implements OnDestroy {
   private async cerrarTicketUnaVez(): Promise<void> {
     // [PDV.VAL] R1a: el código del QR de factura. Al libro va sólo su huella; el código vive aquí, para el F9 de este ticket.
     // Si este navegador no puede calcular la huella (sin https), el ticket se cierra igual y sin QR.
+    // [PDV.SEG] Un ticket recuperado tras recargar se revisa contra el libro: si ya se cobró, no se cobra otra vez.
+    // [PDV.MOS] Y cualquier otro: con la caja abierta en dos pestañas, la otra pudo cobrarlo primero.
+    if (this.libroActivo()) {
+      // Ocupado desde ANTES de leer y hasta que `anotar` termine: sin esto, la tecla que llega en ese hueco se pierde (S18).
+      this.ocupado.set(true);
+      const ev = await this.libro.eventosDelTurno().catch(() => null);
+      const asentado = ev ? asentadoEnElLibro(this.ticketId, ev) : null;
+      if (asentado) {
+        const r = decidirRecuperacion({ ticket_id: this.ticketId, folio: this.folio(), lineas: this.lineas(), pagos: this.pagos(), estado: this.estado() }, ev!);
+        this.siguienteCliente();
+        this.ocupado.set(false);
+        return this.avisar(asentado === 'cerrado' ? 'ok' : 'aviso', r.aviso);
+      }
+    }
     const token = this.tokenFactura() ?? nuevoTokenFactura();
     const huella = await huellaTokenFactura(token).catch(() => null);
     if (!(await this.anotar(actoTicketCerrado(this.yo, this.ticketId, this.folio(), this.lineas(), this.tot().total, this.pagos(), this.cliente() ? clienteDelTicket(this.cliente()!) : null, huella)))) { this.tokenFactura.set(token); return; }
     this.tokenFactura.set(huella ? token : null);
+    this.cobradoEn = Date.now();
+    this.impreso.set(false);
     this.estado.set('cobrado');
     this.efectivoVendido.update((v) => r2(v + this.pagos().filter((p) => p.forma === 'Efectivo').reduce((a, p) => a + p.aplicado, 0)));
     if (abreGavetaAlCobrar(this.pagos())) this.abrirGaveta('cobro_efectivo');
     this.tono(1320, 60);
+    // [PDV.ESP] El que estuvo en espera no se entrega sin su ticket: con el programa de la caja sale solo.
+    if (this.deEspera() && this.agente.estado() === 'listo') await this.imprimirTicket();
     // [PDV.AUT.5] Cerrado el ticket, se revisan los precios mientras el cliente se va: el siguiente ya cobra al día.
     void this.revisarPrecios();
   }
@@ -1294,6 +1470,7 @@ export class TiendaCajaComponent implements OnDestroy {
     const copia = this.impresionesActual;
     if (!(await this.anotar(actoTicketImpreso(this.yo, { ticket_id: this.ticketId, folio: this.folio() }, copia)))) return;
     this.impresionesActual++;
+    this.impreso.set(true);
     this.mandarAImprimir(datos, copia, ligaFactura(this.tokenFactura()));
   }
 
@@ -1323,23 +1500,131 @@ export class TiendaCajaComponent implements OnDestroy {
   }
 
   private siguienteCliente(): void {
-    this.numero++;
+    this.numeroTope = Math.max(this.numeroTope, this.numero);
+    this.numero = numeroSiguiente(this.numero, this.numeroTope, this.esperando());
+    this.deEspera.set(false);
     this.ticketId = uuidV4();
     this.folio.set(this.folioDe(this.numero));
-    this.lineas.set([]);
+    this.renglones.set([]);
     this.pagos.set([]);
     this.cliente.set(null);
     this.sel.set(-1);
     this.ultimo.set(null);
     this.tokenFactura.set(null);
     this.impresionesActual = 0;
+    this.sumandoPeso.set(false);
+    this.pesoPreguntado = null;
     this.estado.set('venta');
     this.aviso.set(null);
   }
 
+  // ── [PDV.ESP] Tickets en espera (F3) ──
+  /** F3 al vender: con productos, pone el ticket en espera; vacío, abre la lista. */
+  teclaEspera(): void {
+    if (this.verEspera() !== null) { this.verEspera.set(null); this.enfocar(); return; }
+    if (this.faltaSuTicket()) return;
+    if (this.estado() === 'cobrado') this.siguienteCliente();
+    if (this.estado() !== 'venta' || this.auth() || this.conteo() || this.tickets() || this.buscandoCliente() || this.verificando() || this.sumandoPeso()) return;
+    if (!this.turno()) return this.avisar('aviso', 'Primero abre el turno.');
+    this.cerrarResultados(); this.limpiar();
+    this.leerEspera();
+    if (this.lineas().length) { void this.ponerEnEspera(); return; }
+    if (!this.esperando().length) return this.avisar('aviso', 'No hay tickets en espera. Con productos en el ticket, F3 lo pone en espera.');
+    this.verEspera.set(0);
+    this.enfocar();
+  }
+
+  private teclaListaEspera(e: KeyboardEvent, k: string): void {
+    const n = this.esperando().length, i = this.verEspera() ?? 0;
+    if (k.length === 1 || k === 'Enter' || k === 'Escape' || k.startsWith('Arrow')) e.preventDefault();
+    if (k === 'Escape' || k === 'F3' || !n) { this.verEspera.set(null); return; }
+    if (k === 'ArrowDown' || k === 'ArrowUp') { this.verEspera.set((i + (k === 'ArrowDown' ? 1 : -1) + n) % n); return; }
+    if (k === 'Enter') void this.retomar(this.esperando()[i].ticket.ticket_id);
+  }
+
+  private async ponerEnEspera(): Promise<void> {
+    const s = this.suc();
+    if (!s) return;
+    const no = porQueNoEspera({ vivos: this.tot().renglones, pagos: this.pagos().length, refPendiente: !!this.refPendiente(), esperando: this.esperando().length });
+    if (no) return this.avisar('aviso', no);
+    const antes = this.esperando(), folio = this.folio(), ahora = new Date().toISOString();
+    const ticket: TicketEnCurso<Pago, ClienteCaja, { forma: FormaDePago; importe: number }> = {
+      v: 1, sucursal: s, ticket_id: this.ticketId, numero: this.numero, folio, lineas: this.lineas(), pagos: [], cliente: this.cliente(),
+      estado: 'venta', ref_pendiente: null, token_factura: this.tokenFactura(), impresiones: 0, guardado_at: ahora, de_espera: true,
+    };
+    // Primero en el equipo y luego en el libro: si algo falla, el ticket sigue en la pantalla.
+    if (!this.escribirEspera(s, [...antes, { desde: ahora, ticket }])) return this.avisar('error', 'Este equipo no deja guardar tickets en espera: termina de cobrar éste. Avisa a Sistemas.');
+    if (!(await this.anotar(actoTicketEnEspera(this.yo, this.ticketId, folio, this.lineas())))) { this.escribirEspera(s, antes); return; }
+    this.siguienteCliente();
+    this.guardarTicket();
+    this.avisar('aviso', 'Ticket ' + folio + ' en espera, sin cobrar: no entregues la mercancía. F3 lo retoma.');
+  }
+
+  private async retomar(id: string): Promise<void> {
+    const s = this.suc();
+    if (!s || this.lineas().length) return;
+    await this.depurarEspera();
+    const x = this.esperando().find((y) => y.ticket.ticket_id === id);
+    if (!x) { this.verEspera.set(null); return this.avisar('aviso', 'Ese ticket ya no está en espera: se cobró o se canceló en otra pestaña de la caja.'); }
+    const t = x.ticket;
+    if (!(await this.anotar(actoTicketRetomado(this.yo, t.ticket_id, t.folio, t.lineas, minutosEnEspera(x.desde, Date.now()))))) return;
+    this.verEspera.set(null);
+    this.numeroTope = Math.max(this.numeroTope, this.numero - 1);
+    this.ticketId = t.ticket_id;
+    this.numero = t.numero;
+    this.folio.set(t.folio);
+    this.renglones.set(t.lineas);
+    this.pagos.set([]);
+    this.cliente.set(t.cliente);
+    this.tokenFactura.set(t.token_factura);
+    this.impresionesActual = 0;
+    this.ultimo.set(null);
+    this.deEspera.set(true);
+    this.sel.set(t.lineas.length - 1);
+    // Queda guardado como ticket en curso ANTES de salir de la espera: una recarga en medio no lo pierde.
+    this.guardarTicket();
+    this.escribirEspera(s, this.esperando().filter((y) => y.ticket.ticket_id !== id));
+    this.avisar('aviso', 'Ticket ' + t.folio + ' de vuelta. Cóbralo y entrega la mercancía con su ticket.');
+  }
+
+  /** Lo que hay en espera en este equipo (otra pestaña pudo cambiarlo). */
+  private leerEspera(s = this.suc()): void {
+    if (!s) return;
+    try { this.esperando.set(leerEnEspera(localStorage.getItem(claveEnEspera(s)), s)); } catch { /* sin almacenamiento no hay espera: lo dice ponerEnEspera */ }
+  }
+
+  private escribirEspera(s: string, lista: TicketEnEspera<Pago, ClienteCaja, { forma: FormaDePago; importe: number }>[]): boolean {
+    try {
+      if (lista.length) localStorage.setItem(claveEnEspera(s), JSON.stringify(lista)); else localStorage.removeItem(claveEnEspera(s));
+      this.esperando.set(lista);
+      return true;
+    } catch { return false; }
+  }
+
+  /** Saca de la espera lo que el libro ya tiene cobrado o cancelado. */
+  private async depurarEspera(): Promise<void> {
+    const s = this.suc();
+    this.leerEspera();
+    if (!s || !this.libroActivo() || !this.esperando().length) return;
+    const ev = await this.libro.eventosDelTurno().catch(() => null);
+    const quedan = losQueEsperan(this.esperando(), ev);
+    if (quedan.length !== this.esperando().length) this.escribirEspera(s, quedan);
+  }
+
+  /** El ticket que estuvo en espera no se deja sin imprimir: la mercancía se entrega con él. */
+  private faltaSuTicket(): boolean {
+    if (!this.faltaImprimir()) return false;
+    this.avisar('error', 'Este ticket estuvo en espera: imprímelo con F9 y entrega la mercancía con él.');
+    return true;
+  }
+
+  minutosEspera(x: TicketEnEspera): number { return minutosEnEspera(x.desde, this.minuto()); }
+  totalEspera(x: TicketEnEspera): number { return totalesCaja(x.ticket.lineas).total; }
+  productosEspera(x: TicketEnEspera): string { return productosDeLaEspera(x.ticket.lineas); }
+
   // ── Tickets del turno (F2): reimprimir con registro y devolver (`[PDV.SEG]` D9 y PDV.25) ──
   async abrirTickets(): Promise<void> {
-    if (this.estado() === 'cobro') return;
+    if (this.estado() === 'cobro' || this.faltaSuTicket()) return;
     if (this.estado() === 'cobrado') this.siguienteCliente();
     if (this.lineas().length) return this.avisar('aviso', 'Termina o cancela el ticket en curso antes de ver los tickets del turno.');
     if (!this.turno()) return this.avisar('aviso', 'Sin turno abierto no hay tickets que ver.');
@@ -1431,6 +1716,7 @@ export class TiendaCajaComponent implements OnDestroy {
 
   // ── Cliente del ticket (F5) ──
   abrirClientes(): void {
+    if (this.faltaSuTicket()) return;
     // Con el ticket ya cobrado, el cliente es del siguiente: se empieza como al escanear su primer producto.
     if (this.estado() === 'cobrado') this.siguienteCliente();
     if (this.estado() !== 'venta') return this.avisar('aviso', 'El cliente se elige antes de cobrar.');
@@ -1473,7 +1759,13 @@ export class TiendaCajaComponent implements OnDestroy {
   }
 
   // ── Verificador (F6) ──
-  abrirVerificador(): void { this.cerrarResultados(); this.limpiar(); this.verificado.set(null); this.verificadoRespaldo.set(null); this.verificando.set(true); this.enfocar(); }
+  abrirVerificador(): void {
+    // [PDV.MOS] Contando el fondo sí se puede preguntar un precio, y al salir el conteo sigue donde iba. En el retiro y el corte no:
+    // la gaveta está abierta.
+    const c = this.conteo();
+    if (c && c.tipo !== 'apertura') return this.avisar('aviso', 'Termina el conteo antes de verificar un precio.');
+    this.sumandoPeso.set(false);
+    this.cerrarResultados(); this.limpiar(); this.verificado.set(null); this.verificadoRespaldo.set(null); this.verificando.set(true); this.enfocar(); }
   private async verificar(v: string): Promise<void> {
     const s = this.suc();
     if (!v || !s) return;
@@ -1502,7 +1794,7 @@ export class TiendaCajaComponent implements OnDestroy {
       verificador: this.paraClienteVerificador(),
       sucursal: this.suc() ? warehouseName(this.suc()) : '',
       cliente: this.cliente() ? { nombre: this.cliente()!.nombre, rfc: this.cliente()!.rfc } : null,
-      empujon: p?.siguiente ? 'Llevando ' + (p.siguiente.desde - l!.cantidad) + ' más de ' + l!.nombre + ', te quedan en ' + pesos(p.siguiente.precio) + ' cada uno.' : '',
+      empujon: p?.siguiente ? 'Llevando ' + (p.siguiente.desde - cantidadParaPrecio(l!)) + ' más de ' + l!.nombre + ', te quedan en ' + pesos(p.siguiente.precio) + ' cada uno.' : '',
       // El cliente lo ve como la cajera: lo último que entra, arriba.
       lineas: this.lineas().map((x, i) => ({ nombre: x.nombre, cantidad: x.granel ? x.cantidad.toFixed(3) + ' kg' : x.cantidad + ' ' + x.unidad.toLowerCase(), importe: importeRenglon(x), quitado: !!x.quitado, sel: i === this.sel() })).reverse(),
     };
@@ -1542,6 +1834,7 @@ export class TiendaCajaComponent implements OnDestroy {
     if (this.conteo() || this.ocupado()) return;
     if (!this.turno()) return this.avisar('aviso', 'Primero abre el turno.');
     if (this.lineas().length && this.estado() !== 'cobrado') return this.avisar('aviso', 'Termina o cancela el ticket en curso antes del retiro.');
+    if (this.faltaSuTicket()) return;
     if (this.estado() === 'cobrado') this.siguienteCliente();
     this.cerrarResultados();
     this.verificando.set(false);
@@ -1561,6 +1854,9 @@ export class TiendaCajaComponent implements OnDestroy {
     if (!this.turno()) return this.avisar('aviso', 'No hay turno abierto que cortar.');
     if (this.conteo() || this.ocupado()) return;
     if (this.lineas().length && this.estado() !== 'cobrado') return this.avisar('aviso', 'Termina o cancela el ticket en curso antes del corte.');
+    if (this.faltaSuTicket()) return;
+    this.leerEspera();
+    if (this.esperando().length) return this.avisar('aviso', (this.esperando().length === 1 ? 'Hay 1 ticket' : 'Hay ' + this.esperando().length + ' tickets') + ' en espera: cóbralo antes del corte (F3), o que la encargada lo cancele.');
     if (this.estado() === 'cobrado') this.siguienteCliente();
     this.cerrarResultados();
     this.verificando.set(false);
@@ -1593,10 +1889,136 @@ export class TiendaCajaComponent implements OnDestroy {
    * [PDV.AUT] AUT.2 — Al abrir la pantalla con el libro activo, el turno sale del libro del equipo: una recarga ya no
    * pierde el fondo ni los retiros. Si el libro no se puede leer, se dice y no se inventa un turno.
    */
+  /** [PDV.SEG] Al abrir la caja: el ticket que quedó en este equipo, tal como estaba (renglones, cliente, pagos, folio). */
+  private recuperarTicket(s: string): void {
+    let raw: string | null = null;
+    try { raw = localStorage.getItem(claveTicketEnCurso(s)); } catch { /* sin almacenamiento: lo dice guardarTicket */ }
+    this.ticketGuardado = raw;
+    this.leerEspera(s);
+    const t = leerTicketEnCurso<Pago, ClienteCaja, { forma: FormaDePago; importe: number }>(raw, s);
+    if (t && t.estado === 'cobrado') {
+      // Ya está en el libro (F2 lo reimprime): no vuelve, y la caja sigue con el siguiente folio.
+      try { localStorage.removeItem(claveTicketEnCurso(s)); } catch { /* nada que hacer */ }
+    } else if (t && !this.lineas().length && this.estado() === 'venta') {
+      const r = decidirRecuperacion(t, null);
+      this.ticketId = t.ticket_id;
+      this.numero = t.numero;
+      this.folio.set(t.folio);
+      this.renglones.set(t.lineas);
+      this.pagos.set(t.pagos);
+      this.cliente.set(t.cliente);
+      this.refPendiente.set(t.ref_pendiente);
+      this.tokenFactura.set(t.token_factura);
+      this.impresionesActual = t.impresiones;
+      this.deEspera.set(t.de_espera === true || this.esperando().some((x) => x.ticket.ticket_id === t.ticket_id));
+      // La recarga cayó a medio poner o retomar: está en los dos lados, y manda el de la pantalla.
+      if (this.esperando().some((x) => x.ticket.ticket_id === t.ticket_id)) this.escribirEspera(s, this.esperando().filter((x) => x.ticket.ticket_id !== t.ticket_id));
+      this.estado.set(t.estado);
+      this.sel.set(t.lineas.length - 1);
+      this.ticketRecuperado = t.ticket_id;
+      this.avisar('aviso', r.aviso);
+    }
+    this.ticketLeidoEn.set(s);
+  }
+
+  /** Lo que se guarda en el equipo: el ticket en curso entero, o nada si no hay ticket. */
+  private guardarTicket(): void {
+    const s = this.suc();
+    if (!s || this.ticketLeidoEn() !== s) return;
+    const t: TicketEnCurso<Pago, ClienteCaja, { forma: FormaDePago; importe: number }> = {
+      v: 1, sucursal: s, ticket_id: this.ticketId, numero: this.numero, folio: this.folio(), lineas: this.lineas(),
+      pagos: this.pagos(), cliente: this.cliente(), estado: this.estado(), ref_pendiente: this.refPendiente(),
+      token_factura: this.tokenFactura(), impresiones: this.impresionesActual, guardado_at: new Date().toISOString(),
+      ...(this.deEspera() ? { de_espera: true } : {}),
+    };
+    try {
+      if (hayQueGuardar(t)) { this.ticketGuardado = JSON.stringify(t); localStorage.setItem(claveTicketEnCurso(s), this.ticketGuardado); }
+      else if (this.ticketGuardado !== null) { this.ticketGuardado = null; localStorage.removeItem(claveTicketEnCurso(s)); }
+    } catch {
+      if (this.avisoSinGuardar) return;
+      this.avisoSinGuardar = true;
+      this.avisar('aviso', 'Este equipo no deja guardar el ticket en curso: si recargas la página, se pierde. Avisa a Sistemas.');
+    }
+  }
+
+  /** Ya con el libro leído: lo que el libro asentó de ese ticket manda sobre lo guardado (cobrado no se cobra otra vez). */
+  private async revisarTicketRecuperado(): Promise<void> {
+    const id = this.ticketRecuperado;
+    if (!id || id !== this.ticketId || !this.libroActivo()) return;
+    if (this.estado() === 'cobrado') return;
+    const ev = await this.libro.eventosDelTurno().catch(() => null);
+    if (id !== this.ticketId) return;
+    const r = decidirRecuperacion({ ticket_id: id, folio: this.folio(), lineas: this.lineas(), pagos: this.pagos(), estado: this.estado() }, ev);
+    if (r.accion !== 'retomar') { this.siguienteCliente(); return this.avisar(r.accion === 'cobrado' ? 'ok' : 'aviso', r.aviso); }
+    if (this.lineas().length || this.pagos().length) this.avisar('aviso', r.aviso);
+  }
+
+  /** [PDV.MOS] El turno de una caja sin registrar, como quedó en el equipo. Con el libro activo manda `recuperarTurno`. */
+  private recuperarTurnoDePractica(s: string): void {
+    // Se cambió de sucursal en esta pantalla: el turno de la otra no es de ésta.
+    const de = this.turnoLeidoEn();
+    if (de && de !== s) { this.turno.set(null); this.efectivoVendido.set(0); this.turnoAbiertoAt = null; }
+    let raw: string | null = null;
+    try { raw = localStorage.getItem(claveTurnoDePractica(s)); } catch { /* sin almacenamiento: el turno dura lo que la pantalla */ }
+    const g = this.libroActivo() ? null : leerTurnoDePractica<TurnoCaja>(raw, s);
+    if (g) {
+      this.turnoAbiertoAt = g.abierto_at;
+      this.turno.set({ ...g.turno, desde: horaDelActo(g.abierto_at) });
+      this.efectivoVendido.set(g.efectivo_vendido);
+      this.numeroTope = Math.max(this.numeroTope, g.numero - 1);
+      if (g.numero > this.numero && !this.renglones().length) { this.numero = g.numero; this.folio.set(this.folioDe(g.numero)); }
+      if (this.conteo()?.tipo === 'apertura') { this.conteo.set(null); this.limpiar(); }
+    }
+    this.turnoLeidoEn.set(s);
+  }
+
+  private guardarTurnoDePractica(s: string): void {
+    const t = this.turno();
+    try {
+      if (!t || this.libroActivo()) { this.turnoAbiertoAt = null; localStorage.removeItem(claveTurnoDePractica(s)); return; }
+      this.turnoAbiertoAt ??= new Date().toISOString();
+      const g: TurnoDePractica<TurnoCaja> = { v: 1, sucursal: s, abierto_at: this.turnoAbiertoAt, turno: t, efectivo_vendido: this.efectivoVendido(),
+        // Ya cobrado, ese folio está usado: al recargar sigue el siguiente.
+        numero: this.estado() === 'cobrado' ? numeroSiguiente(this.numero, this.numeroTope, this.esperando()) : Math.max(this.numero, this.numeroTope + 1) };
+      localStorage.setItem(claveTurnoDePractica(s), JSON.stringify(g));
+    } catch { /* el aviso de que este equipo no guarda ya lo da el ticket */ }
+  }
+
+  /**
+   * [PDV.MOS] Al volver a esta pestaña: si la caja se usó en otra, el ticket y el turno quedaron distintos en el equipo. Se
+   * toma lo del equipo; si el ticket de aquí ya no está, se cobró o se canceló allá y se empieza el siguiente.
+   */
+  private sincronizarConOtraPestana(): void {
+    const s = this.suc();
+    if (!s || this.ticketLeidoEn() !== s || this.avisoSinGuardar || this.ocupado() || this.cerrando) return;
+    let raw: string | null;
+    try { raw = localStorage.getItem(claveTicketEnCurso(s)); } catch { return; }
+    this.leerEspera(s);
+    if (raw !== this.ticketGuardado && this.estado() !== 'cobrado') {
+      const habia = this.renglones().length > 0 || this.pagos().length > 0, folio = this.folio();
+      this.auth.set(null); this.sumandoPeso.set(false);
+      this.ticketGuardado = raw;
+      if (habia) { this.siguienteCliente(); this.avisar('aviso', 'El ticket ' + folio + ' cambió en otra pestaña de la caja: aquí queda como lo dejaste allá.'); }
+      this.recuperarTicket(s);
+    }
+    if (this.libroActivo()) {
+      // Allá pudieron cobrarse varios: el folio sigue al último del libro.
+      void this.libro.siguienteFolio().catch(() => null).then((n) => { if (n) this.numeroTope = Math.max(this.numeroTope, n - 1); if (n && n > this.numero && !this.renglones().length) { this.numero = n; this.folio.set(this.folioDe(n)); } });
+      return;
+    }
+    // Sin libro, el turno también es el del equipo: allá pudo cortarse o crecer.
+    let hay: string | null;
+    try { hay = localStorage.getItem(claveTurnoDePractica(s)); } catch { return; }
+    if (hay) this.recuperarTurnoDePractica(s);
+    else if (this.turno()) { this.turno.set(null); this.efectivoVendido.set(0); this.abrirApertura(); this.avisar('aviso', 'El turno se cortó en otra pestaña de la caja: abre turno para seguir.'); }
+  }
+
   private async recuperarTurno(): Promise<void> {
     // El folio sigue al último que esta caja anotó: al abrirla ya no vuelve a P-000001 (medido en prod el 2026-12-21:
     // P-000001 trece veces en el mismo equipo). Sólo si no hay un ticket empezado: sus actos ya llevan su folio.
     const n = await this.libro.siguienteFolio().catch(() => null);
+    if (n !== null) this.numeroTope = Math.max(this.numeroTope, n - 1);
+    void this.depurarEspera();
     if (n !== null && n > this.numero && !this.lineas().length) { this.numero = n; this.folio.set(this.folioDe(n)); }
     let t: TurnoDelLibro | null;
     try {
@@ -1604,7 +2026,11 @@ export class TiendaCajaComponent implements OnDestroy {
     } catch {
       return this.avisar('error', 'No pude leer el turno guardado en este equipo. Avisa a Sistemas antes de abrir otro.');
     }
-    if (!t || this.turno()) return;
+    if (!t) {
+      // [PDV.MOS] Venía de un turno sin registrar: ese dinero no está en el libro, así que el turno registrado se abre contando.
+      if (this.turno()) { this.turno.set(null); this.efectivoVendido.set(0); this.abrirApertura(); this.avisar('aviso', 'La caja quedó registrada: cuenta el fondo para abrir su primer turno guardado.'); }
+      return;
+    }
     this.turno.set({
       desde: horaDelActo(t.abierto_at), cajera: t.cajera, fondo: t.fondo,
       retiros: t.retiros.map((r) => ({ folio: r.folio, monto: r.monto, hora: horaDelActo(r.at) })),
@@ -1631,6 +2057,7 @@ export class TiendaCajaComponent implements OnDestroy {
     if (c.i < this.denomsMx.length) {
       const n = v === '' ? 0 : Number(v);
       if (!Number.isInteger(n) || n < 0) return this.avisar('error', 'Teclea cuántas piezas (número entero).');
+      if (n > PIEZAS_MAXIMAS) { this.limpiar(); return this.avisar('error', v + ' piezas de ' + this.denomsMx[c.i].label + ' no puede ser: parece un código. Teclea cuántas hay. Para ver un precio: F6.'); }
       const vals = [...c.vals]; vals[c.i] = n;
       this.conteo.set({ ...c, i: siguienteSinContar(vals, c.i, this.denomsMx.length), vals });
       this.limpiar();
@@ -1659,7 +2086,7 @@ export class TiendaCajaComponent implements OnDestroy {
     const vals = [...c.vals];
     if (c.i < this.denomsMx.length) {
       const n = v === '' ? (j > c.i && vals[c.i] === undefined ? 0 : undefined) : Number(v);
-      if (n !== undefined && Number.isInteger(n) && n >= 0) vals[c.i] = n;
+      if (n !== undefined && Number.isInteger(n) && n >= 0 && n <= PIEZAS_MAXIMAS) vals[c.i] = n;
     }
     this.conteo.set({ ...c, i: j, vals });
     this.limpiar();
@@ -1785,7 +2212,7 @@ export class TiendaCajaComponent implements OnDestroy {
   empujon(l: LineaCaja): string {
     if (l.quitado || l.granel) return '';
     const s = precioRenglon(l).siguiente;
-    return s ? 'Lleva ' + (s.desde - l.cantidad) + ' más y queda en ' + pesos(s.precio) + ' c/u' : '';
+    return s ? 'Lleva ' + (s.desde - cantidadParaPrecio(l)) + ' más y queda en ' + pesos(s.precio) + ' c/u' : '';
   }
   claseAviso(t: Aviso['tipo']): string { return t === 'error' ? 'cj-error' : t === 'aviso' ? 'cj-warn' : 'cj-ok'; }
   private folioDe(n: number): string { return 'P-' + String(n).padStart(6, '0'); }

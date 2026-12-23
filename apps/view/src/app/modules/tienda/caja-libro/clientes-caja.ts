@@ -76,6 +76,8 @@ export class ClientesCajaService {
   readonly generado = signal<string | null>(null);
   /** `red` = recién bajada; `equipo` = la copia guardada, porque no hubo red. */
   readonly origen = signal<'red' | 'equipo' | null>(null);
+  /** `[PDV.MOS]` El servidor contestó que este usuario no tiene permiso: no es falta de red, y la pantalla lo dice. */
+  readonly sinPermiso = signal(false);
 
   /** Baja la lista; sin red, usa la del equipo. Nunca falla: si no hay ninguna, la lista queda vacía y `generado` en null. */
   async cargar(): Promise<void> {
@@ -84,8 +86,10 @@ export class ClientesCajaService {
       this.lista.set(r.clientes ?? []);
       this.generado.set(r.generated_at ?? null);
       this.origen.set('red');
+      this.sinPermiso.set(false);
       await this.offline.catalogos.put({ id: ID_RESPALDO, tipo: 'caja-clientes', datos: r.clientes ?? [], version: r.generated_at, ultima_sincronizacion: new Date().toISOString() }).catch(() => undefined);
-    } catch {
+    } catch (e) {
+      this.sinPermiso.set((e as { status?: number } | null)?.status === 403);
       const g = await this.offline.catalogos.get(ID_RESPALDO).catch(() => undefined);
       if (g && Array.isArray(g.datos)) {
         this.lista.set(g.datos as ClienteCaja[]);

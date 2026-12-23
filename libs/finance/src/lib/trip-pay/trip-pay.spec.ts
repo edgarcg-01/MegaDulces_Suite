@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 vi.mock('../shared/chromium-pdf', () => ({ htmlAPdf: vi.fn().mockResolvedValue(Buffer.from('%PDF-prueba')) }));
-import { BadRequestException, ConflictException, RequestMethod } from '@nestjs/common';
+import { BadRequestException, ConflictException, GoneException, RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { ANY_PERMISSIONS_KEY, Permission } from '@megadulces/platform-core';
 import { TripPayController } from './trip-pay.controller';
@@ -171,12 +171,14 @@ describe('TripPayController — rutas, permisos y quién prepara', () => {
     expect(meta(TripPayController.prototype.crearVale)).toEqual({ ruta: 'vales', verbo: RequestMethod.POST, permisos: [...AMBOS, Permission.LOGISTICS_PAGOS_GESTIONAR] });
   });
 
-  it('el vale queda a nombre del usuario de la sesión, no de lo que mande el cuerpo', async () => {
+  // [CML.P7] Cambiado el 2026-12-18 a pedido de David (Edgar autorizó apagar EMB.29): antes probaba que
+  // la ruta armaba el vale a nombre de la sesión; ahora prueba que está apagada y que no escribe nada.
+  // Lo de «a nombre de la sesión» lo cubre la ruta nueva (`trip-closure.vales.spec.ts`).
+  it('la ruta vieja del vale está apagada: responde 410 y no llama al servicio', () => {
     const svc: any = { crearVale: vi.fn().mockResolvedValue({ id: VALE }) };
     const c = new TripPayController(svc);
-    await c.crearVale({ driver_id: PERSONA, ...CORTE }, { user: { username: 'prueba', full_name: 'Persona Prueba' } });
-    expect(svc.crearVale).toHaveBeenCalledWith(PERSONA, CORTE.desde, CORTE.hasta, 'Persona Prueba');
-    await c.crearVale({ driver_id: PERSONA }, { user: { username: 'prueba' } });
-    expect(svc.crearVale).toHaveBeenLastCalledWith(PERSONA, undefined, undefined, 'prueba');
+    expect(() => c.crearVale({ driver_id: PERSONA, ...CORTE }, { user: { username: 'prueba', full_name: 'Persona Prueba' } }))
+      .toThrow(GoneException);
+    expect(svc.crearVale).not.toHaveBeenCalled();
   });
 });
