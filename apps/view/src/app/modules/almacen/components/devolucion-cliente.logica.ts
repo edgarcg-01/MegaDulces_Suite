@@ -18,6 +18,7 @@ export const estado = (s: PresaleReturnStatus): string => ESTADO[s];
 
 const COBRO: Record<PresaleCollected, string> = {
   efectivo: 'Se cobró en efectivo', transferencia: 'Se cobró por transferencia', mixto: 'Se cobró en efectivo y transferencia',
+  otro_medio: 'Se pagó con tarjeta o cheque (todo o en parte)',
   sin_cobrar: 'El cliente no ha pagado', sin_dato: 'No hay registro de su cobro',
 };
 export const cobro = (c: PresaleCollected): string => COBRO[c];

@@ -8,6 +8,7 @@
  * Servicio en `libs/commercial/src/lib/presale-control/load-guide.service.ts`.
  */
 import type { PresaleCandidate, PresaleOrderRow } from './warehouse-presale.contract';
+import type { MediosDeclarados } from '../money/hoja-de-liquidacion';
 
 /** `[MCP.7]` `liquidada` = ya se cuadró en caja contra lo que trajo quien entregó. */
 export type LoadGuideStatus = 'abierta' | 'impresa' | 'liquidada' | 'cancelada';
@@ -33,6 +34,8 @@ export interface LoadGuideOrderRow {
   cash_amount: number | null;
   transfer_amount: number | null;
   transfer_ref: string | null;
+  /** `[MCP.79]` R2 — lo que declaró además de efectivo y transferencia (tarjeta, crédito, cheque). `null` = nada. */
+  declared_media?: MediosDeclarados | null;
   delivery_outcome: 'completo' | 'con_diferencia' | null;
   /** `[MCP.7]` Qué fue diferente, cuando se entregó con diferencia. */
   delivery_note: string | null;
@@ -77,6 +80,11 @@ export interface PresaleDeliverRequest {
   transfer_amount: number;
   /** Obligatoria si hay transferencia. */
   transfer_ref?: string;
+  /**
+   * `[MCP.79]` R2 — tarjeta, venta a crédito y cheque, en pesos. Sólo los medios de `PresaleFieldResponse.payment_media`.
+   * Ausente = sólo efectivo y transferencia (la app anterior).
+   */
+  declared_media?: MediosDeclarados;
 }
 
 export interface PresaleNotDeliveredRequest {
@@ -135,6 +143,11 @@ export interface PresaleFieldResponse {
   source: 'sucursal' | 'propios';
   /** `YYYY-MM-DD` en hora de México. */
   today: string;
+  /**
+   * `[MCP.79]` R2 — los medios que la vendedora puede declarar al entregar además de efectivo y transferencia
+   * (los de la regla de la caja que se reciben en la ruta). Ausente = el servidor anterior: sólo efectivo y transferencia.
+   */
+  payment_media?: string[];
 }
 
 export interface LoadGuidesResponse {
@@ -180,10 +193,12 @@ export interface LoadGuideLiquidationPreview {
   /** Lo que quien entregó declaró al entregar. */
   declared_cash: number;
   declared_transfer: number;
+  /** `[MCP.79]` R2 — lo declarado por medio (tarjeta, crédito, cheque); sólo los que tienen importe. */
+  declared_media?: MediosDeclarados;
   /** Cada transferencia con su referencia, para revisarla. */
   transfers: Array<{ order_code: string; customer_name: string | null; folio_digital: string | null; amount: number; ref: string | null }>;
   /** Por qué no se puede liquidar, o `null` si se puede. */
-  /** Documentos entregados − lo declarado (efectivo + transferencia), donde el documento trae total. */
+  /** Documentos entregados − lo declarado (efectivo + transferencia + tarjeta, crédito y cheque), donde el documento trae total. */
   pending_collection: number;
   /**
    * La parte de `pending_collection` que nadie explicó (pedidos entregados "completo" cuyo cobro no

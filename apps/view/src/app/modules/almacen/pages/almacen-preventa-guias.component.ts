@@ -8,7 +8,10 @@ import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { TagModule } from 'primeng/tag';
 import { SelectModule } from 'primeng/select';
-import { DENOMINACIONES_MXN, INCIDENCIAS_LIQUIDACION, cuadreContraKepler, motivosParaLiquidar, totalDenominaciones } from '@megadulces/contracts';
+import {
+  DENOMINACIONES_MXN, INCIDENCIAS_LIQUIDACION, MEDIOS_EN_ENTREGA, MEDIO_EN_ENTREGA_TXT, cuadreContraKepler, motivosParaLiquidar, sumaMedios,
+  totalDenominaciones, type MediosDeclarados,
+} from '@megadulces/contracts';
 import type { LoadGuide, LoadGuideLiquidationPreview, LoadGuideLiquidationsResponse, LoadGuideOrderRow, LoadGuidesResponse } from '@megadulces/contracts';
 import { money } from '../../../shared/util/money.util';
 import { AlmacenPreventaService } from '../almacen-preventa.service';
@@ -173,7 +176,7 @@ const dmy = (v: string | null | undefined): string => {
                             <h4 class="gc-sub-h gc-medios-h">Lo demás que entrega</h4>
                             @for (k of reglas.media; track k) {
                               <div class="gc-medio">
-                                <label [for]="'gc-medio-' + k"><span>{{ medioTxt(k).label }}</span><span class="gc-cobro">{{ medioTxt(k).hint }}@if (k === 'transferencia' && p.declared_transfer) { · declaró {{ money(p.declared_transfer) }} }</span></label>
+                                <label [for]="'gc-medio-' + k"><span>{{ medioTxt(k).label }}</span><span class="gc-cobro">{{ medioTxt(k).hint }}@if (declarado(p, k); as dv) { · declaró {{ money(dv) }} }</span></label>
                                 <input pInputText class="gc-den-in num" type="text" inputmode="decimal" autocomplete="off" [id]="'gc-medio-' + k" [disabled]="liquidando()" [ngModel]="medios()[k] ?? ''" (ngModelChange)="setMedio(k, $event)" placeholder="0.00" />
                               </div>
                             }
@@ -261,7 +264,7 @@ const dmy = (v: string | null | undefined): string => {
                           <td class="ta-r">
                             @if (o.status === 'entregado') {
                               <span class="gc-ent" [class.dif]="o.delivery_outcome === 'con_diferencia'">{{ o.delivery_outcome === 'con_diferencia' ? 'Entregado con diferencia' : 'Entregado' }}</span>
-                              <span class="gc-cobro num">{{ cobroTexto(o.cash_amount, o.transfer_amount) }}@if (o.transfer_ref) { · ref. {{ o.transfer_ref }} }</span>
+                              <span class="gc-cobro num">{{ cobroTexto(o.cash_amount, o.transfer_amount, o.declared_media) }}@if (o.transfer_ref) { · ref. {{ o.transfer_ref }} }</span>
                             } @else if (o.status !== 'cargado') {
                               <span class="gc-ent gc-no">{{ o.status === 'regreso' ? 'Regresó a caja' : 'No se entregó (lo dijo el repartidor)' }}</span>
                               @if (o.removed_reason) { <span class="gc-cobro">{{ o.removed_reason }}</span> }
@@ -422,11 +425,19 @@ export class AlmacenPreventaGuiasComponent implements OnInit {
   readonly money = money;
 
   /** `[MCP.6]` Lo que cobró el repartidor al entregar, para que la caja lo vea antes de liquidar. */
-  cobroTexto(efectivo: number | null, transferencia: number | null): string {
+  cobroTexto(efectivo: number | null, transferencia: number | null, medios?: MediosDeclarados | null): string {
     const partes: string[] = [];
     if (efectivo) partes.push(money(efectivo) + ' efectivo');
     if (transferencia) partes.push(money(transferencia) + ' transf.');
+    // [MCP.79] R2 Tarjeta, crédito y cheque que declaró al entregar.
+    for (const m of MEDIOS_EN_ENTREGA) if (medios?.[m]) partes.push(money(medios[m]!) + ' ' + MEDIO_EN_ENTREGA_TXT[m].toLowerCase());
     return partes.length ? partes.join(' + ') : 'sin cobro';
+  }
+
+  /** `[MCP.79]` R2 Lo que la vendedora declaró de un medio al entregar, para ponerlo junto a lo que cuenta la cajera. */
+  declarado(p: LoadGuideLiquidationPreview, k: string): number | null {
+    const v = k === 'transferencia' ? p.declared_transfer : (p.declared_media as Record<string, number> | undefined)?.[k];
+    return v ? v : null;
   }
   readonly dmy = dmy;
 
@@ -528,7 +539,7 @@ export class AlmacenPreventaGuiasComponent implements OnInit {
         documentos_sin_total: p.documents_without_total,
         efectivo_contado: this.contado(),
         otros: this.mediosNum().ok,
-        declarado_total: p.declared_cash + p.declared_transfer,
+        declarado_total: p.declared_cash + p.declared_transfer + sumaMedios(p.declared_media),
       },
       { tolerancia: p.rules.tolerance, tope_autorizacion: p.rules.authorization_cap },
     );

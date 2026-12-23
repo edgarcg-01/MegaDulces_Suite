@@ -61,7 +61,7 @@ export class PresaleFieldController {
   @RequireAnyPermission(Permission.REPARTO_ENTREGAR, Permission.COMMERCIAL_ORDERS_FULFILL)
   @ApiOperation({ summary: 'Pedidos de preventa que puedo pescar (confirmados, sin guía) y mis guías abiertas y de hoy.' })
   campo(@Query() query: Record<string, unknown>, @Req() req: ReqUsuario): Promise<PresaleFieldResponse> {
-    return this.svc.campo(query, quienPide(req));
+    return this.svc.campoConMedios(query, quienPide(req));
   }
 
   @Post('load')

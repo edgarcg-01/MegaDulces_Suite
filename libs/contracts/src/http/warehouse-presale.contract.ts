@@ -171,6 +171,8 @@ export interface PresaleDelivery {
   cash_amount: number;
   transfer_amount: number;
   transfer_ref: string | null;
+  /** `[MCP.79]` R2 — tarjeta, crédito y cheque que declaró (en pesos); `null` = sólo efectivo y transferencia. */
+  declared_media?: Partial<Record<'tarjeta' | 'creditos' | 'cheques', number>> | null;
   guide_folio: string;
   /** El documento de Kepler que se entregó (el cobro es de ése). */
   folio_digital: string;

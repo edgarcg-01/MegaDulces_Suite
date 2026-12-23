@@ -6,6 +6,7 @@
  * mismo que el papel que se firmó. El PDF lo hace `AnexoVentaService.renderPdf`.
  */
 
+import { MEDIOS_EN_ENTREGA, MEDIO_EN_ENTREGA_TXT, type MediosDeclarados } from '@megadulces/contracts';
 import { CSS_ROLLO } from './load-guide.pdf';
 
 export interface LiquidationSnapshotOrder {
@@ -21,6 +22,8 @@ export interface LiquidationSnapshotOrder {
   efectivo: number | null;
   transferencia: number | null;
   referencia: string | null;
+  /** `[MCP.79]` R2 Tarjeta, crédito o cheque que declaró la vendedora. Ausente = sólo efectivo y transferencia. */
+  medios_declarados?: MediosDeclarados;
   /** La nota de la diferencia, o el motivo de por qué volvió. */
   nota: string | null;
 }
@@ -146,14 +149,24 @@ function bloquesDe(s: LiquidationSnapshot) {
     entregados,
     valorPendiente: pendientes.reduce((t, p) => t + Number(valorDe(p) ?? 0), 0),
     sumaEnt: (k: 'document_total' | 'efectivo' | 'transferencia') => entregados.reduce((t, p) => t + Number(p[k] ?? 0), 0),
+    /** `[MCP.79]` R2 Lo declarado en tarjeta, crédito y cheque, sumado en centavos; sólo los medios con importe. */
+    mediosEnt: MEDIOS_EN_ENTREGA
+      .map((k) => ({ k, total: entregados.reduce((t, p) => t + Math.round(Number(p.medios_declarados?.[k] ?? 0) * 100), 0) / 100 }))
+      .filter((x) => x.total > 0),
   };
 }
+
+/** `[MCP.79]` R2 «Tarjeta $X · Cheque $Y» de un pedido, o '' si sólo trae efectivo y transferencia. */
+const otrosMedios = (p: LiquidationSnapshotOrder): string =>
+  MEDIOS_EN_ENTREGA.filter((k) => Number(p.medios_declarados?.[k] ?? 0) > 0)
+    .map((k) => `${MEDIO_EN_ENTREGA_TXT[k]} $${m(p.medios_declarados?.[k] ?? 0)}`).join(' · ');
 
 /** «Cuadra», «Faltante $X» o «Sobrante $X». */
 const difTexto = (dif: number): string => (dif === 0 ? 'Cuadra' : dif < 0 ? `Faltante $${m(-dif)}` : `Sobrante $${m(dif)}`);
 
 export function htmlLiquidacion(s: LiquidationSnapshot, opts: { reimpresion: boolean; reimpresa_en?: string }): string {
-  const { pendientes, entregados, valorPendiente, sumaEnt } = bloquesDe(s);
+  const { pendientes, entregados, valorPendiente, sumaEnt, mediosEnt } = bloquesDe(s);
+  const otrosEnt = mediosEnt.map((x) => `${MEDIO_EN_ENTREGA_TXT[x.k]} $${m(x.total)}`).join(' · ');
   const filasPendientes = pendientes
     .map((p) => {
       const v = valorDe(p);
@@ -177,7 +190,7 @@ export function htmlLiquidacion(s: LiquidationSnapshot, opts: { reimpresion: boo
         <td>${p.resultado === 'con_diferencia' ? 'Con diferencia' : 'Entregado'}${p.nota ? `<div class="nd">${esc(p.nota)}</div>` : ''}</td>
         <td class="r mono">${p.document_total == null ? '—' : '$' + m(p.document_total)}</td>
         <td class="r mono">$${m(p.efectivo)}</td>
-        <td class="r mono">$${m(p.transferencia)}${p.referencia ? `<div class="nd">ref. ${esc(p.referencia)}</div>` : ''}</td>
+        <td class="r mono">$${m(p.transferencia)}${p.referencia ? `<div class="nd">ref. ${esc(p.referencia)}</div>` : ''}${otrosMedios(p) ? `<div class="nd">${otrosMedios(p)}</div>` : ''}</td>
       </tr>`)
     .join('');
 
@@ -195,7 +208,7 @@ export function htmlLiquidacion(s: LiquidationSnapshot, opts: { reimpresion: boo
 <table>
   <thead><tr><th>Guía</th><th>Pedido</th><th>Cliente</th><th>Documento Kepler</th><th>Resultado</th><th class="r">Documento</th><th class="r">Efectivo</th><th class="r">Transferencia</th></tr></thead>
   <tbody>${filasEntregados || '<tr><td colspan="8" class="nd">Ningún pedido entregado.</td></tr>'}
-    ${entregados.length ? `<tr class="subt"><td colspan="5">Subtotal entregado</td><td class="r mono">$${m(sumaEnt('document_total'))}</td><td class="r mono">$${m(sumaEnt('efectivo'))}</td><td class="r mono">$${m(sumaEnt('transferencia'))}</td></tr>` : ''}
+    ${entregados.length ? `<tr class="subt"><td colspan="5">Subtotal entregado</td><td class="r mono">$${m(sumaEnt('document_total'))}</td><td class="r mono">$${m(sumaEnt('efectivo'))}</td><td class="r mono">$${m(sumaEnt('transferencia'))}</td></tr>${otrosEnt ? `<tr class="subt"><td colspan="6">Además declaró</td><td class="r mono" colspan="2">${otrosEnt}</td></tr>` : ''}` : ''}
   </tbody>
 </table>`;
 
@@ -297,7 +310,7 @@ ${s.notas ? `<div class="notas"><b>Notas:</b> ${esc(s.notas)}</div>` : ''}
  * que se firma y firmas que la carta; el orden también: primero lo que regresa, luego lo cobrado y al final el cuadre.
  */
 export function htmlLiquidacionTicket(s: LiquidationSnapshot, opts: { reimpresion: boolean; sello: string }): string {
-  const { pendientes, entregados, valorPendiente, sumaEnt } = bloquesDe(s);
+  const { pendientes, entregados, valorPendiente, sumaEnt, mediosEnt } = bloquesDe(s);
   const f = (a: string, b: string): string => `<div class="f"><span>${a}</span><span>${b}</span></div>`;
   const doc = (p: LiquidationSnapshotOrder): string => `<div>${esc(p.cliente || '—')}</div><div>${esc(p.guia)} · Kepler: ${p.folio_digital ? esc(p.folio_digital) : '—'}</div>`;
   const $ = (n: number | null | undefined): string => '$' + m(n);
@@ -312,7 +325,7 @@ export function htmlLiquidacionTicket(s: LiquidationSnapshot, opts: { reimpresio
   const cobrados = entregados
     .map((p) => `<div class="p">${f(`<b>${esc(p.code)}</b>`, `<b>${p.document_total == null ? '—' : $(p.document_total)}</b>`)}${doc(p)}
   ${p.resultado === 'con_diferencia' || p.nota ? `<div>${p.resultado === 'con_diferencia' ? 'Con diferencia' : 'Entregado'}${p.nota ? `: ${esc(p.nota)}` : ''}</div>` : ''}
-  ${f('Efectivo', $(p.efectivo))}${f(`Transferencia${p.referencia ? ` · ref. ${esc(p.referencia)}` : ''}`, $(p.transferencia))}</div>`)
+  ${f('Efectivo', $(p.efectivo))}${f(`Transferencia${p.referencia ? ` · ref. ${esc(p.referencia)}` : ''}`, $(p.transferencia))}${MEDIOS_EN_ENTREGA.filter((k) => Number(p.medios_declarados?.[k] ?? 0) > 0).map((k) => f(MEDIO_EN_ENTREGA_TXT[k], $(p.medios_declarados?.[k] ?? 0))).join('')}</div>`)
     .join('');
   const conteo = s.conteo.filter((c) => c.piezas > 0).map((c) => f(`${esc(c.label)} × ${c.piezas}`, $(c.importe))).join('');
   const sucursales = (s.por_sucursal?.length ?? 0) > 1
@@ -342,7 +355,7 @@ ${pendientes.length ? `<h2>Pendientes: regresan a la sucursal (${pendientes.leng
 ${regresan}<div class="b">${f('<b>Valor de lo que regresa</b>', `<b>${$(valorPendiente)}</b>`)}</div>` : ''}
 <h2>Entregados y liquidados (${entregados.length})</h2>
 ${cobrados || '<div class="p">Ningún pedido entregado.</div>'}
-${entregados.length ? `<div class="b"><b>Subtotal entregado</b>${f('Documentos', $(sumaEnt('document_total')))}${f('Efectivo', $(sumaEnt('efectivo')))}${f('Transferencia', $(sumaEnt('transferencia')))}</div>` : ''}
+${entregados.length ? `<div class="b"><b>Subtotal entregado</b>${f('Documentos', $(sumaEnt('document_total')))}${f('Efectivo', $(sumaEnt('efectivo')))}${f('Transferencia', $(sumaEnt('transferencia')))}${mediosEnt.map((x) => f(MEDIO_EN_ENTREGA_TXT[x.k], $(x.total))).join('')}</div>` : ''}
 <h2>Efectivo contado</h2>
 ${conteo || '<div>Sin efectivo.</div>'}
 <h2>Cuadre</h2>

@@ -3,8 +3,9 @@ import type { Knex } from 'knex';
 import { ScopeService, TenantContextService, TenantKnexService, anularCodigos, generarCodigo, usarCodigo } from '@megadulces/platform-core';
 import type {
   PresaleCollected, PresaleReturn, PresaleReturnCloseRequest, PresaleReturnCode, PresaleReturnCreateRequest, PresaleReturnNote, PresaleReturnOk,
-  PresaleReturnsResponse, PresaleReturnStatus, PresaleReturnTicket,
+  PresaleReturnsResponse, PresaleReturnStatus, PresaleReturnTicket, MediosDeclarados,
 } from '@megadulces/contracts';
+import { sumaMedios } from '@megadulces/contracts';
 
 import { relojMx } from '../../warehouse-orders/warehouse-orders.engine';
 import { partesFolio } from '../presale-control.engine';
@@ -163,6 +164,8 @@ export class DevolucionesService {
     if (sueltas.length) reasons.push(`Este ticket ya tiene en Kepler la nota ${sueltas.map((n) => n.folio).join(', ')}, que no salió de la Suite: revísala antes de registrar otra`);
     const c = await this.cobro(trx, p.id, p.folio);
     if (c.medio === 'transferencia' || c.medio === 'mixto') reasons.push('Este pedido se cobró por transferencia: por ahora sólo se regresa en efectivo');
+    // [MCP.79] R2 Tarjeta, cheque o crédito: tampoco se regresa en efectivo (D-R2.2).
+    if (c.medio === 'otro_medio') reasons.push('Este pedido se pagó (todo o en parte) con tarjeta o cheque: por ahora no se regresa en efectivo');
     return { ticket: { ...ticket, ticket_date: enc.fecha, ticket_total: enc.total, collected: c.medio, lines, reasons }, netos: netos ?? [], devuelto };
   }
 
@@ -360,10 +363,10 @@ export class DevolucionesService {
 
   private async cobro(trx: Knex.Transaction, orderId: string, folio: string): Promise<{ medio: PresaleCollected; cobrado: number | null }> {
     const { rows } = await trx.raw(
-      `SELECT status, cash_amount::float8 AS e, transfer_amount::float8 AS t FROM commercial.load_guide_orders
+      `SELECT status, cash_amount::float8 AS e, transfer_amount::float8 AS t, declared_media AS m FROM commercial.load_guide_orders
         WHERE order_id = ? AND (status <> 'entregado' OR delivered_folio_digital = ?)`, [orderId, folio]);
-    const e = (rows as Array<{ status: string; e: number | null; t: number | null }>).find((x) => x.status === 'entregado');
-    return comoSeCobro({ entregado: !!e, enGuia: rows.length > 0, efectivo: e?.e ?? null, transferencia: e?.t ?? null });
+    const e = (rows as Array<{ status: string; e: number | null; t: number | null; m: MediosDeclarados | null }>).find((x) => x.status === 'entregado');
+    return comoSeCobro({ entregado: !!e, enGuia: rows.length > 0, efectivo: e?.e ?? null, transferencia: e?.t ?? null, otros: sumaMedios({ tarjeta: e?.m?.tarjeta, cheques: e?.m?.cheques }) });
   }
 
   private async cuantoRegresa(trx: Knex.Transaction, r: Pick<Fila, 'ticket_folio' | 'ticket_total'>, cobrado: number | null, nota: number): Promise<number | null> {

@@ -55,6 +55,7 @@ export * from './money/quote-totals';
 export * from './money/centavos';
 export * from './money/veredicto-cuadre';
 export * from './money/liquidacion-cuadre';
+export * from './money/hoja-de-liquidacion';
 export * from './work/excepciones-movimientos.contract';
 // [MX.1.8] Existencia en negativo: causa que el dato prueba, «dónde», motivos y reapertura.
 export * from './work/existencia-negativa.contract';

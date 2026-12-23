@@ -13,8 +13,12 @@
 export type PresaleReturnStatus = 'solicitada' | 'autorizada' | 'rechazada' | 'cancelada' | 'cerrada';
 export type PresaleReturnDestination = 'venta' | 'merma';
 export type PresaleRefundMethod = 'efectivo' | 'transferencia' | 'sin_dinero';
-/** Cómo se cobró el pedido según su guía. `sin_dato` = no salió en guía y no hay registro del cobro. */
-export type PresaleCollected = 'efectivo' | 'transferencia' | 'mixto' | 'sin_cobrar' | 'sin_dato';
+/**
+ * Cómo se cobró el pedido según su guía. `sin_dato` = no salió en guía y no hay registro del cobro.
+ * `[MCP.79]` R2 `otro_medio` = la vendedora declaró tarjeta o cheque (solo o con efectivo/transferencia). Una venta a
+ * crédito no es cobro: cuenta como `sin_cobrar`.
+ */
+export type PresaleCollected = 'efectivo' | 'transferencia' | 'mixto' | 'otro_medio' | 'sin_cobrar' | 'sin_dato';
 
 export const PRESALE_RETURN_REASONS = [
   { code: 'no_lo_quiso', label: 'El cliente ya no lo quiso' },
