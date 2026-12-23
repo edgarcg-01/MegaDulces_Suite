@@ -1209,6 +1209,37 @@ y su baja medidas.
     - ninguna de las 81 sin vale sigue viva sin una respuesta del proveedor;
     - los 3 vales sin orden de entrada, resueltos;
     - las 242 parciales, declaradas aquí con su cifra.
+- **`[PQ.112.17]`** ⬜ **DA6 — Lo que falta de una OC se decide al registrar el vale** (firmada por Edgar el
+  2026-12-22; medición M25–M26, justo antes de §10). Tamaño: mediano (escribe, toca la propuesta del vale y la pantalla).
+  - **C0:** cuánto tarda un resto que sí llega (la fecha límite sale de ahí) y cuántas facturas de «Por registrar» se
+    ligan hoy a un resto viejo. Sólo lectura.
+  - **C1:** la propuesta del vale deja de contar como pendiente el resto de una OC marcada `no_surtida_cancelada`, y
+    el de una `backorder` cuya fecha límite ya venció. Una regla, en el contrato (`pendienteDeLaOc`), con su prueba
+    negativa.
+  - **C2:** la fecha límite de `backorder` como columna nullable de `commercial.purchase_order_followups` (migración
+    aditiva; ningún camino de inserción cambia) y el seguimiento escrito por el mismo servicio de `oc-abiertas`.
+  - **C3:** al registrar un vale que deja renglones sin llegar, «Llega después» (con fecha) o «No va a llegar» (con
+    motivo), en la pantalla del vale. Lo mismo se sigue viendo y cambiando en `oc-abiertas`.
+  - **Fuera:** escribir en Kepler (no tiene el acto: D42, D44); la OC sigue en `R` allá y la pantalla lo dice.
+  - **Cierre:** en la piloto, ninguna factura nueva se liga al resto de una OC marcada «No va a llegar».
+- **`[PQ.112.18]`** ⬜ **DA7 — Aceptar un precio pregunta si es de una vez o el precio nuevo** (firmada por Edgar el
+  2026-12-23; por qué, justo antes de §10). Tamaño: mediano (escribe, toca el vale, la aplicación y abre un cambio de costo).
+  - **Antes:** `[CPK.1.6]`. Mientras la Suite no reconozca lo capturado en el Concentrador, un cambio aprobado se queda
+    abierto y no deja proponer otro para ese producto.
+  - **C0:** cuántas diferencias al alza de «Por registrar» caen en productos que «Cambios» acepta hoy (homogéneos y sin
+    frenar por D10 o D11). Sólo lectura.
+  - **C1:** del precio de la factura al costo de la lista del proveedor: unidad mayor, sin impuestos y **antes de los
+    descuentos de la lista** (los tres del renglón), con el factor de la ficha. Prueba negativa: un descuento que se
+    aplica dos veces.
+  - **C2:** la respuesta se guarda con la decisión. «Es el precio nuevo» abre el cambio (`supplier_cost`) por el servicio
+    de `[CPK.1.3]`, con la factura como evidencia y sin duplicarlo al repetir. Si «Cambios» lo frena, la decisión se
+    guarda igual y la pantalla dice por qué no se abrió. ⚠️ Llaves: `compras_operaciones` decide costos (DR10) y no tiene
+    `COMMERCIAL_PRICE_CHANGE_PROPONER`; se resuelve antes de entregar.
+  - **C3:** las tres respuestas en el vale y en la aplicación, y el efecto en el precio de venta a la vista antes de
+    confirmar «Es el precio nuevo».
+  - **Fuera:** escribir el costo en Kepler (R2 de CPK, sin firma). Hasta entonces se captura en el Concentrador.
+  - **Cierre:** en la piloto, un aumento respondido «Es el precio nuevo» no vuelve a salir como diferencia en la orden
+    siguiente del mismo producto y proveedor (HOY 61 % se vuelve a corregir, §3d).
 - **`[PQ.157]`** 🔨 (**C0 🧪 2026-11-25, §3d**: `commercial.v_application_line_cost`, mig `20261125214023`;
   **C1 🧪 2026-11-26**: `commercial.application_cost_decisions`, mig `20261126001925`; **C2 🧪 2026-11-26**: la API
   `compras/costo-aplicado` y la clave `COMPRAS_COSTO_DECIDIR`, mig `20261126003314`; **C3 🧪 2026-11-26**: «Costo contra la
@@ -1566,6 +1597,94 @@ ONLY; control: la escritura se rechaza):
 | M21 | En cuántas sucursales cae cada factura | De 80 con liga a alguna OC, las ligas suman 339 parejas: **cada factura cae en ~4 sucursales**. De las 93 facturas, pasan solas en UNA sucursal 6, en varias 6 y en ninguna 81 | La pregunta que más se repite en la bandeja es «¿a qué sucursal va?», no «¿cuadra?»: la sucursal va en la fila |
 | M22 | La consulta del universo | 1.1 s con la fecha como expresión; con la fecha como rango (usa el índice) **100–350 ms** ya caliente, el mismo resultado (hash igual). En frío, el primer llamado llega a ~0.8–1.5 s | Se escribe con rango. El frío queda declarado |
 
+**N2.4 — la factura en preguntas (2026-12-23).** Edgar rechazó dos veces la tabla de emparejar y aceptó la maqueta de
+preguntas (*«mejor, más práctico; usa las skills de diseño para aplicarlo»*).
+
+```
+1. Acto:       decidir qué renglones de UNA factura entran al vale, contestando sólo las dudas.
+2. Quién:      el comprador de la sucursal, sin capacitación, en computadora o celular.
+3. Cuándo:     al abrir una factura desde «Por registrar».
+4. Tamaño:     mediano (pantalla nueva sobre los endpoints que ya existen; sin migración ni cambio en el servidor).
+5. Datos:      GET propuesta, POST evaluar (no guarda) y POST confirmar, los de [PQ.151].
+6. Heredado:   DN1 (confirmar no escribe en Kepler), DR33 y DA7.
+7. Decisiones: el precio distinto se INFORMA y no se pregunta: las tres respuestas de DA7 todavía no tienen dónde
+               guardarse ([PQ.112.18]). DA1–DA5 siguen sin firma: la propuesta del servidor no cambia.
+8. Rebanadas:  N2.4 una factura en preguntas · después, la misma pregunta una sola vez para todas las facturas.
+9. Pruebas:    lo que cuadra no se pregunta; un doble clic no contesta dos veces; nada se confirma con dudas pendientes;
+               un parecido ordena la lista y nunca liga solo.
+```
+
+| # | Qué (prod en sólo lectura, 30 facturas pendientes de Padre Hidalgo, 2026-12-23) | Resultado | Consecuencia |
+|---|---|---|---|
+| M27 | Cuántas dudas trae una factura | 282 renglones → 199 preguntas; mediana 6 por factura | Se contesta en vez de revisar renglón por renglón |
+| M28 | ¿Acierta el producto parecido? Se probó con 105 productos ya conocidos, escondiendo su clave | El correcto sale primero en 87 y entre los tres primeros en 98 | Sirve para ordenar botones; la persona elige |
+| M29 | Renglones que vienen de más y ninguna otra orden espera | De 63, **56 son de órdenes que ya no esperan nada** | «Dejarlos fuera» va primero: recibirlos otra vez duplicaría la entrada |
+
+La tabla completa sigue viva en «Ver todos los renglones» y desde Órdenes abiertas: dos pantallas para el mismo acto es
+deuda declarada, y la tabla se retira cuando la piloto confirme con preguntas.
+
+**Cómo se asocia la factura con la orden, y qué pasa con lo que falta (2026-12-20 y 2026-12-22).** Edgar, sobre la
+pantalla de emparejar: *«revisar cómo se están asociando […] qué es [el vale], y ten todo el contexto»*, y después:
+*«si le compré 1000 cajas, me llegaron 800, ¿las 200 se ligan a otra compra o no llegan?»*. Medido en prod en sólo
+lectura (cada consulta en una transacción READ ONLY; control: la escritura se rechaza):
+
+| # | Qué | Resultado | Consecuencia |
+|---|---|---|---|
+| M23 | Cómo arma Compras el vale en Kepler (vales vivos de 60 días) | 2,191 vales; **ninguno** mezcla dos OC; 22 % lleva renglones fuera de orden | El vale es de UNA orden. Lo que esa orden no trae entra en el mismo vale como renglón fuera de orden |
+| M24 | Cómo empareja la Suite hoy (`proponerAviso`) | Cada concepto elige su OC solo, sin mirar a los demás, y en empate gana la OC más vieja: 421 de 814 conceptos ligados caían en un renglón que ya había llegado, y 18 facturas quedaban repartidas entre varias OC | La propuesta contradice M23. Es la raíz de la pantalla que Edgar rechazó, no su presentación |
+| M25 | Qué pasa tras una entrega parcial (3,622 OC de todas las sucursales, de 30 a 150 días; en pesos, cantidad × precio) | 84 % llega completa en el primer vale; 151 no recibieron ningún vale. De las **419 parciales**: sólo **7** recibieron el resto completo contra la misma OC; 101 recibieron otra parte y les sigue faltando; **311 no recibieron nada más**. De las 412 a las que les falta algo, 382 siguen abiertas (297 en `R`, 84 en `N`, 1 en `A`) y sólo 30 las terminó Compras (`F`) | **El resto no se liga a otra compra: se queda pendiente en la OC original, que nadie cierra**, y casi nunca llega contra ella |
+| M26 | ¿El producto que faltó llega por otro lado? (2,591 renglones, 60 días después del primer vale) | 49 % llegó contra otra OC del mismo proveedor; 17 % en un vale fuera de orden; 34 % no volvió a llegar. **Línea base:** los renglones que sí llegaron completos también tienen otra OC del mismo producto en el 74 % de los casos (los que faltaron, 72 %) | Lo que llega después es el pedido normal, no el resto: Kepler no distingue las 200 cajas de una compra nueva |
+
+**Control de M25:** la OC `0006958` del CEDIS sale con los mismos 10 vales en la medición y leyendo Kepler directo
+(los vales que citan esa OC, sin filtro de fecha ni de estado), y lo que suman da el 80 % que la medición reporta.
+**NO MEDIDO:** cuántos días tarda un resto que sí llega; si Kepler, al capturar un vale parcial, ofrece cerrar lo
+pendiente; la comparación en piezas (se hizo en pesos).
+
+**Lo que eso le hace a la Suite:**
+
+- **El pedido no se infla.** Desde el 2026-10-08 el pedido no resta lo que está en camino (`transito.ts`, decisión de
+  Edgar), así que no deja de comprar por esas 200.
+- **El vale de entrada, sí.** `OC_ABIERTA` excluye sólo `F` y `C`, así que el resto de una parcial (`R`) cuenta como
+  pendiente, y con el desempate de M24 la factura nueva se liga al resto viejo. La orden nueva queda abierta en papel
+  con todo su pedido. Esto sale del código y de M24–M25; cuántas facturas lo sufren no está medido.
+- **D44 se reabre por su propia regla.** El 2026-11-14 se declaró que cerrar una parcial en la Suite «no cambiaría
+  nada», porque su saldo no estaba en ninguna cifra de la Suite. Con la propuesta del vale ya está en una, y D42 (cerrar
+  sólo en la Suite, «el resto no llega», con motivo; en Kepler sigue en `R`) vuelve a ser la regla.
+
+| # | Decisión | Recomendación | Firma |
+|---|---|---|---|
+| **DA1** | ¿Contra cuántas OC va una factura? | **Una**: la que espera más conceptos de la factura. Lo que esa OC no trae va en el mismo vale como renglón fuera de orden (M23, DR34) | ⬜ sin firma |
+| **DA2** | El desempate entre renglones | Nunca a un renglón que ya llegó completo; entre los que tienen faltante, el de la OC de DA1 | ⬜ sin firma |
+| **DA3** | La factura que Compras ya capturó en Kepler | Sale de «Por registrar» y pasa a «Ya tiene vale en Kepler» (por la referencia del vale). Antes se mide qué tan seguido la referencia trae el folio de la factura | ⬜ sin firma |
+| **DA4** | Qué diferencias se muestran | Todas, cada una con su cifra: precio y cantidad, no sólo la primera | ⬜ sin firma |
+| **DA5** | La factura que ninguna OC espera | Decide Compras («Aclarar con el proveedor» o «Registrar fuera de orden»); nunca se registra sola | ⬜ sin firma |
+| ✅ **DA6** | ¿Qué pasa con lo que falta de una OC tras un vale parcial? | Al registrar en la Suite un vale que deja renglones de la OC sin llegar, **Compras decide ahí mismo**: «Llega después» (la OC queda abierta, con fecha límite; si vence sin llegar, pasa al saneamiento `[PQ.112.16]`) o «No va a llegar» (se cierra el resto **en la Suite**, con quién, cuándo y por qué; en Kepler sigue en `R`, D42). Ese resto deja de contar como pendiente para la propuesta del vale | ✅ Edgar, 2026-12-22, textual: *«sí, firmo»* |
+| ✅ **DA7** | Al aceptar una diferencia de precio, ¿cambia el costo del producto? | Se responde con una de tres: **«Reclamar»** (el costo no cambia; se espera la nota de crédito), **«Aceptar sólo esta factura»** (el costo de la lista no cambia; queda en esta compra) o **«Aceptar, es el precio nuevo»** (se abre el cambio de costo de la fase CPK, ya lleno y con la factura como evidencia). Nunca en automático | ✅ Edgar, 2026-12-23, textual: *«si, firmo»* |
+
+**Cómo se construye DA6 sin inventar otra pieza (ley 9):** el seguimiento de OC de `oc-abiertas`
+(`commercial.purchase_order_followups`, `[RA-PRO.62]`) ya tiene los dos estados: `backorder` y
+`no_surtida_cancelada`, con nota obligatoria e historia. DA6 lo ofrece al registrar el vale y hace que la propuesta
+lo lea. Le falta la **fecha límite** de «Llega después», que es columna nueva (nullable) y, mientras no se mida cuánto
+tarda un resto que sí llega, un dato con dueño y no un número en el código (ley 5). Nada se escribe en Kepler: Kepler no
+tiene el acto (D42, D44). Item: `[PQ.112.17]`.
+
+**DA7: qué pasa con el costo cuando se acepta un precio (2026-12-23).** Edgar: *«¿actualizaremos el costo del mismo
+producto en Kepler, en caso de aceptar la diferencia?»*. Hoy no: aceptar guarda la decisión en
+`commercial.application_cost_decisions` y nada más. El costo de la última entrada sí se mueve con la orden de entrada,
+pero la lista del proveedor y la ficha se quedan con el costo viejo. Por eso la OC siguiente regresa al precio anterior
+en 224 de 452 casos y el 61 % de ésas se vuelve a corregir (§3d).
+
+- **Por qué no en automático:** en Kepler el precio sale de costo × margen × impuestos, así que cambiar el costo de la
+  lista mueve el precio de venta en las nueve sucursales. Un aumento de una sola vez subiría el precio al público.
+- **Se apoya en lo que ya existe (ley 9):** la pestaña «Cambios» del Catálogo (CPK R1, `[CPK.1.3]` y `[CPK.1.4]`, en
+  prod). Por la D4 de esa fase, un costo de lista con su factura adjunta que conserva el margen no pide segunda firma;
+  cambiar el margen o el precio, sí.
+- **Adelanta una parte de CPK R5** («se propone el costo nuevo desde la factura»). El dueño de CPK es Francisco: se
+  coordina con esa fase. Es también la regla que Francisco dio en §3e: aceptar = el costo nuevo pasa a la lista.
+- **Lo que no hace:** escribir en Kepler. Ese paso es CPK R2, sin firma.
+
+Item: `[PQ.112.18]`.
+
 ## 10. Riesgos y bloqueos
 
 | Bloqueo | Dueño | Causa | Qué lo destraba |
@@ -1580,6 +1699,8 @@ ONLY; control: la escritura se rechaza):
 | Kepler sin triggers: la Suite reproduce la lógica de su cliente | — | estructura del ERP | PQ.112.1; si no se puede igualar, el escalón 2 no se hace |
 | DR5 y DR6 sin firma | Edgar | la unidad de lo que escribe la Suite (DR6 cambia una decisión de KR.6/PQ.17) | §3b.5 |
 | 7.7 % de entradas sin regla de costo | — | NO MEDIDO (¿existencia previa negativa?) | respaldo nocturno contra prod antes de D37 |
+| DA1–DA5 sin firma: la propuesta del vale reparte una factura entre varias OC y prefiere la más vieja (M24) | Edgar | la regla de emparejar contradice cómo arma Compras el vale (M23) | su firma; DA2 y DA4 son chicas, DA1 se mide antes sobre las facturas de «Por registrar» |
+| DA7 no se puede conectar hasta que la Suite reconozca lo capturado en el Concentrador (`[CPK.1.6]`), y D10 (¿el costo de la ficha lleva IEPS?) frena parte de los productos | Francisco (CPK); D10, con Contabilidad | un cambio aprobado se queda abierto y no deja proponer otro para el mismo producto | `[CPK.1.6]` antes de `[PQ.112.18]` |
 
 ## 11. Definición de terminado (método §5)
 
@@ -1596,6 +1717,9 @@ ONLY; control: la escritura se rechaza):
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-23 | 🧪 **N2.4 en código: la factura se registra contestando preguntas** (`/compras/vale-entrada/registrar`, tipo `captura`, llave del aviso, sin migración ni cambio en el servidor). Pregunta qué producto es, de cuál orden y si se recibe lo que viene de más; al final, el vale como ticket. Una auditoría independiente encontró nueve defectos graves o por arreglar ya, y se corrigieron antes de empujar: entre ellos, un doble clic contestaba dos preguntas y un empaque mal escrito entraba sin medirse. Probado con facturas reales de Padre Hidalgo, en foto con el CSS de prod a 1180 y 390 px, claro y oscuro. **NO MEDIDO:** la pantalla viva, el lector de pantalla, Alto Contraste, el recorrido real con teclado y un comprador usándola | Edgar (pide) · Claude (construye) |
+| 2026-12-23 | ✅ **Edgar firma DA7**: aceptar una diferencia de precio pregunta si es «sólo esta factura» o «el precio nuevo»; sólo lo segundo abre un cambio de costo, en «Cambios» (CPK R1), con la factura como evidencia. Reclamar no toca el costo. Escribir en Kepler sigue siendo CPK R2, sin firma. Item `[PQ.112.18]`, después de `[CPK.1.6]` | Edgar (firma) · Claude (propone) |
+| 2026-12-22 | ✅ **Edgar firma DA6**: lo que falta de una OC tras un vale parcial lo decide Compras al registrar el vale («Llega después», con fecha límite, o «No va a llegar», cerrado en la Suite). Sale de M25–M26: el resto no se liga a otra compra, se queda pendiente en la OC original, y de 419 parciales sólo 7 recibieron el resto completo contra ella. DA1–DA5 (cómo se empareja, M23–M24) siguen sin firma. Item `[PQ.112.17]` | Edgar (firma) · Claude (mide) |
 | 2026-12-19 | 🧪 **Piloto de N2.3 firmada**: la hace el comprador de Padre Hidalgo que nombre Francisco, desde el **lunes 2026-12-21**, en «Por registrar». Desde ese día el menú «Vale de entrada» abre ahí para quien tiene la llave del aviso (`31db0c1f0`); quien no la tiene sigue entrando a Captura. Antes de la piloto, los 4 avisos confirmados los hicieron cuentas de superusuario: Compras no había confirmado ninguno. **N2.3 cierra** cuando ese comprador confirme facturas de Padre Hidalgo en la pantalla; se mide cada semana, contando sólo avisos de quien no es superusuario. ⚠️ Veda de inventarios: del 26 al 29 de diciembre no sale nada a prod, así que un arreglo que pida la piloto entra a más tardar el 25 o después del 29. | Edgar (decide) · Francisco (nombra) · Claude |
 | 2026-12-18 | ✅ **N2.2 en prod y mirada** (`316509e65`): `5b7a1da2a` la había revertido sin querer al armarse sobre un árbol viejo y se repuso idéntica. En Padre Hidalgo: 75 facturas por registrar, la más antigua de 14 días, el total con impuestos al pie; Confirmadas: 3 avisos, los 3 ya aplicados en Kepler. Miré escritorio, claro y oscuro; 390 px NO MEDIDO (Chrome no baja de 502 px). 🧪 **N2.3 en código:** «Volver» de Emparejar y del aviso regresa a la lista de la que se entró, con la sucursal que tenía filtrada (antes, a Órdenes abiertas), y la columna de «Emparejar» deja de pintar un botón de acción principal por fila. **Medido para la piloto:** 15 personas activas alcanzan la llave del aviso por las tres vías, y **los 4 avisos confirmados de toda la historia los hicieron cuentas de superusuario: Compras todavía no confirma ninguno**. N2.3 cierra cuando Compras confirme facturas de Padre Hidalgo en la pantalla; quién y desde cuándo, Edgar | Claude |
 | 2026-12-18 | 🧪 **N2.2 en código: la pantalla `/compras/vale-entrada`** («Por registrar» y «Confirmadas», tipo `bandeja`, llave del aviso), sobre el endpoint de N2.1, que ya está en prod. Abre en Padre Hidalgo; el selector de sucursal dice cuántas facturas «pueden ir a» cada una, y «Toda la red» cuenta facturas, no la suma (una cae en varias). La que más espera va arriba. «Emparejar» lleva a la propuesta de UNA factura en UNA sucursal; donde la persona no puede confirmar, «Revisar». Confirmadas nunca dice «registrado en Kepler» (DN1). Las dos pestañas van **al final** del apartado: la llegada de nadie cambia hasta que Compras la use en la piloto (N2.3). Probado: 15 pruebas de la pantalla y 6 de las pestañas, con control negativo; plantilla tipada con `ngc`; compuertas de pantalla, texto, plantillas, tipo y estilos en verde. Auditoría con ojos nuevos, nivel C: se corrigieron el rótulo de universo, el pie que sumaba un total vacío como cero, el día UTC de lo confirmado, el orden y los destinos sin permiso. **Pendiente:** «Volver» de Emparejar todavía lleva a Órdenes abiertas (N2.3); sin validación visual a 390 px ni en oscuro hasta verla en prod | Claude |

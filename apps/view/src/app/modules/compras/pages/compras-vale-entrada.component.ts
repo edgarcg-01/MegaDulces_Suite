@@ -203,7 +203,7 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
                     <td role="cell" class="ta-r num" data-label="OC abiertas">{{ f.oc }}</td>
                     <td role="cell" class="ta-r ve-acc" data-label="">
                       <!-- N2.3: una fila de 75 no lleva 75 botones de acción principal; contorno para emparejar, texto para sólo revisar -->
-                      <a pButton class="p-button-sm" [class.p-button-outlined]="d.puede" [class.p-button-text]="!d.puede" [routerLink]="['/compras/avisos-entrega/emparejar']"
+                      <a pButton class="p-button-sm" [class.p-button-outlined]="d.puede" [class.p-button-text]="!d.puede" [routerLink]="[rutaDe(d.puede)]"
                          [queryParams]="paramsEmparejar(f.uuid, d.sucursal, d.proveedor)"
                          [attr.aria-label]="(d.puede ? 'Emparejar' : 'Revisar') + ' la factura ' + f.factura + ' en ' + nombre(d.sucursal)">
                         <span class="p-button-label">{{ d.puede ? 'Emparejar' : 'Revisar' }}</span>
@@ -213,7 +213,7 @@ export function filasPorRegistrar(pendientes: readonly FacturaPorRegistrar[], su
                     <td role="cell" data-label="Emparejar en">
                       <span class="ve-destinos">
                         @for (s of sucursalesDe(f); track s.sucursal) {
-                          <a class="ve-destino" [class.ve-destino--ver]="!s.puede" [routerLink]="['/compras/avisos-entrega/emparejar']"
+                          <a class="ve-destino" [class.ve-destino--ver]="!s.puede" [routerLink]="[rutaDe(s.puede)]"
                              [queryParams]="paramsEmparejar(f.uuid, s.sucursal, s.proveedor)"
                              [attr.aria-label]="(s.puede ? 'Emparejar' : 'Revisar') + ' la factura ' + f.factura + ' en ' + nombre(s.sucursal)">{{ nombre(s.sucursal) }}@if (!s.puede) { <span class="ve-sub-inline">(sólo ver)</span> }</a>
                         }
@@ -511,6 +511,9 @@ export class ComprasValeEntradaComponent implements OnInit {
     }
     return [...por].map(([sucursal, e]) => ({ sucursal, proveedor: e.codigos.size === 1 ? [...e.codigos][0] : null, puede: e.puede }));
   }
+
+  /** N2.4: quien confirma contesta preguntas; quien sólo puede ver abre la tabla, que no le pide decidir nada. */
+  rutaDe(puede: boolean): string { return puede ? '/compras/vale-entrada/registrar' : '/compras/avisos-entrega/emparejar'; }
 
   paramsEmparejar(uuid: string, sucursal: string, proveedor: string | null): Record<string, string> {
     const p: Record<string, string> = { uuid, sucursal, ...this.paramsVolver('vale-entrada') };

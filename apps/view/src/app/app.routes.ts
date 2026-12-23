@@ -1798,6 +1798,14 @@ export const routes: Routes = [
         data: { vista: 'pendientes' }
       },
       {
+        // `[PQ.112.5]` N2.4 — una factura en preguntas: sólo las dudas, con botones, y al final el vale. Salir con
+        // respuestas sin confirmar pregunta. La tabla completa sigue en `avisos-entrega/emparejar`.
+        path: 'vale-entrada/registrar',
+        loadComponent: () => import('./modules/compras/pages/compras-vale-preguntas.component').then(m => m.ComprasValePreguntasComponent),
+        canActivate: [permissionGuard(Permission.COMPRAS_AVISO_ENTREGA)],
+        canDeactivate: [unsavedChangesGuard]
+      },
+      {
         path: 'vale-entrada/confirmadas',
         loadComponent: () => import('./modules/compras/pages/compras-vale-entrada.component').then(m => m.ComprasValeEntradaComponent),
         canActivate: [permissionGuard(Permission.COMPRAS_AVISO_ENTREGA)],

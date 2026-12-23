@@ -9,6 +9,13 @@
 ---
 
 ## [Unreleased]
+### Added — Compras › Vale de entrada: la factura se registra contestando preguntas (PQ.112.5 N2.4 · 2026-12-23)
+- Desde «Por registrar», «Emparejar» abre la factura con una duda a la vez y botones grandes: qué producto de tus órdenes es, de cuál orden, y si se recibe lo que viene de más. Lo que ya cuadra no se pregunta.
+- Si la orden ya llegó completa, la primera opción es dejarlo fuera del vale, para no recibir dos veces la misma mercancía.
+- Al final se ve cómo queda el vale: qué entra y qué no, lo que viene más caro o más barato, y el ticket con subtotal, descuento, impuestos y total. Cada respuesta se puede cambiar antes de confirmar.
+- La tabla completa sigue en «Ver todos los renglones». Confirmar no escribe en Kepler: el vale se captura allá.
+- Internal: ruta `/compras/vale-entrada/registrar`, con la llave `COMPRAS_AVISO_ENTREGA` y los endpoints que ya existían; sin migración ni cambio en el servidor.
+
 ### Added — Comercial › Mercadotecnia › Acuerdos: el acuerdo dice de dónde nace y qué acción es (PAM.1.1 R1.2 · 2026-12-23 · sale después del 5 de enero)
 - Al dar de alta un acuerdo con proveedor, Mercadotecnia dice de dónde nace (el plan del proveedor, una campaña del año o una oportunidad con su motivo), qué activación es, si mueve al canal, al consumidor o en el piso, y con qué medios se anuncia. La activación sugiere lo que mueve.
 - El expediente muestra el acuerdo en el plan del año, con la temporada que sale de sus fechas. Lo capturado antes se clasifica una sola vez desde ahí, y un borrador sin clasificar no se autoriza.
