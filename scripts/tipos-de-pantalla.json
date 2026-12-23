@@ -20,6 +20,7 @@
     "apps/view/src/app/modules/comercial/pages/comercial-inventory-recuento.component.ts": "piso",
     "apps/view/src/app/modules/comercial/pages/comercial-order-detail.component.ts": "detalle",
     "apps/view/src/app/modules/comercial/pages/comercial-viajes-tlmk.component.ts": "lista",
+    "apps/view/src/app/modules/comercial/pages/mkt-calendario.component.ts": "tablero",
     "apps/view/src/app/modules/compras/pages/compras-hallazgos.component.ts": "bandeja",
     "apps/view/src/app/modules/compras/pages/compras-temporadas.component.ts": "bandeja",
     "apps/view/src/app/modules/compras/pages/compras-vale-entrada.component.ts": "bandeja",

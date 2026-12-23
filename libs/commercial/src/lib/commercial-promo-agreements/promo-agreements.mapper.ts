@@ -51,6 +51,16 @@ export const soloFecha = (v: unknown): string | null => {
   return String(v).slice(0, 10);
 };
 
+/**
+ * `[PAM.1.5]` El día de México de un instante (`timestamptz`). pg lo entrega como `Date`; si llegara como texto ISO, también
+ * se lleva a México: `slice(0, 10)` daría el día de UTC, uno después pasadas las 18:00 de México.
+ */
+export const diaDeMexico = (v: unknown): string | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const d = v instanceof Date ? v : new Date(String(v));
+  return Number.isNaN(d.getTime()) ? null : toMxDateKey(d);
+};
+
 export interface AcuerdoResumen {
   id: string;
   folio: string | null;
@@ -69,6 +79,11 @@ export interface AcuerdoResumen {
   /** `[MKT.35]` Derivada de la vigencia en el servicio (`etapaDe`); no se guarda. */
   etapa?: string;
   dias_esperando?: number | null;
+  /**
+   * `[PAM.1.5]` Día de México en que se cerró (cumplió, no cumplió o cancelada); `null` si sigue abierto. Para un
+   * «hasta agotar» es su fin: `etapaDe` lo tiene «activa» hasta que alguien lo cierra.
+   */
+  closed_on: string | null;
 }
 
 export interface CanalExpediente {
@@ -103,6 +118,7 @@ export function mapearResumen(r: Record<string, unknown>, verDinero: boolean): A
     canales_total: num(r['canales_total']),
     canales_con_evidencia: num(r['canales_con_evidencia']),
     evidencia_total: num(r['evidencia_total']),
+    closed_on: diaDeMexico(r['closed_at']),
   };
   if (verDinero) base.monto = numOrNull(r['monto']);
   return base;
