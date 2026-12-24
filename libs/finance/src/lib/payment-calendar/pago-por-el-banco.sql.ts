@@ -35,9 +35,10 @@ SELECT a.id::text AS id, to_char(l.lot_date, 'YYYY-MM-DD') AS dia, a.amount_assi
  * o a los pocos días, su devolución por el mismo importe en la misma cuenta (`raw_type = 'DS'`, «SPEI DEVUELTO…»,
  * «DEV. DEPOSITO ELECTRONICO»). Medido el 2026-11-23: 23 salidas devueltas desde septiembre (control +$100: 0); dos de
  * ellas (CF001 y CD048) se habían leído como «pagos repetidos». Fragmento para el `WHERE` de una salida del libro con
- * alias `a`.
+ * alias `a`. `[PGP.260]` `de`: una devolución que se sabe de otra salida aunque nadie la haya marcado todavía (expresiones
+ * SQL de texto); no da por devuelta a ninguna más.
  */
-export function sqlLibroNoDevuelta(a = 'bm'): string {
+export function sqlLibroNoDevuelta(a = 'bm', de?: { devolucion: string; salida: string }): string {
   // tenant + cuenta + rango de fecha: el índice `ix_fin_mov_acct_date`. Escrito como resta de fechas recorría la tabla
   // entera dos veces (107 ms cada una, medido en prod el 2026-11-23).
   return `NOT EXISTS (SELECT 1 FROM finance.bank_movements dv
@@ -45,7 +46,8 @@ export function sqlLibroNoDevuelta(a = 'bm'): string {
                          AND dv.movement_date BETWEEN ${a}.movement_date AND ${a}.movement_date + 3
                          AND dv.deleted_at IS NULL AND dv.amount_in = ${a}.amount_out
                          AND (dv.raw_type = 'DS' OR dv.concept ~* '${RX_DEVOLUCION}')
-                         AND ${sqlNoEsDeOtraSalida('dv', a)})`;
+                         AND ${sqlNoEsDeOtraSalida('dv', a)}${de ? `
+                         AND NOT (dv.id::text = ${de.devolucion} AND ${a}.id::text <> ${de.salida})` : ''})`;
 }
 /**
  * `[PGP.260]` **Una devolución ya marcada es de UNA salida** (la bitácora `rebotado` guarda las dos). Sin esto, si Tesorería

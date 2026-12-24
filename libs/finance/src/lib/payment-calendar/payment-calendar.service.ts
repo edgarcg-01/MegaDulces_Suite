@@ -4212,13 +4212,13 @@ export class PaymentCalendarService {
     return aviso;
   }
 
-  async fail(allocationId: string, reason: string | undefined, username: string, aunqueSalio?: string) {
+  async fail(allocationId: string, reason: string | undefined, username: string, aunqueSalio?: string, hoy: string = todayMx()): Promise<AllocationRowLite> {
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(async (trx) => {
       const allocation = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: allocationId }).forUpdate().first();
       if (!allocation) throw new NotFoundException('Pago no encontrado');
       // `[PGP.260]` R1: el ya pagado que el banco devolvió. La misma transición (→ failed), con su prueba y su bitácora.
-      if (allocation.status === 'executed') return this.marcarRebotado(trx, tenantId, allocation, reason, username);
+      if (allocation.status === 'executed') return this.marcarRebotado(trx, tenantId, allocation, reason, username, hoy, aunqueSalio);
       if (allocation.status !== 'pending') throw new BadRequestException('Solo se marca como fallido un pago pendiente, o uno ya pagado que el banco devolvió');
       const aviso = await this.assertNoSalio(trx, tenantId, allocation, 'marcar como fallido', username, aunqueSalio);
       const [updated] = await trx('finance.payment_allocations').where({ id: allocationId })
@@ -4237,13 +4237,16 @@ export class PaymentCalendarService {
    * bitácora guarda la salida, la devolución —que con esto ya no sirve para otro pago— y lo que se vio en Kepler.
    * La salida y su documento de Kepler se quedan en el pago, como evidencia. La fila ya viene bloqueada (`fail`): el
    * worker reclama el pago antes de escribir en Kepler y no escribe uno que no esté pagado.
+   * R1.1: si ese importe volvió a salir y no regresó, se niega; una persona sigue sólo diciendo por qué esa salida es de
+   * otro pago (`aunqueSalio`), y queda en la misma fila de la bitácora.
    */
   private async marcarRebotado(
     trx: Knex.Transaction, tenantId: string, allocation: PagoQueRebota & { status: string }, reason: string | undefined, username: string,
+    hoy: string, aunqueSalio?: string,
   ) {
     const motivo = reason?.trim();
     if (!motivo) throw new BadRequestException('Di por qué rebotó: queda en la bitácora del pago.');
-    const lectura = await leerRebote(trx, tenantId, allocation, () => this.pagoDeKeplerSinLigar(trx, tenantId, allocation));
+    const lectura = await leerRebote(trx, tenantId, allocation, () => this.pagoDeKeplerSinLigar(trx, tenantId, allocation), hoy, aunqueSalio);
     if (lectura.motivo || lectura.devolucion.estado !== 'devuelta') throw new ConflictException(lectura.motivo ?? 'El banco no muestra la devolución de esta salida.');
     const d = lectura.devolucion;
     const [updated] = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: allocation.id, status: 'executed' })
@@ -4258,6 +4261,7 @@ export class PaymentCalendarService {
           cuenta_cancelada: lectura.cuenta_cancelada,
         },
         kepler: lectura.kepler,
+        ...(lectura.otra_salida ? { aunque_salio: { salida: lectura.otra_salida, motivo_de_la_persona: aunqueSalio?.trim() } } : {}),
       }),
     });
     const items = await trx('finance.payment_allocation_items').where({ allocation_id: allocation.id });
@@ -4266,12 +4270,12 @@ export class PaymentCalendarService {
   }
 
   /** `[PGP.260]` R1 — lo que la Suite ve antes de marcar que un pago ya pagado rebotó (`GET allocations/:id/rebote`). Sólo lee. */
-  async vistaDelRebote(allocationId: string): Promise<PaymentCalendarRebote> {
+  async vistaDelRebote(allocationId: string, hoy: string = todayMx()): Promise<PaymentCalendarRebote> {
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(async (trx) => {
       const allocation = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: allocationId }).first();
       if (!allocation) throw new NotFoundException('Pago no encontrado');
-      return reboteParaLaPantalla(await leerRebote(trx, tenantId, allocation, () => this.pagoDeKeplerSinLigar(trx, tenantId, allocation)));
+      return reboteParaLaPantalla(await leerRebote(trx, tenantId, allocation, () => this.pagoDeKeplerSinLigar(trx, tenantId, allocation), hoy));
     });
   }
 

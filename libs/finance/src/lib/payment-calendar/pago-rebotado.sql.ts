@@ -9,6 +9,7 @@ import {
   devolucionDelPago, esCuentaCancelada, EVENTO_REBOTADO, motivoParaNoRebotar, tipoYSerieDelPrefijo,
   type DevolucionCandidata, type DevolucionDelPago, type KeplerDelPago, type MovimientoDelBanco,
 } from './pago-rebotado';
+import { motivoAunqueSalioValido, SQL_REENVIO_DEL_DEVUELTO, type SalidaQueLoPago } from './salio-antes-de-cambiar';
 
 /** La salida que probó el pago (`paid_bank_movement_id`). Parámetros: `[tenant, movimiento]`. */
 export const SQL_SALIDA_DEL_PAGO = `
@@ -85,6 +86,8 @@ SELECT btrim(m.c43) AS estado
 
 /** Lo que se necesita del pago (una fila de `finance.payment_allocations`). */
 export interface PagoQueRebota {
+  amount_assigned: string | number;
+  destination_account_text?: string | null;
   lot_id: string;
   created_at: Date | string;
   id: string;
@@ -104,6 +107,8 @@ export interface LecturaDelRebote {
   partido: boolean;
   de_contrato: boolean;
   ejercio_presupuesto: boolean;
+  /** R1.1: el mismo importe volvió a salir del banco y no regresó (el reenvío, o la salida de otro pago). */
+  otra_salida: SalidaQueLoPago | null;
   /** Por qué no, en palabras de Tesorería; null = se puede. */
   motivo: string | null;
   /** La devolución dice CUENTA CANCELADA: moverlo a la misma cuenta volvería a rebotar. */
@@ -153,9 +158,21 @@ async function keplerDelPago(
   return { estado: 'cancelado', documento: [...docs.values()].map(nombreDelDocumento).join(' y ') };
 }
 
-/** Lee la salida, sus devoluciones, las salidas vecinas y Kepler, y decide (`motivoParaNoRebotar`). Sólo lee. */
+/** R1.1 — La otra salida de ese importe, desde 3 días antes del día del pago hasta hoy, en cualquier cuenta (la ventana de «Mover»). */
+async function reenvioDelDevuelto(trx: Knex | Knex.Transaction, tenantId: string, a: PagoQueRebota, devolucionId: string, hoy: string): Promise<SalidaQueLoPago | null> {
+  const lote = (await trx.raw("SELECT to_char(lot_date, 'YYYY-MM-DD') AS dia FROM finance.payment_calendar_lots WHERE tenant_id = ? AND id = ?::uuid", [tenantId, a.lot_id])).rows[0] as { dia: string } | undefined;
+  if (!lote) return null;
+  return ((await trx.raw(SQL_REENVIO_DEL_DEVUELTO, [tenantId, Number(a.amount_assigned), lote.dia, hoy, a.id, a.destination_account_text ?? null,
+    devolucionId, a.paid_bank_movement_id])).rows as SalidaQueLoPago[])[0] ?? null;
+}
+
+/**
+ * Lee la salida, sus devoluciones, las salidas vecinas, el reenvío y Kepler, y decide (`motivoParaNoRebotar`). Sólo lee.
+ * `aunqueSalio`: por qué la otra salida es de otro pago (la regla de `[PGP.199]`, 10 letras o más); con él, no detiene.
+ */
 export async function leerRebote(
   trx: Knex | Knex.Transaction, tenantId: string, a: PagoQueRebota, sinLigar: () => Promise<DocumentoDePago | null>,
+  hoy: string, aunqueSalio?: string,
 ): Promise<LecturaDelRebote> {
   const mov = a.paid_bank_movement_id;
   const salida = mov ? ((await trx.raw(SQL_SALIDA_DEL_PAGO, [tenantId, mov])).rows as MovimientoDelBanco[])[0] ?? null : null;
@@ -165,9 +182,11 @@ export async function leerRebote(
   const partido = !!((await trx.raw(SQL_PAGO_PARTIDO, [tenantId, a.id])).rows as { partido: boolean }[])[0]?.partido;
   const { de_contrato, ejercio_presupuesto } = ((await trx.raw(SQL_LO_QUE_NO_SE_REGRESA, [tenantId, a.id, tenantId, a.id])).rows as { de_contrato: boolean; ejercio_presupuesto: boolean }[])[0];
   const kepler = await keplerDelPago(trx, tenantId, a, sinLigar);
-  const motivo = motivoParaNoRebotar({ status: a.status, probado_por_el_banco: !!mov, partido, de_contrato, ejercio_presupuesto }, devolucion, kepler);
+  const otra_salida = devolucion.estado === 'devuelta' ? await reenvioDelDevuelto(trx, tenantId, a, devolucion.devolucion.id, hoy) : null;
+  const motivo = motivoParaNoRebotar({ status: a.status, probado_por_el_banco: !!mov, partido, de_contrato, ejercio_presupuesto }, devolucion, kepler,
+    motivoAunqueSalioValido(aunqueSalio) ? null : otra_salida);
   return {
-    salida, devolucion, kepler, partido, de_contrato, ejercio_presupuesto, motivo,
+    salida, devolucion, kepler, partido, de_contrato, ejercio_presupuesto, otra_salida, motivo,
     cuenta_cancelada: devolucion.estado === 'devuelta' && esCuentaCancelada(devolucion.devolucion.concepto),
   };
 }
