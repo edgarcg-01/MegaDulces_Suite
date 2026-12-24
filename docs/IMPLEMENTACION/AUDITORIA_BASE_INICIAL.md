@@ -1880,6 +1880,9 @@ Es la ley 4: el acumulado no tenía su testigo contra los documentos.
 **Toca a `[PGP.265]` D8:** arreglar el escritor y que la cancelación desde la Suite deshaga exactamente lo que escribió.
 **D8b:** antes de corregir el pasado, preguntar a Contabilidad si algún reporte la usa.
 
+**Estado (2026-12-23):** D8 está probado y ensayado en la 05, sin desplegar: el escritor suma esa columna y el vale guarda cuánto
+(`finance.expense_proofs.kepler_expense_net_amount`). El hallazgo sigue abierto hasta verlo en un gasto real y resolver D8b.
+
 **NO MEDIDO:**
 - qué reporte o proceso de Kepler lee `c11`–`c22`;
 - de dónde vienen los otros 12 negativos;

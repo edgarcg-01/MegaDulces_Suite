@@ -53,6 +53,11 @@ export interface GastoDeLaPeticion {
   marca: string | null;
   /** `created_by`: el dueño del vale (D2). */
   dueno: string;
+  /**
+   * D8 (`kepler_expense_net_amount`): lo que este gasto sumó a los cargos sin IVA del acreedor. Ausente = no los sumó
+   * (todo gasto escrito antes de D8): entonces no se restan.
+   */
+  sin_iva?: number;
 }
 
 /** Lo que hace falta del vale para saber qué gasto es. */
@@ -64,6 +69,13 @@ export interface ValeConGasto {
   kepler_expense_policy?: string | null;
   kepler_expense_date?: string | null;
   kepler_request_mark?: string | null;
+  kepler_expense_net_amount?: number | string | null;
+}
+
+/** El cargo sin IVA que guarda el vale o la petición (pg da `numeric` como texto). Vacío = el gasto no lo sumó. */
+function sinIvaDe(v: unknown): { sin_iva: number } | Record<string, never> {
+  if (v === null || v === undefined || txt(v) === '') return {};
+  return { sin_iva: Number(v) };
 }
 
 /** `kdc22612/D/33478` → la tabla y el número. `null` si no tiene esa forma. */
@@ -92,6 +104,7 @@ export function gastoDelVale(v: ValeConGasto): { ok: true; gasto: GastoDeLaPetic
     gasto: {
       sucursal, folio, solicitud, tabla: p.tabla, poliza: p.poliza, poliza_texto: txt(v.kepler_expense_policy),
       fecha: /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha : null, marca: txt(v.kepler_request_mark) || null, dueno,
+      ...sinIvaDe(v.kepler_expense_net_amount),
     },
   };
 }
@@ -105,6 +118,7 @@ export function gastoGuardado(payload: unknown): GastoDeLaPeticion | null {
   return {
     sucursal: txt(g.sucursal), folio: folio7(g.folio), solicitud: folio7(g.solicitud), tabla: p.tabla, poliza: p.poliza,
     poliza_texto: txt(g.poliza_texto), fecha: txt(g.fecha) || null, marca: txt(g.marca) || null, dueno: txt(g.dueno),
+    ...sinIvaDe(g.sin_iva),
   };
 }
 
@@ -254,6 +268,7 @@ export function cierreDelVale(g: GastoDeLaPeticion, autoriza: string, motivo: st
     kepler_expense_folio: null,
     kepler_expense_policy: null,
     kepler_expense_date: null,
+    kepler_expense_net_amount: null,
     kepler_expense_next_at: null,
     kepler_expense_note: `${resultado} (póliza ${g.poliza_texto}); lo autorizó ${autoriza}`.slice(0, 500),
   };

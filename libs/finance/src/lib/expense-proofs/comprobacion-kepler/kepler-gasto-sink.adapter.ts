@@ -1,10 +1,10 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Pool, PoolClient } from 'pg';
-import { reservarFolioKepler, urlDeServidor, valorDeEnv, type Env, type FolioReservado } from '@megadulces/platform-core';
+import { columnaCargoSinIvaKdxg, reservarFolioKepler, urlDeServidor, valorDeEnv, type Env, type FolioReservado } from '@megadulces/platform-core';
 
 import { armarGastoKepler, polizaCuadra, type PlanGastoKepler } from '../../shared/gasto-kepler.armador';
 import { columnaCargoKdxg, columnasKdc126, tablaPolizaDelMes } from '../../shared/kepler-contable';
-import { clonarFila, insertarCompleta, insertarFila, sumarAcumuladoAcreedor, vacioDeTipo } from '../../shared/kepler-filas';
+import { clonarFila, insertarCompleta, insertarFila, sumarAcumuladoAcreedor, vacioDeTipo, type AcumuladoAcreedor } from '../../shared/kepler-filas';
 
 /**
  * `[PGP.123]` G.7 C2 — **Escribe en Kepler la comprobación del gasto (`X-A-10` «Alta gasto CFDI») de una solicitud
@@ -12,7 +12,8 @@ import { clonarFila, insertarCompleta, insertarFila, sumarAcumuladoAcreedor, vac
  *
  * Las 9 escrituras, en UNA transacción (§3): `kdm1` (el gasto, clon de su X-A-15) · `kdm6` (sus renglones, clon) ·
  * la X-A-15 a `F` con saldo 0 · el contador `KFXA1001.NN` · `kdxe` (la cuenta por pagar) · la póliza D en `kdc2AAMM` ·
- * `kdc126` (dos juegos, cuenta y mayor) · `kdcn26` (el ejercido por centro de costo) · `kdxg` (el cargo del acreedor).
+ * `kdc126` (dos juegos, cuenta y mayor) · `kdcn26` (el ejercido por centro de costo) · `kdxg` (el cargo del acreedor, y ese mismo
+ * cargo sin IVA: D8 de `[PGP.265]`).
  *
  * ── Qué se clona y qué no ─────────────────────────────────────────────────────────────────────────────────────────
  * `kdm1` y `kdm6` se CLONAN de la solicitud viva (la sombra G.2 los comparó columna por columna con los 1,922 gastos
@@ -84,6 +85,8 @@ export interface EscrituraGastoKepler {
 export type ResultadoEscrituraGasto =
   /** La Suite lo escribió. */
   | { estado: 'escrito'; sucursal: string; folio: string; poliza: number; tablaPoliza: string; total: number;
+    /** D8: lo que sumó a los cargos sin IVA del acreedor. El vale lo guarda: cancelar resta justo eso. */
+    sinIva: number;
     contador: { llave: string; antes: string; nuevo: string; atrasado: boolean } }
   /** Kepler ya tiene un X-A-10 vivo de esa solicitud (de la Suite o de una persona): no se escribió otro. */
   | { estado: 'ya_estaba'; sucursal: string; folio: string; kepler: string }
@@ -110,6 +113,24 @@ const LLAVE_XA10 = `c2 = 'X' AND c3 = 'A' AND c4 = 10 AND c5 = 1`;
 const GASTO_DE_LA_SOLICITUD = `SELECT lpad(btrim(c6), 7, '0') AS folio, btrim(c43) AS kepler FROM md.kdm1
   WHERE c1 = $1 AND ${LLAVE_XA10} AND btrim(c36) = 'A' AND c37 = 15 AND c38 = 1 AND btrim(c39) = $2 AND btrim(c43) <> 'C' ORDER BY c6`;
 const TABLA_POLIZA = /^kdc2\d{4}$/;
+
+/**
+ * `[PGP.265]` D8 — **El cargo sin IVA del gasto**, lo que Kepler suma a `kdxg` `c11`–`c22` cuando lo captura una persona:
+ * el total menos el IVA de la cuenta por pagar (`kdxe.c11 − c13`; 281 de 283 pares acreedor-mes, ODS 2026-12-23). Al centavo.
+ */
+export function cargoSinIva(plan: Pick<PlanGastoKepler, 'total' | 'iva'>): number {
+  return (Math.round(plan.total * 100) - Math.round(plan.iva * 100)) / 100;
+}
+
+/** El movimiento del acreedor en `kdxg`: el cargo del mes y ese cargo sin IVA (D8). El gasto sube `c4` y `c6`. */
+export function movimientoDelAcreedor(w: Pick<EscrituraGastoKepler, 'sucursal' | 'plan'>): AcumuladoAcreedor {
+  const a = w.plan.acumulados;
+  return {
+    sucursal: w.sucursal, acreedor: a.kdxg.acreedor, columna: columnaCargoKdxg(a.mes), importe: a.kdxg.cargo,
+    fecha: a.kdxg.fecha, fechas: ['c4', 'c6'],
+    ademas: { columna: columnaCargoSinIvaKdxg(a.mes), importe: cargoSinIva(w.plan) },
+  };
+}
 
 /**
  * `[PGP.123]` ¿La X-A-15 VIVA es la que aprobó G.5 en el ODS? `null` = sí; si no, qué cambió, en llano. Total al
@@ -226,11 +247,8 @@ export class KeplerGastoSinkAdapter implements OnModuleDestroy {
       }
     }
     // `[PGP.172]` El acumulado del acreedor NACE con este cargo si el acreedor nunca tuvo movimiento aquí:
-    // `kdxg` es un acumulado, no un catálogo (ver `sumarAcumuladoAcreedor`). El gasto sube `c4` y `c6`.
-    await sumarAcumuladoAcreedor(c, {
-      sucursal: w.sucursal, acreedor: a.kdxg.acreedor, columna: columnaCargoKdxg(a.mes),
-      importe: a.kdxg.cargo, fecha: a.kdxg.fecha, fechas: ['c4', 'c6'],
-    });
+    // `kdxg` es un acumulado, no un catálogo (ver `sumarAcumuladoAcreedor`). `[PGP.265]` D8: suma también el cargo sin IVA.
+    await sumarAcumuladoAcreedor(c, movimientoDelAcreedor(w));
 
     w.commitEnviado = true;
     await c.query('COMMIT');
@@ -401,7 +419,7 @@ export class KeplerGastoSinkAdapter implements OnModuleDestroy {
       await this.confirmar(c, w as EscrituraGastoKepler);
       this.logger.log(`Gasto del vale ${e.vale} → Kepler ${e.sucursal}/X-A-10/${folio} de la solicitud ${e.solicitud} ($${plan.total.toFixed(2)}; póliza ${tablaPoliza} D ${poliza}; contador ${f.valor.llave} ${f.valor.contadorAntes} → ${f.valor.contadorNuevo}${f.valor.contadorAtrasado ? ', VENÍA ATRASADO' : ''})`);
       return {
-        estado: 'escrito', sucursal: e.sucursal, folio, poliza, tablaPoliza, total: plan.total,
+        estado: 'escrito', sucursal: e.sucursal, folio, poliza, tablaPoliza, total: plan.total, sinIva: cargoSinIva(plan),
         contador: { llave: f.valor.llave, antes: f.valor.contadorAntes, nuevo: f.valor.contadorNuevo, atrasado: f.valor.contadorAtrasado },
       };
     } catch (err) {

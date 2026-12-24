@@ -3630,7 +3630,7 @@ export class ExpenseProofsService {
         .first('kepler_expense_status', 'kepler_expense_folio', 'kepler_expense_policy') : null;
       const limpiarGasto = conG6 ? {
         kepler_expense_status: null, kepler_expense_folio: null, kepler_expense_policy: null, kepler_expense_date: null,
-        kepler_expense_note: null, kepler_expense_next_at: null, kepler_expense_attempts: 0,
+        kepler_expense_net_amount: null, kepler_expense_note: null, kepler_expense_next_at: null, kepler_expense_attempts: 0,
       } : {};
       const anterior = gastoViejo?.kepler_expense_status
         ? { status: gastoViejo.kepler_expense_status, folio: gastoViejo.kepler_expense_folio ?? null, poliza: gastoViejo.kepler_expense_policy ?? null }

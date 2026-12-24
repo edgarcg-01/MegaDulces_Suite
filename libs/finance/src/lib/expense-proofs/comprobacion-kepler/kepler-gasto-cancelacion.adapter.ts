@@ -291,7 +291,7 @@ export class KeplerGastoCancelacionAdapter implements OnModuleDestroy {
         } : null,
         cargos, aplicaciones, pagosEnLaSuite: e.pagosEnLaSuite ?? [], poliza,
         solicitud: s ? { folio: s.folio, estado: s.estado, total: s.total, saldo: s.saldo, marca: s.marca } : null,
-        otrosGastosVivos: otrosVivos, filasAcreedor,
+        otrosGastosVivos: otrosVivos, filasAcreedor, sinIva: e.sinIva ?? null,
       };
       const d = decidirCancelacionGasto(entrada);
       if (!d.ok) {

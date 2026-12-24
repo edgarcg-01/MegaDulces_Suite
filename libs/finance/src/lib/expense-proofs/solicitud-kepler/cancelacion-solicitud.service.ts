@@ -422,8 +422,8 @@ export class CancelacionSolicitudService {
           autoriza: intento.autoriza, ...this.fechaParaKepler(),
           // D4 en la Suite ya se revisó con el turno tomado: no había nada.
           pagosEnLaSuite: [],
-          // D8: el escritor del gasto todavía no lo guarda (anexo §5, D8). Sin él no se enciende.
-          sinIva: null,
+          // D8: lo que el gasto sumó a los cargos sin IVA del acreedor, tal como lo guardó el vale. Los de antes, nada.
+          sinIva: g.sin_iva ?? null,
         });
       } catch (e) {
         // El adaptador no lanza; si lanza, no se sabe qué hizo: en duda, nunca soltarla.

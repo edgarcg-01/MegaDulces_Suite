@@ -104,8 +104,20 @@ del acreedor con candado; los permisos de `pgp265_cancelar_gasto.sql`; la regla 
 dentro de la transacción. En el lugar del `COMMIT` revisa lo que quedó contra la tabla de arriba (`revisarCancelacionGasto`)
 y hace `ROLLBACK`. Prueba contra Postgres real (CI): `database/tests/test-newdb-kepler-gasto-cancelacion.js`.
 
-Antes, los permisos, desde `md` como `postgres`: `node ops/prod/kepler-sql-todos.js ops/prod/kepler-grants/pgp265_cancelar_gasto.sql`
-revisa los 9 sin cambiar nada, y con `--aplicar` los da. Sin ellos el ensayo contesta `apagado` y dice cuál falta.
+Antes, los permisos, desde `md` y con el superusuario de cada servidor. Sin ellos el ensayo contesta `apagado` y dice
+cuál falta. En `md` no hay Docker ni Node: todo corre con `correr-pod.sh`, en un pod de un solo uso.
+
+```bash
+# en md, en bash: revisa un servidor sin cambiar nada; con --aplicar al final, da los permisos
+read -rs CLAVE   # la contraseña del superusuario: no se ve, y no queda en el historial ni en la lista de procesos
+printf '%s\n' "$CLAVE" | sh ~/ops/prod/correr-pod.sh -i --red-host -v ~/auto-deploy/repo:/repo -w /repo \
+  -e NODE_PATH=/app/node_modules --entrypoint node @worker \
+  ops/prod/kepler-sql-todos.js ops/prod/kepler-grants/pgp265_cancelar_gasto.sql --servidores 05
+unset CLAVE
+```
+
+`~/auto-deploy/repo` es el clon de `main` que usa el despliegue: el archivo de permisos tiene que estar ya en `main`. El
+primer renglón de la salida se puede perder (kubectl se pega al pod después de que arranca); el resumen del final, no.
 
 ```bash
 # en la laptop: empaquetar (adaptador real + revisión + pg, un solo .cjs)
@@ -115,9 +127,12 @@ scp /ruta/ensayo-cancelar-gasto.cjs superoot@192.168.0.222:/tmp/
 # en md: la URL viaja por stdin, nunca en la línea de comandos
 n=05; URL=$(kubectl -n prod get secret kepler-push -o jsonpath="{.data.KEPLER_PUSH_URL_$n}" | base64 -d)
 printf '%s\n%s\n' "$URL" '{"sucursal":"05","gasto":"0000123"}' \
-  | docker run --rm -i --network host -v /tmp/ensayo-cancelar-gasto.cjs:/e.cjs:ro node:22-alpine node /e.cjs
+  | sh ~/ops/prod/correr-pod.sh -i --red-host -v /tmp/ensayo-cancelar-gasto.cjs:/e.cjs --entrypoint node @worker /e.cjs
 rm -f /tmp/ensayo-cancelar-gasto.cjs
 ```
+
+`correr-pod.sh` devuelve el código de salida del ensayo y borra el pod. Al final escribe `pod … terminated (Error)`
+siempre que el código no es 0: lo que vale es la salida del ensayo, no ese renglón.
 
 El gasto tiene que ser uno que escribió la Suite (`c67 = SUITE`), vivo, del mes en curso y sin pagos: uno que una persona
 podría pedir cancelar. Si no cumple, sale `rechazado` con su motivo, y eso también es un resultado: la regla lo frenaría.
@@ -128,11 +143,17 @@ Cómo leer la salida:
   revisar; 2 = el control falló.
 - ⚠️ `resultado.estado` dice `cancelado` porque el adaptador no sabe que es un ensayo. **Lo que vale es el control.**
 - ⚠️ Un aviso de que `kdxg` del acreedor ya venía en negativo es `AUD-DAT.48` (D8b), no una falla.
+- ⚠️ El ensayo no lee el vale, así que cancela como si el gasto **no** hubiera sumado su cargo sin IVA (`sinIva: null`).
+  Es lo correcto para un gasto anterior a D8. La resta de uno posterior la prueba `test-newdb-gasto-cargo-sin-iva.js`.
 - ⛔ La salida se guarda fuera del repo, como las fotos de R0.
 
 **2026-12-23, en una base desechable (no es un servidor de Kepler):** G.7 escribió un gasto y el `.cjs` empaquetado lo
 ensayó por stdin, como en `md`. Corrió las 25 sentencias, sin fallas, con los 12 permisos y `control.igual: true`; el
 bloque por mes del archivo de permisos dio la póliza del mes en curso. Falta correrlo en los 9 servidores.
+
+**2026-12-23, los comandos de arriba, en `md`:** `correr-pod.sh` se probó con un guion que sólo cuenta los renglones que
+recibe (llegaron completos, y el código de salida también), y `kepler-sql-todos.js` cargó dentro del pod con un servidor que
+no existe. Ninguno de los dos se conectó a Kepler.
 
 | Fecha | Servidor | Gasto | Resultado |
 |---|---|---|---|

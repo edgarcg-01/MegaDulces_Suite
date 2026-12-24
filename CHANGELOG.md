@@ -9,6 +9,11 @@
 ---
 
 ## [Unreleased]
+### Fixed — Gastos: el gasto que la Suite escribe en Kepler suma también su cargo sin IVA (PGP.265 D8 · 2026-12-23)
+- Kepler lleva por acreedor los cargos sin IVA de cada mes. La Suite no los sumaba, y cancelar a mano un gasto suyo dejaba esa cifra en negativo. La deuda y la cuenta por pagar siempre cuadraron.
+- Los gastos de antes no se corrigen: falta que Contabilidad diga si algún reporte usa esa cifra.
+- Internal: columna `finance.expense_proofs.kepler_expense_net_amount`. Aplica también a las comisiones de terminal y a las compras con tarjeta.
+
 ### Added — Caja: la encargada autoriza con el QR de su teléfono (PDV.QR.1 · 2026-12-23)
 - En «Autorizar en caja», su teléfono muestra un código que el lector de la caja lee: sirve una sola vez y vence en un minuto. Con él se autoriza quitar un producto, cancelar o devolver un ticket y recibir un retiro.
 - Queda un PIN de respaldo de seis números para cuando no trae el teléfono. Antes cualquier número de cuatro dígitos pasaba y el acto quedaba sin nombre.

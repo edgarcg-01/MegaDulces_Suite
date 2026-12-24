@@ -1324,7 +1324,7 @@ abierto, está en [`FASE_PGP_PAGO_A_PROVEEDOR.md`](IMPLEMENTACION/FASES/FASE_PGP
 | 3 | `kdxe` (`c3='D'`) | el renglón de cuentas por pagar | `c11`=`c17` importe · `c16` referencia · `c18` concepto · `c22` cuenta de tesorería · `c20` remanente sin aplicar (0 si se aplicó todo) |
 | 4 | `kdxf` | las aplicaciones | cargo `(c4,c5,c6)` = el pago · abono `(c7,c8,c9)` = la factura · `c10`=`c11` aplicado |
 | 5 | `kdxe.c20` de la factura | **el saldo de la factura, GUARDADO** | `c20 − aplicado` (2,075 de 2,083 facturas abiertas; placebo 45 de 1,224) |
-| 6 | **`kdxg`** | acumulados del acreedor por mes | **abonos** `c35`–`c46` (enero–diciembre) += importe; **cargos** `c47`–`c58`. Votación unánime en los 12 meses. `c5` no casa con el saldo (sin deducir) |
+| 6 | **`kdxg`** | acumulados del acreedor por mes | **abonos** `c35`–`c46` (enero–diciembre) += importe; **cargos** `c47`–`c58`. Votación unánime en los 12 meses. **Cargos sin IVA** `c11`–`c22` (`kdxe.c11 − c13`, 281 de 283): los sube el gasto `X-A-10`, no el pago (`AUD-DAT.48`). `c5` no casa con el saldo (sin deducir) |
 | 7 | **`kdc2AAMM`** | **la póliza contable**, una tabla por mes (`kdc22610` = oct-2026) | tipo `E` (egreso) · `c1` número = **MAX+1 por mes y tipo** (1..1,070 sin huecos en octubre) · un abono `102` (bancos) por el total y un cargo `201` (proveedores) por factura · `c15`–`c19` el documento. Sin renglones de IVA |
 | 8 | **`kdc126`** | catálogo de cuentas con acumulados por mes | **cargos** `c27`–`c38`, **abonos** `c63`–`c74` → `201` cargo y `102` abono del mes. Un segundo juego casi igual (`c51`–`c62` / `c75`–`c86`) que no está decodificado |
 

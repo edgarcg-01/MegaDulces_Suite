@@ -123,6 +123,8 @@ export interface EntradaCancelacionGasto {
   otrosGastosVivos: readonly string[];
   /** Cuántas filas propias tiene el acreedor en `kdxg`. */
   filasAcreedor: number;
+  /** D8: lo que el vale dice que este gasto sumó a los cargos sin IVA del acreedor. `null` o ausente = no los sumó. */
+  sinIva?: number | null;
 }
 
 export type DecisionCancelacionGasto = { ok: true } | { ok: false; motivo: string; yaCancelado?: boolean };
@@ -177,6 +179,10 @@ export function decidirCancelacionGasto(e: EntradaCancelacionGasto): DecisionCan
   const k = e.cargos[0];
   if (cent(k.c11) !== total || cent(k.c17) !== total || cent(k.c20) !== total) {
     return no(`La cuenta por pagar del gasto ${folio} no está entera (cargo ${pesos(cent(k.c11))}, saldo ${pesos(cent(k.c20))}): ya tiene un pago aplicado`);
+  }
+  // D8: se resta lo que el gasto sumó. Si el vale y la cuenta por pagar no dicen lo mismo, alguien tocó uno de los dos.
+  if (e.sinIva !== null && e.sinIva !== undefined && cent(e.sinIva) !== cent(k.c11) - cent(k.c13)) {
+    return no(`El vale dice que el gasto ${folio} sumó ${pesos(cent(e.sinIva))} sin IVA y su cuenta por pagar dice ${pesos(cent(k.c11) - cent(k.c13))}: no se cancela a ciegas`);
   }
   if (e.aplicaciones !== 0) return no(`El gasto ${folio} tiene ${e.aplicaciones} pago(s) aplicado(s) en Kepler: no se cancela`);
 
