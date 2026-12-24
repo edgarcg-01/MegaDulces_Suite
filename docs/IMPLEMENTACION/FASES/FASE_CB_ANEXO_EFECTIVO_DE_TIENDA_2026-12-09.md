@@ -197,3 +197,139 @@ Edgar firmó la ficha ese día: **D1** pestaña nueva «Efectivo de tienda» jun
 
 **Falta:** R4, que Tesorería la use con los depósitos de prueba de §7. Hasta que lleguen, la pestaña dice «Ningún depósito
 trae todavía la referencia de la tienda».
+
+---
+
+## 9. Ficha de C2 — escribir el cobro del efectivo en Kepler (`[CB.132.2]`)
+
+> Pedida por Edgar el 2026-12-24 («necesito que hoy se puedan escribir todos los ingresos… primero la ficha de tienda»).
+> ⛔ **Tamaño GRANDE: sin la firma de Edgar no se escribe código.** La ficha va arriba del doc de fase y todas sus
+> decisiones se firman antes de la rebanada que las usa (método §A.5).
+
+### 9.0 Lo que se midió el 2026-12-24 contra prod, en sólo lectura, antes de escribir la ficha
+
+Host `192.168.0.222:5434`, `system_identifier` 7688376744939610156, rol `edgar` (sólo lectura). Ventana: 30 días
+(24-nov a 24-dic), abonos (`amount_in > 0`), sin borrados. «Falta» = sin documento de Kepler casado
+(`recon_status <> 'matched'`) — es el testigo que usa el sistema, no prueba la ausencia en Kepler.
+
+**El tamaño del hueco.** De 3,159 abonos, 2,667 están en Kepler y **492 no ($18.6 M)**. El efectivo es el bulto:
+
+| Tipo de ingreso | Total | En Kepler | Falta | Monto que falta |
+|---|---:|---:|---:|---:|
+| **Depósito en efectivo** | 1,781 | 1,471 | **310** | **$10,876,570** |
+| Transferencia recibida | 366 | 300 | 66 | $4,821,349 |
+| Terminal punto de venta | 530 | 471 | 59 | $463,647 |
+| Otro | 297 | 265 | 32 | $607,377 |
+| Devolución / compensación de pago nuestro | 16 | 0 | 16 | $1,794,299 |
+| Venta de sucursal (texto) | 135 | 126 | 9 | $10,494 |
+| Traspaso / inversión propia | 34 | 34 | 0 | — |
+
+La suma por familia da el total: control hecho. **No es retraso de captura, es rezago:** 265 de los 492 pasan de
+5 días ($9.6 M); 78 depósitos en efectivo pasan de 15 días. Los ingresos entran a Kepler por tres documentos:
+`U-A-5` (1,640 movs), `U-A-7` (904) y `N-A-26` (143).
+
+**⛔ DEF1 no ha arrancado, y sin ella no hay llave.** De los **1,461** depósitos en efectivo de diciembre, **0** traen
+la referencia `SSMMDD`; 97 traen seis dígitos, ninguno con clave de sucursal válida. El lector de `[CB.132.1]` está
+construido y mirando una bandeja vacía. El control negativo de noviembre (cero llaves) sigue dando cero en diciembre:
+no es que el lector falle, es que nadie deposita con la referencia.
+
+**⛔ Los dos datos que el escritor necesita siguen sin estar en el renglón del banco** — se confirma `[CB.132]` C0 y
+se afina con el dato de hoy:
+
+| Lo que el escritor necesita | Medido el 2026-12-24 |
+|---|---|
+| **Qué tienda** | La cuenta no la dice. De 10 cuentas con depósitos en efectivo casados, **8 mezclan de 2 a 7 sucursales**; Santander 2169 reparte 161 depósitos entre **7** sucursales y su dominante es **33.5 %**. Sólo BBVA 2182 (04) y BBVA 6586 (06) son de una sola. |
+| **Qué día de venta** | Sobre 377 depósitos en efectivo casados a `U-A-5` en 14 días: la persona aplica a **un solo día de venta en 97.3 %** (367) y a un solo corte en 79.6 % (300) — no mezcla días—, pero la regla «el corte del día anterior» reproduce su elección en **31.3 %**. El desfase banco − corte se reparte entre 0 y +9 días (moda +1, 119 de 377). 70 % empieza en la ventana [0,3]. |
+
+⭐ **La diferencia contra el frente de terminal, y es la buena noticia:** allá la persona mezclaba cortes y su caja era
+arbitraria (`CB.101.4`); acá **el día de venta es único por depósito en 97.3 %**. El dato existe y es limpio: lo que
+falta es quién lo dice. Por eso DEF1 (la referencia) sigue siendo el camino correcto, y lo que está roto es su arranque.
+
+### 9.1 La ficha
+
+```
+FICHA: CB.132.2 — El cobro del efectivo de tienda, escrito en Kepler (C2)
+1. Acto:       La Suite escribe en Kepler el cobro U-A-5 del efectivo que la tienda depositó, aplicado al
+               corte U-D-23 de su día de venta, y la tienda deja de teclearlo.
+2. Quién:      Lo escribe la Suite. Lo dispara quien sabe el día de venta: la TIENDA al depositar (por la
+               referencia SSMMDD, DEF1) o Tesorería desde Bancos (D3). Miran: Tesorería (finanzas,
+               finanzas_operativo) y Contabilidad. Las tiendas, en su equipo de siempre.
+3. Cuándo:     No es un evento con gente a la vez. ⛔ Pero cae en la veda de los inventarios del 26, 27 y 28
+               de diciembre: esos días no sale nada a prod de ningún módulo (regla 10). Ventana real: del
+               29-dic en adelante, o antes del 26 sólo si la firma y el ensayo caben hoy y mañana.
+4. Tamaño:     GRANDE. A.5: dos papeles o más (tienda, Tesorería, Contabilidad mira) → sí; maneja dinero
+               → sí; cambia un dato que otra pieza ya lee (el saldo del corte, la póliza kdc2AAMM y
+               kdc126) → sí; ESCRIBE EN KEPLER → GRANDE; evento con gente a la vez → no, pero con veda
+               por el inventario. Consecuencias: ficha firmada arriba del doc de fase, todas las
+               decisiones firmadas antes de su rebanada, simulacro por papel con cuentas reales aprobado
+               por escrito 2 días antes, y se suelta fuera de las horas en que se usa.
+5. Datos:      - El renglón del banco: finance.bank_statement_lines (concepto y referencia) y su
+                 finance.bank_movements. Lo que NO trae, medido hoy: la tienda (cuentas de hasta 7
+                 sucursales) ni el día de venta.
+               - La llave SSMMDD: ya la lee efectivo-tienda.llave.ts. Hoy da CERO en 1,461 depósitos.
+               - Los cortes y su saldo: kepler_ods.kdm1 (U-D-23), kdpv_folio_caja (c15 efectivo),
+                 analytics.kepler_kdm5_vigente.
+               - Dinero en pesos, importe cobrado CON impuestos, como el corte. Fecha del depósito con
+                 zona de México.
+               - Testigo: el cobro U-A-5 que la tienda sigue tecleando (1,471 en 30 días). Mientras
+                 conviven, cada cobro de la Suite se compara contra el de la tienda: misma tienda, mismo
+                 día de venta, mismo importe.
+6. Heredado:   - El escritor NO se inventa: se generaliza el de «Cobros de tarjeta» (bancos-terminal),
+                 que ya escribe U-A-5 contra un corte D-23-1 y lleva 211 escrituras en 30 días con 209
+                 'escrito', 1 'cedido' y 1 'rechazado'. Cambia quién elige el corte, no el escritor.
+                 La huella completa del U-A-5 está medida en el anexo de terminal §2.1 (kdm1, kdue,
+                 kdm5, póliza kdc2AAMM con un abono 115 POR CORTE, y kdc126 en los dos juegos).
+               - El lector de la llave, el endpoint y la pestaña de [CB.132.1]: ya construidos.
+               - Los candados de terminal §2.3: la Suite cede ante un hecho de Kepler, y después del
+                 encendido nadie más escribe.
+               - ⛔ Lo que NO se hereda: la regla de reparto de terminal. Allá se refutó; acá el día es
+                 único en 97.3 % y hay que medir la suya (R0).
+7. Decisiones: D3 · QUIÉN dice la tienda y el día, que es lo único que falta. (a) RECOMENDADA: arrancar
+                    DEF1 de verdad — Tesorería hace los depósitos de prueba de §7 y se avisa a las nueve
+                    tiendas; la Suite escribe sólo lo que trae referencia, y lo demás sigue como hoy.
+                    (b) Una pantalla donde la tienda o Tesorería elige tienda + día y la Suite escribe.
+                    (c) Las dos: (a) como camino principal y (b) para lo que llegue sin referencia.
+               D4 · Qué pasa con los 310 rezagados ($10.9 M): se dejan a la captura de siempre
+                    (recomendada: son de días ya pasados y su referencia nunca va a llegar), o se
+                    repescan con la pantalla de D3(b).
+               D5 · Dónde se enciende primero: UNA tienda (recomendada: la 04 o la 06, las dos únicas
+                    con cuenta propia, donde el banco sí dice la tienda y sobra media incógnita), y las
+                    demás tras su ensayo.
+               D6 · Si la referencia viene pero el día ya está cerrado o el corte no tiene saldo: se
+                    detiene con su motivo (recomendada) o se aplica al corte abierto más cercano.
+                    ⛔ Escribir contra el corte equivocado es el error silencioso de [CB.62.45].
+               No lo resuelve esta ficha: Santander sigue NO MEDIDO para el campo que teclea quien
+               deposita (§5); el depósito que junta dos días de venta (§7 pide una ficha por día).
+8. Rebanadas:  R0 C0 · MEDIR la regla de reparto entre los cortes del día, antes de escribir nada: dado
+                  tienda y día, ¿el importe del depósito se reparte de una sola forma entre los cortes
+                  con saldo? Criterio, el de [CB.101.4]: ≥ 98 % igual a lo que hizo la persona, con
+                  placebo de otra tienda muy por debajo. Si no pasa, C2 no se abre y se dice por qué.
+               R1 C1 · El armador del cobro del efectivo, puro y con pruebas: de (tienda, día, importe)
+                  a los renglones de kdm1/kdue/kdm5/póliza, generalizando el de terminal.
+               R2 C2 · El escritor contra el Kepler de la sucursal, con llave de idempotencia,
+                  interruptor por sucursal, bitácora (finance.bank_cash_kepler_writes, el molde de
+                  bank_terminal_kepler_writes) y verificación del efecto. Ensayo primero ({ensayo:true}).
+               R3 C3 · El botón y el estado en la pestaña «Efectivo de tienda» que ya existe, con su
+                  permiso repartido en prod antes de cerrar (ley 8).
+               R4 C4 · Una persona de Tesorería y una de la tienda piloto lo usan con depósitos reales,
+                  en su equipo. Primero en usarla: Tesorería.
+9. Pruebas:    - De R0: el placebo con los cortes de otra tienda, y la mutación de la ventana de días
+                 (si moverla no cambia el resultado, la medición no mide).
+               - Del armador: contra la huella medida del U-A-5 de terminal, campo por campo.
+               - Del escritor: contra Postgres real en el CI, con el rol de la app, nunca como
+                 superusuario; prueba negativa de cada candado (sin interruptor NO escribe; repetido NO
+                 duplica; corte sin saldo se detiene).
+               - Testigo: cada cobro que escriba la Suite contra el que tecleó la tienda ese día.
+               - Control negativo: con la bandera apagada, cero escrituras — y que la prueba lo vea.
+               - Simulacro del proceso con sus fallas (A.3b), en copia, antes de que lo use una persona.
+```
+
+### 9.2 Lo que esta ficha dice que NO se puede hoy
+
+**No se pueden escribir hoy todos los ingresos de efectivo, y no por código faltante.** El escritor se puede
+generalizar del de terminal en días; lo que no existe es el dato: **de qué tienda y de qué día** es cada depósito. Hoy
+el banco no lo dice en 8 de cada 10 cuentas, y la referencia que lo resolvería lleva 14 días firmada con **cero** uso.
+Escribir sin eso sería afirmar en Kepler un día de venta que nadie midió — lo mismo que detuvo el frente de terminal.
+
+Lo que sí destraba de inmediato es **D3**: que los depósitos de prueba de §7 se hagan y las tiendas empiecen a
+depositar con la referencia. Es una orden de operación, no una rebanada de código.
