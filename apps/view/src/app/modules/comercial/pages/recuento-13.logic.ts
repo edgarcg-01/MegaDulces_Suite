@@ -74,7 +74,7 @@ function cuantas(unidad: string | null | undefined): string {
 
 /** La pregunta del campo de captura; `[ICR.R2a]` en la unidad elegida, si la persona eligió otra. */
 export function pregunta(t: TareaCiega13, unidad?: string | null): string {
-  if (!t.producto) return '¿Cuántas piezas hay en el nivel? (0 si está vacío)';
+  if (!t.producto) return '¿Cuántas piezas hay en el nivel? Si está vacío, toca «No hay».';
   const verbo = t.pide === 'encontrado' ? 'encontraste' : 'hay';
   return `${cuantas(unidad ?? t.producto.unidad)} ${verbo}?`;
 }
