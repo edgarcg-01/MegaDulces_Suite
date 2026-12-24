@@ -429,6 +429,21 @@ y de ahí lo copian la caja y la ingesta.
       testigo del 2026-12-20 frena justo esos 15: los habilitados quedan en 38,609, ninguna propuesta baja un precio
       a 0, y la prueba de no-cambio queda en 38,591 de 38,609; los 18 restantes son fichas desalineadas con su lista
       que sólo se avisan. Los motivos nombran las unidades sin repetir un nombre («pieza y caja»).
+    - **Repetición contra el Concentrador (2026-12-24, sólo lectura):** los 102 productos que cambiaron de precio del
+      21 al 24 de diciembre, leídos ese día por la API de la Suite, contra la foto del ODS del 2026-12-20. Para cada
+      producto × sucursal se deduce el acto (costo de la lista, markup o precio), se le da al armador de `main` sobre la
+      foto y se compara su plan, casilla por casilla de dinero, con lo que dejó el Concentrador; la bitácora no entra.
+      - De 527 producto × sucursal con un acto de R1 que el armador no frena, **397 salen iguales en todo el dinero**.
+      - De los otros 130: en 22 también se cambió a mano el markup de un tramo, acto que R1 no tiene; en 9, un producto
+        en las nueve sucursales, Kepler no recalculó los tramos al cambiar el costo y el armador sí lo hace; y 99, de 11
+        productos, difieren un centavo en un total de la lista o en un tramo, y en lo que se arrastra de ahí.
+      - Esos centavos no los explica mejor otra regla de redondeo. Se probaron cinco contra la foto del 2026-12-20 y la
+        del armador gana en todo: acierta el 99.5 % de los totales de la lista y el 90.3 % de los precios. La causa más
+        probable es un costo tecleado con más de dos decimales, que Kepler guarda redondeado y usa entero para calcular
+        totales y tramos, y que la repetición no ve.
+      - Fuera de la cuenta: 216 cambiaron unidades o factores (ola 3) y 29 los frena el armador por las reglas de R1.
+      - **El criterio del 100 % en dinero (§6) no se cumple con la repetición.** Se mide en el testigo (`[CPK.1.6]`),
+        que conoce lo tecleado; ahí un tramo a un centavo se cuenta y se explica uno por uno.
     - **Prueba de no-cambio:** proponer lo que ya tiene la base no escribe nada. Pasa en 34,789 de 34,821
       producto × sucursal habilitados. Los 32 restantes tienen la ficha desalineada con su lista: al guardar,
       Kepler copia el costo del primer renglón y el precio se mueve. La Suite lo muestra con un aviso. Si el
@@ -778,6 +793,7 @@ por escrito.
 | 2026-12-23 | Francisco pide frenar los 15 producto × sucursal cuya lista no trae costo para una unidad activa: cualquier propuesta habría bajado su precio de la ficha a 0. El armador (`[CPK.1.2]`, §4.12) frena con su motivo; contra el testigo del 2026-12-20, los habilitados bajan de 38,624 a 38,609 y ninguna propuesta deja un precio en 0. De paso, los motivos dejan de repetir el nombre de una unidad («pieza y pieza y caja»). Dos pruebas nuevas, cada una en rojo sin su cambio | Francisco con Claude |
 | 2026-12-23 | `[CPK.0.2]`: el kit para medir desde `md`, en sólo lectura, lo que R2 necesita de las cuatro tablas en las nueve sucursales: tipos y longitudes (¿cabe el motivo en `c9`?), llaves, índices, disparadores con su código, permisos de `kepler_push` por columna y replicación (`ops/prod/cpk-r0-medir`). Probado contra dos bases de prueba que difieren en un disparador, la longitud de `c9`, una publicación y un permiso de columna: salen las cuatro diferencias, y un servidor caído queda «sin dato». Lo corre Edgar | Francisco con Claude |
 | 2026-12-23 | `[CPK.0.2]` corrido desde `md` en las nueve sucursales, en sólo lectura. Sin disparadores ni reglas; el motivo cabe en `c9`; el costo base `kdii.c77` es texto; `kepler_push` no lee las tres `kdpv_*`; lo único distinto entre sucursales es el nombre de la publicación. Cierra N2, salvo el Concentrador | Edgar con Claude |
+| 2026-12-24 | Repetición de los cambios reales del Concentrador del 21 al 24 de diciembre con el armador (§4.12), en sólo lectura por la API: 397 de 527 producto × sucursal iguales en todo el dinero. El resto: tramos editados a mano, un producto cuyos tramos Kepler no recalculó y diferencias de un centavo que ninguna otra regla de redondeo explica mejor. El criterio del 100 % se mide en el testigo | Francisco con Claude |
 
 ---
 
