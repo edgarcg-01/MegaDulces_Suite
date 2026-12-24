@@ -6,6 +6,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { AuthService } from '../../../core/services/auth.service';
 import type { Estado13 } from '../components/trece-mas-trece.api';
 import { ComercialInventoryCountComponent } from './comercial-inventory-count.component';
+import { InventoryOfflineService } from '../../../core/services/inventory-offline.service';
 import { ComercialInventoryTreceComponent } from './comercial-inventory-trece.component';
 import { atoradasDelPanel } from './trece-panel.logic';
 
@@ -34,6 +35,34 @@ describe('[ICR.FL.C10] volver al campo no pisa el escaneo que ya está entrando'
     vi.advanceTimersByTime(60);
     expect(document.activeElement).toBe(el);
     expect([el.selectionStart, el.selectionEnd]).toEqual([0, 3]);
+  });
+});
+
+describe('[ICR.FL.C12] al consumir un código, el campo queda vacío en ese mismo instante', () => {
+  type Interno = { vaciarCodigo(this: unknown): void };
+  it('borra el texto del campo aunque el dato ya estuviera vacío', () => {
+    const el = document.createElement('input');
+    el.value = 'TC063';
+    const code = signal('');
+    (ComercialInventoryCountComponent.prototype as unknown as Interno).vaciarCodigo.call({ code, codeInput: { nativeElement: el } });
+    expect([code(), el.value]).toEqual(['', '']);
+  });
+  it('la etiqueta de un nivel y «Era el mismo» vacían el campo, no sólo el dato', () => {
+    const c = TestBed.configureTestingModule({ imports: [ComercialInventoryCountComponent], providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
+      { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({}), queryParamMap: convertToParamMap({}) } } },
+      { provide: InventoryOfflineService, useValue: new Proxy({}, { get: () => () => Promise.resolve([]) }) }, // sin IndexedDB en la prueba
+      { provide: AuthService, useValue: { user: signal({ sub: 'u', username: 'u', permissions: {} }) } }] }).createComponent(ComercialInventoryCountComponent).componentInstance;
+    const el = document.createElement('input');
+    c.codeInput = { nativeElement: el };
+    el.value = 'TC063';
+    c.eraElMismo();
+    expect(el.value).toBe('');
+    el.value = 'TC062';
+    c.rackActual.set({ aisle_id: 'a', code: 'TC06', name: 'TC06', pass: 1, walk_sequence: 1, taken_at: '', ya_contado: [],
+      niveles: [{ bin_id: 'b2', code: 'TC062', nivel: 2, estado: 'pendiente' }] } as never);
+    c.code.set('TC062');
+    c.onCodeEnter();
+    expect(el.value).toBe('');
   });
 });
 

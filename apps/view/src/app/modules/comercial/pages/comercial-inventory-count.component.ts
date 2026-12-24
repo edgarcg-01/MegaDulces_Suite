@@ -3083,7 +3083,7 @@ export class ComercialInventoryCountComponent {
     this.corrigiendo.set(null);
     this.preguntaDobleToque.set(null);
     this.confirmandoVacio.set(false);
-    this.code.set(''); this.textoCantidad.set('');
+    this.vaciarCodigo(); this.textoCantidad.set('');
     this.resolved.set(null); this.notFound.set(false);
     // `[ICR.R5c]` La espera del catálogo es de ESE folio.
     this.esperandoCatalogo.set(false);
@@ -3840,7 +3840,7 @@ export class ComercialInventoryCountComponent {
     if (!etiqueta) return false;
     this.anotado.set(null);
     const r = this.rackActual();
-    this.code.set('');
+    this.vaciarCodigo();
     this.resolved.set(null);
     this.notFound.set(false);
     this.candidatos.set([]);
@@ -4272,7 +4272,7 @@ export class ComercialInventoryCountComponent {
     this.textoCantidad.set('');
     this.notFound.set(false);
     this.candidatos.set([]);
-    this.code.set('');
+    this.vaciarCodigo();
     this.abrirBuscador('', marcado, marcadoId);
   }
   /** «No lo encuentro: anótalo sin nombre». La cantidad en piezas; el servidor lo deja por identificar. */
@@ -4288,7 +4288,7 @@ export class ComercialInventoryCountComponent {
     this.codigoCruzado.set(null);
     this.sinNombre.set(false);
     this.partesAnteriores.set([]);
-    this.code.set('');
+    this.vaciarCodigo();
     this.textoCantidad.set('');
     this.resolved.set(null);
     this.unidad.set(null);
@@ -5150,7 +5150,7 @@ export class ComercialInventoryCountComponent {
       this.noAnotado.set(textoNoSeAnoto(r?.product_name || r?.sku || barcode));
       try { if (navigator.vibrate) navigator.vibrate([40, 40, 40]); } catch { /* sin vibración */ }
       this.corrigiendo.set(null);
-      this.code.set('');
+      this.vaciarCodigo();
       this.textoCantidad.set('');
       this.resolved.set(null);
       this.unidad.set(null);
@@ -5208,7 +5208,7 @@ export class ComercialInventoryCountComponent {
     this.corrigiendo.set(null);
     this.senal('anotado'); // [ICR.Z1.3] (5) distinto de «reconocido»: la captura quedó guardada
     // 3) Limpiar para el próximo escaneo — no esperamos a la red.
-    this.code.set('');
+    this.vaciarCodigo();
     this.textoCantidad.set('');
     this.resolved.set(null);
     this.unidad.set(null);
@@ -5307,7 +5307,7 @@ export class ComercialInventoryCountComponent {
   /** «Era el mismo»: no se anota nada y se limpia para el siguiente escaneo. */
   eraElMismo() {
     this.preguntaDobleToque.set(null);
-    this.code.set('');
+    this.vaciarCodigo();
     this.textoCantidad.set('');
     this.resolved.set(null);
     this.unidad.set(null);
@@ -5381,6 +5381,17 @@ export class ComercialInventoryCountComponent {
       }, 300);
     });
   });
+
+  /**
+   * ⛔ `[ICR.FL.C12]` Vacía el código Y el campo en el mismo instante. El lector manda las teclas y el Enter antes de que la
+   * pantalla se repinte: el dato pasa de vacío a vacío, Angular no ve cambio y el texto se queda en el campo; el siguiente
+   * escaneo se le pegaba («TC063TC064»). Lo tapaba la selección tardía de `focusCode`.
+   */
+  private vaciarCodigo() {
+    this.code.set('');
+    const el = this.codeInput?.nativeElement;
+    if (el) el.value = '';
+  }
 
   private focusCode() {
     const antes = this.code();

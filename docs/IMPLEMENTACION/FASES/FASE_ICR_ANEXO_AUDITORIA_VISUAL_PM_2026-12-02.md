@@ -113,6 +113,10 @@ puntero, pero la prueba debe abrir la hoja sin ratón. Dueño de los 🟠 y 🟡
 > C11 («Recién anotado» se salía del renglón); S10 (mientras se recuenta, el veredicto dice «Recontando: 41 de 55
 > ubicaciones» en vez de una falla en rojo); S11 («Recuento de diferencia» en palabras, y los productos de Prevención
 > alineados a la izquierda).
+> ⛔ **C10 traía un defecto y C12 lo corrige el mismo día.** El lector manda las teclas y el Enter antes de que la pantalla
+> se repinte: el dato quedaba vacío y el campo no, y el siguiente código se le pegaba («TC063TC064»). Lo tapaba la
+> selección tardía que C10 acotó. Con C10 en prod, el recorrido de un anaquel completo pasó 2 de 6 veces; con el campo
+> vaciado en el mismo instante que el dato, 6 de 6, y 720 de 720 lecturas seguidas.
 
 > Pedido de Edgar, 2026-12-19, sobre una captura de «¿Cuántas hay?» (BO033, nivel 1 de 5, 6 cajas de 24):
 > *«especificamos dos veces que son 144 pz, cuando podemos optimizar ese espacio y darle más al producto en verde,
