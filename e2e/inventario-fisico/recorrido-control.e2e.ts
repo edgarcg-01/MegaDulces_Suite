@@ -31,7 +31,7 @@ test('CONTROL · el recorrido ve lo pintado, no lo que no está, y sabe qué que
     ],
   });
   await page.goto(`/almacen/inventory/sessions/${FOLIO}/trece`);
-  await expect(page.locator('.t13-v-det')).toHaveText('abiertos: ZZ01');
+  await expect(page.locator('.t13-c-det').first()).toHaveText('abiertos: ZZ01');
   const r = new Recorrido(page, 'control');
   const p = await r.antes('el panel de control', page.getByRole('button', { name: /Actualizar/ }));
   r.guardar();

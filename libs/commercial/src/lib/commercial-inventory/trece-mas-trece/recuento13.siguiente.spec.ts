@@ -318,7 +318,7 @@ describe('[ICR.13+13.E9] el contador del folio recuenta lo AJENO, nunca lo suyo'
 
   it('«mis folios» trae al contador sólo con la regla de cuándo puede recontar, y lo marca', async () => {
     const { folios, sql } = await misFoliosCon(true);
-    expect(folios).toEqual([{ id: F, folio: 'LPA-1', status: 'counting', sucursal: 'La Piedad Abastos', es_prueba: true, papeles: ['counter'], recuenta_como_contador: true }]);
+    expect(folios).toEqual([{ id: F, folio: 'LPA-1', status: 'counting', sucursal: 'La Piedad Abastos', es_prueba: true, papeles: ['counter'], recuenta_como_contador: true, recounts_ready: 0, racks_open: 0 }]);
     expect(sql).toContain(CONTADOR_PUEDE_RECONTAR);
     // La definición pide las tres cosas: terminó (o todo cerrado), sin anaquel tomado y sin niveles de ayuda abiertos.
     for (const pieza of ['work_finished_at IS NOT NULL', "s.status = 'taken' AND s.holder_id = a.user_id", 'o.closed_at IS NULL']) expect(CONTADOR_PUEDE_RECONTAR).toContain(pieza);

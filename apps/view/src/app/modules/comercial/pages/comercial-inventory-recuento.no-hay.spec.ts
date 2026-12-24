@@ -62,6 +62,11 @@ describe('[ICR.R2d] Recontar: «No hay»', () => {
     it(`pide «${pide}»: «No hay» manda sólo la marca, sin número ni unidad`, async () => {
       const f = await montar(tarea(pide));
       boton(f, 'No hay')!.click();
+      f.detectChanges();
+      // `[ICR.FL.RD1]` El primer toque pregunta; no manda nada.
+      expect(hacer().length).toBe(0);
+      expect(texto(f)).toContain('Vas a anotar que no hay');
+      boton(f, 'Sí, no hay')!.click();
       const r = hacer();
       expect(r.length).toBe(1);
       expect(r[0].request.body).toEqual({ none_found: true });
@@ -71,8 +76,37 @@ describe('[ICR.R2d] Recontar: «No hay»', () => {
   it('⛔ idempotencia visual: dos toques seguidos mandan uno', async () => {
     const f = await montar(tarea());
     boton(f, 'No hay')!.click();
-    boton(f, 'No hay')!.click();
+    f.detectChanges();
+    const si = boton(f, 'Sí, no hay')!;
+    si.click();
+    si.click();
     expect(hacer().length).toBe(1);
+  });
+
+  it('⭐ `[ICR.FL.RD1]` «Deshacer»: un «No hay» tocado por error no sale, y la tarea sigue ahí con su cantidad', async () => {
+    const f = await montar(tarea());
+    boton(f, 'No hay')!.click();
+    f.detectChanges();
+    expect(boton(f, 'Listo')).toBeUndefined();
+    boton(f, 'Deshacer')!.click();
+    f.detectChanges();
+    expect(hacer().length).toBe(0);
+    expect(texto(f)).not.toContain('Vas a anotar que no hay');
+    await teclear(f, '12');
+    boton(f, 'Listo')!.click();
+    const r = hacer();
+    expect(r.length).toBe(1);
+    expect(r[0].request.body).toEqual({ cantidad: 12 });
+  });
+
+  it('⛔ teclear una cantidad después de «No hay» lo deshace: no quedan dos respuestas a la vez', async () => {
+    const f = await montar(tarea());
+    boton(f, 'No hay')!.click();
+    f.detectChanges();
+    await teclear(f, '3');
+    expect(boton(f, 'Sí, no hay')).toBeUndefined();
+    boton(f, 'Listo')!.click();
+    expect(hacer()[0].request.body).toEqual({ cantidad: 3 });
   });
 
   it('⛔ un 0 tecleado no se manda: la pieza dice cómo se dice «no hay»', async () => {

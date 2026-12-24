@@ -726,7 +726,7 @@ for (const v of VISTAS) {
 
       // 2 · El panel del 13+13 (lo que la persona ve al llegar, y la página entera).
       await page.goto(`/almacen/inventory/sessions/${FOLIO_S}/trece`);
-      await expect(page.locator('.t13-v-tit')).toContainText('Falta: Todos los anaqueles cerrados', { timeout: 20_000 });
+      await expect(page.locator('.t13-v-tit')).toContainText(/Contando: \d+ de \d+ anaqueles cerrados/, { timeout: 20_000 });
       await page.waitForTimeout(600);
       await medir(page, v, 's02 panel primera vista');
       await capturar(page, v, 's02 panel', true);

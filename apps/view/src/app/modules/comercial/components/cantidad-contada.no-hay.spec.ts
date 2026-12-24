@@ -77,7 +77,7 @@ describe('[ICR.R2d] «No hay» en la pieza de cantidad', () => {
 
   it('CONTROL: un número que no es 0 sí tiene cuenta, sin aviso', async () => {
     await teclear('3');
-    expect(texto()).toContain('3 cja × 24 = 72 pza');
+    expect(texto()).toContain('3 cajas × 24 = 72 piezas');
     expect(texto()).not.toContain(SI_NO_HAY);
     expect(campo().getAttribute('aria-invalid')).toBeNull();
   });

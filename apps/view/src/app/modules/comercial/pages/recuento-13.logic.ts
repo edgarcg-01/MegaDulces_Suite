@@ -42,6 +42,16 @@ export function instruccion(t: TareaCiega13): string {
   return 'Cuenta este producto sólo en este nivel.';
 }
 
+/**
+ * `[ICR.FL.RD2]` La práctica de Padre Hidalgo (2026-12-24): la fila se niega por producto y nivel, no por anaquel, así que
+ * a quien contó otro nivel la manda a «su» anaquel, y eso se leyó como un error. Se dice sólo si el servidor lo confirma.
+ */
+export function noEsRepetido(t: Pick<TareaCiega13, 'tipo' | 'producto' | 'counted_by_me'>): string | null {
+  return t.tipo === 'diferencia' && t.producto && t.counted_by_me === false
+    ? 'No es repetido: este producto no lo contaste tú en este nivel, aunque ya hayas estado en este anaquel.'
+    : null;
+}
+
 /** La sigla de la unidad, limpia; sin unidad no se inventa una. */
 export function palabraDeUnidad(unidad: string | null | undefined): string | null {
   const u = (unidad ?? '').trim();
@@ -334,9 +344,12 @@ const POR_QUE_NO_TE_TOCA: Record<string, [string, string]> = {
  * que sigue. Se arma de los motivos que el servidor ya manda contados (`rechazos`); sin ellos, el texto del servidor.
  * Pura.
  */
-export function sinTareasEnPalabras(s: Pick<Siguiente13, 'motivo' | 'rechazos'>): { titulo: string; detalle: string | null; sigue: string | null } {
+export function sinTareasEnPalabras(s: Pick<Siguiente13, 'motivo' | 'rechazos' | 'racks_open'>): { titulo: string; detalle: string | null; sigue: string | null } {
   const r = s.rechazos ?? {};
   if (r['CONTADOR_SIGUE_CONTANDO']) return { titulo: 'Primero termina de contar tus anaqueles', detalle: 'Después te tocan recuentos.', sigue: null };
+  // `[ICR.FL.RD2]` Con anaqueles por cerrar todavía pueden salir recuentos: decir «ya no hay, avisa que terminaste» sería falso.
+  if (s.racks_open)
+    return { titulo: 'Por ahora no hay recuentos para ti', detalle: 'Todavía hay anaqueles por cerrar. Cuando se cierren pueden salir más.', sigue: 'Espera un momento y toca «Buscar otra vez».' };
   const partes = Object.entries(r).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   const total = partes.reduce((acc, [, n]) => acc + n, 0);
   const sigue = 'Avísale a tu supervisor que terminaste.';

@@ -122,6 +122,20 @@ puntero, pero la prueba debe abrir la hoja sin ratón. Dueño de los 🟠 y 🟡
 > seguían centrados: otra regla de la lista, escrita después, le ganaba a la de la cuarta tanda); C13 («No» queda junto a
 > su pregunta también con «El paquete trae…»); C14 (al terminar en un 13+13 ya no se promete un «siguiente conteo»: lo que
 > sigue es Recontar); C15 («Buscar producto» ya no dice «No encontré» debajo de lo que sí encontró).
+>
+> **Sexta tanda, 2026-12-24** (Edgar: *«sí, hazlo hoy y súbelo a prod»*): C5, C9 y D8 (palabras completas, «caja» y
+> «pieza», en los botones, la tarjeta y la lista; levanta su decisión del 2-dic); RD1 («No hay» en Recontar se confirma y se
+> puede deshacer antes de mandarlo); y al abrir un 13+13 el «Recuento de diferencias» viene encendido, y el capitán ya no
+> «reparte las zonas»: firma el acta.
+>
+> **La entrada del inventario, 2026-12-24** (Edgar, después de la práctica de Padre Hidalgo: *«en la interfaz principal
+> donde nos manda a conteo o reconteo hay muchos bugs»*). Reproducido en prod con respuestas simuladas: a quien ya terminó
+> le salían «Contar» y «Recontar» a la vez, y el teléfono la metía sola a «Contar»; en computadora la tarjeta se estiraba
+> media pantalla; el folio se partía; no decía la sucursal, si era práctica ni cuántos recuentos había; y si la consulta
+> fallaba, no decía nada. **E1:** una sola tarjeta con lo que sigue (contar, recontar, esperar o el panel), que se actualiza
+> sola. **RD2:** en Recontar, «No es repetido» cuando mandan a un anaquel donde la persona ya estuvo pero ese producto lo
+> contó otra (lo confirma el servidor), y «Todavía hay anaqueles por cerrar» en vez de «avisa que terminaste».
+> **No cambia la regla:** la exclusión sigue siendo por producto y nivel, no por anaquel; ese cambio espera su decisión.
 
 > Pedido de Edgar, 2026-12-19, sobre una captura de «¿Cuántas hay?» (BO033, nivel 1 de 5, 6 cajas de 24):
 > *«especificamos dos veces que son 144 pz, cuando podemos optimizar ese espacio y darle más al producto en verde,

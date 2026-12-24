@@ -1,5 +1,5 @@
 import type { TareaCiega13 } from '../components/trece-mas-trece.api';
-import { sinTareasEnPalabras, textoDeHecho } from './recuento-13.logic';
+import { noEsRepetido, sinTareasEnPalabras, textoDeHecho } from './recuento-13.logic';
 
 /**
  * `[ICR.RD.M2]` `[ICR.RD.M4]` Lo que Recontar dice al mandar y cuando ya no hay tareas. Sin DOM.
@@ -37,6 +37,15 @@ describe('[ICR.RD.M2] «Listo:» dice lo que se mandó y dónde', () => {
   });
 });
 
+describe('[ICR.FL.RD2] «No es repetido»', () => {
+  const t = { tipo: 'diferencia' as const, producto: { item_id: 'i', product_id: 'p', sku: '1', nombre: 'X', unidad: 'PZA' } };
+  it('se dice cuando el servidor confirma que no lo contó quien recuenta', () => expect(noEsRepetido({ ...t, counted_by_me: false })).toContain('no lo contaste tú'));
+  it('⛔ si lo contó (excepción autorizada) o el servidor no lo dice, no se afirma', () => {
+    expect(noEsRepetido({ ...t, counted_by_me: true })).toBeNull();
+    expect(noEsRepetido(t)).toBeNull();
+  });
+});
+
 describe('[ICR.RD.M4] sin tareas, en palabras y con lo que sigue', () => {
   it('un solo motivo: cuántos quedan y quién los hace, sin códigos', () => {
     const s = sinTareasEnPalabras({ motivo: 'x', rechazos: { RECONTADOR_YA_LO_CONTO: 4 } });
@@ -49,6 +58,11 @@ describe('[ICR.RD.M4] sin tareas, en palabras y con lo que sigue', () => {
     const s = sinTareasEnPalabras({ motivo: 'x', rechazos: { RECONTADOR_YA_LO_CONTO: 3, TAREA_NO_DISPONIBLE: 1 } });
     expect(s.detalle).toBe('Quedan 4 recuentos y ninguno te toca: 3 de lo que tú contaste y 1 que ya tomó otra persona.');
     expect(s.detalle).not.toMatch(/[A-Z]{3,}_/);
+  });
+  it('⛔ [ICR.FL.RD2] con anaqueles por cerrar no se le dice que terminó: después pueden salir más', () => {
+    const s = sinTareasEnPalabras({ motivo: 'x', rechazos: { RECONTADOR_YA_LO_CONTO: 4 }, racks_open: true });
+    expect(s.titulo).toBe('Por ahora no hay recuentos para ti');
+    expect(s.sigue).not.toContain('terminaste');
   });
   it('quien sigue contando: primero lo suyo', () => {
     expect(sinTareasEnPalabras({ motivo: 'x', rechazos: { CONTADOR_SIGUE_CONTANDO: 2 } }).titulo).toBe('Primero termina de contar tus anaqueles');

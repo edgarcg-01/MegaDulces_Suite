@@ -75,7 +75,7 @@ export function cuentaDeLaMixta(
   const faltan = partes.filter((p) => factorDe(p.unidad) == null).map((p) => p.unidad);
   const base = textoDePartes(partes);
   if (faltan.length || !nativa) {
-    const cuales = faltan.map((u) => `cada ${palabraDeUnidad(u)}`).join(' y ');
+    const cuales = faltan.map((u) => `cada ${palabraDeUnidad(u, 1)}`).join(' y ');
     return { texto: faltan.length ? `${base} (falta saber cuánto trae ${cuales})` : base, total: null, faltan, nativa };
   }
   const total = +partes.reduce((s, p) => s + p.cantidad * (factorDe(p.unidad) as number), 0).toFixed(3);

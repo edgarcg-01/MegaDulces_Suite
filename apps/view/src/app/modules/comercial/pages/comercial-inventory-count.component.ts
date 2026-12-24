@@ -1047,7 +1047,7 @@ interface CandidatoDeBusqueda {
               - D21: los botones de menos y mas.
               - [ICR.M46]/[ICR.Z1.3] La unidad en BOTONES siempre (83 % de los productos declaran una sola), con las
                 usadas antes con este producto primero; «Otra» abre el selector completo.
-              - [ICR.M6]/D22 La cuenta antes de aceptar: «3 cja × 24 = 72 pza» y la pregunta para cotejar la caja.
+              - [ICR.M6]/D22 La cuenta antes de aceptar: «3 cajas × 24 = 72 piezas» y la pregunta para cotejar la caja.
               - [ICR.Z1.21] Con el teclado de la app, el del telefono no se abre.
             -->
             <div class="ic-cantidad-fila">
@@ -2272,15 +2272,15 @@ export class ComercialInventoryCountComponent {
       // permite elegir sin tener que acordarse del factor.
       etiqueta:
         u.es_nativa || !nativa
-          ? palabraDeUnidad(u.unit)
+          ? palabraDeUnidad(u.unit, 1)
           // ⛔ `[ICR.M55]` `factor === null` NO es 1: es «no se sabe», y se dice en la
           //    etiqueta. Antes se publicaba 1 y la opción se veía igual de confiable que
           //    las demás — de ahí salían 10 cajas guardadas como 10 piezas.
           : u.factor === null
-            ? `${palabraDeUnidad(u.unit)} · no sé cuánto trae`
+            ? `${palabraDeUnidad(u.unit, 1)} · no sé cuánto trae`
             : u.factor === 1
-              ? palabraDeUnidad(u.unit)
-              : `${palabraDeUnidad(u.unit)} · 1 = ${u.factor} ${palabraDeUnidad(nativa)}`,
+              ? palabraDeUnidad(u.unit, 1)
+              : `${palabraDeUnidad(u.unit, 1)} · 1 = ${u.factor} ${palabraDeUnidad(nativa, u.factor)}`,
     }));
     // ⭐ Siempre al final: es la salida para el 83 % de productos que declaran una sola unidad.
     return [...base, { unit: ComercialInventoryCountComponent.OTRA, etiqueta: 'Otra unidad…' }];
