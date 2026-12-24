@@ -91,4 +91,24 @@ Lo que se busca primero:
 
 | Fecha | Servidores | Resultado |
 |---|---|---|
-| — | — | Sin correr. Lo corre Edgar desde `md`. |
+| 2026-12-23 | Las nueve (`00`–`08`), Postgres 16.4, `solo_lectura: "on"`; ninguna consulta falló. Falta el Concentrador (`[CPK.0.3]`) | 28 aspectos: 24 iguales en las nueve y 4 distintos, los cuatro por el nombre de la publicación. El detalle está abajo |
+
+**Lo que sale del 2026-12-23**, igual en las nueve salvo donde se dice:
+
+- **Motivo:** `kdpv_bitacora_precios.c9` es `varchar(100)`. Caben los 80 caracteres que hoy acepta la Suite y quedan 20
+  para la marca y el folio.
+- **Disparadores y reglas:** ninguno en las cuatro tablas. La base no recalcula ni escribe nada por su cuenta: lo que la
+  Suite no escriba (precio, bitácora, volumen), no se escribe.
+- **Permisos de `kepler_push`:** sólo `SELECT` sobre `kdii`. Sobre `kdpv_prov_prod`, `kdpv_prod_util` y
+  `kdpv_bitacora_precios` no tiene ninguno, **ni de lectura**: el archivo de permisos de R2 lleva también `SELECT`.
+- **⚠️ `kdii.c77`, el costo de la unidad base, es texto** (`varchar(30)`); `c78` y `c79` son `numeric(15,2)`. En el espejo
+  del ODS todos sus valores son números o vacíos, pero con cero, uno o dos decimales, y algunos sin el cero de la izquierda
+  (`.01`). El escritor compara y relee el valor como número, no como texto.
+- **Decimales:** markups `c87`–`c89` a 4 y precios `c90`–`c92` a 2; la lista del proveedor, a 2; en volumen, `c6` a 4 y
+  `c4`, `c5` y `c7` a 2; los precios de la bitácora, a 4. Lo que traiga más decimales Postgres lo redondea sin avisar.
+- **Nulos:** las 129 columnas son `NOT NULL`, todas con valor por omisión (`''`, `0` o `1800-01-01`).
+- **Llaves primarias:** `kdii` (`c1`), `kdpv_prov_prod` (`c1, c2`), `kdpv_prod_util` (`c1, c2, c3`) y
+  `kdpv_bitacora_precios` (`c1, c2, c3, c4`). No hay otra restricción.
+- **Replicación:** las cuatro tablas salen en una publicación: `ods_pub` en la `00` y `ods_pub_pilot` en las demás. Es la
+  única diferencia. El kit no mide si el cambio llega al ODS ni cuánto tarda (N4, en el canario).
+- **`md.kdlogmov`** existe en las nueve.

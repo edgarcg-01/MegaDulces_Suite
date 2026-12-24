@@ -201,7 +201,7 @@ De la bitácora dependen:
 | # | Qué | Estado | Cómo se cierra |
 |---|---|---|---|
 | N1 | Si el Concentrador reescribe la ficha entera o sólo lo que cambia | **Resuelto por el código** (§2.9): manda la fila entera (~45 casillas) a las nueve y recalcula costo y precio desde su lista. Falta confirmarlo con un cambio real | El testigo de R1 (`[CPK.1.6]`) |
-| N2 | Disparadores, llaves, tipos y longitudes en vivo sobre `kdii` / `kdpv_*`; tablas fuera del ODS | **Parcial**: al guardar, la forma ya no escribe `kdlogmov`, porque la escritura por casilla está apagada. Sí escribe la bitácora. Lo demás, sin medir | Desde `md`, `[CPK.0.2]`, con `ops/prod/cpk-r0-medir` |
+| N2 | Disparadores, llaves, tipos y longitudes en vivo sobre `kdii` / `kdpv_*`; tablas fuera del ODS | **Medido en las nueve, 2026-12-23** ([resultado](../../../ops/prod/cpk-r0-medir/README.md#resultado)): ningún disparador ni regla en las cuatro tablas, así que lo que la Suite no escriba no se escribe. `c9` de la bitácora es `varchar(100)`. ⚠️ El costo base `kdii.c77` es **texto**, con cero, uno o dos decimales: el escritor lo compara y lo relee como número. `kepler_push` sólo lee `kdii`. Las cuatro tablas salen en la replicación. Al guardar, la forma ya no escribe `kdlogmov`, porque la escritura por casilla está apagada; sí escribe la bitácora | Falta el Concentrador, cuando haya dirección (`[CPK.0.3]`) |
 | N3 | Dónde corre el Concentrador | Edgar ya tiene acceso (D8), pero no está en el ODS (cero renglones del Concentrador) | Edgar, `[CPK.0.3]` |
 | N4 | Si el carril caliente del ODS trae de vuelta un `UPDATE` en sitio sobre `kdii` (el carril por `ctid` los pierde hasta la pasada nocturna) | Sin medir | En el canario, `[CPK.2.6]` |
 | N5 | Quién cambia, y con qué forma, el costo de **una sola** sucursal | **Francisco:** las sucursales no tienen autonomía; mandan lista o acuerdo a Compras, que ajusta el costo antes de la entrada. **Medido:** de 373 eventos, sólo 18 tienen una entrada de compra (`X-A-40`) en esa sucursal en los 15 días siguientes; 37 recibieron un traspaso 3 días antes o después; 173 no tuvieron ningún movimiento 15 días antes o después. La entrada pegada al ajuste no se ve en la mayoría. **159 de 234 son el costo entre 1.08**: alguien quita el IEPS del costo sucursal por sucursal | Revisar con Mario 5 ejemplos (01, 05, 06, 07 y 08), y preguntar quién hace los ajustes entre 1.08, `[CPK.0.4]` |
@@ -472,8 +472,8 @@ y de ahí lo copian la caja y la ingesta.
 
       Las escrituras no entran por god-mode (`@SinGodMode()`), porque D4 nombra quién propone y quién aprueba.
       El rol `direccion` incluye a una jefatura de zona. Francisco confirmó el 2026-12-22 que la llave se reparte por rol, así que esa jefatura también aprueba.
-    - **Lo no medido:** la longitud de `kdpv_bitacora_precios.c9`, adonde va el motivo (`[CPK.0.2]`, desde `md`).
-      Mientras tanto, el motivo se limita a 80 caracteres.
+    - **El motivo se limita a 80 caracteres.** `kdpv_bitacora_precios.c9`, adonde va, es `varchar(100)` en las nueve
+      (`[CPK.0.2]`, medido el 2026-12-23): quedan 20 para la marca de la Suite y el folio.
     - **Pruebas:**
       - 18 puras;
       - 8 de las llaves, leídas de la metadata real del controlador;
@@ -642,7 +642,7 @@ Primero las propone Francisco; Edgar valida, negocia o impone después. **Propue
 
 | R | Qué | Quién lo usa primero | Escribe en Kepler |
 |---|---|---|---|
-| **R0** | `[CPK.0.1]` decodificar las formas — **hecho** (§2.9). `[CPK.0.2]` desde `md`: disparadores, llaves, tipos y longitudes en vivo de las cuatro tablas (Edgar). `[CPK.0.3]` el Concentrador: dirección y usuario (D8, Edgar). `[CPK.0.4]` de dónde salen los cambios de una sola sucursal (N5) | Edgar, Francisco con Compras | No |
+| **R0** | `[CPK.0.1]` decodificar las formas — **hecho** (§2.9). `[CPK.0.2]` desde `md`: disparadores, llaves, tipos y longitudes en vivo de las cuatro tablas — **hecho** en las nueve, 2026-12-23 (§2.8, N2). `[CPK.0.3]` el Concentrador: dirección y usuario (D8, Edgar). `[CPK.0.4]` de dónde salen los cambios de una sola sucursal (N5) | Edgar, Francisco con Compras | No |
 | **R1** | Tablas de propuesta, aprobación y registro, con las dos llaves (C0). El armador del plan (C1) en `libs/`, que reproduce la rutina de precios de Kepler (lista → ficha → precio → bitácora → volumen), probado contra los cambios reales de 60 días. API (C2) y pantalla (C3). Mario propone en la Suite, aprueba uno de los cuatro y **captura en el Concentrador como hoy**. La Suite reconoce el cambio cuando aparece en las nueve y lo compara casilla por casilla: **el Concentrador es el testigo del armador** (`[CPK.1.6]`). En diciembre sólo entran productos **homogéneos**: un solo proveedor, escalera válida, tramos de volumen que cumplen la fórmula y la misma ficha en las nueve. Medido el 2026-12-20: son 6,399 de 9,632, y cubren **1,172 de los 1,352 productos (87 %)** que cambiaron de precio en 30 días. La historia de la Suite fotografía la ficha, no la lista del proveedor, así que el paso lista → ficha se prueba contra los cambios en vivo de R1 y no contra los 60 días. Antes de que lo use Mario, simulacro de R1 en una copia | Mario y quien aprueba | No |
 | **R2** | Escritor de la ola 1 en las 9, más el Concentrador si sus formas no se cambian antes (§4.9): primitivo generalizado, permisos por columna, interruptor `precio_producto`, bandeja, ensayo con ROLLBACK desde `md` y simulacro con gente en copia. **Banderazo:** desde aquí el Concentrador deja costos y precios. Después, el canario (un cambio aprobado al día) y el emparejamiento (D7: primero los sin venta, después los 45 confirmados por Mario), en lotes de 50, tope 50 y luego el p90 (139). Segundo paso: la edición de los tramos de volumen | Compras (Mario) | **Sí** |
 | **R3** | Ola 2: campos descriptivos de la imagen 1 | Mario | Sí |
@@ -734,10 +734,10 @@ por escrito.
 | Bloqueo | Dueño | Qué lo destraba |
 |---|---|---|
 | La firma de D1–D9 y de la fecha (D9) | Edgar | La tarjeta de decisiones |
-| N2: lo que hay en vivo en Kepler; esta PC no tiene llave a `md` | Edgar | Correr `[CPK.0.2]` desde `md`: un comando, en sólo lectura (`ops/prod/cpk-r0-medir`) |
+| ✅ N2: lo que hay en vivo en Kepler | Edgar | Resuelto el 2026-12-23: `[CPK.0.2]` medido en las nueve |
 | N3 / D8: dirección y usuario del Concentrador | Edgar | D8 |
 | N5: de dónde salen los cambios de una sola sucursal | Francisco con Compras | `[CPK.0.4]`, antes de firmar D3 |
-| No existe permiso de escritura sobre `kdii`, `kdpv_*` ni la bitácora | Edgar | Archivo de permisos nuevo, después del ensayo |
+| No existe permiso de escritura sobre `kdii`, `kdpv_*` ni la bitácora; medido el 2026-12-23, sobre las tres `kdpv_*` tampoco hay de lectura | Edgar | Archivo de permisos nuevo, con `SELECT` sobre las `kdpv_*`, después del ensayo |
 | ADR-040, ADR-092 y ADR-135 dicen otra cosa | Edgar | El ADR de esta fase, con la firma de la ficha |
 | Veda del inventario de la 02 (29-dic a 5-ene) | Edgar | Nada escribe en vivo antes del 6-ene |
 
@@ -777,6 +777,7 @@ por escrito.
 | 2026-12-23 | Francisco guarda la D11 en la tarjeta y Edgar la valida. Entra al armador (`[CPK.1.2]`, §4.12): el tramo que difiere exactamente un centavo de la forma de la ficha se recalcula con su aviso; el resto sigue frenando. Contra el testigo del 2026-12-20, los habilitados pasan de 34,821 a 38,624 producto × sucursal que venden y los frenados por un tramo de 6,156 a 2,343, la cifra de la tarjeta. Cinco pruebas nuevas; sin la regla, cuatro caen en rojo (la quinta prueba la función del centavo) | Claude |
 | 2026-12-23 | Francisco pide frenar los 15 producto × sucursal cuya lista no trae costo para una unidad activa: cualquier propuesta habría bajado su precio de la ficha a 0. El armador (`[CPK.1.2]`, §4.12) frena con su motivo; contra el testigo del 2026-12-20, los habilitados bajan de 38,624 a 38,609 y ninguna propuesta deja un precio en 0. De paso, los motivos dejan de repetir el nombre de una unidad («pieza y pieza y caja»). Dos pruebas nuevas, cada una en rojo sin su cambio | Francisco con Claude |
 | 2026-12-23 | `[CPK.0.2]`: el kit para medir desde `md`, en sólo lectura, lo que R2 necesita de las cuatro tablas en las nueve sucursales: tipos y longitudes (¿cabe el motivo en `c9`?), llaves, índices, disparadores con su código, permisos de `kepler_push` por columna y replicación (`ops/prod/cpk-r0-medir`). Probado contra dos bases de prueba que difieren en un disparador, la longitud de `c9`, una publicación y un permiso de columna: salen las cuatro diferencias, y un servidor caído queda «sin dato». Lo corre Edgar | Francisco con Claude |
+| 2026-12-23 | `[CPK.0.2]` corrido desde `md` en las nueve sucursales, en sólo lectura. Sin disparadores ni reglas; el motivo cabe en `c9`; el costo base `kdii.c77` es texto; `kepler_push` no lee las tres `kdpv_*`; lo único distinto entre sucursales es el nombre de la publicación. Cierra N2, salvo el Concentrador | Edgar con Claude |
 
 ---
 
