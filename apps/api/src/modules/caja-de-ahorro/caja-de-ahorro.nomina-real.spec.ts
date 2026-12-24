@@ -109,5 +109,8 @@ describe.skipIf(!HAY_BASE)('[CAH.1.0e] inscribirse parte de la lista de nómina,
     const r = await svc.inscribir({ empleado: REINGRESO, desde: '2027-01-02', cuotaMinor: '15000', autoridad: AUTORIDAD });
     expect(r.socio.cuotaMinor).toBe('15000');
     expect(await claves()).not.toContain(REINGRESO);
+    // Inscrita hoy para entrar el 2 de enero: el padrón muestra la cuota con la que entra, no «—».
+    const enPadron = (await svc.verPadronDelFondo()).socios.find((s) => s.employeeCode === REINGRESO);
+    expect(enPadron).toMatchObject({ cuotaMinor: '15000', cuotaDesde: '2027-01-02', estado: 'activo' });
   });
 });

@@ -873,10 +873,17 @@ export class CajaDeAhorroService {
     return rows.length && rows[0].full_name ? String(rows[0].full_name) : null;
   }
 
-  /** Arma lo que ve la pantalla a partir de las tres piezas. `hoy` fija qué vigencia rige. */
+  /**
+   * Arma lo que ve la pantalla a partir de las tres piezas. `hoy` fija qué vigencia rige.
+   * ⛔ `[CAH.1.0e]` Quien se inscribe HOY para entrar el 2 de enero no tiene nada vigente hoy: leer
+   * a `hoy` pintaba «Cuota —» en las 95 altas de la semana previa al arranque, como si la cuota no se
+   * hubiera guardado. Para quien todavía no entra, rige el día en que entra (y la pantalla dice «desde»).
+   * El padrón (`verPadronDelFondo`) hace lo mismo en SQL con `greatest(hoy, joined_on)`.
+   */
   private aSocioHttp(p: { socio: Socio; cuotas: Cuota[]; tramos: TramoDeEstado[] }, nombre: string, hoy: string): SocioHttp {
-    const tramo = p.socio.leftOn ? null : estadoVigenteA(hoy, p.tramos);
-    const cuota = p.socio.leftOn ? null : cuotaVigenteA(hoy, p.cuotas);
+    const rige = p.socio.joinedOn > hoy ? p.socio.joinedOn : hoy;
+    const tramo = p.socio.leftOn ? null : estadoVigenteA(rige, p.tramos);
+    const cuota = p.socio.leftOn ? null : cuotaVigenteA(rige, p.cuotas);
     return {
       employeeCode: p.socio.employeeCode, nombre, memberNo: p.socio.memberNo,
       joinedOn: p.socio.joinedOn, leftOn: p.socio.leftOn, leftReason: p.socio.leftReason,
@@ -1085,10 +1092,10 @@ export class CajaDeAhorroService {
            LEFT JOIN contpaqi_ods.v_nomina_empleado e ON e.employee_code = m.employee_code
            LEFT JOIN hr.savings_member_quotas q
                   ON q.member_id = m.id AND q.deleted_at IS NULL
-                 AND daterange(q.valid_from, coalesce(q.valid_to, 'infinity'::date), '[]') @> ?::date
+                 AND daterange(q.valid_from, coalesce(q.valid_to, 'infinity'::date), '[]') @> greatest(?::date, m.joined_on)
            LEFT JOIN hr.savings_member_periods p
                   ON p.member_id = m.id AND p.deleted_at IS NULL
-                 AND daterange(p.valid_from, coalesce(p.valid_to, 'infinity'::date), '[]') @> ?::date
+                 AND daterange(p.valid_from, coalesce(p.valid_to, 'infinity'::date), '[]') @> greatest(?::date, m.joined_on)
           WHERE m.deleted_at IS NULL
           ORDER BY m.member_no`, [hoy, hoy]);
 
