@@ -38,12 +38,12 @@
 - La sucursal no ve nada nuevo. No escribe en Kepler.
 - Internal: migración `20261223132102_pam_1_2_acuerdo_nace_en_el_calendario` (listas `commercial.mkt_activities`, `mkt_media` y `mkt_opportunity_reasons` con RLS y sembradas; columnas nuevas en `commercial.promo_agreements`; `commercial.promo_agreement_media`; vista `budget.v_campaign_options` con `security_invoker`); `GET commercial/promo-agreements/catalogos` y `POST commercial/promo-agreements/:id/clasificar`, con las llaves de Acuerdos que ya existen.
 
-### Fixed — Verificador de precios: el mayoreo de cada presentación, el mismo de la etiqueta (VAC.MAY.1 · 2026-12-23)
+### Fixed — Verificador de precios: el mayoreo de cada presentación, el mismo de la etiqueta (VAC.MAY.1 · 2026-12-23 · en prod por el #882 el 2026-12-23)
 - Al escanear una bolsa de 1 kg, el verificador mostraba el mayoreo de la unidad de 500 g como si fuera el de la bolsa, y no el de la bolsa («desde 3 paquetes»). Ahora cada presentación lleva su propio mayoreo: el de la pieza o la unidad base, el del paquete y, nuevo, el de la caja, el bulto, el kilo o la cubeta. Se destaca el de lo que se escaneó y se muestran a lo más dos.
 - El mayoreo sale de la misma regla que la etiqueta del anaquel: el precio de mostrador, nunca el de un nivel de cliente (46 productos lo mostraban), y no se publica un mayoreo incoherente con su precio ni el de un cliente (14 productos, a revisar con Compras).
 - Dice «Llevando 3 o más de 500 g», «cajas» o «bultos» en vez de «piezas», y la presentación dice lo que trae: «Caja (10 kg)».
 - La clave de 6 dígitos se ve completa (antes salía recortada a 5 y sin mayoreo).
-- Internal: `mayoreo-por-presentacion.ts` (la misma función en vivo y en la copia sin red); lectura de `analytics.v_label_presentations`; formato 7 de la copia (`mo`, `un`); migración `20261223102737` (índice de `kdpv_prod_util` por plaza y clave, va antes de soltar). La caja de la Suite toma las mismas cifras de base y paquete.
+- Internal: `mayoreo-por-presentacion.ts` (la misma función en vivo y en la copia sin red); lectura de `analytics.v_label_presentations`; formato 7 de la copia (`mo`, `un`); migración `20261223102737` (índice de `kdpv_prod_util` por plaza y clave), aplicada en prod con el merge: un escaneo tarda 12–37 ms. La caja de la Suite toma las mismas cifras de base y paquete.
 
 ### Fixed — Compras › Catálogo › Cambios: un producto cuya lista no trae costo para una unidad ya no se puede proponer (CPK.1.2 · 2026-12-23)
 - Si la lista del proveedor no trae costo para una unidad de la ficha, la propuesta se frena con su motivo: al guardar, Kepler dejaría el precio de esa unidad en 0. Antes sólo salía un aviso. Son 15 producto × sucursal.
