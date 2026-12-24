@@ -14,7 +14,10 @@
  * póliza, `written`): la prueba es de la cancelación, no de la escritura. El «en duda» se reproduce con un adaptador cuyo
  * COMMIT sí llega a Kepler y cuya respuesta se pierde.
  *
- * NO MEDIDO (se declara): la pantalla (C3), el guardia de permisos de Nest (lo cubre `cancelacion-solicitud.spec.ts`), la
+ * El freno de los anticipos de gasto (`[PGP.186]`): su tabla todavía no está en `main` ni en prod. Si la base la tiene, se
+ * prueba por el servicio; si no, contra una tabla de prueba que nace y muere en una transacción (`frenoDeAnticiposSinTabla`).
+ *
+ * NO MEDIDO (se declara): la forma real de la tabla de anticipos mientras no exista, la pantalla (C3), el guardia de permisos de Nest (lo cubre `cancelacion-solicitud.spec.ts`), la
  * conexión real a `md`, y lo que Kepler además haga al cancelar a mano que R0 no vio.
  *
  * ⛔ Crea vales, peticiones, renglones de Caja General, del Calendario y un anticipo, y una base y dos roles de Kepler:
@@ -89,6 +92,7 @@ const { SolicitudGastoService } = require(path.join(EP, 'solicitud-kepler', 'sol
 const { CancelacionSolicitudService } = require(path.join(EP, 'solicitud-kepler', 'cancelacion-solicitud.service.ts'));
 const { KeplerGastoSinkAdapter } = require(path.join(EP, 'comprobacion-kepler', 'kepler-gasto-sink.adapter.ts'));
 const { KeplerGastoCancelacionAdapter } = require(path.join(EP, 'comprobacion-kepler', 'kepler-gasto-cancelacion.adapter.ts'));
+const { pagosDelGastoEnLaSuite } = require(path.join(EP, 'solicitud-kepler', 'cancelacion-con-gasto.ts'));
 const contratos = require(path.join(CONTRATOS, 'index.ts'));
 const { keplerPayableId } = require(path.join(CONTRATOS, 'finance', 'kepler-payable-key.contract.ts'));
 const { todayMx } = require(PC('date/mx-date.ts'));
@@ -186,6 +190,44 @@ class CambiaElVale extends Cancelador {
 class Servicio extends CancelacionSolicitudService {
   fechaParaKepler() { return { hoy: HOY, hora: '19:00' }; }
 }
+
+const ANTICIPOS = 'commercial.supplier_expense_advance_requests';
+
+/**
+ * El freno de los anticipos cuando la base no tiene su tabla (`[PGP.186]` no ha llegado). La lectura REAL de D4, como
+ * `app_runtime`: primero sin tabla (no hay anticipos y no se cae) y luego con una de prueba, que sólo lleva las columnas
+ * que la lectura usa. Todo va en una transacción que se deshace: la base queda sin la tabla, como estaba.
+ */
+async function frenoDeAnticiposSinTabla(folio) {
+  const deshacer = new Error('deshacer');
+  await knex.transaction(async (trx) => {
+    const comoLaApp = async (fn) => {
+      await trx.raw(`SET LOCAL ROLE ${ROL_API}`);
+      await trx.raw(`SET LOCAL app.tenant_id = '${T}'`);
+      const x = await fn();
+      await trx.raw('RESET ROLE');
+      return x;
+    };
+    const pagos = () => comoLaApp(() => pagosDelGastoEnLaSuite(trx, T, SUC, folio));
+    const sin = await pagos();
+    check(sin.length === 0, 'D4: sin la tabla de anticipos (PGP.186 no ha llegado) la lectura no se cae y no inventa pagos', sin);
+    await trx.raw(`CREATE TABLE ${ANTICIPOS} (tenant_id uuid NOT NULL, status text NOT NULL, kepler_sucursal text NOT NULL,
+      kepler_doc_tipo int NOT NULL, kepler_doc_sub int NOT NULL, kepler_folio text NOT NULL)`);
+    await trx.raw(`GRANT SELECT ON ${ANTICIPOS} TO ${ROL_API}`);
+    const fila = { tenant_id: T, status: 'requested', kepler_sucursal: SUC, kepler_doc_tipo: 10, kepler_doc_sub: 1, kepler_folio: folio };
+    await trx(ANTICIPOS).insert([
+      { ...fila, status: 'cancelled' }, { ...fila, kepler_folio: '0099999' }, { ...fila, kepler_sucursal: '06' }, { ...fila, tenant_id: OTRO_TENANT },
+    ]);
+    const ajenos = await pagos();
+    check(ajenos.length === 0, 'D4: un anticipo cancelado, de otro gasto, de otra sucursal o de otro tenant no frena', ajenos);
+    await trx(ANTICIPOS).insert(fila);
+    const con = await pagos();
+    check(con.length === 1 && /^1 anticipo\(s\) pedido\(s\)$/.test(con[0]), 'D4: con un anticipo pedido contra el gasto, frena', con);
+    throw deshacer;
+  }).catch((e) => { if (e !== deshacer) throw e; });
+  check(!(await hayTablaDeAnticipos()), 'la tabla de prueba de los anticipos no quedó en la base');
+}
+const hayTablaDeAnticipos = async () => (await knex.raw('SELECT to_regclass(?) IS NOT NULL AS ok', [ANTICIPOS])).rows[0].ok;
 
 async function main() {
   console.log('[PGP.265] R1 C2b autorizar con el gasto vivo: la Suite cancela el gasto y la solicitud en Kepler y cierra el vale (servicios reales, como app_runtime)');
@@ -356,17 +398,20 @@ async function main() {
     r = await autorizar(can, A.cid, FIRMA);
     check(r.st === 409 && /1 renglón\(es\) en el Calendario de pagos/.test(r.msg) && ad.llamadas === 0, 'D4: apartado en el Calendario (la llave kepler_payable del gasto) → 409', r);
     await knex('finance.payment_allocations').where({ id: asig.id }).update({ status: 'cancelled' });
-    const [prov] = await knex('catalog.suppliers').insert({ tenant_id: T, code: `PGP265${process.pid}`, name: 'PROVEEDOR DE PRUEBA PGP265' }).returning(['id']);
-    creado.proveedor = prov.id;
-    const [ant] = await knex('commercial.supplier_expense_advance_requests').insert({
-      tenant_id: T, supplier_id: prov.id, kepler_sucursal: SUC, kepler_doc_tipo: 10, kepler_doc_sub: 1, kepler_folio: A.g.folio, amount: 116,
-      desired_date: hoy, reason: 'Anticipo de prueba PGP265', created_by: FIRMA.full_name, status: 'requested',
-    }).returning(['id']);
-    creado.anticipo.push(ant.id);
-    r = await autorizar(can, A.cid, FIRMA);
-    check(r.st === 409 && /1 anticipo\(s\) pedido\(s\)/.test(r.msg) && ad.llamadas === 0, 'D4: con un anticipo pedido contra el gasto → 409', r);
-    await knex('commercial.supplier_expense_advance_requests').where({ id: ant.id }).del();
-    check(await pendiente(A.cid, /Último intento: .*anticipo/), 'tras cada freno la petición sigue pendiente, con el último');
+    const conAnticipos = await hayTablaDeAnticipos();
+    if (conAnticipos) {
+      const [prov] = await knex('catalog.suppliers').insert({ tenant_id: T, code: `PGP265${process.pid}`, name: 'PROVEEDOR DE PRUEBA PGP265' }).returning(['id']);
+      creado.proveedor = prov.id;
+      const [ant] = await knex(ANTICIPOS).insert({
+        tenant_id: T, supplier_id: prov.id, kepler_sucursal: SUC, kepler_doc_tipo: 10, kepler_doc_sub: 1, kepler_folio: A.g.folio, amount: 116,
+        desired_date: hoy, reason: 'Anticipo de prueba PGP265', created_by: FIRMA.full_name, status: 'requested',
+      }).returning(['id']);
+      creado.anticipo.push(ant.id);
+      r = await autorizar(can, A.cid, FIRMA);
+      check(r.st === 409 && /1 anticipo\(s\) pedido\(s\)/.test(r.msg) && ad.llamadas === 0, 'D4: con un anticipo pedido contra el gasto → 409', r);
+      await knex(ANTICIPOS).where({ id: ant.id }).del();
+    } else await frenoDeAnticiposSinTabla(A.g.folio);
+    check(await pendiente(A.cid, conAnticipos ? /Último intento: .*anticipo/ : /Último intento: .*Calendario/), 'tras cada freno la petición sigue pendiente, con el último');
     check(await foto() === kepler1, 'y Kepler no cambió en ningún freno');
 
     // ── 3 ────────────────────────────────────────────────────────────────────────────────────────
@@ -523,7 +568,7 @@ async function main() {
     }
     if (creado.caja.length) await err(knex('finance.cash_ledger').whereIn('id', creado.caja).del());
     if (creado.lote) await err(knex('finance.payment_calendar_lots').where({ id: creado.lote }).del());
-    if (creado.anticipo.length) await err(knex('commercial.supplier_expense_advance_requests').whereIn('id', creado.anticipo).del());
+    if (creado.anticipo.length) await err(knex(ANTICIPOS).whereIn('id', creado.anticipo).del());
     if (creado.proveedor) await err(knex('catalog.suppliers').where({ id: creado.proveedor }).del());
     if (sw0) await err(knex('commercial.kepler_push_switch').where({ tenant_id: T, sucursal: SUC, tipo: TIPO }).update({ encendida: sw0.encendida, tope_dia: sw0.tope_dia, nota: sw0.nota, updated_at: sw0.updated_at }));
     for (const a of adaptadores) await a.onModuleDestroy().catch(() => undefined);

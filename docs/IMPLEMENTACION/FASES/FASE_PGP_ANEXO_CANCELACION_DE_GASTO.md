@@ -331,6 +331,9 @@ solicitud, los renglones de la póliza y la fila del acreedor. También se cuent
     - Pruebas: `cancelacion-con-gasto.spec.ts` (31; 3 mutantes en rojo), `cancelacion-con-gasto.modulo.spec.ts` (el módulo le
       da el adaptador al servicio; su mutante en rojo), `database/tests/test-newdb-cancelacion-gasto-suite.js` (62 casos;
       3 mutantes del servicio en rojo) y la de `[PGP.122.23]`, sin cambios, en verde (76).
+      **En el CI no pasaba de la sección 2** (visto el 2026-12-23): daba por existente la tabla de los anticipos de gasto
+      (`[PGP.186]`), que no está en `main` ni en prod. Corregida: sin esa tabla, el freno se prueba contra una de prueba que
+      se deshace (65 casos; 4 mutantes en rojo, uno de D8). Con la tabla sigue por el servicio (62).
     - **D8 quedó fuera de C2b** y va aparte (abajo). Encender pide D8, los permisos y el ensayo en las 9, el renglón de la
       sucursal y `KEPLER_GASTO_CANCELACION` en el servidor.
 - **D8, antes de encender** (🧪 probado, 2026-12-23) — el escritor del gasto (`kepler-gasto-sink.adapter.ts`) suma a `kdxg`
