@@ -176,7 +176,8 @@ const dmy = (v: string | null | undefined): string => {
                           }
                           @if (p.not_delivered) { <p class="gc-hint">{{ p.not_delivered }} {{ p.not_delivered === 1 ? 'pedido volvió' : 'pedidos volvieron' }} sin entregarse: no se cobran.</p> }
                         </div>
-                        <div>
+                        <!-- [MCP.85] Flechas y Enter pasan de casilla, como en el arqueo de tienda. -->
+                        <div class="gc-conteo" (keydown)="moverCasilla($event)">
                           <h4 class="gc-sub-h">Efectivo contado</h4>
                           <table class="gc-den">
                             <thead><tr><th>Denominación</th><th class="ta-r">Piezas</th><th class="ta-r">Importe</th></tr></thead>
@@ -232,7 +233,7 @@ const dmy = (v: string | null | undefined): string => {
                         <textarea pInputText id="gc-liq-nota" class="gc-nota" rows="2" maxlength="500" [disabled]="liquidando()" [ngModel]="notaLiq()" (ngModelChange)="notaLiq.set($event)" placeholder="Ej. faltaron $30, los repone mañana"></textarea>
                       }
                       <div class="gc-liq-acc">
-                        <button pButton type="button" class="p-button-sm" [loading]="liquidando()" [disabled]="!!p.blocked_reason || liquidando() || !!piezasMal() || !!mediosMal() || !!faltaParaLiquidar()" (click)="liquidar()">
+                        <button pButton type="button" id="gc-liq-ok" class="p-button-sm" (keydown)="sinRepetir($event)" [loading]="liquidando()" [disabled]="!!p.blocked_reason || liquidando() || !!piezasMal() || !!mediosMal() || !!faltaParaLiquidar()" (click)="liquidar()">
                           <span class="p-button-icon pi pi-print" aria-hidden="true"></span><span class="p-button-label">{{ faltaParaLiquidar() || 'Liquidar e imprimir comprobante' }}</span>
                         </button>
                         <button pButton type="button" class="p-button-sm p-button-text" [disabled]="liquidando()" (click)="cerrarLiquidacion()"><span class="p-button-label">Cancelar</span></button>
@@ -669,6 +670,29 @@ export class AlmacenPreventaGuiasComponent implements OnInit {
     this.liqErr.set(null);
     // El foco vuelve al botón "Liquidar" de esa fila (si sigue existiendo).
     if (key) setTimeout(() => document.getElementById('gc-liq-btn-' + key)?.focus());
+  }
+
+  /**
+   * `[MCP.85]` Contar es teclear y seguir: ↓, → y Enter van a la casilla siguiente; ↑ y ←, a la anterior (y la flecha ya
+   * no le suma una pieza). Después de la última: el botón de liquidar o, si todavía no se puede, lo que falta explicar.
+   */
+  moverCasilla(ev: KeyboardEvent): void {
+    const paso = { ArrowDown: 1, ArrowRight: 1, Enter: 1, ArrowUp: -1, ArrowLeft: -1 }[ev.key];
+    if (!paso || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    const casillas = [...(ev.currentTarget as HTMLElement).querySelectorAll<HTMLInputElement>('input.gc-den-in:not(:disabled)')];
+    const i = casillas.indexOf(ev.target as HTMLInputElement);
+    if (i < 0) return;
+    ev.preventDefault();
+    const otra = casillas[i + paso];
+    if (otra) { otra.focus(); otra.select(); return; }
+    if (paso < 0 || ev.repeat) return;
+    const libre = (id: string): HTMLElement | null => document.querySelector<HTMLElement>('#' + id + ':not(:disabled)');
+    (libre('gc-liq-ok') ?? libre('gc-liq-inc') ?? libre('gc-liq-nota'))?.focus();
+  }
+
+  /** Dejar apretado Enter en la última casilla no debe liquidar solo: hace falta otro toque. */
+  sinRepetir(ev: KeyboardEvent): void {
+    if (ev.repeat) ev.preventDefault();
   }
 
   setPiezas(key: string, v: number | string | null): void {
