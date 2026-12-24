@@ -6,8 +6,8 @@ import type { Knex } from 'knex';
 import { warehouseName, type PaymentCalendarRebote } from '@megadulces/contracts';
 import { RX_DEVOLUCION } from './pago-por-el-banco.sql';
 import {
-  devolucionDelPago, esCuentaCancelada, EVENTO_REBOTADO, motivoParaNoRebotar, tipoYSerieDelPrefijo,
-  type DevolucionCandidata, type DevolucionDelPago, type KeplerDelPago, type MovimientoDelBanco,
+  devolucionDelPago, devolucionPorDeposito, DIAS_DEL_DEPOSITO, esCuentaCancelada, EVENTO_REBOTADO, motivoParaNoRebotar, tipoYSerieDelPrefijo,
+  type DepositoCandidato, type DevolucionCandidata, type DevolucionDelPago, type KeplerDelPago, type MovimientoDelBanco,
 } from './pago-rebotado';
 import { motivoAunqueSalioValido, SQL_REENVIO_DEL_DEVUELTO, type SalidaQueLoPago } from './salio-antes-de-cambiar';
 
@@ -34,6 +34,38 @@ SELECT dv.id::text AS id, to_char(dv.movement_date, 'YYYY-MM-DD') AS fecha, dv.a
    AND (dv.raw_type = 'DS' OR dv.concept ~* '${RX_DEVOLUCION}')
  WHERE s.tenant_id = ? AND s.id = ?::uuid
  ORDER BY dv.movement_date, dv.id`;
+
+/**
+ * R1.3 — Los abonos que pueden ser el dinero que regresó: misma cuenta, importe exacto, del día de la salida a
+ * `DIAS_DEL_DEPOSITO` después y no más allá de hoy. Sin los que el banco sí marca como devolución (ésos los decide la regla
+ * de arriba), sin los que ya son el pago declarado de un cliente y sin los que ya usó otro pago. Parámetros: `[hoy, tenant, movimiento]`.
+ */
+export const SQL_DEPOSITOS_DEL_IMPORTE = `
+SELECT dv.id::text AS id, to_char(dv.movement_date, 'YYYY-MM-DD') AS fecha, dv.amount_in::float8 AS importe, dv.concept AS concepto,
+       (SELECT string_agg(DISTINCT btrim(l.counterparty_name), ' / ') FROM finance.bank_statement_lines l
+         WHERE l.tenant_id = dv.tenant_id AND l.bank_account_id = dv.bank_account_id AND l.movement_date = dv.movement_date
+           AND l.amount_in = dv.amount_in AND btrim(l.counterparty_name) <> '') AS contraparte
+  FROM finance.bank_movements s
+  JOIN finance.bank_movements dv
+    ON dv.tenant_id = s.tenant_id AND dv.bank_account_id = s.bank_account_id AND dv.deleted_at IS NULL
+   AND dv.amount_in = s.amount_out
+   AND dv.movement_date BETWEEN s.movement_date AND least(s.movement_date + ${DIAS_DEL_DEPOSITO}, ?::date)
+   AND dv.raw_type IS DISTINCT FROM 'DS' AND coalesce(dv.concept, '') !~* '${RX_DEVOLUCION}'
+   AND dv.customer_code IS NULL
+ WHERE s.tenant_id = ? AND s.id = ?::uuid AND s.deleted_at IS NULL AND s.amount_out > 0
+   AND NOT EXISTS (SELECT 1 FROM finance.payment_allocation_history h
+                    WHERE h.tenant_id = dv.tenant_id AND h.event = '${EVENTO_REBOTADO}'
+                      AND h.detail -> 'banco' -> 'devolucion' ->> 'id' = dv.id::text)
+ ORDER BY dv.movement_date, dv.id`;
+
+/**
+ * R1.3 — Una devolución es de UN solo pago, también si dos personas marcan a la vez dos pagos distintos (cada una bloquea
+ * su fila, no la devolución): los rebotes de la misma cuenta y el mismo importe van en fila. Se suelta con la transacción.
+ * Parámetros: `[tenant, movimiento]`.
+ */
+export const SQL_EN_FILA_POR_LA_DEVOLUCION = `
+SELECT pg_advisory_xact_lock(hashtextextended('PGP.260|' || s.bank_account_id::text || '|' || trim_scale(s.amount_out)::text, 0))
+  FROM finance.bank_movements s WHERE s.tenant_id = ? AND s.id = ?::uuid`;
 
 /** Las salidas de esa cuenta por ese importe, de 3 días antes a 3 días después (ella incluida). Parámetros: `[tenant, movimiento]`. */
 export const SQL_SALIDAS_DEL_MISMO_IMPORTE = `
@@ -113,6 +145,12 @@ export interface LecturaDelRebote {
   motivo: string | null;
   /** La devolución dice CUENTA CANCELADA: moverlo a la misma cuenta volvería a rebotar. */
   cuenta_cancelada: boolean;
+  /** R1.3: los abonos que una persona puede señalar como el dinero que regresó (sólo si el banco no marcó la devolución). */
+  depositos: DepositoCandidato[];
+  /** R1.3: por qué no se podría marcar ni señalando uno; null = se puede, o no hay ninguno que ofrecer. */
+  motivo_deposito: string | null;
+  /** R1.3: la devolución es el abono que señaló una persona. */
+  por_deposito: boolean;
 }
 
 /** Un documento de pago de Kepler, como lo guarda la Suite. */
@@ -172,21 +210,31 @@ async function reenvioDelDevuelto(trx: Knex | Knex.Transaction, tenantId: string
  */
 export async function leerRebote(
   trx: Knex | Knex.Transaction, tenantId: string, a: PagoQueRebota, sinLigar: () => Promise<DocumentoDePago | null>,
-  hoy: string, aunqueSalio?: string,
+  hoy: string, aunqueSalio?: string, depositoId?: string,
 ): Promise<LecturaDelRebote> {
   const mov = a.paid_bank_movement_id;
   const salida = mov ? ((await trx.raw(SQL_SALIDA_DEL_PAGO, [tenantId, mov])).rows as MovimientoDelBanco[])[0] ?? null : null;
   const devoluciones = salida ? (await trx.raw(SQL_DEVOLUCIONES_DE_LA_SALIDA, [tenantId, mov])).rows as DevolucionCandidata[] : [];
   const vecinas = salida ? (await trx.raw(SQL_SALIDAS_DEL_MISMO_IMPORTE, [tenantId, mov])).rows as MovimientoDelBanco[] : [];
-  const devolucion: DevolucionDelPago = salida ? devolucionDelPago(salida, devoluciones, vecinas) : { estado: 'sin_devolucion' };
+  const automatica: DevolucionDelPago = salida ? devolucionDelPago(salida, devoluciones, vecinas) : { estado: 'sin_devolucion' };
+  const depositos = salida && automatica.estado === 'sin_devolucion'
+    ? (await trx.raw(SQL_DEPOSITOS_DEL_IMPORTE, [hoy, tenantId, mov])).rows as DepositoCandidato[] : [];
+  const elegida = depositoId ? devolucionPorDeposito(automatica, depositos, depositoId) : null;
+  const devolucion = elegida ?? automatica;
   const partido = !!((await trx.raw(SQL_PAGO_PARTIDO, [tenantId, a.id])).rows as { partido: boolean }[])[0]?.partido;
   const { de_contrato, ejercio_presupuesto } = ((await trx.raw(SQL_LO_QUE_NO_SE_REGRESA, [tenantId, a.id, tenantId, a.id])).rows as { de_contrato: boolean; ejercio_presupuesto: boolean }[])[0];
   const kepler = await keplerDelPago(trx, tenantId, a, sinLigar);
-  const otra_salida = devolucion.estado === 'devuelta' ? await reenvioDelDevuelto(trx, tenantId, a, devolucion.devolucion.id, hoy) : null;
-  const motivo = motivoParaNoRebotar({ status: a.status, probado_por_el_banco: !!mov, partido, de_contrato, ejercio_presupuesto }, devolucion, kepler,
-    motivoAunqueSalioValido(aunqueSalio) ? null : otra_salida);
+  // R1.3: con abonos que ofrecer, lo demás se pregunta igual (reenvío y Kepler): la persona sabe antes de elegir si se podrá.
+  const supuesta = devolucion.estado === 'devuelta' ? devolucion : depositos.length ? devolucionPorDeposito(automatica, depositos, depositos[0].id) : null;
+  const otra_salida = supuesta?.estado === 'devuelta' ? await reenvioDelDevuelto(trx, tenantId, a, supuesta.devolucion.id, hoy) : null;
+  const pago = { status: a.status, probado_por_el_banco: !!mov, partido, de_contrato, ejercio_presupuesto };
+  const otra = motivoAunqueSalioValido(aunqueSalio) ? null : otra_salida;
+  const motivo = depositoId && !elegida
+    ? 'Ese depósito ya no se puede usar para este pago: lo tomó otro, o cambió el estado de cuenta. Revisa otra vez.'
+    : motivoParaNoRebotar(pago, devolucion, kepler, otra);
   return {
     salida, devolucion, kepler, partido, de_contrato, ejercio_presupuesto, otra_salida, motivo,
+    depositos, por_deposito: !!elegida, motivo_deposito: supuesta && depositos.length ? motivoParaNoRebotar(pago, supuesta, kepler, otra) : null,
     cuenta_cancelada: devolucion.estado === 'devuelta' && esCuentaCancelada(devolucion.devolucion.concepto),
   };
 }
@@ -200,5 +248,8 @@ export function reboteParaLaPantalla(l: LecturaDelRebote): PaymentCalendarRebote
     causa: d.estado === 'devuelta' ? d.causa : null,
   };
   const documento = 'documento' in l.kepler ? l.kepler.documento : null;
-  return { puede: !l.motivo, motivo_no: l.motivo, devolucion, kepler: { estado: l.kepler.estado, documento }, cuenta_cancelada: l.cuenta_cancelada };
+  return {
+    puede: !l.motivo, motivo_no: l.motivo, devolucion, kepler: { estado: l.kepler.estado, documento }, cuenta_cancelada: l.cuenta_cancelada,
+    deposito: l.depositos.length ? { puede: !l.motivo_deposito, motivo_no: l.motivo_deposito, opciones: l.depositos } : null,
+  };
 }

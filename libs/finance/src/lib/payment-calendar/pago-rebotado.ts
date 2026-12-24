@@ -32,6 +32,11 @@
  * `cerrarCargosCobrados` lo volvería a ligar con la misma salida devuelta) y un gasto que ya ejerció su partida del
  * presupuesto (no hay movimiento inverso, y el pago movido la ejercería otra vez).
  *
+ * **R1.3 (Francisco, 2026-12-23): se mandó a otra cuenta y quien lo recibió lo devolvió.** El banco lo registra como un
+ * abono cualquiera, días después: ninguna regla lo puede afirmar sola. Sólo cuando no hay devolución del banco, la Suite
+ * enseña los abonos de ese importe exacto en esa cuenta y una persona dice cuál es, con su motivo. Todo lo demás se niega
+ * igual (Kepler, reenvío, contrato, presupuesto, partido), y el pago movido va sin la cuenta destino equivocada.
+ *
  * Funciones puras: las consultas viven en `pago-rebotado.sql.ts` y la transición en `PaymentCalendarService.fail`.
  */
 
@@ -52,6 +57,19 @@ export interface MovimientoDelBanco {
 export interface DevolucionCandidata extends MovimientoDelBanco {
   /** El pago que ya se marcó rebotado con esta devolución, o null. */
   reclamada_por: string | null;
+}
+
+/** Hasta cuántos días después de la salida se ofrece un abono como el dinero que regresó. */
+export const DIAS_DEL_DEPOSITO = 60;
+
+/** R1.3: un abono de ese importe en esa cuenta, que una persona puede elegir. `contraparte`: quién lo mandó, según la descarga. */
+export interface DepositoCandidato extends MovimientoDelBanco { contraparte: string | null }
+
+/** El abono elegido, leído como la devolución de la salida; null si ya no es uno de los que se ofrecen. Pura. */
+export function devolucionPorDeposito(automatica: DevolucionDelPago, depositos: readonly DepositoCandidato[], id: string): DevolucionDelPago | null {
+  if (automatica.estado !== 'sin_devolucion') return null;
+  const d = depositos.find((x) => x.id === id);
+  return d ? { estado: 'devuelta', devolucion: { ...d, reclamada_por: null }, referencia: null, causa: null } : null;
 }
 
 export type DevolucionDelPago =
