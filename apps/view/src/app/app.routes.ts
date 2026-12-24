@@ -408,7 +408,8 @@ export const routes: Routes = [
       {
         path: 'comisiones/tabulador',
         loadComponent: () => import('./modules/comercial/pages/comisiones-tabulador.component').then(m => m.ComisionesTabuladorComponent),
-        canActivate: [permissionGuard(Permission.COMMERCIAL_COMMISSIONS_VER)]
+        canActivate: [permissionGuard(Permission.COMMERCIAL_COMMISSIONS_VER)],
+        canDeactivate: [unsavedChangesGuard]
       },
       {
         // TK.2 — Tickets de venta: buscar CUALQUIER folio (mostrador U/D/10, telemarketing y

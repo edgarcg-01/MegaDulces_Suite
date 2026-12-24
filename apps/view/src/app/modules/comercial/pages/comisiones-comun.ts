@@ -1,4 +1,5 @@
 import type { EscalasRD } from '../comercial.service';
+import { isoLocalDate } from '../../../shared/util/date-presets.util';
 import { motivoHttp, type ErrorHttpLike } from '../../almacen/shared/http-motivo';
 
 /**
@@ -25,6 +26,9 @@ export const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 's
 
 /** `[RD.103.2]` Un código vecinal de Kepler (`2V001`): obliga a decir con qué tabulador cobra. */
 export const CODIGO_VECINAL = /^[0-9]V[0-9]/i;
+
+/** La zona como se dice en todas las pantallas de comisiones: sin el estado, que es el mismo en todas. */
+export const zonaCorta = (z: string | null | undefined): string => (z ?? '').replace(/, Michoacán$/i, '').trim() || 'sin zona';
 
 export function money(n: number | string | null | undefined): string {
   if (n == null) return '—';
@@ -90,4 +94,13 @@ export function dia(iso: string | null): string {
 export function pctSupervisorVigente(escalas: EscalasRD | null): number | null {
   const v = (escalas?.escalas ?? []).find((e) => (e.familia ?? 'ruta_directa') === 'ruta_directa' && e.vigente);
   return v ? Number(v.share_supervisor_pct) : null;
+}
+
+/**
+ * Lo que entrega `p-datepicker` (Date) al texto `YYYY-MM-DD` que guarda el servidor, con el día LOCAL.
+ * `toISOString()` lo pasaría a Greenwich y por la tarde guardaría el día siguiente. Vacío o a medio
+ * teclear da `null`.
+ */
+export function aIso(v: unknown): string | null {
+  return v instanceof Date && !Number.isNaN(v.getTime()) ? isoLocalDate(v) : null;
 }

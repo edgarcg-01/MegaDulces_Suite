@@ -1,6 +1,6 @@
 import type { CommissionBoardRow, CommissionGate, CommissionLine } from '../comercial.service';
 import { familiaDeRuta, type FamiliaDeSolicitud } from '@megadulces/contracts';
-import { compararParaOrden } from './comisiones-comun';
+import { compararParaOrden, zonaCorta } from './comisiones-comun';
 import type { EstadoRevision } from './comisiones-revision.logic';
 
 /**
@@ -40,7 +40,7 @@ export interface PasoCatorcena { n: number; texto: string; estado: EstadoPaso; n
 export function pasosDeLaCatorcena(
   status: string | null, revision: EstadoRevision, generacion: boolean | null, esProyeccion: boolean,
 ): PasoCatorcena[] {
-  const t = ['Calcula el motor', 'Revisa Prevención', 'Autoriza Dirección', 'Se generan las solicitudes de gasto', 'Pagado'];
+  const t = ['Se calcula sola', 'Revisa Prevención', 'Autoriza Dirección', 'Se generan las solicitudes de gasto', 'Pagado'];
   let actual: number;
   if (esProyeccion || !status) actual = 1;
   else if (status === 'pagado') actual = 6;
@@ -72,6 +72,12 @@ export interface AccionDeAviso {
 }
 export interface AvisoDeRevision {
   clave: string;
+  /**
+   * `[RD.C3.17]` ¿Necesita a una persona? Sólo lo que el motor NO pudo resolver: una ruta que cobra sin
+   * chofer, o una que no pudo calcular. Lo demás (bajo el piso, bajo el umbral, configuración inactiva,
+   * avisos técnicos) es la regla aplicada: se informa, no se decide.
+   */
+  decide: boolean;
   titulo: string;
   explica: string;
   rutas: string[];
@@ -81,7 +87,7 @@ export interface AvisoDeRevision {
 type Linea = Pick<CommissionLine, 'route_code' | 'beneficiario' | 'beneficiario_nombre' | 'zona' | 'subtotal'
   | 'motivo_no_pago' | 'a_pagar' | 'costo_veredicto'>;
 
-const ZONA = (z: string | null | undefined) => (z ?? '').replace(/, Michoacán$/i, '').trim() || 'sin zona';
+const ZONA = zonaCorta;
 const lista = (xs: string[]) => xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`;
 
 export function avisosDeRevision(
@@ -96,9 +102,9 @@ export function avisosDeRevision(
     const donde = `Ruta ${l.route_code} · ${ZONA(l.zona)}`;
     if (!(l.beneficiario_nombre ?? '').trim() && !l.motivo_no_pago) {
       out.push({
-        clave: `sin-chofer-${l.route_code}`, rutas: [l.route_code],
+        clave: `sin-chofer-${l.route_code}`, rutas: [l.route_code], decide: true,
         titulo: `${donde} — no tiene chofer en el padrón`,
-        explica: `El motor le calcula ${money(Number(l.a_pagar) || 0)} y no hay a quién pagárselos. La autorización no la incluye en ninguna solicitud de gasto.`,
+        explica: `Le tocan ${money(Number(l.a_pagar) || 0)} y no hay a quién pagárselos. La autorización no la incluye en ninguna solicitud de gasto.`,
         acciones: [{ texto: 'Asignar chofer', ruta: '/comercial/comisiones/quien-cobra', query: { alta: l.route_code } }],
       });
       continue;
@@ -106,7 +112,7 @@ export function avisosDeRevision(
     switch (l.motivo_no_pago) {
       case 'bajo_umbral':
         out.push({
-          clave: `umbral-${l.route_code}`, rutas: [l.route_code],
+          clave: `umbral-${l.route_code}`, rutas: [l.route_code], decide: false,
           titulo: `${donde} — no cobra: quedó bajo el umbral`,
           explica: `Vendió ${money(Number(l.subtotal) || 0)} sin impuestos.`
             + (l.costo_veredicto === 'solo_wincaja_reexpresado'
@@ -116,7 +122,7 @@ export function avisosDeRevision(
         break;
       case 'bajo_piso':
         out.push({
-          clave: `piso-${l.route_code}`, rutas: [l.route_code],
+          clave: `piso-${l.route_code}`, rutas: [l.route_code], decide: false,
           titulo: `${donde} — ${l.beneficiario_nombre?.trim() || 'el chofer'} queda bajo el piso`,
           explica: `No cobra esta catorcena: vendió ${money(Number(l.subtotal) || 0)} sin impuestos, menos que el piso de su tabulador. Su supervisor sí cobra.`,
           acciones: [{ texto: 'Ver el tabulador', ruta: '/comercial/comisiones/tabulador' }, { texto: 'Ver su venta', desglose: l.route_code }],
@@ -126,9 +132,9 @@ export function avisosDeRevision(
       case 'sin_tabulador':
       case 'sin_dato_en_la_fuente':
         out.push({
-          clave: `${l.motivo_no_pago}-${l.route_code}`, rutas: [l.route_code],
+          clave: `${l.motivo_no_pago}-${l.route_code}`, rutas: [l.route_code], decide: true,
           titulo: `${donde} — no cobra: ${l.motivo_no_pago === 'sin_costo' ? 'no tiene costo' : l.motivo_no_pago === 'sin_tabulador' ? 'su familia no tiene tabulador' : 'no hay venta en la fuente'}`,
-          explica: 'El motor no pudo calcularle comisión. Revísala antes de dar el visto bueno.',
+          explica: 'La Suite no pudo calcularle comisión. Revísala antes de dar el visto bueno.',
           acciones: l.motivo_no_pago === 'sin_tabulador'
             ? [{ texto: 'Ver el tabulador', ruta: '/comercial/comisiones/tabulador' }]
             : [{ texto: 'Ver su venta', desglose: l.route_code }],
@@ -148,7 +154,7 @@ export function avisosDeRevision(
     const rutas = ls.map((l) => l.route_code).sort(compararParaOrden);
     const nombres = ls.map((l) => l.beneficiario_nombre?.trim()).filter((x): x is string => !!x);
     out.push({
-      clave: `inactiva-${z}`, rutas,
+      clave: `inactiva-${z}`, rutas, decide: false,
       titulo: `${rutas.length > 1 ? 'Rutas' : 'Ruta'} ${lista(rutas)} · ${z} — su configuración está inactiva`,
       explica: `${nombres.length ? lista(nombres) + ' no cobran' : 'No cobran'} por ${rutas.length > 1 ? 'estas rutas' : 'esta ruta'}. Si siguen trabajándolas, se activan en Quién cobra.`,
       acciones: [{ texto: 'Abrir Quién cobra', ruta: '/comercial/comisiones/quien-cobra' }],
@@ -170,11 +176,11 @@ export function avisosDeRevision(
     const total = [...sup.values()].reduce((s, c) => s + c, 0) / 100;
     const sinDeduccion = deduccion ? (deduccion.detalle.split(':')[1] ?? '').split('·').filter((x) => x.trim()).length : 0;
     out.push({
-      clave: 'supervisores', rutas: [],
+      clave: 'supervisores', rutas: [], decide: false,
       titulo: `Supervisores — ${money(total)} sin camino de pago`,
-      explica: `El motor les calcula esa cantidad a ${sup.size} ${sup.size === 1 ? 'persona' : 'personas'}, y la autorización no genera su solicitud de gasto: falta saber cómo se les paga hoy.`
-        + (sinDeduccion ? ` A ${sinDeduccion} no se les ha cargado su deducción, así que lo que reciben de verdad está sin medir.` : ''),
-      acciones: [{ texto: 'Ver a los supervisores', ancla: 'cmx-supervisores' }],
+      explica: `Es lo que les toca a ${sup.size} ${sup.size === 1 ? 'persona' : 'personas'}, y la autorización no genera su solicitud de gasto: falta saber cómo se les paga hoy.`
+        + (sinDeduccion ? ` A ${sinDeduccion} no se les ha cargado su deducción, así que todavía no se sabe cuánto reciben.` : ''),
+      acciones: [{ texto: 'Ver a quién se le paga', ancla: 'cmx-a-quien' }],
     });
   }
 
@@ -190,7 +196,7 @@ export function avisosDeRevision(
   for (const x of g) {
     if (x.gate === 'deduccion_configurada' || x.estado === 'pasa' || x.estado === 'bloquea') continue;
     out.push({
-      clave: `gate-${x.gate}`, rutas: [],
+      clave: `gate-${x.gate}`, rutas: [], decide: false,
       titulo: NOMBRE[x.gate] ?? x.gate.replace(/_/g, ' '),
       explica: x.estado === 'no_medido' ? `No se pudo medir: ${detalleGate(x.detalle)}.` : `${detalleGate(x.detalle)}.`.replace(/^./, (c) => c.toUpperCase()),
       acciones: [],
@@ -237,6 +243,47 @@ export function zonasDeChoferes<L extends CommissionLine>(lines: readonly L[]): 
   }
   // Ruta directa primero, después vecinal; dentro, por zona.
   return out.sort((a, b) => (a.familia === b.familia ? a.titulo.localeCompare(b.titulo, 'es') : a.familia === 'ruta_directa' ? -1 : 1));
+}
+
+// ── A quién se le paga ──────────────────────────────────────────────────────────────────
+
+export interface RenglonDePago {
+  clave: string;
+  /** Vacío si la ruta cobra y no tiene chofer en el padrón. */
+  nombre: string;
+  rutas: string;
+  zona: string;
+  aPagar: number;
+  esSupervisor: boolean;
+  /** El renglón del chofer, para abrir su desglose. Un supervisor suma varias rutas: no lleva. */
+  linea: CommissionLine | null;
+}
+
+/**
+ * `[RD.C3.17]` Una sola lista: cada chofer que cobra y cada supervisor una vez, con sus rutas. Suma
+ * exactamente lo mismo que `aPagar()`: lo que no cobra (con motivo) no está, y queda en lo resuelto.
+ */
+export function aQuienSePaga(lines: readonly CommissionLine[]): RenglonDePago[] {
+  const choferes: RenglonDePago[] = [];
+  const sup = new Map<string, RenglonDePago & { _rutas: string[]; _c: number }>();
+  for (const l of lines) {
+    if (l.motivo_no_pago) continue;
+    const nombre = l.beneficiario_nombre?.trim() ?? '';
+    if (l.beneficiario === 'chofer') {
+      choferes.push({ clave: `c-${l.route_code}`, nombre, rutas: l.route_code, zona: ZONA(l.zona), aPagar: cent(l.a_pagar) / 100, esSupervisor: false, linea: l });
+    } else {
+      const k = nombre || `sin nombre ${l.route_code}`;
+      const s = sup.get(k) ?? { clave: `s-${k}`, nombre, rutas: '', zona: ZONA(l.zona), aPagar: 0, esSupervisor: true, linea: null, _rutas: [], _c: 0 };
+      s._rutas.push(l.route_code);
+      s._c += cent(l.a_pagar);
+      sup.set(k, s);
+    }
+  }
+  choferes.sort((a, b) => a.zona.localeCompare(b.zona, 'es') || compararParaOrden(a.rutas, b.rutas));
+  const sups = [...sup.values()]
+    .map(({ _rutas, _c, ...s }) => ({ ...s, rutas: _rutas.sort(compararParaOrden).join(' · '), aPagar: _c / 100 }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  return [...choferes, ...sups];
 }
 
 // ── Las cuatro cifras ───────────────────────────────────────────────────────────────────

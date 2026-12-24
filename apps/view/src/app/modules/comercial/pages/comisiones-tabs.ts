@@ -12,7 +12,7 @@ import { Permission } from '../../../core/constants/permissions';
  * cada pantalla. Cambiar quién ve las reglas sería otra decisión, no parte del corte.
  */
 export const COMISIONES_TABS: PageTab[] = [
-  { label: 'Quincena', route: '/comercial/comisiones', icon: 'pi pi-calendar', permission: Permission.COMMERCIAL_COMMISSIONS_VER },
+  { label: 'Catorcena', route: '/comercial/comisiones', icon: 'pi pi-calendar', permission: Permission.COMMERCIAL_COMMISSIONS_VER },
   // [RD.C3.11] El ensayo de las solicitudes de gasto: sólo lee, con la misma llave de ver.
   { label: 'Solicitudes', route: '/comercial/comisiones/solicitudes', icon: 'pi pi-file', permission: Permission.COMMERCIAL_COMMISSIONS_VER },
   { label: 'Bono por objetivo', route: '/comercial/comisiones/objetivo', icon: 'pi pi-flag', permission: Permission.COMMERCIAL_COMMISSIONS_VER },

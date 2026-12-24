@@ -1,9 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { TableModule } from 'primeng/table';
+import { ButtonModule } from 'primeng/button';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
+import { motivoComisiones } from './comisiones-comun';
 import {
   ComercialService,
   type CommissionDesglose,
@@ -33,13 +35,13 @@ import {
 @Component({
   selector: 'app-comisiones-desglose',
   standalone: true,
-  imports: [TableModule, LoadStateComponent, MetricStripComponent, FreshnessPillComponent, ContextHelpComponent],
+  imports: [ButtonModule, TableModule, LoadStateComponent, MetricStripComponent, FreshnessPillComponent, ContextHelpComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="dg">
       <!-- Nivel 0: la respuesta -->
       <section class="dg-answer" aria-label="Lo que se paga">
-        <app-metric-strip [items]="tira()" ariaLabel="Lo que cobra este chofer" />
+        <app-metric-strip [items]="tira()" [instant]="true" ariaLabel="Lo que cobra este chofer" />
         <p class="dg-frase">{{ frase() }}</p>
         <div class="dg-meta">
           <app-freshness-pill measures="data" [since]="ventaMedida()" label="Venta medida" [staleAfterSec]="172800" />
@@ -52,76 +54,15 @@ import {
           <!-- Nivel 1: la escalera -->
           <section class="dg-sec" aria-labelledby="dg-escalera">
             <h3 id="dg-escalera" class="dg-h">Cómo se llega a la cifra</h3>
-            <table class="surf-table surf-table--plain dg-escalera">
-              <tbody>
-                <tr>
-                  <th scope="row">Venta del periodo</th>
-                  <td class="comm-num">{{ money(linea().venta) }}</td>
-                  <td class="dg-nota">{{ linea().dias_con_venta ?? '—' }} día(s) con venta de {{ linea().dias_esperados ?? '?' }} esperados · {{ ticketsTotal() }} tickets</td>
+            <p-table [value]="escalera()" dataKey="rotulo" size="small" class="surf-table surf-table--plain dg-escalera">
+              <ng-template #body let-f>
+                <tr [class.dg-off]="f.apagado" [class.dg-total]="f.total">
+                  <th scope="row">{{ f.rotulo }}</th>
+                  <td class="comm-num">{{ f.valor }}</td>
+                  <td class="dg-nota">{{ f.nota }}@if (f.mal) { <strong class="dg-bad">{{ f.mal }}</strong> }</td>
                 </tr>
-                @if (d.escala?.gate_field === 'markup') {
-                  <tr>
-                    <th scope="row">Markup sobre costo</th>
-                    <td class="comm-num">{{ pct(linea().markup_sobre_costo_pct) }}%</td>
-                    <td class="dg-nota">el tabulador de esta familia se elige por markup, no por venta</td>
-                  </tr>
-                }
-                <tr>
-                  <th scope="row">Escalón del tabulador</th>
-                  <td class="comm-num">{{ escalon() ? pct(escalon()!.pct) + '%' : 'ninguno' }}</td>
-                  <td class="dg-nota">
-                    @if (escalon(); as e) {
-                      de {{ cifraGate(e.min_amount) }} a {{ e.max_amount == null ? 'sin tope' : cifraGate(e.max_amount) }}
-                    } @else if (d.escala) {
-                      no alcanzó el primero, que empieza en {{ cifraGate(d.escala.escalones[0]?.min_amount) }}
-                    } @else {
-                      sin tabulador vigente para esta familia
-                    }
-                  </td>
-                </tr>
-                @if (escalon(); as e) {
-                  <tr>
-                    <th scope="row">Comisión de la ruta</th>
-                    <td class="comm-num">{{ money(comisionRuta()) }}</td>
-                    <td class="dg-nota">{{ pct(e.pct) }}% × {{ nombreBase() }} {{ money(base()) }}</td>
-                  </tr>
-                  <tr>
-                    <th scope="row">Parte del chofer</th>
-                    <td class="comm-num">{{ money(linea().comision) }}</td>
-                    <td class="dg-nota">
-                      {{ pct(100 - (d.escala?.share_supervisor_pct ?? 0)) }}% de la comisión; el {{ pct(d.escala?.share_supervisor_pct) }}% es del supervisor
-                      @if (!cuadraComision()) { · <strong class="dg-bad">no cuadra con la línea: la cuenta da {{ money(parteChofer()) }}</strong> }
-                    </td>
-                  </tr>
-                }
-                @for (b of bonosEval(); track b.nombre) {
-                  <tr [class.dg-off]="!b.cumplio">
-                    <th scope="row">{{ b.cumplio ? '+' : '' }} Bono «{{ b.nombre }}»</th>
-                    <td class="comm-num">{{ b.cumplio ? money(b.monto) : '—' }}</td>
-                    <td class="dg-nota">
-                      {{ b.cumplio ? 'cumplió' : 'no cumplió' }}: {{ b.metrica }} {{ b.comparador }} {{ b.metrica === 'markup' ? pct(b.umbral) + '%' : money(b.umbral) }}
-                      @if (!b.cumplio && b.falta != null) { · le faltaron {{ money(b.falta) }} }
-                      @if (b.solo_esta_ruta) { · sólo de esta ruta }
-                    </td>
-                  </tr>
-                }
-                @if (linea().nomina_banco) {
-                  <tr>
-                    <th scope="row">− Nómina de banco</th>
-                    <td class="comm-num">−{{ money(linea().nomina_banco) }}</td>
-                    <td class="dg-nota">el sueldo que ya se deposita por banco se descuenta de la comisión</td>
-                  </tr>
-                }
-                <tr class="dg-total">
-                  <th scope="row">= A pagar</th>
-                  <td class="comm-num">{{ linea().motivo_no_pago ? '$0.00' : money(linea().a_pagar) }}</td>
-                  <td class="dg-nota">
-                    @if (linea().motivo_no_pago) { no paga: {{ motivoTexto() }} }
-                    @else if (!cuadraTotal()) { <strong class="dg-bad">la suma de arriba da {{ money(totalEscalera()) }}, no lo de la línea</strong> }
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+              </ng-template>
+            </p-table>
             @if (siguiente(); as s) {
               <p class="dg-nota dg-sig">Para el siguiente escalón ({{ pct(s.pct) }}%) le faltaron {{ cifraGate(s.falta) }}.</p>
             }
@@ -129,55 +70,58 @@ import {
 
           <!-- El tabulador completo, con el escalón marcado por texto y no sólo por color -->
           @if (d.escala; as esc) {
-            <section class="dg-sec" aria-labelledby="dg-tab">
-              <h3 id="dg-tab" class="dg-h">Tabulador {{ esc.code }}</h3>
+            <section class="dg-sec dt-scope" aria-labelledby="dg-tab">
+              <h3 id="dg-tab" class="dg-h">Tabulador {{ esc.gate_field === 'markup' ? 'vecinal' : 'de Ruta Directa' }}</h3>
               @if (esc.origen === 'vigente_al_cierre') {
-                <p class="dg-nota">Esta corrida no guardó con qué tabulador se calculó: se muestra el vigente al cierre de la quincena.</p>
+                <p class="dg-nota">No quedó guardado con qué tabulador se calculó: se muestra el vigente al cierre de la catorcena.</p>
               }
-              <table class="surf-table surf-table--plain dg-tabulador">
-                <thead><tr><th scope="col" class="comm-num">Desde</th><th scope="col" class="comm-num">Hasta</th><th scope="col" class="comm-num">%</th><th scope="col"></th></tr></thead>
-                <tbody>
-                  @for (t of esc.escalones; track t.min_amount) {
-                    <tr [class.dg-sel]="t === escalon()">
-                      <td class="comm-num">{{ cifraGate(t.min_amount) }}</td>
-                      <td class="comm-num">{{ t.max_amount == null ? 'sin tope' : cifraGate(t.max_amount) }}</td>
-                      <td class="comm-num">{{ pct(t.pct) }}</td>
-                      <td>{{ t === escalon() ? 'aquí cayó' : '' }}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
+              <p-table [value]="esc.escalones" size="small" class="surf-table surf-table--plain dt-stack">
+                <ng-template #header>
+                  <tr><th scope="col" class="comm-num">Desde</th><th scope="col" class="comm-num">Hasta</th><th scope="col" class="comm-num">Paga</th><th scope="col">Aquí cayó</th></tr>
+                </ng-template>
+                <ng-template #body let-t>
+                  <tr [class.dg-sel]="t === escalon()">
+                    <td role="cell" class="comm-num" data-label="Desde">{{ cifraGate(t.min_amount) }}</td>
+                    <td role="cell" class="comm-num" data-label="Hasta">{{ t.max_amount == null ? 'sin tope' : cifraGate(t.max_amount) }}</td>
+                    <td role="cell" class="comm-num" data-label="Paga">{{ pct(t.pct) }}%</td>
+                    <td role="cell" data-label="Aquí cayó">@if (t === escalon()) { <i class="pi pi-check" aria-hidden="true"></i> Sí }</td>
+                  </tr>
+                </ng-template>
+              </p-table>
             </section>
           }
 
           <!-- Nivel 2 y 3: los días, sus tickets y sus renglones -->
-          <section class="dg-sec" aria-labelledby="dg-dias">
+          <section class="dg-sec dt-scope" aria-labelledby="dg-dias">
             <h3 id="dg-dias" class="dg-h">Venta por día</h3>
             @if (!cuadraDias()) {
               <p class="dg-aviso" role="status">
-                La corrida usó {{ money(linea().venta) }} y hoy la fuente suma {{ money(sumaDias()) }}:
-                llegó o cambió venta después de calcular. Hay que recalcular antes de aprobar.
+                Se calculó con {{ money(linea().venta) }} y hoy la venta suma {{ money(sumaDias()) }}:
+                llegó o cambió venta después. Hay que recalcular antes de autorizar.
               </p>
             }
-            <p-table [value]="d.dias" dataKey="dia" size="small" class="surf-table surf-table--plain surf-table--sticky dg-dias">
+            <p-table [value]="d.dias" dataKey="dia" size="small" class="surf-table surf-table--plain surf-table--sticky dt-stack dg-dias">
               <ng-template #header>
                 <tr>
-                  <th scope="col">Día</th><th scope="col" class="comm-num">Tickets</th>
-                  <th scope="col" class="comm-num">Venta</th><th scope="col" class="comm-num">Subtotal</th><th scope="col">Fuente</th>
+                  <th scope="col" pSortableColumn="dia">Día <p-sort-icon field="dia" /></th>
+                  <th scope="col" class="comm-num" pSortableColumn="tickets">Tickets <p-sort-icon field="tickets" /></th>
+                  <th scope="col" class="comm-num" pSortableColumn="venta">Venta con impuestos <p-sort-icon field="venta" /></th>
+                  <th scope="col" class="comm-num" pSortableColumn="subtotal">Subtotal sin impuestos <p-sort-icon field="subtotal" /></th>
+                  <th scope="col">De dónde sale</th>
                 </tr>
               </ng-template>
               <ng-template #body let-x>
                   <tr>
-                    <td>
-                      <button type="button" class="dg-tog" [attr.aria-expanded]="diaAbierto() === x.dia" (click)="toggleDia(x.dia)">
+                    <td role="cell" data-label="Día">
+                      <button type="button" pButton severity="secondary" [text]="true" size="small" class="dg-tog" [attr.aria-expanded]="diaAbierto() === x.dia" (click)="toggleDia(x.dia)">
                         <i class="pi" [class.pi-chevron-right]="diaAbierto() !== x.dia" [class.pi-chevron-down]="diaAbierto() === x.dia" aria-hidden="true"></i>
                         {{ diaLargo(x.dia) }}
                       </button>
                     </td>
-                    <td class="comm-num">{{ x.tickets ?? '—' }}</td>
-                    <td class="comm-num">{{ money(x.venta) }}</td>
-                    <td class="comm-num">{{ money(x.subtotal) }}</td>
-                    <td class="dg-nota">{{ fuente(x.fuentes_dia) }}</td>
+                    <td role="cell" class="comm-num" data-label="Tickets">{{ x.tickets ?? '—' }}</td>
+                    <td role="cell" class="comm-num" data-label="Venta con impuestos">{{ money(x.venta) }}</td>
+                    <td role="cell" class="comm-num" data-label="Subtotal sin impuestos">{{ money(x.subtotal) }}</td>
+                    <td role="cell" class="dg-nota" data-label="De dónde sale">{{ fuente(x.fuentes_dia) }}</td>
                   </tr>
                   @if (diaAbierto() === x.dia) {
                     <tr class="dg-nested"><td colspan="5">
@@ -186,67 +130,74 @@ import {
                         @if (!cuadraTicketsDia(x.venta)) {
                           <p class="dg-aviso" role="status">Los tickets suman {{ money(sumaTickets()) }} y el día {{ money(x.venta) }}.</p>
                         }
-                        <table class="surf-table surf-table--plain dg-tickets">
-                          <thead><tr>
-                            <th scope="col">Folio</th><th scope="col">Cliente</th>
-                            <th scope="col" class="comm-num">Renglones</th><th scope="col" class="comm-num">Venta</th>
-                          </tr></thead>
-                          <tbody>
-                            @for (t of tickets(); track t.clave) {
-                              <tr>
-                                <td>
-                                  <button type="button" class="dg-tog" [attr.aria-expanded]="ticketAbierto() === t.clave" (click)="toggleTicket(t.clave)">
-                                    <i class="pi" [class.pi-chevron-right]="ticketAbierto() !== t.clave" [class.pi-chevron-down]="ticketAbierto() === t.clave" aria-hidden="true"></i>
-                                    <span class="dg-mono">{{ t.consecutivo }}</span>
-                                  </button>
-                                </td>
-                                <td>{{ t.cliente || 'sin clave' }}</td>
-                                <td class="comm-num">{{ t.renglones.length }}</td>
-                                <td class="comm-num">{{ money(t.venta) }}</td>
-                              </tr>
-                              @if (ticketAbierto() === t.clave) {
-                                <tr class="dg-nested"><td colspan="4">
-                                  <table class="surf-table surf-table--plain dg-renglones">
-                                    <thead><tr>
+                        <p-table [value]="tickets()" dataKey="clave" size="small" class="surf-table surf-table--plain">
+                          <ng-template #header>
+                            <tr>
+                              <th scope="col" pSortableColumn="consecutivo">Folio <p-sort-icon field="consecutivo" /></th>
+                              <th scope="col" pSortableColumn="cliente">Cliente <p-sort-icon field="cliente" /></th>
+                              <th scope="col" class="comm-num">Renglones</th>
+                              <th scope="col" class="comm-num" pSortableColumn="venta">Venta con impuestos <p-sort-icon field="venta" /></th>
+                            </tr>
+                          </ng-template>
+                          <ng-template #body let-t>
+                            <tr>
+                              <td>
+                                <button type="button" pButton severity="secondary" [text]="true" size="small" class="dg-tog" [attr.aria-expanded]="ticketAbierto() === t.clave" (click)="toggleTicket(t.clave)">
+                                  <i class="pi" [class.pi-chevron-right]="ticketAbierto() !== t.clave" [class.pi-chevron-down]="ticketAbierto() === t.clave" aria-hidden="true"></i>
+                                  <span class="dg-mono">{{ t.consecutivo }}</span>
+                                </button>
+                              </td>
+                              <td>{{ t.cliente || 'sin clave' }}</td>
+                              <td class="comm-num">{{ t.renglones.length }}</td>
+                              <td class="comm-num">{{ money(t.venta) }}</td>
+                            </tr>
+                            @if (ticketAbierto() === t.clave) {
+                              <tr class="dg-nested"><td colspan="4">
+                                <p-table [value]="t.renglones" size="small" class="surf-table surf-table--plain">
+                                  <ng-template #header>
+                                    <tr>
                                       <th scope="col">SKU</th><th scope="col">Producto</th><th scope="col">Unidad</th>
-                                      <th scope="col" class="comm-num">Cantidad</th><th scope="col" class="comm-num">Precio</th><th scope="col" class="comm-num">Venta</th>
-                                    </tr></thead>
-                                    <tbody>
-                                      @for (r of t.renglones; track $index) {
-                                        <tr>
-                                          <td class="dg-mono">{{ r.sku }}</td>
-                                          <td>{{ r.producto || '—' }}</td>
-                                          <td>{{ r.unidad || '—' }}</td>
-                                          <td class="comm-num">{{ r.qty }}</td>
-                                          <td class="comm-num">{{ money(r.precio_unitario) }}</td>
-                                          <td class="comm-num">{{ money(r.venta) }}</td>
-                                        </tr>
-                                      }
-                                    </tbody>
-                                  </table>
-                                </td></tr>
-                              }
+                                      <th scope="col" class="comm-num" pSortableColumn="qty">Cantidad <p-sort-icon field="qty" /></th>
+                                      <th scope="col" class="comm-num" pSortableColumn="precio_unitario">Precio con impuestos <p-sort-icon field="precio_unitario" /></th>
+                                      <th scope="col" class="comm-num" pSortableColumn="venta">Venta con impuestos <p-sort-icon field="venta" /></th>
+                                    </tr>
+                                  </ng-template>
+                                  <ng-template #body let-r>
+                                    <tr>
+                                      <td class="dg-mono">{{ r.sku }}</td>
+                                      <td>{{ r.producto || '—' }}</td>
+                                      <td>{{ r.unidad || '—' }}</td>
+                                      <td class="comm-num">{{ r.qty }}</td>
+                                      <td class="comm-num">{{ money(r.precio_unitario) }}</td>
+                                      <td class="comm-num">{{ money(r.venta) }}</td>
+                                    </tr>
+                                  </ng-template>
+                                  <ng-template #footer>
+                                    <tr><td colspan="5">Total del ticket</td><td class="comm-num">{{ money(t.venta) }}</td></tr>
+                                  </ng-template>
+                                </p-table>
+                              </td></tr>
                             }
-                          </tbody>
-                        </table>
+                          </ng-template>
+                          <ng-template #footer>
+                            <tr><td colspan="3">Total · {{ tickets().length }} tickets</td><td class="comm-num">{{ money(sumaTickets()) }}</td></tr>
+                          </ng-template>
+                        </p-table>
                       </app-load-state>
                     </td></tr>
                   }
               </ng-template>
               <ng-template #footer>
                 <tr>
-                  <td>{{ d.dias.length }} día(s)</td>
+                  <td>Total · {{ d.dias.length }} {{ d.dias.length === 1 ? 'día' : 'días' }}</td>
                   <td class="comm-num">{{ ticketsTotal() }}</td>
                   <td class="comm-num">{{ money(sumaDias()) }}</td>
                   <td class="comm-num">{{ money(sumaSubtotal()) }}</td>
-                  <td class="dg-nota">{{ cuadraDias() ? 'igual a la corrida' : 'distinto de la corrida' }}</td>
+                  <td class="dg-nota">{{ cuadraDias() ? 'igual a lo calculado' : 'distinto de lo calculado' }}</td>
                 </tr>
               </ng-template>
             </p-table>
-            <p class="dg-nota">
-              Venta = con IVA e IEPS, la que decide el escalón. Subtotal = sin impuestos, sobre el que se calcula
-              el porcentaje; existe por día, no por renglón. El cliente llega con su clave: el envío desde la camioneta no trae el nombre.
-            </p>
+            <p class="dg-nota">La venta con impuestos decide el escalón; el porcentaje se paga sobre el subtotal. El cliente sale con su clave: la camioneta no manda el nombre.</p>
           </section>
         }
       </app-load-state>
@@ -254,7 +205,7 @@ import {
   `,
   styles: [`
     :host { display: block; }
-    .dg { display: flex; flex-direction: column; gap: var(--sp-6); }
+    .dg { display: flex; flex-direction: column; gap: var(--sp-6); min-width: 0; container: desglose / inline-size; }
     .dg-answer { display: flex; flex-direction: column; gap: var(--sp-2); }
     .dg-meta { display: flex; align-items: center; gap: var(--sp-3); }
     .dg-frase { margin: 0; font-size: var(--fs-body); color: var(--fg-2); max-width: 70ch; }
@@ -262,19 +213,27 @@ import {
     .dg-h { margin: 0; font-size: var(--fs-h3); font-weight: 600; color: var(--fg-1); }
     .dg-nota { font-size: var(--fs-sm); color: var(--fg-3); }
     .dg-sig { margin: 0; }
-    .dg-escalera th { text-align: left; font-weight: 500; color: var(--fg-2); white-space: nowrap; }
+    .dg-escalera th { text-align: left; border-bottom: 1px solid var(--border-color); font-weight: 500; color: var(--fg-2); white-space: nowrap; }
     .dg-escalera .dg-total th, .dg-escalera .dg-total td.comm-num { font-weight: 700; color: var(--fg-1); }
     .dg-off th, .dg-off td { color: var(--fg-3); }
     .dg-sel td { font-weight: 600; color: var(--fg-1); background: var(--overlay-selected); }
     .dg-bad { color: var(--bad-fg); }
-    .dg-aviso { margin: 0; font-size: var(--fs-sm); color: var(--warn-fg); }
-    .dg-tog { display: inline-flex; align-items: center; gap: var(--sp-2); background: none; border: 0; padding: 0;
-      font: inherit; color: var(--fg-1); cursor: pointer; }
-    .dg-tog:focus-visible { outline: 2px solid var(--action, currentColor); outline-offset: 2px; }
+    .dg-aviso { margin: 0; font-size: var(--fs-sm); color: var(--warn-soft-fg); }
+    .dg-tog { padding-inline: var(--sp-1); }
+    .dg th.comm-num, .dg td.comm-num { text-align: right; }
+    .dg-sec + .dg-sec { margin-top: var(--sp-6); }
     .dg-tog .pi { font-size: var(--fs-xs); color: var(--fg-3); }
     .dg-nested > td { padding-left: var(--sp-6); background: var(--surface-ground); }
     .dg-mono { font-variant-numeric: tabular-nums; }
     .dg-dias tfoot td { font-weight: 600; }
+    .dg-nested > td { overflow-x: auto; }
+    /* En celular la explicación baja a su propio renglón: a un lado se salía del panel. */
+    @container desglose (max-width: 34rem) {
+      .dg-escalera tr { display: grid; grid-template-columns: 1fr auto; column-gap: var(--sp-3); padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color); }
+      .dg-escalera tr > th, .dg .dg-escalera tr > td.comm-num, .dg .dg-escalera tr > td.dg-nota { border: 0; padding: 0; height: auto; }
+      .dg-escalera th { white-space: normal; }
+      .dg-escalera td.dg-nota { grid-column: 1 / -1; }
+    }
   `],
 })
 export class ComisionesDesgloseComponent {
@@ -309,7 +268,7 @@ export class ComisionesDesgloseComponent {
     this.diaAbierto.set(null); this.ticketAbierto.set(null); this.tickets.set([]);
     this.svc.commissionDesglose(l.route_code, periodId, l.scale_id).subscribe({
       next: (d) => { this.d.set(d); this.cargando.set(false); },
-      error: (e) => { this.error.set(e?.error?.message ?? 'No se pudo cargar el desglose'); this.cargando.set(false); },
+      error: (e) => { this.error.set(motivoComisiones(e, 'leer el desglose')); this.cargando.set(false); },
     });
   }
 
@@ -319,7 +278,7 @@ export class ComisionesDesgloseComponent {
     this.errorTickets.set(null); this.cargandoTickets.set(true);
     this.svc.commissionDesgloseTickets(this.linea().route_code, dia).subscribe({
       next: (r) => { if (this.diaAbierto() === dia) { this.tickets.set(r.tickets); this.cargandoTickets.set(false); } },
-      error: (e) => { this.errorTickets.set(e?.error?.message ?? 'No se pudieron cargar los tickets'); this.cargandoTickets.set(false); },
+      error: (e) => { this.errorTickets.set(motivoComisiones(e, 'leer los tickets de ese día')); this.cargandoTickets.set(false); },
     });
   }
 
@@ -333,8 +292,8 @@ export class ComisionesDesgloseComponent {
     const e = this.escalon();
     const share = Number(this.d()?.escala?.share_supervisor_pct) || 0;
     return [
-      { label: 'A pagar', value: l.motivo_no_pago ? 0 : Number(l.a_pagar) || 0, format: 'currency2' },
-      { label: 'Venta del periodo', value: Number(l.venta) || 0, format: 'currency2' },
+      { label: 'A pagar, sin impuestos', value: l.motivo_no_pago ? 0 : Number(l.a_pagar) || 0, format: 'currency2' },
+      { label: 'Venta con impuestos', value: this.money(l.venta), format: 'text' },
       { label: '% del chofer', value: e ? `${this.pct(e.pct * (1 - share / 100))}%` : '—', format: 'text',
         sub: e ? `de ${this.pct(e.pct)}% del tabulador` : undefined },
       { label: 'Días con venta', value: `${l.dias_con_venta ?? '—'} de ${l.dias_esperados ?? '?'}`, format: 'text' },
@@ -385,6 +344,41 @@ export class ComisionesDesgloseComponent {
     });
   });
 
+  /** La escalera, renglón por renglón, en el orden en que se decide. `mal` = la cuenta no da lo guardado. */
+  readonly escalera = computed(() => {
+    const l = this.linea();
+    const d = this.d();
+    const filas: { rotulo: string; valor: string; nota: string; mal?: string; apagado?: boolean; total?: boolean }[] = [];
+    if (!d) return filas;
+    filas.push({ rotulo: 'Venta con impuestos', valor: this.money(l.venta),
+      nota: `${l.dias_con_venta ?? '—'} días con venta; en su plaza hubo ${l.dias_esperados ?? '—'} · ${this.ticketsTotal()} tickets` });
+    const esc = d.escala;
+    if (esc?.gate_field === 'markup') {
+      filas.push({ rotulo: 'Markup sobre costo', valor: `${this.pct(l.markup_sobre_costo_pct)}%`, nota: 'en las vecinales el escalón lo decide el markup, no la venta' });
+    }
+    const e = this.escalon();
+    filas.push({ rotulo: 'Escalón del tabulador', valor: e ? `${this.pct(e.pct)}%` : 'ninguno',
+      nota: e ? `de ${this.cifraGate(e.min_amount)} a ${e.max_amount == null ? 'sin tope' : this.cifraGate(e.max_amount)}`
+        : esc ? `no alcanzó el primero, que empieza en ${this.cifraGate(esc.escalones[0]?.min_amount)}` : 'no hay tabulador vigente para este tipo de ruta' });
+    if (e) {
+      const sup = Number(esc?.share_supervisor_pct) || 0;
+      filas.push({ rotulo: 'Comisión de la ruta', valor: this.money(this.comisionRuta()), nota: `${this.pct(e.pct)}% ${this.nombreBase() === 'el subtotal' ? 'del subtotal' : 'de la venta'}, ${this.money(this.base())}` });
+      filas.push({ rotulo: 'Parte del chofer', valor: this.money(l.comision), nota: `${this.pct(100 - sup)}% de la comisión; el ${this.pct(sup)}% es del supervisor`,
+        ...(this.cuadraComision() ? {} : { mal: ` · la cuenta da ${this.money(this.parteChofer())}` }) });
+    }
+    for (const b of this.bonosEval()) {
+      const meta = b.metrica === 'markup' ? `${this.pct(b.umbral)}% de markup` : `${this.money(b.umbral)} de venta`;
+      filas.push({ rotulo: `${b.cumplio ? '+ ' : ''}Bono «${b.nombre}»`, valor: b.cumplio ? this.money(b.monto) : '—', apagado: !b.cumplio,
+        nota: `${b.cumplio ? 'cumplió' : 'no cumplió'}: pide ${b.comparador === 'gte' || b.comparador === '>=' ? 'al menos' : 'más de'} ${meta}`
+          + (!b.cumplio && b.falta != null ? ` · le faltaron ${this.money(b.falta)}` : '') + (b.solo_esta_ruta ? ' · sólo de esta ruta' : '') });
+    }
+    if (l.nomina_banco) filas.push({ rotulo: '− Nómina de banco', valor: `−${this.money(l.nomina_banco)}`, nota: 'lo que ya se le deposita se descuenta de la comisión' });
+    filas.push({ rotulo: '= A pagar', valor: l.motivo_no_pago ? this.money(0) : this.money(l.a_pagar), total: true,
+      nota: l.motivo_no_pago ? `no cobra: ${this.motivoTexto()}` : '',
+      ...(!l.motivo_no_pago && !this.cuadraTotal() ? { mal: `la suma de arriba da ${this.money(this.totalEscalera())}` } : {}) });
+    return filas;
+  });
+
   readonly totalEscalera = computed(() => {
     const l = this.linea();
     return (Number(l.comision) || 0) + (Number(l.bonos) || 0) - (Number(l.nomina_banco) || 0);
@@ -402,7 +396,7 @@ export class ComisionesDesgloseComponent {
   readonly frase = computed(() => {
     const l = this.linea();
     const e = this.escalon();
-    if (l.motivo_no_pago) return `No cobra esta quincena: ${this.motivoTexto() || l.motivo_no_pago}.`;
+    if (l.motivo_no_pago) return `No cobra esta catorcena: ${this.motivoTexto() || l.motivo_no_pago}.`;
     if (!e) return 'Vendió ' + this.money(l.venta) + ' con impuestos.';
     const bonos = Number(l.bonos) ? `, más ${this.money(l.bonos)} de bonos` : '';
     const nomina = Number(l.nomina_banco) ? `, menos ${this.money(l.nomina_banco)} de nómina de banco` : '';

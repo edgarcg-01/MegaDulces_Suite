@@ -107,6 +107,21 @@ export function porExplicar(pares: readonly Par[]): number {
   return pares.filter(pideExplicacion).length;
 }
 
+/**
+ * Con cuál tecleada se parece más esta solicitud: la que tiene más renglones iguales al centavo. Es una
+ * sugerencia y la persona la acepta; por eso pide al menos dos coincidencias y que ninguna otra la empate.
+ */
+export function sugerirPareja(
+  s: { renglones: readonly RenglonSuite[] },
+  tecleadas: readonly { proof_id: string; renglones: readonly { line_no: number; amount: number }[] }[],
+): { proof_id: string; coinciden: number } | null {
+  const orden = tecleadas
+    .map((t) => ({ proof_id: t.proof_id, coinciden: emparejar(s.renglones, t.renglones).filter((p) => p.como === 'centavo').length }))
+    .sort((a, b) => b.coinciden - a.coinciden);
+  if (!orden.length || orden[0].coinciden < 2 || orden[0].coinciden === orden[1]?.coinciden) return null;
+  return orden[0];
+}
+
 export function sumaTecleada(pares: readonly Par[]): number {
   return pesos(pares.reduce((s, p) => s + cent(p.tecleado?.amount ?? 0), 0));
 }

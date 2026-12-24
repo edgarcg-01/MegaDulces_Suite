@@ -4,9 +4,15 @@ import { Location } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TagModule } from 'primeng/tag';
 import { TableModule } from 'primeng/table';
+import { ButtonModule } from 'primeng/button';
 import { ToastModule } from 'primeng/toast';
 import { DialogModule } from 'primeng/dialog';
 import { InputNumberModule } from 'primeng/inputnumber';
+import { InputTextModule } from 'primeng/inputtext';
+import { TextareaModule } from 'primeng/textarea';
+import { SelectModule } from 'primeng/select';
+import { DatePickerModule } from 'primeng/datepicker';
+import { CheckboxModule } from 'primeng/checkbox';
 import { MessageService } from 'primeng/api';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -15,12 +21,18 @@ import { SegmentedComponent, SegOption } from '../../../shared/components/segmen
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
 import { COMISIONES_TABS } from './comisiones-tabs';
 import { ComisionesDefinicionesStore, ComisionesReglasFaltantesComponent } from '../components/comisiones-reglas-faltantes.component';
-import { CODIGO_VECINAL, dia, money, motivoComisiones, pct, pctSupervisorVigente } from './comisiones-comun';
+import {
+  aIso, CODIGO_VECINAL, compararParaOrden, dia, money, motivoComisiones, ordenarFilas, pct, pctSupervisorVigente, sumaEnCentavos,
+  zonaCorta,
+} from './comisiones-comun';
+import { filtrarPorBusqueda } from '@megadulces/ui-web';
+import { parseLocalDate } from '../../../core/utils/mx-date';
 import {
   ComercialService, CommissionUniverseRow, EscalasRD, FamiliaTabulador, PadronAvisoPagadas, PadronRuta,
   SupervisorNomina,
 } from '../comercial.service';
 import { Permission } from '../../../core/constants/permissions';
+import { nombrePropio } from '@megadulces/contracts/personas/nombre-propio';
 import { PermissionsService } from '../../../core/services/permissions.service';
 
 /**
@@ -34,7 +46,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 @Component({
   selector: 'app-comisiones-quien-cobra',
   standalone: true,
-  imports: [PageTabsComponent, ContextHelpComponent, SegmentedComponent, FormsModule, TagModule, TableModule, LoadStateComponent, ToastModule, DialogModule, InputNumberModule, ComisionesReglasFaltantesComponent],
+  imports: [ButtonModule, InputTextModule, TextareaModule, SelectModule, DatePickerModule, CheckboxModule, PageTabsComponent, ContextHelpComponent, SegmentedComponent, FormsModule, TagModule, TableModule, LoadStateComponent, ToastModule, DialogModule, InputNumberModule, ComisionesReglasFaltantesComponent],
   providers: [MessageService, ComisionesDefinicionesStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './comisiones.css',
@@ -53,100 +65,91 @@ import { PermissionsService } from '../../../core/services/permissions.service';
                 [header]="padronEditando() ? ('Ruta ' + padronEditando()!.route_code) : 'Dar de alta una ruta'">
         <form class="cm-form" (ngSubmit)="guardarPadron()">
           @if (!padronEditando()) {
-            <label class="cm-campo">
-              <span>Código de ruta</span>
-              <input type="text" name="route_code" inputmode="numeric"
-                     [(ngModel)]="fRuta" required />
-            </label>
-            <!-- [RD.103.2] La familia decide con que tabulador cobra. Un codigo vecinal no la
-                 deduce (2V001 cobra con el de Ruta Directa: la comision sigue al chofer), asi
-                 que se pide explicita; para los demas, Ruta Directa es lo que ya habia. -->
+            <div class="cm-campo">
+              <span id="q-ruta">Ruta</span>
+              <p-select name="route_code" [options]="opRuta()" optionLabel="label" optionValue="value"
+                        [ngModel]="fRuta() || null" (ngModelChange)="fRuta.set($event ?? '')"
+                        [editable]="true" placeholder="Elige o escribe el código"
+                        ariaLabelledBy="q-ruta" size="small" appendTo="body" />
+            </div>
+            <!-- [RD.103.2] La familia decide con qué tabulador cobra. Un código vecinal no la deduce (2V001 cobra
+                 con el de Ruta Directa), así que se pide; para los demás, Ruta Directa es lo que ya había. -->
             <div class="cm-campo">
               <span>Cobra con el tabulador de</span>
               <app-segmented [options]="familiasPadron" [value]="fFamilia() ?? ''"
                              (valueChange)="elegirFamiliaAlta($event)"
                              ariaLabel="Con qué tabulador cobra" />
               @if (familiaFaltante()) {
-                <span class="cm-muted cm-micro">
-                  {{ fRuta().trim() }} es un código vecinal: di con cuál cobra. Ruta Directa si la
-                  comisión sigue a un chofer de Ruta Directa.
-                </span>
+                <small class="cm-muted">La {{ fRuta().trim() }} es vecinal: di con cuál tabulador cobra.</small>
               }
             </div>
           }
 
           <p class="cm-form-sep">Quién</p>
           <label class="cm-campo"><span>Chofer</span>
-            <input type="text" name="chofer" [(ngModel)]="fChofer" /></label>
-          <label class="cm-campo"><span>Supervisor</span>
-            <input type="text" name="supervisor" [(ngModel)]="fSupervisor" /></label>
-          <label class="cm-campo"><span>Plaza o zona</span>
-            <input type="text" name="zona" [(ngModel)]="fZona" /></label>
+            <input pInputText pSize="small" type="text" name="chofer" autocomplete="off" [(ngModel)]="fChofer" /></label>
+          <div class="cm-campo"><span id="q-sup">Supervisor</span>
+            <p-select name="supervisor" [options]="opSupervisor()" [(ngModel)]="fSupervisor" [editable]="true"
+                      placeholder="Elige o escribe el nombre" ariaLabelledBy="q-sup" size="small" appendTo="body" /></div>
+          <div class="cm-campo"><span id="q-zona">Zona</span>
+            <p-select name="zona" [options]="opZona()" [(ngModel)]="fZona" [editable]="true"
+                      placeholder="Elige o escribe la zona" ariaLabelledBy="q-zona" size="small" appendTo="body" /></div>
 
-          <p class="cm-form-sep">Cuánto se le deduce</p>
+          <p class="cm-form-sep">Cuánto se le descuenta</p>
           <label class="cm-campo">
-            <span>Nómina de banco <span class="cm-muted">(se resta de la comisión)</span></span>
-            <input type="number" name="nomina" min="0" step="0.01" [(ngModel)]="fNomina" required />
+            <span>Nómina de banco por catorcena</span>
+            <p-inputnumber name="nomina" mode="decimal" prefix="$" locale="es-MX" [min]="0"
+                           [minFractionDigits]="2" [maxFractionDigits]="2" size="small" [(ngModel)]="fNomina" />
+            <small class="cm-muted">Se resta de su comisión.</small>
           </label>
 
           <p class="cm-form-sep">Desde cuándo y hasta cuándo</p>
-          <label class="cm-campo">
-            <span>Empieza a comisionar</span>
-            <input type="date" name="desde" [(ngModel)]="fDesde" />
-            <small class="cm-muted">
-              Vacío = desde siempre. Con fecha, las quincenas anteriores no le pagan.
-            </small>
+          <label class="cm-campo" for="q-desde">
+            <span>Empieza a cobrar</span>
+            <p-datepicker inputId="q-desde" name="desde" [ngModel]="fDesdeFecha()" (ngModelChange)="fDesde.set(aIso($event))"
+                          dateFormat="dd/mm/yy" [showIcon]="true" [showClear]="!!padronEditando()" size="small" appendTo="body" [fluid]="true" />
+            @if (padronEditando()) { <small class="cm-muted">Vacío: desde siempre.</small> }
           </label>
           @if (padronEditando()) {
-            <label class="cm-campo">
-              <span>Deja de comisionar</span>
-              <input type="date" name="hasta" [(ngModel)]="fHasta" />
-              <small class="cm-muted">
-                Es el último día en que cobra. Una baja a mitad de quincena paga la quincena
-                entera: el tabulador es escalonado y no se prorratea.
-              </small>
-            </label>
-            <label class="cm-campo cm-campo--check">
-              <input type="checkbox" name="activo" [(ngModel)]="fActivo" />
-              <span>Sigue activa</span>
-            </label>
+            <div class="cm-campo cm-campo--check">
+              <p-checkbox inputId="q-activo" name="activo" [binary]="true" [(ngModel)]="fActivo" />
+              <label for="q-activo">Sigue activa</label>
+            </div>
+            @if (esBaja() || fHasta()) {
+              <label class="cm-campo" for="q-hasta">
+                <span>Último día en que cobra</span>
+                <p-datepicker inputId="q-hasta" name="hasta" [ngModel]="fHastaFecha()" (ngModelChange)="fHasta.set(aIso($event))"
+                              dateFormat="dd/mm/yy" [showIcon]="true" [showClear]="true" size="small" appendTo="body" [fluid]="true" />
+                <small class="cm-muted">Si cae a media catorcena, esa catorcena se paga entera.</small>
+              </label>
+            }
           }
 
           <label class="cm-campo">
-            <span>Motivo {{ esBaja() ? '' : '(opcional)' }}</span>
-            <textarea name="notes" rows="2" [(ngModel)]="fNotas"></textarea>
-            @if (esBaja()) {
-              <small class="cm-muted">
-                Obligatorio en una baja: es lo único que va a explicar esta fila dentro de seis
-                meses, cuando alguien pregunte por qué esta ruta dejó de cobrar.
-              </small>
-            }
+            <span>Motivo {{ esBaja() ? 'de la baja' : '(opcional)' }}</span>
+            <textarea pTextarea name="notes" rows="2" [(ngModel)]="fNotas"></textarea>
           </label>
 
           @if (padronAviso(); as a) {
-            <div class="cm-gate bad">
+            <div class="cm-gate bad" role="alert">
               <strong><i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
-                Toca {{ a.quincenas }} quincena(s) ya pagada(s)</strong>
-              <p class="cm-micro">
-                {{ a.detalle }} — <strong>{{ a.pagado }}</strong>. Lo pagado no se recalcula solo,
-                pero si alguien corre «calcular desde», esas quincenas saldrían distintas.
-              </p>
-              <label class="cm-campo cm-campo--check">
-                <input type="checkbox" name="confirmar" [(ngModel)]="fConfirmar" />
-                <span>Sí, es justamente lo que estoy corrigiendo</span>
-              </label>
+                Toca {{ a.quincenas }} {{ a.quincenas === 1 ? 'catorcena ya pagada' : 'catorcenas ya pagadas' }}</strong>
+              <p class="cm-micro">{{ a.detalle }}: <strong>{{ a.pagado }}</strong>. Lo pagado no cambia, pero si se vuelven a calcular saldrían distintas.</p>
+              <div class="cm-campo cm-campo--check">
+                <p-checkbox inputId="q-confirmar" name="confirmar" [binary]="true" [(ngModel)]="fConfirmar" />
+                <label for="q-confirmar">Sí, es lo que estoy corrigiendo</label>
+              </div>
             </div>
           }
 
           @if (padronErr(); as e) {
-            <p class="cm-err"><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</p>
+            <p class="cm-err" role="alert"><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</p>
           }
 
           <div class="cm-form-pie">
-            <button type="button" class="cm-btn-sec" (click)="padronAbierto.set(false)">Cancelar</button>
-            <button type="submit" [disabled]="!formOk() || padronGuardando()"
-                    [class]="esBaja() ? 'cm-btn cm-btn--baja' : 'cm-btn'">
-              {{ padronGuardando() ? 'Guardando…' : (esBaja() ? 'Dar de baja' : 'Guardar') }}
+            <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="padronAbierto.set(false)">Cancelar</button>
+            <button type="submit" pButton size="small" [severity]="esBaja() ? 'danger' : 'primary'" [disabled]="!formOk() || padronGuardando()">
+              {{ padronGuardando() ? 'Guardando…' : (esBaja() ? 'Dar de baja' : 'Guardar ruta') }}
             </button>
           </div>
         </form>
@@ -154,255 +157,210 @@ import { PermissionsService } from '../../../core/services/permissions.service';
       <app-page-tabs [tabs]="tabsRD" />
       <app-page-tabs [tabs]="tabsComisiones" variant="underline" ariaLabel="Secciones de comisiones" />
       <header class="cm-head">
-        <div><h1>Comisiones de Ruta Directa</h1></div>
+        <div>
+          <h1>Quién cobra comisión</h1>
+          <p class="cm-sub">Las rutas que cobran, su chofer, su supervisor y lo que se les descuenta por nómina.</p>
+        </div>
         <app-context-help topic="comisiones-rd" />
+        @if (puedeGestionar()) {
+          <button type="button" pButton size="small" (click)="abrirAlta()">
+            <i class="pi pi-plus" aria-hidden="true"></i> Dar de alta una ruta
+          </button>
+        }
       </header>
 
-        <!-- [RD.80] El padron NO mira la corrida: mira quien esta dado de alta para cobrar
-             y si su fuente sigue viva. La pestana "No comisionan" no podia contestar esto
-             porque sale de las lineas del espejo del libro. -->
-        @if (padronHallazgos().length) {
-          <p class="cm-eyebrow cm-sec-t">Lo que no cuadra en el padrón · {{ padronHallazgos().length }}</p>
-        }
-        @if (padronEnRiesgo(); as n) {
-          <p class="cm-falto-grito">
-            <strong class="cm-neg">{{ n }}</strong>
-            ruta(s) <strong>cobran comision y su fuente no da senal</strong>.
-            El tabulador es escalonado: sin dias no se paga &laquo;un poco menos&raquo;,
-            se paga <strong class="cm-neg">$0</strong>.
-          </p>
-        }
-        <!-- [RD.107] Decia «puede ser correcto — las vecinales no son Ruta Directa». Es falso:
-             las vecinales SI comisionan (Edgar, 2026-11-04) y el libro de la suite no les pago
-             ninguna quincena, asi que se pagan fuera de aqui. -->
-        @if (padronVecinales(); as v) {
-          <p class="cm-falto-grito">
-            {{ v.rutas }} rutas vecinales venden {{ money(v.subtotal) }} de <strong>subtotal</strong>
-            en 30 días y <strong>sí comisionan</strong>, pero este cálculo no tiene su tabulador:
-            su comisión se paga fuera de la suite y aquí no aparece.
-          </p>
-        }
-        @if (padronVendeSinCobrar(); as m) {
-          <p class="cm-muted cm-micro">
-            Y {{ money(m) }} de <strong>subtotal</strong> en 30 dias esta en otras rutas que
-            <strong>no comisionan</strong>; con el monto al lado la exclusion se puede revisar.
-          </p>
-        }
-        <app-comisiones-reglas-faltantes vista="padron" />
-        <!-- [RD.C3.1] Antes, si el universo no se podía leer, se tragaba el error y quedaba una tabla
-             vacía, que se lee como «no hay nada raro». Ahora se dice, y el vacío real también. -->
-        <app-load-state [loading]="cargandoUniverso()" [error]="universoErr()" (retry)="cargarUniverso()"
-                        errorTitle="No se pudo revisar el padrón contra la venta" [skeletonRows]="3"
-                        [isEmpty]="!padronHallazgos().length" emptyIcon="pi-check"
-                        emptyTitle="Nada que no cuadre en el padrón"
-                        emptyHint="Toda ruta que cobra tiene venta reciente, y toda ruta que vende comisiona.">
-        <div class="cm-table-wrap">
-          <table class="surf-table surf-table--plain surf-table--sticky">
-            <thead><tr>
-              <!-- [AUD] "Vendio" decia una cosa y la celda pintaba otra: el valor es
-                   subtotal_30d, y subtotal y venta difieren 6.4% ($399,857 en 30 dias).
-                   El diccionario de esta misma pantalla ya ensena la diferencia, y el
-                   subtotal es ademas la BASE con que se calcula la comision. -->
-              <th>Ruta</th><th>Chofer</th><th>Plaza o zona</th>
-              <th>Comisiona</th><th>Último día con dato</th>
-              <th class="comm-num">Subtotal sin impuestos (30 d)</th><th>Qué pasa</th>
-            </tr></thead>
-            <tbody>
-              @for (r of padronHallazgos(); track r.route_code) {
-                <tr [class.cm-fila-grito]="r.problema === 'cobra_sin_fuente'">
-                  <td class="comm-num">{{ r.route_code }}</td>
-                  <td class="cm-name">{{ r.chofer_nombre || '—' }}</td>
-                  <td class="cm-muted">{{ r.plaza_o_zona || '—' }}</td>
-                  <td>{{ r.comisiona ? 'sí' : 'no' }}</td>
-                  <td [class.cm-corta]="r.fuente_estado !== 'viva'">
-                    {{ etiquetaFuente(r) }}
-                    @if (r.ultimo_dia_con_dato) {
-                      <span class="cm-muted cm-micro"> · {{ dia(r.ultimo_dia_con_dato) }}</span>
-                    }
+      <!-- Lo que frena la catorcena va primero: sin esta nómina el servidor no deja autorizar. -->
+      <section class="cm-sec cm-sec--primera" aria-labelledby="q-sup-tit">
+        <h2 class="cm-sec-tit" id="q-sup-tit">Nómina de banco de los supervisores</h2>
+        <p class="cm-sub">
+          @if (supSinNomina(); as n) {
+            <strong class="cm-neg">{{ n === 1 ? 'Falta una' : 'Faltan ' + n }}.</strong> Sin ella no se puede autorizar la catorcena.
+          } @else { Se le resta a cada supervisor de su {{ pctSupervisor() }} de las comisiones de sus rutas. }
+        </p>
+        <app-load-state [loading]="cargandoSup()" [error]="supErrCarga()" (retry)="cargarSupervisores()"
+                        errorTitle="No se pudo leer la nómina de los supervisores" [skeletonRows]="3"
+                        [isEmpty]="!nominasSup().length" emptyIcon="pi-users" emptyTitle="Ninguna ruta tiene supervisor"
+                        emptyHint="Asígnalo al editar la ruta.">
+          <div class="cm-table-wrap dt-scope">
+            <p-table [value]="nominasSup()" dataKey="nombre" size="small" [rowHover]="true"
+                     selectionMode="single" [(selection)]="filaSupSel" [customSort]="true" (sortFunction)="ordenar($event)"
+                     class="surf-table surf-table--plain dt-stack">
+              <ng-template #header>
+                <tr>
+                  <th scope="col" pSortableColumn="nombre">Supervisor <p-sort-icon field="nombre" /></th>
+                  <th scope="col">Rutas</th>
+                  <th scope="col" class="comm-num" pSortableColumn="nomina_banco">Nómina por catorcena <p-sort-icon field="nomina_banco" /></th>
+                  <th scope="col" pSortableColumn="valid_from">Desde <p-sort-icon field="valid_from" /></th>
+                  <th scope="col"><span class="sr-only">Acciones</span></th>
+                </tr>
+              </ng-template>
+              <ng-template #body let-s>
+                <tr [pSelectableRow]="s" [class.cm-fila-baja]="!s.activo">
+                  <td role="cell" data-label="Supervisor">{{ nombrePropio(s.nombre) }}</td>
+                  <td role="cell" data-label="Rutas" class="cm-muted cm-mono">{{ s.rutas.join(', ') }}</td>
+                  <td role="cell" data-label="Nómina por catorcena" class="comm-num">
+                    @if (s.nomina_banco !== null) { {{ money(s.nomina_banco) }} }
+                    @else if (s.activo) { <strong class="cm-neg">Falta</strong> }
+                    @else { <span class="cm-muted">No hace falta</span> }
                   </td>
-                  <td class="comm-num cm-mono">{{ money(r.subtotal_30d) }}</td>
-                  <td class="cm-nota">
-                    <p-tag [severity]="sevProblema(r.problema)"
-                           [value]="etiquetaProblema(r.problema)" />
+                  <td role="cell" data-label="Desde">{{ s.valid_from ? dia(s.valid_from) : '—' }}</td>
+                  <td role="cell" data-label="Acciones">
+                    @if (puedeGestionar() && s.activo) {
+                      <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="abrirNomina(s)"
+                              [attr.aria-label]="(s.nomina_banco === null ? 'Capturar' : 'Cambiar') + ' la nómina de ' + nombrePropio(s.nombre)">
+                        {{ s.nomina_banco === null ? 'Capturar' : 'Cambiar' }}
+                      </button>
+                    }
                   </td>
                 </tr>
-              }
-            </tbody>
-          </table>
-        </div>
+              </ng-template>
+              <ng-template #footer>
+                <tr class="cm-total">
+                  <td colspan="2">Total · {{ nominasCapturadas() }} de {{ supActivos() }} capturadas</td>
+                  <td class="comm-num" data-label="Nómina por catorcena">{{ nominasCapturadas() ? money(totalNomina()) : '—' }}</td>
+                  <td colspan="2"></td>
+                </tr>
+              </ng-template>
+            </p-table>
+          </div>
         </app-load-state>
-        <!-- [RD.84] El padron EDITABLE. Va DEBAJO de los hallazgos a proposito: primero
-             que pasa, despues con que se arregla. Y es otra tabla, no la misma: la de
-             arriba es el universo DERIVADO del ERP (todas las rutas que existen) y no se
-             puede editar; esta son las filas de commission_route_config, que si. -->
-        <section class="cm-padron">
-          <div class="cm-padron-tit">
-            <div>
-              <p class="cm-eyebrow">El padrón</p>
-              <p class="cm-muted cm-micro">
-                Quién cobra comisión de Ruta Directa, desde cuándo y hasta cuándo.
-                Hasta hoy esto se cambiaba con una migración: mover las rutas 321 y 322 a
-                Vecinal —una decisión de Comercial— costó un despliegue.
-              </p>
-            </div>
-            @if (puedeGestionar()) {
-              <button type="button" class="cm-btn" (click)="abrirAlta()">
-                <i class="pi pi-plus" aria-hidden="true"></i> Dar de alta una ruta
-              </button>
-            }
-          </div>
-          <!-- [RD.C3.1] Pantalla propia: sus tres estados (cargando, vacío, no se pudo leer) ya no
-               los cubre la quincena, y la rejilla pasa a p-table para recorrerse con flechas. -->
-          <app-load-state [loading]="cargandoPadron()" [error]="padronErrCarga()" (retry)="cargarPadron()"
-                          errorTitle="No se pudo leer el padrón" [isEmpty]="!padronFilas().length"
-                          emptyIcon="pi-users" emptyTitle="El padrón está vacío"
-                          emptyHint="Ninguna ruta cobra comisión de Ruta Directa.">
-            <div class="cm-table-wrap">
-              <p-table [value]="padronFilas()" dataKey="id" size="small" [rowHover]="true"
-                       selectionMode="single" [(selection)]="filaSel"
-                       class="surf-table surf-table--plain surf-table--sticky surf-table--frozen-first">
-                <ng-template #header>
-                  <tr>
-                    <th scope="col" pSortableColumn="route_code">Ruta <p-sort-icon field="route_code" /></th>
-                    <th scope="col" pSortableColumn="chofer_nombre">Chofer <p-sort-icon field="chofer_nombre" /></th>
-                    <th scope="col" pSortableColumn="supervisor_nombre">Supervisor <p-sort-icon field="supervisor_nombre" /></th>
-                    <th scope="col" class="comm-num" pSortableColumn="nomina_banco">Nómina de banco <p-sort-icon field="nomina_banco" /></th>
-                    <th scope="col">Vigencia</th>
-                    <th scope="col" class="comm-num" pSortableColumn="pagado_historico">Ya pagado <p-sort-icon field="pagado_historico" /></th>
-                    <th scope="col"><span class="sr-only">Acciones</span></th>
-                  </tr>
-                </ng-template>
-                <ng-template #body let-p>
-                  <tr [pSelectableRow]="p" [class.cm-fila-baja]="!p.activo">
-                    <td data-label="Ruta" class="comm-num">{{ p.route_code }}</td>
-                    <td data-label="Chofer" class="cm-name">{{ p.chofer_nombre || '—' }}</td>
-                    <td data-label="Supervisor" class="cm-muted">{{ p.supervisor_nombre || '—' }}</td>
-                    <td data-label="Nómina de banco" class="comm-num cm-mono">{{ money(p.nomina_banco) }}</td>
-                    <td data-label="Vigencia">{{ vigencia(p) }}</td>
-                    <td data-label="Ya pagado" class="comm-num cm-mono">
-                      @if (p.quincenas_pagadas) {
-                        {{ money(p.pagado_historico) }}
-                        <span class="cm-muted cm-micro"> · {{ p.quincenas_pagadas }} q</span>
-                      } @else { <span class="cm-muted">—</span> }
-                    </td>
-                    <td>
-                      @if (puedeGestionar()) {
-                        <button type="button" class="cm-btn-sec cm-btn-min"
-                                (click)="abrirEdicion(p)">Editar</button>
-                      }
-                    </td>
-                  </tr>
-                </ng-template>
-                <!-- [RD.C3.1] T.2: el total de lo pagado a las rutas que se ven. La nómina de banco no
-                     se suma: mezclaría rutas activas con bajas, y ese número no lo usa nadie. -->
-                <ng-template #footer>
-                  <tr>
-                    <td colspan="5">Total · {{ padronFilas().length }} rutas</td>
-                    <td class="comm-num cm-mono">{{ money(totalPagado()) }}</td>
-                    <td></td>
-                  </tr>
-                </ng-template>
-              </p-table>
-            </div>
-          </app-load-state>
-          @if (padronErr(); as e) {
-            <p class="cm-err"><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</p>
-          }
-        </section>
+      </section>
 
-        <!-- [RD.100] D3: al supervisor se le paga 20 % de sus rutas + bonos − su nómina de banco.
-             La nómina se edita en la fila; cada cambio abre una versión desde su fecha, así una
-             quincena vieja se recalcula con la nómina que tenía entonces. -->
-        <section class="cm-padron">
-          <div class="cm-padron-tit">
-            <div>
-              <p class="cm-eyebrow">Nómina de banco de los supervisores</p>
-              <p class="cm-muted cm-micro">
-                Se le resta al supervisor cada quincena, de su {{ pctSupervisor() }} de las comisiones
-                de sus rutas más sus bonos. Sin nómina capturada, su neto no se puede calcular y
-                la quincena no se aprueba.
-              </p>
-            </div>
-          </div>
-          <app-load-state [loading]="cargandoSup()" [error]="supErrCarga()" (retry)="cargarSupervisores()"
-                          errorTitle="No se pudo leer la nómina de los supervisores" [skeletonRows]="3">
-          <div class="cm-table-wrap">
-            <table class="surf-table surf-table--plain surf-table--sticky">
-              <thead><tr>
-                <th>Supervisor</th><th>Rutas</th>
-                <th class="comm-num">Nómina por quincena</th><th>Desde</th><th></th>
-              </tr></thead>
-              <tbody>
-                @for (s of nominasSup(); track s.nombre) {
-                  <tr [class.cm-fila-baja]="!s.activo">
-                    <td class="cm-name">{{ s.nombre }}</td>
-                    <td class="cm-muted cm-mono">{{ s.rutas.join(', ') }}</td>
+      <section class="cm-sec" aria-labelledby="q-padron-tit">
+        <div class="cm-sec-cab">
+          <h2 class="cm-sec-tit" id="q-padron-tit">Rutas con comisión
+            <span class="cm-muted cm-micro">{{ cuantasCobran() }}</span></h2>
+          <input pInputText pSize="small" type="search" class="cm-buscar" enterkeyhint="search" autocomplete="off"
+                 placeholder="Buscar ruta, chofer, supervisor o zona" aria-label="Buscar en las rutas con comisión"
+                 [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event)" />
+        </div>
+        <app-load-state [loading]="cargandoPadron()" [error]="padronErrCarga()" (retry)="cargarPadron()"
+                        errorTitle="No se pudieron leer las rutas" [isEmpty]="!padronFilas().length"
+                        emptyIcon="pi-users" emptyTitle="Ninguna ruta cobra comisión"
+                        emptyHint="Agrega la primera con «Dar de alta una ruta».">
+          <div class="cm-table-wrap dt-scope">
+            <p-table [value]="padronVisible()" dataKey="id" size="small" [rowHover]="true"
+                     selectionMode="single" [(selection)]="filaSel" [customSort]="true" (sortFunction)="ordenar($event)"
+                     class="surf-table surf-table--plain surf-table--sticky surf-table--frozen-first dt-stack">
+              <ng-template #header>
+                <tr>
+                  <th scope="col" pSortableColumn="route_code">Ruta <p-sort-icon field="route_code" /></th>
+                  <th scope="col" pSortableColumn="chofer_nombre">Chofer <p-sort-icon field="chofer_nombre" /></th>
+                  <th scope="col" pSortableColumn="supervisor_nombre">Supervisor <p-sort-icon field="supervisor_nombre" /></th>
+                  <th scope="col" pSortableColumn="zonaVista">Zona <p-sort-icon field="zonaVista" /></th>
+                  <th scope="col" class="comm-num" pSortableColumn="nomina_banco">Nómina de banco <p-sort-icon field="nomina_banco" /></th>
+                  <th scope="col" pSortableColumn="activo_desde">Cobra <p-sort-icon field="activo_desde" /></th>
+                  <th scope="col" class="comm-num" pSortableColumn="pagado_historico">Ya pagado <p-sort-icon field="pagado_historico" /></th>
+                  <th scope="col"><span class="sr-only">Acciones</span></th>
+                </tr>
+              </ng-template>
+              <ng-template #body let-p>
+                <tr [pSelectableRow]="p" [class.cm-fila-baja]="!p.activo">
+                  <td role="cell" data-label="Ruta" class="cm-mono">{{ p.route_code }}</td>
+                  <td role="cell" data-label="Chofer">@if (p.chofer_nombre) { {{ nombrePropio(p.chofer_nombre) }} } @else { <span class="cm-neg">sin chofer</span> }</td>
+                  <td role="cell" data-label="Supervisor">{{ nombrePropio(p.supervisor_nombre) || '—' }}</td>
+                  <td role="cell" data-label="Zona">{{ p.zonaVista }}</td>
+                  <td role="cell" data-label="Nómina de banco" class="comm-num">{{ money(p.nomina_banco) }}</td>
+                  <td role="cell" data-label="Cobra">{{ vigencia(p) }}</td>
+                  <td role="cell" data-label="Ya pagado" class="comm-num">{{ p.quincenas_pagadas ? money(p.pagado_historico) : '—' }}</td>
+                  <td role="cell" data-label="Acciones">
                     @if (puedeGestionar()) {
-                      <td class="comm-num">
-                        <p-inputnumber class="cm-tier" mode="decimal" prefix="$" locale="es-MX"
-                                       [minFractionDigits]="2" [maxFractionDigits]="2" [min]="0"
-                                       placeholder="sin capturar"
-                                       [ariaLabel]="'Nómina de banco de ' + s.nombre"
-                                       [ngModel]="borradorNomina()[s.nombre]?.monto ?? s.nomina_banco"
-                                       (ngModelChange)="editarNomina(s, { monto: $event })" />
-                      </td>
-                      <td>
-                        <input type="date" [attr.aria-label]="'Desde cuándo aplica la nómina de ' + s.nombre"
-                               [ngModel]="borradorNomina()[s.nombre]?.desde ?? s.valid_from"
-                               (ngModelChange)="editarNomina(s, { desde: $event })" />
-                      </td>
-                      <td>
-                        <button type="button" class="cm-btn-sec cm-btn-min"
-                                [disabled]="!borradorNomina()[s.nombre] || guardandoNomina() === s.nombre"
-                                (click)="guardarNomina(s)">
-                          {{ guardandoNomina() === s.nombre ? 'Guardando…' : 'Guardar' }}
-                        </button>
-                      </td>
-                    } @else {
-                      <td class="comm-num cm-mono">
-                        @if (s.nomina_banco !== null) { {{ money(s.nomina_banco) }} }
-                        @else { <span class="cm-neg">sin capturar</span> }
-                      </td>
-                      <td>{{ s.valid_from ? dia(s.valid_from) : '—' }}</td>
-                      <td></td>
+                      <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="abrirEdicion(p)"
+                              [attr.aria-label]="'Editar la ruta ' + p.route_code">Editar</button>
                     }
-                  </tr>
-                } @empty {
-                  <tr><td colspan="5" class="cm-empty">
-                    Ninguna ruta del padrón tiene supervisor.
-                  </td></tr>
-                }
-              </tbody>
-            </table>
+                  </td>
+                </tr>
+              </ng-template>
+              <ng-template #emptymessage>
+                <tr><td colspan="8" class="cm-empty">Ninguna ruta coincide con «{{ busqueda() }}».
+                  <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="busqueda.set('')">Quitar la búsqueda</button></td></tr>
+              </ng-template>
+              <!-- La nómina no se suma: mezclaría rutas activas con bajas. -->
+              <ng-template #footer>
+                <tr class="cm-total">
+                  <td colspan="6">Total · {{ padronVisible().length }} {{ padronVisible().length === 1 ? 'ruta' : 'rutas' }}</td>
+                  <td class="comm-num" data-label="Ya pagado">{{ money(totalPagado()) }}</td>
+                  <td></td>
+                </tr>
+              </ng-template>
+            </p-table>
           </div>
-          </app-load-state>
-          @if (supervisoresErr(); as e) {
-            <p class="cm-err"><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</p>
-          }
-        </section>
+        </app-load-state>
+      </section>
 
-        <p class="cm-warn">
-          <i class="pi pi-info-circle" aria-hidden="true"></i>
-          <span>
-            <strong>La lista de arriba no decide nada: lo declara.</strong> Que una ruta siga
-            cobrando con la fuente muerta, o que una que vende quede fuera, son
-            <strong>decisiones de Direccion</strong> — la 321 y la 322 operan hoy en el ERP
-            con codigo nuevo, y si la comision sigue al chofer o al tipo de ruta no lo puede
-            resolver una pantalla. Lo que la pantalla si puede hacer es que la contradiccion
-            deje de ser invisible — y que la decisión
-            <strong>se registre aqui</strong>: la tabla «El padrón», en esta pantalla, se edita.
-            <br />
-            <strong>De donde sale:</strong> del <em>padron derivado</em> —todas las rutas que
-            existen, comisionen o no— y de su venta de los ultimos <strong>30 dias</strong>.
-            <strong>No sale de la quincena</strong>, asi que no depende de que haya corrida
-            ni cambia al elegir otro periodo. La pestaña <em>No comisionan</em> de la Quincena es otra cosa:
-            sale de las <strong>lineas de la corrida</strong> y habla solo de ese periodo.
-          </span>
-        </p>
+      <!-- [RD.80] Mira la venta de cada ruta de los últimos 30 días, no la catorcena. -->
+      <section class="cm-sec" aria-labelledby="q-raro-tit">
+        <h2 class="cm-sec-tit" id="q-raro-tit">Rutas por revisar
+          @if (padronHallazgos().length) { <span class="cm-muted cm-micro">{{ padronHallazgos().length }}</span> }</h2>
+        <p class="cm-sub">Cobran y no han vendido, o venden y no cobran. Venta de los últimos 30 días.</p>
+        <app-load-state [loading]="cargandoUniverso()" [error]="universoErr()" (retry)="cargarUniverso()"
+                        errorTitle="No se pudieron comparar las rutas con su venta" [skeletonRows]="3"
+                        [isEmpty]="!padronHallazgos().length" emptyIcon="pi-check"
+                        emptyTitle="Nada por revisar"
+                        emptyHint="Toda ruta que cobra tiene venta reciente, y toda ruta que vende cobra.">
+          <div class="cm-table-wrap dt-scope">
+            <p-table [value]="padronHallazgos()" dataKey="route_code" size="small" [rowHover]="true"
+                     selectionMode="single" [(selection)]="filaRaraSel" [customSort]="true" (sortFunction)="ordenar($event)"
+                     class="surf-table surf-table--plain surf-table--frozen-first dt-stack">
+              <ng-template #header>
+                <tr>
+                  <th scope="col" pSortableColumn="route_code">Ruta <p-sort-icon field="route_code" /></th>
+                  <th scope="col" pSortableColumn="chofer_nombre">Chofer <p-sort-icon field="chofer_nombre" /></th>
+                  <th scope="col" pSortableColumn="problema">Qué pasa <p-sort-icon field="problema" /></th>
+                  <th scope="col" pSortableColumn="ultimo_dia_con_dato">Última venta <p-sort-icon field="ultimo_dia_con_dato" /></th>
+                  <th scope="col" class="comm-num" pSortableColumn="subtotal_30d">Subtotal sin impuestos <p-sort-icon field="subtotal_30d" /></th>
+                </tr>
+              </ng-template>
+              <ng-template #body let-r>
+                <tr [pSelectableRow]="r">
+                  <td role="cell" data-label="Ruta" class="cm-mono">{{ r.route_code }}</td>
+                  <td role="cell" data-label="Chofer">{{ nombrePropio(r.chofer_nombre) || '—' }}</td>
+                  <td role="cell" data-label="Qué pasa"><p-tag [severity]="sevProblema(r.problema)" [value]="etiquetaProblema(r.problema)" /></td>
+                  <td role="cell" data-label="Última venta">{{ r.ultimo_dia_con_dato ? dia(r.ultimo_dia_con_dato) + ' · ' + etiquetaFuente(r) : 'Sin ventas' }}</td>
+                  <td role="cell" data-label="Subtotal sin impuestos" class="comm-num">{{ money(r.subtotal_30d) }}</td>
+                </tr>
+              </ng-template>
+              <ng-template #footer>
+                <tr class="cm-total">
+                  <td colspan="4">Total · {{ padronHallazgos().length }} {{ padronHallazgos().length === 1 ? 'ruta' : 'rutas' }}</td>
+                  <td class="comm-num" data-label="Subtotal sin impuestos">{{ money(totalPorRevisar()) }}</td>
+                </tr>
+              </ng-template>
+            </p-table>
+          </div>
+        </app-load-state>
+      </section>
+
+      <app-comisiones-reglas-faltantes vista="padron" />
+
+      <p-dialog [visible]="!!nominaDe()" (visibleChange)="$event ? null : cerrarNomina()" [modal]="true" [draggable]="false"
+                [style]="{ width: '28rem' }" [header]="'Nómina de banco · ' + nombrePropio(nominaDe()?.nombre)">
+        @if (nominaDe(); as s) {
+          <form class="cm-form" (ngSubmit)="guardarNomina(s)">
+            <label class="cm-campo"><span>Nómina por catorcena</span>
+              <p-inputnumber name="nmonto" mode="decimal" prefix="$" locale="es-MX" [min]="0" [minFractionDigits]="2" [maxFractionDigits]="2"
+                             size="small" [ngModel]="nMonto()" (ngModelChange)="nMonto.set($event)" /></label>
+            <label class="cm-campo" for="n-desde"><span>Aplica desde</span>
+              <p-datepicker inputId="n-desde" name="ndesde" [ngModel]="nDesdeFecha()" (ngModelChange)="nDesde.set(aIso($event))"
+                            dateFormat="dd/mm/yy" [showIcon]="true" size="small" appendTo="body" [fluid]="true" />
+              <small class="cm-muted">El primer día de la catorcena en que empieza a descontarse.</small></label>
+            @if (supervisoresErr(); as e) {
+              <p class="cm-err" role="alert"><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</p>
+            }
+            <div class="cm-form-pie">
+              <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="cerrarNomina()">Cancelar</button>
+              <button type="submit" pButton size="small" [disabled]="nMonto() === null || !nDesde() || !!guardandoNomina()">
+                {{ guardandoNomina() ? 'Guardando…' : 'Guardar nómina' }}
+              </button>
+            </div>
+          </form>
+        }
+      </p-dialog>
     </div>
   `,
 })
 export class ComisionesQuienCobraComponent {
+  readonly nombrePropio = nombrePropio;
   private readonly api = inject(ComercialService);
   private readonly perms = inject(PermissionsService);
   private readonly toast = inject(MessageService);
@@ -427,7 +385,7 @@ export class ComisionesQuienCobraComponent {
       // Se quita de la dirección en cuanto se lee: si se quedaba, recargar o volver con «Atrás»
       // reabría el alta de una ruta ya dada de alta, y el servidor contestaba que ya existe.
       inject(Location).replaceState('/comercial/comisiones/quien-cobra');
-      if (this.puedeGestionar()) this.abrirAltaVecinal(alta);
+      if (this.puedeGestionar()) this.pedidaPorEnlace = alta;
     }
   }
 
@@ -440,10 +398,10 @@ export class ComisionesQuienCobraComponent {
    */
   etiquetaProblema(p: string | null): string {
     switch (p) {
-      case 'cobra_sin_fuente':  return 'Cobra y su fuente no da señal';
-      case 'fuente_rezagada':   return 'Le faltan días';
-      case 'vende_sin_cobrar':  return 'Vende y no comisiona';
-      case 'vecinal_sin_tabulador': return 'Comisiona, pero el cálculo no tiene su tabulador';
+      case 'cobra_sin_fuente':  return 'Cobra y no tiene venta reciente';
+      case 'fuente_rezagada':   return 'Le faltan días de venta';
+      case 'vende_sin_cobrar':  return 'Vende y no cobra';
+      case 'vecinal_sin_tabulador': return 'Vecinal que vende y no cobra';
       case 'dato_imposible':    return 'Trae venta con fecha futura';
       default:                  return '—';
     }
@@ -463,7 +421,7 @@ export class ComisionesQuienCobraComponent {
    */
   etiquetaFuente(r: CommissionUniverseRow): string {
     if (r.fuente_estado === 'sin_fuente') return 'sin fuente';
-    if (r.dias_sin_dato == null) return 'sin medir';
+    if (r.dias_sin_dato == null) return 'sin dato';
     if (r.dias_sin_dato === 0) return 'hoy';
     return r.dias_sin_dato === 1 ? 'hace 1 día' : `hace ${r.dias_sin_dato} días`;
   }
@@ -497,7 +455,7 @@ export class ComisionesQuienCobraComponent {
       next: (u) => { this.padron.set(u ?? []); this.cargandoUniverso.set(false); },
       // ⛔ `[RD.C3.1]` Ya no se traga: en la quincena el error escondía una pestaña; en su pantalla
       // propia dejaría una lista vacía que se lee como «todo cuadra» (ADR-056).
-      error: (e) => { this.padron.set([]); this.universoErr.set(motivoComisiones(e, 'revisar el padrón')); this.cargandoUniverso.set(false); },
+      error: (e) => { this.padron.set([]); this.universoErr.set(motivoComisiones(e, 'comparar las rutas con su venta')); this.cargandoUniverso.set(false); },
     });
   }
 
@@ -517,6 +475,7 @@ export class ComisionesQuienCobraComponent {
   readonly padronHallazgos = computed(() => this.padron()
     .map((r) => ({
       ...r,
+      subtotal_30d: Number(r.subtotal_30d),
       problema: r.comisiona && (r.fuente_estado === 'muerta' || r.fuente_estado === 'sin_fuente')
         ? 'cobra_sin_fuente'
         : r.tiene_dato_futuro ? 'dato_imposible'
@@ -535,32 +494,8 @@ export class ComisionesQuienCobraComponent {
       return d !== 0 ? d : Number(b.subtotal_30d) - Number(a.subtotal_30d);
     }));
 
-  /** Lo que se va a calcular sobre nada, en pesos de los últimos 30 días. */
-  readonly padronEnRiesgo = computed(() => this.padronHallazgos()
-    .filter((r) => r.problema === 'cobra_sin_fuente').length);
-
-  /**
-   * ⛔ **Suma sobre el HECHO, no sobre la etiqueta** — y la diferencia no es de estilo.
-   *
-   * `padronHallazgos()` asigna **una sola** etiqueta por fila con una cadena de ternarios, así
-   * que una ruta que venda sin cobrar **y además** traiga una venta con fecha futura se queda
-   * con `dato_imposible` y **desaparecía de este total sin avisar**. Es el Cruce 1: una cifra
-   * publicada que no se puede recorrer hasta su lista.
-   *
-   * ⚠️ Era **latente, no vivo**: hoy la única con dato futuro es la 22, que sí comisiona. Se
-   * arregla ahora porque el día que deje de ser latente, el síntoma es un total más chico —
-   * y un total más chico no se nota.
-   */
-  readonly padronVendeSinCobrar = computed(() => this.padron()
-    .filter((r) => !r.comisiona && r.route_kind !== 'vecinal' && Number(r.subtotal_30d) > 0)
-    .reduce((s, r) => s + Number(r.subtotal_30d), 0));
-
-  /** `[RD.107]` Las vecinales que venden: comisionan, y el cálculo no tiene con qué. */
-  readonly padronVecinales = computed(() => {
-    const filas = this.padron().filter((r) => !r.comisiona && r.route_kind === 'vecinal' && Number(r.subtotal_30d) > 0);
-    return filas.length ? { rutas: filas.length, subtotal: filas.reduce((s, r) => s + Number(r.subtotal_30d), 0) } : null;
-  });
-
+  readonly totalPorRevisar = computed(() => sumaEnCentavos(this.padronHallazgos(), (r) => r.subtotal_30d));
+  filaRaraSel: unknown = null;
 
   // ── [RD.84] El padrón se administra acá ────────────────────────────────────────────────
   //
@@ -632,7 +567,42 @@ export class ComisionesQuienCobraComponent {
   filaSel: PadronRuta | null = null;
   /** Lo ya pagado a todas las rutas del padrón, en centavos para no arrastrar el error de coma flotante. */
   readonly totalPagado = computed(() =>
-    this.padronFilas().reduce((s, p) => s + Math.round(Number(p.pagado_historico ?? 0) * 100), 0) / 100);
+    sumaEnCentavos(this.padronVisible(), (p) => p.pagado_historico));
+
+  /** Búsqueda sin acentos y por varias palabras (D.8), sobre todo lo que se ve en el renglón. */
+  readonly busqueda = signal('');
+  readonly padronVisible = computed(() => {
+    // La misma zona que usa el cálculo (la sucursal de la ruta) y, si no tiene, la capturada: Catorcena
+    // decía «Canindo» y aquí la misma ruta decía «Zamora».
+    const delCalculo = new Map(this.padron().map((u) => [u.route_code, u.plaza_o_zona]));
+    const filas = this.padronFilas().map((p) => ({ ...p, zonaVista: zonaCorta(delCalculo.get(p.route_code) ?? p.zona) }));
+    return filtrarPorBusqueda(filas, this.busqueda(),
+      (p) => [p.route_code, p.chofer_nombre, p.supervisor_nombre, p.zonaVista, p.zona]);
+  });
+  /** «14 cobran, 2 ya no»; con búsqueda, cuántas se están viendo. */
+  readonly cuantasCobran = computed(() => {
+    const todas = this.padronFilas();
+    const vistas = this.padronVisible().length;
+    if (vistas !== todas.length) return `${vistas} de ${todas.length}`;
+    const si = todas.filter((p) => p.activo).length;
+    return `${si} ${si === 1 ? 'cobra' : 'cobran'}${todas.length > si ? `, ${todas.length - si} ya no` : ''}`;
+  });
+  readonly ordenar = ordenarFilas;
+  readonly aIso = aIso;
+  readonly fDesdeFecha = computed(() => parseLocalDate(this.fDesde()));
+  readonly fHastaFecha = computed(() => parseLocalDate(this.fHasta()));
+
+  /** Lo que el sistema ya sabe se elige; lo nuevo se puede escribir (regla 13). */
+  readonly opSupervisor = computed(() => this.distintos((p) => p.supervisor_nombre));
+  readonly opZona = computed(() => this.distintos((p) => p.zona));
+  readonly opRuta = computed(() => {
+    const ya = new Set(this.padronFilas().map((p) => p.route_code));
+    return this.padron().filter((r) => !ya.has(r.route_code) && Number(r.subtotal_30d) > 0)
+      .map((r) => ({ label: r.route_code, value: r.route_code }));
+  });
+  private distintos(campo: (p: PadronRuta) => string | null): string[] {
+    return [...new Set(this.padronFilas().map((p) => (campo(p) ?? '').trim()).filter(Boolean))].sort(compararParaOrden);
+  }
 
   cargarPadron(): void {
     this.cargandoPadron.set(true);
@@ -649,10 +619,11 @@ export class ComisionesQuienCobraComponent {
           quincenas_pagadas: Number(p.quincenas_pagadas ?? 0),
         })));
         this.cargandoPadron.set(false);
+        this.abrirPedida();
       },
       // ⛔ Error NO es vacío: un padrón vacío significa «nadie cobra», que es una afirmación
       // muy distinta de «no se pudo leer». Se DECLARA (ADR-056).
-      error: (e) => { this.padronErrCarga.set(motivoComisiones(e, 'leer el padrón')); this.cargandoPadron.set(false); },
+      error: (e) => { this.padronErrCarga.set(motivoComisiones(e, 'leer las rutas')); this.cargandoPadron.set(false); },
     });
     this.cargarSupervisores();
   }
@@ -661,8 +632,17 @@ export class ComisionesQuienCobraComponent {
 
   readonly nominasSup = signal<SupervisorNomina[]>([]);
   readonly supervisoresErr = signal<string | null>(null);
-  /** Lo tecleado y sin guardar, por supervisor. Sin entrada = la fila muestra lo guardado. */
-  readonly borradorNomina = signal<Record<string, { monto?: number | null; desde?: string | null }>>({});
+  /** El supervisor cuya nómina se captura: un diálogo con un solo «Guardar», no un botón por renglón. */
+  readonly nominaDe = signal<SupervisorNomina | null>(null);
+  readonly nMonto = signal<number | null>(null);
+  readonly nDesde = signal<string | null>(null);
+  /** `computed`, no una función en la plantilla: un `Date` nuevo en cada revisión haría escribir sin fin al calendario. */
+  readonly nDesdeFecha = computed(() => parseLocalDate(this.nDesde()));
+  filaSupSel: SupervisorNomina | null = null;
+  readonly supSinNomina = computed(() => this.nominasSup().filter((s) => s.activo && s.nomina_banco === null).length);
+  readonly totalNomina = computed(() => sumaEnCentavos(this.nominasSup().filter((s) => s.activo), (s) => s.nomina_banco));
+  readonly supActivos = computed(() => this.nominasSup().filter((s) => s.activo).length);
+  readonly nominasCapturadas = computed(() => this.nominasSup().filter((s) => s.activo && s.nomina_banco !== null).length);
   readonly guardandoNomina = signal<string | null>(null);
 
   /** El % del supervisor sale del tabulador vigente, no de un literal en la pantalla. */
@@ -684,29 +664,28 @@ export class ComisionesQuienCobraComponent {
     });
   }
 
-  editarNomina(s: SupervisorNomina, cambio: { monto?: number | null; desde?: string | null }): void {
-    this.borradorNomina.update((b) => ({ ...b, [s.nombre]: { ...b[s.nombre], ...cambio } }));
+  abrirNomina(s: SupervisorNomina): void {
+    this.supervisoresErr.set(null);
+    this.nMonto.set(s.nomina_banco === null ? null : Number(s.nomina_banco));
+    this.nDesde.set(s.valid_from);
+    this.nominaDe.set(s);
   }
+  cerrarNomina(): void { if (!this.guardandoNomina()) this.nominaDe.set(null); }
 
   guardarNomina(s: SupervisorNomina): void {
-    const b = this.borradorNomina()[s.nombre];
-    if (!b || this.guardandoNomina()) return;
-    const monto = b.monto !== undefined ? b.monto : s.nomina_banco;
-    const desde = b.desde !== undefined ? b.desde : s.valid_from;
-    if (monto === null || monto === undefined || !desde) {
-      this.supervisoresErr.set(`Para ${s.nombre} faltan el monto o la fecha desde la que aplica.`);
-      return;
-    }
+    const monto = this.nMonto();
+    const desde = this.nDesde();
+    if (this.guardandoNomina() || monto === null || !desde) return;
     this.guardandoNomina.set(s.nombre);
     this.supervisoresErr.set(null);
     this.api.commissionFijarNominaSupervisor({ nombre: s.nombre, nomina_banco: Number(monto), valid_from: desde })
       .subscribe({
         next: (lista) => {
           this.nominasSup.set(lista ?? []);
-          this.borradorNomina.update((m) => { const c = { ...m }; delete c[s.nombre]; return c; });
           this.guardandoNomina.set(null);
+          this.nominaDe.set(null);
           this.toast.add({ severity: 'success', summary: 'Nómina guardada',
-            detail: `${s.nombre}: ${this.money(monto)} desde ${this.dia(desde)}. Recalcula las quincenas afectadas para que la tomen.` });
+            detail: `${nombrePropio(s.nombre)}: ${this.money(monto)} desde el ${this.dia(desde)}. Una catorcena ya calculada la toma al volver a calcularse.` });
         },
         error: (e) => {
           this.guardandoNomina.set(null);
@@ -725,11 +704,20 @@ export class ComisionesQuienCobraComponent {
     return 'de baja, sin fecha';
   }
 
-  /** Abre el alta con la ruta y la familia puestas: es el acto que falta, sin teclear el código. */
-  abrirAltaVecinal(routeCode: string): void {
+  /**
+   * `?alta=<ruta>`: la ruta que otra pantalla pidió abrir. Espera al padrón, porque una ruta que ya está dada
+   * de alta (la 505, sin chofer) se EDITA: abrirle un alta terminaba en un rechazo del servidor.
+   */
+  private pedidaPorEnlace: string | null = null;
+  private abrirPedida(): void {
+    const ruta = this.pedidaPorEnlace;
+    if (!ruta) return;
+    this.pedidaPorEnlace = null;
+    const ya = this.padronFilas().find((p) => p.route_code === ruta && p.activo) ?? this.padronFilas().find((p) => p.route_code === ruta);
+    if (ya) { this.abrirEdicion(ya); return; }
     this.abrirAlta();
-    this.fRuta.set(routeCode);
-    this.fFamilia.set('vecinal');
+    this.fRuta.set(ruta);
+    if (CODIGO_VECINAL.test(ruta)) this.fFamilia.set('vecinal');
   }
 
   abrirAlta(): void {
@@ -763,7 +751,7 @@ export class ComisionesQuienCobraComponent {
     const listo = (resumen: string) => {
       this.padronGuardando.set(false);
       this.padronAbierto.set(false);
-      this.toast.add({ severity: 'success', summary: 'Padrón actualizado', detail: resumen });
+      this.toast.add({ severity: 'success', summary: 'Ruta guardada', detail: resumen });
       this.cargarPadron();
       // El universo derivado lee la config: si no se recarga, los hallazgos de arriba siguen
       // describiendo el padrón anterior.
@@ -771,7 +759,7 @@ export class ComisionesQuienCobraComponent {
     };
     const falla = (e: any) => {
       this.padronGuardando.set(false);
-      const msg = motivoComisiones(e, 'guardar el padrón');
+      const msg = motivoComisiones(e, 'guardar la ruta');
       this.padronErr.set(msg);
       // ⭐ El 409 de quincenas pagadas no es un error: es una pregunta. Se convierte en el
       // bloque de confirmación en vez de un mensaje rojo que no ofrece salida.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CommissionBoardRow, CommissionGate, CommissionLine } from '../comercial.service';
 import {
-  aPagar, avisosDeRevision, contraLaAnterior, diaLargo, nominaAplicada, pasosDeLaCatorcena, quienCobra, rangoLargo, zonasDeChoferes,
+  aPagar, aQuienSePaga, avisosDeRevision, contraLaAnterior, diaLargo, nominaAplicada, pasosDeLaCatorcena, quienCobra, rangoLargo, zonasDeChoferes,
 } from './comisiones-catorcena.logic';
 
 /**
@@ -57,7 +57,7 @@ describe('avisosDeRevision', () => {
     const porClave = Object.fromEntries(avisos.map((a) => [a.clave, a.acciones]));
     expect(porClave['sin-chofer-505']).toEqual([{ texto: 'Asignar chofer', ruta: '/comercial/comisiones/quien-cobra', query: { alta: '505' } }]);
     expect(porClave['umbral-22']).toEqual([{ texto: 'Ver su venta', desglose: '22' }]);
-    expect(porClave['supervisores']).toEqual([{ texto: 'Ver a los supervisores', ancla: 'cmx-supervisores' }]);
+    expect(porClave['supervisores']).toEqual([{ texto: 'Ver a quién se le paga', ancla: 'cmx-a-quien' }]);
     const textos = avisos.flatMap((a) => a.acciones.map((x) => x.texto));
     expect(textos).not.toContain('Detener la ruta');
     expect(textos).not.toContain('Pagar así');
@@ -147,5 +147,25 @@ describe('las fechas en palabras', () => {
   it('el rango dice el mes una vez, o dos si cruza', () => {
     expect(rangoLargo({ date_from: '2026-12-03', date_to: '2026-12-16' })).toBe('del 3 al 16 de diciembre');
     expect(rangoLargo({ date_from: '2026-11-26', date_to: '2026-12-09' })).toBe('del 26 de noviembre al 9 de diciembre');
+  });
+});
+
+describe('[RD.C3.17] lo mínimo: qué necesita a una persona y a quién se le paga', () => {
+  const avisos = avisosDeRevision(Q25, GATES, money, (d) => d);
+  it('de los seis avisos de la catorcena 25, sólo la ruta sin chofer necesita a una persona', () => {
+    expect(avisos.filter((a) => a.decide).map((a) => a.clave)).toEqual(['sin-chofer-505']);
+    expect(avisos.filter((a) => !a.decide)).toHaveLength(5);
+  });
+  it('una ruta que el motor no pudo calcular también se decide', () => {
+    const [a] = avisosDeRevision([L({ route_code: '9', motivo_no_pago: 'sin_costo' })], [], money, (d) => d);
+    expect(a.decide).toBe(true);
+  });
+  it('la lista de a quién se le paga suma lo mismo que «A pagar»', () => {
+    const filas = aQuienSePaga(Q25);
+    expect(filas.map((f) => f.rutas)).toEqual(['501', '505', '2V001', '21', '501 · 505']);
+    const suma = filas.reduce((s, f) => s + Math.round(f.aPagar * 100), 0) / 100;
+    expect(suma).toBe(aPagar(Q25));
+    expect(filas.find((f) => f.rutas === '505')?.nombre).toBe('');
+    expect(filas.at(-1)).toMatchObject({ nombre: 'F.M.', esSupervisor: true, aPagar: 5040.86, linea: null });
   });
 });

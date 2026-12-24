@@ -1,18 +1,21 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { TagModule } from 'primeng/tag';
 import { TableModule } from 'primeng/table';
+import { ButtonModule } from 'primeng/button';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { ToastModule } from 'primeng/toast';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { InputNumberModule } from 'primeng/inputnumber';
+import { DatePickerModule } from 'primeng/datepicker';
+import { parseLocalDate } from '../../../core/utils/mx-date';
+import type { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.guard';
 import { MessageService, ConfirmationService } from 'primeng/api';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { SegmentedComponent, SegOption } from '../../../shared/components/segmented/segmented.component';
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
 import { COMISIONES_TABS } from './comisiones-tabs';
-import { dia, money, motivoComisiones, ordenarFilas, pct, pctSupervisorVigente, sumaEnCentavos } from './comisiones-comun';
+import { aIso, dia, money, motivoComisiones, ordenarFilas, pct, pctSupervisorVigente, sumaEnCentavos } from './comisiones-comun';
 import { ComercialService, EscalaRD, EscalasRD, TierRD, SimulacionEscalaRD, FamiliaTabulador } from '../comercial.service';
 import { Permission } from '../../../core/constants/permissions';
 import { PermissionsService } from '../../../core/services/permissions.service';
@@ -46,9 +49,10 @@ const PROPUESTA_VECINAL = {
 @Component({
   selector: 'app-comisiones-tabulador',
   standalone: true,
-  imports: [PageTabsComponent, ContextHelpComponent, SegmentedComponent, FormsModule, TagModule, TableModule, LoadStateComponent, ToastModule, ConfirmDialogModule, InputNumberModule],
+  imports: [ButtonModule, PageTabsComponent, ContextHelpComponent, SegmentedComponent, FormsModule, TableModule, DatePickerModule, LoadStateComponent, ToastModule, ConfirmDialogModule, InputNumberModule],
   providers: [MessageService, ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(window:beforeunload)': 'alCerrar($event)' },
   styleUrl: './comisiones.css',
   template: `
     <div class="cm-page">
@@ -57,99 +61,43 @@ const PROPUESTA_VECINAL = {
       <app-page-tabs [tabs]="tabsRD" />
       <app-page-tabs [tabs]="tabsComisiones" variant="underline" ariaLabel="Secciones de comisiones" />
       <header class="cm-head">
-        <div><h1>Comisiones de Ruta Directa</h1></div>
-        <app-context-help topic="comisiones-rd" />
+        <div>
+          <h1>Tabulador de comisión</h1>
+          <p class="cm-sub">Qué porcentaje de comisión le toca a cada ruta.</p>
+        </div>
+        <div class="cm-head-der"><app-context-help topic="comisiones-rd" /></div>
       </header>
 
-        <!-- [RD.86] El tabulador. ⛔ Hasta hoy NINGUNA pantalla consumia /scales: el
-             endpoint existia desde [RD.66] y el numero que decide el porcentaje de cada
-             peso solo se podia cambiar por curl.
-
-             La regla de esta pestana: NO se puede estrenar sin simular antes. El
-             tabulador es un acantilado y mover un escalon no cambia un porcentaje --
-             apaga depositos enteros. -->
-        <div class="cm-padron-tit">
-          <div>
-            <p class="cm-eyebrow">El tabulador</p>
-            <p class="cm-muted cm-micro">
-              Lo que decide el porcentaje de cada peso.
-              @if (esVecinalTab()) {
-                El escalón lo elige el <strong>markup</strong> (subtotal ÷ costo − 1); el
-                porcentaje se aplica sobre el <strong>subtotal</strong>, y el chofer cobra sólo si
-                la <strong>venta</strong> pasa de su piso.
-              } @else {
-                La compuerta la abre la <strong>venta</strong>; el porcentaje se aplica sobre el
-                <strong>subtotal</strong>.
-              }
-              @if (escalas()?.piso_editable; as piso) {
-                Una versión nueva no puede empezar antes del
-                <strong>{{ dia(piso) }}</strong>: lo pagado no se recalcula.
-              }
-            </p>
-          </div>
-        </div>
-
+        <!-- [RD.86] La regla de esta pantalla: no se puede estrenar sin simular antes. El tabulador es un
+             acantilado y mover un escalón no cambia un porcentaje: apaga depósitos enteros. -->
         <!-- [RD.103.5] Un tabulador por familia: cada una con sus versiones y su vigente. Antes el
              editor tomaba «la vigente» de todas, y con la vecinal en la tabla habria editado la
              de Ruta Directa partiendo de escalones de markup. -->
         <app-segmented [options]="familiasTab" [value]="familiaTab()" (valueChange)="verFamiliaTab($event)"
                        ariaLabel="De qué familia es el tabulador" />
 
-        @if (esVecinalTab()) {
-          <!-- [RD.103.5] Sin el tabulador cargado no se sabe si hay version vecinal: no se
-               afirma ninguna de las dos (el error lo dice tabErr abajo). Medido 2026-11-04: con
-               un 429 en GET /scales la pantalla decia «Todavia no hay tabulador vecinal». -->
-          @if (!escalas()) {
-          } @else if (vigenteFamilia(); as v) {
-            <p class="cm-muted cm-micro">
-              Vigente desde el <strong>{{ dia(v.valid_from) }}</strong> ·
-              supervisor {{ pct(pctSupFamilia()) }} % ·
-              @if (pisoFamilia(); as piso) {
-                el chofer cobra si vende más de <strong>{{ money(piso) }}</strong>
-              } @else { sin piso para el chofer }
-            </p>
-          } @else {
-            <!-- No es un error: es el estado real. Las vecinales del padron salen
-                 «sin tabulador» en la nomina hasta que alguien estrene una version. -->
-            <p class="cm-warn">
-              <i class="pi pi-info-circle" aria-hidden="true"></i>
-              <span>
-                <strong>Todavía no hay tabulador vecinal.</strong> Una vecinal dada de alta en
-                «Quién cobra» sale <strong>sin tabulador</strong> en la nómina: no cobra hasta que
-                se estrene una versión aquí.
-              </span>
-            </p>
-          }
-
-          <!-- D-V1: la propuesta va APARTE, con su fuente. Solo entra al borrador si la persona
-               la usa como base; estrenarla sigue siendo un acto suyo. -->
-          <section class="cm-sim">
-            <p class="cm-eyebrow">Propuesta: la regla con la que Comercial ya paga</p>
-            <p class="cm-muted cm-micro">
-              {{ propuestaVecinal.fuente }} (leído el {{ dia(propuestaVecinal.leido) }}):
-              2.73 % a 4 % según el markup, {{ propuestaVecinal.share_supervisor_pct }} % al
-              supervisor y piso del chofer de {{ money(propuestaVecinal.piso_chofer_venta) }}.
-              Arriba de 25 % de markup el libro no paga nada (su fórmula da FALSO): la propuesta
-              deja 4 %, y eso es una lectura nuestra, no del libro.
-            </p>
-            @if (puedeGestionar()) {
-              <div class="cm-tabul-pie">
-                <button type="button" class="cm-btn-sec" (click)="usarPropuestaVecinal()">
-                  Usar como base
-                </button>
-              </div>
-            }
-          </section>
-        } @else {
-          <!-- [AUD-CM.12] Es una explicación, no un error: sin caja roja. -->
+        @if (vigenteFamilia(); as v) {
+          <p class="cm-nota-linea">
+            Rige desde el <strong>{{ dia(v.valid_from) }}</strong> · {{ pct(pctSupFamilia()) }} % es del supervisor
+            @if (pisoFamilia(); as piso) { · el chofer cobra si vende más de <strong>{{ money(piso) }}</strong>, con impuestos }
+          </p>
+          <p class="cm-nota-linea cm-muted">
+            @if (esVecinalTab()) { El escalón lo decide el markup (subtotal entre costo, menos 1). Un primer escalón desde -100 % recibe cualquier markup. }
+            @else { El escalón lo decide la venta con impuestos. Debajo del primero no se cobra nada. }
+          </p>
+        } @else if (escalas() && esVecinalTab()) {
+          <!-- No es un error: es el estado real. Las vecinales salen «sin tabulador» hasta que se estrene una versión. -->
           <p class="cm-warn">
             <i class="pi pi-info-circle" aria-hidden="true"></i>
-            <span>
-              <strong>Es un acantilado, no una rampa.</strong> Debajo del primer escalón no
-              hay porcentaje: la comisión es <strong class="cm-neg">$0</strong>, no «un poco
-              menos». Mover el piso no baja un pago — <strong>lo apaga</strong>.
-            </span>
+            <span><strong>No hay tabulador vecinal.</strong> Las rutas vecinales no cobran hasta que se estrene uno.</span>
           </p>
+          @if (puedeGestionar()) {
+            <!-- D-V1: la propuesta sólo entra al borrador si la persona la usa como base; estrenarla es otro acto. -->
+            <div class="cm-tabul-pie">
+              <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="usarPropuestaVecinal()">Llenar con la regla del Excel de Comercial</button>
+              <span class="cm-micro cm-muted">Leída el {{ dia(propuestaVecinal.leido) }}. Revisa el último escalón: arriba de 25 % de markup el Excel no paga.</span>
+            </div>
+          }
         }
 
         <!-- [RD.C3.1] Pantalla propia: sin el tabulador leído no hay escalones que editar, y eso se
@@ -157,76 +105,75 @@ const PROPUESTA_VECINAL = {
              es un formulario: cada celda es un campo, y por eso no lleva pSelectableRow. -->
         <app-load-state [loading]="cargandoEscalas()" [error]="escalasErrCarga()" (retry)="cargarEscalas()"
                         errorTitle="No se pudo leer el tabulador" [skeletonRows]="4">
-        <div class="cm-table-wrap">
-          <table class="surf-table surf-table--plain">
-            <thead><tr>
-              <!-- [AUD-CM.13] El escalón incluye su «desde» y excluye su «hasta» (COMMENT de
-                   commission_scale_tiers): sin decirlo, 194,999.99 parecía estar en dos escalones. -->
-              <th class="comm-num">{{ esVecinalTab() ? 'Desde (markup)' : 'Desde (venta)' }} · incluido</th>
-              <th class="comm-num">Hasta · sin incluir</th>
-              <th class="comm-num">Paga sobre el subtotal sin impuestos</th>
-              <th></th>
-            </tr></thead>
-            <tbody>
-              @for (t of borrador(); track $index) {
-                <tr>
-                  <td class="comm-num">
-                    <!-- [AUD-CM.13] Con formato de dinero y porcentaje: decía «189999.99» y «3.75». -->
-                    <!-- [RD.103.5] En vecinal el escalon es markup en %, no pesos. -->
-                    <p-inputnumber class="cm-tier" [readonly]="!puedeGestionar()" mode="decimal" locale="es-MX"
-                                   [prefix]="esVecinalTab() ? '' : '$'" [suffix]="esVecinalTab() ? ' %' : ''"
-                                   [minFractionDigits]="2" [maxFractionDigits]="2"
-                                   [ngModel]="t.min_amount" [ngModelOptions]="{ standalone: true }"
-                                   (ngModelChange)="setTier($index, 'min_amount', $event)"
-                                   [ariaLabel]="'Escalón ' + ($index + 1) + ', desde'" />
-                  </td>
-                  <td class="comm-num">
-                    <p-inputnumber class="cm-tier" [readonly]="!puedeGestionar()" mode="decimal" locale="es-MX"
-                                   [prefix]="esVecinalTab() ? '' : '$'" [suffix]="esVecinalTab() ? ' %' : ''"
-                                   [minFractionDigits]="2" [maxFractionDigits]="2"
-                                   [ngModel]="t.max_amount" [ngModelOptions]="{ standalone: true }"
-                                   (ngModelChange)="setTier($index, 'max_amount', $event)"
-                                   [placeholder]="$index === borrador().length - 1 ? 'sin techo' : ''"
-                                   [ariaLabel]="'Escalón ' + ($index + 1) + ', hasta'" />
-                  </td>
-                  <td class="comm-num">
-                    <p-inputnumber class="cm-tier cm-tier--pct" [readonly]="!puedeGestionar()" mode="decimal" suffix=" %" locale="es-MX"
-                                   [minFractionDigits]="0" [maxFractionDigits]="4"
-                                   [ngModel]="t.pct" [ngModelOptions]="{ standalone: true }"
-                                   (ngModelChange)="setTier($index, 'pct', $event)"
-                                   [ariaLabel]="'Escalón ' + ($index + 1) + ', porcentaje sobre el subtotal'" />
-                  </td>
-                  <td>
-                    @if (puedeGestionar()) {
-                      <button type="button" class="cm-btn-sec cm-btn-min"
-                              (click)="quitarTier($index)">Quitar</button>
-                    }
-                  </td>
-                </tr>
-              }
-            </tbody>
-          </table>
+        <div class="cm-table-wrap cm-table-wrap--angosta dt-scope">
+          <p-table [value]="borrador()" size="small" class="dt-stack surf-table surf-table--plain">
+            <ng-template #header>
+              <tr>
+                <!-- [AUD-CM.13] El escalón incluye su «desde» y excluye su «hasta»: sin decirlo, 194,999.99
+                     parecía estar en dos escalones. -->
+                <th scope="col" class="comm-num">{{ esVecinalTab() ? 'Desde este markup' : 'Desde esta venta' }}</th>
+                <th scope="col" class="comm-num">Hasta, sin incluir</th>
+                <th scope="col" class="comm-num">Porcentaje que paga</th>
+                <th scope="col"><span class="sr-only">Acciones</span></th>
+              </tr>
+            </ng-template>
+            <ng-template #body let-t let-i="rowIndex">
+              <tr>
+                <td role="cell" class="comm-num" [attr.data-label]="esVecinalTab() ? 'Desde este markup' : 'Desde esta venta'">
+                  <p-inputnumber [readonly]="!puedeGestionar()" mode="decimal" locale="es-MX" size="small" [inputStyle]="anchoMonto"
+                                 [prefix]="esVecinalTab() ? '' : '$'" [suffix]="esVecinalTab() ? ' %' : ''"
+                                 [minFractionDigits]="2" [maxFractionDigits]="2"
+                                 [ngModel]="t.min_amount" [ngModelOptions]="{ standalone: true }"
+                                 (ngModelChange)="setTier(i, 'min_amount', $event)"
+                                 [ariaLabel]="'Escalón ' + (i + 1) + ', desde'" />
+                </td>
+                <td role="cell" class="comm-num" data-label="Hasta, sin incluir">
+                  <p-inputnumber [readonly]="!puedeGestionar()" mode="decimal" locale="es-MX" size="small" [inputStyle]="anchoMonto"
+                                 [prefix]="esVecinalTab() ? '' : '$'" [suffix]="esVecinalTab() ? ' %' : ''"
+                                 [minFractionDigits]="2" [maxFractionDigits]="2"
+                                 [ngModel]="t.max_amount" [ngModelOptions]="{ standalone: true }"
+                                 (ngModelChange)="setTier(i, 'max_amount', $event)"
+                                 [placeholder]="i === borrador().length - 1 ? 'sin tope' : ''"
+                                 [ariaLabel]="'Escalón ' + (i + 1) + ', hasta'" />
+                </td>
+                <td role="cell" class="comm-num" data-label="Porcentaje que paga">
+                  <p-inputnumber [readonly]="!puedeGestionar()" mode="decimal" suffix=" %" locale="es-MX" size="small" [inputStyle]="anchoPct"
+                                 [minFractionDigits]="0" [maxFractionDigits]="4"
+                                 [ngModel]="t.pct" [ngModelOptions]="{ standalone: true }"
+                                 (ngModelChange)="setTier(i, 'pct', $event)"
+                                 [ariaLabel]="'Escalón ' + (i + 1) + ', porcentaje sobre el subtotal'" />
+                </td>
+                <td role="cell">
+                  @if (puedeGestionar()) {
+                    <button type="button" pButton severity="secondary" [text]="true" size="small"
+                            [attr.aria-label]="'Quitar el escalón ' + (i + 1)" (click)="quitarTier(i)">Quitar</button>
+                  }
+                </td>
+              </tr>
+            </ng-template>
+          </p-table>
         </div>
 
         <!-- [RD.C3.1] El hueco y los botones van DENTRO del estado de carga: con el borrador todavía
              vacío, «sin escalones paga $0» se pintaba en rojo mientras leía, y «Escalón» dejaba
              agregar uno que restaurarTabulador() borraba al llegar los datos. -->
         @if (huecoTabulador(); as h) {
-          <p class="cm-err">
+          <p class="cm-err" role="alert">
             <i class="pi pi-times-circle" aria-hidden="true"></i> {{ h }}
           </p>
         }
 
         @if (puedeGestionar()) {
           <div class="cm-tabul-pie">
-            <button type="button" class="cm-btn-sec" (click)="agregarTier()">
-              <i class="pi pi-plus" aria-hidden="true"></i> Escalón
+            <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="agregarTier()">
+              <i class="pi pi-plus" aria-hidden="true"></i> Agregar escalón
             </button>
-            <button type="button" class="cm-btn-sec" [disabled]="tabuladorSinCambios()" (click)="restaurarTabulador()">
+            <button type="button" pButton severity="secondary" [text]="true" size="small" [disabled]="tabuladorSinCambios()" (click)="restaurarTabulador()">
               Descartar cambios
             </button>
             @if (!esVecinalTab()) {
-              <button type="button" class="cm-btn" [disabled]="!!huecoTabulador() || simulando()"
+              <button type="button" pButton size="small" [severity]="simulacion() ? 'secondary' : null" [text]="!!simulacion()"
+                      [disabled]="tabuladorSinCambios() || !!huecoTabulador() || simulando()"
                       (click)="simularTabulador()">
                 {{ simulando() ? 'Simulando…' : 'Ver qué pasaría' }}
               </button>
@@ -236,41 +183,35 @@ const PROPUESTA_VECINAL = {
         </app-load-state>
 
         @if (esVecinalTab()) {
-          <!-- [RD.103.5] Sin simulacion, y se DICE por que: la simulacion recalcula la ultima
-               quincena PAGADA, y ninguna vecinal se ha pagado en la suite (su nomina vivia en
-               el libro). Simular contra nada seria dibujar un cero. -->
-          @if (puedeGestionar()) {
-            <p class="cm-muted cm-micro">
-              <strong>No se puede simular:</strong> ninguna quincena vecinal se ha pagado desde la
-              suite, así que no hay contra qué comparar. Una versión estrenada sólo paga a las
-              vecinales que estén en «Quién cobra» con tabulador vecinal.
-            </p>
+          <!-- [RD.103.5] Sin simulación, y se dice por qué: la simulación recalcula la última catorcena
+               PAGADA, y ninguna vecinal se ha pagado en la Suite. Simular contra nada sería dibujar un cero. -->
+          @if (puedeGestionar() && !tabuladorSinCambios()) {
+            <p class="cm-nota-linea cm-muted">No se puede simular: la Suite no ha pagado ninguna catorcena vecinal con qué comparar.</p>
             <div class="cm-tabul-pie">
-              <label class="cm-campo">
+              <label class="cm-campo" for="tb-desde-v">
                 <span>Rige desde</span>
-                <input type="date" [ngModel]="desdeTabulador()"
-                       [ngModelOptions]="{ standalone: true }"
-                       (ngModelChange)="desdeTabulador.set($event)"
-                       [attr.min]="minTabulador() ?? null" />
+                <p-datepicker inputId="tb-desde-v" [ngModel]="desdeFecha()" [ngModelOptions]="{ standalone: true }"
+                              (ngModelChange)="desdeTabulador.set(aIso($event))" [minDate]="minFecha()"
+                              dateFormat="dd/mm/yy" [showIcon]="true" size="small" appendTo="body" />
               </label>
               <label class="cm-campo">
                 <span>Parte del supervisor</span>
-                <p-inputnumber class="cm-tier cm-tier--pct" mode="decimal" suffix=" %" locale="es-MX"
+                <p-inputnumber size="small" [inputStyle]="anchoPct" mode="decimal" suffix=" %" locale="es-MX"
                                [min]="0" [max]="100" [maxFractionDigits]="2"
                                [ngModel]="pctSupBorrador() ?? pctSupFamilia()"
                                [ngModelOptions]="{ standalone: true }"
                                (ngModelChange)="pctSupBorrador.set($event)" />
               </label>
               <label class="cm-campo">
-                <span>Piso del chofer (venta)</span>
-                <p-inputnumber class="cm-tier" mode="decimal" prefix="$" locale="es-MX"
+                <span>El chofer cobra si vende más de, con impuestos</span>
+                <p-inputnumber size="small" [inputStyle]="anchoMonto" mode="decimal" prefix="$" locale="es-MX"
                                [min]="0" [minFractionDigits]="2" [maxFractionDigits]="2"
                                [ngModel]="pisoBorrador() ?? pisoFamilia()"
                                [ngModelOptions]="{ standalone: true }"
                                (ngModelChange)="pisoBorrador.set($event)"
                                placeholder="sin piso" />
               </label>
-              <button type="button" class="cm-btn cm-btn--baja"
+              <button type="button" pButton size="small"
                       [disabled]="!escalas() || !desdeTabulador() || !!huecoTabulador() || estrenando()"
                       (click)="confirmarEstrenoVecinal()">
                 {{ estrenando() ? 'Estrenando…' : 'Estrenar esta versión' }}
@@ -281,23 +222,18 @@ const PROPUESTA_VECINAL = {
         @if (simulacion(); as s) {
           <section class="cm-sim">
             <p class="cm-eyebrow">
-              Sobre Q{{ s.base.period_no }}/{{ s.base.anio }} — la última quincena pagada
-              ({{ dia(s.base.date_from) }} a {{ dia(s.base.date_to) }}, {{ s.base.rutas }} rutas)
+              Con la venta de la catorcena {{ s.base.period_no }} de {{ s.base.anio }}, la última pagada
             </p>
             <p class="cm-sim-grito" [class.cm-neg]="s.delta < 0">
               {{ s.delta >= 0 ? 'Pagaría' : 'Dejaría de pagar' }}
               <strong>{{ money(s.delta < 0 ? -s.delta : s.delta) }}</strong>
               @if (s.caen) {
-                · <strong class="cm-neg">{{ s.caen }}</strong>
-                ruta(s) se quedan <strong class="cm-neg">sin escalón</strong>
+                · <strong class="cm-neg">{{ s.caen }} {{ s.caen === 1 ? 'ruta deja' : 'rutas dejan' }} de cobrar</strong>
               }
-              @if (s.suben) { · {{ s.suben }} ruta(s) alcanzan uno }
+              @if (s.suben) { · {{ s.suben }} {{ s.suben === 1 ? 'ruta empieza' : 'rutas empiezan' }} a cobrar }
             </p>
             <p class="cm-muted cm-micro">
-              {{ money(s.total_hoy) }} hoy &rarr; {{ money(s.total_nuevo) }} con el
-              tabulador propuesto. <strong>Sólo se mueve el tabulador</strong>: bonos y
-              deducciones quedan como están, para que el número conteste qué hace
-              <em>este</em> escalón y no otra cosa.
+              {{ money(s.total_hoy) }} hoy &rarr; {{ money(s.total_nuevo) }} con el tabulador propuesto, sin mover bonos ni descuentos.
             </p>
             <!-- [RD.C3.1] La simulación es una lista para leer: p-table, con flechas y orden. -->
             <div class="cm-table-wrap dt-scope">
@@ -308,9 +244,10 @@ const PROPUESTA_VECINAL = {
                 <ng-template #header>
                   <tr>
                     <th scope="col" pSortableColumn="route_code">Ruta <p-sort-icon field="route_code" /></th>
-                    <th scope="col">Chofer</th>
+                    <th scope="col" pSortableColumn="beneficiario_nombre">Chofer <p-sort-icon field="beneficiario_nombre" /></th>
                     <th scope="col" class="comm-num" pSortableColumn="venta">Vendió con impuestos <p-sort-icon field="venta" /></th>
-                    <th scope="col" class="comm-num">% hoy</th><th scope="col" class="comm-num">% nuevo</th>
+                    <th scope="col" class="comm-num" pSortableColumn="pct_hoy">% hoy <p-sort-icon field="pct_hoy" /></th>
+                    <th scope="col" class="comm-num" pSortableColumn="pct_nuevo">% nuevo <p-sort-icon field="pct_nuevo" /></th>
                     <th scope="col" class="comm-num" pSortableColumn="comision_hoy">Cobra hoy <p-sort-icon field="comision_hoy" /></th>
                     <th scope="col" class="comm-num" pSortableColumn="comision_nueva">Cobraría <p-sort-icon field="comision_nueva" /></th>
                     <th scope="col" class="comm-num" pSortableColumn="delta">Diferencia <p-sort-icon field="delta" /></th>
@@ -318,7 +255,7 @@ const PROPUESTA_VECINAL = {
                 </ng-template>
                 <ng-template #body let-f>
                     <tr [pSelectableRow]="f" [class.cm-fila-grito]="f.cae_del_acantilado">
-                      <td role="cell" data-label="Ruta" class="comm-num">{{ f.route_code }}</td>
+                      <td role="cell" data-label="Ruta">{{ f.route_code }}</td>
                       <td role="cell" data-label="Chofer" class="cm-name">{{ f.beneficiario_nombre || '—' }}</td>
                       <td role="cell" data-label="Vendió con impuestos" class="comm-num cm-mono">{{ money(f.venta) }}</td>
                       <td role="cell" data-label="% hoy" class="comm-num">{{ f.pct_hoy != null ? pct(f.pct_hoy) + '%' : '—' }}</td>
@@ -346,23 +283,22 @@ const PROPUESTA_VECINAL = {
 
             @if (puedeGestionar()) {
               <div class="cm-tabul-pie">
-                <label class="cm-campo">
+                <label class="cm-campo" for="tb-desde">
                   <span>Rige desde</span>
-                  <input type="date" [ngModel]="desdeTabulador()"
-                         [ngModelOptions]="{ standalone: true }"
-                         (ngModelChange)="desdeTabulador.set($event)"
-                         [attr.min]="minTabulador() ?? null" />
+                  <p-datepicker inputId="tb-desde" [ngModel]="desdeFecha()" [ngModelOptions]="{ standalone: true }"
+                                (ngModelChange)="desdeTabulador.set(aIso($event))" [minDate]="minFecha()"
+                                dateFormat="dd/mm/yy" [showIcon]="true" size="small" appendTo="body" />
                 </label>
                 <!-- [RD.100] La parte del supervisor (D3) es de esta versión del tabulador. -->
                 <label class="cm-campo">
                   <span>Parte del supervisor</span>
-                  <p-inputnumber class="cm-tier cm-tier--pct" mode="decimal" suffix=" %" locale="es-MX"
+                  <p-inputnumber size="small" [inputStyle]="anchoPct" mode="decimal" suffix=" %" locale="es-MX"
                                  [min]="0" [max]="100" [maxFractionDigits]="2"
                                  [ngModel]="pctSupBorrador() ?? pctSupVigente()"
                                  [ngModelOptions]="{ standalone: true }"
                                  (ngModelChange)="pctSupBorrador.set($event)" />
                 </label>
-                <button type="button" class="cm-btn cm-btn--baja"
+                <button type="button" pButton size="small"
                         [disabled]="!desdeTabulador() || estrenando()"
                         (click)="confirmarEstreno()">
                   {{ estrenando() ? 'Estrenando…' : 'Estrenar esta versión' }}
@@ -370,21 +306,18 @@ const PROPUESTA_VECINAL = {
               </div>
             }
           </section>
-        } @else if (puedeGestionar()) {
-          <p class="cm-muted cm-micro">
-            <strong>No se puede estrenar sin simular antes.</strong> El botón de estrenar
-            aparece cuando ya viste a quién le cambia el depósito y en cuánto.
-          </p>
+        } @else if (puedeGestionar() && !tabuladorSinCambios()) {
+          <p class="cm-nota-linea cm-muted">Para estrenarlo, primero mira a quién le cambia el pago.</p>
         }
         }
 
         @if (tabErr(); as e) {
-          <p class="cm-err"><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</p>
+          <p class="cm-err" role="alert"><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</p>
         }
     </div>
   `,
 })
-export class ComisionesTabuladorComponent {
+export class ComisionesTabuladorComponent implements HasUnsavedChanges {
   private readonly api = inject(ComercialService);
   private readonly perms = inject(PermissionsService);
   private readonly toast = inject(MessageService);
@@ -396,6 +329,9 @@ export class ComisionesTabuladorComponent {
   readonly money = money;
   readonly dia = dia;
   readonly pct = pct;
+  readonly aIso = aIso;
+  readonly anchoMonto = { width: '9rem', 'text-align': 'right' };
+  readonly anchoPct = { width: '6.5rem', 'text-align': 'right' };
 
   constructor() { this.cargarEscalas(); }
 
@@ -421,6 +357,8 @@ export class ComisionesTabuladorComponent {
   readonly estrenando = signal(false);
   readonly tabErr = signal<string | null>(null);
   readonly desdeTabulador = signal<string | null>(null);
+  readonly desdeFecha = computed(() => parseLocalDate(this.desdeTabulador()));
+  readonly minFecha = computed(() => parseLocalDate(this.minTabulador() ?? null));
   /** `[RD.100]` La parte del supervisor para la versión nueva; `null` = la de la vigente. */
   readonly pctSupBorrador = signal<number | null>(null);
   /**
@@ -462,9 +400,24 @@ export class ComisionesTabuladorComponent {
   });
 
   verFamiliaTab(v: string): void {
-    this.familiaTab.set(v === 'vecinal' ? 'vecinal' : 'ruta_directa');
-    this.restaurarTabulador();
+    const familia: FamiliaTabulador = v === 'vecinal' ? 'vecinal' : 'ruta_directa';
+    if (familia === this.familiaTab()) return;
+    const cambiar = () => { this.familiaTab.set(familia); this.desdeTabulador.set(null); this.restaurarTabulador(); };
+    if (!this.hasUnsavedChanges()) { cambiar(); return; }
+    this.confirm.confirm({
+      header: 'Cambios sin guardar',
+      message: 'Moviste escalones y no los has estrenado. Si cambias de tabulador se pierden.',
+      acceptLabel: 'Descartar y cambiar', rejectLabel: 'Seguir editando',
+      accept: cambiar,
+    });
   }
+
+  /** Lo consulta el guard de la ruta: salir con escalones movidos y sin estrenar pide confirmación. */
+  hasUnsavedChanges(): boolean {
+    return !!this.escalas() && this.puedeGestionar() && !this.tabuladorSinCambios();
+  }
+
+  alCerrar(e: BeforeUnloadEvent): void { if (this.hasUnsavedChanges()) e.preventDefault(); }
 
   /** D-V1: la propuesta entra al borrador sólo por este acto; estrenarla es otro. */
   usarPropuestaVecinal(): void {
@@ -490,7 +443,7 @@ export class ComisionesTabuladorComponent {
    */
   readonly huecoTabulador = computed<string | null>(() => {
     const t = this.borrador();
-    if (!t.length) return 'Un tabulador sin escalones paga $0 a todos.';
+    if (!t.length) return 'Agrega al menos un escalón: sin escalones nadie cobra.';
     for (let i = 0; i < t.length; i++) {
       const min = Number(t[i].min_amount);
       const max = t[i].max_amount === null ? null : Number(t[i].max_amount);
@@ -527,9 +480,6 @@ export class ComisionesTabuladorComponent {
     });
   }
 
-  /** Vuelve al tabulador vigente. Descartar también borra la simulación: era de otro borrador. */
-  /** `[AUD-CM.3]` Un bono con importe 0 no paga, esté o no encendido. */
-  pagaAlgo(b: { monto: string | number }): boolean { return Number(b.monto) > 0; }
 
   /** `[AUD-CM.13]` «Descartar cambios» sólo cuando hay cambios contra la versión vigente. */
   readonly tabuladorSinCambios = computed(() => {
@@ -539,6 +489,7 @@ export class ComisionesTabuladorComponent {
       && JSON.stringify(base) === JSON.stringify(this.borrador().map((t) => [t.min_amount, t.max_amount, t.pct]));
   });
 
+  /** Vuelve al tabulador vigente. Descartar también borra la simulación: era de otro borrador. */
   restaurarTabulador(): void {
     // [RD.103.5] La base es la vigente de LA FAMILIA elegida; una familia sin versiones arranca vacía.
     const vigente = this.vigenteFamilia();
@@ -608,7 +559,7 @@ export class ComisionesTabuladorComponent {
     // ⭐ El mensaje dice el daño en pesos y en personas, no «¿estás seguro?». Von Restorff: la
     // confirmación de un acto que mueve nómina tiene que nombrar lo que mueve.
     const caen = s.caen
-      ? ` ${s.caen} ruta(s) se quedan SIN ESCALÓN, o sea cobran $0.` : '';
+      ? ` ${s.caen} ${s.caen === 1 ? 'ruta deja' : 'rutas dejan'} de cobrar.` : '';
     // `[RD.100]` Si cambia la parte del supervisor, se nombra: mueve el depósito de los dos.
     const ps = this.pctSupBorrador();
     const cambiaSup = ps !== null && ps !== this.pctSupVigente()
@@ -616,7 +567,7 @@ export class ComisionesTabuladorComponent {
     this.confirm.confirm({
       header: 'Estrenar el tabulador',
       message: `Rige desde el ${this.dia(desde)} y la versión actual se cierra ese día. `
-        + `Sobre Q${s.base.period_no} habría significado ${this.money(s.delta)}.${caen}${cambiaSup} `
+        + `En la catorcena ${s.base.period_no} habría cambiado el pago en ${this.money(s.delta)}.${caen}${cambiaSup} `
         + 'Lo ya pagado no se recalcula. Los bonos se heredan a la versión nueva.',
       acceptLabel: 'Estrenar', rejectLabel: 'Cancelar',
       accept: () => this.estrenar(desde),
@@ -644,7 +595,7 @@ export class ComisionesTabuladorComponent {
         + `Paga de ${this.pct(t[0]?.pct ?? 0)} % a ${this.pct(t[t.length - 1]?.pct ?? 0)} % según el markup, `
         + `${this.pct(sup)} % de eso al supervisor`
         + (piso !== null ? `; el chofer cobra sólo si vende más de ${this.money(piso)}. ` : '; el chofer no tiene piso. ')
-        + 'No se pudo simular: ninguna quincena vecinal se ha pagado desde la suite. '
+        + 'No se pudo simular: la Suite no ha pagado ninguna catorcena vecinal. '
         + 'Sólo cobran las vecinales que estén en «Quién cobra» con tabulador vecinal. Lo ya pagado no se recalcula.',
       acceptLabel: 'Estrenar', rejectLabel: 'Cancelar',
       accept: () => this.estrenar(desde),
@@ -675,7 +626,7 @@ export class ComisionesTabuladorComponent {
           this.toast.add({
             severity: 'success',
             summary: 'Tabulador vecinal estrenado',
-            detail: `${r.escalones} escalón(es) desde el ${this.dia(r.valid_from)}. Cobran las vecinales `
+            detail: `${r.escalones} escalones desde el ${this.dia(r.valid_from)}. Cobran las vecinales `
               + 'que estén en «Quién cobra» con tabulador vecinal.',
             life: 8000,
           });
@@ -688,10 +639,10 @@ export class ComisionesTabuladorComponent {
         this.toast.add({
           severity: r.bonos_heredados ? 'success' : 'warn',
           summary: 'Tabulador estrenado',
-          detail: `${r.escalones} escalón(es) desde el ${this.dia(r.valid_from)} · `
+          detail: `${r.escalones} escalones desde el ${this.dia(r.valid_from)}. `
             + (r.bonos_heredados
-              ? `${r.bonos_heredados} bono(s) heredado(s).`
-              : 'SIN BONOS: esta versión no paga ninguno. Revisa la pantalla Bonos.'),
+              ? `Conserva ${r.bonos_heredados} ${r.bonos_heredados === 1 ? 'bono' : 'bonos'}.`
+              : 'Esta versión no paga ningún bono: revísalo en Bonos.'),
           life: r.bonos_heredados ? 5000 : 12000,
         });
         this.cargarEscalas();

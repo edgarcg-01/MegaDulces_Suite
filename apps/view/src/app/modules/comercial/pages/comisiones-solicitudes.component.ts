@@ -2,9 +2,14 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { TableModule } from 'primeng/table';
+import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
+import { SelectModule } from 'primeng/select';
+import { TextareaModule } from 'primeng/textarea';
+import { warehouseName } from '@megadulces/contracts';
 import { forkJoin } from 'rxjs';
 import { Permission } from '../../../core/constants/permissions';
+import { nombrePropio } from '@megadulces/contracts/personas/nombre-propio';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -13,11 +18,11 @@ import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
 import { COMISIONES_TABS } from './comisiones-tabs';
-import { dia, money, motivoComisiones } from './comisiones-comun';
+import { dia, money, motivoComisiones, ordenarFilas, zonaCorta } from './comisiones-comun';
 import type { ErrorHttpLike } from '../../almacen/shared/http-motivo';
 import {
   claveDeRenglon, destinoTecleado, difiereDelDestino, emparejar, explicacionVigente, montoSuite, MOTIVOS_RD, motivoTxt,
-  pideExplicacion, solicitudesQueGeneraria, sumaTecleada,
+  pideExplicacion, solicitudesQueGeneraria, sugerirPareja, sumaTecleada,
   type DestinoTecleado, type Familia, type Par, type SolicitudSuite, type VistaPreviaSuite,
 } from './comisiones-solicitudes.logic';
 import {
@@ -44,7 +49,11 @@ interface FilaComparada {
   explicacion: ExplicacionRD | null;
   /** vigente = explicada con estos montos; otros_montos = se explicó, pero los montos ya cambiaron. */
   estado: 'vigente' | 'otros_montos' | null;
+  /** Lo que dice la columna Lectura. Sin pareja elegida no se comparó nada, y eso dice. */
+  lectura: string;
 }
+
+const SIN_COMPARAR = 'Sin comparar';
 
 interface GrupoComparado {
   s: SolicitudSuite;
@@ -73,12 +82,12 @@ interface GrupoComparado {
  *  1. Ve, en orden: la catorcena y cuántos renglones faltan por explicar; cada solicitud de la
  *     Suite (zona y tipo) con sus renglones frente a los tecleados y el porqué de cada diferencia;
  *     lo tecleado sin pareja; los supervisores, que ninguna solicitud paga.
- *  2. No ve: el detalle del cálculo (vive en Quincena).
+ *  2. No ve: el detalle del cálculo (vive en Catorcena).
  * `[RD.C3.13]` Cada solicitud dice a dónde va (sucursal, proyecto y departamento de Kepler, con su
  * nombre) y si lo tecleado usó otro; quien tiene la llave de decidirlo lo cambia desde esta catorcena.
  *  3. Alcance: la catorcena se elige arriba y queda en la dirección; la tabla se apila a 390 px;
  *     explicar es un botón por renglón que abre un diálogo con teclado.
- *  4. Ligas: viene de la corrida de Quincena; cada tecleada dice su folio y su gasto en Kepler.
+ *  4. Ligas: viene de la catorcena calculada; cada tecleada dice su folio y su gasto en Kepler.
  *  5. Le toca: sí; Prevención la usa para pagar y explica aquí lo que no cuadra.
  *
  * ⛔ El renglón tecleado no dice a quién se paga: la pareja de una solicitud la elige la persona, y
@@ -87,14 +96,12 @@ interface GrupoComparado {
 @Component({
   selector: 'app-comisiones-solicitudes',
   standalone: true,
-  imports: [PageTabsComponent, ContextHelpComponent, LoadStateComponent, FreshnessPillComponent, SucursalPipe, FormsModule, TableModule, DialogModule],
+  imports: [ButtonModule, PageTabsComponent, ContextHelpComponent, LoadStateComponent, FreshnessPillComponent, SucursalPipe, FormsModule, TableModule, DialogModule, SelectModule, TextareaModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './comisiones.css',
   styles: [`
     :host { display: block; }
-    .sl-elige { display: inline-flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
-    .sl-elige select { min-height: 36px; padding: 0 var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--r-sm);
-      background: var(--card-bg); color: var(--text-main); font: inherit; font-size: var(--fs-body); max-width: 100%; }
+    .sl-elige { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); width: min(26rem, 100%); }
     .sl-estado { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); align-items: baseline; margin: 0 0 var(--sp-5);
       padding: var(--sp-3) var(--sp-4); border: 1px solid var(--border-color); border-radius: var(--r-md); background: var(--card-bg); font-size: var(--fs-body); }
     .sl-estado strong { color: var(--text-main); }
@@ -104,6 +111,9 @@ interface GrupoComparado {
     .sl-sol-head p { margin: var(--sp-1) 0 0; }
     .sl-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .sl-no { color: var(--text-muted); }
+    /* Una sola caja por celda: apilada en celular, cada pieza suelta era una columna y el motivo se salía. */
+    .sl-celda { display: block; min-width: 0; white-space: normal; }
+    @container densetable (max-width: 34rem) { .sl-celda { text-align: right; } }
     .sl-lectura { display: inline-flex; gap: var(--sp-1); align-items: baseline; }
     .sl-lectura.difiere { font-weight: var(--fw-bold); color: var(--text-main); }
     .sl-nota { display: block; font-size: var(--fs-xs); color: var(--text-muted); }
@@ -111,8 +121,7 @@ interface GrupoComparado {
     .sl-explica { margin-top: var(--sp-1); }
     tfoot td { font-weight: var(--fw-bold); }
     .sl-destino { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); margin-top: var(--sp-2); font-size: var(--fs-body); color: var(--text-main); }
-    .sl-aviso { display: inline-flex; gap: var(--sp-1); align-items: baseline; font-size: var(--fs-sm); color: var(--warn-fg); font-weight: var(--fw-bold); }
-    @media (pointer: coarse) { .sl-elige select { min-height: 44px; } }
+    .sl-aviso { display: inline-flex; gap: var(--sp-1); align-items: baseline; font-size: var(--fs-sm); color: var(--warn-soft-fg); font-weight: var(--fw-bold); }
   `],
   template: `
     <div class="cm-page">
@@ -120,32 +129,31 @@ interface GrupoComparado {
       <app-page-tabs [tabs]="tabsComisiones" variant="underline" ariaLabel="Secciones de comisiones" />
       <header class="cm-head">
         <div>
-          <h1>Solicitudes de gasto de la catorcena</h1>
-          <p class="cm-sub">Lo que la Suite armaría, junto a lo que se tecleó.</p>
+          <h1>Solicitudes de gasto</h1>
+          <p class="cm-sub">Lo que la Suite pediría, frente a lo que tecleó Prevención. Esta pantalla sólo compara: no escribe en Kepler.</p>
         </div>
+        <div class="cm-head-der">
         @if (catorcenas().length) {
-          <label class="sl-elige cm-year">Catorcena
-            <select [ngModel]="periodoId()" (ngModelChange)="elegir($event)">
-              @for (p of catorcenas(); track p.period_id) {
-                <option [value]="p.period_id">{{ p.period_no }} · del {{ dia(p.date_from) }} al {{ dia(p.date_to) }}</option>
-              }
-            </select>
-          </label>
+          <span class="cm-year"><span id="sl-cat">Catorcena</span>
+            <p-select [options]="opCatorcena()" optionLabel="label" optionValue="value" [ngModel]="periodoId()"
+                      (ngModelChange)="elegir($event)" ariaLabelledBy="sl-cat" size="small" appendTo="body" />
+          </span>
         }
         <app-freshness-pill measures="fetch" [since]="leidoEn()" />
         <app-context-help topic="comisiones-rd" />
+        </div>
       </header>
 
       <app-load-state [loading]="cargando()" [error]="err()" (retry)="cargar()"
                       errorTitle="No se pudieron leer las solicitudes"
                       [isEmpty]="!catorcenas().length"
                       emptyIcon="pi-file" emptyTitle="Ninguna catorcena calculada"
-                      emptyHint="Cuando se calcule una en Quincena, aquí se compara con lo tecleado.">
+                      emptyHint="Cuando se calcule una en la pestaña Catorcena, aquí se compara con lo tecleado.">
         @if (vista(); as v) {
           <p class="sl-estado" role="status">
-            <strong>Ensayo: nada se escribe en Kepler.</strong> Montos sin impuestos.
-            <span>La Suite armaría {{ v.solicitudes.length }} solicitudes por {{ money(totalSuite()) }} a choferes;
-              se teclearon {{ validas().length }} por {{ money(totalTecleado()) }}.</span>
+            <span>La Suite pediría <strong>{{ queSePiden() }}</strong> {{ queSePiden() === 1 ? 'solicitud' : 'solicitudes' }} por <strong>{{ money(totalSuite()) }}</strong>, sólo choferes.</span>
+            <span>Prevención tecleó <strong>{{ validas().length }}</strong> por <strong>{{ money(totalTecleado()) }}</strong>; ahí puede venir telemarketing, que la Suite no calcula.</span>
+            <span>Todo sin impuestos.</span>
             @if (emparejadas()) {
               <span><strong>{{ explicar() }}</strong> {{ explicar() === 1 ? 'renglón' : 'renglones' }} por explicar.</span>
             } @else if (puedeConciliar()) {
@@ -168,14 +176,15 @@ interface GrupoComparado {
             <section class="sl-sol" [attr.aria-labelledby]="'sl-t-' + i">
               <div class="sl-sol-head">
                 <div>
-                  <h2 [id]="'sl-t-' + i">{{ g.s.zona }} · {{ familiaTxt(g.s.familia) }}</h2>
+                  <h2 [id]="'sl-t-' + i">{{ zonaCorta(g.s.zona) }} · {{ familiaTxt(g.s.familia) }}</h2>
                   <p class="cm-muted cm-micro">
                     @if (g.s.generados) {
-                      La Suite: {{ g.s.generados }} {{ g.s.generados === 1 ? 'renglón' : 'renglones' }} por {{ money(g.s.total) }}. Comisión, no lleva IVA.
+                      La Suite pediría {{ g.s.generados }} {{ g.s.generados === 1 ? 'renglón' : 'renglones' }} por {{ money(g.s.total) }}, sin impuestos.
                     } @else {
-                      La Suite no armaría esta solicitud: ninguna ruta cobra.
+                      La Suite no pediría esta solicitud: {{ g.s.renglones.length === 1 ? 'la ruta' : 'las rutas' }} {{ rutasDe(g) }} no {{ g.s.renglones.length === 1 ? 'cobra' : 'cobran' }}.
                     }
                   </p>
+                  @if (g.s.generados || g.destino) {
                   <div class="sl-destino">
                     @if (g.destino; as d) {
                       <span>Se pide en <strong>{{ d.sucursal | sucursal }}</strong> · proyecto <strong>{{ d.project_name || d.project_code }}</strong> ({{ d.project_code }})
@@ -194,65 +203,71 @@ interface GrupoComparado {
                       <span class="sl-nota"><i class="pi pi-check" aria-hidden="true"></i> Lo tecleado usó este mismo destino.</span>
                     }
                     @if (puedeImputar()) {
-                      <button type="button" class="cm-btn-sec cm-btn-min" (click)="abrirDestino(g)"
-                              [attr.aria-label]="(g.destino ? 'Cambiar a dónde va ' : 'Decidir a dónde va ') + g.s.zona + ', ' + familiaTxt(g.s.familia)">
+                      <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="abrirDestino(g)"
+                              [attr.aria-label]="(g.destino ? 'Cambiar a dónde va ' : 'Decidir a dónde va ') + zonaCorta(g.s.zona) + ', ' + familiaTxt(g.s.familia)">
                         {{ g.destino ? 'Cambiar destino' : 'Decidir a dónde va' }}
                       </button>
                     }
                   </div>
-                </div>
-                <label class="sl-elige">Se compara con
-                  <select [ngModel]="pareja()[g.s.clave] ?? ''" (ngModelChange)="emparejarCon(g.s.clave, $event)"
-                          [disabled]="!puedeConciliar() || guardandoPareja() === g.s.clave">
-                    <option value="">Ninguna</option>
-                    @for (t of validas(); track t.proof_id) {
-                      <option [value]="t.proof_id" [disabled]="ocupada(t.proof_id, g.s.clave)">
-                        {{ t.folio_solicitud || 'Sin folio' }} · {{ t.sucursal | sucursal }} · {{ money(t.importe) }}{{ t.comentarios ? ' · ' + t.comentarios : '' }}
-                      </option>
-                    }
-                  </select>
-                  @if (guardandoPareja() === g.s.clave) {
-                    <span class="sl-nota">Guardando…</span>
-                  } @else if (parejaInfo()[g.s.clave]; as pi) {
-                    <span class="sl-nota">Elegida por {{ pi.created_by_name || 'alguien sin nombre' }} el {{ dia(pi.created_at) }}</span>
                   }
-                </label>
+                </div>
+                <div class="sl-elige"><span [id]="'sl-par-' + i">Se compara con</span>
+                  <p-select [options]="opPareja()[g.s.clave] ?? []" optionLabel="label" optionValue="value" optionDisabled="disabled"
+                            [ngModel]="pareja()[g.s.clave] ?? null" (ngModelChange)="emparejarCon(g.s.clave, $event ?? '')"
+                            [disabled]="!puedeConciliar() || guardandoPareja() === g.s.clave"
+                            placeholder="Ninguna" [showClear]="!!pareja()[g.s.clave]" [ariaLabelledBy]="'sl-par-' + i"
+                            size="small" appendTo="body" [fluid]="true" />
+                  @if (guardandoPareja() === g.s.clave) {
+                    <span class="sl-nota" role="status">Guardando…</span>
+                  } @else if (parejaInfo()[g.s.clave]; as pi) {
+                    <span class="sl-nota">{{ pareja()[g.s.clave] ? 'Elegida' : 'Quitada' }} por {{ pi.created_by_name || 'alguien sin nombre' }} el {{ dia(pi.created_at) }}</span>
+                  } @else if (puedeConciliar() && sugeridas()[g.s.clave]; as sg) {
+                    <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="emparejarCon(g.s.clave, sg.proof_id)">
+                      Usar {{ sg.nombre }}: {{ sg.coinciden }} renglones iguales
+                    </button>
+                  }
+                </div>
               </div>
+              <!-- Sin pareja elegida no hay contra qué comparar: sólo se pinta lo que la Suite pediría. -->
+              @if (g.s.generados || g.tecleadoTotal != null) {
               <div class="cm-table-wrap dt-scope">
-                <p-table [value]="g.filas" size="small" [rowHover]="true" selectionMode="single" [(selection)]="filaSel"
+                <p-table [value]="g.filas" dataKey="clave" size="small" [rowHover]="true" [customSort]="true" (sortFunction)="ordenar($event)" selectionMode="single" [(selection)]="filaSel"
                          class="surf-table surf-table--plain dt-stack">
                   <ng-template #header>
                     <tr>
-                      <th scope="col">Ruta</th>
-                      <th scope="col">Quién cobra</th>
+                      <th scope="col" pSortableColumn="ruta">Ruta <p-sort-icon field="ruta" /></th>
+                      <th scope="col" pSortableColumn="persona">Quién cobra <p-sort-icon field="persona" /></th>
                       <th scope="col" class="comm-num" pSortableColumn="suite">La Suite pagaría <p-sort-icon field="suite" /></th>
+                      @if (g.tecleadoTotal != null) {
                       <th scope="col" class="comm-num" pSortableColumn="tecleado">Se tecleó <p-sort-icon field="tecleado" /></th>
                       <th scope="col" class="comm-num" pSortableColumn="diferencia">Diferencia <p-sort-icon field="diferencia" /></th>
-                      <th scope="col">Lectura</th>
+                      <th scope="col" pSortableColumn="lectura">Lectura <p-sort-icon field="lectura" /></th>
                       <th scope="col">Por qué difiere</th>
+                      }
                     </tr>
                   </ng-template>
                   <ng-template #body let-f>
                     <tr [pSelectableRow]="f">
-                      <td data-label="Ruta" class="comm-num">{{ f.ruta }}</td>
+                      <td data-label="Ruta">{{ f.ruta }}</td>
                       <td data-label="Quién cobra">{{ f.persona }}</td>
                       <td data-label="La Suite pagaría" class="comm-num sl-num">
-                        @if (f.porQueNo) { <span class="sl-no">No se paga</span><span class="sl-nota">{{ f.porQueNo }}</span> }
+                        @if (f.porQueNo) { <span class="sl-celda"><span class="sl-no">No se paga</span><span class="sl-nota">{{ f.porQueNo }}</span></span> }
                         @else if (f.suite != null) { {{ money(f.suite) }} }
                         @else { — }
                       </td>
+                      @if (g.tecleadoTotal != null) {
                       <td data-label="Se tecleó" class="comm-num sl-num">
-                        @if (f.tecleado != null) { {{ money(f.tecleado) }}<span class="sl-nota">renglón {{ f.line_no }}</span> }
+                        @if (f.tecleado != null) { <span class="sl-celda">{{ money(f.tecleado) }}<span class="sl-nota">renglón {{ f.line_no }}</span></span> }
                         @else { — }
                       </td>
                       <td data-label="Diferencia" class="comm-num sl-num">{{ f.diferencia == null ? '—' : conSigno(f.diferencia) }}</td>
-                      <td data-label="Lectura">
+                      <td data-label="Lectura"><span class="sl-celda">
                         <span class="sl-lectura" [class.difiere]="f.veredicto === 'difiere'">
-                          <i [class]="iconoDe(f.veredicto)" aria-hidden="true"></i>{{ lecturaDe(f.veredicto) }}
+                          <i [class]="iconoDe(f.lectura === SIN_COMPARAR ? 'solo_suite' : f.veredicto)" aria-hidden="true"></i>{{ f.lectura }}
                         </span>
                         @if (f.porOrden) { <span class="sl-nota">puesto por el orden de captura</span> }
-                      </td>
-                      <td data-label="Por qué difiere">
+                      </span></td>
+                      <td data-label="Por qué difiere"><span class="sl-celda">
                         @if (f.explicacion && f.estado) {
                           <span [class.sl-vieja]="f.estado === 'otros_montos'">{{ motivoTxt(f.explicacion.reason_code) }}</span>
                           @if (f.explicacion.note) { <span class="sl-nota">«{{ f.explicacion.note }}»</span> }
@@ -264,12 +279,13 @@ interface GrupoComparado {
                           <span class="sl-no">Sin explicar</span>
                         } @else { — }
                         @if (puedeConciliar() && emparejadaG(g.s.clave) && (f.pide || f.explicacion)) {
-                          <button type="button" class="cm-btn-sec cm-btn-min sl-explica" (click)="abrirExplicar(f)"
+                          <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="abrirExplicar(f)"
                                   [attr.aria-label]="(f.explicacion ? 'Cambiar la explicación de ' : 'Explicar ') + (f.ruta !== '—' ? 'la ruta ' + f.ruta : 'el renglón ' + f.line_no)">
                             {{ f.explicacion ? 'Cambiar' : 'Explicar' }}
                           </button>
                         }
-                      </td>
+                      </span></td>
+                      }
                     </tr>
                   </ng-template>
                   <ng-template #footer>
@@ -277,14 +293,17 @@ interface GrupoComparado {
                       <td data-label="Ruta">Total</td>
                       <td data-label="Quién cobra">{{ g.s.generados }} de {{ g.s.renglones.length }} rutas</td>
                       <td data-label="La Suite pagaría" class="comm-num sl-num">{{ money(g.s.total) }}</td>
+                      @if (g.tecleadoTotal != null) {
                       <td data-label="Se tecleó" class="comm-num sl-num">{{ g.tecleadoTotal == null ? '—' : money(g.tecleadoTotal) }}</td>
                       <td data-label="Diferencia" class="comm-num sl-num">{{ g.diferencia == null ? '—' : conSigno(g.diferencia) }}</td>
                       <td data-label="Lectura">{{ g.tecleadoTotal == null ? 'Sin comparar' : g.porExplicar + ' por explicar' }}</td>
                       <td data-label="Por qué difiere">{{ g.tecleadoTotal == null ? '' : g.explicadas + ' explicadas' }}</td>
+                      }
                     </tr>
                   </ng-template>
                 </p-table>
               </div>
+              }
             </section>
           }
 
@@ -297,14 +316,14 @@ interface GrupoComparado {
             </div>
             @if (sinPareja().length) {
               <div class="cm-table-wrap dt-scope">
-                <p-table [value]="sinPareja()" size="small" [rowHover]="true" selectionMode="single" [(selection)]="filaSel" class="surf-table surf-table--plain dt-stack">
+                <p-table [value]="sinPareja()" dataKey="proof_id" size="small" [rowHover]="true" [customSort]="true" (sortFunction)="ordenar($event)" selectionMode="single" [(selection)]="filaSel" class="surf-table surf-table--plain dt-stack">
                   <ng-template #header>
                     <tr>
-                      <th scope="col">Solicitud</th>
-                      <th scope="col">Sucursal</th>
+                      <th scope="col" pSortableColumn="folio_solicitud">Solicitud <p-sort-icon field="folio_solicitud" /></th>
+                      <th scope="col" pSortableColumn="sucursal">Sucursal <p-sort-icon field="sucursal" /></th>
                       <th scope="col" pSortableColumn="created_at">Capturada <p-sort-icon field="created_at" /></th>
                       <th scope="col">Nota</th>
-                      <th scope="col" class="comm-num">Renglones</th>
+                      <th scope="col" class="comm-num" pSortableColumn="nRenglones">Renglones <p-sort-icon field="nRenglones" /></th>
                       <th scope="col" class="comm-num" pSortableColumn="importe">Importe, sin impuestos <p-sort-icon field="importe" /></th>
                       <th scope="col">Gasto en Kepler</th>
                     </tr>
@@ -315,7 +334,7 @@ interface GrupoComparado {
                       <td data-label="Sucursal">{{ t.sucursal | sucursal }}</td>
                       <td data-label="Capturada">{{ dia(t.created_at) }}</td>
                       <td data-label="Nota">{{ t.comentarios || '—' }}</td>
-                      <td data-label="Renglones" class="comm-num">{{ t.renglones.length }}</td>
+                      <td data-label="Renglones" class="comm-num">{{ t.nRenglones }}</td>
                       <td data-label="Importe, sin impuestos" class="comm-num sl-num">{{ money(t.importe) }}</td>
                       <td data-label="Gasto en Kepler">{{ t.kepler_expense_folio || '—' }}</td>
                     </tr>
@@ -346,10 +365,10 @@ interface GrupoComparado {
                 </div>
               </div>
               <div class="cm-table-wrap dt-scope">
-                <p-table [value]="v.supervisores" size="small" [rowHover]="true" selectionMode="single" [(selection)]="filaSel" class="surf-table surf-table--plain dt-stack">
+                <p-table [value]="v.supervisores" dataKey="persona" size="small" [rowHover]="true" [customSort]="true" (sortFunction)="ordenar($event)" selectionMode="single" [(selection)]="filaSel" class="surf-table surf-table--plain dt-stack">
                   <ng-template #header>
                     <tr>
-                      <th scope="col">Quién cobra</th>
+                      <th scope="col" pSortableColumn="persona">Quién cobra <p-sort-icon field="persona" /></th>
                       <th scope="col">Rutas</th>
                       <th scope="col" class="comm-num" pSortableColumn="monto">A pagar, sin impuestos <p-sort-icon field="monto" /></th>
                     </tr>
@@ -386,26 +405,25 @@ interface GrupoComparado {
               La Suite pagaría {{ f.suite == null ? '—' : money(f.suite) }}; se tecleó {{ f.tecleado == null ? '—' : money(f.tecleado) }}.
               Diferencia {{ f.diferencia == null ? '—' : conSigno(f.diferencia) }}, sin impuestos.
             </p>
+            <div class="cm-campo">
+              <span id="sl-motivo">Por qué difiere</span>
+              <p-select name="motivo" [options]="opMotivo" optionLabel="label" optionValue="value" [ngModel]="fMotivo()"
+                        (ngModelChange)="fMotivo.set($event)" placeholder="Elige una razón" ariaLabelledBy="sl-motivo"
+                        size="small" appendTo="body" [fluid]="true" />
+            </div>
             <label class="cm-campo">
-              <span>Por qué difiere</span>
-              <select name="motivo" [ngModel]="fMotivo()" (ngModelChange)="fMotivo.set($event)" required>
-                <option [ngValue]="null" disabled>Elige una razón</option>
-                @for (m of motivos; track m.value) { <option [ngValue]="m.value">{{ m.label }}</option> }
-              </select>
-            </label>
-            <label class="cm-campo">
-              <span>Nota {{ fMotivo() === 'other' ? '' : '(opcional)' }}</span>
-              <textarea name="nota" rows="2" maxlength="500" [ngModel]="fNota()" (ngModelChange)="fNota.set($event)"></textarea>
+              <span>Nota @if (fMotivo() !== 'other') { <span class="cm-muted">(opcional)</span> }</span>
+              <textarea pTextarea name="nota" rows="2" maxlength="500" [ngModel]="fNota()" (ngModelChange)="fNota.set($event)"></textarea>
             </label>
             @if (errExplicar(); as e) {
               <p class="cm-err" role="alert"><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</p>
             }
             <div class="cm-form-pie">
               @if (f.explicacion) {
-                <button type="button" class="cm-btn-sec" [disabled]="guardandoExpl()" (click)="guardarExplicacion(null)">Quitar la explicación</button>
+                <button type="button" pButton severity="secondary" [text]="true" size="small" [disabled]="guardandoExpl()" (click)="guardarExplicacion(null)">Quitar la explicación</button>
               }
-              <button type="button" class="cm-btn-sec" (click)="cerrarExplicar()">Cancelar</button>
-              <button type="submit" class="cm-btn" [disabled]="!explicacionOk() || guardandoExpl()">
+              <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="cerrarExplicar()">Cancelar</button>
+              <button type="submit" pButton size="small" [disabled]="!explicacionOk() || guardandoExpl()">
                 {{ guardandoExpl() ? 'Guardando…' : 'Guardar' }}
               </button>
             </div>
@@ -419,47 +437,42 @@ interface GrupoComparado {
           <form class="cm-form" (ngSubmit)="guardarDestino()">
             <p class="cm-micro">Vale desde esta catorcena, que se paga el {{ dia(payDate()) }}, y para las siguientes hasta que alguien lo cambie. Lo anterior queda en el historial.</p>
             @if (prellenado(); as pr) { <p class="cm-micro cm-muted">{{ pr }}</p> }
-            <label class="cm-campo">
-              <span>Sucursal donde se pide</span>
-              <select name="sucursal" [ngModel]="dSucursal()" (ngModelChange)="elegirSucursal($event)" required>
-                <option value="" disabled>Elige la sucursal</option>
-                @for (c of sucursales; track c) { <option [value]="c">{{ c | sucursal }}</option> }
-              </select>
-            </label>
+            <div class="cm-campo">
+              <span id="sl-suc">Sucursal donde se pide</span>
+              <p-select name="sucursal" [options]="opSucursal" optionLabel="label" optionValue="value" [ngModel]="dSucursal() || null"
+                        (ngModelChange)="elegirSucursal($event)" placeholder="Elige la sucursal" ariaLabelledBy="sl-suc"
+                        size="small" appendTo="body" [fluid]="true" />
+            </div>
             @if (cargandoCat()) {
               <p class="cm-micro" role="status">Leyendo el catálogo de Kepler…</p>
-            } @else if (catalogo(); as cat) {
-              <label class="cm-campo">
-                <span>Proyecto (presupuesto)</span>
-                <select name="proyecto" [ngModel]="dProyecto()" (ngModelChange)="dProyecto.set($event)" required>
-                  <option value="" disabled>Elige el proyecto</option>
-                  @for (p of cat.proyectos; track p.codigo) {
-                    <option [value]="p.codigo" [disabled]="!!p.de_otro_ano">{{ p.nombre }} ({{ p.codigo }}){{ p.de_otro_ano ? ' · de otro año' : '' }}</option>
-                  }
-                </select>
+            } @else if (catalogo()) {
+              <div class="cm-campo">
+                <span id="sl-proy">Proyecto (presupuesto)</span>
+                <p-select name="proyecto" [options]="opProyecto()" optionLabel="label" optionValue="value" optionDisabled="disabled"
+                          [ngModel]="dProyecto() || null" (ngModelChange)="dProyecto.set($event ?? '')" [filter]="opProyecto().length > 8"
+                          placeholder="Elige el proyecto" ariaLabelledBy="sl-proy" size="small" appendTo="body" [fluid]="true" />
                 @if (!proyectosDelAno()) {
                   <span class="sl-aviso" role="note"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
                     Kepler no tiene ningún presupuesto del año en que se paga esta catorcena en esa sucursal: Finanzas tiene que darlos de alta.</span>
                 }
-              </label>
-              <label class="cm-campo">
-                <span>Departamento</span>
-                <select name="departamento" [ngModel]="dDepto()" (ngModelChange)="dDepto.set($event)" required>
-                  <option value="" disabled>Elige el departamento</option>
-                  @for (d of cat.departamentos; track d.codigo) { <option [value]="d.codigo">{{ d.nombre }} ({{ d.codigo }})</option> }
-                </select>
-              </label>
+              </div>
+              <div class="cm-campo">
+                <span id="sl-depto">Departamento</span>
+                <p-select name="departamento" [options]="opDepto()" optionLabel="label" optionValue="value"
+                          [ngModel]="dDepto() || null" (ngModelChange)="dDepto.set($event ?? '')" [filter]="opDepto().length > 8"
+                          placeholder="Elige el departamento" ariaLabelledBy="sl-depto" size="small" appendTo="body" [fluid]="true" />
+              </div>
             }
             <label class="cm-campo">
-              <span>Nota (opcional)</span>
-              <textarea name="notaDestino" rows="2" maxlength="500" [ngModel]="dNota()" (ngModelChange)="dNota.set($event)"></textarea>
+              <span>Nota <span class="cm-muted">(opcional)</span></span>
+              <textarea pTextarea name="notaDestino" rows="2" maxlength="500" [ngModel]="dNota()" (ngModelChange)="dNota.set($event)"></textarea>
             </label>
             @if (errDestino(); as e) {
               <p class="cm-err" role="alert"><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</p>
             }
             <div class="cm-form-pie">
-              <button type="button" class="cm-btn-sec" (click)="cerrarDestino()">Cancelar</button>
-              <button type="submit" class="cm-btn" [disabled]="!destinoOk() || guardandoDestino()">
+              <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="cerrarDestino()">Cancelar</button>
+              <button type="submit" pButton size="small" [disabled]="!destinoOk() || guardandoDestino()">
                 {{ guardandoDestino() ? 'Guardando…' : 'Guardar' }}
               </button>
             </div>
@@ -470,6 +483,8 @@ interface GrupoComparado {
   `,
 })
 export class ComisionesSolicitudesComponent {
+  readonly zonaCorta = zonaCorta;
+  readonly rutasDe = (g: GrupoComparado): string => g.s.renglones.map((r) => r.route_code).join(', ');
   private readonly api = inject(ComercialService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -509,7 +524,10 @@ export class ComisionesSolicitudesComponent {
   readonly nombres = signal<DestinosRD['nombres']>({ proyectos: {}, departamentos: {} });
   readonly payDate = signal<string | null>(null);
   /** Las sucursales de Kepler donde se puede pedir; en pantalla, por su nombre. */
-  readonly sucursales = ['00', '01', '02', '03', '04', '05', '06', '07', '08'];
+  readonly opSucursal = ['00', '01', '02', '03', '04', '05', '06', '07', '08'].map((c) => ({ value: c, label: warehouseName(c) }));
+  readonly opProyecto = computed(() => (this.catalogo()?.proyectos ?? []).map((p) => ({
+    value: p.codigo, label: `${p.nombre} (${p.codigo})${p.de_otro_ano ? ' · de otro año' : ''}`, disabled: !!p.de_otro_ano })));
+  readonly opDepto = computed(() => (this.catalogo()?.departamentos ?? []).map((d) => ({ value: d.codigo, label: `${d.nombre} (${d.codigo})` })));
   readonly editDestino = signal<GrupoComparado | null>(null);
   readonly dSucursal = signal('');
   readonly dProyecto = signal('');
@@ -533,7 +551,37 @@ export class ComisionesSolicitudesComponent {
   });
   readonly sinDestino = computed(() => this.grupos().filter((g) => g.s.generados > 0 && !g.destino).length);
 
-  readonly motivos = MOTIVOS_RD;
+  readonly opMotivo = [...MOTIVOS_RD];
+  readonly SIN_COMPARAR = SIN_COMPARAR;
+  readonly ordenar = ordenarFilas;
+  readonly opCatorcena = computed(() => this.catorcenas().map((p) => ({
+    value: p.period_id, label: `${p.period_no} · del ${dia(p.date_from)} al ${dia(p.date_to)}` })));
+  /** clave → las tecleadas que se pueden elegir; las que ya usa otra solicitud salen apagadas. */
+  readonly opPareja = computed(() => {
+    const ops: Record<string, { value: string; label: string; disabled: boolean }[]> = {};
+    for (const s of this.vista()?.solicitudes ?? []) {
+      ops[s.clave] = this.validas().map((t) => ({
+        value: t.proof_id, disabled: this.ocupada(t.proof_id, s.clave),
+        label: [t.folio_solicitud || 'Sin folio', t.sucursal ? warehouseName(t.sucursal) : null, money(t.importe), t.comentarios].filter(Boolean).join(' · '),
+      }));
+    }
+    return ops;
+  });
+  /** clave → la tecleada que más se le parece, si nadie ha elegido pareja y sólo hay una candidata clara. */
+  readonly sugeridas = computed(() => {
+    const out: Record<string, { proof_id: string; coinciden: number; nombre: string }> = {};
+    const libres = this.validas().filter((t) => !Object.values(this.pareja()).includes(t.proof_id));
+    for (const s of this.vista()?.solicitudes ?? []) {
+      if (this.pareja()[s.clave]) continue;
+      const g = sugerirPareja(s, libres);
+      const t = g && libres.find((x) => x.proof_id === g.proof_id);
+      if (g && t) out[s.clave] = { ...g, nombre: this.nombreTecleada(t) };
+    }
+    return out;
+  });
+  private nombreTecleada(t: SolicitudTecleadaRD): string { return t.folio_solicitud ? `la ${t.folio_solicitud}` : 'la que no tiene folio'; }
+  /** Las que de verdad se pedirían: una zona donde nadie cobra no genera solicitud. */
+  readonly queSePiden = computed(() => (this.vista()?.solicitudes ?? []).filter((s) => s.generados > 0).length);
   readonly motivoTxt = motivoTxt;
   readonly editando = signal<FilaComparada | null>(null);
   readonly fMotivo = signal<MotivoDiferenciaRD | null>(null);
@@ -563,7 +611,9 @@ export class ComisionesSolicitudesComponent {
     const par = this.pareja();
     const notas = this.explicaciones();
     const dest = this.destinos();
-    return (this.vista()?.solicitudes ?? []).map((s) => {
+    // Primero lo que la Suite sí pediría; al final las zonas donde nadie cobra.
+    const orden = [...(this.vista()?.solicitudes ?? [])].sort((a, b) => Number(b.generados > 0) - Number(a.generados > 0));
+    return orden.map((s) => {
       const t = par[s.clave] ? porId.get(par[s.clave]) : undefined;
       const pares = emparejar(s.renglones, t?.renglones ?? []);
       const filas: FilaComparada[] = pares.map((p) => {
@@ -585,6 +635,7 @@ export class ComisionesSolicitudesComponent {
           pide: !!t && pideExplicacion(p),
           explicacion: e ?? null,
           estado: t ? explicacionVigente(p, e) : null,
+          lectura: t ? this.lecturaDe(p.veredicto) : SIN_COMPARAR,
         };
       });
       const tecleadoTotal = t ? sumaTecleada(pares) : null;
@@ -605,7 +656,7 @@ export class ComisionesSolicitudesComponent {
   readonly explicar = computed(() => this.grupos().reduce((n, g) => n + g.porExplicar, 0));
   readonly sinPareja = computed(() => {
     const usadas = new Set(Object.values(this.pareja()));
-    return this.tecleadas().filter((t) => !usadas.has(t.proof_id));
+    return this.tecleadas().filter((t) => !usadas.has(t.proof_id)).map((t) => ({ ...t, nRenglones: t.renglones.length }));
   });
   readonly renglonesSinPareja = computed(() => this.sinPareja().reduce((n, t) => n + t.renglones.length, 0));
   readonly importeSinPareja = computed(() =>
@@ -670,7 +721,7 @@ export class ComisionesSolicitudesComponent {
     }).subscribe({
       next: ({ run, tecleadas, cotejo, destinos }) => {
         if (!sigue()) return;
-        this.vista.set(solicitudesQueGeneraria(run.lines ?? []));
+        this.vista.set(solicitudesQueGeneraria((run.lines ?? []).map((l) => ({ ...l, beneficiario_nombre: nombrePropio(l.beneficiario_nombre) || null }))));
         this.tecleadas.set((tecleadas ?? []).map((t) => ({
           ...t,
           importe: t.importe == null ? null : Number(t.importe),

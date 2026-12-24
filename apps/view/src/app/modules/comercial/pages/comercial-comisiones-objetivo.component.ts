@@ -1,7 +1,18 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { TagModule } from 'primeng/tag';
 import { TableModule } from 'primeng/table';
+import { ButtonModule } from 'primeng/button';
+import { DialogModule } from 'primeng/dialog';
+import { SelectModule } from 'primeng/select';
+import { DatePickerModule } from 'primeng/datepicker';
+import { InputNumberModule } from 'primeng/inputnumber';
+import { CheckboxModule } from 'primeng/checkbox';
+import { TextareaModule } from 'primeng/textarea';
+import { ToastModule } from 'primeng/toast';
+import { MessageService } from 'primeng/api';
+import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
+import { SegmentedComponent, SegOption } from '../../../shared/components/segmented/segmented.component';
+import { dia, motivoComisiones, ordenarFilas } from './comisiones-comun';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
 import { COMISIONES_TABS } from './comisiones-tabs';
@@ -11,6 +22,7 @@ import {
   ComercialService, ObjetivoResultado, ObjetivoCriterio, ObjetivoFila, ObjetivoCriterioFila,
 } from '../comercial.service';
 import { Permission } from '../../../core/constants/permissions';
+import { nombrePropio } from '@megadulces/contracts/personas/nombre-propio';
 import { PermissionsService } from '../../../core/services/permissions.service';
 
 /**
@@ -40,394 +52,212 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 @Component({
   selector: 'app-comercial-comisiones-objetivo',
   standalone: true,
-  imports: [PageTabsComponent, FormsModule, TagModule, LoadStateComponent, FreshnessPillComponent, TableModule],
+  imports: [PageTabsComponent, ContextHelpComponent, SegmentedComponent, FormsModule, LoadStateComponent, FreshnessPillComponent, TableModule, ButtonModule, DialogModule, SelectModule, DatePickerModule, InputNumberModule, CheckboxModule, TextareaModule, ToastModule],
+  providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="ob" [class.ob-embebido]="embebido()">
-      <!-- [AUD-A6] Embebido dentro de /comercial/comisiones, el cromo sobra: la tira de
-           pestanas del sub-modulo y el H1 ya los pinta la pantalla anfitriona, y repetirlos
-           da DOS titulos y DOS tiras en la misma vista. Suelto (su ruta propia sigue viva)
-           se pinta como siempre. -->
-      <!-- [RD.C3.1] Desde el 2026-12-19 es otra vez una pantalla propia, con la tira de comisiones. -->
-      @if (!embebido()) {
-        <app-page-tabs [tabs]="tabsRD" />
-        <app-page-tabs [tabs]="tabsComisiones" variant="underline" ariaLabel="Secciones de comisiones" />
-      }
-      <header class="ob-head">
-        @if (!embebido()) {
-          <div>
-            <h1>Bono por objetivo mensual</h1>
-            <p class="ob-sub">
-              Tres criterios por ruta con su peso. Dos se miden solos; el tercero se marca, y la
-              marca deja fecha, responsable y motivo.
-            </p>
-          </div>
-        }
-        <div class="ob-mes">
-          <label for="ob-anio">Mes</label>
-          <select id="ob-anio" [value]="anio()" (change)="setAnio($any($event.target).value)">
-            <!-- [AUD-CM.2] [selected] en cada opción: el [value] del select se fijaba ANTES de que el @for
-                 pintara las opciones, y el mes mostraba «Enero» con los datos de octubre (y elegir
-                 Enero no hacía nada, porque ya aparentaba estar elegido). -->
-            @for (a of anios; track a) { <option [value]="a" [selected]="a === anio()">{{ a }}</option> }
-          </select>
-          <select id="ob-mes" [value]="mes()" (change)="setMes($any($event.target).value)">
-            @for (m of meses; track m.n) { <option [value]="m.n" [selected]="m.n === mes()">{{ m.label }}</option> }
-          </select>
+    <div class="cm-page">
+      <p-toast />
+      <app-page-tabs [tabs]="tabsRD" />
+      <app-page-tabs [tabs]="tabsComisiones" variant="underline" ariaLabel="Secciones de comisiones" />
+      <header class="cm-head">
+        <div>
+          <h1>Bono por objetivo · {{ nombreMes() }}</h1>
+          <p class="cm-sub">Qué criterios cumplió cada ruta en el mes. Todavía no se paga con la comisión.</p>
         </div>
-        @if (data(); as d) {
-          <app-freshness-pill measures="data" [since]="d.fuente_hasta" label="Venta medida"
-                              [staleAfterSec]="172800" />
-        }
+        <div class="cm-head-der">
+          <p-datepicker [ngModel]="mesFecha()" (ngModelChange)="elegirMes($event)" view="month" dateFormat="MM yy"
+                        [showIcon]="true" [readonlyInput]="true" [maxDate]="hoy" size="small" appendTo="body" ariaLabel="Mes" />
+          @if (data(); as d) {
+            <app-freshness-pill measures="data" [since]="d.fuente_hasta" label="Venta medida" [staleAfterSec]="172800" />
+          }
+          <app-context-help topic="comisiones-rd" />
+        </div>
       </header>
 
       <app-load-state
-        [loading]="cargando()" [isEmpty]="!data()" [skeletonRows]="6"
-        emptyIcon="pi-flag" emptyTitle="Sin configuración"
-        emptyHint="El bono por objetivo todavía no tiene criterios.">
+        [loading]="cargando()" [error]="errCarga()" (retry)="cargar()" errorTitle="No se pudo leer el bono por objetivo"
+        [isEmpty]="!data()?.config?.criterios?.length" [skeletonRows]="6"
+        emptyIcon="pi-flag" emptyTitle="El bono por objetivo no tiene criterios"
+        emptyHint="Sin criterios no hay contra qué medir a las rutas.">
 
         @if (data(); as d) {
-          <!-- El estado va PRIMERO: es la razón de que media tabla diga «sin resolver». -->
-          <section class="ob-estado" [class.ob-off]="d.config.estado !== 'encendido'">
-            <div>
-              <p class="ob-estado-l">Estado</p>
-              <p class="ob-estado-v">{{ etiquetaEstado(d.config.estado) }}</p>
+          @if (faltaConfigurar().length) {
+            <div class="cm-gate warn" role="note">
+              <strong><i class="pi pi-info-circle" aria-hidden="true"></i> {{ etiquetaEstado(d.config.estado) }}</strong>
+              <ul>@for (p of faltaConfigurar(); track p) { <li>{{ p }}</li> }</ul>
             </div>
-            <div>
-              <p class="ob-estado-l">Importe del bono</p>
-              <p class="ob-estado-v mono">{{ d.config.monto_total ? dinero(d.config.monto_total) : 'sin fijar' }}</p>
+          }
+
+          <section class="cm-sec" aria-labelledby="ob-rutas">
+            <div class="cm-sec-cab">
+              <h2 class="cm-sec-tit" id="ob-rutas">Ruta por ruta <span class="cm-muted cm-micro">{{ d.filas.length }}</span></h2>
             </div>
-            <div>
-              <p class="ob-estado-l">Máximo alcanzable</p>
-              <p class="ob-estado-v mono" [class.ob-techo]="d.config.peso_activo !== 100">
-                {{ d.config.peso_activo }}%
-              </p>
-              @if (d.config.peso_activo !== d.config.peso_total) {
-                <p class="ob-mini">de {{ d.config.peso_total }}% configurado</p>
-              }
-            </div>
-            <div class="ob-estado-nota">
-              @if (!d.config.entra_a_nomina) {
-                <p><b>No entra a la nómina.</b> Esto mide y muestra; la corrida quincenal no lo paga.</p>
-              }
-              @for (p of d.config.pendientes; track p) { <p class="ob-pend">{{ p }}</p> }
-            </div>
+            @if (!criteriosActivos().length) {
+              <p class="cm-empty">Los criterios están apagados: ninguna ruta se está midiendo. Se encienden abajo, en «Editar».</p>
+            } @else {
+              @if (!d.cerrado) { <p class="cm-sub">El mes todavía no termina: estas cifras van a subir.</p> }
+              <div class="cm-table-wrap dt-scope">
+                <p-table [value]="d.filas" dataKey="route_code" size="small" [rowHover]="true"
+                         selectionMode="single" [(selection)]="filaSel" [customSort]="true" (sortFunction)="ordenar($event)"
+                         class="surf-table surf-table--plain surf-table--sticky surf-table--frozen-first dt-stack">
+                  <ng-template #header>
+                    <tr>
+                      <th scope="col" pSortableColumn="route_code">Ruta <p-sort-icon field="route_code" /></th>
+                      <th scope="col" pSortableColumn="chofer">Chofer <p-sort-icon field="chofer" /></th>
+                      @for (c of criteriosActivos(); track c.id) { <th scope="col">{{ c.nombre }} · {{ num(c.peso_pct) }} %</th> }
+                      <th scope="col" class="comm-num" pSortableColumn="alcanzado_pct">Cumplido <p-sort-icon field="alcanzado_pct" /></th>
+                      <th scope="col" class="comm-num" pSortableColumn="sin_resolver_pct">Falta marcar o medir <p-sort-icon field="sin_resolver_pct" /></th>
+                      <th scope="col" class="comm-num" pSortableColumn="fallado_pct">No cumplido <p-sort-icon field="fallado_pct" /></th>
+                    </tr>
+                  </ng-template>
+                  <ng-template #body let-f>
+                    <tr [pSelectableRow]="f" [class.cm-fila-baja]="sinActividad(f)">
+                      <td role="cell" data-label="Ruta" class="cm-mono">{{ f.route_code }}</td>
+                      <td role="cell" data-label="Chofer">{{ nombrePropio(f.chofer) || 'sin chofer' }}
+                        @if (sinActividad(f)) { <span class="cm-nota-linea">{{ textoSinVenta(f) }}</span> }
+                      </td>
+                      @for (c of f.criterios; track c.bonus_id) {
+                        <td role="cell" [attr.data-label]="c.nombre">
+                          <span [class.cm-neg]="c.cumplido === false">{{ textoCriterio(c) }}</span>
+                          @if (c.metrica === 'manual' && puedeGestionar()) {
+                            <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="abrirMarca(f, c)"
+                                    [attr.aria-label]="(c.cumplido === null ? 'Marcar ' : 'Cambiar ') + c.nombre + ' de la ruta ' + f.route_code">
+                              {{ c.cumplido === null ? 'Marcar' : 'Cambiar' }}
+                            </button>
+                          }
+                        </td>
+                      }
+                      <td role="cell" data-label="Cumplido" class="comm-num is-strong">{{ f.alcanzado_pct }} %</td>
+                      <td role="cell" data-label="Falta marcar o medir" class="comm-num">{{ f.sin_resolver_pct }} %</td>
+                      <td role="cell" data-label="No cumplido" class="comm-num">{{ f.fallado_pct }} %</td>
+                    </tr>
+                  </ng-template>
+                </p-table>
+              </div>
+            }
           </section>
 
-          <h2 class="ob-h2">Los criterios</h2>
-          <div class="ob-wrap dt-scope">
-            <table class="ob-table dt-stack">
-              <caption class="sr-only">Configuración de los criterios del bono</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Criterio</th>
-                  <th scope="col">Cómo se resuelve</th>
-                  <th scope="col" class="num">Peso</th>
-                  <th scope="col" class="num">Umbral</th>
-                  <th scope="col" class="num">Importe</th>
-                  <th scope="col">Estado</th>
-                  @if (puedeGestionar()) { <th scope="col"></th> }
-                </tr>
-              </thead>
-              <tbody>
-                @for (c of d.config.criterios; track c.id) {
+          <section class="cm-sec" aria-labelledby="ob-crit">
+            <h2 class="cm-sec-tit" id="ob-crit">Los criterios</h2>
+            <div class="cm-table-wrap dt-scope">
+              <p-table [value]="d.config.criterios" dataKey="id" size="small" [rowHover]="true"
+                       selectionMode="single" [(selection)]="criterioSel" [customSort]="true" (sortFunction)="ordenar($event)"
+                       class="surf-table surf-table--plain dt-stack">
+                <ng-template #header>
                   <tr>
-                    <td role="cell" data-label="Criterio" class="dt-id">{{ c.nombre }}</td>
-                    <td role="cell" data-label="Cómo se resuelve">
-                      <span [class]="c.metrica === 'manual' ? 'ob-manual' : 'ob-medido'">
-                        {{ comoSeResuelve(c.metrica) }}
-                      </span>
-                    </td>
-                    <td role="cell" data-label="Peso" class="num dt-num mono">{{ num(c.peso_pct) }}%</td>
-                    <td role="cell" data-label="Umbral" class="num dt-num mono">
-                      @if (c.metrica === 'manual') { <span class="ob-nd">no aplica</span> }
-                      @else if (num(c.umbral) === 0) { <span class="ob-nd">sin fijar</span> }
-                      @else { {{ c.comparador === 'gt' ? '>' : '≥' }} {{ num(c.umbral) }} }
-                    </td>
-                    <td role="cell" data-label="Importe" class="num dt-num mono">
-                      {{ num(c.monto) ? dinero(num(c.monto)) : '—' }}
-                    </td>
-                    <td role="cell" data-label="Estado">
-                      <!-- [AUD-CM.15] «encendido» en verde en los tres renglones no distinguía nada: texto; apagado, con peso. -->
-                      @if (c.activo) { <span class="ob-nd">encendido</span> } @else { <b>apagado</b> }
-                    </td>
-                    @if (puedeGestionar()) {
-                      <td role="cell" data-label="" class="dt-actions">
-                        <button type="button" class="ob-btn" (click)="abrirEdicion(c)">Editar</button>
-                      </td>
-                    }
+                    <th scope="col" pSortableColumn="nombre">Criterio <p-sort-icon field="nombre" /></th>
+                    <th scope="col">Cómo se sabe</th>
+                    <th scope="col" class="comm-num" pSortableColumn="peso_pct">Peso <p-sort-icon field="peso_pct" /></th>
+                    <th scope="col" class="comm-num" pSortableColumn="umbral">Meta <p-sort-icon field="umbral" /></th>
+                    <th scope="col" class="comm-num" pSortableColumn="monto">Bono que paga <p-sort-icon field="monto" /></th>
+                    <th scope="col">Estado</th>
+                    <th scope="col"><span class="sr-only">Acciones</span></th>
                   </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-
-          @if (editando(); as e) {
-            <section class="ob-editor" aria-label="Editar criterio">
-              <h3>{{ e.nombre }}</h3>
-              <div class="ob-form">
-                @if (e.metrica !== 'manual') {
-                  <label>
-                    <span>Umbral</span>
-                    <input type="number" step="0.01" [(ngModel)]="formUmbral" name="umbral" />
-                  </label>
-                  <label>
-                    <span>Comparador</span>
-                    <select [(ngModel)]="formComparador" name="comparador">
-                      <option value="gte">≥ (alcanza o supera)</option>
-                      <option value="gt">&gt; (supera)</option>
-                    </select>
-                  </label>
-                }
-                <label>
-                  <span>Peso</span>
-                  <input type="number" step="0.01" [(ngModel)]="formPeso" name="peso" />
-                </label>
-                <label>
-                  <span>Importe</span>
-                  <input type="number" step="0.01" [(ngModel)]="formMonto" name="monto" />
-                </label>
-                <label class="ob-check">
-                  <input type="checkbox" [(ngModel)]="formActivo" name="activo" />
-                  <span>Encendido</span>
-                </label>
-              </div>
-              <p class="ob-mini">
-                ⚠️ Los pesos de los tres criterios tienen que sumar <b>100%</b>. Si no suman, el
-                servidor rechaza el cambio en vez de guardarlo a medias.
-              </p>
-              @if (error()) { <p class="ob-err">{{ error() }}</p> }
-              <div class="ob-acciones">
-                <button type="button" class="ob-btn ob-btn-primary" [disabled]="guardando()"
-                        (click)="guardar(e)">{{ guardando() ? 'Guardando…' : 'Guardar' }}</button>
-                <button type="button" class="ob-btn" (click)="editando.set(null)">Cancelar</button>
-              </div>
-            </section>
-          }
-
-          <h2 class="ob-h2">El mes, ruta por ruta</h2>
-          @if (d.huecos.length) {
-            <ul class="ob-huecos">
-              @for (h of d.huecos; track h) { <li>{{ h }}</li> }
-            </ul>
-          }
-
-          @if (!criteriosActivos().length) {
-            <!-- Con cero criterios encendidos la tabla eran TRECE renglones de 0% / 0%: el
-                 usuario no puede distinguir «nadie alcanzó nada» de «no se está evaluando».
-                 El dato de las rutas no aporta hasta que haya un criterio contra qué medirlas. -->
-            <section class="ob-vacio" aria-label="Sin criterios encendidos">
-              <p class="ob-vacio-t">Todavía no hay nada que evaluar</p>
-              <p class="ob-vacio-d">
-                Los {{ d.config.criterios.length }} criterios están apagados, así que las
-                {{ d.filas.length }} rutas no se miden contra nada. No es que hayan sacado cero:
-                es que el bono no está corriendo. Se enciende arriba, en la configuración.
-              </p>
-            </section>
-          } @else {
-          <div class="ob-wrap dt-scope">
-            <!--
-              [RD.UI.2] DESIGN O.4 -- la rejilla principal de la pantalla: una fila por ruta.
-              Pasa a p-table por el teclado (flechas, Home/End, roving tabindex) y el header
-              fijo, que una <table> cruda no da. Sus columnas son DINAMICAS (una por criterio
-              encendido), asi que el min-width se declara al piso: con un solo criterio la
-              tabla tiene 6 columnas y con los tres, 8.
-              dt-stack se conserva: es la salida en pantalla angosta.
-            -->
-            <p-table [value]="d.filas" dataKey="route_code" size="small" [rowHover]="true"
-                     selectionMode="single" [(selection)]="filaSel"
-                     class="ob-table dt-stack surf-table surf-table--sticky surf-table--frozen-first"
-                     [tableStyle]="{ 'min-width': '56rem' }">
-              <ng-template #caption>
-                <span class="sr-only">Resultado del mes por ruta</span>
-              </ng-template>
-              <ng-template #header>
-                <tr>
-                  <th scope="col">Ruta</th>
-                  <th scope="col">Chofer</th>
-                  @for (c of criteriosActivos(); track c.id) {
-                    <th scope="col">{{ c.nombre }}</th>
-                  }
-                  <th scope="col" class="num">Alcanzado</th>
-                  <th scope="col" class="num">Sin resolver</th>
-                  <th scope="col" class="num">Fallado</th>
-                </tr>
-              </ng-template>
-              <ng-template #body let-f>
-                <tr [pSelectableRow]="f" [class.ob-fila-baja]="sinActividad(f)">
-                  <td data-label="Ruta" class="mono dt-id">
-                    {{ f.route_code }}
-                    @if (sinActividad(f)) {
-                      <span class="ob-baja" [title]="tituloBaja(f)">sin actividad</span>
-                    }
-                  </td>
-                  <td data-label="Chofer">{{ f.chofer || '—' }}</td>
-                  @for (c of f.criterios; track c.bonus_id) {
-                    <td [attr.data-label]="c.nombre">
-                      <span [class]="claseCriterio(c)">{{ textoCriterio(c) }}</span>
-                      @if (c.metrica === 'manual' && puedeGestionar()) {
-                        <button type="button" class="ob-link" (click)="abrirMarca(f, c)">
-                          {{ c.cumplido === null ? 'marcar' : 'cambiar' }}
-                        </button>
+                </ng-template>
+                <ng-template #body let-c>
+                  <tr [pSelectableRow]="c" [class.cm-fila-baja]="!c.activo">
+                    <td role="cell" data-label="Criterio">{{ c.nombre }}</td>
+                    <td role="cell" data-label="Cómo se sabe">{{ comoSeResuelve(c.metrica) }}</td>
+                    <td role="cell" data-label="Peso" class="comm-num">{{ num(c.peso_pct) }} %</td>
+                    <td role="cell" data-label="Meta" class="comm-num">
+                      @if (c.metrica === 'manual') { — }
+                      @else if (num(c.umbral) === 0) { <strong class="cm-aviso-txt">Falta</strong> }
+                      @else { {{ c.comparador === 'gt' ? 'más de' : 'desde' }} {{ c.metrica === 'visitas' ? entero(num(c.umbral)) : dinero(num(c.umbral)) }} }
+                    </td>
+                    <td role="cell" data-label="Bono que paga" class="comm-num">
+                      @if (num(c.monto)) { {{ dinero(num(c.monto)) }} } @else { <strong class="cm-aviso-txt">Falta</strong> }
+                    </td>
+                    <td role="cell" data-label="Estado">@if (c.activo) { <span class="cm-muted">Encendido</span> } @else { <strong>Apagado</strong> }</td>
+                    <td role="cell" data-label="Acciones">
+                      @if (puedeGestionar()) {
+                        <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="abrirEdicion(c)"
+                                [attr.aria-label]="'Editar el criterio ' + c.nombre">Editar</button>
                       }
                     </td>
-                  }
-                  <td data-label="Alcanzado" class="num dt-num mono fuerte">{{ f.alcanzado_pct }}%</td>
-                  <td data-label="Sin resolver" class="num dt-num mono"
-                      [class.ob-pendiente]="f.sin_resolver_pct > 0">{{ f.sin_resolver_pct }}%</td>
-                  <!-- El pie afirma que los tres porcentajes suman el peso activo. Sin esta
-                       columna la afirmacion no se puede comprobar: faltaba el sumando. -->
-                  <td data-label="Fallado" class="num dt-num mono"
-                      [class.ob-no]="f.fallado_pct > 0">{{ f.fallado_pct }}%</td>
-                </tr>
-              </ng-template>
-            </p-table>
-          </div>
-          <p class="ob-mini">
-            Alcanzado + sin resolver + fallado suman <b>{{ d.config.peso_activo }}%</b> en cada
-            ruta, que es el peso de los criterios encendidos
-            @if (d.config.peso_activo !== 100) {
-              <b> — el techo bajó porque hay criterios apagados, y por eso ninguna ruta puede
-              llegar a 100%</b>
-            }.
-            Lo que nadie resolvió no cuenta como fallo: en la hoja de Excel una celda vacía valía
-            <i>NO CUMPLIDO</i>, y es justo lo que esa columna existe para no repetir.
-          </p>
-          }
-
-          @if (marcando(); as m) {
-            <section class="ob-editor" aria-label="Marcar criterio">
-              <h3>{{ m.criterio.nombre }} · ruta {{ m.fila.route_code }}</h3>
-              <div class="ob-form">
-                <label>
-                  <span>¿Se cumplió?</span>
-                  <select [(ngModel)]="formCumplido" name="cumplido">
-                    <option [ngValue]="true">Sí, se cumplió</option>
-                    <option [ngValue]="false">No se cumplió</option>
-                  </select>
-                </label>
-                <label class="ob-ancho">
-                  <span>Motivo</span>
-                  <input type="text" [(ngModel)]="formMotivo" name="motivo"
-                         placeholder="Con qué se decidió" />
-                </label>
-              </div>
-              <p class="ob-mini">
-                ⛔ El motivo es <b>obligatorio</b>: una marca que decide dinero y no dice por qué
-                es la casilla que cualquiera puede mover después.
-              </p>
-              @if (error()) { <p class="ob-err">{{ error() }}</p> }
-              <div class="ob-acciones">
-                <button type="button" class="ob-btn ob-btn-primary" [disabled]="guardando()"
-                        (click)="guardarMarca(m)">{{ guardando() ? 'Guardando…' : 'Guardar marca' }}</button>
-                <button type="button" class="ob-btn" (click)="marcando.set(null)">Cancelar</button>
-              </div>
-            </section>
-          }
+                  </tr>
+                </ng-template>
+                <ng-template #footer>
+                  <tr class="cm-total">
+                    <td colspan="2">Total</td>
+                    <td class="comm-num" data-label="Peso">{{ d.config.peso_total }} %</td>
+                    <td></td>
+                    <td class="comm-num" data-label="Bono que paga">{{ d.config.monto_total ? dinero(d.config.monto_total) : 'Falta' }}</td>
+                    <td colspan="2"></td>
+                  </tr>
+                </ng-template>
+              </p-table>
+            </div>
+          </section>
         }
       </app-load-state>
+
+      <p-dialog [visible]="!!editando()" (visibleChange)="$event ? null : cerrarEdicion()" [modal]="true" [draggable]="false"
+                [style]="{ width: '30rem' }" [header]="editando()?.nombre ?? ''">
+        @if (editando(); as e) {
+          <form class="cm-form" (ngSubmit)="guardar(e)">
+            @if (e.metrica !== 'manual') {
+              <label class="cm-campo"><span>Meta <span class="cm-muted">en {{ e.metrica === 'visitas' ? 'visitas' : 'pesos de venta con impuestos' }}</span></span>
+                <p-inputnumber name="umbral" mode="decimal" locale="es-MX" [min]="0" [maxFractionDigits]="2" size="small"
+                               [prefix]="e.metrica === 'visitas' ? '' : '$'" [(ngModel)]="formUmbral" /></label>
+              <div class="cm-campo"><span id="ob-comp">Se cumple si</span>
+                <p-select name="comparador" [options]="opComp" optionLabel="label" optionValue="value" [(ngModel)]="formComparador"
+                          ariaLabelledBy="ob-comp" size="small" appendTo="body" /></div>
+            }
+            <label class="cm-campo"><span>Peso</span>
+              <p-inputnumber name="peso" mode="decimal" suffix=" %" locale="es-MX" [min]="0" [max]="100" [maxFractionDigits]="2" size="small" [(ngModel)]="formPeso" />
+              <small class="cm-muted">Entre todos los criterios tienen que sumar 100 %.</small></label>
+            <label class="cm-campo"><span>Importe</span>
+              <p-inputnumber name="monto" mode="decimal" prefix="$" locale="es-MX" [min]="0" [minFractionDigits]="2" [maxFractionDigits]="2" size="small" [(ngModel)]="formMonto" /></label>
+            <div class="cm-campo cm-campo--check">
+              <p-checkbox inputId="ob-activo" name="activo" [binary]="true" [(ngModel)]="formActivo" />
+              <label for="ob-activo">Encendido</label>
+            </div>
+            @if (error(); as x) { <p class="cm-err" role="alert"><i class="pi pi-times-circle" aria-hidden="true"></i> {{ x }}</p> }
+            <div class="cm-form-pie">
+              <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="cerrarEdicion()">Cancelar</button>
+              <button type="submit" pButton size="small" [disabled]="guardando()">{{ guardando() ? 'Guardando…' : 'Guardar criterio' }}</button>
+            </div>
+          </form>
+        }
+      </p-dialog>
+
+      <p-dialog [visible]="!!marcando()" (visibleChange)="$event ? null : cerrarMarca()" [modal]="true" [draggable]="false"
+                [style]="{ width: '30rem' }" [header]="marcando() ? (marcando()!.criterio.nombre + ' · ruta ' + marcando()!.fila.route_code) : ''">
+        @if (marcando(); as m) {
+          <form class="cm-form" (ngSubmit)="guardarMarca(m)">
+            <div class="cm-campo"><span>¿Se cumplió?</span>
+              <app-segmented [options]="opCumplio" [value]="formCumplido === null ? '' : formCumplido ? 'si' : 'no'"
+                             (valueChange)="formCumplido = $event === 'si'" ariaLabel="¿Se cumplió?" /></div>
+            <label class="cm-campo"><span>Motivo</span>
+              <textarea pTextarea name="motivo" rows="2" maxlength="500" [(ngModel)]="formMotivo" placeholder="Con qué se decidió"></textarea></label>
+            @if (error(); as x) { <p class="cm-err" role="alert"><i class="pi pi-times-circle" aria-hidden="true"></i> {{ x }}</p> }
+            <div class="cm-form-pie">
+              <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="cerrarMarca()">Cancelar</button>
+              <button type="submit" pButton size="small" [disabled]="guardando() || formCumplido === null || !formMotivo.trim()">{{ guardando() ? 'Guardando…' : 'Guardar marca' }}</button>
+            </div>
+          </form>
+        }
+      </p-dialog>
     </div>
   `,
-  styles: [`
-    .ob { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
-    .ob-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
-    .ob-head h1 { margin: 0; font-size: var(--fs-h2); font-weight: var(--fw-bold); color: var(--c-text-1); }
-    .ob-sub { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--c-text-3); max-width: 70ch; line-height: 1.5; }
-    .ob-mes { display: flex; align-items: center; gap: 8px; }
-    .ob-mes label { font-size: var(--fs-micro); color: var(--c-text-3); text-transform: uppercase; letter-spacing: .06em; }
-    .ob-mes select, .ob-form select, .ob-form input {
-      padding: 6px 10px; border: 1px solid var(--border-color); border-radius: 6px;
-      background: var(--card-bg); color: var(--c-text-1); font-size: var(--fs-sm);
-    }
-
-    .ob-estado {
-      display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start;
-      border: 1px solid var(--border-color); border-left: 3px solid var(--c-ok);
-      border-radius: 8px; padding: 14px 16px; background: var(--card-bg);
-    }
-    .ob-off { border-left-color: var(--c-warn); }
-    .ob-estado-l { margin: 0; font-size: var(--fs-micro); color: var(--c-text-3); text-transform: uppercase; letter-spacing: .06em; }
-    .ob-estado-v { margin: 4px 0 0; font-size: var(--fs-h3); font-weight: var(--fw-bold); color: var(--c-text-1); }
-    .ob-estado-nota { flex: 1 1 280px; }
-    .ob-estado-nota p { margin: 0 0 5px; font-size: var(--fs-sm); color: var(--c-text-2); line-height: 1.55; }
-    /* [AUD-CM.15] --warn-fg sobre blanco daba 2.15:1 en texto chico: el tono soft pasa AA en los dos modos. */
-    .ob-pend { color: var(--warn-soft-fg) !important; }
-
-    .ob-h2 { margin: 6px 0 0; font-size: var(--fs-sm); font-weight: var(--fw-bold); color: var(--c-text-1); }
-    .ob-wrap { overflow-x: auto; border: 1px solid var(--border-color); border-radius: 8px; }
-    .ob-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
-    .ob-table th {
-      text-align: left; padding: 9px 11px; font-weight: 600;
-      color: var(--c-text-2); font-size: var(--fs-micro); font-family: var(--font-body);
-      text-transform: uppercase; letter-spacing: .04em;
-      border-bottom: 1px solid var(--border-color); white-space: nowrap;
-    }
-    .ob-table td { padding: 9px 11px; border-bottom: 1px solid var(--border-color); color: var(--c-text-2); }
-    .ob-table .num { text-align: right; }
-    .mono { font-variant-numeric: tabular-nums; }
-    .fuerte { color: var(--c-text-1); font-weight: var(--fw-medium); }
-    .ob-nd { color: var(--c-text-3); font-size: var(--fs-micro); }
-    /* [AUD-CM.15] «se mide» y «se marca a mano» son una categoría, no un estado: lo dice la palabra (eran
-       verde 3.0:1 y ámbar 1.95:1). Pendiente y techo, en el ámbar que se lee. */
-    .ob-medido { color: var(--c-text-2); }
-    .ob-manual { color: var(--c-text-1); font-weight: var(--fw-medium); }
-    .ob-ok { color: var(--c-ok); font-weight: var(--fw-medium); }
-    .ob-no { color: var(--bad-fg); }
-    .ob-pendiente { color: var(--warn-soft-fg); }
-    .ob-techo { color: var(--warn-soft-fg); }
-    .ob-vacio { border: 1px dashed var(--border-color); border-radius: 8px;
-      padding: 18px 20px; background: var(--card-bg); }
-    .ob-vacio-t { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--c-text-1); }
-    .ob-vacio-d { margin: 6px 0 0; font-size: var(--fs-sm); color: var(--c-text-3); max-width: 70ch; line-height: 1.6; }
-    .ob-fila-baja { opacity: .72; }
-    .ob-baja { margin-left: 6px; padding: 1px 6px; border-radius: 10px; cursor: help;
-      font-size: var(--fs-micro); color: var(--warn-soft-fg); border: 1px solid var(--warn-soft-fg); }
-
-    .ob-huecos { margin: 0; padding-left: 18px; }
-    .ob-huecos li { font-size: var(--fs-sm); color: var(--c-text-2); line-height: 1.6; }
-    .ob-mini { margin: 0; font-size: var(--fs-micro); color: var(--c-text-3); line-height: 1.6; }
-    .ob-err { margin: 6px 0 0; font-size: var(--fs-sm); color: var(--bad-fg); }
-
-    .ob-editor {
-      border: 1px solid var(--border-color); border-radius: 8px;
-      padding: 14px 16px; background: var(--card-bg);
-      display: flex; flex-direction: column; gap: 10px;
-    }
-    .ob-editor h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-bold); color: var(--c-text-1); }
-    .ob-form { display: flex; gap: 14px; flex-wrap: wrap; }
-    .ob-form label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-micro); color: var(--c-text-3); }
-    .ob-ancho { flex: 1 1 320px; }
-    .ob-check { flex-direction: row !important; align-items: center; gap: 7px !important; }
-    .ob-acciones { display: flex; gap: 8px; }
-    .ob-btn {
-      padding: 6px 13px; border: 1px solid var(--border-color); border-radius: 6px;
-      background: var(--card-bg); color: var(--c-text-1); font-size: var(--fs-sm); cursor: pointer;
-    }
-    .ob-btn-primary { background: var(--action); border-color: var(--action); color: var(--action-ink); }
-    .ob-link {
-      border: none; background: none; color: var(--c-text-1); font-size: var(--fs-micro);
-      cursor: pointer; padding: 0 0 0 6px; text-decoration: underline;
-    }
-
-    .sr-only {
-      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-      overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
-    }
-  `],
+  styleUrl: './comisiones.css',
 })
 export class ComercialComisionesObjetivoComponent {
   /** La tira del sub-módulo: sin ella la pantalla es un callejón sin salida. */
-  /**
-   * `[AUD-A6]` Cuando esta pantalla vive DENTRO de `/comercial/comisiones`, el anfitrion ya
-   * pinta la tira de pestanas y el titulo. Sin esto se veian dos de cada uno.
-   * ⛔ Nace en `false`: su ruta propia sigue funcionando igual que antes.
-   */
-  readonly embebido = input(false);
-
   readonly tabsRD = RUTA_DIRECTA_TABS;
   readonly tabsComisiones = COMISIONES_TABS;
+  readonly nombrePropio = nombrePropio;
   private readonly svc = inject(ComercialService);
   private readonly perms = inject(PermissionsService);
+
+  private readonly toast = inject(MessageService);
+
+  readonly ordenar = ordenarFilas;
+  readonly opComp = [{ label: 'Alcanza o pasa la meta', value: 'gte' }, { label: 'Pasa de la meta', value: 'gt' }];
+  readonly opCumplio: SegOption[] = [{ label: 'Sí', value: 'si' }, { label: 'No', value: 'no' }];
+  readonly errCarga = signal<string | null>(null);
+  criterioSel: ObjetivoCriterio | null = null;
 
   readonly cargando = signal(true);
   readonly data = signal<ObjetivoResultado | null>(null);
@@ -440,16 +270,13 @@ export class ComercialComisionesObjetivoComponent {
 
   readonly anio = signal(new Date().getFullYear());
   readonly mes = signal(new Date().getMonth() + 1);
-  readonly anios = [new Date().getFullYear(), new Date().getFullYear() - 1];
-  readonly meses = [
-    { n: 1, label: 'Enero' }, { n: 2, label: 'Febrero' }, { n: 3, label: 'Marzo' },
-    { n: 4, label: 'Abril' }, { n: 5, label: 'Mayo' }, { n: 6, label: 'Junio' },
-    { n: 7, label: 'Julio' }, { n: 8, label: 'Agosto' }, { n: 9, label: 'Septiembre' },
-    { n: 10, label: 'Octubre' }, { n: 11, label: 'Noviembre' }, { n: 12, label: 'Diciembre' },
-  ];
+  readonly hoy = new Date();
+  /** `computed`: un `Date` nuevo en cada revisión haría escribir sin fin al calendario. */
+  readonly mesFecha = computed(() => new Date(this.anio(), this.mes() - 1, 1));
+  readonly nombreMes = computed(() => this.mesFecha().toLocaleDateString('es-MX', { month: 'long', year: 'numeric' }));
 
   formUmbral = 0; formMonto = 0; formPeso = 0; formComparador = 'gte'; formActivo = false;
-  formCumplido = true; formMotivo = '';
+  formCumplido: boolean | null = null; formMotivo = '';
 
   /**
    * ⭐ `has()` alcanza: desde ADR-054 el gate es por CLAVE EXACTA y los roles de plataforma
@@ -460,18 +287,43 @@ export class ComercialComisionesObjetivoComponent {
   readonly criteriosActivos = computed(() =>
     (this.data()?.config.criterios ?? []).filter((c) => c.activo));
 
+  /** Lo que falta para que el bono corra, en palabras de quien lo configura. Sale de los criterios, no del texto del servidor. */
+  readonly faltaConfigurar = computed<string[]>(() => {
+    const c = this.data()?.config;
+    if (!c) return [];
+    const out: string[] = [];
+    if (Math.abs(c.peso_total - 100) > 0.0001) out.push(`Los pesos suman ${c.peso_total} % y tienen que sumar 100 %.`);
+    const apagados = c.criterios.filter((x) => !x.activo).map((x) => x.nombre);
+    if (apagados.length && apagados.length < c.criterios.length) {
+      out.push(`Apagado: ${apagados.join(', ')}. Una ruta puede llegar a ${c.peso_activo} %, no a 100 %.`);
+    }
+    if (!c.monto_total) out.push('Falta el importe: hoy vale $0.');
+    const sinMeta = c.criterios.filter((x) => x.metrica !== 'manual' && this.num(x.umbral) === 0).map((x) => x.nombre);
+    if (sinMeta.length) out.push(`Falta la meta de ${sinMeta.join(' y ')}: mientras tanto no se ${sinMeta.length === 1 ? 'puede' : 'pueden'} medir.`);
+    return out;
+  });
+
   constructor() { this.cargar(); }
 
-  setAnio(v: string): void { this.anio.set(Number(v)); this.cargar(); }
-  setMes(v: string): void { this.mes.set(Number(v)); this.cargar(); }
+  elegirMes(v: Date | null): void {
+    if (!(v instanceof Date)) return;
+    this.anio.set(v.getFullYear());
+    this.mes.set(v.getMonth() + 1);
+    this.cargar();
+  }
 
-  private cargar(): void {
+  cargar(): void {
     this.cargando.set(true);
+    this.errCarga.set(null);
     this.svc.objetivoResultado(this.anio(), this.mes()).subscribe({
       next: (d) => { this.data.set(d); this.cargando.set(false); },
-      error: () => { this.data.set(null); this.cargando.set(false); },
+      // Error no es vacío: «no tiene criterios» es una afirmación sobre el bono, no sobre la red.
+      error: (e) => { this.data.set(null); this.errCarga.set(motivoComisiones(e, 'leer el bono por objetivo')); this.cargando.set(false); },
     });
   }
+
+  cerrarEdicion(): void { if (!this.guardando()) this.editando.set(null); }
+  cerrarMarca(): void { if (!this.guardando()) this.marcando.set(null); }
 
   abrirEdicion(c: ObjetivoCriterio): void {
     this.error.set(null);
@@ -485,6 +337,7 @@ export class ComercialComisionesObjetivoComponent {
   }
 
   guardar(c: ObjetivoCriterio): void {
+    if (this.guardando()) return;
     this.guardando.set(true);
     this.error.set(null);
     const cambios: Record<string, unknown> = {
@@ -495,11 +348,14 @@ export class ComercialComisionesObjetivoComponent {
       cambios['comparador'] = this.formComparador;
     }
     this.svc.objetivoEditarCriterio(c.id, cambios).subscribe({
-      next: () => { this.guardando.set(false); this.editando.set(null); this.cargar(); },
+      next: () => {
+        this.guardando.set(false); this.editando.set(null); this.cargar();
+        this.toast.add({ severity: 'success', summary: 'Criterio guardado', detail: c.nombre });
+      },
       // El servidor rechaza los pesos que no cierran: se muestra su razón, no una genérica.
       error: (e) => {
         this.guardando.set(false);
-        this.error.set(e?.error?.message ?? 'No se pudo guardar.');
+        this.error.set(motivoComisiones(e, 'guardar el criterio'));
       },
     });
   }
@@ -507,16 +363,13 @@ export class ComercialComisionesObjetivoComponent {
   abrirMarca(fila: ObjetivoFila, criterio: ObjetivoCriterioFila): void {
     this.error.set(null);
     this.editando.set(null);
-    this.formCumplido = criterio.cumplido ?? true;
+    this.formCumplido = criterio.cumplido;
     this.formMotivo = criterio.marca_motivo ?? '';
     this.marcando.set({ fila, criterio });
   }
 
   guardarMarca(m: { fila: ObjetivoFila; criterio: ObjetivoCriterioFila }): void {
-    if (!this.formMotivo.trim()) {
-      this.error.set('El motivo es obligatorio.');
-      return;
-    }
+    if (this.guardando() || this.formCumplido === null || !this.formMotivo.trim()) return;
     this.guardando.set(true);
     this.error.set(null);
     this.svc.objetivoMarcar({
@@ -524,34 +377,32 @@ export class ComercialComisionesObjetivoComponent {
       anio: this.anio(), mes: this.mes(),
       cumplido: this.formCumplido, motivo: this.formMotivo.trim(),
     }).subscribe({
-      next: () => { this.guardando.set(false); this.marcando.set(null); this.cargar(); },
+      next: () => {
+        this.guardando.set(false); this.marcando.set(null); this.cargar();
+        this.toast.add({ severity: 'success', summary: 'Marca guardada', detail: `${m.criterio.nombre}, ruta ${m.fila.route_code}` });
+      },
       error: (e) => {
         this.guardando.set(false);
-        this.error.set(e?.error?.message ?? 'No se pudo guardar la marca.');
+        this.error.set(motivoComisiones(e, 'guardar la marca'));
       },
     });
   }
 
   comoSeResuelve(metrica: string): string {
     const m: Record<string, string> = {
-      visitas: 'se mide · tickets de la ruta',
-      volumen: 'se mide · venta del mes',
-      manual: 'se marca a mano',
-      venta: 'se mide · venta',
-      markup_pct: 'se mide · margen',
+      visitas: 'Se cuenta: visitas con venta',
+      volumen: 'Se mide: venta del mes, sin impuestos',
+      manual: 'Lo marca una persona',
+      venta: 'Se mide: venta',
+      markup_pct: 'Se mide: markup sobre costo',
     };
     return m[metrica] ?? metrica;
   }
 
   textoCriterio(c: ObjetivoCriterioFila): string {
-    if (c.cumplido === null) return c.motivo ?? 'sin resolver';
+    if (c.cumplido === null) return c.metrica === 'manual' ? 'Sin marcar' : (/umbral/i.test(c.motivo ?? '') ? 'Falta la meta' : (c.motivo ?? 'Sin dato'));
     const v = c.valor !== null ? ` (${this.entero(c.valor)})` : '';
-    return (c.cumplido ? 'cumplió' : 'no cumplió') + v;
-  }
-
-  claseCriterio(c: ObjetivoCriterioFila): string {
-    if (c.cumplido === null) return 'ob-nd';
-    return c.cumplido ? 'ob-ok' : 'ob-no';
+    return (c.cumplido ? 'Cumplió' : 'No cumplió') + v;
   }
 
   /**
@@ -564,19 +415,16 @@ export class ComercialComisionesObjetivoComponent {
     return f.dias_sin_actividad === null || f.dias_sin_actividad > 60;
   }
 
-  tituloBaja(f: ObjetivoFila): string {
-    if (!f.ultima_actividad) return 'Esta ruta no registra actividad en toda la ventana de la fuente.';
-    return `Última actividad el ${f.ultima_actividad} (hace ${f.dias_sin_actividad} días). `
-      + 'Si se dio de baja hay que apagarla en la configuración de rutas; mientras siga encendida '
-      + 'se evalúa y sale en cero.';
+  textoSinVenta(f: ObjetivoFila): string {
+    return f.ultima_actividad ? `Sin venta desde el ${dia(f.ultima_actividad)}` : 'Sin ventas';
   }
 
   etiquetaEstado(e: string): string {
     const m: Record<string, string> = {
-      sin_configurar: 'Sin configurar',
-      apagado: 'Apagado',
-      encendido_incompleto: 'Encendido, incompleto',
-      encendido: 'Encendido',
+      sin_configurar: 'El bono no tiene criterios',
+      apagado: 'El bono está apagado',
+      encendido_incompleto: 'Al bono le falta configuración',
+      encendido: 'El bono está encendido',
     };
     return m[e] ?? e;
   }
