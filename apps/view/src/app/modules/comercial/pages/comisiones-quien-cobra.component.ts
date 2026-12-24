@@ -17,6 +17,7 @@ import { MessageService } from 'primeng/api';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
+import { ManualLinkComponent } from '../../../shared/components/manual-link/manual-link.component';
 import { SegmentedComponent, SegOption } from '../../../shared/components/segmented/segmented.component';
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
 import { COMISIONES_REGLAS, tabsDeComisiones } from './comisiones-tabs';
@@ -46,7 +47,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 @Component({
   selector: 'app-comisiones-quien-cobra',
   standalone: true,
-  imports: [ButtonModule, InputTextModule, TextareaModule, SelectModule, DatePickerModule, CheckboxModule, PageTabsComponent, ContextHelpComponent, SegmentedComponent, FormsModule, TagModule, TableModule, LoadStateComponent, ToastModule, DialogModule, InputNumberModule, ComisionesReglasFaltantesComponent],
+  imports: [ButtonModule, InputTextModule, TextareaModule, SelectModule, DatePickerModule, CheckboxModule, PageTabsComponent, ContextHelpComponent, ManualLinkComponent, SegmentedComponent, FormsModule, TagModule, TableModule, LoadStateComponent, ToastModule, DialogModule, InputNumberModule, ComisionesReglasFaltantesComponent],
   providers: [MessageService, ComisionesDefinicionesStore],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './comisiones.css',
@@ -162,7 +163,10 @@ import { PermissionsService } from '../../../core/services/permissions.service';
           <h1>Quién cobra comisión</h1>
           <p class="cm-sub">Las rutas que cobran, su chofer, su supervisor y lo que se les descuenta por nómina.</p>
         </div>
-        <app-context-help topic="comisiones-rd" />
+        <div class="cm-head-der">
+          <app-manual-link manual="comisiones" titulo="Quién cobra comisión" ancla="paso-2" />
+          <app-context-help topic="comisiones-rd" />
+        </div>
         @if (puedeGestionar()) {
           <button type="button" pButton size="small" (click)="abrirAlta()">
             <i class="pi pi-plus" aria-hidden="true"></i> Dar de alta una ruta

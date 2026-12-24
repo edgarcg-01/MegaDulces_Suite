@@ -18,6 +18,7 @@ import { CODIGO_VECINAL, MESES, dia, money, motivoComisiones, ordenarFilas, suma
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
+import { ManualLinkComponent } from '../../../shared/components/manual-link/manual-link.component';
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { ComisionesDesgloseComponent } from './comisiones-desglose.component';
@@ -82,7 +83,7 @@ import { AuthService } from '../../../core/services/auth.service';
 @Component({
   selector: 'app-comercial-comisiones',
   standalone: true,
-  imports: [ButtonModule, PageTabsComponent, RouterLink, FormsModule, TagModule, LoadStateComponent, MetricStripComponent, FreshnessPillComponent, TableModule, ContextHelpComponent, ToastModule, ConfirmDialogModule, DialogModule, SelectModule, TextareaModule, SidePeekComponent, ComisionesDesgloseComponent, SucursalPipe],
+  imports: [ButtonModule, PageTabsComponent, RouterLink, FormsModule, TagModule, LoadStateComponent, MetricStripComponent, FreshnessPillComponent, TableModule, ContextHelpComponent, ManualLinkComponent, ToastModule, ConfirmDialogModule, DialogModule, SelectModule, TextareaModule, SidePeekComponent, ComisionesDesgloseComponent, SucursalPipe],
   providers: [MessageService, ConfirmationService, ComisionesDefinicionesStore],
   template: `
     <div class="cm-page">
@@ -156,6 +157,7 @@ import { AuthService } from '../../../core/services/auth.service';
             <p-select [options]="opAnio" optionLabel="label" optionValue="value" [ngModel]="anio()"
                       (ngModelChange)="anio.set($event); cargar()" ariaLabelledBy="cm-anio" size="small" appendTo="body" />
           </span>
+          <app-manual-link manual="comisiones" titulo="Pagar la catorcena" />
           <app-context-help topic="comisiones-rd" />
           @if (run(); as r) {
             <app-freshness-pill measures="data" [since]="r.data_as_of" label="Venta medida" [staleAfterSec]="172800" />

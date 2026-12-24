@@ -16,6 +16,7 @@ import { LoadStateComponent } from '../../../shared/components/load-state/load-s
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
+import { ManualLinkComponent } from '../../../shared/components/manual-link/manual-link.component';
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
 import { tabsDeComisiones } from './comisiones-tabs';
 import { dia, money, motivoComisiones, ordenarFilas, zonaCorta } from './comisiones-comun';
@@ -96,7 +97,7 @@ interface GrupoComparado {
 @Component({
   selector: 'app-comisiones-solicitudes',
   standalone: true,
-  imports: [RouterLink, ButtonModule, PageTabsComponent, ContextHelpComponent, LoadStateComponent, FreshnessPillComponent, SucursalPipe, FormsModule, TableModule, DialogModule, SelectModule, TextareaModule],
+  imports: [RouterLink, ButtonModule, PageTabsComponent, ContextHelpComponent, ManualLinkComponent, LoadStateComponent, FreshnessPillComponent, SucursalPipe, FormsModule, TableModule, DialogModule, SelectModule, TextareaModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './comisiones.css',
   styles: [`
@@ -142,6 +143,7 @@ interface GrupoComparado {
           </span>
         }
         <app-freshness-pill measures="fetch" [since]="leidoEn()" />
+        <app-manual-link manual="comisiones" titulo="Solicitudes de gasto" ancla="paso-8" />
         <app-context-help topic="comisiones-rd" />
         </div>
       </header>

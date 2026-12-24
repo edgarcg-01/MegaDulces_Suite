@@ -12,9 +12,9 @@ import { ButtonModule } from 'primeng/button';
  */
 export const CARPETA_MANUALES = 'assets/manuales';
 
-/** La dirección del manual `slug`, relativa a `<base href="/">`. */
-export function direccionDelManual(slug: string): string {
-  return `${CARPETA_MANUALES}/${slug}.html`;
+/** La dirección del manual `slug`, relativa a `<base href="/">`. Con `ancla` abre en esa parte: `paso-8`. */
+export function direccionDelManual(slug: string, ancla = ''): string {
+  return `${CARPETA_MANUALES}/${slug}.html${ancla ? '#' + ancla : ''}`;
 }
 
 /**
@@ -43,5 +43,7 @@ export class ManualLinkComponent {
   readonly manual = input.required<string>();
   /** El nombre de la pantalla, para el nombre accesible: «Calendario de compras». */
   readonly titulo = input.required<string>();
-  readonly href = computed(() => direccionDelManual(this.manual()));
+  /** `[RD.C3.20]` La parte del manual que explica ESTA pantalla, cuando un manual sirve a varias: `paso-8`. Vacío: el inicio. */
+  readonly ancla = input('');
+  readonly href = computed(() => direccionDelManual(this.manual(), this.ancla()));
 }

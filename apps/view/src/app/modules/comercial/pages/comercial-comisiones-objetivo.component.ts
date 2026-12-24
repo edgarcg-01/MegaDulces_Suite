@@ -11,6 +11,7 @@ import { TextareaModule } from 'primeng/textarea';
 import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
+import { ManualLinkComponent } from '../../../shared/components/manual-link/manual-link.component';
 import { SegmentedComponent, SegOption } from '../../../shared/components/segmented/segmented.component';
 import { dia, motivoComisiones, ordenarFilas } from './comisiones-comun';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
@@ -52,7 +53,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 @Component({
   selector: 'app-comercial-comisiones-objetivo',
   standalone: true,
-  imports: [PageTabsComponent, ContextHelpComponent, SegmentedComponent, FormsModule, LoadStateComponent, FreshnessPillComponent, TableModule, ButtonModule, DialogModule, SelectModule, DatePickerModule, InputNumberModule, CheckboxModule, TextareaModule, ToastModule],
+  imports: [PageTabsComponent, ContextHelpComponent, ManualLinkComponent, SegmentedComponent, FormsModule, LoadStateComponent, FreshnessPillComponent, TableModule, ButtonModule, DialogModule, SelectModule, DatePickerModule, InputNumberModule, CheckboxModule, TextareaModule, ToastModule],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -71,6 +72,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
           @if (data(); as d) {
             <app-freshness-pill measures="data" [since]="d.fuente_hasta" label="Venta medida" [staleAfterSec]="172800" />
           }
+          <app-manual-link manual="comisiones" titulo="Bono del mes" ancla="paso-19" />
           <app-context-help topic="comisiones-rd" />
         </div>
       </header>

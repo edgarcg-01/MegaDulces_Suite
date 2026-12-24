@@ -66,7 +66,10 @@ describe('avisosDeRevision', () => {
   it('dice lo que no se sabe: la deducción sin cargar deja el neto sin medir', () => {
     const s = avisos.find((a) => a.clave === 'supervisores')!;
     expect(s.explica).toContain('A 4 no se les ha cargado su deducción');
-    expect(avisos.find((a) => a.clave === 'umbral-22')!.explica).toContain('Wincaja');
+  });
+
+  it('una ruta bajo el umbral dice cuánto vendió, y no culpa a Wincaja por un solo día', () => {
+    expect(avisos.find((a) => a.clave === 'umbral-22')!.explica).toMatch(/^Vendió .+ sin impuestos\.$/);
   });
 
   it('lo que no entra al cálculo no es aviso', () => {
