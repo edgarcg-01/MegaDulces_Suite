@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from '@nestjs/
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type {
   CandidatosTemporada, ConfirmarFechasTemporadaDto, ConfirmarFechasTemporadaRespuesta, DecisionesTemporadaDto,
-  DecisionesTemporadaRespuesta, ProponerAnioTemporadasDto, ProponerAnioTemporadasRespuesta, TemporadasVista,
+  DecisionesTemporadaRespuesta, EnCursoTemporada, ProponerAnioTemporadasDto, ProponerAnioTemporadasRespuesta, TemporadasVista,
 } from '@megadulces/contracts';
 import { Permission, RequireAnyPermission, RequirePermissions } from '@megadulces/platform-core';
 import { TemporadasService } from './temporadas.service';
@@ -35,6 +35,13 @@ export class TemporadasController {
   @ApiOperation({ summary: 'PQ.94: productos que la venta propone para una temporada-año, con la decisión vigente de cada uno' })
   candidatos(@Param('id', ParseUUIDPipe) id: string): Promise<CandidatosTemporada> {
     return this.service.candidatos(id);
+  }
+
+  @Get('fechas/:id/en-curso')
+  @RequireAnyPermission(Permission.COMPRAS_TEMPORADAS_VER, Permission.COMPRAS_TEMPORADAS_GESTIONAR)
+  @ApiOperation({ summary: 'PQ.97: «En curso» — las luces de la temporada que se está vendiendo (falta, sobra, remate, movible y por decidir), por producto y sucursal; sólo lee, se guarda 10 min' })
+  enCurso(@Param('id', ParseUUIDPipe) id: string): Promise<EnCursoTemporada> {
+    return this.service.enCurso(id);
   }
 
   @Post('proponer')
