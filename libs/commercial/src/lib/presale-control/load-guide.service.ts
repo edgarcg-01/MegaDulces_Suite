@@ -30,6 +30,7 @@ import type {
   PresaleOrderRow,
 } from '@megadulces/contracts';
 import { relojMx } from '../warehouse-orders/warehouse-orders.engine';
+import { etiquetaRutas } from './load-guide.rutas';
 import { AnexoVentaService } from '../commercial-sales-documents/anexo-venta.service';
 import { PresaleControlService } from './presale-control.service';
 import { htmlGuiaCarga, htmlGuiaTicket, pieGuiaCarga, type LoadGuideSnapshot } from './load-guide.pdf';
@@ -216,15 +217,17 @@ export class LoadGuideService {
         throw new ConflictException(`Pedido sin sucursal: ${sinSucursal.map((p) => p.code).join(', ')}.`);
       }
 
-      // Una guía por sucursal y ruta (D12).
+      // Una guía por sucursal y ruta (D12); la del vendedor, una por sucursal [MCP.82].
       const grupos = new Map<string, PresaleOrderRow[]>();
       for (const p of pedidos) {
-        const k = `${p.branch}|${p.sales_route || SIN_RUTA}`;
+        const k = quien.repartidor ? `${p.branch}|${p.sales_route || SIN_RUTA}` : `${p.branch}|`;
         grupos.set(k, [...(grupos.get(k) ?? []), p]);
       }
       for (const [k, grupo] of grupos) {
         const [branch, ruta] = k.split('|');
-        const guiaId = await this.guiaAbierta(trx, tenantId, userId, branch, ruta, hoy);
+        const guiaId = quien.repartidor
+          ? await this.guiaAbierta(trx, tenantId, userId, branch, ruta, hoy)
+          : await this.guiaDelDia(trx, tenantId, userId, branch, grupo.map((p) => p.sales_route || SIN_RUTA), hoy);
         try {
           await trx('commercial.load_guide_orders').insert(
             grupo.map((p) => ({ tenant_id: tenantId, guide_id: guiaId, order_id: p.id, added_by: userId })),
@@ -236,6 +239,7 @@ export class LoadGuideService {
           throw e;
         }
         await trx('commercial.load_guides').where({ id: guiaId }).update({ updated_at: trx.fn.now(), updated_by: userId });
+        if (!quien.repartidor) await this.rotularRutas(trx, guiaId);
       }
       this.logger.log(`[MCP.5] ${userId} pescó ${pedidos.length} pedido(s) en ${grupos.size} guía(s)`);
     });
@@ -259,6 +263,7 @@ export class LoadGuideService {
       await trx('commercial.load_guide_orders')
         .where({ id: ahora.id, status: 'cargado' })
         .update({ status: 'quitado', removed_at: trx.fn.now(), removed_by: userId });
+      if (!quien.repartidor) await this.rotularRutas(trx, ahora.guide_id);
     });
     return this.campoConMedios(query, quien);
   }
@@ -1188,6 +1193,40 @@ export class LoadGuideService {
   }
 
   /** La guía abierta de hoy de (quien la lleva, sucursal, ruta); la crea con folio nuevo si no hay. */
+  /**
+   * `[MCP.82]` La guía abierta de hoy del vendedor en esa sucursal, sea cual sea la ruta (la crea si no hay). El índice
+   * único es por ruta, así que dos toques a la vez podrían abrir dos: los ordena un candado de la transacción.
+   */
+  private async guiaDelDia(trx: Knex.Transaction, tenantId: string, userId: string, branch: string, rutas: string[], hoy: string): Promise<string> {
+    await trx.raw('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [`guia-del-dia|${tenantId}|${userId}|${branch}|${hoy}`]);
+    const abiertas = (await trx('commercial.load_guides')
+      .where({ rider_user_id: userId, branch, business_date: hoy, status: 'abierta' })
+      .orderBy('created_at')
+      .forUpdate()
+      .select('id', 'sales_route')) as Array<{ id: string; sales_route: string }>;
+    // Abiertas de antes de este cambio, una por ruta: primero la que ya es de esa ruta.
+    const elegida = abiertas.find((g) => rutas.includes(g.sales_route)) ?? abiertas[0];
+    return elegida?.id ?? this.guiaAbierta(trx, tenantId, userId, branch, etiquetaRutas(rutas), hoy);
+  }
+
+  /** `[MCP.82]` El rótulo de rutas dice las de los pedidos que lleva. Vacía, conserva el que tenía. */
+  private async rotularRutas(trx: Knex.Transaction, guideId: string): Promise<void> {
+    const lleva = (await trx('commercial.load_guide_orders').where({ guide_id: guideId, status: 'cargado' }).select('order_id')) as Array<{ order_id: string }>;
+    if (!lleva.length) return;
+    const pedidos = await this.presale.pedidosParaGuias(trx, { almacenes: null, orderIds: lleva.map((x) => x.order_id) });
+    if (!pedidos.length) return;
+    const etiqueta = etiquetaRutas(pedidos.map((p) => p.sales_route || SIN_RUTA));
+    // Si otra guía abierta de antes ya usa ese rótulo (índice único), éste se queda como está: es sólo texto.
+    await trx.raw(
+      `UPDATE commercial.load_guides g SET sales_route = ?
+        WHERE g.id = ? AND g.status = 'abierta' AND g.sales_route <> ?
+          AND NOT EXISTS (SELECT 1 FROM commercial.load_guides x
+                           WHERE x.tenant_id = g.tenant_id AND x.id <> g.id AND x.rider_user_id = g.rider_user_id AND x.branch = g.branch
+                             AND x.business_date = g.business_date AND x.status = 'abierta' AND x.sales_route = ?)`,
+      [etiqueta, guideId, etiqueta, etiqueta],
+    );
+  }
+
   private async guiaAbierta(
     trx: Knex.Transaction,
     tenantId: string,

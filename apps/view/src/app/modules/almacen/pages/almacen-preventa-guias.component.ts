@@ -31,6 +31,8 @@ const MEDIO_TXT: Record<string, { label: string; hint: string }> = {
   retiros: { label: 'Retiros', hint: 'gastos de ruta con comprobante' },
 };
 const medioTxt = (k: string): { label: string; hint: string } => MEDIO_TXT[k] ?? { label: k, hint: '' };
+/** `[MCP.82]` Cada cuánto se busca una guía nueva. */
+const CADA_MS = 30_000;
 /** El mismo tope que el servidor (`MAX_IMPORTE` de load-guide.service). */
 const MAX_MONTO = 9_999_999.99;
 const INCIDENCIA_TXT: Record<string, string> = {
@@ -46,7 +48,7 @@ const dmy = (v: string | null | undefined): string => {
  * `[MCP.5]` Guías de carga de preventa, para la CAJA (Fase MCP, ADR-089).
  *
  * El repartidor o el vendedor pesca en su celular los pedidos que se lleva; aquí la cajera ve las
- * guías del día de su sucursal (una por repartidor y ruta) y las imprime para que él las firme
+ * guías del día de su sucursal (del repartidor una por ruta; de la vendedora una al día, [MCP.82]) y las imprime para que él las firme
  * (D8). La primera impresión congela la guía; después se reimprime la misma foto.
  *
  * `[MCP.7]` Al regresar quien entregó, aquí se LIQUIDA su vuelta (D9/D11): lo entregado, lo que
@@ -63,7 +65,7 @@ const dmy = (v: string | null | undefined): string => {
       <header class="surf-page-head gc-head">
         <div class="gc-head-text">
           <h1>Guías de carga</h1>
-          <span class="gc-meta">Pedidos de preventa que cada repartidor pescó · se imprime una guía por ruta y la firma quien se lleva la carga</span>
+          <span class="gc-meta">Pedidos de preventa que cada repartidor pescó · la guía impresa la firma quien se lleva la carga</span>
         </div>
         <div class="gc-actions">
           <label class="gc-fecha" for="gc-fecha"><span class="muted">Día</span>
@@ -74,6 +76,13 @@ const dmy = (v: string | null | undefined): string => {
       </header>
 
       @if (err(); as e) { <div class="gc-errbox" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i><span class="gc-errbox-txt">{{ e }}</span><button pButton type="button" class="p-button-sm p-button-outlined" (click)="reload()"><span class="p-button-label">Reintentar</span></button></div> }
+      @if (nuevas().length) {
+        <div class="gc-nueva" role="status">
+          <i class="pi pi-bell" aria-hidden="true"></i>
+          <span class="gc-errbox-txt"><b>{{ nuevas().length === 1 ? 'Nueva guía por imprimir' : nuevas().length + ' guías nuevas por imprimir' }}</b>: {{ nuevasTexto() }}</span>
+          <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verNueva()"><span class="p-button-label">Ver</span></button>
+        </div>
+      }
       @if (msg(); as m) { <p class="gc-msg" [class.gc-bad]="m.mal" role="status">{{ m.texto }}</p> }
 
       @if (loading() && !data()) { <div class="gc-skeleton" aria-busy="true">@for (i of skel; track $index) { <div class="gc-skel-row"></div> }</div> }
@@ -418,6 +427,7 @@ const dmy = (v: string | null | undefined): string => {
     .gc-medio label { display:flex; flex-direction:column; min-width:0; }
     /* [GP.RF.12] 11 px (antes 10): piso de letra para etiquetas y chips. */ :host ::ng-deep .gc-tag, :host ::ng-deep .gc-tag .p-tag { font-size:var(--fs-micro); }
     .gc-errbox { display:flex; align-items:center; gap:.6rem; padding:.7rem .85rem; margin:.2rem 0 .6rem; border:1px solid var(--border-color); border-left:3px solid var(--bad-fg); border-radius:var(--r-md); background:var(--card-bg); }
+    .gc-nueva { display:flex; align-items:center; gap:.6rem; padding:.55rem .85rem; margin:.2rem 0 .6rem; border:1px solid var(--border-color); border-left:3px solid var(--action); border-radius:var(--r-md); background:var(--card-bg); }
     .gc-errbox .pi { color:var(--bad-fg); } .gc-errbox-txt { flex:1; font-size:var(--fs-sm); }
     .gc-empty { display:flex; flex-direction:column; align-items:center; gap:var(--sp-2); padding:var(--sp-6); text-align:center; color:var(--text-muted); border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); }
     .gc-empty .pi { font-size:var(--fs-lg); }
@@ -431,6 +441,7 @@ export class AlmacenPreventaGuiasComponent implements OnInit {
   private readonly api = inject(AlmacenPreventaService);
   private readonly destroyRef = inject(DestroyRef);
   private listSub: Subscription | null = null;
+  private vigiaSub: Subscription | null = null;
 
   readonly skel = Array.from({ length: 4 });
   readonly money = money;
@@ -463,6 +474,11 @@ export class AlmacenPreventaGuiasComponent implements OnInit {
   readonly motivo = signal('');
   readonly guardando = signal(false);
 
+  /** `[MCP.82]` Guías que llegaron con la pantalla abierta y siguen sin imprimir. */
+  private readonly avisadas = signal<ReadonlySet<string>>(new Set());
+  readonly nuevas = computed(() => (this.data()?.data ?? []).filter((g) => g.status === 'abierta' && this.avisadas().has(g.id)));
+  readonly nuevasTexto = computed(() => this.nuevas()
+    .map((g) => (g.rider_name || g.folio) + ' · ' + g.orders.length + (g.orders.length === 1 ? ' pedido' : ' pedidos')).join(' — '));
   readonly porImprimir = computed(() => (this.data()?.data ?? []).filter((g) => g.status === 'abierta').length);
   readonly totalPedidos = computed(() => (this.data()?.data ?? []).reduce((t, g) => t + g.orders.length, 0));
   /** Lo que falta liquidar: las guías ya liquidadas no cuentan, ni `[MCP.3.13]` las que liquida otra caja. */
@@ -761,7 +777,41 @@ export class AlmacenPreventaGuiasComponent implements OnInit {
 
   ngOnInit(): void {
     this.reload();
-    this.destroyRef.onDestroy(() => { this.listSub?.unsubscribe(); this.prevSub?.unsubscribe(); });
+    const reloj = setInterval(() => this.revisarNuevas(), CADA_MS);
+    this.destroyRef.onDestroy(() => { clearInterval(reloj); this.listSub?.unsubscribe(); this.prevSub?.unsubscribe(); this.vigiaSub?.unsubscribe(); });
+  }
+
+  /**
+   * `[MCP.82]` Vuelve a leer las guías sin que la cajera toque nada, para que le llegue la que se acaba de generar.
+   * Sólo con la pantalla a la vista, en el día de hoy y sin nada a medias (contando dinero, imprimiendo o un regreso).
+   */
+  revisarNuevas(): void {
+    const antes = this.data();
+    if (!antes || document.hidden || this.fecha() !== hoyMx() || this.loading() || this.ocupada()) return;
+    const fecha = this.fecha();
+    this.vigiaSub?.unsubscribe();
+    this.vigiaSub = this.api.listGuides(fecha).subscribe({
+      next: (d) => {
+        // Mientras contestaba pudo cambiar de día, actualizar o empezar a contar: esta lectura ya no sirve.
+        if (this.data() !== antes || this.fecha() !== fecha || this.ocupada()) return;
+        const habia = new Set(antes.data.map((g) => g.id));
+        const llegaron = d.data.filter((g) => g.status === 'abierta' && !habia.has(g.id)).map((g) => g.id);
+        if (llegaron.length) this.avisadas.set(new Set([...this.avisadas(), ...llegaron]));
+        this.data.set(d);
+      },
+      // Sin red un momento: la lista que ya está sigue sirviendo y se vuelve a intentar.
+      error: () => undefined,
+    });
+  }
+
+  private ocupada(): boolean {
+    return !!this.liqKey() || this.liquidando() || !!this.imprimiendo() || !!this.regresando() || this.guardando();
+  }
+
+  verNueva(): void {
+    const id = this.nuevas()[0]?.id;
+    this.avisadas.set(new Set());
+    if (id) document.getElementById('gc-h-' + id)?.scrollIntoView({ block: 'center' });
   }
 
   pickFecha(v: string): void {

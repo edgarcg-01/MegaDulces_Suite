@@ -66,7 +66,7 @@ export class PresaleFieldController {
 
   @Post('load')
   @RequireAnyPermission(Permission.REPARTO_ENTREGAR, Permission.COMMERCIAL_ORDERS_FULFILL)
-  @ApiOperation({ summary: 'Pesca pedidos: los agrega a mi guía abierta de hoy de su sucursal y ruta (una guía por ruta).' })
+  @ApiOperation({ summary: 'Pesca pedidos: los agrega a mi guía abierta de hoy de su sucursal y ruta (repartidor: una por ruta; vendedor: una por sucursal y día).' })
   cargar(@Body() body: PresaleLoadRequest, @Query() query: Record<string, unknown>, @Req() req: ReqUsuario): Promise<PresaleFieldResponse> {
     return this.svc.cargar(body?.order_ids, query, quienPide(req));
   }
