@@ -23,7 +23,10 @@
 - La tabla completa sigue en «Ver todos los renglones». Confirmar no escribe en Kepler: el vale se captura allá.
 - Internal: ruta `/compras/vale-entrada/registrar`, con la llave `COMPRAS_AVISO_ENTREGA` y los endpoints que ya existían; sin migración ni cambio en el servidor.
 
-### Added — Comercial › Mercadotecnia › Acuerdos: el acuerdo dice de dónde nace y qué acción es (PAM.1.1 R1.2 · 2026-12-23 · sale después del 5 de enero)
+### Changed — Comercial › Mercadotecnia › Acuerdos: el monto pactado dice que es sin IVA (PAM.R1 D41 · 2026-12-23 · en prod con #891)
+- La alta, la columna de la bandeja y el expediente dicen «sin IVA» junto al monto, y la cifra «Comprometido» lo dice en su renglón de abajo. El dato no cambia.
+
+### Added — Comercial › Mercadotecnia › Acuerdos: el acuerdo dice de dónde nace y qué acción es (PAM.1.1 R1.2 · 2026-12-23 · en prod con #885)
 - Al dar de alta un acuerdo con proveedor, Mercadotecnia dice de dónde nace (el plan del proveedor, una campaña del año o una oportunidad con su motivo), qué activación es, si mueve al canal, al consumidor o en el piso, y con qué medios se anuncia. La activación sugiere lo que mueve.
 - El expediente muestra el acuerdo en el plan del año, con la temporada que sale de sus fechas. Lo capturado antes se clasifica una sola vez desde ahí, y un borrador sin clasificar no se autoriza.
 - El calendario pinta las campañas de Presupuesto, da de alta un acuerdo desde una campaña con la campaña puesta, suma a su tabla la activación, lo que mueve y de dónde nace, y cuenta los acuerdos sin clasificar, a un clic.

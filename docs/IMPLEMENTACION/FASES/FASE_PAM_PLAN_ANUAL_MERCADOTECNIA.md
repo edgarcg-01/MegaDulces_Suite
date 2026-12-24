@@ -15,7 +15,7 @@ MÉTRICA:  acciones del año con su impacto medido — HOY: 0 (prod, 2026-12-16,
 CAPA TOPE: C4
 ÁREA:      Trade
 DUEÑO:     Francisco (R0–R4); valida Edgar
-ESTADO:    🔨 — R0 en curso; R1.1, el calendario del mes, en prod con #868 (2026-12-23); R1.2 en código: Edgar dio su «sí» el 2026-12-23 y sale después de la veda del inventario (5 de enero)
+ESTADO:    🔨 — R0 en curso; R1.1, el calendario del mes, en prod con #868 (2026-12-23); R1.2, el acuerdo nace en el calendario, en prod con #885 (2026-12-23), con su migración aplicada; R1.3, el plan del proveedor, en ficha
 ```
 
 **Qué es y qué no.** El calendario es la columna vertebral de la gestión mercadológica: el termómetro de
@@ -166,7 +166,7 @@ por rango en el servidor entra antes de que la lectura pase de 2,000 acuerdos.
 |---|---|
 | **Acto** | Registrar, al dar de alta un acuerdo, de dónde nace y qué acción es: plan del proveedor, campaña u oportunidad con su motivo; la activación del catálogo; si mueve al canal, al consumidor o en el piso; y con qué medios se anuncia. |
 | **Quién** | Las auxiliares registran (cuatro cuentas con el papel `marketing`) y la jefatura revisa y autoriza (una cuenta, `jefe_marketing`), en computadora, en oficina. Dirección da de alta las campañas del año en Presupuesto › Campañas, que ya existe (D33). |
-| **Cuándo** | Cada vez que se negocia un MKTN001. Lo capturado desde el 4 de enero de 2027 con la pantalla de hoy se clasifica después con una acción aparte. No sale antes del 5 de enero: veda del inventario. |
+| **Cuándo** | Cada vez que se negocia un MKTN001. Lo capturado desde el 4 de enero de 2027 con la pantalla de hoy se clasifica después con una acción aparte. Salió a prod el 2026-12-23 con #885: no toca el alcance del inventario, así que la veda no la frena (el 5 de enero no sale nada de ningún módulo). |
 | **Tamaño** | Mediano dentro de la fase grande firmada (§A.5): lo usan dos papeles; escribe; cambia el acuerdo, que ya leen el calendario, la bandeja, el expediente, la vista de la sucursal, la conciliación de sell-out, el Ranking y los acuerdos de Compras. No es un submódulo nuevo ni escribe en Kepler. Necesita el «sí» de Edgar antes del código. |
 | **Datos** | **Ya existe:** el acuerdo (`commercial.promo_agreements`). Su carátula se escribe en `crear` y `editarBorrador` (las dos por `carátula()`); el estado, en `autorizar`, `terminar` (cerrar, no cumplió, cancelar) y `descartarBorrador`. Las campañas de Presupuesto (`budget.campaigns`, D19) no tienen filas en prod (medido el 2026-12-20), sólo las da de alta quien tiene `PRESUPUESTOS_GESTIONAR` y pueden no tener fechas. Mercadotecnia las lee por una vista que publica Presupuesto (`budget.v_campaign_options`, con `security_invoker` y sin el presupuesto), no por su tabla (ley 7). Las temporadas ya las lee R1.1. **Nuevo:** tres listas cortas con dueño, la jefatura, cada una en su tabla para que una referencia no apunte a la lista equivocada: activaciones con su «mueve» de origen (D8, D24, D25 y D36), medios (D35) y motivos de oportunidad (D30 y D34), sembradas con lo firmado. Al acuerdo se le agregan: de dónde nace, la campaña, el motivo y su nota, la activación, el «mueve», «sin medios» y quién clasificó y cuándo; los medios van en una tabla por acuerdo. **La temporada no se guarda:** sale de las fechas («la toma de sus fechas», en la maqueta); si un acuerdo cruza dos, se ven las dos; si Compras mueve sus fechas, la temporada lo sigue. |
 | **Heredado** | Alta, expediente, bandeja y vista de sucursal de Acuerdos; Calendario del mes (R1.1); Campañas de Presupuesto. |
@@ -271,7 +271,7 @@ de integración da de alta sin los campos nuevos y la sucursal lee acuerdos por 
 
 | Capa | # | Item | Estado |
 |---|---|---|---|
-| C0 | PAM.1.1 | El acuerdo guarda tipo de actividad, *push*/*pull*, medio, lugar del TOP, edición del folleto, anticipación y resultado. La temporada no se guarda: sale de las fechas (R1.2). Se extiende la tabla que existe (sin copias; migración generada e idempotente) | 🔨 R1.2 (nace de, activación, mueve y medios) en código; sale después del 5 de enero, con su migración aplicada antes |
+| C0 | PAM.1.1 | El acuerdo guarda tipo de actividad, *push*/*pull*, medio, lugar del TOP, edición del folleto, anticipación y resultado. La temporada no se guarda: sale de las fechas (R1.2). Se extiende la tabla que existe (sin copias; migración generada e idempotente) | 🔨 R1.2 (nace de, activación, mueve y medios) en prod con #885 (2026-12-23), migración aplicada; falta el ensayo con una auxiliar |
 | C1 | PAM.1.2 | Reglas que frenan o avisan: TOP sólo del lugar 1 al 300 del negocio y sin repetir proveedor en la semana; cupo de lugares del TOP por semana y de la edición del folleto; menos de 14 días de anticipación avisa; no se autoriza sin MKTN001 ni con un producto sin clave; cancelada sin motivo y cerrada sin resultado no pasan | ⬜ |
 | C1 | PAM.1.3 | **Quién autoriza.** Hoy las auxiliares también tienen `MKT_AGREEMENTS_GESTIONAR` (levanta, edita, autoriza y cierra); la ficha dice que autoriza la jefatura. Propuesta: una llave aparte para autorizar (ley 8, una llave por acto), repartida sólo a la jefatura | ⬜ |
 | C2 | PAM.1.4 | Apartar un lugar del TOP o del folleto es completo o no ocurre: dos personas por el último lugar, entra una (ley 6) | ⬜ |
@@ -343,6 +343,7 @@ D1 a D32 están en la ficha, con su recomendación y su respuesta. Firma de Edga
 | D29 | El estado de inversión del proveedor muestra lo cobrado, para que cuadre con sus notas de crédito | Contestada por Francisco; se aplica en `[MKT.43]`, que la traía apagada |
 | D30–D32 | El acuerdo nace del plan del proveedor, de una campaña o como oportunidad con su motivo; el plan del proveedor se cumple en pesos sin impuestos; qué es temporada y qué es campaña | Contestadas por Francisco el 2026-12-20; en la ficha siguen como sugerencia sin aceptar |
 | D33–D36 | R1.2: las campañas del año las da de alta Dirección en Presupuesto; «baja rotación» se suma a los motivos de oportunidad; los medios con que arranca la lista; «mueve» con cuatro valores, como la maqueta | Contestadas por Francisco el 2026-12-23 |
+| D41 | R1.3: el monto que se pacta en un acuerdo es antes de IVA, y la alta, la bandeja y el expediente lo dicen | Contestada por Francisco el 2026-12-23; en prod con #891. D40 y D42 a D52 esperan en la ficha de R1.3 |
 | D37–D39 | R1.2: no se autoriza un borrador sin clasificar; «Clasificar» se usa una sola vez en lo ya autorizado, cerrado o no cumplido, sin tocar lo pactado; las listas no se editan desde la Suite hasta PAM.1.3 | Firmadas: Edgar, con su «sí» a R1.2 (2026-12-23) |
 
 ---
@@ -387,3 +388,5 @@ D1 a D32 están en la ficha, con su recomendación y su respuesta. Firma de Edga
 | 2026-12-23 | Edgar da su «sí» a R1.2 y firma D37 a D39 | Edgar |
 | 2026-12-23 | El squash de #857 había devuelto a su versión anterior la ficha de R1.2 (y el ticket en espera de caja de Edgar); se restauraron con #883 | Claude |
 | 2026-12-23 | R1.2 en código, de C0 a C3: reglas con prueba unitaria; alta, edición, autorizar y «Clasificar» contra Postgres 18 local con `app_runtime` (12 casos, con una prueba negativa en rojo); alta, expediente y calendario en 1440, Fold y 390 px, claro y oscuro, con la API simulada. No medido: dos personas clasificando a la vez con dos conexiones. Falta el ensayo con una auxiliar | Claude |
+| 2026-12-23 | R1.2 en prod con #885 (fusionado por Edgar); Edgar aplicó la migración `20261223132102` antes de soltar y `/api/health` sirvió `374ef1932`. Salió antes del 5 de enero porque no toca el alcance del inventario | Edgar y Claude |
+| 2026-12-23 | Ficha de R1.3, el plan del proveedor, escrita y criticada por Codex en sólo lectura; Francisco contesta D41 y el monto del acuerdo dice «sin IVA» desde #891 | Francisco y Claude |
