@@ -283,7 +283,7 @@ solicitud, los renglones de la póliza y la fila del acreedor. También se cuent
   - Mutantes que deben quedar en rojo: quitar cualquier candado de D3 o D4, el `>=` de los acumulados, o invertir el
     orden de 8 y 9.
 - **C2** — en dos PRs: **C2a**, el lado de Kepler (🧪 2026-12-23: la prueba contra Postgres real en verde, 51 casos, y 5 mutantes
-  en rojo), y **C2b**, el lado de la Suite.
+  en rojo), y **C2b**, el lado de la Suite (🧪 2026-12-23: 62 casos contra Postgres real, abajo).
   - Partir la F3 (`kepler-solicitud-gasto-sink.adapter.ts`) para que su parte transaccional corra en una conexión dada.
     **C2a: no hizo falta.** La regla y las sentencias de la F3 ya son puras (`solicitud-kepler.cancelacion.ts`) y el
     adaptador nuevo las corre en su propia conexión, en la misma transacción que el gasto.
@@ -310,6 +310,29 @@ solicitud, los renglones de la póliza y la fila del acreedor. También se cuent
     El archivo repite lo que ya dan los otros, para que un servidor quede listo con uno solo.
   - Prueba contra Postgres real en el CI, con el rol de la app. **C2a, el lado de Kepler:**
     `database/tests/test-newdb-kepler-gasto-cancelacion.js`, con un rol que sólo tiene `pgp265`. **El servicio va en C2b.**
+  - **C2b, el lado de la Suite** (🧪 2026-12-23). Lo puro en `cancelacion-con-gasto.ts`; el servicio,
+    `cancelacion-solicitud.service.ts`:
+    - «Autorizar» **reclama** la petición en todos los planes, no sólo en el del gasto: pasa a `approved` con la petición y
+      el vale tomados, y guarda en el `payload` el gasto y el intento, con un `id` que sólo su dueño usa para cerrar o soltar.
+    - **Antes de reclamar**, frena y lo dice, en este orden: que el servidor tenga el adaptador y su bandera, la conexión de
+      la sucursal, el interruptor `cancelacion_gasto` de la sucursal, D4 en la Suite (Caja General, el Calendario y los
+      anticipos) y el tope del día, con un candado por sucursal. La petición sigue pendiente y Kepler no se toca.
+    - **En duda** se queda `approved` y a la vista; volver a autorizarla lee Kepler y no repite. Sólo vuelve a «por
+      decidir» si Kepler leyó el gasto vivo y dijo que no; si no contestó o está apagado, sigue en duda y con la foto.
+    - Si **Kepler quedó y el cierre en la Suite falló**, queda «falta el cierre», con lo que hizo Kepler y su foto; el
+      reintento cierra con eso.
+    - Si **el lazo ya vio en el ODS el gasto y la solicitud cancelados**, el reintento cierra sin hablar con Kepler, aunque el
+      interruptor esté apagado: es la salida de una petición en duda.
+    - Una petición autorizada no la cierra «No autorizar» (Kepler pudo haberla cancelado), ni la pide otra vez la dueña, ni
+      la cancela quien autoriza desde el vale (DS76).
+    - La F3 de hoy dice «en duda» (`CancelacionEnDudaException`) cuando el `COMMIT` no contesta, en vez de «no la canceló».
+    - La migración `20261223170937_pgp265_interruptor_cancelacion_gasto` agrega el tipo al `CHECK` y siembra los 9
+      renglones **apagados**, con tope 1. No crea objetos: el vigía la ve `NO_MEDIDO` y se aplica en cuanto entre a `main`.
+    - Pruebas: `cancelacion-con-gasto.spec.ts` (31; 3 mutantes en rojo), `cancelacion-con-gasto.modulo.spec.ts` (el módulo le
+      da el adaptador al servicio; su mutante en rojo), `database/tests/test-newdb-cancelacion-gasto-suite.js` (62 casos;
+      3 mutantes del servicio en rojo) y la de `[PGP.122.23]`, sin cambios, en verde (76).
+    - **D8 sigue fuera**: el servicio le da `sinIva: null` al adaptador. Encender pide D8, los permisos y el ensayo en las 9,
+      el renglón de la sucursal y `KEPLER_GASTO_CANCELACION` en el servidor.
 - **D8, antes de encender** — el escritor del gasto (`kepler-gasto-sink.adapter.ts`) suma el subtotal a `kdxg`
   `c10 + mes`, como Kepler, y lo deja dicho en el vale; con su ensayo `ROLLBACK`.
 - **C3** — en Aprobación › Solicitudes · cancelaciones:

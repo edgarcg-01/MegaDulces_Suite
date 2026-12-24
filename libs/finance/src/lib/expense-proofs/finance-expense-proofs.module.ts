@@ -22,6 +22,7 @@ import { FacturasSatService } from './solicitud-kepler/facturas-sat.service';
 import { FacturasSatController } from './solicitud-kepler/facturas-sat.controller';
 import { KeplerGastoSinkAdapter } from './comprobacion-kepler/kepler-gasto-sink.adapter';
 import { ComprobacionGastoService } from './comprobacion-kepler/comprobacion-gasto.service';
+import { KeplerGastoCancelacionAdapter } from './comprobacion-kepler/kepler-gasto-cancelacion.adapter';
 import { GastosPorPagarService } from './gastos-por-pagar.service';
 import { GastosPorPagarController } from './gastos-por-pagar.controller';
 import { PagoDeGastoEnEfectivoService } from './pago-de-gasto.service';
@@ -60,9 +61,11 @@ import { FinancePaymentCalendarModule } from '../payment-calendar/finance-paymen
   // con su póliza; apagado por default: bandera, interruptor y GRANT; DG7 se retiró con G.1).
   // `[PGP.122]` R1 por evento: SolicitudPorEventoService escucha `solicitud_gasto_kepler` (sólo en el worker).
   // PgListenService NO es global: cada módulo que escucha lo provee (como CarteraPorEventoService).
+  // `[PGP.265]` KeplerGastoCancelacionAdapter: autorizar la cancelación de una solicitud con su gasto vivo cancela en
+  // Kepler el gasto y la solicitud (apagado por default: bandera, conexión, interruptor `cancelacion_gasto` y GRANT).
   providers: [ExpenseProofsService, ExpenseProofsGateway, ExpenseCaptureLinksService, CierreKeplerService, KeplerAutorizacionGastoAdapter, AutorizacionKeplerLecturaService,
     KeplerSolicitudGastoSinkAdapter, SolicitudGastoService, FacturasSatService, KeplerGastoSinkAdapter, ComprobacionGastoService,
-    PgListenService, SolicitudPorEventoService, GastosPorPagarService, PagoDeGastoEnEfectivoService, CancelacionSolicitudService,
+    PgListenService, SolicitudPorEventoService, GastosPorPagarService, PagoDeGastoEnEfectivoService, CancelacionSolicitudService, KeplerGastoCancelacionAdapter,
     // `[RD.C2.8]` La puerta por la que Comisiones pide y firma sus solicitudes (el enlace vive en apps/api/src/composition).
     CommissionExpenseRequestAdapter],
   // `[CB.62.4]` Los dos escritores de Kepler se EXPORTAN para que las comisiones de la terminal (Bancos) los

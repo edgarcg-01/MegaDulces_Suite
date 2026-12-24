@@ -89,8 +89,11 @@ export type ResultadoCancelacionGasto =
   | { estado: 'apagado'; motivo: string }
   /** No se escribió nada. `reintentable` = vale la pena intentar otra vez sin que nadie cambie nada. */
   | { estado: 'rechazado'; motivo: string; reintentable: boolean }
-  /** El COMMIT salió y la respuesta no volvió: no se sabe. Volver a llamar lee Kepler y no repite. */
-  | { estado: 'en_duda'; motivo: string };
+  /**
+   * El COMMIT salió y la respuesta no volvió: no se sabe. Volver a llamar lee Kepler y no repite. `original` es la foto de
+   * antes de escribir: si el COMMIT sí llegó, es la única que queda de los renglones que Kepler borró (C2b la guarda).
+   */
+  | { estado: 'en_duda'; motivo: string; original?: OriginalDelGasto };
 
 const LLAVE_XA10 = `c2 = 'X' AND c3 = 'A' AND c4 = 10 AND c5 = 1`;
 const LLAVE_XA15 = `c2 = 'X' AND c3 = 'A' AND c4 = 15 AND c5 = 1`;
@@ -166,6 +169,13 @@ export class KeplerGastoCancelacionAdapter implements OnModuleDestroy {
 
   /** ¿El candado 1 está abierto? Sin esto quien llama ni lo intenta. */
   encendida(): boolean { return cancelacionDeGastoEncendida(this.env); }
+
+  /** Los candados 1 y 2 de una sucursal (la bandera y la conexión), sin conectarse: lo que la Suite revisa antes de reclamar. */
+  disponible(sucursal: string): { ok: true } | { ok: false; motivo: string } {
+    if (!this.encendida()) return { ok: false, motivo: 'Cancelar gastos en Kepler desde la Suite está apagado en este servidor (KEPLER_GASTO_CANCELACION)' };
+    const srv = urlDeServidor(sucursal, this.env);
+    return srv.ok ? { ok: true } : { ok: false, motivo: srv.motivo };
+  }
 
   /**
    * Costura para el ensayo: corre con todo leído y decidido, justo ANTES de la primera sentencia. Ahí el ensayo toma la
@@ -312,7 +322,7 @@ export class KeplerGastoCancelacionAdapter implements OnModuleDestroy {
       const motivo = (err as Error).message;
       if (w?.commitEnviado) {
         this.logger.error(`Cancelación del gasto ${e.sucursal}/${folio}: el COMMIT salió hacia Kepler y no hubo respuesta (${motivo}). EN DUDA: volver a intentarlo lee Kepler y no repite`);
-        return { estado: 'en_duda', motivo };
+        return { estado: 'en_duda', motivo, original: w.original };
       }
       await c.query('ROLLBACK').catch(() => undefined);
       if (String((err as { code?: string }).code ?? '') === '42501') {
