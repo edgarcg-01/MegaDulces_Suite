@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Param, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import {
@@ -16,6 +17,7 @@ import type {
   PresaleLiquidateRequest,
   PresaleLiquidationPreviewRequest,
   PresaleDeliverRequest,
+  PresaleExpenseRequest,
   PresaleFieldOrderDetail,
   PresaleFieldResponse,
   PresaleLoadRequest,
@@ -23,6 +25,7 @@ import type {
   PresaleReturnRequest,
   PresaleUnloadRequest,
 } from '@megadulces/contracts';
+import { LoadGuideExpensesService, MAX_FOTO_BYTES } from './load-guide-expenses.service';
 import { LoadGuideService, type QuienPide } from './load-guide.service';
 
 /** Lo que `RolesGuard` deja en la petición: permisos y roles FRESCOS (no los del token). */
@@ -55,7 +58,7 @@ function quienPide(req: ReqUsuario): QuienPide {
 @UseGuards(RequireAuthGuard, RolesGuard)
 @Controller('field/presale')
 export class PresaleFieldController {
-  constructor(private readonly svc: LoadGuideService) {}
+  constructor(private readonly svc: LoadGuideService, private readonly gastos: LoadGuideExpensesService) {}
 
   @Get()
   @RequireAnyPermission(Permission.REPARTO_ENTREGAR, Permission.COMMERCIAL_ORDERS_FULFILL)
@@ -97,6 +100,23 @@ export class PresaleFieldController {
   @ApiOperation({ summary: '[MCP.6] No se pudo entregar (con motivo): el pedido queda libre para salir otro día.' })
   noEntregado(@Body() body: PresaleNotDeliveredRequest, @Query() query: Record<string, unknown>, @Req() req: ReqUsuario): Promise<PresaleFieldResponse> {
     return this.svc.noEntregado(body, query, quienPide(req));
+  }
+
+  @Post('expense')
+  @RequireAnyPermission(Permission.REPARTO_ENTREGAR, Permission.COMMERCIAL_ORDERS_FULFILL)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_FOTO_BYTES } }))
+  @ApiOperation({ summary: '[MCP.83] Registra un gasto de ruta de mi guía impresa, con la foto del comprobante. Repetir el mismo id no duplica.' })
+  async gasto(@UploadedFile() file: Express.Multer.File, @Body() body: PresaleExpenseRequest, @Query() query: Record<string, unknown>, @Req() req: ReqUsuario): Promise<PresaleFieldResponse> {
+    await this.gastos.registrar(file, body);
+    return this.svc.campoConMedios(query, quienPide(req));
+  }
+
+  @Post('expense/:id/void')
+  @RequireAnyPermission(Permission.REPARTO_ENTREGAR, Permission.COMMERCIAL_ORDERS_FULFILL)
+  @ApiOperation({ summary: '[MCP.83] Anula un gasto de ruta mío, mientras la guía no se haya liquidado.' })
+  async anularGasto(@Param('id') id: string, @Query() query: Record<string, unknown>, @Req() req: ReqUsuario): Promise<PresaleFieldResponse> {
+    await this.gastos.anular(id);
+    return this.svc.campoConMedios(query, quienPide(req));
   }
 }
 

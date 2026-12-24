@@ -92,6 +92,24 @@ export interface PresaleNotDeliveredRequest {
   reason: string;
 }
 
+/** `[MCP.83]` Un gasto de ruta (gasolina, caseta…) pagado con el efectivo cobrado, con la foto de su comprobante. */
+export interface LoadGuideExpense {
+  id: string;
+  /** Pesos, con impuestos. */
+  amount: number;
+  concept: string;
+  photo_url: string;
+  created_at: string;
+}
+
+/** `[MCP.83]` Lo que viaja junto a la foto (`multipart`, campo `file`). El `id` lo pone el celular: repetir no duplica. */
+export interface PresaleExpenseRequest {
+  id: string;
+  guide_id: string;
+  amount: number | string;
+  concept: string;
+}
+
 export interface LoadGuide {
   id: string;
   folio: string;
@@ -111,6 +129,8 @@ export interface LoadGuide {
   total: number;
   /** `[MCP.7]` La liquidación que la cerró, o `null` si aún no se liquida. */
   liquidation: { id: string; folio: string } | null;
+  /** `[MCP.83]` Gastos de ruta vigentes (los anulados no vienen). */
+  expenses?: LoadGuideExpense[];
   /**
    * `[MCP.3.13]` Sucursal Kepler en cuya caja se liquida. Es la de la guía, salvo una GUÍA DE
    * RECOLECCIÓN: todos sus pedidos son partes de pedidos agrupados cuyo principal es de OTRA sucursal
@@ -148,6 +168,8 @@ export interface PresaleFieldResponse {
    * (los de la regla de la caja que se reciben en la ruta). Ausente = el servidor anterior: sólo efectivo y transferencia.
    */
   payment_media?: string[];
+  /** `[MCP.83]` true si la caja recibe gastos de ruta («Retiros» en su regla). Ausente = el servidor anterior. */
+  expenses_enabled?: boolean;
 }
 
 export interface LoadGuidesResponse {
@@ -195,6 +217,9 @@ export interface LoadGuideLiquidationPreview {
   declared_transfer: number;
   /** `[MCP.79]` R2 — lo declarado por medio (tarjeta, crédito, cheque); sólo los que tienen importe. */
   declared_media?: MediosDeclarados;
+  /** `[MCP.83]` Gastos de ruta que declaró, con su foto, y su suma: la caja los cuenta como «Retiros». */
+  expenses?: LoadGuideExpense[];
+  declared_expenses?: number;
   /** Cada transferencia con su referencia, para revisarla. */
   transfers: Array<{ order_code: string; customer_name: string | null; folio_digital: string | null; amount: number; ref: string | null }>;
   /** Por qué no se puede liquidar, o `null` si se puede. */
@@ -274,6 +299,8 @@ export interface PresaleLiquidateRequest {
    */
   expected_documents_total?: number;
   expected_documents_without_total?: number;
+  /** `[MCP.83]` Los gastos de ruta que la caja VIO. Obligatorio si hay: si cambiaron mientras contaba, 409. */
+  expected_declared_expenses?: number;
 }
 
 export interface LoadGuideLiquidation {

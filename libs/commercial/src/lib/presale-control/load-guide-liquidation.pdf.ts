@@ -46,6 +46,8 @@ export interface LiquidationSnapshot {
   declared_transfer: number;
   counted_cash: number;
   cash_difference: number;
+  /** `[MCP.83]` Gastos de ruta que declaró quien entregó. Ausente = ninguno. */
+  gastos?: Array<{ concepto: string; importe: number }>;
   /** Documentos entregados − lo declarado (donde el documento trae total). */
   por_cobrar: number;
   /** La parte de `por_cobrar` en pedidos "completo": lo que nadie explicó por pedido. */
@@ -274,11 +276,12 @@ ${bloqueEntregados}
 <div class="cuadre">
   <table class="res" style="flex:1.2">
     <tbody>
-      <tr><td>Documentos de Kepler entregados</td><td class="r mono">$${m(s.documents_total)}</td></tr>
+      <tr><td>Documentos de Kepler entregados (con impuestos)</td><td class="r mono">$${m(s.documents_total)}</td></tr>
       ${(s.por_sucursal?.length ?? 0) > 1 ? (s.por_sucursal ?? []).map((b) => `<tr><td class="nd">Cobrado en el Kepler de ${esc(b.sucursal)}${b.sucursal_nombre ? ' ' + esc(b.sucursal_nombre) : ''} (${b.entregados})${b.documentos_sin_total ? ` · ${b.documentos_sin_total} sin total` : ''}</td><td class="r mono">$${m(b.documents_total)}</td></tr>`).join('') : ''}
       ${s.documentos_sin_total ?`<tr><td colspan="2" class="nd">${s.documentos_sin_total} documento(s) sin total en el sistema: no se suman.</td></tr>` : ''}
       <tr><td>Transferencias declaradas</td><td class="r mono">$${m(s.declared_transfer)}</td></tr>
       <tr><td>Efectivo declarado al entregar</td><td class="r mono">$${m(s.declared_cash)}</td></tr>
+      ${(s.gastos ?? []).map((g) => `<tr><td class="nd">Gasto de ruta: ${esc(g.concepto)}</td><td class="r mono">−$${m(g.importe)}</td></tr>`).join('')}
       <tr><td>Documentos − lo declarado</td><td class="r mono">$${m(s.por_cobrar)}</td></tr>
       ${s.sin_explicar ? `<tr><td colspan="2"><b>Sin explicar por pedido: $${m(Math.abs(s.sin_explicar))}</b> (pedidos entregados "completo" cuyo cobro no cuadra con su documento; ver notas).</td></tr>` : ''}
       ${kep
@@ -359,11 +362,12 @@ ${entregados.length ? `<div class="b"><b>Subtotal entregado</b>${f('Documentos',
 <h2>Efectivo contado</h2>
 ${conteo || '<div>Sin efectivo.</div>'}
 <h2>Cuadre</h2>
-${f('Documentos de Kepler entregados', $(s.documents_total))}
+${f('Documentos de Kepler entregados (con impuestos)', $(s.documents_total))}
 ${sucursales}
 ${s.documentos_sin_total ? `<div>${s.documentos_sin_total} documento(s) sin total en el sistema: no se suman.</div>` : ''}
 ${f('Transferencias declaradas', $(s.declared_transfer))}
 ${f('Efectivo declarado al entregar', $(s.declared_cash))}
+${(s.gastos ?? []).map((g) => f(`Gasto de ruta: ${esc(g.concepto)}`, `−${$(g.importe)}`)).join('')}
 ${f('Documentos − lo declarado', $(s.por_cobrar))}
 ${s.sin_explicar ? `<div><b>Sin explicar por pedido: ${$(Math.abs(s.sin_explicar))}</b> (pedidos entregados "completo" cuyo cobro no cuadra con su documento; ver notas).</div>` : ''}
 ${(() => {

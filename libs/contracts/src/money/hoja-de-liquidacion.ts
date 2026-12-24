@@ -92,6 +92,26 @@ export interface HojaLiquidacion {
   regresa: { pedidos: number; total: number };
 }
 
+/** `[MCP.83]` Suma de los gastos de ruta, en centavos por dentro. */
+export function sumaGastos(gastos: ReadonlyArray<{ amount: number }> | null | undefined): number {
+  return (gastos ?? []).reduce((s, g) => s + cent(Number(g.amount) || 0), 0) / 100;
+}
+
+/** `[MCP.83]` La hoja menos lo que gastó en la ruta. */
+export interface HojaConGastos extends HojaLiquidacion {
+  gastos: { total: number; cuantos: number };
+  /** Efectivo − gastos: los billetes que lleva a la caja. Negativo = puso de su bolsa. */
+  efectivo_a_entregar: number;
+}
+
+export function hojaConGastos(
+  renglones: readonly RenglonHojaLiquidacion[], gastos: ReadonlyArray<{ amount: number }> | null | undefined,
+): HojaConGastos {
+  const h = hojaDeLiquidacion(renglones);
+  const total = sumaGastos(gastos);
+  return { ...h, gastos: { total, cuantos: gastos?.length ?? 0 }, efectivo_a_entregar: (cent(h.efectivo) - cent(total)) / 100 };
+}
+
 /** La hoja de una guía: lo que la vendedora entrega en caja, por medio. */
 export function hojaDeLiquidacion(renglones: readonly RenglonHojaLiquidacion[]): HojaLiquidacion {
   let entregados = 0, porEntregar = 0, efectivo = 0, transf = 0, nTransf = 0, tickets = 0, sinTotal = 0, nRegresa = 0, regresa = 0;

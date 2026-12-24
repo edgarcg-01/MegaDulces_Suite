@@ -8,6 +8,8 @@ import { DevolucionesKepler } from './devoluciones/devoluciones.kepler';
 import { DevolucionesService } from './devoluciones/devoluciones.service';
 import { PresaleControlController } from './presale-control.controller';
 import { PresaleControlService } from './presale-control.service';
+import { CloudinaryModule } from '@megadulces/platform-core';
+import { LoadGuideExpensesService } from './load-guide-expenses.service';
 import { LoadGuideService } from './load-guide.service';
 import { PresaleFieldController, PresaleGuidesController } from './load-guide.controller';
 import { KeplerTicketPreventaSinkAdapter } from './ticket-kepler/kepler-ticket-preventa-sink.adapter';
@@ -23,9 +25,9 @@ import { TicketKeplerService } from './ticket-kepler/ticket-kepler.service';
  * Cobranza y el ticket carta.
  */
 @Module({
-  imports: [CommercialSalesDocumentsModule],
+  imports: [CommercialSalesDocumentsModule, CloudinaryModule],
   controllers: [PresaleControlController, PresaleFieldController, PresaleGuidesController, PresaleKeplerTicketController, PresaleRegisterController, PresaleReturnsController],
-  providers: [PresaleControlService, LoadGuideService, KeplerTicketPreventaSinkAdapter, TicketKeplerService, KeplerAperturaCajaSinkAdapter, CajaRutaService, DevolucionesKepler, DevolucionesService],
+  providers: [PresaleControlService, LoadGuideService, LoadGuideExpensesService, KeplerTicketPreventaSinkAdapter, TicketKeplerService, KeplerAperturaCajaSinkAdapter, CajaRutaService, DevolucionesKepler, DevolucionesService],
   exports: [PresaleControlService, LoadGuideService],
 })
 export class PresaleControlModule {}

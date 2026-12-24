@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import type {
   MeContext,
+  PresaleExpenseRequest,
   PresaleDeliverRequest,
   PresaleFieldOrderDetail,
   PresaleFieldResponse,
@@ -56,6 +57,18 @@ export class PresaleLoadService {
   /** `[MCP.6]` No se pudo entregar: el pedido queda libre para otro día. */
   noEntregado(req: PresaleNotDeliveredRequest, sucursal?: string | null): Observable<PresaleFieldResponse> {
     return this.http.post<PresaleFieldResponse>(`${this.base}/not-delivered`, req, this.params(sucursal));
+  }
+
+  /** `[MCP.83]` Un gasto de ruta con la foto de su comprobante. Repetir el mismo `id` no lo duplica. */
+  gasto(g: PresaleExpenseRequest, foto: File, sucursal?: string | null): Observable<PresaleFieldResponse> {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(g)) fd.append(k, String(v));
+    fd.append('file', foto, foto.name);
+    return this.http.post<PresaleFieldResponse>(`${this.base}/expense`, fd, this.params(sucursal));
+  }
+
+  anularGasto(id: string, sucursal?: string | null): Observable<PresaleFieldResponse> {
+    return this.http.post<PresaleFieldResponse>(`${this.base}/expense/${id}/void`, {}, this.params(sucursal));
   }
 
   /**

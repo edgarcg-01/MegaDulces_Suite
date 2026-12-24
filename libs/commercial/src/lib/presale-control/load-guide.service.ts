@@ -11,10 +11,11 @@ import type { Knex } from 'knex';
 import { TenantKnexService, TenantContextService, ScopeService, branchName, branchKeySql, parseScopeParam } from '@megadulces/platform-core';
 import {
   DENOMINACIONES_MXN, INCIDENCIAS_LIQUIDACION, MEDIOS_EN_ENTREGA, MEDIOS_LIQUIDACION, cuadreContraKepler, denomDe, motivosParaLiquidar,
-  sumaMedios, totalDenominaciones, validarMediosDeclarados, type MediosDeclarados,
+  sumaGastos, sumaMedios, totalDenominaciones, validarMediosDeclarados, type MediosDeclarados,
 } from '@megadulces/contracts';
 import type {
   LoadGuide,
+  LoadGuideExpense,
   LoadGuideLiquidation,
   LoadGuideLiquidationPreview,
   LoadGuideLiquidationsResponse,
@@ -58,6 +59,8 @@ const MAX_IMPORTE = 9_999_999.99;
 const MAX_GUIAS_LIQUIDACION = 30;
 /** `[MCP.7]` Tope de piezas por denominación en el arqueo. */
 const MAX_PIEZAS = 100_000;
+/** `[MCP.83]` El medio con el que la caja cuenta los gastos de ruta. */
+export const MEDIO_GASTOS = 'retiros';
 const c2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Quién pide, según `RolesGuard` (permisos y roles FRESCOS, no los del token). */
@@ -158,8 +161,8 @@ export class LoadGuideService {
    */
   async campoConMedios(query: Record<string, unknown> | undefined, quien: QuienPide): Promise<PresaleFieldResponse> {
     const r = await this.campo(query, quien);
-    const payment_media = await this.tk.run(async (trx) => this.mediosEnRuta(await this.reglasLiquidacion(trx)));
-    return { ...r, payment_media };
+    const reglas = await this.tk.run((trx) => this.reglasLiquidacion(trx));
+    return { ...r, payment_media: this.mediosEnRuta(reglas), expenses_enabled: reglas.media.includes(MEDIO_GASTOS) };
   }
 
   /** Pesca pedidos: los agrega a su guía abierta de hoy de esa sucursal y ruta (la crea si no hay). */
@@ -645,6 +648,13 @@ export class LoadGuideService {
         throw new ConflictException('La vendedora declaró tarjeta, crédito o cheque: cuéntalos en los medios de pago antes de liquidar (actualiza la pantalla).');
       }
 
+      // [MCP.83] Igual con los gastos de ruta: son papel que la caja recibe, y los que vio son los que se cierran.
+      const gastos = p.declared_expenses ?? 0;
+      if (c2(Number(body?.expected_declared_expenses ?? 0)) !== gastos) {
+        throw new ConflictException('Los gastos de ruta cambiaron mientras contabas. Revisa las cifras y vuelve a confirmar (si no los ves, actualiza la pantalla).');
+      }
+      if (medios === null && gastos > 0) throw new ConflictException('La vendedora trae gastos de ruta: cuéntalos en «Retiros» antes de liquidar (actualiza la pantalla).');
+
       const contado = c2(conteo.total);
       const diferencia = c2(contado - p.declared_cash);
       // [MCP.79] Con medios, el cuadre es contra los tickets de Kepler: lo que la caja VIO de Kepler tiene que ser lo
@@ -723,6 +733,7 @@ export class LoadGuideService {
         declared_transfer: p.declared_transfer,
         counted_cash: contado,
         cash_difference: diferencia,
+        ...(p.expenses?.length ? { gastos: p.expenses.map((g) => ({ concepto: g.concept, importe: g.amount })) } : {}),
         por_cobrar: p.pending_collection,
         sin_explicar: p.unexplained_difference,
         conteo: DENOMINACIONES_MXN.map((d) => ({
@@ -794,7 +805,7 @@ export class LoadGuideService {
   }
 
   /** `[MCP.79]` La regla del cuadre (ley 5). Sin renglón del tenant, los defaults de la migración. */
-  private async reglasLiquidacion(trx: Knex.Transaction): Promise<LiquidationRules> {
+  async reglasLiquidacion(trx: Knex.Transaction): Promise<LiquidationRules> {
     const r = (await trx('commercial.presale_liquidation_settings')
       .first('cash_tolerance', 'authorization_cap', 'media')) as { cash_tolerance: string; authorization_cap: string; media: unknown } | undefined;
     const todos: readonly string[] = MEDIOS_LIQUIDACION;
@@ -971,6 +982,8 @@ export class LoadGuideService {
       declared_cash: c2(c.efectivo),
       declared_transfer: c2(c.transferencia),
       declared_media: declaredMedia,
+      expenses: guides.flatMap((g) => g.expenses ?? []),
+      declared_expenses: sumaGastos(guides.flatMap((g) => g.expenses ?? [])),
       pending_collection: r.por_cobrar,
       unexplained_difference: r.sin_explicar,
       transfers: renglones
@@ -1398,6 +1411,12 @@ export class LoadGuideService {
     // después, el comprobante mostraría el folio entregado con el total de otro documento).
     const totalEntregado = await this.totalesDocumentos(trx, lgo.map((x) => x.delivered_folio_digital).filter((f): f is string => !!f));
 
+    const gastos = (await trx('commercial.load_guide_expenses')
+      .whereIn('guide_id', rows.map((r) => r.id))
+      .whereNull('voided_at')
+      .orderBy('created_at')
+      .select('id', 'guide_id', 'amount', 'concept', 'photo_url', 'created_at')) as Array<Omit<LoadGuideExpense, 'amount' | 'created_at'> & { guide_id: string; amount: string; created_at: Date }>;
+
     return rows.map((r) => {
       const orders: LoadGuideOrderRow[] = lgo
         .filter((x) => x.guide_id === r.id)
@@ -1454,6 +1473,9 @@ export class LoadGuideService {
         printed_at: r.printed_at ? new Date(r.printed_at).toISOString() : null,
         printed_by_name: r.printed_by_name,
         print_count: Number(r.print_count) || 0,
+        expenses: gastos.filter((x) => x.guide_id === r.id).map((x) => ({
+          id: x.id, amount: Number(x.amount), concept: x.concept, photo_url: x.photo_url, created_at: new Date(x.created_at).toISOString(),
+        })),
         liquidation: r.liquidation_id ? { id: r.liquidation_id, folio: r.liquidation_folio as string } : null,
         orders,
         // Mismo criterio del PDF: el documento cuando ya está ligado, si no el pedido.
