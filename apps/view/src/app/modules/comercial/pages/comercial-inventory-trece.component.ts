@@ -696,13 +696,14 @@ const SIGUE_EL_ROTO: Record<string, string> = {
       .t13-prev-btn .pi { margin-left: var(--sp-1); font-size: var(--fs-xs); color: var(--text-muted); }
       .t13-prev-abierto { padding: 0 0 var(--sp-3); }
       .t13-prev-prods { list-style: none; margin: 0 0 var(--sp-2); padding: 0; display: grid; gap: var(--sp-2); }
-      .t13-prev-prods li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md);
-        background: var(--overlay-hover); border: 0; }
       .t13-prev-cant { font-size: var(--fs-sm); color: var(--text-main); font-variant-numeric: tabular-nums; }
       .t13-sello-det { flex-basis: 100%; }
       .t13-nada { margin: var(--sp-1) 0 0; display: flex; gap: var(--sp-2); align-items: center; }
       .t13-lista li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-3); align-items: center;
         padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color); font-size: var(--fs-body); color: var(--text-main); }
+      /* [ICR.FL.S12] Va después de la regla general de la lista: antes, su align-items: center dejaba centrados estos productos. */
+      .t13-lista .t13-prev-prods li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md);
+        background: var(--overlay-hover); border: 0; }
       .t13-conds { list-style: none; margin: 0; padding: 0; }
       .t13-conds li { display: flex; gap: var(--sp-3); align-items: baseline; padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color); color: var(--text-main); }
       .t13-c-est { flex: none; min-width: 6.5rem; font-size: var(--fs-sm); font-weight: 700; color: var(--ok-soft-fg); }

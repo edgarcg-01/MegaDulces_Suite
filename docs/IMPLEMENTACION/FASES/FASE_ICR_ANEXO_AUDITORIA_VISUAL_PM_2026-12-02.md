@@ -117,6 +117,11 @@ puntero, pero la prueba debe abrir la hoja sin ratón. Dueño de los 🟠 y 🟡
 > se repinte: el dato quedaba vacío y el campo no, y el siguiente código se le pegaba («TC063TC064»). Lo tapaba la
 > selección tardía que C10 acotó. Con C10 en prod, el recorrido de un anaquel completo pasó 2 de 6 veces; con el campo
 > vaciado en el mismo instante que el dato, 6 de 6, y 720 de 720 lecturas seguidas.
+>
+> **Quinta tanda, 2026-12-24** (lo que se vio en las capturas de prod de la cuarta): S12 (los productos de Prevención
+> seguían centrados: otra regla de la lista, escrita después, le ganaba a la de la cuarta tanda); C13 («No» queda junto a
+> su pregunta también con «El paquete trae…»); C14 (al terminar en un 13+13 ya no se promete un «siguiente conteo»: lo que
+> sigue es Recontar); C15 («Buscar producto» ya no dice «No encontré» debajo de lo que sí encontró).
 
 > Pedido de Edgar, 2026-12-19, sobre una captura de «¿Cuántas hay?» (BO033, nivel 1 de 5, 6 cajas de 24):
 > *«especificamos dos veces que son 144 pz, cuando podemos optimizar ese espacio y darle más al producto en verde,

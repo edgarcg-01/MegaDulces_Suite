@@ -578,7 +578,8 @@ interface CandidatoDeBusqueda {
             } @else if (discarded().length) {
               <p>Tu conteo subió, pero <b>{{ discarded().length }}</b> escaneos quedaron rechazados y no entraron al folio. Avisa al supervisor antes de irte.</p>
             } @else {
-              <p>Todo lo que contaste ya se subió. Espera a que el supervisor abra el siguiente conteo o cierre el folio.</p>
+              <!-- [ICR.FL.C14] En un 13+13 no hay «siguiente conteo»: lo que sigue son los recuentos. -->
+              <p>Todo lo que contaste ya se subió. {{ esTrece() ? 'Si quedan recuentos, sigue en «Recontar»; si no, espera a que el supervisor cierre el folio.' : 'Espera a que el supervisor abra el siguiente conteo o cierre el folio.' }}</p>
               @if (ambiguosSinNombre().length) { <p>{{ textoSinNombre() }}</p> }
             }
             <button pButton [text]="true" severity="secondary" (click)="startCount()"><span class="p-button-icon p-button-icon-left pi pi-replay" aria-hidden="true"></span><span class="p-button-label">Volver a este conteo</span></button>
@@ -1796,6 +1797,8 @@ interface CandidatoDeBusqueda {
     @media (pointer: coarse) { .ic-prod-no { min-height: 44px; } }
     .ic-avance.ic-plegado { display: none; }
     .ic-prod-linea .ic-prod-presentacion { display: block; font-size: var(--fs-sm, .875rem); font-weight: var(--fw-medium, 500); white-space: normal; }
+    .ic-prod-linea .ic-prod-presentacion:has(.ic-prod-no) { display: flex; align-items: center; } /* [ICR.FL.C13] «No» junto a su pregunta: con «El paquete trae…» caía solo al renglón de abajo */
+    .ic-prod-presentacion .ic-prod-no { flex: none; }
     /* (auditoria visual, ronda 4) Con producto en curso, menos aire entre el ancla y la captura. */
     .ic-barra:has(.ic-prod-linea) { margin-bottom: var(--sp-1, .25rem); }
     .ic-no-es-este-aviso, .ic-sin-nombre-unidad { margin: var(--sp-2, .5rem) 0 0; font-size: var(--fs-body, 1rem); color: var(--text-main, #09090B); }
