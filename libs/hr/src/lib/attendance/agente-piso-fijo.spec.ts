@@ -11,7 +11,7 @@
  */
 import path from 'path';
 
-const AGENTE = 'C:/Users/Administrator/AppData/Local/Temp/claude/2663d5dbb24a65c0/3643f810-9899-4f97-833a-c42e9b85844b/scratchpad/pr3111/database/importers/checadores/agente';
+const AGENTE = path.resolve(__dirname, '../../../../../database/importers/checadores/agente');
 
 type Log = { deviceUserId: string; recordTime: Date };
 let memoria: Log[] = [];
