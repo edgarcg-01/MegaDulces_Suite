@@ -1,5 +1,5 @@
 import {
-  armarPlanDePrecio, armarPlanDePrecioEnServidor, comoKepler, despejarMarkup, EstadoDePrecioEnServidor, fichasDistintasEntreServidores,
+  armarPlanDePrecio, armarPlanDePrecioEnServidor, comoKepler, despejarMarkup, EstadoDePrecioEnServidor, fichasDistintasEntreServidores, PropuestaDePrecio,
   peldanosQueNoReproducen, precioKepler, redondearDecimal, totalesDeLista, totalesSinRedondear, tramoAUnCentavo, tramoCumple,
 } from './precio-producto.armador';
 
@@ -255,6 +255,41 @@ describe('el plan, casilla por casilla [CPK.1.2]', () => {
     expect(plan.avisos.join(' ')).toMatch(/el costo de la ficha por pieza no es el de la lista del proveedor/);
     expect(casilla(plan, 'kdii', 'c77')).toMatchObject({ anterior: '2.40', nuevo: '2.50' });
     expect(casilla(plan, 'kdii', 'c90')).toMatchObject({ anterior: '2.64', nuevo: '2.75' });
+  });
+
+  // 2026-12-23: con el testigo del 2026-12-20, 15 producto × sucursal habilitados tenían una unidad sin costo en la
+  // lista; cualquier propuesta habría bajado su precio de la ficha a 0. Francisco pidió frenarlos.
+  it('una unidad de la ficha sin costo en la lista frena: Kepler dejaría su precio en 0 al guardar', () => {
+    // La caja tiene factor, costo y precio en la ficha (25.00 × 1.10 = 27.50), pero el renglón de la lista no trae su costo.
+    const ficha = { unidades: ['PZA', 'CJA', null] as [string, string, null], factores: ['1', '10', '0.00'] as [string, string, string],
+      costos: ['2.50', '25.00', '0.00'] as [string, string, string], markups: ['10.0000', '10.0000', '0.0000'] as [string, string, string],
+      precios: ['2.75', '27.50', '0.00'] as [string, string, string] };
+    const propuestas: PropuestaDePrecio[] = [{ kind: 'markup', markups: ['12', null, null] }, { kind: 'price', precios: ['2.80', null, null] }];
+    for (const totalDeLaCaja of ['0.00', null]) {
+      const e = base(ficha);
+      e.lista[0] = { ...e.lista[0], totales: ['2.50', totalDeLaCaja, '0.00'] };
+      for (const propuesta of propuestas) {
+        const [plan] = armarPlanDePrecio([e], propuesta, MOTIVO);
+        expect(plan.motivos).toEqual(['la lista del proveedor no trae costo por caja: al guardar, Kepler dejaría ese precio en 0; corrige la lista en Kepler antes de proponer']);
+        expect(plan.casillas).toEqual([]);
+      }
+    }
+    // Con el costo en la lista, la misma ficha sí se propone.
+    const bien = base(ficha);
+    bien.lista[0] = { ...bien.lista[0], totales: ['2.50', '25.00', '0.00'] };
+    expect(armarPlanDePrecio([bien], propuestas[0], MOTIVO)[0].motivos).toEqual([]);
+  });
+
+  it('el motivo nombra las unidades como frase y sin repetir un nombre', () => {
+    const lista = (e: EstadoDePrecioEnServidor) => { e.lista[0] = { ...e.lista[0], totales: [null, null, null] }; return e; };
+    const tres = lista(base({ unidades: ['PZA', 'PAQ', 'CJA'], factores: ['1', '10', '100'], costos: ['2.50', '25.00', '250.00'],
+      markups: ['10.0000', '10.0000', '10.0000'], precios: ['2.75', '27.50', '275.00'] }));
+    expect(armarPlanDePrecio([tres], { kind: 'markup', markups: ['12', null, null] }, MOTIVO)[0].motivos.join(' '))
+      .toMatch(/no trae costo por pieza, paquete y caja:/);
+    const repetida = lista(base({ unidades: ['PZA', 'PZA', 'CJA'], factores: ['1', '10', '100'], costos: ['2.50', '25.00', '250.00'],
+      markups: ['10.0000', '10.0000', '10.0000'], precios: ['2.75', '27.50', '275.00'] }));
+    expect(armarPlanDePrecio([repetida], { kind: 'markup', markups: ['12', null, null] }, MOTIVO)[0].motivos.join(' '))
+      .toMatch(/no trae costo por pieza y caja:/);
   });
 });
 

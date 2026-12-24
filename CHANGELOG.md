@@ -40,6 +40,11 @@
 - La clave de 6 dígitos se ve completa (antes salía recortada a 5 y sin mayoreo).
 - Internal: `mayoreo-por-presentacion.ts` (la misma función en vivo y en la copia sin red); lectura de `analytics.v_label_presentations`; formato 7 de la copia (`mo`, `un`); migración `20261223102737` (índice de `kdpv_prod_util` por plaza y clave, va antes de soltar). La caja de la Suite toma las mismas cifras de base y paquete.
 
+### Fixed — Compras › Catálogo › Cambios: un producto cuya lista no trae costo para una unidad ya no se puede proponer (CPK.1.2 · 2026-12-23)
+- Si la lista del proveedor no trae costo para una unidad de la ficha, la propuesta se frena con su motivo: al guardar, Kepler dejaría el precio de esa unidad en 0. Antes sólo salía un aviso. Son 15 producto × sucursal.
+- Los motivos nombran las unidades sin repetir («pieza y caja», no «pieza y pieza y caja»).
+- Internal: `precio-producto.armador.ts`; sin migración, llave ni cambio de pantalla.
+
 ### Changed — Compras › Catálogo › Cambios: el precio por volumen que difiere un centavo ya no frena el producto (CPK.1.2 · D11 · 2026-12-23)
 - Un producto con un precio por volumen que difiere un centavo de su costo y su markup ya se puede proponer: el plan lo recalcula, como lo haría Kepler al guardar la ficha, y lo avisa. Entran cerca de 3,800 producto × sucursal que venden (del 82.6 % al 91.6 %).
 - El precio por volumen más caro, más barato, con un impuesto de más o de menos, o en cero, sigue frenando el producto: puede estar puesto a mano.
