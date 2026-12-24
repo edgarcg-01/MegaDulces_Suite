@@ -416,6 +416,19 @@ function lineaDePropuesta(t: TemporadaResumen, year: number): PropuestaPlaneada 
     : { season_id: t.id, temporada: t.name, date_rule: t.date_rule, desde_anio: desde.year, fechas: null, motivo: p.motivo };
 }
 
+/**
+ * El último día de la cola (lo que se sigue vendiendo después del cierre, ya en remate). D14 (firmada el 23-dic): el
+ * mismo plazo con el que `catalog.v_product_season_status` da por viva una temporada (`clearance_from` o el día después
+ * del cierre, más 59 días). El Excel de Navidad 2026 contaba la cola sólo hasta el 2-feb. Volverla una fecha de cada
+ * temporada, que Compras confirma en el calendario, va en R2: este es el único lugar que cambia (el
+ * servidor y el calendario de la pantalla leen éste).
+ */
+export function finDeLaCola(f: { readonly sale_to: string; readonly clearance_from: string | null }): string {
+  const DIA = 86_400_000;
+  const inicio = f.clearance_from ? Date.parse(`${f.clearance_from}T00:00:00Z`) : Date.parse(`${f.sale_to}T00:00:00Z`) + DIA;
+  return new Date(inicio + 59 * DIA).toISOString().slice(0, 10);
+}
+
 // ── `[PQ.97]` «En curso»: las luces de la temporada que se está vendiendo ─────────────────────────────────────────────
 //
 // `GET /compras/temporadas/fechas/:id/en-curso`. Ficha «Temporadas: el semáforo de la temporada en curso y el remate»
@@ -432,6 +445,8 @@ export type TipoAlmacenEnCurso = 'tienda' | 'cedis';
 export type GrupoEnCurso = 'confirmado' | 'por_decidir';
 /** Por qué un producto no tiene luces: sin año anterior con qué medir el ritmo, o sin existencia leída en ningún almacén. */
 export type MotivoSinLuz = 'sin_factor' | 'sin_existencia';
+/** La unidad base de las cantidades de un producto: la pantalla dice «pz» o «kg». */
+export type UnidadEnCurso = 'pieza' | 'kilo';
 
 export interface VentanaEnCurso {
   readonly desde: string;
@@ -455,6 +470,15 @@ export interface LuzSucursalEnCurso {
   readonly recibe: number | null;
   /** Lo que el CEDIS le surte a esta tienda (D4: después de lo que sobra en otras tiendas). */
   readonly del_cedis: number | null;
+  /**
+   * El dinero de cada luz aquí, con la base del producto (la falta a precio; lo demás a costo). Por producto suman a su
+   * `falta_dinero`, `sobra_dinero`, `remate_dinero` y `movible_dinero` (lo que manda). `null` = sin precio o costo, o
+   * sin medir. La pantalla filtra por sucursal con esto: no valora por su cuenta.
+   */
+  readonly falta_dinero: number | null;
+  readonly sobra_dinero: number | null;
+  readonly remate_dinero: number | null;
+  readonly envia_dinero: number | null;
 }
 
 export interface LuzEnCurso {
@@ -491,6 +515,8 @@ export interface LuzEnCurso {
   /** D12: el producto se cuenta en otra temporada viva; aquí se muestra con esa nota y no suma. */
   readonly se_cuenta_en: { readonly season_date_id: string; readonly temporada: string; readonly year: number | null } | null;
   readonly unidad_mezclada: boolean;
+  /** La unidad de sus cantidades. `null` = se vendió en pieza y en kilo (`unidad_mezclada`) o la venta no la trae. */
+  readonly unidad: UnidadEnCurso | null;
   readonly sucursales: readonly LuzSucursalEnCurso[];
 }
 

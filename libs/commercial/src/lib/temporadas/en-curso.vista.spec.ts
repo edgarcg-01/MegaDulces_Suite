@@ -23,11 +23,11 @@ const luz = (sku: string, over: Partial<LuzProducto> = {}): LuzProducto => ({
   demandaResto: 10, demandaCola: 5, precio: 12.5, costo: 8, costoDeLoQueViene: false,
   falta: 0, sobra: 24, remate: 19, movible: 6, faltaDinero: 0, sobraDinero: 192, remateDinero: 152, movibleDinero: 48,
   existenciaDinero: 240,
-  sucursales: [{ almacen: '02', tipo: 'tienda', existencia: 30, enCamino: 4, demandaResto: 10, falta: 0, sobra: 24, remate: 19, envia: 6, recibe: 0, delCedis: 3 }],
+  sucursales: [{ almacen: '02', tipo: 'tienda', existencia: 30, enCamino: 4, demandaResto: 10, falta: 0, sobra: 24, remate: 19, envia: 6, recibe: 0, delCedis: 3, faltaDinero: 0, sobraDinero: 192, remateDinero: 152, enviaDinero: 48 }],
   ...over,
 });
 
-const prod = (l: LuzProducto, over: Partial<ProductoEnCurso> = {}): ProductoEnCurso => ({ luz: l, seCuentaEn: null, unidadMezclada: false, ...over });
+const prod = (l: LuzProducto, over: Partial<ProductoEnCurso> = {}): ProductoEnCurso => ({ luz: l, seCuentaEn: null, unidadMezclada: false, unidad: 'pieza', ...over });
 
 const TOT: TotalesTemporada = {
   confirmados: 2, noMedidos: 1, faltaDinero: 300, faltaDineroDesdeUnaPieza: 280, sobraDinero: 192, remateDinero: 152,
@@ -57,7 +57,7 @@ describe('vistaEnCurso · listo', () => {
   const r = listo([
     prod(luz('B200')),
     prod(luz('A100', { grupo: 'por_decidir', medido: false, motivo: 'sin_factor', demandaResto: null, falta: null, faltaDinero: null, costo: null }),
-      { seCuentaEn: 'sd-sv-27', unidadMezclada: true }),
+      { seCuentaEn: 'sd-sv-27', unidadMezclada: true, unidad: null }),
     prod(luz('Z999')),
   ]);
   const v = vistaEnCurso(r as Exclude<ResultadoEnCurso, { estado: 'no_encontrada' }>, X);
@@ -90,12 +90,12 @@ describe('vistaEnCurso · listo', () => {
     };
     const base = listo([prod(luz('S1', {
       medido: false, motivo: 'sin_existencia', existencia: null, existenciaDinero: null, demandaResto: null, falta: null, sobra: null,
-      sucursales: [{ almacen: '01', tipo: 'tienda', existencia: null, enCamino: 0, demandaResto: null, falta: null, sobra: null, remate: null, envia: null, recibe: null, delCedis: null }],
+      sucursales: [{ almacen: '01', tipo: 'tienda', existencia: null, enCamino: 0, demandaResto: null, falta: null, sobra: null, remate: null, envia: null, recibe: null, delCedis: null, faltaDinero: null, sobraDinero: null, remateDinero: null, enviaDinero: null }],
     }))]) as Extract<ResultadoEnCurso, { estado: 'listo' }>;
     const w = vistaEnCurso({ ...base, enCurso: { ...base.enCurso, totales: nulos } }, X);
     expect(w.totales).toMatchObject({ falta_dinero: null, sobra_dinero: null, remate_dinero: null, movible_dinero: null, por_decidir_existencia_dinero: null, por_decidir_sin_valor: 1 });
     expect(w.productos[0]).toMatchObject({ existencia: null, existencia_dinero: null, motivo: 'sin_existencia' });
-    expect(w.productos[0].sucursales[0]).toEqual({ almacen: '01', tipo: 'tienda', existencia: null, en_camino: 0, demanda_resto: null, falta: null, sobra: null, remate: null, envia: null, recibe: null, del_cedis: null });
+    expect(w.productos[0].sucursales[0]).toEqual({ almacen: '01', tipo: 'tienda', existencia: null, en_camino: 0, demanda_resto: null, falta: null, sobra: null, remate: null, envia: null, recibe: null, del_cedis: null, falta_dinero: null, sobra_dinero: null, remate_dinero: null, envia_dinero: null });
   });
 
   it('cada producto con su nombre del catálogo, ordenados por clave; el que no está en el catálogo, sin nombre', () => {
@@ -108,14 +108,14 @@ describe('vistaEnCurso · listo', () => {
       existencia: 30, en_camino: 4, venta_u14: 20, demanda_resto: 10, demanda_cola: 5, precio: 12.5, costo: 8,
       costo_de_lo_que_viene: false, falta: 0, sobra: 24, remate: 19, movible: 6,
       falta_dinero: 0, sobra_dinero: 192, remate_dinero: 152, movible_dinero: 48, existencia_dinero: 240,
-      se_cuenta_en: null, unidad_mezclada: false,
-      sucursales: [{ almacen: '02', tipo: 'tienda', existencia: 30, en_camino: 4, demanda_resto: 10, falta: 0, sobra: 24, remate: 19, envia: 6, recibe: 0, del_cedis: 3 }],
+      se_cuenta_en: null, unidad_mezclada: false, unidad: 'pieza',
+      sucursales: [{ almacen: '02', tipo: 'tienda', existencia: 30, en_camino: 4, demanda_resto: 10, falta: 0, sobra: 24, remate: 19, envia: 6, recibe: 0, del_cedis: 3, falta_dinero: 0, sobra_dinero: 192, remate_dinero: 152, envia_dinero: 48 }],
     });
   });
 
   it('lo no medido llega null, no cero; «se cuenta en» trae el nombre de la otra temporada; la unidad mezclada se dice', () => {
     const a = v.productos.find((p) => p.sku === 'A100');
-    expect(a).toMatchObject({ grupo: 'por_decidir', medido: false, motivo: 'sin_factor', demanda_resto: null, falta: null, falta_dinero: null, costo: null, unidad_mezclada: true });
+    expect(a).toMatchObject({ grupo: 'por_decidir', medido: false, motivo: 'sin_factor', demanda_resto: null, falta: null, falta_dinero: null, costo: null, unidad_mezclada: true, unidad: null });
     expect(a?.se_cuenta_en).toEqual({ season_date_id: 'sd-sv-27', temporada: 'San Valentín', year: 2027 });
   });
 

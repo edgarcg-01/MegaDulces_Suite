@@ -24,6 +24,7 @@
     "apps/view/src/app/modules/compras/pages/compras-cambio-precio-nuevo.component.ts": "captura",
     "apps/view/src/app/modules/compras/pages/compras-cambios-precio.component.ts": "bandeja",
     "apps/view/src/app/modules/compras/pages/compras-hallazgos.component.ts": "bandeja",
+    "apps/view/src/app/modules/compras/pages/compras-temporadas-en-curso.component.ts": "bandeja",
     "apps/view/src/app/modules/compras/pages/compras-temporadas.component.ts": "bandeja",
     "apps/view/src/app/modules/compras/pages/compras-vale-entrada.component.ts": "bandeja",
     "apps/view/src/app/modules/compras/pages/compras-vale-preguntas.component.ts": "captura",

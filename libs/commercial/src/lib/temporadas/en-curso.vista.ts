@@ -43,6 +43,7 @@ function sucursal(s: LuzSucursal): LuzSucursalEnCurso {
   return {
     almacen: s.almacen, tipo: s.tipo, existencia: s.existencia, en_camino: s.enCamino, demanda_resto: s.demandaResto,
     falta: s.falta, sobra: s.sobra, remate: s.remate, envia: s.envia, recibe: s.recibe, del_cedis: s.delCedis,
+    falta_dinero: s.faltaDinero, sobra_dinero: s.sobraDinero, remate_dinero: s.remateDinero, envia_dinero: s.enviaDinero,
   };
 }
 
@@ -60,6 +61,7 @@ function producto(p: ProductoEnCurso, x: ExtrasDeLaVista): LuzEnCurso {
     // Si la otra temporada no se encontró, se dice igual que se cuenta allá (con su id): nunca se suma aquí.
     se_cuenta_en: p.seCuentaEn ? { season_date_id: p.seCuentaEn, temporada: otra?.temporada ?? '', year: otra?.year ?? null } : null,
     unidad_mezclada: p.unidadMezclada,
+    unidad: p.unidad,
     sucursales: l.sucursales.map(sucursal),
   };
 }
