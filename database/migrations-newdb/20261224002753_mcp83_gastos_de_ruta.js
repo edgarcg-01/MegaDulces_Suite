@@ -46,6 +46,8 @@ exports.up = async function up(knex) {
   await knex.raw(`DROP POLICY IF EXISTS load_guide_expenses_tenant ON ${T}`);
   await knex.raw(`CREATE POLICY load_guide_expenses_tenant ON ${T}
     USING (tenant_id = public.current_tenant_id()) WITH CHECK (tenant_id = public.current_tenant_id())`);
+  // Los permisos por defecto del esquema le dan DELETE a app_runtime en toda tabla nueva: hay que quitárselo.
+  await knex.raw(`REVOKE ALL ON ${T} FROM app_runtime`);
   await knex.raw(`GRANT SELECT, INSERT, UPDATE ON ${T} TO app_runtime`);
   await knex.raw(`COMMENT ON TABLE ${T} IS
     'MCP.83 — gastos de ruta pagados con el efectivo cobrado, con foto del comprobante. Montos en pesos, con impuestos. Se restan del efectivo que la vendedora entrega; la caja los cuenta como retiros.'`);
