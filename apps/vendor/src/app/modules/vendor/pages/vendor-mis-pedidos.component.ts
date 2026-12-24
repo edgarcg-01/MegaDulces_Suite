@@ -21,6 +21,7 @@ import { diasALaMano, esDia, hoyMx, nombreCorto as diaCorto, nombreLargo, sinVer
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { VendorMisCotizacionesComponent } from './vendor-mis-cotizaciones.component';
 import { PresaleLoadComponent } from '../../presale/presale-load.component';
+import { VendorRezagadosComponent } from '../components/vendor-rezagados.component';
 import { VendorRecuentoDiaComponent } from '../components/recuento-dia.component';
 import { OfflineOrderService, type PendingOrderSummary } from '../../../core/services/offline-order.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
@@ -62,7 +63,7 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
 @Component({
   selector: 'app-vendor-mis-pedidos',
   standalone: true,
-  imports: [CommonModule, RouterLink, ConfirmDialogModule, LectorCodigoComponent, VendorMisCotizacionesComponent, VendorRecuentoDiaComponent, VendorMotivoSheetComponent, PresaleLoadComponent],
+  imports: [CommonModule, RouterLink, ConfirmDialogModule, LectorCodigoComponent, VendorMisCotizacionesComponent, VendorRecuentoDiaComponent, VendorMotivoSheetComponent, PresaleLoadComponent, VendorRezagadosComponent],
   providers: [ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -146,9 +147,13 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
       <!-- [MCP.20] Un día a la vez: hoy por omisión, la semana a un toque y cualquier otro en el calendario.
            El recuento y la lista de abajo son del día elegido (antes la lista juntaba todo lo agendado de cualquier fecha). -->
       <div class="mp-dias" role="group" aria-label="Qué día ver">
+        <!-- [MCP.81] Lo viejo, aparte: ya no estorba en «Hoy». Sólo sale si hay. -->
+        @if (nRezagados() || verRezagados()) {
+          <button type="button" class="mp-f mp-dia" [class.on]="verRezagados()" [attr.aria-pressed]="verRezagados()" (click)="verRezagados.set(!verRezagados())">Rezagados · {{ nRezagados() }}</button>
+        }
         @for (d of dias(); track d.fecha) {
-          <button type="button" class="mp-f mp-dia" [class.on]="dia() === d.fecha" [attr.aria-pressed]="dia() === d.fecha"
-                  [attr.aria-label]="d.texto + (d.nuevo ? ', con un reporte de surtido nuevo' : '')" (click)="elegirDia(d.fecha)">
+          <button type="button" class="mp-f mp-dia" [class.on]="dia() === d.fecha && !verRezagados()" [attr.aria-pressed]="dia() === d.fecha && !verRezagados()"
+                  [attr.aria-label]="d.texto + (d.nuevo ? ', con un reporte de surtido nuevo' : '')" (click)="verRezagados.set(false); elegirDia(d.fecha)">
             {{ d.texto }}@if (d.nuevo) {<span class="mp-dia-nuevo" aria-hidden="true"></span>}
           </button>
         }
@@ -170,7 +175,7 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
       <!-- [MCP.80] «Llevar pedidos» y «Carga» viven aquí (antes, otra pantalla y otra pestaña). Es de hoy. Al buscar o ver otro
            día sólo se esconde, para no perder lo que ya marcó. -->
       @if (puedeLlevar) {
-        <app-presale-load [enPedidos]="true" [hidden]="enBusqueda() || dia() !== hoy()" (cambio)="cargar(true)" />
+        <app-presale-load [enPedidos]="true" [hidden]="enBusqueda() || dia() !== hoy() || verRezagados()" (cambio)="cargar(true)" />
       }
 
       @if (enBusqueda()) {
@@ -207,6 +212,9 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
             <p class="mp-nota mp-res-tope" role="status">Se muestran los {{ resultados()!.limit }} más recientes. Escribe otra palabra para encontrar el que buscas.</p>
           }
         }
+      } @else if (verRezagados()) {
+        <app-vendor-rezagados [vencidos]="llevar()?.rezagados()?.vencidos ?? []" [cobrados]="llevar()?.rezagados()?.cobrados ?? []"
+          [ocupado]="!!llevar()?.ocupado()" (llevar)="llevarRezagados($event)" (cancelados)="actualizarTodo()" />
       } @else {
       <!-- [MCP.19] El recuento del día: cómo te fue, qué pasó con lo que levantaste y qué te quedó pendiente. -->
       <app-vendor-recuento-dia
@@ -632,7 +640,12 @@ export class VendorMisPedidosComponent implements OnInit {
   readonly textoSurte = textoSurte;
   private readonly destroyRef = inject(DestroyRef);
 
-  private readonly llevar = viewChild(PresaleLoadComponent);
+  readonly llevar = viewChild(PresaleLoadComponent);
+  readonly verRezagados = signal(false);
+  readonly nRezagados = computed(() => {
+    const r = this.llevar()?.rezagados();
+    return r ? r.vencidos.length + r.cobrados.length : 0;
+  });
   readonly datos = signal<PresaleSellerStatusResponse | null>(null);
   readonly cargando = signal(false);
   readonly error = signal<string | null>(null);
@@ -802,6 +815,14 @@ export class VendorMisPedidosComponent implements OnInit {
         this.error.set((e as { error?: { message?: string } })?.error?.message || 'No se pudieron cargar tus pedidos.');
       },
     });
+  }
+
+  /** `[MCP.81]` Van a la guía de hoy y se regresa a verla. */
+  llevarRezagados(ids: string[]): void {
+    this.llevar()?.llevar(ids);
+    this.verRezagados.set(false);
+    if (this.dia() !== this.hoy()) this.elegirDia(this.hoy());
+    if (typeof window !== 'undefined') window.scrollTo?.(0, 0);
   }
 
   /** `[MCP.80]` El botón: también lo que hay para llevar. */

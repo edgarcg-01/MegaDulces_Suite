@@ -21,6 +21,7 @@ import type {
 } from '@megadulces/contracts';
 import { PresaleLoadService, type SucursalDeReparto } from './presale-load.service';
 import { esSinSenal } from '../../core/http/sin-senal';
+import { separar } from './rezagados.util';
 import { avisoGrupo, companeros, esDeGrupo, juntarGrupos, recoleccion } from './presale-grupos.util';
 
 const ETAPA: Partial<Record<PresaleStage, string>> = {
@@ -35,6 +36,9 @@ const money = (n: number | null | undefined): string =>
 
 /** `[MCP.40.4.7]` La última sucursal que eligió quien reparte para varias: la siguiente vez ya no se le pregunta. */
 export const SUCURSAL_GUARDADA = 'md.llevar.sucursal';
+
+/** Lo que el servidor acepta en una carga (`MAX_POR_CARGA`). */
+const MAX_POR_VEZ = 80;
 
 const dm = (v: string | null | undefined): string => {
   if (!v) return '—';
@@ -125,9 +129,26 @@ const dm = (v: string | null | undefined): string => {
                   @if (g.status === 'abierta') {
                     <button type="button" class="pl-quitar" [disabled]="!!ocupado()" (click)="quitar(o.order_id)" [attr.aria-label]="'Quitar ' + o.code">Quitar</button>
                   } @else if (o.status === 'cargado' && !o.order_cancelled) {
+                    @if (!cobroDirecto(o)) {
                     <button type="button" class="pl-entregar" [disabled]="!!ocupado()" (click)="abrirEntrega(o.order_id)" [attr.aria-label]="'Entregar ' + o.code">Entregar</button>
+                    }
                   }
                 </div>
+                @if (g.status !== 'abierta' && o.status === 'cargado' && !o.order_cancelled) {
+                  @if (cobroDirecto(o); as t) {
+                    <!-- [MCP.81] No se puede deshacer desde aquí: se confirma en el mismo lugar. -->
+                    <div class="pl-dir">
+                      @if (confirmando() === o.order_id) {
+                        <b role="status">¿Te pagó {{ money(t) }} en efectivo?</b>
+                        <button type="button" class="pl-entregar" [disabled]="!!ocupado()" (click)="entregarEnEfectivo(o)">{{ ocupado() === 'entregar' ? 'Guardando…' : 'Sí, entregado' }}</button>
+                        <button type="button" class="pl-quitar" [disabled]="!!ocupado()" (click)="confirmando.set(null)">No</button>
+                      } @else {
+                        <button type="button" class="pl-entregar" [disabled]="!!ocupado()" (click)="confirmando.set(o.order_id)" [attr.aria-label]="'Entregado ' + o.code + ', cobré ' + money(t)">Entregado · cobré {{ money(t) }}</button>
+                        <button type="button" class="pl-quitar" [disabled]="!!ocupado()" (click)="abrirEntrega(o.order_id)" [attr.aria-label]="'Otra forma de pago o no se entregó: ' + o.code">Otro…</button>
+                      }
+                    </div>
+                  }
+                }
               }
               <div class="pl-guia-f">
                 <span>{{ enCarga(g.orders) }} {{ enCarga(g.orders) === 1 ? 'pedido' : 'pedidos' }} · <b class="num">{{ money(g.total) }}</b></span>
@@ -318,7 +339,7 @@ const dm = (v: string | null | undefined): string => {
       @if (sel().size && !entregaId()) {
         <div class="pl-bar">
           <button type="button" class="pl-go" [disabled]="!!ocupado()" (click)="llevar()">
-            {{ ocupado() === 'cargar' ? 'Cargando…' : 'Llevar ' + sel().size + (sel().size === 1 ? ' pedido' : ' pedidos') + ' · ' + money(totalSel()) }}
+            {{ ocupado() === 'cargar' ? 'Cargando…' : enPedidos() ? verboGuia() + ' · ' + sel().size + (sel().size === 1 ? ' pedido' : ' pedidos') + ' · ' + money(totalSel()) : 'Llevar ' + sel().size + (sel().size === 1 ? ' pedido' : ' pedidos') + ' · ' + money(totalSel()) }}
           </button>
         </div>
       }
@@ -329,6 +350,12 @@ const dm = (v: string | null | undefined): string => {
     .pl { padding:.9rem 1rem 7rem; max-width:720px; margin:0 auto; }
     /* [MCP.80] Dentro de «Pedidos» el margen lo pone esa pantalla. */
     :host([hidden]) { display:none; }
+    .pl-dir { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; padding:.1rem 0 .6rem; }
+    .pl-dir b { flex:1 1 100%; font-size:var(--fs-sm); }
+    .pl-dir button { min-height:2.75rem; }
+    .pl-dir .pl-entregar { flex:1; }
+    .pl-guia-o:has(+ .pl-dir) { border-bottom:0; }
+    .pl-dir + .pl-guia-o { border-top:1px dashed var(--border-color); }
     .pl.pl-dentro { padding:0; max-width:none; margin-bottom:var(--sp-4); }
     .pl-alm summary { min-height:2.75rem; display:flex; align-items:center; cursor:pointer; font-size:var(--fs-body); font-weight:600; }
     .pl-alm summary { justify-content:space-between; }
@@ -565,8 +592,17 @@ export class PresaleLoadComponent implements OnInit {
   /** `[MCP.80]` Lo más reciente arriba; las partes de un pedido agrupado, juntas. */
   private readonly recientes = computed(() => juntarGrupos([...this.visibles()].sort((a, b) =>
     (b.requested_delivery_date ?? '').localeCompare(a.requested_delivery_date ?? '') || a.code.localeCompare(b.code))));
-  readonly listos = computed(() => this.recientes().filter((p) => p.stage === 'cobrado'));
-  readonly enAlmacen = computed(() => this.recientes().filter((p) => p.stage !== 'cobrado'));
+  readonly listos = computed(() => separar(this.recientes(), this.data()?.today ?? '').listos);
+  readonly enAlmacen = computed(() => separar(this.recientes(), this.data()?.today ?? '').enAlmacen);
+  /** `[MCP.81]` Lo viejo, aparte (sin la búsqueda de aquí): lo pinta «Rezagados». */
+  readonly rezagados = computed(() => {
+    const s = separar(this.data()?.available ?? [], this.data()?.today ?? '');
+    return { vencidos: s.vencidos, cobrados: s.cobradosSinLlevar };
+  });
+  /** `[MCP.81]` Lo que ella desmarcó: al actualizar no se le vuelve a marcar. */
+  private readonly desmarcados = signal<ReadonlySet<string>>(new Set());
+  /** `[MCP.81]` El pedido del que se está confirmando «cobré en efectivo». */
+  readonly confirmando = signal<string | null>(null);
   readonly grupos = computed(() => {
     const m = new Map<string, PresaleOrderRow[]>();
     for (const p of this.visibles()) {
@@ -640,7 +676,9 @@ export class PresaleLoadComponent implements OnInit {
     const ids = p ? companeros(p, disponibles) : [id];
     const s = new Set(this.sel());
     const quitar = s.has(id);
-    for (const x of ids) { if (quitar) s.delete(x); else s.add(x); }
+    const d = new Set(this.desmarcados());
+    for (const x of ids) { if (quitar) { s.delete(x); d.add(x); } else { s.add(x); d.delete(x); } }
+    this.desmarcados.set(d);
     this.sel.set(s);
   }
 
@@ -652,9 +690,8 @@ export class PresaleLoadComponent implements OnInit {
     return otras.length ? 'Parte de este pedido sale de ' + otras.map((b) => warehouseName(b)).join(', ') : null;
   }
 
-  llevar(): void {
-    const ids = [...this.sel()];
-    if (!ids.length) return;
+  llevar(ids: string[] = [...this.sel()]): void {
+    if (!ids.length || this.ocupado()) return;
     this.ocupado.set('cargar');
     this.msg.set(null);
     this.api.cargar(ids, this.sucursal()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -672,7 +709,7 @@ export class PresaleLoadComponent implements OnInit {
     this.ocupado.set('quitar');
     this.msg.set(null);
     this.api.quitar(orderId, this.sucursal()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (d) => { this.ocupado.set(null); this.aplicar(d); this.cambio.emit(); },
+      next: (d) => { this.ocupado.set(null); this.noMarcar(orderId); this.aplicar(d); this.cambio.emit(); },
       error: (e: HttpErrorResponse) => { this.ocupado.set(null); this.msg.set({ texto: this.errorTexto(e, 'No se pudo quitar el pedido.'), mal: true }); this.reload(); },
     });
   }
@@ -789,6 +826,42 @@ export class PresaleLoadComponent implements OnInit {
     return h.diferencia < 0 ? 'Te faltan ' + money(-h.diferencia) + ' contra tus tickets.' : 'Llevas ' + money(h.diferencia) + ' de más contra tus tickets.';
   }
 
+  /** `[MCP.81]` Lo que ella sacó de la guía no se le vuelve a marcar solo. */
+  private noMarcar(orderId: string): void {
+    this.desmarcados.set(new Set([...this.desmarcados(), orderId]));
+  }
+
+  verboGuia(): string {
+    return this.data()?.mine.some((g) => g.status === 'abierta') ? 'Agregar a tu guía' : 'Generar guía';
+  }
+
+  /** `[MCP.81]` ¿Se puede cerrar aquí mismo? Sólo con el ticket ya ligado en caja y con su total: nada se adivina. */
+  cobroDirecto(o: LoadGuideOrderRow): number | null {
+    return this.enPedidos() && o.folio_digital && o.document_total ? o.document_total : null;
+  }
+
+  /** `[MCP.81]` El caso común: entregó completo y le pagaron todo el ticket en efectivo. */
+  entregarEnEfectivo(o: LoadGuideOrderRow): void {
+    const total = this.cobroDirecto(o);
+    if (!total || !o.folio_digital || this.ocupado()) return;
+    this.ocupado.set('entregar');
+    this.msg.set(null);
+    this.api.entregar({ order_id: o.order_id, folio_digital: o.folio_digital, outcome: 'completo', cash_amount: total, transfer_amount: 0 }, this.sucursal())
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (d) => {
+          this.ocupado.set(null);
+          this.confirmando.set(null);
+          this.aplicar(d);
+          this.cambio.emit();
+        },
+        error: (e: HttpErrorResponse) => {
+          this.ocupado.set(null);
+          this.confirmando.set(null);
+          this.msg.set({ texto: this.errorTexto(e, 'No se registró la entrega. Actualiza y revisa antes de repetirla.'), mal: true });
+        },
+      });
+  }
+
   confirmarEntrega(): void {
     const orderId = this.entregaId();
     const folio = this.folio();
@@ -826,6 +899,7 @@ export class PresaleLoadComponent implements OnInit {
     this.api.noEntregado({ order_id: orderId, reason }, this.sucursal()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => {
         this.ocupado.set(null);
+        this.noMarcar(orderId);
         this.aplicar(d);
         this.cerrarEntrega();
         this.cambio.emit();
@@ -893,7 +967,12 @@ export class PresaleLoadComponent implements OnInit {
     this.cambiando.set(false);
     // La selección sólo conserva lo que sigue disponible.
     const libres = new Set(d.available.map((p) => p.id));
-    this.sel.set(new Set([...this.sel()].filter((id) => libres.has(id))));
+    const sel = new Set([...this.sel()].filter((id) => libres.has(id)));
+    // [MCP.81] Dentro de «Pedidos», lo cobrado va marcado de entrada: ella quita lo que no se lleva. Hasta el tope de una vez.
+    if (this.enPedidos()) {
+      for (const p of separar(d.available, d.today).listos) if (sel.size < MAX_POR_VEZ && !this.desmarcados().has(p.id)) sel.add(p.id);
+    }
+    this.sel.set(sel);
   }
 
   /** La sucursal por su nombre (`warehouseName`, el de toda la app); si no la conoce, el que dio el servidor. */

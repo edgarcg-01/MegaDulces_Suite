@@ -13,13 +13,13 @@ describe('[MCP.80] «Llevar pedidos» dentro de «Pedidos»', () => {
     id, code: `PD-${id}`, customer_name: `TIENDA ${id}`, customer_erp_code: null, sales_route: '1V001', total: 100, link: null,
     stage, due: 'hoy', requested_delivery_date, group_id: null, group_code: null,
   });
-  const lista = [pedido('A', 'cobrado', '2026-12-10'), pedido('B', 'por_surtir', '2026-12-24'), pedido('C', 'cobrado', '2026-12-24')];
+  const lista = [pedido('A', 'cobrado', '2026-12-23'), pedido('B', 'por_surtir', '2026-12-24'), pedido('C', 'cobrado', '2026-12-24')];
 
-  async function montar(enPedidos: boolean) {
-    const r = { available: lista, mine: [], source: 'propios', today: '2026-12-24' } as unknown as PresaleFieldResponse;
+  async function montar(enPedidos: boolean, mine: unknown[] = []) {
+    const r = { available: lista, mine, source: 'propios', today: '2026-12-24' } as unknown as PresaleFieldResponse;
     const api = {
       misSucursales: vi.fn(() => of([])), miSucursalDeFicha: vi.fn(() => of(null)), campo: vi.fn(() => of(r)),
-      cargar: vi.fn(() => of({ ...r, available: [] })),
+      cargar: vi.fn(() => of({ ...r, available: [] })), entregar: vi.fn(() => of(r)),
     };
     await TestBed.configureTestingModule({ imports: [PresaleLoadComponent], providers: [{ provide: PresaleLoadService, useValue: api }] }).compileComponents();
     const fix = TestBed.createComponent(PresaleLoadComponent);
@@ -43,16 +43,38 @@ describe('[MCP.80] «Llevar pedidos» dentro de «Pedidos»', () => {
     expect(t.el.querySelector('h1')).toBeNull();
   });
 
-  it('llevar manda lo marcado y avisa a «Pedidos» para que se actualice', async () => {
+  it('lo cobrado va marcado de entrada; lo que ella quita no se vuelve a marcar al actualizar; el almacén nunca', async () => {
     const t = await montar(true);
     const aviso = vi.fn();
     t.fix.componentInstance.cambio.subscribe(aviso);
+    const boton = () => t.el.querySelector('.pl-bar button') as HTMLButtonElement;
+    expect(boton().textContent).toContain('Generar guía · 2 pedidos · $200.00');
     (t.el.querySelector('label.pl-card input') as HTMLInputElement).click();
+    t.fix.componentInstance.actualizar();
     t.fix.detectChanges();
-    expect(aviso).not.toHaveBeenCalled();
-    (t.el.querySelector('.pl-bar button') as HTMLButtonElement).click();
-    expect(t.api.cargar).toHaveBeenCalledWith(['C'], null);
+    expect(boton().textContent).toContain('1 pedido · $100.00');
+    boton().click();
+    expect(t.api.cargar).toHaveBeenCalledWith(['A'], null);
     expect(aviso).toHaveBeenCalledTimes(1);
+  });
+
+  const guia = (o: object) => ({ id: 'g', folio: 'GDC-1', status: 'impresa', sales_route: '1V001', branch: '01', total: 90, liquidation: null, orders: [{
+    order_id: 'x', code: 'PD-X', customer_name: 'TIENDA X', status: 'cargado', total: 90, document_total: 88.5, folio_digital: '01UD1004-0000001', order_cancelled: false, cash_amount: null, transfer_amount: null, ...o }] });
+
+  it('entregado en efectivo: confirma ahí mismo y manda el total del ticket, no el del pedido', async () => {
+    const t = await montar(true, [guia({})]);
+    const boton = (s: string) => [...t.el.querySelectorAll('button')].find((b) => b.textContent?.includes(s)) as HTMLButtonElement;
+    boton('Entregado · cobré $88.50').click();
+    t.fix.detectChanges();
+    expect(t.api.entregar).not.toHaveBeenCalled();
+    boton('Sí, entregado').click();
+    expect(t.api.entregar).toHaveBeenCalledWith({ order_id: 'x', folio_digital: '01UD1004-0000001', outcome: 'completo', cash_amount: 88.5, transfer_amount: 0 }, null);
+  });
+
+  it('sin el total del ticket no ofrece el atajo: se entrega por el camino completo', async () => {
+    const t = await montar(true, [guia({ document_total: null })]);
+    expect(t.el.querySelector('.pl-dir')).toBeNull();
+    expect(t.el.querySelector('.pl-entregar')?.textContent).toBe('Entregar');
   });
 
   it('el repartidor sigue con su pantalla completa, agrupada por ruta', async () => {
