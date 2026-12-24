@@ -421,9 +421,14 @@ y de ahí lo copian la caja y la ingesta.
       recalculan 5,461 tramos a un centavo: 5,460 se mueven exactamente un centavo y el otro es de una ficha
       desalineada con su lista. Con el costo de una sucursal ningún tramo cambia de precio (3,649 armados, 154
       frenados porque ningún markup conserva el precio). La prueba de no-cambio queda en 38,591 de 38,624; los 33
-      restantes tienen la ficha desalineada con su lista. ⚠️ De esos 33, en 15 (14 antes de D11) la lista no trae
-      costo para una unidad activa y cualquier propuesta bajaría su precio de la ficha a 0: hoy sólo se avisa.
-      Frenarlo es una decisión aparte.
+      restantes tienen la ficha desalineada con su lista. En 15 de esos 33 (14 antes de D11) la lista no trae costo
+      para una unidad activa, y cualquier propuesta habría bajado su precio de la ficha a 0 con sólo un aviso.
+    - **Unidad sin costo en la lista (Francisco, 2026-12-23):** si el primer renglón de la lista no trae costo para
+      una unidad activa de la ficha, el producto frena con su motivo («la lista del proveedor no trae costo por
+      caja…»): al guardar, Kepler copiaría ese 0 y el precio de la unidad, y sus tramos, quedarían en 0. Contra el
+      testigo del 2026-12-20 frena justo esos 15: los habilitados quedan en 38,609, ninguna propuesta baja un precio
+      a 0, y la prueba de no-cambio queda en 38,591 de 38,609; los 18 restantes son fichas desalineadas con su lista
+      que sólo se avisan. Los motivos nombran las unidades sin repetir un nombre («pieza y caja»).
     - **Prueba de no-cambio:** proponer lo que ya tiene la base no escribe nada. Pasa en 34,789 de 34,821
       producto × sucursal habilitados. Los 32 restantes tienen la ficha desalineada con su lista: al guardar,
       Kepler copia el costo del primer renglón y el precio se mueve. La Suite lo muestra con un aviso. Si el
@@ -770,6 +775,7 @@ por escrito.
 | 2026-12-23 | Mirada visual del testigo (`[CPK.1.6]`): la vista del PR #886 contra el servicio real y una base local de prueba, con un cambio en cada estado decidido por el testigo (aprobado sin captura, a medias, visto igual, visto con casillas distintas, vencido y un costo de lista). Escritorio, Fold 7 y celular, en claro y oscuro: en verde después de arreglar el plegable «Historial de precios de Kepler», que medía 20 px con el dedo (venía de C3). Control negativo: si el servidor no manda lo que vio el testigo, caen cinco verificaciones. Falta verlo con un cambio real capturado | Claude |
 | 2026-12-23 | D10, D11 y el costo de una sucursal. Al leer la tarjeta sale que Francisco ya había propuesto «sin IEPS» en la D10 y que Edgar la validó el 2026-12-20; no se había anotado aquí. Francisco propone la D11 tal como se recomendó (el tramo que difiere un centavo se recalcula; el más caro, el más barato, el que difiere justo un impuesto y el que está en 0 se quedan frenados y se le listan a Mario) y confirma que el costo de una sucursal no mueve el precio ni el volumen (§4.12). La D11 espera la validación de Edgar en la tarjeta; el armador no cambia antes | Francisco con Claude |
 | 2026-12-23 | Francisco guarda la D11 en la tarjeta y Edgar la valida. Entra al armador (`[CPK.1.2]`, §4.12): el tramo que difiere exactamente un centavo de la forma de la ficha se recalcula con su aviso; el resto sigue frenando. Contra el testigo del 2026-12-20, los habilitados pasan de 34,821 a 38,624 producto × sucursal que venden y los frenados por un tramo de 6,156 a 2,343, la cifra de la tarjeta. Cinco pruebas nuevas; sin la regla, cuatro caen en rojo (la quinta prueba la función del centavo) | Claude |
+| 2026-12-23 | Francisco pide frenar los 15 producto × sucursal cuya lista no trae costo para una unidad activa: cualquier propuesta habría bajado su precio de la ficha a 0. El armador (`[CPK.1.2]`, §4.12) frena con su motivo; contra el testigo del 2026-12-20, los habilitados bajan de 38,624 a 38,609 y ninguna propuesta deja un precio en 0. De paso, los motivos dejan de repetir el nombre de una unidad («pieza y pieza y caja»). Dos pruebas nuevas, cada una en rojo sin su cambio | Francisco con Claude |
 
 ---
 

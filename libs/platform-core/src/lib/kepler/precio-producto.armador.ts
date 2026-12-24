@@ -262,7 +262,11 @@ export function tramoAUnCentavo(t: TramoKepler, f: FichaKepler): boolean {
 function unidadDe(f: FichaKepler, p: number): string {
   return nombreDeUnidad(f.unidades[p]) || `unidad ${p + 1}`;
 }
-const lasUnidades = (f: FichaKepler, ps: number[]) => ps.map((p) => unidadDe(f, p)).join(' y ');
+/** Las unidades como frase y sin repetir un nombre: «pieza y caja», «pieza, paquete y caja» (no «pieza y pieza y caja»). */
+const lasUnidades = (f: FichaKepler, ps: number[]) => {
+  const nombres = [...new Set(ps.map((p) => unidadDe(f, p)))];
+  return nombres.length < 2 ? nombres.join('') : `${nombres.slice(0, -1).join(', ')} y ${nombres[nombres.length - 1]}`;
+};
 
 export function armarPlanDePrecioEnServidor(e: EstadoDePrecioEnServidor, propuesta: PropuestaDePrecio, motivo: string): PlanDePrecioEnServidor {
   const f = e.ficha;
@@ -315,6 +319,13 @@ export function armarPlanDePrecioEnServidor(e: EstadoDePrecioEnServidor, propues
   if (otroPrimero)
     plan.avisos.push(`el primer proveedor de la lista es otro (${primero.proveedor}): la ficha se queda con su costo y su precio, y los precios por volumen no cambian`);
   const costos = primero.totales.map((t) => (t == null ? null : redondearDecimal(t, 2))) as Tres<string | null>;
+  // Una unidad de la ficha sin costo en la lista: al guardar, Kepler copia ese 0 a la ficha y el precio de la unidad
+  // (y sus tramos) queda en 0. Se frena con su motivo; un aviso no basta (2026-12-23, Francisco).
+  const sinCosto = [0, 1, 2].filter((p) => activos[p] && !(n(costos[p]) > 0));
+  if (sinCosto.length) {
+    plan.motivos.push(`la lista del proveedor no trae costo por ${lasUnidades(f, sinCosto)}: al guardar, Kepler dejaría ese precio en 0; corrige la lista en Kepler antes de proponer`);
+    return { ...plan, casillas: [] };
+  }
 
   // 2 · Los markups.
   const markups = [...f.markups] as Tres<string | null>;
