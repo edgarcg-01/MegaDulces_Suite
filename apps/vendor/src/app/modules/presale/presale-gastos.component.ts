@@ -65,7 +65,7 @@ const money = (n: number): string => '$' + n.toLocaleString('es-MX', { minimumFr
     .pg-r { display:flex; align-items:center; gap:.5rem; font-size:var(--fs-sm); border-top:1px dashed var(--border-color); }
     .pg-r a { flex:1; min-width:0; min-height:2.75rem; display:flex; align-items:center; color:var(--text-main); }
     .pg-b { min-height:2.75rem; border:1px solid var(--border-color); border-radius:8px; background:transparent; color:var(--text-main); padding:0 .7rem; font-size:var(--fs-sm); }
-    .pg-mas { width:100%; min-height:2.75rem; border:1px dashed var(--border-color); border-radius:10px; background:transparent; color:var(--text-main); font-size:var(--fs-body); font-weight:600; }
+    .pg-mas { width:100%; margin-top:.5rem; min-height:2.75rem; border:1px dashed var(--border-color); border-radius:10px; background:transparent; color:var(--text-main); font-size:var(--fs-body); font-weight:600; }
     .pg-f { display:flex; flex-direction:column; gap:.5rem; }
     .pg-c { display:grid; grid-template-columns:repeat(auto-fit, minmax(7.5rem, 1fr)); gap:.4rem; }
     .pg-c button, .pg-foto { min-height:2.75rem; border:1px solid var(--border-color); border-radius:10px; background:var(--card-bg); color:var(--text-main); font-size:var(--fs-body); font-weight:600; }
