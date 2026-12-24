@@ -4,6 +4,9 @@
 :host { display:block; }
 .cm-page { padding:var(--sp-4) var(--sp-4) var(--sp-8); }
 
+/* Reglas: el selector mide lo que miden sus tres opciones, no toda la fila. */
+.cm-reglas { display:block; width:fit-content; max-width:100%; }
+
 /* ── Encabezado ── */
 .cm-head { display:flex; flex-wrap:wrap; align-items:flex-start; gap:var(--sp-3) var(--sp-4); margin-bottom:var(--sp-4); }
 .cm-head > div:first-child { flex:1 1 18rem; min-width:0; }
@@ -46,6 +49,8 @@ app-segmented + .cm-nota-linea { margin-top:var(--sp-3); }
 /* ── Botones: el tamaño y el lugar; el color lo pone PrimeNG ── */
 .cm-grande { min-height:44px; padding-inline:var(--sp-5); font-size:var(--fs-body); }
 .cm-enlinea { padding:0 var(--sp-1); }
+.cm-sol { margin-top:var(--sp-4); max-width:none; }
+.cm-volver { margin:0 0 var(--sp-1) calc(-1 * var(--sp-2)); }
 .cm-actos-btns, .cm-aviso-btns { display:flex; flex-wrap:wrap; gap:var(--sp-2); }
 
 /* ── Tablas ── */

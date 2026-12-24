@@ -14,7 +14,7 @@ import { MessageService } from 'primeng/api';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
-import { COMISIONES_TABS } from './comisiones-tabs';
+import { COMISIONES_REGLAS, tabsDeComisiones } from './comisiones-tabs';
 import { ComisionesDefinicionesStore, ComisionesReglasFaltantesComponent } from '../components/comisiones-reglas-faltantes.component';
 import { dia, money, motivoComisiones, ordenarFilas, pct } from './comisiones-comun';
 import { ComercialService, BonoRD } from '../comercial.service';
@@ -109,6 +109,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
       </p-dialog>
       <app-page-tabs [tabs]="tabsRD" />
       <app-page-tabs [tabs]="tabsComisiones" variant="underline" ariaLabel="Secciones de comisiones" />
+      <app-page-tabs class="cm-reglas" [tabs]="tabsReglas" ariaLabel="Reglas de comisiones" />
       <header class="cm-head">
         <div>
           <h1>Bonos de comisión</h1>
@@ -178,7 +179,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
         </div>
         @if (delMes()) {
           <p class="cm-sub">{{ delMes() === 1 ? 'Un bono se mide' : delMes() + ' bonos se miden' }} por mes y no con la catorcena.
-            <a pButton severity="secondary" [text]="true" size="small" class="cm-enlinea" routerLink="/comercial/comisiones/objetivo">Abrir Bono por objetivo</a></p>
+            <a pButton severity="secondary" [text]="true" size="small" class="cm-enlinea" routerLink="/comercial/comisiones/objetivo">Abrir Bono del mes</a></p>
         }
         </app-load-state>
         <app-comisiones-reglas-faltantes vista="bonos" />
@@ -191,7 +192,8 @@ export class ComisionesBonosComponent {
   private readonly toast = inject(MessageService);
 
   readonly tabsRD = RUTA_DIRECTA_TABS;
-  readonly tabsComisiones = COMISIONES_TABS;
+  readonly tabsComisiones = tabsDeComisiones('/comercial/comisiones/bonos');
+  readonly tabsReglas = COMISIONES_REGLAS;
   readonly puedeGestionar = computed(() => this.perms.has(Permission.COMMERCIAL_COMMISSIONS_GESTIONAR));
   readonly money = money;
   readonly dia = dia;

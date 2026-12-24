@@ -1,4 +1,4 @@
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TagModule } from 'primeng/tag';
@@ -12,7 +12,7 @@ import { TextareaModule } from 'primeng/textarea';
 import { MessageService, ConfirmationService } from 'primeng/api';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
-import { COMISIONES_TABS } from './comisiones-tabs';
+import { tabsDeComisiones } from './comisiones-tabs';
 import { ComisionesDefinicionesStore } from '../components/comisiones-reglas-faltantes.component';
 import { CODIGO_VECINAL, MESES, dia, money, motivoComisiones, ordenarFilas, sumaEnCentavos } from './comisiones-comun';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -143,10 +143,6 @@ import { AuthService } from '../../../core/services/auth.service';
                   Calculada con la venta al cierre del {{ diaLargo(r.data_as_of, false) }}.
                 }
               }
-              @if (tecleadas(); as n) {
-                Prevención ya tecleó {{ n }} {{ n === 1 ? 'solicitud' : 'solicitudes' }} de gasto de esta catorcena:
-                <a pButton severity="secondary" [text]="true" size="small" class="cm-enlinea" routerLink="/comercial/comisiones/solicitudes" [queryParams]="{ catorcena: p.period_id }">compararlas</a>
-              }
             </p>
           }
         </div>
@@ -276,6 +272,15 @@ import { AuthService } from '../../../core/services/auth.service';
                   }
                 </div>
               </section>
+            }
+
+            <!-- [RD.C3.19] La puerta a Solicitudes, que ya no tiene pestaña: va siempre, haya o no tecleadas. -->
+            @if (sel()?.run_id && sel(); as p) {
+              <p class="cm-nota-linea cm-sol">
+                <strong>Solicitudes de gasto.</strong>
+                @if (tecleadas(); as n) { Prevención ya tecleó {{ n }} de esta catorcena. }
+                <a pButton severity="secondary" [text]="true" size="small" class="cm-enlinea" routerLink="/comercial/comisiones/solicitudes" [queryParams]="{ catorcena: p.period_id }">{{ tecleadas() ? 'Compararlas y decidir a dónde va cada una' : 'Ver cuáles pediría la Suite y a dónde va cada una' }}</a>
+              </p>
             }
 
             <section class="cm-sec" id="cmx-a-quien" aria-labelledby="cm-aquien-tit" tabindex="-1">
@@ -716,7 +721,7 @@ export class ComercialComisionesComponent {
   }
   /** La tira del sub-módulo: sin ella la pantalla es un callejón sin salida. */
   readonly tabsRD = RUTA_DIRECTA_TABS;
-  readonly tabsComisiones = COMISIONES_TABS;
+  readonly tabsComisiones = tabsDeComisiones('/comercial/comisiones');
   readonly cargando = signal(false);
   readonly err = signal<string | null>(null);
 
@@ -739,8 +744,7 @@ export class ComercialComisionesComponent {
    */
   readonly destacada = computed<CommissionBoardRow | null>(() => {
     const b = this.board();
-    const pagable = [...b].reverse().find((r) => r.status === 'borrador' || r.status === 'aprobado');
-    return pagable ?? b.find((r) => r.status === 'en_curso') ?? this.enCurso() ?? null;
+    return this.porPagar(b) ?? b.find((r) => r.status === 'en_curso') ?? this.enCurso() ?? null;
   });
 
   /** "Q18, Q19 y Q20" — la lista que la pantalla nombra, sin obligar a contarlas en el rail. */
@@ -873,9 +877,26 @@ export class ComercialComisionesComponent {
   readonly fuera = computed(() =>
     (this.run()?.lines ?? []).filter((l) => l.beneficiario === 'chofer' && this.esFuera(l)));
 
-  constructor() { this.cargar(); }
+  constructor() {
+    // [RD.C3.19] Solicitudes regresa a SU catorcena: el año y la catorcena vienen en la dirección.
+    const q = inject(ActivatedRoute).snapshot.queryParamMap;
+    const anio = Number(q.get('anio'));
+    const pedido = this.opAnio.some((o) => o.value === anio);
+    if (pedido) this.anio.set(anio);
+    this.cargar(q.get('catorcena'), !pedido);
+  }
 
-  cargar() {
+  /** La última que todavía se paga: en borrador o autorizada. */
+  private porPagar(b: readonly CommissionBoardRow[]): CommissionBoardRow | undefined {
+    return [...b].reverse().find((r) => r.status === 'borrador' || r.status === 'aprobado');
+  }
+
+  /**
+   * `alEntrar`: nadie escogió año. La catorcena 26 termina el 30 de diciembre y se paga el 2 de enero: si
+   * en el año nuevo no hay nada por pagar y en el anterior sí, se abre el anterior. Al escoger el año a
+   * mano se respeta lo escogido.
+   */
+  cargar(pedida: string | null = null, alEntrar = false) {
     this.cargando.set(true);
     this.err.set(null);
     // `[RD.52]` El contraste va en su propia llamada y NO bloquea el tablero: lee tabla (11 ms
@@ -890,12 +911,30 @@ export class ComercialComisionesComponent {
       next: (b) => {
         this.board.set(b.periodos);
         this.sinCalcular.set(b.sin_calcular ?? []);
+        const suya = pedida ? b.periodos.find((p) => p.period_id === pedida) : undefined;
+        if (alEntrar && !suya && !this.porPagar(b.periodos) && this.opAnio.some((o) => o.value === this.anio() - 1)) {
+          this.siQuedoUnaDelAnterior();
+        }
         this.cargando.set(false);
-        const d = this.destacada();
+        const d = suya ?? this.destacada();
         if (d) this.elegir(d);
         else { this.sel.set(null); this.run.set(null); }
       },
       error: (e) => { this.cargando.set(false); this.err.set(motivoComisiones(e, 'leer las catorcenas')); },
+    });
+  }
+
+  private siQuedoUnaDelAnterior(): void {
+    const anterior = this.anio() - 1;
+    this.api.commissionBoard(anterior).subscribe({
+      next: (b) => {
+        // Si mientras tanto la persona ya escogió otro año, manda lo que escogió.
+        if (this.anio() !== anterior + 1 || !this.porPagar(b.periodos)) return;
+        this.anio.set(anterior);
+        this.cargar();
+      },
+      // Sin respuesta se queda el año en curso, que ya está pintado.
+      error: () => undefined,
     });
   }
 

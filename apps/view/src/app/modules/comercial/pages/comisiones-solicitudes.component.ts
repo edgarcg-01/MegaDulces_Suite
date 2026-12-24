@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { TableModule } from 'primeng/table';
 import { ButtonModule } from 'primeng/button';
@@ -17,7 +17,7 @@ import { FreshnessPillComponent } from '../../../shared/components/freshness-pil
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
-import { COMISIONES_TABS } from './comisiones-tabs';
+import { tabsDeComisiones } from './comisiones-tabs';
 import { dia, money, motivoComisiones, ordenarFilas, zonaCorta } from './comisiones-comun';
 import type { ErrorHttpLike } from '../../almacen/shared/http-motivo';
 import {
@@ -96,7 +96,7 @@ interface GrupoComparado {
 @Component({
   selector: 'app-comisiones-solicitudes',
   standalone: true,
-  imports: [ButtonModule, PageTabsComponent, ContextHelpComponent, LoadStateComponent, FreshnessPillComponent, SucursalPipe, FormsModule, TableModule, DialogModule, SelectModule, TextareaModule],
+  imports: [RouterLink, ButtonModule, PageTabsComponent, ContextHelpComponent, LoadStateComponent, FreshnessPillComponent, SucursalPipe, FormsModule, TableModule, DialogModule, SelectModule, TextareaModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './comisiones.css',
   styles: [`
@@ -129,6 +129,8 @@ interface GrupoComparado {
       <app-page-tabs [tabs]="tabsComisiones" variant="underline" ariaLabel="Secciones de comisiones" />
       <header class="cm-head">
         <div>
+          <a pButton severity="secondary" [text]="true" size="small" class="cm-volver" routerLink="/comercial/comisiones" [queryParams]="volverA()">
+            <i class="pi pi-arrow-left" aria-hidden="true"></i> {{ volverTxt() }}</a>
           <h1>Solicitudes de gasto</h1>
           <p class="cm-sub">Lo que la Suite pediría, frente a lo que tecleó Prevención. Esta pantalla sólo compara: no escribe en Kepler.</p>
         </div>
@@ -148,7 +150,7 @@ interface GrupoComparado {
                       errorTitle="No se pudieron leer las solicitudes"
                       [isEmpty]="!catorcenas().length"
                       emptyIcon="pi-file" emptyTitle="Ninguna catorcena calculada"
-                      emptyHint="Cuando se calcule una en la pestaña Catorcena, aquí se compara con lo tecleado.">
+                      emptyHint="Cuando se calcule una en Pagar la catorcena, aquí se compara con lo tecleado.">
         @if (vista(); as v) {
           <p class="sl-estado" role="status">
             <span>La Suite pediría <strong>{{ queSePiden() }}</strong> {{ queSePiden() === 1 ? 'solicitud' : 'solicitudes' }} por <strong>{{ money(totalSuite()) }}</strong>, sólo choferes.</span>
@@ -490,7 +492,7 @@ export class ComisionesSolicitudesComponent {
   private readonly router = inject(Router);
 
   readonly tabsRD = RUTA_DIRECTA_TABS;
-  readonly tabsComisiones = COMISIONES_TABS;
+  readonly tabsComisiones = tabsDeComisiones('/comercial/comisiones/solicitudes');
   readonly money = money;
   readonly dia = dia;
   /** La fila con el cursor del teclado (pSelectableRow): las tablas se recorren con flechas. */
@@ -554,6 +556,11 @@ export class ComisionesSolicitudesComponent {
   readonly opMotivo = [...MOTIVOS_RD];
   readonly SIN_COMPARAR = SIN_COMPARAR;
   readonly ordenar = ordenarFilas;
+  /** La catorcena que se está viendo. Su año viaja también: en enero, la última que se paga es del año anterior. */
+  private readonly elegida = computed(() => this.catorcenas().find((p) => p.period_id === this.periodoId()) ?? null);
+  private readonly anioLista = signal(new Date().getFullYear());
+  readonly volverTxt = computed(() => { const p = this.elegida(); return p ? `Volver a la catorcena ${p.period_no}` : 'Volver a la catorcena'; });
+  readonly volverA = computed(() => { const p = this.elegida(); return p ? { catorcena: p.period_id, anio: this.anioLista() } : {}; });
   readonly opCatorcena = computed(() => this.catorcenas().map((p) => ({
     value: p.period_id, label: `${p.period_no} · del ${dia(p.date_from)} al ${dia(p.date_to)}` })));
   /** clave → las tecleadas que se pueden elegir; las que ya usa otra solicitud salen apagadas. */
@@ -668,11 +675,13 @@ export class ComisionesSolicitudesComponent {
     this.cargando.set(true);
     this.err.set(null);
     const anio = new Date().getFullYear();
+    this.anioLista.set(anio);
     this.api.commissionBoard(anio).subscribe({
       next: (b) => {
         const con = this.conCorrida(b.periodos);
         // En los primeros días del año todavía no hay corrida: se mira el año anterior.
         if (con.length) { this.fijarCatorcenas(con); return; }
+        this.anioLista.set(anio - 1);
         this.api.commissionBoard(anio - 1).subscribe({
           next: (b2) => this.fijarCatorcenas(this.conCorrida(b2.periodos)),
           error: (e) => this.fallo(e),
