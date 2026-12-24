@@ -89,6 +89,9 @@ const dm = (v: string | null | undefined): string => {
       @if (loading() && !data()) {
         <div class="pl-skel" aria-busy="true"><div></div><div></div><div></div></div>
       } @else if (data(); as d) {
+        <!-- [MCP.80] En «Pedidos» va primero lo que puede llevar; las guías, debajo. Sin pedidos por llevar, las guías suben. -->
+        @if (!pedidosPrimero()) { <ng-container [ngTemplateOutlet]="guias"></ng-container> }
+        <ng-template #guias>
         @if (d.mine.length) {
           <h2 class="pl-h2">Mis guías de hoy</h2>
           @if (porRecolectar().length) {
@@ -183,6 +186,7 @@ const dm = (v: string | null | undefined): string => {
             </section>
           }
         }
+        </ng-template>
 
         <h2 class="pl-h2">{{ enPedidos() ? 'Llevar pedidos' : 'Para llevar' }}</h2>
         @if (eligeSucursal()) {
@@ -224,6 +228,7 @@ const dm = (v: string | null | undefined): string => {
         }
         }
         }
+        @if (pedidosPrimero()) { <ng-container [ngTemplateOutlet]="guias"></ng-container> }
       }
 
       </div>
@@ -601,6 +606,7 @@ export class PresaleLoadComponent implements OnInit {
   private readonly recientes = computed(() => juntarGrupos([...this.visibles()].sort((a, b) =>
     (b.requested_delivery_date ?? '').localeCompare(a.requested_delivery_date ?? '') || a.code.localeCompare(b.code))));
   readonly listos = computed(() => separar(this.recientes(), this.data()?.today ?? '').listos);
+  readonly pedidosPrimero = computed(() => this.enPedidos() && !!this.data()?.available.length);
   readonly enAlmacen = computed(() => separar(this.recientes(), this.data()?.today ?? '').enAlmacen);
   /** `[MCP.81]` Lo viejo, aparte (sin la búsqueda de aquí): lo pinta «Rezagados». */
   readonly rezagados = computed(() => {

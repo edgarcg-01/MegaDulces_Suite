@@ -71,6 +71,17 @@ describe('[MCP.80] «Llevar pedidos» dentro de «Pedidos»', () => {
     expect(t.api.entregar).toHaveBeenCalledWith({ order_id: 'x', folio_digital: '01UD1004-0000001', outcome: 'completo', cash_amount: 88.5, transfer_amount: 0 }, null);
   });
 
+  it('primero lo que puede llevar y luego sus guías; sin nada por llevar, suben las guías; el repartidor igual que antes', async () => {
+    const titulos = (el: HTMLElement) => [...el.querySelectorAll('h2.pl-h2')].map((n) => n.textContent?.trim());
+    const t = await montar(true, [guia({})]);
+    expect(titulos(t.el)).toEqual(['Llevar pedidos', 'Mis guías de hoy']);
+    t.fix.componentInstance.data.update((d) => d && { ...d, available: [] });
+    t.fix.detectChanges();
+    expect(titulos(t.el)).toEqual(['Mis guías de hoy', 'Llevar pedidos']);
+    TestBed.resetTestingModule();
+    expect(titulos((await montar(false, [guia({})])).el)).toEqual(['Mis guías de hoy', 'Para llevar']);
+  });
+
   it('sin el total del ticket no ofrece el atajo: se entrega por el camino completo', async () => {
     const t = await montar(true, [guia({ document_total: null })]);
     expect(t.el.querySelector('.pl-dir')).toBeNull();
