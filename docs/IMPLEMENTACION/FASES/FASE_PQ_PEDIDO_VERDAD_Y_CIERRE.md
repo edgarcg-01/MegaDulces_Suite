@@ -3264,7 +3264,7 @@ Producto B     4 cj     Proveedor 2  ▾        por revisar ⚠       hace 14 d�
 FICHA: Comprarle a quien de verdad entrega
 1. Acto:       el comprador genera la compra a nombre del proveedor que la va a entregar.
 2. Quién:      los compradores, en la PC de la oficina. Quien aprueba la requisición y quien recibe ven el
-               proveedor real, sin pantalla nueva. Cuántas personas: NO MEDIDO; se cuenta en R0.
+               proveedor real, sin pantalla nueva. Los compradores son 5 (90 días, R0).
 3. Cuándo:     uso diario, sin evento con gente a la vez. R1 sale después del 5-ene, al terminar el inventario de la 02 (D65).
 4. Tamaño:     GRANDE. A.5: dos papeles o más → sí · maneja dinero → sí · cambia un dato que otra pieza lee
                (proveedor y costo de la requisición) → sí · escribe en Kepler → sí · evento → no.
@@ -3300,8 +3300,26 @@ FICHA: Comprarle a quien de verdad entrega
 - Los principales proveedores de las dos líneas están dados de alta en las 9 sucursales. Pero la lista de costos de
   `CA041` en Kepler sólo tiene 5 productos: el costo tiene que salir de la entrada, no de esa lista.
 
-**NO MEDIDO, y frena R1 (es R0):** qué productos y sucursales tienen el costo capturado con impuestos; si `CD012` o `CA022`
-tienen regla en el Calendario; cuántos compradores las piden, y cuántas de sus órdenes se teclean a mano en Kepler.
+**R0, medido el 2026-12-23** (prod, sólo lectura):
+
+- **Costo con IVA adentro.** Un renglón es sospechoso si costó 16 % más que otra entrada del mismo proveedor y producto a
+  45 días o menos. En 180 días, en `CD012` hay **un solo documento**: la entrada `01/0001015` del 2026-12-09, con 21 de sus
+  23 productos. De esos 21, en 12 es la última entrada de `CA041`: la Suite tomaría ese costo.
+- **En `CA022`** sale un solo producto, y parece un aumento de precio: subió 16 % y se quedó igual en cuatro entradas de tres
+  sucursales. **La regla del 16 % por renglón no basta para D61:** hay que mirar el documento completo.
+- **Sin con qué comparar:** 115 de 631 renglones de `CD012` (18 %) y 133 de 506 de `CA022` (26 %), casi todos los de
+  `CL005`. Ahí no se puede afirmar que el costo esté limpio.
+- **Hay entradas con costo cero.** No sirven como último costo (escenario 19).
+- **Calendario:** las dos líneas tienen regla, `CD012` cada 15 días y `CA022` los lunes. D63 sí hace falta. También la
+  tienen `CA041` (miércoles, sin quien revise) y `CH003` (cada 14 días, aunque su última entrada de Reyma es de agosto).
+- **Compradores:** 5 personas pidieron estas líneas en 90 días; 4 `CD012` y 3 `CA022`.
+- **Órdenes de 90 días, sin canceladas ni traspasos.** Las 19 que escribió la Suite salieron a la línea. Las que van al
+  proveedor real se teclean a mano en Kepler:
+
+| Línea | La Suite, a la línea | A mano, a la línea | A mano, a otro proveedor |
+|---|---|---|---|
+| `CD012` | 12 | 3 | 6 |
+| `CA022` | 7 | 0 | 21 (en 17, la mitad o más de los renglones es de la línea) |
 
 ### 23.3 Lo que ya existe y puede chocar
 
@@ -3350,7 +3368,7 @@ puede proponer.
 
 | | Qué | Quién la usa primero |
 |---|---|---|
-| **R0** | Lo no medido de §23.2. Sólo lectura | — |
+| **R0** ✅ 2026-12-23 | Lo no medido de §23.2. Sólo lectura | — |
 | **R1** | «Se le compra a» en la mesa, para las líneas encendidas: propuesta, elegir por orden completa o por producto, costo del elegido, y requisición, PDF y orden a su nombre. Incluye costos, freno de duplicado y Calendario (§23.3). Migración: la marca de la línea y lo que guarda D58 | un comprador, con un pedido real de `CD012` |
 | **R2** | Comparador: último costo y fecha de cada proveedor, por producto y por el total de la orden (dice cuántos productos no tienen precio de ese proveedor), y captura de la cotización del día | los compradores de `CD012` y `CA022` |
 | **R3** | Pedido típico y deuda del proveedor elegido | los compradores |
@@ -3382,6 +3400,8 @@ Contra base real en el CI, con el rol de la app; el costo esperado sale de la en
 | 16 | Orden completa y luego se cambian dos productos | salen dos requisiciones; la suma cuadra |
 | 17 | Se vuelve a «orden completa» con cambios hechos | avisa antes de reemplazar lo elegido por producto |
 | 18 | La clave tiene hoy otro nombre que en su entrada | no propone: pide elegir |
+| 19 | La última entrada del elegido trae costo cero | no lo toma: usa la anterior con costo, o «por revisar» |
+| 20 | El precio subió 16 % y se repite en varias entradas | no lo marca como IVA |
 
 **Escala:** los 162 productos de las dos líneas en las 9 sucursales. **Escritura en Kepler:** ensayo con ROLLBACK antes de la
 primera orden real. **Simulacro:** un comprador arma un pedido de cada línea, y quien recibe lo revisa.
@@ -3399,6 +3419,7 @@ lectura). R1 sale después del 5-ene, al terminar el inventario de la 02, y lo q
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-23 | **§23 `[PQ.203]` R0 medida**: el costo con IVA está en una sola entrada de `CD012`; las dos líneas tienen regla en el Calendario; las órdenes al proveedor real se teclean a mano. Dos escenarios nuevos (19 y 20) | sesión de Francisco |
 | 2026-12-23 | **§23 `[PQ.203]` firmada**: Edgar contestó «sí a todo» a D57–D66. Sigue R0, sólo lectura; R1, después del 5-ene. Sin código todavía | Edgar, por Francisco |
 | 2026-12-23 | **§23 `[PQ.203]` ⬜**: la compra sale a nombre de la línea y no de quien entrega. Ficha con lo medido, D57–D58 contestadas por Francisco y D59–D66 para Edgar. Sin código | sesión de Francisco |
 | 2026-12-15 | **§22.8 `[PQ.196.1]` 🧪**: tres arreglos de la revisión de R1: no decir «Cuadra» con una edición en camino, el aviso arriba de la tabla y el pie sin encimar. Falta usarlo con una orden real recién editada | Francisco + sesión Claude |
