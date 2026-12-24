@@ -22,7 +22,7 @@ MÉTRICA:  acciones del año con su impacto medido — HOY: 0 (prod, 2026-12-16,
 CAPA TOPE: C4
 ÁREA:      Trade
 DUEÑO:     Francisco (R0–R4); valida Edgar
-ESTADO:    🔨 — R0 en curso; R1.1, el calendario del mes, en prod con #868 (2026-12-23); R1.2, el acuerdo nace en el calendario, en prod con #885 (2026-12-23), con su migración aplicada; R1.3, el plan del proveedor, con su ficha firmada: Edgar dio su «sí» el 2026-12-23; C0, la base, en código
+ESTADO:    🔨 — R0 en curso; R1.1, el calendario del mes, en prod con #868 (2026-12-23); R1.2, el acuerdo nace en el calendario, en prod con #885 (2026-12-23), con su migración aplicada; R1.3, el plan del proveedor, con su ficha firmada: Edgar dio su «sí» el 2026-12-23; C0, la base, en prod con #902 (2026-12-24); C1, las reglas y el avance, en código
 ```
 
 **Qué es y qué no.** El calendario es la columna vertebral de la gestión mercadológica: el termómetro de
@@ -432,7 +432,7 @@ respuestas vive en un Claude Doc privado: <https://claude.ai/artifact/EHKLAw6dcU
 | C2 | PAM.1.4 | Apartar un lugar del TOP o del folleto es completo o no ocurre: dos personas por el último lugar, entra una (ley 6) | ⬜ |
 | C3 | PAM.1.5 | Pantallas Año, TOP 52 y Folleto, y los dos bloques nuevos del expediente (maqueta, pantallas 1 a 4). El mes es R1.1 | 🔨 R1.1 en prod (#868, 2026-12-23); Año, TOP 52 y Folleto ⬜ |
 | C4 | PAM.1.6 | Migración una por una fuera de horario hábil; la llave nueva repartida en prod; la jefatura la usa con un mes real | ⬜ |
-| C0–C4 | PAM.1.7 | R1.3, el plan del proveedor: plan y renglones en tabla propia, la liga del acuerdo a un renglón, el avance y la llave de la jefatura (ficha arriba) | 🔨 C0, la base, en código el 2026-12-23 (migración `20261223193928` y su prueba contra base real); siguen C1 a C4 |
+| C0–C4 | PAM.1.7 | R1.3, el plan del proveedor: plan y renglones en tabla propia, la liga del acuerdo a un renglón, el avance y la llave de la jefatura (ficha arriba) | 🔨 C0, la base, en prod con #902 (`/api/health` sirve `e28f74df3` el 2026-12-24; el vigía no despliega con una migración pendiente, así que `20261223193928` está aplicada). C1, las reglas y el avance, en código el 2026-12-24, con 66 pruebas armadas a mano; siguen C2 a C4 |
 
 ### R2 · Impacto
 
@@ -551,3 +551,4 @@ D1 a D32 están en la ficha, con su recomendación y su respuesta. Firma de Edga
 | 2026-12-23 | Francisco acepta las recomendaciones de D42 a D47 y D50 a D52, y la ficha de R1.3 pasa a la fase (PAM.1.7); espera el «sí» de Edgar con D40, D48 y D49 | Francisco y Claude |
 | 2026-12-23 | Edgar da su «sí» a R1.3 y firma D40, D48 y D49 con la recomendación (lo avisó Francisco) | Edgar |
 | 2026-12-23 | R1.3 C0, la base: plan, renglones, evidencia, liga del acuerdo con su historial, vista sin montos y la llave de la jefatura. De proceso, anunciadas: el estado del plan y del renglón pasa por la máquina compartida; la base frena editar un plan comprometido y una liga sin sentido; cada cambio de liga lo anota la base; lo que no es dinero lleva descripción | Claude |
+| 2026-12-24 | R1.3 C1, las reglas y el avance, puras y sin base: el plan, sus renglones, la liga del acuerdo y la cuenta de D49 en centavos enteros, con el mismo redondeo que la vista. De proceso, anunciadas: «no cumplió» también impide cancelar un renglón o un plan, porque se firmó y su estado de inversión lo tiene que decir; el último renglón de un plan comprometido no se cancela, se cancela el plan; un acuerdo sólo se liga a un renglón activo de un plan comprometido o cerrado, y con el plan en borrador queda «del plan, sin renglón»; al editar, la liga ya guardada se conserva aunque su renglón se cancele, y al autorizar no; «ligar al plan» acepta acuerdos cerrados y «no cumplió», no cancelados; el avance cuenta los acuerdos de cualquier renglón del plan, igual que la vista, y el porcentaje es de lo firmado con monto, con los sin monto al lado; repetir comprometer, cerrar o cancelar no cambia quién ni cuándo | Claude |
