@@ -1762,7 +1762,9 @@ interface CandidatoDeBusqueda {
     .ic-anotado-titulo { font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); }
     .ic-anotado-linea { font-size: var(--fs-body, 1rem); }
     .ic-anotado-deshacer { min-height: 48px; padding-left: 0; }
-    .ic-feed-recien { background: var(--ok-soft-bg, #dcfce7); }
+    /* [ICR.FL.C11] El verde lleva su aire: sin él, el texto pegaba al borde y «Recién anotado» se salía 8 px del renglón. */
+    .ic-feed-recien { background: var(--ok-soft-bg, #dcfce7); padding-inline: var(--sp-2, .5rem); border-radius: var(--r-sm, 6px); }
+    .ic-feed-recien .ic-feed-acciones { margin-right: 0; }
     .ic-feed-recien-txt { font-size: var(--fs-sm, .875rem); font-weight: var(--fw-bold, 700); color: var(--ok-soft-fg, #166534); }
     /* (auditoria visual, 15, pm-08) En oscuro el gris del boton de texto no llegaba a 4.5:1 sobre el verde: usa el texto de la tarjeta (claro #166534 sobre #DCFCE7 = 6.5:1; oscuro #86EFAC sobre el verde al 15 % = 10:1) y se subraya para que se lea como accion. */
     .ic-anotado-deshacer, .ic-anotado-deshacer .p-button-label { color: var(--ok-soft-fg, #166534); text-decoration: underline; }
@@ -5381,11 +5383,16 @@ export class ComercialInventoryCountComponent {
   });
 
   private focusCode() {
+    const antes = this.code();
     setTimeout(() => {
       // ⭐ `[ICR.13+13.FLUIDO]` Sin anaquel en un 13+13 el campo está plegado: el siguiente paso es «Recontar».
       if (this.aRecontar()) { this.recontarBtn?.nativeElement?.focus(); return; }
-      this.codeInput?.nativeElement?.focus();
-      this.codeInput?.nativeElement?.select();
+      const el = this.codeInput?.nativeElement;
+      // ⛔ [ICR.FL.C10] Si el siguiente escaneo ya está entrando, no se selecciona: la tecla que sigue borraba lo que llevaba
+      // y el código llegaba sin sus primeros dígitos (medido en prod el 2026-12-24: 6 de 16 lecturas seguidas sin pausa).
+      if (el && document.activeElement === el && el.value && el.value !== antes) return;
+      el?.focus();
+      el?.select();
     }, 50);
   }
 

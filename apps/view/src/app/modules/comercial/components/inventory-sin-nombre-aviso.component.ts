@@ -145,6 +145,7 @@ export function dondeDicho(p: { anaquel: string; nivel: number | null }): string
     :host { display: block; }
     .sn { display: flex; flex-direction: column; gap: var(--sp-2); margin-bottom: var(--sp-3); }
     .sn-titulo { margin: 0; color: var(--text-main); }
+    .sn-titulo .pi { margin-right: var(--sp-1); }
     .sn-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
     .sn-fila { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; }
     .sn-txt { color: var(--text-main); font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }

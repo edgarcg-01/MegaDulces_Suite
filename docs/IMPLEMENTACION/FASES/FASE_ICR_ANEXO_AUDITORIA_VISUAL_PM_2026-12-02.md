@@ -107,6 +107,12 @@ puntero, pero la prueba debe abrir la hoja sin ratón. Dueño de los 🟠 y 🟡
 > cierra como está:** «Agregar otra unidad» y el teclado de la app van debajo de «Anotar» porque arriba lo empujaban bajo
 > el teclado (ronda 4). **S9 se cierra:** la diferencia salió de datos simulados; en prod, en el folio de práctica
 > INV-2026-00030, los abiertos (2) y los cerrados (0) suman sus 2 anaqueles. No se midió en uno grande a medio contar.
+>
+> **Cuarta tanda, 2026-12-24** (lo que se vio al mirar en prod la tercera): C10 (al volver al campo de escaneo ya no se
+> selecciona lo que está entrando: con lecturas seguidas sin pausa, 6 de 16 códigos llegaban sin sus primeros dígitos);
+> C11 («Recién anotado» se salía del renglón); S10 (mientras se recuenta, el veredicto dice «Recontando: 41 de 55
+> ubicaciones» en vez de una falla en rojo); S11 («Recuento de diferencia» en palabras, y los productos de Prevención
+> alineados a la izquierda).
 
 > Pedido de Edgar, 2026-12-19, sobre una captura de «¿Cuántas hay?» (BO033, nivel 1 de 5, 6 cajas de 24):
 > *«especificamos dos veces que son 144 pz, cuando podemos optimizar ese espacio y darle más al producto en verde,

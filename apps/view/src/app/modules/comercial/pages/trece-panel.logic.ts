@@ -428,6 +428,7 @@ const NOMBRE_DE_UNA_TAREA: Record<string, string> = {
   recuento_completo: 'Recuento completo',
   anaquel: 'Recuento de anaquel',
   barrido: 'Barrido',
+  diferencia: 'Recuento de diferencia',
 };
 
 /** El nombre de UNA tarea (en singular). Un tipo que el servidor agregue después se dice tal cual. */

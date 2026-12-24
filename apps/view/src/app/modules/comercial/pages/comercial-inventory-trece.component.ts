@@ -696,7 +696,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
       .t13-prev-btn .pi { margin-left: var(--sp-1); font-size: var(--fs-xs); color: var(--text-muted); }
       .t13-prev-abierto { padding: 0 0 var(--sp-3); }
       .t13-prev-prods { list-style: none; margin: 0 0 var(--sp-2); padding: 0; display: grid; gap: var(--sp-2); }
-      .t13-prev-prods li { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md);
+      .t13-prev-prods li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md);
         background: var(--overlay-hover); border: 0; }
       .t13-prev-cant { font-size: var(--fs-sm); color: var(--text-main); font-variant-numeric: tabular-nums; }
       .t13-sello-det { flex-basis: 100%; }
@@ -828,6 +828,12 @@ export class ComercialInventoryTreceComponent {
       const total = b.resumen.libres + b.resumen.tomados + b.resumen.terminados;
       const sellos = this.sellos().length;
       return { tono: 'en_curso', titulo: `Contando: ${b.resumen.terminados} de ${total} anaqueles cerrados`, detalle: sellos ? `${sellos} ${sellos === 1 ? 'sello' : 'sellos'} por revisar` : null, numero: 1 };
+    }
+    // [ICR.FL.S10] Lo mismo al recontar: mientras quedan ubicaciones, es el avance normal. Sin nada por recontar y el acta sin
+    // cumplir (productos en espera), queda el veredicto del servidor.
+    const a = this.avance();
+    if (this.contandose() && v.tono === 'falta' && v.numero === 2 && a?.faltan) {
+      return { tono: 'en_curso', titulo: `Recontando: ${a.recontadas} de ${a.recontadas + a.faltan} ubicaciones`, detalle: null, numero: 2 };
     }
     return v;
   });
