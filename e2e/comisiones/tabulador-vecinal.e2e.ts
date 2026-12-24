@@ -1,4 +1,4 @@
-import { test, expect, request, type Page, type APIRequestContext, type Request } from '@playwright/test';
+import { test, expect, request, type Locator, type Page, type APIRequestContext, type Request } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 /**
@@ -9,9 +9,9 @@ import { readFileSync } from 'node:fs';
  *      Con la versión vecinal en la lista habría estrenado una versión de Ruta Directa con
  *      escalones de markup. Aquí: el editor de Ruta Directa parte de la vigente DE RUTA DIRECTA
  *      (cruzado contra la API) y su estreno manda `familia: 'ruta_directa'`.
- *   2. La vecinal: la propuesta del libro va APARTE con su fuente (D-V1), «Usar como base» la copia
- *      en % de markup, no se ofrece simular (y se dice por qué) y el estreno manda familia,
- *      `gate_field: 'markup'`, piso y parte del supervisor.
+ *   2. La vecinal: sin versión, la regla del Excel sólo entra al borrador si la persona la pide
+ *      (D-V1) y va en % de markup; no se ofrece simular (y se dice por qué) y el estreno manda
+ *      familia, `gate_field: 'markup'`, piso y parte del supervisor.
  *   3. «Quién cobra»: un código vecinal no se deja guardar sin decir con qué tabulador cobra.
  *
  * ⭐ El principio de las suites hermanas: lo que pinta la pantalla se cruza contra lo que responde
@@ -121,9 +121,31 @@ async function abrir(page: Page, vista: 'Tabulador' | 'Quién cobra', opts: { es
     await page.waitForTimeout(11_000);
   }
   await expect(page.locator(`app-comisiones-${VISTA_RUTA[vista]}`)).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole('heading', { level: 1, name: 'Comisiones de Ruta Directa' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { level: 1, name: VISTA_TITULO[vista] })).toBeVisible({ timeout: 20_000 });
 }
 const VISTA_RUTA = { 'Tabulador': 'tabulador', 'Quién cobra': 'quien-cobra' } as const;
+const VISTA_TITULO = { 'Tabulador': 'Tabulador de comisión', 'Quién cobra': 'Quién cobra comisión' } as const;
+
+/** Los campos de PrimeNG guardan lo tecleado al salir del campo. La fecha va como la escribe la gente: dd/mm/aaaa. */
+async function teclear(campo: Locator, valor: string) { await campo.fill(valor); await campo.press('Tab'); }
+async function ponerFecha(page: Page, id: string, iso: string) {
+  const campo = page.locator(`#${id}`);
+  // Tecla por tecla: el calendario de PrimeNG ignora un valor puesto de golpe (fill), y una persona teclea.
+  await campo.click();
+  await campo.pressSequentially(iso.split('-').reverse().join('/'));
+  await campo.press('Escape'); // cierra el calendario: abierto tapa el botón
+  await campo.press('Tab');
+}
+
+/** Quita la versión vecinal de lo que lee la pantalla: así se ejerce el primer estreno aunque ya haya una. */
+async function sinVersionVecinal(page: Page) {
+  const d = await getEscalas();
+  await page.route('**/commissions/scales', (r) => (r.request().method() === 'GET'
+    ? r.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ ...d, escalas: d.escalas.filter((e) => familiaDe(e) !== 'vecinal') }) })
+    : r.fallback()));
+  return d;
+}
 
 async function familia(page: Page, nombre: 'Ruta Directa' | 'Vecinal') {
   await page.getByRole('radiogroup', { name: 'De qué familia es el tabulador' })
@@ -132,7 +154,7 @@ async function familia(page: Page, nombre: 'Ruta Directa' | 'Vecinal') {
 
 /** Los escalones del borrador, leídos de los campos (`$189,999.99`, `12.01 %`, `-100.00 %`). */
 async function escalonesEnPantalla(page: Page) {
-  const filas = page.locator('table.surf-table').filter({ has: page.getByRole('columnheader', { name: /^Desde/ }) })
+  const filas = page.locator('p-table.surf-table').filter({ has: page.getByRole('columnheader', { name: /^Desde/ }) })
     .locator('tbody tr');
   const n = await filas.count();
   const out: { min: number; max: number | null; pct: number; minTexto: string }[] = [];
@@ -174,7 +196,7 @@ test.describe('tabulador por familia — lectura', () => {
     await abrir(page, 'Tabulador');
     await familia(page, 'Ruta Directa');
 
-    await expect(page.getByRole('columnheader', { name: /Desde \(venta\)/ })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Desde esta venta' })).toBeVisible();
     // Los escalones llegan con GET /scales: se espera el primero antes de leerlos.
     await expect(page.getByRole('spinbutton', { name: 'Escalón 1, desde' })).toBeVisible();
     const t = await escalonesEnPantalla(page);
@@ -186,32 +208,34 @@ test.describe('tabulador por familia — lectura', () => {
     // ⭐ Control negativo: si hay versión vecinal, sus escalones (en %) NO son los que se ven aquí.
     const vec = vigenteDe(d, 'vecinal');
     if (vec) expect(t.map((x) => x.min)).not.toEqual(vec.tiers.map((x) => Number(x.min_amount)));
-    await expect(page.getByText('Es un acantilado, no una rampa.')).toBeVisible();
+    await expect(page.getByText('Debajo del primero no se cobra nada.')).toBeVisible();
     expect(cap.abortadas, 'ninguna escritura fuera de las interceptadas').toEqual([]);
   });
 
-  test('Vecinal: dice si hay versión, muestra la propuesta APARTE con su fuente y no ofrece simular', async ({ page }) => {
+  test('Vecinal: dice si hay versión y no ofrece simular', async ({ page }) => {
     const cap = await blindar(page);
     const d = await getEscalas();
     const vec = vigenteDe(d, 'vecinal');
     await abrir(page, 'Tabulador');
     await familia(page, 'Vecinal');
 
-    await expect(page.getByRole('columnheader', { name: /Desde \(markup\)/ })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Desde este markup' })).toBeVisible();
     if (vec) {
-      await expect(page.getByText(/Vigente desde el/)).toBeVisible();
+      await expect(page.getByText(/Rige desde el/)).toBeVisible();
       await expect(page.getByRole('spinbutton', { name: 'Escalón 1, desde' })).toBeVisible();
       expect((await escalonesEnPantalla(page)).length).toBe(vec.tiers.length);
     } else {
-      await expect(page.getByText('Todavía no hay tabulador vecinal.')).toBeVisible();
+      await expect(page.getByText('No hay tabulador vecinal.')).toBeVisible();
       expect((await escalonesEnPantalla(page)).length, 'sin versión, el borrador arranca vacío — no con los de RD').toBe(0);
     }
-    await expect(page.getByText('Propuesta: la regla con la que Comercial ya paga')).toBeVisible();
-    await expect(page.getByText(/COMISIONES RV MORELIA 2026/)).toBeVisible();
-    await expect(page.getByText(/la propuesta\s+deja 4 %, y eso es una lectura nuestra/)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Ver qué pasaría' }), 'vecinal: no hay contra qué simular').toHaveCount(0);
-    await expect(page.getByText('Es un acantilado, no una rampa.')).toHaveCount(0);
-    if (await puedeGestionar(page)) await expect(page.getByText('No se puede simular:')).toBeVisible();
+    await expect(page.getByText('Debajo del primero no se cobra nada.')).toHaveCount(0);
+    // El motivo sale cuando hay algo que simular: al cambiar un escalón.
+    if (vec && await puedeGestionar(page)) {
+      await expect(page.getByText('No se puede simular:')).toHaveCount(0);
+      await teclear(page.getByRole('spinbutton', { name: 'Escalón 1, porcentaje sobre el subtotal' }), '2.5');
+      await expect(page.getByText('No se puede simular:')).toBeVisible();
+    }
     expect(cap.abortadas).toEqual([]);
   });
 
@@ -224,26 +248,25 @@ test.describe('tabulador por familia — lectura', () => {
     await abrir(page, 'Tabulador', { esperarEscalas: false });
     await familia(page, 'Vecinal');
     await expect(page.getByText('caído (e2e)')).toBeVisible();
-    await expect(page.getByText('Todavía no hay tabulador vecinal.'), 'sin dato no se afirma «no hay»').toHaveCount(0);
-    if (await puedeGestionar(page)) {
-      await page.getByRole('button', { name: 'Usar como base' }).click();
-      await page.locator('label.cm-campo', { hasText: 'Rige desde' }).locator('input[type="date"]').fill('2026-10-22');
-      await expect(page.getByRole('button', { name: 'Estrenar esta versión' }),
-        'sin saber qué versión rige, no se estrena').toBeDisabled();
-    }
+    await expect(page.getByText('No hay tabulador vecinal.'), 'sin dato no se afirma «no hay»').toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Reintentar' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Estrenar esta versión' }),
+      'sin saber qué versión rige, no se estrena').toHaveCount(0);
     expect(cap.abortadas).toEqual([]);
   });
 });
 
 // ════════════════════════════════════════════════════════════════════════════════════
 test.describe('tabulador por familia — lo que la pantalla MANDA al estrenar (interceptado)', () => {
-  test('Vecinal: «Usar como base» copia la propuesta en % y el estreno manda familia, markup, piso y 20 %', async ({ page }) => {
+  test('Vecinal sin versión: la regla del Excel entra en % y el estreno manda familia, markup, piso y 20 %', async ({ page }) => {
     const cap = await blindar(page);
+    const { piso_editable: min } = await sinVersionVecinal(page);
     await abrir(page, 'Tabulador');
     await familia(page, 'Vecinal');
+    await expect(page.getByText('No hay tabulador vecinal.')).toBeVisible();
     test.skip(!(await puedeGestionar(page)), 'NO MEDIDO: el usuario de MD_TOKEN_FILE no tiene COMMERCIAL_COMMISSIONS_GESTIONAR');
 
-    await page.getByRole('button', { name: 'Usar como base' }).click();
+    await page.getByRole('button', { name: 'Llenar con la regla del Excel de Comercial' }).click();
     const t = await escalonesEnPantalla(page);
     expect(t.map((x) => [x.min, x.max, x.pct])).toEqual([
       [-100, 12.01, 2.73], [12.01, 13.01, 2.95], [13.01, 15.01, 3.13], [15.01, 18.01, 3.41], [18.01, null, 4],
@@ -253,11 +276,9 @@ test.describe('tabulador por familia — lo que la pantalla MANDA al estrenar (i
 
     const estrenar = page.getByRole('button', { name: 'Estrenar esta versión' });
     await expect(estrenar, 'sin «Rige desde» no se deja estrenar').toBeDisabled();
-    const fecha = page.locator('label.cm-campo', { hasText: 'Rige desde' }).locator('input[type="date"]');
-    const min = await fecha.getAttribute('min');
     expect(min, 'el piso de fechas viene del tabulador, nunca «undefined»').toMatch(/^\d{4}-\d{2}-\d{2}$/);
     const desde = min! > '2026-10-22' ? min! : '2026-10-22';
-    await fecha.fill(desde);
+    await ponerFecha(page, 'tb-desde-v', desde);
     await expect(estrenar).toBeEnabled();
     await estrenar.click();
 
@@ -282,13 +303,17 @@ test.describe('tabulador por familia — lo que la pantalla MANDA al estrenar (i
 
   test('⛔ Ruta Directa: el estreno manda familia ruta_directa y los escalones de RD (el riesgo de RD.103.5)', async ({ page }) => {
     const cap = await blindar(page);
-    const rd = vigenteDe(await getEscalas(), 'ruta_directa');
+    const escalas = await getEscalas();
+    const rd = vigenteDe(escalas, 'ruta_directa');
     await abrir(page, 'Tabulador');
     // Se pasa primero por Vecinal y se vuelve: el borrador tiene que volver a ser el de RD.
     await familia(page, 'Vecinal');
     await familia(page, 'Ruta Directa');
     test.skip(!(await puedeGestionar(page)), 'NO MEDIDO: el usuario de MD_TOKEN_FILE no tiene COMMERCIAL_COMMISSIONS_GESTIONAR');
 
+    // Sin cambios no hay nada que simular: se mueve el porcentaje del primer escalón.
+    await expect(page.getByRole('button', { name: 'Ver qué pasaría' })).toBeDisabled();
+    await teclear(page.getByRole('spinbutton', { name: 'Escalón 1, porcentaje sobre el subtotal' }), '3.5');
     // La simulación SÍ va al servidor: no escribe (permiso VER) y es obligatoria antes de estrenar en RD.
     // ⚠️ El limitador de la API (200/min) responde 429 si la suite va pegada: se espera su ventana
     // y se reintenta, en vez de leer un 429 como «la simulación no funciona».
@@ -299,9 +324,12 @@ test.describe('tabulador por familia — lo que la pantalla MANDA al estrenar (i
       if (r.status() !== 429 || intento === 3) { expect(r.status(), 'la simulación responde').toBeLessThan(300); break; }
       await page.waitForTimeout(11_000);
     }
-    await expect(page.getByText(/la última quincena pagada/)).toBeVisible({ timeout: 30_000 });
-    const fecha = page.locator('section.cm-sim label.cm-campo', { hasText: 'Rige desde' }).locator('input[type="date"]');
-    await fecha.fill((await fecha.getAttribute('min')) ?? '2026-11-05');
+    await expect(page.getByText(/la última pagada/)).toBeVisible({ timeout: 30_000 });
+    // El piso es el último día ya pagado: la versión nueva empieza, como pronto, al día siguiente.
+    const piso = new Date(`${escalas.piso_editable ?? '2026-11-04'}T12:00:00Z`);
+    piso.setUTCDate(piso.getUTCDate() + 1);
+    const desde = piso.toISOString().slice(0, 10);
+    await ponerFecha(page, 'tb-desde', desde);
     await page.getByRole('button', { name: 'Estrenar esta versión' }).click();
     await page.getByRole('alertdialog', { name: 'Estrenar el tabulador' })
       .getByRole('button', { name: 'Estrenar' }).click();
@@ -309,8 +337,10 @@ test.describe('tabulador por familia — lo que la pantalla MANDA al estrenar (i
     await expect.poll(() => cap.estreno.length).toBe(1);
     const b = cap.estreno[0];
     expect(b.familia, 'la familia viaja SIEMPRE').toBe('ruta_directa');
+    expect(b.valid_from).toBe(desde);
     expect(b.gate_field, 'RD no cambia cómo escalona').toBeUndefined();
     expect(b.piso_chofer_venta, 'RD no tiene piso del chofer').toBeUndefined();
+    expect(Number((b.tiers as Tier[])[0].pct), 'manda lo que se cambió').toBe(3.5);
     expect((b.tiers as Tier[]).map((x) => Number(x.min_amount)))
       .toEqual(rd!.tiers.map((x) => Number(x.min_amount)));
     expect(cap.abortadas).toEqual([]);
@@ -332,16 +362,16 @@ test.describe('«Quién cobra» — el alta de un código vecinal (interceptado)
   test('un código vecinal no se deja guardar sin decir con qué tabulador cobra; eligiéndolo, manda la familia', async ({ page }) => {
     const cap = await blindar(page);
     const d = await abrirAlta(page);
-    await d.locator('input[name="route_code"]').fill('2V003');
-    await d.locator('input[name="nomina"]').fill('0');
-    await d.locator('input[name="desde"]').fill('2026-10-22');
-    const guardar = d.getByRole('button', { name: 'Guardar' });
+    await teclear(d.locator('p-select[name="route_code"] input'), '2V003');
+    await teclear(d.locator('p-inputnumber[name="nomina"] input'), '0');
+    await ponerFecha(page, 'q-desde', '2026-10-22');
+    const guardar = d.getByRole('button', { name: 'Guardar ruta' });
 
     await expect(guardar, 'poka-yoke: sin familia no se envía').toBeDisabled();
-    await expect(d.getByText(/2V003 es un código vecinal/)).toBeVisible();
+    await expect(d.getByText(/La 2V003 es vecinal/)).toBeVisible();
 
     await d.getByRole('radiogroup', { name: 'Con qué tabulador cobra' }).getByRole('radio', { name: 'Vecinal' }).click();
-    await expect(d.getByText(/es un código vecinal/)).toHaveCount(0);
+    await expect(d.getByText(/es vecinal: di con cuál/)).toHaveCount(0);
     await expect(guardar).toBeEnabled();
     await guardar.click();
 
@@ -353,11 +383,11 @@ test.describe('«Quién cobra» — el alta de un código vecinal (interceptado)
   test('control: un código de Ruta Directa se guarda sin elegir familia (lo de siempre)', async ({ page }) => {
     const cap = await blindar(page);
     const d = await abrirAlta(page);
-    await d.locator('input[name="route_code"]').fill('E2E999');
-    await d.locator('input[name="nomina"]').fill('0');
-    await d.locator('input[name="desde"]').fill('2026-10-22');
-    await expect(d.getByText(/es un código vecinal/)).toHaveCount(0);
-    const guardar = d.getByRole('button', { name: 'Guardar' });
+    await teclear(d.locator('p-select[name="route_code"] input'), 'E2E999');
+    await teclear(d.locator('p-inputnumber[name="nomina"] input'), '0');
+    await ponerFecha(page, 'q-desde', '2026-10-22');
+    await expect(d.getByText(/es vecinal: di con cuál/)).toHaveCount(0);
+    const guardar = d.getByRole('button', { name: 'Guardar ruta' });
     await expect(guardar).toBeEnabled();
     await guardar.click();
 
