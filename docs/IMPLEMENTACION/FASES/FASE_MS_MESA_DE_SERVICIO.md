@@ -524,7 +524,7 @@ Medido en prod en sólo lectura. Es lo que siguen las tarjetas #35, #98 y #118 d
 | La Mesa | En prod desde el 2026-10-03: 11 áreas (10 encendidas, 3 de ellas sin categorías), 267 solicitudes de 68 personas, 93 registros de tiempo (0 con inicio y fin) y 0 órdenes de servicio | Que Edgar decida si MS vuelve a 🔨: está ⏸️ desde el 2026-10-23 |
 | Presupuestos ([`FASE_MSP`](FASE_MSP_PRESUPUESTOS_Y_REQUERIMIENTOS.md)) | 🔨. El traslado desde TI y Mantenimiento funciona desde `[MSP.7]` (3 traslados); el dictamen no camina (0 autorizadas) | Edgar: si el traslado queda así (D8b). La primera orden de servicio (`[MSP.4]`) |
 | RH ([`FASE_MSH`](FASE_MSH_MESA_DE_SERVICIO_HUMANOS.md)) | MSH.1–MSH.3 y PRV.2 en prod; la siembra (MSH.4, PR #539) se cerró sin fusionar | Edgar: el porqué y el «sí» para rehacerla apagada. RH: quién coordina. Legal |
-| Programar, inicio y fin, salidas y Bitácora de oficina ([`FASE_MS9`](FASE_MS9_SALIDAS_TIEMPO_Y_BITACORA.md)) | ⬜ propuesto; E0 (configuración) en curso | La firma de Edgar con dueño y cierre (D3, D5) y sus decisiones |
+| Programar, inicio y fin, salidas y Bitácora de oficina ([`FASE_MS9`](FASE_MS9_SALIDAS_TIEMPO_Y_BITACORA.md)) | ⬜ plan fusionado (PR #913, 2026-12-24); E0 (configuración) en curso | Que Edgar nombre dueño y cierre (D3, D5), y sus decisiones |
 
 ## Observaciones de diseño UI — revisión del plan (2026-10-26)
 

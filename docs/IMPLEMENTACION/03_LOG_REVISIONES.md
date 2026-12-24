@@ -12,6 +12,28 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-24 — `[MS.9]` `[MSP.4]` `[MSH.4]` El #913 entró a `main`: el plan quedó aprobado y las decisiones siguen abiertas
+
+Checkpoint de Sistemas, pedido por el usuario. Edgar fusionó el PR #913 el 2026-12-24 a las 18:02 UTC (`a29a71859`),
+sin comentario en el PR ni en las tarjetas. Medido con `gh` y en pg-prod (sólo lectura, `system_identifier`
+verificado) a las 12:25 del mismo día.
+
+- **CI del #913.** Las dos compuertas obligatorias pasaron antes de la fusión (Secret scan a las 17:51 y Build &
+  typecheck a las 17:55 UTC). `Lint & test` salió rojo y no es del PR, que sólo cambia documentación: los mismos dos
+  pasos, la compuerta de procedencia («la deuda subió de 0 a 3», en archivos de `[PDV.QR.1]`) y las compuertas del
+  pre-push, ya fallaban en el commit base `2179b92a3`.
+- **`[MS.9]`.** Fusionar aprueba el plan, como decía el PR, pero la fase sigue ⬜: no se abre hasta que Edgar nombre
+  dueño y cierre (D3, D5). Se actualizan la cabecera y la ficha de `FASE_MS9`, su fila en el estado de las fases, la de
+  `FASE_MS` y `[MS.9]` en el tracker.
+- **`[MSP.4]` y `[MSH.4]`.** D8b (tarjeta #118) y el «sí» para rehacer la siembra de RH (tarjeta #35) siguen sin
+  respuesta. Remedido: nada cambió desde la mañana (267 solicitudes, 0 autorizadas en Presupuestos, 0 órdenes de
+  servicio, 0 de 93 registros de tiempo con inicio y fin, ninguna área `rh`).
+
+**Lección.**
+- **Fusionar un PR que lleva decisiones no es contestarlas.** El #913 entró sin una palabra sobre sus 8 decisiones. Por
+  eso un PR así dice qué aprueba la fusión y qué no: éste lo decía, y la fase sigue ⬜ en vez de abrirse sola. Las
+  preguntas siguen en las tarjetas, que es donde Edgar contesta.
+
 ## 2026-12-24 — `[MS.9]` `[MSP.4]` `[MSH.4]` Mesa de Servicio: tres tarjetas del Tablero, al repo para que Edgar las apruebe
 
 Checkpoint de Sistemas, pedido por el usuario: documentar en un PR las tarjetas #35, #98 y #118 del Tablero PM para que
