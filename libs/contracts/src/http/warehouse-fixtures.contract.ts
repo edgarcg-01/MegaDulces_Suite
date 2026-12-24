@@ -106,9 +106,43 @@ export type FixtureSpec = Pick<WarehouseFixture, 'zona' | 'tipo' | 'pasillo' | '
 /** Lo que la pantalla manda para agregar una pieza. */
 export interface CrearPiezaBody extends FixtureSpec {
   warehouse_id: string;
+  /**
+   * `[UB.PL.20]` La llave del alta: un uuid que la pantalla genera al abrir la ventana y que el mueble
+   * toma como su `id`. Si la misma petición llega dos veces (el doble clic, un reintento de la red), la
+   * segunda devuelve el mueble que ya nació y no crea nada (ley 6). Opcional para no romper a quien ya
+   * llamaba sin ella.
+   */
+  id?: string | null;
   fila?: number | null;
   columna?: number | null;
   label?: string | null;
+}
+
+/**
+ * `[UB.PL.20]` Lo que devuelve agregar un mueble: el mueble y qué pasó con sus códigos. `repetida` dice
+ * que la llave ya había llegado antes: entonces no se creó ni se colgó nada en esta llamada.
+ */
+export interface AltaDePiezaResult extends WarehouseFixture {
+  ubicaciones_nuevas: number;
+  ubicaciones_que_ya_existian: number;
+  repetida: boolean;
+}
+
+/**
+ * `[UB.PL.20]` Lo que PASARÍA al agregar un mueble, sin escribir nada: la línea «se crean 8 ubicaciones
+ * nuevas; 2 ya existían y sólo se cuelgan de este mueble» que la ventana muestra antes de guardar. Si
+ * no se puede (una letra repetida, más racks de los que caben), `ok` es `false` y `motivo` dice por qué.
+ */
+export interface SimularAltaResult {
+  ok: boolean;
+  motivo: string | null;
+  total: number;
+  nuevas: number;
+  ya_existian: number;
+  /** De las que ya existían, cuántas están dadas de baja: se suman al mueble y siguen de baja. */
+  de_baja: number;
+  /** Ubicaciones de esa letra sin mueble que NO caen en los racks y niveles pedidos: se quedan sin mueble. */
+  quedan_fuera: number;
 }
 
 /** Mover una pieza en el croquis o renombrarla. No toca ninguna ubicación. */
@@ -150,8 +184,14 @@ export interface RetirarPiezaResult {
   nombre: string;
   /** Cuántas caras se retiraron con ella. */
   caras: number;
-  /** Ubicaciones **dadas de baja** que quedaron colgando de ella (no estorban, pero se declaran). */
+  /** Ubicaciones **dadas de baja** que colgaban de ella. Se descuelgan igual que las activas. */
   ubicaciones_de_baja: number;
+  /**
+   * `[UB.PL.20]` Ubicaciones ACTIVAS que se quedan sin mueble (D-R6.2): sus códigos y sus etiquetas no
+   * cambian, y vuelven a salir en «Recoger las que faltan». Opcional sólo para el tipo: el servidor
+   * siempre lo manda desde `[UB.PL.20]`.
+   */
+  ubicaciones_sin_mueble?: number;
 }
 
 export interface DerivarPiezasResult {
