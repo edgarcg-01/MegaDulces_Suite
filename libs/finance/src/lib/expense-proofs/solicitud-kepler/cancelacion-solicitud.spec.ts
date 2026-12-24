@@ -24,9 +24,9 @@ const todas = (m: string): string[] => Reflect.getMetadata(PERMISSIONS_KEY, prot
 const alguna = (m: string): string[] => Reflect.getMetadata(ANY_PERMISSIONS_KEY, proto[m]) ?? [];
 
 describe('[PGP.122.23] el módulo arranca con la cancelación', () => {
-  it('controlador con 1 dependencia; servicio con 5 (tenant, contexto, identidad, la F3 y el aviso opcional)', () => {
+  it('controlador con 1 dependencia; servicio con 6 (tenant, contexto, identidad, la F3, el aviso opcional y, [PGP.265], el adaptador del gasto opcional)', () => {
     expect(CancelacionSolicitudController.length).toBe(1);
-    expect(CancelacionSolicitudService.length).toBe(5);
+    expect(CancelacionSolicitudService.length).toBe(6);
   });
   it('el módulo declara el controlador y el servicio', () => {
     expect(meta('controllers', FinanceExpenseProofsModule)).toContain(CancelacionSolicitudController);
@@ -37,9 +37,9 @@ describe('[PGP.122.23] el módulo arranca con la cancelación', () => {
     Reflect.defineMetadata('providers', [], SinServicio);
     expect(meta('providers', SinServicio)).not.toContain(CancelacionSolicitudService);
   });
-  it('sólo el aviso es opcional: es el último parámetro y va por su token', () => {
+  it('sólo el aviso y el adaptador del gasto ([PGP.265]) son opcionales: son los dos últimos; el aviso va por su token', () => {
     const opcionales = Reflect.getMetadata('optional:paramtypes', CancelacionSolicitudService) as number[] | undefined;
-    expect(opcionales).toEqual([4]);
+    expect([...(opcionales ?? [])].sort()).toEqual([4, 5]);
     const inyectados = Reflect.getMetadata('self:paramtypes', CancelacionSolicitudService) as { index: number }[] | undefined;
     expect(inyectados?.map((x) => x.index)).toEqual([4]);
   });

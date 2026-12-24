@@ -44,6 +44,17 @@ export function todayMx(): string {
 }
 
 /**
+ * La hora en MX como `HH:MM` (24 h): la que Kepler guarda en `c69` junto con la fecha en `c68`. Hay copias locales en
+ * los escritores de la solicitud y del gasto (`[PGP.122]`, `[PGP.123]`) y en compras con tarjeta; ésta es la que se
+ * reusa (ley 9).
+ */
+export function horaMx(d: Date = new Date()): string {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: MX_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p['hour']}:${p['minute']}`;
+}
+
+/**
  * Días de calendario de `desde` a `hasta` (`hasta − desde`), ambas `YYYY-MM-DD`. Se calcula a
  * mediodía UTC para que ningún cambio de horario mueva el resultado. Negativo si `hasta` es antes.
  * (Hay copias locales de esta cuenta en otros módulos; ésta es la que se reusa — ley 9.)

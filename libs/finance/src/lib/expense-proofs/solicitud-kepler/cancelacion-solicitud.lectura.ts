@@ -40,12 +40,21 @@ export interface ValeLeidoParaCancelar extends ValeParaCancelar {
   validated_by: string | null;
   validated_at: Date | string | null;
   aprobado_por: string | null;
+  /** `[PGP.265]` La marca de la solicitud que escribió la Suite y la póliza del gasto (`kdc22612/D/33478`): qué gasto cancelar. */
+  kepler_request_mark?: string | null;
+  kepler_expense_policy?: string | null;
 }
 
 export const COLUMNAS_DEL_VALE = [
   'id', 'status', 'origen', 'folio_solicitud', 'kepler_request_status', 'created_by', 'kepler_expense_status', 'kepler_expense_folio',
-  'sucursal', 'proveedor', 'importe', 'motivo_rechazo', 'validated_by', 'validated_at', 'aprobado_por',
+  'sucursal', 'proveedor', 'importe', 'motivo_rechazo', 'validated_by', 'validated_at', 'aprobado_por', 'kepler_request_mark', 'kepler_expense_policy',
 ] as const;
+
+/**
+ * `[PGP.265]` Una petición que sigue abierta: por decidir, o autorizada y todavía sin cerrar (se está cancelando, quedó en
+ * duda o le falta el cierre). Mientras siga abierta no se pide otra ni se ofrece cancelar.
+ */
+export const PETICION_ABIERTA: readonly string[] = ['pending_approval', 'approved'];
 
 const iso = (v: Date | string | null | undefined): string | null => {
   if (!v) return null;
@@ -71,7 +80,7 @@ export async function registrosDeCancelacion(trx: Knex | Knex.Transaction, tenan
  */
 export function cancelacionDelVale(v: ValeLeidoParaCancelar, registros: readonly RegistroCancelacion[], quien: IdentidadQueDecide): CancelacionDelVale {
   const mios = registros.filter((r) => r.proof_id === v.id);
-  const pend = mios.filter((r) => r.estado === 'pending_approval').at(-1) ?? null;
+  const pend = mios.filter((r) => PETICION_ABIERTA.includes(r.estado)).at(-1) ?? null;
   const hecha = mios.filter((r) => r.estado === 'executed').at(-1) ?? null;
   const ultima = mios.at(-1) ?? null;
   const negada = !pend && !hecha && ultima?.estado === 'rejected' ? ultima : null;

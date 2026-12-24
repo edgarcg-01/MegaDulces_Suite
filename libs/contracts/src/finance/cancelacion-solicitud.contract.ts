@@ -170,7 +170,9 @@ export function caminoDeCancelacion(v: ValeParaCancelar | null | undefined, quie
  *  · `cerrar_en_la_suite` — Kepler ya la canceló (el lazo la marcó `cancelled`): sólo falta cerrar el vale.
  *  · `ya_cerrada`         — el vale ya está rechazado o cancelado: la petición se da por resuelta.
  *  · `esperar`            — se está escribiendo en Kepler o quedó en duda: no se decide a ciegas.
- *  · `gasto_vivo`         — la Suite escribió su gasto X-A-10 y sigue vivo: Kepler no la deja cancelar (DS40).
+ *  · `gasto_vivo`         — la Suite escribió su gasto X-A-10 y sigue vivo: Kepler no la deja cancelar (DS40). Con el
+ *                           interruptor `cancelacion_gasto` de la sucursal encendido, autorizar cancela el gasto y después la
+ *                           solicitud, en una transacción de Kepler (`[PGP.265]`); apagado, se dice qué hacer en Kepler.
  */
 export type PlanDeCancelacion =
   | { accion: 'cancelar_en_kepler'; folio: string }
@@ -310,15 +312,35 @@ export interface CancelacionEnLista {
   plan: PlanDeCancelacion;
   decidida_por: string | null;
   decidida_at: string | null;
-  /** `executed` = cancelada; `rejected` = no se autorizó; `pending_approval` = por decidir. */
-  estado: 'pending_approval' | 'executed' | 'rejected';
+  /**
+   * `executed` = cancelada; `rejected` = no se autorizó; `pending_approval` = por decidir; `approved` (`[PGP.265]`) =
+   * autorizada y todavía sin cerrar: se está cancelando, quedó en duda o le falta el cierre en la Suite (`intento`). Va con
+   * las de «por autorizar»: no desaparece de la lista mientras no se cierre.
+   */
+  estado: 'pending_approval' | 'approved' | 'executed' | 'rejected';
   nota: string | null;
+  /** `[PGP.265]` Sólo con `approved`: en qué va. Volver a autorizarla la retoma (lee Kepler y no repite). */
+  intento?: IntentoEnLista;
+  /**
+   * `[PGP.265]` Sólo con el plan `gasto_vivo`: ¿la Suite puede cancelar hoy el gasto en esa sucursal? (interruptor
+   * `cancelacion_gasto`, la bandera del servidor y su conexión). Si no, se cancela primero en Kepler.
+   */
+  gasto_desde_la_suite?: boolean;
   /** DS76: la canceló quien autoriza, sin que se pidiera en la Suite. Entonces `pidio` y `decidida_por` son esa persona. */
   por_quien_autoriza?: boolean;
 }
 
+/** `[PGP.265]` En qué va una cancelación autorizada que no se ha cerrado. */
+export interface IntentoEnLista {
+  /** `en_curso` = hablando con Kepler · `en_duda` = el COMMIT no contestó · `cierre_pendiente` = Kepler quedó, falta la Suite. */
+  estado: 'en_curso' | 'en_duda' | 'cierre_pendiente';
+  desde: string | null;
+  autorizo: string | null;
+  motivo: string | null;
+}
+
 export interface CancelacionesDeSolicitudes {
-  /** Ya firmadas: esperan a quien autoriza. */
+  /** Ya firmadas: esperan a quien autoriza (y las autorizadas que no se han cerrado, `approved`). */
   por_autorizar: CancelacionEnLista[];
   /** Ya firmadas y decididas (autorizadas o no) en los últimos `DIAS_CANCELADAS_A_LA_VISTA` días; también las firmadas que canceló quien autoriza (DS76). */
   decididas: CancelacionEnLista[];

@@ -109,7 +109,13 @@ export type ResultadoCancelacionSolicitud =
   /** Kepler ya la tenía cancelada (Finanzas lo hizo allá): no se escribe nada y el vale se cierra igual. */
   | { estado: 'ya_estaba'; folio: string }
   | { estado: 'apagado'; motivo: string }
-  | { estado: 'rechazado'; motivo: string; reintentable: boolean };
+  | { estado: 'rechazado'; motivo: string; reintentable: boolean }
+  /**
+   * `[PGP.265]` El COMMIT salió y la respuesta no volvió: no se sabe si quedó cancelada. Antes se decía «no la canceló»
+   * (crítica de Codex, 2026-12-22): quien la autorizaba creía que nada había pasado. Volver a llamar lee Kepler (`ya_estaba`)
+   * y no repite.
+   */
+  | { estado: 'en_duda'; motivo: string };
 
 export type ContadorEnKepler ={ ok: true; atrasado: boolean; contador: string; maximo: number } | { ok: false; motivo: string };
 
@@ -274,6 +280,8 @@ export class KeplerSolicitudGastoSinkAdapter implements OnModuleDestroy {
     } catch (err) {
       return { estado: 'rechazado', motivo: `Kepler ${e.sucursal} no responde: ${(err as Error).message}`, reintentable: true };
     }
+    // [PGP.265] Lo marca el paso justo antes del COMMIT: un error después de esto deja la cancelación EN DUDA.
+    let commitEnviado = false;
     try {
       await c.query('BEGIN');
       await c.query(`SET LOCAL lock_timeout = '5s'`);
@@ -304,6 +312,7 @@ export class KeplerSolicitudGastoSinkAdapter implements OnModuleDestroy {
           return { estado: 'rechazado', motivo: `Al cancelar, ${s.que} tocó ${r.rowCount} filas en lugar de ${s.esperadas}: alguien la cambió en Kepler a la vez; no se escribió nada`, reintentable: true };
         }
       }
+      commitEnviado = true;
       await c.query('COMMIT');
       this.logger.log(`Solicitud ${e.sucursal}-${e.folio} (${e.marca ?? 'capturada en Kepler'}) cancelada en Kepler desde la Suite`);
       return {
@@ -311,6 +320,10 @@ export class KeplerSolicitudGastoSinkAdapter implements OnModuleDestroy {
         original: { estado: f0.estado, iva: f0.iva, total: f0.total, saldo: f0.saldo, capturista: f0.capturista, fecha: f0.fecha, hora: f0.hora, marca: f0.marca || null, renglones },
       };
     } catch (err) {
+      if (commitEnviado) {
+        this.logger.error(`Solicitud ${e.sucursal}-${e.folio}: el COMMIT de la cancelación salió hacia Kepler y no hubo respuesta (${(err as Error).message}). EN DUDA: volver a intentarlo lee Kepler y no repite`);
+        return { estado: 'en_duda', motivo: (err as Error).message };
+      }
       await c.query('ROLLBACK').catch(() => undefined);
       return { estado: 'rechazado', motivo: `Kepler ${e.sucursal} no la canceló: ${(err as Error).message}`, reintentable: esReintentable(err) };
     } finally {
