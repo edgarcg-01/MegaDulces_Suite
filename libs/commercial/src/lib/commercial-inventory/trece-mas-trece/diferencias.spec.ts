@@ -201,8 +201,8 @@ describe('[ICR.RD1] la hora de corte (D33)', () => {
   });
 });
 
-describe('[ICR.RD1] el acta: tres condiciones, las tres medidas', () => {
-  it('con un reconteo vivo no cumple; resuelto todo y con la exactitud en la meta, cumple y se firma', () => {
+describe('[ICR.RD1] el acta: todo contado y el recuento terminado; la exactitud se reporta', () => {
+  it('con un reconteo vivo no cumple; resuelto todo, cumple y se firma', () => {
     const f = new Folio1313(cfg({ X: 10, W: 20 }));
     contarAnaquel(f, 'ana', 1, { '1': [['X', 14], ['W', 20]] });
     contarAnaquel(f, 'beto', 2, {});
@@ -210,9 +210,11 @@ describe('[ICR.RD1] el acta: tres condiciones, las tres medidas', () => {
     expect(antes.condiciones.map((c) => [c.numero, c.cumple])).toEqual([
       [1, true],
       [2, false],
-      [3, false],
+      [3, true], // [ICR.RD14] la exactitud es un reporte: medida, no compara contra ninguna meta
     ]);
+    expect(antes.condiciones.filter((c) => c.informativa).map((c) => c.numero)).toEqual([3]);
     expect(antes.cumple).toBe(false);
+    rechaza(() => f.firmar('edgar'), 'ACTA_NO_CUMPLE');
     recontar(f, 'rita', 'A|1|X', 10, 2);
     const a = f.acta();
     expect(a.exactitud).toMatchObject({ medida: true, inferior: 1, universo: 2, verificados: 2 });
@@ -221,14 +223,34 @@ describe('[ICR.RD1] el acta: tres condiciones, las tres medidas', () => {
     sinViolaciones(f);
   });
 
-  it('lo de Prevención no cuenta como verificado: la exactitud se dice como es', () => {
+  it('[ICR.RD14] lo de Prevención no cuenta como verificado, la exactitud se dice como es, y NO frena la firma', () => {
     const f = folioContado();
     recontar(f, 'rita', 'A|1|X', 8, 4);
     recontar(f, 'raul', 'B|1|X', 2, 5);
     // X, Y, W verificados; Z y V en Prevención.
     expect(f.exactitud()).toMatchObject({ medida: true, universo: 5, verificados: 3, sin_verificar: 2, inferior: 0.6 });
-    expect(f.acta().cumple).toBe(false);
+    const a = f.acta();
+    expect(a.condiciones[2]).toMatchObject({ numero: 3, nombre: 'Exactitud del inventario', informativa: true });
+    expect(a.condiciones[2].detalle).toMatch(/^60\.0 %: 3 de 5 productos/);
+    expect(a.cumple).toBe(true);
+    f.firmar('edgar');
+    sinViolaciones(f);
+  });
+
+  it('⛔ [ICR.RD14] un folio que nadie ha empezado (sin anaqueles en la cola) no cumple ni se firma', () => {
+    const f = new Folio1313({ ...cfg({ X: 10 }), anaqueles: [] });
+    const a = f.acta();
+    expect(a.condiciones[0]).toMatchObject({ cumple: false, detalle: 'nadie ha empezado a contar' });
+    expect(a.condiciones[1]).toMatchObject({ medida: false, cumple: false });
+    expect(a.exactitud).toMatchObject({ medida: false, inferior: null });
+    expect(a.cumple).toBe(false);
     rechaza(() => f.firmar('edgar'), 'ACTA_NO_CUMPLE');
+  });
+
+  it('[ICR.RD14] el 13+13 de cinco condiciones conserva su meta', () => {
+    const f = new Folio1313(cfg({ X: 10 }, PARAMETROS_13_13));
+    expect(f.acta().condiciones[2]).toMatchObject({ numero: 3, nombre: 'Exactitud del inventario, límite inferior ≥ 95 %' });
+    expect(f.acta().condiciones.some((c) => c.informativa)).toBe(false);
   });
 
   it('con anaqueles abiertos la exactitud NO está medida: no se pinta como cero', () => {

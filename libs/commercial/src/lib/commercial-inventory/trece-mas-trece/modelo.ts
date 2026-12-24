@@ -167,6 +167,8 @@ export interface CondicionActa {
   medida: boolean;
   cumple: boolean;
   detalle: string;
+  /** `[ICR.RD14]` Es un reporte: se dice en el acta y nunca frena la firma. */
+  informativa?: true;
 }
 
 export interface EstadoActa {
@@ -1309,12 +1311,18 @@ export class Folio1313 {
     const aciertos = this.ubicacionesQueCoinciden;
     const revisados = this.ubicacionesRecontadas;
     const universo = verificados + sinVerificar;
-    const medida = universo > 0 && this.todoCerrado();
+    const medida = this.anaqueles.size > 0 && universo > 0 && this.todoCerrado();
     return { medida, inferior: medida ? verificados / universo : null, verificados, sin_verificar: sinVerificar, universo, muestra: { aciertos, revisados } };
   }
 
-  /** `[ICR.RD1]` El acta del flujo de diferencias: tres condiciones, las tres medidas. */
+  /**
+   * `[ICR.RD1]` El acta del flujo de diferencias: todo contado y el recuento terminado o cerrado.
+   * ⭐ `[ICR.RD14]` (Edgar, 2026-12-24) *«quítalo como obligación y sólo hagámoslo como reporte de exactitud»*: la
+   * tercera dice la exactitud y no la compara con ninguna meta. Lo que pasó a Prevención ya siguió su camino.
+   * ⛔ Sin anaqueles en la cola nadie ha contado: «cero abiertos» no es «todos cerrados». La meta tapaba ese hueco.
+   */
   private actaDiferencias(): EstadoActa {
+    const empezo = this.anaqueles.size > 0;
     const abiertos = [...this.anaqueles].filter(([, a]) => !a.cerrado).map(([id]) => id);
     const sellos = [...(this.cfg.sellosPendientes ?? [])];
     const vivas = this.pendientes().filter((t) => t.tipo === 'diferencia');
@@ -1325,22 +1333,25 @@ export class Folio1313 {
         numero: 1,
         nombre: 'Todos los anaqueles cerrados',
         medida: true,
-        cumple: abiertos.length === 0 && sellos.length === 0,
-        detalle: [abiertos.length ? `abiertos: ${abiertos.join(', ')}` : '', sellos.length ? `sellos sin revisar: ${sellos.length}` : ''].filter(Boolean).join(' · ') || 'todos cerrados',
+        cumple: empezo && abiertos.length === 0 && sellos.length === 0,
+        detalle: [empezo ? '' : 'nadie ha empezado a contar', abiertos.length ? `abiertos: ${abiertos.join(', ')}` : '', sellos.length ? `sellos sin revisar: ${sellos.length}` : ''].filter(Boolean).join(' · ') || 'todos cerrados',
       },
       {
         numero: 2,
         nombre: 'Recuento de diferencias terminado o cerrado',
-        medida: abiertos.length === 0,
-        cumple: abiertos.length === 0 && vivas.length === 0 && enEspera.length === 0,
-        detalle: abiertos.length ? 'no se puede medir con anaqueles abiertos' : `${vivas.length} ubicaciones por recontar, ${enEspera.length} productos en espera, ${this.prevencion.size} productos a Prevención`,
+        medida: empezo && abiertos.length === 0,
+        cumple: empezo && abiertos.length === 0 && vivas.length === 0 && enEspera.length === 0,
+        detalle: !empezo ? 'nadie ha empezado a contar' : abiertos.length ? 'no se puede medir con anaqueles abiertos' : `${vivas.length} ubicaciones por recontar, ${enEspera.length} productos en espera, ${this.prevencion.size} productos a Prevención`,
       },
       {
         numero: 3,
-        nombre: `Exactitud del inventario ≥ ${(this.p.meta_exactitud * 100).toFixed(0)} %`,
+        nombre: 'Exactitud del inventario',
         medida: ex.medida,
-        cumple: ex.medida && ex.inferior !== null && ex.inferior >= this.p.meta_exactitud,
-        detalle: ex.medida ? `${(ex.inferior! * 100).toFixed(1)} % de los productos con conteo y Kepler iguales, o confirmados por el recuento` : 'no medida: falta contar',
+        cumple: ex.medida,
+        detalle: ex.medida
+          ? `${(ex.inferior! * 100).toFixed(1)} %: ${ex.verificados} de ${ex.universo} productos con conteo y Kepler iguales, o confirmados por el recuento`
+          : 'no medida: falta contar',
+        informativa: true,
       },
     ];
     return { cumple: condiciones.every((c) => c.medida && c.cumple), condiciones, exactitud: ex, excepciones_regla5: this.excepcionesRegla5() };

@@ -3807,6 +3807,7 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       {
         heading: 'El acta',
         entries: [
+          { term: 'En el recuento de diferencias', def: 'Para firmar bastan dos: todos los anaqueles cerrados, y el recuento de diferencias terminado o cerrado. La exactitud se reporta y no frena la firma. Lo que no se resolvió pasa a Prevención.' },
           { term: 'Las cinco condiciones', def: 'El acta se firma sólo si se cumplen las cinco: todos los anaqueles cerrados; recuentos, búsquedas y terceros conteos resueltos; exactitud de 95 % o más; nadie escalado con recuento pendiente; y el barrido hecho.' },
           { term: 'NO MEDIDA', def: 'La condición todavía no se puede calcular; por ejemplo, la exactitud sin muestra revisada. No es «cumple» ni «falta», y el acta no cumple mientras una esté así.' },
           { term: 'Exactitud, límite inferior', def: 'De los renglones revisados en la muestra, la parte que coincidió al recontarlos. Se toma el extremo bajo de su intervalo: con pocos renglones revisados el número sale más bajo.' },

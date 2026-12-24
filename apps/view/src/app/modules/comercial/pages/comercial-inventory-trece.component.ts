@@ -383,8 +383,8 @@ const SIGUE_EL_ROTO: Record<string, string> = {
             <h2 id="t13-acta" class="t13-h2">El acta</h2>
             <ol class="t13-conds">
               @for (c of e.acta.condiciones; track c.numero) {
-                <li [class.is-ok]="c.medida && c.cumple">
-                  <span class="t13-c-est" [class.is-mal]="c.medida && !c.cumple" [class.is-nm]="!c.medida">{{ textoDeCondicion(c) }}</span>
+                <li [class.is-ok]="c.medida && c.cumple && !c.informativa">
+                  <span class="t13-c-est" [class.is-mal]="c.medida && !c.cumple" [class.is-nm]="!c.medida" [class.is-rep]="c.medida && !!c.informativa">{{ textoDeCondicion(c) }}</span>
                   <span><b>{{ c.nombre }}</b><span class="t13-c-det"> · {{ c.detalle }}</span></span>
                 </li>
               }
@@ -596,6 +596,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
       .t13-c-est { flex: none; min-width: 6.5rem; font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; color: var(--ok-fg); }
       .t13-c-est.is-mal { color: var(--bad-fg); }
       .t13-c-est.is-nm { color: var(--warn-soft-fg); }
+      .t13-c-est.is-rep { color: var(--text-muted); }
       .t13-c-det { color: var(--text-muted); font-size: var(--fs-sm); }
       .t13-gente { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--sp-4); }
       .t13-motivos { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; flex-basis: 100%; }

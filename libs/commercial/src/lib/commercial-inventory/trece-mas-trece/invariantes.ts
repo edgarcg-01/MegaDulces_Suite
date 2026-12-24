@@ -295,7 +295,7 @@ function cerrarFlujo(
   }
   R.exactitud.universo = universo;
   R.exactitud.verificados = verificados;
-  R.exactitud.medida = universo > 0 && cerrado;
+  R.exactitud.medida = R.anaqueles.size > 0 && universo > 0 && cerrado;
   R.exactitud.inferior = R.exactitud.medida ? verificados / universo : null;
   R.prevencion = [...f.enPrevencion].sort();
   return R;
@@ -532,8 +532,8 @@ function revisarFirma(bitacora: readonly Evento[], i: number, ev: Extract<Evento
 }
 
 /**
- * `[ICR.RD1]` La firma del flujo de diferencias: las tres condiciones del acta, recalculadas. Lo de Prevención cuenta
- * como decidido (queda con lo de Kepler) y no como verificado.
+ * `[ICR.RD1]` La firma del flujo de diferencias, recalculada. Lo de Prevención cuenta como decidido (queda con lo de
+ * Kepler) y no como verificado. `[ICR.RD14]` La exactitud tiene que estar medida, pero no se le exige ninguna meta.
  */
 function revisarFirmaDelFlujo(R: Reconstruccion, i: number, ev: Extract<Evento, { e: 'firmar' }>, add: (r: Violacion['regla'], d: string) => void) {
   const prev = new Set(R.prevencion);
@@ -546,10 +546,10 @@ function revisarFirmaDelFlujo(R: Reconstruccion, i: number, ev: Extract<Evento, 
     return y <= 0 ? x > 0 : x === 0 || !igual(x, y);
   });
   const fallas: string[] = [];
+  if (!R.anaqueles.size) fallas.push('1: nadie ha contado');
   if (abiertos.length) fallas.push(`1: ${abiertos.length} anaqueles abiertos`);
   if (vivas.length || sinDecidir.length) fallas.push(`2: ${vivas.length} ubicaciones por recontar, ${sinDecidir.length} productos sin decidir`);
   if (!R.exactitud.medida) fallas.push('3: exactitud no medida');
-  else if ((R.exactitud.inferior ?? 0) < META) fallas.push(`3: exactitud ${(R.exactitud.inferior! * 100).toFixed(1)} % < meta`);
   if (ev.cumple && fallas.length) v8(add, i, fallas);
   if (!ev.cumple && !String(ev.forzada_motivo ?? '').trim()) add(8, `#${i} firma forzada SIN motivo`);
   // Regla 2: nada con Kepler en positivo pasa a cero sin un reconteo hecho (lo no encontrado va a Prevención con lo de Kepler).

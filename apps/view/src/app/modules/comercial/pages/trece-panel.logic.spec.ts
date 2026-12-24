@@ -53,6 +53,18 @@ describe('[ICR.13+13.O6.C3] el veredicto del acta', () => {
     expect(veredictoDelActa({ cumple: false, condiciones: todas() })).toMatchObject({ tono: 'no_medida', numero: null });
   });
 
+  it('[ICR.RD14] lo informativo no detiene el acta, no cuenta como condición y se lee donde se firma', () => {
+    const rep: CondicionActa13 = { numero: 3, nombre: 'Exactitud del inventario', medida: true, cumple: true, detalle: '60.0 %: 3 de 5 productos', informativa: true };
+    expect(veredictoDelActa({ cumple: true, condiciones: [c(1, true, true), c(2, true, true), rep] })).toEqual({
+      tono: 'cumple', titulo: 'El acta cumple sus 2 condiciones.', detalle: 'Exactitud del inventario 60.0 %: 3 de 5 productos', numero: null,
+    });
+    // Sin contar: detiene la 1, no la exactitud sin medir.
+    const sin = { ...rep, medida: false, cumple: false, detalle: 'no medida: falta contar' };
+    expect(veredictoDelActa({ cumple: false, condiciones: [sin, c(1, true, false, 'nadie ha empezado a contar'), c(2, false, false)] })).toMatchObject({ tono: 'falta', numero: 1 });
+    expect(textoDeCondicion(rep)).toBe('Reporte');
+    expect(textoDeCondicion(sin)).toBe('NO MEDIDA');
+  });
+
   it('cada condición se dice en palabras, nunca sólo con color', () => {
     expect(textoDeCondicion({ medida: true, cumple: true })).toBe('Cumple');
     expect(textoDeCondicion({ medida: true, cumple: false })).toBe('Falta');

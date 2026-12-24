@@ -27,14 +27,17 @@ export interface VeredictoDelActa {
  * es decir la causa, no el síntoma).
  */
 export function veredictoDelActa(acta: Pick<Estado13['acta'], 'cumple' | 'condiciones'> | null | undefined): VeredictoDelActa {
-  const condiciones = [...(acta?.condiciones ?? [])].sort((a, b) => a.numero - b.numero);
+  // `[ICR.RD14]` Lo informativo no detiene el acta ni cuenta como condición.
+  const condiciones = (acta?.condiciones ?? []).filter((c) => !c.informativa).sort((a, b) => a.numero - b.numero);
   if (!acta || condiciones.length === 0) {
     return { tono: 'no_medida', titulo: 'NO MEDIDA: el servidor no publicó las condiciones del acta.', detalle: null, numero: null };
   }
   const primera = condiciones.find((c) => !c.medida || !c.cumple);
   if (acta.cumple && !primera) {
     // `[ICR.RD3c]` Las que publica el servidor: 5 en el 13+13 de siempre, 3 en el de diferencias.
-    return { tono: 'cumple', titulo: `El acta cumple sus ${condiciones.length} condiciones.`, detalle: null, numero: null };
+    // Lo informativo medido se lee aquí mismo, donde se firma: quien firma ve con qué exactitud cierra.
+    const reporte = acta.condiciones.filter((c) => c.informativa && c.medida).map((c) => `${c.nombre} ${c.detalle}`).join(' · ');
+    return { tono: 'cumple', titulo: `El acta cumple sus ${condiciones.length} condiciones.`, detalle: reporte || null, numero: null };
   }
   if (!primera) {
     // El servidor dijo que no cumple y ninguna condición lo explica: se declara, no se adivina.
@@ -46,8 +49,9 @@ export function veredictoDelActa(acta: Pick<Estado13['acta'], 'cumple' | 'condic
 }
 
 /** El estado de una condición, en palabras (nunca sólo color). */
-export function textoDeCondicion(c: Pick<CondicionActa13, 'medida' | 'cumple'>): 'Cumple' | 'Falta' | 'NO MEDIDA' {
+export function textoDeCondicion(c: Pick<CondicionActa13, 'medida' | 'cumple' | 'informativa'>): 'Cumple' | 'Falta' | 'NO MEDIDA' | 'Reporte' {
   if (!c.medida) return 'NO MEDIDA';
+  if (c.informativa) return 'Reporte';
   return c.cumple ? 'Cumple' : 'Falta';
 }
 

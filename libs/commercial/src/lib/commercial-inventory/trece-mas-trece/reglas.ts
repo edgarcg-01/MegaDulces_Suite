@@ -35,7 +35,7 @@ export const PARAMETROS_13_13 = {
   alto_primeros: 5,
   alto_escalados: 4,
   alto_pausa_min: 15,
-  /** D-F3: exactitud del inventario, límite inferior ≥ 95 %. */
+  /** D-F3: exactitud del inventario, límite inferior ≥ 95 %. `[ICR.RD14]` Sólo en el flujo 0: el de diferencias la reporta y no la exige. */
   meta_exactitud: 0.95,
   /**
    * ⭐ `[ICR.RD1]` (D30–D33, Edgar 2026-12-14) ¿Qué flujo sigue el folio?

@@ -1180,7 +1180,7 @@ export class Recuento13Service {
         folio: { id: folio.id, folio: folio.folio, status: folio.status, sucursal: cab?.sucursal ?? null, es_prueba: cab?.es_prueba === true },
         pausa: pausada ? { hasta: iso(folio.paused_until)!, motivo: folio.paused_reason } : null,
         acta: actaLegible(acta, nombresDelActa),
-        firma: await this.leerFirma(trx, countId, folio.status, uid, tieneClaveDeFirma, acta.cumple, d.faltan.length === 0 && d.sobran.length === 0),
+        firma: await this.leerFirma(trx, countId, folio.status, uid, tieneClaveDeFirma, acta.cumple, d.faltan.length === 0 && d.sobran.length === 0, rec.a.cfg.parametros?.flujo_diferencias === 1),
         cierre: estadoDelCierre(folio.status, cab?.es_prueba === true, tieneClaveDeCierre),
         veredictos: r.folio.veredictos().map((v) => ({ user_id: v.persona, nombre: nombre(v.persona), ronda: v.ronda, errores: v.errores, veredicto: v.veredicto })),
         recuento_completo: {
@@ -1274,6 +1274,7 @@ export class Recuento13Service {
     tieneClave: boolean,
     actaCumple: boolean,
     motorAlDia: boolean,
+    deDiferencias: boolean,
   ): Promise<Firma13> {
     const f = (await trx('commercial.inventory_counts as c')
       .leftJoin('identity.users as u', 'u.id', 'c.captain_user_id')
@@ -1306,7 +1307,9 @@ export class Recuento13Service {
         : !motorAlDia
           ? 'El sistema no ha terminado de repartir los recuentos: toca «Actualizar» en un minuto.'
           : !actaCumple
-            ? 'El acta todavía no cumple sus 5 condiciones.'
+            ? deDiferencias
+              ? 'Falta cerrar anaqueles, o terminar o cerrar el recuento.'
+              : 'El acta todavía no cumple sus 5 condiciones.'
             : null;
     return {
       firmada: false, firmado_por: null, firmado_en: null, como: null, puede_firmar: motivo === null, motivo, capitan,
@@ -1384,7 +1387,9 @@ export class Recuento13Service {
         cumple: acta.cumple,
         forced_reason: conSalvedades ? escritas : null,
         exactitud_inferior: acta.exactitud.inferior,
-        exactitud_meta: (rec.a.cfg.parametros ?? PARAMETROS_13_13).meta_exactitud, // la misma meta con que el modelo juzgó
+        // La misma meta con que el modelo juzgó. `[ICR.RD14]` El de diferencias no exige ninguna: se guarda 0, también en
+        // los folios que se abrieron con 0.95 en sus parámetros (si no, `ck_inv_acts_cumple` rechaza la firma).
+        exactitud_meta: rec.a.cfg.parametros?.flujo_diferencias === 1 ? 0 : (rec.a.cfg.parametros ?? PARAMETROS_13_13).meta_exactitud,
         exactitud_medida: acta.exactitud.medida,
         conditions: JSON.stringify(acta.condiciones),
         created_by: uid,

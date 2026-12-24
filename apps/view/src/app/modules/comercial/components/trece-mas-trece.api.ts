@@ -114,6 +114,8 @@ export interface CondicionActa13 {
   medida: boolean;
   cumple: boolean;
   detalle: string;
+  /** `[ICR.RD14]` Un reporte (la exactitud del recuento de diferencias): se muestra y no frena la firma. */
+  informativa?: boolean;
 }
 
 export interface Estado13 {
