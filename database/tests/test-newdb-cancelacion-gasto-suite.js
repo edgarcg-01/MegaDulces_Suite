@@ -248,7 +248,7 @@ async function main() {
     const escribir = async (sol) => {
       const r = await g7.entregar(pedidoG7(sol));
       if (r.estado !== 'escrito') throw new Error(`G.7 no escribió el gasto de ${sol}: ${JSON.stringify(r)}`);
-      return { folio: r.folio, solicitud: sol, tablaPoliza: r.tablaPoliza, poliza: r.poliza };
+      return { folio: r.folio, solicitud: sol, tablaPoliza: r.tablaPoliza, poliza: r.poliza, sinIva: r.sinIva };
     };
     const doc = async (tipo, folio) => (await k.query(`SELECT btrim(c43) c43, c16::text c16, btrim(c67) c67 FROM md.kdm1 WHERE c1 = $1 AND c4 = $2 AND btrim(c6) = $3`, [SUC, tipo, folio])).rows[0];
     const acumulados = async () => {
@@ -281,6 +281,7 @@ async function main() {
         requested_on: hoy, status: 'validada', created_by: DUENA.full_name, aprobado_por: FIRMA.full_name, validated_by: FIRMA.full_name,
         sucursal: SUC, importe: 116, folio_solicitud: g.solicitud, kepler_request_status: 'written', kepler_request_mark: marcaDe(g.solicitud),
         kepler_expense_folio: g.folio, kepler_expense_policy: `${g.tablaPoliza}/D/${g.poliza}`, kepler_expense_status: 'written', kepler_expense_date: HOY,
+        kepler_expense_net_amount: g.sinIva,
       }).returning(['id']);
       ids.push(String(v.id));
       return String(v.id);
@@ -293,7 +294,7 @@ async function main() {
       return { g, vale, cid: p.id, pedida: p, antes };
     };
     const valeDe = (id) => knex('finance.expense_proofs').where({ id }).first('status', 'motivo_rechazo', 'validated_by', 'kepler_request_status',
-      'kepler_expense_status', 'kepler_expense_folio', 'kepler_expense_policy', 'kepler_expense_date', 'kepler_expense_note');
+      'kepler_expense_status', 'kepler_expense_folio', 'kepler_expense_policy', 'kepler_expense_date', 'kepler_expense_note', 'kepler_expense_net_amount');
     const peticion = (cid) => knex('finance.proposed_actions').where({ id: cid }).first('estado', 'decided_by', 'resultado', 'payload');
     const autorizar = (s, cid, quien) => http(s.decidir(cid, true, null, quien));
     const interruptor = (encendida, tope) => knex('commercial.kepler_push_switch').where({ tenant_id: T, sucursal: SUC, tipo: TIPO })
@@ -306,7 +307,8 @@ async function main() {
     const cerradoComoElLazo = (v, autoriza) => v.status === 'rechazada' && v.validated_by === autoriza
       && String(v.motivo_rechazo).startsWith(`${contratos.CANCELADA_EN_KEPLER_DESDE_LA_SUITE}: ${MOTIVO}`)
       && v.kepler_request_status === 'cancelled' && v.kepler_expense_status === 'cancelled'
-      && v.kepler_expense_folio === null && v.kepler_expense_policy === null && v.kepler_expense_date === null;
+      && v.kepler_expense_folio === null && v.kepler_expense_policy === null && v.kepler_expense_date === null
+      && v.kepler_expense_net_amount === null;
 
     // ── 1 ────────────────────────────────────────────────────────────────────────────────────────
     console.log('\n— 1. La petición: quien escribió el gasto pide cancelarla');
@@ -497,7 +499,7 @@ async function main() {
     check(r.st === 409 && (await peticion(F.cid)).payload.intento?.estado === 'en_duda', 'en duda', r);
     // Lo que hace el lazo de G.5 al ver en el ODS el gasto y la solicitud en C.
     await knex('finance.expense_proofs').where({ id: F.vale }).update({
-      kepler_expense_status: 'cancelled', kepler_expense_folio: null, kepler_expense_policy: null, kepler_expense_date: null, kepler_request_status: 'cancelled',
+      kepler_expense_status: 'cancelled', kepler_expense_folio: null, kepler_expense_policy: null, kepler_expense_date: null, kepler_expense_net_amount: null, kepler_request_status: 'cancelled',
     });
     await interruptor(false, 50);
     const espia = nuevo(new Cancelador(env));

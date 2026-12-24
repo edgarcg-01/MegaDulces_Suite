@@ -43,11 +43,14 @@ export interface ValeLeidoParaCancelar extends ValeParaCancelar {
   /** `[PGP.265]` La marca de la solicitud que escribió la Suite y la póliza del gasto (`kdc22612/D/33478`): qué gasto cancelar. */
   kepler_request_mark?: string | null;
   kepler_expense_policy?: string | null;
+  /** D8: lo que el gasto sumó a los cargos sin IVA del acreedor; `null` = no los sumó (los de antes de D8). */
+  kepler_expense_net_amount?: number | string | null;
 }
 
 export const COLUMNAS_DEL_VALE = [
   'id', 'status', 'origen', 'folio_solicitud', 'kepler_request_status', 'created_by', 'kepler_expense_status', 'kepler_expense_folio',
   'sucursal', 'proveedor', 'importe', 'motivo_rechazo', 'validated_by', 'validated_at', 'aprobado_por', 'kepler_request_mark', 'kepler_expense_policy',
+  'kepler_expense_net_amount',
 ] as const;
 
 /**

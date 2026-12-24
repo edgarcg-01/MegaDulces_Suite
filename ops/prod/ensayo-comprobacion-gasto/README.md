@@ -19,14 +19,27 @@ scp /ruta/ensayo-gasto.cjs superoot@192.168.0.222:/tmp/
 # en md: la URL viaja por stdin, nunca en la línea de comandos
 n=05; URL=$(kubectl -n prod get secret kepler-push -o jsonpath="{.data.KEPLER_PUSH_URL_$n}" | base64 -d)
 printf '%s\n%s\n' "$URL" '{"sucursal":"05","solicitud":"0000092"}' \
-  | docker run --rm -i --network host -v /tmp/ensayo-gasto.cjs:/e.cjs:ro node:22-alpine node /e.cjs
+  | sh ~/ops/prod/correr-pod.sh -i --red-host -v /tmp/ensayo-gasto.cjs:/e.cjs --entrypoint node @worker /e.cjs
 ```
+
+En `md` ya no hay Docker ni Node: `correr-pod.sh` corre el `.cjs` en un pod de un solo uso con la imagen del `worker`,
+le pasa la entrada, devuelve su código de salida y lo borra. Al final escribe `pod … terminated (Error)` siempre que el
+código no es 0: lo que vale es la salida del ensayo. Borrar después `/tmp/ensayo-gasto.cjs`.
 
 La solicitud tiene que ser real, en `A`, con todo su saldo, del mes en curso y sin gasto. Verde = `fallas: []`,
 `permisos` todos `true` y `control.igual: true` (contador, solicitud, gastos de la solicitud, máximo de la póliza D
-del mes, filas de `kdxe` y `kdcn26`: como estaban). Código 1 = fallas; 2 = el control falló.
+del mes, filas de `kdxe` y `kdcn26`, y el acumulado del acreedor en `kdxg`: como estaban). Código 1 = fallas; 2 = el
+control falló.
 
-**2026-11-20:** verde en 02, 04, 05 y 07 (las cuatro de una sola secuencia de póliza D, DG7).
+**Desde `[PGP.265]` D8** el escritor también suma a `kdxg` el cargo del mes sin IVA (`c10 + mes`). El ensayo ejerce esa
+suma, la compara contra la cuenta por pagar y la deshace; sale en `revisado.kdxg`. Un acreedor sin movimientos previos
+necesita además `INSERT` en `kdxg`: lo da `ops/prod/kepler-grants/pgp123_comprobacion_gasto.sql`, que hay que **volver a
+correr** en los servidores donde se aplicó antes del 2026-12-23.
+
+**2026-11-20:** verde en 02, 04, 05 y 07 (las cuatro de una sola secuencia de póliza D, DG7). Es anterior a D8.
+
+**2026-12-23, con D8:** verde en la 05, con un acreedor sin movimientos (su fila de `kdxg` nace con las dos columnas).
+Falta en las demás y con un acreedor que ya tenga fila.
 
 ## Encender una sucursal
 

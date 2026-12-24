@@ -85,7 +85,7 @@ export function columnaCargoKdxg(mes: number): string {
  * `[PGP.265]` La columna de `kdxg` con los cargos SIN IVA del acreedor en ese mes: `c11`–`c22` (el subtotal del cargo,
  * `kdxe.c11 − c13`). Medido en el ODS el 2026-12-23 (anexo de cancelación de gasto §3, punto 10; `AUD-DAT.48`): Kepler
  * la suma al capturar un gasto en 281 de 283 pares acreedor-mes, y la resta al cancelarlo (R0, `0010428`). El
- * escritor del gasto de la Suite no la sumaba hasta D8.
+ * escritor del gasto de la Suite la suma desde D8; el vale guarda cuánto (`kepler_expense_net_amount`).
  */
 export function columnaCargoSinIvaKdxg(mes: number): string {
   return `c${10 + mesValido(mes)}`;

@@ -125,9 +125,9 @@ const ESPERADO = { total: 116, acreedor: 'GA022', fecha: '2026-11-12' };
 const pedidoG7 = (solicitud) => ({
   sucursal: SUC, solicitud, fecha: HOY, capturadoEn: { fecha: HOY, hora: '18:05' }, formaPagoVale: '03', vale: `vale-${solicitud}`, tope_dia: null, esperado: ESPERADO,
 });
-/** Lo que el servicio le entrega al adaptador: el vale (lo que G.7 guardó en él), quién autoriza y cuándo. */
+/** Lo que el servicio le entrega al adaptador: el vale (lo que G.7 guardó en él, con su cargo sin IVA: D8), quién autoriza y cuándo. */
 const cancelacion = (vale, extra = {}) => ({
-  sucursal: SUC, vale: { marca: MARCA, dueno: 'ana', ...vale }, autoriza: 'beto', hoy: HOY, hora: '19:00', pagosEnLaSuite: [], sinIva: null, ...extra,
+  sucursal: SUC, vale: { marca: MARCA, dueno: 'ana', ...vale }, autoriza: 'beto', hoy: HOY, hora: '19:00', pagosEnLaSuite: [], sinIva: vale.sinIva ?? null, ...extra,
 });
 
 async function main() {
@@ -203,7 +203,7 @@ async function main() {
     const escribir = async (sol) => {
       const r = await g7.entregar(pedidoG7(sol));
       if (r.estado !== 'escrito') throw new Error(`G.7 no escribió el gasto de ${sol}: ${JSON.stringify(r)}`);
-      return { folio: r.folio, solicitud: sol, tablaPoliza: r.tablaPoliza, poliza: r.poliza };
+      return { folio: r.folio, solicitud: sol, tablaPoliza: r.tablaPoliza, poliza: r.poliza, sinIva: r.sinIva };
     };
 
     const contador = async () => (await k.query(`SELECT btrim(c4) c4 FROM md.sqliov WHERE c1 = 'KFXA1001.05'`)).rows[0].c4;

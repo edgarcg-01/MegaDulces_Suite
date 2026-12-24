@@ -331,10 +331,26 @@ solicitud, los renglones de la póliza y la fila del acreedor. También se cuent
     - Pruebas: `cancelacion-con-gasto.spec.ts` (31; 3 mutantes en rojo), `cancelacion-con-gasto.modulo.spec.ts` (el módulo le
       da el adaptador al servicio; su mutante en rojo), `database/tests/test-newdb-cancelacion-gasto-suite.js` (62 casos;
       3 mutantes del servicio en rojo) y la de `[PGP.122.23]`, sin cambios, en verde (76).
-    - **D8 sigue fuera**: el servicio le da `sinIva: null` al adaptador. Encender pide D8, los permisos y el ensayo en las 9,
-      el renglón de la sucursal y `KEPLER_GASTO_CANCELACION` en el servidor.
-- **D8, antes de encender** — el escritor del gasto (`kepler-gasto-sink.adapter.ts`) suma el subtotal a `kdxg`
-  `c10 + mes`, como Kepler, y lo deja dicho en el vale; con su ensayo `ROLLBACK`.
+    - **D8 quedó fuera de C2b** y va aparte (abajo). Encender pide D8, los permisos y el ensayo en las 9, el renglón de la
+      sucursal y `KEPLER_GASTO_CANCELACION` en el servidor.
+- **D8, antes de encender** (🧪 probado, 2026-12-23) — el escritor del gasto (`kepler-gasto-sink.adapter.ts`) suma a `kdxg`
+  `c10 + mes` el cargo sin IVA (`kdxe.c11 − c13`), como Kepler, en la misma sentencia que el cargo del mes:
+  - ⚠️ **No tiene interruptor propio.** El escritor ya está encendido, así que D8 cambia lo que se escribe en Kepler desde que
+    se despliega. Por eso el ensayo `ROLLBACK` de `ops/prod/ensayo-comprobacion-gasto/` va **antes** de soltarlo. También
+    aplica a las comisiones de terminal y a las compras con tarjeta, que usan el mismo escritor.
+  - El vale guarda lo que sumó en `kepler_expense_net_amount` (migración `20261223194040`), junto con la póliza y sólo cuando
+    Kepler confirmó. `NULL` = no lo sumó: los 901 gastos de antes se quedan así (D8b).
+  - La cancelación resta exactamente eso. Si el vale y la cuenta por pagar no dicen lo mismo, se rechaza sin escribir.
+  - **Límite:** la resta exige que la columna alcance. Un acreedor que ya venía en negativo (D8b) puede frenar la cancelación
+    de un gasto nuevo suyo; se rechaza, no se fuerza.
+  - `pgp123_comprobacion_gasto.sql` no daba `INSERT` en `kdxg`, que el escritor pide desde `[PGP.172]` para un acreedor sin
+    movimientos: sólo lo daba `eca11_nota_sat.sql`. Corregido en el archivo. La 05 ya lo tiene; **NO MEDIDO** en los otros 8.
+  - Pruebas: `database/tests/test-newdb-gasto-cargo-sin-iva.js` (13 casos, 4 mutantes en rojo) y dos specs. Con permiso
+    de Edgar se corrigieron tres que ya existían: las dos de la cancelación, para que pasen lo que guardó el vale, y la del
+    escritor, que no arrancaba desde que se movieron los módulos de Kepler.
+  - **Ensayo en el Kepler vivo de la 05 (2026-12-23): verde.** Con una solicitud real de un acreedor sin movimientos: su fila
+    nace con las dos columnas, sin fallas, con los permisos completos y el control igual. **NO MEDIDO** en el Kepler vivo:
+    un acreedor que ya tiene fila (sí en la prueba) y las otras 8 sucursales.
 - **C3** — en Aprobación › Solicitudes · cancelaciones:
   - «Autorizar», en una petición con gasto vivo, dice qué va a cancelar (gasto, póliza y solicitud) y pide confirmación.
   - Una petición en curso o en duda sigue a la vista: no desaparece de la lista (skill `diseno`).
