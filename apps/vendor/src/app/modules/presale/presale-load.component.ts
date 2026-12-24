@@ -3,9 +3,9 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subscription, catchError, forkJoin, of } from 'rxjs';
+import { EMPTY, Subject, Subscription, catchError, forkJoin, of, switchMap, timer } from 'rxjs';
 import { SelectModule } from 'primeng/select';
-import { coincideBusqueda } from '@megadulces/ui-web';
+import { coincideBusqueda, normalizarBusqueda } from '@megadulces/ui-web';
 import { MEDIO_EN_ENTREGA_TXT, hojaConGastos, importeEstricto, sumaMedios, warehouseName } from '@megadulces/contracts';
 import type {
   HojaConGastos,
@@ -16,6 +16,7 @@ import type {
   PresaleCandidate,
   PresaleFieldOrderDetail,
   PresaleFieldResponse,
+  PresaleGuideSearchResponse,
   PresaleOrderRow,
   PresaleStage,
 } from '@megadulces/contracts';
@@ -92,8 +93,34 @@ const dm = (v: string | null | undefined): string => {
         <!-- [MCP.80] En «Pedidos» va primero lo que puede llevar; las guías, debajo. Sin pedidos por llevar, las guías suben. -->
         @if (!pedidosPrimero()) { <ng-container [ngTemplateOutlet]="guias"></ng-container> }
         <ng-template #guias>
-        @if (d.mine.length) {
-          <h2 class="pl-h2">Mis guías de hoy</h2>
+        @if (enPedidos()) {
+          <h2 class="pl-h2">{{ buscandoGuias() ? 'Mis guías' : 'Mis guías de hoy' }}</h2>
+          <!-- [MCP.84] Las de cualquier día, por palabras. Mientras busca, los resultados toman el lugar de las de hoy. -->
+          <input class="pl-q" type="search" [ngModel]="qGuia()" (ngModelChange)="buscarGuia($event)" maxlength="80" enterkeyhint="search" autocomplete="off"
+                 placeholder="Buscar guía: folio, cliente o fecha" aria-label="Buscar en tus guías de cualquier día" />
+          @if (buscandoGuias()) {
+            <div aria-live="polite">
+            @if (errGuias(); as e) {
+              <div class="pl-msg bad">{{ e }} <button type="button" class="pl-quitar" (click)="rebuscarGuias()">Reintentar</button></div>
+            } @else if (guiasHalladas(); as r) {
+              @for (g of r.data; track g.id) {
+                <details class="pl-guia pl-hallada" [class.impresa]="g.status !== 'abierta'" [open]="r.data.length === 1">
+                  <summary>
+                    <span class="pl-o-main"><b class="mono">{{ g.folio }}</b>
+                      <span class="pl-hallada-s">{{ fechaGuia(g.business_date) }} · {{ nombreSucursal(g.branch) }}</span>
+                      <span class="pl-hallada-s">{{ enCarga(g.orders) }} {{ enCarga(g.orders) === 1 ? 'pedido' : 'pedidos' }} · <span class="num">{{ money(g.total) }}</span></span></span>
+                    <span class="pl-tag" [class.ok]="g.status !== 'abierta'">{{ estadoGuia(g) }}</span>
+                    <i class="pi pi-chevron-down" aria-hidden="true"></i>
+                  </summary>
+                  <ng-container *ngTemplateOutlet="cuerpo; context: { $implicit: g }"></ng-container>
+                </details>
+              } @empty { <p class="pl-src muted pl-sin">Ninguna guía tuya tiene «{{ qGuia().trim() }}». Prueba con menos palabras.</p> }
+              @if (r.truncated) { <p class="pl-src muted pl-sin">Se muestran las {{ r.limit }} más recientes. Escribe otra palabra para encontrar la que buscas.</p> }
+            } @else { <p class="pl-src muted pl-sin">Buscando…</p> }
+            </div>
+          } @else if (!d.mine.length) { <p class="pl-src muted pl-sin">Hoy no llevas guías.</p> }
+        } @else if (d.mine.length) { <h2 class="pl-h2">Mis guías de hoy</h2> }
+        @if (d.mine.length && !buscandoGuias()) {
           @if (porRecolectar().length) {
             <div class="pl-rec" role="note">
               <i class="pi pi-directions" aria-hidden="true"></i>
@@ -109,8 +136,14 @@ const dm = (v: string | null | undefined): string => {
             <section class="pl-guia" [class.impresa]="g.status !== 'abierta'">
               <div class="pl-guia-h">
                 <div><b class="mono">{{ g.folio }}</b><span class="muted"> · {{ g.sales_route }} · {{ nombreSucursal(g.branch) }}</span></div>
-                <span class="pl-tag" [class.ok]="g.status !== 'abierta'">{{ g.status === 'liquidada' ? 'Liquidada' : g.status === 'impresa' ? 'Impresa' : 'Por imprimir' }}</span>
+                <span class="pl-tag" [class.ok]="g.status !== 'abierta'">{{ estadoGuia(g) }}</span>
               </div>
+              <ng-container *ngTemplateOutlet="cuerpo; context: { $implicit: g }"></ng-container>
+            </section>
+          }
+        }
+        </ng-template>
+        <ng-template #cuerpo let-g>
               @for (o of ordenados(g.orders); track o.order_id) {
                 <div class="pl-guia-o" [class.hecho]="o.status !== 'cargado'">
                   <div class="pl-o-main">
@@ -183,9 +216,6 @@ const dm = (v: string | null | undefined): string => {
               @if (enPedidos() && g.status !== 'abierta' && (d.expenses_enabled || g.expenses?.length)) {
                 <app-presale-gastos [guia]="g" [sucursal]="sucursal()" (guardado)="aplicar($event)"></app-presale-gastos>
               }
-            </section>
-          }
-        }
         </ng-template>
 
         <h2 class="pl-h2">{{ enPedidos() ? 'Llevar pedidos' : 'Para llevar' }}</h2>
@@ -391,6 +421,12 @@ const dm = (v: string | null | undefined): string => {
     .pl-msg.bad { border-left:3px solid var(--bad-fg); }
     .pl-guia { border:1px solid var(--border-color); border-left:3px solid var(--warn-fg); border-radius:12px; background:var(--card-bg); padding:.6rem .75rem; margin-bottom:.6rem; }
     .pl-guia.impresa { border-left-color:var(--ok-fg); }
+    .pl-hallada > summary { min-height:2.75rem; display:flex; align-items:center; gap:.5rem; cursor:pointer; list-style:none; font-size:var(--fs-body); }
+    .pl-hallada > summary::-webkit-details-marker { display:none; }
+    .pl-hallada[open] > summary .pi { transform:rotate(180deg); }
+    .pl-hallada > summary:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }
+    .pl-hallada-s { display:block; font-size:var(--fs-xs); color:var(--text-muted); }
+    .pl-sin { margin:.25rem 0 .75rem; }
     .pl-guia-h { display:flex; justify-content:space-between; align-items:center; gap:.5rem; font-size:var(--fs-body); }
     .pl-tag { font-size:var(--fs-micro); font-weight:700; padding:.15rem .5rem; border-radius:999px; background:var(--warn-soft-bg); color:var(--warn-soft-fg); }
     .pl-tag.ok { background:var(--ok-soft-bg); color:var(--ok-soft-fg); }
@@ -541,7 +577,7 @@ export class PresaleLoadComponent implements OnInit {
     (this.data()?.payment_media ?? []).filter((m): m is MedioEnEntrega => m in MEDIO_EN_ENTREGA_TXT));
   readonly mediosHoja: MedioEnEntrega[] = ['tarjeta', 'creditos', 'cheques'];
   /** La hoja de cada guía: lo que entrega en caja, por medio. Una sola suma, la de contracts. */
-  readonly hojas = computed(() => new Map((this.data()?.mine ?? []).map((g) => [g.id, hojaConGastos(g.orders, g.expenses)] as const)));
+  readonly hojas = computed(() => new Map([...(this.data()?.mine ?? []), ...(this.guiasHalladas()?.data ?? [])].map((g) => [g.id, hojaConGastos(g.orders, g.expenses)] as const)));
   /** Los importes por medio, ya validados. `mal` = alguno no es un importe. */
   readonly mediosNum = computed<{ ok: MediosDeclarados; mal: boolean }>(() => {
     const ok: MediosDeclarados = {};
@@ -606,13 +642,19 @@ export class PresaleLoadComponent implements OnInit {
   private readonly recientes = computed(() => juntarGrupos([...this.visibles()].sort((a, b) =>
     (b.requested_delivery_date ?? '').localeCompare(a.requested_delivery_date ?? '') || a.code.localeCompare(b.code))));
   readonly listos = computed(() => separar(this.recientes(), this.data()?.today ?? '').listos);
-  readonly pedidosPrimero = computed(() => this.enPedidos() && !!this.data()?.available.length);
+  readonly pedidosPrimero = computed(() => this.enPedidos() && (!!this.data()?.available.length || !this.data()?.mine.length));
   readonly enAlmacen = computed(() => separar(this.recientes(), this.data()?.today ?? '').enAlmacen);
   /** `[MCP.81]` Lo viejo, aparte (sin la búsqueda de aquí): lo pinta «Rezagados». */
   readonly rezagados = computed(() => {
     const s = separar(this.data()?.available ?? [], this.data()?.today ?? '');
     return { vencidos: s.vencidos, cobrados: s.cobradosSinLlevar };
   });
+  // [MCP.84] Buscador de mis guías de cualquier día.
+  readonly qGuia = signal('');
+  readonly buscandoGuias = computed(() => this.enPedidos() && normalizarBusqueda(this.qGuia()).replace(/[^a-z0-9]/g, '').length >= 2);
+  readonly guiasHalladas = signal<PresaleGuideSearchResponse | null>(null);
+  readonly errGuias = signal<string | null>(null);
+  private readonly pedirGuias = new Subject<number>();
   /** `[MCP.81]` Lo que ella desmarcó: al actualizar no se le vuelve a marcar. */
   private readonly desmarcados = signal<ReadonlySet<string>>(new Set());
   /** `[MCP.81]` El pedido del que se está confirmando «cobré en efectivo». */
@@ -634,6 +676,15 @@ export class PresaleLoadComponent implements OnInit {
   );
 
   ngOnInit(): void {
+    this.pedirGuias.pipe(
+      switchMap((espera) => timer(espera)),
+      switchMap(() => !this.buscandoGuias() ? EMPTY : this.api.buscarGuias(this.qGuia().trim()).pipe(
+        catchError((e: HttpErrorResponse) => {
+          this.errGuias.set(esSinSenal(e) ? 'Para buscar guías necesitas señal.' : 'No se pudo buscar.');
+          return EMPTY;
+        }))),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe((r) => { this.errGuias.set(null); this.guiasHalladas.set(r); });
     this.destroyRef.onDestroy(() => { this.sub?.unsubscribe(); this.subDet?.unsubscribe(); });
     // [MCP.40.4.7] Primero sus sucursales, para pedir la lista ya de la que le toca: la que eligió la vez pasada y,
     // si no, la de su ficha; las dos, sólo si están en su alcance. Si no se pueden leer, la lista sale como antes:
@@ -663,6 +714,22 @@ export class PresaleLoadComponent implements OnInit {
     this.msg.set(null);
     this.cambiando.set(true);
     this.reload();
+  }
+
+  buscarGuia(q: string): void {
+    this.qGuia.set(q);
+    this.guiasHalladas.set(null);
+    this.errGuias.set(null);
+    this.pedirGuias.next(300);
+  }
+
+  /** Lo mismo otra vez: al reintentar, o porque cambió una guía. */
+  rebuscarGuias(): void { this.pedirGuias.next(0); }
+
+  fechaGuia(v: string): string { return dm(v) + '/' + v.slice(0, 4); }
+
+  estadoGuia(g: LoadGuide): string {
+    return g.status === 'liquidada' ? 'Liquidada' : g.status === 'impresa' ? 'Impresa' : 'Por imprimir';
   }
 
   reload(): void {
@@ -987,6 +1054,7 @@ export class PresaleLoadComponent implements OnInit {
       for (const p of separar(d.available, d.today).listos) if (sel.size < MAX_POR_VEZ && !this.desmarcados().has(p.id)) sel.add(p.id);
     }
     this.sel.set(sel);
+    if (this.buscandoGuias()) this.rebuscarGuias();
   }
 
   /** La sucursal por su nombre (`warehouseName`, el de toda la app); si no la conoce, el que dio el servidor. */

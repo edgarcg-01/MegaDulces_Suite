@@ -8,7 +8,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Knex } from 'knex';
-import { TenantKnexService, TenantContextService, ScopeService, branchName, branchKeySql, parseScopeParam } from '@megadulces/platform-core';
+import { TenantKnexService, TenantContextService, ScopeService, applySmartSearch, branchName, branchKeySql, parseScopeParam } from '@megadulces/platform-core';
 import {
   DENOMINACIONES_MXN, INCIDENCIAS_LIQUIDACION, MEDIOS_EN_ENTREGA, MEDIOS_LIQUIDACION, cuadreContraKepler, denomDe, motivosParaLiquidar,
   sumaGastos, sumaMedios, totalDenominaciones, validarMediosDeclarados, type MediosDeclarados,
@@ -27,6 +27,7 @@ import type {
   PresaleDeliverRequest,
   PresaleFieldOrderDetail,
   PresaleFieldResponse,
+  PresaleGuideSearchResponse,
   PresaleNotDeliveredRequest,
   PresaleOrderRow,
 } from '@megadulces/contracts';
@@ -34,6 +35,7 @@ import { relojMx } from '../warehouse-orders/warehouse-orders.engine';
 import { etiquetaRutas } from './load-guide.rutas';
 import { AnexoVentaService } from '../commercial-sales-documents/anexo-venta.service';
 import { PresaleControlService } from './presale-control.service';
+import { textoDeBusqueda } from '../presale-picking/buscar-pedidos';
 import { htmlGuiaCarga, htmlGuiaTicket, pieGuiaCarga, type LoadGuideSnapshot } from './load-guide.pdf';
 import { htmlLiquidacion, htmlLiquidacionTicket, pieLiquidacion, type LiquidationSnapshot } from './load-guide-liquidation.pdf';
 import {
@@ -61,6 +63,18 @@ const MAX_GUIAS_LIQUIDACION = 30;
 const MAX_PIEZAS = 100_000;
 /** `[MCP.83]` El medio con el que la caja cuenta los gastos de ruta. */
 export const MEDIO_GASTOS = 'retiros';
+/** `[MCP.84]` Guías que devuelve el buscador; si hubo más, la respuesta lo dice. */
+const TOPE_BUSQUEDA = 20;
+/** `[MCP.84]` Lo que se busca de una guía y no está en su renglón: la fecha como se dice y se escribe, y sus pedidos. */
+const TEXTO_DE_LA_GUIA_SQL = `CROSS JOIN LATERAL (
+    SELECT to_char(g.business_date, 'YYYY-MM-DD DD/MM/YYYY FMDD/FMMM/YYYY FMDD') || ' de ' ||
+           (ARRAY['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'])[extract(month FROM g.business_date)::int] AS fecha,
+           (SELECT string_agg(concat_ws(' ', bo.code, bc.name, bc.erp_customer_code, bl.delivered_folio_digital), ' ')
+              FROM commercial.load_guide_orders bl
+              JOIN commercial.orders bo ON bo.id = bl.order_id AND bo.tenant_id = bl.tenant_id
+              LEFT JOIN commercial.customers bc ON bc.id = bo.customer_id AND bc.tenant_id = bo.tenant_id
+             WHERE bl.guide_id = g.id AND bl.tenant_id = g.tenant_id AND bl.status <> 'quitado') AS pedidos
+  ) bt`;
 const c2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Quién pide, según `RolesGuard` (permisos y roles FRESCOS, no los del token). */
@@ -163,6 +177,17 @@ export class LoadGuideService {
     const r = await this.campo(query, quien);
     const reglas = await this.tk.run((trx) => this.reglasLiquidacion(trx));
     return { ...r, payment_media: this.mediosEnRuta(reglas), expenses_enabled: reglas.media.includes(MEDIO_GASTOS) };
+  }
+
+  /**
+   * `[MCP.84]` Sus guías de cualquier día, por palabras (el motor de «Mis pedidos», `[MCP.28]`): folio de guía, de
+   * liquidación, de pedido o de ticket; cliente, ruta y fecha («24 dic», «24/12»). Sólo las de quien pregunta.
+   */
+  async buscarMias(q: unknown): Promise<PresaleGuideSearchResponse> {
+    const buscar = textoDeBusqueda(q);
+    const riderId = this.usuario();
+    const guias = await this.tk.run((trx) => this.guias(trx, { riderId, buscar, tope: TOPE_BUSQUEDA + 1, branches: null }));
+    return { data: guias.slice(0, TOPE_BUSQUEDA), limit: TOPE_BUSQUEDA, truncated: guias.length > TOPE_BUSQUEDA };
   }
 
   /** Pesca pedidos: los agrega a su guía abierta de hoy de esa sucursal y ruta (la crea si no hay). */
@@ -1302,6 +1327,8 @@ export class LoadGuideService {
        * pedidos son partes de pedidos agrupados cuyo principal es de `branches` — que esta caja liquida.
        */
       conRecoleccion?: boolean;
+      /** `[MCP.84]` Lo escrito en el buscador, ya validado, y cuántas filas traer. */
+      buscar?: string; tope?: number;
     },
   ): Promise<LoadGuide[]> {
     let qb = trx('commercial.load_guides as g')
@@ -1318,6 +1345,10 @@ export class LoadGuideService {
     if (f.id) qb = qb.where('g.id', f.id);
     if (f.ids) qb = qb.whereIn('g.id', f.ids);
     if (f.riderId) qb = qb.where('g.rider_user_id', f.riderId);
+    if (f.buscar) {
+      qb = qb.joinRaw(TEXTO_DE_LA_GUIA_SQL);
+      applySmartSearch(qb, f.buscar, { columns: ['g.folio', 'g.sales_route', 'lq.folio', 'bt.fecha', 'bt.pedidos'], fuzzy: false, wholeWordUpTo: 2 });
+    }
     if (f.fecha) {
       const fecha = f.fecha;
       qb = qb.where((w) => {
@@ -1386,7 +1417,7 @@ export class LoadGuideService {
       )
       // Lo más reciente primero: si se acumulara rezago, el tope de filas corta lo VIEJO, nunca lo de hoy.
       .orderBy([{ column: 'g.business_date', order: 'desc' }, { column: 'g.branch' }, { column: 'g.sales_route' }, { column: 'g.created_at' }])
-      .limit(300)) as GuideRow[];
+      .limit(f.tope ?? 300)) as GuideRow[];
     if (!rows.length) return [];
 
     // `[MCP.6]` Todo lo que se llevó en la guía: en camino, entregado y lo que volvió sin entregarse
