@@ -403,8 +403,12 @@ export class CommercialCommissionsService {
       const escalas = await trx('commercial.commission_scales')
         .whereNull('deleted_at')
         .orderBy('valid_from', 'desc')
-        .select('id', 'code', 'nombre', 'valid_from', 'valid_to', 'familia',
-          'base_field', 'gate_field', 'share_supervisor_pct', 'piso_chofer_venta', 'notes');
+        // [RD.C3.18] Las fechas salen en texto de la base: pg entrega un `date` como `Date`, y
+        // `String(Date)` («Thu Jan 01…») dejaba `vigente` en falso para TODAS las versiones.
+        .select('id', 'code', 'nombre',
+          trx.raw(`to_char(valid_from, 'YYYY-MM-DD') AS valid_from`),
+          trx.raw(`to_char(valid_to, 'YYYY-MM-DD') AS valid_to`),
+          'familia', 'base_field', 'gate_field', 'share_supervisor_pct', 'piso_chofer_venta', 'notes');
       const ids = escalas.map((e: any) => e.id);
       const tiers = ids.length
         ? await trx('commercial.commission_scale_tiers')
@@ -423,8 +427,8 @@ export class CommercialCommissionsService {
       return {
         escalas: escalas.map((e: any) => ({
           ...e,
-          vigente: !!e.valid_from && String(e.valid_from).slice(0, 10) <= hoy
-            && (!e.valid_to || String(e.valid_to).slice(0, 10) > hoy),
+          // La misma regla que `escalaVigente` (el motor): `valid_to` es el primer día que ya no rige.
+          vigente: !!e.valid_from && e.valid_from <= hoy && (!e.valid_to || e.valid_to > hoy),
           tiers: tiers.filter((t: any) => t.scale_id === e.id),
         })),
         /** La primera fecha desde la que se puede estrenar una escala nueva. */
