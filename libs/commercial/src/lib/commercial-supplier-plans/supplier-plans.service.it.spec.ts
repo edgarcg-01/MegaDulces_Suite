@@ -385,11 +385,13 @@ suite(titulo, () => {
       agreements_signed: 3, agreements_signed_without_amount: 1, agreements_fulfilled: 1, agreements_not_fulfilled: 1,
       signed_pct: 35.9, fulfilled_pct: 10.3, lines_active: 2, pending_commit_cents: null,
     });
-    const marzo = d.lines.find((l) => l.id === id['marzo']) as Record<string, unknown>;
-    expect(marzo).toMatchObject({ month_label: 'marzo de 2027', amount_cents: '1500000' });
-    expect(marzo['progress']).toMatchObject({ committed_cents: '1500000', signed_cents: '700000', signed_pct: 46.7, fulfilled_pct: 13.3 });
-    expect((marzo['agreements'] as unknown[]).length).toBe(2);
-    expect((d.lines.find((l) => l.id === id['abril']) as Record<string, unknown>)['progress']).toMatchObject({ committed_cents: null });
+    const marzo = d.lines.find((l) => l.id === id['marzo']);
+    // Las fechas no dependen de la zona del proceso: el CI corre en UTC y antes leía el 1 de marzo como 28 de febrero.
+    expect(marzo).toMatchObject({ month: '2027-03-01', month_label: 'marzo de 2027', amount_cents: '1500000' });
+    expect(marzo?.agreements?.map((a) => a.vigencia_desde).sort()).toEqual(['2027-03-05', '2027-03-10']);
+    expect(marzo?.progress).toMatchObject({ committed_cents: '1500000', signed_cents: '700000', signed_pct: 46.7, fulfilled_pct: 13.3 });
+    expect(marzo?.agreements?.length).toBe(2);
+    expect(d.lines.find((l) => l.id === id['abril'])?.progress).toMatchObject({ committed_cents: null });
     expect(d.agreements_without_line_count).toBe(1);
     // Mismo instante (la misma transacción): el orden entre ellos no se compara.
     expect(d.files?.map((f) => f.kind).sort()).toEqual(['aceptacion', 'ajuste']);
@@ -420,7 +422,7 @@ suite(titulo, () => {
   it('las listas de captura traen la temporada y la campaña de la prueba, y los canales y apoyos de la base', async () => {
     const c = await svc.catalogos();
     expect(c.seasons.map((s) => s.id)).toContain(id['temporada']);
-    expect(c.campaigns.map((s) => s.id)).toContain(id['camp']);
+    expect(c.campaigns.find((s) => s.id === id['camp'])).toMatchObject({ start_date: '2027-02-01', end_date: '2027-03-31' });
     expect(c.activities.map((a) => a.id)).toContain(id['top']);
     expect(c.channels).toEqual(['punto_venta', 'rd_vecinal', 'mayoreo', 'todos']);
     expect(c.support_types).toEqual(['dinero', 'producto', 'promocional']);

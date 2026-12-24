@@ -1,9 +1,29 @@
 import { Injectable, BadRequestException, NotFoundException, ConflictException, ServiceUnavailableException, Logger } from '@nestjs/common';
 import type { Knex } from 'knex';
-import { pesosACentavos } from '@megadulces/contracts';
+import {
+  DINERO_DEL_PLAN,
+  pesosACentavos,
+  type AcuerdoLigadoAlPlan,
+  type AjusteAgregado,
+  type ApoyoRenglonPlan,
+  type AvancePlanProveedor,
+  type BandejaDePlanes,
+  type BorradorGuardado,
+  type CambioDeEstadoDelPlan,
+  type CanalRenglonPlan,
+  type CatalogosDelPlan,
+  type CifrasDelPlan,
+  type ConteosDelPlan,
+  type DetalleDelPlan,
+  type EvidenciaDelPlan,
+  type EvidenciaPlanTipo,
+  type PlanAbierto,
+  type RenglonCancelado,
+  type RenglonDelPlan,
+  type TotalesDePlanes,
+} from '@megadulces/contracts';
 import { TenantKnexService, TenantContextService, ObjectStorageService, todayMx, cambiarEstado, historialDeEstados } from '@megadulces/platform-core';
 import { revisarArchivoMkt } from '../commercial-promo-agreements/promo-agreements.archivo';
-import { soloFecha } from '../commercial-promo-agreements/promo-agreements.mapper';
 import type { AgreementStatus } from '../commercial-promo-agreements/promo-agreements.mapper';
 import {
   ANIO_MAXIMO,
@@ -49,9 +69,6 @@ const RENGLON = 'commercial.mkt_supplier_plan_lines';
 const EVIDENCIA = 'commercial.mkt_supplier_plan_files';
 const ACUERDO = 'commercial.promo_agreements';
 
-/** Cómo viaja el dinero de esta API: centavos de peso, antes de IVA (D41, D42). */
-export const DINERO_DEL_PLAN = { currency: 'MXN', before_vat: true, unit: 'centavos' } as const;
-
 /** Lo que multer entrega (sin depender de `Express.Multer`). */
 export interface ArchivoSubidoPlan {
   buffer: Buffer;
@@ -91,6 +108,28 @@ function exigirQuien(u: UsuarioPlan): string {
 
 const texto = (v: unknown): string => (v === null || v === undefined ? '' : String(v).trim());
 const centavos = (v: unknown): string => pesosACentavos(String(v)).toString();
+/** Una marca de tiempo de la base, como texto ISO: el JSON dice lo mismo que el contrato. */
+const iso = (v: unknown): string | null => (v instanceof Date ? v.toISOString() : v === null || v === undefined ? null : String(v));
+const textoONulo = (v: unknown): string | null => (v === null || v === undefined ? null : String(v));
+/**
+ * Una columna `date`, como texto `YYYY-MM-DD` desde Postgres. Si llegara como `Date`, node-pg la arma a la medianoche
+ * del proceso, y el día que sale depende de la zona con la que corre (en UTC, el 1 de marzo se leía 28 de febrero).
+ */
+const fechaSql = (trx: Knex.Transaction, columna: string, alias: string): Knex.Raw => trx.raw(`to_char(??, 'YYYY-MM-DD') AS ??`, [columna, alias]);
+
+function evidenciaJson(f: Record<string, unknown>): EvidenciaDelPlan {
+  return {
+    id: String(f['id']),
+    line_id: textoONulo(f['line_id']),
+    kind: f['kind'] as EvidenciaPlanTipo,
+    file_name: String(f['file_name']),
+    mime_type: String(f['mime_type']),
+    size_bytes: Number(f['size_bytes']),
+    note: textoONulo(f['note']),
+    uploaded_by_username: textoONulo(f['uploaded_by_username']),
+    uploaded_at: iso(f['uploaded_at']),
+  };
+}
 
 interface PlanFila extends PlanEnRegla {
   id: string;
@@ -100,7 +139,7 @@ interface PlanFila extends PlanEnRegla {
 // ── Cómo se escribe el avance en el JSON ──────────────────────────────────────────────────────────
 
 /** Con montos: los nombres de los conteos y porcentajes son los de la vista `v_mkt_supplier_plan_progress`. */
-function cifrasConMontos(c: Cifras) {
+function cifrasConMontos(c: Cifras): CifrasDelPlan {
   return {
     committed_cents: c.comprometido === null ? null : c.comprometido.toString(),
     signed_cents: c.firmado.toString(),
@@ -118,7 +157,7 @@ function cifrasConMontos(c: Cifras) {
 }
 
 /** Sin montos (D40): conteos y porcentajes. Ninguna clave de dinero viaja, ni en `null`. */
-function cifrasSinMontos(c: Cifras) {
+function cifrasSinMontos(c: Cifras): ConteosDelPlan {
   return {
     agreements_signed: c.acuerdos_firmados,
     agreements_signed_without_amount: c.firmados_sin_monto,
@@ -129,13 +168,13 @@ function cifrasSinMontos(c: Cifras) {
   };
 }
 
-function avanceDelPlan(a: AvancePlan, verMontos: boolean) {
+function avanceDelPlan(a: AvancePlan, verMontos: boolean): AvancePlanProveedor {
   return verMontos
     ? { ...cifrasConMontos(a), pending_commit_cents: a.por_comprometer === null ? null : a.por_comprometer.toString(), lines_active: a.renglones_activos }
     : { ...cifrasSinMontos(a), lines_active: a.renglones_activos };
 }
 
-function totalesDelAnio(t: TotalesDelAnio, verMontos: boolean) {
+function totalesDelAnio(t: TotalesDelAnio, verMontos: boolean): TotalesDePlanes {
   const planes = { plans_committed: t.planes_comprometidos, plans_closed: t.planes_cerrados, plans_draft: t.planes_en_borrador };
   return verMontos
     ? { ...cifrasConMontos(t), pending_commit_cents: t.por_comprometer.toString(), ...planes }
@@ -161,7 +200,7 @@ export class SupplierPlansService {
    * La bandeja del año: cada plan con su avance, la tira del año y cuántos acuerdos del plan no tienen renglón.
    * Los planes cancelados vienen con su estado y no suman a la tira.
    */
-  async listar(year: unknown, verMontos: boolean) {
+  async listar(year: unknown, verMontos: boolean): Promise<BandejaDePlanes> {
     const anio = Number(year);
     if (!Number.isInteger(anio) || anio < ANIO_MINIMO || anio > ANIO_MAXIMO) {
       rechazar({ codigo: 'anio_invalido', motivo: 'Elige el año del plan.' });
@@ -221,9 +260,9 @@ export class SupplierPlansService {
           plan_year: Number(p['plan_year']),
           status: p['status'] as EstadoPlan,
           version: Number(p['version']),
-          committed_at: p['committed_at'] ?? null,
-          committed_by_username: p['committed_by_username'] ?? null,
-          updated_at: p['updated_at'] ?? null,
+          committed_at: iso(p['committed_at']),
+          committed_by_username: textoONulo(p['committed_by_username']),
+          updated_at: iso(p['updated_at']),
           progress: avanceDelPlan(avances[i], verMontos),
         })),
       };
@@ -231,11 +270,11 @@ export class SupplierPlansService {
   }
 
   /** El plan con sus renglones por mes, su avance y, a quien gestiona Acuerdos, los acuerdos, montos y evidencia. */
-  async obtener(id: string, verMontos: boolean) {
+  async obtener(id: string, verMontos: boolean): Promise<DetalleDelPlan> {
     return this.tk.run((trx) => this.leerDetalle(trx, id, verMontos));
   }
 
-  private async leerDetalle(trx: Knex.Transaction, id: string, verMontos: boolean) {
+  private async leerDetalle(trx: Knex.Transaction, id: string, verMontos: boolean): Promise<DetalleDelPlan> {
     const pid = comoUuid(id);
     if (!pid) throw new NotFoundException('Plan no encontrado');
     const tenantId = this.tenantCtx.requireTenantId();
@@ -261,7 +300,7 @@ export class SupplierPlansService {
       .leftJoin('budget.v_campaign_options as c', function (this: Knex.JoinClause) {
         this.on('c.tenant_id', 'l.tenant_id').andOn('c.id', 'l.campaign_id');
       })
-      .select('l.id', 'l.month', 'l.season_id', 't.name as season_name', 'l.campaign_id', 'c.name as campaign_name',
+      .select('l.id', fechaSql(trx, 'l.month', 'month'), 'l.season_id', 't.name as season_name', 'l.campaign_id', 'c.name as campaign_name',
         'l.activity_id', 'act.label as activity_label', 'l.channel', 'l.support_type', 'l.description',
         'l.amount_mxn_before_vat', 'l.status', 'l.adjust_reason', 'l.cancel_reason', 'l.cancelled_at',
         'l.cancelled_by_username', 'l.created_at')
@@ -273,7 +312,7 @@ export class SupplierPlansService {
       .join(`${RENGLON} as l`, function (this: Knex.JoinClause) {
         this.on('l.tenant_id', 'a.tenant_id').andOn('l.id', 'a.supplier_plan_line_id');
       })
-      .select('a.id', 'a.folio', 'a.status', 'a.vigencia_desde', 'a.vigencia_hasta', 'a.vigencia_hasta_texto', 'a.mecanica',
+      .select('a.id', 'a.folio', 'a.status', fechaSql(trx, 'a.vigencia_desde', 'vigencia_desde'), 'a.mecanica',
         'a.monto', 'a.supplier_plan_line_id')
       .where('l.plan_id', pid)
       .whereNull('a.deleted_at')
@@ -288,7 +327,7 @@ export class SupplierPlansService {
     const acuerdosDe = agrupar(acuerdos, (a) => String(a['supplier_plan_line_id']));
 
     const sinRenglon = (await trx(ACUERDO)
-      .select('id', 'folio', 'status', 'vigencia_desde', 'mecanica', 'monto')
+      .select('id', 'folio', 'status', fechaSql(trx, 'vigencia_desde', 'vigencia_desde'), 'mecanica', 'monto')
       .where({ origin: 'plan_proveedor', supplier_id: p['supplier_id'] })
       .whereNull('supplier_plan_line_id')
       .whereNot('status', 'cancelado')
@@ -306,11 +345,11 @@ export class SupplierPlansService {
 
     const historial = await historialDeEstados(trx, { tenantId, table: PLAN, id: pid });
 
-    const acuerdoJson = (a: Record<string, unknown>) => ({
+    const acuerdoJson = (a: Record<string, unknown>): AcuerdoLigadoAlPlan => ({
       id: String(a['id']),
       folio: (a['folio'] as string | null) ?? null,
       status: a['status'] as AgreementStatus,
-      vigencia_desde: soloFecha(a['vigencia_desde']),
+      vigencia_desde: textoONulo(a['vigencia_desde']),
       mecanica: (a['mecanica'] as string | null) ?? null,
       amount_cents: a['monto'] === null || a['monto'] === undefined ? null : centavos(a['monto']),
     });
@@ -321,19 +360,19 @@ export class SupplierPlansService {
       plan_year: anio,
       status: estado,
       version: Number(p['version']),
-      committed_at: p['committed_at'] ?? null,
-      committed_by_username: p['committed_by_username'] ?? null,
-      closed_at: p['closed_at'] ?? null,
-      closed_by_username: p['closed_by_username'] ?? null,
-      cancelled_at: p['cancelled_at'] ?? null,
-      cancelled_by_username: p['cancelled_by_username'] ?? null,
-      cancel_reason: p['cancel_reason'] ?? null,
+      committed_at: iso(p['committed_at']),
+      committed_by_username: textoONulo(p['committed_by_username']),
+      closed_at: iso(p['closed_at']),
+      closed_by_username: textoONulo(p['closed_by_username']),
+      cancelled_at: iso(p['cancelled_at']),
+      cancelled_by_username: textoONulo(p['cancelled_by_username']),
+      cancel_reason: textoONulo(p['cancel_reason']),
       money: verMontos ? DINERO_DEL_PLAN : null,
       progress: avanceDelPlan(avance, verMontos),
-      lines: renglones.map((r) => {
-        const mes = soloFecha(r['month']) ?? '';
+      lines: renglones.map((r): RenglonDelPlan => {
+        const mes = textoONulo(r['month']) ?? '';
         const cifras = avanceDe.get(String(r['id']));
-        const base = {
+        const base: RenglonDelPlan = {
           id: String(r['id']),
           month: mes,
           month_label: mes ? nombreDelMes(mes) : '',
@@ -343,13 +382,13 @@ export class SupplierPlansService {
           campaign_name: (r['campaign_name'] as string | null) ?? null,
           activity_id: String(r['activity_id']),
           activity_label: (r['activity_label'] as string | null) ?? null,
-          channel: String(r['channel']),
-          support_type: String(r['support_type']),
+          channel: r['channel'] as CanalRenglonPlan,
+          support_type: r['support_type'] as ApoyoRenglonPlan,
           description: (r['description'] as string | null) ?? null,
           status: r['status'] as EstadoRenglon,
           adjust_reason: (r['adjust_reason'] as string | null) ?? null,
           cancel_reason: (r['cancel_reason'] as string | null) ?? null,
-          cancelled_at: r['cancelled_at'] ?? null,
+          cancelled_at: iso(r['cancelled_at']),
           cancelled_by_username: (r['cancelled_by_username'] as string | null) ?? null,
         };
         if (!cifras) return base;
@@ -365,32 +404,21 @@ export class SupplierPlansService {
       // Los acuerdos del plan que no tienen renglón: el folio y el monto, sólo a quien gestiona Acuerdos.
       agreements_without_line_count: sinRenglon.length,
       agreements_without_line: verMontos ? sinRenglon.map(acuerdoJson) : null,
-      files: archivos
-        ? archivos.map((f) => ({
-            id: String(f['id']),
-            line_id: (f['line_id'] as string | null) ?? null,
-            kind: String(f['kind']),
-            file_name: String(f['file_name']),
-            mime_type: String(f['mime_type']),
-            size_bytes: Number(f['size_bytes']),
-            note: (f['note'] as string | null) ?? null,
-            uploaded_by_username: (f['uploaded_by_username'] as string | null) ?? null,
-            uploaded_at: f['uploaded_at'] ?? null,
-          }))
-        : null,
+      files: archivos ? archivos.map(evidenciaJson) : null,
       history: historial,
     };
   }
 
   /** Las listas para capturar un renglón: activaciones y temporadas activas, campañas no cerradas, canales y apoyos. */
-  async catalogos() {
+  async catalogos(): Promise<CatalogosDelPlan> {
     return this.tk.run(async (trx) => {
       // Una tras otra: en una transacción hay una sola conexión, y `pg` desaprueba encimar consultas en ella.
       const activities = await trx('commercial.mkt_activities').select('id', 'code', 'label').whereNull('deleted_at').where('active', true)
         .orderBy([{ column: 'sort_order' }, { column: 'label' }]);
       const seasons = await trx('catalog.seasons').select('id', 'key', 'name').whereNull('deleted_at').where('active', true)
         .orderBy([{ column: 'sort_order' }, { column: 'name' }]);
-      const campaigns = await trx('budget.v_campaign_options').select('id', 'name', 'campaign_type', 'start_date', 'end_date', 'status')
+      const campaigns = await trx('budget.v_campaign_options')
+        .select('id', 'name', 'campaign_type', fechaSql(trx, 'start_date', 'start_date'), fechaSql(trx, 'end_date', 'end_date'), 'status')
         .whereNot('status', 'cerrada')
         .orderBy([{ column: 'start_date', nulls: 'last' }, { column: 'name' }]);
       return {
@@ -400,8 +428,8 @@ export class SupplierPlansService {
           id: String(x['id']),
           name: String(x['name']),
           campaign_type: String(x['campaign_type']),
-          start_date: soloFecha(x['start_date']),
-          end_date: soloFecha(x['end_date']),
+          start_date: textoONulo(x['start_date']),
+          end_date: textoONulo(x['end_date']),
           status: String(x['status']),
         })),
         channels: [...CANALES],
@@ -431,7 +459,7 @@ export class SupplierPlansService {
    * Abre el borrador del plan. Si ya hay uno vigente para ese proveedor y año, devuelve ése (`created: false`):
    * con el candado, dos personas que lo abren a la vez reciben el mismo plan.
    */
-  async crearPlan(dto: { supplier_id?: unknown; plan_year?: unknown }, usuario: UsuarioPlan): Promise<{ id: string; created: boolean }> {
+  async crearPlan(dto: { supplier_id?: unknown; plan_year?: unknown }, usuario: UsuarioPlan): Promise<PlanAbierto> {
     const v = revisarCrearPlan({ supplier_id: dto?.supplier_id, plan_year: dto?.plan_year });
     if (!v.ok) rechazar(v);
     const proveedor = comoUuid(texto(dto.supplier_id)) as string;
@@ -460,7 +488,7 @@ export class SupplierPlansService {
    * Guarda el borrador entero de una vez: agrega, cambia y quita renglones en una transacción. Si otra persona
    * guardó antes (la versión no es la que vio), 409 «recarga». Si un renglón no pasa, no se guarda ninguno.
    */
-  async guardarRenglones(id: string, body: { version?: unknown; lines?: unknown }, usuario: UsuarioPlan) {
+  async guardarRenglones(id: string, body: { version?: unknown; lines?: unknown }, usuario: UsuarioPlan): Promise<BorradorGuardado> {
     const tenantId = this.tenantCtx.requireTenantId();
     const uid = comoUuid(usuario?.id);
     return this.tk.run(async (trx) => {
@@ -504,7 +532,7 @@ export class SupplierPlansService {
    * se revisa el archivo por contenido y la regla, se sube fuera de transacción, y se registra en una transacción
    * corta que vuelve a revisar con el candado puesto. Si ahí falla, se borra el objeto subido.
    */
-  async subirEvidencia(id: string, file: ArchivoSubidoPlan | undefined, body: { kind?: unknown; line_id?: unknown; note?: unknown }, usuario: UsuarioPlan) {
+  async subirEvidencia(id: string, file: ArchivoSubidoPlan | undefined, body: { kind?: unknown; line_id?: unknown; note?: unknown }, usuario: UsuarioPlan): Promise<EvidenciaDelPlan> {
     const pid = comoUuid(id);
     if (!pid) throw new NotFoundException('Plan no encontrado');
     if (!file?.buffer?.length) throw new BadRequestException({ statusCode: 400, codigo: 'sin_archivo', message: 'Falta el archivo.' });
@@ -550,7 +578,7 @@ export class SupplierPlansService {
           })
           .returning(['id', 'line_id', 'kind', 'file_name', 'mime_type', 'size_bytes', 'note', 'uploaded_by_username', 'uploaded_at'])) as Array<Record<string, unknown>>;
         this.logger.log(`[PAM.1.7] Evidencia ${r.kind} del plan ${plan.id} · ${revision.nombre} (${revision.contentType}, ${revision.sizeBytes} B)`);
-        return fila;
+        return evidenciaJson(fila);
       });
     } catch (e) {
       await this.storage.remove(key).catch((err: unknown) =>
@@ -565,7 +593,7 @@ export class SupplierPlansService {
   // ───────────────────────────────────────────────────────────────────────────────────────────────
 
   /** De borrador a comprometido: con al menos un renglón y la aceptación del proveedor. Repetirlo no cambia quién ni cuándo. */
-  async comprometer(id: string, usuario: UsuarioPlan) {
+  async comprometer(id: string, usuario: UsuarioPlan): Promise<CambioDeEstadoDelPlan> {
     const uid = exigirQuien(usuario);
     return this.tk.run(async (trx) => {
       const plan = await this.bloquearPlan(trx, id);
@@ -590,7 +618,7 @@ export class SupplierPlansService {
    * Ajustar un plan comprometido agregando un renglón, con motivo y llave de idempotencia (D47): repetir la misma
    * llave devuelve el renglón que ya se agregó; la misma llave en otro plan es un choque.
    */
-  async agregarEnAjuste(id: string, body: AjusteAgregarDto, usuario: UsuarioPlan) {
+  async agregarEnAjuste(id: string, body: AjusteAgregarDto, usuario: UsuarioPlan): Promise<AjusteAgregado> {
     const uid = exigirQuien(usuario);
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(async (trx) => {
@@ -620,7 +648,7 @@ export class SupplierPlansService {
   }
 
   /** Cancelar un renglón de un plan comprometido, con motivo y sólo sin acuerdos firmados (D47). */
-  async cancelarRenglon(id: string, lineId: string, body: { reason?: unknown }, usuario: UsuarioPlan) {
+  async cancelarRenglon(id: string, lineId: string, body: { reason?: unknown }, usuario: UsuarioPlan): Promise<RenglonCancelado> {
     const uid = exigirQuien(usuario);
     return this.tk.run(async (trx) => {
       const plan = await this.bloquearPlan(trx, id);
@@ -652,7 +680,7 @@ export class SupplierPlansService {
   }
 
   /** Cerrar el plan cuando terminó su año (a partir del 1 de febrero siguiente). Conserva su comprometido. */
-  async cerrar(id: string, usuario: UsuarioPlan) {
+  async cerrar(id: string, usuario: UsuarioPlan): Promise<CambioDeEstadoDelPlan> {
     const uid = exigirQuien(usuario);
     return this.tk.run(async (trx) => {
       const plan = await this.bloquearPlan(trx, id);
@@ -671,7 +699,7 @@ export class SupplierPlansService {
   }
 
   /** Cancelar el plan, con motivo y sólo si ningún acuerdo firmado va contra sus renglones. Deja el lugar libre. */
-  async cancelar(id: string, body: { reason?: unknown }, usuario: UsuarioPlan) {
+  async cancelar(id: string, body: { reason?: unknown }, usuario: UsuarioPlan): Promise<CambioDeEstadoDelPlan> {
     const uid = exigirQuien(usuario);
     return this.tk.run(async (trx) => {
       const plan = await this.bloquearPlan(trx, id);
