@@ -71,7 +71,7 @@ import { notaAplicable } from './calendario-pagos-credito';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import type { DebeMenosDelPago, FacturaQueDebeMenos, PaymentCalendarAjusteAlSaldo, PaymentCalendarBandeja, PaymentCalendarEscrituraKepler, PaymentCalendarPartido, PaymentCalendarPrepararEnTransferencias, PaymentCalendarReprogramado, PrepararEnPartesBody } from '@megadulces/contracts';
 import { ETAPAS, ETAPA_NOMBRE, autorizado as estaAutorizado, avisoDeSaldadas, diasDeAtraso, etapaDelPago, etapaInicial, salioDelBanco, type EtapaPago } from './calendario-pagos-etapa';
-import { avisoDeTope, excesoDeTope } from '@megadulces/contracts';
+import { avisoDeTope, excesoDeTope, MAX_PARTES_POR_PAGO } from '@megadulces/contracts';
 import type { CoberturaDelProgramaHttp, CuentaQueFrena, VencidosConMotivo } from '@megadulces/contracts';
 
 type ReprogramReason = 'cuenta_erronea' | 'falla_sistema_banco' | 'pago_devuelto' | 'presupuesto_recortado' | 'otro';
@@ -1629,8 +1629,10 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
               </div>
             }
           </div>
-          @if (prepPartes.length < 10) {
+          @if (prepPartes.length < maxPartes) {
             <p-button icon="pi pi-plus" label="Otra parte" size="small" [text]="true" (onClick)="agregarTransferencia()" />
+          } @else {
+            <p class="cal-dlg-hint">Un pago se parte en {{ maxPartes }} partes como máximo.</p>
           }
           @if (prepAllocation; as a) {
             <p class="cal-dlg-hint">Al guardar, el pago de <b class="comm-num">{{ money(a.amount_assigned) }}</b> se parte en <b>{{ prepPartes.length }} pagos de este mismo día</b>, uno por parte y ya preparados: cada transferencia se casa con su salida del banco y lleva su X-D-26; cada cheque se casa por su número al cobrarse, se imprime a nombre de su persona y lleva su X-D-25.@if (hayEfectivoEnPartes()) { Lo que sale en efectivo no se busca en el banco: se marca pagado al entregarlo y su X-D-26 se captura en Kepler.} Las facturas se reparten en el orden del pago; la que cruza de una parte a otra se abona en dos.</p>
@@ -4238,6 +4240,8 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
    * (DVT2/DVT3: en la nómina, la persona que lo cobra). `[PGP.263]` D5: el efectivo lleva su caja de salida, no una cuenta.
    */
   prepPartes: ParteDePago[] = [];
+  /** `[PGP.234.1]` El mismo máximo que aplica el servidor. */
+  readonly maxPartes = MAX_PARTES_POR_PAGO;
   readonly metodoDeParteOpts: { label: string; value: MetodoDeParte }[] = [
     { label: 'Transferencia', value: 'transferencia' }, { label: 'Cheque', value: 'cheque' }, { label: 'Efectivo', value: 'efectivo' }];
   /** `[PGP.234]` A nombre de quién va el cheque de un pago entero (sin partir). */
@@ -6640,7 +6644,7 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     if (on && this.prepPartes.length < 2) this.prepPartes = [this.parteNueva(metodo), this.parteNueva(metodo)];
   }
   agregarTransferencia(): void {
-    if (this.prepPartes.length >= 10) return;
+    if (this.prepPartes.length >= this.maxPartes) return;
     // La nueva entra antes de la última: la última es siempre «el resto». `[PGP.234]` Con el método de la última.
     const ultima = this.prepPartes[this.prepPartes.length - 1];
     this.prepPartes = [...this.prepPartes.slice(0, -1), this.parteNueva(ultima?.metodo ?? 'transferencia'), ultima];
