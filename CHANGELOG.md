@@ -37,6 +37,11 @@
 - La clave de 6 dígitos se ve completa (antes salía recortada a 5 y sin mayoreo).
 - Internal: `mayoreo-por-presentacion.ts` (la misma función en vivo y en la copia sin red); lectura de `analytics.v_label_presentations`; formato 7 de la copia (`mo`, `un`); migración `20261223102737` (índice de `kdpv_prod_util` por plaza y clave, va antes de soltar). La caja de la Suite toma las mismas cifras de base y paquete.
 
+### Changed — Compras › Catálogo › Cambios: el precio por volumen que difiere un centavo ya no frena el producto (CPK.1.2 · D11 · 2026-12-23)
+- Un producto con un precio por volumen que difiere un centavo de su costo y su markup ya se puede proponer: el plan lo recalcula, como lo haría Kepler al guardar la ficha, y lo avisa. Entran cerca de 3,800 producto × sucursal que venden (del 82.6 % al 91.6 %).
+- El precio por volumen más caro, más barato, con un impuesto de más o de menos, o en cero, sigue frenando el producto: puede estar puesto a mano.
+- Internal: `tramoAUnCentavo()` en `precio-producto.armador.ts`; sin migración, llave ni cambio de pantalla.
+
 ### Changed — Compras › Catálogo › Cambios: lo aprobado se cierra solo al verse en Kepler (CPK.1.6 · 2026-12-23)
 - Un cambio de costo o precio aprobado ya no se queda abierto hasta que alguien lo cancela. Cuando se captura en el Concentrador y llega a Kepler igual a lo aprobado, la Suite lo marca «Visto en Kepler» y el producto queda libre para el siguiente cambio.
 - Si en Kepler quedó otro valor, y así se queda dos horas, el cambio vence y se propone de nuevo con lo que hay hoy.
