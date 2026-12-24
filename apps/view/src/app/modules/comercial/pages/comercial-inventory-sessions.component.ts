@@ -18,9 +18,10 @@ import { MessageService } from 'primeng/api';
 import { ComercialService, InventoryCount, Warehouse, AssignableUser, AbcSummary, AnaquelParaPrueba, MAX_ANAQUELES_PRUEBA } from '../comercial.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
-import { EMPTY, Observable, concat, forkJoin, of } from 'rxjs';
+import { EMPTY, Observable, catchError, concat, forkJoin, of } from 'rxjs';
 import { toArray } from 'rxjs/operators';
 import { METODO_13_13 } from '../components/trece-mas-trece.api';
+import { cambiaronLosEquipos, equiposDe, equiposParaGuardar, equiposVigentes, textoDeEquipos, type EquiposPorPasillo } from './equipos-por-pasillo';
 import { cambiosDeReserva, reservadosDeBodega, reservaVigente, reservasPorPersona, textoDeReserva } from './reserva-de-bodega';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { MOTIVO_REAL_APAGADO, realApagadoParaEsteFolio, type EstadoDeLaSucursal } from './inventario-real';
@@ -505,6 +506,29 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
               <small>{{ textoDeReserva(bodegaVigente().length) }}</small>
             }
 
+            <!-- [ICR.PB.8] Equipos por pasillo: opcional y plegado; sin equipos la app reparte sola. -->
+            @if (asignarFolio()?.type === 'full' && pasillos().length > 1) {
+              <details class="in-equipos" [open]="equiposAbiertos()" (toggle)="equiposAbiertos.set($any($event.target).open)">
+                <summary>Equipos por pasillo <span class="in-dim">{{ conEquipo() ? conEquipo() + ' de ' + pasillos().length + ' pasillos con equipo' : 'opcional' }}</span></summary>
+                @if (selCounters().length) {
+                  <ul>
+                    @for (p of pasillos(); track p.key) {
+                      <li>
+                        <label [for]="'in-pas-' + p.key"><b class="in-mono">{{ p.key }}</b> <span class="in-dim">{{ p.racks }} {{ p.racks === 1 ? 'anaquel' : 'anaqueles' }}</span></label>
+                        <p-multiselect [inputId]="'in-pas-' + p.key" [options]="bodegaOpts()" [ngModel]="equipoDe(p.key)" (ngModelChange)="ponerEquipo(p.key, $event)"
+                                       optionLabel="label" optionValue="value" placeholder="Sin equipo"
+                                       class="in-w-full" appendTo="body" scrollHeight="45vh"
+                                       [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
+                      </li>
+                    }
+                  </ul>
+                }
+              </details>
+              <small>{{ selCounters().length ? textoDeLosEquipos() : 'Primero elige contadores.' }}</small>
+            } @else if (pasillosFallo()) {
+              <small>No se pudieron leer los pasillos: los equipos quedan como estaban.</small>
+            }
+
             <label>Supervisores responsables</label>
             <p-multiselect [options]="supervisorOpts()" [(ngModel)]="selSupervisors" optionLabel="label" optionValue="value" filterBy="label,busca"
                            placeholder="Sin asignar" [filter]="true" display="chip"
@@ -826,6 +850,14 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
     .in-form { display: flex; flex-direction: column; gap: .4rem; }
     .in-form label { font-size: .8rem; font-weight: 600; color: var(--text-muted, #78716c); margin-top: .6rem; }
     :host ::ng-deep .in-w-full { width: 100%; }
+    /* [ICR.PB.8] Equipos por pasillo: un renglón por pasillo, el nombre a la izquierda y las personas a la derecha. */
+    .in-equipos { margin-top: var(--sp-3); }
+    .in-equipos > summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); }
+    .in-equipos > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+    .in-equipos > summary .in-dim { font-weight: 400; }
+    .in-equipos ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+    .in-equipos li { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: center; gap: var(--sp-2); }
+    .in-equipos li label { margin: 0; color: var(--text-main); font-weight: 400; }
     .in-toggle-row { display: flex; gap: .75rem; align-items: flex-start; margin-top: .9rem; }
     /* [ICR.FL.M5] En el teléfono el texto aplastaba el interruptor y no se veía si estaba prendido. */
     .in-toggle-row > p-toggleswitch { flex: none; }
@@ -1058,6 +1090,23 @@ export class ComercialInventorySessionsComponent {
   readonly textoDeReserva = textoDeReserva;
   /** Lo elegido que sigue en «Contadores»: quitar a alguien de contadores le quita la bodega. */
   readonly bodegaVigente = computed(() => reservaVigente(this.selBodega(), this.selCounters()));
+  /** `[ICR.PB.8]` Los pasillos del folio (vacío = no se pudieron leer o la base aún no guarda equipos) y quién lleva cada uno. */
+  readonly pasillos = signal<{ key: string; racks: number }[]>([]);
+  readonly pasillosFallo = signal(false);
+  readonly selEquipos = signal<EquiposPorPasillo>({});
+  readonly equiposAbiertos = signal(false);
+  private equiposBase: EquiposPorPasillo = {};
+  private readonly equiposHoy = computed(() => equiposVigentes(this.selEquipos(), this.selCounters()));
+  readonly conEquipo = computed(() => Object.keys(this.equiposHoy()).length);
+  readonly textoDeLosEquipos = computed(() => textoDeEquipos(this.selEquipos(), this.selCounters()));
+  private static readonly NADIE: string[] = [];
+  equipoDe(pasillo: string): string[] { return this.equiposHoy()[pasillo] ?? ComercialInventorySessionsComponent.NADIE; }
+  ponerEquipo(pasillo: string, personas: string[] | null): void {
+    this.selEquipos.update((e) => ({ ...e, [pasillo]: personas ?? [] }));
+  }
+  private cambioDeEquipos(): boolean {
+    return this.pasillos().length > 0 && cambiaronLosEquipos(this.equiposBase, this.selEquipos(), this.selCounters());
+  }
   /** Las opciones de la bodega son los contadores elegidos, con la misma etiqueta que en «Contadores». */
   readonly bodegaOpts = computed(() => {
     const etiqueta = new Map<string, string>();
@@ -1119,6 +1168,11 @@ export class ComercialInventorySessionsComponent {
     this.selBodega.set([]);
     this.bodegaBase = [];
     this.reservasPrevias = new Map();
+    this.pasillos.set([]);
+    this.pasillosFallo.set(false);
+    this.selEquipos.set({});
+    this.equiposBase = {};
+    this.equiposAbiertos.set(false);
     this.asignarBase = { contadores: [], supervisores: [], recontadores: [] };
     this.confirmarDescarteAsignar.set(false);
     this.asignarCargando.set(true);
@@ -1135,10 +1189,12 @@ export class ComercialInventorySessionsComponent {
     forkJoin({
       asignados: this.svc.inventoryListAssignments(c.id),
       catalogos: catalogos ?? of(null),
+      // `[ICR.PB.8]` Si los pasillos no se leen, lo demás del diálogo sirve igual: no se ofrecen equipos ni se tocan.
+      pasillos: c.type === 'full' ? this.svc.inventoryAisles(c.id).pipe(catchError(() => of(null))) : of({ measured: false, aisles: [] }),
     })
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: ({ asignados, catalogos: cat }) => {
+        next: ({ asignados, catalogos: cat, pasillos }) => {
           if (cat) {
             this.counterUsers.set(cat.counters);
             this.supervisorUsers.set(cat.supervisors);
@@ -1150,6 +1206,12 @@ export class ComercialInventorySessionsComponent {
           this.bodegaBase = reservadosDeBodega(asignados);
           this.reservasPrevias = reservasPorPersona(asignados);
           this.selBodega.set([...this.bodegaBase]);
+          this.pasillosFallo.set(pasillos === null);
+          this.pasillos.set(pasillos?.measured ? pasillos.aisles : []);
+          this.equiposBase = equiposDe(asignados);
+          this.selEquipos.set(this.equiposBase);
+          // Con equipos ya armados, se abre: lo que rige el reparto se ve sin buscarlo.
+          this.equiposAbiertos.set(Object.keys(this.equiposBase).length > 0);
           // [ICR.UI.S] Lo que había al abrir: contra eso se pregunta «¿Descartar los cambios?».
           this.asignarBase = { contadores: [...this.selCounters()], supervisores: [...this.selSupervisors()], recontadores: [...this.selRecounters()] };
           this.asignarCargando.set(false);
@@ -1197,7 +1259,8 @@ export class ComercialInventorySessionsComponent {
     if (this.confirmarDescarteAsignar()) { this.confirmarDescarteAsignar.set(false); return; }
     const cambios = !this.asignarCargando() && (
       hayCambiosAlAsignar(this.asignarBase, { contadores: this.selCounters(), supervisores: this.selSupervisors(), recontadores: this.selRecounters() })
-      || cambiosDeReserva(this.bodegaBase, this.selBodega(), this.selCounters(), this.reservasPrevias).length > 0);
+      || cambiosDeReserva(this.bodegaBase, this.selBodega(), this.selCounters(), this.reservasPrevias).length > 0
+      || this.cambioDeEquipos());
     if (cambios) this.confirmarDescarteAsignar.set(true);
     else this.asignarVisible.set(false);
   }
@@ -1208,6 +1271,7 @@ export class ComercialInventorySessionsComponent {
     this.selSupervisors.set([...this.asignarBase.supervisores]);
     this.selRecounters.set([...this.asignarBase.recontadores]);
     this.selBodega.set([...this.bodegaBase]);
+    this.selEquipos.set(this.equiposBase);
     this.asignarVisible.set(false);
   }
 
@@ -1243,7 +1307,12 @@ export class ComercialInventorySessionsComponent {
       ? concat(pasos, ...reservas.map((r) => this.svc.inventorySetReservation(c.id, r.user_id, r.classes))).pipe(toArray())
       : pasos;
     const enBodega = this.bodegaVigente().length;
-    conReservas
+    // `[ICR.PB.8]` Los pasillos, al final y sólo si cambiaron: el servidor pide que cada quien ya sea contador.
+    const conEquipos: Observable<unknown> = this.cambioDeEquipos()
+      ? concat(conReservas, this.svc.inventorySetCounterAisles(c.id, equiposParaGuardar(this.selEquipos(), this.selCounters()))).pipe(toArray())
+      : conReservas;
+    const conPasillo = this.conEquipo();
+    conEquipos
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: () => {
@@ -1252,7 +1321,7 @@ export class ComercialInventorySessionsComponent {
           this.toast.add({
             severity: 'success',
             summary: `Folio ${c.folio}`,
-            detail: `${this.selCounters().length} contador(es), ${this.selSupervisors().length} supervisor(es)${trece ? `, ${this.selRecounters().length} recontador(es)` : ''}${enBodega ? `, bodega reservada a ${enBodega}` : ''}`,
+            detail: `${this.selCounters().length} contador(es), ${this.selSupervisors().length} supervisor(es)${trece ? `, ${this.selRecounters().length} recontador(es)` : ''}${enBodega ? `, bodega reservada a ${enBodega}` : ''}${conPasillo ? `, ${conPasillo} pasillo(s) con equipo` : ''}`,
           });
         },
         error: (e) => {

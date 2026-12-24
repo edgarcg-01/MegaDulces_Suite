@@ -1899,6 +1899,16 @@ export class ComercialService {
     );
   }
 
+  /** `[ICR.PB.8]` Los pasillos que reparte el folio. `measured: false` = la base aún no guarda equipos. */
+  inventoryAisles(countId: string) {
+    return this.http.get<{ measured: boolean; aisles: { key: string; racks: number }[] }>(`${this.base}/inventory/counts/${countId}/aisles`);
+  }
+
+  /** `[ICR.PB.8]` Equipos por pasillo: la lista completa; quien no viene queda sin pasillo. */
+  inventorySetCounterAisles(countId: string, teams: { user_id: string; aisles: string[] }[]) {
+    return this.http.post<{ ok: true; teams: number }>(`${this.base}/inventory/counts/${countId}/assignments/aisles`, { teams });
+  }
+
   // Supervisor / reconciliador
   inventorySupervisorProgress(countId: string) {
     return this.http.get<InventorySupervisorProgress>(`${this.base}/inventory/counts/${countId}/progress`);
@@ -4200,6 +4210,8 @@ export interface InventoryAssignment {
   nombre: string | null;
   /** `[ICR.PB.2]` Tipos de ubicación reservados a este contador (`bodega`…). null = sin reserva o sin la migración. */
   reserved_classes?: string[] | null;
+  /** `[ICR.PB.8]` Los pasillos («TA») que este contador recibe primero. null = sin equipo o sin la migración. */
+  assigned_aisles?: string[] | null;
 }
 
 export interface InventoryCounterProgress {

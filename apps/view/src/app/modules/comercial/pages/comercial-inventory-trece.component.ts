@@ -73,6 +73,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
   cola: 'Vuelve a la cola.',
   reserva: 'Lo recuenta quien tiene la bodega reservada.',
   sin_dueno: 'Nadie lo puede contar: quita la reserva.',
+  solo_quien_la_conto: 'Nadie lo puede contar: quita la reserva.',
   no_medido: '',
 };
 
@@ -1008,11 +1009,11 @@ export class ComercialInventoryTreceComponent {
     textoDelPreconteo(avanceDelPreconteo(this.tableroFalla() ? null : (this.tablero() as unknown as TableroDelPreconteo | null))),
   );
   /** `[ICR.PB.4]` A dónde va un anaquel con el sello roto; sin la reserva leída, no se afirma. */
-  readonly destinoRoto = computed(() => destinoDelSelloRoto(this.asignados() === null ? null : this.bodega(), this.estado()?.contadores ?? []));
+  readonly destinoRoto = computed(() => destinoDelSelloRoto(this.asignados() === null ? null : this.bodega(), this.estado()?.contadores ?? [], !!this.estado()?.diferencias));
   readonly textoDelSelloRoto = textoDelSelloRoto;
   /** `[ICR.PB.4]` Los anaqueles con el sello roto que nadie puede contar (vuelta 1, sin cerrar otra vez). */
   readonly rotosSinDueno = computed(() =>
-    this.destinoRoto() !== 'sin_dueno' || this.tableroFalla()
+    !['sin_dueno', 'solo_quien_la_conto'].includes(this.destinoRoto()) || this.tableroFalla()
       ? []
       : ((this.tablero()?.racks ?? []) as (InventoryRackBoard['racks'][number] & AnaquelConSello)[])
           .filter((r) => r.pass === 1 && r.sello === 'roto' && r.status !== 'done')

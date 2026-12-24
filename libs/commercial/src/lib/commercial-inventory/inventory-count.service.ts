@@ -75,6 +75,7 @@ import { cambiarEstado, historialDeEstados, todayMx, transicionPermitida } from 
 import { METODO_13_13, parametrosParaAbrir } from './trece-mas-trece/metodo';
 import { PARAMETROS_DIFERENCIAS } from './trece-mas-trece/reglas';
 import { reservaExiste } from './reserva-por-tipo';
+import { equiposExisten, pasillosDelFolio, type PasilloDelFolio } from './equipos-por-pasillo';
 import { INVENTORY_CLASSES } from '@megadulces/contracts';
 import { es1313, negarEn1313 } from './trece-mas-trece/no-aplica-al-13';
 import {
@@ -4936,6 +4937,8 @@ ${cal.nota}` : cal.nota } : {}),
           // `[ICR.PB.2]` Los tipos de ubicación reservados (null = sin reserva). Lectura tolerante: sin la migración
           // `20261207103703` la columna no existe y sale null.
           trx.raw(`to_jsonb(a)->'reserved_classes' AS reserved_classes`),
+          // `[ICR.PB.8]` Sus pasillos (null = sin equipo). Misma lectura tolerante.
+          trx.raw(`to_jsonb(a)->'assigned_aisles' AS assigned_aisles`),
         );
     });
   }
@@ -4971,6 +4974,53 @@ ${cal.nota}` : cal.nota } : {}),
       if (!n) throw new NotFoundException('Esa persona no está asignada a contar en este folio.');
       this.logger.log(`[ICR.PB.2] folio ${count.folio}: reserva de ${userId} = ${reserved ? reserved.join(', ') : 'ninguna'} (por ${this.userId()})`);
       return { ok: true as const, user_id: userId, reserved_classes: reserved };
+    });
+  }
+
+  /** `[ICR.PB.8]` Los pasillos que reparte el folio, para armar equipos. `measured: false` = la base aún no los guarda. */
+  async listAisles(countId: string): Promise<{ measured: boolean; aisles: PasilloDelFolio[] }> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    return this.tk.run(async (trx) => {
+      const count = await this.getCountOrThrow(trx, countId);
+      if (!(await equiposExisten(trx))) return { measured: false, aisles: [] };
+      return { measured: true, aisles: await pasillosDelFolio(trx, count) };
+    });
+  }
+
+  /**
+   * ⭐ `[ICR.PB.8]` **Equipos por pasillo**: los pasillos de cada contador, todos en una escritura. Quien no viene en la
+   * lista queda sin pasillo. Es preferencia de la cola, no candado (`equipos-por-pasillo.ts`). (ASIGNAR)
+   */
+  async setCounterAisles(countId: string, teams: { user_id: string; aisles: string[] }[]): Promise<{ ok: true; teams: number }> {
+    if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
+    if (!Array.isArray(teams)) throw new BadRequestException('teams tiene que ser una lista.');
+    const pedidos = new Map<string, string[]>();
+    for (const e of teams) {
+      if (!UUID.test(String(e?.user_id ?? '')) || !Array.isArray(e?.aisles)) throw new BadRequestException('Cada equipo lleva user_id y aisles.');
+      if (pedidos.has(e.user_id)) throw new BadRequestException('Una persona viene dos veces en la lista.');
+      pedidos.set(e.user_id, [...new Set(e.aisles.map((a) => String(a)))].sort());
+    }
+    return this.tk.run(async (trx) => {
+      const count = await this.getCountOrThrow(trx, countId);
+      if (count.status === 'reconciled' || count.status === 'cancelled') throw new ConflictException('El folio ya está cerrado.');
+      if (!(await equiposExisten(trx))) throw new ConflictException('Todavía no se pueden guardar equipos por pasillo: falta su migración.');
+      const validos = new Set((await pasillosDelFolio(trx, count)).map((p) => p.key));
+      const raros = [...new Set([...pedidos.values()].flat())].filter((p) => !validos.has(p));
+      if (raros.length) throw new BadRequestException(`Este folio no tiene el pasillo ${raros.join(', ')}.`);
+      const contadores: string[] = await trx('commercial.inventory_count_assignments')
+        .where({ count_id: countId, assignment_role: 'counter' })
+        .pluck('user_id');
+      if ([...pedidos.keys()].some((u) => !contadores.includes(u))) throw new NotFoundException('Una de esas personas no está asignada a contar en este folio.');
+      let con = 0;
+      for (const u of contadores) {
+        const suyos = pedidos.get(u) ?? [];
+        if (suyos.length) con++;
+        await trx('commercial.inventory_count_assignments')
+          .where({ count_id: countId, user_id: u, assignment_role: 'counter' })
+          .update({ assigned_aisles: suyos.length ? suyos : null });
+      }
+      this.logger.log(`[ICR.PB.8] folio ${count.folio}: ${con} contador(es) con pasillo (por ${this.userId()})`);
+      return { ok: true as const, teams: con };
     });
   }
 
@@ -5098,6 +5148,15 @@ ${cal.nota}` : cal.nota } : {}),
           .select('user_id', 'reserved_classes')) as { user_id: string; reserved_classes: string[] }[];
         for (const f of filas) reservasPrevias.set(f.user_id, f.reserved_classes);
       }
+      // `[ICR.PB.8]` Ni sus pasillos.
+      const pasillosPrevios = new Map<string, string[]>();
+      if (role === 'counter' && (await equiposExisten(trx))) {
+        const filas = (await trx('commercial.inventory_count_assignments')
+          .where({ count_id: countId, assignment_role: role })
+          .whereNotNull('assigned_aisles')
+          .select('user_id', 'assigned_aisles')) as { user_id: string; assigned_aisles: string[] }[];
+        for (const f of filas) pasillosPrevios.set(f.user_id, f.assigned_aisles);
+      }
       await trx('commercial.inventory_count_assignments')
         .where({ count_id: countId, assignment_role: role })
         .del();
@@ -5110,6 +5169,7 @@ ${cal.nota}` : cal.nota } : {}),
             assignment_role: role,
             assigned_by: uid,
             ...(reservasPrevias.has(userId) ? { reserved_classes: reservasPrevias.get(userId) } : {}),
+            ...(pasillosPrevios.has(userId) ? { assigned_aisles: pasillosPrevios.get(userId) } : {}),
           })),
         );
       }
