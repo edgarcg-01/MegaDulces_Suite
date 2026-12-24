@@ -492,7 +492,7 @@ export class PaymentCalendarController {
   @Post('allocations/:id/fallo')
   @RequirePermissions(Permission.FINANCE_PAYMENTS_GESTIONAR)
   @ApiOperation({ summary: 'Marca el pago como fallido — NO liquida la obligación, su saldo regresa a revisión. PGP.260: también el ya pagado que el banco devolvió (con motivo), o el que se mandó a otra cuenta y regresó con el depósito `deposito_id`.' })
-  fail(@Param('id') id: string, @Body() body: { reason?: string; aunque_salio?: string; deposito_id?: string }, @Req() req: AuthedRequest) {
+  fail(@Param('id') id: string, @Body() body: { reason?: string; aunque_salio?: string; deposito_id?: string }, @Req() req: AuthedRequest): Promise<AllocationRowLite> {
     return this.svc.fail(id, body?.reason, req.user?.username || 'sistema', body?.aunque_salio, undefined, body?.deposito_id);
   }
 
