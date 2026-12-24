@@ -1,3 +1,10 @@
+<!-- INDICE-AUTO:INICIO -->
+
+> **Índice navegable** — está en `docs/IMPLEMENTACION/FASES/FASE_PAM_PLAN_ANUAL_MERCADOTECNIA.INDICE.md`, que NO se versiona.
+> ⛔ **No intentes leer este archivo entero: no cabe en una ventana de contexto.**
+> Si falta, generalo con `npm run docs:indices`.
+
+<!-- INDICE-AUTO:FIN -->
 # Fase PAM — Plan anual de Mercadotecnia 2027 (el calendario comercial)
 
 > El método que la gobierna: [`docs/METODO_DE_TRABAJO.md`](../../METODO_DE_TRABAJO.md).
@@ -15,7 +22,7 @@ MÉTRICA:  acciones del año con su impacto medido — HOY: 0 (prod, 2026-12-16,
 CAPA TOPE: C4
 ÁREA:      Trade
 DUEÑO:     Francisco (R0–R4); valida Edgar
-ESTADO:    🔨 — R0 en curso; R1.1, el calendario del mes, en prod con #868 (2026-12-23); R1.2, el acuerdo nace en el calendario, en prod con #885 (2026-12-23), con su migración aplicada; R1.3, el plan del proveedor, en ficha
+ESTADO:    🔨 — R0 en curso; R1.1, el calendario del mes, en prod con #868 (2026-12-23); R1.2, el acuerdo nace en el calendario, en prod con #885 (2026-12-23), con su migración aplicada; R1.3, el plan del proveedor, con su ficha en la fase: Francisco contestó sus decisiones y espera el «sí» de Edgar con D40, D48 y D49
 ```
 
 **Qué es y qué no.** El calendario es la columna vertebral de la gestión mercadológica: el termómetro de
@@ -113,7 +120,7 @@ el siguiente. Francisco pidió empezar por la plataforma de trabajo del jefe de 
 |---|---|---|
 | **R1.1 · Calendario del mes** | Ver en un mes qué corre, qué arranca y qué espera mano, sobre las temporadas de Compras | No |
 | R1.2 · El acuerdo nace en el calendario | Abrir un acuerdo desde un día, con su campaña u oportunidad, actividad, medio y *push*/*pull* | Sí, columnas nuevas en el acuerdo (PAM.1.1) |
-| R1.3 · Plan del proveedor | Cargar el plan de febrero a enero y ver su avance; antes de la feria del 8 al 12 de febrero de 2027 | Sí, tabla nueva |
+| R1.3 · Plan del proveedor | Cargar el plan de febrero a enero y ver lo comprometido, lo firmado y lo cumplido; en prod antes de que lleguen los planes, a fines de enero de 2027 | Sí, tablas nuevas y la liga en el acuerdo (PAM.1.7) |
 | R1.4 · TOP 52 y folleto | Apartar lugares con su cupo, y que dos personas no tomen el último (PAM.1.4) | Sí |
 | R1.5 · Aviso a sucursales | Armar el aviso desde el acuerdo, que hoy se escribe en Excel | Sí |
 
@@ -267,6 +274,154 @@ antes de R1.2): se descarta a mano, y la llave de idempotencia del alta queda co
 ficha se comprobaron en el código: `autorizar` no pasaba por la carátula, existe el estado `no_cumplio`, la prueba
 de integración da de alta sin los campos nuevos y la sucursal lee acuerdos por `listarPorSucursal`.
 
+#### R1.3 · Plan del proveedor — la ficha
+
+| | |
+|---|---|
+| **Acto** | Registrar el plan que cada proveedor compromete con Mega Dulces para su año, de febrero a enero: mes por mes, qué actividad, en qué temporada o campaña, en qué canal y con cuánto. Y ver, renglón por renglón, cuánto de eso ya se firmó con acuerdos MKTN001 y cuánto ya cumplió el proveedor. |
+| **Quién** | Las auxiliares (`marketing`) capturan el plan con lo que manda el proveedor o con lo que se acuerda en la feria. La jefatura (`jefe_marketing`) lo revisa y lo marca como comprometido. Dirección lo consulta. El proveedor no entra a la Suite: recibe su estado de inversión en R4. En computadora, en la oficina y en la feria. |
+| **Cuándo** | La carta 2027 sale antes del 4 de enero y le pide al proveedor su plan; la fecha límite que propone, el viernes 29 de enero, se confirma en la carta. En la feria del 8 al 12 de febrero se revisa y se firman los acuerdos. Durante el año, cada MKTN001 que nace del plan se liga a su renglón, y en la feria de julio se da seguimiento. **Tiene que estar en prod antes del 29 de enero**, para capturar cada plan conforme llega. |
+| **Tamaño** | **Grande** por la cuenta (§A.5): lo usan dos papeles y Dirección lo consulta; escribe y maneja dinero; cambia el acuerdo, que ya leen el calendario, la bandeja y el expediente; y es una pantalla nueva, «Planes». No escribe en Kepler ni se usa en un evento con gente a la vez, así que no lleva veda. Por ser grande, todas sus decisiones se firman antes del código y se simula a escala del año. Necesita el «sí» de Edgar antes del código. |
+| **Datos** | **Ya existe:** el acuerdo (`commercial.promo_agreements`). Desde R1.2 dice si nace del plan del proveedor, pero sólo como marca. Su proveedor del catálogo (`supplier_id`) es opcional, porque hay marcas fuera del catálogo. Su `monto` queda vacío si no se pactó y es antes de IVA (D41; la pantalla lo dice desde #891). **Cerrar** un acuerdo quiere decir que el proveedor cumplió y hay prueba: nota de crédito, cajas o pago; la evidencia de que la acción corrió en cada sucursal se lleva aparte, por canal. Un acuerdo puede correr en varios canales y sucursales. El Plan de trabajo de Compras (PQ.3.11) no tiene tabla propia: es la reunión `work_plan` del año, en Citas, con acuerdos de texto por área; no tiene montos, meses ni productos, va en año de calendario, por la clave de Kepler del proveedor, y tiene dueño y llaves de Compras. **Nuevo:** el plan del proveedor, sus renglones, su evidencia, la liga del acuerdo a un renglón, una vista del avance para Compras y una llave para la jefatura (abajo). |
+| **Heredado** | Alta, expediente y bandeja de Acuerdos; la clasificación de R1.2 y sus activaciones; el calendario del mes (R1.1); las campañas de Presupuesto (`budget.v_campaign_options`); las temporadas de Compras; la validación de archivos de Acuerdos. El Plan de trabajo de Compras no se toca. |
+| **Decisiones** | De negocio: D42 a D47 y D50 a D52, contestadas por Francisco el 2026-12-23 con la recomendación; D41, contestada antes y en prod con #891. De Edgar, con su «sí»: D40, D48 y D49 (§4). De proceso, anunciadas: abajo. |
+| **Pruebas** | Abajo. El valor esperado sale de casos armados a mano y de un plan real del año anterior sumado a mano, no del código. |
+
+**Lo nuevo**
+
+- **El plan del proveedor:** uno vigente por proveedor del catálogo y por año; un plan cancelado no ocupa el lugar.
+  Estados: borrador → comprometido → cerrado; se cancela con motivo sólo si no tiene acuerdos firmados ligados.
+  Guarda quién lo comprometió, cuándo y la evidencia de que el proveedor lo aceptó (su correo). Lleva versión,
+  para que dos personas no se pisen al capturar el borrador. «Plan 2027» va de febrero de 2027 a enero de 2028 (D45).
+- **Sus renglones:** el mes, uno de los doce del año del plan; la temporada o la campaña, opcional; la activación;
+  el canal (punto de venta, RD y vecinal, mayoreo o todos), que es descriptivo y no se compara con los canales del
+  acuerdo (D46); el tipo de apoyo (dinero, producto o promocional); una descripción, y **el valor en pesos antes de
+  IVA**. El producto se valora a su costo de compra y el promocional al valor de su factura (D42); el producto se
+  describe con su valor, sin la cantidad como número (D43). Un renglón se cancela con motivo sólo si no tiene
+  acuerdos firmados.
+- **En el acuerdo:** la liga a un renglón. Cada acuerdo va completo a un solo renglón, que elige la persona (D51);
+  varios acuerdos pueden ir contra el mismo.
+- **Una vista del avance** para que Compras la lea después, con conteos y porcentajes, sin montos. Los montos sólo
+  los entrega la API de Mercadotecnia a quien tiene la llave de gestionar Acuerdos.
+- **En la base:** las tablas llevan `tenant_id`, auditoría y RLS, con GRANT a `app_runtime`; el índice único va con
+  `tenant_id`; la migración se genera y es idempotente paso por paso.
+
+**A qué plan y renglón va un acuerdo**
+
+- El año del plan sale de la **fecha de inicio** del acuerdo, siempre, también en «hasta agotar» o si cruza de
+  enero a febrero.
+- El renglón lo elige la persona, y el monto completo cuenta ahí. Si el mes del renglón no es el del inicio, la
+  pantalla avisa sin frenar.
+- Un acuerdo que nace del plan trae el proveedor del catálogo, en el alta, en la edición y al clasificar (D50). Si
+  el proveedor tiene plan comprometido para la fecha de inicio, la liga es obligatoria; sin plan, queda «del plan,
+  sin renglón» hasta ligarse (D44).
+
+**Cómo se cuenta el avance (D49)**
+
+| Cifra | Qué suma | Qué no entra |
+|---|---|---|
+| Comprometido | El valor de los renglones del plan comprometido. Un plan cerrado conserva su comprometido | Los renglones cancelados. Un plan en borrador se ve aparte, «por comprometer» |
+| Firmado | El monto de los acuerdos ligados autorizados, vigentes o cerrados | Borradores y cancelados. Los acuerdos sin monto se cuentan aparte, nunca como cero |
+| Cumplido por el proveedor | Lo de los acuerdos cerrados: los que tienen prueba de nota de crédito, cajas o pago | — |
+| No cumplió | Aparte, el monto de los cerrados como «no cumplió» | No entra en firmado ni en cumplido |
+| Ejecutado en sucursal y cobrado cuadrado | No en R1.3: el primero llega en R2 y el segundo en R4. R1 decía «ejecutado y cobrado»: es un recorte y queda por escrito | — |
+
+También se ven, a un clic, los acuerdos que nacen del plan y no tienen renglón. **Choque de nombres:** la bandeja
+de Acuerdos llama hoy «Comprometido» a la suma de lo autorizado y lo vigente, que aquí es «firmado». R1.3 la
+renombra a «Firmado», para que «Comprometido» sea sólo lo del plan. Va con D49.
+
+**Por dónde pasa cada camino que escribe**
+
+Todos los caminos que tocan un plan toman primero el mismo candado, por proveedor y año, así no chocan aunque el
+plan todavía no exista. El orden de bloqueo es candado → plan → renglón → acuerdo.
+
+| Camino | Qué hace |
+|---|---|
+| `crearPlan` | Abre el borrador; si ya hay uno vigente para ese proveedor y año, devuelve ése, aunque dos personas lo creen a la vez |
+| `guardarRenglones` | Sólo en borrador; agrega, cambia y quita renglones en una transacción; si otra persona guardó antes, «otra persona cambió este plan: recarga» |
+| `comprometer` | De borrador a comprometido, con la llave de la jefatura (D48); exige al menos un renglón y la evidencia; si ya estaba comprometido, no cambia quién ni cuándo |
+| `ajustar` | En un plan comprometido, con la llave de la jefatura: agrega un renglón o cancela uno sin firmados, con motivo (D47); la evidencia es opcional (D52); lleva llave de idempotencia, así que repetirlo no duplica |
+| `cerrar`, `cancelar` | Con la llave de la jefatura; se cierra al terminar el año; sólo se cancela un plan sin acuerdos firmados |
+| `crear`, `editarBorrador` del acuerdo | Si nace del plan, exigen el proveedor del catálogo y, si hay plan comprometido para su fecha de inicio, el renglón. Al editar se revisa otra vez: si cambian proveedor, fecha u origen y la liga ya no corresponde, frena |
+| `autorizar` | Revisa lo mismo: un borrador anterior al compromiso del plan no se autoriza sin renglón |
+| `clasificar` (R1.2) | Si se clasifica como «plan del proveedor» y hay plan comprometido, pide el renglón en la misma transacción |
+| `ligarAlPlan` (nuevo) | Para los acuerdos del plan que quedaron sin renglón; repetir la misma liga no hace nada; cambiarla da 409 |
+| `corregirLiga` (nuevo) | La jefatura cambia el renglón de un acuerdo, con motivo; queda quién, cuándo y por qué |
+| `terminar` (cancelar, no cumplió), `descartarBorrador` | La liga se conserva para el historial, pero sale del firmado según la tabla de arriba |
+
+**Ficha de pantalla**
+
+*Planes del año* (`/mkt/planes`, tipo `bandeja`):
+
+1. **Ve, en orden:** la tira (comprometido, firmado y cumplido del año, y cuántos acuerdos del plan no tienen
+   renglón); los planes en borrador que esperan a la jefatura; los comprometidos, del menor al mayor avance firmado.
+2. **No ve:** lo ejecutado en sucursal (R2) ni lo cobrado (R4); tampoco a qué proveedores se les mandó carta y no
+   han contestado: la Suite no lo sabe y se dice NO MEDIDO.
+3. **Alcance:** búsqueda por nombre o clave del proveedor, el año en la dirección, orden en cada columna y total al pie.
+4. **Ligas:** cada plan abre su detalle; el firmado de cada fila abre sus acuerdos con el filtro puesto.
+5. **Le toca:** sí; el Plan de trabajo sigue en Compras.
+
+*Plan del proveedor* (`/mkt/planes/:id`, tipo `detalle`; en borrador, ahí se capturan los renglones):
+
+1. **Ve:** proveedor, año, estado y su tira; los renglones por mes con su avance y sus acuerdos; una sola acción
+   primaria según el estado: «Marcar comprometido» en borrador (jefatura) o «Nuevo acuerdo» desde un renglón
+   comprometido.
+2. **No ve:** montos ni la evidencia del proveedor, si sólo tiene la llave de ver Acuerdos; ve conteos.
+3. **Alcance:** renglones por mes; captura en tabla con teclado.
+4. **Ligas:** cada acuerdo abre su expediente; «Nuevo acuerdo» abre la alta con proveedor, origen y renglón puestos.
+5. **Le toca:** sí.
+
+**En otras pantallas:** la alta del acuerdo pide el renglón al elegir «plan del proveedor»; el expediente dice «A
+cuenta de su plan 2027», con el mes y la actividad, y lleva al plan; la bandeja de Acuerdos dice «Firmado» donde
+hoy dice «Comprometido» (con D49); el calendario del mes no cambia.
+
+**Pruebas**
+
+- *Dominio (unitarias):* frenan un renglón sin valor, en cero o negativo; un mes fuera del año; comprometer sin
+  renglones o sin evidencia; editar un renglón comprometido; cancelar un renglón o un plan con acuerdos firmados;
+  un acuerdo del plan sin proveedor del catálogo; un acuerdo del plan sin renglón cuando hay plan comprometido (en
+  el alta, la edición, autorizar y clasificar); un renglón de otro proveedor, de otro año o cancelado; una edición
+  que deja la liga sin sentido. El año sale de la fecha de inicio, también en «hasta agotar» y cruzando de enero a
+  febrero. El avance no cuenta borradores, cancelados ni «no cumplió» en firmado; cumplido cuenta sólo lo cerrado;
+  lo que no tiene monto va aparte y nunca suma cero; un plan cerrado conserva su comprometido.
+- *Contra base real, con el rol de la app y lo que manda la pantalla (ley 6):* dos `crearPlan` a la vez dejan uno;
+  si dos personas guardan el borrador, la segunda recibe «recarga»; repetir `ajustar` no duplica; ligar mientras
+  otro cancela el renglón se serializa; comprometer mientras se autoriza un acuerdo sin renglón se serializa; otro
+  tenant no ve nada; si falla un renglón no queda ninguno; correr la migración dos veces deja lo mismo.
+- *Cuadre (ley 4):* la suma del plan es la de sus renglones; el firmado se recorre acuerdo por acuerdo y no se
+  multiplica por los canales del acuerdo; testigo: un plan real del año anterior, capturado en una copia local y
+  sumado a mano.
+- *Escala:* setenta planes sintéticos de treinta y seis renglones en una copia local; se mide el tiempo de la
+  bandeja y del detalle.
+- *Las pruebas que ya existen:* la de la bandeja de Acuerdos (`mkt-acuerdos.component.spec.ts`) lee «Comprometido».
+  Es una prueba de `main`: cambiarla a «Firmado» se pide con permiso explícito al llegar al código.
+- *Pantalla:* con la cuenta de una auxiliar y la de la jefatura, a 1440, en el Fold y a 390 px, en claro y en oscuro.
+- *Ensayo:* una auxiliar captura el primer plan real que llegue en enero, y la jefatura lo marca comprometido antes
+  de anunciarlo.
+
+**De proceso, anunciadas:** candado por proveedor y año, con el orden de bloqueo de arriba; un plan vigente por
+proveedor y año; versión del borrador; llave de idempotencia en `ajustar`; la evidencia en un registro propio del
+plan, con la validación de archivos de Acuerdos (su guardado está atado al acuerdo); la vista para Compras, sin
+montos; el calendario no cambia en R1.3.
+
+**Archivos (estimado):** una migración generada, idempotente paso por paso (plan, renglones, evidencia, liga en el
+acuerdo, vista del avance y la llave nueva repartida a `jefe_marketing`) · en `libs/commercial`, las reglas puras y
+el avance con su prueba, un servicio y un controlador del plan con prueba contra base real, y la liga en
+`promo-agreements.service.ts` (alta, edición, autorizar, clasificar, `ligarAlPlan` y `corregirLiga`) · en la vista,
+el servicio, la bandeja y el detalle del plan, la alta, el expediente y la bandeja de Acuerdos, la ruta, el menú y el
+tipo de pantalla, con pruebas aparte.
+
+**Deuda con nombre:** el Plan de trabajo de Compras lee el avance por la vista; la cantidad de producto con unidad
+y factor (D43); lo ejecutado en sucursal (R2) y lo cobrado cuadrado (R4); la propuesta «Plan Sell Out» que hoy se
+escribe en Word cada diciembre podría salir de la Suite, fuera de R1.3.
+
+**Revisión del plan:** Codex la criticó en sólo lectura el 2026-12-23 (trece hallazgos). Sostiene la tabla propia y
+la separación de Compras. Los que cambiaron la ficha se comprobaron en el código, entre ellos: el proveedor del
+catálogo es opcional en el acuerdo; cerrar quiere decir que el proveedor cumplió; un plan cancelado no puede ocupar
+el lugar; el borrador necesita versión; la evidencia no puede usar el guardado de Acuerdos; los canales del acuerdo
+multiplicarían el firmado; la edición, autorizar y clasificar también revisan la liga. El borrador con las
+respuestas vive en un Claude Doc privado: <https://claude.ai/artifact/EHKLAw6dcU3pQZzAED5BGo>.
+
 #### R1 completo
 
 | Capa | # | Item | Estado |
@@ -277,6 +432,7 @@ de integración da de alta sin los campos nuevos y la sucursal lee acuerdos por 
 | C2 | PAM.1.4 | Apartar un lugar del TOP o del folleto es completo o no ocurre: dos personas por el último lugar, entra una (ley 6) | ⬜ |
 | C3 | PAM.1.5 | Pantallas Año, TOP 52 y Folleto, y los dos bloques nuevos del expediente (maqueta, pantallas 1 a 4). El mes es R1.1 | 🔨 R1.1 en prod (#868, 2026-12-23); Año, TOP 52 y Folleto ⬜ |
 | C4 | PAM.1.6 | Migración una por una fuera de horario hábil; la llave nueva repartida en prod; la jefatura la usa con un mes real | ⬜ |
+| C0–C4 | PAM.1.7 | R1.3, el plan del proveedor: plan y renglones en tabla propia, la liga del acuerdo a un renglón, el avance y la llave de la jefatura (ficha arriba) | ⬜ ficha en la fase; espera el «sí» de Edgar (D40, D48 y D49) |
 
 ### R2 · Impacto
 
@@ -332,7 +488,7 @@ Se escriben antes que el código y el valor esperado sale de un caso armado a ma
 
 ## 4. Decisiones
 
-D1 a D32 están en la ficha, con su recomendación y su respuesta. Firma de Edgar a la ficha: 2026-12-17; al cambio «todo converge en el calendario», 2026-12-20. D33 a D39 son de R1.2 y su ficha está en §3.
+D1 a D32 están en la ficha, con su recomendación y su respuesta. Firma de Edgar a la ficha: 2026-12-17; al cambio «todo converge en el calendario», 2026-12-20. D33 a D39 son de R1.2, y D40 a D52 de R1.3; sus fichas están en §3.
 
 | # | De qué tratan | Estado |
 |---|---|---|
@@ -343,8 +499,10 @@ D1 a D32 están en la ficha, con su recomendación y su respuesta. Firma de Edga
 | D29 | El estado de inversión del proveedor muestra lo cobrado, para que cuadre con sus notas de crédito | Contestada por Francisco; se aplica en `[MKT.43]`, que la traía apagada |
 | D30–D32 | El acuerdo nace del plan del proveedor, de una campaña o como oportunidad con su motivo; el plan del proveedor se cumple en pesos sin impuestos; qué es temporada y qué es campaña | Contestadas por Francisco el 2026-12-20; en la ficha siguen como sugerencia sin aceptar |
 | D33–D36 | R1.2: las campañas del año las da de alta Dirección en Presupuesto; «baja rotación» se suma a los motivos de oportunidad; los medios con que arranca la lista; «mueve» con cuatro valores, como la maqueta | Contestadas por Francisco el 2026-12-23 |
-| D41 | R1.3: el monto que se pacta en un acuerdo es antes de IVA, y la alta, la bandeja y el expediente lo dicen | Contestada por Francisco el 2026-12-23; en prod con #891. D40 y D42 a D52 esperan en la ficha de R1.3 |
+| D41 | R1.3: el monto que se pacta en un acuerdo es antes de IVA, y la alta, la bandeja y el expediente lo dicen | Contestada por Francisco el 2026-12-23; en prod con #891 |
 | D37–D39 | R1.2: no se autoriza un borrador sin clasificar; «Clasificar» se usa una sola vez en lo ya autorizado, cerrado o no cumplido, sin tocar lo pactado; las listas no se editan desde la Suite hasta PAM.1.3 | Firmadas: Edgar, con su «sí» a R1.2 (2026-12-23) |
+| D42–D47, D50–D52 | R1.3: lo que el proveedor da en especie se valora a su costo de compra o al valor de su factura, y el producto se describe con su valor; ligar el acuerdo a un renglón es obligatorio si hay plan comprometido; «Plan 2027» va de febrero a enero; los canales del renglón; un plan comprometido no se edita, se ajusta; el acuerdo del plan trae el proveedor del catálogo y va completo a un renglón; el ajuste pide motivo, y el correo del proveedor sólo al comprometer | Contestadas por Francisco el 2026-12-23, con la recomendación |
+| D40, D48, D49 | R1.3: el plan lleva tabla propia de Mercadotecnia y no extiende el Plan de trabajo de Compras; una llave nueva, sólo para la jefatura, compromete, ajusta, cierra y cancela el plan; el avance muestra comprometido, firmado y cumplido, con «no cumplió» aparte (lo ejecutado llega en R2 y lo cobrado en R4) | De Edgar, con su «sí» a R1.3; las tres llevan recomendación |
 
 ---
 
@@ -390,3 +548,4 @@ D1 a D32 están en la ficha, con su recomendación y su respuesta. Firma de Edga
 | 2026-12-23 | R1.2 en código, de C0 a C3: reglas con prueba unitaria; alta, edición, autorizar y «Clasificar» contra Postgres 18 local con `app_runtime` (12 casos, con una prueba negativa en rojo); alta, expediente y calendario en 1440, Fold y 390 px, claro y oscuro, con la API simulada. No medido: dos personas clasificando a la vez con dos conexiones. Falta el ensayo con una auxiliar | Claude |
 | 2026-12-23 | R1.2 en prod con #885 (fusionado por Edgar); Edgar aplicó la migración `20261223132102` antes de soltar y `/api/health` sirvió `374ef1932`. Salió antes del 5 de enero porque no toca el alcance del inventario | Edgar y Claude |
 | 2026-12-23 | Ficha de R1.3, el plan del proveedor, escrita y criticada por Codex en sólo lectura; Francisco contesta D41 y el monto del acuerdo dice «sin IVA» desde #891 | Francisco y Claude |
+| 2026-12-23 | Francisco acepta las recomendaciones de D42 a D47 y D50 a D52, y la ficha de R1.3 pasa a la fase (PAM.1.7); espera el «sí» de Edgar con D40, D48 y D49 | Francisco y Claude |

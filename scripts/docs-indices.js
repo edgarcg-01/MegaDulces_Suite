@@ -84,6 +84,9 @@ const DOCS = [
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_UB_ANEXO_PLANOGRAMA.md', niveles: 2, omitir: [] },
   // [CPK.1.2] La ficha de costos y precios en Kepler pasó de 40 KB con la investigación y R1 (§2, §4.11–§4.12, 2026-12-20).
   { archivo: 'docs/IMPLEMENTACION/FASES/FASE_CPK_COSTOS_Y_PRECIOS_EN_KEPLER.md', niveles: 2, omitir: [] },
+  // [PAM.1.7] La fase PAM pasó de 40 KB con la ficha de R1.3, el plan del proveedor (§3, 2026-12-23). Nivel 4:
+  // casi todo el peso está en R1, que lleva una ficha por tramo.
+  { archivo: 'docs/IMPLEMENTACION/FASES/FASE_PAM_PLAN_ANUAL_MERCADOTECNIA.md', niveles: 4, omitir: [] },
 ].map((d) => ({ externo: true, ...d }));
 // ⭐ TODOS los indices son externos `[CSU.12b]`: medido el 2026-12-10, el bloque INDICE-AUTO no
 // chocaba solo en el tracker -- en el PR #731, de 11 conflictos, 5 eran el indice de TRES
