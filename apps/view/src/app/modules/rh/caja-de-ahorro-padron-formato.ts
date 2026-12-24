@@ -1,4 +1,4 @@
-import type { PadronDelFondoHttp, PorInscribirHttp, SocioHttp, VentanaDelReciboHttp } from '@megadulces/contracts';
+import type { PadronDelFondoHttp, PersonaDeNominaHttp, PorInscribirHttp, SocioHttp, VentanaDelReciboHttp } from '@megadulces/contracts';
 import { pesos } from './caja-de-ahorro-formato';
 
 /**
@@ -95,6 +95,32 @@ export function altaDesdeLaLista(fila: PorInscribirHttp, ultimo: LoUltimoTeclead
     cuota: pesosParaTeclear(fila.ultimoDescuentoMinor),
     autoridad: ultimo.autoridad,
   };
+}
+
+/**
+ * `[CAH.1.0e]` ⭐⭐ De quién se escoge al inscribir: **la nómina vigente que no es socia** (Edgar,
+ * 2026-12-23: «se parte de la lista de nómina para poder inscribirse»; las inscripciones las
+ * recaba Servicios al Personal). Antes había que teclear la clave a ciegas.
+ *
+ * Por nombre y sin repetir a nadie. Si la API todavía no manda la lista (anterior a `[CAH.1.0e]`),
+ * se ofrece al menos a quien ya trae descuento, para que el alta no quede sin a quién escoger.
+ */
+export function personasParaInscribir(p: PadronDelFondoHttp | null): PersonaDeNominaHttp[] {
+  const base: readonly PersonaDeNominaHttp[] = p?.nominaSinInscribir
+    ?? (p?.porInscribir ?? []).map((f) => ({ employeeCode: f.employeeCode, nombre: f.nombre }));
+  const vistas = new Set<string>();
+  return base
+    .filter((x) => (vistas.has(x.employeeCode) ? false : (vistas.add(x.employeeCode), true)))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es-MX') || a.employeeCode.localeCompare(b.employeeCode));
+}
+
+/**
+ * La cuota que se propone al escoger a alguien: su último descuento si ya ahorra (los 95 que
+ * Edgar pidió proponer, 2026-12-23); vacío si es nueva, porque esa cuota la dice su inscripción.
+ */
+export function cuotaPropuestaPara(empleado: string, p: PadronDelFondoHttp | null): string {
+  const fila = (p?.porInscribir ?? []).find((f) => f.employeeCode === empleado);
+  return fila ? pesosParaTeclear(fila.ultimoDescuentoMinor) : '';
 }
 
 /**

@@ -6,6 +6,7 @@ import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
+import { SelectModule } from 'primeng/select';
 import { TableModule } from 'primeng/table';
 import { TagModule } from 'primeng/tag';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -23,7 +24,8 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { CajaDeAhorroService } from '../caja-de-ahorro.service';
 import { pesos } from '../caja-de-ahorro-formato';
 import {
-  altaDesdeLaLista, avisoDeNoSocios, centavosDePesos, cuotaEnPalabras, porInscribirVisibles,
+  altaDesdeLaLista, avisoDeNoSocios, centavosDePesos, cuotaEnPalabras, cuotaPropuestaPara,
+  personasParaInscribir, porInscribirVisibles,
   porQueNoSePuedeCambiar, primerCampoVacio, queLeFaltaAlAlta, semanaCorta,
   sociosVisibles, type AltaDeSocio,
 } from '../caja-de-ahorro-padron-formato';
@@ -62,7 +64,7 @@ import {
  *    los tres cambios (cuota, suspender, dar de baja) viven ahí, sin perder la lista. La cuota
  *    dice su periodo —por semana— y que es una retención **neta**: un descuento de nómina no
  *    lleva impuestos.
- * 4. **Ligas.** Entra desde la nómina (sólo se puede inscribir a quien existe en el recibo) y
+ * 4. **Ligas.** Entra desde la nómina (sólo se puede inscribir a quien la nómina tiene vigente) y
  *    sale a **Caja de ahorro**, la pantalla donde Tesorería registra la semana: lo que se dicta
  *    acá es contra lo que allá se contrasta.
  * 5. **Le toca a esta pantalla.** Sí. **D4, firmada el 2026-12-11**, pone el padrón en RH: «RH da
@@ -76,6 +78,20 @@ import {
  * ⛔ Dar de baja **no entrega** el ahorro de la persona ni cierra su cuenta del libro: cierra su
  * membresía. Decirlo en la confirmación es la diferencia entre un sistema honesto y uno que deja
  * a alguien esperando un depósito que nadie hizo.
+ *
+ * ── `[CAH.1.0e]` Inscribirse parte de la lista de nómina (Edgar, 2026-12-23) ───────────────
+ *
+ * Las inscripciones las recaba **Servicios al Personal**, y la persona se escoge de **la nómina
+ * vigente que no es socia** (~230 en prod), no sólo de quien ya trae descuento: quien entra al
+ * ciclo nuevo todavía no lo tiene. Las cinco preguntas, sobre el alta:
+ * 1. **Ve**: el campo «Persona», que se busca por nombre o clave; si ya ahorra, su cuota viene
+ *    propuesta. La lista «Por inscribir» de arriba no cambia: son los que se proponen.
+ * 2. **No ve**: a quien está de baja en la nómina (el servidor además lo rechaza), ni a quien ya
+ *    es socio. Tampoco se teclea la clave a ciegas.
+ * 3. **Alcance**: teclado (el buscador abre con el foco), lector (la etiqueta nombra el campo) y
+ *    celular (el diálogo ocupa el ancho por la regla global).
+ * 4. **Ligas**: viene de la nómina vigente; va a Socios y, por el contraste, a Caja de ahorro.
+ * 5. **Le toca**: sí; Servicios al Personal tiene la llave del padrón desde el mismo cambio.
  *
  * ── `[CAH.2.4]` Lo REGISTRADO de cada socio ─────────────────────────────────────────────────
  *
@@ -92,7 +108,7 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [ConfirmationService, MessageService],
   imports: [
-    FormsModule, ButtonModule, DialogModule, InputTextModule, TableModule, TagModule,
+    FormsModule, ButtonModule, DialogModule, InputTextModule, SelectModule, TableModule, TagModule,
     ConfirmDialogModule, ToastModule, LoadStateComponent, SidePeekComponent,
   ],
   template: `
@@ -398,9 +414,12 @@ import {
                 [header]="altaNombre() ? 'Inscribir a ' + altaNombre() : 'Inscribir socio'"
                 [style]="{ width: '30rem' }" [draggable]="false" (onShow)="enfocarAlta()">
         <div class="pd-form">
-          <label for="pd-emp">Clave de la persona en la nómina</label>
-          <input pInputText id="pd-emp" autocomplete="off" inputmode="numeric" autofocus
-                 [ngModel]="altaEmpleado()" (ngModelChange)="altaEmpleado.set($event)" />
+          <label for="pd-emp">Persona</label>
+          <p-select inputId="pd-emp" [options]="personas()" optionLabel="nombre" optionValue="employeeCode"
+                    [filter]="true" filterBy="nombre,employeeCode" appendTo="body"
+                    [ngModel]="altaEmpleado() || null" (ngModelChange)="escogerPersona($event)"
+                    placeholder="Busca por nombre o clave" emptyFilterMessage="Nadie con ese nombre en la nómina"
+                    emptyMessage="Toda la nómina ya está inscrita" />
           <label for="pd-desde">Desde qué día es socia</label>
           <input pInputText id="pd-desde" type="date"
                  [ngModel]="altaDesde()" (ngModelChange)="altaDesde.set($event)" />
@@ -573,10 +592,12 @@ export class RhCajaDeAhorroPadronComponent {
     empleado: this.altaEmpleado(),
     desde: this.altaDesde(), cuota: this.altaCuota(), autoridad: this.altaAutoridad(),
   }));
-  /** A quién se inscribe, si la clave es de la lista: el diálogo lo nombra en vez de mostrar sólo la clave. */
+  /** `[CAH.1.0e]` De quién se escoge al inscribir: la nómina vigente que no es socia, por nombre. */
+  readonly personas = computed(() => personasParaInscribir(this.padron()));
+  /** A quién se inscribe: el diálogo lo nombra en vez de mostrar sólo la clave. */
   readonly altaNombre = computed(() => {
     const code = this.altaEmpleado().trim();
-    const lista = this.porInscribirTodas();            // se lee SIEMPRE: si no, no recalcula
+    const lista = this.personas();                     // se lee SIEMPRE: si no, no recalcula
     return code ? (lista.find((f) => f.employeeCode === code)?.nombre ?? '') : '';
   });
 
@@ -653,6 +674,16 @@ export class RhCajaDeAhorroPadronComponent {
   /** ⭐ Desde la lista: la clave y la cuota ya las sabe el sistema; no se vuelven a pedir. */
   inscribirA(f: PorInscribirHttp): void {
     this.llenarAlta(altaDesdeLaLista(f, this.ultimo));
+  }
+
+  /**
+   * `[CAH.1.0e]` Al escoger a alguien de la nómina: si ya ahorra, su último descuento se propone como
+   * cuota (regla 7); si no, la cuota la dice su inscripción. Lo que la persona ya tecleó no se pisa.
+   */
+  escogerPersona(empleado: string | null): void {
+    this.altaEmpleado.set(empleado ?? '');
+    const propuesta = empleado ? cuotaPropuestaPara(empleado, this.padron()) : '';
+    if (propuesta && !this.altaCuota().trim()) this.altaCuota.set(propuesta);
   }
 
   private llenarAlta(a: AltaDeSocio): void {
