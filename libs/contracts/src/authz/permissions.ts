@@ -345,6 +345,10 @@ export enum Permission {
   // debe arrastrar consigo poder crear ni autorizar un acuerdo (mismo criterio que
   // `FINANCE_PAYMENT_CALENDAR_AUTORIZAR` en TP.6: preparar ≠ autorizar).
   MKT_AGREEMENT_EVIDENCE_SUBIR = 'MKT_AGREEMENT_EVIDENCE_SUBIR',
+  // `[PAM.1.7]` El plan anual del proveedor (R1.3, D48): comprometerlo, ajustarlo, cerrarlo, cancelarlo y corregir
+  // a qué renglón va un acuerdo. Sólo la jefatura: capturar el borrador lo hace quien gestiona Acuerdos, y
+  // comprometer es el acto que vuelve el plan una promesa del proveedor (preparar ≠ autorizar, como TP.6).
+  MKT_SUPPLIER_PLANS_AUTORIZAR = 'MKT_SUPPLIER_PLANS_AUTORIZAR',
 
   // Módulo: Comercial — Telemarketing (Fase E; antes "Televenta" / "Remote Manager")
   COMMERCIAL_TELEVENTA_VER = 'COMMERCIAL_TELEVENTA_VER',

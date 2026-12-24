@@ -143,6 +143,7 @@ export const PERMISSION_META: Record<string, PermissionMetaEntry> = {
   [Permission.MKT_AGREEMENTS_VER]: { label: 'Ver Acuerdos con proveedor', description: 'Consultar los acuerdos promocionales negociados (formato MKTN001): mecánica, canales participantes, expediente y avance. El alcance decide qué plazas se ven.', category: 'MKT · Acuerdos' },
   [Permission.MKT_AGREEMENTS_GESTIONAR]: { label: 'Gestionar Acuerdos con proveedor', description: 'Levantar el formato MKTN001, editarlo, autorizarlo (asigna folio) y cerrarlo. Incluye ver el monto negociado y el presupuesto.', category: 'MKT · Acuerdos' },
   [Permission.MKT_AGREEMENT_EVIDENCE_SUBIR]: { label: 'Subir evidencia de promoción', description: 'Adjuntar la evidencia de ejecución (foto de exhibición, cenefa, anaquel) al expediente de su propia plaza. No permite crear ni autorizar acuerdos.', category: 'MKT · Acuerdos' },
+  [Permission.MKT_SUPPLIER_PLANS_AUTORIZAR]: { label: 'Autorizar planes de proveedor', description: 'Marcar comprometido el plan anual que un proveedor compromete con Mercadotecnia, ajustarlo con motivo, cerrarlo, cancelarlo y corregir a qué renglón del plan va un acuerdo. Capturar el borrador lo hace quien gestiona Acuerdos.', category: 'MKT · Acuerdos' },
 
   // Telemarketing (el ERP y el rol de prod lo llaman asi)
   [Permission.COMMERCIAL_TELEVENTA_VER]: { label: 'Ver Telemarketing', description: 'Acceso de lectura al módulo de telemarketing / call center: resumen del canal (facturación del ERP + actividad), cola de leads y reservas.', category: 'Telemarketing' },
