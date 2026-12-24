@@ -112,7 +112,7 @@ describe('[UB.IU.1] encabezado · en un teléfono, el marco deja de empujar el m
   it('⭐ y siguen alcanzables: el menú los lleva a los cuatro, con su rótulo completo', () => {
     const { c } = montar(358);
     expect(c.otrosModos().map((m) => m.label)).toEqual([
-      'Imprimir etiquetas', 'Captura masiva', 'Revisar el mapa', 'Carretas',
+      'Imprimir etiquetas', 'Captura masiva', 'Revisar el mapa', 'Carretas', 'Actualizar',
     ]);
   });
 
@@ -136,7 +136,7 @@ describe('[UB.IU.1] encabezado · en un teléfono, el marco deja de empujar el m
     fixture.detectChanges();
     c.anchoDelContenedor.set(358);
     fixture.detectChanges();
-    expect(c.otrosModos().map((m) => m.label)).toEqual(['Imprimir etiquetas', 'Carretas']);
+    expect(c.otrosModos().map((m) => m.label)).toEqual(['Imprimir etiquetas', 'Carretas', 'Actualizar']);
   });
 
   it('⛔ sin almacén el menú está vacío: no ofrece modos de un almacén que no hay', () => {
@@ -152,5 +152,35 @@ describe('[UB.IU.1] encabezado · en un teléfono, el marco deja de empujar el m
     expect(linea).not.toBeNull();
     expect((linea?.textContent ?? '').trim()).toBe(c.resumenCorto());
     expect(c.resumenCorto()).toContain('ubicaciones en tienda 4');
+  });
+});
+
+/**
+ * `[UB.IU.1]` **Recargar.** Suelto en el encabezado era un icono sin rótulo que en un teléfono se
+ * llevaba un renglón entero de ~90 px — y esos 90 px eran la diferencia entre ver el primer rack del
+ * mapa y no verlo (medido en prod: 867 px contra una pantalla de 846). Va al menú, con su palabra.
+ * ⛔ Pero una pantalla no se queda sin forma de recargar: sin menú que lo lleve, el botón vuelve.
+ */
+describe('[UB.IU.1] encabezado · recargar nunca desaparece', () => {
+  const botonRecargar = (el: HTMLElement): Element | null =>
+    el.querySelector('.ub-actions button[aria-label="Actualizar"]');
+
+  it('con ancho, el botón está suelto en el encabezado', () => {
+    const { el } = montar(1200);
+    expect(botonRecargar(el)).not.toBeNull();
+  });
+
+  it('en teléfono el botón se va, y el menú lo lleva con su rótulo', () => {
+    const { el, c } = montar(358);
+    expect(botonRecargar(el)).toBeNull();
+    expect(c.otrosModos().map((m) => m.label)).toContain('Actualizar');
+  });
+
+  it('⛔ en teléfono SIN menú (sin almacén) el botón vuelve: nadie se queda sin recargar', () => {
+    const { fixture, el, c } = montar(358);
+    (c.data as { set: (v: unknown) => void }).set({ alcance: { todas: false, almacenes: [] }, warehouse: null, resumen: null, ubicaciones: [] });
+    fixture.detectChanges();
+    expect(c.otrosModos()).toHaveLength(0);
+    expect(botonRecargar(el)).not.toBeNull();
   });
 });

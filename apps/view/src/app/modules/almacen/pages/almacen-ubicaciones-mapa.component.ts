@@ -394,7 +394,14 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
               <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verCarretas(true)"><span class="p-button-icon pi pi-shopping-cart" aria-hidden="true"></span><span class="p-button-label">Carretas</span></button>
             }
           }
-          <button pButton type="button" class="p-button-sm p-button-outlined" [loading]="loading()" (click)="reload()" aria-label="Actualizar"><span class="p-button-icon pi pi-refresh" aria-hidden="true"></span></button>
+          <!-- [UB.IU.1] En un telefono este boton se quedaba SOLO en un tercer renglon de ~90 px —el
+               selector y «Mas» ya llenan los 358 px de ancho—, y esos 90 px eran la diferencia entre
+               ver el primer rack y no verlo (medido en prod: 867 px contra una pantalla de 846). Se va
+               al menu, donde ademas gana un rotulo: suelto era un icono sin palabra. Si no hay menu
+               que lo lleve, se queda aqui: una pantalla no se queda sin forma de recargar. -->
+          @if (!enTelefono() || !otrosModos().length) {
+            <button pButton type="button" class="p-button-sm p-button-outlined" [loading]="loading()" (click)="reload()" aria-label="Actualizar"><span class="p-button-icon pi pi-refresh" aria-hidden="true"></span></button>
+          }
         </div>
       </header>
 
@@ -1618,6 +1625,9 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     if (!this.enCaptura() && !this.enCarretas()) {
       m.push({ label: 'Carretas', icon: 'pi pi-shopping-cart', command: () => this.verCarretas(true) });
     }
+    // Recargar va al final y con rótulo: suelto en el encabezado era un icono sin palabra, y en un
+    // teléfono se llevaba un renglón entero. Va siempre que haya menú, porque siempre se puede recargar.
+    m.push({ label: 'Actualizar', icon: 'pi pi-refresh', command: () => this.reload() });
     return m;
   });
 
