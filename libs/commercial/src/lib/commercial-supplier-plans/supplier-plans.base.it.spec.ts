@@ -158,6 +158,15 @@ suite(titulo, () => {
     // El otro tenant va ANTES de la migración: el mapa de estados se siembra para los tenants que existen.
     await trx.raw(`INSERT INTO identity.tenants (id, slug, nombre) VALUES (?, 'pam17-it-otro', 'Otro tenant (prueba)')
                    ON CONFLICT (id) DO NOTHING`, [OTRO]);
+    // Los dos puestos de Mercadotecnia tienen que existir ANTES de la migración para que la prueba de la llave mida las
+    // dos cosas: que la jefatura la recibe y que `marketing` no. La base del CI no trae a `marketing`, y la prueba
+    // fallaba por la fila que faltaba, no por la llave. Se crean si faltan, o se reviven si estaban borrados (la llave
+    // única también cuenta los borrados), dentro de la transacción que se revierte.
+    for (const puesto of ['jefe_marketing', 'marketing']) {
+      await trx.raw(`INSERT INTO identity.role_permissions (tenant_id, role_name, permissions) VALUES (?, ?, '{}'::jsonb)
+                     ON CONFLICT (tenant_id, role_name) DO UPDATE SET deleted_at = NULL
+                      WHERE identity.role_permissions.deleted_at IS NOT NULL`, [M, puesto]);
+    }
     // El esquema que se prueba es el del repo: lo que haya en esta base se aparta y se construye con las
     // migraciones (como en promo-agreements.clasificacion.it.spec.ts). Todo se revierte al final.
     await trx.raw('CREATE SCHEMA pam17_it_aparte');
