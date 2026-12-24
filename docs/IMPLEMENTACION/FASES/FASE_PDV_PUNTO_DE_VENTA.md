@@ -75,6 +75,7 @@ FICHA: PDV-OFF — caja de mostrador local primero
 | **DF** | **Usuarios para un día entero sin internet**, en el nodo de la sucursal (no en Kepler), sólo huellas, refrescados por evento y con **vencimiento de 72 h** sin hablar con la central — ver 0.2 | ✅ Edgar, 2026-12-12 («firmo DF con 72 h») |
 | **DG** | **Caja siempre operativa, nivel 3**: local primero + respaldo físico (réplica a una caja vecina, turno de la cajera y no del equipo, no-break, actualizaciones sólo fuera de horario) + contingencia en papel con talonario foliado preregistrado — ver 0.2c | ✅ Edgar, 2026-12-12 · costo de los no-break NO MEDIDO |
 | **DH** | **El supervisor autoriza con su teléfono** (opción B): el teléfono muestra un QR firmado, de un solo uso y que vence en segundos, y el **lector de la caja lo lee** como un producto. Reemplaza el PIN de supervisor y el de quien recibe un retiro. Sin teléfono: un **PIN de respaldo** de seis números por persona, que la central comprueba (cambia los códigos impresos) | ✅ Edgar, 2026-12-14 (0.1b); el PIN de respaldo, 2026-12-23 |
+| **DI** | **Un solo ticket en espera por caja** (F3). Con uno esperando, el de la pantalla se cobra; en espera no se entrega la mercancía, y cancelarlo lo autoriza la encargada y lo ve Prevención | ✅ Edgar, 2026-12-24 (antes cabían tres) |
 | D0 | Que la Suite opere la caja con dinero real (§6) | ⬜ Dirección General: R0–R3 no cobran en real y avanzan sin ella; R5 la exige |
 
 ### 0.1b DH — el supervisor autoriza con su teléfono (✅ firmada: opción B, 2026-12-14)

@@ -208,7 +208,7 @@ export async function prepararCaja(page: Page, context: BrowserContext, o: Opcio
         ]);
       }
       if (ruta === 'kp/precios-todos') {
-        if (url.searchParams.get('sucursal') !== SUC) return json(r, 200, { v: 6, total: 0, sucursal: url.searchParams.get('sucursal'), generado, productos: [] });
+        if (url.searchParams.get('sucursal') !== SUC) return json(r, 200, { v: 7, total: 0, sucursal: url.searchParams.get('sucursal'), generado, productos: [] });
         return json(r, 200, sim.precios);
       }
       if (ruta === 'kp/precios-huella' || ruta === 'kp/precios-de') {

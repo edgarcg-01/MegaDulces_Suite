@@ -119,12 +119,13 @@ async function dejarEnEsperaCon(page: Page) {
   await expect(aviso(page)).toContainText('Ticket P-000001 en espera');
 }
 
-test('caben tres; el cuarto se cobra, y con un pago aplicado no se puede poner en espera', async ({ page }) => {
-  for (let i = 1; i <= 3; i++) { await escanear(page, PALETA.clave); await page.keyboard.press('F3'); await folio(page, 'P-00000' + (i + 1)); }
-  await expect(chip(page)).toContainText('3 en espera');
+test('sólo cabe uno: el segundo no entra, sigue en pantalla y se cobra', async ({ page }) => {
+  await dejarEnEspera(page);
+  await expect(chip(page)).toContainText('1 en espera');
   await escanear(page, '0.5*' + CACAHUATE.clave);
   await page.keyboard.press('F3');
-  await expect(aviso(page)).toContainText('Ya hay 3 tickets en espera');
-  await folio(page, 'P-000004');
-  expect((await deTipo(page, 'ticket_en_espera')).length).toBe(3);
+  await expect(aviso(page)).toContainText('Ya hay 1 ticket en espera');
+  await folio(page, 'P-000002');
+  expect(await filas(page)).toHaveLength(1);
+  expect((await deTipo(page, 'ticket_en_espera')).length).toBe(1);
 });
