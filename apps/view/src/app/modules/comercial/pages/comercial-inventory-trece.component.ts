@@ -6,7 +6,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { concat, interval } from 'rxjs';
 import { toArray } from 'rxjs/operators';
-import { MessageService } from 'primeng/api';
+import { MessageService, type ToastMessageOptions } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { TextareaModule } from 'primeng/textarea';
@@ -209,7 +209,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                         <p-button label="Intacto" icon="pi pi-check" size="small" severity="secondary" [outlined]="true" [loading]="revisandoSello() === llave(a)" [disabled]="!!revisandoSello()"
                                   (onClick)="revisarSello(a, 'intacto')" [ariaLabel]="'Sello intacto en ' + a.code" />
                         <p-button label="Roto" size="small" [outlined]="true" severity="danger" [disabled]="!!revisandoSello()"
-                                  (onClick)="confirmarRoto.set(llave(a))" [ariaLabel]="'Sello roto en ' + a.code" />
+                                  (onClick)="pedirConfirmarRoto(llave(a), $event)" [ariaLabel]="'Sello roto en ' + a.code" />
                       </span>
                     }
                     <span class="t13-gris t13-sello-det">{{ a.productos_capturados }} {{ a.productos_capturados === 1 ? 'producto' : 'productos' }}@if (a.finished_at) { · cerrado a las {{ a.finished_at | mxFecha: 'hora' }}}</span>
@@ -764,6 +764,17 @@ export class ComercialInventoryTreceComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly toast = inject(MessageService);
+  /** `[ICR.FL.S7]` Un aviso a la vez: el nuevo reemplaza al anterior; encimados tapaban el título y ninguno se leía. */
+  private avisar(m: ToastMessageOptions): void {
+    this.toast.clear();
+    this.toast.add(m);
+  }
+  /** `[ICR.FL.S5]` «Sí, está roto» quedaba bajo la barra de abajo del teléfono: al pedirlo, el renglón se trae al centro. */
+  pedirConfirmarRoto(llave: string, ev?: Event): void {
+    this.confirmarRoto.set(llave);
+    const renglon = (ev?.target as HTMLElement | null)?.closest?.('li');
+    if (renglon) setTimeout(() => renglon.scrollIntoView?.({ block: 'center' }));
+  }
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -1253,7 +1264,7 @@ export class ComercialInventoryTreceComponent {
         next: (r) => {
           this.cerrando.set(false);
           this.confirmarCierre.set(false);
-          this.toast.add({
+          this.avisar({
             severity: 'success',
             summary: 'Folio cerrado',
             detail: `${r.ajustan} productos pasan al ajuste; ${r.salvedades} se quedan como Kepler.`,
@@ -1264,7 +1275,7 @@ export class ComercialInventoryTreceComponent {
         error: (e) => {
           this.cerrando.set(false);
           this.confirmarCierre.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se cerró el folio', detail: motivoHttp(e, 'cerrar el folio') });
+          this.avisar({ severity: 'warn', summary: 'No se cerró el folio', detail: motivoHttp(e, 'cerrar el folio') });
           this.cargar();
         },
       });
@@ -1288,7 +1299,7 @@ export class ComercialInventoryTreceComponent {
           this.cerrandoReconteo.set(false);
           this.confirmarReconteo.set(false);
           // Lo que respondió el servidor: si el reparto no corrió, el cierre quedó pero Prevención todavía no lo refleja.
-          this.toast.add({
+          this.avisar({
             severity: 'success',
             summary: 'Recuento cerrado',
             detail: r.motor === 'al_dia'
@@ -1301,7 +1312,7 @@ export class ComercialInventoryTreceComponent {
         error: (e) => {
           this.cerrandoReconteo.set(false);
           this.confirmarReconteo.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se cerró el recuento', detail: motivoHttp(e, 'cerrar el recuento') });
+          this.avisar({ severity: 'warn', summary: 'No se cerró el recuento', detail: motivoHttp(e, 'cerrar el recuento') });
           this.cargar();
         },
       });
@@ -1323,7 +1334,7 @@ export class ComercialInventoryTreceComponent {
           this.confirmarFirma.set(false);
           this.confirmarSalvedades.set(false);
           this.salvedadesTexto.set('');
-          this.toast.add({
+          this.avisar({
             severity: 'success',
             // Lo que firmó el servidor, no lo que se pidió.
             summary: firma?.con_salvedades ? 'Acta firmada con salvedades' : 'Acta firmada',
@@ -1336,7 +1347,7 @@ export class ComercialInventoryTreceComponent {
           // Lo escrito en las salvedades se queda: el error no borra lo tecleado.
           this.firmando.set(false);
           this.confirmarFirma.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se firmó el acta', detail: motivoHttp(e, 'firmar el acta') });
+          this.avisar({ severity: 'warn', summary: 'No se firmó el acta', detail: motivoHttp(e, 'firmar el acta') });
           this.cargar();
         },
       });
@@ -1356,12 +1367,12 @@ export class ComercialInventoryTreceComponent {
       .subscribe({
         next: () => {
           this.quitandoReserva.set(false);
-          this.toast.add({ severity: 'success', summary: 'Reserva quitada', detail: 'Los anaqueles de bodega le pueden tocar a quien siga contando.' });
+          this.avisar({ severity: 'success', summary: 'Reserva quitada', detail: 'Los anaqueles de bodega le pueden tocar a quien siga contando.' });
           this.cargar();
         },
         error: (e) => {
           this.quitandoReserva.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se quitó la reserva', detail: textoDeError(e) });
+          this.avisar({ severity: 'warn', summary: 'No se quitó la reserva', detail: textoDeError(e) });
           this.cargar();
         },
       });
@@ -1378,14 +1389,14 @@ export class ComercialInventoryTreceComponent {
         next: (c) => {
           this.cortando.set(false);
           this.confirmarCorte.set(false);
-          this.toast.add({ severity: 'success', summary: 'Corte hecho: empieza el inventario', detail: textoDelCorte(c), life: 8000 });
+          this.avisar({ severity: 'success', summary: 'Corte hecho: empieza el inventario', detail: textoDelCorte(c), life: 8000 });
           this.resumenDelCorte.set(guardarResumenDelCorte(this.countId, textoDelCorte(c)));
           this.cargar();
         },
         error: (e) => {
           this.cortando.set(false);
           this.confirmarCorte.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se cortó', detail: motivoHttp(e, 'cortar el preconteo') });
+          this.avisar({ severity: 'warn', summary: 'No se cortó', detail: motivoHttp(e, 'cortar el preconteo') });
           this.cargar();
         },
       });
@@ -1403,7 +1414,7 @@ export class ComercialInventoryTreceComponent {
         next: (r) => {
           this.revisandoSello.set(null);
           this.confirmarRoto.set(null);
-          this.toast.add(
+          this.avisar(
             sello === 'intacto'
               ? { severity: 'success', summary: `${a.code}: sello intacto`, detail: 'Vale lo que se contó.' }
               : { severity: 'info', summary: `${a.code}: sello roto`, detail: `Se borraron ${r.deshechas} capturas. ${SIGUE_EL_ROTO[this.destinoRoto()]}`.trim() },
@@ -1414,7 +1425,7 @@ export class ComercialInventoryTreceComponent {
           this.revisandoSello.set(null);
           this.confirmarRoto.set(null);
           const propio = e?.error?.code === 'SELLO_PROPIO';
-          this.toast.add({
+          this.avisar({
             severity: 'warn',
             summary: `No se revisó ${a.code}`,
             detail: propio ? 'Tú contaste ese anaquel: lo revisa otra persona.' : motivoHttp(e, 'revisar el sello'),
@@ -1436,13 +1447,13 @@ export class ComercialInventoryTreceComponent {
         next: () => {
           this.soltandoAnaquel.set(null);
           this.confirmarSoltar.set(null);
-          this.toast.add({ severity: 'success', summary: `Soltaste ${a.code}`, detail: 'Lo toma el siguiente que pida anaquel.' });
+          this.avisar({ severity: 'success', summary: `Soltaste ${a.code}`, detail: 'Lo toma el siguiente que pida anaquel.' });
           this.cargar();
         },
         error: (e) => {
           this.soltandoAnaquel.set(null);
           this.confirmarSoltar.set(null);
-          this.toast.add({ severity: 'warn', summary: `No se soltó ${a.code}`, detail: motivoHttp(e, 'soltar el anaquel') });
+          this.avisar({ severity: 'warn', summary: `No se soltó ${a.code}`, detail: motivoHttp(e, 'soltar el anaquel') });
           this.cargar();
         },
       });
@@ -1477,13 +1488,13 @@ export class ComercialInventoryTreceComponent {
         next: () => {
           this.autorizando.set(null);
           this.cancelarExcepcion();
-          this.toast.add({ severity: 'success', summary: `${x.nombre} puede recontarlo`, detail: 'Le sale en «Recontar». Queda en el acta.' });
+          this.avisar({ severity: 'success', summary: `${x.nombre} puede recontarlo`, detail: 'Le sale en «Recontar». Queda en el acta.' });
           this.cargar();
         },
         error: (e) => {
           this.autorizando.set(null);
           this.cancelarExcepcion();
-          this.toast.add({ severity: 'warn', summary: 'No se autorizó la excepción', detail: motivoHttp(e, 'autorizar la excepción') });
+          this.avisar({ severity: 'warn', summary: 'No se autorizó la excepción', detail: motivoHttp(e, 'autorizar la excepción') });
           this.cargar();
         },
       });
@@ -1499,7 +1510,7 @@ export class ComercialInventoryTreceComponent {
         next: (r) => {
           this.ordenandoRecuento.set(null);
           this.confirmarRecuento.set(null);
-          this.toast.add({
+          this.avisar({
             severity: 'success',
             summary: `Se recuenta todo lo de ${nombre}`,
             detail: r.motor === 'al_dia'
@@ -1511,7 +1522,7 @@ export class ComercialInventoryTreceComponent {
         error: (e) => {
           this.ordenandoRecuento.set(null);
           this.confirmarRecuento.set(null);
-          this.toast.add({ severity: 'warn', summary: `No se ordenó el recuento de ${nombre}`, detail: motivoHttp(e, 'ordenar el recuento') });
+          this.avisar({ severity: 'warn', summary: `No se ordenó el recuento de ${nombre}`, detail: motivoHttp(e, 'ordenar el recuento') });
           this.cargar();
         },
       });
@@ -1526,12 +1537,12 @@ export class ComercialInventoryTreceComponent {
       .subscribe({
         next: () => {
           this.soltando.set(null);
-          this.toast.add({ severity: 'success', summary: 'Tarea soltada', detail: `La tarea de ${quien} vuelve a estar libre.` });
+          this.avisar({ severity: 'success', summary: 'Tarea soltada', detail: `La tarea de ${quien} vuelve a estar libre.` });
           this.cargar();
         },
         error: (e) => {
           this.soltando.set(null);
-          this.toast.add({ severity: 'warn', summary: 'No se soltó', detail: textoDeError(e) });
+          this.avisar({ severity: 'warn', summary: 'No se soltó', detail: textoDeError(e) });
           this.cargar();
         },
       });
@@ -1553,7 +1564,7 @@ export class ComercialInventoryTreceComponent {
         },
         error: (e) => {
           this.buscando.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se pudo buscar', detail: textoDeError(e) });
+          this.avisar({ severity: 'warn', summary: 'No se pudo buscar', detail: textoDeError(e) });
         },
       });
   }
@@ -1579,7 +1590,7 @@ export class ComercialInventoryTreceComponent {
         },
         error: (e) => {
           this.pidiendoTeorico.set(null);
-          this.toast.add({ severity: 'warn', summary: 'No se mostró el teórico', detail: textoDeError(e) });
+          this.avisar({ severity: 'warn', summary: 'No se mostró el teórico', detail: textoDeError(e) });
         },
       });
   }

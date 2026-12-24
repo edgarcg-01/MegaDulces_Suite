@@ -946,7 +946,8 @@ interface CandidatoDeBusqueda {
 
           <div class="ic-work">
           <!-- Captura -->
-          <div class="ic-capture">
+          <!-- [ICR.FL.M5] Sin nada que escanear (esperando el corte) la tarjeta quedaba como una caja blanca vacía. -->
+          <div class="ic-capture" [class.ic-capture--sin-nada]="sinQueEscanear() && !resolved()">
             <!--
               [ICR.M31] El campo del código es un IDENTIFICADOR, no prosa. Sin autocorrect,
               autocapitalize y spellcheck apagados, el teclado del celular puede corregir o
@@ -1726,7 +1727,10 @@ interface CandidatoDeBusqueda {
     .ic-anaquel-codigo { font-size: var(--fs-h2, 1.5rem); font-weight: var(--fw-bold, 700); letter-spacing: .03em; font-variant-numeric: tabular-nums; color: var(--text-main, #09090B); white-space: nowrap; }
     .ic-anaquel-meta { font-size: var(--fs-sm, .875rem); color: var(--fg-2, #52525B); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     /* [ICR.Z1.3] Auditoria: el anaquel a 30px en su linea, el nivel en la suya (--fs-lg), sin recortar. */
-    .ic-anaquel-codigo { font-size: 1.875rem; line-height: 1.1; white-space: normal; overflow-wrap: anywhere; }
+    /* [ICR.FL.D7] El mismo tamaño y el mismo renglón al escanear y al anotar: el salto movía toda la pantalla. */
+    .ic-anaquel { flex-flow: row wrap; align-items: baseline; column-gap: var(--sp-2, .5rem); }
+    .ic-anaquel-meta, .ic-anaquel-ayuda { flex-basis: 100%; }
+    .ic-anaquel-codigo { font-size: var(--fs-h2, 1.5rem); line-height: 1.1; white-space: normal; overflow-wrap: anywhere; }
     .ic-anaquel-nivel { font-size: var(--fs-lg, 1.125rem); font-weight: var(--fw-bold, 700); color: var(--text-main, #09090B); }
     .ic-anaquel-meta { white-space: normal; }
     .ic-cambio-dlg:not([open]) { display: none; }
@@ -1776,6 +1780,7 @@ interface CandidatoDeBusqueda {
       160px: «Anotar» y las unidades quedaban debajo del teclado.
     */
     .ic-code-row.ic-plegado, .ic-label.ic-plegado { display: none; }
+    .ic-capture--sin-nada { padding: 0; border: 0; background: none; margin-bottom: 0; }
     /* Ronda 2 (pm-41/42): el producto en UNA linea y el ancla en UNA linea mientras se anota. */
     .ic-prod-linea { padding: .25rem .25rem .25rem .6rem; min-height: 44px; margin-top: .35rem; }
     .ic-prod-linea i { font-size: 1.1rem; }
@@ -2866,6 +2871,13 @@ export class ComercialInventoryCountComponent {
    * (8-dic) casi la mitad de las pausas de 2 a 10 min tenían dentro una pantalla apagada o una salida
    * de la app. Sin soporte o sin permiso, no pasa nada: se cuenta igual.
    */
+  /** `[ICR.FL.S7]` El aviso «TC06 · nivel 2 de 5» sale abajo: con el producto ya en la mano tapaba «Anotar». Se quita solo. */
+  private avisoDeNivelPuesto = false;
+  private readonly quitarAvisoDeNivel = effect(() => {
+    if (!this.resolved() || !this.avisoDeNivelPuesto) return;
+    this.avisoDeNivelPuesto = false;
+    untracked(() => this.toast.clear());
+  });
   private readonly pantallaEncendida = effect(() => {
     if (this.sessionActive()) untracked(() => void this.mantenerPantalla());
     else untracked(() => this.soltarPantalla());
@@ -3837,6 +3849,7 @@ export class ComercialInventoryCountComponent {
     } else if (etiqueta.tipo === 'nivel') {
       this.nivelActual.set(etiqueta.nivel.bin_id);
       this.senal('reconocido');
+      this.avisoDeNivelPuesto = true;
       this.toast.add({ severity: 'success', life: 1800, summary: (r?.code ?? '') + ' · ' + (this.rotuloNivel() ?? etiqueta.nivel.code) });
     } else if (etiqueta.tipo === 'anaquel' || !this.tira().length) {
       this.toast.add({

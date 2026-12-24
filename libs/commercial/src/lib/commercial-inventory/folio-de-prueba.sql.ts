@@ -58,13 +58,15 @@ export interface FilaAnaquelParaPrueba {
   walk_sequence: number | null;
   niveles: number | string;
   productos: number | string;
+  /** `[ICR.FL.M5]` Todos sus niveles activos son de bodega: lo único que se cuenta antes del corte. */
+  bodega: boolean;
 }
 
 /** Los racks activos del almacén, con sus niveles y cuántos productos les asigna el mapa, en orden de recorrido. */
 export async function leerAnaquelesParaPrueba(trx: Knex.Transaction, warehouseId: string): Promise<FilaAnaquelParaPrueba[]> {
   const { rows } = (await trx.raw(
     `WITH bins AS (
-       SELECT b.id, b.warehouse_id, b.zona, b.pasillo, b.rack, b.nivel, b.code, b.pick_sequence
+       SELECT b.id, b.warehouse_id, b.zona, b.pasillo, b.rack, b.nivel, b.code, b.pick_sequence, b.inventory_class
          FROM commercial.warehouse_bins b
         WHERE b.warehouse_id = ? AND b.active = true AND b.rack IS NOT NULL
      ),
@@ -82,6 +84,9 @@ export async function leerAnaquelesParaPrueba(trx: Knex.Transaction, warehouseId
             (SELECT count(*) FROM bins x
               WHERE x.zona IS NOT DISTINCT FROM r.zona AND x.pasillo IS NOT DISTINCT FROM r.pasillo
                 AND x.rack IS NOT DISTINCT FROM r.rack)::int AS niveles,
+            (SELECT bool_and(x.inventory_class IS NOT DISTINCT FROM 'bodega') FROM bins x
+              WHERE x.zona IS NOT DISTINCT FROM r.zona AND x.pasillo IS NOT DISTINCT FROM r.pasillo
+                AND x.rack IS NOT DISTINCT FROM r.rack) AS bodega,
             (SELECT count(DISTINCT v.product_id) FROM commercial.v_product_bin_location v
               WHERE v.warehouse_id = ? AND v.zona IS NOT DISTINCT FROM r.zona
                 AND v.pasillo IS NOT DISTINCT FROM r.pasillo AND v.rack IS NOT DISTINCT FROM r.rack)::int AS productos

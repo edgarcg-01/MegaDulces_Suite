@@ -17,7 +17,7 @@ import type { AltaPorDia, ResumenDeCartera } from '@megadulces/contracts';
 export type FolioAbierto = InventoryCount & { expected_items: number; expected_negative_items?: number | null; cut_at?: string | null; /** `[ICR.Z.PRUEBA]` Los anaqueles del folio de prueba, por su rótulo. */ test_aisles?: string[] };
 
 /** `[ICR.Z.PRUEBA]` Un anaquel del mapa que se puede elegir para un folio de prueba (`GET counts/test-aisles`). */
-export interface AnaquelParaPrueba { id: string; code: string; name: string; zona: string | null; walk_sequence: number | null; niveles: number; productos: number; }
+export interface AnaquelParaPrueba { id: string; code: string; name: string; zona: string | null; walk_sequence: number | null; niveles: number; productos: number; /** `[ICR.FL.M5]` Todos sus niveles son de bodega. */ bodega?: boolean; }
 /** `[ICR.Z.PRUEBA]` Tope de anaqueles de un folio de prueba (el servidor y la tabla lo repiten). */
 export const MAX_ANAQUELES_PRUEBA = 3;
 import type { ViajesTlmkResponse } from '@megadulces/contracts';

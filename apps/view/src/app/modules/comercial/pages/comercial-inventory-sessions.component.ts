@@ -239,6 +239,8 @@ export interface FormAbrir {
   personasFallo?: boolean;
   /** `[ICR.R6c]` (D43) Se sabe que el inventario real está apagado en la sucursal de este almacén. */
   realApagado?: boolean;
+  /** `[ICR.FL.M5]` Se pidió contar la bodega antes y el mapa no tiene ni un anaquel de bodega (medido, no supuesto). */
+  sinBodega?: boolean;
 }
 
 /**
@@ -257,6 +259,7 @@ export function motivoParaNoAbrir(f: FormAbrir): string | null {
     if (!f.capitan && f.personasFallo) return 'No se cargó la lista de personas: toca «Reintentar».';
     if (!f.capitan) return f.metodo === METODO_13_13 ? 'Elige al capitán: reparte las zonas y firma el acta.' : 'Elige al capitán: firma las actas.';
     const n = f.anaquelesPrueba ?? 0;
+    if (f.sinBodega && !f.prueba) return 'Esta sucursal no tiene anaqueles de bodega en el mapa: apaga «Contar la bodega un día antes».';
     if (f.prueba && (n < 1 || n > MAX_ANAQUELES_PRUEBA)) return `Elige de 1 a ${MAX_ANAQUELES_PRUEBA} anaqueles para la prueba.`;
     return null;
   }
@@ -476,6 +479,10 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
           <p class="in-dim">Leyendo quién está asignado…</p>
         } @else {
           <div class="in-form">
+            <!-- [ICR.FL.M5] Esta ventana se abre sola y tapaba el aviso de que el folio quedó en pre-captura. -->
+            @if (asignarFolio(); as af) { @if (enPreconteoDeBodega(af)) {
+              <p class="in-fijo">Hoy sólo se cuenta la <b>bodega</b>: elige abajo quién la tiene reservada. Los demás cuentan después del corte.</p>
+            } }
             <label>Contadores</label>
             <p-multiselect [options]="counterGroups()" [(ngModel)]="selCounters" optionLabel="label" optionValue="value" filterBy="label,busca"
                            [group]="true" optionGroupLabel="label" optionGroupChildren="items"
@@ -586,10 +593,10 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
             <!-- [ICR.PB.4] La bodega se cuenta un día antes: el folio se abre hoy y se corta el día del inventario. -->
             @if (formMetodo() === metodo13 && !formPrueba()) {
               <div class="in-toggle-row">
-                <p-toggleswitch inputId="in-preconteo" [ngModel]="formPreconteo()" (ngModelChange)="formPreconteo.set($event)"></p-toggleswitch>
+                <p-toggleswitch inputId="in-preconteo" [ngModel]="formPreconteo()" (ngModelChange)="formPreconteo.set($event); onPreconteoChange()"></p-toggleswitch>
                 <div>
                   <label for="in-preconteo" class="in-toggle-label">Contar la bodega un día antes</label>
-                  <small>Hoy sólo cuenta quien tenga la bodega reservada; la tienda sigue vendiendo hasta el corte.</small>
+                  <small>Hoy sólo cuenta quien tenga la bodega reservada; la tienda sigue vendiendo hasta el corte.@if (formPreconteo() && anaquelesDeBodega(); as nb) { Esta sucursal tiene {{ nb }} {{ nb === 1 ? 'anaquel' : 'anaqueles' }} de bodega.}</small>
                 </div>
               </div>
             }
@@ -820,6 +827,8 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
     .in-form label { font-size: .8rem; font-weight: 600; color: var(--text-muted, #78716c); margin-top: .6rem; }
     :host ::ng-deep .in-w-full { width: 100%; }
     .in-toggle-row { display: flex; gap: .75rem; align-items: flex-start; margin-top: .9rem; }
+    /* [ICR.FL.M5] En el teléfono el texto aplastaba el interruptor y no se veía si estaba prendido. */
+    .in-toggle-row > p-toggleswitch { flex: none; }
     .in-toggle-label { font-weight: 600; display: block; }
     .in-toggle-row small { color: var(--text-muted, #78716c); }
     /* [ICR.M7] Lleva icono y texto además del tono: el color no es el único portador. */
@@ -892,6 +901,13 @@ export class ComercialInventorySessionsComponent {
   /** De qué almacén son los anaqueles cargados (para no recargar ni mezclar). */
   private anaquelesDe: string | null = null;
   readonly maxAnaqueles = MAX_ANAQUELES_PRUEBA;
+  /** `[ICR.FL.M5]` Cuántos anaqueles son sólo de bodega; `null` = no se ha leído (o el servidor no lo dice todavía). */
+  readonly anaquelesDeBodega = computed(() => {
+    const as = this.anaquelesPrueba();
+    if (this.anaquelesCargando() || this.anaquelesError() || !this.anaquelesLeidos()) return null;
+    return as.some((a) => a.bodega === undefined) ? null : as.filter((a) => a.bodega).length;
+  });
+  private readonly anaquelesLeidos = signal(false);
   /** Un anaquel sin productos asignados no prueba nada: se ve, pero no se puede elegir. */
   anaquelesOpts = computed(() => this.anaquelesPrueba().map((a) => ({
     label: `${a.code} · ${a.name} · ${a.productos === 1 ? '1 producto' : `${a.productos.toLocaleString('es-MX')} productos`}`,
@@ -949,6 +965,7 @@ export class ComercialInventorySessionsComponent {
     prueba: this.formPrueba(),
     anaquelesPrueba: this.formAnaqueles().length,
     personasFallo: this.personasFallo(),
+    sinBodega: this.conPreconteo() && this.anaquelesDeBodega() === 0,
     realApagado: realApagadoParaEsteFolio({ tipo: this.formType(), prueba: this.formPrueba(), estado: this.realEstado()?.estado }),
   }));
   puedeAbrir = computed(() => this.porQueNoAbre() === null);
@@ -1341,7 +1358,7 @@ export class ComercialInventorySessionsComponent {
     if (this.formType() === 'cycle') this.cargarAbc();
     // `[ICR.Z.PRUEBA]` Los anaqueles son del almacén: otro almacén, otra lista y nada elegido.
     this.formAnaqueles.set([]);
-    if (this.formPrueba()) this.cargarAnaqueles();
+    if (this.formPrueba() || this.formPreconteo()) this.cargarAnaqueles();
     this.cargarReal();
   }
 
@@ -1385,6 +1402,11 @@ export class ComercialInventorySessionsComponent {
     this.cargarAnaqueles();
   }
 
+  /** `[ICR.FL.M5]` Al pedir la pre-captura se lee el mapa: sin anaqueles de bodega no hay qué contar antes. */
+  onPreconteoChange(): void {
+    if (this.formPreconteo()) this.cargarAnaqueles();
+  }
+
   cargarAnaqueles(): void {
     const wh = this.formWarehouse();
     if (!wh) return;
@@ -1392,8 +1414,9 @@ export class ComercialInventorySessionsComponent {
     this.anaquelesCargando.set(true);
     this.anaquelesError.set(false);
     this.anaquelesPrueba.set([]);
+    this.anaquelesLeidos.set(false);
     this.svc.inventoryTestAisles(wh).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (as) => { this.anaquelesDe = wh; this.anaquelesPrueba.set(as); this.anaquelesCargando.set(false); },
+      next: (as) => { this.anaquelesDe = wh; this.anaquelesPrueba.set(as); this.anaquelesLeidos.set(true); this.anaquelesCargando.set(false); },
       // Un error NO se pinta como «no hay anaqueles»: se dice y se ofrece reintentar.
       error: () => { this.anaquelesCargando.set(false); this.anaquelesError.set(true); },
     });

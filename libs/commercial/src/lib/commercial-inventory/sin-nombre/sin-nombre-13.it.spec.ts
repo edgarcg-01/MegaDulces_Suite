@@ -211,7 +211,8 @@ suite('[ICR.FL.R7] [ICR.R6a] códigos sin nombre y capturas rechazadas en un 13+
         }),
     };
     const inter = new RechazosDeCapturaInterceptor(comoApp as never, ctx(U.c1) as never);
-    // Sin la tabla (migración sin aplicar) no truena.
+    // Sin la tabla (migración sin aplicar) no truena. Se quita aquí, dentro de la transacción: el CI ya la trae puesta.
+    await trx.raw('DROP TABLE IF EXISTS commercial.inventory_capture_rejections');
     await inter.guardar(folio, {}, rechazado);
     await migUp(MIG(R6A), trx);
     await migUp(MIG(R6A), trx); // idempotente

@@ -89,7 +89,7 @@ puntero, pero la prueba debe abrir la hoja sin ratón. Dueño de los 🟠 y 🟡
 > tarjeta); D3, D4, D6, D10 (el siguiente paso más grande, «Terminé» dice cuántos niveles faltan, el campo sin texto
 > cortado, la barra en neutro); S1, S2, S3, S4 (los sellos primero, «Nada atorado», el avance sin rojo, cada sello con
 > sus productos y su hora) y M1 (la prueba del reparto por pasillo, 3 de 3, con su negativa). **No hecho:** C5, C9 y D8
-> (las siglas «pza, cja» son decisión de Edgar del 2-dic: no se cambian sin su firma), C8, D7, S5 y S7–S9. Medido en el navegador contra el
+> (las siglas «pza, cja» son decisión de Edgar del 2-dic: no se cambian sin su firma), y RD1 (confirmar «No hay» en Recontar: cambia una prueba que ya existe). Medido en el navegador contra el
 > bundle de `main` y con los cambios: ningún rojo nuevo y 7 menos (el nombre recortado). La lista de sellos no se
 > miró en el navegador (ninguna e2e la arma): sólo sus pruebas de componente.
 >
@@ -100,6 +100,13 @@ puntero, pero la prueba debe abrir la hoja sin ratón. Dueño de los 🟠 y 🟡
 > pre-captura (cuánta gente hay en cada pasillo) y el panel del recuento de diferencias rehecho: «Atiende ahora» junta lo
 > detenido con su botón, y el acta, las personas y los anaqueles quedan plegados con su resumen. El 13+13 anterior
 > conserva su panel. Diez controles negativos en rojo.
+>
+> **Tercera tanda, 2026-12-24:** D7 (el anaquel y su nivel, del mismo tamaño al escanear y al anotar); S7 (un aviso a la
+> vez, y el del nivel se quita solo al leer el producto: tapaba «Anotar» con el teclado abierto); S5 (al tocar «Roto», su
+> confirmación se trae al centro); S8 (dentro de un folio, en el teléfono, sólo la barra de abajo y «Folios»). **C8 se
+> cierra como está:** «Agregar otra unidad» y el teclado de la app van debajo de «Anotar» porque arriba lo empujaban bajo
+> el teclado (ronda 4). **S9 se cierra:** la diferencia salió de datos simulados; en prod, en el folio de práctica
+> INV-2026-00030, los abiertos (2) y los cerrados (0) suman sus 2 anaqueles. No se midió en uno grande a medio contar.
 
 > Pedido de Edgar, 2026-12-19, sobre una captura de «¿Cuántas hay?» (BO033, nivel 1 de 5, 6 cajas de 24):
 > *«especificamos dos veces que son 144 pz, cuando podemos optimizar ese espacio y darle más al producto en verde,

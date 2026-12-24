@@ -482,6 +482,8 @@ export interface AnaquelParaPrueba {
   niveles: number;
   /** Productos distintos que el mapa asigna a este rack: el universo que entraría al folio. */
   productos: number;
+  /** `[ICR.FL.M5]` Todos sus niveles son de bodega. */
+  bodega: boolean;
 }
 
 export interface OpenCycleCountDto {
