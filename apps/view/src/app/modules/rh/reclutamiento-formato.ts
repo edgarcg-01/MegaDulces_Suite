@@ -171,3 +171,9 @@ export function telefono(t: string | null | undefined): string {
   const d = t.replace(/\D/g, '').slice(-10);
   return d.length === 10 ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : t;
 }
+
+/** `[RH.17.7]` La liga para llamar (sólo dígitos): la misma en «Hoy» y en la ficha del candidato. */
+export function ligaLlamar(t: string): string { return `tel:${t.replace(/\D/g, '')}`; }
+
+/** `[RH.17.7]` La liga de WhatsApp (52 + los últimos 10 dígitos): la misma en «Hoy» y en la ficha del candidato. */
+export function ligaWhatsapp(t: string): string { return `https://wa.me/52${t.replace(/\D/g, '').slice(-10)}`; }
