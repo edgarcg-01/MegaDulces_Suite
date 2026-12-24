@@ -5153,6 +5153,14 @@ ${cal.nota}` : cal.nota } : {}),
           // `[ICR.13+13.O5]` (D3) El método del folio: con él, el teléfono no enseña «Corregir» en un 13+13. Lectura
           // tolerante: sin la columna (migración `20261204163437` sin aplicar) todo folio es de dos vueltas.
           trx.raw("COALESCE(to_jsonb(c)->>'method', 'dos_vueltas') AS method"),
+          // `[ICR.FL.E1]` Con esto «Mi trabajo» no manda a contar a quien ya terminó. El folio sigue en la lista: su
+          // pantalla y su guard la necesitan para llevarlo a «Recontar».
+          trx.raw(
+            `EXISTS (SELECT 1 FROM commercial.inventory_count_assignments f
+                      WHERE f.count_id = c.id AND f.user_id = ? AND f.assignment_role = 'counter' AND f.work_finished_at IS NOT NULL) AS finished`,
+            [uid],
+          ),
+          trx.raw("COALESCE((to_jsonb(c)->>'es_prueba')::boolean, false) AS is_practice"),
         )
         .orderBy('c.created_at', 'desc')
         .limit(100);

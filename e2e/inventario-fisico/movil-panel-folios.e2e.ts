@@ -777,7 +777,7 @@ for (const tam of TAMANOS) {
       const x = await preparar(page);
       await irA(page, RUTA_PANEL);
       const tit = page.locator('.t13-v-tit');
-      await expect(tit).toContainText('Falta: Todos los anaqueles cerrados');
+      await expect(tit).toContainText(/Contando: \d+ de \d+ anaqueles cerrados/);
       await page.evaluate(() => window.scrollTo(0, 0));
       const arriba = await rayaDeArriba(page);
       const abajo = await rayaDeAbajo(page);
@@ -804,7 +804,7 @@ for (const tam of TAMANOS) {
     test('PANEL 13+13: página entera, secciones y final', async ({ page }) => {
       const x = await preparar(page);
       await irA(page, RUTA_PANEL);
-      await expect(page.locator('.t13-v-tit')).toContainText('Falta: Todos los anaqueles cerrados');
+      await expect(page.locator('.t13-v-tit')).toContainText(/Contando: \d+ de \d+ anaqueles cerrados/);
 
       // ¿A cuántas pantallas está el anaquel más callado (lo que el capitán tiene que ir a ver al piso)?
       const lejos = await page.locator('#t13-anaq').evaluate((h) => {

@@ -257,7 +257,7 @@ export function motivoParaNoAbrir(f: FormAbrir): string | null {
     // `[ICR.13+13.F]` (D-FIRMA, 2026-12-08) En un 13+13 el acta la firma el capitán o Dirección; `cuerpoDelTotal` sigue sin
     // mandar firmante: al capitán lo dice el folio (`captain_user_id`).
     if (!f.capitan && f.personasFallo) return 'No se cargó la lista de personas: toca «Reintentar».';
-    if (!f.capitan) return f.metodo === METODO_13_13 ? 'Elige al capitán: reparte las zonas y firma el acta.' : 'Elige al capitán: firma las actas.';
+    if (!f.capitan) return f.metodo === METODO_13_13 ? 'Elige al capitán: firma el acta.' : 'Elige al capitán: firma las actas.';
     const n = f.anaquelesPrueba ?? 0;
     if (f.sinBodega && !f.prueba) return 'Esta sucursal no tiene anaqueles de bodega en el mapa: apaga «Contar la bodega un día antes».';
     if (f.prueba && (n < 1 || n > MAX_ANAQUELES_PRUEBA)) return `Elige de 1 a ${MAX_ANAQUELES_PRUEBA} anaqueles para la prueba.`;
@@ -581,7 +581,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
                 <p class="in-fijo">{{ lineaDelFolio(formMetodo(), formPrueba()) }}</p>
               }
             }
-            <!-- [ICR.RD3c] (D30) Conteo y un reconteo ciego de diferencias. Apagado por omisión: el 13+13 de siempre. -->
+            <!-- [ICR.RD3c] (D30) Conteo y un reconteo ciego de diferencias. Encendido por omisión (Edgar, 2026-12-24): apagarlo abre el flujo con tercer conteo. -->
             @if (formMetodo() === metodo13) {
               <div class="in-toggle-row">
                 <p-toggleswitch inputId="in-diferencias" [ngModel]="formDiferencias()" (ngModelChange)="formDiferencias.set($event)"></p-toggleswitch>
@@ -882,7 +882,7 @@ export class ComercialInventorySessionsComponent {
   /** `[ICR.PB.4]` Abrir el 13+13 en preconteo (la bodega un día antes). */
   formPreconteo = signal(false);
   /** `[ICR.RD3c]` (D30) Abrir con conteo y un reconteo de diferencias. */
-  formDiferencias = signal(false);
+  formDiferencias = signal(true);
   readonly conDiferencias = computed(() => this.formDiferencias() && this.formMetodo() === METODO_13_13);
   readonly lineaConDiferencias = lineaConDiferencias;
   /** El preconteo vale sólo para un 13+13 que no es de prueba. */
@@ -1296,7 +1296,7 @@ export class ComercialInventorySessionsComponent {
     this.formThresholdAck.set(false);
     this.formPrueba.set(false);
     this.formPreconteo.set(false);
-    this.formDiferencias.set(false);
+    this.formDiferencias.set(true);
     this.formAnaqueles.set([]);
     this.formMetodo.set(null);
     this.confirmarDescarte.set(false);

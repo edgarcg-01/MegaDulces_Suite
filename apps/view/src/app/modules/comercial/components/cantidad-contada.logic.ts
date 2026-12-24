@@ -7,7 +7,7 @@ import { cuentaDeConversion } from '../pages/conteo-cuenta-de-conversion';
  * Una cantidad contada es un número en una unidad, y su cuenta en la unidad del producto. La pieza la usan
  * Recontar (R2a), Contar (R2b) y la bandeja de unidades (R2c): una sola regla para ofrecer unidades, leer el número y
  * escribir la cuenta (ley 9). La cuenta es la de Contar (`cuentaDeConversion`): el mismo factor, los mismos cinco
- * casos sin cuenta, y la forma del contrato de pantalla («3 cja × 24 = 72 pza», D22).
+ * casos sin cuenta, y la forma del contrato de pantalla («3 cajas × 24 = 72 piezas», D22).
  */
 
 /**
@@ -34,7 +34,7 @@ const paraContar = (unidades: readonly UnidadContable[]) => {
 };
 
 /**
- * Los botones de unidad, con el rótulo de Contar («Pza», «Cja de 24 pza»), las más usadas primero y tres como máximo.
+ * Los botones de unidad, con el rótulo de Contar («Pieza», «Caja de 24 piezas»), las más usadas primero y tres como máximo.
  * Con una sola unidad no hay botones, salvo que la pantalla ofrezca «Otra» al lado (`aunqueSeaUna`). Puro.
  */
 export function botonesDeLaPieza(unidades: readonly UnidadContable[], usadas: readonly string[] = [], aunqueSeaUna = false, maximo = 3): BotonDeUnidad[] {
@@ -82,30 +82,30 @@ export function esCeroTecleado(texto: string | null | undefined, admiteDecimales
 
 /** La cuenta escrita, para cotejarla con la caja en la mano. */
 export interface CuentaEscrita {
-  /** «3 cja × 24 =» */
+  /** «3 cajas × 24 =» */
   operacion: string;
-  /** «72 pza»: lo que queda en el folio. */
+  /** «72 piezas»: lo que queda en el folio. */
   total: string;
   /** «¿La caja trae 24? Si no, toca otra unidad.» */
   pregunta: string;
 }
 
 /**
- * «3 cja × 24 = 72 pza»: la de Contar, sobre la misma `cuentaDeConversion`. `null` sin número, en la nativa, con
+ * «3 cajas × 24 = 72 piezas»: la de Contar, sobre la misma `cuentaDeConversion`. `null` sin número, en la nativa, con
  * factor 1 o desconocido, o sin nativa conocida: nunca una cuenta sobre un factor inventado. Puro.
  */
 export function cuentaDeLaPieza(cantidad: number | null, elegida: string | null, unidades: readonly UnidadContable[]): CuentaEscrita | null {
   const c = cuentaDeConversion(cantidad, elegida, paraContar(unidades));
   if (!c) return null;
   return {
-    operacion: `${miles(c.cantidad)} ${palabraDeUnidad(c.unidad)} × ${miles(c.factor)} =`,
-    total: `${miles(+c.total.toFixed(3))} ${palabraDeUnidad(c.nativa)}`,
+    operacion: `${miles(c.cantidad)} ${palabraDeUnidad(c.unidad, c.cantidad)} × ${miles(c.factor)} =`,
+    total: `${miles(+c.total.toFixed(3))} ${palabraDeUnidad(c.nativa, c.total)}`,
     pregunta: preguntaDelFactor(c.unidad, c.factor),
   };
 }
 
 /**
- * «1 cja = 24 pza»: lo que trae la unidad elegida, antes de teclear. Con tres botones el rótulo se acorta a «Cja» y el
+ * «1 caja = 24 piezas»: lo que trae la unidad elegida, antes de teclear. Con tres botones el rótulo se acorta a «Caja» y el
  * factor quedaría sólo en el `aria-label` (auditoría de R2a): esta línea lo dice a la vista. `null` en la nativa o con
  * factor desconocido. Puro.
  */

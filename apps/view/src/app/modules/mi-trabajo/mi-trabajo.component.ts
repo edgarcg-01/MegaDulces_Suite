@@ -52,6 +52,7 @@ import { LoadStateComponent } from '../../shared/components/load-state/load-stat
 import { HlmBadgeDirective } from '../../shared/components/ui/badge/hlm-badge.directive';
 import { PeriodoStripComponent } from './periodo-strip.component';
 import { destinoDelInventario as destinoDe } from './destino-del-inventario';
+import { tarjetaDelInventario, type ConteoMio, type RecuentoMio } from './tarjeta-del-inventario';
 import { resumenDelSeguimiento, type ResumenDelSeguimiento } from './tarjeta-del-seguimiento';
 
 /**
@@ -250,13 +251,18 @@ export class MiTrabajoComponent {
    * CONTAR caía aquí sin ninguna puerta al conteo. Si la persona tiene un folio de conteo vivo asignado, el
    * aviso de arriba la lleva directo. Sin la clave no se pregunta nada al servidor.
    */
-  readonly folioDeConteo = signal<string | null>(null);
+  private readonly conteosMios = signal<ConteoMio[]>([]);
   /**
    * ⭐ `[ICR.13+13.O6.C3]` El folio 13+13 donde la persona recuenta: recontador de fuera (va a «Recontar») o sólo
    * supervisor del folio (va a su panel). Se pregunta a TODOS: el recontador de fuera es gente de otra sucursal que
    * casi nunca trae la clave CONTAR, y `trece/mios` sólo lee las asignaciones de quien pregunta.
    */
-  readonly folioDeRecuento = signal<{ id: string; folio: string; recuenta: boolean } | null>(null);
+  private readonly recuentosMios = signal<RecuentoMio[]>([]);
+  /** ⭐ `[ICR.FL.E1]` Una sola tarjeta del inventario, con lo que le toca ahora a la persona. */
+  readonly tarjetaInventario = computed(() => tarjetaDelInventario(this.conteosMios(), this.recuentosMios()));
+  /** `[ICR.FL.E1]` La última consulta falló: se dice, para que un hueco no se lea como «no tienes inventario». */
+  readonly inventarioSinLeer = signal(false);
+  readonly leyendoInventario = signal(false);
   /**
    * ⭐ `[ICR.SEG.4]` Los productos que Prevención le designó a la persona en el seguimiento de un inventario: el aviso la
    * lleva a «Buscar y recontar». Se pregunta a TODOS (quien busca es gente de la sucursal, sin clave de inventario).
@@ -271,7 +277,7 @@ export class MiTrabajoComponent {
    * antes de que viera su aviso.
    */
   readonly destinoDelInventario = computed<string[] | null>(() =>
-    destinoDe({ conteo: this.folioDeConteo(), recuento: this.folioDeRecuento(), seguimiento: !!this.seguimientoMio() }),
+    destinoDe({ tarjeta: this.tarjetaInventario()?.ruta ?? null, seguimiento: !!this.seguimientoMio() }),
   );
   /** `[EA.1.5]` Cuántas de las consultas del inventario ya contestaron (o fallaron): la auto-entrada las espera. */
   private readonly inventarioLeido = signal(0);
@@ -1014,28 +1020,7 @@ export class MiTrabajoComponent {
     // al folio es la llave (`[IC.27]`), y sin esta consulta el contador sin la clave nunca veía «Contar» aquí. Quien no
     // trae la clave ni está asignado recibe 403 de la puerta del servidor: eso es «sin folio», no una falla, y no frena
     // la auto-entrada.
-    this.http.get<{ folio: string }[]>(`${environment.apiUrl}/commercial/inventory/counts/mine`)
-      .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (fs) => { this.folioDeConteo.set(fs?.[0]?.folio ?? null); leido(); },
-        error: (e: { status?: number }) => {
-          this.folioDeConteo.set(null);
-          if (e?.status !== 403 || this.perms.has(Permission.COMMERCIAL_INVENTORY_CONTAR)) this.inventarioFallo.set(true);
-          leido();
-        },
-      });
-    this.http.get<{ id: string; folio: string; papeles: string[] }[]>(`${environment.apiUrl}/commercial/inventory/counts/trece/mios`)
-      .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (fs) => {
-          // `[ICR.13+13.E9]` El contador que ya terminó también recuenta (lo ajeno): el servidor lo manda con papel `counter`.
-          const recuenta = (x: { papeles?: string[] }) => !!(x.papeles?.includes('recounter') || x.papeles?.includes('counter'));
-          const f = fs?.find(recuenta) ?? fs?.[0];
-          this.folioDeRecuento.set(f ? { id: f.id, folio: f.folio, recuenta: recuenta(f) } : null);
-          leido();
-        },
-        error: () => { this.folioDeRecuento.set(null); this.inventarioFallo.set(true); leido(); },
-      });
+    this.leerInventario((fallo) => { if (fallo) this.inventarioFallo.set(true); leido(); });
     this.http.get<{ folio: string; due_at: string; kind: string }[]>(`${environment.apiUrl}/commercial/inventory/follow-up-tasks/mine`)
       .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -1048,6 +1033,7 @@ export class MiTrabajoComponent {
         // `[ICR.SEG.8]` Sin saber si tiene lista no se auto-entra: se queda en «Mi trabajo».
         error: () => { this.seguimientoMio.set(null); this.inventarioFallo.set(true); leido(); },
       });
+    this.mantenerInventarioAlDia();
     this.cargarContexto();
     this.cargarTrabajo();
     this.escucharVentaEnVivo();
@@ -1109,6 +1095,57 @@ export class MiTrabajoComponent {
       this.autoEntrada = true;
       void this.router.navigate(this.destinoDelInventario() ?? [destinos[0]]);
     });
+  }
+
+  /**
+   * `[ICR.FL.E1]` Lee los conteos y los recuentos de la persona. `alContestar` corre una vez por consulta (la
+   * auto-entrada espera a las dos). Si una falla se conserva lo último leído y se declara: nunca se borra la tarjeta.
+   */
+  private leerInventario(alContestar?: (fallo: boolean) => void): void {
+    this.leyendoInventario.set(true);
+    let faltan = 2;
+    let algunaFallo = false;
+    const contesto = (fallo: boolean) => {
+      algunaFallo ||= fallo;
+      if (--faltan === 0) { this.inventarioSinLeer.set(algunaFallo); this.leyendoInventario.set(false); }
+      alContestar?.(fallo);
+    };
+    this.http.get<ConteoMio[]>(`${environment.apiUrl}/commercial/inventory/counts/mine`)
+      .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (fs) => { this.conteosMios.set(fs ?? []); contesto(false); },
+        error: (e: { status?: number }) => {
+          // Sin la clave ni asignación el servidor contesta 403: es «sin folio», no una falla.
+          const sinFolio = e?.status === 403 && !this.perms.has(Permission.COMMERCIAL_INVENTORY_CONTAR);
+          if (sinFolio) this.conteosMios.set([]);
+          contesto(!sinFolio);
+        },
+      });
+    this.http.get<RecuentoMio[]>(`${environment.apiUrl}/commercial/inventory/counts/trece/mios`)
+      .pipe(timeout(8000), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (fs) => { this.recuentosMios.set(fs ?? []); contesto(false); },
+        error: () => contesto(true),
+      });
+  }
+
+  /** `[ICR.FL.E1]` «Reintentar» de la línea de falla. */
+  reintentarInventario(): void {
+    if (!this.leyendoInventario()) this.leerInventario();
+  }
+
+  /**
+   * `[ICR.FL.E1]` La tarjeta cambia mientras la persona espera (cierran el último anaquel y salen recuentos): se vuelve
+   * a leer al regresar a la pestaña y cada 30 s, sólo a quien tiene inventario y con la pantalla a la vista.
+   */
+  private mantenerInventarioAlDia(): void {
+    const releer = () => {
+      if (document.visibilityState !== 'visible' || this.leyendoInventario()) return;
+      if (this.tarjetaInventario() || this.inventarioSinLeer()) this.leerInventario();
+    };
+    const reloj = setInterval(releer, 30_000);
+    document.addEventListener('visibilitychange', releer);
+    this.destroyRef.onDestroy(() => { clearInterval(reloj); document.removeEventListener('visibilitychange', releer); });
   }
 
   /**

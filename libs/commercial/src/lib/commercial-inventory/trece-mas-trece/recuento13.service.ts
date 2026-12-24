@@ -259,6 +259,8 @@ export interface TareaCiega13 {
    */
   ir_a: Parada13[];
   tomada_desde: string | null;
+  /** `[ICR.FL.RD2]` Quien pregunta anotó este producto en este nivel en el primer conteo (sólo con excepción autorizada). */
+  counted_by_me?: boolean;
 }
 
 /** `[ICR.13+13.E12]` Un lugar a donde ir, como lo lee quien recuenta en la etiqueta del anaquel. ⛔ Sin cantidades. */
@@ -287,6 +289,10 @@ export interface FolioDondeRecuento {
   papeles: ('recounter' | 'supervisor' | 'counter')[];
   /** `[ICR.13+13.E9]` Recuenta como contador del folio (sin papel de recontador): nunca le toca lo que él contó. */
   recuenta_como_contador: boolean;
+  /** `[ICR.FL.E1]` Recuentos que ESTA persona puede hacer ahora (el suyo tomado más los pendientes que no contó). Sin cantidades. */
+  recounts_ready: number;
+  /** `[ICR.FL.E1]` Anaqueles del folio que siguen sin cerrar. */
+  racks_open: number;
 }
 
 export interface Siguiente13 {
@@ -296,6 +302,8 @@ export interface Siguiente13 {
   motivo: string | null;
   /** Cuántas pendientes rechazó el modelo para esta persona, por código. */
   rechazos: Record<string, number>;
+  /** `[ICR.FL.RD2]` Sin tareas, pero con anaqueles todavía por cerrar: después pueden salir más. */
+  racks_open?: boolean;
 }
 
 export interface HacerRecuento13Dto {
@@ -648,7 +656,15 @@ export class Recuento13Service {
         await trx.raw(
           `SELECT c.id, c.folio, c.status, w.name AS sucursal,
                   COALESCE((to_jsonb(c)->>'es_prueba')::boolean, false) AS es_prueba,
-                  array_agg(DISTINCT a.assignment_role ORDER BY a.assignment_role) AS papeles
+                  array_agg(DISTINCT a.assignment_role ORDER BY a.assignment_role) AS papeles,
+                  (SELECT count(*)::int FROM commercial.inventory_count_rack_state s
+                    WHERE s.count_id = c.id AND s.pass = 1 AND s.status <> 'done') AS racks_open,
+                  (SELECT count(*)::int FROM commercial.inventory_count_recounts r
+                    WHERE r.count_id = c.id AND r.list = ANY(?::text[])
+                      AND ((r.status = 'tomada' AND r.taken_by = ?::uuid)
+                           OR (r.status = 'pendiente' AND NOT (?::uuid = ANY(COALESCE(r.excluded_user_ids, '{}'::uuid[])))
+                               AND CASE WHEN r.list = 'tercer_conteo' THEN 'supervisor' = ANY(array_agg(a.assignment_role::text))
+                                        ELSE array_agg(a.assignment_role::text) && ARRAY['counter', 'recounter']::text[] END))) AS recounts_ready
              FROM commercial.inventory_count_assignments a
              JOIN commercial.inventory_counts c ON c.id = a.count_id
              LEFT JOIN commercial.warehouses w ON w.id = c.warehouse_id
@@ -658,9 +674,9 @@ export class Recuento13Service {
               AND to_jsonb(c)->>'method' = ?
             GROUP BY c.id, c.folio, c.status, w.name, c.created_at
             ORDER BY c.created_at DESC`,
-          [uid, METODO_13_13],
+          [TOMABLES, uid, uid, uid, METODO_13_13],
         )
-      ).rows as { id: string; folio: string; status: string; sucursal: string | null; es_prueba: boolean; papeles: string[] }[];
+      ).rows as { id: string; folio: string; status: string; sucursal: string | null; es_prueba: boolean; papeles: string[]; racks_open: number; recounts_ready: number }[];
       return filas.map((f) => {
         const papeles = (f.papeles ?? []) as FolioDondeRecuento['papeles'];
         return {
@@ -671,6 +687,8 @@ export class Recuento13Service {
           es_prueba: f.es_prueba === true,
           papeles,
           recuenta_como_contador: papeles.includes('counter') && !papeles.includes('recounter'),
+          recounts_ready: Number(f.recounts_ready ?? 0),
+          racks_open: Number(f.racks_open ?? 0),
         };
       });
     });
@@ -741,7 +759,7 @@ export class Recuento13Service {
       return { estado: 'asignada', tarea: await this.describir(trx, countId, f.id), motivo: null, rechazos };
     }
     const esSupervisor = l.roles.some((x) => x.rol === 'supervisor' && x.user_id === uid);
-    return { estado: 'sin_tareas', tarea: null, motivo: motivoSinTareas(pendientes.length, rechazos, esSupervisor), rechazos };
+    return { estado: 'sin_tareas', tarea: null, motivo: motivoSinTareas(pendientes.length, rechazos, esSupervisor), rechazos, racks_open: l.racks?.some((x) => x.pass === 1 && x.status !== 'done') ?? false };
   }
 
   /**
@@ -2014,7 +2032,13 @@ export class Recuento13Service {
       niveles,
       ir_a,
       tomada_desde: iso(f['taken_at'] as Date | null),
+      ...(tipo === 'diferencia' ? { counted_by_me: await this.loConto(trx, countId, texto('item_id'), texto('bin_id'), this.userId()) } : {}),
     };
+  }
+
+  /** `[ICR.FL.RD2]` ¿Esa persona anotó el producto en ese nivel en el primer conteo? */
+  private async loConto(trx: Knex.Transaction, countId: string, itemId: string | null, binId: string | null, uid: string): Promise<boolean> {
+    return !!(await trx('commercial.inventory_count_scan_log').where({ count_id: countId, item_id: itemId, bin_id: binId, slot: 'count_1', applied_by: uid }).first('scan_uuid'));
   }
 
   /**

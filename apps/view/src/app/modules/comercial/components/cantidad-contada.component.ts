@@ -8,7 +8,7 @@ import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, esCeroTecleado, n
  * (ley 9, [MET.PRECEDENTE.4]).
  *
  * Lleva el campo del número, la unidad en botones (el rótulo de Contar) y la cuenta en la unidad del producto
- * («3 cja × 24 = 72 pza», D22), con el factor que el servidor va a aplicar. Quien la usa pone la pregunta y decide qué
+ * («3 cajas × 24 = 72 piezas», D22), con el factor que el servidor va a aplicar. Quien la usa pone la pregunta y decide qué
  * hacer al terminar (`listo`, o `tecla` si la pantalla vigila el lector); la pieza no envía nada.
  *
  * - Teclado numérico (`inputmode`), decimal sólo si la unidad lo admite (el kg). Con el teclado de la app
@@ -145,8 +145,8 @@ export class CantidadContadaComponent {
   /** `[ICR.RD.M5]` Los botones dicen la unidad con su nombre («Caja», «Pieza»), siempre igual; la presentación va en la cuenta. */
   readonly nombreCompleto = input(false);
   /**
-   * `[ICR.FL.C1]` `false`: la cuenta («3 cja × 24 = 72 pza») no se pinta, porque la pantalla ya la dice en su botón
-   * («Anotar 3 cja = 72 pza»); el lector de pantalla la sigue leyendo como descripción del campo.
+   * `[ICR.FL.C1]` `false`: la cuenta («3 cajas × 24 = 72 piezas») no se pinta, porque la pantalla ya la dice en su botón
+   * («Anotar 3 cajas = 72 piezas»); el lector de pantalla la sigue leyendo como descripción del campo.
    */
   readonly cuentaVisible = input(true);
   /** `false` mientras la pantalla tiene abierto su selector completo («Otra»): ningún botón se marca. */
