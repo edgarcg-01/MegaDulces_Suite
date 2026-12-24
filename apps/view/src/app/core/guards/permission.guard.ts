@@ -265,6 +265,9 @@ export const ALMACEN_LANDING: LandingCandidate[] = withTreeCandidates('almacen',
   // `[GP.12.3]` «Reintentar» vive en Por capturar, no en el Tablero: el árbol lo mandaba a `/almacen/pedidos`,
   // que no acepta esta clave, y quien sólo la tuviera rebotaba.
   { perm: Permission.ALMACEN_KEPLER_REINTENTAR, url: '/almacen/pedidos-por-capturar' },
+  // `[SDB.1]` Quien sólo VE las salidas de bodega (encargado de tienda, supervisor) entra a la lista del día: el árbol
+  // lo mandaba a registrar, que exige la otra llave, y rebotaba. Va al final: no cambia el aterrizaje de nadie más.
+  { perm: Permission.ALMACEN_SALIDAS_BODEGA_VER, url: '/almacen/salidas-bodega/dia' },
 ]);
 
 /** Landing de `/almacen`. */

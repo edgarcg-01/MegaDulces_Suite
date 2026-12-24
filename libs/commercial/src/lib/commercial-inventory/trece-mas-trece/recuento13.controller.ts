@@ -3,6 +3,7 @@ import { ApiOperation } from '@nestjs/swagger';
 import { Permission } from '@megadulces/platform-core';
 import { Recuento13Service } from './recuento13.service';
 import type { AutorizarExcepcion13Dto, Cierre13, Estado13, Excepcion13, Firma13, FolioDondeRecuento, Hecho13, HacerRecuento13Dto, Siguiente13, Teorico13 } from './recuento13.service';
+import type { Prevencion13 } from './prevencion-desglose';
 import { ContarOAsignadoGuard, PapelesDelFolio } from '../contar-o-asignado.guard';
 import { SupervisorOAsignadoGuard, ClavesDelPanel } from '../supervisor-o-asignado.guard';
 import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from '../no-contador-del-folio.guard';
@@ -93,6 +94,17 @@ export class Recuento13Controller {
   @ApiOperation({ summary: 'Cómo va el 13+13: veredictos, tareas, quién trae qué, acta, su firma y lo que el motor no reconstruyó. Sin cantidades — ICR.13+13' })
   estado(@Param('id') id: string, @Req() req: ConClaves): Promise<Estado13> {
     return this.service.estado(id, tieneClaveDeFirma(req), tieneClaveDeCierre(req));
+  }
+
+  // ⭐ `[ICR.RD7]` Lo que pasó a Prevención, producto por producto: la misma puerta que `estado`. Las cantidades salen
+  // sólo cuando ya nadie puede contar (recuento cerrado, ninguna tarea viva); antes, nombre, SKU y lugar.
+  @SupervisorDelFolioPuede()
+  @Get(':id/trece/prevencion')
+  @UseGuards(SupervisorOAsignadoGuard)
+  @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
+  @ApiOperation({ summary: 'Lo que pasó a Prevención en el recuento de diferencias, producto por producto; cantidades sólo con el recuento cerrado — ICR.RD7' })
+  prevencion(@Param('id') id: string): Promise<Prevencion13> {
+    return this.service.prevencion(id);
   }
 
   /*

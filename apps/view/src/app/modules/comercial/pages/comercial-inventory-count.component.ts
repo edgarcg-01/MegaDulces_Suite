@@ -806,6 +806,8 @@ interface CandidatoDeBusqueda {
                     <span class="p-button-icon pi pi-check" aria-hidden="true"></span>
                     <!-- [ICR.Z1.16] Anaquel compartido: cada quien cierra SUS niveles. -->
                     <span class="ic-rack-listo-txt">@if (reparto()?.partido) {Terminé mis niveles de {{ r.code }}} @else {Terminé el anaquel {{ r.code }}}</span>
+                    <!-- [ICR.FL.D4] Con niveles sin contar, el botón lo dice antes de tocarlo: «faltan 4 niveles». -->
+                    @if (nivelesSinContar(); as fal) {<span class="ic-rack-listo-faltan">· {{ fal === 1 ? 'falta 1 nivel' : 'faltan ' + fal + ' niveles' }}</span>}
                   </button>
                 }
                 <!-- ⛔ [ICR.13+13.O5] (D5) El anaquel no se cierra con capturas por subir: se dice cuantas, con texto, y se va solo cuando suben. -->
@@ -866,10 +868,16 @@ interface CandidatoDeBusqueda {
                 caben la tarjeta de 95 px y ademas la cantidad, la unidad, la cuenta y «Anotar». La marca
                 sale de esta linea (no decide nada al contar).
               -->
+              <!--
+                [ICR.FL.C2] (Edgar, 2026-12-20) La tarjeta verde dice QUÉ producto es, con lo que lo confirma antes de anotar:
+                el nombre completo (hasta dos renglones), el SKU y la marca, y la presentación como pregunta que se contesta
+                mirando la caja («¿La caja trae 24 piezas?» · No). La cuenta ya no se repite abajo: la dice «Anotar».
+                [ICR.FL.C7] Una sola salida, «¿No es este?»: busca el correcto y guarda el código que se escaneó.
+              -->
               <div class="ic-prod ic-prod-ok ic-prod-linea" aria-live="polite">
                 <i class="pi pi-check-circle" aria-hidden="true"></i>
-                <span class="ic-prod-linea-texto"><span class="ic-prod-name">{{ resolved()?.product_name }}</span>@if (presentacion(); as pr) {<span class="ic-prod-presentacion">{{ pr }}</span>}</span>
-                <button pButton type="button" [text]="true" size="small" severity="secondary" class="ic-codigo-cambiar" (click)="cambiarProducto()"><span class="p-button-label">Cambiar</span></button>
+                <span class="ic-prod-linea-texto"><span class="ic-prod-name">{{ resolved()?.product_name }}</span>@if (fichaDelProducto(); as fi) {<span class="ic-prod-ficha">{{ fi }}</span>}@if (presentacion(); as pr) {<span class="ic-prod-presentacion">@if (preguntaDeLaCaja(); as q) {{{ q }} <button type="button" class="ic-prod-no" (click)="abrirOtraUnidad()" aria-label="No trae eso: elegir otra unidad">No</button>} @else {{{ pr }}}</span>}</span>
+                <button pButton type="button" [text]="true" size="small" severity="secondary" class="ic-codigo-cambiar" (click)="noEsEste()" aria-label="¿No es este producto?"><span class="p-button-label">¿No es este?</span></button>
               </div>
             } @else if (candidatos().length) {
               <!--
@@ -970,7 +978,7 @@ interface CandidatoDeBusqueda {
                 enterkeyhint="send"
                 [(ngModel)]="code"
                 (keydown.enter)="onCodeEnter()"
-                placeholder="o escribe su nombre o código"
+                placeholder="Nombre o código"
                 class="ic-input ic-input-code"
               />
               <!--
@@ -992,13 +1000,13 @@ interface CandidatoDeBusqueda {
 
             <!-- Overlay de cámara — pantalla completa solo mientras escaneás. -->
             @if (scanning()) {
-              <div class="ic-scan-overlay" role="dialog" aria-label="Escanear código de barras" (keydown.escape)="stopScan()">
+              <div class="ic-scan-overlay" role="dialog" aria-label="Escanear código de barras" (keydown.escape)="cerrarCamara()">
                 <video #scanVideo class="ic-scan-video" playsinline muted></video>
                 <div class="ic-scan-mask">
                   <div class="ic-scan-frame"></div>
                   <p class="ic-scan-hint">Apunta al código de barras</p>
                 </div>
-                <button #scanCancel pButton class="ic-scan-cancel" (click)="stopScan()"><span class="p-button-icon p-button-icon-left pi pi-times" aria-hidden="true"></span><span class="p-button-label">Cancelar</span></button>
+                <button #scanCancel pButton class="ic-scan-cancel" (click)="cerrarCamara()"><span class="p-button-icon p-button-icon-left pi pi-times" aria-hidden="true"></span><span class="p-button-label">Cancelar</span></button>
               </div>
             }
 
@@ -1052,6 +1060,8 @@ interface CandidatoDeBusqueda {
                 [admiteDecimales]="admiteDecimalesAhora()"
                 [tecladoDelSistema]="!tecladoApp()"
                 [cuentaAparte]="cuentaMixta()?.texto ?? null"
+                [cuentaVisible]="false"
+                [nombreCompleto]="true"
                 [cantidad]="textoCantidad()"
                 (cantidadChange)="cambiarCantidad($event)"
                 [unidad]="unidad()"
@@ -1165,8 +1175,7 @@ interface CandidatoDeBusqueda {
             -->
             @if (resolved() && !corrigiendo()) {
               <div class="ic-mixta-acciones">
-                <!-- [ICR.Z1.17] El codigo marca OTRO producto (Kepler lo tiene dado de alta en el que no es): se busca por nombre y se anota con el elegido y el codigo escaneado. -->
-                <button pButton type="button" [text]="true" size="small" severity="secondary" class="ic-no-es-este" (click)="noEsEste()"><span class="p-button-icon p-button-icon-left pi pi-question-circle" aria-hidden="true"></span><span class="p-button-label">¿No es este producto?</span></button>
+                <!-- [ICR.Z1.17] «¿No es este producto?» vive en la tarjeta verde desde [ICR.FL.C7]. -->
                 <!-- [ICR.Z1.21] Se recuerda en este teléfono: con lector, se activa una vez y ya. -->
                 <button pButton type="button" [text]="true" size="small" severity="secondary" class="ic-teclado-toggle" (click)="alternarTecladoApp()"><span class="p-button-icon p-button-icon-left pi pi-th-large" aria-hidden="true"></span><span class="p-button-label">{{ tecladoApp() ? 'Usar el teclado del teléfono' : '¿No sale el teclado? Usa el de la app' }}</span></button>
                 @if ((qty() ?? 0) > 0 && !unidadOtra()) {
@@ -1243,7 +1252,7 @@ interface CandidatoDeBusqueda {
             }
           </div>
 
-          <div class="ic-avance">
+          <div class="ic-avance" [class.ic-plegado]="!!resolved()">
             <p class="ic-avance-meta">
               <!-- [ICR.Z1.3] Auditoria del PM: abajo, junto a lo anotado; la vuelta ya la dice el ancla. -->
               <!-- [EA.1.5] (EA-C4) De lo anotado en este teléfono: el «mine» del servidor era donde fuiste el último en capturar, y bajaba. -->
@@ -1280,10 +1289,9 @@ interface CandidatoDeBusqueda {
               @for (e of g.renglones; track e.base.scan_uuid) {
                 <div class="ic-feed-row" [class.ic-feed-borrada]="e.total === null">
                   <!-- [ICR.13+13.E4] El producto por su nombre y su SKU; el código, sólo si no hay más, y dicho «Código». -->
-                  <div class="ic-feed-main">
-                    <span class="ic-feed-name">{{ e.producto.principal }}</span>
-                    @if (e.producto.detalle) {<span class="ic-feed-sku">{{ e.producto.detalle }}</span>}
-                  </div>
+                  <!-- [ICR.UI.F1] Dos renglones en rejilla: arriba el nombre y la cantidad, alineados a su línea base; abajo el SKU
+                       y la acción. El nombre gana el ancho que antes se comían la cifra monoespaciada y el botón a su lado. -->
+                  <span class="ic-feed-name">{{ e.producto.principal }}</span>
                   @if (e.total !== null) {
                     @if (e.noHay) {
                       <span class="ic-feed-qty ic-feed-nohay">No hay</span>
@@ -1291,11 +1299,17 @@ interface CandidatoDeBusqueda {
                       <span class="ic-feed-qty">{{ partesTexto(e) }}</span>
                     } @else {
                       <span class="ic-feed-qty">{{ e.total | number: '1.0-3' }} {{ palabraDeUnidad(e.unidad, e.total) }}</span>
-                      @if (e.partes.length > 1) { <span class="ic-feed-editada">{{ partesTexto(e) }}</span> }
                     }
-                    @if (e.corregida) { <span class="ic-feed-editada">corregido {{ hora(e.ts) }}</span> }
+                  } @else {
+                    <span class="ic-feed-borrada-txt">deshecho</span>
                   }
+                  <span class="ic-feed-det">
+                    @if (e.producto.detalle) {<span class="ic-feed-sku">{{ e.producto.detalle }}</span>}
+                    @if (e.total !== null && !e.noHay && !e.mezcla && e.partes.length > 1) { <span class="ic-feed-editada">{{ partesTexto(e) }}</span> }
+                    @if (e.total !== null && e.corregida) { <span class="ic-feed-editada">corregido {{ hora(e.ts) }}</span> }
+                  </span>
                   @if (e.total !== null) {
+                    <span class="ic-feed-acciones">
                     <!-- ⛔ [ICR.13+13.O5] (D3) En un 13+13 la captura solo SUMA. [EA.1.7] Y un producto repartido en dos niveles no se corrige desde uno: «Corregir» reemplaza el anaquel entero. Ahi se deshace y se anota otra vez. -->
                     @if (!esTrece() && !e.enOtrosNiveles) {
                     <button pButton [text]="true" size="small" severity="secondary" class="ic-feed-accion"
@@ -1306,8 +1320,7 @@ interface CandidatoDeBusqueda {
                             [disabled]="!!deshaciendo()"
                             [attr.aria-label]="'Deshacer la última captura de ' + e.producto.principal"
                             (click)="deshacerUltima(e)"><span class="p-button-label">Deshacer</span></button>
-                  } @else {
-                    <span class="ic-feed-borrada-txt">deshecho</span>
+                    </span>
                   }
                 </div>
               }
@@ -1405,7 +1418,7 @@ interface CandidatoDeBusqueda {
       ⭐ La leccion no es el token que elegi: es que un respaldo CLARO sobre un token que no
       existe rompe el modo oscuro EN SILENCIO -- el CSS es valido y nada se queja.
     */
-    .ic-barra { position: sticky; top: 0; z-index: 5; margin-bottom: .75rem; padding: .4rem .45rem .5rem; border-radius: var(--r-md, 12px); background: color-mix(in srgb, var(--action, #f05a28) 10%, var(--card-bg, #fff)); }
+    .ic-barra { position: sticky; top: 0; z-index: 5; margin-bottom: .75rem; padding: .4rem .45rem .5rem; border-radius: var(--r-md, 12px); background: var(--card-bg, #fff); border: 1px solid var(--border-color); } /* [ICR.FL.D10] neutro: el color de acción es del botón principal */
     /*
       ⛔ Una barra pegada TAPA lo que el navegador desplaza debajo de ella, y el desplazamiento
       lo hace solo al enfocar un campo con el teclado abierto. Medido el 2026-11-28: sin esto,
@@ -1653,7 +1666,13 @@ interface CandidatoDeBusqueda {
     /* Feed de últimos conteos */
     /* (auditoria visual, 10) En oracion normal y legible, no en mayusculas chicas. */
     .ic-feed h3 { font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); color: var(--text-main, #09090B); margin: 0 0 .5rem; }
-    .ic-feed-row { display: flex; align-items: center; gap: .75rem; padding: .6rem .25rem; border-bottom: 1px solid var(--border-color, #E4E4E7); flex-wrap: wrap; }
+    /* [ICR.UI.F1] Rejilla de dos columnas: nombre | cantidad, y debajo SKU | acción. Con flex, la cifra y el botón se comían el ancho y el nombre partía en dos. */
+    .ic-feed-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--sp-3, .75rem); row-gap: var(--sp-1, .25rem);
+      align-items: baseline; padding: var(--sp-3, .75rem) 0; border-bottom: 1px solid var(--border-color, #E4E4E7); }
+    .ic-feed-row > .ic-feed-qty, .ic-feed-row > .ic-feed-borrada-txt { justify-self: end; white-space: nowrap; }
+    .ic-feed-det { display: flex; flex-wrap: wrap; column-gap: var(--sp-2, .5rem); align-items: baseline; align-self: center; min-width: 0; }
+    /* La acción a 44px de alto (se toca de pie), pero sin inflar el renglón: el margen negativo deja el área táctil sobre el aire de la fila. */
+    .ic-feed-acciones { justify-self: end; align-self: center; display: flex; gap: var(--sp-1, .25rem); margin: calc(-1 * var(--sp-2, .5rem)) calc(-1 * var(--sp-2, .5rem)) calc(-1 * var(--sp-2, .5rem)) 0; }
     /*
       [ICR.M37] Corregir y Borrar, a 44px de alto porque se aprietan de pie. La fila borrada
       NO se esconde: se atenua y se rotula. Si desapareciera, la persona no tendria forma de
@@ -1682,11 +1701,11 @@ interface CandidatoDeBusqueda {
     .ic-elegir { flex-direction: column; align-items: stretch; gap: .35rem; }
     .ic-elegir-cab { font-size: .8rem; font-weight: 600; }
     .ic-elegir-mas { font-size: .75rem; opacity: .85; }
-    .ic-feed-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
     /* [ICR.13+13.E4] El nombre completo, sin cortar: es lo que la persona reconoce de su historial (regla 6). */
     .ic-feed-name { font-weight: 600; overflow-wrap: anywhere; color: var(--text-main, #09090B); }
-    .ic-feed-sku { font-size: var(--fs-xs); color: var(--text-muted, #52525B); font-family: var(--font-mono, monospace); }
-    .ic-feed-qty { font-size: 1.15rem; font-weight: 700; font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; color: var(--text-main, #09090B); }
+    .ic-feed-sku { font-size: var(--fs-xs); color: var(--text-muted, #52525B); font-variant-numeric: tabular-nums; }
+    /* [ICR.UI.F1] La cantidad con la letra del texto y cifras tabulares, un punto más grande que el nombre: es el dato que se revisa. */
+    .ic-feed-qty { font-size: var(--fs-lg, 1.125rem); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-main, #09090B); }
     /* [ICR.R2d] «No hay» es una palabra, no una cifra: con la letra del texto, no la de los números. */
     .ic-feed-qty.ic-feed-nohay { font-family: var(--font-body, system-ui, sans-serif); font-variant-numeric: normal; }
 
@@ -1752,7 +1771,13 @@ interface CandidatoDeBusqueda {
     .ic-prod-linea i { font-size: 1.1rem; }
     /* Ronda 3: el NOMBRE corta con «…»; la PRESENTACION («Caja de 24 piezas») se ve SIEMPRE completa, en su renglon. */
     .ic-prod-linea-texto { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; font-size: var(--fs-body, 1rem); }
-    .ic-prod-linea .ic-prod-name { font-weight: var(--fw-bold, 700); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* [ICR.FL.C2] El nombre completo, sin cortar (los renglones que necesite); el SKU y la marca debajo, en su tono. */
+    .ic-prod-linea .ic-prod-name { font-weight: var(--fw-bold, 700); overflow-wrap: anywhere; }
+    .ic-prod-ficha { display: block; font-size: var(--fs-sm, .875rem); font-family: var(--font-mono, monospace); font-variant-numeric: tabular-nums; color: var(--ok-soft-fg, #166534); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ic-prod-no { margin-left: var(--sp-1, .25rem); min-height: 32px; padding: 0 var(--sp-3, .75rem); border: 1px solid var(--ok-soft-fg, #166534); border-radius: var(--r-pill, 999px); background: transparent; color: var(--ok-soft-fg, #166534); font: inherit; font-weight: var(--fw-bold, 700); cursor: pointer; }
+    .ic-prod-no:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    @media (pointer: coarse) { .ic-prod-no { min-height: 44px; } }
+    .ic-avance.ic-plegado { display: none; }
     .ic-prod-linea .ic-prod-presentacion { display: block; font-size: var(--fs-sm, .875rem); font-weight: var(--fw-medium, 500); white-space: normal; }
     /* (auditoria visual, ronda 4) Con producto en curso, menos aire entre el ancla y la captura. */
     .ic-barra:has(.ic-prod-linea) { margin-bottom: var(--sp-1, .25rem); }
@@ -1787,7 +1812,8 @@ interface CandidatoDeBusqueda {
     .ic-unidad-btn { flex: 1 1 auto; min-height: 48px; padding: 0 var(--sp-3, .75rem); border-radius: var(--r-md, 12px); border: 1px solid var(--fg-2, #52525B); background: var(--card-bg, #fff); color: var(--text-main, #09090B); font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); cursor: pointer; }
     .ic-unidad-btn--on { border: 2px solid var(--action, #f05a28); background: var(--overlay-selected, rgba(0, 0, 0, .06)); }
     .ic-unidad-btn:focus-visible { outline: 2px solid var(--action, #f05a28); outline-offset: 2px; }
-    .ic-instruccion { margin: var(--sp-2, .5rem) 0 0; font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); color: var(--text-main, #09090B); }
+    .ic-instruccion { margin: var(--sp-2, .5rem) 0 0; font-size: var(--fs-h3, 1.15rem); line-height: 1.25; font-weight: var(--fw-bold, 700); color: var(--text-main, #09090B); } /* [ICR.FL.D3] el siguiente paso se lee primero */
+    .ic-rack-listo-faltan { margin-left: var(--sp-1, .25rem); font-weight: var(--fw-medium, 500); }
 
     /* [ICR.Z1.3] La ventana de niveles sin contar: dialog nativo, cabe en 390px, objetivos de 48px. */
     .ic-niveles-dlg { width: min(100% - 2rem, 26rem); max-height: calc(100dvh - 2rem); padding: var(--sp-5, 1.25rem); border-radius: var(--r-lg, 16px); border: 2px solid var(--action, #f05a28); background: var(--card-bg, #fff); color: var(--text-main, #09090B); overscroll-behavior: contain; }
@@ -2082,6 +2108,25 @@ export class ComercialInventoryCountComponent {
     otrasUnidades(this.unidadesSucursal(), (this.resolved()?.units_available ?? []).map((u) => u.unit)));
 
   /** [ICR.Z1.3]/[ICR.Z1.23] «Cja de 24 pza» · «Pza» · «Cja (no sé cuánto trae)». */
+  /** [ICR.FL.C2] «SKU 12345 · Ferrero»: lo que confirma el producto antes de anotar. */
+  readonly fichaDelProducto = computed<string | null>(() => {
+    const r = this.resolved();
+    if (!r) return null;
+    const partes = [r.sku ? 'SKU ' + r.sku : null, r.brand_name?.trim() || null].filter(Boolean);
+    return partes.length ? partes.join(' · ') : null;
+  });
+  /** [ICR.FL.C6] «¿La caja trae 24 piezas?»: la presentación como pregunta, sólo si la unidad trae más de una pieza. */
+  readonly preguntaDeLaCaja = computed<string | null>(() => {
+    const us = this.resolved()?.units_available ?? [];
+    const op = us.find((o) => o.unit === this.unidad());
+    if (!op || op.es_nativa || op.factor == null || op.factor === 1) return null;
+    const nativa = us.find((o) => o.es_nativa)?.unit ?? null;
+    const una = nombreDeLaUnidad(op.unit, 1);
+    const articulo = ['caja', 'bolsa', 'pieza'].includes(una) ? 'La' : 'El';
+    const n = Number.isInteger(op.factor) ? String(op.factor) : String(+op.factor.toFixed(3));
+    const de = nativa ? ' ' + nombreDeLaUnidad(nativa, op.factor) : '';
+    return `¿${articulo} ${una} trae ${n}${de}?`;
+  });
   readonly presentacion = computed<string | null>(() => {
     const us = this.resolved()?.units_available ?? [];
     const u = this.unidad();
@@ -2355,6 +2400,8 @@ export class ComercialInventoryCountComponent {
   readonly reparto = computed(() => this.rackActual()?.reparto ?? null);
   /** La tira sin los niveles de otra persona: lo que YO cuento y lo que «Terminé» me pregunta. */
   readonly tiraMia = computed(() => this.tira().filter((n) => !duenoAjenoDelNivel(n.bin_id, this.reparto())));
+  /** [ICR.FL.D4] Mis niveles de este anaquel que siguen sin contar (ni producto ni «vacío»). */
+  readonly nivelesSinContar = computed(() => this.tiraMia().filter((n) => n.estado === 'pendiente').length);
   /** Quién(es) siguen contando en mi anaquel («Pedro», «Pedro y Ana»); `null` = nadie. */
   readonly conAyudaDe = computed(() => {
     const nombres = (this.reparto()?.otros ?? []).filter((o) => !o.cerrado).map((o) => o.nombre);
@@ -2759,7 +2806,13 @@ export class ComercialInventoryCountComponent {
 
   private setupIntegrityMonitor() {
     const onHidden = () => { if (this.sessionActive()) this.leftAt ??= Date.now(); };
-    const onVisibility = () => { document.hidden ? onHidden() : this.flushInterruption('visibility'); };
+    const onVisibility = () => {
+      if (document.hidden) { onHidden(); return; }
+      this.flushInterruption('visibility');
+      // ⭐ [ICR.FL.6] Al volver, la pantalla se vuelve a mantener encendida (el sistema suelta el
+      // candado al ocultarse) y el cursor vuelve a donde se estaba: la cantidad si había producto, si no el escaneo.
+      if (this.sessionActive()) { void this.mantenerPantalla(); this.volverAlPaso(); }
+    };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', onHidden); // backstop iOS (freeze sin visibilitychange)
 
@@ -2790,11 +2843,47 @@ export class ComercialInventoryCountComponent {
     }).then((h) => (this.appStateHandle = h)).catch(() => { /* web sin plugin nativo */ });
 
     this.destroyRef.onDestroy(() => {
+      this.soltarPantalla();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onHidden);
       window.removeEventListener('beforeunload', onBeforeUnload);
       this.appStateHandle?.remove();
     });
+  }
+
+  /**
+   * ⭐ [ICR.FL.6] Mientras se cuenta, la pantalla no se apaga sola (Screen Wake Lock). En La Piedad
+   * (8-dic) casi la mitad de las pausas de 2 a 10 min tenían dentro una pantalla apagada o una salida
+   * de la app. Sin soporte o sin permiso, no pasa nada: se cuenta igual.
+   */
+  private readonly pantallaEncendida = effect(() => {
+    if (this.sessionActive()) untracked(() => void this.mantenerPantalla());
+    else untracked(() => this.soltarPantalla());
+  });
+  private candadoPantalla: { release(): Promise<void>; addEventListener?(t: string, f: () => void): void } | null = null;
+  private async mantenerPantalla(): Promise<void> {
+    try {
+      type Candado = { release(): Promise<void>; addEventListener?(t: string, f: () => void): void };
+      const wl = (navigator as unknown as { wakeLock?: { request(t: 'screen'): Promise<Candado> } }).wakeLock;
+      if (!wl || document.visibilityState !== 'visible' || this.candadoPantalla) return;
+      const c = await wl.request('screen');
+      this.candadoPantalla = c;
+      c.addEventListener?.('release', () => { if (this.candadoPantalla === c) this.candadoPantalla = null; });
+    } catch { /* sin soporte o sin permiso */ }
+  }
+  private soltarPantalla(): void {
+    const c = this.candadoPantalla;
+    this.candadoPantalla = null;
+    try { void c?.release(); } catch { /* ya suelto */ }
+  }
+  /** [ICR.FL.6] Al volver a la app, el cursor regresa al paso en que estaba la persona. */
+  private volverAlPaso(): void {
+    if (this.scanning() || this.anaquelPorConfirmar() || this.submitting()) return;
+    if (this.resolved()) {
+      setTimeout(() => { const el = this.qtyInput?.nativeElement?.querySelector('input') as HTMLInputElement | null; el?.focus(); }, 50);
+      return;
+    }
+    this.focusCode();
   }
 
   private flushInterruption(source: 'visibility' | 'appstate') {
@@ -2882,11 +2971,23 @@ export class ComercialInventoryCountComponent {
     this.stopScan();
     // ⛔ [ICR.Z1.3] La etiqueta de un nivel cambia de nivel: nunca se busca como producto.
     if (this.atenderEtiqueta(raw)) return;
+    // [ICR.FL.2] Se leyó un PRODUCTO con la cámara: al anotarlo, la cámara se abre sola para el siguiente.
+    this.camaraSeguida = true;
     this.resolveCode();
     setTimeout(() => {
       const el = this.qtyInput?.nativeElement?.querySelector('input') as HTMLInputElement | null;
       el?.focus(); el?.select();
     }, 60);
+  }
+
+  /** [ICR.FL.2] Lo leído con la cámara abre la cámara para el siguiente producto, hasta que la persona la cierra. */
+  private camaraSeguida = false;
+  /** [ICR.FL.2] «Cancelar» (o Esc) en la cámara: la persona la cierra, y deja de abrirse sola. */
+  cerrarCamara() {
+    const eraEtiqueta = this.camaraParaEtiqueta();
+    this.camaraSeguida = false;
+    this.stopScan();
+    if (!eraEtiqueta) this.focusCode();
   }
 
   stopScan() {
@@ -4671,6 +4772,8 @@ export class ComercialInventoryCountComponent {
 
   onCodeEnter() {
     if (!this.code()) return;
+    // [ICR.FL.2] Entró por el lector o tecleado: el siguiente producto también.
+    this.camaraSeguida = false;
     // ⛔ [ICR.Z1.3] La etiqueta de un nivel (TC062) cambia de nivel y NUNCA se toma como producto.
     if (this.atenderEtiqueta(this.code())) return;
     this.resolveCode();
@@ -5083,7 +5186,13 @@ export class ComercialInventoryCountComponent {
     this.notFound.set(false);
     this.candidatos.set([]);
     this.submitting.set(false);
-    this.focusCode();
+    // ⭐ [ICR.FL.1] El teclado de letras se abrió para BUSCAR este producto; el siguiente llega por el
+    // lector, así que el campo vuelve a no abrir teclado. Antes la señal se quedaba encendida el resto
+    // del folio y cada regreso al campo tapaba media pantalla.
+    this.tecladoEnCodigo.set(false);
+    // ⭐ [ICR.FL.2] Si este producto se leyó con la cámara, el siguiente también: se abre sola.
+    if (this.camaraSeguida && this.scanSupported() && !this.aRecontar()) setTimeout(() => { if (!this.resolved() && !this.scanning()) void this.startScan(); }, 350);
+    else this.focusCode();
     // 4) Sincronizar best-effort; refresca el avance si subió algo.
     this.offline.flush().then((res) => {
       if (res.synced) this.refreshProgress();

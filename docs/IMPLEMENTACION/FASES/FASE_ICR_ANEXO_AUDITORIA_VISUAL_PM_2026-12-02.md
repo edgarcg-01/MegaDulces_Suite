@@ -82,6 +82,18 @@ puntero, pero la prueba debe abrir la hoja sin ratón. Dueño de los 🟠 y 🟡
 
 ## Mejoras propuestas, para el artefacto (abierto el 2026-12-19)
 
+> **Construido el 2026-12-20, en `main` hasta el 2026-12-24** (Edgar: *«las mejoras se hacen hoy»*), código `[ICR.FL]`. Hecho: F1, F2, F6 (fluidez:
+> el teclado de letras se apaga al anotar, la cámara se reabre si el producto se leyó con ella, la pantalla no se
+> apaga y al volver el cursor regresa a su paso); C1, C2, C4, C6, C7, C10 y D9 (la tarjeta verde con el nombre
+> completo, el SKU, la marca y «¿La caja trae 24 piezas? · No»; la cuenta ya no se repite; «¿No es este?» en la
+> tarjeta); D3, D4, D6, D10 (el siguiente paso más grande, «Terminé» dice cuántos niveles faltan, el campo sin texto
+> cortado, la barra en neutro); S1, S2, S3, S4 (los sellos primero, «Nada atorado», el avance sin rojo, cada sello con
+> sus productos y su hora) y M1 (la prueba del reparto por pasillo, 3 de 3, con su negativa). **No hecho:** C5 y C9
+> (las siglas «pza, cja» son decisión de Edgar del 2-dic: no se cambian sin su firma), C8, D1, D2, D5, D7, D8, S5–S10,
+> R6 (guardar el motivo del rechazo) y R7 (el capitán resuelve los no reconocidos). Medido en el navegador contra el
+> bundle de `main` y con los cambios: ningún rojo nuevo y 7 menos (el nombre recortado). La lista de sellos no se
+> miró en el navegador (ninguna e2e la arma): sólo sus pruebas de componente.
+
 > Pedido de Edgar, 2026-12-19, sobre una captura de «¿Cuántas hay?» (BO033, nivel 1 de 5, 6 cajas de 24):
 > *«especificamos dos veces que son 144 pz, cuando podemos optimizar ese espacio y darle más al producto en verde,
 > mejorando su descripción y agregando su SKU. En general siento que la interfaz puede mejorar bastante. Agreguemos un

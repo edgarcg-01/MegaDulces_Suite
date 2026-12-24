@@ -1,4 +1,5 @@
-import type { Diferencias13, Estado13, MotivoPrevencion13 } from '../components/trece-mas-trece.api';
+import type { Diferencias13, Estado13, MotivoPrevencion13, ProductoDePrevencion13 } from '../components/trece-mas-trece.api';
+import { nombreDeUnidad } from './conteo-niveles';
 
 /**
  * ⭐ `[ICR.RD3c]` Lo que la pantalla del supervisor del 13+13 dice del conteo y reconteo de diferencias (D30–D34').
@@ -93,3 +94,40 @@ export function laCalidadMasBaja(d: Diferencias13 | null | undefined): string | 
   const bajos = qs.filter((q) => r(q) === min);
   return bajos.length === 1 && min < Math.max(...qs.map(r)) ? bajos[0].user_id : null;
 }
+
+/** Un número como se lee: sin ceros de más, con separador de miles (12, 1,250, 2.5). */
+function numero(n: number): string {
+  return n.toLocaleString('es-MX', { maximumFractionDigits: 3 });
+}
+
+/**
+ * ⭐ `[ICR.RD7]` Dónde está un producto de Prevención: «SKU 30555 · TE07 · nivel 5». Sin lugar, lo dice: nadie lo
+ * anotó en ningún lugar (lo que Kepler tiene y nadie encontró).
+ */
+export function dondeDePrevencion(p: Pick<ProductoDePrevencion13, 'sku' | 'lugares'>): string {
+  const sku = p.sku ? `SKU ${p.sku}` : 'Sin SKU';
+  return p.lugares.length ? `${sku} · ${p.lugares.join(', ')}` : `${sku} · nadie lo anotó`;
+}
+
+/**
+ * ⭐ `[ICR.RD7]` Lo contado contra Kepler, en palabras: «Contó 12 · recontó 7 · Kepler 10 paquetes». La unidad va una
+ * vez, al final, porque las tres cantidades están en la misma; lo recontado sin equivalencia lleva la suya. `null`
+ * mientras el servidor no manda cantidades (alguien todavía puede contar). Sin la unidad, se dice: un número sin unidad
+ * no se compara con lo que hay en el anaquel.
+ */
+export function cantidadesDePrevencion(p: Pick<ProductoDePrevencion13, 'contado' | 'recontado' | 'kepler' | 'unidad' | 'tal_cual'>): string | null {
+  if (p.contado === null && p.recontado === null && p.kepler === null) return null;
+  // Con lo recontado en otra unidad, cada número lleva la suya; si no, la unidad va una vez, al final.
+  const cadaUno = !!p.tal_cual?.length;
+  const en = (n: number) => (cadaUno && p.unidad ? `${numero(n)} ${nombreDeUnidad(p.unidad, n)}` : numero(n));
+  const partes: string[] = [];
+  if (p.contado !== null) partes.push(`Contó ${en(p.contado)}`);
+  if (p.tal_cual?.length) partes.push(`recontó ${p.tal_cual.map((t) => `${numero(t.cantidad)} ${nombreDeUnidad(t.unidad, t.cantidad)}`).join(' y ')}`);
+  else if (p.recontado !== null) partes.push(`recontó ${en(p.recontado)}`);
+  if (p.kepler !== null) partes.push(`Kepler ${en(p.kepler)}`);
+  if (!p.unidad) return `${partes.join(' · ')} (unidad sin dato)`;
+  return cadaUno ? partes.join(' · ') : `${partes.join(' · ')} ${nombreDeUnidad(p.unidad, p.kepler ?? p.recontado ?? p.contado)}`;
+}
+
+/** ⭐ `[ICR.RD7]` Cuántos productos se ven de un motivo antes de «Ver los N». Todos se alcanzan con un toque. */
+export const PRODUCTOS_A_LA_VISTA = 10;

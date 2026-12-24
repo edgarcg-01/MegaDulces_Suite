@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -242,9 +242,8 @@ export function caducidadEnPalabras(s: Pick<SalidaDeBodega, 'caducidad' | 'sin_c
 })
 export class SalidasDeBodegaComponent implements OnInit {
   private readonly api = inject(SalidasDeBodegaService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
-  @ViewChild('codigo') private codigoRef?: ElementRef<HTMLInputElement>;
-  @ViewChild('cad') private cadRef?: ElementRef<HTMLInputElement>;
 
   readonly cargando = signal(true);
   readonly errorInicial = signal<string | null>(null);
@@ -426,7 +425,7 @@ export class SalidasDeBodegaComponent implements OnInit {
     this.sinFecha.set(false);
     this.avisoRegistro.set(null);
     this.llave = crypto.randomUUID();
-    setTimeout(() => this.enfocarCantidad(), 0);
+    this.enfocarCantidad();
   }
 
   otroProducto(): void {
@@ -444,12 +443,12 @@ export class SalidasDeBodegaComponent implements OnInit {
   alternarSinFecha(): void {
     this.sinFecha.update((v) => !v);
     if (this.sinFecha()) this.cadTexto.set('');
-    else setTimeout(() => this.cadRef?.nativeElement.focus(), 0);
+    else this.enfocarCuandoExista('#sb-cad');
   }
 
   enfocarCaducidad(): void {
     if (this.sinFecha()) void this.registrar();
-    else this.cadRef?.nativeElement.focus();
+    else this.enfocarCuandoExista('#sb-cad');
   }
 
   async registrar(): Promise<void> {
@@ -502,11 +501,22 @@ export class SalidasDeBodegaComponent implements OnInit {
   }
 
   private enfocarCodigo(): void {
-    setTimeout(() => this.codigoRef?.nativeElement.focus(), 0);
+    this.enfocarCuandoExista('#sb-codigo');
   }
 
   private enfocarCantidad(): void {
-    const campo = document.querySelector<HTMLInputElement>('app-salidas-de-bodega app-cantidad-contada input');
-    campo?.focus();
+    this.enfocarCuandoExista('app-cantidad-contada input');
+  }
+
+  /**
+   * El campo puede no existir todavía: aparece cuando Angular dibuja el cambio que acaba de pasar (elegir producto,
+   * registrar). Un `setTimeout(0)` llegaba ANTES del dibujo y el cursor se quedaba en la página (medido en prod el
+   * 2026-12-20: tras escanear, el foco estaba en <body> y lo tecleado se perdía). Se busca en cada cuadro, hasta
+   * medio segundo.
+   */
+  private enfocarCuandoExista(selector: string, intentos = 30): void {
+    const campo = this.host.nativeElement.querySelector<HTMLInputElement>(selector);
+    if (campo && !campo.disabled) { campo.focus(); return; }
+    if (intentos > 0) requestAnimationFrame(() => this.enfocarCuandoExista(selector, intentos - 1));
   }
 }

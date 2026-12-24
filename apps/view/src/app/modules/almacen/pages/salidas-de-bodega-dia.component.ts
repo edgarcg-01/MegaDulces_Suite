@@ -80,12 +80,13 @@ export function diaEnPalabras(dia: string): string {
       <app-load-state [loading]="cargando()" [error]="error()" [isEmpty]="!cargando() && !error() && !(datos()?.salidas?.length)"
                       emptyIcon="pi-sign-out" emptyTitle="No salió nada de la bodega este día" errorTitle="No se pudieron cargar las salidas"
                       (retry)="cargar()">
+        <div class="dt-scope">
         <p-table [value]="datos()?.salidas ?? []" size="small" class="surf-table surf-table--plain dt-stack" dataKey="id">
           <ng-template #header>
             <tr>
               <th>Hora</th>
               <th>Producto</th>
-              <th class="comm-num" title="En la unidad en que salió, con su equivalente en piezas.">Cantidad</th>
+              <th class="comm-num">Cantidad y piezas</th>
               <th>Caducidad</th>
               <th>Quién</th>
               <th>Estado</th>
@@ -93,12 +94,12 @@ export function diaEnPalabras(dia: string): string {
           </ng-template>
           <ng-template #body let-s>
             <tr [class.sd-cancelada]="s.estado === 'cancelada'">
-              <td data-label="Hora" class="sd-mono">{{ hora(s.registrada_at) }}</td>
-              <td data-label="Producto"><span class="sd-nombre">{{ s.nombre || 'Sin nombre' }}</span><span class="sd-sub">SKU {{ s.sku }}</span>@if (s.numero_caja) {<span class="sd-sub">Caja {{ s.numero_caja }}</span>}@if (s.numero_caja_mas_vieja) {<span class="sd-sub"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Había una más vieja: caja {{ s.numero_caja_mas_vieja }}</span>}</td>
-              <td data-label="Cantidad" class="comm-num">{{ enPalabras(s) }}</td>
-              <td data-label="Caducidad">{{ cadEnPalabras(s) }}</td>
-              <td data-label="Quién">{{ s.registrada_por }}</td>
-              <td data-label="Estado">
+              <td data-label="Hora" role="cell" class="sd-mono">{{ hora(s.registrada_at) }}</td>
+              <td data-label="Producto" role="cell" class="dt-id"><span class="sd-nombre">{{ s.nombre || 'Sin nombre' }}</span><span class="sd-sub">SKU {{ s.sku }}</span>@if (s.numero_caja) {<span class="sd-sub">Caja {{ s.numero_caja }}</span>}@if (s.numero_caja_mas_vieja) {<span class="sd-sub"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Había una más vieja: caja {{ s.numero_caja_mas_vieja }}</span>}</td>
+              <td data-label="Cantidad y piezas" role="cell" class="comm-num dt-num">{{ enPalabras(s) }}</td>
+              <td data-label="Caducidad" role="cell">{{ cadEnPalabras(s) }}</td>
+              <td data-label="Quién" role="cell">{{ s.registrada_por }}</td>
+              <td data-label="Estado" role="cell" class="dt-actions">
                 @if (s.estado === 'cancelada') {
                   <span><i class="pi pi-times-circle" aria-hidden="true"></i> Cancelada</span>
                   <span class="sd-sub">{{ s.motivo_cancelacion }} ({{ s.cancelada_por }})</span>
@@ -111,15 +112,17 @@ export function diaEnPalabras(dia: string): string {
                     <button type="button" class="sd-btn" (click)="cancelandoId.set(null)">No cancelar</button>
                   </span>
                 } @else {
-                  <span><i class="pi pi-check-circle" aria-hidden="true"></i> Registrada</span>
-                  @if (puedeRegistrar()) {
-                    <button type="button" class="sd-link sd-link--btn" (click)="abrirCancelar(s.id)">Cancelar</button>
-                  }
+                  <span class="sd-estado"><i class="pi pi-check-circle" aria-hidden="true"></i> Registrada
+                    @if (puedeRegistrar()) {
+                      <button type="button" class="sd-link sd-link--btn" (click)="abrirCancelar(s.id)">Cancelar</button>
+                    }
+                  </span>
                 }
               </td>
             </tr>
           </ng-template>
         </p-table>
+        </div>
       </app-load-state>
     </main>
   `,
@@ -139,7 +142,9 @@ export function diaEnPalabras(dia: string): string {
       .sd-btn:disabled { opacity: 0.5; cursor: not-allowed; }
       .sd-btn:focus-visible, .sd-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
       .sd-btn--peligro { color: var(--bad-fg); border-color: var(--bad-fg); }
-      .sd-cifras { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+      .sd-cifras { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-1); }
+      .sd-cifras app-freshness-pill { align-self: flex-start; }
+      .sd-estado { display: inline-flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
       .sd-aviso { margin: 0; font-size: var(--fs-sm); color: var(--bad-fg); }
       .sd-nombre { display: block; color: var(--text-main); }
       .sd-sub { display: block; font-size: var(--fs-sm); color: var(--text-muted); }

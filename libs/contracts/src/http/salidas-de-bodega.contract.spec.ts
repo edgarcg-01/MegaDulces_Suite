@@ -1,7 +1,7 @@
 import { esFechaValida, piezasDeSalida, validarSalidaDeBodega, type RegistrarSalidaDeBodegaRequest } from './salidas-de-bodega.contract';
 
 const base: RegistrarSalidaDeBodegaRequest = {
-  request_key: '6f1c1f0e-0b7a-4b8e-9c55-2a8f3b1d9e10', sucursal: '03', sku: 'ZZSB01', unidad: 'CJA', cantidad: 2,
+  request_key: '00000000-0000-4000-8000-000000000001', sucursal: '03', sku: 'ZZSB01', unidad: 'CJA', cantidad: 2,
   caducidad: '2031-03-31', sin_caducidad: false,
 };
 

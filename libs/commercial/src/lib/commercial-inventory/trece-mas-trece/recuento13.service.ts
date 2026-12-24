@@ -48,6 +48,7 @@ import { Rechazo, type EstadoActa, type Folio1313, type MotivoPrevencion, type T
 import { MOTIVO_FOLIO_CERRADO, cancelarRecuentosVivos, candado13, diagnosticar13, reconciliar13, reconstruir13 } from './reconciliador';
 import { LISTAS_13, ORIGEN_SIN_EQUIVALENCIA, armarRepeticion, excepcionesDeLaNota, llaveDeFila, notaConExcepcion, notaConSinEquivalencia, sinEquivalenciaDeLaNota, type FilaDeTarea } from './entradas-de-la-base';
 import { METODO_13_13 } from './metodo';
+import { cantidadesVisibles, productosDePrevencion, type DatosDelRenglon13, type Prevencion13, type TalCual13 } from './prevencion-desglose';
 import { PARAMETROS_13_13 } from './reglas';
 import { MISMO_RACK, NIVEL_ACTIVO } from '../niveles-del-rack';
 // `[ICR.R1.1b]` La unidad del recuento: el mismo rótulo de Kepler y el mismo factor verificado que el conteo.
@@ -1228,6 +1229,25 @@ export class Recuento13Service {
   }
 
   /**
+   * ⭐ `[ICR.RD7]` Lo que pasó a Prevención, producto por producto (Edgar, 2026-12-22). Una lectura aparte del estado: el
+   * panel la pide al abrir «Pasan a Prevención», no en cada refresco. ⛔ Las cantidades, sólo con el recuento cerrado y
+   * sin ninguna tarea viva (`cantidadesVisibles`): antes, quien supervisa todavía puede hacer un tercer conteo.
+   */
+  async prevencion(countId: string): Promise<Prevencion13> {
+    return this.tk.run(async (trx: Knex.Transaction) => {
+      const folio = await this.folio13(trx, countId, false);
+      await candado13(trx, countId, 'compartido');
+      const { l, r } = await reconstruir13(trx, countId);
+      if (!r.folio.esDeDiferencias()) return { cantidades: false, productos: [] };
+      const prev = r.folio.enPrevencion();
+      const cortado = !!l.folio.recount_cutoff_at && !!l.folio.recount_cutoff_by;
+      const cantidades = cantidadesVisibles(cortado, l.tareas.map((t) => t.status));
+      const datos = await this.datosDePrevencion(trx, countId, folio.warehouse_id ?? null, prev.map((p) => p.sku), l.tareas, cantidades);
+      return { cantidades, productos: productosDePrevencion(prev, datos, cantidades) };
+    });
+  }
+
+  /**
    * `[ICR.RD3b]` El bloque del reconteo de diferencias para el supervisor. Quién puede cortar lo dice el modelo
    * (`porQueNoCorta`, la misma regla que la acción); quién y cuándo cortó, el folio. Sin cantidades.
    */
@@ -1258,6 +1278,67 @@ export class Recuento13Service {
       prevencion: { total: prev.length, por_motivo },
       calidad: calidad.map((c) => ({ user_id: c.persona, nombre: nombre(c.persona), revisados: c.revisados, aciertos: c.aciertos })),
     };
+  }
+
+  /**
+   * ⭐ `[ICR.RD7]` Nombre, SKU y lugar de cada renglón que pasó a Prevención; con `cantidades`, además la unidad (la
+   * nativa, del mismo resolvedor que el conteo) y lo recontado sin equivalencia tal cual. El lugar: donde se recontó;
+   * si no hubo reconteo, donde se capturó (sin las capturas deshechas). Una sola lectura para todos los renglones.
+   */
+  private async datosDePrevencion(
+    trx: Knex.Transaction,
+    countId: string,
+    warehouseId: string | null,
+    itemIds: string[],
+    tareas: readonly FilaDeTarea[],
+    cantidades: boolean,
+  ): Promise<Map<string, DatosDelRenglon13>> {
+    const ids = itemIds.filter((x) => UUID.test(x));
+    if (!ids.length) return new Map();
+    const { rows } = (await trx.raw(
+      `WITH lug AS (
+         SELECT r.item_id, CASE WHEN b.nivel IS NOT NULL AND ra.code IS NOT NULL THEN ra.code || ' · nivel ' || b.nivel ELSE COALESCE(b.code, ra.code) END AS lugar, 1 AS pri
+           FROM commercial.inventory_count_recounts r
+           LEFT JOIN commercial.warehouse_bins b ON b.id = r.bin_id
+           LEFT JOIN commercial.v_warehouse_racks ra ON ra.id = r.aisle_id
+          WHERE r.count_id = ? AND r.list = 'diferencia' AND r.item_id = ANY(?::uuid[])
+         UNION
+         SELECT l.item_id, CASE WHEN b.nivel IS NOT NULL AND ra.code IS NOT NULL THEN ra.code || ' · nivel ' || b.nivel ELSE COALESCE(b.code, ra.code) END, 2
+           FROM commercial.inventory_count_scan_log l
+           LEFT JOIN commercial.warehouse_bins b ON b.id = l.bin_id
+           LEFT JOIN commercial.v_warehouse_racks ra ON ra.id = l.aisle_id
+          WHERE l.count_id = ? AND l.item_id = ANY(?::uuid[]) AND l.capture_kind IS DISTINCT FROM 'undo'
+            AND NOT EXISTS (SELECT 1 FROM commercial.inventory_count_scan_log u WHERE u.count_id = l.count_id AND u.undoes_scan_uuid = l.scan_uuid)
+       )
+       SELECT i.id::text AS item_id, i.product_id::text AS product_id, p.nombre AS producto,
+              NULLIF(btrim(COALESCE(p.sku, i.product_sku)), '') AS sku,
+              COALESCE((SELECT array_agg(DISTINCT x.lugar ORDER BY x.lugar) FROM lug x
+                         WHERE x.item_id = i.id AND x.lugar IS NOT NULL
+                           AND x.pri = (SELECT min(y.pri) FROM lug y WHERE y.item_id = i.id AND y.lugar IS NOT NULL)), '{}') AS lugares
+         FROM commercial.inventory_count_items i
+         LEFT JOIN catalog.products p ON p.id = i.product_id
+        WHERE i.count_id = ? AND i.id = ANY(?::uuid[])`,
+      [countId, ids, countId, ids, countId, ids],
+    )) as { rows: { item_id: string; product_id: string | null; producto: string | null; sku: string | null; lugares: string[] | null }[] };
+    // Lo recontado sin equivalencia, de la nota de cada reconteo hecho (`[ICR.RD13]`).
+    const talCual = new Map<string, TalCual13[]>();
+    for (const t of tareas) {
+      if (t.list !== 'diferencia' || !t.item_id || t.qty_factor_source !== ORIGEN_SIN_EQUIVALENCIA) continue;
+      const x = sinEquivalenciaDeLaNota(t.note);
+      if (x) talCual.set(t.item_id, [...(talCual.get(t.item_id) ?? []), x]);
+    }
+    const unidades = new Map<string, string | null>();
+    const out = new Map<string, DatosDelRenglon13>();
+    for (const x of rows) {
+      let unidad: string | null = null;
+      if (cantidades) {
+        const k = `${x.product_id ?? ''}|${x.sku ?? ''}`;
+        if (!unidades.has(k)) unidades.set(k, await this.unidadNativa(trx, x.product_id, x.sku, warehouseId));
+        unidad = unidades.get(k) ?? null;
+      }
+      out.set(x.item_id, { producto: x.producto, sku: x.sku, lugares: x.lugares ?? [], unidad, tal_cual: talCual.get(x.item_id) ?? [] });
+    }
+    return out;
   }
 
   // ── `[ICR.13+13.F]` La firma del acta ───────────────────────────────────────────────────────────────────────

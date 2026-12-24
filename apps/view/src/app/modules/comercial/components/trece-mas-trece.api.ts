@@ -236,6 +236,29 @@ export interface Cierre13Estado {
 }
 
 /** `[ICR.13+13.O15.3]` Cómo se cierra: sólo lo confirmado, o tal cual salió el inventario (Edgar, 2026-12-09). */
+/**
+ * ⭐ `[ICR.RD7]` Un producto que pasó a Prevención (`GET :id/trece/prevencion`). Las cantidades vienen `null` mientras
+ * alguien todavía puede contar; con el recuento cerrado y sin tareas vivas, en `unidad` (la del producto en Kepler).
+ */
+export interface ProductoDePrevencion13 {
+  item_id: string;
+  motivo: MotivoPrevencion13;
+  producto: string | null;
+  sku: string | null;
+  lugares: string[];
+  unidad: string | null;
+  contado: number | null;
+  recontado: number | null;
+  kepler: number | null;
+  /** Lo recontado en una unidad sin equivalencia, tal cual se tecleó. */
+  tal_cual: { cantidad: number; unidad: string }[] | null;
+}
+
+export interface Prevencion13 {
+  cantidades: boolean;
+  productos: ProductoDePrevencion13[];
+}
+
 export type ModoDeCierre13 = 'solo_confirmado' | 'tal_cual';
 
 /** `[ICR.13+13.O15]` Lo que devuelve el cierre: totales, sin la cantidad de ningún producto. */
@@ -304,6 +327,11 @@ export class TreceMasTreceApi {
 
   estado(countId: string): Observable<Estado13> {
     return this.http.get<Estado13>(`${this.base}/${countId}/trece/estado`);
+  }
+
+  /** ⭐ `[ICR.RD7]` Lo que pasó a Prevención, producto por producto. Se pide al abrir un motivo, no en cada refresco. */
+  prevencion(countId: string): Observable<Prevencion13> {
+    return this.http.get<Prevencion13>(`${this.base}/${countId}/trece/prevencion`);
   }
 
   /** `[ICR.13+13.RC]` El supervisor del folio ordena recontar TODO lo que contó una persona (la muestra que tuviera se cancela). */

@@ -63,16 +63,18 @@ import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, esCeroTecleado, n
       <p class="cc-aviso" [id]="idAviso" role="status">{{ a }}</p>
     }
     @if (cuentaAparte(); as t) {
-      <p class="cc-cuenta" [id]="idEquivale"><b>{{ t }}</b></p>
+      <p class="cc-cuenta" [class.cc-solo-lector]="!cuentaVisible()" [id]="idEquivale"><b>{{ t }}</b></p>
     } @else if (cuenta(); as c) {
-      <p class="cc-cuenta" [id]="idEquivale">{{ c.operacion }} <b>{{ c.total }}</b><span class="cc-pregunta">{{ c.pregunta }}</span></p>
+      <p class="cc-cuenta" [class.cc-solo-lector]="!cuentaVisible()" [id]="idEquivale">{{ c.operacion }} <b>{{ c.total }}</b><span class="cc-pregunta">{{ c.pregunta }}</span></p>
     } @else if (presentacion()) {
-      <p class="cc-equivale" [id]="idEquivale">{{ presentacion() }}</p>
+      <p class="cc-equivale" [class.cc-solo-lector]="!cuentaVisible()" [id]="idEquivale">{{ presentacion() }}</p>
     }
   `,
   styles: [
     `
       :host { display: block; }
+      /* [ICR.FL.C1] La cuenta la sigue leyendo el lector de pantalla aunque no se pinte (la pantalla la dice en su botón). */
+      .cc-solo-lector { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
       .cc-et { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-bold, 700); color: var(--text-main); }
       .cc-fila { display: flex; gap: var(--sp-2); align-items: stretch; }
       .cc-num {
@@ -142,6 +144,11 @@ export class CantidadContadaComponent {
   readonly maximoDeBotones = input(3);
   /** `[ICR.RD.M5]` Los botones dicen la unidad con su nombre («Caja», «Pieza»), siempre igual; la presentación va en la cuenta. */
   readonly nombreCompleto = input(false);
+  /**
+   * `[ICR.FL.C1]` `false`: la cuenta («3 cja × 24 = 72 pza») no se pinta, porque la pantalla ya la dice en su botón
+   * («Anotar 3 cja = 72 pza»); el lector de pantalla la sigue leyendo como descripción del campo.
+   */
+  readonly cuentaVisible = input(true);
   /** `false` mientras la pantalla tiene abierto su selector completo («Otra»): ningún botón se marca. */
   readonly marcarBoton = input(true);
   /** La pieza dice «Sólo números enteros» si lo tecleado no se puede guardar (Recontar lo dice por su cuenta). */
