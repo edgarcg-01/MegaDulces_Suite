@@ -39,7 +39,10 @@ nuevo, con una conexión de sólo lectura, sin levantar servidor.
     escalera. Sin él, un escaneo pasa de ~20 ms a 180–770 ms.
 - **Pruebas que cambiaron, con permiso** (ley 16): las de mayoreo de `kp.service.spec`, `kp-tasas-copia.spec` y
   `verificador-procedencia.spec`. Se reescribieron porque leen otra vista. Ninguna afloja lo que pedía.
-- **Abierto:**
+- **En prod, medido el 2026-12-24** (sólo lectura): Edgar fusionó el #882 el 2026-12-23 (merge `d507e8c3a`) y la
+  migración se aplicó cuatro minutos después (batch 1551), con el índice válido. `/api/health` sirve `53407e0a2`, que
+  lo contiene, y un escaneo tarda 12–37 ms. La pantalla de un mostrador no se miró (`[VAC.VISUAL]` ⏸️).
+- **Abierto** (a decisión de Edgar, en la tarjeta del repo privado del PM):
   - `label-compute.js` (`[VAC.D1.1]`, 81 pares);
   - `[CV.26]`;
   - los 14 productos sin mayoreo publicable, para Compras (`[VAC.MAY.2]`);
@@ -56,6 +59,9 @@ nuevo, con una conexión de sólo lectura, sin levantar servidor.
   ceros convertía una clave en otra (GOTCHAS §106).
 - **El costo de leer una vista se mide antes de cambiarle la fuente a un camino caliente.** La vista de la etiquetera
   servía para lotes; para un escaneo, sin índice, cuesta diez veces más. Se midió en prod antes del PR, no después.
+- **Una decisión escrita antes del merge se re-mide antes de publicarla.** La propuesta del `70500` pedía fusionar el
+  #882 y aplicar su migración; al ir a publicarla, un día después, las dos cosas ya estaban hechas. Se reescribió con
+  lo medido ese día.
 
 ## 2026-12-21 — `[VAC]` Los estados de la fase al día, y `[VAC.D1.1]` re-medido: la tabla ya no la llena un importer
 

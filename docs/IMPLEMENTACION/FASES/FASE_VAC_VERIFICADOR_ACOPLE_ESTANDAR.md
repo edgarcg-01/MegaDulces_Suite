@@ -521,7 +521,7 @@ Encima, el verificador tenía su propia copia del nombre de las unidades: pintab
 | Clave de 6 dígitos | | 1 | `027112` deja de salir como `02711` |
 
 **El costo, medido:**
-- Escaneo en vivo sin el índice: de ~15–25 ms a **180–770 ms**. El plan muestra cuatro Parallel Seq Scan sobre `kdpv_prod_util` (~358 mil filas): la tabla sólo tiene índices sobre las columnas crudas y la vista filtra con `btrim`. Con el índice (en `:5442`, `enable_seqscan = off`) las cuatro lecturas pasan a Index Scan. **En prod se mide al aplicar la migración**; el vigía no despliega con una migración pendiente, así que el código no llega sin el índice.
+- Escaneo en vivo sin el índice: de ~15–25 ms a **180–770 ms**. El plan muestra cuatro Parallel Seq Scan sobre `kdpv_prod_util` (~358 mil filas): la tabla sólo tiene índices sobre las columnas crudas y la vista filtra con `btrim`. Con el índice (en `:5442`, `enable_seqscan = off`) las cuatro lecturas pasan a Index Scan. **En prod, medido el 2026-12-24:** la migración se aplicó cuatro minutos después del merge (batch 1551), el índice está válido y un escaneo tarda **12–37 ms** (4 claves × 8 tiendas, con el servicio en sólo lectura; el de `v_label_prices`, 6–79 ms en la misma corrida).
 - Respaldo de una tienda: 2.0 → **3.1 s**, 551 → **668 KB** comprimido. Sin tienda: 10.7 → 17.3 s, pero ninguna pantalla lo pide así (el verificador, la caja y la app de vendedores mandan la tienda).
 
 **Pruebas:**
@@ -545,3 +545,5 @@ Encima, el verificador tenía su propia copia del nombre de las unidades: pintab
 - El buscador por nombre del verificador muestra el mayoreo de la base y el paquete, no el de la caja.
 - El nombre de las unidades vive en dos diccionarios: `unidadLegible` y el de `catalogo-mostrador` (`libs/ui-web`). El del verificador se retiró.
 - No miré la pantalla en un mostrador (`[VAC.VISUAL]`).
+
+**En prod el 2026-12-23** (#882, merge `d507e8c3a`; migración en el batch 1551). Medido el 2026-12-24 (sólo lectura): `/api/health` sirve `53407e0a2`, que contiene el merge; el servicio da al `70500` el escalón del paquete y el de la caja en las 8 tiendas, a `027112` su clave completa con mayoreo y a `44228` ninguno (su tramo es incoherente). Lo que sigue (`label-compute.js`, `[CV.26]` y la lista de `[VAC.MAY.2]` a Compras) está en la tarjeta del repo privado del PM, a decisión de Edgar.
