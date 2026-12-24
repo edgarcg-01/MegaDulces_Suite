@@ -573,6 +573,14 @@ async function main() {
     if (sw0) await err(knex('commercial.kepler_push_switch').where({ tenant_id: T, sucursal: SUC, tipo: TIPO }).update({ encendida: sw0.encendida, tope_dia: sw0.tope_dia, nota: sw0.nota, updated_at: sw0.updated_at }));
     for (const a of adaptadores) await a.onModuleDestroy().catch(() => undefined);
     await k.end().catch(() => undefined);
+    // `pool.end()` contesta antes de que sus conexiones cierren. Si el DROP … FORCE corta una, ese error no lo atiende nadie y
+    // tumba la prueba ya terminada (visto en el CI el 2026-12-23). Se espera a que se vayan, hasta 5 s.
+    for (let i = 0; i < 50; i++) {
+      const vivas = Number((await admin.query('SELECT count(*)::int n FROM pg_stat_activity WHERE datname = $1', [BASE])).rows[0].n);
+      if (!vivas) break;
+      if (i === 49) console.log(`  ! quedan ${vivas} conexiones abiertas en ${BASE} tras 5 s`);
+      await new Promise((s) => setTimeout(s, 100));
+    }
     await admin.query(`DROP DATABASE IF EXISTS ${BASE} WITH (FORCE)`).catch((e) => console.log(`  ! no se pudo borrar ${BASE}: ${e.message}`));
     for (const r of [ROL, ROL_G7]) await admin.query(`DROP ROLE IF EXISTS ${r}`).catch((e) => console.log(`  ! no se pudo borrar ${r}: ${e.message}`));
     await admin.end().catch(() => undefined);
