@@ -54,6 +54,7 @@ import { MISMO_RACK, NIVEL_ACTIVO } from '../niveles-del-rack';
 // `[ICR.R1.1b]` La unidad del recuento: el mismo rótulo de Kepler y el mismo factor verificado que el conteo.
 import { enLaUnidadDelProducto, factorVerificadoSiHayEscalera, type SelloDeUnidad } from '../presentaciones/presentaciones.lectura';
 import { sembrarAlCerrar, type Siembra } from '../seguimiento/seguimiento.db';
+import { contarSinNombre } from '../sin-nombre/sin-nombre.sql';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Los estados en que un folio todavía se cuenta (los mismos de los guards). */
@@ -348,6 +349,8 @@ export interface Estado13 {
   /** Tareas por tipo y estado (sin `barrido_hallazgo`, que son renglones de un barrido). */
   tareas: { tipo: string; pendiente: number; tomada: number; hecha: number; cancelada: number }[];
   tomadas: { tarea_id: string; tipo: string; user_id: string; nombre: string | null; desde: string | null }[];
+  /** `[ICR.FL.R7]` Escaneos con un código que nadie reconoce y siguen sin nombre; `null` = no se pudo medir. */
+  sin_nombre: number | null;
   /** `renglones`: cuántos anotó en su conteo; 0 = terminó sin anotar ningún producto (`[ICR.13+13.SIM]`). */
   contadores: { user_id: string; nombre: string | null; termino: string | null; renglones: number }[];
   recontadores: { user_id: string; nombre: string | null }[];
@@ -1177,7 +1180,9 @@ export class Recuento13Service {
         .leftJoin('commercial.warehouses as w', 'w.id', 'c.warehouse_id')
         .where('c.id', countId)
         .first('w.name as sucursal', 'c.es_prueba')) as { sucursal: string | null; es_prueba: boolean | null } | undefined;
+      const sinNombre = await contarSinNombre(trx, countId);
       return {
+        sin_nombre: sinNombre.medido ? sinNombre.datos : null,
         folio: { id: folio.id, folio: folio.folio, status: folio.status, sucursal: cab?.sucursal ?? null, es_prueba: cab?.es_prueba === true },
         pausa: pausada ? { hasta: iso(folio.paused_until)!, motivo: folio.paused_reason } : null,
         acta: actaLegible(acta, nombresDelActa),

@@ -88,11 +88,18 @@ puntero, pero la prueba debe abrir la hoja sin ratón. Dueño de los 🟠 y 🟡
 > completo, el SKU, la marca y «¿La caja trae 24 piezas? · No»; la cuenta ya no se repite; «¿No es este?» en la
 > tarjeta); D3, D4, D6, D10 (el siguiente paso más grande, «Terminé» dice cuántos niveles faltan, el campo sin texto
 > cortado, la barra en neutro); S1, S2, S3, S4 (los sellos primero, «Nada atorado», el avance sin rojo, cada sello con
-> sus productos y su hora) y M1 (la prueba del reparto por pasillo, 3 de 3, con su negativa). **No hecho:** C5 y C9
-> (las siglas «pza, cja» son decisión de Edgar del 2-dic: no se cambian sin su firma), C8, D1, D2, D5, D7, D8, S5–S10,
-> R6 (guardar el motivo del rechazo) y R7 (el capitán resuelve los no reconocidos). Medido en el navegador contra el
+> sus productos y su hora) y M1 (la prueba del reparto por pasillo, 3 de 3, con su negativa). **No hecho:** C5, C9 y D8
+> (las siglas «pza, cja» son decisión de Edgar del 2-dic: no se cambian sin su firma), C8, D7, S5 y S7–S9. Medido en el navegador contra el
 > bundle de `main` y con los cambios: ningún rojo nuevo y 7 menos (el nombre recortado). La lista de sellos no se
 > miró en el navegador (ninguna e2e la arma): sólo sus pruebas de componente.
+>
+> **Segunda tanda, 2026-12-24** (Edgar: *«necesito que todas estén listas hoy en prod»*): D1, D2, D5 (un solo «Deshacer»
+> por captura, un solo conteo, el nivel actual sin palomita); S6 (lo que dijo el corte sigue a la vista); S10; R6a (cada
+> captura rechazada guarda su código y su motivo en `commercial.inventory_capture_rejections`; no ve lo que rechaza un
+> permiso o una sesión vencida); R7 (los códigos sin nombre salen en el panel durante el conteo); M4 del anexo de
+> pre-captura (cuánta gente hay en cada pasillo) y el panel del recuento de diferencias rehecho: «Atiende ahora» junta lo
+> detenido con su botón, y el acta, las personas y los anaqueles quedan plegados con su resumen. El 13+13 anterior
+> conserva su panel. Diez controles negativos en rojo.
 
 > Pedido de Edgar, 2026-12-19, sobre una captura de «¿Cuántas hay?» (BO033, nivel 1 de 5, 6 cajas de 24):
 > *«especificamos dos veces que son 144 pz, cuando podemos optimizar ese espacio y darle más al producto en verde,

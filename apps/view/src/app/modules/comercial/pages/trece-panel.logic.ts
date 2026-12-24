@@ -459,3 +459,52 @@ export function textoDeExcepcion(x: Pick<Excepcion13, 'nombre' | 'tipo' | 'que' 
   const que = [nombreDeUnaTarea(x.tipo), x.que].filter(Boolean).join(' · ');
   return `${x.nombre || 'Sin nombre'} recuenta lo que contó (${que}). Autorizó ${x.por_nombre || 'sin nombre'}: ${x.motivo}`;
 }
+
+/** `[ICR.FL.SUP]` Minutos sin capturar para señalar un anaquel. Edgar no ha fijado otro número (anunciado el 2026-12-20). */
+export const MINUTOS_DE_ANAQUEL_DETENIDO = 10;
+
+/**
+ * `[ICR.FL.SUP]` Los anaqueles tomados que llevan más de `limite` minutos sin una captura. Quien no ha capturado nada se mide
+ * desde que lo tomó; sin ninguna de las dos horas no se afirma que esté detenido (se ve en la lista de anaqueles).
+ */
+export function anaquelesDetenidos<T extends { minutos_sin_capturar: number | null; minutos_tomado: number | null }>(
+  tomados: readonly T[], limite = MINUTOS_DE_ANAQUEL_DETENIDO,
+): T[] {
+  const lleva = (a: T): number => a.minutos_sin_capturar ?? a.minutos_tomado ?? 0;
+  return tomados.filter((a) => lleva(a) > limite).sort((a, b) => lleva(b) - lleva(a));
+}
+
+/** `[ICR.FL.SUP]` El acta en una línea: «firmada», «lista para firmar» o «falta 1 de 2». Lo informativo no cuenta. */
+export function resumenDelActa(acta: Pick<Estado13['acta'], 'cumple' | 'condiciones'> | null | undefined, firmada: boolean): string {
+  if (firmada) return 'firmada';
+  if (!acta) return 'no medida';
+  if (acta.cumple) return 'lista para firmar';
+  const piden = acta.condiciones.filter((c) => !c.informativa);
+  const faltan = piden.filter((c) => !(c.medida && c.cumple)).length;
+  return `${faltan === 1 ? 'falta' : 'faltan'} ${faltan} de ${piden.length}`;
+}
+
+/**
+ * `[ICR.FL.M4]` «TA: 2 · TB: 1», el pasillo con más gente primero. El pasillo es el código del anaquel sin su número
+ * («TA01» → «TA»); un código con otra forma no se adivina: va como «otros». Sin nadie contando, `null`.
+ */
+export function textoPorPasillo(tomados: readonly { code: string; holder: { user_id: string } | null }[]): string | null {
+  const gente = new Map<string, Set<string>>();
+  for (const a of tomados) {
+    if (!a.holder) continue;
+    const p = /^([A-Z]+)\d+$/i.exec(a.code)?.[1]?.toUpperCase() ?? 'otros';
+    gente.set(p, (gente.get(p) ?? new Set<string>()).add(a.holder.user_id));
+  }
+  if (!gente.size) return null;
+  return [...gente].sort((a, b) => b[1].size - a[1].size || a[0].localeCompare(b[0])).map(([p, g]) => `${p}: ${g.size}`).join(' · ');
+}
+
+const LLAVE_DEL_CORTE = 't13-corte:';
+/** `[ICR.FL.S6]` El resumen del corte, guardado en este equipo. Sin almacenamiento disponible, sólo vive en la pantalla. */
+export function guardarResumenDelCorte(countId: string, texto: string): string {
+  try { localStorage.setItem(LLAVE_DEL_CORTE + countId, texto); } catch { /* sin almacenamiento: queda en la pantalla */ }
+  return texto;
+}
+export function leerResumenDelCorte(countId: string): string | null {
+  try { return localStorage.getItem(LLAVE_DEL_CORTE + countId); } catch { return null; }
+}

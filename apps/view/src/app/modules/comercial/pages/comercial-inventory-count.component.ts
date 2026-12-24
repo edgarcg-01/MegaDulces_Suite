@@ -787,10 +787,11 @@ interface CandidatoDeBusqueda {
                 @for (n of tira(); track n.bin_id) {
                   <!-- [ICR.Z1.16] El nivel de otra persona se ve (icono de persona + su nombre al leerlo), no se elige. -->
                   <button type="button" class="ic-nivel" [class.ic-nivel--actual]="n.actual"
-                          [class.ic-nivel--contado]="n.estado === 'contado'" [class.ic-nivel--vacio]="n.estado === 'vacio'"
+                          [class.ic-nivel--contado]="n.estado === 'contado' && !n.actual" [class.ic-nivel--vacio]="n.estado === 'vacio'"
                           [class.ic-nivel--otro]="!!deOtro(n)"
                           [attr.aria-pressed]="n.actual" [attr.aria-label]="textoNivel(n)" (click)="elegirNivel(n)">
                     @if (deOtro(n)) {<i class="pi pi-user" aria-hidden="true"></i>}
+                    @else if (n.actual) {<!-- [ICR.FL.D5] Aquí estás: la palomita se leía como «nivel terminado». --><i class="pi pi-map-marker" aria-hidden="true"></i>}
                     @else {<i class="pi" [class.pi-check]="n.estado === 'contado'" [class.pi-minus]="n.estado === 'vacio'" [class.pi-circle]="n.estado === 'pendiente'" aria-hidden="true"></i>}
                     <span class="ic-nivel-num">{{ n.nivel ?? n.code }}</span>
                   </button>
@@ -1256,7 +1257,8 @@ interface CandidatoDeBusqueda {
             <p class="ic-avance-meta">
               <!-- [ICR.Z1.3] Auditoria del PM: abajo, junto a lo anotado; la vuelta ya la dice el ancla. -->
               <!-- [EA.1.5] (EA-C4) De lo anotado en este teléfono: el «mine» del servidor era donde fuiste el último en capturar, y bajaba. -->
-              <span>{{ textoLlevas() }}</span>
+              <!-- [ICR.FL.D2] Sólo con capturas por subir: con todo arriba repetía el conteo del encabezado de la lista. -->
+              @if (porSubir() > 0) {<span>{{ textoLlevas() }}</span>}
             </p>
           </div>
 
@@ -1277,7 +1279,8 @@ interface CandidatoDeBusqueda {
               <!-- [ICR.13+13.E11] Sin anaquel, «Lo anotado en este folio» agrupa por anaquel y nivel («TE04 · nivel 3»): nunca «Nivel ?». La llave es la del grupo: dos anaqueles pueden tener lo suyo «sin nivel». -->
               @for (g of historial().niveles; track g.clave) {
                 @if (g.actual) {
-                  <p class="ic-feed-nivel ic-feed-nivel-actual">{{ rotuloDelGrupo(g) }}</p>
+                  <!-- [ICR.FL.D2] Con un solo nivel, su cuenta es la del título: no se dice dos veces. -->
+                  <p class="ic-feed-nivel ic-feed-nivel-actual">{{ historial().niveles.length === 1 ? g.rotulo + ' · aquí estás' : rotuloDelGrupo(g) }}</p>
                 } @else if (!g.sinEncabezado) {
                   <button type="button" class="ic-feed-nivel" [attr.aria-expanded]="g.actual || nivelAbierto(g)"
                           (click)="alternarNivel(g.clave)">
@@ -1287,7 +1290,8 @@ interface CandidatoDeBusqueda {
                 }
                 @if (g.actual || nivelAbierto(g)) {
               @for (e of g.renglones; track e.base.scan_uuid) {
-                <div class="ic-feed-row" [class.ic-feed-borrada]="e.total === null">
+                <!-- [ICR.FL.D1] La recién anotada se deshace en su tarjeta: aquí se marca, sin un segundo «Deshacer» de la misma captura. -->
+                <div class="ic-feed-row" [class.ic-feed-borrada]="e.total === null" [class.ic-feed-recien]="esLaRecien(e)">
                   <!-- [ICR.13+13.E4] El producto por su nombre y su SKU; el código, sólo si no hay más, y dicho «Código». -->
                   <!-- [ICR.UI.F1] Dos renglones en rejilla: arriba el nombre y la cantidad, alineados a su línea base; abajo el SKU
                        y la acción. El nombre gana el ancho que antes se comían la cifra monoespaciada y el botón a su lado. -->
@@ -1316,10 +1320,14 @@ interface CandidatoDeBusqueda {
                             [attr.aria-label]="'Corregir ' + e.producto.principal"
                             (click)="corregirDelFeed(e)"><span class="p-button-label">Corregir</span></button>
                     }
+                    @if (esLaRecien(e)) {
+                    <span class="ic-feed-recien-txt">Recién anotado</span>
+                    } @else {
                     <button pButton [text]="true" size="small" severity="danger" class="ic-feed-accion"
                             [disabled]="!!deshaciendo()"
                             [attr.aria-label]="'Deshacer la última captura de ' + e.producto.principal"
                             (click)="deshacerUltima(e)"><span class="p-button-label">Deshacer</span></button>
+                    }
                     </span>
                   }
                 </div>
@@ -1750,6 +1758,8 @@ interface CandidatoDeBusqueda {
     .ic-anotado-titulo { font-size: var(--fs-body, 1rem); font-weight: var(--fw-bold, 700); }
     .ic-anotado-linea { font-size: var(--fs-body, 1rem); }
     .ic-anotado-deshacer { min-height: 48px; padding-left: 0; }
+    .ic-feed-recien { background: var(--ok-soft-bg, #dcfce7); }
+    .ic-feed-recien-txt { font-size: var(--fs-sm, .875rem); font-weight: var(--fw-bold, 700); color: var(--ok-soft-fg, #166534); }
     /* (auditoria visual, 15, pm-08) En oscuro el gris del boton de texto no llegaba a 4.5:1 sobre el verde: usa el texto de la tarjeta (claro #166534 sobre #DCFCE7 = 6.5:1; oscuro #86EFAC sobre el verde al 15 % = 10:1) y se subraya para que se lea como accion. */
     .ic-anotado-deshacer, .ic-anotado-deshacer .p-button-label { color: var(--ok-soft-fg, #166534); text-decoration: underline; }
     .ic-barra-fila { flex-wrap: wrap; }
@@ -4275,6 +4285,11 @@ export class ComercialInventoryCountComponent {
   /** [ICR.Z1.3] Contrato §2 fila 1: la nube del ancla (el aviso completo de la cola vive fuera de la jornada). */
   readonly porSubir = computed(() => this.offline.pending());
   readonly lineasAnotado = computed(() => { const a = this.anotado(); return a ? lineasDeAnotado(a) : null; });
+  /** `[ICR.FL.D1]` El renglón es la captura que la tarjeta «Anotado» tiene a la vista, con su «Deshacer esta captura». */
+  esLaRecien(e: FilaDelFeed): boolean {
+    const a = this.anotado();
+    return !!a && e.total !== null && e.ultima?.scan_uuid === a.scan_uuid;
+  }
   /** «Deshacer» desde la tarjeta: la misma regla que el renglón de «lo anotado». */
   deshacerAnotado() {
     const a = this.anotado();

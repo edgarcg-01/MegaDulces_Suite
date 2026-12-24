@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MxFechaPipe } from '../../../shared/pipes/mx-fecha.pipe';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { concat, interval } from 'rxjs';
@@ -39,10 +40,11 @@ import {
   estaEnPreconteo, sellosPorRevisar, type VeredictoDelActa, textoDelCorte, type AnaquelConSello, renglonesSiSePuedeRecontar,
   avanceDelPreconteo, textoDelPreconteo, destinoDelSelloRoto, textoDelSelloRoto, type TableroDelPreconteo,
   enLaManoDelTablero, queHaceElRecontador, puedeIrAComer, sigueEnElFolio, ultimoCierre, textoDeComida, TEXTO_PUEDE_IR_A_COMER,
-  atoradasDelPanel, textoDeExcepcion, type AtoradaDelPanel,
+  atoradasDelPanel, textoDeExcepcion, type AtoradaDelPanel, anaquelesDetenidos, resumenDelActa, textoPorPasillo, leerResumenDelCorte, guardarResumenDelCorte,
 } from './trece-panel.logic';
 import { PreconteoApi, type Sello } from '../components/preconteo.api';
 import { InventoryGateApi } from '../components/inventory-gate.api';
+import { InventorySinNombreAvisoComponent } from '../components/inventory-sin-nombre-aviso.component';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { moneyShort } from '../../../shared/util/money.util';
 import { RadioButtonModule } from 'primeng/radiobutton';
@@ -77,11 +79,77 @@ const SIGUE_EL_ROTO: Record<string, string> = {
 @Component({
   selector: 'app-comercial-inventory-trece',
   standalone: true,
-  imports: [MxFechaPipe, FormsModule, RouterModule, ButtonModule, InputTextModule, RadioButtonModule, TextareaModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent],
+  imports: [MxFechaPipe, NgTemplateOutlet, FormsModule, RouterModule, ButtonModule, InputTextModule, RadioButtonModule, TextareaModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent, InventorySinNombreAvisoComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <p-toast></p-toast>
+    <!-- [ICR.FL.SUP] Cada renglón con su botón se escribe una vez y se usa en dos lugares: en «Atiende ahora» si espera su
+         mano, y en su lista. -->
+    <ng-template #viejaTpl let-t>
+                    <span><b>{{ t.quien }}</b> · {{ t.nombreTipo }} · {{ t.minutos === null ? 'sin hora' : 'hace ' + t.minutos + ' min' }}</span>
+                    @if (soySupervisor()) {
+                      <p-button label="Soltar tarea" size="small" [outlined]="true" severity="secondary" [loading]="soltando() === t.tarea_id"
+                                [disabled]="!!soltando()" (onClick)="soltar(t.tarea_id, t.quien)" [ariaLabel]="'Soltar la tarea de ' + t.quien" />
+                    }
+    </ng-template>
+    <ng-template #atoradaTpl let-t>
+                    <span><b>{{ t.titulo }}</b>@if (t.autorizados) { · autorizado a {{ t.autorizados }} } @else if (!t.candidatos.length) { · nadie del equipo puede hacerlo }</span>
+                    @if (puedeAutorizar() && t.candidatos.length) {
+                      @if (elegida()?.tarea_id === t.tarea_id) {
+                        <div class="t13-motivos" role="group" [attr.aria-label]="'Autorizar a ' + elegida()?.nombre">
+                          <span class="t13-gris">{{ elegida()?.nombre }} lo contó y podrá recontarlo. Queda en el acta.</span>
+                          <p-button label="Sí, autorizar" size="small" severity="secondary" [loading]="!!autorizando()" [disabled]="!!autorizando()" (onClick)="autorizarExcepcion()" />
+                          <p-button label="No" size="small" [text]="true" [disabled]="!!autorizando()" (onClick)="cancelarExcepcion()" />
+                        </div>
+                      } @else if (eligiendo() === t.tarea_id) {
+                        <div class="t13-motivos" role="group" [attr.aria-label]="'Quién recuenta ' + t.titulo">
+                          <span class="t13-gris">¿Quién lo recuenta?</span>
+                          @for (c of t.candidatos; track c.user_id) {
+                            <p-button [label]="c.nombre" size="small" [outlined]="true" severity="secondary" (onClick)="elegida.set({ tarea_id: t.tarea_id, user_id: c.user_id, nombre: c.nombre })" />
+                          }
+                          <p-button label="No" size="small" [text]="true" (onClick)="cancelarExcepcion()" />
+                        </div>
+                      } @else {
+                        <p-button label="Autorizar excepción" size="small" [outlined]="true" severity="secondary" [disabled]="!!autorizando()"
+                                  (onClick)="empezarExcepcion(t)" [ariaLabel]="'Autorizar excepción en ' + t.titulo" />
+                      }
+                    }
+    </ng-template>
+    <ng-template #anaquelTpl let-a>
+                      <span><b>{{ a.code }}</b> · {{ a.holder?.name || 'sin nombre' }}</span>
+                      <span class="t13-gris">{{ a.minutos_sin_capturar === null ? 'sin capturas' : 'última captura hace ' + a.minutos_sin_capturar + ' min' }}</span>
+                      <!-- [ICR.13+13.SOLTAR] Quien no puede seguir deja su anaquel a la cola; lo contado se conserva. -->
+                      @if (puedeSoltarAnaquel()) {
+                        @if (confirmarSoltar() === llave(a)) {
+                          <div class="t13-motivos" role="group" [attr.aria-label]="'Por qué sueltas ' + a.code">
+                            <span class="t13-gris">¿Por qué? Lo contado se conserva.</span>
+                            @for (m of motivos; track m) {
+                              <p-button [label]="m" size="small" [outlined]="true" severity="secondary" [loading]="soltandoAnaquel() === llave(a)"
+                                        [disabled]="!!soltandoAnaquel()" (onClick)="soltarAnaquel(a, m)" />
+                            }
+                            <p-button label="No, déjalo" size="small" [text]="true" [disabled]="!!soltandoAnaquel()" (onClick)="confirmarSoltar.set(null)" />
+                          </div>
+                        } @else {
+                          <p-button label="Soltar anaquel" size="small" [outlined]="true" severity="secondary" [disabled]="!!soltandoAnaquel()"
+                                    (onClick)="confirmarSoltar.set(llave(a))" [ariaLabel]="'Soltar el anaquel ' + a.code + ' de ' + (a.holder?.name || 'sin nombre')" />
+                        }
+                      }
+    </ng-template>
+    <ng-template #lineasTpl>
+              <ul class="t13-lista">
+                @for (l of lineas(); track l.tipo) {
+                  <li [class.is-quieta]="!l.espera">
+                    <b>{{ l.nombre }}</b>
+                    @if (contandose()) {
+                      <span class="num">{{ l.pendiente }} sin tomar · {{ l.tomada }} tomadas · {{ l.hecha }} hechas</span>
+                    } @else {
+                      <span class="num">{{ l.pendiente + l.tomada }} sin hacer · {{ l.hecha }} hechas</span>
+                    }
+                  </li>
+                }
+              </ul>
+    </ng-template>
     <div class="surf-page t13">
       <header class="surf-page-head t13-head">
         <div>
@@ -179,6 +247,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               {{ veredicto().titulo }}
             </p>
             @if (veredicto().detalle) { <p class="t13-v-det">{{ veredicto().detalle }}</p> }
+            @if (contandose() && resumenDelCorte(); as rc) { <p class="t13-v-det">Al corte: {{ rc }}</p> }
             <!-- [ICR.RD3c] (D33) Cerrar el reconteo de diferencias: lo que falta recontar pasa a Prevención. Una sola vez. -->
             @if (e.diferencias; as d) {
               <!-- [ICR.RD.M9] Cuánto avanzó el recuento, por ubicación. -->
@@ -303,6 +372,38 @@ const SIGUE_EL_ROTO: Record<string, string> = {
           @if (!enPreconteo()) {
           @if (!motor().al_dia) { <p class="t13-aviso" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ motor().texto }}</p> }
 
+          @if (compacto()) {
+          <!-- ⭐ [ICR.FL.SUP] (Edgar, 2026-12-20: «mucho scroll para validar la información») La pregunta del supervisor es
+               «¿dónde meto la mano ahora?»: todo lo que espera su decisión, junto y con su botón. Lo demás, a un toque. -->
+          @if (contandose()) {
+            <section class="t13-sec t13-atiende" aria-labelledby="t13-atiende">
+              <h2 id="t13-atiende" class="t13-h2">Atiende ahora{{ atiende() ? ' · ' + atiende() : '' }}</h2>
+              <!-- [ICR.FL.R7] Los códigos que nadie reconoció se nombran durante el conteo: después, 52 de 52 se quedaron sin nombre. -->
+              @if (sinNombre()) { <app-inventory-sin-nombre-aviso [countId]="countId" [frenaElActa]="false" /> }
+              @if (tableroFalla()) { <p class="t13-gris" role="status">No se pudo leer el tablero: no se sabe si hay un anaquel detenido.</p> }
+              @if (atiende() > sinNombre()) {
+                <ul class="t13-lista">
+                  @for (a of anaquelesQuietos(); track llave(a)) {
+                    <li><ng-container [ngTemplateOutlet]="anaquelTpl" [ngTemplateOutletContext]="{ $implicit: a }" /></li>
+                  }
+                  @for (t of viejas(); track t.tarea_id) {
+                    <li><ng-container [ngTemplateOutlet]="viejaTpl" [ngTemplateOutletContext]="{ $implicit: t }" /></li>
+                  }
+                  @for (t of atoradas(); track t.tarea_id) {
+                    <li><ng-container [ngTemplateOutlet]="atoradaTpl" [ngTemplateOutletContext]="{ $implicit: t }" /></li>
+                  }
+                </ul>
+              } @else if (!tableroFalla() && !atiende()) {
+                <p class="t13-nada"><i class="pi pi-check" aria-hidden="true"></i> {{ sellos().length ? 'Sólo los sellos de arriba.' : 'Nada que atender: todo avanza solo.' }}</p>
+              }
+            </section>
+          }
+          <details class="t13-pleg">
+            <summary>{{ contandose() ? 'Recuentos por hacer' : 'Quedó sin hacer' }} · {{ espera() }}</summary>
+            @if (lineas().length) { <ng-container [ngTemplateOutlet]="lineasTpl" /> }
+            @else { <p class="t13-nada">Todavía no hay recuentos: salen cuando se cierran los anaqueles.</p> }
+          </details>
+          } @else {
           <!-- Secundario, de un vistazo: cuánto espera y dónde se atora. Cada cifra se abre abajo, en su lista. -->
           <app-metric-strip [items]="cifras()" [instant]="true" ariaLabel="Lo que espera en el 13+13" density="compact" />
           @if (nadaAtorado()) { <p class="t13-gris t13-nada"><i class="pi pi-check" aria-hidden="true"></i> Nada atorado: ninguna tarea espera.</p> }
@@ -314,18 +415,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
             <!-- Una lista y no una rejilla: son pocos renglones, sin acciones, y en el teléfono del supervisor una tabla de
                  cuatro columnas no cabe. Cada número dice qué es (nunca una columna sin encabezado). -->
             @if (lineas().length) {
-              <ul class="t13-lista">
-                @for (l of lineas(); track l.tipo) {
-                  <li [class.is-quieta]="!l.espera">
-                    <b>{{ l.nombre }}</b>
-                    @if (contandose()) {
-                      <span class="num">{{ l.pendiente }} sin tomar · {{ l.tomada }} tomadas · {{ l.hecha }} hechas</span>
-                    } @else {
-                      <span class="num">{{ l.pendiente + l.tomada }} sin hacer · {{ l.hecha }} hechas</span>
-                    }
-                  </li>
-                }
-              </ul>
+              <ng-container [ngTemplateOutlet]="lineasTpl" />
             } @else {
               <p class="t13-nada">Todavía no hay tareas de recuento: salen cuando se cierran los anaqueles.</p>
             }
@@ -335,11 +425,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               <ul class="t13-lista">
                 @for (t of viejas(); track t.tarea_id) {
                   <li>
-                    <span><b>{{ t.quien }}</b> · {{ t.nombreTipo }} · {{ t.minutos === null ? 'sin hora' : 'hace ' + t.minutos + ' min' }}</span>
-                    @if (soySupervisor()) {
-                      <p-button label="Soltar tarea" size="small" [outlined]="true" severity="secondary" [loading]="soltando() === t.tarea_id"
-                                [disabled]="!!soltando()" (onClick)="soltar(t.tarea_id, t.quien)" [ariaLabel]="'Soltar la tarea de ' + t.quien" />
-                    }
+                    <ng-container [ngTemplateOutlet]="viejaTpl" [ngTemplateOutletContext]="{ $implicit: t }" />
                   </li>
                 }
               </ul>
@@ -352,32 +438,14 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               <ul class="t13-lista">
                 @for (t of atoradas(); track t.tarea_id) {
                   <li>
-                    <span><b>{{ t.titulo }}</b>@if (t.autorizados) { · autorizado a {{ t.autorizados }} } @else if (!t.candidatos.length) { · nadie del equipo puede hacerlo }</span>
-                    @if (puedeAutorizar() && t.candidatos.length) {
-                      @if (elegida()?.tarea_id === t.tarea_id) {
-                        <div class="t13-motivos" role="group" [attr.aria-label]="'Autorizar a ' + elegida()?.nombre">
-                          <span class="t13-gris">{{ elegida()?.nombre }} lo contó y podrá recontarlo. Queda en el acta.</span>
-                          <p-button label="Sí, autorizar" size="small" severity="secondary" [loading]="!!autorizando()" [disabled]="!!autorizando()" (onClick)="autorizarExcepcion()" />
-                          <p-button label="No" size="small" [text]="true" [disabled]="!!autorizando()" (onClick)="cancelarExcepcion()" />
-                        </div>
-                      } @else if (eligiendo() === t.tarea_id) {
-                        <div class="t13-motivos" role="group" [attr.aria-label]="'Quién recuenta ' + t.titulo">
-                          <span class="t13-gris">¿Quién lo recuenta?</span>
-                          @for (c of t.candidatos; track c.user_id) {
-                            <p-button [label]="c.nombre" size="small" [outlined]="true" severity="secondary" (onClick)="elegida.set({ tarea_id: t.tarea_id, user_id: c.user_id, nombre: c.nombre })" />
-                          }
-                          <p-button label="No" size="small" [text]="true" (onClick)="cancelarExcepcion()" />
-                        </div>
-                      } @else {
-                        <p-button label="Autorizar excepción" size="small" [outlined]="true" severity="secondary" [disabled]="!!autorizando()"
-                                  (onClick)="empezarExcepcion(t)" [ariaLabel]="'Autorizar excepción en ' + t.titulo" />
-                      }
-                    }
+                    <ng-container [ngTemplateOutlet]="atoradaTpl" [ngTemplateOutletContext]="{ $implicit: t }" />
                   </li>
                 }
               </ul>
             }
           </section>
+
+          }
 
           <!-- [ICR.RD3c] (D31, D34) Lo que el reconteo no resolvió: se queda como Kepler y lo trabaja Prevención. Sólo cuántos
                y por qué: la pantalla del supervisor es ciega (ni cantidades ni Kepler); los productos los ve Prevención. -->
@@ -427,8 +495,8 @@ const SIGUE_EL_ROTO: Record<string, string> = {
           }
 
           <!-- Terciario: las condiciones del acta -->
-          <section class="t13-sec t13-acta" aria-labelledby="t13-acta">
-            <h2 id="t13-acta" class="t13-h2">El acta</h2>
+          <details [class.t13-sec]="!compacto()" class="t13-pleg t13-acta" aria-labelledby="t13-acta" [attr.open]="compacto() ? null : ''">
+            <summary><h2 id="t13-acta" class="t13-h2">El acta{{ compacto() ? ' · ' + resumenDelActa() : '' }}</h2></summary>
             <ol class="t13-conds">
               @for (c of e.acta.condiciones; track c.numero) {
                 <li [class.is-ok]="c.medida && c.cumple && !c.informativa">
@@ -446,11 +514,11 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 }
               </ul>
             }
-          </section>
+          </details>
           }
 
-          <section class="t13-sec" aria-labelledby="t13-gente">
-            <h2 id="t13-gente" class="t13-h2">Personas</h2>
+          <details [class.t13-sec]="!compacto()" class="t13-pleg" aria-labelledby="t13-gente" [attr.open]="compacto() ? null : ''">
+            <summary><h2 id="t13-gente" class="t13-h2">Personas{{ compacto() ? ' · ' + (e.contadores.length + e.recontadores.length) : '' }}</h2></summary>
             <!-- [ICR.13+13.COMIDA] Sólo si alguien puede ir a comer (nada tomado): a quién, y cuántos a la vez. -->
             @if (comida(); as m) { <p class="t13-comida" role="status">{{ m }}</p> }
             <div class="t13-gente">
@@ -496,7 +564,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 <h3 class="t13-h3">Recontadores de fuera · {{ e.recontadores.length }}</h3>
                 <ul class="t13-lista">
                   @for (r of recontadores(); track r.user_id) { <li><span><b>{{ r.nombre }}</b>@if (r.ahora) { · {{ r.ahora }} }</span></li> }
-                  @empty { <li class="t13-nada">Sin recontadores: los recuentos los toma sólo el supervisor.</li> }
+                  @empty { <li class="t13-nada">{{ e.diferencias ? 'Nadie de fuera: recuentan los contadores al terminar, y el supervisor.' : 'Sin recontadores: los recuentos los toma sólo el supervisor.' }}</li> }
                 </ul>
                 <h3 class="t13-h3">Supervisores · {{ e.supervisores.length }}</h3>
                 <ul class="t13-lista">
@@ -505,43 +573,27 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 </ul>
               </div>
             </div>
-          </section>
+          </details>
 
           @if (!soloFirma()) {
-          <section class="t13-sec" aria-labelledby="t13-anaq">
-            <h2 id="t13-anaq" class="t13-h2">Anaqueles</h2>
+          <details [class.t13-sec]="!compacto()" class="t13-pleg" aria-labelledby="t13-anaq" [attr.open]="compacto() ? null : ''">
+            <summary><h2 id="t13-anaq" class="t13-h2">Anaqueles{{ compacto() && tablero() && !tableroFalla() ? ' · ' + tablero()!.resumen.terminados + ' cerrados' : '' }}</h2></summary>
             @if (tableroFalla()) {
               <p class="t13-aviso" role="status">NO MEDIDO: no se pudo leer el tablero de anaqueles.</p>
             } @else if (tablero(); as b) {
               <p class="t13-resumen">{{ b.resumen.libres }} sin tomar · {{ b.resumen.tomados }} contándose · {{ b.resumen.terminados }} cerrados</p>
+              @if (compacto() && porPasillo(); as pp) { <p class="t13-gris">Gente por pasillo: {{ pp }}</p> }
               @if (anaquelesTomados().length) {
                 <ul class="t13-lista">
                   @for (a of anaquelesTomados(); track a.code) {
                     <li>
-                      <span><b>{{ a.code }}</b> · {{ a.holder?.name || 'sin nombre' }}</span>
-                      <span class="t13-gris">{{ a.minutos_sin_capturar === null ? 'sin capturas' : 'última captura hace ' + a.minutos_sin_capturar + ' min' }}</span>
-                      <!-- [ICR.13+13.SOLTAR] Quien no puede seguir deja su anaquel a la cola; lo contado se conserva. -->
-                      @if (puedeSoltarAnaquel()) {
-                        @if (confirmarSoltar() === llave(a)) {
-                          <div class="t13-motivos" role="group" [attr.aria-label]="'Por qué sueltas ' + a.code">
-                            <span class="t13-gris">¿Por qué? Lo contado se conserva.</span>
-                            @for (m of motivos; track m) {
-                              <p-button [label]="m" size="small" [outlined]="true" severity="secondary" [loading]="soltandoAnaquel() === llave(a)"
-                                        [disabled]="!!soltandoAnaquel()" (onClick)="soltarAnaquel(a, m)" />
-                            }
-                            <p-button label="No, déjalo" size="small" [text]="true" [disabled]="!!soltandoAnaquel()" (onClick)="confirmarSoltar.set(null)" />
-                          </div>
-                        } @else {
-                          <p-button label="Soltar anaquel" size="small" [outlined]="true" severity="secondary" [disabled]="!!soltandoAnaquel()"
-                                    (onClick)="confirmarSoltar.set(llave(a))" [ariaLabel]="'Soltar el anaquel ' + a.code + ' de ' + (a.holder?.name || 'sin nombre')" />
-                        }
-                      }
+                      <ng-container [ngTemplateOutlet]="anaquelTpl" [ngTemplateOutletContext]="{ $implicit: a }" />
                     </li>
                   }
                 </ul>
               }
             }
-          </section>
+          </details>
           }
 
           @if (e.inconsistencias.length || e.no_modelado.length || e.capturas_vs_count_1.no_cuadran.length) {
@@ -653,8 +705,8 @@ const SIGUE_EL_ROTO: Record<string, string> = {
         padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color); font-size: var(--fs-body); color: var(--text-main); }
       .t13-conds { list-style: none; margin: 0; padding: 0; }
       .t13-conds li { display: flex; gap: var(--sp-3); align-items: baseline; padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color); color: var(--text-main); }
-      .t13-c-est { flex: none; min-width: 6.5rem; font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; color: var(--ok-fg); }
-      .t13-c-est.is-mal { color: var(--bad-fg); }
+      .t13-c-est { flex: none; min-width: 6.5rem; font-size: var(--fs-sm); font-weight: 700; color: var(--ok-soft-fg); }
+      .t13-c-est.is-mal { color: var(--bad-soft-fg); }
       .t13-c-est.is-nm { color: var(--warn-soft-fg); }
       .t13-c-est.is-rep { color: var(--text-muted); }
       .t13-c-det { color: var(--text-muted); font-size: var(--fs-sm); }
@@ -675,6 +727,15 @@ const SIGUE_EL_ROTO: Record<string, string> = {
       .t13-sello-acc { display: inline-flex; gap: var(--sp-5); }
       .t13-resumen { margin: 0 0 var(--sp-2); color: var(--text-main); font-variant-numeric: tabular-nums; }
       .t13-comida { margin: 0 0 var(--sp-2); color: var(--text-main); font-size: var(--fs-body); }
+      /* [ICR.FL.SUP] Lo que no espera su mano: un renglón que se abre. La flecha es la del navegador, a la vista. */
+      .t13-pleg { border-top: 1px solid var(--border-color); }
+      .t13-pleg.t13-sec { border-top: 0; }
+      .t13-pleg > summary { cursor: pointer; min-height: 44px; padding: var(--sp-2) 0; font-size: var(--fs-body); font-weight: 600; color: var(--text-main); }
+      .t13-pleg > summary .t13-h2 { display: inline; font-size: inherit; font-weight: inherit; }
+      .t13-pleg.t13-sec > summary { list-style: none; padding: 0; min-height: 0; pointer-events: none; }
+      .t13-pleg.t13-sec > summary .t13-h2 { display: block; font-size: var(--fs-lg); font-weight: 700; }
+      .t13-pleg > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+      .t13-atiende { margin-top: var(--sp-3); }
       .t13-det { margin-top: var(--sp-5); border-top: 1px solid var(--border-color); padding-top: var(--sp-3); }
       .t13-det summary { cursor: pointer; font-weight: 600; color: var(--text-main); min-height: 44px; display: flex; align-items: center; }
       .t13-det summary:focus-visible { outline: 2px solid var(--action-ring); outline-offset: 2px; }
@@ -907,6 +968,18 @@ export class ComercialInventoryTreceComponent {
   readonly anaquelesTomados = computed(() =>
     (this.tablero()?.racks ?? []).filter((r) => r.holder).sort((a, b) => (b.minutos_sin_capturar ?? -1) - (a.minutos_sin_capturar ?? -1)),
   );
+
+  /** `[ICR.FL.SUP]` El panel del recuento de diferencias: lo que espera la mano del supervisor arriba; lo demás, plegado. */
+  readonly compacto = computed(() => !!this.estado()?.diferencias && !this.enPreconteo());
+  /** `[ICR.FL.SUP]` Los anaqueles detenidos. En pausa no se señala a nadie: todos paran a la vez. */
+  readonly anaquelesQuietos = computed(() => (this.estado()?.pausa ? [] : anaquelesDetenidos(this.anaquelesTomados())));
+  readonly sinNombre = computed(() => this.estado()?.sin_nombre ?? 0);
+  readonly atiende = computed(() => this.anaquelesQuietos().length + this.viejas().length + this.atoradas().length + this.sinNombre());
+  /** `[ICR.FL.M4]` Cuánta gente hay en cada pasillo ahora: el sistema reparte, y aquí se ve cómo quedó. */
+  readonly porPasillo = computed(() => textoPorPasillo(this.anaquelesTomados()));
+  /** `[ICR.FL.S6]` Lo que dijo el corte, a la vista mientras se cuenta (antes sólo vivía en un aviso de 8 segundos). */
+  readonly resumenDelCorte = signal<string | null>(leerResumenDelCorte(this.countId));
+  readonly resumenDelActa = computed(() => resumenDelActa(this.estado()?.acta, this.estado()?.firma?.firmada === true));
 
   readonly textoDeCondicion = textoDeCondicion;
 
@@ -1306,6 +1379,7 @@ export class ComercialInventoryTreceComponent {
           this.cortando.set(false);
           this.confirmarCorte.set(false);
           this.toast.add({ severity: 'success', summary: 'Corte hecho: empieza el inventario', detail: textoDelCorte(c), life: 8000 });
+          this.resumenDelCorte.set(guardarResumenDelCorte(this.countId, textoDelCorte(c)));
           this.cargar();
         },
         error: (e) => {

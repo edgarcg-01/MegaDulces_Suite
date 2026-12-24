@@ -75,7 +75,7 @@ export function dondeDicho(p: { anaquel: string; nivel: number | null }): string
         <p class="sn-nomedido">Productos sin nombre: no se pudo saber si hay. {{ l.motivo }}</p>
       } @else if (l.pendientes.length) {
         <div class="sn" role="group" [attr.aria-label]="titulo()">
-          <p class="sn-titulo"><i class="pi pi-question-circle" aria-hidden="true"></i> <b>{{ titulo() }}</b> · no se puede firmar el acta hasta ponerles nombre</p>
+          <p class="sn-titulo"><i class="pi pi-question-circle" aria-hidden="true"></i> <b>{{ titulo() }}</b>{{ frenaElActa() ? ' · no se puede firmar el acta hasta ponerles nombre' : ' · ponles nombre para que cuenten' }}</p>
           <ul class="sn-lista">
             @for (p of l.pendientes; track p.id) {
               <li class="sn-fila">
@@ -94,7 +94,7 @@ export function dondeDicho(p: { anaquel: string; nivel: number | null }): string
           }
         </div>
       } @else if (l.total_folio > 0) {
-        <p class="sn-nota">{{ l.total_folio }} sin nombre en otras zonas: los atiende su supervisor. El acta no se firma hasta que tengan nombre.</p>
+        <p class="sn-nota">{{ l.total_folio }} sin nombre en otras zonas: los atiende su supervisor.@if (frenaElActa()) { El acta no se firma hasta que tengan nombre. }</p>
       }
     } @else if (error()) {
       <p class="sn-nomedido">No se pudo leer los productos sin nombre.
@@ -163,6 +163,8 @@ export function dondeDicho(p: { anaquel: string; nivel: number | null }): string
 })
 export class InventorySinNombreAvisoComponent {
   readonly countId = input.required<string>();
+  /** `[ICR.FL.R7]` En el 13+13 el acta no espera a los nombres: ahí no se dice que la frenan. */
+  readonly frenaElActa = input(true);
   /** `[ICR.UI.11]` Cuántos pendientes ve este supervisor: el panel los suma a «N cosas por resolver». */
   readonly cuantos = output<number>();
   private readonly http = inject(HttpClient);
