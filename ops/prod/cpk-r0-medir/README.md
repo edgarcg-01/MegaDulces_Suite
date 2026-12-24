@@ -29,17 +29,27 @@ miden igual.
 
 ## Cómo se corre
 
-Desde la máquina que tiene las variables `KEPLER_PUSH_URL_00` … `KEPLER_PUSH_URL_08` y la llave de `md`. Las
-direcciones van por la entrada, una línea `<nombre> <url>` por servidor; nunca en la línea de comandos.
+En `md` no hay Docker ni Node: [`correr-pod.sh`](../correr-pod.sh) corre el `.cjs` en un pod de un solo uso con la
+imagen del `worker`, le pasa la entrada, devuelve su código de salida y lo borra. Las direcciones salen del secreto
+`kepler-push` y van por la entrada, una línea `<nombre> <url>` por servidor; nunca en la línea de comandos.
 
 ```bash
-node ops/prod/cpk-r0-medir/empaquetar.js /tmp/cpk-r0.cjs        # no lleva credenciales
-scp /tmp/cpk-r0.cjs superoot@192.168.0.222:/tmp/cpk-r0.cjs
-for s in 00 01 02 03 04 05 06 07 08; do v="KEPLER_PUSH_URL_$s"; [ -n "${!v}" ] && echo "$s ${!v}"; done \
-  | ssh superoot@192.168.0.222 'docker run --rm -i --network host -v /tmp/cpk-r0.cjs:/e.cjs:ro mirror.gcr.io/library/node:22-alpine node /e.cjs' \
-  > cpk-r0-$(TZ=America/Mexico_City date +%F).json
-ssh superoot@192.168.0.222 'rm -f /tmp/cpk-r0.cjs'
+# en la laptop: empaquetar (no lleva credenciales)
+node ops/prod/cpk-r0-medir/empaquetar.js /ruta/cpk-r0.cjs
+scp /ruta/cpk-r0.cjs superoot@192.168.0.222:/tmp/cpk-r0.cjs
+
+# en md
+for n in 00 01 02 03 04 05 06 07 08; do
+  printf '%s %s\n' "$n" "$(kubectl -n prod get secret kepler-push -o jsonpath="{.data.KEPLER_PUSH_URL_$n}" | base64 -d)"
+done | sh ~/ops/prod/correr-pod.sh -i --red-host -v /tmp/cpk-r0.cjs:/e.cjs --entrypoint node @worker /e.cjs \
+  > ~/cpk-r0-$(TZ=America/Mexico_City date +%F).json
+rm -f /tmp/cpk-r0.cjs
 ```
+
+Una sucursal sin dirección en el secreto queda «sin dato», no desaparece de la comparación. Si no se midió ningún
+servidor, sale con código 1.
+
+⛔ El JSON se guarda fuera del repo, que es público: lleva el código de los disparadores de Kepler.
 
 Para medir también el Concentrador (D8, `[CPK.0.3]`), se agrega una línea `concentrador <url>` a la entrada.
 
@@ -50,7 +60,7 @@ En la terminal sale una línea por servidor y un resumen de la comparación:
 ```
 01: medido · <n> columnas · <n> disparadores
 00: no se pudo conectar: <el error de Postgres>
-comparación: 28 aspectos · <n> distintos entre servidores · <n> con algún servidor sin dato
+comparación: 28 aspectos · <n> iguales en todos · <n> distintos entre servidores · <n> con algún servidor sin dato
 ```
 
 El JSON trae dos partes.
@@ -61,8 +71,11 @@ El JSON trae dos partes.
   `kepler_push` puede actualizar, replicación). Agrupa los servidores por su huella.
   - **`iguales: false`** quiere decir que hay más de un grupo: ese aspecto difiere entre sucursales, y R2 no puede
     dar por hecho que escribir en una es igual que escribir en otra.
+  - **`iguales: null`** quiere decir que no se sabe: los que contestaron coinciden, pero falta alguno (o faltan todos).
+    Sólo `true` dice que todos contestaron y son iguales.
   - **`sin_dato`** lista los servidores que no contestaron. Nunca se cuentan como iguales.
-  - Los disparadores se comparan por su `md5`. El código completo está en `servidores.<nombre>.disparadores[].fuente`.
+  - Los disparadores se comparan por su definición (momento, evento y condición) y el `md5` de su función. El
+    código completo está en `servidores.<nombre>.disparadores[].fuente`.
 
 Lo que se busca primero:
 

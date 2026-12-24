@@ -106,15 +106,16 @@ const filas = (m: Medida, consulta: string): Fila[] | null => {
 
 /**
  * Agrupa los servidores por la «huella» de cada aspecto de cada tabla (columnas con tipo y nulos, llaves, índices,
- * disparadores por el md5 de su código, permisos de `kepler_push`). Un aspecto con más de un grupo es una diferencia
- * entre servidores; un servidor sin dato queda en «sin_dato», nunca se cuenta como igual.
+ * disparadores por su definición —momento, evento y condición— y el md5 de su código, permisos de `kepler_push`).
+ * `iguales`: `false` con más de un grupo, es una diferencia entre servidores; `null` si no hay diferencia a la vista pero
+ * falta el dato de algún servidor (no se sabe); `true` sólo si todos contestaron y coinciden.
  */
 export function compararServidores(medidas: Record<string, Medida>): Fila[] {
   const aspectos: Array<[string, string, (f: Fila) => string]> = [
     ['columnas', 'columnas', (f) => `${f.columna}:${f.tipo}:${f.no_nulo ? 'not null' : 'null'}`],
     ['restricciones', 'llaves', (f) => `${f.nombre}:${f.definicion}`],
     ['indices', 'indices', (f) => `${f.definicion}`],
-    ['disparadores', 'disparadores', (f) => `${f.nombre}:${f.habilitado}:${f.md5_fuente}`],
+    ['disparadores', 'disparadores', (f) => `${f.nombre}:${f.habilitado}:${f.definicion}:${f.md5_fuente}`],
     ['permisos', 'permisos de la tabla', (f) => `select=${f.select} insert=${f.insert} update=${f.update} delete=${f.delete}`],
     ['columnas', 'columnas que kepler_push puede actualizar', (f) => (f.puede_update ? String(f.columna) : '')],
     ['publicaciones', 'replicación', (f) => `${f.publicacion}`],
@@ -131,7 +132,7 @@ export function compararServidores(medidas: Record<string, Medida>): Fila[] {
         grupos.set(h, [...(grupos.get(h) ?? []), servidor]);
       }
       resultado.push({
-        tabla, aspecto, iguales: grupos.size <= 1,
+        tabla, aspecto, iguales: grupos.size > 1 ? false : sinDato.length || !grupos.size ? null : true,
         grupos: [...grupos.entries()].map(([h, servidores]) => ({ servidores, huella: h || '(nada)' })),
         sin_dato: sinDato,
       });
@@ -147,14 +148,16 @@ async function main(): Promise<void> {
     const t = linea.trim();
     if (!t || t.startsWith('#')) continue;
     const i = t.search(/\s/);
-    if (i <= 0) { console.error('Línea sin URL: se ignora (se esperaba «<nombre> <url>»)'); continue; }
-    servidores.push([t.slice(0, i), t.slice(i).trim()]);
+    if (i > 0) { servidores.push([t.slice(0, i), t.slice(i).trim()]); continue; }
+    // Una URL sin nombre no se repite en la salida: lleva la clave.
+    if (t.includes('://')) { console.error('Línea sin nombre: se ignora (se esperaba «<nombre> <url>»)'); continue; }
+    servidores.push([t, '']);
   }
   if (!servidores.length) throw new Error('No llegó ningún servidor por la entrada (una línea «<nombre> <url>» por servidor)');
 
   const medidas: Record<string, Medida> = {};
   for (const [nombre, url] of servidores) {
-    const m = await medirServidor(url);
+    const m: Medida = url ? await medirServidor(url) : { error: 'no llegó su dirección' };
     medidas[nombre] = m;
     if ('error' in m && typeof m.error === 'string') console.error(`${nombre}: ${m.error}`);
     else {
@@ -164,10 +167,15 @@ async function main(): Promise<void> {
     }
   }
   const comparacion = compararServidores(medidas);
-  const distintos = comparacion.filter((c) => !c.iguales).length;
+  const distintos = comparacion.filter((c) => c.iguales === false).length;
+  const iguales = comparacion.filter((c) => c.iguales === true).length;
   const sinDato = comparacion.filter((c) => (c.sin_dato as string[]).length).length;
-  console.error(`comparación: ${comparacion.length} aspectos · ${distintos} distintos entre servidores · ${sinDato} con algún servidor sin dato`);
+  console.error(`comparación: ${comparacion.length} aspectos · ${iguales} iguales en todos · ${distintos} distintos entre servidores · ${sinDato} con algún servidor sin dato`);
   console.log(JSON.stringify({ medido_en: new Date().toISOString(), esquema: ESQUEMA, tablas: TABLAS, servidores: medidas, comparacion }, null, 1));
+  if (Object.values(medidas).every((m) => typeof m.error === 'string')) {
+    console.error('ERROR: no se midió ningún servidor');
+    process.exitCode = 1;
+  }
 }
 
 if (require.main === module) {
