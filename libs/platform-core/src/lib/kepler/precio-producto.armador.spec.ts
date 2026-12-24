@@ -1,6 +1,6 @@
 import {
   armarPlanDePrecio, armarPlanDePrecioEnServidor, comoKepler, despejarMarkup, EstadoDePrecioEnServidor, fichasDistintasEntreServidores,
-  peldanosQueNoReproducen, precioKepler, redondearDecimal, totalesDeLista, totalesSinRedondear, tramoCumple,
+  peldanosQueNoReproducen, precioKepler, redondearDecimal, totalesDeLista, totalesSinRedondear, tramoAUnCentavo, tramoCumple,
 } from './precio-producto.armador';
 
 // `[CPK.1.2]` El valor esperado NO sale de este código: sale de cómo guardó Kepler las fichas reales (testigo sobre
@@ -113,6 +113,56 @@ describe('lo que frena el plan [CPK.1.2]', () => {
     expect(tramoCumple(t('14.41'), e.ficha, primero)).toBe(true); // forma del Concentrador: 9.60375 × 1.5 = 14.405625
     expect(tramoCumple(t('14.42'), e.ficha, primero)).toBe(false);
     expect(tramoCumple(t('99.00', 'CJA'), e.ficha, primero)).toBeNull();
+  });
+
+  // D11, validada por Edgar el 2026-12-23. El centavo se mide contra la forma de la ficha, como en la medición del
+  // 2026-12-20 (5,546 tramos a un centavo, 3,813 producto × sucursal frenados sólo por ellos).
+  it('D11: el tramo a un centavo de la forma de la ficha se recalcula; dos centavos, otro camino o cero siguen frenando', () => {
+    const e = base({ costos: ['9.60', '0.00', '0.00'], markups: ['20.0000', '0', '0'], precios: ['11.52', '0.00', '0.00'] });
+    const t = (precio: string, unidad = 'PZA') => ({ unidad, nivel: '0', markup: '50.0000', precio });
+    expect(tramoAUnCentavo(t('14.39'), e.ficha)).toBe(true); // forma de la ficha: 9.60 × 1.5 = 14.40
+    expect(tramoAUnCentavo(t('14.41'), e.ficha)).toBe(true);
+    expect(tramoAUnCentavo(t('14.42'), e.ficha)).toBe(false); // a un centavo del camino del Concentrador no basta
+    expect(tramoAUnCentavo(t('14.38'), e.ficha)).toBe(false);
+    expect(tramoAUnCentavo(t('0.00'), e.ficha)).toBe(false);
+    expect(tramoAUnCentavo(t('99.00', 'CJA'), e.ficha)).toBe(false); // huérfano
+  });
+
+  it('D11: con un tramo a un centavo el producto ya no frena, y el plan lo regresa a la fórmula con su aviso', () => {
+    // base(): costo 2.50; el tramo de markup 5 da 2.50 × 1.05 = 2.625 → Kepler guarda 2.63. Uno quedó en 2.64.
+    const e = { ...base(), tramos: [{ unidad: 'PZA', nivel: '0', markup: '5.0000', precio: '2.63' }, { unidad: 'PZA', nivel: '1', markup: '5.0000', precio: '2.64' }] };
+    const plan = armarPlanDePrecioEnServidor(e, { kind: 'markup', markups: ['12', null, null] }, MOTIVO);
+    expect(plan.motivos).toEqual([]);
+    expect(casilla(plan, 'kdii', 'c90')).toMatchObject({ anterior: '2.75', nuevo: '2.80' }); // 2.50 × 1.12
+    const tramos = plan.casillas.filter((c) => c.tabla === 'kdpv_prod_util');
+    expect(tramos).toEqual([expect.objectContaining({ renglon: 'PZA|1', campo: 'c7', anterior: '2.64', nuevo: '2.63' })]);
+    expect(plan.avisos.join(' ')).toMatch(/un precio por volumen difería un centavo de su costo y su markup: se recalcula, como lo haría Kepler al guardar la ficha/);
+  });
+
+  it('D11: si junto al tramo a un centavo hay otro que no sale de la fórmula, el producto sigue frenado y el motivo cuenta sólo ése', () => {
+    const e = { ...base(), tramos: [{ unidad: 'PZA', nivel: '1', markup: '5.0000', precio: '2.62' }, { unidad: 'PZA', nivel: '2', markup: '5.0000', precio: '2.65' }] };
+    const plan = armarPlanDePrecioEnServidor(e, { kind: 'markup', markups: ['12', null, null] }, MOTIVO);
+    expect(plan.motivos).toEqual(['un precio por volumen no sale de su costo y su markup: este producto todavía no se cambia desde aquí']);
+    expect(plan.casillas).toEqual([]);
+  });
+
+  it('D11: proponer lo que ya está, con un tramo a un centavo, no escribe nada ni avisa de un recálculo que no ocurre', () => {
+    const e = { ...base(), tramos: [{ unidad: 'PZA', nivel: '1', markup: '5.0000', precio: '2.64' }] };
+    const [plan] = armarPlanDePrecio([e], { kind: 'markup', markups: e.ficha.markups }, MOTIVO);
+    expect(plan.casillas).toEqual([]);
+    expect(plan.avisos.join(' ')).toMatch(/no hay nada que escribir/);
+    expect(plan.avisos.join(' ')).not.toMatch(/se recalcula/);
+  });
+
+  it('D11 con D3: en el costo de una sucursal el tramo a un centavo conserva su precio y su markup absorbe', () => {
+    const e = { ...base({}, '03'), tramos: [{ unidad: 'PZA', nivel: '1', markup: '5.0000', precio: '2.64' }] };
+    const [plan] = armarPlanDePrecio([e], { kind: 'branch_cost', servidor: '03', proveedor: '00010', costo: '2.60', descuentos: ['0', '0', '0'] }, MOTIVO);
+    expect(plan.motivos).toEqual([]);
+    expect(casilla(plan, 'kdpv_prod_util', 'c7')).toBeUndefined();
+    const m = casilla(plan, 'kdpv_prod_util', 'c6');
+    expect(m).toMatchObject({ renglon: 'PZA|1', anterior: '5.0000' });
+    expect(precioKepler('2.60', m?.nuevo ?? '', '0', '0').guardado).toBe('2.64');
+    expect(plan.avisos.join(' ')).not.toMatch(/se recalcula/);
   });
 
   it('el renglón que no sale de su costo y sus descuentos (un tercer descuento que el ODS no lee) frena el costo', () => {

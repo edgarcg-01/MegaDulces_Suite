@@ -23,7 +23,9 @@
  *    tramos (118 tramos de productos que venden quedaron así) y la Suite no lo copia; (2) si el proveedor cambiado
  *    no es el primero de la lista, Kepler recalcula los tramos con un costo que no es el de la ficha; la Suite no.
  *    El costo de UNA sucursal (§4.10, D3) no es un acto de Kepler: ahí ni el precio ni el volumen se mueven, y el
- *    markup de la ficha y el de cada tramo absorben la diferencia.
+ *    markup de la ficha y el de cada tramo absorben la diferencia. Un tramo que no sale por ningún camino frena el
+ *    producto, salvo el que difiere un centavo de la forma de la ficha (D11, validada por Edgar el 2026-12-23): ése
+ *    se recalcula, como lo haría Kepler en el siguiente guardado.
  *  · **Bitácora:** Kepler deja un renglón por peldaño cuando el precio sin redondear difiere del guardado, aunque el
  *    centavo no se mueva (97 % de ruido). La Suite deja renglón sólo si el precio cambia al centavo (§4.3).
  *
@@ -235,6 +237,21 @@ export function tramoCumple(t: TramoKepler, f: FichaKepler, primero: RenglonList
   return mismo(precioKepler(tot, t.markup, f.iva, f.ieps).guardado, t.precio);
 }
 
+/**
+ * D11 (validada por Edgar el 2026-12-23): ¿el tramo difiere exactamente un centavo del que da la forma de la ficha
+ * (costo guardado y markup del tramo)? Ése no frena: el plan lo recalcula, como lo haría Kepler en el siguiente
+ * guardado de la ficha. El más caro, el más barato, el que difiere justo un impuesto y el que está en cero sí frenan:
+ * pueden ser precios por volumen puestos a mano, y Kepler los reescribiría en silencio.
+ */
+export function tramoAUnCentavo(t: TramoKepler, f: FichaKepler): boolean {
+  const p = f.unidades.findIndex((u) => u != null && u === t.unidad);
+  if (p < 0) return false;
+  const costo = f.costos[p];
+  if (costo == null || t.markup == null || t.precio == null || !(n(costo) > 0) || !(n(t.precio) > 0)) return false;
+  const centavos = (x: string) => Math.round(n(x) * 100);
+  return Math.abs(centavos(t.precio) - centavos(precioKepler(costo, t.markup, f.iva, f.ieps).guardado)) === 1;
+}
+
 // ── El plan ───────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -261,7 +278,9 @@ export function armarPlanDePrecioEnServidor(e: EstadoDePrecioEnServidor, propues
   if (f.precios.some((p) => p != null && n(p) === 0.01)) plan.motivos.push('es un producto de promoción (precio de un centavo): no se cambia desde aquí');
   const noReproduce = peldanosQueNoReproducen(f);
   if (noReproduce.length) plan.motivos.push(`el precio de la ficha por ${lasUnidades(f, noReproduce.map((x) => x - 1))} no sale de su costo y su markup: corrígelo en Kepler antes de proponer`);
-  const tramosMalos = e.tramos.filter((t) => tramoCumple(t, f, primerRenglonDeLista(e.lista)) === false);
+  const tramosFuera = e.tramos.filter((t) => tramoCumple(t, f, primerRenglonDeLista(e.lista)) === false);
+  const aUnCentavo = tramosFuera.filter((t) => tramoAUnCentavo(t, f)); // D11: no frenan; el paso 4 los recalcula
+  const tramosMalos = tramosFuera.filter((t) => !aUnCentavo.includes(t));
   if (tramosMalos.length) plan.motivos.push(`${tramosMalos.length === 1 ? 'un precio por volumen no sale' : `${tramosMalos.length} precios por volumen no salen`} de su costo y su markup: este producto todavía no se cambia desde aquí`);
   if (plan.motivos.length) return plan;
   const primeroHoy = primerRenglonDeLista(e.lista);
@@ -365,7 +384,18 @@ export function armarPlanDePrecioEnServidor(e: EstadoDePrecioEnServidor, propues
     const base = sinRedondear ? sinRedondear[p] : (costos[p] as string);
     poner('kdpv_prod_util', `${t.unidad}|${t.nivel}`, 'c7', t.precio, precioKepler(base, t.markup, f.iva, f.ieps).guardado);
   }
-  return sinEfecto(plan);
+  return conTramosAUnCentavo(sinEfecto(plan), aUnCentavo);
+}
+
+/** D11: dice, sin frenar, cuántos tramos a un centavo recalcula el plan. Sólo los que quedaron en sus casillas. */
+function conTramosAUnCentavo(plan: PlanDePrecioEnServidor, aUnCentavo: TramoKepler[]): PlanDePrecioEnServidor {
+  const cuantos = aUnCentavo.filter((t) =>
+    plan.casillas.some((c) => c.tabla === 'kdpv_prod_util' && c.campo === 'c7' && c.renglon === `${t.unidad}|${t.nivel}`)).length;
+  if (!cuantos) return plan;
+  const texto = cuantos === 1
+    ? 'un precio por volumen difería un centavo de su costo y su markup: se recalcula'
+    : `${cuantos} precios por volumen diferían un centavo de su costo y su markup: se recalculan`;
+  return { ...plan, avisos: [...plan.avisos, `${texto}, como lo haría Kepler al guardar la ficha`] };
 }
 
 /**
