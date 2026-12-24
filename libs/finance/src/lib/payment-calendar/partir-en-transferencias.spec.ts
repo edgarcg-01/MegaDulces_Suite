@@ -67,6 +67,15 @@ describe('[PGP.190] partir un pago en varias transferencias', () => {
     expect(() => partirEnTransferencias([], [1, 1])).toThrow(/no tiene facturas/);
   });
 
+  it('[PGP.234.1] una nómina en 20 partes se reparte y suma exacto; en 30 también y en 31 no', () => {
+    const veinte = partirEnTransferencias([r('NOM', 174405.4)], [...Array(19).fill(2295.8), 130785.2]);
+    expect(veinte).toHaveLength(20);
+    expect(veinte.reduce((s, p) => s + Math.round(p.importe * 100), 0)).toBe(17_440_540);
+    expect(veinte.every((p) => p.tramos.length === 1 && p.tramos[0].applied_amount === p.importe)).toBe(true);
+    expect(partirEnTransferencias([r('NOM', 3000)], Array(30).fill(100))).toHaveLength(30);
+    expect(() => partirEnTransferencias([r('NOM', 3100)], Array(31).fill(100))).toThrow(/30 transferencias como máximo/);
+  });
+
   it('un centavo de diferencia por redondeo del navegador no pasa (al centavo exacto)', () => {
     expect(() => partirEnTransferencias([r('A', 1150000.25)], [1000000, 150000.24])).toThrow(ErrorAlPartir);
     expect(partirEnTransferencias([r('A', 1150000.25)], [1000000, 150000.25 + 1e-9])).toHaveLength(2);
