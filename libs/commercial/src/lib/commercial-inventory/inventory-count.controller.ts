@@ -13,6 +13,7 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { InventoryCountService } from './inventory-count.service';
+import type { PasilloDelFolio } from './equipos-por-pasillo';
 // `[ICR.Z1.17]` El código desconocido se anota para el supervisor (no cambia la respuesta).
 import { InventorySinNombreService } from './sin-nombre/sin-nombre.service';
 import { RechazosDeCapturaInterceptor } from './rechazos/rechazos-de-captura.interceptor';
@@ -411,6 +412,29 @@ export class InventoryCountController {
     @Body() body: { user_id: string; classes: string[] },
   ): Promise<{ ok: true; user_id: string; reserved_classes: string[] | null }> {
     return this.service.setReservation(id, body?.user_id, body?.classes || []);
+  }
+
+  /** `[ICR.PB.8]` Los pasillos que reparte el folio, con sus anaqueles. */
+  @Get(':id/aisles')
+  @RequireAnyPermission(
+    Permission.COMMERCIAL_INVENTORY_SUPERVISAR,
+    Permission.COMMERCIAL_INVENTORY_ASIGNAR,
+  )
+  @ApiOperation({ summary: 'Pasillos del folio, para armar equipos' })
+  aisles(@Param('id') id: string): Promise<{ measured: boolean; aisles: PasilloDelFolio[] }> {
+    return this.service.listAisles(id);
+  }
+
+  /** `[ICR.PB.8]` Equipos por pasillo: la lista completa; quien no viene queda sin pasillo. */
+  @SupervisorDelFolioPuede()
+  @Post(':id/assignments/aisles')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_ASIGNAR)
+  @ApiOperation({ summary: 'Equipos por pasillo (body: {teams: [{user_id, aisles}]})' })
+  setCounterAisles(
+    @Param('id') id: string,
+    @Body() body: { teams: { user_id: string; aisles: string[] }[] },
+  ): Promise<{ ok: true; teams: number }> {
+    return this.service.setCounterAisles(id, body?.teams);
   }
 
   /**

@@ -34,6 +34,8 @@ import type {
   CrearPiezaBody,
   MoverPiezaBody,
   RetirarPiezaResult,
+  AltaDePiezaResult,
+  SimularAltaResult,
   DerivarPiezasResult,
   SetInventoryClassBody,
   SetInventoryClassResult,
@@ -145,9 +147,17 @@ export class WarehouseLocationsController {
 
   @Post('fixtures')
   @RequirePermissions(Permission.ALMACEN_UBICACIONES_GESTIONAR)
-  @ApiOperation({ summary: 'Agrega una PIEZA (anaquel, cabecera, isla, caja) y crea sus ubicaciones. Reemplaza al rango cartesiano.' })
-  crearPieza(@Body() body: CrearPiezaBody): Promise<WarehouseFixture> {
+  @ApiOperation({ summary: '[UB.PL.20] Agrega un mueble (anaquel, cabecera, isla, caja o mostrador) y crea los códigos que le falten; los que ya existen sólo se cuelgan. Con la misma llave (id) dos veces, no duplica.' })
+  crearPieza(@Body() body: CrearPiezaBody): Promise<AltaDePiezaResult> {
     return this.fixtures.crear(body);
+  }
+
+  // [UB.PL.20] Sólo lectura: lo que pasaría al agregar ese mueble. Va antes de cualquier ruta con :id.
+  @Post('fixtures/simular')
+  @RequirePermissions(Permission.ALMACEN_UBICACIONES_GESTIONAR)
+  @ApiOperation({ summary: '[UB.PL.20] Cuántos códigos crearía un mueble nuevo y cuántos ya existen. NO escribe nada.' })
+  simularPieza(@Body() body: CrearPiezaBody): Promise<SimularAltaResult> {
+    return this.fixtures.simularAlta(body);
   }
 
   @Post('fixtures/derivar')
@@ -214,6 +224,15 @@ export class WarehouseLocationsController {
   @ApiOperation({ summary: '[UB.PL.12] Quita una cara del mueble. Se retira, no se borra; el mueble conserva al menos una.' })
   quitarCara(@Param('id') id: string): Promise<FixtureFace[]> {
     return this.fixtures.quitarCara(id);
+  }
+
+  // [UB.PL.20] Retirar el mueble entero. Declarada DESPUÉS de `fixtures/caras/:id`, para que «caras» no
+  // se lea como un id. Es la ruta que «Retirar del croquis» ([UB.CR.3.19]) ya llamaba sin que existiera.
+  @Delete('fixtures/:id')
+  @RequirePermissions(Permission.ALMACEN_UBICACIONES_GESTIONAR)
+  @ApiOperation({ summary: '[UB.PL.20] Retira un mueble y sus caras (se retiran, no se borran). Se niega si alguna de sus ubicaciones tiene producto asignado o existencia. Sus códigos se quedan, sin mueble.' })
+  retirarPieza(@Param('id') id: string): Promise<RetirarPiezaResult> {
+    return this.fixtures.retirar(id);
   }
 
   @Put('fixtures/:id')

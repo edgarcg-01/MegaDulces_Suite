@@ -384,15 +384,18 @@ export function textoDelPreconteo(a: ReturnType<typeof avanceDelPreconteo>): { t
  * recibe más (D-PB7): si nadie más la tiene, **nadie lo puede contar**. Eso se dice, con su salida: quitar la reserva.
  * `reservados` = `null` cuando no se pudo leer la reserva: no se afirma a dónde va.
  */
-export type DestinoDelSelloRoto = 'cola' | 'reserva' | 'sin_dueno' | 'no_medido';
+export type DestinoDelSelloRoto = 'cola' | 'reserva' | 'sin_dueno' | 'solo_quien_la_conto' | 'no_medido';
 export function destinoDelSelloRoto(
   reservados: readonly string[] | null,
   contadores: readonly { user_id: string; termino: string | null }[],
+  /** `[ICR.PB.7]` En el recuento de diferencias quien hizo la bodega sigue contando: con uno solo reservado, es quien la contó. */
+  diferencias = false,
 ): DestinoDelSelloRoto {
   if (reservados === null) return 'no_medido';
   if (!reservados.length) return 'cola';
   // Quien no está entre los contadores no se da por terminado: no se afirma «sin dueño» sin saberlo.
   const sigue = reservados.some((u) => !contadores.find((c) => c.user_id === u)?.termino);
+  if (sigue && diferencias && reservados.length === 1) return 'solo_quien_la_conto';
   return sigue ? 'reserva' : 'sin_dueno';
 }
 
@@ -401,6 +404,7 @@ export function textoDelSelloRoto(d: DestinoDelSelloRoto, code: string): string 
     case 'cola': return `Se borra lo contado en ${code} y vuelve a la cola: lo toma quien pida anaquel.`;
     case 'reserva': return `Se borra lo contado en ${code} y lo recuenta quien tiene la bodega reservada.`;
     case 'sin_dueno': return `Se borra lo contado en ${code}, y nadie lo puede contar: quien tiene la bodega ya terminó. Quita la reserva.`;
+    case 'solo_quien_la_conto': return `Se borra lo contado en ${code}, y nadie lo puede contar: la bodega sólo la tiene quien ya la contó. Quita la reserva.`;
     default: return `Se borra lo contado en ${code}.`;
   }
 }

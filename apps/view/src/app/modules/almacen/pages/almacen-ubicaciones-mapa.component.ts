@@ -43,6 +43,7 @@ import {
   type LocationZone,
   type RackFace,
   type RetirarPiezaResult,
+  type AltaDePiezaResult,
   type ProductLocationRow,
   type ProductLocationsList,
   type WarehouseFixture,
@@ -276,11 +277,27 @@ export function loQueSeAnuncia(codigo: string, ayuda: string): string {
  * colgaban de el no estorban, pero se declaran: si no se nombran, nadie sabe que quedaron ahi.
  */
 export function textoDeRetiro(r: RetirarPiezaResult): string {
+  // [UB.PL.20] Desde D-R6.2 el servidor dice cuántas ubicaciones se quedan sin mueble: siguen con su
+  // código, y nada más. Un servidor anterior no lo manda, y entonces se dice lo de antes.
+  if (r.ubicaciones_sin_mueble !== undefined) {
+    const n = r.ubicaciones_sin_mueble;
+    const k = r.ubicaciones_de_baja;
+    const conCaras = r.caras === 1 ? 'su cara' : 'sus ' + r.caras + ' caras';
+    const sueltas = n ? (n === 1 ? ' Su ubicación sigue' : ' Sus ' + n + ' ubicaciones siguen') + ' con su código, sin mueble.' : '';
+    const bajas = k ? (k === 1 ? ' También 1 dada de baja' : ' También ' + k + ' dadas de baja') + ' se quedan sin mueble.' : '';
+    return r.nombre + ' salió del croquis con ' + conCaras + '.' + sueltas + bajas;
+  }
   const caras = r.caras === 1 ? '1 cara' : r.caras + ' caras';
   const baja = r.ubicaciones_de_baja
     ? ' Seguían colgando de él ' + r.ubicaciones_de_baja + ' ubicación(es) dadas de baja, que no se tocaron.'
     : '';
   return r.nombre + ' salió del croquis con sus ' + caras + '.' + baja;
+}
+
+/** `[UB.PL.20]` La pregunta antes de retirar: de ubicaciones sólo habla si el mueble las tiene. */
+export function textoDeConfirmarRetiro(nombre: string, caras: number, conCodigos: boolean): string {
+  const conCaras = caras === 1 ? 'su cara' : 'sus ' + caras + ' caras';
+  return 'Se retira ' + nombre + ' del croquis con ' + conCaras + '.' + (conCodigos ? ' Sus ubicaciones se quedan con su código, sin mueble.' : '');
 }
 
 export function hayQueAvisarDelBorrador(borrador: object, panelAbierto: boolean): boolean {
@@ -498,7 +515,11 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                 @if (acomodando() && warehouseId(); as w) {
                 <div class="ub-acomodo">
                   <app-plano-editor [warehouseId]="w" [zona]="zona()" [piezas]="piezasDeZona()" [caras]="caras()"
-                    (carasCambiaron)="carasDelPlano($event)" (configurar)="configurarPiezaDe($event)" (ocupado)="editorOcupado.set($event)" />
+                    (carasCambiaron)="carasDelPlano($event)" (configurar)="configurarPiezaDe($event)" (ocupado)="editorOcupado.set($event)" (muebleAgregado)="muebleAgregado($event)" [letrasSinMueble]="croquis()?.sin_pieza_letras ?? []" />
+                  <!-- [UB.PL.20] Lo que pasó al retirar un mueble, y si el croquis no se pudo volver a leer,
+                       se dice aquí: la ventana tapa la pantalla de atrás, donde también se dice. -->
+                  @if (retirada(); as r) { <p class="ub-hint" role="status">{{ r }}</p> }
+                  @if (croquisErr(); as e) { <p class="ub-hint ub-bad" role="alert">{{ e }}</p> }
                   <!-- [UB.PL.12] El panel donde se contesta TODO lo que antes decidía el código:
                        qué es este mueble, cómo se llama, cuántas caras tiene y qué racks lleva cada
                        una. Se abre tocando una cara; sin nada tomado, no estorba. -->
@@ -566,7 +587,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                         @if (retiroEnDuda()) {
                           <p class="ub-note ub-falta" role="alert">
                             <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
-                            <span>Se retira {{ nombrePiezaDe(p) }} del croquis con sus {{ carasDe(p.id).length }} cara(s). Los códigos que ya existen no se tocan.</span>
+                            <span>{{ confirmarRetiro(p) }}</span>
                             <button pButton type="button" class="p-button-sm" [disabled]="guardandoCfg()" (click)="retiroEnDuda.set(false)"><span class="p-button-label">Cancelar</span></button>
                             <button pButton type="button" class="p-button-sm p-button-text" [disabled]="guardandoCfg()" (click)="retirarPieza(p.id)"><span class="p-button-label">Retirar</span></button>
                           </p>
@@ -831,8 +852,10 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                 @if (!acomodando() && carasSinDibujar().length) {
                   <p class="ub-hint" role="status"><b>{{ carasSinDibujar().length }}</b> caras sin lugar todavía: {{ nombresSinDibujar() }}. Falta acomodarlas en el croquis.</p>
                 }
-                @if (retirada(); as r) { <p class="ub-hint" role="status">{{ r }}</p> }
-                @if (croquisErr(); as e) { <p class="ub-hint ub-bad" role="alert">{{ e }}</p> }
+                @if (!acomodando()) {
+                  @if (retirada(); as r) { <p class="ub-hint" role="status">{{ r }}</p> }
+                  @if (croquisErr(); as e) { <p class="ub-hint ub-bad" role="alert">{{ e }}</p> }
+                }
                 <p class="ub-hint">El número del cuadro es cuántos <b>lugares de producto</b> hay ahí: un producto puesto en dos niveles cuenta dos. Tócalo para ver cuáles son y quitarlos.</p>
               } @else {
                 <div class="ub-empty"><i class="pi pi-map" aria-hidden="true"></i><span>Todavía no hay ubicaciones de {{ zona() === 'B' ? 'bodega' : 'tienda' }} con el formato nuevo en {{ d.warehouse.name }}.</span>@if (puedeGestionar()) { <span>Da de alta la primera aquí a la derecha, o muchas a la vez con «Captura masiva» (por rango o desde Excel).</span> }</div>
@@ -2153,6 +2176,17 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
    */
   carasDelPlano(caras: FixtureFace[]): void {
     this.croquis.update((c) => (c ? { ...c, caras } : c));
+  }
+
+  /** `[UB.PL.20]` Con ubicaciones nuevas se recarga todo (el mapa de abajo las cuenta); si no, sólo el croquis. */
+  muebleAgregado(r: AltaDePiezaResult): void {
+    this.retirada.set(null);
+    if (r.ubicaciones_nuevas > 0) this.reload();
+    else this.cargarCroquis();
+  }
+
+  confirmarRetiro(p: WarehouseFixture): string {
+    return textoDeConfirmarRetiro(this.nombrePiezaDe(p), this.carasDe(p.id).length, !!FIXTURE_KINDS[p.tipo]?.generaCodigos);
   }
 
   /** `[UB.PL.2]` Configura el croquis a partir de lo que ya existe. No crea ni borra ubicaciones. */
