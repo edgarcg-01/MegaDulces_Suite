@@ -644,6 +644,11 @@ La explicación sin medir empujaba a un arreglo más grande (reescribir 64 etiqu
 
 **142. Al cambiar la fuente de una regla, toda prueba de «no se publica» lleva un control que SÍ se publica.** *Origen: `[VAC.MAY.1]`.* Con la vista nueva, los fixtures de las guardas de `[TDA.4]` ya no traían filas, y «sin umbral no se publica» daba verde porque no había nada que publicar. Una prueba negativa sin su positivo pasa igual con la guarda rota. **Cómo:** en la misma prueba, un caso con todo igual salvo la condición, que sí sale. Y una mutación: la guarda apagada tiene que poner algo en rojo (aquí, 4 pruebas).
 
+**143. Al pasar una tarjeta del Tablero (privado) a un doc del repo (público): fuera nombres, cuentas y hallazgos de seguridad abiertos, y antes se busca si el código del item ya existe.** *Origen: `[MS.9]`, tarjetas #35, #98 y #118.* La #98 traía 35 nombres con su cuenta y el detalle de hallazgos de seguridad abiertos de la Bitácora de Apps Script, que sigue en uso. Además, el código MS.9 ya figuraba en el post-MVP de octubre con otro significado. **Cómo:**
+- nombres y cuentas pasan a puesto y conteo, con «en la tarjeta» donde haga falta;
+- un hallazgo de seguridad abierto se nombra («hay hallazgos; están en la tarjeta») sin describirlo;
+- `git grep -n "<código>" -- docs` antes de usar un código en el repo; si ya existía, se anota en los dos lugares.
+
 > 🤖 Los comentarios de `nx-cloud` («AI Fix») en los PR son ruido del bot (la organización de Nx Cloud está deshabilitada): no son feedback ni hay que atenderlos.
 
 ---
