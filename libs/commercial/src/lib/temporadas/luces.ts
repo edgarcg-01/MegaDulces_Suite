@@ -72,6 +72,15 @@ export interface LuzSucursal {
   readonly recibe: number | null;
   /** Lo que el CEDIS le surte a esta tienda por reabasto. */
   readonly delCedis: number | null;
+  /**
+   * El dinero de cada luz en este almacén, con la misma base que el del producto: la falta a precio, lo demás a costo.
+   * Suman, por producto, a su `faltaDinero`, `sobraDinero`, `remateDinero` y `movibleDinero` (lo que manda). `null` sin
+   * precio o costo, o sin medir. Existen para que la pantalla filtre por sucursal sin valorar por su cuenta (ley 2).
+   */
+  readonly faltaDinero: number | null;
+  readonly sobraDinero: number | null;
+  readonly remateDinero: number | null;
+  readonly enviaDinero: number | null;
 }
 
 export interface LuzProducto {
@@ -239,6 +248,7 @@ export function lucesDelProducto(sku: string, grupo: Grupo, celdas: readonly Cel
       sucursales: celdas.map((c) => ({
         almacen: c.almacen, tipo: c.tipo, existencia: c.existencia, enCamino: c.enCamino, demandaResto: null,
         falta: null, sobra: null, remate: null, envia: null, recibe: null, delCedis: null,
+        faltaDinero: null, sobraDinero: null, remateDinero: null, enviaDinero: null,
       })),
     };
   }
@@ -265,6 +275,8 @@ export function lucesDelProducto(sku: string, grupo: Grupo, celdas: readonly Cel
       almacen: c.almacen, tipo: c.tipo, existencia: c.existencia, enCamino: c.enCamino, demandaResto: ventaDemanda(c) * FR,
       falta: r1.falta.get(c.almacen) ?? 0, sobra: r1.sobra.get(c.almacen) ?? 0, remate: r2.sobra.get(c.almacen) ?? 0,
       envia: r1.envia.get(c.almacen) ?? 0, recibe: r1.recibe.get(c.almacen) ?? 0, delCedis: r1.delCedis.get(c.almacen) ?? 0,
+      faltaDinero: din(r1.falta.get(c.almacen) ?? 0, precio), sobraDinero: din(r1.sobra.get(c.almacen) ?? 0, costo),
+      remateDinero: din(r2.sobra.get(c.almacen) ?? 0, costo), enviaDinero: din(r1.envia.get(c.almacen) ?? 0, costo),
     })),
   };
 }

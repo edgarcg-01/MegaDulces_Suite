@@ -1684,6 +1684,13 @@ export const routes: Routes = [
         canDeactivate: [unsavedChangesGuard]
       },
       {
+        // `[PQ.97]` «En curso»: las luces de la temporada que se está vendiendo y, desde el cierre, su remate. Se abre
+        // desde el calendario (?fecha=<id>). Sólo lee: las mismas dos claves que Temporadas (NO REBOTE).
+        path: 'temporadas/en-curso',
+        loadComponent: () => import('./modules/compras/pages/compras-temporadas-en-curso.component').then(m => m.ComprasTemporadasEnCursoComponent),
+        canActivate: [anyPermissionGuard(Permission.COMPRAS_TEMPORADAS_VER, Permission.COMPRAS_TEMPORADAS_GESTIONAR)]
+      },
+      {
         // `[PQ.94]` Temporadas: el calendario de temporadas (ventana de venta del mayorista) y los
         // productos que la venta propone para cada una; las areas confirman o descartan (D35).
         path: 'temporadas',

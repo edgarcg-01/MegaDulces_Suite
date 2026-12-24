@@ -83,6 +83,11 @@ describe('lucesDelProducto', () => {
     expect(suma(p, 'sobra')).toBe(17);
     expect(suma(p, 'remate')).toBe(9.5);
     expect(suma(p, 'envia')).toBe(suma(p, 'recibe'));
+    // C3, «Remate por sucursal»: lo que remata cada almacén a costo. B remata 9.5 · $6 = 57; A y el CEDIS, 0. Suma 57,
+    // el remate del producto.
+    expect(p.sucursales.map((s) => [s.almacen, s.remateDinero])).toEqual([['A', 0], ['B', 57], ['C', 0]]);
+    // Y el resto, para filtrar por sucursal: B sobra 17 · $6 = 102 y manda 8 · $6 = 48; nadie tiene falta (0 · precio).
+    expect(p.sucursales.map((s) => [s.almacen, s.faltaDinero, s.sobraDinero, s.enviaDinero])).toEqual([['A', 0, 0, 0], ['B', 0, 102, 48], ['C', 0, 0, 0]]);
   });
 
   it('la falta se valora a precio y la cubre primero otra tienda y luego el CEDIS', () => {
@@ -97,6 +102,8 @@ describe('lucesDelProducto', () => {
     expect(p.faltaDinero).toBe(20);
     const A = p.sucursales.find((s) => s.almacen === 'A');
     expect([A?.falta, A?.recibe, A?.delCedis]).toEqual([4, 3, 1]);
+    // La falta de A a precio: 4 · $5 = 20, la del producto; B manda 3 a costo $4 = 12.
+    expect([A?.faltaDinero, p.sucursales.find((s) => s.almacen === 'B')?.enviaDinero]).toEqual([20, 12]);
   });
 
   it('lo que viene en camino cuenta como oferta (D13 ya lo trae ponderado)', () => {
@@ -108,6 +115,8 @@ describe('lucesDelProducto', () => {
   it('sin costo: el dinero no se dice, las piezas sí (D6)', () => {
     // F_resto 0.5: vende 4, tiene 10 → sobra 10 − 2 = 8 piezas, sin costo ni en camino → dinero null.
     const p = lucesDelProducto('X', 'confirmado', [celda('A', 'tienda', { ventaU14: 4, ventaM14: 40, existencia: 10, costoUnitario: null })], F(0.5, 0));
+    // Tampoco el remate de cada sucursal: sin costo es null, no $0.
+    expect([p.sucursales[0].sobraDinero, p.sucursales[0].remateDinero]).toEqual([null, null]);
     expect(p.costo).toBeNull();
     expect(p.sobra).toBe(8);
     expect(p.sobraDinero).toBeNull();

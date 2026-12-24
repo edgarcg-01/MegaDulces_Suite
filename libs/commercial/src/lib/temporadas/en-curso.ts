@@ -15,6 +15,7 @@ import {
   type Asignacion, type CeldaTemporada, type Factores, type FechasLuz, type LuzProducto, type TipoAlmacen,
   type TotalesTemporada, type VentaAnterior, type VentanasFactor,
 } from './luces';
+import { finDeLaCola } from '@megadulces/contracts';
 
 /** Un almacén de la red: a qué sucursal suma (una ruta, a su madre) y si es CEDIS (no vende al público). */
 export interface AlmacenDeLaRed {
@@ -179,15 +180,19 @@ export function armarCeldas(
 }
 
 /**
- * El último día de la cola (lo que se sigue vendiendo después del cierre, ya en remate). D14 (firmada el 23-dic): el
- * mismo plazo con el que `catalog.v_product_season_status` da por viva una temporada (`clearance_from` o el día después
- * del cierre, más 59 días). El Excel de Navidad 2026 contaba la cola sólo hasta el 2-feb. Volverla una fecha de cada
- * temporada, que Compras confirma en el calendario, va en R2: este es el único lugar que cambia.
+ * El último día de la cola: vive en el contrato (D14) porque el calendario de la pantalla también lo usa, para ofrecer
+ * «En curso» mientras dura el remate. Se reexporta para que el dominio lo siga leyendo de aquí.
  */
-export function finDeLaCola(f: { readonly sale_to: string; readonly clearance_from: string | null }): string {
-  const DIA = 86_400_000;
-  const inicio = f.clearance_from ? Date.parse(`${f.clearance_from}T00:00:00Z`) : Date.parse(`${f.sale_to}T00:00:00Z`) + DIA;
-  return new Date(inicio + 59 * DIA).toISOString().slice(0, 10);
+export { finDeLaCola };
+
+/**
+ * La unidad base en que se vendió el producto, para que la pantalla diga «pz» o «kg» (ley 2). `unit_kind` de la venta:
+ * `piece` es pieza y `weight` es kilo (en Kepler, sólo si la unidad es KG). `null` = se vendió en las dos (las
+ * cantidades se suman sin convertir: `unidad_mezclada`) o no hay venta con unidad: no se adivina.
+ */
+export function unidadDeVenta(us: readonly string[] | undefined): 'pieza' | 'kilo' | null {
+  if (!us || us.length !== 1) return null;
+  return us[0] === 'weight' ? 'kilo' : us[0] === 'piece' ? 'pieza' : null;
 }
 
 /** Un producto de la temporada, con la temporada en que cuenta si no es ésta (D12). */
@@ -197,6 +202,8 @@ export interface ProductoEnCurso {
   readonly seCuentaEn: string | null;
   /** Se vendió en más de una unidad (pieza y kilo): sus cantidades se suman sin convertir, y la pantalla lo dice. */
   readonly unidadMezclada: boolean;
+  /** La unidad de sus cantidades (`unidadDeVenta`). */
+  readonly unidad: 'pieza' | 'kilo' | null;
 }
 
 export interface EnCurso {
@@ -239,8 +246,9 @@ export function calcularEnCurso(entrada: {
     const grupo = conf.has(sku) ? 'confirmado' : 'por_decidir';
     const luz = lucesDelProducto(sku, grupo, entrada.armadas.celdas.get(sku) ?? [], f);
     const donde = grupo === 'confirmado' ? cuenta.get(sku) : undefined;
-    const unidadMezclada = (entrada.armadas.unidades?.get(sku)?.length ?? 0) > 1;
-    return { luz, seCuentaEn: donde !== undefined && donde !== entrada.seasonDateId ? donde : null, unidadMezclada };
+    const us = entrada.armadas.unidades?.get(sku);
+    const unidadMezclada = (us?.length ?? 0) > 1;
+    return { luz, seCuentaEn: donde !== undefined && donde !== entrada.seasonDateId ? donde : null, unidadMezclada, unidad: unidadDeVenta(us) };
   });
   return {
     corte: entrada.corte, ventanas: v, conAnterior, factores: f, mismas: [...mismas].sort(),
