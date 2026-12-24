@@ -9,6 +9,11 @@
 ---
 
 ## [Unreleased]
+
+### Fixed — Compras › Vale de entrada: se avisa cuando la orden se hizo después de la factura (PQ.112.5 N2.4 · 2026-12-23)
+- Al contestar de qué producto o de cuál orden es, cada opción dice cuántos días después de la factura se hizo la orden. El resumen lo pone hasta arriba, con sus productos, para revisar que no sea un pedido nuevo que todavía no llega.
+- «Ver la factura» la abre a un lado, leída de su XML, con sus conceptos, impuestos y total, sin perder lo contestado. Antes sólo se podía bajar el XML.
+- «¿Cuántos paquetes trae cada caja?» ya no sale como «¿Cuántas paquetes…?».
 ### Fixed — Gastos: el gasto que la Suite escribe en Kepler suma también su cargo sin IVA (PGP.265 D8 · 2026-12-23)
 - Kepler lleva por acreedor los cargos sin IVA de cada mes. La Suite no los sumaba, y cancelar a mano un gasto suyo dejaba esa cifra en negativo. La deuda y la cuenta por pagar siempre cuadraron.
 - Los gastos de antes no se corrigen: falta que Contabilidad diga si algún reporte usa esa cifra.

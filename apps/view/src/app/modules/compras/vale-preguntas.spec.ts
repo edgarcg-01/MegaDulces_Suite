@@ -1,6 +1,6 @@
 import type { RenglonDelAviso, RenglonOcDelAviso } from '@megadulces/contracts/http/supplier-delivery-notice';
 import {
-  PARECIDO_MIN, candidatosDe, cuantas, decisionDe, descripcionLimpia, diferenciaDePrecio, factorSugerido, llegoCompleta, otraOrden, preguntasDe, resumenDe, unidadesPorUna, vieneDeMas, type Respuesta,
+  PARECIDO_MIN, candidatosDe, cuantas, decisionDe, descripcionLimpia, diasDespues, diferenciaDePrecio, factorSugerido, llegoCompleta, otraOrden, preguntasDe, resumenDe, unidadesPorUna, vieneDeMas, type Respuesta,
 } from './vale-preguntas';
 
 /** `[PQ.112.5]` N2.4 — las dudas que salen de una propuesta. Vectores SINTÉTICOS (el repo es público). */
@@ -107,6 +107,9 @@ describe('[PQ.112.5] sugerencias: ordenan, nunca ligan', () => {
     expect(factorSugerido(l, oc('1', 'A', { price_before_tax: 10 }))).toBe(24);
     expect(factorSugerido(l, oc('1', 'A', { price_before_tax: 160 }))).toBeNull();
     expect(factorSugerido(l, oc('1', 'A', { price_before_tax: 0 }))).toBeNull();
+  });
+  it('días que la orden se hizo después de la factura; si ya existía, cero', () => {
+    expect([diasDespues('2026-12-10', '2026-12-23'), diasDespues('2026-12-31', '2027-01-01'), diasDespues('2026-12-10', '2026-12-10'), diasDespues('2026-12-10', '2026-11-21')]).toEqual([13, 1, 0, 0]);
   });
   it('la descripción se lee sin comillas escapadas ni pedimento', () => {
     expect(descripcionLimpia('&quot;PALETA&quot; 24P FECHA PEDIMENTO: 2026-01-02')).toBe('PALETA 24P');

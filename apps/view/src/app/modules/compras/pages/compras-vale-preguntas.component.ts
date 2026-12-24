@@ -13,11 +13,13 @@ import {
 } from '@megadulces/contracts/http/supplier-delivery-notice';
 import type { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.guard';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
+import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
+import { CfdiVisorComponent } from '../../../shared/components/cfdi-visor/cfdi-visor.component';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { AvisosEntregaService, errorLegible, motivoAviso } from '../avisos-entrega.service';
 import { folioDeFactura } from '../components/oc-facturas-proveedor.component';
 import {
-  PARECIDO_MIN, candidatosDe, cuantas, decisionDe, descripcionLimpia, diferenciaDePrecio, factorSugerido, llegoCompleta, netoDe, numero, pesos,
+  PARECIDO_MIN, candidatosDe, cuantas, decisionDe, descripcionLimpia, diasDespues, diferenciaDePrecio, factorSugerido, llegoCompleta, netoDe, numero, pesos,
   preguntasDe, resumenDe, unidadEnPalabras, unidadesPorUna, vieneDeMas, type Pregunta, type Respuesta,
 } from '../vale-preguntas';
 import { leerFactor } from './compras-aviso-entrega.component';
@@ -42,7 +44,7 @@ interface Eligiendo { oc: RenglonOcDelAviso; factor: string }
   selector: 'app-compras-vale-preguntas',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, FormsModule, RouterLink, ButtonModule, InputTextModule, SelectModule, LoadStateComponent, SucursalPipe],
+  imports: [DatePipe, FormsModule, RouterLink, ButtonModule, InputTextModule, SelectModule, LoadStateComponent, SidePeekComponent, CfdiVisorComponent, SucursalPipe],
   host: { '(window:beforeunload)': 'alCerrarVentana($event)', '(document:keydown)': 'tecla($event)' },
   template: `
     <div class="surf-page in vp">
@@ -62,6 +64,7 @@ interface Eligiendo { oc: RenglonOcDelAviso; factor: string }
               <p class="vp-sub">Para {{ sucursal | sucursal }} · emitida el {{ fa.invoice_date | date:'dd/MM/yy' }}</p>
               @if (fa.sat_status === 'cancelado') { <p class="vp-err" role="alert">El SAT dice que esta factura está cancelada.</p> }
               @else if (fa.sat_status !== 'vigente') { <p class="vp-sub">El SAT no ha confirmado que siga vigente.</p> }
+              @if (urlFactura()) { <button pButton type="button" class="p-button-outlined p-button-sm vp-ver" aria-haspopup="dialog" (click)="viendo.set(true)"><i class="pi pi-file" aria-hidden="true"></i><span class="p-button-label">Ver la factura</span></button> }
             </div>
 
             @if (propuesta()?.live_notice_id; as id) {
@@ -97,7 +100,7 @@ interface Eligiendo { oc: RenglonOcDelAviso; factor: string }
                 @switch (p.tipo) {
                   @case ('producto') {
                     @if (eligiendo(); as el) {
-                      <h2 #titulo tabindex="-1">¿Cuántas {{ palabra(el.oc.unit, 2) }} trae cada {{ palabra(p.linea.invoiced_unit) }}?</h2>
+                      <h2 #titulo tabindex="-1">{{ palabra(el.oc.unit, 2).endsWith('as') || palabra(el.oc.unit, 2) === 'unidades' ? '¿Cuántas' : '¿Cuántos' }} {{ palabra(el.oc.unit, 2) }} trae cada {{ palabra(p.linea.invoiced_unit) }}?</h2>
                       <dl class="vp-par">
                         <div><dt>La factura dice</dt><dd>{{ limpia(p.linea.description) }}</dd><dd class="vp-sub">{{ cuantas(p.linea.invoiced_quantity, p.linea.invoiced_unit) }}</dd></div>
                         <div><dt>De tu orden {{ el.oc.folio }}</dt><dd>{{ el.oc.name || el.oc.sku }}</dd><dd class="vp-sub">{{ espera(el.oc) }}</dd></div>
@@ -124,7 +127,7 @@ interface Eligiendo { oc: RenglonOcDelAviso; factor: string }
                         <div class="vp-ops vp-ops--lista" role="group" aria-label="Productos parecidos de tus órdenes">
                           @for (c of parecidos(); track c.sku; let i = $index) {
                             <button type="button" class="vp-op" data-op (click)="elegirProducto(p.linea, c.oc)">
-                              <kbd aria-hidden="true">{{ i + 1 }}</kbd><b>{{ c.oc.name || c.sku }}</b><small>Orden {{ c.oc.folio }}, del {{ c.oc.oc_date | date:'dd/MM/yy' }}: {{ espera(c.oc).toLowerCase() }}</small><small>{{ pesos(c.oc.price_before_tax) }} por {{ palabra(c.oc.unit) }}, sin impuestos</small>
+                              <kbd aria-hidden="true">{{ i + 1 }}</kbd><b>{{ c.oc.name || c.sku }}</b><small>Orden {{ c.oc.folio }}, del {{ c.oc.oc_date | date:'dd/MM/yy' }}{{ despues(c.oc) }}: {{ espera(c.oc).toLowerCase() }}</small><small>{{ pesos(c.oc.price_before_tax) }} por {{ palabra(c.oc.unit) }}, sin impuestos</small>
                             </button>
                           }
                         </div>
@@ -144,8 +147,8 @@ interface Eligiendo { oc: RenglonOcDelAviso; factor: string }
                       <div><dt>Facturan</dt><dd class="vp-grande">{{ p.actual.name || limpia(p.linea.description) }}</dd><dd class="vp-sub">{{ cuantas(p.linea.oc_quantity!, p.actual.unit) }} · {{ pesos(neto(p.linea)) }} sin impuestos</dd></div>
                     </dl>
                     <div class="vp-ops vp-ops--lista">
-                      <button type="button" class="vp-op" data-op (click)="cambiarOrden(p.linea, p.otra, p.actual)"><kbd aria-hidden="true">1</kbd><b>Orden {{ p.otra.folio }}, del {{ p.otra.oc_date | date:'dd/MM/yy' }}</b><small>{{ esperaEn(p.otra, p.actual) }}</small></button>
-                      <button type="button" class="vp-op" data-op (click)="recibirDeMas([p.linea.concepto], (p.actual.name || limpia(p.linea.description)) + ': de la orden ' + p.actual.folio)"><kbd aria-hidden="true">2</kbd><b>Orden {{ p.actual.folio }}, del {{ p.actual.oc_date | date:'dd/MM/yy' }}</b><small>{{ falta(p.linea, p.actual) }}</small></button>
+                      <button type="button" class="vp-op" data-op (click)="cambiarOrden(p.linea, p.otra, p.actual)"><kbd aria-hidden="true">1</kbd><b>Orden {{ p.otra.folio }}, del {{ p.otra.oc_date | date:'dd/MM/yy' }}{{ despues(p.otra) }}</b><small>{{ esperaEn(p.otra, p.actual) }}</small></button>
+                      <button type="button" class="vp-op" data-op (click)="recibirDeMas([p.linea.concepto], (p.actual.name || limpia(p.linea.description)) + ': de la orden ' + p.actual.folio)"><kbd aria-hidden="true">2</kbd><b>Orden {{ p.actual.folio }}, del {{ p.actual.oc_date | date:'dd/MM/yy' }}{{ despues(p.actual) }}</b><small>{{ falta(p.linea, p.actual) }}</small></button>
                       <button type="button" class="vp-op" data-op (click)="fuera(p, (p.actual.name || limpia(p.linea.description)) + ': no entra')"><kbd aria-hidden="true">3</kbd><b>De ninguna</b><small>No entra al vale</small></button>
                     </div>
                   }
@@ -180,6 +183,10 @@ interface Eligiendo { oc: RenglonOcDelAviso; factor: string }
                 <h2 #titulo tabindex="-1">Así queda el vale</h2>
                 @if (resumen(); as r) {
                   <ul class="vp-lista vp-lista--res">
+                    @if (posteriores(); as ps) { @if (ps.length) {
+                      <li><details><summary>{{ ps.length === 1 ? '1 va a una orden hecha' : ps.length + ' van a una orden hecha' }} después de la factura</summary>
+                        <ul class="vp-elegidos">@for (x of ps; track x.l.concepto) { <li><span>{{ nombre(x.l) }} <span class="vp-sub">Orden {{ x.oc.folio }}, del {{ x.oc.oc_date | date:'dd/MM/yy' }}{{ despues(x.oc) }}</span></span><button pButton type="button" class="p-button-text p-button-sm" (click)="sacar(x.l)" [attr.aria-label]="'Dejar fuera ' + nombre(x.l)"><span class="p-button-label">Dejar fuera</span></button></li> }</ul></details><small class="vp-sub">Revisa que no sea un pedido nuevo que todavía no llega.</small></li>
+                    } }
                     @if (r.cuadran) {
                       <li><details><summary>{{ r.cuadran === 1 ? '1 producto cuadra' : r.cuadran + ' productos cuadran' }} con su orden</summary>
                         <ul class="vp-elegidos">@for (l of grupo('cuadran'); track l.concepto) { <li><span>{{ nombre(l) }} <span class="vp-sub">{{ cuantas(l.oc_quantity!, unidad(l)) }}</span></span><button pButton type="button" class="p-button-text p-button-sm" (click)="sacar(l)" [attr.aria-label]="'Dejar fuera ' + nombre(l)"><span class="p-button-label">Dejar fuera</span></button></li> }</ul></details></li>
@@ -234,11 +241,17 @@ interface Eligiendo { oc: RenglonOcDelAviso; factor: string }
         }
       </app-load-state>
     </div>
+    @if (factura(); as fa) {
+      <app-side-peek [(open)]="viendo" [width]="720" title="Factura" [subtitle]="proveedorNombre() + ' · ' + folio(fa)">
+        @if (viendo()) { <app-cfdi-visor [uuid]="fa.uuid" [xmlUrl]="urlFactura()" [conDescarga]="false" avisoSinXml="El XML de esta factura todavía no llega. Vuelve a intentarlo más tarde." /> }
+      </app-side-peek>
+    }
   `,
   styles: [`
     :host { display: block; }
     .vp-hoja { max-width: 46rem; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--r-md); container-type: inline-size; }
     .vp-quien { padding: var(--sp-4) var(--sp-6); border-bottom: 1px solid var(--border-color); }
+    .vp-ver { margin-top: var(--sp-3); }
     .vp-quien p { margin: 0; font-size: var(--fs-h3); color: var(--text-main); overflow-wrap: anywhere; }
     .vp-hoja .vp-sub { font-size: var(--fs-body); color: var(--text-muted); }
     .vp-paso { padding: var(--sp-6); font-size: var(--fs-h3); color: var(--text-main); }
@@ -349,6 +362,12 @@ export class ComprasValePreguntasComponent implements OnInit, HasUnsavedChanges 
   readonly confirmando = signal(false);
   readonly errorConfirmar = signal<string | null>(null);
   private confirmado = false;
+  /** La factura abierta a un lado, sin perder las respuestas. */
+  readonly viendo = signal(false);
+  readonly urlFactura = computed(() => {
+    const fa = this.factura(), proveedor = this.propuesta()?.supplier_code;
+    return fa && proveedor ? this.api.xmlUrl(fa.uuid, this.sucursal, proveedor) : null;
+  });
   readonly bajando = signal(false);
   readonly errorXml = signal<string | null>(null);
 
@@ -540,6 +559,15 @@ export class ComprasValePreguntasComponent implements OnInit, HasUnsavedChanges 
   // ── El vale ──────────────────────────────────────────────────────────────────────────────────
 
   readonly resumen = computed(() => resumenDe(this.propuesta()?.lines ?? [], this.actuales().lineas, this.respuestas()));
+  /** Lo que entra al vale contra una orden hecha después de la factura. */
+  readonly posteriores = computed(() => {
+    const fecha = this.factura()?.invoice_date, respuestas = this.respuestas(), lineas = this.actuales().lineas, porClave = this.porClave();
+    return (this.propuesta()?.lines ?? []).flatMap((base) => {
+      const l = lineas.get(base.concepto) ?? base;
+      const oc = decisionDe(base, respuestas.get(base.concepto)).liga && l.oc_line ? porClave.get(claveRenglonOc(l.oc_line)) : null;
+      return oc && fecha && diasDespues(fecha, oc.oc_date) ? [{ l, oc }] : [];
+    });
+  });
   readonly ticket = computed(() => {
     const ls = this.propuesta()?.lines ?? [], total = this.factura()?.total_with_tax ?? null;
     const subtotal = ls.reduce((a, l) => a + Number(l.amount_before_tax), 0), descuento = ls.reduce((a, l) => a + Number(l.discount_before_tax ?? 0), 0);
@@ -589,6 +617,11 @@ export class ComprasValePreguntasComponent implements OnInit, HasUnsavedChanges 
     if (n <= 0.001) return llegoCompleta(oc) ? 'Ya llegó completa' : 'Ya no falta nada';
     return `${n === 1 ? 'Falta' : 'Faltan'} ${cuantas(n, oc.unit)}`;
   }
+  /** « (13 días después de la factura)» cuando la orden se hizo después; vacío si ya existía. */
+  despues(oc: RenglonOcDelAviso): string {
+    const d = diasDespues(this.factura()?.invoice_date ?? oc.oc_date, oc.oc_date);
+    return d ? ` (${d === 1 ? '1 día' : d + ' días'} después de la factura)` : '';
+  }
   espera(oc: RenglonOcDelAviso): string { return this.faltan(oc.pending_quantity, oc); }
   /** Lo que espera otra orden y, si viene en otra unidad, cuánto es en la que se está comparando. */
   esperaEn(oc: RenglonOcDelAviso, actual: RenglonOcDelAviso): string {
@@ -612,7 +645,7 @@ export class ComprasValePreguntasComponent implements OnInit, HasUnsavedChanges 
 
   /** Los números contestan la pregunta, menos cuando se escribe o hay una lista abierta. */
   tecla(e: KeyboardEvent): void {
-    if (!/^[1-9]$/.test(e.key) || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
+    if (this.viendo() || !/^[1-9]$/.test(e.key) || e.ctrlKey || e.altKey || e.metaKey || e.repeat) return;
     const t = e.target as HTMLElement | null;
     if (t?.closest?.('input, textarea, select, p-select, .p-select-overlay, [contenteditable=true]')) return;
     const b = this.el.nativeElement.querySelectorAll<HTMLButtonElement>('button[data-op]')[Number(e.key) - 1];

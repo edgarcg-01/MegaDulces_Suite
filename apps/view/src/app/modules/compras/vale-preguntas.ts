@@ -208,6 +208,15 @@ export function candidatosDe(l: Pick<RenglonDelAviso, 'description' | 'sku'>, oc
   }).sort((a, b) => b.parecido - a.parecido || a.sku.localeCompare(b.sku));
 }
 
+/**
+ * Días que pasaron entre la factura y una orden hecha DESPUÉS de ella; 0 si la orden ya existía. Es un aviso, no un filtro:
+ * capturar la orden uno o dos días después de la factura es costumbre, y esconderla dejaría sin salida esos vales.
+ */
+export function diasDespues(factura: string, orden: string): number {
+  const d = Math.round((Date.parse(`${orden}T00:00:00Z`) - Date.parse(`${factura}T00:00:00Z`)) / 86_400_000);
+  return d > 0 ? d : 0;
+}
+
 /** Llegó todo lo pedido. Que no falte nada no basta: puede estar comprometido en otro vale que todavía no llega. */
 export const llegoCompleta = (oc: RenglonOcDelAviso): boolean => oc.received_quantity != null && oc.received_quantity >= oc.ordered_quantity - HOLGURA;
 

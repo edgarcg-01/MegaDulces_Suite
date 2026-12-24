@@ -54,6 +54,11 @@ export class AvisosEntregaService {
   xml(uuid: string, sucursal: string, proveedor: string): Observable<Blob> {
     return this.http.get(`${this.base}/facturas/${encodeURIComponent(uuid)}/xml`, { params: { sucursal, proveedor }, responseType: 'blob' });
   }
+
+  /** La ruta del mismo XML, para verlo en `app-cfdi-visor` con la llave de esta pantalla. */
+  xmlUrl(uuid: string, sucursal: string, proveedor: string): string {
+    return `${this.base}/facturas/${encodeURIComponent(uuid)}/xml?${new URLSearchParams({ sucursal, proveedor })}`;
+  }
 }
 
 /**

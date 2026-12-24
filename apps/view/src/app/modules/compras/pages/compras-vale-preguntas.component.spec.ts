@@ -206,6 +206,22 @@ describe('[PQ.112.5] la factura en preguntas', () => {
     expect(m.c.sueltas()).toHaveLength(0);
   });
 
+  it('una orden hecha después de la factura lo dice en el botón y en el resumen; la que ya existía, no', () => {
+    const ocs = [oc('0000234', 1, 'A', 'CHICLE MENTA'), oc('0000900', 1, 'B', 'PALETA FRESA 24P', { oc_date: '2026-12-11' })];
+    const m = abrir(PROP([ligada(1, '0000234', 1, 'A', 5, 8), linea(2)], { oc_lines: ocs }));
+    expect(m.ver()).toContain('Orden 0000900, del 11/12/26 (13 días después de la factura): faltan 8 cajas');
+    m.clic(/PALETA FRESA/);
+    m.evaluaciones().pop()!.flush(evaluado([ligada(1, '0000234', 1, 'A', 5, 8), ligada(2, '0000900', 1, 'B', 5, 8)]));
+    expect(m.ver()).toContain('1 va a una orden hecha después de la factura');
+    expect(m.ver()).toContain('2 productos cuadran');
+  });
+  it('«¿Cuántos paquetes?», no «¿Cuántas paquetes?»', () => {
+    const m = abrir(PROP([linea(1)], { oc_lines: [oc('0000234', 1, 'B', 'PALETA FRESA 24P', { unit: 'PAQ', price_before_tax: 10 })] }));
+    expect(m.clic(/PALETA FRESA/)).toContain('¿Cuántos paquetes trae cada caja?');
+  });
+  it('sin órdenes posteriores, el resumen no habla de ellas', () => {
+    expect(abrir(PROP([ligada(1, '0000234', 1, 'A', 5, 8)])).ver()).not.toContain('después de la factura');
+  });
   it('todo fuera: no se puede confirmar', () => {
     const m = abrir(PROP([linea(1)]));
     m.clic(/No lo pedimos/);
@@ -238,6 +254,19 @@ describe('[PQ.112.5] la factura en preguntas', () => {
     reloj += 1000;
     document.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true }));
     expect(m.evaluaciones()).toHaveLength(1);
+  });
+
+  it('«Ver la factura» la abre a un lado con la llave de esta pantalla, y mientras los números no contestan', () => {
+    const m = abrir(PROP([linea(1)]));
+    m.clic(/Ver la factura/);
+    TestBed.tick();
+    const r = m.http.expectOne((x) => x.urlWithParams.includes(`/compras/avisos-entrega/facturas/${U}/xml`));
+    expect(r.request.urlWithParams).toContain('sucursal=08&proveedor=PRV01');
+    const uno = () => { reloj += 1000; document.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true })); return m.evaluaciones().length; };
+    expect(uno()).toBe(0);
+    m.c.viendo.set(false);
+    m.ver();
+    expect(uno()).toBe(1);
   });
 
   it('una factura que ya tiene su vale lleva a él y no pregunta nada', () => {
