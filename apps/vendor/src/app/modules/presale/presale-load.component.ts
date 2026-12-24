@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, OnInit, computed, inject, input, output, signal, viewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -66,7 +66,8 @@ const dm = (v: string | null | undefined): string => {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CommonModule, FormsModule, SelectModule],
   template: `
-    <div class="pl">
+    <div class="pl" [class.pl-dentro]="enPedidos()">
+      @if (!enPedidos()) {
       <div class="pl-head">
         <div>
           <h1>Llevar pedidos</h1>
@@ -74,6 +75,7 @@ const dm = (v: string | null | undefined): string => {
         </div>
         <button type="button" class="pl-refresh" [class.spinning]="loading()" [disabled]="loading()" (click)="actualizar()" aria-label="Actualizar"><i class="pi pi-refresh" aria-hidden="true"></i></button>
       </div>
+      }
 
       @if (err(); as e) { <div class="pl-msg bad" role="alert">{{ e }}</div> }
       @if (msg(); as m) { <div class="pl-msg" [class.bad]="m.mal" role="status">{{ m.texto }}</div> }
@@ -129,6 +131,9 @@ const dm = (v: string | null | undefined): string => {
               }
               <div class="pl-guia-f">
                 <span>{{ enCarga(g.orders) }} {{ enCarga(g.orders) === 1 ? 'pedido' : 'pedidos' }} · <b class="num">{{ money(g.total) }}</b></span>
+                @if (enPedidos() && g.status !== 'abierta' && hojas().get(g.id); as h) {
+                  <span><b>{{ entregados(g.orders) }} de {{ enCarga(g.orders) }} entregados</b> · <span class="num">{{ money(h.cobrado) }}</span> cobrados</span>
+                }
                 <span class="muted">{{ g.status === 'liquidada' ? 'Liquidada en caja (' + (g.liquidation?.folio ?? '') + ').' : g.status === 'impresa' ? pendientesTexto(g.orders) : 'Pide en caja que la impriman para firmarla.' }}</span>
               </div>
               @if (g.status !== 'abierta' && hojas().get(g.id); as h) {
@@ -150,7 +155,7 @@ const dm = (v: string | null | undefined): string => {
           }
         }
 
-        <h2 class="pl-h2">Para llevar</h2>
+        <h2 class="pl-h2">{{ enPedidos() ? 'Llevar pedidos' : 'Para llevar' }}</h2>
         @if (eligeSucursal()) {
           <!-- [MCP.40.4.7] Quien reparte para varias sucursales (el CEDIS) elige a cuál da servicio, y ve los pedidos de ésa. -->
           <label class="pl-suc-l" for="pl-suc">Sucursal a la que das servicio</label>
@@ -158,7 +163,7 @@ const dm = (v: string | null | undefined): string => {
                     [ngModel]="sucursal()" (ngModelChange)="elegirSucursal($event)"
                     placeholder="Elige la sucursal" appendTo="body" panelStyleClass="pl-suc-panel"></p-select>
         }
-        <p class="pl-src muted" role="status">{{ fuenteTexto() }}</p>
+        @if (!enPedidos() || d.source !== 'propios') { <p class="pl-src muted" role="status">{{ fuenteTexto() }}</p> }
         @if (faltaElegir()) {
           <div class="pl-empty"><i class="pi pi-building" aria-hidden="true"></i><span>Elige la sucursal a la que vas a dar servicio.</span></div>
         } @else if (cambiando()) {
@@ -170,9 +175,30 @@ const dm = (v: string | null | undefined): string => {
         @if (!visibles().length) {
           <div class="pl-empty"><i class="pi pi-inbox" aria-hidden="true"></i><span>{{ d.available.length ? 'Ningún pedido con esa búsqueda.' : vacioTexto() }}</span></div>
         }
+        @if (enPedidos()) {
+          <!-- [MCP.80] Dentro de «Pedidos»: lo cobrado a la vista; lo que sigue en el almacén, plegado con su conteo. -->
+          @if (visibles().length) {
+            <h3 class="pl-h3">Listos para llevar · {{ listos().length }}</h3>
+            @for (p of listos(); track p.id) { <ng-container *ngTemplateOutlet="renglon; context: { $implicit: p }"></ng-container> }
+            @if (!listos().length) { <p class="pl-src muted">Ninguno cobrado todavía.</p> }
+          }
+          @if (enAlmacen().length) {
+            <details class="pl-alm" [open]="!!q()">
+              <summary>Todavía en el almacén · {{ enAlmacen().length }} <i class="pi pi-chevron-down" aria-hidden="true"></i></summary>
+              @for (p of enAlmacen(); track p.id) { <ng-container *ngTemplateOutlet="renglon; context: { $implicit: p }"></ng-container> }
+            </details>
+          }
+        } @else {
         @for (grupo of grupos(); track grupo.ruta) {
           <div class="pl-ruta">{{ grupo.ruta }} <span class="muted">· {{ grupo.pedidos.length }}</span></div>
-          @for (p of grupo.pedidos; track p.id) {
+          @for (p of grupo.pedidos; track p.id) { <ng-container *ngTemplateOutlet="renglon; context: { $implicit: p }"></ng-container> }
+        }
+        }
+        }
+      }
+
+      </div>
+      <ng-template #renglon let-p>
             <label class="pl-card" [class.on]="sel().has(p.id)">
               <input type="checkbox" [checked]="sel().has(p.id)" (change)="toggle(p.id)" [attr.aria-label]="'Llevar ' + p.code" />
               <div class="pl-card-b">
@@ -180,7 +206,7 @@ const dm = (v: string | null | undefined): string => {
                 <div class="pl-card-s">
                   <span class="mono">{{ p.code }}</span>
                   <span [class.bad]="p.due === 'vencido'">entrega {{ dm(p.requested_delivery_date) }}{{ p.due === 'vencido' ? ' · vencido' : p.due === 'hoy' ? ' · hoy' : '' }}</span>
-                  @if (etapa(p.stage); as e) { <span class="pl-chip">{{ e }}</span> }
+                  @if (enPedidos() && p.stage === 'cobrado' ? null : etapa(p.stage); as e) { <span class="pl-chip">{{ e }}</span> }
                   @if (p.link) { <span class="pl-chip ok">Doc. {{ p.link.folio_digital }}</span> }
                 </div>
                 @if (aviso(p); as av) {
@@ -188,12 +214,7 @@ const dm = (v: string | null | undefined): string => {
                 }
               </div>
             </label>
-          }
-        }
-        }
-      }
-
-      </div>
+      </ng-template>
 
       @if (entregaId()) {
         <div class="pl-sheet" role="dialog" aria-modal="true" aria-labelledby="pl-sheet-t">
@@ -306,6 +327,13 @@ const dm = (v: string | null | undefined): string => {
   styles: [`
     :host { display:block; }
     .pl { padding:.9rem 1rem 7rem; max-width:720px; margin:0 auto; }
+    /* [MCP.80] Dentro de «Pedidos» el margen lo pone esa pantalla. */
+    :host([hidden]) { display:none; }
+    .pl.pl-dentro { padding:0; max-width:none; margin-bottom:var(--sp-4); }
+    .pl-alm summary { min-height:2.75rem; display:flex; align-items:center; cursor:pointer; font-size:var(--fs-body); font-weight:600; }
+    .pl-alm summary { justify-content:space-between; }
+    .pl-alm[open] summary .pi { transform:rotate(180deg); }
+    .pl-alm summary:focus-visible { outline:2px solid var(--action-ring); outline-offset:2px; }
     .pl-head { display:flex; justify-content:space-between; align-items:flex-start; gap:.75rem; }
     .pl-head h1 { margin:0; font-size:var(--fs-h2); font-weight:700; }
     .sub { margin:.2rem 0 0; font-size:var(--fs-sm); color:var(--text-muted); }
@@ -406,6 +434,11 @@ export class PresaleLoadComponent implements OnInit {
   private readonly api = inject(PresaleLoadService);
   private readonly destroyRef = inject(DestroyRef);
   private sub: Subscription | null = null;
+
+  /** `[MCP.80]` Va dentro de «Pedidos» (el vendedor). Sin esto es la pantalla completa del repartidor, igual que siempre. */
+  readonly enPedidos = input(false);
+  /** `[MCP.80]` Cambió una guía o una entrega: la lista de «Pedidos» se vuelve a pedir. */
+  readonly cambio = output<void>();
 
   readonly money = money;
   readonly dm = dm;
@@ -529,6 +562,11 @@ export class PresaleLoadComponent implements OnInit {
     (this.data()?.available ?? []).filter((p) =>
       coincideBusqueda(this.q(), p.customer_name, p.code, p.sales_route, p.customer_erp_code)),
   );
+  /** `[MCP.80]` Lo más reciente arriba; las partes de un pedido agrupado, juntas. */
+  private readonly recientes = computed(() => juntarGrupos([...this.visibles()].sort((a, b) =>
+    (b.requested_delivery_date ?? '').localeCompare(a.requested_delivery_date ?? '') || a.code.localeCompare(b.code))));
+  readonly listos = computed(() => this.recientes().filter((p) => p.stage === 'cobrado'));
+  readonly enAlmacen = computed(() => this.recientes().filter((p) => p.stage !== 'cobrado'));
   readonly grupos = computed(() => {
     const m = new Map<string, PresaleOrderRow[]>();
     for (const p of this.visibles()) {
@@ -623,6 +661,7 @@ export class PresaleLoadComponent implements OnInit {
       next: (d) => {
         this.ocupado.set(null);
         this.aplicar(d);
+        this.cambio.emit();
         this.msg.set({ texto: ids.length + (ids.length === 1 ? ' pedido quedó' : ' pedidos quedaron') + ' en tu guía. Pide en caja que la impriman.', mal: false });
       },
       error: (e: HttpErrorResponse) => { this.ocupado.set(null); this.msg.set({ texto: this.errorTexto(e, 'No se pudieron cargar los pedidos.'), mal: true }); this.reload(); },
@@ -633,7 +672,7 @@ export class PresaleLoadComponent implements OnInit {
     this.ocupado.set('quitar');
     this.msg.set(null);
     this.api.quitar(orderId, this.sucursal()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (d) => { this.ocupado.set(null); this.aplicar(d); },
+      next: (d) => { this.ocupado.set(null); this.aplicar(d); this.cambio.emit(); },
       error: (e: HttpErrorResponse) => { this.ocupado.set(null); this.msg.set({ texto: this.errorTexto(e, 'No se pudo quitar el pedido.'), mal: true }); this.reload(); },
     });
   }
@@ -771,6 +810,7 @@ export class PresaleLoadComponent implements OnInit {
         this.ocupado.set(null);
         this.aplicar(d);
         this.cerrarEntrega();
+        this.cambio.emit();
         this.msg.set({ texto: 'Entrega registrada con el documento ' + folio + '.', mal: false });
       },
       error: (e: HttpErrorResponse) => { this.ocupado.set(null); this.errEntrega.set(this.errorTexto(e, 'No se pudo registrar la entrega.')); },
@@ -788,6 +828,7 @@ export class PresaleLoadComponent implements OnInit {
         this.ocupado.set(null);
         this.aplicar(d);
         this.cerrarEntrega();
+        this.cambio.emit();
         this.msg.set({ texto: 'Quedó registrado que no se entregó. El pedido queda libre para otro día.', mal: false });
       },
       error: (e: HttpErrorResponse) => { this.ocupado.set(null); this.errEntrega.set(this.errorTexto(e, 'No se pudo registrar.')); },
@@ -818,6 +859,10 @@ export class PresaleLoadComponent implements OnInit {
   /** Pedidos que siguen en la carga (en camino o entregados); lo que volvió no cuenta. */
   enCarga(orders: LoadGuideOrderRow[]): number {
     return orders.filter((o) => o.status === 'cargado' || o.status === 'entregado').length;
+  }
+
+  entregados(orders: LoadGuideOrderRow[]): number {
+    return orders.filter((o) => o.status === 'entregado').length;
   }
 
   /** El botón de actualizar también borra el aviso anterior. */

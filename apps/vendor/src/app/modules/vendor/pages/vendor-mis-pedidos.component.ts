@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subject, catchError, debounceTime, map, of, switchMap } from 'rxjs';
@@ -20,6 +20,7 @@ import { conPeticion, esRenglonVivo, peticionDe, puedePedirQuitar, quienQuita } 
 import { diasALaMano, esDia, hoyMx, nombreCorto as diaCorto, nombreLargo, sinVerFuera } from '../mis-pedidos-dia';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { VendorMisCotizacionesComponent } from './vendor-mis-cotizaciones.component';
+import { PresaleLoadComponent } from '../../presale/presale-load.component';
 import { VendorRecuentoDiaComponent } from '../components/recuento-dia.component';
 import { OfflineOrderService, type PendingOrderSummary } from '../../../core/services/offline-order.service';
 import { PermissionsService } from '../../../core/services/permissions.service';
@@ -61,7 +62,7 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
 @Component({
   selector: 'app-vendor-mis-pedidos',
   standalone: true,
-  imports: [CommonModule, RouterLink, ConfirmDialogModule, LectorCodigoComponent, VendorMisCotizacionesComponent, VendorRecuentoDiaComponent, VendorMotivoSheetComponent],
+  imports: [CommonModule, RouterLink, ConfirmDialogModule, LectorCodigoComponent, VendorMisCotizacionesComponent, VendorRecuentoDiaComponent, VendorMotivoSheetComponent, PresaleLoadComponent],
   providers: [ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -88,7 +89,7 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
         [opciones]="motivosPedirQuitar" inicial="quitar" confirmarTexto="Pedir quitar" [busy]="guardandoMotivo()"
         (confirm)="confirmarPedirQuitar(pq.p, pq.a, $event)" (cancel)="pidiendoQuitar.set(null)"></app-vendor-motivo-sheet>
     }
-    <section class="mp">
+    <section class="mp" [class.mp-con-llevar]="puedeLlevar">
       <!-- [MCP.16] Pedidos | Cotizaciones: la cotización tiene su lugar a la vista (antes, sólo un chip dentro de «Tomar pedido»). -->
       <div class="mp-seg" role="group" aria-label="Ver pedidos o cotizaciones">
         <button type="button" [class.on]="ver() === 'pedidos'" [attr.aria-pressed]="ver() === 'pedidos'" (click)="verVista('pedidos')">Pedidos</button>
@@ -102,7 +103,7 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
           <h1>Mis pedidos</h1>
           <span class="mp-sub">Se actualiza solo{{ cargadoEn() ? ' · ' + horaDe(cargadoEn()!) : '' }}</span>
         </div>
-        <button type="button" class="mp-ref" (click)="actualizar()" [disabled]="cargando()" aria-label="Actualizar">
+        <button type="button" class="mp-ref" (click)="actualizarTodo()" [disabled]="cargando()" aria-label="Actualizar">
           <i class="pi pi-refresh" [class.pi-spin]="cargando()" aria-hidden="true"></i>
         </button>
       </header>
@@ -141,6 +142,37 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
       </div>
       @if (avisoEtiqueta(); as av) { <p class="mp-nota mp-etq-aviso" role="status"><i class="pi pi-info-circle" aria-hidden="true"></i> {{ av }}</p> }
 
+      @if (!enBusqueda()) {
+      <!-- [MCP.20] Un día a la vez: hoy por omisión, la semana a un toque y cualquier otro en el calendario.
+           El recuento y la lista de abajo son del día elegido (antes la lista juntaba todo lo agendado de cualquier fecha). -->
+      <div class="mp-dias" role="group" aria-label="Qué día ver">
+        @for (d of dias(); track d.fecha) {
+          <button type="button" class="mp-f mp-dia" [class.on]="dia() === d.fecha" [attr.aria-pressed]="dia() === d.fecha"
+                  [attr.aria-label]="d.texto + (d.nuevo ? ', con un reporte de surtido nuevo' : '')" (click)="elegirDia(d.fecha)">
+            {{ d.texto }}@if (d.nuevo) {<span class="mp-dia-nuevo" aria-hidden="true"></span>}
+          </button>
+        }
+        <button type="button" class="mp-f mp-dia" (click)="abrirCalendario(cal)">
+          <i class="pi pi-calendar" aria-hidden="true"></i> Otro día
+        </button>
+        <input #cal type="date" class="mp-cal-in" [class.ver]="calVisible()" [max]="hoy()" [value]="dia()"
+               [attr.tabindex]="calVisible() ? null : -1" aria-label="Elegir otro día" (change)="elegirDia($any($event.target).value)" />
+      </div>
+      @if (sinVerViejos().length) {
+        <p class="mp-nota mp-aviso" role="status">
+          Tienes reportes de surtido nuevos de
+          @for (f of sinVerViejos(); track f; let ult = $last) {
+            <button type="button" class="mp-art-re" (click)="elegirDia(f)">{{ diaCorto(f, hoy()) }}</button>{{ ult ? '.' : ',' }}
+          }
+        </p>
+      }
+      }
+      <!-- [MCP.80] «Llevar pedidos» y «Carga» viven aquí (antes, otra pantalla y otra pestaña). Es de hoy. Al buscar o ver otro
+           día sólo se esconde, para no perder lo que ya marcó. -->
+      @if (puedeLlevar) {
+        <app-presale-load [enPedidos]="true" [hidden]="enBusqueda() || dia() !== hoy()" (cambio)="cargar(true)" />
+      }
+
       @if (enBusqueda()) {
         <div class="mp-res">
           <h2 class="mp-h2">Resultados@if (resultados(); as r) {<span> · {{ r.data.length }}</span>}</h2>
@@ -176,30 +208,6 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
           }
         }
       } @else {
-      <!-- [MCP.20] Un día a la vez: hoy por omisión, la semana a un toque y cualquier otro en el calendario.
-           El recuento y la lista de abajo son del día elegido (antes la lista juntaba todo lo agendado de cualquier fecha). -->
-      <div class="mp-dias" role="group" aria-label="Qué día ver">
-        @for (d of dias(); track d.fecha) {
-          <button type="button" class="mp-f mp-dia" [class.on]="dia() === d.fecha" [attr.aria-pressed]="dia() === d.fecha"
-                  [attr.aria-label]="d.texto + (d.nuevo ? ', con un reporte de surtido nuevo' : '')" (click)="elegirDia(d.fecha)">
-            {{ d.texto }}@if (d.nuevo) {<span class="mp-dia-nuevo" aria-hidden="true"></span>}
-          </button>
-        }
-        <button type="button" class="mp-f mp-dia" (click)="abrirCalendario(cal)">
-          <i class="pi pi-calendar" aria-hidden="true"></i> Otro día
-        </button>
-        <input #cal type="date" class="mp-cal-in" [class.ver]="calVisible()" [max]="hoy()" [value]="dia()"
-               [attr.tabindex]="calVisible() ? null : -1" aria-label="Elegir otro día" (change)="elegirDia($any($event.target).value)" />
-      </div>
-      @if (sinVerViejos().length) {
-        <p class="mp-nota mp-aviso" role="status">
-          Tienes reportes de surtido nuevos de
-          @for (f of sinVerViejos(); track f; let ult = $last) {
-            <button type="button" class="mp-art-re" (click)="elegirDia(f)">{{ diaCorto(f, hoy()) }}</button>{{ ult ? '.' : ',' }}
-          }
-        </p>
-      }
-
       <!-- [MCP.19] El recuento del día: cómo te fue, qué pasó con lo que levantaste y qué te quedó pendiente. -->
       <app-vendor-recuento-dia
         [recuento]="recuento()" [estado]="recuentoEstado()" [error]="recuentoError()" [cargadoEn]="recuentoEn()"
@@ -208,15 +216,10 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
 
       <!-- [MCP.21] Las dos acciones del día en una fila (antes, dos tarjetas con subtítulo).
            Terminar el día donde ya lo está revisando (en 30 días se finalizaron 22 de 79 rutas iniciadas).
-           [MCP.5] Llevar pedidos de preventa para la guía de carga. (Antes vivía en «Mi día».) -->
-      @if ((dia() === hoy() && enRuta()) || puedeLlevar) {
+           [MCP.80] «Llevar pedidos» ya va arriba, en esta misma pantalla. -->
+      @if (dia() === hoy() && enRuta()) {
         <div class="mp-acciones">
-          @if (dia() === hoy() && enRuta()) {
             <a routerLink="/vendor/route-finish" class="mp-llevar mp-fin"><i class="pi pi-flag" aria-hidden="true"></i><b>Terminar mi día</b></a>
-          }
-          @if (puedeLlevar) {
-            <a routerLink="/vendor/llevar" class="mp-llevar"><i class="pi pi-truck" aria-hidden="true"></i><b>Llevar pedidos</b></a>
-          }
         </div>
       }
 
@@ -466,6 +469,8 @@ const hora = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City',
   styles: [`
     :host { display: block; }
     .mp { padding: var(--sp-4) var(--sp-4) var(--sp-8); }
+    /* [MCP.80] La barra «Llevar N pedidos» va fija abajo: que no tape la última tarjeta. */
+    .mp-con-llevar { padding-bottom: 7rem; }
     .mp-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-3); }
     .mp-head h1 { margin: 0; font-size: var(--fs-h2); font-weight: 800; }
     .mp-sub { font-size: var(--fs-xs); color: var(--text-muted); }
@@ -627,6 +632,7 @@ export class VendorMisPedidosComponent implements OnInit {
   readonly textoSurte = textoSurte;
   private readonly destroyRef = inject(DestroyRef);
 
+  private readonly llevar = viewChild(PresaleLoadComponent);
   readonly datos = signal<PresaleSellerStatusResponse | null>(null);
   readonly cargando = signal(false);
   readonly error = signal<string | null>(null);
@@ -796,6 +802,12 @@ export class VendorMisPedidosComponent implements OnInit {
         this.error.set((e as { error?: { message?: string } })?.error?.message || 'No se pudieron cargar tus pedidos.');
       },
     });
+  }
+
+  /** `[MCP.80]` El botón: también lo que hay para llevar. */
+  actualizarTodo(): void {
+    this.actualizar();
+    this.llevar()?.actualizar();
   }
 
   /** El botón de actualizar y la entrada: la lista y el recuento. */

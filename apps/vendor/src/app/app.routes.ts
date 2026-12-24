@@ -132,19 +132,9 @@ export const appRoutes: Routes = [
             (m) => m.VendorCloseRouteComponent,
           ),
       },
-      {
-        // [MCP.5] Llevar pedidos de preventa: pescarlos para la guía de carga que imprime la caja.
-        path: 'llevar',
-        loadComponent: () =>
-          import('./modules/presale/presale-load.component').then((m) => m.PresaleLoadComponent),
-      },
-      {
-        path: 'carga',
-        loadComponent: () =>
-          import('./modules/vendor/pages/vendor-carga.component').then(
-            (m) => m.VendorCargaComponent,
-          ),
-      },
+      // [MCP.80] «Llevar pedidos» y «Carga» se juntaron con «Pedidos»: los enlaces de antes caen ahí.
+      { path: 'llevar', redirectTo: 'mis-pedidos', pathMatch: 'full' },
+      { path: 'carga', redirectTo: 'mis-pedidos', pathMatch: 'full' },
       {
         path: 'capture',
         loadComponent: () =>

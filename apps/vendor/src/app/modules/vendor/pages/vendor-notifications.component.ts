@@ -280,7 +280,7 @@ export class VendorNotificationsComponent implements OnInit {
     this.router.navigate(['/vendor/take-order', d.customer_id], { queryParams: { mode: 'instante' } });
   }
   goCarga(): void {
-    this.router.navigate(['/vendor/carga']);
+    this.router.navigate(['/vendor/mis-pedidos']);
   }
 
   /** Acuse optimista: lo saco del inbox y persisto en background (self-scoped en el backend). */

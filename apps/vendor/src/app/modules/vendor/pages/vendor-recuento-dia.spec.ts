@@ -193,6 +193,8 @@ describe('[MCP.19] el componente del recuento', () => {
 });
 
 describe('[MCP.19] el recuento arriba de «Pedidos»', () => {
+  // jsdom no sabe desplazar: sin esto, «llevar a la tarjeta» truena fuera de la prueba.
+  beforeAll(() => { Element.prototype.scrollIntoView = vi.fn(); });
   afterEach(() => TestBed.resetTestingModule());
 
   const enLista = (id: string): PresaleSellerOrder => ({
@@ -286,7 +288,10 @@ describe('[MCP.19] el recuento arriba de «Pedidos»', () => {
     expect(txt(sin.el)).not.toContain('Llevar pedidos');
     TestBed.resetTestingModule();
     const con = await montar({ puedeLlevar: true });
-    expect(con.el.querySelector('a.mp-llevar')?.getAttribute('href')).toBe('/vendor/llevar');
+    // [MCP.80] Ya no es un enlace a otra pantalla: va aquí mismo (David, 2026-12-24: una sola pestaña).
+    expect(sin.el.querySelector('app-presale-load')).toBeNull();
+    expect(con.el.querySelector('app-presale-load')).not.toBeNull();
+    expect(con.el.querySelector('a[href="/vendor/llevar"]')).toBeNull();
   });
 
   it('⭐ [MCP.21] en «Pedidos», tres renglones: cuánto, cómo va el surtido y a quién visitó; lo demás en «Ver detalle»', async () => {
@@ -312,10 +317,12 @@ describe('[MCP.19] el recuento arriba de «Pedidos»', () => {
     expect(boton('Ocultar detalle')?.getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('[MCP.21] «Terminar mi día» y «Llevar pedidos» van en una sola fila, sin subtítulos', async () => {
+  it('[MCP.80] «Llevar pedidos» va arriba del recuento, sin subtítulo; sin ruta iniciada no hay fila de acciones', async () => {
     const { el } = await montar({ puedeLlevar: true });
-    const fila = el.querySelector('.mp-acciones');
-    expect(txt(fila)).toBe('Llevar pedidos');
+    const llevar = el.querySelector('app-presale-load') as HTMLElement;
+    const recuentoEl = el.querySelector('app-vendor-recuento-dia') as HTMLElement;
+    expect(llevar.compareDocumentPosition(recuentoEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(el.querySelector('.mp-acciones')).toBeNull();
     expect(txt(el)).not.toContain('Elige lo que te llevas para tu guía de carga');
   });
 
