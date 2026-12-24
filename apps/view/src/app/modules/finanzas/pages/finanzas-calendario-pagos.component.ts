@@ -1918,7 +1918,13 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
             } @else if (reboteVistaEstado() === 'error') {
               <p class="cal-dlg-p" role="alert">No se pudo revisar el banco: {{ reboteVistaError() }}</p>
             } @else if (reboteVista(); as v) {
-              @if (v.motivo_no) {
+              @if (v.deposito; as dep) {
+                <!-- [PGP.260] R1.3: se mandó a otra cuenta y lo devolvieron: el banco lo registra como un abono cualquiera. -->
+                <p class="cal-dlg-p">El banco no lo marca como devuelto, pero {{ dep.opciones.length === 1 ? 'entró un depósito' : 'entraron ' + dep.opciones.length + ' depósitos' }} por ese mismo importe en la misma cuenta.</p>
+                @if (dep.motivo_no) {
+                  <p class="cal-dlg-p"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ dep.motivo_no }}</p>
+                }
+              } @else if (v.motivo_no) {
                 <p class="cal-dlg-p"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ v.motivo_no }}</p>
               } @else {
                 @if (v.devolucion; as d) {
@@ -1934,6 +1940,14 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
         }
       }
       @if (reboteSePuede()) {
+        @if (rebotePorDeposito()) {
+          <label class="cal-dlg-label" for="cal-reb-dep">Depósito con el que regresó</label>
+          <p-select appendTo="body" inputId="cal-reb-dep" [options]="reboteDepositoOpts()" [(ngModel)]="reboteDepositoId" optionLabel="label" optionValue="value" placeholder="Elige el depósito" [fluid]="true" class="cal-dlg-sel" />
+          @if (reboteDeposito(); as d) { <p class="cal-dlg-hint">Lo mandó: <b>{{ d.contraparte || 'el banco no dice quién' }}</b>.</p> }
+          <label class="cal-dlg-label" for="cal-reb-que">Qué pasó</label>
+          <input pInputText type="text" id="cal-reb-que" [(ngModel)]="reboteDetail" placeholder="Se mandó a otra cuenta y lo devolvieron" class="cal-dlg-full" autocomplete="off" />
+          @if (reboteDepositoFaltan() > 0) { <p class="cal-dlg-hint">Faltan {{ reboteDepositoFaltan() }} letras.</p> }
+        }
         <!-- Ya pagado: el motivo lo dice el banco (no se pregunta lo que la Suite ya sabe). -->
         @if (reboteAllocation?.status !== 'executed') {
           <label class="cal-dlg-label" for="cal-reb-reason">Por qué rebotó</label>
@@ -1944,10 +1958,10 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
         }
         <label class="cal-dlg-label" for="cal-reb-date">Pagarlo el</label>
         <input id="cal-reb-date" type="date" [(ngModel)]="reboteDate" [min]="todayIso" class="cal-date-input cal-dlg-full" />
-        <p class="cal-dlg-hint">Se marca como rebotado y se mueve a ese día con la misma preparación{{ reboteVista()?.cuenta_cancelada ? ', menos la cuenta destino' : '' }}. Si todavía no sabes cuándo, borra la fecha: queda rebotado en este día.</p>
+        <p class="cal-dlg-hint">Se marca como rebotado y se mueve a ese día con la misma preparación{{ reboteVista()?.cuenta_cancelada || rebotePorDeposito() ? ', menos la cuenta destino' : '' }}. Si todavía no sabes cuándo, borra la fecha: queda rebotado en este día.</p>
         <div class="cal-dlg-actions">
           <button pButton type="button" class="p-button-text p-button-secondary" (click)="reboteVisible = false">Cancelar</button>
-          <button pButton type="button" [disabled]="saving() || !reboteReason || (reboteReason === 'otro' && !reboteDetail.trim())" [loading]="saving()" (click)="confirmRebote()">{{ reboteDate ? 'Mover al ' + dayLong(reboteDate) : 'Marcar que rebotó' }}</button>
+          <button pButton type="button" [disabled]="saving() || !reboteReason || (reboteReason === 'otro' && !reboteDetail.trim()) || (rebotePorDeposito() && (!reboteDepositoId || reboteDepositoFaltan() > 0))" [loading]="saving()" (click)="confirmRebote()">{{ reboteDate ? 'Mover al ' + dayLong(reboteDate) : 'Marcar que rebotó' }}</button>
         </div>
       } @else {
         <div class="cal-dlg-actions">
@@ -5058,6 +5072,16 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
   readonly reboteVistaEstado = signal<'no_aplica' | 'cargando' | 'error' | 'listo'>('no_aplica');
   readonly reboteVistaError = signal('');
   private reboteVistaSeq = 0;
+  /** `[PGP.260]` R1.3: el depósito con el que regresó un pago mandado a otra cuenta. */
+  reboteDepositoId: string | null = null;
+  /** El banco no marcó la devolución y hay depósitos que señalar (y lo demás lo deja). */
+  rebotePorDeposito(): boolean { return this.reboteAllocation?.status === 'executed' && !!this.reboteVista()?.deposito?.puede; }
+  readonly reboteDepositoOpts = computed(() => (this.reboteVista()?.deposito?.opciones ?? [])
+    .map((d) => ({ value: d.id, label: `${this.dayLong(d.fecha)} · ${d.contraparte || d.concepto || 'sin nombre'}` })));
+  /** El depósito elegido: su nombre completo se lee fuera del selector, que lo corta. */
+  reboteDeposito() { return this.reboteVista()?.deposito?.opciones.find((d) => d.id === this.reboteDepositoId) ?? null; }
+  /** Cuántas letras le faltan al motivo, con la misma cuenta del servidor. */
+  reboteDepositoFaltan(): number { return Math.max(0, MIN_MOTIVO_AUNQUE_SALIO - this.reboteDetail.trim().length); }
 
   /**
    * `[PGP.262]` **El acto que el banco frenó, y cómo seguir sin salir del sistema.** El servidor acepta desde
@@ -7107,6 +7131,7 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
   }
   openRebote(a: PaymentCalendarAllocation): void {
     this.reboteAllocation = a; this.reboteReason = null; this.reboteDetail = ''; this.reboteDate = this.siguienteHabil();
+    this.reboteDepositoId = null;
     this.reboteVista.set(null);
     this.reboteVistaEstado.set('no_aplica');
     // `[PGP.260]` Ya pagado: lo devuelto lo dice el banco, así que el motivo ya viene puesto.
@@ -7118,7 +7143,10 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     const seq = ++this.reboteVistaSeq;
     this.reboteVistaEstado.set('cargando');
     this.http.get<PaymentCalendarRebote>(`${this.base}/allocations/${a.id}/rebote`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (v) => { if (seq !== this.reboteVistaSeq) return; this.reboteVista.set(v); this.reboteVistaEstado.set('listo'); },
+      next: (v) => { if (seq !== this.reboteVistaSeq) return; this.reboteVista.set(v); this.reboteVistaEstado.set('listo');
+        const ops = v.deposito?.opciones ?? [];
+        this.reboteDepositoId = ops.length === 1 ? ops[0].id : null;
+      },
       error: (e) => { if (seq !== this.reboteVistaSeq) return; this.reboteVistaError.set(this.errMsg(e, 'error del servidor.')); this.reboteVistaEstado.set('error'); },
     });
   }
@@ -7127,7 +7155,7 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     const estado = this.reboteVistaEstado();
     const vista = this.reboteVista();
     if (this.reboteAllocation?.status !== 'executed') return true;
-    return estado === 'listo' && !!vista?.puede;
+    return estado === 'listo' && (!!vista?.puede || !!vista?.deposito?.puede);
   }
   /**
    * `[PGP.15]` **El rebote, en un paso: se marca y se mueve.** El backend ya tenía `fallo`, y la
@@ -7137,17 +7165,18 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
    */
   async confirmRebote(aunqueSalio?: string): Promise<void> {
     const a = this.reboteAllocation;
-    const r = this.reboteReason;
+    const porDeposito = this.rebotePorDeposito();
+    const r = porDeposito ? 'cuenta_erronea' : this.reboteReason;
     if (!a || !r || this.saving()) return;
-    if (!this.reboteSePuede()) return;
+    if (!this.reboteSePuede() || (porDeposito && (!this.reboteDepositoId || this.reboteDepositoFaltan() > 0))) return;
     const detalle = this.reboteDetail.trim();
     const causa = a.status === 'executed' ? this.reboteVista()?.devolucion?.causa?.trim() : '';
-    const motivo = (r === 'otro' ? detalle : (REPROGRAM_REASON_OPTS.find((o) => o.value === r)?.label ?? r)) + (causa ? ` (el banco: ${causa})` : '');
+    const motivo = (r === 'otro' || porDeposito ? detalle : (REPROGRAM_REASON_OPTS.find((o) => o.value === r)?.label ?? r)) + (causa ? ` (el banco: ${causa})` : '');
     const fecha = this.reboteDate;
     this.saving.set(true);
     let ambiguo: string | null = null;
     try {
-      const marcado = await firstValueFrom(this.http.post<{ aviso_salida_ambigua?: string | null } | null>(`${this.base}/allocations/${a.id}/fallo`, { reason: motivo, aunque_salio: aunqueSalio }));
+      const marcado = await firstValueFrom(this.http.post<{ aviso_salida_ambigua?: string | null } | null>(`${this.base}/allocations/${a.id}/fallo`, { reason: motivo, aunque_salio: aunqueSalio, deposito_id: porDeposito ? this.reboteDepositoId : undefined }));
       ambiguo = marcado?.aviso_salida_ambigua ?? null;
     } catch (e) {
       this.saving.set(false);

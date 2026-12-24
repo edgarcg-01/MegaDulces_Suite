@@ -35,17 +35,48 @@ SELECT a.id::text AS id, to_char(l.lot_date, 'YYYY-MM-DD') AS dia, a.amount_assi
  * o a los pocos días, su devolución por el mismo importe en la misma cuenta (`raw_type = 'DS'`, «SPEI DEVUELTO…»,
  * «DEV. DEPOSITO ELECTRONICO»). Medido el 2026-11-23: 23 salidas devueltas desde septiembre (control +$100: 0); dos de
  * ellas (CF001 y CD048) se habían leído como «pagos repetidos». Fragmento para el `WHERE` de una salida del libro con
- * alias `a`.
+ * alias `a`. `[PGP.260]` `de`: una devolución que se sabe de otra salida aunque nadie la haya marcado todavía (expresiones
+ * SQL de texto); no da por devuelta a ninguna más.
  */
-export function sqlLibroNoDevuelta(a = 'bm'): string {
+export function sqlLibroNoDevuelta(a = 'bm', de?: { devolucion: string; salida: string }): string {
   // tenant + cuenta + rango de fecha: el índice `ix_fin_mov_acct_date`. Escrito como resta de fechas recorría la tabla
   // entera dos veces (107 ms cada una, medido en prod el 2026-11-23).
-  return `NOT EXISTS (SELECT 1 FROM finance.bank_movements dv
+  return `(NOT ${sqlRegresoConDeposito(a)} AND NOT EXISTS (SELECT 1 FROM finance.bank_movements dv
                        WHERE dv.tenant_id = ${a}.tenant_id AND dv.bank_account_id = ${a}.bank_account_id
                          AND dv.movement_date BETWEEN ${a}.movement_date AND ${a}.movement_date + 3
                          AND dv.deleted_at IS NULL AND dv.amount_in = ${a}.amount_out
                          AND (dv.raw_type = 'DS' OR dv.concept ~* '${RX_DEVOLUCION}')
-                         AND ${sqlNoEsDeOtraSalida('dv', a)})`;
+                         AND ${sqlNoEsDeOtraSalida('dv', a)}${de ? `
+                         AND NOT (dv.id::text = ${de.devolucion} AND ${a}.id::text <> ${de.salida})` : ''}))`;
+}
+/** `[PGP.260]` R1.3: la bitácora `rebotado` (alias `hd`) de una salida que regresó con un depósito elegido por una persona. */
+const SQL_ES_DEPOSITO = `hd.event = '${EVENTO_REBOTADO}' AND hd.detail -> 'banco' -> 'devolucion' ->> 'tipo' = 'deposito'`;
+/**
+ * `[PGP.260]` R1.3 — **La salida que se mandó a otra cuenta y regresó días después como un abono cualquiera.** El banco no la
+ * marca como devolución: la liga una persona al marcar el rebote. Sin plazo: esa salida no vuelve a pagar nada, aunque su
+ * pago ya se haya movido (cancelado). Por el id de la salida del libro (`a`).
+ */
+export function sqlRegresoConDeposito(a: string): string {
+  return `EXISTS (SELECT 1 FROM finance.payment_allocation_history hd
+                   WHERE hd.tenant_id = ${a}.tenant_id AND ${SQL_ES_DEPOSITO}
+                     AND hd.detail -> 'banco' -> 'salida' ->> 'id' = ${a}.id::text)`;
+}
+/**
+ * `[PGP.260]` R1.3 — La misma salida, en la descarga del banco (alias `a`), que no comparte id con el libro: se reconoce por
+ * cuenta, día e importe, **una línea por cada salida regresada**. Con dos transferencias iguales el mismo día y una sola
+ * regresada, la otra línea sigue contando como dinero que salió. `salida`: una que se sabe regresada antes de guardarla.
+ */
+export function sqlDescargaRegresoConDeposito(a: string, salida?: string): string {
+  const igual = (x: string) => `${x}.tenant_id = ${a}.tenant_id AND ${x}.bank_account_id = ${a}.bank_account_id
+                     AND ${x}.movement_date = ${a}.movement_date AND ${x}.amount_out = ${a}.amount_out`;
+  const marcadas = `FROM finance.payment_allocation_history hd
+                    JOIN finance.bank_movements sm ON sm.tenant_id = hd.tenant_id AND sm.id::text = hd.detail -> 'banco' -> 'salida' ->> 'id'
+                   WHERE ${SQL_ES_DEPOSITO} AND ${igual('sm')}`;
+  const lugar = `(SELECT count(*) FROM finance.bank_statement_lines g WHERE ${igual('g')} AND g.id <= ${a}.id)`;
+  const cuantas = `(SELECT count(DISTINCT sm.id) ${marcadas})`;
+  return `(EXISTS (SELECT 1 ${marcadas} AND ${lugar} <= ${cuantas})${salida ? `
+           OR EXISTS (SELECT 1 FROM finance.bank_movements sm WHERE sm.id::text = ${salida} AND ${igual('sm')}
+                         AND ${lugar} <= 1 + ${cuantas})` : ''})`;
 }
 /**
  * `[PGP.260]` **Una devolución ya marcada es de UNA salida** (la bitácora `rebotado` guarda las dos). Sin esto, si Tesorería
@@ -79,15 +110,19 @@ SELECT DISTINCT s.id::text AS id
     ON s.tenant_id = dv.tenant_id AND s.bank_account_id = dv.bank_account_id AND s.deleted_at IS NULL
    AND s.amount_out = dv.amount_in AND s.movement_date BETWEEN dv.movement_date - 3 AND dv.movement_date
    AND s.movement_date BETWEEN p.desde AND p.hasta
-   AND ${sqlNoEsDeOtraSalida('dv', 's')}`;
+   AND ${sqlNoEsDeOtraSalida('dv', 's')}
+UNION
+SELECT hd.detail -> 'banco' -> 'salida' ->> 'id'
+  FROM p JOIN finance.payment_allocation_history hd ON hd.tenant_id = p.t
+ WHERE ${SQL_ES_DEPOSITO}`;
 }
-/** Lo mismo para una salida de la descarga del banco (`finance.bank_statement_lines`) con alias `a`. */
-export function sqlDescargaNoDevuelta(a = 's'): string {
-  return `NOT EXISTS (SELECT 1 FROM finance.bank_statement_lines dv
+/** Lo mismo para una salida de la descarga del banco (`finance.bank_statement_lines`) con alias `a`. `salida`: ver {@link sqlDescargaRegresoConDeposito}. */
+export function sqlDescargaNoDevuelta(a = 's', salida?: string): string {
+  return `(NOT ${sqlDescargaRegresoConDeposito(a, salida)} AND NOT EXISTS (SELECT 1 FROM finance.bank_statement_lines dv
                        WHERE dv.tenant_id = ${a}.tenant_id AND dv.bank_account_id = ${a}.bank_account_id
                          AND dv.movement_date BETWEEN ${a}.movement_date AND ${a}.movement_date + 3
                          AND dv.amount_in = ${a}.amount_out
-                         AND dv.concept ~* '${RX_DEVOLUCION}')`;
+                         AND dv.concept ~* '${RX_DEVOLUCION}'))`;
 }
 /**
  * `[PGP.256]` La misma regla que `salidaAOtraCuenta` (`pago-por-el-banco.ts`), para el `WHERE` de una consulta: VERDADERO
