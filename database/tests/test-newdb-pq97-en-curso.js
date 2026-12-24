@@ -29,6 +29,10 @@
  *     El CEDIS vendió por última vez hace 10 días y NO lo detiene; la otra empresa vendió hace 8 en una 05 que esta
  *     empresa no tiene, y TAMPOCO (si contara, el corte sería H−9 y lo fijaría 05).
  *   El costo de P en 01 de la otra empresa es $999, en el mismo almacén y producto: si contara, el costo no sería $8.
+ *   D15, lo que falta se cuenta desde hoy: luego 02 deja de vender hoy (su última venta es de hace 2 días) y el corte
+ *     baja a H−3, fijado por 02. El año anterior P vendió $40 más en 01 en uno de los días entre ese corte y hoy (el
+ *     equivalente de H−2): desde hoy no entra, y F_resto sigue 0.4; desde el corte entraría y saldría (50+30+40)/200
+ *     = 0.6. Los 14 días siguen terminando en el corte: P vende 30 igual y su demanda sigue en 12.
  *   La huella cambia al mover una fecha SIN tocar updated_at y al desactivar la temporada.
  *
  * ⛔ Escribe (y revierte): no corre contra producción (`assertSafeTarget`). A mano, con `DATABASE_URL_NEW` apuntando a
@@ -208,6 +212,23 @@ correr(async () => {
       vista.cola_hasta === dia(d.cf, 59) && vista.totales?.sobra_dinero === 304 && vista.corte_lo_fija === '01', [vista.cola_hasta, vista.totales?.sobra_dinero]);
     check('un producto que no está en el catálogo de la Suite llega sin nombre (no se inventa)', vista.productos.every((p) => p.nombre === ''));
     check('la respuesta dice null, no 0, en lo no medido de S', vista.productos.some((p) => p.sku === S && p.existencia === null && p.existencia_dinero === null && p.sucursales.every((x) => x.falta === null)) && vista.totales?.por_decidir_sin_valor === 1);
+
+    // 8b · D15: una sucursal atrasa el corte. 02 no vende hoy (su última venta queda de hace 2 días) → corte H−3,
+    //      fijado por 02. El año anterior P vendió $40 en 01 en un día del hueco entre ese corte y hoy.
+    await trx.raw('RESET ROLE');
+    await trx('analytics.v_sellout_daily').where({ tenant_id: TENANT, warehouse_code: '02', business_date: d.h, sku: 'PQ97-R' }).del();
+    await trx('analytics.v_sellout_daily').insert([v(TENANT, '02', dia(d.h, -2), 'PQ97-R', 1, 1), v(TENANT, '01', dia(d.a_st, -7), P, 1, 40)]);
+    await trx.raw('SET LOCAL ROLE app_runtime');
+    await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [TENANT]);
+    const r2 = await R.leerEnCurso(trx, TENANT, sdId);
+    const e2 = r2.estado === 'listo' ? r2.enCurso : null;
+    check(`D15: con 02 atrasada el corte baja a ${dia(d.h, -3)} y lo fija 02`, e2 && e2.corte === dia(d.h, -3) && r2.quienDetiene === '02', [r2.estado, e2?.corte, r2.quienDetiene]);
+    check('D15: lo que falta del año anterior se cuenta desde el equivalente de hoy, no desde el día siguiente al corte',
+      e2?.ventanas.restoAnterior?.desde === dia(d.a_st, -5), e2?.ventanas.restoAnterior);
+    const lp2 = e2?.productos.find((p) => p.luz.sku === P)?.luz;
+    check('D15: lo vendido el año anterior en el hueco no entra: F_resto sigue 0.4 (no 0.6) y P sigue con venta 30 y demanda 12',
+      e2 && cerca(e2.factores.resto, 0.4) && cerca(e2.factores.cola, 0.2) && lp2?.ventaU14 === 30 && cerca(lp2?.demandaResto, 12),
+      e2 && [e2.factores, lp2?.ventaU14, lp2?.demandaResto]);
 
     // 9 · La huella cambia cuando cambia una fecha o la temporada (lo guardado deja de coincidir), aunque quien escribe
     //     no toque updated_at.

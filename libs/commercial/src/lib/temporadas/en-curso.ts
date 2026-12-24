@@ -179,10 +179,10 @@ export function armarCeldas(
 }
 
 /**
- * El último día de la cola (lo que se sigue vendiendo después del cierre, ya en remate). ⚠️ D14 SIN DECIDIR: hoy es el
+ * El último día de la cola (lo que se sigue vendiendo después del cierre, ya en remate). D14 (firmada el 23-dic): el
  * mismo plazo con el que `catalog.v_product_season_status` da por viva una temporada (`clearance_from` o el día después
- * del cierre, más 59 días). El Excel de Navidad 2026 contaba la cola sólo hasta el 2-feb. Si D14 la vuelve una fecha
- * de la temporada, este es el único lugar que cambia.
+ * del cierre, más 59 días). El Excel de Navidad 2026 contaba la cola sólo hasta el 2-feb. Volverla una fecha de cada
+ * temporada, que Compras confirma en el calendario, va en R2: este es el único lugar que cambia.
  */
 export function finDeLaCola(f: { readonly sale_to: string; readonly clearance_from: string | null }): string {
   const DIA = 86_400_000;
@@ -212,20 +212,22 @@ export interface EnCurso {
 
 /**
  * Todo junto, para una temporada-año. `asignaciones` son las de TODAS las temporadas vivas de estos productos (D12).
- * `null` = la temporada ya terminó para ese corte (pasó su cola).
+ * `hoy` es el día de la foto de existencia: desde ahí se cuenta lo que falta y la cola (D15).
+ * `null` = la temporada ya terminó (desde hoy ya no queda cola).
  */
 export function calcularEnCurso(entrada: {
   readonly seasonDateId: string;
   readonly este: FechasLuz;
   readonly anterior: FechasLuz | null;
   readonly corte: string;
+  readonly hoy: string;
   readonly confirmados: readonly string[];
   readonly porDecidir: readonly string[];
   readonly asignaciones: readonly Asignacion[];
   readonly armadas: CeldasArmadas;
 }): EnCurso | null {
   // Sin año anterior las ventanas de este año se calculan igual (14 días, la temporada); las del anterior no se usan.
-  const v = ventanasDelFactor(entrada.este, entrada.anterior ?? entrada.este, entrada.corte);
+  const v = ventanasDelFactor(entrada.este, entrada.anterior ?? entrada.este, entrada.corte, entrada.hoy);
   if (!v) return null;
   const conAnterior = entrada.anterior !== null;
   const mismas = conAnterior ? mismasSucursales(entrada.armadas.dosAnios) : new Set<string>();

@@ -132,7 +132,7 @@ describe('calcularEnCurso', () => {
     { almacen: '01', sku: 'y', existencia: 10, costo: 3 }, { almacen: '01', sku: 'p', existencia: 7, costo: 4 },
   ];
   const armadas = armarCeldas(red, new Set(['x', 'y']), ventas, [], existencias, []);
-  const base = { seasonDateId: 'aqui', este, anterior, corte: '2026-12-20', confirmados: ['x', 'y'], porDecidir: ['p', 'x'], armadas };
+  const base = { seasonDateId: 'aqui', este, anterior, corte: '2026-12-20', hoy: '2026-12-21', confirmados: ['x', 'y'], porDecidir: ['p', 'x'], armadas };
 
   it('factores sólo de las mismas sucursales, y un producto en dos temporadas no suma aquí (D12)', () => {
     const r = calcularEnCurso({ ...base, asignaciones: [
@@ -172,6 +172,15 @@ describe('calcularEnCurso', () => {
   });
 
   it('pasada la cola, no hay «En curso»', () => {
-    expect(calcularEnCurso({ ...base, corte: '2027-02-02', asignaciones: [] })).toBeNull();
+    expect(calcularEnCurso({ ...base, corte: '2027-02-02', hoy: '2027-02-03', asignaciones: [] })).toBeNull();
+  });
+
+  it('D15: con el corte atrasado y hoy después del fin de la venta, ya no falta venta (F_resto 0, no 0.5)', () => {
+    // Corte 20-dic (una sucursal atrasada), hoy 26-dic: lo que faltaba de la venta (21–24) ya salió de la existencia.
+    const r = calcularEnCurso({ ...base, hoy: '2026-12-26', asignaciones: [] });
+    expect(r?.ventanas.restoAnterior).toBeNull();
+    expect(r?.factores).toEqual({ resto: 0, cola: 0.25 });
+    // x: demanda 20 · 0 = 0; oferta 30 → sobra 30 a $2 = 60. Con la regla anterior (desde el 21) serían 20 → $40.
+    expect(r?.productos.find((p) => p.luz.sku === 'x')?.luz.sobraDinero).toBe(60);
   });
 });

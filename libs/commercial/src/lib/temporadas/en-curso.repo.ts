@@ -292,6 +292,8 @@ export type ResultadoEnCurso =
  */
 export interface FijoParaComparar {
   readonly corte?: string;
+  /** El día desde el que se cuenta lo que falta (D15). Con `corte` + 1 da la regla del Excel de Navidad 2026. */
+  readonly hoy?: string;
   readonly colaHasta?: string;
   readonly colaHastaAnterior?: string;
 }
@@ -337,7 +339,9 @@ export async function leerEnCurso(
   const skus = [...new Set([...productos.confirmados, ...productos.porDecidir])];
   // Las ventanas van antes de leer: con ellas se acota la lectura del sell-out. Sin año anterior se piden contra
   // este mismo año y las del anterior no se leen (`conAnterior`), igual que en `calcularEnCurso`.
-  const v = ventanasDelFactor(cabecera.este, cabecera.anterior ?? cabecera.este, corte);
+  // Lo que falta y la cola se cuentan desde hoy, el día de la existencia que se lee abajo (D15).
+  const hoy = fijo.hoy ?? cabecera.hoy;
+  const v = ventanasDelFactor(cabecera.este, cabecera.anterior ?? cabecera.este, corte, hoy);
   if (!v) return { estado: 'terminada', cabecera, corte };
   const conAnterior = cabecera.anterior !== null;
   const ventas = await medir('ventas', () => leerVentas(trx, tenant, skus, v, conAnterior));
@@ -350,7 +354,7 @@ export async function leerEnCurso(
   const transitos = await medir('transito', () => leerTransito(trx, tenant, skus));
   const armadas = armarCeldas(red, new Set(productos.confirmados), ventas, impuestos, existencias, transitos);
   const enCurso = calcularEnCurso({
-    seasonDateId, este: cabecera.este, anterior: cabecera.anterior, corte,
+    seasonDateId, este: cabecera.este, anterior: cabecera.anterior, corte, hoy,
     confirmados: productos.confirmados, porDecidir: productos.porDecidir, asignaciones: productos.asignaciones, armadas,
   });
   if (!enCurso) return { estado: 'terminada', cabecera, corte };

@@ -470,7 +470,7 @@ export interface LuzEnCurso {
   readonly en_camino: number;
   /** Lo que vendió en los 14 días que terminan en el corte. */
   readonly venta_u14: number;
-  /** Lo que se espera vender en lo que falta de la venta y en la cola (`null` = sin factor). */
+  /** Lo que se espera vender, desde `hoy` (D15), en lo que falta de la venta y en la cola (`null` = sin factor). */
   readonly demanda_resto: number | null;
   readonly demanda_cola: number | null;
   /** Precio de venta por unidad (14 días o la temporada) y costo por unidad; `null` = sin dato. */
@@ -532,7 +532,10 @@ export interface EnCursoTemporada {
   readonly corte_lo_fija: string | null;
   /** `false` = no hay fechas del año anterior: no hay factores y las luces salen sin medir. */
   readonly con_anterior: boolean;
-  /** Qué parte de la venta de los últimos 14 días falta por venderse en la temporada y en la cola (año anterior). */
+  /**
+   * Qué parte de la venta de los últimos 14 días falta por venderse, desde `hoy`, en la temporada y en la cola (año
+   * anterior). Desde `hoy` y no desde el corte (D15): la existencia es la de hoy.
+   */
   readonly factores: { readonly resto: number | null; readonly cola: number | null };
   /** Las ventanas con que se midieron los factores (este año y el anterior). `null` si no hubo corte. */
   readonly ventanas: {

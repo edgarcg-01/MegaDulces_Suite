@@ -277,7 +277,7 @@ describe('ventanasDelFactor', () => {
     const v = ventanasDelFactor(
       { sale_from: '2026-10-20', sale_to: '2026-12-24', colaHasta: '2027-02-02' },
       { sale_from: '2025-10-20', sale_to: '2025-12-24', colaHasta: '2026-02-02' },
-      '2026-12-20',
+      '2026-12-20', '2026-12-21',
     );
     expect(v).toEqual({
       u14: { desde: '2026-12-07', hasta: '2026-12-20' },
@@ -294,7 +294,7 @@ describe('ventanasDelFactor', () => {
     const v = ventanasDelFactor(
       { sale_from: '2027-03-01', sale_to: '2027-03-28', colaHasta: '2027-04-30' },
       { sale_from: '2026-03-09', sale_to: '2026-04-05', colaHasta: '2026-05-08' },
-      '2027-03-20',
+      '2027-03-20', '2027-03-21',
     );
     expect(v?.u14Anterior).toEqual({ desde: '2026-03-15', hasta: '2026-03-28' });
     expect(v?.restoAnterior).toEqual({ desde: '2026-03-29', hasta: '2026-04-05' });
@@ -306,7 +306,7 @@ describe('ventanasDelFactor', () => {
     const v = ventanasDelFactor(
       { sale_from: '2027-01-05', sale_to: '2027-02-14', colaHasta: '2027-04-14' },
       { sale_from: '2026-01-05', sale_to: '2026-02-14', colaHasta: '2026-04-14' },
-      '2027-03-31',
+      '2027-03-31', '2027-04-01',
     );
     expect(v?.restoAnterior).toBeNull();
     expect(v?.colaAnterior).toEqual({ desde: '2026-04-01', hasta: '2026-04-14' });
@@ -322,8 +322,42 @@ describe('ventanasDelFactor', () => {
     expect(ventanasDelFactor(
       { sale_from: '2027-01-05', sale_to: '2027-02-14', colaHasta: '2027-04-14' },
       { sale_from: '2026-01-05', sale_to: '2026-02-14', colaHasta: '2026-04-14' },
-      '2027-04-14',
+      '2027-04-14', '2027-04-15',
     )).toBeNull();
+  });
+
+  // D15 (firmada el 23-dic): lo que falta y la cola se cuentan desde hoy, el día de la foto de existencia.
+  const NAV = { sale_from: '2026-10-20', sale_to: '2026-12-24', colaHasta: '2027-02-02' };
+  const NAV_ANT = { sale_from: '2025-10-20', sale_to: '2025-12-24', colaHasta: '2026-02-02' };
+
+  it('D15: una sucursal atrasa el corte: los 14 días terminan en el corte y lo que falta se cuenta desde hoy', () => {
+    // Corte 18-dic, hoy 21-dic: el 19 y el 20 ya se vendieron y ya salieron de la existencia de hoy.
+    const v = ventanasDelFactor(NAV, NAV_ANT, '2026-12-18', '2026-12-21');
+    expect(v).toEqual({
+      u14: { desde: '2026-12-05', hasta: '2026-12-18' },
+      u14Anterior: { desde: '2025-12-05', hasta: '2025-12-18' },
+      restoAnterior: { desde: '2025-12-21', hasta: '2025-12-24' },
+      colaAnterior: { desde: '2025-12-25', hasta: '2026-02-02' },
+      temporada: { desde: '2026-10-20', hasta: '2026-12-18' },
+      temporadaAnterior: { desde: '2025-10-20', hasta: '2025-12-18' },
+    });
+  });
+
+  it('D15: si hoy ya pasó el fin de la venta, ya no falta venta aunque el corte sea de antes', () => {
+    const v = ventanasDelFactor(NAV, NAV_ANT, '2026-12-22', '2026-12-26');
+    expect(v?.restoAnterior).toBeNull();
+    expect(v?.colaAnterior).toEqual({ desde: '2025-12-26', hasta: '2026-02-02' });
+    expect(v?.u14).toEqual({ desde: '2026-12-09', hasta: '2026-12-22' });
+  });
+
+  it('D15: si desde hoy ya no queda cola, la temporada terminó aunque el corte sea de antes', () => {
+    expect(ventanasDelFactor(NAV, NAV_ANT, '2027-02-01', '2027-02-03')).toBeNull();
+    // El último día de la cola todavía cuenta.
+    expect(ventanasDelFactor(NAV, NAV_ANT, '2027-01-30', '2027-02-02')?.colaAnterior).toEqual({ desde: '2026-02-02', hasta: '2026-02-02' });
+  });
+
+  it('un hoy que no va adelante del corte no cuenta el corte dos veces: se cuenta desde el día siguiente', () => {
+    expect(ventanasDelFactor(NAV, NAV_ANT, '2026-12-20', '2026-12-20')?.restoAnterior).toEqual({ desde: '2025-12-21', hasta: '2025-12-24' });
   });
 });
 
@@ -331,7 +365,7 @@ describe('factores y mismas sucursales', () => {
   const v = ventanasDelFactor(
     { sale_from: '2026-10-20', sale_to: '2026-12-24', colaHasta: '2027-02-02' },
     { sale_from: '2025-10-20', sale_to: '2025-12-24', colaHasta: '2026-02-02' },
-    '2026-12-20',
+    '2026-12-20', '2026-12-21',
   ) as NonNullable<ReturnType<typeof ventanasDelFactor>>;
 
   it('mismas = las que vendieron la temporada los dos años', () => {

@@ -335,7 +335,10 @@ export interface VentanasFactor {
   /** Los 14 días de este año que terminan en el corte, y los del año anterior que les corresponden. */
   readonly u14: Ventana;
   readonly u14Anterior: Ventana;
-  /** Lo que falta de la venta (vacío desde que terminó) y la cola que queda, en el año anterior. */
+  /**
+   * Lo que falta de la venta (vacío desde que terminó) y la cola que queda, en el año anterior, contados DESDE HOY
+   * (D15): la existencia es la de hoy, así que lo vendido entre el corte y hoy ya salió de ella y no se pide otra vez.
+   */
   readonly restoAnterior: Ventana | null;
   readonly colaAnterior: Ventana | null;
   /** Lo que va de la temporada este año y lo mismo el anterior: el precio de respaldo y qué sucursales vendieron. */
@@ -348,23 +351,28 @@ const aDia = (s: string): number => Date.parse(`${s}T00:00:00Z`) / DIA;
 const aFecha = (d: number): string => new Date(d * DIA).toISOString().slice(0, 10);
 
 /**
- * Las ventanas con que se calculan los factores para un corte (el último día completo). El año anterior se alinea por
- * la DISTANCIA AL FIN DE LA VENTA (en temporadas de fecha fija es el mismo día del calendario; en las que se mueven,
- * el mismo día de la temporada). Desde que terminó la venta, «lo que falta» queda vacío (F_resto = 0) y la cola sólo
- * cuenta los días que quedan (crítica de Codex 2.5). `null` = la temporada ya terminó para ese corte.
+ * Las ventanas con que se calculan los factores. Los 14 días terminan en el corte (el último día completo de toda la
+ * red); lo que falta y la cola se cuentan desde HOY, el día de la foto de existencia (D15, firmada el 23-dic): si una
+ * sucursal atrasa el corte, los días entre el corte y hoy ya se vendieron y ya salieron de la existencia, y contarlos
+ * como demanda los pediría dos veces. Con la red al día el corte es ayer y las dos reglas dan lo mismo. El año anterior
+ * se alinea por la DISTANCIA AL FIN DE LA VENTA (en temporadas de fecha fija es el mismo día del calendario; en las que
+ * se mueven, el mismo día de la temporada). Desde que terminó la venta, «lo que falta» queda vacío (F_resto = 0) y la
+ * cola sólo cuenta los días que quedan (crítica de Codex 2.5). `null` = ya no queda nada por vender desde hoy.
  */
-export function ventanasDelFactor(este: FechasLuz, anterior: FechasLuz, corte: string): VentanasFactor | null {
+export function ventanasDelFactor(este: FechasLuz, anterior: FechasLuz, corte: string, hoy: string): VentanasFactor | null {
   const c = aDia(corte);
+  // Desde hoy, y nunca antes del día siguiente al corte (si `hoy` llegara atrasado, no se cuenta dos veces el corte).
+  const inicio = Math.max(c + 1, aDia(hoy));
   const fin = aDia(este.sale_to);
   const finAnt = aDia(anterior.sale_to);
   const colaFin = aDia(este.colaHasta);
   const colaFinAnt = aDia(anterior.colaHasta);
-  if (c >= colaFin) return null;
+  if (inicio > colaFin) return null;
   const alAnterior = (d: number): number => finAnt - (fin - d);
   const u14 = { desde: aFecha(c - 13), hasta: aFecha(c) };
   const u14Anterior = { desde: aFecha(alAnterior(c - 13)), hasta: aFecha(alAnterior(c)) };
-  const restoAnterior = c < fin ? { desde: aFecha(alAnterior(c + 1)), hasta: anterior.sale_to } : null;
-  const inicioCola = Math.max(fin + 1, c + 1);
+  const restoAnterior = inicio <= fin ? { desde: aFecha(alAnterior(inicio)), hasta: anterior.sale_to } : null;
+  const inicioCola = Math.max(fin + 1, inicio);
   const colaAnterior = inicioCola <= colaFin && alAnterior(inicioCola) <= colaFinAnt
     ? { desde: aFecha(alAnterior(inicioCola)), hasta: aFecha(colaFinAnt) }
     : null;
