@@ -147,7 +147,7 @@ const dmy = (v: string | null | undefined): string => {
                       <div class="gc-liq-grid">
                         <div>
                           <h4 class="gc-sub-h">Lo que se espera</h4>
-                          <div class="gc-kv"><span>Documentos de Kepler entregados, con impuestos ({{ p.delivered }})</span><b class="num">{{ money(p.documents_total) }}</b></div>
+                          <div class="gc-kv"><span>Documentos de Kepler entregados ({{ p.delivered }})</span><b class="num">{{ money(p.documents_total) }}</b></div>
                           @if ((p.by_branch?.length ?? 0) > 1) {
                             @for (b of p.by_branch; track b.branch) {
                               <div class="gc-kv gc-kv-sub"><span>Cobrado en el Kepler de {{ b.branch }} {{ b.branch_name || '' }} ({{ b.delivered }})@if (b.documents_without_total) { · {{ b.documents_without_total }} sin total }</span><span class="num">{{ money(b.documents_total) }}</span></div>
@@ -159,17 +159,7 @@ const dmy = (v: string | null | undefined): string => {
                           @for (t of p.transfers; track t.order_code) {
                             <div class="gc-kv gc-kv-sub"><span><span class="mono">{{ t.order_code }}</span> · {{ t.customer_name || '—' }} · ref. <span class="mono">{{ t.ref || '—' }}</span></span><span class="num">{{ money(t.amount) }}</span></div>
                           }
-                          @for (m of mediosEntrega; track m) {
-                            @if (declarado(p, m); as dv) { <div class="gc-kv"><span>{{ medioTxt(m).label }}</span><b class="num">{{ money(dv) }}</b></div> }
-                          }
                           <div class="gc-kv gc-kv-tot"><span>Efectivo declarado al entregar</span><b class="num">{{ money(p.declared_cash) }}</b></div>
-                          @if (p.declared_expenses) {
-                            <div class="gc-kv"><span>Gastos de ruta</span><b class="num">−{{ money(p.declared_expenses) }}</b></div>
-                            @for (x of p.expenses; track x.id) {
-                              <div class="gc-kv gc-kv-sub"><span>{{ x.concept }} · <a class="gc-link" [href]="x.photo_url" target="_blank" rel="noopener" [attr.aria-label]="'Ver comprobante de ' + x.concept">Ver comprobante</a></span><span class="num">{{ money(x.amount) }}</span></div>
-                            }
-                            <div class="gc-kv"><span><b>{{ p.declared_cash < p.declared_expenses ? 'Gastó de más sobre su efectivo' : 'Efectivo que debe traer' }}</b></span><b class="num">{{ money(abs(p.declared_cash - p.declared_expenses)) }}</b></div>
-                          }
                           <div class="gc-kv"><span>Documentos − lo declarado</span><span class="num">{{ money(p.pending_collection) }}</span></div>
                           @if (!p.rules && p.unexplained_difference !== 0) {
                             <p class="gc-bad">Hay {{ money(abs(p.unexplained_difference)) }} entre lo que cobró Kepler y lo que se declaró en pedidos entregados «completo»: explícalo en la nota.</p>
@@ -469,11 +459,10 @@ export class AlmacenPreventaGuiasComponent implements OnInit {
 
   /** `[MCP.79]` R2 Lo que la vendedora declaró de un medio al entregar, para ponerlo junto a lo que cuenta la cajera. */
   declarado(p: LoadGuideLiquidationPreview, k: string): number | null {
-    const v = k === 'transferencia' ? p.declared_transfer : k === 'retiros' ? p.declared_expenses : (p.declared_media as Record<string, number> | undefined)?.[k];
+    const v = k === 'transferencia' ? p.declared_transfer : (p.declared_media as Record<string, number> | undefined)?.[k];
     return v ? v : null;
   }
   readonly dmy = dmy;
-  readonly mediosEntrega = MEDIOS_EN_ENTREGA;
 
   readonly fecha = signal(hoyMx());
   readonly loading = signal(false);
@@ -723,7 +712,6 @@ export class AlmacenPreventaGuiasComponent implements OnInit {
       notes: nota || undefined,
       expected_declared_cash: p.declared_cash,
       expected_declared_transfer: p.declared_transfer,
-      ...(p.declared_expenses ? { expected_declared_expenses: p.declared_expenses } : {}),
       // [MCP.79] Con reglas del servidor, se cuadra contra Kepler; la incidencia sólo si no cuadra.
       ...(p.rules
         ? {

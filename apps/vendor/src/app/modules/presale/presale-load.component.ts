@@ -6,9 +6,9 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EMPTY, Subject, Subscription, catchError, forkJoin, of, switchMap, timer } from 'rxjs';
 import { SelectModule } from 'primeng/select';
 import { coincideBusqueda, normalizarBusqueda } from '@megadulces/ui-web';
-import { MEDIO_EN_ENTREGA_TXT, hojaConGastos, importeEstricto, sumaMedios, warehouseName } from '@megadulces/contracts';
+import { MEDIO_EN_ENTREGA_TXT, hojaDeLiquidacion, importeEstricto, sumaMedios, warehouseName } from '@megadulces/contracts';
 import type {
-  HojaConGastos,
+  HojaLiquidacion,
   LoadGuide,
   MedioEnEntrega,
   MediosDeclarados,
@@ -20,7 +20,6 @@ import type {
   PresaleOrderRow,
   PresaleStage,
 } from '@megadulces/contracts';
-import { PresaleGastosComponent } from './presale-gastos.component';
 import { PresaleLoadService, type SucursalDeReparto } from './presale-load.service';
 import { esSinSenal } from '../../core/http/sin-senal';
 import { separar } from './rezagados.util';
@@ -70,7 +69,7 @@ const dm = (v: string | null | undefined): string => {
   selector: 'app-presale-load',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, SelectModule, PresaleGastosComponent],
+  imports: [CommonModule, FormsModule, SelectModule],
   template: `
     <div class="pl" [class.pl-dentro]="enPedidos()">
       @if (!enPedidos()) {
@@ -196,12 +195,8 @@ const dm = (v: string | null | undefined): string => {
               </div>
               @if (g.status !== 'abierta' && hojas().get(g.id); as h) {
                 <details class="pl-hoja">
-                  <summary>Mi hoja de liquidación · entregas <b class="num">{{ money(h.cobrado - h.gastos.total) }}</b></summary>
-                  <div class="pl-hoja-r"><span>{{ h.gastos.total ? 'Efectivo que cobraste' : 'Efectivo' }}</span><b class="num">{{ money(h.efectivo) }}</b></div>
-                  @if (h.gastos.total) {
-                    <div class="pl-hoja-r"><span>Gastos de ruta · {{ h.gastos.cuantos }}</span><b class="num">−{{ money(h.gastos.total) }}</b></div>
-                    <div class="pl-hoja-r pl-hoja-t"><span>{{ h.efectivo_a_entregar < 0 ? 'Gastaste de más sobre tu efectivo' : 'Efectivo que entregas' }}</span><b class="num">{{ money(h.efectivo_a_entregar < 0 ? -h.efectivo_a_entregar : h.efectivo_a_entregar) }}</b></div>
-                  }
+                  <summary>Mi hoja de liquidación · entregas <b class="num">{{ money(h.cobrado) }}</b></summary>
+                  <div class="pl-hoja-r"><span>Efectivo</span><b class="num">{{ money(h.efectivo) }}</b></div>
                   @if (h.transferencia.total) { <div class="pl-hoja-r"><span>Transferencias · {{ h.transferencia.pedidos }}</span><b class="num">{{ money(h.transferencia.total) }}</b></div> }
                   @for (m of mediosHoja; track m) {
                     @if (h.medios[m].total) { <div class="pl-hoja-r"><span>{{ medioHoja(m) }} · {{ h.medios[m].pedidos }}</span><b class="num">{{ money(h.medios[m].total) }}</b></div> }
@@ -212,9 +207,6 @@ const dm = (v: string | null | undefined): string => {
                   @if (h.por_entregar) { <p class="pl-src">Te {{ h.por_entregar === 1 ? 'falta 1 pedido' : 'faltan ' + h.por_entregar + ' pedidos' }} por entregar: la hoja cambia al entregarlos.</p> }
                   <p class="pl-src">Es lo que dices que cobraste. En caja cuentan lo que entregas y lo comparan contra los tickets de Kepler.</p>
                 </details>
-              }
-              @if (enPedidos() && g.status !== 'abierta' && (d.expenses_enabled || g.expenses?.length)) {
-                <app-presale-gastos [guia]="g" [sucursal]="sucursal()" (guardado)="aplicar($event)"></app-presale-gastos>
               }
         </ng-template>
 
@@ -577,7 +569,7 @@ export class PresaleLoadComponent implements OnInit {
     (this.data()?.payment_media ?? []).filter((m): m is MedioEnEntrega => m in MEDIO_EN_ENTREGA_TXT));
   readonly mediosHoja: MedioEnEntrega[] = ['tarjeta', 'creditos', 'cheques'];
   /** La hoja de cada guía: lo que entrega en caja, por medio. Una sola suma, la de contracts. */
-  readonly hojas = computed(() => new Map([...(this.data()?.mine ?? []), ...(this.guiasHalladas()?.data ?? [])].map((g) => [g.id, hojaConGastos(g.orders, g.expenses)] as const)));
+  readonly hojas = computed(() => new Map([...(this.data()?.mine ?? []), ...(this.guiasHalladas()?.data ?? [])].map((g) => [g.id, hojaDeLiquidacion(g.orders)] as const)));
   /** Los importes por medio, ya validados. `mal` = alguno no es un importe. */
   readonly mediosNum = computed<{ ok: MediosDeclarados; mal: boolean }>(() => {
     const ok: MediosDeclarados = {};
@@ -901,9 +893,9 @@ export class PresaleLoadComponent implements OnInit {
   }
 
   /** Lo que dice la hoja contra los tickets de Kepler. Con un ticket sin total no se afirma nada (ADR-056). */
-  veredictoHoja(h: HojaConGastos): string {
+  veredictoHoja(h: HojaLiquidacion): string {
     if (h.diferencia === null) return 'No se puede comparar: ' + h.tickets_sin_total + (h.tickets_sin_total === 1 ? ' ticket no trae' : ' tickets no traen') + ' total en Kepler.';
-    if (h.diferencia === 0) return h.gastos.total ? 'Lo que cobraste cuadra con tus tickets.' : 'Lo que entregas cuadra con tus tickets.';
+    if (h.diferencia === 0) return 'Lo que entregas cuadra con tus tickets.';
     return h.diferencia < 0 ? 'Te faltan ' + money(-h.diferencia) + ' contra tus tickets.' : 'Llevas ' + money(h.diferencia) + ' de más contra tus tickets.';
   }
 
@@ -1042,7 +1034,7 @@ export class PresaleLoadComponent implements OnInit {
     return v === null || v === undefined || String(v).trim() === '';
   }
 
-  aplicar(d: PresaleFieldResponse): void {
+  private aplicar(d: PresaleFieldResponse): void {
     this.data.set(d);
     this.loading.set(false);
     this.cambiando.set(false);
