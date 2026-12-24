@@ -24,7 +24,7 @@ import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { CajaDeAhorroService } from '../caja-de-ahorro.service';
 import { pesos } from '../caja-de-ahorro-formato';
 import {
-  altaDesdeLaLista, avisoDeNoSocios, centavosDePesos, cuotaEnPalabras, cuotaPropuestaPara,
+  altaDesdeLaLista, avisoDeNoSocios, centavosDePesos, cuotaAlCambiarDePersona, cuotaEnPalabras, cuotaPropuestaPara,
   personasParaInscribir, porInscribirVisibles,
   porQueNoSePuedeCambiar, primerCampoVacio, queLeFaltaAlAlta, semanaCorta,
   sociosVisibles, type AltaDeSocio,
@@ -415,7 +415,7 @@ import {
                 [style]="{ width: '30rem' }" [draggable]="false" (onShow)="enfocarAlta()">
         <div class="pd-form">
           <label for="pd-emp">Persona</label>
-          <p-select inputId="pd-emp" [options]="personas()" optionLabel="nombre" optionValue="employeeCode"
+          <p-select inputId="pd-emp" [options]="opcionesDelAlta()" optionLabel="nombre" optionValue="employeeCode"
                     [filter]="true" filterBy="nombre,employeeCode" appendTo="body"
                     [ngModel]="altaEmpleado() || null" (ngModelChange)="escogerPersona($event)"
                     placeholder="Busca por nombre o clave" emptyFilterMessage="Nadie con ese nombre en la nómina"
@@ -594,10 +594,24 @@ export class RhCajaDeAhorroPadronComponent {
   }));
   /** `[CAH.1.0e]` De quién se escoge al inscribir: la nómina vigente que no es socia, por nombre. */
   readonly personas = computed(() => personasParaInscribir(this.padron()));
+  /**
+   * Las opciones del selector del alta. ⛔ Si se entró por «Inscribir» de una fila cuya persona no
+   * está en la lista de nómina (de baja, o sin nombre ahí), se agrega esa fila: el campo tiene que
+   * mostrar a quien se va a mandar, nunca quedar vacío con una clave escondida detrás. El servidor
+   * dice después si se puede inscribir.
+   */
+  readonly opcionesDelAlta = computed(() => {
+    const lista = this.personas();
+    const code = this.altaEmpleado().trim();
+    const fila = this.porInscribirTodas();             // se lee SIEMPRE: si no, no recalcula
+    if (!code || lista.some((p) => p.employeeCode === code)) return lista;
+    const f = fila.find((x) => x.employeeCode === code);
+    return f ? [{ employeeCode: f.employeeCode, nombre: f.nombre }, ...lista] : lista;
+  });
   /** A quién se inscribe: el diálogo lo nombra en vez de mostrar sólo la clave. */
   readonly altaNombre = computed(() => {
     const code = this.altaEmpleado().trim();
-    const lista = this.personas();                     // se lee SIEMPRE: si no, no recalcula
+    const lista = this.opcionesDelAlta();              // se lee SIEMPRE: si no, no recalcula
     return code ? (lista.find((f) => f.employeeCode === code)?.nombre ?? '') : '';
   });
 
@@ -683,13 +697,18 @@ export class RhCajaDeAhorroPadronComponent {
   escogerPersona(empleado: string | null): void {
     this.altaEmpleado.set(empleado ?? '');
     const propuesta = empleado ? cuotaPropuestaPara(empleado, this.padron()) : '';
-    if (propuesta && !this.altaCuota().trim()) this.altaCuota.set(propuesta);
+    this.altaCuota.set(cuotaAlCambiarDePersona(this.altaCuota(), this.cuotaPropuesta, propuesta));
+    this.cuotaPropuesta = propuesta;
   }
+
+  /** La última cuota que propuso el sistema: la que se reemplaza si la persona cambia de socia. */
+  private cuotaPropuesta = '';
 
   private llenarAlta(a: AltaDeSocio): void {
     this.altaEmpleado.set(a.empleado);
     this.altaDesde.set(a.desde);
     this.altaCuota.set(a.cuota);
+    this.cuotaPropuesta = a.cuota;
     this.altaAutoridad.set(a.autoridad);
     this.alta.set(true);
   }

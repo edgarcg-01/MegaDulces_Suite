@@ -124,6 +124,17 @@ export function cuotaPropuestaPara(empleado: string, p: PadronDelFondoHttp | nul
 }
 
 /**
+ * `[CAH.1.0e]` La cuota al cambiar de persona en el alta. ⛔ Lo que PROPUSO el sistema para la persona
+ * anterior no es de la nueva: se reemplaza por la propuesta de la nueva (o se vacía si no tiene). Lo
+ * que la persona TECLEÓ —distinto de lo propuesto— no se pisa. Lo cazó la auditoría del 2026-12-23:
+ * escoger a A (200.00) y cambiar a B dejaba 200.00 como cuota de B.
+ */
+export function cuotaAlCambiarDePersona(actual: string, propuestaAnterior: string, propuestaNueva: string): string {
+  const tecleado = actual.trim();
+  return !tecleado || tecleado === propuestaAnterior.trim() ? propuestaNueva : actual;
+}
+
+/**
  * A dónde va el foco al abrir el alta: al primer campo que falta, en el orden del formulario; si
  * no falta ninguno, al botón «Inscribir», para que baste Enter. Son los `id` de la plantilla.
  */
