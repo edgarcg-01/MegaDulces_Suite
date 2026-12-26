@@ -43,6 +43,8 @@ git worktree remove .claude/worktrees/<tema> && git branch -D <tema>            
   *Cifra: un commit sin pathspec borró 4,887 archivos.*
 - **Todo entra por PR contra `main`, también lo de Edgar**: uno por sesión, no por commit, y nunca apilado sobre otra
   rama, porque ahí no corre el CI. Lo urgente que pide Edgar puede ir directo a `main`. El auto-merge está apagado.
+- **Cada dev mergea su PR** con todos los jobs en verde (menos Caja). Si toca un archivo de [`CODEOWNERS`](.github/CODEOWNERS)
+  (migraciones, Kepler, permisos, CI, `ops/`), espera la aprobación de Edgar. ⛔ Mergear es desplegar: en veda no se mergea.
 - **PR chico:** arriba de 400 líneas sin contar pruebas, se parte o el PR dice por qué no.
 - **Con `main` en rojo no entra nada nuevo, sólo el arreglo.** *Cifra: `Lint & test` pasó 45 corridas seguidas en rojo.*
   Se lee por job, porque GitHub marca «success» con ése caído. `Caja General · base real` no cuenta (Edgar, 2026-12-24).

@@ -5474,11 +5474,16 @@ Medido del 9 al 24 de diciembre de 2026:
   interruptor, su tope y su bitácora, y se enciende por escalera.
 - **D5.** `ONBOARDING.md` es el único documento de llegada. Reemplaza a `CLAUDE_ONBOARDING.md` y a
   `TEAM_WORKING_MODEL.md`. Su §8.0b pasa íntegra a `docs/PROTOCOLO_DEL_PR.md`, con la misma numeración.
+- **D6.** Desde el 2026-12-29 cada dev mergea su PR con todos los jobs en verde, menos Caja. Lo que toca un archivo de
+  `.github/CODEOWNERS` (migraciones, escritura en Kepler, permisos, CI y `ops/`) espera la aprobación de Edgar. Del 9 al 24
+  de diciembre, 59 de 184 commits de los devs tocaron esas zonas. El dueño por omisión (`*`) se quita: con él, exigir la
+  aprobación en GitHub la pediría en todos los PR. Nadie recibe acceso al servidor: las migraciones las aplica Edgar, y un
+  error se deshace con un PR que lo revierte.
 
 ### Pendiente de decidir
 
-- Que `Lint & test` frene el sello, y el auto-merge con lo delicado (migraciones, Kepler, permisos y CI) esperando el
-  visto de Edgar. Hoy los dos están apagados.
+- Que GitHub exija la aprobación de D6 y que `Lint & test` esté en verde para mergear. Hoy D6 se cumple a mano.
+- Que `Lint & test` frene el sello, y encender el auto-merge. Hoy los dos están apagados.
 - Quién es dueño de PQ y de PGP, y quién sube cada escalón de Kepler.
 
 ### Alternativas rechazadas

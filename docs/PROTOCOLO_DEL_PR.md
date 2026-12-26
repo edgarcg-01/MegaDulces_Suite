@@ -363,3 +363,7 @@ La explicación sin medir empujaba a un arreglo más grande (reescribir 64 etiqu
 
 > 🤖 Los comentarios de `nx-cloud` («AI Fix») en los PR son ruido del bot (la organización de Nx Cloud está deshabilitada): no son feedback ni hay que atenderlos.
 
+**143. Al pasar una tarjeta del Tablero (privado) a un doc del repo (público): fuera nombres, cuentas y hallazgos de seguridad abiertos, y antes se busca si el código del item ya existe.** *Origen: `[MS.9]`, tarjetas #35, #98 y #118.* La #98 traía 35 nombres con su cuenta y el detalle de hallazgos de seguridad abiertos de la Bitácora de Apps Script, que sigue en uso. Además, el código MS.9 ya figuraba en el post-MVP de octubre con otro significado. **Cómo:**
+- nombres y cuentas pasan a puesto y conteo, con «en la tarjeta» donde haga falta;
+- un hallazgo de seguridad abierto se nombra («hay hallazgos; están en la tarjeta») sin describirlo;
+- `git grep -n "<código>" -- docs` antes de usar un código en el repo; si ya existía, se anota en los dos lugares.
