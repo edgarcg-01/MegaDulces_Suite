@@ -6,6 +6,7 @@ import type {
   PresaleDeliverRequest,
   PresaleFieldOrderDetail,
   PresaleFieldResponse,
+  PresaleGuideSearchResponse,
   PresaleNotDeliveredRequest,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
@@ -33,6 +34,11 @@ export class PresaleLoadService {
 
   campo(sucursal?: string | null): Observable<PresaleFieldResponse> {
     return this.http.get<PresaleFieldResponse>(this.base, this.params(sucursal));
+  }
+
+  /** `[MCP.84]` Mis guías de cualquier día que coinciden con lo escrito. */
+  buscarGuias(q: string): Observable<PresaleGuideSearchResponse> {
+    return this.http.get<PresaleGuideSearchResponse>(`${this.base}/guides`, { params: { q } });
   }
 
   cargar(orderIds: string[], sucursal?: string | null): Observable<PresaleFieldResponse> {
