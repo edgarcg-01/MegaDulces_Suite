@@ -119,8 +119,8 @@ describe('ICR.UI.18 · candados en la pantalla', () => {
   });
   it('esperando el corte sin anaquel se pliegan el campo y la instrucción', () => {
     expect(C).toContain('readonly sinQueEscanear = computed(() => this.sinTrabajo13() || (this.esperaElCorte() && !this.rackActual()));');
-    expect(C).toContain('@if (!resolved() && !sinQueEscanear()) {');
-    expect(C).toContain('[class.ic-plegado]="!!resolved() || sinQueEscanear()">Escanea un producto</label>');
+    expect(C).toContain('@if (!resolved() && !sinNombre() && !sinQueEscanear()) {');
+    expect(C).toContain('[class.ic-plegado]="!!resolved() || sinNombre() || sinQueEscanear()">Escanea un producto</label>');
     expect(C).toContain('<div class="ic-code-row" [class.ic-plegado]="!!resolved() || sinQueEscanear()">');
   });
   it('la buscada en pendientes se marca con su propio foco', () => {
