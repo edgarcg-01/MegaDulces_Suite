@@ -133,6 +133,22 @@ suite('[PQ.112.13] Corregir la fecha de lo recibido (rol de la app, base desecha
     expect(d.productos[0]).toMatchObject({ sueltas_recibidas: 24, unidad_base: 'PZA' });
   });
 
+  it('⭐ guarda cómo se contaron las cajas; sin cajas o de antes, no lo inventa; y la app no lo puede cambiar', async () => {
+    await base.knex('kepler_ods.kdii').insert({ sucursal: SUC, c1: 'C3', c2: 'CHOCOLATE', c11: 'PZA', c83: 'CJA', c84: 18, c77: '10', c79: 180 });
+    const envio = (n: number, conteo: 'escaneado' | 'tecleado', cajas: number, sueltas = 0) => servicio.registrar(OC, {
+      request_key: `22222222-2222-4222-8222-22222222222${n}`, sucursal: SUC, sku: 'C3', codigo_escaneado: null, conteo,
+      cajas: Array.from({ length: cajas }, (_, i) => ({ consecutivo: i + 1, caducidad: '2030-04-30' })), sueltas,
+    });
+    const a = await envio(1, 'tecleado', 5);
+    const b = await envio(2, 'escaneado', 2);
+    const c = await envio(3, 'escaneado', 0, 7);
+    const r = await servicio.recibido(OC, SUC, { supervisa: false });
+    const conteo = (x: string) => r.renglones.find((f) => f.id === x)?.conteo;
+    expect([a, b, c].map((x) => conteo(x.recibido.id))).toEqual(['tecleado', 'escaneado', null]);
+    expect(conteo(id)).toBeNull(); // sembrado sin el dato, como lo de antes
+    await expect(comoApp((trx) => trx('commercial.receiving_scan_lines').where({ id: a.recibido.id }).update({ conteo: 'escaneado' }))).rejects.toThrow(/permission denied|permiso denegado/);
+  });
+
   it('⛔ con la recepción cerrada ya no se corrige: el cierre congeló la caducidad más próxima', async () => {
     await base.knex('commercial.purchase_entry_kepler_writes').insert({
       tenant_id: T, sucursal: SUC, oc_folio: OC, received: JSON.stringify([{ sku: 'A1', cantidad: 62 }]), status: 'a_mano', closed_by: 'jefatura', closed_at: new Date(),

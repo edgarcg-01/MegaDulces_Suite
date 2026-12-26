@@ -287,7 +287,7 @@ export class RecepcionPorOcService {
         .insert({
           tenant_id: tenantId, sucursal, oc_folio: folio, sku, nombre: ficha.nombre, unidad_base: ficha.unidad_base,
           codigo_escaneado: body.codigo_escaneado?.trim() || null, fuera_de_oc: !pedido, sueltas, kilos,
-          request_key: llave, dia_recepcion: dia, created_by: quien ?? 'sin usuario', updated_by: quien,
+          conteo: pedidas.length ? body.conteo : null, request_key: llave, dia_recepcion: dia, created_by: quien ?? 'sin usuario', updated_by: quien,
         })
         .returning(['id', 'sucursal', 'sku', 'nombre', 'fuera_de_oc', 'sueltas', 'kilos', 'estado']);
       const recibido = recibidoDeFila(fila as FilaRecibido);
@@ -314,7 +314,7 @@ export class RecepcionPorOcService {
     return this.tenantKnex.run(async (trx) => {
       await this.cabeza(trx, sucursal, folio);
       const { rows } = await trx.raw(
-        `SELECT s.id, s.sku, s.nombre, s.unidad_base, s.fuera_de_oc, s.sueltas, s.kilos, s.estado, s.created_by, s.anulada_by, s.anulada_motivo,
+        `SELECT s.id, s.sku, s.nombre, s.unidad_base, s.fuera_de_oc, s.sueltas, s.kilos, s.conteo, s.estado, s.created_by, s.anulada_by, s.anulada_motivo,
                 to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS recibido_at,
                 b.n AS cajas, b.caducidades, count(*) OVER () AS total
            FROM commercial.receiving_scan_lines s
@@ -328,12 +328,13 @@ export class RecepcionPorOcService {
           LIMIT ?`,
         [sucursal, folio, MAX_RENGLONES_RECIBIDOS + 1],
       );
-      type Fila = FilaRecibido & { unidad_base: string; created_by: string; anulada_by: string | null; anulada_motivo: string | null; recibido_at: string; cajas: number | null; caducidades: CajasConFecha[] | null; total: string | number };
+      type Fila = FilaRecibido & { unidad_base: string; conteo: RenglonRecibido['conteo']; created_by: string; anulada_by: string | null; anulada_motivo: string | null; recibido_at: string; cajas: number | null; caducidades: CajasConFecha[] | null; total: string | number };
       const filas = rows as Fila[];
       const renglones: RenglonRecibido[] = filas.slice(0, MAX_RENGLONES_RECIBIDOS).map((f) => ({
         ...recibidoDeFila(f),
         cajas: Number(f.cajas ?? 0),
         caducidades: f.caducidades ?? [],
+        conteo: f.conteo,
         unidad_base: f.unidad_base,
         recibido_por: f.created_by,
         recibido_at: f.recibido_at,

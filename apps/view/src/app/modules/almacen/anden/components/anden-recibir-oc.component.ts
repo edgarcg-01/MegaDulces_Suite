@@ -421,7 +421,7 @@ const REFRESCO_MS = 30_000;
                   <li class="ro-prod" [class.ro-anulado]="x.estado === 'anulada'">
                     <span class="ro-prod-t">{{ x.nombre || x.sku }}</span>
                     <span class="ro-prod-n">{{ cantidadRenglon(x) }}</span>
-                    <span class="ro-row-s">{{ x.recibido_por }} · {{ hora(x.recibido_at) }}{{ x.fuera_de_oc ? ' · no venía en la orden' : '' }}</span>
+                    <span class="ro-row-s">{{ x.recibido_por }} · {{ hora(x.recibido_at) }}{{ x.conteo === 'tecleado' ? ' · total escrito' : '' }}{{ x.fuera_de_oc ? ' · no venía en la orden' : '' }}</span>
                     @if (x.estado !== 'anulada' && x.cajas > 0) { <span class="ro-row-s ro-motivo">{{ textoCaducidades(x) }}</span> }
                     @if (x.estado === 'anulada') {
                       <span class="ro-row-s ro-der">Anulado por {{ x.anulada_por }}</span>

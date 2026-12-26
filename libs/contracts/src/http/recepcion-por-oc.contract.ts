@@ -12,7 +12,8 @@ import { MAX_CAJAS_POR_ENVIO, mesCorto, type CajaPedida, type CajaRegistrada, ty
 
 /**
  * Cómo se contaron las cajas de un envío. El total se puede teclear siempre (DR12, cambiada por Edgar el 2026-12-26;
- * antes, con 10 cajas o menos se escaneaba cada una).
+ * antes, con 10 cajas o menos se escaneaba cada una). `escaneado` es una por una: con el lector, o con un toque si el
+ * producto no trae código.
  */
 export type ConteoDeCajas = 'escaneado' | 'tecleado';
 
@@ -329,6 +330,8 @@ export interface RenglonRecibido {
   fuera_de_oc: boolean;
   /** Las cajas VIGENTES de este renglón. */
   cajas: number;
+  /** Cómo se contaron; `null` si no lleva cajas o si es de antes de que se guardara (2026-12). */
+  conteo: ConteoDeCajas | null;
   /** Esas mismas cajas por su caducidad, la más próxima primero: suman `cajas`. */
   caducidades: CajasConFecha[];
   sueltas: number;

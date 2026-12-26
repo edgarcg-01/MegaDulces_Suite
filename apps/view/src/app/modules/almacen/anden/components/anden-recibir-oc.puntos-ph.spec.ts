@@ -175,6 +175,15 @@ describe('Recibir compra — los puntos de Padre Hidalgo del 24 de diciembre', (
     expect(b.cajas.every((c: { caducidad: string }) => c.caducidad === '2027-08-31')).toBe(true);
   });
 
+  it('«Lo recibido» dice cuáles se guardaron con el total escrito', async () => {
+    expect(texto()).not.toContain('total escrito'); // CONTROL: escaneado, y lo de antes de que se guardara, no dicen nada
+    const [a, b, c] = RECIBIDO.renglones;
+    api['recibido'].mockReturnValue(of({ ...RECIBIDO, renglones: [{ ...a, conteo: 'tecleado' }, { ...b, conteo: 'escaneado' }, { ...c, conteo: null }] }));
+    await cmp.cargarOc();
+    await pinta();
+    expect(texto().split('total escrito')).toHaveLength(2);
+  });
+
   it('⛔ un total menor que lo escaneado lo dice y no guarda; lo escrito no se descarta sin preguntar', async () => {
     await escanear('51016');
     await teclear('0827');
