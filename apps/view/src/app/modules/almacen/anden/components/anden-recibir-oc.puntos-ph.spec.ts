@@ -146,10 +146,48 @@ describe('Recibir compra — los puntos de Padre Hidalgo del 24 de diciembre', (
     expect(cmp.enCurso()?.cajas.length).toBe(2);
   });
 
-  it('CONTROL: lo que se escanea no ofrece «Sumar caja»: con 10 o menos se escanea cada una (DR12)', async () => {
+  it('CONTROL: lo que se escanea no ofrece «Sumar caja»', async () => {
     await escanear('51016');
     expect(cmp.enCurso()?.cajas.length).toBe(1);
     expect(boton('Sumar caja')).toBeUndefined();
+  });
+
+  it('⭐ 11: se escanea una y se escribe el total, aunque sean 5; el campo empieza vacío, con el foco, y dice que la cuenta', async () => {
+    document.body.appendChild(el());
+    await escanear('51016');
+    await teclear('0827');
+    boton('Escribir el total')!.click();
+    await pinta();
+    await pinta();
+    const total = el().querySelector<HTMLInputElement>('input[data-campo="total"]')!;
+    expect(total.value).toBe('');
+    expect(document.activeElement).toBe(total);
+    expect(texto()).toContain('Total de cajas, con la ya escaneada');
+    await cmp.guardar(); // vacío no se guarda
+    expect(api['registrar']).not.toHaveBeenCalled();
+    total.value = '5';
+    total.dispatchEvent(new Event('input'));
+    await pinta();
+    expect(boton('Guardar 5 cajas')!.disabled).toBe(false);
+    await cmp.guardar();
+    const b = api['registrar'].mock.calls[0][1];
+    expect([b.conteo, b.cajas.length]).toEqual(['tecleado', 5]);
+    expect(b.cajas.every((c: { caducidad: string }) => c.caducidad === '2027-08-31')).toBe(true);
+  });
+
+  it('⛔ un total menor que lo escaneado lo dice y no guarda; lo escrito no se descarta sin preguntar', async () => {
+    await escanear('51016');
+    await teclear('0827');
+    await escanear('51016');
+    cmp.teclearTotal();
+    cmp.cambiarTotal('1');
+    await pinta();
+    expect(texto()).toContain('Ya escaneaste 2 cajas: el total las incluye y no puede ser menor.');
+    expect(boton('Guardar 2 cajas')!.disabled).toBe(true);
+    await tocar('Papa Juanita');
+    await tocar('Cuerito entero');
+    cmp.descartar(false);
+    expect(cmp.confirmandoDescarte()).toBe(true);
   });
 
   it('⭐ el lector con el foco en las piezas: cuenta la caja y no vuelve el código una cantidad', async () => {

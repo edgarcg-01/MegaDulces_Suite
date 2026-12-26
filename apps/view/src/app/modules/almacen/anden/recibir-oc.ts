@@ -42,7 +42,7 @@ export interface ProductoEnCurso {
   cajas: CajaEnCurso[];
   /** El mes que se propone a la siguiente caja: el de la anterior. `undefined` hasta que se anota el primero. */
   mesPropuesto: string | null | undefined;
-  /** Con más de 10 cajas se puede teclear el total (DR12); null mientras se escanea. */
+  /** El total de cajas escrito, contando las ya escaneadas (DR12); 0 si falta escribirlo, null mientras se escanea. */
   totalTecleado: number | null;
   sueltas: number | null;
   /** Lo tecleado en kilos, tal cual (se lee con `leerKilos`). */
@@ -149,7 +149,11 @@ export function armarPedido(
     kilos = k.kilos;
   }
   const tecleado = p.totalTecleado != null && p.totalTecleado > p.cajas.length;
-  // La regla de 10 (DR12) la aplica validarRecibido, del contrato: es la misma que usa el servidor.
+  // Un total menor que lo ya escaneado no se adivina: o faltó contar las escaneadas, o sobra una caja.
+  if (!kilo && p.totalTecleado === 0) return { ok: false, motivo: 'Escribe el total de cajas.' };
+  if (!kilo && p.totalTecleado != null && p.totalTecleado < p.cajas.length) {
+    return { ok: false, motivo: `Ya escaneaste ${p.cajas.length} cajas: el total las incluye y no puede ser menor.` };
+  }
   if (cajasSinMes(p)) return { ok: false, motivo: 'Anota la caducidad de la caja.' };
   if (cajasPorConfirmar(p)) return { ok: false, motivo: 'Di qué fecha llevan las cajas ya escaneadas.' };
   if (tecleado && p.mesPropuesto === undefined) return { ok: false, motivo: 'Anota la caducidad de las cajas.' };

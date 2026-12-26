@@ -69,7 +69,7 @@ describe('armarPedido — lo que se manda al guardar', () => {
     const r = armarPedido(conCajas(2), '00');
     expect(r).toEqual({ ok: false, motivo: 'Anota la caducidad de la caja.' });
   });
-  it('⭐ más de 10: el total tecleado completa con la caducidad propuesta (DR12)', () => {
+  it('⭐ el total tecleado completa con la caducidad propuesta (DR12)', () => {
     let p = anotarMes(conCajas(2), '2027-08');
     p = { ...p, totalTecleado: 48 };
     expect(cajasARegistrar(p)).toBe(48);
@@ -78,12 +78,18 @@ describe('armarPedido — lo que se manda al guardar', () => {
     expect(r.ok && r.pedido.cajas.length).toBe(48);
     expect(r.ok && r.pedido.cajas.every((c, i) => c.consecutivo === i + 1 && c.caducidad === '2027-08-31')).toBe(true);
   });
-  it('⛔ teclear 10 o menos no vale: se escanea cada una', () => {
-    const r = armarPedido({ ...anotarMes(conCajas(1), '2027-08'), totalTecleado: 10 }, '00');
-    expect(r.ok).toBe(false);
-    expect(!r.ok && r.motivo).toBe('Con 10 cajas o menos se escanea cada una.');
-    const once = armarPedido({ ...anotarMes(conCajas(1), '2027-08'), totalTecleado: 11 }, '00');
-    expect(once.ok && once.pedido.cajas.length).toBe(11);
+  it('⭐ el total se teclea también con 10 cajas o menos (DR12, cambiada el 2026-12-26)', () => {
+    for (const n of [2, 5, 10, 11]) {
+      const r = armarPedido({ ...anotarMes(conCajas(1), '2027-08'), totalTecleado: n }, '00');
+      expect(r.ok && [r.pedido.conteo, r.pedido.cajas.length]).toEqual(['tecleado', n]);
+    }
+  });
+  it('⛔ sin escribir el total, o menor que lo ya escaneado, no se guarda', () => {
+    const p = anotarMes(conCajas(3), '2027-08');
+    expect(armarPedido({ ...p, totalTecleado: 0 }, '00')).toEqual({ ok: false, motivo: 'Escribe el total de cajas.' });
+    expect(armarPedido({ ...p, totalTecleado: 2 }, '00')).toEqual({ ok: false, motivo: 'Ya escaneaste 3 cajas: el total las incluye y no puede ser menor.' });
+    const igual = armarPedido({ ...p, totalTecleado: 3 }, '00'); // CONTROL: el mismo número sí
+    expect(igual.ok && igual.pedido.cajas.length).toBe(3);
   });
   it('⛔ la MISMA llave en cada reintento (repetir no duplica)', () => {
     const p = anotarMes(conCajas(1), '2027-08');

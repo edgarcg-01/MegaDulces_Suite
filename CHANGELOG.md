@@ -16,6 +16,7 @@
 - El producto que no trae código de barras se toca en la lista de la orden, y «Sumar caja» cuenta cada una. El que no tiene caja confirmada en Kepler pide el total que llegó; antes no se podía guardar, y ahora cuenta como recibido en la lista.
 - Si el lector dispara con el cursor en la fecha o en las piezas, la caja se cuenta y el código ya no se escribe como cantidad.
 - La etiqueta de caja dice «UXC 15 PAQ» en lugar de «15 PAQ».
+- El total de cajas se puede escribir siempre («Escribir el total»), también con 10 o menos; incluye las ya escaneadas.
 - Internal: `POST commercial/receiving/oc/received/:id/expiry`, con la regla de anular (lo de otra persona, sólo quien supervisa; con la recepción cerrada, ya no), y `GET commercial/receiving/oc/:folio/product`. Sin migración.
 
 ### Fixed — Compras › Vale de entrada: se avisa cuando la orden se hizo después de la factura (PQ.112.5 N2.4 · 2026-12-23)

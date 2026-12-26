@@ -5,7 +5,6 @@ import { MessageService } from 'primeng/api';
 import { firstValueFrom } from 'rxjs';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import {
-  TOPE_DE_ESCANEO,
   abreviaturaDeUnidad,
   mesCorto,
   warehouseName,
@@ -57,7 +56,7 @@ const REFRESCO_MS = 30_000;
  * Tipo `piso`. La pregunta: «¿qué sigue en este camión?».
  *  · Arriba y grande, de qué orden y proveedor es; abajo, el campo de escaneo con el foco.
  *  · Un producto a la vez: cada disparo del mismo código suma una caja, y cada caja lleva su caducidad (DR18, DR19).
- *    La siguiente caja propone la caducidad de la anterior. Con más de 10 se puede teclear el total (DR12).
+ *    La siguiente caja propone la caducidad de la anterior. El total también se puede teclear, sean cuantas sean (DR12).
  *  · Conteo ciego (DR13): de la orden se ven sus productos y lo recibido, nunca lo pedido.
  *  · Lo que no viene en la orden se registra y se marca (DR26); el código que nadie conoce se liga a un producto de
  *    la orden y queda pendiente de Compras (DR20).
@@ -294,7 +293,7 @@ const REFRESCO_MS = 30_000;
                 <p class="ro-marca"><i class="pi pi-info-circle" aria-hidden="true"></i> Kepler no dice cuánto trae su caja: escribe el total que llegó, sin contar cajas. No lleva etiqueta.</p>
               } @else {
                 <p class="ro-cuenta"><b>{{ cajasARegistrar(p) }}</b> {{ cajasARegistrar(p) === 1 ? 'caja' : 'cajas' }}
-                  @if (p.totalTecleado != null) { <small>tecleadas</small> }
+                  @if (p.totalTecleado && p.totalTecleado > p.cajas.length) { <small>total escrito</small> }
                 </p>
                 @if (muestraFecha()) {
                   <app-campo-fecha [mes]="mesActual()" [de]="p.llave + ':' + (cajaEditada() ?? '')"
@@ -329,8 +328,8 @@ const REFRESCO_MS = 30_000;
 
               @if (p.totalTecleado != null) {
                 <label class="ro-campo">
-                  <span>Total de cajas (más de {{ tope }})</span>
-                  <input class="ro-in" type="text" inputmode="numeric" autocomplete="off"
+                  <span>Total de cajas{{ p.cajas.length === 1 ? ', con la ya escaneada' : p.cajas.length ? ', con las ' + p.cajas.length + ' ya escaneadas' : '' }}</span>
+                  <input class="ro-in" data-campo="total" type="text" inputmode="numeric" autocomplete="off"
                     [value]="p.totalTecleado || ''" (beforeinput)="porEntrar($any($event))" (keydown.enter)="alEnterCantidad('total', $any($event.target))" (input)="cambiarTotal($any($event.target).value)" />
                 </label>
               }
@@ -349,14 +348,14 @@ const REFRESCO_MS = 30_000;
                   <button pButton type="button" class="ro-toque" size="small" [outlined]="true" (click)="sumarSinCodigo()">Sumar caja</button>
                 }
                 @if (p.cajas.length === 1 && p.totalTecleado == null) {
-                  <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="soloPiezas()">Llegaron sólo piezas</button>
+                  <button pButton type="button" class="ro-toque" size="small" [text]="true" severity="secondary" (click)="soloPiezas()">Llegaron sólo piezas</button>
                 } @else if (p.cajas.length) {
-                  <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="quitarCaja()">Quitar última caja</button>
+                  <button pButton type="button" class="ro-toque" size="small" [text]="true" severity="secondary" (click)="quitarCaja()">Quitar última caja</button>
                 }
                 @if (p.totalTecleado == null) {
-                  <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="teclearTotal()">Son más de {{ tope }}</button>
+                  <button pButton type="button" class="ro-toque" size="small" [text]="true" severity="secondary" (click)="teclearTotal()">Escribir el total</button>
                 } @else {
-                  <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="cambiar({ totalTecleado: null })">Seguir escaneando</button>
+                  <button pButton type="button" class="ro-toque" size="small" [text]="true" severity="secondary" (click)="cambiar({ totalTecleado: null })">Seguir escaneando</button>
                 }
               </div>
               }
@@ -674,7 +673,6 @@ export class AndenRecibirOcComponent {
   readonly sucursalInicial = input<string | null>(null);
   readonly volver = output<void>();
 
-  readonly tope = TOPE_DE_ESCANEO;
   readonly textoCaja = textoCaja;
   readonly textoRecibido = textoRecibido;
   readonly rotuloSueltas = rotuloSueltas;
@@ -1148,7 +1146,7 @@ export class AndenRecibirOcComponent {
   /** El foco, a lo que sigue: el escaneo, o cuántas llegaron si el producto al frente no se cuenta por caja. */
   private volverAlEscaneo(): void {
     const p = this.enCurso();
-    if (p?.solo_piezas && !vaPorKilo(p) && !this.aviso()) this.irASueltas();
+    if (p?.solo_piezas && !vaPorKilo(p) && !this.aviso()) this.irACampo('sueltas');
     else this.refoco.update((n) => n + 1);
   }
 
@@ -1305,7 +1303,10 @@ export class AndenRecibirOcComponent {
 
   teclearTotal(): void {
     const p = this.enCurso();
-    if (p) this.cambiar({ totalTecleado: Math.max(p.cajas.length, 0) || 0 });
+    if (!p) return;
+    // Vacío: con lo escaneado ya puesto, teclear 5 lo volvía 15.
+    this.cambiar({ totalTecleado: 0 });
+    this.irACampo('total');
   }
 
   anotar(mes: string | null): void {
@@ -1341,11 +1342,11 @@ export class AndenRecibirOcComponent {
     if (!p) return;
     this.ponerEnCurso(quitarUltimaCaja(p));
     this.cajaEditada.set(null);
-    this.irASueltas();
+    this.irACampo('sueltas');
   }
 
-  private irASueltas(): void {
-    setTimeout(() => this.raiz.querySelector<HTMLInputElement>('input[data-campo="sueltas"]')?.focus(), 0);
+  private irACampo(campo: 'sueltas' | 'total'): void {
+    setTimeout(() => this.raiz.querySelector<HTMLInputElement>(`input[data-campo="${campo}"]`)?.focus(), 0);
   }
 
   quitarCaja(): void {
@@ -1358,7 +1359,7 @@ export class AndenRecibirOcComponent {
 
   descartar(confirmado: boolean): void {
     const p = this.enCurso();
-    const algo = !!p && (p.cajas.length > 0 || !!p.kilos || !!p.sueltas);
+    const algo = !!p && (p.cajas.length > 0 || !!p.kilos || !!p.sueltas || !!p.totalTecleado);
     if (algo && !confirmado) { this.confirmandoDescarte.set(true); return; }
     if (p) this.carreta.update((c) => quitar(c, p.llave));
     this.confirmandoDescarte.set(false);

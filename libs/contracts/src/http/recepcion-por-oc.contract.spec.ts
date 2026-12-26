@@ -1,4 +1,4 @@
-import { leerKilos, validarCorreccionDeFecha, validarLiga, validarRecibido, TOPE_DE_ESCANEO, type RegistrarRecibidoRequest } from './recepcion-por-oc.contract';
+import { leerKilos, validarCorreccionDeFecha, validarLiga, validarRecibido, type RegistrarRecibidoRequest } from './recepcion-por-oc.contract';
 
 // `[PQ.112.13]` Las reglas del conteo en el andén. Los valores esperados salen de la regla firmada (DR12) y de la
 // cuenta a mano, no de correr el código.
@@ -37,15 +37,15 @@ describe('leerKilos', () => {
   });
 });
 
-describe('validarRecibido — DR12: hasta 10 cajas se escanea cada una', () => {
-  it(`CONTROL: ${TOPE_DE_ESCANEO} cajas escaneadas pasan`, () => {
+describe('validarRecibido — DR12 (cambiada el 2026-12-26): el total se teclea siempre', () => {
+  it('CONTROL: 10 cajas escaneadas pasan', () => {
     expect(validarRecibido(pedido({ conteo: 'escaneado', cajas: cajas(10) }))).toBeNull();
   });
-  it('⛔ 10 cajas tecleadas no: se escanean', () => {
-    expect(validarRecibido(pedido({ conteo: 'tecleado', cajas: cajas(10) }))).toBe('Con 10 cajas o menos se escanea cada una.');
+  it('⭐ 1, 5, 10 y 11 cajas tecleadas pasan', () => {
+    for (const n of [1, 5, 10, 11]) expect(validarRecibido(pedido({ conteo: 'tecleado', cajas: cajas(n) }))).toBeNull();
   });
-  it('CONTROL: 11 cajas sí se pueden teclear', () => {
-    expect(validarRecibido(pedido({ conteo: 'tecleado', cajas: cajas(11) }))).toBeNull();
+  it('⛔ tecleado sin ninguna caja no', () => {
+    expect(validarRecibido(pedido({ conteo: 'tecleado', cajas: [], sueltas: 4 }))).toBe('Escribe el total de cajas.');
   });
   it('CONTROL: escanear 11 o más también se vale', () => {
     expect(validarRecibido(pedido({ conteo: 'escaneado', cajas: cajas(12) }))).toBeNull();

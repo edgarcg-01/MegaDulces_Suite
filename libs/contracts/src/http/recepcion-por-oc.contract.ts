@@ -11,12 +11,9 @@ import { WAREHOUSE_DISPLAY_ORDER } from './warehouse-order.contract';
 import { MAX_CAJAS_POR_ENVIO, mesCorto, type CajaPedida, type CajaRegistrada, type EtiquetaCajaRecepcion } from './receiving-boxes.contract';
 
 /**
- * DR12 (Edgar, 2026-12-15): **hasta 10 cajas se escanea cada una**; con más de 10 se puede teclear el total.
- * Medido: el 56 % de los renglones de CEDIS traen 10 cajas o menos (M4).
+ * Cómo se contaron las cajas de un envío. El total se puede teclear siempre (DR12, cambiada por Edgar el 2026-12-26;
+ * antes, con 10 cajas o menos se escaneaba cada una).
  */
-export const TOPE_DE_ESCANEO = 10;
-
-/** Cómo se contaron las cajas de un envío. */
 export type ConteoDeCajas = 'escaneado' | 'tecleado';
 
 /**
@@ -271,7 +268,7 @@ export interface EtiquetasParaLaPc {
 /**
  * Lo que está mal en lo recibido, en palabras para el andén, o `null`. Se valida igual en la pantalla y en el
  * servidor. Las reglas:
- *  · DR12: el total se teclea sólo con más de `TOPE_DE_ESCANEO` cajas; con 10 o menos se escanea cada una.
+ *  · DR12: el total de cajas se escanea o se teclea, sean cuantas sean; tecleado, es de una o más.
  *  · Algo se recibe: cajas, piezas sueltas o kilos.
  *  · Los kilos, si van, con decimal y más de cero (`leerKilos`).
  */
@@ -283,9 +280,7 @@ export function validarRecibido(b: Partial<RegistrarRecibidoRequest> | null | un
   if (b.conteo !== 'escaneado' && b.conteo !== 'tecleado') return 'Falta cómo se contaron las cajas.';
   const cajas = Array.isArray(b.cajas) ? b.cajas : [];
   if (cajas.length > MAX_CAJAS_POR_ENVIO) return `Son más de ${MAX_CAJAS_POR_ENVIO} cajas en un envío: revisa la cantidad.`;
-  if (b.conteo === 'tecleado' && cajas.length <= TOPE_DE_ESCANEO) {
-    return `Con ${TOPE_DE_ESCANEO} cajas o menos se escanea cada una.`;
-  }
+  if (b.conteo === 'tecleado' && !cajas.length) return 'Escribe el total de cajas.';
   const sueltas = b.sueltas == null ? 0 : Number(b.sueltas);
   if (!Number.isFinite(sueltas) || sueltas < 0) return 'Las piezas sueltas no pueden ser negativas.';
   // El lector escribe donde esté el foco: su código no es una cantidad.
