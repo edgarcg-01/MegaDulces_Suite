@@ -45,10 +45,12 @@ import { AuthService } from '../../../core/services/auth.service';
         <h1 class="page-title">Buscar cliente</h1>
         <p class="subtitle">Los clientes de tu ruta</p>
       </div>
-      <button type="button" class="new-btn" [class.active]="showForm()" (click)="toggleForm()">
-        <i class="pi" [ngClass]="showForm() ? 'pi-times' : 'pi-plus'"></i>
-        {{ showForm() ? 'Cancelar' : 'Nuevo' }}
-      </button>
+      <!-- [MCP.87] El vendedor no da de alta clientes: los da de alta el encargado en turno. -->
+      @if (showForm()) {
+        <button type="button" class="new-btn active" (click)="toggleForm()">
+          <i class="pi pi-times"></i> Cancelar
+        </button>
+      }
     </div>
     
     <!-- Alta de cliente nuevo -->
@@ -152,7 +154,7 @@ import { AuthService } from '../../../core/services/auth.service';
                       <p>No tienes clientes en tu ruta de hoy.</p>
                     }
                     @if (search) {
-                      <a pButton severity="secondary" [text]="true" (click)="toggleForm()"><span class="p-button-icon p-button-icon-left pi pi-plus" aria-hidden="true"></span><span class="p-button-label">Crear cliente nuevo</span></a>
+                      <p class="sin-alta">¿Es nuevo? Pasa sus datos al encargado en turno. Cuando lo dé de alta, búscalo aquí.</p>
                     }
                   </div>
                 }
@@ -248,6 +250,7 @@ import { AuthService } from '../../../core/services/auth.service';
         box-shadow: 0 1px 2px rgba(16,13,9,0.08); transition: transform 0.06s var(--ease, ease), filter 0.15s ease;
       }
       .new-btn:active { transform: scale(0.97); }
+      .sin-alta { max-width: 22rem; margin: 0.25rem auto 0; line-height: 1.45; }
       .new-btn.active { background: var(--card-bg); color: var(--text-muted); border: 1px solid var(--border-color); }
       @media (prefers-reduced-motion: reduce) { .new-btn { transition: none; } }
 
