@@ -474,3 +474,66 @@ referencia de `depositos-por-identificar` queda **sin su verde**.
 **Falta todavía (no lo resuelve este commit):** de dónde saca la tienda su número de siete dígitos. `referenciaDeTienda`
 ya lo calcula, pero ninguna pantalla lo muestra todavía: sin eso, el cajero tendría que sacar un Luhn a mano, que no va
 a pasar. Es la primera rebanada del arranque de DEF1, junto con los depósitos de prueba de §7.
+
+---
+
+## §10 · `[CB.132.3]` La pantalla que le dice a la tienda su número (2026-12-26)
+
+Resuelve justo lo que §9.5 dejaba abierto: **de dónde saca la tienda los siete dígitos.** Ruta `/tienda/deposito`,
+tipo `piso` (declarado en `scripts/tipos-de-pantalla.json`), en «Operación» del menú de Tienda y en la barra del
+celular — se abre con el dinero en la mano, de camino al banco.
+
+### La ficha, contestada antes de la primera línea de plantilla
+
+| # | Respuesta |
+|---|---|
+| 1 | **Ve, en orden**: el número del último día de venta **con efectivo contado**, grande; debajo, los otros días de la ventana, los depositables primero |
+| 2 | **No ve**: si el depósito ya llegó, el cobro de Kepler ni la conciliación — eso es de Tesorería, en Bancos › Efectivo de tienda |
+| 3 | **Alcance**: su tienda sin un clic; el número se copia de un toque y se lee dígito a dígito con lector; a 390 px; lo no contado se declara |
+| 4 | **Ligas**: el día de venta sale del arqueo de su caja; el número viaja al depósito del banco y de ahí al cobro que escribirá la Suite |
+| 5 | **Le toca**: sí, a quien deposita |
+
+Jerarquía (`Q.5`): **primario** el número · **secundario** el día y su efectivo · **terciario** los demás días.
+
+### ⛔ La decisión que define la pantalla: el día de la VENTA, no el de hoy
+
+La referencia codifica el día de la **venta**, y el verificador **no** atrapa el error de elegir mal el día: el número
+del día equivocado también cuadra. Depositar el jueves lo del miércoles con el número del jueves aplicaría el dinero
+al corte equivocado, en silencio. Por eso la pantalla **no ofrece «la referencia de hoy»**: ofrece un día concreto,
+con su efectivo al lado para reconocerlo, y propone el último **ya cerrado**, nunca el que está en curso.
+
+### Lo medido para construirla (prod, sólo lectura, 2026-12-26)
+
+- **Quién entra**, y que su tienda se resuelve sola: `cajero` **29 personas, 29 con sucursal** (25 activas en 30 días),
+  `encargado_tienda` **10/10** (8 activas), `auxiliar_tienda` 7/7, `piso_tienda` 10 de 11. Por eso no hay selector de
+  tienda para ellos: un clic que se da siempre es un defecto del valor por omisión.
+- **Por qué la llave es nueva** (`STORE_DEPOSITO_REFERENCIA_VER`): quien deposita no tiene **ninguna** clave
+  `FINANCE_BANK_*`, así que no podía colgarse de Bancos; y `finanzas`, `finanzas_operativo` y `tesoreria` no tienen
+  `STORE_ARQUEO_VER`, así que tampoco de la del arqueo. La reparte `20261226105544_reparte_store_deposito_referencia_ver.js`.
+- **El cero que no es cero**: sobre 30 días y **999 cortes**, los **27** con la marca de sin cerrar traen los 27 el
+  efectivo en cero, contra **932** cerrados con importe — y **40** cerrados en cero, que sí es un cero medido. Por eso
+  un día cuyos cortes están todos sin cerrar se declara «Sin cerrar» y nunca se pinta `$0.00` (regla 19 de la hoja).
+
+### Lo que se miró, y con qué
+
+La consulta se **ejerció contra prod viva** (`system_identifier` 7688376744939610156), no sólo se leyó: la 06 devuelve
+sus 7 días en **25 ms**, con el día en curso declarado sin cerrar y `arqueoHasta` en el 24; sin recorte, **58 días de
+las 8 tiendas, 58 referencias distintas, todas de siete dígitos**; y con lista de sucursales vacía **no pregunta nada**
+— vacío es «ninguna», no «todas», que es lo que le enseñaría a una tienda el efectivo de las otras ocho.
+
+⛔ **La pantalla no se vio en un navegador**: levantar el front en esta máquina lo niega el candado de sesión. Se
+renderizó en prueba con los datos reales de prod y se leyó elemento por elemento; así salieron **dos defectos que el
+diff no mostraba** y que quedaron corregidos: la fecha decía «jueves, 24 de diciembre» (la coma que mete `Intl`) y el
+día en curso encabezaba la lista de días alternativos, que es justo el que **no** se puede depositar. Queda **sin
+validación visual** a 390 px, en oscuro y en Alto Contraste.
+
+**Pruebas (2026-12-26):** `referencias.query` **8/8**, `tienda-deposito` **9/9**, `efectivo-tienda` 26/26 —
+34/34 en `libs/finance` y 9/9 en `apps/view`. Compuertas: `check:pantalla -- tienda-deposito` **cumple las 13 reglas,
+0 fallas nuevas**; `check:templates` y `check:tipo-pantalla` en verde.
+
+⚠️ **Rojo ajeno, no de este trabajo:** `check:estilos` está en rojo por `portal/pages/portal-order-detail.component.ts`,
+un archivo **sin seguimiento** de otra sesión con dos `@media` en px. No se tocó.
+
+**Falta para que sirva:** la migración tiene que aplicarse en prod — **sin ella la pantalla no existe para nadie**— y
+hay veda de inventarios del 26 al 28, así que la ventana real es del **29 en adelante**. Y sigue pendiente lo de §7: que
+alguien deposite de prueba en Santander y BBVA para confirmar que el número viaja en la descarga.

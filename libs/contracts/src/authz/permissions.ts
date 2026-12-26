@@ -84,6 +84,14 @@ export enum Permission {
   STORE_ARQUEO_CAPTURAR = 'STORE_ARQUEO_CAPTURAR',
   STORE_ARQUEO_VER = 'STORE_ARQUEO_VER',
   /**
+   * `[CB.132.3]` — «Referencia de depósito»: con qué número deposita la tienda el efectivo de un día de
+   * venta (`SSMMDDV`, DEF1 + D7). Llave APARTE de `STORE_ARQUEO_VER` a propósito: la referencia también la
+   * necesitan Finanzas y Tesorería —que NO tienen la del arqueo (medido en prod el 2026-12-26)— para armar
+   * el cartel de la caja y contestar dudas. Se reparte a quien deposita (`cajero`, `encargado_tienda`,
+   * `auxiliar_tienda`, `piso_tienda`) y a quien concilia (`finanzas`, `finanzas_operativo`, `tesoreria`).
+   */
+  STORE_DEPOSITO_REFERENCIA_VER = 'STORE_DEPOSITO_REFERENCIA_VER',
+  /**
    * SM.36 — Arqueo de las rutas (RD/RV): la entrega del vendedor de ruta en la
    * tienda. Permiso APARTE de STORE_ARQUEO_CAPTURAR a proposito: ese lo tienen
    * tambien `cajero` y `piso_tienda` (medido en prod), y recibir el dinero de

@@ -90,3 +90,33 @@ export interface EfectivoTiendaDto {
   /** Todos los depósitos en efectivo del rango; los que traen llave, primero. */
   depositos: DepositoEfectivoDto[];
 }
+
+/* ───────────────────────── `[CB.132.3]` — La referencia con la que deposita la tienda ───────────────────────── */
+
+/** Un día de venta con efectivo que la tienda puede depositar, y el número que teclea para ése. */
+export interface DiaParaDepositarDto {
+  /** Clave de la sucursal; la pantalla la NOMBRA (`| sucursal`), nunca la numera. */
+  sucursal: string;
+  dia_venta: string;
+  /** La referencia `SSMMDDV` de ese día y esa tienda, armada por `referenciaDeTienda()`. */
+  referencia: string;
+  /**
+   * El efectivo que el arqueo cuenta para ese día, con impuestos (suma de `kdpv_folio_caja.c15`).
+   * `null` cuando NINGÚN corte del día cerró todavía: su cero no está medido y no se pinta como $0.00 (regla 19).
+   */
+  efectivo_con_impuestos: number | null;
+  cortes: number;
+  /** Cuántos de esos cortes siguen sin cerrar: con uno o más, lo contado todavía puede subir. */
+  cortes_sin_cerrar: number;
+}
+
+export interface ReferenciasDeDepositoDto {
+  /** Los días de venta ofrecidos, del más nuevo al más viejo; sólo los que tienen arqueo. */
+  dias: DiaParaDepositarDto[];
+  /** Las sucursales que el alcance del usuario deja ver, en orden. */
+  sucursales: string[];
+  /** Cuántos días atrás llega la ventana de la llave (D2): un depósito de hoy sólo prueba estos días. */
+  ventana_dias: number;
+  /** El día más nuevo con arqueo entre los ofrecidos (`null` = ninguno): la edad del dato. */
+  arqueo_hasta: string | null;
+}
