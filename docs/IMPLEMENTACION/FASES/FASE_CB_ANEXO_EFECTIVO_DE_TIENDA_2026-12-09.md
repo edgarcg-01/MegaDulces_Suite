@@ -359,8 +359,14 @@ truncado no es el texto.
 llegue libre. **Sólo Banorte tiene un campo aparte para lo que teclea quien deposita** (`REF` dentro del concepto), y
 ahí llega un `0`. En los otros cuatro, el único campo de referencia **lo ocupa el propio banco con su folio**: Banamex
 lo trae rotulado y en blanco, pero Santander, BBVA y BanBajío lo llenan ellos. DEF1 **no necesita que ningún banco
-cambie nada**, pero **tampoco está probado que lo tecleado sobreviva el viaje en cuatro de los cinco** — eso no se
-deduce leyendo, lo contesta el depósito de prueba de §7, y por eso §11 lo pide **por banco**, no sólo en dos.
+cambie nada**.
+
+> ⛔ **Segunda corrección, §12.1.** Este párrafo siguió diciendo «tampoco está probado que lo tecleado sobreviva el
+> viaje en cuatro de los cinco». **También era falso, y por la misma causa: estaba leyendo el campo equivocado.** El
+> campo del depositante no es el que el parser guarda en `reference`; en BBVA son 8 caracteres de ancho fijo pegados
+> al folio, y `referencia-del-depositante.ts` ya lo resolvía desde `[CSU.51]`. Medido con el campo correcto: **llega en
+> BBVA (189), Santander (396) y BanBajío (52)**, y falta sólo en Banorte (13 de 712) y Banamex (0 de 92). Toda esta
+> sección se lee con §12.1 al lado.
 
 > ⛔ **Corrección del 2026-12-26, misma tarde.** Este párrafo decía «el campo existe y **llega vacío**», y de ahí
 > salían «el campo vacío de Santander y BBVA» de §9.3 y «los dos bancos donde falta probar» del reporte a Edgar. Es
@@ -587,3 +593,82 @@ de la Suite quién recibe hoy el correo de Tesorería.
 **Lo que el aviso deja abierto a propósito:** qué número se anota cuando **un depósito junta la venta de varios días**.
 Medido en §9.2: la persona aplica a un solo día de venta en el 97.3 % de los casos, pero el 2.7 % existe y no está
 decidido. El aviso pide avisar antes en vez de adivinar.
+
+---
+
+## §12 · «Revisá nuevamente lo que existe» (2026-12-26, pedido de Edgar)
+
+Lo que existía y no se había mirado cambia la conclusión de §9.3 y el aviso de §11. Tres hallazgos,
+en orden de peso.
+
+### 12.1 El canal YA está probado en tres bancos: lo midió `[CSU.51]`
+
+`libs/finance/src/lib/bank/estado-de-cuenta/referencia-del-depositante.ts` existe desde `[CSU.51]` y
+ya resuelve el problema que §9.3 daba por abierto: **BBVA escribe el depósito de ventanilla en ancho
+fijo**, `DEPOSITO EN EFECTIVO/` + 7 dígitos de su folio + **8 caracteres de la referencia del
+depositante**, con ceros a la izquierda. `0021314000C2024` es el folio `0021314` y la referencia
+`C2024`. Banamex la rotula con su nombre en el «Abono por cobranza». Leído de corrido no se ve, que
+es por lo que yo lo leía como «folio del banco».
+
+**Medición propia (depósitos en efectivo, 1-nov a 26-dic), con el campo correcto de cada banco:**
+
+| Banco | Depósitos | Traen algo anotado | % | Valores distintos | Largo máximo |
+|---|---:|---:|---:|---:|---:|
+| BBVA | 989 | **189** | 19.1 | 67 | 8 |
+| SANTANDER | 872 | **396** | 45.4 | 11 | 8 |
+| BBAJIO | 394 | **52** | 13.2 | 33 | 17 |
+| BANORTE | 712 | 13 | 1.8 | 10 | 11 |
+| BANAMEX | 92 | **0** | 0 | 0 | — |
+
+⭐ **Dos consecuencias.** (1) En BBVA, Santander y BanBajío **el número llega**: 637 depósitos en
+efectivo lo prueban, y son depósitos comunes, no un producto referenciado. La prueba de §7 se reduce
+a **Banorte y Banamex**. (2) **Los siete dígitos caben, con un carácter de margen**: BBVA y Santander
+topan en 8. Un formato de ocho o más no habría entrado — `D7` quedó bien dimensionado por suerte, no
+por medición, y conviene decirlo.
+
+⛔ **Y la razón de fondo no es técnica.** `[CSU.51]` ya lo había medido: de los 151 depósitos de BBVA
+con referencia y documento en Kepler, **los 151 son cobro de un cliente (`U-A-7`), ninguno de tienda**.
+Los clientes referencian desde hace meses. Las tiendas nunca lo hicieron. DEF1 no necesita que el
+banco cambie nada ni que se construya un canal: necesita que las ocho tiendas empiecen.
+
+### 12.2 CAOS: la prueba de que el texto libre no alcanza, hecha en casa
+
+`finance.caos_deposito_grano` —la caja fuerte `AST700-19758` de [`CAOS_CASH_SYSTEM.md`](../../CAOS_CASH_SYSTEM.md),
+atribuida sola por el cron de `[CG.58.5]`— lleva **1,144 depósitos por $28,808,600** entre el 15-oct y
+el 24-dic, **los 1,144 con referencia escrita**. Es el mismo gesto que pide DEF1, con texto libre:
+
+| Qué se pudo identificar | Depósitos | Monto | |
+|---|---:|---:|---|
+| Ruta **y** día (`ruta_dia`) | 861 | $15,689,540 | **54 %** |
+| Sólo la plaza | 100 | $6,842,560 | |
+| Sólo la ruta, sin día | 32 | $504,080 | |
+| **Nada** (`sin_declarar`) | **151** | **$5,772,420** | |
+
+Los motivos son los de siempre: *«el texto nombra la plaza (canindo) y no la ruta»*, *«el texto no
+declara ruta ni plaza»* ($4.5 M). ⭐ **Con referencia libre, el 46 % del dinero queda sin identificar
+del todo** — y es gente de esta empresa, este trimestre. Es el argumento medido a favor de un número
+fijo, y entró al aviso de §11.
+
+### 12.3 La mesa de llegada ya existe
+
+`finance.bank_deposit_identifications` ya tiene **`kind='tienda'` con `branch` y `sale_date`**, y se
+usó: una fila identifica un depósito como tienda `01`, venta del 7-dic, $141,504.55 (19-dic,
+`superuser`). Y `identificacion.ts` del frente de depósitos por identificar **ya importa `leerLlave`**
+de `efectivo-tienda`. No falta estructura ni pantalla de captura: falta que el depósito traiga la
+llave, para no identificarlo a mano — que en toda la historia pasó **dos veces**.
+
+### 12.4 Lo que esto corrige de lo que yo escribí hoy
+
+| Dónde | Decía | Es |
+|---|---|---|
+| §9.3, frase destacada | «el campo existe y llega **vacío**» | lo llena el banco con su folio **en el campo que yo leía**; el del depositante es otro, y llega con contenido en 650 casos |
+| §9.3, corregido a mediodía | «tampoco está probado que lo tecleado sobreviva el viaje en cuatro de los cinco» | está probado en **tres**; falta en Banorte y Banamex |
+| §11, aviso v1 | pedía **cinco** depósitos de prueba | pide **dos**, más la pregunta de si el campo acepta siete dígitos |
+
+⛔ **Y dos defectos de instrumento, en la misma consulta.** El primer recorte de Banamex capturaba el
+rótulo cuando el campo estaba vacío y daba **100 % de 92** — verde perfecto sin un solo dato; el de
+Santander contaba la comilla suelta del CSV como contenido. Los dos se cazaron porque el resultado era
+demasiado redondo. La consulta final lleva **control negativo** (el renglón de Banamex con los dos
+campos en blanco tiene que dar `null`) y **positivo** (`Referencia Alfanúmerica: C3039` tiene que dar
+`C3039`); los dos pasan. Sin esos controles, este anexo habría publicado que Banamex es el banco mejor
+preparado, cuando es el único con cero.

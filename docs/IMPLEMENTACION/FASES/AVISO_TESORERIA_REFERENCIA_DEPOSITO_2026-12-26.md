@@ -16,39 +16,42 @@ sin que nadie lo busque.
 Esto **no cambia** cómo ni dónde se deposita: misma cuenta, mismo horario, mismo procedimiento. Lo
 único nuevo es ese número.
 
+**Esto no es nuevo en la empresa.** Varios clientes ya depositan anotando su clave, y el número les
+llega hasta nuestro estado de cuenta: lo vemos en 650 depósitos de los últimos dos meses. Lo que
+falta es que lo hagan también las tiendas, con un número que sirva para esto.
+
 ---
 
-## Paso 1 — Antes de arrancar: un depósito de prueba por banco
+## Paso 1 — Dos pruebas, y una pregunta para el banco
 
-**Esto es lo primero que les pedimos, y lo necesitamos antes de darle el número a las tiendas.**
+Revisamos los depósitos en efectivo de noviembre y diciembre para ver dónde ya funciona:
 
-Revisamos los 1,483 depósitos en efectivo que recibimos en diciembre. Encontramos que **sólo en
-Banorte** el estado de cuenta trae un campo separado para lo que anota quien deposita. En los otros
-cuatro bancos ese campo lo ocupa el folio del propio banco, así que **todavía no sabemos si lo que
-se anota en ventanilla llega al estado de cuenta que descargamos**.
+| Banco | Depósitos en efectivo | Con algo anotado por quien depositó |
+|---|---:|---|
+| BBVA | 989 | **189** — probado, llega completo |
+| Santander | 872 | **396** — llega, aunque casi siempre el mismo puñado de claves |
+| BanBajío | 394 | **52** — probado |
+| Banorte | 712 | **13** — casi nadie lo usa; falta probarlo |
+| Banamex | 92 | **ninguno** — falta probarlo |
 
-Si no llega, pedirle a ocho tiendas que anoten un número todos los días sería trabajo perdido. Por
-eso la prueba va primero.
+**Entonces no hace falta probar los cinco.** En BBVA, Santander y BanBajío ya sabemos que el número
+llega. Les pedimos **dos** depósitos de prueba, de monto chico:
 
-**Lo que pedimos:** un depósito, de monto chico, **en cada uno de estos cinco bancos**, anotando
-como referencia el número que corresponda según la tabla del Paso 2.
+1. **Uno en Banorte** y **uno en Banamex**, anotando como referencia el número que corresponda
+   según la tabla del Paso 2.
 
-| Banco | Depósitos en efectivo en diciembre |
-|---|---:|
-| Santander | 488 |
-| BBVA | 399 |
-| Banorte | 369 |
-| BanBajío | 186 |
-| Banamex | 41 |
+**Y una pregunta que sí vale para los cinco bancos:** el campo donde hoy llega lo anotado **tope en
+ocho caracteres** en BBVA y en Santander. Nuestro número son siete, así que entra — pero con un
+solo carácter de margen. Confirmen con su ejecutivo que **el campo acepta siete dígitos** y que el
+cajero del banco no lo va a recortar ni a redondear.
 
-**No hace falta que las haga una tienda.** Puede hacerlas Tesorería directamente, con cualquier
+**No hace falta que las pruebas las haga una tienda.** Puede hacerlas Tesorería, con cualquier
 monto. Y **no se aplica nada**: hoy el sistema sólo lee el estado de cuenta, todavía no escribe
 cobros con este número. La prueba no mueve ningún saldo ni ningún corte.
 
-**Cuándo:** en los próximos días hábiles. Nos sirve tener los cinco antes del **viernes 8 de
-enero**, para decidir con tiempo.
+**Cuándo:** nos sirve tenerlas antes del **viernes 8 de enero**.
 
-**De cada depósito de prueba, anotar y enviarnos:**
+**De cada prueba, anotar y enviarnos:**
 
 1. Banco, cuenta y fecha.
 2. El número exacto que se anotó.
@@ -59,10 +62,6 @@ enero**, para decidir con tiempo.
 Si en algún banco se deposita por **Practicaja o máquina** y no por ventanilla, pruébenlo por ahí
 también: puede que la máquina no tenga dónde anotarlo, y eso también necesitamos saberlo.
 
-También nos sirve mucho preguntarle al ejecutivo de cada banco: **¿el número que anota quien
-deposita aparece en el estado de cuenta que descargamos?** Algunos bancos lo guardan sólo para el
-comprobante impreso.
-
 **Sobre el costo:** en Santander, el «depósito referenciado» como producto contratado tiene
 comisión por operación según el paquete. Anotar un número en un depósito común **no** es ese
 producto y no debería costar nada. Si su ejecutivo les dice lo contrario, avísennos antes de
@@ -70,7 +69,7 @@ seguir: eso cambiaría la decisión.
 
 ---
 
-## Paso 2 — El número, cuando la prueba lo confirme
+## Paso 2 — El número
 
 Siete dígitos. Para la venta de Canindo del jueves 24 de diciembre, el número es **0612242**:
 
@@ -88,6 +87,16 @@ El último dígito es un dígito de control: si alguien se equivoca en **un** d�
 sistema lo detecta y deja el depósito marcado como «sin referencia» en vez de aplicarlo mal. Lo que
 el dígito de control **no** puede detectar es que se haya copiado, completo y bien, el renglón del
 día equivocado. Por eso el renglón se busca por el día de la venta, no por el de hoy.
+
+### ⛔ Por qué un número y no «la tienda y la fecha» escritas
+
+Ya tenemos la respuesta medida dentro de la casa. En la caja fuerte de depósitos, donde la
+referencia se escribe libre, se registraron **1,144 depósitos por 28.8 millones de pesos** entre
+octubre y esta semana. Con el texto libre —«rd canindo», «rd canindo 05/10»— el sistema pudo
+identificar del todo **sólo el 54 % del dinero**. El resto quedó a medias o sin identificar, y
+alguien lo tiene que resolver a mano, igual que hoy.
+
+Un número fijo, del mismo largo siempre, no tiene ese problema.
 
 **Si un depósito junta la venta de varios días**, avísennos antes de hacerlo: todavía no está
 definido qué número va en ese caso, y preferimos resolverlo con ustedes que adivinar.
