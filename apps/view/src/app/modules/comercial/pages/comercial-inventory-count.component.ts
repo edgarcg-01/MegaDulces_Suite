@@ -69,7 +69,7 @@ import { loContasteEnElPrimero, textoNoSeAnoto } from './conteo-no-anotado';
 import { esperaDeLaPausa, esperaDelCorte, horaDeLaPausa } from './conteo-pausa';
 import { folioAdmiteConteo } from './conteo-folio-vivo';
 // `[ICR.UI.18]` Tras un toque, el foco vuelve al campo del lector (el lector es un teclado).
-import { debeVolverAlCampo } from './conteo-foco';
+import { debeVolverAlCampo, teclaSinCampo } from './conteo-foco';
 // `[ICR.Z1.18]` La hoja «Buscar producto» (agente T): búsqueda en vivo, «En este anaquel» primero, sin señal.
 import { BuscadorDeProductoConteoComponent, type ProductoElegidoDelBuscador } from '../components/buscador-de-producto-conteo.component';
 // `[ICR.Z1.4]` La captura mixta («3 cajas + 7 piezas»), reglas y textos probados aparte.
@@ -5366,6 +5366,38 @@ export class ComercialInventoryCountComponent {
         campo.focus({ preventScroll: true });
       }
     }, 80);
+  }
+
+  /** ⛔ `[ICR.FL.E4]` El lector teclea aunque nada tenga el foco: la primera tecla lo regresa y cae en el campo. */
+  private readonly soltarTeclasAlSalir = (() => {
+    const oir = (ev: KeyboardEvent) => this.alTeclearSinCampo(ev);
+    document.addEventListener('keydown', oir, true);
+    return this.destroyRef.onDestroy(() => document.removeEventListener('keydown', oir, true));
+  })();
+
+  alTeclearSinCampo(ev: KeyboardEvent): void {
+    const activo = document.activeElement as HTMLElement | null;
+    if (!teclaSinCampo({
+      tecla: ev.key,
+      conModificador: ev.ctrlKey || ev.altKey || ev.metaKey,
+      etiqueta: activo && activo !== document.body ? activo.tagName : null,
+      editable: !!activo?.isContentEditable,
+    })) return;
+    const cantidad = this.qtyInput?.nativeElement?.querySelector('input') as HTMLInputElement | null;
+    const campo = this.campoDelLector(cantidad);
+    if (!campo) return;
+    // La cantidad no ve esta primera tecla: se anota aquí para que un código siga sin confirmarse como cantidad.
+    if (campo === cantidad && /^[0-9]$/.test(ev.key)) this.teclasEnCantidad = [performance.now()];
+    campo.focus({ preventScroll: true });
+  }
+
+  /** El campo que espera al lector: el de la ventana abierta, la cantidad del producto en pantalla o el código. */
+  private campoDelLector(cantidad: HTMLInputElement | null): HTMLInputElement | null {
+    const ventana = document.querySelector('dialog[open]');
+    if (ventana) return ventana.querySelector<HTMLInputElement>('input:not([disabled])');
+    if (document.querySelector('.ic-scan-overlay, .ic-vacio[role="alertdialog"]')) return null;
+    const campo = this.puedeAnotar() ? cantidad : this.codeInput?.nativeElement ?? null;
+    return campo && campo.offsetParent !== null ? campo : null;
   }
 
   /**
