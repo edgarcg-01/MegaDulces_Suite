@@ -20,6 +20,7 @@ import { MetricStripComponent, MetricStripItem } from '../../../shared/component
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
+import { motivoHttp, type ErrorHttpLike } from '../../almacen/shared/http-motivo';
 import { LogisticaService } from '../logistica.service';
 import { descargarCsvSolicitudes, descargarPdfSolicitudes } from '../pagos-viaje-documentos';
 import { DesgloseOperacionComponent } from '../components/desglose-operacion.component';
@@ -45,6 +46,13 @@ export function ordenarPersonas(xs: SolicitudDePersona[], orden: OrdenPersonas):
     carga: (a, b) => b.por_concepto.carga - a.por_concepto.carga,
   };
   return [...xs].sort((a, b) => cmp[orden](a, b) || a.persona.localeCompare(b.persona, 'es'));
+}
+
+/** Por qué no se leyó el estado del pago. Sin respuesta y 403 van aparte: ahí `motivoHttp` habla de la bodega. */
+function motivoDelPago(e: ErrorHttpLike | null | undefined): string {
+  if (!e?.status) return 'No se pudo leer el estado del pago: no hubo respuesta del servidor.';
+  if (e.status === 403) return 'Tu usuario no tiene permiso para leer el estado del pago.';
+  return motivoHttp(e, 'leer el estado del pago');
 }
 
 /**
@@ -119,7 +127,7 @@ export function ordenarPersonas(xs: SolicitudDePersona[], orden: OrdenPersonas):
               @for (k of pg.pagados_sin_calculo; track k.folio) { {{ k.beneficiario }} ({{ k.folio }}, {{ k.importe | currency:'MXN':'symbol-narrow':'1.2-2' }}){{ $last ? '.' : ',' }} }</p>
           }
         } @else if (errorPagos()) {
-          <p class="pp-aviso">No se pudo leer el estado del pago: {{ errorPagos() }}</p>
+          <p class="pp-aviso">{{ errorPagos() }}</p>
         }
       }
 
@@ -484,7 +492,7 @@ export class LogisticaPagosPersonasComponent {
     this.errorPagos.set(null);
     this.api.getPagosCatorcena({ desde: corte.desde, hasta: corte.hasta }).subscribe({
       next: (p) => this.pagos.set(p),
-      error: (e) => { this.pagos.set(null); this.errorPagos.set(!e?.status ? 'no hubo respuesta del servidor' : e.status === 403 ? 'tu usuario no tiene permiso para verlo' : e?.error?.message ?? 'error ' + e.status); },
+      error: (e) => { this.pagos.set(null); this.errorPagos.set(motivoDelPago(e)); },
     });
   }
 
