@@ -55,7 +55,8 @@ export class PosAutorizacionesService {
     await this.scope.assertCanRead('warehouse', suc);
     const tenantId = this.ctx.requireTenantId();
     const r = await this.tk.run(tenantId, (trx) => llavesDeSucursal(trx, tenantId, this.puedeEn(tenantId, suc)));
-    return { warehouse_code: suc, ...r, generated_at: new Date().toISOString() };
+    const leido = new Date().toISOString();
+    return { warehouse_code: suc, ...r, generated_at: leido, data_as_of: leido };
   }
 
   async autorizar(p: PedirAutorizacion): Promise<RespuestaAutorizacion> {

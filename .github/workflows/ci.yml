@@ -194,6 +194,10 @@ jobs:
       - name: El sello exige la batería del inventario (y su prueba negativa)
         run: node scripts/check-sello-exige.js && node scripts/check-sello-exige.js --self
 
+      # ADR-138 D7: el auto-merge exige jobs por su NOMBRE. Si uno se renombra aquí y no allá, ningún PR vuelve a entrar.
+      - name: Los jobs que exige el auto-merge existen
+        run: node scripts/auto-merge.js --self-test
+
       # ── `[CD.3]` EL CUELLO MEDIDO NO ERA EL BUILD ────────────────────────────────────────
       # Desglose real de este job en la corrida 37033825652 (2026-10-02):
       #   checkout 11 s · setup-node 11 s · **npm ci 70 s** · SHAs 4 s · **build 10 s**

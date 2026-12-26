@@ -13,7 +13,7 @@ import { celularesDeCaja, clientesDeCaja, type ClienteDeCaja } from './pos-clien
 export interface ClientesDeCajaRespuesta { clientes: ClienteDeCaja[]; generated_at: string; freshness: Freshness }
 
 /** F5 por celular: la huella de cada celular de los clientes de la caja (nunca el número), con el cliente al que pertenece. */
-export interface CelularesDeCajaRespuesta { celulares: CelularDeCliente[]; generated_at: string }
+export interface CelularesDeCajaRespuesta { celulares: CelularDeCliente[]; generated_at: string; data_as_of: string }
 
 @Injectable()
 export class PosClientesService {
@@ -33,7 +33,8 @@ export class PosClientesService {
   async celulares(): Promise<CelularesDeCajaRespuesta> {
     const tenantId = this.ctx.requireTenantId();
     const celulares = await this.tk.run(tenantId, async (trx) => celularesDeCaja(trx, tenantId, await clientesDeCaja(trx, tenantId)));
-    return { celulares, generated_at: new Date().toISOString() };
+    const leido = new Date().toISOString();
+    return { celulares, generated_at: leido, data_as_of: leido };
   }
 }
 

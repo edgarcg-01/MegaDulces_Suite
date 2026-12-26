@@ -10,6 +10,12 @@
 
 ## [Unreleased]
 
+### Internal — Cómo trabajamos: una sesión, un worktree, un PR (ADR-138 · 2026-12-24)
+- `CLAUDE.md` queda en menos de 150 líneas; las leyes por capa se cargan desde `.claude/rules/` al tocar ese código, con el mismo número.
+- `ONBOARDING.md` es el único documento de llegada; el protocolo previo al PR vive en `docs/PROTOCOLO_DEL_PR.md`.
+- Ley 7: lo que se hace en la Suite, la Suite lo escribe en Kepler, y se enciende por escalera.
+- Tres respuestas de autorización en caja y de clientes de caja dicen a qué hora se leyó el dato (`data_as_of`), y Pagos a personas muestra el motivo del servidor cuando falla.
+
 ### Fixed — Compras › Vale de entrada: se avisa cuando la orden se hizo después de la factura (PQ.112.5 N2.4 · 2026-12-23)
 - Al contestar de qué producto o de cuál orden es, cada opción dice cuántos días después de la factura se hizo la orden. El resumen lo pone hasta arriba, con sus productos, para revisar que no sea un pedido nuevo que todavía no llega.
 - «Ver la factura» la abre a un lado, leída de su XML, con sus conceptos, impuestos y total, sin perder lo contestado. Antes sólo se podía bajar el XML.
