@@ -10,6 +10,7 @@ import type {
   PresaleReviewTicketLookup,
   PresaleSubstituteResponse,
   PresaleOtherUnitsResponse,
+  PresaleReviewAddCandidatesResponse,
   PresaleStagingPlacesResponse,
 } from '@megadulces/contracts';
 import { PresaleReviewService } from './presale-review.service';
@@ -83,6 +84,17 @@ export class PresaleReviewController {
     @Query() query: Record<string, unknown>,
   ): Promise<PresaleSubstituteResponse> {
     return this.service.substitutes(id, lineId, q, query);
+  }
+
+  @Get(':id/add-candidates')
+  @RequirePermissions(Permission.PREVENTA_GUIAS_GESTIONAR)
+  @ApiOperation({ summary: '[MCP.77] Qué se puede agregar al pedido desde la caja, aunque no falte nada: por nombre, SKU o código. Sólo lee.' })
+  addCandidates(
+    @Param('id') id: string,
+    @Query('q') q: string,
+    @Query() query: Record<string, unknown>,
+  ): Promise<PresaleReviewAddCandidatesResponse> {
+    return this.service.addCandidates(id, q, query);
   }
 
   @Get(':id/lines/:lineId/other-units')

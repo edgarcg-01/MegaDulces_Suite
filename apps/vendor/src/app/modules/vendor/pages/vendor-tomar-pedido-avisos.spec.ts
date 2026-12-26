@@ -107,7 +107,9 @@ describe('Tomar pedido · avisos que sí llegan [MCP.3.5]', () => {
     const { cmp, fixture, el } = montar({
       ensureDraftForCustomer: { id: 'o1' },
       addLine: () => (falla ? throwError(() => ({ status: 0 })) : of({})),
-      orderById: { id: 'o1', lines: [{ id: 'l1', product_id: 'a', quantity: 1, line_subtotal: 17, line_tax: 0, unit_price: 17 }] },
+      // [MCP.41.1] Tras un error la app relee el pedido para saber si el renglón SÍ quedó: el servidor
+      // sólo lo tiene después del intento que entra (antes este doble lo tenía desde el principio).
+      orderById: () => of({ id: 'o1', lines: falla ? [] : [{ id: 'l1', product_id: 'a', quantity: 1, line_subtotal: 17, line_tax: 0, unit_price: 17 }] }),
     });
     const p = cmp.prices().find((x) => x.product_id === 'a')!;
     cmp.incProduct(p);

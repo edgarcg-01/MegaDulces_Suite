@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
@@ -112,7 +112,7 @@ import {
                 <th scope="col">Vigencia</th>
                 @if (pestana() === 'esperando') { <th scope="col" class="ac-num">Días esperando</th> }
                 <th scope="col" class="ac-num">Plazas con evidencia</th>
-                @if (veDinero()) { <th scope="col" class="ac-num">Monto pactado</th> }
+                @if (veDinero()) { <th scope="col" class="ac-num">Monto pactado, sin IVA</th> }
                 <th scope="col">Etapa</th>
               </tr>
             </ng-template>
@@ -134,7 +134,7 @@ import {
                   } @else { <span class="ac-sin-dato">sin canales</span> }
                 </td>
                 @if (veDinero()) {
-                  <td class="ac-num" data-label="Monto pactado" role="cell">
+                  <td class="ac-num" data-label="Monto pactado, sin IVA" role="cell">
                     <!-- «null» = te toca verlo y NO se pactó monto. Nunca $0 (ADR-056). -->
                     @if (a.monto === null || a.monto === undefined) { <span class="ac-sin-dato">sin monto</span> }
                     @else { {{ a.monto | currency:'MXN':'symbol-narrow':'1.2-2' }} }
@@ -248,6 +248,7 @@ export class MktAcuerdosComponent {
   private readonly auth = inject(AuthService);
   private readonly perms = inject(PermissionsService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
   readonly vistas = [
     { label: 'Bandeja', value: 'tablero' },
@@ -265,7 +266,8 @@ export class MktAcuerdosComponent {
 
   /** Quien sólo sube evidencia arranca en su plaza, no en una bandeja que verá recortada. */
   readonly vista = signal<string>(this.puedeTablero() ? 'tablero' : 'plaza');
-  readonly pestana = signal<PestanaBandeja>('activas');
+  /** `[PAM.1.5]` R1.1 El calendario abre la bandeja con su pestaña puesta (`?pestana=`); sin una válida, Activas. */
+  readonly pestana = signal<PestanaBandeja>(this.pestanaDeLaDireccion());
 
   // ── Estado ────────────────────────────────────────────────────────────────
   readonly acuerdos = signal<AcuerdoResumen[]>([]);
@@ -357,12 +359,17 @@ export class MktAcuerdosComponent {
       if ('monto_comprometido' in r) {
         const m = r.monto_comprometido;
         items.push(m === null || m === undefined
-          ? { label: 'Comprometido', value: 'sin monto pactado', format: 'text', tone: 'default' }
-          : { label: 'Comprometido', value: Number(m), format: 'currency' });
+          ? { label: 'Comprometido', value: 'sin monto pactado', format: 'text', tone: 'default', sub: 'sin IVA' }
+          : { label: 'Comprometido', value: Number(m), format: 'currency', sub: 'sin IVA' });
       }
     }
     return items;
   });
+
+  private pestanaDeLaDireccion(): PestanaBandeja {
+    const p = this.route.snapshot?.queryParamMap?.get('pestana');
+    return PESTANAS.some((x) => x.value === p) ? (p as PestanaBandeja) : 'activas';
+  }
 
   abrir(a: AcuerdoResumen): void {
     if (a.status === 'borrador' && this.gestiona()) {

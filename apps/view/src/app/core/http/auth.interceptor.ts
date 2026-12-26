@@ -38,7 +38,9 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
       // `[CC.20]` El cliente que sube su ficha de depósito tampoco tiene cuenta.
       || req.url.includes('/finance/deposito')
       // `[MCP.36]` Quien escanea la etiqueta de un pedido (chofer, cliente) tampoco tiene cuenta.
-      || req.url.includes('/commercial/pedido-publico')) {
+      || req.url.includes('/commercial/pedido-publico')
+      // `[PDV.VAL]` R1d Quien pide la factura desde el QR de su ticket tampoco tiene cuenta.
+      || req.url.includes('/commercial/factura/')) {
     return next(req);
   }
 

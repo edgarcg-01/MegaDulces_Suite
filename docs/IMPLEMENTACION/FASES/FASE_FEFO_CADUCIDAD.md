@@ -162,7 +162,7 @@ Un código sin match también pasa al paso 2 (la hoja acepta el renglón raw, re
 
 ### P2.9 — Unidades de medida de la captura: pieza · paquete · caja · bulto · kg · bolsa de 250 g · bolsa de 500 g (2026-10-19)
 
-> **Estado (2026-11-20): paso 0 ✅ medido · pasos 1 y 2 ✅ (en prod desde el 2026-11-04, PR #484; uso real medido, §4e; métrica re-medida: 24 de 25 = 96 %, §4f) · paso 3 🚀 en prod (PR #511, fusionado el 2026-11-08) · paso 4 🧪 en PR (FEFO en la unidad base, §4f, ADR-125).** Antes: ⬜ decisiones tomadas el 2026-10-19. Pedido del PM: *«en el módulo de caducidades necesitamos agregar las unidades de medida: pieza, paquete, caja, bulto, kilogramo, 250 gr y 500 gr»*. El PM contestó D1–D6 (§3); lo que sigue en §4 puede empezar, salvo el paso 0 (necesita la cuenta de sólo lectura de prod).
+> **Estado (2026-12-18): paso 0 ✅ medido · pasos 1 y 2 ✅ (en prod desde el 2026-11-04, PR #484; uso real medido, §4e; métrica re-medida: 24 de 25 = 96 %, §4f) · paso 3 🚀 en prod (PR #511, fusionado el 2026-11-08) · paso 4 ✅ en prod desde el 2026-11-21 (PR #593; FEFO en la unidad base, §4f, ADR-125; el «después», medido).** Antes: ⬜ decisiones tomadas el 2026-10-19. Pedido del PM: *«en el módulo de caducidades necesitamos agregar las unidades de medida: pieza, paquete, caja, bulto, kilogramo, 250 gr y 500 gr»*. El PM contestó D1–D6 (§3); lo que sigue en §4 puede empezar, salvo el paso 0 (necesita la cuenta de sólo lectura de prod).
 
 ```
 OBJETIVO:  que quien captura una caducidad pueda decir en qué unidad la contó, y que se guarde ESA y no otra
@@ -279,7 +279,7 @@ Misma pregunta que el paso 0 (¿la unidad capturada es una que el producto tiene
 - **No medido:** la fecha exacta en que el paso 3 llegó a prod; por eso no se sabe cuáles de los 4 renglones posteriores al 2026-11-08 pasaron ya por el selector filtrado.
 - Siguen: el **paso 4** (FEFO con conversión; la escalera llega sin factor, §4d) y el hallazgo del campo de código que recibe nombres (§4d).
 
-#### 4f. Paso 4 — FEFO en la unidad base (2026-11-20, 🧪 en PR; ADR-125)
+#### 4f. Paso 4 — FEFO en la unidad base (2026-11-20; ✅ en prod desde el 2026-11-21, PR #593; ADR-125)
 
 **Medido antes (C0, prod, cuenta `sistemas` de sólo lectura, `system_identifier` 7688376744939610156, 2026-11-20).** Cada renglón se clasificó contra `analytics.v_label_presentations` de **su** plaza:
 
@@ -323,8 +323,30 @@ Misma pregunta que el paso 0 (¿la unidad capturada es una que el producto tiene
 
 En los cuatro productos, la suma de los lotes es igual a la existencia. Los servidores se apagaron al terminar.
 
+**Medido después en prod (2026-12-18, cuenta `sistemas` de sólo lectura, `system_identifier` verificado).** La migración se aplicó el 2026-11-21 (batch 1233, después del merge de #593 y antes de soltar); el primer renglón escrito por el código nuevo es del 2026-11-23 y el último del 2026-12-09. Con la misma clasificación de arriba:
+
+| Renglones con el código nuevo (2026-11-23 a 2026-12-09, 6 sucursales, 8 días con captura) | Renglones |
+|---|---:|
+| fecharon todo | 44 |
+| parcial (`existencia_sin_fecha_insuficiente`) | 11 |
+| no fecharon: `sin_existencia_sin_fecha` | 10 |
+| no fecharon por la unidad (`unidad_fuera_del_producto`) | 3 |
+| no fecharon por no tener clave de Kepler (`sin_clave_kepler`) | **0** |
+| **Total** | **68** |
+
+- **9 renglones en una presentación con factor (6, 10, 15 y 50) declararon 780 unidades base: 74.1 de las 77 capturadas** (7 completos, 2 parciales). Antes del paso 4 se habrían declarado a lo más 77: es la corrección que pedía D4, ya en la operación.
+- Los **3** por la unidad son de la sucursal 02 el 2026-11-26: «pieza» de `25001`, `02103` y `89528`, que en su plaza no tienen esa presentación. El renglón dice por qué no fechó, que es lo que pide el paso 4; métrica de P2.9 con el mismo dato: 65 de 68 en una unidad con factor en su plaza.
+- Los 21 que no fecharon todo por la existencia (11 + 10) son por la existencia sin fecha de Kepler (CANON.7.4c), no por la conversión.
+- Un renglón más, del 2026-11-21 a las 18:41 UTC, es anterior a la migración y quedó como se fechaba antes.
+- ⚠️ **Desde el 2026-12-09 no hay capturas nuevas** (renglones por semana: 59 la del 23-nov, 7 la del 30-nov, 2 la del 7-dic y 0 desde entonces). **Medido el 2026-12-18 (sólo lectura): el sistema está disponible y las promotoras dejaron de entrar.**
+  - **El sistema:** la ruta de Caducidades contesta (401 sin sesión, no 404); el rol `promotor` conserva `COMMERCIAL_EXPIRY_VER` y `COMMERCIAL_EXPIRY_CAPTURAR`, sin cambios desde el 2026-11-19; ninguna cuenta de promotora se modificó desde el 2026-12-09; y desde el 2026-12-03 el único commit que tocó el servicio o las pantallas de Caducidades es `a6cafac2a`, que sólo cambia pruebas. Nada de la captura cayó en otra tabla.
+  - **Las personas:** de las 78 cuentas de promotora, la última entrada de cada una cae, por semana, 63 en la del 16-nov (el arranque), 6 en la del 23-nov, 7 en la del 30-nov, 1 en la del 7-dic y 1 en la del 14-dic. La única que entró después del 2026-12-10 no capturó. Las que capturaron en diciembre entraron por última vez el día de su última captura: dejaron de entrar, no de poder guardar.
+  - **El ritmo de antes:** revisiones por mes, 10 en agosto, 6 en septiembre, 13 en octubre, 40 en noviembre (17 personas, 8 sucursales) y 8 en diciembre (3 personas en las sucursales 01, 02 y 03, los días 2, 5 y 9). Huecos de 10 a 18 días sin captura ya eran comunes de agosto a octubre: noviembre fue el pico del arranque, no el ritmo de la operación.
+  - **No medido:** si alguien intentó y falló (la base no guarda las peticiones, y desde la PC que midió no hay acceso a los registros de `md`), y por qué dejaron de entrar, que es pregunta para Trade Marketing.
+
 **No medido / pendiente:**
-- **El «después» en prod** (criterio de cierre): lo que entra a FEFO con las capturas nuevas, con la misma clasificación. Se mide cuando el paso 4 esté en prod.
+- ~~**El «después» en prod**~~ **medido (2026-11-24, re-medido el 2026-12-18):** ver la tabla de arriba.
+- ~~Por qué no hay capturas desde el 2026-12-09~~ **medido en parte (2026-12-18):** no es el sistema; las promotoras dejaron de entrar. Falta por qué (Trade Marketing) y si hubo intentos que fallaron.
 - ~~**Arranque de la API**~~ **medido (2026-11-21):** la API de la copia arrancó con el código **anterior a la fusión** («Nest application successfully started») contra `:5442`. Con el código fusionado **no se re-midió**: la fusión no toca constructores ni decoradores (`lotes-declarados` son funciones, no un proveedor), y ese import ya arranca en `main`.
 - **`[P2.9.4.D1]` — decisión del PM:** los **113** renglones viejos (47 convertibles + 66 en unidad ajena) siguen fechados tal cual. Reconvertirlos movería lotes que ya se consumieron en parte. Opciones: no tocarlos (recomendado: son de oct-nov y su caducidad ya pasó o está cerca), o un ajuste puntual por sucursal.
 - **Equivalencias «esto son N …»** (opcional en el plan): no se construyeron. Con `fefo_factor` guardado, la hoja podría decir «3 cajas = 72 paquetes». Queda para cuando el PM lo pida.

@@ -1,5 +1,5 @@
 import {
-  causaSinSalir, diaDelCierre, estadoDeRecepcion, textoDeRecepcion, warehouseName,
+  causaSinSalir, diaDelCierre, estadoDeRecepcion, rechazoPrevio, textoDeRecepcion, warehouseName,
   type CausaSinSalir, type RequisicionCancelacionDisponibleDto, type RequisicionDocYaEnKeplerDto,
 } from '@megadulces/contracts';
 import type { RequisitionDetail } from './compras.service';
@@ -119,6 +119,16 @@ export function venceTraspaso(r: Pick<RequisitionDetail, 'source_type' | 'estado
 export function cierraFrase(t: string | null | undefined): string {
   const s = (t ?? '').trim();
   return !s || /[.!?»)]$/.test(s) ? s : `${s}.`;
+}
+
+/**
+ * `[PQ.202]` El rechazo que la compra ya traía cuando la frenó un duplicado: hay que corregirlo antes de
+ * mandarla, porque el envío volvería a fallar. `null` si no traía ninguno o si ya no está por salir.
+ */
+export function rechazoPorCorregir(r: Pick<RequisitionDetail, 'estado' | 'kepler_folio' | 'oc_folio' | 'kepler_error'>): string | null {
+  if (r.estado !== 'approved' || r.kepler_folio || r.oc_folio) return null;
+  const motivo = rechazoPrevio(r.kepler_error);
+  return motivo ? cierraFrase(motivo) : null;
 }
 
 /** Quién surte un traspaso, por nombre. */

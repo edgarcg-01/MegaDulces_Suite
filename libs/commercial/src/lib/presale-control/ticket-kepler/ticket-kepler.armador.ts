@@ -292,6 +292,29 @@ export function motivoDelCosto(sku: string, costoPromedio: number | null, costoU
   return null;
 }
 
+/**
+ * `[MCP.70]` D-70.3: lo del renglón que se sabe SIN preguntarle a Kepler (cantidad, importe y que el precio salga a dos
+ * decimales). La misma regla para el armador y para la vista previa: antes la previa decía «Listo para cobrar» y Kepler lo
+ * rechazaba después de confirmar. null = sirve. Qué se cobra cuando el precio no sale exacto es regla de dinero (Edgar): aquí
+ * sólo se avisa.
+ */
+export function motivoDelRenglonSinKepler(sku: string, cantidad: number, importe: number): string | null {
+  if (!(cantidad > 0) || !Number.isFinite(cantidad)) return `${sku}: cantidad inválida «${cantidad}»`;
+  if (decimales(cantidad) > 3) return `${sku}: Kepler guarda 3 decimales y la cantidad trae más («${cantidad}»)`;
+  if (!(importe > 0) || !Number.isFinite(importe)) return `${sku}: importe inválido «${importe}»`;
+  return motivoDelPrecio(sku, cantidad, importe);
+}
+
+/** El precio a dos decimales que guarda Kepler tiene que formar el importe (c13 = c9 × c12). null = lo forma. */
+function motivoDelPrecio(sku: string, cantidad: number, importe: number, unidad = ''): string | null {
+  const i = pesos(centavos(importe));
+  const precio = redondear2(i / cantidad);
+  if (pesos(centavos(cantidad * precio)) !== i) {
+    return `${sku}: $${i} por ${cantidad}${unidad ? ` ${unidad}` : ''} no se forma con un precio a dos decimales, que es lo único que guarda Kepler (c13 = c9 × c12)`;
+  }
+  return null;
+}
+
 /** Valida un renglón del pedido contra su ficha y lo resuelve; o devuelve el porqué no. */
 function resolverRenglon(l: LineaPedidoTicket, n: number, fichas: ReadonlyMap<string, FichaTicket>): Renglon | string {
   const sku = String(l.sku ?? '').trim();
@@ -322,9 +345,8 @@ function resolverRenglon(l: LineaPedidoTicket, n: number, fichas: ReadonlyMap<st
   }
   const importe = pesos(centavos(l.importe));
   const precio = redondear2(importe / l.cantidad);
-  if (pesos(centavos(l.cantidad * precio)) !== importe) {
-    return `${sku}: $${importe} por ${l.cantidad} ${base} no se forma con un precio a dos decimales, que es lo único que guarda Kepler (c13 = c9 × c12)`;
-  }
+  const sinPrecio = motivoDelPrecio(sku, l.cantidad, l.importe, base);
+  if (sinPrecio) return sinPrecio;
   return { n, sku, ficha: f, cantidad: l.cantidad, presentacion, factor, importe, precio, costo: redondear2(l.cantidad * salida.costo), origenCosto: salida.origen };
 }
 

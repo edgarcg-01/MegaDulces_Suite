@@ -7,6 +7,11 @@
 > del que cuelgan los procesos de Mercadotecnia. Usa el mismo método que el
 > [anexo de la base de RH](FASE_RH_ANEXO_BASE_PERSONA_2026-11-27.md).
 >
+> **2026-12-18:** David dejó el proyecto y lo lleva Francisco. Lo que esta propuesta ordena lo toma la fase
+> [PAM](FASE_PAM_PLAN_ANUAL_MERCADOTECNIA.md). El estado medido en prod de cada pieza está en
+> [`FASE_MKT_ANEXO_ACUERDOS_PROVEEDOR.md`](FASE_MKT_ANEXO_ACUERDOS_PROVEEDOR.md) y en
+> [`FASE_MKT_RANKING_PROMOCIONES.md`](FASE_MKT_RANKING_PROMOCIONES.md).
+>
 > ⚠️ Repo público: sin nombres de personas ni cifras de dinero. Conteos sí, con su fuente y fecha.
 
 ---

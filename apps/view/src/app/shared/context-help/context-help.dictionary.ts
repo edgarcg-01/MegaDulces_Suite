@@ -635,6 +635,34 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       },
     ],
   },
+  // [PQ.97] Compras › Temporadas › «En curso»: qué es cada cifra (regla 15: en la pantalla no se explica, aquí sí).
+  'temporadas-en-curso': {
+    title: 'Temporada en curso — qué es cada cifra',
+    intro: 'Cuánto falta y cuánto va a sobrar de los productos confirmados de la temporada, con lo que se vende hoy. Sólo lee: cada cifra lleva a donde se actúa.',
+    groups: [
+      {
+        heading: 'Las cifras',
+        entries: [
+          { term: 'Falta', def: 'Lo que se espera vender de hoy al cierre y no alcanza con lo que hay y lo que viene en camino. A precio de venta, con impuestos.' },
+          { term: 'Sobra', def: 'Lo que queda al cierre si se vende lo que se espera. A costo, sin impuestos.' },
+          { term: 'Remate', def: 'De lo que sobra, lo que queda aun después de lo que se sigue vendiendo ya en remate. A costo, sin impuestos.' },
+          { term: 'Movible', def: 'Lo que sobra en una tienda y le falta a otra. A costo, sin impuestos.' },
+          { term: 'Por decidir', def: 'Productos que la venta propone para la temporada y nadie ha confirmado ni descartado. Pesan su existencia a costo, sin impuestos.' },
+          { term: 'Sin dato', def: 'Confirmados sin año anterior con qué medir, o que se vendieron sin que ningún almacén tenga registrada su existencia.' },
+          { term: 'Menores', def: 'Lo de menos de $1,000 y las faltas de menos de una pieza: a un clic, con cuántos son y cuánto suman.' },
+        ],
+      },
+      {
+        heading: 'Con qué se cuenta',
+        entries: [
+          { term: 'Lo que se espera vender', def: 'El ritmo de los últimos 14 días completos, con la forma que tuvo la misma temporada el año pasado en las sucursales que la vendieron los dos años.' },
+          { term: 'En camino', def: 'Se cuenta con la probabilidad de que llegue a tiempo.' },
+          { term: 'Quién cubre una falta', def: 'Primero lo que sobra en otra tienda; después, el CEDIS.' },
+          { term: 'Una sucursal', def: 'Al elegirla, las cifras y la lista son de esa sucursal; la frase de arriba sigue siendo de toda la red.' },
+        ],
+      },
+    ],
+  },
   // [MX.3.2] Incidencias: sólo lo que el motor no pudo dar por bueno.
   'sucursal-pendientes': {
     title: 'Pendientes de sucursal — guía',
@@ -1859,6 +1887,25 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
           { term: 'Kepler dice otra cosa', def: 'La persona registró ese importe en Kepler, hasta 5 días antes o después, pero a otra factura o a otro cliente. Uno de los dos está mal: se revisa antes de que la Suite registre sola.' },
           { term: 'Nadie lo ha registrado', def: 'Todavía no hay un cobro en Kepler por ese depósito. Es lo que la Suite registraría primero cuando se encienda.' },
           { term: 'A mano', def: 'Depósitos que traen una clave o un RFC, pero no alcanza para registrarlos solos: se dice por qué y qué cliente se leyó. Los que no traen ni clave ni RFC no se muestran.' },
+        ],
+      },
+    ],
+  },
+  // `[CAU.8.3]` Crédito › Depósitos. Lo lee Crédito y Cobranza (y Tesorería): qué dice cada clase y qué hacer con ella.
+  credito_depositos: {
+    title: 'Depósitos',
+    intro: 'De cada cobro de crédito que se registró en Kepler, si el dinero ya está en el banco. Lo dice la conciliación de bancos (Tesorería liga cada movimiento del estado de cuenta con su documento de Kepler): un cobro está en el banco cuando la conciliación lo ligó a un movimiento. Los importes llevan impuestos. Se ven los pagos de las fechas elegidas y, además, lo de antes que todavía no está confirmado en el banco.',
+    groups: [
+      {
+        heading: 'Qué quiere decir cada tarjeta',
+        entries: [
+          { term: 'Falta depositar', def: 'El estado de cuenta de esa cuenta ya llega a días posteriores al pago y el cobro no aparece, ni hay un depósito del mismo importe sin ligar. Es lo que hay que buscar con el vendedor o el cliente.' },
+          { term: 'Falta ligar', def: 'La conciliación no ligó el cobro, pero en el banco hay un depósito del mismo importe, al centavo, a 10 días o menos, que tampoco está ligado a nada. Probablemente es ese: se pide a Tesorería que lo ligue. No es prueba, sólo coincide el importe.' },
+          { term: 'Todavía no se sabe', def: 'No se puede decir si llegó: el estado de cuenta de esa cuenta no está cargado hasta después del pago, la cuenta no se concilia, o la conciliación no encuentra el documento. No es «falta»: hay que esperar o pedir el estado de cuenta.' },
+          { term: 'En el banco', def: 'La conciliación lo ligó a uno o más movimientos del banco. Un depósito que pagó varios cobros aparece en cada uno con su importe entero.' },
+          { term: 'En el banco, probable', def: 'La conciliación lo ligó con un pase débil (uno que la Suite no usa para decidir sola). Lo más seguro es que esté, pero conviene que Tesorería lo confirme.' },
+          { term: 'En otra cuenta', def: 'El cobro se capturó en Kepler a una cuenta que no es de banco: una caja, Caja General o una cuenta puente. La conciliación de bancos no lo sigue, así que no se puede decir aquí si llegó al banco.' },
+          { term: 'Antes del periodo', def: 'Un cobro con fecha anterior a las fechas elegidas que todavía no está confirmado en el banco. Se muestra siempre, para que lo viejo no se pierda al cambiar las fechas.' },
         ],
       },
     ],
@@ -3625,6 +3672,40 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
     ],
   },
 
+  // [NCC.R1] La pestaña «Devoluciones en la global» (FASE_NCC §3 y D3, firmadas el 2026-12-17).
+  'devoluciones-en-global': {
+    title: 'Devoluciones en la global',
+    intro: 'Cuando la caja devuelve piezas de un ticket, primero lo convierte en factura y devuelve contra ella. Esa noche la factura global vuelve a facturar las piezas devueltas. Aquí está lo que cada global facturó así, para compensarlo con una nota de crédito en Kepler que cite su folio fiscal: una por mes o una por global, lo decide Contabilidad.',
+    groups: [
+      {
+        heading: 'Qué falta y qué ya está',
+        entries: [
+          { term: 'Falta compensar', def: 'Ninguna nota de crédito vigente cita el folio fiscal de la global: es lo que lleva una nota nueva. Sólo cuenta lo devuelto: si la global además repitió el ticket, esa parte va aparte.' },
+          { term: 'La nota no alcanza', def: 'Notas vigentes citan la global, pero juntas no cubren lo de más de las globales de esta lista que citan. Las notas y las globales que se citan entre sí se cuentan juntas: dos notas pueden completar una global, y una nota por mes cubre varias. Va aparte, con lo que les falta, y no entra en una nota nueva por todo su importe (se compensaría dos veces): esas notas se completan o se rehacen.' },
+          { term: 'Compensada', def: 'Las notas de crédito vigentes que la citan, sumadas con las de las globales que comparten, cubren lo de más, con unos centavos de holgura por global. Una nota cancelada no cuenta.' },
+          { term: 'Llevó más de lo vendido', def: 'Una global facturó ese renglón más veces de las que se vendió. Lo devuelto sí entra aquí; lo repetido no, y se revisa con Kepler.' },
+          { term: 'CFDI cancelado', def: 'El único CFDI de la global que llegó a la Suite está cancelado en el SAT: una nota no puede citarlo. Va en su propia vista, no entra en la nota del mes, y se revisa en Factura global antes de compensar.' },
+        ],
+      },
+      {
+        heading: 'Para hacer la nota',
+        entries: [
+          { term: 'Por mes', def: 'Lo de más de las globales de una sucursal en un mes: es lo que lleva una sola nota si se hace una por mes, con su desglose por tasa y los folios fiscales que ya llegaron a la Suite. El de una global cuyo CFDI no ha llegado se toma de Kepler.' },
+          { term: 'Por tasa', def: 'La base, el IEPS y el IVA salen del total con impuestos, como los calcula Kepler. Cada tasa se redondea aparte: si su suma difiere de la de los tickets, se dice.' },
+          { term: 'Con impuestos', def: 'La parte del total de cada ticket que toca a las piezas devueltas, como la lleva el XML timbrado de la global.' },
+        ],
+      },
+      {
+        heading: 'Lo que no se ve',
+        entries: [
+          { term: 'Una nota recién hecha', def: 'Sale de «Falta compensar» cuando su CFDI llega a la Suite. Arriba dice hasta cuándo llegaron los comprobantes emitidos.' },
+          { term: 'Fuera del periodo', def: 'Al entrar se ven los tres meses de calendario hasta hoy; se puede escoger otro rango de hasta 92 días. Una nota que cita comprobantes que no están en la lista lo dice: su total puede ir repartido.' },
+          { term: 'La global repetida', def: 'Una global que llevó todos sus tickets dos veces se corrige aparte, con Contabilidad.' },
+        ],
+      },
+    ],
+  },
+
   // `[GP.A.5]` Crédito de clientes › Por autorizar. Lo lee Crédito y cobranza al decidir un pedido de
   // telemarketing. Cada cifra está medida en producción (anexo EA de GP, 19 al 23 de noviembre de 2026).
   /** `[PGP.253]` La cola del gasto aplicado en Kepler que todavía no se pagó. */
@@ -3754,6 +3835,7 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       {
         heading: 'El acta',
         entries: [
+          { term: 'En el recuento de diferencias', def: 'Para firmar bastan dos: todos los anaqueles cerrados, y el recuento de diferencias terminado o cerrado. La exactitud se reporta y no frena la firma. Lo que no se resolvió pasa a Prevención.' },
           { term: 'Las cinco condiciones', def: 'El acta se firma sólo si se cumplen las cinco: todos los anaqueles cerrados; recuentos, búsquedas y terceros conteos resueltos; exactitud de 95 % o más; nadie escalado con recuento pendiente; y el barrido hecho.' },
           { term: 'NO MEDIDA', def: 'La condición todavía no se puede calcular; por ejemplo, la exactitud sin muestra revisada. No es «cumple» ni «falta», y el acta no cumple mientras una esté así.' },
           { term: 'Exactitud, límite inferior', def: 'De los renglones revisados en la muestra, la parte que coincidió al recontarlos. Se toma el extremo bajo de su intervalo: con pocos renglones revisados el número sale más bajo.' },

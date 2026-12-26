@@ -38,6 +38,7 @@ import {
 } from './kepler-origen';
 import { congelarPorPedido, presentacionDeProducto, type PedidoCongelado } from './congelar';
 import { SurtidoKeplerService } from './surtido-kepler.service';
+import { KeplerPasadasService } from './kepler-pasadas-en-orden.service';
 import { EXISTENCIA_ODS_SQL } from '../commercial-inventory/stock-state';
 import { avisoCaja, type CajaCapturada, type CambioFicha } from './aviso-caja';
 import {
@@ -290,6 +291,8 @@ export class PickingService {
     private readonly scope: ScopeService,
     /** [GP.12.1] La bandeja de SURTIDO hacia Kepler. Opcional: sin ella, cerrar la ola no pide nada a Kepler. */
     @Optional() private readonly keplerSurtido?: SurtidoKeplerService,
+    /** [GP.12.6] Las tres pasadas en orden tras cada acto. Opcional: sin él, sólo la de surtido, como antes. */
+    @Optional() private readonly keplerPasadas?: KeplerPasadasService,
   ) {}
 
   /**
@@ -2225,7 +2228,10 @@ export class PickingService {
       return { ...upd, reparto, cambios_en_kepler: cambios };
     });
     // Ya con la ola cerrada: la pasada lleva a Kepler lo encolado; si falla, queda pendiente para la siguiente.
-    if (aKepler > 0 && this.keplerSurtido) {
+    // [GP.12.6] Las tres pasadas, haya entrado algo o no: lo pendiente de cualquier etapa se reintenta con este acto.
+    if (this.keplerPasadas) {
+      void this.keplerPasadas.correr(this.tenantCtx.requireTenantId(), 'cerrar una ola');
+    } else if (aKepler > 0 && this.keplerSurtido) {
       const tenantId = this.tenantCtx.requireTenantId();
       void this.keplerSurtido.pasada(tenantId)
         .catch((e: unknown) => this.logger.error(`[GP.12.1] la pasada de surtido → Kepler falló: ${(e as Error)?.message}`));

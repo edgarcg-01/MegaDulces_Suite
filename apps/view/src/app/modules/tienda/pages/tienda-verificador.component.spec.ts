@@ -84,6 +84,41 @@ const CON_MAYOREO = {
   product_id: 'bbbbbbbb-0000-4000-8000-000000000002',
 };
 
+/**
+ * `[VAC.MAY.1]` El caso que se reportó en el mostrador el 2026-12-23: el 70500, base de 500 g, paquete de
+ * 2 (1 kg) y caja de 20. Cada escalón dice su presentación (`unidad`), y la caja viaja en `mayoreo_otras`.
+ * Las cifras son las de Kepler ese día; el tramo del paquete es el que se cobró.
+ */
+const MAY_500 = {
+  etiqueta: 'pieza', desde: 3, palabra: 'de 500 g', precio_con_iva: 78.84, ahorro_por_unidad: 5.64,
+  ahorro_en_el_minimo: 16.92, descuento_pct: 6.7, realza: true, aplica_a: 'base' as const, unidad_monto: 'c/u',
+  equivale_a: null, unidad: '500',
+};
+const MAY_PAQ = {
+  etiqueta: 'paquete', desde: 3, palabra: 'paquetes', precio_con_iva: 138.9, ahorro_por_unidad: 17.52,
+  ahorro_en_el_minimo: 52.56, descuento_pct: 11.2, realza: true, aplica_a: 'paquete' as const,
+  unidad_monto: 'por paquete', equivale_a: '3 kg', unidad: 'PAQ',
+};
+const MAY_CJA = {
+  etiqueta: 'caja', desde: 3, palabra: 'cajas', precio_con_iva: 1414.08, ahorro_por_unidad: 25.03,
+  ahorro_en_el_minimo: 75.09, descuento_pct: 1.7, realza: true, aplica_a: 'paquete' as const,
+  unidad_monto: 'por caja', equivale_a: '30 kg', unidad: 'CJA',
+};
+const CERETZZA = {
+  codigo: '70500',
+  nombre: 'LA ROSA CERETZZA LICOR / 1 KG',
+  unidades: [
+    { u: '500', precio_con_iva: 84.48, precio_sin_iva: 84.48, factor: 1 },
+    { u: 'PAQ', precio_con_iva: 156.42, precio_sin_iva: 156.42, factor: 2 },
+    { u: 'CJA', precio_con_iva: 1439.11, precio_sin_iva: 1439.11, factor: 20 },
+  ],
+  iva_pct: 0, ieps_pct: 8,
+  mayoreo: [MAY_500, MAY_PAQ],
+  mayoreo_otras: [MAY_CJA],
+  contenido: '1 kg',
+  product_id: 'cccccccc-0000-4000-8000-000000000003',
+};
+
 /** Declara `prefers-reduced-motion: reduce` (jsdom no trae `matchMedia`). */
 function conMovimientoReducido(): void {
   (window as unknown as { matchMedia: unknown }).matchMedia = (q: string) => ({
@@ -267,9 +302,10 @@ describe('TiendaVerificadorComponent · lo que ve el mostrador', () => {
     expect(fix.nativeElement.querySelector('.vf-precio')?.textContent).toContain('62.99');
     expect(t).toContain('Precio en línea');
     expect(t).not.toContain('Precio de respaldo');
-    // La segunda unidad se lista con su equivalencia, no se esconde.
-    expect(t).toContain('BTO');
-    expect(t).toContain('20');
+    // La segunda unidad se lista con su equivalencia, no se esconde. `[VAC.MAY.1]` Con su nombre y su
+    // contenido en palabras («Bulto … (20 kg)»), ya no con los rótulos del ERP («BTO … (20 KG)»).
+    expect(t).toContain('Bulto');
+    expect(t).toContain('(20 kg)');
   });
 
   it('un precio de respaldo llega ROTULADO y con la advertencia arriba', () => {
@@ -437,6 +473,86 @@ describe('TiendaVerificadorComponent · lo que ve el mostrador', () => {
     expect(filas.length).toBe(2);
     expect(filas[0].querySelector('.vf-may-eq')).toBeNull();                       // pieza: ya está en piezas
     expect(filas[1].querySelector('.vf-may-eq')?.textContent).toContain('24 piezas'); // paquete
+  });
+
+  // ── `[VAC.MAY.1]` El escalón de la presentación escaneada, por su `unidad` ─────────────────────────
+  const verCeretzza = (unidadEscaneada: string) => {
+    svc.proximo = {
+      estado: 'encontrado', origen: 'live', snapshotAl: null,
+      producto: CERETZZA, unidadEscaneada,
+    } as ResultadoBusqueda;
+    fix.componentInstance.consultar('70500');
+    fix.detectChanges();
+    return {
+      foco: fix.nativeElement.querySelectorAll('.vf-may-row.is-foco') as NodeListOf<HTMLElement>,
+      filas: fix.nativeElement.querySelectorAll('.vf-may-row') as NodeListOf<HTMLElement>,
+    };
+  };
+
+  it('[VAC.MAY.1] escaneando el paquete del 70500 se destaca SU tramo, por paquete y con su peso', () => {
+    const { foco, filas } = verCeretzza('PAQ');
+    expect(foco.length).toBe(1);
+    expect(foco[0].textContent).toContain('138.90');
+    expect(foco[0].querySelector('.vf-may-cu')?.textContent?.trim()).toBe('por paquete');
+    expect(foco[0].querySelector('.vf-may-eq')?.textContent).toContain('3 kg');
+    // El otro escalón es el de la bolsa, y ya no dice «piezas».
+    expect(filas.length).toBe(2);
+    expect(filas[1].textContent).toContain('de 500 g');
+    expect(filas[1].textContent).not.toContain('piezas');
+  });
+
+  it('[VAC.MAY.1] escaneando la caja se destaca el de la caja, y la tarjeta no pasa de dos escalones', () => {
+    const { foco, filas } = verCeretzza('CJA');
+    expect(foco.length).toBe(1);
+    expect(foco[0].textContent).toContain('1,414.08');
+    expect(foco[0].querySelector('.vf-may-cu')?.textContent?.trim()).toBe('por caja');
+    expect(filas.length).toBe(2);
+    expect(filas[0].classList.contains('is-foco')).toBe(true);
+    // El que sigue es el de la base, en el orden de las presentaciones.
+    expect(filas[1].textContent).toContain('78.84');
+  });
+
+  it('[VAC.MAY.1] si lo escaneado no tiene mayoreo, no se destaca el de otra presentación', () => {
+    const sinCaja = { ...CERETZZA, mayoreo_otras: [] };
+    svc.proximo = {
+      estado: 'encontrado', origen: 'live', snapshotAl: null,
+      producto: sinCaja, unidadEscaneada: 'CJA',
+    } as ResultadoBusqueda;
+    fix.componentInstance.consultar('70500');
+    fix.detectChanges();
+    // Con sólo `aplica_a` se habría destacado el del paquete: otra presentación, otro precio.
+    expect(fix.nativeElement.querySelectorAll('.vf-may-row.is-foco').length).toBe(0);
+    expect(fix.nativeElement.querySelectorAll('.vf-may-row').length).toBe(2);
+  });
+
+  it('[VAC.MAY.1] lo que trae cada presentación se dice en palabras, y en peso si la base es gramaje', () => {
+    const { filas } = verCeretzza('PAQ');
+    expect(filas.length).toBe(2);
+    const pildoras = [...fix.nativeElement.querySelectorAll('.vf-u-item')].map((x) => (x as HTMLElement).textContent ?? '');
+    // El paquete va en grande; abajo la bolsa y la caja. La caja trae 20 de 500 g: 10 kg, no «20 500».
+    expect(pildoras.some((p) => p.includes('Caja') && p.includes('(10 kg)'))).toBe(true);
+    expect(pildoras.some((p) => p.includes('500 g'))).toBe(true);
+    expect(pildoras.join(' ')).not.toMatch(/\(20 500\)/);
+    const c = fix.componentInstance;
+    expect(c.traeEnBase(2, '500')).toBe('1 kg');
+    expect(c.traeEnBase(3, '250')).toBe('750 g');
+    expect(c.traeEnBase(20, 'KG')).toBe('20 kg');
+    expect(c.traeEnBase(12, 'PZA')).toBe('12 piezas');
+    expect(c.traeEnBase(4, 'SER')).toBe('4 SER');
+  });
+
+  it('[VAC.MAY.1] las unidades se nombran con el diccionario común, no con el rótulo del ERP', () => {
+    const c = fix.componentInstance;
+    expect(c.unidadLabel('PZA')).toBe('Pieza');
+    expect(c.unidadLabel('PAQ')).toBe('Paquete');
+    expect(c.unidadLabel('CJA')).toBe('Caja');
+    expect(c.unidadLabel('BTO')).toBe('Bulto');
+    expect(c.unidadLabel('CUB')).toBe('Cubeta');
+    expect(c.unidadLabel('KG')).toBe('kg');
+    expect(c.unidadLabel('500')).toBe('500 g');
+    // Lo que el diccionario no conoce sale tal cual: no se traduce a ojo.
+    expect(c.unidadLabel('SER')).toBe('SER');
+    expect(c.unidadLabel('')).toBe('');
   });
 
   /** Un respaldo bajado antes de VAC.H3 no trae la equivalencia: no se inventa. */

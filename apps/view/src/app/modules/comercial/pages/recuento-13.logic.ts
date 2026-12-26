@@ -42,6 +42,16 @@ export function instruccion(t: TareaCiega13): string {
   return 'Cuenta este producto sólo en este nivel.';
 }
 
+/**
+ * `[ICR.FL.RD2]` La práctica de Padre Hidalgo (2026-12-24): la fila se niega por producto y nivel, no por anaquel, así que
+ * a quien contó otro nivel la manda a «su» anaquel, y eso se leyó como un error. Se dice sólo si el servidor lo confirma.
+ */
+export function noEsRepetido(t: Pick<TareaCiega13, 'tipo' | 'producto' | 'counted_by_me'>): string | null {
+  return t.tipo === 'diferencia' && t.producto && t.counted_by_me === false
+    ? 'No es repetido: este producto no lo contaste tú en este nivel, aunque ya hayas estado en este anaquel.'
+    : null;
+}
+
 /** La sigla de la unidad, limpia; sin unidad no se inventa una. */
 export function palabraDeUnidad(unidad: string | null | undefined): string | null {
   const u = (unidad ?? '').trim();
@@ -64,7 +74,7 @@ function cuantas(unidad: string | null | undefined): string {
 
 /** La pregunta del campo de captura; `[ICR.R2a]` en la unidad elegida, si la persona eligió otra. */
 export function pregunta(t: TareaCiega13, unidad?: string | null): string {
-  if (!t.producto) return '¿Cuántas piezas hay en el nivel? (0 si está vacío)';
+  if (!t.producto) return '¿Cuántas piezas hay en el nivel? Si está vacío, toca «No hay».';
   const verbo = t.pide === 'encontrado' ? 'encontraste' : 'hay';
   return `${cuantas(unidad ?? t.producto.unidad)} ${verbo}?`;
 }
@@ -72,13 +82,47 @@ export function pregunta(t: TareaCiega13, unidad?: string | null): string {
 /**
  * `[ICR.R2a]` Las unidades en que se puede recontar la tarea, la nativa primero. Un servidor anterior no manda la
  * lista: entonces sólo la nativa (sin botones). Sin nativa, ninguna (el aviso de unidad lo dice). Puro.
+ *
+ * `[ICR.RD13]` Ninguna se repite (sin distinguir mayúsculas): el servidor manda la nativa en su lista.
+ * ⭐ `[ICR.RD13]` Las de `factor: null` también van (el reconteo de diferencias ofrece todas): se cuenta en ellas y el
+ * producto pasa a Prevención.
  */
-export function unidadesDeLaTarea(t: TareaCiega13 | null): { unidad: string; factor: number }[] {
+export function unidadesDeLaTarea(t: TareaCiega13 | null): { unidad: string; factor: number | null }[] {
   const p = t?.producto;
   const nativa = palabraDeUnidad(p?.unidad);
   if (!p || !nativa) return [];
-  const otras = (p.unidades ?? []).filter((u) => u.unidad !== nativa && u.factor > 0);
+  const vistas = new Set([nativa.toUpperCase()]);
+  const otras = (p.unidades ?? []).filter((u) => {
+    const palabra = palabraDeUnidad(u.unidad)?.toUpperCase();
+    if (!palabra || vistas.has(palabra) || (u.factor != null && !(u.factor > 0))) return false;
+    vistas.add(palabra);
+    return true;
+  });
   return [{ unidad: nativa, factor: 1 }, ...otras];
+}
+
+/** Las unidades que se nombran en masculino («un paquete», «cuántos paquetes»). */
+const EN_MASCULINO = new Set(['paquete', 'kilo', 'exhibidor', 'bulto']);
+/** De la más chica a la más grande; una unidad fuera de la lista no se ordena. */
+const TAMANO: Record<string, number> = { pieza: 1, paquete: 2, caja: 3 };
+
+/**
+ * `[ICR.RD13]` Lo que se dice bajo el campo si la unidad elegida no tiene equivalencia conocida con la del producto;
+ * `null` si la tiene. Nombra las dos unidades: «No sabemos cuántas piezas trae una caja de este producto». Puro.
+ */
+export function avisoSinEquivalencia(unidades: readonly { unidad: string; factor: number | null }[], elegida: string | null, nativa: string | null | undefined): string | null {
+  const u = elegida ? unidades.find((x) => x.unidad === elegida) : null;
+  if (!u || u.factor != null) return null;
+  const cierre = ' Cuéntalo así: este producto lo revisa Prevención.';
+  const a = nombreDeUnidad(u.unidad, 1);
+  const b = nombreDeUnidad(nativa, 1);
+  if (!b || a === b) return `No sabemos a cuántas piezas equivale ${EN_MASCULINO.has(a) ? 'un' : 'una'} ${a} de este producto.${cierre}`;
+  const [chica, grande] = (TAMANO[a] ?? 0) <= (TAMANO[b] ?? 0) ? [a, b] : [b, a];
+  if (TAMANO[a] && TAMANO[b]) {
+    const plural = nombreDeUnidad(chica === a ? u.unidad : nativa, null);
+    return `No sabemos ${EN_MASCULINO.has(chica) ? 'cuántos' : 'cuántas'} ${plural} trae ${EN_MASCULINO.has(grande) ? 'un' : 'una'} ${grande} de este producto.${cierre}`;
+  }
+  return `No sabemos cuánto equivale ${EN_MASCULINO.has(a) ? 'un' : 'una'} ${a} en ${nombreDeUnidad(nativa, null)} de este producto.${cierre}`;
 }
 
 /** `[ICR.13+13.SIM]` Lo anotado en el barrido, con la unidad en palabras («3 cajas», «1 caja»). */
@@ -264,4 +308,55 @@ export function textoDeLaGuardada(r: RespuestaGuardada): string {
   const n = d.cantidad ?? d.encontrado;
   if (n === undefined) return 'tu respuesta';
   return cantidadEnPalabras(n, d.unidad ?? r.sig.tarea?.producto?.unidad ?? null);
+}
+
+// ── `[ICR.RD2]`…`[ICR.RD4]` del anexo (Edgar, 2026-12-21: «aplícalas») ─────────────────────────────────────────────
+
+/**
+ * `[ICR.RD.M2]` Lo que se mandó, en palabras y con su lugar: «2 cajas en TE04 · nivel 3», «no había en BB02 · nivel 1»,
+ * «3 productos anotados en BA09». La persona confirma lo que mandó sin volver atrás. Pura.
+ */
+export function textoDeHecho(t: TareaCiega13, dto: HacerRecuento13): string {
+  const lugar = paradas(t)[0] ?? null;
+  const en = lugar ? ` en ${lugar}` : '';
+  if (dto.none_found) return `no había${en}`;
+  if (dto.vistos) {
+    const n = dto.vistos.length;
+    return n ? `${n} ${n === 1 ? 'producto anotado' : 'productos anotados'}${en}` : `nada que anotar${en}`;
+  }
+  const valor = dto.cantidad ?? dto.encontrado;
+  if (valor == null) return rotuloDeTarea(t.tipo);
+  return `${cantidadEnPalabras(valor, dto.unidad ?? t.producto?.unidad)}${en}`;
+}
+
+/** Por qué no le toca, dicho de los recuentos que quedan («de lo que tú contaste»), en singular y en plural. */
+const POR_QUE_NO_TE_TOCA: Record<string, [string, string]> = {
+  RECONTADOR_YA_LO_CONTO: ['de lo que tú contaste: lo hace otra persona', 'de lo que tú contaste: los hace otra persona'],
+  RECONTADOR_VIO_EL_TEORICO: ['de un producto cuyo teórico viste: lo hace otra persona', 'de productos cuyo teórico viste: los hace otra persona'],
+  NO_ES_RECONTADOR: ['que hacen los recontadores', 'que hacen los recontadores'],
+  NO_ES_SUPERVISOR: ['de tercer conteo: lo hace un supervisor', 'de tercer conteo: los hace un supervisor'],
+  EL_MODELO_NO_LA_PIDE: ['que ya no hace falta', 'que ya no hacen falta'],
+  TAREA_NO_DISPONIBLE: ['que ya tomó otra persona', 'que ya tomaron otras personas'],
+};
+
+/**
+ * `[ICR.RD.M4]` Sin tareas, en palabras de quien recuenta: sin códigos, sin «regla 5» y sin paréntesis anidados, y con lo
+ * que sigue. Se arma de los motivos que el servidor ya manda contados (`rechazos`); sin ellos, el texto del servidor.
+ * Pura.
+ */
+export function sinTareasEnPalabras(s: Pick<Siguiente13, 'motivo' | 'rechazos' | 'racks_open'>): { titulo: string; detalle: string | null; sigue: string | null } {
+  const r = s.rechazos ?? {};
+  if (r['CONTADOR_SIGUE_CONTANDO']) return { titulo: 'Primero termina de contar tus anaqueles', detalle: 'Después te tocan recuentos.', sigue: null };
+  // `[ICR.FL.RD2]` Con anaqueles por cerrar todavía pueden salir recuentos: decir «ya no hay, avisa que terminaste» sería falso.
+  if (s.racks_open)
+    return { titulo: 'Por ahora no hay recuentos para ti', detalle: 'Todavía hay anaqueles por cerrar. Cuando se cierren pueden salir más.', sigue: 'Espera un momento y toca «Buscar otra vez».' };
+  const partes = Object.entries(r).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const total = partes.reduce((acc, [, n]) => acc + n, 0);
+  const sigue = 'Avísale a tu supervisor que terminaste.';
+  if (!total) return { titulo: 'No hay más recuentos para ti', detalle: s.motivo ?? null, sigue };
+  const frase = (c: string, n: number) => (POR_QUE_NO_TE_TOCA[c] ?? ['que no te toca', 'que no te tocan'])[n === 1 ? 0 : 1];
+  const queda = (n: number) => `${n === 1 ? 'Queda' : 'Quedan'} ${n} ${n === 1 ? 'recuento' : 'recuentos'}`;
+  if (partes.length === 1) return { titulo: 'No hay más recuentos para ti', detalle: `${queda(total)} ${frase(partes[0][0], total)}.`, sigue };
+  const lista = partes.map(([c, n]) => `${n} ${frase(c, n).split(':')[0]}`);
+  return { titulo: 'No hay más recuentos para ti', detalle: `${queda(total)} y ninguno te toca: ${lista.slice(0, -1).join(', ')} y ${lista[lista.length - 1]}.`, sigue };
 }

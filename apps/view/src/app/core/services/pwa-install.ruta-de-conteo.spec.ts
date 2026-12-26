@@ -15,6 +15,10 @@ describe('ICR · el aviso de instalar no sale en las rutas de conteo', () => {
       '/almacen/inventory/count/',
       '/almacen/inventory/count?folio=INV-2026-00051',
       '/almacen/inventory/count/rack/abc',
+      '/almacen/inventory/recuento',
+      '/almacen/inventory/recuento?folio=7b1e0c1e-0000-4000-8000-000000000001',
+      '/almacen/inventory/seguimiento',
+      '/almacen/inventory/sessions/7b1e0c1e-0000-4000-8000-000000000001/trece',
       '/almacen/inventory/sessions/7b1e0c1e-0000-4000-8000-000000000001',
       '/almacen/inventory/sessions/7b1e0c1e-0000-4000-8000-000000000001#compuerta-del-folio',
     ]) expect(esRutaDeConteo(u), u).toBe(true);

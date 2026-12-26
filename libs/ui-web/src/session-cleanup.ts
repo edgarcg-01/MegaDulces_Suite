@@ -91,6 +91,8 @@ export const PREFIJOS_TRABAJO_SIN_ENVIAR: readonly string[] = [
   // `[ICR.R4c]` La respuesta de Recontar que el servidor todavía no recibió (`ic-recontar:<usuario>:<folio>`). Se envía
   // al volver a Recontar con señal; un token vencido no la borra.
   'ic-recontar:',
+  // `[PGP.234.2]` Las partes de un pago a medio capturar en «Preparar pago» (`pago-a-medias:<usuario>:<pago>`): 20 o más en una nómina.
+  'pago-a-medias:',
 ];
 
 export interface RastroLimpiado {

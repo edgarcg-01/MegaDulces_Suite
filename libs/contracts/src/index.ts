@@ -54,6 +54,8 @@ export * from './money/denominations';
 export * from './money/quote-totals';
 export * from './money/centavos';
 export * from './money/veredicto-cuadre';
+export * from './money/liquidacion-cuadre';
+export * from './money/hoja-de-liquidacion';
 export * from './work/excepciones-movimientos.contract';
 // [MX.1.8] Existencia en negativo: causa que el dato prueba, «dónde», motivos y reapertura.
 export * from './work/existencia-negativa.contract';
@@ -98,6 +100,7 @@ export * from './http/cobros-terminal-kepler.contract';
 export * from './http/cobros-clientes.contract';
 export * from './http/efectivo-tienda.contract';
 export * from './http/depositos-por-identificar.contract';
+export * from './http/credito-depositos.contract';
 // `[CB.113]` Las compras con la tarjeta empresarial: lo que se propone, lo escrito y lo que espera a una persona.
 export * from './http/compras-tarjeta.contract';
 // `[PGP.219]` El interés del crédito, calculado: saldo × tasa implícita del último cargo × días (DCR8/DCR10).
@@ -159,6 +162,8 @@ export * from './http/cortes-sucursales.contract';
 export * from './http/tickets-sin-factura.contract';
 // [CSU.GL.1] La factura global de contado: por sucursal y día, qué debe entrar y qué tomó Kepler (sólo lee).
 export * from './http/factura-global.contract';
+// [NCC.R1] Lo que la global de contado facturó de más por piezas devueltas, y si ya tiene nota (sólo lee).
+export * from './http/global-de-mas.contract';
 // [ECA.1] Estado de cuenta de acreedores: documento de Kepler con sus pagos casados (kdxe + kdxf).
 export * from './http/creditor-statements.contract';
 // [ECA.10] Notas de crédito del SAT que Kepler no descontó (anexo NS de ECA).
@@ -195,6 +200,8 @@ export * from './http/box-labels.contract';
 // `[PQ.112.12]` La caja tiene número: la etiqueta horizontal de la recepción por escaneo y el color del rollo por mes.
 export * from './http/receiving-boxes.contract';
 export * from './http/recepcion-por-oc.contract';
+// `[SDB.1]` Salidas de bodega: lo que el almacenista saca de la bodega para surtir el piso (sólo control).
+export * from './http/salidas-de-bodega.contract';
 // [MCP.1] Mesa de Control de Preventa: pedido PD- de la Suite ligado a su documento de Kepler.
 export * from './http/warehouse-presale.contract';
 // [MCP.40.2.2] Cobrar la preventa en Kepler (la Suite escribe el ticket y su factura no fiscal).
@@ -240,6 +247,7 @@ export * from './http/budget-capacity-proposal.contract';
 export * from './http/kepler-costos.contract';
 // [CAT-PRECIO.1] Precios › Diferencias entre sucursales: la ficha de venta campo por campo.
 export * from './http/precios-sucursales.contract';
+export * from './http/product-price-change.contract';
 // [CAT-PRECIO.2–5] Precios (catálogo por sucursal + historia) y Mantenimiento › Sin clasificar.
 export * from './http/precios-catalogo.contract';
 export * from './http/oc-seguimiento.contract';
@@ -357,6 +365,10 @@ export * from './finance/archivo-gasto.contract';
 export * from './finance/rondas-revision-gastos.contract';
 // `[GX.87]` evidencia adicional en un vale ya capturado: se agrega con su porqué, sin cambiar el estado.
 export * from './finance/evidencia-adicional.contract';
+// `[GX.115]` borrar un vale repetido (queda `rechazada` + quién, cuándo y por qué) y restaurarlo.
+export * from './finance/borrar-vale.contract';
+// [GX.116] editar un vale mientras nadie lo aprueba: qué, cuándo, con su porqué, y no firmar una versión vieja.
+export * from './finance/editar-vale.contract';
 // `[PVI.17]` qué lados tiene un ejercicio de presupuesto y cuáles hacen falta para declarar un
 // resultado. Lo leen la pantalla del módulo y el desglose de la cola en «Mi trabajo».
 export * from './finance/budget-lados.contract';
@@ -432,3 +444,13 @@ export * from './http/embarque-carga.contract';
 export * from './http/bulto-contenido.contract';
 // `[GP.16]` La devolución de un pedido cancelado a medio camino («Por regresar»).
 export * from './http/devolucion-pedido.contract';
+// [MCP.71] Abrir en Kepler la caja de la ruta vecinal desde la Suite.
+export * from './http/presale-register.contract';
+// [MCP.72] Devoluciones de preventa ya cobrada.
+export * from './http/presale-returns.contract';
+// `[RD.C1.7]` Una corrida de comisiones, agrupada en solicitudes de gasto (pantalla y servidor, una sola pieza).
+export * from './http/comisiones-solicitudes.contract';
+// `[RD.C2.8]` Comisiones pide y firma sus solicitudes de gasto por la puerta de Finanzas.
+export * from './ports/commission-expense-request.port';
+// `[PAM.1.7]` R1.3 Lo que contesta la API del plan anual del proveedor con Mercadotecnia.
+export * from './http/supplier-plans.contract';

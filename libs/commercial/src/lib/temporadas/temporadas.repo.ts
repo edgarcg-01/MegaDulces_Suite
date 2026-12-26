@@ -5,7 +5,7 @@
  * archivo con ts-node y ejerce el mismo SQL que la API, con el payload de la pantalla (CLAUDE.md regla 13).
  * Una copia del SQL en la prueba se pondría verde midiendo una consulta que ya nadie corre.
  *
- * ⛔ Una sola puerta de escritura (plan §19.8): `guardarDecisiones` y `confirmarFechas` son las únicas que
+ * ⛔ Una sola puerta de escritura (plan §19.8): `guardarDecisiones`, `proponerAnio` y `confirmarFechas` son las únicas que
  *    escriben la temporada. Lo propuesto no frena nada (ADR-056): sólo `confirmada` llega al estado de hoy.
  * ⚠️ Las fechas salen de SQL como TEXTO (`to_char`): un `date` de node-pg llega como medianoche LOCAL y
  *    `toISOString()` daría el día anterior en un proceso con zona UTC+.
@@ -13,9 +13,11 @@
 import type { Knex } from 'knex';
 import {
   TEMPORADAS_LOTE_MAX, validarDecisionTemporada, validarFechasTemporada,
+  aniosQueSePuedenProponer, fechasParaCopiar, fuenteDePropuesta, proponerFechasTemporada,
+  type FechasPropuestas, type ProponerAnioTemporadasDto, type ProponerAnioTemporadasRespuesta, type PropuestaDeTemporada,
   type CandidatoTemporada, type CandidatosTemporada, type ConfirmarFechasTemporadaDto, type ConfirmarFechasTemporadaRespuesta,
   type DecisionesTemporadaDto, type DecisionesTemporadaRespuesta, type DecisionFueraDePropuesta, type FechasTemporada,
-  type MomentoTemporada, type TemporadaResumen, type TemporadasVista,
+  type MomentoTemporada, type MotivoFueraDePropuesta, type TemporadaResumen, type TemporadasVista,
 } from '@megadulces/contracts';
 
 export interface Quien {
@@ -143,10 +145,71 @@ export async function leerCabecera(trx: Knex | Knex.Transaction, tenant: string,
   };
 }
 
+/** `[PQ.99.1]` La venta de un producto que NO entra a la propuesta, con el motivo. Sin nombre: lo pone el catálogo. */
+export interface VentaFuera {
+  readonly venta_temporada: number;
+  readonly venta_12m: number;
+  readonly concentracion: number | null;
+  readonly venta_mes_siguiente: number;
+  readonly cayo_despues: boolean | null;
+  readonly por_nombre: boolean;
+  readonly motivo: MotivoFueraDePropuesta;
+}
+
 /** Lo caro (la vista sobre el sell-out, ~0.4-1.6 s): lo que propone la venta, SIN decisiones, para guardarlo en caché. */
 export interface FilasCalculadas {
   readonly filas: ReadonlyArray<Omit<CandidatoTemporada, 'decision' | 'decidido_at'>>;
   readonly base: { readonly meses: number; readonly completa: boolean };
+  /**
+   * `[PQ.99.1]` La venta de los que vendieron en la ventana y NO entran a la propuesta, por SKU. Un SKU que no
+   * está aquí no vendió en la ventana. `undefined` = no se midió (la vista no existe en esa base): la unión
+   * deja la venta en `null`, nunca en cero.
+   */
+  readonly fuera?: ReadonlyMap<string, VentaFuera>;
+}
+
+const MOTIVOS: ReadonlySet<string> = new Set<MotivoFueraDePropuesta>(['sin_venta', 'venta_baja', 'sin_base', 'todo_el_anio', 'sin_senal']);
+
+/**
+ * `[PQ.99.1]` La venta de TODOS los productos que vendieron en la ventana, con el motivo de los que no entran a la
+ * propuesta, en UNA lectura de `catalog.v_season_product_sales`. La propuesta es lo que no tiene motivo: la prueba
+ * `test-newdb-pq991-temporadas-motivo.js` comprueba que coincide renglón por renglón con `v_season_candidates`.
+ *
+ * ⚠️ Lo que no vendió en la ventana (`sales_window` NULL) no se trae: serían todos los productos con venta en el
+ *    año, sólo para decir «no vendió». La unión lo deduce de que no está.
+ * ⚠️ Si dos productos comparten SKU (la vista agrupa por `product_id`), se queda el de más venta: el orden lo
+ *    pone primero. Medido en el plan de reabasto: van 1 a 1.
+ */
+export async function calcularVentas(trx: Knex | Knex.Transaction, tenant: string, seasonDateId: string): Promise<FilasCalculadas> {
+  const { rows } = await trx.raw(
+    `SELECT sku, nombre, sales_window, sales_12m, concentration, sales_next_month, collapsed_after, name_match, base_months, motivo
+       FROM catalog.v_season_product_sales
+      WHERE tenant_id = ? AND season_date_id = ? AND sales_window IS NOT NULL
+      ORDER BY sales_window DESC, sku`,
+    [tenant, seasonDateId],
+  );
+  const meses = rows.length ? Number(rows[0].base_months) : 0;
+  const filas: Array<Omit<CandidatoTemporada, 'decision' | 'decidido_at'>> = [];
+  const fuera = new Map<string, VentaFuera>();
+  for (const r of rows as Array<Record<string, unknown>>) {
+    const sku = String(r.sku);
+    const cayo = r.collapsed_after == null ? null : Boolean(r.collapsed_after);
+    if (r.motivo == null) {
+      filas.push({
+        sku, nombre: String(r.nombre ?? ''),
+        venta_temporada: num(r.sales_window), venta_12m: num(r.sales_12m), concentracion: num(r.concentration),
+        venta_mes_siguiente: num(r.sales_next_month), cayo_despues: cayo, por_nombre: Boolean(r.name_match),
+      });
+    } else if (!fuera.has(sku) && MOTIVOS.has(String(r.motivo))) {
+      fuera.set(sku, {
+        venta_temporada: num(r.sales_window), venta_12m: num(r.sales_12m),
+        concentracion: r.concentration == null ? null : Number(r.concentration),
+        venta_mes_siguiente: num(r.sales_next_month), cayo_despues: cayo, por_nombre: Boolean(r.name_match),
+        motivo: String(r.motivo) as MotivoFueraDePropuesta,
+      });
+    }
+  }
+  return { filas, base: { meses, completa: meses >= 12 }, fuera };
 }
 
 export async function calcularFilas(trx: Knex | Knex.Transaction, tenant: string, seasonDateId: string): Promise<FilasCalculadas> {
@@ -171,9 +234,26 @@ export async function calcularFilas(trx: Knex | Knex.Transaction, tenant: string
   };
 }
 
+/**
+ * `[PQ.99.1]` La venta de una decisión que no salió en la propuesta. Tres casos, y ninguno se pinta como cero sin
+ * haberse medido: no se midió (`calc.fuera` ausente) → todo `null`; no está en lo medido → no vendió en la ventana;
+ * está → su venta y su motivo.
+ */
+export function ventaDeFuera(calc: Pick<FilasCalculadas, 'fuera'>, sku: string): Omit<DecisionFueraDePropuesta, 'sku' | 'nombre' | 'decision' | 'origin' | 'decidido_at'> {
+  if (!calc.fuera) {
+    return { venta_temporada: null, venta_12m: null, concentracion: null, venta_mes_siguiente: null, cayo_despues: null, por_nombre: null, motivo: null };
+  }
+  const v = calc.fuera.get(sku);
+  if (!v) {
+    return { venta_temporada: 0, venta_12m: null, concentracion: null, venta_mes_siguiente: null, cayo_despues: null, por_nombre: null, motivo: 'sin_venta' };
+  }
+  return { ...v };
+}
+
 /** Lo barato y siempre fresco: las decisiones vigentes que APLICAN a ese año, unidas a lo calculado. */
 export async function unirDecisiones(
   trx: Knex | Knex.Transaction, tenant: string, cab: CabeceraCandidatos, calc: FilasCalculadas, calculadoAt: string,
+  ventaAl: string | null = null,
 ): Promise<CandidatosTemporada> {
   const { rows: dec } = await trx.raw(
     `SELECT sp.sku, sp.decision, sp.origin, sp.recurrence, sp.only_year, sp.decided_at, p.nombre
@@ -191,7 +271,7 @@ export async function unirDecisiones(
   const enPropuesta = new Set(calc.filas.map((f) => f.sku));
   const fuera: DecisionFueraDePropuesta[] = [...porSku.entries()]
     .filter(([sku]) => !enPropuesta.has(sku))
-    .map(([sku, d]) => ({ sku, nombre: d.nombre ?? null, decision: d.decision, origin: d.origin }))
+    .map(([sku, d]) => ({ sku, nombre: d.nombre ?? null, decision: d.decision, origin: d.origin, decidido_at: iso(d.decided_at), ...ventaDeFuera(calc, sku) }))
     .sort((a, b) => a.sku.localeCompare(b.sku));
   const confirmados = candidatos.filter((x) => x.decision === 'confirmada').length;
   const descartados = candidatos.filter((x) => x.decision === 'descartada').length;
@@ -199,6 +279,7 @@ export async function unirDecisiones(
     ...cab,
     base: calc.base,
     calculado_at: calculadoAt,
+    venta_al: ventaAl,
     candidatos,
     fuera_de_propuesta: fuera,
     resumen: { propuestos: candidatos.length, confirmados, descartados, por_decidir: candidatos.length - confirmados - descartados },
@@ -296,4 +377,79 @@ export async function confirmarFechas(
       updated_at: trx.fn.now(), updated_by: quien.userId, updated_by_username: quien.username,
     });
   return { id: seasonDateId, status: 'confirmada' };
+}
+
+/** [PQ.99.2] Una sola transacción para todas las temporadas activas. */
+export async function proponerAnio(
+  trx: Knex.Transaction, tenant: string, quien: Quien, dto: ProponerAnioTemporadasDto,
+): Promise<ProponerAnioTemporadasRespuesta> {
+  if (!quien.userId) throw new TemporadasError('invalida', 'No sabemos quién propone: vuelve a entrar.');
+  const year = Number(dto?.year);
+  const hoy = await hoyMx(trx);
+  const [a, b] = aniosQueSePuedenProponer(hoy);
+  if (!Number.isInteger(year) || (year !== a && year !== b)) {
+    throw new TemporadasError('invalida', `Sólo se puede proponer ${a} o ${b}.`);
+  }
+
+  const { rows: activas } = await trx.raw(
+    `SELECT id, name, date_rule FROM catalog.seasons
+      WHERE tenant_id = ? AND deleted_at IS NULL AND active
+      ORDER BY sort_order, name`,
+    [tenant],
+  );
+  const { rows } = await trx.raw(
+    `SELECT season_id, year, ${dia('sale_from', 'sale_from')}, ${dia('sale_to', 'sale_to')},
+            ${dia('buy_by', 'buy_by')}, ${dia('cutoff', 'cutoff')}, ${dia('clearance_from', 'clearance_from')}
+       FROM catalog.season_dates WHERE tenant_id = ? AND deleted_at IS NULL`,
+    [tenant],
+  );
+  const porTemporada = new Map<string, Array<FechasPropuestas & { year: number }>>();
+  for (const fila of rows) {
+    const lista = porTemporada.get(fila.season_id) ?? [];
+    lista.push({ ...fila, year: Number(fila.year) });
+    porTemporada.set(fila.season_id, lista);
+  }
+
+  const temporadas: PropuestaDeTemporada[] = [];
+  for (const temporada of activas) {
+    const base = { season_id: temporada.id, temporada: temporada.name, desde_anio: null, fechas: null, motivo: null };
+    const existente: PropuestaDeTemporada = { ...base, resultado: 'ya_existia' };
+    const filas = porTemporada.get(temporada.id) ?? [];
+    if (filas.some((f) => f.year === year)) {
+      temporadas.push(existente);
+      continue;
+    }
+    const desde = fechasParaCopiar(filas, year);
+    if (!desde) {
+      temporadas.push({ ...base, resultado: 'sin_anio_anterior', motivo: 'No tiene un año anterior de dónde copiar.' });
+      continue;
+    }
+    const p = proponerFechasTemporada(desde, temporada.date_rule, year);
+    if (!p.ok) {
+      temporadas.push({ ...base, resultado: 'invalida', desde_anio: desde.year, motivo: p.motivo });
+      continue;
+    }
+    const creada = await insertarPropuesta(
+      trx, tenant, quien, temporada.id, year, p.fechas, fuenteDePropuesta(desde, temporada.date_rule, year),
+    );
+    temporadas.push(creada ? { ...base, resultado: 'creada', desde_anio: desde.year, fechas: p.fechas } : existente);
+  }
+  return { year, temporadas };
+}
+
+/** El índice único parcial resuelve la carrera si otra persona propone el mismo año. */
+export async function insertarPropuesta(
+  trx: Knex | Knex.Transaction, tenant: string, quien: Quien, seasonId: string, year: number, f: FechasPropuestas, fuente: string,
+): Promise<boolean> {
+  const { rows } = await trx.raw(
+    `INSERT INTO catalog.season_dates
+       (tenant_id, season_id, year, sale_from, sale_to, buy_by, cutoff, clearance_from, status, proposal_source,
+        created_by, created_by_username, updated_by, updated_by_username)
+     VALUES (?, ?, ?, ?::date, ?::date, ?::date, ?::date, ?::date, 'propuesta', ?, ?, ?, ?, ?)
+     ON CONFLICT (tenant_id, season_id, year) WHERE deleted_at IS NULL DO NOTHING
+     RETURNING id`,
+    [tenant, seasonId, year, f.sale_from, f.sale_to, f.buy_by, f.cutoff, f.clearance_from, fuente,
+      quien.userId, quien.username, quien.userId, quien.username],
+  );
+  return rows.length > 0;
 }

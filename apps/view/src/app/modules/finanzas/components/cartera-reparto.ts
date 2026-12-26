@@ -23,11 +23,21 @@ export function iniciarReparto(facturas: readonly OpenInvoiceDto[]): LineaDeRepa
 const repartido = (lineas: readonly LineaDeReparto[], salvo?: string): number =>
   lineas.reduce((t, l) => t + (l.monto !== null && l.f.docto !== salvo ? c(l.monto) : 0), 0);
 
-/** Marca o desmarca. Al marcar, el monto es lo que falta, sin pasar su saldo. */
+/**
+ * `[CAU.4.5]` Por qué Kepler no acepta esta factura en el cobro CFDI, o `null` si sí. Sólo una `PPD` lleva complemento
+ * de pago; si el servidor no leyó el método, no se afirma nada. Se ve en la fila y no se puede marcar.
+ */
+export function sinComplemento(f: OpenInvoiceDto): string | null {
+  if (f.payment_method === undefined || f.payment_method === 'PPD') return null;
+  return f.payment_method ? `Timbrada ${f.payment_method}: se cobra en Kepler` : 'Sin timbre: se cobra en Kepler';
+}
+
+/** Marca o desmarca. Al marcar, el monto es lo que falta, sin pasar su saldo. Una factura sin complemento no se marca. */
 export function marcarFactura(lineas: readonly LineaDeReparto[], docto: string, marcada: boolean, importe: number): LineaDeReparto[] {
   return lineas.map((l) => {
     if (l.f.docto !== docto) return l;
     if (!marcada) return { ...l, monto: null };
+    if (sinComplemento(l.f)) return l;
     const falta = Math.max(0, c(importe) - repartido(lineas, docto));
     return { ...l, monto: Math.min(c(l.f.balance), falta) / 100 };
   });

@@ -2,7 +2,7 @@ import { Body, Controller, Get, Param, Post, Query, Req, Res, StreamableFile } f
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import type {
-  AvisoEntrega, CancelarAvisoEntregaDto, ConfirmarAvisoEntregaDto, EvaluacionAvisoEntrega, FacturasDelProveedor, PropuestaAvisoEntrega,
+  AvisoEntrega, BandejaValeEntrada, CancelarAvisoEntregaDto, ConfirmarAvisoEntregaDto, EvaluacionAvisoEntrega, FacturasDelProveedor, PropuestaAvisoEntrega,
 } from '@megadulces/contracts/http/supplier-delivery-notice';
 import { Permission, RequirePermissions } from '@megadulces/platform-core';
 import { SupplierDeliveryNoticeService } from './supplier-delivery-notice.service';
@@ -16,7 +16,7 @@ const quien = (req: Sesion) => ({ userId: String(req?.user?.sub ?? ''), username
 /**
  * `[PQ.149]` Compras › el aviso de entrega (anexo P §4): la factura del proveedor emparejada con sus OC antes del
  * camión. Todo pide `COMPRAS_AVISO_ENTREGA` (nueva, sin repartir: a qué puestos va lo decide Edgar, DP1). No escribe
- * en Kepler. `propuesta` y `facturas` se declaran ANTES de `:id` para que Nest no las tome por un id.
+ * en Kepler. `propuesta`, `bandeja` y `facturas` se declaran ANTES de `:id` para que Nest no las tome por un id.
  */
 @ApiTags('compras-avisos-entrega')
 @Controller('compras/avisos-entrega')
@@ -28,6 +28,13 @@ export class SupplierDeliveryNoticeController {
   @ApiOperation({ summary: 'PQ.149: lo que la Suite propone para una factura recibida: el proveedor de Kepler, sus renglones de OC abiertos con lo pendiente en su unidad, y cada concepto llevado a su renglón (o por qué no). No escribe' })
   propuesta(@Query('uuid') uuid: string, @Query('sucursal') sucursal: string, @Query('proveedor') proveedor?: string): Promise<PropuestaAvisoEntrega> {
     return this.service.propuesta(uuid, sucursal, proveedor);
+  }
+
+  @Get('bandeja')
+  @RequirePermissions(Permission.COMPRAS_AVISO_ENTREGA)
+  @ApiOperation({ summary: 'PQ.112.5: el apartado «Vale de entrada» — de las sucursales que ves, las facturas recibidas (15 días) que esperan su vale con cada sucursal donde su proveedor tiene OC abiertas, y los avisos confirmados (30 días). No arma la propuesta. No escribe' })
+  bandeja(): Promise<BandejaValeEntrada> {
+    return this.service.bandeja();
   }
 
   @Get('facturas')

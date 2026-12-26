@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import type {
   VecinalCashierOrder,
   VecinalCashiersResponse,
+  VecinalDeniedProductsResponse,
   VecinalOrdersResponse,
   VecinalPickerOrder,
   VecinalPickersResponse,
@@ -50,5 +51,9 @@ export class VecinalMonitorService {
   }
   cashierOrders(userId: string, f: FiltroMonitoreo): Observable<VecinalOrdersResponse<VecinalCashierOrder>> {
     return this.http.get<VecinalOrdersResponse<VecinalCashierOrder>>(`${this.base}/cashiers/${userId}/orders`, { params: this.params(f) });
+  }
+  /** `[MV.5]` Productos negados del periodo (lo que el cliente pidió y no le salió al surtir). */
+  deniedProducts(f: FiltroMonitoreo): Observable<VecinalDeniedProductsResponse> {
+    return this.http.get<VecinalDeniedProductsResponse>(`${this.base}/denied-products`, { params: this.params(f) });
   }
 }

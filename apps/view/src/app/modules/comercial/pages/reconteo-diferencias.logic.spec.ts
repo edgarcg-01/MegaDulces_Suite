@@ -30,7 +30,7 @@ describe('[ICR.RD3c] reconteo de diferencias en el panel del supervisor', () => 
 
   it('ningún texto dice «hora de corte»: en esta app es cuando se toma Kepler', () => {
     for (const m of MOTIVOS_DE_PREVENCION) expect(m.texto).not.toMatch(/hora de corte/i);
-    expect(MOTIVOS_DE_PREVENCION.map((m) => m.motivo).sort()).toEqual(['corte', 'no_se_encontro', 'reconteo_no_cuadra', 'sobrante']);
+    expect(MOTIVOS_DE_PREVENCION.map((m) => m.motivo).sort()).toEqual(['corte', 'no_se_encontro', 'reconteo_no_cuadra', 'sin_equivalencia', 'sobrante']);
   });
 
   it('calidad: en palabras, y nada sin reconteo (ni «0 de 0» ni 100 %)', () => {

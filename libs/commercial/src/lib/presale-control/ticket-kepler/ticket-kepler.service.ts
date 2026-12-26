@@ -5,10 +5,11 @@ import type {
   PresaleKeplerTicketLine, PresaleKeplerTicketPreview, PresaleKeplerTicketRequest, PresaleKeplerTicketResponse, PresaleLinkBlock,
 } from '@megadulces/contracts';
 
+import { skusDeKepler } from '../../commercial-inventory/stock-state';
 import { relojMx } from '../../warehouse-orders/warehouse-orders.engine';
 import { PresaleControlService } from '../presale-control.service';
 import { KeplerTicketPreventaSinkAdapter } from './kepler-ticket-preventa-sink.adapter';
-import { medioDelCobro, type LineaPedidoTicket } from './ticket-kepler.armador';
+import { medioDelCobro, motivoDelRenglonSinKepler, type LineaPedidoTicket } from './ticket-kepler.armador';
 import { motivosParaCobrar, type EstadoParaCobrar, type TicketAMano } from './ticket-kepler.compuerta';
 import { aplicarPesos, esGranel, leerPesos } from './ticket-kepler.peso';
 
@@ -81,12 +82,19 @@ export class TicketKeplerService {
          LEFT JOIN trade.catalogs c ON c.tenant_id = o.tenant_id AND c.id = u.route_id
         WHERE o.id = ?`, [orderId])).rows[0] ?? {};
     const lineas = (await trx.raw(
-      `SELECT ol.id::text AS id, btrim(p.sku) AS sku, p.nombre AS descripcion, ol.quantity::float8 AS cantidad, nullif(btrim(ol.qty_unit), '') AS presentacion,
-              ol.qty_factor::float8 AS factor, ol.line_total::float8 AS importe
+      `SELECT ol.id::text AS id, ol.product_id::text AS product_id, btrim(p.sku) AS sku, p.nombre AS descripcion, ol.quantity::float8 AS cantidad,
+              nullif(btrim(ol.qty_unit), '') AS presentacion, ol.qty_factor::float8 AS factor, ol.line_total::float8 AS importe
          FROM commercial.order_lines ol
          LEFT JOIN catalog.products p ON p.id = ol.product_id
         WHERE ol.order_id = ? AND ol.quantity > 0
-        ORDER BY ol.line_number`, [orderId])).rows as Array<{ id: string; sku: string; descripcion: string | null; cantidad: number; presentacion: string | null; factor: number | null; importe: number }>;
+        ORDER BY ol.line_number`, [orderId])).rows as Array<{ id: string; product_id: string | null; sku: string; descripcion: string | null; cantidad: number; presentacion: string | null; factor: number | null; importe: number }>;
+    // [MCP.75.1] D10: el renglón de un legado sin sku (el «fantasma» que el vendedor eligió) se cobra con el sku de su gemelo,
+    // la MISMA regla (VEX.3) con la que el catálogo y el motor del pedido le pusieron precio: lo que se vendió es lo que se cobra.
+    // Se resuelve aparte y no con un JOIN: dos productos vivos con el mismo sku duplicarían el renglón. Sin gemelo sigue sin
+    // clave y la vista previa lo nombra, como antes. (PD-2026-04341, 2026-12-18: un renglón así frenaba el pedido entero.)
+    const sinClave = lineas.filter((l) => !t(l.sku) && l.product_id).map((l) => String(l.product_id));
+    const gemelos = sinClave.length ? await skusDeKepler(trx, sinClave) : new Map<string, string>();
+    for (const l of lineas) if (!t(l.sku) && l.product_id) l.sku = gemelos.get(String(l.product_id)) ?? l.sku;
     const sw = sucursal ? (await trx.raw(
       `SELECT encendida, tope_dia, caja FROM commercial.kepler_push_switch WHERE tenant_id = ? AND sucursal = ? AND tipo = ?`,
       [tenantId, sucursal, TIPO_INTERRUPTOR])).rows[0] as { encendida: boolean; tope_dia: number | null; caja: number | null } | undefined : undefined;
@@ -151,6 +159,12 @@ export class TicketKeplerService {
     }
     if (!r.lineas.length) motivos.push('El pedido no tiene renglones con cantidad');
     motivos.push(...r.motivosPeso);
+    // [MCP.70] D-70.3: lo que Kepler rechazaría después de confirmar y se sabe desde aquí. El granel sin peso lo dice la compuerta.
+    for (const l of r.lineas) {
+      if (!l.sku || (esGranel(l) && !l.pesoConfirmado)) continue;
+      const m = motivoDelRenglonSinKepler(l.sku, l.cantidad, l.importe);
+      if (m) motivos.push(`«${l.descripcion?.trim() || l.sku}» ${m}. Corrige el precio del pedido o cóbralo en Kepler y lígalo en Pedidos › Preventa`);
+    }
     const kepler = r.caja == null ? null : await this.kepler.estadoParaCobrar(
       r.sucursal, r.caja, t(r.fila['code']), r.cliente ? { cliente: r.cliente, desde: r.desde } : undefined,
     );
@@ -223,6 +237,8 @@ export class TicketKeplerService {
       register: r.caja,
       opening: e.apertura,
       linked_document: r.ligado,
+      // [MCP.70] D-70.2: el motivo dice «se liga»; esto le da el botón para hacerlo.
+      ticket_to_link: !r.ligado && e.marcaEnKepler ? e.marcaEnKepler : null,
       lines,
       total_with_taxes: Math.round(r.lineas.reduce((s, l) => s + Math.round(l.importe * 100), 0)) / 100,
     };
@@ -266,7 +282,8 @@ export class TicketKeplerService {
       await this.ligarLoDeKepler(orderId, query, w.folioDigital, userId, t(r.fila['code']));
       return { status: 'ya_estaba', order_id: orderId, folio_digital: w.folioDigital };
     }
-    await this.ligarLoDeKepler(orderId, query, w.kepler.folioDigital, userId, t(r.fila['code']));
+    // [MCP.77] D3: sólo lo que la Suite escribió sabe con qué medio se cobró (sin medio en la petición, Kepler lo cobró en efectivo).
+    await this.ligarLoDeKepler(orderId, query, w.kepler.folioDigital, userId, t(r.fila['code']), medio);
     const pesados = r.lineas.filter((l) => l.cantidadPedida != null).map((l) => `${l.sku} ${l.cantidadPedida}→${l.cantidad} kg`);
     this.logger.log(`[MCP.40] ${t(r.fila['code'])}: ${w.kepler.folioDigital} + UD1201-${w.kepler.factura} escritos y ligados por ${userId} · pago: ${medio}${pesados.length ? ` · granel pesado: ${pesados.join(', ')}` : ''}`);
     return {
@@ -280,20 +297,29 @@ export class TicketKeplerService {
    * contestó), el ticket existe igual en Kepler: se dice con su folio —en el registro y en la respuesta— para que nadie lo
    * dé por no cobrado. Un nuevo intento no escribe otro: encuentra la marca y vuelve a intentar sólo la liga.
    */
-  private async ligarLoDeKepler(orderId: string, query: Record<string, unknown> | undefined, folio: string, userId: string, marca: string): Promise<void> {
+  private async ligarLoDeKepler(
+    orderId: string, query: Record<string, unknown> | undefined, folio: string, userId: string, marca: string, medio: string | null = null,
+  ): Promise<void> {
+    let estado: string;
     try {
-      await this.ligar(orderId, query, folio, userId);
+      estado = await this.ligar(orderId, query, folio, userId, medio);
     } catch (err) {
       const motivo = (err as Error).message;
       this.logger.error(`[MCP.40] ${marca}: Kepler YA tiene el ticket ${folio}, pero la Suite no lo pudo ligar: ${motivo}`);
       throw new ConflictException(`Kepler ya tiene el ticket ${folio} de este pedido, pero la Suite no lo pudo ligar: ${motivo}. No se escribió otro; avisa a Sistemas para revisar la liga.`);
     }
+    // [MCP.72.1] El candado mira la liga, y mientras se escribe en Kepler todavía no hay. La liga se queda: es la verdad.
+    if (estado === 'cancelled') {
+      this.logger.error(`[MCP.72.1] ${marca}: se canceló mientras se cobraba; el ticket ${folio} quedó ligado a un pedido cancelado`);
+      throw new ConflictException(`El pedido ${marca} se canceló mientras se cobraba y Kepler ya tiene el ticket ${folio}. No entregues la mercancía y avisa a la encargada: ese ticket va por devolución.`);
+    }
   }
 
-  private async ligar(orderId: string, query: Record<string, unknown> | undefined, folio: string, userId: string): Promise<void> {
-    await this.tk.run(async (trx) => {
+  private async ligar(orderId: string, query: Record<string, unknown> | undefined, folio: string, userId: string, medio: string | null): Promise<string> {
+    return this.tk.run(async (trx) => {
       const { fila } = await this.mesa.pedidoParaCobrar(trx, orderId, query);
-      await this.mesa.ligarDesdeSuite(trx, fila, folio, userId);
+      await this.mesa.ligarDesdeSuite(trx, fila, folio, userId, medio);
+      return t(fila['status']);
     });
   }
 }

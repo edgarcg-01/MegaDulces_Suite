@@ -12,6 +12,7 @@ import { TenantContextService } from '@megadulces/platform-core';
 import { QuotePricingService, type Ladder } from '../commercial-quotes/quote-pricing.service';
 import { FotoSwr } from '../shared/foto-swr';
 import { esNombreDePromocion } from '@megadulces/contracts';
+import { soloLoQueElVendedorOfrece } from './catalogo-del-vendedor';
 import {
   existenciaDeSucursalJoin,
   existenciaOds,
@@ -414,6 +415,9 @@ export class CommercialPricingService {
        * `[VEX.7]` Sólo el precio de Kepler de la sucursal: el renglón sin escalera ni precio de la
        * plaza viaja con `price = null` y `price_source = 'sin_precio_sucursal'` en vez de la lista de
        * red. Sólo aplica con `warehouseId`; sin esto el catálogo responde como antes (portal, view).
+       * `[MCP.75.2]` Y es el catálogo del vendedor (sólo su app lo manda): sin lo desactivado, sin lo
+       * que Kepler marcó «* DESCONTINUADO», sin el fantasma cuyo gemelo ya está en la lista, y sin
+       * precio todo lo que Kepler no tiene con escalera en la sucursal, aunque traiga el de la plaza.
        */
       keplerPrice?: boolean;
     } = {},
@@ -435,6 +439,7 @@ export class CommercialPricingService {
     const offset = (page - 1) * pageSize;
     const search = (opts.search || '').trim();
     const commercialOnly = opts.commercialOnly === true;
+    const delVendedor = opts.keplerPrice === true;
     const flag = PRICE_HEALTH_SQL[opts.flag as PriceHealthFlag] ? opts.flag : undefined;
 
     return this.tk.run(async (trx) => {
@@ -491,6 +496,10 @@ export class CommercialPricingService {
             this.where('b.is_commercial', true).orWhereNull('b.is_commercial');
           });
         }
+
+        // [MCP.75.2] El catálogo del vendedor: sin lo desactivado (D5), lo descontinuado (D8) ni el fantasma cuyo gemelo ya
+        // está en la lista (D11). En la consulta base, para que el total y la página cuenten lo mismo.
+        if (delVendedor) q = soloLoQueElVendedorOfrece(q, priceListId);
 
         // priced_only: solo productos con precio en ESTA price list (pedibles).
         if (pricedOnly) {
@@ -783,9 +792,11 @@ export class CommercialPricingService {
               // ficha, o está sin precio): no se vende aquí. Sin esto se pintaba —y se cobraba— la
               // lista de toda la red (~179 por sucursal, medido 2026-11-06). Sólo si la escalera SE
               // LEYÓ: si la lectura falla (catch), nada se anula y queda el rótulo «precio de red».
+              // [MCP.75.2] D1 (Edgar, 2026-12-18): tampoco se vende con el precio de la plaza lo que Kepler no tiene con
+              // escalera en la sucursal: el cobro lo escribe Kepler, y sin su ficha lo rechaza. Antes sólo la lista de red.
               if (opts.keplerPrice) {
                 for (const r of filas as Array<FilaCatalogoConEscalera & { price?: unknown; price_source?: string }>) {
-                  if (r.rungs?.length || r.price_source !== 'lista_red') continue;
+                  if (r.rungs?.length || r.price == null) continue;
                   r.price = null;
                   r.price_source = 'sin_precio_sucursal';
                 }

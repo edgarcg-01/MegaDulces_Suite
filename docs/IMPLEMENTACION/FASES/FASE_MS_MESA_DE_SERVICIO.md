@@ -12,6 +12,10 @@
 
 Estado: **📋 DISEÑADO 2026-10-01 — sin código.** Plan para presentar a Edgar. Nada de esto está
 en `main`; lo único tocado hoy es documentación (esta fase, ADR-081, tracker, `CLAUDE.md`).
+
+> **⚠️ 2026-12-24 (medido en prod, sólo lectura):** lo de arriba describe el 2026-10-01. La Mesa está en prod y en uso
+> desde el 2026-10-03: 11 áreas (10 encendidas) y 267 solicitudes de 68 personas. Los frentes abiertos están en
+> «Estado y frentes abiertos (2026-12-24)», al final.
 **Tablas y accesos que se solicitan, con su propósito:**
 [`FASE_MS_SOLICITUD_TABLAS_Y_ACCESOS.md`](FASE_MS_SOLICITUD_TABLAS_Y_ACCESOS.md) — pendiente de aprobación de Edgar.
 
@@ -238,6 +242,9 @@ escritura self-scoped se declaran en `PERMITIDAS` de `test-authz-route-coverage.
 
 ## 5. Unificación Bitácora ↔ task (escenario preparado, no ejecutado)
 
+> **2026-12-24:** el paso 3 de este escenario (la Suite como sistema de registro de la bitácora) se planea en
+> [`FASE_MS9`](FASE_MS9_SALIDAS_TIEMPO_Y_BITACORA.md) E4: la actividad sin solicitud entra al mismo `work_log` (D30), sin tablas paralelas.
+
 **Hecho verificado:** la Bitácora (Apps Script + Google Sheet `Resumen_Semanal`, hoja `Bitacora`)
 ya modela casi lo mismo que un ticket: `folio`, `etapa`, `prioridad`, `fechaLimite`, `solicitante`,
 `medioSolicitud` (incluye el valor **`Ticket`**), `problema`, `proximaAccion`, `historial`,
@@ -378,7 +385,7 @@ Meta.
 
 **Post-MVP (declarado, no construido):** MS.5 alcance de campo (vendor, enlace público) ·
 MS.6 auto-asignación balanceada (patrón `assignPending` de `recon_tasks`) · MS.7 más colas
-(Mantenimiento — **diseñado en [`FASE_MS7_MANTENIMIENTO`](FASE_MS7_MANTENIMIENTO.md)**, 2026-10-06) · MS.8 puente Bitácora real y unificación · MS.9 vínculo con inventario de equipos
+(Mantenimiento — **diseñado en [`FASE_MS7_MANTENIMIENTO`](FASE_MS7_MANTENIMIENTO.md)**, 2026-10-06) · MS.8 puente Bitácora real y unificación · MS.9 vínculo con inventario de equipos (nunca se abrió; desde el 2026-11-25 el código MS.9 es el frente de salidas, [`FASE_MS9`](FASE_MS9_SALIDAS_TIEMPO_Y_BITACORA.md), y el vínculo tomará otro código si se retoma)
 (`asset_id`).
 
 ---
@@ -507,6 +514,17 @@ Pedido de Sistemas: un apartado para que las sucursales reporten a **Compras** l
 - **`[MS.8.2]` La confidencial que se trababa:** el 2026-11-10 «Mantenimiento» (0 miembros) se marcó confidencial y nadie podía quitar la marca (H1 sólo deja a su coordinación). Ahora el servidor no deja marcar confidencial —ni al cambiarla ni al crearla— un área sin coordinación, y el god-mode puede **sólo quitar la marca** de una confidencial sin coordinación ni solicitudes.
 - **`[MS.8.3]` «Nueva área»:** formulario en `/servicio/configuracion` (antes sólo la API creaba colas). El área nace **apagada**. Ojo: el god-mode no queda como miembro de lo que crea (`[MS.7.6]`), así que después hay que nombrar a su coordinación.
 - **No medido contra la API:** las reglas de `[MS.8.2]` en el servidor (la API de prueba corría el código anterior); la regla pura sí, con negativas y mutación.
+
+## Estado y frentes abiertos (2026-12-24)
+
+Medido en prod en sólo lectura. Es lo que siguen las tarjetas #35, #98 y #118 del Tablero PM.
+
+| Frente | Estado | Lo que espera |
+|---|---|---|
+| La Mesa | En prod desde el 2026-10-03: 11 áreas (10 encendidas, 3 de ellas sin categorías), 267 solicitudes de 68 personas, 93 registros de tiempo (0 con inicio y fin) y 0 órdenes de servicio | Que Edgar decida si MS vuelve a 🔨: está ⏸️ desde el 2026-10-23 |
+| Presupuestos ([`FASE_MSP`](FASE_MSP_PRESUPUESTOS_Y_REQUERIMIENTOS.md)) | 🔨. El traslado desde TI y Mantenimiento funciona desde `[MSP.7]` (3 traslados); el dictamen no camina (0 autorizadas) | Edgar: si el traslado queda así (D8b). La primera orden de servicio (`[MSP.4]`) |
+| RH ([`FASE_MSH`](FASE_MSH_MESA_DE_SERVICIO_HUMANOS.md)) | MSH.1–MSH.3 y PRV.2 en prod; la siembra (MSH.4, PR #539) se cerró sin fusionar | Edgar: el porqué y el «sí» para rehacerla apagada. RH: quién coordina. Legal |
+| Programar, inicio y fin, salidas y Bitácora de oficina ([`FASE_MS9`](FASE_MS9_SALIDAS_TIEMPO_Y_BITACORA.md)) | ⬜ propuesto; E0 (configuración) en curso | La firma de Edgar con dueño y cierre (D3, D5) y sus decisiones |
 
 ## Observaciones de diseño UI — revisión del plan (2026-10-26)
 

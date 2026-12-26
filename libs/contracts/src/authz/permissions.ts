@@ -242,6 +242,12 @@ export enum Permission {
   // `[PDV.AUT]` AUT.3 R2 — fijar y quitar el límite de efectivo en la gaveta de las cajas (aviso y máximo), por
   // sucursal o por caja. DL2 (Edgar, 2026-12-15): lo fija quien supervisa —supervisor y Dirección—, no la encargada.
   STORE_POS_LIMITE_FIJAR = 'STORE_POS_LIMITE_FIJAR',
+  // `[PDV.VAL]` R2 de la factura por QR — atender en la sucursal los pedidos de factura que dejan los clientes desde el QR de
+  // su ticket: ver sus datos para facturar en Kepler y dar el folio fiscal del CFDI (D2 a: la sucursal del ticket).
+  STORE_POS_FACTURA_ATENDER = 'STORE_POS_FACTURA_ATENDER',
+  // `[PDV.QR]` DH — autorizar en la caja lo que la cajera no puede sola (quitar, cancelar, devolver, recibir un retiro), con el
+  // QR del propio teléfono o, de respaldo, un PIN. Es de quien supervisa la sucursal; la cajera no se autoriza a sí misma.
+  STORE_POS_AUTORIZAR = 'STORE_POS_AUTORIZAR',
 
   // Módulo: Comercial — Clientes B2B (Fase B)
   COMMERCIAL_CUSTOMERS_VER = 'COMMERCIAL_CUSTOMERS_VER',
@@ -339,6 +345,10 @@ export enum Permission {
   // debe arrastrar consigo poder crear ni autorizar un acuerdo (mismo criterio que
   // `FINANCE_PAYMENT_CALENDAR_AUTORIZAR` en TP.6: preparar ≠ autorizar).
   MKT_AGREEMENT_EVIDENCE_SUBIR = 'MKT_AGREEMENT_EVIDENCE_SUBIR',
+  // `[PAM.1.7]` El plan anual del proveedor (R1.3, D48): comprometerlo, ajustarlo, cerrarlo, cancelarlo y corregir
+  // a qué renglón va un acuerdo. Sólo la jefatura: capturar el borrador lo hace quien gestiona Acuerdos, y
+  // comprometer es el acto que vuelve el plan una promesa del proveedor (preparar ≠ autorizar, como TP.6).
+  MKT_SUPPLIER_PLANS_AUTORIZAR = 'MKT_SUPPLIER_PLANS_AUTORIZAR',
 
   // Módulo: Comercial — Telemarketing (Fase E; antes "Televenta" / "Remote Manager")
   COMMERCIAL_TELEVENTA_VER = 'COMMERCIAL_TELEVENTA_VER',
@@ -490,6 +500,15 @@ export enum Permission {
   COMMERCIAL_COMMISSIONS_GESTIONAR = 'COMMERCIAL_COMMISSIONS_GESTIONAR',
   COMMERCIAL_COMMISSIONS_APROBAR = 'COMMERCIAL_COMMISSIONS_APROBAR',
   COMMERCIAL_COMMISSIONS_PAGAR = 'COMMERCIAL_COMMISSIONS_PAGAR',
+  // `[RD.C2.5]` Explicar por qué difiere lo tecleado de lo que armaría la Suite. No calcula,
+  // no aprueba ni paga: es el trabajo de Prevención al cotejar las solicitudes de la catorcena.
+  COMMERCIAL_COMMISSIONS_CONCILIAR = 'COMMERCIAL_COMMISSIONS_CONCILIAR',
+  // `[RD.C2.6]` Decidir a qué sucursal, proyecto (presupuesto) y departamento de Kepler va cada
+  // solicitud de comisiones. No explica diferencias, no aprueba ni paga.
+  COMMERCIAL_COMMISSIONS_IMPUTAR = 'COMMERCIAL_COMMISSIONS_IMPUTAR',
+  // `[RD.C1.6]` Prevención da su visto bueno a la corrida de una catorcena, o la devuelve con su
+  // motivo. Sin visto bueno, Dirección no la aprueba (lo frena un disparador en la base).
+  COMMERCIAL_COMMISSIONS_REVISAR = 'COMMERCIAL_COMMISSIONS_REVISAR',
   // `[RD.57]` /comercial/ruta-directa/rentabilidad — ¿la ruta GANA dinero?, que no es
   // la misma pregunta que cuánto vendió ni que cuánto cobra su chofer. Permiso PROPIO y
   // no COMMERCIAL_ROUTE_SALES_VER: esta pantalla publica el gasto del departamento, que
@@ -556,6 +575,13 @@ export enum Permission {
   // fiscal (anexo TK, ADR-132). Llave de ACCIÓN y propia (D15): escribir en el ERP no es lo mismo que ver la guía. Nace SIN
   // repartir: se da por persona a quien cobra (la cajera de la ruta vecinal), y sin el interruptor encendido no escribe.
   PREVENTA_COBRAR_EN_KEPLER = 'PREVENTA_COBRAR_EN_KEPLER',
+  // `[MCP.71]` Abrir en Kepler la caja de la ruta (anexo TK §19, D-71.2): sustituye a la contraseña del gerente en Kepler, así
+  // que va aparte de la de cobrar. Nace SIN repartir: sólo las encargadas, por persona.
+  PREVENTA_ABRIR_CAJA_KEPLER = 'PREVENTA_ABRIR_CAJA_KEPLER',
+  // `[MCP.72]` Devoluciones de preventa (anexo DV): registrar es de la caja; autorizar, de la encargada y la auxiliar. Van aparte
+  // porque nadie autoriza lo que registró. Nacen SIN repartir: por persona, no por rol (`encargado_tienda` lo tienen otros puestos).
+  PREVENTA_DEVOLUCION_REGISTRAR = 'PREVENTA_DEVOLUCION_REGISTRAR',
+  PREVENTA_DEVOLUCION_AUTORIZAR = 'PREVENTA_DEVOLUCION_AUTORIZAR',
   // `[UB.0]` Ubicaciones de mercancía (Fase UB, ADR-090) — /almacen/ubicaciones. Claves PROPIAS y
   // no COMMERCIAL_INVENTORY_*: hoy las ubicaciones cuelgan de INVENTORY_VER/RECIBIR/ASIGNAR, y
   // ASIGNAR es la clave que arma los EQUIPOS DE CONTEO — reusarla dejaría que quien arma equipos
@@ -573,6 +599,12 @@ export enum Permission {
   // propósito: hoy sólo la ve el modo god (superadmin y admin pasan todas las claves). Que sea una
   // clave y no un candado por rol deja dársela mañana a otro puesto desde Roles, sin tocar código.
   ALMACEN_LLEGADAS_VER = 'ALMACEN_LLEGADAS_VER',
+  // `[ICR.SB.1]` Salidas de bodega (/almacen/salidas-bodega): el almacenista registra lo que saca de la
+  // bodega para surtir el piso (producto, cantidad con su unidad, caducidad) y lo cancela con motivo si se
+  // equivocó. Dos claves: quien registra y quien sólo consulta la lista (el gerente). Repartidas por
+  // migración en la misma entrega (anexo de preconteo § M8, decisiones de Edgar del 2026-12-20).
+  ALMACEN_SALIDAS_BODEGA_REGISTRAR = 'ALMACEN_SALIDAS_BODEGA_REGISTRAR',
+  ALMACEN_SALIDAS_BODEGA_VER = 'ALMACEN_SALIDAS_BODEGA_VER',
   // `[GP.3c]` Consola de surtido: quién prioriza la fila (urgentes, hora de salida por destino),
   // libera o cancela un surtido y ajusta el umbral de la tanda. Clave PROPIA y no
   // COMMERCIAL_PICKING_GESTIONAR: ésa la tiene el surtidor, y el que surte no se prioriza a sí
@@ -691,6 +723,10 @@ export enum Permission {
   FINANCE_BANK_IDENTIFICAR_TIENDAS = 'FINANCE_BANK_IDENTIFICAR_TIENDAS',
   FINANCE_BANK_IDENTIFICAR_CLIENTES = 'FINANCE_BANK_IDENTIFICAR_CLIENTES',
   FINANCE_BANK_IDENTIFICAR_RESTO = 'FINANCE_BANK_IDENTIFICAR_RESTO',
+  // [CAU.8.3] «Depósitos» (Crédito): ver qué cobro de crédito todavía no está en el banco. Sólo lee. D23, firmada por Edgar
+  // el 2026-12-21: Crédito y Cobranza, Finanzas operativo, Tesorería y Dirección. Llave propia para no darle Depósitos a
+  // Telemarketing (que tiene la de identificar clientes).
+  FINANCE_CREDITO_DEPOSITOS_VER = 'FINANCE_CREDITO_DEPOSITOS_VER',
   // Comprobantes de Cobranza (CC) — adjuntar ficha de depósito + OCR a un cobro
   // de Kepler (UA0501). VER = capturista adjunta; GESTIONAR = revisor valida/rechaza.
   FINANCE_COLLECTIONS_VER = 'FINANCE_COLLECTIONS_VER',
@@ -880,6 +916,11 @@ export enum Permission {
   // `[NP.7.L.15]` Catálogo digital — REVISAR lo levantado: publicar, pedir otra foto o descartar. Clave PROPIA:
   // no se reusa `CATALOGO_GESTIONAR` (abre /dashboard/admin/catalogs) ni se hereda de `CATALOGO_LEVANTAR`.
   CATALOGO_FICHAS_REVISAR = 'CATALOGO_FICHAS_REVISAR',
+  // `[CPK.1.3]` Costos y precios a Kepler (D4, validada por Edgar el 2026-12-20): PROPONER un cambio de costo, markup o
+  // precio (Compras) y APROBARLO (Jefe de Compras, Dirección, Jefe de Mercadotecnia). Dos claves PROPIAS y separadas:
+  // quien propone no decide (también lo frena la base), y ninguna va a un MODULE_GROUP: se reparten por migración.
+  COMMERCIAL_PRICE_CHANGE_PROPONER = 'COMMERCIAL_PRICE_CHANGE_PROPONER',
+  COMMERCIAL_PRICE_CHANGE_APROBAR = 'COMMERCIAL_PRICE_CHANGE_APROBAR',
   // `[PQ.94]` Compras › Temporadas: VER el calendario de temporadas y los productos que propone la venta;
   // GESTIONAR = confirmar las fechas y confirmar o descartar productos (D35: Compras, Mercadotecnia y Dirección).
   // Claves PROPIAS: la temporada frena el sugerido de Pedido, y quien la decide no es sólo quien pide.

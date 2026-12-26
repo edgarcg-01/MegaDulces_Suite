@@ -104,6 +104,25 @@ const FOLIO = /^\d{7}$/;
 const VENDEDOR_RUTA_SQL = '^[0-9]+V[0-9]{3}$';
 const rechazo = (motivos: string | string[], reintentable = false): ResultadoTicketKepler =>
   ({ estado: 'rechazado', motivos: Array.isArray(motivos) ? motivos : [motivos], reintentable });
+
+/**
+ * `[MCP.70]` D-70.1: qué se contesta cuando falla el paso que guarda. Si la conexión se cortó al mandar el `COMMIT`, Kepler pudo
+ * haberlo guardado igual: decir «no se cobró» invita a cobrar otra vez. Se vuelve a preguntar por la marca del pedido, con otra
+ * conexión: si está, se contesta `ya_estaba` (el servicio la liga); si no está, el rechazo de siempre; si no se pudo preguntar,
+ * se dice que no se sabe. Volver a tocar «Cobrar» es seguro en los tres casos: `escribir` busca la marca antes de escribir.
+ */
+export async function resultadoDeUnFalloAlGuardar(
+  motivo: string, preguntarMarca: () => Promise<string | null>,
+): Promise<ResultadoTicketKepler> {
+  let ya: string | null;
+  try {
+    ya = await preguntarMarca();
+  } catch {
+    return rechazo(`No se sabe si quedó cobrado: Kepler dejó de contestar al guardar (${motivo}). Vuelve a tocar «Cobrar en Kepler»: si el ticket ya está escrito, se liga y no se escribe otro`, true);
+  }
+  if (ya) return { estado: 'ya_estaba', folioDigital: ya };
+  return rechazo(motivo, /lock|timeout|could not serialize|deadlock|duplicate key|tomó la póliza|ya no está abierta|connection|ECONN/i.test(motivo));
+}
 /** La sucursal que ya cobra en vivo con la regla por historia (`cuentaDeVentas`, D11), medida sólo ahí. Pasarla a la del grupo es D-57.1. */
 const SUCURSAL_CON_HISTORIA = '01';
 /**
@@ -222,6 +241,16 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
     return f ? { apertura: Number(f.apertura), abiertaEl: f.abierta_el } : null;
   }
 
+  /** `[MCP.70]` La marca, preguntada con una conexión nueva: la del intento que falló puede estar muerta. */
+  protected async marcaConOtraConexion(url: string, e: EntregaTicket): Promise<string | null> {
+    const c = await this.poolDe(url).connect();
+    try {
+      return await this.ticketConMarca(c, e.sucursal, e.caja, e.marca);
+    } finally {
+      c.release();
+    }
+  }
+
   private async ticketConMarca(c: PoolClient, sucursal: string, caja: number, marca: string): Promise<string | null> {
     const r = await c.query(
       `SELECT btrim(c6) AS folio FROM md.kdm1
@@ -301,6 +330,8 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
     const hora = this.hora;
 
     let c: PoolClient;
+    // [MCP.70] D-70.1: desde aquí, un fallo puede haber dejado el ticket guardado en Kepler.
+    let guardando = false;
     try {
       c = await this.poolDe(srv.valor).connect();
     } catch (err) {
@@ -432,6 +463,7 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
       });
       if (!prep.ok) return await this.deshacer(c, rechazo(prep.motivo));
 
+      guardando = true;
       await this.confirmar(c, {
         sucursal: e.sucursal, caja: e.caja, apertura: caja.apertura, folio: fT.valor.folio, plan,
         factura: { folio: fF.valor.folio, poliza: prep.poliza, plan: pf.plan },
@@ -450,7 +482,8 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
     } catch (err) {
       await c.query('ROLLBACK').catch(() => undefined);
       const motivo = (err as Error).message;
-      this.logger.error(`[${e.marca}] escribir el ticket en ${e.sucursal} falló: ${motivo}`);
+      this.logger.error(`[${e.marca}] escribir el ticket en ${e.sucursal} falló${guardando ? ' al guardar' : ''}: ${motivo}`);
+      if (guardando) return resultadoDeUnFalloAlGuardar(motivo, () => this.marcaConOtraConexion(srv.valor, e));
       return rechazo(motivo, /lock|timeout|could not serialize|deadlock|duplicate key|tomó la póliza|ya no está abierta|connection|ECONN/i.test(motivo));
     } finally {
       c.release();

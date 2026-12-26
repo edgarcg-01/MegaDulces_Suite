@@ -68,7 +68,7 @@ describe('[ICR.R2b] la pieza de cantidad, como la usa Contar', () => {
   });
 
   it('⛔ (auditoría) tocar la unidad ya elegida también avisa (Contar cierra «Otra» con ese toque)', () => {
-    boton('Pza').click(); boton('Pza').click(); f.detectChanges();
+    boton('Pieza').click(); boton('Pieza').click(); f.detectChanges();
     expect(f.componentInstance.toques).toEqual(['PZA', 'PZA']);
   });
 
@@ -86,11 +86,11 @@ describe('[ICR.R2b] la pieza de cantidad, como la usa Contar', () => {
   });
 
   it('D22: en cajas, la cuenta del contrato y la pregunta, y el lector la lee como descripción del campo', async () => {
-    boton('Cja de 24 pza').click(); f.detectChanges();
+    boton('Caja de 24 piezas').click(); f.detectChanges();
     expect(f.componentInstance.unidad).toBe('CJA');
-    expect(texto()).toContain('1 cja = 24 pza');
+    expect(texto()).toContain('1 caja = 24 piezas');
     await teclear('3');
-    expect(texto()).toContain('3 cja × 24 = 72 pza');
+    expect(texto()).toContain('3 cajas × 24 = 72 piezas');
     expect(texto()).toContain('¿La caja trae 24? Si no, toca otra unidad.');
     const cuenta = el().querySelector('.cc-cuenta') as HTMLElement;
     expect(campo().getAttribute('aria-describedby')).toContain(cuenta.id);
@@ -109,8 +109,8 @@ describe('[ICR.R2b] la pieza de cantidad, como la usa Contar', () => {
   });
 
   it('con el selector completo abierto ningún botón queda marcado', () => {
-    expect(boton('Pza').getAttribute('aria-pressed')).toBe('true');
+    expect(boton('Pieza').getAttribute('aria-pressed')).toBe('true');
     f.componentInstance.marcar = false; f.detectChanges();
-    expect(boton('Pza').getAttribute('aria-pressed')).toBe('false');
+    expect(boton('Pieza').getAttribute('aria-pressed')).toBe('false');
   });
 });

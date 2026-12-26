@@ -330,6 +330,19 @@ export interface PadronDelFondoHttp {
   readonly ventana: VentanaDelReciboHttp | null;
   /** Quiénes son, ordenados por nombre: la lista de trabajo de RH. */
   readonly porInscribir: readonly PorInscribirHttp[];
+  /**
+   * `[CAH.1.0e]` Todas las personas que trabajan hoy aquí según la nómina y **no** son socias:
+   * de aquí escoge Servicios al Personal a quien llenó su inscripción (Edgar, 2026-12-23:
+   * «se parte de la lista de nómina para poder inscribirse»). Incluye a las de `porInscribir`.
+   * Opcional sólo para que la pantalla no truene contra una API anterior a `[CAH.1.0e]`.
+   */
+  readonly nominaSinInscribir?: readonly PersonaDeNominaHttp[];
+}
+
+/** Una persona vigente en la nómina (activa o de reingreso), por su nombre. */
+export interface PersonaDeNominaHttp {
+  readonly employeeCode: string;
+  readonly nombre: string;
 }
 
 /** El periodo del recibo que se miró, en fechas AAAA-MM-DD. */

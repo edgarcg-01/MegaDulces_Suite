@@ -6,7 +6,7 @@ import { historialDelAnaquel } from './conteo-historial';
 
 /**
  * ⛔ `[ICR.R2d]` Visto en las capturas de prod tras R2d2 (2026-12-11): después de tocar «No hay», la lista
- * de lo anotado decía «0 cja» y el botón deshabilitado decía «Anotar 0 cja = 0 pza». «No hay» se dice así,
+ * de lo anotado decía «0 cajas» y el botón deshabilitado decía «Anotar 0 cajas = 0 piezas». «No hay» se dice así,
  * y un 0 tecleado no se ofrece como cantidad. Cada caso lleva su control.
  */
 
@@ -49,7 +49,7 @@ describe('[ICR.R2d] Contar: lo que se guarda y lo que se pinta', () => {
     expect(i).toBeLessThan(src.indexOf('} @else if (e.mezcla) {'));
   });
 
-  it('⛔ con un 0 tecleado el botón dice «Anotar» a secas, no «Anotar 0 cja = 0 pza»', () => {
+  it('⛔ con un 0 tecleado el botón dice «Anotar» a secas, no «Anotar 0 cajas = 0 piezas»', () => {
     const i = src.indexOf('<span class="p-button-label">@if (qty() === 0 && !corrigiendo() && !partesAnteriores().length) { Anotar }');
     expect(i).toBeGreaterThan(0);
     expect(i).toBeLessThan(src.indexOf('@else if (conversion(); as c) { Anotar', i));

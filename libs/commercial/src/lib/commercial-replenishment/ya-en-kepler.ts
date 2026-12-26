@@ -36,7 +36,9 @@
  * base real.
  */
 import type { Knex } from 'knex';
-import { warehouseName, type RequisicionDocYaEnKeplerDto } from '@megadulces/contracts';
+import {
+  causaSinSalir, MARCA_RECHAZO_PREVIO, MOTIVO_YA_EN_KEPLER, rechazoPrevio, warehouseName, type RequisicionDocYaEnKeplerDto,
+} from '@megadulces/contracts';
 
 type Db = Knex | Knex.Transaction;
 
@@ -156,6 +158,25 @@ export function ocsLigables(docs: RequisicionDocYaEnKeplerDto[]): RequisicionDoc
 export function motivoYaEnKepler(docs: RequisicionDocYaEnKeplerDto[]): string {
   return `No se envió: Kepler ya tiene ${textoDocs(docs)}, del mismo proveedor en esta sucursal y con productos de esta requisición. ${salidaDelFreno(docs)} Si ésta la reemplaza, cancela aquélla en Kepler y reintenta desde la ficha.`;
 }
+
+/**
+ * `[PQ.202]` **El aviso del duplicado no borra el rechazo que ya había.** Medido el 2026-12-23: la
+ * RQ-2026-05245 fue rechazada dos veces por la ficha de un producto, y al mandarse después otra compra
+ * del mismo proveedor el freno escribió encima. La pantalla sólo decía «duplicada», y mandarla de todos
+ * modos habría vuelto a fallar por lo que ya nadie podía leer.
+ *
+ * El rechazo va AL FINAL: el principio lo leen las pantallas. Repetirlo no lo duplica. Lo pasajero (no
+ * contestó, apagada, tope diario, por confirmar) no se conserva: al reintentar puede ya no ser cierto.
+ */
+export function conRechazoPrevio(motivo: string, anterior: string | null | undefined): string {
+  const a = (anterior ?? '').trim();
+  const rechazo = a.startsWith(MOTIVO_YA_EN_KEPLER) ? rechazoPrevio(a) : a;
+  if (!rechazo || causaSinSalir(rechazo) !== 'error' || rechazo.startsWith(MOTIVO_FALLO_ENVIO)) return motivo;
+  return `${motivo}${MARCA_RECHAZO_PREVIO}${rechazo}`;
+}
+
+/** Inicio del motivo de un envío que se cayó sin respuesta de Kepler (`motivoSinRespuesta`): es pasajero. */
+export const MOTIVO_FALLO_ENVIO = 'Falló el envío al Kepler de';
 
 /**
  * La salida que se ofrece, en el mismo orden que la ficha: ligar a una OC libre; si sólo hay una

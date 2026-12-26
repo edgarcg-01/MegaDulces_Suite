@@ -391,6 +391,11 @@ export interface OpcionesTicket {
   ancho?: number;
   /** El ticket de la caja de mostrador (D2): partida en dos renglones, la fecha y el folio en uno. */
   mostrador?: boolean;
+  /**
+   * Con `mostrador`: la caja y quién atendió, en un renglón bajo la fecha y el folio. Lo pide el cobro de preventa,
+   * que trae el número de caja de Kepler; la caja de tienda no lo pide y su ticket no cambia.
+   */
+  cajaArriba?: boolean;
 }
 
 /** `dd/MM/yy HH:mm` en hora de México — la del momento de reimprimir. */
@@ -418,13 +423,13 @@ export function cuerpoTicketVenta(t: TicketVenta, ahora: Date = new Date(), opci
   const previo = anchoVigente;
   anchoVigente = opciones.ancho && opciones.ancho >= 24 ? Math.floor(opciones.ancho) : ANCHO;
   try {
-    return armarTicket(t, ahora, !!opciones.mostrador);
+    return armarTicket(t, ahora, !!opciones.mostrador, !!opciones.cajaArriba);
   } finally {
     anchoVigente = previo;
   }
 }
 
-function armarTicket(t: TicketVenta, ahora: Date, mostrador: boolean): string {
+function armarTicket(t: TicketVenta, ahora: Date, mostrador: boolean, cajaArriba = false): string {
   const L: string[] = [];
   const c = t.cascada;
 
@@ -442,6 +447,10 @@ function armarTicket(t: TicketVenta, ahora: Date, mostrador: boolean): string {
     // La caja imprime al cobrar: la hora es la de la venta, y la fecha y el folio caben en un renglón.
     if (t.marca) L.push(centro(t.marca));
     L.push(fila(ahoraMx(ahora), 'Folio ' + t.id));
+    // La caja, sólo si el llamador la pide (el cobro de preventa): con ella va quién atendió.
+    const conCaja = cajaArriba && t.caja != null;
+    if (conCaja) L.push(...envolver(['Caja ' + t.caja, t.atendio ? `${t.atendio_rol || 'Atendió'} ${t.atendio}` : '']
+      .filter(Boolean).join(' · ')).map(esc));
   } else {
     L.push(centro((t.marca || 'REIMPRESIÓN') + ' ' + ahoraMx(ahora)));
     // La identidad COMPLETA (`05UD1005-0006440`) va arriba y no al pie: es lo que se vuelve a
@@ -455,7 +464,7 @@ function armarTicket(t: TicketVenta, ahora: Date, mostrador: boolean): string {
   if (t.caja == null && !mostrador) L.push(...envolver(t.doc_label || t.origen_label).map(esc));
   if (t.cliente_nombre) L.push(...envolver('Cliente: ' + t.cliente_nombre).map(esc));
   if (t.cliente_rfc) L.push(...envolver('RFC: ' + t.cliente_rfc).map(esc));
-  if (t.atendio) L.push(...envolver((t.atendio_rol || 'Atendió') + ': ' + t.atendio).map(esc));
+  if (t.atendio && !(mostrador && cajaArriba && t.caja != null)) L.push(...envolver((t.atendio_rol || 'Atendió') + ': ' + t.atendio).map(esc));
 
   L.push(linea());
 
@@ -511,10 +520,45 @@ function armarTicket(t: TicketVenta, ahora: Date, mostrador: boolean): string {
 }
 
 /**
+ * La hoja del rollo a la medida de lo impreso. `size: 80mm auto` no es CSS válido: Chrome y Edge lo descartan,
+ * imprimen en hoja carta y el controlador del rollo la encoge a 80 mm (el ticket salía chiquito). Con el alto medido
+ * ya pintado sale UNA hoja de 80 mm del largo exacto. `null` = no hay medida (no se pintó): queda la regla de siempre.
+ */
+export function paginaDelRollo(altoPx: number): string | null {
+  if (!(altoPx > 0)) return null;
+  return `@page { size: 80mm ${Math.ceil((altoPx * 25.4) / 96) + 2}mm; margin: 0; }`;
+}
+
+/**
+ * `[MCP.77.4]` Otro papel que sale en el MISMO envío que el ticket, después de un salto de página (la impresora corta entre
+ * los dos): la etiqueta del pedido al cobrar. Un solo diálogo de impresión en vez de dos. `html` ya viene escapado por quien
+ * lo arma; `css` son sus reglas, que no deben tocar `pre` ni `body`.
+ */
+export interface PapelExtra {
+  html: string;
+  css: string;
+}
+
+/**
  * Abre la ventana de impresión. Devuelve `false` si el navegador la bloqueó — el llamador debe
  * avisarlo en vez de dejar al usuario esperando un diálogo que nunca aparece.
  */
-export function imprimirTicketVenta(t: TicketVenta, opciones: Pick<OpcionesTicket, 'mostrador'> = {}): boolean {
+export function imprimirTicketVenta(
+  t: TicketVenta, opciones: Pick<OpcionesTicket, 'mostrador' | 'cajaArriba'> = {}, despues: PapelExtra | null = null,
+): boolean {
+  return imprimirEnRollo(
+    `Ticket ${esc(t.id)}`,
+    `<pre>${cuerpoTicketVenta(t, new Date(), { mostrador: !!opciones.mostrador, cajaArriba: !!opciones.cajaArriba })}</pre>`,
+    despues,
+  );
+}
+
+/** `[MCP.77.4]` Sólo el papel extra, cuando el ticket no salió (cobro fallido, ya estaba en Kepler, total que no cuadra). */
+export function imprimirPapelExtra(p: PapelExtra): boolean {
+  return imprimirEnRollo('Etiqueta', '', p);
+}
+
+function imprimirEnRollo(titulo: string, cuerpo: string, extra: PapelExtra | null): boolean {
   const marco = document.createElement('iframe');
   marco.setAttribute('aria-hidden', 'true');
   marco.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
@@ -525,7 +569,7 @@ export function imprimirTicketVenta(t: TicketVenta, opciones: Pick<OpcionesTicke
   if (!doc || !win) { marco.remove(); return false; }
 
   doc.open();
-  doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>Ticket ${esc(t.id)}</title>
+  doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>${titulo}</title>
 <style>
   /* Rollo de 80 mm con alto continuo. Los 72 mm útiles (80 menos 4 de margen por lado) son
      los que dan los 45 caracteres de ANCHO — está medido, ver la cabecera de ticket-venta.ts.
@@ -536,10 +580,16 @@ export function imprimirTicketVenta(t: TicketVenta, opciones: Pick<OpcionesTicke
   body { width: 72mm; padding: 3mm 4mm; color: #000;
          font-family: "Courier New", ui-monospace, monospace; font-size: 10px; line-height: 1.25; }
   pre { margin: 0; white-space: pre; }
-</style></head><body><pre>${cuerpoTicketVenta(t, new Date(), { mostrador: !!opciones.mostrador })}</pre></body></html>`);
+  /* La etiqueta trae su ancho (72 mm con su propio margen): se saca del margen del ticket para que quede donde sale sola. */
+  .papel-extra { margin: -3mm -4mm 0; }
+  .papel-extra.tras-ticket { break-before: page; page-break-before: always; margin-top: 0; }
+  ${extra ? extra.css : ''}
+</style></head><body>${cuerpo}${extra ? `<div class="papel-extra${cuerpo ? ' tras-ticket' : ''}">${extra.html}</div>` : ''}</body></html>`);
   doc.close();
 
   const lanzar = () => {
+    const pagina = paginaDelRollo(doc.documentElement.getBoundingClientRect().height);
+    if (pagina) { const s = doc.createElement('style'); s.textContent = pagina; doc.head.appendChild(s); }
     try { win.focus(); win.print(); } catch { /* si el navegador lo niega, queda el boton manual */ }
     // El iframe se retira DESPUES de imprimir: quitarlo antes cancela el trabajo en algunos
     // navegadores. 1.5 s alcanza incluso con el dialogo abierto.

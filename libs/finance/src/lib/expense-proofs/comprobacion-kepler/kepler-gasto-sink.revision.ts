@@ -1,7 +1,10 @@
 import type { PoolClient } from 'pg';
 
 import { COLUMNAS_DEL_GASTO, polizaCuadra } from '../../shared/gasto-kepler.armador';
-import type { EscrituraGastoKepler } from './kepler-gasto-sink.adapter';
+import { columnaCargoKdxg, columnaCargoSinIvaKdxg } from '@megadulces/platform-core';
+
+import { sumarAcumuladoAcreedor } from '../../shared/kepler-filas';
+import { movimientoDelAcreedor, type EscrituraGastoKepler } from './kepler-gasto-sink.adapter';
 
 /**
  * `[PGP.123]` G.7 — **Lo que el ensayo revisa en vez de escribir el gasto.** Corre dentro de la transacción del
@@ -11,7 +14,8 @@ import type { EscrituraGastoKepler } from './kepler-gasto-sink.adapter';
  *  · `fallas`   — lo que no cuadra: el verde exige cero;
  *  · `avisos`   — lo que no impide escribir pero una persona debe saber (el contador venía atrasado, celdas nuevas);
  *  · `revisado` — lo que vio, con los permisos que pide escribir DE VERDAD (`has_*_privilege`).
- * NO escribe nada en `md`. La usan el ensayo contra el Kepler vivo y la prueba contra Postgres real.
+ * NO deja nada escrito en `md`: lo único que ejerce es la suma a `kdxg` (D8 de `[PGP.265]`), y la deshace con un
+ * SAVEPOINT antes de seguir. La usan el ensayo contra el Kepler vivo y la prueba contra Postgres real.
  */
 export async function revisarEscrituraGasto(c: PoolClient, w: EscrituraGastoKepler): Promise<{ fallas: string[]; avisos: string[]; revisado: Record<string, unknown> }> {
   const no: string[] = [];
@@ -102,6 +106,30 @@ export async function revisarEscrituraGasto(c: PoolClient, w: EscrituraGastoKepl
     [w.sucursal, plan.acumulados.kdxg.acreedor])).rows[0].n);
   if (xg > 1) no.push(`kdxg: el acreedor ${plan.acumulados.kdxg.acreedor} trae ${xg} filas propias en ${w.sucursal}`);
   if (xg === 0) avisos.push(`kdxg: el acreedor ${plan.acumulados.kdxg.acreedor} no tenía movimientos en ${w.sucursal}; su acumulado NACE con este gasto`);
+  // `[PGP.265]` D8: la suma REAL a `kdxg` —el cargo y el cargo sin IVA del mes—, comparada contra la cuenta por pagar que se
+  // va a escribir (`_e`: `c11` y `c11 − c13`), que es como se midió en Kepler. Se deshace aquí mismo.
+  let kdxg: Record<string, unknown> | null = null;
+  if (xg <= 1) {
+    const cc = columnaCargoKdxg(plan.acumulados.mes);
+    const cs = columnaCargoSinIvaKdxg(plan.acumulados.mes);
+    const lee = async () => (await c.query(
+      `SELECT ${cc}::text cargo, ${cs}::text sin_iva FROM md.kdxg WHERE btrim(c1) = 'PESOS' AND btrim(c2) = $1 AND btrim(c3) = $2`,
+      [w.sucursal, plan.acumulados.kdxg.acreedor])).rows[0] as { cargo: string; sin_iva: string } | undefined;
+    const antes = await lee();
+    await c.query('SAVEPOINT d8_kdxg');
+    try {
+      await sumarAcumuladoAcreedor(c, movimientoDelAcreedor(w));
+      const d = await lee();
+      const subio = { cargo: cent(d?.cargo) - cent(antes?.cargo ?? 0), sinIva: cent(d?.sin_iva) - cent(antes?.sin_iva ?? 0) };
+      if (subio.cargo !== cent(E.c11)) no.push(`kdxg ${cc}: sube ${subio.cargo}, la cuenta por pagar dice ${cent(E.c11)} (en centavos)`);
+      if (subio.sinIva !== cent(E.c11) - cent(E.c13)) no.push(`kdxg ${cs}: sube ${subio.sinIva}, el cargo sin IVA es ${cent(E.c11) - cent(E.c13)} (en centavos; D8)`);
+      if (antes && cent(antes.sin_iva) < 0) avisos.push(`kdxg ${cs} del acreedor ${plan.acumulados.kdxg.acreedor} ya venía negativo: AUD-DAT.48, D8b`);
+      kdxg = { columnas: [cc, cs], subio };
+    } catch (err) {
+      no.push(`kdxg: la suma del cargo falló: ${(err as Error).message}`);
+    }
+    await c.query('ROLLBACK TO SAVEPOINT d8_kdxg');
+  }
 
   // ── El folio y el contador ───────────────────────────────────────────────────────────────────────────────────────
   const ct = w.contador;
@@ -132,5 +160,5 @@ export async function revisarEscrituraGasto(c: PoolClient, w: EscrituraGastoKepl
     if (!permisos[que]) no.push(`falta permiso: ${que}`);
   }
 
-  return { fallas: no, avisos, revisado: { gasto: H, renglones: l.length, cuentaPorPagar: E, poliza: { tabla: w.tablaPoliza, numero: w.poliza, renglones: p.length }, contador: { ...ct, ahora }, permisos } };
+  return { fallas: no, avisos, revisado: { gasto: H, renglones: l.length, cuentaPorPagar: E, poliza: { tabla: w.tablaPoliza, numero: w.poliza, renglones: p.length }, kdxg, contador: { ...ct, ahora }, permisos } };
 }

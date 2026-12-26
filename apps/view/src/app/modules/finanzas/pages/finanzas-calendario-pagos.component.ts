@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, OnInit, ViewChild, inject, signal, computed, effect, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, DoCheck, ElementRef, HostListener, OnInit, ViewChild, inject, signal, computed, effect, untracked, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -68,10 +68,11 @@ import { ComprobantesEnBloqueStore } from '../comprobantes-en-bloque.store';
 import { SegmentedComponent, type SegOption } from '../../../shared/components/segmented/segmented.component';
 import { avisoAnticipoDelPago } from './calendario-pagos-anticipo';
 import { notaAplicable } from './calendario-pagos-credito';
+import { borrarAMedias, claveAMedias, guardarAMedias, leerAMedias, limpiarVencidos, VERSION_A_MEDIAS, type PagoAMedias } from './preparar-pago-a-medias';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import type { DebeMenosDelPago, FacturaQueDebeMenos, PaymentCalendarAjusteAlSaldo, PaymentCalendarBandeja, PaymentCalendarEscrituraKepler, PaymentCalendarPartido, PaymentCalendarPrepararEnTransferencias, PaymentCalendarReprogramado, PrepararEnPartesBody } from '@megadulces/contracts';
 import { ETAPAS, ETAPA_NOMBRE, autorizado as estaAutorizado, avisoDeSaldadas, diasDeAtraso, etapaDelPago, etapaInicial, salioDelBanco, type EtapaPago } from './calendario-pagos-etapa';
-import { avisoDeTope, excesoDeTope } from '@megadulces/contracts';
+import { avisoDeTope, excesoDeTope, MAX_PARTES_POR_PAGO } from '@megadulces/contracts';
 import type { CoberturaDelProgramaHttp, CuentaQueFrena, VencidosConMotivo } from '@megadulces/contracts';
 
 type ReprogramReason = 'cuenta_erronea' | 'falla_sistema_banco' | 'pago_devuelto' | 'presupuesto_recortado' | 'otro';
@@ -1519,6 +1520,9 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
       @if (prepAllocation; as a) {
         <p class="cal-dlg-p"><strong>{{ allocationTitle(a) }}</strong>@if (a.transferencia; as t) { · {{ palabraDeParte(a) }} {{ t.parte }} de {{ t.de }}} · {{ money(a.amount_assigned) }}</p>
       }
+      @if (prepVaciado()) {
+        <p class="cal-dlg-hint cal-habito" role="status"><i class="pi pi-info-circle" aria-hidden="true"></i> Se quitó lo que llevabas capturado. <button type="button" class="pg-saldada-btn" (click)="deshacerVaciado()">Deshacer</button></p>
+      }
       <label class="cal-dlg-label" for="cal-prep-method">Método de pago</label>
       <p-select appendTo="body" inputId="cal-prep-method" [options]="methodOpts" [(ngModel)]="prepMethod" (onChange)="ajustarOrigenAlDestino()" optionLabel="label" optionValue="value" placeholder="Método" [fluid]="true" class="cal-dlg-sel" />
       <!-- [PGP.30] De dónde salió lo precargado. Un valor puesto solo, sin decir con qué, es una
@@ -1589,6 +1593,10 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
           @if (prepPartidoPorTope(); as t) {
             <p class="cal-dlg-hint cal-habito"><i class="pi pi-building-columns" aria-hidden="true"></i> {{ t.banco }} no deja pasar de <b class="comm-num">{{ money(t.tope) }}</b> por transferencia: el pago ya va partido en {{ t.n }}. Puedes cambiar los importes o las cuentas.</p>
           }
+          <!-- [PGP.234.2] Lo capturado vuelve tras un refresco o un cierre: se dice de cuándo es y cómo empezar de cero. -->
+          @if (prepRecuperado(); as r) {
+            <p class="cal-dlg-hint cal-habito" role="status"><i class="pi pi-history" aria-hidden="true"></i> Recuperamos lo que llevabas capturado ({{ r.cuando }}).@if (r.antes !== null) { <b>El pago era de {{ money(r.antes) }} y ahora es de otro importe: revisa las partes.</b>} <button type="button" class="pg-saldada-btn" (click)="vaciarAvance()">Empezar de cero</button></p>
+          }
           <p class="cal-dlg-label" id="cal-prep-tr-titulo">Partes: cómo sale cada una, su importe y su cuenta de origen (en efectivo, su caja); un cheque, además, su número y a nombre de quién</p>
           <div role="group" aria-labelledby="cal-prep-tr-titulo">
             @for (p of prepPartes; track $index; let i = $index, ultima = $last) {
@@ -1629,11 +1637,18 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
               </div>
             }
           </div>
-          @if (prepPartes.length < 10) {
+          @if (prepPartes.length < maxPartes) {
             <p-button icon="pi pi-plus" label="Otra parte" size="small" [text]="true" (onClick)="agregarTransferencia()" />
+          } @else {
+            <p class="cal-dlg-hint">Un pago se parte en {{ maxPartes }} partes como máximo.</p>
           }
           @if (prepAllocation; as a) {
             <p class="cal-dlg-hint">Al guardar, el pago de <b class="comm-num">{{ money(a.amount_assigned) }}</b> se parte en <b>{{ prepPartes.length }} pagos de este mismo día</b>, uno por parte y ya preparados: cada transferencia se casa con su salida del banco y lleva su X-D-26; cada cheque se casa por su número al cobrarse, se imprime a nombre de su persona y lleva su X-D-25.@if (hayEfectivoEnPartes()) { Lo que sale en efectivo no se busca en el banco: se marca pagado al entregarlo y su X-D-26 se captura en Kepler.} Las facturas se reparten en el orden del pago; la que cruza de una parte a otra se abona en dos.</p>
+          }
+          @if (prepAvance() === 'guardado') {
+            <p class="cal-dlg-hint"><i class="pi pi-check" aria-hidden="true"></i> Tu avance se guarda solo en este navegador: si se cierra o se refresca, ábrelo otra vez desde este pago.</p>
+          } @else if (prepAvance() === 'no') {
+            <p class="cal-dlg-hint cal-habito-nm" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> Este navegador no deja guardar tu avance: no cierres ni refresques hasta terminar.</p>
           }
           @if (prepPartesError(); as e) { <p class="cal-dlg-hint cal-habito-nm" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ e }}</p> }
         } @else if (prepMethod !== 'efectivo') {
@@ -1918,7 +1933,13 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
             } @else if (reboteVistaEstado() === 'error') {
               <p class="cal-dlg-p" role="alert">No se pudo revisar el banco: {{ reboteVistaError() }}</p>
             } @else if (reboteVista(); as v) {
-              @if (v.motivo_no) {
+              @if (v.deposito; as dep) {
+                <!-- [PGP.260] R1.3: se mandó a otra cuenta y lo devolvieron: el banco lo registra como un abono cualquiera. -->
+                <p class="cal-dlg-p">El banco no lo marca como devuelto, pero {{ dep.opciones.length === 1 ? 'entró un depósito' : 'entraron ' + dep.opciones.length + ' depósitos' }} por ese mismo importe en la misma cuenta.</p>
+                @if (dep.motivo_no) {
+                  <p class="cal-dlg-p"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ dep.motivo_no }}</p>
+                }
+              } @else if (v.motivo_no) {
                 <p class="cal-dlg-p"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ v.motivo_no }}</p>
               } @else {
                 @if (v.devolucion; as d) {
@@ -1934,6 +1955,14 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
         }
       }
       @if (reboteSePuede()) {
+        @if (rebotePorDeposito()) {
+          <label class="cal-dlg-label" for="cal-reb-dep">Depósito con el que regresó</label>
+          <p-select appendTo="body" inputId="cal-reb-dep" [options]="reboteDepositoOpts()" [(ngModel)]="reboteDepositoId" optionLabel="label" optionValue="value" placeholder="Elige el depósito" [fluid]="true" class="cal-dlg-sel" />
+          @if (reboteDeposito(); as d) { <p class="cal-dlg-hint">Lo mandó: <b>{{ d.contraparte || 'el banco no dice quién' }}</b>.</p> }
+          <label class="cal-dlg-label" for="cal-reb-que">Qué pasó</label>
+          <input pInputText type="text" id="cal-reb-que" [(ngModel)]="reboteDetail" placeholder="Se mandó a otra cuenta y lo devolvieron" class="cal-dlg-full" autocomplete="off" />
+          @if (reboteDepositoFaltan() > 0) { <p class="cal-dlg-hint">Faltan {{ reboteDepositoFaltan() }} letras.</p> }
+        }
         <!-- Ya pagado: el motivo lo dice el banco (no se pregunta lo que la Suite ya sabe). -->
         @if (reboteAllocation?.status !== 'executed') {
           <label class="cal-dlg-label" for="cal-reb-reason">Por qué rebotó</label>
@@ -1944,10 +1973,10 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
         }
         <label class="cal-dlg-label" for="cal-reb-date">Pagarlo el</label>
         <input id="cal-reb-date" type="date" [(ngModel)]="reboteDate" [min]="todayIso" class="cal-date-input cal-dlg-full" />
-        <p class="cal-dlg-hint">Se marca como rebotado y se mueve a ese día con la misma preparación{{ reboteVista()?.cuenta_cancelada ? ', menos la cuenta destino' : '' }}. Si todavía no sabes cuándo, borra la fecha: queda rebotado en este día.</p>
+        <p class="cal-dlg-hint">Se marca como rebotado y se mueve a ese día con la misma preparación{{ reboteVista()?.cuenta_cancelada || rebotePorDeposito() ? ', menos la cuenta destino' : '' }}. Si todavía no sabes cuándo, borra la fecha: queda rebotado en este día.</p>
         <div class="cal-dlg-actions">
           <button pButton type="button" class="p-button-text p-button-secondary" (click)="reboteVisible = false">Cancelar</button>
-          <button pButton type="button" [disabled]="saving() || !reboteReason || (reboteReason === 'otro' && !reboteDetail.trim())" [loading]="saving()" (click)="confirmRebote()">{{ reboteDate ? 'Mover al ' + dayLong(reboteDate) : 'Marcar que rebotó' }}</button>
+          <button pButton type="button" [disabled]="saving() || !reboteReason || (reboteReason === 'otro' && !reboteDetail.trim()) || (rebotePorDeposito() && (!reboteDepositoId || reboteDepositoFaltan() > 0))" [loading]="saving()" (click)="confirmRebote()">{{ reboteDate ? 'Mover al ' + dayLong(reboteDate) : 'Marcar que rebotó' }}</button>
         </div>
       } @else {
         <div class="cal-dlg-actions">
@@ -2644,7 +2673,7 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
     }
   `],
 })
-export class FinanzasCalendarioPagosComponent implements OnInit {
+export class FinanzasCalendarioPagosComponent implements OnInit, DoCheck {
   /**
    * `[TP.20.5]` El ref abierto en la ficha. El propio panel lo publica en la URL (`?ref=`), así
    * que una factura se puede pegar en un chat y el otro abre exactamente el mismo documento.
@@ -4224,6 +4253,8 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
    * (DVT2/DVT3: en la nómina, la persona que lo cobra). `[PGP.263]` D5: el efectivo lleva su caja de salida, no una cuenta.
    */
   prepPartes: ParteDePago[] = [];
+  /** `[PGP.234.1]` El mismo máximo que aplica el servidor. */
+  readonly maxPartes = MAX_PARTES_POR_PAGO;
   readonly metodoDeParteOpts: { label: string; value: MetodoDeParte }[] = [
     { label: 'Transferencia', value: 'transferencia' }, { label: 'Cheque', value: 'cheque' }, { label: 'Efectivo', value: 'efectivo' }];
   /** `[PGP.234]` A nombre de quién va el cheque de un pago entero (sin partir). */
@@ -5058,6 +5089,16 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
   readonly reboteVistaEstado = signal<'no_aplica' | 'cargando' | 'error' | 'listo'>('no_aplica');
   readonly reboteVistaError = signal('');
   private reboteVistaSeq = 0;
+  /** `[PGP.260]` R1.3: el depósito con el que regresó un pago mandado a otra cuenta. */
+  reboteDepositoId: string | null = null;
+  /** El banco no marcó la devolución y hay depósitos que señalar (y lo demás lo deja). */
+  rebotePorDeposito(): boolean { return this.reboteAllocation?.status === 'executed' && !!this.reboteVista()?.deposito?.puede; }
+  readonly reboteDepositoOpts = computed(() => (this.reboteVista()?.deposito?.opciones ?? [])
+    .map((d) => ({ value: d.id, label: `${this.dayLong(d.fecha)} · ${d.contraparte || d.concepto || 'sin nombre'}` })));
+  /** El depósito elegido: su nombre completo se lee fuera del selector, que lo corta. */
+  reboteDeposito() { return this.reboteVista()?.deposito?.opciones.find((d) => d.id === this.reboteDepositoId) ?? null; }
+  /** Cuántas letras le faltan al motivo, con la misma cuenta del servidor. */
+  reboteDepositoFaltan(): number { return Math.max(0, MIN_MOTIVO_AUNQUE_SALIO - this.reboteDetail.trim().length); }
 
   /**
    * `[PGP.262]` **El acto que el banco frenó, y cómo seguir sin salir del sistema.** El servidor acepta desde
@@ -6396,6 +6437,73 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
   sucursalDelAnticipo(a: PaymentCalendarAllocation): string | null { return (a.items ?? []).find((it) => it.es_anticipo === true)?.branch_code ?? null; }
   nombreBase(c: string | null | undefined): string { return c ? nombreDeBase(c) : 'su sucursal'; }
 
+  // ── [PGP.234.2] Lo capturado en partes sobrevive a un refresco ─────────────
+  /** Lo recuperado al abrir: de cuándo es y, si el importe del pago cambió, cuánto era. */
+  readonly prepRecuperado = signal<{ cuando: string; antes: number | null } | null>(null);
+  /** Si el avance quedó escrito en el navegador, no se pudo, o todavía no hay nada que guardar. */
+  readonly prepAvance = signal<'guardado' | 'no' | null>(null);
+  /** Lo que se quitó con «Empezar de cero», para deshacerlo. */
+  readonly prepVaciado = signal<PagoAMedias<ParteDePago> | null>(null);
+  /** Las partes como nacieron: mientras sean iguales la persona no ha capturado nada y no se guarda. */
+  private prepPartesDeArranque = '';
+  private prepUltimoGuardado = '';
+  private claveDelAvance(a: PaymentCalendarAllocation): string | null {
+    const yo = this.auth.user()?.sub;
+    return yo ? claveAMedias(String(yo), a.id) : null;
+  }
+  /** Cada cambio del diálogo pasa por aquí (teclear, elegir en una lista, agregar o quitar): un solo lugar que guarda. */
+  ngDoCheck(): void {
+    const a = this.prepAllocation;
+    if (!this.prepareVisible || !a || !this.prepPartes.length || JSON.stringify(this.prepPartes) === this.prepPartesDeArranque) return;
+    const b = { v: VERSION_A_MEDIAS, importe: this.numero(a.amount_assigned), metodo: this.prepMethod, varias: this.prepVarias,
+      origen: this.prepOriginId, cuenta: this.prepAccountId, destino: this.prepDestination, caja: this.prepCash, partes: this.prepPartes };
+    const huella = JSON.stringify(b);
+    if (huella === this.prepUltimoGuardado) return;
+    this.prepUltimoGuardado = huella;
+    const clave = this.claveDelAvance(a);
+    this.prepAvance.set(clave && guardarAMedias(clave, { ...b, guardado: Date.now() }) ? 'guardado' : 'no');
+    this.prepVaciado.set(null);
+  }
+  private ponerAvance(b: PagoAMedias<ParteDePago>): void {
+    this.prepMethod = b.metodo; this.prepVarias = b.varias; this.prepOriginId = b.origen; this.prepAccountId = b.cuenta;
+    this.prepDestination = b.destino; this.prepDestHistorial = null; this.prepCash = b.caja;
+    this.prepPartes = b.partes.map((p) => ({ ...p }));
+    this.prepPartesDeArranque = '';
+  }
+  private recuperarAvance(a: PaymentCalendarAllocation): void {
+    this.prepRecuperado.set(null); this.prepAvance.set(null); this.prepVaciado.set(null);
+    this.prepPartesDeArranque = ''; this.prepUltimoGuardado = '';
+    const yo = this.auth.user()?.sub, clave = this.claveDelAvance(a);
+    if (!yo || !clave || !this.puedePartirse(a)) return;
+    limpiarVencidos(String(yo));
+    const b = leerAMedias<ParteDePago>(clave);
+    if (!b) return;
+    const cambio = Math.round(b.importe * 100) !== Math.round(this.numero(a.amount_assigned) * 100);
+    // Ya se partió (la respuesta se perdió o lo hizo otra persona): este pago es sólo una de las partes y lo guardado no le toca.
+    if (cambio && a.transferencia) { borrarAMedias(clave); return; }
+    this.ponerAvance(b);
+    const cuando = new Date(b.guardado).toLocaleString('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    this.prepRecuperado.set({ cuando, antes: cambio ? b.importe : null });
+  }
+  private puedePartirse(a: PaymentCalendarAllocation): boolean { return a.status === 'pending' && !this.esPagoDeAnticipo(a); }
+  private olvidarAvance(a: PaymentCalendarAllocation): void {
+    const clave = this.claveDelAvance(a);
+    if (clave) borrarAMedias(clave);
+  }
+  /** «Empezar de cero»: el diálogo vuelve a como abre sin borrador; se puede deshacer mientras no se capture otra cosa. */
+  vaciarAvance(): void {
+    const a = this.prepAllocation, clave = a ? this.claveDelAvance(a) : null;
+    if (!a || !clave) return;
+    const b = leerAMedias<ParteDePago>(clave);
+    borrarAMedias(clave);
+    this.openPrepare(a);
+    this.prepVaciado.set(b);
+  }
+  deshacerVaciado(): void {
+    const b = this.prepVaciado();
+    if (b) { this.ponerAvance(b); this.prepVaciado.set(null); }
+  }
+
   // ── Preparar UN pago (origen + destino: lo que pide el layout) ─────────────
   openPrepare(a: PaymentCalendarAllocation): void {
     this.prepAllocation = a; this.prepMethod = a.payment_method; this.prepDestination = a.supplier_payment_account_id ? '' : (a.destination_account_text || '');
@@ -6470,6 +6578,8 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
         error: () => this.prepPedida.set(null),
       });
     }
+    // `[PGP.234.2]` Lo que ya se había capturado de este pago gana a lo propuesto.
+    this.recuperarAvance(a);
     // `[PGP.221]` Si ya viene con un origen de un banco con tope y pasa de él, el diálogo abre partido.
     this.partirSiPasaDelTope();
     this.prepareVisible = true;
@@ -6541,6 +6651,7 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     this.prepPartesError.set(null);
     // Con comas: «1000000.00» se lee mal (prueba visual del 2026-11-26); `numero()` las quita al guardar.
     this.prepPartes = x.partes.map((importe) => ({ ...this.parteNueva('transferencia'), amount: importe.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }));
+    this.prepPartesDeArranque = JSON.stringify(this.prepPartes);
     this.prepPartidoPorTope.set({ banco: x.banco, tope: x.tope, n: x.partes.length });
   }
   /**
@@ -6613,10 +6724,13 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     this.prepPartesError.set(null);
     if (!on) this.prepPartidoPorTope.set(null);
     const metodo: MetodoDeParte = this.prepMethod === 'cheque' || this.prepMethod === 'efectivo' ? this.prepMethod : 'transferencia';
-    if (on && this.prepPartes.length < 2) this.prepPartes = [this.parteNueva(metodo), this.parteNueva(metodo)];
+    if (on && this.prepPartes.length < 2) {
+      this.prepPartes = [this.parteNueva(metodo), this.parteNueva(metodo)];
+      this.prepPartesDeArranque = JSON.stringify(this.prepPartes);
+    }
   }
   agregarTransferencia(): void {
-    if (this.prepPartes.length >= 10) return;
+    if (this.prepPartes.length >= this.maxPartes) return;
     // La nueva entra antes de la última: la última es siempre «el resto». `[PGP.234]` Con el método de la última.
     const ultima = this.prepPartes[this.prepPartes.length - 1];
     this.prepPartes = [...this.prepPartes.slice(0, -1), this.parteNueva(ultima?.metodo ?? 'transferencia'), ultima];
@@ -6674,7 +6788,7 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     this.prepPartesError.set(null);
     this.http.post<PaymentCalendarPartido>(url, body).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => {
-        this.saving.set(false); this.prepareVisible = false; this.prepVarias = false; this.recargarPagos();
+        this.olvidarAvance(a); this.saving.set(false); this.prepareVisible = false; this.prepVarias = false; this.recargarPagos();
         this.toast.add({ severity: 'success', summary: `Partido en ${r.partes.length} ${palabra}s`, life: 10000,
           detail: `${this.allocationTitle(a)}: ${r.partes.map((p) => `${this.money(p.amount_assigned)}${p.payment_method === 'cheque' ? ' (cheque)' : p.payment_method === 'efectivo' ? ' (efectivo)' : ''}`).join(' + ')}. Cada una es un pago de este día, ya preparado.` });
       },
@@ -6688,6 +6802,7 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     // `[PGP.221]` Entera no pasa del tope de su banco: el aviso ya está bajo el origen; aquí sólo no se guarda.
     const tope = this.avisoTopeUnaSola();
     if (tope) { this.toast.add({ severity: 'warn', summary: 'Pasa del tope del banco', detail: tope, life: 10000 }); return; }
+    const a = this.prepAllocation;
     const usesOrigin = this.prepMethod !== 'efectivo';
     // El destino sólo viaja en transferencia / cargo: en efectivo o cheque la favorita del
     // proveedor (que se propone sola) no debe acabar impresa como destino para Caja General.
@@ -6704,7 +6819,7 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
       cash_register_text: this.prepMethod === 'efectivo' ? this.prepCash || undefined : undefined,
       supplier_payment_account_id: usesDest ? this.prepAccountId || undefined : undefined,
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => { this.saving.set(false); this.prepareVisible = false; this.recargarPagos(); this.toast.add({ severity: 'success', summary: 'Preparado', detail: 'Método y cuentas guardados.' }); },
+      next: () => { this.olvidarAvance(a); this.saving.set(false); this.prepareVisible = false; this.recargarPagos(); this.toast.add({ severity: 'success', summary: 'Preparado', detail: 'Método y cuentas guardados.' }); },
       error: (e) => { this.saving.set(false); this.toast.add({ severity: 'error', summary: 'Error', detail: e?.error?.message || 'No se pudo preparar.' }); },
     });
   }
@@ -7107,6 +7222,7 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
   }
   openRebote(a: PaymentCalendarAllocation): void {
     this.reboteAllocation = a; this.reboteReason = null; this.reboteDetail = ''; this.reboteDate = this.siguienteHabil();
+    this.reboteDepositoId = null;
     this.reboteVista.set(null);
     this.reboteVistaEstado.set('no_aplica');
     // `[PGP.260]` Ya pagado: lo devuelto lo dice el banco, así que el motivo ya viene puesto.
@@ -7118,7 +7234,10 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     const seq = ++this.reboteVistaSeq;
     this.reboteVistaEstado.set('cargando');
     this.http.get<PaymentCalendarRebote>(`${this.base}/allocations/${a.id}/rebote`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (v) => { if (seq !== this.reboteVistaSeq) return; this.reboteVista.set(v); this.reboteVistaEstado.set('listo'); },
+      next: (v) => { if (seq !== this.reboteVistaSeq) return; this.reboteVista.set(v); this.reboteVistaEstado.set('listo');
+        const ops = v.deposito?.opciones ?? [];
+        this.reboteDepositoId = ops.length === 1 ? ops[0].id : null;
+      },
       error: (e) => { if (seq !== this.reboteVistaSeq) return; this.reboteVistaError.set(this.errMsg(e, 'error del servidor.')); this.reboteVistaEstado.set('error'); },
     });
   }
@@ -7127,7 +7246,7 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
     const estado = this.reboteVistaEstado();
     const vista = this.reboteVista();
     if (this.reboteAllocation?.status !== 'executed') return true;
-    return estado === 'listo' && !!vista?.puede;
+    return estado === 'listo' && (!!vista?.puede || !!vista?.deposito?.puede);
   }
   /**
    * `[PGP.15]` **El rebote, en un paso: se marca y se mueve.** El backend ya tenía `fallo`, y la
@@ -7137,17 +7256,18 @@ export class FinanzasCalendarioPagosComponent implements OnInit {
    */
   async confirmRebote(aunqueSalio?: string): Promise<void> {
     const a = this.reboteAllocation;
-    const r = this.reboteReason;
+    const porDeposito = this.rebotePorDeposito();
+    const r = porDeposito ? 'cuenta_erronea' : this.reboteReason;
     if (!a || !r || this.saving()) return;
-    if (!this.reboteSePuede()) return;
+    if (!this.reboteSePuede() || (porDeposito && (!this.reboteDepositoId || this.reboteDepositoFaltan() > 0))) return;
     const detalle = this.reboteDetail.trim();
     const causa = a.status === 'executed' ? this.reboteVista()?.devolucion?.causa?.trim() : '';
-    const motivo = (r === 'otro' ? detalle : (REPROGRAM_REASON_OPTS.find((o) => o.value === r)?.label ?? r)) + (causa ? ` (el banco: ${causa})` : '');
+    const motivo = (r === 'otro' || porDeposito ? detalle : (REPROGRAM_REASON_OPTS.find((o) => o.value === r)?.label ?? r)) + (causa ? ` (el banco: ${causa})` : '');
     const fecha = this.reboteDate;
     this.saving.set(true);
     let ambiguo: string | null = null;
     try {
-      const marcado = await firstValueFrom(this.http.post<{ aviso_salida_ambigua?: string | null } | null>(`${this.base}/allocations/${a.id}/fallo`, { reason: motivo, aunque_salio: aunqueSalio }));
+      const marcado = await firstValueFrom(this.http.post<{ aviso_salida_ambigua?: string | null } | null>(`${this.base}/allocations/${a.id}/fallo`, { reason: motivo, aunque_salio: aunqueSalio, deposito_id: porDeposito ? this.reboteDepositoId : undefined }));
       ambiguo = marcado?.aviso_salida_ambigua ?? null;
     } catch (e) {
       this.saving.set(false);

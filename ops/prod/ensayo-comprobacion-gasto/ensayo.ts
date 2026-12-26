@@ -15,7 +15,7 @@
  * La fecha del gasto es la de la solicitud (DG1), como la decide el servicio.
  *
  * Salida: el resultado, las fallas (el verde exige cero), los avisos, lo revisado y el CONTROL (contador, solicitud,
- * gastos de la solicitud, máximo de la póliza D del mes y cargos del acreedor: como estaban). Código 1 = fallas o
+ * gastos de la solicitud, máximo de la póliza D del mes, cargos y acumulado del acreedor: como estaban). Código 1 = fallas o
  * no llegó a revisar; 2 = el control falló.
  */
 import * as readline from 'node:readline';
@@ -72,8 +72,9 @@ async function main(): Promise<void> {
             (SELECT max(c1) FROM md.${tabla} WHERE c8 = 'D') AS poliza_max,
             (SELECT count(*) FROM md.${tabla}) AS poliza_filas,
             (SELECT count(*) FROM md.kdxe) AS kdxe_filas,
-            (SELECT count(*) FROM md.kdcn26) AS kdcn26_filas`,
-    [`KFXA1001.${p.sucursal}`, p.sucursal, p.solicitud])).rows[0]);
+            (SELECT count(*) FROM md.kdcn26) AS kdcn26_filas,
+            (SELECT row_to_json(x)::text FROM md.kdxg x WHERE btrim(c1) = 'PESOS' AND btrim(c2) = $2 AND btrim(c3) = $4) AS acreedor`,
+    [`KFXA1001.${p.sucursal}`, p.sucursal, p.solicitud, viva.acreedor])).rows[0]);
   const antes = await foto();
 
   const hoy = hoyMx();

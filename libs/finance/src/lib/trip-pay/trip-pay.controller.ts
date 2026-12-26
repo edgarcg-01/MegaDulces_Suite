@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, GoneException, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequireAnyPermission } from '@megadulces/platform-core';
 import { CorteDeLogistica, DetallePersona, TripPayService, ValeCreado } from './trip-pay.service';
@@ -35,12 +35,14 @@ export class TripPayController {
 
   @Post('vales')
   @RequireAnyPermission(Permission.FINANCE_EXPENSES_COMPROBAR, Permission.LOGISTICS_SHIPMENTS_GESTIONAR, Permission.LOGISTICS_PAGOS_GESTIONAR)
-  @ApiOperation({ summary: 'EMB.29: arma el vale de Gastos de una persona con sus viajes y cargas liberados' })
+  @ApiOperation({ summary: 'EMB.29 APAGADO (CML.P7): el pago se arma en Logística › Pagos de viaje › Por persona' })
+  // [CML.P7] Apagado el 2026-12-18 (Edgar): leía `logistics.v_trip_pay_items`, que no junta el mismo
+  // viaje ni respeta las retenciones, así que podía pagar dos veces. En la Suite no se usa vale: el pago
+  // sale de «Por persona» (David, 2026-12-18). La ruta queda para responder 410 en vez de un 404 mudo.
   crearVale(
-    @Body() body: { driver_id?: string; desde?: string; hasta?: string },
-    @Req() req: AuthedRequest,
+    @Body() _body: { driver_id?: string; desde?: string; hasta?: string },
+    @Req() _req: AuthedRequest,
   ): Promise<ValeCreado> {
-    const actor = req?.user?.full_name || req?.user?.username || '';
-    return this.svc.crearVale(body?.driver_id || '', body?.desde, body?.hasta, actor);
+    throw new GoneException('Este camino se apagó: el pago de la catorcena se arma en Logística › Pagos de viaje › Por persona (solicitud X-A-15 en Kepler).');
   }
 }

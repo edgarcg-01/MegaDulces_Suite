@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, input, output, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -6,7 +6,9 @@ import { Observable } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
 import {
+  FIXTURE_KINDS,
   nombreDeCara,
+  nombrePieza,
   racksDeLaCara,
   racksPorPieza,
   type CaraAcomodada,
@@ -17,8 +19,11 @@ import {
   type PlanoResponse,
   type SoltarCara,
   type WarehouseFixture,
+  type AltaDePiezaResult,
 } from '@megadulces/contracts';
 import { AlmacenUbicacionesCatalogoService } from '../almacen-ubicaciones-catalogo.service';
+import { AgregarMuebleComponent } from './agregar-mueble.component';
+import { textoDeAlta } from './agregar-mueble.logica';
 import { motivoHttp } from '../shared/http-motivo';
 import {
   colocada,
@@ -60,7 +65,7 @@ interface Arrastre {
   selector: 'app-plano-editor',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, ButtonModule, SelectModule],
+  imports: [FormsModule, ButtonModule, SelectModule, AgregarMuebleComponent],
   template: `
     <div class="pe" (keydown)="onKey($event)">
       <div class="pe-head">
@@ -99,6 +104,7 @@ interface Arrastre {
         </div>
       </div>
       @if (error(); as e) { <p class="pe-error" role="alert">{{ e }}</p> }
+      @if (alta(); as a) { <p class="pe-hint" role="status">{{ a }}</p> }
 
       <div class="pe-cuerpo">
         <div class="pe-scroll">
@@ -122,7 +128,11 @@ interface Arrastre {
           </div>
         </div>
         <section class="pe-bandeja" aria-labelledby="pe-sin-lugar">
-          <h3 id="pe-sin-lugar" class="pe-ph">Fuera del plano<span class="num"> · {{ sinLugar().length }}</span></h3>
+          <div class="pe-bandeja-head">
+            <h3 id="pe-sin-lugar" class="pe-ph">Fuera del plano<span class="num"> · {{ sinLugar().length }}</span></h3>
+            <!-- [UB.PL.20] Poner un mueble que todavía no existe: nace aquí, fuera del plano, y se arrastra. -->
+            <app-agregar-mueble [warehouseId]="warehouseId()" [zona]="zona()" [piezas]="piezas()" [letrasSinMueble]="letrasSinMueble()" [deshabilitado]="guardando() || !!porTomar()" (agregado)="alAgregar($event)" />
+          </div>
           @if (sinLugar().length) {
             <div class="pe-chips">
               @for (c of sinLugar(); track c.id) {
@@ -182,6 +192,7 @@ interface Arrastre {
     .pe-fantasma { z-index:2; pointer-events:none; border:2px dashed var(--text-main); border-radius:var(--r-sm); }
     .pe-fantasma.mal { border-color:var(--bad-fg); }
     .pe-bandeja { flex:0 0 14rem; display:flex; flex-direction:column; gap:var(--sp-2); }
+    .pe-bandeja-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--sp-1); }
     .pe-ph { margin:0; font-size:var(--fs-sm); font-weight:600; color:var(--text-main); }
     .pe-chips { display:flex; flex-wrap:wrap; gap:var(--sp-1); }
     .pe-chip { border:1px solid var(--border-color); border-radius:var(--r-sm); background:var(--card-bg); color:var(--text-main);
@@ -209,6 +220,8 @@ export class PlanoEditorComponent {
   readonly zona = input.required<LocationZone>();
   readonly piezas = input.required<readonly WarehouseFixture[]>();
   readonly caras = input.required<readonly FixtureFace[]>();
+  /** `[UB.PL.20]` Letras con ubicaciones sin mueble, para que «Agregar mueble» las ofrezca. */
+  readonly letrasSinMueble = input<readonly string[]>([]);
 
   /** Las caras como quedaron, para que el Mapa redibuje sin volver a pedir. */
   readonly carasCambiaron = output<FixtureFace[]>();
@@ -216,6 +229,8 @@ export class PlanoEditorComponent {
   readonly configurar = output<string>();
   /** Hay una petición en camino: quien hospeda al editor no lo cierra a la mitad. */
   readonly ocupado = output<boolean>();
+  /** `[UB.PL.20]` Nació un mueble: quien hospeda al editor recarga el croquis para que llegue con sus caras. */
+  readonly muebleAgregado = output<AltaDePiezaResult>();
 
   private readonly planoEl = viewChild<ElementRef<HTMLElement>>('plano');
 
@@ -226,6 +241,31 @@ export class PlanoEditorComponent {
   readonly historia = signal<Deshacer[]>([]);
   readonly fantasma = signal<{ r: Rect; ok: boolean } | null>(null);
   private arrastre: Arrastre | null = null;
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  /** `[UB.PL.20]` El mueble recién agregado: cuando llegan sus caras, la primera queda en la mano. */
+  readonly porTomar = signal<string | null>(null);
+  /** `[UB.PL.20]` Lo que pasó al agregar el último mueble, dicho dentro de la ventana donde se agregó. */
+  readonly alta = signal<string | null>(null);
+
+  constructor() {
+    effect(() => {
+      const id = this.porTomar();
+      if (!id) return;
+      const cara = this.caras().find((c) => c.fixture_id === id);
+      if (!cara) return;
+      this.porTomar.set(null);
+      this.tomada.set(cara.id);
+      queueMicrotask(() => this.host.nativeElement.querySelector<HTMLElement>(`[data-pe="${cara.id}"]`)?.focus());
+    });
+  }
+
+  /** `[UB.PL.20]` El mueble nació fuera del plano: se pide el croquis y su primera cara queda en la mano. */
+  alAgregar(r: AltaDePiezaResult): void {
+    this.error.set(null);
+    this.alta.set(textoDeAlta(nombrePieza(r), r.ubicaciones_nuevas, r.ubicaciones_que_ya_existian, !!FIXTURE_KINDS[r.tipo]?.generaCodigos));
+    this.porTomar.set(r.id);
+    this.muebleAgregado.emit(r);
+  }
 
   private readonly racks = computed(() => racksPorPieza(this.piezas()));
   private readonly plano = computed<CaraDelPlano[]>(() => this.caras().map((c) => ({ ...c })));

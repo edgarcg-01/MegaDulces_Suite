@@ -22,6 +22,10 @@ import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-b
 const MIG = createRequire(__filename)(
   resolvePath(__dirname, '../../../../../../database/migrations-newdb/20261205230057_mcp40_ticket_preventa_interruptor_y_liga_suite.js'),
 ) as { up: (k: Knex) => Promise<void> };
+/** `[MCP.64]` La que le pone su caja a la fila de la 01. */
+const MIG_CAJA = createRequire(__filename)(
+  resolvePath(__dirname, '../../../../../../database/migrations-newdb/20261216090312_mcp64_caja_de_ruta_en_el_interruptor.js'),
+) as { up: (k: Knex) => Promise<void> };
 
 const URL = process.env.TP_IT_DB ?? '';
 const PROD_SYSTEM_ID = '7688376744939610156';
@@ -48,7 +52,11 @@ suite('[MCP.40.2.2] Cobrar en Kepler: compuerta y liga del lado de la Suite (Pos
     if (rows[0].id === PROD_SYSTEM_ID) throw new Error('TP_IT_DB es PRODUCCIÓN. Me niego.');
     trx = await knex.transaction();
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [M]);
+    // La fila nace aquí, como la crea su migración. Una base al día ya la trae ENCENDIDA y sin tope (20261214094556), y la
+    // migración no toca una fila que existe: sin quitarla, la prueba medía la historia de la base. Todo se revierte.
+    await trx('commercial.kepler_push_switch').where({ tenant_id: M, sucursal: '01', tipo: 'ticket_preventa' }).del();
     await MIG.up(trx);
+    await MIG_CAJA.up(trx);
     hoy = (await trx.raw(`SELECT to_char((now() AT TIME ZONE 'America/Mexico_City')::date, 'YYYY-MM-DD') AS d`)).rows[0].d;
     usuario = (await trx.raw('SELECT id FROM identity.users LIMIT 1')).rows[0]?.id;
     if (!usuario) throw new Error('NO MEDIDO: la base local no tiene usuarios.');
@@ -233,6 +241,24 @@ suite('[MCP.40.2.2] Cobrar en Kepler: compuerta y liga del lado de la Suite (Pos
       expect(llamadas[antes].tope).toBeNull();
     } finally {
       carrera = null;
+    }
+  });
+
+  it('[MCP.70] D-70.2 la vista previa ofrece ligar el ticket que Kepler ya tiene; con la liga hecha, ya no', async () => {
+    await trx('commercial.order_kepler_documents').where({ order_id: pedido }).whereNull('unlinked_at').update({ unlinked_at: trx.fn.now(), unlinked_by: usuario, unlink_reason: 'MCP70IT' });
+    marcaEnKepler = '01UD1004-0004013';
+    try {
+      const v = await svc.vistaPrevia(pedido, {});
+      expect(v.can_write).toBe(false);
+      expect(v.ticket_to_link).toBe('01UD1004-0004013');
+      // El botón usa el mismo cobro: liga ése y no le pide otro al escritor.
+      const antes = llamadas.length;
+      expect(await svc.cobrar(pedido, {})).toEqual({ status: 'ya_estaba', order_id: pedido, folio_digital: '01UD1004-0004013' });
+      expect(llamadas).toHaveLength(antes);
+      // NEGATIVO: ya ligado, no se ofrece otra vez.
+      expect((await svc.vistaPrevia(pedido, {})).ticket_to_link).toBeNull();
+    } finally {
+      marcaEnKepler = null;
     }
   });
 });

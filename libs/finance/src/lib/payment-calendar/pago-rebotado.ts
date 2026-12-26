@@ -22,12 +22,25 @@
  * **D2: el `X-D-26` que la Suite escribió ya está cancelado en Kepler** — TODOS, si el pago se escribió en varios (P7). Sin
  * documento ligado, sus facturas no tienen en Kepler un pago vivo. La Suite no escribe en Kepler hasta R2.
  *
+ * **R1.1: si el importe volvió a salir y no regresó, no se marca** (2026-12-15). El primer pago que se iba a marcar ya se
+ * había reenviado el mismo día desde otra cuenta: marcarlo dejaba libre una factura pagada. Es la regla con la que «Mover»
+ * se niega (`[PGP.199]`), preguntada antes de marcar y antes que Kepler: pedir que se cancele el `X-D-26` de un pago reenviado deja su factura debiéndose.
+ * Medido en prod (sólo lectura): de 43 salidas devueltas desde el 1-sep, 39 tienen otra salida de ese importe que no regresó
+ * (cota alta: incluye traspasos redondos). Por eso el importe solo no liga nada: se dice y decide una persona.
+ *
  * **Lo que la Suite todavía no sabe regresar, se niega** (revisión del PR, 2026-12-14): un cargo de contrato (al moverlo,
  * `cerrarCargosCobrados` lo volvería a ligar con la misma salida devuelta) y un gasto que ya ejerció su partida del
  * presupuesto (no hay movimiento inverso, y el pago movido la ejercería otra vez).
  *
+ * **R1.3 (Francisco, 2026-12-23): se mandó a otra cuenta y quien lo recibió lo devolvió.** El banco lo registra como un
+ * abono cualquiera, días después: ninguna regla lo puede afirmar sola. Sólo cuando no hay devolución del banco, la Suite
+ * enseña los abonos de ese importe exacto en esa cuenta y una persona dice cuál es, con su motivo. Todo lo demás se niega
+ * igual (Kepler, reenvío, contrato, presupuesto, partido), y el pago movido va sin la cuenta destino equivocada.
+ *
  * Funciones puras: las consultas viven en `pago-rebotado.sql.ts` y la transición en `PaymentCalendarService.fail`.
  */
+
+import type { SalidaQueLoPago } from './salio-antes-de-cambiar';
 
 /** El evento de la bitácora; su `detail.banco.devolucion.id` hace la devolución de UNA sola salida y de UN solo pago. */
 export const EVENTO_REBOTADO = 'rebotado';
@@ -44,6 +57,19 @@ export interface MovimientoDelBanco {
 export interface DevolucionCandidata extends MovimientoDelBanco {
   /** El pago que ya se marcó rebotado con esta devolución, o null. */
   reclamada_por: string | null;
+}
+
+/** Hasta cuántos días después de la salida se ofrece un abono como el dinero que regresó. */
+export const DIAS_DEL_DEPOSITO = 60;
+
+/** R1.3: un abono de ese importe en esa cuenta, que una persona puede elegir. `contraparte`: quién lo mandó, según la descarga. */
+export interface DepositoCandidato extends MovimientoDelBanco { contraparte: string | null }
+
+/** El abono elegido, leído como la devolución de la salida; null si ya no es uno de los que se ofrecen. Pura. */
+export function devolucionPorDeposito(automatica: DevolucionDelPago, depositos: readonly DepositoCandidato[], id: string): DevolucionDelPago | null {
+  if (automatica.estado !== 'sin_devolucion') return null;
+  const d = depositos.find((x) => x.id === id);
+  return d ? { estado: 'devuelta', devolucion: { ...d, reclamada_por: null }, referencia: null, causa: null } : null;
 }
 
 export type DevolucionDelPago =
@@ -149,7 +175,9 @@ const dia = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('es
  * Por qué NO se puede marcar rebotado, en palabras de Tesorería, o null si sí. El orden es el de lo que la persona
  * puede resolver: primero lo que no depende de ella, al final Kepler, que sí.
  */
-export function motivoParaNoRebotar(pago: PagoParaRebotar, devolucion: DevolucionDelPago, kepler: KeplerDelPago): string | null {
+export function motivoParaNoRebotar(
+  pago: PagoParaRebotar, devolucion: DevolucionDelPago, kepler: KeplerDelPago, otraSalida: SalidaQueLoPago | null = null,
+): string | null {
   if (pago.status !== 'executed') return 'Sólo un pago ya pagado se marca aquí como devuelto por el banco.';
   if (!pago.probado_por_el_banco) {
     return 'A este pago no lo probó una salida del banco (se pagó en Kepler o con su comprobante): la Suite no tiene contra qué buscar la devolución.';
@@ -168,6 +196,12 @@ export function motivoParaNoRebotar(pago: PagoParaRebotar, devolucion: Devolucio
       return `Hay ${devolucion.salidas > 1 ? devolucion.salidas : 'varias'} salidas de ${pesos(devolucion.devolucion.importe)} en esa cuenta y la devolución del ${dia(devolucion.devolucion.fecha)} no dice cuál regresó.`;
     case 'devuelta':
       break;
+  }
+  if (otraSalida) {
+    const loDeKepler = kepler.estado === 'vivo' ? `; su X-D-26 ${kepler.documento} sigue vivo en Kepler: no lo canceles sin volver a capturarlo con la cuenta de la que salió`
+      : kepler.estado === 'cancelado' ? `; su X-D-26 ya se canceló, así que falta volver a capturar el pago en Kepler` : '';
+    return `El banco lo devolvió, pero ese importe volvió a salir el ${dia(otraSalida.fecha)} (${otraSalida.cuenta}, ${pesos(Number(otraSalida.importe))}) y no regresó. `
+      + `Si es el reenvío, la factura ya está pagada: no lo marques${loDeKepler}. Si esa salida es de otro pago, pide a Sistemas que lo revise.`;
   }
   switch (kepler.estado) {
     case 'escribiendo':

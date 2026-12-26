@@ -23,14 +23,17 @@ import { relojMx } from '../warehouse-orders/warehouse-orders.engine';
 import { CommercialOrdersService } from '../commercial-orders/commercial-orders.service';
 import { estadoDeProductos, type EstadoEnSucursal } from '../commercial-inventory/stock-state';
 import { PresalePickingService } from './presale-picking.service';
-import { RevisionInvalida, armarRenglonesRevision, buscarEnRenglones, codigosDeFicha, planearRevision, unidadDelSustituto, validarSustitutos, type RenglonVivo } from './presale-review.engine';
+import { RevisionInvalida, armarRenglonesRevision, buscarEnRenglones, codigosDeFicha, planearRevision, unidadDelSustituto, validarAgregados, validarSustitutos, type RenglonVivo } from './presale-review.engine';
 import { unidadesDeEscalera } from './presale-substitute.engine';
 import { kdiiPorSku } from '../shared/kdii-lectura';
 import { DiaInvalido, diaDeConsulta } from './bandeja-dia';
-import { MOTIVOS_CAJA, MOTIVO_OBLIGATORIO_EN_SERVIDOR } from '@megadulces/contracts';
+import { MOTIVOS_AGREGAR_EN_CAJA, MOTIVOS_CAJA, MOTIVO_OBLIGATORIO_EN_SERVIDOR } from '@megadulces/contracts';
+import type { PresaleReviewAddCandidatesResponse } from '@megadulces/contracts';
 import { columnasPeticionQuitar, peticionQuitarDe, type FilaPeticionQuitar } from './peticion-quitar';
 import { MotivoInvalido, armarJustificantes, conMotivosEnRevision, exigirMotivosDeRenglones, motivosPorRenglon } from '../commercial-orders/justificantes.engine';
 import { historiaDeCambios } from '../commercial-orders/justificantes.lectura';
+import { CambioInvalido, validarCambios, versionesActivas } from './version-activa';
+import type { PresaleReviewActiveVersion } from '@megadulces/contracts';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
@@ -141,6 +144,9 @@ export class PresaleReviewService {
       const codigos = await this.codigosDeSkus(trx, fila, renglones.map(skuDeRenglon));
       // [MCP.54] El umbral de «pieza por pieza» que contestó Dirección; sin él, todo de una pasada.
       const regla = await this.umbralPiezaPorPieza(trx);
+      // [MCP.78] La versión activa de los renglones sin clave de Kepler. Ayuda, no requisito: si no se lee, la caja sigue
+      // con el aviso de siempre (quitarlo o cobrar a mano).
+      const versiones = await this.versionesDe(trx, renglones.filter((r) => !skuDeRenglon(r) && r.product_id).map((r) => r.product_id as string));
       const lines: PresaleReviewLine[] = renglones.map((r) => {
         let stock: PresaleReviewLine['stock'] = null;
         if (estado && r.product_id) {
@@ -157,6 +163,8 @@ export class PresaleReviewService {
           ...(r.removal_request ? { removal_request: r.removal_request } : {}),
           ...(codigos ? { codes: sku ? codigos.get(sku) ?? [] : [] } : {}),
           count_mode: modoDeConteo(r, regla.umbral),
+          // [MCP.78] El producto es un duplicado sin clave de Kepler y tiene versión activa: la caja lo cambia por ella.
+          ...(!sku && r.product_id && versiones.get(r.product_id) ? { active_version: versiones.get(r.product_id) } : {}),
         };
       });
       // [MCP.18] Por qué cambió antes de llegar a caja: lo que corrigió la vendedora y lo que quitó el surtido.
@@ -275,6 +283,18 @@ export class PresaleReviewService {
           throw e;
         }
       }
+      // [MCP.78] Los renglones duplicados que la caja cambia por su versión activa: se valida ANTES de escribir nada.
+      const pedidos = (dto as { swaps?: unknown })?.swaps;
+      let cambios: ReturnType<typeof validarCambios> = [];
+      if (Array.isArray(pedidos) && pedidos.length) {
+        const versiones = await versionesActivas(trx, renglones.filter((r) => !!r.product_id).map((r) => r.product_id as string));
+        try {
+          cambios = validarCambios(pedidos, renglones, versiones);
+        } catch (e) {
+          if (e instanceof CambioInvalido) throw new BadRequestException(e.message);
+          throw e;
+        }
+      }
       // [MCP.46] Lo que la caja pone en lugar de un faltante: se valida ANTES de escribir nada.
       let sustitutos: ReturnType<typeof validarSustitutos>;
       try {
@@ -283,8 +303,18 @@ export class PresaleReviewService {
         if (e instanceof RevisionInvalida) throw new BadRequestException(e.message);
         throw e;
       }
+      // [MCP.77] D1: lo que la caja agrega sin que faltara nada, con su motivo. Se valida ANTES de escribir nada.
+      let agregados: ReturnType<typeof validarAgregados>;
+      try {
+        agregados = validarAgregados((dto as { additions?: Array<Record<string, unknown>> })?.additions, renglones, sustitutos, MOTIVOS_AGREGAR_EN_CAJA);
+      } catch (e) {
+        if (e instanceof RevisionInvalida) throw new BadRequestException(e.message);
+        throw e;
+      }
       // [MCP.49][MCP.50] La unidad y su factor salen de la escalera de Kepler de la sucursal, no de la pantalla.
       const unidadesPuestas = await this.unidadesDeSustitutos(trx, String(fila['warehouse_id']), sustitutos, plan, renglones);
+      const unidadesAgregadas = await this.unidadesDeSustitutos(trx, String(fila['warehouse_id']),
+        agregados.map((a) => ({ ...a, for_key: '', for_product_name: 'lo agregado' })), plan, renglones);
       let totales = { total_before: Number(fila['total']), total_after: Number(fila['total']) };
       const ajustar = async (): Promise<void> => {
         if (plan.cambia) totales = await this.orders.ajustarTrasRevision(trx, orderId, plan, `revisión en caja: ${nombre}`);
@@ -293,6 +323,22 @@ export class PresaleReviewService {
       // antes lo dejaba sin renglones y `ajustarTrasRevision` lo rechaza (con razón). Todo va en la misma transacción.
       if (!sustitutos.length) await ajustar();
       const puestos: NonNullable<PresaleReviewResult['substitutes']> = [];
+      const agregadosEscritos: NonNullable<PresaleReviewResult['added']> = [];
+      if (agregados.length) {
+        // [MCP.77] Entran por la misma pieza que el cambio: precio de Kepler de la sucursal; sin precio, no se escribe nada.
+        const escritos = await this.orders.agregarSustitutos(trx, orderId, agregados.map((x, i) => ({
+          product_id: x.product_id, quantity: x.quantity, qty_unit: unidadesAgregadas[i].unit, qty_factor: unidadesAgregadas[i].factor,
+          for_product_name: '',
+          notes: `Agregado en caja: ${MOTIVOS_AGREGAR_EN_CAJA.find((m) => m.key === x.reason)?.label ?? x.reason}${x.reason_note ? ` (${x.reason_note})` : ''}`,
+        })));
+        const nombres = new Map((await trx('catalog.products').whereIn('id', agregados.map((x) => x.product_id)).select('id', 'nombre'))
+          .map((p: { id: string; nombre: string }) => [p.id, p.nombre] as const));
+        agregados.forEach((x, i) => agregadosEscritos.push({
+          product_id: x.product_id, product_name: nombres.get(x.product_id) ?? '', quantity: x.quantity, unit: unidadesAgregadas[i].unit,
+          line_total: escritos[i]?.line_total ?? 0, reason: x.reason, ...(x.reason_note ? { reason_note: x.reason_note } : {}),
+        }));
+        if (!sustitutos.length) totales = { total_before: totales.total_before, total_after: await this.orders.recalcularTotalEnTrx(trx, orderId) };
+      }
       if (sustitutos.length) {
         // El precio es el de Kepler de la sucursal (MCP.13): sin precio, se rechaza y no se escribe nada.
         const escritos = await this.orders.agregarSustitutos(trx, orderId, sustitutos.map((x, i) => ({
@@ -311,14 +357,27 @@ export class PresaleReviewService {
         }));
         totales = { total_before: totales.total_before, total_after: await this.orders.recalcularTotalEnTrx(trx, orderId) };
       }
+      // [MCP.78] El renglón se queda con su cantidad y su precio; sólo cambia el producto por su versión activa. Lo que se
+      // quitó del pedido en esta revisión ya no se cambia. Queda dicho en la nota del renglón y en la revisión guardada.
+      const cambiados: NonNullable<PresaleReviewResult['swapped']> = [];
+      for (const c of cambios) {
+        if (!((plan.lines.find((l) => l.key === c.key)?.final ?? 0) > 1e-9)) continue;
+        const n = await trx('commercial.order_lines').where({ id: c.line_id, order_id: orderId, product_id: c.from_product_id }).update({
+          product_id: c.to.product_id,
+          notes: trx.raw(`concat_ws(' · ', NULLIF(notes, ''), ?::text)`, [`Cambiado en caja por su versión activa (antes: ${c.from_product_name})`]),
+        });
+        if (n) cambiados.push({ key: c.key, from_product_id: c.from_product_id, from_product_name: c.from_product_name, product_id: c.to.product_id, product_name: c.to.product_name, sku: c.to.sku });
+      }
       // [MCP.54] Dónde se deja: piso si lleva caja, bulto o cubeta; repisa si todo va en bolsa. No tumba la revisión.
       const lugar = await this.asignarLugar(trx, String(fila['warehouse_id']), [
-        ...plan.lines.filter((l) => l.final > 1e-9).map((l) => l.unit), ...puestos.map((p) => p.unit),
+        ...plan.lines.filter((l) => l.final > 1e-9).map((l) => l.unit), ...puestos.map((p) => p.unit), ...agregadosEscritos.map((p) => p.unit),
       ]);
       const review: PresaleReviewResult = {
         lines: conMotivosEnRevision(plan.lines, motivos), ...totales, ...(puestos.length ? { substitutes: puestos } : {}),
+        ...(agregadosEscritos.length ? { added: agregadosEscritos } : {}),
         place: lugar.place,
       };
+      if (cambiados.length) review.swapped = cambiados;
       await trx('commercial.presale_picks').where({ id: pick.id }).update({
         reviewed_by: userId,
         reviewed_by_name: nombre,
@@ -330,7 +389,7 @@ export class PresaleReviewService {
         } : {}),
         updated_at: trx.fn.now(),
       });
-      if (plan.cambia || puestos.length) {
+      if (plan.cambia || puestos.length || agregadosEscritos.length) {
         const completos = plan.lines.filter((l) => l.resolution === 'completo').length;
         const titulo = completos ? `La caja completó ${completos} ${completos === 1 ? 'producto' : 'productos'}` : 'La caja ajustó tu pedido';
         this.picking.avisarVendedora(fila, titulo, `${fila['customer_name'] ?? fila['code']} · nuevo total ${totales.total_after.toFixed(2)}`);
@@ -343,6 +402,11 @@ export class PresaleReviewService {
    * `[MCP.50]` Las presentaciones más chicas del mismo producto de un renglón que quedó corto, para contarlo en
    * otra unidad desde la caja. Sólo lectura; es la misma lectura de Surtir (MCP.17) con la llave de la caja.
    */
+  /** `[MCP.77]` D1: qué se puede agregar al pedido desde la caja (nombre, SKU o código), con precio y existencia. */
+  addCandidates(orderId: string, q: string, query: Record<string, unknown> = {}): Promise<PresaleReviewAddCandidatesResponse> {
+    return this.picking.productosParaAgregar(orderId, q, query);
+  }
+
   otherUnits(orderId: string, lineId: string, query: Record<string, unknown> = {}): Promise<PresaleOtherUnitsResponse> {
     return this.picking.otherUnits(orderId, lineId, query);
   }
@@ -480,6 +544,17 @@ export class PresaleReviewService {
     } catch (e) {
       this.logger.warn(`[MCP.54] no se pudo leer el umbral: ${(e as Error).message}`);
       return { umbral: null, motivo: 'no se pudo leer la regla' };
+    }
+  }
+
+  /** `[MCP.78]` Versión activa de cada producto sin clave. En un savepoint: si falla, no tumba el detalle. */
+  private async versionesDe(trx: Knex.Transaction, productIds: string[]): Promise<Map<string, PresaleReviewActiveVersion>> {
+    if (!productIds.length) return new Map();
+    try {
+      return await trx.transaction((sp) => versionesActivas(sp, productIds));
+    } catch (e) {
+      this.logger.warn(`[MCP.78] no se pudo leer la versión activa: ${(e as Error).message}`);
+      return new Map();
     }
   }
 

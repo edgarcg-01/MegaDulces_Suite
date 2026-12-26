@@ -14,6 +14,8 @@
  *   3. Guardar punto: texto en blanco no es evidencia; texto real sí (hecho + sello del servidor).
  *   4. Evidencia: foto válida → archivo + hecho. Foto en un punto escrito → 400 SIN tocar el bucket.
  *      PDF en un punto que sólo acepta foto → 400. Un PNG que dice ser JPEG → 400.
+ *      `[MDT.5.0]` Una foto con GPS en su EXIF llega al bucket SIN el EXIF y la fila guarda el tamaño
+ *      del limpio · HEIC → 400 sin tocar el bucket · PNG (honesto) → 400 · JPEG sin escaneo → 400.
  *   5. Entregar: con puntos sin evidencia y sin nota → 400; con nota → entregada, lo que falta queda
  *      JUSTIFICADO (no hecho). Después ya no se escribe (409).
  *   6. Ver: otra persona → 404; el jefe de su cadena y sucursal → sí; el jefe NO ve a quien está en otra sucursal.
@@ -68,8 +70,25 @@ async function status(fn) {
   try { await fn(); return 200; } catch (e) { return typeof e.getStatus === 'function' ? e.getStatus() : (e.code || e.message); }
 }
 
-/** Un JPEG mínimo: la firma FF D8 FF es lo que mira `validarAdjunto`. */
-const JPEG = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0xff, 0xd9]).toString('base64');
+/**
+ * Un JPEG mínimo que se puede RECORRER: SOI + APP0 (JFIF) + un escaneo (SOS + 2 bytes de datos) + EOI.
+ * `[MDT.5.0]` Desde que la evidencia se limpia, un JPEG sin escaneo se rechaza (no se puede garantizar
+ * limpio): el de antes (SOI + APP0 + EOI) ya no sirve como «foto válida».
+ */
+const SOI = [0xff, 0xd8];
+const APP0 = [0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00];
+const SOS = [0xff, 0xda, 0x00, 0x08, 1, 1, 0, 0, 63, 0, 0x12, 0x34];
+const EOI = [0xff, 0xd9];
+const exifGps = (() => {
+  const d = Array.from('Exif\0\0GPSLatitude 20.6597 GPSLongitude -103.3496').map((c) => c.charCodeAt(0));
+  return [0xff, 0xe1, (d.length + 2) >> 8, (d.length + 2) & 0xff, ...d];
+})();
+const JPEG_LIMPIO = Buffer.from([...SOI, ...APP0, ...SOS, ...EOI]);
+const JPEG = 'data:image/jpeg;base64,' + JPEG_LIMPIO.toString('base64');
+const JPEG_CON_GPS = 'data:image/jpeg;base64,' + Buffer.from([...SOI, ...APP0, ...exifGps, ...SOS, ...EOI]).toString('base64');
+const JPEG_SIN_ESCANEO = 'data:image/jpeg;base64,' + Buffer.from([...SOI, ...APP0, ...EOI]).toString('base64');
+const HEIC = 'data:image/heic;base64,' + Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic'), Buffer.alloc(16)]).toString('base64');
+const PNG = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]).toString('base64');
 const PDF = 'data:application/pdf;base64,' + Buffer.from('%PDF-1.4\n%prueba\n').toString('base64');
 const PNG_QUE_DICE_JPEG = 'data:image/jpeg;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]).toString('base64');
 
@@ -129,13 +148,13 @@ const PUNTOS = [
       await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [T]);
 
       let yo = ME;
-      const bucket = { subidas: 0, borradas: 0 };
+      const bucket = { subidas: 0, borradas: 0, ultimo: null };
       const s = Object.create(Servicio.prototype);
       Object.assign(s, {
         logger: { log: nada, warn: nada, error: nada, debug: nada },
         tenantCtx: { requireTenantId: () => T, get: () => ({ tenantId: T, userId: yo }) },
         storage: {
-          putBuffer: async (_b, _t, carpeta) => { bucket.subidas++; return { key: `${carpeta}/${randomUUID()}.jpg` }; },
+          putBuffer: async (b, _t, carpeta) => { bucket.subidas++; bucket.ultimo = Buffer.from(b); return { key: `${carpeta}/${randomUUID()}.jpg` }; },
           signedUrl: async (k) => `https://bucket.prueba/${k}`,
           remove: async () => { bucket.borradas++; },
         },
@@ -196,6 +215,23 @@ const PUNTOS = [
         'foto en un punto escrito → 400 SIN tocar el bucket');
       ok(await status(() => s.subirEvidencia(a.id, 'p0', { file_base64: PDF })) === 400, 'PDF en un punto que sólo acepta foto → 400');
       ok(await status(() => s.subirEvidencia(a.id, 'p0', { file_base64: PNG_QUE_DICE_JPEG })) === 400, 'un PNG que dice ser JPEG → 400 (firma)');
+
+      // ── 4b. [MDT.5.0] La evidencia se guarda sin dónde ni con qué teléfono se tomó ──
+      const antes = bucket.subidas;
+      await s.subirEvidencia(a.id, 'p0', { file_base64: JPEG_CON_GPS, file_name: 'gps.jpg' });
+      const conGps = await trx('platform.checklist_run_files').where({ run_id: a.id, original_name: 'gps.jpg' }).first();
+      ok(bucket.subidas === antes + 1 && bucket.ultimo && !bucket.ultimo.toString('latin1').includes('Exif')
+        && !bucket.ultimo.toString('latin1').includes('GPSLatitude') && bucket.ultimo.equals(JPEG_LIMPIO),
+        'foto con GPS en el EXIF → al bucket llega SIN el EXIF (igual al JPEG limpio, byte por byte)');
+      ok(conGps && Number(conGps.size_bytes) === JPEG_LIMPIO.length && conGps.mime === 'image/jpeg',
+        'la fila guarda el tamaño del LIMPIO, no el del original', conGps && { size_bytes: conGps.size_bytes, limpio: JPEG_LIMPIO.length });
+      const subidasAntes = bucket.subidas;
+      ok(await status(() => s.subirEvidencia(a.id, 'p0', { file_base64: HEIC })) === 400 && bucket.subidas === subidasAntes,
+        'HEIC → 400 SIN tocar el bucket (no se puede limpiar: nunca se guarda tal cual)');
+      ok(await status(() => s.subirEvidencia(a.id, 'p0', { file_base64: PNG })) === 400 && bucket.subidas === subidasAntes,
+        'PNG honesto → 400 (la pantalla re-codifica a JPEG; otro camino no se guarda)');
+      ok(await status(() => s.subirEvidencia(a.id, 'p0', { file_base64: JPEG_SIN_ESCANEO })) === 400 && bucket.subidas === subidasAntes,
+        'JPEG que no se puede recorrer → 400 SIN tocar el bucket');
 
       // ── 6. Ver: otra persona no; el jefe de su cadena y sucursal sí ──
       yo = OTRA;

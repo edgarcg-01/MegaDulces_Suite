@@ -36,6 +36,20 @@ export function altaSinClicEncendida(sucursal: string, env: Env): Resolucion<str
 }
 
 /**
+ * `[CAU.4.6]` El interruptor del reparto **sin clic**, por sucursal: `KEPLER_COBRO_CFDI_BANCO_REPARTO_SIN_CLIC_<NN>=encendida`.
+ * Aparte del sin clic de los depósitos que cuadran con una factura, y además de él: con éste la Suite reparte sola el
+ * depósito que no cuadra (`repartoAutomatico`). Nace apagado.
+ */
+export function repartoSinClicEncendido(sucursal: string, env: Env): Resolucion<string> {
+  const n = normalizarSucursal(sucursal);
+  if (!n.ok) return n;
+  const k = `KEPLER_COBRO_CFDI_BANCO_REPARTO_SIN_CLIC_${n.valor}`;
+  return valorDeEnv(env, k) === 'encendida'
+    ? { ok: true, valor: n.valor }
+    : { ok: false, motivo: `${k} no está «encendida»: en la ${n.valor} el reparto lo hace Crédito` };
+}
+
+/**
  * `[CAU.1.8]` Cuántos cobros puede registrar la Suite SOLA en un día, contando todas las sucursales:
  * `KEPLER_COBRO_CFDI_BANCO_SIN_CLIC_TOPE_DIA` (entero ≥ 0). Un dato del secreto, no un número del código (ley 5): lo
  * fijó Edgar en 50 el 2026-12-16. ⛔ Sin la línea, o ilegible, el tope es 0: sin tope declarado no se registra nada solo.
@@ -95,6 +109,11 @@ export class CobroClienteKeplerAdapter {
   /** `[CAU.1.7]` Registra sola (sin clic): su interruptor propio Y el de escritura con su sesión. */
   sinClic(sucursal: string): boolean {
     return altaSinClicEncendida(sucursal, this.env).ok && this.encendida(sucursal).encendida;
+  }
+
+  /** `[CAU.4.6]` Reparte sola: su interruptor propio Y el sin clic de la sucursal (que a su vez exige el de escritura). */
+  repartoSinClic(sucursal: string): boolean {
+    return repartoSinClicEncendido(sucursal, this.env).ok && this.sinClic(sucursal);
   }
 
   /** `[CAU.1.8]` El tope diario de lo que se registra sin clic (0 = nada). */

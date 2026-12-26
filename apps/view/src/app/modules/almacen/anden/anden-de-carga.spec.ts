@@ -71,7 +71,9 @@ describe('[PQ.190] el Andén donde se recibe por carga', () => {
   };
   const alMenu = async (enCurso: AndenValeEnCurso[] = []): Promise<void> => {
     await montar();
-    await tocar('.an-card--go');
+    // Edgar, 2026-12-18: el traspaso se recibe desde «Recibir traspaso»; «Dar de alta caducidades» ya sólo trae compras.
+    [...el().querySelectorAll<HTMLButtonElement>('button.an-card')].find((b) => b.textContent?.includes('Recibir traspaso'))!.click();
+    await respira();
     await responder(`${R}/sessions/en-curso`, enCurso);
     http.expectOne((r) => r.url === `${R}/sessions/erp-pending-branches`).flush(menu);
     await respira();

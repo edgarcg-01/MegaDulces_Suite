@@ -106,6 +106,11 @@ const DEUDA: ReadonlyArray<{ perm: Permission; url: string; motivo: string }> = 
   // (dirección, finanzas) ya tiene COMMISSIONS_VER en prod.
   { perm: Permission.COMMERCIAL_COMMISSIONS_APROBAR, url: '/comercial/comisiones', motivo: 'manage sin view: llave de acto' },
   { perm: Permission.COMMERCIAL_COMMISSIONS_PAGAR, url: '/comercial/comisiones', motivo: 'manage sin view: llave de acto' },
+  // `[RD.C3.17]` Comparar, decidir a dónde va la solicitud y dar visto bueno son actos sobre la catorcena:
+  // sin verla no hay sobre qué actuar. Autorizado por Edgar el 2026-12-23.
+  { perm: Permission.COMMERCIAL_COMMISSIONS_CONCILIAR, url: '/comercial/comisiones', motivo: 'llave de acto: la ruta exige COMMISSIONS_VER' },
+  { perm: Permission.COMMERCIAL_COMMISSIONS_IMPUTAR, url: '/comercial/comisiones', motivo: 'llave de acto: la ruta exige COMMISSIONS_VER' },
+  { perm: Permission.COMMERCIAL_COMMISSIONS_REVISAR, url: '/comercial/comisiones', motivo: 'llave de acto: la ruta exige COMMISSIONS_VER' },
   { perm: Permission.COMMERCIAL_CUSTOMERS_GESTIONAR, url: '/comercial/customers', motivo: 'manage sin view' },
   { perm: Permission.COMMERCIAL_CARTERA_GESTIONAR, url: '/comercial/cartera', motivo: 'manage sin view' },
   // `[MCP.3.11]` Llave extra de Cartera (cambiar la sucursal de surtido de una ruta): sola no abre la

@@ -32,6 +32,7 @@ describe('CATALOGO_TABS', () => {
       ['Mantenimiento', '/compras/catalogo/mantenimiento'],
       ['Costos', '/compras/catalogo/costos'],
       ['Precios', '/compras/catalogo/precios'],
+      ['Cambios', '/compras/catalogo/cambios'],
       ['Códigos', '/compras/catalogo/codigos'],
       ['Reportes', '/compras/catalogo/reporte'],
     ]);

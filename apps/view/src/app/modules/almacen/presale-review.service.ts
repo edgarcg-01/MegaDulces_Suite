@@ -8,7 +8,7 @@ import type {
   PresaleReviewInboxResponse,
   PresaleReviewSearchResponse,
   PresaleReviewTicketLookup,
-  PresaleSubstituteResponse,
+  PresaleSubstituteResponse, PresaleReviewAddCandidatesResponse,
   PresaleOtherUnitsResponse,
   PresaleStagingPlacesResponse,
 } from '@megadulces/contracts';
@@ -42,6 +42,11 @@ export class PresaleReviewService {
   /** `[MCP.46]` Qué poner en lugar de un faltante (el mismo buscador del surtidor): nombre, SKU o código. */
   substitutes(orderId: string, lineId: string, q = ''): Observable<PresaleSubstituteResponse> {
     return this.http.get<PresaleSubstituteResponse>(`${this.base}/${orderId}/lines/${lineId}/substitutes`, q.trim() ? { params: { q: q.trim() } } : {});
+  }
+
+  /** `[MCP.77]` Qué se puede agregar al pedido desde la caja, aunque no falte nada: nombre, SKU o código. */
+  addCandidates(orderId: string, q: string): Observable<PresaleReviewAddCandidatesResponse> {
+    return this.http.get<PresaleReviewAddCandidatesResponse>(`${this.base}/${orderId}/add-candidates`, { params: { q: q.trim() } });
   }
 
   /** `[MCP.50]` Las presentaciones más chicas del mismo producto, para contar en otra unidad lo que no llegó completo. */

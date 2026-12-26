@@ -93,6 +93,28 @@ describe('[PGP.234] la nómina en transferencia y cheques', () => {
     });
   });
 
+  it('[PGP.234.1] la nómina llega a 20 partes y viajan las 20; en 30 el botón se quita y se dice el máximo', () => {
+    const { c, http, pintar } = montar();
+    abrir(c, pago(174405.4, 'NOMINA'), 'transferencia', 'BTE-7744');
+    c.activarVarias(true);
+    for (let i = 0; i < 18; i++) c.agregarTransferencia();
+    pintar();
+    expect(c.prepPartes).toHaveLength(20);
+    expect(document.body.textContent ?? '').toContain('Otra parte');
+    c.prepPartes.slice(0, -1).forEach((p) => { p.amount = '2295.80'; });
+    c.confirmPrepare();
+    const e = envios(http, /preparar-en-transferencias/);
+    expect(e).toHaveLength(1);
+    const filas = e[0].request.body.transferencias as { amount: number }[];
+    expect(filas).toHaveLength(20);
+    expect(filas[19].amount).toBe(130785.2);
+    for (let i = 0; i < 15; i++) c.agregarTransferencia();
+    pintar();
+    expect(c.prepPartes).toHaveLength(30);
+    expect(document.body.textContent ?? '').not.toContain('Otra parte');
+    expect(document.body.textContent ?? '').toContain('en 30 partes como máximo');
+  });
+
   it('⛔ un cheque sin número o sin nombre se dice y no se manda', () => {
     const { c, http } = montar();
     abrir(c, pago(1000, 'NOMINA'), 'transferencia', 'BTE-7744');

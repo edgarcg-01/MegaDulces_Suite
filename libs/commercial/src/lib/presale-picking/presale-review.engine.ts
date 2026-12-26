@@ -359,6 +359,46 @@ export function buscarEnRenglones(q: string, renglones: RenglonBuscable[]): Arra
 }
 
 /**
+ * `[MCP.77]` D1: lo que la caja AGREGA al pedido sin que faltara nada, validado antes de escribir. Cada producto se
+ * identificó, trae cantidad válida, no está ya en el pedido ni se puso en lugar de un faltante, y lleva su motivo
+ * (de `MOTIVOS_AGREGAR_EN_CAJA`; con «otro», con nota). Sale en la misma forma que un sustituto, para que lo escriba
+ * `agregarSustitutos` con su precio de Kepler (una sola pieza escribe renglones desde la caja, ley 9).
+ */
+export function validarAgregados(
+  agregados: ReadonlyArray<Record<string, unknown>> | undefined,
+  renglones: RenglonRevision[],
+  sustitutos: ReadonlyArray<{ product_id: string }>,
+  motivos: ReadonlyArray<{ key: string; label: string }>,
+): Array<{ product_id: string; quantity: number; qty_unit: string; qty_factor: number; reason: string; reason_note: string | null }> {
+  if (agregados == null) return [];
+  if (!Array.isArray(agregados)) throw new RevisionInvalida('Lo que se agregó al pedido no llegó bien.');
+  if (agregados.length + sustitutos.length > 20) throw new RevisionInvalida('Son demasiados productos agregados o cambiados en un pedido.');
+  const ocupados = new Set([...renglones.map((r) => r.product_id).filter((x): x is string => !!x), ...sustitutos.map((s) => s.product_id)]);
+  return agregados.map((s) => {
+    const productId = typeof s['product_id'] === 'string' ? s['product_id'] : '';
+    if (!/^[0-9a-f-]{36}$/i.test(productId)) throw new RevisionInvalida('Un producto agregado no es válido.');
+    if (ocupados.has(productId)) throw new RevisionInvalida('Un producto agregado ya está en el pedido: cuéntalo en su renglón.');
+    ocupados.add(productId);
+    const qtyUnit = String(s['qty_unit'] ?? '').trim();
+    const qtyFactor = Number(s['qty_factor']);
+    const quantity = Number(s['quantity']);
+    if (!qtyUnit || !(qtyFactor > 0)) throw new RevisionInvalida('Falta la unidad de un producto agregado.');
+    if (!Number.isFinite(quantity) || quantity <= 0) throw new RevisionInvalida('Cuenta lo que agregaste al pedido.');
+    if (!PESABLE.test(qtyUnit) && Math.abs(quantity - Math.round(quantity)) > EPS) {
+      throw new RevisionInvalida(`Lo agregado en ${qtyUnit} va entero.`);
+    }
+    if (!['codigo', 'sku', 'busqueda'].includes(String(s['identified_by']))) {
+      throw new RevisionInvalida('Escanea, escribe el SKU o busca lo que agregaste.');
+    }
+    const reason = typeof s['reason'] === 'string' ? s['reason'] : '';
+    if (!motivos.some((m) => m.key === reason)) throw new RevisionInvalida('Di por qué agregas el producto.');
+    const nota = typeof s['reason_note'] === 'string' ? s['reason_note'].trim().slice(0, 200) : '';
+    if (reason === 'otro' && !nota) throw new RevisionInvalida('Con «Otro motivo», escribe por qué agregas el producto.');
+    return { product_id: productId, quantity, qty_unit: qtyUnit, qty_factor: qtyFactor, reason, reason_note: nota || null };
+  });
+}
+
+/**
  * `[MCP.46]` Lo que la caja pone EN LUGAR de un faltante, validado contra el plan: cada uno apunta a un renglón que
  * quedó corto (lo cobrado es menos que lo pedido), se identificó (escaneo, SKU o búsqueda), trae una cantidad válida
  * y no es un producto que ya está en el pedido. Devuelve lo que `agregarSustitutos` necesita.

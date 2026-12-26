@@ -29,7 +29,7 @@ describe('[ICR.UI.J] abrir un total', () => {
 
   it('[ICR.13+13.F] (D-FIRMA) en un 13+13 el capitán firma el acta, y el motivo lo dice', () => {
     const m = motivoParaNoAbrir({ ...total, metodo: 'trece_mas_trece', capitan: null });
-    expect(m).toBe('Elige al capitán: reparte las zonas y firma el acta.');
+    expect(m).toBe('Elige al capitán: firma el acta.');
     // CONTROL: en dos vueltas el capitán sí firma, y se sigue diciendo.
     expect(motivoParaNoAbrir({ ...total, metodo: 'dos_vueltas', capitan: null })).toBe('Elige al capitán: firma las actas.');
   });

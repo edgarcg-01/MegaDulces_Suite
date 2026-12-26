@@ -5,6 +5,7 @@ import {
 } from './cadena-compra-tabs';
 import { areaDeLaUrl, urlEnPestanas } from '../../shared/components/page-tabs/pestanas-de-area';
 import { Permission } from '../../core/constants/permissions';
+import { primeraPestanaVisible } from '../../shared/components/page-tabs/pestanas-de-area';
 
 /**
  * `[NAV.7]` La cadena de compra en cinco apartados.
@@ -45,9 +46,13 @@ describe('[NAV.7] la cadena de compra', () => {
     }
   });
 
-  it('lo único nuevo es «Armar pedido», con la llave que ya tenía el renglón Pedido del menú', () => {
+  it('lo único nuevo es «Armar pedido» y, desde [PQ.112.5], las dos del vale con la llave del aviso (DN2)', () => {
     const nuevas = CADENA.flat().filter((t) => !(t.route in ANTES));
-    expect(nuevas.map((t) => [t.route, t.permission])).toEqual([['/compras/pedido', Permission.COMPRAS_PEDIDO_VER]]);
+    expect(nuevas.map((t) => [t.route, t.permission])).toEqual([
+      ['/compras/pedido', Permission.COMPRAS_PEDIDO_VER],
+      ['/compras/vale-entrada', Permission.COMPRAS_AVISO_ENTREGA],
+      ['/compras/vale-entrada/confirmadas', Permission.COMPRAS_AVISO_ENTREGA],
+    ]);
   });
 
   it('Aplicación no es pestaña de ningún apartado: es su propio renglón (RE.47)', () => {
@@ -68,6 +73,8 @@ describe('[NAV.7] la cadena de compra', () => {
       ['/compras/oc-abiertas?folio=1', ORDEN_COMPRA_TABS],
       ['/compras/entradas', VALE_ENTRADA_TABS],
       ['/compras/entradas/control/gemelas', VALE_ENTRADA_TABS],
+      ['/compras/vale-entrada', VALE_ENTRADA_TABS],
+      ['/compras/vale-entrada/confirmadas?sucursal=01', VALE_ENTRADA_TABS],
       ['/compras/entradas/control', ORDEN_ENTRADA_TABS],
       ['/compras/entradas/control/ordenes', ORDEN_ENTRADA_TABS],
       ['/compras/entradas/control/ajustes', ORDEN_ENTRADA_TABS],
@@ -92,5 +99,29 @@ describe('[NAV.7] la cadena de compra', () => {
     for (const s of ['VALE_ENTRADA_TABS', 'ORDEN_ENTRADA_TABS']) {
       expect(new RegExp(`tabs: ${s}, exact: true`).test(grupo)).toBe(true);
     }
+  });
+});
+
+/**
+ * `[PQ.112.5]` N2.3 (Edgar, 2026-12-19): el menú «Vale de entrada» abre en «Por registrar» para quien tiene la llave
+ * del aviso, desde la piloto del lunes 21. El menú lleva a la PRIMERA pestaña que la persona ve, así que lo que se
+ * prueba es esa primera pestaña según las llaves de cada quien. Las llaves vienen del papel, no de la constante.
+ */
+describe('[PQ.112.5] N2.3 el menú «Vale de entrada» abre en «Por registrar»', () => {
+  const con = (...llaves: Permission[]) => (p: Permission) => llaves.includes(p);
+
+  it('con la llave del aviso y la de captura, abre en Por registrar', () => {
+    const t = primeraPestanaVisible(VALE_ENTRADA_TABS, con(Permission.COMPRAS_AVISO_ENTREGA, Permission.COMPRAS_ENTRADAS_GESTIONAR, Permission.COMPRAS_ENTRADAS_VER));
+    expect(t?.route).toBe('/compras/vale-entrada');
+  });
+
+  it('sin la llave del aviso, sigue abriendo en Captura de facturas', () => {
+    const t = primeraPestanaVisible(VALE_ENTRADA_TABS, con(Permission.COMPRAS_ENTRADAS_GESTIONAR, Permission.COMPRAS_ENTRADAS_VER));
+    expect(t?.route).toBe('/compras/entradas');
+  });
+
+  it('quien sólo observa sigue cayendo en Capturas duplicadas (RE.48)', () => {
+    const t = primeraPestanaVisible(VALE_ENTRADA_TABS, con(Permission.COMPRAS_ENTRADAS_VER));
+    expect(t?.route).toBe('/compras/entradas/control/gemelas');
   });
 });

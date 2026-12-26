@@ -85,11 +85,11 @@ describe('[PQ.112.13] Recibir camión — el teléfono escanea y la PC imprime',
   it('⭐ en el teléfono sin PC abierta, antes de escanear dice que abra la liga en la PC; con PC, que ahí salen', async () => {
     await montar(false, 0);
     expect(canal.conectar).toHaveBeenCalledWith(false);
-    expect(texto()).toContain('Abre Recibir camión en la PC del andén con tu usuario');
+    expect(texto()).toContain('Abre Recibir compra en la PC del andén con tu usuario');
     canal.pcs.set(1);
     fixture.detectChanges();
     expect(texto()).toContain('Las etiquetas salen en tu PC del andén');
-    expect(texto()).not.toContain('Abre Recibir camión en la PC');
+    expect(texto()).not.toContain('Abre Recibir compra en la PC');
   });
 
   it('⛔ en el teléfono no se imprime; si ninguna PC las recibió, lo avisa', async () => {

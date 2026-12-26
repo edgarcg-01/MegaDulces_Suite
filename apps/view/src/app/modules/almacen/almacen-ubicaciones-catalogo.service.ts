@@ -34,6 +34,8 @@ import type {
   CrearPiezaBody,
   DerivarPiezasResult,
   RetirarPiezaResult,
+  AltaDePiezaResult,
+  SimularAltaResult,
   LocationZone,
   WarehouseFixture,
   LabelPrintsResponse,
@@ -108,8 +110,17 @@ export class AlmacenUbicacionesCatalogoService {
     return this.http.post<DerivarPiezasResult>(`${this.base}/fixtures/derivar`, { warehouse_id: warehouseId });
   }
 
-  crearPieza(body: CrearPiezaBody): Observable<WarehouseFixture> {
-    return this.http.post<WarehouseFixture>(`${this.base}/fixtures`, body);
+  /**
+   * `[UB.PL.20]` Agrega un mueble y crea los códigos que le falten. Con la misma llave (`id`) dos veces,
+   * el servidor devuelve el mismo mueble y no crea nada.
+   */
+  crearPieza(body: CrearPiezaBody): Observable<AltaDePiezaResult> {
+    return this.http.post<AltaDePiezaResult>(`${this.base}/fixtures`, body);
+  }
+
+  /** `[UB.PL.20]` Cuántos códigos crearía ese mueble y cuántos ya existen. No escribe nada. */
+  simularPieza(body: CrearPiezaBody): Observable<SimularAltaResult> {
+    return this.http.post<SimularAltaResult>(`${this.base}/fixtures/simular`, body);
   }
 
   /**
@@ -160,9 +171,9 @@ export class AlmacenUbicacionesCatalogoService {
   }
 
   /**
-   * `[UB.CR.3.19]` Retira un mueble del croquis, con sus caras. El servidor **se niega** si todavía
-   * tiene ubicaciones activas colgando y dice cuáles: esto no da de baja ningún código.
-   * Existía desde `[UB.VN.5]` y la pantalla no tenía cómo llamarlo.
+   * `[UB.CR.3.19]` Retira un mueble del croquis, con sus caras. El servidor **se niega** si alguna de
+   * sus ubicaciones tiene producto asignado o existencia, y dice cuáles. Sus códigos se quedan, sin
+   * mueble: esto no da de baja ningún código (`[UB.PL.20]`, D-R6.2).
    */
   quitarPieza(id: string): Observable<RetirarPiezaResult> {
     return this.http.delete<RetirarPiezaResult>(`${this.base}/fixtures/${id}`);

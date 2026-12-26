@@ -1869,7 +1869,7 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
       TestBed.inject(HttpTestingController).expectOne((req) => req.url.endsWith('/commercial/inventory/counts/mine')).flush([]);
       contestar([{ ...F, papeles: ['recounter'] }]);
       expect(entradas().length).toBe(1);
-      expect(entradas()[0].textContent).toContain('Tienes recuentos en el inventario 13+13');
+      expect(entradas()[0].textContent).toContain('Te toca recontar en La Piedad Abastos');
       expect(entradas()[0].textContent).toContain('INV-2026-00042');
       expect(entradas()[0].getAttribute('href')).toBe('/almacen/inventory/recuento');
     });
@@ -1878,8 +1878,8 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
       await montar({ role: 'auxiliar', perms: [], stay: true, inventarioAMano: true });
       contestar([{ ...F, papeles: ['supervisor'] }]);
       expect(entradas().length).toBe(1);
-      expect(entradas()[0].textContent).toContain('Supervisas el inventario 13+13');
-      expect(entradas()[0].textContent).not.toContain('Tienes recuentos');
+      expect(entradas()[0].textContent).toContain('Supervisas el inventario en La Piedad Abastos');
+      expect(entradas()[0].textContent).not.toContain('Te toca recontar');
       expect(entradas()[0].getAttribute('href')).toBe('/almacen/inventory/sessions/f13/trece');
     });
 
@@ -1897,10 +1897,11 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
       expect(entradas().length).toBe(0);
     });
 
-    it('si la consulta falla no hay aviso ni error en pantalla: la puerta no existe, y el resto de la página sigue', async () => {
+    it('[ICR.FL.E1] si la consulta falla no hay puerta, se dice con «Reintentar», y el resto de la página sigue', async () => {
       await montar({ role: 'auxiliar', perms: [], stay: true, inventarioAMano: true });
       contestar(null, { status: 500, statusText: 'Server Error' });
       expect(entradas().length).toBe(0);
+      expect(q('.mt-inv-fallo')[0]?.textContent).toContain('No se pudo revisar si te toca un inventario.');
       expect((fix.nativeElement as HTMLElement).querySelector('.mt-page')).not.toBeNull();
     });
 
@@ -1981,9 +1982,19 @@ describe('MiTrabajoComponent · lo que ve cada persona', () => {
       mine([{ folio: 'INV-2026-00030' }]);
       contestar([]);
       expect(entradas().length).toBe(1);
-      expect(entradas()[0].textContent).toContain('Tienes el conteo INV-2026-00030 abierto');
+      expect(entradas()[0].textContent).toContain('Te toca contar');
       expect(entradas()[0].getAttribute('href')).toBe('/almacen/inventory/count');
       expect(navigate).toHaveBeenCalledWith(['/almacen/inventory/count']);
+    });
+
+    it('⛔ [ICR.FL.E1] quien ya terminó de contar entra a «Recontar», con una sola tarjeta (práctica de Padre Hidalgo)', async () => {
+      await montar({ perms: UNA_PUERTA, inventarioAMano: true });
+      mine([{ folio: F.folio, finished: true }]);
+      contestar([{ ...F, papeles: ['counter'], recounts_ready: 3, racks_open: 0 }]);
+      expect(entradas().length).toBe(1);
+      expect(entradas()[0].textContent).toContain('Hay 3 recuentos que puedes hacer');
+      expect(navigate).toHaveBeenCalledWith(['/almacen/inventory/recuento']);
+      expect(navigate).not.toHaveBeenCalledWith(['/almacen/inventory/count']);
     });
 
     it('[ICR.R5a] sin la clave y sin asignación el servidor contesta 403: es «sin folio», y la auto-entrada sigue a su puerta', async () => {

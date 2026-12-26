@@ -28,7 +28,10 @@ import type {
   PresaleOtherUnitsResponse,
   PresaleOrderRow,
   PresaleSubstituteCandidate,
+  PresaleReviewAddCandidate,
+  PresaleReviewCode,
   PresaleSubstituteResponse,
+  PresaleReviewAddCandidatesResponse,
 } from '@megadulces/contracts';
 import { esNombreDePromocion } from '@megadulces/contracts';
 import { columnasPeticionQuitar, peticionQuitarDe, type FilaPeticionQuitar } from './peticion-quitar';
@@ -65,6 +68,8 @@ import { STATUS_EN_MESA } from '../presale-control/presale-control.engine';
 import { MOTIVOS_SURTIDO, MOTIVO_OBLIGATORIO_EN_SERVIDOR } from '@megadulces/contracts';
 import { MotivoInvalido, armarJustificantes, conMotivosEnReporte, exigirMotivosDeRenglones, motivosPorRenglon } from '../commercial-orders/justificantes.engine';
 import { historiaDeCambios } from '../commercial-orders/justificantes.lectura';
+import { kdiiPorSku } from '../shared/kdii-lectura';
+import { codigosDeFicha } from './presale-review.engine';
 import { escalerasDeClaves } from '../warehouse-locations/warehouse-locations-assign.service';
 import { presentacionesConCodigo, ubicacionDe, type AsignacionDeSurtido } from './apoyo-surtido';
 
@@ -84,6 +89,10 @@ const GRUPO_SELECT_SQL = [
       WHERE g.tenant_id = o.tenant_id AND g.group_id = o.group_id AND g.deleted_at IS NULL
         AND g.status <> 'cancelled' AND g.warehouse_id <> o.warehouse_id
       ORDER BY 1) END AS group_other_warehouses`,
+  // [MCP.47] La sucursal del pedido principal (de ahí es el vendedor que pasa a recoger esta parte), por su NOMBRE.
+  `(SELECT mw.name FROM commercial.orders m
+     JOIN commercial.warehouses mw ON mw.id = m.warehouse_id AND mw.tenant_id = m.tenant_id
+    WHERE m.tenant_id = o.tenant_id AND m.id = o.group_id) AS group_main_warehouse`,
 ];
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -687,6 +696,74 @@ export class PresalePickingService {
     });
   }
 
+  /**
+   * `[MCP.77]` D1: lo que la caja puede AGREGAR a un pedido (no va en lugar de nada). El mismo buscador que el cambio
+   * —nombre, SKU o cualquier código de Kepler, activo, que no esté ya en el pedido, con precio en la sucursal y sin
+   * los agotados—, pero siempre con lo escrito: sin renglón de origen no hay qué sugerir.
+   */
+  async productosParaAgregar(orderId: string, q: string, query: Record<string, unknown> = {}): Promise<PresaleReviewAddCandidatesResponse> {
+    if (!UUID_RE.test(orderId)) throw new BadRequestException('id inválido');
+    const busca = String(q ?? '').trim().slice(0, 60);
+    if (busca.length < 2) return { data: [] };
+    const almacenes = await this.scope.warehouseIds(query, AREA);
+    return this.tk.run(async (trx) => {
+      const fila = await this.pedidoEnAlcance(trx, orderId, almacenes);
+      const warehouseId = String(fila['warehouse_id']);
+      const yaEnPedido = (await trx('commercial.order_lines').where({ order_id: orderId }).pluck('product_id')) as string[];
+      const filas = (await trx('catalog.products as p')
+        .whereNull('p.deleted_at').where('p.activo', true)
+        .whereNotIn('p.id', yaEnPedido)
+        .whereNotNull('p.sku')
+        .where((w) => { w.whereILike('p.nombre', `%${busca}%`).orWhere('p.sku', busca).orWhere('p.barcode', busca); orPorCodigoDeBarras(w, 'p.sku', busca); })
+        .orderByRaw('p.sales_units_90d DESC NULLS LAST').limit(60)
+        .select('p.id', 'p.sku', 'p.nombre')) as Array<{ id: string; sku: string; nombre: string }>;
+      const utiles = filas.filter((p) => !esNombreDePromocion(p.nombre));
+      if (!utiles.length) return { data: [] };
+      const escaleras = await this.orders.escalerasDeAlmacen(trx, warehouseId, utiles.map((p) => String(p.sku).trim()));
+      const conPrecio = utiles
+        .map((p) => ({ p, units: unidadesDeEscalera(escaleras.get(String(p.sku).trim())).filter((u) => u.price != null) }))
+        .filter((x) => x.units.length > 0);
+      const estado = await this.existenciaEn(trx, warehouseId, conPrecio.map((x) => x.p.id));
+      // [MCP.77] D2: los códigos de Kepler de cada uno, con lo que trae: en «Sólo escáner» cada lectura suma con su factor.
+      const codigos = await this.codigosParaAgregar(trx, warehouseId, conPrecio.map((x) => String(x.p.sku).trim()));
+      const data = conPrecio
+        .map((x) => {
+          const e = estado?.(warehouseId, x.p.id);
+          const stockState = e?.state ?? 'sin_dato';
+          const candidate: PresaleReviewAddCandidate = {
+            product_id: x.p.id, sku: x.p.sku, product_name: x.p.nombre, units: x.units,
+            stock_qty: e && e.state !== 'sin_dato' ? e.qty : null, stock_state: stockState, match: 'busqueda',
+            ...(codigos ? { codes: codigos.get(String(x.p.sku).trim()) ?? [] } : {}),
+          };
+          return { score: 0, stock_qty: candidate.stock_qty, candidate };
+        })
+        .filter((x) => x.candidate.stock_state === 'con_existencia' || x.candidate.stock_state === 'sin_dato');
+      return { data: ordenarSugerencias(data).slice(0, 12).map((x) => x.candidate) };
+    });
+  }
+
+  /**
+   * `[MCP.77]` D2: los códigos de Kepler de la sucursal del pedido por SKU, cada uno con lo que trae (la misma lectura que los
+   * renglones de la revisión, `codigosDeFicha`). Ayuda, no requisito: `null` = no se pudieron leer y la cantidad se teclea.
+   * En un savepoint: una lectura que falla no puede abortar la transacción de la búsqueda.
+   */
+  private async codigosParaAgregar(trx: Knex.Transaction, warehouseId: string, skus: string[]): Promise<Map<string, PresaleReviewCode[]> | null> {
+    const unicos = [...new Set(skus.filter(Boolean))];
+    if (!unicos.length) return null;
+    try {
+      return await trx.transaction(async (sp) => {
+        const w = (await sp('commercial.warehouses').where({ id: warehouseId }).first('code')) as { code?: string } | undefined;
+        const sucursal = String(w?.code ?? '').trim();
+        if (!sucursal) return null;
+        const fichas = await kdiiPorSku(sp, sucursal, unicos);
+        return new Map(fichas.map((f) => [String(f.sku).trim(), codigosDeFicha(f)]));
+      });
+    } catch (e) {
+      this.logger.warn(`[MCP.77] no se pudieron leer los códigos de Kepler para agregar: ${(e as Error).message}`);
+      return null;
+    }
+  }
+
   // ───────────────────────────── Vendedora ─────────────────────────────
 
   /** Los pedidos de preventa que levantó la persona en sesión, con su avance. */
@@ -827,6 +904,10 @@ export class PresalePickingService {
         status: p.status,
         scheduled_at: iso(confirmadoDe.get(p.id)),
         warehouse_name: p.warehouse_name,
+        // [MCP.47] Si es agrupado: el principal y las sucursales de sus partes (claves; la pantalla las nombra).
+        group_code: p.group_code ?? null,
+        group_main_branch: p.group_main_branch ?? null,
+        group_branches: p.group_branches ?? [],
         started: pk ? { user_id: pk.started_by, name: pk.started_by_name, at: iso(pk.started_at) as string } : null,
         finished: pk?.finished_at
           ? { user_id: pk.finished_by ?? '', name: pk.finished_by_name ?? '', at: iso(pk.finished_at) as string, outcome: pk.outcome ?? 'completo' }
@@ -1003,6 +1084,7 @@ export class PresalePickingService {
       group_code: (f['group_code'] as string | null | undefined) ?? null,
       group_parts: f['group_parts'] == null ? null : Number(f['group_parts']),
       group_other_warehouses: Array.isArray(f['group_other_warehouses']) ? (f['group_other_warehouses'] as unknown[]).map(String) : [],
+      group_main_warehouse: (f['group_main_warehouse'] as string | null | undefined) ?? null,
       // [MCP.3.15] Lo que el vendedor dictó o escribió para el surtidor; vacío = sin indicaciones.
       instructions: typeof f['notes'] === 'string' && f['notes'].trim() ? f['notes'].trim() : null,
     };

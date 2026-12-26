@@ -97,45 +97,42 @@
     -->
   </header>
 
-  <!-- [ICR.Z1.27] Quien tiene un conteo de inventario abierto entra directo a contar. -->
-  @if (folioDeConteo(); as f) {
-    <a class="mt-conteo" routerLink="/almacen/inventory/count">
-      <i class="pi pi-barcode" aria-hidden="true"></i>
-      <span class="mt-conteo-txt">Tienes el conteo <b>{{ f }}</b> abierto</span>
-      <span class="mt-conteo-btn">Contar</span>
-    </a>
-  }
-  <!-- [ICR.13+13.O6.C3] Quien recuenta un 13+13 entra directo; el supervisor que no recuenta, a su panel. -->
-  @if (folioDeRecuento(); as r) {
-    @if (r.recuenta) {
-      <a class="mt-conteo" routerLink="/almacen/inventory/recuento">
-        <i class="pi pi-replay" aria-hidden="true"></i>
-        <span class="mt-conteo-txt">Tienes recuentos en el inventario 13+13 <b>{{ r.folio }}</b></span>
-        <span class="mt-conteo-btn">Recontar</span>
-      </a>
-    } @else {
-      <a class="mt-conteo" [routerLink]="['/almacen/inventory/sessions', r.id, 'trece']">
-        <i class="pi pi-sitemap" aria-hidden="true"></i>
-        <span class="mt-conteo-txt">Supervisas el inventario 13+13 <b>{{ r.folio }}</b></span>
-        <span class="mt-conteo-btn">Ver</span>
+  <!-- [ICR.FL.E1] El inventario va en su propio renglón de la rejilla: suelto, la tarjeta se estiraba a media pantalla. -->
+  @if (tarjetaInventario() || inventarioSinLeer() || seguimientoMio()) {
+  <section class="mt-inv" aria-label="Tu inventario">
+    @if (tarjetaInventario(); as t) {
+      <a class="mt-conteo" [class.mt-conteo--espera]="!t.principal" [routerLink]="t.ruta">
+        <i [class]="t.icono" aria-hidden="true"></i>
+        <span class="mt-conteo-txt">
+          <b class="mt-conteo-tit">{{ t.titulo }}</b>
+          @if (t.detalle) { <span class="mt-conteo-det">{{ t.detalle }}</span> }
+          <span class="mt-conteo-folio"><span class="mt-conteo-num">{{ t.folio }}</span>@if (t.practica) { · Práctica }</span>
+        </span>
+        <span class="mt-conteo-btn">{{ t.boton }}</span>
       </a>
     }
-  }
-
-  <!-- [ICR.SEG.4] Lo que Prevención le designó buscar o recontar después de un inventario. -->
-  @if (seguimientoMio(); as m) {
-    <a class="mt-conteo" routerLink="/almacen/inventory/seguimiento">
-      <i class="pi pi-search" aria-hidden="true"></i>
-      <!-- [ICR.SEG.10] Lo por recontar y lo por buscar se cuentan aparte: decía «por buscar» de toda la lista. -->
-      <span class="mt-conteo-txt">Tienes
-        @if (m.recontar && m.buscar) {
-          <b>{{ m.recontar }}</b> por recontar y <b>{{ m.buscar }}</b> por buscar
-        } @else {
-          <b>{{ m.productos }}</b> {{ m.productos === 1 ? 'producto' : 'productos' }} por {{ m.buscar ? 'buscar' : 'recontar' }}
-        }
-        del inventario {{ m.folio }} · vence el {{ m.vence }}</span>
-      <span class="mt-conteo-btn">{{ m.boton }}</span>
-    </a>
+    @if (inventarioSinLeer()) {
+      <p class="mt-inv-fallo" role="status">
+        <span>{{ tarjetaInventario() ? 'No se pudo actualizar tu inventario.' : 'No se pudo revisar si te toca un inventario.' }}</span>
+        <button type="button" [disabled]="leyendoInventario()" (click)="reintentarInventario()">Reintentar</button>
+      </p>
+    }
+    <!-- [ICR.SEG.4] Lo que Prevención le designó buscar o recontar después de un inventario. -->
+    @if (seguimientoMio(); as m) {
+      <a class="mt-conteo" routerLink="/almacen/inventory/seguimiento">
+        <i class="pi pi-search" aria-hidden="true"></i>
+        <!-- [ICR.SEG.10] Lo por recontar y lo por buscar se cuentan aparte: decía «por buscar» de toda la lista. -->
+        <span class="mt-conteo-txt">Tienes
+          @if (m.recontar && m.buscar) {
+            <b>{{ m.recontar }}</b> por recontar y <b>{{ m.buscar }}</b> por buscar
+          } @else {
+            <b>{{ m.productos }}</b> {{ m.productos === 1 ? 'producto' : 'productos' }} por {{ m.buscar ? 'buscar' : 'recontar' }}
+          }
+          del inventario {{ m.folio }} · vence el {{ m.vence }}</span>
+        <span class="mt-conteo-btn">{{ m.boton }}</span>
+      </a>
+    }
+  </section>
   }
 
   <!-- ══ Dos columnas: el trabajo manda a la izquierda, las puertas ruedan a la derecha ══════ -->

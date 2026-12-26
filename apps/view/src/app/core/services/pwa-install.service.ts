@@ -18,12 +18,13 @@ const DISMISS_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
  * ⛔ `[ICR]` (auditoría visual de Edgar, 2-dic) **Las rutas de CONTEO no muestran «Instalar Mega Dulces».**
  * El aviso tapaba la pantalla del contador y la del supervisor a media vuelta. Rutas: la pantalla del
  * contador (`/almacen/inventory/count` y lo que cuelgue) y el detalle de un folio
- * (`/almacen/inventory/sessions/:id`; no sus subpáginas). El detalle no sabe aquí si el folio está en
+ * (`/almacen/inventory/sessions/:id` y su panel 13+13, `/trece`; no sus otras subpáginas). `[ICR.FL.E3]` También Recontar
+ * y el seguimiento: en la PDA el aviso caía encima de la cantidad y de «Listo». El detalle no sabe aquí si el folio está en
  * conteo: se oculta en todo detalle de folio, a propósito (lado seguro). Pura.
  */
 export function esRutaDeConteo(url: string | null | undefined): boolean {
   const ruta = String(url ?? '').split(/[?#]/)[0].replace(/\/+$/, '');
-  return /^\/almacen\/inventory\/count(\/|$)/.test(ruta) || /^\/almacen\/inventory\/sessions\/[^/]+$/.test(ruta);
+  return /^\/almacen\/inventory\/(count|recuento|seguimiento)(\/|$)/.test(ruta) || /^\/almacen\/inventory\/sessions\/[^/]+(\/trece)?$/.test(ruta);
 }
 
 @Injectable({ providedIn: 'root' })

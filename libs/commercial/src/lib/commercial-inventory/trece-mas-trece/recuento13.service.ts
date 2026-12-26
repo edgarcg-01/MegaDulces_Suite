@@ -46,13 +46,15 @@ import { ACCION_AJUSTA_13, ACCION_SALVEDAD_13, MODOS_DE_CIERRE, decidirAlCierre,
 import { repetir } from './repeticion';
 import { Rechazo, type EstadoActa, type Folio1313, type MotivoPrevencion, type TipoTarea } from './modelo';
 import { MOTIVO_FOLIO_CERRADO, cancelarRecuentosVivos, candado13, diagnosticar13, reconciliar13, reconstruir13 } from './reconciliador';
-import { LISTAS_13, armarRepeticion, excepcionesDeLaNota, llaveDeFila, notaConExcepcion, type FilaDeTarea } from './entradas-de-la-base';
+import { LISTAS_13, ORIGEN_SIN_EQUIVALENCIA, armarRepeticion, excepcionesDeLaNota, llaveDeFila, notaConExcepcion, notaConSinEquivalencia, sinEquivalenciaDeLaNota, type FilaDeTarea } from './entradas-de-la-base';
 import { METODO_13_13 } from './metodo';
+import { cantidadesVisibles, productosDePrevencion, type DatosDelRenglon13, type Prevencion13, type TalCual13 } from './prevencion-desglose';
 import { PARAMETROS_13_13 } from './reglas';
 import { MISMO_RACK, NIVEL_ACTIVO } from '../niveles-del-rack';
 // `[ICR.R1.1b]` La unidad del recuento: el mismo rótulo de Kepler y el mismo factor verificado que el conteo.
 import { enLaUnidadDelProducto, factorVerificadoSiHayEscalera, type SelloDeUnidad } from '../presentaciones/presentaciones.lectura';
 import { sembrarAlCerrar, type Siembra } from '../seguimiento/seguimiento.db';
+import { contarSinNombre } from '../sin-nombre/sin-nombre.sql';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Los estados en que un folio todavía se cuenta (los mismos de los guards). */
@@ -198,11 +200,18 @@ export interface Firma13 {
   capitan: string | null;
 }
 
-/** `[ICR.R2a]` Una unidad en que se puede recontar: cuántas de la nativa trae. */
+/**
+ * `[ICR.R2a]` Una unidad en que se puede recontar: cuántas de la nativa trae. ⭐ `[ICR.RD13]` `factor: null` = no se
+ * sabe: se ofrece igual en el reconteo de diferencias (Edgar, 2026-12-21: «siempre debemos ofrecer todas las unidades de
+ * medida») y lo recontado así pasa a Prevención sin convertir.
+ */
 export interface UnidadDeRecuento {
   unidad: string;
-  factor: number;
+  factor: number | null;
 }
+
+/** ⭐ `[ICR.RD13]` Las unidades que se ofrecen SIEMPRE en el reconteo de diferencias, sepa o no el sistema su equivalencia. */
+export const UNIDADES_DE_SIEMPRE = ['PZA', 'PAQ', 'CJA'] as const;
 
 /** Lo que la pantalla del recontador muestra de una tarea. ⛔ Sin cantidades de nadie. */
 export interface TareaCiega13 {
@@ -223,6 +232,8 @@ export interface TareaCiega13 {
     /**
      * ⭐ `[ICR.R2a]` Las unidades en que se puede recontar, cada una con el factor que el servidor va a aplicar (la
      * nativa primero, con 1). Sólo las que tienen factor verificado: otra unidad se rechazaría (`UNIDAD_SIN_EQUIVALENCIA`).
+     * ⭐ `[ICR.RD13]` Salvo en el reconteo de diferencias: ahí van también pieza, paquete y caja (y las demás de la ficha)
+     * con `factor: null`; lo recontado en una de ésas pasa a Prevención.
      * No es un secreto: es la unidad y su equivalencia, nunca una cantidad (sigue ciega).
      */
     unidades: UnidadDeRecuento[];
@@ -248,6 +259,8 @@ export interface TareaCiega13 {
    */
   ir_a: Parada13[];
   tomada_desde: string | null;
+  /** `[ICR.FL.RD2]` Quien pregunta anotó este producto en este nivel en el primer conteo (sólo con excepción autorizada). */
+  counted_by_me?: boolean;
 }
 
 /** `[ICR.13+13.E12]` Un lugar a donde ir, como lo lee quien recuenta en la etiqueta del anaquel. ⛔ Sin cantidades. */
@@ -276,6 +289,10 @@ export interface FolioDondeRecuento {
   papeles: ('recounter' | 'supervisor' | 'counter')[];
   /** `[ICR.13+13.E9]` Recuenta como contador del folio (sin papel de recontador): nunca le toca lo que él contó. */
   recuenta_como_contador: boolean;
+  /** `[ICR.FL.E1]` Recuentos que ESTA persona puede hacer ahora (el suyo tomado más los pendientes que no contó). Sin cantidades. */
+  recounts_ready: number;
+  /** `[ICR.FL.E1]` Anaqueles del folio que siguen sin cerrar. */
+  racks_open: number;
 }
 
 export interface Siguiente13 {
@@ -285,6 +302,8 @@ export interface Siguiente13 {
   motivo: string | null;
   /** Cuántas pendientes rechazó el modelo para esta persona, por código. */
   rechazos: Record<string, number>;
+  /** `[ICR.FL.RD2]` Sin tareas, pero con anaqueles todavía por cerrar: después pueden salir más. */
+  racks_open?: boolean;
 }
 
 export interface HacerRecuento13Dto {
@@ -338,6 +357,8 @@ export interface Estado13 {
   /** Tareas por tipo y estado (sin `barrido_hallazgo`, que son renglones de un barrido). */
   tareas: { tipo: string; pendiente: number; tomada: number; hecha: number; cancelada: number }[];
   tomadas: { tarea_id: string; tipo: string; user_id: string; nombre: string | null; desde: string | null }[];
+  /** `[ICR.FL.R7]` Escaneos con un código que nadie reconoce y siguen sin nombre; `null` = no se pudo medir. */
+  sin_nombre: number | null;
   /** `renglones`: cuántos anotó en su conteo; 0 = terminó sin anotar ningún producto (`[ICR.13+13.SIM]`). */
   contadores: { user_id: string; nombre: string | null; termino: string | null; renglones: number }[];
   recontadores: { user_id: string; nombre: string | null }[];
@@ -372,7 +393,8 @@ export interface Diferencias13 {
   /** Por qué no, en palabras; `null` si puede o si ya se cortó. */
   no_corta: string | null;
   /** Lo que pasó a Prevención hasta ahora, por motivo (D31). */
-  prevencion: { total: number; por_motivo: Record<MotivoPrevencion, number> };
+  /** `sin_equivalencia` sólo viene cuando hay alguno ([ICR.RD13]); quien lee, `?? 0`. */
+  prevencion: { total: number; por_motivo: Omit<Record<MotivoPrevencion, number>, 'sin_equivalencia'> & { sin_equivalencia?: number } };
   /** La calidad del conteo por persona, de los reconteos de diferencias (D32): ubicaciones recontadas y en cuántas acertó. */
   calidad: { user_id: string; nombre: string | null; revisados: number; aciertos: number }[];
 }
@@ -591,6 +613,8 @@ export class Recuento13Service {
     sku: string | null,
     warehouseId: string | null,
     conOtras = true,
+    /** `[ICR.RD13]` También las que no tienen equivalencia (con `factor: null`): el reconteo de diferencias. */
+    todas = false,
   ): Promise<{ nativa: string | null; unidades: UnidadDeRecuento[] }> {
     if (!this.conteo) return { nativa: null, unidades: [] };
     return trx
@@ -604,6 +628,11 @@ export class Recuento13Service {
           if (!o.unit || o.es_nativa || unidades.some((x) => x.unidad === o.unit)) continue;
           const r = await factorVerificadoSiHayEscalera(sp, productId, o.unit);
           if (r?.verificado && r.factor > 0 && r.factor !== 1) unidades.push({ unidad: o.unit, factor: r.factor });
+        }
+        if (todas) {
+          // `[ICR.RD13]` Las demás de la ficha y las de siempre, sin equivalencia: se ofrecen, no se convierten.
+          for (const o of u.opciones) if (o.unit && !unidades.some((x) => x.unidad === o.unit)) unidades.push({ unidad: o.unit, factor: null });
+          for (const s of UNIDADES_DE_SIEMPRE) if (!unidades.some((x) => x.unidad === s)) unidades.push({ unidad: s, factor: null });
         }
         return { nativa, unidades };
       })
@@ -627,7 +656,15 @@ export class Recuento13Service {
         await trx.raw(
           `SELECT c.id, c.folio, c.status, w.name AS sucursal,
                   COALESCE((to_jsonb(c)->>'es_prueba')::boolean, false) AS es_prueba,
-                  array_agg(DISTINCT a.assignment_role ORDER BY a.assignment_role) AS papeles
+                  array_agg(DISTINCT a.assignment_role ORDER BY a.assignment_role) AS papeles,
+                  (SELECT count(*)::int FROM commercial.inventory_count_rack_state s
+                    WHERE s.count_id = c.id AND s.pass = 1 AND s.status <> 'done') AS racks_open,
+                  (SELECT count(*)::int FROM commercial.inventory_count_recounts r
+                    WHERE r.count_id = c.id AND r.list = ANY(?::text[])
+                      AND ((r.status = 'tomada' AND r.taken_by = ?::uuid)
+                           OR (r.status = 'pendiente' AND NOT (?::uuid = ANY(COALESCE(r.excluded_user_ids, '{}'::uuid[])))
+                               AND CASE WHEN r.list = 'tercer_conteo' THEN 'supervisor' = ANY(array_agg(a.assignment_role::text))
+                                        ELSE array_agg(a.assignment_role::text) && ARRAY['counter', 'recounter']::text[] END))) AS recounts_ready
              FROM commercial.inventory_count_assignments a
              JOIN commercial.inventory_counts c ON c.id = a.count_id
              LEFT JOIN commercial.warehouses w ON w.id = c.warehouse_id
@@ -637,9 +674,9 @@ export class Recuento13Service {
               AND to_jsonb(c)->>'method' = ?
             GROUP BY c.id, c.folio, c.status, w.name, c.created_at
             ORDER BY c.created_at DESC`,
-          [uid, METODO_13_13],
+          [TOMABLES, uid, uid, uid, METODO_13_13],
         )
-      ).rows as { id: string; folio: string; status: string; sucursal: string | null; es_prueba: boolean; papeles: string[] }[];
+      ).rows as { id: string; folio: string; status: string; sucursal: string | null; es_prueba: boolean; papeles: string[]; racks_open: number; recounts_ready: number }[];
       return filas.map((f) => {
         const papeles = (f.papeles ?? []) as FolioDondeRecuento['papeles'];
         return {
@@ -650,6 +687,8 @@ export class Recuento13Service {
           es_prueba: f.es_prueba === true,
           papeles,
           recuenta_como_contador: papeles.includes('counter') && !papeles.includes('recounter'),
+          recounts_ready: Number(f.recounts_ready ?? 0),
+          racks_open: Number(f.racks_open ?? 0),
         };
       });
     });
@@ -720,7 +759,7 @@ export class Recuento13Service {
       return { estado: 'asignada', tarea: await this.describir(trx, countId, f.id), motivo: null, rechazos };
     }
     const esSupervisor = l.roles.some((x) => x.rol === 'supervisor' && x.user_id === uid);
-    return { estado: 'sin_tareas', tarea: null, motivo: motivoSinTareas(pendientes.length, rechazos, esSupervisor), rechazos };
+    return { estado: 'sin_tareas', tarea: null, motivo: motivoSinTareas(pendientes.length, rechazos, esSupervisor), rechazos, racks_open: l.racks?.some((x) => x.pass === 1 && x.status !== 'done') ?? false };
   }
 
   /**
@@ -750,7 +789,7 @@ export class Recuento13Service {
     return this.tk.run(async (trx: Knex.Transaction) => {
       const folio = await this.folio13(trx, countId, true);
       await candado13(trx, countId);
-      const fila = await trx('commercial.inventory_count_recounts').where({ id: tareaId, count_id: countId }).first('id', 'list', 'status', 'taken_by', 'aisle_id', 'product_id', 'recounted_by', 'quantity');
+      const fila = await trx('commercial.inventory_count_recounts').where({ id: tareaId, count_id: countId }).first('id', 'list', 'status', 'taken_by', 'aisle_id', 'product_id', 'recounted_by', 'quantity', 'qty_unit', 'qty_factor_source', 'note');
       if (!fila || !TOMABLES.includes(fila.list)) throw new NotFoundException('Esa tarea no existe en este folio.');
       // `[ICR.13+13.O4]` El motor puede cancelar una tarea que alguien trae tomada (el 2.º error de una muestra cancela
       // lo que faltaba de ella). Se dice con su código: la pantalla la retira y pide la siguiente. Antes contestaba
@@ -779,6 +818,8 @@ export class Recuento13Service {
       // ⭐ `[ICR.R2d]` «No hay»: la forma se valida antes de tocar el modelo; el número es 0 y la unidad no importa.
       const noHay = formaDeNoHayEnRecuento(dto, tipo);
       const marca = noHay ? { none_found: true } : {};
+      // ⭐ `[ICR.RD13]` Un reconteo de diferencias en una unidad sin equivalencia: se sabe antes de tocar el modelo.
+      const sinEq = tipo === 'diferencia' && !noHay ? await this.sinEquivalencia(trx, fila.product_id, numero(dto.cantidad, 'cantidad'), dto.unidad) : null;
       try {
         if (tipo === 'busqueda') {
           const { n, sello } = noHay
@@ -807,6 +848,15 @@ export class Recuento13Service {
                 created_at: ahora,
               })),
             );
+        } else if (sinEq) {
+          // ⭐ `[ICR.RD13]` (Edgar, 2026-12-21) Recontado en una unidad sin equivalencia: no se convierte ni se inventa un
+          // factor. Lo tecleado queda en la nota, la cantidad en la unidad del producto queda vacía y el producto pasa a
+          // Prevención con lo de Kepler.
+          const se = sinEq;
+          r.folio.recontarSinEquivalencia(uid, idModelo, se.unidad, a.minuto(ahora));
+          await trx('commercial.inventory_count_recounts')
+            .where({ id: tareaId })
+            .update({ ...hecha, quantity: null, qty_unit: se.unidad, qty_factor: null, qty_factor_source: ORIGEN_SIN_EQUIVALENCIA, note: notaConSinEquivalencia(fila.note, se) });
         } else {
           const convertida = noHay
             ? await this.recontadoEnLaUnidadDelProducto(trx, fila.product_id, 0, undefined)
@@ -861,18 +911,43 @@ export class Recuento13Service {
   private async mismoRecuento(
     trx: Knex.Transaction,
     countId: string,
-    fila: { id: string; list: string; product_id: string | null; quantity: unknown },
+    fila: { id: string; list: string; product_id: string | null; quantity: unknown; qty_factor_source?: string | null; note?: string | null },
     dto: HacerRecuento13Dto,
   ): Promise<void> {
     const tipo = fila.list as TipoTarea;
     if (tipo === 'barrido') return;
     const noHay = formaDeNoHayEnRecuento(dto, tipo);
+    // `[ICR.RD13]` Un reenvío de un reconteo sin equivalencia es el mismo si trae el mismo número en la misma unidad.
+    if (fila.qty_factor_source === ORIGEN_SIN_EQUIVALENCIA) {
+      const antes = sinEquivalenciaDeLaNota(fila.note);
+      const ahora = noHay ? null : await this.sinEquivalencia(trx, fila.product_id, numero(dto.cantidad, 'cantidad'), dto.unidad);
+      if (!antes || !ahora || antes.cantidad !== ahora.cantidad || antes.unidad !== ahora.unidad) throw rechazoHttp('TAREA_YA_HECHA');
+      return;
+    }
     const campo = tipo === 'busqueda' ? 'encontrado' : 'cantidad';
     let n = noHay
       ? 0
       : (await this.recontadoEnLaUnidadDelProducto(trx, fila.product_id, numero(dto[campo], campo), dto.unidad)).n;
     if (tipo === 'tercer_conteo' && TERCERO_SOLO_TIENDA.has(countId)) n += await this.bodegaDelRenglon(trx, countId, fila.id);
     if (Number(fila.quantity) !== n) throw rechazoHttp('TAREA_YA_HECHA');
+  }
+
+  /**
+   * ⭐ `[ICR.RD13]` Si lo tecleado viene en una unidad cuya equivalencia no se conoce, la unidad (en el rótulo de Kepler) y
+   * el número tal cual; `null` si se puede convertir (o si no se declaró unidad: entonces es la del producto). La misma
+   * pieza del factor verificado que convierte (`enLaUnidadDelProducto`): lo que una dice convertible, la otra lo convierte.
+   */
+  private async sinEquivalencia(
+    trx: Knex.Transaction,
+    productId: string | null | undefined,
+    tecleado: number,
+    unidad: unknown,
+  ): Promise<{ cantidad: number; unidad: string } | null> {
+    const r = await enLaUnidadDelProducto(trx, productId, tecleado, unidad);
+    if (r.ok) return null;
+    if (tecleado > TOPE_CANTIDAD_CONTADA) throw rechazoHttp('CANTIDAD_SOBRE_EL_TOPE', `${tecleado} pasa del tope de ${TOPE_CANTIDAD_CONTADA.toLocaleString('es-MX')}. Revisa el número.`);
+    if (r.unidad.length > 12) throw rechazoHttp('UNIDAD_SIN_EQUIVALENCIA', 'Esa unidad no se reconoce. Elige pieza, paquete o caja.');
+    return { cantidad: tecleado, unidad: r.unidad };
   }
 
   /**
@@ -1123,11 +1198,13 @@ export class Recuento13Service {
         .leftJoin('commercial.warehouses as w', 'w.id', 'c.warehouse_id')
         .where('c.id', countId)
         .first('w.name as sucursal', 'c.es_prueba')) as { sucursal: string | null; es_prueba: boolean | null } | undefined;
+      const sinNombre = await contarSinNombre(trx, countId);
       return {
+        sin_nombre: sinNombre.medido ? sinNombre.datos : null,
         folio: { id: folio.id, folio: folio.folio, status: folio.status, sucursal: cab?.sucursal ?? null, es_prueba: cab?.es_prueba === true },
         pausa: pausada ? { hasta: iso(folio.paused_until)!, motivo: folio.paused_reason } : null,
         acta: actaLegible(acta, nombresDelActa),
-        firma: await this.leerFirma(trx, countId, folio.status, uid, tieneClaveDeFirma, acta.cumple, d.faltan.length === 0 && d.sobran.length === 0),
+        firma: await this.leerFirma(trx, countId, folio.status, uid, tieneClaveDeFirma, acta.cumple, d.faltan.length === 0 && d.sobran.length === 0, rec.a.cfg.parametros?.flujo_diferencias === 1),
         cierre: estadoDelCierre(folio.status, cab?.es_prueba === true, tieneClaveDeCierre),
         veredictos: r.folio.veredictos().map((v) => ({ user_id: v.persona, nombre: nombre(v.persona), ronda: v.ronda, errores: v.errores, veredicto: v.veredicto })),
         recuento_completo: {
@@ -1175,6 +1252,25 @@ export class Recuento13Service {
   }
 
   /**
+   * ⭐ `[ICR.RD7]` Lo que pasó a Prevención, producto por producto (Edgar, 2026-12-22). Una lectura aparte del estado: el
+   * panel la pide al abrir «Pasan a Prevención», no en cada refresco. ⛔ Las cantidades, sólo con el recuento cerrado y
+   * sin ninguna tarea viva (`cantidadesVisibles`): antes, quien supervisa todavía puede hacer un tercer conteo.
+   */
+  async prevencion(countId: string): Promise<Prevencion13> {
+    return this.tk.run(async (trx: Knex.Transaction) => {
+      const folio = await this.folio13(trx, countId, false);
+      await candado13(trx, countId, 'compartido');
+      const { l, r } = await reconstruir13(trx, countId);
+      if (!r.folio.esDeDiferencias()) return { cantidades: false, productos: [] };
+      const prev = r.folio.enPrevencion();
+      const cortado = !!l.folio.recount_cutoff_at && !!l.folio.recount_cutoff_by;
+      const cantidades = cantidadesVisibles(cortado, l.tareas.map((t) => t.status));
+      const datos = await this.datosDePrevencion(trx, countId, folio.warehouse_id ?? null, prev.map((p) => p.sku), l.tareas, cantidades);
+      return { cantidades, productos: productosDePrevencion(prev, datos, cantidades) };
+    });
+  }
+
+  /**
    * `[ICR.RD3b]` El bloque del reconteo de diferencias para el supervisor. Quién puede cortar lo dice el modelo
    * (`porQueNoCorta`, la misma regla que la acción); quién y cuándo cortó, el folio. Sin cantidades.
    */
@@ -1192,9 +1288,9 @@ export class Recuento13Service {
       faltan.length ? ((await trx('identity.users').whereIn('id', faltan).select('id', 'nombre', 'username')) as { id: string; nombre: string | null; username: string | null }[]).map((u) => [u.id, u.nombre ?? u.username]) : [],
     );
     const nombre = (id: string) => conocidos.get(id) ?? mas.get(id) ?? null;
-    const por_motivo: Record<MotivoPrevencion, number> = { reconteo_no_cuadra: 0, no_se_encontro: 0, sobrante: 0, corte: 0 };
+    const por_motivo: Diferencias13['prevencion']['por_motivo'] = { reconteo_no_cuadra: 0, no_se_encontro: 0, sobrante: 0, corte: 0 };
     const prev = modelo.enPrevencion();
-    for (const p of prev) por_motivo[p.motivo]++;
+    for (const p of prev) por_motivo[p.motivo] = (por_motivo[p.motivo] ?? 0) + 1;
     const no = uid ? modelo.porQueNoCorta(uid) : 'NO_PUEDE_CORTAR';
     const contandose = CONTABLES.includes(status);
     const cortado = !!f.recount_cutoff_at && !!f.recount_cutoff_by;
@@ -1205,6 +1301,67 @@ export class Recuento13Service {
       prevencion: { total: prev.length, por_motivo },
       calidad: calidad.map((c) => ({ user_id: c.persona, nombre: nombre(c.persona), revisados: c.revisados, aciertos: c.aciertos })),
     };
+  }
+
+  /**
+   * ⭐ `[ICR.RD7]` Nombre, SKU y lugar de cada renglón que pasó a Prevención; con `cantidades`, además la unidad (la
+   * nativa, del mismo resolvedor que el conteo) y lo recontado sin equivalencia tal cual. El lugar: donde se recontó;
+   * si no hubo reconteo, donde se capturó (sin las capturas deshechas). Una sola lectura para todos los renglones.
+   */
+  private async datosDePrevencion(
+    trx: Knex.Transaction,
+    countId: string,
+    warehouseId: string | null,
+    itemIds: string[],
+    tareas: readonly FilaDeTarea[],
+    cantidades: boolean,
+  ): Promise<Map<string, DatosDelRenglon13>> {
+    const ids = itemIds.filter((x) => UUID.test(x));
+    if (!ids.length) return new Map();
+    const { rows } = (await trx.raw(
+      `WITH lug AS (
+         SELECT r.item_id, CASE WHEN b.nivel IS NOT NULL AND ra.code IS NOT NULL THEN ra.code || ' · nivel ' || b.nivel ELSE COALESCE(b.code, ra.code) END AS lugar, 1 AS pri
+           FROM commercial.inventory_count_recounts r
+           LEFT JOIN commercial.warehouse_bins b ON b.id = r.bin_id
+           LEFT JOIN commercial.v_warehouse_racks ra ON ra.id = r.aisle_id
+          WHERE r.count_id = ? AND r.list = 'diferencia' AND r.item_id = ANY(?::uuid[])
+         UNION
+         SELECT l.item_id, CASE WHEN b.nivel IS NOT NULL AND ra.code IS NOT NULL THEN ra.code || ' · nivel ' || b.nivel ELSE COALESCE(b.code, ra.code) END, 2
+           FROM commercial.inventory_count_scan_log l
+           LEFT JOIN commercial.warehouse_bins b ON b.id = l.bin_id
+           LEFT JOIN commercial.v_warehouse_racks ra ON ra.id = l.aisle_id
+          WHERE l.count_id = ? AND l.item_id = ANY(?::uuid[]) AND l.capture_kind IS DISTINCT FROM 'undo'
+            AND NOT EXISTS (SELECT 1 FROM commercial.inventory_count_scan_log u WHERE u.count_id = l.count_id AND u.undoes_scan_uuid = l.scan_uuid)
+       )
+       SELECT i.id::text AS item_id, i.product_id::text AS product_id, p.nombre AS producto,
+              NULLIF(btrim(COALESCE(p.sku, i.product_sku)), '') AS sku,
+              COALESCE((SELECT array_agg(DISTINCT x.lugar ORDER BY x.lugar) FROM lug x
+                         WHERE x.item_id = i.id AND x.lugar IS NOT NULL
+                           AND x.pri = (SELECT min(y.pri) FROM lug y WHERE y.item_id = i.id AND y.lugar IS NOT NULL)), '{}') AS lugares
+         FROM commercial.inventory_count_items i
+         LEFT JOIN catalog.products p ON p.id = i.product_id
+        WHERE i.count_id = ? AND i.id = ANY(?::uuid[])`,
+      [countId, ids, countId, ids, countId, ids],
+    )) as { rows: { item_id: string; product_id: string | null; producto: string | null; sku: string | null; lugares: string[] | null }[] };
+    // Lo recontado sin equivalencia, de la nota de cada reconteo hecho (`[ICR.RD13]`).
+    const talCual = new Map<string, TalCual13[]>();
+    for (const t of tareas) {
+      if (t.list !== 'diferencia' || !t.item_id || t.qty_factor_source !== ORIGEN_SIN_EQUIVALENCIA) continue;
+      const x = sinEquivalenciaDeLaNota(t.note);
+      if (x) talCual.set(t.item_id, [...(talCual.get(t.item_id) ?? []), x]);
+    }
+    const unidades = new Map<string, string | null>();
+    const out = new Map<string, DatosDelRenglon13>();
+    for (const x of rows) {
+      let unidad: string | null = null;
+      if (cantidades) {
+        const k = `${x.product_id ?? ''}|${x.sku ?? ''}`;
+        if (!unidades.has(k)) unidades.set(k, await this.unidadNativa(trx, x.product_id, x.sku, warehouseId));
+        unidad = unidades.get(k) ?? null;
+      }
+      out.set(x.item_id, { producto: x.producto, sku: x.sku, lugares: x.lugares ?? [], unidad, tal_cual: talCual.get(x.item_id) ?? [] });
+    }
+    return out;
   }
 
   // ── `[ICR.13+13.F]` La firma del acta ───────────────────────────────────────────────────────────────────────
@@ -1221,6 +1378,7 @@ export class Recuento13Service {
     tieneClave: boolean,
     actaCumple: boolean,
     motorAlDia: boolean,
+    deDiferencias: boolean,
   ): Promise<Firma13> {
     const f = (await trx('commercial.inventory_counts as c')
       .leftJoin('identity.users as u', 'u.id', 'c.captain_user_id')
@@ -1253,7 +1411,9 @@ export class Recuento13Service {
         : !motorAlDia
           ? 'El sistema no ha terminado de repartir los recuentos: toca «Actualizar» en un minuto.'
           : !actaCumple
-            ? 'El acta todavía no cumple sus 5 condiciones.'
+            ? deDiferencias
+              ? 'Falta cerrar anaqueles, o terminar o cerrar el recuento.'
+              : 'El acta todavía no cumple sus 5 condiciones.'
             : null;
     return {
       firmada: false, firmado_por: null, firmado_en: null, como: null, puede_firmar: motivo === null, motivo, capitan,
@@ -1331,7 +1491,9 @@ export class Recuento13Service {
         cumple: acta.cumple,
         forced_reason: conSalvedades ? escritas : null,
         exactitud_inferior: acta.exactitud.inferior,
-        exactitud_meta: (rec.a.cfg.parametros ?? PARAMETROS_13_13).meta_exactitud, // la misma meta con que el modelo juzgó
+        // La misma meta con que el modelo juzgó. `[ICR.RD14]` El de diferencias no exige ninguna: se guarda 0, también en
+        // los folios que se abrieron con 0.95 en sus parámetros (si no, `ck_inv_acts_cumple` rechaza la firma).
+        exactitud_meta: rec.a.cfg.parametros?.flujo_diferencias === 1 ? 0 : (rec.a.cfg.parametros ?? PARAMETROS_13_13).meta_exactitud,
         exactitud_medida: acta.exactitud.medida,
         conditions: JSON.stringify(acta.condiciones),
         created_by: uid,
@@ -1785,7 +1947,7 @@ export class Recuento13Service {
     // mismo resolvedor que el conteo. `unit_label` del renglón no sirve: en un folio total se guarda NULL.
     // `[ICR.R2a]` Y las demás unidades en que se puede recontar, con el factor que `hacer` va a aplicar.
     const { nativa: unidad, unidades } = f['item_id']
-      ? await this.unidadesDeLaTarea(trx, (f['product_id'] as string) ?? null, (f['product_sku'] as string) ?? null, (f['warehouse_id'] as string) ?? null)
+      ? await this.unidadesDeLaTarea(trx, (f['product_id'] as string) ?? null, (f['product_sku'] as string) ?? null, (f['warehouse_id'] as string) ?? null, true, tipo === 'diferencia')
       : { nativa: null, unidades: [] as UnidadDeRecuento[] };
     const porProducto = tipo === 'dirigido' || tipo === 'tercer_conteo' || tipo === 'busqueda';
     const donde =
@@ -1870,7 +2032,13 @@ export class Recuento13Service {
       niveles,
       ir_a,
       tomada_desde: iso(f['taken_at'] as Date | null),
+      ...(tipo === 'diferencia' ? { counted_by_me: await this.loConto(trx, countId, texto('item_id'), texto('bin_id'), this.userId()) } : {}),
     };
+  }
+
+  /** `[ICR.FL.RD2]` ¿Esa persona anotó el producto en ese nivel en el primer conteo? */
+  private async loConto(trx: Knex.Transaction, countId: string, itemId: string | null, binId: string | null, uid: string): Promise<boolean> {
+    return !!(await trx('commercial.inventory_count_scan_log').where({ count_id: countId, item_id: itemId, bin_id: binId, slot: 'count_1', applied_by: uid }).first('scan_uuid'));
   }
 
   /**

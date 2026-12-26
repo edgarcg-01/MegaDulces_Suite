@@ -166,6 +166,32 @@ export async function leerAltasEscritas(db: Db): Promise<AltaEscrita[]> {
 }
 
 /**
+ * `[CAU.1.9]` El posible DUPLICADO de un cobro que la Suite registró: otro cobro vivo `U-A-7` en la misma sucursal, por el
+ * mismo importe (±50 centavos), fechado entre 3 días antes y 5 después del depósito, que la Suite NO escribió. Es lo que
+ * pasa cuando Crédito teclea en Kepler un depósito que la Suite ya registró (medido el 2026-12-22: el cobro 0000816 de
+ * Morelia Abastos repitió el 0000780, un solo depósito en el banco y dos CFDI de pago). Sólo para lo `escrito` y vivo.
+ */
+export const SQL_DUPLICADOS = `CASE WHEN w.status <> 'escrito' OR w.kepler_folio IS NULL THEN '[]'::jsonb ELSE coalesce((
+              SELECT jsonb_agg(jsonb_build_object(
+                       'folio', btrim(d.c6::text), 'cliente', btrim(d.c10),
+                       'cliente_nombre', (SELECT nullif(btrim(regexp_replace(coalesce(k.c3, ''), '[\\r\\n\\t]+', ' ', 'g')), '')
+                                            FROM kepler_ods.kdud k WHERE k.sucursal = d.sucursal AND btrim(k.c2) = btrim(d.c10)
+                                           ORDER BY (nullif(btrim(k.c3), '') IS NULL) LIMIT 1),
+                       'total', d.c16::float8, 'fecha', to_char(d.c9, 'YYYY-MM-DD'), 'capturado', to_char(d.c68, 'YYYY-MM-DD'))
+                     ORDER BY d.c6)
+                FROM kepler_ods.kdm1 d
+               WHERE d.sucursal = w.kepler_branch AND btrim(d.c1) = w.kepler_branch AND d.c2 = 'U' AND d.c3 = 'A' AND d.c4::text = '7'
+                 AND btrim(d.c43) <> 'C' AND btrim(d.c6::text) <> w.kepler_folio
+                 AND abs(d.c16::numeric - w.amount) < 0.5
+                 AND d.c9::date BETWEEN w.deposit_date - 3 AND w.deposit_date + 5
+                 AND NOT EXISTS (SELECT 1 FROM ${TABLA_ALTAS} o
+                                  WHERE o.kepler_branch = w.kepler_branch AND o.kepler_folio = btrim(d.c6::text))
+                 AND NOT EXISTS (SELECT 1 FROM kepler_ods.kdm1 c
+                                  WHERE c.sucursal = w.kepler_branch AND btrim(c.c1) = w.kepler_branch AND c.c2 = 'U' AND c.c3 = 'A'
+                                    AND c.c4::text = '7' AND btrim(c.c6::text) = w.kepler_folio AND btrim(c.c43) = 'C')
+            ), '[]'::jsonb) END`;
+
+/**
  * `[CAU.1.8]` «Escritas por la Suite»: TODO lo que la Suite intentó registrar en Kepler desde `desde` (por la fecha del
  * intento), salga como salga, lo más nuevo primero. Quién: `created_by` nulo es la Suite sola; si no, la persona del
  * botón. `timbrado` y `cancelado` los dice el ODS de Kepler, igual que en `leerAltasEscritas`.
@@ -186,7 +212,8 @@ export async function leerCobrosEscritos(db: Db, desde: string): Promise<CobroEs
                      WHERE p.sucursal = w.kepler_branch AND p.c2 = w.kepler_branch || 'UA0701' AND btrim(p.c3) = w.kepler_folio) END AS timbrado,
             w.kepler_folio IS NOT NULL AND EXISTS (SELECT 1 FROM kepler_ods.kdm1 h
                      WHERE h.sucursal = w.kepler_branch AND btrim(h.c1) = w.kepler_branch AND h.c2 = 'U' AND h.c3 = 'A'
-                       AND h.c4::text = '7' AND btrim(h.c6::text) = w.kepler_folio AND btrim(h.c43) = 'C') AS cancelado
+                       AND h.c4::text = '7' AND btrim(h.c6::text) = w.kepler_folio AND btrim(h.c43) = 'C') AS cancelado,
+            ${SQL_DUPLICADOS} AS duplicados
        FROM ${TABLA_ALTAS} w JOIN finance.bank_statement_lines l ON l.id = w.statement_line_id
       WHERE w.created_at >= (?::date)::timestamp AT TIME ZONE 'America/Mexico_City'
       ORDER BY coalesce(w.written_at, w.updated_at) DESC`,

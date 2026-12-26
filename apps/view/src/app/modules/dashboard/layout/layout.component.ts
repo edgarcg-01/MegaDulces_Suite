@@ -465,6 +465,11 @@ export class LayoutComponent implements OnInit, OnDestroy {
    * `[MKT.67]` (2026-12-03, pendiente del PM): ahora son Ranking · Acuerdos · Sell-out, cada una con su entrada.
    */
   private mktNavItems: NavItem[] = [
+    // `[PAM.1.5]` R1.1 El calendario del mes va primero: es donde converge el trabajo de Mercadotecnia.
+    {
+      label: 'Calendario', icon: 'pi pi-calendar', route: '/mkt/calendario',
+      anyOf: [Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR],
+    },
     // `[MKT.57]` Entra por /mkt: el inicio manda a la primera pantalla que la persona ve (el Ranking para
     // Mercadotecnia), no a /mkt/promotions, que está vacía.
     // `[MKT.67]` (2026-12-03, pendiente del PM): de «Promociones MKT» sólo queda el Ranking, y la entrada dice eso.
@@ -760,7 +765,9 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: 'Monitor en vivo', icon: 'pi pi-bolt',       route: '/tienda/live',     permission: Permission.STORE_LIVE_VER, movil: 2 },
         { label: 'Sucursales',      icon: 'pi pi-building',    route: '/tienda/branches', permission: Permission.STORE_LIVE_VER },
         { label: 'Ritmo del día',   icon: 'pi pi-chart-line', route: '/tienda/pace',     permission: Permission.STORE_LIVE_VER },
-        { label: 'Cajas abiertas',  icon: 'pi pi-inbox',      route: '/tienda/cajas',    permission: Permission.STORE_LIVE_VER },
+        // [MCP.71] D-71.9: la encargada abre aquí la caja de la ruta; con esa llave sola, la entrada también le aparece.
+        { label: 'Cajas abiertas',  icon: 'pi pi-inbox',      route: '/tienda/cajas',    permission: Permission.STORE_LIVE_VER,
+          anyOf: [Permission.STORE_LIVE_VER, Permission.PREVENTA_ABRIR_CAJA_KEPLER] },
         // `[FLT.11]` Va en Operación y no en Análisis: es captura de mostrador, se usa con el
         // cliente enfrente. `anyOf` porque la cajera sólo tiene CAPTURAR — con el gate en VER el
         // item no le aparecería en el menú, que es el mismo defecto que tuvo Caducidades.
@@ -783,8 +790,12 @@ export class LayoutComponent implements OnInit, OnDestroy {
           anyOf: [Permission.COMMERCIAL_EXPIRY_VER, Permission.COMMERCIAL_EXPIRY_CAPTURAR] },
         // [NAV.1] Etiquetas y Cambios de precio: una entrada, dos pestañas.
         { label: 'Etiquetas', icon: 'pi pi-tag', route: '/tienda/etiquetas', tabs: ETIQUETAS_TABS },
+        // `[PDV.QR]` El QR con que la encargada autoriza en la caja. Primero en su barra del celular SIN uso medido: Edgar lo pidió de acceso rápido (2026-12-23).
+        { label: 'Autorizar en caja', icon: 'pi pi-qrcode', route: '/tienda/autorizar', permission: Permission.STORE_POS_AUTORIZAR, movil: 0 },
         // `[PDV.AUT]` AUT.3 R2: el límite de efectivo de las cajas, para quien supervisa (DL2).
         { label: 'Límites de la gaveta', icon: 'pi pi-wallet', route: '/tienda/limites-gaveta', permission: Permission.STORE_POS_LIMITE_FIJAR },
+        // `[PDV.VAL]` R2: los pedidos de factura que dejan los clientes desde el QR del ticket, para quien factura en la sucursal.
+        { label: 'Facturas pedidas', icon: 'pi pi-file-edit', route: '/tienda/facturas-pedidas', permission: Permission.STORE_POS_FACTURA_ATENDER },
       ],
     },
   ];
@@ -855,6 +866,9 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: 'Crédito', icon: 'pi pi-address-book', route: '/finanzas/cartera',
           permission: Permission.FINANCE_RECEIVABLES_VER,
           anyOf: [Permission.FINANCE_RECEIVABLES_VER, Permission.FINANCE_COLLECTIONS_VER] },
+        // `[CAU.8.3]` Qué cobro de crédito ya está en el banco (Crédito, Tesorería, Dirección; D23).
+        { label: 'Depósitos', icon: 'pi pi-inbox', route: '/finanzas/credito/depositos',
+          permission: Permission.FINANCE_CREDITO_DEPOSITOS_VER },
       ],
     },
     {
@@ -1184,6 +1198,8 @@ export class LayoutComponent implements OnInit, OnDestroy {
     // sidebar con el mismo icono se leen como el mismo lugar.
     rutas: 'pi pi-directions',
     conteo: 'pi pi-qrcode',
+    // [SDB.1] Lo que sale de la bodega hacia el piso.
+    'salidas-bodega': 'pi pi-sign-out',
     control: 'pi pi-shield',
     'analisis-bi': 'pi pi-chart-line',
   };

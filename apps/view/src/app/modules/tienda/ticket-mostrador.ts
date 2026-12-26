@@ -39,7 +39,7 @@ export interface DatosTicketMostrador extends DatosTicketCaja {
 }
 
 /** El pie del ticket de práctica, corto para la letra chica: el de la opción B que vio Edgar. */
-export const PIE_PRACTICA_CORTO = 'Práctica: no es comprobante ni venta en Kepler.';
+export const PIE_PRACTICA_CORTO = 'Simulación: no es comprobante ni venta en Kepler.';
 
 /** Caracteres por renglón de la letra B: 56 donde la A da 42 (hoja de datos de la BSC10). */
 export const anchoChico = (ancho: number): number => Math.floor((ancho * 4) / 3);

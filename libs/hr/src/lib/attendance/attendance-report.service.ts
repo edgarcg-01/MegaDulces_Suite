@@ -226,6 +226,8 @@ export class HrAttendanceReportService {
     if (error) throw new BadRequestException(error);
     const q = this.quien();
     const fecha = b.effective_date ? String(b.effective_date) : hoyMexico();
+    // `[RH.33.1]` Antes del arranque del banco no cuenta: se dice en vez de guardarlo y que no se vea en el saldo.
+    if (fecha < HORAS_EXTRA_DESDE) throw new BadRequestException(`El banco de horas extra arrancó el ${HORAS_EXTRA_DESDE}: un ajuste con fecha anterior no cuenta. Usa una fecha desde ese día.`);
     return this.tk.run(this.tenantCtx.requireTenantId(), async (trx) => {
       const [r] = await trx('hr.overtime_adjustments').insert({
         tenant_id: this.tenantCtx.requireTenantId(), site_code: String(b.site_code).trim(), person_code: String(b.person_code).trim(),

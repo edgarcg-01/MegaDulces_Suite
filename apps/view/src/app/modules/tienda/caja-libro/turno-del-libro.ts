@@ -32,6 +32,8 @@ export interface TurnoDelLibro {
   retiros: RetiroDelTurno[];
   /** Efectivo que se quedó en la gaveta por los tickets cobrados: lo aplicado en efectivo (el cambio ya va descontado). */
   efectivo_cobrado: number;
+  /** `[PDV.SEG]` D9 — Lo que salió de la gaveta al devolver tickets pagados en efectivo (`ticket_devuelto.payload.efectivo`). */
+  efectivo_devuelto: number;
   /** `[PDV.AUT]` AUT.3 (DL4): el límite de gaveta que regía al abrir el turno; null si no había (o es anterior a AUT.3). */
   limite: LimiteDelTurno | null;
 }
@@ -56,13 +58,17 @@ export function turnoDelLibro(eventos: readonly EventoCaja[]): TurnoDelLibro | n
   const fondo = numero((ab.payload as { fondo?: unknown }).fondo);
   if (Number.isNaN(fondo)) throw new Error('El turno ' + ab.seq + ' no dice su fondo.');
   const limite = limiteDelActo((ab.payload as { limite_gaveta?: unknown }).limite_gaveta);
-  const t: TurnoDelLibro = { seq: ab.seq, abierto_at: ab.occurred_at, cajera: ab.actor, fondo, retiros: [], efectivo_cobrado: 0, limite };
+  const t: TurnoDelLibro = { seq: ab.seq, abierto_at: ab.occurred_at, cajera: ab.actor, fondo, retiros: [], efectivo_cobrado: 0, efectivo_devuelto: 0, limite };
   for (const e of orden.slice(i + 1)) {
     if (e.kind === 'retiro') {
       const p = e.payload as { folio?: unknown; monto?: unknown };
       const monto = numero(p.monto);
       if (Number.isNaN(monto)) throw new Error('El retiro ' + e.seq + ' no dice su monto.');
       t.retiros.push({ folio: String(p.folio ?? ''), monto, at: e.occurred_at });
+    } else if (e.kind === 'ticket_devuelto') {
+      const d = numero((e.payload as { efectivo?: unknown }).efectivo ?? 0);
+      if (Number.isNaN(d)) throw new Error('La devolución ' + e.seq + ' no dice cuánto efectivo salió.');
+      t.efectivo_devuelto = r2(t.efectivo_devuelto + d);
     } else if (e.kind === 'ticket_cerrado') {
       const pagos = ((e.payload as { pagos?: unknown }).pagos ?? []) as { forma?: unknown; aplicado?: unknown }[];
       for (const p of pagos) {
@@ -76,9 +82,9 @@ export function turnoDelLibro(eventos: readonly EventoCaja[]): TurnoDelLibro | n
   return t;
 }
 
-/** Lo que debe haber en la gaveta: fondo + efectivo cobrado − retiros. */
-export function esperadoEnGaveta(t: Pick<TurnoDelLibro, 'fondo' | 'efectivo_cobrado' | 'retiros'>): number {
-  return r2(t.fondo + t.efectivo_cobrado - t.retiros.reduce((a, x) => a + x.monto, 0));
+/** Lo que debe haber en la gaveta: fondo + efectivo cobrado − efectivo devuelto − retiros. */
+export function esperadoEnGaveta(t: Pick<TurnoDelLibro, 'fondo' | 'efectivo_cobrado' | 'retiros'> & { efectivo_devuelto?: number }): number {
+  return r2(t.fondo + t.efectivo_cobrado - (t.efectivo_devuelto ?? 0) - t.retiros.reduce((a, x) => a + x.monto, 0));
 }
 
 /**

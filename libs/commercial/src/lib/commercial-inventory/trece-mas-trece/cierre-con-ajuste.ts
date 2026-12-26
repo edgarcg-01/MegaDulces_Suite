@@ -146,6 +146,7 @@ const QUE_P: Readonly<Record<string, string>> = {
   prevencion_no_se_encontro: 'Kepler lo tiene y nadie lo encontró',
   prevencion_sobrante: 'sobrante, Kepler no lo tenía',
   prevencion_corte: 'no se recontó antes de cerrar el recuento',
+  prevencion_sin_equivalencia: 'se recontó en una unidad sin equivalencia',
 };
 
 const pct = (x: number): string => String(Math.round(x * 100));

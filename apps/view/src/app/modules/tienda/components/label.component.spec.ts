@@ -305,7 +305,9 @@ describe('LabelComponent · lo que sale impreso', () => {
         ],
       });
       expect(txts()).toContain('Paquete 12 piezas');
-      expect(txts()).toContain('Caja 144 piezas');
+      // `[ETQ-CAJA.1]` D2 (Edgar, 2026-12-19): con paquete, la caja dice cuántos PAQUETES trae.
+      // Antes decía «Caja 144 piezas».
+      expect(txts()).toContain('Caja 12 paquetes');
     });
 
     it('⛔ NEGATIVA: sin presentación base el factor NO se inventa una unidad en la que contarse', async () => {
@@ -863,8 +865,10 @@ describe('LabelComponent · lo que sale impreso', () => {
         // medido: la promo no sale de su presentación), así que por unidad queda por encima del
         // hero — pero el renglón no promete ser el mejor precio, dice cuánto cuesta la caja.
         expect(tierTxts().some((t) => t.includes('1,331.14'))).toBe(true);
-        // ⭐ Y la caja se rotula CAJA, con SU contenido — no "Caja 6 paquetes" armado en el HTML.
-        expect(tierTxts().some((t) => /Caja\s*1\.8 kg/.test(t))).toBe(true);
+        // ⭐ Y la caja se rotula CAJA con lo que dice SU presentación, no con un texto armado en el HTML.
+        // `[ETQ-CAJA.1]` D1 (Edgar, 2026-12-19): con base paquete, eso es cuántos paquetes trae
+        // (el factor del ERP). Antes decía «Caja 1.8 kg», un peso sacado del nombre.
+        expect(tierTxts().some((t) => /Caja\s*6 paquetes/.test(t))).toBe(true);
       });
 
       it('`[ETQ-AIDA.2]` la CONDICIÓN viaja pegada al número, con su unidad', async () => {

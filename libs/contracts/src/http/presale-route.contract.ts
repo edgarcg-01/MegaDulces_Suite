@@ -124,8 +124,12 @@ export interface RouteBatchDetail {
 }
 
 export interface RouteBatchFinishRequest {
-  /** Uno por cada producto del pedido global: cuánto se encontró, en la `unit` del producto. */
-  products: Array<{ product_id: string; picked: number }>;
+  /**
+   * Uno por cada producto del pedido global: cuánto se encontró, en la `unit` del producto. `[MCP.43]` Lo que quedó
+   * corto lleva su porqué (`reason`, clave de `MOTIVOS_SURTIDO`; `reason_note` con «Otro motivo»): se copia a cada
+   * pedido que el reparto recorta. Hasta el 2026-12-09 el surtido por ruta quitaba y recortaba sin motivo.
+   */
+  products: Array<{ product_id: string; picked: number; reason?: string | null; reason_note?: string | null }>;
 }
 
 /** Una bolsa: lo que quedó en un pedido después de repartir. */

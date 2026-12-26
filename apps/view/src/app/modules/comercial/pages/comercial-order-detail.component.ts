@@ -19,6 +19,7 @@ import { MetricStripComponent, MetricStripItem } from '../../../shared/component
 import { LogisticaService, Shipment, ShipmentStatus } from '../../logistica/logistica.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
+import type { PresaleSuspectedTicket } from '@megadulces/contracts';
 
 @Component({
   selector: 'app-comercial-order-detail',
@@ -528,7 +529,7 @@ export class ComercialOrderDetailComponent {
     });
   }
 
-  private runTransition(action: 'confirm' | 'approve' | 'fulfill' | 'cancel', id: string): void {
+  private runTransition(action: 'confirm' | 'approve' | 'fulfill' | 'cancel', id: string, ticketRevisado = false): void {
     this.actioning.set(true);
     const obs =
       action === 'confirm'
@@ -537,7 +538,7 @@ export class ComercialOrderDetailComponent {
         ? this.api.approveOrder(id)
         : action === 'fulfill'
         ? this.api.fulfillOrder(id)
-        : this.api.cancelOrder(id);
+        : this.api.cancelOrder(id, undefined, ticketRevisado);
     obs.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         this.actioning.set(false);
@@ -546,10 +547,31 @@ export class ComercialOrderDetailComponent {
       },
       error: (err) => {
         this.actioning.set(false);
+        // [MCP.72.1] Puede que ya esté cobrado y nadie haya ligado su ticket: lo decide quien cancela, viéndolo.
+        if (action === 'cancel' && err?.error?.code === 'ticket_posible' && !ticketRevisado) {
+          this.preguntarPorTicket(id, err.error.tickets ?? []);
+          return;
+        }
         const detail = err?.error?.message || 'No se pudo aplicar el cambio';
         this.toast.add({ severity: 'error', summary: 'Error', detail });
       },
     });
+  }
+
+  private preguntarPorTicket(id: string, tickets: PresaleSuspectedTicket[]): void {
+    const lista = tickets
+      .map((t) => `${t.folio_digital} del ${t.fecha.split('-').reverse().join('/')} por ${Number(t.total).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })}`)
+      .join(' · ');
+    // Al cerrar el primer diálogo, PrimeNG todavía está limpiándolo: el segundo se abre en la siguiente vuelta.
+    setTimeout(() => this.confirm.confirm({
+      header: '¿Este pedido ya se cobró?',
+      message: `El cliente tiene ${tickets.length === 1 ? 'este ticket' : 'estos tickets'} en Kepler con productos del pedido: ${lista}. Si es su cobro, no lo canceles: va por devolución.`,
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'No es su cobro, cancelar pedido',
+      rejectLabel: 'Conservar pedido',
+      acceptButtonStyleClass: 'p-button-danger',
+      accept: () => this.runTransition('cancel', id, true),
+    }));
   }
 
   /** FE.5 — emite/timbra el CFDI nominativa del pedido entregado (fallback manual). */

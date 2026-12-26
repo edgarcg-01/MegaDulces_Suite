@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, ViewChild, computed, input, model, output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { nombreDeUnidad } from '../pages/conteo-niveles';
 import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, esCeroTecleado, nativaDe, numeroDeLaCantidad, presentacionDeLaUnidad, SI_NO_HAY, type UnidadContable } from './cantidad-contada.logic';
 
 /**
@@ -7,7 +8,7 @@ import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, esCeroTecleado, n
  * (ley 9, [MET.PRECEDENTE.4]).
  *
  * Lleva el campo del número, la unidad en botones (el rótulo de Contar) y la cuenta en la unidad del producto
- * («3 cja × 24 = 72 pza», D22), con el factor que el servidor va a aplicar. Quien la usa pone la pregunta y decide qué
+ * («3 cajas × 24 = 72 piezas», D22), con el factor que el servidor va a aplicar. Quien la usa pone la pregunta y decide qué
  * hacer al terminar (`listo`, o `tecla` si la pantalla vigila el lector); la pieza no envía nada.
  *
  * - Teclado numérico (`inputmode`), decimal sólo si la unidad lo admite (el kg). Con el teclado de la app
@@ -34,7 +35,8 @@ import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, esCeroTecleado, n
       @if (conBotones()) {
         <button type="button" class="cc-paso" tabindex="-1" aria-label="Restar 1" (mousedown)="$event.preventDefault()" (click)="paso(-1)"><i class="pi pi-minus" aria-hidden="true"></i></button>
       }
-      <input #campo type="text" [id]="idCampo()" [attr.inputmode]="!tecladoDelSistema() ? 'none' : admiteDecimales() ? 'decimal' : 'numeric'"
+      <!-- [ICR.FL.E3] «search» no busca nada: con «text», Chrome de Android pone encima del teclado su franja de llaves y tarjetas (64 px) y «Anotar» queda tapado. Medido en una PDA. -->
+      <input #campo type="search" role="textbox" [id]="idCampo()" [attr.inputmode]="!tecladoDelSistema() ? 'none' : admiteDecimales() ? 'decimal' : 'numeric'"
              [attr.pattern]="admiteDecimales() ? null : '[0-9]*'" enterkeyhint="done" autocomplete="off"
              [class]="'cc-num ' + claseDelCampo()" [ngModel]="cantidad()" (ngModelChange)="cantidad.set($event)"
              (focus)="seleccionar()" (click)="seleccionar()" (keydown)="tecla.emit($event)" (keydown.enter)="listo.emit()"
@@ -52,7 +54,7 @@ import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, esCeroTecleado, n
         <ng-content select="[ccOtra]" />
       </div>
     }
-    @if (conNoHay()) {
+    @if (ofreceNoHay()) {
       <button type="button" class="cc-nohay" [disabled]="noHayDeshabilitado()" (click)="noHay.emit()">
         <i class="pi pi-ban" aria-hidden="true"></i> No hay
       </button>
@@ -62,18 +64,22 @@ import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, esCeroTecleado, n
       <p class="cc-aviso" [id]="idAviso" role="status">{{ a }}</p>
     }
     @if (cuentaAparte(); as t) {
-      <p class="cc-cuenta" [id]="idEquivale"><b>{{ t }}</b></p>
+      <p class="cc-cuenta" [class.cc-solo-lector]="!cuentaVisible()" [id]="idEquivale"><b>{{ t }}</b></p>
     } @else if (cuenta(); as c) {
-      <p class="cc-cuenta" [id]="idEquivale">{{ c.operacion }} <b>{{ c.total }}</b><span class="cc-pregunta">{{ c.pregunta }}</span></p>
+      <p class="cc-cuenta" [class.cc-solo-lector]="!cuentaVisible()" [id]="idEquivale">{{ c.operacion }} <b>{{ c.total }}</b><span class="cc-pregunta">{{ c.pregunta }}</span></p>
     } @else if (presentacion()) {
-      <p class="cc-equivale" [id]="idEquivale">{{ presentacion() }}</p>
+      <p class="cc-equivale" [class.cc-solo-lector]="!cuentaVisible()" [id]="idEquivale">{{ presentacion() }}</p>
     }
   `,
   styles: [
     `
       :host { display: block; }
+      /* [ICR.FL.C1] La cuenta la sigue leyendo el lector de pantalla aunque no se pinte (la pantalla la dice en su botón). */
+      .cc-solo-lector { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
       .cc-et { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-bold, 700); color: var(--text-main); }
       .cc-fila { display: flex; gap: var(--sp-2); align-items: stretch; }
+      .cc-num { appearance: textfield; }
+      .cc-num::-webkit-search-cancel-button { display: none; }
       .cc-num {
         flex: 1 1 auto; min-width: 0; min-height: 52px; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--fg-2); border-radius: var(--r-md);
         background: var(--card-bg); color: var(--text-main); text-align: center; font-family: var(--font-mono); font-variant-numeric: tabular-nums;
@@ -137,6 +143,15 @@ export class CantidadContadaComponent {
   readonly conOtra = input(false);
   /** Una cuenta que arma la pantalla (la mixta: «3 cajas + 2 piezas = 74 pza»), en lugar de la de una unidad. */
   readonly cuentaAparte = input<string | null>(null);
+  /** `[ICR.RD13]` Cuántos botones de unidad caben (Contar: 3 y su «Otra»; Recontar: todas). */
+  readonly maximoDeBotones = input(3);
+  /** `[ICR.RD.M5]` Los botones dicen la unidad con su nombre («Caja», «Pieza»), siempre igual; la presentación va en la cuenta. */
+  readonly nombreCompleto = input(false);
+  /**
+   * `[ICR.FL.C1]` `false`: la cuenta («3 cajas × 24 = 72 piezas») no se pinta, porque la pantalla ya la dice en su botón
+   * («Anotar 3 cajas = 72 piezas»); el lector de pantalla la sigue leyendo como descripción del campo.
+   */
+  readonly cuentaVisible = input(true);
   /** `false` mientras la pantalla tiene abierto su selector completo («Otra»): ningún botón se marca. */
   readonly marcarBoton = input(true);
   /** La pieza dice «Sólo números enteros» si lo tecleado no se puede guardar (Recontar lo dice por su cuenta). */
@@ -167,7 +182,16 @@ export class CantidadContadaComponent {
   readonly idAviso = `cc-aviso-${this.num}`;
   readonly idCampo = computed(() => this.idDelCampo() ?? `cc-num-${this.num}`);
 
-  readonly botones = computed(() => botonesDeLaPieza(this.unidades(), this.usadas(), this.conOtra()));
+  readonly botones = computed(() => {
+    const bs = botonesDeLaPieza(this.unidades(), this.usadas(), this.conOtra(), this.maximoDeBotones());
+    if (!this.nombreCompleto()) return bs;
+    return bs.map((b) => {
+      const n = nombreDeUnidad(b.unit, 1);
+      return n ? { ...b, etiqueta: n.charAt(0).toUpperCase() + n.slice(1) } : b;
+    });
+  });
+  /** `[ICR.FL.E2]` Con una cantidad escrita, «No hay» se contradice con ella y empuja «Anotar» debajo del teclado: se quita. */
+  readonly ofreceNoHay = computed(() => this.conNoHay() && !((numeroDeLaCantidad(this.cantidad(), this.admiteDecimales()) ?? 0) > 0));
   readonly unidadElegida = computed(() => this.unidad() ?? nativaDe(this.unidades())?.unidad ?? null);
   readonly numero = computed(() => numeroDeLaCantidad(this.cantidad(), this.admiteDecimales()));
   readonly noValido = computed(() => !!String(this.cantidad() ?? '').trim() && this.numero() === null);

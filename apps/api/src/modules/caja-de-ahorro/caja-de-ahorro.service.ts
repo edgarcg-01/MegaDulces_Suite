@@ -33,6 +33,7 @@ import { TenantContextService, TenantKnexService } from '@megadulces/platform-co
 import {
   CONCEPTOS_DE_CAJA_DE_AHORRO,
   REPO_NOMINA_VIGENTE,
+  ESTADOS_VIGENTES_DE_NOMINA,
   SQL_REPO_VIGENTE,
   derivarSemanaDeAhorro,
   sabadoDeLaSemana,
@@ -67,7 +68,7 @@ import type {
   ResultadoDeSemanaHttp, ReversoDeSemanaHttp, SemanaDeAhorroHttp, SemanaEnLaBandejaHttp,
   AhorradorEnPadronHttp, AhorradorHttp, MovimientoDeAhorradorHttp, PadronDeAhorradoresHttp,
   SocioHttp, PadronDelFondoHttp, ContrasteHttp, ContrasteDeSemanaHttp, ResultadoDelPadronHttp,
-  EstadoDeSocioHttp, PorInscribirHttp,
+  EstadoDeSocioHttp, PorInscribirHttp, PersonaDeNominaHttp,
   LibroDeCajaDeAhorroHttp, LibroDelAhorradorHttp, MovimientoEnElLibroHttp,
   BandejaDeEnviosHttp, EnvioDeLaSemanaHttp, SalidaCandidataHttp, ResultadoDeEnvioHttp, MotivoDeRechazoDelEnvioHttp,
 } from '@megadulces/contracts';
@@ -872,10 +873,17 @@ export class CajaDeAhorroService {
     return rows.length && rows[0].full_name ? String(rows[0].full_name) : null;
   }
 
-  /** Arma lo que ve la pantalla a partir de las tres piezas. `hoy` fija qué vigencia rige. */
+  /**
+   * Arma lo que ve la pantalla a partir de las tres piezas. `hoy` fija qué vigencia rige.
+   * ⛔ `[CAH.1.0e]` Quien se inscribe HOY para entrar el 2 de enero no tiene nada vigente hoy: leer
+   * a `hoy` pintaba «Cuota —» en las 95 altas de la semana previa al arranque, como si la cuota no se
+   * hubiera guardado. Para quien todavía no entra, rige el día en que entra (y la pantalla dice «desde»).
+   * El padrón (`verPadronDelFondo`) hace lo mismo en SQL con `greatest(hoy, joined_on)`.
+   */
   private aSocioHttp(p: { socio: Socio; cuotas: Cuota[]; tramos: TramoDeEstado[] }, nombre: string, hoy: string): SocioHttp {
-    const tramo = p.socio.leftOn ? null : estadoVigenteA(hoy, p.tramos);
-    const cuota = p.socio.leftOn ? null : cuotaVigenteA(hoy, p.cuotas);
+    const rige = p.socio.joinedOn > hoy ? p.socio.joinedOn : hoy;
+    const tramo = p.socio.leftOn ? null : estadoVigenteA(rige, p.tramos);
+    const cuota = p.socio.leftOn ? null : cuotaVigenteA(rige, p.cuotas);
     return {
       employeeCode: p.socio.employeeCode, nombre, memberNo: p.socio.memberNo,
       joinedOn: p.socio.joinedOn, leftOn: p.socio.leftOn, leftReason: p.socio.leftReason,
@@ -923,11 +931,24 @@ export class CajaDeAhorroService {
       }
       // ⛔ No se inscribe a quien la nómina no conoce: la cuota se descuenta del recibo, así que
       //    sin recibo el alta sería una promesa que nadie puede cumplir.
-      const nombre = await this.nombreDeNomina(trx, empleado);
+      const { rows: enNomina } = await trx.raw(
+        `SELECT full_name, status FROM contpaqi_ods.v_nomina_empleado WHERE employee_code = ? LIMIT 1`, [empleado]);
+      const nombre = enNomina[0]?.full_name ? String(enNomina[0].full_name) : null;
       if (!nombre) {
         throw new UnprocessableEntityException({
           codigo: 'no_esta_en_nomina',
           mensaje: `«${empleado}» no aparece en la nómina, y la cuota se descuenta del recibo. Verifica la clave de la persona.`,
+        });
+      }
+      // ⛔ `[CAH.1.0e]` Ni a quien la nómina tiene de baja: ya no le llega recibo del que descontar.
+      //    Hasta el 2026-12-23 sólo se miraba que la clave existiera, y de las 1,750 claves de la
+      //    nómina 1,520 son bajas. Se rechaza lo que la nómina DICE que no es vigente; un estado
+      //    vacío no se toma por baja (medido ese día: las 1,750 filas lo traen, sólo A, B o R).
+      const estado = enNomina[0]?.status == null ? '' : String(enNomina[0].status).trim();
+      if (estado && !ESTADOS_VIGENTES_DE_NOMINA.includes(estado)) {
+        throw new UnprocessableEntityException({
+          codigo: 'baja_en_nomina',
+          mensaje: `${nombre} está dada de baja en la nómina: ya no tiene recibo del que descontar la cuota.`,
         });
       }
 
@@ -1071,10 +1092,10 @@ export class CajaDeAhorroService {
            LEFT JOIN contpaqi_ods.v_nomina_empleado e ON e.employee_code = m.employee_code
            LEFT JOIN hr.savings_member_quotas q
                   ON q.member_id = m.id AND q.deleted_at IS NULL
-                 AND daterange(q.valid_from, coalesce(q.valid_to, 'infinity'::date), '[]') @> ?::date
+                 AND daterange(q.valid_from, coalesce(q.valid_to, 'infinity'::date), '[]') @> greatest(?::date, m.joined_on)
            LEFT JOIN hr.savings_member_periods p
                   ON p.member_id = m.id AND p.deleted_at IS NULL
-                 AND daterange(p.valid_from, coalesce(p.valid_to, 'infinity'::date), '[]') @> ?::date
+                 AND daterange(p.valid_from, coalesce(p.valid_to, 'infinity'::date), '[]') @> greatest(?::date, m.joined_on)
           WHERE m.deleted_at IS NULL
           ORDER BY m.member_no`, [hoy, hoy]);
 
@@ -1131,6 +1152,21 @@ export class CajaDeAhorroService {
         }));
       }
 
+      // ⭐ `[CAH.1.0e]` La lista de la que se escoge al inscribir: quien trabaja hoy aquí y no es
+      //    socio. Inscribirse parte de la nómina, no del recibo (Edgar, 2026-12-23): quien entra al
+      //    ciclo nuevo todavía no tiene descuento. ~230 personas en prod, una fila por clave.
+      const { rows: vigentes } = await trx.raw(
+        `SELECT e.employee_code, e.full_name
+           FROM contpaqi_ods.v_nomina_empleado e
+          WHERE e.status = ANY(?::text[]) AND e.full_name IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM hr.savings_members m
+                             WHERE m.employee_code = e.employee_code AND m.deleted_at IS NULL AND m.left_on IS NULL)
+          ORDER BY e.full_name, e.employee_code`,
+        [[...ESTADOS_VIGENTES_DE_NOMINA]]);
+      const nominaSinInscribir: PersonaDeNominaHttp[] = (vigentes as Record<string, string>[]).map((f) => ({
+        employeeCode: String(f['employee_code']), nombre: String(f['full_name']),
+      }));
+
       return {
         socios,
         activos: socios.filter((s) => !s.leftOn).length,
@@ -1139,6 +1175,7 @@ export class CajaDeAhorroService {
         descuentanSinSerSocios: porInscribir.length,
         ventana,
         porInscribir,
+        nominaSinInscribir,
       };
     });
   }

@@ -6,7 +6,7 @@ import { destinoDelInventario } from './destino-del-inventario';
  * productos del seguimiento a su nombre, «Mi trabajo» la mandaba al conteo y nunca veía su lista.
  */
 describe('destinoDelInventario', () => {
-  const nada = { conteo: null, recuento: null, seguimiento: false };
+  const nada = { tarjeta: null, seguimiento: false };
 
   it('con el seguimiento a su nombre y nada más, entra a buscar y recontar', () => {
     expect(destinoDelInventario({ ...nada, seguimiento: true })).toEqual(['/almacen/inventory/seguimiento']);
@@ -16,12 +16,8 @@ describe('destinoDelInventario', () => {
     expect(destinoDelInventario(nada)).toBeNull();
   });
 
-  it('un conteo vivo va antes que el seguimiento, que dura días', () => {
-    expect(destinoDelInventario({ conteo: 'INV-1', recuento: null, seguimiento: true })).toEqual(['/almacen/inventory/count']);
-  });
-
-  it('el recuento del folio va antes que el seguimiento', () => {
-    expect(destinoDelInventario({ conteo: null, recuento: { id: 'f1', recuenta: true }, seguimiento: true })).toEqual(['/almacen/inventory/recuento']);
-    expect(destinoDelInventario({ conteo: null, recuento: { id: 'f1', recuenta: false }, seguimiento: true })).toEqual(['/almacen/inventory/sessions', 'f1', 'trece']);
+  // Qué puerta es la del folio (contar, recontar o el panel) lo prueba `tarjeta-del-inventario.spec.ts`.
+  it('la tarjeta del folio vivo va antes que el seguimiento, que dura días', () => {
+    expect(destinoDelInventario({ tarjeta: ['/almacen/inventory/recuento'], seguimiento: true })).toEqual(['/almacen/inventory/recuento']);
   });
 });

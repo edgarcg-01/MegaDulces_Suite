@@ -1811,3 +1811,79 @@ cuenta del proveedor», porque el padrón que ese rótulo sugiere cubre el 1.8 %
 
 **NO MEDIDO:** si las cuentas que el OCR leyó son correctas —para saberlo hay que mirar los PDF, no la base—, cuántos de
 los 213 siguen activos, y cuánto del dinero de los 42 se paga por un convenio o domiciliación que no necesita cuenta.
+
+## Addendum — `AUD-DAT.47`: en 406 productos el costo de la ficha lleva el IEPS en unas sucursales y no en otras, y la mayoría tiene el que no cuadra con el precio (2026-12-20)
+
+**Cómo salió.** En la fase CPK (`[CPK.0]`, la Suite escribe costos y precios en Kepler) se iba a emparejar las fichas
+distintas entre sucursales con la mayoría de las nueve como árbitro. Antes se midió si la mayoría cuadra con el precio.
+
+**Medido el 2026-12-20 en prod, sólo lectura** (`system_identifier` 7688376744939610156, `kepler_ods.kdii` de las 9
+sucursales y `analytics.kepler_ficha_history`):
+
+| Qué | Resultado |
+|---|---|
+| Productos que viven en las 9 con costo (`c77`) distinto entre sucursales | 419 |
+| … que difieren exactamente en 8 %, el IEPS | **406**, 37 de ellos con venta en 30 días |
+| Fichas de esos 406 con el costo **sin** IEPS que reproducen su precio (`c90` = costo × (1 + markup) × impuestos incluidos) | **1,021 de 1,021** |
+| Fichas con el costo **con** IEPS que lo reproducen | **0 de 2,633** |
+| Productos del catálogo con precio base distinto entre sucursales | 24: el precio está parejo; lo que se aparta es el costo |
+| Cambios de costo de una sola sucursal en 60 días (sin el mismo cambio central visto otro día) | 234; **159 son exactamente el costo entre 1.08** |
+
+**Lo que quiere decir:**
+- **El precio está bien y el costo no.** La fórmula de Kepler supone el costo sin impuestos y le suma el IEPS al
+  precio. En esos 406 productos, unas 6.5 de cada 9 fichas guardan el costo con el IEPS dentro.
+- **Todo lo que lee `c77` de esas fichas ve un costo 8 % más alto que el que usó el precio:**
+  - el margen y los avisos de «precio bajo su margen» de la Suite;
+  - la valuación del inventario cuando falta `kdik`;
+  - las comisiones de ruta vecinal (cantidad × `c77`);
+  - el factor que se deriva del costo.
+- **Alguien está corrigiendo sucursal por sucursal**, sin dueño ni registro: son los 159 ajustes entre 1.08.
+
+Es la ley 2: el costo de la ficha no dice si lleva IEPS.
+
+**Toca a `[CPK]` D7:** el árbitro del emparejamiento no puede ser la mayoría. Tiene que ser el costo que reproduce el
+precio, con el visto de Contabilidad sobre si el costo de la ficha lleva IEPS (D10 de la fase).
+
+**NO MEDIDO:**
+- por qué camino entra el costo con IEPS: la lista del proveedor, una entrada de compra o una corrección masiva de
+  fichas;
+- quién hace los ajustes entre 1.08;
+- el efecto en pesos sobre la valuación y las comisiones.
+
+## Addendum — `AUD-DAT.48`: el gasto que escribe la Suite no suma sus «cargos sin IVA» al acumulado del acreedor, y cancelarlo a mano lo deja en negativo (2026-12-23)
+
+**Cómo salió.** En R0 de `[PGP.265]` (cancelar desde la Suite el gasto `X-A-10`), Edgar midió en el Kepler vivo qué
+deshace una cancelación hecha a mano. Todo cuadró con lo que escribe la Suite, salvo una columna de `kdxg` que Kepler
+restó y que la Suite nunca había sumado.
+
+**Medido el 2026-12-23 en prod, sólo lectura** (`system_identifier` 7688376744939610156, `kepler_ods.kdxg` y
+`kepler_ods.kdxe` de las 9 sucursales, 2026):
+
+| Qué | Resultado |
+|---|---|
+| Acreedores-mes con sólo gastos capturados a mano: `kdxg` `c10 + mes` = total − IVA (`kdxe.c11 − c13`) | **281 de 283** |
+| Acreedores-mes con sólo gastos escritos por la Suite: esa columna en cero | **61 de 62** |
+| Acreedores-mes con sólo pagos: suben los abonos `c35`–`c46` y nada más | 446 de 447 |
+| Gastos vivos escritos por la Suite (noviembre y diciembre) que no sumaron su cifra | **901** |
+| Acreedores con un gasto de la Suite cancelado a mano en diciembre que quedaron con `c22` en negativo | **7 de 7** (8 gastos) |
+| Otros acreedores con `c22` en negativo, sin ningún gasto cancelado en diciembre | 12: otra causa, no medida |
+
+**Lo que quiere decir:**
+- `kdxg` `c11`–`c22` son los **cargos sin IVA de cada mes**. El escritor del gasto (`[PGP.123]` G.7,
+  `kepler-gasto-sink.adapter.ts`) sólo sube los cargos con IVA (`c47`–`c58`) y las fechas. El mapa de `kdxg` en
+  `ERP_KEPLER.md` nombraba abonos y cargos, pero no este juego.
+- La deuda y la cuenta por pagar cuadran. Lo que queda corto es una estadística de Kepler por acreedor y por mes.
+- Cada gasto de la Suite que una persona cancela en Kepler deja a su acreedor **por debajo de cero** en esa columna.
+
+Es la ley 4: el acumulado no tenía su testigo contra los documentos.
+
+**Toca a `[PGP.265]` D8:** arreglar el escritor y que la cancelación desde la Suite deshaga exactamente lo que escribió.
+**D8b:** antes de corregir el pasado, preguntar a Contabilidad si algún reporte la usa.
+
+**Estado (2026-12-23):** D8 está probado y ensayado en la 05, sin desplegar: el escritor suma esa columna y el vale guarda cuánto
+(`finance.expense_proofs.kepler_expense_net_amount`). El hallazgo sigue abierto hasta verlo en un gasto real y resolver D8b.
+
+**NO MEDIDO:**
+- qué reporte o proceso de Kepler lee `c11`–`c22`;
+- de dónde vienen los otros 12 negativos;
+- qué es `c23`–`c34`.

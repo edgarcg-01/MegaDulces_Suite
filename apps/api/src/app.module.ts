@@ -23,7 +23,7 @@ import { CatalogsModule } from '@megadulces/trade';
 // Fase K — AI product match en captures wizard paso 5.
 import { AiProductMatcherModule, BusinessDefinitionsModule, BuzonesAdminModule, ChecklistsModule, WorkOrdersModule } from '@megadulces/platform-core';
 // Fase V — OCR del ticket del vendedor (Claude Haiku vision + matcher).
-import { TicketExtractorModule, CommercialCustomersModule, CommercialWarehousesModule, CommercialPricingModule, CommercialProfitabilityModule, CommercialStandardCostModule, CommercialCommissionsModule, CommercialRouteProfitModule, CommercialInventoryModule, CommercialReceivingModule, CommercialExpiryReviewsModule, CommercialStockoutsModule, CommercialPosVoidsModule, CommercialPosModule, CommercialPromoAgreementsModule, CommercialPromoSelloutModule, MktRankingModule, CommercialReplenishmentModule, CommercialMovementsModule, CommercialLabelsModule, CommercialSalesDocumentsModule, CommercialBiAlmacenModule, CommercialTicketsModule, EntityRefModule, CommercialOrdersModule, CommercialPaymentsModule, CommercialHomeDeliveryModule, CommercialRiderLiquidationModule, CommercialPickingModule, WarehouseOrdersModule, WarehouseLocationsModule, PresaleControlModule, PresalePickingModule, NewCustomersKeplerModule, CustomerOnboardingModule, ProductSheetsModule, TemporadasModule, PurchaseCalendarModule, SupplierMeetingsModule, SupplierAgreementsModule, SupplierReviewsModule, SupplierVisitsModule, SupplierContactsModule, ApplicationCostModule, SupplierDeliveryNoticeModule, CommercialCargaModule, CommercialAnalyticsModule, CommercialAlertsModule, CommercialRecommendationsModule, CommercialIntelligenceModule, CommercialPromotionsModule, CommercialProductsModule, PortalAiOrderModule, CommercialCatalogSearchModule, CommercialTeleventaModule, CommercialQuotesModule, CommercialStockReservationModule, CommercialTrustModule, CommercialRouteControlModule, CommercialVendorSalesModule, CommercialVendorRoutesModule, CommercialTrackingModule, CommercialTelemetryModule, CommercialPushModule, CommercialSupplierPaymentObligationsModule } from '@megadulces/commercial';
+import { TicketExtractorModule, CommercialCustomersModule, CommercialWarehousesModule, CommercialPricingModule, CommercialProfitabilityModule, CommercialStandardCostModule, CommercialCommissionsModule, CommercialRouteProfitModule, CommercialInventoryModule, CommercialReceivingModule, CommercialBodegaExitsModule, CommercialExpiryReviewsModule, CommercialStockoutsModule, CommercialPosVoidsModule, CommercialPosModule, CommercialPromoAgreementsModule, CommercialSupplierPlansModule, CommercialPromoSelloutModule, MktRankingModule, CommercialReplenishmentModule, CommercialMovementsModule, CommercialLabelsModule, CommercialSalesDocumentsModule, CommercialBiAlmacenModule, CommercialTicketsModule, EntityRefModule, CommercialOrdersModule, CommercialPaymentsModule, CommercialHomeDeliveryModule, CommercialRiderLiquidationModule, CommercialPickingModule, WarehouseOrdersModule, WarehouseLocationsModule, PresaleControlModule, PresalePickingModule, NewCustomersKeplerModule, CustomerOnboardingModule, ProductSheetsModule, TemporadasModule, PurchaseCalendarModule, SupplierMeetingsModule, SupplierAgreementsModule, SupplierReviewsModule, SupplierVisitsModule, SupplierContactsModule, ApplicationCostModule, SupplierDeliveryNoticeModule, CommercialCargaModule, CommercialAnalyticsModule, CommercialAlertsModule, CommercialRecommendationsModule, CommercialIntelligenceModule, CommercialPromotionsModule, CommercialProductsModule, ProductPriceChangesModule, PortalAiOrderModule, CommercialCatalogSearchModule, CommercialTeleventaModule, CommercialQuotesModule, CommercialStockReservationModule, CommercialTrustModule, CommercialRouteControlModule, CommercialVendorSalesModule, CommercialVendorRoutesModule, CommercialTrackingModule, CommercialTelemetryModule, CommercialPushModule, CommercialSupplierPaymentObligationsModule } from '@megadulces/commercial';
 import { ScoringModule } from '@megadulces/trade';
 import { ScoringV2Module } from '@megadulces/trade';
 import { ReportsModule } from '@megadulces/trade';
@@ -99,7 +99,7 @@ import { LogisticsRoutingModule } from '@megadulces/logistics';
 // Fase LT — Rastreo de flota GPS (MagniTracking / GPS-Server.net)
 import { LogisticsTrackingModule } from '@megadulces/logistics';
 // MAAT (ADR-028) — AI de Finanzas: base de conocimiento (+ motor/chat en sprints siguientes)
-import { FinanceSupplierPaymentAccountsModule, FinanceMaatModule, FinanceExpenseProofsModule, FinanceExpenseComprobacionesModule, FinanceExpedienteGastoModule, FinanceExpenseAreasModule, FinanceBankModule, FinancePolizasModule, FinancePurchaseBookModule, FinanceCollectionDepositsModule, FinanceCustomerLedgerModule, FinanceSupplierPaymentProofsModule, FinanceGoodsReceiptProofsModule, FinancePaymentProgramModule, FinanceCajaGeneralModule, FinanceCancelledDocsModule, FinanceCortesSucursalesModule, FinanceFacturaGlobalModule, FinanceFacturaGlobalPedidosModule, FinanceCreditorStatementsModule, FinanceTripPayModule, FinanceFeedNotifyModule, FinancePaymentCalendarModule, FinanceBudgetModule, FinanceCaosModule, FinanceContpaqiModule } from '@megadulces/finance';
+import { FinanceSupplierPaymentAccountsModule, FinanceMaatModule, FinanceExpenseProofsModule, FinanceExpenseComprobacionesModule, FinanceExpedienteGastoModule, FinanceExpenseAreasModule, FinanceBankModule, FinancePolizasModule, FinancePurchaseBookModule, FinanceCollectionDepositsModule, FinanceCustomerLedgerModule, FinanceSupplierPaymentProofsModule, FinanceGoodsReceiptProofsModule, FinancePaymentProgramModule, FinanceCajaGeneralModule, FinanceCancelledDocsModule, FinanceCortesSucursalesModule, FinanceCreditoDepositosModule, FinanceFacturaGlobalModule, FinanceFacturaGlobalPedidosModule, FinanceGlobalDeMasModule, FinanceCreditorStatementsModule, FinanceTripPayModule, FinanceFeedNotifyModule, FinancePaymentCalendarModule, FinanceBudgetModule, FinanceCaosModule, FinanceContpaqiModule } from '@megadulces/finance';
 import { FiscalListasModule } from '@megadulces/fiscal';
 import { FiscalVaultModule } from '@megadulces/fiscal';
 import { FiscalJobsModule } from '@megadulces/fiscal';
@@ -130,6 +130,8 @@ import { HealthNotifierBindingModule } from './composition/health-notifier.bindi
 import { ReconNotifierBindingModule } from './composition/recon-notifier.binding.module';
 // FISCAL.1.1 — binding del Port de consolidación de hallazgos → Maat (finance.findings).
 import { FinanceFindingsSinkBindingModule } from './composition/finance-findings-sink.binding.module';
+// [RD.C2.8] Comisiones pide y firma sus solicitudes de gasto por la puerta de Finanzas.
+import { CommissionExpenseRequestBindingModule } from './composition/commission-expense-request.binding.module';
 import { CfdiEstatusBindingModule } from './composition/cfdi-estatus.binding.module';
 // [PQ.3.9] La ficha de Revisión (commercial) pregunta el saldo del proveedor a Finanzas (ECA) sin cruzar la frontera.
 import { SupplierBalanceBindingModule } from './composition/supplier-balance.binding.module';
@@ -176,6 +178,8 @@ const multitenantModules = process.env.ENABLE_MULTITENANT === 'true'
       CommercialRouteProfitModule,
       CommercialInventoryModule,
       CommercialReceivingModule,
+      // [SDB.1] Salidas de bodega: el almacenista registra lo que sale de la bodega (submódulo de Almacén).
+      CommercialBodegaExitsModule,
       CommercialExpiryReviewsModule,
       CommercialStockoutsModule,
       // [DEV] Desarrolladores › Proyectos (bitácora del equipo, tablas devtools.* con RLS).
@@ -184,6 +188,7 @@ const multitenantModules = process.env.ENABLE_MULTITENANT === 'true'
       // `[PDV.R0b]` Las cajas de mostrador de la Suite y su libro de eventos (ADR-135).
       CommercialPosModule,
       CommercialPromoAgreementsModule,
+      CommercialSupplierPlansModule, // [PAM.1.7] R1.3 el plan del proveedor
       CommercialPromoSelloutModule,
       MktRankingModule,
       CommercialOrdersModule,
@@ -232,6 +237,8 @@ const multitenantModules = process.env.ENABLE_MULTITENANT === 'true'
       CommercialIntelligenceModule,
       CommercialPromotionsModule,
       CommercialProductsModule,
+      // [CPK.1.3] Cambios de costo y precio: Compras propone, uno de los cuatro aprueba (D4). En R1 no escribe en Kepler.
+      ProductPriceChangesModule,
       PortalAiOrderModule,
       CommercialCatalogSearchModule,
       CommercialTeleventaModule,
@@ -304,12 +311,16 @@ const multitenantModules = process.env.ENABLE_MULTITENANT === 'true'
       FinanceCaosModule,
       FinanceCancelledDocsModule,
       FinanceCortesSucursalesModule,
+      // [CAU.8.3] Crédito › Depósitos (sólo lectura).
+      FinanceCreditoDepositosModule,
       FinanceFacturaGlobalModule, // [CSU.GL.1] la factura global de contado, en sólo lectura
       FinanceFacturaGlobalPedidosModule, // [CSU.GL.3.2] sus pedidos a Kepler: apagados por sucursal
+      FinanceGlobalDeMasModule, // [NCC.R1] lo que la global facturó de más por piezas devueltas, en sólo lectura
       FinanceCreditorStatementsModule,
       FinanceTripPayModule,
       FinanceFeedNotifyModule,
       FinanceFindingsSinkBindingModule,
+      CommissionExpenseRequestBindingModule,
       InvoiceIssuerBindingModule,
       FiscalListasModule,
       FiscalVaultModule,

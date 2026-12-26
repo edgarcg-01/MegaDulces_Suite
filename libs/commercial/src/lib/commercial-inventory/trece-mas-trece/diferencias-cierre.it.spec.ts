@@ -8,7 +8,8 @@
  *  1. Al cerrar todo, el motor pide UN reconteo de ubicación (P1) y P6 pasa a Prevención.
  *  2. La hora de corte por el servicio: un contador no la puede dar; el supervisor sí, una vez; el reconteo vivo se
  *     cancela con su motivo, el folio guarda quién y cuándo, y P1 pasa a Prevención por la hora de corte.
- *  3. Dirección firma el acta con salvedades (lo de Prevención no está verificado: la exactitud no llega a la meta).
+ *  3. `[ICR.RD14]` El capitán firma el acta aunque lo de Prevención baje la exactitud: se reporta y no frena. Antes, sin
+ *     nadie contando (1) y con el recuento vivo (2), no puede firmar.
  *  4. El cierre «sólo lo confirmado»: P1 y P6 cierran como P, sin ajuste y con su motivo; lo que cuadró, B y ajusta.
  *  5. `[ICR.RD3a]` Lo de Prevención entra a la bandeja del seguimiento aunque Dirección pida sólo clase A desde $500:
  *     P6 (nadie lo encontró) a buscar, P1 a recontar sin quien lo anotó; lo que cuadró no entra.
@@ -180,6 +181,11 @@ suite('[ICR.RD2] la hora de corte y el cierre del reconteo de diferencias (Postg
     await svc('cap').setAssignments(folio, 'counter', [U.c1, U.c2]);
     await svc('cap').setAssignments(folio, 'recounter', [U.r1]);
     await svc('cap').setAssignments(folio, 'supervisor', [U.s1]);
+    // ⛔ [ICR.RD14] Nadie ha tomado un anaquel: «cero abiertos» no es «todos cerrados», y el capitán no puede firmar.
+    const sinEmpezar: any = await rec('s1').estado(folio);
+    expect(sinEmpezar.acta).toMatchObject({ cumple: false, exactitud: { medida: false } });
+    expect(sinEmpezar.acta.condiciones[0]).toMatchObject({ cumple: false, detalle: 'nadie ha empezado a contar' });
+    expect(await rechazo(() => rec('cap').firmarActa(folio, false))).toBe(CODIGOS_FIRMA_13.noCumple);
     const r1 = await tomar('c1');
     const r2 = await tomar('c2');
     const deC1 = r1 === 'TA01' ? 'c1' : 'c2';
@@ -201,6 +207,7 @@ suite('[ICR.RD2] la hora de corte y el cierre del reconteo de diferencias (Postg
   });
 
   it('2 · la hora de corte por el servicio: sólo el supervisor o el capitán, una vez, y lo no recontado pasa a Prevención', async () => {
+    expect(await rechazo(() => rec('cap').firmarActa(folio, false))).toBe(CODIGOS_FIRMA_13.noCumple); // [ICR.RD14] con el recuento vivo no se firma
     expect(await rechazo(() => rec('c1').cortarReconteo(folio))).toBe('NO_PUEDE_CORTAR');
     const c = await rec('s1').cortarReconteo(folio);
     expect(c).toMatchObject({ cortado: true, motor: 'al_dia' });
@@ -216,14 +223,16 @@ suite('[ICR.RD2] la hora de corte y el cierre del reconteo de diferencias (Postg
     );
   });
 
-  it('3 · Dirección firma el acta con salvedades: lo de Prevención no está verificado', async () => {
+  it('3 · [ICR.RD14] el capitán firma sin la clave de Dirección: la exactitud se reporta y no frena', async () => {
     const e: any = await rec('s1').estado(folio);
-    expect(e.acta.cumple).toBe(false);
-    expect(await rechazo(() => rec('cap').firmarActa(folio, false))).toBe(CODIGOS_FIRMA_13.noCumple);
-    await rec('cap').firmarActa(folio, true, 'Prueba RD2: lo de Prevención se queda como Kepler.');
+    // P2–P5 cuadraron; P1 y P6 pasaron a Prevención: 4 de 6, muy abajo del 95 % de antes.
+    expect(e.acta).toMatchObject({ cumple: true, exactitud: { medida: true, verificados: 4, universo: 6 } });
+    const mp = await trx('commercial.inventory_counts').where({ id: folio }).first(trx.raw("method_params -> 'parametros' ->> 'meta_exactitud' AS meta"));
+    expect(mp.meta).toBe('0.95'); // así están abiertos los folios de hoy
+    await rec('cap').firmarActa(folio, false);
     expect((await trx('commercial.inventory_counts').where({ id: folio }).first('status')).status).toBe('ready_to_reconcile');
-    const acta = await trx('commercial.inventory_count_coverage_acts').where({ count_id: folio }).first(trx.raw("gate ->> 'flujo_diferencias' AS flujo"), trx.raw('jsonb_array_length(conditions) AS n'), 'cumple');
-    expect(acta).toEqual({ flujo: '1', n: 3, cumple: false });
+    const acta = await trx('commercial.inventory_count_coverage_acts').where({ count_id: folio }).first(trx.raw("gate ->> 'flujo_diferencias' AS flujo"), trx.raw('jsonb_array_length(conditions) AS n'), 'cumple', trx.raw('exactitud_meta::float8 AS meta'), trx.raw('round(exactitud_inferior, 4)::float8 AS exactitud'));
+    expect(acta).toEqual({ flujo: '1', n: 3, cumple: true, meta: 0, exactitud: 0.6667 });
     // ⛔ La base ata la forma a lo declarado: tres condiciones sin decir que es del flujo de diferencias, no entra.
     await trx.raw('SAVEPOINT rd2_acta');
     const sinFlujo = await trx('commercial.inventory_count_coverage_acts').where({ count_id: folio }).update({ gate: trx.raw("gate - 'flujo_diferencias'") }).then(() => 'ACEPTÓ', (x) => x.constraint);

@@ -21,13 +21,14 @@ import { OrderStockService } from './order-stock.service';
 import { QuotePricingService, rungDeRotulo, type Ladder, type Rung } from '../commercial-quotes/quote-pricing.service';
 import type { Knex } from 'knex';
 import { SURTIDO_DE_RUTA } from '../presale-picking/presale-route.engine';
-import { revisionDeRenglones, llaveDestino, skusDeKepler, type DestinoRenglon } from '../commercial-inventory/stock-state';
+import { GEMELO_JOIN_SQL, revisionDeRenglones, llaveDestino, skusDeKepler, type DestinoRenglon } from '../commercial-inventory/stock-state';
 import { lineasConExistencia } from './lineas-con-existencia';
 import { completarRegistro, marcaDeVersion, marcarAlAgendar } from './order-stock-notices';
 import type { LineStockReview, PresalePickRestore, StockState } from '@megadulces/contracts';
 import { INVOICE_ISSUER_PORT, InvoiceIssuerPort, IssueInvoiceInput, IssueInvoiceResult } from '@megadulces/contracts';
 import { AVISO_PANTALLA_VIEJA, MAX_CAMBIOS_PEDIDO, MOTIVOS_PEDIR_QUITAR, POLITICA_CORREGIR, etiquetaDeMotivo, motivoDeHistoria, textoDeMotivo, type OrderLineRemovalRequest, type OrderModifyChange } from '@megadulces/contracts';
-import { bloqueoParaCorregir, bloqueoParaPedirQuitar, type SurtidoDelPedido } from './justificantes.engine';
+import { bloqueoParaCorregir, bloqueoParaPedirQuitar, cambiosDeRenglones, type RenglonDeHistoria, type SurtidoDelPedido } from './justificantes.engine';
+import { avisarSiHayTicketPosible, frenarSiYaSeCobro } from './pedido-cobrado';
 import { FechaDeEntregaInvalida, fechaDeEntregaNueva, razonDeHistoria } from './reagendar.engine';
 import { relojMx } from '../warehouse-orders/warehouse-orders.engine';
 import type { PasoAVenta } from '@megadulces/contracts';
@@ -123,6 +124,15 @@ export interface AddLineDto {
    * en borrador: al mandar el pedido, los renglones de otra sucursal se mueven a su parte.
    */
   source_warehouse_id?: string | null;
+  /**
+   * `[MCP.41.1]` `true` = FIJAR la cantidad del renglón en vez de sumarla. Opcional y **aditivo**:
+   * sin él, un producto que ya tiene renglón (misma sucursal) se suma, como siempre (el portal
+   * re-agrega desde rails y quiere sumar). La app del vendedor lo manda porque su casilla dice
+   * «cuánto», no «cuánto más»: con poca señal la respuesta se perdía, la app decía «No se agregó»,
+   * el vendedor lo volvía a capturar y el servidor lo SUMABA — el renglón quedaba al doble.
+   * Con la bandera, repetir la misma petición deja la misma cantidad.
+   */
+  set_quantity?: boolean;
 }
 
 /** [VU.2] Lo que el servidor sella junto a la cantidad. `null` en los tres = no se registró. */
@@ -687,29 +697,8 @@ export class CommercialOrdersService {
    * toca `requested_delivery_date` — preventa no reserva stock, así que no hay
    * implicación de inventario. No aplica a fulfilled/cancelled.
    */
-  async reschedule(orderId: string, requestedDeliveryDate: string) {
-    if (!UUID_REGEX.test(orderId))
-      throw new BadRequestException('orderId inválido');
-    const d = requestedDeliveryDate || null;
-    if (!d || !DATE_REGEX.test(d)) {
-      throw new BadRequestException('requested_delivery_date debe ser YYYY-MM-DD');
-    }
-    return this.tk.run(async (trx) => {
-      const order = await trx('commercial.orders').where({ id: orderId }).first();
-      if (!order) throw new NotFoundException(`Order ${orderId} no encontrada`);
-      await this.enforceOrderOwnership(trx, order);
-      if (!['confirmed', 'pending_approval'].includes(order.status)) {
-        throw new ConflictException(
-          `Solo se puede reagendar un pedido confirmado o por aprobar. Estado actual: '${order.status}'.`,
-        );
-      }
-      const [updated] = await trx('commercial.orders')
-        .where({ id: orderId })
-        .update({ requested_delivery_date: d, updated_at: trx.fn.now() })
-        .returning('*');
-      return updated;
-    });
-  }
+  // [MCP.43] `reschedule` (cambiar la fecha sin motivo ni historia) se retiró el 2026-12-09:
+  // `PATCH :id/delivery-date` va ahora por `modificarAgendado`, con motivo, grupo entero y la regla del surtido.
 
   // ─────────────────────────────────────────────────────────────────
   // Líneas (solo en draft)
@@ -835,6 +824,8 @@ export class CommercialOrdersService {
       (dto.discount_percent < 0 || dto.discount_percent > 1)
     )
       throw new BadRequestException('discount_percent debe estar en [0..1]');
+    if (dto.set_quantity !== undefined && typeof dto.set_quantity !== 'boolean')
+      throw new BadRequestException('set_quantity debe ser true o false');
 
     return this.tk.run((trx) => this.addLineEnTrx(trx, orderId, dto));
   }
@@ -879,9 +870,11 @@ export class CommercialOrdersService {
       .whereRaw('source_warehouse_id IS NOT DISTINCT FROM ?::uuid', [origen])
       .first();
     if (existing) {
-      const newQty = Number(existing.quantity) + qtyBase;
+      // [MCP.41.1] Fijar: la captura nueva ES el renglón entero (cantidad y sello). Sumar: lo de antes.
+      const fijar = dto.set_quantity === true;
+      const newQty = fijar ? qtyBase : Number(existing.quantity) + qtyBase;
       const exDiscount = Number(existing.discount_percent) || 0;
-      const mismaUnidad = String(existing.qty_unit ?? '') === String(conv.sello.qty_unit ?? '');
+      const mismaUnidad = fijar || String(existing.qty_unit ?? '') === String(conv.sello.qty_unit ?? '');
       // [VTK.2] Motor de cotizaciones primero (Kepler por sucursal y peldaño); si no puede,
       // el cálculo anterior. Con unidades distintas se tarifica en la base.
       const motor = await this.tarificarConMotor(
@@ -911,9 +904,12 @@ export class CommercialOrdersService {
           // capturas fueron en la misma unidad, el sello sigue siendo cierto; si no, se pone en
           // null: una línea que suma 2 cajas + 5 piezas no está "en cajas" ni "en piezas", y
           // dejar el sello viejo sería peor que no tenerlo.
-          ...(String(existing.qty_unit ?? '') === String(conv.sello.qty_unit ?? '')
-            ? {}
-            : { qty_unit: null, qty_factor: null, qty_factor_source: null }),
+          // [MCP.41.1] Al FIJAR, el sello es el de la captura nueva (null si llegó sin unidad).
+          ...(fijar
+            ? { ...conv.sello }
+            : String(existing.qty_unit ?? '') === String(conv.sello.qty_unit ?? '')
+              ? {}
+              : { qty_unit: null, qty_factor: null, qty_factor_source: null }),
         })
         .returning('*');
       await this.recalcOrderTotals(trx, orderId);
@@ -1184,18 +1180,26 @@ export class CommercialOrdersService {
           throw new ForbiddenException('No tienes acceso a la información de este cliente.');
         }
       }
+      // [MCP.75.3] El frecuente es el producto que HOY se vende: un legado sin sku (el «fantasma») se ofrece como su gemelo
+      // de Kepler (`GEMELO_JOIN_SQL`, la regla VEX.3 con la que el catálogo y el cobro lo resuelven) y lo desactivado no se
+      // ofrece. Antes devolvía el product_id del renglón viejo: la app volvía a ofrecer el MACHINE BALL dado de baja el
+      // 22-dic y el pedido se tomó con él (PD-2026-04801, 23-dic), aunque el catálogo ya no lo mostraba.
       return trx('commercial.order_lines as ol')
         .join('commercial.orders as o', 'o.id', 'ol.order_id')
-        .leftJoin('public.products as p', 'p.id', 'ol.product_id')
-        .leftJoin('public.brands as b', 'b.id', 'p.brand_id')
+        .join('catalog.products as p', 'p.id', 'ol.product_id')
+        .joinRaw(GEMELO_JOIN_SQL)
+        .joinRaw('JOIN public.products e ON e.id = coalesce(tw.id, p.id)')
+        .leftJoin('public.brands as b', 'b.id', 'e.brand_id')
         .where('o.customer_id', customerId)
         .whereIn('o.status', ['confirmed', 'fulfilled'])
         .whereRaw(`o.created_at >= now() - (? || ' days')::interval`, [days])
-        .groupBy('ol.product_id', 'p.nombre', 'p.sku', 'b.nombre')
+        .where('e.activo', true)
+        .whereNull('e.deleted_at')
+        .groupBy('e.id', 'e.nombre', 'e.sku', 'b.nombre')
         .select(
-          'ol.product_id',
-          trx.raw('p.nombre as product_name'),
-          trx.raw('p.sku as sku'),
+          trx.raw('e.id as product_id'),
+          trx.raw('e.nombre as product_name'),
+          trx.raw('e.sku as sku'),
           trx.raw('b.nombre as brand_name'),
           trx.raw('count(distinct o.id)::int as order_count'),
           trx.raw('sum(ol.quantity)::numeric as total_qty'),
@@ -1211,7 +1215,24 @@ export class CommercialOrdersService {
     if (!UUID_REGEX.test(orderId) || !UUID_REGEX.test(lineId))
       throw new BadRequestException('id inválido');
 
-    return this.tk.run((trx) => this.updateLineEnTrx(trx, orderId, lineId, dto));
+    return this.tk.run((trx) => this.conHistoriaSiNoEsBorrador(trx, orderId, 'cambió un renglón',
+      () => this.updateLineEnTrx(trx, orderId, lineId, dto)));
+  }
+
+  /**
+   * `[MCP.43]` Editar o quitar un renglón de un pedido que YA NO es borrador (p. ej. Comercial ajustando uno por
+   * aprobar) cambiaba el pedido sin dejar rastro: ni quién, ni qué renglón, ni de cuánto a cuánto. Ahora deja su fila
+   * en la historia (`estado → estado`) con el antes/después del renglón. En borrador no: ahí se está capturando.
+   */
+  private async conHistoriaSiNoEsBorrador<T>(trx: Knex.Transaction, orderId: string, que: string, fn: () => Promise<T>): Promise<T> {
+    const order = await trx('commercial.orders').where({ id: orderId }).first('status');
+    if (!order || order.status === 'draft') return fn();
+    const antes = await this.renglonesParaHistoria(trx, orderId);
+    const res = await fn();
+    const cambios = cambiosDeRenglones(antes, await this.renglonesParaHistoria(trx, orderId));
+    // Quién lo hizo ya lo guarda `recordHistory` (changed_by / changed_by_username).
+    if (cambios.length) await this.recordHistory(trx, orderId, order.status, order.status, que, { lines_changed: cambios });
+    return res;
   }
 
   /** `[MCP.21]` El cuerpo de `updateLine` dentro de una transacción ajena (lo usa `modificarAgendado`). Sin validar los ids: valida quien llama. */
@@ -1352,7 +1373,8 @@ export class CommercialOrdersService {
     if (!UUID_REGEX.test(orderId) || !UUID_REGEX.test(lineId))
       throw new BadRequestException('id inválido');
 
-    return this.tk.run((trx) => this.removeLineEnTrx(trx, orderId, lineId));
+    return this.tk.run((trx) => this.conHistoriaSiNoEsBorrador(trx, orderId, 'quitó un renglón',
+      () => this.removeLineEnTrx(trx, orderId, lineId)));
   }
 
   /** `[MCP.21]` El cuerpo de `removeLine` dentro de una transacción ajena (lo usa `modificarAgendado`). Sin validar los ids: valida quien llama. */
@@ -1609,7 +1631,10 @@ export class CommercialOrdersService {
       const quantity = +(Number(it.quantity) * Number(it.qty_factor)).toFixed(4);
       const p = await this.tarificarConMotor(trx, order.warehouse_id, it.product_id, quantity, it.qty_unit, 0);
       if (!p) {
-        throw new BadRequestException(`El producto que pusiste en lugar de «${it.for_product_name}» no tiene precio en Kepler para esta sucursal: elige otro.`);
+        // [MCP.77] Lo agregado en caja no va en lugar de nada.
+        throw new BadRequestException(it.for_product_name
+          ? `El producto que pusiste en lugar de «${it.for_product_name}» no tiene precio en Kepler para esta sucursal: elige otro.`
+          : `Un producto que agregaste no tiene precio en Kepler para esta sucursal: elige otro.`);
       }
       siguiente += 1;
       const [fila] = await trx('commercial.order_lines')
@@ -2858,7 +2883,7 @@ export class CommercialOrdersService {
    * Si está pending_approval o confirmed, libera reservas (stock se reserva en
    * el confirm del cliente, sigue reservado hasta cancel o fulfill).
    */
-  async cancel(orderId: string, reason?: string, opts: { motivoObligatorio?: boolean } = {}): Promise<PedidoEscrito> {
+  async cancel(orderId: string, reason?: string, opts: { motivoObligatorio?: boolean; ticketRevisado?: boolean } = {}): Promise<PedidoEscrito> {
     if (!UUID_REGEX.test(orderId))
       throw new BadRequestException('orderId inválido');
 
@@ -2885,6 +2910,9 @@ export class CommercialOrdersService {
           'Este pedido ya se entregó en su guía de carga: no se cancela, va por devolución y nota de crédito en Kepler.',
         );
 
+      // [MCP.72.1] Con su ticket en Kepler no se cancela, en ningún estado ni por ningún camino.
+      await frenarSiYaSeCobro(trx, orderId, 'cancelar');
+
       // [MCP.18] D4: la vendedora que cancela SU pedido ya agendado dice por qué; el texto fijo de antes no
       // cuenta. Fuera: el cliente del portal B2B (customer_b2b) y Comercial cancelando el de otra persona.
       const agendado = order.status === 'confirmed' || order.status === 'pending_approval';
@@ -2899,6 +2927,11 @@ export class CommercialOrdersService {
       if (opts.motivoObligatorio && agendado && esSuyo) {
         const bloqueo = bloqueoParaCorregir(await this.surtidosDelGrupo(trx, order), POLITICA_CORREGIR, 'cancelar');
         if (bloqueo) throw new ConflictException(bloqueo);
+      }
+      // [MCP.72.1] DV1: sólo a quien cancela el pedido de otro (la vendedora ya no puede con el surtido empezado, y antes de
+      // surtir no hay cobro). Confirmarlo es de quien lo revisó.
+      if (opts.motivoObligatorio && agendado && !esSuyo && !opts.ticketRevisado) {
+        await avisarSiHayTicketPosible(trx, orderId, (m) => this.logger.warn(`[MCP.72.1] ${orderId}: no se pudo buscar un ticket posible antes de cancelar: ${m}`));
       }
 
       if (order.status === 'confirmed' || order.status === 'pending_approval') {
@@ -3010,6 +3043,8 @@ export class CommercialOrdersService {
       if (!quedan && !keepOpen) {
         throw new BadRequestException('Quitarías todos los productos: si el cliente ya no quiere nada, cancela el pedido.');
       }
+      // [MCP.43] La foto de antes, para dejar en la historia qué renglón cambió y cuánto.
+      const antes = await this.renglonesParaHistoria(trx, orderId);
       // Reabrir trae sus reglas: que sea tuyo, D1 (el surtidor no lo ha tomado) y el motivo en la historia.
       await this.reopenEnTrx(trx, orderId, reason, { omitirOtroBorrador: !keepOpen });
       for (const c of cambios) {
@@ -3022,6 +3057,7 @@ export class CommercialOrdersService {
           });
         }
       }
+      await this.anotarCambiosEnHistoria(trx, orderId, antes);
       if (keepOpen) return trx('commercial.orders').where({ id: orderId }).first();
       const r = await this.placeEnTrx(trx, orderId, {});
       registro = r.registro;
@@ -3072,6 +3108,9 @@ export class CommercialOrdersService {
       .select('id', 'status', trx.raw(`to_char(requested_delivery_date, 'YYYY-MM-DD') AS dia`))) as Array<{ id: string; status: string; dia: string | null }>;
     const principal = filas.find((f) => f.id === orderId);
     if (!principal || principal.dia === fecha) return null;
+    // [MCP.72.1] Lo ya cobrado en Kepler no cambia de día (anexo DV §4: «cancelarlo, reabrirlo o modificarlo»). Se mira cada
+    // parte del grupo, porque el grupo se mueve entero: si una está cobrada, no se mueve ninguna.
+    for (const f of filas) await frenarSiYaSeCobro(trx, f.id, 'mover');
     for (const f of filas) {
       if (f.dia === fecha) continue;
       await trx('commercial.orders').where({ id: f.id }).update({ requested_delivery_date: fecha, updated_at: trx.fn.now(), updated_by: userId });
@@ -3182,6 +3221,8 @@ export class CommercialOrdersService {
       throw new ForbiddenException('Este pedido lo tomó otro vendedor');
     }
 
+    await frenarSiYaSeCobro(trx, orderId, 'corregir'); // [MCP.72.1]
+
     // [MCP.18] D1: lo que el surtidor ya tomó no se reabre. Reabrir lo saca de su bandeja (sólo lee
     // confirmados) y `replaceLines` cambia los ids de renglón: sus marcas y su reporte quedan sueltos.
     const bloqueo = bloqueoParaCorregir(await this.surtidosDelGrupo(trx, order), POLITICA_CORREGIR);
@@ -3235,9 +3276,52 @@ export class CommercialOrdersService {
       order.status,
       'draft',
       reason || 'reabierto para corregir',
+      // [MCP.43] Cómo estaba el pedido al reabrirse (renglón por renglón): con esto, lo que cambie después —en
+      // «Modificar» o en la captura de «Corregir»— se puede contar contra lo de antes, no sólo contra el total.
+      { lines_before: await this.renglonesParaHistoria(trx, orderId) },
     );
 
     return updated;
+  }
+
+  /** `[MCP.43]` Los renglones del pedido como se guardan en la historia: producto, cantidad base y unidad. */
+  private async renglonesParaHistoria(trx: Knex.Transaction, orderId: string): Promise<RenglonDeHistoria[]> {
+    const filas = await trx('commercial.order_lines as l')
+      .leftJoin('catalog.products as p', 'p.id', 'l.product_id')
+      .where('l.order_id', orderId)
+      .orderBy('l.line_number', 'asc')
+      .select('l.id', 'l.product_id', 'p.nombre as product_name', 'l.quantity', 'l.qty_unit', 'l.qty_factor', 'l.source_warehouse_id');
+    return (filas as Array<Record<string, unknown>>).map((f) => ({
+      line_id: String(f['id']),
+      product_id: String(f['product_id']),
+      product_name: (f['product_name'] as string | null) ?? null,
+      quantity: Number(f['quantity']),
+      qty_unit: (f['qty_unit'] as string | null) ?? null,
+      qty_factor: f['qty_factor'] == null ? null : Number(f['qty_factor']),
+      source_warehouse_id: (f['source_warehouse_id'] as string | null) ?? null,
+    }));
+  }
+
+  /**
+   * `[MCP.43]` Anota en la fila de historia del reabrir (la última `→ draft` de este pedido) qué renglón cambió y
+   * cómo: cantidad de antes y de después (0 = se quitó). Así «Modificar» deja el antes/después, no sólo el motivo y
+   * el total. Corre en la misma transacción que el cambio.
+   */
+  private async anotarCambiosEnHistoria(trx: Knex.Transaction, orderId: string, antes: RenglonDeHistoria[]): Promise<void> {
+    const despues = await this.renglonesParaHistoria(trx, orderId);
+    const cambios = cambiosDeRenglones(antes, despues);
+    if (!cambios.length) return;
+    // La fila del REABRIR (agendado → borrador), no la de creación del borrador: en una misma transacción todas las
+    // filas llevan la misma hora, así que ordenar por hora sola podía caer en la equivocada.
+    const fila = await trx('commercial.order_status_history')
+      .where({ order_id: orderId, to_status: 'draft' })
+      .whereIn('from_status', ['confirmed', 'pending_approval'])
+      .orderBy('changed_at', 'desc')
+      .first('id');
+    if (!fila) return;
+    await trx('commercial.order_status_history')
+      .where({ id: fila.id })
+      .update({ snapshot: trx.raw(`COALESCE(snapshot, '{}'::jsonb) || ?::jsonb`, [JSON.stringify({ lines_changed: cambios })]) });
   }
 
   /**

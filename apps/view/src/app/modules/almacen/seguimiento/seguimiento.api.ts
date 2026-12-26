@@ -136,11 +136,37 @@ export interface MyFollowUpTask {
   due_at: string;
 }
 
-export interface CountFollowUpTask { quantity: number; unit?: string; bin_code?: string }
+/** `[ICR.SEG.13]` Con `parts` («1 caja + 2 paquetes»), el servidor no lee `quantity` ni `unit`: guarda la suma en la base. */
+export interface CountFollowUpTask { quantity?: number; unit?: string; bin_code?: string; parts?: { unit: string; quantity: number }[] }
 export interface CountedFollowUpTask {
   done: { task_id: string; quantity: number; unit: string; unit_factor: number; repeated: boolean };
   list: { status: 'abierta' | 'terminada'; close_reason: string | null };
   next: MyFollowUpTask | null;
+}
+
+/**
+ * `[ICR.SEG.14]` El recorrido (DS13–DS15): toda la tienda, luego la bodega, pasillo por pasillo, y al final «Lo que no
+ * tiene lugar» (`key` termina en `SIN-LUGAR`, `bin_code: null`). Sólo trae lo que falta contar.
+ */
+export interface FollowUpRouteStop { bin_code: string | null; task_ids: string[] }
+export interface FollowUpRouteStep { key: string; zone: string | null; aisle: string | null; stops: FollowUpRouteStop[] }
+export interface FollowUpCountedStop {
+  task_id: string;
+  bin_code: string | null;
+  quantity: number;
+  unit: string;
+  unit_factor_source: string | null;
+  counted_by: string;
+}
+export interface MyFollowUpRoute { tasks: MyFollowUpTask[]; steps: FollowUpRouteStep[]; counted: FollowUpCountedStop[] }
+/** `bin_code: null` = «Lo que no tiene lugar» (sólo un producto sin ubicación en el mapa). */
+export interface CountFollowUpStop { bin_code: string | null; quantity?: number; unit?: string; parts?: { unit: string; quantity: number }[] }
+export interface CountedFollowUpStop {
+  stop: { task_id: string; bin_code: string | null; quantity: number; unit: string; unit_factor: number; repeated: boolean };
+  /** `hecha` con la suma cuando ya se contaron todas sus ubicaciones; si no, las que faltan. */
+  task: { status: string; quantity: number | null; pending_stops: (string | null)[] };
+  list: { status: 'abierta' | 'terminada'; close_reason: string | null };
+  route: MyFollowUpRoute;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -180,5 +206,13 @@ export class SeguimientoApi {
   }
   contar(taskId: string, body: CountFollowUpTask): Observable<CountedFollowUpTask> {
     return this.http.post<CountedFollowUpTask>(`${this.tareas}/${taskId}/count`, body);
+  }
+  /** `[ICR.SEG.14]` Mi recorrido: los pasos en orden, con lo que falta contar en cada lugar. */
+  miRecorrido(): Observable<MyFollowUpRoute> {
+    return this.http.get<MyFollowUpRoute>(`${this.tareas}/mine/route`);
+  }
+  /** `[ICR.SEG.14]` Contar un producto en un lugar; la respuesta trae el recorrido que queda. */
+  contarParada(taskId: string, body: CountFollowUpStop): Observable<CountedFollowUpStop> {
+    return this.http.post<CountedFollowUpStop>(`${this.tareas}/${taskId}/stops`, body);
   }
 }

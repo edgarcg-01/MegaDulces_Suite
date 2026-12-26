@@ -49,6 +49,11 @@ export interface PresaleKeplerTicketPreview {
   opening: { number: number; opened_on: string } | null;
   /** El documento de Kepler ya ligado al pedido, si tiene. */
   linked_document: string | null;
+  /**
+   * `[MCP.70]` D-70.2: Kepler ya tiene el ticket de ESTE pedido (por su marca) y la Suite no lo ligó. La pantalla ofrece
+   * «Ligar el ticket», que usa el mismo `POST`: liga ése y no escribe otro. Opcional: un servidor anterior no lo manda.
+   */
+  ticket_to_link?: string | null;
   lines: PresaleKeplerTicketLine[];
   /** Total del ticket, con impuestos (la suma de los renglones). */
   total_with_taxes: number;

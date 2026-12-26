@@ -9,13 +9,14 @@ import {
   Put,
   Query,
   Req,
-  UseGuards,
-} from '@nestjs/common';
+  UseGuards, UseInterceptors } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { InventoryCountService } from './inventory-count.service';
+import type { PasilloDelFolio } from './equipos-por-pasillo';
 // `[ICR.Z1.17]` El código desconocido se anota para el supervisor (no cambia la respuesta).
 import { InventorySinNombreService } from './sin-nombre/sin-nombre.service';
+import { RechazosDeCapturaInterceptor } from './rechazos/rechazos-de-captura.interceptor';
 // `[ICR.M49]` El contrato de la identificacion (ADR-052: el borde se tipa, no se infiere).
 import type { ProductoIdentificado, CorteDelPreconteo, SelloRevisado } from './inventory-count.service';
 import type { CapitanDelFolio } from './capitan-del-folio';
@@ -259,6 +260,7 @@ export class InventoryCountController {
   @ContadorPuede()
   @Post(':id/count')
   @UseGuards(ContarOAsignadoGuard)
+  @UseInterceptors(RechazosDeCapturaInterceptor)
   @ApiOperation({ summary: 'Registrar conteo CIEGO (barcode o product_id)' })
   submit(@Param('id') id: string, @Body() body: SubmitCountDto) {
     // ⛔ `[ICR.R4a]` (ley 6) Toda captura que llega por la red trae su identificador: es lo que hace que reenviarla no la
@@ -410,6 +412,30 @@ export class InventoryCountController {
     @Body() body: { user_id: string; classes: string[] },
   ): Promise<{ ok: true; user_id: string; reserved_classes: string[] | null }> {
     return this.service.setReservation(id, body?.user_id, body?.classes || []);
+  }
+
+  /** `[ICR.PB.8]` Los pasillos que reparte el folio, con sus anaqueles. */
+  @SupervisorDelFolioPuede()
+  @Get(':id/aisles')
+  @RequireAnyPermission(
+    Permission.COMMERCIAL_INVENTORY_SUPERVISAR,
+    Permission.COMMERCIAL_INVENTORY_ASIGNAR,
+  )
+  @ApiOperation({ summary: 'Pasillos del folio, para armar equipos' })
+  aisles(@Param('id') id: string): Promise<{ measured: boolean; aisles: PasilloDelFolio[] }> {
+    return this.service.listAisles(id);
+  }
+
+  /** `[ICR.PB.8]` Equipos por pasillo: la lista completa; quien no viene queda sin pasillo. */
+  @SupervisorDelFolioPuede()
+  @Post(':id/assignments/aisles')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_ASIGNAR)
+  @ApiOperation({ summary: 'Equipos por pasillo (body: {teams: [{user_id, aisles}]})' })
+  setCounterAisles(
+    @Param('id') id: string,
+    @Body() body: { teams: { user_id: string; aisles: string[] }[] },
+  ): Promise<{ ok: true; teams: number }> {
+    return this.service.setCounterAisles(id, body?.teams);
   }
 
   /**

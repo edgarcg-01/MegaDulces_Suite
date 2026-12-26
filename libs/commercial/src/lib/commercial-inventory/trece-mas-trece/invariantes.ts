@@ -81,6 +81,8 @@ export function reconstruir(bitacora: readonly Evento[], hasta = bitacora.length
   let flujo = false;
   let cortado = false;
   const enPrevencion = new Set<Sku>();
+  /** `[ICR.RD13]` Recontados en una unidad sin equivalencia: se quedan en Prevención aunque llegue otra captura. */
+  const sinEquivalencia = new Set<Sku>();
   const sumaDe = (sku: Sku, revisado: boolean) => {
     let t = 0;
     for (const r of R.renglones.values()) if (r.sku === sku) t += revisado ? (r.revisado ?? r.capturado) : r.capturado;
@@ -93,6 +95,7 @@ export function reconstruir(bitacora: readonly Evento[], hasta = bitacora.length
   };
   /** Contado (x), recontado (z) y Kepler (y), sin tercer conteo: si ninguno coincide, a Prevención. */
   const decidirDiferencia = (sku: Sku) => {
+    if (sinEquivalencia.has(sku)) return aPrevencion(sku);
     const x = sumaDe(sku, false);
     const z = sumaDe(sku, true);
     const y = R.kepler[sku] ?? 0;
@@ -127,6 +130,7 @@ export function reconstruir(bitacora: readonly Evento[], hasta = bitacora.length
         R.resueltos.delete(s.sku);
         dirigidoX.delete(s.sku);
         enPrevencion.delete(s.sku);
+        if (sinEquivalencia.has(s.sku)) aPrevencion(s.sku);
         break;
       }
       case 'declarar_vacio':
@@ -190,6 +194,17 @@ export function reconstruir(bitacora: readonly Evento[], hasta = bitacora.length
             R.exactitud.revisados++;
             if (igual(r.capturado, ev.cantidad)) R.exactitud.aciertos++;
           }
+        }
+        break;
+      }
+      case 'recuento_sin_equivalencia': {
+        // `[ICR.RD13]` Sin número: el producto pasa a Prevención con lo de Kepler y no cuenta para la exactitud.
+        const t = R.tareas.get(ev.tarea);
+        if (!t) break;
+        t.estado = 'hecha';
+        if (t.sku) {
+          sinEquivalencia.add(t.sku);
+          aPrevencion(t.sku);
         }
         break;
       }
@@ -280,7 +295,7 @@ function cerrarFlujo(
   }
   R.exactitud.universo = universo;
   R.exactitud.verificados = verificados;
-  R.exactitud.medida = universo > 0 && cerrado;
+  R.exactitud.medida = R.anaqueles.size > 0 && universo > 0 && cerrado;
   R.exactitud.inferior = R.exactitud.medida ? verificados / universo : null;
   R.prevencion = [...f.enPrevencion].sort();
   return R;
@@ -427,6 +442,7 @@ export function verificarReglas(
         revisarQuien(i, ev.por, ev.tarea, 'tomó');
         break;
       case 'recuento':
+      case 'recuento_sin_equivalencia':
         revisarQuien(i, ev.por, ev.tarea, 'recontó');
         break;
       case 'busqueda':
@@ -516,8 +532,8 @@ function revisarFirma(bitacora: readonly Evento[], i: number, ev: Extract<Evento
 }
 
 /**
- * `[ICR.RD1]` La firma del flujo de diferencias: las tres condiciones del acta, recalculadas. Lo de Prevención cuenta
- * como decidido (queda con lo de Kepler) y no como verificado.
+ * `[ICR.RD1]` La firma del flujo de diferencias, recalculada. Lo de Prevención cuenta como decidido (queda con lo de
+ * Kepler) y no como verificado. `[ICR.RD14]` La exactitud tiene que estar medida, pero no se le exige ninguna meta.
  */
 function revisarFirmaDelFlujo(R: Reconstruccion, i: number, ev: Extract<Evento, { e: 'firmar' }>, add: (r: Violacion['regla'], d: string) => void) {
   const prev = new Set(R.prevencion);
@@ -530,10 +546,10 @@ function revisarFirmaDelFlujo(R: Reconstruccion, i: number, ev: Extract<Evento, 
     return y <= 0 ? x > 0 : x === 0 || !igual(x, y);
   });
   const fallas: string[] = [];
+  if (!R.anaqueles.size) fallas.push('1: nadie ha contado');
   if (abiertos.length) fallas.push(`1: ${abiertos.length} anaqueles abiertos`);
   if (vivas.length || sinDecidir.length) fallas.push(`2: ${vivas.length} ubicaciones por recontar, ${sinDecidir.length} productos sin decidir`);
   if (!R.exactitud.medida) fallas.push('3: exactitud no medida');
-  else if ((R.exactitud.inferior ?? 0) < META) fallas.push(`3: exactitud ${(R.exactitud.inferior! * 100).toFixed(1)} % < meta`);
   if (ev.cumple && fallas.length) v8(add, i, fallas);
   if (!ev.cumple && !String(ev.forzada_motivo ?? '').trim()) add(8, `#${i} firma forzada SIN motivo`);
   // Regla 2: nada con Kepler en positivo pasa a cero sin un reconteo hecho (lo no encontrado va a Prevención con lo de Kepler).

@@ -140,7 +140,8 @@ describe('[WMS-REC.17] Andén · traspaso y cambio de camión', () => {
   });
 
   it('⭐ el traspaso de CEDIS aparece, se abre desde el embarque y se puede dejar para ir a otro camión', async () => {
-    boton('Dar de alta caducidades')!.click();
+    // Edgar, 2026-12-18: el traspaso se recibe desde «Recibir traspaso»; «Dar de alta caducidades» ya sólo trae compras.
+    boton('Recibir traspaso')!.click();
     await abrirMenu([]);
     expect(texto()).toContain('1 traspaso en camino');
 

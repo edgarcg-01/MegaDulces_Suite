@@ -5,11 +5,12 @@ import { firstValueFrom, map } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { MessageService } from 'primeng/api';
+import { MessageService, type MenuItem } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
 import { InputTextModule } from 'primeng/inputtext';
 import { DialogModule } from 'primeng/dialog';
+import { MenuModule } from 'primeng/menu';
 import {
   aisleOrder,
   describeLocationCode,
@@ -42,6 +43,7 @@ import {
   type LocationZone,
   type RackFace,
   type RetirarPiezaResult,
+  type AltaDePiezaResult,
   type ProductLocationRow,
   type ProductLocationsList,
   type WarehouseFixture,
@@ -64,8 +66,10 @@ import { UbicacionesTipoInventarioComponent } from '../components/ubicaciones-ti
 import { UbicacionesBajaComponent } from '../components/ubicaciones-baja.component';
 import type { Alcance, UbicacionDelAlcance } from '../components/ubicaciones-baja.logica';
 import { UbicacionesRevisionMapaComponent } from '../components/ubicaciones-revision-mapa.component';
+import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
+import { DevolverFocoDirective } from '../../../shared/directives/devolver-foco.directive';
 import { avisoDeTope } from '../components/ubicaciones-contenido.logica';
-import { alturaDeCara, techoDeVolumen, fraccionDeAlto, avisoDelVolumen, avisoDeOrientacion, type AlturaDeCara } from '../croquis/volumen.logica';
+import { alturaDeCara, techoDeVolumen, fraccionDeAlto, avisoDelVolumen, avisoDeOrientacion, rielesDelMueble, type AlturaDeCara } from '../croquis/volumen.logica';
 import { numerarFrentes, frentesEnOrden, moverFoco } from '../croquis/navegacion.logica';
 import { carasDelDibujo, planoDelMapa, teclaEnLaCara, type CaraEnElMapa, type CorteDelHueco, type LugarEnElDibujo, type RotuloDeCorredor } from '../croquis/plano-mapa.logica';
 import { PlanoEditorComponent } from '../croquis/plano-editor.component';
@@ -111,6 +115,24 @@ export interface PasilloMapa {
   columnas: number;
   nones: Fila;
   pares: Fila;
+  /**
+   * `[UB.RC.2]` Qué mueble es esta letra, según el croquis. `null` mientras el croquis no llegue —
+   * entonces se dibuja como lo que casi siempre es, un anaquel.
+   */
+  tipo: FixtureKind | null;
+  /** Cómo se llama en pantalla: «Pasillo D» miente sobre una cabecera, que no es un pasillo. */
+  rotulo: string;
+  /**
+   * `[UB.RC.2]` La pieza de esta letra **no tiene dos frentes**, así que sus racks van en una sola
+   * fila y no hay corredor que dibujar. Entonces `nones` lleva TODOS sus racks, en orden, y `pares`
+   * queda sin celdas — no se recorre ni se pinta.
+   *
+   * ⛔ Lo que corrige, medido en prod el 2026-12-21: hay **9 cabeceras** (Padre Hidalgo D, E, F, G,
+   * H, J y K; Yurécuaro D y E) y las nueve se dibujaban con los nones arriba, los pares abajo y un
+   * corredor en medio que `FIXTURE_KINDS.cabecera.dosFrentes === false` dice que no existe. Una
+   * cabecera es la punta de un anaquel: se ve de un solo lado.
+   */
+  unaCara: boolean;
 }
 
 /**
@@ -255,11 +277,27 @@ export function loQueSeAnuncia(codigo: string, ayuda: string): string {
  * colgaban de el no estorban, pero se declaran: si no se nombran, nadie sabe que quedaron ahi.
  */
 export function textoDeRetiro(r: RetirarPiezaResult): string {
+  // [UB.PL.20] Desde D-R6.2 el servidor dice cuántas ubicaciones se quedan sin mueble: siguen con su
+  // código, y nada más. Un servidor anterior no lo manda, y entonces se dice lo de antes.
+  if (r.ubicaciones_sin_mueble !== undefined) {
+    const n = r.ubicaciones_sin_mueble;
+    const k = r.ubicaciones_de_baja;
+    const conCaras = r.caras === 1 ? 'su cara' : 'sus ' + r.caras + ' caras';
+    const sueltas = n ? (n === 1 ? ' Su ubicación sigue' : ' Sus ' + n + ' ubicaciones siguen') + ' con su código, sin mueble.' : '';
+    const bajas = k ? (k === 1 ? ' También 1 dada de baja' : ' También ' + k + ' dadas de baja') + ' se quedan sin mueble.' : '';
+    return r.nombre + ' salió del croquis con ' + conCaras + '.' + sueltas + bajas;
+  }
   const caras = r.caras === 1 ? '1 cara' : r.caras + ' caras';
   const baja = r.ubicaciones_de_baja
     ? ' Seguían colgando de él ' + r.ubicaciones_de_baja + ' ubicación(es) dadas de baja, que no se tocaron.'
     : '';
   return r.nombre + ' salió del croquis con sus ' + caras + '.' + baja;
+}
+
+/** `[UB.PL.20]` La pregunta antes de retirar: de ubicaciones sólo habla si el mueble las tiene. */
+export function textoDeConfirmarRetiro(nombre: string, caras: number, conCodigos: boolean): string {
+  const conCaras = caras === 1 ? 'su cara' : 'sus ' + caras + ' caras';
+  return 'Se retira ' + nombre + ' del croquis con ' + conCaras + '.' + (conCodigos ? ' Sus ubicaciones se quedan con su código, sin mueble.' : '');
 }
 
 export function hayQueAvisarDelBorrador(borrador: object, panelAbierto: boolean): boolean {
@@ -318,7 +356,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
   // [UB.VN.10] El diálogo de la baja inyecta MessageService y en esta app cada pantalla lo declara:
   // sin esta línea, montarlo acá tira NG0201 y la pantalla entera deja de cargar. Contenido ya lo tenía.
   providers: [MessageService],
-  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent, UbicacionesBajaComponent, DialogModule, PlanoEditorComponent],
+  imports: [CommonModule, FormsModule, ButtonModule, SelectModule, InputTextModule, MetricStripComponent, SegmentedComponent, UbicacionesCapturaComponent, UbicacionesCarretasComponent, AndenCartelComponent, UbicacionesEtiquetasNivelComponent, UbicacionesTipoInventarioComponent, UbicacionesRevisionMapaComponent, UbicacionesBajaComponent, DialogModule, DevolverFocoDirective, PlanoEditorComponent, SidePeekComponent, MenuModule],
   template: `
     <div class="surf-page in">
       <header class="surf-page-head ub-head">
@@ -332,32 +370,55 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
           @if (almacenOpts().length > 1) {
             <p-select [options]="almacenOpts()" optionLabel="label" optionValue="value" [ngModel]="warehouseId()" (onChange)="pickAlmacen($event.value)" ariaLabel="Almacén" appendTo="body" class="ub-sel" />
           }
-          @if (data()?.warehouse && !enCaptura() && !enCarretas()) {
+          <!--
+            [UB.IU.1] En un telefono, los cuatro accesos a OTROS modos (etiquetas, captura masiva,
+            revisar, carretas) se apilaban en tres renglones y empujaban el mapa fuera de la vista.
+            No son la tarea de esta pantalla —la tarea es mirar donde esta cada cosa—, asi que en
+            angosto van juntos detras de un boton que dice que son, con sus rotulos completos: a la
+            gente del piso no se le dan iconos pelados. En ancho siguen a la vista, uno por uno.
+            Medido en prod el 2026-12-23 a 390x846: quince botones visibles antes del primer rack.
+          -->
+          @if (enTelefono() && otrosModos().length) {
+            <button pButton type="button" class="p-button-sm p-button-outlined" (click)="menuModos.toggle($event)" aria-haspopup="true">
+              <span class="p-button-icon pi pi-ellipsis-h" aria-hidden="true"></span><span class="p-button-label">Más de este almacén</span>
+            </button>
+            <p-menu #menuModos [model]="otrosModos()" [popup]="true" appendTo="body" />
+          }
+          @if (!enTelefono() && data()?.warehouse && !enCaptura() && !enCarretas()) {
             <!-- [UB.RF.10] Carteles para pegar en el rack: uno, un rack, un pasillo o toda la zona. -->
             <!-- [UB.RF.12] En tienda son etiquetas chicas para el canto del anaquel (un cartel le quita vista al producto). -->
             <!-- [ICR.Z.P2] Abre «Etiquetas de nivel»: una por nivel de cada anaquel, para el conteo por nivel. -->
             <button pButton type="button" class="p-button-sm p-button-outlined" [attr.aria-pressed]="imprimirAbierto()" (click)="abrirImpresion()"><span class="p-button-icon pi pi-print" aria-hidden="true"></span><span class="p-button-label">Imprimir etiquetas</span></button>
           }
+          <!-- [UB.IU.1] ⚠️ «Volver al mapa» NUNCA se va al menú: es la SALIDA de un modo, y esconder
+               la salida deja a la persona adentro. Al menú sólo se van las ENTRADAS. -->
           @if (puedeGestionar() && data()?.warehouse) {
             @if (enCaptura()) {
               <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verCaptura(false)"><span class="p-button-icon pi pi-map" aria-hidden="true"></span><span class="p-button-label">Volver al mapa</span></button>
-            } @else {
-              <button pButton type="button" class="p-button-sm" (click)="verCaptura(true)"><span class="p-button-icon pi pi-table" aria-hidden="true"></span><span class="p-button-label">Captura masiva</span></button>
+            } @else if (!enTelefono()) {
+              <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verCaptura(true)"><span class="p-button-icon pi pi-table" aria-hidden="true"></span><span class="p-button-label">Captura masiva</span></button>
             }
           }
           <!-- [ICR.Z0.2] La revisión del mapa contra el piso, antes del conteo total. -->
-          @if (data()?.warehouse && puedeRevisar() && !enCaptura() && !enCarretas() && !enRevision()) {
+          @if (!enTelefono() && data()?.warehouse && puedeRevisar() && !enCaptura() && !enCarretas() && !enRevision()) {
             <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verRevision(true)"><span class="p-button-icon pi pi-check-square" aria-hidden="true"></span><span class="p-button-label">Revisar el mapa</span></button>
           }
           <!-- [GP.11.5] Carretas y carritos: el mismo catálogo, su propia vista. -->
           @if (data()?.warehouse && !enCaptura()) {
             @if (enCarretas()) {
               <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verCarretas(false)"><span class="p-button-icon pi pi-map" aria-hidden="true"></span><span class="p-button-label">Volver al mapa</span></button>
-            } @else {
+            } @else if (!enTelefono()) {
               <button pButton type="button" class="p-button-sm p-button-outlined" (click)="verCarretas(true)"><span class="p-button-icon pi pi-shopping-cart" aria-hidden="true"></span><span class="p-button-label">Carretas</span></button>
             }
           }
-          <button pButton type="button" class="p-button-sm p-button-outlined" [loading]="loading()" (click)="reload()" aria-label="Actualizar"><span class="p-button-icon pi pi-refresh" aria-hidden="true"></span></button>
+          <!-- [UB.IU.1] En un telefono este boton se quedaba SOLO en un tercer renglon de ~90 px —el
+               selector y «Mas» ya llenan los 358 px de ancho—, y esos 90 px eran la diferencia entre
+               ver el primer rack y no verlo (medido en prod: 867 px contra una pantalla de 846). Se va
+               al menu, donde ademas gana un rotulo: suelto era un icono sin palabra. Si no hay menu
+               que lo lleve, se queda aqui: una pantalla no se queda sin forma de recargar. -->
+          @if (!enTelefono() || !otrosModos().length) {
+            <button pButton type="button" class="p-button-sm p-button-outlined" [loading]="loading()" (click)="reload()" aria-label="Actualizar"><span class="p-button-icon pi pi-refresh" aria-hidden="true"></span></button>
+          }
         </div>
       </header>
 
@@ -368,7 +429,15 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
         @if (!d.warehouse) {
           <div class="ub-note ub-note-bad" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i><span>Tu ficha no tiene un almacén asignado, así que no hay ubicaciones que mostrarte. Pide que te lo asignen en <b>Administración › Personas</b>.</span></div>
         } @else {
-          <app-metric-strip [items]="kpis()" ariaLabel="Resumen de ubicaciones" />
+          <!-- [UB.IU.1] En un telefono la misma tira se come 213 px ANTES del mapa (74 en escritorio),
+               y el primer rack nacia a 1,097 px de una pantalla de 846: en una pantalla que se llama
+               Mapa habia que desplazar para ver el mapa. Aqui no se esconde ninguna cifra: se dicen
+               todas en una linea. -->
+          @if (enTelefono()) {
+            <p class="ub-kpis-linea">{{ resumenCorto() }}</p>
+          } @else {
+            <app-metric-strip [items]="kpis()" ariaLabel="Resumen de ubicaciones" />
+          }
 
           <!-- [UB.RF.19] Si este almacen no tiene productos ubicados y otro si, se DICE con su nombre y
                su cifra. «No hay nada» sobre el almacen equivocado se lee como «se perdio lo que guarde». -->
@@ -441,12 +510,16 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                    gira, se parte en un rack y se une con su otro tramo. Es captura dentro de un tablero,
                    así que va en una ventana encima (TIPOS_DE_PANTALLA, regla 8 de la hoja). Esc es del
                    editor (suelta la cara en la mano), no de la ventana. -->
-              <p-dialog header="Acomodar el croquis" [visible]="acomodando()" (visibleChange)="acomodando.set($event)" [modal]="true"
+              <p-dialog appDevolverFoco closeAriaLabel="Cerrar" header="Acomodar el croquis" [visible]="acomodando()" (visibleChange)="acomodando.set($event)" [modal]="true"
                 [draggable]="false" [resizable]="false" [closeOnEscape]="false" [closable]="!editorOcupado()" [style]="{ width: '96vw', maxWidth: '100rem' }">
                 @if (acomodando() && warehouseId(); as w) {
                 <div class="ub-acomodo">
                   <app-plano-editor [warehouseId]="w" [zona]="zona()" [piezas]="piezasDeZona()" [caras]="caras()"
-                    (carasCambiaron)="carasDelPlano($event)" (configurar)="configurarPiezaDe($event)" (ocupado)="editorOcupado.set($event)" />
+                    (carasCambiaron)="carasDelPlano($event)" (configurar)="configurarPiezaDe($event)" (ocupado)="editorOcupado.set($event)" (muebleAgregado)="muebleAgregado($event)" [letrasSinMueble]="croquis()?.sin_pieza_letras ?? []" />
+                  <!-- [UB.PL.20] Lo que pasó al retirar un mueble, y si el croquis no se pudo volver a leer,
+                       se dice aquí: la ventana tapa la pantalla de atrás, donde también se dice. -->
+                  @if (retirada(); as r) { <p class="ub-hint" role="status">{{ r }}</p> }
+                  @if (croquisErr(); as e) { <p class="ub-hint ub-bad" role="alert">{{ e }}</p> }
                   <!-- [UB.PL.12] El panel donde se contesta TODO lo que antes decidía el código:
                        qué es este mueble, cómo se llama, cuántas caras tiene y qué racks lleva cada
                        una. Se abre tocando una cara; sin nada tomado, no estorba. -->
@@ -514,7 +587,7 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                         @if (retiroEnDuda()) {
                           <p class="ub-note ub-falta" role="alert">
                             <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
-                            <span>Se retira {{ nombrePiezaDe(p) }} del croquis con sus {{ carasDe(p.id).length }} cara(s). Los códigos que ya existen no se tocan.</span>
+                            <span>{{ confirmarRetiro(p) }}</span>
                             <button pButton type="button" class="p-button-sm" [disabled]="guardandoCfg()" (click)="retiroEnDuda.set(false)"><span class="p-button-label">Cancelar</span></button>
                             <button pButton type="button" class="p-button-sm p-button-text" [disabled]="guardandoCfg()" (click)="retirarPieza(p.id)"><span class="p-button-label">Retirar</span></button>
                           </p>
@@ -630,8 +703,11 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                            entre 0 y 1, nulo cuando no se pudo medir. Entonces la cara se dibuja
                            rasa y lo dice, en vez de fingir que es un mueble bajo. -->
                       <div class="ub-cara-bloque" [class.ub-sin-alto]="capa() === 'volumen' && altoDe(cara.id) === null"
-                        [style.--ub-alto]="altoDe(cara.id)">
-                        <h3 class="ub-ph">{{ cara.nombre }}@if (capa() === 'volumen') {<span class="ub-vol-h">, {{ altoAria(cara.id) }}</span>}</h3>
+                        [style.--ub-alto]="altoDe(cara.id)" [style.--ub-niveles]="rielesDe(cara.id)">
+                        <!-- El copete se recorta a dos renglones en volumen (ver el CSS), así que el
+                             texto entero se ofrece también al puntero. Al lector de pantalla le
+                             llega completo igual: el recorte es visual, el texto sigue en el DOM. -->
+                        <h3 class="ub-ph" [title]="cara.nombre + (capa() === 'volumen' ? ', ' + altoAria(cara.id) : '')">{{ cara.nombre }}@if (capa() === 'volumen') {<span class="ub-vol-h">, {{ altoAria(cara.id) }}</span>}</h3>
                         @if (cara.frente; as fr) {
                           <!-- ⛔ [UB.CR.3.9] --ub-cols se declaraba en UN solo lugar del repo:
                                .ub-corredor, que vive dentro de la rejilla de pasillos. El
@@ -691,12 +767,20 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                      croquis y tenerlas juntas es el doble de pantalla para la misma pregunta. -->
                 <div class="ub-grid-wrap" role="group" aria-label="Mapa de pasillos: flechas para moverse, Enter para ver el rack" (keydown)="onGridKey($event)" [hidden]="acomodando()">
                   @for (p of pasillos(); track p.pasillo) {
-                    <section class="ub-pasillo" [attr.aria-label]="'Pasillo ' + p.pasillo">
-                      <h3 class="ub-ph">Pasillo <b class="num">{{ p.pasillo }}</b></h3>
+                    <!-- [UB.RC.2] El rotulo dice QUE MUEBLE es, no «Pasillo» siempre: una cabecera es la
+                         punta de un anaquel y no un pasillo, y llamarla pasillo es un rotulo que miente
+                         (ley 12). Y como no tiene dos frentes, va UNA fila de racks y ningun corredor:
+                         medido en prod el 2026-12-21, las 9 cabeceras de la empresa se dibujaban con los
+                         nones arriba, los pares abajo y un corredor en medio que su propio contrato
+                         (dosFrentes: false) dice que no existe. -->
+                    <section class="ub-pasillo" [class.una-cara]="p.unaCara" [attr.aria-label]="p.rotulo + ' ' + p.pasillo">
+                      <h3 class="ub-ph">{{ p.rotulo }} <b class="num">{{ p.pasillo }}</b></h3>
                       <div class="ub-corredor" [style.--ub-cols]="p.columnas">
-                        @for (f of [p.nones, p.pares]; track f.cara) {
-                          @if (f.cara === 'pares') { <div class="ub-via" aria-hidden="true"><span>corredor</span></div> }
-                          <span class="ub-cara">{{ f.cara }}</span>
+                        @for (f of (p.unaCara ? [p.nones] : [p.nones, p.pares]); track f.cara) {
+                          @if (!p.unaCara) {
+                            @if (f.cara === 'pares') { <div class="ub-via" aria-hidden="true"><span>corredor</span></div> }
+                            <span class="ub-cara">{{ f.cara }}</span>
+                          }
                           <div class="ub-frente">
                             @if (f.cara === 'nones') {
                               <div class="ub-nums">@for (c of f.celdas; track c.rack) { <span class="ub-rh num">{{ dos(c.rack) }}</span> }</div>
@@ -768,19 +852,29 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                 @if (!acomodando() && carasSinDibujar().length) {
                   <p class="ub-hint" role="status"><b>{{ carasSinDibujar().length }}</b> caras sin lugar todavía: {{ nombresSinDibujar() }}. Falta acomodarlas en el croquis.</p>
                 }
-                @if (retirada(); as r) { <p class="ub-hint" role="status">{{ r }}</p> }
-                @if (croquisErr(); as e) { <p class="ub-hint ub-bad" role="alert">{{ e }}</p> }
+                @if (!acomodando()) {
+                  @if (retirada(); as r) { <p class="ub-hint" role="status">{{ r }}</p> }
+                  @if (croquisErr(); as e) { <p class="ub-hint ub-bad" role="alert">{{ e }}</p> }
+                }
                 <p class="ub-hint">El número del cuadro es cuántos <b>lugares de producto</b> hay ahí: un producto puesto en dos niveles cuenta dos. Tócalo para ver cuáles son y quitarlos.</p>
               } @else {
                 <div class="ub-empty"><i class="pi pi-map" aria-hidden="true"></i><span>Todavía no hay ubicaciones de {{ zona() === 'B' ? 'bodega' : 'tienda' }} con el formato nuevo en {{ d.warehouse.name }}.</span>@if (puedeGestionar()) { <span>Da de alta la primera aquí a la derecha, o muchas a la vez con «Captura masiva» (por rango o desde Excel).</span> }</div>
               }
             </section>
 
-            <aside class="ub-block ub-side" aria-label="Detalle">
+            <!-- [UB.RC.5] El detalle del rack se escribe UNA vez y se muestra en los dos sitios: al
+                 lado cuando hay ancho, y encima cuando no lo hay. Antes vivia sólo al lado, y en un
+                 telefono de 390 px eso lo dejaba 3.8 pantallas por debajo de lo que la persona acaba
+                 de tocar (medido en prod el 2026-12-21). -->
+            <ng-template #detalleDelRack let-enPeek="enPeek">
               @if (sel(); as s) {
                 <div class="ub-step">
                   <!-- [UB.RF.18] Dice de que frente es y que tiene enfrente: parado en el pasillo, eso es lo que ubica. -->
-                  <h3>Rack {{ s.pasillo }}{{ dos(s.celda.rack) }} · {{ zona() === 'B' ? 'bodega' : 'tienda' }}</h3>
+                  <!-- [UB.RC.5] Encima, ese mismo rótulo YA lo pone el encabezado del panel: repetirlo
+                       sería el mismo título dos veces seguidas. -->
+                  @if (!enPeek) {
+                    <h3>{{ tituloDelRack() }}</h3>
+                  }
                   <!-- [UB.PL.24] Lo de enfrente se LEE del plano, no se deduce del número: una cabecera tiene
                        una sola cara, y un pasillo partido o una isla en el corredor cambian lo que hay
                        enfrente. Lo que el plano no sabe, se dice. -->
@@ -909,6 +1003,14 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
                   }
                 </div>
               }
+            </ng-template>
+
+            <!-- El alta y los códigos libres NO son respuesta a tocar un rack: no viajan al panel de
+                 encima, se quedan en la columna. -->
+            <aside class="ub-block ub-side" [attr.aria-label]="angosto() ? 'Altas y códigos libres' : 'Detalle'">
+              @if (!angosto()) {
+                <ng-container [ngTemplateOutlet]="detalleDelRack" [ngTemplateOutletContext]="{ enPeek: false }" />
+              }
 
               @if (puedeGestionar()) {
                 <form class="ub-step" (ngSubmit)="crear()" aria-labelledby="ub-h-alta">
@@ -947,6 +1049,15 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
               }
             </aside>
           </div>
+
+          <!-- [UB.RC.5] Sin ancho, encima: el panel no cabe al lado y abajo queda fuera de la vista.
+               app-side-peek es la pieza del sistema para esto (ley 14) y trae lo que una hoja
+               inventada no traeria: cierra con Esc, atrapa el foco y lo devuelve al rack. -->
+          @if (angosto()) {
+            <app-side-peek [open]="!!sel()" (openChange)="alCerrarElPeek($event)" [title]="tituloDelRack()">
+              <ng-container [ngTemplateOutlet]="detalleDelRack" [ngTemplateOutletContext]="{ enPeek: true }" />
+            </app-side-peek>
+          }
           }
         }
       }
@@ -964,9 +1075,14 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
     /* ::ng-deep sólo para el ancho del p-select de PrimeNG (vendor). */
     :host ::ng-deep .ub-sel { min-width:12rem; }
     app-metric-strip { display:block; margin-bottom:.75rem; }
+    /* [UB.IU.1] La tira en una linea. Mismo tamano de letra que un subtitulo, no mas chico: lo que
+       se lee de pie en un pasillo no se achica para que entre. */
+    .ub-kpis-linea { margin:0 0 .6rem; font-size:var(--fs-sm); color:var(--text-muted); line-height:1.45; }
     .ub-split { display:flex; flex-wrap:wrap; gap:.75rem; align-items:flex-start; }
     .ub-block { border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); min-width:0; flex:999 1 36rem; }
-    .ub-side { flex:1 1 20rem; scroll-margin-top:.75rem; }
+    /* [UB.RC.5] Sin scroll-margin-top: era el aire que necesitaba el auto-scroll de [UB.RF.35], y el
+       auto-scroll se retiro. Las dos medidas de aqui son la cuenta que decide si el panel cabe al lado. */
+    .ub-side { flex:1 1 20rem; }
     .ub-bh { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.5rem; padding:.6rem .85rem; border-bottom:1px solid var(--border-color); }
     /* [UB.RF.17] --focus-ring (anillo SÓLIDO), no --action-ring: ése es el halo translúcido de un
        box-shadow y como outline daba 1.56:1 en claro y 1.07:1 sobre una celda pintada. El mapa se
@@ -1014,12 +1130,22 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
        vacia mide media celda (--ub-q2), asi que un corredor de un cuadro mide una celda; la que lleva
        una cara crece a lo que la cara pida. A lo ancho se desplaza dentro de su caja; a lo alto, con
        la pagina (un desplazamiento vertical dentro de otro atrapa el dedo). */
-    .ub-croquis { --ub-q3:.583rem; display:grid; justify-content:start; align-content:start; padding:.75rem .85rem .25rem; overflow-x:auto; }
+    .ub-croquis { --ub-q3:.625rem; display:grid; justify-content:start; align-content:start; padding:.75rem .85rem .25rem; overflow-x:auto; }
     .ub-mueble { display:flex; flex-direction:column; gap:.3rem; padding:.35rem; margin:.15rem; min-width:0; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); }
     /* El nombre se acomoda al largo de sus racks, y no al reves: sin esto, «ANAQUEL DE PASILLO A ·
        NONES» ensancha las pistas y una cara de 3 racks se ve de 5. En una cara de pie el eje en
        linea es el vertical, asi que la misma regla vale para las dos. */
     .ub-croquis .ub-ph { contain:inline-size; overflow-wrap:anywhere; }
+    /* [UB.PL.26] Los racks se reparten el ancho de su mueble, y no al reves. Con un minimo propio en
+       la columna (1.75rem; 2.75rem con el dedo), cuando la pantalla no alcanza las pistas se quedan en
+       --ub-q3 y la fila se sale del marco: medido el 2026-12-18 a 390 px con el dedo, el anaquel media
+       448 px y sus racks 530, y del 19 al 22 quedaban fuera. Ahora el cuadro pide su ancho (lo que hace
+       crecer las pistas cuando hay lugar, igual que antes: 28 px en escritorio) pero cede hasta caber.
+       Cuando cede, lo que lo sostiene es --ub-q3: con .625rem el anaquel de 11 racks deja 24 px por
+       cuadro; con el dedo, 1.1rem deja 44 px desde 4 racks y ~31 px con uno solo (alto, siempre 44).
+       Una cara de pie no entra: sus racks corren hacia abajo y el alto no tiene ese tope. */
+    .ub-croquis .ub-mueble:not(.ub-de-lado) .ub-nums, .ub-croquis .ub-mueble:not(.ub-de-lado) .ub-celdas { grid-template-columns:repeat(var(--ub-cols), minmax(0, 1fr)); }
+    .ub-croquis .ub-mueble:not(.ub-de-lado) .ub-cell { inline-size:1.75rem; max-inline-size:100%; justify-self:center; }
     .ub-croquis .ub-via { contain:size; white-space:nowrap; }
     .ub-croquis .ub-via span { font-size:var(--fs-micro); }
     /* El frente de la cara es el lado de su regleta: arriba si mira arriba, abajo si mira abajo. */
@@ -1103,16 +1229,60 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
        mueble; se dibuja sobre el aire de enfrente. En una cara de pie la pared va a su costado. */
     .ub-croquis.volumen .ub-de-lado .ub-cara-bloque::after {
       inset-inline:auto; top:0; left:100%; height:100%; width:calc(var(--ub-alto, 0) * 2.6rem);
-      background:repeating-linear-gradient(to right, var(--hover-bg) 0 .42rem, var(--border-color) .42rem .48rem);
+      background:
+        linear-gradient(to bottom, var(--border-color) 0 var(--ub-poste), transparent var(--ub-poste) calc(100% - var(--ub-poste)), var(--border-color) calc(100% - var(--ub-poste))),
+        linear-gradient(to right, transparent calc(100% - var(--ub-zocalo)), var(--border-color) calc(100% - var(--ub-zocalo))),
+        repeating-linear-gradient(to right, var(--border-color) 0 1px, var(--hover-bg) 1px var(--ub-piso));
       border:1px solid var(--border-color); border-left:0; transform:skewY(-34deg); transform-origin:top left;
     }
     .ub-croquis.volumen .ub-cara-bloque .ub-celdas { position:relative; z-index:1; }
+    /* -- [UB.RC.1] La anatomía del mueble: un riel portaetiqueta POR NIVEL -------------------
+       ⛔ El defecto que corrige: la pared se rayaba con un paso FIJO (.48rem), así que el número
+       de rayas salía del ALTO DIBUJADO y no de los niveles. Medido en prod el 2026-12-18: el
+       techo son los 9 niveles del pasillo TB, así que TA y TC (6 niveles, 22 y 21 racks) medían
+       1.73rem de pared y les tocaban 3.6 rayas para 6 pisos. Quien mira un mueble en volumen
+       cuenta pisos, así que el paso sale del dato
+       (la variable --ub-niveles, que es lo que devuelve rielesDelMueble), no del tamaño.
+       ⭐ Todo es PINTURA sobre el mismo ::after, que no ocupa lugar en la rejilla ([UB.PL.26] R4):
+       el copete, el zócalo, los postes y los rieles no ensanchan la cara, y el plano sigue a escala.
+       El max(1, …) evita dividir por cero si alguna vez llegara --ub-niveles:0 con pared.
+
+       ⛔ Lo que [UB.RC.1] pide y NO cabe acá: el código y la cuenta ESCRITOS en cada riel. La pared
+       mide --ub-alto × 2.6rem, o sea 41.6 px en el techo, y repartida en los 9 niveles de TB deja
+       4.62 px por riel (lo mismo en TA y TC: 27.7 px entre 6). El texto más chico de esta suite es
+       --fs-xs = 12 px y lo legible arranca cerca de 9: pediría 2.6 veces el alto que hay. Así que
+       el riel se dibuja y el código se lee al tocar el rack, que es donde ya vive ([UB.RC.4]). */
+    .ub-croquis.volumen .ub-cara-bloque { --ub-piso:calc(100% / max(1, var(--ub-niveles, 1))); --ub-zocalo:.18rem; --ub-poste:2px; }
     .ub-croquis.volumen .ub-cara-bloque::after {
       content:''; position:absolute; inset-inline:0; top:100%;
       height:calc(var(--ub-alto, 0) * 2.6rem);
-      background:repeating-linear-gradient(to bottom, var(--hover-bg) 0 .42rem, var(--border-color) .42rem .48rem);
+      background:
+        linear-gradient(to right, var(--border-color) 0 var(--ub-poste), transparent var(--ub-poste) calc(100% - var(--ub-poste)), var(--border-color) calc(100% - var(--ub-poste))),
+        linear-gradient(to bottom, transparent calc(100% - var(--ub-zocalo)), var(--border-color) calc(100% - var(--ub-zocalo))),
+        repeating-linear-gradient(to bottom, var(--border-color) 0 1px, var(--hover-bg) 1px var(--ub-piso));
       border:1px solid var(--border-color); border-top:0;
       transform:skewX(-34deg); transform-origin:top left; pointer-events:none;
+    }
+    /* El copete: el cartel del pasillo se lee como el copete del mueble. Sólo fondo y una línea
+       por dentro — nada que cambie el alto del rótulo, que ya vive en la pista de la rejilla.
+
+       ⛔ Y TOPE DE DOS RENGLONES, que es lo que la pantalla enseñó el 2026-12-18. Con fondo y sin
+       tope, en una cara angosta el cartel dejaba de ser un copete y se volvía el mueble entero, con
+       los cuadros de producto aplastados abajo. Medido en prod, en los 4 almacenes que tienen caras
+       dibujadas — alto del rótulo antes → después:
+         CEDIS              cara  60×220   162 px (74 % de la cara) → 36 px (38 %)
+         La Piedad Abastos  cara  32×328   270 px (82 %)            → 36 px (38 %)
+         Yurécuaro          cara  32×328   270 px (82 %)            → 36 px (38 %)
+         Padre Hidalgo      cara 352×94     36 px (38 %)            → 36 px (38 %)
+       Padre Hidalgo es el control: donde el rótulo ya entraba en dos renglones, la regla no cambia
+       nada. El texto completo no se pierde — sigue en el DOM para el lector de pantalla, se oye en
+       altoAria y queda en el title.
+       ⚠️ Lo que esto NO arregla: en una cara de 32 px el copete recortado dice «Anaquel de…» y no
+       identifica el pasillo. Para eso hace falta un rótulo corto propio de las caras angostas. */
+    .ub-croquis.volumen .ub-ph {
+      background:var(--hover-bg); box-shadow:inset 0 -1px 0 var(--border-color);
+      display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2;
+      overflow:hidden; text-overflow:ellipsis;
     }
     /* Sin alto medido no hay pared: se dice con marco punteado, como [UB.CR.3.7] con el acomodo. */
     .ub-croquis.volumen .ub-sin-alto { outline:1px dashed var(--text-faint); outline-offset:3px; border-radius:var(--r-sm); }
@@ -1132,6 +1302,10 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
     .ub-ph { font-size:var(--fs-xs); font-weight:600; color:var(--text-muted); margin:0; text-transform:uppercase; letter-spacing:.04em; }
     .ub-ph b { color:var(--text-main); font-size:var(--fs-sm); }
     .ub-corredor { display:grid; grid-template-columns:3.5rem 1fr; gap:.15rem .6rem; align-items:center; }
+    /* [UB.RC.2] Una pieza de un solo frente -- hoy las 9 cabeceras -- no lleva la columna de
+       3.5rem de la etiqueta «nones/pares», porque no hay dos frentes que distinguir: sin esta
+       regla la unica fila de racks quedaria sangrada contra un hueco vacio. */
+    .ub-pasillo.una-cara .ub-corredor { grid-template-columns:1fr; }
     .ub-cara { font-size:var(--fs-micro); color:var(--text-muted); text-align:right; white-space:nowrap; }
     .ub-frente { display:flex; flex-direction:column; gap:.15rem; }
     .ub-nums, .ub-celdas { display:grid; grid-template-columns:repeat(var(--ub-cols), minmax(1.75rem, 1fr)); gap:.25rem; }
@@ -1151,7 +1325,8 @@ export function avanceDelPlano(carasDelAlmacen: number, carasDibujadas: number, 
       .ub-cell { height:2.75rem; }
       .ub-nums, .ub-celdas { grid-template-columns:repeat(var(--ub-cols), minmax(2.75rem, 1fr)); }
       /* [UB.PL.26] R4: con el dedo la celda mide 44 px por lado, tambien de pie. */
-      .ub-croquis { --ub-q3:.917rem; }
+      .ub-croquis { --ub-q3:1.1rem; }
+      .ub-croquis .ub-mueble:not(.ub-de-lado) .ub-cell { inline-size:2.75rem; }
       .ub-de-lado .ub-celdas { grid-template-columns:minmax(2.75rem, auto); }
       .ub-de-lado .ub-rh { height:2.75rem; }
       /* Los botones de la capa tambien se tocan con el dedo. */
@@ -1449,6 +1624,36 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     return items;
   });
 
+  /** `[UB.IU.1]` Las mismas cifras de la tira, en una línea, para cuando la tira no cabe. */
+  readonly resumenCorto = computed(() => resumenEnUnaLinea(this.kpis()));
+
+  /**
+   * `[UB.IU.1]` Las ENTRADAS a los otros modos de este almacén, para el teléfono. Son exactamente las
+   * mismas condiciones y los mismos permisos que los botones de ancho: si alguien no puede entrar a
+   * Captura masiva, tampoco la ve acá. ⛔ «Volver al mapa» no está: una salida no se esconde.
+   */
+  readonly otrosModos = computed<MenuItem[]>(() => {
+    const hayAlmacen = !!this.data()?.warehouse;
+    if (!hayAlmacen) return [];
+    const m: MenuItem[] = [];
+    if (!this.enCaptura() && !this.enCarretas()) {
+      m.push({ label: 'Imprimir etiquetas', icon: 'pi pi-print', command: () => this.abrirImpresion() });
+    }
+    if (this.puedeGestionar() && !this.enCaptura()) {
+      m.push({ label: 'Captura masiva', icon: 'pi pi-table', command: () => this.verCaptura(true) });
+    }
+    if (this.puedeRevisar() && !this.enCaptura() && !this.enCarretas() && !this.enRevision()) {
+      m.push({ label: 'Revisar el mapa', icon: 'pi pi-check-square', command: () => this.verRevision(true) });
+    }
+    if (!this.enCaptura() && !this.enCarretas()) {
+      m.push({ label: 'Carretas', icon: 'pi pi-shopping-cart', command: () => this.verCarretas(true) });
+    }
+    // Recargar va al final y con rótulo: suelto en el encabezado era un icono sin palabra, y en un
+    // teléfono se llevaba un renglón entero. Va siempre que haya menú, porque siempre se puede recargar.
+    m.push({ label: 'Actualizar', icon: 'pi pi-refresh', command: () => this.reload() });
+    return m;
+  });
+
   readonly codigo = signal('');
   readonly tipo = signal<LocationKind | null>(null);
   readonly creando = signal(false);
@@ -1490,10 +1695,29 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
    * `[UB.RF.18]` Un pasillo por bloque, y **cada bloque con sus dos frentes** enfrentados. Cada pasillo
    * usa sólo las columnas que necesita: uno de 6 racks ya no arrastra las 25 columnas del más largo.
    */
-  readonly pasillos = computed<PasilloMapa[]>(() => armarPasillos(this.conFormato(), this.zona()));
+  /**
+   * `[UB.RC.2]` Las letras cuya pieza **no tiene dos frentes** — hoy, las cabeceras.
+   *
+   * Sale del croquis, que es donde vive el tipo de cada mueble; las ubicaciones no lo saben, porque
+   * una cabecera de 9 racks y un anaquel de 9 racks tienen exactamente los mismos códigos. Si el
+   * croquis todavía no llegó, el conjunto va vacío y la rejilla se dibuja como hasta hoy: eso es un
+   * frente de más por un momento, nunca un rack de menos.
+   */
+  private readonly tipoPorLetra = computed<ReadonlyMap<string, FixtureKind>>(() => {
+    const m = new Map<string, FixtureKind>();
+    for (const p of this.piezasDeZona()) if (p.pasillo) m.set(p.pasillo, p.tipo);
+    return m;
+  });
 
-  /** Los frentes en una sola lista, en el orden en que se recorren: es lo que mueven las flechas. */
-  readonly filas = computed<Fila[]>(() => this.pasillos().flatMap((p) => [p.nones, p.pares]));
+  readonly pasillos = computed<PasilloMapa[]>(() => armarPasillos(this.conFormato(), this.zona(), this.tipoPorLetra()));
+
+  /**
+   * Los frentes en una sola lista, en el orden en que se recorren: es lo que mueven las flechas.
+   *
+   * `[UB.RC.2]` El frente sin celdas de una pieza de una sola cara **no entra**: una parada de
+   * tabulador sobre una fila vacía es una parada que no lleva a ningún rack.
+   */
+  readonly filas = computed<Fila[]>(() => this.pasillos().flatMap((p) => (p.unaCara ? [p.nones] : [p.nones, p.pares])));
 
   // ── `[UB.PL]` El croquis: el mapa dibuja la tienda que es, no una rejilla ──────────────────
   readonly croquis = signal<CroquisResponse | null>(null);
@@ -1511,6 +1735,31 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   readonly actividadCargando = signal(false);
   /** Qué pinta el piso: el estado de cada ubicación (lo de siempre) o cuánto se trabaja. */
   readonly capa = signal<'estado' | 'trabajo' | 'volumen'>('estado');
+
+  /**
+   * `[UB.RC.5]` **Si la pantalla es angosta, el detalle del rack no cabe al lado.**
+   *
+   * `.ub-split` envuelve por debajo de ~908 px, y entonces el panel queda después del mapa entero,
+   * de la rejilla de pasillos y del editor del croquis. *Medido en prod el 2026-12-21 a 390×846: el
+   * contenedor que desplaza mide 697 px y el panel empieza a **2,655 px** del tope — 3.8 pantallas
+   * abajo.* Y el módulo es de teléfono: **37 persona-días en celular y 11 personas** en 30 días,
+   * contra 59 en computadora; en Asignación, 30 contra 16.
+   *
+   * ⚠️ **El ancho que decide es el del contenedor, no el de la ventana**, y por eso esto no es un
+   * `matchMedia`: la barra de navegación se come ~16rem, así que la misma ventana de 1,100 px tiene
+   * el panel al lado con la barra plegada y envuelto con la barra abierta. El umbral sale de la
+   * cuenta del propio flex: `.ub-block` 36rem + `.ub-side` 20rem + el gap de .75rem = **908 px**.
+   */
+  private readonly anchoDelContenedor = signal(0);
+  readonly angosto = computed(() => noCabeAlLado(this.anchoDelContenedor()));
+
+  /**
+   * `[UB.IU.1]` **Teléfono**, que es menos que angosto: una tableta de 768 px entra acá como «angosta»
+   * —el detalle del rack no cabe al lado— pero la tira de cifras todavía se lee en una fila. Lo que no
+   * entra en un teléfono es la tira: son de 4 a 6 cifras y cada una pide ~140 px, así que por debajo de
+   * 34rem envuelve en tres renglones y se come 213 px antes del mapa.
+   */
+  readonly enTelefono = computed(() => esTelefono(this.anchoDelContenedor()));
 
   /** Para buscar en O(1) desde la plantilla: pasillo+rack → lo que se trabaja ese rack. */
   private readonly actividadPorRack = computed(() => {
@@ -1571,6 +1820,22 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   altoDe(id: string): number | null {
     const a = this.alturasPorCara().get(id);
     return a ? fraccionDeAlto(a, this.techoVolumen()) : null;
+  }
+
+  /**
+   * `[UB.RC.1]` Cuantos rieles portaetiqueta dibuja esta cara: UNO POR NIVEL.
+   *
+   * ⛔ Antes la pared se rayaba con un paso FIJO (.48rem), asi que el numero de rayas salia del
+   * alto dibujado y no de los niveles. Medido en prod el 2026-12-18: el techo son los 9 niveles de
+   * TB, asi que TA y TC (6 niveles) median 1.73rem de pared y les tocaban 3.6 rayas para 6 pisos.
+   * Quien mira un mueble en volumen cuenta pisos.
+   *
+   * Devuelve 0 cuando la cara no se pudo medir, y el CSS entonces no dibuja ningun riel: esa cara
+   * ya lleva el punteado de `.ub-sin-alto`. Nunca se rellena con un numero inventado.
+   */
+  rielesDe(id: string): number {
+    const a = this.alturasPorCara().get(id);
+    return a ? rielesDelMueble(a) : 0;
   }
 
   /** Lo que oye quien no ve el dibujo: cuantos niveles tiene esta cara, o que no se pudo medir. */
@@ -1777,7 +2042,12 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   private tragarCaras(caras: FixtureFace[]): void {
     this.guardandoCfg.set(false);
     this.cfgErr.set(null);
-    this.croquis.update((c) => (c ? { ...c, caras } : c));
+    // ⛔ `[UB.RC.2]` El endpoint devuelve las caras DE ESA PIEZA, no las del croquis. Hasta hoy se
+    // pegaban como si fueran todas, así que al quitar, cambiar o agregar una cara el almacén entero
+    // se quedaba con las de ese mueble: los demás desaparecían del plano y de la bandeja hasta
+    // recargar. Medido en prod el 2026-12-21 quitando la cara de más de las cabeceras de Padre
+    // Hidalgo: la bandeja pasó de 13 caras a 1, y había que recargar entre cada mueble.
+    this.croquis.update((c) => (c ? { ...c, caras: fundirCaras(c.caras, caras, this.piezaEnMano()?.id ?? null) } : c));
   }
 
   private seQuejo(e: HttpErrorResponse): void {
@@ -1906,6 +2176,17 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
    */
   carasDelPlano(caras: FixtureFace[]): void {
     this.croquis.update((c) => (c ? { ...c, caras } : c));
+  }
+
+  /** `[UB.PL.20]` Con ubicaciones nuevas se recarga todo (el mapa de abajo las cuenta); si no, sólo el croquis. */
+  muebleAgregado(r: AltaDePiezaResult): void {
+    this.retirada.set(null);
+    if (r.ubicaciones_nuevas > 0) this.reload();
+    else this.cargarCroquis();
+  }
+
+  confirmarRetiro(p: WarehouseFixture): string {
+    return textoDeConfirmarRetiro(this.nombrePiezaDe(p), this.carasDe(p.id).length, !!FIXTURE_KINDS[p.tipo]?.generaCodigos);
   }
 
   /** `[UB.PL.2]` Configura el croquis a partir de lo que ya existe. No crea ni borra ubicaciones. */
@@ -2077,6 +2358,26 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
   ngOnInit(): void {
     this.warehouseId.set(almacenPreferido());
     this.reload();
+    this.vigilarElAncho();
+  }
+
+  /**
+   * `[UB.RC.5]` Mide el ancho **del contenedor**, no el de la ventana, porque es el contenedor el que
+   * decide si el panel cabe al lado: la misma ventana cambia de respuesta según esté la barra de
+   * navegación abierta o plegada. Escucha, además de medir una vez, porque el ancho cambia al girar
+   * el teléfono y al plegar la barra: sin esto, quien gira se queda con la forma de la otra
+   * orientación hasta recargar.
+   */
+  private vigilarElAncho(): void {
+    const el = this.host.nativeElement;
+    const medir = (w: number): void => this.anchoDelContenedor.set(Math.round(w));
+    medir(el.getBoundingClientRect().width);
+    if (typeof ResizeObserver !== 'function') return;
+    const ro = new ResizeObserver((entradas) => {
+      for (const e of entradas) medir(e.contentRect.width);
+    });
+    ro.observe(el);
+    this.destroyRef.onDestroy(() => ro.disconnect());
   }
 
   reload(): void {
@@ -2213,30 +2514,30 @@ export class AlmacenUbicacionesMapaComponent implements OnInit {
     this.sel.set(cierra ? null : { pasillo, celda });
     if (cierra) { this.prodRack.set(null); this.errProd.set(null); return; }
     this.cargarProductosDelRack(pasillo, celda.rack);
-    this.irAlDetalle();
   }
 
+  /** `[UB.RC.5]` El rótulo del rack. El mismo para el `h3` de al lado y el encabezado de encima. */
+  readonly tituloDelRack = computed(() => {
+    const s = this.sel();
+    return s ? rotuloDelRack(s.pasillo, s.celda.rack, this.zona()) : '';
+  });
+
   /**
-   * `[UB.RF.35]` **Tocar un rack tiene que LLEVARTE a su detalle.** Medido en la pantalla viva el
-   * 2026-11-30, Yurécuaro en un teléfono de 390×846: el panel del rack nace **1,320 px por debajo del
-   * pliegue**, así que al tocar un cuadro no pasa nada visible y hay que bajar más de una pantalla y
-   * media para encontrar lo que uno acaba de pedir. *Edgar: «muestra la cantidad de productos, pero no
-   * te dice cuáles y no te permite borrarlos».* Estaban los dos — fuera de la vista.
-   *
-   * Es el mismo defecto que `[UB.RF.42]` arregló en Asignación y que acá seguía entero.
-   *
-   * ⚠️ `scroll-margin-top` deja aire arriba para que el título del panel no quede pegado al borde, y
-   * `block: 'start'` sube el panel en vez de centrarlo: en un teléfono, centrar lo deja a la mitad.
+   * `[UB.RC.5]` Cerrar el panel de encima **suelta el rack**, porque el panel ES el rack seleccionado:
+   * dejarlo marcado en el mapa con el panel cerrado diría que hay algo abierto que no está.
    */
-  private irAlDetalle(): void {
-    queueMicrotask(() => {
-      const p = this.host.nativeElement.querySelector<HTMLElement>('.ub-side');
-      if (!p) return;
-      // [UB.CR.3.17] Quien pidio menos movimiento en su sistema no recibe un desplazamiento animado.
-      const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-      try { p.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); } catch { p.scrollIntoView(); }
-    });
+  alCerrarElPeek(abierto: boolean): void {
+    if (abierto) return;
+    this.sel.set(null);
+    this.prodRack.set(null);
+    this.errProd.set(null);
   }
+
+  /* [UB.RC.5] Acá vivía `irAlDetalle()`, de `[UB.RF.35]`: un `scrollIntoView` que al tocar un rack
+     bajaba la página hasta el panel. **Un auto-scroll no es una jerarquía: es la confesión de que el
+     orden está mal.** Y encima no alcanzaba: dejaba el panel en la vista, pero el rack que la persona
+     acababa de tocar quedaba fuera, o sea perdía el contexto justo cuando más hace falta. Con el panel
+     encima ya no hay a dónde desplazarse, así que se retira en vez de quedarse «por si acaso». */
 
   /**
    * `[UB.RF.30]` Los productos que ya tienen lugar en este rack. Usa el filtro `?rack=` que el
@@ -2460,6 +2761,61 @@ export function formatoPorZona(zona: LocationZone): FormatoCartel {
   return zona === 'T' ? 'etiqueta' : 'cartel';
 }
 
+/**
+ * `[UB.IU.1]` **La misma tira de cifras, en una línea.** No esconde ninguna: las dice todas, en el
+ * mismo orden, con su valor y lo que no se midió. Es derivar, no plegar — plegar dejaría a la persona
+ * buscando la cifra, y en un teléfono la tira pide **213 px antes del mapa** (medido en prod el
+ * 2026-12-23 a 390×846, CEDIS: la misma tira ocupa 74 px en escritorio, y el primer rack del mapa
+ * nace a 1,097 px, o sea por debajo de una pantalla de 846).
+ *
+ * ⚠️ Una cifra sin medir dice «sin medir», nunca cero: el rótulo sale del propio `value`, que ya trae
+ * la palabra cuando `state` es `no_medido` (ADR-056).
+ */
+export function resumenEnUnaLinea(items: readonly MetricStripItem[]): string {
+  return items
+    .map((m) => {
+      const v = typeof m.value === 'number' ? String(m.value) : m.value;
+      return m.label.toLocaleLowerCase('es-MX') + ' ' + v;
+    })
+    .join(' · ');
+}
+
+/**
+ * `[UB.RC.5]` **¿Cabe el detalle al lado del mapa?** La cuenta es la del propio flex de `.ub-split`:
+ * el mapa pide 36rem, el panel 20rem y entre los dos hay un gap de .75rem — 908 px. Por debajo, el
+ * panel envuelve y cae **después** del mapa entero, de la rejilla y del editor del croquis.
+ *
+ * ⚠️ Mide el **contenedor**, no la ventana: la barra de navegación se come ~16rem, así que la misma
+ * ventana de 1,100 px responde distinto con la barra abierta y con la barra plegada. Un ancho de 0 es
+ * «todavía no se midió» (el elemento no está en el documento) y **no** cuenta como angosto: si contara,
+ * la pantalla nacería con el panel encima y lo cerraría sola al primer dibujo.
+ */
+export const ENVUELVE_PX = 908;
+export function noCabeAlLado(anchoDelContenedor: number): boolean {
+  return anchoDelContenedor > 0 && anchoDelContenedor < ENVUELVE_PX;
+}
+
+/**
+ * `[UB.IU.1]` **Un teléfono es menos que un contenedor angosto**, y la diferencia importa: a 768 px el
+ * detalle del rack ya no cabe al lado, pero la tira de cifras sí se lee en una fila. Por debajo de
+ * 34rem no: de 4 a 6 cifras a ~140 px cada una envuelven en tres renglones.
+ *
+ * ⚠️ Mismo guardia que `noCabeAlLado`: un ancho de 0 es «todavía no se midió», no un teléfono.
+ */
+export const TELEFONO_PX = 544;
+export function esTelefono(anchoDelContenedor: number): boolean {
+  return anchoDelContenedor > 0 && anchoDelContenedor < TELEFONO_PX;
+}
+
+/**
+ * `[UB.RC.5]` El rótulo del rack, **en un solo lugar**. Lo usan el `h3` del panel de al lado y el
+ * encabezado del panel de encima: si cada uno lo armara por su cuenta, la misma pantalla podría
+ * llamar al mismo rack de dos maneras según el ancho.
+ */
+export function rotuloDelRack(pasillo: string, rack: number, zona: LocationZone): string {
+  return `Rack ${pasillo}${String(rack).padStart(2, '0')} · ${zona === 'B' ? 'bodega' : 'tienda'}`;
+}
+
 export function cartelesDe(
   ubicaciones: WarehouseLocationRow[],
   f: { zona: LocationZone; pasillo?: string | null; rack?: number | null; code?: string },
@@ -2534,32 +2890,70 @@ export function frenteDeLaCara(cara: FixtureFace, pieza: WarehouseFixture, bloqu
   const enTramo = (r: number) => (cara.rack_desde == null || r >= cara.rack_desde) && (cara.rack_hasta == null || r <= cara.rack_hasta);
   const celdas = new Map(delPasillo.filter((c) => enTramo(c.rack)).map((c) => [c.rack, c] as const));
   for (const rack of racksDeLaCara(cara, Number(pieza.racks) || 0)) {
-    if (!celdas.has(rack)) celdas.set(rack, { rack, estado: 'vacio', niveles: [], productos: 0, aria: ariaDeRack(pasillo, rack, 'vacio', 0, 0) });
+    if (!celdas.has(rack)) celdas.set(rack, { rack, estado: 'vacio', niveles: [], productos: 0, aria: ariaDeRack(pasillo, rack, 'vacio', 0, 0, FIXTURE_KINDS[pieza.tipo]?.dosFrentes !== false) });
   }
   if (!celdas.size) return null;
   return { pasillo, cara: cara.racks_modo === 'pares' ? 'pares' : 'nones', fi: -1, celdas: [...celdas.values()].sort((x, y) => x.rack - y.rack) };
 }
 
-export function armarPasillos(conFormato: WarehouseLocationRow[], zona: LocationZone): PasilloMapa[] {
+/**
+ * `[UB.RC.2]` Mete en el croquis las caras que el servidor acaba de devolver **de UNA pieza**, sin
+ * tirar las de los demás muebles.
+ *
+ * Quitar, cambiar o agregar una cara contesta con las caras de ese mueble, que es lo que hace falta
+ * para repintarlo. Pegarlas como si fueran las del croquis entero deja el almacén con un solo
+ * mueble: *medido en prod el 2026-12-21, la bandeja «Fuera del plano» pasó de 13 caras a 1 al quitar
+ * la primera*, y había que recargar la página entre un mueble y el siguiente.
+ *
+ * Las de esa pieza se reemplazan **en su lugar**, para que la bandeja no se reordene sola bajo la
+ * mano de quien está acomodando; las que el servidor ya no devuelve salen, y las nuevas entran al
+ * final. `pieza` es de quién son: se saca de la primera cara devuelta, y si no viniera ninguna
+ * —hoy el servidor siempre deja al menos una— del mueble que se tiene abierto.
+ */
+export function fundirCaras(enElCroquis: FixtureFace[], deLaPieza: FixtureFace[], piezaAbierta: string | null): FixtureFace[] {
+  const pieza = deLaPieza[0]?.fixture_id ?? piezaAbierta;
+  if (!pieza) return enElCroquis;
+  const porId = new Map(deLaPieza.map((c) => [c.id, c] as const));
+  const sigueViva = new Set(deLaPieza.map((c) => c.id));
+  const quedan = enElCroquis
+    .filter((x) => x.fixture_id !== pieza || sigueViva.has(x.id))
+    .map((x) => porId.get(x.id) ?? x);
+  const yaEstaban = new Set(enElCroquis.map((x) => x.id));
+  return [...quedan, ...deLaPieza.filter((c) => !yaEstaban.has(c.id))];
+}
+
+export function armarPasillos(conFormato: WarehouseLocationRow[], zona: LocationZone, tipoPorLetra: ReadonlyMap<string, FixtureKind> = new Map()): PasilloMapa[] {
   const deZona = conFormato.filter((u) => u.zona === zona);
   const nombres = [...new Set(deZona.map((u) => u.pasillo as string))].sort((a, b) => aisleOrder(a) - aisleOrder(b));
   let fi = 0;
   return nombres.map((pasillo) => {
     const suyas = deZona.filter((u) => u.pasillo === pasillo);
-    const columnas = Math.ceil(Math.max(0, ...suyas.map((u) => u.rack ?? 0)) / 2);
+    const ultimo = Math.max(0, ...suyas.map((u) => u.rack ?? 0));
+    // `[UB.RC.2]` Una pieza de un solo frente no reparte sus racks por paridad: los lleva todos
+    // seguidos, en una fila, y por eso necesita tantas columnas como racks.
+    const tipo = tipoPorLetra.get(pasillo) ?? null;
+    const forma = tipo ? FIXTURE_KINDS[tipo] : null;
+    const unaCara = forma ? forma.dosFrentes === false : false;
+    // Sin croquis no se inventa un nombre: la letra sigue siendo un pasillo, que es lo que es en 25
+    // de las 34 piezas de la empresa.
+    const rotulo = forma?.label ?? 'Pasillo';
+    const columnas = unaCara ? ultimo : Math.ceil(ultimo / 2);
+    const celdaDe = (rack: number): Celda => {
+      const niveles = suyas.filter((u) => u.rack === rack).sort((a, b) => (a.nivel ?? 0) - (b.nivel ?? 0));
+      const estado = estadoDeRack(niveles);
+      const productos = productosDeRack(niveles);
+      return { rack, estado, niveles, productos, aria: ariaDeRack(pasillo, rack, estado, niveles.length, productos, !unaCara) };
+    };
     const frente = (cara: RackFace): Fila => ({
       pasillo,
       cara,
       fi: fi++,
-      celdas: Array.from({ length: columnas }, (_, k) => {
-        const rack = cara === 'nones' ? 2 * k + 1 : 2 * k + 2;
-        const niveles = suyas.filter((u) => u.rack === rack).sort((a, b) => (a.nivel ?? 0) - (b.nivel ?? 0));
-        const estado = estadoDeRack(niveles);
-        const productos = productosDeRack(niveles);
-        return { rack, estado, niveles, productos, aria: ariaDeRack(pasillo, rack, estado, niveles.length, productos) };
-      }),
+      celdas:
+        unaCara && cara === 'pares'
+          ? [] // su frente de enfrente no existe: no se recorre ni se pinta
+          : Array.from({ length: columnas }, (_, k) => celdaDe(unaCara ? k + 1 : cara === 'nones' ? 2 * k + 1 : 2 * k + 2)),
     });
-    return { pasillo, columnas, nones: frente('nones'), pares: frente('pares') };
+    return { pasillo, columnas, nones: frente('nones'), pares: frente('pares'), tipo, rotulo, unaCara };
   });
 }
 
@@ -2592,9 +2986,14 @@ export function productosDeRack(niveles: WarehouseLocationRow[]): number {
  * `[UB.RF.17]` Lo que oye quien no ve el cuadro. Dice las tres cosas que el ojo saca del mapa —estado,
  * cuántos niveles y cuántos productos— porque el color no es portador de nada por sí solo.
  */
-export function ariaDeRack(pasillo: string, rack: number, estado: EstadoRack, niveles: number, productos: number): string {
+export function ariaDeRack(pasillo: string, rack: number, estado: EstadoRack, niveles: number, productos: number, dosFrentes = true): string {
   // [UB.RF.18] El frente va en el aria: sin ver el dibujo, «A05» no dice de qué lado del corredor está.
-  const code = `${pasillo}${String(rack).padStart(2, '0')}, frente de ${rackFace(rack)}`;
+  // [UB.RC.2] ⛔ Salvo que la pieza NO tenga dos frentes: en una cabecera no hay dos lados, así que
+  // decir «frente de pares» le afirma a quien no ve la pantalla un corredor que no existe. Entonces
+  // el frente simplemente no se nombra, que es lo que pasa cuando no hay nada que distinguir.
+  const code = dosFrentes
+    ? `${pasillo}${String(rack).padStart(2, '0')}, frente de ${rackFace(rack)}`
+    : `${pasillo}${String(rack).padStart(2, '0')}`;
   if (estado === 'vacio') return `Rack ${code}, ${ESTADO_LABEL.vacio}`;
   const cuantos = `${niveles} ${niveles === 1 ? 'nivel' : 'niveles'}`;
   // [UB.RF.31] «lugares», no «productos»: el cuadro suma renglones de asignacion y el panel cuenta

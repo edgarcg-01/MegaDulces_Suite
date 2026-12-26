@@ -16,8 +16,8 @@ import type { TicketVenta, TicketVentaLinea, DesgloseMonto } from '../../comerci
 import { precioRenglon, r2, totalesCaja, type LineaCaja } from '../caja-motor';
 import type { ClienteTicket } from './clientes-caja';
 
-export const MARCA_PRACTICA = 'TICKET DE PRÁCTICA';
-export const PIE_PRACTICA = 'Práctica: no es comprobante ni venta registrada en Kepler.';
+export const MARCA_PRACTICA = 'SIMULACIÓN';
+export const PIE_PRACTICA = 'Simulación: no es comprobante ni venta registrada en Kepler.';
 
 export interface DatosTicketCaja {
   folio: string;

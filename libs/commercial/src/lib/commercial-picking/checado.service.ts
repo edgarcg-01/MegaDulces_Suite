@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import type { Knex } from 'knex';
 import type {
   ChecadoCajaP,
@@ -23,6 +23,7 @@ import { cabeceraVigenteSql } from './kepler-origen';
 import { hayTablaDeDevoluciones, sinDevolucionSql } from './devolucion.sql';
 import { PickingConsolaService } from './picking-consola.service';
 import { ChecadoKeplerService } from './checado-kepler.service';
+import { KeplerPasadasService } from './kepler-pasadas-en-orden.service';
 import { errorDeRevision, hayRevisiones, leerCambios, noCuadran, sinConfirmar, type ReglasDeCantidad } from './checado-cambios';
 import { esCerrada, resolverCodigo, unidadMayor } from '../shared/kdii-codigo';
 import { kdiiPorCodigo, kdiiPorSku } from '../shared/kdii-lectura';
@@ -279,6 +280,8 @@ export class ChecadoService {
     private readonly captura: PickingCapturaService,
     private readonly consola: PickingConsolaService,
     private readonly keplerChecado: ChecadoKeplerService,
+    /** [GP.12.6] Las tres pasadas en orden tras cada acto. Opcional: sin él, sólo la de checado, como antes. */
+    @Optional() private readonly keplerPasadas?: KeplerPasadasService,
   ) {}
 
   /** Las sucursales donde puede checar quien consulta (su alcance). */
@@ -646,7 +649,10 @@ export class ChecadoService {
     });
     // Ya con el checado guardado: la pasada lleva a Kepler lo encolado. Si falla, la fila queda pendiente y la toma la
     // siguiente; el checador no espera a Kepler.
-    if (aKepler) {
+    // [GP.12.6] Las tres pasadas, haya entrado algo o no: lo pendiente de cualquier etapa se reintenta con este acto.
+    if (this.keplerPasadas) {
+      void this.keplerPasadas.correr(tenantId, 'terminar un checado');
+    } else if (aKepler) {
       void this.keplerChecado.pasada(tenantId)
         .catch((e: unknown) => this.logger.error(`[GP.12.4] la pasada de checado → Kepler falló: ${(e as Error)?.message}`));
     }

@@ -20,6 +20,12 @@ export interface FacturaDeCartera {
   fecha: string;
   vencimiento: string | null;
   aplicaciones: AplicacionFactura[] | null;
+  /**
+   * `[CAU.4.6]` El método de pago con que Kepler la timbró (`kdfe33m1.c26`): `PPD`, `PUE`, o `null` sin timbre. Sólo una
+   * `PPD` lleva complemento de pago: Kepler no ofrece las demás en el formulario del cobro CFDI (medido el 2026-12-18,
+   * el primer reparto automático se rechazó por una PUE). Opcional: quien no lo lee no lo afirma.
+   */
+  metodo_pago?: string | null;
 }
 
 export interface DepositoDelBanco extends RenglonDeposito {
@@ -51,7 +57,7 @@ export interface RecorteDeHechos {
   deposito?: { codigo: string; rfc: string | null } | null;
   /** Códigos (en mayúsculas) y RFC (normalizados) de las fichas a leer. */
   fichas?: { codigos: string[]; rfcs: string[] } | null;
-  /** Importes de los cobros de Kepler a leer. */
+  /** Importes de los cobros de Kepler a leer: cada uno, o hasta un peso menos (`[CAU.4.5]`, el redondeo del cliente). */
   importes?: number[] | null;
 }
 
@@ -108,7 +114,9 @@ export async function leerHechosCobrosClientes(
   const cuentas = fichas ? clientes.map((c) => `${c.sucursal}|${c.codigo}`) : null;
   const facturas: FacturaDeCartera[] = (await trx.raw(
     `SELECT sucursal, cliente_code AS cliente, folio, doc_code, importe::float8 AS importe, saldo_documento::float8 AS saldo,
-            to_char(fecha, 'YYYY-MM-DD') AS fecha, to_char(vencimiento, 'YYYY-MM-DD') AS vencimiento, aplicaciones
+            to_char(fecha, 'YYYY-MM-DD') AS fecha, to_char(vencimiento, 'YYYY-MM-DD') AS vencimiento, aplicaciones,
+            (SELECT max(btrim(t.c26)) FROM kepler_ods.kdfe33m1 t
+              WHERE t.sucursal = r.sucursal AND t.c2 = r.sucursal || r.doc_code AND btrim(t.c3) = r.folio AND btrim(t.c25) = 'I') AS metodo_pago
        FROM analytics.customer_receivables_current r
       WHERE r.tenant_id = ? AND r.doc_tipo = 'factura' AND r.fecha <= ?::date
         ${cuentas ? `AND (r.sucursal || '|' || r.cliente_code) = ANY(?::text[])` : ''}
@@ -129,7 +137,7 @@ export async function leerHechosCobrosClientes(
                                   AND m.c4::text = '7' AND m.c6 = h.c6
       WHERE btrim(h.c1) = h.sucursal AND h.c2 = 'U' AND h.c3 = 'A' AND h.c4::text = '7' AND btrim(h.c43) <> 'C'
         AND h.c9::date BETWEEN (?::date - ${DIAS_DE_COBROS}) AND (?::date + ${DIAS_DE_COBROS})
-        ${importes ? 'AND round(h.c16::numeric, 2) = ANY(?::numeric[])' : ''}
+        ${importes ? 'AND EXISTS (SELECT 1 FROM unnest(?::numeric[]) i WHERE round(h.c16::numeric, 2) > i - 1 AND round(h.c16::numeric, 2) <= i)' : ''}
       GROUP BY h.sucursal, h.c6, h.c10, h.c16, h.c9`,
     importes ? [desde, hasta, importes] : [desde, hasta],
   )).rows;

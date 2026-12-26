@@ -29,6 +29,8 @@ export type Entrada =
   /** `ref` = el id de la tarea afuera (en la base, su uuid). La llave dice CUÁL tarea del modelo es. */
   | { k: 'tomar'; en: number; ref: string; llave: string; por: Persona }
   | { k: 'recuento'; en: number; ref: string; por: Persona; cantidad: number }
+  /** `[ICR.RD13]` Un reconteo de diferencias en una unidad sin equivalencia: sin número, el producto pasa a Prevención. */
+  | { k: 'recuento_sin_equivalencia'; en: number; ref: string; por: Persona; unidad: string }
   | { k: 'busqueda'; en: number; ref: string; por: Persona; encontrado: number }
   | { k: 'barrido'; en: number; ref: string; por: Persona; vistos: { nivel: string; sku: Sku; cantidad: number }[] }
   /** `[ICR.13+13.RC]` El supervisor `por` ordenó recontar todo lo de `persona` (contó poco). Pasa por el comando: el modelo es la compuerta. */
@@ -91,6 +93,9 @@ export function repetir(cfg: ConfiguracionFolio, entradas: readonly Entrada[]): 
         }
         case 'recuento':
           folio.recontar(e.por, delModelo(e), e.cantidad, e.en);
+          break;
+        case 'recuento_sin_equivalencia':
+          folio.recontarSinEquivalencia(e.por, delModelo(e), e.unidad, e.en);
           break;
         case 'busqueda':
           folio.buscar(e.por, delModelo(e), e.encontrado);
@@ -163,6 +168,9 @@ export function entradasDeLaBitacora(bitacora: readonly Evento[]): Entrada[] {
         break;
       case 'recuento':
         out.push({ k: 'recuento', en, ref: ev.tarea, por: ev.por, cantidad: ev.cantidad });
+        break;
+      case 'recuento_sin_equivalencia':
+        out.push({ k: 'recuento_sin_equivalencia', en: ev.en, ref: ev.tarea, por: ev.por, unidad: ev.unidad });
         break;
       case 'busqueda':
         out.push({ k: 'busqueda', en, ref: ev.tarea, por: ev.por, encontrado: ev.encontrado });

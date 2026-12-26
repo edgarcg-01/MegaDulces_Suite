@@ -16,8 +16,8 @@ export function teclaDe(ev: Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | '
   return /^[a-z]$/i.test(k) ? `Alt+${k.toUpperCase()}` : null;
 }
 
-/** Los campos donde se escribe, del más urgente al de siempre: a ése vuelve el foco. */
-export const CAMPOS = ['#rv-conteo', '#rv-sus-conteo', '#rv-ou-conteo', '#rv-sus-q', '#rv-scan-in', '#rv-etq-in'] as const;
+/** Los campos donde se escribe, del más urgente al de siempre: a ése vuelve el foco. [MCP.77] «Agregar» antes que el lector. */
+export const CAMPOS = ['#rv-conteo', '#rv-sus-conteo', '#rv-ou-conteo', '#rv-sus-q', '#rv-ag-lee', '#rv-ag-conteo', '#rv-ag-q', '#rv-scan-in', '#rv-etq-in'] as const;
 /** Lo que se recorre con ↑ y ↓. */
 const RECORRIBLES = '.rv-hit, .rv-item-tocar, .rv-card';
 
@@ -50,4 +50,6 @@ export function moverCon(raiz: ParentNode, desde: HTMLElement, baja: boolean): H
 
 /** Una letra o número con el foco en un botón: casi siempre es el lector escribiendo fuera de su campo. */
 export const escribeFueraDelCampo = (ev: KeyboardEvent, desde: HTMLElement | null): boolean =>
-  ev.key?.length === 1 && ev.key !== ' ' && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !!desde?.closest('button, body') && !desde.matches('input, textarea, select');
+  ev.key?.length === 1 && ev.key !== ' ' && !ev.altKey && !ev.ctrlKey && !ev.metaKey && !!desde?.closest('button, body') && !desde.matches('input, textarea, select')
+  // Una lista que se busca tecleando (p-select) usa sus propias letras.
+  && !desde.closest('[role="combobox"], [role="listbox"]');

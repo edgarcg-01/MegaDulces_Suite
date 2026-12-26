@@ -8,7 +8,7 @@
  * El dinero va con impuestos (`*_con_impuestos`, MXN), que es como lo cobra la caja; la cantidad, con su unidad.
  */
 import { totalDenominaciones } from '@megadulces/contracts';
-import type { MotivoGaveta } from '@megadulces/contracts/pos/protocolo-caja';
+import type { CausaSensorGaveta, MotivoGaveta } from '@megadulces/contracts/pos/protocolo-caja';
 import { importeRenglon, precioRenglon, r2, type LineaCaja } from '../caja-motor';
 import { formaPorEtiqueta } from './formas-de-pago';
 import type { Acto } from './libro-caja';
@@ -159,6 +159,14 @@ export function actoTicketCancelado(actor: string, ticketId: string, folio: stri
  */
 export function actoGavetaAbierta(actor: string, motivo: MotivoGaveta, orden = false): Acto {
   return { kind: 'gaveta_abierta', actor, payload: { practica: true, motivo, ...(orden ? { orden: true } : {}) } };
+}
+
+/**
+ * `[PDV.SEG]` G3 — El sensor de la gaveta dejó de avisar (`caido`, con su causa) o volvió (`restablecido`). Con el sensor
+ * caído, abrir la gaveta con la llave no deja rastro: por eso va al libro y lo ve la encargada en las excepciones.
+ */
+export function actoSensorGaveta(actor: string, estado: 'caido' | 'restablecido', causa: CausaSensorGaveta | null = null): Acto {
+  return { kind: 'gaveta_sensor', actor, payload: { practica: true, estado, ...(estado === 'caido' && causa ? { causa } : {}) } };
 }
 
 /**

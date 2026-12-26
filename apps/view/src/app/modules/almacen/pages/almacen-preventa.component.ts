@@ -21,12 +21,15 @@ import type {
   PresaleListResponse,
   PresaleOrderRow,
   PresaleStage,
+  PresaleLink,
 } from '@megadulces/contracts';
 import { Permission } from '../../../core/constants/permissions';
 import { coincideBusqueda } from '@megadulces/ui-web';
 import { money } from '../../../shared/util/money.util';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { AlmacenPreventaService } from '../almacen-preventa.service';
+import { CodigoAutorizacionComponent } from '../components/codigo-autorizacion.component';
+import { DevolucionesClientesService } from '../devoluciones-clientes.service';
 import { cajaDelGrupo, textoGrupo } from '../pedido-agrupado.util';
 
 type Sev = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
@@ -91,7 +94,7 @@ const dmy = (v: string | null | undefined): string => {
   selector: 'app-almacen-preventa',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, TableModule, SelectModule, InputTextModule, TagModule, DrawerModule],
+  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, TableModule, SelectModule, InputTextModule, TagModule, DrawerModule, CodigoAutorizacionComponent],
   template: `
     <div class="surf-page in">
       <header class="surf-page-head mc-head">
@@ -161,7 +164,7 @@ const dmy = (v: string | null | undefined): string => {
                 <td role="cell" data-label="Etapa"><p-tag [value]="etapaLabel(r.stage)" [severity]="etapaSev(r.stage)" class="mc-tag" />@if (r.load_guide; as g) { <span class="muted mc-sub">{{ g.status === 'impresa' ? 'Lleva' : 'Pescado por' }} {{ g.rider_name || '—' }} · <span class="mono">{{ g.folio }}</span></span> }@if (r.credit_note?.status === 'parcial') { <span class="mc-dev">NC parcial {{ money(r.credit_note!.credited) }} de {{ money(r.credit_note!.ticket_total) }}</span> } @else if (r.return_required) { <span class="mc-dev">Devolución y NC en Kepler</span> } @else if (r.failed_attempts) { <span class="muted mc-sub">{{ r.failed_attempts }} {{ r.failed_attempts === 1 ? 'intento fallido' : 'intentos fallidos' }}</span> }</td>
                 <td role="cell" data-label="Entrega"><span class="mono">{{ dm(r.requested_delivery_date) }}</span><span class="mc-sub" [class.mc-bad]="r.due === 'vencido'" [class.mc-warn]="r.due === 'hoy'" [class.muted]="r.due !== 'vencido' && r.due !== 'hoy'">{{ dueTexto(r) }}</span></td>
                 <td role="cell" data-label="Documento Kepler">
-                  @if (r.link) { <span class="mono">{{ r.link.folio_digital }}</span><span class="muted mc-sub">{{ r.link.link_source === 'celular' ? 'lo ligó quien entregó' : 'ligado en la mesa' }}</span> }
+                  @if (r.link) { <span class="mono">{{ r.link.folio_digital }}</span><span class="muted mc-sub">{{ origenLiga(r.link.link_source) }}</span> }
                   @else if (r.link_block) { <span class="muted">{{ bloqueoCorto(r.link_block) }}</span> }
                   @else if (r.possible_documents) { <span class="mc-warn">{{ r.possible_documents }} {{ r.possible_documents === 1 ? 'posible' : 'posibles' }}</span><span class="muted mc-sub">elige cuál es</span> }
                   @else if (r.possible_documents === 0) { <span class="muted">Sin documento en Kepler</span> }
@@ -206,7 +209,7 @@ const dmy = (v: string | null | undefined): string => {
                 @if (x.order.failed_attempts) { <div class="mc-row"><span>Intentos fallidos</span><span>{{ x.order.failed_attempts }} de {{ maxIntentos + 1 }}@if (x.order.return_required) { <span class="mc-dev">ya no sale: aplicar devolución y nota de crédito en Kepler</span><span class="muted mc-sub">Hazla DESDE la factura del ticket en Kepler: así se liga sola y el pedido se cierra aquí.</span> }</span></div> }
                 @if (x.order.delivery; as e) {
                   <div class="mc-row"><span>Entrega</span><span>{{ e.outcome === 'con_diferencia' ? 'Con diferencia' : 'Completa' }} · {{ fechaHora(e.delivered_at) }}@if (e.delivered_by_name) { · {{ e.delivered_by_name }} } · <span class="mono">{{ e.guide_folio }}</span>@if (e.note) { <span class="muted mc-sub">{{ e.note }}</span> }</span></div>
-                  <div class="mc-row"><span>Cobró</span><span class="num mc-wrap"><span class="mono">{{ e.folio_digital }}</span> · {{ money(e.cash_amount) }} efectivo · {{ money(e.transfer_amount) }} transferencia@if (e.transfer_ref) { <span class="muted mono"> · ref. {{ e.transfer_ref }}</span> }</span></div>
+                  <div class="mc-row"><span>Cobró</span><span class="num mc-wrap"><span class="mono">{{ e.folio_digital }}</span> · {{ money(e.cash_amount) }} efectivo · {{ money(e.transfer_amount) }} transferencia@if (e.transfer_ref) { <span class="muted mono"> · ref. {{ e.transfer_ref }}</span> }@if (e.declared_media?.tarjeta) { · {{ money(e.declared_media!.tarjeta!) }} tarjeta }@if (e.declared_media?.creditos) { · {{ money(e.declared_media!.creditos!) }} a crédito }@if (e.declared_media?.cheques) { · {{ money(e.declared_media!.cheques!) }} cheque }</span></div>
                 }
               </div>
 
@@ -220,7 +223,7 @@ const dmy = (v: string | null | undefined): string => {
                 <h3>Documento de Kepler</h3>
                 @if (x.order.link; as l) {
                   <div class="mc-doc mc-doc-on">
-                    <div><span class="mono">{{ l.folio_digital }}</span><span class="muted mc-sub">Caja {{ l.caja ?? '—' }} · {{ dmy(l.fecha) }} · {{ l.link_source === 'celular' ? 'lo ligó quien entregó' : 'ligado en la mesa' }}@if (l.linked_by_name) { por {{ l.linked_by_name }} }</span></div>
+                    <div><span class="mono">{{ l.folio_digital }}</span><span class="muted mc-sub">Caja {{ l.caja ?? '—' }} · {{ dmy(l.fecha) }} · {{ origenLiga(l.link_source) }}@if (l.linked_by_name) { por {{ l.linked_by_name }} }</span></div>
                     <b class="num">{{ l.total === null ? '—' : money(l.total) }}</b>
                   </div>
                   @if (puedeLigar() && !x.order.delivery && x.order.stage !== 'devuelto' && (x.order.status === 'confirmed' || x.order.status === 'cancelled')) {
@@ -230,12 +233,20 @@ const dmy = (v: string | null | undefined): string => {
                       <div class="mc-form">
                         <label for="mc-motivo">¿Por qué no es este documento?</label>
                         <input pInputText id="mc-motivo" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)" placeholder="Ej. era el ticket de otra compra del cliente" />
+                        @if (l.link_source === 'suite') {
+                          <label for="mc-codigo">Código de la encargada o la auxiliar</label>
+                          <input pInputText id="mc-codigo" inputmode="numeric" maxlength="6" autocomplete="off" [ngModel]="codigo()" (ngModelChange)="codigo.set($event)" />
+                        }
                         <div class="mc-form-acts">
-                          <button pButton type="button" class="p-button-sm" [disabled]="motivo().trim().length < 5" [loading]="guardando()" (click)="desligar(x.order.id)"><span class="p-button-label">Quitar documento</span></button>
+                          <button pButton type="button" class="p-button-sm" [disabled]="motivo().trim().length < 5 || (l.link_source === 'suite' && codigo().trim().length !== 6)" [loading]="guardando()" (click)="desligar(x.order.id)"><span class="p-button-label">Quitar documento</span></button>
                           <button pButton type="button" class="p-button-sm p-button-text" (click)="desligando.set(false)"><span class="p-button-label">Cancelar</span></button>
                         </div>
                       </div>
                     }
+                  }
+                  @if (puedeAutorizar() && l.link_source === 'suite' && !x.order.delivery) {
+                    <div class="mc-form"><span class="muted mc-sub">Para quitar este ticket hace falta tu código</span>
+                      <app-codigo-autorizacion [pedir]="pedirCodigo()" /></div>
                   }
                 } @else if (x.order.link_block) {
                   <p class="mc-note mc-note-warn mc-note-in"><i class="pi pi-info-circle" aria-hidden="true"></i><span>{{ bloqueoLargo(x.order.link_block) }}</span></p>
@@ -395,6 +406,7 @@ const dmy = (v: string | null | undefined): string => {
 })
 export class AlmacenPreventaComponent implements OnInit {
   private readonly api = inject(AlmacenPreventaService);
+  private readonly devoluciones = inject(DevolucionesClientesService);
   private readonly perms = inject(PermissionsService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly route = inject(ActivatedRoute);
@@ -445,6 +457,13 @@ export class AlmacenPreventaComponent implements OnInit {
   readonly claveValida = computed(() => /^[A-Za-z0-9][A-Za-z0-9-]{0,19}$/.test(this.clave().trim()));
   readonly grupoTexto = textoGrupo;
   readonly grupoCaja = cajaDelGrupo;
+
+  readonly origenLiga = (o: PresaleLink['link_source']): string => ({ celular: 'lo ligó quien entregó', mesa: 'ligado en la mesa', suite: 'cobrado desde la Suite' })[o];
+
+  /** `[MCP.72.2]` Quitar un ticket que cobró la Suite pide el código de la encargada o la auxiliar. */
+  readonly codigo = signal('');
+  readonly puedeAutorizar = computed(() => this.perms.hasExplicit(Permission.PREVENTA_DEVOLUCION_AUTORIZAR));
+  readonly pedirCodigo = computed(() => { const id = this.sel()?.id ?? ''; return () => this.devoluciones.generarParaDesligar(id); });
 
   /** Ligar o corregir exige el permiso de surtido (lo tiene el encargado); el modo god pasa siempre. */
   readonly puedeLigar = computed(() => this.perms.has(Permission.COMMERCIAL_PICKING_GESTIONAR));
@@ -642,6 +661,7 @@ export class AlmacenPreventaComponent implements OnInit {
   }
 
   abrirCorregir(): void {
+    this.codigo.set('');
     this.desligando.set(true);
     // El foco va al motivo, que es lo único que hay que escribir.
     setTimeout(() => document.getElementById('mc-motivo')?.focus());
@@ -651,7 +671,7 @@ export class AlmacenPreventaComponent implements OnInit {
     const cancelado = this.det()?.order.status === 'cancelled';
     this.guardando.set(true);
     this.msg.set(null);
-    this.api.unlink(id, this.motivo().trim()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    this.api.unlink(id, this.motivo().trim(), this.codigo().trim() || undefined).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         this.reload();
         if (this.sel()?.id !== id) return;

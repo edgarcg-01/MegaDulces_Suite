@@ -10,7 +10,7 @@
  * «bien» ni «completar» de un toque. Hasta aquí un escaneo marcaba el renglón con lo PEDIDO: escanear una de las
  * dos piezas que llegaron cobraba las tres pedidas, y escanear después de contar pisaba el conteo.
  */
-import type { OrderLineRemovalRequest, PresaleReviewFinishRequest, PresaleReviewIdentifiedBy, PresaleReviewLine, PresaleReviewMatch } from '@megadulces/contracts';
+import type { OrderLineRemovalRequest, PresaleReviewAddCandidate, PresaleReviewFinishRequest, PresaleReviewIdentifiedBy, PresaleReviewLine, PresaleReviewMatch } from '@megadulces/contracts';
 import { RANGO_COINCIDENCIA, coincidenciaDeCodigo, identificacionDe } from '@megadulces/contracts';
 import { coincideBusqueda } from '@megadulces/ui-web';
 
@@ -200,6 +200,64 @@ export function alEscanear(
 }
 
 /**
+ * `[MCP.77]` Lo que hace una lectura en el modo escáner. A diferencia de `alEscanear`, NO se detiene en lo ya revisado:
+ * volver a escanear algo completo suma, y así se ve que sobra. Sólo el código exacto sabe cuánto trae; el SKU o el
+ * código sin ceros identifican pero no suman (`no_suma`, se cuenta con − / +). Por nombre no se busca: no hay teclado.
+ *  · `suma` — `n` unidades del renglón. · `no_suma` — es de este pedido pero esta lectura no cuenta (con el porqué).
+ *  · `varios` — el código está en más de un renglón: no se adivina. · `no_es` — no es de este pedido.
+ */
+export type LecturaEscaner =
+  | { tipo: 'vacio' }
+  | { tipo: 'suma'; line: PresaleReviewLine; n: number }
+  | { tipo: 'no_suma'; line: PresaleReviewLine; motivo: 'sin_factor' | 'unidad_suelta' | 'pieza_por_pieza'; texto: string }
+  | { tipo: 'varios'; lines: PresaleReviewLine[] }
+  | { tipo: 'no_es' };
+
+export function lecturaEscaner(lines: PresaleReviewLine[], texto: string): LecturaEscaner {
+  const q = String(texto ?? '').trim();
+  if (!q) return { tipo: 'vacio' };
+  const hallados: Array<{ l: PresaleReviewLine; match: PresaleReviewMatch; factor: number | null }> = [];
+  for (const l of lines) {
+    if (l.key.startsWith('borrado:') && !l.restorable) continue;
+    const c = coincidenciaDeCodigo(q, l.codes ?? [], l.sku ?? null);
+    if (c) hallados.push({ l, match: c.match, factor: c.factor });
+  }
+  if (!hallados.length) return { tipo: 'no_es' };
+  const mejor = Math.max(...hallados.map((h) => RANGO_COINCIDENCIA[h.match]));
+  const top = hallados.filter((h) => RANGO_COINCIDENCIA[h.match] === mejor);
+  if (top.length > 1) return { tipo: 'varios', lines: top.map((h) => h.l) };
+  const { l, factor, match } = top[0];
+  const r = cuantoSumaLectura(l, match === 'codigo' ? factor : null);
+  return 'n' in r ? { tipo: 'suma', line: l, n: r.n } : { tipo: 'no_suma', line: l, motivo: r.motivo, texto: r.texto };
+}
+
+/** `[MCP.77]` D2: lo que hace una lectura del lector mientras se agrega un producto. */
+export type LecturaAgregar =
+  | { tipo: 'suma'; piezas: number; unit: string; factor: number; cantidad: number }
+  | { tipo: 'no_suma'; texto: string };
+
+/**
+ * `[MCP.77]` D2 («sí» de Edgar de palabra, vía el dev, 2026-12-21): en «Sólo escáner», al agregar un producto cada lectura
+ * suma lo que trae su código. Se cuenta en piezas y queda en la presentación con precio más grande que cuadre exacto (D2.1);
+ * un código sin factor no suma (D2.2) y uno de otro producto no se agrega (D2.3). Como en la revisión (`lecturaEscaner`),
+ * sólo suma el código exacto: el SKU o el código sin ceros identifican, pero no dicen cuántas trae. Sin los códigos de
+ * Kepler (`codes` ausente) no se adivina: se teclea. `piezasAntes` es lo que ya iba, en piezas.
+ */
+export function sumaAlAgregar(c: PresaleReviewAddCandidate, piezasAntes: number, texto: string): LecturaAgregar {
+  const q = String(texto ?? '').trim();
+  if (!c.codes) return { tipo: 'no_suma', texto: `No pude leer los códigos de Kepler de ${c.product_name}: teclea cuántos.` };
+  const m = coincidenciaDeCodigo(q, c.codes, c.sku);
+  if (!m) return { tipo: 'no_suma', texto: `«${q}» no es de ${c.product_name}: no se agregó. Agrega uno a la vez.` };
+  if (m.match !== 'codigo') return { tipo: 'no_suma', texto: `Con el SKU no se sabe cuántas trae: escanea el código de barras o teclea cuántos.` };
+  if (m.factor == null || !(m.factor > 0)) return { tipo: 'no_suma', texto: `Ese código de ${c.product_name} no dice cuántas piezas trae: teclea cuántos.` };
+  const piezas = Math.round((Math.max(0, piezasAntes) + m.factor) * 1000) / 1000;
+  const u = [...c.units].filter((x) => x.factor > 0).sort((a, b) => b.factor - a.factor)
+    .find((x) => Math.abs(piezas / x.factor - Math.round(piezas / x.factor)) < 1e-9);
+  if (!u) return { tipo: 'no_suma', texto: `${piezas} piezas de ${c.product_name} no cuadran en ninguna presentación con precio en esta sucursal: teclea cuántos.` };
+  return { tipo: 'suma', piezas, unit: u.unit, factor: u.factor, cantidad: Math.round(piezas / u.factor) };
+}
+
+/**
  * `[MCP.31]` ¿Este renglón se puede revisar escaneándolo? No, si los códigos de Kepler no llegaron (`codes`
  * ausente: se DECLARA y no se le pide a la cajera algo imposible) o si el producto no tiene ningún código ni SKU.
  * Sólo entonces aparece el botón «a mano»: sin él ese pedido no se podría terminar nunca.
@@ -236,7 +294,37 @@ export type Accion =
    * contar y quitar fueron UN solo acto de la cajera, así que un solo «Anterior» deshace los dos.
    */
   | { tipo: 'quitar_pedido'; conElConteo?: boolean }
-  | { tipo: 'sustituir'; sustituto: SustitutoCaja };
+  | { tipo: 'sustituir'; sustituto: SustitutoCaja }
+  /**
+   * `[MCP.77]` Modo escáner: una lectura SUMA `n` unidades del renglón (las que trae el código, ver `cuantoSumaLectura`).
+   * Es contar, no teclear: lo contado es la suma de lecturas y se identifica por código. `escaneos` lleva las lecturas.
+   */
+  | { tipo: 'leido'; n: number };
+
+/**
+ * `[MCP.77]` Cuántas unidades del renglón suma una lectura del escáner, o por qué no suma.
+ *  · El código dice cuántas piezas base trae (`factor` de `coincidenciaDeCodigo`); el renglón, cuántas piezas base
+ *    trae su unidad (`l.factor`). Suma `factor / l.factor`, y sólo si es entero: un paquete suelto no es «0.25 cajas».
+ *  · Sin factor (SKU, código sin ceros o Kepler sin el factor capturado) no se adivina: identifica y se cuenta con − / +.
+ *  · Lo que se escanea pieza por pieza (`[MCP.54]`) sólo acepta el código de UNA unidad: la caja de 24 no son 24 escaneos.
+ */
+export function cuantoSumaLectura(
+  l: PresaleReviewLine, factorCodigo: number | null,
+): { n: number } | { motivo: 'sin_factor' | 'unidad_suelta' | 'pieza_por_pieza'; texto: string } {
+  const u = cantidadTexto(1, l.unit).replace(/^1 /, '');
+  if (factorCodigo == null || !(factorCodigo > 0) || !(l.factor > 0)) {
+    return { motivo: 'sin_factor', texto: `Ese código no dice cuántas trae: cuéntalo con − y +.` };
+  }
+  const n = factorCodigo / l.factor;
+  const entero = Math.round(n);
+  if (Math.abs(n - entero) > 1e-9 || entero < 1) {
+    return { motivo: 'unidad_suelta', texto: `Es una unidad suelta; el pedido va por ${u}. Escanea la ${u} completa.` };
+  }
+  if (cuentaPiezaPorPieza(l) && entero !== 1) {
+    return { motivo: 'pieza_por_pieza', texto: `Este producto se escanea pieza por pieza: escanea cada ${u}, no el empaque.` };
+  }
+  return { n: entero };
+}
 
 export function aplicar(p: ProgresoPedido, l: PresaleReviewLine, a: Accion): ProgresoPedido {
   const antes = p.marcas[l.key] ?? { estado: 'por_revisar', vienen: l.picked, despues: false, contado: null, por: null };
@@ -279,6 +367,16 @@ export function aplicar(p: ProgresoPedido, l: PresaleReviewLine, a: Accion): Pro
       const eraFalta = l.picked !== l.ordered;
       const estado = !l.restorable && n <= tope ? 'nohay' : estadoPorCantidad(tope, n, eraFalta);
       despues = { estado, vienen: n, despues: false, contado: n, por: 'codigo', escaneos: n };
+      break;
+    }
+    case 'leido': {
+      // [MCP.77] Una lectura suma; desde un renglón ya decidido (no hay, quitado…) vuelve a ser un conteo abierto.
+      if (!(Number.isInteger(a.n) && a.n > 0)) return p;
+      const base = antes.por === 'codigo' && antes.contado != null && antes.estado !== 'quitado' ? antes.contado : 0;
+      const n = base + a.n;
+      const tope = topeDe(l);
+      const estado = !l.restorable && n <= tope ? 'nohay' : estadoPorCantidad(tope, n, l.picked !== l.ordered);
+      despues = { estado, vienen: n, despues: false, contado: n, por: 'codigo', escaneos: (antes.por === 'codigo' ? antes.escaneos ?? 0 : 0) + 1 };
       break;
     }
     case 'contar': {

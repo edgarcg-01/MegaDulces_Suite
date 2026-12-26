@@ -5,6 +5,7 @@ import {
 import { claseDeCargo, sqlEsPagoDeContrato } from './comision-o-tarjeta';
 import { SQL_COBERTURA_CUENTAS, SQL_MOVIMIENTOS_BANCO, periodosDe } from './fuera-de-programa.sql';
 import { sqlSalidasDevueltas } from './pago-por-el-banco.sql';
+import { EVENTO_REBOTADO } from './pago-rebotado';
 
 /**
  * `[PGP.104]` **La lectura de la validación banco + comprobante de los pagos de un día.** La regla
@@ -39,7 +40,8 @@ SELECT a.id::text AS id, to_char(l.lot_date, 'YYYY-MM-DD') AS dia, a.amount_assi
 
 /**
  * Los comprobantes vivos de la ventana: importe y fecha del OCR (o lo capturado), y los dígitos de la
- * cuenta de origen. Parámetros: `[tenant, desde, hasta]`.
+ * cuenta de origen. `[PGP.260]` R1.3: sin el de un pago que rebotó, que es la prueba de dinero que ya regresó: con él, el
+ * pago movido a pocos días salía validado sin haber salido. Parámetros: `[tenant, desde, hasta]`.
  */
 export const SQL_COMPROBANTES_A_VALIDAR = `
 SELECT p.id::text AS id, coalesce(p.ocr_monto, p.pago_monto)::float8 AS importe,
@@ -47,7 +49,12 @@ SELECT p.id::text AS id, coalesce(p.ocr_monto, p.pago_monto)::float8 AS importe,
        regexp_replace(coalesce(p.ocr_cuenta_origen, ''), '\\D', '', 'g') AS origen
   FROM finance.supplier_payment_proofs p
  WHERE p.tenant_id = ? AND p.status <> 'rechazado'
-   AND coalesce(p.ocr_fecha, p.pago_date) BETWEEN ?::date AND ?::date`;
+   AND coalesce(p.ocr_fecha, p.pago_date) BETWEEN ?::date AND ?::date
+   AND NOT EXISTS (SELECT 1 FROM finance.payment_allocation_history h
+                     JOIN finance.payment_allocations a ON a.tenant_id = h.tenant_id AND a.id = h.allocation_id
+                    WHERE h.tenant_id = p.tenant_id AND h.event = '${EVENTO_REBOTADO}'
+                      AND (a.paid_proof_id = p.id OR (p.doc_prefix = 'CAL' AND p.folio = a.id::text)
+                           OR (p.sucursal = a.kepler_payment_sucursal AND p.doc_prefix = a.kepler_payment_doc_prefix AND p.folio = a.kepler_payment_folio)))`;
 
 /** La cuenta propia cuyo número termina la cuenta de origen del OCR (la más larga gana); null si ninguna. */
 export function cuentaDeOrigen(origen: string, cuentas: readonly { cuenta_id: string; account_label: string | null }[]): string | null {

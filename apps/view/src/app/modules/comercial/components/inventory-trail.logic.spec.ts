@@ -33,17 +33,17 @@ const rastro = (extra: Partial<RastroDelRenglon> = {}): RastroDelRenglon => ({
 
 describe('ICR.Z.A3 · los pasos del rastro', () => {
   it('la cantidad dice su unidad y el negativo lleva su signo', () => {
-    expect(cantidadConUnidad(-3, 'PZA')).toBe('−3 pza');
+    expect(cantidadConUnidad(-3, 'PZA')).toBe('−3 piezas');
     expect(cantidadConUnidad(1.5, null)).toBe('1.5');
   });
 
   it('orden: libro al corte → vueltas → recuentos → Kepler → venta', () => {
     const t = pasosDelRastro(rastro()).map((p) => p.texto);
-    expect(t[0]).toBe('Libro de Kepler al corte: −3 pza (negativo)');
+    expect(t[0]).toBe('Libro de Kepler al corte: −3 piezas (negativo)');
     // [ICR.Z1.3] La captura dice su nivel; la que no lo trae (pantalla vieja) no inventa uno.
-    expect(t[1]).toMatch(/^Vuelta 1: 5 pza · Ana en BA01 \(nivel BA011\)/);
+    expect(t[1]).toMatch(/^Vuelta 1: 5 piezas · Ana en BA01 \(nivel BA011\)/);
     expect(t[2]).not.toContain('(nivel');
-    expect(t[2]).toMatch(/^Vuelta 1 \(ya no cuenta\): 2 pza/);
+    expect(t[2]).toMatch(/^Vuelta 1 \(ya no cuenta\): 2 piezas/);
     expect(t.findIndex((x) => x.startsWith('Recuento'))).toBeLessThan(t.findIndex((x) => x.startsWith('Kepler')));
   });
 
@@ -60,7 +60,7 @@ describe('ICR.Z.A3 · los pasos del rastro', () => {
   it('el tránsito es la pista clave (lo que suele explicar la diferencia)', () => {
     const k = pasosDelRastro(rastro()).find((x) => x.texto.startsWith('Kepler en tránsito'));
     expect(k?.clave).toBe(true);
-    expect(k?.texto).toContain('2 cja');
+    expect(k?.texto).toContain('2 cajas');
   });
 });
 

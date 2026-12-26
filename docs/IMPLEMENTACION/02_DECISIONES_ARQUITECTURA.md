@@ -4700,7 +4700,7 @@ que ADR-081 evitó; trasladar el ticket (MS.7.11) le quitaría a Presupuestos la
 
 ## ADR-125 — Caducidades: FEFO se alimenta en la unidad BASE del producto con el factor de su presentación en la plaza; sin factor no se alimenta y el renglón dice por qué
 
-**Fecha:** 2026-11-20 · **Estado:** ⏳ propuesto · **Fase:** FEFO / P2.9 paso 4 · **Extiende:** ADR-022 (FEFO), ADR-056 (verdad y procedencia) ·
+**Fecha:** 2026-11-20 · **Estado:** ✅ Aceptado — en prod desde el 2026-11-21 (PR #593, fusionado por Edgar; migración batch 1233) · **Fase:** FEFO / P2.9 paso 4 · **Extiende:** ADR-022 (FEFO), ADR-056 (verdad y procedencia) ·
 **Decisión de negocio:** D4 del PM, 2026-10-19 («FEFO sólo cuando la unidad sea convertible, en un PR aparte»: *«Así está bien.»*,
 [FASE_FEFO_CADUCIDAD](FASES/FASE_FEFO_CADUCIDAD.md) §P2.9) · **Mide:** prod, sid `7688376744939610156`, sólo lectura
 
@@ -4748,6 +4748,9 @@ cuando la del almacén no publica el SKU; (d) cambiar `fefo_qty` a la base (romp
 - Prueba de pantalla en local (2026-11-21, API y pantalla de la copia contra `:5442`, **antes** de fusionar CANON.7.4c): caja,
   pieza de escalera, kg parcial, sin presentaciones y sin clave dicen lo correcto al guardar y en la hoja impresa. No se
   repitió en pantalla después de la fusión.
+- **Después, en prod (2026-12-18, sólo lectura):** 68 renglones con el código nuevo (6 sucursales, del 2026-11-23 al
+  2026-12-09): 44 fecharon todo, 11 parcial, 10 sin existencia sin fecha, 3 por la unidad y 0 sin clave; 9 en una
+  presentación con factor declararon 780 unidades base de 77 capturadas (antes, a lo más 77).
 - Pantalla: la negativa (la frase «no hay existencia sin fecha» ya no sale si el motivo es el factor) da 3 rojos con el código viejo.
 
 ---

@@ -75,6 +75,15 @@
   ],
   "shortcuts": [
     {
+      "name": "Autorizar en caja",
+      "short_name": "Autorizar",
+      "description": "Mostrar el código para autorizar en la caja",
+      "url": "/tienda/autorizar",
+      "icons": [
+        { "src": "/assets/icons/icon-96x96.png", "sizes": "96x96" }
+      ]
+    },
+    {
       "name": "Captura diaria",
       "short_name": "Capturar",
       "description": "Iniciar una nueva captura en punto de venta",

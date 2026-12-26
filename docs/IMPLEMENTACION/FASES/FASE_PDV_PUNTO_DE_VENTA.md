@@ -74,7 +74,10 @@ FICHA: PDV-OFF — caja de mostrador local primero
 | **DE** | **Precios y promociones** se siguen configurando en Kepler; la caja vende con la copia y dice su edad | ✅ Edgar, 2026-12-12 |
 | **DF** | **Usuarios para un día entero sin internet**, en el nodo de la sucursal (no en Kepler), sólo huellas, refrescados por evento y con **vencimiento de 72 h** sin hablar con la central — ver 0.2 | ✅ Edgar, 2026-12-12 («firmo DF con 72 h») |
 | **DG** | **Caja siempre operativa, nivel 3**: local primero + respaldo físico (réplica a una caja vecina, turno de la cajera y no del equipo, no-break, actualizaciones sólo fuera de horario) + contingencia en papel con talonario foliado preregistrado — ver 0.2c | ✅ Edgar, 2026-12-12 · costo de los no-break NO MEDIDO |
-| **DH** | **El supervisor autoriza con su teléfono** (opción B): el teléfono muestra un QR firmado, de un solo uso y que vence en segundos, y el **lector de la caja lo lee** como un producto. Reemplaza el PIN de supervisor y el de quien recibe un retiro. Sin teléfono: códigos de un solo uso impresos por supervisor, cada uso marcado como contingencia | ✅ Edgar, 2026-12-14 (0.1b) |
+| **DH** | **El supervisor autoriza con su teléfono** (opción B): el teléfono muestra un QR firmado, de un solo uso y que vence en segundos, y el **lector de la caja lo lee** como un producto. Reemplaza el PIN de supervisor y el de quien recibe un retiro. Sin teléfono: un **PIN de respaldo** de seis números por persona, que la central comprueba (cambia los códigos impresos) | ✅ Edgar, 2026-12-14 (0.1b); el PIN de respaldo, 2026-12-23 |
+| **DI** | **Un solo ticket en espera por caja** (F3). Con uno esperando, el de la pantalla se cobra; en espera no se entrega la mercancía, y cancelarlo lo autoriza la encargada y lo ve Prevención | ✅ Edgar, 2026-12-24 (antes cabían tres) |
+| **DJ** | **La caja se usa como en la operación real** (se acaba el modo práctica): sin registrar no vende; vende sólo quien trabaja en la sucursal con el permiso de caja; la encargada confirma el fondo al abrir y el corte al cerrar; el turno es de quien lo abrió, y para que venda otra persona primero se corta. Con conexión ningún PIN pasa sin comprobarse. Lo simulado sigue marcado (`practica: true`): no va a Kepler, no se factura y no se suma con ventas | ✅ Edgar, 2026-12-26 |
+| **DK** | **En la caja autorizan la encargada de tienda, el jefe de zona y Dirección General**; nadie se autoriza a sí mismo. A Dirección se le agrega la llave a su rol; el jefe de zona ya la alcanza por el suyo | ✅ Edgar, 2026-12-26 |
 | D0 | Que la Suite opere la caja con dinero real (§6) | ⬜ Dirección General: R0–R3 no cobran en real y avanzan sin ella; R5 la exige |
 
 ### 0.1b DH — el supervisor autoriza con su teléfono (✅ firmada: opción B, 2026-12-14)
@@ -97,18 +100,23 @@ Edgar pidió cambiar el PIN de supervisor por el teléfono. Se compararon dos se
 - **Alfabeto:** sólo `[A-Z0-9]`. El lector teclea como teclado, y un símbolo puede salir distinto según la
   distribución del teclado de la caja.
 - **Dónde aplica:** quitar un renglón pasados los 15 s, cancelar un ticket y quien recibe un retiro.
-- **Sin teléfono (DG, siempre operativa):** códigos de un solo uso impresos por supervisor; cada uso queda marcado como
-  contingencia y se ve en la central.
+- **Sin teléfono (DG, siempre operativa):** el PIN de respaldo (Edgar, 2026-12-23: el QR es lo que se usa y el PIN queda de
+  respaldo). La central guarda sólo su huella y lo bloquea a los cinco fallos en 15 minutos. Sin red no se puede comprobar:
+  pasa y queda marcado `pin_sin_validar`, que Arqueos por cajera muestra como «PIN sin comprobar».
+- **Quién autoriza:** quien tiene `STORE_POS_AUTORIZAR` y la sucursal en su alcance, medido en cada autorización. Nadie se
+  autoriza a sí mismo: si la única encargada está cobrando, autoriza otra persona con la llave.
+- **Un solo uso:** con red lo decide un índice único de la central, para todas las cajas a la vez. Sin red, cada caja sólo
+  sabe de los códigos que ella usó: el mismo código podría pasar en dos cajas sin red dentro del mismo minuto.
 - **En la caja sin https** (nodo en http, DD): `crypto.subtle` no existe y la firma se comprueba con una librería chica,
   como la huella del libro (R1a).
 
 | # | Rebanada | Estado | Se cierra cuando |
 |---|---|---|---|
 | QR.0 | **¿El lector lee QR desde una pantalla?** Paso nuevo del censo (`ops/cajas/censo-caja.ps1` v2) con `ops/cajas/qr-prueba.gif`: 154 caracteres de `[A-Z0-9]`, el largo y el alfabeto del código real; la ficha dice si lo leyó completo, mal o nada, y en cuánto tiempo | 🔨 herramienta lista | una caja por sucursal probada; si algún lector no lee QR, se decide antes de QR.1 (cambiar lector o quedarse en A ahí) |
-| QR.1 | Registrar el teléfono y que muestre su código | ⬜ | el teléfono de un supervisor real muestra un código que la central comprueba |
-| QR.2 | La caja de práctica lee el código, lo comprueba sin red y anota la autorización con la persona | ⬜ | prueba negativa: firma mala, vencido, repetido y persona sin la llave, rechazados |
-| QR.3 | Códigos impresos de contingencia | ⬜ | un uso se ve en la central marcado como contingencia |
-| QR.4 | Quitar el PIN | ⬜ | ninguna autorización de la caja pide PIN |
+| QR.1 | Registrar el teléfono y que muestre su código (`/tienda/autorizar`) y el PIN de respaldo | 🔨 | el teléfono de un supervisor real muestra un código que la central comprueba |
+| QR.2 | La caja de práctica lee el código, lo comprueba (la central; sin red, la caja) y anota la autorización con la persona | 🔨 | prueba negativa: firma mala, vencido, repetido y persona sin la llave, rechazados |
+| QR.3 | Códigos impresos de contingencia | ❌ | los reemplaza el PIN de respaldo (Edgar, 2026-12-23) |
+| QR.4 | Quitar el PIN que nadie comprueba | 🔨 con conexión ya no pasa; sin conexión pasa y queda «sin validar» | cada sucursal tiene a alguien registrado y, con red, ninguna autorización queda como `pin_sin_validar` |
 
 ### 0.1c Lista para conectar la terminal bancaria (`[PDV.TPV]`, pedido de Edgar, 2026-12-14)
 
@@ -306,6 +314,7 @@ reemplaza:
 | AUT.2 | F8 hace el arqueo real sobre el turno de Kepler; la caja lee los turnos de Kepler y avisa «Kepler pide retiro» | `ArqueoService` (turnos de Kepler), `elegirTurnoDeCaja` | ✅ R1 y R2 en prod y mirados (2026-12-15): el turno, el retiro y el corte son de la caja y salen de su libro, y la encargada ve la diferencia de cada corte |
 | AUT.3 | Los límites de la gaveta están escritos en el código, y PDV.5 decía traerlos de Kepler | `avisoGaveta`, `maximoGaveta` | ✅ R1 en prod y mirado (2026-12-15): la regla vive en la Suite, por sucursal y con excepción por caja, con dueño y vigencia; cada turno guarda la que regía al abrir. ✅ R2 en prod y mirado (2026-12-16): la pantalla «Límites de la gaveta» para fijarla, con su llave |
 | AUT.4 | Al poner un cliente, la caja frena si en la ficha de Kepler de su sucursal la clave es de otra persona | `pos-clientes.ts` (central), sobre `kepler_ods.kdud` | ✅ R1 en prod y mirado (2026-12-16, D1 y D2 de Edgar): la lista sale sólo de Alta de clientes, entran también los que esperan su clave, y la caja ya no frena ni avisa por el Kepler de su sucursal. R2 (2026-12-16): la respuesta deja de mandar los campos de Kepler, y la revisión de la clave pasa a R4, que es donde se copia a Kepler |
+| AUT.5 | La copia de precios del equipo se bajaba entera cada 30 min: entre una bajada y otra, un precio que cambió en el ODS no llegaba a la caja | `actualizarPrecios`, `REFRESCO_COPIA_CAJA_MS` | ✅ R1 en prod y mirado (2026-12-21, pedido de Edgar, `1491c2dc8`): al cerrar cada ticket la caja compara la huella de su copia con la de la lista vigente y pide sólo los productos que cambiaron |
 
 AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
 
@@ -522,6 +531,34 @@ AUT.1 a AUT.3 son rebanadas por abrir, con su ficha; ninguna se toca en V1.
   nombre de otra persona en ninguna sucursal. Tres altas recientes no tienen ficha en el Kepler de La Piedad Abastos
   y sí en las otras ocho; no es atraso de la ingesta, porque esa base sí tiene las demás altas de esos días. La lista,
   con nombres, se le entregó a Comercial fuera del repo (el repo es público).
+
+**AUT.5, R1: cómo quedó** (2026-12-21; pedido de Edgar: «mientras todo esté sano debe tomar los precios del ODS; cada
+ticket nuevo debemos detectar los cambios de precios y sólo actualizar los que hayan cambiado»). ✅ En prod y mirado
+(`1491c2dc8`, 2026-12-21).
+
+- **Cuándo revisa:** al cerrar cada ticket (mientras el cliente se va, para que el siguiente ya cobre al día) y cada
+  30 min. Al abrir el turno se sigue bajando la copia completa: es la red de seguridad.
+- **Cómo:** la caja manda la huella de su copia (`GET /kp/precios-huella`). Si es igual a la de la lista vigente de su
+  sucursal, no baja nada y la cabecera cuenta la edad desde esa comprobación. Si no, compara producto por producto y
+  pide sólo los distintos (`GET /kp/precios-de`, de 400 en 400); con demasiados cambios, otro formato o sin copia,
+  baja la completa.
+- **Nunca se queda con una mezcla sin comprobar:** después de meter lo que cambió, la copia nueva tiene que dar
+  exactamente la huella del servidor; si no la da (la lista cambió entre las dos llamadas), baja la completa.
+- **Lo que ya está en el ticket conserva el precio con que se escaneó.** Sin red, o si la central no contesta, la caja
+  sigue con la copia del equipo y la cabecera dice su edad, como antes.
+- **La huella** es la misma función en la central y en la caja (`libs/contracts/src/http/huella-catalogo.ts`), del
+  producto tal como viaja, con el proveedor por nombre (su índice cambia cuando entra un proveedor nuevo). La central
+  guarda la lista armada por sucursal y sólo la rearma si cambió la fuente en el ODS o pasaron 15 min; cien cajas
+  preguntando a la vez arman una sola.
+- **Pruebas:** la huella (con vectores publicados de FNV-1a), la central (cien preguntas a la vez arman una lista; la
+  fuente cambia y se rearma) y la caja (igual, con cambios, mezcla que no cuadra → copia completa, central sin la ruta),
+  cada una con su prueba en contra. En el navegador (`e2e/caja-pdv/14`): la paleta sube de precio en el «servidor», el
+  ticket cobrado conserva el precio viejo y el siguiente cobra el nuevo sin bajar la lista entera; contra la caja de
+  prod anterior, las dos pruebas salen en rojo.
+- **Mirado en prod (2026-12-21):** en Yurécuaro y en Padre Hidalgo, la huella que calcula la caja sobre la lista completa
+  (`/kp/precios-todos`) es la misma que da la central, y una huella falsa da «distinta» con las huellas por producto;
+  `/kp/precios-de` trae los mismos productos que la lista completa. Con la caja desplegada, la prueba nueva y la batería
+  entera pasan. La pregunta tarda 10–80 ms con la lista ya armada; la primera que arma cada pod tarda 1–3 s, de fondo.
 
 ### 0.2 DF — los usuarios en la sucursal (✅ firmada: 72 h)
 
@@ -849,9 +886,28 @@ el servidor acepta el contenido de cada acto sin recalcularlo.
 | S10 | Quien opera no revisa: 6 personas (2 cajeros y 4 auxiliares) tienen también el rol de encargado y ven sus propios cortes | ⬜ | decisión de Edgar |
 | S11 | Las PC de caja sin herramientas del navegador ni borrado de datos (sin eso se puede alterar el libro antes de que suba) | ⬜ | política de Chrome, sin medir |
 | S12 | En real, sin libro activo no se cobra | ⬜ | condición de D0 |
+| S13 | **Devolución del ticket entero** (D9; Edgar, 2026-12-20: «arranca con devoluciones»). F2 abre los tickets cobrados del turno, del más nuevo al más viejo; F10 devuelve el elegido con motivo (1–4) y PIN de supervisor (en práctica no se valida, como al cancelar). Se anota `ticket_devuelto` con `reembolsos` forma por forma y `efectivo`; el dinero regresa en la misma forma (ley R7): el efectivo sale de la gaveta, que se abre sola con motivo `devolucion`, y **baja lo esperado del corte** (`turnoDelLibro.efectivo_devuelto`); tarjeta y transferencia, por el banco con su referencia. Sólo del turno abierto: después del corte se devuelve en Kepler. Un ticket devuelto no se devuelve otra vez. Lleva migración (amplía el CHECK de actos) | 🧪 en prod; probado en el navegador con la caja de prod y la API simulada (2026-12-21: efectivo con PIN, tarjeta, ticket a medias, y el corte da lo esperado); falta con la gaveta y la terminal de verdad | se mira en prod: devolver uno en efectivo y uno con tarjeta, y el corte da lo esperado |
+| S14 | **Reimpresión con registro** (PDV.25). Toda impresión, la del cobro (F9) y la de F2, se anota `ticket_impreso` con su número de copia ANTES de mandarse; desde la segunda el papel dice «COPIA n». La copia trae el mismo total pero sin el QR de factura (el código vive sólo en la pantalla del cobro; al libro va su huella) ni el renglón de ahorro por mayoreo | 🧪 en prod; probado en el navegador con la caja de prod (2026-12-21): el papel dice «TICKET DE PRÁCTICA - COPIA 1» y el libro anota las copias 0 y 1; falta con la impresora | se mira en prod con la impresora |
+| S15 | La encargada ve devoluciones y copias impresas en las excepciones de Arqueos, por cajera: columna «Devueltos y su importe con impuestos», «· n copias impresas» junto a sus tickets, y cada una en el detalle con su folio, su motivo o su número de copia (la impresión original no es excepción) | 🧪 en prod; **mirado** el 2026-12-21: Yurécuaro marca «Devueltos 2 · $54.88», las dos devoluciones de práctica de $27.44 | se mira en Arqueos con la devolución de práctica |
+| S16 | La bandeja de facturas marca un ticket devuelto y la página del QR no lo factura. La liga dice «Este ticket se devolvió» y el pedido se rechaza (410 con `motivo: 'devuelto'`, que la página distingue del plazo vencido). En la bandeja, un ticket devuelto sin folio fiscal es «Devuelto» y pasa a lo resuelto; uno devuelto **después** de facturarse sigue «Facturada» por el SAT pero sube a pendientes como **«Falta nota de crédito»**, con su cifra arriba. La devolución se busca en el libro del mismo equipo de caja (los `ticket_id` son de cada equipo), con un índice parcial nuevo (migración) | 🧪 en prod; **mirado** el 2026-12-21 con P-000002 de Yurécuaro: el cliente pidió la factura, la cajera lo devolvió (F2 → F10), la liga dice «Este ticket se devolvió» y la bandeja lo pasa a resueltas como «Devuelto». Falta ver «Falta nota de crédito» con una factura real | se mira en prod: devolver un ticket de práctica con pedido de factura y ver la liga y la bandeja |
+| S17 | **El folio no se repite en el mismo equipo.** La caja empezaba en `P-000001` cada vez que se abría (medido en prod el 2026-12-21: P-000001 trece veces en el mismo equipo de Yurécuaro), y con folios repetidos «devolver P-000001» o «la copia de P-000001» no dicen cuál ticket es. El libro guarda en la identidad del equipo el folio más alto que anotó (sobrevive a la poda de la copia local) y la caja sigue desde ahí. ⚠️ Entre dos equipos de la misma sucursal el folio todavía se puede repetir: la serie por caja es decisión pendiente | ✅ prod (`04c2d2b4b`, 2026-12-21) | mirado contra el bundle de prod: `e2e/caja-pdv/11-folio-al-recargar` estaba en rojo antes del arreglo («Ticket P-000001» tras recargar) y en verde después |
+| S18 | **Las teclas esperan mientras la caja guarda; no se tiran.** Medido con la batería e2e el 2026-12-18: tres «−» seguidos bajaban una pieza y dejaban «--» en la línea de comandos; F8 justo después de cobrar no abría el retiro; el código que el lector mandaba en ese instante perdía su Enter y se quedaba escrito sin entrar. Ahora la tecla se forma y se atiende al terminar de guardar, en orden (`caja-libro/teclas-en-espera.ts`). La guarda del doble cobro sigue: un Enter o una tecla F igual a la última atendida, antes de un segundo y sin nada en medio, se descarta | ✅ prod (`b7a01197c`, 2026-12-21) | mirado contra el bundle de prod: `12-teclas-en-espera` (F8 y el lector) y la de «−» de `02` estaban en rojo sin el arreglo y en verde después; la batería entera de la caja, 55 de 55, incluidas las de doble cobro de `03` |
+| S19 | **El retiro no saca más efectivo del que hay en la gaveta.** Reportado el 2026-12-21: la caja aceptaba cualquier retiro (medido en el bundle de prod: «Retiro R-0001 por $1,000.00» con $507.50 en la gaveta). Ese retiro deja lo esperado del corte en negativo y esconde un faltante. Ahora, al confirmar con el PIN, la caja lee lo esperado del libro (fondo + efectivo cobrado − devuelto − retirado, lo mismo que usa el corte) y, si el retiro es mayor, lo rechaza sin decir cuánto hay y regresa al conteo (`caja-libro/retiro-cabe.ts`). ⚠️ Lo revisa la caja, no la central: el libro de la caja es la fuente del turno | 🧪 en `main` | `e2e/caja-pdv/13-retiro-sin-efectivo`: dos en rojo contra el bundle de prod sin el arreglo y el control en verde; se miran en verde al desplegar |
 
-Menores, sin rebanada todavía: el corte ciego se puede deducir sumando lo que se ve; la hora es la del equipo; F9
-reimprime sin bitácora; no hay devoluciones en la caja; no hay tope de cantidad; a granel con 4 decimales el papel no
+**La gaveta bajo control (`[PDV.SEG]` G, Edgar, 2026-12-18).** El 18-dic el sensor de la gaveta dejó de avisar: el pulso la abría y la Star seguía diciendo «cerrada» (era el cable). La caja cortaba la conexión al calibrar y dejaba de abrirla al cobrar, sin decir por qué. Edgar: «debemos generar un sistema para que esto no vuelva a pasar» y «necesitamos mucho control en la gaveta; generar situaciones de riesgo y fallo para poder resolverlas».
+
+| # | Rebanada | Estado | Se cierra cuando |
+|---|---|---|---|
+| G1 | Cada apertura que manda la caja se revisa 3.5 s después; dos seguidas que el sensor no ve = «sensor caído» (una sola puede ser un cajón trabado). Una que sí ve lo limpia | ✅ en prod (`1f42981ba`) | — |
+| G2 | La cabecera lo dice fijo y en rojo: «Gaveta sin sensor: revisa su cable a la impresora» | ✅ en prod (`1f42981ba`), mirado con el simulador el 2026-12-18 | — |
+| G3 | «Sensor caído» va al libro como acto `gaveta_sensor` (`caido` con su causa: `calibracion`, `no_confirma` o `declarado`; o `restablecido`) y la encargada lo ve en las excepciones de Arqueos, por cajera, con su hora. Lleva migración (amplía el CHECK de `pos_events`, aplicada el 2026-12-18, lote 1510) | ✅ en prod (`c2d993be9`), mirado el 2026-12-18: una caída provocada con el simulador llegó al libro (`gaveta_sensor` caído, `declarado`) y Arqueos dice «sensor caído 1 vez» | — |
+| G4 | El instalador del programa de la caja prueba el sensor al instalar | ⬜ | decisión de Edgar |
+| G5 | Si al conectar el sensor no avisa, la gaveta queda conectada «sin sensor» (se guarda), lo dice y sigue abriendo al cobrar. Ya conectada sin sensor, el menú ofrece «Volver a conectar la gaveta» (el simulador encontró que no había cómo recalibrar sin recargar) | ✅ en prod (`1f42981ba` y `c2d993be9`), mirado con el simulador: «Volver a conectar la gaveta» recalibra y anota «restablecido» | — |
+| G6 | **Situaciones de riesgo y falla**, que corren solas: `gaveta-riesgos.spec.ts` (impresora simulada, en local) y un simulador sobre la caja real que intercepta al programa de la caja sin abrir la gaveta física. Controles: abrirla con la llave queda «sin_orden» (R1), el cobro con su motivo (R2), la impresora o el programa que se caen se dicen y se recuperan solos (R3, R4), tres aperturas son tres (R10). Arreglados (Edgar: «arregla R5, R6 y R9, y haz G3»): **R5** la orden que no llega a la impresora se dice («No se abrió la gaveta…»); **R6** una orden que no llegó no cuenta contra el sensor, ni al cobrar ni al conectar; **R8** con G3; **R9** el sensor en corto que se queda en «abierta»: tras 30 s la cajera tiene «Ya está cerrada», la caja sigue sin sensor y queda en el libro como `declarado`. **Sigue abierto R7 (robo):** con el sensor desconectado a medio turno y sin cobros en efectivo, abrirla con la llave no deja rastro; la Star no distingue un sensor desconectado de una gaveta cerrada | R5, R6 y R9 ✅ en prod (`c2d993be9`), mirados con el simulador el 2026-12-18 («No se pudo abrir la gaveta para conectarla…»; «Ya está cerrada» a los 30 s, y la caja sigue sin sensor). Nota: con un sensor en corto, la «apertura» que ve antes de declararla queda como «sin orden»; la caída `declarado` que le sigue la explica. R7 ⬜ | R7 firmado como aceptado o cerrado con G4 |
+
+
+Menores, sin rebanada todavía: el corte ciego se puede deducir sumando lo que se ve; la hora es la del equipo; no hay
+tope de cantidad; a granel con 4 decimales el papel no
 cuadra; si la orden de abrir la gaveta falla no se avisa; no se puede entregar un corte de $0. El tope del retiro (que no
 pase de lo que hay) **no** se pone: le diría a la cajera cuánto hay y rompería el corte ciego; lo cierra S8.
 

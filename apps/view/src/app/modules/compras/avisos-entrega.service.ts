@@ -2,7 +2,7 @@ import { HttpClient, type HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import type { Observable } from 'rxjs';
 import type {
-  AvisoEntrega, ConfirmarAvisoEntregaDto, EvaluacionAvisoEntrega, FacturasDelProveedor, PropuestaAvisoEntrega,
+  AvisoEntrega, BandejaValeEntrada, ConfirmarAvisoEntregaDto, EvaluacionAvisoEntrega, FacturasDelProveedor, PropuestaAvisoEntrega,
 } from '@megadulces/contracts/http/supplier-delivery-notice';
 import { environment } from '../../../environments/environment';
 
@@ -15,6 +15,11 @@ import { environment } from '../../../environments/environment';
 export class AvisosEntregaService {
   private readonly http = inject(HttpClient);
   private readonly base = `${environment.apiUrl}/compras/avisos-entrega`;
+
+  /** `[PQ.112.5]` El apartado «Vale de entrada»: las facturas que esperan su vale y los avisos confirmados, de las sucursales que ves. */
+  bandeja(): Observable<BandejaValeEntrada> {
+    return this.http.get<BandejaValeEntrada>(`${this.base}/bandeja`);
+  }
 
   /** Las facturas recibidas del proveedor de una OC, de 15 días, la más nueva primero. */
   facturas(sucursal: string, proveedor: string): Observable<FacturasDelProveedor> {
@@ -48,6 +53,11 @@ export class AvisosEntregaService {
   /** El XML de una factura DEL PROVEEDOR (la Suite no guarda su PDF). */
   xml(uuid: string, sucursal: string, proveedor: string): Observable<Blob> {
     return this.http.get(`${this.base}/facturas/${encodeURIComponent(uuid)}/xml`, { params: { sucursal, proveedor }, responseType: 'blob' });
+  }
+
+  /** La ruta del mismo XML, para verlo en `app-cfdi-visor` con la llave de esta pantalla. */
+  xmlUrl(uuid: string, sucursal: string, proveedor: string): string {
+    return `${this.base}/facturas/${encodeURIComponent(uuid)}/xml?${new URLSearchParams({ sucursal, proveedor })}`;
   }
 }
 

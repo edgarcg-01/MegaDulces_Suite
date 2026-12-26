@@ -40,9 +40,10 @@ import {
 } from './inventory-level-help.service';
 import { catalogoDelTelefono, type FilaDelCatalogoDelTelefono } from './catalogo-del-telefono';
 import { condicionDeReserva, leerReserva, prohibidasPara, primeroLoReservado } from './reserva-por-tipo';
+import { leerEquipos, primeroMiPasillo } from './equipos-por-pasillo';
 import { condicionDePreconteo, enPreconteo, MOTIVO_SIN_PRECONTEO } from './preconteo';
 import { selloExiste } from './trece-mas-trece/entradas-de-la-base';
-import { METODO_13_13 } from './trece-mas-trece/metodo';
+import { leerParametrosDelMetodo, METODO_13_13 } from './trece-mas-trece/metodo';
 import { reconciliar13, type ResultadoReconciliacion } from './trece-mas-trece/reconciliador';
 
 /**
@@ -156,6 +157,7 @@ export interface TomarSiguienteRespuesta {
 
 /** El folio, con lo único que esta cola le lee. */
 interface FolioDeConteo {
+  method_params?: unknown;
   id: string;
   folio: string;
   warehouse_id: string;
@@ -278,6 +280,13 @@ export const TRECE_UN_NIVEL_UN_DUENO = 'TRECE_UN_NIVEL_UN_DUENO';
 export const TERMINADO_13 = 'Terminaste: ya no queda anaquel ni nivel para ti. Avisa a tu supervisor.';
 /** `[ICR.PB.2]` Lo mismo, cuando en el folio hay tipos de ubicación reservados a otras personas. */
 export const TERMINADO_13_CON_RESERVA = `${TERMINADO_13} Lo que quede sin contar está reservado a otras personas.`;
+/**
+ * `[ICR.PB.7]` (Edgar, 2026-12-24: quien termina la bodega «se divide» por los pasillos.) En un folio de recuento de
+ * diferencias, quien acabó la bodega antes del corte NO terminó: espera el corte y sigue con el piso. El teléfono vuelve a
+ * pedir solo mientras el estado sea 'preconteo'.
+ */
+export const BODEGA_LISTA_ESPERA_CORTE =
+  'Ya no queda bodega para ti. Cuando tu supervisor haga el corte, aquí mismo te toca tu siguiente anaquel.';
 /**
  * `[ICR.13+13.SIM]` Lo mismo, a quien se quedó sin anaquel SIN haber contado nada (simulacro del 7-dic: a quien llegó
  * tarde le decía «Terminaste» y no había contado un solo producto). Para el modelo terminó igual: su muestra queda vacía.
@@ -758,6 +767,8 @@ export class InventoryRackQueueService {
       const soloLaBodega = precontando ? condicionDePreconteo('wb', reserva.mias) : { sql: 'true', bindings: [] as string[][] };
       const soloSiNoEsAjeno = condicionDeReserva('wb', reserva);
       const loMioPrimero = primeroLoReservado('wb', reserva);
+      // ⭐ `[ICR.PB.8]` Equipos por pasillo: primero los míos, luego los que no tienen equipo, al final los de otros.
+      const miPasillo = primeroMiPasillo('wb', await leerEquipos(trx, countId, uid));
       const { rows } = await trx.raw(
         `UPDATE commercial.inventory_count_rack_state s
             SET status = 'taken',
@@ -786,6 +797,7 @@ export class InventoryRackQueueService {
              ORDER BY r.pass ASC,
                       (r.aisle_id IS NULL) ASC,
                       ${loMioPrimero.sql} ASC,
+                      ${miPasillo.sql} ASC,
                       -- ⭐ [ICR.Z1.28] Edgar, inventario de Yurécuaro 2-dic: la cola mandaba a TODOS al pasillo A
                       -- (14 de 14 en TA01–TA14) y los supervisores de B, C, D/E y bodega no tenían a nadie. Gana
                       -- el pasillo (zona + pasillo) con MENOS gente contando ahora; dentro, el orden del recorrido.
@@ -799,7 +811,7 @@ export class InventoryRackQueueService {
              LIMIT 1
              FOR UPDATE OF r SKIP LOCKED)
         RETURNING s.aisle_id, s.pass, s.taken_at`,
-        [uid, uid, uid, uid, countId, uid, uid, ...soloSiNoEsAjeno.bindings, ...soloLaBodega.bindings, ...loMioPrimero.bindings],
+        [uid, uid, uid, uid, countId, uid, uid, ...soloSiNoEsAjeno.bindings, ...soloLaBodega.bindings, ...loMioPrimero.bindings, ...miPasillo.bindings],
       );
 
       const tomado = (rows as FilaDeRack[])[0];
@@ -829,6 +841,10 @@ export class InventoryRackQueueService {
         // ⭐ `[ICR.13+13.O6.C1]` En un 13+13 quien se queda sin nada TERMINÓ (paso 4: se sortea su muestra); no pasa a
         // recontar, porque recontar es de los recontadores de fuera. ⚠️ `asignarAyudaPorNiveles` ya lo anotó en
         // «Atiende ahora»: la pantalla del supervisor 13+13 (C3) lo tiene que mostrar como «terminó».
+        // ⭐ `[ICR.PB.7]` Acabó la bodega y falta el corte: espera, no termina. Sólo en el flujo de diferencias; el 13+13
+        // de La Piedad conserva D-PB7 (quien preconteó queda terminado y no cuenta el día).
+        if (es13 && precontando && leerParametrosDelMetodo(folio.method_params).parametros.flujo_diferencias === 1)
+          return { estado: 'preconteo', rack: null, libres: await this.libres(trx, countId), puedes_unirte: [], motivo: BODEGA_LISTA_ESPERA_CORTE };
         if (es13) {
           recienTermino = await this.terminar13(trx, countId, uid, folio.folio);
           const motivo = !(await this.contoAlgo13(trx, countId, uid)) ? SIN_ANAQUEL_13 : prohibidasPara(reserva).length ? TERMINADO_13_CON_RESERVA : TERMINADO_13;

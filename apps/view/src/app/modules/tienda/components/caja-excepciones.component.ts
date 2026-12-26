@@ -20,7 +20,7 @@ import {
  * porque la caja de la Suite no depende de Kepler. Los actos de práctica van marcados y nunca se suman con los reales
  * (D2). Sin umbral: sólo conteos e importes (D3).
  *
- * Cada excepción (quitados, corregidos, cancelados, gaveta) se abre a sus actos en la misma fila (ley 12); tickets y
+ * Cada excepción (quitados, corregidos, cancelados, devueltos, copias impresas, gaveta) se abre a sus actos en la misma fila (ley 12); tickets y
  * retiros todavía no (deuda con nombre, plan §0.1e). La gaveta sin aperturas registradas no es cero: es «Sin dato».
  *
  * `[PDV.AUT]` AUT.2 R2: la columna «Corte» dice lo contado contra lo esperado en los cortes de cada cajera, del acto
@@ -36,7 +36,7 @@ import {
     <section class="cx" aria-labelledby="cx-titulo">
       <header class="cx-h">
         <h2 id="cx-titulo">Caja de la Suite</h2>
-        <span class="cx-sub">Tickets, quitados, cancelados, gaveta abierta a mano, retiros y corte, por cajera</span>
+        <span class="cx-sub">Tickets, quitados, cancelados, devueltos, gaveta abierta a mano, retiros y corte, por cajera</span>
         @if (res(); as r) { <app-freshness-pill measures="data" [freshness]="r.freshness" label="Libro de las cajas" /> }
       </header>
 
@@ -56,6 +56,7 @@ import {
               <th scope="col" class="comm-num">Quitados <span class="cx-u">y su importe con impuestos</span></th>
               <th scope="col" class="comm-num">Corregidos en 15 s <span class="cx-u">sin supervisor</span></th>
               <th scope="col" class="comm-num">Cancelados <span class="cx-u">y su importe con impuestos</span></th>
+              <th scope="col" class="comm-num">Devueltos <span class="cx-u">y su importe con impuestos</span></th>
               <th scope="col" class="comm-num">Gaveta abierta <span class="cx-u">sin venta, retiro ni corte</span></th>
               <th scope="col" class="comm-num">Retiros</th>
               <th scope="col" class="comm-num">Corte <span class="cx-u">efectivo contado contra lo esperado</span></th>
@@ -63,7 +64,7 @@ import {
           </ng-template>
           <ng-template #body let-f>
             @if (f.primeraPractica) {
-              <tr class="cx-grupo"><td role="cell" colspan="8">Práctica · no se suma con lo real</td></tr>
+              <tr class="cx-grupo"><td role="cell" colspan="9">Práctica · no se suma con lo real</td></tr>
             }
             <tr>
               <td role="cell" data-label="Cajera">
@@ -73,20 +74,29 @@ import {
                   <span class="cx-nombre">{{ f.c.nombre || f.c.actor }}</span>
                 </button>
                 <span class="cx-suc">{{ f.c.warehouse_code | sucursal }}</span>
-                @if (f.c.practica) { <p-tag value="Práctica" severity="secondary" /> }
+                @if (f.c.practica) { <p-tag value="Simulación" severity="secondary" /> }
               </td>
-              <td role="cell" class="comm-num" data-label="Tickets y lo vendido, con impuestos"><span>{{ f.c.tickets }} <span class="cx-u">· {{ money(f.c.vendido_con_impuestos) }}</span></span></td>
+              <td role="cell" class="comm-num" data-label="Tickets y lo vendido, con impuestos" [class.cx-hay]="(f.c.reimpresiones ?? 0) > 0"><span>{{ f.c.tickets }} <span class="cx-u">· {{ money(f.c.vendido_con_impuestos) }}</span>
+                @if (f.c.reimpresiones) { <span class="cx-u">· {{ f.c.reimpresiones }} {{ f.c.reimpresiones === 1 ? 'copia impresa' : 'copias impresas' }}</span> }</span></td>
               <td role="cell" class="comm-num" data-label="Quitados y su importe con impuestos" [class.cx-hay]="f.c.renglones_quitados > 0">
                 <span>{{ f.c.renglones_quitados }} @if (f.c.renglones_quitados) { <span class="cx-u">· {{ money(f.c.quitado_con_impuestos) }}</span> }</span>
               </td>
               <td role="cell" class="comm-num" data-label="Corregidos en 15 s, sin supervisor">{{ f.c.correcciones_inmediatas }}</td>
-              <td role="cell" class="comm-num" data-label="Cancelados y su importe con impuestos" [class.cx-hay]="f.c.tickets_cancelados > 0">
-                <span>{{ f.c.tickets_cancelados }} @if (f.c.tickets_cancelados) { <span class="cx-u">· {{ money(f.c.cancelado_con_impuestos) }}</span> }</span>
+              <td role="cell" class="comm-num" data-label="Cancelados y su importe con impuestos" [class.cx-hay]="f.c.tickets_cancelados + (f.c.incidentes_de_espera ?? 0) + (f.c.esperas_sin_cobrar ?? 0) > 0">
+                <span>{{ f.c.tickets_cancelados }} @if (f.c.tickets_cancelados) { <span class="cx-u">· {{ money(f.c.cancelado_con_impuestos) }}</span> }
+                  <!-- [PDV.ESP] El incidente que revisa Prevención: se canceló o se le quitó algo a un ticket que estuvo en espera. -->
+                  @if (f.c.incidentes_de_espera) { <span class="cx-u">· {{ f.c.incidentes_de_espera }} {{ f.c.incidentes_de_espera === 1 ? 'incidente' : 'incidentes' }} con ticket en espera</span> }
+                  @if (f.c.esperas_sin_cobrar) { <span class="cx-u">· {{ f.c.esperas_sin_cobrar }} en espera sin cobrar</span> }</span>
               </td>
-              <td role="cell" class="comm-num" data-label="Gaveta abierta sin venta, retiro ni corte" [class.cx-hay]="f.c.gaveta_sin_orden + (f.c.gaveta_sin_acto ?? 0) > 0">
+              <td role="cell" class="comm-num" data-label="Devueltos y su importe con impuestos" [class.cx-hay]="(f.c.tickets_devueltos ?? 0) > 0">
+                <span>{{ f.c.tickets_devueltos ?? 0 }} @if (f.c.tickets_devueltos) { <span class="cx-u">· {{ money(f.c.devuelto_con_impuestos ?? 0) }}</span> }</span>
+              </td>
+              <td role="cell" class="comm-num" data-label="Gaveta abierta sin venta, retiro ni corte" [class.cx-hay]="f.c.gaveta_sin_orden + (f.c.gaveta_sin_acto ?? 0) + (f.c.gaveta_sensor_caido ?? 0) > 0">
                 @if (f.c.gaveta_aperturas > 0) { {{ f.c.gaveta_sin_orden + (f.c.gaveta_sin_acto ?? 0) }} }
                 @else if (f.c.gaveta_sin_acto) { {{ f.c.gaveta_sin_acto }} <span class="cx-u">· sin sensor</span> }
                 @else { <span class="cx-sin">Sin dato</span> }
+                <!-- [PDV.SEG] G3: con el sensor caído, abrirla con la llave no deja rastro: la cifra de arriba puede quedarse corta. -->
+                @if (f.c.gaveta_sensor_caido) { <span class="cx-u">· sensor caído {{ f.c.gaveta_sensor_caido }} {{ f.c.gaveta_sensor_caido === 1 ? 'vez' : 'veces' }}</span> }
               </td>
               <td role="cell" class="comm-num" data-label="Retiros"><span>{{ f.c.retiros }} @if (f.c.retiros) { <span class="cx-u">· {{ money(f.c.retirado) }}</span> }</span></td>
               <td role="cell" class="comm-num" data-label="Corte, efectivo contado contra lo esperado" [class.cx-hay]="f.corte && (f.corte.faltante > 0 || f.corte.sobrante > 0 || f.corte.cortes_sin_esperado > 0)">
@@ -98,13 +108,13 @@ import {
             </tr>
             @if (abierta(f.clave)) {
               <tr class="cx-det-fila">
-                <td role="cell" colspan="8" [id]="'cx-det-' + f.clave">
+                <td role="cell" colspan="9" [id]="'cx-det-' + f.clave">
                   <ul class="cx-det">
                     @for (x of f.actos; track $index) {
                       <li>
                         <span class="cx-hora">{{ hora(x) }}</span>
                         <span class="cx-que">{{ texto(x) }}</span>
-                        @if (x.importe_con_impuestos != null) { <span class="cx-monto">−{{ money(x.importe_con_impuestos) }}</span> }
+                        @if (x.importe_con_impuestos != null) { <span class="cx-monto">{{ x.kind === 'ticket_en_espera' ? '' : '−' }}{{ money(x.importe_con_impuestos) }}</span> }
                       </li>
                     }
                   </ul>

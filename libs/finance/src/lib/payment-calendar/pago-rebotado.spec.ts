@@ -146,3 +146,28 @@ describe('[PGP.260] R1 · cuándo se puede marcar rebotado', () => {
     expect(motivoParaNoRebotar(pago, devuelta, { estado: 'sin_ligar', documento: 'XD2601-0000003 de la sucursal A' })).toMatch(/no ligó: XD2601-0000003 de la sucursal A/);
   });
 });
+
+describe('[PGP.260] R1.1 · el importe volvió a salir del banco', () => {
+  const pago = { status: 'executed', probado_por_el_banco: true, partido: false, de_contrato: false, ejercio_presupuesto: false };
+  const devuelta = { estado: 'devuelta' as const, devolucion: { id: 'd', fecha: '2026-12-11', importe: 10, concepto: 'DEV', reclamada_por: null }, referencia: null, causa: null };
+  const otra = { fuente: 'el libro del banco', fecha: '2026-12-12', cuenta: 'BANCO 0001', importe: 10 };
+
+  it('⛔ se niega y dice cuándo, de dónde y cuánto', () => {
+    expect(motivoParaNoRebotar(pago, devuelta, { estado: 'sin_documento' }, otra)).toMatch(/volvió a salir el 12 de diciembre \(BANCO 0001, \$10\.00\) y no regresó.*no lo marques\./);
+  });
+
+  it('con el X-D-26 vivo no pide cancelarlo sin volver a capturarlo (antes pedía sólo cancelarlo)', () => {
+    const m = motivoParaNoRebotar(pago, devuelta, { estado: 'vivo', documento: 'XD2601-0000002 de la sucursal B' }, otra);
+    expect(m).toMatch(/su X-D-26 XD2601-0000002 de la sucursal B sigue vivo en Kepler: no lo canceles sin volver a capturarlo/);
+    expect(m).not.toMatch(/Cancélalo primero/);
+  });
+
+  it('con el X-D-26 ya cancelado dice que falta volver a capturar el pago en Kepler', () => {
+    expect(motivoParaNoRebotar(pago, devuelta, { estado: 'cancelado', documento: 'XD2601-0000002' }, otra)).toMatch(/falta volver a capturar el pago en Kepler/);
+  });
+
+  it('sin otra salida, se puede; y lo que ya se negaba se niega por lo suyo', () => {
+    expect(motivoParaNoRebotar(pago, devuelta, { estado: 'sin_documento' }, null)).toBeNull();
+    expect(motivoParaNoRebotar(pago, { estado: 'sin_devolucion' }, { estado: 'sin_documento' }, otra)).toMatch(/no muestra una devoluci/);
+  });
+});

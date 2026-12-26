@@ -115,6 +115,17 @@ export interface CuentaAtrasadaDto {
   hasta: string | null;
 }
 
+/**
+ * `[CSU.51]` R1.1 — Días del rango en que el saldo de una cuenta no sigue de un archivo al otro (el cuadre de Bancos): le
+ * faltan movimientos, y sus depósitos de esos días no están en la lista. `desde` = `hasta` cuando es un solo día.
+ */
+export interface HuecoDelEstadoDeCuentaDto {
+  banco: string;
+  cuenta: string;
+  desde: string;
+  hasta: string;
+}
+
 export interface DepositosPorIdentificarDto {
   desde: string;
   hasta: string;
@@ -125,6 +136,8 @@ export interface DepositosPorIdentificarDto {
   descarga_hasta: string | null;
   /** Las cuentas de esta lista a las que les falta el estado de cuenta más nuevo. */
   atrasadas: CuentaAtrasadaDto[];
+  /** `[CSU.51]` R1.1 — Días en medio de lo subido en que le faltan movimientos a una cuenta de esta lista. */
+  huecos?: HuecoDelEstadoDeCuentaDto[];
   /** Las listas que puede ver quien pregunta, con lo que falta en cada una. */
   colas: { cola: ColaDeDeposito; faltan: number }[];
   cola: ColaDeDeposito;

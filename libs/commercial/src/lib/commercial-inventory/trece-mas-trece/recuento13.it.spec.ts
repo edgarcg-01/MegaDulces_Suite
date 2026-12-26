@@ -178,6 +178,10 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
     await capturar('c2', rc2, 1, 'Z', 3);
     // ⛔ `[ICR.13+13.E9]` Mientras trae su anaquel, «Recontar» no le ofrece el folio (`CONTADOR_PUEDE_RECONTAR`).
     expect(await rec('c1').misFolios()).toEqual([]);
+    // `[ICR.FL.E1]` Dos anaqueles tomados y sin cerrar; «Mi trabajo» todavía manda a c1 a contar.
+    expect((await rec('sup').misFolios())[0]).toMatchObject({ racks_open: 2, recounts_ready: 0 });
+    const suyo = async () => ((await conteo('c1').myCountingFolios()) as { id: string; finished: boolean; is_practice: boolean }[]).find((x) => x.id === folio);
+    expect(await suyo()).toMatchObject({ finished: false, is_practice: false });
     // ⛔ `[EA-C2]` A media captura, el acta del panel dice qué la detiene por código de anaquel y nombre de persona, nunca por id.
     const det = Object.fromEntries((await rec('sup').estado(folio)).acta.condiciones.map((c) => [c.numero, c.detalle]));
     expect(Object.values(det).filter((d) => /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(d))).toEqual([]);
@@ -190,6 +194,14 @@ suite('[ICR.13+13.O6.C2] El recuento del 13+13 por su API (servicios reales, tra
     expect(vivas).toContain('busqueda');
     expect(vivas).toContain('barrido');
     expect(errores).toEqual([]);
+    // ⭐ `[ICR.FL.E1]` Terminó: ya no se le manda a contar, y lo que la portada le anuncia es lo que la base no le excluye.
+    expect(await suyo()).toMatchObject({ finished: true });
+    const filas = (await trx('commercial.inventory_count_recounts').where({ count_id: folio, status: 'pendiente' }).whereNot('list', 'barrido_hallazgo')) as any[];
+    const [deC1] = await rec('c1').misFolios();
+    const esperadas = filas.filter((f) => f.list !== 'tercer_conteo' && !(f.excluded_user_ids ?? []).includes(U.c1)).length;
+    expect(esperadas).toBeGreaterThan(0);
+    expect(esperadas).toBeLessThan(filas.length);
+    expect(deC1).toMatchObject({ racks_open: 0, recounts_ready: esperadas });
   });
 
   it('⭐ `[ICR.13+13.E13]` un contador que ya terminó pide recuento: recibe uno que NO contó —nunca lo suyo—, y lo suelta', async () => {

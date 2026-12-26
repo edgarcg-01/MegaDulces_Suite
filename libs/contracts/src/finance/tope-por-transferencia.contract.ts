@@ -20,8 +20,17 @@ import { bancoCanonico } from './mismo-banco.contract';
 /** El tope por operación de cada banco (nombre canónico de `bancoCanonico`). */
 export const TOPE_POR_TRANSFERENCIA: Readonly<Record<string, number>> = Object.freeze({ BBVA: 1_000_000 });
 
-/** `[PGP.190]` Un pago se parte en esta cantidad de transferencias como máximo (la pantalla y el servidor). */
+/**
+ * `[PGP.190]` Hasta cuántas transferencias se propone partir SOLO un pago que pasa del tope de su banco. Lo que la persona
+ * parte a mano tiene su propio máximo: `MAX_PARTES_POR_PAGO`.
+ */
 export const MAX_TRANSFERENCIAS_POR_PAGO = 10;
+
+/**
+ * `[PGP.234.1]` En cuántas partes se parte un pago como máximo (la pantalla y el servidor leen de aquí). Francisco,
+ * 2026-12-24: una nómina necesita **20 como mínimo** (cada cheque es una parte, DVT2) y con 10 no se podía capturar.
+ */
+export const MAX_PARTES_POR_PAGO = 30;
 
 const centavos = (n: number): number => Math.round(Number(n) * 100);
 const pesos = (n: number): string => `$${Number(n).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -48,7 +57,7 @@ export interface ExcesoDeTope {
   /** El banco, con su nombre canónico (`BBVA`). */
   banco: string;
   tope: number;
-  /** Las transferencias en que sale (el tope y el resto); `null` si serían más de las que admite un pago. */
+  /** Las transferencias en que sale (el tope y el resto); `null` si serían más de `MAX_TRANSFERENCIAS_POR_PAGO`. */
   partes: number[] | null;
 }
 
@@ -77,7 +86,7 @@ export function avisoDeTope(e: { importe: number; banco: string | null | undefin
   }
   const enCuantas = x.partes
     ? `${x.partes.length} transferencias (${x.partes.map(pesos).join(' + ')})`
-    : `más de ${MAX_TRANSFERENCIAS_POR_PAGO} transferencias, más de las que admite un pago: elige una cuenta de origen de otro banco`;
+    : `más de ${MAX_TRANSFERENCIAS_POR_PAGO} transferencias: elige una cuenta de origen de otro banco`;
   return `${x.banco} no deja pasar de ${tope} por transferencia y este pago es de ${importe}: sale en ${enCuantas}.`
     + (x.partes ? ' En «Preparar pago», márcalo «Sale en varias transferencias».' : '');
 }

@@ -11,6 +11,7 @@ import { TenantKnexService, TenantContextService, todayMx } from '@megadulces/pl
 import { totalesDeCorrida, type TotalesDeCorrida } from './commission-totales.logic';
 import { decidirEscalon, elegirEscalon } from './commission-escalon.logic';
 import { pagoDelChofer } from './commission-piso-pago.logic';
+import { rechazoDeRevision } from './commission-revision.service';
 import { escalaVigente, esFamiliaTabulador, type EscalaFila, type FamiliaTabulador } from './commission-escala';
 
 /**
@@ -402,8 +403,12 @@ export class CommercialCommissionsService {
       const escalas = await trx('commercial.commission_scales')
         .whereNull('deleted_at')
         .orderBy('valid_from', 'desc')
-        .select('id', 'code', 'nombre', 'valid_from', 'valid_to', 'familia',
-          'base_field', 'gate_field', 'share_supervisor_pct', 'piso_chofer_venta', 'notes');
+        // [RD.C3.18] Las fechas salen en texto de la base: pg entrega un `date` como `Date`, y
+        // `String(Date)` («Thu Jan 01…») dejaba `vigente` en falso para TODAS las versiones.
+        .select('id', 'code', 'nombre',
+          trx.raw(`to_char(valid_from, 'YYYY-MM-DD') AS valid_from`),
+          trx.raw(`to_char(valid_to, 'YYYY-MM-DD') AS valid_to`),
+          'familia', 'base_field', 'gate_field', 'share_supervisor_pct', 'piso_chofer_venta', 'notes');
       const ids = escalas.map((e: any) => e.id);
       const tiers = ids.length
         ? await trx('commercial.commission_scale_tiers')
@@ -422,8 +427,8 @@ export class CommercialCommissionsService {
       return {
         escalas: escalas.map((e: any) => ({
           ...e,
-          vigente: !!e.valid_from && String(e.valid_from).slice(0, 10) <= hoy
-            && (!e.valid_to || String(e.valid_to).slice(0, 10) > hoy),
+          // La misma regla que `escalaVigente` (el motor): `valid_to` es el primer día que ya no rige.
+          vigente: !!e.valid_from && e.valid_from <= hoy && (!e.valid_to || e.valid_to > hoy),
           tiers: tiers.filter((t: any) => t.scale_id === e.id),
         })),
         /** La primera fecha desde la que se puede estrenar una escala nueva. */
@@ -1061,7 +1066,14 @@ export class CommercialCommissionsService {
   async setStatus(
     runId: string,
     status: 'aprobado' | 'pagado' | 'anulado',
-    opts: { puedeDesaprobar?: boolean } = {},
+    opts: {
+      puedeDesaprobar?: boolean;
+      /**
+       * `[RD.C1.7]` Corre en la MISMA transacción, después del cambio de estado: si falla, el cambio se deshace.
+       * Al aprobar, encola las solicitudes de gasto; al anular, frena si ya hay solicitudes pedidas.
+       */
+      alCambiar?: (trx: Knex.Transaction, status: 'aprobado' | 'pagado' | 'anulado') => Promise<unknown>;
+    } = {},
   ): Promise<CorridaConLineas> {
     const userId = this.tenantCtx.get()?.userId ?? null;
     return this.tk.run(async (trx) => {
@@ -1123,7 +1135,16 @@ export class CommercialCommissionsService {
       const patch: Record<string, unknown> = { status, updated_at: trx.fn.now(), updated_by: userId };
       if (status === 'aprobado') { patch.approved_at = trx.fn.now(); patch.approved_by = userId; }
       if (status === 'pagado') { patch.paid_at = trx.fn.now(); patch.paid_by = userId; }
-      await trx('commercial.commission_runs').where({ id: runId }).update(patch);
+      // `[RD.C1.6]` Sin el visto bueno de Prevención, el disparador de la base rechaza el paso a
+      // `aprobado` (o si aprueba quien revisó). Su texto ya está en llano: se devuelve tal cual, como 409.
+      try {
+        await trx('commercial.commission_runs').where({ id: runId }).update(patch);
+      } catch (e) {
+        const motivo = rechazoDeRevision(e);
+        if (motivo) throw new ConflictException(motivo);
+        throw e;
+      }
+      if (opts.alCambiar) await opts.alCambiar(trx as Knex.Transaction, status);
       return this.getRunInTrx(trx, runId);
     });
   }

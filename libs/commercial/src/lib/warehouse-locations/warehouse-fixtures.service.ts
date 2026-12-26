@@ -44,6 +44,8 @@ import {
   type LocationZone,
   type MoverPiezaBody,
   type RetirarPiezaResult,
+  type AltaDePiezaResult,
+  type SimularAltaResult,
   type WarehouseFixture,
 } from '@megadulces/contracts';
 import { almacenDeUbicaciones, contextoDeAlcance } from './warehouse-locations-scope';
@@ -54,6 +56,7 @@ import { ARBITRO_CARA_POR_SLOT } from './warehouse-fixtures.arbitros';
 
 /** La ventana de [UB.CR.4]: 90 dias corridos, la misma que fija la vista. */
 const DIAS_DE_ACTIVIDAD = 90;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const COLUMNAS = ['id', 'warehouse_id', 'zona', 'tipo', 'pasillo', 'racks', 'niveles', 'fila', 'columna', 'orden', 'label'] as const;
 
@@ -264,37 +267,54 @@ export class WarehouseFixturesService {
   /**
    * Crea una pieza **y las ubicaciones que le corresponden**. Reemplaza al rango cartesiano: lo que
    * antes era «pasillos A–H × racks × niveles» ahora es una pieza que sabe qué es y qué genera.
+   *
+   * `[UB.PL.20]` R6a (D-R6.1, firmada el 2026-12-21): es «Agregar mueble» del editor.
+   *  - ⭐ **Repetirla no duplica** (ley 6): la pantalla manda `id`, una llave que genera al abrir la
+   *    ventana. Se serializa por ella; si el mueble ya nació, se devuelve el mismo y no se crea nada.
+   *  - La letra se normaliza (`b` es `B`) ANTES de compararla y de guardarla: antes se guardaba tal
+   *    cual llegaba y los códigos salían con la mayúscula, así que el mueble y sus códigos no coincidían.
+   *  - Una caja o un mostrador no piden letra, racks ni niveles: nacen con uno y uno, sin códigos.
    */
-  async crear(body: CrearPiezaBody): Promise<WarehouseFixture> {
+  async crear(body: CrearPiezaBody): Promise<AltaDePiezaResult> {
     this.tenantCtx.requireTenantId();
-    const zona = this.zonaValida(body?.zona);
-    const forma = FIXTURE_KINDS[body?.tipo];
-    if (!forma) throw new BadRequestException(`No conozco una pieza de tipo «${String(body?.tipo)}».`);
-    const expandido = expandFixture({ zona, tipo: body.tipo, pasillo: body.pasillo ?? null, racks: body.racks, niveles: body.niveles });
-    if (!expandido.ok) throw new BadRequestException(expandido.motivo);
-
+    const llave = body?.id == null || body.id === '' ? null : String(body.id).toLowerCase();
+    if (llave !== null && !UUID.test(llave)) throw new BadRequestException('La llave del mueble no es válida: cierra la ventana y vuelve a abrirla.');
     const ctx = await contextoDeAlcance(this.scope, 'warehouse/locations');
     return this.tk.run(async (trx) => {
-      const wh = await almacenDeUbicaciones(trx, this.scope, ctx, String(body.warehouse_id ?? '').toLowerCase(), true);
-      const existentes: WarehouseFixture[] = (
-        await trx('commercial.warehouse_fixtures').where({ warehouse_id: wh.id }).whereNull('deleted_at').select(...COLUMNAS)
-      ).map(aPieza);
-      const cabe = cabeEnElCroquis(
-        { zona, pasillo: body.pasillo ?? null, fila: body.fila ?? null, columna: body.columna ?? null },
-        existentes,
-      );
-      if (!cabe.ok) throw new ConflictException(cabe.motivo);
+      const wh = await almacenDeUbicaciones(trx, this.scope, ctx, String(body?.warehouse_id ?? '').toLowerCase(), true);
+      if (llave !== null) {
+        // Dos peticiones con la misma llave se forman aquí: la segunda espera a que la primera termine y
+        // entonces encuentra el mueble ya nacido.
+        await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`ub-pl20:${llave}`]);
+        const previo = await trx('commercial.warehouse_fixtures').where({ id: llave }).first(...COLUMNAS, 'deleted_at');
+        if (previo) {
+          if (previo.deleted_at || String(previo.warehouse_id) !== wh.id) {
+            throw new ConflictException('Ese mueble ya no se puede dar de alta con esta ventana: ciérrala y vuelve a abrirla.');
+          }
+          // ⛔ La misma llave con OTRO mueble (la primera respuesta se perdió y la persona cambió la
+          // letra o los racks) no se da por buena: se dice qué mueble quedó.
+          const ya = aPieza(previo);
+          if (!this.esElMismoMueble(ya, body)) {
+            throw new ConflictException(`Ese mueble ya se agregó como ${nombrePieza(ya)}. Cierra la ventana y vuelve a abrirla para agregar otro.`);
+          }
+          return { ...ya, ubicaciones_nuevas: 0, ubicaciones_que_ya_existian: 0, repetida: true };
+        }
+      }
+
+      const plan = await this.planDeAlta(trx, wh.id, body);
+      if (!plan.ok) throw plan.choque ? new ConflictException(plan.motivo) : new BadRequestException(plan.motivo);
 
       const userId = this.tenantCtx.get()?.userId || null;
       const [row] = await trx('commercial.warehouse_fixtures')
         .insert({
+          ...(llave !== null ? { id: llave } : {}),
           tenant_id: trx.raw('public.current_tenant_id()'),
           warehouse_id: wh.id,
-          zona,
+          zona: plan.zona,
           tipo: body.tipo,
-          pasillo: body.pasillo ?? null,
-          racks: body.racks,
-          niveles: body.niveles,
+          pasillo: plan.pasillo,
+          racks: plan.racks,
+          niveles: plan.niveles,
           fila: body.fila ?? null,
           columna: body.columna ?? null,
           label: (body.label ?? '').trim() || null,
@@ -305,18 +325,19 @@ export class WarehouseFixturesService {
         .catch((e: { code?: string }) => {
           // Los índices únicos de la base dicen lo mismo que `cabeEnElCroquis`: son la red por si
           // dos personas crean la misma pieza a la vez.
-          if (e?.code === '23505') throw new ConflictException('Esa pieza ya existe en el croquis de este almacén.');
+          if (e?.code === '23505') throw new ConflictException('Ese mueble ya existe en el croquis de este almacén.');
           throw e;
         });
 
       // Las ubicaciones de la pieza. Las que ya existan se dejan como están y se cuelgan de ella:
       // crear una pieza nunca pisa una ubicación que alguien ya usó.
       let nuevas = 0;
-      for (const p of expandido.partes) {
-        const code = formatLocationCode(p);
-        const ya = await trx('commercial.warehouse_bins').where({ warehouse_id: wh.id }).whereRaw('UPPER(code) = ?', [code]).first('id');
+      let colgadas = 0;
+      for (const { parte: p, code } of plan.codigos) {
+        const ya = plan.existentes.get(code);
         if (ya) {
-          await trx('commercial.warehouse_bins').where({ id: ya.id }).update({ fixture_id: row.id, updated_by: userId });
+          await trx('commercial.warehouse_bins').where({ id: ya }).update({ fixture_id: row.id, updated_by: userId, updated_at: trx.fn.now() });
+          colgadas++;
           continue;
         }
         await trx('commercial.warehouse_bins').insert({
@@ -338,8 +359,141 @@ export class WarehouseFixturesService {
       }
       // [UB.PL.11] La pieza nace con sus caras, sin lugar: donde esta el mueble lo dice la tienda.
       await this.darleCaras(trx, aPieza(row));
-      this.logger.log(`[UB.PL] ${nombrePieza(aPieza(row))} en ${wh.name}: ${nuevas} ubicación(es) nueva(s) de ${expandido.total}`);
-      return aPieza(row);
+      this.logger.log(`[UB.PL] ${nombrePieza(aPieza(row))} en ${wh.name}: ${nuevas} ubicación(es) nueva(s) y ${colgadas} que ya existían, de ${plan.codigos.length}`);
+      return { ...aPieza(row), ubicaciones_nuevas: nuevas, ubicaciones_que_ya_existian: colgadas, repetida: false };
+    });
+  }
+
+  /**
+   * `[UB.PL.20]` Lo que pasaría al agregar un mueble, **sin escribir nada**: cuántos códigos son nuevos
+   * y cuántos ya existían. Es la línea que la ventana muestra antes de guardar; usa el mismo plan que el
+   * alta, así que no puede decir una cosa y el alta hacer otra.
+   */
+  async simularAlta(body: CrearPiezaBody): Promise<SimularAltaResult> {
+    this.tenantCtx.requireTenantId();
+    const ctx = await contextoDeAlcance(this.scope, 'warehouse/locations');
+    return this.tk.run(async (trx) => {
+      const wh = await almacenDeUbicaciones(trx, this.scope, ctx, String(body?.warehouse_id ?? '').toLowerCase(), true);
+      const plan = await this.planDeAlta(trx, wh.id, body);
+      if (!plan.ok) return { ok: false, motivo: plan.motivo, total: 0, nuevas: 0, ya_existian: 0, de_baja: 0, quedan_fuera: 0 };
+      const ya = plan.existentes.size;
+      // Las de esa letra que NO caen en los racks y niveles pedidos se quedan sin mueble: se dice cuántas.
+      let quedanFuera = 0;
+      if (plan.pasillo) {
+        const [{ n }] = await trx('commercial.warehouse_bins')
+          .where({ warehouse_id: wh.id, familia: 'ubicacion', zona: plan.zona, pasillo: plan.pasillo })
+          .whereNull('fixture_id')
+          .whereRaw('NOT (UPPER(code) = ANY(?))', [plan.codigos.map((c) => c.code)])
+          .count<{ n: string }[]>('* as n');
+        quedanFuera = Number(n) || 0;
+      }
+      return { ok: true, motivo: null, total: plan.codigos.length, nuevas: plan.codigos.length - ya, ya_existian: ya, de_baja: plan.deBaja, quedan_fuera: quedanFuera };
+    });
+  }
+
+  /** La forma ya validada de un mueble nuevo y cuáles de sus códigos existen. No escribe nada. */
+  private async planDeAlta(trx: Knex.Transaction, warehouseId: string, body: CrearPiezaBody) {
+    const zona = this.zonaValida(body?.zona);
+    const forma = FIXTURE_KINDS[body?.tipo];
+    if (!forma) return { ok: false as const, choque: false, motivo: `No conozco un mueble de tipo «${String(body?.tipo)}».` };
+    const letra = String(body?.pasillo ?? '').trim();
+    const pasillo = forma.generaCodigos ? letra.toUpperCase() || null : letra || null;
+    const racks = forma.generaCodigos ? body.racks : 1;
+    const niveles = forma.generaCodigos ? body.niveles : 1;
+    const expandido = expandFixture({ zona, tipo: body.tipo, pasillo, racks, niveles });
+    if (!expandido.ok) return { ok: false as const, choque: false, motivo: expandido.motivo };
+
+    const vivas: WarehouseFixture[] = (
+      await trx('commercial.warehouse_fixtures').where({ warehouse_id: warehouseId }).whereNull('deleted_at').select(...COLUMNAS)
+    ).map(aPieza);
+    const cabe = cabeEnElCroquis({ zona, pasillo, fila: body.fila ?? null, columna: body.columna ?? null }, vivas);
+    if (!cabe.ok) return { ok: false as const, choque: true, motivo: cabe.motivo };
+
+    const codigos = expandido.partes.map((parte) => ({ parte, code: formatLocationCode(parte).toUpperCase() }));
+    const existentes = new Map<string, string>();
+    let deBaja = 0;
+    if (codigos.length) {
+      const filas: Array<{ id: string; code: string; active: boolean }> = await trx('commercial.warehouse_bins')
+        .where({ warehouse_id: warehouseId })
+        .whereRaw('UPPER(code) = ANY(?)', [codigos.map((c) => c.code)])
+        .select('id', trx.raw('UPPER(code) AS code'), 'active');
+      for (const f of filas) existentes.set(String(f.code), String(f.id));
+      deBaja = filas.filter((f) => f.active === false).length;
+    }
+    return { ok: true as const, zona, pasillo, racks: Number(racks), niveles: Number(niveles), codigos, existentes, deBaja };
+  }
+
+  /** Si el mueble que ya nació con esta llave es el que ahora se pide (mismo tipo, letra, racks, niveles y nombre). */
+  private esElMismoMueble(ya: WarehouseFixture, body: CrearPiezaBody): boolean {
+    const forma = FIXTURE_KINDS[body?.tipo];
+    if (!forma || ya.tipo !== body.tipo || ya.zona !== body?.zona) return false;
+    if (!forma.generaCodigos) return (ya.label ?? '') === String(body.label ?? '').trim();
+    return ya.pasillo === String(body.pasillo ?? '').trim().toUpperCase() && ya.racks === Number(body.racks) && ya.niveles === Number(body.niveles);
+  }
+
+  /**
+   * `[UB.PL.20]` R6a — **Retira un mueble del croquis** (D-R6.2, firmada el 2026-12-21). Es lo que llama
+   * «Retirar del croquis» del panel del mueble, que existía en la pantalla desde `[UB.CR.3.19]` sin ruta
+   * en el servidor.
+   *
+   *  - ⛔ **Se niega** si alguna de sus ubicaciones tiene producto asignado (`bin_assignments` viva) o
+   *    existencia (`stock_lot_locations` con cantidad), y dice cuántas y cuáles. No toca nada.
+   *  - Si se puede: el mueble y sus caras se retiran (`deleted_at`, quién), **no se borran**. Sus
+   *    ubicaciones se quedan con su código y su etiqueta, sin mueble, y vuelven a salir en «Recoger las
+   *    que faltan».
+   *  - Todo o nada, y sin carrera: se bloquean el mueble y sus ubicaciones antes de mirar si tienen
+   *    producto. Una asignación nueva en una de ellas (su llave foránea pide la fila) espera a que esto
+   *    termine, así que no se cuela entre la revisión y el retiro.
+   */
+  async retirar(id: string): Promise<RetirarPiezaResult> {
+    this.tenantCtx.requireTenantId();
+    const llave = String(id ?? '').toLowerCase();
+    if (!UUID.test(llave)) throw new NotFoundException('Ese mueble no existe.');
+    const ctx = await contextoDeAlcance(this.scope, 'warehouse/locations');
+    return this.tk.run(async (trx) => {
+      const { pieza, caras } = await this.piezaYsusCaras(trx, llave, ctx);
+      const sigue = await trx('commercial.warehouse_fixtures').where({ id: pieza.id }).whereNull('deleted_at').forUpdate().first('id');
+      if (!sigue) throw new NotFoundException('Ese mueble ya se retiró.');
+      const ubicaciones: Array<{ id: string; code: string; active: boolean }> = await trx('commercial.warehouse_bins')
+        .where({ fixture_id: pieza.id })
+        .forUpdate()
+        .select('id', 'code', 'active');
+
+      if (ubicaciones.length) {
+        const { rows } = await trx.raw(
+          `SELECT b.code
+             FROM commercial.warehouse_bins b
+            WHERE b.id = ANY(?::uuid[])
+              AND (EXISTS (SELECT 1 FROM commercial.bin_assignments a WHERE a.bin_id = b.id AND a.deleted_at IS NULL)
+                OR EXISTS (SELECT 1 FROM commercial.stock_lot_locations s WHERE s.bin_id = b.id AND s.quantity > 0))
+            ORDER BY b.code`,
+          [ubicaciones.map((u) => u.id)],
+        );
+        const ocupadas = (rows as Array<{ code: string }>).map((r) => r.code);
+        if (ocupadas.length) {
+          const muestra = ocupadas.slice(0, 5).join(', ') + (ocupadas.length > 5 ? '…' : '');
+          throw new ConflictException(
+            `${nombrePieza(pieza)} no se puede retirar: ${ocupadas.length === 1 ? '1 de sus ubicaciones tiene' : ocupadas.length + ' de sus ubicaciones tienen'} producto asignado o existencia (${muestra}). Quita o mueve ese producto primero.`,
+          );
+        }
+      }
+
+      const userId = this.tenantCtx.get()?.userId || null;
+      const ahora = trx.fn.now();
+      await trx('commercial.warehouse_bins').where({ fixture_id: pieza.id }).update({ fixture_id: null, updated_by: userId, updated_at: ahora });
+      await trx('commercial.warehouse_fixture_faces').where({ fixture_id: pieza.id }).whereNull('deleted_at').update({ deleted_at: ahora, deleted_by: userId });
+      await trx('commercial.warehouse_fixtures').where({ id: pieza.id }).update({ deleted_at: ahora, deleted_by: userId, updated_at: ahora, updated_by: userId });
+
+      const activas = ubicaciones.filter((u) => u.active !== false).length;
+      const resultado: RetirarPiezaResult = {
+        id: pieza.id,
+        nombre: nombrePieza(pieza),
+        caras: caras.length,
+        ubicaciones_de_baja: ubicaciones.length - activas,
+        ubicaciones_sin_mueble: activas,
+      };
+      this.logger.log(`[UB.PL.20] ${resultado.nombre} se retiró con ${resultado.caras} cara(s); ${activas} ubicación(es) quedan sin mueble`);
+      return resultado;
     });
   }
 

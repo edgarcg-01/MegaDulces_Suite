@@ -41,10 +41,10 @@ describe('[ICR.RD3c] abrir un 13+13 con reconteo de diferencias', () => {
     expect(lineaConDiferencias(false)).toContain('congela los movimientos');
   });
 
-  it('la casilla sólo aparece con el 13+13, nace apagada y se apaga al volver a abrir el diálogo', () => {
+  it('la casilla sólo aparece con el 13+13, nace encendida y se enciende al volver a abrir el diálogo (Edgar, 2026-12-24)', () => {
     const fuente = readFileSync(join(__dirname, 'comercial-inventory-sessions.component.ts'), 'utf8');
-    expect(fuente).toContain('formDiferencias = signal(false);');
-    expect(fuente).toContain('this.formDiferencias.set(false);');
+    expect(fuente).toContain('formDiferencias = signal(true);');
+    expect(fuente).toContain('this.formDiferencias.set(true);');
     expect(fuente).toMatch(/@if \(formMetodo\(\) === metodo13\) \{\s*<div class="in-toggle-row">\s*<p-toggleswitch inputId="in-diferencias"/);
     expect(fuente).toContain('diferencias: this.conDiferencias() }));');
   });

@@ -8,6 +8,11 @@ import { CommissionPadronService } from './commission-padron.service';
 import { CommissionBonosService } from './commission-bonos.service';
 import { CommissionAutoRunService } from './commission-auto-run.service';
 import { CommissionBeneficiariosService } from './commission-beneficiarios.service';
+import { CommissionSolicitudesService } from './commission-solicitudes.service';
+import { CommissionCotejoService } from './commission-cotejo.service';
+import { CommissionDestinoService } from './commission-destino.service';
+import { CommissionRevisionService } from './commission-revision.service';
+import { CommissionGeneracionService } from './commission-generacion.service';
 import { CommercialCommissionsController } from './commercial-commissions.controller';
 
 /**
@@ -35,7 +40,7 @@ import { CommercialCommissionsController } from './commercial-commissions.contro
 @Module({
   imports: [BusinessDefinitionsModule],
   controllers: [CommercialCommissionsController],
-  providers: [CommercialCommissionsService, CommissionRecalcService, CommissionContrastService, CommissionObjectiveService, CommissionPadronService, CommissionBonosService, CommissionAutoRunService, CommissionBeneficiariosService],
+  providers: [CommercialCommissionsService, CommissionRecalcService, CommissionContrastService, CommissionObjectiveService, CommissionPadronService, CommissionBonosService, CommissionAutoRunService, CommissionBeneficiariosService, CommissionSolicitudesService, CommissionCotejoService, CommissionDestinoService, CommissionRevisionService, CommissionGeneracionService],
   exports: [CommercialCommissionsService, CommissionRecalcService, CommissionContrastService, CommissionObjectiveService],
 })
 export class CommercialCommissionsModule {}

@@ -329,4 +329,26 @@ describe('CobrarKeplerComponent · [MCP.40.3.1]', () => {
       expect(cobros).toEqual([]);
     });
   });
+
+  it('[MCP.70] D-70.2 el ticket ya está en Kepler sin ligar: «Ligar el ticket» lo liga por el mismo cobro, sin pesos ni confirmación de dinero', async () => {
+    previa = () => of({ ...LISTO, can_write: false, reasons: ['Kepler ya tiene el ticket 01UD1004-0004013 de este pedido: se liga, no se escribe otro'], ticket_to_link: '01UD1004-0004013' });
+    const respuesta = new Subject<PresaleKeplerTicketResponse>();
+    cobro = () => respuesta.asObservable();
+    const f = montar();
+    await f.whenStable();
+    f.detectChanges();
+    const confirmar = vi.spyOn(f.debugElement.injector.get(ConfirmationService), 'confirm');
+    const boton = (f.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('button.ck-btn-ok');
+    expect(boton?.textContent).toContain('Ligar el ticket 01UD1004-0004013');
+    boton!.click();
+    // El segundo toque, mientras el servidor no contesta, no manda otro.
+    boton!.click();
+    respuesta.next({ status: 'ya_estaba', order_id: 'p1', folio_digital: '01UD1004-0004013' });
+    respuesta.complete();
+    f.detectChanges();
+    expect(confirmar).not.toHaveBeenCalled();
+    expect(cobros).toEqual(['p1']);
+    expect(cobrosCon).toEqual([[]]);
+    expect(texto(f)).toContain('01UD1004-0004013');
+  });
 });

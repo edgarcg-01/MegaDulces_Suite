@@ -31,7 +31,7 @@ describe('gruposDelMenu', () => {
     const g = gruposDelMenu(CATALOGO_TABS, todas);
     expect(etiquetas(g)).toEqual([
       ['Productos', ['Productos', 'Catálogo digital']],
-      ['Precios y costos', ['Precios', 'Costos', 'Reportes']],
+      ['Precios y costos', ['Precios', 'Costos', 'Cambios', 'Reportes']],
       ['Por corregir', ['Códigos', 'No registrados', 'Mantenimiento']],
     ]);
     expect(g[0].opciones[0].descripcion).toBe('Buscar un producto, sus unidades y precio; también los productos nuevos');
@@ -71,7 +71,7 @@ describe('gruposDelMenu', () => {
 
   it('respeta el permiso: sin el del costo, Costos no aparece (y un grupo sin opciones no se pinta)', () => {
     const g = gruposDelMenu(CATALOGO_TABS, (t) => t.permission !== Permission.COMPRAS_COSTO_ESTANDAR_VER);
-    expect(g[1].opciones.map((o) => o.label)).toEqual(['Precios', 'Reportes']);
+    expect(g[1].opciones.map((o) => o.label)).toEqual(['Precios', 'Cambios', 'Reportes']);
     expect(gruposDelMenu(CATALOGO_TABS, () => false)).toEqual([]);
   });
 

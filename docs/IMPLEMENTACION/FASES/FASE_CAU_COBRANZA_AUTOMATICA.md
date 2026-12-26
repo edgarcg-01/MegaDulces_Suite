@@ -164,6 +164,15 @@ Las 555 cuentas con factura viva de la 01, 06 y 08:
 | CAU.3.3 | C2 | Al nacer la factura de un cliente de crédito (evento del ODS sobre `kdm1`), el correo con la factura, su liga y su referencia, por **bandeja de salida** en la misma transacción (ley 6), con interruptor por sucursal | ⬜ | ensayo con un correo interno; un reenvío no duplica |
 | CAU.3.4 | C3 | En la ficha del cliente: qué se le envió, cuándo y si rebotó | ⬜ | `check:pantalla` |
 
+- **CAU.3.3 medido el 2026-12-18** (prod, sólo lectura, últimos 30 días): sólo Padre Hidalgo, Zamora Abastos y
+  Morelia Abastos venden a crédito. Las facturas de crédito de clientes con correo en Kepler son 515 en Padre
+  Hidalgo (45 clientes, unas 17 al día), 47 en Zamora Abastos (7 clientes) y **ninguna** en Morelia Abastos.
+  ⛔ **El PDF de la factura de Kepler no está en la Suite**: el XML timbrado llega a `fiscal.cfdis` por la descarga
+  del SAT con unas 18 horas de retraso, y no hay quien lo convierta en PDF. O sea que el correo «al nacer» sólo
+  puede salir **al día siguiente**, con el XML y sin el PDF. El valor que queda es la referencia de pago, que
+  ya le llega a los clientes con atraso por el recordatorio (CAU.5) y el estado de cuenta (CAU.3.7). No se
+  construye sin el «sí» de Edgar.
+
 ### R4 — Un pago, varias facturas
 
 | # | Capa | Item | Estado | Verificado contra |
@@ -173,6 +182,7 @@ Las 555 cuentas con factura viva de la 01, 06 y 08:
 | CAU.4.3 | C2 | El alta con varias facturas (un complemento con varios documentos relacionados) por `DocNew` | ⬜ | ensayo en la 06 fuera de horario; el testigo es Kepler |
 | CAU.4.4 | — | Confirmar con el contador la regla de imputación del pago (el deudor escoge; si no, cuál) | ⬜ | ⚠️ contador |
 | CAU.4.5 | C1–C3 | **Crédito reparte, la Suite timbra**: en el detalle del cliente, el depósito que no cuadra con una sola factura se reparte entre las facturas que escoge la persona (la última puede ser parcial) y la Suite da de alta en Kepler **un** cobro CFDI con todas ellas | 🔨 2026-12-16, elección de Edgar entre tres caminos. **C1–C3 en prod** el mismo día (`1508cd610`, `fb25ec656`, `5fa2b3c62`); falta C4. **Lo que se vio en prod, con la primera versión:** 73 renglones decían «por repartir», casi todos en cuentas del mismo código **sin una sola factura** (el código del banco no trae sucursal: el depósito cae en las nueve, y el cobro previo de Crédito sólo se buscaba en la cuenta mirada), y ninguno llegaba a la lista de Crédito (sólo contaba depósitos «lista»). Arreglado: se ofrece sólo en la cuenta cuyas facturas vivas, fechadas hasta el depósito, alcanzan el importe, y nunca si Kepler tiene el cobro en cualquiera de sus cuentas; la lista dice «N por repartir». Después del arreglo: 6 depósitos en 5 clientes (06 y 08), lista y detalle de acuerdo; el diálogo cuadra al centavo y el monto se lee entero (el campo se salía de su columna). **Lo medido ese día** (30 días, solo lectura): 63 depósitos con cliente claro y sin factura exacta; Crédito ya cobró 53 con un solo cobro, 47 con un abono parcial; «de la más vieja a la más nueva» coincide en 2 de 53, «de la más nueva a la más vieja» en 10 de 53; en 41 Crédito dejó abiertas facturas más viejas a propósito (siguen abiertas); ninguna referencia del banco trae el folio de la factura; la combinación única de facturas completas falla 2 de 7. **Ficha** — *acto:* repartir un depósito entre facturas y timbrar su cobro · *quién:* Crédito (llave `FINANCE_BANK_COBRO_CLIENTE_REGISTRAR`) · *cuándo:* al revisar el detalle del cliente · *tamaño:* grande (escribe en Kepler), dentro de la ficha firmada de la fase · *datos:* la propuesta del servidor (cliente claro: `sin_factura_exacta`, `varias_facturas_exactas`, `varias_cuentas`), las facturas fiscales vivas de ESA cuenta y la forma de pago que dice el banco · *heredado:* el motor, la bitácora y el escritor de CAU.1.3; el armador ya acepta varias facturas y abonos, sólo medido con una · *decisiones:* D3 (lo escoge la persona; la suma es el depósito al centavo; lo que sobra no se automatiza), ninguna nueva · *rebanadas:* C1 la regla pura → C2 el registro con la elección (sin migración: la lista viaja en la evidencia y en `invoice_docto`) → C3 el reparto en el detalle → C4 el ensayo en Canindo fuera de horario y el primero real con una persona de Crédito · *pruebas:* la regla con sus negativas (cuenta ajena, factura no fiscal, de otra cuenta, mayor que su saldo, repetida, suma distinta), el motor con la lista, el armado de Kepler con varias facturas | ensayo sin `DocNew` en Canindo; el testigo es Kepler (`kdm5`: las facturas y montos que escogió la persona) |
+| CAU.4.6 | C1–C2 | **La Suite reparte sola** (Edgar, 2026-12-18: «hagámoslo en automático, todo proceso que se pueda automatizar»). La pasada sin clic, después de los depósitos que cuadran, reparte los que no, con el mismo motor, la misma revisión (`repartirCobro`) y el mismo tope. Regla (`repartoAutomatico`): la factura viva que vale exactamente el depósito (la más vieja si hay varias); si no, de la más vieja a la más nueva y la última en parte; sólo fiscales fechadas hasta el depósito. **No reparte** si dos de las cuentas que reconoce el depósito tienen algo por cobrar, si ya se intentó, o si Kepler tiene cualquier cobro de cualquiera de esas cuentas desde 3 días antes del depósito (Crédito pudo capturarlo partido). Ventana de 7 días. Interruptor `KEPLER_COBRO_CFDI_BANCO_REPARTO_SIN_CLIC_<NN>`. Toma la regla 2 de CAU.4.1 sin esperar al contador (CAU.4.4): la decide Edgar. ⛔ **Corrección del mismo día:** la primera versión pedía que el depósito reconociera una sola cuenta, y medido en la bandeja de 30 días los 12 depósitos «sin factura exacta» que esperaban a Crédito reconocían **9 cuentas cada uno** (el mismo código en las nueve sucursales): no habría repartido ninguno. Ahora pide una sola cuenta **con algo por cobrar**, contando sólo las sucursales donde la Suite registra cobros: encendido el 2026-12-18 a las 14:07, la primera pasada no repartió ninguno porque todos esos códigos tienen además remisiones viejas abiertas en CEDIS, y CEDIS tiene remisiones abiertas de 349 clientes con **cero** cobros en Kepler en 120 días (ningún depósito se aplica ahí). De los 6 depósitos de esa semana, 4 los frena un cobro reciente en Kepler (Crédito ya está capturando) y 2 quedan para la Suite. ⛔ **El primer intento real (15:38) se rechazó sin escribir nada**: Kepler no ofreció en el formulario del cobro la factura más vieja, porque está timbrada **PUE** (no lleva complemento de pago; `kdfe33m1.c26`). El motor lee la cartera viva de Kepler antes del alta, así que frenó solo. Ahora la cartera trae el método de pago y el reparto automático no reparte si el cliente debe una factura viva PUE o sin timbre (medido: 7 PUE en 5 clientes y 14 sin timbre en 11): el dinero pudo ser para ella y decide Crédito | 🔨 `7a741dacb`, `623d52bf2`, la regla de CEDIS (`f6c59277b`) y la de PPD: 15 pruebas; 10 mutantes en rojo; la consulta, ejercida con `app_runtime`. Interruptor encendido en las 8 sucursales el 2026-12-18 14:07 | El primer reparto real se revisa contra Kepler (`kdm5`, folio y UUID): el alta con varias facturas (CAU.4.3) nunca se ha hecho |
 
 ### R5 — El recordatorio por atraso
 
@@ -279,3 +289,492 @@ Las 555 cuentas con factura viva de la 01, 06 y 08:
 | 2026-12-12 | Dueños: Edgar y Claude («nosotros somos los dueños, arranca»). R1 arranca: CAU.1.2 (propuesta pura, 🧪) y la sombra retroactiva — 9 de 9 aciertos, ≈ 1 % de cobertura; la regla 2 de D3 no se sostiene (2 de 30); facturas vivas en la `00` | Edgar · Claude |
 | 2026-12-14 | CAU.3.6 ✅ (la credencial en el secreto de prod), CAU.1.4a 🧪 (la lectura en sombra) y CAU.1.4 🧪: la pestaña Bancos › «Cobros de clientes», sólo lee, con el nombre de cada cliente. Lo que sigue en R1 es la semana en sombra con la capturista (CAU.1.5) y, aparte, la escritura con su interruptor (CAU.1.3). Pendiente de Edgar: quién administra el formato de la factura de Kepler (CAU.3.5) | Claude |
 | 2026-12-18 | **Edgar ordena encender todo «para tener información»**, sabiendo que las sucursales nuevas no tenían ensayo ni revisión de su configuración en Kepler y que el correo de prueba llega a Hotmail como spam (escogió «Todo, con correo a clientes»). Encendidos el registro y el registro sin clic en 01, 02, 03, 04, 05 y 07 (ya estaban 06 y 08; la 00 no, porque CEDIS no lleva cartera de clientes), con el mismo tope de 50 al día entre todas. El recordatorio, en 02, 03, 04, 05 y 07, y **sin modo ensayo: va a los clientes**. El puerto 1801 contestó en las 9. Primera pasada, a los 45 s del reinicio: 2 cobros de Padre Hidalgo escritos y timbrados (folios 0001635 y 0001636, con UUID). El recordatorio a clientes **salió el mismo día**, a las 12:21: el ensayo del 18 sólo había usado 21 de los 50 del tope, y los 29 restantes fueron a clientes (24 de Padre Hidalgo, 4 de La Piedad Abastos, 1 de Yurécuaro), todos «enviado» y ninguno a credito@. Cartera ya lo pinta como último contacto («con el estado de cuenta por correo, recordatorio automático»). *Corrección: en un primer momento se dijo que salía hasta el día siguiente* | Edgar · Claude |
+| 2026-12-19 | Un depósito de Canindo, cobrado en Kepler por 36 centavos menos, se seguía ofreciendo para repartir: la regla pedía el importe al centavo. Medido: 3 en 30 días, ninguno duplicado. Arreglado (`082905e64`): hasta un peso menos cuenta como el mismo cobro, y el servidor niega el reparto. Edgar pide revisar la nueva función de Crédito y reestructurar sus pantallas: §8, propuesta con D13–D17 por firmar. Edgar agrega el control de depósitos (qué falta depositar, qué ya se depositó, qué falta ligar del banco): medido, sale de la conciliación que ya existe; 70 cobros sin depósito ligado, 53 de ellos a la BB 3660, sin descarga desde el 31-ago (D18) | Edgar · Claude |
+| 2026-12-20 | Medido qué pantalla de hoy usa Crédito (§8.3b): casi todo en Cartera y Por autorizar; Sin límite y Depósitos identificados, nadie. Y los pedidos detenidos: casi todos se autorizan a mano y la regla autoriza sola muy pocos, por límites de Kepler que no alcanzan o faltan. Maqueta v3 (Crédito con dos pestañas, seis pantallas) y **Edgar firma D13–D19** como se recomendaron; D19 corrige los límites en Kepler antes de la pantalla. Items CAU.8.1–CAU.8.8 | Edgar · Claude |
+
+---
+
+## 8. La nueva función de Crédito y Cobranza, y sus pantallas (propuesta del 2026-12-19, firmada el 2026-12-20)
+
+> Pedido de Edgar, 2026-12-19: *«con este cambio de cobros automáticos, revisa cuál sería la nueva función de
+> crédito y cobranza»*, y *«una re-estructuración de las interfaces»*. Es **grande** (dos papeles, cambia pantallas
+> que otros leen y retira pantallas con su llave). **Edgar firmó D13–D19 el 2026-12-20, las siete como se
+> recomendaron** (*«sí, firmo D13 a D19 como recomiendas»*), sobre la maqueta versión 3 (§8.4).
+
+### 8.1 Lo medido
+
+`pg-prod`, sólo lectura, los 30 días al 2026-12-19. Cobros = `kdm1` U-A-7 no cancelados; uso = `analytics.ui_usage`
+del rol `credito_cobranza` (cuenta llamadas a la API, no pantallas abiertas).
+
+- **Lo automático casi no pesa todavía.** 980 cobros CFDI en Kepler de Padre Hidalgo, Canindo y Morelia Abastos
+  (las únicas con cobros de crédito); la Suite registró **4** (0.4 %). Crédito sigue capturando unos 33 al día.
+- **El 70 % es efectivo** (692): 227 clientes y 11 vendedores; la mitad salda **varias** facturas en un cobro. Llega
+  al banco en depósitos que no dicen de quién son: está fuera de CAU desde el principio (§2).
+- **El 30 % es transferencia** (288), y sólo **12** traen el código del cliente en el texto del banco.
+- **La Suite pierde la carrera.** De los 141 cobros cuyo depósito sí traía el código, en **97** Crédito lo capturó
+  antes de que el depósito llegara a la Suite: la descarga llega al día siguiente del movimiento (tres días después
+  de un fin de semana). La Suite lo reconoce como «ya en Kepler» y no lo duplica, pero no le quita trabajo a nadie.
+- **El control de depósitos ya existe a medias, y nadie lo ve.** La conciliación del cierre de bancos
+  (`finance.bank_recon_matches`) liga cada movimiento del banco con su documento de Kepler, cobros incluidos:
+  - **Cobrado y depositado**: 910 de los 980 cobros tienen su depósito ligado.
+  - **Cobrado sin depósito ligado**: 70 (56 en efectivo), de 4 a 30 días. **53 son de la cuenta BB 3660**, casi todos
+    de Canindo: la cuenta está dada de alta en la Suite pero **su último movimiento es del 31-ago**. O su descarga dejó
+    de subirse, o Crédito captura los cobros a una cuenta que ya no recibe depósitos; ninguno de los dos se ve hoy.
+  - **Depositado sin documento** («falta ligar»): 485 entradas del banco sin conciliar en 30 días, 333 con más de 3
+    días. La mayoría son ventas de tienda, no cobros de clientes; separar la cola de clientes ya lo hace
+    Depósitos por identificar (`[CSU.51]`), que tiene **cero** identificaciones desde que existe: sólo está en el
+    menú de Telemarketing.
+- **El día de Crédito en la Suite** (días con uso, de 30): la ficha del cliente en Cartera, 24 días, unas 45 al día;
+  enviar el estado de cuenta por WhatsApp, 24 días, unas 37 al día; cerrar centavos sueltos (Ajuste Abono), 19;
+  documentos de venta y guía de cobranza, 18; autorizar pedidos, 5; la bandeja de cobros del banco, **4**.
+- ⚠️ **NO MEDIDO**: qué pantalla abre cada quién (el registro es por llamada, no por pantalla), quién de las tres
+  personas hace cada tarea y cuánto tiempo le toma. Se mide con ellas antes de la primera rebanada.
+
+### 8.2 La función nueva
+
+> ⭐⭐ **El principio (Edgar, 2026-12-24):** *«hoy no debemos deshacer nada de lo que hace Suite, porque fue un
+> complemento de lo que le hace falta a Kepler; sólo debemos reestructurar en base a lo que hoy automatizamos».*
+> Lo que Crédito hace en Kepler sigue en Kepler, igual que hoy; nada de lo que ya hace la Suite se quita; las
+> pantallas de Crédito en la Suite se reordenan **sólo alrededor de lo automatizado**.
+
+**El menú de Crédito y cobranza de Kepler, contra lo que la Suite automatizó** (medido el 2026-12-23):
+
+| Kepler › Crédito y cobranza | Lo que hace la Suite sola | Lo que le queda a Crédito |
+|---|---|---|
+| Operación › Cobros | registra el cobro (U-A-7) del depósito cuyo cliente sabe, desde el banco (CAU.6) | capturar el resto **después de revisar lo que la Suite ya registró** (§8.9) |
+| Operación › Asigna Cargo/Abono | reparte el depósito que paga varias facturas (CAU.4.6) | asignar lo que no cuadra |
+| Operación CFDI › Factura de recepción de pago | Kepler timbra el complemento al registrar la Suite el cobro | nada, en lo que registró la Suite |
+| Operación CFDI › Autorización de Pedidos | la regla autoriza sola lo que puede; autorizar o regresar desde la Suite se escribe en Kepler (`kdm1.c11`) | decidir lo que la regla detiene |
+| Reportes › Estados de cuenta, Guía de cobranza | el recordatorio sale solo por correo a los clientes (CAU.5) | llamar a quien no responde |
+| Consultas en pantalla | Cartera y la ficha del cliente las leen del ODS (consulta, no automatización) | — |
+| *(no existe en Kepler)* | Depósitos (cobro contra banco) y el aviso de cobro duplicado | revisarlos |
+| Catálogos (clientes, grupos, vendedores, zonas), Abonos, Anticipos, Bonificaciones, Cargos, Documentos de cargo, Cheque devuelto, Notas de crédito, Modifica asignación, cancelar un cobro | **nada** | **siguen igual en Kepler**: aquí van el alta de clientes, los límites, las devoluciones y las notas de descuento de Telemarketing |
+
+Hoy Crédito es sobre todo **capturista**: teclea en Kepler cada cobro. Con CAU, la Suite registra lo que sabe de
+quién es, y a Crédito, **además de lo que sigue haciendo en Kepler**, le tocan cuatro trabajos en la Suite, uno por
+cada cosa automatizada:
+
+1. **Revisar lo que hizo la Suite**: cobros registrados, repartos, pedidos que pasaron solos y recordatorios
+   enviados. Un vistazo al día con acuse, no una captura; y es lo que evita capturar dos veces el mismo cobro.
+2. **Decidir lo que la Suite no puede**: de quién es un depósito sin referencia, cómo se reparte un pago que no
+   cuadra, el pago de más, la factura PUE o sin timbre, el cobro que Kepler rechazó o dejó sin timbre.
+3. **Controlar que lo cobrado llegó al banco** (Depósitos, D18).
+4. **Decidir los pedidos que la regla detiene** (Pedidos detenidos). El límite y el alta del cliente se siguen
+   corrigiendo en el catálogo de Kepler (D19); la Suite no los escribe.
+
+Cobrar (a quién buscar hoy) sigue en Cartera y en la guía de cobranza, como hoy; el correo ya sale solo.
+
+⛔ **Hoy esa función es una promesa: la Suite hace 4 de cada 1,000.** Mientras el efectivo no diga de quién es y el
+banco llegue un día tarde, Crédito sigue capturando casi todo. Lo que mueve el volumen, de mayor a menor:
+
+| | Palanca | Volumen que toca | Estado |
+|---|---|---|---|
+| **L1** | **El cobro en efectivo se captura donde se recibe el dinero**: quien cobra en ruta marca en la Suite qué facturas le pagaron (la Suite ya arma la guía de cobranza en Facturación) y la Suite registra el cobro al cuadrar el depósito | 70 % | Fase nueva: CAU la dejó fuera (§2) |
+| **L2** | **La descarga del banco el mismo día** (CAU.2.2 y CAU.2.3) | las transferencias con referencia: hoy la persona gana 97 de 141 | ⬜ espera a Tesorería y al banco |
+| **L3** | **La referencia en cada pago**: en la factura impresa (CAU.3.5) y en lo que Crédito ya manda (CAU.3.7, en prod) | hoy 12 de 288 transferencias la traen | CAU.3.5 ⬜ espera a quien administra el formato de Kepler |
+
+### 8.3 Las pantallas de hoy
+
+Nueve pantallas en tres menús (inventario del 2026-12-19, contra el código):
+
+| Pantalla | Qué hace Crédito ahí |
+|---|---|
+| `/finanzas/cartera` (Por cliente) y su ficha | ve la deuda, manda el estado de cuenta, registra o reparte un pago del banco, cierra centavos, anota compromisos |
+| `/finanzas/cartera/dia` (Por día) | ve qué vence cada día; sólo lee |
+| `/finanzas/cartera/por-autorizar` | autoriza o rechaza pedidos; acusa los que pasaron solos |
+| `/finanzas/cartera/limites` (Sin límite) | ve los clientes sin límite en Kepler; sólo lee |
+| `/finanzas/cobranza` (Cobros · Abonos sin cobro · Fichas de clientes) | liga comprobantes, dice de quién es un abono, revisa las fichas que sube el cliente |
+| `/finanzas/bancos?view=cobros` (Cobros de clientes) | registra en Kepler; ve lo sin timbre y lo que Kepler dice distinto |
+| `/finanzas/depositos-por-identificar` | dice de qué cliente es un depósito |
+| `/telemarketing/documentos` (Facturación) | arma e imprime la guía de cobranza |
+| `/comercial/alta-clientes` | decide crédito, plazo y descuento del cliente nuevo |
+
+Lo que está mal en el conjunto:
+
+- **Registrar un cobro en Kepler está en tres lugares, con dos escritores**: la ficha de Cartera y Bancos › Cobros
+  de clientes usan el de CAU, que timbra; Cobranza › Fichas de clientes usa el de `[CC.33]`, que **no timbra** y
+  está apagado en las nueve sucursales (`commercial.kepler_push_switch`, medido el 2026-12-19).
+- **Decir de quién es un depósito está en tres lugares** (Abonos sin cobro, Fichas de clientes, Depósitos por
+  identificar), y **los pagos del banco pendientes se ven en tres** (la banda de Cartera, la ficha y Bancos).
+- **La deuda del cliente se ve en cuatro pantallas** (Por cliente, Por día, Por autorizar, Facturación).
+- **Dos pantallas se llaman igual** («Crédito de clientes»: Cartera y Por autorizar).
+- **Lo que Crédito usa no está donde lo busca**: Depósitos por identificar sólo está en el menú de Telemarketing,
+  Cobros de clientes vive dentro de Bancos y Depósitos identificados no está en ningún menú.
+- **Llaves cruzadas**: Sin límite y Por autorizar piden en el servidor `FINANCE_PEDIDOS_AUTORIZAR`, distinta de la
+  de su ruta: quien ve Cartera sin poder autorizar ve las pestañas y recibe un error.
+
+### 8.3b Lo medido el 2026-12-20: qué se usa y qué pasa con los pedidos detenidos
+
+`pg-prod`, sólo lectura, 30 días. El uso sale de `commercial.portal_telemetry_events` (`web_vital`, una marca por
+página cargada): son **días distintos en que alguien de Crédito abrió la pantalla**, no clics, y no distingue la
+pestaña. En el mes aparecen 2 de las 3 personas del puesto.
+
+| Pantalla de hoy | Días de uso de Crédito | Dónde queda (maqueta v3) |
+|---|---|---|
+| Cartera | 33 | se parte en Por cobrar, Clientes y Lo que hizo la Suite; los pagos por repartir van a Por decidir. El resumen de venta y días de cobro no es trabajo de Crédito: **sin lugar decidido** |
+| Por autorizar | 25 | Crédito › Pedidos detenidos |
+| Bancos (la pestaña de cobros no se distingue) | 24 | lo registra la Suite; lo que no puede, a Por decidir |
+| Cobranza › comprobantes | 5 | Depósitos, y el comprobante del cliente en Por decidir |
+| Crédito por día | 2 | Por cobrar |
+| Sin límite | 0 | Crédito › Límites |
+| Depósitos por identificar | 0 (sólo Telemarketing y Dirección) | Por decidir para Crédito; Telemarketing y Tesorería la siguen usando |
+| Depósitos identificados | 0, de ningún puesto | Depósitos |
+| Cartera de Comercial | 0 | no cambia: es de Comercial |
+
+**Los pedidos detenidos** (`finance.order_authorizations`, 30 días): 1,564 autorizados a mano, 3 no autorizados, 1
+escalado y 2 que Kepler rechazó; la regla autorizó sola **10**. Unos 68 al día. Por qué se detuvieron (un pedido trae
+varias): pasa su límite en 1,087, vencido fuera de la gracia en 1,147, sin límite en Kepler en 384 (de **116
+clientes**), sucursal sin la autorización automática encendida en 638. Fueron 316 clientes; **los 30 que más se
+detienen suman 671 de las 1,570 decisiones a mano**. El motivo escrito es casi siempre una letra. ⭐ El límite de
+Kepler no es la política real; la real es «casi todo se autoriza». Por eso D19 corrige los límites antes de la
+pantalla, y la pantalla guarda como motivo las razones del sistema.
+
+### 8.4 La propuesta: un apartado «Crédito» con seis pantallas (maqueta v3, firmada; ajustada a cuatro el 2026-12-24)
+
+> ⭐ **Ajuste del 2026-12-24 (Edgar: «si, hazlo», con el principio de §8.2).** Quedan **cuatro** pantallas, una por
+> cada cosa automatizada: **Lo que hizo la Suite**, **Por decidir**, **Depósitos** (en prod) y **Pedidos detenidos**
+> (la autorización de pedidos que ya existe, reordenada por riesgo; deja de ser pestaña de «Crédito» porque Límites
+> sale). Salen de la propuesta, porque repetirían lo que Kepler o la Suite ya hacen:
+>
+> - **Límites** (CAU.8.5, D28): el límite se corrige en el catálogo de clientes de Kepler (D19).
+> - **Por cobrar** y **Clientes**: Cartera, su vista por día, Sin límite y la ficha del cliente **se quedan como
+>   están**; no se retiran.
+>
+> El alta de clientes, las devoluciones y las notas de descuento de Telemarketing siguen en Kepler sin pantalla en la
+> Suite. La tabla de abajo se conserva como registro de lo firmado el 2026-12-20; donde choca con este ajuste, gana el
+> ajuste.
+
+La maqueta, con su mapa y sus hallazgos, es un artefacto privado de Edgar (versión 3, 2026-12-20). Lo que cambió
+contra la tabla de abajo (que es la del 2026-12-19 y se conserva por lo que retira):
+
+- **Crédito** es pantalla propia con dos pestañas: **Pedidos detenidos** (bandeja: ¿qué pedidos detenidos por
+  crédito decido hoy?; autorizar guarda solo las razones; no autorizar pide el motivo) y **Límites** (lista: ¿qué
+  límites hay que corregir en Kepler para que los pedidos pasen solos?; la Suite no escribe el límite, D1-b). Sale
+  de Por decidir el «Para decidir» de Por autorizar y los clientes nuevos.
+- **Por decidir** queda con depósitos y cobros.
+- **Depósitos** sustituye para Crédito a Cobranza › comprobantes, Depósitos por identificar y Depósitos
+  identificados.
+
+Una entrada en el menú de Finanzas. Cada pantalla contesta **una** pregunta y tiene su tipo
+([`TIPOS_DE_PANTALLA.md`](../../TIPOS_DE_PANTALLA.md)):
+
+| Pantalla | Tipo | La pregunta | Qué junta | Qué se retira |
+|---|---|---|---|---|
+| **Por decidir** | bandeja | ¿Qué espera hoy una decisión mía? | depósitos que la Suite no pudo aplicar (sin cliente, varias cuentas, no cuadra, pago de más, PUE), cobros rechazados, en duda o sin timbre, pedidos detenidos por crédito, fichas que subió el cliente, clientes nuevos por decidir; cada renglón con **una** acción y su motivo | Bancos › Cobros de clientes (vista «A mano»), Cobranza › Abonos sin cobro y Fichas de clientes, la cola de clientes de Depósitos por identificar, el «Para decidir» de Por autorizar, la banda de pagos por registrar de Cartera |
+| ~~**Por cobrar**~~ (fuera desde el 2026-12-24: Cartera se queda como está) | bandeja | ¿A quién le cobro hoy? | vencidos y compromisos que vencen, del mayor vencido al menor; en el renglón, el último contacto (correo automático, WhatsApp, rebote) y los botones de contacto | Cartera › Por día |
+| ~~**Clientes**~~ (fuera desde el 2026-12-24: la ficha de Cartera se queda como está) | lista → detalle | ¿Cómo está este cliente? | la ficha de hoy, **única** fuente de la deuda: estado de cuenta, facturas, pagos, compromisos, límite; «sin límite» es un filtro | Cartera › Sin límite. Por autorizar y Facturación abren esta ficha en vez de repetir la deuda |
+| **Depósitos** (Edgar, 2026-12-19) | tablero | ¿Está en el banco todo lo cobrado, y todo lo del banco tiene su cobro? | por sucursal y día: **cobrado y depositado**, **falta depositar** (cobro en Kepler sin depósito ligado, con su edad, su vendedor y su cuenta) y **falta ligar** (entrada del banco de un cliente sin cobro en Kepler); arriba de todo, **las cuentas cuya descarga no llega**, porque lo que va a ellas no se puede controlar. Cada cifra abre sus documentos. Sale de la conciliación que ya existe (`bank_recon_matches`), sin otra liga | la cola de clientes de Depósitos por identificar (que pasa a este apartado) |
+| **Lo que hizo la Suite** | lista | ¿Qué registró, repartió, autorizó o envió la Suite sola? | cobros escritos y repartidos, pedidos que pasaron solos, recordatorios enviados y rebotados; acuse del día | la banda «Registrados por la Suite» de Cartera y «Pasaron solos» de Por autorizar |
+
+Se quedan donde están: la guía de cobranza (Facturación, que es de Telemarketing), el alta de clientes (Comercial)
+y Cobranza › Cobros, los comprobantes de cobros ya capturados, hasta medir quién la usa (17 consultas en 30 días).
+
+### 8.5 Decisiones de Edgar (firmadas el 2026-12-20, las siete como se recomendaron)
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| **D13** | La función de Crédito pasa a ser decidir lo que la Suite no puede, cobrar, cuidar el riesgo y revisar lo automático (§8.2) | **Sí**, y se le anuncia a Crédito cuando L1 o L2 muevan el volumen: hoy sería anunciar algo que no pasa |
+| **D14** | El orden: L2 (la descarga el mismo día: una persona y una hora) primero, porque cuesta poco; L1 (el efectivo de ruta) como fase propia, que es la que mueve el 70 %; las pantallas en paralelo | **Sí**, en ese orden |
+| **D15** | Las pantallas y lo que retiran (§8.4), en rebanadas: después de Depósitos (D18), **Por decidir** (junta seis lugares), luego Lo que hizo la Suite, Por cobrar y Clientes | **Sí**. Cada pantalla vieja se retira hasta que Crédito hizo su día completo en la nueva, en su computadora (ley 15), con su llave recorrida en las tres capas |
+| **D16** | Retirar el escritor viejo de cobros (Fichas de clientes › «Registrar el cobro en Kepler»: no timbra y está apagado en las nueve) | **Sí**: un solo camino que escribe cobros (ley 9) |
+| **D17** | Por autorizar y Sin límite piden en la ruta la misma llave que en el servidor, y se esconden a quien no la tiene | **Sí** (ley 8) |
+| **D18** | **El control de depósitos** (pedido de Edgar, 2026-12-19): la pantalla Depósitos (§8.4) va **primero**, antes que Por decidir, porque es dinero que hoy nadie ve: cobros sin depósito ligado de hasta 30 días y una cuenta sin descarga desde el 31-ago. Antes de construirla, Tesorería dice qué pasa con la BB 3660 | **Sí**, y lo de la BB 3660 hoy mismo, sin esperar a la pantalla |
+| **D19** | **Que Crédito corrija en Kepler** los límites de los 30 clientes que más se detienen y ponga el de los 116 que no tienen, antes de la pantalla nueva (§8.3b). Es trabajo de personas, en Kepler | **Sí**: quita la mayor parte de las decisiones a mano sin escribir código |
+
+Con la maqueta v3, **D15 se lee así**: primero Depósitos (D18) y Crédito (las dos pestañas), luego Por decidir, Lo que
+hizo la Suite, Por cobrar y Clientes. Depósitos por identificar no se retira: la siguen usando Telemarketing y
+Tesorería.
+
+Con el ajuste del 2026-12-24 (§8.4), **D15 queda así**: Depósitos (en prod), Pedidos detenidos, Por decidir y Lo que
+hizo la Suite. Por cobrar, Clientes y Límites salen; Cartera y Sin límite se quedan como están. Mientras Lo que hizo la
+Suite no tenga pantalla propia, su control vive en Cartera (§8.9).
+
+### 8.6 Lo que sigue después de la firma
+
+| # | Capa | Item | Estado | Verificado contra |
+|---|---|---|---|---|
+| CAU.8.1 | — | Tesorería dice qué pasa con la cuenta BB 3660 (D18) | ⬜ ⚠️ Edgar con Tesorería | la descarga llega, o la cuenta se da de baja |
+| CAU.8.2 | — | Crédito corrige en Kepler los límites de los 30 que más se detienen y pone los 116 que faltan (D19) | ⬜ ⚠️ Edgar con Crédito | `finance.order_authorizations`: autorizadas solas contra a mano, antes y después |
+| CAU.8.3 | C0–C4 | **Depósitos** (tablero), sobre `bank_recon_matches`; ficha en §8.7 | 🚀 R-D1 en prod y abierta a Crédito, Finanzas operativo, Tesorería y Dirección (2026-12-21); falta el ensayo de Crédito (D24) para ✅ | la cifra contra la conciliación; el día de Crédito en ella |
+| CAU.8.4 | C0–C4 | **Pedidos detenidos** (bandeja), sobre el endpoint de Por autorizar; el motivo se guarda solo | ⬜ ficha en §8.8, espera el «sí» de Edgar y D25–D27 | `order_authorizations` con el motivo armado; el día de Crédito en ella |
+| CAU.8.5 | C0–C4 | ~~**Crédito › Límites** (lista): veces detenido, límite de Kepler, qué lo detiene~~ | ❌ retirada el 2026-12-24 (Edgar): el límite se corrige en el catálogo de Kepler (D19) | — |
+| CAU.8.6 | C0–C4 | Por decidir y Lo que hizo la Suite, en ese orden (Por cobrar y Clientes salen el 2026-12-24: Cartera se queda como está) | ⬜ | cada una con su día de Crédito antes de retirar la vieja |
+| CAU.8.7 | C2 | Retirar el escritor viejo de cobros de Fichas de clientes (D16) | ⬜ | un solo camino escribe cobros |
+| CAU.8.8 | C3 | Por autorizar y Sin límite piden en la ruta la llave del servidor (D17) | ⬜ | las tres capas de la llave |
+
+⛔ **Veda del inventario**: del 26 al 29 de diciembre no sale nada a prod, de ningún módulo.
+
+- **Antes de la primera rebanada**: una mañana con Crédito, en su equipo, midiendo qué abre, en qué orden y cuánto
+  tarda (lo NO MEDIDO de §8.1), y las cinco preguntas de [`diseno` §0b](../../../.claude/skills/diseno/SKILL.md)
+  por escrito para «Por decidir».
+- **Cada pantalla, C0 → C4**: lo que lee (C0), el motivo y la acción de cada renglón (C1), el endpoint que ya existe
+  o el que falta (C2), la pantalla con sus tres estados (C3) y el día completo de Crédito en ella antes de retirar la
+  vieja (C4).
+- **La métrica de la fase cambia de lado**: además de los cobros que registra la Suite, se cuenta lo que queda
+  **por decidir** al cierre de cada día; la función nueva está terminada cuando ese número, y no la captura, es el
+  trabajo de Crédito.
+
+### 8.7 Ficha de CAU.8.3 — Depósitos (firmada por Edgar el 2026-12-21, con D20–D24 como se recomiendan)
+
+> Pedido de Edgar, 2026-12-20: *«sí, arranca con la ficha de Depósitos»*. Medido en `pg-prod`, sólo lectura, ese día.
+> Firma, 2026-12-21: *«SI»* al «sí» de la ficha y a D20–D24 como se recomiendan.
+> Aquí van conteos; los importes viven en la maqueta privada (el repo es público).
+
+```text
+FICHA: Depósitos
+1. Acto:       saber qué cobro de crédito todavía no está en el banco
+2. Quién:      Crédito (credito_cobranza, 2 personas con cuenta; finanzas_operativo lee), en su computadora, en
+               oficina. Tesorería es dueña del aviso de cuentas sin descarga. Dirección lee.
+3. Cuándo:     uso diario; no es un evento. Primer uso real: el 24-dic si sale el 23; si no, después de la veda (30-dic)
+4. Tamaño:     GRANDE (A.5): dos papeles o más (sí); maneja dinero (sí); lee piezas que otra pantalla ya usa (sí);
+               inaugura el apartado Crédito, un submódulo nuevo (sí); evento con gente (no). No escribe nada.
+5. Datos:      ver la tabla de abajo
+6. Heredado:   ver la tabla de abajo
+7. Decisiones: D20–D24, abajo; y lo que esto no puede resolver
+8. Rebanadas:  R-D1 falta depositar y cuentas sin descarga · R-D2 falta ligar · R-D3 retirar lo viejo
+9. Pruebas:    abajo; el simulacro es la mañana de Crédito con su cuenta (D24)
+```
+
+**Datos (C0), medidos el 2026-12-20.** El cobro es el U-A-7 de Kepler no cancelado (`analytics.erp_collections`,
+`doc_prefix = 'UA0701'`; la cuenta, `kdm1.c45`). Que llegó al banco lo dice la conciliación de Bancos
+(`finance.bank_recon_matches`), que ya liga cada cobro con su renglón del estado de cuenta. Hasta qué día está
+cargado cada banco, `max(finance.bank_movements.movement_date)` de la cuenta que concilia esa cuenta de Kepler.
+
+| Clase (la de `clasificarLlegada`) | Qué significa | Cobros, 60 días |
+|---|---|---|
+| **En el banco** | la conciliación lo ligó con un renglón del banco | 1,682 |
+| **Falta depositar** | el banco ya está cargado después de esa fecha y la conciliación no lo ligó | 31 (20 de más de 30 días) |
+| **Todavía no se sabe** | el banco no está cargado hasta esa fecha | 101, **todos de la BB 3660** (97 de Canindo), que no trae movimientos desde el 31-ago |
+| **Sin cuenta** o **cuenta que Bancos no concilia** | | 0 |
+| **Control** | la suma por clase da el total de cobros de la vista | 1,682 + 31 + 101 = **1,814** ✓ |
+
+- Las cuentas con la descarga atrasada son cinco (dos de Santander, el factoraje, la BB 3660 y Caja General), pero
+  **sólo la BB 3660 recibe cobros de crédito**: la banda de arriba muestra sólo las cuentas que reciben cobros, para
+  no avisar de lo que no toca a Crédito.
+- ⚠️ **Los cobros de los últimos días llegan incompletos**: en Kepler hay 7 cobros con fecha del 17-dic y 1 del
+  18-dic, contra unos 40 en un día hábil normal. Hay dos explicaciones posibles: Crédito los captura después con
+  la fecha del depósito, o no se han capturado. Todavía no sé cuál es (NO MEDIDO); decide cuántos días se espera
+  antes de llamar «falta ligar» a una entrada del banco (D21).
+- «Falta ligar» (la entrada del banco de un cliente que no tiene cobro en Kepler) lo calcula la cola de clientes de
+  Depósitos por identificar en TypeScript, no en SQL: su conteo de hoy está **NO MEDIDO**. Se mide leyendo ese
+  endpoint en prod antes de R-D2. El conteo crudo del 2026-12-19 (485 entradas sin conciliar en 30 días) mezcla
+  ventas de tienda.
+
+**Heredado (C1–C2): no se construye ningún motor nuevo (ley 9).**
+
+| Pieza que ya existe | Qué hace hoy | Cómo la usa Depósitos | Choque posible |
+|---|---|---|---|
+| `cortes-sucursales/llegada-al-banco.ts` (`[CSU.26]`): `SQL_LLEGADA` y `clasificarLlegada` | dice dónde está cada depósito de un corte de tienda; ya acepta cualquier `U-A-*` | la misma consulta y la misma clase, con `UA0701` | si se cambia, cambia la pantalla de Cortes: no se toca; si algo falta, va con sus pruebas. Su comentario midió que 1,298 depósitos pasaban de 90 s antes de su arreglo: con 1,814 cobros hay que medir el tiempo (C2) |
+| `depositos-por-identificar` (`[CSU.51]`), cola de clientes | dice de qué cliente es una entrada del banco; la usan Telemarketing y Dirección | R-D2: «falta ligar» es esa cola, recortada a clientes | su llave `FINANCE_BANK_IDENTIFICAR_CLIENTES` ya la tiene Crédito (2 personas, por puesto), pero la pantalla no está en su menú |
+| `collection-deposits/ficha-en-banco.ts` (`[CC.21]`) | dice si la ficha que subió el cliente entró al banco | no la usa: el comprobante del cliente va a Por decidir | — |
+| `/finanzas/depositos-identificados` | cero visitas en 30 días, de ningún puesto | se retira en R-D3, después del día de Crédito | su llave, recorrida en las tres capas antes de quitarla |
+
+**Decisiones de Edgar.**
+
+| # | Decisión | Recomendación |
+|---|---|---|
+| **D20** | El universo: sólo los cobros de clientes (U-A-7) de todas las sucursales; los cortes de tienda (U-A-5) siguen en Cortes, que ya los mide con la misma pieza | **Sí**: Depósitos es de Crédito; mezclar la venta de tienda es el ruido que dejó sin uso a Depósitos por identificar |
+| **D21** | Cuándo se dice «falta»: un cobro es «falta depositar» sólo si el banco ya está cargado **después** de su fecha (la regla de `clasificarLlegada`: el último día del libro no cuenta como cubierto); una entrada del banco es «falta ligar» a partir del **tercer día hábil** sin cobro | **Sí**. Los tres días salen de lo que tarda Crédito en capturar; se ajusta cuando se mida el atraso del 17 y 18-dic |
+| **D22** | La ventana: por omisión los últimos 60 días, con rango de fechas; arriba, siempre, lo que tiene más de 30 días aunque quede fuera del rango | **Sí**: hoy 20 de los 31 «falta depositar» tienen más de 30 días, y una ventana de 30 los escondería |
+| **D23** | Una llave nueva para ver Depósitos, repartida a Crédito, finanzas_operativo, Tesorería y Dirección; la pantalla no escribe nada | **Sí** (ley 8): reusar la llave de identificar clientes le daría Depósitos a Telemarketing |
+| **D24** | El simulacro de esta pantalla es una mañana de Crédito usándola en prod con su cuenta y su computadora, antes de anunciarla. Como la pantalla sólo lee, no hay folio de prueba ni copia | **Sí**: no escribe, así que verla en prod no interviene en nada |
+
+**Lo que esto no puede resolver**: los 101 cobros de la BB 3660 siguen sin poderse revisar hasta que Tesorería traiga
+la descarga de esa cuenta o diga por qué no llega (CAU.8.1). La pantalla lo dice arriba como «todavía no se sabe»,
+nunca como «falta». El efectivo sigue sin decir de qué cliente es (L1).
+
+**Rebanadas, cada una C0 → C4.**
+
+| Rebanada | Qué entrega | Quién la usa primero |
+|---|---|---|
+| **R-D1** | Por sucursal: en el banco, falta depositar (con su edad, cliente, vendedor y cuenta), todavía no se sabe, y arriba las cuentas que reciben cobros y no tienen descarga. Cada cifra abre sus cobros, y cada cobro, su renglón del banco | Crédito, en su computadora |
+| **R-D2** | Falta ligar: las entradas de clientes sin cobro, desde la cola de `[CSU.51]`, y la decisión de cada una manda a Depósitos por identificar mientras no exista Por decidir | Crédito |
+| **R-D3** | Retirar para Crédito Depósitos identificados y Cobranza › comprobantes, con su llave recorrida en las tres capas | después del día completo de Crédito en R-D1 y R-D2 (D15) |
+
+**Pruebas (A.3b).**
+
+- **C0**: el testigo es la conciliación de Bancos. La suma por clase da el total de cobros de la vista (hoy 1,814), y
+  cinco cobros de «falta depositar» se revisan a mano contra el estado de cuenta.
+- **C1**: cada clase con un caso que la cumple y otro que la rompe: ligado; el banco cargado sólo hasta el día del
+  cobro (no cubierto); cuenta que Bancos no concilia; cobro cancelado después de ligarse; un depósito que paga dos
+  cobros (pareo de grupo).
+- **C2**: el endpoint corre en el CI contra base real con el rol de la app y su tenant (RLS), y responde en menos de
+  500 ms con el volumen de 60 días (1,814 cobros).
+- **Simulación**: el banco llega tarde (todavía no se sabe, no «falta»), una cuenta sin descarga (banda de arriba),
+  un cobro capturado tarde con fecha atrasada, y el ODS detenido (se ve la edad del dato, nunca ceros). Cada
+  escenario tiene su control: sin la falla, el mismo caso pasa.
+- **Simulacro**: D24.
+- **Calendario**: R-D1 en prod a más tardar el 23-dic y la mañana de Crédito el 24; si no alcanza, el 30-dic. Del 26
+  al 29 no sale nada.
+
+**Lo que cambió al construir R-D1 (2026-12-21), para la firma de Edgar.**
+
+- **Una quinta clase, «Falta ligar»** (afina D21). Al revisar a mano los «falta depositar» contra el estado de cuenta,
+  43 de 93 tenían en el banco un depósito del **mismo importe al centavo**, a 10 días o menos, que la conciliación no
+  ligó a nada; 13 de ellos en **otra cuenta** que la capturada en Kepler. Eso no prueba que sea el mismo dinero, pero
+  tampoco es «falta depositar»: se muestra aparte, con el depósito posible, y se pide a Tesorería que lo ligue. Con
+  60 días: 25 falta depositar, 3 falta ligar; de antes del periodo, 25 y 40. La suma de las cinco clases da el total.
+- **Un cobro sin documento en la conciliación** ya no cae en «falta»: es «todavía no se sabe», con su motivo.
+- **Un hallazgo de dato (C0)**: un cobro de la 08 se capturó a una cuenta y su depósito entró a otra. Es lo que
+  «Falta ligar» deja ver; no se corrige desde la Suite.
+- **Tiempo**: la lectura entera tarda de 0.5 a 0.8 s según la carga de prod, arriba de los 500 ms de C2. ⚠️ Advertencia
+  para firmar.
+- ⚠️ **No hecho todavía de las pruebas de arriba**: el endpoint no ha corrido en el CI con el rol de la app (se
+  midió con lecturas como superusuario), y el pareo de grupo no tiene su caso propio. Se cierran antes de anunciar la
+  pantalla, o Edgar firma la excepción.
+- **Auditoría de la pantalla**: un auditor que no la construyó la reprobó (🔴) en su primera versión: la tira mezclaba
+  el periodo con lo de antes sin decirlo, no seguía a la sucursal elegida, y lo que no se sabía podía leerse como
+  «todo en el banco». Corregido: un solo universo, la sucursal acota toda la pantalla, cada cifra que trae lo de antes
+  lo dice, y la lista vacía no dice «todo bien» si hay cobros sin aclarar. La segunda versión no la ha vuelto a ver
+  el auditor. Falta la ayuda contextual del diccionario (aviso, no falla).
+
+**Cierre de R-D1 antes de abrirla (2026-12-21, pedido de Edgar: «todo listo antes de seguir sacando interfaces»).**
+La llave se retiró de los cuatro puestos (migración `20261221111920`); sólo superadmin la ve hasta cerrar esto. Esto
+reemplaza las dos notas de arriba que decían «no hecho todavía» y «el auditor no ha vuelto a ver».
+
+- ✅ **Contra la base real, con el rol de la app.** Cada consulta de Depósitos corrió en prod como `app_runtime`, en
+  sólo lectura: devuelve lo mismo que como superusuario, renglón por renglón. Control negativo: con otro tenant en la
+  sesión, cero llaves y cero movimientos del banco. La frescura también se lee con ese rol.
+- ✅ **El pareo de grupo tiene sus casos**: un depósito que paga dos cobros (los dos «en el banco»), un cobro pagado con
+  dos depósitos, y el límite declarado: dos cobros depositados juntos y sin ligar siguen «falta depositar».
+- ✅ **Ayuda contextual** `credito_depositos`, con cada término de la pantalla.
+- ✅ **Segunda auditoría (v2)**, del mismo auditor independiente, en nivel C: 🔴 otra vez, por dos defectos de veracidad.
+  Corregidos los dos y los diez 🟠:
+  - un cobro que la conciliación ligó con un pase débil decía «En el banco» sin matiz, cuando Cortes, con la misma
+    pieza, dice «probable». Ahora dice «En el banco, probable» (en prod: 4 cobros);
+  - «Total de lo que ves» sumaba todas las páginas; ahora dice «Total de los N cobros, todas las páginas»;
+  - el titular contaba sólo «Falta depositar»; ahora cuenta todo lo que no está confirmado en el banco y de qué se compone;
+  - un cobro sin documento en la conciliación caía en «sin cuenta de banco», y uno en Caja General contaba «en el banco».
+    Ahora el primero es «todavía no se sabe» y el segundo, «en otra cuenta». En prod hoy hay cero casos de los dos: las
+    cifras no se movieron (mismas cinco clases, mismo total); una prueba nueva recorre el camino real y da rojo sin el
+    arreglo;
+  - el aviso de la cuenta sin estado de cuenta sigue a la sucursal y se recorre («Ver esos cobros»); el número junto a
+    cada sucursal es el de la tarjeta elegida y lo dice; un rango entero antes del 1 de agosto se rechaza con el porqué;
+    el lector de pantalla oye la cifra de cada tarjeta; una lectura que falla (vendedor, depósitos del mismo importe) se
+    dice en vez de pintarse como dato; el panel dice cuando un abono trae otros cobros; búsqueda con espera de 250 ms,
+    25 filas por página, «Ver todos los cobros» y exportar sin archivos dobles.
+  - Sin hacer, del 🟡: el título «Depósitos» junto a «Depósitos por identificar» en el menú (se resuelve al retirar la
+    vieja, R-D3), el calendario que no deja teclear la fecha y los botones de sucursal de ~30 px en pantalla táctil (es
+    la pieza compartida `app-segmented`).
+- ◐ **Tiempo**: un índice nuevo de la conciliación por folio y las lecturas en paralelo bajan el camino crítico de
+  ~0.9 s a ~0.55 s con el rol de la app. Sigue arriba de 0.5 s. Causa medida: con el rol de la app Postgres no usa
+  trabajadores en paralelo porque `current_tenant_id()` está marcada `PARALLEL UNSAFE` (la consulta de cobros tarda
+  0.17 s como superusuario y 0.31 s como la app). Cambiar esa función toca a toda la Suite: va aparte. ⚠️ Advertencia
+  para firmar.
+- ⚠️ **No medido**: la pantalla en el navegador (nivel A): 390 px, modo oscuro, Alto Contraste, teclado y lector de
+  pantalla. Se mira en prod con superadmin antes de devolver la llave.
+
+**Abierta el 2026-12-21, con el «sí» de Edgar.** Edgar la miró en prod (`b4d3a1794`) con superadmin. Esto cambia las
+dos últimas líneas de arriba:
+
+- ✅ **Tiempo**: en el registro de la API de prod, una carga real de 60 días tardó 479 ms (85 ms llaves, 339 ms cobros y
+  llegada, 38 ms vendedores y depósitos sin ligar). Una sola medición; con la base cargada se han visto hasta 0.59 s.
+  La causa de fondo (`current_tenant_id()` sin paralelo) sigue aparte.
+- ✅ **Nivel A, en prod**: escritorio, 731 px, 390 px, claro y oscuro, y el panel de un cobro. Ninguna página se desplaza
+  de lado; el titular suma sus tres partes; a 390 px las filas se apilan, el total se ve y los botones de sucursal
+  miden 44 px en táctil (resuelve ese 🟡).
+- ⚠️ **No medido todavía**: Alto Contraste de Windows, sólo teclado, lector de pantalla y un teléfono real.
+- **La llave**: migración `20261221174340` la devuelve a `credito_cobranza`, `finanzas_operativo`, `tesoreria` y
+  `direccion`; la alcanzan 22 personas, ensayado antes con ROLLBACK. Quien tenga la sesión abierta vuelve a entrar.
+- **Limpieza**: se borró `veredicto` (el titular viejo) y sus dos pruebas, con permiso de Edgar; `respuesta` las
+  reemplaza y tiene las suyas.
+- **Sigue**: el ensayo de Crédito en su equipo (D24), el 24-dic; si no alcanza, el 30, por la veda del 26 al 29.
+
+### 8.8 Ficha de CAU.8.4 — Pedidos detenidos (propuesta, 2026-12-22; espera el «sí» de Edgar; Límites retirada el 2026-12-24)
+
+> Pedido de Edgar, 2026-12-22: *«si, siguye»*, tras abrir Depósitos. Medido en `pg-prod`, sólo lectura, ese día, sobre
+> `finance.order_authorizations` de los últimos 30 días. Aquí van conteos; los importes se le dan a Edgar en privado.
+
+```text
+FICHA: Pedidos detenidos (CAU.8.4)
+1. Acto:       decidir hoy cada pedido detenido por crédito (el límite se corrige en Kepler, D19)
+2. Quién:      Crédito (credito_cobranza) decide; Dirección General recibe lo que se le pasa; Finanzas operativo lee.
+               En su computadora, en oficina. Hoy una sola persona toma 98 de cada 100 decisiones.
+3. Cuándo:     todos los días, varias veces; no es un evento
+4. Tamaño:     GRANDE (A.5): dos papeles o más (sí); escribe y maneja dinero (sí); cambia una regla que otra pieza lee
+               (el motivo obligatorio, sí); autorizar escribe en Kepler (sí: el camino ya existe y no cambia);
+               evento con gente (no)
+5. Datos:      los de la bandeja de hoy, sin fuente nueva (tabla de abajo)
+6. Heredado:   Por autorizar (25 días de uso en 30), que se retira en R-P3; Sin límite se queda como está
+7. Decisiones: D25–D27, abajo (D28 retirada el 2026-12-24)
+8. Rebanadas:  R-P1 Pedidos detenidos · R-P3 retirar Por autorizar (R-P2 Límites, retirada)
+9. Pruebas:    abajo; el ensayo es un día de Crédito decidiendo en la pantalla nueva con su cuenta
+```
+
+**Lo medido (30 días):**
+
+| Hecho | Cifra |
+|---|---|
+| Pedidos autorizados a mano | 1,655, de 319 clientes; 94 de cada 100, el mismo día que llegan |
+| Autorizados solos por la regla | 16 |
+| No autorizados (rechazar o pasar a Dirección) | 4 |
+| Autorizados con un motivo de 1 a 3 letras | 1,637 de 1,655: el motivo obligatorio no registra nada |
+| Por qué se detuvieron (un pedido puede tener varias) | vencido 1,223 · pasa su límite 1,154 · sucursal sin autorización automática 638 · sin límite en Kepler 395 |
+| Combinación más común | pasa su límite y tiene vencido: 917 |
+| Clientes por razón | 205 con vencido · 188 pasan su límite · 117 sin límite |
+| Concentración | 30 clientes suman 707 decisiones (43 %); 10 suman 501 |
+| Vencido de más de 90 días, autorizado igual | 640 pedidos, de 72 clientes |
+| Saldo más pedido de más de 3 veces su límite, autorizado igual | 691 pedidos |
+
+⭐ **La política real no es la de Kepler.** Se autoriza casi todo, también con más de 90 días de vencido o tres veces el
+límite. Eso no lo arregla una pantalla: lo deciden Edgar y Crédito (D19 corrige los límites; D27 pide la política).
+
+**Lo que se reutiliza, sin fuente nueva:** la bandeja (`GET finance/receivables/autorizacion-pedidos`) ya trae, por pedido,
+las razones de la regla en palabras, el límite, el saldo, los otros pedidos abiertos y cómo paga el cliente; la decisión
+(`POST finance/autorizacion-pedidos/:sucursal/:serie/:folio`) ya escribe en Kepler detrás de su interruptor. La llave es la que ya está repartida
+(`FINANCE_PEDIDOS_AUTORIZAR`).
+
+**Decisiones (recomendación: sí en las tres; D28 retirada):**
+
+| # | Decisión | Recomendación y por qué |
+|---|---|---|
+| **D25** | **Autorizar sin escribir motivo**: el servidor guarda las razones de la regla en palabras («pasa su límite; vencido desde hace 41 días») y una nota opcional. Rechazar, regresar y pasar a Dirección siguen pidiendo el motivo | **Sí**: hoy 99 de cada 100 motivos no dicen nada; así queda el porqué real y se quitan ~1,650 capturas al mes |
+| **D26** | **El orden de Pedidos detenidos**: arriba lo de más riesgo (vencido más viejo, luego cuántas veces su límite), con la razón en palabras en el renglón y un solo botón «Autorizar» | **Sí**: 94 de cada 100 se deciden el mismo día; lo que importa es que lo riesgoso no se pierda entre lo rutinario |
+| **D27** | **Política de crédito**: con más de 90 días de vencido o más de 3 veces su límite, ¿se sigue autorizando con un clic, se pide motivo escrito o va a Dirección? | **Motivo escrito en esos dos casos**, mientras D19 corrige los límites: son 4 de cada 10 autorizaciones y es donde está el riesgo. Decide Edgar: es dinero |
+| ~~**D28**~~ | **Retirada el 2026-12-24 (Edgar, §8.2): el límite se corrige en el catálogo de Kepler.** Era: Límites lista los clientes detenidos en 30 días con su límite de Kepler, su saldo, cuántas veces se detuvo, cuántas se autorizó igual y qué hacer, en palabras: poner límite, revisar límite o cobrar lo vencido | **Sí**: es la lista de trabajo de D19, y Sin límite (que nadie abre) cabe adentro |
+
+**Rebanadas:**
+
+1. **R-P1 · Pedidos detenidos.** C2: la decisión acepta autorizar sin motivo y guarda las razones (D25, D27); C3: la pantalla,
+   oculta (sólo superadmin) hasta mirarla en prod y hacer el ensayo. Por autorizar sigue viva.
+2. ~~**R-P2 · Límites.**~~ Retirada el 2026-12-24.
+3. **R-P3 · Retirar Por autorizar**, después del día de Crédito en Pedidos detenidos, con su llave revisada (no dejar
+   una llave sin puerta). Sin límite se queda como está.
+
+**Calendario:** R-P1 lista y oculta a más tardar el 24-dic; se abre después de la veda (30-dic) con el ensayo de Crédito.
+Del 26 al 29 no sale nada.
+
+**Pruebas:**
+
+- Unidad: el motivo armado sale de las razones de la regla; autorizar con nota la conserva; rechazar, regresar y pasar a
+  Dirección sin motivo dan 400 (prueba negativa: quitar el guardia la pone roja); con D27, riesgo alto sin motivo da 400.
+- Contra la base real, con `app_runtime` y RLS, en sólo lectura: la bandeja devuelve lo mismo que como
+  superusuario; otro tenant, cero.
+- Nivel A en prod: escritorio, 390 px, claro y oscuro, el panel y el doble clic en «Autorizar» (no repite).
+- Ensayo: un día de Crédito decidiendo en la pantalla nueva con su cuenta; se compara contra Por autorizar ese día.
+- **No se prueba en prod escribiendo**: autorizar escribe en Kepler. El ensayo usa pedidos reales del día, como hoy.
+
+### 8.9 El control de lo que escribe la Suite, mientras no hay pantalla propia (en prod desde el 2026-12-22)
+
+> Pedido de Edgar, 2026-12-22: *«necesito que sí o sí ya exista una interfaz o un control de lo que se está escribiendo
+> por Suite; hoy Crédito y Cobranza está duplicando cobros por no saber cuáles ya aplicó Suite»*.
+
+**Lo que pasaba:** la banda «Registrados por la Suite» de Cartera escondía justo los cobros que la Suite ya había
+registrado y timbrado; sólo mostraba los que tenían problema. Crédito capturó a mano en Kepler un cobro que la Suite ya
+había registrado el día anterior: dos CFDI de pago por un solo depósito. Crédito lo canceló en Kepler.
+
+**Lo que hay ahora, en Finanzas › Cartera** (`a2ad70a7c`, `6e0b86956`):
+
+- La sección se llama **«Ya registrados por la Suite en Kepler: no los captures otra vez»** y muestra siempre lo que la
+  Suite registró en los últimos 7 días: día del depósito, importe, cobro en Kepler y facturas.
+- **Duplicado en Kepler**, arriba y en rojo: otro cobro vivo de la misma sucursal, por el mismo importe (±0.50) y con
+  fecha de 3 días antes a 5 después del depósito, que no salió de la Suite. Dice los dos folios y cuál cancelar.
+- **Cancelado en Kepler**: un cobro de la Suite que alguien canceló en Kepler se sigue viendo 7 días, con su aviso de
+  que sus facturas vuelven a quedar por pagar.
+
+**Lo que no hace:** no impide capturar en Kepler; lo detecta después. La regla para Crédito es revisar esta sección
+antes de capturar un depósito. Cuando exista **Lo que hizo la Suite** (CAU.8.6), este control se muda ahí sin perder
+nada.
+
+Pruebas: la búsqueda de duplicados corrió en prod como `app_runtime`, en sólo lectura, y encontró el único duplicado
+real; las pruebas de la banda dan rojo si se les quita la regla de duplicado o la de cancelado.

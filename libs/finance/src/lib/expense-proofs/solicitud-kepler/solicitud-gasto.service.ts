@@ -167,6 +167,13 @@ export interface ResultadoDelLazo {
   huerfanas: Array<{ sucursal: string; folio: string; marca: string }>;
 }
 
+/**
+ * `[PGP.265]` La cancelación salió hacia Kepler y su COMMIT no contestó: no se sabe si quedó. Es un 409 como los demás para
+ * la pantalla, pero quien la encadena (`CancelacionSolicitudService`) la distingue: la petición no vuelve a «por decidir»
+ * como si nada hubiera pasado, se queda autorizada y en duda. Volver a intentarlo lee Kepler (`ya_estaba`) y no repite.
+ */
+export class CancelacionEnDudaException extends ConflictException {}
+
 @Injectable()
 export class SolicitudGastoService {
   private readonly logger = new Logger(SolicitudGastoService.name);
@@ -1138,6 +1145,10 @@ export class SolicitudGastoService {
     const r = await this.sink.cancelar({ sucursal: s, folio: String(v.folio_solicitud), marca: String(v.kepler_request_mark ?? ''), fecha: todayMx(), hora: horaMx() });
     if (r.estado === 'apagado') throw new ConflictException(r.motivo);
     if (r.estado === 'rechazado') throw new ConflictException(r.reintentable ? `${r.motivo}. Intenta de nuevo en un momento` : r.motivo);
+    if (r.estado === 'en_duda') {
+      this.logger.error(`vale ${id}: la cancelación de la solicitud ${s}-${v.folio_solicitud} quedó EN DUDA en Kepler (${r.motivo}); el vale no se tocó`);
+      throw new CancelacionEnDudaException(`Kepler no contestó al confirmar la cancelación de la solicitud ${v.folio_solicitud} (${r.motivo}): no se sabe si quedó. Vuelve a intentarlo: se lee Kepler y no se repite`);
+    }
     const nota = r.estado === 'ya_estaba'
       ? `Ya estaba cancelada en Kepler (folio ${r.folio}); ${actor} la cerró en la Suite: ${m}`
       : `${SOLICITUD_CANCELADA_DESDE_LA_SUITE} por ${actor} (folio ${r.folio}): ${m}`;
@@ -1217,6 +1228,11 @@ export class SolicitudGastoService {
 
     const r = await this.sink.cancelar({ sucursal: s, folio: f, marca: null, fecha: hoy, hora: horaMx() });
     if (r.estado === 'apagado') throw new ServiceUnavailableException(r.motivo);
+    // [PGP.265] Sin respuesta al COMMIT: ni bitácora ni vales cerrados (no se sabe si quedó). Volver a pedirla lee Kepler.
+    if (r.estado === 'en_duda') {
+      this.logger.error(`[PGP.122.6] solicitud ${s}-${f}: la cancelación quedó EN DUDA en Kepler (${r.motivo}); pidió ${actor}`);
+      throw new CancelacionEnDudaException(`Kepler no contestó al confirmar la cancelación de la solicitud ${f} (${r.motivo}): no se sabe si quedó. Vuelve a intentarlo: se lee Kepler y no se repite`);
+    }
 
     const ctx = this.tenantCtx.get();
     const userId = ctx?.userId ?? null;

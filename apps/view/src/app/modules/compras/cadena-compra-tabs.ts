@@ -67,6 +67,23 @@ export const ORDEN_COMPRA_TABS: PageTab[] = [
 export const VALE_ENTRADA_LABEL = 'Vale de entrada';
 export const VALE_ENTRADA_TABS: PageTab[] = [
   {
+    // `[PQ.112.5]` N2 (DN3): las facturas del SAT que esperan su vale, de toda la red; se emparejan con su OC al abrirlas.
+    // `[PQ.112.5]` N2.3 (Edgar, 2026-12-19): PRIMERA del apartado, así el menú abre aquí para quien tiene la llave del
+    // aviso (DN2), desde la piloto del lunes 21. Quien no la tiene sigue cayendo en Captura: el menú abre en la primera
+    // pestaña que la persona ve (`primeraPestanaVisible`).
+    label: 'Por registrar',
+    route: '/compras/vale-entrada',
+    icon: 'pi pi-inbox',
+    permission: Permission.COMPRAS_AVISO_ENTREGA,
+  },
+  {
+    // Los avisos ya confirmados (30 días) y si Kepler ya aplicó su factura.
+    label: 'Confirmadas',
+    route: '/compras/vale-entrada/confirmadas',
+    icon: 'pi pi-check-circle',
+    permission: Permission.COMPRAS_AVISO_ENTREGA,
+  },
+  {
     // `[RE.48]` Todo lo que se hace ahí exige GESTIONAR (subir, leer, enlazar, enviar); quien sólo observa no la ve
     // y aterriza en Capturas duplicadas. `exact` (default de `PageTabs`): es prefijo de las rutas de Orden de entrada.
     label: 'Captura de facturas',

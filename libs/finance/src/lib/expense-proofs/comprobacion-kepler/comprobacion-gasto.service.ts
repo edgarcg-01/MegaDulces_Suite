@@ -538,6 +538,8 @@ export class ComprobacionGastoService {
     let cambio: Record<string, unknown>;
     if (r.estado === 'escrito') {
       cambio = { kepler_expense_status: 'written', kepler_expense_folio: r.folio, kepler_expense_policy: `${r.tablaPoliza}/D/${r.poliza}`,
+        // [PGP.265] D8: lo que este gasto sumó a los cargos sin IVA del acreedor. Cancelarlo resta justo eso.
+        kepler_expense_net_amount: r.sinIva,
         kepler_expense_date: entrega?.fecha ?? null, kepler_expense_next_at: null,
         // G.16: si se generó con la lectura comparada, queda dicho quién y qué decía el comprobante.
         kepler_expense_note: entrega?.lecturaComparada
@@ -681,7 +683,8 @@ export class ComprobacionGastoService {
                     || coalesce(' (póliza ' || p.kepler_expense_policy || ')', '')
                     -- [PGP.123] G-AUD.14: la nota nombraba «Reintentar el gasto», un botón que no existe. El que existe pide confirmar.
                     || ': el vale vuelve a esperar su gasto; la Suite no lo reescribe sola («Generar otra vez»)',
-                  kepler_expense_folio = NULL, kepler_expense_policy = NULL, kepler_expense_date = NULL, kepler_expense_next_at = NULL
+                  kepler_expense_folio = NULL, kepler_expense_policy = NULL, kepler_expense_date = NULL, kepler_expense_next_at = NULL,
+                  kepler_expense_net_amount = NULL
              FROM kepler_ods.kdm1 g
             WHERE p.tenant_id = ? AND p.kepler_expense_status IN ('written', 'seen_in_ods') AND ${ESTE_GASTO} AND btrim(g.c43) = 'C'`, [MEGA]);
         const sinVer = (await trx('finance.expense_proofs').where({ tenant_id: MEGA, kepler_expense_status: 'written' })

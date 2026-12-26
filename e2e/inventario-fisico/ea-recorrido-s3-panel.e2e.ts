@@ -216,7 +216,7 @@ test('M1 · al arrancar: todo abierto, nada que recontar todavía', async ({ pag
     ]) },
   });
   const r = new Recorrido(page, 's3-panel/m1-arranque');
-  await expect(page.locator('.t13-v-tit')).toContainText('Falta: Todos los anaqueles cerrados');
+  await expect(page.locator('.t13-v-tit')).toContainText(/Contando: \d+ de \d+ anaqueles cerrados/);
   console.log(`[M1] la barra de abajo tapa desde y=${await rayaDeAbajo(page)} · el encabezado del panel termina en y=${await page.locator('.t13-head').boundingBox().then((x) => Math.round((x?.y ?? 0) + (x?.height ?? 0)))}`);
   console.log(`[M1] veredicto y=${await yDe(page, '.t13-v-tit')} · «Lo que espera» y=${await yDe(page, '#t13-espera')} · «El acta» y=${await yDe(page, '#t13-acta')}`);
   await r.antes('llega al panel: ¿qué detiene el acta?');
@@ -251,7 +251,7 @@ test('M2 · media mañana: tercer conteo sin tomar, tareas tomadas viejas, muest
     },
   });
   const r = new Recorrido(page, 's3-panel/m2-media-manana');
-  await expect(page.locator('.t13-v-tit')).toContainText('Falta: Todos los anaqueles cerrados');
+  await expect(page.locator('.t13-v-tit')).toContainText(/Contando: \d+ de \d+ anaqueles cerrados/);
   console.log(`[M2] veredicto y=${await yDe(page, '.t13-v-tit')} · botón tercer conteo y=${await yDe(page, '.t13-v-btn')} · «Tomadas hace más» y=${await yDe(page, '.t13-h3')} · «El acta» y=${await yDe(page, '#t13-acta')} · «Anaqueles» y=${await yDe(page, '#t13-anaq')}`);
 
   // 1. El tercer conteo: se anota, NO se toca (sale a S2 con un POST).

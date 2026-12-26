@@ -10,6 +10,8 @@ export * from './lib/maat/maat-chat.service';
 export * from './lib/maat/maat-findings-sink.service';
 export * from './lib/expense-proofs/finance-expense-proofs.module';
 export * from './lib/expense-proofs/expense-proofs.service';
+// [RD.C2.8] Comisiones pide y firma sus solicitudes de gasto por esta puerta.
+export * from './lib/expense-proofs/commission-expense-request.adapter';
 export * from './lib/expense-comprobaciones/finance-expense-comprobaciones.module';
 // [GX.15] El expediente del gasto: los cuatro eslabones juntos + su PDF.
 export * from './lib/expense-dossier/finance-expediente-gasto.module';
@@ -72,6 +74,9 @@ export * from './lib/cortes-sucursales/finance-cortes-sucursales.module';
 export * from './lib/cortes-sucursales/cortes-sucursales.service';
 export * from './lib/cortes-sucursales/factura-global.module';
 export * from './lib/cortes-sucursales/factura-global-pedidos.module';
+export * from './lib/cortes-sucursales/global-de-mas.module';
+// [CAU.8.3] Crédito › Depósitos: qué cobro de crédito todavía no está en el banco.
+export * from './lib/credito/depositos/finance-credito-depositos.module';
 // [ECA.1] Estado de cuenta de acreedores. El motor tampoco se reexporta (r2 chocaría con el de CSU).
 export * from './lib/creditor-statements/finance-creditor-statements.module';
 export * from './lib/creditor-statements/creditor-statements.service';

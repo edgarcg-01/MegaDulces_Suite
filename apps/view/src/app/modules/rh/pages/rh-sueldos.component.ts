@@ -3,6 +3,7 @@ import { Location } from '@angular/common';
 import { HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
 import { rxResource } from '@angular/core/rxjs-interop';
+import { tap } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
@@ -15,6 +16,8 @@ import type {
   HrHistoriaSueldoDto, HrImportesSueldoDto, HrPersonaBuscadaDto, HrSueldoSinPersonaDto, HrSueldosDto, HrSueldoVigenteDto,
 } from '@megadulces/contracts';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
+import { MetricStripComponent, type MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
+import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { RhService } from '../rh.service';
@@ -30,8 +33,9 @@ const VACIO: Campos = { weeklyPayMinor: '', bankMinor: '', baseMinor: '', pantry
  * la semana, entre banco y efectivo, con vigencia. Con D4 el efectivo será «pactado − neto del banco».
  *
  * Ficha de pantalla:
- *  1. Ve, en orden: cuántas personas tienen sueldo y cuántos sueldos del Access esperan su persona;
- *     luego los que esperan (se ligan aquí); luego la lista de sueldos vigentes, por nombre.
+ *  1. Ve, en orden: las tres cifras del estado —con sueldo, esperando su persona y lo pactado a la
+ *     semana— con la edad de la lectura; luego los que esperan (se ligan aquí); luego la lista de
+ *     sueldos vigentes, por nombre.
  *  2. No ve: el desglose y la historia (a un clic, en el panel de la persona).
  *  3. Alcance: buscable por nombre, con «N de M»; orden por nombre, importe y fecha; total de lo
  *     que se ve al pie; la búsqueda queda en la dirección.
@@ -48,7 +52,7 @@ const VACIO: Campos = { weeklyPayMinor: '', bankMinor: '', baseMinor: '', pantry
   providers: [MessageService],
   imports: [
     FormsModule, ButtonModule, DialogModule, InputTextModule, TableModule, ToastModule,
-    LoadStateComponent, SidePeekComponent,
+    LoadStateComponent, MetricStripComponent, FreshnessPillComponent, SidePeekComponent,
   ],
   template: `
     <section class="surf-page sp-page">
@@ -57,11 +61,18 @@ const VACIO: Campos = { weeklyPayMinor: '', bankMinor: '', baseMinor: '', pantry
           <h1>Sueldo pactado</h1>
           <p class="su-sub">Lo pactado a la semana, antes de impuestos y deducciones de nómina.</p>
         </div>
-        <button pButton type="button" id="su-dar" (click)="abrirAlta()">Dar sueldo</button>
+        <div class="su-head-der">
+          <app-freshness-pill measures="fetch" [since]="leidoEn()" label="Leído" />
+          <button pButton type="button" id="su-dar" (click)="abrirAlta()">Dar sueldo</button>
+        </div>
       </header>
 
       <app-load-state [loading]="res.isLoading()" [error]="error()" [isEmpty]="false" (retry)="res.reload()">
         @if (datos(); as d) {
+          <!-- Q.1 answer-first: primero las tres cifras que definen el estado, y debajo la frase
+               que las explica (Q.2). El importe sale de la funcion pesos, que declara «sin dato» si
+               el servidor no mandó un número: nunca se pinta un cero que no se midió. -->
+          <app-metric-strip [items]="cifras()" ariaLabel="Resumen de los sueldos pactados" />
           <p class="su-lectura">{{ lectura() }}</p>
 
           @if (d.sinPersona.length) {
@@ -228,6 +239,9 @@ const VACIO: Campos = { weeklyPayMinor: '', bankMinor: '', baseMinor: '', pantry
     .dt-scope { min-width: 0; }
     .sp-page { display: flex; flex-direction: column; gap: var(--sp-4); min-height: 0; }
     .su-sub { margin: var(--sp-1) 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
+    /* La edad del dato va junto a la acción, no debajo del título: quien decide mira los dos a la vez.
+       Envuelve en pantalla angosta para que el botón no se salga (M.5: nada de scroll horizontal). */
+    .su-head-der { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
     .su-lectura { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-medium); color: var(--fg-1); font-variant-numeric: tabular-nums; }
     .su-bloque { display: flex; flex-direction: column; gap: var(--sp-2); }
     .su-bloque h2 { margin: 0; font-size: var(--fs-body); color: var(--fg-1); }
@@ -262,7 +276,13 @@ export class RhSueldosComponent {
   readonly efectivoDe = efectivoDe;
   readonly busqueda = signal(this.route.snapshot.queryParamMap.get('q') ?? '');
 
-  readonly res = rxResource({ stream: () => this.svc.listar() });
+  /**
+   * §9 · Cuándo se trajo esta lectura. Se marca cuando el servidor contesta, no cuando se pide: un
+   * dato que tardó 9 s en llegar no es de hace 9 s. Sin esto la pantalla se lee como «al día».
+   */
+  readonly leidoEn = signal<Date | null>(null);
+
+  readonly res = rxResource({ stream: () => this.svc.listar().pipe(tap(() => this.leidoEn.set(new Date()))) });
   // En error, `value()` lanza: se lee sólo si hay valor, y el error lo dice `error()`.
   readonly datos = computed<HrSueldosDto | null>(() => (this.res.hasValue() ? this.res.value() : null));
   readonly error = computed(() => {
@@ -270,6 +290,25 @@ export class RhSueldosComponent {
     return e ? motivoHttp(e, 'leer los sueldos') : null;
   });
   readonly lectura = computed(() => lecturaDeSueldos(this.datos()));
+
+  /**
+   * Q.1 · Las tres cifras que definen el estado, en el orden de la decisión: cuántos están, cuántos
+   * faltan de ligar y cuánto suma a la semana. Las tres salen del `resumen` que ya manda el
+   * servidor; ninguna se calcula acá, así que no pueden discrepar de lo que dice la lista.
+   *
+   * ⛔ El importe lleva su aclaración: es lo pactado **antes de impuestos y deducciones de nómina**,
+   * igual que el subtítulo. Un monto sin eso no se publica.
+   */
+  readonly cifras = computed<MetricStripItem[]>(() => {
+    const d = this.datos();
+    if (!d) return [];
+    const { conSueldo, sinPersona, semanalMinor } = d.resumen;
+    return [
+      { label: 'Con sueldo vigente', value: conSueldo, format: 'number', sub: 'personas' },
+      { label: 'Esperan su persona', value: sinPersona, format: 'number', tone: sinPersona > 0 ? 'bad' : undefined, sub: 'del Access, sin ligar' },
+      { label: 'Pactado a la semana', value: pesos(semanalMinor), format: 'text', sub: 'antes de impuestos y deducciones' },
+    ];
+  });
 
   /** Las filas con el importe como número, para ordenar (el texto en centavos no ordena bien). */
   /** Con el importe como número, para ordenar. */

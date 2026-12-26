@@ -123,6 +123,16 @@ export class LibroCajaService {
     return this.libro.turnoAbierto();
   }
 
+  /** El número del siguiente folio de ticket de esta caja, según su libro: al recargar no vuelve a `P-000001`. */
+  siguienteFolio(): Promise<number> {
+    return this.libro.siguienteFolio();
+  }
+
+  /** `[PDV.SEG]` D9 — Los actos del turno de esta caja, para la lista de tickets que se pueden devolver o reimprimir. */
+  eventosDelTurno(): Promise<EventoCaja[]> {
+    return this.libro.eventosDelTurno();
+  }
+
   /** Registra esta caja en una sucursal (encargada). Si ya estaba en esa sucursal, no pasa nada. */
   async registrar(warehouseCode: string, label: string): Promise<IdentidadCaja> {
     const id = await this.libro.identidad();

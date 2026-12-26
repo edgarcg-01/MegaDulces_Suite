@@ -69,10 +69,17 @@ function sqlOtrosQueLaReclaman(importe: string, fecha: string): string {
  * salida ajena. `[PGP.262]` `otros` dice cuántos pagos abiertos más la pueden reclamar, y el orden pone **primero las que
  * nadie se pelea**: si existe una salida que sólo este pago puede ser, ésa es la que decide; la ambigua sólo sale cuando
  * no hay otra, y entonces avisa en vez de frenar.
+ * `[PGP.260]` `trasElRebote`: la misma pregunta de un pago cuya salida regresó, ANTES de marcarlo: ¿salió otra vez? Dos
+ * parámetros más, `[devolución, salida devuelta]`: esa devolución es de esa salida y no tapa un reenvío del mismo día.
+ * R1.3: y la salida devuelta nunca es su propio reenvío, aunque el banco no marque la devolución (libro y descarga).
  * `[PGP.263]` Sin las comisiones del banco (`sqlPudoSerSuSalida`): no son la salida de un proveedor.
  */
-export const SQL_SALIDA_QUE_LO_PAGO = `
-WITH p AS (SELECT ?::uuid AS tenant, ?::numeric AS monto, ?::date AS dia, ?::date AS hoy, ?::uuid AS pago, ?::text AS destino)
+function sqlSalidaQueLoPago(trasElRebote: boolean): string {
+  const de = trasElRebote ? { devolucion: 'p.devolucion', salida: 'p.devuelta' } : undefined;
+  const noEsElla = (x: string) => (de ? `
+     AND ${x}.id::text <> ${de.salida}` : '');
+  return `
+WITH p AS (SELECT ?::uuid AS tenant, ?::numeric AS monto, ?::date AS dia, ?::date AS hoy, ?::uuid AS pago, ?::text AS destino${de ? ', ?::text AS devolucion, ?::text AS devuelta' : ''})
 SELECT x.fuente, to_char(x.fecha, 'YYYY-MM-DD') AS fecha, x.cuenta, x.importe::float8 AS importe, x.otros::int AS otros FROM (
   SELECT 'el libro del banco' AS fuente, b.movement_date AS fecha,
          coalesce(nullif(btrim(ba.alias), ''), ba.bank || ' ' || ba.account_label) AS cuenta, b.amount_out AS importe,
@@ -80,7 +87,7 @@ SELECT x.fuente, to_char(x.fecha, 'YYYY-MM-DD') AS fecha, x.cuenta, x.importe::f
     FROM p, finance.bank_movements b JOIN finance.bank_accounts ba ON ba.id = b.bank_account_id AND ba.kind = 'bank'
    WHERE b.tenant_id = p.tenant AND b.deleted_at IS NULL AND abs(b.amount_out - p.monto) < ${TOLERANCIA}
      AND b.movement_date BETWEEN p.dia - ${DIAS_ANTES} AND p.hoy
-     AND ${sqlLibroNoDevuelta('b')}
+     AND ${sqlLibroNoDevuelta('b', de)}${noEsElla('b')}
      AND NOT ${sqlSalidaAOtraCuenta('b.concept', 'p.destino')}
      AND ${sqlPudoSerSuSalida('b.concept', 'p.pago')}
      AND NOT EXISTS (SELECT 1 FROM finance.payment_allocations o
@@ -92,7 +99,7 @@ SELECT x.fuente, to_char(x.fecha, 'YYYY-MM-DD') AS fecha, x.cuenta, x.importe::f
     FROM p, finance.bank_statement_lines s JOIN finance.bank_accounts ba ON ba.id = s.bank_account_id AND ba.kind = 'bank'
    WHERE s.tenant_id = p.tenant AND abs(s.amount_out - p.monto) < ${TOLERANCIA}
      AND s.movement_date BETWEEN p.dia - ${DIAS_ANTES} AND p.hoy
-     AND ${sqlDescargaNoDevuelta('s')}
+     AND ${sqlDescargaNoDevuelta('s', de?.salida)}
      AND NOT ${sqlSalidaAOtraCuenta('s.concept', 'p.destino')}
      AND ${sqlPudoSerSuSalida('s.concept', 'p.pago')}
   UNION ALL
@@ -103,7 +110,7 @@ SELECT x.fuente, to_char(x.fecha, 'YYYY-MM-DD') AS fecha, x.cuenta, x.importe::f
       FROM p, finance.bank_movements g JOIN finance.bank_accounts ba ON ba.id = g.bank_account_id AND ba.kind = 'bank'
      WHERE g.tenant_id = p.tenant AND g.deleted_at IS NULL AND g.amount_out > 0
        AND g.movement_date BETWEEN p.dia - ${DIAS_ANTES} AND p.hoy
-       AND ${sqlLibroNoDevuelta('g')}
+       AND ${sqlLibroNoDevuelta('g', de)}${noEsElla('g')}
        AND NOT ${sqlSalidaAOtraCuenta('g.concept', 'p.destino')}
        AND NOT ${sqlEsComision('g.concept')}
      GROUP BY 1, 2, 3) z, p
@@ -112,6 +119,10 @@ SELECT x.fuente, to_char(x.fecha, 'YYYY-MM-DD') AS fecha, x.cuenta, x.importe::f
 -- [PGP.262] Primero la que NADIE más se pelea: si hay una salida que sólo este pago puede ser, ésa decide.
 ORDER BY (x.otros > 0), x.fecha, x.fuente
 LIMIT 1`;
+}
+export const SQL_SALIDA_QUE_LO_PAGO = sqlSalidaQueLoPago(false);
+/** `[PGP.260]` La otra salida de un pago que el banco devolvió (el reenvío). Los seis parámetros y `[devolución, salida devuelta]`. */
+export const SQL_REENVIO_DEL_DEVUELTO = sqlSalidaQueLoPago(true);
 
 const pesos = (n: number) => `$${n.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 

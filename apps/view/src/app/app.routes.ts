@@ -110,6 +110,13 @@ export const routes: Routes = [
     path: 'pedido/:folio',
     loadComponent: () => import('./modules/almacen/pages/pedido-publico.component').then(m => m.PedidoPublicoComponent),
   },
+  // `[PDV.VAL]` R1d El cliente pide la factura desde el QR de su ticket de la caja, en su celular y sin cuenta. Mismo molde
+  // que `deposito/:token`: al tope, fuera del layout y sin guard; la autoridad es el código del papel (128 bits al azar),
+  // que el servidor busca por su huella en cada uso. `factura` está en `RUTAS_PUBLICAS`.
+  {
+    path: 'factura/t/:token',
+    loadComponent: () => import('./modules/tienda/factura-qr/factura-qr.component').then(m => m.FacturaQrComponent),
+  },
   // ⭐⭐ `[CG.84]` **FIRMAR SIN INICIAR SESIÓN.** Edgar, 2026-10-13: *"el no password para
   // firmar"*.
   //
@@ -380,6 +387,13 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.COMMERCIAL_COMMISSIONS_VER)]
       },
       {
+        // [RD.C3.11] Las solicitudes de gasto de la catorcena: lo que la Suite armaría junto a lo
+        // tecleado. Ensayo de sólo lectura, con la llave de ver comisiones.
+        path: 'comisiones/solicitudes',
+        loadComponent: () => import('./modules/comercial/pages/comisiones-solicitudes.component').then(m => m.ComisionesSolicitudesComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_COMMISSIONS_VER)]
+      },
+      {
         // [RD.C3.1] Quién cobra: el padrón editable y la nómina de banco de los supervisores.
         // Ver con VER, como cuando era una vista; editar pide GESTIONAR dentro de la pantalla.
         path: 'comisiones/quien-cobra',
@@ -394,7 +408,8 @@ export const routes: Routes = [
       {
         path: 'comisiones/tabulador',
         loadComponent: () => import('./modules/comercial/pages/comisiones-tabulador.component').then(m => m.ComisionesTabuladorComponent),
-        canActivate: [permissionGuard(Permission.COMMERCIAL_COMMISSIONS_VER)]
+        canActivate: [permissionGuard(Permission.COMMERCIAL_COMMISSIONS_VER)],
+        canDeactivate: [unsavedChangesGuard]
       },
       {
         // TK.2 — Tickets de venta: buscar CUALQUIER folio (mostrador U/D/10, telemarketing y
@@ -635,6 +650,12 @@ export const routes: Routes = [
         canActivate: [permissionGuard(Permission.FINANCE_CORTES_VER)]
       },
       {
+        // [NCC.R1] Lo que la global de contado volvió a facturar por piezas devueltas, para las notas de compensación de Contabilidad. Sólo lee; permiso de Cortes.
+        path: 'cortes-sucursales/devoluciones-en-global',
+        loadComponent: () => import('./modules/finanzas/pages/finanzas-devoluciones-en-global.component').then(m => m.FinanzasDevolucionesEnGlobalComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_CORTES_VER)]
+      },
+      {
         path: 'egresos/detalle',
         loadComponent: () => import('./modules/comercial/pages/comercial-egreso-detalle.component').then(m => m.ComercialEgresoDetalleComponent),
         canActivate: [permissionGuard(Permission.FINANCE_EXPENSES_VER)]
@@ -650,6 +671,12 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/finanzas/pages/depositos/finanzas-depositos-por-identificar.component').then(m => m.FinanzasDepositosPorIdentificarComponent),
         canActivate: [anyPermissionGuard(Permission.FINANCE_BANK_IDENTIFICAR_TIENDAS, Permission.FINANCE_BANK_IDENTIFICAR_CLIENTES, Permission.FINANCE_BANK_IDENTIFICAR_RESTO)],
         canDeactivate: [unsavedChangesGuard]
+      },
+      {
+        // `[CAU.8.3]` Crédito › Depósitos: qué cobro de crédito ya está en el banco. Sólo lee; su propia llave (D23).
+        path: 'credito/depositos',
+        loadComponent: () => import('./modules/finanzas/pages/credito/finanzas-credito-depositos.component').then(m => m.FinanzasCreditoDepositosComponent),
+        canActivate: [permissionGuard(Permission.FINANCE_CREDITO_DEPOSITOS_VER)]
       },
       {
         path: 'depositos-identificados',
@@ -1088,6 +1115,14 @@ export const routes: Routes = [
         pathMatch: 'full',
         canActivate: [mktHomeGuard],
         loadComponent: () => import('./modules/comercial/pages/comercial-promotions.component').then(m => m.ComercialPromotionsComponent),
+      },
+      // `[PAM.1.5]` R1.1 El calendario del mes: qué corre, qué arranca y qué espera, sobre las temporadas de Compras.
+      // Sólo lee las dos lecturas que ya existen (Acuerdos y Temporadas). Mismas claves que la bandeja de Acuerdos
+      // sin la de evidencia: la plaza sigue entrando a su expediente, no al mes de Mercadotecnia.
+      {
+        path: 'calendario',
+        loadComponent: () => import('./modules/comercial/pages/mkt-calendario.component').then(m => m.MktCalendarioComponent),
+        canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR)]
       },
       // [MKT.11] Ranking de promociones (reemplaza el Excel semanal de Mercadotecnia), sus objetivos y los
       // incentivos de venta. Mismas claves que los acuerdos: GESTIONAR va en la lista por la misma razón.
@@ -1649,6 +1684,13 @@ export const routes: Routes = [
         canDeactivate: [unsavedChangesGuard]
       },
       {
+        // `[PQ.97]` «En curso»: las luces de la temporada que se está vendiendo y, desde el cierre, su remate. Se abre
+        // desde el calendario (?fecha=<id>). Sólo lee: las mismas dos claves que Temporadas (NO REBOTE).
+        path: 'temporadas/en-curso',
+        loadComponent: () => import('./modules/compras/pages/compras-temporadas-en-curso.component').then(m => m.ComprasTemporadasEnCursoComponent),
+        canActivate: [anyPermissionGuard(Permission.COMPRAS_TEMPORADAS_VER, Permission.COMPRAS_TEMPORADAS_GESTIONAR)]
+      },
+      {
         // `[PQ.94]` Temporadas: el calendario de temporadas (ventana de venta del mayorista) y los
         // productos que la venta propone para cada una; las areas confirman o descartan (D35).
         path: 'temporadas',
@@ -1756,6 +1798,28 @@ export const routes: Routes = [
         canDeactivate: [unsavedChangesGuard]
       },
       {
+        // `[PQ.112.5]` N2 — el apartado «Vale de entrada»: las facturas del SAT que esperan su vale (abre en Padre
+        // Hidalgo, DN4) y los avisos confirmados. La llave del aviso (DN2).
+        path: 'vale-entrada',
+        loadComponent: () => import('./modules/compras/pages/compras-vale-entrada.component').then(m => m.ComprasValeEntradaComponent),
+        canActivate: [permissionGuard(Permission.COMPRAS_AVISO_ENTREGA)],
+        data: { vista: 'pendientes' }
+      },
+      {
+        // `[PQ.112.5]` N2.4 — una factura en preguntas: sólo las dudas, con botones, y al final el vale. Salir con
+        // respuestas sin confirmar pregunta. La tabla completa sigue en `avisos-entrega/emparejar`.
+        path: 'vale-entrada/registrar',
+        loadComponent: () => import('./modules/compras/pages/compras-vale-preguntas.component').then(m => m.ComprasValePreguntasComponent),
+        canActivate: [permissionGuard(Permission.COMPRAS_AVISO_ENTREGA)],
+        canDeactivate: [unsavedChangesGuard]
+      },
+      {
+        path: 'vale-entrada/confirmadas',
+        loadComponent: () => import('./modules/compras/pages/compras-vale-entrada.component').then(m => m.ComprasValeEntradaComponent),
+        canActivate: [permissionGuard(Permission.COMPRAS_AVISO_ENTREGA)],
+        data: { vista: 'confirmadas' }
+      },
+      {
         // `[PQ.151]` Un aviso de entrega ya confirmado (o cancelado), con lo que se decidió de cada concepto.
         path: 'avisos-entrega/:id',
         loadComponent: () => import('./modules/compras/pages/compras-aviso-entrega.component').then(m => m.ComprasAvisoEntregaComponent),
@@ -1815,6 +1879,21 @@ export const routes: Routes = [
         path: 'catalogo/digital',
         loadComponent: () => import('./modules/compras/pages/compras-catalogo-digital.component').then(m => m.ComprasCatalogoDigitalComponent),
         canActivate: [permissionGuard(Permission.CATALOGO_FICHAS_REVISAR)]
+      },
+      {
+        // [CPK.1.4] Cambios de costo y precio: lo que espera decisión y lo aprobado para capturarlo en el Concentrador.
+        // La abre quien propone o quien aprueba: las dos claves son actos, y cualquiera de las dos ve la bandeja.
+        path: 'catalogo/cambios',
+        loadComponent: () => import('./modules/compras/pages/compras-cambios-precio.component').then(m => m.ComprasCambiosPrecioComponent),
+        canActivate: [anyPermissionGuard(Permission.COMMERCIAL_PRICE_CHANGE_PROPONER, Permission.COMMERCIAL_PRICE_CHANGE_APROBAR)]
+      },
+      {
+        // [CPK.1.4] Proponer un cambio de costo o precio: sólo quien propone (quien sólo aprueba no captura).
+        path: 'catalogo/cambios/nuevo',
+        loadComponent: () => import('./modules/compras/pages/compras-cambio-precio-nuevo.component').then(m => m.ComprasCambioPrecioNuevoComponent),
+        canActivate: [permissionGuard(Permission.COMMERCIAL_PRICE_CHANGE_PROPONER)],
+        // Lo tecleado no se pierde al navegar: la captura dice si tiene un cambio sin proponer.
+        canDeactivate: [unsavedChangesGuard]
       },
       {
         // [NP.22] Productos nuevos se unio a Productos (decision de David, 2026-11-04): «Mostrar › Productos nuevos».
@@ -2097,9 +2176,11 @@ export const routes: Routes = [
          * ⭐ `[ICR.SEG.4]` **«Buscar y recontar»**: el teléfono de la sucursal en el seguimiento del inventario. Pantalla de
          * foco, fuera del shell, como Recontar. Sin guard propio: la llave es la tarea que Prevención designó y la decide el
          * servidor (`GET follow-up-tasks/mine` sólo devuelve las de quien pregunta).
+         * `[ICR.SEG.14]` Desde el recorrido (DS13–DS15) se cuenta por lugar: toda la tienda, luego la bodega, pasillo por
+         * pasillo (`GET follow-up-tasks/mine/route`).
          */
         path: 'inventory/seguimiento',
-        loadComponent: () => import('./modules/almacen/pages/almacen-seguimiento-contar.component').then(m => m.AlmacenSeguimientoContarComponent),
+        loadComponent: () => import('./modules/almacen/pages/almacen-seguimiento-recorrido.component').then(m => m.AlmacenSeguimientoRecorridoComponent),
       },
       {
         // `[CE.2.2]` La estación vieja de un vale se retiró (Anexo CE, D5): cerraba vales sin pedir
@@ -2202,6 +2283,18 @@ export const routes: Routes = [
         path: 'entradas',
         loadComponent: () => import('./modules/almacen/anden/anden.component').then(m => m.AndenComponent),
         canActivate: [permissionGuard(Permission.COMMERCIAL_INVENTORY_RECIBIR)]
+      },
+      {
+        // [SDB.1] Salidas de bodega: registrar lo que sale de la bodega hacia el piso (foco, teléfono).
+        path: 'salidas-bodega',
+        loadComponent: () => import('./modules/almacen/pages/salidas-de-bodega.component').then(m => m.SalidasDeBodegaComponent),
+        canActivate: [permissionGuard(Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR)]
+      },
+      {
+        // [SDB.1] Lo que salió de la bodega en el día, para el gerente y el almacenista (foco).
+        path: 'salidas-bodega/dia',
+        loadComponent: () => import('./modules/almacen/pages/salidas-de-bodega-dia.component').then(m => m.SalidasDeBodegaDiaComponent),
+        canActivate: [anyPermissionGuard(Permission.ALMACEN_SALIDAS_BODEGA_VER, Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR)]
       },
       {
         // DM — Diario de movimientos (mejora del reporte Kepler): entradas/salidas agregadas + drill por folio.
@@ -2316,6 +2409,12 @@ export const routes: Routes = [
         path: 'pedidos/revision',
         loadComponent: () => import('./modules/almacen/pages/almacen-revision-preventa.component').then(m => m.AlmacenRevisionPreventaComponent),
         canActivate: [permissionGuard(Permission.PREVENTA_GUIAS_GESTIONAR)]
+      },
+      {
+        // [MCP.72] Devoluciones de clientes: lo que regresan de un pedido de preventa ya cobrado. Registra la caja, autoriza la encargada.
+        path: 'pedidos/devoluciones',
+        loadComponent: () => import('./modules/almacen/pages/almacen-devoluciones-clientes.component').then(m => m.AlmacenDevolucionesClientesComponent),
+        canActivate: [anyPermissionGuard(Permission.PREVENTA_DEVOLUCION_REGISTRAR, Permission.PREVENTA_DEVOLUCION_AUTORIZAR)]
       },
       {
         // [MCP.2] Mesa de Control de Preventa: pedidos PD- del vendedor + su documento de Kepler.
@@ -2662,7 +2761,9 @@ export const routes: Routes = [
       {
         path: 'cajas',
         loadComponent: () => import('./modules/tienda/pages/tienda-cajas.component').then(m => m.TiendaCajasComponent),
-        canActivate: [permissionGuard(Permission.STORE_LIVE_VER)]
+        // [MCP.71] D-71.9: aquí se abre la caja de la ruta. Quien sólo tiene esa llave ve el panel, no el monitor.
+        canActivate: [anyPermissionGuard(Permission.STORE_LIVE_VER, Permission.PREVENTA_ABRIR_CAJA_KEPLER)],
+        canDeactivate: [unsavedChangesGuard]
       },
       {
         // [SM.55] Revisión de turnos: la encargada justifica los turnos con retiros o cajón sin contar.
@@ -2776,6 +2877,18 @@ export const routes: Routes = [
         path: 'limites-gaveta',
         loadComponent: () => import('./modules/tienda/pages/tienda-limites-gaveta.component').then(m => m.TiendaLimitesGavetaComponent),
         canActivate: [permissionGuard(Permission.STORE_POS_LIMITE_FIJAR)]
+      },
+      {
+        // `[PDV.QR]` El teléfono de quien autoriza en la caja: su QR y su PIN de respaldo.
+        path: 'autorizar',
+        loadComponent: () => import('./modules/tienda/pages/tienda-autorizar.component').then(m => m.TiendaAutorizarComponent),
+        canActivate: [permissionGuard(Permission.STORE_POS_AUTORIZAR)]
+      },
+      {
+        // `[PDV.VAL]` R2 de la factura por QR: los pedidos de factura del QR del ticket, en la sucursal que los atiende (D2 a).
+        path: 'facturas-pedidas',
+        loadComponent: () => import('./modules/tienda/pages/tienda-facturas-pedidas.component').then(m => m.TiendaFacturasPedidasComponent),
+        canActivate: [permissionGuard(Permission.STORE_POS_FACTURA_ATENDER)]
       },
       {
         // Caducidades de tienda (2026-09-08): captura directa, un producto a la
@@ -2988,6 +3101,8 @@ export const routes: Routes = [
           { path: '', pathMatch: 'full', redirectTo: 'viajes' },
           {
             path: 'viajes',
+            // [CML.K] Historial: se consulta y se reabre con motivo; los viajes se cierran en Embarques › Cerrar viajes.
+            data: { modo: 'historial' },
             loadComponent: () => import('./modules/logistica/pages/logistica-pagos-viajes.component').then(m => m.LogisticaPagosViajesComponent),
             canActivate: [permissionGuard(Permission.LOGISTICS_PAGOS_VER)]
           },

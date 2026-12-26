@@ -31,7 +31,7 @@ import type { OrderLineRemovalRequest, PasoAVenta, PasoAVentaBody } from '@megad
 import { MotivoInvalido, motivoDelCuerpo, motivoDePeticion } from './justificantes.engine';
 
 /** `[MCP.18]` Cuerpo de «Corregir» y «Cancelar»: el motivo nuevo (clave + nota) o el texto de antes. */
-type CuerpoConMotivo = { reason?: string; reason_code?: string; note?: string | null; check_only?: boolean };
+type CuerpoConMotivo = { reason?: string; reason_code?: string; note?: string | null; check_only?: boolean; ticket_reviewed?: boolean };
 
 /** `[MCP.18]` El motivo del cuerpo como texto para la historia; uno inválido es un 400 con su porqué. */
 function motivoO400(body: CuerpoConMotivo | undefined, catalogo: readonly MotivoOpcion[], obligatorio: boolean): string | undefined {
@@ -228,10 +228,13 @@ export class CommercialOrdersController {
   @RequirePermissions(Permission.COMMERCIAL_ORDERS_CONFIRMAR)
   @ApiOperation({
     summary:
-      'Reagenda la fecha de entrega de un pedido confirmado / por aprobar (requested_delivery_date). Corrige pedidos mal fechados sin retomarlos.',
+      'Reagenda la fecha de entrega de un pedido confirmado / por aprobar (requested_delivery_date). [MCP.43] Exige motivo (reason_code de MOTIVOS_CORREGIR) y va por el mismo camino que /modify: grupo entero, regla del surtido empezado y fila en la historia.',
   })
-  reschedule(@Param('id') id: string, @Body() body: { requested_delivery_date: string }) {
-    return this.service.reschedule(id, body?.requested_delivery_date);
+  reschedule(@Param('id') id: string, @Body() body: CuerpoConMotivo & { requested_delivery_date?: unknown }): Promise<PedidoEscrito> {
+    // [MCP.43] Hasta el 2026-12-09 este camino cambiaba la fecha sin motivo, sin historia, sin revisar si el
+    // surtidor ya había empezado y sin mover las otras partes del pedido agrupado; «Modificar» ya lo hacía bien.
+    const motivo = motivoO400(body, MOTIVOS_CORREGIR, true) as string;
+    return this.service.modificarAgendado(id, motivo, [], false, body?.requested_delivery_date ?? null);
   }
 
   @Post(':id/lines')
@@ -451,6 +454,10 @@ export class CommercialOrdersController {
   cancel(@Param('id') id: string, @Body() body: CuerpoConMotivo): Promise<PedidoEscrito> {
     // [MCP.18] D4: el servicio lo exige sólo si el pedido estaba agendado y es de quien cancela
     // (Comercial cancelando el de otra persona no pide motivo).
-    return this.service.cancel(id, motivoO400(body, MOTIVOS_CANCELAR, false), { motivoObligatorio: MOTIVO_OBLIGATORIO_EN_SERVIDOR });
+    return this.service.cancel(id, motivoO400(body, MOTIVOS_CANCELAR, false), {
+      motivoObligatorio: MOTIVO_OBLIGATORIO_EN_SERVIDOR,
+      // [MCP.72.1] Quien cancela ya vio el ticket posible que le avisó el 409 y dice que no es de este pedido.
+      ticketRevisado: body?.ticket_reviewed === true,
+    });
   }
 }

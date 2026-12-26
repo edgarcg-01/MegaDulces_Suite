@@ -506,10 +506,16 @@ export async function revisionDeRenglones(
 // `estadoDeExistencia`; el único predicado en SQL es el del orden, y la prueba de base cruza que
 // los que quedan al final sean exactamente los que la regla llama `no_se_maneja`.
 
+/**
+ * La condición que hace de `tw` el gemelo vivo de `p` (sólo si `p` es un legado sin `sku`). Una sola regla: la usan el
+ * JOIN de abajo y, `[MCP.75.2]`, el `EXISTS` del catálogo del vendedor que esconde al fantasma cuyo gemelo ya se ofrece.
+ */
+export const GEMELO_CONDICION_SQL = `p.sku IS NULL AND tw.tenant_id = p.tenant_id AND tw.sku = btrim(p.articulo)
+        AND tw.deleted_at IS NULL AND tw.id <> p.id`;
+
 /** Une el producto `p` con su gemelo vivo `tw` (sólo si `p` es un legado sin `sku`). */
 export const GEMELO_JOIN_SQL = `LEFT JOIN catalog.products tw
-         ON p.sku IS NULL AND tw.tenant_id = p.tenant_id AND tw.sku = btrim(p.articulo)
-        AND tw.deleted_at IS NULL AND tw.id <> p.id`;
+         ON ${GEMELO_CONDICION_SQL}`;
 
 /**
  * `[VEX.3]` El SKU con el que Kepler conoce a cada producto: el suyo, o el de su gemelo si es un

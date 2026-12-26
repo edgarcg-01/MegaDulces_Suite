@@ -30,14 +30,31 @@
 
 require('reflect-metadata');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const Module = require('module');
 const { Client } = require('pg');
 
 const RAIZ = path.resolve(__dirname, '..', '..');
-const MAPA = { '@megadulces/platform-core': path.join(RAIZ, 'libs/platform-core/src/lib/kepler/kepler-servidor.ts') };
+// Los módulos REALES de platform-core que usa el escritor (sin Nest) y los contratos, por archivo.
+const PC = (r) => path.join(RAIZ, 'libs', 'platform-core', 'src', 'lib', r);
+const STUB = path.join(os.tmpdir(), `.stub-pgp123-${process.pid}.js`);
+const real = (r) => `...require(${JSON.stringify(PC(r))})`;
+fs.writeFileSync(STUB, `'use strict';
+module.exports = { ${real('kepler/kepler-servidor.ts')}, ${real('kepler/kepler-filas.ts')}, ${real('kepler/kepler-contable.ts')} };
+`);
+process.on('exit', () => { try { fs.unlinkSync(STUB); } catch { /* ya no está */ } });
+const CONTRATOS = path.join(RAIZ, 'libs', 'contracts', 'src');
 const resolver = Module._resolveFilename;
-Module._resolveFilename = function (req, ...rest) { return MAPA[req] || resolver.call(this, req, ...rest); };
+Module._resolveFilename = function (req, ...rest) {
+  if (req === '@megadulces/platform-core') return STUB;
+  if (req === '@megadulces/contracts') return path.join(CONTRATOS, 'index.ts');
+  if (req.startsWith('@megadulces/contracts/')) {
+    const sub = path.join(CONTRATOS, req.slice('@megadulces/contracts/'.length));
+    for (const f of [`${sub}.ts`, `${sub}.contract.ts`, path.join(sub, 'index.ts')]) if (fs.existsSync(f)) return f;
+  }
+  return resolver.call(this, req, ...rest);
+};
 require('ts-node').register({
   transpileOnly: true, skipProject: true,
   compilerOptions: {

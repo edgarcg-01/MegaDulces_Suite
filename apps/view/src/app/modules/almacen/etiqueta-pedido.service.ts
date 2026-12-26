@@ -3,7 +3,8 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom, timeout } from 'rxjs';
 import type { FirmaEtiquetaPedido } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
-import { type DatosEtiquetaPedido, imprimirTicketPedido } from './pedido-etiqueta-impresion';
+import type { PapelExtra } from '../comercial/ticket-venta';
+import { type DatosEtiquetaPedido, imprimirTicketPedido, papelDelPedido } from './pedido-etiqueta-impresion';
 
 /** Cuánto se espera la firma antes de imprimir sin ella: la persona tiene la bolsa en la mano. */
 export const ESPERA_FIRMA_MS = 4000;
@@ -29,13 +30,22 @@ export class EtiquetaPedidoService {
   }
 
   async imprimir(d: DatosEtiquetaPedido, onDone?: () => void): Promise<'con_liga' | 'sin_liga'> {
-    let liga: string | null = null;
-    try {
-      liga = (await this.firma(d.folio)).liga || null;
-    } catch {
-      liga = null;
-    }
+    const liga = await this.ligaO(d.folio);
     await imprimirTicketPedido(d, onDone, liga);
     return liga ? 'con_liga' : 'sin_liga';
+  }
+
+  /** `[MCP.77.4]` La etiqueta lista para salir detrás del ticket del cobro, con la misma regla de la liga. */
+  async armar(d: DatosEtiquetaPedido): Promise<{ papel: PapelExtra; liga: 'con_liga' | 'sin_liga' }> {
+    const liga = await this.ligaO(d.folio);
+    return { papel: await papelDelPedido(d, liga), liga: liga ? 'con_liga' : 'sin_liga' };
+  }
+
+  private async ligaO(folio: string): Promise<string | null> {
+    try {
+      return (await this.firma(folio)).liga || null;
+    } catch {
+      return null;
+    }
   }
 }

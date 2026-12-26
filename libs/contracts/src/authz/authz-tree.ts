@@ -151,7 +151,7 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           { id: 'sellout-analysis', label: 'Análisis (Sell-Out BI)', route: '/comercial/analisis', view: [Permission.COMMERCIAL_SELLOUT_ANALYSIS_VER], manage: [Permission.COMMERCIAL_SELLOUT_TARGETS_GESTIONAR] },
           { id: 'salidas', label: 'Salidas por producto', route: '/comercial/salidas', view: [Permission.COMMERCIAL_SALIDAS_VER], manage: [] },
           { id: 'route-sales', label: 'Ventas por ruta', route: '/comercial/ventas-por-ruta', view: [Permission.COMMERCIAL_ROUTE_SALES_VER], manage: [] },
-          { id: 'route-commissions', label: 'Comisiones de ruta', route: '/comercial/comisiones', view: [Permission.COMMERCIAL_COMMISSIONS_VER], manage: [Permission.COMMERCIAL_COMMISSIONS_GESTIONAR, Permission.COMMERCIAL_COMMISSIONS_APROBAR, Permission.COMMERCIAL_COMMISSIONS_PAGAR] },
+          { id: 'route-commissions', label: 'Comisiones de ruta', route: '/comercial/comisiones', view: [Permission.COMMERCIAL_COMMISSIONS_VER], manage: [Permission.COMMERCIAL_COMMISSIONS_GESTIONAR, Permission.COMMERCIAL_COMMISSIONS_APROBAR, Permission.COMMERCIAL_COMMISSIONS_PAGAR, Permission.COMMERCIAL_COMMISSIONS_CONCILIAR, Permission.COMMERCIAL_COMMISSIONS_IMPUTAR, Permission.COMMERCIAL_COMMISSIONS_REVISAR] },
           { id: 'route-profit', label: 'Rentabilidad de Ruta Directa', route: '/comercial/ruta-directa/rentabilidad', view: [Permission.COMMERCIAL_ROUTE_PROFIT_VER], manage: [] },
           // `[AX.16]` 'sales-docs' (Facturación de Telemarketing) se mudó al proyecto Telemarketing.
           { id: 'tickets', label: 'Tickets de venta', route: '/comercial/tickets', view: [Permission.COMMERCIAL_TICKETS_VER], manage: [] },
@@ -187,6 +187,9 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
         icon: 'pi pi-megaphone',
         route: '/mkt',
         modules: [
+          // `[PAM.1.5]` R1.1 El calendario del mes, casa de Mercadotecnia: lee Acuerdos y Temporadas, no escribe.
+          // Sin la clave de evidencia: la plaza trabaja su expediente, no el mes de Mercadotecnia.
+          { id: 'calendario', label: 'Calendario de Mercadotecnia', route: '/mkt/calendario', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },
           // [MKT.11] Ranking de promociones, sus objetivos e incentivos (reemplazan el Excel semanal).
           { id: 'ranking', label: 'Ranking de promociones', route: '/mkt/ranking', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },
           { id: 'ranking-objetivos', label: 'Objetivos del ranking', route: '/mkt/ranking/promociones', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },
@@ -245,12 +248,16 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // [MCP.10] Revisión en caja de la preventa surtida, antes de cobrar. Mismo permiso de la caja
           // que las guías: ya repartido a cajero y encargado_tienda (sin permiso nuevo que repartir).
           { id: 'preventa-revision', label: 'Revisión de pedidos (caja)', route: '/almacen/pedidos/revision', view: [Permission.PREVENTA_GUIAS_GESTIONAR], manage: [Permission.PREVENTA_GUIAS_GESTIONAR, Permission.PREVENTA_COBRAR_EN_KEPLER] },
+          // [MCP.72] Devoluciones de preventa ya cobrada: registrar (caja) y autorizar (encargada o auxiliar). Las dos entran.
+          { id: 'preventa-devoluciones', label: 'Devoluciones de clientes', route: '/almacen/pedidos/devoluciones', view: [Permission.PREVENTA_DEVOLUCION_REGISTRAR, Permission.PREVENTA_DEVOLUCION_AUTORIZAR], manage: [Permission.PREVENTA_DEVOLUCION_REGISTRAR, Permission.PREVENTA_DEVOLUCION_AUTORIZAR] },
           // `[UB.0]` Ubicaciones de mercancía (Fase UB, ADR-090). Permisos PROPIOS (ver el
           // comentario en permissions.ts) y repartidos por migración en la misma entrega.
           // La ruta llegó con la pantalla en `[UB.1]` (el Mapa, /almacen/ubicaciones).
           // `[WMS-REC.22]` Llegadas al andén: superficie de LECTURA. La clave nace sin repartir
           // (sólo el modo god la ve) y se otorga desde Roles cuando haga falta.
           { id: 'llegadas', label: 'Llegadas al andén', route: '/almacen/inventory/llegadas', view: [Permission.ALMACEN_LLEGADAS_VER], manage: [] },
+          // `[ICR.SB.1]` Salidas de bodega: el almacenista registra (y cancela), el gerente sólo ve. Repartidas por migración.
+          { id: 'salidas-bodega', label: 'Salidas de bodega', route: '/almacen/salidas-bodega', view: [Permission.ALMACEN_SALIDAS_BODEGA_VER, Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR], manage: [Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR] },
           { id: 'ubicaciones', label: 'Ubicaciones', route: '/almacen/ubicaciones', view: [Permission.ALMACEN_UBICACIONES_VER], manage: [Permission.ALMACEN_UBICACIONES_ACOMODAR, Permission.ALMACEN_UBICACIONES_GESTIONAR] },
           // [GP.3c] Consola de surtido: una sola clave, que ve Y maneja (la pantalla existe para decidir).
           // [GP.4] Checado: pantalla de foco del checador. Una clave, que hace (no hay sólo-ver).
@@ -330,6 +337,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
         route: '/tienda',
         modules: [
           { id: 'store-live', label: 'Tienda en Vivo', route: '/tienda/live', view: [Permission.STORE_LIVE_VER], manage: [] },
+          // `[MCP.71]` D-71.9: en Cajas abiertas la encargada abre la caja de la ruta. Su llave sola deja entrar y ver el panel, no el monitor.
+          { id: 'store-cajas', label: 'Cajas abiertas', route: '/tienda/cajas', view: [Permission.STORE_LIVE_VER, Permission.PREVENTA_ABRIR_CAJA_KEPLER], manage: [Permission.PREVENTA_ABRIR_CAJA_KEPLER] },
           { id: 'store-labels', label: 'Etiquetas de anaquel', route: '/tienda/etiquetas', view: [Permission.STORE_LABELS_VER], manage: [Permission.STORE_LABELS_COMPARTIR] },
           // [MKT.18] Pestaña del arqueo: la cajera escribe quién vendió cada ticket con promoción.
           { id: 'store-arqueo-promos', label: 'Promociones vendidas (quién vendió)', route: '/tienda/arqueo/promociones', view: [Permission.STORE_ARQUEO_CAPTURAR], manage: [Permission.STORE_ARQUEO_CAPTURAR] },
@@ -350,6 +359,10 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // dos claves. Quien sólo registra su autorización tiene que poder entrar a la pantalla
           // donde la registra, aunque no le toque mirar la bitácora completa de la plaza.
           // `[PDV.AUT]` AUT.3 R2 — el límite de efectivo de las cajas lo fija quien supervisa (DL2), en su pantalla.
+          // `[PDV.VAL]` R2 — los pedidos de factura del QR del ticket, en la sucursal que los atiende (D2 a).
+          // `[PDV.QR]` — quien supervisa autoriza en la caja con el QR de su teléfono; el PIN es el respaldo.
+          { id: 'store-pos-autorizar', label: 'Autorizar en caja', route: '/tienda/autorizar', view: [], manage: [Permission.STORE_POS_AUTORIZAR] },
+          { id: 'store-pos-facturas', label: 'Facturas pedidas', route: '/tienda/facturas-pedidas', view: [], manage: [Permission.STORE_POS_FACTURA_ATENDER] },
           { id: 'store-pos-limits', label: 'Límites de la gaveta', route: '/tienda/limites-gaveta', view: [], manage: [Permission.STORE_POS_LIMITE_FIJAR] },
           { id: 'store-pos-voids', label: 'Retiros en caja', route: '/tienda/retiros', view: [Permission.STORE_POS_VOID_VER], manage: [Permission.STORE_POS_VOID_CAPTURAR] },
           // `[CH.1.2]` SIN `route` a propósito: la pantalla del checador es `[CH.0.10]` y
@@ -436,6 +449,10 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           { id: 'compras-levantamiento', label: 'Levantamiento de fichas', route: '', view: [Permission.CATALOGO_LEVANTAR], manage: [] },
           // `[NP.7.L.3b]` Catálogo digital › Por revisar: quien decide lo levantado (otra clave que quien levanta).
           { id: 'compras-catalogo-digital', label: 'Catálogo digital', route: '/compras/catalogo/digital', view: [], manage: [Permission.CATALOGO_FICHAS_REVISAR] },
+          // `[CPK.1.3]` Cambios de costo y precio a Kepler: Compras propone y uno de los cuatro aprueba (D4). Las dos claves son
+          // actos. `[CPK.1.4]` La pantalla es la pestaña «Cambios» del Catálogo (`/compras/catalogo/cambios`, CATALOGO_TABS), y
+          // por eso el nodo va SIN ruta propia: se llega por el Catálogo (quien aprueba sin ver el Catálogo no la alcanza).
+          { id: 'compras-cambios-precio', label: 'Cambios de costo y precio', route: '', view: [], manage: [Permission.COMMERCIAL_PRICE_CHANGE_PROPONER, Permission.COMMERCIAL_PRICE_CHANGE_APROBAR] },
           // Fase TP (ADR-064) — la "cuenta por pagar" a proveedor de mercancía que
           // alimenta el Calendario de Pagos de Finanzas. Permiso propio.
           { id: 'compras-obligaciones', label: 'Obligaciones a proveedor', route: '/compras/obligaciones', view: [Permission.COMPRAS_OBLIGACIONES_VER], manage: [Permission.COMPRAS_OBLIGACIONES_GESTIONAR, Permission.COMPRAS_PLAZOS_AUTORIZAR] },
@@ -455,6 +472,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           { id: 'depositos-resto', label: 'Depósitos por identificar: todos', route: '/finanzas/depositos-por-identificar', view: [Permission.FINANCE_BANK_IDENTIFICAR_RESTO], manage: [] },
           { id: 'cobranza', label: 'Cobranza (comprobantes)', route: '/finanzas/cobranza', view: [Permission.FINANCE_COLLECTIONS_VER], manage: [Permission.FINANCE_COLLECTIONS_GESTIONAR] },
           { id: 'cartera', label: 'Crédito de clientes', route: '/finanzas/cartera', view: [Permission.FINANCE_RECEIVABLES_VER], manage: [Permission.FINANCE_CARTERA_TELEFONOS, Permission.FINANCE_PEDIDOS_AUTORIZAR] },
+          // [CAU.8.3] Crédito › Depósitos: qué cobro de crédito todavía no está en el banco. Sólo lee (D23).
+          { id: 'credito-depositos', label: 'Depósitos de crédito', route: '/finanzas/credito/depositos', view: [Permission.FINANCE_CREDITO_DEPOSITOS_VER], manage: [] },
           { id: 'pagos-comprobantes', label: 'Pagos a proveedor (comprobantes)', route: '/finanzas/pagos-comprobantes', view: [Permission.FINANCE_PAYMENTS_VER], manage: [Permission.FINANCE_PAYMENTS_GESTIONAR] },
           // [PP.1] Pronto pago. Sólo lectura (pagar se hace en Tesorería, no acá): reusa
           // FINANCE_PAYMENTS_VER, sin permiso nuevo → sin migración ni re-login.

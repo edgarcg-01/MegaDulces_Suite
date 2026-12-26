@@ -506,6 +506,8 @@ Para detenerlo se apaga el interruptor: lo pendiente espera en la bandeja y Fact
   `pendiente`: lo rechazado y lo dudoso siguen pidiendo una persona. Respeta interruptor y tope, y el reclamo por fila ya
   impide que dos pasadas escriban lo mismo.
 - **Pruebas:** con el interruptor apagado no llama a Kepler; dos relojes a la vez escriben una sola vez; Kepler caído y de vuelta.
+- **Construido el 2026-12-18 por EVENTO, no por reloj** (regla de Edgar «ningún cron»): cada acto del almacén corre las tres
+  pasadas en orden. Lo que falla en el último acto del día espera al primero del siguiente. Ver `[GP.12.6]` en el tracker.
 
 ### 14.3 GP.12.7 — Escribir también los pedidos con diferencias
 

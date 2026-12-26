@@ -39,9 +39,9 @@ describe('[ICR.13+13.O6.C3] Recontar · qué tarea es y qué se pide', () => {
     const sin = tarea({ producto: { item_id: 'i1', product_id: 'p1', sku: null, nombre: 'X', unidad: null } });
     expect(pregunta(sin)).toBe('¿Cuántas hay?');
     expect(avisoDeUnidad(sin)).toMatch(/No se pudo leer la unidad/);
-    // Una búsqueda pregunta lo que se ENCONTRÓ; un nivel vacío pide piezas y acepta 0.
+    // Una búsqueda pregunta lo que se ENCONTRÓ; un nivel sin producto pide piezas y manda a «No hay» (el 0 tecleado se rechaza).
     expect(pregunta(tarea({ tipo: 'busqueda', pide: 'encontrado' }))).toBe('¿Cuántas piezas encontraste?');
-    expect(pregunta(tarea({ tipo: 'anaquel', producto: null }))).toMatch(/0 si está vacío/);
+    expect(pregunta(tarea({ tipo: 'anaquel', producto: null }))).toMatch(/Si está vacío, toca «No hay»/);
     // El barrido no pregunta una unidad (cada producto trae la suya).
     expect(avisoDeUnidad(tarea({ tipo: 'barrido', pide: 'vistos', producto: null }))).toBeNull();
   });

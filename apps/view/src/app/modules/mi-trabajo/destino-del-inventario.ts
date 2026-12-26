@@ -11,17 +11,12 @@
  * días.
  */
 export interface InventarioVivo {
-  /** Folio que la persona está contando, o `null`. */
-  conteo: string | null;
-  /** Folio 13+13 en que recuenta (o supervisa), o `null`. */
-  recuento: { id: string; recuenta: boolean } | null;
+  /** `[ICR.FL.E1]` La puerta de la tarjeta del inventario (`tarjeta-del-inventario.ts`), o `null`: portada y auto-entrada dicen lo mismo. */
+  tarjeta: string[] | null;
   /** ¿Tiene productos del seguimiento a su nombre? */
   seguimiento: boolean;
 }
 
 export function destinoDelInventario(v: InventarioVivo): string[] | null {
-  if (v.conteo) return ['/almacen/inventory/count'];
-  if (v.recuento) return v.recuento.recuenta ? ['/almacen/inventory/recuento'] : ['/almacen/inventory/sessions', v.recuento.id, 'trece'];
-  if (v.seguimiento) return ['/almacen/inventory/seguimiento'];
-  return null;
+  return v.tarjeta ?? (v.seguimiento ? ['/almacen/inventory/seguimiento'] : null);
 }

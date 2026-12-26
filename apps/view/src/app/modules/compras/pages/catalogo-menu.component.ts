@@ -41,6 +41,8 @@ export const CATALOGO_GRUPOS: ReadonlyArray<{ titulo: string; items: ReadonlyArr
     items: [
       { route: '/compras/catalogo/precios', descripcion: 'Precios de una sucursal y los que cambiaron' },
       { route: '/compras/catalogo/costos', descripcion: 'Sólo con permiso de costo' },
+      // `[CPK.1.4]` Quien propone o aprueba un costo o precio nuevo (cualquiera de las dos llaves, como su pestaña).
+      { route: '/compras/catalogo/cambios', descripcion: 'Proponer un costo o precio nuevo y decidir los que esperan' },
       { route: '/compras/catalogo/reporte', descripcion: 'Reporte de precios por proveedor para imprimir' },
     ],
   },

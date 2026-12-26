@@ -418,6 +418,11 @@ module.exports = { TenantKnexService: class {}, TenantContextService: class {}, 
         `picking.leer (GRUPO_SELECT_SQL) en la parte: group_code, 2 partes y 1 sucursal más (${JSON.stringify(lp?.group_other_warehouses)})`);
       ok(lPrin?.group_code === codigo && JSON.stringify(lPrin?.group_other_warehouses) !== JSON.stringify(lp?.group_other_warehouses),
         'en el principal, group_other_warehouses nombra la OTRA sucursal (la 02), no la suya');
+      // [MCP.47] La parte dice de qué sucursal es el pedido principal (de ahí viene el vendedor que la recoge), por NOMBRE.
+      const nombrePrin = (await trx('commercial.orders as o').join('commercial.warehouses as w', 'w.id', 'o.warehouse_id').where('o.id', principal).first('w.name')).name;
+      ok(lp?.group_main_warehouse === nombrePrin && !/^d+$/.test(String(lp?.group_main_warehouse)),
+        `[MCP.47] la parte trae la sucursal del principal por nombre (${lp?.group_main_warehouse})`);
+      ok(lS?.group_main_warehouse == null, `[MCP.47] un pedido suelto no trae sucursal de principal (${lS?.group_main_warehouse})`);
       ok(lS && lS.group_code === null && lS.group_parts === null && Array.isArray(lS.group_other_warehouses) && lS.group_other_warehouses.length === 0,
         'pedido suelto: group_code/group_parts null y group_other_warehouses []');
 

@@ -202,6 +202,8 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
       { label: 'Guías de carga', icon: 'pi pi-print', route: '/almacen/pedidos/guias', permission: Permission.PREVENTA_GUIAS_GESTIONAR, exact: true },
       // [MCP.10] Antes de cobrar, la caja revisa cada pedido de preventa surtido. Mismo permiso que las guías.
       { label: 'Revisión de pedidos', icon: 'pi pi-list-check', route: '/almacen/pedidos/revision', permission: Permission.PREVENTA_GUIAS_GESTIONAR, exact: true },
+      // [MCP.72] Lo que regresa un cliente después de cobrado. «De clientes» para no confundirla con «Por regresar».
+      { label: 'Devoluciones de clientes', icon: 'pi pi-undo', route: '/almacen/pedidos/devoluciones', anyOf: [Permission.PREVENTA_DEVOLUCION_REGISTRAR, Permission.PREVENTA_DEVOLUCION_AUTORIZAR], exact: true },
       // [GP.15] Cargar la unidad escaneando cada bulto. Pestaña y no foco: la pantalla no tiene «Salir» propio, y
       // quien sólo carga aterriza aquí con la barra a la vista. Clave propia ALMACEN_EMBARQUE_GESTIONAR.
       { label: 'Embarque', icon: 'pi pi-truck', route: '/almacen/embarque', permission: Permission.ALMACEN_EMBARQUE_GESTIONAR, exact: true },
@@ -353,6 +355,19 @@ export const ALMACEN_AREAS: AlmacenArea[] = [
     tabs: [],
     focusEntries: [
       { label: 'Entradas', icon: 'pi pi-truck', route: '/almacen/entradas', permission: Permission.COMMERCIAL_INVENTORY_RECIBIR, exact: true },
+    ],
+  },
+  {
+    // `[SDB.1]` Salidas de bodega: el almacenista registra lo que saca de la bodega para surtir el piso, y el
+    // gerente lo consulta. Las dos son pantallas de FOCO (sin barra), como Entradas: se pasa de una a otra con
+    // su propio enlace. Quien sólo ve (`_VER`) aterriza en la lista; quien registra, en el registro.
+    key: 'salidas-bodega',
+    label: 'Salidas de bodega',
+    match: ['/almacen/salidas-bodega'],
+    tabs: [],
+    focusEntries: [
+      { label: 'Registrar salida', icon: 'pi pi-sign-out', route: '/almacen/salidas-bodega', permission: Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR, exact: true },
+      { label: 'Salidas del día', icon: 'pi pi-list', route: '/almacen/salidas-bodega/dia', anyOf: [Permission.ALMACEN_SALIDAS_BODEGA_VER, Permission.ALMACEN_SALIDAS_BODEGA_REGISTRAR], exact: true },
     ],
   },
   {

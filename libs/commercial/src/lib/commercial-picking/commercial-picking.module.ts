@@ -15,6 +15,7 @@ import { SurtidoKeplerService } from './surtido-kepler.service';
 import { KeplerPedidoSurtidoAdapter } from './kepler-pedido-surtido.adapter';
 import { KeplerNoEscritoController } from './kepler-no-escrito.controller';
 import { KeplerNoEscritoService } from './kepler-no-escrito.service';
+import { KeplerPasadasService } from './kepler-pasadas-en-orden.service';
 import { BultoContenidoController } from './bulto-contenido.controller';
 import { BultoContenidoService } from './bulto-contenido.service';
 import { EmbarqueRutaModule } from './embarque-ruta.module';
@@ -45,7 +46,7 @@ import { DevolucionService } from './devolucion.service';
     // [GP.12.5] La bandeja de EMBARCADO hacia Kepler (se llena al terminar la carga).
     EmbarcadoKeplerService, KeplerPedidoEmbarcadoAdapter,
     // [GP.12.1] [GP.12.2] La bandeja de SURTIDO hacia Kepler (se llena al cerrar la ola) · [GP.12.3] lo no escrito.
-    SurtidoKeplerService, KeplerPedidoSurtidoAdapter, KeplerNoEscritoService,
+    SurtidoKeplerService, KeplerPedidoSurtidoAdapter, KeplerNoEscritoService, KeplerPasadasService,
     // [GP.ST.11] Qué lleva un bulto, escaneando su etiqueta.
     BultoContenidoService,
     // [GP.15] La carga por escaneo; la parada de cada pedido sale de embarque-ruta (GP.ST.10).

@@ -81,3 +81,44 @@ levantó y lo que Kepler le cobró. Botón «Cubrir una ruta» para cuando el su
 - **La llave del monitoreo y no la de cartera:** `vendedor_ruta` también tiene la de cartera.
 - **Si la venta no se pudo leer, el equipo se ve igual** y el dinero dice «sin dato»: nunca $0. El cobrado del equipo
   no se suma si a un vendedor no se le pudo medir (la suma saldría corta).
+
+## Productos negados (MV.5, 2026-11-18)
+
+### El problema
+
+Preguntaron si la Suite puede mostrar los productos negados: lo que el cliente pidió y no se le entregó. El dato ya
+existía en dos lugares —el reporte del surtidor y el aviso que se registra al agendar (`[DN.6]`)— pero ninguna
+pantalla lo mostraba por producto. La vista Surtidores sólo contaba **pedidos** con faltante, no **qué** faltó.
+
+### La solución
+
+Una vista más en Monitoreo vecinal, **«Productos negados»**, con la misma sucursal y periodo que las otras. Abre
+con el veredicto («N productos no le salieron completos al cliente en X de Y pedidos surtidos · $ sin entregar»)
+y una tabla por producto, el de más importe primero: pedidos, clientes, lo negado por presentación, importe,
+«se veía agotado al agendar» (X de Y con registro), cuántas veces se cambió por otro y el motivo del surtidor. Al
+abrir un producto salen sus pedidos: cliente y vendedor, cuándo se surtió, negado/pedido, motivo, qué pasó después
+(cambio o lo que completó la caja) y si ya se veía agotado.
+
+### Cómo se implementó
+
+- Reglas puras en `libs/commercial/src/lib/presale-picking/vecinal-negados.engine.ts`, con su prueba (33 casos).
+- `GET commercial/vecinal-monitor/denied-products` en el mismo controlador; el servicio lee `presale_picks` (surtidos
+  terminados del periodo), el renglón vivo de los recortados (precio), el catálogo (SKU de lo borrado) y
+  `order_stock_notices` (lo que se vio al agendar). Sin migración, sin permiso nuevo, sin escribir nada.
+- La pantalla agrega la vista al control segmentado y carga junto con las demás.
+
+### Por qué se hizo así
+
+- **La fuente es el surtido, no el aviso al agendar.** Al agendar se ve una existencia que puede cambiar; el surtido
+  dice lo que de verdad no salió. El aviso queda como columna, para saber si el negado se pudo prever.
+- **Se descuenta lo que la caja completó después** (si la cajera encontró el producto, el cliente sí lo recibió).
+  Lo que la caja dejó de menos no se suma: no es existencia y ya lo mide la vista Cajeras.
+- **«Lo pidió quitar el vendedor o el cliente» no es negado**, pero se cuenta aparte para que no desaparezca.
+- **El importe se calcula, no se adivina:** `negado × factor × precio base × (1 − descuento) × (1 + IVA)`, la fórmula
+  con que la Suite arma cada renglón (probada en prod: cuadró en todos los renglones de preventa). Sin datos para
+  calcularlo, dice «sin precio» y no se suma.
+- **Límite conocido:** en un recortado, el precio es el del renglón **después** del recorte. Con precio por volumen
+  (llevar menos sale más caro por pieza) difiere unos pesos del original, que no se guarda. Medido: 2 de 174 pedidos.
+- **La ruta no filtra esta vista**, igual que Surtidores y Cajeras: el surtido no guarda la ruta. La pantalla lo dice.
+- **Sólo para vecinal, por decisión de David.** El motor vive en `libs/commercial` para que `[DN.3]` (Compras) lo
+  pueda reusar en vez de volver a calcularlo.

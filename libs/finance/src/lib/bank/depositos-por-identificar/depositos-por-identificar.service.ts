@@ -11,10 +11,10 @@ import {
 
 import { aplicarMotorDeCategoria } from '../estado-de-cuenta/motor-de-categoria.aplicar';
 import {
-  COLA_DE_LA_RESPUESTA, colaVisible, destinoGuardado, hastaDonde, identificado, leerTodos, loDeLaPersona, porClic, porIdentificar, puedeContestar, type DepositoLeido,
+  COLA_DE_LA_RESPUESTA, colaVisible, destinoGuardado, hastaDonde, huecosDe, identificado, leerTodos, loDeLaPersona, porClic, porIdentificar, puedeContestar, type DepositoLeido,
 } from './depositos-por-identificar.armador';
 import {
-  buscarClientes, leerClientes, leerHechosDelRango, leerUltimosClics, leerVigentes, nombresDe, rangoDeDepositos, type RespuestaGuardada,
+  buscarClientes, leerClientes, leerHechosDelRango, leerHuecos, leerUltimosClics, leerVigentes, nombresDe, rangoDeDepositos, type RespuestaGuardada,
 } from './depositos-por-identificar.query';
 import { errorDeIdentificacion, type ErrorDeIdentificacion } from './identificacion';
 
@@ -115,8 +115,9 @@ export class DepositosPorIdentificarService {
       const suyos = todos.filter((d) => colaVisible(d) === cola);
       const clics = q.id ? await leerUltimosClics(trx, tenantId, q.id, ULTIMOS_CLICS) : [];
       const claves = [...new Set(clics.flatMap((c) => (c.customer_code ? [c.customer_code] : [])))];
+      const huecos = huecosDe([cola], h, todos, await leerHuecos(trx, tenantId, h.cobertura, desde, hasta));
       return {
-        desde, hasta, ...hastaDonde([cola], h, todos), cola,
+        desde, hasta, ...hastaDonde([cola], h, todos), huecos, cola,
         colas: q.colas.map((c) => ({ cola: c, faltan: todos.filter((d) => colaVisible(d) === c && !d.lectura.identificado).length })),
         depositos: suyos.filter((d) => !d.lectura.identificado).map((d) => porIdentificar(d, h)),
         solos: suyos.filter((d) => d.lectura.identificado && !d.persona).length,

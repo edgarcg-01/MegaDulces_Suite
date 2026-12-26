@@ -320,6 +320,11 @@ export function repartirCobro(
     if (vistas.has(docto)) return no(`La factura ${docto} viene dos veces`);
     vistas.add(docto);
     if (!esFacturaFiscal(f.doc_code)) return no(`La factura ${docto} no es fiscal: su cobro no es CFDI`);
+    // Kepler no acepta en el cobro CFDI una factura PUE ni una sin timbre (medido el 2026-12-18: rechazó el primer
+    // reparto por una PUE). Se dice aquí, antes de escribir, y no se adivina si no se leyó.
+    if (f.metodo_pago !== undefined && f.metodo_pago !== 'PPD') {
+      return no(`La factura ${docto} ${f.metodo_pago ? `se timbró ${f.metodo_pago}` : 'no tiene timbre'}: no lleva complemento de pago. Se cobra en Kepler`);
+    }
     const monto = Number(p.monto);
     if (!Number.isFinite(monto) || centavos(monto) <= 0) return no(`El monto de la factura ${docto} no es válido`);
     if (centavos(monto) > centavos(f.saldo)) return no(`A la factura ${docto} le quedan ${Number(f.saldo).toFixed(2)}: no se le puede aplicar ${monto.toFixed(2)}`);

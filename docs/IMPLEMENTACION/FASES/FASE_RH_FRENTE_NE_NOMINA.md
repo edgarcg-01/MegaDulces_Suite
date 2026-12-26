@@ -223,6 +223,290 @@ y el de efectivo cuadra con pactado − banco. R5b, contra Postgres real como `a
 motivo, uno repetido y uno en una semana cerrada se rechazan, y la base niega editar un importe. R5c,
 simulacro de la entrega con la gente de Caja antes de soltarlo.
 
+### 0.2 Ficha de `[NE.5]` · la dispersión por banco y quién va por cheque (propuesta el 2026-12-19; Francisco contestó lo suyo el 2026-12-20; ✅ FIRMADA por Edgar el 2026-12-20: «sí a todo como recomiendas»)
+
+> ✅ **Firmada por Edgar el 2026-12-20**: D10, D11, D12, D13, D16, D18, D19 y D22, todas como se recomendó y con
+> las condiciones anotadas en su fila. Con las de Francisco, no queda abierta ninguna de D10 a D22. Lo que sigue es R0
+> (`NE.5.0`, sólo lectura): sin su resultado sobre D10 no se abre R3. **Para arrancar faltan D23 a D25**
+> (2026-12-21): las define Francisco y las firma Edgar; están debajo de la tabla de decisiones. **Las pantallas de
+> cada papel y D26 a D28** (2026-12-21) están después de las pruebas, también para firma de Edgar.
+
+> Pedido de Francisco, 2026-12-18: *«de las listas de raya de NomiPAQ se hace a mano en un Excel el pago
+> para enviar un layout al banco del que se paga, o para darles cheques a los que no tienen tarjeta o
+> cuenta de banco; es la parte que tenemos que transformar digitalmente»*. Es el renglón NE.2.3 de la tabla
+> de C2, más el dato que le faltaba: la cuenta de cada persona. Lleva el código `[NE.5]` (rebanadas `NE.5.0`
+> a `NE.5.4`, como `NE.4.x` lleva el recibo) porque en el tracker `[NE.2.3]` ya nombra otra cosa: el servicio
+> del puente de alias (2026-11-24).
+
+| | |
+|---|---|
+| **Acto** | Cada semana de pago, la Suite arma el pago de cada persona por su vía —el layout del banco donde tiene cuenta, o el cheque si no tiene— con el neto que calculó NomiPAQ |
+| **Quién** | Contabilidad calcula la nómina en NomiPAQ · RH lleva las cuentas y arma la dispersión · Dirección la autoriza · el Analista de Egresos la programa en el banco · Caja General entrega el efectivo y los cheques. En escritorio, en oficinas; una persona por papel |
+| **Cuándo** | Cada semana de pago, antes del viernes (periodo sábado a viernes). No es un evento con gente a la vez. Uso en real: después de 4 semanas en paralelo con el Excel |
+| **Tamaño** | **Grande** (§A.5): cinco papeles, maneja dinero y cuentas de personas, cambia lo que lee la lista de cheques (`[NE.3.3]`) y es un submódulo nuevo. No escribe en Kepler ni en NomiPAQ |
+| **Datos** | El neto por persona: NomiPAQ (hoy sólo el timbrado, ver D10). La cuenta y el banco: sólo en el Excel de cada semana (D11, D12). El grupo de cada archivo: emisora o departamento, sucursal o área (D15). Testigos: la salida del estado de cuenta por archivo, al centavo, y el neto timbrado por persona. Unidad: pesos con centavos, neto (ya sin retenciones) |
+| **Heredado** | La lista de cheques `[NE.3.3]` (`hr.payroll_cheque_payees`: hoy propone altas recientes y bajas porque nadie sabe quién tiene cuenta; con esto lo sabe la Suite) · el pago de nómina en partes del Calendario (PGP.234: una transferencia o un cheque por parte) · el puente de padrones `[NE.4.1]` para ligar el código de NomiPAQ con la persona · el recibo consolidado `[NE.4.5]` · la D5 de §4 |
+
+**Lo medido antes (2026-12-18 y 19: prod en sólo lectura y los layouts de una semana real leídos en
+local; las cifras, en el anexo privado):**
+
+- La dispersión de una semana son **15 archivos en 3 bancos**: 9 de Banorte (uno por emisora —cada
+  emisora es un departamento— y grupo de sucursales), 2 de Santander (por sucursal) y 4 de BanBajío
+  (por área), más los cheques. **209 personas, cada una en un solo banco**, sin cuentas ni nombres
+  repetidos.
+- ⭐ **El banco ya sirve de testigo por archivo.** Los 11 archivos de Banorte y Santander de la semana
+  del 18-dic salieron ese día por la suma exacta de cada archivo (control: la suma más un peso, 0). Un
+  archivo es una salida del estado de cuenta. La de BanBajío todavía no aparece en lo cargado. *Esto
+  pone al día el addendum de §40.6 de `VERDAD_ABSOLUTA.md`: la ingesta ya cubre las cuentas de nómina.*
+- **El importe es el neto fiscal de NomiPAQ** (§40.6: 20 de 20). La semana del 18-dic aún no está
+  timbrada; contra la del 4-dic, 2 de cada 3 importes igualan un neto (control +$1: 5 de 209), porque
+  los sueldos se repiten.
+- ⛔ **Ningún layout trae el código de NomiPAQ.** El «Id» de Banorte es una numeración propia (0 de 172
+  coinciden en código e importe en 4 semanas), Santander numera 1, 2, 3… y BanBajío no trae número. La
+  persona se liga a su cuenta sólo por el nombre escrito en el Excel.
+- ⛔ **NomiPAQ no guarda la cuenta** (ninguna en todo el padrón) y su forma de pago es la fiscal: no
+  dice quién va por banco y quién por cheque.
+- ⛔ **El neto llega tarde.** `v_nomina_pago_periodo` lee el CFDI timbrado, y se timbra después de
+  pagar. Armar el layout antes del pago necesita el periodo calculado sin timbrar, que el ODS no publica.
+- Cada banco tiene su forma: columnas, largo de la cuenta, clave de banco y tipo de cuenta, referencia
+  de la semana, consecutivo del día. Todos son `.xls` de Excel 97-2003. Todos los importes son
+  múltiplos de 10 centavos.
+
+**Rebanadas** (cada una C0 → C4 antes de abrir la siguiente):
+
+| # | Qué | Escribe | Cuándo sale |
+|---|---|---|---|
+| R0 · `NE.5.0` | **Medir 4 semanas en sombra**: cada archivo contra su salida del banco; cada renglón contra el neto timbrado; los duplicados dentro del repositorio vigente; cuántas personas ligan su código; cuántas partes tendría la semana en el Calendario; los rechazos del banco; y si el cálculo previo al timbre se puede leer | no | empezada con la semana del 18-dic |
+| R1 · `NE.5.1` | **El método de pago de cada persona, como fuente única**: banco y cuenta, o cheque, con vigencia, colgado del usuario de la Suite (`tenant_id + user_id`, como el sueldo pactado) y ligado al código de NomiPAQ por el alias verificado del puente. Un cambio es una solicitud que confirma otro papel (D13); la vigencia se releva cerrando el día anterior en la misma transacción. Sin `dev_ro`; la API da la cuenta enmascarada y completa sólo al generar el archivo autorizado. La lista de cheques pasa a leer de aquí, y sus cuatro caminos que escriben entran a esta rebanada | sí, en la Suite | al pasar el CI, sin tocar el pago |
+| R2 · `NE.5.2` | **La propuesta de la semana en sombra**: cada persona con una sola vía (un archivo o un cheque) o una excepción con nombre (sin cuenta, sin neto, sin liga, dos códigos con neto). Quien no liga queda a la vista y bloqueado: nunca pasa solo a cheque. Comparada contra los layouts reales, y con la forma que tendría en el Calendario | no | 4 semanas en paralelo con el Excel |
+| R3 · `NE.5.3` | **Autorizar y descargar**: Dirección autoriza una versión cerrada del lote (renglones, importes, cuentas, grupos, formato y huella del contenido); la descarga entrega esos mismos bytes y queda registrada; cualquier cambio después cancela la versión y pide otra autorización. Se registran la presentación al portal, el rechazo de renglones y la reposición, sólo del saldo identificado. Necesita D10 | produce archivo | después de las 4 semanas y del ensayo en cada portal |
+| R4 · `NE.5.4` | **El cuadre**: cada archivo contra su salida del banco, al centavo y ligado a la versión autorizada; cada cheque contra su cobro; y el CFDI, cuando llegue, contra lo pagado | no | con R3 |
+
+**Lo que cambió con la crítica de Codex** (2026-12-19, sólo lectura; cada punto lo comprobó Claude en el código
+antes de anotarlo). La primera versión trataba la dispersión como «generar archivos»; en realidad es llevar la
+obligación de pago de cada persona por varios estados y módulos:
+
+- **La lista de cheques no se puede estirar a «método de pago».** Su sola vigencia significa «va por cheque»: su
+  motivo sólo admite alta sin cuenta o permanente, y la semana de cheques mete a todos los vigentes. Tiene cuatro
+  caminos que escriben con la misma llave, y deshacer la decisión de la semana no cierra la vigencia que abrió
+  decidirla.
+- **El cheque de hoy no se puede confirmar antes del timbre**: la base exige el documento del CFDI. D10 tiene que
+  servir también a los cheques, y el CFDI se liga después.
+- **Lo autorizado no queda congelado**: al rearmar la semana de cheques se lee sólo la decisión y el importe se
+  vuelve a sacar de NomiPAQ. R3 no puede repetir eso.
+- **La tabla de cheques le da lectura a `dev_ro`**; la del sueldo pactado no. Una cuenta bancaria va, por lo menos,
+  tan cerrada como el sueldo.
+- **El Calendario no recibe una semana de nómina tal como es**: parte un pago en 2 a 10 partes, cada cheque necesita
+  su número, y la conciliación automática da un pago por hecho con la tolerancia y la ventana generales.
+- **Los cheques no filtran la nómina ordinaria** (el servicio de periodos sí): D17 todavía no la garantiza el código.
+- **El sueldo pactado llama «banco» al bruto**, y el recibo sólo conoce banco o efectivo: hay que separar el
+  pactado, el neto fiscal y el instrumento con que sale (banco o cheque).
+
+**Decisiones:**
+
+| | Decisión | Recomendación | De quién | Estado |
+|---|---|---|---|---|
+| D10 | De dónde sale el neto antes de timbrar | Una vista mínima del cálculo de NomiPAQ antes del timbre, que sirva a la dispersión **y a los cheques**: código, periodo, neto, tipo de nómina, la corrida y si Contabilidad ya terminó. El CFDI se liga después | Edgar | ✅ **Edgar, 2026-12-20**, tal como se recomendó, con una condición: R0 tiene que probar que ese cálculo se puede leer antes del timbre; si no se puede, R3 no sale y se vuelve a esta decisión |
+| D11 | Dónde vive el método de pago | **Reformulada tras la crítica:** una fuente propia de método de pago por persona en `hr`, no la lista de cheques estirada. La lista de cheques la lee y conserva sus decisiones de la semana; su tabla de vigencias (hoy vacía) se absorbe sin borrarse. Una pieza por acto (ley 9): el acto es «cómo se le paga a cada persona» | Edgar | ✅ **Edgar, 2026-12-20**, tal como se recomendó |
+| D12 | Cómo entran las cuentas la primera vez | Una sola carga desde los layouts de una semana que crea **solicitudes** por archivo y renglón (repetirla no duplica), revisa duplicados y ceros iniciales, y que Dirección confirma como cualquier cambio. Quien no estaba esa semana queda sin método y a la vista. Es un importer: pide autorización explícita | Edgar | ✅ **Edgar, 2026-12-20: autorizado el importer (regla ⛔1), UNA sola vez**, con dos condiciones: los layouts con cuentas **nunca entran al repo** (es público) y la carga sólo crea solicitudes que Dirección confirma; ningún renglón entra firme |
+| D13 | Quién cambia una cuenta y quién lo confirma | RH solicita con motivo y Dirección confirma; quien solicita no confirma su propio cambio; un cambio sin confirmar no entra a ningún archivo | Francisco → Edgar | ✅ **Francisco, 2026-12-19: de acuerdo · Edgar, 2026-12-20**, tal como se recomendó |
+| D14 | Qué formato sale | El que hoy acepta cada portal, columna por columna; se ensaya en cada portal antes de usarlo | Francisco | ✅ **Francisco, 2026-12-19**, tal como se recomendó |
+| D15 | Cómo se agrupan los archivos | Como hoy (emisora y departamento, sucursal o área), guardado como dato con dueño y no en el código (ley 5) | Francisco | ✅ **Francisco, 2026-12-19**, tal como se recomendó |
+| D16 | Quién ve y quién hace qué | Una llave por acto: ver enmascarado, solicitar un cambio (RH), confirmarlo (Dirección), autorizar el lote (Dirección), descargarlo y registrar su presentación (Analista de Egresos), resolver un rechazo | Edgar | ✅ **Edgar, 2026-12-20**, tal como se recomendó |
+| D17 | Aguinaldo, finiquitos y pagos fuera de la semana | Fuera de la primera vuelta: sólo la nómina semanal ordinaria | Francisco | ✅ **Francisco, 2026-12-19**, tal como se recomendó |
+| D18 | Quién entrega el efectivo y los cheques | Hoy los entrega **Caja General** (Francisco, 2026-12-19). Choca con dos firmas: D9 de R5 (los sobres, RH) y D5 de `[PGP.172]` (el cheque, Dirección General). Esta ficha no las cambia; Edgar dice si son el destino o si se corrigen a «como hoy» | Edgar | ✅ **Edgar, 2026-12-20: son el destino y no se corrigen.** Sigue D9 de R5 (RH entrega los sobres y marca el acuse) y D5 de `[PGP.172]` queda como está. El paso desde Caja General, que es quien entrega hoy, se resuelve en R5; no frena a NE.5, que arma los archivos y la lista de cheques pero no entrega |
+| D19 | Cómo se guarda la cuenta | Cifrada en la aplicación, con la llave fuera de la base, además del enmascarado y sin `dev_ro`; el archivo generado caduca. NO MEDIDO si la infraestructura ya cifra discos y respaldos | Edgar | ✅ **Edgar, 2026-12-20**, tal como se recomendó. Vale aunque los discos ya vayan cifrados, porque protege contra quien lee la base; la llave vive en un secreto del servidor, como las demás credenciales. Lo de la infraestructura sigue NO MEDIDO |
+| D20 | Cómo entra la semana al Calendario | Un pago del Calendario por archivo, conciliado al centavo contra su salida y ligado a la versión autorizada, sin la tolerancia general; los cheques, como partes de su propio pago. R0 mide cuántas partes serían | Francisco | ✅ **Francisco, 2026-12-20**, tal como se recomendó |
+| D21 | Qué se hace si un cambio de cuenta sigue sin confirmar el día de pago | Se paga a la cuenta vigente; si RH marca que esa cuenta ya no sirve, esa semana va por cheque | Francisco | ✅ **Francisco, 2026-12-20**, tal como se recomendó |
+| D22 | El cheque en el recibo de R5 | Separar tres cosas: el pactado, el neto fiscal de la semana y el instrumento con que sale (banco o cheque). El cheque es otra forma de entregar el neto, no efectivo | Edgar | ✅ **Edgar, 2026-12-20**, tal como se recomendó |
+
+**Lo que falta para arrancar (2026-12-21): lo define Francisco y lo firma Edgar.** Con la ficha firmada, el código
+no puede empezar todavía: faltan quién la hace, la llave de las cuentas y las personas de cada papel. Edgar pidió que
+Francisco revise y defina estas decisiones y se las pase para firma.
+
+| | Decisión | Recomendación | De quién | Estado |
+|---|---|---|---|---|
+| D23 | Quién desarrolla NE.5 y para cuándo cierra | Un dueño con nombre y una fecha de cierre para cada rebanada. Se proponen estas fechas: R0 a mediados de enero, porque son 4 semanas de pago desde la del 18-dic; R1 antes del jueves 25-dic o después del 30-dic, porque del 26 al 29 no sale nada a producción (veda del inventario) y R1 lleva migración. Sin esto no hay renglón en el tracker ni tarjeta en el tablero | Francisco define → Edgar firma | ◐ **Francisco, 2026-12-21: tal como se recomendó.** Dueño: Francisco, con Claude. Cierres: R0 el vie 9-ene-2027 (cuatro pagos medidos); R1 sale a prod el lun 12-ene y cierra el vie 16-ene; R2 (cuatro pagos en sombra) el 13-feb; R3 el 27-feb, sólo si R0 probó D10; R4 el 6-mar. Falta la firma de Edgar |
+| D24 | La llave con que se cifran las cuentas (D19) | Una llave nueva, guardada como secreto del servidor y nunca en el repo ni en el chat. Por la regla 7 la crea Edgar, o Edgar autoriza por escrito que la cree Claude. Hace falta antes de R1, la primera rebanada que guarda cuentas. Francisco confirma que R1 la necesita en esa fecha | Francisco define → Edgar firma | ◐ **Francisco, 2026-12-21:** R1 la necesita antes del 9-ene. La crea Edgar como secreto del servidor: desde la máquina de Francisco no hay acceso a `md`. Falta la firma de Edgar |
+| D25 | Quién ocupa cada papel (D16) | Una persona con nombre por llave: RH solicita los cambios de cuenta (propuesta: `tania_solorio`, la de D6 y D9); Dirección confirma los cambios y autoriza el lote (propuesta: `jesus_carrillo`, el de R5); el Analista de Egresos descarga, presenta al portal y resuelve los rechazos (falta el nombre); Caja General y RH entregan los cheques según D18. Por D13, nadie confirma su propio cambio: quien solicita y quien confirma no pueden ser la misma cuenta. Un módulo no está entregado hasta que sus llaves están repartidas en producción (ley 8) | Francisco define → Edgar firma | ◐ **Francisco, 2026-12-21:** `tania_solorio` solicita y `jesus_carrillo` confirma y autoriza, como se propuso; el Analista de Egresos es `johana_tafoya` (antes lo hacía `julio_torres`; la llave va sólo a quien lo hace hoy). Falta la firma de Edgar |
+
+**Lo que Francisco consigue, sin firma:**
+
+- ✅ **El estado de cuenta de BanBajío de la cuenta de nómina**, cargado como los de Banorte y Santander. Sin él, los
+  archivos de BanBajío no tienen testigo en R0 ni en R4. **Ya está**: cargado hasta el 21-dic, con las cuatro salidas
+  del 18-dic (medido el 2026-12-21; Francisco lo confirmó con el movimiento del banco).
+- **Una fecha para que `tania_solorio` abra la cola «Nómina sin persona»** (NE.4.1). **Francisco, 2026-12-21: antes
+  del 9-ene**, para que R1 cargue cuentas al salir el 12-ene (R0 midió el puente en 0 alias). Quien no liga queda fuera de
+  la propuesta de R2; mientras nadie resuelva la cola, R2 sale llena de excepciones.
+
+**R0 (`NE.5.0`), semana 1 de 4: el pago del 18-dic, medido el 2026-12-21** (prod en sólo lectura, clúster
+7688376744939610156; los layouts se leyeron sólo en la máquina de Francisco y a la base viajó archivo, Id e importe,
+sin nombres ni cuentas):
+
+- **Archivo contra banco: 15 de 15.** Cada layout es una sola salida de su cuenta, el mismo día y por la suma exacta
+  del archivo (control +$1: 0). Con BanBajío ya cargado, los tres bancos tienen testigo, y ninguna salida de nómina de
+  esa semana quedó sin su archivo.
+- **Renglón contra neto timbrado: 209 de 209.** Tomados como multiconjunto, porque ningún layout trae el código, cada
+  importe es un neto ordinario de esa semana (control +$1: 5 de 209). De 216 personas timbradas, 7 no salieron en un
+  layout: van por cheque o en efectivo, y cuál de las dos no se puede decir hasta R1.
+- **Duplicados dentro del repositorio vigente: 0** (persona, pago y tipo) desde el 20-nov. Cada recibo sigue
+  apareciendo una vez en cada uno de los dos repositorios, así que se filtra por el vigente.
+- **D10, el cálculo antes del timbre: se puede leer, pero falta saber si llega antes del pago.** La tabla de
+  movimientos del periodo abierto de NomiPAQ sí llega a prod: cientos de miles de altas y bajas acumuladas, y hoy
+  vacía porque la semana siguiente aún no se calcula. El 19-dic la semana 51 no tenía ningún recibo timbrado; hoy está
+  afectada (226 personas con movimiento) y timbrada (216). NO MEDIDO: si se calcula y se afecta antes de la salida del
+  banco, y por qué hay 10 personas con movimiento y sin recibo (la consulta se pasó del tiempo). Se mide la víspera
+  del próximo pago, y mientras tanto R3 no se abre, como pide la condición de D10.
+- ⛔ **El puente está vacío: `hr.person_aliases` tiene 0 filas.** Ninguna de las 221 personas que cobraron la semana
+  del 11-dic liga con su usuario. R1 cuelga el método de pago del usuario (D11), así que mientras no se resuelva la
+  cola de NE.4.1 no se puede cargar a nadie ni armar R2. Es la dependencia que más pesa.
+- **La lista de cheques está vacía** (0 vigencias, 0 decisiones): R1 no tiene nada que absorber.
+- **Rechazos del banco: 0.** No hay abonos de devolución en las tres cuentas desde el 18-dic. Santander está cargado
+  hasta el 18-dic.
+- **Calendario:** la semana trae 15 archivos, más que el tope de 10 partes por pago. Con D20, un pago por archivo, el
+  tope no estorba.
+
+**Tomada por Claude (técnica, D12):** la carga inicial de cuentas es una acción de la Suite —RH sube el layout de
+una semana y se crean las solicitudes— y no un script. Así no se escribe por fuera del sistema (regla 11), el rol de
+lectura de la laptop no estorba y el Excel con cuentas nunca pasa por el repo ni por una máquina de desarrollo.
+
+**Lo que esto no resuelve:** el efectivo (es R5), quien cobra sólo en efectivo y no está en NomiPAQ, y el
+timbrado, que sigue en NomiPAQ.
+
+**Sin estos tres controles no se autoriza ni se descarga una semana:**
+
+1. **Por persona:** cada pago ordinario tiene una sola vía autorizada o una excepción con nombre. Nadie sale
+   en un archivo y en un cheque la misma semana.
+2. **Por importe:** el neto calculado se explica completo entre archivos, cheques y excepciones, en centavos.
+3. **Por documento:** cada renglón lleva su origen, la versión del método y la autorización, y se recorre
+   hasta su salida del banco y su CFDI.
+
+**Pruebas:** R1, contra Postgres real como `app_runtime`: una cuenta con el largo equivocado para su banco,
+un cambio sin motivo, un cambio que confirma quien lo pidió, un cambio sin confirmar que intenta entrar a un
+archivo, `dev_ro` y un usuario sin la llave que piden las cuentas, y dos primeras altas a la vez de la misma
+persona: se rechazan, y de las dos altas sólo una queda; el aislamiento con un segundo tenant. R2, por
+semana, cada archivo armado contra el real renglón por renglón (banco, cuenta, importe): coincide, difiere
+o está en uno solo; una persona en un archivo y en un cheque se rechaza; y la suma de cada archivo contra
+su salida del banco, con su control de un peso. R3, generar dos veces devuelve la misma versión;
+descargar dos veces da los mismos bytes que la huella autorizada; una cuenta cambiada después de
+autorizar cancela la versión; un rechazo parcial deja sólo el saldo identificado; el archivo generado
+contra el de esa semana columna por columna (byte a byte no aplica: el `.xls` guarda formato); el ensayo
+en cada portal sin aplicar; y el simulacro con RH, Dirección y Egresos una semana antes de dejar el Excel.
+
+**Las pantallas de cada papel (C3), propuestas el 2026-12-21.** Francisco pidió ver, antes del código, la
+interfaz que va a usar cada quien. Hay una maqueta privada de las cuatro pantallas, con datos inventados (la
+tiene Francisco). Aquí van sus fichas, para que Edgar las revise junto con D26 a D28.
+
+**Quién entra hoy** (prod en sólo lectura, 2026-12-21): las tres personas de D25 entran desde una computadora. Las
+pantallas de nómina casi no se usan: en 30 días, «Nómina sin persona» tuvo 4 visitas en 2 días, «Cheques de nómina»
+9 y «Sueldo pactado» 1. El Calendario de pagos sí se usa todos los días, y Tesorería ya programa ahí la nómina desde
+el 13-nov (PGP.234). Por eso Egresos trabaja la dispersión en el Calendario y no en una pantalla nueva. Y por la regla
+de C3 (los sueldos no se publican en una pantalla general), al Calendario llega sólo el total de cada archivo: los
+renglones por persona se ven con la llave de nómina.
+
+| # | Pantalla | Papel | Tipo | Rebanada | Qué acto cierra |
+|---|---|---|---|---|---|
+| 1 | Dispersión de nómina (nueva, grupo Nómina) | RH | detalle de la semana | R2 en sombra; «Enviar a autorizar» en R3 | armar la semana y enviarla a autorizar |
+| 2 | Cuentas de nómina (nueva, grupo Nómina) | RH | catálogo | R1 | registrar cómo cobra cada persona y pedir un cambio |
+| 3 | Nómina por autorizar (nueva) | Dirección | bandeja | R1 los cambios de cuenta; R3 la semana | confirmar cambios y autorizar la semana |
+| 4 | Calendario de pagos (ya existe; se le agrega la nómina del día) | Analista de Egresos | el que ya tiene | R3 descargar, presentar y rechazos; R4 el cuadre | subir cada archivo y cerrar su cuadre |
+
+Caja General sigue en «Cheques de nómina», que NE.5 no cambia (D18).
+
+**1 · Dispersión de nómina** (RH)
+1. Ve, en orden: cuántas personas faltan para poder enviar la semana y los tres controles (personas, importe al
+   centavo contra NomiPAQ, nadie en dos vías). Luego quién falta, con su acción en el renglón: ligar persona,
+   registrar cuenta, pagar con cheque o revisar dos códigos. Al final, los archivos por banco y la línea de cheques.
+2. No ve: la cuenta completa, sólo la terminación, ni las semanas pasadas, que quedan en un selector. Los cambios de
+   cuenta sin confirmar se avisan en una línea (D21).
+3. Alcance: cada archivo abre sus renglones; se busca por nombre o código; el total va en el pie. «Enviar a
+   autorizar» sólo se habilita con los tres controles cumplidos.
+4. Ligas: viene del neto de NomiPAQ (D10) y de Cuentas de nómina. Manda a «Nómina sin persona» (NE.4.1) para ligar,
+   a «Cheques de nómina» y, al autorizar, al Calendario.
+5. Le toca: sí. Autorizar y subir al banco viven en las pantallas 3 y 4.
+
+**2 · Cuentas de nómina** (RH)
+1. Ve, en orden: cuántas personas hay, cuántas están por resolver (sin cuenta, rechazada por el banco, código sin
+   ligar) y cuántos cambios esperan a Dirección. Luego la tabla, con lo pendiente arriba.
+2. No ve: la cuenta completa, sólo la terminación (D19).
+3. Alcance: busca por nombre o código y filtra por resolver, esperan a Dirección y con cheque; el historial de cuentas
+   de cada persona está a un clic. «Registrar cuenta» pide banco, cuenta con el largo de su banco, archivo y motivo,
+   y queda como solicitud.
+4. Ligas: alimenta la pantalla 1 y la lista de cheques; cada cambio va a la pantalla 3. La carga única de D12 entra
+   por aquí («Cargar layout») y sólo crea solicitudes.
+5. Le toca: sí, pedir el cambio. Confirmarlo no le toca (D13).
+
+**3 · Nómina por autorizar** (Dirección)
+1. Ve, en orden: cuántas cosas esperan su decisión, con la más urgente arriba (la semana que se paga primero). Luego
+   los cambios de cuenta, uno por renglón, con quién lo pidió y su prueba (D28).
+2. No ve: lo ya decidido, que queda a un clic en su historial.
+3. Alcance: la semana se abre a la derecha sin perder la bandeja. Ahí están el total, los tres controles, lo que sale
+   por cada banco y por cheque, y lo que cambió contra la semana pasada (altas, bajas, cuentas nuevas). Cada cifra
+   abre sus personas. «Autorizar nómina» es la única acción primaria; «Regresar a RH» pide motivo.
+4. Ligas: viene de las pantallas 1 y 2. Al autorizar, los pagos del Calendario nacen autorizados (D26).
+5. Le toca: sí. Es el único lugar donde se autoriza la nómina y se confirma una cuenta.
+
+**4 · Calendario de pagos, la nómina del día** (Analista de Egresos)
+1. Ve, en orden: cuántos archivos de la nómina ya salieron del banco. Luego lo que le toca: descargar y marcar como
+   subido lo que falta, y registrar lo que el banco devolvió. Al final, los archivos y los cheques con su estado y su
+   cuadre.
+2. No ve: cómo se armó la semana ni los renglones por persona, salvo con la llave de nómina al registrar una
+   devolución.
+3. Alcance: cada archivo se descarga tal como se autorizó (R3) y abre el movimiento del banco con el que casó (R4).
+4. Ligas: viene de la autorización de la pantalla 3. El cuadre se cierra solo contra el estado de cuenta (D20). Una
+   devolución vuelve a RH, que paga con cheque o corrige la cuenta (D21).
+5. Le toca: sí. Programar y pagar ya viven en el Calendario.
+
+**Lo que las pantallas no resuelven:** el puente sigue en 0 alias, y mientras no se llene la pantalla 1 sale llena
+de «sin ligar». Las llaves de Egresos se crean en R3: hoy `johana_tafoya` sólo puede ver pagos.
+
+| | Decisión | Recomendación | De quién | Estado |
+|---|---|---|---|---|
+| D26 | Si la autorización de la semana vale también en el Calendario | Sí: los pagos que nacen de una versión autorizada entran al Calendario ya autorizados, con el quién y el cuándo de la semana, y el Calendario no pide otra firma. Si la versión se cancela, sus pagos se cancelan con ella. Sin esto, Dirección firma dos veces lo mismo y el segundo «sí» no revisa nada | Francisco propone → Edgar firma | ◐ **Francisco la propone, 2026-12-21.** Falta la firma de Edgar |
+| D27 | Desde cuándo aplica un cambio de cuenta confirmado | Desde la primera semana que todavía no se envía a autorizar. La que ya se envió sale con las cuentas vigentes (D21); si el cambio tiene que entrar esa misma semana, Dirección la regresa a RH y se vuelve a autorizar | Francisco propone → Edgar firma | ◐ **Francisco la propone, 2026-12-21.** Falta la firma de Edgar |
+| D28 | Qué prueba acompaña un cambio de cuenta | La carátula del banco o un estado de cuenta a nombre de la persona, adjunto a la solicitud y guardado tan cerrado como la cuenta (D19). Sin la prueba no se puede confirmar. Las solicitudes de la carga única (D12) llevan como prueba el pago de esa semana que el banco no rechazó. **Precisada tras la crítica de Codex:** la prueba se pide sólo para pasar a banco (quien pasa a cheque no tiene carátula que mostrar); la prueba de la carga única es la salida del banco de esa semana, ligada por su movimiento; y la carátula sólo la abre quien confirma, con cada lectura registrada, porque trae la cuenta completa | Francisco propone → Edgar firma | ◐ **Francisco la propone, 2026-12-21.** Falta la firma de Edgar |
+
+**El plan técnico de R1 (`NE.5.1`), revisado por Codex** (2026-12-21, sólo lectura; cada hallazgo lo comprobó Claude
+en el código antes de anotarlo). Codex no lo dio por listo: el modelo de D11 se sostiene, pero había caminos por los
+que el destino del dinero podía contradecir una decisión firmada. Lo que cambia:
+
+- **Las cuatro tablas.** `hr.payroll_banks` (catálogo con dueño: clave del banco y largos de cuenta),
+  `hr.payroll_dispersion_groups` (el grupo de cada archivo, D15; se llena en R2), `hr.payroll_payment_method_requests`
+  (la solicitud) y `hr.payroll_payment_methods` (la versión vigente, sin traslapes, como el sueldo pactado). RLS
+  forzado, sin `dev_ro`, cuenta cifrada con su terminación y una huella para ver si otra persona ya tiene esa cuenta.
+- **La solicitud usa la máquina de estados compartida tal como es**: la columna se llama `status` (es la que lee
+  `cambiarEstado()`) y el mapa lleva también el nacimiento, no sólo `pedida → confirmada | rechazada | cancelada`.
+- **Confirmar dos veces no cambia nada.** Se bloquea la solicitud y, si ya estaba confirmada, se devuelve lo que hay
+  sin tocar la firma ni crear otra vigencia. Cada solicitud da a lo más una versión.
+- **Una versión sólo nace de una solicitud confirmada de esa misma persona y con esa misma cuenta**, y la base lo
+  revisa al insertar, no sólo el servicio.
+- **La prueba se sube en el mismo acto que la solicitud.** Si la base falla, el archivo se borra. Ya asentada, no se
+  puede reemplazar.
+- **Dos cambios el mismo día:** el segundo rige desde el día siguiente, con la regla del sueldo pactado (una
+  versión nueva siempre empieza después de la anterior).
+- **Para pagar sólo cuenta el alias guardado** del puente, nunca el empate por nombre calculado al vuelo. Una
+  persona con dos códigos con neto sale como excepción, no en dos renglones.
+- **Reusa lo que existe:** `clabeValida()` de contratos, la regla de vigencias del sueldo pactado y el cifrado de la
+  bóveda fiscal, que pasa a una pieza compartida con la llave por parámetro. La bóveda fiscal se queda como está y su
+  paso a la pieza compartida queda como deuda con nombre.
+- **La carga única (D12) va en su propia rebanada**, R1b: la llave de cada renglón sale del contenido del archivo,
+  repetirla no duplica, y sólo ese camino puede declarar que una solicitud viene de un layout.
+
+**Lo que falta decidir para que R1 no deje un hueco** (2026-12-21). Las cuatro tocan código de Edgar o una regla que
+él puso:
+
+| | Decisión | Recomendación | De quién | Estado |
+|---|---|---|---|---|
+| D29 | Qué pasa si cambia la persona a la que apunta un código de nómina después de confirmar su cuenta | Hoy «Nómina sin persona» puede reasignar un código a otra persona con una nota; con R1 eso mandaría el pago a la cuenta de otra persona sin que Dirección lo vea. Recomendación: cada versión confirmada guarda los códigos que Dirección vio ligados; si después cambia la liga de uno, ese código queda detenido en la semana hasta que Dirección lo vuelva a confirmar | Edgar | ⬜ |
+| D30 | La lista de cheques (`[NE.3.3]`) con la fuente nueva | Hay tres caminos que escriben la lista: agregar, cerrar y, sin que lo diga su nombre, confirmar un cheque de alta reciente (`decide()`). Recomendación: la lista sólo se lee de la fuente nueva; agregar y cerrar se mudan a «Cuentas de nómina» como solicitudes, con la llave nueva y no con la de cheques; el alta reciente sólo se propone si la persona no tiene banco confirmado; y confirmar el cheque de la semana ya no abre una vigencia. La decisión semanal no cambia | Edgar | ⬜ |
+| D31 | Quién escribe el puente | La función que guarda los empates por nombre (`registra()`) sólo existe en la API: ninguna pantalla ni tarea la llama, y por eso hay 0 alias. Recomendación: un botón en «Nómina sin persona» («Guardar las que ligan por nombre», con su conteo) o una tarea diaria. Llamarla a mano sería intervenir por fuera del sistema (regla 11) | Edgar | ⬜ |
+| D32 | Quién puede solicitar y confirmar una cuenta | Llaves repartidas sólo a las personas de D25. Las rutas de cuentas no admiten modo god, ni siquiera la llave maestra, porque mueven dinero. Nadie confirma un cambio de su propia cuenta. Lo que queda: una persona con dos usuarios podría pedir con uno y confirmar con el otro; se cubre repartiendo las llaves por nombre y revisando quién las tiene | Edgar | ⬜ |
+
+**Aviso para Edgar, NO MEDIDO todavía:** los periodos de nómina de la Suite exigen que el pago caiga en viernes (la
+tabla de periodos lo frena y la prenómina se pide por su viernes), y el pago de la semana 52 es el jueves 24-dic. Si
+NomiPAQ registra el 24 como fecha de pago, la sincronización de periodos rechazará esa semana. La medición de D10
+del 23 y del 24-dic lee esa fecha y lo dirá.
+
 ## 1. Qué problema resuelve
 
 **El sistema de nómina ya existe y lleva 15 años funcionando.** No hay que construirlo: hay que
@@ -333,7 +617,7 @@ estaría uniendo personas por su nombre escrito.
 |---|---|---|---|---|
 | NE.2.1 | Consultar la nómina de una semana y su cuadre | ⬜ | no | |
 | NE.2.2 | **Acuse de recibo**: registrar que la persona recibió su efectivo | ⬜ | **sí** | ⛔ obligatoria, con el payload de la pantalla |
-| NE.2.3 | Generar el archivo de dispersión bancaria desde la Suite | ⬜ | no (produce archivo) | el archivo generado contra el de esa semana, byte a byte |
+| NE.2.3 | Generar el archivo de dispersión bancaria desde la Suite → ficha en §0.2, código `[NE.5]` (en el tracker `[NE.2.3]` es otro item) | ⬜ | no (produce archivo) | el archivo generado contra el de esa semana, byte a byte |
 
 ### C3 · UI
 
@@ -341,6 +625,7 @@ estaría uniendo personas por su nombre escrito.
 |---|---|---|---|
 | NE.3.1 | Armado y entrega de la nómina en efectivo, con acuse | ⬜ | |
 | NE.3.2 | El cuadre de la semana: banco, efectivo y la diferencia con nombre | ⬜ | |
+| NE.5 | Las cuatro pantallas de la dispersión → §0.2, «Las pantallas de cada papel» | ⬜ | |
 
 ⛔ Cargar la skill `diseno` **antes** de tocar el primer archivo. Permiso propio + entrada de sidebar. <500 ms.
 ⛔ **Antes del primer item C3:** sección «Observaciones de diseño UI — revisión del plan».
@@ -396,6 +681,10 @@ no se publica en ninguna pantalla general.
 | 2026-11-23 | Empate rehecho y **métrica corregida de 69.9 % a 73.7 %**: el primer número contaba como acierto a quien coincidía con más de un usuario. La ambigüedad eran registros duplicados e inactivos, no homónimos; preferir el activo la lleva a 0 %. Quedan **65 sin candidato** y **3 con usuario inactivo** como lista de trabajo de RH | Claude |
 | 2026-11-23 | Medido el catálogo de centros: **17 de 34 son sitios físicos, 17 son áreas**. Conclusión de diseño: la columna se parte en dos al migrar, no se copia | Claude |
 | 2026-11-23 | ⚠️ **Corregida una afirmación falsa de este documento**: no es cierto que los días y las horas se tecleen recibo por recibo — `HorasTrabajadas` vale 0 en los 254 recibos de la semana y los días están vacíos en 235. Medido en su lugar: **82.7 % de los recibos son el catálogo tal cual** y el bono de asistencia lo cobran **154 de 155**. Refuerza D3: lo que el Access hace es registrar y repartir un pago, no calcularlo | Claude |
+| 2026-12-20 | **Ficha de `[NE.5]` (§0.2) firmada por Edgar**: D10, D11, D12 (el importer de la carga inicial, autorizado una sola vez), D13, D16, D18, D19 y D22, como se recomendó y con sus condiciones. Sigue R0 (`NE.5.0`, sólo lectura) | Edgar · Claude asienta |
+| 2026-12-21 | **R0 de `[NE.5]`, semana 1 (pago del 18-dic)**: 15 de 15 archivos casan con su salida del banco y 209 de 209 renglones con un neto timbrado; el cálculo previo al timbre llega a prod, pero falta medir si llega antes del pago; el puente de personas está en 0 alias. Francisco contesta D23 a D25 | Claude |
+| 2026-12-21 | **Las pantallas de cada papel de `[NE.5]`**: cuatro fichas (RH arma la semana y lleva las cuentas, Dirección decide en su bandeja, Egresos trabaja en el Calendario que ya usa) y D26 a D28, que propone Francisco y firma Edgar. Maqueta privada con datos inventados | Francisco · Claude |
+| 2026-12-21 | **Plan técnico de R1 de `[NE.5]` criticado por Codex** (sólo lectura) y comprobado por Claude en el código: cambia la máquina de estados, la confirmación repetida, el origen de cada versión, la prueba y la carga única; quedan D29 a D32 para Edgar, porque tocan el puente, la lista de cheques y el modo god | Claude · Codex |
 
 ---
 

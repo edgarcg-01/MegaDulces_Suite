@@ -855,6 +855,79 @@ D25 a). Construido el mismo día:
 revisiones guardadas, en sólo lectura y con permiso); si el precio de Kepler que muestra el selector lleva impuestos
 (mismo NO MEDIDO que MCP.46).
 
+### 6.14 MCP.79 — la liquidación con todos los medios, contra los tickets de Kepler (🧪 en código, 2026-12-23)
+
+**El problema.** La liquidación de MCP.7 cuadraba el efectivo contado contra lo que la vendedora *declaró*. Lo que
+entraba por tarjeta, cheque, crédito o retiro no se contaba en ningún lado, y la diferencia contra Kepler se explicaba
+con una nota libre. El arqueo de tienda sí cuenta esos medios; la liquidación no. Decisión del dev: **se cuenta una sola
+vez, en la liquidación** (no en el arqueo de la ruta).
+
+**Qué cambia para la cajera.** Al liquidar escribe el efectivo (por denominación, como antes) y **lo demás que entrega**:
+tarjeta, transferencia, créditos, cheques y retiros. La pantalla suma y lo pone contra el total de los tickets de Kepler:
+«Cuadra», «Faltan $X» o «Sobran $X». Si no cuadra, escoge la incidencia (faltante justificado, billete falso, robo, error
+de cobro, otro) y escribe por qué. Arriba del tope no la puede cerrar ella: la cierra quien autoriza en preventa.
+
+| Capa | Qué | Verificado contra / prueba |
+|---|---|---|
+| C0 | Migración `20261223001905`: `commercial.presale_liquidation_settings` (tolerancia, tope, medios; RLS, `GRANT SELECT` a `app_runtime`, sembrada para el primer tenant) y en `load_guide_liquidations` `counted_media`, `kepler_difference`, `incident_type`, `authorized_by`, `rules`. Cuatro CHECK: los dos modos no se mezclan, la incidencia lleva nota, sin incidencia sólo si se midió y cuadró, arriba del tope hay quién autorizó. El `down` se niega si ya hay liquidaciones nuevas | `load-guide.liquidacion-medios.it.spec.ts`: cada CHECK frena su caso (con prueba de que una fila válida sí entra) |
+| C1 | La regla vive en `libs/contracts/src/money/liquidacion-cuadre.ts` (`cuadreContraKepler`, `motivosParaLiquidar`), la misma para pantalla y servidor | `liquidacion-cuadre.spec.ts`: 16 casos, incluidos los que deben frenar |
+| C2 | `POST liquidar` acepta `counted_media` e `incident_type`; valida montos estrictos, medios de la regla, que los tickets de Kepler no cambiaron desde la vista previa (409), el tope también sin medios (403) y guarda `rules` con `measured`/`balanced`. La vista previa trae la regla y si quien pide puede autorizar | 9 pruebas contra Postgres real, rol `app_runtime`, transacción revertida; con los candados quitados se ponen en rojo |
+| C3 | `/almacen/preventa-guias`, diálogo de liquidar: medios, barra «Recibido vs tickets de Kepler», incidencia, aviso del tope; el historial dice Cuadra / Faltan / Sobran / No medido según lo que decidió la regla. PDF y ticket con el desglose y el veredicto | `check:pantalla` 4 → 4 (0 nuevas), `check:templates`, `ngc` sin errores. **Sin validación visual con la cajera en su equipo** |
+| C4 | Sin cambios de CI | La migración la aplica Edgar en prod, una por una, **antes** de soltar |
+
+**Lo NO MEDIDO.** (1) La pantalla no se ha visto con la cuenta de la cajera en su equipo. (2) La `it.spec` corre sólo en
+local: el job de integración del CI corre las de `libs/finance`. (3) Dos `it.spec` que aplican su migración dentro de una
+transacción chocan (deadlock) si corren en paralelo contra la misma base; en serie pasan.
+
+**Decisiones abiertas (Edgar).**
+- **D-79.1** Arriba del tope, ¿basta la llave de autorizar en preventa, o debe ser una segunda persona distinta de quien
+  liquida (código de un solo uso, como en devoluciones)? Hoy, una encargada que liquida se autoriza a sí misma.
+- **D-79.2** ¿Cada medio distinto del efectivo exige su referencia (últimos dígitos, folio del cheque)? Hoy sólo el monto.
+- **D-79.3** El medio con que Kepler registró el cobro, ¿se captura al cobrar o se queda en la liquidación? Escribir el
+  medio en Kepler es ley 7 (interruptor y ensayo).
+
+**Pendiente para usarse.** Migración en prod; repartir `PREVENTA_DEVOLUCION_AUTORIZAR` a la encargada (hoy no lo tiene
+nadie en prod, así que arriba del tope sólo cerraría superadmin); la app de la vendedora («¿Cómo te pagó?») va en
+R2 (§6.15).
+
+### 6.15 MCP.79 R2 — la vendedora dice cómo le pagaron y ve su hoja de liquidación (🧪 en código, 2026-12-23)
+
+**El problema.** Con R1 la cajera cuenta tarjeta, créditos y cheques, pero no tiene contra qué compararlos: la vendedora
+sólo podía decir efectivo y transferencia. Un pedido pagado con tarjeta quedaba «con diferencia» y, en devoluciones, se
+leía como «sin cobrar» (como si el cliente no hubiera pagado).
+
+**Qué cambia para la vendedora** (`/vendor/llevar`, al entregar). «¿Cómo te pagó?»: con un toque, *Efectivo*, *Tarjeta*
+o *Crédito* por el total del ticket; *Parte y parte* abre los importes (efectivo, transferencia y los medios de la regla,
+cheque incluido). Al cambiar de documento, lo elegido se borra. Nada se llena sin que lo toque (decisión de MCP.6). Al pie de cada guía impresa, **Mi hoja de
+liquidación**: lo que entrega en caja por medio, contra sus tickets de Kepler («cuadra», «te faltan $X», «llevas $X de
+más» o «no se puede comparar» si un ticket no trae total), lo que regresa a caja y lo que falta por entregar.
+
+**Qué cambia para la cajera y la encargada.** En la liquidación, junto a cada medio, «declaró $X»; el cuadre suma lo
+declarado en todos los medios. La mesa dice «Cobró … + tarjeta …». El comprobante que se firma dice tarjeta, crédito y cheque por pedido y en
+el subtotal. Si lo declarado trae otro medio, la caja tiene que contarlo: liquidar sin medios (una pantalla vieja)
+contesta 409. En devoluciones, un pedido pagado con tarjeta o cheque dice «Se pagó con tarjeta o cheque» y no se
+regresa en efectivo; una venta a crédito no es cobro: queda «sin cobrar» y su nota baja lo que el cliente debe.
+
+| Capa | Qué | Verificado contra / prueba |
+|---|---|---|
+| C0 | Migración `20261223074601` (va **después** de `20261223001905`): `commercial.load_guide_orders.declared_media` jsonb; CHECK: sólo en entregados, objeto con sólo `tarjeta`/`creditos`/`cheques`, cada valor número ≥ 0; `presale_returns_collected_ck` admite `otro_medio` (tarjeta o cheque). El `down` se niega si ya hay medios declarados o devoluciones con `otro_medio` | `load-guide.entrega-medios.it.spec.ts`: el CHECK frena 4 formas malas y deja entrar una válida; el `down` se niega |
+| C1 | La suma vive en `libs/contracts/src/money/hoja-de-liquidacion.ts` (`validarMediosDeclarados`, `importeEstricto`, `sumaMedios`, `hojaDeLiquidacion`): la misma para la app, la cajera y el servidor. Devoluciones: `comoSeCobro` → `otro_medio`; `motivosParaCerrar` no regresa en efectivo lo cobrado con otro medio | `hoja-de-liquidacion.spec.ts` (10) y `devoluciones.reglas.medios.spec.ts` (3), con sus casos que frenan |
+| C2 | `POST field/presale/deliver` acepta `declared_media` (400 si un medio no se recibe en la ruta o la caja lo apagó, o un importe no es importe); el GET y las acciones del celular traen `payment_media` (`campoConMedios`); la vista previa y el cuadre suman lo declarado | 8 pruebas contra Postgres real con el cuerpo de la app, rol `app_runtime`, transacción revertida (incluyen el 409 sin medios contados, el crédito como «sin cobrar» y el comprobante); tres mutaciones (medios apagados ignorados, devoluciones sin medios, sin el candado del 409) las ponen en rojo. Una revisión adversarial encontró 6 defectos, corregidos antes del PR |
+| C3 | App: «¿Cómo te pagó?» y «Mi hoja de liquidación». View: «declaró $X» en la liquidación, «Cobró» en la mesa, el cobro `otro_medio` en devoluciones | `check:templates`, `ngc` de vendor y view sin errores; `check:pantalla -- almacen-preventa` 7 → 7 (0 nuevas). ⚠️ `check:pantalla` no audita `apps/vendor`. **Sin validación visual en el teléfono de la vendedora** |
+| C4 | Sin cambios de CI | La migración la aplica Edgar en prod, una por una, **después** de la de R1 y **antes** de soltar |
+
+**Lo NO MEDIDO.** (1) La pantalla no se ha visto en el teléfono de una vendedora con su cuenta. (2) Las `it.spec` de
+commercial corren sólo en local. (3) Sin señal: la entrega ya pedía conexión (no hay cola sin señal para entregar); R2 no
+cambia eso.
+
+**Decisiones abiertas (Edgar).**
+- **D-R2.1** «Crédito» = el cliente se queda a deber y firma la nota. Se asumió; si la ruta no da crédito, la caja lo
+  apaga en la regla y desaparece de la app.
+- **D-R2.2** Lo pagado con tarjeta o cheque no se regresa en efectivo en una devolución (hoy frena, también la parte
+  que fue en efectivo; ¿se reembolsa a la tarjeta, o se regresa en efectivo la parte en efectivo?).
+- **D-R2.3** El medio que la vendedora declara no se escribe en Kepler ni se sincroniza con el medio de pago del ticket
+  (MCP.77): escribir en Kepler es ley 7.
+
 ## 7. Fuera de alcance
 
 - **Embudo de altas de clientes** (D7): módulo propio, fase aparte. Esta fase sólo **bloquea** el

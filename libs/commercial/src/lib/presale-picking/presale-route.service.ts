@@ -279,6 +279,13 @@ export class PresaleRouteService {
         throw e;
       }
 
+      // [MCP.43] Producto → su motivo, tal como llegó (lo valida `cerrarPedido` contra MOTIVOS_SURTIDO).
+      const motivoPorProducto = new Map<string, { reason: string; reason_note?: string | null }>();
+      for (const p of dto?.products ?? []) {
+        if (p && typeof p.reason === 'string' && p.reason.trim()) {
+          motivoPorProducto.set(p.product_id, { reason: p.reason.trim(), ...(p.reason_note ? { reason_note: p.reason_note } : {}) });
+        }
+      }
       const bags: RouteBatchBag[] = [];
       for (const c of cierres) {
         const suyos = renglones.filter((r) => r.order_id === c.order_id);
@@ -312,7 +319,14 @@ export class PresaleRouteService {
           bags.push({ ...base, outcome: 'sin_mercancia', total_before: total, total_after: total });
           continue;
         }
-        const { outcome, report } = await this.picking.cerrarPedido(trx, fila, pick.id, c.marcados, quien, { exigirMotivos: false }); // [MCP.18] su pantalla no pide motivo
+        // [MCP.43] El porqué de lo que faltó viaja por PRODUCTO (así lo marca el surtidor en la ruta) y se copia a cada
+        // renglón de este pedido; `cerrarPedido` lo exige en lo que quita o recorta, como en el surtido por pedido.
+        const marcados = c.marcados.map((m) => {
+          const productId = suyos.find((r) => r.line_id === m.line_id)?.product_id;
+          const mot = productId ? motivoPorProducto.get(productId) : undefined;
+          return mot ? { ...m, ...mot } : m;
+        });
+        const { outcome, report } = await this.picking.cerrarPedido(trx, fila, pick.id, marcados, quien);
         bags.push({
           ...base,
           outcome,

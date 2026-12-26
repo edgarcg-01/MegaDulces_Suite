@@ -1,29 +1,42 @@
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { TagModule } from 'primeng/tag';
 import { TableModule } from 'primeng/table';
+import { ButtonModule } from 'primeng/button';
 import { ToastModule } from 'primeng/toast';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
+import { DialogModule } from 'primeng/dialog';
+import { SelectModule } from 'primeng/select';
+import { TextareaModule } from 'primeng/textarea';
 import { MessageService, ConfirmationService } from 'primeng/api';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
-import { COMISIONES_TABS } from './comisiones-tabs';
-import { ComisionesDefinicionesStore, ComisionesReglasFaltantesComponent } from '../components/comisiones-reglas-faltantes.component';
-import { CODIGO_VECINAL, MESES, dia, money, pct } from './comisiones-comun';
+import { tabsDeComisiones } from './comisiones-tabs';
+import { ComisionesDefinicionesStore } from '../components/comisiones-reglas-faltantes.component';
+import { CODIGO_VECINAL, MESES, dia, money, motivoComisiones, ordenarFilas, sumaEnCentavos } from './comisiones-comun';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
+import { ManualLinkComponent } from '../../../shared/components/manual-link/manual-link.component';
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
-import { SegmentedComponent, SegOption } from '../../../shared/components/segmented/segmented.component';
 import { SidePeekComponent } from '../../../shared/components/side-peek/side-peek.component';
 import { ComisionesDesgloseComponent } from './comisiones-desglose.component';
 import {
   ComercialService, CommissionBoardRow, CommissionRunDetail, CommissionLine,
   CommissionGate, CommissionRecalcResult, CommissionContrast, CommissionContrastRow,
-  CommissionHeadroom, CommissionHeadroomRow, CommissionRunPayload,
+  CommissionHeadroom, CommissionHeadroomRow, CommissionRunPayload, RevisionDeCorridaRD,
 } from '../comercial.service';
+import {
+  aPagar, aQuienSePaga, avisosDeRevision, contraLaAnterior, diaLargo, pasosDeLaCatorcena, quienCobra, rangoLargo, zonasDeChoferes,
+  type AccionDeAviso, type RenglonDePago,
+} from './comisiones-catorcena.logic';
+import { solicitudesQueGeneraria } from './comisiones-solicitudes.logic';
+import { estadoRevision, motivoValido, revisionDe, revisionesAnteriores, revisoYo } from './comisiones-revision.logic';
+import { estadoGenerada, hayQueReintentar, resumenGeneracion, rotuloGrupo, type GeneracionRD } from './comisiones-generacion.logic';
+import { SucursalPipe } from '../../../shared/pipes/sucursal.pipe';
 import { Permission } from '../../../core/constants/permissions';
+import { nombrePropio } from '@megadulces/contracts/personas/nombre-propio';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { AuthService } from '../../../core/services/auth.service';
 
@@ -70,562 +83,526 @@ import { AuthService } from '../../../core/services/auth.service';
 @Component({
   selector: 'app-comercial-comisiones',
   standalone: true,
-  imports: [PageTabsComponent, RouterLink, FormsModule, TagModule, LoadStateComponent, MetricStripComponent, SegmentedComponent, FreshnessPillComponent, TableModule, ContextHelpComponent, ComisionesReglasFaltantesComponent, ToastModule, ConfirmDialogModule, SidePeekComponent, ComisionesDesgloseComponent],
+  imports: [ButtonModule, PageTabsComponent, RouterLink, FormsModule, TagModule, LoadStateComponent, MetricStripComponent, FreshnessPillComponent, TableModule, ContextHelpComponent, ManualLinkComponent, ToastModule, ConfirmDialogModule, DialogModule, SelectModule, TextareaModule, SidePeekComponent, ComisionesDesgloseComponent, SucursalPipe],
   providers: [MessageService, ConfirmationService, ComisionesDefinicionesStore],
   template: `
     <div class="cm-page">
       <p-toast />
       <p-confirmdialog />
-
+      <!-- [RD.C3.14] Devolver la corrida a quien la calcula, diciendo qué revisar. -->
+      <p-dialog [visible]="!!devolviendo()" (visibleChange)="$event ? null : cerrarDevolver()" [modal]="true" [draggable]="false"
+                [style]="{ width: '32rem' }" header="Devolver la catorcena">
+        @if (devolviendo(); as d) {
+          <form class="cm-form" (ngSubmit)="devolver()">
+            <p class="cm-micro">
+              Se devuelve {{ d.q }} por {{ money(d.monto) }} sin impuestos. Dirección no la puede autorizar
+              hasta que vuelvas a darle tu visto bueno.
+            </p>
+            <label class="cm-campo">
+              <span>Qué hay que revisar</span>
+              <textarea pTextarea name="motivo" rows="3" maxlength="1000" required
+                        [ngModel]="dMotivo()" (ngModelChange)="dMotivo.set($event)"></textarea>
+            </label>
+            @if (errRev(); as e) {
+              <p class="cm-err" role="alert"><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</p>
+            }
+            <div class="cm-form-pie">
+              <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="cerrarDevolver()">Cancelar</button>
+              <button type="submit" pButton size="small" [disabled]="!motivoOk() || guardandoRev()">
+                {{ guardandoRev() ? 'Guardando…' : 'Devolver' }}
+              </button>
+            </div>
+          </form>
+        }
+      </p-dialog>
 
       <app-page-tabs [tabs]="tabsRD" />
       <app-page-tabs [tabs]="tabsComisiones" variant="underline" ariaLabel="Secciones de comisiones" />
+
+      <!-- [RD.C3.16] La catorcena como la maqueta que Edgar aprobó (2026-12-20), y [RD.C3.17] reducida a lo
+           mínimo (2026-12-22): en qué paso va, cuánto y a cuántos, lo que necesita a una persona, un botón y
+           una sola lista de a quién se le paga. Lo que el motor ya resolvió, el detalle por zona, lo que
+           faltó y el libro contra el motor quedan cerrados, con su conteo. -->
       <header class="cm-head">
         <div>
-          <h1>Comisiones de Ruta Directa</h1>
-          <p class="cm-sub">
-            Quincena de 14 días · la comisión va sobre el <strong>subtotal</strong>
-            y la compuerta la abre la <strong>venta total</strong>
-          </p>
-        </div>
-        <label class="cm-year">Año
-          <select [ngModel]="anio()" (ngModelChange)="anio.set(+$event); cargar()">
-            @for (y of anios; track y) { <option [value]="y">{{ y }}</option> }
-          </select>
-        </label>
-        <!-- [AUD.1] Regla P: la jerga de esta pantalla (umbral, markup sobre costo, los siete
-             motivos de no pago, los tres veredictos de costo) vive en el diccionario versionado.
-             Antes vivia en SIETE atributos title, o sea solo para quien tiene mouse. -->
-        <app-context-help topic="comisiones-rd" />
-        <!-- [AUD-CM.7] La edad de la venta de LA CORRIDA: solo en la nómina. En Bono por objetivo convivía
-             con la píldora de su propio mes y la pantalla decía «hace 6 d» y «ahora» a la vez. -->
-        @if (run(); as r) {
-          <app-freshness-pill measures="data" [since]="r.data_as_of" label="Venta medida"
-                              [staleAfterSec]="172800" />
-        }
-      </header>
-
-
-      @if (destacada(); as d) {
-        <section class="cm-answer" [class.abierta]="d.estado_calculo === 'en_curso'">
-          <div class="cm-answer-que">
-            <!-- ⛔ Miraba status, que viene NULL cuando el periodo no tiene corrida, asi que
-                 la quincena ABIERTA se anunciaba como "Lo que toca pagar". El estado del
-                 periodo lo dice estado_calculo, que para eso distingue los cuatro casos.
-                 (sin acentos graves: esto vive dentro de un template literal de JS) -->
-            <p class="cm-eyebrow">{{ d.estado_calculo === 'en_curso' ? 'Quincena en curso' : 'Lo que toca pagar' }}</p>
-            <p class="cm-answer-q">
-              Quincena {{ d.period_no }} <span class="cm-muted">· {{ rango(d) }}</span>
-            </p>
-            <p class="cm-answer-pie">
-              <!-- [RD.92] Una fecha de pago que ya paso no se anuncia en futuro: Q21 decia
-                   "Se paga el 24 oct" el 28, todavia en borrador. -->
-              @if (d.pay_date && pagoVencido(d)) {
-                <strong class="cm-neg">Debió pagarse el <span class="cm-mono">{{ dia(d.pay_date) }}</span></strong>
-                y sigue {{ etiquetaEstado(d) }} ·
-              } @else if (d.pay_date) { Se paga el <span class="cm-mono">{{ dia(d.pay_date) }}</span> · }
-              <!-- Sin corrida no hay nada "calculado": decia "calculada sin fecha", que afirma
-                   un calculo que no ocurrio. Los cuatro estados ya distinguen el caso. -->
-              @if (d.run_id) {
-                calculada {{ cuando(d.updated_at) }}
-                @if (d.origen) { <span class="cm-muted">· {{ etiquetaOrigen(d.origen) }}</span> }
-              } @else if (d.estado_calculo === 'en_curso') {
-                @if (proyectando()) {
-                  calculando cómo va…
-                } @else if (proyeccionFallo()) {
-                  <span class="cm-neg">no se pudo proyectar</span> · el periodo sigue abierto
-                } @else if (esProyeccion()) {
-                  <strong>acumulado</strong> de lo que va corrido · no es una corrida: cambia cada día
+          <p class="cm-eyebrow">Comisiones de ruta · {{ papel() }}</p>
+          <h1>
+            @if (sel(); as p) { Catorcena {{ p.period_no }} · {{ rangoLargo(p) }} }
+            @else { Comisiones de ruta }
+          </h1>
+          @if (sel(); as p) {
+            <p class="cm-sub">
+              @if (p.pay_date && pagoVencido(p)) {
+                <strong class="cm-neg">Debió pagarse el {{ diaLargo(p.pay_date) }}</strong> y sigue {{ etiquetaEstado(p) === 'borrador' ? 'en borrador' : etiquetaEstado(p) }}.
+              } @else if (p.pay_date) {
+                Se paga el {{ diaLargo(p.pay_date) }}.
+              }
+              @if (run(); as r) {
+                @if (esProyeccion()) {
+                  Sigue corriendo: esto es lo acumulado con la venta hasta el {{ diaLargo(r.data_as_of, false) }}, no lo que se va a pagar.
                 } @else {
-                  todavía corre
+                  Calculada con la venta al cierre del {{ diaLargo(r.data_as_of, false) }}.
                 }
-              } @else {
-                <span class="cm-neg">sin calcular</span>
               }
             </p>
-          </div>
-          <div>
-            <!-- [RD.92] Las cifras salen de cifrasDestacada(): en la quincena en curso son las de
-                 la proyeccion, que la fila del tablero no trae. Y un neto sin deduccion cargada
-                 se DECLARA: antes se leia "deducciones $0.00" como si alguien la hubiera puesto. -->
-            @if (cifrasDestacada(); as c) {
-              <p class="cm-eyebrow">{{ d.estado_calculo === 'en_curso' ? 'Neto acumulado' : 'Neto a pagar' }}</p>
-              <p class="cm-answer-monto">{{ money(c.neto) }}</p>
-              <!-- [AUD-CM.15] Con deducción medida en cero, «tras nómina $X − deducciones $0.00»
-                   repetía el neto de arriba con otro nombre. Se dice que no hubo deducción. -->
-              <p class="cm-answer-pie">
-                @if (c.neto == null && c.tras != null) {
-                  tras nómina {{ money(c.tras) }} ·
-                  <span class="cm-neg">neto sin medir: falta la deducción del supervisor</span>
-                } @else if (c.ded === 0) {
-                  ya con la nómina restada · sin deducciones del supervisor
-                } @else {
-                  tras nómina {{ money(c.tras) }} − deducciones {{ money(c.ded) }}
-                }
-              </p>
-            }
-          </div>
-          <p-tag [severity]="sev(d)" [value]="etiquetaEstado(d)" />
-        </section>
-      }
+          }
+        </div>
+        <div class="cm-head-der">
+          <span class="cm-year"><span id="cm-cat">Catorcena</span>
+            <p-select [options]="opCatorcena()" optionLabel="label" optionValue="value" [ngModel]="sel()?.period_id ?? null"
+                      (ngModelChange)="elegirPorId($event)" [disabled]="cargando() || !board().length" ariaLabelledBy="cm-cat"
+                      size="small" appendTo="body" />
+          </span>
+          <span class="cm-year"><span id="cm-anio">Año</span>
+            <p-select [options]="opAnio" optionLabel="label" optionValue="value" [ngModel]="anio()"
+                      (ngModelChange)="anio.set($event); cargar()" ariaLabelledBy="cm-anio" size="small" appendTo="body" />
+          </span>
+          <app-manual-link manual="comisiones" titulo="Pagar la catorcena" />
+          <app-context-help topic="comisiones-rd" />
+          @if (run(); as r) {
+            <app-freshness-pill measures="data" [since]="r.data_as_of" label="Venta medida" [staleAfterSec]="172800" />
+          }
+        </div>
+      </header>
 
-      @if (err()) { <p class="cm-err"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ err() }}</p> }
+      @if (err()) { <p class="cm-err" role="alert"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ err() }}</p> }
 
-      <!-- [AUD-A3] LA TIRA DEL ANO, que reemplaza al riel de 240-300 px de ancho.
-           Medido en prod el 2026-10-20: el riel mostraba 599 px de 1,757 -- el 34% -- y la
-           pantalla NUNCA decia cuantas quincenas habia, asi que nadie sabia que le faltaban 23.
-           Y los 240 px que se llevaba eran justo los que le faltaban a la tabla densa para
-           caber a 1366: "Nomina" quedaba cortada contra el borde.
-           La tira muestra las 27 de un golpe en 53 px de alto. El monto va como ALTURA DE
-           BARRA y no como texto: el numero exacto vive en el detalle, y lo que una tira tiene
-           que dar es el patron del ano. Con texto medimos 77 px y seguia scrolleando. -->
-      <div class="cm-tira" role="radiogroup" aria-label="Quincena">
-        <app-load-state
-          [loading]="cargando()" [isEmpty]="!board().length" [skeletonRows]="1"
-          emptyIcon="pi-calendar" emptyTitle="Sin quincenas"
-          [emptyHint]="'El calendario de ' + anio() + ' no tiene periodos cargados.'">
-          <div class="cm-tira-celdas">
-            @for (p of board(); track p.period_id) {
-              <button type="button" role="radio" class="cm-q"
-                      [class.sel]="sel()?.period_id === p.period_id"
-                      [class.hoy]="esHoy(p)" [class.fut]="esFutura(p)"
-                      [attr.aria-checked]="sel()?.period_id === p.period_id"
-                      [attr.tabindex]="sel()?.period_id === p.period_id ? 0 : -1"
-                      [title]="tituloQuincena(p)" (click)="elegir(p)">
-                <span class="cm-q-n">Q{{ p.period_no }}</span>
-                <!-- La barra es decoracion del dato, no el dato: el lector de pantalla recibe
-                     el monto por el title de arriba, que es texto de verdad. -->
-                <span class="cm-q-bar" aria-hidden="true"
-                      [style.height.px]="alturaBarra().get(p.period_id) ?? 1"></span>
-              </button>
-            }
-          </div>
-          <p class="cm-tira-pie">
-            {{ board().length }} quincenas ·
-            <b>{{ pagadas() }} pagadas</b> ·
-            {{ futuras().length }} por venir
-            @if (sinCalcular().length) { · <b class="cm-neg">{{ sinCalcular().length }} cerradas sin calcular</b> }
+      <app-load-state
+        [loading]="cargando()" [isEmpty]="!board().length" [skeletonRows]="3"
+        emptyIcon="pi-calendar" emptyTitle="Sin catorcenas"
+        [emptyHint]="'El calendario de ' + anio() + ' no tiene catorcenas cargadas.'">
+        @if (sinCalcular().length && sel()?.run_id) {
+          <p class="cm-micro cm-pendiente">
+            {{ sinCalcular().length === 1 ? 'Una catorcena cerró' : sinCalcular().length + ' catorcenas cerraron' }} sin calcular:
+            {{ listaSinCalcular() }}.
+            <button type="button" pButton severity="secondary" [text]="true" size="small" class="cm-enlinea" (click)="elegirPorId(sinCalcular()[0].period_id)">Abrir la primera</button>
           </p>
-        </app-load-state>
-      </div>
+        }
 
-      <div class="cm-split">
-        <section class="cm-detail">
+        <div class="cm-detail">
           @if (!sel()) {
-            <p class="cm-empty">Elige una quincena.</p>
+            <p class="cm-empty">Elige una catorcena.</p>
           } @else if (run(); as r) {
-            <!-- [RD.97] En lo acumulado de una quincena en curso, «no cerró» y «el dato no llegó
-                 completo» no son problemas: son lo que significa «en curso». Pintarlos en rojo
-                 como «No se puede aprobar» gritaba por el estado normal. Sólo queda lo que
-                 IMPEDIRÍA aprobarla al cerrar. -->
+            <!-- [RD.C3.17] Lo mínimo (Edgar, 2026-12-22: «interfaces más simples, que ocupen la menor cantidad
+                 de interacción humana y que se entiendan de manera simple»). Arriba sólo: en qué paso va,
+                 cuánto se paga y a cuántos, lo que necesita a una persona y un botón. Lo que el motor ya
+                 resolvió solo queda cerrado, con su conteo. -->
+            <p class="cm-paso-linea">
+              @if (pasoActual(); as p) {
+                <span class="cm-paso-n">Paso {{ p.n }} de 5</span> · <strong>{{ p.texto }}</strong>
+                @if (p.siguiente) { <span class="cm-muted">&ngsp;· Después: {{ p.siguiente }}</span> }
+              } @else {
+                <strong>Pagada</strong><span class="cm-muted">&ngsp;· no le falta nada</span>
+              }
+            </p>
+
             @if (bloqueantesVisibles(r).length) {
-              <div class="cm-gate bad">
+              <div class="cm-gate bad" role="alert">
                 <strong><i class="pi pi-ban" aria-hidden="true"></i>
-                  {{ esProyeccion() ? 'Al cerrar, esto impediría aprobarla' : 'No se puede aprobar' }}</strong>
+                  {{ esProyeccion() ? 'Al cerrar, esto impediría autorizarla' : 'No se puede autorizar' }}</strong>
                 <ul>@for (g of bloqueantesVisibles(r); track g.gate) { <li><b>{{ etiquetaGate(g.gate) }}</b>: {{ detalleGate(g.detalle) }}</li> }</ul>
               </div>
             }
-            @if (avisos(r).length) {
-              <div class="cm-gate warn">
-                <strong><i class="pi pi-exclamation-circle" aria-hidden="true"></i> Pasa, con reservas</strong>
-                <ul>@for (g of avisos(r); track g.gate) { <li><b>{{ etiquetaGate(g.gate) }}</b>: {{ detalleGate(g.detalle) }}</li> }</ul>
-              </div>
-            }
 
-            @if (esProyeccion()) {
-              <!-- [RD.65] El motor corrio sobre un periodo ABIERTO. La cifra es buena pero no
-                   es definitiva, y la pantalla lo dice ANTES de los numeros, no al pie.
-                   [RD.97] Decia «Proyeccion» y no lo es: es lo ACUMULADO, sin extrapolar. Con un
-                   tabulador escalonado eso importa: a media quincena casi toda ruta sigue bajo el
-                   primer escalon y sale en $0, y leido como proyeccion dice «nadie va a cobrar». -->
-              <p class="cm-proy">
-                <i class="pi pi-hourglass" aria-hidden="true"></i>
-                <span>
-                  <strong>Lo acumulado de la quincena en curso</strong>, con el dato hasta el
-                  {{ r.data_as_of ? dia(r.data_as_of) : '(sin medir)' }} — no es una proyección.
-                  El tabulador es escalonado: a media quincena casi toda ruta sigue debajo del
-                  primer escalón y sale en $0. Eso dice dónde va, no cuánto va a cobrar.
-                  Al cerrar, se calcula una sola vez como corrida.
-                </span>
-              </p>
-            }
-            <app-metric-strip [items]="kpis(r)" ariaLabel="Totales de la quincena" />
+            <app-metric-strip [items]="resumen()" ariaLabel="La catorcena en pocas cifras" />
 
-            <!-- [AUD-CM.10] «corrida hace N · origen» ya lo dice la tarjeta de arriba cuando es la misma quincena. -->
-            <p class="cm-proc">
-              dato hasta <b>{{ r.data_as_of ? dia(r.data_as_of) : 'sin medir' }}</b>
-              @if (esProyeccion()) {
-                · calculado {{ cuando(r.updated_at) }} · no es una corrida
-              } @else if (!netoYaArriba()) {
-                · corrida {{ cuando(r.updated_at) }}
-                @if (r.origen) { · origen {{ etiquetaOrigen(r.origen) }} }
-              }
-            </p>
-            <app-comisiones-reglas-faltantes vista="quincena" />
-
-            <!-- [RD.83] El ciclo deja de ser un dibujo. Los cuatro pasos estaban pintados como
-                 una lista explicativa y sólo el primero tenía botón: la pantalla CONTABA el
-                 trámite en vez de hacerlo. Medido contra prod el 2026-10-20: de 20 corridas,
-                 **0 tienen approved_at** — el paso de aprobar no se ha ejercido NUNCA, porque no
-                 había dónde apretarlo.
-
-                 ⛔ El acto se ofrece sólo cuando la máquina de estados del servidor lo permite
-                 (setStatus ya lo valida), y 'Aprobar' desaparece si hay compuertas que
-                 bloquean: una compuerta que se puede saltar es decorativa. -->
-            @if (!esProyeccion()) {
-              <section class="cm-actos" aria-label="Qué sigue con esta corrida">
-                <div class="cm-actos-txt">
-                  <p class="cm-eyebrow">{{ tituloActo(r) }}</p>
-                  <p class="cm-actos-dice">{{ explicaActo(r) }}</p>
-                  @if (selloAprobacion(r); as s) { <p class="cm-micro cm-muted">{{ s }}</p> }
-                </div>
-                <!-- [RD.101] (D6) Tres llaves: calcula Comercial, aprueba Dirección, paga Finanzas.
-                     Cada botón se ofrece a quien tiene SU llave; el servidor vuelve a decidir. -->
-                <!-- [AUD-CM.13] Corrida con veredicto de costo de antes de [RD.96]: no se ofrece
-                     Aprobar (proximoActo) y el acto que toca es recalcularla. -->
-                @if (costoRancio(r) && r.status === 'borrador' && puedeGestionar() && sel(); as p) {
-                  <div class="cm-actos-btns">
-                    <button type="button" class="cm-btn" [disabled]="recalculando()"
-                            (click)="recalcularDesde(p.period_id)">
-                      {{ recalculando() ? 'Recalculando…' : 'Recalcular Q' + (r.period?.period_no ?? '') }}
-                    </button>
-                  </div>
-                } @else if (actoPropio(r) || sePuedeAnularYo(r)) {
-                  <div class="cm-actos-btns">
-                    @if (actoPropio(r) === 'approve') {
-                      <button type="button" class="cm-btn" [disabled]="actuando()"
-                              (click)="confirmarActo(r, 'approve')">
-                        {{ actuando() ? 'Aprobando…' : 'Aprobar' }}
-                      </button>
-                    }
-                    @if (actoPropio(r) === 'pay') {
-                      <button type="button" class="cm-btn" [disabled]="actuando()"
-                              (click)="confirmarActo(r, 'pay')">
-                        {{ actuando() ? 'Marcando…' : 'Marcar pagada' }}
-                      </button>
-                    }
-                    @if (sePuedeAnularYo(r)) {
-                      <!-- [AUD-CM.17] Von Restorff: la destructiva va en rojo y apartada de la principal. -->
-                      <button type="button" class="cm-btn cm-btn--ghost cm-btn--anular" [disabled]="actuando()"
-                              (click)="confirmarActo(r, 'void')">Anular</button>
-                    }
-                  </div>
-                }
-                @if (porQueNoActuo(r); as motivo) {
-                  <p class="cm-micro cm-muted">{{ motivo }}</p>
-                }
-              </section>
-            }
-
-            @if (faltoDelPeriodo().length) {
-              <section class="cm-falto">
-                <div class="cm-falto-tit">
-                  <p class="cm-eyebrow">Lo que faltó</p>
-                  @if (acantilado(); as a) {
-                    <p class="cm-falto-grito">
-                      <strong>{{ a.beneficiario_nombre || ('Ruta ' + a.route_code) }}</strong>
-                      vendió <span class="cm-mono">{{ money(a.venta) }}</span> —
-                      le faltaron <strong class="cm-neg cm-mono">{{ money(a.escalon_falta) }}</strong>
-                      y cobró <strong class="cm-neg">$0</strong> en vez de
-                      <span class="cm-mono">{{ money(a.escalon_ganancia) }}</span>.
-                    </p>
-                  } @else {
-                    <!-- [AUD-CM.10] El total abre su desglose: era una caja y, aparte, una pestaña con lo mismo. -->
-                    <p class="cm-falto-grito">
-                      <button type="button" class="cm-link" (click)="tab.set('falto')">
-                        <strong>{{ faltoDelPeriodo().length }}</strong> ruta(s) con margen para subir de escalón
-                      </button>
-                    </p>
-                  }
-                  <p class="cm-muted cm-micro">
-                    El tabulador es <strong>escalonado</strong>: quedarse corto no paga «un poco
-                    menos», paga el escalón de abajo o <strong>cero</strong>.
-                    @if (enElTopeDelPeriodo()) {
-                      · {{ enElTopeDelPeriodo() }} ruta(s) ya están en el tope — ahí no hay nada que perseguir.
-                    }
-                  </p>
-                </div>
-                @if (oportunidadDelPeriodo()) {
-                  <div class="cm-falto-monto">
-                    <p class="cm-eyebrow">Estuvo al alcance</p>
-                    <p class="cm-answer-monto">{{ money(oportunidadDelPeriodo()) }}</p>
-                    <p class="cm-answer-pie">con menos de $5,000 más de venta</p>
-                  </div>
-                }
-              </section>
-            }
-
-            <app-segmented [options]="pestanas()" [value]="tab()" (valueChange)="tab.set($event)"
-                           ariaLabel="Qué se está viendo" />
-
-            @if (tab() === 'falto') {
-              <div class="cm-table-wrap">
-                <table class="surf-table surf-table--plain surf-table--sticky">
-                  <thead><tr>
-                    <th>Ruta</th><th>Chofer</th>
-                    <th class="comm-num">Vendió</th><th class="comm-num">% tabulador</th>
-                    <th class="comm-num">Siguiente escalón</th><th class="comm-num">Le faltó</th>
-                    <th class="comm-num">Habría ganado</th>
-                    <th>Bono al alcance</th><th></th>
-                  </tr></thead>
-                  <tbody>
-                    @for (f of faltoDelPeriodo(); track f.route_code) {
-                      <tr [class.cm-fila-grito]="f.cercania === 'sin_cobrar_por_poco'">
-                        <td class="comm-num">{{ f.route_code }}</td>
-                        <td class="cm-name">{{ f.beneficiario_nombre || '—' }}</td>
-                        <td class="comm-num cm-mono">{{ money(f.venta) }}</td>
-                        <td class="comm-num">{{ f.pct_aplicado != null ? (pct(f.pct_aplicado) + '%') : '—' }}</td>
-                        <td class="comm-num cm-muted">
-                          {{ money(f.escalon_umbral) }}
-                          @if (f.escalon_pct != null) { <span class="cm-micro">· {{ pct(f.escalon_pct) }}%</span> }
-                        </td>
-                        <td class="comm-num is-strong cm-neg">{{ money(f.escalon_falta) }}</td>
-                        <td class="comm-num is-strong">{{ money(f.escalon_ganancia) }}</td>
-                        <td class="cm-micro cm-muted">
-                          @if (f.bono_nombre) {
-                            {{ f.bono_nombre }} {{ money(f.bono_monto) }}
-                            <span class="cm-neg">(faltan {{ money(f.bono_falta) }})</span>
-                          } @else { — }
-                        </td>
-                        <td><p-tag [severity]="sevCercania(f.cercania)" [value]="etiquetaCercania(f.cercania)" /></td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-              <p class="cm-warn">
-                <i class="pi pi-info-circle" aria-hidden="true"></i>
-                <span>
-                  <strong>«Habría ganado» mantiene el subtotal fijo</strong> y sólo mueve el
-                  porcentaje: es el <em>piso</em> de lo que se habría ganado, no una proyección —
-                  vender más también subiría el subtotal. Se queda corto a propósito: una pantalla
-                  que promete de más sobre el sueldo de alguien se deja de leer a la segunda vez.
-                </span>
-              </p>
-            } @else if (tab() === 'contraste') {
-              <div class="cm-table-wrap">
-                <table class="surf-table surf-table--plain surf-table--sticky">
-                  <thead><tr>
-                    <th>Ruta</th><th>Chofer</th>
-                    <th class="comm-num">Venta libro</th><th class="comm-num">Venta motor</th>
-                    <th class="comm-num">Días</th>
-                    <th class="comm-num">Pagó el libro</th><th class="comm-num">Pagaría el motor</th>
-                    <th class="comm-num">Δ</th><th>Veredicto</th>
-                  </tr></thead>
-                  <tbody>
-                    @for (c of contrasteDelPeriodo(); track c.route_code) {
-                      <tr>
-                        <td class="comm-num">{{ c.route_code }}</td>
-                        <td class="cm-name">{{ c.beneficiario_nombre || '—' }}</td>
-                        <td class="comm-num cm-muted">{{ money(c.libro_venta) }}</td>
-                        <td class="comm-num cm-muted">{{ money(c.motor_venta) }}</td>
-                        <td class="comm-num" [class.cm-corta]="c.dias_esperados !== null && c.dias_con_venta !== null && c.dias_con_venta < c.dias_esperados">
-                          {{ c.dias_con_venta !== null ? (c.dias_con_venta + ' / ' + (c.dias_esperados ?? '?')) : '—' }}
-                        </td>
-                        <td class="comm-num">{{ money(c.libro_a_pagar) }}</td>
-                        <td class="comm-num">{{ money(c.motor_a_pagar) }}</td>
-                        <td class="comm-num is-strong" [class.cm-neg]="(c.delta_a_pagar ?? 0) < 0">
-                          {{ c.delta_a_pagar !== null ? money(c.delta_a_pagar) : '—' }}
-                        </td>
-                        <td class="cm-nota">
-                          <p-tag [severity]="sevContraste(c.veredicto)" [value]="etiquetaVeredictoContraste(c.veredicto)" />
-                          @if (c.causa && c.causa !== 'sin_explicar') {
-                            <span class="cm-muted cm-micro"> · {{ etiquetaCausa(c.causa) }}</span>
-                          }
-                        </td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-              <p class="cm-warn">
-                <i class="pi pi-info-circle" aria-hidden="true"></i>
-                <span>
-                  <strong>Esto no es nómina: es una simulación.</strong> El motor corre en modo vista
-                  previa sobre la misma quincena y no deja corrida. Lo que se pagó es la pestaña
-                  <em>Choferes</em>; esto dice qué habría pasado si hubiera pagado el motor.
-                  <strong>El veredicto lo emite el servidor</strong>, no esta pantalla.
-                </span>
-              </p>
-            } @else if (tab() === 'supervisor') {
-              <div class="cm-table-wrap">
-                <table class="surf-table surf-table--plain surf-table--sticky">
-                  <thead><tr>
-                    <th>Supervisor</th><th>Zona</th><th>Rutas</th>
-                    <th class="comm-num">Comisión</th><th class="comm-num">Bonos</th><th class="comm-num">Tras nómina</th>
-                  </tr></thead>
-                  <tbody>
-                    @for (s of supervisores(); track s.clave) {
-                      <tr>
-                        <td class="cm-name">{{ s.nombre }}</td>
-                        <td class="cm-muted">{{ s.zona || '—' }}</td>
-                        <td class="cm-mono cm-micro">{{ s.rutas.join(' · ') }}</td>
-                        <td class="comm-num">{{ money(s.comision) }}</td>
-                        <td class="comm-num">{{ s.bonos ? money(s.bonos) : '—' }}</td>
-                        <td class="comm-num is-strong">{{ money(s.trasNomina) }}</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-              <!-- [AUD-A] El span NO es decorativo. La clase cm-warn es display:flex en fila con
-                   flex-wrap:nowrap, asi que CADA nodo de texto y CADA strong o em suelto se
-                   vuelve un item flex propio. Sin el span, esta nota se pintaba como CINCO
-                   columnas con la frase entrelazada entre ellas, ilegible. Medido en prod el
-                   2026-10-20: los hijos quedaban en x=577 (persona) y x=909 (contribucion)
-                   sobre un ancho de 926 px. Las otras cuatro notas de esta pantalla si traian
-                   su span; esta era la unica sin el, y por eso era la unica rota. -->
-              <p class="cm-warn">
-                <i class="pi pi-info-circle" aria-hidden="true"></i>
-                <span>
-                  La deducción del supervisor es por <strong>persona</strong> y agregada sobre sus rutas, no por
-                  ruta: por eso estas filas traen lo suyo <em>tras nómina</em> y el neto del periodo ya la resta
-                  arriba. El total descontado de la quincena es {{ money(run()?.total_deduccion) }}.
-                </span>
-              </p>
-            } @else if (tab() === 'fuera') {
-              <div class="cm-table-wrap">
-                <table class="surf-table surf-table--plain surf-table--sticky">
-                  <thead><tr><th>Ruta</th><th>Por qué no comisiona</th><th class="comm-num">Subtotal</th></tr></thead>
-                  <tbody>
-                    @for (l of fuera(); track l.route_code) {
-                      <tr>
-                        <td class="comm-num">{{ l.route_code }}</td>
-                        <td>
-                          <!-- [RD.103.5] Una vecinal fuera del universo NO «no es ruta de camión»: comisiona
-                               con su tabulador y le falta el alta. La etiqueta vieja afirmaba una exclusión
-                               que ya no existe (Edgar, 2026-11-04, captura de Q22). -->
-                          @if (vecinalSinAlta(l)) {
-                            <p-tag severity="warn" value="vecinal: falta darla de alta" />
-                            @if (puedeGestionar()) {
-                              <a class="cm-link cm-micro" routerLink="/comercial/comisiones/quien-cobra" [queryParams]="{ alta: l.route_code }">Darla de alta</a>
+            @if (porDecidir().length) {
+              <section class="cm-sec" aria-labelledby="cm-decide-tit">
+                <h2 class="cm-sec-tit" id="cm-decide-tit">
+                  Falta decidir {{ porDecidir().length === 1 ? 'una cosa' : porDecidir().length + ' cosas' }}
+                </h2>
+                <ul class="cm-avisos">
+                  @for (a of porDecidir(); track a.clave) {
+                    <li class="cm-aviso">
+                      <div class="cm-av-txt">
+                        <p class="cm-aviso-tit">{{ a.titulo }}</p>
+                        <p class="cm-aviso-dice">{{ a.explica }}</p>
+                      </div>
+                      @if (a.acciones.length) {
+                        <div class="cm-aviso-btns">
+                          @for (x of a.acciones; track x.texto) {
+                            @if (x.ruta) {
+                              <a pButton severity="secondary" [text]="true" size="small" [routerLink]="x.ruta" [queryParams]="x.query ?? null">{{ x.texto }}</a>
+                            } @else {
+                              <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="accionDeAviso(x)">{{ x.texto }}</button>
                             }
-                          } @else {
-                            <p-tag severity="secondary" [value]="etiquetaVeredicto(l.motivo_no_pago)" />
                           }
-                        </td>
-                        <td class="comm-num">{{ l.subtotal != null ? money(l.subtotal) : '—' }}</td>
-                      </tr>
-                    }
-                  </tbody>
-                </table>
-              </div>
-              <p class="cm-warn">
-                <i class="pi pi-info-circle" aria-hidden="true"></i>
-                Estas rutas <strong>venden y no cobraron en esta corrida</strong>. Salen con su motivo
-                para que la ausencia sea una decisión y no un descuido.
-                @if (vecinalesSinAlta() > 0) {
-                  Las <strong>vecinales sí comisionan</strong>, con el tabulador vecinal: cobran cuando la
-                  ruta está en <em>Quién cobra</em> con su chofer, supervisor y nómina, y hay un tabulador
-                  vecinal vigente. Esta corrida ya está calculada: el alta cuenta en la siguiente que se
-                  calcule, y entra en ella si su «activo desde» cae dentro del periodo.
-                }
+                        </div>
+                      }
+                    </li>
+                  }
+                </ul>
+              </section>
+            } @else if (!esProyeccion() && r.status === 'borrador') {
+              <p class="cm-nada">
+                <i class="pi pi-check-circle" aria-hidden="true"></i>
+                No hay nada que decidir: todas las rutas quedaron calculadas.
               </p>
-            } @else {
-              <!-- [AUD-CM.13] Con el veredicto rancio la leyenda afirmaba «no hay costo» al lado
-                   de una columna Markup llena: se calla y lo dice el bloque de actos. -->
-              @if (run() && costoRancio(run()!)) {
-                <p class="cm-muted cm-micro cm-comun">
-                  Procedencia del costo <strong>sin medir</strong> en esta corrida: se calculó con un
-                  motor que la marcaba «sin costo» aunque el costo sí estaba. Recalcúlala para verla.
-                </p>
-              } @else if (costoComun(); as cc) {
-                @if (cc !== 'dos_fuentes') {
-                  <p class="cm-muted cm-micro cm-comun">
-                    Las {{ choferes().length }} rutas: <strong>{{ etiquetaCosto(cc) }}</strong> — {{ tipCosto(cc) }}
-                  </p>
+            }
+
+            <!-- [RD.83] [RD.101] [RD.C3.14] Un solo botón: el acto que toca y que esta persona puede hacer. -->
+            @if (!esProyeccion()) {
+              <section class="cm-acto" aria-label="Qué sigue con esta catorcena">
+                @if (costoRancio(r) && r.status === 'borrador' && puedeGestionar() && sel(); as p) {
+                  <button type="button" pButton class="cm-grande" [disabled]="recalculando()" (click)="recalcularDesde(p.period_id)">
+                    {{ recalculando() ? 'Recalculando…' : 'Recalcular la catorcena ' + (r.period?.period_no ?? '') }}
+                  </button>
+                } @else if (actoPropio(r) === 'review') {
+                  <button type="button" pButton class="cm-grande" [disabled]="guardandoRev()" (click)="confirmarVistoBueno(r)">
+                    {{ guardandoRev() ? 'Guardando…' : 'Dar visto bueno y enviar a Dirección' }}
+                  </button>
+                } @else if (actoPropio(r) === 'approve') {
+                  <button type="button" pButton class="cm-grande" [disabled]="actuando()" (click)="confirmarActo(r, 'approve')">
+                    {{ actuando() ? 'Autorizando…' : (generacion()?.run_id === r.id && generacion()?.genera ? 'Autorizar y generar las solicitudes' : 'Autorizar') }}
+                  </button>
+                } @else if (actoPropio(r) === 'pay') {
+                  <button type="button" pButton class="cm-grande" [disabled]="actuando()" (click)="confirmarActo(r, 'pay')">
+                    {{ actuando() ? 'Marcando…' : 'Marcar pagada' }}
+                  </button>
                 }
-              }
+                <div class="cm-acto-txt">
+                  @if (selloRevision(r); as s) { <p class="cm-micro">{{ s }}</p> }
+                  @if (selloAprobacion(r); as s) { <p class="cm-micro cm-muted">{{ s }}</p> }
+                  @if (porQueNoActuo(r); as motivo) { <p class="cm-micro cm-muted">{{ motivo }}</p> }
+                  @if (revisionFallo()) {
+                    <p class="cm-micro cm-muted">No se pudo leer la revisión de Prevención. Vuelve a abrir la catorcena.</p>
+                  }
+                  @if (puedeDevolver(r)) {
+                    <button type="button" pButton severity="secondary" [text]="true" size="small" class="cm-enlinea" [disabled]="guardandoRev()" (click)="abrirDevolver(r)">
+                      ¿Algo está mal? Devolverla con un motivo
+                    </button>
+                  }
+                </div>
+              </section>
+            }
+
+            <!-- [RD.C3.19] La puerta a Solicitudes, que ya no tiene pestaña: va siempre, haya o no tecleadas. -->
+            @if (sel()?.run_id && sel(); as p) {
+              <p class="cm-nota-linea cm-sol">
+                <strong>Solicitudes de gasto.</strong>
+                @if (tecleadas(); as n) { Prevención ya tecleó {{ n }} de esta catorcena. }
+                <a pButton severity="secondary" [text]="true" size="small" class="cm-enlinea" routerLink="/comercial/comisiones/solicitudes" [queryParams]="{ catorcena: p.period_id }">{{ tecleadas() ? 'Compararlas y decidir a dónde va cada una' : 'Ver cuáles pediría la Suite y a dónde va cada una' }}</a>
+              </p>
+            }
+
+            <section class="cm-sec" id="cmx-a-quien" aria-labelledby="cm-aquien-tit" tabindex="-1">
+              <h2 class="cm-sec-tit" id="cm-aquien-tit">A quién se le paga</h2>
               <div class="cm-table-wrap dt-scope">
-                <!--
-                  [RD.UI.2] DESIGN O.4 -- la nomina de la quincena: 12 columnas por ruta. Era
-                  una <table> cruda, asi que el sticky y la columna congelada ya los daba el
-                  CSS de surf-table, pero el TECLADO no: sin p-table no hay pSelectableRow, y
-                  esta es justo la tabla que alguien recorre renglon por renglon para verificar
-                  a quien se le paga. Ahora da flechas, Home/End y roving tabindex.
-                  min-width declarado: la compuerta de tablas densas la tenia marcada como la
-                  peor del repo (12 columnas sin decir que hace en un telefono).
-                -->
-                <p-table [value]="choferes()" dataKey="route_code" size="small" [rowHover]="true"
-                         selectionMode="single" [(selection)]="filaSel" (onRowSelect)="abrirDesglose($event.data)"
-                         class="dt-stack surf-table surf-table--plain surf-table--sticky surf-table--frozen-first"
-                         [tableStyle]="{ 'min-width': '78rem' }">
+                <p-table [value]="aQuien()" dataKey="clave" size="small" [rowHover]="true"
+                         selectionMode="single" (onRowSelect)="abrirDePago($event.data)"
+                         [customSort]="true" (sortFunction)="ordenar($event)"
+                         class="dt-stack surf-table surf-table--plain surf-table--frozen-first">
                   <ng-template #header>
                     <tr>
-                      <th scope="col">Ruta</th><th scope="col">Chofer</th><th scope="col" class="comm-num">Días</th>
-                      <th scope="col" class="comm-num">Subtotal</th><th scope="col" class="comm-num">Venta</th><th scope="col" class="comm-num">% chofer</th>
-                      <th scope="col" class="comm-num">Markup</th><th scope="col" class="comm-num">Comisión</th><th scope="col" class="comm-num">Bonos</th>
-                      <th scope="col" class="comm-num">Nómina</th><th scope="col" class="comm-num">A pagar</th><th scope="col">Procedencia</th>
+                      <th scope="col" pSortableColumn="nombre">Quién cobra <p-sort-icon field="nombre" /></th>
+                      <th scope="col" pSortableColumn="rutas">Ruta <p-sort-icon field="rutas" /></th>
+                      <th scope="col" pSortableColumn="zona">Zona <p-sort-icon field="zona" /></th>
+                      <th scope="col" class="comm-num" pSortableColumn="aPagar">A pagar <p-sort-icon field="aPagar" /></th>
                     </tr>
                   </ng-template>
-                  <ng-template #body let-l>
-                    <tr [pSelectableRow]="l" [class.muted]="!!l.motivo_no_pago">
-                      <td role="cell" data-label="Ruta" class="comm-num">{{ l.route_code }}</td>
-                      <td role="cell" data-label="Chofer" class="cm-name">
-                        @if (l.beneficiario_nombre) { {{ l.beneficiario_nombre }} }
-                        @else { <span class="cm-muted">sin chofer en «Quién cobra»</span> }
+                  <ng-template #body let-p>
+                    <tr [pSelectableRow]="p">
+                      <td role="cell" data-label="Quién cobra" class="cm-name">
+                        <span>@if (p.nombre) { {{ p.nombre }} } @else { <span class="cm-neg">sin chofer</span> }
+                        @if (p.esSupervisor) { <span class="cm-muted cm-micro">· supervisor</span> }</span>
                       </td>
-                      <td role="cell" data-label="Días" class="comm-num" [class.cm-corta]="diasCortos(l)" [title]="tipDias(l)">
-                        {{ l.dias_con_venta != null ? (l.dias_con_venta + ' / ' + (l.dias_esperados ?? '?')) : '—' }}
-                      </td>
-                      <td role="cell" data-label="Subtotal" class="comm-num">{{ l.subtotal != null ? money(l.subtotal) : '—' }}</td>
-                      <td role="cell" data-label="Venta" class="comm-num cm-muted">{{ l.venta != null ? money(l.venta) : '—' }}</td>
-                      <!-- [AUD-CM.12] Era el % del TABULADOR (5) en la fila del chofer, que cobra 4:
-                           el otro 1 es del supervisor. Ahora la celda dice lo que cobra el chofer. -->
-                      <td role="cell" data-label="% chofer" class="comm-num" [title]="tipPctChofer(l)">{{ pctChofer(l) != null ? (pct(pctChofer(l)) + '%') : '—' }}</td>
-                      <td role="cell" data-label="Markup" class="comm-num cm-muted" [title]="tipMarkup(l)">
-                        {{ l.markup_sobre_costo_pct != null ? (pct(l.markup_sobre_costo_pct) + '%') : '—' }}
-                      </td>
-                      <td role="cell" data-label="Comisión" class="comm-num">{{ money(l.comision) }}</td>
-                      <td role="cell" data-label="Bonos" class="comm-num" [title]="bonosTip(l)">{{ l.bonos ? money(l.bonos) : '—' }}</td>
-                      <!-- [AUD-CM.11] La nómina es un descuento normal, no un error: sin rojo. -->
-                      <td role="cell" data-label="Nómina" class="comm-num cm-muted"
-                          [title]="l.deduccion_status === 'tope_piso' ? ('La nómina mandaba descontar ' + money(l.nomina_banco) + ' y sólo alcanzó ' + money(nominaAplicada(l)) + ': el pago llegó a cero.') : ''">
-                        {{ nominaAplicada(l) ? ('−' + money(nominaAplicada(l))) : '—' }}
-                      </td>
-                      <td role="cell" data-label="A pagar" class="comm-num is-strong">{{ l.motivo_no_pago ? '—' : money(l.a_pagar) }}</td>
-                      <td role="cell" data-label="Procedencia" class="cm-nota">
-                        @if (l.motivo_no_pago) { <p-tag severity="warn" [value]="etiquetaVeredicto(l.motivo_no_pago)" /> }
-                        <!-- [RD.C1.0b] El title no alcanza: sin mouse no existe. La etiqueta dice
-                             cuánta nómina quedó sin descontar, con su monto. -->
-                        @if (l.deduccion_status === 'tope_piso') {
-                          <p-tag severity="warn" [value]="'nómina sin descontar ' + money(nominaSinAplicar(l))" />
-                        }
-                        @if (l.dias_multifuente) {
-                          <!-- [AUD.1] El span existia SOLO para colgar un title con la
-                               definicion de «corte». Esa definicion ya vive en el diccionario
-                               (topico comisiones-rd), que si se alcanza sin mouse. -->
-                          <p-tag severity="secondary" value="corte" />
-                        }
-                        @if (l.costo_veredicto && l.costo_veredicto !== 'dos_fuentes' && l.costo_veredicto !== costoComun()) {
-                          <span [title]="tipCosto(l.costo_veredicto)">
-                            <p-tag [severity]="l.costo_veredicto === 'sin_costo' ? 'warn' : 'secondary'"
-                                   [value]="etiquetaCosto(l.costo_veredicto)" />
-                          </span>
-                        }
-                      </td>
+                      <td role="cell" data-label="Ruta" class="cm-mono">{{ p.rutas }}</td>
+                      <td role="cell" data-label="Zona">{{ p.zona }}</td>
+                      <td role="cell" data-label="A pagar" class="comm-num is-strong">{{ money(p.aPagar) }}</td>
                     </tr>
                   </ng-template>
                   <ng-template #footer>
-                    <tr>
-                      <td colspan="3">{{ pagan() }} de {{ choferes().length }} pagan</td>
-                      <td class="comm-num">{{ money(sumCh('subtotal')) }}</td>
-                      <td class="comm-num">{{ money(sumCh('venta')) }}</td>
-                      <td></td><td></td>
-                      <td class="comm-num">{{ money(sumCh('comision')) }}</td>
-                      <td class="comm-num">{{ money(sumCh('bonos')) }}</td>
-                      <td class="comm-num cm-muted">−{{ money(sumChNominaAplicada()) }}</td>
-                      <td class="comm-num is-strong">{{ money(sumCh('a_pagar')) }}</td>
-                      <td></td>
+                    <tr class="cm-total">
+                      <td colspan="3">Total · {{ aQuien().length }} {{ aQuien().length === 1 ? 'renglón' : 'renglones' }}</td>
+                      <td class="comm-num is-strong" data-label="A pagar">{{ money(totalAQuien()) }}</td>
                     </tr>
                   </ng-template>
                 </p-table>
               </div>
+              <p class="cm-micro cm-muted">Toca a un chofer para ver por qué cobra lo que cobra, hasta el ticket.</p>
+            </section>
+
+            @if (resueltos().length) {
+              <details class="cm-mas">
+                <summary>{{ resueltos().length === 1 ? 'Un aviso que no pide' : resueltos().length + ' avisos que no piden' }} decidir nada</summary>
+                <ul class="cm-avisos">
+                  @for (a of resueltos(); track a.clave) {
+                    <li class="cm-aviso">
+                      <div class="cm-av-txt">
+                        <p class="cm-aviso-tit">{{ a.titulo }}</p>
+                        <p class="cm-aviso-dice">{{ a.explica }}</p>
+                      </div>
+                      @if (a.acciones.length) {
+                        <div class="cm-aviso-btns">
+                          @for (x of a.acciones; track x.texto) {
+                            @if (x.ruta) {
+                              <a pButton severity="secondary" [text]="true" size="small" [routerLink]="x.ruta" [queryParams]="x.query ?? null">{{ x.texto }}</a>
+                            } @else {
+                              <button type="button" pButton severity="secondary" [text]="true" size="small" (click)="accionDeAviso(x)">{{ x.texto }}</button>
+                            }
+                          }
+                        </div>
+                      }
+                    </li>
+                  }
+                </ul>
+              </details>
             }
-            <!-- [RD.111] Clic (o Enter) en un chofer: por qué cobra lo que cobra, del total al
-                 renglón del ticket. Ventana y no cajón: adentro van tres tablas anidadas. -->
+
+            @if (fuera().length) {
+              <details class="cm-mas">
+                <summary>{{ fuera().length }} {{ fuera().length === 1 ? 'ruta vende y no entra' : 'rutas venden y no entran' }} al cálculo</summary>
+                <div class="cm-table-wrap dt-scope">
+                  <p-table [value]="fuera()" dataKey="route_code" size="small" [customSort]="true" (sortFunction)="ordenar($event)"
+                           class="dt-stack surf-table surf-table--plain">
+                    <ng-template #header>
+                      <tr>
+                        <th scope="col" pSortableColumn="route_code">Ruta <p-sort-icon field="route_code" /></th>
+                        <th scope="col" pSortableColumn="motivo_no_pago">Por qué no comisiona <p-sort-icon field="motivo_no_pago" /></th>
+                        <th scope="col" class="comm-num" pSortableColumn="subtotal">Subtotal sin impuestos <p-sort-icon field="subtotal" /></th>
+                      </tr>
+                    </ng-template>
+                    <ng-template #body let-l>
+                      <tr>
+                        <td role="cell" data-label="Ruta">{{ l.route_code }}</td>
+                        <td role="cell" data-label="Por qué no comisiona">
+                          @if (vecinalSinAlta(l)) {
+                            vecinal: falta darla de alta
+                            @if (puedeGestionar()) {
+                              · <a pButton severity="secondary" [text]="true" size="small" class="cm-enlinea" routerLink="/comercial/comisiones/quien-cobra" [queryParams]="{ alta: l.route_code }">Darla de alta</a>
+                            }
+                          } @else { {{ etiquetaVeredicto(l.motivo_no_pago) }} }
+                        </td>
+                        <td role="cell" data-label="Subtotal sin impuestos" class="comm-num">{{ l.subtotal != null ? money(l.subtotal) : '—' }}</td>
+                      </tr>
+                    </ng-template>
+                    <ng-template #footer>
+                      <tr class="cm-total">
+                        <td colspan="2">Total · {{ fuera().length }} {{ fuera().length === 1 ? 'ruta' : 'rutas' }}</td>
+                        <td class="comm-num" data-label="Subtotal sin impuestos">{{ money(sumar(fuera(), 'subtotal')) }}</td>
+                      </tr>
+                    </ng-template>
+                  </p-table>
+                </div>
+              </details>
+            }
+
+            <details class="cm-mas">
+              <summary>Detalle por zona</summary>
+              @for (z of zonas(); track z.clave) {
+                <h3 class="cm-sub-tit">{{ z.titulo }}</h3>
+                <div class="cm-table-wrap dt-scope">
+                  <p-table [value]="z.lineas" dataKey="route_code" size="small" [rowHover]="true"
+                           selectionMode="single" (onRowSelect)="abrirDesglose($event.data)"
+                           [customSort]="true" (sortFunction)="ordenar($event)"
+                           class="dt-stack surf-table surf-table--plain surf-table--frozen-first">
+                    <ng-template #header>
+                      <tr>
+                        <th scope="col" pSortableColumn="route_code">Ruta <p-sort-icon field="route_code" /></th>
+                        <th scope="col" pSortableColumn="beneficiario_nombre">Quién cobra <p-sort-icon field="beneficiario_nombre" /></th>
+                        <th scope="col" class="comm-num" pSortableColumn="subtotal">Subtotal sin impuestos <p-sort-icon field="subtotal" /></th>
+                        <th scope="col" class="comm-num" pSortableColumn="comision">Comisión y bonos <p-sort-icon field="comision" /></th>
+                        <th scope="col" class="comm-num">Menos lo cobrado en nómina</th>
+                        <th scope="col" class="comm-num" pSortableColumn="a_pagar">A pagar <p-sort-icon field="a_pagar" /></th>
+                        <th scope="col" class="comm-num" pSortableColumn="dias_con_venta">Días con venta <p-sort-icon field="dias_con_venta" /></th>
+                      </tr>
+                    </ng-template>
+                    <ng-template #body let-l>
+                      <tr [pSelectableRow]="l" [class.muted]="!!l.motivo_no_pago">
+                        <td role="cell" data-label="Ruta">{{ l.route_code }}</td>
+                        <td role="cell" data-label="Quién cobra" class="cm-name">
+                          @if (l.beneficiario_nombre) { {{ l.beneficiario_nombre }} } @else { <span class="cm-neg">sin chofer</span> }
+                        </td>
+                        <td role="cell" data-label="Subtotal sin impuestos" class="comm-num">{{ l.subtotal != null ? money(l.subtotal) : '—' }}</td>
+                        <td role="cell" data-label="Comisión y bonos" class="comm-num">{{ money(comisionYBonos(l)) }}</td>
+                        <td role="cell" data-label="Menos lo cobrado en nómina" class="comm-num cm-muted">
+                          {{ !l.motivo_no_pago && nominaAplicada(l) ? ('−' + money(nominaAplicada(l))) : '—' }}
+                        </td>
+                        <td role="cell" data-label="A pagar" class="comm-num is-strong">{{ money(l.motivo_no_pago ? 0 : l.a_pagar) }}</td>
+                        <td role="cell" data-label="Días con venta" class="comm-num" [class.cm-corta]="diasCortos(l)">
+                          {{ diasTxt(l) }}
+                        </td>
+                      </tr>
+                    </ng-template>
+                    <ng-template #footer>
+                      <tr class="cm-total">
+                        <td colspan="2">Total · {{ z.lineas.length }} {{ z.lineas.length === 1 ? 'ruta' : 'rutas' }}</td>
+                        <td class="comm-num" data-label="Subtotal sin impuestos">{{ money(z.subtotal) }}</td>
+                        <td class="comm-num" data-label="Comisión y bonos">{{ money(z.comisionYBonos) }}</td>
+                        <td class="comm-num cm-muted" data-label="Menos lo cobrado en nómina">{{ z.nomina ? '−' + money(z.nomina) : '—' }}</td>
+                        <td class="comm-num is-strong" data-label="A pagar">{{ money(z.aPagar) }}</td>
+                        <td></td>
+                      </tr>
+                    </ng-template>
+                  </p-table>
+                </div>
+              }
+            </details>
+
+              <!-- [RD.C3.15] Lo que generó la autorización: una solicitud de gasto por zona y tipo. -->
+              @if (generacion(); as g) {
+                @if (g.run_id === r.id && g.solicitudes.length) {
+                  <section class="cm-sec cm-gen" aria-labelledby="cm-gen-tit">
+                    <div class="cm-sec-cab">
+                      <div>
+                        <h2 class="cm-sec-tit" id="cm-gen-tit">Solicitudes de gasto que generó la autorización</h2>
+                        <p class="cm-actos-dice">{{ resumenGeneracion(g) }}. Lo que no se generó lo teclea Prevención en Kepler, como antes.</p>
+                      </div>
+                      <div class="cm-actos-btns">
+                        <button type="button" pButton severity="secondary" [text]="true" size="small" [disabled]="cargandoGen()"
+                                (click)="cargarGeneracion(g.run_id)">{{ cargandoGen() ? 'Leyendo…' : 'Actualizar' }}</button>
+                        @if (hayQueReintentar(g) && puedeAprobar()) {
+                          <button type="button" pButton size="small" [disabled]="reintentando()"
+                                  (click)="reintentarGeneracion(g.run_id)">{{ reintentando() ? 'Pidiendo…' : 'Reintentar las que fallaron' }}</button>
+                        }
+                      </div>
+                    </div>
+                    <p-table [value]="g.solicitudes" dataKey="id" size="small"
+                             [customSort]="true" (sortFunction)="ordenar($event)"
+                             class="dt-stack surf-table surf-table--plain">
+                      <ng-template #header>
+                        <tr>
+                          <th scope="col" pSortableColumn="group_key">Zona y tipo <p-sort-icon field="group_key" /></th>
+                          <th scope="col" pSortableColumn="sucursal">Sucursal <p-sort-icon field="sucursal" /></th>
+                          <th scope="col" pSortableColumn="renglones" class="comm-num">Renglones <p-sort-icon field="renglones" /></th>
+                          <th scope="col" pSortableColumn="total" class="comm-num">Total sin impuestos <p-sort-icon field="total" /></th>
+                          <th scope="col">Qué pasó</th>
+                        </tr>
+                      </ng-template>
+                      <ng-template #body let-s>
+                        <tr>
+                          <td role="cell" data-label="Zona y tipo">{{ rotuloGrupo(s.group_key) }}</td>
+                          <td role="cell" data-label="Sucursal">{{ s.sucursal ? (s.sucursal | sucursal) : '—' }}</td>
+                          <td role="cell" data-label="Renglones" class="comm-num">{{ s.renglones }}</td>
+                          <td role="cell" data-label="Total sin impuestos" class="comm-num">{{ money(s.total) }}</td>
+                          <td role="cell" data-label="Qué pasó" class="cm-nota">
+                            <p-tag [value]="estadoGenerada(s).texto" [severity]="estadoGenerada(s).tono" />
+                            @if (s.motivo) { <p class="cm-micro cm-muted">{{ s.motivo }}</p> }
+                          </td>
+                        </tr>
+                      </ng-template>
+                      <ng-template #footer>
+                        <tr class="cm-total">
+                          <td colspan="3">Total de las {{ g.solicitudes.length }} zonas y tipos</td>
+                          <td class="comm-num is-strong" data-label="Total sin impuestos">{{ money(totalGeneracion(g)) }}</td>
+                          <td></td>
+                        </tr>
+                      </ng-template>
+                    </p-table>
+                  </section>
+                }
+              } @else if (generacionFallo()) {
+                <p class="cm-micro cm-muted">No se pudieron leer las solicitudes que generó la autorización. Vuelve a abrir la catorcena.</p>
+              }
+
+            <!-- Lo que no decide el pago de esta catorcena: a un clic, cerrado. -->
+            @if (faltoDelPeriodo().length || resumenContraste().length) {
+              <details class="cm-mas">
+                <summary>Quién estuvo cerca de cobrar más, y comparación con el Excel</summary>
+                @if (faltoDelPeriodo().length) {
+                  <h3 class="cm-sub-tit">Quién estuvo cerca del siguiente escalón</h3>
+                  <div class="cm-table-wrap dt-scope">
+                    <p-table [value]="faltoDelPeriodo()" dataKey="route_code" size="small" [customSort]="true" (sortFunction)="ordenar($event)"
+                             class="dt-stack surf-table surf-table--plain">
+                      <ng-template #header>
+                        <tr>
+                          <th scope="col" pSortableColumn="route_code">Ruta <p-sort-icon field="route_code" /></th>
+                          <th scope="col" pSortableColumn="beneficiario_nombre">Chofer <p-sort-icon field="beneficiario_nombre" /></th>
+                          <th scope="col" class="comm-num" pSortableColumn="venta">Vendió con impuestos <p-sort-icon field="venta" /></th>
+                          <th scope="col" class="comm-num" pSortableColumn="escalon_falta">Le faltó vender <p-sort-icon field="escalon_falta" /></th>
+                          <th scope="col" class="comm-num" pSortableColumn="escalon_ganancia">Habría ganado <p-sort-icon field="escalon_ganancia" /></th>
+                        </tr>
+                      </ng-template>
+                      <ng-template #body let-f>
+                        <tr>
+                          <td role="cell" data-label="Ruta">{{ f.route_code }}</td>
+                          <td role="cell" data-label="Chofer" class="cm-name">{{ nombrePropio(f.beneficiario_nombre) || '—' }}</td>
+                          <td role="cell" data-label="Vendió con impuestos" class="comm-num">{{ money(f.venta) }}</td>
+                          <td role="cell" data-label="Le faltó vender" class="comm-num">{{ money(f.escalon_falta) }}</td>
+                          <td role="cell" data-label="Habría ganado" class="comm-num">{{ money(f.escalon_ganancia) }}</td>
+                        </tr>
+                      </ng-template>
+                      <ng-template #footer>
+                        <tr class="cm-total">
+                          <td colspan="2">Total · {{ faltoDelPeriodo().length }} {{ faltoDelPeriodo().length === 1 ? 'ruta' : 'rutas' }}</td>
+                          <td class="comm-num" data-label="Vendió con impuestos">{{ money(sumar(faltoDelPeriodo(), 'venta')) }}</td>
+                          <td class="comm-num" data-label="Le faltó vender">{{ money(sumar(faltoDelPeriodo(), 'escalon_falta')) }}</td>
+                          <td class="comm-num" data-label="Habría ganado">{{ money(sumar(faltoDelPeriodo(), 'escalon_ganancia')) }}</td>
+                        </tr>
+                      </ng-template>
+                    </p-table>
+                  </div>
+                  <p class="cm-micro cm-muted">«Habría ganado» es lo mínimo: sólo cambia el porcentaje, con la misma venta.</p>
+                }
+                @if (resumenContraste().length) {
+                  <h3 class="cm-sub-tit">Lo pagado con el Excel contra lo que calcula la Suite · {{ anio() }}</h3>
+                  <p class="cm-micro cm-muted">Es una comparación: no cambia ningún pago.</p>
+                  <div class="cm-contraste-chips">
+                    @for (c of resumenContraste(); track c.veredicto) {
+                      <p-tag [severity]="sevContraste(c.veredicto)" [value]="c.n + ' · ' + etiquetaVeredictoContraste(c.veredicto) + (c.delta ? ' · ' + money(c.delta) : '')" />
+                    }
+                  </div>
+                  @if (contrasteDelPeriodo().length) {
+                    <div class="cm-table-wrap dt-scope">
+                      <p-table [value]="contrasteDelPeriodo()" dataKey="route_code" size="small" [customSort]="true" (sortFunction)="ordenar($event)"
+                               class="dt-stack surf-table surf-table--plain">
+                        <ng-template #header>
+                          <tr>
+                            <th scope="col" pSortableColumn="route_code">Ruta <p-sort-icon field="route_code" /></th>
+                            <th scope="col" pSortableColumn="beneficiario_nombre">Chofer <p-sort-icon field="beneficiario_nombre" /></th>
+                            <th scope="col" class="comm-num" pSortableColumn="libro_a_pagar">Pagó el Excel <p-sort-icon field="libro_a_pagar" /></th>
+                            <th scope="col" class="comm-num" pSortableColumn="motor_a_pagar">Pagaría la Suite <p-sort-icon field="motor_a_pagar" /></th>
+                            <th scope="col" class="comm-num" pSortableColumn="delta_a_pagar">Diferencia <p-sort-icon field="delta_a_pagar" /></th>
+                            <th scope="col" pSortableColumn="veredicto">Lectura <p-sort-icon field="veredicto" /></th>
+                          </tr>
+                        </ng-template>
+                        <ng-template #body let-c>
+                          <tr>
+                            <td role="cell" data-label="Ruta">{{ c.route_code }}</td>
+                            <td role="cell" data-label="Chofer" class="cm-name">{{ nombrePropio(c.beneficiario_nombre) || '—' }}</td>
+                            <td role="cell" data-label="Pagó el Excel" class="comm-num">{{ money(c.libro_a_pagar) }}</td>
+                            <td role="cell" data-label="Pagaría la Suite" class="comm-num">{{ money(c.motor_a_pagar) }}</td>
+                            <td role="cell" data-label="Diferencia" class="comm-num">{{ money(c.delta_a_pagar) }}</td>
+                            <td role="cell" data-label="Lectura">{{ etiquetaVeredictoContraste(c.veredicto) }}</td>
+                          </tr>
+                        </ng-template>
+                        <ng-template #footer>
+                          <tr class="cm-total">
+                            <td colspan="2">Total · {{ contrasteDelPeriodo().length }} rutas</td>
+                            <td class="comm-num" data-label="Pagó el Excel">{{ money(sumar(contrasteDelPeriodo(), 'libro_a_pagar')) }}</td>
+                            <td class="comm-num" data-label="Pagaría la Suite">{{ money(sumar(contrasteDelPeriodo(), 'motor_a_pagar')) }}</td>
+                            <td class="comm-num" data-label="Diferencia">{{ money(sumar(contrasteDelPeriodo(), 'delta_a_pagar')) }}</td>
+                            <td></td>
+                          </tr>
+                        </ng-template>
+                      </p-table>
+                    </div>
+                  }
+                  @if (puedeGestionar()) {
+                    <button type="button" pButton severity="secondary" [text]="true" size="small" [disabled]="contrastando()" (click)="correrContraste()">
+                      @if (contrasteAvance(); as a) { Comparando la catorcena {{ a.actual }} · {{ a.hechas }} de {{ a.total }} }
+                      @else { Volver a comparar }
+                    </button>
+                  }
+                  @if (contrasteFallas().length) {
+                    <p class="cm-micro" role="alert">No se pudieron comparar {{ contrasteFallas().length }}: {{ contrasteFallas().join(' · ') }}</p>
+                  }
+                }
+              </details>
+            }
+
+            <!-- Anular es raro y destructivo: va al final, lejos del botón del paso, y pide confirmación. -->
+            @if (!esProyeccion() && sePuedeAnularYo(r)) {
+              <p class="cm-anular">
+                <button type="button" pButton severity="danger" [text]="true" size="small" [disabled]="actuando()"
+                        (click)="confirmarActo(r, 'void')">Anular el cálculo</button>
+                <span class="cm-micro cm-muted">La catorcena queda sin calcular hasta que se calcule otra vez.</span>
+              </p>
+            }
+
+            <!-- [RD.111] Clic (o Enter) en una ruta: por qué cobra lo que cobra, del total al ticket. -->
             <app-side-peek [(open)]="desgloseAbierto" mode="window"
-                           [title]="desgloseTitulo()" [subtitle]="sel() ? ('Quincena ' + sel()!.period_no + ' · ' + rango(sel()!)) : null">
+                           [title]="desgloseTitulo()" [subtitle]="sel() ? ('Catorcena ' + sel()!.period_no + ' · ' + rango(sel()!)) : null">
               @if (desgloseAbierto() && desgloseLinea() && sel()) {
                 <app-comisiones-desglose [linea]="desgloseLinea()!" [periodId]="sel()!.period_id"
                                          [motivoTexto]="desgloseLinea()!.motivo_no_pago ? etiquetaVeredicto(desgloseLinea()!.motivo_no_pago) : ''"
@@ -633,148 +610,40 @@ import { AuthService } from '../../../core/services/auth.service';
               }
             </app-side-peek>
           } @else if (!sel()!.run_id) {
-            <div class="cm-card">
-              <h2>Quincena {{ sel()!.period_no }} · {{ rango(sel()!) }}</h2>
-              <p class="cm-muted cm-card-pie">
-                @switch (sel()!.estado_calculo) {
-                  @case ('futura') { Empieza el {{ dia(sel()!.date_from) }}: todavía no existe. }
-                  @case ('en_curso') {
-                    <!-- [RD.92] Esta tarjeta solo se ve mientras la proyeccion no llega o si
-                         fallo: cuando llega, la pinta la rama de arriba (run()). Antes esta rama
-                         iba PRIMERO y la proyeccion se pedia y nunca se dibujaba. -->
-                    Está corriendo: cierra el {{ dia(sel()!.date_to) }}.
-                    @if (proyectando()) {
-                      Calculando cómo va…
-                    } @else if (proyeccionFallo()) {
-                      <span class="cm-neg">No se pudo proyectar lo que va vendido.</span>
-                    }
-                    No se guarda como corrida hasta que cierre — una quincena a medias no se paga.
-                  }
-                  @default {
-                    Cerró el {{ dia(sel()!.date_to) }} y <strong>todavía no se ha calculado</strong>.
+            <section class="cm-sec" aria-label="Esta catorcena no tiene cálculo">
+              @switch (sel()!.estado_calculo) {
+                @case ('futura') { <p>Empieza el {{ dia(sel()!.date_from) }}.</p> }
+                @case ('en_curso') {
+                  <p>Está corriendo: cierra el {{ dia(sel()!.date_to) }} y la Suite la calcula a la mañana siguiente.</p>
+                  @if (proyectando()) { <p class="cm-muted" role="status">Calculando cómo va…</p> }
+                  @else if (proyeccionFallo()) {
+                    <p class="cm-err" role="alert"><i class="pi pi-times-circle" aria-hidden="true"></i> No se pudo calcular cómo va.
+                      <button type="button" pButton severity="secondary" [text]="true" size="small" class="cm-enlinea" (click)="elegir(sel()!)">Reintentar</button></p>
                   }
                 }
-              </p>
-
-              <ol class="cm-ciclo">
-                <li [class.act]="sel()!.estado_calculo === 'sin_calcular'">
-                  <span class="cm-paso">1</span> Calcular
-                  <span>Se hace una vez, con el periodo ya cerrado. Nace en borrador.</span>
-                </li>
-                <li>
-                  <span class="cm-paso">2</span> Revisar
-                  <span>Compuertas, cobertura y la procedencia de cada cifra.</span>
-                </li>
-                <li>
-                  <span class="cm-paso">3</span> Aprobar
-                  <span>Lo hace una persona. El motor nunca aprueba solo.</span>
-                </li>
-                <li>
-                  <span class="cm-paso">4</span> Pagar
-                  <span>Se marca pagada y queda congelada: lo pagado no se recalcula.</span>
-                </li>
-              </ol>
-
-              @if (sinCalcular().length) {
-                <p class="cm-warn bad">
-                  <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
-                  <span>
-                    <strong>
-                      {{ sinCalcular().length === 1 ? 'Una quincena ya cerró' : sinCalcular().length + ' quincenas ya cerraron' }}
-                      y no {{ sinCalcular().length === 1 ? 'tiene' : 'tienen' }} número:
-                    </strong>
-                    {{ listaSinCalcular() }}.
-                    Se producen recalculando desde la primera — el mismo trámite que cuando
-                    cambia el tabulador. No hay nada que esperar: no corre solo a propósito.
-                  </span>
-                </p>
-
-                @if (puedeGestionar()) {
-                  <div class="cm-tramite">
-                    <p class="cm-tramite-txt">
-                      Calcular desde <strong>Q{{ sinCalcular()[0].period_no }}</strong> produce ésa y
-                      las {{ sinCalcular().length - 1 }} que le siguen.
-                      <span class="cm-muted">
-                        Nace en borrador: no aprueba ni paga. Lo ya pagado se salta.
-                      </span>
-                    </p>
-                    <button type="button" class="cm-btn" [disabled]="recalculando()"
-                            (click)="recalcularDesde(sinCalcular()[0].period_id)">
-                      {{ recalculando() ? 'Calculando…' : 'Calcular desde Q' + sinCalcular()[0].period_no }}
-                    </button>
+                @default { <p>Cerró el {{ dia(sel()!.date_to) }} y <strong>no tiene cálculo</strong>. La Suite lo hace sola cada mañana; si urge, se calcula aquí.</p> }
+              }
+              @if (sinCalcular().length && puedeGestionar()) {
+                <div class="cm-acto">
+                  <button type="button" pButton class="cm-grande" [disabled]="recalculando()" (click)="recalcularDesde(sinCalcular()[0].period_id)">
+                    {{ recalculando() ? 'Calculando…' : sinCalcular().length === 1 ? 'Calcular la catorcena ' + sinCalcular()[0].period_no : 'Calcular ' + sinCalcular().length + ' catorcenas, desde la ' + sinCalcular()[0].period_no }}
+                  </button>
+                  <p class="cm-acto-txt cm-micro cm-muted">Queda en borrador. Lo ya pagado no se toca.</p>
+                </div>
+                @if (recalc(); as rr) {
+                  <div class="cm-recalc" role="status">
+                    <p>{{ rr.calculadas.length }} {{ rr.calculadas.length === 1 ? 'calculada' : 'calculadas' }}@if (rr.fallas.length) {, <strong class="cm-neg">{{ rr.fallas.length }} con falla</strong>}</p>
+                    @for (s of rr.saltadas; track s.period_no) { <p class="cm-micro cm-muted">La catorcena {{ s.period_no }} no se tocó: {{ s.motivo }}</p> }
+                    @for (f of rr.fallas; track f) { <p class="cm-micro cm-neg">{{ f }}</p> }
                   </div>
-                  @if (recalculando()) {
-                    <p class="cm-muted cm-micro">
-                      Cada quincena cuesta unos segundos — se leen tres fuentes de venta día por día.
-                    </p>
-                  }
-                  @if (recalc(); as rr) {
-                    <div class="cm-recalc">
-                      <p><strong>{{ rr.calculadas.length }}</strong> calculada(s)
-                        @if (rr.saltadas.length) { · <strong>{{ rr.saltadas.length }}</strong> saltada(s) }
-                        @if (rr.fallas.length) { · <strong class="cm-neg">{{ rr.fallas.length }}</strong> con falla }
-                      </p>
-                      @for (s of rr.saltadas; track s.period_no) {
-                        <p class="cm-micro cm-muted">Q{{ s.period_no }} no se tocó — {{ s.motivo }}</p>
-                      }
-                      @for (f of rr.fallas; track f) {
-                        <p class="cm-micro cm-neg">{{ f }}</p>
-                      }
-                    </div>
-                  }
                 }
               }
-            </div>
+            </section>
           } @else {
-            <p class="cm-empty">Cargando la corrida…</p>
+            <p class="cm-empty">Cargando la catorcena…</p>
           }
-        </section>
-      </div>
-      <!-- [AUD-CM.10] El libro contra el motor es una simulación del AÑO, no el trámite de esta quincena:
-           va al final. Arriba competía con «Aprobar» (dos botones naranjas a la vez) y repetía la pestaña
-           «Libro vs motor». -->
-      @if (resumenContraste().length) {
-        <section class="cm-contraste">
-          <div class="cm-contraste-tit">
-            <p class="cm-eyebrow">El libro contra el motor · {{ anio() }}</p>
-            <p class="cm-muted cm-micro">
-              Lo que se pagó, contra lo que el motor pagaría hoy. Es una simulación: no es nómina.
-            </p>
-          </div>
-          <div class="cm-contraste-chips">
-            @for (r of resumenContraste(); track r.veredicto) {
-              <span class="cm-chip" [attr.data-sev]="sevContraste(r.veredicto)"
-                    [title]="'libro ' + money(r.libro) + ' · motor ' + money(r.motor)">
-                <strong>{{ r.n }}</strong> {{ etiquetaVeredictoContraste(r.veredicto) }}
-                @if (r.delta) { <span class="cm-mono">{{ money(r.delta) }}</span> }
-              </span>
-            }
-          </div>
-          @if (puedeGestionar()) {
-            <button type="button" class="cm-btn cm-btn-sec" [disabled]="contrastando()"
-                    (click)="correrContraste()">
-              @if (contrasteAvance(); as a) {
-                Contrastando Q{{ a.actual }} · {{ a.hechas }} de {{ a.total }}
-              } @else {
-                Volver a contrastar
-              }
-            </button>
-          }
-        </section>
-        @if (contrastando()) {
-          <p class="cm-muted cm-micro">
-            El motor corre quincena por quincena y cada una cuesta unos segundos — lee tres fuentes
-            de venta día por día. No deja corrida. Sólo las quincenas con libro: las demás no tienen
-            con qué compararse.
-          </p>
-        }
-        @if (contrasteFallas().length) {
-          <p class="cm-micro" role="alert">
-            No se pudieron contrastar {{ contrasteFallas().length }}:
-            @for (f of contrasteFallas(); track f) { <span class="cm-mono">{{ f }}</span>@if (!$last) { · } }
-          </p>
-        }
-      }
+        </div>
+      </app-load-state>
 
     </div>
   `,
@@ -782,6 +651,8 @@ import { AuthService } from '../../../core/services/auth.service';
   styleUrl: './comisiones.css',
 })
 export class ComercialComisionesComponent {
+  /** Un solo modo de escribir el nombre: el padrón trae a unos en mayúsculas y a otros no. */
+  readonly nombrePropio = nombrePropio;
   private readonly api = inject(ComercialService);
   private readonly perms = inject(PermissionsService);
   private readonly auth = inject(AuthService);
@@ -803,7 +674,20 @@ export class ComercialComisionesComponent {
   readonly recalculando = signal(false);
   readonly recalc = signal<CommissionRecalcResult | null>(null);
 
-  readonly anios = [2026, 2027];
+  readonly opAnio = [2026, 2027].map((y) => ({ value: y, label: String(y) }));
+  readonly opCatorcena = computed(() => this.board().map((p) => ({ value: p.period_id, label: this.opcionCatorcena(p) })));
+  /** Cuántas solicitudes de esta catorcena ya tecleó Prevención. Cero o sin leer no se pinta. */
+  readonly tecleadas = signal(0);
+  sumar<T extends object>(filas: readonly T[], campo: keyof T): number {
+    return sumaEnCentavos(filas, (f) => f[campo] as number | string | null);
+  }
+  /** «12 de 12»; si vendió en más días que los de su plaza, se dice con palabras: «13 de 12» no se entiende. */
+  diasTxt(l: CommissionLine): string {
+    if (l.dias_con_venta == null) return '—';
+    if (l.dias_esperados == null) return String(l.dias_con_venta);
+    const mas = l.dias_con_venta - l.dias_esperados;
+    return mas > 0 ? `${l.dias_con_venta}, ${mas} más que su plaza` : `${l.dias_con_venta} de ${l.dias_esperados}`;
+  }
   readonly anio = signal(new Date().getFullYear() >= 2027 ? 2027 : 2026);
   readonly board = signal<CommissionBoardRow[]>([]);
   /**
@@ -820,12 +704,6 @@ export class ComercialComisionesComponent {
   readonly proyeccionFallo = signal(false);
   /** `[RD.65]` Lo que se ve NO es una corrida: es el motor mirando un periodo que aun corre. */
   readonly esProyeccion = computed(() => !!this.run() && !this.sel()?.run_id);
-  /**
-   * `[RD.UI.2]` D.7 -- PrimeNG como DISPOSITIVO DE ENTRADA del teclado, no como dueno del
-   * estado: la seleccion marca donde esta el cursor en la nomina. `pSelectableRow` la exige
-   * para dar flechas, Home/End y roving tabindex.
-   */
-  filaSel: CommissionLine | null = null;
   /** `[RD.111]` El chofer cuyo desglose está abierto. */
   readonly desgloseLinea = signal<CommissionLine | null>(null);
   readonly desgloseAbierto = signal(false);
@@ -839,15 +717,13 @@ export class ComercialComisionesComponent {
     this.desgloseLinea.set(l);
     this.desgloseAbierto.set(true);
   }
-  // ⭐ `[RD.C3.1]` El conmutador de cinco vistas (`[AUD-A6]`, `[RD.92]`) se partió en pantallas, una
-  // por acto (D2, Edgar, 2026-12-19): la quincena es ésta; el objetivo, quién cobra, bonos y
-  // tabulador tienen su ruta. Lo que decía `[AUD-A6]` sigue valiendo: el objetivo es MENSUAL y no
-  // cuelga de la quincena elegida, por eso es otra pantalla y no una pestaña de `tab()`.
-
-  readonly tab = signal<string>('chofer');
+  /** Un supervisor suma varias rutas y no tiene un desglose propio: sólo se abre el de un chofer. */
+  abrirDePago(p: RenglonDePago | RenglonDePago[] | null | undefined): void {
+    if (p && !Array.isArray(p)) this.abrirDesglose(p.linea);
+  }
   /** La tira del sub-módulo: sin ella la pantalla es un callejón sin salida. */
   readonly tabsRD = RUTA_DIRECTA_TABS;
-  readonly tabsComisiones = COMISIONES_TABS;
+  readonly tabsComisiones = tabsDeComisiones('/comercial/comisiones');
   readonly cargando = signal(false);
   readonly err = signal<string | null>(null);
 
@@ -870,85 +746,131 @@ export class ComercialComisionesComponent {
    */
   readonly destacada = computed<CommissionBoardRow | null>(() => {
     const b = this.board();
-    const pagable = [...b].reverse().find((r) => r.status === 'borrador' || r.status === 'aprobado');
-    return pagable ?? b.find((r) => r.status === 'en_curso') ?? this.enCurso() ?? null;
+    return this.porPagar(b) ?? b.find((r) => r.status === 'en_curso') ?? this.enCurso() ?? null;
   });
-
-  readonly sinCorrida = computed(() => this.board().filter((r) => r.estado_calculo === 'sin_calcular'));
 
   /** "Q18, Q19 y Q20" — la lista que la pantalla nombra, sin obligar a contarlas en el rail. */
   readonly listaSinCalcular = computed(() => {
-    const q = this.sinCalcular().map((p) => `Q${p.period_no}`);
+    const q = this.sinCalcular().map((p) => String(p.period_no));
     if (q.length <= 1) return q[0] ?? '';
     return `${q.slice(0, -1).join(', ')} y ${q[q.length - 1]}`;
   });
 
-  /**
-   * El rail, agrupado por mes. ⛔ La primera version filtraba `if (!p.run_id) continue` y con
-   * cero corridas dejaba el rail VACIO — 27 quincenas reales escondidas y un "Elegí una
-   * quincena" sin nada que elegir. Las quincenas existen aunque no esten calculadas: el chip
-   * dice cual es cual, que es distinto de no mostrarlas.
-   */
-  readonly porMes = computed(() => {
-    const out: { mes: string; filas: CommissionBoardRow[] }[] = [];
-    for (const p of this.board()) {
-      if (p.date_from > this.hoy) continue;   // las que no empezaron van al pie
-      const m = this.MESES[Number(p.date_to.slice(5, 7)) - 1] ?? '';
-      const nombre = m.charAt(0).toUpperCase() + m.slice(1) + ' ' + p.date_to.slice(0, 4);
-      const ult = out[out.length - 1];
-      if (ult && ult.mes === nombre) ult.filas.push(p);
-      else out.push({ mes: nombre, filas: [p] });
-    }
-    return out;
+  /** `[RD.C3.1]` El orden de la tabla: la ruta como número y lo vacío al final. */
+  readonly ordenar = ordenarFilas;
+
+  // ── [RD.C3.16] La catorcena como la maqueta ─────────────────────────────────────────────
+  readonly diaLargo = diaLargo;
+  readonly rangoLargo = rangoLargo;
+
+  /** Los cinco pasos, con el que toca marcado. */
+  readonly pasos = computed(() => {
+    const r = this.run();
+    const g = this.generacion();
+    const generadas = !r || g?.run_id !== r.id ? null
+      : g.solicitudes.length > 0 && g.solicitudes.every((s) => s.status === 'creada');
+    return pasosDeLaCatorcena(r?.status ?? null, estadoRevision(this.revision(), r?.id ?? ''), generadas, this.esProyeccion());
   });
 
-  /** Lo que todavia no empieza no es "sin corrida": es futuro, y ocupa una linea. */
-  readonly futuras = computed(() => this.board().filter((p) => p.date_from > this.hoy));
-
-  // ── [AUD-A3] La tira del año ──────────────────────────────────────────────────────────────
-
-  esFutura(p: CommissionBoardRow): boolean { return p.date_from > this.hoy; }
-
-  readonly pagadas = computed(() => this.board().filter((p) => p.status === 'pagado').length);
-
-  /**
-   * La altura de cada barra, en píxeles, proporcional al monto de su quincena.
-   *
-   * ⭐ Es un `computed` que devuelve un **Map**, no un método. Un método en la plantilla se
-   * ejecuta en CADA ciclo de detección y por cada una de las 27 celdas; acá el cálculo corre
-   * una vez por cambio del tablero.
-   *
-   * ⛔ El piso de 3 px no es cosmético: una quincena pagada con monto bajo tiene que **verse
-   * distinta de una sin corrida**, que vale 1 px. Sin el piso, la más chica del año se
-   * confundiría con una vacía — que es dibujar un cero sobre algo que sí se midió (ADR-056).
-   *
-   * ⚠️ Y el monto cae a `total_a_pagar` cuando el neto es NULL, igual que lo hacía el riel:
-   * las 20 quincenas del espejo no traen neto porque falta la deducción del supervisor.
-   */
-  readonly alturaBarra = computed(() => {
-    const MIN = 3; const MAX = 16;
-    const monto = (p: CommissionBoardRow) => Number(p.total_neto ?? p.total_a_pagar ?? 0) || 0;
-    const vivos = this.board().filter((p) => p.run_id);
-    const tope = Math.max(...vivos.map(monto), 0);
-    const out = new Map<string, number>();
-    for (const p of this.board()) {
-      out.set(p.period_id, !p.run_id || tope <= 0 ? 1 : MIN + Math.round((monto(p) / tope) * (MAX - MIN)));
-    }
-    return out;
+  /** Para quién es la pantalla en este momento: el paso que toca. */
+  readonly papel = computed(() => {
+    if (!this.run()) return 'la catorcena';
+    if (this.esProyeccion()) return 'catorcena en curso';
+    const aqui = this.pasos().find((p) => p.estado === 'aqui')?.n ?? 6;
+    return ['Cálculo', 'Revisión de Prevención', 'Autorización de Dirección', 'Solicitudes de gasto', 'Pago'][aqui - 1] ?? 'Pagada';
   });
 
-  /** Lo que la barra NO puede decir: va al `title`, que es lo que lee un lector de pantalla. */
-  tituloQuincena(p: CommissionBoardRow): string {
-    const cuando = `Q${p.period_no} · ${this.rango(p)}`;
-    if (this.esFutura(p)) return `${cuando} · todavía no empieza`;
-    if (this.esHoy(p)) return `${cuando} · en curso, cierra el ${this.dia(p.date_to)}`;
-    if (!p.run_id) return `${cuando} · cerrada y SIN calcular`;
-    const m = p.total_neto ?? p.total_a_pagar;
-    return `${cuando} · ${this.etiquetaEstado(p)} · ${m != null ? this.money(m) : 'sin monto'}`;
+  readonly avisosRev = computed(() => {
+    const r = this.run();
+    // A media catorcena casi toda ruta sigue bajo el primer escalón: avisar de cada una sería ruido.
+    // Lo que hay que revisar se revisa cuando cierra.
+    if (!r || this.esProyeccion()) return [];
+    return avisosDeRevision(r.lines, r.gates, (n) => this.money(n), (d) => this.detalleGate(d));
+  });
+
+  /** `[RD.C3.17]` Lo que necesita a una persona; lo demás, el motor ya lo resolvió y se informa cerrado. */
+  readonly porDecidir = computed(() => this.avisosRev().filter((a) => a.decide));
+  readonly resueltos = computed(() => this.avisosRev().filter((a) => !a.decide));
+
+  /** El paso que toca, en una línea, y el que sigue. Nulo si ya está pagada. */
+  readonly pasoActual = computed(() => {
+    const ps = this.pasos();
+    const i = ps.findIndex((p) => p.estado === 'aqui');
+    if (i < 0) return null;
+    return { n: ps[i].n, texto: ps[i].texto, siguiente: ps[i + 1]?.texto ?? null };
+  });
+
+  readonly aQuien = computed(() => aQuienSePaga(this.run()?.lines ?? []));
+  readonly totalAQuien = computed(() => this.aQuien().reduce((s, x) => s + Math.round(x.aPagar * 100), 0) / 100);
+
+  readonly zonas = computed(() => zonasDeChoferes(this.run()?.lines ?? []));
+
+  /** Las cuatro cifras de la maqueta: cuánto, a quién, cuántos avisos y contra la anterior. */
+  readonly resumen = computed<MetricStripItem[]>(() => {
+    const r = this.run();
+    if (!r) return [];
+    const q = quienCobra(r.lines);
+    const avisos = this.porDecidir().length;
+    const contra = this.sel() ? contraLaAnterior(this.board(), this.sel()!.period_id) : null;
+    const items: MetricStripItem[] = [
+      { label: this.esProyeccion() ? 'Acumulado, sin impuestos' : 'A pagar, sin impuestos', value: this.money(aPagar(r.lines)),
+        ...(this.esProyeccion() ? {} : { sub: this.cuantoTieneSolicitud(r.lines) }) },
+      { label: 'Quién cobra', value: `${q.personas} ${q.personas === 1 ? 'persona' : 'personas'}`,
+        sub: `${q.choferes} ${q.choferes === 1 ? 'chofer' : 'choferes'} y ${q.supervisores} ${q.supervisores === 1 ? 'supervisor' : 'supervisores'}, en ${q.rutas} ${q.rutas === 1 ? 'ruta' : 'rutas'}`
+          + (q.sinNombre ? ` · ${q.sinNombre === 1 ? 'una ruta sin chofer' : q.sinNombre + ' rutas sin chofer'}` : '') },
+      this.esProyeccion()
+        ? { label: 'Por decidir', value: '—', sub: 'se revisa cuando cierre la catorcena' }
+        : { label: 'Por decidir', value: avisos ? `${avisos} ${avisos === 1 ? 'cosa' : 'cosas'}` : 'nada',
+          ...(avisos ? { tone: 'warn' as const } : {}), sub: avisos ? 'abajo, cada una con su botón' : 'todas las rutas quedaron calculadas' },
+    ];
+    if (this.pasoActual()?.n !== 3) return items;
+    if (contra) {
+      const signo = contra.delta > 0 ? '+' : contra.delta < 0 ? '−' : '';
+      items.push({
+        label: `Contra la catorcena ${contra.periodo}`,
+        value: `${signo}${this.money(Math.abs(contra.delta))}${contra.pct != null ? ` · ${signo}${Math.abs(Math.round(contra.pct))} %` : ''}`,
+        sub: contra.subtotalPct != null
+          ? `la venta sin impuestos ${contra.subtotalPct >= 0 ? 'subió' : 'bajó'} ${Math.abs(Math.round(contra.subtotalPct))} %`
+          : 'sin la venta de la anterior',
+      });
+    } else {
+      items.push({ label: 'Contra la anterior', value: '—', sub: 'no hay una catorcena anterior calculada' });
+    }
+    return items;
+  });
+
+  /** Lo que sale en solicitudes de gasto contra lo que no: los supervisores y las rutas sin chofer quedan fuera. */
+  private cuantoTieneSolicitud(lines: readonly CommissionLine[]): string {
+    const enSolicitud = solicitudesQueGeneraria(lines).solicitudes.reduce((s, x) => s + Math.round(x.total * 100), 0) / 100;
+    const resto = Math.round((aPagar(lines) - enSolicitud) * 100) / 100;
+    return resto > 0 ? `${this.money(enSolicitud)} en solicitudes de gasto; ${this.money(resto)} sin solicitud` : 'todo en solicitudes de gasto';
   }
 
-  esHoy(p: CommissionBoardRow): boolean {
-    return p.date_from <= this.hoy && this.hoy <= p.date_to;
+  comisionYBonos(l: CommissionLine): number {
+    return (Math.round((Number(l.comision) || 0) * 100) + Math.round((Number(l.bonos) || 0) * 100)) / 100;
+  }
+
+  opcionCatorcena(p: CommissionBoardRow): string {
+    return `${p.period_no} · ${this.rango(p)} · ${this.etiquetaEstado(p)}`;
+  }
+
+  elegirPorId(id: string): void {
+    const p = this.board().find((x) => x.period_id === id);
+    if (p) this.elegir(p);
+  }
+
+  /** El botón de un aviso: abre el desglose de la ruta o baja a su sección. */
+  accionDeAviso(x: AccionDeAviso): void {
+    if (x.desglose) {
+      const l = this.run()?.lines.find((y) => y.beneficiario === 'chofer' && y.route_code === x.desglose);
+      if (l) this.abrirDesglose(l);
+      return;
+    }
+    if (x.ancla) {
+      const el = document.getElementById(x.ancla);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      el?.focus({ preventScroll: true });
+    }
   }
 
   readonly choferes = computed(() =>
@@ -957,46 +879,26 @@ export class ComercialComisionesComponent {
   readonly fuera = computed(() =>
     (this.run()?.lines ?? []).filter((l) => l.beneficiario === 'chofer' && this.esFuera(l)));
 
-  /** `[AUD-CM.1]` Las rutas de chofer que comisionan en la corrida elegida (cobren o no). */
-  readonly rutasQueComisionan = computed(() => new Set(this.choferes().map((l) => l.route_code)));
+  constructor() {
+    // [RD.C3.19] Solicitudes regresa a SU catorcena: el año y la catorcena vienen en la dirección.
+    const q = inject(ActivatedRoute).snapshot.queryParamMap;
+    const anio = Number(q.get('anio'));
+    const pedido = this.opAnio.some((o) => o.value === anio);
+    if (pedido) this.anio.set(anio);
+    this.cargar(q.get('catorcena'), !pedido);
+  }
+
+  /** La última que todavía se paga: en borrador o autorizada. */
+  private porPagar(b: readonly CommissionBoardRow[]): CommissionBoardRow | undefined {
+    return [...b].reverse().find((r) => r.status === 'borrador' || r.status === 'aprobado');
+  }
+
   /**
-   * `[AUD-CM.9]` La procedencia de costo que comparten TODAS las filas («sin costo» en 11 de 11):
-   * se dice una vez arriba de la tabla y no en cada renglón, donde no distinguía nada.
+   * `alEntrar`: nadie escogió año. La catorcena 26 termina el 30 de diciembre y se paga el 2 de enero: si
+   * en el año nuevo no hay nada por pagar y en el anterior sí, se abre el anterior. Al escoger el año a
+   * mano se respeta lo escogido.
    */
-  readonly costoComun = computed<string | null>(() => {
-    const ch = this.choferes();
-    const v = new Set(ch.map((l) => l.costo_veredicto ?? ''));
-    return ch.length > 1 && v.size === 1 ? [...v][0] || null : null;
-  });
-  /** `[AUD-CM.10]` La quincena elegida es la de la tarjeta de arriba: su neto ya está a la vista. */
-  readonly netoYaArriba = computed(() => !!this.sel() && this.destacada()?.period_id === this.sel()?.period_id);
-
-  readonly supervisores = computed(() => {
-    const acc = new Map<string, {
-      clave: string; nombre: string; zona: string | null; rutas: string[];
-      comision: number; bonos: number; trasNomina: number;
-    }>();
-    for (const l of this.run()?.lines ?? []) {
-      if (l.beneficiario !== 'supervisor' || l.motivo_no_pago) continue;
-      const nombre = l.beneficiario_nombre || '—';
-      const cur = acc.get(nombre) ?? {
-        clave: nombre, nombre, zona: l.zona ?? null, rutas: [], comision: 0, bonos: 0, trasNomina: 0,
-      };
-      cur.rutas.push(l.route_code);
-      cur.comision += Number(l.comision) || 0;
-      cur.bonos += Number(l.bonos) || 0;
-      // `[RD.64]` Se llamaba `bruto` y acumula `a_pagar`, que YA trae la nomina restada.
-      // Es la misma confusion que publicaba un BRUTO menor que la COMISION en la tira de
-      // arriba. El nombre ahora dice lo que el numero es.
-      cur.trasNomina += Number(l.a_pagar) || 0;
-      acc.set(nombre, cur);
-    }
-    return [...acc.values()].sort((a, b) => a.nombre.localeCompare(b.nombre));
-  });
-
-  constructor() { this.cargar(); }
-
-  cargar() {
+  cargar(pedida: string | null = null, alEntrar = false) {
     this.cargando.set(true);
     this.err.set(null);
     // `[RD.52]` El contraste va en su propia llamada y NO bloquea el tablero: lee tabla (11 ms
@@ -1011,12 +913,30 @@ export class ComercialComisionesComponent {
       next: (b) => {
         this.board.set(b.periodos);
         this.sinCalcular.set(b.sin_calcular ?? []);
+        const suya = pedida ? b.periodos.find((p) => p.period_id === pedida) : undefined;
+        if (alEntrar && !suya && !this.porPagar(b.periodos) && this.opAnio.some((o) => o.value === this.anio() - 1)) {
+          this.siQuedoUnaDelAnterior();
+        }
         this.cargando.set(false);
-        const d = this.destacada();
+        const d = suya ?? this.destacada();
         if (d) this.elegir(d);
         else { this.sel.set(null); this.run.set(null); }
       },
-      error: () => { this.cargando.set(false); this.err.set('No se pudo cargar el tablero.'); },
+      error: (e) => { this.cargando.set(false); this.err.set(motivoComisiones(e, 'leer las catorcenas')); },
+    });
+  }
+
+  private siQuedoUnaDelAnterior(): void {
+    const anterior = this.anio() - 1;
+    this.api.commissionBoard(anterior).subscribe({
+      next: (b) => {
+        // Si mientras tanto la persona ya escogió otro año, manda lo que escogió.
+        if (this.anio() !== anterior + 1 || !this.porPagar(b.periodos)) return;
+        this.anio.set(anterior);
+        this.cargar();
+      },
+      // Sin respuesta se queda el año en curso, que ya está pintado.
+      error: () => undefined,
     });
   }
 
@@ -1037,6 +957,10 @@ export class ComercialComisionesComponent {
    *    sale del servidor.
    *  · el `id` de cada linea: su `route_code`, que es su llave natural en este payload.
    */
+  private conNombres(d: CommissionRunDetail): CommissionRunDetail {
+    return { ...d, lines: (d.lines ?? []).map((l) => ({ ...l, beneficiario_nombre: nombrePropio(l.beneficiario_nombre) || null })) };
+  }
+
   private comoCorrida(d: CommissionRunPayload): CommissionRunDetail {
     return {
       ...d,
@@ -1050,8 +974,8 @@ export class ComercialComisionesComponent {
       lines: d.lines.map((l) => ({
         ...l,
         id: l.route_code,
-        beneficiario_nombre: l.beneficiario_nombre
-          ?? (l.beneficiario === 'chofer' ? l.chofer_nombre : l.supervisor_nombre) ?? null,
+        beneficiario_nombre: nombrePropio(l.beneficiario_nombre
+          ?? (l.beneficiario === 'chofer' ? l.chofer_nombre : l.supervisor_nombre)) || null,
       })),
     };
   }
@@ -1073,6 +997,9 @@ export class ComercialComisionesComponent {
   elegir(p: CommissionBoardRow) {
     this.sel.set(p);
     this.run.set(null);
+    this.revision.set(null);
+    this.revisionFallo.set(false);
+    this.tecleadas.set(0);
     this.proyectando.set(false);
     this.proyeccionFallo.set(false);
     // ⛔ `[RD.92]` Una respuesta que llega cuando ya se eligió OTRA quincena se tira. Con la
@@ -1080,9 +1007,16 @@ export class ComercialComisionesComponent {
     //    «proyección» de Q22 (la plantilla decide por `sel().run_id`).
     const sigue = () => this.sel()?.period_id === p.period_id;
     if (p.run_id) {
+      if (p.status === 'borrador') {
+        // Si no se puede leer, no se afirma nada: la frase sólo sale con un número leído.
+        this.api.commissionSolicitudesTecleadas(p.period_id).subscribe({
+          next: (ts) => { if (sigue()) this.tecleadas.set((ts ?? []).filter((x) => x.status !== 'rechazada').length); },
+          error: () => { if (sigue()) this.tecleadas.set(0); },
+        });
+      }
       this.api.commissionRun(p.run_id).subscribe({
-        next: (d) => { if (sigue()) this.run.set(d); },
-        error: () => { if (sigue()) this.err.set('No se pudo cargar la corrida.'); },
+        next: (d) => { if (sigue()) { this.run.set(this.conNombres(d)); this.cargarRevision(d.id); this.cargarGeneracion(d.id); } },
+        error: (e) => { if (sigue()) this.err.set(motivoComisiones(e, 'leer la catorcena')); },
       });
       return;
     }
@@ -1095,20 +1029,6 @@ export class ComercialComisionesComponent {
       error: () => { if (!sigue()) return; this.proyectando.set(false); this.proyeccionFallo.set(true); },
     });
   }
-
-  /**
-   * `[RD.92]` Las cifras de la tarjeta de arriba. En la quincena en curso salen de la
-   * proyección —la fila del tablero no tiene corrida y las traía en NULL— y sólo si la
-   * proyección es de ESA quincena.
-   */
-  readonly cifrasDestacada = computed(() => {
-    const d = this.destacada();
-    if (!d) return null;
-    const r = this.run();
-    const fuente = !d.run_id && r && this.sel()?.period_id === d.period_id ? r : d;
-    const n = (v: string | number | null | undefined) => (v == null ? null : Number(v));
-    return { neto: n(fuente.total_neto), tras: n(fuente.total_a_pagar), ded: n(fuente.total_deduccion) };
-  });
 
   /** `[RD.92]` La fecha de pago ya pasó y la quincena no está pagada. */
   pagoVencido(p: CommissionBoardRow): boolean {
@@ -1126,10 +1046,6 @@ export class ComercialComisionesComponent {
 
   pagan(): number { return this.choferes().filter((l) => !l.motivo_no_pago).length; }
 
-  sumCh(campo: keyof CommissionLine): number {
-    return this.choferes().reduce((s, l) => s + (Number(l[campo]) || 0), 0);
-  }
-
   /**
    * `[RD.C1.0b]` **Lo que de verdad se descontó**, que no siempre es la nómina entera.
    *
@@ -1141,16 +1057,6 @@ export class ComercialComisionesComponent {
     const mandada = Number(l.nomina_banco) || 0;
     if (l.deduccion_status !== 'tope_piso') return mandada;
     return Math.min(mandada, Math.max(0, (Number(l.comision) || 0) + (Number(l.bonos) || 0)));
-  }
-
-  /** Los pesos que la nómina mandaba descontar y el piso no dejó. Se publican, no se pierden. */
-  nominaSinAplicar(l: CommissionLine): number {
-    return (Number(l.nomina_banco) || 0) - this.nominaAplicada(l);
-  }
-
-  /** La suma de la columna «Nómina» del pie: lo APLICADO, para que cuadre con «A pagar». */
-  sumChNominaAplicada(): number {
-    return this.choferes().reduce((s, l) => s + this.nominaAplicada(l), 0);
   }
 
   bloqueantes(r: CommissionRunDetail): CommissionGate[] {
@@ -1180,34 +1086,6 @@ export class ComercialComisionesComponent {
       && (l.costo != null || l.cogs_ruta != null || l.cogs_erp != null)).length;
   }
 
-  /**
-   * `[AUD-CM.12]` El % que COBRA el chofer. `pct_aplicado` es el del tabulador y se reparte con el
-   * supervisor de la ruta (`share_supervisor_pct`); la parte de cada quien sale de las dos
-   * comisiones de la misma ruta, que son lo que de verdad se paga. Sin supervisor, es todo suyo.
-   */
-  pctChofer(l: CommissionLine): number | null {
-    if (l.pct_aplicado == null) return null;
-    const sup = (this.run()?.lines ?? []).find((x) => x.beneficiario === 'supervisor' && x.route_code === l.route_code);
-    const ch = Number(l.comision) || 0;
-    const sp = Number(sup?.comision) || 0;
-    if (ch + sp <= 0) return Number(l.pct_aplicado);
-    return Number(l.pct_aplicado) * ch / (ch + sp);
-  }
-
-  tipPctChofer(l: CommissionLine): string {
-    if (l.motivo_no_pago === 'bajo_piso') {
-      return 'Vendió menos que el piso del chofer: él no cobra esta quincena; el supervisor sí.';
-    }
-    if (l.motivo_no_pago === 'sin_costo') return 'Sin costo no hay markup, y el tabulador vecinal se elige por markup.';
-    if (l.motivo_no_pago === 'sin_tabulador') return 'Su familia no tiene un tabulador vigente: estrénalo en la pestaña Tabulador.';
-    if (l.pct_aplicado == null) return 'No alcanzó el primer escalón del tabulador.';
-    const pc = this.pctChofer(l);
-    const ps = pc == null ? null : Number(l.pct_aplicado) - pc;
-    return ps && ps > 0.0005
-      ? `El tabulador da ${this.pct(l.pct_aplicado)}% sobre el subtotal: ${this.pct(pc)}% al chofer y ${this.pct(ps)}% al supervisor.`
-      : `El tabulador da ${this.pct(l.pct_aplicado)}% sobre el subtotal, todo al chofer.`;
-  }
-
   /** `[AUD-CM.14]` El detalle de una compuerta llega del motor con sus códigos (`fuente_unica`). */
   detalleGate(d: string | null | undefined): string {
     const M: Record<string, string> = {
@@ -1219,26 +1097,6 @@ export class ComercialComisionesComponent {
     // El motor escribe «N bono(s) sobre costo a/b»: se traduce la lista entera, con su «costo».
     return (d ?? '').replace(/costo ((?:fuente_[a-z]+|sin_metrica_no_paga)(?:\/(?:fuente_[a-z]+|sin_metrica_no_paga))*)/g,
       (_m, lista: string) => lista.split('/').map((c) => M[c] ?? c).join(' o '));
-  }
-
-  avisos(r: CommissionRunDetail): CommissionGate[] {
-    return (r.gates ?? []).filter((g) => g.estado === 'advierte' || g.estado === 'no_medido');
-  }
-
-  pestanas(): SegOption[] {
-    const c = this.contrasteDelPeriodo();
-    return [
-      // [AUD-CM.5] La pestaña cuenta los renglones que muestra (decía 7 con 11 renglones: el 7 son
-      // los que cobran, y eso lo dice el pie de la tabla).
-      { label: `Choferes · ${this.choferes().length}`, value: 'chofer' },
-      { label: `Supervisores · ${this.supervisores().length}`, value: 'supervisor' },
-      ...(this.fuera().length ? [{ label: `No comisionan · ${this.fuera().length}`, value: 'fuera' }] : []),
-      ...(this.faltoDelPeriodo().length
-        ? [{ label: `Lo que faltó · ${this.faltoDelPeriodo().length}`, value: 'falto' }] : []),
-      ...(c.length ? [{ label: `Libro vs motor · ${c.length}`, value: 'contraste' }] : []),
-      // `[RD.92]` Quién cobra, Bonos y Tabulador ya no van acá: no son de la quincena. Viven
-      // en `vistas()`, el conmutador de arriba, donde no dependen de que haya corrida.
-    ];
   }
 
   // ── `[RD.52]` El contraste ────────────────────────────────────────────────────────────────
@@ -1260,42 +1118,11 @@ export class ComercialComisionesComponent {
     if (!f || !p) return [];
     // [AUD-CM.1] Solo las rutas que comisionan en esta corrida: «Lo que faltó» le decía a 1V001
     // («no es ruta de camión») cuánto le faltó para un escalón que no le aplica (7 de 12 renglones).
-    const comisionan = this.rutasQueComisionan();
+    const comisionan = new Set(this.choferes().map((l) => l.route_code));
     return f.filas
       .filter((x) => x.period_no === p.period_no && x.cercania !== 'en_el_tope' && comisionan.has(x.route_code))
       .sort((a, b) => (a.escalon_falta ?? 9e9) - (b.escalon_falta ?? 9e9));
   });
-
-  /** ⭐ El caso que la pantalla tiene que gritar: quien no cobró nada por quedarse corto. */
-  readonly acantilado = computed<CommissionHeadroomRow | null>(() =>
-    this.faltoDelPeriodo().find((x) => x.cercania === 'sin_cobrar_por_poco') ?? null);
-
-  /** Lo que estuvo al alcance de la mano en esta quincena, en pesos. */
-  readonly oportunidadDelPeriodo = computed(() => this.faltoDelPeriodo()
-    .filter((x) => x.cercania === 'sin_cobrar_por_poco' || x.cercania === 'al_alcance')
-    .reduce((s, x) => s + (x.oportunidad ?? 0), 0));
-
-  readonly enElTopeDelPeriodo = computed(() => {
-    const f = this.falto(); const p = this.sel();
-    if (!f || !p) return 0;
-    const comisionan = this.rutasQueComisionan();
-    return f.filas.filter((x) => x.period_no === p.period_no && x.cercania === 'en_el_tope' && comisionan.has(x.route_code)).length;
-  });
-
-  etiquetaCercania(c: string): string {
-    const M: Record<string, string> = {
-      sin_cobrar_por_poco: 'No cobró por poco', sin_cobrar: 'No cobró',
-      al_alcance: 'Al alcance', cerca: 'Cerca', lejos: 'Lejos', en_el_tope: 'En el tope',
-    };
-    return M[c] ?? c;
-  }
-
-  sevCercania(c: string): 'danger' | 'warn' | 'secondary' | 'success' {
-    if (c === 'sin_cobrar_por_poco') return 'danger';
-    if (c === 'al_alcance') return 'warn';
-    if (c === 'en_el_tope') return 'success';
-    return 'secondary';
-  }
 
   cargarFalto(): void {
     this.api.commissionHeadroom(this.anio()).subscribe({
@@ -1330,9 +1157,9 @@ export class ComercialComisionesComponent {
   etiquetaVeredictoContraste(v: string): string {
     const M: Record<string, string> = {
       cuadra: 'Cuadra', difiere_poco: 'Difiere poco', difiere: 'Difiere',
-      el_motor_no_paga: 'El motor NO paga', solo_el_motor_paga: 'Sólo el motor paga',
-      ninguno_paga: 'Ninguno paga', sin_corrida_del_motor: 'Sin medir',
-      solo_el_motor: 'Sólo en el motor',
+      el_motor_no_paga: 'La Suite no lo paga', solo_el_motor_paga: 'Sólo lo paga la Suite',
+      ninguno_paga: 'Ninguno paga', sin_corrida_del_motor: 'Sin comparar',
+      solo_el_motor: 'Sólo en la Suite',
     };
     return M[v] ?? v;
   }
@@ -1342,13 +1169,6 @@ export class ComercialComisionesComponent {
     if (v === 'difiere_poco' || v === 'ninguno_paga') return 'secondary';
     if (v === 'sin_corrida_del_motor') return 'warn';
     return 'danger';
-  }
-
-  etiquetaCausa(c: string | null): string {
-    if (c === 'faltan_dias_en_la_fuente') return 'le faltan días a la fuente';
-    if (c === 'cobertura_no_medida') return 'cobertura sin medir';
-    if (c === 'sin_explicar') return 'sin explicar';
-    return '';
   }
 
   cargarContraste(): void {
@@ -1372,7 +1192,7 @@ export class ComercialComisionesComponent {
       .sort((a, b) => a.period_no - b.period_no);
     this.contrasteFallas.set([]);
     if (!cola.length) {
-      this.err.set('No hay quincenas con libro cargado que contrastar este año.');
+      this.err.set('Este año no hay catorcenas pagadas con el Excel para comparar.');
       return;
     }
     this.contrastando.set(true);
@@ -1389,109 +1209,12 @@ export class ComercialComisionesComponent {
         next: () => paso(i + 1),
         error: (e) => {
           this.contrasteFallas.update((f) => [...f,
-            `Q${p.period_no}: ${e?.error?.message ?? 'no respondió el servidor'}`]);
+            `catorcena ${p.period_no}: ${motivoComisiones(e, 'compararla')}`]);
           paso(i + 1);
         },
       });
     };
     paso(0);
-  }
-
-  /**
-   * `[RD.64]` La cifra del rail cae a `total_a_pagar` cuando el neto no se pudo calcular, y se
-   * marca con subrayado punteado. ⛔ Se llamaba `esBruto` y NO es el bruto: `total_a_pagar` ya
-   * trae restada la nomina de cada renglon. El bruto de verdad es comision + bonos.
-   */
-  esTrasNomina(p: CommissionBoardRow): boolean { return !!p.run_id && p.total_neto == null && p.total_a_pagar != null; }
-
-  tipMonto(p: CommissionBoardRow): string {
-    if (!p.run_id) return '';
-    if (p.total_neto != null) return 'Neto a pagar';
-    if (p.total_a_pagar != null) return 'BRUTO — el neto no se puede calcular sin la deduccion del supervisor';
-    return '';
-  }
-
-  /**
-   * ⛔ `libro` existía en la DB y no acá: el mapa decía `cron ? 'automático' : 'manual'`, así que
-   * las 20 quincenas espejadas del workbook se publicaban como **«origen manual»** — o sea,
-   * afirmando que alguien las calculó con el motor. Es lo contrario de lo que pasó.
-   */
-  etiquetaOrigen(o: string): string {
-    if (o === 'cron') return 'automático';
-    if (o === 'libro') return 'el libro (espejo)';
-    // [RD.97] Lo acumulado de la quincena en curso salía «manual»: ni es corrida ni la hizo nadie.
-    if (o === 'proyeccion') return 'acumulado en curso';
-    return 'manual';
-  }
-
-  /**
-   * `[RD.64]` El bruto DE VERDAD: comision + bonos, antes de cualquier resta.
-   *
-   * ⛔ No sale de la corrida: `commission_runs` no guarda el bruto -- guarda `total_comision`
-   * y `total_a_pagar`, que ya trae la nomina restada. Se suma de las lineas, que es donde
-   * viven los bonos. Si la corrida no trae lineas cargadas devuelve la comision sola, que es
-   * el piso defendible, nunca un cero.
-   */
-  brutoReal(r: CommissionRunDetail): number {
-    const lineas = r.lines ?? [];
-    if (!lineas.length) return Number(r.total_comision) || 0;
-    // ⛔ SOLO las que pagan. Una ruta con `motivo_no_pago` tiene comision calculada pero no
-    //    cobra, y sumarla inflaba el bruto. Verificado contra prod: con el filtro puesto,
-    //    bruto - nomina == total_a_pagar AL CENTAVO en las dos corridas pagadas (86,257.26 -
-    //    33,939.84 = 52,317.42). Sin el filtro no cuadraba por 13,939.84, y esa fue la primera
-    //    version de este arreglo -- la aritmetica se comprueba antes de publicarla, que es
-    //    justo lo que el defecto original no hizo.
-    return lineas
-      .filter((l) => !l.motivo_no_pago)
-      .reduce((a, l) => a + (Number(l.comision) || 0) + (Number(l.bonos) || 0), 0);
-  }
-
-  kpis(r: CommissionRunDetail): MetricStripItem[] {
-    const conDato = r.rutas_con_dato ?? 0;
-    const sinDato = r.rutas_sin_dato ?? 0;
-    const items: MetricStripItem[] = [
-      { label: 'Subtotal', value: Number(r.total_subtotal), format: 'currency' },
-      // [AUD-CM.8] La comisión y el bruto suman choferes Y supervisores: sin decirlo, la tira
-      // ($73,863) no cuadraba con la tabla de Choferes ($59,090.22) y nada explicaba la diferencia.
-      { label: 'Comisión', value: Number(r.total_comision), format: 'currency',
-        sub: `choferes ${this.money(this.sumCh('comision'))} · supervisores ${this.money(this.supervisores().reduce((s, x) => s + x.comision, 0))}` },
-      // ⛔⛔ `[RD.64]` Esta tira decia **BRUTO** sobre `total_a_pagar`, y `total_a_pagar` NO es el
-      //    bruto: ya trae restada la nomina de cada renglon. Medido sobre una corrida pagada:
-      //    comision 76,057.26 + bonos 10,200.00 = 86,257.26 de bruto REAL, menos 47,879.68 de
-      //    nomina = 52,317.42, que era lo que se publicaba como 'Bruto'. Son ~36 mil pesos de
-      //    diferencia, y en pantalla quedaba un BRUTO MENOR que la COMISION de al lado -- algo
-      //    imposible, que o se lee como un bug o se cree.
-      //    Ahora la tira dice lo que la cifra es y pone la resta a la vista (Q.2: explicar el
-      //    numero, no solo mostrarlo). El bruto real se publica aparte, que es el que cuadra
-      //    con la suma de las columnas Comision y Bonos de la tabla de abajo.
-      { label: 'Bruto', value: this.brutoReal(r), format: 'currency',
-        sub: 'comisión + bonos de choferes y supervisores' },
-      { label: 'Tras nómina', value: Number(r.total_a_pagar), format: 'currency',
-        sub: `menos ${this.money(this.brutoReal(r) - Number(r.total_a_pagar))} de nómina` },
-      // ⛔ `Number(null)` es **0**, y asi esta tira publicaba "NETO $0" en rojo sobre una
-      // quincena en la que de verdad se pagaron $42,761. Un neto que no se puede calcular se
-      // DECLARA; dibujarlo en cero es peor que no mostrarlo, porque parece una cifra.
-      r.total_neto == null
-        ? {
-          label: 'Neto', value: '—', tone: 'warn' as const,
-          sub: 'sin medir: falta la deduccion por persona del supervisor',
-        }
-        : {
-          // [AUD-CM.11] Sin tono: el naranja es del botón principal, no de una cifra.
-          label: 'Neto', value: Number(r.total_neto), format: 'currency' as const,
-          sub: `menos ${this.money(r.total_deduccion)} de deducciones`,
-        },
-      {
-        // [AUD-CM.16] Sin verde: un conteo completo es lo normal, no un logro, y el verde
-        // contradecía el «Pasa, con reservas» de arriba. Sólo se tiñe lo que falta.
-        label: 'Cobertura', value: conDato, format: 'number',
-        ...(sinDato ? { tone: 'warn' as const } : {}),
-        // [AUD-CM.4] «fuera» cuenta la MISMA lista que la pestaña «No comisionan» (decía 8 con 11
-        // renglones en la pestaña: rutas_fuera se congeló con la corrida y usa otra definición).
-        sub: `con dato, de ${conDato + sinDato} que comisionan${this.fuera().length ? ` · otras ${this.fuera().length} no comisionan` : ''}`,
-      },
-    ];
-    return items.filter((k) => !(k.label === 'Neto' && this.netoYaArriba()));
   }
 
   // ── Formato ────────────────────────────────────────────────────────────────────────────
@@ -1500,7 +1223,6 @@ export class ComercialComisionesComponent {
   private readonly MESES = MESES;
   readonly dia = dia;
   readonly money = money;
-  readonly pct = pct;
 
   rango(p: { date_from: string; date_to: string }): string {
     const mf = Number(p.date_from.slice(5, 7));
@@ -1551,7 +1273,7 @@ export class ComercialComisionesComponent {
       },
       error: (e) => {
         this.recalculando.set(false);
-        this.err.set(e?.error?.message ?? 'No se pudo calcular.');
+        this.err.set(motivoComisiones(e, 'calcular la catorcena'));
       },
     });
   }
@@ -1570,10 +1292,13 @@ export class ComercialComisionesComponent {
   // desincroniza y termina ofreciendo un botón que siempre falla.
 
   /** El acto que toca, o `null` si no hay nada que hacer con esta corrida. */
-  proximoActo(r: CommissionRunDetail): 'approve' | 'pay' | null {
+  proximoActo(r: CommissionRunDetail): 'review' | 'approve' | 'pay' | null {
     // ⛔ Una corrida con compuertas que bloquean NO se aprueba. La compuerta ya se pinta arriba
     // con su motivo; ofrecer el botón igual la volvería decorativa.
-    if (r.status === 'borrador' && !this.bloqueantes(r).length && !this.costoRancio(r)) return 'approve';
+    // `[RD.C3.14]` Y antes de aprobar, Prevención la revisa: sin su visto bueno lo que toca es eso.
+    if (r.status === 'borrador' && !this.bloqueantes(r).length && !this.costoRancio(r)) {
+      return estadoRevision(this.revision(), r.id) === 'visto_bueno' ? 'approve' : 'review';
+    }
     if (r.status === 'aprobado') return 'pay';
     return null;
   }
@@ -1598,9 +1323,16 @@ export class ComercialComisionesComponent {
   }
 
   /** El acto que toca Y que esta persona puede hacer. */
-  actoPropio(r: CommissionRunDetail): 'approve' | 'pay' | null {
+  actoPropio(r: CommissionRunDetail): 'review' | 'approve' | 'pay' | null {
     const acto = this.proximoActo(r);
-    if (acto === 'approve') return this.puedeAprobar() && !this.calculeYo(r) ? 'approve' : null;
+    // Sin leer la revisión no se ofrece revisar: se podría estar revisando algo ya revisado.
+    if (acto === 'review') {
+      const e = estadoRevision(this.revision(), r.id);
+      return this.puedeRevisar() && (e === 'sin_revisar' || e === 'devuelta') ? 'review' : null;
+    }
+    if (acto === 'approve') {
+      return this.puedeAprobar() && !this.calculeYo(r) && !revisoYo(this.revision(), r.id, this.yo()) ? 'approve' : null;
+    }
     if (acto === 'pay') return this.puedePagar() ? 'pay' : null;
     return null;
   }
@@ -1616,43 +1348,20 @@ export class ComercialComisionesComponent {
     const acto = this.proximoActo(r);
     if (!acto || this.actoPropio(r)) return null;
     if (acto === 'approve' && this.puedeAprobar() && this.calculeYo(r))
-      return 'Tú calculaste esta corrida: la aprueba otra persona de Dirección.';
+      return 'Tú la calculaste: la autoriza otra persona de Dirección.';
+    if (acto === 'approve' && this.puedeAprobar() && revisoYo(this.revision(), r.id, this.yo()))
+      return 'Tú diste el visto bueno: la autoriza otra persona de Dirección.';
+    if (acto === 'review') {
+      const e = estadoRevision(this.revision(), r.id);
+      if (e === 'sin_leer') return null;
+      if (e === 'devuelta') return this.puedeRevisar()
+        ? 'Cuando esté corregida, vuelve a darle tu visto bueno.'
+        : 'Se corrige y Prevención vuelve a revisarla.';
+      return 'La revisa Prevención (permiso «Revisar la catorcena de comisiones de ruta»).';
+    }
     return acto === 'approve'
-      ? 'La aprueba Dirección (permiso «Aprobar comisiones de ruta»).'
+      ? 'La autoriza Dirección (permiso «Aprobar comisiones de ruta»).'
       : 'La marca pagada Finanzas (permiso «Marcar pagadas las comisiones de ruta»).';
-  }
-
-  tituloActo(r: CommissionRunDetail): string {
-    switch (this.proximoActo(r)) {
-      case 'approve': return 'Falta aprobarla';
-      case 'pay': return 'Falta marcarla pagada';
-      default:
-        if (r.status === 'borrador' && this.costoRancio(r)) return 'Falta recalcularla';
-        if (r.status === 'pagado') return 'Pagada y congelada';
-        if (r.status === 'bloqueada') return 'Bloqueada';
-        if (r.status === 'anulado') return 'Anulada';
-        return 'Sin acto pendiente';
-    }
-  }
-
-  explicaActo(r: CommissionRunDetail): string {
-    switch (this.proximoActo(r)) {
-      case 'approve':
-        return 'El motor ya produjo el número y las compuertas pasan. Aprobar es un acto humano: '
-          + 'el motor nunca aprueba solo.';
-      case 'pay':
-        return 'Aprobada. Al marcarla pagada queda congelada — lo pagado no se recalcula.';
-      default:
-        if (r.status === 'borrador' && this.costoRancio(r))
-          return `Se calculó antes del arreglo [RD.96] y ${this.costoRancio(r)} renglones dicen «sin costo» `
-            + 'aunque traen su costo: la procedencia que vería Dirección al aprobar es falsa. '
-            + 'Recalcularla la deja en borrador; la aprueba otra persona, no quien recalcula.';
-        if (r.status === 'pagado') return 'No se recalcula. Para corregirla hay que anularla y volver a calcular.';
-        if (r.status === 'bloqueada')
-          return 'No se aprueba con compuertas abiertas: se anula, se resuelve el motivo y se vuelve a calcular.';
-        if (r.status === 'anulado') return 'Quedó fuera del libro. Volver a calcular la quincena produce una nueva.';
-        return 'Esta quincena todavía corre: no se aprueba ni se paga media quincena.';
-    }
   }
 
   /**
@@ -1664,27 +1373,166 @@ export class ComercialComisionesComponent {
   selloAprobacion(r: CommissionRunDetail): string | null {
     if (r.status !== 'aprobado' && r.status !== 'pagado') return null;
     const partes: string[] = [];
-    if (r.approved_at) partes.push(`aprobada ${this.cuando(r.approved_at)}`);
+    if (r.approved_at) partes.push(`Autorizada ${this.cuando(r.approved_at)}`);
     if (r.paid_at) partes.push(`pagada ${this.cuando(r.paid_at)}`);
-    if (!partes.length) return 'sin sello de aprobación — entró como espejo del libro';
+    if (!partes.length) return 'Se pagó con el Excel, antes de usar esta pantalla';
     return partes.join(' · ');
+  }
+
+  // ── [RD.C3.14] La revisión de Prevención ─────────────────────────────────────────────────
+  // ⛔ El candado lo pone la base: sin visto bueno de ESTA corrida, aprobar da 409. Esto sólo
+  // decide qué ofrecer y dice quién revisó.
+  readonly puedeRevisar = computed(() => this.perms.has(Permission.COMMERCIAL_COMMISSIONS_REVISAR));
+  readonly revision = signal<RevisionDeCorridaRD | null>(null);
+  readonly revisionFallo = signal(false);
+  readonly guardandoRev = signal(false);
+  readonly errRev = signal<string | null>(null);
+  readonly devolviendo = signal<{ runId: string; q: string; monto: number } | null>(null);
+  readonly dMotivo = signal('');
+  readonly motivoOk = computed(() => motivoValido(this.dMotivo()));
+
+  // ── [RD.C3.15] Las solicitudes que generó la autorización ──────────────────────────────
+  readonly generacion = signal<GeneracionRD | null>(null);
+  readonly generacionFallo = signal(false);
+  readonly cargandoGen = signal(false);
+  readonly reintentando = signal(false);
+  readonly rotuloGrupo = rotuloGrupo;
+  readonly estadoGenerada = estadoGenerada;
+  readonly hayQueReintentar = hayQueReintentar;
+  readonly resumenGeneracion = resumenGeneracion;
+
+  totalGeneracion(g: GeneracionRD): number {
+    return g.solicitudes.reduce((c, s) => c + Math.round(Number(s.total) * 100), 0) / 100;
+  }
+
+  cargarGeneracion(runId: string): void {
+    this.generacionFallo.set(false);
+    this.cargandoGen.set(true);
+    if (this.generacion()?.run_id !== runId) this.generacion.set(null);
+    this.api.commissionSolicitudesGeneradas(runId).subscribe({
+      next: (g) => { this.cargandoGen.set(false); if (this.run()?.id === runId) this.generacion.set(g); },
+      error: () => { this.cargandoGen.set(false); if (this.run()?.id === runId) this.generacionFallo.set(true); },
+    });
+  }
+
+  reintentarGeneracion(runId: string): void {
+    if (this.reintentando()) return;
+    this.reintentando.set(true);
+    this.api.commissionReintentarSolicitudes(runId).subscribe({
+      next: (g) => {
+        this.reintentando.set(false);
+        if (this.run()?.id === runId) this.generacion.set(g);
+        const quedan = g.solicitudes.filter((s) => s.status === 'fallo').length;
+        this.toast.add(quedan
+          ? { severity: 'warn', summary: 'Siguen fallando', detail: `${quedan} solicitud(es) volvieron a fallar: su motivo está en la tabla.`, life: 8000 }
+          : { severity: 'success', summary: 'Pedidas', detail: 'Las solicitudes que faltaban ya se pidieron y firmaron.' });
+      },
+      error: (e) => {
+        this.reintentando.set(false);
+        this.toast.add({ severity: 'error', summary: 'No se reintentó', detail: motivoComisiones(e, 'volver a pedir las solicitudes'), life: 8000 });
+      },
+    });
+  }
+
+  private cargarRevision(runId: string): void {
+    this.revisionFallo.set(false);
+    this.api.commissionRevision(runId).subscribe({
+      next: (rv) => { if (this.run()?.id === runId) this.revision.set(rv); },
+      error: () => { if (this.run()?.id === runId) this.revisionFallo.set(true); },
+    });
+  }
+
+  /** Quien revisa puede devolver mientras la corrida siga en borrador, aunque ya le haya dado su visto bueno. */
+  puedeDevolver(r: CommissionRunDetail): boolean {
+    if (!this.puedeRevisar() || r.status !== 'borrador' || this.costoRancio(r) || this.bloqueantes(r).length) return false;
+    const e = estadoRevision(this.revision(), r.id);
+    return e === 'sin_revisar' || e === 'visto_bueno';
+  }
+
+  selloRevision(r: CommissionRunDetail): string | null {
+    if (r.status !== 'borrador' && r.status !== 'aprobado' && r.status !== 'pagado') return null;
+    const v = revisionDe(this.revision(), r.id);
+    const antes = revisionesAnteriores(this.revision(), r.id);
+    const nota = antes ? ` Se volvió a calcular después de ${antes} revisión(es) anterior(es), que ya no valen.` : '';
+    if (!v) return nota ? nota.trim() : null;
+    const quien = v.created_by_name ?? 'Prevención';
+    const monto = v.total_a_pagar == null ? '' : ` por ${this.money(v.total_a_pagar)} sin impuestos`;
+    return (v.verdict === 'visto_bueno'
+      ? `Visto bueno de ${quien} ${this.cuando(v.created_at)}${monto}.`
+      : `Devuelta por ${quien} ${this.cuando(v.created_at)}.`) + nota;
+  }
+
+  confirmarVistoBueno(r: CommissionRunDetail): void {
+    const q = r.period ? `la catorcena ${r.period.period_no}` : 'esta catorcena';
+    this.confirm.confirm({
+      header: `Visto bueno a ${q}`,
+      message: `Das tu visto bueno a ${q} por ${this.money(r.total_a_pagar)} sin impuestos. Después la autoriza Dirección. `
+        + 'Queda con tu nombre y la hora.',
+      acceptLabel: 'Dar visto bueno', rejectLabel: 'Cancelar',
+      accept: () => this.revisar(r.id, 'visto_bueno', null),
+    });
+  }
+
+  abrirDevolver(r: CommissionRunDetail): void {
+    this.errRev.set(null);
+    this.dMotivo.set('');
+    this.devolviendo.set({ runId: r.id, q: r.period ? `la catorcena ${r.period.period_no}` : 'esta catorcena', monto: Number(r.total_a_pagar) });
+  }
+
+  cerrarDevolver(): void {
+    if (this.guardandoRev()) return;
+    this.devolviendo.set(null);
+  }
+
+  devolver(): void {
+    const d = this.devolviendo();
+    if (!d || !this.motivoOk()) return;
+    this.revisar(d.runId, 'devuelta', this.dMotivo().trim());
+  }
+
+  private revisar(runId: string, verdict: 'visto_bueno' | 'devuelta', note: string | null): void {
+    if (this.guardandoRev()) return;
+    this.guardandoRev.set(true);
+    this.errRev.set(null);
+    this.api.commissionRevisar(runId, { verdict, note, idempotency_key: crypto.randomUUID() }).subscribe({
+      next: (rv) => {
+        this.guardandoRev.set(false);
+        if (this.run()?.id === runId) this.revision.set(rv);
+        this.devolviendo.set(null);
+        this.toast.add({
+          severity: 'success',
+          summary: verdict === 'visto_bueno' ? 'Visto bueno guardado' : 'Catorcena devuelta',
+          detail: verdict === 'visto_bueno' ? 'Ya la puede autorizar Dirección.' : 'Dirección no la autoriza hasta tu visto bueno.',
+        });
+      },
+      error: (e) => {
+        this.guardandoRev.set(false);
+        const msg = motivoComisiones(e, verdict === 'visto_bueno' ? 'guardar el visto bueno' : 'devolver la catorcena');
+        if (this.devolviendo()) this.errRev.set(msg);
+        else this.toast.add({ severity: 'error', summary: 'No se guardó', detail: msg, life: 8000 });
+      },
+    });
   }
 
   readonly actuando = signal(false);
 
   confirmarActo(r: CommissionRunDetail, accion: 'approve' | 'pay' | 'void'): void {
-    const q = r.period ? `Q${r.period.period_no}` : 'esta quincena';
+    const q = r.period ? `la catorcena ${r.period.period_no}` : 'esta catorcena';
     // [RD.92] Sin neto, el diálogo decía «por $X» con el monto tras nómina como si fuera lo que
     // sale del banco. Se aprueba igual —la compuerta avisa, no bloquea (ADR-016)—, pero sabiendo.
     const monto = r.total_neto != null
       ? this.money(r.total_neto)
-      : `${this.money(r.total_a_pagar)} tras nómina (el neto no está medido: falta la deducción del supervisor)`;
+      : `${this.money(r.total_a_pagar)} (falta capturar la nómina de algún supervisor: lo que recibe puede ser menos)`;
     const textos: Record<typeof accion, { header: string; message: string; accept: string }> = {
       approve: {
-        header: `Aprobar ${q}`,
-        message: `Se aprueba ${q} por ${monto} (${this.pagan()} chofer(es) que cobran). `
-          + 'Aprobar no paga: habilita el paso de pago. Queda registrado con tu nombre y la hora.',
-        accept: 'Aprobar',
+        header: `Autorizar ${q}`,
+        message: `Se autoriza ${q} por ${monto}, sin impuestos, para ${this.pagan()} ${this.pagan() === 1 ? 'chofer' : 'choferes'} y sus supervisores. `
+          + (this.generacion()?.run_id === r.id && this.generacion()?.genera
+            ? 'Al autorizar, la Suite pide una solicitud de gasto por zona y tipo y la firma a tu nombre: se escriben en '
+              + 'Kepler y Prevención ya no las teclea. Lo que no se pueda pedir queda dicho, con su motivo. '
+            : 'Autorizar no paga: habilita el paso de pago. ')
+          + 'Queda registrado con tu nombre y la hora.',
+        accept: 'Autorizar',
       },
       pay: {
         header: `Marcar ${q} como pagada`,
@@ -1695,8 +1543,8 @@ export class ComercialComisionesComponent {
       },
       void: {
         header: `Anular ${q}`,
-        message: `Se anula la corrida de ${q} por ${monto}. Sale del libro y la quincena vuelve a `
-          + 'quedar sin número, para volver a calcularla con el motivo resuelto.',
+        message: `Se anula el cálculo de ${q} por ${monto}. La catorcena queda sin cálculo `
+          + 'hasta que se vuelva a calcular.',
         accept: 'Anular',
       },
     };
@@ -1715,11 +1563,13 @@ export class ComercialComisionesComponent {
     this.api.commissionSetStatus(runId, accion).subscribe({
       next: (detalle) => {
         this.actuando.set(false);
-        this.run.set(detalle);
+        this.run.set(this.conNombres(detalle));
+        this.cargarRevision(detalle.id);
+        this.cargarGeneracion(detalle.id);
         this.toast.add({
           severity: 'success',
-          summary: accion === 'approve' ? 'Aprobada' : accion === 'pay' ? 'Marcada pagada' : 'Anulada',
-          detail: `Queda en estado "${detalle.status}".`,
+          summary: accion === 'approve' ? 'Autorizada' : accion === 'pay' ? 'Marcada pagada' : 'Anulada',
+          detail: accion === 'approve' ? 'Sigue marcarla pagada cuando se pague.' : accion === 'pay' ? 'Ya no se recalcula.' : 'Ya se puede volver a calcular.',
         });
         // El tablero trae el estado y el monto de cada quincena: si no se recarga, la tira de
         // arriba sigue diciendo lo de antes del acto.
@@ -1729,7 +1579,7 @@ export class ComercialComisionesComponent {
         this.actuando.set(false);
         // ⭐ El 409 del servidor trae la razón exacta (qué transición no se permite, y qué
         // compuertas bloquean). Se muestra tal cual: un "no se pudo" propio la borraría.
-        const msg = e?.error?.message ?? 'No se pudo completar el trámite.';
+        const msg = motivoComisiones(e, accion === 'approve' ? 'autorizar la catorcena' : accion === 'pay' ? 'marcarla pagada' : 'anular el cálculo');
         this.err.set(msg);
         this.toast.add({ severity: 'error', summary: 'No se completó', detail: msg, life: 8000 });
       },
@@ -1740,22 +1590,11 @@ export class ComercialComisionesComponent {
   vecinalSinAlta(l: CommissionLine): boolean {
     return l.motivo_no_pago === 'fuera_no_es_camion' && CODIGO_VECINAL.test(l.route_code);
   }
-  vecinalesSinAlta(): number { return this.fuera().filter((l) => this.vecinalSinAlta(l)).length; }
 
   /** `[RD.C3.1]` El alta vive en Quién cobra: el botón lleva allá la ruta y la familia puestas. */
 
   diasCortos(l: CommissionLine): boolean {
     return l.dias_con_venta != null && l.dias_esperados != null && l.dias_con_venta < l.dias_esperados;
-  }
-
-  tipDias(l: CommissionLine): string {
-    if (l.dias_con_venta == null) return 'Esta ruta no tuvo fuente en el periodo.';
-    const esp = l.dias_esperados;
-    if (esp == null) return `${l.dias_con_venta} día(s) con venta.`;
-    if (l.dias_con_venta >= esp) return `${l.dias_con_venta} días, los mismos que sus hermanas de plaza.`;
-    return `${l.dias_con_venta} días contra los ${esp} que trabajaron sus hermanas de plaza. `
-      + 'Puede ser que el camión no salió, o que la fuente perdió el día: el motor no los distingue, '
-      + 'porque la fuente es el único testigo de las dos cosas.';
   }
 
   etiquetaEstado(p: CommissionBoardRow): string {
@@ -1764,30 +1603,21 @@ export class ComercialComisionesComponent {
     if (p.estado_calculo === 'sin_calcular') return 'sin calcular';
     const M: Record<string, string> = {
       en_curso: 'en curso', borrador: 'borrador', bloqueada: 'bloqueada',
-      aprobado: 'aprobada', pagado: 'pagada',
+      aprobado: 'autorizada', pagado: 'pagada',
     };
-    return p.status ? (M[p.status] ?? p.status) : 'sin corrida';
-  }
-
-  sev(p: CommissionBoardRow): 'success' | 'warn' | 'danger' | 'secondary' | 'info' {
-    // Ámbar, no gris: cerró y nadie la calculó. Es lo único de este tablero que pide acción.
-    if (p.estado_calculo === 'sin_calcular') return 'warn';
-    if (p.status === 'pagado') return 'success';
-    if (p.status === 'aprobado') return 'info';
-    if (p.status === 'bloqueada') return 'danger';
-    return 'secondary';
+    return p.status ? (M[p.status] ?? p.status) : 'sin calcular';
   }
 
   etiquetaGate(g: string): string {
     const M: Record<string, string> = {
-      periodo_cerrado: 'La quincena no cerró',
+      periodo_cerrado: 'La catorcena no cerró',
       corte_de_sistema: 'Cruza un cambio de sistema',
       cobertura: 'Cobertura',
       frescura: 'El dato no llegó completo',
-      bono_arbitrado: 'Bono sobre costo no arbitrado',
+      bono_arbitrado: 'Bono sobre un costo por confirmar',
       // [RD.92] Faltaba: Q21 pintaba «cobertura_dias», el nombre de la compuerta en la base.
       cobertura_dias: 'Menos días que su plaza',
-      deduccion_configurada: 'Deducción sin cargar',
+      deduccion_configurada: 'Falta la nómina de un supervisor',
     };
     return M[g] ?? g;
   }
@@ -1795,7 +1625,7 @@ export class ComercialComisionesComponent {
   etiquetaVeredicto(v: string | null): string {
     const M: Record<string, string> = {
       bajo_umbral: 'bajo umbral',
-      sin_dato_en_la_fuente: 'sin dato en la fuente',
+      sin_dato_en_la_fuente: 'no llegó su venta',
       // [RD.103.2] Los motivos del tabulador vecinal.
       bajo_piso: 'bajo el piso del chofer',
       sin_costo: 'sin costo: no hay markup',
@@ -1807,38 +1637,6 @@ export class ComercialComisionesComponent {
       tipo_sin_declarar: 'tipo de ruta sin declarar',
     };
     return v ? (M[v] ?? v) : '';
-  }
-
-  etiquetaCosto(v: string): string {
-    const M: Record<string, string> = {
-      sin_costo: 'sin costo',
-      solo_wincaja_reexpresado: 'costo inestable',
-      estandar_kepler_hoy: 'costo estándar de hoy',
-      una_fuente_embarque: 'costo de una fuente',
-      una_fuente_erp: 'costo de una fuente',
-      una_fuente: 'costo de una fuente',
-    };
-    return M[v] ?? v;
-  }
-
-  tipCosto(v: string): string {
-    if (v === 'sin_costo') return 'No hay costo en la fuente para estos días: el markup no se puede medir y el bono del supervisor no paga.';
-    if (v === 'solo_wincaja_reexpresado') return 'El único costo disponible es el que Wincaja re-expresa cada noche: el markup de un mes cerrado cambia solo.';
-    if (v === 'estandar_kepler_hoy') return 'Cantidad vendida × costo estándar de Kepler, el de HOY y no el del día de la venta. Contra el libro de Comercial difiere 1–2 % por quincena.';
-    return 'El markup descansa en una sola fuente de costo, sin un segundo testigo que lo arbitre.';
-  }
-
-  tipMarkup(l: CommissionLine): string {
-    const p: string[] = ['Markup sobre costo = (subtotal / costo − 1) × 100. NO es margen sobre venta.'];
-    if (l.margen_sobre_venta_pct != null) p.push(`Margen sobre venta: ${this.pct(l.margen_sobre_venta_pct)}%`);
-    if (l.cogs_ruta != null) p.push(`Costo del embarque: ${this.money(l.cogs_ruta)}`);
-    if (l.cogs_erp != null) p.push(`Costo del ERP (c62): ${this.money(l.cogs_erp)}`);
-    return p.join(' · ');
-  }
-
-  bonosTip(l: CommissionLine): string {
-    if (!l.bonos_detalle?.length) return '';
-    return l.bonos_detalle.map((b) => `${b.nombre}: ${this.money(b.monto)} (${b.metrica} > ${b.umbral})`).join(' · ');
   }
 
 }

@@ -145,7 +145,7 @@ describe('[ICR.13+13.O6.C3] ComercialInventoryRecuentoComponent', () => {
     expect(hechos[0].request.body).toEqual({ cantidad: 12 });
     hechos[0].flush({ hecho: { tarea_id: 't1', tipo: 'dirigido' }, motor: 'al_dia', siguiente: sig(tarea({ tarea_id: 't2', producto: { item_id: 'i2', product_id: 'p2', sku: '7502', nombre: 'Mazapán', unidad: 'CJA' } })) });
     f.detectChanges();
-    expect(texto(f)).toContain('Listo: Recuento del producto.');
+    expect(texto(f)).toContain('Listo: 12 piezas en BR01.');
     expect(texto(f)).toContain('Mazapán');
     expect(texto(f)).toContain('¿Cuántas cajas hay?');
     // El campo se limpió para la tarea nueva (`ngModel` lo escribe en una microtarea).

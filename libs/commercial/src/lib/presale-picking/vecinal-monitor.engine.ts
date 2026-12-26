@@ -13,11 +13,13 @@
 import type {
   PresalePickReport,
   PresaleReviewResult,
+  VecinalCashierMovement,
   VecinalCashierRow,
   VecinalMonitorLine,
   VecinalMonitorPeriod,
   VecinalPickerRow,
 } from '@megadulces/contracts';
+import { MOTIVOS_AGREGAR_EN_CAJA, MOTIVOS_CAJA } from '@megadulces/contracts';
 import { cantidadMostrada, diasEntre, sumarDias } from './presale-picking.engine';
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
@@ -224,5 +226,46 @@ export function lineasDelPedido(
   }
   return out;
 }
+
+/**
+ * `[MCP.77]` D2: lo que la caja cambió de un pedido, una fila por cosa, con su motivo en palabras. Sale todo de la revisión
+ * guardada (`presale_picks.review`), que ya lo tenía: «quitó» (MCP.55) ya no se confunde con «no hubo», y el cambio y lo
+ * agregado se ven. Lo que la revisión no guardó (motivo de una revisión vieja) sale `null`, no inventado.
+ */
+export function movimientosDeCaja(review: PresaleReviewResult | null | undefined): VecinalCashierMovement[] {
+  if (!review) return [];
+  const motivo = (lista: ReadonlyArray<{ key: string; label: string }>, k: string | undefined | null) =>
+    k ? lista.find((m) => m.key === k)?.label ?? k : null;
+  const out: VecinalCashierMovement[] = [];
+  const cambiados = new Set((review.substitutes ?? []).map((s) => s.for_key));
+  for (const l of review.lines ?? []) {
+    const picked = Number(l.picked), final = Number(l.final), ordered = Number(l.ordered), returned = Number(l.returned ?? 0);
+    const base = { product_name: l.product_name, unit: l.unit, for_product_name: null, reason: motivo(MOTIVOS_CAJA, l.reason), reason_note: l.reason_note ?? null };
+    let kind: VecinalCashierMovement['kind'] | null = null;
+    let quantity = 0;
+    if (l.removed) { kind = 'quito'; quantity = Number(l.counted ?? picked); }
+    else if (l.resolution === 'completo') { kind = 'completo'; quantity = final - picked; }
+    else if (l.resolution === 'de_mas') { kind = 'de_mas'; quantity = final - ordered; }
+    else if (l.resolution === 'devuelto') { kind = 'devolvio'; quantity = returned; }
+    else if (l.resolution === 'no_hubo' && !cambiados.has(l.key)) { kind = 'no_hubo'; quantity = ordered - final; }
+    if (kind && quantity > 1e-9) out.push({ kind, quantity: r3(quantity), ...base });
+  }
+  for (const s of review.substitutes ?? []) {
+    const faltante = (review.lines ?? []).find((l) => l.key === s.for_key);
+    out.push({
+      kind: 'cambio', product_name: s.product_name, quantity: Number(s.quantity), unit: s.unit, for_product_name: s.for_product_name,
+      reason: motivo(MOTIVOS_CAJA, faltante?.reason), reason_note: faltante?.reason_note ?? null,
+    });
+  }
+  for (const a of review.added ?? []) {
+    out.push({
+      kind: 'agrego', product_name: a.product_name, quantity: Number(a.quantity), unit: a.unit, for_product_name: null,
+      reason: motivo(MOTIVOS_AGREGAR_EN_CAJA, a.reason), reason_note: a.reason_note ?? null,
+    });
+  }
+  return out;
+}
+
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
 export { iso, minutos };

@@ -300,3 +300,43 @@ describe('[PQ.151] un aviso ya confirmado', () => {
     expect([...m.el.querySelectorAll('button')].some((b) => /Cancelar el aviso/.test(b.textContent ?? '') && !b.closest('p-dialog'))).toBe(false);
   });
 });
+
+describe('[PQ.112.5] N2.3 «Volver» regresa a la lista de la que se entró', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const volver = (el: HTMLElement) => [...el.querySelectorAll<HTMLAnchorElement>('a.ae-link')].find((a) => /Volver/.test(a.textContent ?? ''))!;
+
+  it('sin «from», como antes: a las órdenes abiertas, con la sucursal y la OC', () => {
+    const { el } = emparejar();
+    expect(volver(el).textContent?.trim()).toBe('Volver a las órdenes');
+    expect(volver(el).getAttribute('href')).toBe('/compras/oc-abiertas?suc=08&q=0000234');
+  });
+
+  it('desde «Por registrar», regresa ahí con la sucursal que tenía filtrada (no la del destino)', () => {
+    const { el, http } = montar({ q: { uuid: U, sucursal: '08', proveedor: 'PRV01', from: 'vale-entrada', from_branch: '01' } });
+    http.match((r) => r.url.endsWith('/compras/avisos-entrega/propuesta'))[0].flush(PROP());
+    expect(volver(el).textContent?.trim()).toBe('Volver a Por registrar');
+    expect(volver(el).getAttribute('href')).toBe('/compras/vale-entrada?sucursal=01');
+  });
+
+  it('desde «Toda la red», regresa a toda la red (la sucursal vacía viaja vacía)', () => {
+    const { el, http } = montar({ q: { uuid: U, sucursal: '08', from: 'vale-entrada', from_branch: '' } });
+    http.match((r) => r.url.endsWith('/compras/avisos-entrega/propuesta'))[0].flush(PROP());
+    expect(volver(el).getAttribute('href')).toBe('/compras/vale-entrada?sucursal=');
+  });
+
+  it('un aviso abierto desde «Confirmadas» regresa a Confirmadas', () => {
+    const { el } = montar({ id: 'aviso-1', q: { from: 'vale-confirmadas', from_branch: '01' } });
+    expect(volver(el).textContent?.trim()).toBe('Volver a Confirmadas');
+    expect(volver(el).getAttribute('href')).toBe('/compras/vale-entrada/confirmadas?sucursal=01');
+  });
+
+  it('al confirmar, el aviso recién creado sigue sabiendo a qué lista volver', () => {
+    const { c, http, navegar } = montar({ q: { uuid: U, sucursal: '08', proveedor: 'PRV01', from: 'vale-entrada', from_branch: '01' } });
+    http.match((r) => r.url.endsWith('/compras/avisos-entrega/propuesta'))[0].flush(PROP({ lines: [CUADRA_1], passes_alone: true }));
+    c.confirmar();
+    http.match((r) => r.method === 'POST' && r.url.endsWith('/compras/avisos-entrega'))[0].flush({ id: 'aviso-9' });
+    expect(navegar).toHaveBeenCalledWith(['/compras/avisos-entrega', 'aviso-9'],
+      { replaceUrl: true, queryParams: { nuevo: 1, oc: null, from: 'vale-entrada', from_branch: '01' } });
+  });
+});

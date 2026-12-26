@@ -32,6 +32,8 @@ import { posicionAtras, posicionDe, tramoDe } from '@megadulces/contracts/testin
  */
 
 const SVC = readFileSync(join(__dirname, '..', '..', '..', '..', '..', '..', 'apps', 'api', 'src', 'modules', 'kp', 'kp.service.ts'), 'utf8');
+/** `[VAC.MAY.1]` La regla del mayoreo vive en su propio módulo, el que usan la consulta en vivo y el respaldo. */
+const MAY = readFileSync(join(__dirname, '..', '..', '..', '..', '..', '..', 'apps', 'api', 'src', 'modules', 'kp', 'mayoreo-por-presentacion.ts'), 'utf8');
 const CTRL = readFileSync(join(__dirname, '..', '..', '..', '..', '..', '..', 'apps', 'api', 'src', 'modules', 'kp', 'kp.controller.ts'), 'utf8');
 const FRONT = readFileSync(join(__dirname, 'verificador.service.ts'), 'utf8');
 const PAGE = readFileSync(join(__dirname, 'pages', 'tienda-verificador.component.ts'), 'utf8');
@@ -206,7 +208,8 @@ describe('verificador · el precio grande sigue al barcode escaneado', () => {
     expect(PAGE).not.toMatch(/p\.unidades\.slice\(1\)/);
     expect(PAGE).toMatch(/otrasUnidades = computed/);
     expect(PAGE).toMatch(/u\.factor > 1 && unidadBase\(\)/);
-    expect(PAGE).toMatch(/\{\{ u\.factor \}\} \{\{ unidadBase\(\) \}\}/);
+    // `[VAC.MAY.1]` El factor sigue refiriéndose a la base, ahora dicho en palabras (`traeEnBase`).
+    expect(PAGE).toMatch(/traeEnBase\(u\.factor, unidadBase\(\)\)/);
   });
 
   it('calla cuando el producto tiene una sola unidad (el 93.6%)', () => {
@@ -241,71 +244,64 @@ describe('verificador · el precio grande sigue al barcode escaneado', () => {
  * se muestra**: *"un mayoreo cuya condición de cantidad no se conoce fabrica una discusión en el
  * mostrador"*. Medido: 17 productos tienen precio de mayoreo de paquete sin umbral.
  */
+/**
+ * `[VAC.MAY.1]` (2026-12-23) Reescrito: la regla del mayoreo se mudó de `KpService.tiersDeFila` (dos columnas
+ * de `v_label_prices`) a `mayoreoPorPresentacion`, que lee `v_label_presentations` como la etiquetera. Cada
+ * candado vigila lo mismo que antes, donde vive ahora.
+ */
 describe('verificador · el mayoreo', () => {
-  it('las cuatro guardas viven UNA vez, en tiersDeFila', () => {
-    const fn = /private tiersDeFila\([\s\S]*?\n  \}(?=\r?\n)/.exec(SVC)![0];
-    // 1. precio > 0 · 2. umbral > 1 · 3. más barato que el unitario · 4. tiene que haber unitario
-    expect(fn).toMatch(/!Number\.isFinite\(p\) \|\| p <= 0/);
-    expect(fn).toMatch(/!Number\.isFinite\(n\) \|\| n <= 1/);
-    expect(fn).toMatch(/o\.base > 0\) \|\| p >= o\.base/);
+  const ESCALON = /function escalon\([\s\S]*?\n\}(?=\r?\n)/.exec(MAY)![0];
+
+  it('las cuatro guardas viven UNA vez, en escalon()', () => {
+    // 1. precio > 0 · 2. umbral > 1 · 3. más barato que su precio de lista · 4. tiene que haber precio de lista
+    expect(ESCALON).toMatch(/!Number\.isFinite\(p\) \|\| p <= 0/);
+    expect(ESCALON).toMatch(/!Number\.isFinite\(n\) \|\| n <= 1/);
+    expect(ESCALON).toMatch(/!\(lista > 0\) \|\| p >= lista/);
+    // Y no hay otra copia en el servicio.
+    expect(SVC).not.toMatch(/tiersDeFila|sinPaqueteInexistente/);
   });
 
   /**
-   * `[TDA.7]` LA BASE DE CADA ESCALÓN. Es una compuerta de dinero, no de estilo.
-   *
-   * `wholesale_pack_price` trae DOS unidades en la misma columna. Medido en prod el 2026-09-10
-   * prestándole un precio conocido a cada conjunto:
-   *  · base PAQ/CJA (6,462) -> `w / piece_price` mediana **0.92**: el paquete ES la base.
-   *  · base pieza CON paquete registrado (380) -> `w / pack_price` mediana **0.93**, y
-   *    `w / piece_price` = **8.99** (≈ `pack_size`). Comparar contra la pieza daba un
-   *    "descuento" de **−798 %**: 376 de 380 escalones se caían por la guarda de "más barato" y
-   *    los 4 que pasaban publicaban un ahorro que mezclaba paquete con pieza.
-   *
-   * Si alguien vuelve a usar una sola base para los dos escalones, esto se pone rojo.
+   * `[TDA.7]` LA BASE DE CADA ESCALÓN. Es una compuerta de dinero, no de estilo: un mayoreo de paquete
+   * comparado contra la pieza daba un «descuento» de −798 %. `[VAC.MAY.1]` Ahora CADA presentación se
+   * compara contra SU precio de lista de `kdii`, y sólo se publica lo que la etiquetera publica.
    */
-  it('el mayoreo de paquete se compara contra el precio del PAQUETE, no contra la pieza', () => {
-    const fn = /private tiersDeFila\([\s\S]*?\n  \}(?=\r?\n)/.exec(SVC)![0];
-    // La base agrupada se decide igual que en la etiquetera: sólo PAQ/CJA.
-    expect(fn).toMatch(/baseAgrupada = ub === 'PAQ' \|\| ub === 'CJA'/);
-    // Y hay un "paquete real" que exige las DOS columnas, no una.
-    expect(fn).toMatch(/paqueteReal = !baseAgrupada && packPrice > 0 && packSize > 0/);
-    // El escalón de paquete elige base según eso. Una sola base para ambos = rojo.
-    expect(fn).toMatch(/base: paqueteReal \? packPrice : precioBase/);
-    // Un producto que se vende por paquete no tiene "pieza suelta" que mayorear.
-    expect(fn).toMatch(/baseAgrupada \? null : tier\(\{/);
-    // Y las columnas TIENEN que venir en las dos consultas: sin ellas el arreglo es un no-op
-    // silencioso (`undefined` -> paqueteReal false -> camino viejo). Es el defecto del freno que
-    // pregunta por un campo que nadie trajo.
-    // `[VAC.D1]` (2026-11-25) Las lecturas son de la vista viva (alias `v`) y son TRES: la de un
-    // producto y las dos ramas del lote (con plaza y sin plaza).
-    const selects = SVC.match(/v\.pack_price,\s+v\.pack_size/g) || [];
-    expect(selects.length).toBe(3);
-    expect(SVC).not.toMatch(/l\.pack_price,\s+l\.pack_size/);
+  it('cada escalón se compara contra el precio de SU presentación, con el veredicto de la etiquetera', () => {
+    expect(MAY).toMatch(/const lista = Number\(u\.precio_con_iva\) \|\| 0;/);
+    expect(MAY).toMatch(/mayoreoPublicable\(/);
+    expect(MAY).toMatch(/MAYOREO_BANDA\.piso/);
+    // Se recorren las presentaciones de kdii, no las filas de la vista: una presentación que el producto no
+    // tiene (`[VAC.PAQ.1]`, el 18016) no puede traer mayoreo.
+    expect(MAY).toMatch(/unidades\.forEach\(/);
+    // Las dos lecturas (un producto y el lote) son de la vista de la etiquetera.
+    const lecturas = SVC.match(/FROM analytics\.v_label_presentations p/g) || [];
+    expect(lecturas.length).toBe(2);
+    expect(SVC).not.toMatch(/wholesale_pack_price|wholesale_piece_price/);
   });
 
   /** `[TDA.7]` La unidad del monto viaja con el escalón; estaba cableada a `c/u`. */
   it('la unidad del monto la declara el escalón, no la plantilla', () => {
     expect(PAGE).toMatch(/class="vf-may-cu">\{\{ t\.unidad_monto \}\}/);
     expect(PAGE).not.toMatch(/class="vf-may-cu">c\/u</);
-    const fn = /private tiersDeFila\([\s\S]*?\n  \}(?=\r?\n)/.exec(SVC)![0];
-    expect(fn).toMatch(/unidad_monto: paqueteReal \? 'por paquete' : 'c\/u'/);
+    expect(MAY).toMatch(/unidad_monto: 'por paquete'/);
+    expect(MAY).toMatch(/unidad_monto: `por \$\{l\.singular \|\| clave\}`/);
   });
 
   // LA NEGATIVA QUE MÁS DUELE: un umbral inventado. La etiquetera ponía "desde 3" por default y
   // afirmaba una condición que la caja no iba a respetar.
   it('NUNCA inventa un umbral', () => {
-    const fn = /private tiersDeFila\([\s\S]*?\n  \}(?=\r?\n)/.exec(SVC)![0];
-    expect(fn).not.toMatch(/\|\| 3/);
-    expect(fn).not.toMatch(/desde: 3/);
-    // Sin umbral el tier no se construye: devuelve null y se filtra.
-    expect(fn).toMatch(/\.filter\(\(x\): x is MayoreoTier => x !== null\)/);
+    expect(MAY).not.toMatch(/\|\| 3/);
+    expect(MAY).not.toMatch(/desde: 3/);
+    // Sin umbral el escalón no se construye: `escalon` devuelve null y no se agrega.
+    expect(ESCALON).toMatch(/n <= 1\) return null/);
+    expect(MAY).toMatch(/if \(t\) mayoreo\.push\(t\)/);
   });
 
   // El realce separa el DATO de la SEÑAL: 366 tiers tienen menos de 1 % de descuento y pintarlos
   // como oferta sería mentir con el color.
   it('el realce es umbral aparte, no el mismo que mostrar', () => {
-    expect(SVC).toMatch(/const MAYOREO_MIN_DESC = 0\.01/);
-    expect(SVC).toMatch(/realza: desc >= MAYOREO_MIN_DESC/);
+    expect(MAY).toMatch(/const MAYOREO_MIN_DESC = 0\.01/);
+    expect(ESCALON).toMatch(/realza: desc >= MAYOREO_MIN_DESC/);
     // Y la pantalla lo respeta: el ahorro en verde SÓLO si realza. `[TDA.7]` suma la segunda
     // condición — y sólo en el escalón de la unidad leída, para no poner dos ahorros grandes
     // compitiendo, uno de ellos en otra unidad.
@@ -313,34 +309,33 @@ describe('verificador · el mayoreo', () => {
   });
 
   it('una definición para los dos modos: en vivo y sin red', () => {
-    // `tiersDeFila` lo usan la consulta de UN producto y el lote del snapshot. Si la regla del 1 %
+    // La consulta de UN producto y el lote del snapshot pasan por la MISMA función: si la regla del 1 %
     // viviera dos veces, el kiosco sin red contestaría distinto que el kiosco con red.
-    expect(SVC).toMatch(/this\.tiersDeFila\(r\)/);
-    const lote = /private async mayoreoDeTodos\([\s\S]*?\n  \}(?=\r?\n)/.exec(SVC)![0];
-    expect(lote).toMatch(/this\.tiersDeFila\(r\)/);
+    expect(SVC).toMatch(/mayoreoPorPresentacion\(unidades, etiqueta\.presentaciones\)/);
+    expect(SVC).toMatch(/mayoreoPorPresentacion\(unidades, lote\.presentaciones\.get\(llave\)/);
   });
 
   it('el snapshot va compacto, y su inversa vive junto a la compresora', () => {
     // Con nombres largos el snapshot crecía 1,386 KB crudos: los nombres eran el 51 % de los bytes.
-    // `[VAC.PAQ.1]` Lo que se comprime es el mayoreo YA filtrado (sin el paquete que Kepler no tiene),
-    // el mismo que contesta el modo en línea.
-    expect(SVC).toMatch(/mayoreoPublicable = this\.sinPaqueteInexistente\(et\?\.mayoreo \?\? \[\], unidades\)/);
-    expect(SVC).toMatch(/mayoreoPublicable\.map\(compactarTier\)/);
+    expect(SVC).toMatch(/mayoreo\.map\(compactarTier\)/);
+    expect(SVC).toMatch(/mayoreo_otras\.map\(compactarTier\)/);
     expect(FRONT).toMatch(/\(item\.m \|\| \[\]\)\.map\(expandirTier\)/);
+    expect(FRONT).toMatch(/\(item\.mo \|\| \[\]\)\.map\(expandirTier\)/);
     const CONTRATO = readFileSync(join(__dirname, '..', '..', '..', '..', '..', '..', 'libs', 'contracts', 'src', 'http', 'store.contract.ts'), 'utf8');
     expect(CONTRATO).toMatch(/export function compactarTier/);
     expect(CONTRATO).toMatch(/export function expandirTier/);
   });
 
   it('la pantalla pinta, no decide', () => {
-    // El computed no re-filtra: si lo hiciera, la condición del mayoreo viviría en dos lugares.
-    expect(PAGE).toMatch(/mayoreo = computed\(\(\) => this\.producto\(\)\?\.mayoreo \?\? \[\]\)/);
+    // El computed JUNTA base, paquete y las demás presentaciones; no re-filtra: si lo hiciera, la
+    // condición del mayoreo viviría en dos lugares.
+    expect(PAGE).toMatch(/mayoreo = computed\(\(\) => \[\.\.\.\(this\.producto\(\)\?\.mayoreo \?\? \[\]\), \.\.\.\(this\.producto\(\)\?\.mayoreo_otras \?\? \[\]\)\]\)/);
   });
 
   it('el ahorro se muestra, que es lo que cierra la venta', () => {
-    expect(SVC).toMatch(/ahorro_en_el_minimo: redondea\(\(o\.base - p\) \* nn\)/);
+    expect(ESCALON).toMatch(/ahorro_en_el_minimo: redondea\(\(lista - p\) \* nn\)/);
     // [VAC.H2] La cifra principal es el ahorro POR UNIDAD; el total del mínimo va de apoyo.
-    expect(SVC).toMatch(/ahorro_por_unidad: redondea\(o\.base - p\)/);
+    expect(ESCALON).toMatch(/ahorro_por_unidad: redondea\(lista - p\)/);
     expect(PAGE).toMatch(/Ahorras/);
     expect(PAGE).toMatch(/class="vf-may-total"/);
   });
@@ -379,8 +374,8 @@ describe('verificador · el mayoreo', () => {
 
   // [VAC.H3] El mínimo del escalón de paquete en la unidad base se calcula UNA vez, en el servidor.
   it('la equivalencia en piezas del escalón de paquete la calcula el servidor, una vez', () => {
-    expect(SVC).toMatch(/equivale_a:/);
-    expect(SVC).toMatch(/en_base: paqueteReal/);
+    // `[VAC.MAY.1]` La calcula `mayoreoPorPresentacion` (en peso cuando la base es peso).
+    expect(MAY).toMatch(/equivale_a: equivale\(desde, factor\)/);
     const CONTRATO = readFileSync(join(__dirname, '..', '..', '..', '..', '..', '..', 'libs', 'contracts', 'src', 'http', 'store.contract.ts'), 'utf8');
     expect(CONTRATO).toMatch(/equivale_a\?: string \| null/);
     expect(PAGE).toMatch(/t\.equivale_a/);
@@ -599,8 +594,9 @@ describe('verificador · el mayoreo', () => {
   it('el escalón destacado sale de la unidad escaneada, reusando unidadHero', () => {
     expect(PAGE).toMatch(/mayoreoConFoco = computed/);
     expect(PAGE).toMatch(/this\.unidadHero\(\)\?\.u === this\.unidadBase\(\)/);
-    // El backend dice a qué unidad pertenece cada escalón; la pantalla sólo compara.
-    expect(PAGE).toMatch(/\(t\.aplica_a \?\? 'base'\) === quiere/);
+    // El backend dice a qué unidad pertenece cada escalón; la pantalla sólo compara. `[VAC.MAY.1]` Con la
+    // presentación exacta (`unidad`) cuando viene, y con `aplica_a` cuando no (respaldo o servidor anterior).
+    expect(PAGE).toMatch(/t\.unidad \? t\.unidad === hero : \(t\.aplica_a \?\? 'base'\) === quiere/);
     // Y el que no está en foco pierde tamaño: su monto puede estar en otra unidad que el hero.
     expect(PAGE).toMatch(/\.vf-may-row:not\(\.is-foco\) \.vf-may-monto/);
   });

@@ -1,7 +1,7 @@
 import { MOTIVOS_NO_ES_VENTA, compareWarehouseCodes, warehouseName } from '@megadulces/contracts';
 import type {
   ColaDeDeposito, CuentaAtrasadaDto, DepositoDelBancoDto, DepositoIdentificadoDto, DepositoNoGuardadoDto, DepositoPorIdentificarDto, DestinoDelDeposito, EstadoEnKepler, FuenteDeIdentificacion,
-  ParteDeTienda,
+  HuecoDelEstadoDeCuentaDto, ParteDeTienda,
 } from '@megadulces/contracts';
 
 import { money } from '../../../../shared/util';
@@ -93,6 +93,20 @@ export function cuentasAtrasadas(xs: readonly CuentaAtrasadaDto[]): string {
   if (!b) return `${uno}.`;
   const dos = b.hasta ? `el de ${cuentaDe(b)}${a.hasta ? ',' : ' llega'} ${dia(b)}` : `tampoco el de ${cuentaDe(b)}`, mas = xs.length - 2;
   return mas ? `${uno}, ${dos}, y ${mas === 1 ? 'otra cuenta va atrasada' : `otras ${mas} cuentas van atrasadas`}.` : `${uno} y ${dos}.`;
+}
+
+/**
+ * `[CSU.51]` R1.1 — Los días en medio que le faltan al estado de cuenta: sus depósitos de esos días no están en la lista.
+ * «Al estado de cuenta de Banamex 9999 le faltan movimientos del martes 8 de diciembre.» Nombra los dos primeros; del resto,
+ * cuántos días son.
+ */
+export function cuentasConHueco(xs: readonly HuecoDelEstadoDeCuentaDto[] = []): string {
+  if (!xs.length) return '';
+  const [a, b] = xs, resto = xs.slice(2).reduce((n, x) => n + Math.round((Date.parse(x.hasta) - Date.parse(x.desde)) / 86_400_000) + 1, 0);
+  const uno = `Al estado de cuenta de ${cuentaDe(a)} le faltan movimientos ${dePeriodo(a.desde, a.hasta)}`;
+  if (!b) return `${uno}.`;
+  const dos = cuentaDe(b) === cuentaDe(a) ? dePeriodo(b.desde, b.hasta) : `al de ${cuentaDe(b)}, ${dePeriodo(b.desde, b.hasta)}`;
+  return resto ? `${uno}, ${dos}, y faltan movimientos de ${resto === 1 ? 'otro día' : `otros ${resto} días`}.` : `${uno} y ${dos}.`;
 }
 
 /** Las cuentas de una lista, con cuántos depósitos tiene cada una. */

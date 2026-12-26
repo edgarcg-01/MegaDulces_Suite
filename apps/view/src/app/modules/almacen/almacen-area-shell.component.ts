@@ -28,7 +28,7 @@ import { almacenTabsForUrl } from './almacen-tabs';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (tabs().length > 1) {
-      <div class="alm-area-tabs">
+      <div class="alm-area-tabs" [class.alm-area-tabs--en-folio]="dentroDeUnFolio()">
         <app-page-tabs [tabs]="tabs()" />
       </div>
     }
@@ -50,6 +50,10 @@ import { almacenTabsForUrl } from './almacen-tabs';
       @media (max-width: 48rem) {
         .alm-area-tabs {
           padding: var(--sp-2) 1rem 0;
+        }
+        /* [ICR.FL.S8] Dentro de un folio de inventario, en el teléfono: la barra de abajo y «Folios» ya navegan. */
+        .alm-area-tabs--en-folio {
+          display: none;
         }
       }
     `,
@@ -73,4 +77,7 @@ export class AlmacenAreaShellComponent {
    * alcanza una superficie del área.
    */
   readonly tabs = computed(() => almacenTabsForUrl(this.currentUrl()));
+
+  /** `[ICR.FL.S8]` ¿La URL es de UN folio de inventario? Sus pantallas traen su propio regreso a la lista. */
+  readonly dentroDeUnFolio = computed(() => /^\/almacen\/inventory\/sessions\/[^/?#]+(\/trece)?\/?([?#]|$)/.test(this.currentUrl()));
 }

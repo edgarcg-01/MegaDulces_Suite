@@ -22,7 +22,8 @@
  * Se guarda el PRIMER segmento: `captura/:token` y `empleo/liga/:token` cuelgan de él.
  */
 // `[MCP.36]` 'pedido': el pedido desde el QR de su etiqueta, en el celular de quien sea (la autoridad es la firma).
-export const RUTAS_PUBLICAS: readonly string[] = ['firmar', 'captura', 'empleo', 'deposito', 'mi-semana', 'pedido'];
+// `[PDV.VAL]` R1d 'factura': el cliente pide la factura desde el QR de su ticket (la autoridad es el código del papel).
+export const RUTAS_PUBLICAS: readonly string[] = ['firmar', 'captura', 'empleo', 'deposito', 'mi-semana', 'pedido', 'factura'];
 
 /**
  * ¿Esta URL es una pantalla pública? Acepta lo que venga: con query, con hash o con el outlet del
@@ -41,4 +42,15 @@ export function esRutaPublica(url: string | null | undefined): boolean {
  */
 export function enRutaPublica(): boolean {
   return typeof location !== 'undefined' && esRutaPublica(location.pathname);
+}
+
+/**
+ * `[PDV.VAL]` R1d — Una dirección sin las llaves que trae: en una pantalla pública, la autoridad VA en la dirección (el
+ * código del QR de un ticket, el token de un enlace), y lo que el diagnóstico o la telemetría guardan en el teléfono o
+ * mandan al servidor no la debe llevar. Todo tramo de 16 caracteres o más de base64url o hexadecimal (128 bits al azar,
+ * un UUID) se vuelve `:llave`, y la consulta (`?k=…`) se quita. Medido en la auditoría del 2026-12-19: `app_diag` dejaba
+ * en `localStorage` la ruta con el código de cada ticket visitado.
+ */
+export function sinLlaves(url: string): string {
+  return String(url ?? '').replace(/[?#].*$/, '').split('/').map((s) => (/^[A-Za-z0-9_-]{16,}$/.test(s) ? ':llave' : s)).join('/');
 }

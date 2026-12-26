@@ -10,7 +10,8 @@
 --   6 INSERT kdc2AAMM    — la póliza D del mes (DG1: siempre el mes en curso).
 --   7 UPDATE kdc126      — cargos y abonos del mes por cuenta y su mayor (dos juegos).
 --   8 INSERT/UPDATE kdcn26 — el ejercido por centro de costo (concepto × departamento × proyecto × mes).
---   9 UPDATE kdxg        — el cargo del mes del acreedor.
+--   9 INSERT/UPDATE kdxg — el cargo del mes del acreedor, con y sin IVA (PGP.265 D8). La fila nace con su primer
+--                          movimiento: por eso también INSERT (hasta el 2026-12-23 sólo lo daba eca11_nota_sat.sql).
 -- Más la lectura: el tipo de póliza y sus cuentas (kdmm) y los departamentos padre (kdc3).
 --
 -- ⛔ Dar el permiso NO enciende nada: la escritura sigue apagada por KEPLER_GASTO_COMPROBACION (≠ 'encendida'),
@@ -28,13 +29,14 @@
 --   node ops/prod/kepler-sql-todos.js ops/prod/kepler-grants/pgp123_comprobacion_gasto.sql --servidores 05
 --   node ops/prod/kepler-sql-todos.js ops/prod/kepler-grants/pgp123_comprobacion_gasto.sql --servidores 05 --aplicar
 --   (después: --servidores 07,02,04 · los otros cinco, cuando G.1 resuelva DG7)
--- verificar: SELECT has_table_privilege('kepler_push', 'md.kdm1', 'INSERT') AND has_column_privilege('kepler_push', 'md.kdm1', 'c42', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdm1', 'c43', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdm6', 'INSERT') AND has_table_privilege('kepler_push', 'md.kdxe', 'INSERT') AND has_column_privilege('kepler_push', 'md.sqliov', 'c4', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdc126', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdcn26', 'INSERT') AND has_table_privilege('kepler_push', 'md.kdcn26', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdxg', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdmm', 'SELECT') AND has_table_privilege('kepler_push', 'md.kdc3', 'SELECT')
+-- verificar: SELECT has_table_privilege('kepler_push', 'md.kdm1', 'INSERT') AND has_column_privilege('kepler_push', 'md.kdm1', 'c42', 'UPDATE') AND has_column_privilege('kepler_push', 'md.kdm1', 'c43', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdm6', 'INSERT') AND has_table_privilege('kepler_push', 'md.kdxe', 'INSERT') AND has_column_privilege('kepler_push', 'md.sqliov', 'c4', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdc126', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdcn26', 'INSERT') AND has_table_privilege('kepler_push', 'md.kdcn26', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdxg', 'INSERT') AND has_table_privilege('kepler_push', 'md.kdxg', 'UPDATE') AND has_table_privilege('kepler_push', 'md.kdmm', 'SELECT') AND has_table_privilege('kepler_push', 'md.kdc3', 'SELECT')
 
 GRANT SELECT, INSERT ON md.kdm1, md.kdm6, md.kdxe TO kepler_push;   -- 1 2 5: el gasto, sus renglones y su cuenta por pagar
 GRANT UPDATE (c42, c43) ON md.kdm1 TO kepler_push;                 -- 3: la solicitud aplicada, y sólo esas dos columnas
 GRANT SELECT ON md.sqliov TO kepler_push;                          -- leer el contador
 GRANT UPDATE (c4) ON md.sqliov TO kepler_push;                     -- 4: avanzarlo, y sólo esa columna
-GRANT SELECT, UPDATE ON md.kdc126, md.kdxg TO kepler_push;         -- 7 9: acumulados de la cuenta y del acreedor
+GRANT SELECT, UPDATE ON md.kdc126 TO kepler_push;                  -- 7: acumulados de la cuenta
+GRANT SELECT, INSERT, UPDATE ON md.kdxg TO kepler_push;            -- 9: acumulado del acreedor (la fila nueva se inserta)
 GRANT SELECT, INSERT, UPDATE ON md.kdcn26 TO kepler_push;          -- 8: el ejercido (la celda nueva se inserta)
 GRANT SELECT ON md.kdmm, md.kdc3 TO kepler_push;                   -- el tipo de póliza y sus cuentas; los departamentos
 

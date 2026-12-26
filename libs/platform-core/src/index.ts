@@ -106,6 +106,8 @@ export * from './lib/kepler/codigo-de-barras';
 // desde un ticket: los usan finanzas (pagos, gastos, CSU) y la preventa de comercial.
 export * from './lib/kepler/kepler-contable';
 export * from './lib/kepler/factura-no-fiscal.armador';
+// [CPK.1.2] El plan de un cambio de costo o precio, igual al que haría Kepler.
+export * from './lib/kepler/precio-producto.armador';
 // [MCP.40.2] Clonar una fila que Kepler ya aceptó y pisarle columnas (ADR-092): finanzas y la preventa de comercial.
 export * from './lib/kepler/kepler-filas';
 // [ALC.7.1] El UNICO primitivo que escribe casillas de la ficha de un cliente en Kepler (ADR-056):
@@ -184,3 +186,6 @@ export * from './lib/mail/buzones-admin.module';
 // `[ICR.13+13.Q3]` Estadística de muestreo: intervalo de Wilson y sorteo con semilla registrada.
 export * from './lib/estadistica/intervalo-wilson';
 export * from './lib/estadistica/sorteo-con-semilla';
+
+// `[MCP.72]` Código de un solo uso con que una persona autoriza un asunto y otra lo teclea.
+export * from './lib/authorization-code/authorization-code';

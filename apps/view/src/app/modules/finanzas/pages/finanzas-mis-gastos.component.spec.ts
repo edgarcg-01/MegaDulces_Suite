@@ -408,6 +408,18 @@ describe('FinanzasMisGastosComponent', () => {
       estado().abrir({ id: 'x2', status: 'rechazada', files: [] } as unknown as ExpedienteDelDia);
       expect(c.accionesDelVale()).toEqual(['cancelar_solicitud']);
     });
+    // `[GX.116]` «Editar» sólo donde el servidor dejaría guardar: la solicitud que nació en la Suite no lo ofrece.
+    it('[GX.116] el vale capturado que espera firma ofrece Editar; la solicitud que nació en la Suite, no', () => {
+      conPermiso();
+      montar();
+      estado().abrir({ id: 'x3', status: 'recibida', origen: 'humano', files: [] } as unknown as ExpedienteDelDia);
+      expect(c.accionesDelVale()).toContain('editar');
+      estado().abrir({ id: 'x4', status: 'recibida', origen: 'solicitud', files: [] } as unknown as ExpedienteDelDia);
+      expect(c.accionesDelVale()).not.toContain('editar');
+      // Ya aprobado: ninguno.
+      estado().abrir({ id: 'x5', status: 'aprobada', origen: 'humano', files: [] } as unknown as ExpedienteDelDia);
+      expect(c.accionesDelVale()).not.toContain('editar');
+    });
   });
 
   /**

@@ -12,6 +12,7 @@
 //   HR_AGENT_SERIES        opcional: series separadas por coma (qué relojes le tocan a ESTA copia)
 //   HR_AGENT_BACKFILL_MIN · HR_AGENT_PADRON_MIN · HR_AGENT_VIGILANCIA_MIN   (opcionales)
 //   HR_AGENT_CORREGIR_HORA opcional: «0» apaga que el vigía le corrija la hora a los relojes ([RH.26.3])
+//   HR_AGENT_PISO_DIAS     opcional (default 7): cada lectura completa reenvía al menos estos días ([RH.31.11]). «0» lo apaga.
 
 const path = require('path');
 
@@ -44,6 +45,9 @@ function configDelEntorno(env = process.env, base = __dirname) {
       avisos: String(env.HR_AGENT_AVISOS ?? '').trim() !== '0',
       // [RH.26.3] El vigía le pone la hora del servidor al reloj que va más de 2 min corrido. HR_AGENT_CORREGIR_HORA=0 lo apaga.
       corregirHora: String(env.HR_AGENT_CORREGIR_HORA ?? '').trim() !== '0',
+      // [RH.31.11] Piso fijo: cada lectura completa reenvía al menos los últimos N días (la cola descarta lo que ya tiene).
+      // Lo mal escrito vuelve a 7; sólo «0» lo apaga.
+      pisoDias: String(env.HR_AGENT_PISO_DIAS ?? '').trim() === '0' ? 0 : num('HR_AGENT_PISO_DIAS', 7),
     },
   };
 }

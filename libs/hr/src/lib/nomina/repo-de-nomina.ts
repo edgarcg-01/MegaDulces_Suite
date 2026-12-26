@@ -74,6 +74,17 @@ export const REPOS_DE_NOMINA: ReadonlyArray<{
   { repo: 'd112b0ed', vigente: false, que: 'copia congelada de 1c7bf869 (mismos guiddocument), detenida el 2025-11-07' },
 ];
 
+/**
+ * `[CAH.1.0e]` Quién trabaja hoy aquí según la nómina: `contpaqi_ods.v_nomina_empleado.status`
+ * (`estadoempleado` de ContPAQi) en **A** (activo) o **R** (reingreso). **B** es baja.
+ *
+ * ⛔⛔ No se lee por `terminated_at IS NULL`: medido en prod el 2026-12-23, esa columna viene llena en
+ * las 1,750 filas, también en las 230 vigentes, así que el filtro da cero personas sin error.
+ * Ese día, las 95 personas a las que el recibo les descontó caja de ahorro en las últimas cuatro
+ * semanas estaban todas en A (79) o R (16).
+ */
+export const ESTADOS_VIGENTES_DE_NOMINA: readonly string[] = ['A', 'R'];
+
 /** El predicado para SQL crudo. Se usa con `REPO_NOMINA_VIGENTE` como parámetro, nunca interpolado. */
 export const SQL_REPO_VIGENTE = 'source_repo = ?';
 

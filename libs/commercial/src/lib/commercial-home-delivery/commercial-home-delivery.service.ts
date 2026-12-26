@@ -8,6 +8,7 @@ import {
 import { TenantKnexService, TenantContextService, normalizeMxPhone, toE164Mx } from '@megadulces/platform-core';
 import { CommercialCustomersService } from '../commercial-customers/commercial-customers.service';
 import { CommercialOrdersService } from '../commercial-orders/commercial-orders.service';
+import { frenarSiYaSeCobro } from '../commercial-orders/pedido-cobrado';
 import { CommercialPaymentsService } from '../commercial-payments/commercial-payments.service';
 import { AlertsService } from '../commercial-alerts/alerts.service';
 import {
@@ -203,15 +204,17 @@ export class CommercialHomeDeliveryService {
     if (rejected && !dto.incident_notes)
       throw new BadRequestException('El rechazo requiere motivo (incident_notes)');
 
-    await this.tk.run((trx) =>
-      trx('commercial.home_deliveries').where({ id: recipientId }).update({
+    await this.tk.run(async (trx) => {
+      // [MCP.72.1] Antes de marcar la parada: si el pedido ya no se puede cancelar, no queda «rechazado» con el pedido vivo.
+      if (rejected && orderId) await frenarSiYaSeCobro(trx, orderId, 'cancelar');
+      await trx('commercial.home_deliveries').where({ id: recipientId }).update({
         status: rejected ? 'rechazado' : 'no_entregado',
         incident_type: dto.outcome,
         incident_notes: dto.incident_notes || null,
         attempted_at: dto.attempted_at || trx.fn.now(),
         updated_at: trx.fn.now(),
-      }),
-    );
+      });
+    });
 
     // Rechazo → cancelar el pedido libera la reserva de stock.
     if (rejected && orderId) {

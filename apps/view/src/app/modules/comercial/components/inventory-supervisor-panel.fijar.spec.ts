@@ -91,8 +91,8 @@ describe('[ICR.R2c] la bandeja de unidades captura con la pieza', () => {
     await montar();
     expect(document.body.querySelector('.sp-items p-inputnumber')).toBeNull();
     expect(campo('x1')?.closest('app-cantidad-contada')).not.toBeNull();
-    expect(plano(document.body.querySelector('label[for="sp-fijar-x1"]'))).toBe('Total en pza');
-    expect(plano(document.body.querySelector('label[for="sp-fijar-x2"]'))).toBe('Total en kg');
+    expect(plano(document.body.querySelector('label[for="sp-fijar-x1"]'))).toBe('Total en piezas');
+    expect(plano(document.body.querySelector('label[for="sp-fijar-x2"]'))).toBe('Total en kilos');
     // El lector de pantalla oye de qué producto es el campo.
     expect(campo('x1')?.getAttribute('aria-describedby')).toContain('sp-fijar-prod-x1');
     expect(campo('x1')?.getAttribute('inputmode')).toBe('numeric');

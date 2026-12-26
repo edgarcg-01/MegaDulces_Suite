@@ -199,8 +199,9 @@ correr(async () => {
     });
     check('la prueba de RLS corrió (rol app_runtime disponible)', rls === null, rls);
 
-    // 6 · down() se niega con decisiones de personas.
-    const down = await codigoDe(trx, () => mig.down(trx));
+    // 6 · down() se niega con decisiones de personas. [PQ.99.1] Lo construido encima (la vista de la venta, que usa
+    // fn_season_window_months) se deshace antes, como en un rollback real; sin ella, su down() no cambia nada.
+    const down = await codigoDe(trx, async () => { await require('../migrations-newdb/20261217231259_pq991_temporadas_venta_y_motivo.js').down(trx); await mig.down(trx); });
     check('down() se niega a borrar con decisiones', typeof down === 'string' && /down rechazado/.test(down), down);
   } finally {
     await trx.rollback().catch(() => undefined);

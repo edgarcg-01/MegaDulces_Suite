@@ -25,6 +25,7 @@
  */
 // Sólo el tipo: se borra al compilar, así que este archivo sigue sin pegar nada al bundle de la caja.
 import type { Freshness } from '../http/provenance.contract';
+import type { EstadoSolicitudAlta, RegimenFiscalOpcion, UsoCfdiOpcion } from '../http/alta-clientes.contract';
 
 /** Sube cuando cambia la forma del evento o del texto canónico. La central rechaza versiones que no conoce. */
 export const PROTOCOLO_CAJA_VERSION = 1;
@@ -49,6 +50,15 @@ export const TIPOS_EVENTO_CAJA = [
   'corte',
   'gaveta_abierta',
   'autorizacion',
+  // [PDV.SEG] G3: el sensor de la gaveta dejó de avisar o volvió (`payload.estado` y `payload.causa`).
+  'gaveta_sensor',
+  // [PDV.SEG] D9: la devolución del ticket entero, con supervisor y el dinero en la misma forma en que entró.
+  'ticket_devuelto',
+  // [PDV.SEG] PDV.25: cada impresión del ticket (`payload.copia`: 0 la original, 1 en adelante las copias).
+  'ticket_impreso',
+  // [PDV.ESP] El ticket queda en espera mientras se cobra otro, y cuando se retoma (`payload.minutos`).
+  'ticket_en_espera',
+  'ticket_retomado',
 ] as const;
 export type TipoEventoCaja = (typeof TIPOS_EVENTO_CAJA)[number];
 
@@ -314,12 +324,21 @@ export function destinoDelResultado(r: ResultadoEventoCaja, marca: number): Dest
 // ── `[PDV.VAL]` V1 · Las excepciones de la caja, leídas del libro ─────────────────────────────────────────────────
 
 /**
- * Por qué se abrió la gaveta (`gaveta_abierta.payload.motivo`). Los cinco primeros los ordena la caja con su pulso;
+ * Por qué se abrió la gaveta (`gaveta_abierta.payload.motivo`). Los seis primeros los ordena la caja con su pulso;
  * `sin_orden` es que el sensor la vio pasar de cerrada a abierta sin que la caja la mandara abrir (con la llave, o a
  * mano): es la excepción que se cuenta.
  */
-export const MOTIVOS_GAVETA = ['cobro_efectivo', 'apertura_turno', 'retiro', 'arqueo', 'calibracion', 'sin_orden'] as const;
+export const MOTIVOS_GAVETA = ['cobro_efectivo', 'apertura_turno', 'retiro', 'arqueo', 'calibracion', 'devolucion', 'sin_orden'] as const;
 export type MotivoGaveta = (typeof MOTIVOS_GAVETA)[number];
+
+/**
+ * `[PDV.SEG]` G3 — Por qué la caja dice que el sensor de la gaveta no avisa (`gaveta_sensor.payload.causa`, con
+ * `estado: 'caido'`): `calibracion`, al conectar la gaveta no avisó al abrirse; `no_confirma`, dos aperturas seguidas que
+ * mandó la caja y el sensor no vio; `declarado`, la cajera dijo que estaba cerrada mientras el sensor decía «abierta».
+ * Con el sensor caído la gaveta se abre con la llave sin dejar rastro: por eso lo ve la encargada.
+ */
+export const CAUSAS_SENSOR_GAVETA = ['calibracion', 'no_confirma', 'declarado'] as const;
+export type CausaSensorGaveta = (typeof CAUSAS_SENSOR_GAVETA)[number];
 
 /**
  * Lo que una cajera hizo en la caja de la Suite en un periodo, por sucursal. Sólo sale del libro de la caja
@@ -351,6 +370,17 @@ export interface ExcepcionesCajera {
    * medio conteo). No depende del sensor: la caja anota la orden antes de abrir. Ausente = ninguna.
    */
   gaveta_sin_acto?: number;
+  /** `[PDV.SEG]` G3 — Veces que la caja anotó que el sensor de la gaveta dejó de avisar. Ausente = ninguna. */
+  gaveta_sensor_caido?: number;
+  /** `[PDV.SEG]` S15 — Tickets devueltos en la caja (D9, con supervisor) y su importe con impuestos. Ausentes = ninguno. */
+  tickets_devueltos?: number;
+  devuelto_con_impuestos?: number;
+  /** `[PDV.SEG]` S15 — Copias impresas de un ticket (de la segunda impresión en adelante). Ausente = ninguna. */
+  reimpresiones?: number;
+  /** `[PDV.ESP]` De los cancelados y quitados, cuántos eran de un ticket que estuvo en espera. Ya están contados ahí. Ausente = ninguno. */
+  incidentes_de_espera?: number;
+  /** `[PDV.ESP]` Tickets que se pusieron en espera y siguen sin cobrarse ni cancelarse. Ausente = ninguno. */
+  esperas_sin_cobrar?: number;
   retiros: number;
   retirado: number;
   /** El último acto de la cajera en el periodo (hora de la caja, ISO). */
@@ -363,17 +393,25 @@ export interface ExcepcionCaja {
   actor: string;
   practica: boolean;
   /** `renglon_quitado` (con supervisor o corrección de 15 s), `ticket_cancelado` o `gaveta_abierta` sin orden o sin su acto. */
-  kind: 'renglon_quitado' | 'ticket_cancelado' | 'gaveta_abierta';
+  kind: 'renglon_quitado' | 'ticket_cancelado' | 'gaveta_abierta' | 'gaveta_sensor' | 'ticket_devuelto' | 'ticket_impreso' | 'ticket_en_espera';
   occurred_at: string;
   folio: string | null;
-  /** El motivo del renglón o del ticket. En la gaveta: `retiro` o `arqueo` si se abrió para eso y no se hizo; `null` si fue sin orden. */
+  /** El motivo del renglón o del ticket. En la gaveta: `retiro` o `arqueo` si se abrió para eso y no se hizo; `null` si fue sin orden. En el sensor, su causa ({@link CausaSensorGaveta}). */
   motivo: string | null;
   /** `quitar` o `bajar` (uno), en renglones. */
   accion: string | null;
   correccion_inmediata: boolean;
   producto: string | null;
-  /** Lo que salió del ticket: el renglón, un precio al bajar uno, o el ticket entero. `null` en la gaveta. */
+  /** Lo que salió del ticket: el renglón, un precio al bajar uno, o el ticket entero (cancelado o devuelto). `null` en la gaveta y en la copia. */
   importe_con_impuestos: number | null;
+  /** `[PDV.SEG]` S15 — En `ticket_impreso`, el número de copia (1 en adelante). Ausente en los demás. */
+  copia?: number | null;
+  /** `[PDV.ESP]` El renglón o el ticket era de uno que estuvo en espera. Ausente = no. */
+  de_espera?: boolean;
+  /** `[PDV.QR]` Quién autorizó, por nombre; `null` si nadie lo comprobó. Ausente = el acto no pide autorización. */
+  autorizo?: string | null;
+  /** Quién comprobó esa autorización: la central, la caja sin red, o nadie. */
+  autorizacion_comprobada?: 'central' | 'caja' | 'nadie';
 }
 
 /** Tope de actos de detalle por respuesta; si hay más, `excepciones_completas` es `false` y la pantalla lo dice. */
@@ -578,8 +616,11 @@ export interface FacturaPorQrTicket {
   fecha: string;
   total_con_impuestos: number;
   estado: 'practica' | 'por_confirmar';
-  /** R1c: `disponible`, `ya_tiene` (ya se pidió; no se dice con qué datos, S4) o `vencida` (pasó el día siguiente, D4 b). */
-  solicitud: 'disponible' | 'ya_tiene' | 'vencida';
+  /**
+   * R1c: `disponible`, `ya_tiene` (ya se pidió; no se dice con qué datos, S4) o `vencida` (pasó el día siguiente, D4 b).
+   * S16: `devuelto` = la cajera devolvió el ticket (`ticket_devuelto`): ya no hay venta que facturar. Gana sobre las otras.
+   */
+  solicitud: 'disponible' | 'ya_tiene' | 'vencida' | 'devuelto';
   /** R1c: la cajera puso a un cliente con RFC en el ticket: basta un botón. No se dice quién (S4). */
   cliente_en_ticket: boolean;
 }
@@ -594,12 +635,144 @@ export interface PedidoFacturaQrBody {
   uso_cfdi?: string;
   codigo_postal?: string;
   correo?: string;
+  /**
+   * R1d: «Guardar mis datos para mis próximas compras». Queda como solicitud en el pedido: el alta la confirma la sucursal
+   * (R2/R3), nunca la página sola. Pide `celular`.
+   */
+  registrar?: boolean;
+  /** R1d: el celular del cliente, como lo teclee (10 dígitos de México; se aceptan espacios, guiones y el +52). */
+  celular?: string;
 }
 
 /**
  * R1c: `recibido` (el pedido quedó; nunca se repiten los datos, S4) o `faltan_datos` (ese RFC no ha facturado con nosotros:
  * hay que escribir los cinco datos).
  */
+/**
+ * R1d: los catálogos del SAT que la página pública necesita para el cliente nuevo (régimen y uso del CFDI), los mismos de
+ * Alta de clientes (`catalogos-sat.ts`). Datos públicos del SAT; sólo se entregan con un código de ticket válido.
+ */
+export interface FacturaQrCatalogos {
+  regimenes: RegimenFiscalOpcion[];
+  usos_cfdi: UsoCfdiOpcion[];
+}
+
+/**
+ * R1d: el celular como lo teclean (`353 123 4567`, `+52 1 353-123-4567`) a sus 10 dígitos de México; `null` si no los tiene.
+ * Liberal en la forma (Postel), nunca adivina: con otro largo, no es un celular de México.
+ */
+export function celularDeMexico(t: unknown): string | null {
+  let d = String(t ?? '').replace(/\D/g, '');
+  if (d.length === 13 && d.startsWith('521')) d = d.slice(3);
+  else if (d.length === 12 && d.startsWith('52')) d = d.slice(2);
+  return /^\d{10}$/.test(d) ? d : null;
+}
+
+/**
+ * F5 por celular (R3 de la factura por QR): la caja encuentra al cliente registrado por su celular sin guardar el número.
+ * El servidor manda la huella (SHA-256 de este texto) de cada teléfono de la ficha de Alta de clientes y la caja calcula la
+ * de los 10 dígitos que se teclean. La cajera no ve teléfonos (decisión de Edgar, PDV.CLI). ⚠️ Un celular tiene pocos
+ * dígitos: la huella lo saca de la vista y del equipo, pero no lo vuelve irrecuperable para quien se proponga adivinarlo.
+ */
+export const textoHuellaCelular = (celular10: string): string => `celular-v1:${celular10}`;
+
+/** Una huella de celular y el cliente de la caja (`ClienteCaja.id`, el alta de la Suite) al que pertenece. */
+export interface CelularDeCliente { huella: string; id: string }
+
 export type PedidoFacturaQrResp =
   | { estado: 'recibido'; a_nombre_de: 'cliente_del_ticket' | 'rfc_conocido' | 'datos_escritos'; practica: boolean }
   | { estado: 'faltan_datos' };
+
+// ── `[PDV.VAL]` R2 · La bandeja de la sucursal: los pedidos de factura que llegan del QR ────────────────────────────
+
+/**
+ * El estado de un pedido en la bandeja, DERIVADO (nunca guardado a mano, ley 3): «facturado» lo dice el testigo del SAT
+ * (`fiscal.cfdis`), no un clic.
+ *  · `por_facturar`: nadie ha dado el folio fiscal de su factura.
+ *  · `por_confirmar`: quien factura dio el folio fiscal y el CFDI todavía no llega a la Suite (se carga varias veces al día).
+ *  · `facturado`: el CFDI llegó, vigente, emitido al RFC del pedido.
+ *  · `no_cuadra`: el CFDI llegó pero es de otro RFC o está cancelado: hay que revisar el folio.
+ *  · `vencido`: pasó el plazo (D4 b) sin folio fiscal; se atiende en el mostrador, como hoy.
+ *  · `devuelto` (S16): la cajera devolvió el ticket antes de que nadie diera su folio fiscal: ya no se factura.
+ *    Si se devolvió DESPUÉS de facturarse, el estado lo sigue diciendo el CFDI y `devuelto: true` avisa que falta la nota
+ *    de crédito en Kepler.
+ */
+export type EstadoPedidoFactura = 'por_facturar' | 'por_confirmar' | 'facturado' | 'no_cuadra' | 'vencido' | 'devuelto';
+
+/** El folio fiscal (UUID) de un CFDI, como lo muestra Kepler o el PDF (mayúsculas o minúsculas). */
+export const UUID_CFDI = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Lo que dice el testigo del CFDI que dieron, ya leído con la norma fiscal. `null` = todavía no llega a la Suite. */
+export interface CfdiDelPedido {
+  uuid: string;
+  capturado_por: string;
+  capturado_at: string;
+  /** El CFDI en `fiscal.cfdis`: su receptor, su total y si vale (vigente según `normaFiscalDelCfdi`). */
+  testigo: { receptor_rfc: string; total: number; vigente: boolean } | null;
+}
+
+export function estadoDelPedidoFactura(
+  p: { rfc: string; vence_at: string; cfdi: CfdiDelPedido | null; devuelto?: boolean }, ahora: Date,
+): EstadoPedidoFactura {
+  if (p.cfdi) {
+    if (!p.cfdi.testigo) return 'por_confirmar';
+    return p.cfdi.testigo.vigente && p.cfdi.testigo.receptor_rfc.toUpperCase() === p.rfc.toUpperCase() ? 'facturado' : 'no_cuadra';
+  }
+  if (p.devuelto) return 'devuelto';
+  return ahora.getTime() > new Date(p.vence_at).getTime() ? 'vencido' : 'por_facturar';
+}
+
+/** Un pedido en la bandeja de la sucursal: el ticket, los datos para facturar y el registro que pidió el cliente. */
+export interface PedidoFacturaSucursal {
+  id: string;
+  warehouse_code: string;
+  folio: string;
+  /** Fecha del ticket, `YYYY-MM-DD` de México. */
+  fecha: string;
+  /** Total del ticket, MXN con impuestos. */
+  total_con_impuestos: number;
+  practica: boolean;
+  rfc: string;
+  razon_social: string;
+  regimen_fiscal: string;
+  uso_cfdi: string;
+  codigo_postal: string;
+  correo: string | null;
+  origen_datos: 'cliente_del_ticket' | 'ultimo_cfdi' | 'capturado';
+  /** R1d.2: pidió guardar sus datos para sus próximas compras, con su celular. */
+  registrar: boolean;
+  celular: string | null;
+  pedido_at: string;
+  vence_at: string;
+  cfdi: CfdiDelPedido | null;
+  /** S16: el ticket se devolvió en la caja (`ticket_devuelto` del mismo ticket, en el libro). */
+  devuelto?: boolean;
+  estado: EstadoPedidoFactura;
+  /**
+   * Mientras está `por_facturar`: los CFDI vigentes que se emitieron a ese RFC desde que llegó el pedido y que no son de otro
+   * pedido. La bandeja los propone ("¿es ésta?"): lo que el sistema ya sabe no se teclea. Se elige por su folio fiscal,
+   * nunca por el importe; el total va al lado como control.
+   */
+  candidatos: { uuid: string; total: number; fecha: string }[];
+  /**
+   * R3 (D3 b): la solicitud de Alta de clientes más reciente de ese RFC que no está cancelada, de cualquier fecha. La
+   * bandeja la muestra en vez del botón «Registrar cliente», para no pedir dos veces el alta del mismo RFC. Se liga por
+   * el RFC, que es la identidad fiscal; `null` si ese RFC no tiene solicitud viva.
+   */
+  alta?: { folio: string; estado: EstadoSolicitudAlta; kepler_clave: string | null } | null;
+}
+
+/** Cuántos días atrás trae la bandeja lo ya resuelto (facturados y vencidos), para el historial. Lo pendiente, todo. */
+export const DIAS_HISTORIAL_PEDIDOS = 7;
+
+export interface PedidosFacturaRespuesta {
+  pedidos: PedidoFacturaSucursal[];
+  generated_at: string;
+  /** La edad del testigo: cuándo llegó a la Suite el último CFDI emitido. Sin esa edad, «por confirmar» no se entiende. */
+  freshness: Freshness;
+}
+
+/** Lo que manda quien factura: el folio fiscal del CFDI que timbró Kepler para ese pedido. */
+export interface CfdiDelPedidoBody {
+  uuid: string;
+}

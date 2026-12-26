@@ -107,6 +107,11 @@ export interface AcumuladoAcreedor {
   fecha: string;
   /** Las columnas de fecha que sube este movimiento: el gasto `['c4','c6']`, el pago `['c4','c7']`. */
   fechas: readonly string[];
+  /**
+   * `[PGP.265]` D8 — Otra columna que sube el MISMO movimiento: el gasto suma además su cargo sin IVA
+   * (`columnaCargoSinIvaKdxg`). Va en la misma sentencia: o suben las dos o ninguna. El pago y la nota no la llevan.
+   */
+  ademas?: { columna: string; importe: number };
 }
 
 export async function sumarAcumuladoAcreedor(c: PoolClient, a: AcumuladoAcreedor): Promise<'actualizada' | 'creada'> {
@@ -115,11 +120,18 @@ export async function sumarAcumuladoAcreedor(c: PoolClient, a: AcumuladoAcreedor
     if (!COLUMNA.test(f)) throw new Error(`Columna de fecha inválida: ${f}`);
     if (f === a.columna) throw new Error(`La columna de fecha ${f} es la misma del importe: el plan está mal armado`);
   }
+  const x = a.ademas;
+  if (x) {
+    if (!COLUMNA.test(x.columna)) throw new Error(`Columna inválida para el acumulado del acreedor: ${x.columna}`);
+    if (x.columna === a.columna || a.fechas.includes(x.columna)) throw new Error(`La columna ${x.columna} se repite en el movimiento: el plan está mal armado`);
+    if (!Number.isFinite(x.importe)) throw new Error(`Importe inválido para ${x.columna}: ${x.importe}`);
+  }
   const sube = a.fechas.map((f) => `, ${f} = greatest(${f}, $2::timestamp)`).join('');
+  const otra = x ? `, ${x.columna} = ${x.columna} + $5` : '';
   const r = await c.query(
-    `UPDATE md.kdxg SET ${a.columna} = ${a.columna} + $1${sube}
+    `UPDATE md.kdxg SET ${a.columna} = ${a.columna} + $1${sube}${otra}
       WHERE btrim(c1) = 'PESOS' AND btrim(c2) = $3 AND btrim(c3) = $4`,
-    [a.importe, a.fecha, a.sucursal, a.acreedor]);
+    [a.importe, a.fecha, a.sucursal, a.acreedor, ...(x ? [x.importe] : [])]);
   if (r.rowCount === 1) return 'actualizada';
   if ((r.rowCount ?? 0) > 1) {
     throw new Error(`El acumulado del acreedor ${a.acreedor} (kdxg) trae ${r.rowCount} filas propias en ${a.sucursal}: se esperaba una`);
@@ -129,6 +141,7 @@ export async function sumarAcumuladoAcreedor(c: PoolClient, a: AcumuladoAcreedor
   await insertarCompleta(c, 'md.kdxg', {
     c1: 'PESOS', c2: a.sucursal, c3: a.acreedor,
     [a.columna]: a.importe,
+    ...(x ? { [x.columna]: x.importe } : {}),
     ...Object.fromEntries(a.fechas.map((f) => [f, a.fecha])),
   });
   return 'creada';

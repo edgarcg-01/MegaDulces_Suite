@@ -1,6 +1,22 @@
 # `[MKT.9]`–`[MKT.14]` — Ranking de promociones e incentivos (adiós al Excel semanal)
 
-> **Estado:** 🧪 EN CÓDIGO y PROBADO EN LOCAL · 2026-11-11 · ⚠️ **fase nueva durante la Fase 0: falta que el PM la ratifique** (no tiene fila en el roadmap).
+> **Estado (medido en prod el 2026-12-18, sólo lectura):** ✅ en prod. Entró en seis PR:
+>
+> | Items | PR | Fecha |
+> |---|---|---|
+> | `[MKT.7]`–`[MKT.21]` | #535 | 2026-11-12 |
+> | `[MKT.22]`–`[MKT.23]` | #541 | 2026-11-13 |
+> | `[MKT.24]`–`[MKT.26]` | #545 | 2026-11-14 |
+> | `[MKT.27]` | #549 | 2026-11-17 |
+> | `[MKT.28]`–`[MKT.31]` | #560 | 2026-11-19 |
+> | `[MKT.45]`–`[MKT.71]`, menos `[MKT.62]`, que no se construye | #697 | 2026-12-04 |
+>
+> Sus migraciones están en el ledger de prod. **Uso:** Mercadotecnia entra al Ranking (medido el 2026-12-16: 5 y 4 días de
+> 30). Las tablas de incentivos y de «quién vendió» siguen en 0 filas, y ninguna promoción tiene objetivo global.
+>
+> Desde el 2026-12-18 lo lleva Francisco, porque David dejó el proyecto. No tiene fila propia en el roadmap: lo que falta
+> se lleva en la fase [PAM](FASE_PAM_PLAN_ANUAL_MERCADOTECNIA.md). Lo construyó y lo probó en local el dev de MKT desde el
+> 2026-11-11.
 > **Hereda:** ADR-056 (lo no medido se declara) · ADR-059 (la cifra se arbitra) · ADR-063 (la unidad es la de Kepler) · regla principal (cero importers).
 > **El pedido (2026-11-11):** «que se olvide de los Excel… automatizar lo que hace, sencillo para quien llegue después, intuitivo, completo, con reportes PDF».
 
@@ -483,7 +499,7 @@ De paso: se quitaron los `title` del semáforo (bloque A): la palabra ya iba par
 
 | Capa | Pieza | Verificado con |
 |---|---|---|
-| C0 | `[MKT.71]` migración `20261204124625_mkt71_objetivo_global_promo`: `commercial.mkt_ranking_promos.objetivo_global_semanal` numeric(12,2) NULL + CHECK 0 < x ≤ 1,000,000. Generada con el script, idempotente. Prod antes (sólo lectura): 2 renglones en la tabla, 2 promociones con 11 objetivos. **Aplicada sólo en local** | `mkt-objetivo-global.db.spec` contra Postgres (migración ×2, guardar/leer la fila, CHECK, quitar) |
+| C0 | `[MKT.71]` migración `20261204124625_mkt71_objetivo_global_promo`: `commercial.mkt_ranking_promos.objetivo_global_semanal` numeric(12,2) NULL + CHECK 0 < x ≤ 1,000,000. Generada con el script, idempotente. Prod antes (sólo lectura): 2 renglones en la tabla, 2 promociones con 11 objetivos. Aplicada en local; **en prod desde el 2026-12-04** (ledger, medido el 2026-12-18) | `mkt-objetivo-global.db.spec` contra Postgres (migración ×2, guardar/leer la fila, CHECK, quitar) |
 | C1 | `[MKT.58]` `esPiso`/`claveVendedorKepler`: el mostrador sin vendedora se carga al PISO de la tienda (antes no se cargaba a nadie). «Sin venta en su canal»: `mkt-plantilla-ruta.logic.ts` (plantilla vecinal = rutas asignadas con clave de Kepler; camionetas = configuración de comisiones menos las que ya son vecinales; «sin venta» sólo si no hay ni un ticket en NINGÚN canal; si vendió por otro, se dice dónde). `[MKT.64]` `cajasDeProductos`. `[MKT.71]` en `armarRankings`: sin filtros manda el global (prorrateado como los renglones); con filtro de canal/sucursal/zona, la suma de los renglones; la respuesta trae `objetivo_fuente`, `objetivo_renglones`, `objetivo_global_semanal` | `mkt-plantilla-ruta.spec`, `mkt-objetivo-global.spec`, `mkt-cajas-producto.spec`; mutaciones en rojo |
 | C2 | `[MKT.58]` `GET venta/complemento`: no activas con su última venta, actividad de TODOS los vendedores, `vendedores_sin_venta` y `plantilla_rutas` (`null` = no se pudo leer, nunca «nadie»). `[MKT.59]` el id de quien firma sale de `sub` del token (antes `created_by` quedaba vacío en acuerdos y objetivos). `[MKT.71]` `PUT promos/:id/objetivo-global` (GESTIONAR; crea el renglón de una promo de Kepler sólo si se fija) | `complemento.spec` (5 de «sin venta»), `venta.spec` (7 del global), `mkt-quien-firma.spec`; el endpoint contra la base local con el payload de la pantalla (750 → fila 750.00; 0/«abc» → 400; sin sesión → 401; vacío → null) |
 | C3 | `[MKT.58]` las cuatro vistas y los grupos «Sin promociones» y «Sin venta en su canal» (sin plantilla en el canal dice «No hay plantilla…», nunca «todos vendieron»). `[MKT.59]` `mkt-reporte.ts`: un solo reporte armado por quien lo saca (secciones, orden, columnas, plantillas; reemplaza `mkt-reporte-proveedor`). `[MKT.64]` columna «Cajas del producto (toda su venta)». `[MKT.70]` «Objetivos» arriba en el panel de la promoción. `[MKT.71]` el global en una tarjeta + pulido (maqueta `docs/maquetas/MKT71-objetivos-panel-pulido.html`, aprobada sin ocultar canales). `check:montos`: cada cifra de dinero dice «con impuestos» y «Del total» pasa a «% de paquetes» (era parte de los paquetes) | `mkt-ranking.component.spec` (monta el componente; 7 del panel), `mkt-reporte.spec`, `mkt-vistas.spec`, `mkt-sin-venta.spec`; `ngc` 0; `check:pantalla` 0; `check:montos` de este archivo 6+1 → 0 (deuda bajada sólo aquí) |
@@ -492,7 +508,7 @@ De paso: se quitaron los `title` del semáforo (bloque A): la palabra ya iba par
 
 **Lecciones:** (1) `node -e` con comillas invertidas dentro de bash se las come: dos veces dejó texto roto (una regex `^d{4}` que habría rechazado toda fecha). Se escribe el script a archivo. (2) Antes de declarar «sin venta» se busca la venta por TODAS las claves: la 20005 habría salido falsa. (3) Sin plantilla, la pantalla afirmaba «toda la plantilla vendió»: el vacío se distingue del «no hay».
 
-**NO MEDIDO / PENDIENTE:** la migración de `[MKT.71]` en prod (la aplica Edgar o el PM, **antes de soltar**: una pendiente frena el despliegue); el 403 con un rol de sólo VER (no hay usuario así en local); la pantalla a 390 px; el tiempo con caché en prod. **Ajeno al cambio:** `layout-multitarea.spec` 19 rojas por `sinMarco` ([ICR.M22]); `check:montos` rojo por monitoreo vecinal y pagos de viaje.
+**NO MEDIDO / PENDIENTE:** la migración de `[MKT.71]` en prod ya está aplicada (2026-12-04; medido el 2026-12-18); el 403 con un rol de sólo VER (no hay usuario así en local); la pantalla a 390 px; el tiempo con caché en prod. **Ajeno al cambio:** `layout-multitarea.spec` 19 rojas por `sinMarco` ([ICR.M22]); `check:montos` rojo por monitoreo vecinal y pagos de viaje.
 
 ## 7. Pendiente / abierto
 
@@ -500,10 +516,10 @@ De paso: se quitaron los `title` del semáforo (bloque A): la palabra ya iba par
 
 - `[MKT.27]` **Buscar por precio:** investigar en Kepler el precio de una promoción (o el de lista del producto), contrastarlo contra lo cobrado y, si se valida, agregarlo al buscador.
 
-- ⚠️ Ratificación del PM (fase nueva en Fase 0) y fila en el roadmap.
-- Aplicar la migración en prod (una sola, aditiva) **antes** de soltar el código.
-- `[MKT.24]` Aplicar `20261113161815_mkt_ranking_promo_proveedor.js` (aditiva: una columna nullable + FK) **antes** de soltar; y que Mercadotecnia asigne el proveedor a las ~53 promos que no lo derivan del producto (de 108; el KPI «Sin proveedor» dice cuántas faltan). La alternativa para no capturarlo es que Compras dé de alta en Kepler cada promo con su proveedor real (hoy la cubeta «PROMOCIONES MKT»).
-- `[MKT.26]` **Soltar el arreglo de velocidad junto con el #541 o antes:** con sólo el #541 el ranking de Sucursales tarda 17–20 s y Objetivos 28 s.
+- Ratificación y fila en el roadmap: desde el 2026-12-18 lo que falta de MKT se lleva en la fase PAM, que tiene su fila.
+- ✅ La migración de `[MKT.9]` (`20261111131929_mkt_ranking_promociones.js`) está aplicada en prod desde el 2026-11-12.
+- `[MKT.24]` La migración `20261113161815_mkt_ranking_promo_proveedor.js` está aplicada en prod desde el 2026-11-14. Falta que Mercadotecnia asigne el proveedor a las ~53 promos que no lo derivan del producto (de 108; el KPI «Sin proveedor» dice cuántas faltan). La alternativa para no capturarlo es que Compras dé de alta en Kepler cada promo con su proveedor real (hoy la cubeta «PROMOCIONES MKT»).
+- ✅ `[MKT.26]` El arreglo de velocidad salió con el #545 (2026-11-14), un día después del #541.
 - **Revisar si se pagaron incentivos con la cifra mal calculada del Excel** (Winis MA, +$3,656.25, S31–S40) — fuera del sistema, con Finanzas.
 - Preguntas a Mercadotecnia: ¿«por cliente distinto» es por semana o por vigencia? ¿«por exhibidor colocado» lo captura Mercadotecnia o la ruta? ¿el ranking de vecinal/ruta lleva objetivo por vendedor o por ruta?
 - El alcance por sucursal (que el encargado vea sólo la suya) no está: hoy lo ve sólo quien tiene `MKT_AGREEMENTS_VER`.

@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, afterNextRender, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MxFechaPipe } from '../../../shared/pipes/mx-fecha.pipe';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { concat, interval } from 'rxjs';
 import { toArray } from 'rxjs/operators';
-import { MessageService } from 'primeng/api';
+import { MessageService, type ToastMessageOptions } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { TextareaModule } from 'primeng/textarea';
@@ -18,9 +19,20 @@ import { AuthService } from '../../../core/services/auth.service';
 import { ComercialService, type BuscadorProducto, type InventoryAssignment, type InventoryRackBoard } from '../comercial.service';
 import { Permission } from '../../../core/constants/permissions';
 import { quitarLaBodega, reservadosDeBodega } from './reserva-de-bodega';
-import { TreceMasTreceApi, type Cierre13, type Estado13, type ModoDeCierre13, type Teorico13 } from '../components/trece-mas-trece.api';
+import { TreceMasTreceApi, type Cierre13, type Estado13, type ModoDeCierre13, type MotivoPrevencion13, type Prevencion13, type ProductoDePrevencion13, type Teorico13 } from '../components/trece-mas-trece.api';
 import { textoDeError } from './recuento-13.logic';
-import { renglonesDePrevencion, seOfreceCerrarReconteo, textoDeCalidad } from './reconteo-diferencias.logic';
+import {
+  PRODUCTOS_A_LA_VISTA,
+  avanceDelRecuento,
+  cantidadesDePrevencion,
+  dondeDePrevencion,
+  laCalidadMasBaja,
+  renglonesDePrevencion,
+  seOfreceCerrarReconteo,
+  textoDeCalidad,
+  textoDeCerrarRecuento,
+  textoDelAvance,
+} from './reconteo-diferencias.logic';
 import {
   esSupervisorDelFolio, hayTercerConteoPendiente, lineasDeTareas, nombreDeVeredicto, textoDeCondicion, textoDelMotor,
   tomadasViejas, totalQueEspera, veredictoDelActa, MINUTOS_DE_TOMADA_VIEJA,
@@ -28,10 +40,11 @@ import {
   estaEnPreconteo, sellosPorRevisar, type VeredictoDelActa, textoDelCorte, type AnaquelConSello, renglonesSiSePuedeRecontar,
   avanceDelPreconteo, textoDelPreconteo, destinoDelSelloRoto, textoDelSelloRoto, type TableroDelPreconteo,
   enLaManoDelTablero, queHaceElRecontador, puedeIrAComer, sigueEnElFolio, ultimoCierre, textoDeComida, TEXTO_PUEDE_IR_A_COMER,
-  atoradasDelPanel, textoDeExcepcion, type AtoradaDelPanel,
+  atoradasDelPanel, textoDeExcepcion, type AtoradaDelPanel, anaquelesDetenidos, resumenDelActa, textoPorPasillo, leerResumenDelCorte, guardarResumenDelCorte,
 } from './trece-panel.logic';
 import { PreconteoApi, type Sello } from '../components/preconteo.api';
 import { InventoryGateApi } from '../components/inventory-gate.api';
+import { InventorySinNombreAvisoComponent } from '../components/inventory-sin-nombre-aviso.component';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { moneyShort } from '../../../shared/util/money.util';
 import { RadioButtonModule } from 'primeng/radiobutton';
@@ -60,17 +73,84 @@ const SIGUE_EL_ROTO: Record<string, string> = {
   cola: 'Vuelve a la cola.',
   reserva: 'Lo recuenta quien tiene la bodega reservada.',
   sin_dueno: 'Nadie lo puede contar: quita la reserva.',
+  solo_quien_la_conto: 'Nadie lo puede contar: quita la reserva.',
   no_medido: '',
 };
 
 @Component({
   selector: 'app-comercial-inventory-trece',
   standalone: true,
-  imports: [MxFechaPipe, FormsModule, RouterModule, ButtonModule, InputTextModule, RadioButtonModule, TextareaModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent],
+  imports: [MxFechaPipe, NgTemplateOutlet, FormsModule, RouterModule, ButtonModule, InputTextModule, RadioButtonModule, TextareaModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent, InventorySinNombreAvisoComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <p-toast></p-toast>
+    <!-- [ICR.FL.SUP] Cada renglón con su botón se escribe una vez y se usa en dos lugares: en «Atiende ahora» si espera su
+         mano, y en su lista. -->
+    <ng-template #viejaTpl let-t>
+                    <span><b>{{ t.quien }}</b> · {{ t.nombreTipo }} · {{ t.minutos === null ? 'sin hora' : 'hace ' + t.minutos + ' min' }}</span>
+                    @if (soySupervisor()) {
+                      <p-button label="Soltar tarea" size="small" [outlined]="true" severity="secondary" [loading]="soltando() === t.tarea_id"
+                                [disabled]="!!soltando()" (onClick)="soltar(t.tarea_id, t.quien)" [ariaLabel]="'Soltar la tarea de ' + t.quien" />
+                    }
+    </ng-template>
+    <ng-template #atoradaTpl let-t>
+                    <span><b>{{ t.titulo }}</b>@if (t.autorizados) { · autorizado a {{ t.autorizados }} } @else if (!t.candidatos.length) { · nadie del equipo puede hacerlo }</span>
+                    @if (puedeAutorizar() && t.candidatos.length) {
+                      @if (elegida()?.tarea_id === t.tarea_id) {
+                        <div class="t13-motivos" role="group" [attr.aria-label]="'Autorizar a ' + elegida()?.nombre">
+                          <span class="t13-gris">{{ elegida()?.nombre }} lo contó y podrá recontarlo. Queda en el acta.</span>
+                          <p-button label="Sí, autorizar" size="small" severity="secondary" [loading]="!!autorizando()" [disabled]="!!autorizando()" (onClick)="autorizarExcepcion()" />
+                          <p-button label="No" size="small" [text]="true" [disabled]="!!autorizando()" (onClick)="cancelarExcepcion()" />
+                        </div>
+                      } @else if (eligiendo() === t.tarea_id) {
+                        <div class="t13-motivos" role="group" [attr.aria-label]="'Quién recuenta ' + t.titulo">
+                          <span class="t13-gris">¿Quién lo recuenta?</span>
+                          @for (c of t.candidatos; track c.user_id) {
+                            <p-button [label]="c.nombre" size="small" [outlined]="true" severity="secondary" (onClick)="elegida.set({ tarea_id: t.tarea_id, user_id: c.user_id, nombre: c.nombre })" />
+                          }
+                          <p-button label="No" size="small" [text]="true" (onClick)="cancelarExcepcion()" />
+                        </div>
+                      } @else {
+                        <p-button label="Autorizar excepción" size="small" [outlined]="true" severity="secondary" [disabled]="!!autorizando()"
+                                  (onClick)="empezarExcepcion(t)" [ariaLabel]="'Autorizar excepción en ' + t.titulo" />
+                      }
+                    }
+    </ng-template>
+    <ng-template #anaquelTpl let-a>
+                      <span><b>{{ a.code }}</b> · {{ a.holder?.name || 'sin nombre' }}</span>
+                      <span class="t13-gris">{{ a.minutos_sin_capturar === null ? 'sin capturas' : 'última captura hace ' + a.minutos_sin_capturar + ' min' }}</span>
+                      <!-- [ICR.13+13.SOLTAR] Quien no puede seguir deja su anaquel a la cola; lo contado se conserva. -->
+                      @if (puedeSoltarAnaquel()) {
+                        @if (confirmarSoltar() === llave(a)) {
+                          <div class="t13-motivos" role="group" [attr.aria-label]="'Por qué sueltas ' + a.code">
+                            <span class="t13-gris">¿Por qué? Lo contado se conserva.</span>
+                            @for (m of motivos; track m) {
+                              <p-button [label]="m" size="small" [outlined]="true" severity="secondary" [loading]="soltandoAnaquel() === llave(a)"
+                                        [disabled]="!!soltandoAnaquel()" (onClick)="soltarAnaquel(a, m)" />
+                            }
+                            <p-button label="No, déjalo" size="small" [text]="true" [disabled]="!!soltandoAnaquel()" (onClick)="confirmarSoltar.set(null)" />
+                          </div>
+                        } @else {
+                          <p-button label="Soltar anaquel" size="small" [outlined]="true" severity="secondary" [disabled]="!!soltandoAnaquel()"
+                                    (onClick)="confirmarSoltar.set(llave(a))" [ariaLabel]="'Soltar el anaquel ' + a.code + ' de ' + (a.holder?.name || 'sin nombre')" />
+                        }
+                      }
+    </ng-template>
+    <ng-template #lineasTpl>
+              <ul class="t13-lista">
+                @for (l of lineas(); track l.tipo) {
+                  <li [class.is-quieta]="!l.espera">
+                    <b>{{ l.nombre }}</b>
+                    @if (contandose()) {
+                      <span class="num">{{ l.pendiente }} sin tomar · {{ l.tomada }} tomadas · {{ l.hecha }} hechas</span>
+                    } @else {
+                      <span class="num">{{ l.pendiente + l.tomada }} sin hacer · {{ l.hecha }} hechas</span>
+                    }
+                  </li>
+                }
+              </ul>
+    </ng-template>
     <div class="surf-page t13">
       <header class="surf-page-head t13-head">
         <div>
@@ -104,6 +184,42 @@ const SIGUE_EL_ROTO: Record<string, string> = {
             </p>
           }
 
+          <!-- [ICR.PB.4] Frenan el acta (condición 1). Los revisa el supervisor, frente al anaquel; quien lo contó no (SELLO_PROPIO).
+               [ICR.FL.S1] (Edgar, 2026-12-20) Es lo que espera su decisión: va PRIMERO, antes del veredicto y las cifras.
+               [ICR.FL.S4] Cada sello dice cuánto tiene y cuándo se cerró, para revisarlo sin abrir otra pantalla. -->
+          @if (sellos().length && contandose()) {
+            <section class="t13-sec" aria-labelledby="t13-sellos">
+              <h2 id="t13-sellos" class="t13-h2">Sellos por revisar · {{ sellos().length }}</h2>
+              <p class="t13-gris">Revísalo en el anaquel.</p>
+              <ul class="t13-lista">
+                @for (a of sellos(); track llave(a)) {
+                  <li>
+                    <b>{{ a.code }}</b>
+                    <!-- [ICR.PB.4] Lo que contó quien mira no se le ofrece: el servidor lo rechazaría (SELLO_PROPIO). -->
+                    @if (a.contado_por_mi) {
+                      <span class="t13-gris">Lo contaste tú: lo revisa otra persona.</span>
+                    } @else if (confirmarRoto() === llave(a)) {
+                      <div class="t13-motivos" role="group" [attr.aria-label]="'Confirmar sello roto en ' + a.code">
+                        <span class="t13-gris">{{ textoDelSelloRoto(destinoRoto(), a.code) }}</span>
+                        <p-button label="Sí, está roto" size="small" severity="danger" [loading]="revisandoSello() === llave(a)"
+                                  [disabled]="!!revisandoSello()" (onClick)="revisarSello(a, 'roto')" />
+                        <p-button label="No" size="small" [text]="true" [disabled]="!!revisandoSello()" (onClick)="confirmarRoto.set(null)" />
+                      </div>
+                    } @else {
+                      <span class="t13-sello-acc">
+                        <p-button label="Intacto" icon="pi pi-check" size="small" severity="secondary" [outlined]="true" [loading]="revisandoSello() === llave(a)" [disabled]="!!revisandoSello()"
+                                  (onClick)="revisarSello(a, 'intacto')" [ariaLabel]="'Sello intacto en ' + a.code" />
+                        <p-button label="Roto" size="small" [outlined]="true" severity="danger" [disabled]="!!revisandoSello()"
+                                  (onClick)="pedirConfirmarRoto(llave(a), $event)" [ariaLabel]="'Sello roto en ' + a.code" />
+                      </span>
+                    }
+                    <span class="t13-gris t13-sello-det">{{ a.productos_capturados }} {{ a.productos_capturados === 1 ? 'producto' : 'productos' }}@if (a.finished_at) { · cerrado a las {{ a.finished_at | mxFecha: 'hora' }}}</span>
+                  </li>
+                }
+              </ul>
+            </section>
+          }
+
           <!-- [ICR.PB.4] Nivel 0 en preconteo: qué se está contando y UN botón, cortar. El acta todavía no aplica. -->
           @if (enPreconteo()) {
             <!-- Un estado sano no lleva el borde de alerta; sólo si nadie puede contar o no se pudo leer. -->
@@ -128,19 +244,23 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                    [class.is-nomedida]="veredicto().tono === 'no_medida'" aria-labelledby="t13-v-tit">
             <p id="t13-v-tit" class="t13-v-tit">
               <i class="pi" [class.pi-check-circle]="veredicto().tono === 'cumple'" [class.pi-times-circle]="veredicto().tono === 'falta'"
-                 [class.pi-question-circle]="veredicto().tono === 'no_medida'" [class.pi-lock]="veredicto().tono === 'cerrada'" aria-hidden="true"></i>
+                 [class.pi-question-circle]="veredicto().tono === 'no_medida'" [class.pi-lock]="veredicto().tono === 'cerrada'" [class.pi-clock]="veredicto().tono === 'en_curso'" aria-hidden="true"></i>
               {{ veredicto().titulo }}
             </p>
             @if (veredicto().detalle) { <p class="t13-v-det">{{ veredicto().detalle }}</p> }
+            @if (contandose() && resumenDelCorte(); as rc) { <p class="t13-v-det">Al corte: {{ rc }}</p> }
             <!-- [ICR.RD3c] (D33) Cerrar el reconteo de diferencias: lo que falta recontar pasa a Prevención. Una sola vez. -->
             @if (e.diferencias; as d) {
+              <!-- [ICR.RD.M9] Cuánto avanzó el recuento, por ubicación. -->
+              @if (avance(); as a) { <p class="t13-v-det">Recuento: {{ textoDelAvance(a) }}</p> }
               @if (d.corte) {
                 <p class="t13-v-det">Recuento cerrado a las {{ d.corte.en | mxFecha: 'hora' }} por {{ d.corte.nombre || 'sin nombre' }}.</p>
               }
               @if (ofreceCerrarReconteo()) {
                 @if (confirmarReconteo()) {
                   <div class="t13-motivos" role="group" aria-label="Confirmar el cierre del recuento">
-                    <span class="t13-gris">Lo que falta recontar pasa a Prevención y se queda como Kepler. No se deshace.</span>
+                    <!-- [ICR.RD.M8] Lo irreversible se confirma con su cifra. -->
+                    <span class="t13-gris">{{ textoDeCerrarRecuento(avance()) }}</span>
                     <p-button label="Cerrar el recuento" icon="pi pi-check" [loading]="cerrandoReconteo()" [disabled]="cerrandoReconteo()" (onClick)="cerrarReconteo()" styleClass="t13-rec-ok" />
                     <p-button label="Todavía no" [text]="true" [disabled]="cerrandoReconteo()" (onClick)="confirmarReconteo.set(false)" />
                   </div>
@@ -253,42 +373,42 @@ const SIGUE_EL_ROTO: Record<string, string> = {
           @if (!enPreconteo()) {
           @if (!motor().al_dia) { <p class="t13-aviso" role="status"><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ motor().texto }}</p> }
 
-          <!-- Secundario, de un vistazo: cuánto espera y dónde se atora. Cada cifra se abre abajo, en su lista. -->
-          <app-metric-strip [items]="cifras()" [instant]="true" ariaLabel="Lo que espera en el 13+13" density="compact" />
-
-          <!-- [ICR.PB.4] Secundario: frenan el acta (condición 1). Los revisa el supervisor, frente al anaquel; quien lo
-               contó no (SELLO_PROPIO). Va después de la tira: son dos botones por anaquel. -->
-          @if (sellos().length && contandose()) {
-            <section class="t13-sec" aria-labelledby="t13-sellos">
-              <h2 id="t13-sellos" class="t13-h2">Sellos por revisar · {{ sellos().length }}</h2>
-              <p class="t13-gris">Revísalo en el anaquel.</p>
-              <ul class="t13-lista">
-                @for (a of sellos(); track llave(a)) {
-                  <li>
-                    <b>{{ a.code }}</b>
-                    <!-- [ICR.PB.4] Lo que contó quien mira no se le ofrece: el servidor lo rechazaría (SELLO_PROPIO). -->
-                    @if (a.contado_por_mi) {
-                      <span class="t13-gris">Lo contaste tú: lo revisa otra persona.</span>
-                    } @else if (confirmarRoto() === llave(a)) {
-                      <div class="t13-motivos" role="group" [attr.aria-label]="'Confirmar sello roto en ' + a.code">
-                        <span class="t13-gris">{{ textoDelSelloRoto(destinoRoto(), a.code) }}</span>
-                        <p-button label="Sí, está roto" size="small" severity="danger" [loading]="revisandoSello() === llave(a)"
-                                  [disabled]="!!revisandoSello()" (onClick)="revisarSello(a, 'roto')" />
-                        <p-button label="No" size="small" [text]="true" [disabled]="!!revisandoSello()" (onClick)="confirmarRoto.set(null)" />
-                      </div>
-                    } @else {
-                      <span class="t13-sello-acc">
-                        <p-button label="Intacto" icon="pi pi-check" size="small" severity="secondary" [outlined]="true" [loading]="revisandoSello() === llave(a)" [disabled]="!!revisandoSello()"
-                                  (onClick)="revisarSello(a, 'intacto')" [ariaLabel]="'Sello intacto en ' + a.code" />
-                        <p-button label="Roto" size="small" [outlined]="true" severity="danger" [disabled]="!!revisandoSello()"
-                                  (onClick)="confirmarRoto.set(llave(a))" [ariaLabel]="'Sello roto en ' + a.code" />
-                      </span>
-                    }
-                  </li>
-                }
-              </ul>
+          @if (compacto()) {
+          <!-- ⭐ [ICR.FL.SUP] (Edgar, 2026-12-20: «mucho scroll para validar la información») La pregunta del supervisor es
+               «¿dónde meto la mano ahora?»: todo lo que espera su decisión, junto y con su botón. Lo demás, a un toque. -->
+          @if (contandose()) {
+            <section class="t13-sec t13-atiende" aria-labelledby="t13-atiende">
+              <h2 id="t13-atiende" class="t13-h2">Atiende ahora{{ atiende() ? ' · ' + atiende() : '' }}</h2>
+              <!-- [ICR.FL.R7] Los códigos que nadie reconoció se nombran durante el conteo: después, 52 de 52 se quedaron sin nombre. -->
+              @if (sinNombre()) { <app-inventory-sin-nombre-aviso [countId]="countId" [frenaElActa]="false" /> }
+              @if (tableroFalla()) { <p class="t13-gris" role="status">No se pudo leer el tablero: no se sabe si hay un anaquel detenido.</p> }
+              @if (atiende() > sinNombre()) {
+                <ul class="t13-lista">
+                  @for (a of anaquelesQuietos(); track llave(a)) {
+                    <li><ng-container [ngTemplateOutlet]="anaquelTpl" [ngTemplateOutletContext]="{ $implicit: a }" /></li>
+                  }
+                  @for (t of viejas(); track t.tarea_id) {
+                    <li><ng-container [ngTemplateOutlet]="viejaTpl" [ngTemplateOutletContext]="{ $implicit: t }" /></li>
+                  }
+                  @for (t of atoradas(); track t.tarea_id) {
+                    <li><ng-container [ngTemplateOutlet]="atoradaTpl" [ngTemplateOutletContext]="{ $implicit: t }" /></li>
+                  }
+                </ul>
+              } @else if (!tableroFalla() && !atiende()) {
+                <p class="t13-nada"><i class="pi pi-check" aria-hidden="true"></i> {{ sellos().length ? 'Sólo los sellos de arriba.' : 'Nada que atender: todo avanza solo.' }}</p>
+              }
             </section>
           }
+          <details class="t13-pleg">
+            <summary>{{ contandose() ? 'Recuentos por hacer' : 'Quedó sin hacer' }} · {{ espera() }}</summary>
+            @if (lineas().length) { <ng-container [ngTemplateOutlet]="lineasTpl" /> }
+            @else { <p class="t13-nada">Todavía no hay recuentos: salen cuando se cierran los anaqueles.</p> }
+          </details>
+          } @else {
+          <!-- Secundario, de un vistazo: cuánto espera y dónde se atora. Cada cifra se abre abajo, en su lista. -->
+          <app-metric-strip [items]="cifras()" [instant]="true" ariaLabel="Lo que espera en el 13+13" density="compact" />
+          @if (nadaAtorado()) { <p class="t13-gris t13-nada"><i class="pi pi-check" aria-hidden="true"></i> Nada atorado: ninguna tarea espera.</p> }
+
 
           <!-- Secundario: lo que espera. [ICR.13+13.F.S] Con el conteo cerrado ya nadie lo hace: se dice «Quedó sin hacer». -->
           <section class="t13-sec" aria-labelledby="t13-espera">
@@ -296,18 +416,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
             <!-- Una lista y no una rejilla: son pocos renglones, sin acciones, y en el teléfono del supervisor una tabla de
                  cuatro columnas no cabe. Cada número dice qué es (nunca una columna sin encabezado). -->
             @if (lineas().length) {
-              <ul class="t13-lista">
-                @for (l of lineas(); track l.tipo) {
-                  <li [class.is-quieta]="!l.espera">
-                    <b>{{ l.nombre }}</b>
-                    @if (contandose()) {
-                      <span class="num">{{ l.pendiente }} sin tomar · {{ l.tomada }} tomadas · {{ l.hecha }} hechas</span>
-                    } @else {
-                      <span class="num">{{ l.pendiente + l.tomada }} sin hacer · {{ l.hecha }} hechas</span>
-                    }
-                  </li>
-                }
-              </ul>
+              <ng-container [ngTemplateOutlet]="lineasTpl" />
             } @else {
               <p class="t13-nada">Todavía no hay tareas de recuento: salen cuando se cierran los anaqueles.</p>
             }
@@ -317,11 +426,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               <ul class="t13-lista">
                 @for (t of viejas(); track t.tarea_id) {
                   <li>
-                    <span><b>{{ t.quien }}</b> · {{ t.nombreTipo }} · {{ t.minutos === null ? 'sin hora' : 'hace ' + t.minutos + ' min' }}</span>
-                    @if (soySupervisor()) {
-                      <p-button label="Soltar tarea" size="small" [outlined]="true" severity="secondary" [loading]="soltando() === t.tarea_id"
-                                [disabled]="!!soltando()" (onClick)="soltar(t.tarea_id, t.quien)" [ariaLabel]="'Soltar la tarea de ' + t.quien" />
-                    }
+                    <ng-container [ngTemplateOutlet]="viejaTpl" [ngTemplateOutletContext]="{ $implicit: t }" />
                   </li>
                 }
               </ul>
@@ -334,32 +439,14 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               <ul class="t13-lista">
                 @for (t of atoradas(); track t.tarea_id) {
                   <li>
-                    <span><b>{{ t.titulo }}</b>@if (t.autorizados) { · autorizado a {{ t.autorizados }} } @else if (!t.candidatos.length) { · nadie del equipo puede hacerlo }</span>
-                    @if (puedeAutorizar() && t.candidatos.length) {
-                      @if (elegida()?.tarea_id === t.tarea_id) {
-                        <div class="t13-motivos" role="group" [attr.aria-label]="'Autorizar a ' + elegida()?.nombre">
-                          <span class="t13-gris">{{ elegida()?.nombre }} lo contó y podrá recontarlo. Queda en el acta.</span>
-                          <p-button label="Sí, autorizar" size="small" severity="secondary" [loading]="!!autorizando()" [disabled]="!!autorizando()" (onClick)="autorizarExcepcion()" />
-                          <p-button label="No" size="small" [text]="true" [disabled]="!!autorizando()" (onClick)="cancelarExcepcion()" />
-                        </div>
-                      } @else if (eligiendo() === t.tarea_id) {
-                        <div class="t13-motivos" role="group" [attr.aria-label]="'Quién recuenta ' + t.titulo">
-                          <span class="t13-gris">¿Quién lo recuenta?</span>
-                          @for (c of t.candidatos; track c.user_id) {
-                            <p-button [label]="c.nombre" size="small" [outlined]="true" severity="secondary" (onClick)="elegida.set({ tarea_id: t.tarea_id, user_id: c.user_id, nombre: c.nombre })" />
-                          }
-                          <p-button label="No" size="small" [text]="true" (onClick)="cancelarExcepcion()" />
-                        </div>
-                      } @else {
-                        <p-button label="Autorizar excepción" size="small" [outlined]="true" severity="secondary" [disabled]="!!autorizando()"
-                                  (onClick)="empezarExcepcion(t)" [ariaLabel]="'Autorizar excepción en ' + t.titulo" />
-                      }
-                    }
+                    <ng-container [ngTemplateOutlet]="atoradaTpl" [ngTemplateOutletContext]="{ $implicit: t }" />
                   </li>
                 }
               </ul>
             }
           </section>
+
+          }
 
           <!-- [ICR.RD3c] (D31, D34) Lo que el reconteo no resolvió: se queda como Kepler y lo trabaja Prevención. Sólo cuántos
                y por qué: la pantalla del supervisor es ciega (ni cantidades ni Kepler); los productos los ve Prevención. -->
@@ -368,20 +455,53 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               <h2 id="t13-prev" class="t13-h2">Pasa a Prevención · {{ e.diferencias?.prevencion?.total }} {{ e.diferencias?.prevencion?.total === 1 ? 'producto' : 'productos' }}</h2>
               <p class="t13-gris">Se quedan como Kepler.@if (e.cierre?.cerrado && puedeVerSeguimiento()) { <a [routerLink]="['/almacen/seguimiento']" [queryParams]="{ folio: countId }" class="t13-liga">Ver en Seguimiento</a> }</p>
               <ul class="t13-lista">
+                <!-- ⭐ [ICR.RD7] (Edgar, 2026-12-22) Cada motivo se abre a sus productos: nombre, SKU y lugar; las cantidades,
+                     sólo cuando ya nadie puede contar (lo decide el servidor). -->
                 @for (r of prevencion(); track r.motivo) {
-                  <li><b>{{ r.texto }}</b><span class="num">{{ r.productos }} {{ r.productos === 1 ? 'producto' : 'productos' }}</span></li>
+                  <li class="t13-prev-mot">
+                    <button type="button" class="t13-prev-btn" [attr.aria-expanded]="prevAbierto() === r.motivo" [attr.aria-controls]="'t13-prev-' + r.motivo"
+                            (click)="abrirPrevencion(r.motivo)">
+                      <b>{{ r.texto }}</b>
+                      <span class="num">{{ r.productos }} {{ r.productos === 1 ? 'producto' : 'productos' }}
+                        <i class="pi" [class.pi-chevron-up]="prevAbierto() === r.motivo" [class.pi-chevron-down]="prevAbierto() !== r.motivo" aria-hidden="true"></i></span>
+                    </button>
+                    @if (prevAbierto() === r.motivo) {
+                      <div class="t13-prev-abierto" [id]="'t13-prev-' + r.motivo">
+                        @if (prevCargando() && !prevDatos()) {
+                          <p class="t13-gris" role="status">Cargando los productos…</p>
+                        } @else if (prevFalla()) {
+                          <p class="t13-gris" role="alert">No se pudieron cargar los productos.
+                            <p-button label="Reintentar" size="small" [text]="true" (onClick)="cargarPrevencion()" /></p>
+                        } @else {
+                          <ul class="t13-prev-prods">
+                            @for (p of productosALaVista(r.motivo); track p.item_id) {
+                              <li>
+                                <b>{{ p.producto || 'Producto sin nombre' }}</b>
+                                <span class="t13-gris">{{ dondeDePrevencion(p) }}</span>
+                                @if (cantidadesDePrevencion(p); as c) { <span class="t13-prev-cant">{{ c }}</span> }
+                              </li>
+                            }
+                          </ul>
+                          @if (productosDe(r.motivo).length > PRODUCTOS_A_LA_VISTA && !prevVerTodos()) {
+                            <p-button [label]="'Ver los ' + productosDe(r.motivo).length" size="small" [text]="true" (onClick)="prevVerTodos.set(true)" />
+                          }
+                          @if (!prevDatos()?.cantidades) { <p class="t13-gris">Las cantidades se ven cuando se cierra el recuento y nadie está contando.</p> }
+                        }
+                      </div>
+                    }
+                  </li>
                 }
               </ul>
             </section>
           }
 
           <!-- Terciario: las condiciones del acta -->
-          <section class="t13-sec t13-acta" aria-labelledby="t13-acta">
-            <h2 id="t13-acta" class="t13-h2">El acta</h2>
+          <details [class.t13-sec]="!compacto()" class="t13-pleg t13-acta" aria-labelledby="t13-acta" [attr.open]="compacto() ? null : ''">
+            <summary [attr.tabindex]="compacto() ? null : -1"><h2 id="t13-acta" class="t13-h2">El acta{{ compacto() ? ' · ' + resumenDelActa() : '' }}</h2></summary>
             <ol class="t13-conds">
               @for (c of e.acta.condiciones; track c.numero) {
-                <li [class.is-ok]="c.medida && c.cumple">
-                  <span class="t13-c-est" [class.is-mal]="c.medida && !c.cumple" [class.is-nm]="!c.medida">{{ textoDeCondicion(c) }}</span>
+                <li [class.is-ok]="c.medida && c.cumple && !c.informativa">
+                  <span class="t13-c-est" [class.is-mal]="c.medida && !c.cumple" [class.is-nm]="!c.medida" [class.is-rep]="c.medida && !!c.informativa">{{ textoDeCondicion(c) }}</span>
                   <span><b>{{ c.nombre }}</b><span class="t13-c-det"> · {{ c.detalle }}</span></span>
                 </li>
               }
@@ -395,11 +515,11 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 }
               </ul>
             }
-          </section>
+          </details>
           }
 
-          <section class="t13-sec" aria-labelledby="t13-gente">
-            <h2 id="t13-gente" class="t13-h2">Personas</h2>
+          <details [class.t13-sec]="!compacto()" class="t13-pleg" aria-labelledby="t13-gente" [attr.open]="compacto() ? null : ''">
+            <summary [attr.tabindex]="compacto() ? null : -1"><h2 id="t13-gente" class="t13-h2">Personas{{ compacto() ? ' · ' + (e.contadores.length + e.recontadores.length) : '' }}</h2></summary>
             <!-- [ICR.13+13.COMIDA] Sólo si alguien puede ir a comer (nada tomado): a quién, y cuántos a la vez. -->
             @if (comida(); as m) { <p class="t13-comida" role="status">{{ m }}</p> }
             <div class="t13-gente">
@@ -411,7 +531,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                       <span><b>{{ c.nombre }}</b> · {{ c.termino ? (c.renglones === 0 ? 'terminó sin anotar productos' : 'terminó ' + (c.termino | mxFecha: 'hora')) : c.ahora }}@if (c.termino && c.ahora) { · {{ c.ahora }} }@if (c.bodega) { · cuenta la bodega }</span>
                       @if (c.muestra) { <span class="t13-gris">muestra ronda {{ c.muestra.ronda }}: {{ c.muestra.texto }}</span> }
                       <!-- [ICR.RD3c] (D32) La calidad del conteo sale del reconteo de diferencias. -->
-                      @if (c.calidad) { <span class="t13-gris">{{ c.calidad }}</span> }
+                      @if (c.calidad) { <span class="t13-gris">{{ c.calidad }}@if (c.calidad_baja) { · <b class="t13-baja">la más baja</b> }</span> }
                       <!-- [ICR.13+13.RC] Quien contó poco: el supervisor decide si se recuenta todo lo suyo. -->
                       @if (c.recontar !== null) {
                         @if (confirmarRecuento() === c.user_id) {
@@ -445,7 +565,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 <h3 class="t13-h3">Recontadores de fuera · {{ e.recontadores.length }}</h3>
                 <ul class="t13-lista">
                   @for (r of recontadores(); track r.user_id) { <li><span><b>{{ r.nombre }}</b>@if (r.ahora) { · {{ r.ahora }} }</span></li> }
-                  @empty { <li class="t13-nada">Sin recontadores: los recuentos los toma sólo el supervisor.</li> }
+                  @empty { <li class="t13-nada">{{ e.diferencias ? 'Nadie de fuera: recuentan los contadores al terminar, y el supervisor.' : 'Sin recontadores: los recuentos los toma sólo el supervisor.' }}</li> }
                 </ul>
                 <h3 class="t13-h3">Supervisores · {{ e.supervisores.length }}</h3>
                 <ul class="t13-lista">
@@ -454,43 +574,27 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 </ul>
               </div>
             </div>
-          </section>
+          </details>
 
           @if (!soloFirma()) {
-          <section class="t13-sec" aria-labelledby="t13-anaq">
-            <h2 id="t13-anaq" class="t13-h2">Anaqueles</h2>
+          <details [class.t13-sec]="!compacto()" class="t13-pleg" aria-labelledby="t13-anaq" [attr.open]="compacto() ? null : ''">
+            <summary [attr.tabindex]="compacto() ? null : -1"><h2 id="t13-anaq" class="t13-h2">Anaqueles{{ compacto() && tablero() && !tableroFalla() ? ' · ' + tablero()!.resumen.terminados + ' cerrados' : '' }}</h2></summary>
             @if (tableroFalla()) {
               <p class="t13-aviso" role="status">NO MEDIDO: no se pudo leer el tablero de anaqueles.</p>
             } @else if (tablero(); as b) {
               <p class="t13-resumen">{{ b.resumen.libres }} sin tomar · {{ b.resumen.tomados }} contándose · {{ b.resumen.terminados }} cerrados</p>
+              @if (compacto() && porPasillo(); as pp) { <p class="t13-gris">Gente por pasillo: {{ pp }}</p> }
               @if (anaquelesTomados().length) {
                 <ul class="t13-lista">
                   @for (a of anaquelesTomados(); track a.code) {
                     <li>
-                      <span><b>{{ a.code }}</b> · {{ a.holder?.name || 'sin nombre' }}</span>
-                      <span class="t13-gris">{{ a.minutos_sin_capturar === null ? 'sin capturas' : 'última captura hace ' + a.minutos_sin_capturar + ' min' }}</span>
-                      <!-- [ICR.13+13.SOLTAR] Quien no puede seguir deja su anaquel a la cola; lo contado se conserva. -->
-                      @if (puedeSoltarAnaquel()) {
-                        @if (confirmarSoltar() === llave(a)) {
-                          <div class="t13-motivos" role="group" [attr.aria-label]="'Por qué sueltas ' + a.code">
-                            <span class="t13-gris">¿Por qué? Lo contado se conserva.</span>
-                            @for (m of motivos; track m) {
-                              <p-button [label]="m" size="small" [outlined]="true" severity="secondary" [loading]="soltandoAnaquel() === llave(a)"
-                                        [disabled]="!!soltandoAnaquel()" (onClick)="soltarAnaquel(a, m)" />
-                            }
-                            <p-button label="No, déjalo" size="small" [text]="true" [disabled]="!!soltandoAnaquel()" (onClick)="confirmarSoltar.set(null)" />
-                          </div>
-                        } @else {
-                          <p-button label="Soltar anaquel" size="small" [outlined]="true" severity="secondary" [disabled]="!!soltandoAnaquel()"
-                                    (onClick)="confirmarSoltar.set(llave(a))" [ariaLabel]="'Soltar el anaquel ' + a.code + ' de ' + (a.holder?.name || 'sin nombre')" />
-                        }
-                      }
+                      <ng-container [ngTemplateOutlet]="anaquelTpl" [ngTemplateOutletContext]="{ $implicit: a }" />
                     </li>
                   }
                 </ul>
               }
             }
-          </section>
+          </details>
           }
 
           @if (e.inconsistencias.length || e.no_modelado.length || e.capturas_vs_count_1.no_cuadran.length) {
@@ -556,6 +660,8 @@ const SIGUE_EL_ROTO: Record<string, string> = {
       .t13 { max-width: 64rem; }
       .t13-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-3); align-items: flex-start; }
       .t13-volver, .t13-liga { font-size: var(--fs-sm); color: var(--text-muted); text-decoration: none; }
+      /* [ICR.R6a] (D46) «Folios» llega a 44 px con el dedo; con mouse, --tap-min vale 0 y no cambia. */
+      .t13-volver { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--tap-min); }
       .t13-volver:hover, .t13-liga:hover { color: var(--text-main); text-decoration: underline; }
       /* [ICR.13+13.O15] La liga al ajuste, con aire de botón para el dedo. */
       .t13-v-liga { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 44px; margin-top: var(--sp-2); }
@@ -582,14 +688,29 @@ const SIGUE_EL_ROTO: Record<string, string> = {
       .t13-lista li.is-quieta, .t13-lista li.is-quieta b { color: var(--text-faint); font-weight: 400; }
       .t13-nada { color: var(--text-faint); font-size: var(--fs-sm); margin: 0; }
       .t13-gris { color: var(--text-faint); font-size: var(--fs-sm); }
+      .t13-baja { color: var(--bad-soft-fg); font-weight: var(--fw-bold); }
       .t13-lista { list-style: none; margin: 0; padding: 0; }
+      .t13-lista li.t13-prev-mot { display: block; padding: 0; }
+      .t13-prev-btn { all: unset; box-sizing: border-box; display: flex; width: 100%; justify-content: space-between; align-items: center; gap: var(--sp-3);
+        min-height: 2.75rem; padding: var(--sp-2) 0; cursor: pointer; color: var(--text-main); font-size: var(--fs-body); }
+      .t13-prev-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+      .t13-prev-btn .pi { margin-left: var(--sp-1); font-size: var(--fs-xs); color: var(--text-muted); }
+      .t13-prev-abierto { padding: 0 0 var(--sp-3); }
+      .t13-prev-prods { list-style: none; margin: 0 0 var(--sp-2); padding: 0; display: grid; gap: var(--sp-2); }
+      .t13-prev-cant { font-size: var(--fs-sm); color: var(--text-main); font-variant-numeric: tabular-nums; }
+      .t13-sello-det { flex-basis: 100%; }
+      .t13-nada { margin: var(--sp-1) 0 0; display: flex; gap: var(--sp-2); align-items: center; }
       .t13-lista li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-1) var(--sp-3); align-items: center;
         padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color); font-size: var(--fs-body); color: var(--text-main); }
+      /* [ICR.FL.S12] Va después de la regla general de la lista: antes, su align-items: center dejaba centrados estos productos. */
+      .t13-lista .t13-prev-prods li { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md);
+        background: var(--overlay-hover); border: 0; }
       .t13-conds { list-style: none; margin: 0; padding: 0; }
       .t13-conds li { display: flex; gap: var(--sp-3); align-items: baseline; padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color); color: var(--text-main); }
-      .t13-c-est { flex: none; min-width: 6.5rem; font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; color: var(--ok-fg); }
-      .t13-c-est.is-mal { color: var(--bad-fg); }
+      .t13-c-est { flex: none; min-width: 6.5rem; font-size: var(--fs-sm); font-weight: 700; color: var(--ok-soft-fg); }
+      .t13-c-est.is-mal { color: var(--bad-soft-fg); }
       .t13-c-est.is-nm { color: var(--warn-soft-fg); }
+      .t13-c-est.is-rep { color: var(--text-muted); }
       .t13-c-det { color: var(--text-muted); font-size: var(--fs-sm); }
       .t13-gente { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--sp-4); }
       .t13-motivos { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; flex-basis: 100%; }
@@ -608,6 +729,15 @@ const SIGUE_EL_ROTO: Record<string, string> = {
       .t13-sello-acc { display: inline-flex; gap: var(--sp-5); }
       .t13-resumen { margin: 0 0 var(--sp-2); color: var(--text-main); font-variant-numeric: tabular-nums; }
       .t13-comida { margin: 0 0 var(--sp-2); color: var(--text-main); font-size: var(--fs-body); }
+      /* [ICR.FL.SUP] Lo que no espera su mano: un renglón que se abre. La flecha es la del navegador, a la vista. */
+      .t13-pleg { border-top: 1px solid var(--border-color); }
+      .t13-pleg.t13-sec { border-top: 0; }
+      .t13-pleg > summary { cursor: pointer; min-height: 44px; padding: var(--sp-2) 0; font-size: var(--fs-body); font-weight: 600; color: var(--text-main); }
+      .t13-pleg > summary .t13-h2 { display: inline; font-size: inherit; font-weight: inherit; }
+      .t13-pleg.t13-sec > summary { list-style: none; padding: 0; min-height: 0; pointer-events: none; }
+      .t13-pleg.t13-sec > summary .t13-h2 { display: block; font-size: var(--fs-lg); font-weight: 700; }
+      .t13-pleg > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+      .t13-atiende { margin-top: var(--sp-3); }
       .t13-det { margin-top: var(--sp-5); border-top: 1px solid var(--border-color); padding-top: var(--sp-3); }
       .t13-det summary { cursor: pointer; font-weight: 600; color: var(--text-main); min-height: 44px; display: flex; align-items: center; }
       .t13-det summary:focus-visible { outline: 2px solid var(--action-ring); outline-offset: 2px; }
@@ -636,6 +766,17 @@ export class ComercialInventoryTreceComponent {
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly toast = inject(MessageService);
+  /** `[ICR.FL.S7]` Un aviso a la vez: el nuevo reemplaza al anterior; encimados tapaban el título y ninguno se leía. */
+  private avisar(m: ToastMessageOptions): void {
+    this.toast.clear();
+    this.toast.add(m);
+  }
+  /** `[ICR.FL.S5]` «Sí, está roto» quedaba bajo la barra de abajo del teléfono: al pedirlo, el renglón se trae al centro. */
+  pedirConfirmarRoto(llave: string, ev?: Event): void {
+    this.confirmarRoto.set(llave);
+    const renglon = (ev?.target as HTMLElement | null)?.closest?.('li');
+    if (renglon) setTimeout(() => renglon.scrollIntoView?.({ block: 'center' }));
+  }
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -678,10 +819,25 @@ export class ComercialInventoryTreceComponent {
    * `[ICR.13+13.F.S]` Firmada con salvedades, el acta ya no pide nada: «Acta cerrada con salvedades», sin rojo (lo que
    * faltó lo dicen las salvedades y «El acta»). Si no, el veredicto de siempre.
    */
-  readonly veredicto = computed<Omit<VeredictoDelActa, 'tono'> & { tono: VeredictoDelActa['tono'] | 'cerrada' }>(() => {
+  readonly veredicto = computed<Omit<VeredictoDelActa, 'tono'> & { tono: VeredictoDelActa['tono'] | 'cerrada' | 'en_curso' }>(() => {
     const e = this.estado();
     if (e?.firma?.firmada && e.firma.con_salvedades) return { tono: 'cerrada', titulo: 'Acta cerrada con salvedades', detalle: null, numero: null };
-    return veredictoDelActa(e?.acta);
+    const v = veredictoDelActa(e?.acta);
+    // ⭐ [ICR.FL.S3] Con gente contando, «faltan anaqueles» es el avance normal, no una alarma: se dice como avance y sin
+    // rojo. Sólo si el tablero se leyó (si no, queda el veredicto del servidor tal cual).
+    const b = this.tablero();
+    if (this.contandose() && v.tono === 'falta' && v.numero === 1 && b && !this.tableroFalla()) {
+      const total = b.resumen.libres + b.resumen.tomados + b.resumen.terminados;
+      const sellos = this.sellos().length;
+      return { tono: 'en_curso', titulo: `Contando: ${b.resumen.terminados} de ${total} anaqueles cerrados`, detalle: sellos ? `${sellos} ${sellos === 1 ? 'sello' : 'sellos'} por revisar` : null, numero: 1 };
+    }
+    // [ICR.FL.S10] Lo mismo al recontar: mientras quedan ubicaciones, es el avance normal. Sin nada por recontar y el acta sin
+    // cumplir (productos en espera), queda el veredicto del servidor.
+    const a = this.avance();
+    if (this.contandose() && v.tono === 'falta' && v.numero === 2 && a?.faltan) {
+      return { tono: 'en_curso', titulo: `Recontando: ${a.recontadas} de ${a.recontadas + a.faltan} ubicaciones`, detalle: null, numero: 2 };
+    }
+    return v;
   });
   /** `[ICR.13+13.F.S]` El folio se está contando (lo mismo que el servidor llama CONTABLES). Firmada el acta, ya no: nada se toma ni se suelta. */
   readonly contandose = computed(() => ['counting', 'review'].includes(this.estado()?.folio.status ?? ''));
@@ -765,6 +921,8 @@ export class ComercialInventoryTreceComponent {
         bodega: this.bodega().includes(c.user_id),
         /** `[ICR.RD3c]` (D32) De sus ubicaciones recontadas, en cuántas coincidió; `null` sin reconteo. */
         calidad: textoDeCalidad(e.diferencias, c.user_id),
+        /** `[ICR.RD.M10]` La calidad más baja del recuento se señala; un empate no señala a nadie. */
+        calidad_baja: laCalidadMasBaja(e.diferencias) === c.user_id,
         /** `[ICR.13+13.RC]` Cuántos renglones contó, si el supervisor le puede ordenar recontar todo; si no, null. */
         recontar: this.puedeOrdenarRecuento() ? renglonesSiSePuedeRecontar(e.recuento_completo, c.user_id) : null,
       };
@@ -814,16 +972,33 @@ export class ComercialInventoryTreceComponent {
         { label: dif ? 'Recuentos sin hacer' : 'Terceros conteos sin hacer', value: tercer, format: 'number' },
         anaqueles,
       ];
-    return [
+    // ⭐ [ICR.FL.S2] Un cero no ocupa una cifra grande: cada una aparece cuando hay algo; si todas están en cero, «Nada
+    // atorado» en una línea (`nadaAtorado`). Los anaqueles cerrados siempre: son el avance.
+    const items: MetricStripItem[] = [
       { label: 'Tareas que esperan', value: this.espera(), format: 'number' },
       { label: dif ? 'Recuentos sin tomar' : 'Terceros conteos sin tomar', value: tercer, format: 'number', tone: tercer ? 'warn' : 'default' },
       { label: `Tomadas hace más de ${this.limite} min`, value: this.viejas().length, format: 'number', tone: this.viejas().length ? 'warn' : 'default' },
-      anaqueles,
     ];
+    // [ICR.FL.S3] Con el avance ya en el veredicto («Contando: 7 de 12 anaqueles cerrados»), no se repite en las cifras.
+    return [...items.filter((x) => x.value !== 0), ...(this.veredicto().tono === 'en_curso' ? [] : [anaqueles])];
   });
+  /** [ICR.FL.S2] Contando, y nada espera: ni tareas, ni terceros conteos, ni tomadas viejas. */
+  readonly nadaAtorado = computed(() => this.contandose() && !this.cifras().some((x) => x.label !== 'Anaqueles cerrados'));
   readonly anaquelesTomados = computed(() =>
     (this.tablero()?.racks ?? []).filter((r) => r.holder).sort((a, b) => (b.minutos_sin_capturar ?? -1) - (a.minutos_sin_capturar ?? -1)),
   );
+
+  /** `[ICR.FL.SUP]` El panel del recuento de diferencias: lo que espera la mano del supervisor arriba; lo demás, plegado. */
+  readonly compacto = computed(() => !!this.estado()?.diferencias && !this.enPreconteo());
+  /** `[ICR.FL.SUP]` Los anaqueles detenidos. En pausa no se señala a nadie: todos paran a la vez. */
+  readonly anaquelesQuietos = computed(() => (this.estado()?.pausa ? [] : anaquelesDetenidos(this.anaquelesTomados())));
+  readonly sinNombre = computed(() => this.estado()?.sin_nombre ?? 0);
+  readonly atiende = computed(() => this.anaquelesQuietos().length + this.viejas().length + this.atoradas().length + this.sinNombre());
+  /** `[ICR.FL.M4]` Cuánta gente hay en cada pasillo ahora: el sistema reparte, y aquí se ve cómo quedó. */
+  readonly porPasillo = computed(() => textoPorPasillo(this.anaquelesTomados()));
+  /** `[ICR.FL.S6]` Lo que dijo el corte, a la vista mientras se cuenta (antes sólo vivía en un aviso de 8 segundos). */
+  readonly resumenDelCorte = signal<string | null>(leerResumenDelCorte(this.countId));
+  readonly resumenDelActa = computed(() => resumenDelActa(this.estado()?.acta, this.estado()?.firma?.firmada === true));
 
   readonly textoDeCondicion = textoDeCondicion;
 
@@ -834,11 +1009,11 @@ export class ComercialInventoryTreceComponent {
     textoDelPreconteo(avanceDelPreconteo(this.tableroFalla() ? null : (this.tablero() as unknown as TableroDelPreconteo | null))),
   );
   /** `[ICR.PB.4]` A dónde va un anaquel con el sello roto; sin la reserva leída, no se afirma. */
-  readonly destinoRoto = computed(() => destinoDelSelloRoto(this.asignados() === null ? null : this.bodega(), this.estado()?.contadores ?? []));
+  readonly destinoRoto = computed(() => destinoDelSelloRoto(this.asignados() === null ? null : this.bodega(), this.estado()?.contadores ?? [], !!this.estado()?.diferencias));
   readonly textoDelSelloRoto = textoDelSelloRoto;
   /** `[ICR.PB.4]` Los anaqueles con el sello roto que nadie puede contar (vuelta 1, sin cerrar otra vez). */
   readonly rotosSinDueno = computed(() =>
-    this.destinoRoto() !== 'sin_dueno' || this.tableroFalla()
+    !['sin_dueno', 'solo_quien_la_conto'].includes(this.destinoRoto()) || this.tableroFalla()
       ? []
       : ((this.tablero()?.racks ?? []) as (InventoryRackBoard['racks'][number] & AnaquelConSello)[])
           .filter((r) => r.pass === 1 && r.sello === 'roto' && r.status !== 'done')
@@ -852,6 +1027,65 @@ export class ComercialInventoryTreceComponent {
   readonly confirmarCorte = signal(false);
   /** `[ICR.RD3c]` (D31) Lo que pasó a Prevención, por motivo. Vacío fuera del flujo de diferencias. */
   readonly prevencion = computed(() => renglonesDePrevencion(this.estado()?.diferencias));
+  /**
+   * ⭐ `[ICR.RD7]` El motivo abierto y sus productos. Se piden al abrir uno, no en cada refresco; se vuelven a pedir si
+   * cambió lo que pasó a Prevención o lo que queda por contar (entonces pueden aparecer las cantidades).
+   */
+  readonly prevAbierto = signal<MotivoPrevencion13 | null>(null);
+  readonly prevDatos = signal<Prevencion13 | null>(null);
+  readonly prevCargando = signal(false);
+  readonly prevFalla = signal(false);
+  readonly prevVerTodos = signal(false);
+  private prevLlave = '';
+  readonly dondeDePrevencion = dondeDePrevencion;
+  readonly cantidadesDePrevencion = cantidadesDePrevencion;
+  readonly PRODUCTOS_A_LA_VISTA = PRODUCTOS_A_LA_VISTA;
+  private llaveDePrevencion(): string {
+    const e = this.estado();
+    const d = e?.diferencias;
+    if (!d) return '';
+    return [d.prevencion.total, d.corte?.en ?? '', ...(e?.tareas ?? []).map((t) => `${t.tipo}:${t.pendiente}:${t.tomada}`)].join('|');
+  }
+  productosDe(m: MotivoPrevencion13): ProductoDePrevencion13[] {
+    return (this.prevDatos()?.productos ?? []).filter((p) => p.motivo === m);
+  }
+  productosALaVista(m: MotivoPrevencion13): ProductoDePrevencion13[] {
+    const todos = this.productosDe(m);
+    return this.prevVerTodos() ? todos : todos.slice(0, PRODUCTOS_A_LA_VISTA);
+  }
+  abrirPrevencion(m: MotivoPrevencion13): void {
+    if (this.prevAbierto() === m) {
+      this.prevAbierto.set(null);
+      return;
+    }
+    this.prevAbierto.set(m);
+    this.prevVerTodos.set(false);
+    if (this.prevFalla() || !this.prevDatos() || this.prevLlave !== this.llaveDePrevencion()) this.cargarPrevencion();
+  }
+  cargarPrevencion(): void {
+    if (!this.countId || this.prevCargando()) return;
+    const llave = this.llaveDePrevencion();
+    this.prevCargando.set(true);
+    this.prevFalla.set(false);
+    this.api
+      .prevencion(this.countId)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (p) => {
+          this.prevDatos.set(p);
+          this.prevLlave = llave;
+          this.prevCargando.set(false);
+        },
+        error: () => {
+          this.prevCargando.set(false);
+          this.prevFalla.set(true);
+        },
+      });
+  }
+  /** `[ICR.RD.M9]` El avance del recuento de diferencias, por ubicación; null fuera de ese flujo. */
+  readonly avance = computed(() => (this.estado()?.diferencias ? avanceDelRecuento(this.estado()) : null));
+  readonly textoDelAvance = textoDelAvance;
+  readonly textoDeCerrarRecuento = textoDeCerrarRecuento;
   /** `[ICR.RD3c]` (D33) Cerrar el reconteo: lo decide el servidor; si el acta ya se puede firmar, firmar va primero. */
   readonly ofreceCerrarReconteo = computed(() => {
     const e = this.estado();
@@ -973,6 +1207,8 @@ export class ComercialInventoryTreceComponent {
           // se sabe recién con la lista de supervisores que trae `estado`. Quien sólo firma no los pide
           // (le contestarían 403 y el panel lo pintaría como «NO MEDIDO»).
           if (this.panelCompleto()) this.cargarTablero();
+          // ⭐ `[ICR.RD7]` Con un motivo abierto, lo que cambió se vuelve a pedir (y con él, las cantidades si ya se pueden ver).
+          if (this.prevAbierto() && this.prevLlave !== this.llaveDePrevencion()) this.cargarPrevencion();
         },
         error: (e) => {
           this.cargando.set(false);
@@ -1036,7 +1272,7 @@ export class ComercialInventoryTreceComponent {
         next: (r) => {
           this.cerrando.set(false);
           this.confirmarCierre.set(false);
-          this.toast.add({
+          this.avisar({
             severity: 'success',
             summary: 'Folio cerrado',
             detail: `${r.ajustan} productos pasan al ajuste; ${r.salvedades} se quedan como Kepler.`,
@@ -1047,7 +1283,7 @@ export class ComercialInventoryTreceComponent {
         error: (e) => {
           this.cerrando.set(false);
           this.confirmarCierre.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se cerró el folio', detail: motivoHttp(e, 'cerrar el folio') });
+          this.avisar({ severity: 'warn', summary: 'No se cerró el folio', detail: motivoHttp(e, 'cerrar el folio') });
           this.cargar();
         },
       });
@@ -1071,7 +1307,7 @@ export class ComercialInventoryTreceComponent {
           this.cerrandoReconteo.set(false);
           this.confirmarReconteo.set(false);
           // Lo que respondió el servidor: si el reparto no corrió, el cierre quedó pero Prevención todavía no lo refleja.
-          this.toast.add({
+          this.avisar({
             severity: 'success',
             summary: 'Recuento cerrado',
             detail: r.motor === 'al_dia'
@@ -1084,7 +1320,7 @@ export class ComercialInventoryTreceComponent {
         error: (e) => {
           this.cerrandoReconteo.set(false);
           this.confirmarReconteo.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se cerró el recuento', detail: motivoHttp(e, 'cerrar el recuento') });
+          this.avisar({ severity: 'warn', summary: 'No se cerró el recuento', detail: motivoHttp(e, 'cerrar el recuento') });
           this.cargar();
         },
       });
@@ -1106,7 +1342,7 @@ export class ComercialInventoryTreceComponent {
           this.confirmarFirma.set(false);
           this.confirmarSalvedades.set(false);
           this.salvedadesTexto.set('');
-          this.toast.add({
+          this.avisar({
             severity: 'success',
             // Lo que firmó el servidor, no lo que se pidió.
             summary: firma?.con_salvedades ? 'Acta firmada con salvedades' : 'Acta firmada',
@@ -1119,7 +1355,7 @@ export class ComercialInventoryTreceComponent {
           // Lo escrito en las salvedades se queda: el error no borra lo tecleado.
           this.firmando.set(false);
           this.confirmarFirma.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se firmó el acta', detail: motivoHttp(e, 'firmar el acta') });
+          this.avisar({ severity: 'warn', summary: 'No se firmó el acta', detail: motivoHttp(e, 'firmar el acta') });
           this.cargar();
         },
       });
@@ -1139,12 +1375,12 @@ export class ComercialInventoryTreceComponent {
       .subscribe({
         next: () => {
           this.quitandoReserva.set(false);
-          this.toast.add({ severity: 'success', summary: 'Reserva quitada', detail: 'Los anaqueles de bodega le pueden tocar a quien siga contando.' });
+          this.avisar({ severity: 'success', summary: 'Reserva quitada', detail: 'Los anaqueles de bodega le pueden tocar a quien siga contando.' });
           this.cargar();
         },
         error: (e) => {
           this.quitandoReserva.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se quitó la reserva', detail: textoDeError(e) });
+          this.avisar({ severity: 'warn', summary: 'No se quitó la reserva', detail: textoDeError(e) });
           this.cargar();
         },
       });
@@ -1161,13 +1397,14 @@ export class ComercialInventoryTreceComponent {
         next: (c) => {
           this.cortando.set(false);
           this.confirmarCorte.set(false);
-          this.toast.add({ severity: 'success', summary: 'Corte hecho: empieza el inventario', detail: textoDelCorte(c), life: 8000 });
+          this.avisar({ severity: 'success', summary: 'Corte hecho: empieza el inventario', detail: textoDelCorte(c), life: 8000 });
+          this.resumenDelCorte.set(guardarResumenDelCorte(this.countId, textoDelCorte(c)));
           this.cargar();
         },
         error: (e) => {
           this.cortando.set(false);
           this.confirmarCorte.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se cortó', detail: motivoHttp(e, 'cortar el preconteo') });
+          this.avisar({ severity: 'warn', summary: 'No se cortó', detail: motivoHttp(e, 'cortar el preconteo') });
           this.cargar();
         },
       });
@@ -1185,7 +1422,7 @@ export class ComercialInventoryTreceComponent {
         next: (r) => {
           this.revisandoSello.set(null);
           this.confirmarRoto.set(null);
-          this.toast.add(
+          this.avisar(
             sello === 'intacto'
               ? { severity: 'success', summary: `${a.code}: sello intacto`, detail: 'Vale lo que se contó.' }
               : { severity: 'info', summary: `${a.code}: sello roto`, detail: `Se borraron ${r.deshechas} capturas. ${SIGUE_EL_ROTO[this.destinoRoto()]}`.trim() },
@@ -1196,7 +1433,7 @@ export class ComercialInventoryTreceComponent {
           this.revisandoSello.set(null);
           this.confirmarRoto.set(null);
           const propio = e?.error?.code === 'SELLO_PROPIO';
-          this.toast.add({
+          this.avisar({
             severity: 'warn',
             summary: `No se revisó ${a.code}`,
             detail: propio ? 'Tú contaste ese anaquel: lo revisa otra persona.' : motivoHttp(e, 'revisar el sello'),
@@ -1218,13 +1455,13 @@ export class ComercialInventoryTreceComponent {
         next: () => {
           this.soltandoAnaquel.set(null);
           this.confirmarSoltar.set(null);
-          this.toast.add({ severity: 'success', summary: `Soltaste ${a.code}`, detail: 'Lo toma el siguiente que pida anaquel.' });
+          this.avisar({ severity: 'success', summary: `Soltaste ${a.code}`, detail: 'Lo toma el siguiente que pida anaquel.' });
           this.cargar();
         },
         error: (e) => {
           this.soltandoAnaquel.set(null);
           this.confirmarSoltar.set(null);
-          this.toast.add({ severity: 'warn', summary: `No se soltó ${a.code}`, detail: motivoHttp(e, 'soltar el anaquel') });
+          this.avisar({ severity: 'warn', summary: `No se soltó ${a.code}`, detail: motivoHttp(e, 'soltar el anaquel') });
           this.cargar();
         },
       });
@@ -1259,13 +1496,13 @@ export class ComercialInventoryTreceComponent {
         next: () => {
           this.autorizando.set(null);
           this.cancelarExcepcion();
-          this.toast.add({ severity: 'success', summary: `${x.nombre} puede recontarlo`, detail: 'Le sale en «Recontar». Queda en el acta.' });
+          this.avisar({ severity: 'success', summary: `${x.nombre} puede recontarlo`, detail: 'Le sale en «Recontar». Queda en el acta.' });
           this.cargar();
         },
         error: (e) => {
           this.autorizando.set(null);
           this.cancelarExcepcion();
-          this.toast.add({ severity: 'warn', summary: 'No se autorizó la excepción', detail: motivoHttp(e, 'autorizar la excepción') });
+          this.avisar({ severity: 'warn', summary: 'No se autorizó la excepción', detail: motivoHttp(e, 'autorizar la excepción') });
           this.cargar();
         },
       });
@@ -1281,7 +1518,7 @@ export class ComercialInventoryTreceComponent {
         next: (r) => {
           this.ordenandoRecuento.set(null);
           this.confirmarRecuento.set(null);
-          this.toast.add({
+          this.avisar({
             severity: 'success',
             summary: `Se recuenta todo lo de ${nombre}`,
             detail: r.motor === 'al_dia'
@@ -1293,7 +1530,7 @@ export class ComercialInventoryTreceComponent {
         error: (e) => {
           this.ordenandoRecuento.set(null);
           this.confirmarRecuento.set(null);
-          this.toast.add({ severity: 'warn', summary: `No se ordenó el recuento de ${nombre}`, detail: motivoHttp(e, 'ordenar el recuento') });
+          this.avisar({ severity: 'warn', summary: `No se ordenó el recuento de ${nombre}`, detail: motivoHttp(e, 'ordenar el recuento') });
           this.cargar();
         },
       });
@@ -1308,12 +1545,12 @@ export class ComercialInventoryTreceComponent {
       .subscribe({
         next: () => {
           this.soltando.set(null);
-          this.toast.add({ severity: 'success', summary: 'Tarea soltada', detail: `La tarea de ${quien} vuelve a estar libre.` });
+          this.avisar({ severity: 'success', summary: 'Tarea soltada', detail: `La tarea de ${quien} vuelve a estar libre.` });
           this.cargar();
         },
         error: (e) => {
           this.soltando.set(null);
-          this.toast.add({ severity: 'warn', summary: 'No se soltó', detail: textoDeError(e) });
+          this.avisar({ severity: 'warn', summary: 'No se soltó', detail: textoDeError(e) });
           this.cargar();
         },
       });
@@ -1335,7 +1572,7 @@ export class ComercialInventoryTreceComponent {
         },
         error: (e) => {
           this.buscando.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se pudo buscar', detail: textoDeError(e) });
+          this.avisar({ severity: 'warn', summary: 'No se pudo buscar', detail: textoDeError(e) });
         },
       });
   }
@@ -1361,7 +1598,7 @@ export class ComercialInventoryTreceComponent {
         },
         error: (e) => {
           this.pidiendoTeorico.set(null);
-          this.toast.add({ severity: 'warn', summary: 'No se mostró el teórico', detail: textoDeError(e) });
+          this.avisar({ severity: 'warn', summary: 'No se mostró el teórico', detail: textoDeError(e) });
         },
       });
   }

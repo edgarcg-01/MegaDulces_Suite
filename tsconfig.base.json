@@ -57,6 +57,7 @@
       "@megadulces/contracts/personas/nombre-propio": ["libs/contracts/src/personas/nombre-propio.ts"],
       "@megadulces/contracts/http/arqueo-cajas": ["libs/contracts/src/http/arqueo-cajas.contract.ts"],
       // [PDV.R0] El protocolo de la caja: lo usan la caja (navegador, R1) y la central (API). Por subruta, como EMB.24.
+      "@megadulces/contracts/pos/autorizacion-caja": ["libs/contracts/src/pos/autorizacion-caja.ts"],
       "@megadulces/contracts/pos/protocolo-caja": ["libs/contracts/src/pos/protocolo-caja.ts"],
       "@megadulces/contracts/testing/recorte-de-fuente": ["libs/contracts/src/testing/recorte-de-fuente.ts"],
       "@megadulces/contracts/testing/suite-contra-base-real": ["libs/contracts/src/testing/suite-contra-base-real.ts"],

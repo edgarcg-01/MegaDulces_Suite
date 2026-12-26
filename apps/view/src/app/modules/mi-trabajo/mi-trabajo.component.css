@@ -19,7 +19,8 @@
 .mt-page {
   height: 100dvh;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  /* [ICR.FL.E1] Tres renglones con lugar fijo: cabecera, inventario (si hay) y cuerpo. */
+  grid-template-rows: auto auto minmax(0, 1fr);
   background: var(--layout-bg);
   color: var(--text-main);
   overflow: hidden;
@@ -199,6 +200,7 @@
   solo alarga el renglon. Todo el ancho extra es del catalogo, que si lo aprovecha.
 */
 .mt-body {
+  grid-row: 3;
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: var(--sp-6);
@@ -1543,8 +1545,24 @@
 }
 
 /* [ICR.Z1.27] Puerta directa al conteo de inventario abierto. */
-.mt-conteo { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--action); border-radius: var(--radius-md, 8px); color: var(--text-main); background: var(--card-bg); text-decoration: none; min-height: 48px; }
-.mt-conteo:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+/* [ICR.FL.E1] Su propio renglón, con el mismo margen lateral que las dos columnas. */
+.mt-inv { grid-row: 2; display: flex; flex-direction: column; gap: var(--sp-2);
+  padding: var(--sp-4) calc(var(--sp-6) + env(safe-area-inset-right)) 0 calc(var(--sp-6) + env(safe-area-inset-left)); }
+.mt-conteo { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border: 1px solid var(--action); border-radius: var(--r-lg); color: var(--text-main); background: var(--card-bg); text-decoration: none; min-height: 48px; }
+.mt-conteo:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mt-conteo .pi { color: var(--action); font-size: 1.25rem; }
 .mt-conteo-txt { flex: 1; min-width: 0; }
-.mt-conteo-btn { background: var(--action); color: var(--action-ink); font-weight: var(--fw-bold); padding: var(--sp-2) var(--sp-4); border-radius: var(--radius-md, 8px); }
+.mt-conteo-tit, .mt-conteo-det, .mt-conteo-folio { display: block; }
+.mt-conteo-tit { font-size: var(--fs-lg); font-weight: var(--fw-bold); line-height: 1.25; }
+.mt-conteo-det { margin-top: var(--sp-1); font-size: var(--fs-body); }
+.mt-conteo-folio { margin-top: var(--sp-1); font-size: var(--fs-sm); color: var(--text-muted); }
+.mt-conteo-num { white-space: nowrap; }
+.mt-conteo-btn { flex: none; display: inline-flex; align-items: center; min-height: 2.75rem; background: var(--action); color: var(--action-ink); font-weight: var(--fw-bold); padding: 0 var(--sp-4); border: 1px solid var(--action); border-radius: var(--r-md); }
+/* Sin trabajo esperando, nada en color de acción: la tarjeta informa y no llama. */
+.mt-conteo--espera { border-color: var(--border-color); }
+.mt-conteo--espera .pi { color: var(--text-muted); }
+.mt-conteo--espera .mt-conteo-btn { background: transparent; color: var(--text-main); border-color: var(--border-color); }
+.mt-inv-fallo { margin: 0; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-muted); }
+.mt-inv-fallo button { min-height: 2.75rem; padding: 0 var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md); background: var(--card-bg); color: var(--text-main); font: inherit; font-weight: var(--fw-bold); cursor: pointer; }
+.mt-inv-fallo button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.mt-inv-fallo button:disabled { cursor: default; color: var(--text-muted); }

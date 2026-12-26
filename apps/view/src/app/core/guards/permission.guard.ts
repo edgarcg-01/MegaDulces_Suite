@@ -217,6 +217,8 @@ export const comercialHomeGuard: CanActivateFn = landingRedirectGuard(COMERCIAL_
 
 /** `[MKT.0]` Promociones y Promos ERP salieron de COMERCIAL_LANDING y viven acá. */
 export const MKT_LANDING: LandingCandidate[] = withTreeCandidates('mkt', [
+  // `[PAM.1.5]` R1.1 Quien gestiona acuerdos abre en el calendario del mes; quien sólo ve sigue en el Ranking.
+  { perm: Permission.MKT_AGREEMENTS_GESTIONAR, url: '/mkt/calendario' },
   // [MKT.11] El ranking semanal es la superficie que Mercadotecnia usa; el motor de promociones está vacío.
   { perm: Permission.MKT_AGREEMENTS_VER, url: '/mkt/ranking' },
   // [MKT.57] Los descuentos de caja (datos reales) antes que el motor de la Suite (0 filas).
@@ -263,6 +265,9 @@ export const ALMACEN_LANDING: LandingCandidate[] = withTreeCandidates('almacen',
   // `[GP.12.3]` «Reintentar» vive en Por capturar, no en el Tablero: el árbol lo mandaba a `/almacen/pedidos`,
   // que no acepta esta clave, y quien sólo la tuviera rebotaba.
   { perm: Permission.ALMACEN_KEPLER_REINTENTAR, url: '/almacen/pedidos-por-capturar' },
+  // `[SDB.1]` Quien sólo VE las salidas de bodega (encargado de tienda, supervisor) entra a la lista del día: el árbol
+  // lo mandaba a registrar, que exige la otra llave, y rebotaba. Va al final: no cambia el aterrizaje de nadie más.
+  { perm: Permission.ALMACEN_SALIDAS_BODEGA_VER, url: '/almacen/salidas-bodega/dia' },
 ]);
 
 /** Landing de `/almacen`. */

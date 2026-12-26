@@ -5,7 +5,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Knex } from 'knex';
 import { Throttle } from '@nestjs/throttler';
 import { warehouseName } from '@megadulces/contracts';
-import type { FacturaPorQrTicket, PedidoFacturaQrBody, PedidoFacturaQrResp } from '@megadulces/contracts/pos/protocolo-caja';
+import { celularDeMexico, type FacturaPorQrTicket, type FacturaQrCatalogos, type PedidoFacturaQrBody, type PedidoFacturaQrResp } from '@megadulces/contracts/pos/protocolo-caja';
 import { Public, TenantKnexService, validarRfc } from '@megadulces/platform-core';
 import { estadoDelCpSat, regimenesSat, usoAdmitido, usosCfdiSat } from '../customer-onboarding/catalogos-sat';
 import {
@@ -54,9 +54,18 @@ export class PosFacturaPublicaService {
       fecha: t.fecha,
       total_con_impuestos: t.total_con_impuestos,
       estado: t.practica ? 'practica' : 'por_confirmar',
-      solicitud: ya ? 'ya_tiene' : ahora > venceDe(t.fecha) ? 'vencida' : 'disponible',
+      solicitud: t.devuelto ? 'devuelto' : ya ? 'ya_tiene' : ahora > venceDe(t.fecha) ? 'vencida' : 'disponible',
       cliente_en_ticket: !esGenerico(t.cliente_rfc),
     };
+  }
+
+  /**
+   * R1d — Los catálogos del SAT para el cliente nuevo (régimen y uso), los de Alta de clientes. Sólo con un código de
+   * ticket válido: con cualquier otro, la misma respuesta que la consulta (S1, S2).
+   */
+  async catalogos(codigo: string): Promise<FacturaQrCatalogos> {
+    const { tenantId } = await this.ticket(codigo);
+    return this.tk.run(tenantId, async (trx) => ({ regimenes: await regimenesSat(trx), usos_cfdi: await usosCfdiSat(trx) }));
   }
 
   /**
@@ -66,6 +75,8 @@ export class PosFacturaPublicaService {
   async pedir(codigo: string, body: PedidoFacturaQrBody, ahora = new Date()): Promise<PedidoFacturaQrResp> {
     const { tenantId, huella, t } = await this.ticket(codigo);
     if (body?.aviso_aceptado !== true) throw new BadRequestException('Para pedir tu factura, lee y acepta el aviso de privacidad.');
+    // S16: devuelto gana sobre el plazo. `motivo` deja a la página distinguirlo del plazo vencido (los dos son 410).
+    if (t.devuelto) throw new GoneException({ message: 'Este ticket se devolvió en la sucursal: ya no se puede facturar.', motivo: 'devuelto' });
     if (ahora > venceDe(t.fecha)) throw new GoneException('Ya pasó el plazo para pedirla aquí: pídela en la sucursal con tu ticket.');
 
     return this.tk.run(tenantId, async (trx) => {
@@ -103,8 +114,12 @@ export class PosFacturaPublicaService {
 
       const correo = String(body.correo ?? '').trim();
       if (correo && !CORREO.test(correo)) throw new BadRequestException('El correo no tiene la forma nombre@dominio.');
+      // R1d: «guardar mis datos» pide el celular; sin registrarse, el celular no se guarda (sólo lo que hace falta, S11).
+      const registrar = body.registrar === true;
+      const celular = registrar ? celularDeMexico(body.celular) : null;
+      if (registrar && !celular) throw new BadRequestException('Escribe tu celular a 10 números para guardar tus datos.');
       const ok = await insertarPedido(trx, tenantId, {
-        ...datos, tokenSha: huella, ticket: t, correo: correo || null, origen, vence: venceDe(t.fecha),
+        ...datos, tokenSha: huella, ticket: t, correo: correo || null, origen, vence: venceDe(t.fecha), registrar, celular,
       });
       if (!ok) throw new ConflictException('Este ticket ya tiene una solicitud de factura.');
       return { estado: 'recibido', a_nombre_de: aNombre, practica: t.practica } as const;
@@ -144,6 +159,14 @@ export class PosFacturaPublicaController {
   @ApiOperation({ summary: 'Lo que trae el papel de un ticket (sucursal, fecha, total) y si se puede pedir su factura. Sin sesión.' })
   consultar(@Param('codigo') codigo: string): Promise<FacturaPorQrTicket> {
     return this.svc.consultar(codigo);
+  }
+
+  @Public()
+  @Throttle({ medium: { limit: 10, ttl: 60_000 } })
+  @Get(':codigo/catalogos')
+  @ApiOperation({ summary: 'Régimen fiscal y uso del CFDI del SAT, para el cliente nuevo de la página pública. Sólo con un código de ticket válido. Sin sesión.' })
+  catalogos(@Param('codigo') codigo: string): Promise<FacturaQrCatalogos> {
+    return this.svc.catalogos(codigo);
   }
 
   @Public()

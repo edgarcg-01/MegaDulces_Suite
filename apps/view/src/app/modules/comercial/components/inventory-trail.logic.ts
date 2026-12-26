@@ -7,6 +7,7 @@
  * números.
  */
 import type { RastroDelRenglon } from '@megadulces/contracts';
+import { nombreDeUnidad } from '../pages/conteo-niveles';
 
 const NUM = new Intl.NumberFormat('es-MX', { maximumFractionDigits: 3 });
 
@@ -18,9 +19,9 @@ export interface PasoDelRastro {
   nm: boolean;
 }
 
-/** Una cantidad con su unidad (en minúsculas) y el signo menos tipográfico. */
+/** Una cantidad con su unidad por su nombre («−3 piezas») y el signo menos tipográfico. */
 export function cantidadConUnidad(n: number, u: string | null): string {
-  return `${n < 0 ? '−' : ''}${NUM.format(Math.abs(Number(n)))}${u ? ` ${u.toLowerCase()}` : ''}`;
+  return `${n < 0 ? '−' : ''}${NUM.format(Math.abs(Number(n)))}${u ? ` ${nombreDeUnidad(u, Math.abs(Number(n)))}` : ''}`;
 }
 
 /** Fecha y hora cortas, en la hora de México. */
@@ -54,7 +55,7 @@ export function pasosDelRastro(r: RastroDelRenglon): PasoDelRastro[] {
     if (!r.documentos_kepler.valor.length) out.push({ texto: 'Kepler: sin documentos de este producto alrededor del corte, sin tránsito', clave: false, nm: false });
     for (const doc of r.documentos_kepler.valor)
       out.push({
-        texto: `Kepler ${doc.lado === 'transito' ? 'en tránsito' : doc.lado === 'antes' ? 'antes del corte' : doc.lado === 'despues' ? 'después del corte' : 'sin hora'}: ${doc.doc_label} (${doc.doc_class ?? doc.direccion}) ${NUM.format(doc.cantidad)}${doc.unidad ? ` ${doc.unidad.toLowerCase()}` : ''} · ${doc.capturado_en ?? doc.fecha}`,
+        texto: `Kepler ${doc.lado === 'transito' ? 'en tránsito' : doc.lado === 'antes' ? 'antes del corte' : doc.lado === 'despues' ? 'después del corte' : 'sin hora'}: ${doc.doc_label} (${doc.doc_class ?? doc.direccion}) ${cant(doc.cantidad, doc.unidad)} · ${doc.capturado_en ?? doc.fecha}`,
         clave: doc.lado === 'transito' || doc.lado === 'despues',
         nm: false,
       });

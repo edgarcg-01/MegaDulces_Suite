@@ -108,6 +108,29 @@ export interface VecinalCashierOrder {
   /** Lo que debió cobrarse (total tras la revisión). Si no se ha revisado, el total del pedido hoy. */
   should_charge: number;
   lines: VecinalMonitorLine[];
+  /** `[MCP.77]` D2: cada cosa que la caja cambió del pedido, con su motivo. Ausente = servidor anterior; `[]` = no cambió nada. */
+  movements?: VecinalCashierMovement[];
+  /**
+   * `[MCP.77]` D3: el ticket de Kepler ligado y cómo se cobró. `null` = sin ticket ligado. `payment_method: null` = el cobro
+   * es anterior a que la Suite lo guardara, o el ticket se ligó y no lo escribió la Suite: se declara «sin dato».
+   */
+  ticket?: { folio_digital: string; payment_method: 'cash' | 'credit_card' | 'debit_card' | 'transfer' | null } | null;
+}
+
+/** `[MCP.77]` Qué hizo la caja con un producto. */
+export type VecinalCashierMovementKind = 'completo' | 'no_hubo' | 'quito' | 'devolvio' | 'de_mas' | 'cambio' | 'agrego';
+
+export interface VecinalCashierMovement {
+  kind: VecinalCashierMovementKind;
+  product_name: string;
+  /** En `unit`. Lo que se movió: lo completado, lo que no hubo, lo quitado, lo devuelto, lo de más, lo puesto o agregado. */
+  quantity: number;
+  unit: string;
+  /** En un cambio: el producto que faltó. */
+  for_product_name: string | null;
+  /** El motivo en palabras. `null` = no se registró (revisión anterior o no lo pide). */
+  reason: string | null;
+  reason_note: string | null;
 }
 
 export interface VecinalCashiersResponse {
@@ -224,4 +247,80 @@ export interface VecinalVendorDetail {
   visits: VecinalVendorVisit[];
   /** El recorrido: puntos de ubicación (sólo con la app abierta). */
   gps: { total: number; truncated: boolean; points: Array<{ lat: number; lng: number; at: string; accuracy_m: number | null }> };
+}
+
+// ───────────────────────────── [MV.5] Productos negados ─────────────────────────────
+
+/**
+ * `[MV.5]` Un pedido en que el cliente no recibió (todo) el producto. Cantidades en la presentación del
+ * renglón (`unit`). Negado = pedido − surtido − lo que la caja completó después.
+ */
+export interface VecinalDeniedOrder {
+  order_id: string;
+  code: string;
+  customer_name: string | null;
+  seller_name: string | null;
+  /** Cuándo se terminó de surtir (ISO). */
+  finished_at: string;
+  unit: string;
+  ordered: number;
+  denied: number;
+  /** Lo que la caja completó después del surtido (0 si nada). Ya está descontado de `denied`. */
+  completed_by_cashier: number;
+  /** Importe con IVA de lo negado; `null` = el reporte no trae con qué calcularlo. */
+  amount: number | null;
+  /** Clave de `MOTIVOS_SURTIDO`; `null` = sin motivo registrado (reportes anteriores a `[MCP.18]`). */
+  reason: string | null;
+  /** Lo que el surtidor puso en su lugar («8 PAQ NOMBRE»), si lo cambió. */
+  substitute: string | null;
+  /** ¿Se veía agotado (o «no se maneja») cuando el vendedor agendó? `null` = sin registro (antes del 2026-11-09). */
+  predicted: boolean | null;
+}
+
+/** `[MV.5]` Un producto negado en el periodo, con sus pedidos. */
+export interface VecinalDeniedProductRow {
+  /** `product_id`, o `nombre:…` si el reporte es anterior a `[MCP.10]` y no trae el renglón. */
+  key: string;
+  product_id: string | null;
+  sku: string | null;
+  product_name: string;
+  orders: number;
+  customers: number;
+  /** Lo pedido y lo negado por presentación (un producto puede pedirse en CJA y en PAQ). */
+  quantities: Array<{ unit: string; ordered: number; denied: number }>;
+  /** Importe con IVA; `null` si ningún renglón trae precio. Si faltan algunos, ver `lines_without_price`. */
+  amount: number | null;
+  lines_without_price: number;
+  /** Pedidos en que el surtidor lo cambió por otro producto. */
+  substituted: number;
+  /** Pedidos en que ya se veía agotado al agendar, de `predicted_known` con registro. */
+  predicted: number;
+  predicted_known: number;
+  /** Renglones por motivo del surtidor (`sin_motivo` = no se registró). */
+  reasons: Record<string, number>;
+  detail: VecinalDeniedOrder[];
+}
+
+export interface VecinalDeniedTotals {
+  /** Pedidos de preventa que se terminaron de surtir en el periodo (el universo). */
+  orders_finished: number;
+  orders_with_denied: number;
+  /** Renglones negados. */
+  lines: number;
+  /** Suma de los importes que sí se pudieron calcular. */
+  amount: number;
+  lines_without_price: number;
+  /** Renglones que el surtidor quitó porque lo pidió el vendedor o el cliente: no son negados. */
+  excluded_requested_removal: number;
+  /** Renglones con faltante en que la caja completó algo después. */
+  covered_by_cashier: number;
+  predicted: number;
+  predicted_known: number;
+}
+
+export interface VecinalDeniedProductsResponse {
+  period: VecinalMonitorPeriod;
+  scope: 'todos' | 'propios' | 'ninguno';
+  totals: VecinalDeniedTotals;
+  rows: VecinalDeniedProductRow[];
 }

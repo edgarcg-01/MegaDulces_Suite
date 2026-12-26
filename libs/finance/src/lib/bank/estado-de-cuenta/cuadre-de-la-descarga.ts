@@ -66,7 +66,7 @@ export function cuadreDeLaDescarga(
   const bajar = (f: string) => `baja un solo archivo del ${dm(f)} a hoy`;
   const $ = (c: number) => pesos.format(c / 100);
 
-  const archivos = [...archivosTodos].sort((a, b) => a.desde.localeCompare(b.desde) || a.hasta.localeCompare(b.hasta) || a.subido.localeCompare(b.subido));
+  const archivos = enOrden(archivosTodos);
   if (!archivos.length) {
     return { desde: null, hasta: null, archivos: 0, entrada: null, testigo, abre: null, rotura: null, cuadra: false,
       motivo: testigo ? `no hay ninguna descarga subida: ${bajar(testigo.fecha)}` : 'no hay ninguna descarga subida' };
@@ -79,21 +79,8 @@ export function cuadreDeLaDescarga(
   const abre = centavos(primero.abre);
   const entrada: CuadreDeLaDescarga['entrada'] = !testigo ? 'sin_testigo' : centavos(testigo.saldo) === abre ? 'cuadra' : 'no_cuadra';
 
-  let finFecha = primero.hasta, finSaldo = centavos(primero.cierra), finSubido = primero.subido;
-  let rotura: RoturaDelCuadre | null = null;
-  for (const a of archivos.slice(1)) {
-    const abreA = centavos(a.abre);
-    if (a.desde > finFecha) {
-      if (abreA !== finSaldo) { rotura = { despues_de: finFecha, antes_de: a.desde, cierra: finSaldo / 100, abre: abreA / 100 }; break; }
-    } else {
-      // Encimado: abre en un saldo por el que la cuenta pasó esa semana (o en el de otro archivo que arranca igual).
-      const semana = sumarDias(a.desde, -7);
-      const conocido = saldos.some((s) => s.fecha >= semana && s.fecha <= a.desde && centavos(s.saldo) === abreA)
-        || archivos.some((b) => b !== a && b.desde <= a.desde && centavos(b.abre) === abreA);
-      if (!conocido) { rotura = { despues_de: sumarDias(a.desde, -1), antes_de: a.desde, cierra: finSaldo / 100, abre: abreA / 100 }; break; }
-    }
-    if (a.hasta > finFecha || (a.hasta === finFecha && a.subido > finSubido)) { finFecha = a.hasta; finSaldo = centavos(a.cierra); finSubido = a.subido; }
-  }
+  const { roturas, finFecha } = recorrer(archivos, saldos, true);
+  const rotura = roturas[0] ?? null;
 
   const conImportes = saldos.length > 0 && saldos.every((s) => s.archivo !== undefined && s.abono !== undefined && s.cargo !== undefined);
   const repetidos = conImportes
@@ -115,4 +102,46 @@ export function cuadreDeLaDescarga(
       motivo: `la descarga abre el ${dm(inicio)} en ${$(abre)} y la cuenta cerró el ${dm(testigo.fecha)} en ${$(centavos(testigo.saldo))}: ${bajar(testigo.fecha)}` };
   }
   return { ...base, cuadra: true, motivo: null };
+}
+
+const enOrden = (xs: readonly ArchivoParaCuadre[]): ArchivoParaCuadre[] =>
+  [...xs].sort((a, b) => a.desde.localeCompare(b.desde) || a.hasta.localeCompare(b.hasta) || a.subido.localeCompare(b.subido));
+
+/**
+ * Recorre los archivos (ya en orden) y junta los lugares donde el saldo no sigue de uno al otro. El cuadre se detiene en el
+ * primero (`hastaLaPrimera`); quien busca TODOS los huecos sigue desde el archivo que rompió, con su saldo de cierre.
+ */
+function recorrer(archivos: readonly ArchivoParaCuadre[], saldos: readonly SaldoDelBanco[], hastaLaPrimera: boolean): { roturas: RoturaDelCuadre[]; finFecha: string } {
+  const [primero] = archivos;
+  let finFecha = primero.hasta, finSaldo = centavos(primero.cierra), finSubido = primero.subido;
+  const roturas: RoturaDelCuadre[] = [];
+  for (const a of archivos.slice(1)) {
+    const abreA = centavos(a.abre);
+    let rota: RoturaDelCuadre | null = null;
+    if (a.desde > finFecha) {
+      if (abreA !== finSaldo) rota = { despues_de: finFecha, antes_de: a.desde, cierra: finSaldo / 100, abre: abreA / 100 };
+    } else {
+      // Encimado: abre en un saldo por el que la cuenta pasó esa semana (o en el de otro archivo que arranca igual).
+      const semana = sumarDias(a.desde, -7);
+      const conocido = saldos.some((s) => s.fecha >= semana && s.fecha <= a.desde && centavos(s.saldo) === abreA)
+        || archivos.some((b) => b !== a && b.desde <= a.desde && centavos(b.abre) === abreA);
+      if (!conocido) rota = { despues_de: sumarDias(a.desde, -1), antes_de: a.desde, cierra: finSaldo / 100, abre: abreA / 100 };
+    }
+    if (rota) {
+      roturas.push(rota);
+      if (hastaLaPrimera) break;
+    }
+    if (a.hasta > finFecha || (a.hasta === finFecha && a.subido > finSubido)) { finFecha = a.hasta; finSaldo = centavos(a.cierra); finSubido = a.subido; }
+  }
+  return { roturas, finFecha };
+}
+
+/**
+ * `[CSU.51]` R1.1 — **Todos los lugares donde el saldo no sigue**, no sólo el primero: la bandeja de «Depósitos por
+ * identificar» avisa de un día que falta en medio, y una rotura vieja de noviembre no puede tapar la de esta semana. Es el
+ * mismo recorrido del cuadre (una pieza, no dos); `saldos` sólo hace falta para los archivos encimados.
+ */
+export function roturasDeLaDescarga(archivosTodos: readonly ArchivoParaCuadre[], saldos: readonly SaldoDelBanco[]): RoturaDelCuadre[] {
+  const archivos = enOrden(archivosTodos);
+  return archivos.length ? recorrer(archivos, saldos, false).roturas : [];
 }

@@ -81,17 +81,26 @@ rk AS MATERIALIZED (
    WHERE r.tenant_id = ?::uuid AND r.kepler_doc_folio = ANY(?::text[]) AND r.kepler_doc_tipo LIKE 'U-A-%'
 ),
 rm AS MATERIALIZED (
-  SELECT rk.sucursal, rk.tipo, rk.folio,
-         jsonb_agg(jsonb_build_object(
-           'cuenta', a.alias, 'fecha', to_char(m.movement_date, 'YYYY-MM-DD'), 'monto', m.amount_in,
-           'concepto', nullif(btrim(m.concept), ''), 'pareo', rk.matched_by,
+  -- [CAU.8.3] UNA fila por depósito de h, con sus renglones ya colgados: la consulta final sale de aquí y no vuelve a
+  -- casar h con rm. Medido en prod (2026-12-21, sin JIT): con el casado final el planner estimaba pocas filas y comparaba
+  -- cada depósito contra cada grupo (3,174 depósitos → 3.2 millones de comparaciones, 1.1 s); así, 0.45 s. Misma salida,
+  -- fila por fila, en 3,174 cobros de crédito y en 1,613 depósitos de cortes de noviembre.
+  -- El renglón se llama «rk» como la conciliación de la que sale (tapa al CTE sólo en este FROM).
+  SELECT h.sucursal, h.c4, h.c5, h.folio, h.tipo, h.fecha, h.total, h.cuenta,
+         coalesce(jsonb_agg(jsonb_build_object(
+           'cuenta', rk.alias, 'fecha', to_char(rk.movement_date, 'YYYY-MM-DD'), 'monto', rk.amount_in,
+           'concepto', nullif(btrim(rk.concept), ''), 'pareo', rk.matched_by,
            -- [CSU.34] Cuándo lo casó Bancos (timestamptz → hora de México): el momento en que el corte se une con el banco.
-           'ligado_en', to_char(rk.created_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD"T"HH24:MI')) ORDER BY m.movement_date, m.amount_in) AS renglones
-    FROM rk
-    JOIN h ON h.sucursal = rk.sucursal AND h.tipo = rk.tipo AND h.folio = rk.folio
-    JOIN finance.bank_movements m ON m.id = rk.bank_movement_id AND m.deleted_at IS NULL
-    JOIN finance.bank_accounts a ON a.id = m.bank_account_id
-   GROUP BY 1, 2, 3
+           'ligado_en', to_char(rk.created_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD"T"HH24:MI')) ORDER BY rk.movement_date, rk.amount_in)
+           FILTER (WHERE rk.bank_movement_id IS NOT NULL), '[]'::jsonb) AS renglones
+    FROM h
+    LEFT JOIN (
+      SELECT rk.sucursal, rk.tipo, rk.folio, rk.bank_movement_id, rk.matched_by, rk.created_at, m.movement_date, m.amount_in, m.concept, a.alias
+        FROM rk
+        JOIN finance.bank_movements m ON m.id = rk.bank_movement_id AND m.deleted_at IS NULL
+        JOIN finance.bank_accounts a ON a.id = m.bank_account_id
+    ) rk ON rk.sucursal = h.sucursal AND rk.tipo = h.tipo AND rk.folio = h.folio
+   GROUP BY h.sucursal, h.c4, h.c5, h.folio, h.tipo, h.fecha, h.total, h.cuenta
 ),
 cg AS MATERIALIZED (
   SELECT l.origen_ref,
@@ -114,18 +123,19 @@ mp AS MATERIALIZED (
 ),
 lh AS MATERIALIZED (
   SELECT mp.sucursal, mp.cuenta, a.alias,
-         (SELECT max(m.movement_date) FROM finance.bank_movements m
-           WHERE m.bank_account_id = mp.bank_account_id AND m.deleted_at IS NULL) AS libro_hasta
+         -- [CAU.8.3] El último día del libro, leído de la punta del índice (cuenta, fecha) y no recorriendo la cuenta entera.
+         (SELECT m.movement_date FROM finance.bank_movements m
+           WHERE m.bank_account_id = mp.bank_account_id AND m.deleted_at IS NULL AND m.movement_date IS NOT NULL
+           ORDER BY m.movement_date DESC LIMIT 1) AS libro_hasta
     FROM mp JOIN finance.bank_accounts a ON a.id = mp.bank_account_id
 )
-SELECT h.sucursal, h.c4, h.c5, h.folio, h.fecha, h.total, h.cuenta,
-       coalesce(rm.renglones, '[]'::jsonb) AS renglones,
+SELECT rm.sucursal, rm.c4, rm.c5, rm.folio, rm.fecha, rm.total, rm.cuenta,
+       rm.renglones,
        coalesce(cg.asientos, '[]'::jsonb) AS asientos,
        lh.alias AS cuenta_bancos, to_char(lh.libro_hasta, 'YYYY-MM-DD') AS libro_hasta
-  FROM h
-  LEFT JOIN rm ON rm.sucursal = h.sucursal AND rm.tipo = h.tipo AND rm.folio = h.folio
-  LEFT JOIN cg ON cg.origen_ref = h.sucursal || '|' || h.tipo || '|' || h.folio || '|' || h.cuenta
-  LEFT JOIN lh ON lh.sucursal = h.sucursal AND lh.cuenta = h.cuenta`;
+  FROM rm
+  LEFT JOIN cg ON cg.origen_ref = rm.sucursal || '|' || rm.tipo || '|' || rm.folio || '|' || rm.cuenta
+  LEFT JOIN lh ON lh.sucursal = rm.sucursal AND lh.cuenta = rm.cuenta`;
 
 /** `[CSU.29]` Los tipos públicos viven en el contrato (una sola definición); aquí se nombran como los usa el motor. */
 export type LlegadaEstado = CobroLlegadaEstado;

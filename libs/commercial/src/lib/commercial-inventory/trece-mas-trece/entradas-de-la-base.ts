@@ -60,6 +60,12 @@ export interface FilaDeTarea {
   recounted_by: string | null;
   recounted_at: Date | string | null;
   quantity: number | null;
+  /**
+   * ⭐ `[ICR.RD13]` El sello de la unidad del recuento. `qty_factor_source = 'sin_equivalencia'` con `quantity` nula: se
+   * recontó en `qty_unit`, cuya equivalencia no se conoce (el producto pasa a Prevención). Ausentes en lecturas viejas.
+   */
+  qty_unit?: string | null;
+  qty_factor_source?: string | null;
   parent_id: string | null;
   cancel_reason: string | null;
   /**
@@ -119,6 +125,9 @@ const num = (v: unknown): number | null => (v == null ? null : Number(v));
 const ms = (v: Date | string): number => (v instanceof Date ? v.getTime() : new Date(v).getTime());
 
 /** `[ICR.PB.4]` ¿La base ya guarda el sello del anaquel? */
+/** ⭐ `[ICR.RD13]` El origen del factor de un recuento que se guardó sin convertir: su unidad no tiene equivalencia. */
+export const ORIGEN_SIN_EQUIVALENCIA = 'sin_equivalencia';
+
 export async function selloExiste(db: Knex | Knex.Transaction): Promise<boolean> {
   const { rows } = (await db.raw(
     `SELECT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('commercial.inventory_count_rack_state') AND attname = 'seal_status' AND NOT attisdropped) AS ok`,
@@ -215,6 +224,8 @@ export async function leerParaRepetir(db: Knex | Knex.Transaction, countId: stri
         'recounted_by',
         'recounted_at',
         'quantity',
+        'qty_unit',
+        'qty_factor_source',
         'parent_id',
         'cancel_reason',
         'note',
@@ -278,11 +289,50 @@ export function notaConExcepcion(note: string | null | undefined, x: ExcepcionDe
   return JSON.stringify({ ...base, [LLAVE_EXCEPCION]: [...previas, { persona: x.persona, por: x.por, motivo: x.motivo, en: x.en }] });
 }
 
+/** `[ICR.RD13]` Lo que se tecleó en un recuento sin equivalencia, como queda en la nota («2» en «PAQ»). */
+export interface TecleadoSinEquivalencia {
+  cantidad: number;
+  unidad: string;
+}
+
+/**
+ * `[ICR.RD13]` La nota con lo tecleado en un recuento sin equivalencia, sin perder lo que ya traía (las excepciones a la
+ * regla 5 viven en la misma nota). La cantidad no va a `quantity`: esa columna es de la unidad del producto.
+ */
+export function notaConSinEquivalencia(note: string | null | undefined, x: TecleadoSinEquivalencia): string {
+  let base: Record<string, unknown> = {};
+  if (typeof note === 'string' && note.trim()) {
+    try {
+      const o = JSON.parse(note);
+      base = o && typeof o === 'object' && !Array.isArray(o) ? o : { nota: note };
+    } catch {
+      base = { nota: note };
+    }
+  }
+  return JSON.stringify({ ...base, [ORIGEN_SIN_EQUIVALENCIA]: { cantidad: x.cantidad, unidad: x.unidad } });
+}
+
+/** `[ICR.RD13]` Lo tecleado sin equivalencia, de la nota; `null` si la nota no lo trae. */
+export function sinEquivalenciaDeLaNota(note: unknown): TecleadoSinEquivalencia | null {
+  if (typeof note !== 'string' || !note.trim().startsWith('{')) return null;
+  try {
+    const v = (JSON.parse(note) as Record<string, unknown>)[ORIGEN_SIN_EQUIVALENCIA] as Record<string, unknown> | undefined;
+    return v && typeof v.cantidad === 'number' && typeof v.unidad === 'string' ? { cantidad: v.cantidad, unidad: v.unidad } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Para leerla una persona (el rastro de un producto): la excepción en palabras, sin ids; lo demás, tal cual. */
 export function notaLegible(note: string | null): string | null {
   const ex = excepcionesDeLaNota(note);
-  if (!ex?.length) return note;
-  return `Excepción a la regla 5 (${[...new Set(ex.map((x) => x.motivo))].join('; ')})`;
+  const se = sinEquivalenciaDeLaNota(note);
+  const partes = [
+    ...(ex?.length ? [`Excepción a la regla 5 (${[...new Set(ex.map((x) => x.motivo))].join('; ')})`] : []),
+    // `[ICR.RD13]` Lo tecleado, en palabras: la nota es JSON y nadie la lee así.
+    ...(se ? [`Recontado: ${se.cantidad} ${se.unidad}, sin equivalencia conocida`] : []),
+  ];
+  return partes.length ? partes.join('. ') : note;
 }
 
 /** La llave de contenido de una fila de tarea de la base (la misma que `llaveDeTarea` da para el modelo). */
@@ -468,6 +518,8 @@ export function armarRepeticion(l: LecturaParaRepetir): RepeticionArmada {
         por,
         vistos: (hijos.get(f.id) ?? []).filter((h) => h.item_id && h.bin_id && h.quantity != null).map((h) => ({ nivel: h.bin_id!, sku: h.item_id!, cantidad: h.quantity! })),
       });
+    else if (f.qty_factor_source === ORIGEN_SIN_EQUIVALENCIA && f.quantity == null)
+      poner(f.recounted_at, 7, f.id, { k: 'recuento_sin_equivalencia', en, ref: f.id, por, unidad: f.qty_unit ?? '' });
     else poner(f.recounted_at, 7, f.id, { k: 'recuento', en, ref: f.id, por, cantidad: f.quantity ?? NaN });
   }
 

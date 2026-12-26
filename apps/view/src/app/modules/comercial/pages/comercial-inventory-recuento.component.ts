@@ -4,16 +4,17 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
-import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { ComercialService, type BuscadorProducto } from '../comercial.service';
 import { TreceMasTreceApi, type FolioDondeRecuento, type HacerRecuento13, type Siguiente13, type TareaCiega13 } from '../components/trece-mas-trece.api';
+import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { CantidadContadaComponent } from '../components/cantidad-contada.component';
 import { AuthService } from '../../../core/services/auth.service';
+import { CountFocusService } from '../../../core/services/count-focus.service';
 import type { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.guard';
 import { esCeroTecleado, unidadParaEnviar } from '../components/cantidad-contada.logic';
 import {
-  agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, paradas, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
-  unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
+  agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, noEsRepetido, paradas, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
+  avisoSinEquivalencia, sinTareasEnPalabras, textoDeHecho, unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
   borrarRespuesta, guardarRespuesta, leerRespuesta, seGuardaYSeReintenta, textoDeLaGuardada,
   type RespuestaGuardada, type VistoEnPantalla,
 } from './recuento-13.logic';
@@ -40,13 +41,17 @@ import {
   imports: [FormsModule, ButtonModule, LoadStateComponent, FreshnessPillComponent, CantidadContadaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="rc-page">
+    <div class="rc-page" (focusin)="acomodar()">
       <header class="rc-head">
         <div class="rc-head-text">
-          <h1>Recontar</h1>
-          @if (folio(); as f) {
-            <span class="rc-folio">{{ f.folio }}@if (f.sucursal) { · {{ f.sucursal }} }@if (f.es_prueba) { · PRUEBA }</span>
-          }
+          <!-- [ICR.RD.M3] El título y el folio en una línea (con dos de la misma sucursal, el folio los distingue); si no cabe, se recorta. -->
+          <div class="rc-titulo">
+            <h1>Recontar</h1>
+            @if (folio(); as f) {
+              <span class="rc-folio">· {{ f.folio }}@if (f.sucursal) { · {{ f.sucursal }} }@if (f.es_prueba) { · prueba }</span>
+            }
+          </div>
+          <!-- La edad de lo que se ve se queda: el supervisor puede soltar una tarea que está en pantalla. -->
           @if (leidoEn(); as l) { <app-freshness-pill class="rc-leido" measures="fetch" [since]="l" label="Leído" /> }
         </div>
         <button pButton type="button" [text]="true" severity="secondary" size="small" (click)="salir()" aria-label="Salir de Recontar">
@@ -99,6 +104,7 @@ import {
               <h2 class="rc-producto">Nivel declarado vacío</h2>
             }
             <p class="rc-instruccion">{{ texto(t) }}</p>
+            @if (noEsRepetido(t); as n) { <p class="rc-no-repetido">{{ n }}</p> }
             @if (aviso(t); as a) { <p class="rc-aviso rc-aviso--atencion" role="note">{{ a }}</p> }
           </section>
 
@@ -115,10 +121,13 @@ import {
           } @else {
           @if (t.pide !== 'vistos') {
             <!-- [ICR.R2a] La cantidad contada: la misma pieza que Contar, con la unidad en botones y su equivalente. -->
-            <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDe(t, unidad())" [unidades]="unidades()" claseDelCampo="rc-num"
-                                  [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null)"
+            <!-- [ICR.RD13] Todas las unidades (Edgar, 2026-12-21); la que no tiene equivalencia lo dice bajo el campo. -->
+            <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDe(t, unidad())" [unidades]="unidades()" claseDelCampo="rc-num" [maximoDeBotones]="6" [nombreCompleto]="true"
+                                  [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null); confirmarNoHay.set(false)"
                                   [unidad]="unidad()" (unidadChange)="unidad.set($event); error.set(null)" (listo)="listo()" [invalido]="!!errorCantidad()" describedBy="rc-error"
-                                  [conNoHay]="true" [noHayDeshabilitado]="enviando()" (noHay)="noHay()" />
+                                  [conNoHay]="true" [noHayDeshabilitado]="enviando()" (noHay)="noHay()">
+              @if (sinEquivalencia(); as a) { <p class="rc-aviso rc-aviso--atencion" role="note">{{ a }}</p> }
+            </app-cantidad-contada>
           } @else {
             <!-- Barrido: el nivel, el producto (el lector teclea su código aquí) y cuántas hay. -->
             <div class="rc-niveles" role="group" aria-label="Nivel del anaquel">
@@ -181,6 +190,15 @@ import {
                 <span class="p-button-label">Enviar ahora</span>
               </button>
             </div>
+          } @else if (confirmarNoHay()) {
+            <!-- [ICR.FL.RD1] Un recuento enviado ya no se cambia: el «No hay» tocado por error se deshace aquí, antes de salir. -->
+            <div class="rc-barra">
+              <div class="rc-confirmar" role="alert">
+                <p>Vas a anotar que <b>no hay</b>{{ dondeNoHay(t) }}.</p>
+                <button pButton type="button" [disabled]="enviando()" [loading]="enviando()" (click)="mandarNoHay()"><span class="p-button-label">Sí, no hay</span></button>
+                <button pButton type="button" severity="secondary" [outlined]="true" [disabled]="enviando()" (click)="deshacerNoHay()"><span class="p-button-label">Deshacer</span></button>
+              </div>
+            </div>
           } @else {
           <div class="rc-barra">
             <button pButton type="button" class="rc-listo" [disabled]="enviando()" [loading]="enviando()" (click)="listo()">
@@ -205,14 +223,28 @@ import {
               <p><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Buscando un recuento…</p>
             } @else {
               @if (soltada()) { <p>Soltaste la tarea: volvió a la fila. Si pides otra en seguida, puede tocarte la misma.</p> }
-              @else if (sig()?.motivo; as m) { <p>{{ m }}</p> }
+              @else if (sig(); as s) {
+                <!-- [ICR.RD.M4] En palabras, sin códigos, y con lo que sigue. -->
+                @let st = sinTareasEnPalabras(s);
+                <p class="rc-vacio-titulo">{{ st.titulo }}</p>
+                @if (st.detalle) { <p>{{ st.detalle }}</p> }
+                @if (st.sigue) { <p class="rc-vacio-sigue">{{ st.sigue }}</p> }
+              }
               @if (error(); as e) { <p class="rc-error" role="alert">{{ e }}</p> }
             }
           </div>
           <div class="rc-barra">
-            <button pButton type="button" class="rc-listo" [disabled]="pidiendo()" [loading]="pidiendo()" (click)="pedir()">
-              <span class="p-button-label">{{ sig() ? 'Buscar otra vez' : 'Pedir un recuento' }}</span>
-            </button>
+            @if (sig() && !pidiendo()) {
+              <!-- [ICR.RD.M4] Sin tareas, lo que sigue es salir; buscar otra vez queda por si se libera un recuento. -->
+              <button pButton type="button" class="rc-listo" (click)="salir()"><span class="p-button-label">Salir de Recontar</span></button>
+              <button pButton type="button" severity="secondary" [outlined]="true" class="rc-otra-vez" (click)="pedir()">
+                <span class="p-button-label">Buscar otra vez</span>
+              </button>
+            } @else {
+              <button pButton type="button" class="rc-listo" [disabled]="pidiendo()" [loading]="pidiendo()" (click)="pedir()">
+                <span class="p-button-label">{{ sig() ? 'Buscar otra vez' : 'Pedir un recuento' }}</span>
+              </button>
+            }
           </div>
         }
       }
@@ -234,13 +266,17 @@ import {
     }
     .rc-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
     .rc-head h1 { margin: 0; font-size: var(--fs-h3); font-weight: 700; color: var(--text-main); }
-    .rc-folio { display: block; font-size: var(--fs-sm); color: var(--text-muted); }
+    .rc-head-text { min-width: 0; }
+    .rc-titulo { display: flex; align-items: baseline; gap: var(--sp-1); min-width: 0; }
+    .rc-folio { font-size: var(--fs-sm); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
     .rc-pregunta { margin: 0; color: var(--text-muted); font-size: var(--fs-body); }
     .rc-vacio { padding: var(--sp-6) var(--sp-2); text-align: center; color: var(--text-muted); }
     .rc-vacio p { margin: 0 0 var(--sp-2); }
+    .rc-vacio .rc-vacio-titulo { font-size: var(--fs-lg); font-weight: 700; color: var(--text-main); }
+    .rc-vacio .rc-vacio-sigue { font-size: var(--fs-sm); }
     .rc-folios { display: flex; flex-direction: column; gap: var(--sp-2); }
     .rc-folio-btn { justify-content: flex-start; min-height: 2.75rem; }
-    .rc-hecho { margin: 0; font-size: var(--fs-sm); color: var(--ok-fg); }
+    .rc-hecho { margin: 0; font-size: var(--fs-sm); color: var(--ok-soft-fg); }
     .rc-tarea { border: 1px solid var(--border-color); border-radius: var(--r-lg); background: var(--card-bg); padding: var(--sp-4); }
     .rc-tipo { margin: 0 0 var(--sp-1); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
     .rc-producto { margin: 0; font-size: var(--fs-h2); font-weight: 700; line-height: 1.2; color: var(--text-main); }
@@ -254,6 +290,7 @@ import {
     .rc-parada--primera { font-size: var(--fs-h2); font-weight: 700; }
     .rc-sin-lugar { margin: 0; font-size: var(--fs-body); color: var(--text-muted); }
     .rc-instruccion { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
+    .rc-no-repetido { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); }
     .rc-aviso { margin: var(--sp-2) 0 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); font-size: var(--fs-sm); }
     .rc-aviso--atencion { background: var(--warn-soft-bg); color: var(--warn-soft-fg); border: 1px solid var(--warn-border); }
     .rc-campo { display: flex; flex-direction: column; gap: var(--sp-1); }
@@ -281,8 +318,11 @@ import {
        «No hay» a 390x844 cuando la tarea tiene dos unidades. La confirmación de soltar baja a su propia fila. */
     .rc-barra { position: sticky; bottom: 0; margin-top: auto; display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--sp-2);
       padding: var(--sp-3) 0 calc(var(--sp-3) + env(safe-area-inset-bottom)); background: var(--surface-ground); }
+    /* [ICR.FL.E3] Con el teclado abierto quedan unos 400 px: la barra deja de flotar y va debajo de la cantidad, sin taparla. */
+    @media (max-height: 30rem) { .rc-barra { position: static; margin-top: 0; padding-top: 0; } }
     .rc-listo { flex: 1 1 0; min-width: 0; min-height: 3rem; justify-content: center; font-size: var(--fs-lg); }
     .rc-soltar { flex: none; min-height: 3rem; }
+    .rc-otra-vez { flex: 1 1 100%; min-height: 2.75rem; justify-content: center; }
     /* [EA.1.5] Soltar con algo escrito: la pregunta y sus dos respuestas, del alto de un dedo. */
     .rc-confirmar { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-2); border: 1px solid var(--warn-border);
       border-radius: var(--radius-md); background: var(--warn-soft-bg); color: var(--warn-soft-fg); }
@@ -297,6 +337,8 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly foco = inject(CountFocusService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   @ViewChild(CantidadContadaComponent) private campo?: CantidadContadaComponent;
   @ViewChild('buscador') private buscador?: ElementRef<HTMLInputElement>;
@@ -308,11 +350,11 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   readonly folioId = signal<string | null>(null);
   readonly folio = computed(() => this.folios()?.find((f) => f.id === this.folioId()) ?? null);
 
+  readonly leidoEn = signal<Date | null>(null);
   readonly sig = signal<Siguiente13 | null>(null);
   readonly tarea = computed(() => this.sig()?.tarea ?? null);
   readonly pidiendo = signal(false);
   /** Cuándo contestó el servidor por última vez qué tarea toca (o que no hay): la edad de lo que se ve. */
-  readonly leidoEn = signal<Date | null>(null);
   readonly enviando = signal(false);
   readonly error = signal<string | null>(null);
   readonly hecho = signal<string | null>(null);
@@ -325,6 +367,8 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   /** `[ICR.R2a]` La unidad elegida para recontar; `null` = la nativa. */
   readonly unidad = signal<string | null>(null);
   readonly unidades = computed(() => unidadesDeLaTarea(this.tarea()));
+  /** `[ICR.RD13]` La unidad elegida no tiene equivalencia: se dice antes de mandar, no después. */
+  readonly sinEquivalencia = computed(() => avisoSinEquivalencia(this.unidades(), this.unidad(), this.tarea()?.producto?.unidad));
   /** El error de la cantidad se dice al teclear, no al enviar (poka-yoke). */
   readonly errorCantidad = computed(() => leerCantidad(this.cantidad()).error);
 
@@ -339,10 +383,13 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   readonly vistos = signal<VistoEnPantalla[]>([]);
   /** Un barrido sin nada anotado pide un segundo toque: «no vi nada» se confirma, no se manda por accidente. */
   readonly confirmarVacio = signal(false);
+  /** `[ICR.FL.RD1]` Se tocó «No hay» y todavía no se manda: se confirma o se deshace. */
+  readonly confirmarNoHay = signal(false);
   /** `[EA.1.5]` «Soltar» con algo escrito pide confirmar: un toque al lado de «Listo» no borra el trabajo. */
   readonly confirmarSoltar = signal(false);
   /** `[EA.1.5]` La unidad del producto elegido en el barrido (la nativa, en la que el servidor guarda el número). */
   readonly cantidadEnPalabras = cantidadEnPalabras;
+  readonly sinTareasEnPalabras = sinTareasEnPalabras;
   readonly unidadElegida = computed(() => unidadNativa(this.elegido()));
   readonly preguntaVisto = computed(() => preguntaDelVisto(this.nivelCodigo(), this.unidadElegida()));
 
@@ -361,12 +408,34 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   /** `[ICR.13+13.E12]` A dónde ir, ya en palabras del cartel («TE04 · nivel 8»). */
   readonly lugares = paradas;
   readonly texto = instruccion;
+  readonly noEsRepetido = noEsRepetido;
   readonly aviso = avisoDeUnidad;
   readonly preguntaDe = pregunta;
 
   constructor() {
+    // `[ICR.FL.E3]` Sin marco, como Contar: en la PDA, con el teclado abierto, el encabezado, las migas y la barra de abajo
+    // se llevaban casi la mitad de lo que queda a la vista y «Listo» caía sobre las unidades. «Salir» está en el título.
+    this.foco.entrar();
+    this.destroyRef.onDestroy(() => this.foco.salir());
+    window.addEventListener('resize', this.acomodar);
+    this.destroyRef.onDestroy(() => window.removeEventListener('resize', this.acomodar));
     this.cargarFolios();
   }
+
+  /**
+   * `[ICR.FL.E3]` Con el teclado del teléfono abierto (quedan unos 400 px), deja a la vista «Listo» junto con la cantidad.
+   * El navegador sólo cuida el campo enfocado: en la PDA «Listo» quedaba debajo del teclado. Corre al enfocar, al encogerse
+   * la pantalla (el teclado sube DESPUÉS del foco) y al llegar la tarea siguiente. Si no caben los dos, gana el campo.
+   */
+  readonly acomodar = (): void => {
+    if (window.innerHeight > 480) return;
+    setTimeout(() => {
+      const campo = document.activeElement;
+      if (!campo?.matches('input.rc-num') || !this.host.nativeElement.contains(campo)) return;
+      this.host.nativeElement.querySelector('.rc-barra')?.scrollIntoView?.({ block: 'nearest' });
+      campo.scrollIntoView?.({ block: 'nearest' });
+    });
+  };
 
   cargarFolios(): void {
     this.errorFolios.set(null);
@@ -511,18 +580,42 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     this.enviar(id, t.tarea_id, dto);
   }
 
-  /** ⭐ `[ICR.R2d]` (D16) «No hay»: la tarea queda hecha con 0 y con su marca. No en el barrido (pide «vistos»). */
+  /**
+   * ⭐ `[ICR.R2d]` (D16) «No hay»: la tarea queda hecha con 0 y con su marca. No en el barrido (pide «vistos»).
+   * `[ICR.FL.RD1]` (Edgar, 2026-12-24) El primer toque no manda nada: pregunta, y se puede deshacer.
+   */
   noHay(): void {
     const t = this.tarea();
+    if (!t || !this.folioId() || this.enviando() || t.pide === 'vistos') return;
+    this.error.set(null);
+    this.confirmarNoHay.set(true);
+  }
+
+  mandarNoHay(): void {
+    const t = this.tarea();
     const id = this.folioId();
-    if (!t || !id || this.enviando() || t.pide === 'vistos') return;
+    if (!t || !id || this.enviando() || !this.confirmarNoHay()) return;
     this.enviar(id, t.tarea_id, { none_found: true });
+  }
+
+  deshacerNoHay(): void {
+    this.confirmarNoHay.set(false);
+    setTimeout(() => this.campo?.enfocar());
+  }
+
+  /** « en TC06 · nivel 2», el lugar de la tarea; sin lugar, nada. */
+  dondeNoHay(t: TareaCiega13): string {
+    const lugar = paradas(t)[0];
+    return lugar ? ` en ${lugar}` : '';
   }
 
   /** ⛔ Idempotencia visual: `enviando` se prende ANTES de la llamada; un doble toque no envía dos veces. */
   private enviar(id: string, tareaId: string, dto: HacerRecuento13): void {
     this.enviando.set(true);
     this.error.set(null);
+    // [ICR.RD.M2] Lo que se mandó, con su lugar, para el aviso de «Listo» (la tarea de ahora; la respuesta trae la siguiente).
+    const t = this.tarea();
+    const mandado = t && t.tarea_id === tareaId ? textoDeHecho(t, dto) : null;
     this.api
       .hacer(id, tareaId, dto)
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -531,7 +624,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
           this.enviando.set(false);
           this.olvidarGuardada();
           this.retirada.set(null);
-          this.hecho.set(rotuloDeTarea(h.hecho.tipo));
+          this.hecho.set(mandado ?? rotuloDeTarea(h.hecho.tipo));
           this.motorNoMedido.set(h.motor === 'NO_MEDIDO');
           this.ponerTarea(h.siguiente);
         },
@@ -665,12 +758,16 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     if (s.tarea?.tarea_id !== antes) this.limpiar();
     const t = s.tarea;
     if (t?.pide === 'vistos' && !this.nivelId()) this.nivelId.set(t.niveles[0]?.id ?? null);
-    setTimeout(() => (t?.pide === 'vistos' ? this.buscador?.nativeElement.focus() : this.campo?.enfocar()));
+    setTimeout(() => {
+      if (t?.pide === 'vistos') this.buscador?.nativeElement.focus();
+      else this.campo?.enfocar();
+      this.acomodar();
+    });
   }
 
   /** `[EA.1.5]` Hay algo escrito en la tarea que todavía no se envió. */
   private hayTrabajo(): boolean {
-    return !!String(this.cantidad() ?? '').trim() || this.vistos().length > 0 || !!this.elegido() || !!String(this.cantidadVisto() ?? '').trim();
+    return this.confirmarNoHay() || !!String(this.cantidad() ?? '').trim() || this.vistos().length > 0 || !!this.elegido() || !!String(this.cantidadVisto() ?? '').trim();
   }
 
   private uid(): string | null {
@@ -685,6 +782,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     const uid = this.uid();
     this.guardadaEnTelefono.set(!!uid && guardarRespuesta(uid, r));
     this.guardada.set(r);
+    this.confirmarNoHay.set(false);
     this.error.set(null);
     this.programarReintento();
   }
@@ -721,6 +819,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     this.cantidadVisto.set('');
     this.confirmarVacio.set(false);
     this.confirmarSoltar.set(false);
+    this.confirmarNoHay.set(false);
     this.nivelId.set(null);
   }
 }

@@ -49,7 +49,8 @@ export interface TareaCiega13 {
     sku: string | null;
     nombre: string | null;
     unidad: string | null;
-    unidades?: { unidad: string; factor: number }[];
+    /** `[ICR.RD13]` `factor: null`: se ofrece sin equivalencia (reconteo de diferencias); lo recontado así pasa a Prevención. */
+    unidades?: { unidad: string; factor: number | null }[];
   } | null;
   anaquel: Lugar13 | null;
   nivel: Lugar13 | null;
@@ -64,6 +65,8 @@ export interface TareaCiega13 {
    */
   ir_a?: Parada13[];
   tomada_desde: string | null;
+  /** `[ICR.FL.RD2]` Quien pregunta anotó este producto en este nivel en el primer conteo (sólo pasa con excepción autorizada). Opcional: un servidor anterior no lo manda. */
+  counted_by_me?: boolean;
 }
 
 export interface Siguiente13 {
@@ -71,6 +74,8 @@ export interface Siguiente13 {
   tarea: TareaCiega13 | null;
   motivo: string | null;
   rechazos: Record<string, number>;
+  /** `[ICR.FL.RD2]` Sin tareas, pero con anaqueles todavía por cerrar: después pueden salir más. */
+  racks_open?: boolean;
 }
 
 export interface VistoDelBarrido {
@@ -105,6 +110,9 @@ export interface FolioDondeRecuento {
   papeles: ('recounter' | 'supervisor' | 'counter')[];
   /** `[ICR.13+13.E9]` Recuenta como contador del folio (sin papel de recontador). Opcional: un servidor anterior no lo manda. */
   recuenta_como_contador?: boolean;
+  /** `[ICR.FL.E1]` Recuentos que esta persona puede hacer ahora, y anaqueles sin cerrar. */
+  recounts_ready?: number;
+  racks_open?: number;
 }
 
 export interface CondicionActa13 {
@@ -113,6 +121,8 @@ export interface CondicionActa13 {
   medida: boolean;
   cumple: boolean;
   detalle: string;
+  /** `[ICR.RD14]` Un reporte (la exactitud del recuento de diferencias): se muestra y no frena la firma. */
+  informativa?: boolean;
 }
 
 export interface Estado13 {
@@ -126,6 +136,8 @@ export interface Estado13 {
   veredictos: { user_id: string; nombre: string | null; ronda: 1 | 2; errores: number; veredicto: string }[];
   tareas: { tipo: string; pendiente: number; tomada: number; hecha: number; cancelada: number }[];
   tomadas: { tarea_id: string; tipo: string; user_id: string; nombre: string | null; desde: string | null }[];
+  /** `[ICR.FL.R7]` Códigos que nadie reconoce, sin nombre todavía. Opcional: una API vieja no lo manda. */
+  sin_nombre?: number | null;
   /** `renglones` (`[ICR.13+13.SIM]`): cuántos anotó; 0 = terminó sin anotar productos. Opcional: una API vieja no lo manda. */
   contadores: { user_id: string; nombre: string | null; termino: string | null; renglones?: number }[];
   recontadores: { user_id: string; nombre: string | null }[];
@@ -163,7 +175,7 @@ export interface Estado13 {
 }
 
 /** `[ICR.RD3b]` (D33) Los motivos por los que un producto pasa a Prevención y se queda como Kepler. */
-export type MotivoPrevencion13 = 'reconteo_no_cuadra' | 'no_se_encontro' | 'sobrante' | 'corte';
+export type MotivoPrevencion13 = 'reconteo_no_cuadra' | 'no_se_encontro' | 'sobrante' | 'corte' | 'sin_equivalencia';
 
 /** `[ICR.RD3b]` Lo que el supervisor ve del reconteo de diferencias: su cierre, lo que pasó a Prevención y la calidad del conteo. */
 export interface Diferencias13 {
@@ -173,7 +185,7 @@ export interface Diferencias13 {
   puede_cortar: boolean;
   /** Por qué no puede, en palabras; `null` si puede o si ya se cerró. */
   no_corta: string | null;
-  prevencion: { total: number; por_motivo: Record<MotivoPrevencion13, number> };
+  prevencion: { total: number; por_motivo: Partial<Record<MotivoPrevencion13, number>> };
   /** (D32) Por contador: ubicaciones que le recontaron y en cuántas coincidió. */
   calidad: { user_id: string; nombre: string | null; revisados: number; aciertos: number }[];
 }
@@ -233,6 +245,29 @@ export interface Cierre13Estado {
 }
 
 /** `[ICR.13+13.O15.3]` Cómo se cierra: sólo lo confirmado, o tal cual salió el inventario (Edgar, 2026-12-09). */
+/**
+ * ⭐ `[ICR.RD7]` Un producto que pasó a Prevención (`GET :id/trece/prevencion`). Las cantidades vienen `null` mientras
+ * alguien todavía puede contar; con el recuento cerrado y sin tareas vivas, en `unidad` (la del producto en Kepler).
+ */
+export interface ProductoDePrevencion13 {
+  item_id: string;
+  motivo: MotivoPrevencion13;
+  producto: string | null;
+  sku: string | null;
+  lugares: string[];
+  unidad: string | null;
+  contado: number | null;
+  recontado: number | null;
+  kepler: number | null;
+  /** Lo recontado en una unidad sin equivalencia, tal cual se tecleó. */
+  tal_cual: { cantidad: number; unidad: string }[] | null;
+}
+
+export interface Prevencion13 {
+  cantidades: boolean;
+  productos: ProductoDePrevencion13[];
+}
+
 export type ModoDeCierre13 = 'solo_confirmado' | 'tal_cual';
 
 /** `[ICR.13+13.O15]` Lo que devuelve el cierre: totales, sin la cantidad de ningún producto. */
@@ -301,6 +336,11 @@ export class TreceMasTreceApi {
 
   estado(countId: string): Observable<Estado13> {
     return this.http.get<Estado13>(`${this.base}/${countId}/trece/estado`);
+  }
+
+  /** ⭐ `[ICR.RD7]` Lo que pasó a Prevención, producto por producto. Se pide al abrir un motivo, no en cada refresco. */
+  prevencion(countId: string): Observable<Prevencion13> {
+    return this.http.get<Prevencion13>(`${this.base}/${countId}/trece/prevencion`);
   }
 
   /** `[ICR.13+13.RC]` El supervisor del folio ordena recontar TODO lo que contó una persona (la muestra que tuviera se cancela). */

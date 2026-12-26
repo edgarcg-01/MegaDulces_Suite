@@ -107,7 +107,7 @@ export interface PaymentCalendarReprogramado {
   id: string;
   amount_assigned: number;
   ajuste_al_saldo: PaymentCalendarAjusteAlSaldo | null;
-  /** `[PGP.260]` El banco lo devolvió por cuenta cancelada: el pago movido va sin cuenta destino y hay que prepararlo. */
+  /** `[PGP.260]` El banco lo devolvió por cuenta cancelada, o se había mandado a otra cuenta (R1.3): el pago movido va sin cuenta destino y hay que prepararlo. */
   cuenta_destino_quitada?: true;
   /**
    * `[PGP.262]` El pago se movió, pero el banco tiene una salida por su importe que **otros pagos pendientes también
@@ -131,7 +131,16 @@ export interface PaymentCalendarRebote {
   kepler: { estado: 'sin_documento' | 'escribiendo' | 'cancelado' | 'vivo' | 'no_se_ve' | 'sin_ligar'; documento: string | null };
   /** La devolución dice CUENTA CANCELADA: al moverlo, el pago nuevo va sin cuenta destino (`cuenta_destino_quitada`). */
   cuenta_cancelada: boolean;
+  /**
+   * R1.3: el banco no marcó una devolución, pero hay abonos de ese importe exacto en esa cuenta: se pagó a otra cuenta y lo
+   * devolvieron. Lo elige una persona (`deposito_id` en `POST …/fallo`, con un motivo de `MIN_MOTIVO_AUNQUE_SALIO` letras) y el
+   * pago movido va sin cuenta destino. `puede`/`motivo_no`: si lo demás (Kepler, reenvío, contrato…) lo deja. Null = ninguno.
+   */
+  deposito: { puede: boolean; motivo_no: string | null; opciones: PaymentCalendarDepositoDevuelto[] } | null;
 }
+
+/** `[PGP.260]` R1.3 — un abono del estado de cuenta que puede ser el dinero que regresó. `contraparte`: quién lo mandó. */
+export interface PaymentCalendarDepositoDevuelto { id: string; fecha: string; importe: number; concepto: string | null; contraparte: string | null }
 
 /**
  * `[PGP.263]` R3 (D6) — `GET allocations/:id/no-era-esta-salida`: lo que la Suite ve antes de regresar a pendiente un

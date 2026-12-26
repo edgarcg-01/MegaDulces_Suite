@@ -10,6 +10,11 @@
 export interface FacturaQueCuadra {
   doc_code: string; folio: string; importe: number; saldo: number;
   fecha: string | null; vencimiento: string | null;
+  /**
+   * `[CAU.4.5]` Con qué método la timbró Kepler: `PPD`, `PUE`, o `null` sin timbre. Ausente = no se leyó, y quien no lo
+   * lee no lo afirma. Sólo una `PPD` lleva complemento de pago.
+   */
+  metodo_pago?: string | null;
 }
 /**
  * `[CC.31]` Qué factura cuadra con el depósito. `modo` dice **cuánta confianza tiene la propuesta**, que es la

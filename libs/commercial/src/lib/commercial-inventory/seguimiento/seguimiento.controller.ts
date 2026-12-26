@@ -4,13 +4,16 @@ import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform
 import {
   SeguimientoService,
   type AssignFollowUpDto,
+  type CountedFollowUpStop,
   type CountedFollowUpTask,
+  type CountFollowUpStopDto,
   type CountFollowUpTaskDto,
   type FollowUpCandidate,
   type FollowUpInbox,
   type FollowUpItem,
   type FollowUpList,
   type FollowUpRectification,
+  type MyFollowUpRoute,
   type MyFollowUpTask,
 } from './seguimiento.service';
 import type { Designacion, Siembra } from './seguimiento.db';
@@ -99,6 +102,18 @@ export class FollowUpTasksController {
   @ApiOperation({ summary: 'Mis tareas del seguimiento, en orden de prioridad y sin cantidades — ICR.SEG.3' })
   mine(): Promise<MyFollowUpTask[]> {
     return this.service.misTareas();
+  }
+
+  @Get('mine/route')
+  @ApiOperation({ summary: 'Mi recorrido: toda la tienda y luego la bodega, pasillo por pasillo; al final lo que no tiene lugar — ICR.SEG.14' })
+  myRoute(): Promise<MyFollowUpRoute> {
+    return this.service.miRecorrido();
+  }
+
+  @Post(':taskId/stops')
+  @ApiOperation({ summary: 'Contar un producto en una parada del recorrido; la tarea cierra con la suma cuando todas sus ubicaciones están contadas — ICR.SEG.14' })
+  countStop(@Param('taskId') taskId: string, @Body() dto: CountFollowUpStopDto): Promise<CountedFollowUpStop> {
+    return this.service.contarParada(taskId, dto ?? {});
   }
 
   @Post(':taskId/count')

@@ -14,9 +14,15 @@ MÉTRICA:  1) promociones con expediente en la Suite — HOY: 0 (prod, 2026-11-2
           3) sell-out arbitrado contra un testigo independiente por compuerta — HOY: 0 compuertas → META: 1, con prueba negativa
 CAPA TOPE: C3
 ÁREA:      Comercial / Mercadotecnia
-DUEÑO:     el dev asignado a MKT en el issue #96
-ESTADO:    ⬜ — plan para que el PM le ponga fechas y entregables
+DUEÑO:     Francisco desde el 2026-12-18 (David dejó el proyecto); antes, el dev asignado a MKT en el issue #96
+ESTADO:    ⏸️ como plan · G1 en prod en parte (#697) · lo que falta de G1–G3 lo lleva la fase PAM · G4 sigue ⏸️
 ```
+
+**Estado medido en prod el 2026-12-18** (sólo lectura): de G1 están en prod la alta, el expediente y el ciclo
+(`[MKT.32]`, `[MKT.35]`, `[MKT.37]`, `[MKT.38]` y `[MKT.40]`–`[MKT.42]`, con #697 el 2026-12-04), sin un solo acuerdo. Faltan `[MKT.33]`, `[MKT.36]`,
+`[MKT.39]`, `[MKT.43]` y `[MKT.44]`, y de G2 `[MKT.34]`. Lo construido del Ranking y del sell-out está en
+[`FASE_MKT_RANKING_PROMOCIONES.md`](FASE_MKT_RANKING_PROMOCIONES.md). Lo que falta lo toma la fase
+[PAM](FASE_PAM_PLAN_ANUAL_MERCADOTECNIA.md).
 
 **Cómo se midió el HOY** (2026-11-20, `pg-prod` en sólo lectura verificada por `system_identifier`):
 `commercial.promo_agreements` = 0 filas · `DINERO_CONTRASTADO` en código = `mostrador:true`, los otros 3 `false`
@@ -29,7 +35,7 @@ ESTADO:    ⬜ — plan para que el PM le ponga fechas y entregables
 
 | Pieza | Dónde | Estado |
 |---|---|---|
-| Acuerdo con proveedor (MKTN001) y su expediente | `commercial.promo_agreements` + 3 tablas (`[MKT.1]`), `libs/commercial/src/lib/commercial-promo-agreements/` | En prod desde el 2026-10-01, **0 filas**: no hay pantalla de alta |
+| Acuerdo con proveedor (MKTN001) y su expediente | `commercial.promo_agreements` + 3 tablas (`[MKT.1]`), `libs/commercial/src/lib/commercial-promo-agreements/` | En prod desde el 2026-10-01. La pantalla de alta está en prod desde el 2026-12-04 (#697), y las tablas siguen en **0 filas** (medido el 2026-12-18) |
 | Ranking de promociones y de vendedores | `/mkt/ranking`, `libs/commercial/src/lib/mkt-ranking/` (`[MKT.9]`–`[MKT.31]`, #560) | ✅ En prod. Mercadotecnia lo usa: 105 llamadas en 30 días |
 | Sell-out de la empresa | `/comercial/sell-out`, `analytics.v_sellout_daily` + rollups mensuales, `GET commercial/analytics/sell-out*` (`COMMERCIAL_SELLOUT_VER`) | ✅ En prod, con defectos conocidos (§4) |
 | «Resultado» de un acuerdo | `/mkt/resultado` (`[MKT.6]`), `commercial.v_promo_agreement_sellout` | En prod, mide sólo códigos con producto ligado; hoy sale `sin_alcance` |
@@ -105,6 +111,13 @@ Detalle, criterios y decisiones en [`FASE_MKT_ANEXO_ACUERDOS_PROVEEDOR.md`](FASE
 | C3 | `[MKT.40]` bandeja (activas con lo vendido) · `[MKT.41]` alta (la evidencia primero) · `[MKT.42]` expediente · `[MKT.43]` PDF para el proveedor · `[MKT.44]` historial | `check:pantalla` antes y después; el dinero sin contrastar va marcado |
 
 ### G2 · Ranking de promoción (en prod; lo que falta)
+
+> ⚠️ **Choque de códigos (medido el 2026-12-18).** Los números `[MKT.45]`–`[MKT.52]` de G2 y G3 se usaron después
+> para otras piezas, que sí están en prod con #697: el universo de promociones desde Kepler, el semáforo, las semanas
+> clicables y demás ([`FASE_MKT_RANKING_PROMOCIONES.md`](FASE_MKT_RANKING_PROMOCIONES.md) §6n–§6p). Las piezas de estas
+> dos tablas no tienen código propio. NO MEDIDO si alguna se hizo por otro camino. Cuando la fase PAM las retome,
+> llevan número nuevo.
+
 | # | Item | Capa | Árbitro |
 |---|---|---|---|
 | `[MKT.34]` | **El dinero de preventa, ruta y mayoreo queda contrastado** — `DINERO_CONTRASTADO` pasa a `true` canal por canal | C0 | `kdm1.c16` del mismo documento. Si no cuadra, se queda `false` y se dice |
@@ -187,3 +200,4 @@ Referencia: `PLAN_PLATAFORMA_B2B.md` §3.
 | 2026-11-19 | El PM asigna MKT a un dev (issue #96) y pide el plan sobre G | PM |
 | 2026-11-20 | Plan maestro: 4 preguntas contestadas con fuente en el código y en VERDAD; G1 con maqueta validada por el usuario; G3 parte de lo que ya existe; el stub de G pasa a G4 ⏸️ | dev de MKT + Claude |
 | 2026-12-01 | Anexo [«La base de todo MKT: la promoción»](FASE_G_ANEXO_BASE_PROMOCION_2026-12-01.md): propuesta al PM (código + vigencia como origen, 4 puertas de alta, orden base → procesos, D1–D8). Sin código | dev de MKT + Claude |
+| 2026-12-18 | Medido en prod (sólo lectura): G1 en prod en parte con #697, sin acuerdos; los números `[MKT.45]`–`[MKT.52]` de G2 y G3 se reutilizaron para otras piezas (nota en §4). David dejó el proyecto; lo lleva Francisco y lo que falta pasa a la fase PAM | Francisco y Claude |

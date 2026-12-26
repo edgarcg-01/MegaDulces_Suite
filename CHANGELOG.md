@@ -9,6 +9,120 @@
 ---
 
 ## [Unreleased]
+
+### Fixed — Compras › Vale de entrada: se avisa cuando la orden se hizo después de la factura (PQ.112.5 N2.4 · 2026-12-23)
+- Al contestar de qué producto o de cuál orden es, cada opción dice cuántos días después de la factura se hizo la orden. El resumen lo pone hasta arriba, con sus productos, para revisar que no sea un pedido nuevo que todavía no llega.
+- «Ver la factura» la abre a un lado, leída de su XML, con sus conceptos, impuestos y total, sin perder lo contestado. Antes sólo se podía bajar el XML.
+- «¿Cuántos paquetes trae cada caja?» ya no sale como «¿Cuántas paquetes…?».
+### Fixed — Gastos: el gasto que la Suite escribe en Kepler suma también su cargo sin IVA (PGP.265 D8 · 2026-12-23)
+- Kepler lleva por acreedor los cargos sin IVA de cada mes. La Suite no los sumaba, y cancelar a mano un gasto suyo dejaba esa cifra en negativo. La deuda y la cuenta por pagar siempre cuadraron.
+- Los gastos de antes no se corrigen: falta que Contabilidad diga si algún reporte usa esa cifra.
+- Internal: columna `finance.expense_proofs.kepler_expense_net_amount`. Aplica también a las comisiones de terminal y a las compras con tarjeta.
+
+### Added — Caja: la encargada autoriza con el QR de su teléfono (PDV.QR.1 · 2026-12-23)
+- En «Autorizar en caja», su teléfono muestra un código que el lector de la caja lee: sirve una sola vez y vence en un minuto. Con él se autoriza quitar un producto, cancelar o devolver un ticket y recibir un retiro.
+- Queda un PIN de respaldo de seis números para cuando no trae el teléfono. Antes cualquier número de cuatro dígitos pasaba y el acto quedaba sin nombre.
+- La cajera no se autoriza a sí misma. Arqueos por cajera dice quién autorizó cada acto y cuáles quedaron sin comprobar.
+- Sin conexión la caja comprueba el código sola. Mientras nadie de la sucursal registre su teléfono, la caja sigue como hoy.
+- Internal: llave `STORE_POS_AUTORIZAR` (encargado de tienda), tablas `commercial.pos_approver_credentials` y `commercial.pos_approvals`, y `commercial/pos/approvals`. No escribe en Kepler.
+
+### Added — Compras › Vale de entrada: la factura se registra contestando preguntas (PQ.112.5 N2.4 · 2026-12-23)
+- Desde «Por registrar», «Emparejar» abre la factura con una duda a la vez y botones grandes: qué producto de tus órdenes es, de cuál orden, y si se recibe lo que viene de más. Lo que ya cuadra no se pregunta.
+- Si la orden ya llegó completa, la primera opción es dejarlo fuera del vale, para no recibir dos veces la misma mercancía.
+- Al final se ve cómo queda el vale: qué entra y qué no, lo que viene más caro o más barato, y el ticket con subtotal, descuento, impuestos y total. Cada respuesta se puede cambiar antes de confirmar.
+- La tabla completa sigue en «Ver todos los renglones». Confirmar no escribe en Kepler: el vale se captura allá.
+- Internal: ruta `/compras/vale-entrada/registrar`, con la llave `COMPRAS_AVISO_ENTREGA` y los endpoints que ya existían; sin migración ni cambio en el servidor.
+
+### Changed — Comercial › Mercadotecnia › Acuerdos: el monto pactado dice que es sin IVA (PAM.R1 D41 · 2026-12-23 · en prod con #891)
+- La alta, la columna de la bandeja y el expediente dicen «sin IVA» junto al monto, y la cifra «Comprometido» lo dice en su renglón de abajo. El dato no cambia.
+
+### Added — Comercial › Mercadotecnia › Acuerdos: el acuerdo dice de dónde nace y qué acción es (PAM.1.1 R1.2 · 2026-12-23 · en prod con #885)
+- Al dar de alta un acuerdo con proveedor, Mercadotecnia dice de dónde nace (el plan del proveedor, una campaña del año o una oportunidad con su motivo), qué activación es, si mueve al canal, al consumidor o en el piso, y con qué medios se anuncia. La activación sugiere lo que mueve.
+- El expediente muestra el acuerdo en el plan del año, con la temporada que sale de sus fechas. Lo capturado antes se clasifica una sola vez desde ahí, y un borrador sin clasificar no se autoriza.
+- El calendario pinta las campañas de Presupuesto, da de alta un acuerdo desde una campaña con la campaña puesta, suma a su tabla la activación, lo que mueve y de dónde nace, y cuenta los acuerdos sin clasificar, a un clic.
+- La sucursal no ve nada nuevo. No escribe en Kepler.
+- Internal: migración `20261223132102_pam_1_2_acuerdo_nace_en_el_calendario` (listas `commercial.mkt_activities`, `mkt_media` y `mkt_opportunity_reasons` con RLS y sembradas; columnas nuevas en `commercial.promo_agreements`; `commercial.promo_agreement_media`; vista `budget.v_campaign_options` con `security_invoker`); `GET commercial/promo-agreements/catalogos` y `POST commercial/promo-agreements/:id/clasificar`, con las llaves de Acuerdos que ya existen.
+
+### Fixed — Verificador de precios: el mayoreo de cada presentación, el mismo de la etiqueta (VAC.MAY.1 · 2026-12-23 · en prod por el #882 el 2026-12-23)
+- Al escanear una bolsa de 1 kg, el verificador mostraba el mayoreo de la unidad de 500 g como si fuera el de la bolsa, y no el de la bolsa («desde 3 paquetes»). Ahora cada presentación lleva su propio mayoreo: el de la pieza o la unidad base, el del paquete y, nuevo, el de la caja, el bulto, el kilo o la cubeta. Se destaca el de lo que se escaneó y se muestran a lo más dos.
+- El mayoreo sale de la misma regla que la etiqueta del anaquel: el precio de mostrador, nunca el de un nivel de cliente (46 productos lo mostraban), y no se publica un mayoreo incoherente con su precio ni el de un cliente (14 productos, a revisar con Compras).
+- Dice «Llevando 3 o más de 500 g», «cajas» o «bultos» en vez de «piezas», y la presentación dice lo que trae: «Caja (10 kg)».
+- La clave de 6 dígitos se ve completa (antes salía recortada a 5 y sin mayoreo).
+- Internal: `mayoreo-por-presentacion.ts` (la misma función en vivo y en la copia sin red); lectura de `analytics.v_label_presentations`; formato 7 de la copia (`mo`, `un`); migración `20261223102737` (índice de `kdpv_prod_util` por plaza y clave), aplicada en prod con el merge: un escaneo tarda 12–37 ms. La caja de la Suite toma las mismas cifras de base y paquete.
+
+### Fixed — Compras › Catálogo › Cambios: un producto cuya lista no trae costo para una unidad ya no se puede proponer (CPK.1.2 · 2026-12-23)
+- Si la lista del proveedor no trae costo para una unidad de la ficha, la propuesta se frena con su motivo: al guardar, Kepler dejaría el precio de esa unidad en 0. Antes sólo salía un aviso. Son 15 producto × sucursal.
+- Los motivos nombran las unidades sin repetir («pieza y caja», no «pieza y pieza y caja»).
+- Internal: `precio-producto.armador.ts`; sin migración, llave ni cambio de pantalla.
+
+### Changed — Compras › Catálogo › Cambios: el precio por volumen que difiere un centavo ya no frena el producto (CPK.1.2 · D11 · 2026-12-23)
+- Un producto con un precio por volumen que difiere un centavo de su costo y su markup ya se puede proponer: el plan lo recalcula, como lo haría Kepler al guardar la ficha, y lo avisa. Entran cerca de 3,800 producto × sucursal que venden (del 82.6 % al 91.6 %).
+- El precio por volumen más caro, más barato, con un impuesto de más o de menos, o en cero, sigue frenando el producto: puede estar puesto a mano.
+- Internal: `tramoAUnCentavo()` en `precio-producto.armador.ts`; sin migración, llave ni cambio de pantalla.
+
+### Changed — Compras › Catálogo › Cambios: lo aprobado se cierra solo al verse en Kepler (CPK.1.6 · 2026-12-23)
+- Un cambio de costo o precio aprobado ya no se queda abierto hasta que alguien lo cancela. Cuando se captura en el Concentrador y llega a Kepler igual a lo aprobado, la Suite lo marca «Visto en Kepler» y el producto queda libre para el siguiente cambio.
+- Si en Kepler quedó otro valor, y así se queda dos horas, el cambio vence y se propone de nuevo con lo que hay hoy.
+- En la bandeja, cada casilla dice qué hay en Kepler junto a lo aprobado (igual, distinto, sin dato o falta), y lo aprobado a medias dice en qué sucursales falta.
+- Internal: `TestigoDeKeplerService` (cada 10 minutos, se apaga con `ENABLE_CPK_TESTIGO=false`), lee el ODS y cambia el estado por `cambiarEstado()`; sin migración ni llave nueva.
+
+### Added — Comercial › Mercadotecnia › Calendario: qué corre, qué arranca y qué espera en el mes (PAM.1.5 · 2026-12-22 · en prod con #868)
+- Pantalla nueva para Mercadotecnia: el mes en un calendario con los acuerdos con proveedor que corren cada día, sobre las temporadas de Compras.
+- Arriba, cuántos corren en el mes (y cuántos el mes anterior), cuántos arrancan, los borradores sin autorizar y los que esperan al proveedor; cada cifra pone abajo la lista de esos acuerdos, y cada acuerdo abre su expediente.
+- Elegir un día muestra lo que corre ese día, y quien gestiona puede dar de alta uno que arranque ese día. Los «hasta agotar» que siguen abiertos se ven aparte; los cerrados sin fecha de fin se pintan hasta el día en que cerraron.
+- Sólo lee: no escribe nada ni toca Kepler.
+- Internal: ruta `/mkt/calendario` con las llaves de Acuerdos que ya existen (`MKT_AGREEMENTS_VER` y `_GESTIONAR`), sin migración ni llave nueva; `GET commercial/promo-agreements` suma `closed_on`, el día de México en que se cerró el acuerdo.
+
+### Fixed — Etiquetas: la caja dice cuántos paquetes o piezas trae, no lo que pesa (ETQ-CAJA.1 · 2026-12-19 · en prod con #849)
+- Donde la etiqueta decía «Caja 1.65 kg» (el peso del paquete por los que trae la caja), ahora dice «Caja 15 paquetes». Pasaba en 3,661 productos de las 9 tiendas, y en algunos el peso era falso.
+- Si el producto se cuenta por pieza y la caja trae paquetes completos, dice paquetes («Caja 9 paquetes»); si no, piezas. Lo que se vende por peso (kilo o gramaje) sigue en peso («Caja 10 kg»).
+- La cola dice lo mismo que la etiqueta al elegir el precio grande.
+### Added — Finanzas › Ingresos › Depósitos: qué cobro de crédito todavía no está en el banco (CAU.8.3 R-D1 · 2026-12-21)
+- Pantalla nueva para Crédito, Tesorería y Dirección. De cada cobro de cliente de los últimos 60 días (o del rango elegido) dice si ya está en el banco, si falta depositarlo, si hay un depósito del mismo importe sin ligar o si todavía no se puede saber porque el banco no está cargado. Lo de antes del periodo que sigue sin estar en el banco se ve siempre, marcado.
+- Arriba avisa de la cuenta cuyo estado de cuenta no llega. Se filtra por sucursal; cada cobro abre sus movimientos del banco o el depósito posible, y lleva a la cartera del cliente. Se exporta a Excel lo que se ve.
+- Sólo lee: no escribe nada ni toca Kepler.
+- Internal: llave nueva `FINANCE_CREDITO_DEPOSITOS_VER` repartida por la migración `20261221100316` a credito_cobranza, finanzas_operativo, tesoreria, direccion y superadmin; `GET finance/credit/deposits`. La consulta de llegada al banco que comparte con Cortes se reordenó sin cambiar su resultado.
+
+### Added — Comercial › Comisiones: autorizar la catorcena genera y firma sus solicitudes de gasto (RD.C3.15 · 2026-12-21)
+- Al aprobar una catorcena, desde la que se paga el 2 de enero de 2027, la Suite pide una solicitud de gasto por zona y tipo, a nombre de quien de Prevención dio el visto bueno, y la firma a nombre de quien aprobó: se escriben en Kepler como cualquier solicitud firmada. Prevención ya no las teclea.
+- Lo que no se puede pedir (sin destino decidido, presupuesto de otro año, interruptor apagado en la sucursal) queda en la quincena con su motivo, y ésa la teclea Prevención como antes.
+- La quincena muestra cada solicitud generada y cómo va en Kepler, con «Reintentar las que fallaron» para quien aprueba. Una corrida con solicitudes ya pedidas no se puede anular: primero se cancelan en Aprobación de gastos.
+- Se apaga por sucursal con el interruptor `comisiones_solicitudes`.
+- Internal: migración `20261221083523` (bandeja, `genera_solicitudes`, interruptor y disparador), puerto `COMMISSION_EXPENSE_REQUEST_PORT` con su adaptador en Finanzas, `GET/POST commercial/commissions/runs/:id/solicitudes-generadas`.
+
+### Added — Comercial › Comisiones: la revisión de Prevención antes de aprobar (RD.C3.14 · 2026-12-21)
+- En la quincena, una corrida en borrador espera primero la revisión de Prevención: «Dar visto bueno» o «Devolver» diciendo qué revisar.
+- Dirección sólo la aprueba con el visto bueno de esa corrida, y no la aprueba quien lo dio. Si se vuelve a calcular, hay que revisarla otra vez.
+- Se ve quién dio el visto bueno, cuándo y por qué monto sin impuestos; una devuelta muestra su motivo.
+- Llave nueva «Revisar la catorcena de comisiones de ruta» para Prevención y Prevención auxiliar. Hay que volver a entrar para que aplique.
+- Internal: migración `20261221075833` (libro que sólo agrega y un disparador que frena la aprobación sin visto bueno), `GET/POST commercial/commissions/runs/:id/revision`.
+
+### Added — Comercial › Comisiones: Solicitudes, a dónde va cada una (RD.C3.13 · 2026-12-20)
+- Cada solicitud que armaría la Suite dice en qué sucursal se pide y con qué proyecto (presupuesto) y departamento de Kepler, por su nombre, desde qué catorcena y quién lo decidió.
+- Avisa si lo tecleado usó otra sucursal, otro proyecto u otro departamento, y si el presupuesto es de otro año que el pago (Kepler la rechazaría).
+- «Decidir a dónde va» lee el catálogo de Kepler de la sucursal; la decisión vale desde esa catorcena y la anterior queda en el historial. Llave nueva: decidir a dónde va cada solicitud de comisiones.
+
+### Added — Comercial › Comisiones: Solicitudes, el cotejo se guarda (RD.C3.12 · 2026-12-20)
+- Elegir con qué solicitud tecleada se compara cada solicitud de la Suite se guarda al momento, con quién la eligió y cuándo.
+- Cada renglón que difiere tiene «Explicar»: un motivo (redondeo, otra deducción, otra persona, error al teclear, la Suite calcula mal, la Suite no la calcula u otra razón) y una nota. Si los montos cambian después, la pantalla dice «se explicó con otros montos» y lo vuelve a contar por explicar.
+- Llave nueva «Explicar diferencias de comisiones de ruta» (`COMMERCIAL_COMMISSIONS_CONCILIAR`) para Prevención, Prevención auxiliar y Dirección; Prevención recibe además la de ver comisiones. Hay que volver a entrar para que aplique.
+- Internal: migración `20261220185908` (dos tablas que sólo agregan, RLS por tenant), `GET/POST commercial/commissions/periods/:id/cotejo…`. Nada va a Kepler.
+
+### Added — Comercial › Comisiones: Solicitudes, en ensayo (RD.C3.11 · 2026-12-20)
+- Pestaña nueva en Comisiones: por cada solicitud de gasto que armaría la Suite con la catorcena (una por zona y tipo, un renglón por chofer), pone al lado los renglones de la solicitud que se tecleó y dice cuáles cuadran, cuáles difieren y cuáles quedaron solos.
+- La persona elige con qué solicitud tecleada se compara cada una, porque lo tecleado no dice a quién se paga. Telemarketing y lo que no tiene pareja se listan aparte; los supervisores, sin solicitud.
+- Sólo lee: nada se guarda ni se escribe en Kepler.
+- Internal: migración `20261220151411` (vista `analytics.v_rd_commission_solicitudes_tecleadas`), `GET commercial/commissions/periods/:id/solicitudes-tecleadas` con la llave de ver comisiones. Sin permiso nuevo.
+
+### Added — Compras › Temporadas: proponer las fechas del año siguiente (PQ.99.2 R1 · 2026-12-19 · en código, sin soltar)
+- Cuando a alguna temporada le falta el año, la pantalla lo dice arriba («Falta proponer 2027…») con un solo botón, «Proponer 2027». El diálogo lista cada temporada con las fechas que quedarían y de qué año se copian.
+- Las fechas se copian del último año de cada temporada: la fija cae en la misma fecha; la móvil, en el mismo día de la semana y la misma semana del mes (el Día del Padre sigue en el tercer domingo de junio). Quedan como propuesta: no frenan ni marcan nada en Pedido hasta que alguien las confirme.
+- En el calendario, la fila de una temporada en curso muestra también la propuesta del año siguiente y su botón «Confirmar 2027».
+- Internal: `POST /api/compras/temporadas/proponer`, sólo con `COMPRAS_TEMPORADAS_GESTIONAR`; sin migración. Lo que ya existía no se pisa (`ON CONFLICT … DO NOTHING`), y repetirlo no duplica.
+
+### Fixed — Etiquetas: el aviso de la cola dice qué se queda fuera de la etiqueta (ETQ-AVISO.1 · 2026-11-25 · en prod con #833)
+- Donde decía «⚠ 1 no entra», ahora dice qué no cabe: «Sale sin el mayoreo de caja 10 kg», sin tono de alerta, porque la etiqueta sale con todos sus precios. Pasaba en 1,901 etiquetas de 216 productos, y en todas lo único que faltaba era un precio de mayoreo.
+- El aviso en ámbar queda sólo para cuando no cabe el precio de una presentación.
 ### Fixed — Lo que la Suite escribe en Kepler lleva la hora real del ticket (KR.18 · 2026-12-18 · en código, sin soltar)
 - Los traspasos y las compras que la Suite escribe en Kepler llevaban la hora del documento plantilla: en el Tablero de pedidos se veían «en el futuro» (escritos a las 00:10, decían 22:10). Ahora llevan la hora de México en que se escribieron.
 - Internal: `kdm1.c62` va con el mismo parámetro que `c69` (`SQL_ENCABEZADO_CAPTURA`, `kepler-requisition-sink`), como ya lo hace el pedido de Telemarketing.
@@ -452,7 +566,14 @@
 - **Dos cuidados que evitan repetir el mismo error.** «Ya cerrados» no se arma por el estado del día sino por el cargo que ya tiene su pago: por estado serían 806 y la barra promete 980, o sea otro rótulo que miente. Y «Todas» no es la suma de las vistas: cada día aparece una sola vez con todos sus cargos, porque juntarlas mostraba el mismo día dos veces.
 - Si no hay trabajo pendiente en ninguna vista, la pantalla abre en «Todas» en vez de en una lista vacía que haría creer que no hay nada.
 - Internal: `cerradosDeComisiones()` y `todasLasComisiones()` puras, `MetricStripItem.drill` por segmento y `[selected]`/`(drill)` en la tira. 49 pruebas, con dos anclas que fallan si una lista deja de sumar lo que la barra publica. Verificado además contra la propuesta real de producción: las dos listas cuadran al cargo y sin claves repetidas. **NO MEDIDO:** la pantalla viva.
-### Added — Tienda › Verificador: los códigos de cada presentación y un historial discreto (VAC.COD.1 · VAC.COD.2 · VAC.HIS.1 · 2026-12-02 · en código, sin soltar)
+### Fixed — Tienda › Verificador: el mayoreo de lo que se vende por cubeta o bulto (VAC.CUB.1 · 2026-12-04 · en prod por el #835 el 2026-12-18)
+- Los productos que Kepler vende por **cubeta o bulto** buscaban su descuento por cantidad como si se vendieran por pieza. Ahora toman el de su propia cubeta o bulto, que es el que cobra la caja: medido en 120 días de ventas, **172 a 0**.
+- **Ganan su mayoreo** 51008 (cueritos, «desde 3 a $234.00»), 57009, 95216, 99191 y 99040. **Se corrige** el de 99010 ($777.60, el que cobra Kepler) y 57007. **Dejan de mostrar** un descuento de una pieza que no existe 44153 y 99205 (éste anunciaba «desde 3 a $320.03» sobre un bulto de $568.20).
+- El verificador dice «Llevando 3 o más **cubetas**» (o bultos), no «piezas».
+- En total cambian 9 productos en las 9 tiendas; ningún otro renglón de la vista se mueve (medido sobre los 84,205).
+- El cotizador no cambia en la práctica: ya cobraba el escalón de la cubeta porque lee la escalera de Kepler por unidad (57009 cotizado a $1,484.18, 99010 a $777.60). La vista sólo es su respaldo cuando no hay escalera, y ninguno de los 9 productos lo usó en 180 días.
+- Internal: migración `20261204082056_v_label_prices_mayoreo_cubeta_bulto` (`CREATE OR REPLACE VIEW`, sin tablas ni permisos nuevos); `palabraBase` usa `unidadLegible`.
+### Added — Tienda › Verificador: los códigos de cada presentación y un historial discreto (VAC.COD.1 · VAC.COD.2 · VAC.HIS.1 · 2026-12-02 · en prod por el #686, verificado el 2026-12-18)
 - Al pie de la tarjeta, chicos y tenues, **los códigos de la pieza, el paquete y la caja** como los tiene Kepler, con el código leído marcado. En kiosco también va la clave. Sin los rellenos `CB…` que Kepler escribe solo (129,980 en las tiendas 01–08, ninguno impreso).
 - **Historial a pedido** en el pie: arranca cerrado, sólo códigos (ni precio ni nombre), en memoria (recargar lo borra), los últimos 20. Tocar uno lo vuelve a consultar.
 - Fixed: escanear el código del paquete mostraba el precio de la pieza cuando los dos sólo difieren en ceros (`06001` / `006001`): **235 productos**. Ahora gana la igualdad exacta.
@@ -1062,7 +1183,7 @@
 - En pantallas táctiles el buscador dice «Código de barras, SKU o nombre», el teclado muestra «Buscar» y ya no aparecen los atajos de teclado (Alt, Ctrl y flechas no existen en el celular).
 - En computadora no cambia nada.
 
-### Fixed — Caducidades: lo capturado entra al control de caducidad en la unidad del inventario (P2.9 paso 4 · 2026-11-20)
+### Fixed — Caducidades: lo capturado entra al control de caducidad en la unidad del inventario (P2.9 paso 4 · 2026-11-20 · en producción desde el 2026-11-21, #593)
 - Una caducidad capturada en cajas fechaba en el inventario el mismo número, pero en paquetes o piezas: 3 cajas de 24 paquetes fechaban 3 paquetes. Ahora fecha 72, con el factor de la presentación en Kepler de esa sucursal. En el historial, 47 renglones fecharon 1,248 unidades donde eran 24,365.
 - Si Kepler no dice cuánto trae esa unidad (la pieza de la escalera de mayoreo, una unidad que el producto no tiene, un producto sin presentaciones), la caducidad se guarda pero no se fecha en el inventario, y la pantalla dice por qué en vez de «no hay existencia sin fecha».
 - La hoja impresa y el expediente siguen diciendo la cantidad en la unidad capturada («3 cajas»).

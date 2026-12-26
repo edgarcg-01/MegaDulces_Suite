@@ -12,12 +12,12 @@ describe('[ICR.R2a] cantidad contada — reglas', () => {
     expect(botonesDeLaPieza([{ unidad: 'PZA', factor: 1 }])).toEqual([]);
     const b = botonesDeLaPieza(unidades);
     expect(b.map((x) => x.unit)).toEqual(['PZA', 'CJA']);
-    expect(b.map((x) => x.completa)).toEqual(['Pza', 'Cja de 24 pza']);
+    expect(b.map((x) => x.completa)).toEqual(['Pieza', 'Caja de 24 piezas']);
   });
 
   it('⭐ D22: la cuenta en la forma del contrato, con el factor suelto y la pregunta para cotejar la caja', () => {
-    expect(cuentaDeLaPieza(2, 'CJA', unidades)).toEqual({ operacion: '2 cja × 24 =', total: '48 pza', pregunta: '¿La caja trae 24? Si no, toca otra unidad.' });
-    expect(cuentaDeLaPieza(120, 'CJA', unidades)?.total).toBe('2,880 pza');
+    expect(cuentaDeLaPieza(2, 'CJA', unidades)).toEqual({ operacion: '2 cajas × 24 =', total: '48 piezas', pregunta: '¿La caja trae 24? Si no, toca otra unidad.' });
+    expect(cuentaDeLaPieza(120, 'CJA', unidades)?.total).toBe('2,880 piezas');
   });
 
   it('⛔ sin número, en la nativa, o con una unidad que la lista no trae: ninguna cuenta (nunca inventada)', () => {
@@ -27,8 +27,8 @@ describe('[ICR.R2a] cantidad contada — reglas', () => {
     expect(cuentaDeLaPieza(5, 'CJA', [{ unidad: 'PZA', factor: 1 }])).toBeNull();
   });
 
-  it('antes de teclear, lo que trae la unidad («1 cja = 24 pza»); en la nativa, nada', () => {
-    expect(presentacionDeLaUnidad('CJA', unidades)).toBe('1 cja = 24 pza');
+  it('antes de teclear, lo que trae la unidad («1 caja = 24 piezas»); en la nativa, nada', () => {
+    expect(presentacionDeLaUnidad('CJA', unidades)).toBe('1 caja = 24 piezas');
     expect(presentacionDeLaUnidad('PZA', unidades)).toBeNull();
     expect(presentacionDeLaUnidad(null, unidades)).toBeNull();
   });
@@ -56,14 +56,14 @@ describe('[ICR.R2b] cantidad contada — lo que trae Contar', () => {
   });
 
   it('la cuenta es la de Contar (la misma cuentaDeConversion), aunque la nativa no vaya primero', () => {
-    expect(cuentaDeLaPieza(3, 'CJA', contar)?.total).toBe('72 pza');
+    expect(cuentaDeLaPieza(3, 'CJA', contar)?.total).toBe('72 piezas');
     expect(cuentaDeConversion(3, 'CJA', [{ unit: 'CJA', factor: 24, es_nativa: false }, { unit: 'PZA', factor: 1, es_nativa: true }])?.total).toBe(72);
   });
 
   it('⛔ factor desconocido: ni cuenta ni presentación, pero sí se ofrece el botón («no sé cuánto trae»)', () => {
     expect(cuentaDeLaPieza(3, 'PAQ', contar)).toBeNull();
     expect(presentacionDeLaUnidad('PAQ', contar)).toBeNull();
-    expect(botonesDeLaPieza(contar).find((b) => b.unit === 'PAQ')?.completa).toBe('Paq (no sé cuánto trae)');
+    expect(botonesDeLaPieza(contar).find((b) => b.unit === 'PAQ')?.completa).toBe('Paquete (no sé cuánto trae)');
   });
 
   it('⛔ sin nativa conocida no hay cuenta ni presentación (15 % de los artículos no tienen código primario)', () => {

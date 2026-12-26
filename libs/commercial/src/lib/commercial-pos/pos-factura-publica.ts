@@ -40,6 +40,8 @@ export interface TicketDelCodigo {
   fecha: string;
   total_con_impuestos: number;
   practica: boolean;
+  /** S16: hay un `ticket_devuelto` de este ticket en el libro. */
+  devuelto?: boolean;
 }
 
 /** El ticket cerrado cuya huella es ésta, o `null`. Con el tenant de la transacción (RLS) y el explícito. */
@@ -51,7 +53,11 @@ export async function ticketPorHuella(trx: Knex | Knex.Transaction, tenantId: st
             e.warehouse_code,
             to_char((e.occurred_at AT TIME ZONE 'America/Mexico_City')::date, 'YYYY-MM-DD') AS fecha,
             e.payload->>'total_con_impuestos' AS total,
-            coalesce((e.payload->>'practica')::boolean, false) AS practica
+            coalesce((e.payload->>'practica')::boolean, false) AS practica,
+            -- S16: la cajera lo devolvió (F2 → F10): ya no hay venta que facturar.
+            EXISTS (SELECT 1 FROM commercial.pos_events d
+                     WHERE d.tenant_id = e.tenant_id AND d.device_id = e.device_id AND d.kind = 'ticket_devuelto'
+                       AND d.payload->>'ticket_id' = e.payload->>'ticket_id') AS devuelto
        FROM commercial.pos_events e
       WHERE e.tenant_id = ? AND e.kind = 'ticket_cerrado' AND e.payload->>'factura_token_sha256' = ?
       LIMIT 2`,
@@ -66,6 +72,7 @@ export async function ticketPorHuella(trx: Knex | Knex.Transaction, tenantId: st
     event_id: String(r['event_id']), device_id: String(r['device_id']), folio: String(r['folio'] ?? ''),
     cliente_rfc: (r['cliente_rfc'] as string | null) ?? null,
     warehouse_code: String(r['warehouse_code']), fecha: String(r['fecha']), total_con_impuestos: Math.round(total * 100) / 100, practica: r['practica'] === true,
+    devuelto: r['devuelto'] === true,
   };
 }
 
@@ -145,6 +152,8 @@ export async function rfcProbados(trx: Knex | Knex.Transaction, tenantId: string
 
 export interface NuevoPedido extends DatosFiscales {
   tokenSha: string; ticket: TicketDelCodigo; correo: string | null;
+  /** R1d: pidió guardar sus datos para sus próximas compras, con su celular (10 dígitos). */
+  registrar?: boolean; celular?: string | null;
   origen: 'cliente_del_ticket' | 'ultimo_cfdi' | 'capturado'; vence: Date;
 }
 
@@ -153,12 +162,12 @@ export async function insertarPedido(trx: Knex | Knex.Transaction, tenantId: str
   const { rows } = await trx.raw(
     `/* pdv:factura-pedido-alta */
      INSERT INTO commercial.pos_factura_pedidos (tenant_id, ticket_event_id, token_sha256, warehouse_code, device_id, folio, practica,
-       rfc, razon_social, regimen_fiscal, uso_cfdi, codigo_postal, correo, origen_datos, vence_at, created_by, updated_by)
-     VALUES (?, ?::uuid, ?, ?, ?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'publico', 'publico')
+       rfc, razon_social, regimen_fiscal, uso_cfdi, codigo_postal, correo, origen_datos, vence_at, registrar, celular, created_by, updated_by)
+     VALUES (?, ?::uuid, ?, ?, ?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'publico', 'publico')
      ON CONFLICT (tenant_id, ticket_event_id) DO NOTHING
      RETURNING id`,
     [tenantId, p.ticket.event_id, p.tokenSha, p.ticket.warehouse_code, p.ticket.device_id, p.ticket.folio, p.ticket.practica,
-      p.rfc, p.razon_social, p.regimen_fiscal, p.uso_cfdi, p.codigo_postal, p.correo, p.origen, p.vence.toISOString()],
+      p.rfc, p.razon_social, p.regimen_fiscal, p.uso_cfdi, p.codigo_postal, p.correo, p.origen, p.vence.toISOString(), p.registrar ?? false, p.celular ?? null],
   );
   return rows.length === 1;
 }

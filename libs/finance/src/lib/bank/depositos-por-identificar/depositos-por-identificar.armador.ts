@@ -1,10 +1,10 @@
 import {
   COLAS_DE_DEPOSITO,
   type ColaDeDeposito, type CuentaAtrasadaDto, type DepositoDelBancoDto, type DepositoIdentificadoDto, type DepositoPorIdentificarDto, type DestinoDelDeposito, type EstadoEnKepler,
-  type RespuestaRecienteDto,
+  type HuecoDelEstadoDeCuentaDto, type RespuestaRecienteDto,
 } from '@megadulces/contracts';
 
-import type { DocumentoDeKepler, HechosDelRango, RenglonDelBanco, RespuestaGuardada } from './depositos-por-identificar.query';
+import type { DocumentoDeKepler, HechosDelRango, HuecoDeCuenta, RenglonDelBanco, RespuestaGuardada } from './depositos-por-identificar.query';
 import { esHabilBancario } from '../depositos-terminal/detector';
 import { coinciden, leerDeposito, type HechosDelDeposito, type LecturaDelDeposito, type LoDeKepler, type LoDeLaPersona } from './identificacion';
 import { nombreDelBanco, textoDelDeposito } from './texto-del-deposito';
@@ -130,6 +130,16 @@ export function hastaDonde(colas: readonly ColaDeDeposito[], h: HechosDelRango, 
     atrasadas: suyas.filter((c) => !c.hasta || c.hasta < debe).map((c) => ({ banco: nombreDelBanco(c.banco) ?? '', cuenta: c.cuenta, hasta: c.hasta }))
       .sort((a, b) => (a.hasta ?? '').localeCompare(b.hasta ?? '') || a.cuenta.localeCompare(b.cuenta)),
   };
+}
+
+/**
+ * `[CSU.51]` R1.1 — Los días en medio en que les faltan movimientos a las cuentas de esa lista (las mismas cuentas que
+ * `hastaDonde`). Con uno de ellos, «no te falta ninguno» sería falso: sus depósitos de esos días no están aquí.
+ */
+export function huecosDe(colas: readonly ColaDeDeposito[], h: HechosDelRango, todos: readonly DepositoLeido[], huecos: readonly HuecoDeCuenta[]): HuecoDelEstadoDeCuentaDto[] {
+  const esSuya = cuentasDe(colas, h, todos);
+  return huecos.filter((x) => esSuya(x.cuenta)).map((x) => ({ banco: nombreDelBanco(x.banco) ?? '', cuenta: x.cuenta, desde: x.desde, hasta: x.hasta }))
+    .sort((a, b) => a.desde.localeCompare(b.desde) || a.cuenta.localeCompare(b.cuenta));
 }
 
 const nombreDe = (h: HechosDelRango, d: DestinoDelDeposito | null | undefined): string | null =>

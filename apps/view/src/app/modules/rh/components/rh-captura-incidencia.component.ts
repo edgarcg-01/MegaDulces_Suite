@@ -102,7 +102,8 @@ const guardarAutorizo = (v: string): void => { try { localStorage.setItem(LLAVE_
           }
         }
         @if (f.incident_type === 'horas_extra') {
-          <label>Horas extra usadas <input pInputText type="time" name="horas" [(ngModel)]="f.horas" required /></label>
+          <!-- [RH.33.2] Una DURACIÓN, no una hora del reloj: type="time" pintaba «02:30 a. m.» y no dejaba escribir «1.5». -->
+          <label>Horas extra usadas <input pInputText type="text" inputmode="decimal" autocomplete="off" placeholder="h:mm" pattern="[0-9]{1,2}:[0-5][0-9]|[0-9]{1,2}([.,][0-9]{1,2})?" title="Horas y minutos (2:30) o en horas (2.5)" name="horas" [(ngModel)]="f.horas" required /></label>
           <div class="ci-saldo">
             <p-button label="Ver su saldo" [text]="true" size="small" [disabled]="!f.person_code.trim()" (onClick)="verSaldo(f.person_code)" />
             @if (saldoUso(); as s) { <span role="status">{{ s }}</span> }

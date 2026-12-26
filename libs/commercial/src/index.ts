@@ -23,6 +23,8 @@ export type { SucursalStock, LecturaSucursal } from './lib/commercial-inventory/
 // [CANON.7.2] La existencia del ODS con la forma de la copia: la usan también las composiciones de apps/api.
 export { EXISTENCIA_ODS_SQL, existenciaOds } from './lib/commercial-inventory/stock-state';
 export * from './lib/commercial-receiving/commercial-receiving.module';
+// [SDB.1] Salidas de bodega, submódulo de Almacén.
+export * from './lib/commercial-bodega-exits/commercial-bodega-exits.module';
 export * from './lib/commercial-expiry-reviews/commercial-expiry-reviews.module';
 // [FLT] Lista de faltantes: la venta que NO ocurrió, reportada desde el piso.
 export * from './lib/commercial-stockouts/commercial-stockouts.module';
@@ -38,6 +40,9 @@ export * from './lib/commercial-standard-cost/standard-cost.service';
 // NO confundir con commercial-promotions, que es el motor de PRECIO de los pedidos.
 export * from './lib/commercial-promo-agreements/commercial-promo-agreements.module';
 export * from './lib/commercial-promo-agreements/promo-agreements.service';
+// [PAM.1.7] R1.3 El plan anual del proveedor con Mercadotecnia.
+export * from './lib/commercial-supplier-plans/commercial-supplier-plans.module';
+export * from './lib/commercial-supplier-plans/supplier-plans.service';
 export * from './lib/commercial-orders/commercial-orders.module';
 export * from './lib/commercial-payments/commercial-payments.module';
 export * from './lib/commercial-home-delivery/commercial-home-delivery.module';
@@ -92,6 +97,8 @@ export * from './lib/commercial-recommendations/commercial-recommendations.modul
 export * from './lib/commercial-intelligence/commercial-intelligence.module';
 export * from './lib/commercial-promotions/commercial-promotions.module';
 export * from './lib/commercial-products/commercial-products.module';
+// [CPK.1.3] Cambios de costo y precio de un producto: proponer, ver el plan y decidir (en R1 no escribe en Kepler).
+export * from './lib/product-price-changes/product-price-changes.module';
 export * from './lib/commercial-catalog-search/commercial-catalog-search.module';
 export * from './lib/commercial-catalog-search/commercial-catalog-search.service';
 export * from './lib/commercial-televenta/commercial-televenta.module';

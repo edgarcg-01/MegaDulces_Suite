@@ -6,7 +6,7 @@ import { ComercialInventoryRecuentoComponent } from './comercial-inventory-recue
 import type { FolioDondeRecuento, Siguiente13, TareaCiega13 } from '../components/trece-mas-trece.api';
 
 /**
- * ⭐ `[ICR.R2a]` «Recontar» en otra unidad (D17): la tarea trae las unidades con su factor, la persona elige «Cja de 24»,
+ * ⭐ `[ICR.R2a]` «Recontar» en otra unidad (D17): la tarea trae las unidades con su factor, la persona elige «Caja de 24»,
  * ve «= 48 pza» y la unidad viaja al servidor. En la nativa el cuerpo no cambia (`{ cantidad }`), y con un servidor
  * anterior (sin la lista) no aparecen botones.
  *
@@ -60,9 +60,9 @@ describe('[ICR.R2a] Recontar en otra unidad', () => {
     TestBed.resetTestingModule();
   });
 
-  it('con caja: elige «Cja de 24», ve «2 cja × 24 = 48 pza», la pregunta cambia y la unidad viaja', async () => {
+  it('con caja: elige «Caja de 24», ve «2 cajas × 24 = 48 piezas», la pregunta cambia y la unidad viaja', async () => {
     const f = await montar(tarea(CON_CAJA));
-    const caja = f.nativeElement.querySelector('button.cc-unidad[aria-label="Cja de 24 pza"]') as HTMLButtonElement;
+    const caja = f.nativeElement.querySelector('button.cc-unidad[aria-label="Caja de 24 piezas"]') as HTMLButtonElement;
     expect(caja).not.toBeNull();
     caja.click();
     f.detectChanges();
@@ -70,16 +70,16 @@ describe('[ICR.R2a] Recontar en otra unidad', () => {
     expect(texto(f)).toContain('¿Cuántas cajas hay?');
     await teclear(f, '2');
     // [ICR.R2b] D22: la cuenta en la forma del contrato, la misma que Contar.
-    expect(texto(f)).toContain('2 cja × 24 = 48 pza');
+    expect(texto(f)).toContain('2 cajas × 24 = 48 piezas');
     boton(f, 'Listo')!.click();
     expect(enviado()).toEqual({ cantidad: 2, unidad: 'CJA' });
   });
 
   it('⛔ [auditoría R2a] un número que no se guardaría (2.5 cajas) no muestra equivalente', async () => {
     const f = await montar(tarea(CON_CAJA));
-    (f.nativeElement.querySelector('button.cc-unidad[aria-label="Cja de 24 pza"]') as HTMLButtonElement).click();
+    (f.nativeElement.querySelector('button.cc-unidad[aria-label="Caja de 24 piezas"]') as HTMLButtonElement).click();
     f.detectChanges();
-    expect(texto(f)).toContain('1 cja = 24 pza');
+    expect(texto(f)).toContain('1 caja = 24 piezas');
     await teclear(f, '2.5');
     expect(texto(f)).not.toContain('= 60');
     expect(texto(f)).toContain('Escribe un número entero');
@@ -95,8 +95,8 @@ describe('[ICR.R2a] Recontar en otra unidad', () => {
 
   it('volver a «Pza» quita la unidad del envío', async () => {
     const f = await montar(tarea(CON_CAJA));
-    (f.nativeElement.querySelector('button.cc-unidad[aria-label="Cja de 24 pza"]') as HTMLButtonElement).click();
-    (f.nativeElement.querySelector('button.cc-unidad[aria-label="Pza"]') as HTMLButtonElement).click();
+    (f.nativeElement.querySelector('button.cc-unidad[aria-label="Caja de 24 piezas"]') as HTMLButtonElement).click();
+    (f.nativeElement.querySelector('button.cc-unidad[aria-label="Pieza"]') as HTMLButtonElement).click();
     f.detectChanges();
     await teclear(f, '5');
     boton(f, 'Listo')!.click();

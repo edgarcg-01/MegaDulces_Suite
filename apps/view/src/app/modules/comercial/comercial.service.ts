@@ -17,13 +17,14 @@ import type { AltaPorDia, ResumenDeCartera } from '@megadulces/contracts';
 export type FolioAbierto = InventoryCount & { expected_items: number; expected_negative_items?: number | null; cut_at?: string | null; /** `[ICR.Z.PRUEBA]` Los anaqueles del folio de prueba, por su rótulo. */ test_aisles?: string[] };
 
 /** `[ICR.Z.PRUEBA]` Un anaquel del mapa que se puede elegir para un folio de prueba (`GET counts/test-aisles`). */
-export interface AnaquelParaPrueba { id: string; code: string; name: string; zona: string | null; walk_sequence: number | null; niveles: number; productos: number; }
+export interface AnaquelParaPrueba { id: string; code: string; name: string; zona: string | null; walk_sequence: number | null; niveles: number; productos: number; /** `[ICR.FL.M5]` Todos sus niveles son de bodega. */ bodega?: boolean; }
 /** `[ICR.Z.PRUEBA]` Tope de anaqueles de un folio de prueba (el servidor y la tabla lo repiten). */
 export const MAX_ANAQUELES_PRUEBA = 3;
 import type { ViajesTlmkResponse } from '@megadulces/contracts';
 // `[ICR.Z1.16]` Ayuda por niveles: los tipos viven con sus reglas (sin Angular, probadas).
 import type { AyudaDeLaCola, MiParteCerrada, RepartoDeLaCola } from './pages/conteo-ayuda';
 import type { EstadoDeLaSucursal } from './pages/inventario-real';
+import type { GeneracionRD } from './pages/comisiones-generacion.logic';
 import type { CatalogoDelTelefono } from '../../core/services/inventory-offline.service';
 import type { IncomeGroupBy as IncomeGroupByT, IncomeReport as IncomeReportT, IncomeTree as IncomeTreeT, IncomeTreeChildren as IncomeTreeChildrenT, IncomeDocumento as IncomeDocumentoT, IncomeSources as IncomeSourcesT, IncomeRecon as IncomeReconT, IncomeReconDetalle as IncomeReconDetalleT, IncomeGrain as IncomeGrainT } from '@megadulces/contracts';
 
@@ -1687,8 +1688,9 @@ export class ComercialService {
   fulfillOrder(id: string) {
     return this.http.post<Order>(`${this.base}/orders/${id}/fulfill`, {});
   }
-  cancelOrder(id: string, reason?: string) {
-    return this.http.post<Order>(`${this.base}/orders/${id}/cancel`, { reason });
+  /** `[MCP.72.1]` `ticketReviewed`: quien cancela ya revisó el ticket posible que avisó el 409 `ticket_posible`. */
+  cancelOrder(id: string, reason?: string, ticketReviewed = false) {
+    return this.http.post<Order>(`${this.base}/orders/${id}/cancel`, { reason, ...(ticketReviewed ? { ticket_reviewed: true } : {}) });
   }
   /** FE.5 — emite y timbra el CFDI (nominativa) de un pedido entregado. */
   facturarOrder(id: string) {
@@ -1895,6 +1897,16 @@ export class ComercialService {
       `${this.base}/inventory/counts/${countId}/assignments/reservation`,
       { user_id: userId, classes },
     );
+  }
+
+  /** `[ICR.PB.8]` Los pasillos que reparte el folio. `measured: false` = la base aún no guarda equipos. */
+  inventoryAisles(countId: string) {
+    return this.http.get<{ measured: boolean; aisles: { key: string; racks: number }[] }>(`${this.base}/inventory/counts/${countId}/aisles`);
+  }
+
+  /** `[ICR.PB.8]` Equipos por pasillo: la lista completa; quien no viene queda sin pasillo. */
+  inventorySetCounterAisles(countId: string, teams: { user_id: string; aisles: string[] }[]) {
+    return this.http.post<{ ok: true; teams: number }>(`${this.base}/inventory/counts/${countId}/assignments/aisles`, { teams });
   }
 
   // Supervisor / reconciliador
@@ -2454,6 +2466,41 @@ export class ComercialService {
   commissionRun(runId: string) {
     return this.http.get<CommissionRunDetail>(`${this.base}/commissions/runs/${runId}`);
   }
+  /** `[RD.C2.4]` Las solicitudes de gasto de comisiones que se teclearon para pagar la catorcena. */
+  commissionSolicitudesTecleadas(periodId: string) {
+    return this.http.get<SolicitudTecleadaRD[]>(`${this.base}/commissions/periods/${periodId}/solicitudes-tecleadas`);
+  }
+  /** `[RD.C2.5]` El cotejo guardado de la catorcena (pareja de cada solicitud y explicación de cada renglón). */
+  commissionCotejo(periodId: string) {
+    return this.http.get<CotejoRD>(`${this.base}/commissions/periods/${periodId}/cotejo`);
+  }
+  /** `[RD.C2.5]` Guarda con qué tecleada se compara una solicitud de la Suite (`proof_id: null` = ninguna). */
+  commissionCotejoPareja(periodId: string, body: { group_key: string; proof_id: string | null; idempotency_key: string }) {
+    return this.http.post<CotejoRD>(`${this.base}/commissions/periods/${periodId}/cotejo/pairings`, body);
+  }
+  /** `[RD.C2.5]` Guarda por qué difiere un renglón (`reason_code: null` quita la explicación). */
+  commissionCotejoExplicacion(periodId: string, body: {
+    group_key: string; row_key: string; route_code: string | null; proof_id: string | null; line_no: number | null;
+    suite_amount: number | null; typed_amount: number | null; reason_code: MotivoDiferenciaRD | null; note: string | null;
+    idempotency_key: string;
+  }) {
+    return this.http.post<CotejoRD>(`${this.base}/commissions/periods/${periodId}/cotejo/explanations`, body);
+  }
+  /** `[RD.C2.6]` A dónde va cada solicitud de la Suite en esta catorcena (sucursal, proyecto, departamento). */
+  commissionDestinos(periodId: string) {
+    return this.http.get<DestinosRD>(`${this.base}/commissions/periods/${periodId}/destinos`);
+  }
+  /** `[RD.C2.6]` Proyectos y departamentos de Kepler de una sucursal, marcados contra la fecha de pago. */
+  commissionDestinosCatalogo(periodId: string, sucursal: string) {
+    const params = new HttpParams().set('sucursal', sucursal);
+    return this.http.get<CatalogoDestinoRD>(`${this.base}/commissions/periods/${periodId}/destinos/catalogo`, { params });
+  }
+  /** `[RD.C2.6]` Decide a dónde va una solicitud desde esta catorcena. La anterior queda en el historial. */
+  commissionGuardarDestino(periodId: string, body: {
+    group_key: string; sucursal: string; project_code: string; department_code: string; note: string | null; idempotency_key: string;
+  }) {
+    return this.http.post<DestinosRD>(`${this.base}/commissions/periods/${periodId}/destinos`, body);
+  }
   /** `[RD.111]` Por qué una ruta cobra lo que cobra: escalones, bonos y la venta día por día. */
   commissionDesglose(routeCode: string, periodId: string, scaleId: string | null | undefined) {
     let params = new HttpParams().set('route_code', routeCode).set('period_id', periodId);
@@ -2465,6 +2512,22 @@ export class ComercialService {
     return this.http.get<CommissionDesgloseTickets>(`${this.base}/commissions/desglose/tickets`, {
       params: new HttpParams().set('route_code', routeCode).set('dia', dia),
     });
+  }
+  /** `[RD.C2.7]` La revisión de Prevención de una corrida: la vigente y el historial de la catorcena. */
+  commissionRevision(runId: string) {
+    return this.http.get<RevisionDeCorridaRD>(`${this.base}/commissions/runs/${runId}/revision`);
+  }
+  /** `[RD.C2.7]` Prevención da su visto bueno o la devuelve con su motivo. Sólo agrega. */
+  commissionRevisar(runId: string, body: { verdict: 'visto_bueno' | 'devuelta'; note: string | null; idempotency_key: string }) {
+    return this.http.post<RevisionDeCorridaRD>(`${this.base}/commissions/runs/${runId}/revision`, body);
+  }
+  /** `[RD.C3.15]` Las solicitudes de gasto que generó la autorización de la corrida. */
+  commissionSolicitudesGeneradas(runId: string) {
+    return this.http.get<GeneracionRD>(`${this.base}/commissions/runs/${runId}/solicitudes-generadas`);
+  }
+  /** `[RD.C3.15]` Vuelve a pedir las que fallaron. Repetir no duplica: el vale es el mismo. */
+  commissionReintentarSolicitudes(runId: string) {
+    return this.http.post<GeneracionRD>(`${this.base}/commissions/runs/${runId}/solicitudes-generadas/reintentar`, {});
   }
   /** borrador → aprobado → pagado. El motor calcula; aprobar es humano. */
   commissionSetStatus(runId: string, accion: 'approve' | 'pay' | 'void') {
@@ -4147,6 +4210,8 @@ export interface InventoryAssignment {
   nombre: string | null;
   /** `[ICR.PB.2]` Tipos de ubicación reservados a este contador (`bodega`…). null = sin reserva o sin la migración. */
   reserved_classes?: string[] | null;
+  /** `[ICR.PB.8]` Los pasillos («TA») que este contador recibe primero. null = sin equipo o sin la migración. */
+  assigned_aisles?: string[] | null;
 }
 
 export interface InventoryCounterProgress {
@@ -5243,6 +5308,89 @@ export interface CommissionRunPayload {
   fuera: CommissionFuera[];
   lines: CommissionLine[];
 }
+/**
+ * `[RD.C2.4]` Una solicitud de gasto de comisiones tecleada en la catorcena. Sus renglones NO dicen
+ * a quién se paga: el orden de captura es lo único que hay para ponerlos frente a una persona.
+ */
+export interface SolicitudTecleadaRD {
+  proof_id: string;
+  folio_solicitud: string | null;
+  sucursal: string | null;
+  status: string;
+  created_at: string;
+  comentarios: string | null;
+  importe: number | null;
+  kepler_expense_folio: string | null;
+  kepler_expense_status: string | null;
+  renglones: { line_no: number; amount: number; project_code: string | null; department_code: string | null }[];
+}
+
+/** `[RD.C2.6]` El destino vigente de una solicitud de la Suite para una catorcena. */
+export interface DestinoRD {
+  group_key: string;
+  sucursal: string;
+  project_code: string;
+  project_name: string | null;
+  department_code: string;
+  department_name: string | null;
+  valid_from: string;
+  period_no: number | null;
+  note: string | null;
+  created_at: string;
+  created_by_name: string | null;
+  /** Por qué Kepler la rechazaría por el año del presupuesto, o null. */
+  otro_ano: string | null;
+}
+
+export interface DestinosRD {
+  pay_date: string;
+  destinos: DestinoRD[];
+  nombres: { proyectos: Record<string, string>; departamentos: Record<string, string> };
+}
+
+export interface CatalogoDestinoRD {
+  sucursal: string;
+  pay_date: string;
+  proyectos: { codigo: string; nombre: string; de_otro_ano?: string }[];
+  departamentos: { codigo: string; nombre: string }[];
+}
+
+/** `[RD.C2.5]` Por qué difiere un renglón. Los mismos códigos que el CHECK de la base. */
+export type MotivoDiferenciaRD =
+  'rounding' | 'other_deduction' | 'different_person' | 'not_in_suite' | 'typing_error' | 'suite_error' | 'other';
+
+/** `[RD.C2.5]` El cotejo guardado de una catorcena: la pareja vigente de cada solicitud y cada explicación vigente. */
+export interface CotejoRD {
+  parejas: { group_key: string; proof_id: string | null; created_at: string; created_by_name: string | null }[];
+  explicaciones: ExplicacionRD[];
+}
+export interface ExplicacionRD {
+  group_key: string; row_key: string; route_code: string | null; proof_id: string | null; line_no: number | null;
+  /** Los montos con los que se explicó, sin impuestos. Si hoy son otros, la explicación ya no vale. */
+  suite_amount: number | string | null; typed_amount: number | string | null;
+  reason_code: MotivoDiferenciaRD | null; note: string | null; created_at: string; created_by_name: string | null;
+}
+/** `[RD.C1.6]` Una revisión de Prevención. Los totales son los que se revisaron, sin impuestos. */
+export interface RevisionRD {
+  id: string;
+  run_id: string;
+  verdict: 'visto_bueno' | 'devuelta';
+  note: string | null;
+  total_a_pagar: number | null;
+  total_neto: number | null;
+  created_at: string;
+  created_by: string;
+  created_by_name: string | null;
+}
+export interface RevisionDeCorridaRD {
+  run_id: string;
+  run_status: string;
+  /** La última revisión de ESTA corrida; null = nadie la ha revisado. */
+  vigente: RevisionRD | null;
+  /** Las de toda la catorcena, la más nueva primero (las de corridas anteriores traen otro run_id). */
+  historial: RevisionRD[];
+}
+
 export interface CommissionRunDetail {
   id: string; status: string; total_subtotal: string | number; total_venta: string | number;
   total_comision: string | number; total_a_pagar: string | number;
