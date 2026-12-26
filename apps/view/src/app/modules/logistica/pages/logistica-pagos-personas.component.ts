@@ -484,7 +484,7 @@ export class LogisticaPagosPersonasComponent {
     this.errorPagos.set(null);
     this.api.getPagosCatorcena({ desde: corte.desde, hasta: corte.hasta }).subscribe({
       next: (p) => this.pagos.set(p),
-      error: (e) => { this.pagos.set(null); this.errorPagos.set(!e?.status ? 'no hubo respuesta del servidor' : e.status === 403 ? 'tu usuario no tiene permiso para verlo' : 'error ' + e.status); },
+      error: (e) => { this.pagos.set(null); this.errorPagos.set(!e?.status ? 'no hubo respuesta del servidor' : e.status === 403 ? 'tu usuario no tiene permiso para verlo' : e?.error?.message ?? 'error ' + e.status); },
     });
   }
 

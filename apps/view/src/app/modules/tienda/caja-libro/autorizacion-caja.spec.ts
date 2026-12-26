@@ -19,7 +19,7 @@ function almacen() {
 async function escena(desfaseCaja = 0) {
   const t = await crearLlave(), alm = almacen();
   const llaves: LlavesGuardadas = {
-    warehouse_code: '04', hay_pin: false, generated_at: new Date(AHORA).toISOString(), desfase_ms: desfaseCaja,
+    warehouse_code: '04', hay_pin: false, generated_at: new Date(AHORA).toISOString(), data_as_of: new Date(AHORA).toISOString(), desfase_ms: desfaseCaja,
     llaves: [{ key_code: t.key_code, public_key: t.publica, username: 'ANA', nombre: 'Ana Ruiz' }],
   };
   const codigo = (ms = AHORA) => firmarCodigo({ key_code: t.key_code, privada: t.privada, desfase_ms: 0 }, ms);
