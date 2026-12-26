@@ -58,6 +58,11 @@ import { ComprasService } from '../compras.service';
             {{ etapaLabel[e] }} <b>{{ (data()?.resumen?.por_etapa?.[e] ?? 0) | number }}</b>
           </button>
         }
+        @if (deOtro().length || fEtapa() === 'de_otro') {
+          <button type="button" class="fl-chip" [class.fl-on]="fEtapa() === 'de_otro'" [attr.aria-pressed]="fEtapa() === 'de_otro'" (click)="fEtapa.set('de_otro')">
+            <span class="pi pi-exclamation-triangle fl-warn" aria-hidden="true"></span> Llegó de otro proveedor <b>{{ deOtro().length | number }}</b>
+          </button>
+        }
       </div>
 
       <p-table [value]="filas()" [loading]="loading()" dataKey="id" [expandedRowKeys]="expandidas"
@@ -105,7 +110,11 @@ import { ComprasService } from '../compras.service';
                 <span class="fl-muted">{{ e.primera_fecha | date:'dd/MM' }}</span>
                 @if (e.surtido_pct !== null) { <span [class]="surtidoCls(e.surtido_pct)"> {{ e.surtido_pct }}%</span> }
                 @if (e.n > 1) { <span class="fl-muted"> · {{ e.n }}</span> }
-              } @else { <span class="fl-muted">—</span> }
+              } @else if (!r.entrada_de_otro) { <span class="fl-muted">—</span> }
+              @if (r.entrada_de_otro; as o) {
+                <div class="fl-otro"><span class="pi pi-exclamation-triangle" aria-hidden="true"></span> Llegó de {{ o.proveedores.join(' y ') }}
+                  <span class="fl-muted">{{ o.primera_fecha | date:'dd/MM' }}</span></div>
+              }
             </td>
             <td class="fl-r">
               @if (r.oc) { <span [class.fl-bad]="r.negados > 0">{{ r.negados | number }}</span> } @else { <span class="fl-muted">—</span> }
@@ -200,6 +209,7 @@ import { ComprasService } from '../compras.service';
     .fl-ok { color: var(--ok-fg); font-weight: 600; }
     .fl-warn { color: var(--warn-fg); font-weight: 600; }
     .fl-bad { color: var(--bad-fg); font-weight: 600; }
+    .fl-otro { color: var(--warn-soft-fg); font-weight: 600; }
     .fl-exp { width: 2rem; }
     .fl-tog { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
       border: 0; border-radius: var(--r-sm, 8px); background: transparent; color: var(--text-muted); cursor: pointer; }
@@ -233,7 +243,7 @@ export class ComprasFlujoComponent implements OnInit {
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
   readonly sucOpts = signal<{ label: string; value: string }[]>([]);
-  readonly fEtapa = signal<FlujoEtapa | ''>('');
+  readonly fEtapa = signal<FlujoEtapa | 'de_otro' | ''>('');
   readonly etapas = FLUJO_ETAPAS;
   readonly etapaLabel = FLUJO_ETAPA_LABEL;
   /** Filas abiertas del detalle (lo maneja p-table por `dataKey`). */
@@ -251,8 +261,11 @@ export class ComprasFlujoComponent implements OnInit {
   readonly filas = computed<FlujoRequisicionDto[]>(() => {
     const f = this.fEtapa();
     const rs = this.data()?.requisiciones ?? [];
+    if (f === 'de_otro') return this.deOtro();
     return f ? rs.filter((r) => r.etapa === f) : rs;
   });
+  /** `[PQ.203]` Se pidió a un proveedor y entregó otro. */
+  readonly deOtro = computed(() => (this.data()?.requisiciones ?? []).filter((r) => !!r.entrada_de_otro));
   readonly negados = computed(() => this.data()?.negados_recurrentes ?? []);
 
   readonly kpis = computed<MetricStripItem[]>(() => {

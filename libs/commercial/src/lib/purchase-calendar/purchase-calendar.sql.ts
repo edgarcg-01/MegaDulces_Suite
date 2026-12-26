@@ -127,24 +127,29 @@ SELECT rc.supplier_id::text AS supplier_id,
  * Cuenta: requisición de COMPRA (sin almacén origen), en cualquier estado menos `draft` y `cancelled`, el día en que se
  * creó (hora de México), en la sucursal destino de cada renglón de compra (sin destino, la que emite). La clave del
  * proveedor es la de su ficha; `supplier_id` viaja para casar con la ficha de Pedido que resolvió la regla (R5).
+ * `[PQ.203]` D63: si el renglón se le compró a otro proveedor que el de su línea, atiende TAMBIÉN la regla de la línea.
+ * Por `to_jsonb`: la columna llega con su migración, después que este código.
  * Bindings con nombre: `:hoy`, `:desde`, `:codes` (claves de Kepler) y `:fichas` (ids de ficha de Pedido).
  */
 export const SQL_REQUISICIONES_SUITE = `
 WITH req AS (
-  SELECT DISTINCT pr.supplier_id::text AS supplier_id,
+  SELECT DISTINCT q.supplier_id::text AS supplier_id,
          nullif(btrim(s.code), '') AS supplier_code,
          (${branchKeySql('dw')}) AS plaza,
          (pr.created_at AT TIME ZONE 'America/Mexico_City')::date AS fecha
     FROM commercial.purchase_requisitions pr
     JOIN commercial.purchase_requisition_lines l ON l.tenant_id = pr.tenant_id AND l.requisition_id = pr.id
     JOIN commercial.warehouses dw ON dw.tenant_id = pr.tenant_id AND dw.id = COALESCE(l.destination_warehouse_id, pr.warehouse_id)
-    LEFT JOIN catalog.suppliers s ON s.tenant_id = pr.tenant_id AND s.id = pr.supplier_id
+    CROSS JOIN LATERAL (SELECT pr.supplier_id
+                        UNION SELECT (to_jsonb(l) ->> 'line_supplier_id')::uuid
+                               WHERE to_jsonb(l) ->> 'line_supplier_id' IS NOT NULL) q
+    LEFT JOIN catalog.suppliers s ON s.tenant_id = pr.tenant_id AND s.id = q.supplier_id
    WHERE pr.tenant_id = current_tenant_id()
      AND pr.source_warehouse_id IS NULL
      AND l.source_warehouse_id IS NULL
      AND pr.estado NOT IN ('draft', 'cancelled')
      AND (pr.created_at AT TIME ZONE 'America/Mexico_City')::date BETWEEN :desde::date AND :hoy::date
-     AND (s.code = ANY(:codes::text[]) OR pr.supplier_id::text = ANY(:fichas::text[]))
+     AND (s.code = ANY(:codes::text[]) OR q.supplier_id::text = ANY(:fichas::text[]))
 )
 SELECT supplier_id, supplier_code, plaza,
        array_agg(DISTINCT fecha::text) AS fechas,

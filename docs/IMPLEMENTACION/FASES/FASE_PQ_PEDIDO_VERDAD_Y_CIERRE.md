@@ -3240,7 +3240,7 @@ no calcula la diferencia con la cantidad nueva.
 
 ---
 
-## 23. Comprarle a quien de verdad entrega: la línea no es el proveedor → `[PQ.203]` (2026-12-23) ⬜
+## 23. Comprarle a quien de verdad entrega: la línea no es el proveedor → `[PQ.203]` (2026-12-23) 🔨
 
 **El problema (Francisco, 2026-12-23):** hay líneas que llegan por un proveedor distinto. `CD012` (Polietilenos
 del Centro, la marca Reyma) y `CA022` (Abarrotes) se cotizan y se le compran al mejor postor. La mesa de Pedido toma la
@@ -3272,7 +3272,7 @@ FICHA: Comprarle a quien de verdad entrega
 6. Heredado:   ver §23.3.
 7. Decisiones: D57–D66 firmadas por Edgar el 2026-12-23. Ver §23.4.
 8. Rebanadas:  ver §23.5.
-9. Pruebas:    ver §23.6. La fecha del simulacro sigue sin fijarse: va antes de encender R1.
+9. Pruebas:    ver §23.6. El simulacro es la semana del 24-dic, en una copia (§23.7): va antes de encender R1.
 ```
 
 ### 23.2 De dónde sale cada dato — medido en prod, sólo lectura, 2026-12-23
@@ -3409,12 +3409,78 @@ Contra base real en el CI, con el rol de la app; el costo esperado sale de la en
 **Escala:** los 162 productos de las dos líneas en las 9 sucursales. **Escritura en Kepler:** ensayo con ROLLBACK antes de la
 primera orden real. **Simulacro:** un comprador arma un pedido de cada línea, y quien recibe lo revisa.
 
+**Avance de R1 (2026-12-24, 🔨, en local y sin subir):** la lectura de entradas (`comprar-a.lectura.ts`), las reglas de D59, D61 y D66
+(`comprar-a.ts`) y la migración `20261224123413`, que no enciende ninguna línea. Probados los escenarios 2, 3, 5, 6, 8, 15, 18, 19 y 20 en su
+regla; los demás son de la API y la pantalla.
+Precisiones: «sin entradas» es sin entradas en 12 meses, y un 16 % arriba se toma como aumento de precio si se repite en otras dos entradas.
+
+**Medido con datos reales (2026-12-24, producción, sólo lectura):** la lectura de las dos líneas tarda 0.3 s; la primera versión, sobre las
+vistas, tardaba 12 s. Antes de filtrar lo interno, las dos versiones daban los mismos 2,852 renglones.
+
+| Línea | Productos | Con propuesta | Sin entradas en 12 meses | Costo «por revisar» |
+|---|---:|---:|---:|---:|
+| `CD012` | 113 | 81, ninguno a la línea | 32 | 13, todos de la entrada `01/0001015` |
+| `CA022` | 154 | 96, cinco a la línea | 58 | 2 |
+
+- **Las entradas internas no cuentan.** La carga inicial de una sucursal se captura a nombre de la empresa (`CL005`), y salía como proveedor
+  en 23 productos. Se reconoce por el RFC del emisor, en la entrada o en la ficha del proveedor.
+- **Freno nuevo, precisa D61:** si todas las demás entradas del año quedan a 3 veces o más, el costo está en otra unidad y queda «por
+  revisar». Un producto cae ahí.
+- **Lo que ese freno no ve:** un producto con una sola entrada en el año no tiene con qué compararse (pasa con la 95506, capturada por caja).
+  La API lo compara además contra el costo que ya usa la mesa, y donde esa sucursal no tiene costo, contra el de las otras.
+
+**C2, el servidor (2026-12-24, 🔨, en local y sin subir):** `comprar-a.repo.ts`, `comprar-a.service.ts` y `comprar-a.controller.ts`
+(`commercial/replenishment/buy-from`): qué se ofrece por renglón y qué línea está encendida. Sin la migración, o con la línea apagada, todo
+sale como hoy.
+- **Al generar**, el costo lo pone el servidor. Rechaza el renglón sin proveedor elegido, el encabezado que no coincide, al proveedor sin
+  alta en esa sucursal, la clave que ahí es de otra empresa y un costo a más de 1 % del de su entrada. Un costo capturado sólo se acepta si el
+  de la entrada está «por revisar».
+- **Después**, refrescar costos, la vigencia y la ficha usan el costo del elegido. «Ya está en Kepler» busca a nombre del elegido y de la
+  línea, y el Calendario cuenta la compra a los dos (D63).
+- **Probado** en una base local con el rol de la app: escenarios 1, 3 a 11, 13, 15 y 16, y 15 roturas a propósito, todas detectadas.
+- **Medido en producción, sólo lectura:** sin la migración, «ya está en Kepler» dio lo mismo en 15 de 15 requisiciones y el Calendario en sus
+  863 filas. Las dos líneas en las 9 sucursales tardan 1.2 s.
+- **No medido:** el arranque de la API y el CI completo; nada visto en pantalla.
+
+**C3, la pantalla (2026-12-24, 🔨, en local y sin subir):** sólo en las líneas encendidas.
+- **Pedido:** «Se le compra a» en el desglose y en «Requisición en armado», con el costo por caja y la entrada de donde sale. «Comprar todo
+  … a» cambia la orden completa y pregunta antes de reemplazar lo elegido por producto. Sin proveedor o sin costo no se genera: se abre la
+  requisición con lo que falta primero. PDF, XLSX y borrador llevan al elegido.
+- **Parámetros por proveedor:** la casilla «Elegir a quién comprar» enciende la línea.
+- **Pedido típico:** lo que se compra a otro no cuenta para el de la línea, y del elegido no se compara (R3).
+- **Probado:** escenarios 1, 3, 5, 8, 15, 16 y 17 en la pantalla, y 15 roturas a propósito, todas detectadas (una no lo era y se agregó su prueba).
+- **Miré** la vista compilada con datos de ejemplo a 1440×900 (claro y oscuro), 750×832 y 390×844: nada se sale de la pantalla y lo que se
+  manda lleva el proveedor y el costo elegidos. **No miré** la pantalla con la API real, el PDF impreso ni su uso por un comprador.
+
+**Escenario 14, el aviso en el seguimiento (2026-12-24, 🔨, en local y sin subir):** en la pestaña «Flujo» de Pedido, la requisición cuya
+mercancía entró a nombre de otro proveedor dice «Llegó de …» con la fecha, y tiene su filtro. Vale para todas las líneas, no sólo las encendidas.
+- **Cuándo avisa:** la entrada cita la orden, es de otro proveedor, no es anterior y al menos la mitad de sus productos vienen en la orden. Lo
+  último hace falta porque Kepler a veces liga una entrada ajena con el mismo folio.
+- **Cambia un conteo:** esas requisiciones pasan de «En OC, sin entrada» a «Con entrada»; no cuentan como surtido. Medido en producción, sólo
+  lectura, 90 días: «Con entrada» 394 → 427 y «En OC, sin entrada» 180 → 147. Son 33, y en ninguna había además entrada del proveedor pedido.
+- **Lo que no ve:** una entrada que no cita la orden. Y se mira en Pedido porque de «Órdenes abiertas» la orden sale al recibirse.
+- **Miré** la pestaña con datos de ejemplo en los mismos tres tamaños y en oscuro. En 750 y en 390 el «Llegó de …» queda a la derecha de la tabla
+  y hay que desplazarla; el filtro y el detalle de la fila sí se ven.
+
+Confirmado por Edgar el 2026-12-24 (sí a los cinco, contestado a Francisco por mensaje):
+1. El freno de «otra unidad» se agregó a D61 después de la firma.
+2. Enciende y apaga una línea quien tenga `COMPRAS_REQUISICIONES_AUTORIZAR`.
+3. Lo que pide una sucursal por Autoabasto sigue saliendo a la línea.
+4. Una orden tecleada en Kepler al proveedor real todavía no cuenta para la línea en el Calendario.
+5. El asistente no puede pedir productos de una línea encendida: hay que elegir en la mesa.
+
+**Otras líneas donde llega otro nombre (Edgar, 2026-12-24):** en las cuatro que más se repiten fuera de las dos líneas de R1 es el mismo
+proveedor con otra razón social: dos usan varias, una cambió de nombre y otra se fusionó. No hay a quién elegir, así que no se encienden.
+«Llegó de …» también las señala, porque compara la clave de Kepler y no la empresa.
+
 ### 23.7 Firma
 
 ✅ **Firmada por Edgar el 2026-12-23:** «sí a todo» a D57–D66, contestado a Francisco por mensaje. Autoriza empezar **R0** (sólo
 lectura). R1 sale después del 5-ene, al terminar el inventario de la 02, y lo que R0 no haya medido la sigue frenando (§23.2).
 
-**Sigue abierto:** la fecha del simulacro, y la clave con que Compras capturó a los dos proveedores que faltan (§23.4).
+**Simulacro:** Edgar pidió hacerlo la semana del 24-dic. Es en una copia: R1 sigue saliendo a producción después del 5-ene (D65).
+
+**Sigue abierto:** el día y el comprador del simulacro, y la clave con que Compras capturó a los dos proveedores que faltan (§23.4).
 
 ---
 
@@ -3422,6 +3488,10 @@ lectura). R1 sale después del 5-ene, al terminar el inventario de la 02, y lo q
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-24 | **§23 `[PQ.203]`**: Edgar confirma los cinco puntos de §23.6 y pide el simulacro esta semana | Edgar, por Francisco |
+| 2026-12-24 | **§23 `[PQ.203]` R1 C2, C3 y escenario 14**: el servidor, la pantalla de «Se le compra a» y el aviso en «Flujo», en local. Falta la API real y el simulacro | sesión de Francisco |
+| 2026-12-24 | **§23 `[PQ.203]` R1 medida con datos reales**: fuera las entradas internas, freno por costo en otra unidad, y la lectura pasa de 12 s a 0.3 s | sesión de Francisco |
+| 2026-12-24 | **§23 `[PQ.203]` R1 empezada**: lectura, reglas y migración, en local; sin API ni pantalla | sesión de Francisco |
 | 2026-12-24 | **§23 `[PQ.203]` corrección**: la entrada con el costo 16 % arriba no se capturó mal; coincide al centavo con su factura. Las decisiones firmadas no cambian | sesión de Francisco |
 | 2026-12-23 | **§23 `[PQ.203]` R0 medida**: el costo con IVA está en una sola entrada de `CD012`; las dos líneas tienen regla en el Calendario; las órdenes al proveedor real se teclean a mano. Dos escenarios nuevos (19 y 20) | sesión de Francisco |
 | 2026-12-23 | **§23 `[PQ.203]` firmada**: Edgar contestó «sí a todo» a D57–D66. Sigue R0, sólo lectura; R1, después del 5-ene. Sin código todavía | Edgar, por Francisco |
