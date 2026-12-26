@@ -34,6 +34,7 @@
 /ops/                                     @edgarcg-01
 /Dockerfile*                              @edgarcg-01
 /scripts/hooks/                           @edgarcg-01
+/scripts/auto-merge.js                    @edgarcg-01
 /.claude/settings.json                    @edgarcg-01
 
 # Reglas y diseño

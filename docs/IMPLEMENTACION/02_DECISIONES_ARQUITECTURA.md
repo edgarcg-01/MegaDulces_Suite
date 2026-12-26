@@ -5479,11 +5479,17 @@ Medido del 9 al 24 de diciembre de 2026:
   de diciembre, 59 de 184 commits de los devs tocaron esas zonas. El dueño por omisión (`*`) se quita: con él, exigir la
   aprobación en GitHub la pediría en todos los PR. Nadie recibe acceso al servidor: las migraciones las aplica Edgar, y un
   error se deshace con un PR que lo revierte.
+- **D7.** El auto-merge queda preparado y apagado (2026-12-26). Son dos reglas de GitHub sobre `main`, que maneja
+  `scripts/auto-merge.js`: una exige PR, seis jobs en verde y la aprobación de Edgar en lo de `CODEOWNERS`; la otra, la veda,
+  no deja mergear a nadie más que a quien administra el repo. Lo activa el dev en su PR y no un workflow, porque lo que
+  mergea el `GITHUB_TOKEN` no dispara el CI de `main` y no se sellaría. No exige Caja ni las Pantallas del inventario,
+  que Edgar sacó del sello el 2026-12-16 porque dan rojo o verde con el mismo código. El script se niega a encender si
+  `main` no está en verde: en los últimos 40 PR, `Lint & test` no pasó en ninguno.
 
 ### Pendiente de decidir
 
-- Que GitHub exija la aprobación de D6 y que `Lint & test` esté en verde para mergear. Hoy D6 se cumple a mano.
-- Que `Lint & test` frene el sello, y encender el auto-merge. Hoy los dos están apagados.
+- Cuándo encender D7. Al encenderlo se prueba con dos PR: uno de una zona de `CODEOWNERS`, que debe esperar, y uno que no.
+- Que `Lint & test` frene el sello.
 - Quién es dueño de PQ y de PGP, y quién sube cada escalón de Kepler.
 
 ### Alternativas rechazadas

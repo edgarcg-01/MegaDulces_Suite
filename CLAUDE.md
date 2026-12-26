@@ -42,7 +42,7 @@ git worktree remove .claude/worktrees/<tema> && git branch -D <tema>            
   checkout principal. Tampoco se copia el `.env`. Nunca `git add -A`, `--amend`, `--no-verify` ni `git stash` a secas.
   *Cifra: un commit sin pathspec borró 4,887 archivos.*
 - **Todo entra por PR contra `main`, también lo de Edgar**: uno por sesión, no por commit, y nunca apilado sobre otra
-  rama, porque ahí no corre el CI. Lo urgente que pide Edgar puede ir directo a `main`. El auto-merge está apagado.
+  rama, porque ahí no corre el CI. Lo urgente que pide Edgar puede ir directo a `main`. El auto-merge está apagado (`node scripts/auto-merge.js`).
 - **Cada dev mergea su PR** con todos los jobs en verde (menos Caja). Si toca un archivo de [`CODEOWNERS`](.github/CODEOWNERS)
   (migraciones, Kepler, permisos, CI, `ops/`), espera la aprobación de Edgar. ⛔ Mergear es desplegar: en veda no se mergea.
 - **PR chico:** arriba de 400 líneas sin contar pruebas, se parte o el PR dice por qué no.

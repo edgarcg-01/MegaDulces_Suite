@@ -251,6 +251,9 @@ git worktree remove .claude/worktrees/<tema> && git branch -D <tema>
 - **Quién mergea.** Desde el 2026-12-29, cada dev mergea **su** PR cuando todos los jobs están en verde (menos
   `Caja General · base real`). Si toca un archivo de [`CODEOWNERS`](.github/CODEOWNERS), espera la aprobación de Edgar. GitHub
   todavía no lo exige: se cumple a mano. Claude pide confirmación antes de cada push, PR o merge.
+- **Auto-merge: preparado y apagado.** `node scripts/auto-merge.js` dice cómo está. Cuando Edgar lo encienda, en tu PR corres
+  `gh pr merge <n> --auto --squash` y GitHub lo mergea en cuanto pasen los jobs que exige y, si toca `CODEOWNERS`, Edgar lo
+  apruebe. Desde ese día ya no se puede empujar directo a `main`. No espera a las Pantallas del inventario: ésas las miras tú.
 - **Mergear es desplegar.** Quien mergea se queda hasta ver su commit en `/api/health`. En veda no se mergea nada.
 - **Si algo salió mal**, se abre un PR que revierte el commit y pasa por el mismo CI. Si no puede esperar, se le avisa a Edgar.
 - **Migraciones:** las aplica Edgar en producción. Una pendiente puede frenar el despliegue de todos, así que se le avisa al abrir el PR.
