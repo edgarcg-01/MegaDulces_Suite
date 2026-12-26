@@ -333,3 +333,48 @@ Escribir sin eso sería afirmar en Kepler un día de venta que nadie midió — 
 
 Lo que sí destraba de inmediato es **D3**: que los depósitos de prueba de §7 se hagan y las tiendas empiecen a
 depositar con la referencia. Es una orden de operación, no una rebanada de código.
+
+### 9.3 El patrón del depósito, banco por banco (medido el 2026-12-26, a pedido de Edgar)
+
+Edgar preguntó si en los depósitos que ya existen hay **alguna referencia que diga de qué sucursal es**. Se buscó sobre
+los 1,439 depósitos en efectivo de diciembre y sobre los 1,451 casados a `U-A-5` de 60 días, mirando el concepto
+COMPLETO y la columna `reference` de la línea cruda.
+
+⚠️ **Primero, un defecto del instrumento, corregido.** Las lecturas del 24-dic cortaban el concepto a 26–30
+caracteres y mostraban colas como `REF0 NSC2026…`. El concepto completo de Banorte es
+`DEP.EFECTIVO REF0 NSC20261202000000005260IDND8956`: lo que parecía ruido eran **tres campos distintos**. Un texto
+truncado no es el texto.
+
+**Dónde pone cada banco lo que teclea quien deposita, y si llega algo:**
+
+| Banco | Depósitos (dic) | Campo donde iría la referencia | Qué llega hoy |
+|---|---:|---|---|
+| SANTANDER | 488 | `reference` de la línea; el concepto es sólo «DEPOSITO EN EFECTIVO» / «… ATM» | 364 de 488 con `reference`, 214 valores distintos: **folios correlativos del banco**. Si el campo acepta lo tecleado, **sólo lo dice un depósito de prueba** (§7). |
+| BBVA | 399 | `reference` de la línea; el concepto trae `PRACTIC/******<cuenta>` | 391 de 399, 285 valores distintos: correlativos. Mismo pendiente que Santander. |
+| BANORTE | 369 | **`REF` dentro del concepto** | **183 de 191 llegan en `REF0`** — el campo existe y trae un **cero**. Sólo 8 traen algo. |
+| BBAJIO | 142 | **texto libre después del importe** | **9 depósitos en 120 días** (`C2017`, `C2022`, `C2023`), todos en BB 506. No es un hábito. |
+| BANAMEX | 41 | **`Referencia Númerica:` y `Referencia Alfanúmerica:`**, con nombre propio en el concepto | **las dos vacías en 41 de 41**. |
+
+⭐ **El hallazgo que cambia la conversación: el campo existe y llega vacío.** Banamex hasta lo trae rotulado y en
+blanco; Banorte manda un `0`. DEF1 **no necesita que ningún banco cambie nada** — necesita que quien deposita teclee.
+Lo que queda abierto es si en Santander y BBVA (el 62 % del volumen) lo tecleado aterriza en `reference` o se pierde:
+eso no se deduce leyendo, lo contesta el depósito de prueba de §7.
+
+**⛔ Y la respuesta a la pregunta de Edgar es NO: la plaza del banco no identifica la tienda.** Los bancos sí traen de
+dónde salió el depósito —Banamex `Sucursal: 434`, Banorte `IDND8956`, BanBajío los últimos 5 dígitos del `Recibo #`,
+Banorte a veces la plaza en texto («GUADALAJARA»)—, pero esa señal es casi la misma que la cuenta:
+
+| Predictor de la sucursal de Kepler | Acierto sobre 1,451 depósitos casados |
+|---|---:|
+| Piso: adivinar siempre la sucursal más frecuente | 25.4 % |
+| La cuenta bancaria sola | 60.4 % |
+| La cuenta **+ la plaza del banco** | **63.1 %** (+2.7 puntos) |
+
+⚠️ El 63.1 % está **inflado**: el dominante se eligió sobre el mismo conjunto con el que se mide, así que en datos
+nuevos daría menos. Aun así inflado, queda muy lejos del **≥ 98 %** que exige el criterio de `[CB.101.4]`. `IDND`
+parecía fuerte por sí solo (88.9 % en 280 depósitos) pero tiene **dos valores** que calcan las dos cuentas de Banorte:
+no es información nueva.
+
+**Lo que esto cierra y lo que abre.** Cierra la idea de deducir la tienda del texto que el banco ya manda: no está.
+Abre una pregunta más barata que construir nada — **si el campo vacío de Santander y BBVA acepta lo que se teclea en
+ventanilla**, porque entre los dos son 887 de los 1,439 depósitos del mes.
