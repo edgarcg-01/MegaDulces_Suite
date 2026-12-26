@@ -114,7 +114,11 @@ describe('AJE-2a · ninguna ruta sin candado', () => {
     // `@RequirePermissions(SUPERVISAR)` como abrir (sólo dice si el inventario real está encendido en esa sucursal), y
     // `PUT real/:warehouseId`, con `@RequirePermissions(HABILITAR_REAL)` (enciende o apaga el interruptor). Ninguna
     // revela teórico ni cantidades (prueba en inventario-real.it.spec.ts).
-    expect(RUTAS.length).toBe(42);
+    // `[ICR.PB.8]` 42 → 44 (cambio de esta prueba autorizado por Edgar): `GET :id/aisles` (pasillos del folio y cuántos
+    // anaqueles tiene cada uno), con SUPERVISAR o ASIGNAR + `@SupervisorDelFolioPuede()` como `GET :id/assignments`; y `POST :id/assignments/aisles`
+    // (equipos por pasillo), con `@RequirePermissions(ASIGNAR)` + `@SupervisorDelFolioPuede()` como `POST :id/assignments`.
+    // Ninguna revela teórico, productos ni cantidades.
+    expect(RUTAS.length).toBe(44);
   });
 
   it.each(RUTAS.map((r) => [`${r.metodo} /${r.ruta}`, r] as const))(
@@ -165,6 +169,8 @@ describe('AJE-2a · quién abre cada puerta, congelado', () => {
     ['Get', ':id/interruptions', /COMMERCIAL_INVENTORY_SUPERVISAR/],
     ['Post', ':id/assignments', /COMMERCIAL_INVENTORY_ASIGNAR/],
     ['Post', ':id/assignments/reservation', /COMMERCIAL_INVENTORY_ASIGNAR/],
+    ['Get', ':id/aisles', /RequireAnyPermission\(\s*Permission\.COMMERCIAL_INVENTORY_SUPERVISAR,\s*Permission\.COMMERCIAL_INVENTORY_ASIGNAR/],
+    ['Post', ':id/assignments/aisles', /COMMERCIAL_INVENTORY_ASIGNAR/],
     ['Post', ':id/cut', /COMMERCIAL_INVENTORY_SUPERVISAR/],
     ['Post', ':id/seal', /ContarOAsignadoGuard/],
     ['Get', ':id/captain', /COMMERCIAL_INVENTORY_ASIGNAR/],

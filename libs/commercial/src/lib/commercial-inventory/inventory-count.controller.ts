@@ -415,6 +415,7 @@ export class InventoryCountController {
   }
 
   /** `[ICR.PB.8]` Los pasillos que reparte el folio, con sus anaqueles. */
+  @SupervisorDelFolioPuede()
   @Get(':id/aisles')
   @RequireAnyPermission(
     Permission.COMMERCIAL_INVENTORY_SUPERVISAR,
