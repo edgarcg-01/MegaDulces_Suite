@@ -113,6 +113,9 @@ cuando entre el arreglo.
 
 ## 2 · Bajar (pull) sobre un árbol que no es tuyo
 
+> Desde ADR-138 cada sesión trabaja en su worktree, y ahí basta `git fetch origin && git merge origin/main`. Esta sección
+> vale para el checkout compartido mientras tenga trabajo de otras sesiones.
+
 ⛔ **El checkout es compartido por ~8 sesiones.** Un `git merge` que pisa archivos vivos de
 otra sesión destruye trabajo que nadie commiteó.
 
@@ -163,7 +166,7 @@ const { generar, DOCS } = require('<repo>/scripts/docs-indices.js');
 filas para 252 secciones**. Regenerar no sólo resuelve el choque: repara eso.
 
 ⭐ **La numeración choca más de lo que parece** — cuatro veces en una semana (ADR-098,
-GOTCHAS §85, ONBOARDING §8.0b, GOTCHAS §90). Antes de insertar, medí el máximo real:
+GOTCHAS §85, el protocolo del PR, GOTCHAS §90). Antes de insertar, medí el máximo real:
 
 ```bash
 grep -oE '^## [0-9]+\.' docs/GOTCHAS.md | tr -d '#. ' | sort -n | tail -1
@@ -486,7 +489,8 @@ acuerdo.
 
 - ⛔ **Nada de compilar ni levantar el backend en local.** Compila el CI; se verifica leyendo
   prod. Un `tsc --noEmit` acotado es la única excepción, y no emite nada.
-- ⛔ **Nada de ramas ni worktrees.** Se trabaja sobre `main` en el checkout compartido.
+- ⛔ **Una sesión, un worktree, un PR** (ADR-138, 2026-12-24; reemplaza «nada de ramas ni worktrees»). El checkout
+  compartido no se edita. Los comandos están en `CLAUDE.md`, «El carril».
 - ⛔ **Nada de Python.** Un `python - <<EOF` mal formado no falla: espera `stdin` para siempre.
 - ⛔ **`git commit -- <rutas>`**, nunca `git add -A`, nunca `--amend`.
 - ⭐ **Lo que no se pudo medir se DECLARA** — nunca se dibuja como cero ni como verde.

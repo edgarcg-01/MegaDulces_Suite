@@ -5442,3 +5442,58 @@ usan herramientas armadas a mano y no pueden cruzar áreas ni contestar el «por
 - ⚠️ El costo por pregunta **no está medido**; lo mide la bitácora de PAS.4.3 y lo acota D3 desde la primera pregunta.
 - ⚠️ Una pregunta seria tarda minutos, como hoy en Claude Code.
 - Los datos que se mandan a Anthropic son los mismos que ya manda Claude Code desde la laptop.
+
+---
+
+## ADR-138 — Una sesión, un worktree, un PR; y la Suite escribe en Kepler por default
+
+**Fecha:** 2026-12-24 · **Estado:** 🧪 aprobado por Edgar en la conversación (*«sí, arranca con las pruebas rojas y el
+CLAUDE.md»*); entra en vigor al llegar a `main` · **Item:** `[MET.PRECEDENTE.21]` · **Reemplaza:** «se trabaja sobre
+`main` en el checkout compartido» (Edgar, 2026-10-08 y 2026-10-12) y el texto de la ley 7 de ADR-134 · **Conserva:** el
+número de las 16 leyes y de los 11 «Nunca»
+
+### Contexto
+
+Medido del 9 al 24 de diciembre de 2026:
+
+- `Lint & test` pasó 45 corridas seguidas en rojo en `main`. No frena nada, y GitHub marcaba algunas como «success».
+- El checkout compartido estaba 183 commits atrás, con 286 archivos modificados y 38 stashes.
+- `CLAUDE.md`, `ONBOARDING.md`, `CLAUDE_ONBOARDING.md` y `TEAM_WORKING_MODEL.md` pedían carriles distintos: uno
+  prohibía las ramas, otro prohibía empujar a `main` y otro pedía levantar la API en local.
+- 13 de los 32 tipos de escritura en Kepler estaban apagados en todas las sucursales.
+
+### Decisión
+
+- **D1.** Cada sesión trabaja en su worktree, dentro de `.claude/worktrees/`, y entra por un PR. Vale también para
+  Edgar; lo urgente que él pide puede ir directo a `main`. El worktree y la rama se borran en cuanto el PR entra.
+- **D2.** Con `main` en rojo sólo entra el arreglo. `Caja General · base real` queda fuera de esta cuenta, por decisión
+  de Edgar.
+- **D3.** `CLAUDE.md` baja a menos de 150 líneas: los «Nunca», el carril, cómo se trabaja y el índice de las leyes. El
+  texto y la cifra de las leyes 1 a 8 y 11 a 14 pasan a `.claude/rules/`, que se carga al tocar ese código.
+- **D4.** Ley 7: lo que se hace en la Suite, la Suite lo escribe en Kepler. Cada escritura nace con su cancelación, su
+  interruptor, su tope y su bitácora, y se enciende por escalera.
+- **D5.** `ONBOARDING.md` es el único documento de llegada. Reemplaza a `CLAUDE_ONBOARDING.md` y a
+  `TEAM_WORKING_MODEL.md`. Su §8.0b pasa íntegra a `docs/PROTOCOLO_DEL_PR.md`, con la misma numeración.
+
+### Pendiente de decidir
+
+- Que `Lint & test` frene el sello, y el auto-merge con lo delicado (migraciones, Kepler, permisos y CI) esperando el
+  visto de Edgar. Hoy los dos están apagados.
+- Quién es dueño de PQ y de PGP, y quién sube cada escalón de Kepler.
+
+### Alternativas rechazadas
+
+- **Seguir en el árbol único con más disciplina.** Ya se intentó desde octubre, y es lo que se midió arriba.
+- **Worktrees con `node_modules` enlazado y copia del `.env`.** Borrar uno ya destruyó las dependencias de todas las
+  sesiones, y cada copia del `.env` es otra puerta a producción.
+- **Quitar del `CLAUDE.md` las leyes sin dejar su renglón.** Una regla por carpeta no se carga si la sesión no abre esa
+  carpeta, y cientos de lugares citan las leyes por número.
+
+### Consecuencias
+
+- ✅ Cada sesión carga menos texto fijo, y lo de una capa llega cuando se toca.
+- ⚠️ Al planear sin abrir código, las leyes por capa no se cargan solas: `CLAUDE.md` pide leerlas a mano.
+- ⚠️ Volver a los worktrees trae de vuelta el riesgo que los quitó: 14 ramas y 4 worktrees abandonados en octubre. Hoy
+  sólo lo cuidan una regla y el barredor semanal de ramas; falta el script que los limpie.
+- ⚠️ Lo que hoy vive sin commit en el checkout compartido es de otras sesiones. No se toca hasta que cada una lo saque.
+- 🔄 Reversible: el texto anterior está íntegro en git, antes del commit de este ADR.

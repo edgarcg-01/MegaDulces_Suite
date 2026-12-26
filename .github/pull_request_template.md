@@ -1,6 +1,6 @@
 <!--
   Plantilla de PR. Borrá lo que no aplique, pero NO borres el checklist:
-  esas casillas son las reglas que ya nos costaron caro (ver ONBOARDING.md §6).
+  esas casillas son las reglas que ya nos costaron caro (ver CLAUDE.md).
 -->
 
 ## Qué hace este PR
@@ -22,7 +22,7 @@
 
 ---
 
-## Antes de pedir revisión (protocolo — `ONBOARDING.md` §8.0b)
+## Antes de pedir revisión (protocolo — `docs/PROTOCOLO_DEL_PR.md`)
 
 - [ ] **Este PR apunta a `main`** (no a otra rama de feature; no hay PR apilados). Si dependía de otro, esperé a que se fusionara.
 - [ ] **Fusioné/rebasé `origin/main` hoy** y **volví a correr** build + tests de lo afectado después (0 commits de atraso).

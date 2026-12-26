@@ -332,3 +332,27 @@ consejo; lo que frena es un candado.
 25. **Con gente operando, no se interviene por fuera del sistema**: ni datos, ni papeles, ni estados cambiados por la API o la base. Se usa una acción del sistema o se ensaya antes en una copia. *Cifra: el 8-dic, cambiar por la API a tres contadores a recontadores descartó sus capturas, canceló 136 recuentos y le abrió el folio a una persona ajena (E13, E14).*
 26. **Al montar algo nuevo sobre una pieza existente, se listan los comportamientos que hereda y se prueba la combinación.** *Cifra: 5 errores del 8-dic vivían en la frontera (el folio de prueba del 2-dic contra el candado del 6-dic; el «modo abierto» de junio debajo del 13+13; la precaptura en dos tiempos sobre la siembra de un tiempo).* El detalle, error por error: [el proceso detrás de cada error](docs/IMPLEMENTACION/FASES/FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md#el-proceso-detrás-de-cada-error).
 
+
+---
+
+## 2026-12-24 — El carril cambia y las leyes por capa salen a `.claude/rules/` (ADR-138)
+
+Ninguna ley ni «Nunca» cambió de número. Lo que cambió:
+
+| Antes | Ahora |
+|---|---|
+| Leyes 1 a 8, texto y cifra | [`.claude/rules/leyes-servidor.md`](../.claude/rules/leyes-servidor.md); en `CLAUDE.md` queda su renglón |
+| Leyes 11 a 14, texto y cifra | [`.claude/rules/leyes-interfaz.md`](../.claude/rules/leyes-interfaz.md); en `CLAUDE.md` queda su renglón |
+| «Nunca» 8 · crear ramas o worktrees | «Nunca» 8 · editar en el checkout compartido, o dejar vivos una rama o un worktree ya entregados |
+| Ley 7 · cada frontera tiene contrato | Sigue completa, dentro de la nueva ley 7: lo que se hace en la Suite, la Suite lo escribe en Kepler |
+| `docs/CLAUDE_ONBOARDING.md` | [`ONBOARDING.md`](../ONBOARDING.md) §7 |
+| `docs/TEAM_WORKING_MODEL.md` | [`ONBOARDING.md`](../ONBOARDING.md) §8 y §8.2 |
+| `ONBOARDING.md` §8.0b | [`PROTOCOLO_DEL_PR.md`](PROTOCOLO_DEL_PR.md), íntegro y con la misma numeración |
+
+**El texto anterior de la ley 7:** «**Cada frontera tiene contrato**: entre módulos, sólo por lo que el módulo publica;
+con el ERP, ContPAQi o el banco, por una capa que traduce y no decide. Escribir afuera exige interruptor y ensayo. —
+*74 claves de cliente son dos clientes distintos según la base.*»
+
+**El texto anterior del «Nunca» 8:** «**Crear ramas o worktrees.** Se trabaja sobre `main`, en el checkout compartido,
+commiteando con pathspec.» Nació el 2026-10-12 por 14 ramas y 4 worktrees abandonados; por eso el nuevo exige borrarlos
+en cuanto el PR entra.
