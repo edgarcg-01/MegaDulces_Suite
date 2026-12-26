@@ -378,3 +378,77 @@ no es información nueva.
 **Lo que esto cierra y lo que abre.** Cierra la idea de deducir la tienda del texto que el banco ya manda: no está.
 Abre una pregunta más barata que construir nada — **si el campo vacío de Santander y BBVA acepta lo que se teclea en
 ventanilla**, porque entre los dos son 887 de los 1,439 depósitos del mes.
+
+### 9.4 El formato de la referencia, y qué cobra Santander (2026-12-26)
+
+#### ⚠️ «Santander cobra por referencia»: es verdad, pero son DOS cosas distintas
+
+Los tarifarios públicos de Santander México sí cobran el referenciado, y el precio cambia por paquete: la hoja BEI
+3/2026 pone **$20.00** por operación adicional de «Concentración - Recepción de Pagos (Depósito y Pago Referenciado)»;
+Tarifas Banca Empresas, **$14.00**; los paquetes PYMES (Enlace), **$12.00** de depósito referenciado adicional. Son
+cargos **adicionales**: cada paquete incluye un volumen y lo que pasa se cobra aparte.
+
+⛔ **Pero eso es el PRODUCTO contratado, no el acto de escribir un número en la ficha de ventanilla.** Son dos cosas:
+
+| | Qué es | Cuesta |
+|---|---|---|
+| Servicio «Depósito Referenciado» | Producto de concentración que se contrata: el banco identifica el pago con la referencia que nosotros definimos y la entrega en el archivo | $12 a $20 por operación adicional, según paquete |
+| **Lo que DEF1 necesita** | Que quien deposita escriba el número en la ficha, y que ese texto llegue a la descarga | **nada, si el campo ya viaja** |
+
+**Medido en lo que Santander ya nos cobra** (90 días, cargos de las cuatro cuentas): aparecen `ADMINISTRACION RENTA`,
+`COBRO IVA`, `I V A POR COMISION`, `RENTA TERMINAL PUNTO DE VENTA` y `CUOTA AFILIACION TPV`. **Ningún cargo de
+depósito o pago referenciado**: hoy el servicio no está contratado. Si se contratara sólo para el efectivo, el techo
+serían los 488 depósitos de Santander de diciembre × $12–$20 = **$5,856 a $9,760 al mes**, antes de descontar lo que
+el paquete ya incluya.
+
+⭐ **Por eso el depósito de prueba de §7 vale más que una cotización:** si el número tecleado en ventanilla aparece en
+la descarga, DEF1 sale en **cero pesos** y no hace falta contratar nada. Si no aparece, recién ahí la pregunta es
+cuánto cuesta el producto. El orden correcto es probar primero.
+
+#### El formato: `SSMMDDV`, siete dígitos
+
+**Restricciones medidas**, no supuestas, sobre los valores de `reference` de diciembre:
+
+| Banco | Largo observado | ¿Sólo dígitos? |
+|---|---|---|
+| **BANORTE** | **4 a 7** — el techo más bajo | 471 de 471 |
+| BANAMEX | 8 exacto | 89 de 89 |
+| SANTANDER | 7 a 12 | 446 de 461 |
+| BBVA | 2 a 15 | 885 de 1,048 |
+| BBAJIO | 10 a 13 | 244 de 244 |
+
+⚠️ Es el largo de lo que **el banco** manda hoy, no el límite del campo de captura; pero es la mejor evidencia que
+hay sin probar. Mandan dos cosas: **Banorte no pasa de 7**, y el mínimo común denominador es **numérico** (Banamex
+separa «Referencia Númerica» de «Alfanúmerica»; si el formato es sólo dígitos, entra en las dos).
+
+```
+  S S M M D D V      ← 7 dígitos, sólo números
+  │ │ │ │ │ │ └── dígito verificador (Luhn de los 6 anteriores)
+  │ │ │ │ └─┴──── día de la VENTA (no el del depósito)
+  │ │ └─┴──────── mes de la VENTA
+  └─┴──────────── clave de la tienda (01 a 08)
+```
+
+**La tabla para la venta del 11 de diciembre**, una por tienda: `01` → `0112110` · `02` → `0212118` ·
+`03` → `0312116` · `04` → `0412114` · `05` → `0512111` · `06` → `0612119` · `07` → `0712117` · `08` → `0812115`.
+La misma tienda 06 en días seguidos: 11-dic `0612119`, 12-dic `0612127`, 13-dic `0612135`, 24-dic `0612242`,
+5-ene `0601054`.
+
+**Por qué el verificador, medido:**
+
+| Control | 6 dígitos (`SSMMDD`, lo firmado) | 7 dígitos (`SSMMDDV`) |
+|---|---|---|
+| Falsos positivos sobre los 2,555 renglones de ingreso de diciembre | **0** (de 1,290 cadenas de 6 dígitos) | **0** (de 1,187 cadenas de 7) |
+| Dedazo de **un** dígito | pasa como otra llave **válida** | **54 de 54 atrapados (100 %)** |
+| Transposición de dos dígitos vecinos | pasa | **4 de 4 atrapadas** |
+
+⛔ **El verificador no se pide por el falso positivo** —los dos formatos dan cero contra el ruido real del banco—
+**sino por el dedazo.** Con 6 dígitos, teclear `061212` en vez de `061211` manda el dinero al corte del día siguiente:
+una llave perfectamente válida, apuntando al día equivocado. Es el error silencioso de `[CB.62.45]`, y acá lo comete
+quien deposita, no el programa. Con el verificador, ese dedazo no es llave y el depósito queda visible como «sin
+referencia», que es la falla barata.
+
+**D7 · Qué formato se adopta** (para Edgar): (a) **RECOMENDADA**, `SSMMDDV` de 7 dígitos — cuesta cambiar
+`efectivo-tienda.llave.ts` y sus pruebas, que es trabajo chico, y cierra el dedazo; (b) `SSMMDD` de 6, que es lo ya
+firmado en DEF1 y ya construido, aceptando que un error de tecleo aplique al día equivocado sin que nada avise.
+⛔ Se decide **antes** de avisar a las tiendas: cambiar el formato después de enseñárselo cuesta más que elegirlo hoy.
