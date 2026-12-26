@@ -2788,6 +2788,14 @@ export const routes: Routes = [
         canDeactivate: [unsavedChangesGuard]
       },
       {
+        // `[CB.132.3]` Con qué número deposita la tienda el efectivo de un día de venta (`SSMMDDV`).
+        // Llave propia, NO la del arqueo: la referencia también la ven Finanzas y Tesorería, que no
+        // tienen `STORE_ARQUEO_VER` (medido en prod el 2026-12-26). Sólo lee.
+        path: 'deposito',
+        loadComponent: () => import('./modules/tienda/pages/tienda-deposito.component').then(m => m.TiendaDepositoComponent),
+        canActivate: [permissionGuard(Permission.STORE_DEPOSITO_REFERENCIA_VER)]
+      },
+      {
         path: 'arqueos',
         loadComponent: () => import('./modules/tienda/pages/tienda-arqueo-historial.component').then(m => m.TiendaArqueoHistorialComponent),
         // SM.33 — Supervision: el historial por cajera no es de la cajera.

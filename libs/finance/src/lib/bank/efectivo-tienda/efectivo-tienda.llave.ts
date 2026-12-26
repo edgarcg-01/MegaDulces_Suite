@@ -3,14 +3,21 @@ import type { CanalEfectivoDto, LlaveEfectivoDto } from '@megadulces/contracts';
 /**
  * `[CB.132.1]` — **La llave del efectivo de tienda: leerla de un renglón del banco.** Puro, sin base.
  *
- * DEF1 (a), firmada por Edgar el 2026-12-10: la tienda deposita el efectivo de su venta con la referencia de seis dígitos
- * `SSMMDD` —clave de sucursal, mes y día **de la venta**—. Anexo CB-EF §5 y §7.
+ * DEF1 (a), firmada por Edgar el 2026-12-10, y **D7, firmada el 2026-12-26**: la tienda deposita el efectivo de su venta
+ * con la referencia de **siete** dígitos `SSMMDDV` —clave de sucursal, mes y día **de la venta**, y un dígito verificador
+ * (Luhn de los seis anteriores)—. Anexo CB-EF §5, §7 y §9.4.
  *
- * ⛔ **Por qué es tan estricto.** Los renglones del banco ya traen números de seis dígitos que no son llave (la referencia
- * del propio banco en Banorte, folios de Practicaja). La llave vale sólo si los seis dígitos van solos (sin otro dígito
- * pegado), la sucursal existe, la fecha existe y cae de 0 a `VENTANA_LLAVE_DIAS` días antes del depósito. Control negativo
- * medido el 2026-12-10: en los 2,198 renglones de depósito en efectivo del 1-oct al 10-dic, **cero** dan una llave por
- * casualidad. Si un renglón trae dos llaves distintas, no se elige ninguna.
+ * ⛔ **Por qué es tan estricto.** Los renglones del banco ya traen números que no son llave (la referencia del propio
+ * banco en Banorte, folios de Practicaja, el `Recibo #` de BanBajío). La llave vale sólo si los siete dígitos van solos
+ * (sin otro dígito pegado), **el verificador cuadra**, la sucursal existe, la fecha existe y cae de 0 a
+ * `VENTANA_LLAVE_DIAS` días antes del depósito. Si un renglón trae dos llaves distintas, no se elige ninguna.
+ *
+ * ⭐ **Qué agrega el verificador, medido el 2026-12-26 (§9.4).** No el falso positivo: contra los 2,555 renglones de
+ * ingreso de diciembre, seis dígitos y siete dan **cero** llaves por casualidad (1,290 cadenas de 6 y 1,187 de 7). Lo
+ * que ataja es el **dedazo de quien deposita**: con seis, teclear `061212` en vez de `061211` es otra llave perfectamente
+ * válida que aplica el dinero al corte del día siguiente —el error silencioso de `[CB.62.45]`—. Con el verificador, los
+ * 54 errores de un dígito y las 4 transposiciones de vecinos dejan de ser llave, y el depósito queda visible como «sin
+ * referencia», que es la falla barata.
  */
 
 /**
@@ -19,7 +26,37 @@ import type { CanalEfectivoDto, LlaveEfectivoDto } from '@megadulces/contracts';
  */
 export const VENTANA_LLAVE_DIAS = 7;
 
-const SEIS_DIGITOS = /(?<!\d)(\d{6})(?!\d)/g;
+const SIETE_DIGITOS = /(?<!\d)(\d{7})(?!\d)/g;
+
+/**
+ * El dígito verificador de los seis de la llave: **Luhn**, el mismo de las tarjetas. Se eligió porque atrapa el 100 % de
+ * los errores de un dígito y todas las transposiciones de vecinos, y se calcula a mano en una libreta si hace falta.
+ */
+export function digitoVerificador(seis: string): number {
+  let suma = 0;
+  let doble = true; // el dígito más a la derecha de los seis es el primero que se dobla
+  for (let i = seis.length - 1; i >= 0; i--) {
+    let d = Number(seis[i]);
+    if (doble) {
+      d *= 2;
+      if (d > 9) d -= 9;
+    }
+    suma += d;
+    doble = !doble;
+  }
+  return (10 - (suma % 10)) % 10;
+}
+
+/**
+ * La referencia que la tienda teclea al depositar: `SSMMDDV`. Una sola pieza la arma y la lee (ley 9), así que el
+ * cartel de la tienda, la pantalla y el lector no pueden decir cosas distintas.
+ *
+ * @param sucursal clave de dos dígitos de la tienda · @param diaVenta `YYYY-MM-DD` del día que se vendió
+ */
+export function referenciaDeTienda(sucursal: string, diaVenta: string): string {
+  const seis = `${sucursal}${diaVenta.slice(5, 7)}${diaVenta.slice(8, 10)}`;
+  return `${seis}${digitoVerificador(seis)}`;
+}
 
 const diasEntre = (a: string, b: string): number =>
   Math.round((Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86_400_000);
@@ -45,15 +82,17 @@ function diaDeVenta(mm: number, dd: number, fechaDeposito: string): string | nul
 export function leerLlave(textos: readonly (string | null | undefined)[], fechaDeposito: string, sucursales: ReadonlySet<string>): LlaveEfectivoDto | null {
   const halladas = new Map<string, LlaveEfectivoDto>();
   for (const texto of textos) {
-    for (const m of String(texto ?? '').matchAll(SEIS_DIGITOS)) {
-      const seis = m[1];
+    for (const m of String(texto ?? '').matchAll(SIETE_DIGITOS)) {
+      const siete = m[1];
+      const seis = siete.slice(0, 6);
+      if (Number(siete[6]) !== digitoVerificador(seis)) continue; // un dedazo no es llave
       const sucursal = seis.slice(0, 2);
       if (!sucursales.has(sucursal)) continue;
       const dia = diaDeVenta(Number(seis.slice(2, 4)), Number(seis.slice(4, 6)), fechaDeposito);
       if (!dia) continue;
       const atras = diasEntre(fechaDeposito, dia);
       if (atras < 0 || atras > VENTANA_LLAVE_DIAS) continue;
-      halladas.set(`${sucursal}|${dia}`, { sucursal, dia_venta: dia, texto: seis });
+      halladas.set(`${sucursal}|${dia}`, { sucursal, dia_venta: dia, texto: siete });
     }
   }
   return halladas.size === 1 ? [...halladas.values()][0] : null;

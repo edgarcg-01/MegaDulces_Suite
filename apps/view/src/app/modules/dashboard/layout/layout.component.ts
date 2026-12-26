@@ -773,6 +773,9 @@ export class LayoutComponent implements OnInit, OnDestroy {
         // item no le aparecería en el menú, que es el mismo defecto que tuvo Caducidades.
         { label: 'Lista de faltantes', icon: 'pi pi-flag',    route: '/tienda/faltantes', permission: Permission.STORE_STOCKOUT_VER,
           anyOf: [Permission.STORE_STOCKOUT_VER, Permission.STORE_STOCKOUT_CAPTURAR], movil: 4 },
+        // `[CB.132.3]` Con qué número deposita la tienda el efectivo de un día de venta. Va en Operación y en la
+        // barra del celular: se abre con el dinero en la mano, de camino al banco, no desde una computadora.
+        { label: 'Depósito de efectivo', icon: 'pi pi-wallet', route: '/tienda/deposito', permission: Permission.STORE_DEPOSITO_REFERENCIA_VER, movil: 5 },
       ],
     },
     {

@@ -343,6 +343,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // [MKT.18] Pestaña del arqueo: la cajera escribe quién vendió cada ticket con promoción.
           { id: 'store-arqueo-promos', label: 'Promociones vendidas (quién vendió)', route: '/tienda/arqueo/promociones', view: [Permission.STORE_ARQUEO_CAPTURAR], manage: [Permission.STORE_ARQUEO_CAPTURAR] },
           { id: 'store-arqueo', label: 'Arqueo ciego de caja', route: '/tienda/arqueo', view: [Permission.STORE_ARQUEO_VER], manage: [Permission.STORE_ARQUEO_CAPTURAR, Permission.STORE_ARQUEO_RUTA_CAPTURAR, Permission.STORE_ARQUEO_SIN_CAJA_CAPTURAR] },
+          // `[CB.132.3]` Con qué número deposita la tienda el efectivo de un día de venta. Sólo lee.
+          { id: 'store-deposito', label: 'Referencia de depósito', route: '/tienda/deposito', view: [Permission.STORE_DEPOSITO_REFERENCIA_VER], manage: [] },
           { id: 'store-caducidades', label: 'Control de Caducidades', route: '/tienda/caducidades', view: [Permission.COMMERCIAL_EXPIRY_VER], manage: [Permission.COMMERCIAL_EXPIRY_CAPTURAR] },
           { id: 'store-analytics', label: 'Análisis de ventas', route: '/tienda/analisis-semanal', view: [Permission.STORE_ANALYTICS_VER], manage: [] },
           { id: 'store-price-check', label: 'Verificador de precios', route: '/tienda/verificador', view: [Permission.STORE_PRICE_CHECK_VER], manage: [] },
