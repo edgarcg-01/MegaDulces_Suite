@@ -355,10 +355,21 @@ truncado no es el texto.
 | BBAJIO | 142 | **texto libre después del importe** | **9 depósitos en 120 días** (`C2017`, `C2022`, `C2023`), todos en BB 506. No es un hábito. |
 | BANAMEX | 41 | **`Referencia Númerica:` y `Referencia Alfanúmerica:`**, con nombre propio en el concepto | **las dos vacías en 41 de 41**. |
 
-⭐ **El hallazgo que cambia la conversación: el campo existe y llega vacío.** Banamex hasta lo trae rotulado y en
-blanco; Banorte manda un `0`. DEF1 **no necesita que ningún banco cambie nada** — necesita que quien deposita teclee.
-Lo que queda abierto es si en Santander y BBVA (el 62 % del volumen) lo tecleado aterriza en `reference` o se pierde:
-eso no se deduce leyendo, lo contesta el depósito de prueba de §7.
+⭐ **El hallazgo que cambia la conversación: el campo existe en los cinco bancos.** Lo que no se puede afirmar es que
+llegue libre. **Sólo Banorte tiene un campo aparte para lo que teclea quien deposita** (`REF` dentro del concepto), y
+ahí llega un `0`. En los otros cuatro, el único campo de referencia **lo ocupa el propio banco con su folio**: Banamex
+lo trae rotulado y en blanco, pero Santander, BBVA y BanBajío lo llenan ellos. DEF1 **no necesita que ningún banco
+cambie nada**, pero **tampoco está probado que lo tecleado sobreviva el viaje en cuatro de los cinco** — eso no se
+deduce leyendo, lo contesta el depósito de prueba de §7, y por eso §11 lo pide **por banco**, no sólo en dos.
+
+> ⛔ **Corrección del 2026-12-26, misma tarde.** Este párrafo decía «el campo existe y **llega vacío**», y de ahí
+> salían «el campo vacío de Santander y BBVA» de §9.3 y «los dos bancos donde falta probar» del reporte a Edgar. Es
+> falso para tres de los cinco: medido sobre los 1,483 depósitos en efectivo de diciembre (filtro
+> `EFECTIVO|PRACTICAJA|VENTANILLA`), `reference` llega **lleno** en 364 de 488 en Santander, 391 de 399 en BBVA y 186
+> de 186 en BanBajío, siempre con folios del banco (`000000174632`, `0000000000C2004`, `10073039351`). La tabla de
+> arriba ya lo decía bien en su columna «Qué llega hoy»; la que mentía era la frase destacada, que es la que se cita.
+> Y en Banorte, con este recorte: **364 de 369 traen `REF0`** y 5 traen un número de 11 dígitos (`REF27003346065`),
+> que por su largo no es efectivo de tienda.
 
 **⛔ Y la respuesta a la pregunta de Edgar es NO: la plaza del banco no identifica la tienda.** Los bancos sí traen de
 dónde salió el depósito —Banamex `Sucursal: 434`, Banorte `IDND8956`, BanBajío los últimos 5 dígitos del `Recibo #`,
@@ -537,3 +548,42 @@ un archivo **sin seguimiento** de otra sesión con dos `@media` en px. No se toc
 **Falta para que sirva:** la migración tiene que aplicarse en prod — **sin ella la pantalla no existe para nadie**— y
 hay veda de inventarios del 26 al 28, así que la ventana real es del **29 en adelante**. Y sigue pendiente lo de §7: que
 alguien deposite de prueba en Santander y BBVA para confirmar que el número viaja en la descarga.
+
+---
+
+## §11 · El aviso a Tesorería (2026-12-26)
+
+**El aviso, listo para enviar:** [`AVISO_TESORERIA_REFERENCIA_DEPOSITO_2026-12-26.md`](AVISO_TESORERIA_REFERENCIA_DEPOSITO_2026-12-26.md).
+Lo pidió Edgar; lo manda él, porque esta sesión no tiene conector de correo autorizado.
+
+**Qué pide, en ese orden.** Primero, **un depósito de prueba por banco** —los cinco, no dos—, con lo que hay que
+anotar de cada uno (dónde se tecleó y cómo se llama ese campo, si el banco lo rechazó, foto del comprobante) y la
+pregunta para el ejecutivo: si lo tecleado aparece en el estado de cuenta que descargamos. Después, el formato
+`SSMMDDV`, los dos dígitos de cada tienda y **la tabla del sáb 26-dic al lun 11-ene**, una columna por tienda, para el
+cartel de cada caja mientras la pantalla no esté arriba.
+
+⭐ **Por qué la prueba va primero, y por banco.** Por la corrección de §9.3: el campo de referencia **no llega vacío**
+en cuatro de los cinco bancos, lo ocupa el folio del banco. Pedirle a ocho tiendas que anoten un número todos los días
+antes de saber si sobrevive el viaje sería trabajo perdido, y lo que se pierde con él es la confianza en el siguiente
+pedido. El aviso declara además que **hoy no se aplica nada**: el sistema sólo lee, el escritor de `[CB.132.2]` no
+existe, así que la prueba no mueve ningún saldo ni ningún corte.
+
+**Las 136 referencias de la tabla las generó `referenciaDeTienda()`**, la misma pieza que usan la pantalla y el lector
+(ley 9): no se calcularon a mano. Control: 136 de 136 distintas, todas de siete dígitos, y `06` + `2026-12-24` =
+`0612242`, el mismo valor firmado en §9.4.
+
+⛔ **Un defecto que se cazó releyendo, no compilando:** la primera versión de la tabla traía **los días de la semana
+corridos uno** («vie 26 dic» por «sáb 26 dic»). Nadie busca un renglón por su fecha: lo busca por «lo del lunes». Un
+cartel así habría producido exactamente el error que el dígito de control **no** puede atrapar — el renglón del día
+equivocado, copiado completo y bien. Los 17 días se regeneraron con `Intl.DateTimeFormat` en `America/Mexico_City` y
+se verificaron contra la salida de la función.
+
+**⚠️ A quién llega, medido en prod el 2026-12-26.** El rol `tesoreria` tiene **una persona y cero entradas a la Suite
+en 30 días**. Quien va al banco son los **29 cajeros** (25 activos, los 29 con tienda asignada) y los **10 encargados
+de tienda** (8 activos). Un aviso que llegue sólo al rol que Edgar nombró no llega a nadie que deposite: por eso el
+documento va dirigido a Tesorería **con copia a los encargados de las ocho tiendas**, y conviene confirmar por fuera
+de la Suite quién recibe hoy el correo de Tesorería.
+
+**Lo que el aviso deja abierto a propósito:** qué número se anota cuando **un depósito junta la venta de varios días**.
+Medido en §9.2: la persona aplica a un solo día de venta en el 97.3 % de los casos, pero el 2.7 % existe y no está
+decidido. El aviso pide avisar antes en vez de adivinar.
