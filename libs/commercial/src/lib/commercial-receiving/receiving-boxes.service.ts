@@ -265,6 +265,34 @@ export class ReceivingBoxesService {
     return filas.map(conNombre).map(etiquetaDeCaja);
   }
 
+  /**
+   * `[PQ.112.13]` Las cajas vigentes de un producto recibido que dicen `de` pasan a decir `a`, cada una con su evento
+   * «caducidad_corregida» (qué decía y qué dice). Devuelve sus etiquetas nuevas; ninguna, si ya no hay cajas con esa
+   * fecha. Dentro de la transacción de quien llama, que ya revisó el alcance, el permiso y la fecha.
+   */
+  async corregirFechaDeLoRecibido(
+    trx: Knex,
+    p: { tenantId: string; scanLineId: string; de: string | null; a: string | null; motivo: string; quien: string },
+  ): Promise<EtiquetaCajaRecepcion[]> {
+    const { rows } = await trx.raw(
+      `UPDATE commercial.receiving_boxes SET caducidad = ?::date, updated_by = ?, updated_at = now()
+        WHERE scan_line_id = ? AND estado = 'vigente' AND caducidad IS NOT DISTINCT FROM ?::date
+       RETURNING ${COLS}`,
+      [p.a, p.quien, p.scanLineId, p.de],
+    );
+    const filas = (rows as FilaCaja[]).sort((x, y) => x.consecutivo - y.consecutivo);
+    if (filas.length) {
+      await trx('commercial.receiving_box_events').insert(
+        filas.map((f) => ({
+          tenant_id: p.tenantId, box_id: f.id, evento: 'caducidad_corregida',
+          antes: JSON.stringify({ caducidad: p.de }), despues: JSON.stringify({ caducidad: p.a }),
+          motivo: p.motivo, created_by: p.quien,
+        })),
+      );
+    }
+    return filas.map(conNombre).map(etiquetaDeCaja);
+  }
+
   /** `POST commercial/receiving/boxes/:numero/expiry` — corrige la caducidad y devuelve la etiqueta nueva. */
   async corregirCaducidad(numero: string, body: CorregirCaducidadRequest): Promise<CajaConEtiquetaResponse> {
     const n = this.numero(numero);

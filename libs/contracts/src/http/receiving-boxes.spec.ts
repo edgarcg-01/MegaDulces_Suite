@@ -65,7 +65,7 @@ describe('etiquetaDeCaja [PQ.112.12]', () => {
       caducidad: 'AGO 27',
       recepcion: 'DIC 26',
       fecha: fechaKepler('2026-12-14T18:00:00Z'),
-      contenido: '40 PZA',
+      contenido: 'UXC 40 PZA',
       origen: 'CEDIS · OC X-A-35 0004512',
       nombre: 'PALETA DE CAJETA 40 PZ CON CHILE Y TAMARINDO SURTIDA',
     });
@@ -88,7 +88,7 @@ describe('etiquetaDeCaja [PQ.112.12]', () => {
   });
 
   it('por kilo: la cantidad conserva su fracción', () => {
-    expect(etiquetaDeCaja({ ...caja, uxc: 2.5, unidad_base: 'KG' }).contenido).toBe('2.5 KG');
+    expect(etiquetaDeCaja({ ...caja, uxc: 2.5, unidad_base: 'KG' }).contenido).toBe('UXC 2.5 KG');
   });
 });
 

@@ -10,6 +10,14 @@
 
 ## [Unreleased]
 
+### Fixed — Andén › Recibir compra: la fecha se escribe y se corrige sin volver a pasar las cajas (PQ.112.13 · 2026-12-24)
+- La caducidad se teclea («08/27», o con día) y queda anotada con el último número.
+- Si la fecha se anotó mal, antes de guardar la pantalla pregunta si las cajas ya escaneadas también cambian, y sin contestar no guarda; ya guardado, «Corregir fecha» en «Lo recibido» la cambia y saca las etiquetas nuevas. Antes había que anular las cajas y volver a pasarlas.
+- El producto que no trae código de barras se toca en la lista de la orden, y «Sumar caja» cuenta cada una. El que no tiene caja confirmada en Kepler pide el total que llegó; antes no se podía guardar, y ahora cuenta como recibido en la lista.
+- Si el lector dispara con el cursor en la fecha o en las piezas, la caja se cuenta y el código ya no se escribe como cantidad.
+- La etiqueta de caja dice «UXC 15 PAQ» en lugar de «15 PAQ».
+- Internal: `POST commercial/receiving/oc/received/:id/expiry`, con la regla de anular (lo de otra persona, sólo quien supervisa; con la recepción cerrada, ya no), y `GET commercial/receiving/oc/:folio/product`. Sin migración.
+
 ### Fixed — Compras › Vale de entrada: se avisa cuando la orden se hizo después de la factura (PQ.112.5 N2.4 · 2026-12-23)
 - Al contestar de qué producto o de cuál orden es, cada opción dice cuántos días después de la factura se hizo la orden. El resumen lo pone hasta arriba, con sus productos, para revisar que no sea un pedido nuevo que todavía no llega.
 - «Ver la factura» la abre a un lado, leída de su XML, con sus conceptos, impuestos y total, sin perder lo contestado. Antes sólo se podía bajar el XML.

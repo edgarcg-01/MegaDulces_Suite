@@ -8,7 +8,7 @@
  * X-A-40, y la comparación (E2c) cruza lo recibido aquí contra ella.
  */
 import { WAREHOUSE_DISPLAY_ORDER } from './warehouse-order.contract';
-import { MAX_CAJAS_POR_ENVIO, type CajaPedida, type CajaRegistrada, type EtiquetaCajaRecepcion } from './receiving-boxes.contract';
+import { MAX_CAJAS_POR_ENVIO, mesCorto, type CajaPedida, type CajaRegistrada, type EtiquetaCajaRecepcion } from './receiving-boxes.contract';
 
 /**
  * DR12 (Edgar, 2026-12-15): **hasta 10 cajas se escanea cada una**; con más de 10 se puede teclear el total.
@@ -114,6 +114,10 @@ export interface ProductoDeLaOc {
   unidad_pedida: string;
   /** Cajas vigentes recibidas de este producto en esta OC. */
   cajas_recibidas: number;
+  /** Lo recibido sin caja, en `unidad_base`. Hay productos que sólo se reciben así (Kepler no dice cuánto trae su caja). */
+  sueltas_recibidas: number;
+  /** En qué unidad van las sueltas (`PZA`, `PAQ`); null si no se ha recibido nada. */
+  unidad_base: string | null;
   /** Kilos recibidos (sólo si va por kilo). */
   kilos_recibidos: number | null;
 }
@@ -231,6 +235,31 @@ export interface EtiquetasDeLoRecibidoResponse {
   pcs_imprimiendo: number;
 }
 
+/**
+ * `POST commercial/receiving/oc/received/:id/expiry` — la fecha de un producto ya guardado se anotó mal (Padre Hidalgo,
+ * 2026-12-24: había que anular las cajas y volver a pasarlas). Cambia las cajas vigentes que dicen `de` y devuelve SUS
+ * etiquetas nuevas. Un producto con dos fechas se corrige una fecha a la vez: la otra no se toca.
+ */
+export interface CorregirFechaDeLoRecibidoRequest {
+  /** La fecha que dicen hoy las cajas: `AAAA-MM-DD`, o `null` si quedaron sin caducidad. */
+  de: string | null;
+  /** La correcta: `AAAA-MM-DD`, o `null` si el producto no trae. */
+  a: string | null;
+  /** Una por toque: la PC que lo pidió no imprime las etiquetas dos veces. */
+  request_key: string;
+}
+
+/** Lo que está mal en la corrección, en palabras para el andén, o `null`. Igual en la pantalla y en el servidor. */
+export function validarCorreccionDeFecha(b: Partial<CorregirFechaDeLoRecibidoRequest> | null | undefined): string | null {
+  if (!b || b.de === undefined || b.a === undefined) return 'Falta la fecha.';
+  if (b.de !== null && mesCorto(b.de) == null) return 'La fecha anterior no es una fecha.';
+  if (b.a !== null && mesCorto(b.a) == null) return 'La fecha nueva no es una fecha.';
+  if (b.de === b.a) return 'Es la misma fecha.';
+  const llave = String(b.request_key ?? '').trim();
+  if (!llave || llave.length > 100) return 'Falta la llave del envío.';
+  return null;
+}
+
 /** `[PQ.112.13]` E2b — lo que el servidor manda a la PC de la persona al guardar un producto (evento `etiquetas`). */
 export interface EtiquetasParaLaPc {
   /** La llave del envío: la PC imprime una vez por llave. */
@@ -259,6 +288,11 @@ export function validarRecibido(b: Partial<RegistrarRecibidoRequest> | null | un
   }
   const sueltas = b.sueltas == null ? 0 : Number(b.sueltas);
   if (!Number.isFinite(sueltas) || sueltas < 0) return 'Las piezas sueltas no pueden ser negativas.';
+  // El lector escribe donde esté el foco: su código no es una cantidad.
+  if (sueltas >= 10_000 && [b.sku, b.codigo_escaneado].some((c) => String(c ?? '').trim() === String(sueltas))) {
+    return `${sueltas} es el código del producto, no la cantidad: escribe cuántas llegaron.`;
+  }
+  if (sueltas >= 1_000_000) return 'Son demasiadas piezas para un envío: revisa la cantidad.';
   let kilos: number | null = null;
   if (b.kilos != null) {
     const k = leerKilos(b.kilos);
@@ -286,6 +320,12 @@ export const MAX_RENGLONES_RECIBIDOS = 200;
  */
 export const MINUTOS_RECIBIENDO = 120;
 
+/** Cuántas cajas vigentes de un renglón dicen cada caducidad (`null`: sin caducidad). */
+export interface CajasConFecha {
+  caducidad: string | null;
+  cajas: number;
+}
+
 /** Un renglón de lo recibido en una OC: qué, quién y cuándo. Lo anulado también vuelve (no se borra nada). */
 export interface RenglonRecibido {
   id: string;
@@ -294,7 +334,11 @@ export interface RenglonRecibido {
   fuera_de_oc: boolean;
   /** Las cajas VIGENTES de este renglón. */
   cajas: number;
+  /** Esas mismas cajas por su caducidad, la más próxima primero: suman `cajas`. */
+  caducidades: CajasConFecha[];
   sueltas: number;
+  /** En qué unidad van las sueltas (`PZA`, `PAQ`). */
+  unidad_base: string;
   kilos: number | null;
   estado: 'vigente' | 'anulada';
   recibido_por: string;
@@ -302,7 +346,7 @@ export interface RenglonRecibido {
   recibido_at: string;
   anulada_por: string | null;
   anulada_motivo: string | null;
-  /** Quien pide puede anularlo: lo registró él, o supervisa la recepción. */
+  /** Quien pide puede anularlo o corregir su fecha: lo registró esa persona, o supervisa la recepción. */
   puede_anular: boolean;
 }
 

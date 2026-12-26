@@ -8,10 +8,13 @@ import {
   MINUTOS_RECIBIENDO,
   mesCorto,
   sucursalesParaRecibir,
+  validarCorreccionDeFecha,
   validarLiga,
   validarRecibido,
   warehouseName,
+  type CajasConFecha,
   type CajaYaRecibida,
+  type CorregirFechaDeLoRecibidoRequest,
   type LecturaEnLaOc,
   type LoRecibidoEnLaOcResponse,
   type LigarCodigoRequest,
@@ -44,6 +47,8 @@ export interface QuienPide {
 /** Cuántas OC abiertas se listan en el andén; más que eso se busca por folio. */
 export const MAX_OCS_PARA_RECIBIR = 50;
 const MAX_MOTIVO = 300;
+/** El acto ya dice por qué: no se le pide a quien recibe que lo escriba (ley 13). */
+const MOTIVO_FECHA = 'La fecha se anotó mal al recibir';
 const FOLIO = /^[0-9A-Za-z-]{1,20}$/;
 const OC_DOCTYPE = 'XA3501';
 const mismoSku = (v: string | null | undefined): string => String(v ?? "").trim().toUpperCase();
@@ -59,6 +64,15 @@ interface FilaRecibido {
   kilos: string | number | null;
   estado: 'vigente' | 'anulada';
   oc_folio?: string;
+}
+
+/** Lo vigente recibido de un producto en la OC. Las sueltas van en su unidad base. */
+interface RecibidoDeUnSku {
+  nombre: string | null;
+  cajas: number;
+  sueltas: number;
+  unidad_base: string | null;
+  kilos: number | null;
 }
 
 /**
@@ -138,12 +152,15 @@ export class RecepcionPorOcService {
       const recibido = await this.recibidoPorSku(trx, sucursal, folio);
       const productos: ProductoDeLaOc[] = renglones.map((r) => {
         const x = [...recibido.entries()].find(([sku]) => mismoSku(sku) === mismoSku(r.sku))?.[1];
-        return { sku: r.sku, nombre: r.nombre, unidad_pedida: r.unidad, cajas_recibidas: x?.cajas ?? 0, kilos_recibidos: x?.kilos ?? null };
+        return {
+          sku: r.sku, nombre: r.nombre, unidad_pedida: r.unidad,
+          cajas_recibidas: x?.cajas ?? 0, sueltas_recibidas: x?.sueltas ?? 0, unidad_base: x?.unidad_base ?? null, kilos_recibidos: x?.kilos ?? null,
+        };
       });
       const enLaOc = new Set(renglones.map((r) => mismoSku(r.sku)));
       const fuera: ProductoDeLaOc[] = [...recibido.entries()]
         .filter(([sku]) => !enLaOc.has(mismoSku(sku)))
-        .map(([sku, x]) => ({ sku, nombre: x.nombre, unidad_pedida: '', cajas_recibidas: x.cajas, kilos_recibidos: x.kilos }));
+        .map(([sku, x]) => ({ sku, nombre: x.nombre, unidad_pedida: '', cajas_recibidas: x.cajas, sueltas_recibidas: x.sueltas, unidad_base: x.unidad_base, kilos_recibidos: x.kilos }));
       return { sucursal, folio, doc_date: cabeza.doc_date, proveedor_nombre: cabeza.proveedor_nombre, productos, fuera_de_oc: fuera };
     });
   }
@@ -155,6 +172,28 @@ export class RecepcionPorOcService {
     const codigo = this.codigo(codigoRaw);
     await this.scope.assertCanRead('warehouse', sucursal, AREA_RECEPCION);
     return this.tenantKnex.run((trx) => this.leerEn(trx, sucursal, folio, codigo));
+  }
+
+  /**
+   * `GET commercial/receiving/oc/:folio/product?sucursal=&sku=` — un producto de la OC por su clave, para el que no trae
+   * código de barras (Padre Hidalgo, 2026-12-24). No pasa por `leer`: ahí se buscan los códigos, y la clave puede no
+   * estar entre ellos o ser el código de otro producto.
+   */
+  async producto(folioRaw: string, sucursalRaw: string, skuRaw: string): Promise<LecturaEnLaOc> {
+    const sucursal = this.sucursal(sucursalRaw);
+    const folio = this.folio(folioRaw);
+    await this.scope.assertCanRead('warehouse', sucursal, AREA_RECEPCION);
+    return this.tenantKnex.run(async (trx) => {
+      await this.cabeza(trx, sucursal, folio);
+      const r = (await this.renglones(trx, sucursal, folio)).find((x) => mismoSku(x.sku) === mismoSku(String(skuRaw ?? '')));
+      if (!r) throw new NotFoundException('Ese producto no viene en esta OC.');
+      const [ficha] = await this.cajas.fichas(trx, sucursal, [r.sku]);
+      if (!ficha) throw new NotFoundException(`El producto ${r.sku} no está en la ficha de ${warehouseName(sucursal) || sucursal}.`);
+      return {
+        tipo: 'producto', sku: r.sku, nombre: ficha.nombre ?? r.nombre, unidad_pedida: r.unidad || null,
+        caja: ficha.caja ?? null, unidad_base: ficha.unidad_base, liga_pendiente: false, fuera_de_oc: false,
+      };
+    });
   }
 
   /**
@@ -231,7 +270,7 @@ export class RecepcionPorOcService {
       // El mismo envío, otra vez (doble toque, red que reintenta): se devuelve lo que ya quedó.
       await trx.raw('SELECT pg_advisory_xact_lock(hashtext(?))', [`pq112.13:envio:${tenantId}:${llave}`]);
       const previa = await this.recibidoPorLlave(trx, llave);
-      if (previa) return this.repetido(trx, previa, { tenantId, quien, dia, sucursal, sku, folio, llave, pedidas });
+      if (previa) return this.repetido(trx, previa, { tenantId, quien, dia, sucursal, sku, folio, llave, pedidas, sueltas, kilos });
       await this.asegurarAbierta(trx, tenantId, sucursal, folio);
 
       await this.cabeza(trx, sucursal, folio);
@@ -275,22 +314,27 @@ export class RecepcionPorOcService {
     return this.tenantKnex.run(async (trx) => {
       await this.cabeza(trx, sucursal, folio);
       const { rows } = await trx.raw(
-        `SELECT s.id, s.sku, s.nombre, s.fuera_de_oc, s.sueltas, s.kilos, s.estado, s.created_by, s.anulada_by, s.anulada_motivo,
+        `SELECT s.id, s.sku, s.nombre, s.unidad_base, s.fuera_de_oc, s.sueltas, s.kilos, s.estado, s.created_by, s.anulada_by, s.anulada_motivo,
                 to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS recibido_at,
-                b.n AS cajas, count(*) OVER () AS total
+                b.n AS cajas, b.caducidades, count(*) OVER () AS total
            FROM commercial.receiving_scan_lines s
-           LEFT JOIN LATERAL (SELECT count(*)::int AS n FROM commercial.receiving_boxes b
-                               WHERE b.scan_line_id = s.id AND b.estado = 'vigente') b ON true
+           LEFT JOIN LATERAL (SELECT sum(g.n)::int AS n,
+                                     json_agg(json_build_object('caducidad', to_char(g.caducidad, 'YYYY-MM-DD'), 'cajas', g.n)
+                                              ORDER BY g.caducidad NULLS LAST) AS caducidades
+                                FROM (SELECT caducidad, count(*)::int AS n FROM commercial.receiving_boxes
+                                       WHERE scan_line_id = s.id AND estado = 'vigente' GROUP BY caducidad) g) b ON true
           WHERE s.sucursal = ? AND s.oc_folio = ?
           ORDER BY s.created_at DESC, s.id
           LIMIT ?`,
         [sucursal, folio, MAX_RENGLONES_RECIBIDOS + 1],
       );
-      type Fila = FilaRecibido & { created_by: string; anulada_by: string | null; anulada_motivo: string | null; recibido_at: string; cajas: number; total: string | number };
+      type Fila = FilaRecibido & { unidad_base: string; created_by: string; anulada_by: string | null; anulada_motivo: string | null; recibido_at: string; cajas: number | null; caducidades: CajasConFecha[] | null; total: string | number };
       const filas = rows as Fila[];
       const renglones: RenglonRecibido[] = filas.slice(0, MAX_RENGLONES_RECIBIDOS).map((f) => ({
         ...recibidoDeFila(f),
         cajas: Number(f.cajas ?? 0),
+        caducidades: f.caducidades ?? [],
+        unidad_base: f.unidad_base,
         recibido_por: f.created_by,
         recibido_at: f.recibido_at,
         anulada_por: f.anulada_by,
@@ -351,8 +395,7 @@ export class RecepcionPorOcService {
   }
 
   async anular(idRaw: string, motivoRaw: string | null | undefined, pide: QuienPide): Promise<RecibidoRegistrado> {
-    const id = String(idRaw ?? '').trim();
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new BadRequestException('No es un registro válido.');
+    const id = this.idDeRegistro(idRaw);
     const motivo = String(motivoRaw ?? '').trim();
     if (!motivo) throw new BadRequestException('Escribe por qué.');
     if (motivo.length > MAX_MOTIVO) throw new BadRequestException(`El motivo pasa de ${MAX_MOTIVO} letras.`);
@@ -360,14 +403,7 @@ export class RecepcionPorOcService {
     const yo = this.quien();
     const quien = yo ?? 'sin usuario';
     return this.tenantKnex.run(async (trx) => {
-      // [PQ.112.6] Primero el candado del cierre (sin tomar la fila): cerrar toma ese candado y después nada más.
-      const { rows: [donde] } = await trx.raw(`SELECT sucursal, oc_folio FROM commercial.receiving_scan_lines WHERE id = ?`, [id]);
-      if (donde) await this.asegurarAbierta(trx, tenantId, String(donde.sucursal), String(donde.oc_folio));
-      const { rows } = await trx.raw(
-        `SELECT id, sucursal, sku, nombre, fuera_de_oc, sueltas, kilos, estado, created_by FROM commercial.receiving_scan_lines WHERE id = ? FOR UPDATE`, [id]);
-      const fila = rows[0] as (FilaRecibido & { created_by: string }) | undefined;
-      if (!fila) throw new NotFoundException('No existe ese registro.');
-      await this.scope.assertCanWrite('warehouse', fila.sucursal, AREA_RECEPCION);
+      const fila = await this.registroParaCambiar(trx, tenantId, id);
       if (fila.estado === 'anulada') return recibidoDeFila(fila);
       if (!pide.supervisa && (yo == null || fila.created_by !== yo)) {
         throw new ForbiddenException(`Esto lo registró ${fila.created_by}: sólo lo anula quien lo registró o quien supervisa la recepción.`);
@@ -389,6 +425,57 @@ export class RecepcionPorOcService {
       }
       return { ...recibidoDeFila(fila), estado: 'anulada' };
     });
+  }
+
+  /**
+   * `POST commercial/receiving/oc/received/:id/expiry` — la fecha se anotó mal: las cajas que dicen `de` pasan a `a` y
+   * sus etiquetas nuevas salen en la PC de quien corrige. La misma regla que anular: cada quien lo suyo, y lo de otra
+   * persona sólo quien supervisa; con la recepción cerrada ya no (el cierre congeló la caducidad más próxima).
+   */
+  async corregirFecha(idRaw: string, body: CorregirFechaDeLoRecibidoRequest, pide: QuienPide): Promise<EtiquetasDeLoRecibidoResponse> {
+    const id = this.idDeRegistro(idRaw);
+    const problema = validarCorreccionDeFecha(body);
+    if (problema) throw new BadRequestException(problema);
+    const { de, a } = body;
+    const hoy = diaMxDeInstante(new Date());
+    if (!hoy) throw new Error('[PQ.112.13] no se pudo calcular el día de hoy en la Ciudad de México');
+    if (a != null && mesPasado(a, hoy)) throw new BadRequestException(`La caducidad ${mesCorto(a)} ya pasó: no se etiqueta mercancía caducada.`);
+    const llave = String(body.request_key).trim().toLowerCase();
+    const tenantId = this.tenantCtx.requireTenantId();
+    const yo = this.quien();
+    const r = await this.tenantKnex.run(async (trx) => {
+      const fila = await this.registroParaCambiar(trx, tenantId, id);
+      if (fila.estado === 'anulada') throw new ConflictException('Esto está anulado: no se le corrige la fecha.');
+      if (!pide.supervisa && (yo == null || fila.created_by !== yo)) {
+        throw new ForbiddenException(`Esto lo registró ${fila.created_by}: sólo corrige su fecha quien lo registró o quien supervisa la recepción.`);
+      }
+      const etiquetas = await this.cajas.corregirFechaDeLoRecibido(trx, {
+        tenantId, scanLineId: fila.id, de, a, motivo: MOTIVO_FECHA, quien: yo ?? 'sin usuario',
+      });
+      if (!etiquetas.length) throw new ConflictException('Ya no hay cajas con esa fecha. Si ya la corregiste, sal y toca «Etiquetas» para sacarlas.');
+      return { nombre: fila.nombre ?? fila.sku, etiquetas };
+    });
+    const pcs = this.aLaPc ? await this.aLaPc.enviar(tenantId, yo, { request_key: llave, nombre: r.nombre, etiquetas: r.etiquetas }) : 0;
+    return { ...r, pcs_imprimiendo: pcs };
+  }
+
+  private idDeRegistro(idRaw: string): string {
+    const id = String(idRaw ?? '').trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new BadRequestException('No es un registro válido.');
+    return id;
+  }
+
+  /** Lo recibido de un producto, bloqueado para cambiarlo, en una recepción abierta y dentro del alcance de quien pide. */
+  private async registroParaCambiar(trx: Knex, tenantId: string, id: string): Promise<FilaRecibido & { created_by: string }> {
+    // [PQ.112.6] Primero el candado del cierre (sin tomar la fila): cerrar toma ese candado y después nada más.
+    const { rows: [donde] } = await trx.raw(`SELECT sucursal, oc_folio FROM commercial.receiving_scan_lines WHERE id = ?`, [id]);
+    if (donde) await this.asegurarAbierta(trx, tenantId, String(donde.sucursal), String(donde.oc_folio));
+    const { rows } = await trx.raw(
+      `SELECT id, sucursal, sku, nombre, fuera_de_oc, sueltas, kilos, estado, created_by FROM commercial.receiving_scan_lines WHERE id = ? FOR UPDATE`, [id]);
+    const fila = rows[0] as (FilaRecibido & { created_by: string }) | undefined;
+    if (!fila) throw new NotFoundException('No existe ese registro.');
+    await this.scope.assertCanWrite('warehouse', fila.sucursal, AREA_RECEPCION);
+    return fila;
   }
 
   // ── piezas ─────────────────────────────────────────────────────────────────────────────────────
@@ -452,11 +539,12 @@ export class RecepcionPorOcService {
     return (rows as Array<{ sku: string; nombre: string | null; unidad: string | null }>).map((r) => ({ sku: r.sku, nombre: r.nombre, unidad: r.unidad ?? '' }));
   }
 
-  /** Lo vigente recibido de cada SKU en la OC: cajas vigentes y kilos. */
-  private async recibidoPorSku(trx: Knex, sucursal: string, folio: string): Promise<Map<string, { nombre: string | null; cajas: number; kilos: number | null }>> {
+  /** Lo vigente recibido de cada SKU en la OC: cajas vigentes, lo que llegó sin caja y kilos. */
+  private async recibidoPorSku(trx: Knex, sucursal: string, folio: string): Promise<Map<string, RecibidoDeUnSku>> {
     const { rows } = await trx.raw(
       `SELECT s.sku, max(s.nombre) AS nombre,
               COALESCE(sum(b.n), 0)::int AS cajas,
+              COALESCE(sum(s.sueltas), 0)::float8 AS sueltas, max(s.unidad_base) AS unidad_base,
               sum(s.kilos)::float8 AS kilos
          FROM commercial.receiving_scan_lines s
          LEFT JOIN LATERAL (SELECT count(*) AS n FROM commercial.receiving_boxes b
@@ -465,8 +553,8 @@ export class RecepcionPorOcService {
         GROUP BY s.sku`,
       [sucursal, folio],
     );
-    return new Map((rows as Array<{ sku: string; nombre: string | null; cajas: number; kilos: number | null }>)
-      .map((r) => [r.sku, { nombre: r.nombre, cajas: Number(r.cajas), kilos: r.kilos == null ? null : Number(r.kilos) }]));
+    return new Map((rows as Array<{ sku: string } & RecibidoDeUnSku>)
+      .map((r) => [r.sku, { nombre: r.nombre, cajas: Number(r.cajas), sueltas: Number(r.sueltas), unidad_base: r.unidad_base, kilos: r.kilos == null ? null : Number(r.kilos) }]));
   }
 
   private async ligaViva(trx: Knex, sucursal: string, codigo: string): Promise<LigaViva | null> {
@@ -489,18 +577,21 @@ export class RecepcionPorOcService {
   private async repetido(
     trx: Knex,
     previa: FilaRecibido & { oc_folio?: string },
-    e: { tenantId: string; quien: string | null; dia: string; sucursal: string; sku: string; folio: string; llave: string; pedidas: RegistrarRecibidoRequest['cajas'] },
+    e: { tenantId: string; quien: string | null; dia: string; sucursal: string; sku: string; folio: string; llave: string; pedidas: RegistrarRecibidoRequest['cajas']; sueltas: number; kilos: number | null },
   ): Promise<RegistrarRecibidoResponse> {
     if (previa.sku !== e.sku || previa.sucursal !== e.sucursal || (previa.oc_folio && previa.oc_folio !== e.folio)) {
       throw new ConflictException('Ese envío ya se registró con otro producto: revisa lo recibido antes de mandarlo otra vez.');
     }
     const recibido = recibidoDeFila(previa);
+    // La respuesta se perdió, la persona cambió algo y volvió a guardar: lo que vale es lo que ya quedó, y se corrige ahí.
+    const yaQuedo = new ConflictException('Esto ya se había guardado, con otra cantidad o fecha. Revísalo abajo, en «Lo recibido»; aquí, descarta este producto.');
+    if (recibido.sueltas !== e.sueltas || recibido.kilos !== e.kilos) throw yaQuedo;
     if (!e.pedidas.length) return { recibido, cajas: [], etiquetas: [], repetido: true };
     // `registrarEn` con la misma llave devuelve las cajas que ya quedaron (o 409 si son otras).
     const r = await this.cajas.registrarEn(trx, {
       tenantId: e.tenantId, quien: e.quien, dia: e.dia, sucursal: e.sucursal, sku: e.sku, llave: e.llave, pedidas: e.pedidas,
       oc_folio: e.folio, vale_folio: null, receiving_session_id: null, scan_line_id: previa.id,
-    });
+    }).catch((err) => { throw err instanceof ConflictException && /otras cajas/.test(err.message) ? yaQuedo : err; });
     if (!r.repetido) this.logger.warn(`[PQ.112.13] envío ${e.llave}: la línea existía sin sus cajas; se registraron ahora`);
     return { recibido, cajas: r.cajas, etiquetas: r.etiquetas, repetido: true };
   }
@@ -514,7 +605,7 @@ export class RecepcionPorOcService {
     await trx.raw('SELECT pg_advisory_xact_lock_shared(hashtext(?))', [llaveDelCierre(tenantId, sucursal, folio)]);
     const { rows } = await trx.raw(
       `SELECT closed_by FROM commercial.purchase_entry_kepler_writes WHERE sucursal = ? AND oc_folio = ?`, [sucursal, folio]);
-    if (rows.length) throw new ConflictException(`La recepción de esta OC ya la cerró ${rows[0].closed_by}: ya no se registra ni se anula nada.`);
+    if (rows.length) throw new ConflictException(`La recepción de esta OC ya la cerró ${rows[0].closed_by}: ya no se registra, ni se anula, ni se corrige nada.`);
   }
 
   private quien(): string | null {

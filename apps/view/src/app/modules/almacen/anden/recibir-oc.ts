@@ -29,8 +29,14 @@ export interface ProductoEnCurso {
   unidad_pedida: string | null;
   fuera_de_oc: boolean;
   liga_pendiente: boolean;
-  /** El código con que se reconoció (el que se escanea para sumar cajas). */
+  /** Kepler no confirma su caja: se recibe por piezas (el servidor no etiqueta una caja que no sabe cuánto trae). */
+  solo_piezas?: boolean;
+  /** El código con que se reconoció (el que se escanea para sumar cajas); null si se tocó en la lista, sin código. */
   codigo: string | null;
+  /** Se tocó en la lista porque su caja no trae código: cada caja se suma con un toque. */
+  sin_codigo?: boolean;
+  /** Las fechas de cajas ya escaneadas que se cambiaron después: falta decir si esas cajas también cambian. */
+  porConfirmar?: Array<string | null>;
   /** La llave del envío: la misma en cada reintento, así repetirlo no duplica. */
   llave: string;
   cajas: CajaEnCurso[];
@@ -88,10 +94,36 @@ export function quitarUltimaCaja(p: ProductoEnCurso): ProductoEnCurso {
 /**
  * Anotar la caducidad. Sin `indice`, es la que se propone desde ahora y llena las cajas que esperaban la suya; con
  * `indice`, cambia sólo esa caja («otra caducidad») y la que sigue se propone con ella.
+ *
+ * Si se cambia la que decían las cajas ya escaneadas, queda por confirmar qué pasa con ellas: la anterior pudo estar mal
+ * tecleada, o de verdad vienen dos fechas (Padre Hidalgo, 2026-12-24). Sin contestar no se guarda.
  */
 export function anotarMes(p: ProductoEnCurso, mes: string | null, indice?: number): ProductoEnCurso {
   const cajas = p.cajas.map((c, i) => (indice == null ? (c.mes === undefined ? { mes } : c) : i === indice ? { mes } : c));
-  return { ...p, cajas, mesPropuesto: mes };
+  const n: ProductoEnCurso = { ...p, cajas, mesPropuesto: mes };
+  if (indice != null || p.mesPropuesto === undefined) return n;
+  const antes = [...(p.porConfirmar ?? []), p.mesPropuesto].filter((f, i, todas) => f !== mes && todas.indexOf(f) === i);
+  return { ...n, porConfirmar: antes.filter((f) => cajas.some((c) => c.mes === f)) };
+}
+
+/** Las cajas ya escaneadas que dicen la fecha anterior y falta decir si también cambian. */
+export function cajasPorConfirmar(p: ProductoEnCurso): number {
+  return p.cajas.filter((c) => c.mes !== undefined && (p.porConfirmar ?? []).includes(c.mes)).length;
+}
+
+/** La respuesta: `cambiar` pone la fecha nueva en esas cajas; si no, se quedan con la suya. */
+export function confirmarFechas(p: ProductoEnCurso, cambiar: boolean): ProductoEnCurso {
+  const malas = p.porConfirmar ?? [];
+  const cajas = cambiar ? p.cajas.map((c) => (c.mes !== undefined && malas.includes(c.mes) ? { mes: p.mesPropuesto } : c)) : p.cajas;
+  return { ...p, cajas, porConfirmar: [] };
+}
+
+/** Cómo se cuenta lo que no va en caja, en la unidad del producto: «Piezas sueltas», «Paquetes que llegaron». */
+export function rotuloSueltas(p: Pick<ProductoEnCurso, 'unidad_base' | 'solo_piezas'>): string {
+  const u = abreviaturaDeUnidad(p.unidad_base);
+  if (u && u !== 'pz' && u !== 'paq') return p.solo_piezas ? `Cuánto llegó, en ${u}` : `Suelto, en ${u}`;
+  const que = u === 'paq' ? 'Paquetes' : 'Piezas';
+  return p.solo_piezas ? `${que} que llegaron` : `${que} ${u === 'paq' ? 'sueltos' : 'sueltas'}`;
 }
 
 /** Cuántas cajas se van a registrar: las escaneadas, o el total tecleado. */
@@ -119,6 +151,7 @@ export function armarPedido(
   const tecleado = p.totalTecleado != null && p.totalTecleado > p.cajas.length;
   // La regla de 10 (DR12) la aplica validarRecibido, del contrato: es la misma que usa el servidor.
   if (cajasSinMes(p)) return { ok: false, motivo: 'Anota la caducidad de la caja.' };
+  if (cajasPorConfirmar(p)) return { ok: false, motivo: 'Di qué fecha llevan las cajas ya escaneadas.' };
   if (tecleado && p.mesPropuesto === undefined) return { ok: false, motivo: 'Anota la caducidad de las cajas.' };
   const total = cajasARegistrar(p);
   const meses: Array<string | null> = [
@@ -140,10 +173,11 @@ export function armarPedido(
   return problema ? { ok: false, motivo: problema } : { ok: true, pedido };
 }
 
-/** Lo recibido de un producto de la OC, en palabras: «3 cajas», «12.5 kg», o null si nada. */
-export function textoRecibido(p: Pick<ProductoDeLaOc, 'cajas_recibidas' | 'kilos_recibidos'>): string | null {
+/** Lo recibido de un producto de la OC, en palabras: «3 cajas», «24 pz sin caja», «12.5 kg», o null si nada. */
+export function textoRecibido(p: Pick<ProductoDeLaOc, 'cajas_recibidas' | 'kilos_recibidos'> & Partial<Pick<ProductoDeLaOc, 'sueltas_recibidas' | 'unidad_base'>>): string | null {
   const partes: string[] = [];
   if (p.cajas_recibidas > 0) partes.push(`${p.cajas_recibidas} ${p.cajas_recibidas === 1 ? 'caja' : 'cajas'}`);
+  if (p.sueltas_recibidas && p.sueltas_recibidas > 0) partes.push(`${formatoKilos(p.sueltas_recibidas)} ${abreviaturaDeUnidad(p.unidad_base) || 'pz'} sin caja`);
   if (p.kilos_recibidos != null && p.kilos_recibidos > 0) partes.push(`${formatoKilos(p.kilos_recibidos)} kg`);
   return partes.length ? partes.join(' · ') : null;
 }

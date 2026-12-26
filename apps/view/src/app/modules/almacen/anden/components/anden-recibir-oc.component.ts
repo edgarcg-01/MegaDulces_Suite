@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { MessageService } from 'primeng/api';
@@ -6,9 +6,12 @@ import { firstValueFrom } from 'rxjs';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import {
   TOPE_DE_ESCANEO,
+  abreviaturaDeUnidad,
+  mesCorto,
   warehouseName,
   type CajaYaRecibida,
   type CierreDeLaOcResponse,
+  type EtiquetasDeLoRecibidoResponse,
   type EtiquetasParaLaPc,
   type EtiquetaCajaRecepcion,
   type LecturaEnLaOc,
@@ -23,11 +26,13 @@ import {
 import { RecepcionOcService } from '../../recepcion-oc.service';
 import { RecepcionEtiquetasSocketService } from '../../recepcion-etiquetas-socket.service';
 import { motivoHttp, type ErrorHttpLike } from '../../shared/http-motivo';
+import { CampoFechaComponent } from './campo-fecha.component';
 import { ScanFieldComponent } from './scan-field.component';
 import {
-  anotarMes, armarPedido, cajasARegistrar, cajasSinMes, formatoKilos, mesEnEtiqueta, nuevoEnCurso, quitarUltimaCaja,
-  sumarCaja, textoCaja, textoRecibido, vaPorKilo, type ProductoEnCurso,
+  anotarMes, armarPedido, cajasARegistrar, cajasPorConfirmar, cajasSinMes, confirmarFechas, finDeMes, formatoKilos, mesEnEtiqueta, nuevoEnCurso,
+  quitarUltimaCaja, rotuloSueltas, sumarCaja, textoCaja, textoRecibido, vaPorKilo, type ProductoEnCurso,
 } from '../recibir-oc';
+import { RafagaDelLector } from '../rafaga-del-lector';
 import { imprimirEtiquetasRecepcion } from '../../etiquetas-caja-impresion';
 import { type RolloDeCaja, recordarRolloDeCaja, rolloDeCaja } from '../../shared/almacen-preferido';
 import { AuthService } from '../../../../core/services/auth.service';
@@ -62,7 +67,7 @@ const REFRESCO_MS = 30_000;
 @Component({
   selector: 'app-anden-recibir-oc',
   standalone: true,
-  imports: [ButtonModule, DialogModule, ScanFieldComponent, SegmentedComponent],
+  imports: [ButtonModule, CampoFechaComponent, DialogModule, ScanFieldComponent, SegmentedComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="ro">
@@ -193,6 +198,7 @@ const REFRESCO_MS = 30_000;
             [etiqueta]="enCurso() ? 'Escanea la siguiente caja' : 'Escanea la primera caja'"
             [placeholder]="enCurso() ? 'Escanea la siguiente caja' : 'Escanea la primera caja'"
             [refocoTick]="refoco()" (sinCamara)="avisarSinCamara($event)" />
+          @if (errorLectura(); as e) { <p class="ro-error" role="alert">{{ e }}</p> }
         }
 
         <p class="ro-vivo" aria-live="polite">{{ anuncio() }}</p>
@@ -280,20 +286,32 @@ const REFRESCO_MS = 30_000;
               <label class="ro-campo">
                 <span>Kilos recibidos</span>
                 <input class="ro-in" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"
-                  [value]="p.kilos" (input)="cambiar({ kilos: $any($event.target).value })" (keyup.enter)="guardar()" />
+                  [value]="p.kilos" (beforeinput)="porEntrar($any($event))" (input)="cambiar({ kilos: $any($event.target).value })"
+                  (keydown.enter)="alEnterCantidad('kilos', $any($event.target))" />
               </label>
             } @else {
-              <p class="ro-cuenta"><b>{{ cajasARegistrar(p) }}</b> {{ cajasARegistrar(p) === 1 ? 'caja' : 'cajas' }}
-                @if (p.totalTecleado != null) { <small>tecleadas</small> }
-              </p>
-
-              <label class="ro-campo">
-                <span>{{ cajaEditada() != null ? 'Caducidad de la caja ' + (cajaEditada()! + 1) : 'Caducidad' }}</span>
-                <span class="ro-cad">
-                  <input class="ro-in" type="month" [value]="mesDelCampo()" (change)="anotar($any($event.target).value || null)" />
-                  <button type="button" class="ro-chip" [class.ro-chip-on]="mesDelCampoEsNulo()" (click)="anotar(null)">No trae</button>
-                </span>
-              </label>
+              @if (p.solo_piezas) {
+                <p class="ro-marca"><i class="pi pi-info-circle" aria-hidden="true"></i> Kepler no dice cuánto trae su caja: escribe el total que llegó, sin contar cajas. No lleva etiqueta.</p>
+              } @else {
+                <p class="ro-cuenta"><b>{{ cajasARegistrar(p) }}</b> {{ cajasARegistrar(p) === 1 ? 'caja' : 'cajas' }}
+                  @if (p.totalTecleado != null) { <small>tecleadas</small> }
+                </p>
+                @if (muestraFecha()) {
+                  <app-campo-fecha [mes]="mesActual()" [de]="p.llave + ':' + (cajaEditada() ?? '')"
+                    [etiqueta]="cajaEditada() != null ? 'Caducidad de la caja ' + (cajaEditada()! + 1) : 'Caducidad'"
+                    (anotado)="anotar($event)" (pendiente)="fechaAMedias.set($event)" (leido)="leerCodigo($event)" />
+                }
+                @if (cajasPorConfirmar(p); as n) {
+                  <!-- Cambió la fecha con cajas ya escaneadas: o estaba mal, o vienen dos. Sin contestar no se guarda. -->
+                  <div class="ro-aviso" role="group" aria-label="Fecha de las cajas ya escaneadas">
+                    <p>{{ n === 1 ? '1 caja ya escaneada dice' : n + ' cajas ya escaneadas dicen' }} <b>{{ textoPorConfirmar(p) }}</b>.</p>
+                    <div class="ro-sec">
+                      <button pButton type="button" class="ro-toque" size="small" [outlined]="true" (click)="confirmar(true)">{{ n === 1 ? 'Cambiarla' : 'Cambiarlas' }} a {{ textoMes(p.mesPropuesto) }}</button>
+                      <button pButton type="button" class="ro-toque" size="small" [text]="true" severity="secondary" (click)="confirmar(false)">{{ n === 1 ? 'Dejarla' : 'Dejarlas' }} así</button>
+                    </div>
+                  </div>
+                }
+              }
 
               @if (p.cajas.length) {
                 <ul class="ro-cajas" aria-label="Cajas escaneadas">
@@ -313,17 +331,23 @@ const REFRESCO_MS = 30_000;
                 <label class="ro-campo">
                   <span>Total de cajas (más de {{ tope }})</span>
                   <input class="ro-in" type="text" inputmode="numeric" autocomplete="off"
-                    [value]="p.totalTecleado || ''" (input)="cambiarTotal($any($event.target).value)" />
+                    [value]="p.totalTecleado || ''" (beforeinput)="porEntrar($any($event))" (keydown.enter)="alEnterCantidad('total', $any($event.target))" (input)="cambiarTotal($any($event.target).value)" />
                 </label>
               }
 
               <label class="ro-campo">
-                <span>Piezas sueltas (opcional)</span>
+                <span>{{ rotuloSueltas(p) }}{{ p.solo_piezas ? '' : ' (opcional)' }}</span>
                 <input class="ro-in" data-campo="sueltas" type="text" inputmode="numeric" autocomplete="off"
-                  [value]="p.sueltas ?? ''" (input)="cambiarSueltas($any($event.target).value)" />
+                  [value]="p.sueltas ?? ''" (beforeinput)="porEntrar($any($event))" (keydown.enter)="alEnterCantidad('sueltas', $any($event.target))"
+                  (input)="cambiarSueltas($any($event.target).value)" />
               </label>
+              @if (p.sueltas && !p.solo_piezas && !muestraFecha()) { <p class="ro-falta">Lo que va sin caja no lleva etiqueta ni caducidad.</p> }
 
+              @if (!p.solo_piezas) {
               <div class="ro-sec">
+                @if (p.sin_codigo && p.totalTecleado == null) {
+                  <button pButton type="button" class="ro-toque" size="small" [outlined]="true" (click)="sumarSinCodigo()">Sumar caja</button>
+                }
                 @if (p.cajas.length === 1 && p.totalTecleado == null) {
                   <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="soloPiezas()">Llegaron sólo piezas</button>
                 } @else if (p.cajas.length) {
@@ -335,6 +359,7 @@ const REFRESCO_MS = 30_000;
                   <button pButton type="button" size="small" [text]="true" severity="secondary" (click)="cambiar({ totalTecleado: null })">Seguir escaneando</button>
                 }
               </div>
+              }
             }
 
             @if (errorGuardar(); as e) { <p class="ro-error" role="alert">{{ e }}</p> }
@@ -359,12 +384,15 @@ const REFRESCO_MS = 30_000;
         @if (detalle(); as d) {
           <section class="ro-bloque" aria-labelledby="ro-prod-t">
             <h3 id="ro-prod-t" class="ro-bloque-t">Productos de la orden · {{ conAlgo() }} de {{ d.productos.length }} con algo recibido</h3>
+            @if (!cerrada()) { <p class="ro-falta">¿No trae código de barras? Toca el producto para recibirlo.</p> }
             <ul class="ro-prods">
               @for (p of d.productos; track p.sku) {
-                <li class="ro-prod">
-                  <span class="ro-prod-t">{{ p.nombre || p.sku }}</span>
-                  <span class="ro-prod-n" [class.ro-gris]="!textoRecibido(p)">{{ textoRecibido(p) || '—' }}</span>
-                  <span class="ro-row-s">SKU {{ p.sku }}{{ p.unidad_pedida ? ' · se pide en ' + unidad(p.unidad_pedida) : '' }}</span>
+                <li>
+                  <button type="button" class="ro-prod ro-tocar" [disabled]="!!cerrada() || leyendo()" (click)="recibirSinCodigo(p)">
+                    <span class="ro-prod-t">{{ p.nombre || p.sku }}</span>
+                    <span class="ro-prod-n" [class.ro-gris]="!textoRecibido(p)">{{ textoRecibido(p) || '—' }}</span>
+                    <span class="ro-row-s">SKU {{ p.sku }}{{ p.unidad_pedida ? ' · se pide en ' + unidad(p.unidad_pedida) : '' }}</span>
+                  </button>
                 </li>
               }
             </ul>
@@ -395,6 +423,7 @@ const REFRESCO_MS = 30_000;
                     <span class="ro-prod-t">{{ x.nombre || x.sku }}</span>
                     <span class="ro-prod-n">{{ cantidadRenglon(x) }}</span>
                     <span class="ro-row-s">{{ x.recibido_por }} · {{ hora(x.recibido_at) }}{{ x.fuera_de_oc ? ' · no venía en la orden' : '' }}</span>
+                    @if (x.estado !== 'anulada' && x.cajas > 0) { <span class="ro-row-s ro-motivo">{{ textoCaducidades(x) }}</span> }
                     @if (x.estado === 'anulada') {
                       <span class="ro-row-s ro-der">Anulado por {{ x.anulada_por }}</span>
                       <span class="ro-row-s ro-motivo">{{ x.anulada_motivo }}</span>
@@ -404,6 +433,9 @@ const REFRESCO_MS = 30_000;
                           <button type="button" class="ro-etq" [disabled]="!!etiquetando()" (click)="etiquetasDe(x)">
                             <i class="pi pi-print" aria-hidden="true"></i> {{ etiquetando() === x.id ? 'Mandando…' : 'Etiquetas' }}
                           </button>
+                        }
+                        @if (x.puede_anular && !cerrada() && x.caducidades?.length) {
+                          <button type="button" class="ro-etq" (click)="pedirCorreccion(x)">Corregir fecha</button>
                         }
                         @if (x.puede_anular && !cerrada()) {
                           <button type="button" class="ro-anular" (click)="pedirAnular(x)">Anular</button>
@@ -452,7 +484,7 @@ const REFRESCO_MS = 30_000;
               @for (d of diferenciasSinRenglon(); track $index) { <li>{{ d }}</li> }
             </ul>
           }
-          @if (planCierre(); as p) { <p class="ro-dlg">{{ p.consecuencia }} Después ya no se registra ni se anula nada.</p> }
+          @if (planCierre(); as p) { <p class="ro-dlg">{{ p.consecuencia }} Después ya no se registra, ni se anula, ni se corrige nada.</p> }
         } @else if (cargandoCierre()) {
           <p class="ro-nota">Buscando el vale en Kepler…</p>
         }
@@ -465,6 +497,36 @@ const REFRESCO_MS = 30_000;
             <button pButton type="button" [loading]="cerrando()" [disabled]="!planCierre()?.sePuede || cerrando() || cargandoCierre()"
               (click)="cerrarRecepcion()">{{ planCierre()?.boton ?? 'Cerrar recepción' }}</button>
           }
+        </ng-template>
+      </p-dialog>
+
+      <!-- La fecha de lo ya guardado se anotó mal: se corrige sin anular las cajas (Padre Hidalgo, 2026-12-24). -->
+      <p-dialog [visible]="!!corrigiendo()" (visibleChange)="!$event && salirDeCorregir()" [modal]="true" [draggable]="false"
+        [header]="'Corregir fecha de ' + (corrigiendo()?.nombre || corrigiendo()?.sku || '')" [style]="{ width: '28rem' }">
+        @if (corrigiendo(); as x) {
+          @if ((x.caducidades?.length ?? 0) > 1) {
+            <p class="ro-dlg">¿Qué cajas están mal?</p>
+            <ul class="ro-lista ro-cuales">
+              @for (g of x.caducidades; track g.caducidad) {
+                <li><button type="button" class="ro-row" [class.ro-caja-sel]="fechaMala() === g.caducidad" [attr.aria-pressed]="fechaMala() === g.caducidad"
+                  (click)="fechaMala.set(g.caducidad)">
+                  <span class="ro-row-t">{{ textoCaducidad(g.caducidad) }}</span><span class="ro-row-n">{{ g.cajas }} {{ g.cajas === 1 ? 'caja' : 'cajas' }}</span>
+                </button></li>
+              }
+            </ul>
+          }
+          @if (grupoMalo(); as g) {
+            <app-campo-fecha [mes]="fechaBuena()" [de]="x.id" etiqueta="Fecha correcta" (anotado)="fechaBuena.set($event)" (pendiente)="buenaAMedias.set($event)" />
+            <p class="ro-dlg ro-antes">
+              {{ g.cajas }} {{ g.cajas === 1 ? 'caja' : 'cajas' }} de <b>{{ textoCaducidad(g.caducidad) }}</b>
+              @if (fechaBuena() !== undefined) { a <b>{{ textoMes(fechaBuena()) }}</b>. {{ avisoPc()?.falta ? 'Sus etiquetas nuevas se sacan con «Etiquetas», con la PC abierta' : 'Salen sus etiquetas nuevas' }}: tira las anteriores. }
+            </p>
+          }
+          @if (errorCorregir(); as e) { <p class="ro-error" role="alert">{{ e }}</p> }
+        }
+        <ng-template #footer>
+          <button pButton type="button" [text]="true" severity="secondary" (click)="salirDeCorregir()">Cancelar</button>
+          <button pButton type="button" [loading]="corrigiendoAhora()" [disabled]="!sePuedeCorregir() || corrigiendoAhora()" (click)="corregirFecha()">Corregir fecha</button>
         </ng-template>
       </p-dialog>
 
@@ -541,16 +603,12 @@ const REFRESCO_MS = 30_000;
       background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--r-md);
     }
     textarea.ro-in { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-body); }
-    .ro-in:focus-visible, .ro-row:focus-visible, .ro-caja:focus-visible, .ro-chip:focus-visible, .ro-back:focus-visible, .ro-anular:focus-visible, .ro-etq:focus-visible {
+    .ro-in:focus-visible, .ro-row:focus-visible, .ro-caja:focus-visible, .ro-tocar:focus-visible, .ro-back:focus-visible, .ro-anular:focus-visible, .ro-etq:focus-visible {
       outline: 2px solid var(--focus-ring); outline-offset: 2px;
     }
-    .ro-cad { display: flex; gap: var(--sp-2); }
-    .ro-cad .ro-in { flex: 1 1 auto; min-width: 0; }
-    .ro-chip {
-      min-height: max(2.75rem, var(--tap-min)); padding: 0 var(--sp-3); font: inherit; font-size: var(--fs-sm); cursor: pointer;
-      background: var(--card-bg); color: var(--text-main); border: 1px solid var(--border-color); border-radius: var(--r-md);
-    }
-    .ro-chip-on { border: 2px solid var(--text-main); font-weight: var(--fw-bold); }
+    .ro-toque { min-height: max(2.75rem, var(--tap-min)); }
+    .ro-cuales { margin-bottom: var(--sp-3); }
+    .ro-antes { margin-top: var(--sp-3); }
     .ro-cajas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: var(--sp-1); }
     .ro-caja {
       width: 100%; min-height: max(2.75rem, var(--tap-min)); display: flex; flex-direction: column; align-items: flex-start; gap: 0;
@@ -581,12 +639,15 @@ const REFRESCO_MS = 30_000;
       display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-2); align-items: baseline;
       padding: var(--sp-2) 0; border-bottom: 1px solid var(--border-color);
     }
+    .ro-tocar { width: 100%; min-height: max(2.75rem, var(--tap-min)); font: inherit; text-align: left; color: inherit; background: none; border-width: 0 0 1px; cursor: pointer; }
+    .ro-tocar:hover:enabled { background: var(--overlay-hover); }
+    .ro-tocar:disabled { cursor: default; }
     .ro-prod-t { font-size: var(--fs-body); overflow-wrap: anywhere; }
     .ro-prod-n { font-size: var(--fs-body); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; text-align: right; }
     .ro-gris { color: var(--text-faint); font-weight: var(--fw-regular); }
     .ro-anulado .ro-prod-t, .ro-anulado .ro-prod-n { color: var(--text-faint); text-decoration: line-through; }
     .ro-motivo { grid-column: 1 / -1; }
-    .ro-acts { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: var(--sp-2); }
+    .ro-acts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2); }
     .ro-anular, .ro-etq {
       grid-column: 2; justify-self: end; min-height: max(2.75rem, var(--tap-min)); padding: 0 var(--sp-3); cursor: pointer;
       font: inherit; font-size: var(--fs-sm); color: var(--text-muted); background: none; border: 1px solid var(--border-color); border-radius: var(--r-sm);
@@ -616,6 +677,7 @@ export class AndenRecibirOcComponent {
   readonly tope = TOPE_DE_ESCANEO;
   readonly textoCaja = textoCaja;
   readonly textoRecibido = textoRecibido;
+  readonly rotuloSueltas = rotuloSueltas;
   readonly cajasARegistrar = cajasARegistrar;
 
   private readonly elegida = signal<string | null>(null);
@@ -693,10 +755,17 @@ export class AndenRecibirOcComponent {
   readonly confirmandoDescarte = signal(false);
   readonly confirmandoSalida = signal(false);
   readonly porKilo = computed(() => { const p = this.enCurso(); return !!p && vaPorKilo(p); });
+  /** La fecha es de las cajas: sin ninguna no se pide (lo suelto no la guarda). */
+  readonly muestraFecha = computed(() => { const p = this.enCurso(); return !!p && !p.solo_piezas && !vaPorKilo(p) && (p.cajas.length > 0 || p.totalTecleado != null); });
+  /** El campo de la fecha tiene algo a medio escribir: guardar ahora usaría la fecha anterior, que ya no es la que se ve. */
+  readonly fechaAMedias = linkedSignal<string, boolean>({
+    source: () => `${this.enCurso()?.llave}|${this.cajaEditada()}|${this.muestraFecha()}`, computation: () => false,
+  });
   readonly motivoNoGuarda = computed(() => {
     const p = this.enCurso();
     const s = this.sucursal();
     if (!p || !s) return null;
+    if (this.fechaAMedias()) return 'Termina de escribir la fecha.';
     const r = armarPedido(p, s);
     return r.ok ? null : r.motivo;
   });
@@ -708,14 +777,18 @@ export class AndenRecibirOcComponent {
     return n ? `Guardar ${n} ${n === 1 ? 'caja' : 'cajas'}` : 'Guardar';
   });
   /** El mes que muestra el campo: el de la caja que se edita, o el que se propone. */
-  private readonly mesActual = computed(() => {
+  readonly mesActual = computed(() => {
     const p = this.enCurso();
     const i = this.cajaEditada();
     if (!p) return undefined;
     return i != null ? p.cajas[i]?.mes : p.mesPropuesto;
   });
-  readonly mesDelCampo = computed(() => this.mesActual() ?? '');
-  readonly mesDelCampoEsNulo = computed(() => this.mesActual() === null);
+  readonly cajasPorConfirmar = cajasPorConfirmar;
+  /** Lo que falló al leer un código: va junto al campo de escaneo, haya o no un producto al frente. */
+  readonly errorLectura = signal<string | null>(null);
+  /** Lo que disparó el lector mientras el servidor contestaba. */
+  private enEspera: string[] = [];
+  private readonly rafaga = new RafagaDelLector();
 
   // ── cerrar la recepción ([PQ.112.6]) ──
   readonly textoDelCierre = textoDelCierre;
@@ -739,6 +812,24 @@ export class AndenRecibirOcComponent {
     return nombreDelRenglon(x, this.detalle()?.productos ?? []);
   }
   readonly hayRecibido = computed(() => (this.recibido()?.renglones ?? []).some((x) => x.estado !== 'anulada'));
+
+  // ── corregir la fecha de lo ya guardado ──
+  readonly corrigiendo = signal<RenglonRecibido | null>(null);
+  /** La fecha que está mal (la que dicen hoy las cajas); `undefined` hasta escogerla cuando hay varias. */
+  readonly fechaMala = signal<string | null | undefined>(undefined);
+  readonly fechaBuena = signal<string | null | undefined>(undefined);
+  readonly buenaAMedias = signal(false);
+  readonly errorCorregir = signal<string | null>(null);
+  readonly corrigiendoAhora = signal(false);
+  readonly grupoMalo = computed(() => {
+    const mala = this.fechaMala();
+    return mala === undefined ? null : (this.corrigiendo()?.caducidades ?? []).find((g) => g.caducidad === mala) ?? null;
+  });
+  readonly sePuedeCorregir = computed(() => {
+    const buena = this.fechaBuena();
+    const g = this.grupoMalo();
+    return !!g && !this.buenaAMedias() && buena !== undefined && (buena === null ? null : finDeMes(buena)) !== g.caducidad;
+  });
 
   // ── anular ──
   readonly anulando = signal<RenglonRecibido | null>(null);
@@ -846,6 +937,8 @@ export class AndenRecibirOcComponent {
     this.recibido.set(null);
     this.cierreVista.set(null);
     this.aviso.set(null);
+    this.errorLectura.set(null);
+    this.enEspera = [];
     // Lo escaneado de esta orden que quedó en el equipo (otra visita, o la página se recargó), y la orden queda recordada.
     const usuario = this.usuario();
     const sucursal = this.sucursal();
@@ -1005,39 +1098,69 @@ export class AndenRecibirOcComponent {
     const codigo = this.escaneo().trim();
     const f = this.folio();
     const s = this.sucursal();
-    if (!codigo || !f || !s || this.leyendo()) return;
+    if (!codigo || !f || !s) return;
     this.escaneo.set('');
+    if (this.leyendo()) { this.enEspera.push(codigo); return; }
     this.aviso.set(null);
+    this.errorLectura.set(null);
     // El código de un producto que ya está en la carreta suma una caja ahí sin preguntar al servidor: así aguanta la ráfaga,
     // y la mercancía revuelta (A, B, A…) va sumando a cada uno.
     const ya = delCodigo(this.carreta(), codigo);
     if (ya) {
       this.carreta.update((c) => alFrente(c, ya.llave));
       this.sumar();
+      this.terminarLectura();
       return;
     }
     this.leyendo.set(true);
     try {
       const r = await firstValueFrom(this.api.leer(f, s, codigo));
-      await this.resolver(r, codigo);
+      if (this.folio() === f) this.resolver(r, codigo);
     } catch (e) {
-      this.errorGuardar.set(motivoHttp(e as ErrorHttpLike, 'leer el código'));
+      this.errorLectura.set(motivoHttp(e as ErrorHttpLike, 'leer el código'));
       this.anuncio.set('No se pudo leer el código.');
     } finally {
-      this.leyendo.set(false);
-      this.refoco.update((n) => n + 1);
+      this.terminarLectura();
     }
   }
 
-  private async resolver(r: LecturaEnLaOc, codigo: string): Promise<void> {
+  /** El código que el lector escribió en otro campo (la fecha, las piezas): se lee como si hubiera caído en el suyo. */
+  leerCodigo(codigo: string): void {
+    this.escaneo.set(codigo);
+    void this.leer();
+  }
+
+  /** Sigue con lo disparado mientras tanto. Si la lectura pide contestar algo, eso no se cuenta y se dice. */
+  private terminarLectura(): void {
+    this.leyendo.set(false);
+    this.volverAlEscaneo();
+    if (!this.enEspera.length) return;
+    if (this.aviso() || this.errorLectura()) {
+      const n = this.enEspera.length;
+      this.enEspera = [];
+      const falta = `${n === 1 ? 'Otra lectura no se contó' : `Otras ${n} lecturas no se contaron`}: ${n === 1 ? 'pásala' : 'pásalas'} otra vez.`;
+      this.errorLectura.update((e) => (e ? `${e} ${falta}` : falta));
+      return;
+    }
+    this.leerCodigo(this.enEspera.shift()!);
+  }
+
+  /** El foco, a lo que sigue: el escaneo, o cuántas llegaron si el producto al frente no se cuenta por caja. */
+  private volverAlEscaneo(): void {
+    const p = this.enCurso();
+    if (p?.solo_piezas && !vaPorKilo(p) && !this.aviso()) this.irASueltas();
+    else this.refoco.update((n) => n + 1);
+  }
+
+  private resolver(r: LecturaEnLaOc, codigo: string | null): void {
     switch (r.tipo) {
       case 'producto': {
         // Ya en la carreta (con otro código de barras): suma ahí. Si no, entra a la carreta sin guardar el anterior.
         const ya = enLaCarreta(this.carreta(), r.sku);
-        if (ya) { this.carreta.update((c) => alFrente(c, ya.llave)); this.sumar(); return; }
+        if (ya) { this.ponerEnCurso({ ...ya, codigo: ya.codigo ?? codigo }); this.sumar(); return; }
         this.empezar(nuevoEnCurso({
           sku: r.sku, nombre: r.nombre, caja: r.caja, unidad_base: r.unidad_base, unidad_pedida: r.unidad_pedida,
-          fuera_de_oc: r.fuera_de_oc, liga_pendiente: r.liga_pendiente, codigo,
+          fuera_de_oc: r.fuera_de_oc, liga_pendiente: r.liga_pendiente, codigo, sin_codigo: codigo == null, solo_piezas: !r.caja,
         }, crypto.randomUUID()));
         return;
       }
@@ -1050,7 +1173,7 @@ export class AndenRecibirOcComponent {
         this.anuncio.set('Código sin producto.');
         return;
       case 'ambiguo':
-        this.aviso.set({ tipo: 'ambiguo', codigo, candidatos: r.candidatos });
+        this.aviso.set({ tipo: 'ambiguo', codigo: codigo ?? '', candidatos: r.candidatos });
         this.anuncio.set('Este código es de varios productos.');
         return;
     }
@@ -1060,18 +1183,53 @@ export class AndenRecibirOcComponent {
     this.errorGuardar.set(null);
     this.confirmandoDescarte.set(false);
     this.cajaEditada.set(null);
-    this.ponerEnCurso(vaPorKilo(p) ? p : sumarCaja(p));
-    this.anuncio.set(vaPorKilo(p) ? `${p.nombre ?? p.sku}: escribe los kilos.` : `${p.nombre ?? p.sku}: caja 1.`);
+    const porPiezas = !vaPorKilo(p) && !!p.solo_piezas;
+    // Tocado en la lista todavía no hay ninguna caja contada: si además se escanea, no se cuenta dos veces.
+    this.ponerEnCurso(vaPorKilo(p) || porPiezas || p.sin_codigo ? p : sumarCaja(p));
+    this.anuncio.set(`${p.nombre ?? p.sku}: ${vaPorKilo(p) ? 'escribe los kilos' : porPiezas ? 'escribe cuántas llegaron' : p.sin_codigo ? 'suma cada caja' : 'caja 1'}.`);
   }
 
   private sumar(): void {
     const p = this.enCurso();
     if (!p) return;
     if (vaPorKilo(p)) { this.anuncio.set('Este producto va por kilo: escribe los kilos.'); return; }
+    if (p.solo_piezas) { this.anuncio.set('Este producto no lleva caja: escribe cuántas llegaron.'); return; }
+    this.cajaEditada.set(null);
     const n = sumarCaja(p);
     this.ponerEnCurso(n);
     if (navigator.vibrate) navigator.vibrate(40);
     this.anuncio.set(`Caja ${n.cajas.length}${n.mesPropuesto ? ', ' + mesEnEtiqueta(n.mesPropuesto) : ''}.`);
+  }
+
+  /**
+   * Un producto de la orden sin código de barras (cueritos, papas): se toca en la lista y cada caja se suma con un toque.
+   * Se pide por su clave, no como código: la clave no siempre está entre los códigos que Kepler reconoce.
+   */
+  async recibirSinCodigo(p: ProductoDeLaOc): Promise<void> {
+    const f = this.folio();
+    const s = this.sucursal();
+    if (!f || !s || this.leyendo() || this.cerrada()) return;
+    this.aviso.set(null);
+    this.errorLectura.set(null);
+    const ya = enLaCarreta(this.carreta(), p.sku);
+    if (ya) { this.traerAlFrente(ya.llave); this.cambiar({ sin_codigo: true }); this.subirAlCampo(); return; }
+    this.leyendo.set(true);
+    try {
+      const r = await firstValueFrom(this.api.producto(f, s, p.sku));
+      if (this.folio() !== f) return;
+      this.resolver(r, null);
+      this.subirAlCampo();
+    } catch (e) {
+      this.toast?.add({ severity: 'error', summary: 'No se abrió el producto', detail: motivoHttp(e as ErrorHttpLike, 'abrir el producto'), life: 8000 });
+    } finally {
+      this.terminarLectura();
+    }
+  }
+
+  /** Sin código que escanear, cada caja se suma con un toque. */
+  sumarSinCodigo(): void {
+    this.sumar();
+    this.volverAlEscaneo();
   }
 
   elegirCandidato(codigo: string, sku: string, nombre: string | null): void {
@@ -1094,12 +1252,12 @@ export class AndenRecibirOcComponent {
     try {
       const r = await firstValueFrom(this.api.ligar(f, { sucursal: s, codigo, sku: p.sku }));
       this.aviso.set(null);
-      await this.resolver(r, codigo);
+      this.resolver(r, codigo);
     } catch (e) {
-      this.errorGuardar.set(motivoHttp(e as ErrorHttpLike, 'ligar el código'));
+      this.errorLectura.set(motivoHttp(e as ErrorHttpLike, 'ligar el código'));
     } finally {
       this.ligando.set(false);
-      this.refoco.update((n) => n + 1);
+      this.volverAlEscaneo();
     }
   }
 
@@ -1113,6 +1271,21 @@ export class AndenRecibirOcComponent {
   }
 
   // ── el producto en curso ──
+
+  porEntrar(e: InputEvent): void {
+    this.rafaga.entra(e.data, (e.target as HTMLInputElement).value);
+  }
+
+  /** Enter en una cantidad: si la escribió el lector, era un código; la cantidad vuelve a la que estaba y la caja se cuenta. */
+  alEnterCantidad(campo: 'kilos' | 'total' | 'sueltas', el: HTMLInputElement): void {
+    const r = this.rafaga.enter();
+    if (!r) { if (campo === 'kilos') void this.guardar(); return; }
+    el.value = r.antes;
+    if (campo === 'kilos') this.cambiar({ kilos: r.antes });
+    else if (campo === 'total') this.cambiarTotal(r.antes);
+    else this.cambiarSueltas(r.antes);
+    this.leerCodigo(r.codigo);
+  }
 
   cambiar(c: Partial<ProductoEnCurso>): void {
     const p = this.enCurso();
@@ -1139,9 +1312,23 @@ export class AndenRecibirOcComponent {
     const p = this.enCurso();
     if (!p) return;
     const i = this.cajaEditada();
-    this.ponerEnCurso(anotarMes(p, mes, i ?? undefined));
+    // Tocó una caja y escribió su fecha: las que esperaban la suya toman la misma (el campo ya la muestra para todas).
+    this.ponerEnCurso(anotarMes(i == null ? p : anotarMes(p, mes, i), mes));
     this.cajaEditada.set(null);
     this.refoco.update((n) => n + 1);
+  }
+
+  /** Las cajas ya escaneadas toman la fecha nueva (la anterior se tecleó mal), o se quedan con la suya (vienen dos). */
+  confirmar(cambiar: boolean): void {
+    const p = this.enCurso();
+    if (!p) return;
+    this.ponerEnCurso(confirmarFechas(p, cambiar));
+    this.anuncio.set(cambiar ? `Ya dicen ${this.textoMes(p.mesPropuesto)}.` : 'Se quedan como estaban.');
+    this.refoco.update((n) => n + 1);
+  }
+
+  textoPorConfirmar(p: ProductoEnCurso): string {
+    return (p.porConfirmar ?? []).filter((f) => p.cajas.some((c) => c.mes === f)).map((f) => this.textoMes(f)).join(' o ');
   }
 
   editarCaja(i: number): void {
@@ -1154,6 +1341,10 @@ export class AndenRecibirOcComponent {
     if (!p) return;
     this.ponerEnCurso(quitarUltimaCaja(p));
     this.cajaEditada.set(null);
+    this.irASueltas();
+  }
+
+  private irASueltas(): void {
     setTimeout(() => this.raiz.querySelector<HTMLInputElement>('input[data-campo="sueltas"]')?.focus(), 0);
   }
 
@@ -1181,6 +1372,7 @@ export class AndenRecibirOcComponent {
     const f = this.folio();
     const s = this.sucursal();
     if (!p || !f || !s || this.guardando()) return false;
+    if (this.fechaAMedias()) { this.errorGuardar.set('Termina de escribir la fecha.'); return false; }
     const r = armarPedido(p, s);
     if (!r.ok) { this.errorGuardar.set(r.motivo); return false; }
     this.guardando.set(true);
@@ -1189,7 +1381,7 @@ export class AndenRecibirOcComponent {
     this.llavesDeAqui.add(llave);
     try {
       const res = await firstValueFrom(this.api.registrar(f, r.pedido));
-      const que = res.recibido.kilos != null ? `${formatoKilos(res.recibido.kilos)} kg` : `${res.cajas.length} ${res.cajas.length === 1 ? 'caja' : 'cajas'}`;
+      const que = this.textoCantidad({ cajas: res.cajas.length, sueltas: res.recibido.sueltas ?? 0, kilos: res.recibido.kilos, unidad_base: p.unidad_base });
       this.toast?.add({ severity: 'success', summary: 'Guardado', detail: `${que} de ${res.recibido.nombre ?? res.recibido.sku}`, life: 3000 });
       this.anuncio.set(`Guardado: ${que}.`);
       // E2b: terminado el producto, sus etiquetas salen solas a la TSC de la PC (una por caja).
@@ -1202,12 +1394,15 @@ export class AndenRecibirOcComponent {
         this.toast?.add({ severity: 'warn', summary: 'Sin etiquetas', detail: `No hay PC abierta con tu usuario: las etiquetas de ${res.recibido.nombre ?? res.recibido.sku} no salieron.`, life: 8000 });
       }
       this.carreta.update((c) => quitar(c, p.llave));
+      this.cajaEditada.set(null);
       void this.cargarOc(true);
       this.subirAlCampo();
       return true;
     } catch (e) {
       this.errorGuardar.set(motivoHttp(e as ErrorHttpLike, 'guardar lo recibido'));
       this.anuncio.set('No se guardó.');
+      // Quizá sí había quedado (la respuesta se perdió) y el motivo manda a verlo en «Lo recibido»: que esté al día.
+      if ((e as { status?: number })?.status === 409) void this.cargarOc(true);
       return false;
     } finally {
       this.guardando.set(false);
@@ -1230,22 +1425,67 @@ export class AndenRecibirOcComponent {
     this.llavesDeAqui.add(llave);
     this.etiquetando.set(x.id);
     try {
-      const r = await firstValueFrom(this.api.etiquetas(x.id, llave));
-      if (this.imprimeAqui) {
-        this.impresas.add(llave);
-        this.ultimaTanda.set({ nombre: r.nombre, etiquetas: r.etiquetas });
-        imprimirEtiquetasRecepcion(r.etiquetas);
-        this.anuncio.set(`${r.etiquetas.length} ${r.etiquetas.length === 1 ? 'etiqueta' : 'etiquetas'} de ${r.nombre}.`);
-      } else if (r.pcs_imprimiendo > 0) {
-        this.toast?.add({ severity: 'success', summary: 'Mandadas a tu PC', detail: `${r.etiquetas.length} de ${r.nombre}`, life: 3000 });
-      } else {
-        this.toast?.add({ severity: 'warn', summary: 'Sin PC abierta', detail: 'Abre Recibir compra en la PC del andén con tu usuario y vuelve a tocar Etiquetas.', life: 8000 });
-      }
+      this.sacarEtiquetas(await firstValueFrom(this.api.etiquetas(x.id, llave)), llave);
     } catch (e) {
       this.toast?.add({ severity: 'error', summary: 'No salieron', detail: motivoHttp(e as ErrorHttpLike, 'mandar las etiquetas'), life: 8000 });
     } finally {
       this.etiquetando.set(null);
     }
+  }
+
+  /** Las etiquetas que devolvió el servidor: en la PC salen aquí; en el teléfono ya se mandaron a la PC, si hay una abierta. */
+  private sacarEtiquetas(r: EtiquetasDeLoRecibidoResponse, llave: string): void {
+    if (this.imprimeAqui) {
+      this.impresas.add(llave);
+      this.ultimaTanda.set({ nombre: r.nombre, etiquetas: r.etiquetas });
+      imprimirEtiquetasRecepcion(r.etiquetas);
+      this.anuncio.set(`${r.etiquetas.length} ${r.etiquetas.length === 1 ? 'etiqueta' : 'etiquetas'} de ${r.nombre}.`);
+    } else if (r.pcs_imprimiendo > 0) {
+      this.toast?.add({ severity: 'success', summary: 'Mandadas a tu PC', detail: `${r.etiquetas.length} de ${r.nombre}`, life: 3000 });
+    } else {
+      this.toast?.add({ severity: 'warn', summary: 'Sin PC abierta', detail: 'Abre Recibir compra en la PC del andén con tu usuario y vuelve a tocar Etiquetas.', life: 8000 });
+    }
+  }
+
+  pedirCorreccion(x: RenglonRecibido): void {
+    this.errorCorregir.set(null);
+    this.fechaBuena.set(undefined);
+    this.buenaAMedias.set(false);
+    this.fechaMala.set(x.caducidades.length === 1 ? x.caducidades[0].caducidad : undefined);
+    this.corrigiendo.set(x);
+  }
+
+  salirDeCorregir(): void {
+    if (this.corrigiendoAhora()) return;
+    this.corrigiendo.set(null);
+    this.refoco.update((n) => n + 1);
+  }
+
+  async corregirFecha(): Promise<void> {
+    const x = this.corrigiendo();
+    const g = this.grupoMalo();
+    const buena = this.fechaBuena();
+    if (!x || !g || buena === undefined || !this.sePuedeCorregir() || this.corrigiendoAhora()) return;
+    const llave = `fecha-${x.id}-${Date.now()}`.toLowerCase();
+    this.llavesDeAqui.add(llave);
+    this.corrigiendoAhora.set(true);
+    this.errorCorregir.set(null);
+    try {
+      const r = await firstValueFrom(this.api.corregirFecha(x.id, { de: g.caducidad, a: buena === null ? null : finDeMes(buena), request_key: llave }));
+      this.corrigiendo.set(null);
+      this.toast?.add({
+        severity: 'success', summary: 'Fecha corregida', life: 4000,
+        detail: `${r.etiquetas.length} ${r.etiquetas.length === 1 ? 'caja' : 'cajas'} de ${r.nombre}: ${this.textoMes(buena)}`,
+      });
+      this.sacarEtiquetas(r, llave);
+      this.refoco.update((n) => n + 1);
+    } catch (e) {
+      this.errorCorregir.set(motivoHttp(e as ErrorHttpLike, 'corregir la fecha'));
+    } finally {
+      this.corrigiendoAhora.set(false);
+    }
+    // También si falló: quizá otra persona ya la corrigió, o la respuesta se perdió y sí quedó.
+    await this.cargarOc(true);
   }
 
   pedirAnular(x: RenglonRecibido): void {
@@ -1288,10 +1528,25 @@ export class AndenRecibirOcComponent {
     return r === 'CJA' || r === 'CAJA' ? 'cajas' : r === 'PZA' ? 'piezas' : r === 'KG' || r === 'KGS' ? 'kg' : r === 'PAQ' ? 'paquetes' : r.toLowerCase();
   }
 
+  textoCaducidad(dia: string | null): string {
+    return dia === null ? 'Sin caducidad' : mesCorto(dia) ?? '—';
+  }
+
+  /** «Caduca AGO 27», o cuántas cajas de cada fecha. */
+  textoCaducidades(x: RenglonRecibido): string {
+    const g = x.caducidades ?? [];
+    if (g.length === 1) return g[0].caducidad === null ? 'Sin caducidad' : `Caduca ${this.textoCaducidad(g[0].caducidad)}`;
+    return g.map((c) => `${c.cajas} ${c.cajas === 1 ? 'caja' : 'cajas'}: ${this.textoCaducidad(c.caducidad)}`).join(' · ');
+  }
+
   cantidadRenglon(x: RenglonRecibido): string {
+    return this.textoCantidad(x);
+  }
+
+  private textoCantidad(x: { cajas: number; sueltas: number; kilos: number | null; unidad_base?: string }): string {
     const partes: string[] = [];
     if (x.cajas > 0) partes.push(`${x.cajas} ${x.cajas === 1 ? 'caja' : 'cajas'}`);
-    if (x.sueltas > 0) partes.push(`${x.sueltas} pz sueltas`);
+    if (x.sueltas > 0) partes.push(`${x.sueltas} ${abreviaturaDeUnidad(x.unidad_base) || 'pz'} sin caja`);
     if (x.kilos != null) partes.push(`${formatoKilos(x.kilos)} kg`);
     return partes.join(' · ') || '—';
   }

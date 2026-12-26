@@ -39,6 +39,15 @@ export function tamanoConsecutivoH(c: string): '' | 'ecr-c-m' | 'ecr-c-s' {
   return c.length === 2 ? 'ecr-c-m' : 'ecr-c-s';
 }
 
+/**
+ * «UXC 15 PAQ» en la etiqueta girada de 3 al paso, en UN renglón junto a REC y la fecha. Medido en Chrome con la plantilla
+ * real (2026-12-24): a 3.4 mm no cabe y se partía en dos; a 3 mm sobran 2.1 mm con 10 letras y 0.8 mm con 11; de 12 en
+ * adelante («UXC 12.125 KG»), a 2.4 mm. En los rollos amarillos cabe a su tamaño.
+ */
+export function tamanoUxcH(contenido: string): 'ecr-u-m' | 'ecr-u-s' {
+  return contenido.length <= 11 ? 'ecr-u-m' : 'ecr-u-s';
+}
+
 export function etiquetaCajaRecepcionHtml(e: EtiquetaCajaRecepcion): string {
   const cad = e.caducidad
     ? `<span class="ecr-cad"><span class="ecr-cad-r">CAD</span><span class="ecr-cad-v">${escHtml(e.caducidad)}</span></span>`
@@ -49,7 +58,7 @@ export function etiquetaCajaRecepcionHtml(e: EtiquetaCajaRecepcion): string {
               <div class="ecr-top"><span class="ecr-clave">${escHtml(e.clave)}</span>${cad}<span class="ecr-cons ${tamanoConsecutivoH(e.consecutivo)}">${escHtml(e.consecutivo)}</span></div>
               ${barrasSvg(e.numero, 'ecr-bar', anchoBarrasMm(e.numero, MM_POR_MODULO_3P))}
               <div class="ecr-num"><span class="ecr-numero">${escHtml(e.numero)}</span><span>${escHtml(e.origen)}</span></div>
-              <div class="ecr-uxc"><span>${escHtml(e.contenido)}</span><span class="ecr-der"><span class="ecr-rec"><span class="ecr-rec-r">REC</span><span>${escHtml(e.recepcion)}</span></span><span class="ecr-fecha">${escHtml(e.fecha)}</span></span></div>
+              <div class="ecr-uxc"><span class="${tamanoUxcH(e.contenido)}">${escHtml(e.contenido)}</span><span class="ecr-der"><span class="ecr-rec"><span class="ecr-rec-r">REC</span><span>${escHtml(e.recepcion)}</span></span><span class="ecr-fecha">${escHtml(e.fecha)}</span></span></div>
               <div class="ecr-nombre ${tamanoNombreH(e.nombre)}">${escHtml(e.nombre)}</div>
             </div>
           </div>`;
@@ -97,6 +106,7 @@ export const CSS_ETIQUETA_CAJA_RECEPCION = [
   'transform:rotate(90deg);transform-origin:top left;display:flex;flex-direction:column;',
   'color:black;font-family:Arial,Helvetica,sans-serif;overflow:hidden}',
   CSS_CONTENIDO_CAJA_RECEPCION,
+  '.ecr-u-m,.ecr-u-s{white-space:nowrap}.ecr-u-m{font-size:3mm}.ecr-u-s{font-size:2.4mm}',
 ].join('');
 
 /** Las medidas de un rollo de UNA etiqueta a lo ancho, en mm (las da el catálogo de rollos de quien imprime). */

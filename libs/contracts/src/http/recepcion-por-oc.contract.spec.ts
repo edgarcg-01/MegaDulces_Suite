@@ -1,4 +1,4 @@
-import { leerKilos, validarLiga, validarRecibido, TOPE_DE_ESCANEO, type RegistrarRecibidoRequest } from './recepcion-por-oc.contract';
+import { leerKilos, validarCorreccionDeFecha, validarLiga, validarRecibido, TOPE_DE_ESCANEO, type RegistrarRecibidoRequest } from './recepcion-por-oc.contract';
 
 // `[PQ.112.13]` Las reglas del conteo en el andén. Los valores esperados salen de la regla firmada (DR12) y de la
 // cuenta a mano, no de correr el código.
@@ -83,5 +83,20 @@ describe('validarLiga — DR20', () => {
   it('⛔ sin producto o con un código con espacios no', () => {
     expect(validarLiga({ sucursal: '00', codigo: '17501234567897', sku: '' })).toMatch(/Escoge el producto/);
     expect(validarLiga({ sucursal: '00', codigo: '750 123', sku: 'C70106' })).toMatch(/no es válido/);
+  });
+});
+
+describe('validarCorreccionDeFecha (Padre Hidalgo, 2026-12-24)', () => {
+  const ok = { de: '2027-04-30', a: '2027-08-31', request_key: 'k' };
+  it('de una fecha a otra, y de o hacia «sin caducidad»', () => {
+    expect(validarCorreccionDeFecha(ok)).toBeNull();
+    expect(validarCorreccionDeFecha({ ...ok, de: null })).toBeNull();
+    expect(validarCorreccionDeFecha({ ...ok, a: null })).toBeNull();
+  });
+  it('⛔ sin fecha, con la misma, con algo que no es fecha o sin llave', () => {
+    expect(validarCorreccionDeFecha({ a: ok.a, request_key: 'k' })).toBe('Falta la fecha.');
+    expect(validarCorreccionDeFecha({ ...ok, a: ok.de })).toBe('Es la misma fecha.');
+    expect(validarCorreccionDeFecha({ ...ok, a: '2027-13-31' })).toBe('La fecha nueva no es una fecha.');
+    expect(validarCorreccionDeFecha({ ...ok, request_key: ' ' })).toBe('Falta la llave del envío.');
   });
 });
