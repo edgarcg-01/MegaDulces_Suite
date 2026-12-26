@@ -858,6 +858,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
     .in-equipos ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
     .in-equipos li { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: center; gap: var(--sp-2); }
     .in-equipos li label { margin: 0; color: var(--text-main); font-weight: 400; }
+    .in-equipos li label b { margin-right: var(--sp-2); } /* sin aire, «BA» y «12 anaqueles» se leían «BA12 anaqueles» */
     .in-toggle-row { display: flex; gap: .75rem; align-items: flex-start; margin-top: .9rem; }
     /* [ICR.FL.M5] En el teléfono el texto aplastaba el interruptor y no se veía si estaba prendido. */
     .in-toggle-row > p-toggleswitch { flex: none; }
