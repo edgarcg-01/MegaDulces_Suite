@@ -53,7 +53,7 @@ import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, esCeroTecleado, n
         <ng-content select="[ccOtra]" />
       </div>
     }
-    @if (conNoHay()) {
+    @if (ofreceNoHay()) {
       <button type="button" class="cc-nohay" [disabled]="noHayDeshabilitado()" (click)="noHay.emit()">
         <i class="pi pi-ban" aria-hidden="true"></i> No hay
       </button>
@@ -187,6 +187,8 @@ export class CantidadContadaComponent {
       return n ? { ...b, etiqueta: n.charAt(0).toUpperCase() + n.slice(1) } : b;
     });
   });
+  /** `[ICR.FL.E2]` Con una cantidad escrita, «No hay» se contradice con ella y empuja «Anotar» debajo del teclado: se quita. */
+  readonly ofreceNoHay = computed(() => this.conNoHay() && !((numeroDeLaCantidad(this.cantidad(), this.admiteDecimales()) ?? 0) > 0));
   readonly unidadElegida = computed(() => this.unidad() ?? nativaDe(this.unidades())?.unidad ?? null);
   readonly numero = computed(() => numeroDeLaCantidad(this.cantidad(), this.admiteDecimales()));
   readonly noValido = computed(() => !!String(this.cantidad() ?? '').trim() && this.numero() === null);

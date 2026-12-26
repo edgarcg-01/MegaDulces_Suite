@@ -65,7 +65,7 @@ describe('[ICR.FL.SUP] «Atiende ahora» en el panel del recuento de diferencias
     const f = TestBed.createComponent(ComercialInventoryTreceComponent);
     f.detectChanges();
     for (const r of http.match((q) => q.url.includes(`/counts/${ID}/trece/estado`))) r.flush(e);
-    for (const r of http.match((q) => q.url.includes('/rack/board'))) b ? r.flush(b) : r.flush({ message: 'x' }, { status: 500, statusText: 'x' });
+    for (const r of http.match((q) => q.url.includes('/rack/board'))) { if (b) r.flush(b); else r.flush({ message: 'x' }, { status: 500, statusText: 'x' }); }
     for (const r of http.match((q) => q.url.includes(`/counts/${ID}/assignments`))) r.flush([]);
     f.detectChanges();
     return f;

@@ -129,7 +129,9 @@ async function medir(page: Page, raiz: string | null, minToque: number, soloVist
     const ctrls = Array.from(document.querySelectorAll(SEL)).filter((c) => dentro(c) && visible(c))
       // El combobox interno de un p-select/p-multiselect y el input de un p-toggleswitch se miden por su contenedor.
       .filter((c) => !c.parentElement?.closest('.p-select, .p-multiselect, .p-toggleswitch, .p-checkbox') || c.matches('.p-select-option, .p-multiselect-option, [role=option], .p-multiselect-filter, .p-select-filter'))
-      .filter((c) => !(c.matches('input') && c.closest('.p-checkbox, .p-toggleswitch')));
+      .filter((c) => !(c.matches('input') && c.closest('.p-checkbox, .p-toggleswitch')))
+      // `[ICR.FL]` El título de una sección siempre abierta no recibe toques: es un encabezado, no un control.
+      .filter((c) => !(c.matches('summary') && getComputedStyle(c).pointerEvents === 'none'));
     const chicos = ctrls
       .filter((c) => { const r = c.getBoundingClientRect(); return Math.min(r.width, r.height) < minToque; })
       .map((c) => { const r = c.getBoundingClientRect(); return `${nombre(c)} ${Math.round(r.width)}×${Math.round(r.height)}`; });
@@ -785,17 +787,16 @@ for (const tam of TAMANOS) {
       const mVista = await medir(page, 'app-comercial-inventory-trece', MIN_TOQUE, true);
       await anotar(page, tam, 'panel-01-primera-pantalla', mVista);
 
-      // Lo primario: el veredicto (y su detalle: cuáles faltan) y el botón de qué hacer.
+      // Lo primario: el veredicto (cuántos van de cuántos) y el botón de qué hacer. `[ICR.FL]` Mientras se cuenta ya no
+      // lleva detalle: cuáles faltan se lee en «Por anaquel».
       const bt = await caja(tit);
-      const bdet = await caja(page.locator('.t13-v-det').first());
       const cta = page.getByRole('button', { name: /Hacer un tercer conteo/ });
       await expect(cta).toBeVisible();
       const bcta = await caja(cta);
       const tira = await caja(page.locator('app-metric-strip').first());
-      console.log(`[${tam.nombre}] panel: barra arriba termina y=${arriba} · barra abajo empieza y=${abajo} · veredicto y=${bt.y}–${bt.abajo} · detalle hasta y=${bdet.abajo} · «Hacer un tercer conteo» y=${bcta.y}–${bcta.abajo} (${bcta.w}×${bcta.h}) · tira de cifras y=${tira.y}–${tira.abajo}`);
+      console.log(`[${tam.nombre}] panel: barra arriba termina y=${arriba} · barra abajo empieza y=${abajo} · veredicto y=${bt.y}–${bt.abajo} · «Hacer un tercer conteo» y=${bcta.y}–${bcta.abajo} (${bcta.w}×${bcta.h}) · tira de cifras y=${tira.y}–${tira.abajo}`);
       expect.soft(bt.y, 'el veredicto queda debajo de lo fijo de arriba').toBeGreaterThanOrEqual(arriba);
       expect.soft(bt.abajo, 'el veredicto («Falta: …») no está en la primera pantalla').toBeLessThanOrEqual(abajo);
-      expect.soft(bdet.abajo, 'el detalle del veredicto (qué anaqueles faltan) no está en la primera pantalla').toBeLessThanOrEqual(abajo);
       expect.soft(bcta.abajo, '«Hacer un tercer conteo» no está en la primera pantalla').toBeLessThanOrEqual(abajo);
       expect.soft(tira.abajo, 'la tira «cuánto espera / anaqueles cerrados» no está en la primera pantalla').toBeLessThanOrEqual(abajo);
       cerrarSinEscrituras(x);

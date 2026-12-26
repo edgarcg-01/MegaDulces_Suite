@@ -31,13 +31,13 @@ test('CONTROL · el recorrido ve lo pintado, no lo que no está, y sabe qué que
     ],
   });
   await page.goto(`/almacen/inventory/sessions/${FOLIO}/trece`);
-  await expect(page.locator('.t13-c-det').first()).toHaveText('abiertos: ZZ01');
+  await expect(page.locator('.t13-c-det').first()).toContainText('abiertos: ZZ01');
   const r = new Recorrido(page, 'control');
   const p = await r.antes('el panel de control', page.getByRole('button', { name: /Actualizar/ }));
   r.guardar();
   const textos = p.textos.map((t) => t.texto);
   expect(textos).toContain('Inventario 13+13 · INV-CONTROL-1');
-  expect(textos).toContain('abiertos: ZZ01');
+  expect(textos).toContain('· abiertos: ZZ01');
   expect(textos.join(' ')).not.toContain('Texto que no existe en la pantalla');
   expect(p.objetivo?.enLaPrimeraVista).toBe(true);
   expect(p.controles).toBeGreaterThan(0);
@@ -45,5 +45,5 @@ test('CONTROL · el recorrido ve lo pintado, no lo que no está, y sabe qué que
   // Lo de abajo: «Anaqueles» es la última sección del panel; a 390 px no cabe en la primera vista.
   const acta = await r.antes('los anaqueles, abajo', page.getByRole('heading', { name: 'Anaqueles', exact: true }));
   expect(acta.objetivo?.enLaPrimeraVista).toBe(false);
-  expect(acta.textos.find((t) => t.texto === 'Inventario 13+13 · INV-CONTROL-1')?.fs).toBeGreaterThan(acta.textos.find((t) => t.texto === 'abiertos: ZZ01')!.fs);
+  expect(acta.textos.find((t) => t.texto === 'Inventario 13+13 · INV-CONTROL-1')?.fs).toBeGreaterThan(acta.textos.find((t) => t.texto === '· abiertos: ZZ01')!.fs);
 });

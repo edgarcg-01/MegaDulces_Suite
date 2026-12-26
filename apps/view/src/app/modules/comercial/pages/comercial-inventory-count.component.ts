@@ -303,7 +303,9 @@ interface CandidatoDeBusqueda {
           }
         }
         }
-        @if (!offline.online() || offline.pending() > 0) {
+        <!-- [ICR.FL.E2] Con un producto en la mano y sin señal lo dice el encabezado («Sin señal · N por subir»): repetirlo aquí
+             empujaba «Anotar» debajo del teclado del teléfono. -->
+        @if ((!offline.online() && !capturandoConEncabezado()) || (offline.online() && offline.pending() > 0)) {
           <div class="ic-net" role="status" [class.ic-net-off]="!offline.online()">
             @if (!offline.online()) {
               <span><i class="pi pi-wifi"></i> Sin conexión · <b>{{ offline.pending() }}</b> sin subir — se guardan aquí y se suben al reconectar.</span>
@@ -898,7 +900,10 @@ interface CandidatoDeBusqueda {
                 }
               </div>
             } @else if (notFound()) {
-              @if (servidorNoContesto() && offline.online()) {
+              @if (sinNombre() && offline.online()) {
+                <!-- [ICR.FL.E2] Ya decidió anotarlo sin nombre: el rojo de «no es de ningún producto» ya no le pide nada. -->
+                <div class="ic-prod ic-prod-warn"><i class="pi pi-tag" aria-hidden="true"></i> <span class="ic-prod-texto ic-sin-nombre-unidad">Sin nombre: cuenta en <b>piezas</b>. <small>({{ codigoCruzado() || code() }})</small></span></div>
+              } @else if (servidorNoContesto() && offline.online()) {
                 <!-- [ICR.Z1.19] La red no contesto en 3 s: se anota por codigo y se identifica al subir (igual que sin senal). -->
                 <div class="ic-prod ic-prod-warn"><i class="pi pi-clock" aria-hidden="true"></i> <span class="ic-prod-texto">La red está lenta: anótalo y se identifica al subir.</span></div>
               } @else if (!offline.online()) {
@@ -1035,7 +1040,7 @@ interface CandidatoDeBusqueda {
             -->
             <!-- (auditoria visual pm-04/05) La cantidad y «Anotar» sólo con un producto que anotar; nunca un 0 de antemano. -->
             @if (puedeAnotar()) {
-            @if (sinNombre()) {<p class="ic-sin-nombre-unidad">Sin nombre: cuenta en <b>piezas</b>.</p>}
+            @if (sinNombre() && !(notFound() && offline.online())) {<p class="ic-sin-nombre-unidad">Sin nombre: cuenta en <b>piezas</b>.</p>}
             <!--
               ⭐⭐ [ICR.R2b] LA CANTIDAD SE CAPTURA EN LA PIEZA DE TODO EL INVENTARIO (app-cantidad-contada, ley 9,
               [MET.PRECEDENTE.4]): el mismo campo, los mismos botones de unidad y la misma cuenta que Recontar.
@@ -1823,6 +1828,7 @@ interface CandidatoDeBusqueda {
     .ic-submit { margin-top: var(--sp-3, .75rem); }
     /* (auditoria visual pm-10) El texto del aviso va en un solo bloque: el flex ya no lo parte. */
     .ic-prod-texto { flex: 1 1 auto; min-width: 0; }
+    .ic-prod-texto.ic-sin-nombre-unidad { margin: 0; color: inherit; }
     /* (auditoria visual pm-11) «No se anotó»: informacion neutral (azul suave), no exito ni error. */
     .ic-no-anotado { display: flex; align-items: flex-start; gap: var(--sp-2, .5rem); margin-top: var(--sp-2, .5rem); padding: var(--sp-2, .5rem) var(--sp-3, .75rem); border-radius: var(--r-md, 12px); background: var(--info-soft-bg, #dbeafe); color: var(--info-soft-fg, #1e3a8a); border: 1px solid var(--info-border, #93c5fd); }
     .ic-no-anotado i { margin-top: .15rem; }
@@ -4078,6 +4084,8 @@ export class ComercialInventoryCountComponent {
   readonly codigoCruzado = signal<string | null>(null);
   /** «No lo encuentro: anótalo sin nombre»: se anota POR CÓDIGO, en piezas, y lo nombra el supervisor. */
   readonly sinNombre = signal(false);
+  /** `[ICR.FL.E2]` Hay algo que anotar y el encabezado del anaquel ya dice si hay señal: la franja de red no lo repite. */
+  readonly capturandoConEncabezado = computed(() => !!this.rackActual() && (!!this.resolved() || this.sinNombre()));
   /** El código que viaja: el cruzado si lo hay; si no, lo del campo. */
   codigoParaAnotar(): string {
     return this.codigoCruzado() ?? this.code().trim();

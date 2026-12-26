@@ -497,7 +497,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
 
           <!-- Terciario: las condiciones del acta -->
           <details [class.t13-sec]="!compacto()" class="t13-pleg t13-acta" aria-labelledby="t13-acta" [attr.open]="compacto() ? null : ''">
-            <summary><h2 id="t13-acta" class="t13-h2">El acta{{ compacto() ? ' · ' + resumenDelActa() : '' }}</h2></summary>
+            <summary [attr.tabindex]="compacto() ? null : -1"><h2 id="t13-acta" class="t13-h2">El acta{{ compacto() ? ' · ' + resumenDelActa() : '' }}</h2></summary>
             <ol class="t13-conds">
               @for (c of e.acta.condiciones; track c.numero) {
                 <li [class.is-ok]="c.medida && c.cumple && !c.informativa">
@@ -519,7 +519,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
           }
 
           <details [class.t13-sec]="!compacto()" class="t13-pleg" aria-labelledby="t13-gente" [attr.open]="compacto() ? null : ''">
-            <summary><h2 id="t13-gente" class="t13-h2">Personas{{ compacto() ? ' · ' + (e.contadores.length + e.recontadores.length) : '' }}</h2></summary>
+            <summary [attr.tabindex]="compacto() ? null : -1"><h2 id="t13-gente" class="t13-h2">Personas{{ compacto() ? ' · ' + (e.contadores.length + e.recontadores.length) : '' }}</h2></summary>
             <!-- [ICR.13+13.COMIDA] Sólo si alguien puede ir a comer (nada tomado): a quién, y cuántos a la vez. -->
             @if (comida(); as m) { <p class="t13-comida" role="status">{{ m }}</p> }
             <div class="t13-gente">
@@ -578,7 +578,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
 
           @if (!soloFirma()) {
           <details [class.t13-sec]="!compacto()" class="t13-pleg" aria-labelledby="t13-anaq" [attr.open]="compacto() ? null : ''">
-            <summary><h2 id="t13-anaq" class="t13-h2">Anaqueles{{ compacto() && tablero() && !tableroFalla() ? ' · ' + tablero()!.resumen.terminados + ' cerrados' : '' }}</h2></summary>
+            <summary [attr.tabindex]="compacto() ? null : -1"><h2 id="t13-anaq" class="t13-h2">Anaqueles{{ compacto() && tablero() && !tableroFalla() ? ' · ' + tablero()!.resumen.terminados + ' cerrados' : '' }}</h2></summary>
             @if (tableroFalla()) {
               <p class="t13-aviso" role="status">NO MEDIDO: no se pudo leer el tablero de anaqueles.</p>
             } @else if (tablero(); as b) {

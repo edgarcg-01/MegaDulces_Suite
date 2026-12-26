@@ -75,6 +75,16 @@ describe('[ICR.R2d] «No hay» en la pieza de cantidad', () => {
     expect(el().querySelector('.cc-aviso')?.getAttribute('role')).toBe('status');
   });
 
+  it('[ICR.FL.E2] con una cantidad escrita «No hay» se quita; al borrarla o con un 0, vuelve', async () => {
+    expect(noHay(), 'CONTROL: con el campo vacío se ofrece').toBeTruthy();
+    await teclear('3');
+    expect(noHay()).toBeUndefined();
+    await teclear('');
+    expect(noHay()).toBeTruthy();
+    await teclear('0');
+    expect(noHay()).toBeTruthy();
+  });
+
   it('CONTROL: un número que no es 0 sí tiene cuenta, sin aviso', async () => {
     await teclear('3');
     expect(texto()).toContain('3 cajas × 24 = 72 piezas');
