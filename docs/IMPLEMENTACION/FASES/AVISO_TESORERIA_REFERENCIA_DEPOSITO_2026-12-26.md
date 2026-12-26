@@ -1,75 +1,44 @@
-# Referencia en el depósito de efectivo de tienda
+# Referencia en el depósito de efectivo de tienda — arranca el martes 29 de diciembre
 
 **Para:** Tesorería, con copia a los encargados de las ocho tiendas
 **De:** Dirección / Sistemas · 26 de diciembre de 2026
 
-## Para qué es esto
+## Qué cambia
 
-Hoy, cuando una tienda deposita su efectivo, el estado de cuenta no dice de qué tienda vino ni de
-qué día de venta era. Alguien lo averigua después, a mano, y lo aplica en el sistema.
+A partir del **martes 29 de diciembre**, cuando una tienda deposite su efectivo va a anotar un
+**número de siete dígitos** que dice de qué tienda es y de qué día de venta: en la ficha de
+depósito, en el campo de referencia, o donde el banco lo pida.
 
-Queremos que el depósito lo diga solo. Para eso, al depositar se va a anotar un **número de siete
-dígitos** que identifica la tienda y el día de la venta: en la ficha de depósito, en el campo de
-referencia, o donde el banco lo pida. Con ese número, el sistema aplica el cobro al corte correcto
-sin que nadie lo busque.
+Con ese número, el sistema aplica el cobro al corte correcto sin que nadie lo busque. Hoy ese
+trabajo lo hace una persona a mano, después, leyendo el estado de cuenta.
 
-Esto **no cambia** cómo ni dónde se deposita: misma cuenta, mismo horario, mismo procedimiento. Lo
-único nuevo es ese número.
+**No cambia** nada más: misma cuenta, mismo banco, mismo horario, mismo procedimiento, mismo
+arqueo. Lo único nuevo es ese número.
 
-**Esto no es nuevo en la empresa.** Varios clientes ya depositan anotando su clave, y el número les
-llega hasta nuestro estado de cuenta: lo vemos en 650 depósitos de los últimos dos meses. Lo que
-falta es que lo hagan también las tiendas, con un número que sirva para esto.
-
----
-
-## Paso 1 — Dos pruebas, y una pregunta para el banco
-
-Revisamos los depósitos en efectivo de noviembre y diciembre para ver dónde ya funciona:
-
-| Banco | Depósitos en efectivo | Con algo anotado por quien depositó |
-|---|---:|---|
-| BBVA | 989 | **189** — probado, llega completo |
-| Santander | 872 | **396** — llega, aunque casi siempre el mismo puñado de claves |
-| BanBajío | 394 | **52** — probado |
-| Banorte | 712 | **13** — casi nadie lo usa; falta probarlo |
-| Banamex | 92 | **ninguno** — falta probarlo |
-
-**Entonces no hace falta probar los cinco.** En BBVA, Santander y BanBajío ya sabemos que el número
-llega. Les pedimos **dos** depósitos de prueba, de monto chico:
-
-1. **Uno en Banorte** y **uno en Banamex**, anotando como referencia el número que corresponda
-   según la tabla del Paso 2.
-
-**Y una pregunta que sí vale para los cinco bancos:** el campo donde hoy llega lo anotado **tope en
-ocho caracteres** en BBVA y en Santander. Nuestro número son siete, así que entra — pero con un
-solo carácter de margen. Confirmen con su ejecutivo que **el campo acepta siete dígitos** y que el
-cajero del banco no lo va a recortar ni a redondear.
-
-**No hace falta que las pruebas las haga una tienda.** Puede hacerlas Tesorería, con cualquier
-monto. Y **no se aplica nada**: hoy el sistema sólo lee el estado de cuenta, todavía no escribe
-cobros con este número. La prueba no mueve ningún saldo ni ningún corte.
-
-**Cuándo:** nos sirve tenerlas antes del **viernes 8 de enero**.
-
-**De cada prueba, anotar y enviarnos:**
-
-1. Banco, cuenta y fecha.
-2. El número exacto que se anotó.
-3. Dónde se anotó, y cómo se llama ese campo en la ficha, en la máquina o en el portal.
-4. Si el banco **lo rechazó**, por largo, por formato o por cualquier motivo.
-5. Una foto del comprobante.
-
-Si en algún banco se deposita por **Practicaja o máquina** y no por ventanilla, pruébenlo por ahí
-también: puede que la máquina no tenga dónde anotarlo, y eso también necesitamos saberlo.
-
-**Sobre el costo:** en Santander, el «depósito referenciado» como producto contratado tiene
-comisión por operación según el paquete. Anotar un número en un depósito común **no** es ese
-producto y no debería costar nada. Si su ejecutivo les dice lo contrario, avísennos antes de
-seguir: eso cambiaría la decisión.
+**Y no es nuevo en la empresa.** Varios clientes ya depositan anotando su clave, y el número llega
+hasta nuestro estado de cuenta: lo vemos en cientos de depósitos de los últimos dos meses. Lo que
+falta es que lo hagan también las tiendas.
 
 ---
 
-## Paso 2 — El número
+## Lo que les pedimos a ustedes
+
+**Una sola cosa, y no frena el arranque:** pregúntenle al ejecutivo de cada banco si **el campo de
+referencia acepta siete dígitos** sin recortarlos. Lo medimos en los depósitos que ya traen algo
+anotado y el campo **tope en ocho caracteres** en BBVA y en Santander. Nuestro número son siete, así
+que entra — pero con un solo carácter de margen, y preferimos oírlo del banco.
+
+Si algún ejecutivo dice que anotar una referencia tiene costo, avísennos antes de seguir: en
+Santander el «depósito referenciado» es un producto contratado con comisión por operación, pero
+anotar un número en un depósito común no es ese producto y no debería costar nada.
+
+**Ya no les pedimos depósitos de prueba.** Los hicimos contra el historial: en BBVA, Santander y
+BanBajío ya sabemos que el número llega. En Banorte lo vamos a confirmar nosotros con los primeros
+depósitos reales, sin que ustedes hagan nada. Y Banamex queda fuera: no recibe efectivo de tienda.
+
+---
+
+## El número
 
 Siete dígitos. Para la venta de Canindo del jueves 24 de diciembre, el número es **0612242**:
 
@@ -145,10 +114,20 @@ Nadie tiene que calcular el número a mano ni cargar un papel. En la Suite hay u
 **Tienda → Depósito de efectivo**, que le muestra a cada tienda su número con un botón para
 copiarlo, y al lado el monto del arqueo de ese día para confirmar que es el día correcto.
 
-La pantalla está lista; falta habilitarla. **Les avisamos en cuanto esté arriba** y les mandamos la
-tabla del resto de enero si para entonces todavía no lo está.
+La pantalla está lista; falta habilitarla, y eso pasa esta misma semana. **Les avisamos en cuanto
+esté arriba**, y les mandamos la tabla del resto de enero si para entonces todavía no lo está.
 
 ---
+
+## Las ocho tiendas arrancan juntas, con una nota para Canindo
+
+Arrancan las ocho el martes 29. Siete de ellas depositan casi todo su efectivo en BBVA, Santander o
+BanBajío, los tres bancos donde ya sabemos que el número llega.
+
+**Canindo es la excepción:** la mayor parte de sus depósitos va a Banorte, que es el banco que
+todavía no está confirmado. Canindo anota el número igual que las demás —no cambia nada para la
+tienda—, y **nosotros revisamos sus primeros depósitos** para ver si el número llegó. Si no llega,
+les avisamos y lo resolvemos con el banco; mientras tanto, nadie pierde nada por anotarlo.
 
 ## Qué NO cambia
 

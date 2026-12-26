@@ -672,3 +672,63 @@ demasiado redondo. La consulta final lleva **control negativo** (el renglón de 
 campos en blanco tiene que dar `null`) y **positivo** (`Referencia Alfanúmerica: C3039` tiene que dar
 `C3039`); los dos pasan. Sin esos controles, este anexo habría publicado que Banamex es el banco mejor
 preparado, cuando es el único con cero.
+
+---
+
+## §13 · D8 — Las ocho tiendas arrancan el 29-dic, sin esperar Banorte ni Banamex
+
+> **Firmada por Edgar el 2026-12-26:** *«que arranquen sin esperar banorte y banamex»*.
+
+### 13.1 Qué banco usa cada tienda (medido, 1-oct a 26-dic)
+
+Cruce `bank_recon_matches` (`U-A-5`) × `bank_movements` × `bank_accounts`, depósitos en efectivo:
+**1,730 depósitos de tienda casados**, de los cuales **1,312 (75.8 %) caen en un banco ya probado**.
+
+| Tienda | BBVA · Santander · BanBajío (probados) | Banorte (sin probar) |
+|---|---:|---:|
+| Morelia Madero (07) | **100 %** | — |
+| Morelia Abastos (08) | 99.5 % | 0.5 % |
+| Yurécuaro (04) | 99.2 % | 0.8 % |
+| Zamora Centro (05) | 96.3 % | 3.7 % |
+| 8 Esquinas (03) | 93.9 % | 6.1 % |
+| La Piedad Abastos (02) | 87.8 % | 12.2 % |
+| Padre Hidalgo (01) | 68.9 % | 31.1 % |
+| **Canindo (06)** | **15.1 %** | **84.9 %** (247 depósitos) |
+
+⭐ **La decisión se ejecuta tal como se firmó: arrancan las ocho.** Pero conviene que esté escrito
+que para **Canindo** la decisión tiene poco efecto hasta que Banorte se confirme: 85 de cada 100 de
+sus depósitos van ahí. Anotar el número no le cuesta nada ni le quita nada, así que no hay motivo
+para dejarla fuera — sólo para vigilarla.
+
+### 13.2 Lo que esto elimina del aviso
+
+**Ningún depósito de prueba.** La prueba de los dos bancos que faltaban se resolvió midiendo:
+
+- **Banamex queda FUERA del alcance.** De sus 126 depósitos en efectivo desde octubre, 85 casan con
+  Kepler y **los 85 son cobro de cliente (`U-A-7`), cero de tienda**. No recibe efectivo de tienda:
+  probarlo para DEF1 no contesta ninguna pregunta de DEF1.
+- **Banorte se prueba solo.** Recibe 418 depósitos de tienda, 247 de Canindo. El **primer depósito
+  real de Canindo con el número es la prueba**, sin pedirle nada a Tesorería y sin un depósito
+  artificial. Si llega, el 24 % restante del volumen queda cubierto; si no, se ve en días y se
+  resuelve con el banco.
+
+Lo único que queda para Tesorería es **la pregunta al ejecutivo**: si el campo acepta siete dígitos
+sin recortarlos. El margen es de un carácter (§12.1), y eso sí conviene oírlo del banco.
+
+### 13.3 Fecha de arranque: martes 29
+
+Decisión de proceso de esta sesión, por dos razones que coinciden: los inventarios del 26, 27 y 28
+(8 Esquinas, Padre Hidalgo y Morelia Abastos) están en veda y no conviene estrenar nada ahí, y la
+migración que habilita la pantalla no puede aplicarse antes del 29 por esa misma veda.
+
+### 13.4 ⛔ Lo que hay que mirar, y cuándo
+
+| Qué | Cuándo | Dónde se ve |
+|---|---|---|
+| Que la migración `20261226105544` se aplicó y la pantalla abre | 29-dic | `/tienda/deposito` con un usuario de tienda real |
+| **Si el número llegó en Banorte**, con los depósitos de Canindo | primeros días de enero | `referenciaDelDepositante()` sobre el campo `REF` de Banorte |
+| Cuántos depósitos traen ya la llave, por tienda | semanal | `leerLlave()` sobre los renglones nuevos |
+
+⚠️ **La descarga del banco va de 2 a 15 días atrasada según la cuenta**, así que «todavía no llegó
+ninguno» no es un resultado hasta que la descarga alcance la fecha del depósito. Cualquier cero que
+se publique antes de eso es un cero del instrumento, no del mundo.
