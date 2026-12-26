@@ -7,7 +7,7 @@ import {
   KEPLER_REQUISITION_SINK_PORT, type KeplerRequisitionSinkPort, type KeplerLineaResuelta,
   type AutoabastoEnvioKepler, conImpuestos, tasaImpuestos, warehouseName,
   type RequisicionDocYaEnKeplerDto, type RequisicionLigadaOcDto, type RecepcionDeLaOc, estadoDeRecepcion,
-  unidadLevantadaDe, type UnidadLevantada,
+  unidadLevantadaDe, type UnidadLevantada, type BuyFromCostSource,
 } from '@megadulces/contracts';
 
 /**
@@ -42,6 +42,9 @@ import { proveedorPedibleSql } from './proveedor-no-pedible';
 import { leerRequisicionEnReplica, type RequisicionEnReplica } from './kepler-requisicion-replica';
 import { leerCancelacionKeplerDeRequisicion } from './oc-cancelacion.service';
 import { lectorColumnaOpcional, RQ_COLUMNAS_OPCIONALES, type RqColumnaOpcional } from './rq-columnas-opcionales';
+import { factoresDeCaja } from './factor-de-caja';
+import { comoRecordset, type ContextoComprarA, costosDeHoyElegidos, leerContexto, revisarEleccion } from './comprar-a.repo';
+import { aHttp } from './comprar-a.service';
 import { FRESHNESS_UNKNOWN, Freshness, composeFreshness, evalInput, laneAt } from '../shared/freshness';
 
 /**
@@ -430,6 +433,11 @@ interface RequisitionLineDto {
   order_qty?: number | null;
   order_uom?: string | null;
   order_uom_factor?: number | null;
+  /**
+   * `[PQ.203]` En una línea encendida, de dónde sale `unit_cost` (y la señal de que el comprador eligió a quién
+   * comprarle: `supplier_id` es el elegido). Obligatorio ahí; en cualquier otro renglón no viaja.
+   */
+  supplier_cost_source?: BuyFromCostSource | null;
 }
 export interface CreateRequisitionDto {
   warehouse_id: string;
@@ -4904,7 +4912,7 @@ export class CommercialReplenishmentService {
    * exactamente el mismo código. ⚠️ No abre su propia transacción a propósito: anidar
    * `tk.run()` dentro de otro `tk.run()` es un error conocido de este repo.
    */
-  private async insertRequisition(trx: Knex.Transaction, tenantId: string, dto: CreateRequisitionDto, opts?: { deSucursal?: boolean }) {
+  private async insertRequisition(trx: Knex.Transaction, tenantId: string, dto: CreateRequisitionDto, opts?: { deSucursal?: boolean; comprarA?: ContextoComprarA | null }) {
     const userId = this.tenantCtx.get()?.userId ?? null;
     if (!dto?.warehouse_id || !UUID_RX.test(dto.warehouse_id)) throw new BadRequestException('warehouse_id inválido');
     const basis = this.basis(dto.target_basis);
@@ -4934,6 +4942,13 @@ export class CommercialReplenishmentService {
     // caminos (la mesa, Autoabasto y la creación suelta), y no al empujar: para entonces ya está aprobado.
     const levantadas = srcTypes.has('branch')
       ? await this.revisarLevantadas(trx, tenantId, dto.warehouse_id, lines) : lines.map(() => null);
+    // `[PQ.203]` A quién se le compra, en las líneas encendidas. Lo que manda una sucursal (Autoabasto) no pasa por
+    // aquí: ahí nadie elige proveedor y sale a la línea, como siempre (§23.3 de FASE_PQ).
+    const eleccion = srcTypes.has('branch') || opts?.deSucursal ? lines.map(() => null)
+      : await revisarEleccion(trx, tenantId,
+        opts?.comprarA !== undefined ? opts.comprarA : await this.contextoComprarA(trx, tenantId, [dto]),
+        { warehouse_id: dto.warehouse_id, supplier_id: dto.supplier_id, lines }).catch((e: unknown) => { throw aHttp(e); });
+    lines.forEach((l, i) => { const e = eleccion[i]; if (e) lines[i] = { ...l, unit_cost: e.unit_cost }; });
 
     {
       const year = new Date().getFullYear();
@@ -4981,6 +4996,8 @@ export class CommercialReplenishmentService {
         min_stock: Number(l.min_stock || 0), reorder_point: Number(l.reorder_point || 0), max_stock: Number(l.max_stock || 0),
         suggested_qty: Number(l.suggested_qty || 0), final_qty: Number(l.final_qty),
         unit_cost: Number(l.unit_cost || 0), line_cost: Number((Number(l.final_qty) * Number(l.unit_cost || 0)).toFixed(4)),
+        ...(eleccion.some((e) => e)
+          ? eleccion[i]?.columnas ?? { line_supplier_id: null, supplier_cost_source: null, supplier_choice: null } : {}),
       })));
 
       this.logger.log(`Requisición ${folio} creada (${lines.length} líneas, ${totalUnits} u) por ${userId ?? 'system'}`);
@@ -5020,13 +5037,15 @@ export class CommercialReplenishmentService {
   private async factoresDeCaja(
     trx: Knex.Transaction, tenantId: string, pares: Array<{ warehouse_id: string; product_id: string }>,
   ): Promise<Map<string, number>> {
-    const src = (await trx.raw("SELECT to_regclass('analytics.mv_warehouse_box_factor') AS a")).rows?.[0]?.a
-      ? 'analytics.mv_warehouse_box_factor' : 'analytics.v_warehouse_box_factor';
-    const filas = await trx(src).where({ tenant_id: tenantId })
-      .whereIn('product_id', [...new Set(pares.map((x) => x.product_id))])
-      .whereIn('warehouse_id', [...new Set(pares.map((x) => x.warehouse_id))])
-      .select('warehouse_id', 'product_id', 'box_factor') as Array<{ warehouse_id: string; product_id: string; box_factor: string | number | null }>;
-    return new Map(filas.map((f) => [`${f.warehouse_id}|${f.product_id}`, Number(f.box_factor) || 0]));
+    return factoresDeCaja(trx, tenantId, pares);
+  }
+
+  /** `[PQ.203]` Lo que hace falta para revisar la elección de proveedor, de todos los documentos de una vez. */
+  private contextoComprarA(trx: Knex.Transaction, tenantId: string, docs: CreateRequisitionDto[]): Promise<ContextoComprarA | null> {
+    const pares = docs.filter((d) => d?.source_type !== 'branch').flatMap((d) => (d?.lines || [])
+      .filter((l) => l && l.source_type !== 'branch' && Number(l.final_qty) > 0)
+      .map((l) => ({ product_id: l.product_id, warehouse_id: l.destination_warehouse_id && UUID_RX.test(l.destination_warehouse_id) ? l.destination_warehouse_id : d.warehouse_id })));
+    return leerContexto(trx, tenantId, pares, todayMx());
   }
 
   /**
@@ -5114,6 +5133,7 @@ export class CommercialReplenishmentService {
       }
       const porIndice = new Map<number, string>();   // índice en el arreglo → id creado
       const creadas: Array<{ id: string; folio: string; source_type: string }> = [];
+      const comprarA = await this.contextoComprarA(trx, tenantId, entrada);
       for (const { r, i } of orden) {
         // `[RA-PEND.2]` DECIR CUÁL FALLÓ. El lote es todo-o-nada, así que una sola línea mala tira
         // los 117 documentos y el comprador leía "No se creó NINGUNA requisición" sin saber dónde
@@ -5122,7 +5142,7 @@ export class CommercialReplenishmentService {
         // validación, no un timeout— y lo único que quedó fue un contador en `analytics.ui_usage`,
         // que cuenta errores y no guarda el motivo. Los logs del pod ya habían rotado.
         // Acá el motivo se queda pegado al documento que lo causó, en el mensaje Y en el log.
-        const hecha = await this.insertRequisition(trx, tenantId, r).catch((e: Error) => {
+        const hecha = await this.insertRequisition(trx, tenantId, r, { comprarA }).catch((e: Error) => {
           const quien = `documento ${i + 1} de ${entrada.length}`
             + ` (${r.source_type === 'branch' ? 'traspaso' : 'compra'}`
             + `${r.supplier_id ? `, proveedor ${r.supplier_id}` : ''}, almacén ${r.warehouse_id}, ${(r.lines || []).length} renglón/es)`;
@@ -5653,22 +5673,26 @@ export class CommercialReplenishmentService {
   ): Promise<Map<string, RequisitionVigenciaDto>> {
     const out = new Map<string, RequisitionVigenciaDto>();
     if (!ids.length) return out;
+    // `[PQ.203]` El renglón comprado a un proveedor elegido se compara contra el costo de ÉSE, no el de la línea.
+    const elegidos = await costosDeHoyElegidos(trx, tenantId, ids, todayMx());
     const rows = await trx.raw(`
       SELECT l.requisition_id,
              count(*)::int                                                              AS renglones,
-             count(*) FILTER (WHERE rp.caja_cost > 0 AND l.unit_cost > 0)::int          AS medibles,
-             count(*) FILTER (WHERE rp.caja_cost > 0 AND l.unit_cost > 0
-                                AND abs(l.unit_cost - rp.caja_cost) > 0.01 * rp.caja_cost)::int AS movidos,
+             count(*) FILTER (WHERE h.costo > 0 AND l.unit_cost > 0)::int               AS medibles,
+             count(*) FILTER (WHERE h.costo > 0 AND l.unit_cost > 0
+                                AND abs(l.unit_cost - h.costo) > 0.01 * h.costo)::int   AS movidos,
              COALESCE(sum(l.line_cost), 0)                                              AS monto_capturado,
-             COALESCE(sum(CASE WHEN rp.caja_cost > 0 AND l.unit_cost > 0
-                               THEN l.final_qty * rp.caja_cost ELSE l.line_cost END), 0) AS monto_hoy
+             COALESCE(sum(CASE WHEN h.costo > 0 AND l.unit_cost > 0
+                               THEN l.final_qty * h.costo ELSE l.line_cost END), 0)     AS monto_hoy
         FROM commercial.purchase_requisition_lines l
         JOIN commercial.purchase_requisitions r
           ON r.tenant_id = l.tenant_id AND r.id = l.requisition_id
         LEFT JOIN analytics.replenishment_plan rp
           ON rp.tenant_id = l.tenant_id AND rp.product_id = l.product_id AND rp.warehouse_id = r.warehouse_id
+        LEFT JOIN jsonb_to_recordset(:elegidos::jsonb) AS e(line_id uuid, costo numeric) ON e.line_id = l.id
+       CROSS JOIN LATERAL (SELECT CASE WHEN e.line_id IS NULL THEN rp.caja_cost ELSE e.costo END AS costo) h
        WHERE l.tenant_id = :t AND l.requisition_id = ANY(:ids)
-       GROUP BY l.requisition_id`, { t: tenantId, ids });
+       GROUP BY l.requisition_id`, { t: tenantId, ids, elegidos: comoRecordset(elegidos) });
     for (const x of rows.rows as any[]) {
       const renglones = Number(x.renglones) || 0;
       const medibles = Number(x.medibles) || 0;
@@ -5948,8 +5972,9 @@ export class CommercialReplenishmentService {
         if (Number(v.bf) > 0) factor.set(String(v.product_id), Number(v.bf));
       }
       for (const l of lines as Array<{ product_id: string; uxc?: number | null }>) l.uxc = factor.get(String(l.product_id)) ?? null;
+      const elegidos = await costosDeHoyElegidos(trx, tenantId, [id], todayMx());
       for (const l of lines as any[]) {
-        const hoy = costoHoy.get(String(l.product_id));
+        const hoy = elegidos.has(String(l.id)) ? elegidos.get(String(l.id)) : costoHoy.get(String(l.product_id));
         const cap = Number(l.unit_cost) || 0;
         // `null` = no medible, NUNCA 0: un cero acá se leería "hoy no cuesta nada".
         l.costo_hoy = hoy != null && hoy > 0 ? Number(hoy.toFixed(4)) : null;
@@ -6112,16 +6137,23 @@ export class CommercialReplenishmentService {
       if (!req) throw new NotFoundException('Requisición no encontrada');
       if (req.estado !== 'pending_approval' && req.estado !== 'approved')
         throw new BadRequestException(`Sólo se recalcula una requisición pendiente o aprobada (está '${req.estado}')`);
+      // `[PQ.203]` Lo comprado a un proveedor elegido se refresca con el costo de ÉSE: con el del plan se perdería el
+      // elegido. Si hoy no se puede leer (o lo capturó el comprador), se queda el que tenía.
+      const elegidos = await costosDeHoyElegidos(trx, tenantId, [id], todayMx());
       const upd = await trx.raw(`
         UPDATE commercial.purchase_requisition_lines l
-           SET unit_cost = rp.caja_cost,
-               line_cost = round((l.final_qty * rp.caja_cost)::numeric, 4)
-          FROM analytics.replenishment_plan rp
-         WHERE l.tenant_id = :t AND l.requisition_id = :id
-           AND rp.tenant_id = l.tenant_id AND rp.product_id = l.product_id AND rp.warehouse_id = :wh
-           AND rp.caja_cost > 0
-           AND l.unit_cost IS DISTINCT FROM rp.caja_cost
-        RETURNING l.id`, { t: tenantId, id, wh: req.warehouse_id });
+           SET unit_cost = h.costo,
+               line_cost = round((l.final_qty * h.costo)::numeric, 4)
+          FROM (SELECT x.id, CASE WHEN e.line_id IS NULL THEN rp.caja_cost ELSE e.costo END AS costo
+                  FROM commercial.purchase_requisition_lines x
+                  LEFT JOIN analytics.replenishment_plan rp
+                    ON rp.tenant_id = x.tenant_id AND rp.product_id = x.product_id AND rp.warehouse_id = :wh
+                  LEFT JOIN jsonb_to_recordset(:elegidos::jsonb) AS e(line_id uuid, costo numeric) ON e.line_id = x.id
+                 WHERE x.tenant_id = :t AND x.requisition_id = :id) h
+         WHERE l.tenant_id = :t AND l.requisition_id = :id AND l.id = h.id
+           AND h.costo > 0
+           AND l.unit_cost IS DISTINCT FROM h.costo
+        RETURNING l.id`, { t: tenantId, id, wh: req.warehouse_id, elegidos: comoRecordset(elegidos) });
       const tocados = upd.rows.length;
       const tot: any = await trx('commercial.purchase_requisition_lines')
         .where({ tenant_id: tenantId, requisition_id: id })

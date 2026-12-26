@@ -54,6 +54,15 @@ export interface FlujoEntradaDto {
   surtido_pct: number | null;
 }
 
+/** `[PQ.203]` La orden se pidió a un proveedor y la entrada llegó a nombre de otro. No cuenta como surtido. */
+export interface FlujoEntradaDeOtroDto {
+  proveedores: string[];
+  n: number;
+  primera_fecha: string | null;
+  /** Total de esas entradas en Kepler, con impuestos. */
+  monto: number;
+}
+
 export interface FlujoRenglonDto {
   sku: string;
   nombre: string;
@@ -77,6 +86,8 @@ export interface FlujoRequisicionDto {
   motivo: string | null;
   oc: FlujoOcDto | null;
   entrada: FlujoEntradaDto | null;
+  /** Puede venir junto con `entrada`: una parte llegó del proveedor pedido y otra no. */
+  entrada_de_otro?: FlujoEntradaDeOtroDto | null;
   /** Renglones que no vinieron en la OC ligada (0 si no hay OC). */
   negados: number;
   lineas: FlujoRenglonDto[];

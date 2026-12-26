@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
-import { ClaseOc, EstadoCadena, FlujoComprasDto, type Freshness, MonthlySalesResponse, type OcCancelacionDisponibleDto, type OcCancelacionDto, type OcEdicionDisponibleDto, type OcEdicionDto, OcSeguimiento, type RequisicionCancelacionDisponibleDto, type RequisicionCancelacionDto, type RequisicionDocYaEnKeplerDto, type RequisicionLigadaOcDto, type ReparticionCompraDto, OcSeguimientoEstatus, OcSeguimientoGuardadoDto, OcSeguimientoInputDto, type PedidoNegociacionDto, type RecepcionDeLaOc, WorkbookSkuSignals } from '@megadulces/contracts';
+import { type BuyFromCostSource, type BuyFromQueryDto, type BuyFromResponse, type OpenSupplierLinesResponse, ClaseOc, EstadoCadena, FlujoComprasDto, type Freshness, MonthlySalesResponse, type OcCancelacionDisponibleDto, type OcCancelacionDto, type OcEdicionDisponibleDto, type OcEdicionDto, OcSeguimiento, type RequisicionCancelacionDisponibleDto, type RequisicionCancelacionDto, type RequisicionDocYaEnKeplerDto, type RequisicionLigadaOcDto, type ReparticionCompraDto, OcSeguimientoEstatus, OcSeguimientoGuardadoDto, OcSeguimientoInputDto, type PedidoNegociacionDto, type RecepcionDeLaOc, WorkbookSkuSignals } from '@megadulces/contracts';
 import type { OcDetalle } from './oc-kepler-pdf';
 
 /** Fase RA (ADR-030) — cliente del proyecto Compras: existencia crítica + requisiciones. */
@@ -941,6 +941,8 @@ export interface CreateRequisitionLine {
   suggested_qty?: number;
   final_qty: number;
   unit_cost?: number;
+  /** `[PQ.203]` De dónde sale el costo cuando se eligió a quién comprarle. Sin él, el renglón sale como siempre. */
+  supplier_cost_source?: BuyFromCostSource;
   /**
    * `[PQ.197]` Sólo el traspaso: lo que se tecleó (cantidad, rótulo de Kepler y cuántas unidades base trae una),
    * que es en lo que se escribe en Kepler. `final_qty` sigue en cajas. Las tres o ninguna.
@@ -1748,6 +1750,18 @@ export class ComprasService {
     if (q.target_basis) p.set('target_basis', q.target_basis);
     const qs = p.toString();
     return this.http.get<ReplenishmentSummary>(`${this.base}/critical-stock/summary${qs ? '?' + qs : ''}`);
+  }
+
+  /** `[PQ.203]` Las líneas en las que se elige a quién comprarle. */
+  openSupplierLines(): Observable<OpenSupplierLinesResponse> {
+    return this.http.get<OpenSupplierLinesResponse>(`${this.base}/buy-from/lines`);
+  }
+  setOpenSupplierLine(supplierId: string, enabled: boolean): Observable<OpenSupplierLinesResponse> {
+    return this.http.put<OpenSupplierLinesResponse>(`${this.base}/buy-from/lines/${supplierId}`, { enabled });
+  }
+  /** A quién se propone comprarle cada producto, y el costo de cada proveedor. Sólo lee. */
+  buyFromOptions(items: NonNullable<BuyFromQueryDto['items']>): Observable<BuyFromResponse> {
+    return this.http.post<BuyFromResponse>(`${this.base}/buy-from/options`, { items });
   }
 
   filters(): Observable<ReplenishmentFilters> {

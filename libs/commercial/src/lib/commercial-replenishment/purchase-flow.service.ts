@@ -3,7 +3,7 @@ import { ScopeService, TenantContextService, TenantKnexService } from '@megadulc
 import type { FlujoComprasDto, FlujoRenglonDto, FlujoRequisicionDto } from '@megadulces/contracts';
 import { clasificarRecepciones } from './oc-abiertas';
 import {
-  elegirOc, etapaRequisicion, FlujoCandidatoRow, FlujoEntradaRow, FlujoOcSkuRow, FlujoRqLineRow,
+  elegirOc, entradasDeOtro, etapaRequisicion, FlujoCandidatoRow, FlujoEntradaRow, FlujoEntradaSkuRow, FlujoOcSkuRow, FlujoRqLineRow,
   negadosRecurrentes, OcElegida, resumenFlujo, sucursalKepler, surtidoPct, VENTANA_OC_DIAS,
 } from './flujo-compras';
 
@@ -120,6 +120,7 @@ export class PurchaseFlowService {
       const llaves = [...new Map([...elegidas.values()].map((e) => [`${e.oc.sucursal}|${e.oc.folio}`, [e.oc.sucursal, e.oc.folio]])).values()];
       const skusOc = new Map<string, Set<string>>();
       const entradasOc = new Map<string, FlujoEntradaRow[]>();
+      const skusEntrada = new Map<string, Set<string>>();
       if (llaves.length) {
         const ocSkus = (await trx('analytics.erp_purchase_doc_lines')
           .where({ tenant_id: tenantId, doctype: 'XA3501' })
@@ -132,11 +133,24 @@ export class PurchaseFlowService {
         const ents = (await trx('analytics.erp_goods_receipts')
           .where({ tenant_id: tenantId })
           .whereIn(['sucursal', 'oc_folio'], llaves)
-          .select('sucursal', 'oc_folio', 'folio', 'monto', 'proveedor_code',
+          .select('sucursal', 'oc_folio', 'folio', 'monto', 'proveedor_code', 'proveedor_nombre',
             trx.raw('receipt_date::text AS fecha'))) as FlujoEntradaRow[];
         for (const r of ents) {
           const k = `${r.sucursal}|${r.oc_folio}`;
           (entradasOc.get(k) ?? entradasOc.set(k, []).get(k)!).push(r);
+        }
+        // [PQ.203] Los productos, sólo de las entradas que no son del proveedor de la orden.
+        const provOc = new Map([...elegidas].map(([id, e]) => [`${e.oc.sucursal}|${e.oc.folio}`, reqs.get(id)?.head.prov_code ?? null]));
+        const ajenas = ents.filter((r) => r.proveedor_code && r.proveedor_code !== provOc.get(`${r.sucursal}|${r.oc_folio}`));
+        if (ajenas.length) {
+          const skus = (await trx('analytics.erp_goods_receipt_lines')
+            .where({ tenant_id: tenantId })
+            .whereIn(['sucursal', 'folio'], ajenas.map((r) => [r.sucursal, r.folio]))
+            .distinct('sucursal', 'folio', 'sku')) as FlujoEntradaSkuRow[];
+          for (const r of skus) {
+            const k = `${r.sucursal}|${r.folio}`;
+            if (r.sku) (skusEntrada.get(k) ?? skusEntrada.set(k, new Set()).get(k)!).add(String(r.sku));
+          }
         }
       }
       const rqsPorOc = new Map<string, number>();
@@ -154,12 +168,17 @@ export class PurchaseFlowService {
         const e = elegidas.get(id) ?? null;
         const k = e ? `${e.oc.sucursal}|${e.oc.folio}` : '';
         let entrada: FlujoRequisicionDto['entrada'] = null;
+        let deOtro: FlujoRequisicionDto['entrada_de_otro'] = null;
         let negados = 0;
         if (e) {
           const skus = skusOc.get(k) ?? new Set<string>();
           for (const l of a.lineas) { l.en_oc = skus.has(l.sku); if (!l.en_oc) negados += 1; }
           const { validas } = clasificarRecepciones(h.prov_code, e.oc.fecha, (entradasOc.get(k) ?? []).map((r) => ({
             folio: r.folio, fecha: r.fecha, monto: n(r.monto), proveedor_code: r.proveedor_code,
+          })));
+          deOtro = entradasDeOtro(h.prov_code, e.oc.fecha, skus, (entradasOc.get(k) ?? []).map((r) => ({
+            folio: r.folio, fecha: r.fecha, monto: n(r.monto), proveedor_code: r.proveedor_code, proveedor_nombre: r.proveedor_nombre,
+            skus: skusEntrada.get(`${r.sucursal}|${r.folio}`) ?? new Set<string>(),
           })));
           if (validas.length) {
             const monto = validas.reduce((s, r) => s + r.monto, 0);
@@ -168,11 +187,12 @@ export class PurchaseFlowService {
           }
         }
         const diasDesde = n(h.dias_desde);
-        const etapa = etapaRequisicion({ sinFuente: !sucK, conOc: !!e, conEntrada: !!entrada, diasDesde });
+        const etapa = etapaRequisicion({ sinFuente: !sucK, conOc: !!e, conEntrada: !!entrada || !!deOtro, diasDesde });
         const motivo =
           etapa === 'sin_fuente' ? 'Este almacén no hace sus órdenes en Kepler (Wincaja): no hay OC que buscar.'
           : etapa === 'esperando' ? `Tiene ${diasDesde} día(s); se espera la OC hasta ${VENTANA_OC_DIAS} días.`
           : etapa === 'sin_oc' ? `Ninguna OC del proveedor en ${VENTANA_OC_DIAS} días trae al menos la mitad de sus productos.`
+          : deOtro ? `Se le pidió a ${h.prov_name ?? 'otro proveedor'} y llegó a nombre de ${deOtro.proveedores.join(' y ')}. No cuenta como surtido.`
           : e?.ambigua ? 'Otra OC trae los mismos productos: se ligó la más cercana en fecha.'
           : null;
         out.push({
@@ -185,7 +205,7 @@ export class PurchaseFlowService {
             sucursal: e.oc.sucursal, folio: e.oc.folio, fecha: e.oc.fecha, dias: e.oc.dias, monto: e.oc.monto,
             coincidencia_pct: e.pct, confianza: e.confianza, ambigua: e.ambigua, requisiciones_en_oc: rqsPorOc.get(k) ?? 1,
           } : null,
-          entrada, negados, lineas: a.lineas,
+          entrada, entrada_de_otro: deOtro, negados, lineas: a.lineas,
         });
       }
 

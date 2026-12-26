@@ -91,7 +91,20 @@ export function docsYaEnKeplerSql(): string {
               AND COALESCE(btrim(k.c43::text), '') <> 'C'
               AND (k.c9::date >= r.approved_at::date
                    OR (COALESCE(k.c42, 0) > 0 AND k.c9::date >= r.created_at::date - 7 AND own.duena IS NULL))
-              AND (btrim(k.c10) = s.code OR upper(btrim(k.c32)) = upper(s.name))
+              AND (btrim(k.c10) = s.code OR upper(btrim(k.c32)) = upper(s.name)
+                   -- [PQ.203] …o a nombre de la LÍNEA, si se eligió comprarle a otro: es la misma compra. Por
+                   -- to_jsonb porque la columna llega con su migración, después que este código. Como arreglo se
+                   -- lee una vez por requisición y no una por documento de Kepler.
+                   OR btrim(k.c10) = ANY(ARRAY(SELECT btrim(ls.code)
+                               FROM commercial.purchase_requisition_lines lx
+                               JOIN catalog.suppliers ls ON ls.tenant_id = lx.tenant_id
+                                AND ls.id = (to_jsonb(lx) ->> 'line_supplier_id')::uuid
+                              WHERE lx.tenant_id = r.tenant_id AND lx.requisition_id = r.id AND COALESCE(lx.final_qty, 0) > 0))
+                   OR upper(btrim(k.c32)) = ANY(ARRAY(SELECT upper(btrim(ls.name))
+                               FROM commercial.purchase_requisition_lines lx
+                               JOIN catalog.suppliers ls ON ls.tenant_id = lx.tenant_id
+                                AND ls.id = (to_jsonb(lx) ->> 'line_supplier_id')::uuid
+                              WHERE lx.tenant_id = r.tenant_id AND lx.requisition_id = r.id AND COALESCE(lx.final_qty, 0) > 0)))
               AND EXISTS (SELECT 1
                             FROM kepler_ods.kdm2 kl
                             JOIN commercial.purchase_requisition_lines rl

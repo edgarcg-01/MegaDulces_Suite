@@ -16,6 +16,10 @@ import { TagModule } from 'primeng/tag';
 import { MessageService } from 'primeng/api';
 import { ComprasService, SupplierParam, SupplierOrder, SupplierOrderParamsDto, ReplenishmentSettings } from '../compras.service';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
+import { CheckboxModule } from 'primeng/checkbox';
+import { PermissionsService } from '../../../core/services/permissions.service';
+import { Permission } from '../../../core/constants/permissions';
+import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { PARAMETROS_COMPRA_TABS } from '../parametros-compra-tabs';
 
 /**
@@ -28,7 +32,7 @@ import { PARAMETROS_COMPRA_TABS } from '../parametros-compra-tabs';
 @Component({
   selector: 'app-compras-proveedores',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, TableModule, ToastModule, InputTextModule, InputNumberModule, IconFieldModule, InputIconModule, DialogModule, TagModule, SucursalPipe, PageTabsComponent],
+  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, TableModule, ToastModule, InputTextModule, InputNumberModule, IconFieldModule, InputIconModule, DialogModule, TagModule, CheckboxModule, SucursalPipe, PageTabsComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [MessageService],
   template: `
@@ -80,6 +84,7 @@ import { PARAMETROS_COMPRA_TABS } from '../parametros-compra-tabs';
             <th class="cp-r" title="RA-PRO.27 — colchón adicional % sobre el sugerido de este proveedor">Colchón %</th>
             <th class="cp-r" title="RA-PRO.27 — días de cobertura propios (reemplazan el global del filtro)">Cobertura (d)</th>
             <th class="cp-r cp-sep" title="WMS-REC.8 — faltantes reclamados en la ventana (los que no se descartaron bajan el fill rate)">Reclamos</th>
+            @if (lineas(); as l) { <th class="cp-c" title="En el Pedido, el comprador elige a qué proveedor le compra los productos de esta línea. Lo cambia quien autoriza compras.">Elegir a quién comprar</th> }
             <th class="cp-r" style="width:6rem"><span class="sr-only">Acciones</span></th>
             <th style="width:2rem"><span class="sr-only">Guardado</span></th>
           </tr>
@@ -111,12 +116,18 @@ import { PARAMETROS_COMPRA_TABS } from '../parametros-compra-tabs';
                 </a>
               } @else { <span class="cp-none">—</span> }
             </td>
+            @if (lineas(); as l) {
+              <td class="cp-c">
+                <p-checkbox [binary]="true" [ngModel]="l.has(r.id)" (ngModelChange)="cambiarLinea(r, $event)" [disabled]="!puedeEncender || lineaGuardando()"
+                            [ariaLabel]="'Elegir a quién comprarle ' + r.name"></p-checkbox>
+              </td>
+            }
             <td class="cp-r"><button pButton type="button" class="p-button-sm p-button-text" (click)="openOrder(r)"><span class="p-button-icon p-button-icon-left pi pi-list" aria-hidden="true"></span><span class="p-button-label">Ver pedido</span></button></td>
             <td class="cp-r">@if (savedId() === r.id) { <i class="pi pi-check cp-ok"></i> }</td>
           </tr>
         </ng-template>
         <ng-template #emptymessage>
-          <tr><td colspan="10" class="cp-empty">Sin proveedores.</td></tr>
+          <tr><td colspan="12" class="cp-empty">Sin proveedores.</td></tr>
         </ng-template>
       </p-table>
       <p class="cp-foot">Estos parámetros son EXACTAMENTE los que usa <strong>/compras/pedido</strong> (mismo motor). Los placeholders <em>"… auto"</em> son lo que el <strong>análisis</strong> calculó: <strong>Fill %</strong> del histórico de recepciones (sólo se muestra: el pedido ya no se infla por él) · <strong>Colchón %</strong> de la variabilidad (estable 0 / medio 10 / volátil 20) · <strong>Cobertura</strong> de la cadencia real de compra + lead time. Escribe un valor solo para <strong>forzar</strong> un override (gana sobre el auto). <strong>Lead</strong> y <strong>Mín</strong> afinan la cobertura automática y el mínimo de compra. Los globales de arriba controlan la ventana y la muestra mínima del fill rate.</p>
@@ -175,6 +186,7 @@ import { PARAMETROS_COMPRA_TABS } from '../parametros-compra-tabs';
     .cp-count { margin-left: auto; font-size: .8rem; color: var(--text-muted); }
     .cp-table { font-size: .84rem; }
     .cp-r { text-align: right; font-variant-numeric: tabular-nums; }
+    .cp-c { text-align: center; }
     .cp-muted { color: var(--text-muted); }
     /* Auto-ajuste al valor: el input crece con su contenido (acotado), así no se corta
        el dato (ej. Mín $ grande). field-sizing es soportado por el Chromium de la app.
@@ -222,7 +234,32 @@ export class ComprasProveedoresComponent implements OnInit {
   order = signal<SupplierOrder | null>(null);
   orderLoading = signal(false);
 
-  ngOnInit(): void { this.load(); this.loadSettings(); }
+  /** `[PQ.203]` D60: las líneas en las que se elige proveedor. `null` = sin leer o no disponible: la columna no sale. */
+  readonly lineas = signal<ReadonlySet<string> | null>(null);
+  readonly lineaGuardando = signal(false);
+  readonly puedeEncender = inject(PermissionsService).has(Permission.COMPRAS_REQUISICIONES_AUTORIZAR);
+
+  ngOnInit(): void { this.load(); this.loadSettings(); this.cargarLineas(); }
+
+  private cargarLineas(): void {
+    this.api.openSupplierLines().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => this.lineas.set(r.available ? new Set(r.lines.map((l) => l.supplier_id)) : null),
+      error: () => this.lineas.set(null),
+    });
+  }
+  cambiarLinea(r: SupplierParam, encender: boolean): void {
+    const antes = this.lineas();
+    this.lineaGuardando.set(true);
+    this.lineas.update((l) => { const n = new Set(l ?? []); if (encender) n.add(r.id); else n.delete(r.id); return n; });
+    this.api.setOpenSupplierLine(r.id, encender).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (x) => { this.lineas.set(new Set(x.lines.map((l) => l.supplier_id))); this.lineaGuardando.set(false); this.flash(r.id); },
+      error: (e) => {
+        this.lineaGuardando.set(false);
+        this.lineas.set(antes);   // la casilla regresa a lo guardado
+        this.toast.add({ severity: 'error', summary: 'No se guardó el cambio', detail: motivoHttp(e, 'guardar el cambio') });
+      },
+    });
+  }
 
   load(): void {
     this.loading.set(true);

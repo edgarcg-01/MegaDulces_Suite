@@ -25,6 +25,8 @@ import { OcCancelacionController } from './oc-cancelacion.controller';
 import { ReparticionCompraService } from './reparticion-compra.service';
 import { ReparticionCompraController } from './reparticion-compra.controller';
 import { TraspasoReintentoService } from './traspaso-reintento.service';
+import { ComprarAController } from './comprar-a.controller';
+import { ComprarAService } from './comprar-a.service';
 
 /**
  * Proyecto Compras / Reabastecimiento (Fase RA — ADR-030).
@@ -38,7 +40,9 @@ import { TraspasoReintentoService } from './traspaso-reintento.service';
   // alcance de almacenes de Autoabasto.
   controllers: [CommercialReplenishmentController, AutoabastoController, CommercialPurchaseOrdersController, PurchaseAdjustmentsController, PurchaseFlowController, PedidoNegociacionController, SucursalPendientesController, OcCancelacionController,
     // `[PQ.196]` La repartición de una compra por sucursal (sólo lee).
-    ReparticionCompraController],
+    ReparticionCompraController,
+    // `[PQ.203]` A quién se le compra cuando la línea no es quien entrega.
+    ComprarAController],
   providers: [CommercialReplenishmentService, AutoabastoPedidoService, SucursalPendientesService, ReplenishmentScannerService, CommercialPurchaseOrdersService, ReplenishmentExportService, PurchaseAdjustmentsService, PurchaseAdjustmentsFindingsBridgeService, ObjectStorageService, PurchaseFlowService, PedidoNegociacionService,
     // `[KR.4]` La puerta hacia Kepler (ADR-016, excepción autorizada 2026-10-13).
     // ⛔ Estar ligado NO significa estar encendido: el adapter sólo abre conexión si existe
@@ -50,7 +54,8 @@ import { TraspasoReintentoService } from './traspaso-reintento.service';
     KeplerOcCancelAdapter, OcCancelacionService,
     ReparticionCompraService,
     // `[PQ.198]` El traspaso aprobado que no salió: reintento y cierre, cada 30 min en el worker.
-    TraspasoReintentoService],
+    TraspasoReintentoService,
+    ComprarAService],
   exports: [CommercialReplenishmentService, CommercialPurchaseOrdersService, PurchaseAdjustmentsService],
 })
 export class CommercialReplenishmentModule {}

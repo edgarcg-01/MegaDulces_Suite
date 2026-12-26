@@ -452,5 +452,7 @@ export * from './http/presale-returns.contract';
 export * from './http/comisiones-solicitudes.contract';
 // `[RD.C2.8]` Comisiones pide y firma sus solicitudes de gasto por la puerta de Finanzas.
 export * from './ports/commission-expense-request.port';
+// `[PQ.203]` «Se le compra a»: el proveedor que de verdad entrega, cuando no es la línea del producto.
+export * from './http/buy-from.contract';
 // `[PAM.1.7]` R1.3 Lo que contesta la API del plan anual del proveedor con Mercadotecnia.
 export * from './http/supplier-plans.contract';
