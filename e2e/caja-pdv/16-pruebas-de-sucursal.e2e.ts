@@ -12,22 +12,21 @@ test.afterEach(() => sinFugas(sim));
 
 const recargar = async (page: Page) => { await page.reload(); await expect(page.getByRole('heading', { name: 'Caja' })).toBeVisible({ timeout: 60_000 }); };
 
-test.describe('caja sin registrar y sin sucursal propia', () => {
-  test.beforeEach(async ({ page, context }) => { sim = await prepararCaja(page, context); });
+test.describe('recargar la caja con su turno abierto', () => {
+  test.beforeEach(async ({ page, context }) => { sim = await prepararCaja(page, context, { sucursalPropia: SUC }); });
 
-  test('recargar a media venta no pide sucursal ni fondo: vuelve el ticket y se cobra', async ({ page }) => {
+  test('recargar a media venta no pide contar otra vez: vuelve el ticket y se cobra', async ({ page }) => {
     await abrirCaja(page);
-    await contar(page, FONDO);
-    await expect(page.getByText('Turno abierto con $500.00 de fondo.')).toBeVisible();
+    await abrirTurno(page, FONDO, '$500.00');
     await escanear(page, '3*' + PALETA.clave);
     await expect(total(page)).toHaveText(mx(22.5));
-    await recargar(page); // a propósito NO se elige la sucursal: la caja tiene que recordarla
+    await recargar(page);
     await expect(aviso(page)).toContainText('Recuperé el ticket P-000001');
     await expect(total(page)).toHaveText(mx(22.5));
     await expect(page.getByText('Abrir turno · cuenta el fondo que recibes')).toHaveCount(0);
     await aCobro(page);
     await page.keyboard.press('Enter');
-    await expect(page.getByText('Ticket P-000001 cobrado en práctica')).toBeVisible();
+    await expect(page.getByText('Ticket P-000001 cobrado. Simulación')).toBeVisible();
     await recargar(page);
     await expect(page.getByText('Ticket P-000002', { exact: true })).toBeVisible();
     await expect(page.getByText('Abrir turno · cuenta el fondo que recibes')).toHaveCount(0);
@@ -35,8 +34,7 @@ test.describe('caja sin registrar y sin sucursal propia', () => {
 
   test('CONTROL: tras el corte, recargar sí pide abrir turno', async ({ page }) => {
     await abrirCaja(page);
-    await contar(page, FONDO);
-    await expect(page.getByText('Turno abierto con $500.00 de fondo.')).toBeVisible();
+    await abrirTurno(page, FONDO, '$500.00');
     await page.keyboard.press('F7');
     await contar(page, FONDO);
     await expect(aviso(page)).toContainText('Corte entregado');

@@ -79,7 +79,7 @@ import {
                   <td role="cell" data-label="Ticket">
                     <span class="fp-fuerte">{{ p.folio }}</span>
                     <span class="fp-terc">{{ p.warehouse_code | sucursal }} · {{ dia(p.fecha) }}</span>
-                    @if (p.practica) { <p-tag value="Práctica" severity="secondary" /> }
+                    @if (p.practica) { <p-tag value="Simulación" severity="secondary" /> }
                   </td>
                   <td role="cell" data-label="Cliente">
                     <span class="fp-fuerte">{{ p.razon_social }}</span>

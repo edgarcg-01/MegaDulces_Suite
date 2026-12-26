@@ -48,16 +48,16 @@ test('retiro: con un ticket a medias no se puede; luego F8, conteo ciego, PIN de
   // La orden de abrir ya está en el libro, antes de contar.
   expect((await leerLibro(page)).at(-1)!.payload).toEqual({ practica: true, motivo: 'retiro', orden: true });
   await contar(page, { '200': 1 }, false);
-  await expect(page.getByText('Quien recibe teclea su PIN arriba y Enter.')).toBeVisible();
+  await expect(page.getByText('Quien recibe pasa el QR de su teléfono por el lector.')).toBeVisible();
   // El campo del PIN no se ve al teclearlo.
   await expect(page.locator('#cj-cmd')).toHaveAttribute('type', 'password');
   await teclear(page, '12', 'Enter');
-  await expect(aviso(page)).toHaveText('Quien recibe el dinero teclea su PIN (al menos 4 dígitos). En práctica no se valida.');
+  await expect(aviso(page)).toHaveText('Quien recibe el dinero pasa el QR de su teléfono, o teclea su PIN de respaldo.');
   await teclear(page, '4321', 'Enter');
   await expect(aviso(page)).toHaveText('Retiro R-0001 por $200.00 registrado en práctica: entra al corte del turno.');
   const r = (await leerLibro(page)).at(-1)!;
   expect(r.kind).toBe('retiro');
-  expect(r.payload).toMatchObject({ folio: 'R-0001', monto: 200, denominations: { '200': 1 }, autorizacion: 'pin_sin_validar' });
+  expect(r.payload).toMatchObject({ folio: 'R-0001', monto: 200, denominations: { '200': 1 }, autorizacion: 'pin' });
 });
 
 test('Esc a medio retiro (F8) y a medio corte (F7): la orden de abrir queda en el libro SIN su retiro ni su corte, y el turno sigue', async ({ page }) => {
@@ -92,8 +92,10 @@ test('corte ciego: el libro calcula esperado $334.50 (sólo efectivo, menos el r
   await page.keyboard.press('F7');
   await expect(page.getByText('La caja no dice cuánto debería haber')).toBeVisible();
   await contar(page, { '100': 3, '20': 1, '10': 1 }, false);
-  await expect(page.getByText('Enter entrega el corte y cierra el turno. Después ya no se puede cambiar.')).toBeVisible();
+  await expect(page.getByText('Con eso se cierra el turno y ya no se puede cambiar.')).toBeVisible();
   await page.keyboard.press('Enter');
+  await expect(aviso(page)).toContainText('Quien autoriza confirma el corte');
+  await teclear(page, '482915', 'Enter');
   await expect(aviso(page)).toHaveText('Corte entregado: contaste $330.00. La diferencia la ve tu encargada. Para vender otra vez, abre turno.');
   // Ciego: ni lo esperado ni la diferencia aparecen en la pantalla.
   const texto = await page.locator('app-tienda-caja').innerText();
@@ -108,6 +110,7 @@ test('corte ciego: el libro calcula esperado $334.50 (sólo efectivo, menos el r
   expect(corte.payload).toEqual({
     practica: true, moneda: 'MXN', turno_seq: 1, cajera: CAJERA_MAYUS,
     contado: 330, esperado: 334.5, diferencia: -4.5, denominations: { '100': 3, '20': 1, '10': 1 },
+    autorizacion: 'pin', autorizacion_id: expect.any(String),
   });
   expect(libro.at(-1)!.payload).toEqual({ practica: true, motivo: 'corte entregado' });
 });
@@ -119,7 +122,7 @@ test('CONTROL corte: con un ticket a medias no se corta, y un conteo en cero no 
   await page.keyboard.press('Control+Delete');
   await page.keyboard.press('1');
   await teclear(page, '1234', 'Enter');
-  await expect(aviso(page)).toHaveText('Ticket cancelado con autorización.');
+  await expect(aviso(page)).toHaveText('Ticket cancelado con autorización. Autorizó Rosa Prueba.');
   await page.keyboard.press('F7');
   await expect(page.getByText('Corte del turno · conteo ciego')).toBeVisible();
   await contar(page, {});

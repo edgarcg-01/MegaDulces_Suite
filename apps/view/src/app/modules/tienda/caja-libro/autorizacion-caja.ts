@@ -7,7 +7,7 @@
  * que pasa y queda marcado (`pin_sin_validar`): la caja no se detiene (DG), y se ve en las excepciones.
  */
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom, timeout } from 'rxjs';
 import {
   TEXTO_NO_AUTORIZA, VIGENCIA_CODIGO_S, leerCodigo, pareceCodigo, vigenciaDeCodigo,
@@ -21,7 +21,7 @@ import type { Acto } from './libro-caja';
 export interface Sello { autorizacion: SelloAutorizacion; authorized_by: string | null; quien: string; extra: Record<string, string> }
 export type Autorizado = { ok: true; sello: Sello } | { ok: false; mensaje: string };
 
-export const SIN_VALIDAR = 'autorizó supervisor (práctica)';
+export const SIN_VALIDAR = 'autorizó supervisor (sin comprobar)';
 
 /** El acto con quién lo autorizó: el nombre en `authorized_by`, y en el contenido cómo se comprobó. */
 export function conAutorizacion(acto: Acto, s: Sello): Acto {
@@ -83,7 +83,7 @@ export async function comprobarSinRed(
   return { ok: true, sello: { autorizacion: 'qr_sin_red', authorized_by: llave.username, quien: 'autorizó ' + (llave.nombre ?? llave.username), extra: { codigo_autorizacion: texto.trim().toUpperCase() } } };
 }
 
-export const sinValidar = (porque: 'sin_red' | 'sin_configurar'): Autorizado =>
+export const sinValidar = (porque: 'sin_red'): Autorizado =>
   ({ ok: true, sello: { autorizacion: 'pin_sin_validar', authorized_by: null, quien: SIN_VALIDAR, extra: { autorizacion_motivo: porque } } });
 
 @Injectable({ providedIn: 'root' })
@@ -92,7 +92,7 @@ export class AutorizacionCajaService {
   private readonly url = `${environment.apiUrl}/commercial/pos/approvals`;
   private get alm(): Storage | undefined { try { return globalThis.localStorage; } catch { return undefined; } }
 
-  /** ¿Alguien de la sucursal ya registró su teléfono o su PIN? Mientras nadie, el PIN pasa sin comprobar y la caja lo dice. */
+  /** ¿Alguien de la sucursal ya registró su teléfono o su PIN? Mientras nadie, la caja no abre turno y dice qué falta. */
   configurada(suc: string | null): boolean {
     const g = suc ? leerLlaves(this.alm, suc) : null;
     return !!g && (g.llaves.length > 0 || g.hay_pin);
@@ -115,12 +115,17 @@ export class AutorizacionCajaService {
       r = await firstValueFrom(this.http.post<RespuestaAutorizacion>(this.url, {
         id: uuidV4(), warehouse_code: o.suc, device_id: o.deviceId, acto: o.acto, ...(qr ? { codigo: texto } : { pin: texto }),
       }).pipe(timeout(5000)));
-    } catch {
-      // La central no contestó (sin red, o esta sesión no puede preguntarle): la caja sigue con lo que tiene.
+    } catch (e) {
+      // [PDV.SIM] La central SÍ contestó y dijo que no (sesión vencida, sin permiso): eso no es estar sin red, y un PIN no
+      // pasa sin comprobar. El QR sí: la caja comprueba su firma sola.
+      if (!qr && e instanceof HttpErrorResponse && e.status >= 400 && e.status < 500) {
+        return { ok: false, mensaje: 'La Suite no aceptó comprobar el PIN. Vuelve a entrar con tu usuario, o usa el QR del teléfono.' };
+      }
+      // La central no contestó: la caja sigue con lo que tiene.
       return qr ? comprobarSinRed(texto, { llaves: leerLlaves(this.alm, o.suc), yo: o.yo, ahora: Date.now(), alm: this.alm, verificar: verificarFirmaWeb }) : sinValidar('sin_red');
     }
     if (r.ok) return { ok: true, sello: { autorizacion: r.metodo, authorized_by: r.username, quien: 'autorizó ' + (r.nombre ?? r.username), extra: { autorizacion_id: r.id } } };
-    if (r.motivo === 'sin_configurar' && !qr) return sinValidar('sin_configurar');
+    if (r.motivo === 'sin_configurar') return { ok: false, mensaje: r.mensaje + ' Lo hace la encargada, el jefe de zona o Dirección en su teléfono, en «Autorizar en caja».' };
     return { ok: false, mensaje: r.mensaje };
   }
 }

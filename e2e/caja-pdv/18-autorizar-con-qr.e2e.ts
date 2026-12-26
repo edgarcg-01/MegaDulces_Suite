@@ -26,6 +26,7 @@ test.beforeEach(async ({ page, context }) => {
   sim.autoriza = (p) => ({ ok: true, id: p.id, metodo: p.codigo ? 'qr' : 'pin', username: 'ENCARGADA', nombre: 'Rosa Prueba' });
   await abrirCaja(page);
   await abrirTurno(page, { '500': 1 }, '$500.00');
+  sim.pedidas.length = 0; // la apertura también se autorizó: aquí se cuenta lo de cada prueba
 });
 
 /** El lector: tecla por tecla y Enter. */
@@ -39,7 +40,7 @@ async function pedirCancelar(page: Page) {
   await page.keyboard.press('Control+Delete');
   await expect(page.getByText('Pide supervisor')).toBeVisible();
   await page.keyboard.press('1');
-  await expect(page.getByText('La encargada pasa el QR de su teléfono por el lector.')).toBeVisible();
+  await expect(page.getByText('Quien autoriza pasa el QR de su teléfono por el lector.')).toBeVisible();
 }
 const ultimo = async (page: Page) => (await leerLibro(page)).at(-1)!;
 

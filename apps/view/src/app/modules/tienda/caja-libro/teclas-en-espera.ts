@@ -48,6 +48,15 @@ export function seEncola(e: Pick<TeclaEnEspera, 'key' | 'ctrlKey' | 'altKey'>): 
 }
 
 /**
+ * La acción contra la que se compara la siguiente tecla para saber si es un doble golpe. Teclear algo en medio la borra: el
+ * Enter de un código no repite el Enter que cobró. Al contar piezas tampoco hay: Enter vacío es «cero de ésta», y dos
+ * seguidos son dos denominaciones.
+ */
+export function ultimaAccionTras(key: string, t: number, contandoPiezas: boolean): UltimaAccion | null {
+  return !esAccion(key) || (key === 'Enter' && contandoPiezas) ? null : { key, t };
+}
+
+/**
  * Quita del principio de la cola el doble golpe: las repeticiones de la última acción atendida, apretadas antes de
  * `DOBLE_GOLPE_MS` desde ella. Se detiene en la primera tecla distinta: lo que viene después es otra intención.
  */

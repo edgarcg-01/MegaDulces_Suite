@@ -56,7 +56,7 @@ const almacen = (): Storage | null => { try { return globalThis.localStorage ?? 
           <section class="fq-compra" aria-label="Tu compra">
             <p class="fq-total">{{ pesos(t.total_con_impuestos) }} <span class="fq-base">con impuestos</span></p>
             <p class="fq-donde">{{ t.sucursal }} · {{ fecha(t.fecha) }}</p>
-            @if (t.estado === 'practica') { <p class="fq-practica">Ticket de práctica: no se factura</p> }
+            @if (t.estado === 'practica') { <p class="fq-practica">Ticket de simulación: no se factura</p> }
           </section>
 
           @switch (vista()) {

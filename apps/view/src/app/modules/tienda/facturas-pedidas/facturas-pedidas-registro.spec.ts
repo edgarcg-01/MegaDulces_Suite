@@ -14,7 +14,7 @@ describe('[PDV.VAL] R3 registrar al cliente desde la bandeja', () => {
     expect(registroDelPedido(p({}))?.accion).toBe('registrar');
     expect(registroDelPedido(p({ registrar: false }))).toBeNull();
     expect(registroDelPedido(p({ alta: { folio: 'ALC-00012', estado: 'lista_para_kepler', kepler_clave: null } }))).toBeNull();
-    expect(registroDelPedido(p({ practica: true }))).toEqual({ accion: 'no', texto: 'Es un pedido de práctica: el cliente no se registra.' });
+    expect(registroDelPedido(p({ practica: true }))).toEqual({ accion: 'no', texto: 'Es un pedido de simulación: el cliente no se registra.' });
     expect(registroDelPedido(p({ rfc: 'XAXX010101000' }))?.accion).toBe('no');
   });
 

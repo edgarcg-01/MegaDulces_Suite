@@ -112,7 +112,7 @@ test('quitarle un producto a uno retomado también queda marcado (no es atajo pa
   await expect(page.getByText('Motivo', { exact: true })).toBeVisible();
   await page.keyboard.press('2');
   await teclear(page, '1234', 'Enter');
-  await expect.poll(async () => (await deTipo(page, 'renglon_quitado')).map((e) => [e.payload.autorizacion, e.payload.de_espera])).toEqual([['pin_sin_validar', true]]);
+  await expect.poll(async () => (await deTipo(page, 'renglon_quitado')).map((e) => [e.payload.autorizacion, e.payload.de_espera])).toEqual([['pin', true]]);
 });
 async function dejarEnEsperaCon(page: Page) {
   await page.keyboard.press('F3');

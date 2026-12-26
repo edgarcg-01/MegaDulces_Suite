@@ -28,7 +28,7 @@ test('efectivo: «50 F12» cobra y da $15.50 de cambio; el libro guarda recibido
   await teclear(page, '50', 'F12');
   await expect(panelCobrado(page).locator('.cj-total')).toHaveText(mx(50 - TOTAL));
   await expect(panelCobrado(page)).toContainText(`Recibido ${mx(50)} · total ${mx(TOTAL)} · efectivo`);
-  await expect(page.getByText('Ticket P-000001 cobrado en práctica')).toBeVisible();
+  await expect(page.getByText('Ticket P-000001 cobrado. Simulación')).toBeVisible();
   const [t] = await cerrados(page);
   expect(t.payload).toMatchObject({ folio: 'P-000001', total_con_impuestos: TOTAL, cliente: null });
   expect(t.payload.pagos).toEqual([{ forma: 'efectivo', forma_sat: '01', recibido: 50, aplicado: TOTAL, cambio: 15.5, referencia: null, origen: 'manual', terminal: null }]);

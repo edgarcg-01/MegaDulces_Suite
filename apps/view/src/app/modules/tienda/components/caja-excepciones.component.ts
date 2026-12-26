@@ -74,7 +74,7 @@ import {
                   <span class="cx-nombre">{{ f.c.nombre || f.c.actor }}</span>
                 </button>
                 <span class="cx-suc">{{ f.c.warehouse_code | sucursal }}</span>
-                @if (f.c.practica) { <p-tag value="Práctica" severity="secondary" /> }
+                @if (f.c.practica) { <p-tag value="Simulación" severity="secondary" /> }
               </td>
               <td role="cell" class="comm-num" data-label="Tickets y lo vendido, con impuestos" [class.cx-hay]="(f.c.reimpresiones ?? 0) > 0"><span>{{ f.c.tickets }} <span class="cx-u">· {{ money(f.c.vendido_con_impuestos) }}</span>
                 @if (f.c.reimpresiones) { <span class="cx-u">· {{ f.c.reimpresiones }} {{ f.c.reimpresiones === 1 ? 'copia impresa' : 'copias impresas' }}</span> }</span></td>

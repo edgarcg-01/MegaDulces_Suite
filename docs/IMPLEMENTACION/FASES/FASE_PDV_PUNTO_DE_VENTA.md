@@ -76,6 +76,8 @@ FICHA: PDV-OFF — caja de mostrador local primero
 | **DG** | **Caja siempre operativa, nivel 3**: local primero + respaldo físico (réplica a una caja vecina, turno de la cajera y no del equipo, no-break, actualizaciones sólo fuera de horario) + contingencia en papel con talonario foliado preregistrado — ver 0.2c | ✅ Edgar, 2026-12-12 · costo de los no-break NO MEDIDO |
 | **DH** | **El supervisor autoriza con su teléfono** (opción B): el teléfono muestra un QR firmado, de un solo uso y que vence en segundos, y el **lector de la caja lo lee** como un producto. Reemplaza el PIN de supervisor y el de quien recibe un retiro. Sin teléfono: un **PIN de respaldo** de seis números por persona, que la central comprueba (cambia los códigos impresos) | ✅ Edgar, 2026-12-14 (0.1b); el PIN de respaldo, 2026-12-23 |
 | **DI** | **Un solo ticket en espera por caja** (F3). Con uno esperando, el de la pantalla se cobra; en espera no se entrega la mercancía, y cancelarlo lo autoriza la encargada y lo ve Prevención | ✅ Edgar, 2026-12-24 (antes cabían tres) |
+| **DJ** | **La caja se usa como en la operación real** (se acaba el modo práctica): sin registrar no vende; vende sólo quien trabaja en la sucursal con el permiso de caja; la encargada confirma el fondo al abrir y el corte al cerrar; el turno es de quien lo abrió, y para que venda otra persona primero se corta. Con conexión ningún PIN pasa sin comprobarse. Lo simulado sigue marcado (`practica: true`): no va a Kepler, no se factura y no se suma con ventas | ✅ Edgar, 2026-12-26 |
+| **DK** | **En la caja autorizan la encargada de tienda, el jefe de zona y Dirección General**; nadie se autoriza a sí mismo. A Dirección se le agrega la llave a su rol; el jefe de zona ya la alcanza por el suyo | ✅ Edgar, 2026-12-26 |
 | D0 | Que la Suite opere la caja con dinero real (§6) | ⬜ Dirección General: R0–R3 no cobran en real y avanzan sin ella; R5 la exige |
 
 ### 0.1b DH — el supervisor autoriza con su teléfono (✅ firmada: opción B, 2026-12-14)
@@ -114,7 +116,7 @@ Edgar pidió cambiar el PIN de supervisor por el teléfono. Se compararon dos se
 | QR.1 | Registrar el teléfono y que muestre su código (`/tienda/autorizar`) y el PIN de respaldo | 🔨 | el teléfono de un supervisor real muestra un código que la central comprueba |
 | QR.2 | La caja de práctica lee el código, lo comprueba (la central; sin red, la caja) y anota la autorización con la persona | 🔨 | prueba negativa: firma mala, vencido, repetido y persona sin la llave, rechazados |
 | QR.3 | Códigos impresos de contingencia | ❌ | los reemplaza el PIN de respaldo (Edgar, 2026-12-23) |
-| QR.4 | Quitar el PIN que nadie comprueba | ⬜ | cada sucursal tiene a alguien registrado y, con red, ninguna autorización queda como `pin_sin_validar` |
+| QR.4 | Quitar el PIN que nadie comprueba | 🔨 con conexión ya no pasa; sin conexión pasa y queda «sin validar» | cada sucursal tiene a alguien registrado y, con red, ninguna autorización queda como `pin_sin_validar` |
 
 ### 0.1c Lista para conectar la terminal bancaria (`[PDV.TPV]`, pedido de Edgar, 2026-12-14)
 

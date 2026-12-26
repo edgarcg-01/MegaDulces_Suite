@@ -70,7 +70,7 @@ test.describe('sin programa de la caja', () => {
     expect(dev.kind).toBe('ticket_devuelto');
     expect(dev.payload).toMatchObject({
       ticket_id: cerrados[0].payload.ticket_id, folio: f1, motivo: 'El cliente lo regresa', total_con_impuestos: 22.5, efectivo: 22.5,
-      reembolsos: [{ forma: 'efectivo', importe: 22.5, referencia: null }], autorizacion: 'pin_sin_validar',
+      reembolsos: [{ forma: 'efectivo', importe: 22.5, referencia: null }], autorizacion: 'pin',
     });
 
     // Otra vez el mismo: ya se devolvió.

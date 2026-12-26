@@ -110,7 +110,7 @@ const RFC_GENERICOS = ['XAXX010101000', 'XEXX010101000'];
 export function registroDelPedido(p: PedidoFacturaSucursal): { accion: 'registrar' | 'no'; texto: string } | null {
   if (!p.registrar) return null;
   if (p.alta) return null; // ya hay solicitud: la pantalla muestra su folio y su estado
-  if (p.practica) return { accion: 'no', texto: 'Es un pedido de práctica: el cliente no se registra.' };
+  if (p.practica) return { accion: 'no', texto: 'Es un pedido de simulación: el cliente no se registra.' };
   if (RFC_GENERICOS.includes(p.rfc)) return { accion: 'no', texto: 'Con el RFC genérico no se registra un cliente.' };
   return { accion: 'registrar', texto: 'Crea su solicitud en Alta de clientes con estos datos y su celular.' };
 }
