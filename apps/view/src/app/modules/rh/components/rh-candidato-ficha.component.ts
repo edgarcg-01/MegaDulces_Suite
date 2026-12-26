@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, OnDestroy, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { SelectModule } from 'primeng/select';
 import { InputTextModule } from 'primeng/inputtext';
@@ -15,8 +15,21 @@ import { ReclutamientoService, motivosSinMinimos } from '../reclutamiento.servic
 import { rhError } from '../rh.service';
 import {
   CANALES, ETAPAS, ETAPAS_DEL_FLUJO, MAX_DOCUMENTO_BYTES, TIPOS_EVENTO, etapaLabel, fechaHoraMx, fechaMx, leerComoDataUri,
-  siguienteEtapa, telefono,
+  ligaLlamar, ligaWhatsapp, siguienteEtapa, telefono,
 } from '../reclutamiento-formato';
+import { HORAS_ENTREVISTA, MOTIVOS_CIERRE, diasParaAgendar, planDe, respuestasDe, sinAvanzar, type Paso, type RespuestaId } from '../hoy-formato';
+import { FalloDePlan, GuardadoDiferido, ejecutarPlan } from '../guardado-diferido';
+
+/**
+ * `[RH.17.7]` Lo que dice cada respuesta de «¿Qué pasó?» en la ficha. Los TÍTULOS son los de «Hoy» (`respuestasDe`), la
+ * misma palabra en las dos pantallas; la ayuda cambia porque aquí NO mueven de etapa: para eso está «Pasar a», arriba
+ * (un solo botón que cambia la etapa, y el freno de lo mínimo de [RH.27.1] se queda en un solo camino).
+ */
+const AYUDA_FICHA: Partial<Record<RespuestaId, string>> = {
+  interesa: 'Se anota el contacto', no_contesto: 'Cuenta como intento en «Hoy»', agendo: 'Eliges el día y la hora',
+};
+/** Lo que se guarda a los 5 s, salvo «Deshacer». Lleva el id: la ficha se reusa al cambiar de persona. */
+interface PorGuardarFicha { id: string; nombre: string; plan: Paso[] }
 
 /** Un renglón de la historia: los eventos y los cambios de etapa, juntos y en orden. */
 export interface RenglonHistoria { cuando: string; texto: string; quien: string | null; tipo: 'etapa' | 'evento'; detalle: string | null; deOtroRegistro: boolean }
@@ -103,6 +116,13 @@ export function cambiosPsico(antes: HrPsicoTests | null, f: FormPsico): { body: 
   template: `
     @let f = ficha();
     <div class="cf">
+      <!-- [RH.17.7] R2 · D4: llamar o escribirle sin copiar el número, como en «Hoy». En la ficha, no en el encabezado del panel (compartido). -->
+      @if (f.phone) {
+        <div class="cf-contacto">
+          <a class="cf-tel" [href]="ligaLlamar(f.phone)"><i class="pi pi-phone" aria-hidden="true"></i> Llamar · <span class="mono">{{ telefono(f.phone) }}</span></a>
+          <a class="cf-tel" [href]="ligaWhatsapp(f.phone)" target="_blank" rel="noopener"><i class="pi pi-whatsapp" aria-hidden="true"></i> WhatsApp</a>
+        </div>
+      }
       <div class="cf-marcas">
         <span class="pill" data-t="etapa">{{ etapaLabel(f.stage) }}</span>
         @if (noApto()) { <span class="pill" data-t="mal">No apto</span> }
@@ -114,7 +134,10 @@ export function cambiosPsico(antes: HrPsicoTests | null, f: FormPsico): { body: 
         @if (!f.has_cv) { <span class="pill" data-t="aviso">Sin CV</span> }
       </div>
 
-      @if (aviso(); as a) { <p class="cf-banner" [class.bad]="a.mal" role="status">{{ a.texto }}</p> }
+      @if (aviso(); as a) {
+        <p class="cf-banner" [class.bad]="a.mal" role="status">{{ a.texto }}
+          @if (a.deshacer) { <button type="button" class="cf-deshacer" (click)="deshacer()">Deshacer</button> }</p>
+      }
 
       @if (f.no_rehire) {
         @if (noApto()) {
@@ -169,14 +192,63 @@ export function cambiosPsico(antes: HrPsicoTests | null, f: FormPsico): { body: 
             @if (siguiente(); as s) {
               <p-button [label]="'Pasar a ' + etapaLabel(s)" size="small" [loading]="ocupado()" (onClick)="mover(s)" />
             }
-            <p-select [options]="opcionesEtapa()" optionLabel="label" optionValue="id" [ngModel]="etapaElegida()" (ngModelChange)="etapaElegida.set($event)"
-                      placeholder="Otra etapa…" appendTo="body" ariaLabel="Mover a otra etapa" />
-            <p-button label="Mover" size="small" severity="secondary" [outlined]="true" [disabled]="!etapaElegida()" [loading]="ocupado()"
-                      (onClick)="mover(etapaElegida()!)" />
-            <!-- [RH.28.6] (RH, 24-nov) Un botón en cada postulante: descartado del todo, con su motivo. -->
-            @if (!noApto() && accion() !== 'no_apto') {
-              <p-button label="No apto para el puesto" icon="pi pi-ban" size="small" severity="danger" [outlined]="true" (onClick)="abrirAccion('no_apto')" />
+            <!-- [RH.17.7] R2 · D1: «Rechazar…» con motivos de un clic (puede volver a postularse) y, aparte, «No apto» (no vuelve a
+                 entrar). Un solo control destructivo junto al principal; <details> nativo para que todo siga en el DOM. -->
+            @if (f.stage !== 'rechazado' || !noApto()) {
+              <details class="cf-desp" #rech [open]="rechazarAbierto()" (toggle)="rechazarAbierto.set(rech.open)">
+                <summary class="cf-sum">{{ f.stage === 'rechazado' ? 'Marcar no apto…' : 'Rechazar…' }}</summary>
+                <div class="cf-panel" role="group" aria-label="Rechazar">
+                  @if (f.stage !== 'rechazado') {
+                    <p class="cf-nota">¿Por qué? Un clic y queda en su historia. Puede volver a postularse.</p>
+                    <div class="cf-fila cf-motivos">
+                      @for (m of motivos; track m) { <p-button [label]="m" size="small" severity="secondary" [outlined]="true" [disabled]="bloqueado()" (onClick)="rechazar(m)" /> }
+                    </div>
+                    <div class="cf-fila">
+                      <input pInputText class="cf-otro" [ngModel]="otroMotivo()" (ngModelChange)="otroMotivo.set($event)" placeholder="Otro motivo" aria-label="Otro motivo" />
+                      <p-button label="Rechazar con este motivo" size="small" severity="secondary" [disabled]="otroMotivo().trim().length < 3 || bloqueado()" (onClick)="rechazar(otroMotivo().trim())" />
+                    </div>
+                  }
+                  <!-- [RH.28.6] (RH, 24-nov) Descartado del todo, con su motivo. -->
+                  @if (!noApto() && accion() !== 'no_apto') {
+                    <p class="cf-nota">Si no debe volver a entrar al proceso:</p>
+                    <div class="cf-fila"><p-button label="No apto para el puesto" icon="pi pi-ban" size="small" severity="danger" [outlined]="true" (onClick)="abrirAccion('no_apto')" /></div>
+                  }
+                </div>
+              </details>
             }
+            <details class="cf-desp" #mas [open]="masAbierto() || accionEnMas()" (toggle)="masAbierto.set(mas.open)">
+              <summary class="cf-sum">Más</summary>
+              <div class="cf-panel" role="group" aria-label="Más acciones">
+                <div class="cf-fila">
+                  <p-select [options]="opcionesEtapa()" optionLabel="label" optionValue="id" [ngModel]="etapaElegida()" (ngModelChange)="etapaElegida.set($event)"
+                            placeholder="Otra etapa…" appendTo="body" ariaLabel="Mover a otra etapa" />
+                  <p-button label="Mover" size="small" severity="secondary" [outlined]="true" [disabled]="!etapaElegida()" [loading]="ocupado()"
+                            (onClick)="mover(etapaElegida()!)" />
+                </div>
+                @if (accion() === 'no_rehire' || accion() === 'spam') {
+                  <div class="cf-form" role="group" [attr.aria-label]="accion() === 'spam' ? 'Spam' : 'No recontratable'">
+                    <label>{{ textoMotivo() }} <input pInputText [ngModel]="motivo()" (ngModelChange)="motivo.set($event)" /></label>
+                    <div class="cf-fila">
+                      <p-button [label]="textoConfirmar()" size="small" [severity]="marcando() ? 'danger' : 'secondary'"
+                                [disabled]="marcando() && accion() === 'no_rehire' && motivo().trim().length < 3" [loading]="ocupado()" (onClick)="marcar()" />
+                      <p-button label="Cancelar" size="small" [text]="true" severity="secondary" (onClick)="cerrarAccion()" />
+                    </div>
+                  </div>
+                } @else if (accion() === 'papelera') {
+                  <div class="cf-fila" role="group" aria-label="Mandar a la papelera">
+                    <p-button label="Cerrar seguimiento" size="small" severity="secondary" [loading]="ocupado()" (onClick)="papelera('cierre_seguimiento')" />
+                    <p-button label="Mandar a la papelera" size="small" severity="secondary" [outlined]="true" [loading]="ocupado()" (onClick)="papelera('manual')" />
+                    <p-button label="Cancelar" size="small" [text]="true" severity="secondary" (onClick)="cerrarAccion()" />
+                  </div>
+                } @else {
+                  <div class="cf-fila">
+                    <p-button [label]="noApto() ? 'Quitar «no apto»' : f.no_rehire ? 'Quitar no recontratable' : 'No recontratable'" size="small" severity="secondary" [outlined]="true" (onClick)="abrirAccion('no_rehire')" />
+                    <p-button [label]="f.is_spam ? 'Sacar de spam' : 'Spam'" size="small" severity="secondary" [outlined]="true" (onClick)="abrirAccion('spam')" />
+                    <p-button label="Papelera" size="small" severity="secondary" [text]="true" (onClick)="abrirAccion('papelera')" />
+                  </div>
+                }
+              </div>
+            </details>
           </div>
           <!-- [RH.27.1] (RH, 2026-12-04: «No dejar filtrar sin CV») El servidor frena el avance sin lo mínimo; aquí se dice qué
                falta y RH decide. Pasarlo de todos modos deja una nota con su nombre (puede traer el CV impreso). -->
@@ -204,9 +276,59 @@ export function cambiosPsico(antes: HrPsicoTests | null, f: FormPsico): { body: 
         }
       </section>
 
+      <!-- [RH.17.7] R2 · «¿Qué pasó?»: lo que más se usa, a un clic y justo debajo de la etapa (antes era el bloque 11 de 13).
+           Guarda a los 5 s con «Deshacer», con la misma pieza que «Hoy» (guardado-diferido.ts) y las mismas notas (planDe). -->
+      @if (gestiona() && !f.deleted_at) {
+        <section class="cf-sec" aria-label="Qué pasó">
+          <h3>¿Qué pasó?</h3>
+          <div class="cf-resp">
+            @for (r of respuestas(); track r.id) {
+              <button type="button" class="cf-r" [disabled]="bloqueado()" (click)="responder(r.id)"><b>{{ r.titulo }}</b><small>{{ r.ayuda }}</small></button>
+            }
+          </div>
+          @if (agendando()) {
+            <div class="cf-form" role="group" aria-label="Cuándo es la entrevista">
+              <div class="cf-fila">
+                <p-select [options]="dias" optionLabel="label" optionValue="value" [ngModel]="dia()" (ngModelChange)="dia.set($event)" appendTo="body" ariaLabel="Día" />
+                <p-select [options]="horas" [ngModel]="hora()" (ngModelChange)="hora.set($event)" appendTo="body" ariaLabel="Hora" />
+                <p-button label="Agendar" size="small" severity="secondary" [disabled]="!dia()" (onClick)="agendar()" />
+                <p-button label="Cancelar" size="small" [text]="true" severity="secondary" (onClick)="agendando.set(false)" />
+              </div>
+            </div>
+          }
+          <details class="cf-nota-mas">
+            <summary class="cf-sum">+ Nota</summary>
+            <form class="cf-form cf-evento" (ngSubmit)="registrar()" aria-label="Registrar contacto, entrevista o nota">
+              <p-select [options]="tipos" optionLabel="label" optionValue="value" name="tipo" [(ngModel)]="nuevoEvento.event_type" appendTo="body" ariaLabel="Qué pasó" />
+              <p-select [options]="canales" optionLabel="label" optionValue="value" name="canal" [(ngModel)]="nuevoEvento.channel" [showClear]="true"
+                        placeholder="Por dónde" appendTo="body" ariaLabel="Canal" />
+              <input pInputText name="nota" [(ngModel)]="nuevoEvento.note" placeholder="Nota (obligatoria si es una nota)" aria-label="Nota" />
+              <p-button type="submit" label="Registrar" size="small" [loading]="ocupado()" />
+            </form>
+          </details>
+        </section>
+      }
+
+      <!-- [RH.17.7] R2 · «Le falta»: arriba la respuesta (qué le falta), abajo la evidencia (el detalle plegado). -->
+      @if (!f.deleted_at && f.stage !== 'rechazado') {
+        <section class="cf-sec" aria-label="Le falta">
+          <h3>Le falta</h3>
+          @if (leFalta().length) {
+            <ul class="cf-lista cf-falta">
+              @for (x of leFalta(); track x.k) {
+                <li><span>{{ x.texto }}</span>
+                  @if (gestiona()) { <p-button [label]="x.boton" size="small" severity="secondary" [outlined]="true" [loading]="ocupado()" (onClick)="accionFalta(x.k)" /> }</li>
+              }
+            </ul>
+          } @else {
+            <p class="cf-nota">Nada: tiene sus documentos, el cuestionario, la entrevista STAR y las psicométricas.</p>
+          }
+        </section>
+      }
+
       <section class="cf-sec" aria-label="Datos">
         <div class="cf-sec-head">
-          <h3>Datos</h3>
+          <h3>Para la llamada</h3>
           @if (gestiona() && !f.deleted_at && accion() !== 'editar') { <p-button label="Corregir" size="small" [text]="true" (onClick)="abrirEdicion()" /> }
         </div>
         @if (accion() === 'editar') {
@@ -222,28 +344,35 @@ export function cambiosPsico(antes: HrPsicoTests | null, f: FormPsico): { body: 
             </div>
           </form>
         } @else {
+          <!-- [RH.17.7] R2 · D3: lo que se pregunta al llamar, a la vista; el resto, plegado. «¿Ya trabajó aquí?» ya sale arriba como aviso. -->
           <dl class="cf-datos">
             <dt>Teléfono</dt><dd class="mono">{{ telefono(f.phone) }}</dd>
-            <dt>Correo</dt><dd>{{ f.email || '—' }}</dd>
-            <dt>Plaza</dt><dd>{{ f.city_branch || '—' }}</dd>
-            <dt>Puesto que busca</dt><dd>{{ f.position_interest || '—' }}</dd>
-            <dt>Se enteró por</dt><dd>{{ f.source || '—' }}</dd>
-            <dt>Entró por</dt><dd>{{ f.origin === 'web' ? 'La página web' : f.origin === 'whatsapp' ? 'WhatsApp' : (f.origin || '—') }}</dd>
-            <dt>Alta</dt><dd>{{ fechaHoraMx(f.created_at) }}</dd>
-            <dt>Tiempo de traslado</dt><dd>{{ f.commute_time || '—' }}</dd>
             <dt>Disponibilidad</dt><dd>{{ f.availability || '—' }}</dd>
-            <dt>Empresa anterior</dt><dd>{{ f.previous_employer || '—' }}</dd>
+            <dt>Tiempo de traslado</dt><dd>{{ f.commute_time || '—' }}</dd>
             <dt>Sueldo que pide</dt><dd>{{ f.desired_salary || '—' }}</dd>
-            <dt>RFC</dt><dd class="mono">{{ f.rfc || '—' }}</dd>
-            <dt>NSS</dt><dd class="mono">{{ f.nss || '—' }}</dd>
-            <dt>Familiar en la empresa</dt><dd>{{ f.relative_in_company ? detalle(f.relative_in_company) : 'No se le preguntó' }}</dd>
-            <dt>¿Ya trabajó aquí?</dt><dd>{{ f.rehire_note ? detalle(f.rehire_note) : 'No se le preguntó' }}</dd>
+            <dt>Empresa anterior</dt><dd>{{ f.previous_employer || '—' }}</dd>
           </dl>
+          <details class="cf-mas-datos">
+            <summary>Ver todos sus datos (10 más)</summary>
+            <dl class="cf-datos">
+              <dt>Correo</dt><dd>{{ f.email || '—' }}</dd>
+              <dt>Plaza</dt><dd>{{ f.city_branch || '—' }}</dd>
+              <dt>Puesto que busca</dt><dd>{{ f.position_interest || '—' }}</dd>
+              <dt>Se enteró por</dt><dd>{{ f.source || '—' }}</dd>
+              <dt>Entró por</dt><dd>{{ f.origin === 'web' ? 'La página web' : f.origin === 'whatsapp' ? 'WhatsApp' : (f.origin || '—') }}</dd>
+              <dt>Alta</dt><dd>{{ fechaHoraMx(f.created_at) }}</dd>
+              <dt>RFC</dt><dd class="mono">{{ f.rfc || '—' }}</dd>
+              <dt>NSS</dt><dd class="mono">{{ f.nss || '—' }}</dd>
+              <dt>Familiar en la empresa</dt><dd>{{ f.relative_in_company ? detalle(f.relative_in_company) : 'No se le preguntó' }}</dd>
+              <dt>¿Ya trabajó aquí?</dt><dd>{{ f.rehire_note ? detalle(f.rehire_note) : 'No se le preguntó' }}</dd>
+            </dl>
+          </details>
         }
       </section>
 
-      <section class="cf-sec" aria-label="Expediente">
-        <h3>Expediente</h3>
+      <!-- [RH.17.7] R2 · el detalle, plegado (se abre solo desde «Le falta»). Su contenido no cambia. -->
+      <details class="cf-sec cf-pleg" data-k="expediente" #dExp [open]="abierta('expediente')" (toggle)="alternar('expediente', dExp.open)" aria-label="Expediente">
+        <summary><h3>Expediente</h3></summary>
         @if (f.documentos_faltantes.length) {
           <p class="cf-nota">Faltan {{ f.documentos_faltantes.length }} documento(s) obligatorio(s).</p>
         }
@@ -343,10 +472,10 @@ export function cambiosPsico(antes: HrPsicoTests | null, f: FormPsico): { body: 
             </ul>
           </details>
         }
-      </section>
+      </details>
 
-      <section class="cf-sec" aria-label="Cuestionario de liderazgo">
-        <h3>Cuestionario de liderazgo</h3>
+      <details class="cf-sec cf-pleg" data-k="liderazgo" #dLid [open]="abierta('liderazgo')" (toggle)="alternar('liderazgo', dLid.open)" aria-label="Cuestionario de liderazgo">
+        <summary><h3>Cuestionario de liderazgo</h3></summary>
         @let l = liderazgo();
         @if (!l.contestadas) {
           <p class="cf-nota">No lo ha contestado.</p>
@@ -368,12 +497,12 @@ export function cambiosPsico(antes: HrPsicoTests | null, f: FormPsico): { body: 
             <p-button label="Mandar liga del cuestionario" size="small" severity="secondary" [outlined]="true" [loading]="ocupado()" (onClick)="pedirLiga('liderazgo')" />
           }
         }
-      </section>
+      </details>
 
       <!-- [RH.28.3] (RH, 24-nov) Es la entrevista STAR de Mega Talento: la contesta el ENCARGADO de la sucursal mientras
            entrevista, desde una liga (sin entrar a la Suite), y el resultado cae aquí. Se llama como RH la conoce. -->
-      <section class="cf-sec" aria-label="Entrevista STAR">
-        <h3>Entrevista STAR (la contesta el encargado)</h3>
+      <details class="cf-sec cf-pleg" data-k="star" #dStar [open]="abierta('star')" (toggle)="alternar('star', dStar.open)" aria-label="Entrevista STAR">
+        <summary><h3>Entrevista STAR (la contesta el encargado)</h3></summary>
         @if (aptitudes(); as a) {
           <p><b class="mono">{{ a.puntaje }}/{{ a.max }}</b> · {{ a.pct }}% · {{ a.banda }}
             @if (a.aprobado) { · <span class="pill" data-t="etapa">aprobado</span> }</p>
@@ -394,15 +523,15 @@ export function cambiosPsico(antes: HrPsicoTests | null, f: FormPsico): { body: 
             <p-button label="Mandar entrevista STAR al encargado" size="small" severity="secondary" [outlined]="true" [loading]="ocupado()" (onClick)="pedirLiga('aptitudes')" />
           }
         }
-      </section>
+      </details>
 
       <!-- [RH.28.5] (RH, 24-nov: «no deja entrar a las evaluaciones psicométricas para ver cómo le fue») Las que RH captura
            de los proveedores, como en Mega Talento; lo capturado allá ya vive en portal_data.psicoTests y se ve aquí. -->
-      <section class="cf-sec" aria-label="Psicométricas">
-        <div class="cf-sec-head">
-          <h3>Psicométricas</h3>
-          @if (gestiona() && !f.deleted_at && accion() !== 'psico') { <p-button [label]="psicoCapturada() ? 'Corregir' : 'Capturar resultados'" size="small" [text]="true" (onClick)="abrirPsico()" /> }
-        </div>
+      <details class="cf-sec cf-pleg" data-k="psico" #dPsi [open]="abierta('psico') || accion() === 'psico'" (toggle)="alternar('psico', dPsi.open)" aria-label="Psicométricas">
+        <summary><h3>Psicométricas</h3></summary>
+        @if (gestiona() && !f.deleted_at && accion() !== 'psico') {
+          <div class="cf-fila"><p-button [label]="psicoCapturada() ? 'Corregir' : 'Capturar resultados'" size="small" [text]="true" (onClick)="abrirPsico()" /></div>
+        }
         @if (accion() === 'psico') {
           <form class="cf-form" (ngSubmit)="guardarPsico()" aria-label="Capturar psicométricas">
             <label>IntegriTEST
@@ -433,16 +562,16 @@ export function cambiosPsico(antes: HrPsicoTests | null, f: FormPsico): { body: 
           <p class="cf-nota">Reporte de la prueba: @if (d.url) { <a [href]="d.url" target="_blank" rel="noopener">{{ d.file_name || 'Ver' }}</a>
             @if (!d.en_bucket) { <span> (abre el portal del proveedor; pide su propia sesión)</span> } } @else { {{ d.file_name || 'sin archivo' }} }</p>
         }
-      </section>
+      </details>
 
       <!-- [RH.28.1] (RH, 24-nov) Lo que habló con el bot, como la pestaña «Conversación» de Mega Talento. Sólo quien gestiona
            (datos personales) y se carga al pedirla: son cientos de mensajes y la ficha abre en el acto. -->
       @if (gestiona()) {
-        <section class="cf-sec" aria-label="Conversación con el bot">
-          <div class="cf-sec-head">
-            <h3>Conversación con el bot</h3>
-            @if (!conversacion() && !cargandoConversacion()) { <p-button label="Ver conversación" icon="pi pi-comments" size="small" [text]="true" (onClick)="verConversacion()" /> }
-          </div>
+        <details class="cf-sec cf-pleg" #dCon [open]="abierta('conversacion')" (toggle)="alternar('conversacion', dCon.open)" aria-label="Conversación con el bot">
+          <summary><h3>Conversación con el bot</h3></summary>
+          @if (!conversacion() && !cargandoConversacion()) {
+            <div class="cf-fila"><p-button label="Ver conversación" icon="pi pi-comments" size="small" [text]="true" (onClick)="verConversacion()" /></div>
+          }
           @if (cargandoConversacion()) { <p class="cf-nota" role="status">Cargando…</p> }
           @if (errorConversacion(); as e) { <p class="cf-nota cf-mal" role="alert">{{ e }}</p> }
           @if (conversacion(); as cv) {
@@ -462,20 +591,7 @@ export function cambiosPsico(antes: HrPsicoTests | null, f: FormPsico): { body: 
               </ol>
             }
           }
-        </section>
-      }
-
-      @if (gestiona() && !f.deleted_at) {
-        <section class="cf-sec" aria-label="Registrar">
-          <h3>Registrar</h3>
-          <form class="cf-form cf-evento" (ngSubmit)="registrar()" aria-label="Registrar contacto, entrevista o nota">
-            <p-select [options]="tipos" optionLabel="label" optionValue="value" name="tipo" [(ngModel)]="nuevoEvento.event_type" appendTo="body" ariaLabel="Qué pasó" />
-            <p-select [options]="canales" optionLabel="label" optionValue="value" name="canal" [(ngModel)]="nuevoEvento.channel" [showClear]="true"
-                      placeholder="Por dónde" appendTo="body" ariaLabel="Canal" />
-            <input pInputText name="nota" [(ngModel)]="nuevoEvento.note" placeholder="Nota (obligatoria si es una nota)" aria-label="Nota" />
-            <p-button type="submit" label="Registrar" size="small" [loading]="ocupado()" />
-          </form>
-        </section>
+        </details>
       }
 
       <section class="cf-sec" aria-label="Historia">
@@ -492,34 +608,11 @@ export function cambiosPsico(antes: HrPsicoTests | null, f: FormPsico): { body: 
         </ol>
       </section>
 
-      @if (gestiona()) {
+      @if (gestiona() && f.deleted_at) {
         <section class="cf-sec cf-acciones" aria-label="Acciones">
-          @if (f.deleted_at) {
-            <p class="cf-nota">En la papelera desde {{ fechaMx(f.deleted_at) }}@if (f.deletion_reason === 'fusionado') { (fusionado con otro registro)}.
-              @if (f.deletion_reason === 'fusionado') { Restaurarlo lo vuelve su propio registro; lo que ya se copió al otro se queda allá. }</p>
-            <p-button label="Restaurar" size="small" [loading]="ocupado()" (onClick)="restaurar()" />
-          } @else if (accion() === 'no_rehire' || accion() === 'spam') {
-            <div class="cf-form" role="group" [attr.aria-label]="accion() === 'spam' ? 'Spam' : 'No recontratable'">
-              <label>{{ textoMotivo() }} <input pInputText [ngModel]="motivo()" (ngModelChange)="motivo.set($event)" /></label>
-              <div class="cf-fila">
-                <p-button [label]="textoConfirmar()" size="small" [severity]="marcando() ? 'danger' : 'secondary'"
-                          [disabled]="marcando() && accion() === 'no_rehire' && motivo().trim().length < 3" [loading]="ocupado()" (onClick)="marcar()" />
-                <p-button label="Cancelar" size="small" [text]="true" severity="secondary" (onClick)="cerrarAccion()" />
-              </div>
-            </div>
-          } @else if (accion() === 'papelera') {
-            <div class="cf-fila" role="group" aria-label="Mandar a la papelera">
-              <p-button label="Cerrar seguimiento" size="small" severity="secondary" [loading]="ocupado()" (onClick)="papelera('cierre_seguimiento')" />
-              <p-button label="Mandar a la papelera" size="small" severity="secondary" [outlined]="true" [loading]="ocupado()" (onClick)="papelera('manual')" />
-              <p-button label="Cancelar" size="small" [text]="true" severity="secondary" (onClick)="cerrarAccion()" />
-            </div>
-          } @else {
-            <div class="cf-fila">
-              <p-button [label]="noApto() ? 'Quitar «no apto»' : f.no_rehire ? 'Quitar no recontratable' : 'No recontratable'" size="small" severity="secondary" [outlined]="true" (onClick)="abrirAccion('no_rehire')" />
-              <p-button [label]="f.is_spam ? 'Sacar de spam' : 'Spam'" size="small" severity="secondary" [outlined]="true" (onClick)="abrirAccion('spam')" />
-              <p-button label="Papelera" size="small" severity="secondary" [text]="true" (onClick)="abrirAccion('papelera')" />
-            </div>
-          }
+          <p class="cf-nota">En la papelera desde {{ fechaMx(f.deleted_at) }}@if (f.deletion_reason === 'fusionado') { (fusionado con otro registro)}.
+            @if (f.deletion_reason === 'fusionado') { Restaurarlo lo vuelve su propio registro; lo que ya se copió al otro se queda allá. }</p>
+          <p-button label="Restaurar" size="small" [loading]="ocupado()" (onClick)="restaurar()" />
         </section>
       }
     </div>
@@ -592,13 +685,47 @@ export function cambiosPsico(antes: HrPsicoTests | null, f: FormPsico): { body: 
     .cf-historia small { color: var(--text-muted); }
     .cf-cuando { color: var(--text-muted); font-size: var(--fs-xs); }
     .cf-acciones { padding-bottom: var(--sp-2); }
+    /* [RH.17.7] R2 · contacto arriba, «¿Qué pasó?», los desplegables y el detalle plegado. */
+    .cf-contacto { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+    .cf-tel { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 2.25rem; padding: var(--sp-1) var(--sp-3); border-radius: var(--r-sm);
+      border: 1px solid var(--border-color); background: var(--card-bg); color: var(--text-main); font-weight: 600; text-decoration: none; }
+    .cf-tel:hover { background: var(--surface-hover-bg); }
+    .cf-tel:focus-visible, .cf-sum:focus-visible, .cf-pleg > summary:focus-visible, .cf-mas-datos > summary:focus-visible,
+    .cf-r:focus-visible, .cf-deshacer:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .cf-deshacer { margin-left: var(--sp-2); border: 1px solid currentColor; background: none; color: inherit; border-radius: var(--r-sm);
+      padding: 0 var(--sp-2); font: inherit; font-weight: 700; cursor: pointer; }
+    .cf-sum { display: inline-flex; align-items: center; min-height: 2rem; padding: 0 var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-sm);
+      background: var(--card-bg); color: var(--text-main); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; list-style: none; }
+    .cf-sum::-webkit-details-marker, .cf-pleg > summary::-webkit-details-marker { display: none; }
+    .cf-desp[open] { flex-basis: 100%; }
+    .cf-panel { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-3);
+      border: 1px solid var(--border-color); border-radius: var(--r-sm); background: var(--surface-2); }
+    .cf-otro { flex: 1 1 12rem; }
+    .cf-resp { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+    .cf-r { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 3rem; padding: var(--sp-2) var(--sp-3); text-align: left;
+      border: 1px solid var(--border-color); border-radius: var(--r-sm); background: var(--card-bg); color: var(--text-main); font: inherit; cursor: pointer; }
+    .cf-r:hover:not(:disabled) { background: var(--surface-hover-bg); }
+    .cf-r:disabled { opacity: .5; cursor: not-allowed; }
+    .cf-r small { font-size: var(--fs-xs); color: var(--text-muted); }
+    .cf-nota-mas > form { margin-top: var(--sp-2); }
+    .cf-falta li { padding: var(--sp-1) 0; }
+    .cf-mas-datos > summary { cursor: pointer; font-size: var(--fs-xs); color: var(--text-muted); margin-top: var(--sp-1); }
+    .cf-mas-datos > .cf-datos { margin-top: var(--sp-2); }
+    .cf-pleg { display: block; }
+    .cf-pleg > summary { display: flex; align-items: center; gap: var(--sp-2); cursor: pointer; list-style: none; }
+    .cf-pleg > summary::before { content: '▸'; font-size: var(--fs-xs); color: var(--text-muted); }
+    .cf-pleg[open] > summary::before { content: '▾'; }
+    .cf-pleg > summary + * { margin-top: var(--sp-2); }
+    .cf-pleg > * + * { margin-top: var(--sp-2); }
+    @media (pointer: coarse) { .cf-sum, .cf-deshacer, .cf-tel { min-height: 44px; } .cf-deshacer { padding: 0 var(--sp-3); } }
     @media (max-width: 30rem) {
+      .cf-resp { grid-template-columns: 1fr; }
       .cf-datos { grid-template-columns: 1fr; }
       .cf-historia li { grid-template-columns: 1fr; }
     }
   `],
 })
-export class RhCandidatoFichaComponent {
+export class RhCandidatoFichaComponent implements OnDestroy {
   private readonly api = inject(ReclutamientoService);
 
   readonly ficha = input.required<HrCandidatoFichaDto>();
@@ -617,8 +744,11 @@ export class RhCandidatoFichaComponent {
   readonly fechaHoraMx = fechaHoraMx;
   readonly telefono = telefono;
 
+  readonly ligaLlamar = ligaLlamar;
+  readonly ligaWhatsapp = ligaWhatsapp;
+
   readonly ocupado = signal(false);
-  readonly aviso = signal<{ texto: string; mal: boolean } | null>(null);
+  readonly aviso = signal<{ texto: string; mal: boolean; deshacer?: boolean } | null>(null);
   readonly accion = signal<Accion>(null);
   readonly objetivo = signal<string | null>(null);
   readonly motivo = signal('');
@@ -678,6 +808,141 @@ export class RhCandidatoFichaComponent {
   private readonly errorConversacionDe = signal<{ id: string; e: string } | null>(null);
   readonly errorConversacion = computed(() => { const x = this.errorConversacionDe(); return x && x.id === this.ficha().id ? x.e : null; });
 
+  // ── [RH.17.7] R2 · «¿Qué pasó?», «Rechazar…», «Más», «Le falta» y el detalle plegado ──
+  readonly motivos = MOTIVOS_CIERRE;
+  readonly dias = diasParaAgendar();
+  readonly horas = HORAS_ENTREVISTA;
+  readonly respuestas = computed(() => respuestasDe('seguimiento', { stage: this.ficha().stage, intentos_sin_respuesta: 0 })
+    .filter((r) => r.id in AYUDA_FICHA).map((r) => ({ ...r, ayuda: AYUDA_FICHA[r.id] as string })));
+  readonly bloqueado = signal(false);
+  readonly agendando = signal(false);
+  readonly dia = signal<string | null>(this.dias[0]?.value ?? null);
+  readonly hora = signal<string>(HORAS_ENTREVISTA[1]);
+  readonly rechazarAbierto = signal(false);
+  readonly otroMotivo = signal('');
+  readonly masAbierto = signal(false);
+  /** Las acciones de «Más» abren su desplegable solas mientras se contestan. */
+  readonly accionEnMas = computed(() => { const a = this.accion(); return a === 'no_rehire' || a === 'spam' || a === 'papelera'; });
+  private readonly abiertas = signal<ReadonlySet<string>>(new Set());
+  /** Lo que le falta, en renglones, cada uno con la acción que ya existe más abajo. */
+  readonly leFalta = computed(() => {
+    const f = this.ficha();
+    const l = this.liderazgo();
+    const out: Array<{ k: 'docs' | 'liderazgo' | 'star' | 'psico'; texto: string; boton: string }> = [];
+    if (f.documentos_faltantes.length) out.push({ k: 'docs', texto: `Documentos: faltan ${f.documentos_faltantes.length} obligatorio(s)`, boton: 'Elegir documentos' });
+    if (l.contestadas < l.total) {
+      out.push({ k: 'liderazgo', texto: l.contestadas ? `Cuestionario: lleva ${l.contestadas} de ${l.total}` : 'Cuestionario: sin contestar',
+        boton: this.ligaLiderazgo() ? 'Ver la liga' : 'Crear liga' });
+    }
+    if (!this.aptitudes()) out.push({ k: 'star', texto: 'Entrevista STAR: el encargado no la contesta', boton: this.ligaAptitudes() ? 'Ver la liga' : 'Crear liga' });
+    if (!this.psicoCapturada()) out.push({ k: 'psico', texto: 'Psicométricas: sin capturar', boton: 'Capturar' });
+    return out;
+  });
+  private readonly diferido = new GuardadoDiferido<PorGuardarFicha>(5000);
+
+  constructor() {
+    // Al cambiar de persona (la ficha se reusa), lo abierto de la anterior no se queda abierto con la nueva.
+    effect(() => {
+      void this.ficha().id;
+      untracked(() => {
+        this.abiertas.set(new Set()); this.rechazarAbierto.set(false); this.masAbierto.set(false); this.agendando.set(false); this.otroMotivo.set('');
+      });
+    });
+  }
+
+  ngOnDestroy(): void { void this.guardarYa(); }
+
+  @HostListener('window:beforeunload', ['$event'])
+  antesDeSalir(e: BeforeUnloadEvent): void {
+    if (this.diferido.pendiente()) { void this.guardarYa(); e.preventDefault(); e.returnValue = ''; }
+  }
+
+  abierta(k: string): boolean { return this.abiertas().has(k); }
+  alternar(k: string, abierto: boolean): void {
+    if (abierto === this.abierta(k)) return;
+    const s = new Set(this.abiertas());
+    if (abierto) s.add(k); else s.delete(k);
+    this.abiertas.set(s);
+  }
+
+  /** «Le interesa» y «No contestó» se guardan a los 5 s; «Agendé» pregunta antes el día y la hora. Ninguna mueve de etapa. */
+  responder(r: RespuestaId): void {
+    if (r === 'agendo') { this.agendando.set(true); return; }
+    this.diferir(sinAvanzar(planDe(r, this.ficha())), r === 'interesa' ? 'Anotado: le interesa.' : 'Anotado: no contestó.');
+  }
+
+  agendar(): void {
+    const d = this.dia();
+    if (!d) return;
+    const cuando = `${d} ${this.hora()}`;
+    this.agendando.set(false);
+    this.diferir(sinAvanzar(planDe('agendo', this.ficha(), { cuando })), `Entrevista agendada: ${cuando}.`);
+  }
+
+  /** Rechazar con su motivo: lo mismo que «Ya no le interesa» de «Hoy» (pasa a Rechazado y deja la nota). */
+  rechazar(motivo: string): void {
+    if (!motivo.trim()) return;
+    this.rechazarAbierto.set(false);
+    this.otroMotivo.set('');
+    this.diferir(planDe('cerrar', this.ficha(), { motivo }), `Rechazado: ${motivo}.`);
+    // El desplegable se cierra con el foco adentro: el foco vuelve a su resumen (no se pierde).
+    this.enfocar('.cf-desp summary');
+  }
+
+  private readonly host = inject(ElementRef<HTMLElement>);
+  /** Lleva el foco (y la vista) a un elemento de la ficha en cuanto se pinta. */
+  private enfocar(selector: string, alInicio = false): void {
+    setTimeout(() => {
+      const el = (this.host.nativeElement as HTMLElement).querySelector<HTMLElement>(selector);
+      if (alInicio) el?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+      el?.focus?.();
+    });
+  }
+
+  deshacer(): void {
+    if (this.diferido.tomar()) this.aviso.set({ texto: 'Deshecho: no se guardó nada.', mal: false });
+  }
+
+  /** Cada renglón de «Le falta» abre su sección y lleva ahí la vista y el foco: el resultado no queda lejos y sin aviso. */
+  accionFalta(k: 'docs' | 'liderazgo' | 'star' | 'psico'): void {
+    const seccion = k === 'docs' ? 'expediente' : k;
+    this.alternar(seccion, true);
+    this.enfocar(`details[data-k="${seccion}"] > summary`, true);
+    if (k === 'docs') { this.abrirPedirDocumentos(); return; }
+    if (k === 'psico') { this.abrirPsico(); return; }
+    const form = k === 'liderazgo' ? 'liderazgo' : 'aptitudes';
+    if (!(form === 'liderazgo' ? this.ligaLiderazgo() : this.ligaAptitudes())) this.pedirLiga(form);
+  }
+
+  private diferir(plan: Paso[], texto: string): void {
+    const f = this.ficha();
+    if (!this.gestiona() || f.deleted_at || this.bloqueado() || !plan.length) return;
+    void this.guardarYa();
+    this.diferido.programar({ id: f.id, nombre: f.full_name || 'esta persona', plan }, () => void this.guardarYa());
+    this.aviso.set({ texto, mal: false, deshacer: true });
+    this.bloqueado.set(true);
+    setTimeout(() => this.bloqueado.set(false), 450);
+  }
+
+  /**
+   * Manda lo pendiente. Al terminar relee la ficha y la entrega SÓLO si sigue abierta la misma persona. Con
+   * `releer = false` no relee: lo usa la acción que va detrás, que ya devuelve la ficha nueva (así una lectura vieja no
+   * llega después y la pisa).
+   */
+  async guardarYa(releer = true): Promise<void> {
+    const g = this.diferido.tomar();
+    if (!g) return;
+    if (this.aviso()?.deshacer) this.aviso.set(null);
+    try {
+      await ejecutarPlan(this.api, g.id, g.plan);
+      if (releer) this.api.ficha(g.id).subscribe({ next: (f) => { if (this.ficha().id === g.id) this.actualizada.emit(f); }, error: () => undefined });
+    } catch (x) {
+      const hechos = x instanceof FalloDePlan ? x.hechos : 0;
+      const motivo = rhError(x instanceof FalloDePlan ? x.causa : x, 'el servidor no respondió');
+      this.aviso.set({ texto: `No se guardó lo de ${g.nombre}: ${motivo}.${hechos ? ' Una parte sí quedó: revisa su historia antes de repetirlo.' : ''}`, mal: true });
+    }
+  }
+
   edicion: HrCandidatoEdicion = {};
   nuevoEvento: { event_type: HrTalentTipoEvento; channel: HrTalentCanal | null; note: string } = { event_type: 'contacto', channel: null, note: '' };
 
@@ -711,6 +976,8 @@ export class RhCandidatoFichaComponent {
     this.objetivo.set(objetivo);
     this.motivo.set('');
     this.aviso.set(null);
+    // «No apto» sale de su desplegable y su formulario se pinta más abajo: el foco va a su campo.
+    if (a === 'no_apto') this.enfocar('[aria-label="No apto para el puesto"] input');
   }
 
   cerrarAccion(): void { this.abrirAccion(null); }
@@ -722,6 +989,8 @@ export class RhCandidatoFichaComponent {
   }
 
   private correr(obs: ReturnType<ReclutamientoService['ficha']>, ok: string, fallback: string): void {
+    // Lo que espera su «Deshacer» se manda ANTES: si no, un rechazo pendiente llegaría después y ganaría.
+    if (this.diferido.pendiente()) { void this.guardarYa(false).then(() => this.correr(obs, ok, fallback)); return; }
     this.ocupado.set(true);
     obs.subscribe({
       next: (f) => { this.ocupado.set(false); this.accion.set(null); this.aviso.set({ texto: ok, mal: false }); this.actualizada.emit(f); },
@@ -734,6 +1003,8 @@ export class RhCandidatoFichaComponent {
   readonly pideConfirmar = computed(() => { const x = this.pideConfirmarDe(); return x && x.id === this.ficha().id ? x : null; });
 
   mover(stage: HrTalentEtapa, confirm = false): void {
+    // Lo que espera su «Deshacer» se manda ANTES (rechazar y luego «Pasar a» dentro de los 5 s: gana lo último).
+    if (this.diferido.pendiente()) { void this.guardarYa(false).then(() => this.mover(stage, confirm)); return; }
     const id = this.ficha().id;
     this.etapaElegida.set(null);
     this.pideConfirmarDe.set(null);
