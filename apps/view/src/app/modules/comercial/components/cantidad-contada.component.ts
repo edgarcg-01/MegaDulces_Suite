@@ -35,7 +35,8 @@ import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, esCeroTecleado, n
       @if (conBotones()) {
         <button type="button" class="cc-paso" tabindex="-1" aria-label="Restar 1" (mousedown)="$event.preventDefault()" (click)="paso(-1)"><i class="pi pi-minus" aria-hidden="true"></i></button>
       }
-      <input #campo type="text" [id]="idCampo()" [attr.inputmode]="!tecladoDelSistema() ? 'none' : admiteDecimales() ? 'decimal' : 'numeric'"
+      <!-- [ICR.FL.E3] «search» no busca nada: con «text», Chrome de Android pone encima del teclado su franja de llaves y tarjetas (64 px) y «Anotar» queda tapado. Medido en una PDA. -->
+      <input #campo type="search" role="textbox" [id]="idCampo()" [attr.inputmode]="!tecladoDelSistema() ? 'none' : admiteDecimales() ? 'decimal' : 'numeric'"
              [attr.pattern]="admiteDecimales() ? null : '[0-9]*'" enterkeyhint="done" autocomplete="off"
              [class]="'cc-num ' + claseDelCampo()" [ngModel]="cantidad()" (ngModelChange)="cantidad.set($event)"
              (focus)="seleccionar()" (click)="seleccionar()" (keydown)="tecla.emit($event)" (keydown.enter)="listo.emit()"
@@ -77,6 +78,8 @@ import { avisoDeLaCantidad, botonesDeLaPieza, cuentaDeLaPieza, esCeroTecleado, n
       .cc-solo-lector { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
       .cc-et { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-bold, 700); color: var(--text-main); }
       .cc-fila { display: flex; gap: var(--sp-2); align-items: stretch; }
+      .cc-num { appearance: textfield; }
+      .cc-num::-webkit-search-cancel-button { display: none; }
       .cc-num {
         flex: 1 1 auto; min-width: 0; min-height: 52px; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--fg-2); border-radius: var(--r-md);
         background: var(--card-bg); color: var(--text-main); text-align: center; font-family: var(--font-mono); font-variant-numeric: tabular-nums;

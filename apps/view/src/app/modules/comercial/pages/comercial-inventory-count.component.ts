@@ -857,7 +857,7 @@ interface CandidatoDeBusqueda {
             <!-- Criterio (1): que hacer ahora, en una linea. -->
             <!-- (auditoria visual, ronda 4) Con producto en curso la linea del producto SUSTITUYE a la instruccion (contrato §2 fila 2): son 24 px que «Anotar» necesita con el teclado abierto. -->
             <!-- [ICR.13+13.SIM] Sin anaquel en un 13+13 ya no hay qué escanear: el motivo de arriba es la única línea. -->
-            @if (!resolved() && !sinQueEscanear()) {
+            @if (!resolved() && !sinNombre() && !sinQueEscanear()) {
             <p class="ic-instruccion" role="status" aria-live="polite">{{ instruccion() }}</p>
             }
             @if (codigoCruzado() && !resolved() && !notFound()) {
@@ -970,7 +970,7 @@ interface CandidatoDeBusqueda {
               y «Anotar» tienen que caber sin desplazarse. El campo sigue en el DOM (oculto): el lector
               y el foco no dependen de que se vea.
             -->
-            <label class="ic-label" for="ic-code" [class.ic-plegado]="!!resolved() || sinQueEscanear()">Escanea un producto</label>
+            <label class="ic-label" for="ic-code" [class.ic-plegado]="!!resolved() || sinNombre() || sinQueEscanear()">Escanea un producto</label>
             <div class="ic-code-row" [class.ic-plegado]="!!resolved() || sinQueEscanear()">
               <input
                 #codeInput
@@ -1806,6 +1806,8 @@ interface CandidatoDeBusqueda {
     .ic-prod-presentacion .ic-prod-no { flex: none; }
     /* (auditoria visual, ronda 4) Con producto en curso, menos aire entre el ancla y la captura. */
     .ic-barra:has(.ic-prod-linea) { margin-bottom: var(--sp-1, .25rem); }
+    /* [ICR.FL.E3] Con el teclado abierto (unos 400 px en la PDA), menos aire arriba de la cantidad: «Anotar» se cortaba 11 px. */
+    @media (max-height: 30rem) { .ic-capture { padding-top: var(--sp-2, .5rem); gap: var(--sp-1, .25rem); } }
     .ic-no-es-este-aviso, .ic-sin-nombre-unidad { margin: var(--sp-2, .5rem) 0 0; font-size: var(--fs-body, 1rem); color: var(--text-main, #09090B); }
     .ic-sin-nombre-btn { width: 100%; min-height: 48px; justify-content: center; margin-top: var(--sp-2, .5rem); }
     .ic-buscar-nombre-btn { width: 100%; min-height: 56px; justify-content: center; margin-top: var(--sp-2, .5rem); font-weight: var(--fw-bold, 700); }

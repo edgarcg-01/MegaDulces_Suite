@@ -9,6 +9,7 @@ import { TreceMasTreceApi, type FolioDondeRecuento, type HacerRecuento13, type S
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { CantidadContadaComponent } from '../components/cantidad-contada.component';
 import { AuthService } from '../../../core/services/auth.service';
+import { CountFocusService } from '../../../core/services/count-focus.service';
 import type { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.guard';
 import { esCeroTecleado, unidadParaEnviar } from '../components/cantidad-contada.logic';
 import {
@@ -40,7 +41,7 @@ import {
   imports: [FormsModule, ButtonModule, LoadStateComponent, FreshnessPillComponent, CantidadContadaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="rc-page">
+    <div class="rc-page" (focusin)="acomodar()">
       <header class="rc-head">
         <div class="rc-head-text">
           <!-- [ICR.RD.M3] El título y el folio en una línea (con dos de la misma sucursal, el folio los distingue); si no cabe, se recorta. -->
@@ -317,6 +318,8 @@ import {
        «No hay» a 390x844 cuando la tarea tiene dos unidades. La confirmación de soltar baja a su propia fila. */
     .rc-barra { position: sticky; bottom: 0; margin-top: auto; display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--sp-2);
       padding: var(--sp-3) 0 calc(var(--sp-3) + env(safe-area-inset-bottom)); background: var(--surface-ground); }
+    /* [ICR.FL.E3] Con el teclado abierto quedan unos 400 px: la barra deja de flotar y va debajo de la cantidad, sin taparla. */
+    @media (max-height: 30rem) { .rc-barra { position: static; margin-top: 0; padding-top: 0; } }
     .rc-listo { flex: 1 1 0; min-width: 0; min-height: 3rem; justify-content: center; font-size: var(--fs-lg); }
     .rc-soltar { flex: none; min-height: 3rem; }
     .rc-otra-vez { flex: 1 1 100%; min-height: 2.75rem; justify-content: center; }
@@ -334,6 +337,8 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly foco = inject(CountFocusService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   @ViewChild(CantidadContadaComponent) private campo?: CantidadContadaComponent;
   @ViewChild('buscador') private buscador?: ElementRef<HTMLInputElement>;
@@ -408,8 +413,29 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   readonly preguntaDe = pregunta;
 
   constructor() {
+    // `[ICR.FL.E3]` Sin marco, como Contar: en la PDA, con el teclado abierto, el encabezado, las migas y la barra de abajo
+    // se llevaban casi la mitad de lo que queda a la vista y «Listo» caía sobre las unidades. «Salir» está en el título.
+    this.foco.entrar();
+    this.destroyRef.onDestroy(() => this.foco.salir());
+    window.addEventListener('resize', this.acomodar);
+    this.destroyRef.onDestroy(() => window.removeEventListener('resize', this.acomodar));
     this.cargarFolios();
   }
+
+  /**
+   * `[ICR.FL.E3]` Con el teclado del teléfono abierto (quedan unos 400 px), deja a la vista «Listo» junto con la cantidad.
+   * El navegador sólo cuida el campo enfocado: en la PDA «Listo» quedaba debajo del teclado. Corre al enfocar, al encogerse
+   * la pantalla (el teclado sube DESPUÉS del foco) y al llegar la tarea siguiente. Si no caben los dos, gana el campo.
+   */
+  readonly acomodar = (): void => {
+    if (window.innerHeight > 480) return;
+    setTimeout(() => {
+      const campo = document.activeElement;
+      if (!campo?.matches('input.rc-num') || !this.host.nativeElement.contains(campo)) return;
+      this.host.nativeElement.querySelector('.rc-barra')?.scrollIntoView?.({ block: 'nearest' });
+      campo.scrollIntoView?.({ block: 'nearest' });
+    });
+  };
 
   cargarFolios(): void {
     this.errorFolios.set(null);
@@ -732,7 +758,11 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     if (s.tarea?.tarea_id !== antes) this.limpiar();
     const t = s.tarea;
     if (t?.pide === 'vistos' && !this.nivelId()) this.nivelId.set(t.niveles[0]?.id ?? null);
-    setTimeout(() => (t?.pide === 'vistos' ? this.buscador?.nativeElement.focus() : this.campo?.enfocar()));
+    setTimeout(() => {
+      if (t?.pide === 'vistos') this.buscador?.nativeElement.focus();
+      else this.campo?.enfocar();
+      this.acomodar();
+    });
   }
 
   /** `[EA.1.5]` Hay algo escrito en la tarea que todavía no se envió. */

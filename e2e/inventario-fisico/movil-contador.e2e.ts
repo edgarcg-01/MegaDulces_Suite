@@ -515,15 +515,15 @@ for (const t of TAMANOS) {
       await page.locator('#ic-code').focus();
       await escanear(page, '7500000000202');
       await expect(page.locator('.ic-prod-name')).toContainText('Chocolate relleno');
-      const caja = page.locator('button.ic-unidad-btn').filter({ hasText: /Caja/ }).first();
+      const caja = page.locator('button.cc-unidad').filter({ hasText: /Caja/ }).first();
       await mv.paso('producto-reconocido', [
         { nombre: 'nombre del producto', sel: '.ic-prod-name', requerido: true },
-        { nombre: 'unidad Caja', sel: 'button.ic-unidad-btn', requerido: true },
+        { nombre: 'unidad Caja', sel: 'button.cc-unidad', requerido: true },
         { nombre: 'cantidad', sel: '#ic-qty', requerido: true },
         { nombre: 'Anotar', sel: 'button.ic-submit', requerido: true },
       ]);
       await caja.tap();
-      await expect(caja).toHaveAttribute('aria-checked', 'true');
+      await expect(caja).toHaveAttribute('aria-pressed', 'true');
 
       // Cantidad con el teclado abierto
       await abrirTeclado(page, t, page.locator('#ic-qty'));
@@ -533,7 +533,7 @@ for (const t of TAMANOS) {
         { nombre: 'Anotar', sel: 'button.ic-submit', requerido: true },
         { nombre: 'anaquel', sel: '.ic-anaquel', requerido: true },
         { nombre: 'nombre del producto', sel: '.ic-prod-name', requerido: true },
-        { nombre: 'unidad elegida', sel: 'button.ic-unidad-btn--on', requerido: true },
+        { nombre: 'unidad elegida', sel: 'button.cc-unidad--sel', requerido: true },
       ]);
       await tocarConTeclado(page, t, page.locator('button.ic-submit'), 'Anotar');
       await expect(page.locator('.ic-anotado')).toBeVisible();
@@ -551,7 +551,7 @@ for (const t of TAMANOS) {
       const tomado = await page.locator('.ic-prod-name').filter({ hasText: 'Paleta' }).isVisible({ timeout: 2_000 }).catch(() => false)
         || await expect(page.locator('.ic-prod-name').filter({ hasText: 'Paleta' })).toBeVisible({ timeout: 2_000 }).then(() => true).catch(() => false);
       expect.soft(tomado, `[${t.nombre}] un escaneo con el lector justo después de «Deshacer» se PERDIÓ (no se reconoció el producto)`).toBe(true);
-      if (tomado) { await page.locator('button.ic-codigo-cambiar').tap(); await expect(page.locator('.ic-prod-name')).toHaveCount(0); }
+      if (tomado) { await page.locator('button.ic-codigo-cambiar').tap(); await expect(page.locator('dialog.bp-hoja')).toBeVisible(); await page.locator('dialog.bp-hoja').press('Escape'); }
       await mv.paso('deshecho-con-toast', [
         { nombre: 'Buscar', sel: 'button.ic-buscar-btn', requerido: true },
         { nombre: 'anaquel', sel: '.ic-anaquel', requerido: true },

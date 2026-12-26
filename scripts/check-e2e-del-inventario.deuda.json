@@ -116,13 +116,6 @@
   },
   {
     "archivo": "movil-contador.e2e.ts",
-    "prueba": "contador en celular 412x915 › estados de error con toques: 500 al pedir anaquel, código desconocido, red caída",
-    "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [errores-01-pedir-anaquel-500 @ 412x915] controles-44: 2 control(es) bajo 44×44 px [ { \"quien\": \"button.p-toast-close-button «Close»\", \"w\": 24, \"h\": 24, \"y\": 843 }, { \"quien\": \"button.ic-rack-reintentar.p-ripple «Reintentar»\", \"w\": 9",
-    "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
-    "desde": "2026-12-16"
-  },
-  {
-    "archivo": "movil-contador.e2e.ts",
     "prueba": "contador en celular 844x390-horizontal › flujo completo con toques: anaquel, nivel, escanear, unidad, cantidad con teclado, anotar, deshacer, buscar, niveles vacíos, siguiente, anaquel vacío, salir",
     "motivo": "Medido el 2026-12-16 contra el bundle de producción (el mismo código de inventario que main): Error: [flujo-01-entrar @ 844x390] controles-44: 2 control(es) bajo 44×44 px [ { \"quien\": \"span.p-select-label «INV-SIM-MOVIL · 03 Sucursal de prueba»\", \"w\": 269, \"h\": 33, \"y\": 125 }, { \"quien\": \"div.p-select-dropdown «dropdown trigger»\", \"",
     "objetivo": "R6a · D46: la pantalla llega a 44 px en táctil y nada se sale ni se corta; se arregla en la pantalla, no en la prueba",
