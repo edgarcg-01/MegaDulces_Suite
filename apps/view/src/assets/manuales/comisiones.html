@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manual de comisiones de ruta</title>
+<meta name="robots" content="noindex">
+<!-- [RD.C3.20] Manual de capacitación de Comisiones RD. Lo abre el botón «Manual» de las seis pantallas de /comercial/comisiones,
+     cada una en su paso (#paso-N). ESTE archivo es la fuente y se edita aquí; sus capturas viven en comisiones/*.webp.
+     El repo es público y esta carpeta se sirve sin sesión: en textos y capturas, los nombres, los montos y los folios son INVENTADOS.
+     Si cambia un rótulo de una pantalla, cambia aquí: comisiones-manual.spec.ts lo compara. -->
+<script>
+  // Sigue el tema que la persona eligió en la Suite: mismo origen, mismas claves que ThemeService.
+  (function () {
+    try {
+      if (localStorage.getItem('tradeMarketingThemeUserChoice') === 'true') {
+        var oscuro = JSON.parse(localStorage.getItem('tradeMarketingThemeMode') || 'false');
+        document.documentElement.setAttribute('data-theme', oscuro ? 'dark' : 'light');
+      }
+    } catch (e) { /* sin almacenamiento: sigue al sistema */ }
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#121212);--band:light-dark(#f2f1ef,#1a1a1a);--ink:light-dark(#141414,#f1f1f1);--mut:light-dark(#55534f,#b0aeaa);
+--line:light-dark(#dedcd8,#353331);--card:light-dark(#ffffff,#1e1e1e);
+--acc:light-dark(#c8401a,#ff7a4d);--sobre:light-dark(#ffffff,#1a0d08);--accbg:light-dark(#fbe9e2,#3a1f15);
+--e:light-dark(#b3261e,#ff8a80);--ebg:light-dark(#fde8e6,#3b1714);
+--a:light-dark(#8a5a00,#f5c451);--abg:light-dark(#fdf3d7,#3a2e0e);
+--p:light-dark(#4b3aa8,#b3a6ff);--pbg:light-dark(#ece9fb,#251f45);
+--i:light-dark(#2f5d8a,#8cc4f5);--ibg:light-dark(#e6f0f9,#14273a);
+--ok:light-dark(#18703a,#6ad48a);--okbg:light-dark(#e3f4e8,#13301c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:20px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.alt{background:var(--band)}
+.in{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(34px,4.6vw,52px);line-height:1.05;margin:0 0 10px;font-weight:800;letter-spacing:-.01em}
+h2{font-size:clamp(26px,2.8vw,34px);line-height:1.1;margin:0 0 8px}
+h3{font-size:clamp(23px,2.4vw,28px);line-height:1.15;margin:0 0 14px}
+h4{font-size:18px;margin:0 0 8px;line-height:1.25}
+p{margin:0 0 10px}
+.lead{font-size:18px;max-width:68ch}
+.nota{font-size:14px;color:var(--mut)}
+a{color:var(--acc)}
+.scroll{overflow-x:auto;display:flex;gap:8px;padding:2px 0 6px;margin-top:16px}
+.scroll a{flex:none;display:flex;align-items:center;min-height:44px;color:var(--ink);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:0 15px;font-size:15px;background:var(--card)}
+.scroll a:hover{border-color:var(--acc)}
+button,input,select{font:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+/* la catorcena de un vistazo */
+.linea{list-style:none;margin:24px 0 0;padding:0;display:grid;grid-template-columns:2.2fr 1.1fr 1.5fr 1.5fr 1.2fr;gap:4px}
+.linea a{display:flex;flex-direction:column;height:100%;padding:16px;text-decoration:none;color:var(--ink);background:var(--band)}
+.linea li:first-child a{border-radius:12px 0 0 12px}.linea li:last-child a{border-radius:0 12px 12px 0}
+.linea .persona a{background:var(--acc);color:var(--sobre)}
+.linea a:hover b{text-decoration:underline}
+.linea time{font-size:15px;font-weight:600}
+.linea b{font-size:clamp(20px,2vw,26px);line-height:1.1;margin:18px 0 6px}
+.linea span{font-size:15px;line-height:1.4}
+@media(max-width:860px){.linea{grid-template-columns:minmax(0,1fr)}.linea a{display:grid;grid-template-columns:112px minmax(0,1fr);gap:0 12px;padding:12px 14px}.linea b{margin:0;font-size:19px}.linea span{grid-column:2}.linea li:first-child a{border-radius:12px 12px 0 0}.linea li:last-child a{border-radius:0 0 12px 12px}}
+/* papel y pasos */
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.chips button{min-height:44px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink);padding:0 14px;font-size:15px}
+.chips button[aria-pressed=true]{border:2px solid var(--ink);font-weight:700}
+.fases{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr));gap:18px 20px;margin:18px 0 0;padding:18px 0 0;border-top:1px solid var(--line)}
+.fases p{font-size:15px;font-weight:700;margin:0 0 6px}
+.fases ol{list-style:none;margin:0;padding:0}
+.fases button{display:flex;gap:8px;width:100%;min-height:44px;align-items:center;text-align:left;border:0;background:none;color:var(--ink);border-radius:8px;padding:6px 10px;font-size:15px;line-height:1.25}
+.fases button:hover{background:var(--card)}
+.fases button i{font-style:normal;color:var(--mut);width:20px;flex:none}
+.fases button[aria-current=step]{background:var(--ink);color:var(--bg);font-weight:700}
+.fases button[aria-current=step] i{color:inherit}
+h3:focus{outline:0}
+.paso{margin-top:28px;padding-top:26px;border-top:1px solid var(--line)}
+.fase{display:block;font-size:15px;color:var(--mut);margin-bottom:4px}
+.fase b{color:var(--acc)}
+.cuerpo{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:22px clamp(20px,4vw,52px);margin-top:22px}
+.paso.lado{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,440px);gap:0 clamp(20px,4vw,52px);align-items:start}
+.paso.lado>header{grid-column:1/-1}.paso.lado .cuerpo{grid-template-columns:minmax(0,1fr);margin-top:0;order:1}.paso.lado .fotos{order:2}
+@media(max-width:860px){.cuerpo,.paso.lado{grid-template-columns:minmax(0,1fr)}.paso.lado .cuerpo{order:2;margin-top:20px}.paso.lado .fotos{order:1}}
+.fotos{display:grid;gap:14px}
+figure{margin:0}
+.ven{border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#f3f3f3;box-shadow:0 14px 34px rgba(0,0,0,.13)}
+.ven .barra{display:flex;gap:6px;align-items:center;height:30px;padding:0 12px;background:#262626;color:#dcdcdc;font-size:13px}
+.ven .barra::before{content:"";width:34px;height:9px;flex:none;background:radial-gradient(circle at 4px 50%,#8a8a8a 4px,#0000 4.5px),radial-gradient(circle at 17px 50%,#8a8a8a 4px,#0000 4.5px),radial-gradient(circle at 30px 50%,#8a8a8a 4px,#0000 4.5px)}
+.ven .pan{overflow:auto;max-height:640px}
+.ven button{display:block;width:100%;padding:0;border:0;background:none;cursor:zoom-in}
+.fotos .chica{max-width:540px}
+@media(max-width:860px){.ven .ancha{width:700px}}
+.ven button:focus-visible{outline-offset:-4px}
+.ven img{display:block;width:100%;height:auto}
+figcaption{font-size:14px;color:var(--mut);margin-top:8px}
+.ves{margin:0;padding-left:20px}.ves li{margin-bottom:6px}
+ol.haz{margin:0;padding:0;list-style:none;counter-reset:h}
+ol.haz li{counter-increment:h;position:relative;padding:3px 0 10px 44px}
+ol.haz li::before{content:counter(h);position:absolute;left:0;top:0;width:30px;height:30px;border-radius:50%;background:var(--acc);color:var(--sobre);font-weight:700;display:grid;place-items:center;font-size:15px}
+.ojo{background:var(--accbg);padding:12px 16px;border-radius:10px;margin:10px 0 0}
+.sale{margin-top:22px}
+.nav{display:flex;gap:10px;margin-top:26px;flex-wrap:wrap}
+.nav button{min-height:48px;padding:0 20px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:600}
+.nav button.sig{background:var(--acc);border-color:var(--acc);color:var(--sobre)}
+.nav button:disabled{opacity:.4;cursor:not-allowed}
+.nav .cuenta{align-self:center;color:var(--mut);font-size:15px}
+.boton{display:inline-block;font-size:.92em;font-weight:700;border:1px solid currentColor;border-radius:7px;padding:0 7px}
+/* avisos */
+.av{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--card);margin-bottom:10px;break-inside:avoid}
+.av q{quotes:none;display:block;font-weight:600;font-size:16.5px;line-height:1.4}
+.av p{margin:6px 0 0;font-size:15px}.av p.nota{font-size:14px}
+.tag{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;border-radius:999px;padding:2px 10px;margin-bottom:6px}
+.tag::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+.t-e{color:var(--e);background:var(--ebg)}.t-a{color:var(--a);background:var(--abg)}.t-p{color:var(--p);background:var(--pbg)}.t-i{color:var(--i);background:var(--ibg)}.t-ok{color:var(--ok);background:var(--okbg)}
+.filtros{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,240px);gap:10px;margin:18px 0 0}
+@media(max-width:620px){.filtros{grid-template-columns:minmax(0,1fr)}}
+.filtros input,.filtros select{min-height:48px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);padding:0 14px;width:100%}
+.cols2{columns:2 420px;column-gap:14px}
+#cuantos{font-size:15px;color:var(--mut)}
+dl{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);margin:16px 0 0;border-top:1px solid var(--line)}
+dt,dd{margin:0;padding:12px 0;border-bottom:1px solid var(--line)}
+dt{font-weight:700;padding-right:16px}
+@media(max-width:620px){dl{grid-template-columns:minmax(0,1fr)}dt{border-bottom:0;padding-bottom:0}}
+.reglas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px;margin-top:16px;padding:0;list-style:none;counter-reset:r}
+.reglas li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;counter-increment:r}
+.reglas b{display:block;font-size:18px;margin-bottom:4px;line-height:1.3}
+.reglas b::before{content:counter(r) ". ";color:var(--acc)}
+.cap{max-width:80ch;padding-left:20px}.cap li{margin-bottom:8px}
+dialog{border:0;border-radius:14px;padding:0;width:min(1200px,96vw);max-width:none;max-height:94vh;background:#f3f3f3;color:#141414}
+dialog::backdrop{background:rgba(0,0,0,.7)}
+dialog>div{overflow:auto;max-height:calc(94vh - 56px);overscroll-behavior:contain}
+dialog img{display:block;width:100%;min-width:min(820px,var(--w));max-width:var(--w);margin:0 auto}
+dialog button{display:block;min-height:44px;margin:6px 8px 6px auto;border:1px solid #bbb;border-radius:10px;background:#fff;color:#141414;padding:0 18px;font-weight:600}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+</style>
+</head>
+<body>
+
+<header class="band">
+<div class="in">
+<h1>Manual de comisiones de ruta</h1>
+<p class="lead">Cada catorcena la Suite calcula lo que cobran los choferes y supervisores de ruta. Tres áreas la revisan, la autorizan y la pagan. Aquí está qué te toca, paso a paso, y qué significa cada aviso.</p>
+<ol class="linea" aria-label="La catorcena 26, de ejemplo">
+<li><a href="#paso-1"><time>17 al 30 dic</time><b>Se vende</b><span>La pantalla muestra una proyección. Finanzas deja listo quién cobra.</span></a></li>
+<li><a href="#paso-5"><time>31 dic, 07:30</time><b>Se calcula sola</b><span>Queda en borrador.</span></a></li>
+<li class="persona"><a href="#paso-10"><time>31 dic al 1 ene</time><b>Prevención revisa</b><span>Da su visto bueno o la devuelve.</span></a></li>
+<li class="persona"><a href="#paso-12"><time>1 al 2 ene</time><b>Dirección autoriza</b><span>La Suite pide el gasto en Kepler.</span></a></li>
+<li class="persona"><a href="#paso-15"><time>2 ene</time><b>Finanzas paga</b><span>Y la marca pagada.</span></a></li>
+</ol>
+<p class="nota" style="margin-top:10px">Ejemplo con la catorcena 26. Las demás siguen el mismo orden: cierra un miércoles, se calcula al día siguiente y se paga el sábado.</p>
+<nav class="scroll" aria-label="Secciones"><a href="#pasos">Paso a paso</a><a href="#avisos">Todos los avisos</a><a href="#reglas">Reglas de oro</a><a href="#palabras">Palabras de comisiones</a><a href="#capacita">Para quien capacita</a></nav>
+</div>
+</header>
+
+<section class="band alt" id="pasos" aria-labelledby="t-pasos">
+<div class="in">
+<h2 id="t-pasos">Paso a paso</h2>
+<p class="lead">Elige tu área para ver sólo lo tuyo. Avanza con los botones o con las flechas del teclado.</p>
+<div class="chips" id="papel" role="group" aria-label="Tu área"></div>
+<p class="nota" id="papel-nota"></p>
+<nav class="fases" id="fases" aria-label="Pasos"></nav>
+<div id="paso"></div>
+<div class="nav">
+<button type="button" id="ant">Anterior</button>
+<button type="button" id="sig" class="sig">Siguiente</button>
+<button type="button" id="todos" aria-pressed="false">Ver todos seguidos</button>
+<span class="cuenta" id="cuenta" aria-live="polite"></span>
+</div>
+</div>
+</section>
+
+<section class="band" id="avisos" aria-labelledby="t-avisos">
+<div class="in">
+<h2 id="t-avisos">¿Qué me dice la pantalla?</h2>
+<p class="lead">Escribe una palabra del aviso que ves, o filtra por tipo y por momento. Cada aviso dice cuándo sale y qué hacer.</p>
+<div class="filtros">
+<input id="q" type="search" placeholder="Busca: chofer, deducción, Kepler…" aria-label="Buscar un aviso" autocomplete="off" enterkeyhint="search">
+<select id="mom" aria-label="Momento"></select>
+</div>
+<div class="chips" id="tipos" role="group" aria-label="Tipo de aviso"></div>
+<p id="cuantos" aria-live="polite"></p>
+<div class="cols2" id="lista"></div>
+</div>
+</section>
+
+<section class="band alt" id="reglas" aria-labelledby="t-reglas">
+<div class="in">
+<h2 id="t-reglas">Reglas de oro</h2>
+<p class="lead">Si recuerdas sólo esto, la catorcena sale bien.</p>
+<ol class="reglas">
+<li><b>La nómina de los supervisores va antes del cálculo</b>Si falta la de uno solo, Dirección no puede autorizar la catorcena.</li>
+<li><b>Quien calcula no autoriza</b>La pantalla no deja que la misma persona calcule y autorice. Si hay que volver a calcular, que lo haga Finanzas.</li>
+<li><b>El visto bueno lleva tu nombre</b>Revisa los avisos y los montos antes de darlo. Quien lo da tampoco puede autorizar.</li>
+<li><b>Devuelve diciendo qué falta</b>«La ruta 505 no tiene chofer» se resuelve. «Está mal» no.</li>
+<li><b>Decide a dónde va cada zona antes de autorizar</b>La zona sin sucursal, proyecto y departamento no se genera.</li>
+<li><b>No teclees lo que la Suite ya pidió</b>Desde la catorcena 26, mira «Qué pasó» antes de capturar en Kepler. Si ya tiene folio, teclearla sería pagar dos veces.</li>
+<li><b>Lo que dice «No se generó» sí se teclea</b>Prevención captura esa solicitud en Kepler como siempre.</li>
+<li><b>«Marcar pagada» no mueve dinero</b>Sólo registra que ya se pagó, y no se puede deshacer. Hazlo después del pago.</li>
+</ol>
+</div>
+</section>
+
+<section class="band" id="palabras" aria-labelledby="t-pal">
+<div class="in">
+<h2 id="t-pal">Palabras de comisiones</h2>
+<p class="lead">Lo que dice la pantalla y no siempre explica.</p>
+<dl id="pal"></dl>
+</div>
+</section>
+
+<section class="band alt" id="capacita" aria-labelledby="t-cap">
+<div class="in">
+<h2 id="t-cap">Para quien capacita</h2>
+<p class="lead">Lo que la pantalla hace hoy y conviene explicar en voz alta, porque confunde.</p>
+<ul class="cap">
+<li><b>Sin la nómina de los supervisores no se puede autorizar.</b> Finanzas la captura antes de que se calcule la catorcena, con «Aplica desde» el primer día de esa catorcena (paso 2).</li>
+<li><b>«A pagar» incluye a los supervisores, pero las solicitudes de gasto no.</b> La pantalla lo dice debajo del total: cuánto sale en solicitudes y cuánto queda sin solicitud.</li>
+<li><b>Solicitudes no es una pestaña.</b> Se entra por el enlace de «Pagar la catorcena» y se regresa con «Volver a la catorcena».</li>
+<li><b>Quién cobra, Bonos y Tabulador están juntos en «Reglas».</b> No se tocan cada catorcena, sólo cuando cambia algo.</li>
+<li><b>Para volver a calcular un borrador</b> se anula y se calcula de nuevo (paso 14). Prevención tiene que revisarlo otra vez.</li>
+<li><b>El bono del mes todavía no paga nada.</b> Mide y muestra, pero no entra a la catorcena.</li>
+<li><b>Los permisos viajan con la sesión.</b> A quien le acaben de dar uno, que cierre sesión y vuelva a entrar.</li>
+<li><b>Lo que no tiene captura en este manual:</b> las ventanas que piden confirmar el visto bueno, la autorización, el pago y la anulación. Están descritas con sus textos, leídos del sistema.</li>
+</ul>
+<p class="nota" style="margin-top:16px">En las capturas, los nombres, los montos y los folios son inventados. Los escalones y los bonos son los vigentes en diciembre de 2026.</p>
+</div>
+</section>
+
+<dialog id="zoom" aria-label="Captura ampliada"><form method="dialog"><button>Cerrar</button></form><div tabindex="0"><img alt=""></div></dialog>
+
+<script>
+{
+const PAPEL={todos:["Todos",""],pre:["Prevención","Revisas la catorcena, decides a dónde va cada zona y das el visto bueno."],dir:["Dirección","Autorizas la catorcena. También puedes cambiar quién cobra, bonos y tabulador, pero quien calcula no autoriza."],fin:["Finanzas","Mantienes quién cobra, vuelves a calcular cuando hace falta y marcas pagada."],con:["Contabilidad","Sólo consultas: puedes ver todas las pantallas, sin botones para cambiar nada."]};
+const FASES=["Preparar","Revisar","Autorizar","Pagar","Cambiar las reglas"];
+// captura: [ancho, alto, huella]. La huella va en la dirección: nginx guarda las imágenes un año.
+const W={catorcena:[1556,398,"e5cf2366"],nomina:[1556,447,"28bfe6ea"],capturar:[714,459,"3389bbeb"],editar:[858,1155,"d6cb03e9"],alta:[858,1311,"1903ba01"],avisos:[1556,200,"54695995"],otros:[1556,647,"46700659"],lista:[1556,786,"10a42ce3"],zona:[1556,347,"d81728b0"],desglose:[1611,885,"363c1c37"],solicitud:[1556,500,"1315fac2"],destino:[906,735,"77771f81"],cotejo:[1556,608,"72a14c5e"],explicar:[810,518,"42a0cac6"],visto:[1556,108,"fa50c9ea"],devolver:[810,480,"511be66d"],autorizar:[1556,111,"8adc00c4"],generadas:[1556,339,"67b48024"],pagar:[1556,108,"7069c92c"],bono:[858,993,"189eb181"],tabulador:[1556,645,"68532106"],vecinal:[1556,753,"a307b1de"],objetivo:[1556,1182,"80f7336b"]};
+// f fase, r papeles que lo hacen, t título, img [archivo, descripción], haz, ves, ojo, av avisos relacionados
+const PASOS=[
+{f:0,r:["pre","dir","fin","con"],t:"Entra y ubica la catorcena",img:[["catorcena","Encabezado de la catorcena 25: el paso en que va y tres cifras"]],
+ haz:["Entra a <a href=\"/comercial/comisiones\">Comisiones RD</a>. En el menú está en Comercial, Ventas, Ruta Directa.","Se abre sola la catorcena más reciente que falta por pagar. El título dice de qué día a qué día es.","Si buscas otra, elígela en «Catorcena».","Lee en qué paso va. «Paso 2 de 5» quiere decir que le toca a Prevención."],
+ ves:["Tres pestañas: «Pagar la catorcena», «Bono del mes» y «Reglas». En «Reglas» están «Quién cobra», «Bonos» y «Tabulador».","«A pagar, sin impuestos»: choferes y supervisores juntos. Abajo dice cuánto sale en solicitudes de gasto y cuánto queda sin solicitud.","«Quién cobra»: cuántas personas y en cuántas rutas.","«Por decidir»: cuántas cosas necesitan que alguien haga algo."],av:["corre","sincalcular","vieja","sinpermiso"]},
+{f:0,r:["fin","dir"],t:"Captura la nómina de los supervisores",img:[["nomina","Tabla Nómina de banco de los supervisores, con el botón Capturar en cada renglón"],["capturar","Ventana Nómina de banco con el importe y la fecha desde la que aplica"]],
+ haz:["Abre la pestaña «Reglas», «Quién cobra». Se abre «Quién cobra comisión» y la primera tabla es «Nómina de banco de los supervisores».","Toca [[Capturar]] en el renglón del supervisor.","En «Nómina por catorcena» escribe cuánto se le deposita de nómina en la catorcena.","En «Aplica desde» pon el primer día de la catorcena en que empieza a valer. Para la 26: 17 de diciembre.","Toca [[Guardar nómina]]. Cada supervisor se guarda por separado."],
+ ves:["Cada supervisor con sus rutas.","«Falta» donde no se ha capturado, y cuántas faltan arriba de la tabla."],
+ ojo:"Hazlo antes de que se calcule la catorcena, a las 07:30 del día siguiente al cierre. Si un supervisor no tiene nómina de banco, captura 0: vacío y 0 no son lo mismo. Si llegas tarde, sigue el paso 14.",av:["nominafalta","deduccion"]},
+{f:0,r:["fin","dir"],t:"Pon o cambia el chofer de una ruta",img:[["editar","Ventana de la ruta 505 con chofer, supervisor, zona y nómina de banco"]],
+ haz:["Si la catorcena te avisa que una ruta no tiene chofer, toca [[Asignar chofer]]: te lleva directo a esa ruta.","Si no, abre «Reglas», «Quién cobra», busca la ruta en «Rutas con comisión» y toca [[Editar]].","Elige o escribe el chofer. Revisa supervisor, zona y nómina de banco.","Si el cambio empieza en una fecha, ponla en «Empieza a cobrar».","Toca [[Guardar ruta]]."],
+ ves:["Los datos con que se le calcula a esa ruta.","Desde cuándo cobra y, si ya tiene baja, hasta cuándo."],
+ ojo:"Si la catorcena ya está calculada, el cambio no entra solo: hay que volver a calcularla (paso 14).",av:["sinchofer","pagadas"]},
+{f:0,r:["fin","dir"],t:"Da de alta o de baja una ruta",img:[["alta","Ventana Dar de alta una ruta con el código 2V005 y la elección de tabulador"]],
+ haz:["En «Reglas», «Quién cobra», toca [[Dar de alta una ruta]].","Elige el código o escríbelo tal como está en Kepler.","Si es vecinal, como 2V005, elige «Cobra con el tabulador de»: Ruta Directa o Vecinal.","Llena chofer, supervisor, zona y nómina de banco, y toca [[Guardar ruta]].","Para darla de baja: [[Editar]], apaga «Sigue activa», pon «Último día en que cobra», escribe el motivo y toca [[Dar de baja]]."],
+ ves:["Los mismos campos que al editar, vacíos.","Más abajo, «Rutas por revisar»: las que cobran y no han vendido, o venden y no cobran."],
+ ojo:"Una baja a mitad de la catorcena paga la catorcena completa. El tabulador no se parte por días.",av:["yaesta","pagadas","sinalta","sinsenal"]},
+{f:1,r:["pre","dir"],t:"Resuelve lo que falta decidir",img:[["avisos","Falta decidir una cosa: la ruta 505 no tiene chofer, con su botón Asignar chofer"],["otros","Avisos que no piden decidir nada, abiertos"]],
+ haz:["Lee «Falta decidir». Ahí sólo sale lo que necesita a una persona, como una ruta que cobra y no tiene chofer.","Usa el botón del aviso. Si te toca corregir, te lleva al lugar.","Si no te toca corregir, pídeselo a Finanzas y devuelve la catorcena (paso 11).","Abre «avisos que no piden decidir nada» y dales una leída: dicen por qué una ruta quedó en $0."],
+ ves:["Un renglón por cada cosa, con la ruta y el motivo.","«No hay nada que decidir» cuando todo quedó calculado.","Las rutas que venden y no entran al cálculo, cerradas, con su motivo."],
+ ojo:"Puedes dar el visto bueno aunque queden cosas por decidir, pero una ruta sin chofer no sale en ninguna solicitud y nadie la cobra.",av:["sinchofer","nada","umbral","piso","inactiva","supsin","unafuente"]},
+{f:1,r:["pre","dir","con"],t:"Revisa a quién se le paga",img:[["lista","Lista A quién se le paga: quién cobra, ruta, zona y a pagar"],["zona","Detalle por zona de Canindo, con subtotal, comisión, nómina y a pagar"]],
+ haz:["Recorre «A quién se le paga»: choferes y supervisores en una sola lista.","Compara «A pagar» con lo que esperabas de cada persona.","Si necesitas más, abre «Detalle por zona».","Ahí fíjate en «Días con venta»: si faltan días, puede faltar venta."],
+ ves:["Quién cobra, su ruta, su zona y cuánto.","El total al pie, que es el mismo «A pagar» de arriba.","En el detalle: subtotal, comisión y bonos, y lo que ya cobró en nómina."],
+ ojo:"Toca el encabezado de cualquier columna para ordenarla.",av:["dias","ceros"]},
+{f:1,r:["pre","dir","con"],t:"Mira cómo se llega a una cifra",img:[["desglose","Desglose de una ruta: venta, escalón, comisión, parte del chofer, bonos, nómina y a pagar"]],
+ haz:["Toca el renglón del chofer. Se abre su desglose.","Lee de arriba a abajo: cada renglón explica el siguiente.","Si dudas de la venta, baja a «Venta por día» y abre un día para ver sus tickets."],
+ ves:["La venta del periodo, con impuestos, decide el escalón.","El porcentaje del escalón se aplica al subtotal, sin impuestos.","De esa comisión, una parte es del chofer y otra del supervisor.","Se suman los bonos cumplidos y se resta la nómina que ya cobró por banco."],av:["umbral"]},
+{f:1,r:["pre","dir"],t:"Decide a dónde va cada solicitud",img:[["solicitud","Tarjeta de Canindo en Solicitudes de gasto con el botón Decidir a dónde va"],["destino","Ventana con sucursal, proyecto, departamento y nota"]],
+ haz:["En «Pagar la catorcena», busca «Solicitudes de gasto» y toca el enlace de al lado. Dice [[Ver cuáles pediría la Suite y a dónde va cada una]] o [[Compararlas y decidir a dónde va cada una]].","Hay un bloque por zona y tipo de ruta. Toca [[Decidir a dónde va]].","Elige la sucursal donde se pide, el proyecto (el presupuesto) y el departamento.","Toca [[Guardar]]."],
+ ves:["Lo que la Suite pediría en esa zona, ruta por ruta.","«Falta decidir en qué sucursal, proyecto y departamento se pide» mientras no lo hagas."],
+ ojo:"Se decide una vez: vale desde esa catorcena y para las siguientes, hasta que alguien toque «Cambiar destino». El proyecto tiene que ser del año en que se paga. La catorcena 26 se paga en 2027 y necesita proyectos de 2027.",av:["sindestino","presupuesto","otroano"]},
+{f:1,r:["pre","dir"],t:"Compara con lo que se tecleó y explica",img:[["cotejo","Canindo comparada con su solicitud tecleada: cuatro rutas cuadran o difieren"],["explicar","Ventana de la ruta 503 para elegir por qué difiere"]],
+ haz:["En «Solicitudes de gasto», elige en «Se compara con» la solicitud que se tecleó en Kepler para esa zona. Si la Suite sugiere una, toca «Usar…». Se guarda sola.","Busca los renglones que dicen «Sin explicar».","Toca [[Explicar]], elige la razón y, si ayuda, escribe una nota.","Toca [[Guardar]]. Queda con tu nombre y la fecha.","Si te equivocaste, vuelve a abrirla: cambia la razón o toca [[Quitar la explicación]]."],
+ ves:["Lo que pagaría la Suite, lo que se tecleó y la diferencia.","Cuántos renglones faltan por explicar."],
+ ojo:"Las solicitudes de telemarketing se quedan en «Tecleadas sin pareja». Es normal: aquí sólo se calculan comisiones de ruta.",av:["otrosmontos","difiere"]},
+{f:1,r:["pre"],t:"Da el visto bueno",img:[["visto","Botón Dar visto bueno y enviar a Dirección, con el enlace para devolverla"]],
+ haz:["Si estás en Solicitudes, regresa con «Volver a la catorcena».","Toca [[Dar visto bueno y enviar a Dirección]]. Es el único botón grande.","La ventana dice la catorcena y el monto. Confirma con [[Dar visto bueno]]."],
+ ves:["«Paso 2 de 5 · Revisa Prevención» mientras te toca a ti.","Después: «Visto bueno de…», con tu nombre, la fecha y el monto."],
+ ojo:"Con tu visto bueno la catorcena pasa a Dirección, pero la Suite no manda un mensaje. Avísales tú.",av:["okvisto","sirevision"]},
+{f:1,r:["pre"],t:"O devuélvela con un motivo",img:[["devolver","Ventana Devolver la catorcena con el motivo escrito"]],
+ haz:["Debajo del botón grande toca [[¿Algo está mal? Devolverla con un motivo]].","Escribe qué ruta y qué hay que corregir.","Toca [[Devolver]].","Avísale a Finanzas para que corrija y vuelva a calcular (paso 14).","Cuando esté lista, revisa otra vez y da el visto bueno."],
+ ves:["«Devuelta por…», con tu nombre y la fecha, para todos los que la abran."],
+ ojo:"Mientras esté devuelta, Dirección no puede autorizarla.",av:["okdevuelta"]},
+{f:2,r:["dir"],t:"Autoriza la catorcena",img:[["autorizar","Botón Autorizar y generar las solicitudes, con el visto bueno de Prevención"]],
+ haz:["Revisa el total, quién cobra y cuánto cambió contra la catorcena anterior.","Confirma que diga «Visto bueno de…».","Toca [[Autorizar y generar las solicitudes]].","Lee la ventana y confirma con [[Autorizar]]."],
+ ves:["«Paso 3 de 5 · Autoriza Dirección» y una cifra más: «Contra la catorcena» anterior.","Quién dio el visto bueno, cuándo y por cuánto."],
+ ojo:"Desde la catorcena 26, autorizar también firma: la Suite pide una solicitud de gasto por zona y tipo a tu nombre y la escribe en Kepler. Debe autorizar alguien con acceso a todas las sucursales; las que no tenga saldrán como «Falló». Antes de la 26 el botón sólo dice «Autorizar» y Prevención teclea como siempre.",av:["nominafalta","deduccion","tucalculaste","tuvisto","sirevision"]},
+{f:2,r:["dir","pre","fin"],t:"Revisa qué solicitudes se generaron",img:[["generadas","Tabla de solicitudes: una en Kepler con folio, una firmada y una sin generar"]],
+ haz:["Después de autorizar, busca «Solicitudes de gasto que generó la autorización».","Lee «Qué pasó» en cada renglón y toca [[Actualizar]] si alguna sigue en camino.","Si alguna falló, resuelvan el motivo. Después Dirección toca [[Reintentar las que fallaron]].","Prevención teclea en Kepler sólo las que dicen «No se generó»."],
+ ves:["Una solicitud por zona y tipo, con su total.","«En Kepler, folio…» cuando ya quedó escrita.","El motivo de cada una que no se generó."],
+ ojo:"Los supervisores no van en ninguna solicitud.",av:["enkepler","firmada","reintenta","noacepto","nogenero","sindestino","otroano","fallo"]},
+{f:2,r:["fin"],t:"Vuelve a calcular cuando algo cambió",img:[],
+ haz:["Corrige primero lo que estaba mal: el chofer, la nómina o el alta.","En «Pagar la catorcena», baja al final, toca [[Anular el cálculo]] y confirma. La catorcena queda sin calcular.","Toca [[Calcular la catorcena …]].","Avísale a Prevención: tiene que dar su visto bueno otra vez."],
+ ves:["La catorcena de nuevo en borrador, con los datos corregidos."],
+ ojo:"Que lo haga Finanzas y no Dirección, porque quien calcula no puede autorizar. Si ya generó solicitudes de gasto, primero se cancelan en Aprobación de gastos.",av:["yagenero","okanulada","tucalculaste"]},
+{f:3,r:["fin"],t:"Marca la catorcena como pagada",img:[["pagar","Botón Marcar pagada, con el visto bueno y la autorización"]],
+ haz:["Haz el pago como siempre, fuera de esta pantalla.","Cuando ya esté pagado, abre la catorcena.","Toca [[Marcar pagada]] y confirma."],
+ ves:["«Paso 5 de 5 · Pagado» mientras esté pendiente.","Después: «Pagada · no le falta nada»."],
+ ojo:"No mueve dinero, sólo lo registra. Una catorcena pagada ya no se recalcula ni se anula.",av:["okpagada"]},
+{f:4,r:["fin","dir"],t:"Crea o cambia un bono",img:[["bono","Ventana Nuevo bono: nombre, para quién, ruta, qué se mide, meta e importe"]],
+ haz:["Abre «Reglas», «Bonos». En «Bonos de comisión» toca [[Nuevo bono]], o [[Editar]] en uno que ya existe.","Ponle el nombre con que lo reconoce el chofer: así lo lee en su desglose.","Elige para quién es y en qué ruta. Sin ruta, vale para todas.","Elige qué se mide, la meta y el importe.","Toca [[Guardar bono]]. Entra desde el siguiente cálculo."],
+ ves:["Todos los bonos, cuándo se cumple cada uno y cuánto paga."],
+ ojo:"Los criterios que se miden por mes se cambian en «Bono del mes», no aquí.",av:[]},
+{f:4,r:["fin","dir"],t:"Cambia el tabulador de Ruta Directa",img:[["tabulador","Tabulador de Ruta Directa con sus escalones y el botón Ver qué pasaría"]],
+ haz:["Abre «Reglas», «Tabulador». En «Tabulador de comisión» quédate en Ruta Directa.","Cambia desde, hasta o el porcentaje de cada escalón. [[Agregar escalón]] suma uno y [[Quitar]] lo borra.","Toca [[Ver qué pasaría]]: muestra a quién le cambia el pago y en cuánto.","Si estás de acuerdo, pon desde cuándo rige y toca [[Estrenar esta versión]]."],
+ ves:["Cada escalón con su rango de venta y el porcentaje que paga.","El último sin techo, para que cualquier venta alta cobre."],
+ ojo:"Debajo del primer escalón la comisión es $0, no un poco menos. Subir el primer escalón deja a rutas sin comisión.",av:["singuardar","hueco","techo","sinescalones"]},
+{f:4,r:["fin","dir"],t:"Cambia el tabulador vecinal",img:[["vecinal","Tabulador vecinal con sus escalones por markup"]],
+ haz:["En «Reglas», «Tabulador», elige Vecinal.","Cambia los escalones. Aquí el escalón lo decide el markup, no la venta.","Al mover algo aparecen la fecha, la parte del supervisor y la venta que el chofer debe pasar. Revísalas.","Pon la fecha en «Rige desde» y toca [[Estrenar esta versión]]."],
+ ves:["Desde cuándo rige la versión vigente, cuánto es del supervisor y con qué venta cobra el chofer."],
+ ojo:"No se puede simular antes, así que revísalo entre dos personas. Sólo cobra con él la ruta dada de alta con tabulador vecinal.",av:["piso","hueco","singuardar"]},
+{f:4,r:["fin","dir"],t:"Consulta el bono del mes",img:[["objetivo","Bono del mes: qué criterios cumplió cada ruta"]],
+ haz:["Abre la pestaña «Bono del mes» y elige el mes.","Con [[Editar]] cambias el peso y la meta de cada criterio, y guardas con [[Guardar criterio]]. Los pesos deben sumar 100 %.","Donde haga falta decidir a mano, toca [[Marcar]] en la ruta, escribe el motivo y toca [[Guardar marca]]."],
+ ves:["Qué criterios cumplió cada ruta en el mes.","«Falta» donde un criterio no tiene meta o importe."],
+ ojo:"Todavía no se paga con la comisión: nadie ha fijado su importe.",av:[]}
+];
+const MOM={ver:"Ver la catorcena",cobra:"Quién cobra",revisar:"Revisar",solic:"Solicitudes",autorizar:"Autorizar",kepler:"Después de autorizar",reglas:"Tabulador"};
+const TIPO={e:"No te deja seguir",a:"Revísalo",i:"Información",ok:"Listo"};
+// [id, tipo, momento, texto, cuándo, qué hacer]
+const AV=[
+["corre","i","ver","Sigue corriendo…","La catorcena no ha terminado.","Es una proyección: no se revisa ni se paga. Se calcula sola al día siguiente del cierre."],
+["sincalcular","a","ver","Una catorcena cerró … sin calcular","El cálculo automático de esa catorcena no quedó hecho.","Toca «Abrir la primera» y pide a Finanzas que la calcule."],
+["vieja","a","ver","La venta no está al día","El cálculo se hizo con venta que no estaba completa.","No des visto bueno. Avisa a Sistemas."],
+["sinpermiso","e","ver","Tu usuario no tiene permiso para …","Tocaste algo que no le corresponde a tu área.","Si te toca hacerlo, pide el permiso. Después cierra sesión y vuelve a entrar."],
+["sinred","e","ver","No hubo respuesta del servidor al …","Se cortó la conexión.","Revisa la conexión. Antes de repetir, recarga y mira si ya se guardó."],
+["okanulada","ok","ver","Anulada","Se anuló la corrida.","La catorcena queda sin calcular. Que Finanzas la calcule de nuevo (paso 14)."],
+["sinchofer","a","revisar","Ruta … no tiene chofer en el padrón","La ruta cobra y no hay a quién pagarle.","Finanzas toca «Asignar chofer», lo elige (paso 3) y vuelve a calcular (paso 14)."],
+["nada","ok","revisar","No hay nada que decidir: todas las rutas quedaron calculadas.","La catorcena cerró y nada necesita a una persona.","Revisa a quién se le paga y da el visto bueno."],
+["umbral","i","revisar","Ruta … no cobra: quedó bajo el umbral","La venta no llegó al primer escalón del tabulador.","Abre «Ver su venta». Si la venta está completa, el $0 es correcto."],
+["piso","i","revisar","Ruta … queda bajo el piso","Una ruta vecinal vendió menos que el piso del chofer.","El chofer no cobra y su supervisor sí. Si la venta está completa, es correcto."],
+["inactiva","a","revisar","Ruta … su configuración está inactiva","La ruta está apagada en el padrón.","Si ya no trabaja, está bien. Si sigue, Finanzas la activa en «Quién cobra»."],
+["supsin","a","revisar","Supervisores … sin camino de pago","El sistema les calcula comisión a los supervisores, pero ninguna solicitud los incluye.","No lo puedes resolver aquí. Su pago va aparte."],
+["unafuente","i","revisar","Bonos sobre una sola fuente de costo","El costo con que se midió el bono no se pudo comparar con otra fuente.","Revisa que esos bonos te hagan sentido. No detiene la catorcena."],
+["dias","a","revisar","Días con venta incompletos","A una ruta le falta venta en algunos días.","Confirma si la ruta no salió esos días. Si sí salió, falta venta: no des visto bueno."],
+["ceros","a","revisar","Rutas sin dato","No se encontró la venta de una ruta.","No es lo mismo que vender cero. Avisa a Sistemas antes del visto bueno."],
+["okvisto","ok","revisar","Visto bueno guardado","Diste el visto bueno.","Avísale a Dirección."],
+["okdevuelta","ok","revisar","Catorcena devuelta","Devolviste la catorcena.","Avísale a Finanzas qué corregir."],
+["nominafalta","e","autorizar","Falta la nómina de un supervisor","La catorcena se calculó sin la nómina de banco de uno o más supervisores.","Finanzas la captura (paso 2) y vuelve a calcular (paso 14). Prevención da otra vez su visto bueno."],
+["deduccion","e","autorizar","No se puede aprobar: el neto no está medido. Falta la deducción de …","Se intentó autorizar y falta la nómina de banco de uno o más supervisores.","Es lo mismo que «Falta la nómina de un supervisor»: Finanzas la captura (paso 2) y vuelve a calcular (paso 14)."],
+["tucalculaste","e","autorizar","Tú la calculaste: la autoriza otra persona de Dirección.","Quien autoriza es quien la calculó.","Pide a otra persona de Dirección que la autorice."],
+["tuvisto","e","autorizar","Tú diste el visto bueno: la autoriza otra persona de Dirección.","Quien autoriza es quien la revisó.","Pide a otra persona de Dirección que la autorice."],
+["sirevision","i","autorizar","La revisa Prevención","Todavía no hay visto bueno, o hubo un cálculo nuevo después.","Prevención la revisa y da su visto bueno."],
+["yagenero","e","autorizar","Esta catorcena ya generó … solicitud(es) de gasto. Cancélalas primero en Aprobación de gastos; después se puede anular la corrida.","Quisiste anular una catorcena con solicitudes generadas.","Cancela esas solicitudes en Aprobación de gastos y después anula."],
+["okpagada","ok","autorizar","Marcada pagada","Finanzas registró el pago.","Nada más. La catorcena quedó cerrada."],
+["yaesta","e","cobra","La ruta … ya está en el padrón","Quisiste dar de alta una ruta que ya existe.","Cancela. Búscala en «Rutas con comisión» y toca «Editar»."],
+["pagadas","a","cobra","Toca … catorcenas ya pagadas","La fecha que pusiste cae en catorcenas que ya se pagaron.","Lo pagado no cambia. Corrige la fecha o confirma con la casilla."],
+["sinalta","a","cobra","Vende y no cobra","Una ruta tiene venta y no está dada de alta.","Si debe cobrar, dala de alta (paso 4)."],
+["sinsenal","a","cobra","Cobra y no tiene venta reciente","La ruta está activa y no se ve su venta.","Si ya no trabaja, dala de baja. Si trabaja, avisa a Sistemas."],
+["faltandias","a","cobra","Le faltan días de venta","La última venta de la ruta es de hace varios días.","Confirma si dejó de salir."],
+["presupuesto","e","solic","Kepler no tiene ningún presupuesto del año en que se paga esta catorcena en esa sucursal","No existen proyectos de ese año en esa sucursal.","Finanzas los da de alta en Kepler. Después decide el destino."],
+["otrosmontos","a","solic","Se explicó con otros montos","Los montos cambiaron después de la explicación.","Revisa el renglón y explícalo de nuevo."],
+["difiere","a","solic","Difiere","Lo que pagaría la Suite no es lo que se tecleó.","Toca «Explicar» y elige la razón (paso 9)."],
+["enkepler","ok","kepler","En Kepler, folio …","La solicitud ya quedó escrita.","No la teclees."],
+["firmada","i","kepler","Firmada, escribiéndose en Kepler","Está en camino.","Espera un momento y toca «Actualizar». No la teclees."],
+["reintenta","i","kepler","Firmada, Kepler se reintenta solo","Kepler no respondió al primer intento.","Espera y toca «Actualizar». No la teclees."],
+["noacepto","e","kepler","Firmada, Kepler no la aceptó","Kepler rechazó la solicitud.","Lee el motivo y avisa a Finanzas antes de teclear nada."],
+["nogenero","a","kepler","No se generó: la teclea Prevención","La Suite no pidió esa solicitud. Abajo dice por qué.","Prevención la captura en Kepler como siempre."],
+["sindestino","a","kepler","No tiene decidido a dónde va (sucursal, proyecto y departamento)","A esa zona no se le decidió destino antes de autorizar.","Prevención la teclea. Decide el destino para la siguiente (paso 8)."],
+["otroano","a","kepler","Kepler la rechazaría","El proyecto elegido es de otro año que el del pago.","Prevención la teclea. Cambia el destino a un proyecto del año correcto."],
+["fallo","e","kepler","Falló","No se pudo pedir. Por ejemplo, quien autorizó no tiene acceso a esa sucursal.","Lee el motivo, resuélvelo y pide a Dirección que toque «Reintentar las que fallaron»."],
+["medias","e","kepler","Se quedó a medias","La petición se interrumpió.","No la teclees todavía. Dirección toca «Reintentar las que fallaron»: lo que ya se creó no se pide otra vez."],
+["hueco","e","reglas","Hueco entre el escalón …","Un escalón no empieza donde termina el anterior.","Iguala el «desde» al «hasta» anterior."],
+["techo","e","reglas","El último escalón no lleva techo","El último escalón tiene un «hasta».","Bórralo. Si no, una venta más alta no cobraría."],
+["sinescalones","e","reglas","Agrega al menos un escalón: sin escalones nadie cobra.","Quitaste todos los escalones.","Agrega al menos uno, o toca «Descartar cambios»."],
+["singuardar","a","reglas","Moviste escalones y no los has estrenado. Si cambias de tabulador se pierden.","Quisiste cambiar entre Ruta Directa y Vecinal con cambios sin estrenar.","«Seguir editando» para conservarlos, o «Descartar y cambiar»."]
+];
+const PAL=[["Catorcena","Los catorce días que se pagan juntos. Cierra un miércoles y se paga el sábado."],["Corrida","El cálculo de una catorcena."],["Borrador","Ya está calculada y nadie la ha autorizado. Todavía se puede anular."],["Visto bueno","La revisión de Prevención. Sin ella, Dirección no puede autorizar."],["Padrón","La lista de rutas que cobran comisión, con su chofer y su supervisor."],["Tabulador","La tabla que dice qué porcentaje se paga."],["Escalón","Un renglón del tabulador: de cuánto a cuánto y qué porcentaje."],["Umbral","La venta mínima para empezar a cobrar."],["Piso","En las rutas vecinales, la venta que el chofer debe pasar para cobrar."],["Venta","Lo vendido con impuestos. Decide el escalón en Ruta Directa."],["Subtotal","Lo vendido sin impuestos. Sobre esto se aplica el porcentaje."],["Markup","Cuánto se ganó sobre el costo. Si costó $100 y se vendió en $125, es 25 %."],["Nómina de banco","El sueldo que ya se depositó. Se resta de la comisión para no pagarlo dos veces."],["Ruta directa y vecinal","Los dos tipos de ruta. Cada uno tiene su tabulador."],["Solicitud de gasto","El documento con que se pide el pago en Kepler."],["Destino","La sucursal, el proyecto y el departamento en que se pide el gasto de una zona."],["Pareja","La solicitud tecleada en Kepler con que se compara la que calcula la Suite."]];
+
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const bot=s=>s.replace(/\[\[(.+?)\]\]/g,'<span class="boton">$1</span>');
+const norm=s=>s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+const avId=new Map(AV.map(a=>[a[0],a]));
+const guarda=(k,v)=>{try{localStorage.setItem(k,v)}catch{}},lee=k=>{try{return localStorage.getItem(k)}catch{return null}};
+let papel=lee("rd-papel");if(!Object.hasOwn(PAPEL,papel??""))papel="todos";
+let i=0,todos=false,tipo="";
+const mios=()=>PASOS.map((p,n)=>n).filter(n=>papel==="todos"||PASOS[n].r.includes(papel));
+const tarjeta=([id,t,m,txt,cuando,que])=>`<div class="av"><span class="tag t-${t}">${TIPO[t]}</span><q>${esc(txt)}</q><p class="nota">${esc(MOM[m])}. ${esc(cuando)}</p><p><b>Qué hacer:</b> ${esc(que)}</p></div>`;
+const ruta=n=>`comisiones/${n}.webp?v=${W[n][2]}`;
+const foto=([n,alt])=>`<figure${W[n][0]<1000?` class="chica"`:""}><div class="ven"><div class="barra">Comisiones RD</div><div class="pan"><button type="button"${W[n][0]<1000?"":` class="ancha"`} data-img="${n}" aria-label="Ampliar: ${esc(alt)}"><img loading="lazy" src="${ruta(n)}" width="${W[n][0]}" height="${W[n][1]}" alt="${esc(alt)}"></button></div></div></figure>`;
+const pasoHTML=n=>{const p=PASOS[n],lado=p.img.length&&p.img.every(x=>W[x[0]][0]<1000);
+return `<article class="paso${lado?" lado":""}"><header><span class="fase"><b>${FASES[p.f]}</b> · Paso ${n+1} · ${p.r.length>3?"Todas las áreas":p.r.map(r=>PAPEL[r][0]).join(", ")}</span><h3 tabindex="-1">${p.t}</h3></header>
+${p.img.length?`<div class="fotos">${p.img.map(foto).join("")}<p class="nota">Toca la imagen para ampliarla. Nombres y montos de ejemplo.</p></div>`:""}
+<div class="cuerpo"><div><h4>Lo que haces</h4><ol class="haz">${p.haz.map(x=>`<li>${bot(x)}</li>`).join("")}</ol>${p.ojo?`<p class="ojo"><b>Ojo.</b> ${bot(p.ojo)}</p>`:""}</div>
+<div><h4>Lo que ves</h4><ul class="ves">${p.ves.map(x=>`<li>${x}</li>`).join("")}</ul>${p.av.length?`<div class="sale"><h4>Si te sale…</h4>${p.av.map(x=>tarjeta(avId.get(x))).join("")}</div>`:""}</div></div></article>`};
+const pintar=()=>{const m=mios();if(!m.includes(i))i=m[0];
+$("#papel").innerHTML=Object.entries(PAPEL).map(([k,[t]])=>`<button type="button" data-p="${k}" aria-pressed="${k===papel}">${t}</button>`).join("");
+$("#papel-nota").textContent=PAPEL[papel][1];
+$("#fases").innerHTML=FASES.map((f,k)=>{const s=m.filter(n=>PASOS[n].f===k);return s.length?`<div><p>${f}</p><ol>${s.map(n=>`<li><button type="button" data-n="${n}"${!todos&&n===i?' aria-current="step"':""}><i>${n+1}</i>${PASOS[n].t}</button></li>`).join("")}</ol></div>`:""}).join("");
+$("#paso").innerHTML=(todos?m:[i]).map(n=>`<div id="p${n+1}">${pasoHTML(n)}</div>`).join("");
+const k=m.indexOf(i);$("#ant").disabled=k===0;$("#sig").disabled=k===m.length-1;$("#ant").hidden=$("#sig").hidden=todos;
+$("#todos").textContent=todos?"Ver uno por uno":"Ver todos seguidos";$("#todos").setAttribute("aria-pressed",todos);
+$("#cuenta").textContent=todos?`${m.length} pasos`:`${k+1} de ${m.length}: ${PASOS[i].t}`};
+const ver=(foco)=>{const e=$("#p"+(i+1));e?.scrollIntoView({block:"start"});if(foco)e?.querySelector("h3").focus({preventScroll:true})};
+const ir=(n,foco=true)=>{i=n;if(!mios().includes(n))papel="todos";pintar();const h="#paso-"+(n+1);if(location.hash!==h)history.replaceState(null,"",h);ver(foco)};
+const mover=d=>{const m=mios(),n=m[m.indexOf(i)+d];if(n!=null)ir(n)};
+const deHash=()=>{const x=/^#paso-(\d+)$/.exec(location.hash);if(x&&PASOS[x[1]-1])ir(x[1]-1)};
+$("#papel").onclick=e=>{const b=e.target.closest("button");if(!b)return;papel=b.dataset.p;guarda("rd-papel",papel);pintar();$(`#papel [data-p=${papel}]`).focus()};
+$("#fases").onclick=e=>{const b=e.target.closest("button");if(b)ir(+b.dataset.n)};
+$("#ant").onclick=()=>mover(-1);$("#sig").onclick=()=>mover(1);
+$("#todos").onclick=()=>{todos=!todos;pintar();ver(false)};
+document.addEventListener("click",e=>{const a=e.target.closest('a[href^="#paso-"]');if(a){e.preventDefault();ir(+a.hash.slice(6)-1)}});
+$("#paso").onclick=e=>{const b=e.target.closest("[data-img]");if(!b)return;const g=$("#zoom img");g.src=ruta(b.dataset.img);g.alt=b.firstElementChild.alt;g.style.setProperty("--w",W[b.dataset.img][0]+"px");$("#zoom").showModal()};
+$("#zoom").onclick=e=>{if(e.target===e.currentTarget)e.currentTarget.close()};
+addEventListener("keydown",e=>{if(todos||$("#zoom").open||e.altKey||e.ctrlKey||e.metaKey||e.target.closest("input,select,.scroll"))return;if(e.key==="ArrowRight")mover(1);if(e.key==="ArrowLeft")mover(-1)});
+addEventListener("hashchange",deHash);
+const filtrar=()=>{const q=norm($("#q").value.trim()),m=$("#mom").value,base=AV.filter(a=>(!m||a[2]===m)&&(!q||norm(a.slice(3).join(" ")).includes(q))),l=base.filter(a=>!tipo||a[1]===tipo);
+$("#tipos").innerHTML=[["","Todos"],...Object.entries(TIPO)].map(([k,t])=>`<button type="button" data-t="${k}" aria-pressed="${k===tipo}">${t} (${k?base.filter(a=>a[1]===k).length:base.length})</button>`).join("");
+$("#cuantos").textContent=l.length?`${l.length} de ${AV.length} avisos`:"Ningún aviso coincide. Prueba con otra palabra o quita los filtros.";$("#lista").innerHTML=l.map(tarjeta).join("")};
+$("#mom").innerHTML='<option value="">Cualquier momento</option>'+Object.entries(MOM).map(([k,t])=>`<option value="${k}">${t}</option>`).join("");
+$("#q").oninput=$("#mom").onchange=filtrar;
+$("#tipos").onclick=e=>{const b=e.target.closest("button");if(!b)return;tipo=b.dataset.t;filtrar();$(`#tipos [data-t="${tipo}"]`).focus()};
+$("#pal").innerHTML=PAL.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join("");
+pintar();filtrar();deHash();
+}
+</script>
+</body>
+</html>

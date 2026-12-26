@@ -93,13 +93,13 @@ test('EA-C2 · el acta del panel en un teléfono: se lee por anaquel y nombre, s
   await page.waitForTimeout(1500);
   console.log('[EA-C2] errores de la página:\n' + fallos.join('\n---\n'));
   await page.waitForLoadState('networkidle');
-  await expect(page.locator('.t13-v-det')).toHaveText('abiertos (14): BA01, BA02, BA03, BA04, BA05, BA06 y 8 más');
+  await expect(page.locator('.t13-c-det').first()).toContainText('abiertos (14): BA01, BA02, BA03, BA04, BA05, BA06 y 8 más');
   await expect(page.getByText('sin veredicto de muestra: Ana Contadora, Beto Contador', { exact: false })).toBeVisible();
   const cuerpo = await page.locator('body').innerText();
   expect(cuerpo).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
   // Qué tan abajo queda el acta en un teléfono: la primera condición, medida desde arriba.
   const y = await page.locator('.t13-c-det').first().boundingBox();
-  const yVeredicto = await page.locator('.t13-v-det').boundingBox();
+  const yVeredicto = await page.locator('.t13-v-tit').first().boundingBox();
   console.log(`[EA-C2] el veredicto (nivel 0) a y=${Math.round(yVeredicto?.y ?? -1)} px`);
   const anchoDoc = await page.evaluate(() => document.documentElement.scrollWidth);
   console.log(`[EA-C2] condición 1 a y=${Math.round(y?.y ?? -1)} px de ${TELEFONO.height}; ancho del documento ${anchoDoc} px (pantalla ${TELEFONO.width})`);

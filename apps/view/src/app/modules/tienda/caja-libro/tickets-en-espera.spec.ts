@@ -26,7 +26,9 @@ describe('[PDV.ESP] tickets en espera', () => {
     expect(porQueNoEspera({ ...bien, vivos: 0 })).toMatch(/vacío/);
     expect(porQueNoEspera({ ...bien, pagos: 1 })).toMatch(/ya tiene un pago/);
     expect(porQueNoEspera({ ...bien, refPendiente: true })).toMatch(/ya tiene un pago/);
-    expect(porQueNoEspera({ ...bien, esperando: 3 })).toMatch(/Ya hay 3/);
+    expect(ESPERA_MAX).toBe(1); // Edgar, 2026-12-24
+    expect(porQueNoEspera({ ...bien, esperando: 1 })).toMatch(/Ya hay 1 ticket en espera/);
+    expect(porQueNoEspera({ ...bien, esperando: 2 })).toMatch(/Ya hay 2 tickets en espera/); // equipo que ya tenía dos
   });
 
   it('lo guardado vuelve marcado como de espera; lo dañado, de otra sucursal o repetido no', () => {

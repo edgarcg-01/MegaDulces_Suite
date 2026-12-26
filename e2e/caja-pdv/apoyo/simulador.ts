@@ -19,6 +19,7 @@ import { huellaDelCatalogo, huellasDelCatalogo, huellasEnTexto } from '../../../
 
 // ── La sesión: un JWT que el front decodifica y no verifica (la firma es trabajo del servidor) ──
 export const CAJERA = 'cajera.e2e';
+export const PIN_ENCARGADA = '482915';
 export const CAJERA_MAYUS = 'CAJERA.E2E';
 export const PERMISOS_CAJERA = { STORE_ARQUEO_CAPTURAR: true, STORE_POS_CAJA_REGISTRAR: true, STORE_POS_LIBRO_SUBIR: true };
 
@@ -133,8 +134,9 @@ export async function prepararCaja(page: Page, context: BrowserContext, o: Opcio
     fugas: [], externos: [], lotes: [], central: new Map(), rechazos: [], registros: [], vistas: [],
     agente: { presente: true, sensor: 'avisa', abierta: false, responde: true, fallaEnvio: null, llave: null, envios: [], pulsos: 0, ...o.agente },
     centralCaida: false,
-    autorizan: { llaves: [], hay_pin: false },
-    autoriza: () => ({ ok: false, motivo: 'sin_configurar', mensaje: 'Nadie de esta sucursal ha registrado su teléfono ni su PIN.' }),
+    // [PDV.SIM] Sin quien autorice no se abre turno: la sucursal de la prueba tiene a su encargada con PIN.
+    autorizan: { llaves: [], hay_pin: true },
+    autoriza: (p) => ({ ok: true, id: p.id, metodo: p.codigo ? 'qr' : 'pin', username: 'ENCARGADA', nombre: 'Rosa Prueba' }),
     pedidas: [],
     limite: o.limite ?? null,
     precios: copiaDePrecios(new Date(Date.now() - 5 * 60_000).toISOString()),
@@ -208,7 +210,7 @@ export async function prepararCaja(page: Page, context: BrowserContext, o: Opcio
         ]);
       }
       if (ruta === 'kp/precios-todos') {
-        if (url.searchParams.get('sucursal') !== SUC) return json(r, 200, { v: 6, total: 0, sucursal: url.searchParams.get('sucursal'), generado, productos: [] });
+        if (url.searchParams.get('sucursal') !== SUC) return json(r, 200, { v: 7, total: 0, sucursal: url.searchParams.get('sucursal'), generado, productos: [] });
         return json(r, 200, sim.precios);
       }
       if (ruta === 'kp/precios-huella' || ruta === 'kp/precios-de') {
@@ -360,11 +362,11 @@ export async function registrarCaja(page: Page): Promise<void> {
   await expect(page.getByText(`Caja 1 registrada en ${SUC_NOMBRE}.`)).toBeVisible();
 }
 
-/** Cuenta por pieza: un número por denominación, en el orden de la pantalla ($1,000 … 50¢), y Enter al final. */
+/** Cuenta por pieza: un número por denominación, en el orden de la pantalla ($1,000 … 50¢), y al final el PIN de la encargada. */
 export const DENOMS = ['1000', '500', '200', '100', '50', '20', '20m', '10', '5', '2', '1', '0.5'] as const;
 export async function contar(page: Page, piezas: Partial<Record<(typeof DENOMS)[number], number>>, confirmar = true): Promise<void> {
   for (const d of DENOMS) await teclear(page, piezas[d] ? String(piezas[d]) : '', 'Enter');
-  if (confirmar) await page.keyboard.press('Enter');
+  if (confirmar) await teclear(page, PIN_ENCARGADA, 'Enter');
 }
 
 /** Registra la caja y abre el turno con el fondo dado. */

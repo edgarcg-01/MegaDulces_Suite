@@ -635,6 +635,34 @@ export const CONTEXT_HELP: Record<string, HelpTopic> = {
       },
     ],
   },
+  // [PQ.97] Compras › Temporadas › «En curso»: qué es cada cifra (regla 15: en la pantalla no se explica, aquí sí).
+  'temporadas-en-curso': {
+    title: 'Temporada en curso — qué es cada cifra',
+    intro: 'Cuánto falta y cuánto va a sobrar de los productos confirmados de la temporada, con lo que se vende hoy. Sólo lee: cada cifra lleva a donde se actúa.',
+    groups: [
+      {
+        heading: 'Las cifras',
+        entries: [
+          { term: 'Falta', def: 'Lo que se espera vender de hoy al cierre y no alcanza con lo que hay y lo que viene en camino. A precio de venta, con impuestos.' },
+          { term: 'Sobra', def: 'Lo que queda al cierre si se vende lo que se espera. A costo, sin impuestos.' },
+          { term: 'Remate', def: 'De lo que sobra, lo que queda aun después de lo que se sigue vendiendo ya en remate. A costo, sin impuestos.' },
+          { term: 'Movible', def: 'Lo que sobra en una tienda y le falta a otra. A costo, sin impuestos.' },
+          { term: 'Por decidir', def: 'Productos que la venta propone para la temporada y nadie ha confirmado ni descartado. Pesan su existencia a costo, sin impuestos.' },
+          { term: 'Sin dato', def: 'Confirmados sin año anterior con qué medir, o que se vendieron sin que ningún almacén tenga registrada su existencia.' },
+          { term: 'Menores', def: 'Lo de menos de $1,000 y las faltas de menos de una pieza: a un clic, con cuántos son y cuánto suman.' },
+        ],
+      },
+      {
+        heading: 'Con qué se cuenta',
+        entries: [
+          { term: 'Lo que se espera vender', def: 'El ritmo de los últimos 14 días completos, con la forma que tuvo la misma temporada el año pasado en las sucursales que la vendieron los dos años.' },
+          { term: 'En camino', def: 'Se cuenta con la probabilidad de que llegue a tiempo.' },
+          { term: 'Quién cubre una falta', def: 'Primero lo que sobra en otra tienda; después, el CEDIS.' },
+          { term: 'Una sucursal', def: 'Al elegirla, las cifras y la lista son de esa sucursal; la frase de arriba sigue siendo de toda la red.' },
+        ],
+      },
+    ],
+  },
   // [MX.3.2] Incidencias: sólo lo que el motor no pudo dar por bueno.
   'sucursal-pendientes': {
     title: 'Pendientes de sucursal — guía',

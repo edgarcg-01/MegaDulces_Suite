@@ -65,6 +65,8 @@ export interface TareaCiega13 {
    */
   ir_a?: Parada13[];
   tomada_desde: string | null;
+  /** `[ICR.FL.RD2]` Quien pregunta anotó este producto en este nivel en el primer conteo (sólo pasa con excepción autorizada). Opcional: un servidor anterior no lo manda. */
+  counted_by_me?: boolean;
 }
 
 export interface Siguiente13 {
@@ -72,6 +74,8 @@ export interface Siguiente13 {
   tarea: TareaCiega13 | null;
   motivo: string | null;
   rechazos: Record<string, number>;
+  /** `[ICR.FL.RD2]` Sin tareas, pero con anaqueles todavía por cerrar: después pueden salir más. */
+  racks_open?: boolean;
 }
 
 export interface VistoDelBarrido {
@@ -106,6 +110,9 @@ export interface FolioDondeRecuento {
   papeles: ('recounter' | 'supervisor' | 'counter')[];
   /** `[ICR.13+13.E9]` Recuenta como contador del folio (sin papel de recontador). Opcional: un servidor anterior no lo manda. */
   recuenta_como_contador?: boolean;
+  /** `[ICR.FL.E1]` Recuentos que esta persona puede hacer ahora, y anaqueles sin cerrar. */
+  recounts_ready?: number;
+  racks_open?: number;
 }
 
 export interface CondicionActa13 {
@@ -129,6 +136,8 @@ export interface Estado13 {
   veredictos: { user_id: string; nombre: string | null; ronda: 1 | 2; errores: number; veredicto: string }[];
   tareas: { tipo: string; pendiente: number; tomada: number; hecha: number; cancelada: number }[];
   tomadas: { tarea_id: string; tipo: string; user_id: string; nombre: string | null; desde: string | null }[];
+  /** `[ICR.FL.R7]` Códigos que nadie reconoce, sin nombre todavía. Opcional: una API vieja no lo manda. */
+  sin_nombre?: number | null;
   /** `renglones` (`[ICR.13+13.SIM]`): cuántos anotó; 0 = terminó sin anotar productos. Opcional: una API vieja no lo manda. */
   contadores: { user_id: string; nombre: string | null; termino: string | null; renglones?: number }[];
   recontadores: { user_id: string; nombre: string | null }[];

@@ -339,43 +339,34 @@ export function esRackNoTomado(e: unknown): boolean {
 }
 
 /**
- * ⭐ `[ICR.Z1.23]` La unidad junto a un número, ABREVIADA: «3 cja», «1 pza», «2 paq», «5 kg».
- * Edgar, 2-dic (prueba de campo): *«podemos abreviar a pza, cja, paq»* — reemplaza el criterio del
- * 1-dic (CJA → «cajas»). La sigla sale de la ficha de Kepler de la sucursal (`unidadesDeConteo`).
- * ⛔ Sin unidad NO se rellena «piezas» (decía «2 piezas» de un producto que Kepler lleva en paquetes):
- * devuelve '' y el número va solo. `_cantidad` queda por compatibilidad (la abreviatura no tiene plural).
+ * ⭐ `[ICR.FL.C5]` La unidad junto a un número, con su NOMBRE: «3 cajas», «1 pieza», «2 paquetes», «5 kilos».
+ * Edgar, 2026-12-24: palabras completas en Contar y Recontar. Reemplaza su criterio del 2-dic («podemos abreviar a
+ * pza, cja, paq»). La sigla sale de la ficha de Kepler de la sucursal (`unidadesDeConteo`).
+ * ⛔ Sin unidad NO se rellena «piezas» (decía «2 piezas» de un producto que Kepler lleva en paquetes): devuelve ''
+ * y el número va solo. Sin cantidad, en plural; para nombrar una sola («Caja de 24 piezas») se pide con 1.
  */
-const ABREVIATURA: Record<string, string> = {
-  PZA: 'pza', PZ: 'pza', PIEZA: 'pza', PIEZAS: 'pza',
-  CJA: 'cja', CAJA: 'cja', CJ: 'cja',
-  PAQ: 'paq', PAQUETE: 'paq',
-  KGS: 'kg', KG: 'kg', KILO: 'kg',
-  DIS: 'dsp', DSP: 'dsp', BOL: 'bol', BOLSA: 'bol', BTO: 'bto', BULTO: 'bto',
-};
-export function palabraDeUnidad(unidad: string | null | undefined, _cantidad?: number | null): string {
-  const u = String(unidad ?? '').trim().toUpperCase();
-  if (!u) return '';
-  return ABREVIATURA[u] ?? u.toLowerCase();
+export function palabraDeUnidad(unidad: string | null | undefined, cantidad?: number | null): string {
+  return nombreDeUnidad(unidad, cantidad);
 }
 
-/** «3 cja» · «12» (sin unidad conocida, el número solo: nunca un «piezas» inventado). Puro. */
+/** «3 cajas» · «12» (sin unidad conocida, el número solo: nunca un «piezas» inventado). Puro. */
 export function cantidadConUnidad(cantidad: number | string | null | undefined, unidad: string | null | undefined): string {
-  const ab = palabraDeUnidad(unidad);
-  return ab ? `${cantidad} ${ab}` : String(cantidad ?? '');
+  const palabra = palabraDeUnidad(unidad, Number(cantidad));
+  return palabra ? `${cantidad} ${palabra}` : String(cantidad ?? '');
 }
 
 /**
  * La unidad con su NOMBRE, para frases sin número («¿La caja trae 24?»). Sin unidad → ''.
  */
-export function nombreDeUnidad(unidad: string | null | undefined, cantidad: number | null | undefined): string {
+export function nombreDeUnidad(unidad: string | null | undefined, cantidad?: number | null): string {
   const u = String(unidad ?? '').trim().toUpperCase();
   const uno = cantidad === 1;
   const tabla: Record<string, [string, string]> = {
     PZA: ['pieza', 'piezas'], PZ: ['pieza', 'piezas'], PIEZA: ['pieza', 'piezas'],
     CJA: ['caja', 'cajas'], CAJA: ['caja', 'cajas'], CJ: ['caja', 'cajas'],
     PAQ: ['paquete', 'paquetes'], PAQUETE: ['paquete', 'paquetes'],
-    KGS: ['kilo', 'kilos'], KG: ['kilo', 'kilos'], DIS: ['exhibidor', 'exhibidores'], DSP: ['exhibidor', 'exhibidores'],
-    BOL: ['bolsa', 'bolsas'], BTO: ['bulto', 'bultos'],
+    KGS: ['kilo', 'kilos'], KG: ['kilo', 'kilos'], KILO: ['kilo', 'kilos'], DIS: ['exhibidor', 'exhibidores'], DSP: ['exhibidor', 'exhibidores'],
+    BOL: ['bolsa', 'bolsas'], BOLSA: ['bolsa', 'bolsas'], BTO: ['bulto', 'bultos'], BULTO: ['bulto', 'bultos'], PIEZAS: ['pieza', 'piezas'],
   };
   const p = tabla[u];
   return p ? p[uno ? 0 : 1] : u.toLowerCase();
@@ -385,14 +376,14 @@ export function nombreDeUnidad(unidad: string | null | undefined, cantidad: numb
 /** La tarjeta «Anotado» (contrato de pantalla §3): qué, cuánto en su unidad, dónde y lo que lleva. */
 export interface Anotado {
   scan_uuid: string;
-  /** `[ICR.R2d]` Se anotó con el botón «No hay» (D16): la tarjeta lo dice con esas palabras, no «0 pza». */
+  /** `[ICR.R2d]` Se anotó con el botón «No hay» (D16): la tarjeta lo dice con esas palabras, no «0 piezas». */
   noHay?: boolean;
   nombre: string;
   cantidad: number;
   unidad: string | null;
   /** Piezas equivalentes; `null` = la unidad es la pieza o no se sabe (ver `sinEquivalencia`). */
   piezas: number | null;
-  /** `[ICR.Z1.23]` La unidad base de la ficha de Kepler, para decir el equivalente («= 24 pza»). */
+  /** `[ICR.Z1.23]` La unidad base de la ficha de Kepler, para decir el equivalente («= 24 piezas»). */
   unidadBase?: string | null;
   sinEquivalencia: boolean;
   anaquel: string | null;
@@ -446,9 +437,9 @@ const mayuscula = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slic
 
 /**
  * ⭐ `[ICR.Z1.3]` Contrato de pantalla §2 fila 5: **la unidad como botones**, no como menú:
- * `Pza · Cja de 24 pza · Paq de 6 pza`. Más de 3 → las 3 más usadas con ESTE producto en este
+ * `Pieza · Caja de 24 piezas · Paquete de 6 piezas`. Más de 3 → las 3 más usadas con ESTE producto en este
  * teléfono (`usadas`, la más reciente primero) y lo demás detrás de «Otra». Sin uso, la nativa
- * primero y luego de menor a mayor. Una unidad sin factor conocido lo DICE: «Cja (no sé cuánto trae)».
+ * primero y luego de menor a mayor. Una unidad sin factor conocido lo DICE: «Caja (no sé cuánto trae)».
  */
 export function botonesDeUnidad(
   unidades: readonly { unit: string; factor: number | null; es_nativa?: boolean }[],
@@ -466,11 +457,11 @@ export function botonesDeUnidad(
   const elegidas = orden.slice(0, maximo);
   const cabeLaLarga = elegidas.length < 3;
   const botones = elegidas.map((u) => {
-    const plural = mayuscula(palabraDeUnidad(u.unit));
+    const una = mayuscula(palabraDeUnidad(u.unit, 1));
     const completa = u.es_nativa || u.factor === 1
-      ? plural
-      : u.factor != null ? `${plural} de ${cantidadConUnidad(u.factor, nativa)}` : `${plural} (no sé cuánto trae)`;
-    return { unit: u.unit, etiqueta: cabeLaLarga ? completa : plural, completa };
+      ? una
+      : u.factor != null ? `${una} de ${cantidadConUnidad(u.factor, nativa)}` : `${una} (no sé cuánto trae)`;
+    return { unit: u.unit, etiqueta: cabeLaLarga ? completa : una, completa };
   });
   return { botones, hayMas: unidades.length > maximo };
 }

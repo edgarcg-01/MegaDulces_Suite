@@ -1,6 +1,6 @@
 # FASE MSH — La Mesa de Servicio de Recursos Humanos (cola confidencial)
 
-> **Estado:** 🔨 **MSH.1 (base de datos), MSH.2 (lógica y pruebas) y MSH.3 (pantalla) construidos 2026-10-08**; **PRV.2 (consentimiento del aviso de privacidad) construido 2026-10-12**; **MSH.1–MSH.3 y PRV.2 en producción** (medido 2026-11-12: las dos migraciones en `public.knex_migrations`, `privacy_notices` con 0 avisos, ninguna cola `rh`); **R8, R2 y R4 resueltos por el dueño de la Mesa el 2026-11-12** (ver «Decisiones 2026-11-12»); **borrador del aviso (PRV.1) listo para Legal** en [`FASE_MSH_AVISO_DE_PRIVACIDAD_RH`](FASE_MSH_AVISO_DE_PRIVACIDAD_RH.md); MSH.4 y MSH.5 sin código; **la parte legal queda pendiente** y es condición para encender la cola. Diseñado 2026-10-06. Segunda cola de la Mesa después de Mantenimiento ([`FASE_MS7_MANTENIMIENTO`](FASE_MS7_MANTENIMIENTO.md)); hereda de ADR-081 y del diseño de MS.7. **ADR por asignar** (la numeración 082 y 083 ya está ocupada).
+> **Estado:** 🔨 **MSH.1 (base de datos), MSH.2 (lógica y pruebas) y MSH.3 (pantalla) construidos 2026-10-08**; **PRV.2 (consentimiento del aviso de privacidad) construido 2026-10-12**; **MSH.1–MSH.3 y PRV.2 en producción** (medido 2026-11-12: las dos migraciones en `public.knex_migrations`, `privacy_notices` con 0 avisos, ninguna cola `rh`); **R8, R2 y R4 resueltos por el dueño de la Mesa el 2026-11-12** (ver «Decisiones 2026-11-12»); **borrador del aviso (PRV.1) listo para Legal** en [`FASE_MSH_AVISO_DE_PRIVACIDAD_RH`](FASE_MSH_AVISO_DE_PRIVACIDAD_RH.md); MSH.4 y MSH.5 sin código; **la parte legal queda pendiente** y es condición para encender la cola. Diseñado 2026-10-06. Segunda cola de la Mesa después de Mantenimiento ([`FASE_MS7_MANTENIMIENTO`](FASE_MS7_MANTENIMIENTO.md)); hereda de ADR-081 y del diseño de MS.7. **ADR por asignar** (la numeración 082 y 083 ya está ocupada). **2026-12-24: la siembra (MSH.4, PR #539) se cerró sin fusionar el 2026-11-25; RH pidió su área el 2026-12-18, y espera el «sí» de Edgar (ver «Estado 2026-12-24», antes de §6).**
 > **Nombre de los sprints (cambio 2026-10-07):** esta fase es **MSH** («Mesa de Servicio · Humanos»), sus sprints son **MSH.0–MSH.4** y el archivo se llama `FASE_MSH_MESA_DE_SERVICIO_HUMANOS.md`. Antes se llamaban `RH.0–RH.4` y el archivo `FASE_RH_MESA_DE_SERVICIO.md`, **códigos que chocaban con la Fase RH de la migración de Mega Talento** ([`FASE_RH_MIGRACION_MEGA_TALENTO`](FASE_RH_MIGRACION_MEGA_TALENTO.md): `[RH.0.x]`, `[RH.1]` asistencia, `[RH.2]` reclutamiento, `[RH.3]` bot, `[RH.4]` retiro de Railway). **Esta fase NO es esa**: es la cola confidencial de RH dentro de la Mesa de Servicio. Si ves `RH.n` sin prefijo, es Mega Talento; si ves `MSH.n`, es este plan.
 > **Origen:** `PLAN_MESA_SERVICIO_RH.md` + `PROMPT_CLAUDE_CODE_RH.md` (Sistemas), contrastados con el código real. Este documento reemplaza a ambos como fuente: trae el plan ajustado, la matriz de **20 casos** y el prompt maestro corregido (Apéndice).
 > **Para quién:** Sistemas (dueño de la Mesa), RH (Lesly Berber y Tania Solorio), Edgar (revisión) y el dev que lo construya.
@@ -234,6 +234,27 @@ de 5 casos.
 | 24 | Sin marcar la casilla del aviso | No se envía (PRV.2, 400) |
 
 
+### Estado 2026-12-24 — RH pide su área, y el PR #539 se cerró sin fusionar
+
+- **El PR #539** era la siembra de MSH.4: la cola `rh` confidencial y apagada, las 10 categorías, las dos coordinadoras
+  del plan con sus llaves y la cola ligada al aviso `rh`. **Se cerró sin fusionar el 2026-11-25, sin comentario.** El
+  código sigue en `refs/pull/539/head`.
+- **RH pidió su área el 2026-12-18.** Ese día se le preguntó a Edgar (tarjeta #35 del Tablero) por qué se cerró y si
+  aprueba rehacer la siembra apagada mientras Legal revisa. Sin respuesta al 2026-12-24.
+- **Medido el 2026-12-24 (prod, sólo lectura):** no existe el área `rh`, no hay áreas confidenciales y hay 0 avisos de
+  privacidad. Las dos coordinadoras del plan siguen sin `SERVICIO_ATENDER` ni `SERVICIO_COORDINAR`; la jefatura de
+  Capital Humano tiene las dos y no estaba en el plan.
+- **Recomendación:** rehacer la siembra sobre el `main` de ese día, **apagada** y probada en una copia. Apagada no expone
+  nada: sin un aviso vigente, el servidor rechaza cualquier solicitud a RH (PRV.2, en prod). Queda lista para encender
+  el día que Legal apruebe.
+- **Lo que falta para encender, en orden:**
+  1. El «sí» de Edgar, y el motivo del cierre de #539 para corregirlo antes de rehacerla.
+  2. Que RH confirme quién coordina: las dos del plan, la jefatura o las tres.
+  3. Legal: las 6 decisiones de PRV.0, el aviso aprobado (PRV.1) y el procedimiento manual con su responsable (PRV.3).
+     El paquete está armado fuera del repo; falta saber a quién se le manda. Se le suma una pregunta de
+     [`FASE_MS9`](FASE_MS9_SALIDAS_TIEMPO_Y_BITACORA.md) (D35: medir la productividad de cada persona).
+  4. La migración en prod después del merge, el re-login de quien coordine, cargar el aviso aprobado y encender.
+
 ---
 
 ## 6. Matriz de verificación cruzada (20 casos)
@@ -287,8 +308,9 @@ Más una **prueba de build**: el candado estático falla si un archivo nuevo, fu
 2. ~~**R8:**~~ ✅ resuelto el 2026-11-12: **las dos puertas** (elegir RH y el botón «Reporte confidencial», MSH.5).
 3. ~~**R2/R4:**~~ ✅ confirmados tal cual el 2026-11-12.
 4. ~~**R7:**~~ ✅ resuelto el 2026-10-06 (las 10 categorías de §3.3); sólo falta afinarlas con RH al abrir.
-5. **Alta de usuarios:** medido el 2026-11-12: `lesly_berber` y `tania_solorio` existen y están activas, pero **sin** `SERVICIO_ATENDER` ni `SERVICIO_COORDINAR`. Se les otorgan en la migración de MSH.4.
-6. **Legal:** ⏳ **pendiente** (decisión del dueño, 2026-11-12). Ya existe el borrador del aviso para revisar: [`FASE_MSH_AVISO_DE_PRIVACIDAD_RH`](FASE_MSH_AVISO_DE_PRIVACIDAD_RH.md). Faltan las 6 decisiones de PRV.0, la aprobación de PRV.1 y PRV.3.
+5. **Alta de usuarios:** medido el 2026-11-12: `lesly_berber` y `tania_solorio` existen y están activas, pero **sin** `SERVICIO_ATENDER` ni `SERVICIO_COORDINAR`. Se les otorgan en la migración de MSH.4. **Remedido el 2026-12-24:** siguen sin las dos llaves; la jefatura de Capital Humano sí las tiene, así que RH confirma quién coordina.
+6. **Legal:** ⏳ **pendiente** (decisión del dueño, 2026-11-12). Ya existe el borrador del aviso para revisar: [`FASE_MSH_AVISO_DE_PRIVACIDAD_RH`](FASE_MSH_AVISO_DE_PRIVACIDAD_RH.md). Faltan las 6 decisiones de PRV.0, la aprobación de PRV.1 y PRV.3. **2026-12-24:** el paquete para Legal (PRV.0, PRV.1, PRV.3 y la D35 de MS.9) está armado fuera del repo; falta saber a quién se le manda.
+7. **El cierre del PR #539** (2026-11-25, sin comentario): ⏳ se le preguntó a Edgar el 2026-12-18 (tarjeta #35 del Tablero).
 
 ---
 

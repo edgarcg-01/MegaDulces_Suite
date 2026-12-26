@@ -40,6 +40,9 @@ export * from './lib/commercial-standard-cost/standard-cost.service';
 // NO confundir con commercial-promotions, que es el motor de PRECIO de los pedidos.
 export * from './lib/commercial-promo-agreements/commercial-promo-agreements.module';
 export * from './lib/commercial-promo-agreements/promo-agreements.service';
+// [PAM.1.7] R1.3 El plan anual del proveedor con Mercadotecnia.
+export * from './lib/commercial-supplier-plans/commercial-supplier-plans.module';
+export * from './lib/commercial-supplier-plans/supplier-plans.service';
 export * from './lib/commercial-orders/commercial-orders.module';
 export * from './lib/commercial-payments/commercial-payments.module';
 export * from './lib/commercial-home-delivery/commercial-home-delivery.module';

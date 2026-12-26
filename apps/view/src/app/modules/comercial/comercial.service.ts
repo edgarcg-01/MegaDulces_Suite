@@ -17,7 +17,7 @@ import type { AltaPorDia, ResumenDeCartera } from '@megadulces/contracts';
 export type FolioAbierto = InventoryCount & { expected_items: number; expected_negative_items?: number | null; cut_at?: string | null; /** `[ICR.Z.PRUEBA]` Los anaqueles del folio de prueba, por su rótulo. */ test_aisles?: string[] };
 
 /** `[ICR.Z.PRUEBA]` Un anaquel del mapa que se puede elegir para un folio de prueba (`GET counts/test-aisles`). */
-export interface AnaquelParaPrueba { id: string; code: string; name: string; zona: string | null; walk_sequence: number | null; niveles: number; productos: number; }
+export interface AnaquelParaPrueba { id: string; code: string; name: string; zona: string | null; walk_sequence: number | null; niveles: number; productos: number; /** `[ICR.FL.M5]` Todos sus niveles son de bodega. */ bodega?: boolean; }
 /** `[ICR.Z.PRUEBA]` Tope de anaqueles de un folio de prueba (el servidor y la tabla lo repiten). */
 export const MAX_ANAQUELES_PRUEBA = 3;
 import type { ViajesTlmkResponse } from '@megadulces/contracts';
@@ -1897,6 +1897,16 @@ export class ComercialService {
       `${this.base}/inventory/counts/${countId}/assignments/reservation`,
       { user_id: userId, classes },
     );
+  }
+
+  /** `[ICR.PB.8]` Los pasillos que reparte el folio. `measured: false` = la base aún no guarda equipos. */
+  inventoryAisles(countId: string) {
+    return this.http.get<{ measured: boolean; aisles: { key: string; racks: number }[] }>(`${this.base}/inventory/counts/${countId}/aisles`);
+  }
+
+  /** `[ICR.PB.8]` Equipos por pasillo: la lista completa; quien no viene queda sin pasillo. */
+  inventorySetCounterAisles(countId: string, teams: { user_id: string; aisles: string[] }[]) {
+    return this.http.post<{ ok: true; teams: number }>(`${this.base}/inventory/counts/${countId}/assignments/aisles`, { teams });
   }
 
   // Supervisor / reconciliador
@@ -4200,6 +4210,8 @@ export interface InventoryAssignment {
   nombre: string | null;
   /** `[ICR.PB.2]` Tipos de ubicación reservados a este contador (`bodega`…). null = sin reserva o sin la migración. */
   reserved_classes?: string[] | null;
+  /** `[ICR.PB.8]` Los pasillos («TA») que este contador recibe primero. null = sin equipo o sin la migración. */
+  assigned_aisles?: string[] | null;
 }
 
 export interface InventoryCounterProgress {

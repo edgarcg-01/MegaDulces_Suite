@@ -12,6 +12,42 @@
 >
 > Útil para: recordar qué se validó, cuándo, qué problemas se encontraron, qué decisiones se tomaron en review.
 
+## 2026-12-24 — `[MS.9]` `[MSP.4]` `[MSH.4]` Mesa de Servicio: tres tarjetas del Tablero, al repo para que Edgar las apruebe
+
+Checkpoint de Sistemas, pedido por el usuario: documentar en un PR las tarjetas #35, #98 y #118 del Tablero PM para que
+Edgar las apruebe. Medido en pg-prod (sólo lectura, `system_identifier` verificado) el 2026-12-24.
+
+- **#98 → [`FASE_MS9`](FASES/FASE_MS9_SALIDAS_TIEMPO_Y_BITACORA.md), nueva.** Programar, inicio y fin en todas las
+  áreas, salidas a sucursal y la Bitácora de productividad de oficina, con un solo registro de tiempo: extender
+  `servicedesk.work_log` (D30, elegida por el usuario el 2026-12-22). Queda ⬜ y sin código: espera la firma de Edgar
+  con dueño y cierre (D3, D5) y sus decisiones (D6, D15, D20–D29, D31, D34; D35 va a Legal). Fila nueva en el estado
+  de las fases y `[MS.9]` en el tracker. HOY: 0 de 93 registros de tiempo con inicio y fin; 0 de 39 personas de
+  oficina con su productividad medida.
+- **#118 → `FASE_MSP` D8b.** El traslado de TI o Mantenimiento a Presupuestos funciona desde `[MSP.7]` (3 traslados, el
+  último el 2026-12-14). Falta que Edgar lo acepte. El cuello sigue siendo el dictamen: 13 solicitudes, 0 autorizadas,
+  12 abiertas sin dictamen (11 de más de 5 días) y 0 órdenes de servicio en la Mesa.
+- **#35 → `FASE_MSH` «Estado 2026-12-24» y `[MSH.4]` ⚠️.** La siembra de RH (PR #539) se cerró sin fusionar el
+  2026-11-25 y RH pidió su área el 2026-12-18. No hay área `rh`, hay 0 avisos de privacidad y las dos coordinadoras del
+  plan siguen sin sus llaves. Espera el «sí» de Edgar, que RH confirme quién coordina, y Legal.
+- **Corregido:** la fila de MS en el roadmap y la cabecera de `FASE_MS` decían «nada aplicado a prod», y la Mesa está en
+  uso desde el 2026-10-03 (11 áreas, 267 solicitudes de 68 personas). Además, el código MS.9 ya figuraba en el
+  post-MVP del 2026-10-01 («vínculo con inventario de equipos», nunca abierto): se anota en los dos lugares.
+
+**Lecciones.**
+- **Una tarjeta del Tablero tiene tope.** GitHub acepta hasta 65,536 caracteres en el cuerpo de un issue (cuenta
+  caracteres, no bytes: aceptó 66,333 bytes), y la #98 llegó a unos 64,900. Un plan que crece se pasa al doc de fase por
+  PR, y la tarjeta queda como resumen y enlace.
+- **Un dato viejo en el estado de las fases se propaga.** El plan de la Bitácora tomó de la fila de MS «nada aplicado a
+  prod» y armó sobre eso una decisión y una dependencia. La fila de una fase en uso se corrige en cuanto se detecta,
+  aunque el estado lo decida el PM.
+- **Un riesgo se mide antes de escribirlo.** La tarjeta decía que a `work_log` la leían «la ficha, los reportes y el
+  SLA». Medido, nada en la base depende de ella y el código la lee en 2 lugares. El riesgo exagerado inclinaba en contra
+  de la opción que se terminó eligiendo.
+- **Un total con mínimo de personas excluye a quien mira.** Con «mínimo 2» contando al jefe, el jefe y una persona más
+  dejarían ver a esa persona: basta restar lo propio (D33).
+- **Al pasar una tarjeta privada al repo público** se quitan nombres y cuentas, los hallazgos de seguridad abiertos de un
+  sistema vivo no se describen, y se busca si el código del item ya existía (`ONBOARDING.md` §8.0b, punto 143).
+
 ## 2026-12-23 — `[VAC.MAY.1]` El mayoreo del verificador sale de la misma vista que la etiquetera
 
 Checkpoint de Sistemas. Empezó con un reporte del mostrador: en el `70500` el mayoreo salía mal. Medido en pg-prod
@@ -39,7 +75,10 @@ nuevo, con una conexión de sólo lectura, sin levantar servidor.
     escalera. Sin él, un escaneo pasa de ~20 ms a 180–770 ms.
 - **Pruebas que cambiaron, con permiso** (ley 16): las de mayoreo de `kp.service.spec`, `kp-tasas-copia.spec` y
   `verificador-procedencia.spec`. Se reescribieron porque leen otra vista. Ninguna afloja lo que pedía.
-- **Abierto:**
+- **En prod, medido el 2026-12-24** (sólo lectura): Edgar fusionó el #882 el 2026-12-23 (merge `d507e8c3a`) y la
+  migración se aplicó cuatro minutos después (batch 1551), con el índice válido. `/api/health` sirve `53407e0a2`, que
+  lo contiene, y un escaneo tarda 12–37 ms. La pantalla de un mostrador no se miró (`[VAC.VISUAL]` ⏸️).
+- **Abierto** (a decisión de Edgar, en la tarjeta del repo privado del PM):
   - `label-compute.js` (`[VAC.D1.1]`, 81 pares);
   - `[CV.26]`;
   - los 14 productos sin mayoreo publicable, para Compras (`[VAC.MAY.2]`);
@@ -56,6 +95,9 @@ nuevo, con una conexión de sólo lectura, sin levantar servidor.
   ceros convertía una clave en otra (GOTCHAS §106).
 - **El costo de leer una vista se mide antes de cambiarle la fuente a un camino caliente.** La vista de la etiquetera
   servía para lotes; para un escaneo, sin índice, cuesta diez veces más. Se midió en prod antes del PR, no después.
+- **Una decisión escrita antes del merge se re-mide antes de publicarla.** La propuesta del `70500` pedía fusionar el
+  #882 y aplicar su migración; al ir a publicarla, un día después, las dos cosas ya estaban hechas. Se reescribió con
+  lo medido ese día.
 
 ## 2026-12-21 — `[VAC]` Los estados de la fase al día, y `[VAC.D1.1]` re-medido: la tabla ya no la llena un importer
 

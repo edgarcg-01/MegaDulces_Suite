@@ -248,7 +248,12 @@ git worktree remove .claude/worktrees/<tema> && git branch -D <tema>
   principal, y borrar un worktree con un enlace adentro ya destruyó las de todas las sesiones.
 - **Lo que no está commiteado es lo único que se pierde.** Commiteá seguido, aunque sea a mitad de la tarea.
 - **Mirá el CI por job, no el color general.** Uno de sus jobs puede estar en rojo y GitHub marcar «success».
-- **Quién abre y mergea.** Los devs abren su PR; Claude pide confirmación antes de cada push, PR o merge.
+- **Quién mergea.** Desde el 2026-12-29, cada dev mergea **su** PR cuando todos los jobs están en verde (menos
+  `Caja General · base real`). Si toca un archivo de [`CODEOWNERS`](.github/CODEOWNERS), espera la aprobación de Edgar. GitHub
+  todavía no lo exige: se cumple a mano. Claude pide confirmación antes de cada push, PR o merge.
+- **Mergear es desplegar.** Quien mergea se queda hasta ver su commit en `/api/health`. En veda no se mergea nada.
+- **Si algo salió mal**, se abre un PR que revierte el commit y pasa por el mismo CI. Si no puede esperar, se le avisa a Edgar.
+- **Migraciones:** las aplica Edgar en producción. Una pendiente puede frenar el despliegue de todos, así que se le avisa al abrir el PR.
 
 ### 8.0 Lo primero, una sola vez por máquina
 

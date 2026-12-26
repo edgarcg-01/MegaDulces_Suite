@@ -2,7 +2,7 @@ import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { test, expect, type Page } from '@playwright/test';
 import { claveDeLlave, codigoFirmado, mensajeDeCodigo } from '../../libs/contracts/src/pos/autorizacion-caja';
 import { PALETA, SUC, mx } from './apoyo/catalogo';
-import { abrirCaja, abrirTurno, aviso, contar, escanear, leerLibro, prepararCaja, sinFugas, teclear, total, type Sim } from './apoyo/simulador';
+import { abrirCaja, abrirTurno, aviso, contar, escanear, filas, leerLibro, prepararCaja, sinFugas, teclear, total, type Sim } from './apoyo/simulador';
 
 /**
  * `[PDV.QR]` DH — La encargada autoriza en la caja con el QR de su teléfono; el PIN es el respaldo. El teléfono es una llave
@@ -26,6 +26,7 @@ test.beforeEach(async ({ page, context }) => {
   sim.autoriza = (p) => ({ ok: true, id: p.id, metodo: p.codigo ? 'qr' : 'pin', username: 'ENCARGADA', nombre: 'Rosa Prueba' });
   await abrirCaja(page);
   await abrirTurno(page, { '500': 1 }, '$500.00');
+  sim.pedidas.length = 0; // la apertura también se autorizó: aquí se cuenta lo de cada prueba
 });
 
 /** El lector: tecla por tecla y Enter. */
@@ -39,7 +40,7 @@ async function pedirCancelar(page: Page) {
   await page.keyboard.press('Control+Delete');
   await expect(page.getByText('Pide supervisor')).toBeVisible();
   await page.keyboard.press('1');
-  await expect(page.getByText('La encargada pasa el QR de su teléfono por el lector.')).toBeVisible();
+  await expect(page.getByText('Quien autoriza pasa el QR de su teléfono por el lector.')).toBeVisible();
 }
 const ultimo = async (page: Page) => (await leerLibro(page)).at(-1)!;
 
@@ -62,7 +63,7 @@ test('NEGATIVA: un código rechazado no hace nada, dice por qué, y el siguiente
   await lector(page, codigo());
   await expect(aviso(page)).toHaveText('Ese código ya venció. Pasa el que está ahora en el teléfono.');
   await expect(page.getByText('Pide supervisor')).toBeVisible();
-  await expect(total(page)).toHaveText(mx(7.5));
+  expect(await filas(page)).toHaveLength(1); // el panel tapa el total: el renglón sigue en el ticket
   expect((await ultimo(page)).kind).toBe('turno_abierto');
   sim.autoriza = bueno;
   await lector(page, codigo());
@@ -83,6 +84,7 @@ test('sin conexión, la caja comprueba la firma sola; el mismo código no pasa d
   await expect(aviso(page)).toHaveText('Ese código ya se usó. Espera el siguiente en el teléfono.');
   await lector(page, codigo(Date.now() - 120_000));
   await expect(aviso(page)).toContainText('Ese código ya venció.');
+  await page.keyboard.press('Escape');
   await expect(total(page)).toHaveText(mx(7.5));
 });
 

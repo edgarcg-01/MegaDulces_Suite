@@ -18,7 +18,7 @@ let sim: Sim | undefined;
 test.afterEach(() => sinFugas(sim));
 
 test.describe('Caso 1 · sucursal y apertura de turno', () => {
-  test('sin sucursal en la ficha: la elige, la registra y el fondo contado por pieza queda en el libro', async ({ page, context }) => {
+  test('sin sucursal en la ficha: la elige y la registra, pero sólo ve la caja', async ({ page, context }) => {
     sim = await prepararCaja(page, context);
     await abrirCaja(page, { elegir: false });
     // Sin sucursal elegida no hay catálogo ni turno: lo dice.
@@ -30,21 +30,33 @@ test.describe('Caso 1 · sucursal y apertura de turno', () => {
     await expect(page.getByText('Caja sin registrar')).toBeVisible();
     await registrarCaja(page);
     expect(sim.registros).toEqual([{ device_id: expect.any(String), warehouse_code: SUC, label: 'Caja 1' }]);
+    await expect(page.getByText('Con tu usuario sólo se ve la caja')).toBeVisible();
+    await escanear(page, PALETA.clave);
+    await expect(page.getByText('Abrir turno · cuenta el fondo que recibes')).toHaveCount(0);
+    expect(await leerLibro(page)).toEqual([]);
+  });
 
+  test('el fondo se cuenta por pieza, lo confirma la encargada y queda en el libro', async ({ page, context }) => {
+    sim = await prepararCaja(page, context, { sucursalPropia: SUC });
+    await abrirCaja(page);
+    await expect(page.getByText('Esta caja no está registrada')).toBeVisible();
+    await registrarCaja(page);
     // Conteo: cada denominación muestra piezas = importe, y la suma la hace la caja.
     await expect(page.getByText('Abrir turno · cuenta el fondo que recibes')).toBeVisible();
     await contar(page, FONDO, false);
     await expect(page.locator('.cj-den', { hasText: '$500' }).first()).toContainText('2 = $1,000.00');
     await expect(page.locator('.cj-fila', { hasText: 'Fondo contado' })).toContainText(FONDO_TXT);
-    await expect(page.getByText('Enter abre el turno con este fondo.')).toBeVisible();
+    await expect(page.getByText('Quien autoriza pasa el QR de su teléfono por el lector.')).toBeVisible();
     await page.keyboard.press('Enter');
+    await expect(aviso(page)).toContainText('Quien autoriza confirma el fondo');
+    await teclear(page, '482915', 'Enter');
     await expect(page.getByText(`Turno abierto con ${FONDO_TXT} de fondo. Escanea el primer producto.`)).toBeVisible();
 
     const libro = await leerLibro(page);
     // Abrir el turno manda abrir la gaveta; aquí no hay gaveta conectada, así que sólo queda el turno.
     expect(tipos(libro)).toEqual(['turno_abierto']);
-    expect(libro[0]).toMatchObject({ seq: 1, prev_hash: null, warehouse_code: SUC, actor: CAJERA_MAYUS });
-    expect(libro[0].payload).toMatchObject({ practica: true, moneda: 'MXN', fondo: 1602, denominations: { '500': 2, '100': 5, '10': 10, '0.5': 4 } });
+    expect(libro[0]).toMatchObject({ seq: 1, prev_hash: null, warehouse_code: SUC, actor: CAJERA_MAYUS, authorized_by: 'ENCARGADA' });
+    expect(libro[0].payload).toMatchObject({ practica: true, autorizacion: 'pin', moneda: 'MXN', fondo: 1602, denominations: { '500': 2, '100': 5, '10': 10, '0.5': 4 } });
     // Subió a la central con su huella (la central de la prueba la recalcula).
     await expect.poll(() => sim!.central.size).toBe(1);
   });

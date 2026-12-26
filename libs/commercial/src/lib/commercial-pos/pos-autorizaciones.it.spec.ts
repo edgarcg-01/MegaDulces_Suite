@@ -87,6 +87,14 @@ suite('[PDV.QR] autorizar en la caja, como app_runtime (transacción revertida)'
     expect(await motivo(pide({ codigo: codigo(TEL_ANA) }))).toBe('ok'); // el control: el siguiente código sí
   });
 
+  it('[PDV.SIM] la base acepta la apertura y el corte; un acto que no existe, no', async () => {
+    const inserta = (act: string) => falla((sp) => sp.raw(
+      `INSERT INTO commercial.pos_approvals (tenant_id, id, warehouse_code, act, method, asked_by, ok, reason) VALUES (?, ?, 'IT', ?, 'pin', ?, false, 'pin_malo')`, [M, randomUUID(), act, CAJERA.userId]));
+    expect(await inserta('apertura')).toBeNull();
+    expect(await inserta('corte')).toBeNull();
+    expect((await inserta('regalar'))?.code).toBe('23514');
+  });
+
   it('NEGATIVA: vencido, adelantado, alterado, sin permiso o de la misma persona no autoriza', async () => {
     await registrarTelefono(trx, SIN, TEL_SIN.publica, 'iPhone');
     expect(await motivo(pide({ codigo: codigo(TEL_ANA, AHORA - 61_000) }))).toBe('vencido');

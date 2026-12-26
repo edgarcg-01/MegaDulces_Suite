@@ -11,11 +11,12 @@ import { TextareaModule } from 'primeng/textarea';
 import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
+import { ManualLinkComponent } from '../../../shared/components/manual-link/manual-link.component';
 import { SegmentedComponent, SegOption } from '../../../shared/components/segmented/segmented.component';
 import { dia, motivoComisiones, ordenarFilas } from './comisiones-comun';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
-import { COMISIONES_TABS } from './comisiones-tabs';
+import { tabsDeComisiones } from './comisiones-tabs';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import {
@@ -52,7 +53,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 @Component({
   selector: 'app-comercial-comisiones-objetivo',
   standalone: true,
-  imports: [PageTabsComponent, ContextHelpComponent, SegmentedComponent, FormsModule, LoadStateComponent, FreshnessPillComponent, TableModule, ButtonModule, DialogModule, SelectModule, DatePickerModule, InputNumberModule, CheckboxModule, TextareaModule, ToastModule],
+  imports: [PageTabsComponent, ContextHelpComponent, ManualLinkComponent, SegmentedComponent, FormsModule, LoadStateComponent, FreshnessPillComponent, TableModule, ButtonModule, DialogModule, SelectModule, DatePickerModule, InputNumberModule, CheckboxModule, TextareaModule, ToastModule],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -62,7 +63,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
       <app-page-tabs [tabs]="tabsComisiones" variant="underline" ariaLabel="Secciones de comisiones" />
       <header class="cm-head">
         <div>
-          <h1>Bono por objetivo · {{ nombreMes() }}</h1>
+          <h1>Bono del mes · {{ nombreMes() }}</h1>
           <p class="cm-sub">Qué criterios cumplió cada ruta en el mes. Todavía no se paga con la comisión.</p>
         </div>
         <div class="cm-head-der">
@@ -71,14 +72,15 @@ import { PermissionsService } from '../../../core/services/permissions.service';
           @if (data(); as d) {
             <app-freshness-pill measures="data" [since]="d.fuente_hasta" label="Venta medida" [staleAfterSec]="172800" />
           }
+          <app-manual-link manual="comisiones" titulo="Bono del mes" ancla="paso-19" />
           <app-context-help topic="comisiones-rd" />
         </div>
       </header>
 
       <app-load-state
-        [loading]="cargando()" [error]="errCarga()" (retry)="cargar()" errorTitle="No se pudo leer el bono por objetivo"
+        [loading]="cargando()" [error]="errCarga()" (retry)="cargar()" errorTitle="No se pudo leer el bono del mes"
         [isEmpty]="!data()?.config?.criterios?.length" [skeletonRows]="6"
-        emptyIcon="pi-flag" emptyTitle="El bono por objetivo no tiene criterios"
+        emptyIcon="pi-flag" emptyTitle="El bono del mes no tiene criterios"
         emptyHint="Sin criterios no hay contra qué medir a las rutas.">
 
         @if (data(); as d) {
@@ -246,7 +248,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 export class ComercialComisionesObjetivoComponent {
   /** La tira del sub-módulo: sin ella la pantalla es un callejón sin salida. */
   readonly tabsRD = RUTA_DIRECTA_TABS;
-  readonly tabsComisiones = COMISIONES_TABS;
+  readonly tabsComisiones = tabsDeComisiones('/comercial/comisiones/objetivo');
   readonly nombrePropio = nombrePropio;
   private readonly svc = inject(ComercialService);
   private readonly perms = inject(PermissionsService);
@@ -318,7 +320,7 @@ export class ComercialComisionesObjetivoComponent {
     this.svc.objetivoResultado(this.anio(), this.mes()).subscribe({
       next: (d) => { this.data.set(d); this.cargando.set(false); },
       // Error no es vacío: «no tiene criterios» es una afirmación sobre el bono, no sobre la red.
-      error: (e) => { this.data.set(null); this.errCarga.set(motivoComisiones(e, 'leer el bono por objetivo')); this.cargando.set(false); },
+      error: (e) => { this.data.set(null); this.errCarga.set(motivoComisiones(e, 'leer el bono del mes')); this.cargando.set(false); },
     });
   }
 

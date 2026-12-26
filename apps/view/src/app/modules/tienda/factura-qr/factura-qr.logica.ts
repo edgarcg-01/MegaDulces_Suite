@@ -104,7 +104,7 @@ export function faltaParaEnviar(paso: PasoFactura, c: Captura, aviso: boolean, g
 export function textoRecibido(r: Extract<PedidoFacturaQrResp, { estado: 'recibido' }>, sucursal: string): string {
   const aNombre = r.a_nombre_de === 'cliente_del_ticket' ? 'a nombre del cliente registrado en tu compra'
     : r.a_nombre_de === 'rfc_conocido' ? 'con los datos que ya teníamos de ese RFC' : 'con los datos que escribiste';
-  if (r.practica) return `Solicitud de práctica recibida, ${aNombre}. No se va a facturar.`;
+  if (r.practica) return `Solicitud de simulación recibida, ${aNombre}. No se va a facturar.`;
   return `Recibimos tu solicitud, ${aNombre}. La sucursal ${sucursal} hará tu factura.`;
 }
 

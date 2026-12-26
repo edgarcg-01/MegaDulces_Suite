@@ -12,7 +12,7 @@ import { AuthService } from '../../../core/services/auth.service';
 import type { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.guard';
 import { esCeroTecleado, unidadParaEnviar } from '../components/cantidad-contada.logic';
 import {
-  agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, paradas, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
+  agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, noEsRepetido, paradas, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
   avisoSinEquivalencia, sinTareasEnPalabras, textoDeHecho, unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
   borrarRespuesta, guardarRespuesta, leerRespuesta, seGuardaYSeReintenta, textoDeLaGuardada,
   type RespuestaGuardada, type VistoEnPantalla,
@@ -103,6 +103,7 @@ import {
               <h2 class="rc-producto">Nivel declarado vacío</h2>
             }
             <p class="rc-instruccion">{{ texto(t) }}</p>
+            @if (noEsRepetido(t); as n) { <p class="rc-no-repetido">{{ n }}</p> }
             @if (aviso(t); as a) { <p class="rc-aviso rc-aviso--atencion" role="note">{{ a }}</p> }
           </section>
 
@@ -121,7 +122,7 @@ import {
             <!-- [ICR.R2a] La cantidad contada: la misma pieza que Contar, con la unidad en botones y su equivalente. -->
             <!-- [ICR.RD13] Todas las unidades (Edgar, 2026-12-21); la que no tiene equivalencia lo dice bajo el campo. -->
             <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDe(t, unidad())" [unidades]="unidades()" claseDelCampo="rc-num" [maximoDeBotones]="6" [nombreCompleto]="true"
-                                  [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null)"
+                                  [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null); confirmarNoHay.set(false)"
                                   [unidad]="unidad()" (unidadChange)="unidad.set($event); error.set(null)" (listo)="listo()" [invalido]="!!errorCantidad()" describedBy="rc-error"
                                   [conNoHay]="true" [noHayDeshabilitado]="enviando()" (noHay)="noHay()">
               @if (sinEquivalencia(); as a) { <p class="rc-aviso rc-aviso--atencion" role="note">{{ a }}</p> }
@@ -187,6 +188,15 @@ import {
               <button pButton type="button" class="rc-listo" [disabled]="enviando()" [loading]="enviando()" (click)="enviarGuardadaAhora()">
                 <span class="p-button-label">Enviar ahora</span>
               </button>
+            </div>
+          } @else if (confirmarNoHay()) {
+            <!-- [ICR.FL.RD1] Un recuento enviado ya no se cambia: el «No hay» tocado por error se deshace aquí, antes de salir. -->
+            <div class="rc-barra">
+              <div class="rc-confirmar" role="alert">
+                <p>Vas a anotar que <b>no hay</b>{{ dondeNoHay(t) }}.</p>
+                <button pButton type="button" [disabled]="enviando()" [loading]="enviando()" (click)="mandarNoHay()"><span class="p-button-label">Sí, no hay</span></button>
+                <button pButton type="button" severity="secondary" [outlined]="true" [disabled]="enviando()" (click)="deshacerNoHay()"><span class="p-button-label">Deshacer</span></button>
+              </div>
             </div>
           } @else {
           <div class="rc-barra">
@@ -279,6 +289,7 @@ import {
     .rc-parada--primera { font-size: var(--fs-h2); font-weight: 700; }
     .rc-sin-lugar { margin: 0; font-size: var(--fs-body); color: var(--text-muted); }
     .rc-instruccion { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); color: var(--text-muted); }
+    .rc-no-repetido { margin: var(--sp-2) 0 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text-main); }
     .rc-aviso { margin: var(--sp-2) 0 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); font-size: var(--fs-sm); }
     .rc-aviso--atencion { background: var(--warn-soft-bg); color: var(--warn-soft-fg); border: 1px solid var(--warn-border); }
     .rc-campo { display: flex; flex-direction: column; gap: var(--sp-1); }
@@ -367,6 +378,8 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   readonly vistos = signal<VistoEnPantalla[]>([]);
   /** Un barrido sin nada anotado pide un segundo toque: «no vi nada» se confirma, no se manda por accidente. */
   readonly confirmarVacio = signal(false);
+  /** `[ICR.FL.RD1]` Se tocó «No hay» y todavía no se manda: se confirma o se deshace. */
+  readonly confirmarNoHay = signal(false);
   /** `[EA.1.5]` «Soltar» con algo escrito pide confirmar: un toque al lado de «Listo» no borra el trabajo. */
   readonly confirmarSoltar = signal(false);
   /** `[EA.1.5]` La unidad del producto elegido en el barrido (la nativa, en la que el servidor guarda el número). */
@@ -390,6 +403,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   /** `[ICR.13+13.E12]` A dónde ir, ya en palabras del cartel («TE04 · nivel 8»). */
   readonly lugares = paradas;
   readonly texto = instruccion;
+  readonly noEsRepetido = noEsRepetido;
   readonly aviso = avisoDeUnidad;
   readonly preguntaDe = pregunta;
 
@@ -540,12 +554,33 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     this.enviar(id, t.tarea_id, dto);
   }
 
-  /** ⭐ `[ICR.R2d]` (D16) «No hay»: la tarea queda hecha con 0 y con su marca. No en el barrido (pide «vistos»). */
+  /**
+   * ⭐ `[ICR.R2d]` (D16) «No hay»: la tarea queda hecha con 0 y con su marca. No en el barrido (pide «vistos»).
+   * `[ICR.FL.RD1]` (Edgar, 2026-12-24) El primer toque no manda nada: pregunta, y se puede deshacer.
+   */
   noHay(): void {
     const t = this.tarea();
+    if (!t || !this.folioId() || this.enviando() || t.pide === 'vistos') return;
+    this.error.set(null);
+    this.confirmarNoHay.set(true);
+  }
+
+  mandarNoHay(): void {
+    const t = this.tarea();
     const id = this.folioId();
-    if (!t || !id || this.enviando() || t.pide === 'vistos') return;
+    if (!t || !id || this.enviando() || !this.confirmarNoHay()) return;
     this.enviar(id, t.tarea_id, { none_found: true });
+  }
+
+  deshacerNoHay(): void {
+    this.confirmarNoHay.set(false);
+    setTimeout(() => this.campo?.enfocar());
+  }
+
+  /** « en TC06 · nivel 2», el lugar de la tarea; sin lugar, nada. */
+  dondeNoHay(t: TareaCiega13): string {
+    const lugar = paradas(t)[0];
+    return lugar ? ` en ${lugar}` : '';
   }
 
   /** ⛔ Idempotencia visual: `enviando` se prende ANTES de la llamada; un doble toque no envía dos veces. */
@@ -702,7 +737,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
 
   /** `[EA.1.5]` Hay algo escrito en la tarea que todavía no se envió. */
   private hayTrabajo(): boolean {
-    return !!String(this.cantidad() ?? '').trim() || this.vistos().length > 0 || !!this.elegido() || !!String(this.cantidadVisto() ?? '').trim();
+    return this.confirmarNoHay() || !!String(this.cantidad() ?? '').trim() || this.vistos().length > 0 || !!this.elegido() || !!String(this.cantidadVisto() ?? '').trim();
   }
 
   private uid(): string | null {
@@ -717,6 +752,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     const uid = this.uid();
     this.guardadaEnTelefono.set(!!uid && guardarRespuesta(uid, r));
     this.guardada.set(r);
+    this.confirmarNoHay.set(false);
     this.error.set(null);
     this.programarReintento();
   }
@@ -753,6 +789,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     this.cantidadVisto.set('');
     this.confirmarVacio.set(false);
     this.confirmarSoltar.set(false);
+    this.confirmarNoHay.set(false);
     this.nivelId.set(null);
   }
 }

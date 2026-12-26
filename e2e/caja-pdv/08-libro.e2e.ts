@@ -67,7 +67,7 @@ test('una jornada: 13 actos en orden, todos en la central con su huella y su cad
     const { destino: _local, ...ev } = e;
     expect(e.hash, `huella del seq ${e.seq}`).toBe(huellaDe(ev));
     expect(e.prev_hash).toBe(i === 0 ? null : libro[i - 1].hash);
-    expect(e.payload.practica, 'todo acto de la caja de práctica lo dice').toBe(true);
+    expect(e.payload.practica, 'todo acto simulado lo dice').toBe(true);
   }
   // Todo subió a la central, por el endpoint de lotes de ESTE equipo, y el equipo lo sabe. Observación medida: el último
   // acto (turno_cerrado) se anota mientras sube el corte, y `subir()` no arranca otra subida encima: sale en la vuelta

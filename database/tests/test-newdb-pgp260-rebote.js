@@ -259,6 +259,50 @@ const rechazo = async (p) => { try { await p; return null; } catch (e) { return 
       const movL = await s.reprogram(L.id, '2099-03-17', 'pago_devuelto', undefined, 'prueba_pgp260', '2099-03-14');
       ok(vL.cuenta_cancelada === true && vL.devolucion?.causa === null && movL.cuenta_destino_quitada === true && (await fila({ id: movL.id })).destination_account_text === null,
         '16. «CUENTA CANCELADA» en otro formato: la vista lo avisa y el pago movido va sin cuenta destino');
+
+      // ── R1.1: el importe volvió a salir. «Hoy» es después de la salida; sin eso la ventana (hasta hoy) está vacía.
+      const HOY = '2099-03-20';
+      const { cuenta2, edo2 } = await como(async () => {
+        const c2 = (await trx('finance.bank_accounts').insert({ tenant_id: T, bank: 'BBVA', account_label: 'PRUEBA-260-B', kind: 'bank' }).returning('*'))[0];
+        return { cuenta2: c2, edo2: (await trx('finance.bank_statements').insert({ tenant_id: T, bank_account_id: c2.id, period: '2099-03' }).returning('*'))[0] };
+      });
+      const enLaOtra = async (fecha, importe, concepto) => (await trx('finance.bank_movements').insert({
+        tenant_id: T, bank_account_id: cuenta2.id, statement_id: edo2.id, movement_date: fecha, amount_out: importe, amount_in: 0, concept: concepto,
+        client_uuid: `pgp260b-${Date.now()}-${n++}` }).returning('*'))[0];
+
+      // 17. Reenviado el mismo día desde otra cuenta, con su X-D-26 ya cancelado (el caso del 11-dic).
+      const M = await como(async () => { await doc('0026018', 'C'); const p = await devuelto('0000000088', 1110, '0026018'); await enLaOtra('2099-03-10', 1110, 'PROVEEDOR/GUIA:0000001'); return p; });
+      const vM = await s.vistaDelRebote(M.id, HOY);
+      const reM = await rechazo(s.fail(M.id, 'Rebotó', 'prueba_pgp260', undefined, HOY));
+      ok(vM.puede === false && /volvió a salir el 10 de marzo \(BBVA PRUEBA-260-B, \$1,110\.00\)/.test(vM.motivo_no ?? '') && /volver a capturar/.test(vM.motivo_no ?? '')
+        && reM === vM.motivo_no && (await fila(M)).status === 'executed' && (await hist(M)).length === 0,
+        `17. ⛔ reenviado desde otra cuenta: no se marca, la factura no queda libre, y dice que falta capturarlo en Kepler (${reM})`);
+
+      // 18. Lo mismo con el X-D-26 vivo: no pide cancelarlo.
+      await como(() => trx('kepler_ods.kdm1').where({ sucursal: '00', c6: '0026018', c10: PROV }).update({ c43: 'N' }));
+      const vivo18 = (await s.vistaDelRebote(M.id, HOY)).motivo_no ?? '';
+      ok(/X-D-26 XD2601-0026018 de CEDIS sigue vivo en Kepler: no lo canceles sin volver a capturarlo/.test(vivo18) && !/Cancélalo primero/.test(vivo18), `18. ⛔ con el X-D-26 vivo no pide sólo cancelarlo (${vivo18})`);
+
+      // 19. Una persona sabe que esa salida es de otro pago: sigue, y queda en la bitácora con lo que se vio.
+      await como(() => trx('kepler_ods.kdm1').where({ sucursal: '00', c6: '0026018', c10: PROV }).update({ c43: 'C' }));
+      const corto = await rechazo(s.fail(M.id, 'Rebotó', 'prueba_pgp260', 'es otro', HOY));
+      await s.fail(M.id, 'Rebotó', 'prueba_pgp260', 'esa salida pagó la factura de otro proveedor', HOY);
+      const det19 = (await hist(M))[0]?.detail; const d19 = typeof det19 === 'string' ? JSON.parse(det19) : det19;
+      ok(/volvió a salir/.test(corto ?? '') && (await fila(M)).status === 'failed' && d19?.aunque_salio?.motivo_de_la_persona === 'esa salida pagó la factura de otro proveedor'
+        && Number(d19?.aunque_salio?.salida?.importe) === 1110, '19. con el porqué (10 letras o más) sí se marca, y la bitácora guarda la otra salida y el motivo');
+
+      // 20. Control: la otra salida ya es la prueba de otro pago.
+      const N20 = await como(async () => { await doc('0026020', 'C'); const p = await devuelto('0000000099', 2220, '0026020'); await pagado(await enLaOtra('2099-03-10', 2220, 'OTRO PROVEEDOR'), '0026021', 2220); return p; });
+      ok((await s.vistaDelRebote(N20.id, HOY)).puede === true, '20. control: si la otra salida ya prueba otro pago, se puede marcar');
+
+      // 21. El reenvío del mismo día desde la MISMA cuenta, antes de marcar: la devolución no lo tapa.
+      const O21 = await como(async () => { await doc('0026022', 'C'); const p = await devuelto('0000000101', 3330, '0026022'); await mov('2099-03-10', 3330, 0, 'SPEI ENVIADO BBVA/0000000102 012 0100399'); return p; });
+      const v21 = await s.vistaDelRebote(O21.id, HOY);
+      ok(v21.puede === false && /volvió a salir/.test(v21.motivo_no ?? ''), `21. ⛔ reenviado el mismo día desde la misma cuenta: tampoco se marca (${(v21.motivo_no ?? '').slice(0, 70)})`);
+
+      // 22. Control: una salida de otro importe no cuenta.
+      const Q22 = await como(async () => { await doc('0026023', 'C'); const p = await devuelto('0000000103', 4440, '0026023'); await enLaOtra('2099-03-10', 4442, 'PROVEEDOR'); return p; });
+      ok((await s.vistaDelRebote(Q22.id, HOY)).puede === true, '22. control: con una salida de otro importe, se puede marcar');
       throw ROLLBACK;
     });
   } catch (e) {

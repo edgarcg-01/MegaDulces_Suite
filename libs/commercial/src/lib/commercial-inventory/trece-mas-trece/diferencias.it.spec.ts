@@ -210,6 +210,14 @@ suite('[ICR.RD1b] el conteo y reconteo de diferencias (Postgres real, transacci�
   it('4 · la hora de corte cancela el reconteo vivo con su motivo y manda el producto a Prevención', async () => {
     const s = await rec('r1').siguiente(folio);
     expect(s).toMatchObject({ estado: 'asignada', tarea: { tarea_id: tareaP1, tipo: 'diferencia', pide: 'cantidad', nivel: { codigo: 'TA011' } } });
+    // `[ICR.FL.RD2]` r1 no contó P1 en TA011: el aviso «no es repetido» es cierto. A quien sí lo contó no se le dice.
+    expect(s.tarea!.counted_by_me).toBe(false);
+    const contoP1 = (await tareas('diferencia'))[0].excluded_user_ids[0];
+    await trx.raw('SAVEPOINT rd2_suyo');
+    await trx('commercial.inventory_count_recounts').where({ id: tareaP1 }).update({ excluded_user_ids: [], taken_by: contoP1 });
+    const suya = await rec(Object.keys(U).find((k) => (U as Record<string, string>)[k] === contoP1) as never).siguiente(folio);
+    expect(suya).toMatchObject({ estado: 'ya_era_tuya', tarea: { tarea_id: tareaP1, counted_by_me: true } });
+    await trx.raw('ROLLBACK TO SAVEPOINT rd2_suyo');
     await trx.raw('SAVEPOINT rd1b_corte');
     await trx.raw(`UPDATE commercial.inventory_counts SET recount_cutoff_at = clock_timestamp(), recount_cutoff_by = ? WHERE id = ?`, [U.s1, folio]);
     const r = await tk.run((x) => reconciliar13(x, folio, U.s1));

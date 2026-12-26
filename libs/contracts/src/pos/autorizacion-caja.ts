@@ -34,7 +34,7 @@ const LARGO_FIRMA = 103;
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
 /** Lo que se le pide a quien supervisa. */
-export const ACTOS_AUTORIZABLES = ['quitar', 'bajar', 'cancelar', 'devolver', 'retiro'] as const;
+export const ACTOS_AUTORIZABLES = ['quitar', 'bajar', 'cancelar', 'devolver', 'retiro', 'apertura', 'corte'] as const;
 export type ActoAutorizable = (typeof ACTOS_AUTORIZABLES)[number];
 
 export function aBase32(b: Uint8Array): string {

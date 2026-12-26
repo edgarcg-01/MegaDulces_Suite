@@ -34,6 +34,7 @@ import {
   textoLlego, textoPorque, totalVenta,
   type FiltroLlego, type FilaProductoTemporada, type LlegoTemporada,
 } from '../temporadas-productos';
+import { ofreceEnCurso as hayEnCurso } from '../temporadas-en-curso';
 
 const MOMENTO: Record<MomentoTemporada, string> = { por_iniciar: 'Por iniciar', en_venta: 'En venta', terminada: 'Terminada' };
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
@@ -174,6 +175,13 @@ interface FilaCalendario {
                 <td role="cell" data-label="Acciones">
                   <div class="tp-acc">
                     @if (x.f) {
+                      <!-- [PQ.97] La temporada que se vende (y su remate, hasta que acaba la cola): cómo va, qué falta y qué sobra. -->
+                      @if (ofreceEnCurso(x.f)) {
+                        <button pButton type="button" class="p-button-sm p-button-outlined p-button-secondary" (click)="abrirEnCurso(x.f.id)"
+                                [attr.aria-label]="'Ver avance de ' + x.t.name + ' ' + x.f.year + ': lo que falta, lo que sobra y el remate'">
+                          <span class="p-button-label">Ver avance</span>
+                        </button>
+                      }
                       <!-- Neutros a proposito (T6): con 7 filas, el naranja en cada una no distinguia nada. -->
                       <button pButton type="button" class="p-button-sm p-button-outlined p-button-secondary" (click)="abrirProductos(x.f.id)"
                               [attr.aria-label]="'Ver los productos de ' + x.t.name + ' ' + x.f.year">
@@ -709,6 +717,15 @@ export class ComprasTemporadasComponent implements OnInit {
   // ── Navegación ──────────────────────────────────────────────────────────────────────────────
   abrirProductos(seasonDateId: string): void {
     void this.router.navigate([], { relativeTo: this.route, queryParams: { fecha: seasonDateId, como: null, q: null }, queryParamsHandling: 'merge' });
+  }
+
+  /** [PQ.97] Mientras se vende y hasta que acaba su cola (D14). */
+  ofreceEnCurso(f: FechasTemporada): boolean {
+    return hayEnCurso(f, this.vista()?.hoy ?? '');
+  }
+
+  abrirEnCurso(seasonDateId: string): void {
+    void this.router.navigate(['/compras/temporadas/en-curso'], { queryParams: { fecha: seasonDateId } });
   }
 
   volverAlCalendario(): void {

@@ -122,7 +122,7 @@ describe('[PDV.VAL] R1d la página de la factura por QR', () => {
     expect(r.request.body).toEqual({ aviso_aceptado: true, registrar: true, celular: '3531234567', rfc: MORAL, razon_social: 'Abarrotes de Prueba', regimen_fiscal: '601', uso_cfdi: 'G03', codigo_postal: '59000' });
     r.flush({ estado: 'recibido', a_nombre_de: 'datos_escritos', practica: true });
     await pinta();
-    expect(texto()).toContain('Solicitud de práctica recibida');
+    expect(texto()).toContain('Solicitud de simulación recibida');
     expect(JSON.parse(localStorage.getItem(LLAVE_RECORDAR)!).rfc).toBe(MORAL);
     expect(texto()).toContain('La sucursal confirmará tu registro para tus próximas compras.');
   });

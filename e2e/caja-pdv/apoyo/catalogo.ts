@@ -54,7 +54,7 @@ export const SERVILLETA: Producto = {
 
 export const PRODUCTOS = [PALETA, CHICLE, CACAHUATE, AGUA, SERVILLETA];
 
-/** Un renglón del respaldo en el formato compacto del contrato (`VerificadorSnapshotItem`, formato 6). */
+/** Un renglón del respaldo en el formato compacto del contrato (`VerificadorSnapshotItem`, formato 7). */
 function item(p: Producto) {
   return {
     c: p.clave,
@@ -64,14 +64,14 @@ function item(p: Producto) {
     u: p.unidades.map((x) => ({ u: x.u, p: x.precio, s: cent(x.precio / (1 + p.iva / 100) / (1 + p.ieps / 100)), f: x.factor })),
     m: (p.mayoreo ?? []).map((t) => ({
       e: 'mayoreo', d: t.desde, w: 'piezas', p: t.precio, au: cent(p.unidades[0].precio - t.precio),
-      am: cent((p.unidades[0].precio - t.precio) * t.desde), pc: 12, r: 0 as const, a: 0 as const, um: 'c/u',
+      am: cent((p.unidades[0].precio - t.precio) * t.desde), pc: 12, r: 0 as const, a: 0 as const, um: 'c/u', un: p.unidades[0].u,
     })),
     t: [p.iva, p.ieps] as [number, number],
   };
 }
 
 export function copiaDePrecios(generado: string) {
-  return { v: 6, total: PRODUCTOS.length, sucursal: SUC, generado, productos: PRODUCTOS.map(item), pr: [] as string[] };
+  return { v: 7, total: PRODUCTOS.length, sucursal: SUC, generado, productos: PRODUCTOS.map(item), pr: [] as string[] };
 }
 
 /** Los clientes dados de alta (`GET commercial/pos/customers`). */

@@ -22,13 +22,13 @@
  * la factura entera y `ck_pai_discount_consistency` lo ata a su renglón): se dice a cuánto dejar la transferencia.
  */
 
-import { MAX_TRANSFERENCIAS_POR_PAGO } from '@megadulces/contracts';
+import { MAX_PARTES_POR_PAGO } from '@megadulces/contracts';
 
 /**
  * Hasta cuántas transferencias se parte un pago. Medido desde agosto: una factura de proveedor llegó a 5 X-D-26 el mismo día.
- * `[PGP.221]` Vive en `@megadulces/contracts` (la pantalla lo usa al partir sola por el tope del banco).
+ * `[PGP.234.1]` La nómina necesita 20 o más (un cheque, una parte): el máximo vive en `@megadulces/contracts` y la pantalla usa el mismo.
  */
-export const MAX_TRANSFERENCIAS = MAX_TRANSFERENCIAS_POR_PAGO;
+export const MAX_TRANSFERENCIAS = MAX_PARTES_POR_PAGO;
 
 /** La bitácora del pago (`finance.payment_allocation_history.event`): en el original y en cada parte nueva. */
 export const EVENTO_PARTIDO_EN_TRANSFERENCIAS = 'partido_en_transferencias';

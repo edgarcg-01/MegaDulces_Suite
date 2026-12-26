@@ -88,11 +88,54 @@ puntero, pero la prueba debe abrir la hoja sin ratón. Dueño de los 🟠 y 🟡
 > completo, el SKU, la marca y «¿La caja trae 24 piezas? · No»; la cuenta ya no se repite; «¿No es este?» en la
 > tarjeta); D3, D4, D6, D10 (el siguiente paso más grande, «Terminé» dice cuántos niveles faltan, el campo sin texto
 > cortado, la barra en neutro); S1, S2, S3, S4 (los sellos primero, «Nada atorado», el avance sin rojo, cada sello con
-> sus productos y su hora) y M1 (la prueba del reparto por pasillo, 3 de 3, con su negativa). **No hecho:** C5 y C9
-> (las siglas «pza, cja» son decisión de Edgar del 2-dic: no se cambian sin su firma), C8, D1, D2, D5, D7, D8, S5–S10,
-> R6 (guardar el motivo del rechazo) y R7 (el capitán resuelve los no reconocidos). Medido en el navegador contra el
+> sus productos y su hora) y M1 (la prueba del reparto por pasillo, 3 de 3, con su negativa). **No hecho:** C5, C9 y D8
+> (las siglas «pza, cja» son decisión de Edgar del 2-dic: no se cambian sin su firma), y RD1 (confirmar «No hay» en Recontar: cambia una prueba que ya existe). Medido en el navegador contra el
 > bundle de `main` y con los cambios: ningún rojo nuevo y 7 menos (el nombre recortado). La lista de sellos no se
 > miró en el navegador (ninguna e2e la arma): sólo sus pruebas de componente.
+>
+> **Segunda tanda, 2026-12-24** (Edgar: *«necesito que todas estén listas hoy en prod»*): D1, D2, D5 (un solo «Deshacer»
+> por captura, un solo conteo, el nivel actual sin palomita); S6 (lo que dijo el corte sigue a la vista); S10; R6a (cada
+> captura rechazada guarda su código y su motivo en `commercial.inventory_capture_rejections`; no ve lo que rechaza un
+> permiso o una sesión vencida); R7 (los códigos sin nombre salen en el panel durante el conteo); M4 del anexo de
+> pre-captura (cuánta gente hay en cada pasillo) y el panel del recuento de diferencias rehecho: «Atiende ahora» junta lo
+> detenido con su botón, y el acta, las personas y los anaqueles quedan plegados con su resumen. El 13+13 anterior
+> conserva su panel. Diez controles negativos en rojo.
+>
+> **Tercera tanda, 2026-12-24:** D7 (el anaquel y su nivel, del mismo tamaño al escanear y al anotar); S7 (un aviso a la
+> vez, y el del nivel se quita solo al leer el producto: tapaba «Anotar» con el teclado abierto); S5 (al tocar «Roto», su
+> confirmación se trae al centro); S8 (dentro de un folio, en el teléfono, sólo la barra de abajo y «Folios»). **C8 se
+> cierra como está:** «Agregar otra unidad» y el teclado de la app van debajo de «Anotar» porque arriba lo empujaban bajo
+> el teclado (ronda 4). **S9 se cierra:** la diferencia salió de datos simulados; en prod, en el folio de práctica
+> INV-2026-00030, los abiertos (2) y los cerrados (0) suman sus 2 anaqueles. No se midió en uno grande a medio contar.
+>
+> **Cuarta tanda, 2026-12-24** (lo que se vio al mirar en prod la tercera): C10 (al volver al campo de escaneo ya no se
+> selecciona lo que está entrando: con lecturas seguidas sin pausa, 6 de 16 códigos llegaban sin sus primeros dígitos);
+> C11 («Recién anotado» se salía del renglón); S10 (mientras se recuenta, el veredicto dice «Recontando: 41 de 55
+> ubicaciones» en vez de una falla en rojo); S11 («Recuento de diferencia» en palabras, y los productos de Prevención
+> alineados a la izquierda).
+> ⛔ **C10 traía un defecto y C12 lo corrige el mismo día.** El lector manda las teclas y el Enter antes de que la pantalla
+> se repinte: el dato quedaba vacío y el campo no, y el siguiente código se le pegaba («TC063TC064»). Lo tapaba la
+> selección tardía que C10 acotó. Con C10 en prod, el recorrido de un anaquel completo pasó 2 de 6 veces; con el campo
+> vaciado en el mismo instante que el dato, 6 de 6, y 720 de 720 lecturas seguidas.
+>
+> **Quinta tanda, 2026-12-24** (lo que se vio en las capturas de prod de la cuarta): S12 (los productos de Prevención
+> seguían centrados: otra regla de la lista, escrita después, le ganaba a la de la cuarta tanda); C13 («No» queda junto a
+> su pregunta también con «El paquete trae…»); C14 (al terminar en un 13+13 ya no se promete un «siguiente conteo»: lo que
+> sigue es Recontar); C15 («Buscar producto» ya no dice «No encontré» debajo de lo que sí encontró).
+>
+> **Sexta tanda, 2026-12-24** (Edgar: *«sí, hazlo hoy y súbelo a prod»*): C5, C9 y D8 (palabras completas, «caja» y
+> «pieza», en los botones, la tarjeta y la lista; levanta su decisión del 2-dic); RD1 («No hay» en Recontar se confirma y se
+> puede deshacer antes de mandarlo); y al abrir un 13+13 el «Recuento de diferencias» viene encendido, y el capitán ya no
+> «reparte las zonas»: firma el acta.
+>
+> **La entrada del inventario, 2026-12-24** (Edgar, después de la práctica de Padre Hidalgo: *«en la interfaz principal
+> donde nos manda a conteo o reconteo hay muchos bugs»*). Reproducido en prod con respuestas simuladas: a quien ya terminó
+> le salían «Contar» y «Recontar» a la vez, y el teléfono la metía sola a «Contar»; en computadora la tarjeta se estiraba
+> media pantalla; el folio se partía; no decía la sucursal, si era práctica ni cuántos recuentos había; y si la consulta
+> fallaba, no decía nada. **E1:** una sola tarjeta con lo que sigue (contar, recontar, esperar o el panel), que se actualiza
+> sola. **RD2:** en Recontar, «No es repetido» cuando mandan a un anaquel donde la persona ya estuvo pero ese producto lo
+> contó otra (lo confirma el servidor), y «Todavía hay anaqueles por cerrar» en vez de «avisa que terminaste».
+> **No cambia la regla:** la exclusión sigue siendo por producto y nivel, no por anaquel; ese cambio espera su decisión.
 
 > Pedido de Edgar, 2026-12-19, sobre una captura de «¿Cuántas hay?» (BO033, nivel 1 de 5, 6 cajas de 24):
 > *«especificamos dos veces que son 144 pz, cuando podemos optimizar ese espacio y darle más al producto en verde,

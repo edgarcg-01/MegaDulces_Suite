@@ -515,7 +515,7 @@ for (const t of TAMANOS) {
       await page.locator('#ic-code').focus();
       await escanear(page, '7500000000202');
       await expect(page.locator('.ic-prod-name')).toContainText('Chocolate relleno');
-      const caja = page.locator('button.ic-unidad-btn').filter({ hasText: /Cja/ }).first();
+      const caja = page.locator('button.ic-unidad-btn').filter({ hasText: /Caja/ }).first();
       await mv.paso('producto-reconocido', [
         { nombre: 'nombre del producto', sel: '.ic-prod-name', requerido: true },
         { nombre: 'unidad Caja', sel: 'button.ic-unidad-btn', requerido: true },

@@ -3,7 +3,7 @@ import { inject, Injectable } from '@angular/core';
 import type { Observable } from 'rxjs';
 import type {
   CandidatosTemporada, ConfirmarFechasTemporadaDto, ConfirmarFechasTemporadaRespuesta,
-  DecisionesTemporadaDto, DecisionesTemporadaRespuesta, ProponerAnioTemporadasDto, ProponerAnioTemporadasRespuesta, TemporadasVista,
+  DecisionesTemporadaDto, DecisionesTemporadaRespuesta, EnCursoTemporada, ProponerAnioTemporadasDto, ProponerAnioTemporadasRespuesta, TemporadasVista,
 } from '@megadulces/contracts';
 import { environment } from '../../../environments/environment';
 
@@ -23,6 +23,14 @@ export class TemporadasService {
   /** Puede tardar ~1 s la primera vez: la API lo guarda por temporada-año. */
   candidatos(seasonDateId: string): Observable<CandidatosTemporada> {
     return this.http.get<CandidatosTemporada>(`${this.base}/fechas/${encodeURIComponent(seasonDateId)}/candidatos`);
+  }
+
+  /**
+   * [PQ.97] «En curso»: las luces de la temporada que se está vendiendo (o de su remate). Sólo lee. La API calcula al
+   * pedirlo y lo guarda unos minutos (D10): `calculado_at` dice cuándo.
+   */
+  enCurso(seasonDateId: string): Observable<EnCursoTemporada> {
+    return this.http.get<EnCursoTemporada>(`${this.base}/fechas/${encodeURIComponent(seasonDateId)}/en-curso`);
   }
 
   /** Lote parcial: la respuesta dice cuántos entraron y cuáles no, con su motivo. */

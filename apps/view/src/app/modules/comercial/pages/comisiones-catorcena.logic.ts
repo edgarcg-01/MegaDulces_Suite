@@ -85,7 +85,7 @@ export interface AvisoDeRevision {
 }
 
 type Linea = Pick<CommissionLine, 'route_code' | 'beneficiario' | 'beneficiario_nombre' | 'zona' | 'subtotal'
-  | 'motivo_no_pago' | 'a_pagar' | 'costo_veredicto'>;
+  | 'motivo_no_pago' | 'a_pagar'>;
 
 const ZONA = zonaCorta;
 const lista = (xs: string[]) => xs.length <= 1 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}`;
@@ -114,9 +114,8 @@ export function avisosDeRevision(
         out.push({
           clave: `umbral-${l.route_code}`, rutas: [l.route_code], decide: false,
           titulo: `${donde} — no cobra: quedó bajo el umbral`,
-          explica: `Vendió ${money(Number(l.subtotal) || 0)} sin impuestos.`
-            + (l.costo_veredicto === 'solo_wincaja_reexpresado'
-              ? ' Su costo sale sólo de Wincaja, que dejó de alimentarse en septiembre: antes de dar por bueno el cero, mira su venta.' : ''),
+          // `costo_veredicto` es el PEOR día de la catorcena, no el de toda ella: no se afirma de dónde sale el costo.
+          explica: `Vendió ${money(Number(l.subtotal) || 0)} sin impuestos.`,
           acciones: [{ texto: 'Ver su venta', desglose: l.route_code }],
         });
         break;

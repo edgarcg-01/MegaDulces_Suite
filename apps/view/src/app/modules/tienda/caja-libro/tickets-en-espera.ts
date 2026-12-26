@@ -15,8 +15,8 @@ import type { Acto } from './libro-caja';
 import { MONEDA } from './actos-caja';
 import { asentadoEnElLibro, leerTicketEnCurso, type TicketEnCurso } from './ticket-en-curso';
 
-/** Cuántos caben: más que eso es mercancía apilada en el mostrador que nadie sabe de quién es. */
-export const ESPERA_MAX = 3;
+/** Cuántos caben: uno (Edgar, 2026-12-24). Un equipo que ya tenía más los conserva y los cobra; no agrega otro. */
+export const ESPERA_MAX = 1;
 /** A partir de aquí la caja lo señala. */
 export const ESPERA_LARGA_MS = 10 * 60_000;
 
@@ -50,7 +50,7 @@ export function leerEnEspera<P = unknown, C = unknown, R = unknown>(raw: string 
 export function porQueNoEspera(t: { vivos: number; pagos: number; refPendiente: boolean; esperando: number }): string | null {
   if (t.pagos > 0 || t.refPendiente) return 'Este ticket ya tiene un pago: termina de cobrarlo, no puede quedar en espera.';
   if (!t.vivos) return 'El ticket está vacío: no hay qué poner en espera.';
-  if (t.esperando >= ESPERA_MAX) return 'Ya hay ' + ESPERA_MAX + ' tickets en espera: cobra uno antes de poner otro.';
+  if (t.esperando >= ESPERA_MAX) return 'Ya hay ' + (t.esperando === 1 ? '1 ticket' : t.esperando + ' tickets') + ' en espera y sólo cabe uno: cobra el que tienes en pantalla.';
   return null;
 }
 

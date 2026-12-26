@@ -6,6 +6,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { Knex } from 'knex';
 import type { PaymentCalendarNoEraEstaSalida } from '@megadulces/contracts';
+import { todayMx } from '@megadulces/platform-core';
 import { claseDeCargo, conceptoSinTarjeta, type ClaseDeCargo } from './comision-o-tarjeta';
 import { EVENTO_NO_ERA_ESTA_SALIDA, motivoParaNoEraEstaSalida, nombreDeLaClase } from './no-era-esta-salida';
 import { leerRebote, type DocumentoDePago, type LecturaDelRebote, type PagoQueRebota } from './pago-rebotado.sql';
@@ -18,11 +19,15 @@ export interface LecturaNoEraEstaSalida {
   motivo: string | null;
 }
 
-/** Lee lo que se necesita para decidir. Sólo lee. */
+/**
+ * Lee lo que se necesita para decidir. Sólo lee. `hoy` es el que pide `leerRebote` desde `[PGP.260]` R1.1 (busca si la
+ * salida volvió a salir tras una devolución); esta decisión no usa ese dato, así que basta la fecha de México.
+ */
 export async function leerNoEraEstaSalida(
   trx: Knex | Knex.Transaction, tenantId: string, a: PagoQueRebota, sinLigar: () => Promise<DocumentoDePago | null>,
+  hoy: string = todayMx(),
 ): Promise<LecturaNoEraEstaSalida> {
-  const rebote = await leerRebote(trx, tenantId, a, sinLigar);
+  const rebote = await leerRebote(trx, tenantId, a, sinLigar, hoy);
   const clase = rebote.salida ? claseDeCargo(rebote.salida.concepto) : null;
   const motivo = motivoParaNoEraEstaSalida(
     { status: a.status, probado_por_el_banco: !!a.paid_bank_movement_id, partido: rebote.partido, de_contrato: rebote.de_contrato, ejercio_presupuesto: rebote.ejercio_presupuesto },

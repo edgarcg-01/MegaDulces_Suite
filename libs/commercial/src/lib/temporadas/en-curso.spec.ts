@@ -1,5 +1,5 @@
 // Sin `import ... from 'vitest'`: la config usa `globals: true` (con el import el spec no carga: compuerta spec-vivo).
-import { armarCeldas, calcularEnCurso, corteDeVenta, factorDeImpuestos, finDeLaCola, type AlmacenDeLaRed, type FilaVenta } from './en-curso';
+import { armarCeldas, calcularEnCurso, corteDeVenta, factorDeImpuestos, finDeLaCola, unidadDeVenta, type AlmacenDeLaRed, type FilaVenta } from './en-curso';
 
 /**
  * `[PQ.97]` C1 — El armado de «En curso». Valores esperados sacados a mano en cada caso; números inventados.
@@ -169,6 +169,23 @@ describe('calcularEnCurso', () => {
     ], [], [], []);
     const r = calcularEnCurso({ ...base, armadas: a, asignaciones: [] });
     expect(r?.productos.filter((p) => p.unidadMezclada).map((p) => p.luz.sku)).toEqual(['x']);
+  });
+
+  it('[PQ.97] C3: cada producto dice su unidad', () => {
+    // Los valores reales de `unit_kind`: 'piece' y 'weight'. x se vendió en las dos (mezclada, sin unidad); y en kilo;
+    // z en pieza.
+    const a = armarCeldas(red, new Set(['x', 'y', 'z']), [
+      venta('01', 'x', { u14: 1, m14: 1, unidades: ['piece'] }), venta('02', 'x', { u14: 1, m14: 1, unidades: ['weight'] }),
+      venta('01', 'y', { u14: 1, m14: 1, unidades: ['weight'] }), venta('01', 'z', { u14: 1, m14: 1, unidades: ['piece'] }),
+    ], [], [], []);
+    const r = calcularEnCurso({ ...base, porDecidir: ['x', 'y', 'z'], armadas: a, asignaciones: [] });
+    expect(r?.productos.filter((p) => p.unidadMezclada).map((p) => p.luz.sku)).toEqual(['x']);
+    expect(Object.fromEntries((r?.productos ?? []).map((p) => [p.luz.sku, p.unidad]))).toMatchObject({ x: null, y: 'kilo', z: 'pieza' });
+  });
+
+  it('unidadDeVenta: pieza o kilo; sin venta con unidad, o con las dos, no se adivina', () => {
+    expect([unidadDeVenta(['piece']), unidadDeVenta(['weight']), unidadDeVenta([]), unidadDeVenta(undefined),
+      unidadDeVenta(['piece', 'weight']), unidadDeVenta(['caja'])]).toEqual(['pieza', 'kilo', null, null, null, null]);
   });
 
   it('pasada la cola, no hay «En curso»', () => {

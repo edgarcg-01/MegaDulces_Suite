@@ -61,7 +61,7 @@ describe('[PDV.VAL] R1d la página de la factura por QR', () => {
     expect(textoRecibido({ estado: 'recibido', a_nombre_de: 'cliente_del_ticket', practica: false }, 'Yurécuaro'))
       .toBe('Recibimos tu solicitud, a nombre del cliente registrado en tu compra. La sucursal Yurécuaro hará tu factura.');
     expect(textoRecibido({ estado: 'recibido', a_nombre_de: 'rfc_conocido', practica: true }, 'Yurécuaro'))
-      .toBe('Solicitud de práctica recibida, con los datos que ya teníamos de ese RFC. No se va a facturar.');
+      .toBe('Solicitud de simulación recibida, con los datos que ya teníamos de ese RFC. No se va a facturar.');
     expect(textoRecibido({ estado: 'recibido', a_nombre_de: 'datos_escritos', practica: false }, 'Yurécuaro')).not.toMatch(/correo|AAA/);
   });
 

@@ -3295,16 +3295,19 @@ FICHA: Comprarle a quien de verdad entrega
   `CA041` en diciembre.
 - **Encender la regla para todos sería demasiado.** De 6,681 productos de la mesa, a **1,163 (164 líneas)** les cambiaría
   el proveedor propuesto. En `CD012` y `CA022` son **162**. De ahí D60.
-- **El último costo no siempre sirve.** El 2026-12-09, en la 01, 4 de esos 5 productos se capturaron con el costo **ya con
-  IVA** (1.16 veces exactas el de las otras sucursales). De ahí D61.
+- **El último costo no siempre sirve.** El 2026-12-09, en la 01, 4 de esos 5 productos entraron con un costo
+  **1.16 veces exactas** el de las otras sucursales. No fue la captura: así viene en la factura (ver R0). De ahí D61.
 - Los principales proveedores de las dos líneas están dados de alta en las 9 sucursales. Pero la lista de costos de
   `CA041` en Kepler sólo tiene 5 productos: el costo tiene que salir de la entrada, no de esa lista.
 
 **R0, medido el 2026-12-23** (prod, sólo lectura):
 
-- **Costo con IVA adentro.** Un renglón es sospechoso si costó 16 % más que otra entrada del mismo proveedor y producto a
+- **Costo 16 % arriba, como si trajera el IVA adentro.** Un renglón es sospechoso si costó 16 % más que otra entrada del mismo proveedor y producto a
   45 días o menos. En 180 días, en `CD012` hay **un solo documento**: la entrada `01/0001015` del 2026-12-09, con 21 de sus
   23 productos. De esos 21, en 12 es la última entrada de `CA041`: la Suite tomaría ese costo.
+- **Esa entrada está bien capturada** (cotejada el 2026-12-24 contra su CFDI): subtotal, IVA y total coinciden al centavo. El
+  16 % ya viene en el precio que facturó el proveedor; falta el precio pactado para saber si fue error suyo u otra lista.
+  **Por eso D61 no se puede apoyar en que la entrada cuadre con su factura:** tiene que comparar contra otras entradas.
 - **En `CA022`** sale un solo producto, y parece un aumento de precio: subió 16 % y se quedó igual en cuatro entradas de tres
   sucursales. **La regla del 16 % por renglón no basta para D61:** hay que mirar el documento completo.
 - **Sin con qué comparar:** 115 de 631 renglones de `CD012` (18 %) y 133 de 506 de `CA022` (26 %), casi todos los de
@@ -3355,7 +3358,7 @@ FICHA: Comprarle a quien de verdad entrega
 | D65 | ¿Cuándo sale R1? | Después del 5-ene, al terminar el inventario de la 02. R0 puede empezar con el «sí» | Respeta la veda | **Edgar ✓ 2026-12-23** |
 
 **Lo que esto no puede resolver:** conocer el precio de un proveedor que nunca ha entregado el producto (se captura, en
-R2), ni corregir en Kepler las entradas ya capturadas con el IVA adentro.
+R2), ni corregir el costo de las entradas que ya están en Kepler 16 % arriba.
 
 **Contestado por Francisco (2026-12-23):** `CD012` se cotiza; no tiene proveedor fijo, así que D62 no le aplica. Este año
 nombró a cuatro. En Kepler se ven dos: `CH003` (de enero a agosto) y `CA041` (de julio a diciembre). Los otros dos no
@@ -3386,7 +3389,7 @@ Contra base real en el CI, con el rol de la app; el costo esperado sale de la en
 | 2 | Línea encendida que sí entregó en 180 días | propone la línea |
 | 3 | La línea no entrega y otro sí | propone al último que entregó, con su costo por caja |
 | 4 | Tres productos a dos proveedores y dos puntos de entrega | una requisición por proveedor y punto; la suma cuadra |
-| 5 | Última entrada con el IVA en el costo | frena: «por revisar» |
+| 5 | Última entrada con el costo 16 % arriba en casi todo el documento, aunque cuadre con su factura | frena: «por revisar» |
 | 6 | Entrada rotulada `CJA` con costo por paquete | corrige: convierte con el factor |
 | 7 | Proveedor sin alta en la sucursal | frena antes de generar y dice cuál falta |
 | 8 | Producto sin entradas | frena: pide elegir proveedor y costo |
@@ -3419,6 +3422,7 @@ lectura). R1 sale después del 5-ene, al terminar el inventario de la 02, y lo q
 
 | Fecha | Qué pasó | Quién |
 |---|---|---|
+| 2026-12-24 | **§23 `[PQ.203]` corrección**: la entrada con el costo 16 % arriba no se capturó mal; coincide al centavo con su factura. Las decisiones firmadas no cambian | sesión de Francisco |
 | 2026-12-23 | **§23 `[PQ.203]` R0 medida**: el costo con IVA está en una sola entrada de `CD012`; las dos líneas tienen regla en el Calendario; las órdenes al proveedor real se teclean a mano. Dos escenarios nuevos (19 y 20) | sesión de Francisco |
 | 2026-12-23 | **§23 `[PQ.203]` firmada**: Edgar contestó «sí a todo» a D57–D66. Sigue R0, sólo lectura; R1, después del 5-ene. Sin código todavía | Edgar, por Francisco |
 | 2026-12-23 | **§23 `[PQ.203]` ⬜**: la compra sale a nombre de la línea y no de quien entrega. Ficha con lo medido, D57–D58 contestadas por Francisco y D59–D66 para Edgar. Sin código | sesión de Francisco |

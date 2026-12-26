@@ -12,9 +12,10 @@ import type { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.gua
 import { MessageService, ConfirmationService } from 'primeng/api';
 import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tabs.component';
 import { ContextHelpComponent } from '../../../shared/context-help/context-help.component';
+import { ManualLinkComponent } from '../../../shared/components/manual-link/manual-link.component';
 import { SegmentedComponent, SegOption } from '../../../shared/components/segmented/segmented.component';
 import { RUTA_DIRECTA_TABS } from '../ruta-directa-tabs';
-import { COMISIONES_TABS } from './comisiones-tabs';
+import { COMISIONES_REGLAS, tabsDeComisiones } from './comisiones-tabs';
 import { aIso, dia, money, motivoComisiones, ordenarFilas, pct, pctSupervisorVigente, sumaEnCentavos } from './comisiones-comun';
 import { ComercialService, EscalaRD, EscalasRD, TierRD, SimulacionEscalaRD, FamiliaTabulador } from '../comercial.service';
 import { Permission } from '../../../core/constants/permissions';
@@ -49,7 +50,7 @@ const PROPUESTA_VECINAL = {
 @Component({
   selector: 'app-comisiones-tabulador',
   standalone: true,
-  imports: [ButtonModule, PageTabsComponent, ContextHelpComponent, SegmentedComponent, FormsModule, TableModule, DatePickerModule, LoadStateComponent, ToastModule, ConfirmDialogModule, InputNumberModule],
+  imports: [ButtonModule, PageTabsComponent, ContextHelpComponent, ManualLinkComponent, SegmentedComponent, FormsModule, TableModule, DatePickerModule, LoadStateComponent, ToastModule, ConfirmDialogModule, InputNumberModule],
   providers: [MessageService, ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(window:beforeunload)': 'alCerrar($event)' },
@@ -60,12 +61,13 @@ const PROPUESTA_VECINAL = {
       <p-confirmdialog />
       <app-page-tabs [tabs]="tabsRD" />
       <app-page-tabs [tabs]="tabsComisiones" variant="underline" ariaLabel="Secciones de comisiones" />
+      <app-page-tabs class="cm-reglas" [tabs]="tabsReglas" ariaLabel="Reglas de comisiones" />
       <header class="cm-head">
         <div>
           <h1>Tabulador de comisión</h1>
           <p class="cm-sub">Qué porcentaje de comisión le toca a cada ruta.</p>
         </div>
-        <div class="cm-head-der"><app-context-help topic="comisiones-rd" /></div>
+        <div class="cm-head-der"><app-manual-link manual="comisiones" titulo="Tabulador de comisión" ancla="paso-17" /><app-context-help topic="comisiones-rd" /></div>
       </header>
 
         <!-- [RD.86] La regla de esta pantalla: no se puede estrenar sin simular antes. El tabulador es un
@@ -324,7 +326,8 @@ export class ComisionesTabuladorComponent implements HasUnsavedChanges {
   private readonly confirm = inject(ConfirmationService);
 
   readonly tabsRD = RUTA_DIRECTA_TABS;
-  readonly tabsComisiones = COMISIONES_TABS;
+  readonly tabsComisiones = tabsDeComisiones('/comercial/comisiones/tabulador');
+  readonly tabsReglas = COMISIONES_REGLAS;
   readonly puedeGestionar = computed(() => this.perms.has(Permission.COMMERCIAL_COMMISSIONS_GESTIONAR));
   readonly money = money;
   readonly dia = dia;
