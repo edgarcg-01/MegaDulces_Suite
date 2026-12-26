@@ -211,9 +211,10 @@ function clientesConEsaClave(texto: string, ctx: ContextoDeLectura): { sucursal:
 
 function porLaLlave(h: HechosDelDeposito, ctx: ContextoDeLectura): Hallado | null {
   const r = referenciaDelDepositante(h.concepto);
-  const seis = r && /^00(\d{6})$/.exec(r.campo)?.[1];
-  // `00070110` es la tienda 07 el 10 de enero y también el cliente 70110: con dos lecturas no se elige ninguna.
-  const l = leerLlave([h.concepto, h.referencia, r && seis && !clientesConEsaClave(r.texto, ctx).length ? seis : null], h.fecha, ctx.sucursales);
+  // D7 (2026-12-26): la llave de tienda pasó a SIETE dígitos `SSMMDDV`, así que el campo relleno a ocho lleva UN cero.
+  const siete = r && /^0(\d{7})$/.exec(r.campo)?.[1];
+  // `00701102` es la tienda 07 el 10 de enero y también el cliente 701102: con dos lecturas no se elige ninguna.
+  const l = leerLlave([h.concepto, h.referencia, r && siete && !clientesConEsaClave(r.texto, ctx).length ? siete : null], h.fecha, ctx.sucursales);
   return l ? { destino: deTienda(l.sucursal, l.dia_venta, h.importe), fuente: 'referencia', evidencia: l.texto } : null;
 }
 

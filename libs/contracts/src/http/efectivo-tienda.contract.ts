@@ -1,9 +1,10 @@
 /**
  * `[CB.132.1]` — **El efectivo de las tiendas, leído por su llave** (`finance/bank/efectivo-tienda`). Sólo lee.
  *
- * Plan: docs/IMPLEMENTACION/FASES/FASE_CB_ANEXO_EFECTIVO_DE_TIENDA_2026-12-09.md §8 (ficha firmada por Edgar el
- * 2026-12-10: D1 pestaña nueva junto a «Cobros de tarjeta», D2 ventana de 7 días). La tienda deposita el efectivo de su
- * venta con la referencia de seis dígitos `SSMMDD` (sucursal, mes y día de la venta, DEF1 a). Esto lee esa llave en cada
+ * Plan: docs/IMPLEMENTACION/FASES/FASE_CB_ANEXO_EFECTIVO_DE_TIENDA_2026-12-09.md §8 y §9.4 (ficha firmada por Edgar el
+ * 2026-12-10: D1 pestaña nueva junto a «Cobros de tarjeta», D2 ventana de 7 días; **D7, el 2026-12-26**: siete dígitos).
+ * La tienda deposita el efectivo de su venta con la referencia de siete dígitos `SSMMDDV` (sucursal, mes y día de la
+ * venta, y el verificador Luhn de los seis anteriores, DEF1 a + D7). Esto lee esa llave en cada
  * renglón del banco y la contrasta con dos testigos: el efectivo del arqueo de ese día y el cobro que la tienda sigue
  * tecleando en Kepler. ⛔ No escribe nada en Kepler (eso es C2, detrás de su interruptor por sucursal).
  */
@@ -15,7 +16,7 @@ export type CanalEfectivoDto = 'ventanilla' | 'practicaja' | 'cajero';
 export interface LlaveEfectivoDto {
   sucursal: string;
   dia_venta: string;
-  /** Los seis dígitos tal como llegaron. */
+  /** Los siete dígitos tal como llegaron, verificador incluido. */
   texto: string;
 }
 

@@ -19,7 +19,7 @@ const ctx = (x: Partial<ContextoDeLectura> = {}): ContextoDeLectura => ({
   sucursales: new Set(['01', '02', '03', '04', '05', '06', '07', '08']),
   clientes: [
     { sucursal: '06', codigo: 'C9001', rfc: 'XAXX010101000' }, { sucursal: '08', codigo: 'C9001' }, { sucursal: '08', codigo: 'C9002' },
-    { sucursal: '01', codigo: '71203' },
+    { sucursal: '01', codigo: '712034' }, // D7: choca con la llave 0712034 (tienda 07 el 3-dic), por eso es de seis
   ],
   calendario: CAL,
   diasConDeposito: new Set([diaDeDeposito('4176', '5096833', '2026-12-03')]),
@@ -62,8 +62,11 @@ describe('[CSU.51] la tarjeta sale sola', () => {
 });
 
 describe('[CSU.51] la referencia y el cliente', () => {
-  it('la tienda que pone SSMMDD sale sola, con su día', () => {
-    expect(leerDeposito(dep({ referencia: '081203' }), ctx())).toMatchObject({ identificado: true, fuente: 'referencia', evidencia: '081203', destino: tienda('08', '2026-12-03') });
+  it('la tienda que pone SSMMDDV sale sola, con su día', () => {
+    expect(leerDeposito(dep({ referencia: '0812032' }), ctx())).toMatchObject({ identificado: true, fuente: 'referencia', evidencia: '0812032', destino: tienda('08', '2026-12-03') });
+  });
+  it('⛔ D7: la referencia vieja de seis dígitos ya no identifica a la tienda', () => {
+    expect(leerDeposito(dep({ referencia: '081203' }), ctx()).fuente).not.toBe('referencia');
   });
   it('un código de cliente que es de una sola cuenta sale solo, y es de telemarketing', () => {
     expect(leerDeposito(dep({ concepto: 'SPEI RECIBIDO C9002' }), ctx()))
@@ -93,13 +96,13 @@ describe('[CSU.51] BBVA pega la referencia a su folio', () => {
     expect(leerDeposito(dep({ concepto: 'DEPOSITO EN EFECTIVO/0021314000C9002', referencia: '0021314000C9002' }), ctx()))
       .toMatchObject({ identificado: true, fuente: 'referencia', evidencia: 'C9002', cola: 'telemarketing', destino: { tipo: 'cliente', sucursal: '08', cliente: 'C9002' } });
   });
-  it('la referencia SSMMDD de la tienda también, aunque venga con sus ceros', () => {
-    expect(leerDeposito(dep({ concepto: 'DEPOSITO EN EFECTIVO/002131400081203', referencia: '002131400081203' }), ctx()))
-      .toMatchObject({ identificado: true, evidencia: '081203', destino: tienda('08', '2026-12-03') });
+  it('la referencia SSMMDDV de la tienda también, aunque venga con su cero', () => {
+    expect(leerDeposito(dep({ concepto: 'DEPOSITO EN EFECTIVO/002131400812032', referencia: '002131400812032' }), ctx()))
+      .toMatchObject({ identificado: true, evidencia: '0812032', destino: tienda('08', '2026-12-03') });
   });
   it('⛔ si es una tienda y un día, y también la clave de un cliente, no se elige: se pide con su pista', () => {
-    expect(leerDeposito(dep({ concepto: 'DEPOSITO EN EFECTIVO/002131400071203' }), ctx()))
-      .toMatchObject({ identificado: false, cola: 'telemarketing', pista: { texto: '71203', clientes: [{ sucursal: '01', cliente: '71203' }] } });
+    expect(leerDeposito(dep({ concepto: 'DEPOSITO EN EFECTIVO/002131400712034' }), ctx()))
+      .toMatchObject({ identificado: false, cola: 'telemarketing', pista: { texto: '712034', clientes: [{ sucursal: '01', cliente: '712034' }] } });
   });
   it('una clave que nadie tiene es pista, y es de telemarketing aunque la cuenta sea mixta', () => {
     expect(leerDeposito(dep({ concepto: 'DEPOSITO EN EFECTIVO/0021449SELA GOM' }), ctx()))

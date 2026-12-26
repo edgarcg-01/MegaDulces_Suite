@@ -448,7 +448,29 @@ una llave perfectamente válida, apuntando al día equivocado. Es el error silen
 quien deposita, no el programa. Con el verificador, ese dedazo no es llave y el depósito queda visible como «sin
 referencia», que es la falla barata.
 
-**D7 · Qué formato se adopta** (para Edgar): (a) **RECOMENDADA**, `SSMMDDV` de 7 dígitos — cuesta cambiar
-`efectivo-tienda.llave.ts` y sus pruebas, que es trabajo chico, y cierra el dedazo; (b) `SSMMDD` de 6, que es lo ya
-firmado en DEF1 y ya construido, aceptando que un error de tecleo aplique al día equivocado sin que nada avise.
-⛔ Se decide **antes** de avisar a las tiendas: cambiar el formato después de enseñárselo cuesta más que elegirlo hoy.
+**D7 · Qué formato se adopta.** ✅ **FIRMADA (a) por Edgar el 2026-12-26**: `SSMMDDV` de siete dígitos. Se descartó
+(b), los seis de DEF1, por el dedazo.
+
+#### 9.5 Construido el 2026-12-26 (el lector, en C1; sigue sin escribir en Kepler)
+
+- **`efectivo-tienda.llave.ts`**: `leerLlave` pasa a siete dígitos y rechaza el que no cuadra con su verificador. Se
+  agregan `digitoVerificador` (Luhn) y **`referenciaDeTienda(sucursal, diaVenta)`**, el generador: una sola pieza arma
+  y lee el formato (ley 9), así que el cartel de la tienda, la pantalla y el lector no pueden decir cosas distintas.
+- **La frontera**: `depositos-por-identificar/identificacion.ts` leía el campo relleno a ocho con `^00(\d{6})$`; pasa
+  a `^0(\d{7})$`. Sin esto, la lectura «este depósito es de tal tienda por su referencia» quedaba muerta en silencio.
+- **Lo que ve la gente**: la ayuda de «Efectivo de las tiendas» (`context-help.dictionary.ts`) y el contrato dicen
+  siete dígitos, con el ejemplo `0612119` y por qué existe el dígito de control, en las palabras de quien deposita.
+
+**Pruebas (corridas el 2026-12-26):** `efectivo-tienda` **26/26 en verde**, con la prueba negativa del verificador
+(los 54 errores de un dígito y las 4 transposiciones, contados para que no se salte sola) y una que fija que la llave
+vieja de seis **ya no vale**. `identificacion` 40 pasan y `context-help` 27/27.
+
+⚠️ **Lo que NO se pudo verificar, y por qué.** Cuatro pruebas de `identificacion.spec.ts` («la tarjeta sale sola») y
+las de `depositos-por-identificar.armador/modulo` estaban **rojas antes de este cambio y por otra causa**: en el árbol
+compartido, `depositos-terminal/detector.ts` tiene sin commitear el `export` quitado a `esHabilBancario` (en `HEAD` sí
+está), y el módulo no carga. No se tocó: es trabajo en curso de otra sesión. Hasta que eso cierre, la lectura por
+referencia de `depositos-por-identificar` queda **sin su verde**.
+
+**Falta todavía (no lo resuelve este commit):** de dónde saca la tienda su número de siete dígitos. `referenciaDeTienda`
+ya lo calcula, pero ninguna pantalla lo muestra todavía: sin eso, el cajero tendría que sacar un Luhn a mano, que no va
+a pasar. Es la primera rebanada del arranque de DEF1, junto con los depósitos de prueba de §7.
