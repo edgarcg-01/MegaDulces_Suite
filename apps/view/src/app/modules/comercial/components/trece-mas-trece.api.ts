@@ -51,6 +51,8 @@ export interface TareaCiega13 {
     unidad: string | null;
     /** `[ICR.RD13]` `factor: null`: se ofrece sin equivalencia (reconteo de diferencias); lo recontado así pasa a Prevención. */
     unidades?: { unidad: string; factor: number | null }[];
+    /** `[ICR.UM.2]` Las demás unidades, detrás de «Otra» (reconteo de diferencias). Opcional: un servidor anterior no las manda. */
+    otras_unidades?: { unidad: string; factor: number | null }[];
   } | null;
   anaquel: Lugar13 | null;
   nivel: Lugar13 | null;

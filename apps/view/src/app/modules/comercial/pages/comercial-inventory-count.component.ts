@@ -49,7 +49,7 @@ import {
   type Anotado, type NivelDeLaTira, type RespuestaDeNivel,
 } from './conteo-niveles';
 import { nombreDeUnidad as nombreDeLaUnidad } from './conteo-niveles';
-import { otrasUnidades, unidadesDeLaSucursal } from './conteo-otra-unidad';
+import { otrasUnidades, todasLasUnidades, unidadesDeLaSucursal } from './conteo-otra-unidad';
 import { rotuloDeKepler } from '@megadulces/contracts';
 import { SENALES, type TipoDeSenal } from './conteo-senal';
 // `[ICR.13+13.O5]` (D3) El método del folio: en un 13+13 la captura sólo suma y «Corregir» no se enseña.
@@ -2129,11 +2129,11 @@ export class ComercialInventoryCountComponent {
    *  del catálogo, y si falta se marca el renglón. */
   readonly otraUnidad = signal<string>('');
   readonly unidadOtra = computed(() => this.unidad() === ComercialInventoryCountComponent.OTRA);
-  /** `[ICR.R1.1]` Las unidades de la sucursal, del catálogo descargado (vacía = sin catálogo: se deja escribir). */
+  /** `[ICR.R1.1]` Las unidades de la sucursal, del catálogo descargado (vacía = sin catálogo: quedan las de la tabla). */
   readonly unidadesSucursal = signal<string[]>([]);
-  /** `[ICR.R1.1]` «Otra unidad» se elige: las de la sucursal que este producto no trae. */
+  /** `[ICR.R1.1]` «Otra unidad» se elige: las que este producto no trae; `[ICR.UM.2]` primero las de la sucursal, luego las demás. */
   readonly otrasDeLaSucursal = computed(() =>
-    otrasUnidades(this.unidadesSucursal(), (this.resolved()?.units_available ?? []).map((u) => u.unit)));
+    otrasUnidades(todasLasUnidades(this.unidadesSucursal()), (this.resolved()?.units_available ?? []).map((u) => u.unit)));
 
   /** [ICR.Z1.3]/[ICR.Z1.23] «Cja de 24 pza» · «Pza» · «Cja (no sé cuánto trae)». */
   /** [ICR.FL.C2] «SKU 12345 · Ferrero»: lo que confirma el producto antes de anotar. */

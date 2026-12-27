@@ -14,10 +14,11 @@ import type { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.gua
 import { esCeroTecleado, unidadParaEnviar } from '../components/cantidad-contada.logic';
 import {
   agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, noEsRepetido, paradas, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
-  avisoSinEquivalencia, sinTareasEnPalabras, textoDeHecho, unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
+  avisoSinEquivalencia, otrasUnidadesDeLaTarea, recuentaConDecimales, sinTareasEnPalabras, textoDeHecho, unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
   borrarRespuesta, guardarRespuesta, leerRespuesta, seGuardaYSeReintenta, textoDeLaGuardada,
   type RespuestaGuardada, type VistoEnPantalla,
 } from './recuento-13.logic';
+import { nombreDeUnidad } from './conteo-niveles';
 
 /**
  * ⭐⭐ `[ICR.13+13.O6.C3]` **«Recontar»: el teléfono del recontador de fuera** (y del supervisor del folio, para el
@@ -125,7 +126,20 @@ import {
             <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDe(t, unidad())" [unidades]="unidades()" claseDelCampo="rc-num" [maximoDeBotones]="6" [nombreCompleto]="true"
                                   [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null); confirmarNoHay.set(false)"
                                   [unidad]="unidad()" (unidadChange)="unidad.set($event); error.set(null)" (listo)="listo()" [invalido]="!!errorCantidad()" describedBy="rc-error"
-                                  [conNoHay]="true" [noHayDeshabilitado]="enviando()" (noHay)="noHay()">
+                                  [admiteDecimales]="conDecimales()" [conOtra]="otras().length > 0" (unidadTocada)="otrasAbiertas.set(false)"
+                                  [conNoHay]="!otrasAbiertas()" [noHayDeshabilitado]="enviando()" (noHay)="noHay()">
+              <!-- [ICR.UM.2] Kilo, bulto y cubeta: a un toque, para no llenar de botones la fila de las que casi siempre se usan. -->
+              @if (otras().length) {
+                <button ccOtra type="button" class="rc-otra" [class.rc-otra--sel]="otrasAbiertas()" [attr.aria-expanded]="otrasAbiertas()" aria-label="Otra unidad"
+                        (click)="otrasAbiertas.set(!otrasAbiertas())"><i class="pi pi-ellipsis-h" aria-hidden="true"></i> Otra</button>
+              }
+              @if (otrasAbiertas()) {
+                <div class="rc-otras" role="group" aria-label="¿En qué otra unidad contaste?">
+                  @for (o of otras(); track o.unidad) {
+                    <button type="button" class="rc-otra" (click)="elegirOtra(o.unidad)">{{ nombreDeLaUnidad(o.unidad) }}</button>
+                  }
+                </div>
+              }
               @if (sinEquivalencia(); as a) { <p class="rc-aviso rc-aviso--atencion" role="note">{{ a }}</p> }
             </app-cantidad-contada>
           } @else {
@@ -299,6 +313,13 @@ import {
       background: var(--card-bg); color: var(--text-main); font-size: var(--fs-lg); }
     .rc-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-h2); }
     .rc-num:focus-visible, .rc-texto:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    /* [ICR.UM.2] «Otra» y las unidades que abre: del alto y el borde de los botones de unidad de la pieza. */
+    .rc-otra { flex: 0 0 auto; min-height: 48px; padding: 0 var(--sp-3); border: 1px solid var(--fg-2); border-radius: var(--r-md); background: var(--card-bg);
+      color: var(--text-main); font-size: var(--fs-sm); font-weight: var(--fw-bold, 700); white-space: nowrap; cursor: pointer; }
+    .rc-otra--sel { background: var(--overlay-selected); }
+    .rc-otra:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .rc-otras { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+    .rc-otras .rc-otra { flex: 1 1 5.5rem; font-size: var(--fs-body); }
     .rc-error { margin: 0; color: var(--bad-fg); font-size: var(--fs-sm); }
     .rc-niveles { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
     .rc-nivel { min-height: 2.75rem; min-width: 3.5rem; padding: 0 var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md);
@@ -366,11 +387,20 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   readonly cantidad = signal('');
   /** `[ICR.R2a]` La unidad elegida para recontar; `null` = la nativa. */
   readonly unidad = signal<string | null>(null);
-  readonly unidades = computed(() => unidadesDeLaTarea(this.tarea()));
+  /** `[ICR.UM.2]` Las de siempre y, si se eligió una de «Otra», ésa también: su botón queda marcado en la fila. */
+  readonly unidades = computed(() => {
+    const deOtra = otrasUnidadesDeLaTarea(this.tarea()).filter((o) => o.unidad === this.unidad());
+    return [...unidadesDeLaTarea(this.tarea()), ...deOtra];
+  });
+  /** Lo que ofrece «Otra» (kilo, bulto, cubeta…): las que todavía no tienen botón. */
+  readonly otras = computed(() => otrasUnidadesDeLaTarea(this.tarea()).filter((o) => o.unidad !== this.unidad()));
+  readonly otrasAbiertas = signal(false);
+  /** `[ICR.UM.1]` Los kilos llevan decimales; las demás unidades, no: la tabla del contrato, la misma del servidor. */
+  readonly conDecimales = computed(() => recuentaConDecimales(this.tarea(), this.unidad()));
   /** `[ICR.RD13]` La unidad elegida no tiene equivalencia: se dice antes de mandar, no después. */
   readonly sinEquivalencia = computed(() => avisoSinEquivalencia(this.unidades(), this.unidad(), this.tarea()?.producto?.unidad));
   /** El error de la cantidad se dice al teclear, no al enviar (poka-yoke). */
-  readonly errorCantidad = computed(() => leerCantidad(this.cantidad()).error);
+  readonly errorCantidad = computed(() => leerCantidad(this.cantidad(), this.conDecimales()).error);
 
   // Barrido
   readonly nivelId = signal<string | null>(null);
@@ -411,6 +441,18 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   readonly noEsRepetido = noEsRepetido;
   readonly aviso = avisoDeUnidad;
   readonly preguntaDe = pregunta;
+  /** «Kilo», «Bulto»: el nombre, como en los demás botones de unidad. */
+  nombreDeLaUnidad(u: string): string {
+    const n = nombreDeUnidad(u, 1);
+    return n.charAt(0).toUpperCase() + n.slice(1);
+  }
+
+  elegirOtra(u: string): void {
+    this.unidad.set(u);
+    this.otrasAbiertas.set(false);
+    this.error.set(null);
+    if (!this.cantidad().trim()) this.campo?.enfocar();
+  }
 
   constructor() {
     // `[ICR.FL.E3]` Sin marco, como Contar: en la PDA, con el teclado abierto, el encabezado, las migas y la barra de abajo
@@ -561,7 +603,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
       }
       dto = { vistos: vistosParaEnviar(this.vistos()) };
     } else {
-      const { valor, error } = leerCantidad(this.cantidad());
+      const { valor, error } = leerCantidad(this.cantidad(), this.conDecimales());
       if (valor === null) {
         this.error.set(error ?? 'Escribe cuántas hay, o toca «No hay».');
         this.campo?.enfocar();
@@ -812,6 +854,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   private limpiar(): void {
     this.cantidad.set('');
     this.unidad.set(null);
+    this.otrasAbiertas.set(false);
     this.vistos.set([]);
     this.elegido.set(null);
     this.candidatos.set([]);

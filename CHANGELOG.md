@@ -10,6 +10,12 @@
 
 ## [Unreleased]
 
+### Added — Inventario: kilos con decimales y todas las unidades al recontar (ICR.UM · 2026-12-27)
+- Recontar acepta kilos con decimales (12.350), como ya lo hacía Contar. Las demás unidades se cuentan enteras.
+- Contar y Recontar ofrecen todas las unidades: las del producto en botones y las demás en «Otra». Si no se conoce la equivalencia, la pantalla lo avisa y el producto pasa a Prevención.
+- El servidor rechaza una fracción en una unidad entera en los dos pasos; antes, al contar, sólo la frenaba el teléfono.
+- Internal: una sola tabla con el tipo de cada unidad en `quantity-unit.contract.ts`. Sin migración.
+
 ### Fixed — Andén › Recibir compra: la fecha se escribe y se corrige sin volver a pasar las cajas (PQ.112.13 · 2026-12-24)
 - La caducidad se teclea («08/27», o con día) y queda anotada con el último número.
 - Si la fecha se anotó mal, antes de guardar la pantalla pregunta si las cajas ya escaneadas también cambian, y sin contestar no guarda; ya guardado, «Corregir fecha» en «Lo recibido» la cambia y saca las etiquetas nuevas. Antes había que anular las cajas y volver a pasarlas.

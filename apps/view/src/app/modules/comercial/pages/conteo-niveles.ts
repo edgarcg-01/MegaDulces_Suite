@@ -21,6 +21,7 @@
  *
  * ⛔ La etiqueta de un nivel NUNCA se toma como producto: el campo del código la intercepta antes.
  */
+import { unidadDeMedida } from '@megadulces/contracts';
 import { esEtiquetaDelAnaquel } from './conteo-anaquel';
 
 /** Un nivel del rack como lo publica la cola (`RackDeLaCola.niveles`). */
@@ -361,12 +362,13 @@ export function cantidadConUnidad(cantidad: number | string | null | undefined, 
 export function nombreDeUnidad(unidad: string | null | undefined, cantidad?: number | null): string {
   const u = String(unidad ?? '').trim().toUpperCase();
   const uno = cantidad === 1;
+  // `[ICR.UM.1]` Las de Kepler se nombran como en la tabla del contrato; aquí sólo quedan otras formas de escribirlas.
+  const m = unidadDeMedida(u);
+  if (m) return uno ? m.singular : m.plural;
   const tabla: Record<string, [string, string]> = {
-    PZA: ['pieza', 'piezas'], PZ: ['pieza', 'piezas'], PIEZA: ['pieza', 'piezas'],
-    CJA: ['caja', 'cajas'], CAJA: ['caja', 'cajas'], CJ: ['caja', 'cajas'],
-    PAQ: ['paquete', 'paquetes'], PAQUETE: ['paquete', 'paquetes'],
-    KGS: ['kilo', 'kilos'], KG: ['kilo', 'kilos'], KILO: ['kilo', 'kilos'], DIS: ['exhibidor', 'exhibidores'], DSP: ['exhibidor', 'exhibidores'],
-    BOL: ['bolsa', 'bolsas'], BOLSA: ['bolsa', 'bolsas'], BTO: ['bulto', 'bultos'], BULTO: ['bulto', 'bultos'], PIEZAS: ['pieza', 'piezas'],
+    PIEZA: ['pieza', 'piezas'], PIEZAS: ['pieza', 'piezas'], CJ: ['caja', 'cajas'], KILO: ['kilo', 'kilos'],
+    DIS: ['exhibidor', 'exhibidores'], DSP: ['exhibidor', 'exhibidores'], BOL: ['bolsa', 'bolsas'], BOLSA: ['bolsa', 'bolsas'],
+    BULTO: ['bulto', 'bultos'], CUBETA: ['cubeta', 'cubetas'],
   };
   const p = tabla[u];
   return p ? p[uno ? 0 : 1] : u.toLowerCase();

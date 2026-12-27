@@ -1,4 +1,6 @@
 import type { HacerRecuento13, Parada13, Siguiente13, TareaCiega13, TipoTarea13, VistoDelBarrido } from '../components/trece-mas-trece.api';
+import { decimalesDeUnidad } from '@megadulces/contracts';
+import { avisoDeLaCantidad, numeroDeLaCantidad } from '../components/cantidad-contada.logic';
 import { nombreDeUnidad } from './conteo-niveles';
 
 /**
@@ -101,6 +103,17 @@ export function unidadesDeLaTarea(t: TareaCiega13 | null): { unidad: string; fac
   return [{ unidad: nativa, factor: 1 }, ...otras];
 }
 
+/** `[ICR.UM.2]` Las demás unidades, para la lista de «Otra»: las que manda el servidor y no tienen ya su botón. Puro. */
+export function otrasUnidadesDeLaTarea(t: TareaCiega13 | null): { unidad: string; factor: number | null }[] {
+  const conBoton = new Set(unidadesDeLaTarea(t).map((u) => nombreDeUnidad(u.unidad)));
+  return conBoton.size ? (t?.producto?.otras_unidades ?? []).filter((u) => palabraDeUnidad(u.unidad) && !conBoton.has(nombreDeUnidad(u.unidad))) : [];
+}
+
+/** `[ICR.UM.1]` ¿La unidad en que se está recontando lleva decimales? La elegida o, sin elegir, la del producto. Puro. */
+export function recuentaConDecimales(t: TareaCiega13 | null, elegida: string | null): boolean {
+  return decimalesDeUnidad(elegida ?? t?.producto?.unidad) > 0;
+}
+
 /** Las unidades que se nombran en masculino («un paquete», «cuántos paquetes»). */
 const EN_MASCULINO = new Set(['paquete', 'kilo', 'exhibidor', 'bulto']);
 /** De la más chica a la más grande; una unidad fuera de la lista no se ordena. */
@@ -180,9 +193,15 @@ export function paradas(t: TareaCiega13): string[] {
 /**
  * La cantidad tecleada. Liberal en la FORMA (espacios, separador de miles con coma), estricta en el SIGNIFICADO:
  * entero de 0 en adelante. `2.5` no se redondea: se rechaza y se dice por qué (Postel, sin adivinar).
+ * `[ICR.UM.1]` Con `decimales` (kilos), la regla es la de Contar: hasta tres, con punto.
  */
-export function leerCantidad(texto: string | number | null | undefined): { valor: number | null; error: string | null } {
+export function leerCantidad(texto: string | number | null | undefined, decimales = false): { valor: number | null; error: string | null } {
   if (texto === null || texto === undefined || String(texto).trim() === '') return { valor: null, error: null };
+  if (decimales) {
+    const n = numeroDeLaCantidad(String(texto), true);
+    if (n !== null && n > Number.MAX_SAFE_INTEGER) return { valor: null, error: 'Ese número es demasiado grande.' };
+    return { valor: n, error: avisoDeLaCantidad(String(texto), true) };
+  }
   const limpio = String(texto).trim().replace(/\s+/g, '').replace(/,(?=\d{3}(\D|$))/g, '');
   if (!/^\d+$/.test(limpio)) return { valor: null, error: 'Escribe un número entero, de 0 en adelante.' };
   const n = Number(limpio);

@@ -63,7 +63,7 @@ import { abrirExpedientesDeRenglones } from './inventory-investigation.service';
 import { capturasVivasConNivel } from './niveles-del-rack';
 // `[ICR.Z1.17]` El código escaneado va a la bitácora (códigos cruzados).
 import { codigoEscaneadoParaLaBitacora } from './sin-nombre/sin-nombre.sql';
-import { cantidadInvalida, derivarFactorDelTotal, factorGuardable, MOTIVO_DE_UNIDAD, resumirVueltas, unidadCanonica, unidadesPendientes } from './presentaciones/presentaciones';
+import { cantidadInvalida, FRACCION_EN_UNIDAD_ENTERA, derivarFactorDelTotal, factorGuardable, MOTIVO_DE_UNIDAD, resumirVueltas, unidadCanonica, unidadesPendientes } from './presentaciones/presentaciones';
 import { capturasDelRenglon, noAplica, registrarPresentacionVerificada, type ResultadoDePresentacion } from './presentaciones/presentaciones.lectura';
 // `[ICR.Z0.3]` + `[ICR.Z1.4]` El factor VERIFICADO antes que cualquier relleno, y la captura mixta (agente N2; enganche del agente L).
 import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type ResolucionDelFactor } from './presentaciones/presentaciones';
@@ -2534,6 +2534,10 @@ export class InventoryCountService {
         factorUsado = m.completa ? 1 : null;
         origenDelFactor = 'captura_mixta';
       }
+      // ⭐ `[ICR.UM.1]` La misma regla que la mixta y que la pantalla: una fracción sólo entra en una unidad que se mide. Hasta
+      // hoy «2.5 cajas» lo frenaba sólo el teléfono. Sin unidad conocida no se adivina: pasa como antes.
+      if (!partes?.length && unidadUsada && cantidadInvalida(unidadUsada, Math.abs(dto.quantity)) === FRACCION_EN_UNIDAD_ENTERA)
+        throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request', `${dto.quantity} ${unidadUsada}: sólo los kilos llevan decimales. Anota las completas y lo suelto en otra unidad.`, FRACCION_EN_UNIDAD_ENTERA));
       // ⛔ Un factor declarado absurdo multiplica el error, así que tiene su tope — el mismo
       // razonamiento que `[ICR.M14]` para la cantidad.
       if (unidadDeclarada && factorUsado !== null && factorUsado > 10_000)

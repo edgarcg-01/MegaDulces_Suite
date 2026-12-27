@@ -981,7 +981,8 @@ export class Folio1313 {
 
   /** Recuento ciego: dirigido y tercer conteo (producto), o muestra/escalamiento/anaquel/recuento completo (renglón). */
   recontar(persona: Persona, tareaId: string, cantidad: number, en: number): void {
-    this.exigir(Number.isInteger(cantidad) && cantidad >= 0, 'CANTIDAD_INVALIDA', String(cantidad));
+    // `[ICR.UM.1]` El motor no sabe de unidades: si la unidad lleva decimales ya lo decidió el servicio, con la tabla.
+    this.exigir(Number.isFinite(cantidad) && cantidad >= 0, 'CANTIDAD_INVALIDA', String(cantidad));
     const t = this.exigirDueno(persona, tareaId, ['dirigido', 'tercer_conteo', 'muestra', 'escalamiento', 'anaquel', 'recuento_completo', 'diferencia']);
     t.estado = 'hecha';
     if (t.sku !== undefined) this.sucios.add(t.sku);
@@ -1187,7 +1188,7 @@ export class Folio1313 {
 
   /** Paso 6: lo que Kepler tiene y nadie encontró lo busca otra persona. Sólo pasa a cero si no aparece. */
   buscar(persona: Persona, tareaId: string, encontrado: number): void {
-    this.exigir(Number.isInteger(encontrado) && encontrado >= 0, 'CANTIDAD_INVALIDA', String(encontrado));
+    this.exigir(Number.isFinite(encontrado) && encontrado >= 0, 'CANTIDAD_INVALIDA', String(encontrado));
     const t = this.exigirDueno(persona, tareaId, ['busqueda']);
     t.estado = 'hecha';
     this.sucios.add(t.sku!);
