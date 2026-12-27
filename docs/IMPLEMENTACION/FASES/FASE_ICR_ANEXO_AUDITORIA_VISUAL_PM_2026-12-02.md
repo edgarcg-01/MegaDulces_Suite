@@ -246,3 +246,30 @@ Edgar, 2026-12-19: *«estas interfaces no me dicen nada. Su pantalla principal n
 **Por revisar antes de la maqueta:** la pantalla entera en cada estado (sin producto, con candidatos, sin nombre, con
 otra unidad, sin señal), en claro y oscuro, a 390 × 844 y 390 × 490, con la skill `auditoria-diseno`, para que el
 artefacto no proponga sólo lo que se vio en una captura.
+
+## Paridad entre Contar y Recontar (abierto el 2026-12-27)
+
+Edgar, 2026-12-27: *«ya van dos cosas que conteo sí lo tiene y reconteo no; evaluemos por qué tantas diferencias y
+generemos una lista para solucionarlas»*. **La causa:** Recontar nació el 2026-12-06, seis meses después de Contar, como
+otra pantalla y otro servicio. Desde entonces, de 36 cambios a Contar, 27 no tocaron Recontar: nada avisa que falta la mitad.
+
+| # | Lo que Contar tiene y Recontar no | Estado |
+|---|---|---|
+| 1 | Una persona por nivel y dos por anaquel | 🧪 `[ICR.RP.1]` |
+| 2 | Primero mi pasillo, luego el que tenga menos gente | 🧪 `[ICR.RP.1]` |
+| 3 | La pantalla no se recarga sola a media captura | ⬜ |
+| 4 | La pantalla no se apaga | ⬜ |
+| 5 | Confirmar el producto escaneándolo | ⬜ |
+| 6 | Freno a un código escaneado en el campo de cantidad | ⬜ |
+| 7 | El cursor regresa solo a su campo | ⬜ |
+| 8 | Leer con la cámara | ⬜ |
+| 9 | Sumar dos unidades en una captura (bultos y kilos) | ⬜ |
+| 10 | Corregir después de enviar, dejando el valor anterior | ⬜ |
+| 11 | Ver lo que ya hice, sin decir si coincidió | ⬜ |
+| 12 | Sonido y vibración al leer | ⬜ |
+| 13 | Guardar los rechazos de captura | ⬜ |
+| 14 | Que las dos pantallas usen las mismas piezas | ⬜ |
+| 15 | Una prueba que truene si una tiene algo y la otra no | ⬜ |
+
+**Diferencias que se quedan:** en Recontar el servidor elige producto y lugar, no se te da lo que tú contaste, no se dice
+el primer conteo, y sin señal se guarda una sola respuesta.

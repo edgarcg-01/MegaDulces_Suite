@@ -58,6 +58,8 @@ import { redondearCantidad, rotuloDeKepler, UNIDADES_QUE_SE_OFRECEN } from '@meg
 import { cantidadInvalida } from '../presentaciones/presentaciones';
 import { sembrarAlCerrar, type Siembra } from '../seguimiento/seguimiento.db';
 import { contarSinNombre } from '../sin-nombre/sin-nombre.sql';
+import { leerEquipos, pasillosDeAnaqueles } from '../equipos-por-pasillo';
+import { enOrdenDeReparto, estaOcupado, type LugarDeTarea, type Piso } from './reparto-del-recuento';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Los estados en que un folio todavía se cuenta (los mismos de los guards). */
@@ -309,7 +311,7 @@ export interface Siguiente13 {
   tarea: TareaCiega13 | null;
   /** Sin tareas: por qué ninguna de las pendientes puede ser tuya, en palabras. */
   motivo: string | null;
-  /** Cuántas pendientes rechazó el modelo para esta persona, por código. */
+  /** Cuántas pendientes no se le dieron a esta persona, por código. `ANAQUEL_OCUPADO`: sí son para ella, pero ahí ya hay gente. */
   rechazos: Record<string, number>;
   /** `[ICR.FL.RD2]` Sin tareas, pero con anaqueles todavía por cerrar: después pueden salir más. */
   racks_open?: boolean;
@@ -462,6 +464,8 @@ const MENSAJES: Record<string, string> = {
   CANTIDAD_INVALIDA: 'La cantidad tiene que ser un número entero, de 0 en adelante (en el barrido, de 1 en adelante). Sólo los kilos llevan decimales.',
   NIVEL_DESCONOCIDO: 'Ese nivel no es de este anaquel.',
   EL_MODELO_NO_LA_PIDE: 'ya no hace falta',
+  // `[ICR.RP.1]` Hay recuentos para esta persona, pero en lugares donde ya hay gente: espera, no terminó.
+  ANAQUEL_OCUPADO: 'Los anaqueles que faltan están ocupados. En cuanto se libere un lugar te toca un recuento.',
   // `[ICR.13+13.RC]` La orden de recontar todo lo de quien contó poco.
   NO_ES_SUPERVISOR_DEL_FOLIO: 'Eso lo decide un supervisor de este inventario.',
   RECUENTO_COMPLETO_AUTOMATICO: 'En este inventario a quien contó poco ya se le recuenta todo solo.',
@@ -733,12 +737,23 @@ export class Recuento13Service {
     // `[ICR.13+13.E9]` El contador que todavía cuenta no recibe recuentos (el tercer conteo, si además es supervisor, sí).
     const sigueContando = (await this.comoContador(trx, countId, uid)) === 'sigue_contando';
     const { l, a, r } = await reconstruir13(trx, countId);
-    // FIFO: la más vieja primero, en el orden que da la base (`orden`: con microsegundos; en JS empataban las de una
-    // misma tanda y decidía el id). El modelo decide si ESTA persona puede tomarla.
+    // ⭐ `[ICR.RP.1]` Nunca dos en un nivel ni tres en un anaquel: primero mi pasillo, luego el que tenga menos gente y, al
+    // final, la más vieja en el orden que da la base (`orden`: con microsegundos; en JS empataban las de una misma
+    // tanda y decidía el id). El modelo decide si ESTA persona puede tomarla.
+    const lugarDe = (f: FilaDeTarea): LugarDeTarea => ({ anaquel: f.aisle_id ?? (f.bin_id ? a.anaquelDeNivel.get(f.bin_id) ?? null : null), nivel: f.bin_id });
+    const piso: Piso = {
+      recontando: l.tareas.filter((f) => f.status === 'tomada' && f.taken_by && TOMABLES.includes(f.list)).map((f) => ({ persona: f.taken_by!, ...lugarDe(f) })),
+      contandose: new Set((l.racks ?? []).filter((x) => x.status === 'taken' && x.aisle_id).map((x) => x.aisle_id!)),
+    };
     const soloEstas = SOLO_LO_QUE_MUEVE_EL_NUMERO[countId] ?? null;
-    const pendientes = l.tareas
-      .filter((f) => f.status === 'pendiente' && TOMABLES.includes(f.list) && (!soloEstas || soloEstas.includes(f.list)))
-      .sort((x, y) => x.orden - y.orden);
+    const sinTomar = l.tareas.filter((f) => f.status === 'pendiente' && TOMABLES.includes(f.list) && (!soloEstas || soloEstas.includes(f.list)));
+    const pendientes = enOrdenDeReparto(sinTomar, lugarDe, {
+      persona: uid,
+      piso,
+      pasilloDe: await pasillosDeAnaqueles(trx, [...new Set([...[...sinTomar.map(lugarDe), ...piso.recontando].flatMap((x) => (x.anaquel ? [x.anaquel] : [])), ...piso.contandose])]),
+      equipos: await leerEquipos(trx, countId, uid),
+      ultimo: ultimoLugar(l.tareas, uid, lugarDe),
+    });
     const rechazos: Record<string, number> = {};
     const contar = (c: string) => (rechazos[c] = (rechazos[c] ?? 0) + 1);
     for (const f of pendientes) {
@@ -758,6 +773,11 @@ export class Recuento13Service {
       const t = k ? r.folio.tareaVivaPorLlave(k) : null;
       if (!t || t.estado !== 'pendiente') {
         contar('EL_MODELO_NO_LA_PIDE');
+        continue;
+      }
+      // `[ICR.RP.1]` Se cuenta como ocupada sólo la que esta persona SÍ podría hacer; si no puede, el modelo dice por qué.
+      if (estaOcupado(lugarDe(f), uid, piso) && (r.folio.quienesPuedenTomar(t.id).includes(uid) || t.autorizados?.includes(uid))) {
+        contar('ANAQUEL_OCUPADO');
         continue;
       }
       try {
@@ -2200,6 +2220,14 @@ export function formaDeNoHayEnRecuento(dto: HacerRecuento13Dto, tipo: string): b
   return true;
 }
 
+/** `[ICR.RP.1]` Dónde hizo esta persona su último recuento, para no cruzarla de pasillo sin razón. `null` = ninguno todavía. */
+function ultimoLugar(tareas: readonly FilaDeTarea[], uid: string, lugarDe: (f: FilaDeTarea) => LugarDeTarea): LugarDeTarea | null {
+  let ultima: FilaDeTarea | null = null;
+  for (const f of tareas)
+    if (f.status === 'hecha' && f.recounted_by === uid && f.recounted_at && (!ultima || ms(f.recounted_at) > ms(ultima.recounted_at!))) ultima = f;
+  return ultima ? lugarDe(ultima) : null;
+}
+
 /** Un número que el modelo validará (entero ≥ 0); aquí sólo que venga. */
 function numero(v: unknown, campo: string): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) throw new BadRequestException(`${campo}: falta el número (un entero, de 0 en adelante)`);
@@ -2211,6 +2239,7 @@ export function motivoSinTareas(pendientes: number, rechazos: Record<string, num
   if (!pendientes) return 'No hay recuentos pendientes.';
   // `[ICR.13+13.E9]` Al contador que sigue contando se le dice sólo eso: lo demás le tocará al terminar.
   if (rechazos['CONTADOR_SIGUE_CONTANDO']) return MENSAJES['CONTADOR_SIGUE_CONTANDO'];
+  if (rechazos['ANAQUEL_OCUPADO']) return MENSAJES['ANAQUEL_OCUPADO'];
   // `[ICR.13+13.SIM]` El supervisor del folio sólo hace terceros conteos: si lo único que queda son recuentos de los
   // recontadores, se le dice eso, no «no eres recontador» (simulacro del 7-dic: parecía que no tenía permiso).
   const codigos = Object.keys(rechazos);

@@ -14,7 +14,7 @@ import type { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.gua
 import { esCeroTecleado, unidadParaEnviar } from '../components/cantidad-contada.logic';
 import {
   agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, noEsRepetido, paradas, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
-  avisoSinEquivalencia, otrasUnidadesDeLaTarea, recuentaConDecimales, sinTareasEnPalabras, textoDeHecho, unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
+  avisoSinEquivalencia, esperaLugar, otrasUnidadesDeLaTarea, recuentaConDecimales, sinTareasEnPalabras, textoDeHecho, unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
   borrarRespuesta, guardarRespuesta, leerRespuesta, seGuardaYSeReintenta, textoDeLaGuardada,
   type RespuestaGuardada, type VistoEnPantalla,
 } from './recuento-13.logic';
@@ -248,7 +248,13 @@ import { nombreDeUnidad } from './conteo-niveles';
             }
           </div>
           <div class="rc-barra">
-            @if (sig() && !pidiendo()) {
+            @if (esperando() && !pidiendo()) {
+              <!-- [ICR.RP.1] Está esperando lugar, no terminó: lo principal es seguir aquí, no salir. -->
+              <button pButton type="button" class="rc-listo" (click)="pedir()"><span class="p-button-label">Buscar otra vez</span></button>
+              <button pButton type="button" severity="secondary" [outlined]="true" class="rc-otra-vez" (click)="salir()">
+                <span class="p-button-label">Salir de Recontar</span>
+              </button>
+            } @else if (sig() && !pidiendo()) {
               <!-- [ICR.RD.M4] Sin tareas, lo que sigue es salir; buscar otra vez queda por si se libera un recuento. -->
               <button pButton type="button" class="rc-listo" (click)="salir()"><span class="p-button-label">Salir de Recontar</span></button>
               <button pButton type="button" severity="secondary" [outlined]="true" class="rc-otra-vez" (click)="pedir()">
@@ -434,6 +440,12 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   private reintento: ReturnType<typeof setInterval> | null = null;
   private readonly soltarReintentoAlSalir = this.destroyRef.onDestroy(() => this.pararReintento());
 
+  /** `[ICR.RP.1]` Hay recuentos para esta persona pero sus anaqueles están ocupados: se busca sola cada 15 s. */
+  readonly esperando = computed(() => !this.tarea() && !this.soltada() && esperaLugar(this.sig()));
+  private espera: ReturnType<typeof setTimeout> | null = null;
+  private pidiendoCallado = false;
+  private readonly soltarEsperaAlSalir = this.destroyRef.onDestroy(() => this.pararEspera());
+
   readonly rotulo = rotuloDeTarea;
   /** `[ICR.13+13.E12]` A dónde ir, ya en palabras del cartel («TE04 · nivel 8»). */
   readonly lugares = paradas;
@@ -552,7 +564,8 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
 
   pedir(): void {
     const id = this.folioId();
-    if (!id || this.pidiendo()) return;
+    if (!id || this.pidiendo() || this.pidiendoCallado) return;
+    this.pararEspera();
     this.pidiendo.set(true);
     this.error.set(null);
     this.soltada.set(false);
@@ -568,8 +581,42 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
         error: (e) => {
           this.pidiendo.set(false);
           this.error.set(textoDeError(e));
+          this.programarEspera();
         },
       });
+  }
+
+  /** `[ICR.RP.1]` La misma pregunta que «Buscar otra vez», callada: sin girar ni borrar lo que la pantalla dice. */
+  private buscarLugar(): void {
+    this.espera = null;
+    const id = this.folioId();
+    if (!id || !this.esperando()) return;
+    // Con la pantalla apagada o sin señal no se toma una tarea: ocuparía un lugar sin nadie ahí.
+    if (this.pidiendo() || document.visibilityState === 'hidden' || navigator.onLine === false) return this.programarEspera();
+    this.pidiendoCallado = true;
+    this.api
+      .siguiente(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (s) => {
+          this.pidiendoCallado = false;
+          if (this.folioId() === id) this.ponerTarea(s);
+        },
+        error: () => {
+          this.pidiendoCallado = false;
+          this.programarEspera();
+        },
+      });
+  }
+
+  private programarEspera(): void {
+    this.pararEspera();
+    if (this.esperando()) this.espera = setTimeout(() => this.buscarLugar(), 15_000);
+  }
+
+  private pararEspera(): void {
+    if (this.espera) clearTimeout(this.espera);
+    this.espera = null;
   }
 
   textoDelBoton(t: TareaCiega13): string {
@@ -798,6 +845,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     this.sig.set(s);
     this.leidoEn.set(new Date());
     if (s.tarea?.tarea_id !== antes) this.limpiar();
+    this.programarEspera();
     const t = s.tarea;
     if (t?.pide === 'vistos' && !this.nivelId()) this.nivelId.set(t.niveles[0]?.id ?? null);
     setTimeout(() => {

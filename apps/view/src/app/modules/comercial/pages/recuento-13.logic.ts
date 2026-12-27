@@ -358,6 +358,11 @@ const POR_QUE_NO_TE_TOCA: Record<string, [string, string]> = {
   TAREA_NO_DISPONIBLE: ['que ya tomó otra persona', 'que ya tomaron otras personas'],
 };
 
+/** `[ICR.RP.1]` Hay recuentos para esta persona, pero en anaqueles donde ya no cabe: espera un lugar, no ha terminado. Pura. */
+export function esperaLugar(s: Pick<Siguiente13, 'rechazos'> | null | undefined): boolean {
+  return (s?.rechazos?.['ANAQUEL_OCUPADO'] ?? 0) > 0 && !s?.rechazos?.['CONTADOR_SIGUE_CONTANDO'];
+}
+
 /**
  * `[ICR.RD.M4]` Sin tareas, en palabras de quien recuenta: sin códigos, sin «regla 5» y sin paréntesis anidados, y con lo
  * que sigue. Se arma de los motivos que el servidor ya manda contados (`rechazos`); sin ellos, el texto del servidor.
@@ -366,6 +371,14 @@ const POR_QUE_NO_TE_TOCA: Record<string, [string, string]> = {
 export function sinTareasEnPalabras(s: Pick<Siguiente13, 'motivo' | 'rechazos' | 'racks_open'>): { titulo: string; detalle: string | null; sigue: string | null } {
   const r = s.rechazos ?? {};
   if (r['CONTADOR_SIGUE_CONTANDO']) return { titulo: 'Primero termina de contar tus anaqueles', detalle: 'Después te tocan recuentos.', sigue: null };
+  if (esperaLugar(s)) {
+    const n = r['ANAQUEL_OCUPADO'];
+    return {
+      titulo: 'Espera: los anaqueles están ocupados',
+      detalle: n === 1 ? 'Hay 1 recuento para ti, pero ahí ya hay gente trabajando.' : `Hay ${n} recuentos para ti, pero ahí ya hay gente trabajando.`,
+      sigue: 'Deja abierta esta pantalla: en cuanto se libere un lugar te llega solo.',
+    };
+  }
   // `[ICR.FL.RD2]` Con anaqueles por cerrar todavía pueden salir recuentos: decir «ya no hay, avisa que terminaste» sería falso.
   if (s.racks_open)
     return { titulo: 'Por ahora no hay recuentos para ti', detalle: 'Todavía hay anaqueles por cerrar. Cuando se cierren pueden salir más.', sigue: 'Espera un momento y toca «Buscar otra vez».' };

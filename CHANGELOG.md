@@ -10,6 +10,13 @@
 
 ## [Unreleased]
 
+### Fixed — Inventario › Recontar: nadie se amontona (ICR.RP.1 · 2026-12-27)
+- Recontar ya reparte como Contar: una persona por nivel, dos por anaquel, y nadie donde todavía se está contando.
+- Cada quien recibe primero lo de su pasillo; después, lo del pasillo con menos gente, sin cruzarlo de pasillo cuando no hace falta.
+- Si todos los lugares están ocupados, la pantalla dice «Espera: los anaqueles están ocupados» y el recuento llega solo en cuanto se libera uno. Antes decía que ya no había recuentos.
+- Una tarea tomada ocupa su lugar hasta que se hace o se suelta. Si alguien se fue con una, el supervisor la suelta desde su panel, que la muestra a los 15 minutos.
+- Internal: `trece-mas-trece/reparto-del-recuento.ts`, probado con ocho personas pidiendo a la vez contra base real. Sin migración.
+
 ### Added — Inventario: kilos con decimales y todas las unidades al recontar (ICR.UM · 2026-12-27)
 - Recontar acepta kilos con decimales (12.350), como ya lo hacía Contar. Las demás unidades se cuentan enteras.
 - Contar y Recontar ofrecen todas las unidades: las del producto en botones y las demás en «Otra». Si no se conoce la equivalencia, la pantalla lo avisa y el producto pasa a Prevención.
