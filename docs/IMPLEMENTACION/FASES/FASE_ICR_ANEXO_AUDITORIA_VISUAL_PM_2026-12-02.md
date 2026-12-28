@@ -257,19 +257,19 @@ otra pantalla y otro servicio. Desde entonces, de 36 cambios a Contar, 27 no toc
 |---|---|---|
 | 1 | Una persona por nivel y dos por anaquel | 🧪 `[ICR.RP.1]` |
 | 2 | Primero mi pasillo, luego el que tenga menos gente | 🧪 `[ICR.RP.1]` |
-| 3 | La pantalla no se recarga sola a media captura | ⬜ |
-| 4 | La pantalla no se apaga | ⬜ |
-| 5 | Confirmar el producto escaneándolo | ⬜ |
-| 6 | Freno a un código escaneado en el campo de cantidad | ⬜ |
-| 7 | El cursor regresa solo a su campo | ⬜ |
-| 8 | Leer con la cámara | ⬜ |
-| 9 | Sumar dos unidades en una captura (bultos y kilos) | ⬜ |
-| 10 | Corregir después de enviar, dejando el valor anterior | ⬜ |
-| 11 | Ver lo que ya hice, sin decir si coincidió | ⬜ |
-| 12 | Sonido y vibración al leer | ⬜ |
-| 13 | Guardar los rechazos de captura | ⬜ |
-| 14 | Que las dos pantallas usen las mismas piezas | ⬜ |
-| 15 | Una prueba que truene si una tiene algo y la otra no | ⬜ |
+| 3 | La pantalla no se recarga sola a media captura | 🧪 `[ICR.8E.22]` |
+| 4 | La pantalla no se apaga | 🧪 `[ICR.8E.22]` |
+| 5 | Confirmar el producto escaneándolo | 🧪 `[ICR.8E.22]`: dice si es el producto o el lugar de la tarea; si es otro, ofrece corregirlo. Es opcional |
+| 6 | Freno a un código escaneado en el campo de cantidad | 🧪 `[ICR.8E.22]`: se revisa como producto y lo que ya estaba escrito se queda |
+| 7 | El cursor regresa solo a su campo | 🧪 `[ICR.8E.22]` |
+| 8 | Leer con la cámara | 🧪 `[ICR.8E.22]`, con el escáner que ya usa el levantamiento |
+| 9 | Sumar dos unidades en una captura (bultos y kilos) | 🧪 `[ICR.8E.22]`: sólo unidades con equivalencia; viaja el total en la unidad del producto |
+| 10 | Corregir después de enviar, dejando el valor anterior | ⬜ Necesita su regla en el servidor: un recuento enviado ya decidió qué sigue |
+| 11 | Ver lo que ya hice, sin decir si coincidió | 🧪 `[ICR.8E.22]`: desde que se abrió la pantalla; al salir se borra |
+| 12 | Sonido y vibración al leer | 🧪 `[ICR.8E.22]` |
+| 13 | Guardar los rechazos de captura | ⬜ Se dicen en pantalla y lo escrito se queda; todavía no se guardan |
+| 14 | Que las dos pantallas usen las mismas piezas | 🧪 `[ICR.8E.22]` sonido y pantalla encendida (y desde antes, la cantidad). Queda la cámara: Contar tiene la suya |
+| 15 | Una prueba que truene si una tiene algo y la otra no | 🧪 `paridad-contar-recontar.spec.ts` |
 
 **Diferencias que se quedan:** en Recontar el servidor elige producto y lugar, no se te da lo que tú contaste, no se dice
 el primer conteo, y sin señal se guarda una sola respuesta.

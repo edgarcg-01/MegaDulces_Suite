@@ -10,6 +10,14 @@
 
 ## [Unreleased]
 
+### Changed — Inventario › Recontar: con lector y con cámara, como Contar (ICR.8E.22 · 2026-12-28)
+- Al escanear el producto, Recontar dice si es el que toca. Si es otro, dice cuál y ofrece corregirlo. La etiqueta del nivel dice si la persona está en el lugar correcto. Escanear es opcional.
+- Un código que cae en la cantidad ya no se toma como cantidad, y lo que estaba escrito se queda.
+- Se puede leer con la cámara, sumar dos unidades («3 cajas + 5 piezas») y ver lo que uno lleva, sin decir si coincidió.
+- Suena y vibra al leer y al anotar, la pantalla no se apaga y la app no se recarga a media tarea.
+- Las preguntas de confirmación quedan a la vista con el teclado abierto.
+- Internal: el sonido y la pantalla encendida son las mismas piezas que usa Contar, y una prueba truena si una de las dos pantallas pierde algo. Sin migración.
+
 ### Added — Inventario › Panel del supervisor: pasar un anaquel y agregar lo que se saltaron (ICR.8E.8 y 8E.9 · 2026-12-28)
 - «Pasar a otra persona», en el renglón del anaquel: se le da entero o la mitad de los niveles que faltan. Sólo ofrece a quien está libre. Lo contado se queda.
 - «Agregar un producto que se saltaron»: en un nivel ya cerrado, con la etiqueta del nivel, la cantidad en cualquier unidad y el motivo. Si no cuadra, lo recuenta otra persona.

@@ -6,8 +6,8 @@
 > **Esta lista junta los pendientes del inventario**, que estaban repartidos entre la
 > [auditoría visual](FASE_ICR_ANEXO_AUDITORIA_VISUAL_PM_2026-12-02.md) (paridad de Contar y Recontar, R7) y la
 > [prueba de La Piedad](FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md). **Estado al 2026-12-28:** en producción
-> `8E.1`–`8E.7`, `8E.11`–`8E.15`, `8E.17`–`8E.20`, `8E.23` y `8E.32`–`8E.34`; construidas y probadas, en su despliegue,
-> `8E.24` y `8E.25`; en camino, `8E.8` y `8E.9` (Edgar, esa noche: *«todo en prod antes de las 7, testado y terminado»*). Lo demás sigue pendiente.
+> `8E.1`–`8E.9`, `8E.11`–`8E.15`, `8E.17`–`8E.20`, `8E.23`–`8E.25` y `8E.32`–`8E.34`; en camino, `8E.22` salvo dos puntos
+> que dice su renglón (Edgar, esa noche: *«todo en prod antes de las 7, testado y terminado»*). Lo demás sigue pendiente.
 >
 > Medido en producción el 2026-12-27, sólo lectura. Lo que se dedujo o no se midió se dice. El repo es público: no hay
 > importes ni nombres de personas.
@@ -87,7 +87,7 @@ sin recontar, 107 que el recuento no confirmó, 104 sobrantes y 6 con una unidad
 | `8E.19` 🔴 | **«Es otro producto» al recontar** (diseño abajo) | Pedido de Edgar durante el conteo | El equivocado queda en cero ahí, el correcto entra, y se ve quién lo corrigió |
 | `8E.20` 🔴 | **Primero las diferencias que más dinero mueven** | 537 productos sin recontar cuando se acabó el tiempo | A la hora de corte, lo que falta es lo de menor valor |
 | `8E.21` 🟠 | **Decidir si la bodega pre-capturada se recuenta** | Salieron 397 recuentos de bodega: 171 hechos y 226 cancelados. En La Piedad se había decidido que lo pre-capturado es la verdad | La regla queda escrita con su dueño, y el reparto la cumple |
-| `8E.22` 🟠 | **Terminar la paridad con Contar** (13 puntos de la auditoría visual) | Faltan, entre otros: escanear para confirmar, la cámara, sumar dos unidades y que la pantalla no se apague | Una prueba truena si una pantalla lo tiene y la otra no |
+| `8E.22` 🟠 | **Terminar la paridad con Contar** (13 puntos de la auditoría visual) | Faltan, entre otros: escanear para confirmar, la cámara, sumar dos unidades y que la pantalla no se apague | Una prueba truena si una pantalla lo tiene y la otra no. Quedan dos puntos, con su porqué en la tabla de la auditoría: corregir después de enviar y guardar los rechazos |
 
 ### E · Al cerrar y antes del siguiente
 

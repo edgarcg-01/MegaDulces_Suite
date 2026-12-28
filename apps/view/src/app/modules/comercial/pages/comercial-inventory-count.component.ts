@@ -52,7 +52,7 @@ import {
 import { nombreDeUnidad as nombreDeLaUnidad } from './conteo-niveles';
 import { otrasUnidades, todasLasUnidades, unidadesDeLaSucursal } from './conteo-otra-unidad';
 import { rotuloDeKepler } from '@megadulces/contracts';
-import { SENALES, type TipoDeSenal } from './conteo-senal';
+import type { TipoDeSenal } from './conteo-senal';
 // `[ICR.13+13.O5]` (D3) El método del folio: en un 13+13 la captura sólo suma y «Corregir» no se enseña.
 import { METODO_13_13 } from '../components/trece-mas-trece.api';
 import { guardarAnotadoDelTelefono, leerAnotadoDelTelefono } from './conteo-anotado-del-telefono';
@@ -81,7 +81,8 @@ import {
   avisosNuevos, duenoAjenoDelNivel, primerPasoDeAyuda, repartoDeLaAyuda, textoDeAyuda, textoDeMiParte, textoNivelDeOtro,
   type AyudaDeLaCola,
 } from './conteo-ayuda';
-import { HapticService } from '../../../core/services/haptic.service';
+import { SenalDeConteoService } from '../components/senal-de-conteo.service';
+import { PantallaEncendida } from '../../../shared/util/pantalla-encendida';
 
 /**
  * `[IC.F13]` Lo que el servidor reconoce de un código, con el nombre de la CATEGORÍA.
@@ -2974,22 +2975,10 @@ export class ComercialInventoryCountComponent {
     if (this.sessionActive()) untracked(() => void this.mantenerPantalla());
     else untracked(() => this.soltarPantalla());
   });
-  private candadoPantalla: { release(): Promise<void>; addEventListener?(t: string, f: () => void): void } | null = null;
-  private async mantenerPantalla(): Promise<void> {
-    try {
-      type Candado = { release(): Promise<void>; addEventListener?(t: string, f: () => void): void };
-      const wl = (navigator as unknown as { wakeLock?: { request(t: 'screen'): Promise<Candado> } }).wakeLock;
-      if (!wl || document.visibilityState !== 'visible' || this.candadoPantalla) return;
-      const c = await wl.request('screen');
-      this.candadoPantalla = c;
-      c.addEventListener?.('release', () => { if (this.candadoPantalla === c) this.candadoPantalla = null; });
-    } catch { /* sin soporte o sin permiso */ }
-  }
-  private soltarPantalla(): void {
-    const c = this.candadoPantalla;
-    this.candadoPantalla = null;
-    try { void c?.release(); } catch { /* ya suelto */ }
-  }
+  /** `[ICR.8E.22]` La misma pieza que Recontar. */
+  private readonly pantalla = new PantallaEncendida();
+  private mantenerPantalla(): Promise<void> { return this.pantalla.mantener(); }
+  private soltarPantalla(): void { this.pantalla.soltar(); }
   /** [ICR.FL.6] Al volver a la app, el cursor regresa al paso en que estaba la persona. */
   private volverAlPaso(): void {
     if (this.scanning() || this.anaquelPorConfirmar() || this.submitting()) return;
@@ -4456,32 +4445,8 @@ export class ComercialInventoryCountComponent {
    * (5) Cada señal suena y vibra distinto (`conteo-senal.ts`): reconocido · anotado · pregunta · error.
    * En la app nativa vibra `@capacitor/haptics` (iOS no tiene `navigator.vibrate`).
    */
-  private readonly haptic = inject(HapticService);
-  private audio: AudioContext | null = null;
-  senal(tipo: TipoDeSenal) {
-    const s = SENALES[tipo];
-    try { if (navigator.vibrate) navigator.vibrate(s.vibrar); } catch { /* sin vibración web */ }
-    if (s.haptic === 'light' || s.haptic === 'medium') void this.haptic.impact(s.haptic);
-    else void this.haptic.notification(s.haptic);
-    try {
-      const Ctx = window.AudioContext;
-      if (!Ctx) return;
-      this.audio ??= new Ctx();
-      const ctx = this.audio;
-      let t = ctx.currentTime;
-      for (const [hz, ms] of s.tonos) {
-        const osc = ctx.createOscillator();
-        const vol = ctx.createGain();
-        osc.frequency.value = hz;
-        vol.gain.setValueAtTime(0.08, t);
-        vol.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
-        osc.connect(vol).connect(ctx.destination);
-        osc.start(t);
-        osc.stop(t + ms / 1000 + 0.01);
-        t += ms / 1000 + 0.03;
-      }
-    } catch { /* sin audio: queda la vibración y lo visual */ }
-  }
+  private readonly senales = inject(SenalDeConteoService);
+  senal(tipo: TipoDeSenal) { this.senales.dar(tipo); }
 
   /**
    * (3) ⛔ El Enter del lector NUNCA confirma una cantidad. Los instantes de los dígitos tecleados en
