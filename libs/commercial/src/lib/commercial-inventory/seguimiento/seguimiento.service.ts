@@ -27,11 +27,13 @@ import type { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { unidadesDelProducto, type UnidadDelTelefono } from '../catalogo-del-telefono';
 import {
+  CADUCA_LA_TOMA_EN_MINUTOS,
   LISTA_BUSCAR,
   LISTA_PARADA,
   LISTAS_SEGUIMIENTO,
   leerRecuento,
   prioridad,
+  sePuedeTomar,
   type Hallazgo,
   type Veredicto,
 } from './seguimiento';
@@ -720,23 +722,44 @@ export class SeguimientoService {
     return this.tk.run((trx) => this.tareasDe(trx, uid));
   }
 
+  /**
+   * **Lo que esta persona puede contar** (`[ICR.SEG.15]` R1; DS20 y DS21, Edgar 2026-12-27).
+   *
+   * ⛔ **Dejó de ser «lo mío».** Hasta el 2026-12-27 esto filtraba `taken_by = uid AND status = 'tomada'`: la llave
+   * era la designación, así que sólo veían trabajo las una o dos personas que Prevención había designado. Ahora la
+   * llave es **la sucursal** (`identity.users.warehouse_id` contra el almacén del folio) y la lista es lo que queda:
+   * lo que nadie tiene, lo mío, y lo que otra persona apartó y dejó caducar (`CADUCA_LA_TOMA_EN_MINUTOS`).
+   *
+   * ⭐ **La ceguera viaja en el mismo WHERE**: quien contó el producto en el inventario no lo ve. Antes esto lo
+   * garantizaba `repartir()`, que es lo que DS20 elimina; acá y en `tomarLaTarea` es donde vive ahora.
+   */
   private async tareasDe(trx: Knex.Transaction, uid: string): Promise<MyFollowUpTask[]> {
-    const folios = (await trx(`${RECUENTOS} as r`)
-      .join(`${SEG} as h`, 'h.count_id', 'r.count_id')
-      .where({ 'r.taken_by': uid, 'r.status': 'tomada', 'h.status': 'abierta' })
-      .whereIn('r.list', [...LISTAS_SEGUIMIENTO])
-      .distinct('r.count_id')) as { count_id: string }[];
-    for (const f of folios) await this.terminarSiToca(trx, f.count_id, uid);
+    const folios = (await trx.raw(
+      `SELECT DISTINCT r.count_id::text AS count_id
+         FROM ${RECUENTOS} r
+         JOIN ${SEG} h ON h.count_id = r.count_id AND h.status = 'abierta'
+         JOIN commercial.inventory_counts c ON c.id = r.count_id
+         LEFT JOIN identity.users u ON u.id = ?::uuid
+        WHERE r.list IN ('${LISTAS_SEGUIMIENTO.join("', '")}')
+          AND (u.warehouse_id = c.warehouse_id OR r.taken_by = ?::uuid)`,
+      [uid, uid],
+    )) as { rows: { count_id: string }[] };
+    for (const f of folios.rows) await this.terminarSiToca(trx, f.count_id, uid);
     const { rows } = await trx.raw(
       `SELECT r.id::text AS task_id, r.count_id::text AS count_id, c.folio, w.name AS warehouse, c.warehouse_id::text AS warehouse_id,
               r.list, v.sku, v.product_name, v.map_bins, v.variance_value::float8 AS variance_value, v.item_id::text AS item_id, h.due_at
          FROM ${RECUENTOS} r
          JOIN ${SEG} h ON h.count_id = r.count_id AND h.status = 'abierta'
          JOIN commercial.inventory_counts c ON c.id = r.count_id
+         LEFT JOIN identity.users u ON u.id = ?::uuid
          LEFT JOIN commercial.warehouses w ON w.id = c.warehouse_id
          JOIN ${VISTA} v ON v.count_id = r.count_id AND v.followup_task_id = r.id
-        WHERE r.taken_by = ? AND r.status = 'tomada' AND r.list IN ('${LISTAS_SEGUIMIENTO.join("', '")}')`,
-      [uid],
+        WHERE r.status IN ('pendiente', 'tomada') AND r.list IN ('${LISTAS_SEGUIMIENTO.join("', '")}')
+          AND (u.warehouse_id = c.warehouse_id OR r.taken_by = ?::uuid)
+          AND NOT (?::uuid = ANY(coalesce(r.excluded_user_ids, '{}'::uuid[])))
+          AND (r.taken_by IS NULL OR r.taken_by = ?::uuid OR r.taken_at IS NULL
+               OR r.taken_at < clock_timestamp() - make_interval(mins => ?))`,
+      [uid, uid, uid, uid, CADUCA_LA_TOMA_EN_MINUTOS],
     );
     const filas = rows as Record<string, unknown>[];
     const porAlmacen = new Map<string, Map<string, { base: string | null; unidades: FollowUpUnit[] }>>();
@@ -1085,14 +1108,84 @@ export class SeguimientoService {
     return { u: { ...u, base: u.base }, captura };
   }
 
-  /** La lista sigue abierta y la tarea sigue a mi nombre; las dos filas quedan bloqueadas hasta el final. */
+  /**
+   * **La lista sigue abierta y el producto queda apartado a mi nombre**; las dos filas quedan bloqueadas hasta el final.
+   *
+   * ⛔ **Cambió el 2026-12-27 (`[ICR.SEG.15]` R1, DS20 y DS21).** Antes exigía que la tarea YA estuviera a tu nombre
+   * y, si no, rechazaba con `TAREA_NO_ES_TUYA`: con la designación eliminada eso rechazaría a todo el mundo. Ahora, si
+   * el producto está libre, **se toma aquí mismo**, dentro de la transacción y con la fila bloqueada
+   * (`tomarLaTarea`), así que contar sin haber pasado por `POST :taskId/take` sigue funcionando. Lo que no cambia es
+   * la regla: **para escribir, el producto tiene que estar a tu nombre**.
+   */
   private async listaYTareaVivas(trx: Knex.Transaction, t: TareaParaContar, uid: string, porLugar = false): Promise<void> {
     const h = (await trx(SEG).where({ count_id: t.count_id }).forUpdate().first('status', 'close_reason')) as { status: string; close_reason: string | null } | undefined;
     if (!h || h.status !== 'abierta') throw conflicto('LISTA_TERMINADA', h?.close_reason === 'vencio_el_plazo' ? 'La lista venció: ya no se cuenta.' : 'La lista ya terminó.');
     const viva = (await trx(RECUENTOS).where({ id: t.id }).forUpdate().first('status', 'taken_by')) as { status: string; taken_by: string | null };
     if (viva.status === 'cancelada') throw conflicto('TAREA_CANCELADA', 'Esa tarea se canceló. Pide la lista de nuevo.');
     if (porLugar && viva.status === 'hecha') throw conflicto('TAREA_YA_HECHA', 'Ese producto ya lo contaste; lo asentado no se cambia. Avisa a Prevención si te equivocaste.');
-    if (viva.status !== 'tomada' || viva.taken_by !== uid) throw conflicto('TAREA_NO_ES_TUYA', 'Esa tarea no está a tu nombre. Pide la lista de nuevo.');
+    if (viva.status === 'tomada' && viva.taken_by === uid) return;
+    await this.tomarLaTarea(trx, t.id, uid, t.warehouse_id);
+  }
+
+  /**
+   * **El alcance de DS20: esta persona trabaja en esta sucursal.** Sale del servidor, nunca de lo que mande el
+   * teléfono. Quien ya tiene la tarea a su nombre pasa igual: así una persona designada antes del 2026-12-27 —o
+   * alguien sin sucursal anotada en el padrón, que son 3 almacenistas activos— no se queda sin poder terminar.
+   */
+  private async esDeLaSucursal(trx: Knex.Transaction, uid: string, warehouseId: string, taskId: string): Promise<boolean> {
+    const { rows } = await trx.raw(
+      `SELECT EXISTS (SELECT 1 FROM identity.users WHERE id = ?::uuid AND warehouse_id = ?::uuid)
+           OR EXISTS (SELECT 1 FROM ${RECUENTOS} WHERE id = ?::uuid AND taken_by = ?::uuid) AS ok`,
+      [uid, warehouseId, taskId, uid],
+    );
+    return rows?.[0]?.ok === true;
+  }
+
+  /**
+   * **Apartar un producto** (DS21, Edgar 2026-12-27): el primero que lo abre lo toma, y los demás dejan de verlo.
+   * Si no lo cuenta, caduca solo a los `CADUCA_LA_TOMA_EN_MINUTOS` y vuelve a la bolsa.
+   *
+   * La fila se bloquea antes de decidir (`forUpdate`), así que dos personas que aprietan a la vez se ordenan: la
+   * segunda lee el `taken_by` de la primera y recibe su 409 **con el nombre de quien lo tiene**, no un rechazo mudo.
+   * El `UPDATE` repite la condición de todas formas: si alguien llama a esto sin el bloqueo, sigue sin poder pisar.
+   *
+   * ⭐ La ceguera va en la misma decisión: quien contó el producto en el inventario no lo puede tomar.
+   */
+  private async tomarLaTarea(trx: Knex.Transaction, taskId: string, uid: string, warehouseId: string): Promise<void> {
+    const f = (await trx(RECUENTOS).where({ id: taskId }).forUpdate()
+      .first('status', 'taken_by', 'taken_at', 'excluded_user_ids')) as
+      { status: string; taken_by: string | null; taken_at: Date | null; excluded_user_ids: string[] | null } | undefined;
+    if (!f) throw new NotFoundException('Esa tarea no existe.');
+    if (!(await this.esDeLaSucursal(trx, uid, warehouseId, taskId)))
+      throw new ForbiddenException('Ese producto es de otra sucursal.');
+    const ahora = (await trx.raw('SELECT clock_timestamp() AS t')).rows[0].t as Date;
+    const r = sePuedeTomar(f, uid, ahora);
+    if (!r.puede) {
+      if (r.porque === 'no_esta_viva')
+        throw conflicto('TAREA_YA_HECHA', 'Ese producto ya está contado; lo asentado no se cambia. Avisa a Prevención si te equivocaste.');
+      if (r.porque === 'la_contaste_en_el_inventario')
+        throw conflicto('LO_CONTASTE_TU', 'Este producto lo contaste tú en el inventario: lo tiene que recontar otra persona.');
+      const quien = (await this.nombres(trx, [f.taken_by])).get(String(f.taken_by)) ?? null;
+      throw conflicto('LO_TIENE_OTRA_PERSONA', `Ese producto lo está contando ${quien ?? 'otra persona'}. Sigue con el siguiente.`);
+    }
+    const n = await trx(RECUENTOS).where({ id: taskId }).whereIn('status', ['pendiente', 'tomada'])
+      .whereRaw(`NOT (?::uuid = ANY(coalesce(excluded_user_ids, '{}'::uuid[])))`, [uid])
+      .whereRaw(`(taken_by IS NULL OR taken_by = ?::uuid OR taken_at IS NULL OR taken_at < clock_timestamp() - make_interval(mins => ?))`, [uid, CADUCA_LA_TOMA_EN_MINUTOS])
+      .update({ status: 'tomada', taken_by: uid, taken_at: ahora, updated_at: ahora, updated_by: uid });
+    if (n !== 1) throw conflicto('LO_TIENE_OTRA_PERSONA', 'Ese producto lo acaba de tomar otra persona. Sigue con el siguiente.');
+  }
+
+  /** `POST follow-up-tasks/:taskId/take` — apartar el producto antes de caminar hasta él (DS21). */
+  async tomar(taskId: string): Promise<MyFollowUpTask[]> {
+    const uid = this.userId();
+    if (!UUID.test(taskId ?? '')) throw new BadRequestException('task_id inválido');
+    return this.tk.run(async (trx) => {
+      const t = await this.tareaParaContar(trx, taskId);
+      const h = (await trx(SEG).where({ count_id: t.count_id }).forUpdate().first('status', 'close_reason')) as { status: string; close_reason: string | null } | undefined;
+      if (!h || h.status !== 'abierta') throw conflicto('LISTA_TERMINADA', h?.close_reason === 'vencio_el_plazo' ? 'La lista venció: ya no se cuenta.' : 'La lista ya terminó.');
+      await this.tomarLaTarea(trx, taskId, uid, t.warehouse_id);
+      return this.tareasDe(trx, uid);
+    });
   }
 
   private async ubicacionDelAlmacen(trx: Knex.Transaction, warehouseId: string, codigo: string): Promise<{ id: string; code: string }> {

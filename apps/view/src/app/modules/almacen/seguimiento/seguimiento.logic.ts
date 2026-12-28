@@ -361,7 +361,16 @@ export function lineaDeHistoria(linea: string): string {
   return `${diaCorto(r[1] + 'T12:00:00')}: contó ${tecleado}${base !== tecleado ? ` (${base})` : ''}${r[5] ?? ''}`;
 }
 
-/** `[ICR.SEG.12]` Lo que dice la pantalla vacía: terminó su lista, la lista terminó sin ella, o no tiene nada. */
+/**
+ * `[ICR.SEG.12]` Lo que dice la pantalla vacía: terminó su lista, la lista terminó sin ella, o no tiene nada.
+ *
+ * ⛔ **DEUDA CON NOMBRE, abierta el 2026-12-28 (`[ICR.SEG.15]` R1).** Estos tres textos hablan en «tuyo» y el
+ * último promete que «Prevención te los asigna»: con DS20 la lista **ya no se designa a nadie**, es de la sucursal y
+ * la trabaja cualquiera, así que el rótulo manda a esperar a alguien que no va a llegar (ley 12). Cambiarlos obliga
+ * a tocar dos pruebas que ya existían en `main`
+ * (`almacen-seguimiento-recorrido.component.spec.ts:185` y `almacen-seguimiento-recorrido.mas.spec.ts:99`), y eso
+ * **pide el «sí» de Edgar** (ley 16): no se hizo en la sesión que implementa. No impide contar; sólo desorienta.
+ */
 export function vacioDeLaLista(hecho: boolean, terminada: boolean): { titulo: string; pista: string } {
   if (terminada) return { titulo: 'Tu lista terminó.', pista: 'Lo que no se contó lo revisa Prevención.' };
   if (hecho) return { titulo: 'Terminaste tu lista.', pista: 'Prevención revisa lo que contaste.' };

@@ -209,3 +209,55 @@ export function repartir(tareas: readonly TareaARepartir[], personas: readonly s
   }
   return { cambios, sin_quien, carga };
 }
+
+// ── `[ICR.SEG.15]` R1: el trabajo lo toma cualquiera de la sucursal ──────────────────────────────────────────
+
+/**
+ * **Cuánto dura apartado un producto que nadie contó** (DS21, Edgar 2026-12-27). Quien abre un producto lo aparta
+ * para que nadie más camine hasta él; si no lo cuenta, vuelve a la bolsa y otro puede tomarlo.
+ *
+ * ⛔ El número no se sube sin medir: apartar de más es la falla que deja productos sin contar al vencer el plazo
+ * (en La Piedad nadie contó nada y el plazo venció igual). Quince minutos alcanzan para caminar a un lugar del mapa
+ * y volver a capturar; con el recorrido por pasillos, la persona abre el producto cuando ya está parada ahí.
+ */
+export const CADUCA_LA_TOMA_EN_MINUTOS = 15;
+
+export interface TareaQueSeToma {
+  /** `pendiente` · `tomada` · `hecha` · `cancelada`. */
+  status: string;
+  /** Quién la tiene apartada, o nadie. */
+  taken_by: string | null;
+  /** Cuándo la apartó. Sin fecha, una tarea `tomada` se trata como caducada: nadie sabe desde cuándo. */
+  taken_at: Date | string | null;
+  /** Quienes contaron este producto en el inventario: ninguno puede recontarlo (ceguera). */
+  excluded_user_ids: readonly string[] | null;
+}
+
+export type PorQueNoSePuedeTomar = 'no_esta_viva' | 'la_contaste_en_el_inventario' | 'la_tiene_otra_persona';
+
+/**
+ * **¿Esta persona puede tomar este producto?** (DS20 + DS21.) Tres cosas, en este orden:
+ *
+ * 1. La tarea sigue viva (`pendiente` o `tomada`): lo asentado y lo cancelado no se toman.
+ * 2. **La ceguera**: quien contó el producto en el inventario no lo recuenta. ⛔ Hasta el 2026-12-27 esto vivía
+ *    SÓLO en el reparto (`repartir`), que es lo que desaparece con DS20; si no se mueve acá, se pierde sin que nada
+ *    lo marque. Medido antes de decidir: no estorba, quedan 13 o 14 personas libres por producto.
+ * 3. Está libre: nadie la tiene, la tengo yo, o quien la tenía la dejó caducar.
+ */
+export function sePuedeTomar(
+  t: TareaQueSeToma, uid: string, ahora: Date, caducaEnMinutos = CADUCA_LA_TOMA_EN_MINUTOS,
+): { puede: true } | { puede: false; porque: PorQueNoSePuedeTomar } {
+  if (t.status !== 'pendiente' && t.status !== 'tomada') return { puede: false, porque: 'no_esta_viva' };
+  if ((t.excluded_user_ids ?? []).includes(uid)) return { puede: false, porque: 'la_contaste_en_el_inventario' };
+  if (!t.taken_by || t.taken_by === uid) return { puede: true };
+  if (caduco(t.taken_at, ahora, caducaEnMinutos)) return { puede: true };
+  return { puede: false, porque: 'la_tiene_otra_persona' };
+}
+
+/** Una toma sin fecha se trata como caducada: no se puede saber desde cuándo está apartada. */
+export function caduco(takenAt: Date | string | null, ahora: Date, caducaEnMinutos = CADUCA_LA_TOMA_EN_MINUTOS): boolean {
+  if (!takenAt) return true;
+  const t = takenAt instanceof Date ? takenAt.getTime() : Date.parse(String(takenAt));
+  if (!Number.isFinite(t)) return true;
+  return ahora.getTime() - t >= caducaEnMinutos * 60_000;
+}

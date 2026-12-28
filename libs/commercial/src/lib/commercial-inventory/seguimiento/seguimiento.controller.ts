@@ -110,6 +110,12 @@ export class FollowUpTasksController {
     return this.service.miRecorrido();
   }
 
+  @Post(':taskId/take')
+  @ApiOperation({ summary: 'Apartar un producto antes de caminar hasta él; se suelta solo si no se cuenta — ICR.SEG.15' })
+  take(@Param('taskId') taskId: string): Promise<MyFollowUpTask[]> {
+    return this.service.tomar(taskId);
+  }
+
   @Post(':taskId/stops')
   @ApiOperation({ summary: 'Contar un producto en una parada del recorrido; la tarea cierra con la suma cuando todas sus ubicaciones están contadas — ICR.SEG.14' })
   countStop(@Param('taskId') taskId: string, @Body() dto: CountFollowUpStopDto): Promise<CountedFollowUpStop> {
