@@ -191,6 +191,10 @@ export class InventoryGateApi {
   release(countId: string, aisleId: string | null, pass: number, reason: string) {
     return this.http.post<{ ok: true }>(`${this.base}/${countId}/rack/release`, { aisle_id: aisleId, pass, reason });
   }
+  /** `[ICR.8E.8]` Pasa el anaquel a otra persona (`todo`) o le manda a ayudar con la mitad de los niveles que faltan. */
+  handOver(countId: string, aisleId: string | null, pass: number, toUserId: string, part: 'todo' | 'mitad') {
+    return this.http.post<{ ok: true; a: { user_id: string; nombre: string }; niveles: string[] | null }>(`${this.base}/${countId}/rack/hand-over`, { aisle_id: aisleId, pass, to_user_id: toUserId, part });
+  }
   sinEquivalencia(countId: string) {
     return this.http.get<RenglonSinEquivalencia[]>(`${this.base}/${countId}/items`, { params: { status: 'sin_equivalencia' } });
   }

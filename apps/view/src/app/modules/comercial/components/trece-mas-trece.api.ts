@@ -108,6 +108,17 @@ export interface ProductoCorregido13 {
   en: string;
 }
 
+/** `[ICR.8E.9]` Lo que el supervisor agregó en un nivel ya cerrado. ⛔ Sin cantidades. */
+export interface ProductoAgregado13 {
+  envio: string;
+  lugar: string | null;
+  producto: string | null;
+  sku: string | null;
+  motivo: string;
+  por: string | null;
+  en: string;
+}
+
 export interface Hecho13 {
   hecho: { tarea_id: string; tipo: TipoTarea13 };
   motor: 'al_dia' | 'NO_MEDIDO';
@@ -208,6 +219,8 @@ export interface Estado13 {
   diferencias?: Diferencias13 | null;
   /** `[ICR.8E.19]` Lo que al recontar resultó ser otro producto. Opcional: un servidor anterior no lo manda. */
   corregidos?: ProductoCorregido13[];
+  /** `[ICR.8E.9]` Lo que se agregó en un nivel ya cerrado. Opcional: un servidor anterior no lo manda. */
+  agregados?: ProductoAgregado13[];
 }
 
 /** `[ICR.RD3b]` (D33) Los motivos por los que un producto pasa a Prevención y se queda como Kepler. */
@@ -429,6 +442,11 @@ export class TreceMasTreceApi {
    */
   autorizarExcepcion(countId: string, tareaId: string, userId: string): Observable<Excepcion13> {
     return this.http.post<Excepcion13>(`${this.base}/${countId}/trece/recuento/${tareaId}/excepcion`, { persona: userId });
+  }
+
+  /** `[ICR.8E.9]` Agrega un producto que se saltaron en un nivel ya cerrado. Repetir el mismo `envio` no lo duplica. */
+  agregarFaltante(countId: string, dto: { nivel: string; product_id: string; cantidad: number; unidad?: string; motivo: string; envio: string }) {
+    return this.http.post<{ agregados: ProductoAgregado13[]; motor: 'al_dia' | 'NO_MEDIDO'; repetido: boolean }>(`${this.base}/${countId}/trece/faltante`, dto);
   }
 
   /** `[ICR.8E.23]` Aparta un producto dudoso con motivo (el cierre no lo ajusta: pasa a Prevención), o lo regresa. */

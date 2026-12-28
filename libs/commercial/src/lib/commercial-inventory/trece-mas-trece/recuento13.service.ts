@@ -66,6 +66,7 @@ import { leerEquipos, pasillosDeAnaqueles } from '../equipos-por-pasillo';
 import { enOrdenDeReparto, estaOcupado, type LugarDeTarea, type Piso } from './reparto-del-recuento';
 import { capturasVivasConNivel } from '../niveles-del-rack';
 import { MENSAJES_OTRO_PRODUCTO, destinoDelCorrecto, formaDeOtroProducto, leerCorregidos, mismaCorreccion, notaConOtroProducto, otroProductoDeLaNota, type OtroProductoDto, type ProductoCorregido } from '../otro-producto';
+import { MENSAJES_FALTANTE, formaDelFaltante, leerAgregados, porQueNoSeAgrega, type AgregarFaltanteDto, type ProductoAgregado } from '../faltante-en-nivel';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Los estados en que un folio todavía se cuenta (los mismos de los guards). */
@@ -416,6 +417,8 @@ export interface Estado13 {
   diferencias: Diferencias13 | null;
   /** `[ICR.8E.19]` Lo que al recontar resultó ser otro producto: cuál era, cuál es, dónde y quién lo corrigió. ⛔ Sin cantidades. */
   corregidos: ProductoCorregido[];
+  /** `[ICR.8E.9]` Lo que se agregó en un nivel ya cerrado: dónde, por qué y quién. ⛔ Sin cantidades. */
+  agregados: ProductoAgregado[];
 }
 
 /** `[ICR.RD3b]` Lo que el supervisor ve del reconteo de diferencias: la hora de corte, Prevención y la calidad del conteo. */
@@ -511,6 +514,8 @@ const MENSAJES: Record<string, string> = {
   YA_SE_CORTO: 'El recuento ya se cerró.',
   // `[ICR.8E.19]` «Es otro producto» al recontar.
   ...MENSAJES_OTRO_PRODUCTO,
+  // `[ICR.8E.9]` Agregar lo que se saltaron en un nivel cerrado.
+  ...MENSAJES_FALTANTE,
   PRODUCTO_DESCONOCIDO: 'Ese producto ya no está en el catálogo. Búscalo otra vez.',
 };
 
@@ -1432,6 +1437,7 @@ export class Recuento13Service {
       return {
         por_revisar: porRevisar,
         corregidos: await leerCorregidos(trx, countId),
+        agregados: await leerAgregados(trx, countId),
         sin_nombre: sinNombre.medido ? sinNombre.datos : null,
         folio: { id: folio.id, folio: folio.folio, status: folio.status, sucursal: cab?.sucursal ?? null, es_prueba: cab?.es_prueba === true },
         pausa: pausada ? { hasta: iso(folio.paused_until)!, motivo: folio.paused_reason } : null,
@@ -2045,6 +2051,73 @@ export class Recuento13Service {
       [countId],
     )) as { rows: { item_id: string; bodega: number }[] };
     return new Map(rows.map((r) => [r.item_id, Number(r.bodega) || 0]));
+  }
+
+  /**
+   * ⭐ `[ICR.8E.9]` Agregar un producto que se saltaron en un nivel YA CERRADO: entra como captura tardía, a nombre de quien la
+   * agrega y con su motivo. Si no cuadra con Kepler, su recuento le toca a otra persona. Las reglas, en `faltante-en-nivel.ts`.
+   */
+  async agregarFaltante(countId: string, dto: AgregarFaltanteDto): Promise<{ agregados: ProductoAgregado[]; motor: 'al_dia' | 'NO_MEDIDO'; repetido: boolean }> {
+    const uid = this.userId();
+    const f = formaDelFaltante(dto);
+    return this.tk.run(async (trx: Knex.Transaction) => {
+      const folio = await this.folio13(trx, countId, true);
+      // El mismo orden que cerrar un anaquel: la fila del folio y después el candado.
+      await trx('commercial.inventory_counts').where({ id: countId }).forUpdate().first('id');
+      await candado13(trx, countId, 'exclusivo');
+      if (await trx('commercial.inventory_count_scan_log').where({ count_id: countId, scan_uuid: f.envio }).first('scan_uuid'))
+        return { agregados: await leerAgregados(trx, countId), motor: 'al_dia' as const, repetido: true };
+
+      const { l, a } = await reconstruir13(trx, countId);
+      if (a.cfg.parametros?.flujo_diferencias !== 1) throw rechazoHttp('NO_ES_FLUJO_DE_DIFERENCIAS', 'Sólo en el inventario con recuento de diferencias.');
+      const bin = (await trx('commercial.warehouse_bins')
+        .where({ warehouse_id: folio.warehouse_id })
+        .whereRaw(`regexp_replace(upper(code), '[^A-Z0-9]', '', 'g') = ?`, [f.nivel])
+        .select('id')) as { id: string }[];
+      const nivel = bin.find((b) => a.anaquelDeNivel.has(b.id))?.id;
+      if (!nivel) throw rechazoHttp('NIVEL_NO_EXISTE');
+      const anaquel = a.anaquelDeNivel.get(nivel) as string;
+      if (!(await trx('public.products').where({ id: f.product_id }).first('id'))) throw rechazoHttp('PRODUCTO_DESCONOCIDO');
+
+      const items = new Set(l.items.filter((i) => i.product_id === f.product_id).map((i) => i.item_id));
+      const no = porQueNoSeAgrega({
+        conCorte: !!l.folio.cut_at,
+        recuentoCerrado: !!l.folio.recount_cutoff_at,
+        anaquelCerrado: l.racks.some((r) => r.aisle_id === anaquel && Number(r.pass) === 1 && r.status === 'done'),
+        yaAnotado: capturasVivasConNivel(l.capturas.filter((c) => c.slot === 'count_1' && items.has(c.item_id))).some((c) => c.bin_id === nivel && Number(c.quantity_native) !== 0),
+        vioElTeorico: l.vistas.some((v) => v.user_id === uid && (v.product_id === null || v.product_id === f.product_id)),
+      });
+      if (no) throw rechazoHttp(no);
+      await this.exigirDecimalesDeLaUnidad(trx, null, f.product_id, folio.warehouse_id, f.cantidad, f.unidad ?? undefined);
+      if (!this.conteo) throw new Error('[ICR.8E.9] falta el servicio del conteo: no se puede agregar');
+
+      // Un nivel que se había declarado vacío deja de estarlo: tiene mercancía.
+      await trx('commercial.inventory_count_level_state')
+        .where({ count_id: countId, bin_id: nivel, pass: 1, empty: true })
+        .update({ empty: false, updated_at: trx.raw('clock_timestamp()'), updated_by: uid });
+      await trx('commercial.inventory_count_rack_state')
+        .where({ count_id: countId, aisle_id: anaquel, pass: 1, closed_empty: true })
+        .update({ closed_empty: null, closed_empty_by: null, closed_empty_at: null, updated_at: trx.raw('clock_timestamp()'), updated_by: uid });
+      await this.conteo
+        .enLaTransaccion(trx)
+        .submitCount(
+          countId,
+          { product_id: f.product_id, quantity: f.cantidad, ...(f.unidad ? { unit: f.unidad } : {}), scan_uuid: f.envio, capture_pass: 1, capture_kind: 'add', bin_id: nivel, aisle_id: anaquel } as never,
+          { porSupervisor: true },
+        );
+      await trx('commercial.inventory_count_scan_log').where({ count_id: countId, scan_uuid: f.envio }).update({ late_reason: f.motivo });
+
+      // El motor, en su propio punto de guardado: si falla, lo agregado queda y la siguiente acción lo reintenta.
+      let motor: 'al_dia' | 'NO_MEDIDO' = 'al_dia';
+      try {
+        await trx.transaction((sp) => reconciliar13(sp, countId, uid));
+      } catch (e) {
+        motor = 'NO_MEDIDO';
+        this.logger.error(`[ICR.8E.9] NO MEDIDO: el motor falló después de agregar ${f.envio} en el folio ${countId}: ${(e as Error).message}.`);
+      }
+      this.logger.log(`[ICR.8E.9] folio ${countId}: ${uid} agregó el producto ${f.product_id} en ${f.nivel} (${f.motivo})`);
+      return { agregados: await leerAgregados(trx, countId), motor, repetido: false };
+    });
   }
 
   /** `[ICR.8E.23]` Apartar un producto que se sabe dudoso: el cierre no lo ajusta y pasa a Prevención. */

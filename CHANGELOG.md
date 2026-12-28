@@ -10,6 +10,12 @@
 
 ## [Unreleased]
 
+### Added — Inventario › Panel del supervisor: pasar un anaquel y agregar lo que se saltaron (ICR.8E.8 y 8E.9 · 2026-12-28)
+- «Pasar a otra persona», en el renglón del anaquel: se le da entero o la mitad de los niveles que faltan. Sólo ofrece a quien está libre. Lo contado se queda.
+- «Agregar un producto que se saltaron»: en un nivel ya cerrado, con la etiqueta del nivel, la cantidad en cualquier unidad y el motivo. Si no cuadra, lo recuenta otra persona.
+- El panel enseña lo que se agregó después de cerrar: dónde, por qué y quién.
+- Internal: migración 20261228030153, una columna con el motivo. Va antes que el código.
+
 ### Added — Inventario: «Revisar una sucursal» antes de contarla (ICR.8E.24 y 8E.25 · 2026-12-28)
 - En la lista de inventarios, «Revisar una sucursal» dice si está lista para contarse: si se puede abrir en real, si su mapa tiene anaqueles, qué anaqueles quedan fuera, qué productos con existencia no tienen lugar, y qué entradas y traspasos faltan por aplicar. Cada punto dice quién lo resuelve.
 - Los productos con existencia y sin lugar en el mapa se ven en una lista, empezando por los de más existencia.

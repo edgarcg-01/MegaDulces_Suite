@@ -386,6 +386,8 @@ export async function asignarAyudaPorNiveles(
   trx: Knex.Transaction,
   countId: string,
   uid: string,
+  /** `[ICR.8E.8]` Sólo en este anaquel (lo decidió el supervisor). Si ahí no hay qué partir, no se busca otro ni se anota espera. */
+  soloAnaquel?: string,
 ): Promise<ResultadoDeAyuda> {
   // El mismo candado por persona que `takeNext` (reentrante en la misma transacción).
   await trx.raw(`SELECT pg_advisory_xact_lock(hashtext(?))`, [`icr-m8-rack:${countId}:${uid}`]);
@@ -417,7 +419,7 @@ export async function asignarAyudaPorNiveles(
                  AND o.closed_at IS NULL AND o.owner_user_id <> s.holder_id)`,
     [countId, uid, uid, ...reserva.bindings],
   );
-  const candidatos = rows as FilaDeAnaquelTomado[];
+  const candidatos = (rows as FilaDeAnaquelTomado[]).filter((r) => !soloAnaquel || r.aisle_id === soloAnaquel);
 
   const tramos: Tramo[] = [];
   for (const r of candidatos) {
@@ -482,6 +484,7 @@ export async function asignarAyudaPorNiveles(
     if (ayuda) return { estado: 'ayuda', ayuda, ya_era_tuya: false };
   }
 
+  if (soloAnaquel) return { estado: 'recontador', motivo: SIN_NADA_QUE_REPARTIR };
   // Nada que partir: pasa a recontador, y el supervisor lo ve en «Atiende ahora».
   await trx.raw(
     `INSERT INTO commercial.inventory_count_waiting_counter

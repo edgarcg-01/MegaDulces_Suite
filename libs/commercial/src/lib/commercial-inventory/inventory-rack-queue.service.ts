@@ -42,6 +42,7 @@ import {
 import { catalogoDelTelefono, type FilaDelCatalogoDelTelefono } from './catalogo-del-telefono';
 import { condicionDeReserva, leerReserva, prohibidasPara, primeroLoReservado } from './reserva-por-tipo';
 import { leerEquipos, primeroMiPasillo } from './equipos-por-pasillo';
+import { formaDePasar, pasarAnaquel, type AnaquelPasado, type PasarAnaquelDto } from './pasar-anaquel';
 import { condicionDePreconteo, enPreconteo, MOTIVO_SIN_PRECONTEO } from './preconteo';
 import { selloExiste } from './trece-mas-trece/entradas-de-la-base';
 import { leerParametrosDelMetodo, METODO_13_13 } from './trece-mas-trece/metodo';
@@ -1449,6 +1450,30 @@ export class InventoryRackQueueService {
           `${motivo ? ` (${motivo})` : ''}; ${capturas} captura(s) se conservan.`,
       );
       return { ok: true, rack, capturas_conservadas: capturas };
+    });
+  }
+
+  /**
+   * ⭐ `[ICR.8E.8]` El supervisor pasa un anaquel a una persona, o le manda a ayudar con la mitad de lo que falta. Las reglas
+   * y la escritura viven en `pasar-anaquel.ts`. Lo contado no se toca.
+   */
+  async pasar(countId: string, dto: PasarAnaquelDto): Promise<{ ok: true; rack: RackDeLaCola; capturas_conservadas: number } & AnaquelPasado> {
+    const uid = this.userId();
+    const f = formaDePasar(dto);
+    return this.tk.run(async (trx) => {
+      const folio = await this.folioOrThrow(trx, countId);
+      const es13 = folio.method === METODO_13_13;
+      const r = await pasarAnaquel(trx, {
+        countId,
+        uid,
+        ...f,
+        precontando: enPreconteo(folio),
+        flujoDiferencias: es13 && leerParametrosDelMetodo(folio.method_params).parametros.flujo_diferencias === 1,
+      });
+      const rack = await this.decorar(trx, f.aisleId, f.pass, null);
+      const capturas = await this.contarCapturas(trx, countId, f.aisleId, f.pass);
+      this.logger.log(`[ICR.8E.8] folio ${countId}: ${uid} pasó ${f.parte === 'mitad' ? `niveles ${r.niveles?.join(', ')} de` : ''} ${rack.code} de ${r.de ?? 'la cola'} a ${r.a.user_id} (${f.motivo}); ${capturas} captura(s) se conservan.`);
+      return { ok: true as const, rack, capturas_conservadas: capturas, ...r };
     });
   }
 

@@ -46,6 +46,9 @@ import { PreconteoApi, type Sello } from '../components/preconteo.api';
 import { InventoryGateApi } from '../components/inventory-gate.api';
 import { InventorySinNombreAvisoComponent } from '../components/inventory-sin-nombre-aviso.component';
 import { InventoryApartarComponent } from '../components/inventory-apartar.component';
+import { InventoryAgregarFaltanteComponent } from '../components/inventory-agregar-faltante.component';
+import { InventoryPasarAnaquelComponent } from '../components/inventory-pasar-anaquel.component';
+import { quienPuedeRecibir } from '../components/pasar-anaquel.logic';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { moneyShort } from '../../../shared/util/money.util';
 import { avisoDelAjusteInicial, lineasDelAjusteInicial, textoDeEtapa } from './ajuste-inicial.logic';
@@ -82,7 +85,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
 @Component({
   selector: 'app-comercial-inventory-trece',
   standalone: true,
-  imports: [InventoryApartarComponent, MxFechaPipe, NgTemplateOutlet, FormsModule, RouterModule, ButtonModule, InputTextModule, RadioButtonModule, TextareaModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent, InventorySinNombreAvisoComponent],
+  imports: [InventoryApartarComponent, InventoryAgregarFaltanteComponent, InventoryPasarAnaquelComponent, MxFechaPipe, NgTemplateOutlet, FormsModule, RouterModule, ButtonModule, InputTextModule, RadioButtonModule, TextareaModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent, InventorySinNombreAvisoComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -119,7 +122,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                       }
                     }
     </ng-template>
-    <ng-template #anaquelTpl let-a>
+    <ng-template #anaquelTpl let-a let-donde="donde">
                       <span><b>{{ a.code }}</b> · {{ a.holder?.name || 'sin nombre' }}</span>
                       <span class="t13-gris">{{ a.minutos_sin_capturar === null ? 'sin capturas' : 'última captura hace ' + a.minutos_sin_capturar + ' min' }}</span>
                       <!-- [ICR.13+13.SOLTAR] Quien no puede seguir deja su anaquel a la cola; lo contado se conserva. -->
@@ -133,9 +136,18 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                             }
                             <p-button label="No, déjalo" size="small" [text]="true" [disabled]="!!soltandoAnaquel()" (onClick)="confirmarSoltar.set(null)" />
                           </div>
+                        } @else if (pasandoAnaquel() === donde + llave(a)) {
+                          <!-- [ICR.8E.8] A quién, y cuánto: el anaquel entero o la mitad de los niveles que faltan. El mismo anaquel puede
+                               salir en «Atiende ahora» y en la lista: se abre sólo donde se tocó. -->
+                          <app-inventory-pasar-anaquel [countId]="countId" [aisleId]="a.aisle_id" [code]="a.code" [pass]="a.pass" [personas]="puedenRecibir()"
+                                                       (pasado)="anaquelPasado($event)" (cancelar)="pasandoAnaquel.set(null)" />
                         } @else {
+                          <span class="t13-dos">
+                          <p-button label="Pasar a otra persona" size="small" [outlined]="true" severity="secondary" [disabled]="!!soltandoAnaquel()"
+                                    (onClick)="pasandoAnaquel.set(donde + llave(a))" [ariaLabel]="'Pasar el anaquel ' + a.code + ' de ' + (a.holder?.name || 'sin nombre') + ' a otra persona'" />
                           <p-button label="Soltar anaquel" size="small" [outlined]="true" severity="secondary" [disabled]="!!soltandoAnaquel()"
                                     (onClick)="confirmarSoltar.set(llave(a))" [ariaLabel]="'Soltar el anaquel ' + a.code + ' de ' + (a.holder?.name || 'sin nombre')" />
+                          </span>
                         }
                       }
     </ng-template>
@@ -422,7 +434,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
               @if (atiende() > sinNombre()) {
                 <ul class="t13-lista">
                   @for (a of anaquelesQuietos(); track llave(a)) {
-                    <li><ng-container [ngTemplateOutlet]="anaquelTpl" [ngTemplateOutletContext]="{ $implicit: a }" /></li>
+                    <li><ng-container [ngTemplateOutlet]="anaquelTpl" [ngTemplateOutletContext]="{ $implicit: a, donde: 'atiende' }" /></li>
                   }
                   @for (t of viejas(); track t.tarea_id) {
                     <li><ng-container [ngTemplateOutlet]="viejaTpl" [ngTemplateOutletContext]="{ $implicit: t }" /></li>
@@ -555,6 +567,24 @@ const SIGUE_EL_ROTO: Record<string, string> = {
             </section>
           }
 
+          <!-- [ICR.8E.9] Lo que se agregó con el nivel ya cerrado: dónde, por qué y quién. Sin cantidades. -->
+          @if (agregados().length) {
+            <section class="t13-sec" aria-labelledby="t13-agr">
+              <h2 id="t13-agr" class="t13-h2">Agregado después de cerrar · {{ agregados().length }}</h2>
+              <ul class="t13-lista">
+                @for (x of agregadosALaVista(); track x.envio) {
+                  <li>
+                    <span>@if (x.lugar) { <b>{{ x.lugar }}</b> · }{{ x.producto || x.sku || 'Producto sin nombre' }}<br /><span class="t13-gris">{{ x.motivo }}</span></span>
+                    <span class="t13-gris">{{ x.por || 'Sin nombre' }} · {{ x.en | mxFecha: 'hora' }}</span>
+                  </li>
+                }
+              </ul>
+              @if (agregados().length > PRODUCTOS_A_LA_VISTA && !verAgregados()) {
+                <p-button [label]="'Ver los ' + agregados().length" size="small" [text]="true" (onClick)="verAgregados.set(true)" />
+              }
+            </section>
+          }
+
           <!-- Terciario: las condiciones del acta -->
           <details [class.t13-sec]="!compacto()" class="t13-pleg t13-acta" aria-labelledby="t13-acta" [attr.open]="compacto() ? null : ''">
             <summary [attr.tabindex]="compacto() ? null : -1"><h2 id="t13-acta" class="t13-h2">El acta{{ compacto() ? ' · ' + resumenDelActa() : '' }}</h2></summary>
@@ -648,7 +678,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 <ul class="t13-lista">
                   @for (a of anaquelesTomados(); track a.code) {
                     <li>
-                      <ng-container [ngTemplateOutlet]="anaquelTpl" [ngTemplateOutletContext]="{ $implicit: a }" />
+                      <ng-container [ngTemplateOutlet]="anaquelTpl" [ngTemplateOutletContext]="{ $implicit: a, donde: 'lista' }" />
                     </li>
                   }
                 </ul>
@@ -668,6 +698,14 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 }
               </ul>
             </details>
+          }
+
+          <!-- [ICR.8E.9] Sólo mientras se cuenta o se recuenta, y sólo en el inventario con recuento de diferencias. -->
+          @if (puedeAgregarFaltante()) {
+          <details class="t13-det">
+            <summary>Agregar un producto que se saltaron</summary>
+            <app-inventory-agregar-faltante [countId]="countId" (cambio)="cargar()" />
+          </details>
           }
 
           <!-- [ICR.8E.23] Hasta que el folio se cierra. -->
@@ -781,6 +819,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
       .t13-c-est.is-rep { color: var(--text-muted); }
       .t13-c-det { color: var(--text-muted); font-size: var(--fs-sm); }
       .t13-gente { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--sp-4); }
+      .t13-dos { display: inline-flex; flex-wrap: wrap; gap: var(--sp-2); }
       .t13-motivos { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; flex-basis: 100%; }
       /* [ICR.13+13.F.S] La firma con salvedades: la etiqueta pegada a su campo, y el campo a todo el ancho del veredicto. */
       .t13-salv { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-3); }
@@ -932,6 +971,18 @@ export class ComercialInventoryTreceComponent {
   readonly corregidos = computed(() => [...(this.estado()?.corregidos ?? [])].reverse());
   readonly verCorregidos = signal(false);
   readonly corregidosALaVista = computed(() => (this.verCorregidos() ? this.corregidos() : this.corregidos().slice(0, PRODUCTOS_A_LA_VISTA)));
+  /** `[ICR.8E.9]` Lo que se agregó en un nivel ya cerrado, lo último primero. */
+  readonly agregados = computed(() => [...(this.estado()?.agregados ?? [])].reverse());
+  readonly verAgregados = signal(false);
+  readonly agregadosALaVista = computed(() => (this.verAgregados() ? this.agregados() : this.agregados().slice(0, PRODUCTOS_A_LA_VISTA)));
+  /** Mientras se recuenta: cerrado el recuento, lo que falte pasa a Prevención. `agregados` ausente = el servidor todavía no sabe agregar. */
+  readonly puedeAgregarFaltante = computed(() => {
+    const e = this.estado();
+    return this.soySupervisor() && this.contandose() && !!e?.diferencias && !e.diferencias.corte && !!e.agregados;
+  });
+  /** `[ICR.8E.8]` El anaquel que se está pasando, y a quién se le puede pasar. */
+  readonly pasandoAnaquel = signal<string | null>(null);
+  readonly puedenRecibir = computed(() => quienPuedeRecibir(this.estado()?.contadores ?? [], this.racksLeidos(), this.mano(), !!this.estado()?.diferencias));
   /** La decide el servidor: supervisor del folio o capitán, con el folio contándose. */
   readonly puedeAutorizar = computed(() => this.estado()?.puede_autorizar_excepcion === true);
   /** La tarea para la que se elige quién la recuenta, y la persona elegida (falta confirmar). */
@@ -1531,6 +1582,12 @@ export class ComercialInventoryTreceComponent {
           this.cargar();
         },
       });
+  }
+
+  anaquelPasado(m: { summary: string; detail: string }): void {
+    this.pasandoAnaquel.set(null);
+    this.avisar({ severity: 'success', ...m });
+    this.cargar();
   }
 
   /** `[ICR.13+13.SOLTAR]` Devuelve el anaquel a la cola con su motivo. Lo capturado ahí se conserva. */

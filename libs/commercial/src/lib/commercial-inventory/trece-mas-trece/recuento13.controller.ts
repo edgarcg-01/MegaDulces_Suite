@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
 import { Permission } from '@megadulces/platform-core';
+import type { AgregarFaltanteDto } from '../faltante-en-nivel';
 import { Recuento13Service } from './recuento13.service';
 import type { AutorizarExcepcion13Dto, Cierre13, Estado13, Excepcion13, Firma13, FolioDondeRecuento, Hecho13, HacerRecuento13Dto, Siguiente13, Teorico13 } from './recuento13.service';
 import type { Prevencion13 } from './prevencion-desglose';
@@ -187,6 +188,16 @@ export class Recuento13Controller {
   })
   autorizarExcepcion(@Param('id') id: string, @Param('tareaId') tareaId: string, @Body() dto: AutorizarExcepcion13Dto): Promise<Excepcion13> {
     return this.service.autorizarExcepcion(id, tareaId, dto ?? {});
+  }
+
+  // `[ICR.8E.9]` No revela nada: agrega lo que se saltaron en un nivel cerrado, con motivo.
+  @SupervisorDelFolioPuede()
+  @Post(':id/trece/faltante')
+  @UseGuards(SupervisorOAsignadoGuard)
+  @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Agregar un producto que se saltaron en un nivel ya cerrado, con motivo. Si no cuadra, lo recuenta otra persona — ICR.8E.9' })
+  agregarFaltante(@Param('id') id: string, @Body() dto: AgregarFaltanteDto): ReturnType<Recuento13Service['agregarFaltante']> {
+    return this.service.agregarFaltante(id, dto ?? {});
   }
 
   // `[ICR.8E.23]` No revela nada: marca un producto con motivo. Hasta que el folio se cierra.
