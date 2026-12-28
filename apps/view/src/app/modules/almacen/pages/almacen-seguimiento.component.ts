@@ -23,7 +23,7 @@ import {
   SeguimientoApi, type FollowUpCandidate, type FollowUpInbox, type FollowUpItem, type FollowUpList, type FollowUpRow,
 } from '../seguimiento/seguimiento.api';
 import {
-  cantidad, cantidadConSigno, coincide, conteos, diaYHora, dinero, filtrar, lineaDeHistoria, lineaDePersona, nombreDeUnidad, personas, porQueNoSeRectifica,
+  avisoDelPulso, cantidad, cantidadConSigno, coincide, colaDeLaOpcion, conteos, diaYHora, dinero, filtrar, lineaDeHistoria, lineaDePersona, nombreDeUnidad, personas, porQueNoSeRectifica,
   rectificable, resultado, resumen, textoDeRectificada, textoDeSiembra, uxc, type EstadoDePersona, type Filtro,
 } from '../seguimiento/seguimiento.logic';
 
@@ -82,6 +82,13 @@ import {
                     emptyIcon="pi-check-circle" emptyTitle="No hay seguimientos abiertos"
                     emptyHint="Se abre uno cuando un inventario 13+13 se cierra con ajuste." (retry)="recargar()">
       @if (lista(); as l) {
+        <!-- [ICR.SEG.17] DS22/DS23: vencer ya no borra el trabajo; quien no arrancó se ve, y con nombre de quién responde. -->
+        @if (aviso(); as a) {
+          <p class="sg-pulso" [class.sg-pulso--rojo]="a.tono === 'rojo'" [class.sg-pulso--ambar]="a.tono === 'ambar'" role="status">
+            <span class="pi" [class.pi-exclamation-triangle]="a.tono === 'rojo'" [class.pi-clock]="a.tono !== 'rojo'" aria-hidden="true"></span>
+            <span><b>{{ a.texto }}</b> {{ a.responde }}</span>
+          </p>
+        }
         <p class="sg-resumen" aria-live="polite">{{ textoResumen() }}</p>
 
         <div class="sg-personas">
@@ -291,6 +298,11 @@ import {
     .sg-elegir { min-width: 18rem; }
     .sg-aviso { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3);
       border: 1px solid var(--border-color); border-radius: var(--r-md); font-size: var(--fs-sm); color: var(--text-main); }
+    .sg-pulso { display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3);
+      border: 1px solid var(--border-color); border-radius: var(--r-md); font-size: var(--fs-sm); color: var(--text-main); }
+    .sg-pulso .pi { margin-top: 0.15em; }
+    .sg-pulso--rojo { background: var(--bad-soft-bg); color: var(--bad-soft-fg); border-color: transparent; }
+    .sg-pulso--ambar { background: var(--warn-soft-bg); color: var(--warn-soft-fg); border-color: transparent; }
     .sg-resumen { margin: 0 0 var(--sp-3); font-size: var(--fs-lg); font-weight: 600; color: var(--text-main); font-variant-numeric: tabular-nums; }
     .sg-personas { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-2) var(--sp-4); margin-bottom: var(--sp-4); }
     .sg-personas ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-main); }
@@ -366,7 +378,7 @@ export class AlmacenSeguimientoComponent {
   readonly uid = computed(() => this.auth.user()?.sub ?? null);
 
   readonly opcionesDeLista = computed(() =>
-    (this.bandeja()?.lists ?? []).map((l) => ({ value: l.count_id, label: `${l.warehouse || 'Sucursal sin nombre'} · ${l.folio}${l.status === 'terminada' ? ' · terminada' : ''}` })));
+    (this.bandeja()?.lists ?? []).map((l) => ({ value: l.count_id, label: `${l.warehouse || 'Sucursal sin nombre'} · ${l.folio}${colaDeLaOpcion(l)}` })));
   readonly sinLista = computed(() => (this.bandeja()?.unseeded ?? []).filter((f) => !f.is_test));
   readonly filas = computed(() => this.lista()?.rows ?? []);
   readonly cuantos = computed(() => conteos(this.filas()));
@@ -382,6 +394,11 @@ export class AlmacenSeguimientoComponent {
       { label: 'Diferencia', value: 'diferencia', count: c.diferencia },
       { label: 'Por contar', value: 'por_contar', count: c.por_contar },
     ];
+  });
+  /** [ICR.SEG.17] El aviso de DS22/DS23: si nadie arrancó o la lista venció, se ve y dice quién responde. */
+  readonly aviso = computed(() => {
+    const l = this.lista();
+    return l ? avisoDelPulso(l.list, conteos(l.rows).por_contar) : null;
   });
   readonly textoResumen = computed(() => {
     const l = this.lista();

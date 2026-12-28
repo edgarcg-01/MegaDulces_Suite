@@ -399,9 +399,15 @@ suite('[ICR.SEG.3] La API del seguimiento (servicio real, rol de la app, base de
     expect(fuga.n).toBe(sinSeguimiento.n);
   });
 
-  it('la tarea de otra persona y la ubicación que no existe se rechazan; la que existe queda en la ficha', async () => {
+  /**
+   * ⭐ Actualizada el 2026-12-28 por **DS20** (Edgar, 27-dic): cuenta cualquiera de la sucursal, así que una
+   * tarea «de otra persona» ya no se rechaza — se toma. Lo que sí se rechaza es la de **otra sucursal**, que
+   * es un límite más estricto que el de antes. La regla vieja («TAREA_NO_ES_TUYA») quedó sin efecto con el
+   * dueño fijo: en 8 Esquinas dejaba 13 de 15 personas mirando trabajo que no podían tocar.
+   */
+  it('la tarea de otra sucursal y la ubicación que no existe se rechazan; la que existe queda en la ficha', async () => {
     const [deC2] = await seg(u['c2']).misTareas();
-    expect(await codigo(seg(u['c1']).contar(deC2.task_id, { quantity: 1 }))).toBe('TAREA_NO_ES_TUYA');
+    expect(await codigo(seg(u['c1']).contar(deC2.task_id, { quantity: 1 }))).toBe('Ese producto es de otra sucursal.');
     expect(await codigo(seg(u['c2']).contar(deC2.task_id, { quantity: 1, bin_code: 'NO-EXISTE-99' }))).toBe('UBICACION_NO_EXISTE');
     const bin = (await base.knex('commercial.warehouse_bins').where({ warehouse_id: almacen }).first('code')) as { code: string };
     await seg(u['c2']).contar(deC2.task_id, { quantity: 1, bin_code: bin.code.toLowerCase() });
@@ -438,11 +444,21 @@ suite('[ICR.SEG.3] La API del seguimiento (servicio real, rol de la app, base de
     expect(w.nm).toBe(1);
   });
 
-  it('la lista vencida ya no se cuenta: termina sola al tocarla y la captura se rechaza', async () => {
+  /**
+   * ⭐ Actualizada el 2026-12-28 por **DS23** (Edgar, 27-dic): **vencer no cierra la lista ni borra lo
+   * pendiente.** Antes, al pasar el plazo, la lista terminaba sola, la captura se rechazaba con
+   * `LISTA_TERMINADA` y el trabajo quedaba `cancelada`. Eso hizo desaparecer los 135 productos de La Piedad
+   * sin que nadie los contara. Ahora la lista vencida sigue abierta y **se puede seguir contando**: lo que
+   * cambia es que Prevención la ve en rojo, no que el trabajo se pierda.
+   */
+  it('[ICR.SEG.17] la lista vencida SIGUE abierta y se puede seguir contando (DS23)', async () => {
     const [t] = await seg(u['c2']).misTareas();
     await base.knex('commercial.inventory_count_followups').where({ count_id: folio }).update({ due_at: base.knex.raw(`now() - interval '1 minute'`) });
-    expect(await codigo(seg(u['c2']).contar(t.task_id, { quantity: 1 }))).toBe('LISTA_TERMINADA');
-    expect(await base.knex('commercial.inventory_count_followups').where({ count_id: folio }).first('status', 'close_reason')).toEqual({ status: 'terminada', close_reason: 'vencio_el_plazo' });
-    expect(await seg(u['c2']).misTareas()).toEqual([]);
+    // La captura entra igual: vencer no es cerrar.
+    expect(await codigo(seg(u['c2']).contar(t.task_id, { quantity: 1 }))).toBe('NO RECHAZÓ');
+    expect(await base.knex('commercial.inventory_count_followups').where({ count_id: folio }).first('status', 'close_reason'))
+      .toEqual({ status: 'abierta', close_reason: null });
+    // Y lo que queda sigue en la lista de la gente: nadie pierde su trabajo por el reloj.
+    expect((await seg(u['c2']).misTareas()).length).toBeGreaterThan(0);
   });
 });

@@ -261,3 +261,44 @@ export function caduco(takenAt: Date | string | null, ahora: Date, caducaEnMinut
   if (!Number.isFinite(t)) return true;
   return ahora.getTime() - t >= caducaEnMinutos * 60_000;
 }
+
+// ── El pulso de la lista (DS22 y DS23, Edgar 2026-12-27) ─────────────────────────────────────────────
+//
+// ⛔ Antes, al pasar el plazo la lista se cerraba sola y lo que nadie contó quedaba `cancelada`.
+// En La Piedad eso borró los 135 productos de la pantalla sin que nadie los hubiera mirado: el trabajo
+// pendiente DESAPARECIÓ en silencio, y Prevención no tenía dónde ver que nadie había entrado.
+// Edgar lo decidió así: vencer deja la lista EN ROJO Y A LA VISTA, nunca la borra; cerrar es de una persona.
+
+/** Cómo está la lista, para la bandeja de Prevención. `vencida_sin_empezar` es el caso de La Piedad. */
+export type PulsoDeLaLista = 'terminada' | 'sin_empezar' | 'en_curso' | 'vencida_sin_empezar' | 'vencida_a_medias';
+
+export interface ComoVaLaLista {
+  /** El encabezado ya se cerró (sólo pasa cuando se contó todo, o cuando una persona lo cierra). */
+  terminada: boolean;
+  /** Ya pasó `due_at`. */
+  vencio: boolean;
+  /**
+   * Tareas **con captura** (`recounted_at`): la única señal honesta de que alguien entró a trabajar.
+   *
+   * ⛔ NO se mide por `taken_at`: esa columna también la llena Prevención al designar. Medido en prod
+   * el 2026-12-28, La Piedad tenía 134 de 135 tareas con `taken_at` y CERO capturas; contarlas como
+   * trabajo habría pintado «en curso» justo el caso que esta señal existe para encontrar.
+   */
+  capturas: number;
+}
+
+export function pulsoDeLaLista(x: ComoVaLaLista): PulsoDeLaLista {
+  if (x.terminada) return 'terminada';
+  if (x.capturas > 0) return x.vencio ? 'vencida_a_medias' : 'en_curso';
+  return x.vencio ? 'vencida_sin_empezar' : 'sin_empezar';
+}
+
+/** Días cumplidos desde que venció. `null` si todavía no vence o no hay fecha. Nunca negativo. */
+export function diasVencida(dueAt: Date | string | null | undefined, ahora: Date): number | null {
+  if (!dueAt) return null;
+  const t = dueAt instanceof Date ? dueAt.getTime() : Date.parse(String(dueAt));
+  if (!Number.isFinite(t)) return null;
+  const ms = ahora.getTime() - t;
+  if (ms < 0) return null;
+  return Math.floor(ms / 86_400_000);
+}

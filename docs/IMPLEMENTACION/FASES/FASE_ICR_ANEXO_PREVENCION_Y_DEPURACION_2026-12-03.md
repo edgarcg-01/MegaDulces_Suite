@@ -362,11 +362,42 @@ FICHA: El seguimiento lo trabaja la sucursal entera
 
 | | Rebanada | Capas | Estado |
 |---|---|---|---|
-| **R1** | **El trabajo se ve y se toma.** Se acaba el dueño fijo: cualquiera de la sucursal ve lo que queda, y quien abre un producto lo aparta con caducidad. La ceguera se mueve al UPDATE que toma | C0→C3 | **entra para 8 Esquinas** |
-| **R2** | **Dos al mismo tiempo no chocan.** Lo apartado y lo contado desaparece en vivo de la pantalla de los demás, reusando `InventoryMonitorGateway` | C2→C3 | queda |
-| **R3** | **Vencer deja de borrar** (DS23) y la lista tiene responsable (DS22); Prevención ve quién no ha entrado | C1→C3 | queda |
+| **R1** | **El trabajo se ve y se toma.** Se acaba el dueño fijo: cualquiera de la sucursal ve lo que queda, y quien abre un producto lo aparta con caducidad. La ceguera se mueve al UPDATE que toma | C0→C3 | 🔨 **construida el 28-dic** (`cd76269f4`), sin empujar |
+| **R2** | **Dos al mismo tiempo no chocan.** Lo apartado y lo contado desaparece en vivo de la pantalla de los demás, reusando `InventoryMonitorGateway` | C2→C3 | 🔨 **construida el 28-dic** (`a086c4805`), sin empujar |
+| **R3** | **Vencer deja de borrar** (DS23) y la lista tiene responsable (DS22); Prevención ve quién no ha entrado | C1→C3 | 🔨 **construida el 28-dic**, sin empujar · ⚠️ pide el «sí» de Edgar: ver más abajo |
 | **R4** | **Nada se queda en el teléfono.** Lo que el servidor rechaza llega igual y se resuelve a la vista de Prevención, no dentro del celular (regla de Edgar del 27-dic) | C2→C3 | queda |
 | **R5** | **Lo caro primero** en la bandeja de Prevención. En 8 Esquinas quedaron 537 productos sin recontar por falta de tiempo | C3 | queda |
+
+#### Lo que R3 cambió, y lo que pide tu firma (2026-12-28)
+
+**Vencer dejó de borrar.** Hasta hoy, cuando una lista pasaba su plazo, el sistema marcaba `cancelada` todo
+lo que nadie había contado y cerraba el encabezado con `vencio_el_plazo`. Eso fue lo que hizo desaparecer de
+la pantalla los **135 productos de La Piedad** sin que una sola persona los hubiera mirado. Desde R3 la lista
+vencida **sigue abierta, con su trabajo intacto**, y sólo se cierra sola cuando se contó todo; cerrarla antes
+es un acto de una persona, no del reloj.
+
+**Quién responde, sin migración.** El responsable es el encargado activo de esa sucursal, **derivado** de la
+tabla de personas: si cambia el encargado, cambia el responsable, sin que nadie lo mantenga. Medido en prod el
+28-dic: las ocho tiendas tienen encargado anotado (8 Esquinas, **Veronica Magana Corona**); la 01 y la 05
+tienen dos, y las dos se nombran. Si una sucursal no tuviera, la pantalla lo **declara** en vez de inventar
+un responsable.
+
+**Prevención ve quién no entró.** En el selector, cada lista lleva su cola: «VENCIDA, nadie contó», «vencida»,
+«sin empezar». Al abrirla, un aviso en rojo dice cuántos días lleva vencida, cuántos productos siguen
+pendientes y quién responde.
+
+⛔ **El instrumento casi nace ciego, y el control lo salvó.** La primera versión medía «alguien entró a
+trabajar» por la columna de la toma. Medido en prod: en La Piedad **134 de 135 tareas tenían esa columna
+llena** —de la designación, no del trabajo— y **cero capturas**. Con esa señal, el caso que el aviso existe
+para encontrar habría salido pintado como «en curso». El pulso se mide por la **captura real**.
+
+⚠️ **Lo que necesita tu «sí» antes de empujar R3.** Hay una prueba en `main`
+(`siembra.it.spec.ts`, «al vencer cancela lo que nadie contó») que afirma, punto por punto, la regla que
+acabás de derogar con DS23. Corrida contra base real hoy, falla así: *«esperaba terminada, vino abierta con 80
+vivas»* — es decir, **falla porque DS23 funciona**. La ley 16 dice que la sesión que implementa no cambia una
+prueba que ya existía sin pedirlo, así que **quedó intacta y en rojo**. Decime si la actualizo a la regla
+nueva y R3 queda en verde.
+
 
 ⛔ **La advertencia, firmada por Edgar (27-dic).** El método pide para lo grande una semana sin alcance nuevo y un
 simulacro con gente aprobado dos días antes (A.5). **8 Esquinas no da ese tiempo**: la gente cuenta diferencias el

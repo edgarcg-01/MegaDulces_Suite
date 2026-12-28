@@ -387,3 +387,60 @@ export function leerUbicacion(texto: string): string | null {
   const t = (texto ?? '').trim().toUpperCase().replace(/\s+/g, '');
   return t || null;
 }
+
+// ── El aviso del pulso (DS22 y DS23, Edgar 2026-12-27) ───────────────────────────────────────────────
+//
+// ⛔ El caso: la lista de La Piedad venció con 135 productos y CERO capturas. La encargada entró a la
+// Suite cinco días seguidos, vio la tarjeta y nunca hizo clic; nadie en Prevención tenía dónde verlo,
+// y al vencer la lista se cerró sola y los 135 desaparecieron de la pantalla. Designar no es avisar.
+
+/** Lo que Prevención lee de un vistazo sobre una lista. `tono` elige el color; `rojo` es «esto no arrancó». */
+export interface AvisoDelPulso {
+  tono: 'rojo' | 'ambar' | 'neutro';
+  texto: string;
+  /** Quién responde, ya con nombre. Vacío cuando la sucursal no tiene encargado anotado. */
+  responde: string;
+}
+
+/** Cómo se dice quién responde. Sin encargado anotado se declara: no se inventa un responsable. */
+export function quienResponde(list: Pick<FollowUpListSummary, 'owners'>): string {
+  const n = (list.owners ?? []).map((o) => o.name).filter((x): x is string => !!x);
+  if (!n.length) return 'Esta sucursal no tiene encargado anotado.';
+  if (n.length === 1) return `Responde ${n[0]}.`;
+  return `Responden ${n.slice(0, -1).join(', ')} y ${n[n.length - 1]}.`;
+}
+
+/**
+ * El aviso de la lista elegida. `null` cuando no hay nada que avisar (va en curso o ya terminó).
+ * ⭐ Los días vencida nunca se pintan como cero: si no vence todavía, no hay aviso.
+ */
+export function avisoDelPulso(list: Pick<FollowUpListSummary, 'owners' | 'pulse' | 'days_overdue' | 'captured'>,
+                              porContar: number): AvisoDelPulso | null {
+  // Sin pulso no se afirma nada: una API vieja no es una lista en curso.
+  if (!list.pulse) return null;
+  const d = list.days_overdue ?? null;
+  const hace = d === null ? 'Ya venció' : d === 0 ? 'Venció hoy' : d === 1 ? 'Venció ayer' : `Venció hace ${d} días`;
+  const responde = quienResponde(list);
+  switch (list.pulse) {
+    case 'vencida_sin_empezar':
+      return { tono: 'rojo', texto: `${hace} y nadie ha contado un solo producto. Siguen pendientes ${NUM.format(porContar)}.`, responde };
+    case 'vencida_a_medias':
+      return { tono: 'ambar', texto: `${hace} con ${NUM.format(porContar)} sin contar. Lo contado se conserva.`, responde };
+    case 'sin_empezar':
+      return { tono: 'ambar', texto: 'Todavía nadie ha contado un producto de esta lista.', responde };
+    default:
+      return null;
+  }
+}
+
+/**
+ * La cola de cada opción del selector de Prevención: así se ve de un vistazo CUÁL no arrancó,
+ * sin tener que abrirla una por una. Era lo que faltaba para que La Piedad se notara.
+ */
+export function colaDeLaOpcion(list: Pick<FollowUpListSummary, 'status' | 'pulse'>): string {
+  if (list.status === 'terminada') return ' · terminada';
+  if (list.pulse === 'vencida_sin_empezar') return ' · VENCIDA, nadie contó';
+  if (list.pulse === 'vencida_a_medias') return ' · vencida';
+  if (list.pulse === 'sin_empezar') return ' · sin empezar';
+  return '';
+}

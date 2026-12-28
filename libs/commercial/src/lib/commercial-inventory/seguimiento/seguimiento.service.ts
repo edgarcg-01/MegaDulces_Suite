@@ -31,10 +31,13 @@ import {
   LISTA_BUSCAR,
   LISTA_PARADA,
   LISTAS_SEGUIMIENTO,
+  diasVencida,
   leerRecuento,
   prioridad,
+  pulsoDeLaLista,
   sePuedeTomar,
   type Hallazgo,
+  type PulsoDeLaLista,
   type Veredicto,
 } from './seguimiento';
 import { candado13 } from '../trece-mas-trece/reconciliador';
@@ -78,6 +81,18 @@ export interface FollowUpListSummary {
   tasks: { pending: number; taken: number; done: number; cancelled: number };
   /** De lo hecho: cuántos cuadran con Kepler al recontar, cuántos no y en cuántos no se pudo leer Kepler. */
   done: { matches: number; mismatches: number; not_measured: number };
+  /**
+   * **Quién responde por esta lista** (DS22, Edgar 2026-12-27): el encargado activo de esa sucursal.
+   * Se deriva de `identity.users`, no se guarda: si cambia el encargado, cambia el responsable.
+   * Vacío cuando la sucursal no tiene encargado anotado — se declara, no se inventa.
+   */
+  owners: Persona[];
+  /** Tareas con captura real. Es la señal de que alguien entró a trabajar; designar no cuenta. */
+  captured: number;
+  /** `vencida_sin_empezar` es el caso de La Piedad: se venció y nadie contó un solo producto. */
+  pulse: PulsoDeLaLista;
+  /** Días cumplidos desde que venció. `null` si todavía no vence: nunca se pinta como cero. */
+  days_overdue: number | null;
 }
 
 export interface FollowUpInbox {
@@ -389,7 +404,8 @@ export class SeguimientoService {
   async bandeja(): Promise<FollowUpInbox> {
     const uid = this.userId();
     return this.tk.run(async (trx) => {
-      // Sin cron: una lista vencida termina cuando alguien la mira.
+      // Sin cron: al mirar la bandeja se cierran las listas que ya se contaron enteras.
+      // ⛔ Vencer NO las cierra (DS23): una lista vencida queda abierta, en rojo y con su trabajo intacto.
       const vencidas = (await trx(SEG).where({ status: 'abierta' }).where('due_at', '<=', trx.raw('clock_timestamp()')).select('count_id')) as { count_id: string }[];
       for (const v of vencidas) await this.terminarSiToca(trx, v.count_id, uid);
       const lists = await this.resumenes(trx, null);
@@ -422,7 +438,15 @@ export class SeguimientoService {
               count(r.id) FILTER (WHERE r.status = 'cancelada') AS cancelled,
               count(r.id) FILTER (WHERE r.status = 'hecha' AND r.book_qty IS NOT NULL AND round(r.quantity - r.book_qty, 3) = 0) AS matches,
               count(r.id) FILTER (WHERE r.status = 'hecha' AND r.book_qty IS NOT NULL AND round(r.quantity - r.book_qty, 3) <> 0) AS mismatches,
-              count(r.id) FILTER (WHERE r.status = 'hecha' AND (r.book_qty IS NULL OR r.quantity IS NULL)) AS not_measured
+              count(r.id) FILTER (WHERE r.status = 'hecha' AND (r.book_qty IS NULL OR r.quantity IS NULL)) AS not_measured,
+              -- ⛔ El trabajo se mide por la CAPTURA, no por la designación: en La Piedad 134 de 135
+              -- tenían taken_at (designadas) y cero capturas. Ver pulsoDeLaLista en seguimiento.ts.
+              count(r.id) FILTER (WHERE r.recounted_at IS NOT NULL) AS captured,
+              -- Quién responde (DS22): el encargado activo de esa sucursal, derivado. Nunca se guarda.
+              (SELECT coalesce(array_agg(o.id::text ORDER BY o.nombre), '{}')
+                 FROM identity.users o
+                WHERE o.warehouse_id = h.warehouse_id AND o.activo AND o.deleted_at IS NULL
+                  AND o.role_name IN ('encargado_tienda', 'encargado_bodega')) AS owners
          FROM ${SEG} h
          JOIN commercial.inventory_counts c ON c.id = h.count_id
          LEFT JOIN commercial.warehouses w ON w.id = h.warehouse_id
@@ -433,7 +457,11 @@ export class SeguimientoService {
       [countId, countId],
     );
     const filas = rows as Record<string, unknown>[];
-    const nombre = await this.nombres(trx, filas.flatMap((f) => (f['assignees'] as string[] | null) ?? []));
+    const nombre = await this.nombres(trx, filas.flatMap((f) => [
+      ...((f['assignees'] as string[] | null) ?? []),
+      ...((f['owners'] as string[] | null) ?? []),
+    ]));
+    const ahora = new Date();
     return filas.map((f) => ({
       followup_id: String(f['followup_id']),
       count_id: String(f['count_id']),
@@ -448,6 +476,14 @@ export class SeguimientoService {
       products: { search: Number(f['products_search'] ?? 0), recount: Number(f['products_recount'] ?? 0) },
       tasks: { pending: Number(f['pending']), taken: Number(f['taken']), done: Number(f['done']), cancelled: Number(f['cancelled']) },
       done: { matches: Number(f['matches']), mismatches: Number(f['mismatches']), not_measured: Number(f['not_measured']) },
+      owners: ((f['owners'] as string[] | null) ?? []).map((id) => ({ user_id: id, name: nombre.get(id) ?? null })),
+      captured: Number(f['captured'] ?? 0),
+      pulse: pulsoDeLaLista({
+        terminada: f['status'] === 'terminada',
+        vencio: f['expired'] === true,
+        capturas: Number(f['captured'] ?? 0),
+      }),
+      days_overdue: diasVencida(f['due_at'] as string | null, ahora),
     }));
   }
 

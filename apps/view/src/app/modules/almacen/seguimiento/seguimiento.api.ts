@@ -31,7 +31,19 @@ export interface FollowUpListSummary {
   products: { search: number; recount: number };
   tasks: { pending: number; taken: number; done: number; cancelled: number };
   done: { matches: number; mismatches: number; not_measured: number };
+  // ⚠️ Los cuatro de abajo son OPCIONALES a propósito: la pantalla puede llegar a prod antes que la API
+  // que los manda. Si faltan, no se afirma nada del pulso (no se pinta un cero ni un verde): no hay aviso.
+  /** Quién responde por la lista (DS22): el encargado de esa sucursal. Vacío = no hay encargado anotado. */
+  owners?: Persona[];
+  /** Tareas con captura real. Designar NO cuenta como trabajo. */
+  captured?: number;
+  pulse?: PulsoDeLaLista;
+  /** Días cumplidos desde que venció; `null` si todavía no vence. Nunca se pinta como cero. */
+  days_overdue?: number | null;
 }
+
+/** Cómo está la lista. `vencida_sin_empezar` es el caso de La Piedad: venció sin una sola captura. */
+export type PulsoDeLaLista = 'terminada' | 'sin_empezar' | 'en_curso' | 'vencida_sin_empezar' | 'vencida_a_medias';
 
 export interface FollowUpInbox {
   lists: FollowUpListSummary[];
