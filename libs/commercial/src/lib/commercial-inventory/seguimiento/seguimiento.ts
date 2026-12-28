@@ -222,6 +222,13 @@ export function repartir(tareas: readonly TareaARepartir[], personas: readonly s
  */
 export const CADUCA_LA_TOMA_EN_MINUTOS = 15;
 
+/**
+ * `[ICR.SEG.22]` **Lo empezado se queda con quien lo empezó** una jornada (8 h). Un producto con varios lugares ya
+ * contado en uno no «caduca» a los 15 minutos: medido el 2026-12-28 en 8 Esquinas, 96 de 241 productos tienen más de
+ * un lugar, y a los 15 minutos el mismo producto se le mandaba a una segunda persona para el lugar que faltaba.
+ */
+export const CADUCA_LO_EMPEZADO_EN_MINUTOS = 8 * 60;
+
 export interface TareaQueSeToma {
   /** `pendiente` · `tomada` · `hecha` · `cancelada`. */
   status: string;

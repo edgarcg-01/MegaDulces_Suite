@@ -160,6 +160,34 @@ export function armarRecorrido(
   return pasos;
 }
 
+/** Un paso ya armado para la pantalla: sólo lo que hace falta para ordenar. */
+interface PasoOrdenable {
+  stops: { task_ids: string[] }[];
+}
+
+/** `[ICR.SEG.22]` Las tareas en el orden en que la pantalla las mostraría, sin repetir. */
+export function ordenDeAtencion(pasos: readonly PasoOrdenable[]): string[] {
+  return [...new Set(pasos.flatMap((p) => p.stops.flatMap((s) => s.task_ids)))];
+}
+
+/**
+ * `[ICR.SEG.22]` **La pantalla muestra el producto que el servidor acaba de apartar.** Ella pinta la primera tarea de la
+ * primera parada, así que esa posición es del apartado; lo demás conserva su orden (DS14). `ajenas` son las que otra
+ * persona ganó entre leer la lista y apartar: salen de la ruta, o la pantalla las volvería a ofrecer.
+ */
+export function rutaConElApartado<P extends PasoOrdenable>(pasos: readonly P[], apartado: string | null, ajenas: ReadonlySet<string>): P[] {
+  const limpios = pasos
+    .map((p) => ({ ...p, stops: p.stops.map((s) => ({ ...s, task_ids: s.task_ids.filter((id) => !ajenas.has(id)) })).filter((s) => s.task_ids.length) }))
+    .filter((p) => p.stops.length) as P[];
+  if (!apartado) return limpios;
+  const i = limpios.findIndex((p) => p.stops.some((s) => s.task_ids.includes(apartado)));
+  if (i < 0) return limpios;
+  const paso = limpios[i];
+  const j = paso.stops.findIndex((s) => s.task_ids.includes(apartado));
+  const parada = { ...paso.stops[j], task_ids: [apartado, ...paso.stops[j].task_ids.filter((id) => id !== apartado)] };
+  return [{ ...paso, stops: [parada, ...paso.stops.filter((_, k) => k !== j)] }, ...limpios.filter((_, k) => k !== i)];
+}
+
 /**
  * DS19 (Edgar, 18-dic): **el recorrido terminó** cuando ya no queda ninguna parada de un producto que se puede contar.
  * Hasta entonces ningún producto cierra, aunque ya tenga contadas todas sus ubicaciones del mapa: un producto de tienda
