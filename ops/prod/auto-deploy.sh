@@ -118,6 +118,28 @@ recortar_diario() {
 }
 recortar_diario
 
+# ── `[OPS.CD.4]` AVISAR SI UN POD MURIÓ POR FALTA DE MEMORIA ────────────────────────
+# ⛔ VA ACÁ, LO MÁS TEMPRANO POSIBLE, Y NO MÁS ABAJO. Casi todas las pasadas salen por un
+# `exit 0` de «prod ya está al día» unas líneas después; y el día que el despliegue esté
+# frenado —que es justo cuando algo anda mal— tampoco llegaría al final. Un aviso puesto
+# después de la primera compuerta es un aviso que no suena los días que importan.
+#
+# *Cifra: el 28-dic-2026 los pods de `api` murieron OOMKilled cinco veces en una mañana y
+# nadie se enteró por el sistema — se enteró Edgar porque alguien se lo dijo.*
+#
+# ⛔ Y NO FRENA NADA: `|| true`. El vigía existe para desplegar; si el que avisa se rompe,
+# se pierde el aviso, no el despliegue.
+#
+# El diario sólo recibe lo que NO es rutina: 288 renglones diarios de «SIN_MUERTES» son
+# la forma de que nadie vuelva a leer este archivo.
+if [ "${AUTO_DEPLOY_PRUEBA:-}" != 1 ] && [ -f "$HOME/ops/prod/avisa-pod-muerto.sh" ]; then
+  _av=$(sh "$HOME/ops/prod/avisa-pod-muerto.sh" 2>&1 || true)
+  case "$_av" in
+    SIN_MUERTES*|YA_AVISADO*) : ;;
+    *) echo "$_av" | while IFS= read -r _l; do di "pods: $_l"; done ;;
+  esac
+fi
+
 # Latido a prod. Nunca hace fallar el despliegue: una bitácora que tumba lo que registra es peor
 # que no tenerla (mismo criterio que `backup-prod.sh`).
 latir() {
