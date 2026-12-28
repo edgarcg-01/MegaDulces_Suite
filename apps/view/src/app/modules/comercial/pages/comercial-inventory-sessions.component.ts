@@ -21,6 +21,7 @@ import { Permission } from '../../../core/constants/permissions';
 import { EMPTY, Observable, catchError, concat, forkJoin, of } from 'rxjs';
 import { toArray } from 'rxjs/operators';
 import { METODO_13_13 } from '../components/trece-mas-trece.api';
+import { cuantos } from './cuantos';
 import { PrepararSucursalComponent } from '../components/preparar-sucursal.component';
 import { PegarEquipoComponent } from '../components/pegar-equipo.component';
 import { cambiaronLosEquipos, equiposDe, equiposParaGuardar, equiposVigentes, textoDeEquipos, type EquiposPorPasillo } from './equipos-por-pasillo';
@@ -1321,7 +1322,7 @@ export class ComercialInventorySessionsComponent {
     const trece = c.method === METODO_13_13;
     const choque = trece ? contadoresQueRecuentan(this.selCounters(), this.selRecounters()) : [];
     if (choque.length) {
-      this.toast.add({ severity: 'warn', summary: 'No se guardó', detail: `${choque.length} persona(s) están en Contadores y en Recontadores de fuera: nadie puede contar y recontar el mismo folio.` });
+      this.toast.add({ severity: 'warn', summary: 'No se guardó', detail: `${cuantos(choque.length, 'persona está', 'personas están')} en Contadores y en Recontadores de fuera: nadie puede contar y recontar el mismo folio.` });
       return;
     }
     this.asignarGuardando.set(true);
@@ -1366,7 +1367,7 @@ export class ComercialInventorySessionsComponent {
     this.toast.add({
       severity: 'success',
       summary: `Folio ${c.folio}`,
-      detail: `${this.selCounters().length} contador(es), ${this.selSupervisors().length} supervisor(es)${c.method === METODO_13_13 ? `, ${this.selRecounters().length} recontador(es)` : ''}${enBodega ? `, bodega reservada a ${enBodega}` : ''}${conPasillo ? `, ${conPasillo} pasillo(s) con equipo` : ''}`,
+      detail: `${cuantos(this.selCounters().length, 'contador', 'contadores')}, ${cuantos(this.selSupervisors().length, 'supervisor', 'supervisores')}${c.method === METODO_13_13 && this.selRecounters().length ? `, ${cuantos(this.selRecounters().length, 'recontador', 'recontadores')} de fuera` : ''}${enBodega ? `, bodega reservada a ${enBodega}` : ''}${conPasillo ? `, ${cuantos(conPasillo, 'pasillo', 'pasillos')} con equipo` : ''}`,
     });
   }
 

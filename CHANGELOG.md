@@ -15,6 +15,7 @@
 - «Revisar una sucursal» enseña los códigos de barras que se leyeron en inventarios anteriores y que el catálogo sigue sin conocer, con dónde se vieron y de qué producto son si ya se sabe.
 - Fixed: «Agregar un producto que se saltaron» y «Salidas de bodega» no guardaban al entrar por la dirección interna de la red.
 - El ajuste dice lo que falta en palabras: «El inventario todavía no se cierra», ya no el nombre interno del estado.
+- Los avisos de Contar, «Quién cuenta» y el ajuste dicen «1 captura» o «3 capturas», ya no «captura(s)» (ICR.8E.36).
 - Internal: sin migración.
 
 ### Changed — Inventario › Recontar: con lector y con cámara, como Contar (ICR.8E.22 · 2026-12-28)

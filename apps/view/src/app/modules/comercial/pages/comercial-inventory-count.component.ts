@@ -59,6 +59,7 @@ import { guardarAnotadoDelTelefono, leerAnotadoDelTelefono } from './conteo-anot
 import { textoCodigoDesconocido } from './conteo-codigo-desconocido';
 import { esAmbiguoSinNombre, textoDeSinNombre } from './conteo-sin-nombre';
 import { parecidosDeEsteAnaquel } from './conteo-parecido';
+import { cuantos } from './cuantos';
 import { productosAnotados, textoDeLlevas } from './conteo-llevas';
 import {
   completarLoAnotado, esCodigoDeBarras, faltaIdentificar, historialDelAnaquel, rotuloDelGrupo, tituloDelHistorial,
@@ -282,9 +283,9 @@ interface CandidatoDeBusqueda {
                   «todo subido» en verde con capturas que no entraron al folio.
               -->
               @if (r.pendientes === 0 && r.esperando === 0 && r.rechazadas === 0 && r.sinNombre === 0 && !r.enServidor) {
-                <span><i class="pi pi-check-circle" aria-hidden="true"></i> <b>{{ r.total - r.reemplazadas }}</b> captura(s) de este folio guardadas en este equipo y <b>subidas</b>@if (r.reemplazadas > 0) {; {{ r.reemplazadas }} no se mandaron porque las reemplazó una más nueva}.</span>
+                <span><i class="pi pi-check-circle" aria-hidden="true"></i> Lo que contaste está guardado en este equipo y <b>subido</b>: <b>{{ cuantos(r.total - r.reemplazadas, 'captura', 'capturas') }}</b> de este folio@if (r.reemplazadas > 0) {; {{ r.reemplazadas === 1 ? '1 no se mandó porque la reemplazó' : r.reemplazadas + ' no se mandaron porque las reemplazó' }} una más nueva}.</span>
               } @else {
-                <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) guardadas en este equipo@if (r.pendientes > 0) { · <b>{{ r.pendientes }}</b> sin subir todavía (se suben solas al haber señal@if (r.sinFase > 0) {; {{ r.sinFase }} esperan saber en qué conteo van}) }@if (r.esperando > 0) { · <b>{{ r.esperando }}</b> esperan que digas qué producto o en qué unidad contaste: ésas NO suben solas }@if (r.sinNombre > 0) { · <b>{{ r.sinNombre }}</b> anotada(s) sin nombre: el supervisor les pone nombre }@if (r.rechazadas > 0) { · el sistema no aceptó <b>{{ r.rechazadas }}</b> (abajo, con su motivo) }@if (r.enServidor) { · <b>{{ r.enServidor }}</b> ya están en el servidor: las resuelve tu supervisor }@if (r.reemplazadas > 0) { · <b>{{ r.reemplazadas }}</b> reemplazadas por una más nueva (no se mandan) }.</span>
+                <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> En este equipo: <b>{{ cuantos(r.total, 'captura guardada', 'capturas guardadas') }}</b>@if (r.pendientes > 0) { · <b>{{ r.pendientes }}</b> sin subir todavía (se suben solas al haber señal@if (r.sinFase > 0) {; {{ r.sinFase }} esperan saber en qué conteo van}) }@if (r.esperando > 0) { · <b>{{ r.esperando }}</b> esperan que digas qué producto o en qué unidad contaste: ésas NO suben solas }@if (r.sinNombre > 0) { · <b>{{ cuantos(r.sinNombre, 'anotada', 'anotadas') }}</b> sin nombre: se lo pone el supervisor }@if (r.rechazadas > 0) { · el sistema no aceptó <b>{{ r.rechazadas }}</b> (abajo, con su motivo) }@if (r.enServidor) { · <b>{{ r.enServidor }}</b> ya están en el servidor: las resuelve tu supervisor }@if (r.reemplazadas > 0) { · <b>{{ r.reemplazadas }}</b> reemplazadas por una más nueva (no se mandan) }.</span>
                 <!--
                   [ICR.M43] CRUCE 1 del protocolo de auditoria: toda cifra publicada se tiene
                   que poder RECORRER. Publicaba «3 sin subir» y no habia forma de llegar a
@@ -383,7 +384,7 @@ interface CandidatoDeBusqueda {
         @if (ambiguos().length) {
           <div class="ic-net ic-net-off ic-net-discarded" role="alert">
             @if (porElegir().length) {
-            <span><i class="pi pi-question-circle"></i> {{ porElegir().length }} escaneo(s) esperan que digas qué producto contaste.</span>
+            <span><i class="pi pi-question-circle"></i> {{ cuantos(porElegir().length, 'escaneo espera', 'escaneos esperan') }} que digas qué producto contaste.</span>
             } @else {
             <span><i class="pi pi-info-circle" aria-hidden="true"></i> {{ textoSinNombre() }}</span>
             }
@@ -433,7 +434,7 @@ interface CandidatoDeBusqueda {
         -->
         @if (faltaUnidad().length) {
           <div class="ic-net ic-net-off ic-net-discarded" role="alert">
-            <span><i class="pi pi-question-circle" aria-hidden="true"></i> {{ faltaUnidad().length }} escaneo(s) esperan que digas en qué unidad contaste.</span>
+            <span><i class="pi pi-question-circle" aria-hidden="true"></i> {{ cuantos(faltaUnidad().length, 'escaneo espera', 'escaneos esperan') }} que digas en qué unidad contaste.</span>
             @for (u of faltaUnidad(); track u.scan_uuid) {
               <div class="ic-ambiguo">
                 <span class="ic-ambiguo-cab">Contaste <b>{{ u.quantity }}</b> de {{ u.nombre || u.barcode || 'este producto' }}. ¿En qué unidad?</span>
@@ -493,7 +494,7 @@ interface CandidatoDeBusqueda {
         -->
         @if (rechazadasDelServidor().length) {
           <div class="ic-net ic-net-off ic-net-discarded" role="alert">
-            <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ rechazadasDelServidor().length }} captura(s) rechazada(s) por el servidor — todavía no entran al folio.@if (rechazadasAutomaticas() > 0) { Se reintentan solas; si el motivo no cambia, avisa al supervisor. }</span>
+            <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ cuantos(rechazadasDelServidor().length, 'captura rechazada por el servidor: todavía no entra', 'capturas rechazadas por el servidor: todavía no entran') }} al folio.@if (rechazadasAutomaticas() > 0) { Se reintentan solas; si el motivo no cambia, avisa al supervisor. }</span>
             <ul class="ic-discarded-list">
               @for (d of rechazadasDelServidor(); track d.scan_uuid) {
                 <li>
@@ -515,7 +516,7 @@ interface CandidatoDeBusqueda {
         -->
         @if (reemplazadasLista().length) {
           <div class="ic-net" role="status">
-            <span><i class="pi pi-clone" aria-hidden="true"></i> {{ reemplazadasLista().length }} captura(s) no se mandan porque ya subió una más nueva del mismo producto en el mismo rack.</span>
+            <span><i class="pi pi-clone" aria-hidden="true"></i> {{ cuantos(reemplazadasLista().length, 'captura no se manda', 'capturas no se mandan') }} porque ya subió una más nueva del mismo producto en el mismo rack.</span>
             <ul class="ic-discarded-list">
               @for (d of reemplazadasLista(); track d.scan_uuid) {
                 <li>
@@ -534,7 +535,7 @@ interface CandidatoDeBusqueda {
         -->
         @for (g of gruposFaseCambio(); track g.vista + '>' + g.nueva) {
           <div class="ic-net ic-net-off ic-net-discarded" role="alert">
-            <span><i class="pi pi-question-circle" aria-hidden="true"></i> <b>{{ g.scanUuids.length }}</b> captura(s) se hicieron cuando el folio iba en la vuelta {{ g.vista }}; ahora va en la {{ g.nueva }}.</span>
+            <span><i class="pi pi-question-circle" aria-hidden="true"></i> {{ cuantos(g.scanUuids.length, 'captura se hizo', 'capturas se hicieron') }} cuando el folio iba en la vuelta {{ g.vista }}; ahora va en la {{ g.nueva }}.</span>
             <button pButton type="button" size="small" severity="secondary" class="ic-ambiguo-btn" (click)="mandarAVuelta(g.scanUuids, g.vista)"><span class="p-button-label">Mandarlas a la vuelta {{ g.vista }}</span></button>
             <button pButton type="button" size="small" severity="secondary" class="ic-ambiguo-btn" (click)="mandarAVuelta(g.scanUuids, g.nueva)"><span class="p-button-label">A la vuelta {{ g.nueva }}</span></button>
           </div>
@@ -545,7 +546,7 @@ interface CandidatoDeBusqueda {
              por eso tambien se pueden reenviar; si el folio sigue cerrado, el servidor lo repite. -->
         @if (discarded().length) {
           <div class="ic-net ic-net-off ic-net-discarded" role="alert">
-            <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ discarded().length }} escaneo(s) que el folio ya no acepta — no llegaron al conteo. Avisa al supervisor.</span>
+            <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> {{ cuantos(discarded().length, 'escaneo que el folio ya no acepta: no llegó', 'escaneos que el folio ya no acepta: no llegaron') }} al conteo. Avisa al supervisor.</span>
             <ul class="ic-discarded-list">
               @for (d of discarded(); track d.scan_uuid) {
                 <li><b>{{ d.quantity }}</b> · {{ d.nombre || d.barcode || 'producto sin identificar en este equipo' }} <small>{{ d.motivo_descarte }}</small></li>
@@ -5508,6 +5509,8 @@ export class ComercialInventoryCountComponent {
     const anaquel = this.rackActual()?.code ?? null;
     return ubicadoEnOtroAnaquel(ubicacion, anaquel);
   });
+
+  readonly cuantos = cuantos;
 
   /** `[ICR.8E.16]` Los de este anaquel que se confunden con el de pantalla (regla en `conteo-parecido.ts`). */
   readonly parecidosDeAqui = computed<string[]>(

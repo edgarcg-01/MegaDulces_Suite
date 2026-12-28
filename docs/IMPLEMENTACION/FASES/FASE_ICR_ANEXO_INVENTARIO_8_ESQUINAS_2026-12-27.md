@@ -6,8 +6,7 @@
 > **Esta lista junta los pendientes del inventario**, que estaban repartidos entre la
 > [auditoría visual](FASE_ICR_ANEXO_AUDITORIA_VISUAL_PM_2026-12-02.md) (paridad de Contar y Recontar, R7) y la
 > [prueba de La Piedad](FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md). **Estado al 2026-12-28:** en producción
-> `8E.1`–`8E.9`, `8E.11`–`8E.15`, `8E.17`–`8E.20`, `8E.22`–`8E.25` y `8E.32`–`8E.34` (a `8E.22` le faltan dos puntos, que
-> dice su renglón); en camino, `8E.16`, `8E.26` y `8E.35` (Edgar, esa noche: *«todo en prod antes de las 7, testado y terminado»*). Lo demás sigue pendiente.
+> `8E.1`–`8E.20`, `8E.22`–`8E.26` y `8E.32`–`8E.36` (a `8E.22` le faltan dos puntos, que dice su renglón) (Edgar, esa noche: *«todo en prod antes de las 7, testado y terminado»*). Lo demás sigue pendiente.
 >
 > Medido en producción el 2026-12-27, sólo lectura. Lo que se dedujo o no se midió se dice. El repo es público: no hay
 > importes ni nombres de personas.
@@ -65,7 +64,7 @@ sin recontar, 107 que el recuento no confirmó, 104 sobrantes y 6 con una unidad
 | `8E.7` 🔴 | **El capitán no se puede dejar fuera de su folio** | Al agregarlo como contador perdió el panel y no pudo firmar hasta que otra cuenta lo quitó | El sistema avisa antes y no lo deja sin panel |
 | `8E.8` 🟠 | **Soltar un anaquel, pasarlo a otra persona o mover un nivel, desde el panel** | Cada caso necesitó otra cuenta o varios pasos | Un botón en el renglón del anaquel: «Pasar a otra persona», entero o la mitad de los niveles que faltan. Lo contado se queda. Nadie recibe dos anaqueles, y a quien ya terminó se le vuelve a dar trabajo |
 | `8E.9` 🟠 | **Reabrir un nivel cerrado, con motivo y sin perder lo contado** | Se saltaron productos de un nivel ya cerrado; hoy sólo se reabre durante la pre-captura (E15) | No se reabre: el sistema vuelve a leer la historia en orden y reabrir dejaría sin sostén los recuentos ya hechos. «Agregar un producto que se saltaron» lo mete en el nivel cerrado, con motivo y a nombre de quien lo agrega; si no cuadra, lo recuenta otra persona |
-| `8E.10` 🟠 | **El supervisor le pone nombre a un código sin reconocer mientras se cuenta** | 38 códigos llegaron al cierre sin nombre | El pendiente le aparece con su lugar, su cantidad y su código |
+| `8E.10` 🟠 | **El supervisor le pone nombre a un código sin reconocer mientras se cuenta** | 38 códigos llegaron al cierre sin nombre | Ya estaba en el panel del supervisor desde el 24 de diciembre, con lugar, cantidad, código y quién lo anotó. En 8 Esquinas se le puso nombre a 1 de los 38: falta que alguien lo atienda durante el conteo, no construirlo |
 | `8E.11` 🟡 | **Asignar al equipo pegando la lista** y repartirlo por supervisor | La lista cambió varias veces y se capturó persona por persona | 30 personas en un solo paso, y dice quién no tiene cuenta. Repartirlas por supervisor sigue a mano |
 | `8E.12` 🟡 | **Dirección puede encender el inventario real de una sucursal** | La cuenta principal no tenía ese permiso y se detuvo la apertura. La migración es `20261227143942` | La cuenta principal lo enciende sin pasos extra |
 
@@ -103,6 +102,7 @@ sin recontar, 107 que el recuento no confirmó, 104 sobrantes y 6 con una unidad
 | # | Mejora | Qué pasó | Cómo se sabe que quedó |
 |---|---|---|---|
 | `8E.35` 🔴 | **Que las pantallas del inventario sirvan por la dirección interna** (sin https) | «Agregar un producto que se saltaron» y «Salidas de bodega» fallaban al guardar: usaban una función del navegador que sólo existe con https | Una prueba truena si una pantalla del inventario vuelve a usarla directo |
+| `8E.36` 🟡 | **Los avisos del conteo en palabras completas** | Decían «3 captura(s)», «2 contador(es)» | Una prueba truena si una pantalla del conteo vuelve a escribirlo así |
 
 **Orden recomendado:** 1) `8E.1` a `8E.4`, para no perder capturas. 2) `8E.7`, `8E.13`, `8E.14`, `8E.15`, `8E.23` y `8E.27`, que
 evitan números falsos. 3) `8E.19` y `8E.20`. 4) Lo demás. Antes de otro inventario conviene tener al menos los pasos 1 y 2.
