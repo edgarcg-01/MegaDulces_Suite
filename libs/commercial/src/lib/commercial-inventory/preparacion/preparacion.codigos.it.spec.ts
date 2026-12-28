@@ -47,7 +47,7 @@ suite('[ICR.8E.26] códigos leídos que el catálogo no conoce (Postgres real, t
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [M]);
     await asegurarVistasDelCorte(trx);
     // Una base local sin la migración de 8E.1 no tiene el descarte; en el CI ya está.
-    await trx.raw('ALTER TABLE commercial.inventory_count_unidentified_scans ADD COLUMN IF NOT EXISTS discarded_at timestamptz, ADD COLUMN IF NOT EXISTS discard_reason varchar(300)');
+    await trx.raw('ALTER TABLE commercial.inventory_count_unidentified_scans ADD COLUMN IF NOT EXISTS discarded_at timestamptz, ADD COLUMN IF NOT EXISTS discarded_by uuid, ADD COLUMN IF NOT EXISTS discard_reason varchar(300)');
     const almacen = async (n: string) => (await trx('commercial.warehouses').insert({ tenant_id: M, code: `8E26${n}-${k}`, name: `Códigos ${n} ${k}` }).returning('id'))[0].id as string;
     aqui = await almacen('A');
     otra = await almacen('B');
@@ -70,7 +70,7 @@ suite('[ICR.8E.26] códigos leídos que el catálogo no conoce (Postgres real, t
     await leer(fb, cod(2), { resolved_product_id: p2, resolved_at: trx.fn.now() });
     await leer(fa, cod(3));
     await leer(fa, cod(4));
-    await leer(fa, cod(5), { discarded_at: trx.fn.now(), discard_reason: 'Era una etiqueta de precio' });
+    await leer(fa, cod(5), { discarded_at: trx.fn.now(), discarded_by: randomUUID(), discard_reason: 'Era una etiqueta de precio' });
     await leer(fp, cod(6));
     await leer(fa, `M${k}`.slice(0, 5));
   }, 120_000);
