@@ -204,6 +204,15 @@ spec:
           env:
             - { name: TZ,             value: America/Mexico_City }
             - { name: NODE_ENV,       value: production }
+            # ⛔ EL TECHO DE NODE, QUE FALTABA. Sin esta variable Node mira la memoria del HOST
+            # (28 GB) y deja crecer su heap sin apurarse a recoger basura, hasta pasarse del
+            # `limits.memory` de 2 Gi del contenedor — y entonces el kernel lo mata (exit 137).
+            # *Cifra: el 28-dic-2026 los dos pods murieron OOMKilled 5 veces en una mañana, uno
+            # cada ~25 min, y cada muerte corta las peticiones en vuelo de las tiendas.*
+            # 1536 MiB = 75 % del límite: deja margen para lo que vive FUERA del heap (buffers,
+            # código nativo, pilas). ⚠️ Si alguien sube `limits.memory`, sube también este número;
+            # separados mienten: el contenedor crece y Node sigue frenando donde estaba.
+            - { name: NODE_OPTIONS,   value: "--max-old-space-size=1536" }
             - { name: REDIS_URL,      value: "redis://redis:6379" }
             - { name: AGENTE_URL,     value: "http://agente:8080" }
             - { name: PORT,           value: "10000" }
