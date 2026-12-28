@@ -59,6 +59,7 @@ import { cantidadInvalida } from '../presentaciones/presentaciones';
 import { sembrarAlCerrar, type Siembra } from '../seguimiento/seguimiento.db';
 import { elegirParaPrevencion, leerParteAPrevencion, type CandidatoAPrevencion } from './parte-a-prevencion';
 import { leerEtapaDelCierre, type EtapaDelCierre } from './etapa-del-cierre';
+import { apartarProducto, hayApartados, leerApartados, leerPorRevisar, type PorRevisar13 } from './por-revisar';
 import { contarSinNombre } from '../sin-nombre/sin-nombre.sql';
 import { leerEquipos, pasillosDeAnaqueles } from '../equipos-por-pasillo';
 import { enOrdenDeReparto, estaOcupado, type LugarDeTarea, type Piso } from './reparto-del-recuento';
@@ -357,8 +358,13 @@ export interface Hecho13 {
   siguiente: Siguiente13;
 }
 
+/** `[ICR.8E.15]` Desde que se cuenta hasta antes de cerrar: después, lo dudoso se trabaja en Seguimiento. */
+const POR_REVISAR_EN: readonly string[] = ['counting', 'review', 'ready_to_reconcile'];
+
 export interface Estado13 {
   folio: { id: string; folio: string; status: string; sucursal: string | null; es_prueba: boolean };
+  /** `[ICR.8E.15]` Lo que se mira antes de que la gente se vaya. Sin cantidades. `null` = el folio ya terminó. */
+  por_revisar: PorRevisar13 | null;
   pausa: { hasta: string; motivo: string | null } | null;
   acta: EstadoActa;
   /** `[ICR.13+13.F]` La firma del acta (D-FIRMA: capitán del folio o Dirección). */
@@ -1269,7 +1275,11 @@ export class Recuento13Service {
         .first('w.name as sucursal', 'c.es_prueba')) as { sucursal: string | null; es_prueba: boolean | null } | undefined;
       const sinNombre = await contarSinNombre(trx, countId);
       const etapa = folio.status === 'reconciled' ? await leerEtapaDelCierre(trx, countId) : null;
+      const porRevisar: PorRevisar13 | null = POR_REVISAR_EN.includes(folio.status)
+        ? { ...(await leerPorRevisar(trx, countId)), apartados: await leerApartados(trx, countId) }
+        : null;
       return {
+        por_revisar: porRevisar,
         sin_nombre: sinNombre.medido ? sinNombre.datos : null,
         folio: { id: folio.id, folio: folio.folio, status: folio.status, sucursal: cab?.sucursal ?? null, es_prueba: cab?.es_prueba === true },
         pausa: pausada ? { hasta: iso(folio.paused_until)!, motivo: folio.paused_reason } : null,
@@ -1652,6 +1662,7 @@ export class Recuento13Service {
         `SELECT i.id::text AS item_id, i.product_id::text AS product_id, i.expected_qty,
                 -- [ICR.8E.32] Antes del cierre, un final con causa sólo lo pone una corrección autorizada.
                 CASE WHEN i.reason_code IS NOT NULL THEN i.final_qty END AS corregido,
+                ${await hayApartados(trx) ? 'CASE WHEN i.set_aside_at IS NOT NULL THEN i.set_aside_reason END' : 'NULL::text'} AS apartado,
                 NULLIF(btrim(COALESCE(p.sku, i.product_sku)), '') AS sku,
                 ${sinEquivalenciaPendiente(SIN_EQUIVALENCIA)} AS sin_equivalencia,
                 -- [O15.1] La misma clave que lee el ajuste (ajuste-kepler): sin ella, Kepler no recibe el renglón.
@@ -1660,7 +1671,7 @@ export class Recuento13Service {
            LEFT JOIN catalog.products p ON p.id = i.product_id
           WHERE i.count_id = ?`,
         [countId],
-      )) as { rows: { item_id: string; product_id: string | null; expected_qty: string | number | null; corregido: string | number | null; sku: string | null; sin_equivalencia: boolean; sin_clave: boolean }[] };
+      )) as { rows: { item_id: string; product_id: string | null; expected_qty: string | number | null; corregido: string | number | null; apartado: string | null; sku: string | null; sin_equivalencia: boolean; sin_clave: boolean }[] };
       const pids = [...new Set(renglones.map((x) => x.product_id).filter((x): x is string => !!x))];
       const empaque = new Map<string, { dos: number | null; tres: number | null }>();
       const { rows: hayVista } = (await trx.raw(`SELECT to_regclass('analytics.v_inventory_unit_cost') IS NOT NULL AS ok`)) as { rows: { ok: boolean }[] };
@@ -1698,6 +1709,7 @@ export class Recuento13Service {
           factores: factoresDeEmpaque(e?.dos ?? null, e?.tres ?? null),
           vendido_despues_del_corte: venta.medida && x.sku ? venta.vendidos.has(x.sku) : null,
           corregido: x.corregido == null ? null : Number(x.corregido),
+          apartado: x.apartado,
           sin_costo: !c?.usable,
         };
       };
@@ -1877,6 +1889,21 @@ export class Recuento13Service {
       [countId],
     )) as { rows: { item_id: string; bodega: number }[] };
     return new Map(rows.map((r) => [r.item_id, Number(r.bodega) || 0]));
+  }
+
+  /** `[ICR.8E.23]` Apartar un producto que se sabe dudoso: el cierre no lo ajusta y pasa a Prevención. */
+  async apartar(countId: string, dto: { product_id?: string; motivo?: string; quitar?: boolean }): Promise<PorRevisar13['apartados']> {
+    const uid = this.userId();
+    if (!UUID.test(dto?.product_id ?? '')) throw new BadRequestException('product_id inválido');
+    return this.tk.run(async (trx: Knex.Transaction) => {
+      await this.folio13(trx, countId, false);
+      // El mismo candado que el cierre: o entra antes y el cierre lo ve, o el folio ya está cerrado y se rechaza.
+      await candado13(trx, countId, 'exclusivo');
+      const f = (await trx('commercial.inventory_counts').where({ id: countId }).first('status')) as { status: string };
+      const r = await apartarProducto(trx, { countId, status: f.status, uid, productId: dto.product_id as string, motivo: dto.motivo, quitar: dto.quitar === true });
+      this.logger.log(`[ICR.8E.23] folio ${countId}: ${uid} ${r.apartado ? 'apartó' : 'regresó'} el producto ${dto.product_id}`);
+      return leerApartados(trx, countId);
+    });
   }
 
   /**

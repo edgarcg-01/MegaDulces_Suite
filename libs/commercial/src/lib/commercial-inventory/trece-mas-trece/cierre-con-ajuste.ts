@@ -48,6 +48,8 @@
  *   · I — el resto sin confirmar: se ajusta a lo contado, o a cero si nadie lo encontró. NO es «confirmado» (A1).
  *          Fuera del corte no se aplica el tope de 50 %: lo que podría pesar ya está en Prevención.
  *   · DV — nadie lo encontró y se vendió después del corte: existe, se queda como Kepler (si no entró al corte).
+ *
+ * `[ICR.8E.23]` Lo que el supervisor apartó por dudoso es **P** en cualquier modo, aunque esté confirmado.
  */
 
 export type ClaseAlCierre = 'A1' | 'B' | 'A2' | 'U' | 'C0' | 'C1' | 'C2' | 'CX' | 'D' | 'DV' | 'E1' | 'E0' | 'N' | 'X' | 'K' | 'P' | 'I';
@@ -100,6 +102,8 @@ export interface ProductoAlCierre {
   vendido_despues_del_corte?: boolean | null;
   /** `[ICR.8E.32]` Cantidad final que se autorizó con el acta ya firmada (con su causa). `null`/ausente = no hay. */
   corregido?: number | null;
+  /** `[ICR.8E.23]` El supervisor lo apartó por dudoso, con este motivo: no se ajusta en ningún modo y va a Prevención. */
+  apartado?: string | null;
   /** `[ICR.8E.33]` En el modo «inicial»: ¿entró al corte del dinero que revisa Prevención? Ausente = no se pesó: entra. */
   a_prevencion?: boolean;
   /** `[ICR.8E.33]` En el modo «inicial»: no hay costo confiable, así que el corte del dinero no lo pudo pesar. */
@@ -196,6 +200,9 @@ export function decidirAlCierre(p: ProductoAlCierre, modo: ModoDeCierre = 'solo_
   // `[ICR.8E.32]` Una corrección autorizada manda sobre el modelo y no va a Prevención. Sin clave, Kepler no la recibe.
   if (p.corregido != null && !p.sin_clave)
     return { clase: 'A1', ajusta: true, final: r3(p.corregido), ajuste: r3(r3(p.corregido) - r3(y)), motivo: 'Corrección autorizada después de firmar el acta' };
+  // `[ICR.8E.23]` Lo apartado por dudoso no se ajusta aunque el modelo lo dé por confirmado (se pudo contar dos veces mal).
+  if (p.apartado && !p.sin_clave)
+    return no('P', `Pasa a Prevención: lo apartó el supervisor (${p.apartado}); se queda como Kepler hasta que lo revise`);
   // `[ICR.8E.33]` En el ajuste inicial, lo que no cuadró se parte: lo más caro a Prevención, lo demás se ajusta. Sin
   // equivalencia no hay cantidad que escribir (Prevención); sin clave, Kepler no lo recibe.
   if (modo === 'inicial') {

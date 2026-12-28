@@ -188,6 +188,18 @@ export function pareceEscaneoEnCantidad(tiempos: readonly number[], cantidad: nu
   return true;
 }
 
+/**
+ * ⭐ `[ICR.8E.14]` Desde cuánto se pregunta «¿Seguro que son 1,200 piezas?». Medido en los inventarios 13+13 reales: lo
+ * bien contado nunca pasó de 500 en una captura, y los dos errores del 27-dic eran claves de producto tecleadas como
+ * cantidad (de cinco cifras). ⛔ Es fijo a propósito: compararlo con lo esperado le diría a quien cuenta qué dice Kepler.
+ */
+export const CANTIDAD_QUE_SE_PREGUNTA = 1000;
+
+/** La cantidad que hay que confirmar antes de anotar, o `null`. En una captura mixta se mira cada parte, no la suma. */
+export function cantidadQueSePregunta<T extends { cantidad: number | null | undefined }>(partes: readonly T[]): T | null {
+  return partes.find((p) => Number(p.cantidad ?? 0) >= CANTIDAD_QUE_SE_PREGUNTA) ?? null;
+}
+
 /*
   ⛔ `[ICR.13+13.O5]` (D4) **Un nivel es vacío sólo si alguien lo confirma.**
 

@@ -18,7 +18,10 @@ import {
   borrarRespuesta, guardarRespuesta, leerRespuesta, seGuardaYSeReintenta, textoDeLaGuardada,
   type RespuestaGuardada, type VistoEnPantalla,
 } from './recuento-13.logic';
-import { nombreDeUnidad } from './conteo-niveles';
+import { cantidadQueSePregunta, nombreDeUnidad } from './conteo-niveles';
+
+/** «92,174 piezas»: con miles se ve de golpe que la cifra no puede ser. */
+const conMiles = (n: number, unidad: string | null | undefined): string => cantidadEnPalabras(n, unidad).replace(String(n), n.toLocaleString('es-MX'));
 
 /**
  * ⭐⭐ `[ICR.13+13.O6.C3]` **«Recontar»: el teléfono del recontador de fuera** (y del supervisor del folio, para el
@@ -124,8 +127,8 @@ import { nombreDeUnidad } from './conteo-niveles';
             <!-- [ICR.R2a] La cantidad contada: la misma pieza que Contar, con la unidad en botones y su equivalente. -->
             <!-- [ICR.RD13] Todas las unidades (Edgar, 2026-12-21); la que no tiene equivalencia lo dice bajo el campo. -->
             <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDe(t, unidad())" [unidades]="unidades()" claseDelCampo="rc-num" [maximoDeBotones]="6" [nombreCompleto]="true"
-                                  [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null); confirmarNoHay.set(false)"
-                                  [unidad]="unidad()" (unidadChange)="unidad.set($event); error.set(null)" (listo)="listo()" [invalido]="!!errorCantidad()" describedBy="rc-error"
+                                  [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null); confirmarNoHay.set(false); confirmarGrande.set(null)"
+                                  [unidad]="unidad()" (unidadChange)="unidad.set($event); error.set(null); confirmarGrande.set(null)" (listo)="listo()" [invalido]="!!errorCantidad()" describedBy="rc-error"
                                   [admiteDecimales]="conDecimales()" [conOtra]="otras().length > 0" (unidadTocada)="otrasAbiertas.set(false)"
                                   [conNoHay]="!otrasAbiertas()" [noHayDeshabilitado]="enviando()" (noHay)="noHay()">
               <!-- [ICR.UM.2] Kilo, bulto y cubeta: a un toque, para no llenar de botones la fila de las que casi siempre se usan. -->
@@ -211,6 +214,15 @@ import { nombreDeUnidad } from './conteo-niveles';
                 <p>Vas a anotar que <b>no hay</b>{{ dondeNoHay(t) }}.</p>
                 <button pButton type="button" [disabled]="enviando()" [loading]="enviando()" (click)="mandarNoHay()"><span class="p-button-label">Sí, no hay</span></button>
                 <button pButton type="button" severity="secondary" [outlined]="true" [disabled]="enviando()" (click)="deshacerNoHay()"><span class="p-button-label">Deshacer</span></button>
+              </div>
+            </div>
+          } @else if (confirmarGrande(); as g) {
+            <!-- [ICR.8E.14] Una clave tecleada como cantidad: se pregunta antes de mandar. -->
+            <div class="rc-barra">
+              <div class="rc-confirmar" role="alert">
+                <p>¿Seguro que son <b>{{ g.texto }}</b>? Revisa que no sea una clave o un código.</p>
+                <button pButton type="button" severity="secondary" [outlined]="true" [disabled]="enviando()" (click)="corregirGrande()"><span class="p-button-label">Corregir</span></button>
+                <button pButton type="button" severity="secondary" [outlined]="true" [disabled]="enviando()" [loading]="enviando()" (click)="mandarGrande()"><span class="p-button-label">Sí, son {{ g.texto }}</span></button>
               </div>
             </div>
           } @else {
@@ -421,6 +433,10 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   readonly confirmarVacio = signal(false);
   /** `[ICR.FL.RD1]` Se tocó «No hay» y todavía no se manda: se confirma o se deshace. */
   readonly confirmarNoHay = signal(false);
+  /** `[ICR.8E.14]` Lo que se va a mandar si la persona dice que la cantidad está bien. */
+  readonly confirmarGrande = signal<{ texto: string; dto: HacerRecuento13 } | null>(null);
+  /** En el barrido se anota renglón por renglón: el segundo toque con la misma cantidad la confirma. */
+  private vistoGrande: number | null = null;
   /** `[EA.1.5]` «Soltar» con algo escrito pide confirmar: un toque al lado de «Listo» no borra el trabajo. */
   readonly confirmarSoltar = signal(false);
   /** `[EA.1.5]` La unidad del producto elegido en el barrido (la nativa, en la que el servidor guarda el número). */
@@ -665,6 +681,11 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
       // `[ICR.R2a]` La unidad viaja sólo si no es la nativa: el servidor la convierte con el factor que la pantalla mostró.
       const unidad = unidadParaEnviar(this.unidad(), this.unidades());
       if (unidad) dto = { ...dto, unidad };
+      // ⭐ `[ICR.8E.14]` La misma pregunta que Contar: una cantidad así suele ser una clave.
+      if (cantidadQueSePregunta([{ cantidad: valor }])) {
+        this.confirmarGrande.set({ texto: conMiles(valor, this.unidad() ?? t.producto?.unidad), dto });
+        return;
+      }
     }
     this.enviar(id, t.tarea_id, dto);
   }
@@ -687,8 +708,22 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     this.enviar(id, t.tarea_id, { none_found: true });
   }
 
+  mandarGrande(): void {
+    const t = this.tarea();
+    const id = this.folioId();
+    const g = this.confirmarGrande();
+    if (!t || !id || !g || this.enviando()) return;
+    this.enviar(id, t.tarea_id, g.dto);
+  }
+
+  corregirGrande(): void {
+    this.confirmarGrande.set(null);
+    setTimeout(() => this.campo?.enfocar());
+  }
+
   deshacerNoHay(): void {
     this.confirmarNoHay.set(false);
+    this.confirmarGrande.set(null);
     setTimeout(() => this.campo?.enfocar());
   }
 
@@ -791,6 +826,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   }
 
   elegir1(p: BuscadorProducto): void {
+    this.vistoGrande = null;
     this.elegido.set(p);
     this.candidatos.set([]);
     this.cantidadVisto.set('');
@@ -806,6 +842,12 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
       this.error.set(error ?? 'Escribe cuántas hay (de 1 en adelante).');
       return;
     }
+    if (cantidadQueSePregunta([{ cantidad: valor }]) && this.vistoGrande !== valor) {
+      this.vistoGrande = valor;
+      this.error.set(`¿Seguro que son ${conMiles(valor, this.unidadElegida())}? Revisa que no sea una clave o un código. Si está bien, toca «Anotar» otra vez.`);
+      return;
+    }
+    this.vistoGrande = null;
     this.vistos.set(agregarVisto(this.vistos(), { bin_id: nivel, product_id: p.product_id, cantidad: valor, nombre: p.nombre, nivel: this.nivelCodigo(), unidad: this.unidadElegida() }));
     this.confirmarVacio.set(false);
     this.elegido.set(null);
@@ -873,6 +915,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     this.guardadaEnTelefono.set(!!uid && guardarRespuesta(uid, r));
     this.guardada.set(r);
     this.confirmarNoHay.set(false);
+    this.confirmarGrande.set(null);
     this.error.set(null);
     this.programarReintento();
   }
@@ -911,6 +954,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     this.confirmarVacio.set(false);
     this.confirmarSoltar.set(false);
     this.confirmarNoHay.set(false);
+    this.confirmarGrande.set(null);
     this.nivelId.set(null);
   }
 }

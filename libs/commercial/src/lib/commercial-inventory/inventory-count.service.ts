@@ -57,7 +57,10 @@ import {
 import { resolverDefinicion, type RespuestaDefinicion } from '@megadulces/contracts';
 import { CODIGO_FOLIO_DE_PRUEBA } from '@megadulces/contracts';
 import { anaquelesSinCerrar, leerAnaquelesParaPrueba, leerProductosDeLosRacks, leerRacksElegidos } from './folio-de-prueba.sql';
-import { MENSAJE_SIN_CAPITAN, motivoParaNoSerCapitan, type CapitanDelFolio } from './capitan-del-folio';
+import {
+  CAPITAN_NO_CUENTA, capitanEntraAContar, MENSAJE_SIN_CAPITAN, mensajeCapitanACuenta, mensajeContadorACapitan, motivoParaNoSerCapitan,
+  type CapitanDelFolio,
+} from './capitan-del-folio';
 // `[ICR.Z1.8]` La causa que investiga abre su expediente con la MISMA función que `fromCount`.
 import { abrirExpedientesDeRenglones } from './inventory-investigation.service';
 import { capturasVivasConNivel } from './niveles-del-rack';
@@ -4936,6 +4939,16 @@ ${cal.nota}` : cal.nota } : {}),
       const motivo = motivoParaNoSerCapitan({ status: String(count.status) }, persona ?? null);
       if (motivo === 'folio_cerrado') throw new ConflictException(MENSAJE_SIN_CAPITAN[motivo]);
       if (motivo || !persona) throw new NotFoundException(MENSAJE_SIN_CAPITAN[motivo ?? 'persona_no_existe']);
+      // ⛔ `[ICR.8E.7]` Quien cuenta no puede ser el capitán: no vería el panel ni podría firmar.
+      const cuenta = await trx('commercial.inventory_count_assignments')
+        .where({ count_id: countId, user_id: userId })
+        .whereIn('assignment_role', ['counter', 'recounter'])
+        .first('user_id');
+      if (cuenta)
+        throw new ConflictException({
+          statusCode: 409, error: 'Conflict', code: CAPITAN_NO_CUENTA,
+          message: mensajeContadorACapitan(persona.nombre || persona.username),
+        });
       const quien = this.tenantCtx.get()?.username || this.userId() || 'sin usuario';
       await trx('commercial.inventory_counts')
         .where({ id: countId })
@@ -5090,6 +5103,22 @@ ${cal.nota}` : cal.nota } : {}),
           throw new BadRequestException(
             `${fuera.length} de los ${ids.length} seleccionados no es una cuenta de persona activa.`,
           );
+      }
+
+      // ⛔ `[ICR.8E.7]` Al capitán no se le agrega a contar: perdería el panel. Quien ya estaba en la lista no se bloquea
+      //    (hay que poder guardar los demás cambios, y quitarlo).
+      const capitanId = (count.captain_user_id as string | null | undefined) ?? null;
+      if ((role === 'counter' || role === 'recounter') && capitanEntraAContar(capitanId, ids)) {
+        const ya = await trx('commercial.inventory_count_assignments')
+          .where({ count_id: countId, assignment_role: role, user_id: capitanId })
+          .first('user_id');
+        if (!ya) {
+          const p = (await trx('identity.users').where({ id: capitanId }).first('nombre', 'username')) as { nombre: string | null; username: string } | undefined;
+          throw new ConflictException({
+            statusCode: 409, error: 'Conflict', code: CAPITAN_NO_CUENTA,
+            message: mensajeCapitanACuenta(p?.nombre || p?.username || 'Esa persona'),
+          });
+        }
       }
 
       /*

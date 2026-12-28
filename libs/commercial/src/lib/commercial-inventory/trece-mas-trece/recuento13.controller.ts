@@ -4,6 +4,7 @@ import { Permission } from '@megadulces/platform-core';
 import { Recuento13Service } from './recuento13.service';
 import type { AutorizarExcepcion13Dto, Cierre13, Estado13, Excepcion13, Firma13, FolioDondeRecuento, Hecho13, HacerRecuento13Dto, Siguiente13, Teorico13 } from './recuento13.service';
 import type { Prevencion13 } from './prevencion-desglose';
+import type { PorRevisar13 } from './por-revisar';
 import { ContarOAsignadoGuard, PapelesDelFolio } from '../contar-o-asignado.guard';
 import { SupervisorOAsignadoGuard, ClavesDelPanel } from '../supervisor-o-asignado.guard';
 import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from '../no-contador-del-folio.guard';
@@ -186,6 +187,16 @@ export class Recuento13Controller {
   })
   autorizarExcepcion(@Param('id') id: string, @Param('tareaId') tareaId: string, @Body() dto: AutorizarExcepcion13Dto): Promise<Excepcion13> {
     return this.service.autorizarExcepcion(id, tareaId, dto ?? {});
+  }
+
+  // `[ICR.8E.23]` No revela nada: marca un producto con motivo. Hasta que el folio se cierra.
+  @SupervisorDelFolioPuede()
+  @Post(':id/trece/apartar')
+  @UseGuards(SupervisorOAsignadoGuard)
+  @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
+  @ApiOperation({ summary: 'Apartar un producto dudoso con motivo (o regresarlo con quitar): el cierre no lo ajusta y pasa a Prevención — ICR.8E.23' })
+  apartar(@Param('id') id: string, @Body() dto: { product_id?: string; motivo?: string; quitar?: boolean }): Promise<PorRevisar13['apartados']> {
+    return this.service.apartar(id, dto ?? {});
   }
 
   // `[ICR.13+13.O6.C3]` El supervisor del folio sí puede pedirlo: deja huella, y con ella el modelo ya no le da ese recuento.

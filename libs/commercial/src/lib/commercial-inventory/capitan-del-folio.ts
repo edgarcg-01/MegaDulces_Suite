@@ -29,6 +29,24 @@ export function motivoParaNoSerCapitan(
   return null;
 }
 
+/**
+ * ⛔ `[ICR.8E.7]` **El capitán no cuenta su propio folio.** Quien cuenta queda ciego (`NoContadorDelFolioGuard`): pierde
+ * el panel y no puede firmar. Pasó el 27-dic: al capitán lo agregaron como contador y el folio se quedó sin quien lo
+ * cerrara hasta que otra cuenta lo quitó. Se avisa en los dos sentidos, antes de guardar.
+ */
+export const CAPITAN_NO_CUENTA = 'CAPITAN_NO_CUENTA';
+
+/** El capitán entre los que ENTRAN a contar (quien ya estaba se puede quedar o quitar). Puro. */
+export function capitanEntraAContar(capitanId: string | null | undefined, entran: readonly string[]): boolean {
+  return !!capitanId && entran.includes(capitanId);
+}
+
+export const mensajeCapitanACuenta = (nombre: string): string =>
+  `${nombre} es el capitán de este folio. Si cuenta, deja de ver el panel y no puede firmar el acta. Nombra primero a otro capitán, o quítalo de la lista.`;
+
+export const mensajeContadorACapitan = (nombre: string): string =>
+  `${nombre} está contando este folio, y quien cuenta no ve el panel ni firma el acta. Quítalo primero de los contadores, o elige a otra persona.`;
+
 /** El mensaje para la persona, en palabras. */
 export const MENSAJE_SIN_CAPITAN: Record<MotivoSinCapitan, string> = {
   folio_cerrado: 'El folio ya no se está contando ni revisando: su capitán ya no se cambia.',

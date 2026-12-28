@@ -45,7 +45,7 @@ import {
 } from './conteo-anaquel';
 import {
   avisoAnaquelConCapturaSinEntrar, avisoCapturaSinEntrar, avisoColaSinLeer, avisoPorSubir, capturasSinEntrarDelAnaquel, esRackNoTomado, instruccionDelContador, leerEtiqueta, marcarTodosVacios, nivelInicial, nivelesConCapturaSinEntrar, nivelesSinVisitar, nombreDeVuelta, responderUnNivel, textoConfirmarVacios, todosMarcadosVacios,
-  botonesDeUnidad, lineasDeAnotado, palabraDeUnidad, pareceEscaneoEnCantidad, preguntaDelFactor, rotuloDelNivel, textoDelEstado, tiraDeNiveles,
+  botonesDeUnidad, lineasDeAnotado, palabraDeUnidad, cantidadQueSePregunta, pareceEscaneoEnCantidad, preguntaDelFactor, rotuloDelNivel, textoDelEstado, tiraDeNiveles,
   type Anotado, type NivelDeLaTira, type RespuestaDeNivel,
 } from './conteo-niveles';
 import { nombreDeUnidad as nombreDeLaUnidad } from './conteo-niveles';
@@ -73,6 +73,7 @@ import { debeVolverAlCampo, teclaSinCampo } from './conteo-foco';
 // `[ICR.Z1.18]` La hoja «Buscar producto» (agente T): búsqueda en vivo, «En este anaquel» primero, sin señal.
 import { BuscadorDeProductoConteoComponent, type ProductoElegidoDelBuscador } from '../components/buscador-de-producto-conteo.component';
 // `[ICR.Z1.4]` La captura mixta («3 cajas + 7 piezas»), reglas y textos probados aparte.
+import { avisosDelCierre, textoDeConfirmarCierre, type AvisoAlCerrar } from './avisos-del-cierre';
 import { admiteDecimales, agregarParte, cuentaDeLaMixta, cuerpoDeLaMixta, siguienteUnidad, textoDePartes, type ParteDeLaMixta } from './conteo-mixta';
 // `[ICR.Z1.16]` Ayuda automática por niveles (agente L): textos y reglas probados aparte.
 import {
@@ -698,6 +699,35 @@ interface CandidatoDeBusqueda {
                      inputmode="none" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done"
                      [(ngModel)]="escaneoEnNiveles" (keydown.enter)="alEscanearEnNiveles()" />
               <button pButton type="button" [text]="true" severity="secondary" class="ic-niveles-volver" (click)="cancelarPreguntaNiveles()"><span class="p-button-label">Volver</span></button>
+            }
+          </dialog>
+          <!--
+            ⭐ [ICR.8E.13] [ICR.8E.17] El servidor pregunta antes de cerrar: ¿es otra mercancía que la de TA01?, ¿de verdad
+            está vacío? Un escaneo no contesta. Esc o «atrás» es «Volver al anaquel»: sigue siendo suyo.
+            [ICR.8E.14] Y antes de anotar una cantidad enorme: suele ser una clave tecleada como cantidad.
+          -->
+          <dialog #cierreDialog class="ic-niveles-dlg" aria-labelledby="ic-cierre-titulo" (close)="alCerrarVentanaDeAntes()">
+            @if (preguntaCierre(); as pc) {
+              <p id="ic-cierre-titulo" class="ic-niveles-titulo">Antes de cerrar {{ rackActual()?.code }}</p>
+              @for (a of pc.avisos; track a.clave) {
+                <p class="ic-cierre-texto">{{ a.texto }}</p>
+                @if (a.productos?.length) {
+                  <ul class="ic-cierre-prods">@for (p of a.productos; track $index) { <li>{{ p }}</li> }</ul>
+                }
+              }
+              @if (escaneoSinContestar()) { <p class="ic-doble-no" role="alert">Primero contesta la pregunta.</p> }
+              <button pButton type="button" severity="secondary" [outlined]="true" class="ic-niveles-confirmar" (click)="volverAlAnaquel()"><span class="p-button-label">Volver al anaquel</span></button>
+              <button pButton type="button" severity="secondary" [outlined]="true" class="ic-niveles-confirmar" (click)="confirmarElCierre()"><span class="p-button-label">{{ textoDeConfirmarCierre(pc.avisos) }}</span></button>
+              <input #cierreEscaneo class="ic-escaneo-oculto" type="text" inputmode="none" autocomplete="off" aria-label="Lector (contesta primero la pregunta)"
+                     [(ngModel)]="escaneoEnCierre" (keydown.enter)="alEscanearEnCierre()" />
+            } @else if (preguntaCantidad(); as g) {
+              <p id="ic-cierre-titulo" class="ic-niveles-titulo">¿Seguro que son {{ g.cantidad | number: '1.0-3' }} {{ palabraDeUnidad(g.unidad, g.cantidad) }}?</p>
+              <p class="ic-cierre-texto">Revisa que no sea una clave o un código.</p>
+              @if (escaneoSinContestar()) { <p class="ic-doble-no" role="alert">Primero contesta la pregunta.</p> }
+              <button pButton type="button" severity="secondary" [outlined]="true" class="ic-niveles-confirmar" (click)="corregirCantidadGrande()"><span class="p-button-label">Corregir</span></button>
+              <button pButton type="button" severity="secondary" [outlined]="true" class="ic-niveles-confirmar" (click)="cantidadGrandeBien()"><span class="p-button-label">Sí, son {{ g.cantidad | number: '1.0-3' }}</span></button>
+              <input #cierreEscaneo class="ic-escaneo-oculto" type="text" inputmode="none" autocomplete="off" aria-label="Lector (contesta primero la pregunta)"
+                     [(ngModel)]="escaneoEnCierre" (keydown.enter)="alEscanearEnCierre()" />
             }
           </dialog>
           <!--
@@ -1889,6 +1919,8 @@ interface CandidatoDeBusqueda {
     .ic-niveles-botones .p-button { flex: 1 1 0; min-height: 48px; justify-content: center; }
     .ic-niveles-todos { width: 100%; min-height: 48px; justify-content: center; margin-bottom: var(--sp-3, .75rem); }
     /* [ICR.13+13.O5] (D4) El boton que confirma los vacios nombra los niveles: su texto puede ocupar dos lineas. */
+    .ic-cierre-texto { margin: 0 0 var(--sp-2, .5rem); font-size: var(--fs-body, 1rem); }
+    .ic-cierre-prods { margin: 0 0 var(--sp-3, .75rem); padding-left: var(--sp-5, 1.25rem); }
     .ic-niveles-confirmar { width: 100%; min-height: 48px; justify-content: center; margin-top: var(--sp-3, .75rem); }
     .ic-niveles-confirmar .p-button-label { white-space: normal; }
     /* [ICR.13+13.O5] Avisos que detienen: (D5) faltan capturas por subir, (T2) la captura no se guardo. Con texto, no solo color. */
@@ -2601,6 +2633,7 @@ export class ComercialInventoryCountComponent {
     if (this.esTrece()) return;
     this.corrigiendo.set(e);
     this.preguntaDobleToque.set(null);
+    this.preguntaCantidad.set(null);
     this.code.set(e.base.barcode || e.base.sku || '');
     void this.onCodeEnter();
   }
@@ -3117,6 +3150,8 @@ export class ComercialInventoryCountComponent {
     this.avisoAlCerrar.set(null);
     this.corrigiendo.set(null);
     this.preguntaDobleToque.set(null);
+    this.preguntaCantidad.set(null);
+    this.preguntaCierre.set(null);
     this.confirmandoVacio.set(false);
     this.vaciarCodigo(); this.textoCantidad.set('');
     this.resolved.set(null); this.notFound.set(false);
@@ -4512,7 +4547,8 @@ export class ComercialInventoryCountComponent {
       if (sinEntrar !== null) this.confirmandoVacio.set(false);
       return;
     }
-    this.svc.rackFinish(id, actual.aisle_id ?? null, { vacio: true, por_subir: alDia.porSubir ?? undefined })
+    const cierre = { vacio: true, por_subir: alDia.porSubir ?? undefined };
+    this.svc.rackFinish(id, actual.aisle_id ?? null, { ...cierre, confirmados: this.contestadoAlCerrar(actual.aisle_id) })
       // (revisión a ciegas, H6) Con tiempo límite, como «Terminé»: una petición colgada dejaba los dos botones girando.
       .pipe(timeout(15_000), takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -4526,6 +4562,7 @@ export class ComercialInventoryCountComponent {
         error: (e) => {
           this.cerrandoRack.set(false);
           this.confirmandoVacio.set(false);
+          if (this.preguntarAntesDeCerrar(e, () => this.confirmarVacio())) return;
           // ⛔ 409 RACK_VACIO_CON_CAPTURAS: ya hay algo anotado ahí. El anaquel sigue siendo tuyo.
           const cuerpo = (e as { error?: { code?: string; message?: string } })?.error;
           // (segunda revisión a ciegas, H-H) Salvo que el servidor diga que ya no lo tienes: se pide el que sí toca.
@@ -4618,7 +4655,7 @@ export class ComercialInventoryCountComponent {
       return;
     }
     // El número que se LEYÓ, no una constante: en un 13+13 es cero (o no se llega aquí); si no se pudo leer, no viaja.
-    this.svc.rackFinish(id, actual?.aisle_id ?? null, { ...(nivelesVacios ? { niveles_vacios: nivelesVacios } : {}), por_subir: alDia.porSubir ?? undefined })
+    this.svc.rackFinish(id, actual?.aisle_id ?? null, { confirmados: this.contestadoAlCerrar(actual?.aisle_id), ...(nivelesVacios ? { niveles_vacios: nivelesVacios } : {}), por_subir: alDia.porSubir ?? undefined })
       // ⭐ `[ICR.Z1.19]` Con red lenta, un tiempo límite: el anaquel sigue siendo tuyo y se puede volver a tocar.
       .pipe(timeout(15_000), takeUntilDestroyed(this.destroyRef))
       .subscribe({
@@ -4670,6 +4707,7 @@ export class ComercialInventoryCountComponent {
         },
         error: (e) => {
           this.cerrandoRack.set(false);
+          if (this.preguntarAntesDeCerrar(e, () => this.enviarCierre(nivelesVacios))) return;
           // ⛔ `[ICR.Z1.3]` El servidor vio niveles sin contar (p. ej. una captura que no subió): se
           //    preguntan esos mismos. El anaquel sigue siendo tuyo.
           const cuerpo = (e as { error?: { code?: string; message?: string; niveles?: { bin_id: string }[] } })?.error;
@@ -4689,6 +4727,74 @@ export class ComercialInventoryCountComponent {
         },
       });
   }
+
+  /**
+   * ⭐ `[ICR.8E.13]` `[ICR.8E.17]` Lo que el servidor pregunta antes de cerrar (409 `CONFIRMA_EL_CIERRE`). Lo contestado
+   * vale para ESE anaquel y se manda con el reintento; con «Volver al anaquel» se olvida.
+   */
+  readonly preguntaCierre = signal<{ avisos: AvisoAlCerrar[]; reintentar: () => unknown } | null>(null);
+  private cierreContestado: { aisle_id: string | null; claves: string[] } = { aisle_id: null, claves: [] };
+  readonly escaneoEnCierre = signal('');
+  readonly escaneoSinContestar = signal(false);
+  @ViewChild('cierreDialog') cierreDialog?: ElementRef<HTMLDialogElement>;
+  @ViewChild('cierreEscaneo') cierreEscaneo?: ElementRef<HTMLInputElement>;
+  readonly textoDeConfirmarCierre = textoDeConfirmarCierre;
+
+  private contestadoAlCerrar(aisleId: string | null | undefined): string[] {
+    return this.cierreContestado.aisle_id === (aisleId ?? null) ? this.cierreContestado.claves : [];
+  }
+
+  /** ¿El rechazo es una pregunta? Entonces se abre la ventana y el anaquel sigue siendo de la persona. */
+  private preguntarAntesDeCerrar(e: unknown, reintentar: () => unknown): boolean {
+    const avisos = avisosDelCierre(e);
+    if (!avisos.length) return false;
+    this.preguntaCierre.set({ avisos, reintentar });
+    return true;
+  }
+
+  confirmarElCierre() {
+    const p = this.preguntaCierre();
+    if (!p) return;
+    const aisle_id = this.rackActual()?.aisle_id ?? null;
+    this.cierreContestado = { aisle_id, claves: [...new Set([...this.contestadoAlCerrar(aisle_id), ...p.avisos.map((a) => a.clave)])] };
+    this.preguntaCierre.set(null);
+    void p.reintentar();
+  }
+
+  /** Esc o el gesto de «atrás» es la salida que no afirma nada: volver al anaquel, o corregir la cantidad. */
+  alCerrarVentanaDeAntes() {
+    if (this.preguntaCierre()) this.volverAlAnaquel();
+    else if (this.preguntaCantidad()) this.corregirCantidadGrande();
+  }
+
+  /** «Volver al anaquel»: no se cerró nada. */
+  volverAlAnaquel() {
+    this.preguntaCierre.set(null);
+    this.cierreContestado = { aisle_id: null, claves: [] };
+    this.vaciosConfirmados = [];
+    this.focusCode();
+  }
+
+  /** Un escaneo con la pregunta abierta NO la contesta. */
+  alEscanearEnCierre() {
+    this.escaneoEnCierre.set('');
+    this.escaneoSinContestar.set(true);
+    this.senal('error');
+    this.cierreEscaneo?.nativeElement?.focus();
+  }
+
+  private readonly abrirVentanaDeCierre = effect(() => {
+    const abierta = !!this.preguntaCierre() || !!this.preguntaCantidad();
+    untracked(() => {
+      if (abierta) { this.escaneoSinContestar.set(false); this.senal('pregunta'); }
+      setTimeout(() => {
+        const d = this.cierreDialog?.nativeElement;
+        if (!d) return;
+        if (abierta && !d.open) { try { d.showModal(); } catch { /* sin soporte: queda como bloque */ } this.cierreEscaneo?.nativeElement?.focus(); }
+        if (!abierta && d.open) d.close();
+      }, 0);
+    });
+  });
 
   /** Soltar el rack sin cerrarlo. ⭐ NO borra lo capturado: el servidor dice cuánto conservó. */
   soltarRack() {
@@ -5053,6 +5159,14 @@ export class ComercialInventoryCountComponent {
       (this.qtyInput?.nativeElement?.querySelector('input') as HTMLInputElement | null)?.focus();
       return;
     }
+    // ⭐ `[ICR.8E.14]` 92,174 piezas era la clave del producto: una cantidad así se pregunta, no se niega.
+    const partesParaVer = cuerpoMixta ? cuerpoMixta.partes : [{ unidad: this.unidadEnviada(), cantidad: quantity }];
+    const grande = noHay ? null : cantidadQueSePregunta(partesParaVer);
+    const llaveGrande = JSON.stringify([id, barcode, partesParaVer]);
+    if (grande && this.cantidadConfirmada !== llaveGrande) {
+      this.preguntaCantidad.set({ cantidad: grande.cantidad, unidad: grande.unidad ?? null, llave: llaveGrande });
+      return;
+    }
     // ⭐ `[ICR.Z1.3]` Un anaquel con niveles necesita saber en cuál: no se adivina.
     if (this.tira().length && !this.nivelActual()) {
       this.senal('error');
@@ -5282,6 +5396,26 @@ export class ComercialInventoryCountComponent {
   /** `[ICR.R2d]` D18: la pregunta «¿2 cajas?» cuando aquí ya va en otra unidad. */
   readonly preguntaUnidad = signal<{ cantidad: number; unidad: string; previa: CapturaPropia } | null>(null);
 
+  /** `[ICR.8E.14]` «¿Seguro que son 92,174 piezas?». La respuesta vale para esa misma captura (`llave`), no para la siguiente. */
+  readonly preguntaCantidad = signal<{ cantidad: number; unidad: string | null; llave: string } | null>(null);
+  private cantidadConfirmada: string | null = null;
+
+  cantidadGrandeBien() {
+    this.cantidadConfirmada = this.preguntaCantidad()?.llave ?? null;
+    this.preguntaCantidad.set(null);
+    void this.submit();
+  }
+
+  corregirCantidadGrande() {
+    this.preguntaCantidad.set(null);
+    // Después de que la ventana se cierra: el foco vuelve a la cantidad, con lo tecleado seleccionado para reescribirlo.
+    setTimeout(() => {
+      const campo = this.qtyInput?.nativeElement?.querySelector('input') as HTMLInputElement | null;
+      campo?.focus();
+      campo?.select();
+    }, 50);
+  }
+
   @ViewChild('dobleDialog') dobleDialog?: ElementRef<HTMLDialogElement>;
   @ViewChild('dobleEscaneo') dobleEscaneo?: ElementRef<HTMLInputElement>;
   readonly escaneoEnDoble = signal('');
@@ -5460,6 +5594,7 @@ export class ComercialInventoryCountComponent {
    * escaneo se le pegaba («TC063TC064»). Lo tapaba la selección tardía de `focusCode`.
    */
   private vaciarCodigo() {
+    this.cantidadConfirmada = null; // `[ICR.8E.14]` lo contestado era de la captura que se va
     this.code.set('');
     const el = this.codeInput?.nativeElement;
     if (el) el.value = '';

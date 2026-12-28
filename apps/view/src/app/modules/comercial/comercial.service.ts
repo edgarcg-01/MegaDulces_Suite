@@ -1576,7 +1576,10 @@ export class ComercialService {
    * `[ICR.Z1.15]` `vacio: true` = «Está vacío»: se cierra como 0 a propósito. 409
    * `RACK_VACIO_CON_CAPTURAS` si ya tiene capturas (el rack sigue siendo tuyo).
    */
-  rackFinish(countId: string, aisleId: string | null, opciones: { vacio?: boolean; niveles_vacios?: string[]; por_subir?: number } = {}) {
+  rackFinish(countId: string, aisleId: string | null, opciones: { vacio?: boolean; niveles_vacios?: string[]; por_subir?: number; confirmados?: string[] } = {}) {
+    // ⭐ `[ICR.8E.13]` `confirmados` (aunque sea []) dice que la pantalla sabe contestar: el servidor puede preguntar
+    //    antes de cerrar (409 CONFIRMA_EL_CIERRE con `avisos`); aquí regresan las claves de lo ya contestado.
+    const contestado = opciones.confirmados === undefined ? {} : { confirmados: opciones.confirmados };
     // ⭐ `[ICR.Z1.3]` `niveles_vacios` (aunque sea []) dice que la pantalla cuenta por nivel: el servidor
     //    exige cada nivel contado o declarado (409 NIVELES_SIN_DECLARAR con la lista).
     // ⛔ `[ICR.13+13.O5]` (D5) `por_subir` = cuántas capturas de este folio no han subido. En un 13+13 el servidor
@@ -1584,9 +1587,9 @@ export class ComercialService {
     //    CUAL y sólo si se dio: aquí no se inventa un cero.
     const porSubir = opciones.por_subir === undefined ? {} : { por_subir: opciones.por_subir };
     return this.http.post<CerrarRackRespuesta>(`${this.base}/inventory/counts/${countId}/rack/finish`,
-      opciones.vacio ? { aisle_id: aisleId, vacio: true, ...porSubir }
-        : opciones.niveles_vacios ? { aisle_id: aisleId, niveles_vacios: opciones.niveles_vacios, ...porSubir }
-          : { aisle_id: aisleId, ...porSubir });
+      opciones.vacio ? { aisle_id: aisleId, vacio: true, ...porSubir, ...contestado }
+        : opciones.niveles_vacios ? { aisle_id: aisleId, niveles_vacios: opciones.niveles_vacios, ...porSubir, ...contestado }
+          : { aisle_id: aisleId, ...porSubir, ...contestado });
   }
   /** `[ICR.Z0.8]` Lo que el conteo agrega al mapa y lo que propone quitar, por rack (supervisor). */
   inventoryCountMap(countId: string) {

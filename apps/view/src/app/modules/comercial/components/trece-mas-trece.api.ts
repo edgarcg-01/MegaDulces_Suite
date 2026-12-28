@@ -127,7 +127,27 @@ export interface CondicionActa13 {
   informativa?: boolean;
 }
 
+/** `[ICR.8E.15]` `[ICR.8E.23]` Lo que se mira antes de que la gente se vaya. ⛔ Sin cantidades: cuántos PRODUCTOS. */
+export interface PorRevisar13 {
+  /** `false` = quedan anaqueles sin tomar: `marcas` viene vacía porque lo que falta puede estar ahí. */
+  listo: boolean;
+  anaqueles_sin_tomar: number;
+  marcas: { marca: string; esperados: number; faltan: number; completa: boolean }[];
+  iguales: { a: string; b: string; productos: number }[];
+  apartados: Apartado13[];
+}
+export interface Apartado13 {
+  product_id: string;
+  producto: string | null;
+  sku: string | null;
+  motivo: string;
+  por: string | null;
+  en: string;
+}
+
 export interface Estado13 {
+  /** `null` = el folio ya terminó; sin el campo, un servidor anterior: no se ofrece. */
+  por_revisar?: PorRevisar13 | null;
   folio: { id: string; folio: string; status: string; sucursal: string | null; es_prueba: boolean };
   pausa: { hasta: string; motivo: string | null } | null;
   acta: {
@@ -395,6 +415,11 @@ export class TreceMasTreceApi {
    */
   autorizarExcepcion(countId: string, tareaId: string, userId: string): Observable<Excepcion13> {
     return this.http.post<Excepcion13>(`${this.base}/${countId}/trece/recuento/${tareaId}/excepcion`, { persona: userId });
+  }
+
+  /** `[ICR.8E.23]` Aparta un producto dudoso con motivo (el cierre no lo ajusta: pasa a Prevención), o lo regresa. */
+  apartar(countId: string, productId: string, motivo: string | null): Observable<Apartado13[]> {
+    return this.http.post<Apartado13[]>(`${this.base}/${countId}/trece/apartar`, motivo === null ? { product_id: productId, quitar: true } : { product_id: productId, motivo });
   }
 
   /** ⛔ Deja huella antes de responder: quien lo ve ya no puede recontar ese producto. */

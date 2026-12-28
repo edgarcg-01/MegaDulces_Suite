@@ -33,7 +33,7 @@ import {
   textoDeCerrarRecuento,
   textoDelAvance,
 } from './reconteo-diferencias.logic';
-import {
+import { antesDeQueSeVayan,
   esSupervisorDelFolio, hayTercerConteoPendiente, lineasDeTareas, nombreDeVeredicto, textoDeCondicion, textoDelMotor,
   tomadasViejas, totalQueEspera, veredictoDelActa, MINUTOS_DE_TOMADA_VIEJA,
   llaveDeAnaquel, queHaceElContador, MOTIVOS_PARA_SOLTAR,
@@ -45,6 +45,7 @@ import {
 import { PreconteoApi, type Sello } from '../components/preconteo.api';
 import { InventoryGateApi } from '../components/inventory-gate.api';
 import { InventorySinNombreAvisoComponent } from '../components/inventory-sin-nombre-aviso.component';
+import { InventoryApartarComponent } from '../components/inventory-apartar.component';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { moneyShort } from '../../../shared/util/money.util';
 import { avisoDelAjusteInicial, lineasDelAjusteInicial, textoDeEtapa } from './ajuste-inicial.logic';
@@ -81,7 +82,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
 @Component({
   selector: 'app-comercial-inventory-trece',
   standalone: true,
-  imports: [MxFechaPipe, NgTemplateOutlet, FormsModule, RouterModule, ButtonModule, InputTextModule, RadioButtonModule, TextareaModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent, InventorySinNombreAvisoComponent],
+  imports: [InventoryApartarComponent, MxFechaPipe, NgTemplateOutlet, FormsModule, RouterModule, ButtonModule, InputTextModule, RadioButtonModule, TextareaModule, ToastModule, LoadStateComponent, FreshnessPillComponent, MetricStripComponent, ContextHelpComponent, InventorySinNombreAvisoComponent],
   providers: [MessageService],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -137,6 +138,17 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                                     (onClick)="confirmarSoltar.set(llave(a))" [ariaLabel]="'Soltar el anaquel ' + a.code + ' de ' + (a.holder?.name || 'sin nombre')" />
                         }
                       }
+    </ng-template>
+    <!-- [ICR.8E.15] Lo que sólo se puede arreglar mientras hay gente: una marca que no apareció, dos anaqueles iguales. -->
+    <ng-template #antesTpl>
+      @if (contandose() && antes().length) {
+        <section class="t13-sec t13-antes" aria-labelledby="t13-antes">
+          <h2 id="t13-antes" class="t13-h2">Antes de que se vayan · {{ antes().length }}</h2>
+          <ul class="t13-lista">
+            @for (x of antes(); track x.que) { <li><span><b>{{ x.que }}</b>: {{ x.detalle }}</span></li> }
+          </ul>
+        </section>
+      }
     </ng-template>
     <ng-template #lineasTpl>
               <ul class="t13-lista">
@@ -420,10 +432,11 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                   }
                 </ul>
               } @else if (!tableroFalla() && !atiende()) {
-                <p class="t13-nada"><i class="pi pi-check" aria-hidden="true"></i> {{ sellos().length ? 'Sólo los sellos de arriba.' : 'Nada que atender: todo avanza solo.' }}</p>
+                <p class="t13-nada"><i class="pi pi-check" aria-hidden="true"></i> {{ sellos().length ? 'Sólo los sellos de arriba.' : antes().length ? 'Sólo lo de abajo.' : 'Nada que atender: todo avanza solo.' }}</p>
               }
             </section>
           }
+          <ng-container [ngTemplateOutlet]="antesTpl" />
           <details class="t13-pleg">
             <summary>{{ contandose() ? 'Recuentos por hacer' : 'Quedó sin hacer' }} · {{ espera() }}</summary>
             @if (lineas().length) { <ng-container [ngTemplateOutlet]="lineasTpl" /> }
@@ -432,6 +445,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
           } @else {
           <!-- Secundario, de un vistazo: cuánto espera y dónde se atora. Cada cifra se abre abajo, en su lista. -->
           <app-metric-strip [items]="cifras()" [instant]="true" ariaLabel="Lo que espera en el 13+13" density="compact" />
+          <ng-container [ngTemplateOutlet]="antesTpl" />
           @if (nadaAtorado()) { <p class="t13-gris t13-nada"><i class="pi pi-check" aria-hidden="true"></i> Nada atorado: ninguna tarea espera.</p> }
 
 
@@ -634,6 +648,14 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 }
               </ul>
             </details>
+          }
+
+          <!-- [ICR.8E.23] Hasta que el folio se cierra. -->
+          @if (e.por_revisar; as pr) {
+          <details class="t13-det t13-apartar">
+            <summary>Apartar un producto dudoso{{ pr.apartados.length ? ' · ' + pr.apartados.length : '' }}</summary>
+            <app-inventory-apartar [countId]="countId" [apartados]="pr.apartados" (cambio)="cargar()" />
+          </details>
           }
 
           @if (!soloFirma()) {
@@ -1019,6 +1041,8 @@ export class ComercialInventoryTreceComponent {
   /** `[ICR.FL.SUP]` Los anaqueles detenidos. En pausa no se señala a nadie: todos paran a la vez. */
   readonly anaquelesQuietos = computed(() => (this.estado()?.pausa ? [] : anaquelesDetenidos(this.anaquelesTomados())));
   readonly sinNombre = computed(() => this.estado()?.sin_nombre ?? 0);
+  /** `[ICR.8E.15]` Marcas que no aparecieron y anaqueles iguales, en frases. */
+  readonly antes = computed(() => antesDeQueSeVayan(this.estado()?.por_revisar));
   readonly atiende = computed(() => this.anaquelesQuietos().length + this.viejas().length + this.atoradas().length + this.sinNombre());
   /** `[ICR.FL.M4]` Cuánta gente hay en cada pasillo ahora: el sistema reparte, y aquí se ve cómo quedó. */
   readonly porPasillo = computed(() => textoPorPasillo(this.anaquelesTomados()));
