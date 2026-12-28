@@ -1,0 +1,83 @@
+/**
+ * `[ICR.8E.34]` **Qué contó Prevención y qué se movió en Kepler entre el corte y su conteo.** Sólo lectura; la cuenta la hace
+ * `salida-y-entrada.ts`.
+ *
+ * Lo movido sale del kárdex del ODS (`kepler_ods.kdij`): `c11` es la cantidad en la unidad base y `c5` el signo (`A` entra,
+ * `D` sale), con la hora del documento (`kdm1.c68` + `c69`). Testigo, medido en INV-2026-00027 el 2026-12-28: la foto más esos
+ * movimientos da la existencia de hoy en sus 3,287 productos, sin una excepción.
+ *
+ * ⛔ Los documentos de inventario físico (`N-A-30`, `N-D-30`) NO se cuentan: son los nuestros. Y su hora no dice cuándo se
+ * capturaron: los de ese folio quedaron en Kepler con la hora del corte.
+ */
+import type { Knex } from 'knex';
+import { LISTAS_SEGUIMIENTO } from '../seguimiento/seguimiento';
+import type { ProductoDePrevencion } from './salida-y-entrada';
+
+/** Una tienda vende todos los días: sin movimientos en este rato antes del último conteo, el ODS está detenido. */
+export const ODS_DETENIDO_H = 12;
+
+export interface PrevencionDelAjuste {
+  productos: Map<string, ProductoDePrevencion>;
+  /** Por qué no se pudo medir lo movido; `null` si se midió. */
+  sin_medir: string | null;
+}
+
+export async function leerPrevencionDelAjuste(
+  trx: Knex.Transaction, f: { id: string; kepler_code: string | null; fecha_corte: string },
+): Promise<PrevencionDelAjuste> {
+  const { rows } = (await trx.raw(
+    `SELECT btrim(COALESCE(p.sku, i.product_sku)) AS sku, r.id::text AS recount_id, r.quantity::float8 AS recuento, r.book_qty::float8 AS kepler,
+            to_char(r.recounted_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD HH24:MI') AS contado_en
+       FROM commercial.inventory_count_items i
+       LEFT JOIN catalog.products p ON p.id = i.product_id
+       LEFT JOIN LATERAL (
+         SELECT x.* FROM commercial.inventory_count_recounts x
+          WHERE x.count_id = i.count_id AND x.item_id = i.id AND x.list = ANY(?::text[]) AND x.status = 'hecha' AND x.quantity IS NOT NULL
+          ORDER BY x.recounted_at DESC LIMIT 1) r ON true
+      WHERE i.count_id = ? AND i.close_class = 'P'`,
+    [[...LISTAS_SEGUIMIENTO], f.id],
+  )) as { rows: { sku: string; recount_id: string | null; recuento: number | null; kepler: number | null; contado_en: string | null }[] };
+  const contados = rows.filter((x) => x.recount_id != null);
+  const { movido, sin_medir } = contados.length ? await leerMovido(trx, f, contados.map((x) => ({ sku: x.sku, hasta: x.contado_en as string }))) : { movido: new Map<string, number>(), sin_medir: null };
+  const productos = new Map<string, ProductoDePrevencion>();
+  for (const x of rows) {
+    const contado = x.recount_id != null;
+    productos.set(x.sku, {
+      sku: x.sku, recount_id: x.recount_id, contado, recuento: x.recuento, kepler_al_recontar: x.kepler,
+      movido: !contado || sin_medir ? null : movido.get(x.sku) ?? 0,
+    });
+  }
+  return { productos, sin_medir };
+}
+
+/** Lo que entró menos lo que salió de cada producto, del corte a la hora en que se contó. */
+async function leerMovido(
+  trx: Knex.Transaction, f: { kepler_code: string | null; fecha_corte: string }, contados: readonly { sku: string; hasta: string }[],
+): Promise<{ movido: Map<string, number>; sin_medir: string | null }> {
+  const nada = (sin_medir: string) => ({ movido: new Map<string, number>(), sin_medir });
+  const { rows: hay } = (await trx.raw(
+    `SELECT to_regclass('kepler_ods.kdij') IS NOT NULL AND to_regclass('kepler_ods.kdm1') IS NOT NULL AS ok`)) as { rows: { ok: boolean }[] };
+  const suc = f.kepler_code?.trim();
+  if (!hay[0]?.ok || !suc) return nada('no hay kárdex de Kepler de esta sucursal');
+  // El documento guarda su hora al minuto: el corte también se compara al minuto.
+  const { rows } = (await trx.raw(
+    `WITH corte AS (SELECT date_trunc('minute', :corte::timestamptz AT TIME ZONE 'America/Mexico_City') AS t),
+     m AS (
+       SELECT btrim(j.c3) AS sku, (CASE btrim(j.c5) WHEN 'A' THEN 1 ELSE -1 END) * j.c11 AS q,
+              COALESCE(CASE WHEN k.c68 IS NOT NULL AND btrim(k.c69) ~ '^[0-9]{1,2}:[0-5][0-9]'
+                            THEN k.c68::date + substring(btrim(k.c69) FROM '^[0-9]+:[0-9]+')::time END, j.c10) AS en,
+              btrim(j.c4) = 'N' AND btrim(j.c6::text) = '30' AS inventario
+         FROM kepler_ods.kdij j
+         LEFT JOIN kepler_ods.kdm1 k ON k.sucursal = j.sucursal AND k.c1 = j.sucursal AND k.c2 = j.c4 AND k.c3 = j.c5
+              AND btrim(k.c4::text) = btrim(j.c6::text) AND btrim(k.c5::text) = btrim(j.c7::text) AND k.c6 = j.c8
+        WHERE j.sucursal = :suc AND btrim(j.c1) = :suc AND j.c10 >= (SELECT t::date FROM corte)),
+     c AS (SELECT * FROM jsonb_to_recordset(:contados::jsonb) AS x(sku text, hasta timestamp))
+     SELECT c.sku, COALESCE(sum(m.q), 0)::float8 AS movido,
+            (SELECT max(en) FROM m WHERE NOT inventario) >= (SELECT max(hasta) FROM c) - make_interval(hours => :horas) AS al_dia
+       FROM c LEFT JOIN m ON m.sku = c.sku AND NOT m.inventario AND m.en >= (SELECT t FROM corte) AND m.en <= c.hasta
+      GROUP BY c.sku`,
+    { corte: f.fecha_corte, suc, contados: JSON.stringify(contados), horas: ODS_DETENIDO_H },
+  )) as { rows: { sku: string; movido: number; al_dia: boolean | null }[] };
+  if (!rows[0]?.al_dia) return nada(`no han llegado movimientos de Kepler de las últimas ${ODS_DETENIDO_H} horas antes del último conteo`);
+  return { movido: new Map(rows.map((r) => [r.sku, Math.round(Number(r.movido) * 1e4) / 1e4])), sin_medir: null };
+}

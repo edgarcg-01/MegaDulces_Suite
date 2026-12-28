@@ -13,6 +13,17 @@
 ### Fixed — Costos y precios: proponer ya no falla si el producto repite unidad (CPK.1.2 · 2026-12-28)
 - Al proponer un cambio en un producto con la misma unidad dos veces (paquete, paquete y caja), la pantalla enseñaba bien el plan pero no lo guardaba.
 - Internal: `precio-producto.armador.ts` deja un solo renglón del historial de precios por unidad. Sin migración.
+### Changed — Inventario › Ajuste a Kepler: sale todo y entra lo confirmado (ICR.8E.34 · 2026-12-28)
+- El ajuste de un 13+13 que se cierra con «Ajuste inicial, y lo demás pasa a Prevención» son tres documentos: salida de todo el inventario, entrada de lo contado y, cuando Prevención termina, entrada de lo que revisó. Con el último se cierra el inventario.
+- La pantalla dice en qué orden se capturan, cuántos productos esperan a Prevención y cuánto valen, sin IVA. Mientras tanto, esos productos quedan sin existencia en Kepler.
+- Los folios cerrados antes conservan su ajuste. La Suite sigue sin escribir en Kepler.
+- Internal: migración `20261228030000` (columna `adjustment_form` y tres listas de valores ampliadas).
+
+### Added — Inventario: lo aprendido en 8 Esquinas (ICR.8E · 2026-12-28)
+- Toda captura llega al servidor, aunque no se pueda aplicar: el supervisor la resuelve desde su panel. Quitar a alguien o pasar un nivel ya no pierde lo anotado.
+- Contar pregunta antes de anotar una cantidad muy alta, antes de cerrar un anaquel igual a otro y antes de dejar vacío un nivel donde debería haber producto.
+- El panel muestra lo que no apareció, agrupado por marca, antes de que la gente se vaya; y deja apartar un producto dudoso con su motivo, que pasa a Prevención.
+- Una corrección con el acta firmada lleva motivo y dos firmas. El capitán ya no se queda fuera de su folio al agregarse como contador.
 
 ### Fixed — Inventario › Recontar: nadie se amontona (ICR.RP.1 · 2026-12-27)
 - Recontar ya reparte como Contar: una persona por nivel, dos por anaquel, y nadie donde todavía se está contando.

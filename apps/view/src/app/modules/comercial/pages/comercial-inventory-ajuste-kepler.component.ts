@@ -117,6 +117,13 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
                 </button>
               }
             </div>
+            @if (g.tipo === 'cierre' && r.forma === 'salida_y_entrada') {
+              <!-- [ICR.8E.34] El orden importa y lo sabe quien captura: se dice aquí, no en una ayuda. -->
+              <p class="aj-dim">Primero sale todo lo que Kepler tenía al corte y después entra lo contado. Captúralos en ese orden.</p>
+              @if (r.espera_a_prevencion; as e) {
+                <p class="aj-espera"><i class="pi pi-clock" aria-hidden="true"></i> {{ num(e.productos) }} {{ e.productos === 1 ? 'producto sale' : 'productos salen' }} y espera{{ e.productos === 1 ? '' : 'n' }} a Prevención: en Kepler queda{{ e.productos === 1 ? '' : 'n' }} sin existencia hasta que termine de revisar y se capture su entrada.</p>
+              }
+            }
             @if (g.seg) {
               <p class="aj-dim">Lo que Prevención rectificó después del inventario, contra lo que Kepler tenía al recontar. Van con la fecha del día en que se descargan.</p>
             }
@@ -206,7 +213,7 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
                             <th scope="col">SKU</th><th scope="col">Producto</th><th scope="col">Caso</th>
                             <!-- [ICR.Z7] Las cuatro cantidades van en la MISMA unidad: la base de Kepler del renglón
                                  (unit_label, la del teórico; lo contado ya viene convertido a ella). -->
-                            <th scope="col" class="comm-num">{{ g.seg ? 'Kepler al recontar' : 'Foto del corte' }}, en su unidad</th><th scope="col" class="comm-num">{{ g.seg ? 'Recuento' : 'Contado' }}, en su unidad</th>
+                            <th scope="col" class="comm-num">{{ rotuloFoto(l) }}, en su unidad</th><th scope="col" class="comm-num">{{ rotuloContado(l) }}, en su unidad</th>
                             <th scope="col" class="comm-num">Libro al generar, en su unidad</th><th scope="col" class="comm-num">Cantidad a ajustar, en su unidad</th>
                             <th scope="col" class="comm-num">Costo unitario sin IVA</th><th scope="col" class="comm-num">Importe sin IVA</th>
                           </tr></thead>
@@ -216,8 +223,8 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
                                 <td role="cell" data-label="SKU" class="aj-num">{{ x.sku }}</td>
                                 <td role="cell" data-label="Producto">{{ x.nombre || '—' }}</td>
                                 <td role="cell" data-label="Caso">{{ casoNombre(x.caso) }}</td>
-                                <td role="cell" [attr.data-label]="g.seg ? 'Kepler al recontar' : 'Foto del corte'" class="comm-num">{{ x.foto === null ? num(x.foto) : num(x.foto) + ' ' + (x.unidad || '') }}</td>
-                                <td role="cell" [attr.data-label]="g.seg ? 'Recuento' : 'Contado'" class="comm-num">{{ x.contado === null ? 'no contado' : num(x.contado) + ' ' + (x.unidad || '') }}</td>
+                                <td role="cell" [attr.data-label]="rotuloFoto(l)" class="comm-num">{{ x.foto === null ? num(x.foto) : num(x.foto) + ' ' + (x.unidad || '') }}</td>
+                                <td role="cell" [attr.data-label]="rotuloContado(l)" class="comm-num">{{ x.contado === null ? (x.caso === 'salida_total' ? '—' : 'no contado') : num(x.contado) + ' ' + (x.unidad || '') }}</td>
                                 <td role="cell" data-label="Libro al generar" class="comm-num">{{ x.libro_al_generar === null ? num(x.libro_al_generar) : num(x.libro_al_generar) + ' ' + (x.unidad || '') }}</td>
                                 <td role="cell" data-label="Cantidad a ajustar" class="comm-num">{{ num(x.cantidad) }} {{ x.unidad }}</td>
                                 <td role="cell" data-label="Costo unitario sin IVA" class="comm-num" [title]="x.costo_fuente || ''">{{ x.costo_unitario === null ? 'sin costo' : pesos(x.costo_unitario, 4) }}</td>
@@ -367,6 +374,7 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
     .aj-h2 { margin: 0 0 var(--sp-2); font-size: var(--fs-body); font-weight: var(--fw-bold, 700); color: var(--text-main); }
     .aj-aviso { color: var(--warn-fg); font-size: var(--fs-sm); }
     .aj-acciones { white-space: nowrap; }
+    .aj-espera { margin: var(--sp-2) 0; color: var(--text-main); }
     .aj-ancho-btn { width: 3rem; }
     .aj-scroll { overflow-x: auto; }
     .aj-renglones { width: 100%; font-size: var(--fs-sm); }
@@ -455,10 +463,13 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
   readonly metricas = computed<MetricStripItem[]>(() => {
     const r = this.resumen();
     if (!r) return [];
+    const espera = r.espera_a_prevencion;
     return [
       // (auditoría de diseño, 2-dic) Sin tono rojo: un neto negativo es merma, no un error de la pantalla.
       { label: 'Neto a costo sin IVA', value: r.neto_sin_iva, format: 'currency2', tone: 'default',
-        sub: 'entradas − salidas' },
+        sub: espera ? 'sin contar lo que revisa Prevención' : 'entradas − salidas' },
+      // `[ICR.8E.34]` Salió y todavía no entra: sin esta cifra, entradas − salidas no da el neto y parece una pérdida.
+      ...(espera ? [{ label: 'Espera a Prevención, sin IVA', value: espera.sin_iva, format: 'currency2' as const, sub: `${this.num(espera.productos)} producto(s) por entrar` }] : []),
       { label: 'Entradas (N-A-30) sin IVA', value: r.bruto.entradas_sin_iva, format: 'currency2' },
       { label: 'Salidas (N-D-30) sin IVA', value: r.bruto.salidas_sin_iva, format: 'currency2' },
       { label: 'Renglones sin costo', value: r.renglones_sin_costo, format: 'number', tone: r.renglones_sin_costo ? 'warn' : 'muted',
@@ -582,7 +593,18 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
     if (l.contraajuste_de) return 'Contraajuste de un documento ya capturado';
     if (l.seccion === 'seguimiento') return 'Rectificación de Prevención';
     if (l.seccion === 'complemento') return 'Complemento: a lo contado';
+    if (l.seccion === 'prevencion') return l.documento === 'N-A-30' ? 'Entrada de lo que revisó Prevención' : 'Prevención contó menos de lo que Kepler tenía';
+    if (l.seccion === 'folio' && this.resumen()?.forma === 'salida_y_entrada') return l.documento === 'N-D-30' ? 'Salida de todo el inventario' : 'Entrada de lo contado';
     return l.seccion === 'folio' ? 'Del folio' : 'Negativos fuera del folio (suben a cero)';
+  }
+
+  /** Contra qué se compara lo contado: cambia según de dónde sale el documento. */
+  rotuloFoto(l: AjusteLote): string {
+    if (l.seccion === 'seguimiento') return 'Kepler al recontar';
+    return l.seccion === 'prevencion' ? 'Kepler, ya sin lo que salió' : 'Foto del corte';
+  }
+  rotuloContado(l: AjusteLote): string {
+    return l.seccion === 'seguimiento' || l.seccion === 'prevencion' ? 'Recuento' : 'Contado';
   }
 
   estadoNombre(l: AjusteLote): string {
@@ -598,6 +620,7 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
       sobrante: 'Sobrante', faltante: 'Faltante', no_contado_pasa_a_cero: 'No contado: pasa a cero',
       negativo_no_contado: 'Negativo no contado: sube a cero', negativo_aplastado_no_contado: 'Negativo (foto en 0) no contado',
       negativo_aplastado_contado: 'Negativo (foto en 0) contado', negativo_fuera_del_folio: 'Negativo fuera del folio',
+      salida_total: 'Sale todo lo del corte', entrada_del_cierre: 'Entra lo contado', entrada_de_prevencion: 'Lo contó Prevención',
     };
     return m[c] ?? c;
   }

@@ -5,8 +5,9 @@
 >
 > **Esta lista junta los pendientes del inventario**, que estaban repartidos entre la
 > [auditoría visual](FASE_ICR_ANEXO_AUDITORIA_VISUAL_PM_2026-12-02.md) (paridad de Contar y Recontar, R7) y la
-> [prueba de La Piedad](FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md). Nada de aquí está construido: cada mejora
-> entra con el «sí» de Edgar y fuera de la veda del siguiente inventario.
+> [prueba de La Piedad](FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md). **Estado al 2026-12-28:** en producción
+> `8E.1`–`8E.4`, `8E.7`, `8E.13`–`8E.15`, `8E.17`, `8E.23`, `8E.32` y `8E.33` (autorizadas por Edgar esa noche); `8E.34` sube después
+> de ellas. Lo demás sigue pendiente.
 >
 > Medido en producción el 2026-12-27, sólo lectura. Lo que se dedujo o no se midió se dice. El repo es público: no hay
 > importes ni nombres de personas.
@@ -162,6 +163,24 @@ probar, y al cerrar de verdad cambiará cuántos van a cero.
 «Cierre parcial» a «Finalizado» sólo cuando su lista termina.
 
 **Mientras tanto,** el folio se queda firmado y sin cerrar.
+
+**`8E.34` 🔨 · El ajuste sale todo y entra lo confirmado** (Edgar, 2026-12-28: *«se hace un ajuste de salida de todo el
+inventario, luego lo parcial se agrega como entrada y lo de prevención de igual forma […] y con eso se cierra el inventario»*).
+Tres documentos, en este orden:
+
+1. **Salida de todo:** cada producto sale por lo que decía el corte.
+2. **Entrada de lo contado:** entra lo que el conteo y el recuento confirmaron.
+3. **Entrada de lo que revisó Prevención:** entra cuando su lista termina. Con ese documento el inventario se cierra.
+
+- Mientras Prevención trabaja, sus productos quedan sin existencia en Kepler. La pantalla dice cuántos son y cuánto valen.
+- La entrada de Prevención es lo que contó menos lo que se movió desde el corte. El movimiento sale del kárdex, sin contar
+  nuestros propios documentos de inventario físico. Medido en el folio de La Piedad: foto más movimientos da la existencia
+  de Kepler en 3,287 de 3,287 productos.
+- ⚠️ La hora de un documento de inventario físico en Kepler es la del corte, no la de su captura: no sirve para saber si la
+  salida ya se capturó.
+- Producto por producto, entrada menos salida es la diferencia del cierre; si no cuadra, el documento no se genera.
+- La Suite no escribe en Kepler: una persona captura los tres documentos y anota sus folios. Los folios cerrados antes
+  conservan su forma anterior.
 
 ## El recuento de sucursal (seguimiento) ante estas lecciones
 

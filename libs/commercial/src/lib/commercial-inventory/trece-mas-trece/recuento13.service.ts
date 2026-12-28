@@ -60,6 +60,7 @@ import { sembrarAlCerrar, type Siembra } from '../seguimiento/seguimiento.db';
 import { elegirParaPrevencion, leerParteAPrevencion, type CandidatoAPrevencion } from './parte-a-prevencion';
 import { leerEtapaDelCierre, type EtapaDelCierre } from './etapa-del-cierre';
 import { apartarProducto, hayApartados, leerApartados, leerPorRevisar, type PorRevisar13 } from './por-revisar';
+import { FORMA_SALIDA_Y_ENTRADA, hayFormaDelAjuste } from '../ajuste-kepler/salida-y-entrada';
 import { contarSinNombre } from '../sin-nombre/sin-nombre.sql';
 import { leerEquipos, pasillosDeAnaqueles } from '../equipos-por-pasillo';
 import { enOrdenDeReparto, estaOcupado, type LugarDeTarea, type Piso } from './reparto-del-recuento';
@@ -1807,9 +1808,13 @@ export class Recuento13Service {
       const abs = filas.reduce((t, x) => t + (x.costo != null ? Math.abs(x.ajuste * x.costo) : 0), 0);
       // `[ICR.SEG.1.0]` Los recuentos que nadie hizo se cancelan con el cierre: si no, siguen vivos en un folio cerrado.
       const recuentosCancelados = await cancelarRecuentosVivos(trx, countId, MOTIVO_FOLIO_CERRADO, uid);
+      // `[ICR.8E.34]` El ajuste inicial sale completo de Kepler y entra con lo contado (Edgar, 2026-12-28). Se escribe en el
+      // folio: uno que ya cerró de otra forma no cambia, sus documentos ya salieron.
+      const conForma = modo === 'inicial' && (await hayFormaDelAjuste(trx));
       await cambiarEstado(trx, { machine: 'inventory_count', table: 'commercial.inventory_counts', id: countId, to: 'reconciled', actor: uid, nombre: `El folio ${folio.folio}`, set: {
         reconciled_at: trx.fn.now(), reconciled_by: uid, closed_at: trx.fn.now(),
         net_variance_value: netoR, variance_value_abs: Math.round(abs * 100) / 100,
+        ...(conForma ? { adjustment_form: FORMA_SALIDA_Y_ENTRADA } : {}),
         updated_at: trx.fn.now(), updated_by: uid,
       } });
       // `[ICR.SEG.2]` La lista que la sucursal busca y recuenta, sembrada con el folio ya cerrado. Si no se puede (las
