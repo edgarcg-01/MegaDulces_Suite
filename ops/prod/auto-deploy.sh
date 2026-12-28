@@ -554,6 +554,46 @@ else
   esac
 fi
 
+# ── `[CONTEO.ABIERTO]` ¿HAY GENTE CONTANDO AHORA MISMO? ─────────────────────
+# Ley 15 de `CLAUDE.md` y «Nunca» 10: el día del evento no sale a prod nada, de ningún módulo.
+# Es el candado (1) de los cuatro que `docs/METODO_DE_TRABAJO.md` §5b dejó propuestos —
+# «hasta que existan, estas reglas son una intención».
+#
+# ⭐ VA DESPUÉS DEL SELLO, NO ANTES, Y ES A PROPÓSITO: la de CI es más barata (lee un ref de
+#    git) y descarta la mayoría de las pasadas; ésta abre una conexión a la base. Al revés se
+#    estaría consultando prod cada 5 min para después descartar por falta de sello.
+#
+# ⚠️ FRENA CON `latir ok` Y `exit 0`, NO CON ERROR. Un conteo dura horas: durante Morelia
+#    Abastos esta agenda corre ~96 veces. Con `latir error` Salud BD gritaría toda la jornada
+#    por una compuerta que está haciendo exactamente lo suyo, y el grito que no significa nada
+#    es el que se aprende a ignorar. Esperar no es fallar.
+#
+# ⚠️ Si falta el archivo NO se frena, por lo mismo que la compuerta de CI (ver arriba): los
+#    `ops/prod/` llegan a `md` a mano, así que "todavía no está copiada" es el estado normal el
+#    día que esto se publica. Se late el aviso para que la ausencia no se confunda con un verde.
+COMPUERTA_CONTEO="$HOME/ops/prod/compuerta-conteo.sh"
+AVISO_CONTEO=""
+if [ "${AUTO_DEPLOY_SIN_CONTEO:-0}" = "1" ]; then
+  di "compuerta conteo: SALTEADA a mano (AUTO_DEPLOY_SIN_CONTEO=1)"
+elif [ ! -f "$COMPUERTA_CONTEO" ]; then
+  di "compuerta conteo: NO INSTALADA — falta $COMPUERTA_CONTEO en md. Se sigue, pero NADIE está"
+  di "  mirando si hay gente contando. Instalarla:"
+  di "  scp ops/prod/compuerta-conteo.sh superoot@192.168.0.222:~/ops/prod/"
+  AVISO_CONTEO=" · ⚠️ SIN compuerta de conteo (falta compuerta-conteo.sh en md)"
+else
+  VER_CONTEO=$(sh "$COMPUERTA_CONTEO" 2>&1); RC_CONTEO=$?
+  if [ "$RC_CONTEO" -eq 0 ]; then
+    di "compuerta conteo: $VER_CONTEO"
+  else
+    di "ESPERANDO: hay un inventario en curso — no se despliega con gente contando"
+    echo "$VER_CONTEO" | while IFS= read -r L; do di "  $L"; done
+    di "  Cada despliegue reinicia la API. Medido el 8-dic: se reinició con gente contando."
+    di "  Escape de emergencia: AUTO_DEPLOY_SIN_CONTEO=1 sh \$HOME/ops/prod/auto-deploy.sh"
+    latir ok "inventario en curso — $DESEADO espera a que cierre el conteo"
+    exit 0
+  fi
+fi
+
 # ── ⛔ COMPUERTA DE DISCO: no se construye sin espacio ───────────────────────────────────────
 #
 # **El 2026-10-08 producción se cayó por disco, y el despliegue fue quien la empujó.** El nodo
@@ -1263,7 +1303,7 @@ case "$codigo" in
 esac
 
 di "DESPLEGADO $DESEADO (venía de $ANTERIOR)"
-latir ok "desplegado $DESEADO desde $ANTERIOR · servicios: $SERVICIOS$AVISO_CI"
+latir ok "desplegado $DESEADO desde $ANTERIOR · servicios: $SERVICIOS$AVISO_CI$AVISO_CONTEO"
 
 # `[OPS.ING.1]` Recién con la API verificada (pods, /api/health y humo del login): la ingesta del mismo commit.
 desplegar_ingesta
