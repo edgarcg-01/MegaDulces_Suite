@@ -387,6 +387,9 @@ export class Folio1313 {
     this.registrar({ e: 'enviar', envio, por, ...c });
     this.aplicarCaptura(por, c.anaquel, c.nivel, c.sku, c.cantidad);
     this.registrar({ e: 'aceptar', envio });
+    // `[ICR.8E.19]` Con todo cerrado ya no viene otro cierre que reparta: una captura tardía (la del producto correcto, o la
+    // que el supervisor dejó entrar) pide su recuento en ese momento. Si no, sin otra acción después, nadie la recontaba.
+    if (this.flujo && !this.cortado && this.todoCerrado()) this.repartir();
   }
 
   /** Un nivel que una persona declaró vacío (la base lo guarda con su nombre). */

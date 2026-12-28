@@ -6,8 +6,8 @@
 > **Esta lista junta los pendientes del inventario**, que estaban repartidos entre la
 > [auditoría visual](FASE_ICR_ANEXO_AUDITORIA_VISUAL_PM_2026-12-02.md) (paridad de Contar y Recontar, R7) y la
 > [prueba de La Piedad](FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md). **Estado al 2026-12-28:** en producción
-> `8E.1`–`8E.4`, `8E.7`, `8E.13`–`8E.15`, `8E.17`, `8E.23`, `8E.32` y `8E.33` (autorizadas por Edgar esa noche); `8E.34` sube después
-> de ellas. Lo demás sigue pendiente.
+> `8E.1`–`8E.4`, `8E.7`, `8E.13`–`8E.15`, `8E.17`, `8E.23` y `8E.32`–`8E.34`; construidas y probadas, en su despliegue, `8E.5`, `8E.6`,
+> `8E.19` y `8E.20` (Edgar, esa noche: *«todo en prod antes de las 7, testado y terminado»*). Lo demás sigue pendiente.
 >
 > Medido en producción el 2026-12-27, sólo lectura. Lo que se dedujo o no se midió se dice. El repo es público: no hay
 > importes ni nombres de personas.
@@ -256,7 +256,7 @@ sin señal.
 ## Diseño de `8E.19` · «Es otro producto» al recontar
 
 Edgar: *«en el re-conteo, en caso de que el producto se escaneó mal; por si la primera vez agregaron el producto equivocado,
-se pueda corregir»*. Quedó en documentarlo, sin construirlo.
+se pueda corregir»*. Construido el 2026-12-28 (`otro-producto.ts`, una sola regla que también puede usar la sucursal, `8E.29`).
 
 - Un botón en la tarea de diferencia: «Es otro producto». Se escanea o se busca el correcto y se escribe cuántos hay.
 - **El equivocado** queda en cero en ese nivel. La captura original no se borra.

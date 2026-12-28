@@ -13,6 +13,16 @@
 ### Fixed — Costos y precios: proponer ya no falla si el producto repite unidad (CPK.1.2 · 2026-12-28)
 - Al proponer un cambio en un producto con la misma unidad dos veces (paquete, paquete y caja), la pantalla enseñaba bien el plan pero no lo guardaba.
 - Internal: `precio-producto.armador.ts` deja un solo renglón del historial de precios por unidad. Sin migración.
+### Added — Inventario › Recontar: «Es otro producto» y primero lo que más vale (ICR.8E.19 y 8E.20 · 2026-12-28)
+- Si al recontar resulta que se anotó un producto por otro, se toca «Es otro producto», se busca el que sí está y se dice cuántas hay. El anotado queda en «no hay» en ese nivel y el correcto entra, los dos en un solo paso. El panel del supervisor dice qué se corrigió, dónde y quién.
+- Los recuentos se reparten empezando por las diferencias que más dinero mueven. Quien recuenta no ve ningún importe.
+- Una captura que entra cuando ya todo está cerrado pide su recuento en ese momento.
+- Internal: sin migración.
+
+### Fixed — Al cambiar de cuenta ya no queda nada de la persona anterior (ICR.8E.5 y 8E.6 · 2026-12-28)
+- El nombre, las sucursales y los permisos de quien está en sesión se piden siempre al servidor. Antes podían tardar hasta un día en cambiar, también al dar o quitar un permiso.
+- «Quién cuenta»: si falla la conexión al guardar, la pantalla pregunta qué quedó y lo dice: guardado, sólo una parte, o nada.
+
 ### Changed — Inventario › Ajuste a Kepler: sale todo y entra lo confirmado (ICR.8E.34 · 2026-12-28)
 - El ajuste de un 13+13 que se cierra con «Ajuste inicial, y lo demás pasa a Prevención» son tres documentos: salida de todo el inventario, entrada de lo contado y, cuando Prevención termina, entrada de lo que revisó. Con el último se cierra el inventario.
 - La pantalla dice en qué orden se capturan, cuántos productos esperan a Prevención y cuánto valen, sin IVA. Mientras tanto, esos productos quedan sin existencia en Kepler.

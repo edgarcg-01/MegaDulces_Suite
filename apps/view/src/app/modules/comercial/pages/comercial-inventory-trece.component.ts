@@ -535,6 +535,26 @@ const SIGUE_EL_ROTO: Record<string, string> = {
             </section>
           }
 
+          <!-- [ICR.8E.19] Lo que al recontar resultó ser otro producto: qué decía, qué es, dónde y quién lo corrigió. Sin
+               cantidades: esta pantalla es ciega mientras se cuenta. -->
+          @if (corregidos().length) {
+            <section class="t13-sec" aria-labelledby="t13-corr">
+              <h2 id="t13-corr" class="t13-h2">Era otro producto · {{ corregidos().length }}</h2>
+              <p class="t13-gris">Se anotó un producto por otro y se corrigió al recontar.</p>
+              <ul class="t13-lista">
+                @for (c of corregidosALaVista(); track c.tarea_id) {
+                  <li>
+                    <span>@if (c.lugar) { <b>{{ c.lugar }}</b> · }decía {{ c.antes.producto || c.antes.sku || 'sin nombre' }}, es <b>{{ c.despues.producto || c.despues.sku || 'sin nombre' }}</b></span>
+                    <span class="t13-gris">{{ c.por || 'Sin nombre' }} · {{ c.en | mxFecha: 'hora' }}</span>
+                  </li>
+                }
+              </ul>
+              @if (corregidos().length > PRODUCTOS_A_LA_VISTA && !verCorregidos()) {
+                <p-button [label]="'Ver los ' + corregidos().length" size="small" [text]="true" (onClick)="verCorregidos.set(true)" />
+              }
+            </section>
+          }
+
           <!-- Terciario: las condiciones del acta -->
           <details [class.t13-sec]="!compacto()" class="t13-pleg t13-acta" aria-labelledby="t13-acta" [attr.open]="compacto() ? null : ''">
             <summary [attr.tabindex]="compacto() ? null : -1"><h2 id="t13-acta" class="t13-h2">El acta{{ compacto() ? ' · ' + resumenDelActa() : '' }}</h2></summary>
@@ -908,6 +928,10 @@ export class ComercialInventoryTreceComponent {
   /** `[ICR.13+13.E14]` Lo que nadie puede recontar sin excepción, y las excepciones ya autorizadas (van con el acta). */
   readonly atoradas = computed(() => atoradasDelPanel(this.estado()?.atoradas));
   readonly excepciones = computed(() => (this.estado()?.excepciones ?? []).map((x) => ({ ...x, texto: textoDeExcepcion(x) })));
+  /** `[ICR.8E.19]` Lo que al recontar resultó ser otro producto, lo último primero. */
+  readonly corregidos = computed(() => [...(this.estado()?.corregidos ?? [])].reverse());
+  readonly verCorregidos = signal(false);
+  readonly corregidosALaVista = computed(() => (this.verCorregidos() ? this.corregidos() : this.corregidos().slice(0, PRODUCTOS_A_LA_VISTA)));
   /** La decide el servidor: supervisor del folio o capitán, con el folio contándose. */
   readonly puedeAutorizar = computed(() => this.estado()?.puede_autorizar_excepcion === true);
   /** La tarea para la que se elige quién la recuenta, y la persona elegida (falta confirmar). */

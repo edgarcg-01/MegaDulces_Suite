@@ -6,7 +6,8 @@
  *
  * Dos cosas distintas:
  *  · `estaOcupado` es un CANDADO: en un nivel, una persona; en un anaquel, dos; en uno que alguien está contando, nadie.
- *  · `enOrdenDeReparto` es un ORDEN: mi pasillo, el pasillo con menos gente, seguir donde estoy, y al final la más vieja.
+ *  · `enOrdenDeReparto` es un ORDEN: lo que más dinero mueve, mi pasillo, el pasillo con menos gente, seguir donde estoy, y
+ *    al final la más vieja.
  *
  * ⛔ Una tarea tomada ocupa su lugar hasta que se hace o se suelta: no caduca sola, porque la persona puede seguir ahí. Si
  * alguien se fue con una, el panel del supervisor la muestra a los 15 minutos con «Soltar».
@@ -53,10 +54,16 @@ export interface CriterioDeReparto {
   equipos: { mios: readonly string[]; deOtros: readonly string[] };
   /** Dónde hizo esta persona su última tarea, para no cruzarla de pasillo sin razón. */
   ultimo: LugarDeTarea | null;
+  /**
+   * ⭐ `[ICR.8E.20]` Los productos que juntan la mayor parte del dinero en diferencia: van antes que todo lo demás, aunque
+   * haya que cruzar de pasillo. A la hora de corte, lo que falte debe ser lo de menor valor.
+   * *Cifra: en 8 Esquinas quedaron 537 productos sin recontar, sin orden de importancia.* Sin él, el orden de siempre.
+   */
+  loMasCaro?: ReadonlySet<string>;
 }
 
 /** Las tareas en el orden en que se le ofrecen a esta persona. No quita ninguna: qué está ocupado lo dice `estaOcupado`. */
-export function enOrdenDeReparto<T extends { orden: number }>(tareas: readonly T[], lugarDe: (t: T) => LugarDeTarea, c: CriterioDeReparto): T[] {
+export function enOrdenDeReparto<T extends { orden: number; item_id?: string | null }>(tareas: readonly T[], lugarDe: (t: T) => LugarDeTarea, c: CriterioDeReparto): T[] {
   const pasillo = (anaquel: string | null) => (anaquel ? c.pasilloDe.get(anaquel) ?? null : null);
   const genteEnPasillo = new Map<string, number>();
   const sumar = (p: string | null, n: number) => p && genteEnPasillo.set(p, (genteEnPasillo.get(p) ?? 0) + n);
@@ -75,6 +82,7 @@ export function enOrdenDeReparto<T extends { orden: number }>(tareas: readonly T
     const l = lugarDe(t);
     const p = pasillo(l.anaquel);
     return [
+      t.item_id && c.loMasCaro?.has(t.item_id) ? 0 : 1,
       deQuien(p),
       p ? genteEnPasillo.get(p) ?? 0 : 0,
       p && p === miPasillo ? 0 : 1,

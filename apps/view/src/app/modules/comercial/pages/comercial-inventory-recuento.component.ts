@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, ViewChild, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -16,9 +17,11 @@ import {
   agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, noEsRepetido, paradas, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
   avisoSinEquivalencia, esperaLugar, otrasUnidadesDeLaTarea, recuentaConDecimales, sinTareasEnPalabras, textoDeHecho, unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
   borrarRespuesta, guardarRespuesta, leerRespuesta, seGuardaYSeReintenta, textoDeLaGuardada,
-  type RespuestaGuardada, type VistoEnPantalla,
+  correccionEnPalabras, preguntaDelOtro, puedeSerOtro, unidadesDelElegido,
+  type OtroEnPantalla, type RespuestaGuardada, type VistoEnPantalla,
 } from './recuento-13.logic';
 import { cantidadQueSePregunta, nombreDeUnidad } from './conteo-niveles';
+import { decimalesDeUnidad } from '@megadulces/contracts';
 
 /** «92,174 piezas»: con miles se ve de golpe que la cifra no puede ser. */
 const conMiles = (n: number, unidad: string | null | undefined): string => cantidadEnPalabras(n, unidad).replace(String(n), n.toLocaleString('es-MX'));
@@ -42,7 +45,7 @@ const conMiles = (n: number, unidad: string | null | undefined): string => canti
 @Component({
   selector: 'app-comercial-inventory-recuento',
   standalone: true,
-  imports: [FormsModule, ButtonModule, LoadStateComponent, FreshnessPillComponent, CantidadContadaComponent],
+  imports: [FormsModule, NgTemplateOutlet, ButtonModule, LoadStateComponent, FreshnessPillComponent, CantidadContadaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="rc-page" (focusin)="acomodar()">
@@ -123,7 +126,27 @@ const conMiles = (n: number, unidad: string | null | undefined): string => canti
               }
             </p>
           } @else {
-          @if (t.pide !== 'vistos') {
+          @if (corrigiendo()) {
+            <!-- [ICR.8E.19] Lo anotado aquí era de otro producto: cuál es y cuántas hay. Las dos cosas se mandan juntas. -->
+            <div class="rc-corregir" role="group" aria-labelledby="rc-corregir-et">
+              <div class="rc-elegido">
+                <p class="rc-campo-et" id="rc-corregir-et">¿Qué producto es el que sí está aquí?</p>
+                <button pButton type="button" [text]="true" size="small" severity="secondary" [disabled]="enviando()" (click)="cancelarOtro()"><span class="p-button-label">Cancelar</span></button>
+              </div>
+              @if (!elegido()) {
+                <ng-container [ngTemplateOutlet]="busca" />
+              } @else {
+                <ng-container [ngTemplateOutlet]="esteEs" />
+                @if (!unidadElegida()) { <p class="rc-aviso rc-aviso--atencion" role="note">No se pudo leer la unidad de este producto: pregúntale a tu supervisor antes de contar.</p> }
+                <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDelOtro(unidad() ?? unidadElegida())" [unidades]="unidades()" claseDelCampo="rc-num" [maximoDeBotones]="6" [nombreCompleto]="true"
+                                      [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null); confirmarCorreccion.set(null)"
+                                      [unidad]="unidad()" (unidadChange)="unidad.set($event); error.set(null); confirmarCorreccion.set(null)" (listo)="listo()" [invalido]="!!errorCantidad()" describedBy="rc-error"
+                                      [admiteDecimales]="conDecimales()">
+                  @if (sinEquivalencia(); as a) { <p class="rc-aviso rc-aviso--atencion" role="note">{{ a }}</p> }
+                </app-cantidad-contada>
+              }
+            </div>
+          } @else if (t.pide !== 'vistos') {
             <!-- [ICR.R2a] La cantidad contada: la misma pieza que Contar, con la unidad en botones y su equivalente. -->
             <!-- [ICR.RD13] Todas las unidades (Edgar, 2026-12-21); la que no tiene equivalencia lo dice bajo el campo. -->
             <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDe(t, unidad())" [unidades]="unidades()" claseDelCampo="rc-num" [maximoDeBotones]="6" [nombreCompleto]="true"
@@ -145,6 +168,9 @@ const conMiles = (n: number, unidad: string | null | undefined): string => canti
               }
               @if (sinEquivalencia(); as a) { <p class="rc-aviso rc-aviso--atencion" role="note">{{ a }}</p> }
             </app-cantidad-contada>
+            @if (puedeSerOtro(t)) {
+              <button type="button" class="rc-es-otro" [disabled]="enviando()" (click)="abrirOtro()"><i class="pi pi-sync" aria-hidden="true"></i> Es otro producto</button>
+            }
           } @else {
             <!-- Barrido: el nivel, el producto (el lector teclea su código aquí) y cuántas hay. -->
             <div class="rc-niveles" role="group" aria-label="Nivel del anaquel">
@@ -154,26 +180,9 @@ const conMiles = (n: number, unidad: string | null | undefined): string => canti
               }
             </div>
             @if (!elegido()) {
-              <label class="rc-campo">
-                <span class="rc-campo-et">Código o nombre del producto</span>
-                <input #buscador type="text" inputmode="search" enterkeyhint="search" autocomplete="off" class="rc-texto"
-                       [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event); error.set(null)" (keydown.enter)="buscar()" />
-              </label>
-              <button pButton type="button" severity="secondary" size="small" [loading]="buscando()" (click)="buscar()">
-                <span class="p-button-icon p-button-icon-left pi pi-search" aria-hidden="true"></span><span class="p-button-label">Buscar</span>
-              </button>
-              @if (candidatos().length) {
-                <ul class="rc-candidatos" aria-label="Productos encontrados">
-                  @for (c of candidatos(); track c.product_id) {
-                    <li><button type="button" class="rc-candidato" (click)="elegir1(c)">{{ c.nombre }}@if (c.sku) { <span class="rc-sku"> · {{ c.sku }}</span> }</button></li>
-                  }
-                </ul>
-              }
+              <ng-container [ngTemplateOutlet]="busca" />
             } @else {
-              <div class="rc-elegido">
-                <span><b>{{ elegido()!.nombre }}</b>@if (elegido()!.sku) { <span class="rc-sku"> · {{ elegido()!.sku }}</span> }</span>
-                <button pButton type="button" [text]="true" size="small" severity="secondary" (click)="elegido.set(null)"><span class="p-button-label">Cambiar</span></button>
-              </div>
+              <ng-container [ngTemplateOutlet]="esteEs" />
               <label class="rc-campo">
                 <span class="rc-campo-et">{{ preguntaVisto() }}</span>
                 <input #campoVisto type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off" class="rc-num"
@@ -214,6 +223,15 @@ const conMiles = (n: number, unidad: string | null | undefined): string => canti
                 <p>Vas a anotar que <b>no hay</b>{{ dondeNoHay(t) }}.</p>
                 <button pButton type="button" [disabled]="enviando()" [loading]="enviando()" (click)="mandarNoHay()"><span class="p-button-label">Sí, no hay</span></button>
                 <button pButton type="button" severity="secondary" [outlined]="true" [disabled]="enviando()" (click)="deshacerNoHay()"><span class="p-button-label">Deshacer</span></button>
+              </div>
+            </div>
+          } @else if (confirmarCorreccion(); as c) {
+            <!-- [ICR.8E.19] Cambia dos productos a la vez y enviado ya no se cambia: se lee completo antes de mandarlo. -->
+            <div class="rc-barra">
+              <div class="rc-confirmar" role="alert">
+                <p>En {{ c.texto.lugar }} no hay {{ c.texto.antes }}: hay <b>{{ c.texto.cuanto }}</b> de <b>{{ c.texto.ahora }}</b>.@if (c.grande) { Revisa que la cantidad no sea una clave o un código. }</p>
+                <button pButton type="button" [disabled]="enviando()" [loading]="enviando()" (click)="mandarCorreccion()"><span class="p-button-label">Sí, corregir</span></button>
+                <button pButton type="button" severity="secondary" [outlined]="true" [disabled]="enviando()" (click)="confirmarCorreccion.set(null)"><span class="p-button-label">Volver</span></button>
               </div>
             </div>
           } @else if (confirmarGrande(); as g) {
@@ -282,6 +300,31 @@ const conMiles = (n: number, unidad: string | null | undefined): string => canti
       }
       </app-load-state>
     </div>
+
+    <!-- Buscar un producto y decir cuál se eligió: la misma pieza en el barrido y en «Es otro producto». -->
+    <ng-template #busca>
+      <label class="rc-campo">
+        <span class="rc-campo-et">Código o nombre del producto</span>
+        <input #buscador type="text" inputmode="search" enterkeyhint="search" autocomplete="off" class="rc-texto"
+               [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event); error.set(null)" (keydown.enter)="buscar()" />
+      </label>
+      <button pButton type="button" severity="secondary" size="small" [loading]="buscando()" (click)="buscar()">
+        <span class="p-button-icon p-button-icon-left pi pi-search" aria-hidden="true"></span><span class="p-button-label">Buscar</span>
+      </button>
+      @if (candidatos().length) {
+        <ul class="rc-candidatos" aria-label="Productos encontrados">
+          @for (c of candidatos(); track c.product_id) {
+            <li><button type="button" class="rc-candidato" (click)="elegir1(c)">{{ c.nombre }}@if (c.sku) { <span class="rc-sku"> · {{ c.sku }}</span> }</button></li>
+          }
+        </ul>
+      }
+    </ng-template>
+    <ng-template #esteEs>
+      <div class="rc-elegido">
+        <span><b>{{ elegido()!.nombre }}</b>@if (elegido()!.sku) { <span class="rc-sku"> · {{ elegido()!.sku }}</span> }</span>
+        <button pButton type="button" [text]="true" size="small" severity="secondary" (click)="cambiarElegido()"><span class="p-button-label">Cambiar</span></button>
+      </div>
+    </ng-template>
   `,
   styles: [`
     :host { display: block; }
@@ -338,6 +381,13 @@ const conMiles = (n: number, unidad: string | null | undefined): string => canti
     .rc-otra:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
     .rc-otras { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
     .rc-otras .rc-otra { flex: 1 1 5.5rem; font-size: var(--fs-body); }
+    /* [ICR.8E.19] La otra respuesta posible: del alto de «No hay», con menos peso, para no competir con la cantidad. */
+    .rc-es-otro { display: flex; width: 100%; min-height: 2.75rem; align-items: center; justify-content: center; gap: var(--sp-2); border: 1px solid var(--border-color);
+      border-radius: var(--r-md); background: transparent; color: var(--text-main); font-size: var(--fs-body); font-weight: 600; cursor: pointer; }
+    .rc-es-otro:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .rc-es-otro:disabled { opacity: .5; cursor: not-allowed; }
+    .rc-corregir { display: flex; flex-direction: column; gap: var(--sp-3); }
+    .rc-corregir .rc-campo-et { margin: 0; }
     .rc-error { margin: 0; color: var(--bad-fg); font-size: var(--fs-sm); }
     .rc-niveles { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
     .rc-nivel { min-height: 2.75rem; min-width: 3.5rem; padding: 0 var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md);
@@ -407,6 +457,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   readonly unidad = signal<string | null>(null);
   /** `[ICR.UM.2]` Las de siempre y, si se eligió una de «Otra», ésa también: su botón queda marcado en la fila. */
   readonly unidades = computed(() => {
+    if (this.corrigiendo()) return unidadesDelElegido(this.elegido());
     const deOtra = otrasUnidadesDeLaTarea(this.tarea()).filter((o) => o.unidad === this.unidad());
     return [...unidadesDeLaTarea(this.tarea()), ...deOtra];
   });
@@ -414,9 +465,11 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   readonly otras = computed(() => otrasUnidadesDeLaTarea(this.tarea()).filter((o) => o.unidad !== this.unidad()));
   readonly otrasAbiertas = signal(false);
   /** `[ICR.UM.1]` Los kilos llevan decimales; las demás unidades, no: la tabla del contrato, la misma del servidor. */
-  readonly conDecimales = computed(() => recuentaConDecimales(this.tarea(), this.unidad()));
+  readonly conDecimales = computed(() =>
+    this.corrigiendo() ? decimalesDeUnidad(this.unidad() ?? this.unidadElegida()) > 0 : recuentaConDecimales(this.tarea(), this.unidad()),
+  );
   /** `[ICR.RD13]` La unidad elegida no tiene equivalencia: se dice antes de mandar, no después. */
-  readonly sinEquivalencia = computed(() => avisoSinEquivalencia(this.unidades(), this.unidad(), this.tarea()?.producto?.unidad));
+  readonly sinEquivalencia = computed(() => avisoSinEquivalencia(this.unidades(), this.unidad(), this.corrigiendo() ? this.unidadElegida() : this.tarea()?.producto?.unidad));
   /** El error de la cantidad se dice al teclear, no al enviar (poka-yoke). */
   readonly errorCantidad = computed(() => leerCantidad(this.cantidad(), this.conDecimales()).error);
 
@@ -435,6 +488,12 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   readonly confirmarNoHay = signal(false);
   /** `[ICR.8E.14]` Lo que se va a mandar si la persona dice que la cantidad está bien. */
   readonly confirmarGrande = signal<{ texto: string; dto: HacerRecuento13 } | null>(null);
+  /** `[ICR.8E.19]` La persona dijo «Es otro producto» y todavía no lo manda. */
+  readonly corrigiendo = signal(false);
+  /** `[ICR.8E.19]` La corrección armada, esperando su «Sí, corregir». */
+  readonly confirmarCorreccion = signal<{ texto: ReturnType<typeof correccionEnPalabras>; grande: boolean; dto: HacerRecuento13; otro: OtroEnPantalla } | null>(null);
+  readonly puedeSerOtro = puedeSerOtro;
+  readonly preguntaDelOtro = preguntaDelOtro;
   /** En el barrido se anota renglón por renglón: el segundo toque con la misma cantidad la confirma. */
   private vistoGrande: number | null = null;
   /** `[EA.1.5]` «Soltar» con algo escrito pide confirmar: un toque al lado de «Listo» no borra el trabajo. */
@@ -551,7 +610,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   enviarGuardadaAhora(): void {
     const r = this.guardada();
     if (!r || this.enviando()) return;
-    this.enviar(r.folio_id, r.tarea_id, r.dto);
+    this.enviar(r.folio_id, r.tarea_id, r.dto, r.otro);
   }
 
   /** `[ICR.R4c]` Volvió la señal: lo guardado sale sin que nadie toque nada. */
@@ -646,6 +705,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     const t = this.tarea();
     const id = this.folioId();
     if (!t || !id || this.enviando()) return;
+    if (this.corrigiendo()) return this.revisarCorreccion(t);
     let dto: HacerRecuento13;
     if (t.pide === 'vistos') {
       // `[EA.1.5]` Un producto elegido con su cantidad, sin tocar «Anotar», se anota aquí: antes se tiraba en silencio.
@@ -708,6 +768,77 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     this.enviar(id, t.tarea_id, { none_found: true });
   }
 
+  // ── `[ICR.8E.19]` «Es otro producto» ─────────────────────────────────────────────────────────────────────────────
+
+  abrirOtro(): void {
+    if (this.enviando()) return;
+    this.empezarOtro(true);
+    setTimeout(() => this.buscador?.nativeElement.focus());
+  }
+
+  /** «Cancelar»: vuelve a la pregunta de la tarea, sin mandar nada. */
+  cancelarOtro(): void {
+    this.empezarOtro(false);
+    setTimeout(() => this.campo?.enfocar());
+  }
+
+  /** Lo tecleado era de un producto y ahora se habla de otro: la cantidad y la unidad no se arrastran. */
+  private empezarOtro(abierto: boolean): void {
+    this.corrigiendo.set(abierto);
+    this.error.set(null);
+    this.confirmarNoHay.set(false);
+    this.confirmarGrande.set(null);
+    this.confirmarCorreccion.set(null);
+    this.otrasAbiertas.set(false);
+    this.elegido.set(null);
+    this.cantidad.set('');
+    this.unidad.set(null);
+    this.busqueda.set('');
+    this.candidatos.set([]);
+  }
+
+  /** «Cambiar» el producto elegido: su cantidad y su unidad se van con él. */
+  cambiarElegido(): void {
+    this.elegido.set(null);
+    this.cantidadVisto.set('');
+    this.confirmarCorreccion.set(null);
+    if (!this.corrigiendo()) return;
+    this.cantidad.set('');
+    this.unidad.set(null);
+    setTimeout(() => this.buscador?.nativeElement.focus());
+  }
+
+  private revisarCorreccion(t: TareaCiega13): void {
+    const p = this.elegido();
+    if (!p) {
+      this.error.set('Busca primero el producto que sí está aquí.');
+      this.buscador?.nativeElement.focus();
+      return;
+    }
+    const { valor, error } = leerCantidad(this.cantidad(), this.conDecimales());
+    if (valor === null || valor <= 0) {
+      this.error.set(error ?? (valor === 0 ? 'Escribe cuántas hay de ese producto. Si no hay ninguno, toca «Cancelar» y después «No hay».' : 'Escribe cuántas hay de ese producto.'));
+      this.campo?.enfocar();
+      return;
+    }
+    const unidad = unidadParaEnviar(this.unidad(), this.unidades());
+    const otro: OtroEnPantalla = { nombre: p.nombre, unidad: this.unidadElegida() };
+    this.confirmarCorreccion.set({
+      texto: correccionEnPalabras(t, otro, valor, unidad ?? null),
+      grande: cantidadQueSePregunta([{ cantidad: valor }]) !== null,
+      dto: { otro_producto: { product_id: p.product_id, cantidad: valor, ...(unidad ? { unidad } : {}) } },
+      otro,
+    });
+  }
+
+  mandarCorreccion(): void {
+    const t = this.tarea();
+    const id = this.folioId();
+    const c = this.confirmarCorreccion();
+    if (!t || !id || !c || this.enviando()) return;
+    this.enviar(id, t.tarea_id, c.dto, c.otro);
+  }
+
   mandarGrande(): void {
     const t = this.tarea();
     const id = this.folioId();
@@ -734,12 +865,12 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   }
 
   /** ⛔ Idempotencia visual: `enviando` se prende ANTES de la llamada; un doble toque no envía dos veces. */
-  private enviar(id: string, tareaId: string, dto: HacerRecuento13): void {
+  private enviar(id: string, tareaId: string, dto: HacerRecuento13, otro?: OtroEnPantalla): void {
     this.enviando.set(true);
     this.error.set(null);
     // [ICR.RD.M2] Lo que se mandó, con su lugar, para el aviso de «Listo» (la tarea de ahora; la respuesta trae la siguiente).
     const t = this.tarea();
-    const mandado = t && t.tarea_id === tareaId ? textoDeHecho(t, dto) : null;
+    const mandado = t && t.tarea_id === tareaId ? textoDeHecho(t, dto, otro) : null;
     this.api
       .hacer(id, tareaId, dto)
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -757,8 +888,9 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
           // `[ICR.R4c]` Si el servidor decidió (la retiró o la rechazó con motivo), lo guardado ya no se reintenta.
           if (this.retirar(e)) { this.olvidarGuardada(); return; }
           // ⭐ `[ICR.R4c]` (D39) Sin una respuesta que decida: se guarda y se reintenta sola, sin perder lo escrito.
-          if (seGuardaYSeReintenta(e)) { this.guardar(id, tareaId, dto); return; }
+          if (seGuardaYSeReintenta(e)) { this.guardar(id, tareaId, dto, otro); return; }
           this.olvidarGuardada();
+          this.confirmarCorreccion.set(null);
           // Lo escrito se queda: el campo no se limpia ante un error.
           this.error.set(textoDeError(e));
         },
@@ -826,11 +958,17 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   }
 
   elegir1(p: BuscadorProducto): void {
+    if (this.corrigiendo() && this.tarea()?.producto?.product_id === p.product_id) {
+      this.busqueda.set('');
+      this.candidatos.set([]);
+      this.error.set('Ése es el mismo producto. Si sí es, toca «Cancelar» y escribe cuántas hay.');
+      return;
+    }
     this.vistoGrande = null;
     this.elegido.set(p);
     this.candidatos.set([]);
     this.cantidadVisto.set('');
-    setTimeout(() => this.campoVisto?.nativeElement.focus());
+    setTimeout(() => (this.corrigiendo() ? this.campo?.enfocar() : this.campoVisto?.nativeElement.focus()));
   }
 
   anotar(): void {
@@ -907,15 +1045,16 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   }
 
   /** `[ICR.R4c]` Guarda la respuesta (en el teléfono si se puede) y programa el reintento. */
-  private guardar(folioId: string, tareaId: string, dto: HacerRecuento13): void {
+  private guardar(folioId: string, tareaId: string, dto: HacerRecuento13, otro?: OtroEnPantalla): void {
     const sig = this.sig();
     if (!sig) return;
-    const r: RespuestaGuardada = { folio_id: folioId, tarea_id: tareaId, dto, sig, guardada_en: new Date().toISOString() };
+    const r: RespuestaGuardada = { folio_id: folioId, tarea_id: tareaId, dto, sig, guardada_en: new Date().toISOString(), ...(otro ? { otro } : {}) };
     const uid = this.uid();
     this.guardadaEnTelefono.set(!!uid && guardarRespuesta(uid, r));
     this.guardada.set(r);
     this.confirmarNoHay.set(false);
     this.confirmarGrande.set(null);
+    this.confirmarCorreccion.set(null);
     this.error.set(null);
     this.programarReintento();
   }
@@ -943,6 +1082,8 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   }
 
   private limpiar(): void {
+    this.corrigiendo.set(false);
+    this.confirmarCorreccion.set(null);
     this.cantidad.set('');
     this.unidad.set(null);
     this.otrasAbiertas.set(false);

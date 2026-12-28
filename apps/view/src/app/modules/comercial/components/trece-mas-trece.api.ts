@@ -94,6 +94,18 @@ export interface HacerRecuento13 {
   vistos?: VistoDelBarrido[];
   /** ⭐ `[ICR.R2d]` Se tocó «No hay» (D16): sin número; la tarea queda hecha con 0 y marcada. No en el barrido. */
   none_found?: boolean;
+  /** ⭐ `[ICR.8E.19]` «Es otro producto»: el de la tarea no está ahí y éste sí, en el mismo nivel. Va solo. Sólo en `diferencia`. */
+  otro_producto?: { product_id: string; cantidad: number; unidad?: string };
+}
+
+/** `[ICR.8E.19]` Un producto que al recontar resultó ser otro. ⛔ Sin cantidades: la pantalla del supervisor es ciega. */
+export interface ProductoCorregido13 {
+  tarea_id: string;
+  lugar: string | null;
+  antes: { sku: string | null; producto: string | null };
+  despues: { sku: string | null; producto: string | null };
+  por: string | null;
+  en: string;
 }
 
 export interface Hecho13 {
@@ -194,6 +206,8 @@ export interface Estado13 {
    * `[ICR.RD3b]` Sólo en un folio de conteo y reconteo de diferencias (`null` en los demás; sin el campo: servidor anterior).
    */
   diferencias?: Diferencias13 | null;
+  /** `[ICR.8E.19]` Lo que al recontar resultó ser otro producto. Opcional: un servidor anterior no lo manda. */
+  corregidos?: ProductoCorregido13[];
 }
 
 /** `[ICR.RD3b]` (D33) Los motivos por los que un producto pasa a Prevención y se queda como Kepler. */

@@ -2037,6 +2037,19 @@ export class InventoryCountService {
   // Conteo CIEGO. (CONTAR) — nunca devuelve expected_qty.
   // ─────────────────────────────────────────────────────────────────────────
   /**
+   * `[ICR.8E.19]` Este mismo servicio, escribiendo DENTRO de la transacción de quien llama: la captura queda con lo demás
+   * o no queda. Lo que va después de confirmar (el aviso en vivo y la calificación del doble conteo) no corre aquí: la
+   * transacción sigue abierta. Quien llama ya tiene su contexto de tenant.
+   */
+  enLaTransaccion(trx: Knex.Transaction): Pick<InventoryCountService, 'submitCount'> {
+    return Object.assign(Object.create(this) as InventoryCountService, {
+      tk: { run: <T>(fn: (t: Knex.Transaction) => Promise<T>) => fn(trx) },
+      emitMonitor: () => undefined,
+      calificarRenglonSiQuedoCompleto: async () => undefined,
+    });
+  }
+
+  /**
    * `[ICR.8E.1]` `porSupervisor`: la captura ya la había rechazado el servidor y el supervisor decidió que entre. Entra a
    * nombre de quien contó aunque ya no esté en el equipo o su nivel sea hoy de otra persona. Las demás reglas no cambian.
    */

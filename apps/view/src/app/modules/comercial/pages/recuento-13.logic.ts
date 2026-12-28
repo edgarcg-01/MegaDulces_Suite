@@ -90,11 +90,14 @@ export function pregunta(t: TareaCiega13, unidad?: string | null): string {
  * producto pasa a Prevención.
  */
 export function unidadesDeLaTarea(t: TareaCiega13 | null): { unidad: string; factor: number | null }[] {
-  const p = t?.producto;
-  const nativa = palabraDeUnidad(p?.unidad);
-  if (!p || !nativa) return [];
+  return unidadesSinRepetir(t?.producto?.unidad, t?.producto?.unidades);
+}
+
+function unidadesSinRepetir(deKepler: string | null | undefined, todas: readonly { unidad: string; factor: number | null }[] | undefined): { unidad: string; factor: number | null }[] {
+  const nativa = palabraDeUnidad(deKepler);
+  if (!nativa) return [];
   const vistas = new Set([nativa.toUpperCase()]);
-  const otras = (p.unidades ?? []).filter((u) => {
+  const otras = (todas ?? []).filter((u) => {
     const palabra = palabraDeUnidad(u.unidad)?.toUpperCase();
     if (!palabra || vistas.has(palabra) || (u.factor != null && !(u.factor > 0))) return false;
     vistas.add(palabra);
@@ -289,6 +292,8 @@ export interface RespuestaGuardada {
   /** La tarea tal como se veía, para volver a mostrarla al abrir la pantalla sin red. */
   sig: Siguiente13;
   guardada_en: string;
+  /** `[ICR.8E.19]` El nombre del producto que sí está, si la respuesta es una corrección. */
+  otro?: OtroEnPantalla;
 }
 
 /** `[ICR.R4c]` La llave lleva a la persona (otra persona en el mismo teléfono no la ve ni la envía, como D37) y el folio. */
@@ -319,9 +324,45 @@ export function borrarRespuesta(uid: string, folioId: string): void {
   try { almacen()?.removeItem(llaveDeRespuesta(uid, folioId)); } catch { /* nada que borrar */ }
 }
 
+// ── `[ICR.8E.19]` «Es otro producto» ────────────────────────────────────────────────────────────────────────────────
+
+/** El producto que sí está, para decirlo en palabras (la respuesta sólo lleva su id). */
+export interface OtroEnPantalla {
+  nombre: string;
+  unidad: string | null;
+}
+
+type ConPresentaciones = { presentaciones?: readonly { unidad: string; factor: number | null; es_nativa: boolean }[] };
+
+/** Sólo al recontar un producto en un nivel: ahí se sabe qué se anotó y dónde entra el correcto. Pura. */
+export function puedeSerOtro(t: Pick<TareaCiega13, 'tipo' | 'producto' | 'nivel'> | null): boolean {
+  return t?.tipo === 'diferencia' && !!t.producto?.product_id && !!t.nivel;
+}
+
+/** Las unidades en que se cuenta el producto elegido, la suya primero; sin unidad conocida, ninguna. Pura. */
+export function unidadesDelElegido(p: ConPresentaciones | null): { unidad: string; factor: number | null }[] {
+  return unidadesSinRepetir(unidadNativa(p), p?.presentaciones?.map(({ unidad, factor }) => ({ unidad, factor })));
+}
+
+/** «¿Cuántas cajas hay de ese producto?» Pura. */
+export function preguntaDelOtro(unidad: string | null): string {
+  return `${cuantas(unidad)} hay de ese producto?`;
+}
+
+/** Lo que se va a mandar, para confirmarlo antes: un recuento enviado ya no se cambia. Pura. */
+export function correccionEnPalabras(t: TareaCiega13, otro: OtroEnPantalla, cantidad: number, unidad: string | null): { lugar: string; antes: string; cuanto: string; ahora: string } {
+  return {
+    lugar: paradas(t)[0] ?? 'este nivel',
+    antes: t.producto?.nombre || 'el producto anotado',
+    cuanto: `${cantidad.toLocaleString('es-MX')} ${nombreDeUnidad(unidad ?? otro.unidad, cantidad)}`.trim(),
+    ahora: otro.nombre,
+  };
+}
+
 /** `[ICR.R4c]` Lo que se guardó, en palabras («12 pza», «No hay», «2 productos anotados»). */
 export function textoDeLaGuardada(r: RespuestaGuardada): string {
   const d = r.dto;
+  if (d.otro_producto) return `es otro producto: ${loDelOtro(d.otro_producto, r.otro)}`;
   if (d.none_found) return 'No hay';
   if (d.vistos) return d.vistos.length ? `${d.vistos.length} ${d.vistos.length === 1 ? 'producto anotado' : 'productos anotados'}` : 'No vi nada';
   const n = d.cantidad ?? d.encontrado;
@@ -335,9 +376,10 @@ export function textoDeLaGuardada(r: RespuestaGuardada): string {
  * `[ICR.RD.M2]` Lo que se mandó, en palabras y con su lugar: «2 cajas en TE04 · nivel 3», «no había en BB02 · nivel 1»,
  * «3 productos anotados en BA09». La persona confirma lo que mandó sin volver atrás. Pura.
  */
-export function textoDeHecho(t: TareaCiega13, dto: HacerRecuento13): string {
+export function textoDeHecho(t: TareaCiega13, dto: HacerRecuento13, otro?: OtroEnPantalla | null): string {
   const lugar = paradas(t)[0] ?? null;
   const en = lugar ? ` en ${lugar}` : '';
+  if (dto.otro_producto) return `era otro producto, ${loDelOtro(dto.otro_producto, otro)}${en}`;
   if (dto.none_found) return `no había${en}`;
   if (dto.vistos) {
     const n = dto.vistos.length;
@@ -346,6 +388,11 @@ export function textoDeHecho(t: TareaCiega13, dto: HacerRecuento13): string {
   const valor = dto.cantidad ?? dto.encontrado;
   if (valor == null) return rotuloDeTarea(t.tipo);
   return `${cantidadEnPalabras(valor, dto.unidad ?? t.producto?.unidad)}${en}`;
+}
+
+/** `[ICR.8E.19]` «4 cajas de Paleta». */
+function loDelOtro(d: { cantidad: number; unidad?: string }, otro?: OtroEnPantalla | null): string {
+  return `${cantidadEnPalabras(d.cantidad, d.unidad ?? otro?.unidad)}${otro ? ` de ${otro.nombre}` : ''}`;
 }
 
 /** Por qué no le toca, dicho de los recuentos que quedan («de lo que tú contaste»), en singular y en plural. */

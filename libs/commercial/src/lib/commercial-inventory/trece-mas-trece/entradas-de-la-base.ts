@@ -37,6 +37,7 @@ import type { Knex } from 'knex';
 import { capturasVivasConNivel, MISMO_RACK, NIVEL_ACTIVO, type CapturaConNivel } from '../niveles-del-rack';
 import { VACIO, type ConfiguracionFolio, type Persona, type Sku } from './modelo';
 import { leerParametrosDelMetodo } from './metodo';
+import { otroProductoDeLaNota } from '../otro-producto';
 import type { Entrada } from './repeticion';
 
 /**
@@ -327,10 +328,13 @@ export function sinEquivalenciaDeLaNota(note: unknown): TecleadoSinEquivalencia 
 export function notaLegible(note: string | null): string | null {
   const ex = excepcionesDeLaNota(note);
   const se = sinEquivalenciaDeLaNota(note);
+  const otro = otroProductoDeLaNota(note);
   const partes = [
     ...(ex?.length ? [`Excepción a la regla 5 (${[...new Set(ex.map((x) => x.motivo))].join('; ')})`] : []),
     // `[ICR.RD13]` Lo tecleado, en palabras: la nota es JSON y nadie la lee así.
     ...(se ? [`Recontado: ${se.cantidad} ${se.unidad}, sin equivalencia conocida`] : []),
+    // `[ICR.8E.19]` Cuál es el correcto lo dice la lista de corregidos, con su nombre: aquí no viaja un id.
+    ...(otro ? ['Al recontar resultó ser otro producto'] : []),
   ];
   return partes.length ? partes.join('. ') : note;
 }
