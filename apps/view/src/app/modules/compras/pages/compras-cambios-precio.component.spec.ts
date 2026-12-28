@@ -3,7 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideLocationMocks } from '@angular/common/testing';
 import { provideRouter } from '@angular/router';
 import { Subject, of } from 'rxjs';
-import { ConfirmationService } from 'primeng/api';
+import { ConfirmationService, MessageService } from 'primeng/api';
 import {
   PRODUCT_PRICE_MONEY,
   type ProductPriceChangeActionResultDto,
@@ -336,5 +336,110 @@ describe('[CPK.1.4] proponer cambio de costo o precio', () => {
     c.buscar();
     expect(confirmar).toHaveBeenCalledTimes(1);
     expect(svc.estado).toHaveBeenCalledTimes(2);
+  });
+
+  describe('la lista adjunta es de un proveedor', () => {
+    const DE_OTRO = () => ESTADO({
+      product_code: 'P2', supplier_names: { PR2: 'Otro proveedor' },
+      servers: ['00', '01'].map((s) => FICHA(s, {
+        supplier_code: 'PR2', supplier_rows: [{ supplier_code: 'PR2', cost: '8.00', discounts: ['0', '0', '0'], totals: ['8.00', '0.00', '0.00'] }],
+      })),
+    });
+    const archivo = { target: { files: [new File(['x'], 'lista.pdf')], value: '' } } as unknown as Event;
+    const texto = (fix: ComponentFixture<unknown>) => (fix.nativeElement as HTMLElement).textContent ?? '';
+    const montarConLista = async () => {
+      const svc = servicio();
+      svc.vistaPrevia.mockReturnValue(of(PLAN({ kind: 'supplier_cost', why_not: [] })));
+      svc.proponer.mockReturnValue(of(RESULTADO('approved')));
+      svc.subirEvidencia.mockReturnValue(of({ key: 'llave/lista.pdf', file_name: 'lista.pdf' }));
+      const fix = await montarCon(svc);
+      vi.useFakeTimers();
+      fix.componentInstance.subir(archivo);
+      return { svc, fix, c: fix.componentInstance };
+    };
+    const buscar = (fix: ComponentFixture<ComprasCambioPrecioNuevoComponent>, sku: string) => {
+      fix.componentInstance.sku.set(sku);
+      fix.componentInstance.buscar();
+      fix.detectChanges();
+    };
+    const proponerCosto = (fix: ComponentFixture<ComprasCambioPrecioNuevoComponent>) => {
+      fix.componentInstance.costo.set('9');
+      fix.componentInstance.motivo.set('Lista de enero');
+      pasarLaPausa(fix);
+      fix.componentInstance.proponer();
+      fix.detectChanges();
+    };
+
+    it('tras proponer, un producto de otro proveedor la quita, lo dice y vuelve a pedir segunda firma', async () => {
+      const { svc, fix, c } = await montarConLista();
+      proponerCosto(fix);
+      expect(svc.proponer.mock.calls[0][0].evidence_url).toBe('llave/lista.pdf');
+      svc.estado.mockReturnValue(of(DE_OTRO()));
+      const avisar = vi.spyOn(fix.debugElement.injector.get(MessageService), 'add');
+      buscar(fix, 'P2');
+      expect(avisar).toHaveBeenCalledWith(expect.objectContaining({ summary: 'Se quitó el documento' }));
+      expect(c.evidencia()).toBeNull();
+      expect(texto(fix)).toContain('Se quitó «lista.pdf»: es de Proveedor de prueba');
+      expect(texto(fix)).not.toContain('documento siguen puestos');
+      c.costo.set('9');
+      pasarLaPausa(fix);
+      expect(botones(fix)).toContain('Proponer cambio');
+      expect(botones(fix)).not.toContain('Proponer y aprobar');
+      c.proponer();
+      expect(svc.proponer.mock.calls[1][0]).toMatchObject({ product_code: 'P2', supplier_code: 'PR2' });
+      expect(svc.proponer.mock.calls[1][0].evidence_url ?? null).toBeNull();
+      expect(c.motivo()).toBe('Lista de enero');
+    });
+
+    it('[control] otro producto del mismo proveedor la conserva, también al tercero', async () => {
+      const { fix, c } = await montarConLista();
+      proponerCosto(fix);
+      buscar(fix, 'P1');
+      proponerCosto(fix);
+      buscar(fix, 'P1');
+      expect(c.evidencia()?.file_name).toBe('lista.pdf');
+      expect(texto(fix)).not.toContain('Se quitó');
+    });
+
+    it('sin proponer, buscar un producto de otro proveedor también la quita', async () => {
+      const { svc, fix, c } = await montarConLista();
+      svc.estado.mockReturnValue(of(DE_OTRO()));
+      buscar(fix, 'P2');
+      expect(c.evidencia()).toBeNull();
+    });
+
+    it('en el producto donde se adjuntó se puede corregir el proveedor; en el siguiente, elegir otro la quita', async () => {
+      const { fix, c } = await montarConLista();
+      c.elegirProveedor('PR9');
+      expect(c.evidencia()).not.toBeNull();
+      c.elegirProveedor('PR1');
+      buscar(fix, 'P1');
+      expect(c.evidencia()).not.toBeNull();
+      c.elegirProveedor('PR9');
+      expect(c.evidencia()).toBeNull();
+    });
+
+    it('si termina de subir ya con otro producto en pantalla, no se le pega', async () => {
+      const { svc, fix, c } = await montarConLista();
+      c.quitarEvidencia();
+      const subida = new Subject<{ key: string; file_name: string }>();
+      svc.subirEvidencia.mockReturnValue(subida);
+      c.subir(archivo);
+      svc.estado.mockReturnValue(of(DE_OTRO()));
+      buscar(fix, 'P2');
+      subida.next({ key: 'llave/lista.pdf', file_name: 'lista.pdf' });
+      expect(c.evidencia()).toBeNull();
+    });
+
+    it('adjuntar la de este proveedor quita el aviso', async () => {
+      const { svc, fix, c } = await montarConLista();
+      svc.estado.mockReturnValue(of(DE_OTRO()));
+      buscar(fix, 'P2');
+      expect(texto(fix)).toContain('Adjunta el documento de este proveedor');
+      c.subir(archivo);
+      fix.detectChanges();
+      expect(c.evidencia()).not.toBeNull();
+      expect(texto(fix)).not.toContain('Adjunta el documento de este proveedor');
+    });
   });
 });

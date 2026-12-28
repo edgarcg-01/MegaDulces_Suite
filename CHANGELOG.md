@@ -17,6 +17,10 @@
 - Una tarea tomada ocupa su lugar hasta que se hace o se suelta. Si alguien se fue con una, el supervisor la suelta desde su panel, que la muestra a los 15 minutos.
 - Internal: `trece-mas-trece/reparto-del-recuento.ts`, probado con ocho personas pidiendo a la vez contra base real. Sin migración.
 
+### Fixed — Costos y precios: la lista de un proveedor ya no se queda para el siguiente (CPK.1.4 · 2026-12-28)
+- Al proponer varios productos seguidos, si el siguiente es de otro proveedor, la lista adjunta se quita y la pantalla lo dice. Antes seguía puesta y ese costo quedaba aprobado sin segunda firma.
+- Con productos del mismo proveedor la lista sigue puesta, como antes. Sin migración.
+
 ### Added — Inventario: kilos con decimales y todas las unidades al recontar (ICR.UM · 2026-12-27)
 - Recontar acepta kilos con decimales (12.350), como ya lo hacía Contar. Las demás unidades se cuentan enteras.
 - Contar y Recontar ofrecen todas las unidades: las del producto en botones y las demás en «Otra». Si no se conoce la equivalencia, la pantalla lo avisa y el producto pasa a Prevención.
