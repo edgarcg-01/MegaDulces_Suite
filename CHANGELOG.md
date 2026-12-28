@@ -10,6 +10,12 @@
 
 ## [Unreleased]
 
+### Added — Inventario: «Revisar una sucursal» antes de contarla (ICR.8E.24 y 8E.25 · 2026-12-28)
+- En la lista de inventarios, «Revisar una sucursal» dice si está lista para contarse: si se puede abrir en real, si su mapa tiene anaqueles, qué anaqueles quedan fuera, qué productos con existencia no tienen lugar, y qué entradas y traspasos faltan por aplicar. Cada punto dice quién lo resuelve.
+- Los productos con existencia y sin lugar en el mapa se ven en una lista, empezando por los de más existencia.
+- Lo que no se pudo leer dice «no se pudo leer», nunca «listo». Sólo lee: no cambia nada.
+- Internal: sin migración.
+
 ### Fixed — Costos y precios: proponer ya no falla si el producto repite unidad (CPK.1.2 · 2026-12-28)
 - Al proponer un cambio en un producto con la misma unidad dos veces (paquete, paquete y caja), la pantalla enseñaba bien el plan pero no lo guardaba.
 - Internal: `precio-producto.armador.ts` deja un solo renglón del historial de precios por unidad. Sin migración.

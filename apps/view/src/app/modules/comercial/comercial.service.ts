@@ -5,7 +5,7 @@ import { environment } from '../../../environments/environment';
 // [VP.2.1] La forma de la procedencia la define el contrato, no cada consumidor.
 import type { CasillaAntesDelCambio, CasillaPedida, ResultadoCambioFicha, Freshness, ExpenseFamilia, DefinicionVista, CaducidadUnidad, CaducidadUnidadesProducto, FefoMotivo } from '@megadulces/contracts';
 import type { PeriodCoverageWire, PeriodComparativoWire } from '@megadulces/contracts';
-import type { ActaDeCorteDelFolio } from '@megadulces/contracts';
+import type { ActaDeCorteDelFolio, PreparacionDeSucursal, ProductoSinLugar } from '@megadulces/contracts';
 import type {
   BusquedaMaestro,
   ResultadoCambioEstadoCliente,
@@ -1809,6 +1809,16 @@ export class ComercialService {
   /** `[ICR.Z.PRUEBA]` Los anaqueles del mapa del almacén, para elegir los del folio de prueba. */
   inventoryTestAisles(warehouseId: string) {
     return this.http.get<AnaquelParaPrueba[]>(`${this.base}/inventory/counts/test-aisles`, { params: new HttpParams().set('warehouse_id', warehouseId) });
+  }
+
+  /** `[ICR.8E.24]` Qué le falta a una sucursal para poder contarse. */
+  prepararSucursal(warehouseId: string) {
+    return this.http.get<PreparacionDeSucursal>(`${this.base}/inventory/preparation/${encodeURIComponent(warehouseId)}`);
+  }
+
+  /** `[ICR.8E.25]` Productos con existencia en Kepler y sin lugar en el mapa, primero los que más valor guardan. */
+  productosSinLugar(warehouseId: string) {
+    return this.http.get<ProductoSinLugar[]>(`${this.base}/inventory/preparation/${encodeURIComponent(warehouseId)}/unplaced`);
   }
 
   /** `[ICR.R6c]` (D43) Si el inventario real está encendido en la sucursal de este almacén. */

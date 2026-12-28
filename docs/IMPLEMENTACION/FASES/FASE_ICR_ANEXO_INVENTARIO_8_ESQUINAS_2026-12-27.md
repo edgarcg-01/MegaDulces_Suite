@@ -6,8 +6,8 @@
 > **Esta lista junta los pendientes del inventario**, que estaban repartidos entre la
 > [auditoría visual](FASE_ICR_ANEXO_AUDITORIA_VISUAL_PM_2026-12-02.md) (paridad de Contar y Recontar, R7) y la
 > [prueba de La Piedad](FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md). **Estado al 2026-12-28:** en producción
-> `8E.1`–`8E.7`, `8E.13`–`8E.15`, `8E.17`, `8E.19`, `8E.20`, `8E.23` y `8E.32`–`8E.34`; construidas y probadas, en su despliegue,
-> `8E.11`, `8E.12` y `8E.18` (Edgar, esa noche: *«todo en prod antes de las 7, testado y terminado»*). Lo demás sigue pendiente.
+> `8E.1`–`8E.7`, `8E.11`–`8E.15`, `8E.17`–`8E.20`, `8E.23` y `8E.32`–`8E.34`; construidas y probadas, en su despliegue,
+> `8E.24` y `8E.25` (Edgar, esa noche: *«todo en prod antes de las 7, testado y terminado»*). Lo demás sigue pendiente.
 >
 > Medido en producción el 2026-12-27, sólo lectura. Lo que se dedujo o no se midió se dice. El repo es público: no hay
 > importes ni nombres de personas.
@@ -94,8 +94,8 @@ sin recontar, 107 que el recuento no confirmó, 104 sobrantes y 6 con una unidad
 | # | Mejora | Qué pasó | Cómo se sabe que quedó |
 |---|---|---|---|
 | `8E.23` 🔴 | **Apartar un producto confirmado que se sabe dudoso**, antes de preparar su ajuste | Un producto de los anaqueles repetidos quedó confirmado: el recuento también lo contó dos veces | Se marca con motivo, no entra al ajuste y pasa a la lista de Prevención |
-| `8E.24` 🟠 | **Una revisión del día anterior, en verde o rojo** | Se descubrió el mismo día: personas sin cuenta, un anaquel fuera del folio, tres vacíos, una entrada sin aplicar en Kepler y el permiso para abrir | Una pantalla con cada punto y quién lo resuelve |
-| `8E.25` 🟠 | **Depurar el mapa contra Kepler antes de contar** | 1,075 productos con existencia que nadie encontró. En La Piedad fueron 772 búsquedas | Lo que no tiene lugar conocido se revisa antes del día |
+| `8E.24` 🟠 | **Una revisión del día anterior, en verde o rojo** | Se descubrió el mismo día: personas sin cuenta, un anaquel fuera del folio, tres vacíos, una entrada sin aplicar en Kepler y el permiso para abrir | Una pantalla con cada punto y quién lo resuelve: «Revisar una sucursal», en la lista de inventarios |
+| `8E.25` 🟠 | **Depurar el mapa contra Kepler antes de contar** | 1,075 productos con existencia que nadie encontró. En La Piedad fueron 772 búsquedas | Lo que no tiene lugar conocido se revisa antes del día: la misma pantalla lo cuenta y lo lista por producto |
 | `8E.26` 🟡 | **Dar de alta antes los códigos que no se reconocen** | Ninguno de los 38 casa con el catálogo, ni por parecido | La lista de cada inventario se resuelve antes del siguiente |
 
 **Orden recomendado:** 1) `8E.1` a `8E.4`, para no perder capturas. 2) `8E.7`, `8E.13`, `8E.14`, `8E.15`, `8E.23` y `8E.27`, que

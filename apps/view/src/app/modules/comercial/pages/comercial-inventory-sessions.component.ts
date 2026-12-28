@@ -21,6 +21,7 @@ import { Permission } from '../../../core/constants/permissions';
 import { EMPTY, Observable, catchError, concat, forkJoin, of } from 'rxjs';
 import { toArray } from 'rxjs/operators';
 import { METODO_13_13 } from '../components/trece-mas-trece.api';
+import { PrepararSucursalComponent } from '../components/preparar-sucursal.component';
 import { PegarEquipoComponent } from '../components/pegar-equipo.component';
 import { cambiaronLosEquipos, equiposDe, equiposParaGuardar, equiposVigentes, textoDeEquipos, type EquiposPorPasillo } from './equipos-por-pasillo';
 import { cambiosDeReserva, reservadosDeBodega, reservaVigente, reservasPorPersona, textoDeReserva } from './reserva-de-bodega';
@@ -323,7 +324,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
 @Component({
   selector: 'app-comercial-inventory-sessions',
   standalone: true,
-  imports: [PegarEquipoComponent, RouterLink, 
+  imports: [PegarEquipoComponent, PrepararSucursalComponent, RouterLink, 
     CommonModule, FormsModule, RouterModule,
     ButtonModule, TableModule, TagModule, SelectModule, DialogModule, ToggleSwitchModule, InputNumberModule, MultiSelectModule, InputTextModule, ToastModule,
   ],
@@ -348,6 +349,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
           <!-- [IC.23] Abrir un folio exige SUPERVISAR en el backend (POST /open y /open-cycle).
                Quien sólo asigna no vería el botón fallar: no lo ve. -->
           @if (puedeSupervisar()) {
+            <button pButton [outlined]="true" severity="secondary" size="small" (click)="abrirPreparar()"><span class="p-button-icon p-button-icon-left pi pi-list-check" aria-hidden="true"></span><span class="p-button-label">Revisar una sucursal</span></button>
             <button pButton size="small" (click)="openDialog()"><span class="p-button-icon p-button-icon-left pi pi-plus" aria-hidden="true"></span><span class="p-button-label">Abrir folio</span></button>
           }
           <button pButton [text]="true" severity="secondary" size="small" (click)="load()" [loading]="loading()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Actualizar la lista</span></button>
@@ -814,6 +816,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
           @if (porQueNoAbre(); as pq) { <small class="in-porque" role="status">{{ pq }}</small> }
         </ng-template>
       </p-dialog>
+      <app-preparar-sucursal [(visible)]="preparar" [almacenes]="warehouses()" />
     </div>
   `,
   styles: [`
@@ -890,7 +893,7 @@ export class ComercialInventorySessionsComponent {
   private readonly router = inject(Router);
 
   counts = signal<InventoryCount[]>([]);
-  warehouses = signal<{ id: string; code: string; label: string }[]>([]);
+  warehouses = signal<{ id: string; code: string; label: string; nombre: string }[]>([]);
   loading = signal(false);
   opening = signal(false);
   dialogVisible = signal(false);
@@ -1384,14 +1387,24 @@ export class ComercialInventorySessionsComponent {
       });
   }
 
+  /** `[ICR.8E.24]` «¿Está lista para contarse?»: se abre el día anterior al inventario. */
+  readonly preparar = signal(false);
+  abrirPreparar(): void {
+    this.cargarAlmacenes();
+    this.preparar.set(true);
+  }
+
+  private cargarAlmacenes(): void {
+    if (this.warehouses().length) return;
+    this.svc.listWarehouses()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (ws: Warehouse[]) => this.warehouses.set(ws.map((w) => ({ id: w.id, code: w.code, label: `${w.code} · ${w.name}`, nombre: w.name }))),
+      });
+  }
+
   openDialog() {
-    if (!this.warehouses().length) {
-      this.svc.listWarehouses()
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          next: (ws: Warehouse[]) => this.warehouses.set(ws.map((w) => ({ id: w.id, code: w.code, label: `${w.code} · ${w.name}` }))),
-        });
-    }
+    this.cargarAlmacenes();
     if (this.canAssign()) this.cargarPersonas();
     this.selCounters.set([]);
     this.selSupervisors.set([]);
