@@ -190,7 +190,8 @@ suite('[ICR.SEG.3] La API del seguimiento (servicio real, rol de la app, base de
     expect(new Set([...m1, ...m2].map((t) => t.task_id)).size).toBe(m1.length + m2.length);
     // A ciegas: ni el teórico, ni lo que contó el inventario, ni el valor de la diferencia.
     for (const t of [...m1, ...m2]) {
-      expect(Object.keys(t).sort()).toEqual(['count_id', 'due_at', 'folio', 'kind', 'map_bins', 'name', 'sku', 'task_id', 'unit_base', 'units', 'warehouse']);
+      // `counted_bins` se suma el 2026-12-28 (ICR.SEG.19): en una sucursal sin mapa es lo único que dice dónde buscar.
+      expect(Object.keys(t).sort()).toEqual(['count_id', 'counted_bins', 'due_at', 'folio', 'kind', 'map_bins', 'name', 'sku', 'task_id', 'unit_base', 'units', 'warehouse']);
     }
     expect(await seg(u['edgar']).misTareas()).toEqual([]);
   });

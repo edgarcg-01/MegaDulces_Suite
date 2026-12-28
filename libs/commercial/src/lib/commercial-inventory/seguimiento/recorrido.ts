@@ -27,6 +27,13 @@ export interface UbicacionDelMapa {
 export interface TareaDelRecorrido {
   task_id: string;
   map_bins: readonly string[];
+  /**
+   * `[ICR.SEG.19]` **Dónde el inventario SÍ encontró el producto.** Se usa sólo como respaldo, cuando el mapa no
+   * da ninguna parada. Medido en prod el 2026-12-28 sobre 8 Esquinas (INV-2026-00031): **cero** productos con
+   * lugar en el mapa, y los **538** con diferencia sin recontar sí tienen guardado dónde se contaron. Sin este
+   * respaldo, la lista entera caería en el único paso «Lo que no tiene lugar» y nadie sabría dónde buscar.
+   */
+  counted_bins?: readonly string[] | null;
 }
 
 /** Una parada ya contada: de qué tarea y en qué ubicación (`null` = «Lo que no tiene lugar»). */
@@ -63,18 +70,30 @@ function ordenDeZona(z: string | null): [number, string] {
 
 /**
  * Las paradas que una tarea necesita para cerrar: cada ubicación de su mapa que existe en este almacén, sin repetir.
- * Si ninguna existe, una sola parada sin ubicación (DS15). Es la ÚNICA fuente de «qué falta» y de «ya cerró».
+ * Si el mapa no da ninguna, se usan los lugares **donde el inventario encontró el producto**; y si tampoco hay,
+ * una sola parada sin ubicación (DS15). Es la ÚNICA fuente de «qué falta» y de «ya cerró».
+ *
+ * ⛔ Los dos orígenes **no se suman**, se usan en orden. Sumarlos cambiaría DS13: la tarea exigiría más paradas
+ * para cerrar que las que el mapa define, y un producto cerraría con reglas distintas a las que vio la persona.
  */
 export function paradasDeLaTarea(t: TareaDelRecorrido, mapa: ReadonlyMap<string, UbicacionDelMapa>): (string | null)[] {
+  const delMapa = enElAlmacen(t.map_bins, mapa);
+  if (delMapa.length) return delMapa;
+  const dondeSeConto = enElAlmacen(t.counted_bins ?? [], mapa);
+  return dondeSeConto.length ? dondeSeConto : [null];
+}
+
+/** Los códigos de una lista que existen en este almacén, sin repetir y con el código tal como lo escribe el mapa. */
+function enElAlmacen(bins: readonly string[], mapa: ReadonlyMap<string, UbicacionDelMapa>): string[] {
   const vistas = new Set<string>();
   const paradas: string[] = [];
-  for (const b of t.map_bins) {
+  for (const b of bins) {
     const k = llave(b);
     if (!k || vistas.has(k) || !mapa.has(k)) continue;
     vistas.add(k);
     paradas.push(mapa.get(k)!.code);
   }
-  return paradas.length ? paradas : [null];
+  return paradas;
 }
 
 /** Las paradas de la tarea que todavía no se cuentan. Vacío = la tarea cierra (DS13). */

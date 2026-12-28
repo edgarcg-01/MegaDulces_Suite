@@ -201,6 +201,8 @@ export interface MyFollowUpTask {
   name: string | null;
   /** Dónde dice el mapa que está (no es una cantidad). */
   map_bins: string[];
+  /** `[ICR.SEG.19]` Dónde el inventario SÍ lo encontró. Respaldo cuando el mapa no tiene lugar para el producto. */
+  counted_bins?: string[];
   unit_base: string | null;
   units: FollowUpUnit[];
   due_at: string;
@@ -805,7 +807,7 @@ export class SeguimientoService {
     for (const f of folios.rows) await this.terminarSiToca(trx, f.count_id, uid);
     const { rows } = await trx.raw(
       `SELECT r.id::text AS task_id, r.count_id::text AS count_id, c.folio, w.name AS warehouse, c.warehouse_id::text AS warehouse_id,
-              r.list, v.sku, v.product_name, v.map_bins, v.variance_value::float8 AS variance_value, v.item_id::text AS item_id, h.due_at
+              r.list, v.sku, v.product_name, v.map_bins, v.counted_bins, v.variance_value::float8 AS variance_value, v.item_id::text AS item_id, h.due_at
          FROM ${RECUENTOS} r
          JOIN ${SEG} h ON h.count_id = r.count_id AND h.status = 'abierta'
          JOIN commercial.inventory_counts c ON c.id = r.count_id
@@ -837,6 +839,7 @@ export class SeguimientoService {
           sku: (f['sku'] as string | null) ?? null,
           name: (f['product_name'] as string | null) ?? null,
           map_bins: (f['map_bins'] as string[] | null) ?? [],
+          counted_bins: (f['counted_bins'] as string[] | null) ?? [],
           unit_base: u.base,
           units: u.unidades,
           due_at: iso(f['due_at']) as string,
@@ -928,7 +931,7 @@ export class SeguimientoService {
     const folios = [...new Set(tasks.map((t) => t.count_id))];
     for (const c of folios) {
       const delFolio = tasks.filter((t) => t.count_id === c);
-      const mapa = await this.mapaDelAlmacen(trx, almacenDe.get(c) ?? '', delFolio.flatMap((t) => t.map_bins));
+      const mapa = await this.mapaDelAlmacen(trx, almacenDe.get(c) ?? '', delFolio.flatMap((t) => [...t.map_bins, ...(t.counted_bins ?? [])]));
       for (const p of armarRecorrido(delFolio, mapa, counted)) {
         steps.push({
           key: folios.length > 1 ? `${delFolio[0].folio}:${p.clave}` : p.clave,
@@ -1016,8 +1019,8 @@ export class SeguimientoService {
       }
 
       await this.listaYTareaVivas(trx, t, uid, true);
-      const tarea = { task_id: t.id, map_bins: await this.ubicacionesDelProducto(trx, t) };
-      const mapa = await this.mapaDelAlmacen(trx, t.warehouse_id, tarea.map_bins);
+      const tarea = { task_id: t.id, ...(await this.ubicacionesDelProducto(trx, t)) };
+      const mapa = await this.mapaDelAlmacen(trx, t.warehouse_id, [...tarea.map_bins, ...tarea.counted_bins]);
       if (codigo === null && paradasDeLaTarea(tarea, mapa)[0] !== null)
         throw conflicto('PARADA_CON_LUGAR', 'Este producto tiene lugar en el mapa: cuéntalo en su ubicación.');
 
@@ -1064,8 +1067,8 @@ export class SeguimientoService {
     trx: Knex.Transaction, uid: string, t: TareaParaContar, binCode: string | null, cantidad: number, unidad: string, factor: number, repetida: boolean,
   ): Promise<CountedFollowUpStop> {
     const tarea = (await trx(RECUENTOS).where({ id: t.id }).first('status', 'quantity')) as { status: string; quantity: string | null };
-    const tarea_ = { task_id: t.id, map_bins: await this.ubicacionesDelProducto(trx, t) };
-    const pendientes = paradasQueFaltan(tarea_, await this.mapaDelAlmacen(trx, t.warehouse_id, tarea_.map_bins), await this.paradasContadas(trx, [t.id]));
+    const tarea_ = { task_id: t.id, ...(await this.ubicacionesDelProducto(trx, t)) };
+    const pendientes = paradasQueFaltan(tarea_, await this.mapaDelAlmacen(trx, t.warehouse_id, [...tarea_.map_bins, ...tarea_.counted_bins]), await this.paradasContadas(trx, [t.id]));
     const fin = await this.terminarSiToca(trx, t.count_id, uid);
     return {
       stop: { task_id: t.id, bin_code: binCode, quantity: cantidad, unit: unidad, unit_factor: factor, repeated: repetida },
@@ -1096,7 +1099,7 @@ export class SeguimientoService {
     )) as TareaParaContar[];
     let cerradas = 0;
     for (const t of tareas) {
-      const tarea = { task_id: t.id, map_bins: await this.ubicacionesDelProducto(trx, t) };
+      const tarea = { task_id: t.id, ...(await this.ubicacionesDelProducto(trx, t)) };
       const contadas = await this.paradasContadas(trx, [t.id]);
       if (paradasQueFaltan(tarea, await this.mapaDelAlmacen(trx, t.warehouse_id, tarea.map_bins), contadas).length) continue;
       const u = (await this.unidadesDelODS(trx, [t.sku], await this.sucursalDe(trx, t.warehouse_id))).get(String(t.sku ?? '').trim());
@@ -1139,9 +1142,15 @@ export class SeguimientoService {
   }
 
   /** Dónde dice el mapa que está el producto de la tarea (la misma columna que ve la persona en su lista). */
-  private async ubicacionesDelProducto(trx: Knex.Transaction, t: TareaParaContar): Promise<string[]> {
-    const f = (await trx(VISTA).where({ count_id: t.count_id, followup_task_id: t.id }).first('map_bins')) as { map_bins: string[] | null } | undefined;
-    return f?.map_bins ?? [];
+  /**
+   * `[ICR.SEG.19]` Los lugares de un producto, en UNA sola función para las tres lecturas que escriben (la lista,
+   * capturar una parada y el cierre de la tarea). Si cada una los sacara por su lado, un producto podría cerrar
+   * con reglas distintas a las que vio la persona.
+   */
+  private async ubicacionesDelProducto(trx: Knex.Transaction, t: TareaParaContar): Promise<{ map_bins: string[]; counted_bins: string[] }> {
+    const f = (await trx(VISTA).where({ count_id: t.count_id, followup_task_id: t.id }).first('map_bins', 'counted_bins')) as
+      | { map_bins: string[] | null; counted_bins: string[] | null } | undefined;
+    return { map_bins: f?.map_bins ?? [], counted_bins: f?.counted_bins ?? [] };
   }
 
   // ── Piezas que comparten contar() y contarParada() ───────────────────────────────────────────────────────
