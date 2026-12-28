@@ -165,7 +165,7 @@ export async function rackDelNivel(
  */
 export async function validarNivelDeLaCaptura(
   trx: Knex | Knex.Transaction,
-  p: { countId: string; warehouseId: string; binId: string; aisleId: string | null; slot: string; uid: string },
+  p: { countId: string; warehouseId: string; binId: string; aisleId: string | null; slot: string; uid: string; porSupervisor?: boolean },
 ): Promise<string> {
   const rack = await rackDelNivel(trx, p.binId, p.warehouseId);
   if (!rack || (p.aisleId && rack !== p.aisleId)) {
@@ -179,7 +179,8 @@ export async function validarNivelDeLaCaptura(
     });
   }
   const vuelta = p.slot === 'count_1' ? 1 : p.slot === 'count_2' ? 2 : null;
-  if (vuelta != null) {
+  // `[ICR.8E.1]` Cuando el supervisor decide que entre, ya no se pregunta de quién es el anaquel.
+  if (vuelta != null && !p.porSupervisor) {
     const { rows } = await trx.raw(
       `SELECT 1 FROM commercial.inventory_count_rack_state
         WHERE count_id = ? AND aisle_id = ?::uuid AND pass = ? AND ?::uuid = ANY(held_by)

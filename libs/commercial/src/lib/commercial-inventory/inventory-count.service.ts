@@ -21,7 +21,7 @@ import { InventoryMonitorGateway } from './inventory-monitor.gateway';
 // `[ICR.Z1.3]` El nivel de la captura: se valida contra el rack de la persona (agente H).
 import { horaDelTelefono, laColaTeDioElAnaquel, LO_CUENTA_OTRO, registrarLoCuentaOtro, validarNivelDeLaCaptura } from './niveles-del-rack';
 // `[ICR.Z1.16]` Ayuda por niveles: en un anaquel partido, cada nivel tiene un solo dueño (agente L).
-import { ayudaPorNivelesLista, nivelEsDeOtro, rechazoNivelDeOtro } from './inventory-level-help.service';
+import { anotadaAntesDelCambio, ayudaPorNivelesLista, nivelEsDeOtro, rechazoNivelDeOtro } from './inventory-level-help.service';
 // `[ICR.UI.1]` El acta de cobertura (sin dependencias: la compuerta importa de este servicio).
 import { actaDeCoberturaFirmada } from './compuerta/acta';
 import { aplicarEncontrados } from './mapa-del-conteo';
@@ -62,7 +62,7 @@ import { MENSAJE_SIN_CAPITAN, motivoParaNoSerCapitan, type CapitanDelFolio } fro
 import { abrirExpedientesDeRenglones } from './inventory-investigation.service';
 import { capturasVivasConNivel } from './niveles-del-rack';
 // `[ICR.Z1.17]` El código escaneado va a la bitácora (códigos cruzados).
-import { codigoEscaneadoParaLaBitacora } from './sin-nombre/sin-nombre.sql';
+import { codigoEscaneadoParaLaBitacora, motivoDelDescarte } from './sin-nombre/sin-nombre.sql';
 import { cantidadInvalida, FRACCION_EN_UNIDAD_ENTERA, derivarFactorDelTotal, factorGuardable, MOTIVO_DE_UNIDAD, resumirVueltas, unidadCanonica, unidadesPendientes } from './presentaciones/presentaciones';
 import { capturasDelRenglon, noAplica, registrarPresentacionVerificada, type ResultadoDePresentacion } from './presentaciones/presentaciones.lectura';
 // `[ICR.Z0.3]` + `[ICR.Z1.4]` El factor VERIFICADO antes que cualquier relleno, y la captura mixta (agente N2; enganche del agente L).
@@ -514,6 +514,8 @@ export interface OpenCycleCountDto {
 export const TOPE_CANTIDAD_CONTADA = 1_000_000;
 
 export interface SubmitCountDto {
+  /** `[ICR.8E.2]` Sólo pregunta qué pasó con `scan_uuid`: no registra nada (lo atiende el controlador). */
+  solo_consulta?: boolean;
   product_id?: string;
   barcode?: string;
   quantity: number;
@@ -1996,7 +1998,11 @@ export class InventoryCountService {
   // ─────────────────────────────────────────────────────────────────────────
   // Conteo CIEGO. (CONTAR) — nunca devuelve expected_qty.
   // ─────────────────────────────────────────────────────────────────────────
-  async submitCount(countId: string, dto: SubmitCountDto) {
+  /**
+   * `[ICR.8E.1]` `porSupervisor`: la captura ya la había rechazado el servidor y el supervisor decidió que entre. Entra a
+   * nombre de quien contó aunque ya no esté en el equipo o su nivel sea hoy de otra persona. Las demás reglas no cambian.
+   */
+  async submitCount(countId: string, dto: SubmitCountDto, opts: { porSupervisor?: boolean } = {}) {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
     // ⭐ `[ICR.Z1.14]` Deshacer no trae cantidad ni producto: es otra intención, por su propia puerta.
     // El contrato de lo que devuelve deshacer está en `deshacerCaptura`; `never` deja intacto el de capturar.
@@ -2071,6 +2077,13 @@ export class InventoryCountService {
         }
       }
 
+      // ⛔ `[ICR.8E.1]` Lo que el supervisor descartó no entra después porque el teléfono lo reenvíe.
+      if (dto.scan_uuid) {
+        const descartada = await motivoDelDescarte(trx, countId, dto.scan_uuid);
+        if (descartada)
+          throw new ConflictException(cuerpoConCodigo(409, 'Conflict', `Esta captura se descartó: ${descartada}`, 'CAPTURA_DESCARTADA'));
+      }
+
       // ⭐ `[ICR.PB.4]` En preconteo se captura, pero sólo en un nivel de la reserva de quien captura.
       const precontando = enPreconteo(count);
       if (!precontando && count.status !== 'counting' && count.status !== 'review')
@@ -2112,7 +2125,7 @@ export class InventoryCountService {
         .where({ count_id: countId, assignment_role: 'counter' })
         .select('user_id', 'aisle_id');
       // ⛔ `[ICR.13+13.E14]` En un 13+13 sin contadores nadie captura: no hay «modo abierto».
-      if ((counters.length || es1313(count)) && !counters.some((a) => a.user_id === uid)) {
+      if (!opts.porSupervisor && (counters.length || es1313(count)) && !counters.some((a) => a.user_id === uid)) {
         throw new ForbiddenException(
           'No estás asignado como contador de este folio.',
         );
@@ -2669,14 +2682,15 @@ export class InventoryCountService {
       // ⛔ `[ICR.Z1.3]` La captura con nivel cae en el rack de la persona (o el rack sale del nivel).
       if (nivelPedido) {
         aisleDeLaCaptura = await validarNivelDeLaCaptura(trx, {
-          countId, warehouseId: count.warehouse_id, binId: nivelPedido, aisleId: aisleDeLaCaptura, slot, uid,
+          countId, warehouseId: count.warehouse_id, binId: nivelPedido, aisleId: aisleDeLaCaptura, slot, uid, porSupervisor: opts.porSupervisor,
         });
         // ⛔ `[ICR.Z1.16]` En un anaquel partido cada nivel tiene UN dueño: el nivel de otra persona
         // no se captura (409 `NIVEL_DE_OTRO`; la pantalla dice «Ese nivel lo cuenta Pedro»).
         const vueltaDeCola = slot === 'count_1' ? 1 : slot === 'count_2' ? 2 : null;
-        if (vueltaDeCola && aisleDeLaCaptura && (await ayudaPorNivelesLista(trx))) {
+        if (!opts.porSupervisor && vueltaDeCola && aisleDeLaCaptura && (await ayudaPorNivelesLista(trx))) {
           const dueno = await nivelEsDeOtro(trx, { countId, aisleId: aisleDeLaCaptura, binId: nivelPedido, pass: vueltaDeCola, uid });
-          if (dueno) throw rechazoNivelDeOtro({ binId: nivelPedido, aisleId: aisleDeLaCaptura, pass: vueltaDeCola, dueno });
+          // ⭐ `[ICR.8E.4]` Lo anotado ANTES de que el nivel pasara a otra persona es trabajo bueno y entra.
+          if (dueno && !anotadaAntesDelCambio(dto.captured_at, dueno.desde)) throw rechazoNivelDeOtro({ binId: nivelPedido, aisleId: aisleDeLaCaptura, pass: vueltaDeCola, dueno });
         }
       }
 

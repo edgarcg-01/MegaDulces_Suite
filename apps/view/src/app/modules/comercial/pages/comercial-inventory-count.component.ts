@@ -277,10 +277,10 @@ interface CandidatoDeBusqueda {
                   ⛔ [ICR.T0] Y un cuarto: RECHAZADAS por el servidor. Sin esto la linea decia
                   «todo subido» en verde con capturas que no entraron al folio.
               -->
-              @if (r.pendientes === 0 && r.esperando === 0 && r.rechazadas === 0 && r.sinNombre === 0) {
+              @if (r.pendientes === 0 && r.esperando === 0 && r.rechazadas === 0 && r.sinNombre === 0 && !r.enServidor) {
                 <span><i class="pi pi-check-circle" aria-hidden="true"></i> <b>{{ r.total - r.reemplazadas }}</b> captura(s) de este folio guardadas en este equipo y <b>subidas</b>@if (r.reemplazadas > 0) {; {{ r.reemplazadas }} no se mandaron porque las reemplazó una más nueva}.</span>
               } @else {
-                <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) guardadas en este equipo@if (r.pendientes > 0) { · <b>{{ r.pendientes }}</b> sin subir todavía (se suben solas al haber señal@if (r.sinFase > 0) {; {{ r.sinFase }} esperan saber en qué conteo van}) }@if (r.esperando > 0) { · <b>{{ r.esperando }}</b> esperan que digas qué producto o en qué unidad contaste: ésas NO suben solas }@if (r.sinNombre > 0) { · <b>{{ r.sinNombre }}</b> anotada(s) sin nombre: el supervisor les pone nombre }@if (r.rechazadas > 0) { · el sistema no aceptó <b>{{ r.rechazadas }}</b> (abajo, con su motivo) }@if (r.reemplazadas > 0) { · <b>{{ r.reemplazadas }}</b> reemplazadas por una más nueva (no se mandan) }.</span>
+                <span><i class="pi pi-exclamation-triangle" aria-hidden="true"></i> <b>{{ r.total }}</b> captura(s) guardadas en este equipo@if (r.pendientes > 0) { · <b>{{ r.pendientes }}</b> sin subir todavía (se suben solas al haber señal@if (r.sinFase > 0) {; {{ r.sinFase }} esperan saber en qué conteo van}) }@if (r.esperando > 0) { · <b>{{ r.esperando }}</b> esperan que digas qué producto o en qué unidad contaste: ésas NO suben solas }@if (r.sinNombre > 0) { · <b>{{ r.sinNombre }}</b> anotada(s) sin nombre: el supervisor les pone nombre }@if (r.rechazadas > 0) { · el sistema no aceptó <b>{{ r.rechazadas }}</b> (abajo, con su motivo) }@if (r.enServidor) { · <b>{{ r.enServidor }}</b> ya están en el servidor: las resuelve tu supervisor }@if (r.reemplazadas > 0) { · <b>{{ r.reemplazadas }}</b> reemplazadas por una más nueva (no se mandan) }.</span>
                 <!--
                   [ICR.M43] CRUCE 1 del protocolo de auditoria: toda cifra publicada se tiene
                   que poder RECORRER. Publicaba «3 sin subir» y no habia forma de llegar a
@@ -319,6 +319,23 @@ interface CandidatoDeBusqueda {
               }
             }
           </div>
+        }
+        <!-- [ICR.8E.1] Lo que el servidor no aceptó pero guardó: nada se queda sólo en el teléfono y no hay nada que hacer aquí. -->
+        @if ((enElServidor().length || descartadasPorSupervisor().length) && !capturandoConEncabezado()) {
+          <details class="ic-net ic-en-servidor">
+            <summary>
+              @if (enElServidor().length) { <b>{{ enElServidor().length }}</b> {{ enElServidor().length === 1 ? 'captura ya está en el servidor: la resuelve' : 'capturas ya están en el servidor: las resuelve' }} tu supervisor. Sigue contando. }
+              @if (descartadasPorSupervisor().length) { Se {{ descartadasPorSupervisor().length === 1 ? 'descartó' : 'descartaron' }} <b>{{ descartadasPorSupervisor().length }}</b>. }
+            </summary>
+            <ul class="ic-discarded-list">
+              @for (d of enElServidor(); track d.scan_uuid) {
+                <li><b>{{ d.quantity }}</b> · {{ d.nombre || d.barcode || 'producto sin identificar en este equipo' }} <small>{{ d.motivo_descarte }}</small></li>
+              }
+              @for (d of descartadasPorSupervisor(); track d.scan_uuid) {
+                <li><b>{{ d.quantity }}</b> · {{ d.nombre || d.barcode || 'producto sin identificar en este equipo' }} <small>{{ d.motivo_descarte }}</small></li>
+              }
+            </ul>
+          </details>
         }
         <!-- [ICR.R4b] (D37) Capturas de otra persona en este teléfono: esperan a que esa persona vuelva a entrar aquí. -->
         @if (offline.deOtraPersona() > 0) {
@@ -574,9 +591,9 @@ interface CandidatoDeBusqueda {
             } @else if (offline.pending() > 0) {
               <!-- [ICR.M51] Lo que sube solo pide ESPERAR; lo ambiguo pide CONTESTAR. Son dos frases. -->
               <p>Faltan <b>{{ offline.pending() }}</b> escaneos por subir. No cierres la app ni te vayas hasta que llegue a cero.</p>
-            } @else if (rechazadas().length) {
+            } @else if (rechazadasDelServidor().length) {
               <!-- [ICR.T0] Rechazadas: no estan perdidas, pero tampoco en el folio. Se dice cuantas y que hacer. -->
-              <p>El sistema no aceptó <b>{{ rechazadas().length }}</b> capturas y todavía no entran al folio. Se reintentan solas; si no suben, toca «Reenviar» arriba o avisa al supervisor antes de irte.</p>
+              <p>El sistema no aceptó <b>{{ rechazadasDelServidor().length }}</b> capturas y todavía no entran al folio. Se reintentan solas; si no suben, toca «Reenviar» arriba o avisa al supervisor antes de irte.</p>
             } @else if (discarded().length) {
               <p>Tu conteo subió, pero <b>{{ discarded().length }}</b> escaneos quedaron rechazados y no entraron al folio. Avisa al supervisor antes de irte.</p>
             } @else {
@@ -1550,6 +1567,8 @@ interface CandidatoDeBusqueda {
     @media (prefers-reduced-motion: reduce) { .ic-avance-fill { transition: none; } }
 
     /* Banner de red (offline-first): conteos a salvo en la cola; cero pérdida. */
+    .ic-net.ic-en-servidor { display: block; background: var(--overlay-hover); color: var(--text-main); }
+    .ic-en-servidor summary { min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: .3rem; cursor: pointer; }
     .ic-net { display: flex; align-items: center; gap: .4rem; padding: .5rem .8rem; margin-bottom: 1rem; border-radius: var(--r-md, 12px); font-size: .8rem; font-weight: 600; background: var(--warn-soft-bg, #fef3c7); color: var(--warn-soft-fg, #92400e); flex-wrap: wrap; }
     /* [ICR.M40] Reintentar la descarga: 44px, se aprieta de pie. */
     .ic-cat-reintentar { min-height: 44px; flex: none; margin-left: auto; }
@@ -2031,9 +2050,13 @@ export class ComercialInventoryCountComponent {
   readonly rechazadas = signal<CapturaConNombre[]>([]);
   readonly reenviando = signal(false);
   /** `[ICR.T0]` Las rechazadas que se reintentan solas (las `solo_manual` sólo salen a mano). */
-  readonly rechazadasAutomaticas = computed(() => this.rechazadas().filter((r) => !r.solo_manual).length);
+  readonly rechazadasAutomaticas = computed(() => this.rechazadas().filter((r) => !r.solo_manual && !r.guardada_para_supervisor).length);
   /** `[ICR.T0]` Lo que de verdad rechazó el servidor (sin las reemplazadas, que no son rechazo). */
-  readonly rechazadasDelServidor = computed(() => this.rechazadas().filter((r) => r.solo_manual !== 'reemplazada'));
+  readonly rechazadasDelServidor = computed(() => this.rechazadas().filter((r) => r.solo_manual !== 'reemplazada' && !r.guardada_para_supervisor));
+  /** `[ICR.8E.1]` Las que el servidor no aceptó pero SÍ guardó: las resuelve el supervisor; aquí no hay nada que hacer. */
+  readonly enElServidor = computed(() => this.rechazadas().filter((r) => r.solo_manual !== 'reemplazada' && !!r.guardada_para_supervisor));
+  /** `[ICR.8E.1]` Las que el supervisor descartó: resueltas, con su motivo. */
+  readonly descartadasPorSupervisor = signal<CapturaConNombre[]>([]);
   /** `[ICR.13+13.O5]` (cuarta revisión a ciegas) La fila es un «Deshacer» que el servidor no ha aplicado, no una captura. */
   esDeshacer(d: unknown): boolean {
     return !!(d as { undo_of?: string | null } | null)?.undo_of;
@@ -2692,6 +2715,7 @@ export class ComercialInventoryCountComponent {
     sinFase: number;
     /** `[ICR.T0]` Las que el servidor rechazó. Ni «subidas» ni «se suben solas». */
     rechazadas: number;
+    enServidor?: number;
     /** `[ICR.T0]` No se mandan: hay una más nueva del mismo producto. */
     reemplazadas: number;
     subidas: number;
@@ -3425,8 +3449,11 @@ export class ComercialInventoryCountComponent {
   /** Lo que el servidor no aceptó: el folio cerrado (`discarded`) y `[ICR.T0]` las rechazadas. */
   private refreshDiscarded() {
     const id = this.selectedFolioId();
-    if (!id) { this.discarded.set([]); this.rechazadas.set([]); return; }
-    this.offline.discardedFor(id).then((d) => this.discarded.set(d)).catch(() => { /* best-effort */ });
+    if (!id) { this.discarded.set([]); this.descartadasPorSupervisor.set([]); this.rechazadas.set([]); return; }
+    this.offline.discardedFor(id).then((d) => {
+      this.discarded.set(d.filter((x) => !x.descartada_por_supervisor));
+      this.descartadasPorSupervisor.set(d.filter((x) => !!x.descartada_por_supervisor));
+    }).catch(() => { /* best-effort */ });
     this.offline.rechazadasFor(id).then((r) => this.rechazadas.set(r)).catch(() => { /* best-effort */ });
   }
 
