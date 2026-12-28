@@ -134,7 +134,18 @@ metadata:
   namespace: prod
   labels: { app: api, singleton: "false", migracion: migrado }
 spec:
-  replicas: 2             # lo que en Compose eran `api` + `api2`, copiados a mano
+  # ⛔⛔ CUATRO, Y NO ES CAPACIDAD: ES REPARTO DE WEBSOCKETS. Una conexión de socket dura
+  # horas, así que no se reequilibra sola: queda pegada a la réplica que la aceptó. Cuando
+  # esa réplica muere, TODAS sus conexiones saltan en bloque a la que queda, la hinchan y la
+  # matan — y el ciclo se alimenta solo.
+  # *Cifra: el 28-dic-2026, con dos réplicas, una tenía 319 conexiones TCP y 2,346 MiB, la
+  # otra 13 conexiones y 425 MiB. A ~6 MiB por conexión eso son ~1.9 GB, casi todo FUERA del
+  # heap de V8 (`RssAnon` 1,912 MB con el heap topado en 1024), que es por qué ningún ajuste
+  # del heap lo arreglaba. Cinco OOMKilled en una mañana.*
+  # Con cuatro, las ~330 conexiones quedan en ~80 por réplica: ~500 MiB, lejos del techo.
+  # ⚠️ Cada réplica abre su propio pozo contra `pg-prod` (200 conexiones en total): si esto
+  # sube más, medí `pg_stat_activity` ANTES.
+  replicas: 4             # lo que en Compose eran `api` + `api2`, copiados a mano
   # ⛔⛔ `[CG.102]` **ACÁ NO HABÍA NADA, Y POR ESO UN DESPLIEGUE CORTA TRANSACCIONES.**
   #
   # Edgar, 2026-10-13: *"ayer no se permitió cerrar una transacción porque se estaba haciendo un
@@ -204,18 +215,17 @@ spec:
           env:
             - { name: TZ,             value: America/Mexico_City }
             - { name: NODE_ENV,       value: production }
-            # ⛔ EL TECHO DE NODE, QUE FALTABA. Sin esta variable Node mira la memoria del HOST
-            # (28 GB) y deja crecer su heap sin apurarse a recoger basura, hasta pasarse del
-            # `limits.memory` del contenedor — y entonces el kernel lo mata (exit 137).
-            # *Cifra: el 28-dic-2026 los dos pods murieron OOMKilled 5 veces en una mañana, uno
-            # cada ~25 min, y cada muerte corta las peticiones en vuelo de las tiendas.*
-            # ⚠️⚠️ EL TECHO NO ES EL LÍMITE: `--max-old-space-size` sólo acota el HEAP, y el
-            # contenedor carga además ~350 MiB fuera de él (buffers, código nativo, pilas). El
-            # primer intento puso 1536 contra un límite de 2 Gi y NO alcanzó: el pod llegó a
-            # 1872 MiB de 2048 y volvió a morir. Por eso el límite subió a 3 Gi y el heap a 2048,
-            # que deja ~700 MiB de margen real. ⛔ Los dos números se mueven JUNTOS o mienten:
-            # subir el límite sin subir el heap desperdicia la RAM, y al revés vuelve a matar.
-            - { name: NODE_OPTIONS,   value: "--max-old-space-size=2048" }
+            # ⛔⛔ EL TECHO DEL HEAP SE PONE ACÁ, Y *NO* CON `NODE_OPTIONS`. `start.sh` hace
+            #     export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=${NODE_MAX_OLD_SPACE_MB:-1024}"
+            # o sea ANEXA el suyo al final, y Node obedece al ÚLTIMO `--max-old-space-size` que
+            # ve. Un valor puesto en `NODE_OPTIONS` desde acá queda INERTE y encima engaña a
+            # quien lo lea. *Cifra: el 28-dic-2026 se perdió una hora persiguiendo ese número;
+            # el arranque decía `NODE_OPTIONS=--max-old-space-size=2048 --max-old-space-size=1024`
+            # y el heap real eran 1024 todo el tiempo.*
+            # 768 MiB contra un `limits.memory` de 1536: la mitad para el heap de V8 y la otra
+            # mitad para lo que vive FUERA de él, que en esta API es lo que pesa — los buffers
+            # de los WebSockets (ver el comentario de `replicas`, arriba).
+            - { name: NODE_MAX_OLD_SPACE_MB, value: "768" }
             - { name: REDIS_URL,      value: "redis://redis:6379" }
             - { name: AGENTE_URL,     value: "http://agente:8080" }
             - { name: PORT,           value: "10000" }
@@ -240,5 +250,7 @@ spec:
             failureThreshold: 5
           resources:
             requests: { memory: "384Mi", cpu: "200m" }
-            # ⚠️ 2 Gi no alcanzaba: ver NODE_OPTIONS arriba. Si tocás este número, tocá aquél.
-            limits:   { memory: "3Gi" }
+            # ⚠️ Con cuatro réplicas cada una carga ~80 conexiones (~500 MiB), así que 1.5 Gi
+            # deja el doble de margen. Y el total comprometido NO sube: 4 × 1536 = 2 × 3 Gi.
+            # Si tocás este número, tocá `NODE_MAX_OLD_SPACE_MB` arriba — van juntos.
+            limits:   { memory: "1536Mi" }
