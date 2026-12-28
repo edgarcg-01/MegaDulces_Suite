@@ -366,6 +366,30 @@ sin nombres ni cuentas):
 - **Calendario:** la semana trae 15 archivos, más que el tope de 10 partes por pago. Con D20, un pago por archivo, el
   tope no estorba.
 
+**R0 (`NE.5.0`), semana 2 de 4: el pago del jueves 24-dic, medido el 24 y el 27-dic** (prod en sólo lectura, el mismo
+clúster; los layouts se leyeron sólo en la máquina de Francisco y a la base viajó archivo, Id e importe):
+
+- **Archivo contra banco: 15 de 15.** Todas las salidas son del 24 y por la suma exacta de su archivo (control +$1: 0);
+  ninguna salida de nómina quedó sin archivo. Los tres estados de cuenta ya estaban cargados al 24 esa tarde, sin
+  abonos de devolución.
+- **Renglón contra neto timbrado: 212 de 212** (control +$1: 7 de 212). El Id que traen los layouts de Banorte y
+  Santander **no es el código de NomiPAQ** (0 de 201 renglones con Id): la liga con la persona sigue saliendo sólo del
+  importe. De 220 personas timbradas, 8 no salieron en un layout. Ninguna casa con los 3 cheques que se cobraron en
+  Santander ese día, y Kepler todavía no tenía cheques de nómina de esa semana: cheque sin cobrar o efectivo, NO MEDIDO.
+- **D10, medido: el cálculo llega a prod casi un día antes del timbre.** La tabla del periodo abierto pasó de vacía a
+  miles de renglones el 23 por la tarde y se recalculó el 24 por la mañana. Contabilidad capturó los gastos de nómina en
+  Kepler el 24 sobre ese cálculo (Francisco confirmó que la semana sólo estaba calculada); el timbre llegó a la copia
+  cerca de las 2:30 p. m., los layouts se guardaron después y la semana quedó afectada por la tarde, con 230 personas.
+  **Lo que falta para cumplir la condición de D10:** en `contpaqi_ods` no hay vista sobre esa tabla (la de movimientos
+  lee sólo lo afectado) y el rol de lectura no puede abrir `contpaqi_nom`, así que el contenido del cálculo **no se ha
+  cotejado** contra lo pagado. Esa vista mínima es la pieza de C0 de R3, y R3 sigue cerrada.
+- **10 personas afectadas sin recibo**, otra vez (230 contra 220; la semana 51, 226 contra 216), repartidas en nueve
+  departamentos.
+- ⚠️ **El timbre de la semana 52 llegó sólo a uno de los dos repositorios, y no al que lee el código.** El vigente
+  (`REPO_NOMINA_VIGENTE`, del que leen la lista de cheques, el costo de nómina y la caja de ahorro) no recibía nada
+  desde la noche del 20-dic; la semana 51 le llegó día y medio tarde. Se mide el 28-dic: si sigue sin llegar, esas
+  pantallas no ven la semana 52.
+
 **Tomada por Claude (técnica, D12):** la carga inicial de cuentas es una acción de la Suite —RH sube el layout de
 una semana y se crean las solicitudes— y no un script. Así no se escribe por fuera del sistema (regla 11), el rol de
 lectura de la laptop no estorba y el Excel con cuentas nunca pasa por el repo ni por una máquina de desarrollo.
@@ -497,15 +521,16 @@ que el destino del dinero podía contradecir una decisión firmada. Lo que cambi
 
 | | Decisión | Recomendación | De quién | Estado |
 |---|---|---|---|---|
-| D29 | Qué pasa si cambia la persona a la que apunta un código de nómina después de confirmar su cuenta | Hoy «Nómina sin persona» puede reasignar un código a otra persona con una nota; con R1 eso mandaría el pago a la cuenta de otra persona sin que Dirección lo vea. Recomendación: cada versión confirmada guarda los códigos que Dirección vio ligados; si después cambia la liga de uno, ese código queda detenido en la semana hasta que Dirección lo vuelva a confirmar | Edgar | ⬜ |
-| D30 | La lista de cheques (`[NE.3.3]`) con la fuente nueva | Hay tres caminos que escriben la lista: agregar, cerrar y, sin que lo diga su nombre, confirmar un cheque de alta reciente (`decide()`). Recomendación: la lista sólo se lee de la fuente nueva; agregar y cerrar se mudan a «Cuentas de nómina» como solicitudes, con la llave nueva y no con la de cheques; el alta reciente sólo se propone si la persona no tiene banco confirmado; y confirmar el cheque de la semana ya no abre una vigencia. La decisión semanal no cambia | Edgar | ⬜ |
-| D31 | Quién escribe el puente | La función que guarda los empates por nombre (`registra()`) sólo existe en la API: ninguna pantalla ni tarea la llama, y por eso hay 0 alias. Recomendación: un botón en «Nómina sin persona» («Guardar las que ligan por nombre», con su conteo) o una tarea diaria. Llamarla a mano sería intervenir por fuera del sistema (regla 11) | Edgar | ⬜ |
-| D32 | Quién puede solicitar y confirmar una cuenta | Llaves repartidas sólo a las personas de D25. Las rutas de cuentas no admiten modo god, ni siquiera la llave maestra, porque mueven dinero. Nadie confirma un cambio de su propia cuenta. Lo que queda: una persona con dos usuarios podría pedir con uno y confirmar con el otro; se cubre repartiendo las llaves por nombre y revisando quién las tiene | Edgar | ⬜ |
+| D29 | Qué pasa si cambia la persona a la que apunta un código de nómina después de confirmar su cuenta | Hoy «Nómina sin persona» puede reasignar un código a otra persona con una nota; con R1 eso mandaría el pago a la cuenta de otra persona sin que Dirección lo vea. Recomendación: cada versión confirmada guarda los códigos que Dirección vio ligados; si después cambia la liga de uno, ese código queda detenido en la semana hasta que Dirección lo vuelva a confirmar | Edgar | ◐ **Francisco la propone, 2026-12-27**, tal como se recomendó. Falta la firma de Edgar |
+| D30 | La lista de cheques (`[NE.3.3]`) con la fuente nueva | Hay tres caminos que escriben la lista: agregar, cerrar y, sin que lo diga su nombre, confirmar un cheque de alta reciente (`decide()`). Recomendación: la lista sólo se lee de la fuente nueva; agregar y cerrar se mudan a «Cuentas de nómina» como solicitudes, con la llave nueva y no con la de cheques; el alta reciente sólo se propone si la persona no tiene banco confirmado; y confirmar el cheque de la semana ya no abre una vigencia. La decisión semanal no cambia | Edgar | ◐ **Francisco la propone, 2026-12-27**, tal como se recomendó. Falta la firma de Edgar |
+| D31 | Quién escribe el puente | La función que guarda los empates por nombre (`registra()`) sólo existe en la API: ninguna pantalla ni tarea la llama, y por eso hay 0 alias. Recomendación: un botón en «Nómina sin persona» («Guardar las que ligan por nombre», con su conteo) o una tarea diaria. Llamarla a mano sería intervenir por fuera del sistema (regla 11) | Edgar | ◐ **Francisco la propone, 2026-12-27**, tal como se recomendó. Falta la firma de Edgar |
+| D32 | Quién puede solicitar y confirmar una cuenta | Llaves repartidas sólo a las personas de D25. Las rutas de cuentas no admiten modo god, ni siquiera la llave maestra, porque mueven dinero. Nadie confirma un cambio de su propia cuenta. Lo que queda: una persona con dos usuarios podría pedir con uno y confirmar con el otro; se cubre repartiendo las llaves por nombre y revisando quién las tiene | Edgar | ◐ **Francisco la propone, 2026-12-27**, tal como se recomendó. Falta la firma de Edgar |
 
-**Aviso para Edgar, NO MEDIDO todavía:** los periodos de nómina de la Suite exigen que el pago caiga en viernes (la
-tabla de periodos lo frena y la prenómina se pide por su viernes), y el pago de la semana 52 es el jueves 24-dic. Si
-NomiPAQ registra el 24 como fecha de pago, la sincronización de periodos rechazará esa semana. La medición de D10
-del 23 y del 24-dic lee esa fecha y lo dirá.
+**Aviso para Edgar, medido el 2026-12-24:** los periodos de nómina de la Suite exigen que el pago caiga en viernes (la
+tabla de periodos lo frena y la prenómina se pide por su viernes). El banco pagó la semana 52 el jueves 24-dic, pero
+NomiPAQ la registró con fecha de pago del viernes 25, el fin del periodo: esta vez la sincronización no la rechaza. Lo
+que queda es un día de diferencia entre la salida del banco y la fecha de pago de NomiPAQ, que el cuadre de R2 y R4
+tiene que tolerar.
 
 ## 1. Qué problema resuelve
 
@@ -685,6 +710,7 @@ no se publica en ninguna pantalla general.
 | 2026-12-21 | **R0 de `[NE.5]`, semana 1 (pago del 18-dic)**: 15 de 15 archivos casan con su salida del banco y 209 de 209 renglones con un neto timbrado; el cálculo previo al timbre llega a prod, pero falta medir si llega antes del pago; el puente de personas está en 0 alias. Francisco contesta D23 a D25 | Claude |
 | 2026-12-21 | **Las pantallas de cada papel de `[NE.5]`**: cuatro fichas (RH arma la semana y lleva las cuentas, Dirección decide en su bandeja, Egresos trabaja en el Calendario que ya usa) y D26 a D28, que propone Francisco y firma Edgar. Maqueta privada con datos inventados | Francisco · Claude |
 | 2026-12-21 | **Plan técnico de R1 de `[NE.5]` criticado por Codex** (sólo lectura) y comprobado por Claude en el código: cambia la máquina de estados, la confirmación repetida, el origen de cada versión, la prueba y la carga única; quedan D29 a D32 para Edgar, porque tocan el puente, la lista de cheques y el modo god | Claude · Codex |
+| 2026-12-27 | **R0 de `[NE.5]`, semana 2 (pago del 24-dic)**: 15 de 15 archivos casan con su salida del banco y 212 de 212 renglones con un neto timbrado. D10 medido: el cálculo llega casi un día antes del timbre, pero no hay vista para leerlo y su contenido no se ha cotejado. El timbre llegó sólo al repositorio que el código no lee. NomiPAQ fechó el pago el viernes 25, así que la regla del viernes no lo frenó. Francisco propone D29 a D32 tal como se recomendó | Francisco · Claude |
 
 ---
 
