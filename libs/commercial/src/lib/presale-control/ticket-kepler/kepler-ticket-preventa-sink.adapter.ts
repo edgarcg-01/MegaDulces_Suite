@@ -69,6 +69,9 @@ export interface KeplerTicketEscrito {
   folioDigital: string;
   factura: string;
   total: number;
+  /** `[MCP.88]` Los impuestos que se escribieron en el ticket (`kdm1.c14`/`c15`), para el papel del cliente. */
+  iva?: number;
+  ieps?: number;
   tablaPoliza: string;
   poliza: number;
 }
@@ -476,7 +479,7 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
         estado: 'escrito',
         kepler: {
           sucursal: e.sucursal, caja: e.caja, ticket: fT.valor.folio, folioDigital, factura: fF.valor.folio,
-          total: plan.totales.total, tablaPoliza: pf.plan.tablaPoliza, poliza: prep.poliza,
+          total: plan.totales.total, iva: plan.totales.iva, ieps: plan.totales.ieps, tablaPoliza: pf.plan.tablaPoliza, poliza: prep.poliza,
         },
       };
     } catch (err) {

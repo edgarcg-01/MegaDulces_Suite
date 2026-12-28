@@ -6,8 +6,9 @@ import type { PresaleKeplerPaymentMethod, PresaleKeplerTicketPreview } from '@me
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { TicketDelPedidoComponent } from './ticket-del-pedido.component';
-import { PAPEL_DEL_COBRO, ticketDeLoCobrado } from './ticket-de-lo-cobrado';
-import { imprimirPapelExtra, imprimirTicketVenta, type PapelExtra, type TicketVenta } from '../../comercial/ticket-venta';
+import { ticketDeLoCobrado } from './ticket-de-lo-cobrado';
+import { imprimirTicketDelCobro } from './ticket-cobro-b';
+import { imprimirPapelExtra, type PapelExtra, type TicketVenta } from '../../comercial/ticket-venta';
 import { todayMx } from '../../../core/utils/mx-date';
 import { AlmacenPreventaService } from '../almacen-preventa.service';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -419,7 +420,7 @@ export class CobrarKeplerComponent {
   /** `[MCP.52]` R2. Un fallo al imprimir no toca el cobro: ya quedó, y la pantalla lo sigue diciendo. */
   imprimirPapel(t: TicketVenta, etiqueta: PapelExtra | null = null): void {
     let salio = false;
-    try { salio = imprimirTicketVenta(t, PAPEL_DEL_COBRO, etiqueta); } catch { salio = false; }
+    try { salio = imprimirTicketDelCobro(t, etiqueta); } catch { salio = false; }
     this.avisoPapel.set(salio ? null : 'Ya se cobró, pero el navegador no dejó imprimir el ticket. Permite la impresión para este sitio y toca «Imprimir otra vez el ticket».');
     // [MCP.69] El papel se lleva el foco y al quitarse (1.5 s) lo deja en la nada: se le regresa al resultado.
     if (salio) setTimeout(() => this.regresarFoco(), 1800);
@@ -473,6 +474,8 @@ export class CobrarKeplerComponent {
     // Lo que la cajera confirmó, antes de que nada lo refresque: con eso se imprime.
     const confirmado = this.previa();
     const cliente = this.cliente();
+    // [MCP.88] Con qué pagó, para el papel.
+    const pago = this.medios.find((m) => m.valor === medio)?.etiqueta ?? null;
     // [MCP.77.4] La etiqueta se toma al mandar el cobro: desde aquí es de este cobro, salga como salga.
     const etiqueta = this.etiqueta();
     if (etiqueta) this.etiquetaTomada.emit();
@@ -483,7 +486,7 @@ export class CobrarKeplerComponent {
       next: (r) => {
         this.cobrando.set(false);
         if (this.cerrado || id !== this.orderId()) {
-          const t = r.status === 'escrito' && confirmado ? ticketDeLoCobrado(confirmado, r, cliente, todayMx()) : null;
+          const t = r.status === 'escrito' && confirmado ? ticketDeLoCobrado(confirmado, r, cliente, todayMx(), pago) : null;
           if (t) this.imprimirPapel(t, etiqueta);
           else sola();
           return;
@@ -492,7 +495,7 @@ export class CobrarKeplerComponent {
         this.folioCobrado.set(r.status === 'escrito' || r.status === 'ya_estaba' ? r.folio_digital : null);
         this.resultado.set(res);
         if (r.status === 'escrito' && confirmado) {
-          const papel = ticketDeLoCobrado(confirmado, r, cliente, todayMx());
+          const papel = ticketDeLoCobrado(confirmado, r, cliente, todayMx(), pago);
           this.papel.set(papel);
           if (papel) this.imprimirPapel(papel, etiqueta);
           else { sola(); this.avisoPapel.set('No se imprimió el ticket: el total que quedó en Kepler no es el de esta pantalla. Reimprímelo desde Kepler y avisa a Sistemas.'); }

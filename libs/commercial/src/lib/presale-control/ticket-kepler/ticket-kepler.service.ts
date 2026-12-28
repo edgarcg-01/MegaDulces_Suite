@@ -288,7 +288,9 @@ export class TicketKeplerService {
     this.logger.log(`[MCP.40] ${t(r.fila['code'])}: ${w.kepler.folioDigital} + UD1201-${w.kepler.factura} escritos y ligados por ${userId} · pago: ${medio}${pesados.length ? ` · granel pesado: ${pesados.join(', ')}` : ''}`);
     return {
       status: 'escrito', order_id: orderId, folio_digital: w.kepler.folioDigital, invoice: `UD1201-${w.kepler.factura}`,
-      total_with_taxes: w.kepler.total, journal_entry: w.kepler.poliza, journal_table: w.kepler.tablaPoliza,
+      total_with_taxes: w.kepler.total,
+      ...(w.kepler.iva != null && w.kepler.ieps != null ? { vat_total: w.kepler.iva, excise_total: w.kepler.ieps } : {}),
+      journal_entry: w.kepler.poliza, journal_table: w.kepler.tablaPoliza,
     };
   }
 

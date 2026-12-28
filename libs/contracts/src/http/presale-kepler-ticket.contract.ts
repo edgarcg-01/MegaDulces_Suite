@@ -90,6 +90,9 @@ export type PresaleKeplerTicketResponse =
     /** La factura no fiscal (`UD1201-…`). */
     invoice: string;
     total_with_taxes: number;
+    /** `[MCP.88]` IVA e IEPS incluidos en el total, tal como quedaron en el ticket. Opcionales: un servidor anterior no los manda. */
+    vat_total?: number;
+    excise_total?: number;
     /** La póliza de diario y su tabla del mes. */
     journal_entry: number;
     journal_table: string;

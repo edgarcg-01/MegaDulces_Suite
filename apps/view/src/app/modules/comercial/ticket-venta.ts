@@ -558,7 +558,12 @@ export function imprimirPapelExtra(p: PapelExtra): boolean {
   return imprimirEnRollo('Etiqueta', '', p);
 }
 
-function imprimirEnRollo(titulo: string, cuerpo: string, extra: PapelExtra | null): boolean {
+/** `[MCP.88]` Un cuerpo ya armado en HTML (escapado por quien lo arma), con sus reglas, en la misma hoja de 80 mm. */
+export function cuerpoEnRollo(titulo: string, cuerpo: string, css: string, despues: PapelExtra | null = null): boolean {
+  return imprimirEnRollo(titulo, cuerpo, despues, css);
+}
+
+function imprimirEnRollo(titulo: string, cuerpo: string, extra: PapelExtra | null, css = ''): boolean {
   const marco = document.createElement('iframe');
   marco.setAttribute('aria-hidden', 'true');
   marco.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
@@ -583,6 +588,7 @@ function imprimirEnRollo(titulo: string, cuerpo: string, extra: PapelExtra | nul
   /* La etiqueta trae su ancho (72 mm con su propio margen): se saca del margen del ticket para que quede donde sale sola. */
   .papel-extra { margin: -3mm -4mm 0; }
   .papel-extra.tras-ticket { break-before: page; page-break-before: always; margin-top: 0; }
+  ${css}
   ${extra ? extra.css : ''}
 </style></head><body>${cuerpo}${extra ? `<div class="papel-extra${cuerpo ? ' tras-ticket' : ''}">${extra.html}</div>` : ''}</body></html>`);
   doc.close();
