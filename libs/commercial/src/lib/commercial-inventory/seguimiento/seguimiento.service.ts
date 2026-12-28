@@ -38,6 +38,7 @@ import {
   type Veredicto,
 } from './seguimiento';
 import { candado13 } from '../trece-mas-trece/reconciliador';
+import { InventoryMonitorGateway } from '../inventory-monitor.gateway';
 import { AjusteKeplerService } from '../ajuste-kepler/ajuste-kepler.service';
 import { designarPersonas, ErrorDelSeguimiento, sembrarSeguimiento, terminarSiToca as terminarLaListaSiToca, type Designacion, type Siembra } from './seguimiento.db';
 import { capturaEnBase, leerCaptura } from './captura';
@@ -287,7 +288,28 @@ export class SeguimientoService {
     private readonly tk: TenantKnexService,
     private readonly tenantCtx: TenantContextService,
     @Optional() private readonly ajuste?: AjusteKeplerService,
+    @Optional() private readonly monitor?: InventoryMonitorGateway,
   ) {}
+
+  /**
+   * `[ICR.SEG.16]` **Avisar que un producto cambió de mano** (R2, 2026-12-28), para que nadie camine hasta uno que
+   * otra persona ya está contando.
+   *
+   * ⛔ **Nunca tira la escritura.** Va fuera de la transacción y con su propio `try`: el aviso es una comodidad, y
+   * un socket caído no puede hacer que se pierda un recuento que la persona ya capturó. Si no sale, la pantalla se
+   * entera igual la próxima vez que pida la lista.
+   */
+  private avisar(countId: string, taskId: string, state: 'tomada' | 'hecha' | 'libre', byName: string | null): void {
+    try {
+      const tenantId = this.tenantCtx.get()?.tenantId;
+      if (!tenantId || !this.monitor) return;
+      this.monitor.emitFollowUpEvent(tenantId, countId, {
+        type: 'followup', count_id: countId, task_id: taskId, state, by_name: byName, at: new Date().toISOString(),
+      });
+    } catch (e) {
+      this.logger.warn(`[ICR.SEG.16] no se pudo avisar del producto ${taskId}: ${(e as Error).message}`);
+    }
+  }
 
   private userId(): string {
     const uid = this.tenantCtx.get()?.userId;
@@ -843,7 +865,9 @@ export class SeguimientoService {
       });
       if (kepler === null) this.logger.warn(`[ICR.SEG.3] tarea ${t.id}: contada sin leer Kepler; su rectificación queda NO MEDIDA.`);
       const despues = await this.terminarSiToca(trx, t.count_id, uid);
-      return this.respuesta(trx, uid, t.id, cantidad, captura.unidad, captura.factor, false, despues);
+      const r = await this.respuesta(trx, uid, t.id, cantidad, captura.unidad, captura.factor, false, despues);
+      this.avisar(t.count_id, t.id, 'hecha', (await this.nombres(trx, [uid])).get(uid) ?? null);
+      return r;
     });
   }
 
@@ -993,7 +1017,10 @@ export class SeguimientoService {
       const ruta = await this.recorridoDe(trx, uid);
       if (terminoElRecorrido(ruta.steps, new Set(ruta.tasks.filter((x) => x.unit_base).map((x) => x.task_id))))
         await this.cerrarLasCompletas(trx, { uid }, uid);
-      return this.respuestaDeParada(trx, uid, t, bin?.code ?? null, captura.cantidad, captura.unidad, captura.factor, false);
+      const r = await this.respuestaDeParada(trx, uid, t, bin?.code ?? null, captura.cantidad, captura.unidad, captura.factor, false);
+      // `[ICR.SEG.16]` Una parada no cierra el producto (DS19): sigue apartado hasta que termine el recorrido.
+      this.avisar(t.count_id, t.id, r.task.status === 'hecha' ? 'hecha' : 'tomada', (await this.nombres(trx, [uid])).get(uid) ?? null);
+      return r;
     });
   }
 
@@ -1184,7 +1211,9 @@ export class SeguimientoService {
       const h = (await trx(SEG).where({ count_id: t.count_id }).forUpdate().first('status', 'close_reason')) as { status: string; close_reason: string | null } | undefined;
       if (!h || h.status !== 'abierta') throw conflicto('LISTA_TERMINADA', h?.close_reason === 'vencio_el_plazo' ? 'La lista venció: ya no se cuenta.' : 'La lista ya terminó.');
       await this.tomarLaTarea(trx, taskId, uid, t.warehouse_id);
-      return this.tareasDe(trx, uid);
+      const mias = await this.tareasDe(trx, uid);
+      this.avisar(t.count_id, taskId, 'tomada', (await this.nombres(trx, [uid])).get(uid) ?? null);
+      return mias;
     });
   }
 
