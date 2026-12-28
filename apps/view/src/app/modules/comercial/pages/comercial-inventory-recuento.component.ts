@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, ViewChild, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListener, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -8,16 +9,30 @@ import { ComercialService, type BuscadorProducto } from '../comercial.service';
 import { TreceMasTreceApi, type FolioDondeRecuento, type HacerRecuento13, type Siguiente13, type TareaCiega13 } from '../components/trece-mas-trece.api';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { CantidadContadaComponent } from '../components/cantidad-contada.component';
+import { ProductScanFieldComponent } from '../components/product-scan-field.component';
+import { SenalDeConteoService } from '../components/senal-de-conteo.service';
+import { bloquearRecargaAutomatica } from '../../../core/services/recarga-segura';
+import { PantallaEncendida } from '../../../shared/util/pantalla-encendida';
+import { camaraDisponible } from '@megadulces/ui-web';
 import { AuthService } from '../../../core/services/auth.service';
 import { CountFocusService } from '../../../core/services/count-focus.service';
 import type { HasUnsavedChanges } from '../../../core/guards/unsaved-changes.guard';
 import { esCeroTecleado, unidadParaEnviar } from '../components/cantidad-contada.logic';
 import {
   agregarVisto, avisoDeUnidad, cantidadEnPalabras, instruccion, noEsRepetido, paradas, leerCantidad, pregunta, preguntaDelVisto, quitarVisto, rotuloDeTarea, tareaRetirada, textoDeError,
-  avisoSinEquivalencia, sinTareasEnPalabras, textoDeHecho, unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
+  avisoSinEquivalencia, esperaLugar, otrasUnidadesDeLaTarea, recuentaConDecimales, sinTareasEnPalabras, textoDeHecho, unidadNativa, unidadesDeLaTarea, vistosParaEnviar,
   borrarRespuesta, guardarRespuesta, leerRespuesta, seGuardaYSeReintenta, textoDeLaGuardada,
-  type RespuestaGuardada, type VistoEnPantalla,
+  correccionEnPalabras, preguntaDelOtro, puedeSerOtro, unidadesDelElegido,
+  type OtroEnPantalla, type RespuestaGuardada, type VistoEnPantalla,
 } from './recuento-13.logic';
+import { cantidadQueSePregunta, nombreDeUnidad } from './conteo-niveles';
+import { agregarParte, cuentaDeLaMixta, siguienteUnidad, textoDePartes, type ParteDeLaMixta } from './conteo-mixta';
+import { teclaSinCampo } from './conteo-foco';
+import { agregarTecla, codigoEnLaCantidad, etiquetaDeLaTarea, revisionDeEtiqueta, revisionDelProducto, type Revision, type Tecla } from './recontar-escaneo';
+import { decimalesDeUnidad } from '@megadulces/contracts';
+
+/** «92,174 piezas»: con miles se ve de golpe que la cifra no puede ser. */
+const conMiles = (n: number, unidad: string | null | undefined): string => cantidadEnPalabras(n, unidad).replace(String(n), n.toLocaleString('es-MX'));
 
 /**
  * ⭐⭐ `[ICR.13+13.O6.C3]` **«Recontar»: el teléfono del recontador de fuera** (y del supervisor del folio, para el
@@ -38,7 +53,7 @@ import {
 @Component({
   selector: 'app-comercial-inventory-recuento',
   standalone: true,
-  imports: [FormsModule, ButtonModule, LoadStateComponent, FreshnessPillComponent, CantidadContadaComponent],
+  imports: [FormsModule, NgTemplateOutlet, ButtonModule, LoadStateComponent, FreshnessPillComponent, CantidadContadaComponent, ProductScanFieldComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="rc-page" (focusin)="acomodar()">
@@ -73,7 +88,19 @@ import {
         </div>
       } @else {
         @if (hecho(); as h) {
-          <p class="rc-hecho" role="status"><i class="pi pi-check" aria-hidden="true"></i> Listo: {{ h }}.</p>
+          <div class="rc-hecho-fila">
+            <p class="rc-hecho" role="status"><i class="pi pi-check" aria-hidden="true"></i> Listo: {{ h }}.</p>
+            @if (hechos().length > 1) {
+              <button type="button" class="rc-ver" [attr.aria-expanded]="verHechos()" aria-controls="rc-hechos" (click)="verHechos.set(!verHechos())">{{ verHechos() ? 'Ocultar' : 'Ver los ' + hechos().length }}</button>
+            }
+          </div>
+          @if (verHechos() && hechos().length > 1) {
+            <!-- [ICR.8E.22] Lo que esta persona mandó desde que abrió la pantalla. ⛔ Sin decir si coincidió. -->
+            <section class="rc-hechos" id="rc-hechos" aria-label="Lo que recontaste desde que abriste esta pantalla">
+              <p class="rc-hechos-et">Lo que recontaste desde que abriste esta pantalla</p>
+              <ol>@for (x of hechos(); track $index) { <li><b>{{ x.producto }}</b> · {{ x.texto }}</li> }</ol>
+            </section>
+          }
         }
         @if (retirada(); as a) {
           <p class="rc-aviso rc-aviso--atencion" role="status">{{ a }}</p>
@@ -98,8 +125,15 @@ import {
               }
             </div>
             @if (t.producto; as p) {
-              <h2 class="rc-producto">{{ p.nombre || 'Producto sin nombre' }}</h2>
-              @if (p.sku) { <p class="rc-sku">{{ p.sku }}</p> }
+              <div class="rc-prod-fila">
+                <div class="rc-prod-texto">
+                  <h2 class="rc-producto">{{ p.nombre || 'Producto sin nombre' }}</h2>
+                  @if (p.sku) { <p class="rc-sku">{{ p.sku }}</p> }
+                </div>
+                @if (hayCamara && !guardada() && !corrigiendo()) {
+                  <button type="button" class="rc-camara" aria-label="Revisar el producto con la cámara" (click)="abrirCamara()"><i class="pi pi-camera" aria-hidden="true"></i></button>
+                }
+              </div>
             } @else if (t.tipo !== 'barrido') {
               <h2 class="rc-producto">Nivel declarado vacío</h2>
             }
@@ -107,6 +141,16 @@ import {
             @if (noEsRepetido(t); as n) { <p class="rc-no-repetido">{{ n }}</p> }
             @if (aviso(t); as a) { <p class="rc-aviso rc-aviso--atencion" role="note">{{ a }}</p> }
           </section>
+
+          @if (revision(); as v) {
+            <!-- [ICR.8E.22] Lo que dijo el código leído: si es el producto (o el lugar) de esta tarea. Nunca se toma como cantidad. -->
+            <div class="rc-revision" [class.rc-revision--bien]="v.estado === 'bien'" [class.rc-revision--mal]="v.estado === 'mal'" role="status">
+              <p><i class="pi" [class.pi-check-circle]="v.estado === 'bien'" [class.pi-times-circle]="v.estado === 'mal'" [class.pi-question-circle]="v.estado === 'duda'" aria-hidden="true"></i> {{ v.texto }}</p>
+              @if (v.otro; as o) {
+                <button type="button" class="rc-es-otro" [disabled]="enviando()" (click)="corregirCon(o)">Aquí está ese producto</button>
+              }
+            </div>
+          }
 
           @if (guardada(); as g) {
             <!-- [ICR.R4c] (D39) Sin respuesta del servidor: la respuesta quedó guardada y se envía sola al volver la señal. -->
@@ -119,15 +163,62 @@ import {
               }
             </p>
           } @else {
-          @if (t.pide !== 'vistos') {
+          @if (corrigiendo()) {
+            <!-- [ICR.8E.19] Lo anotado aquí era de otro producto: cuál es y cuántas hay. Las dos cosas se mandan juntas. -->
+            <div class="rc-corregir" role="group" aria-labelledby="rc-corregir-et">
+              <div class="rc-elegido">
+                <p class="rc-campo-et" id="rc-corregir-et">¿Qué producto es el que sí está aquí?</p>
+                <button pButton type="button" [text]="true" size="small" severity="secondary" [disabled]="enviando()" (click)="cancelarOtro()"><span class="p-button-label">Cancelar</span></button>
+              </div>
+              @if (!elegido()) {
+                <ng-container [ngTemplateOutlet]="busca" />
+              } @else {
+                <ng-container [ngTemplateOutlet]="esteEs" />
+                @if (!unidadElegida()) { <p class="rc-aviso rc-aviso--atencion" role="note">No se pudo leer la unidad de este producto: pregúntale a tu supervisor antes de contar.</p> }
+                <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDelOtro(unidad() ?? unidadElegida())" [unidades]="unidades()" claseDelCampo="rc-num" [maximoDeBotones]="6" [nombreCompleto]="true"
+                                      [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null); confirmarCorreccion.set(null)"
+                                      [unidad]="unidad()" (unidadChange)="unidad.set($event); error.set(null); confirmarCorreccion.set(null)" (tecla)="alTeclear($event)" (listo)="listo()" [invalido]="!!errorCantidad()" describedBy="rc-error"
+                                      [admiteDecimales]="conDecimales()">
+                  @if (sinEquivalencia(); as a) { <p class="rc-aviso rc-aviso--atencion" role="note">{{ a }}</p> }
+                </app-cantidad-contada>
+              }
+            </div>
+          } @else if (t.pide !== 'vistos') {
             <!-- [ICR.R2a] La cantidad contada: la misma pieza que Contar, con la unidad en botones y su equivalente. -->
             <!-- [ICR.RD13] Todas las unidades (Edgar, 2026-12-21); la que no tiene equivalencia lo dice bajo el campo. -->
             <app-cantidad-contada class="rc-cantidad" [etiqueta]="preguntaDe(t, unidad())" [unidades]="unidades()" claseDelCampo="rc-num" [maximoDeBotones]="6" [nombreCompleto]="true"
-                                  [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null); confirmarNoHay.set(false)"
-                                  [unidad]="unidad()" (unidadChange)="unidad.set($event); error.set(null)" (listo)="listo()" [invalido]="!!errorCantidad()" describedBy="rc-error"
-                                  [conNoHay]="true" [noHayDeshabilitado]="enviando()" (noHay)="noHay()">
+                                  [cantidad]="cantidad()" (cantidadChange)="cantidad.set($event); error.set(null); confirmarNoHay.set(false); confirmarGrande.set(null)"
+                                  [unidad]="unidad()" (unidadChange)="unidad.set($event); error.set(null); confirmarGrande.set(null)" (tecla)="alTeclear($event)" (listo)="listo()" [cuentaAparte]="cuentaDeLaSuma()" [invalido]="!!errorCantidad()" describedBy="rc-error"
+                                  [admiteDecimales]="conDecimales()" [conOtra]="otras().length > 0" (unidadTocada)="otrasAbiertas.set(false)"
+                                  [conNoHay]="!otrasAbiertas() && !partes().length" [noHayDeshabilitado]="enviando()" (noHay)="noHay()">
+              <!-- [ICR.UM.2] Kilo, bulto y cubeta: a un toque, para no llenar de botones la fila de las que casi siempre se usan. -->
+              @if (otras().length) {
+                <button ccOtra type="button" class="rc-otra" [class.rc-otra--sel]="otrasAbiertas()" [attr.aria-expanded]="otrasAbiertas()" aria-label="Otra unidad"
+                        (click)="otrasAbiertas.set(!otrasAbiertas())"><i class="pi pi-ellipsis-h" aria-hidden="true"></i> Otra</button>
+              }
+              @if (otrasAbiertas()) {
+                <div class="rc-otras" role="group" aria-label="¿En qué otra unidad contaste?">
+                  @for (o of otras(); track o.unidad) {
+                    <button type="button" class="rc-otra" (click)="elegirOtra(o.unidad)">{{ nombreDeLaUnidad(o.unidad) }}</button>
+                  }
+                </div>
+              }
               @if (sinEquivalencia(); as a) { <p class="rc-aviso rc-aviso--atencion" role="note">{{ a }}</p> }
             </app-cantidad-contada>
+            @if (puedeSumar() || partes().length) {
+              <!-- [ICR.8E.22] «3 cajas + 5 piezas»: se suma aquí y viaja el total en la unidad del producto. -->
+              <div class="rc-suma">
+                @if (puedeSumar()) {
+                  <button type="button" class="rc-ver" (click)="agregarOtraUnidad()"><i class="pi pi-plus" aria-hidden="true"></i> Agregar otra unidad</button>
+                }
+                @if (partes().length) {
+                  <button type="button" class="rc-ver" (click)="quitarUltimaParte()">Quitar {{ textoDePartes(partes().slice(-1)) }}</button>
+                }
+              </div>
+            }
+            @if (puedeSerOtro(t)) {
+              <button type="button" class="rc-es-otro" [disabled]="enviando()" (click)="abrirOtro()"><i class="pi pi-sync" aria-hidden="true"></i> Es otro producto</button>
+            }
           } @else {
             <!-- Barrido: el nivel, el producto (el lector teclea su código aquí) y cuántas hay. -->
             <div class="rc-niveles" role="group" aria-label="Nivel del anaquel">
@@ -137,30 +228,13 @@ import {
               }
             </div>
             @if (!elegido()) {
-              <label class="rc-campo">
-                <span class="rc-campo-et">Código o nombre del producto</span>
-                <input #buscador type="text" inputmode="search" enterkeyhint="search" autocomplete="off" class="rc-texto"
-                       [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event); error.set(null)" (keydown.enter)="buscar()" />
-              </label>
-              <button pButton type="button" severity="secondary" size="small" [loading]="buscando()" (click)="buscar()">
-                <span class="p-button-icon p-button-icon-left pi pi-search" aria-hidden="true"></span><span class="p-button-label">Buscar</span>
-              </button>
-              @if (candidatos().length) {
-                <ul class="rc-candidatos" aria-label="Productos encontrados">
-                  @for (c of candidatos(); track c.product_id) {
-                    <li><button type="button" class="rc-candidato" (click)="elegir1(c)">{{ c.nombre }}@if (c.sku) { <span class="rc-sku"> · {{ c.sku }}</span> }</button></li>
-                  }
-                </ul>
-              }
+              <ng-container [ngTemplateOutlet]="busca" />
             } @else {
-              <div class="rc-elegido">
-                <span><b>{{ elegido()!.nombre }}</b>@if (elegido()!.sku) { <span class="rc-sku"> · {{ elegido()!.sku }}</span> }</span>
-                <button pButton type="button" [text]="true" size="small" severity="secondary" (click)="elegido.set(null)"><span class="p-button-label">Cambiar</span></button>
-              </div>
+              <ng-container [ngTemplateOutlet]="esteEs" />
               <label class="rc-campo">
                 <span class="rc-campo-et">{{ preguntaVisto() }}</span>
                 <input #campoVisto type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off" class="rc-num"
-                       [ngModel]="cantidadVisto()" (ngModelChange)="cantidadVisto.set($event); error.set(null)" (keydown.enter)="anotar()" />
+                       [ngModel]="cantidadVisto()" (ngModelChange)="cantidadVisto.set($event); error.set(null)" (keydown)="alTeclear($event)" (keydown.enter)="anotar()" />
               </label>
               @if (!unidadElegida()) { <p class="rc-aviso rc-aviso--atencion" role="note">No se pudo leer la unidad de este producto: pregúntale a tu supervisor antes de contar.</p> }
               <button pButton type="button" severity="secondary" (click)="anotar()"><span class="p-button-label">Anotar</span></button>
@@ -199,6 +273,24 @@ import {
                 <button pButton type="button" severity="secondary" [outlined]="true" [disabled]="enviando()" (click)="deshacerNoHay()"><span class="p-button-label">Deshacer</span></button>
               </div>
             </div>
+          } @else if (confirmarCorreccion(); as c) {
+            <!-- [ICR.8E.19] Cambia dos productos a la vez y enviado ya no se cambia: se lee completo antes de mandarlo. -->
+            <div class="rc-barra">
+              <div class="rc-confirmar" role="alert">
+                <p>En {{ c.texto.lugar }} no hay {{ c.texto.antes }}: hay <b>{{ c.texto.cuanto }}</b> de <b>{{ c.texto.ahora }}</b>.@if (c.grande) { Revisa que la cantidad no sea una clave o un código. }</p>
+                <button pButton type="button" [disabled]="enviando()" [loading]="enviando()" (click)="mandarCorreccion()"><span class="p-button-label">Sí, corregir</span></button>
+                <button pButton type="button" severity="secondary" [outlined]="true" [disabled]="enviando()" (click)="confirmarCorreccion.set(null)"><span class="p-button-label">Volver</span></button>
+              </div>
+            </div>
+          } @else if (confirmarGrande(); as g) {
+            <!-- [ICR.8E.14] Una clave tecleada como cantidad: se pregunta antes de mandar. -->
+            <div class="rc-barra">
+              <div class="rc-confirmar" role="alert">
+                <p>¿Seguro que son <b>{{ g.texto }}</b>? Revisa que no sea una clave o un código.</p>
+                <button pButton type="button" severity="secondary" [outlined]="true" [disabled]="enviando()" (click)="corregirGrande()"><span class="p-button-label">Corregir</span></button>
+                <button pButton type="button" severity="secondary" [outlined]="true" [disabled]="enviando()" [loading]="enviando()" (click)="mandarGrande()"><span class="p-button-label">Sí, son {{ g.texto }}</span></button>
+              </div>
+            </div>
           } @else {
           <div class="rc-barra">
             <button pButton type="button" class="rc-listo" [disabled]="enviando()" [loading]="enviando()" (click)="listo()">
@@ -234,7 +326,13 @@ import {
             }
           </div>
           <div class="rc-barra">
-            @if (sig() && !pidiendo()) {
+            @if (esperando() && !pidiendo()) {
+              <!-- [ICR.RP.1] Está esperando lugar, no terminó: lo principal es seguir aquí, no salir. -->
+              <button pButton type="button" class="rc-listo" (click)="pedir()"><span class="p-button-label">Buscar otra vez</span></button>
+              <button pButton type="button" severity="secondary" [outlined]="true" class="rc-otra-vez" (click)="salir()">
+                <span class="p-button-label">Salir de Recontar</span>
+              </button>
+            } @else if (sig() && !pidiendo()) {
               <!-- [ICR.RD.M4] Sin tareas, lo que sigue es salir; buscar otra vez queda por si se libera un recuento. -->
               <button pButton type="button" class="rc-listo" (click)="salir()"><span class="p-button-label">Salir de Recontar</span></button>
               <button pButton type="button" severity="secondary" [outlined]="true" class="rc-otra-vez" (click)="pedir()">
@@ -250,6 +348,41 @@ import {
       }
       </app-load-state>
     </div>
+
+    <!-- [ICR.8E.22] El escáner a pantalla completa que ya usa el levantamiento: aquí, sin su campo. -->
+    @if (hayCamara) {
+      <app-product-scan-field [soloCamara]="true" [autoEnfoque]="false" [conPie]="false" valor="" (buscar)="alLeerConCamara($event)" (sinCamara)="error.set($event)" (pidioTeclear)="volverAlCampo()" />
+    }
+
+    <!-- Buscar un producto y decir cuál se eligió: la misma pieza en el barrido y en «Es otro producto». -->
+    <ng-template #busca>
+      <label class="rc-campo">
+        <span class="rc-campo-et">Código o nombre del producto</span>
+        <input #buscador type="text" inputmode="search" enterkeyhint="search" autocomplete="off" class="rc-texto"
+               [ngModel]="busqueda()" (ngModelChange)="busqueda.set($event); error.set(null)" (keydown.enter)="buscar()" />
+      </label>
+      <div class="rc-buscar">
+        <button pButton type="button" severity="secondary" size="small" [loading]="buscando()" (click)="buscar()">
+          <span class="p-button-icon p-button-icon-left pi pi-search" aria-hidden="true"></span><span class="p-button-label">Buscar</span>
+        </button>
+        @if (hayCamara) {
+          <button type="button" class="rc-camara" aria-label="Leer el código con la cámara" (click)="abrirCamara()"><i class="pi pi-camera" aria-hidden="true"></i></button>
+        }
+      </div>
+      @if (candidatos().length) {
+        <ul class="rc-candidatos" aria-label="Productos encontrados">
+          @for (c of candidatos(); track c.product_id) {
+            <li><button type="button" class="rc-candidato" (click)="elegir1(c)">{{ c.nombre }}@if (c.sku) { <span class="rc-sku"> · {{ c.sku }}</span> }</button></li>
+          }
+        </ul>
+      }
+    </ng-template>
+    <ng-template #esteEs>
+      <div class="rc-elegido">
+        <span><b>{{ elegido()!.nombre }}</b>@if (elegido()!.sku) { <span class="rc-sku"> · {{ elegido()!.sku }}</span> }</span>
+        <button pButton type="button" [text]="true" size="small" severity="secondary" (click)="cambiarElegido()"><span class="p-button-label">Cambiar</span></button>
+      </div>
+    </ng-template>
   `,
   styles: [`
     :host { display: block; }
@@ -277,6 +410,28 @@ import {
     .rc-folios { display: flex; flex-direction: column; gap: var(--sp-2); }
     .rc-folio-btn { justify-content: flex-start; min-height: 2.75rem; }
     .rc-hecho { margin: 0; font-size: var(--fs-sm); color: var(--ok-soft-fg); }
+    .rc-hecho-fila { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+    .rc-hecho-fila .rc-hecho { min-width: 0; }
+    /* Acción secundaria en texto, del alto de un dedo. */
+    .rc-ver { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; min-height: 2.75rem; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--text-main);
+      font-size: var(--fs-sm); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+    .rc-ver:focus-visible, .rc-camara:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .rc-hechos { padding: var(--sp-2) var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md); font-size: var(--fs-sm); color: var(--text-main); }
+    .rc-hechos-et { margin: 0 0 var(--sp-1); color: var(--text-muted); }
+    .rc-hechos ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+    .rc-prod-fila { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-2); }
+    .rc-prod-texto { min-width: 0; }
+    .rc-camara { flex: none; width: 2.75rem; height: 2.75rem; border: 1px solid var(--border-color); border-radius: var(--r-md); background: var(--card-bg);
+      color: var(--text-main); font-size: var(--fs-lg); cursor: pointer; }
+    .rc-buscar { display: flex; align-items: center; gap: var(--sp-2); }
+    .rc-buscar > :first-child { flex: 1; min-height: 2.75rem; }
+    .rc-suma { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); }
+    .rc-revision { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--warn-border); border-radius: var(--r-md);
+      background: var(--warn-soft-bg); color: var(--warn-soft-fg); font-size: var(--fs-body); font-weight: 600; }
+    .rc-revision p { margin: 0; }
+    .rc-revision .rc-es-otro { background: var(--card-bg); }
+    .rc-revision--bien { border-color: var(--ok-border); background: var(--ok-soft-bg); color: var(--ok-soft-fg); }
+    .rc-revision--mal { border-color: var(--bad-border); background: var(--bad-soft-bg); color: var(--bad-soft-fg); }
     .rc-tarea { border: 1px solid var(--border-color); border-radius: var(--r-lg); background: var(--card-bg); padding: var(--sp-4); }
     .rc-tipo { margin: 0 0 var(--sp-1); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-muted); }
     .rc-producto { margin: 0; font-size: var(--fs-h2); font-weight: 700; line-height: 1.2; color: var(--text-main); }
@@ -299,6 +454,20 @@ import {
       background: var(--card-bg); color: var(--text-main); font-size: var(--fs-lg); }
     .rc-num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: var(--fs-h2); }
     .rc-num:focus-visible, .rc-texto:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    /* [ICR.UM.2] «Otra» y las unidades que abre: del alto y el borde de los botones de unidad de la pieza. */
+    .rc-otra { flex: 0 0 auto; min-height: 48px; padding: 0 var(--sp-3); border: 1px solid var(--fg-2); border-radius: var(--r-md); background: var(--card-bg);
+      color: var(--text-main); font-size: var(--fs-sm); font-weight: var(--fw-bold, 700); white-space: nowrap; cursor: pointer; }
+    .rc-otra--sel { background: var(--overlay-selected); }
+    .rc-otra:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .rc-otras { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+    .rc-otras .rc-otra { flex: 1 1 5.5rem; font-size: var(--fs-body); }
+    /* [ICR.8E.19] La otra respuesta posible: del alto de «No hay», con menos peso, para no competir con la cantidad. */
+    .rc-es-otro { display: flex; width: 100%; min-height: 2.75rem; align-items: center; justify-content: center; gap: var(--sp-2); border: 1px solid var(--border-color);
+      border-radius: var(--r-md); background: transparent; color: var(--text-main); font-size: var(--fs-body); font-weight: 600; cursor: pointer; }
+    .rc-es-otro:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+    .rc-es-otro:disabled { opacity: .5; cursor: not-allowed; }
+    .rc-corregir { display: flex; flex-direction: column; gap: var(--sp-3); }
+    .rc-corregir .rc-campo-et { margin: 0; }
     .rc-error { margin: 0; color: var(--bad-fg); font-size: var(--fs-sm); }
     .rc-niveles { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
     .rc-nivel { min-height: 2.75rem; min-width: 3.5rem; padding: 0 var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-md);
@@ -339,7 +508,12 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   private readonly destroyRef = inject(DestroyRef);
   private readonly foco = inject(CountFocusService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly senales = inject(SenalDeConteoService);
+  private readonly pantalla = new PantallaEncendida();
+  /** `[ICR.8E.22]` Sin cámara (http de la red local, o un equipo sin ella) no se ofrece un botón que no abre. */
+  readonly hayCamara = camaraDisponible();
 
+  @ViewChild(ProductScanFieldComponent) private camara?: ProductScanFieldComponent;
   @ViewChild(CantidadContadaComponent) private campo?: CantidadContadaComponent;
   @ViewChild('buscador') private buscador?: ElementRef<HTMLInputElement>;
   @ViewChild('campoVisto') private campoVisto?: ElementRef<HTMLInputElement>;
@@ -366,11 +540,63 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   readonly cantidad = signal('');
   /** `[ICR.R2a]` La unidad elegida para recontar; `null` = la nativa. */
   readonly unidad = signal<string | null>(null);
-  readonly unidades = computed(() => unidadesDeLaTarea(this.tarea()));
+  /** `[ICR.UM.2]` Las de siempre y, si se eligió una de «Otra», ésa también: su botón queda marcado en la fila. */
+  readonly unidades = computed(() => {
+    if (this.corrigiendo()) return unidadesDelElegido(this.elegido());
+    const deOtra = otrasUnidadesDeLaTarea(this.tarea()).filter((o) => o.unidad === this.unidad());
+    return [...unidadesDeLaTarea(this.tarea()), ...deOtra];
+  });
+  /** Lo que ofrece «Otra» (kilo, bulto, cubeta…): las que todavía no tienen botón. */
+  readonly otras = computed(() => otrasUnidadesDeLaTarea(this.tarea()).filter((o) => o.unidad !== this.unidad()));
+  readonly otrasAbiertas = signal(false);
+  /** `[ICR.UM.1]` Los kilos llevan decimales; las demás unidades, no: la tabla del contrato, la misma del servidor. */
+  readonly conDecimales = computed(() =>
+    this.corrigiendo() ? decimalesDeUnidad(this.unidad() ?? this.unidadElegida()) > 0 : recuentaConDecimales(this.tarea(), this.unidad()),
+  );
   /** `[ICR.RD13]` La unidad elegida no tiene equivalencia: se dice antes de mandar, no después. */
-  readonly sinEquivalencia = computed(() => avisoSinEquivalencia(this.unidades(), this.unidad(), this.tarea()?.producto?.unidad));
+  readonly sinEquivalencia = computed(() => avisoSinEquivalencia(this.unidades(), this.unidad(), this.corrigiendo() ? this.unidadElegida() : this.tarea()?.producto?.unidad));
   /** El error de la cantidad se dice al teclear, no al enviar (poka-yoke). */
-  readonly errorCantidad = computed(() => leerCantidad(this.cantidad()).error);
+  readonly errorCantidad = computed(() => leerCantidad(this.cantidad(), this.conDecimales()).error);
+
+  // ── `[ICR.8E.22]` Lo que Contar ya hacía y aquí faltaba ─────────────────────────────────────────────────────────────
+  /** Lo que dijo el último código leído: si es el producto o el lugar de esta tarea. */
+  readonly revision = signal<Revision | null>(null);
+  /** Las teclas de la cantidad con su instante: el lector teclea a un ritmo que una persona no alcanza. */
+  private teclas: Tecla[] = [];
+  /** Lo que decía la cantidad al empezar la última ráfaga: si resultó ser un código, se deja como estaba. */
+  private antesDeLaRafaga = '';
+  /** Lo que esta persona mandó desde que abrió la pantalla. ⛔ Sin decir si coincidió. */
+  readonly hechos = signal<{ producto: string; texto: string }[]>([]);
+  readonly verHechos = signal(false);
+  /** «3 cajas +»: lo ya puesto de una cantidad en dos unidades. Viaja la suma, en la unidad del producto. */
+  readonly partes = signal<ParteDeLaMixta[]>([]);
+  readonly textoDePartes = textoDePartes;
+  private readonly unidadesDeLaSuma = computed(() => this.unidades().map((u, i) => ({ unit: u.unidad, factor: u.factor, es_nativa: i === 0 })));
+  /** Las partes más lo que está escrito ahora. */
+  private readonly todasLasPartes = computed(() =>
+    agregarParte(this.partes(), { unidad: this.unidad() ?? this.unidades()[0]?.unidad ?? null, cantidad: leerCantidad(this.cantidad(), this.conDecimales()).valor }),
+  );
+  readonly cuentaDeLaSuma = computed(() => (this.partes().length ? cuentaDeLaMixta(this.todasLasPartes(), this.unidadesDeLaSuma()).texto : null));
+  /** La unidad que seguiría. Sólo entre las que tienen equivalencia: sin ella no hay suma que mandar. */
+  private readonly unidadQueSigue = computed(() => siguienteUnidad(this.unidadesDeLaSuma().filter((u) => u.es_nativa || (u.factor ?? 0) > 1), this.todasLasPartes()));
+  readonly puedeSumar = computed(() => {
+    const t = this.tarea();
+    if (!t || t.pide === 'vistos' || this.corrigiendo() || this.sinEquivalencia()) return false;
+    return (leerCantidad(this.cantidad(), this.conDecimales()).valor ?? 0) > 0 && this.unidadQueSigue() !== null;
+  });
+  private readonly confirmando = computed(() => this.confirmarNoHay() || !!this.confirmarGrande() || !!this.confirmarCorreccion() || this.confirmarSoltar());
+  /** La pregunta se oye y queda a la vista: con el teclado abierto salía abajo de lo que se alcanza a ver. */
+  private readonly mostrarLaPregunta = effect(() => {
+    if (!this.confirmando()) return;
+    untracked(() => {
+      this.senales.dar('pregunta');
+      setTimeout(() => this.host.nativeElement.querySelector('.rc-confirmar')?.scrollIntoView?.({ block: 'nearest' }));
+    });
+  });
+  private readonly noApagarLaPantalla = effect(() => {
+    const trabajando = !!this.tarea() || this.esperando();
+    untracked(() => (trabajando ? void this.pantalla.mantener() : this.pantalla.soltar()));
+  });
 
   // Barrido
   readonly nivelId = signal<string | null>(null);
@@ -385,6 +611,16 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   readonly confirmarVacio = signal(false);
   /** `[ICR.FL.RD1]` Se tocó «No hay» y todavía no se manda: se confirma o se deshace. */
   readonly confirmarNoHay = signal(false);
+  /** `[ICR.8E.14]` Lo que se va a mandar si la persona dice que la cantidad está bien. */
+  readonly confirmarGrande = signal<{ texto: string; dto: HacerRecuento13 } | null>(null);
+  /** `[ICR.8E.19]` La persona dijo «Es otro producto» y todavía no lo manda. */
+  readonly corrigiendo = signal(false);
+  /** `[ICR.8E.19]` La corrección armada, esperando su «Sí, corregir». */
+  readonly confirmarCorreccion = signal<{ texto: ReturnType<typeof correccionEnPalabras>; grande: boolean; dto: HacerRecuento13; otro: OtroEnPantalla } | null>(null);
+  readonly puedeSerOtro = puedeSerOtro;
+  readonly preguntaDelOtro = preguntaDelOtro;
+  /** En el barrido se anota renglón por renglón: el segundo toque con la misma cantidad la confirma. */
+  private vistoGrande: number | null = null;
   /** `[EA.1.5]` «Soltar» con algo escrito pide confirmar: un toque al lado de «Listo» no borra el trabajo. */
   readonly confirmarSoltar = signal(false);
   /** `[EA.1.5]` La unidad del producto elegido en el barrido (la nativa, en la que el servidor guarda el número). */
@@ -404,6 +640,12 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   private reintento: ReturnType<typeof setInterval> | null = null;
   private readonly soltarReintentoAlSalir = this.destroyRef.onDestroy(() => this.pararReintento());
 
+  /** `[ICR.RP.1]` Hay recuentos para esta persona pero sus anaqueles están ocupados: se busca sola cada 15 s. */
+  readonly esperando = computed(() => !this.tarea() && !this.soltada() && esperaLugar(this.sig()));
+  private espera: ReturnType<typeof setTimeout> | null = null;
+  private pidiendoCallado = false;
+  private readonly soltarEsperaAlSalir = this.destroyRef.onDestroy(() => this.pararEspera());
+
   readonly rotulo = rotuloDeTarea;
   /** `[ICR.13+13.E12]` A dónde ir, ya en palabras del cartel («TE04 · nivel 8»). */
   readonly lugares = paradas;
@@ -411,6 +653,18 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   readonly noEsRepetido = noEsRepetido;
   readonly aviso = avisoDeUnidad;
   readonly preguntaDe = pregunta;
+  /** «Kilo», «Bulto»: el nombre, como en los demás botones de unidad. */
+  nombreDeLaUnidad(u: string): string {
+    const n = nombreDeUnidad(u, 1);
+    return n.charAt(0).toUpperCase() + n.slice(1);
+  }
+
+  elegirOtra(u: string): void {
+    this.unidad.set(u);
+    this.otrasAbiertas.set(false);
+    this.error.set(null);
+    if (!this.cantidad().trim()) this.campo?.enfocar();
+  }
 
   constructor() {
     // `[ICR.FL.E3]` Sin marco, como Contar: en la PDA, con el teclado abierto, el encabezado, las migas y la barra de abajo
@@ -419,6 +673,18 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     this.destroyRef.onDestroy(() => this.foco.salir());
     window.addEventListener('resize', this.acomodar);
     this.destroyRef.onDestroy(() => window.removeEventListener('resize', this.acomodar));
+    // `[ICR.8E.22]` Como Contar: la versión nueva de la app espera a que salga; el lector teclea aunque nada tenga el foco.
+    const soltarRecarga = bloquearRecargaAutomatica('recuento-de-inventario');
+    const teclea = (ev: KeyboardEvent) => this.alTeclearSinCampo(ev);
+    const vuelve = () => this.alVolverALaApp();
+    document.addEventListener('keydown', teclea, true);
+    document.addEventListener('visibilitychange', vuelve);
+    this.destroyRef.onDestroy(() => {
+      soltarRecarga();
+      this.pantalla.soltar();
+      document.removeEventListener('keydown', teclea, true);
+      document.removeEventListener('visibilitychange', vuelve);
+    });
     this.cargarFolios();
   }
 
@@ -436,6 +702,143 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
       campo.scrollIntoView?.({ block: 'nearest' });
     });
   };
+
+  // ── `[ICR.8E.22]` El lector y la cámara ───────────────────────────────────────────────────────────────────────────────
+
+  /** El teléfono soltó la pantalla encendida al pasar atrás, y el cursor se perdió: los dos regresan. */
+  private alVolverALaApp(): void {
+    if (document.visibilityState !== 'visible') return;
+    if (this.tarea() || this.esperando()) void this.pantalla.mantener();
+    this.volverAlCampo();
+  }
+
+  /** El campo que espera al lector: el del producto si se está buscando uno; si no, la cantidad. */
+  private campoDelLector(): HTMLInputElement | null {
+    if (!this.tarea() || this.guardada() || this.confirmando() || this.camara?.camaraAbierta()) return null;
+    const h = this.host.nativeElement;
+    return h.querySelector<HTMLInputElement>('input.rc-texto') ?? h.querySelector<HTMLInputElement>('input.rc-num');
+  }
+
+  volverAlCampo(): void {
+    setTimeout(() => this.campoDelLector()?.focus({ preventScroll: true }));
+  }
+
+  /** ⛔ El lector teclea aunque nada tenga el foco: la primera tecla lo regresa y cae ya en el campo. */
+  private alTeclearSinCampo(ev: KeyboardEvent): void {
+    const activo = document.activeElement as HTMLElement | null;
+    if (!teclaSinCampo({
+      tecla: ev.key,
+      conModificador: ev.ctrlKey || ev.altKey || ev.metaKey,
+      etiqueta: activo && activo !== document.body ? activo.tagName : null,
+      editable: !!activo?.isContentEditable,
+    })) return;
+    const campo = this.campoDelLector();
+    if (!campo || ev.target === campo) return;
+    // El campo no ve esta primera tecla: se anota aquí para que el código siga completo.
+    if (campo.matches('.rc-num')) this.alTeclear(ev);
+    campo.focus({ preventScroll: true });
+  }
+
+  /** Cada tecla de la cantidad, con su instante. */
+  alTeclear(ev: KeyboardEvent): void {
+    if (ev.ctrlKey || ev.altKey || ev.metaKey || [...ev.key].length !== 1) return;
+    const nuevas = agregarTecla(this.teclas, { c: ev.key, t: performance.now() });
+    if (nuevas.length === 1) this.antesDeLaRafaga = String(this.tarea()?.pide === 'vistos' ? this.cantidadVisto() : this.cantidad()).trim();
+    this.teclas = nuevas;
+  }
+
+  /** ⛔ Un código que cayó en la cantidad nunca es una cantidad: se quita, se deja lo que había y se revisa. */
+  private codigoEn(texto: string): { codigo: string; antes: string } | null {
+    const c = codigoEnLaCantidad(this.teclas, String(texto ?? ''));
+    this.teclas = [];
+    return c && { codigo: c.codigo, antes: c.antes || (this.antesDeLaRafaga === c.codigo ? '' : this.antesDeLaRafaga) };
+  }
+
+  abrirCamara(): void {
+    this.error.set(null);
+    void this.camara?.abrirCamara();
+  }
+
+  /** La cámara leyó: si se está buscando un producto, se busca; si ya hay uno en pantalla, se revisa que sea ése. */
+  alLeerConCamara(codigo: string): void {
+    if (this.host.nativeElement.querySelector('input.rc-texto')) {
+      this.busqueda.set(codigo);
+      this.buscar();
+      return;
+    }
+    this.revisarCodigo(codigo);
+  }
+
+  /** ¿El código es del producto de esta tarea (o de su lugar)? Lo dice con palabra y sonido, y no manda nada. */
+  private revisarCodigo(codigo: string): void {
+    const t = this.tarea();
+    const id = this.folioId();
+    if (!t || !id) return;
+    this.error.set(null);
+    const etiqueta = etiquetaDeLaTarea(codigo, t);
+    if (etiqueta && etiqueta.tipo !== 'otra') return this.decir(revisionDeEtiqueta(etiqueta, codigo, t));
+    const elegido = this.elegido();
+    const esperado = elegido ? { product_id: elegido.product_id, nombre: elegido.nombre } : { product_id: t.producto?.product_id ?? null, nombre: t.producto?.nombre ?? null };
+    const puedeCorregir = !elegido && puedeSerOtro(t);
+    this.comercial
+      .buscarProductosDelFolio(id, codigo, t.anaquel?.id ?? null, 8)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => {
+          if (this.tarea()?.tarea_id !== t.tarea_id || this.elegido() !== elegido) return; // la respuesta era de otra tarea
+          const v = revisionDelProducto(codigo, esperado, r.productos ?? [], puedeCorregir);
+          this.decir(v.estado === 'duda' && etiqueta ? revisionDeEtiqueta(etiqueta, codigo, t) : v);
+        },
+        error: () => this.decir({ estado: 'duda', texto: 'No se pudo revisar el código. Puedes seguir contando.' }),
+      });
+  }
+
+  private decir(v: Revision): void {
+    this.revision.set(v);
+    this.senales.dar(v.estado === 'bien' ? 'reconocido' : v.estado === 'mal' ? 'error' : 'pregunta');
+    this.volverAlCampo();
+    this.acomodar();
+  }
+
+  /** «Aquí está ese producto»: la corrección de siempre, con el producto que dijo el código ya elegido. */
+  corregirCon(p: BuscadorProducto): void {
+    if (this.enviando()) return;
+    this.empezarOtro(true);
+    this.elegir1(p);
+  }
+
+  // ── `[ICR.8E.22]` Dos unidades en una cantidad ─────────────────────────────────────────────────────────────────────────
+
+  agregarOtraUnidad(): void {
+    const sigue = this.unidadQueSigue();
+    if (!this.puedeSumar() || !sigue) return;
+    this.partes.set(this.todasLasPartes());
+    this.cantidad.set('');
+    this.unidad.set(sigue);
+    this.otrasAbiertas.set(false);
+    setTimeout(() => this.campo?.enfocar());
+  }
+
+  quitarUltimaParte(): void {
+    this.partes.update((p) => p.slice(0, -1));
+    setTimeout(() => this.campo?.enfocar());
+  }
+
+  /** La suma viaja como una sola cantidad en la unidad del producto: es lo que el servidor guarda. */
+  private listoConPartes(id: string, t: TareaCiega13): void {
+    const todas = this.todasLasPartes();
+    const { total, nativa } = cuentaDeLaMixta(todas, this.unidadesDeLaSuma());
+    if (total === null || (!Number.isInteger(total) && decimalesDeUnidad(nativa) === 0)) {
+      this.error.set('Esa suma no se puede guardar en la unidad del producto. Cuenta todo en una sola unidad.');
+      return;
+    }
+    const dto: HacerRecuento13 = t.pide === 'encontrado' ? { encontrado: total } : { cantidad: total };
+    if (cantidadQueSePregunta(todas)) {
+      this.confirmarGrande.set({ texto: textoDePartes(todas), dto });
+      return;
+    }
+    this.enviar(id, t.tarea_id, dto);
+  }
 
   cargarFolios(): void {
     this.errorFolios.set(null);
@@ -462,6 +865,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
 
   elegir(id: string): void {
     this.folioId.set(id);
+    this.hechos.set([]);
     // `[ICR.R4c]` (D39) Si quedó una respuesta sin enviar de este folio (se cerró la app sin señal), se muestra su tarea
     // y se envía antes de pedir otra: si ya había entrado, el servidor contesta «ya quedó» (`[ICR.R4a]`).
     const uid = this.uid();
@@ -481,7 +885,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   enviarGuardadaAhora(): void {
     const r = this.guardada();
     if (!r || this.enviando()) return;
-    this.enviar(r.folio_id, r.tarea_id, r.dto);
+    this.enviar(r.folio_id, r.tarea_id, r.dto, r.otro);
   }
 
   /** `[ICR.R4c]` Volvió la señal: lo guardado sale sin que nadie toque nada. */
@@ -510,7 +914,8 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
 
   pedir(): void {
     const id = this.folioId();
-    if (!id || this.pidiendo()) return;
+    if (!id || this.pidiendo() || this.pidiendoCallado) return;
+    this.pararEspera();
     this.pidiendo.set(true);
     this.error.set(null);
     this.soltada.set(false);
@@ -526,8 +931,42 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
         error: (e) => {
           this.pidiendo.set(false);
           this.error.set(textoDeError(e));
+          this.programarEspera();
         },
       });
+  }
+
+  /** `[ICR.RP.1]` La misma pregunta que «Buscar otra vez», callada: sin girar ni borrar lo que la pantalla dice. */
+  private buscarLugar(): void {
+    this.espera = null;
+    const id = this.folioId();
+    if (!id || !this.esperando()) return;
+    // Con la pantalla apagada o sin señal no se toma una tarea: ocuparía un lugar sin nadie ahí.
+    if (this.pidiendo() || document.visibilityState === 'hidden' || navigator.onLine === false) return this.programarEspera();
+    this.pidiendoCallado = true;
+    this.api
+      .siguiente(id)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (s) => {
+          this.pidiendoCallado = false;
+          if (this.folioId() === id) this.ponerTarea(s);
+        },
+        error: () => {
+          this.pidiendoCallado = false;
+          this.programarEspera();
+        },
+      });
+  }
+
+  private programarEspera(): void {
+    this.pararEspera();
+    if (this.esperando()) this.espera = setTimeout(() => this.buscarLugar(), 15_000);
+  }
+
+  private pararEspera(): void {
+    if (this.espera) clearTimeout(this.espera);
+    this.espera = null;
   }
 
   textoDelBoton(t: TareaCiega13): string {
@@ -541,6 +980,16 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     const t = this.tarea();
     const id = this.folioId();
     if (!t || !id || this.enviando()) return;
+    // `[ICR.8E.22]` ⛔ El Enter del lector no confirma una cantidad (ni «Listo» un código que se quedó escrito).
+    if (t.pide !== 'vistos') {
+      const leido = this.codigoEn(this.cantidad());
+      if (leido) {
+        this.cantidad.set(leido.antes);
+        this.revisarCodigo(leido.codigo);
+        return;
+      }
+    }
+    if (this.corrigiendo()) return this.revisarCorreccion(t);
     let dto: HacerRecuento13;
     if (t.pide === 'vistos') {
       // `[EA.1.5]` Un producto elegido con su cantidad, sin tocar «Anotar», se anota aquí: antes se tiraba en silencio.
@@ -561,7 +1010,8 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
       }
       dto = { vistos: vistosParaEnviar(this.vistos()) };
     } else {
-      const { valor, error } = leerCantidad(this.cantidad());
+      const { valor, error } = leerCantidad(this.cantidad(), this.conDecimales());
+      if (this.partes().length && !error && valor !== 0) return this.listoConPartes(id, t);
       if (valor === null) {
         this.error.set(error ?? 'Escribe cuántas hay, o toca «No hay».');
         this.campo?.enfocar();
@@ -576,6 +1026,11 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
       // `[ICR.R2a]` La unidad viaja sólo si no es la nativa: el servidor la convierte con el factor que la pantalla mostró.
       const unidad = unidadParaEnviar(this.unidad(), this.unidades());
       if (unidad) dto = { ...dto, unidad };
+      // ⭐ `[ICR.8E.14]` La misma pregunta que Contar: una cantidad así suele ser una clave.
+      if (cantidadQueSePregunta([{ cantidad: valor }])) {
+        this.confirmarGrande.set({ texto: conMiles(valor, this.unidad() ?? t.producto?.unidad), dto });
+        return;
+      }
     }
     this.enviar(id, t.tarea_id, dto);
   }
@@ -598,8 +1053,95 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     this.enviar(id, t.tarea_id, { none_found: true });
   }
 
+  // ── `[ICR.8E.19]` «Es otro producto» ─────────────────────────────────────────────────────────────────────────────
+
+  abrirOtro(): void {
+    if (this.enviando()) return;
+    this.empezarOtro(true);
+    setTimeout(() => this.buscador?.nativeElement.focus());
+  }
+
+  /** «Cancelar»: vuelve a la pregunta de la tarea, sin mandar nada. */
+  cancelarOtro(): void {
+    this.empezarOtro(false);
+    setTimeout(() => this.campo?.enfocar());
+  }
+
+  /** Lo tecleado era de un producto y ahora se habla de otro: la cantidad y la unidad no se arrastran. */
+  private empezarOtro(abierto: boolean): void {
+    this.corrigiendo.set(abierto);
+    this.revision.set(null);
+    this.partes.set([]);
+    this.error.set(null);
+    this.confirmarNoHay.set(false);
+    this.confirmarGrande.set(null);
+    this.confirmarCorreccion.set(null);
+    this.otrasAbiertas.set(false);
+    this.elegido.set(null);
+    this.cantidad.set('');
+    this.unidad.set(null);
+    this.busqueda.set('');
+    this.candidatos.set([]);
+  }
+
+  /** «Cambiar» el producto elegido: su cantidad y su unidad se van con él. */
+  cambiarElegido(): void {
+    this.elegido.set(null);
+    this.cantidadVisto.set('');
+    this.confirmarCorreccion.set(null);
+    if (!this.corrigiendo()) return;
+    this.cantidad.set('');
+    this.unidad.set(null);
+    setTimeout(() => this.buscador?.nativeElement.focus());
+  }
+
+  private revisarCorreccion(t: TareaCiega13): void {
+    const p = this.elegido();
+    if (!p) {
+      this.error.set('Busca primero el producto que sí está aquí.');
+      this.buscador?.nativeElement.focus();
+      return;
+    }
+    const { valor, error } = leerCantidad(this.cantidad(), this.conDecimales());
+    if (valor === null || valor <= 0) {
+      this.error.set(error ?? (valor === 0 ? 'Escribe cuántas hay de ese producto. Si no hay ninguno, toca «Cancelar» y después «No hay».' : 'Escribe cuántas hay de ese producto.'));
+      this.campo?.enfocar();
+      return;
+    }
+    const unidad = unidadParaEnviar(this.unidad(), this.unidades());
+    const otro: OtroEnPantalla = { nombre: p.nombre, unidad: this.unidadElegida() };
+    this.confirmarCorreccion.set({
+      texto: correccionEnPalabras(t, otro, valor, unidad ?? null),
+      grande: cantidadQueSePregunta([{ cantidad: valor }]) !== null,
+      dto: { otro_producto: { product_id: p.product_id, cantidad: valor, ...(unidad ? { unidad } : {}) } },
+      otro,
+    });
+  }
+
+  mandarCorreccion(): void {
+    const t = this.tarea();
+    const id = this.folioId();
+    const c = this.confirmarCorreccion();
+    if (!t || !id || !c || this.enviando()) return;
+    this.enviar(id, t.tarea_id, c.dto, c.otro);
+  }
+
+  mandarGrande(): void {
+    const t = this.tarea();
+    const id = this.folioId();
+    const g = this.confirmarGrande();
+    if (!t || !id || !g || this.enviando()) return;
+    this.enviar(id, t.tarea_id, g.dto);
+  }
+
+  corregirGrande(): void {
+    this.confirmarGrande.set(null);
+    setTimeout(() => this.campo?.enfocar());
+  }
+
   deshacerNoHay(): void {
     this.confirmarNoHay.set(false);
+    this.confirmarGrande.set(null);
     setTimeout(() => this.campo?.enfocar());
   }
 
@@ -610,12 +1152,12 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   }
 
   /** ⛔ Idempotencia visual: `enviando` se prende ANTES de la llamada; un doble toque no envía dos veces. */
-  private enviar(id: string, tareaId: string, dto: HacerRecuento13): void {
+  private enviar(id: string, tareaId: string, dto: HacerRecuento13, otro?: OtroEnPantalla): void {
     this.enviando.set(true);
     this.error.set(null);
     // [ICR.RD.M2] Lo que se mandó, con su lugar, para el aviso de «Listo» (la tarea de ahora; la respuesta trae la siguiente).
     const t = this.tarea();
-    const mandado = t && t.tarea_id === tareaId ? textoDeHecho(t, dto) : null;
+    const mandado = t && t.tarea_id === tareaId ? textoDeHecho(t, dto, otro) : null;
     this.api
       .hacer(id, tareaId, dto)
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -625,6 +1167,8 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
           this.olvidarGuardada();
           this.retirada.set(null);
           this.hecho.set(mandado ?? rotuloDeTarea(h.hecho.tipo));
+          if (mandado) this.hechos.update((x) => [{ producto: t?.producto?.nombre || rotuloDeTarea(h.hecho.tipo), texto: mandado }, ...x]);
+          this.senales.dar('anotado');
           this.motorNoMedido.set(h.motor === 'NO_MEDIDO');
           this.ponerTarea(h.siguiente);
         },
@@ -633,8 +1177,10 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
           // `[ICR.R4c]` Si el servidor decidió (la retiró o la rechazó con motivo), lo guardado ya no se reintenta.
           if (this.retirar(e)) { this.olvidarGuardada(); return; }
           // ⭐ `[ICR.R4c]` (D39) Sin una respuesta que decida: se guarda y se reintenta sola, sin perder lo escrito.
-          if (seGuardaYSeReintenta(e)) { this.guardar(id, tareaId, dto); return; }
+          if (seGuardaYSeReintenta(e)) { this.guardar(id, tareaId, dto, otro); return; }
           this.olvidarGuardada();
+          this.senales.dar('error');
+          this.confirmarCorreccion.set(null);
           // Lo escrito se queda: el campo no se limpia ante un error.
           this.error.set(textoDeError(e));
         },
@@ -677,6 +1223,15 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     const id = this.folioId();
     const t = this.tarea();
     if (!q || !id || !t || this.buscando()) return;
+    // `[ICR.8E.22]` La etiqueta de un nivel de este barrido lo elige; nunca se busca como producto.
+    const etiqueta = t.pide === 'vistos' ? etiquetaDeLaTarea(q, t) : null;
+    if (etiqueta?.tipo === 'nivel' && etiqueta.id) {
+      this.nivelId.set(etiqueta.id);
+      this.busqueda.set('');
+      this.decir({ estado: 'bien', texto: `Vas en ${this.nivelCodigo()}.` });
+      return;
+    }
+    this.revision.set(null);
     this.buscando.set(true);
     this.candidatos.set([]);
     this.comercial
@@ -687,7 +1242,10 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
           this.buscando.set(false);
           const ps = r.productos ?? [];
           // Un código leído que da UN producto se toma solo; lo demás se elige.
-          if (ps.length === 1 && ps[0].por === 'codigo') return this.elegir1(ps[0]);
+          if (ps.length === 1 && ps[0].por === 'codigo') {
+            this.senales.dar('reconocido');
+            return this.elegir1(ps[0]);
+          }
           if (!ps.length) {
             this.error.set('No está en la lista del folio. Anótalo en papel y avísale a tu supervisor.');
             return;
@@ -702,21 +1260,42 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   }
 
   elegir1(p: BuscadorProducto): void {
+    if (this.corrigiendo() && this.tarea()?.producto?.product_id === p.product_id) {
+      this.busqueda.set('');
+      this.candidatos.set([]);
+      this.error.set('Ése es el mismo producto. Si sí es, toca «Cancelar» y escribe cuántas hay.');
+      return;
+    }
+    this.vistoGrande = null;
     this.elegido.set(p);
     this.candidatos.set([]);
     this.cantidadVisto.set('');
-    setTimeout(() => this.campoVisto?.nativeElement.focus());
+    setTimeout(() => (this.corrigiendo() ? this.campo?.enfocar() : this.campoVisto?.nativeElement.focus()));
   }
 
   anotar(): void {
     const p = this.elegido();
     const nivel = this.nivelId();
     if (!p || !nivel) return;
+    // `[ICR.8E.22]` Un código leído con la cantidad esperando no es la cantidad.
+    const leido = this.codigoEn(this.cantidadVisto());
+    if (leido) {
+      this.cantidadVisto.set(leido.antes);
+      this.senales.dar('error');
+      this.error.set(`Eso parece un código, no una cantidad. ¿Cuántas hay de ${p.nombre}?`);
+      return;
+    }
     const { valor, error } = leerCantidad(this.cantidadVisto());
     if (valor === null || valor < 1) {
       this.error.set(error ?? 'Escribe cuántas hay (de 1 en adelante).');
       return;
     }
+    if (cantidadQueSePregunta([{ cantidad: valor }]) && this.vistoGrande !== valor) {
+      this.vistoGrande = valor;
+      this.error.set(`¿Seguro que son ${conMiles(valor, this.unidadElegida())}? Revisa que no sea una clave o un código. Si está bien, toca «Anotar» otra vez.`);
+      return;
+    }
+    this.vistoGrande = null;
     this.vistos.set(agregarVisto(this.vistos(), { bin_id: nivel, product_id: p.product_id, cantidad: valor, nombre: p.nombre, nivel: this.nivelCodigo(), unidad: this.unidadElegida() }));
     this.confirmarVacio.set(false);
     this.elegido.set(null);
@@ -756,6 +1335,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     this.sig.set(s);
     this.leidoEn.set(new Date());
     if (s.tarea?.tarea_id !== antes) this.limpiar();
+    this.programarEspera();
     const t = s.tarea;
     if (t?.pide === 'vistos' && !this.nivelId()) this.nivelId.set(t.niveles[0]?.id ?? null);
     setTimeout(() => {
@@ -767,7 +1347,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
 
   /** `[EA.1.5]` Hay algo escrito en la tarea que todavía no se envió. */
   private hayTrabajo(): boolean {
-    return this.confirmarNoHay() || !!String(this.cantidad() ?? '').trim() || this.vistos().length > 0 || !!this.elegido() || !!String(this.cantidadVisto() ?? '').trim();
+    return this.confirmarNoHay() || this.partes().length > 0 || !!String(this.cantidad() ?? '').trim() || this.vistos().length > 0 || !!this.elegido() || !!String(this.cantidadVisto() ?? '').trim();
   }
 
   private uid(): string | null {
@@ -775,14 +1355,16 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   }
 
   /** `[ICR.R4c]` Guarda la respuesta (en el teléfono si se puede) y programa el reintento. */
-  private guardar(folioId: string, tareaId: string, dto: HacerRecuento13): void {
+  private guardar(folioId: string, tareaId: string, dto: HacerRecuento13, otro?: OtroEnPantalla): void {
     const sig = this.sig();
     if (!sig) return;
-    const r: RespuestaGuardada = { folio_id: folioId, tarea_id: tareaId, dto, sig, guardada_en: new Date().toISOString() };
+    const r: RespuestaGuardada = { folio_id: folioId, tarea_id: tareaId, dto, sig, guardada_en: new Date().toISOString(), ...(otro ? { otro } : {}) };
     const uid = this.uid();
     this.guardadaEnTelefono.set(!!uid && guardarRespuesta(uid, r));
     this.guardada.set(r);
     this.confirmarNoHay.set(false);
+    this.confirmarGrande.set(null);
+    this.confirmarCorreccion.set(null);
     this.error.set(null);
     this.programarReintento();
   }
@@ -810,8 +1392,14 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
   }
 
   private limpiar(): void {
+    this.revision.set(null);
+    this.partes.set([]);
+    this.teclas = [];
+    this.corrigiendo.set(false);
+    this.confirmarCorreccion.set(null);
     this.cantidad.set('');
     this.unidad.set(null);
+    this.otrasAbiertas.set(false);
     this.vistos.set([]);
     this.elegido.set(null);
     this.candidatos.set([]);
@@ -820,6 +1408,7 @@ export class ComercialInventoryRecuentoComponent implements HasUnsavedChanges {
     this.confirmarVacio.set(false);
     this.confirmarSoltar.set(false);
     this.confirmarNoHay.set(false);
+    this.confirmarGrande.set(null);
     this.nivelId.set(null);
   }
 }

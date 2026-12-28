@@ -25,15 +25,23 @@ const JEFE = { id: '00000000-0000-0000-0000-0000000c0c0c', username: 'mkt_it_jef
 const AUX = { id: '00000000-0000-0000-0000-0000000a0a0a', username: 'mkt_it_aux' };
 const MARCA = `IT-PAM12-${Date.now()}`;
 const MIG_R12 = '../../../../../database/migrations-newdb/20261223132102_pam_1_2_acuerdo_nace_en_el_calendario.js';
+// [PAM.1.7] R1.3: el plan del proveedor y la liga. Corre después de la doble corrida de R1.2, para no mover su huella.
+const MIG_R13 = '../../../../../database/migrations-newdb/20261223193928_pam_1_7_plan_del_proveedor.js';
 const MIGS = [
   '../../../../../database/migrations-newdb/20260928120000_commercial_promo_agreements.js',
   '../../../../../database/migrations-newdb/20261121090019_mkt32_promo_agreements_ciclo_proveedor.js',
   MIG_R12,
 ];
+// [PAM.1.7] Las mismas tablas y en el mismo orden que las demás pruebas de Acuerdos y del plan contra base real: en el CI
+// corren a la vez, y quien toma primero `promo_agreement_media` hace esperar a la otra en vez de trabarse con ella.
 const TABLAS = [
   'promo_agreement_media', 'promo_agreement_files', 'promo_agreement_codes', 'promo_agreement_channels', 'promo_agreements',
+  'mkt_supplier_plan_link_log', 'mkt_supplier_plan_files', 'mkt_supplier_plan_lines', 'mkt_supplier_plans',
   'mkt_activities', 'mkt_media', 'mkt_opportunity_reasons',
 ];
+/** Los disparadores de R1.3 que viajan con las tablas apartadas: se quitan para que no sigan vigilando lo apartado. */
+const FUNCIONES_R13 = ['mkt_supplier_plans_guard', 'mkt_supplier_plan_lines_guard', 'promo_agreements_plan_link_guard',
+  'promo_agreements_plan_link_log'];
 
 const base = baseRealDisponible('la prueba de integración de la clasificación no corre', '[PAM.1.1]');
 const suite = base.medir ? describe : describe.skip;
@@ -97,6 +105,7 @@ suite(titulo, () => {
     recurso: 'proveedor_sin_cargo',
     canales: [{ canal: 'preventa' }],
     origin: 'plan_proveedor',
+    supplier_id: id['proveedor'],
     activity_id: id['top'],
     moves: null,
     media_ids: [id['flyer']],
@@ -118,12 +127,22 @@ suite(titulo, () => {
         await trx.raw(`ALTER TABLE commercial.${t} SET SCHEMA pam12_it_aparte`);
       }
     }
+    const { rows: viejos } = await trx.raw(`
+      SELECT tg.tgname, c.relname FROM pg_trigger tg
+        JOIN pg_class c ON c.oid = tg.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_proc p ON p.oid = tg.tgfoid JOIN pg_namespace pn ON pn.oid = p.pronamespace
+       WHERE n.nspname = 'pam12_it_aparte' AND NOT tg.tgisinternal AND pn.nspname = 'commercial' AND p.proname = ANY(?)`,
+      [FUNCIONES_R13]);
+    for (const v of viejos as Array<{ tgname: string; relname: string }>) {
+      await trx.raw(`DROP TRIGGER ${v.tgname} ON pam12_it_aparte.${v.relname}`);
+    }
     const req = createRequire(__filename);
     const up = (m: string) => (req(resolvePath(__dirname, m)) as { up: (k: Knex) => Promise<void> }).up(trx);
     for (const m of MIGS) await up(m);
     huella1 = await huella(trx);
     await up(MIG_R12); // la segunda corrida: tiene que dejar lo mismo
     huella2 = await huella(trx);
+    await up(MIG_R13);
     await trx.raw(`SELECT set_config('app.tenant_id', ?, true)`, [M]);
 
     const de = async (tabla: string, code: string) => String((await trx(tabla).where({ tenant_id: M, code }).first('id')).id);
@@ -162,6 +181,10 @@ suite(titulo, () => {
       }).returning('id'))[0].id);
     id['viejo'] = await viejo('autorizado', 'MKT-IT-V1');
     id['viejoCancelado'] = await viejo('cancelado', 'MKT-IT-V2');
+
+    // [PAM.1.7] D50: lo que nace del plan del proveedor lleva su proveedor del catálogo (sin plan comprometido no pide renglón).
+    id['proveedor'] = String((await trx('catalog.suppliers')
+      .insert({ tenant_id: M, code: `IT-PAM12-${Date.now() % 1_000_000}`, name: `${MARCA} proveedor` }).returning('id'))[0].id);
 
     // ⭐ De aquí en adelante, como la app: `app_runtime`, bajo RLS (ley 8: nunca como superusuario).
     await trx.raw('SET LOCAL ROLE app_runtime');

@@ -110,6 +110,81 @@ const pideDe = (f) => TIPOS.pide[TIPOS.mapa[rel(f)]] || null;
 const VIVO = (s) => /signal<|httpResource|\.subscribe\(/.test(s);
 
 /**
+ * `[UI.Q0]` — **Cuántas preguntas contesta la pantalla**, contadas por tablas de primer nivel.
+ *
+ * ⛔ Nace de un intento FALLIDO que conviene dejar escrito, porque el siguiente lo va a repetir.
+ * Lo que se quería instrumentar era `Q.5` (jerarquía: primario / secundario / terciario). Se midió
+ * la razón entre textos atenuados y enfatizados sobre las 585 pantallas que usan la escala de tipo.
+ * El testigo era el caso que la skill `diseno` ya traía documentado: el diálogo «Tu jornada» de
+ * Caja General, **41 atenuados contra 5 enfatizados**. A nivel de archivo esa misma pantalla da
+ * razón **2.2**, que es la MEDIANA del repo (181 pantallas entre 1 y 2; 114 entre 2 y 3). O sea:
+ * **la compuerta le habría dado verde a la pantalla que motivó la regla.** El defecto vive en una
+ * región visual que no coincide con ningún límite sintáctico, dentro de un template de 606 KB.
+ * `Q.5` no es instrumentable por archivo y se sigue cumpliendo a mano.
+ *
+ * ⚠️ De paso quedó medido que los tokens que la skill nombra para esto están viejos: dice `--fs-xl`
+ * y `--fs-2xl`, que en todo el repo tienen 14 y 1 uso. La escala viva es display/h1/h2/h3/lg/body/
+ * sm/xs/micro/nano.
+ *
+ * Lo que SÍ se cuenta es la enfermedad que hace imposible la jerarquía: la **conflación**
+ * (`diseno` §3a, cura = partir). Una pantalla contesta UNA pregunta, y cada tabla de primer nivel
+ * es otra pregunta. Medido el 2026-12-27 sobre 631 pantallas: 316 sin tabla, 169 con una, 75 con
+ * dos, 34 con tres — y **37 con cuatro o más**, encabezadas por `finanzas-caja-general` con
+ * **13 tablas, 9 diálogos y 606 KB en un solo archivo**. Dos tablas son legítimas (maestro y
+ * detalle); cuatro ya son cuatro preguntas.
+ */
+const TABLAS = (s) => (s.match(/<p-table\b/g) || []).length;
+
+/**
+ * `[UI.D13]` — **El doble clic no repite** (ley 13 de `CLAUDE.md`; `diseno` §3d, idempotencia visual).
+ *
+ * Un botón que escribe en la base y no se bloquea en el primer clic cobra dos veces. La ley estaba
+ * marcada ⬜ —intención, se cumple a mano— y **ninguna compuerta del repo medía esto**.
+ *
+ * ⚠️ Dos falsos positivos medidos y corregidos ANTES de sellar la regla, que explican su forma:
+ *  1. Identificar el botón por el NOMBRE del handler marcaba `cerrarDetalle()` —navegación— como
+ *     mutación: 5 de 5 «hallazgos» de `almacen-revision-preventa` eran eso. Por eso no se mira el
+ *     nombre: se abre el CUERPO del método y se exige una escritura HTTP real.
+ *  2. `.delete(` no distingue `http.delete()` de `Set.delete()`. Con esa forma, `toggleCollapse` y
+ *     `alternarAnio` —dos togglers de interfaz— salían como botones de dinero. Por eso `delete`
+ *     sólo cuenta como `http.delete(` o `.delete<` (llamada tipada); `post`, `put` y `patch` son
+ *     seguros porque ninguna estructura de JS los tiene.
+ *
+ * Medido el 2026-12-27 con la forma final: **73 botones de escritura con guardia contra 13 sin**,
+ * repartidos en 7 pantallas. El más caro, verificado a mano: `approve(r)` y `reject(r)` de
+ * `finanzas-cuentas-pago`, dos `pButton` sin `[disabled]` que hacen `POST …/aprobar` sobre cuentas
+ * de pago de proveedores.
+ */
+const ESCRITURA = /\.(post|put|patch)\s*[<(]|\bhttp\.delete\s*[<(]|\.delete\s*</i;
+
+/** El cuerpo del método `nombre` contando llaves; `''` si no está declarado en este archivo. */
+function cuerpoDe(s, nombre) {
+  const re = new RegExp('(?:async\\s+)?(?:protected\\s+|private\\s+|public\\s+)?' + nombre + '\\s*\\([^)]*\\)\\s*(?::[^{]+)?\\{');
+  const m = re.exec(s);
+  if (!m) return '';
+  let i = m.index + m[0].length, prof = 1;
+  while (i < s.length && prof > 0) { const c = s[i]; if (c === '{') prof++; else if (c === '}') prof--; i++; }
+  return s.slice(m.index, i);
+}
+
+/** Los `(click)` cuyo handler escribe en la base y NO se bloquean en el primer clic. */
+function sinGuardiaDeDobleClic(s) {
+  const lineas = s.split('\n');
+  const malos = [];
+  for (let i = 0; i < lineas.length; i++) {
+    const m = /\(click\)\s*=\s*"([A-Za-z_$][\w$]*)\s*\(/.exec(lineas[i]);
+    if (!m) continue;
+    const cu = cuerpoDe(s, m[1]);
+    if (!cu || !ESCRITURA.test(cu)) continue;
+    const ctx = lineas.slice(Math.max(0, i - 6), i + 7).join(' ');
+    const enPlantilla = /\[disabled\]|\[loading\]/.test(ctx);
+    const enCodigo = /if\s*\(\s*this\.\w+\(\)\s*\)\s*return|if\s*\(\s*this\.\w+\s*\)\s*return/.test(cu);
+    if (!enPlantilla && !enCodigo) malos.push(m[1] + ' (línea ' + (i + 1) + ')');
+  }
+  return malos;
+}
+
+/**
  * Las reglas. Cada una dice de dónde sale, qué busca y **por qué importa** — un hallazgo sin
  * su porqué se lee como capricho y se ignora.
  */
@@ -199,6 +274,16 @@ const REGLAS = [
     soloTipo: (p) => !p.tabla,
     busca: (s) => !/<p-table|^\s*<table/m.test(s),
     por: 'Su tipo no lleva tabla: va en el teléfono a 390 px, un renglón a la vez. ¿Cabe sin desplazar de lado?',
+  },
+  {
+    id: 'Q.0', nombre: 'una pantalla, una pregunta',
+    busca: (s) => TABLAS(s) < 4,
+    por: 'Cuatro tablas de primer nivel son cuatro preguntas: la pantalla se parte (diseno §3a, cura = partir). Sin un sujeto único no hay primario que jerarquizar — y es la razón por la que Q.5 no se puede medir acá.',
+  },
+  {
+    id: 'D.13', nombre: 'el doble clic no repite',
+    busca: (s) => sinGuardiaDeDobleClic(s).length === 0,
+    por: 'Un botón que escribe en la base y no se bloquea en el primer clic cobra dos veces (ley 13). Va [disabled] atado a la señal de en-curso, o un return temprano en el método.',
   },
 ];
 
@@ -297,11 +382,16 @@ function auditar(file, p = pideDe(file)) {
 // viola TODO y se exige que las cace; y una que cumple, para que no marque falsos.
 if (process.argv.includes('--self-test')) {
   const mala = `@Component({ template: \`<div><table><tr><td>x</td></tr></table>
-    <div role="tablist"></div></div>\`, }) class X {
-    f = this.rows.filter(r => r.n.toLowerCase().includes(q)); }`;
+    <div role="tablist"></div>
+    <p-table></p-table><p-table></p-table><p-table></p-table><p-table></p-table>
+    <button (click)="aprobar()">Aprobar</button></div>\`, }) class X {
+    f = this.rows.filter(r => r.n.toLowerCase().includes(q));
+    aprobar() { this.http.post('/api/x/aprobar', {}).subscribe(); } }`;
   const buena = `@Component({ template: \`<app-metric-strip /><app-load-state>
     <app-freshness-pill measures="data" /><p-table class="dt-stack"><tr [pSelectableRow]="r"></tr></p-table>
-    </app-load-state>\`, }) class Y { x = signal(null); }`;
+    <button [disabled]="enCurso()" (click)="aprobar()">Aprobar</button>
+    </app-load-state>\`, }) class Y { x = signal(null);
+    aprobar() { this.http.post('/api/x/aprobar', {}).subscribe(); } }`;
   const cazadas = REGLAS.filter((r) => aplica(r, mala, null) && !r.busca(mala));
   const falsos = REGLAS.filter((r) => aplica(r, buena, null) && !r.busca(buena));
   console.log(`  pantalla INVENTADA que viola todo -> ${cazadas.length} regla(s) cazadas: ${cazadas.map((r) => r.id).join(', ')}`);
@@ -352,7 +442,18 @@ if (process.argv.includes('--self-test')) {
     console.log(`  ${bien ? '✔' : '✖'} ${nom.padEnd(34)} -> ${vio || 'nada'}${bien ? '' : `  (esperaba ${esperado || 'nada'})`}`);
   }
   console.log(`  tabla del doc leída / fila rota rechazada -> ${docOk} / ${rota}`);
-  const ok = cazadas.length >= 5 && falsos.length === 0 && poblacionOk && tiposOk;
+  /**
+   * `[UI.Q0/D13]` ⛔ **Un umbral de conteo no prueba una regla NUEVA.** `cazadas.length >= 5` ya se
+   * cumplía antes de que Q.0 y D.13 existieran: si mañana alguien rompe `sinGuardiaDeDobleClic()`,
+   * el conteo sigue dando 5 y el control pasa en verde — el mismo defecto que esta compuerta
+   * documenta en `Q.1` (medir que la pieza EXISTE no es medir la regla). Por eso las dos nuevas se
+   * exigen **por su id**, y se exige además que NO caigan sobre la pantalla que cumple: la `buena`
+   * tiene una tabla (no cuatro) y un botón de escritura CON `[disabled]`, que es la forma correcta.
+   */
+  const nuevasOk = ['Q.0', 'D.13'].every((id) => cazadas.some((r) => r.id === id))
+    && !['Q.0', 'D.13'].some((id) => falsos.some((r) => r.id === id));
+  console.log(`  Q.0 y D.13 cazadas en la mala / ausentes en la buena -> ${nuevasOk}`);
+  const ok = cazadas.length >= 5 && falsos.length === 0 && poblacionOk && tiposOk && nuevasOk;
   console.log(ok ? '\n  ✔ la compuerta ve el rojo, no inventa, y no llama NUEVA a lo que nunca sello' : '\n  ✖ CONTROL fallido');
   process.exit(ok ? 0 : 1);
 }
@@ -377,11 +478,36 @@ if (!objetivo.length) {
 
 
 // ── Sellar: regenera el archivo de deuda con el estado de hoy ─────────────────────────────
+/**
+ * `[UI.Q0/D13]` — **`--solo=Q.0,D.13` sella SÓLO las reglas que se nombran.**
+ *
+ * ⛔ Nace de agregar dos reglas el 2026-12-27. `--sellar-deuda` a secas re-sella TODO lo que falla
+ * hoy, y en ese momento el barrido traía 76 fallas nuevas: 43 de las dos reglas recién escritas y
+ * **33 de deriva de reglas viejas** —pantallas creadas después del sello de octubre que nadie
+ * declaró—. Sellar a secas habría escondido esas 33 bajo el commit de otra cosa, que es
+ * exactamente lo que la ley 16 prohíbe: la sesión que implementa no toca listas de excepciones
+ * ajenas. Con `--solo`, quien agrega una regla sella su propia línea base y deja a la vista lo que
+ * no es suyo.
+ *
+ * ⚠️ Esta rama **sólo agrega ids**: nunca quita una falla ya declarada ni borra un renglón. Para
+ * que la lista BAJE —lo único legítimo— se re-sella entero con `--sellar-deuda` a secas.
+ */
 if (process.argv.includes('--sellar-deuda')) {
-  const mapa = {};
+  const solo = (process.argv.find((a) => a.startsWith('--solo=')) || '').slice(7).split(',').filter(Boolean);
+  const mapa = solo.length ? leerDeuda() : {};
   for (const f of pantallas().filter(esPagina).sort()) {
     const { fallas } = auditar(f);
-    if (fallas.length) mapa[rel(f)] = fallas.map((r) => r.id);
+    const ids = solo.length ? fallas.map((r) => r.id).filter((id) => solo.includes(id)) : fallas.map((r) => r.id);
+    if (!ids.length) continue;
+    if (!solo.length) { mapa[rel(f)] = ids; continue; }
+    mapa[rel(f)] = [...new Set([...(mapa[rel(f)] || []), ...ids])];
+  }
+  if (solo.length) {
+    const ord = {};
+    for (const k of Object.keys(mapa).sort()) ord[k] = mapa[k];
+    Object.keys(mapa).forEach((k) => delete mapa[k]);
+    Object.assign(mapa, ord);
+    console.log(`\n  --solo=${solo.join(',')}: se agregan ids de esas reglas y NO se toca ninguna otra.`);
   }
   fs.writeFileSync(DEUDA_FILE, JSON.stringify(mapa, null, 2) + '\n', 'utf8');
   const n = Object.values(mapa).reduce((a, v) => a + v.length, 0);

@@ -14,6 +14,7 @@ import type { MapaDelConteo } from './mapa-del-conteo';
 import type { LoCuentaOtro } from './niveles-del-rack';
 import type { PersonaEnEspera } from './inventory-level-help.service';
 import type { FilaDelCatalogoDelTelefono } from './catalogo-del-telefono';
+import type { PasarAnaquelDto } from './pasar-anaquel';
 import { ContarOAsignadoGuard, PapelesDelFolio } from './contar-o-asignado.guard';
 import { SupervisorOAsignadoGuard, ClavesDelPanel } from './supervisor-o-asignado.guard';
 import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from './no-contador-del-folio.guard';
@@ -128,6 +129,16 @@ export class InventoryRackQueueController {
     @Body() body: { aisle_id?: string | null; reason?: string },
   ): Promise<{ ok: true; aisle_id: string; a_quien: string | null; capturas_conservadas: number }> {
     return this.service.reabrir(id, body ?? {});
+  }
+
+  /** ⭐ `[ICR.8E.8]` Pasar un anaquel a otra persona (`todo`) o mandarle a ayudar con la mitad de los niveles que faltan (`mitad`). */
+  @SupervisorDelFolioPuede()
+  @Post(':id/rack/hand-over')
+  @UseGuards(SupervisorOAsignadoGuard)
+  @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Pasar un anaquel a otra persona, o mandarle a ayudar con la mitad de lo que falta (supervisor del folio). NO borra lo capturado — ICR.8E.8' })
+  handOver(@Param('id') id: string, @Body() body: PasarAnaquelDto): ReturnType<InventoryRackQueueService['pasar']> {
+    return this.service.pasar(id, body ?? {});
   }
 
   // ⭐ `[ICR.13+13.O6.C3]` El tablero no lleva cantidades: el supervisor de un 13+13 lo usa (quién tiene qué anaquel).

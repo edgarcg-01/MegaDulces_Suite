@@ -848,5 +848,7 @@ export function netoDeLosLotesDelFolio(a: AjusteResumen | null): number | null {
   if (!a) return null;
   const ls = a.lotes.filter((l) => l.seccion === 'folio');
   if (!ls.length || a.lotes.some((l) => l.contraajuste_de != null || l.estado === 'contraajustado')) return null;
+  // `[ICR.8E.34]` Con salida y entrada, sus documentos incluyen lo que salió y revisa Prevención: el del cierre viene aparte.
+  if (a.forma === 'salida_y_entrada') return a.neto_del_cierre_sin_iva ?? null;
   return redondear(ls.reduce((s, l) => s + (l.documento === 'N-A-30' ? 1 : -1) * l.importe_sin_iva, 0), 2);
 }

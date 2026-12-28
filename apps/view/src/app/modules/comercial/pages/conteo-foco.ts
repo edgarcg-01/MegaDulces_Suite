@@ -34,3 +34,24 @@ export function debeVolverAlCampo(e: EstadoDelFoco): boolean {
   if (DE_TEXTO.has(e.etiqueta.toUpperCase()) || e.editable) return false;
   return true;
 }
+
+/** Una tecla que llegó a la pantalla, y quién tenía el foco. */
+export interface TeclaSuelta {
+  readonly tecla: string;
+  /** Ctrl, Alt o Meta: es un atajo, no un código. */
+  readonly conModificador: boolean;
+  /** `tagName` de lo que tiene el foco; `null` si es la página. */
+  readonly etiqueta: string | null;
+  readonly editable: boolean;
+}
+
+/**
+ * ⛔ `[ICR.FL.E4]` ¿Esta tecla se perdería? Tocar un espacio vacío saca el foco del campo y el lector sigue tecleando a la
+ * página: el código se pierde sin aviso (medido en una PDA el 2026-12-26, todos los escaneos hasta volver a tocar el campo).
+ * Regresar el foco en cada toque abriría el teclado; regresarlo con la primera tecla no, y la tecla cae ya en el campo.
+ * El espacio y el Enter quedan fuera: aprietan el botón que tenga el foco.
+ */
+export function teclaSinCampo(e: TeclaSuelta): boolean {
+  if (e.conModificador || e.tecla === ' ' || [...e.tecla].length !== 1) return false;
+  return e.etiqueta === null || !(DE_TEXTO.has(e.etiqueta.toUpperCase()) || e.editable);
+}

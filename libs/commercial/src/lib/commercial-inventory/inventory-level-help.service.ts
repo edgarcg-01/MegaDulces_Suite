@@ -386,6 +386,8 @@ export async function asignarAyudaPorNiveles(
   trx: Knex.Transaction,
   countId: string,
   uid: string,
+  /** `[ICR.8E.8]` Sólo en este anaquel (lo decidió el supervisor). Si ahí no hay qué partir, no se busca otro ni se anota espera. */
+  soloAnaquel?: string,
 ): Promise<ResultadoDeAyuda> {
   // El mismo candado por persona que `takeNext` (reentrante en la misma transacción).
   await trx.raw(`SELECT pg_advisory_xact_lock(hashtext(?))`, [`icr-m8-rack:${countId}:${uid}`]);
@@ -417,7 +419,7 @@ export async function asignarAyudaPorNiveles(
                  AND o.closed_at IS NULL AND o.owner_user_id <> s.holder_id)`,
     [countId, uid, uid, ...reserva.bindings],
   );
-  const candidatos = rows as FilaDeAnaquelTomado[];
+  const candidatos = (rows as FilaDeAnaquelTomado[]).filter((r) => !soloAnaquel || r.aisle_id === soloAnaquel);
 
   const tramos: Tramo[] = [];
   for (const r of candidatos) {
@@ -482,6 +484,7 @@ export async function asignarAyudaPorNiveles(
     if (ayuda) return { estado: 'ayuda', ayuda, ya_era_tuya: false };
   }
 
+  if (soloAnaquel) return { estado: 'recontador', motivo: SIN_NADA_QUE_REPARTIR };
   // Nada que partir: pasa a recontador, y el supervisor lo ve en «Atiende ahora».
   await trx.raw(
     `INSERT INTO commercial.inventory_count_waiting_counter
@@ -501,7 +504,7 @@ export async function asignarAyudaPorNiveles(
 export async function nivelEsDeOtro(
   trx: Knex | Knex.Transaction,
   p: { countId: string; aisleId: string; binId: string; pass: number; uid: string },
-): Promise<Persona | null> {
+): Promise<(Persona & { desde?: string | Date | null }) | null> {
   const filas = await leerDuenos(trx, p.countId, p.aisleId, p.pass);
   if (!filas.length) return null;
   const st = (await trx('commercial.inventory_count_rack_state')
@@ -510,7 +513,18 @@ export async function nivelEsDeOtro(
   const otro = nivelEsDeOtroPuro(p.binId, filas, st?.holder_id ?? null, p.uid);
   if (!otro) return null;
   const f = filas.find((x) => x.bin_id === p.binId);
-  return f ? { user_id: f.owner_user_id, nombre: f.owner_nombre ?? '—' } : nombreDe(trx, otro);
+  return f ? { user_id: f.owner_user_id, nombre: f.owner_nombre ?? '—', desde: f.since } : nombreDe(trx, otro);
+}
+
+/**
+ * ⭐ `[ICR.8E.4]` ¿Se anotó antes de que el nivel pasara a otra persona? En 8 Esquinas 15 capturas buenas se rechazaron
+ * porque subieron después del cambio. Sin hora del teléfono, o sin saber desde cuándo es del otro, no se supone: `false`. Puro.
+ */
+export function anotadaAntesDelCambio(capturada: unknown, desde: string | Date | null | undefined): boolean {
+  if (typeof capturada !== 'string' || !capturada || !desde) return false;
+  const c = Date.parse(capturada);
+  const d = new Date(desde).getTime();
+  return Number.isFinite(c) && Number.isFinite(d) && c < d;
 }
 
 /** El cuerpo del 409 `NIVEL_DE_OTRO` (la pantalla escribe «Ese nivel lo cuenta {dueno.nombre}»). */
@@ -523,7 +537,7 @@ export function rechazoNivelDeOtro(p: { binId: string; aisleId: string; pass: nu
     bin_id: p.binId,
     aisle_id: p.aisleId,
     pass: p.pass,
-    dueno: p.dueno,
+    dueno: { user_id: p.dueno.user_id, nombre: p.dueno.nombre },
   });
 }
 

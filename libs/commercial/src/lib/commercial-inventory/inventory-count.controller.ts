@@ -40,7 +40,7 @@ import {
   isPlatformAdminRole,
   SinGodMode,
 } from '@megadulces/platform-core';
-import { ContarOAsignadoGuard, PapelesDelFolio } from './contar-o-asignado.guard';
+import { ContarOAsignadoGuard, EntregaLoContado, PapelesDelFolio } from './contar-o-asignado.guard';
 import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from './no-contador-del-folio.guard';
 import type { InventoryCountItemRow } from './inventory-count.service';
 import type { AnaquelParaPrueba } from './inventory-count.service';
@@ -261,8 +261,9 @@ export class InventoryCountController {
   @Post(':id/count')
   @UseGuards(ContarOAsignadoGuard)
   @UseInterceptors(RechazosDeCapturaInterceptor)
+  @EntregaLoContado()
   @ApiOperation({ summary: 'Registrar conteo CIEGO (barcode o product_id)' })
-  submit(@Param('id') id: string, @Body() body: SubmitCountDto) {
+  submit(@Param('id') id: string, @Body() body: SubmitCountDto, @Req() req?: { solo_entrega?: boolean }): Promise<unknown> {
     // ⛔ `[ICR.R4a]` (ley 6) Toda captura que llega por la red trae su identificador: es lo que hace que reenviarla no la
     // duplique. Sin él, el servicio inventaba uno al azar y un reintento contaba dos veces. El teléfono siempre lo manda
     // (la cola sin red lo crea al anotar); el único camino que no lo mandaba era un método de la pantalla sin llamador,
@@ -272,6 +273,10 @@ export class InventoryCountController {
         statusCode: 400, error: 'Bad Request', code: 'CAPTURA_SIN_IDENTIFICADOR',
         message: 'Esta captura llegó sin su identificador y no se guardó: actualiza la app y vuelve a anotarla.',
       });
+    // ⭐ `[ICR.8E.2]` El teléfono sólo pregunta qué pasó con una captura suya: no se vuelve a procesar.
+    if (body.solo_consulta) return this.sinNombre.consultar(id, body.scan_uuid);
+    // ⭐ `[ICR.8E.1]` Ya no es contador de este folio, pero contó en él: se recibe lo que traía y lo resuelve el supervisor.
+    if (req?.solo_entrega) return this.sinNombre.recibirDeQuienYaNoEsta(id, body);
     // ⭐ `[ICR.Z1.17]` Un 404 `CODIGO_DESCONOCIDO` se guarda como «sin nombre» y se relanza igual.
     return this.service.submitCount(id, body).catch((e: unknown) => this.sinNombre.anotarSiDesconocido(id, body, e));
   }

@@ -36,6 +36,9 @@ import { METODO_13_13 } from '../trece-mas-trece/metodo';
 import { candado13, reconstruir13 } from '../trece-mas-trece/reconciliador';
 import { lecturasDelModelo } from '../trece-mas-trece/recuento13.service';
 import { unidadBaseDeLaFicha } from './unidad-de-la-ficha';
+import { leerEtapaDelCierre } from '../trece-mas-trece/etapa-del-cierre';
+import { FORMA_SALIDA_Y_ENTRADA, SECCION_PREVENCION, enSalidaYEntrada, type AjusteEnTresDocumentos } from './salida-y-entrada';
+import { leerPrevencionDelAjuste } from './prevencion-del-ajuste';
 import { ACCION_YA_AJUSTADO, CLASES_DEL_COMPLEMENTO, SECCION_COMPLEMENTO, calcularComplemento, type ComplementoCalculado, type RenglonParaComplemento } from './complemento';
 import {
   DOCUMENTO_NOMBRE,
@@ -79,6 +82,8 @@ export interface FolioAjuste {
   es_prueba: boolean;
   /** `[ICR.13+13.O15.1]` El método del folio (`dos_vueltas`, `trece_mas_trece`); `null` sin la columna. */
   metodo?: string | null;
+  /** `[ICR.8E.34]` Con qué forma cerró: `salida_y_entrada` (sale todo, entra lo contado) o, sin ella, sólo la diferencia. */
+  forma?: string | null;
 }
 
 /** Un negativo del libro de Kepler (`analytics.v_inventory_count_book`). */
@@ -166,6 +171,18 @@ interface RenglonRow {
 const numOrNull = (v: unknown): number | null => (v == null ? null : Number(v));
 const iso = (v: Date | string | null): string | null => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));
 const fecha = (v: Date | string): string => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
+/** `[ICR.8E.34]` Los documentos con el nombre que tienen en pantalla. */
+/** Lo que falta para generar el ajuste se dice en palabras de quien cierra, nunca con el estado de la base. */
+const SOLO_TOTAL = 'Este inventario no es de toda la sucursal, y sólo el que la cuenta completa se ajusta en Kepler.';
+const SIN_CERRAR = 'El inventario todavía no se cierra. Ciérralo primero y aquí sale su ajuste.';
+const productos = (n: number, uno: string, varios: string): string => `${n.toLocaleString('es-MX')} ${n === 1 ? `producto ${uno}` : `productos ${varios}`}`;
+
+const DOCUMENTO_EN_TRES: Readonly<Record<string, string>> = {
+  'N-D-30': 'Salida de todo el inventario', 'N-A-30': 'Entrada de lo contado',
+  prevencion: 'Entrada de lo que revisó Prevención', negativos_fuera_del_folio: 'Negativos fuera del folio',
+};
+const ordenDeCaptura = (l: { seccion: AjusteSeccion; documento: AjusteDocumento }): number =>
+  l.seccion === SECCION_PREVENCION ? 3 : l.seccion === 'negativos_fuera_del_folio' ? 2 : l.documento === 'N-D-30' ? 0 : 1;
 const vivo = (l: Pick<LoteRow, 'contraajuste_de' | 'estado'>): boolean => l.contraajuste_de == null && l.estado !== 'contraajustado';
 
 /**
@@ -206,7 +223,7 @@ export class AjusteKeplerService {
               to_jsonb(c)->>'ritmo' AS ritmo,
               -- [ICR.Z.PRUEBA] por to_jsonb: funciona con y sin la migración 20261202105205.
               COALESCE((to_jsonb(c)->>'es_prueba')::boolean, false) AS es_prueba,
-              to_jsonb(c)->>'method' AS metodo,
+              to_jsonb(c)->>'method' AS metodo, to_jsonb(c)->>'adjustment_form' AS forma,
               to_char(COALESCE((to_jsonb(c)->>'cut_at')::timestamptz, c.created_at) AT TIME ZONE 'UTC',
                       'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS fecha_corte,
               CASE WHEN to_jsonb(c)->>'cut_at' IS NOT NULL THEN 'cut_at' ELSE 'created_at' END AS fecha_corte_fuente,
@@ -304,7 +321,7 @@ export class AjusteKeplerService {
     return rows;
   }
 
-  protected async calcular(trx: Knex.Transaction, f: FolioAjuste, releerLibro = false): Promise<{ calc: AjusteCalculado; libroMedido: boolean; libroFuente: LibroFuente; filtroPorAccion: boolean }> {
+  protected async calcular(trx: Knex.Transaction, f: FolioAjuste, releerLibro = false): Promise<{ calc: AjusteCalculado & Partial<Pick<AjusteEnTresDocumentos, 'sin_entrada' | 'sin_entrada_sin_iva' | 'neto_del_cierre_sin_iva'>>; libroMedido: boolean; libroFuente: LibroFuente; filtroPorAccion: boolean }> {
     const filtroPorAccion = await this.catalogoConAccion(trx);
     const causa = filtroPorAccion
       ? `vc.code AS causa, vc.label AS causa_nombre, vc.accion AS accion_causa`
@@ -379,10 +396,11 @@ export class AjusteKeplerService {
     // el cierre dejó la columna en algún renglón. Un folio viejo (todo NULL) se calcula contra la foto.
     const delCierre = f.cuadre_a_cero && folio.some((x) => x.ajuste_del_cierre != null);
     f.fuente_del_ajuste = delCierre ? 'adjustment_qty' : 'calculo';
-    const calc = calcularAjusteContraFoto(folio, fuera, {
+    const neto = calcularAjusteContraFoto(folio, fuera, {
       siembra_con_negativos: f.siembra_con_negativos, libro_medido: libroMedido, fecha_documento: f.fecha_documento,
       fuente: delCierre ? 'adjustment_qty' : 'calculo',
     });
+    const calc = f.forma === FORMA_SALIDA_Y_ENTRADA ? await this.enTresDocumentos(trx, f, folio, neto) : neto;
     if (f.cuadre_a_cero && !delCierre) calc.declarado.push('Folio cerrado ANTES de la regla del cuadre a cero (ningún renglón trae adjustment_qty): la cantidad es contado − foto.');
     if (f.fecha_corte_fuente === 'created_at') {
       calc.declarado.unshift('El folio no tiene hora de corte propia (cut_at): los documentos se fechan con la APERTURA del folio.');
@@ -390,6 +408,18 @@ export class AjusteKeplerService {
     calc.declarado.push(`Negativos: ${libroTexto}.`);
     if (!filtroPorAccion) calc.declarado.push('NO MEDIDO: el catálogo de causas no trae la columna «accion»: los renglones de traspaso o recepción sin capturar NO se separaron del ajuste.');
     return { calc, libroMedido, libroFuente, filtroPorAccion };
+  }
+
+  /**
+   * `[ICR.8E.34]` Sale todo lo que Kepler tenía al corte, entra lo que dejó el cierre y, cuando Prevención termina, entra lo
+   * suyo. La entrada de Prevención se arma completa o no se arma: mientras cuentan, sólo se dice cuánto falta.
+   */
+  private async enTresDocumentos(trx: Knex.Transaction, f: FolioAjuste, folio: readonly RenglonFolioEntrada[], neto: AjusteCalculado): Promise<AjusteEnTresDocumentos> {
+    const etapa = await leerEtapaDelCierre(trx, f.id);
+    const prev = await leerPrevencionDelAjuste(trx, f);
+    const calc = enSalidaYEntrada(folio, neto, prev.productos, { fecha_documento: f.fecha_documento, prevencion_termino: etapa?.etapa === 'finalizado' });
+    if (prev.sin_medir) calc.declarado.push(`NO MEDIDO: ${prev.sin_medir}. Sin eso no se calcula la entrada de Prevención.`);
+    return calc;
   }
 
   /**
@@ -448,7 +478,7 @@ export class AjusteKeplerService {
   protected async estadoEscritor(trx: Knex.Transaction, f: FolioAjuste): Promise<AjusteEscritorEstado & { tope_dia: number | null }> {
     const motivos: string[] = [];
     const variable = String(process.env[ENV_ESCRITURA] ?? '').trim().toLowerCase() === 'encendida';
-    if (!variable) motivos.push(`La variable ${ENV_ESCRITURA} no está en «encendida» (nace apagada; la enciende Edgar).`);
+    if (!variable) motivos.push('Está apagada en el servidor. Una persona captura los documentos en Kepler.');
     let fila: boolean | null = null;
     let tope: number | null = 1;
     const { rows: hay } = await trx.raw<{ rows: { ok: boolean }[] }>(`SELECT to_regclass('commercial.kepler_push_switch') IS NOT NULL AS ok`);
@@ -501,6 +531,9 @@ export class AjusteKeplerService {
         if (!guardados.some((g) => vivo(g) && g.seccion === c.seccion && g.documento === c.documento)) lotes.push(this.loteSinGenerar(c, f));
       }
     }
+    const tres = f.forma === FORMA_SALIDA_Y_ENTRADA;
+    // `[ICR.8E.34]` En el orden en que se capturan: la salida, lo que entra y, al final, lo de Prevención.
+    if (tres) lotes.sort((a, b) => ordenDeCaptura(a) - ordenDeCaptura(b));
     const vivos = lotes.filter((l) => l.estado !== 'contraajustado');
     const conLote = vivos.filter((l) => l.contraajuste_de == null);
     const contra = vivos.filter((l) => l.contraajuste_de != null);
@@ -511,24 +544,31 @@ export class AjusteKeplerService {
       sinCosto += l.renglones_sin_costo;
     }
     const falta: string[] = [];
-    if (f.type !== 'full') falta.push('El folio no es TOTAL (full): el ajuste de cuadre a cero sólo aplica a folios totales.');
-    if (f.status !== 'reconciled') falta.push(`El folio está «${f.status}»: primero se reconcilia.`);
-    if (calc?.bloqueos.length) falta.push(`${calc.bloqueos.length} renglón(es) bloqueados (ver la lista).`);
-    if (calc?.control_difiere.length) falta.push(`${calc.control_difiere.length} renglón(es): el ajuste del cierre no coincide con el control (contado − foto).`);
-    if (calc?.por_capturar.length) falta.push(`${calc.por_capturar.length} renglón(es) se resuelven capturando su documento en Kepler (no se ajustan).`);
+    if (f.type !== 'full') falta.push(SOLO_TOTAL);
+    if (f.status !== 'reconciled') falta.push(SIN_CERRAR);
+    if (calc?.bloqueos.length) falta.push(`${productos(calc.bloqueos.length, 'no se puede ajustar', 'no se pueden ajustar')} todavía. Están en la lista.`);
+    if (calc?.control_difiere.length) falta.push(`${productos(calc.control_difiere.length, 'no cuadra', 'no cuadran')}: su ajuste no es lo contado menos lo que Kepler tenía al corte.`);
+    if (calc?.por_capturar.length) falta.push(`${productos(calc.por_capturar.length, 'se resuelve', 'se resuelven')} capturando su documento en Kepler, no con el ajuste.`);
     if (apto && !libroMedido) falta.push('El libro de Kepler no se pudo leer: los negativos fuera del folio NO están medidos.');
+    const nombre = (l: AjusteLote) => (tres ? `${DOCUMENTO_EN_TRES[l.seccion === 'folio' ? l.documento : l.seccion] ?? l.seccion} (${l.documento})` : `${l.documento} (${l.seccion})`);
     for (const l of conLote) {
-      if (l.estado === 'sin_generar') falta.push(`${l.documento} (${l.seccion}): sin generar.`);
+      if (l.estado === 'sin_generar') falta.push(`${nombre(l)}: sin generar.`);
       // `[ICR.Z.PRUEBA]` En un folio de prueba el lote generado es el final del ensayo: no se exporta.
-      else if (l.estado === 'generado' && !f.es_prueba) falta.push(`${l.documento} (${l.seccion}): generado, falta exportarlo.`);
-      else if (l.estado === 'exportado') falta.push(`${l.documento} (${l.seccion}): exportado, falta el acuse (folio de Kepler y quién lo capturó).`);
-      if (l.difiere_del_calculo) falta.push(`${l.documento} (${l.seccion}): ya no coincide con el cálculo de hoy; ${l.estado === 'generado' ? 'generar de nuevo' : 'corregir con contraajuste'}.`);
+      else if (l.estado === 'generado' && !f.es_prueba) falta.push(`${nombre(l)}: ${tres ? 'falta descargarlo y capturarlo en Kepler' : 'generado, falta exportarlo'}.`);
+      else if (l.estado === 'exportado') falta.push(`${nombre(l)}: ${tres ? 'descargado' : 'exportado'}, falta el acuse (folio de Kepler y quién lo capturó).`);
+      if (l.difiere_del_calculo) falta.push(`${nombre(l)}: ya no coincide con el cálculo de hoy; ${l.estado === 'generado' ? 'generar de nuevo' : 'corregir con contraajuste'}.`);
     }
     for (const l of contra) if (l.estado !== 'acusado') falta.push(`Contraajuste ${l.documento}: ${l.estado}, falta exportarlo y acusarlo.`);
     for (const l of complemento) {
       if (l.estado === 'generado') falta.push(`Complemento ${l.documento}: generado, falta exportarlo.`);
       else if (l.estado === 'exportado') falta.push(`Complemento ${l.documento}: exportado, falta el acuse (folio de Kepler y quién lo capturó).`);
     }
+    // `[ICR.8E.33]` El inventario no termina con el ajuste inicial: falta que Prevención acabe y se rectifique lo suyo.
+    const etapa = apto ? await leerEtapaDelCierre(trx, f.id) : null;
+    if (etapa?.abierta) falta.push(`Prevención lleva ${etapa.contados} de ${etapa.total} productos revisados.${etapa.etapa === 'vencido' ? ' Su plazo ya venció.' : ''}${tres ? ' Cuando termine, su entrada se arma aquí y con ella se cierra el inventario.' : ''}`);
+    // `[ICR.8E.34]` Salieron de Kepler y nadie los va a contar: no se cierra el inventario con ellos en cero.
+    else if (tres && calc?.sin_entrada) falta.push(`${productos(calc.sin_entrada, 'salió de Kepler y no tiene', 'salieron de Kepler y no tienen')} entrada: ${etapa ? 'la revisión de Prevención se cerró sin contar todo' : 'Prevención no tiene su lista todavía'}.`);
+    else if (!tres && etapa?.etapa === 'finalizado' && etapa.sin_rectificar) falta.push(`${productos(etapa.sin_rectificar, 'que revisó Prevención no está', 'que revisó Prevención no están')} en su documento de rectificación.`);
     if (apto && calc && !calc.lotes.length && !guardados.length && !falta.length) {
       // Un folio total sin una sola diferencia es posible, pero raro: se dice, no se celebra.
       calc.declarado.push('El cálculo no dio ninguna diferencia: no hay nada que mandar a Kepler.');
@@ -540,14 +580,20 @@ export class AjusteKeplerService {
     const escritor = await this.estadoEscritor(trx, f);
     const { tope_dia: _tope, ...escritorPublico } = escritor;
     void _tope;
-    const neto = Math.round((entradas - salidas) * 100) / 100;
+    // `[ICR.8E.34]` Lo que revisa Prevención ya salió y todavía no entra: no es una pérdida, así que no cuenta en el neto.
+    const espera = tres && calc?.sin_entrada ? { productos: calc.sin_entrada, sin_iva: calc.sin_entrada_sin_iva ?? 0 } : null;
+    const neto = Math.round((entradas - salidas + (espera?.sin_iva ?? 0)) * 100) / 100;
     return {
       count_id: f.id, folio: f.folio, tipo: f.type, estado_folio: f.status, kepler_code: f.kepler_code,
       fecha_corte: f.fecha_corte, fecha_corte_fuente: f.fecha_corte_fuente, fecha_documento: f.fecha_documento,
       siembra_con_negativos: f.siembra_con_negativos, libro_medido: libroMedido,
+      forma: tres ? 'salida_y_entrada' : 'diferencia',
+      ...(espera ? { espera_a_prevencion: espera } : {}),
+      ...(tres && calc ? { neto_del_cierre_sin_iva: calc.neto_del_cierre_sin_iva ?? 0 } : {}),
       bruto: { entradas_sin_iva: Math.round(entradas * 100) / 100, salidas_sin_iva: Math.round(salidas * 100) / 100 },
       neto_sin_iva: neto, renglones_sin_costo: sinCosto, lotes, seguimiento, complemento,
       complemento_disponible: this.motivoSinComplemento(f) == null,
+      ajuste_inicial: apto && !!(await trx('commercial.inventory_count_items').where({ count_id: f.id, close_class: 'I' }).first('id')),
       bloqueos: calc?.bloqueos ?? [],
       se_resuelve_capturando: calc?.por_capturar ?? [],
       fuente_del_ajuste: f.fuente_del_ajuste ?? 'calculo',
@@ -573,8 +619,8 @@ export class AjusteKeplerService {
   }
 
   private exigirApto(f: FolioAjuste): void {
-    if (f.type !== 'full') throw new ConflictException('Sólo un folio TOTAL (full) se ajusta con cuadre a cero.');
-    if (f.status !== 'reconciled') throw new ConflictException(`El folio está «${f.status}»: primero se reconcilia.`);
+    if (f.type !== 'full') throw new ConflictException(SOLO_TOTAL);
+    if (f.status !== 'reconciled') throw new ConflictException(SIN_CERRAR);
   }
 
   /**
@@ -600,14 +646,14 @@ export class AjusteKeplerService {
       if (calc.bloqueos.length) {
         throw new ConflictException({
           statusCode: 409, error: 'Conflict', code: 'AJUSTE_BLOQUEADO',
-          message: `${calc.bloqueos.length} renglón(es) no se pueden ajustar todavía: ${calc.bloqueos.slice(0, 5).map((b) => b.sku).join(', ')}`,
+          message: `${productos(calc.bloqueos.length, 'no se puede ajustar', 'no se pueden ajustar')} todavía: ${calc.bloqueos.slice(0, 5).map((b) => b.sku).join(', ')}`,
           bloqueos: calc.bloqueos,
         });
       }
       if (calc.control_difiere.length) {
         throw new ConflictException({
           statusCode: 409, error: 'Conflict', code: 'AJUSTE_CONTROL_DIFIERE',
-          message: `${calc.control_difiere.length} renglón(es): el ajuste del cierre (adjustment_qty) no coincide con contado − foto: ${calc.control_difiere.slice(0, 5).map((x) => x.sku).join(', ')}`,
+          message: `${productos(calc.control_difiere.length, 'no cuadra', 'no cuadran')}: su ajuste no es lo contado menos lo que Kepler tenía al corte: ${calc.control_difiere.slice(0, 5).map((x) => x.sku).join(', ')}`,
           control_difiere: calc.control_difiere,
         });
       }
@@ -615,18 +661,21 @@ export class AjusteKeplerService {
       const requieren: string[] = [];
       for (const c of calc.lotes) {
         const g = guardados.find((x) => vivo(x) && x.seccion === c.seccion && x.documento === c.documento);
+        const fuente: LibroFuente = c.seccion === SECCION_PREVENCION ? 'al_recontar' : libroFuente;
         if (!g) {
-          await this.insertarLote(trx, f, c, uid, { libro_fuente: libroFuente });
+          await this.insertarLote(trx, f, c, uid, { libro_fuente: fuente });
           creados++;
         } else if (g.estado === 'generado') {
           const antes = await this.renglonesDe(trx, g.id);
-          if (g.huella === c.huella && JSON.stringify(antes) === JSON.stringify(c.renglones)) { sinCambio++; continue; }
+          // El recuento del que salió (`recount_id`) no se relee con el renglón: no cuenta para saber si cambió.
+          const ahora = c.renglones.map(({ recount_id: _r, ...x }: RenglonConOrigen) => x);
+          if (g.huella === c.huella && JSON.stringify(antes) === JSON.stringify(ahora)) { sinCambio++; continue; }
           await trx(R).where({ batch_id: g.id }).delete();
           await trx(L).where({ id: g.id }).update({
             huella: c.huella, renglones: c.renglones.length, cantidad_total: c.cantidad_total,
             importe_sin_iva: c.importe_sin_iva, renglones_sin_costo: c.renglones_sin_costo,
             fecha_corte: f.fecha_corte, fecha_corte_fuente: f.fecha_corte_fuente, fecha_documento: f.fecha_documento,
-            libro_fuente: libroFuente, updated_at: trx.fn.now(), updated_by: uid,
+            libro_fuente: fuente, updated_at: trx.fn.now(), updated_by: uid,
           });
           await this.insertarRenglones(trx, f.tenant_id, g.id, c.renglones, uid);
           actualizados++;
@@ -678,6 +727,7 @@ export class AjusteKeplerService {
     if (f.type !== 'full') return 'El complemento es sólo de un inventario total.';
     if (f.status !== 'reconciled') return `El folio está «${f.status}»: primero se cierra.`;
     if (f.es_prueba) return 'Un folio de prueba no sale a Kepler.';
+    if (f.forma === FORMA_SALIDA_Y_ENTRADA) return 'Este folio ya sale completo de Kepler y entra con lo contado: no necesita complemento.';
     return null;
   }
 
@@ -749,7 +799,7 @@ export class AjusteKeplerService {
       if (calc.bloqueos.length) {
         throw new ConflictException({
           statusCode: 409, error: 'Conflict', code: 'AJUSTE_BLOQUEADO',
-          message: `${calc.bloqueos.length} renglón(es) ya no coinciden con su clase del cierre: ${calc.bloqueos.slice(0, 5).map((b) => b.sku).join(', ')}`,
+          message: `${productos(calc.bloqueos.length, 'ya no coincide', 'ya no coinciden')} con lo que dio el cierre: ${calc.bloqueos.slice(0, 5).map((b) => b.sku).join(', ')}`,
           bloqueos: calc.bloqueos,
         });
       }
@@ -800,6 +850,9 @@ export class AjusteKeplerService {
     if (!r.unidad?.trim()) throw new ConflictException('Sin la unidad base de Kepler no se rectifica.');
     const f = await this.leerFolio(trx, countId);
     this.negarSiEsPrueba(f);
+    // `[ICR.8E.34]` Rectificar uno por uno lo contaría dos veces: su entrada completa se arma en el ajuste del folio.
+    if (f.forma === FORMA_SALIDA_Y_ENTRADA)
+      throw new ConflictException({ statusCode: 409, error: 'Conflict', code: 'ENTRA_CON_EL_AJUSTE', message: 'En este inventario no se rectifica producto por producto: cuando Prevención termine, todo lo que contó entra junto en el ajuste del folio.' });
     const documento: AjusteDocumento = r.rectificacion > 0 ? 'N-A-30' : 'N-D-30';
     // Dos rectificaciones a la vez del mismo folio y documento no abren dos lotes ni chocan en el número de renglón.
     await trx.raw(`SELECT pg_advisory_xact_lock(hashtextextended(?, 0))`, [`icr-seguimiento:${countId}:${documento}`]);

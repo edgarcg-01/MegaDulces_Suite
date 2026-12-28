@@ -10,6 +10,95 @@
 
 ## [Unreleased]
 
+### Added — Inventario: aviso de producto parecido y códigos de barras sin producto (ICR.8E.16, 8E.26 y 8E.35 · 2026-12-28)
+- Contar avisa cuando en ese anaquel suele estar otro producto muy parecido al que se escaneó («Revisa cuál tienes en la mano»). No detiene a nadie. Sólo donde la sucursal tiene mapa de productos.
+- «Revisar una sucursal» enseña los códigos de barras que se leyeron en inventarios anteriores y que el catálogo sigue sin conocer, con dónde se vieron y de qué producto son si ya se sabe.
+- Fixed: «Agregar un producto que se saltaron» y «Salidas de bodega» no guardaban al entrar por la dirección interna de la red.
+- El ajuste dice lo que falta en palabras: «El inventario todavía no se cierra», ya no el nombre interno del estado.
+- Los avisos de Contar, «Quién cuenta» y el ajuste dicen «1 captura» o «3 capturas», ya no «captura(s)» (ICR.8E.36).
+- Internal: sin migración.
+
+### Changed — Inventario › Recontar: con lector y con cámara, como Contar (ICR.8E.22 · 2026-12-28)
+- Al escanear el producto, Recontar dice si es el que toca. Si es otro, dice cuál y ofrece corregirlo. La etiqueta del nivel dice si la persona está en el lugar correcto. Escanear es opcional.
+- Un código que cae en la cantidad ya no se toma como cantidad, y lo que estaba escrito se queda.
+- Se puede leer con la cámara, sumar dos unidades («3 cajas + 5 piezas») y ver lo que uno lleva, sin decir si coincidió.
+- Suena y vibra al leer y al anotar, la pantalla no se apaga y la app no se recarga a media tarea.
+- Las preguntas de confirmación quedan a la vista con el teclado abierto.
+- Internal: el sonido y la pantalla encendida son las mismas piezas que usa Contar, y una prueba truena si una de las dos pantallas pierde algo. Sin migración.
+
+### Added — Inventario › Panel del supervisor: pasar un anaquel y agregar lo que se saltaron (ICR.8E.8 y 8E.9 · 2026-12-28)
+- «Pasar a otra persona», en el renglón del anaquel: se le da entero o la mitad de los niveles que faltan. Sólo ofrece a quien está libre. Lo contado se queda.
+- «Agregar un producto que se saltaron»: en un nivel ya cerrado, con la etiqueta del nivel, la cantidad en cualquier unidad y el motivo. Si no cuadra, lo recuenta otra persona.
+- El panel enseña lo que se agregó después de cerrar: dónde, por qué y quién.
+- Internal: migración 20261228030153, una columna con el motivo. Va antes que el código.
+
+### Added — Inventario: «Revisar una sucursal» antes de contarla (ICR.8E.24 y 8E.25 · 2026-12-28)
+- En la lista de inventarios, «Revisar una sucursal» dice si está lista para contarse: si se puede abrir en real, si su mapa tiene anaqueles, qué anaqueles quedan fuera, qué productos con existencia no tienen lugar, y qué entradas y traspasos faltan por aplicar. Cada punto dice quién lo resuelve.
+- Los productos con existencia y sin lugar en el mapa se ven en una lista, empezando por los de más existencia.
+- Lo que no se pudo leer dice «no se pudo leer», nunca «listo». Sólo lee: no cambia nada.
+- Internal: sin migración.
+
+### Fixed — Costos y precios: proponer ya no falla si el producto repite unidad (CPK.1.2 · 2026-12-28)
+- Al proponer un cambio en un producto con la misma unidad dos veces (paquete, paquete y caja), la pantalla enseñaba bien el plan pero no lo guardaba.
+- Internal: `precio-producto.armador.ts` deja un solo renglón del historial de precios por unidad. Sin migración.
+### Changed — Inventario › Contar: el SKU entra solo al quinto dígito (ICR.8E.18 · 2026-12-28)
+- Con el botón «SKU» encendido, al escribir el quinto dígito el producto entra sin tocar «Buscar». El botón está ahora también al contar la tienda, no sólo en la pre-captura.
+- Con el teclado abierto, «Anotar» se queda a la vista y la ficha del producto se acomoda en menos espacio.
+- Escribir el SKU ya no marca «Caja» por su cuenta fuera de la pre-captura.
+
+### Added — Inventario › Quién cuenta: pegar la lista del equipo (ICR.8E.11 y 8E.12 · 2026-12-28)
+- Se pega la lista de nombres o usuarios y la pantalla dice quién se agrega, quién ya estaba, quién se parece y hay que confirmar, y quién no tiene cuenta.
+- La cuenta de Dirección puede encender el inventario real de una sucursal.
+- Internal: migración 20261227143942, sólo un permiso.
+
+### Added — Inventario › Recontar: «Es otro producto» y primero lo que más vale (ICR.8E.19 y 8E.20 · 2026-12-28)
+- Si al recontar resulta que se anotó un producto por otro, se toca «Es otro producto», se busca el que sí está y se dice cuántas hay. El anotado queda en «no hay» en ese nivel y el correcto entra, los dos en un solo paso. El panel del supervisor dice qué se corrigió, dónde y quién.
+- Los recuentos se reparten empezando por las diferencias que más dinero mueven. Quien recuenta no ve ningún importe.
+- Una captura que entra cuando ya todo está cerrado pide su recuento en ese momento.
+- Internal: sin migración.
+
+### Fixed — Al cambiar de cuenta ya no queda nada de la persona anterior (ICR.8E.5 y 8E.6 · 2026-12-28)
+- El nombre, las sucursales y los permisos de quien está en sesión se piden siempre al servidor. Antes podían tardar hasta un día en cambiar, también al dar o quitar un permiso.
+- «Quién cuenta»: si falla la conexión al guardar, la pantalla pregunta qué quedó y lo dice: guardado, sólo una parte, o nada.
+
+### Changed — Inventario › Ajuste a Kepler: sale todo y entra lo confirmado (ICR.8E.34 · 2026-12-28)
+- El ajuste de un 13+13 que se cierra con «Ajuste inicial, y lo demás pasa a Prevención» son tres documentos: salida de todo el inventario, entrada de lo contado y, cuando Prevención termina, entrada de lo que revisó. Con el último se cierra el inventario.
+- La pantalla dice en qué orden se capturan, cuántos productos esperan a Prevención y cuánto valen, sin IVA. Mientras tanto, esos productos quedan sin existencia en Kepler.
+- Los folios cerrados antes conservan su ajuste. La Suite sigue sin escribir en Kepler.
+- Internal: migración `20261228030000` (columna `adjustment_form` y tres listas de valores ampliadas).
+
+### Added — Inventario: lo aprendido en 8 Esquinas (ICR.8E · 2026-12-28)
+- Toda captura llega al servidor, aunque no se pueda aplicar: el supervisor la resuelve desde su panel. Quitar a alguien o pasar un nivel ya no pierde lo anotado.
+- Contar pregunta antes de anotar una cantidad muy alta, antes de cerrar un anaquel igual a otro y antes de dejar vacío un nivel donde debería haber producto.
+- El panel muestra lo que no apareció, agrupado por marca, antes de que la gente se vaya; y deja apartar un producto dudoso con su motivo, que pasa a Prevención.
+- Una corrección con el acta firmada lleva motivo y dos firmas. El capitán ya no se queda fuera de su folio al agregarse como contador.
+
+### Fixed — Inventario › Recontar: nadie se amontona (ICR.RP.1 · 2026-12-27)
+- Recontar ya reparte como Contar: una persona por nivel, dos por anaquel, y nadie donde todavía se está contando.
+- Cada quien recibe primero lo de su pasillo; después, lo del pasillo con menos gente, sin cruzarlo de pasillo cuando no hace falta.
+- Si todos los lugares están ocupados, la pantalla dice «Espera: los anaqueles están ocupados» y el recuento llega solo en cuanto se libera uno. Antes decía que ya no había recuentos.
+- Una tarea tomada ocupa su lugar hasta que se hace o se suelta. Si alguien se fue con una, el supervisor la suelta desde su panel, que la muestra a los 15 minutos.
+- Internal: `trece-mas-trece/reparto-del-recuento.ts`, probado con ocho personas pidiendo a la vez contra base real. Sin migración.
+
+### Fixed — Costos y precios: la lista de un proveedor ya no se queda para el siguiente (CPK.1.4 · 2026-12-28)
+- Al proponer varios productos seguidos, si el siguiente es de otro proveedor, la lista adjunta se quita y la pantalla lo dice. Antes seguía puesta y ese costo quedaba aprobado sin segunda firma.
+- Con productos del mismo proveedor la lista sigue puesta, como antes. Sin migración.
+
+### Added — Inventario: kilos con decimales y todas las unidades al recontar (ICR.UM · 2026-12-27)
+- Recontar acepta kilos con decimales (12.350), como ya lo hacía Contar. Las demás unidades se cuentan enteras.
+- Contar y Recontar ofrecen todas las unidades: las del producto en botones y las demás en «Otra». Si no se conoce la equivalencia, la pantalla lo avisa y el producto pasa a Prevención.
+- El servidor rechaza una fracción en una unidad entera en los dos pasos; antes, al contar, sólo la frenaba el teléfono.
+- Internal: una sola tabla con el tipo de cada unidad en `quantity-unit.contract.ts`. Sin migración.
+
+### Fixed — Andén › Recibir compra: la fecha se escribe y se corrige sin volver a pasar las cajas (PQ.112.13 · 2026-12-24)
+- La caducidad se teclea («08/27», o con día) y queda anotada con el último número.
+- Si la fecha se anotó mal, antes de guardar la pantalla pregunta si las cajas ya escaneadas también cambian, y sin contestar no guarda; ya guardado, «Corregir fecha» en «Lo recibido» la cambia y saca las etiquetas nuevas. Antes había que anular las cajas y volver a pasarlas.
+- El producto que no trae código de barras se toca en la lista de la orden, y «Sumar caja» cuenta cada una. El que no tiene caja confirmada en Kepler pide el total que llegó; antes no se podía guardar, y ahora cuenta como recibido en la lista.
+- Si el lector dispara con el cursor en la fecha o en las piezas, la caja se cuenta y el código ya no se escribe como cantidad.
+- La etiqueta de caja dice «UXC 15 PAQ» en lugar de «15 PAQ».
+- El total de cajas se puede escribir siempre («Escribir el total»), también con 10 o menos; incluye las ya escaneadas. «Lo recibido» dice cuáles se guardaron así.
+- Internal: `POST commercial/receiving/oc/received/:id/expiry`, con la regla de anular (lo de otra persona, sólo quien supervisa; con la recepción cerrada, ya no), y `GET commercial/receiving/oc/:folio/product`. Sin migración.
+
 ### Fixed — Compras › Vale de entrada: se avisa cuando la orden se hizo después de la factura (PQ.112.5 N2.4 · 2026-12-23)
 - Al contestar de qué producto o de cuál orden es, cada opción dice cuántos días después de la factura se hizo la orden. El resumen lo pone hasta arriba, con sus productos, para revisar que no sea un pedido nuevo que todavía no llega.
 - «Ver la factura» la abre a un lado, leída de su XML, con sus conceptos, impuestos y total, sin perder lo contestado. Antes sólo se podía bajar el XML.

@@ -51,6 +51,13 @@ export class InventorySinNombreController {
     return this.service.ponerNombre(id, pendienteId, body);
   }
 
+  @Post(':id/sin-nombre/:pendienteId/descartar')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Descartar una captura que no debe entrar, con motivo. Queda guardada con quién y por qué. ICR.8E.1' })
+  descartar(@Param('id') id: string, @Param('pendienteId') pendienteId: string, @Body() body: { motivo?: string }): Promise<{ ok: true; mensaje: string }> {
+    return this.service.descartar(id, pendienteId, body?.motivo);
+  }
+
   @Get(':id/codigos-cruzados')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
   @ApiOperation({ summary: 'Códigos escaneados que el catálogo reconoce como OTRO producto del anotado, y códigos sin ficha a los que se les puso nombre. Para el informe final. ICR.Z1.17' })

@@ -15,7 +15,7 @@ import type { Knex } from 'knex';
  */
 
 /** Rótulo del rack físico, la MISMA expresión que `v_warehouse_racks`. */
-const ROTULO_DEL_RACK = `(COALESCE(b.zona, '') || COALESCE(b.pasillo, '') || lpad(COALESCE(b.rack::int, 0)::text, 2, '0'))`;
+export const ROTULO_DEL_RACK = `(COALESCE(b.zona, '') || COALESCE(b.pasillo, '') || lpad(COALESCE(b.rack::int, 0)::text, 2, '0'))`;
 
 /** Los anaqueles elegidos que sí son racks activos de este almacén, con su rótulo. */
 export async function leerRacksElegidos(

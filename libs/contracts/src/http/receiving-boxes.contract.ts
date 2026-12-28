@@ -89,7 +89,7 @@ export interface EtiquetaCajaRecepcion {
   recepcion: string;
   /** `348-26`: la fecha como la imprime Kepler, para quien todavía la busca. */
   fecha: string;
-  /** `40 PZA` */
+  /** `UXC 40 PZA`: cuántas unidades trae la caja, como la nombra el piso (Padre Hidalgo, 2026-12-24). */
   contenido: string;
   /** `CEDIS · OC X-A-35 0004512` */
   origen: string;
@@ -118,7 +118,7 @@ export function etiquetaDeCaja(c: CajaRecepcion): EtiquetaCajaRecepcion {
     caducidad: mesCorto(c.caducidad),
     recepcion: mesCorto(c.dia_recepcion) ?? '',
     fecha: fechaKeplerDeDia(c.dia_recepcion) ?? '',
-    contenido: `${cantidad(Number(c.uxc))} ${String(c.unidad_base ?? '').trim()}`.trim(),
+    contenido: `UXC ${cantidad(Number(c.uxc))} ${String(c.unidad_base ?? '').trim()}`.trim(),
     origen,
     nombre: String(c.nombre ?? '').trim() || clave,
   };

@@ -14,6 +14,7 @@
  *     «sin equivalencia» y la fija el supervisor.
  *  5. **¿Le toca a esta pantalla?** Sí: es la captura del contador.
  */
+import { decimalesDeUnidad } from '@megadulces/contracts';
 import { cantidadConUnidad, palabraDeUnidad } from './conteo-niveles';
 
 export interface ParteDeLaMixta {
@@ -27,10 +28,9 @@ export function unidadNormal(u: string | null | undefined): string {
   return s === 'KGS' ? 'KG' : s;
 }
 
-/** Sólo el kilo lleva decimales; sin unidad conocida no se restringe (no se adivina). */
+/** Lo dice la tabla del contrato (`[ICR.UM.1]`), la misma del servidor; sin unidad conocida no se restringe (no se adivina). */
 export function admiteDecimales(unidad: string | null | undefined): boolean {
-  const u = unidadNormal(unidad);
-  return !u || u === 'KG';
+  return !unidadNormal(unidad) || decimalesDeUnidad(unidad) > 0;
 }
 
 /**

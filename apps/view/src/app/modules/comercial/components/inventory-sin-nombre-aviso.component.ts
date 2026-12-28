@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input
 import { HttpClient, type HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { timer, switchMap, catchError, of } from 'rxjs';
+import { Observable, timer, switchMap, catchError, of } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
@@ -23,11 +23,18 @@ import { environment } from '../../../../environments/environment';
  *     firma el acta mientras quede alguno). Al ponerle nombre, entra al folio a nombre de quien contó.
  *  5. ¿Le toca aquí? Sí: es trabajo del supervisor en el piso; el contador sigue contando.
  *
+ * ⭐ `[ICR.8E.1]` Y toda captura que el servidor no aceptó, con su motivo: [Que entre] si ya trae producto, [Ponerle
+ * nombre] si no, y [Descartar] con motivo. Antes se quedaban en el teléfono y nadie más las veía.
+ *
  * ⛔ Una lectura fallida nunca se pinta como «0»: se dice «No se pudo leer» con [Reintentar].
  */
 interface Pendiente {
   id: string;
-  barcode: string;
+  barcode: string | null;
+  /** `[ICR.8E.1]` Por qué no la aceptó el servidor. Ausente = nadie reconoció el código. */
+  motivo?: string | null;
+  /** `[ICR.8E.1]` El producto que eligió quien contó, si lo eligió. */
+  producto?: { product_id: string; sku: string | null; product_name: string | null } | null;
   cantidad: number;
   unit: string | null;
   anaquel: string;
@@ -75,17 +82,22 @@ export function dondeDicho(p: { anaquel: string; nivel: number | null }): string
         <p class="sn-nomedido">Productos sin nombre: no se pudo saber si hay. {{ l.motivo }}</p>
       } @else if (l.pendientes.length) {
         <div class="sn" role="group" [attr.aria-label]="titulo()">
-          <p class="sn-titulo"><i class="pi pi-question-circle" aria-hidden="true"></i> <b>{{ titulo() }}</b>{{ frenaElActa() ? ' · no se puede firmar el acta hasta ponerles nombre' : ' · ponles nombre para que cuenten' }}</p>
+          <p class="sn-titulo"><i class="pi pi-question-circle" aria-hidden="true"></i> <b>{{ titulo() }}</b>{{ frenaElActa() ? ' · no se puede firmar el acta hasta resolverlos' : ' · mientras no los resuelvas, no cuentan' }}</p>
           <ul class="sn-lista">
             @for (p of l.pendientes; track p.id) {
               <li class="sn-fila">
-                <span class="sn-txt"><b>{{ donde(p) }}</b> · código {{ p.barcode }} · {{ p.cantidad }} {{ unidad(p.unit, p.cantidad) }} · anotó {{ p.contado_por_nombre }}
+                <span class="sn-txt"><b>{{ donde(p) }}</b> · {{ que(p) }} · {{ p.cantidad }} {{ unidad(p.unit, p.cantidad) }} · anotó {{ p.contado_por_nombre }}
+                  @if (p.motivo) { <span class="sn-por sn-sabe">No entró: {{ p.motivo }}</span> }
                   @if (p.ya_se_sabe; as s) { <span class="sn-sabe">Ya se sabe: es <b>{{ s.product_name || s.sku }}</b> (lo identificó {{ s.identificado_por.join(', ') }})</span> }
                 </span>
                 @if (p.ya_se_sabe; as s) {
                   <button pButton type="button" class="sn-btn" [disabled]="guardando()" (click)="confirmar(p, s)"><span class="p-button-label">Confirmar</span></button>
                 }
-                <button pButton type="button" severity="secondary" [outlined]="true" class="sn-btn" (click)="abrir(p)"><span class="p-button-label">{{ p.ya_se_sabe ? 'Es otro' : 'Ponerle nombre' }}</span></button>
+                @if (p.producto; as pr) {
+                  <button pButton type="button" class="sn-btn" [disabled]="guardando()" (click)="asignar(p, pr)"><span class="p-button-label">Que entre</span></button>
+                }
+                <button pButton type="button" severity="secondary" [outlined]="true" class="sn-btn" (click)="abrir(p)"><span class="p-button-label">{{ p.ya_se_sabe || p.producto ? 'Es otro' : 'Ponerle nombre' }}</span></button>
+                <button pButton type="button" severity="secondary" [text]="true" class="sn-btn" (click)="abrirDescarte(p)" [attr.aria-label]="'Descartar ' + p.cantidad + ' ' + unidad(p.unit, p.cantidad) + ' de ' + que(p)"><span class="p-button-label">Descartar</span></button>
               </li>
             }
           </ul>
@@ -101,11 +113,12 @@ export function dondeDicho(p: { anaquel: string; nivel: number | null }): string
         <button pButton type="button" size="small" [text]="true" class="sn-btn" (click)="cargar()"><span class="p-button-label">Reintentar</span></button>
       </p>
     }
+    @if (falla() && !elegido() && !aDescartar()) { <p class="sn-nomedido" role="alert">{{ falla() }}</p> }
     @if (hecho(); as h) { <p class="sn-hecho" role="status"><i class="pi pi-check" aria-hidden="true"></i> {{ h }}</p> }
 
     <p-dialog [visible]="!!elegido()" (visibleChange)="!$event && cerrar()" [modal]="true" [style]="{ width: '34rem' }" [breakpoints]="{ '640px': '100vw' }" header="Ponerle nombre">
       @if (elegido(); as p) {
-        <p class="sn-que"><b>{{ p.cantidad }} {{ unidad(p.unit, p.cantidad) }}</b> en {{ donde(p) }} · código {{ p.barcode }}</p>
+        <p class="sn-que"><b>{{ p.cantidad }} {{ unidad(p.unit, p.cantidad) }}</b> en {{ donde(p) }} · {{ que(p) }}</p>
         @if (sugerencias(); as ss) {
           @if (ss.length) {
             <p class="sn-label">¿Es alguno de estos?</p>
@@ -137,6 +150,18 @@ export function dondeDicho(p: { anaquel: string; nivel: number | null }): string
             </ul>
           } @else { <p class="sn-nota">No encontré productos del folio con ese nombre. Prueba con otra palabra (la marca o el tamaño).</p> }
         }
+        @if (falla(); as f) { <p class="sn-nomedido" role="alert">{{ f }}</p> }
+      }
+    </p-dialog>
+
+    <p-dialog [visible]="!!aDescartar()" (visibleChange)="!$event && aDescartar.set(null)" [modal]="true" [style]="{ width: '30rem' }" [breakpoints]="{ '640px': '100vw' }" header="Descartar esta captura">
+      @if (aDescartar(); as p) {
+        <p class="sn-que"><b>{{ p.cantidad }} {{ unidad(p.unit, p.cantidad) }}</b> en {{ donde(p) }} · {{ que(p) }}. No va a contar en el folio y queda guardado quién la descartó y por qué.</p>
+        <label class="sn-label" for="sn-motivo">Por qué se descarta</label>
+        <div class="sn-buscar">
+          <input pInputText id="sn-motivo" type="text" autocomplete="off" maxlength="300" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)" (keydown.enter)="descartar(p)" placeholder="Ej. ya está anotada en otro nivel" />
+          <button pButton type="button" severity="danger" class="sn-btn" [disabled]="motivo().trim().length < 3 || guardando()" (click)="descartar(p)"><span class="p-button-label">Descartar</span></button>
+        </div>
         @if (falla(); as f) { <p class="sn-nomedido" role="alert">{{ f }}</p> }
       }
     </p-dialog>
@@ -188,6 +213,8 @@ export class InventorySinNombreAvisoComponent {
   readonly titulo = computed(() => {
     const l = this.lectura();
     const n = l && l.medido ? l.pendientes.length : 0;
+    // `[ICR.8E.1]` Si alguna no entró por otra razón, el título no puede decir que todas son códigos sin nombre.
+    if (l && l.medido && l.pendientes.some((p) => p.motivo)) return n === 1 ? '1 captura que todavía no entra' : `${n} capturas que todavía no entran`;
     return n === 1 ? '1 producto sin identificar' : `${n} productos sin identificar`;
   });
 
@@ -199,6 +226,27 @@ export class InventorySinNombreAvisoComponent {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe();
+  }
+
+  /** `[ICR.8E.1]` La captura que se va a descartar y por qué. */
+  readonly aDescartar = signal<Pendiente | null>(null);
+  readonly motivo = signal('');
+
+  /** Qué es: el producto que se eligió o el código que se leyó. */
+  que(p: Pendiente): string {
+    return p.producto ? p.producto.product_name || p.producto.sku || 'producto sin nombre en el catálogo' : `código ${p.barcode ?? 'no leído'}`;
+  }
+
+  abrirDescarte(p: Pendiente): void {
+    this.motivo.set('');
+    this.falla.set(null);
+    this.aDescartar.set(p);
+  }
+
+  descartar(p: Pendiente): void {
+    const motivo = this.motivo().trim();
+    if (this.guardando() || motivo.length < 3) return;
+    this.resolver(this.http.post<{ mensaje: string }>(`${this.base}/${this.countId()}/sin-nombre/${p.id}/descartar`, { motivo }), 'Listo: descartada.');
   }
 
   unidad = unidadDicha;
@@ -258,15 +306,20 @@ export class InventorySinNombreAvisoComponent {
 
   asignar(p: Pendiente, c: Candidato): void {
     if (this.guardando()) return;
+    this.resolver(this.http.post<{ mensaje: string }>(`${this.base}/${this.countId()}/sin-nombre/${p.id}/nombre`, { product_id: c.product_id }), 'Listo: ya cuenta en el folio.');
+  }
+
+  private resolver(peticion: Observable<{ mensaje: string }>, siNoDice: string): void {
     this.guardando.set(true);
     this.falla.set(null);
-    this.http.post<{ mensaje: string }>(`${this.base}/${this.countId()}/sin-nombre/${p.id}/nombre`, { product_id: c.product_id })
+    peticion
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => {
           this.guardando.set(false);
           this.elegido.set(null);
-          this.hecho.set(r?.mensaje || 'Listo: ya tiene nombre.');
+          this.aDescartar.set(null);
+          this.hecho.set(r?.mensaje || siNoDice);
           setTimeout(() => this.hecho.set(null), 5000);
           this.cargar();
         },

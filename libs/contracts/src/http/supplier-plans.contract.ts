@@ -214,3 +214,37 @@ export interface RenglonCancelado {
   version: number;
   changed: boolean;
 }
+
+// ── C2b: la liga del acuerdo MKTN001 a un renglón del plan (`commercial/promo-agreements`) ────────────────────────
+
+/** Lo que la liga avisa sin frenar: el acuerdo quedó «del plan, sin renglón», o el renglón es de otro mes. */
+export interface AvisoDeLigaAlPlan {
+  code: 'del_plan_sin_renglon' | 'mes_distinto';
+  message: string;
+}
+
+/**
+ * «A cuenta de su plan»: el renglón al que va el acuerdo, como lo muestra el expediente. Sólo viaja a quien gestiona
+ * Acuerdos; sin montos (el monto del renglón vive en el detalle del plan).
+ */
+export interface LigaDelAcuerdoAlPlan {
+  line_id: string;
+  plan_id: string;
+  plan_year: number;
+  plan_status: EstadoPlanProveedor;
+  /** `YYYY-MM-01`. */
+  month: string;
+  month_label: string;
+  activity_label: string | null;
+  description: string | null;
+  line_status: EstadoRenglonPlan;
+}
+
+/** La respuesta de «ligar al plan» y de «corregir la liga». */
+export interface LigaCambiada {
+  id: string;
+  supplier_plan_line_id: string;
+  /** `false` si ya iba a ese renglón: no se escribió nada ni cambió el historial. */
+  changed: boolean;
+  warnings: AvisoDeLigaAlPlan[];
+}

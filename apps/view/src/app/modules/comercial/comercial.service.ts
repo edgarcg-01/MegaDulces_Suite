@@ -5,7 +5,7 @@ import { environment } from '../../../environments/environment';
 // [VP.2.1] La forma de la procedencia la define el contrato, no cada consumidor.
 import type { CasillaAntesDelCambio, CasillaPedida, ResultadoCambioFicha, Freshness, ExpenseFamilia, DefinicionVista, CaducidadUnidad, CaducidadUnidadesProducto, FefoMotivo } from '@megadulces/contracts';
 import type { PeriodCoverageWire, PeriodComparativoWire } from '@megadulces/contracts';
-import type { ActaDeCorteDelFolio } from '@megadulces/contracts';
+import type { ActaDeCorteDelFolio, CodigoSinProducto, PreparacionDeSucursal, ProductoSinLugar } from '@megadulces/contracts';
 import type {
   BusquedaMaestro,
   ResultadoCambioEstadoCliente,
@@ -1576,7 +1576,10 @@ export class ComercialService {
    * `[ICR.Z1.15]` `vacio: true` = «Está vacío»: se cierra como 0 a propósito. 409
    * `RACK_VACIO_CON_CAPTURAS` si ya tiene capturas (el rack sigue siendo tuyo).
    */
-  rackFinish(countId: string, aisleId: string | null, opciones: { vacio?: boolean; niveles_vacios?: string[]; por_subir?: number } = {}) {
+  rackFinish(countId: string, aisleId: string | null, opciones: { vacio?: boolean; niveles_vacios?: string[]; por_subir?: number; confirmados?: string[] } = {}) {
+    // ⭐ `[ICR.8E.13]` `confirmados` (aunque sea []) dice que la pantalla sabe contestar: el servidor puede preguntar
+    //    antes de cerrar (409 CONFIRMA_EL_CIERRE con `avisos`); aquí regresan las claves de lo ya contestado.
+    const contestado = opciones.confirmados === undefined ? {} : { confirmados: opciones.confirmados };
     // ⭐ `[ICR.Z1.3]` `niveles_vacios` (aunque sea []) dice que la pantalla cuenta por nivel: el servidor
     //    exige cada nivel contado o declarado (409 NIVELES_SIN_DECLARAR con la lista).
     // ⛔ `[ICR.13+13.O5]` (D5) `por_subir` = cuántas capturas de este folio no han subido. En un 13+13 el servidor
@@ -1584,9 +1587,9 @@ export class ComercialService {
     //    CUAL y sólo si se dio: aquí no se inventa un cero.
     const porSubir = opciones.por_subir === undefined ? {} : { por_subir: opciones.por_subir };
     return this.http.post<CerrarRackRespuesta>(`${this.base}/inventory/counts/${countId}/rack/finish`,
-      opciones.vacio ? { aisle_id: aisleId, vacio: true, ...porSubir }
-        : opciones.niveles_vacios ? { aisle_id: aisleId, niveles_vacios: opciones.niveles_vacios, ...porSubir }
-          : { aisle_id: aisleId, ...porSubir });
+      opciones.vacio ? { aisle_id: aisleId, vacio: true, ...porSubir, ...contestado }
+        : opciones.niveles_vacios ? { aisle_id: aisleId, niveles_vacios: opciones.niveles_vacios, ...porSubir, ...contestado }
+          : { aisle_id: aisleId, ...porSubir, ...contestado });
   }
   /** `[ICR.Z0.8]` Lo que el conteo agrega al mapa y lo que propone quitar, por rack (supervisor). */
   inventoryCountMap(countId: string) {
@@ -1806,6 +1809,21 @@ export class ComercialService {
   /** `[ICR.Z.PRUEBA]` Los anaqueles del mapa del almacén, para elegir los del folio de prueba. */
   inventoryTestAisles(warehouseId: string) {
     return this.http.get<AnaquelParaPrueba[]>(`${this.base}/inventory/counts/test-aisles`, { params: new HttpParams().set('warehouse_id', warehouseId) });
+  }
+
+  /** `[ICR.8E.24]` Qué le falta a una sucursal para poder contarse. */
+  prepararSucursal(warehouseId: string) {
+    return this.http.get<PreparacionDeSucursal>(`${this.base}/inventory/preparation/${encodeURIComponent(warehouseId)}`);
+  }
+
+  /** `[ICR.8E.25]` Productos con existencia en Kepler y sin lugar en el mapa, primero los que más valor guardan. */
+  productosSinLugar(warehouseId: string) {
+    return this.http.get<ProductoSinLugar[]>(`${this.base}/inventory/preparation/${encodeURIComponent(warehouseId)}/unplaced`);
+  }
+
+  /** `[ICR.8E.26]` Códigos leídos en inventarios reales que el catálogo no conoce, primero los de esta sucursal. */
+  codigosSinProducto(warehouseId: string) {
+    return this.http.get<CodigoSinProducto[]>(`${this.base}/inventory/preparation/${encodeURIComponent(warehouseId)}/unknown-codes`);
   }
 
   /** `[ICR.R6c]` (D43) Si el inventario real está encendido en la sucursal de este almacén. */
@@ -4146,6 +4164,8 @@ export interface InventoryCount {
   status: 'open' | 'counting' | 'review' | 'ready_to_reconcile' | 'reconciled' | 'cancelled';
   /** `[ICR.13+13.O6.C3]` `trece_mas_trece` o `dos_vueltas`. Ausente en un deploy viejo: se lee como dos vueltas. */
   method?: string;
+  /** `[ICR.8E.33]` De un folio cerrado con lista de Prevención: si le falta, si terminó o si se atrasó. */
+  etapa_cierre?: 'parcial' | 'finalizado' | 'vencido' | null;
   freeze_movements?: boolean;
   blind_double_count?: boolean;
   started_at?: string;

@@ -16,7 +16,7 @@
  *  4. **¿Ligas?** El servidor convierte con la escalera; sin equivalencia, el supervisor la fija después.
  *  5. **¿Le toca?** Sí: es la captura del contador.
  */
-import { esGramajeDeKepler, rotuloDeKepler } from '@megadulces/contracts';
+import { esGramajeDeKepler, rotuloDeKepler, unidadDeMedida, UNIDADES_QUE_SE_OFRECEN } from '@megadulces/contracts';
 
 /** Lo mínimo que se lee de una entrada del catálogo del teléfono. */
 export interface EntradaConUnidades {
@@ -45,6 +45,16 @@ export function unidadesDeLaSucursal(catalogo: Iterable<EntradaConUnidades>): st
     for (const r of delProducto) usos.set(r, (usos.get(r) ?? 0) + 1);
   }
   return [...usos.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([u]) => u);
+}
+
+/**
+ * ⭐ `[ICR.UM.2]` (Edgar, 2026-12-27: «todas las unidades deben de estar disponibles en conteo y re-conteo») Las de la sucursal,
+ * la más usada primero, y después las de la tabla del contrato que ningún producto de ahí trae. Sin las que no se cuentan
+ * (`SER`, un servicio). Sin catálogo quedan las de la tabla: nadie tiene que teclear el nombre de una unidad. Puro.
+ */
+export function todasLasUnidades(deLaSucursal: readonly string[]): string[] {
+  const propias = deLaSucursal.filter((u) => unidadDeMedida(u)?.se_ofrece !== false);
+  return [...propias, ...UNIDADES_QUE_SE_OFRECEN.filter((u) => !propias.includes(u))];
 }
 
 /** De las unidades de la sucursal, las que este producto NO trae (las suyas ya tienen su botón). Puro. */
