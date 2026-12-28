@@ -25,7 +25,7 @@ const mig = (f: string) =>
 const R = 'commercial.inventory_count_recounts';
 const ESCENARIO: Escenario = {
   id: 'SEG22', semilla: 'seg22-a-la-vez',
-  almacen: generarAlmacen('almacen-seg22', { anaqueles: 4, niveles: 3, productos: 40, vacios: 0, enDos: 0, keplerDifiere: 5, fantasmas: 3, minimo: 10 }),
+  almacen: generarAlmacen('almacen-seg22', { anaqueles: 4, niveles: 3, productos: 40, vacios: 0, enDos: 8, keplerDifiere: 5, fantasmas: 3, minimo: 10 }),
   contadores: 2, recontadores: 0, conducta: { errorPorContador: { c1: 1 } },
 };
 
@@ -43,6 +43,12 @@ suite('[ICR.SEG.22] dos personas abren el recorrido a la vez (base desechable, r
   const seg = (userId: string) => new SeguimientoService({ run: comoApp } as never, ctxDe(userId) as never);
   /** Lo que la pantalla pinta: la primera tarea de la primera parada. */
   const enPantalla = (r: MyFollowUpRoute) => r.steps[0]?.stops[0]?.task_ids[0];
+  /** Los lugares que le faltan a cada producto, en el orden del recorrido. */
+  const lugaresPorTarea = (r: MyFollowUpRoute) => {
+    const m = new Map<string, (string | null)[]>();
+    for (const s of r.steps) for (const p of s.stops) for (const id of p.task_ids) m.set(id, [...(m.get(id) ?? []), p.bin_code]);
+    return m;
+  };
   const soltarTodo = () => base.knex(R).where({ count_id: folio }).whereNull('parent_id').whereIn('status', ['pendiente', 'tomada']).update({ status: 'pendiente', taken_by: null, taken_at: null });
   const haceMinutos = (id: string, m: number) => base.knex(R).where({ id }).update({ taken_at: base.knex.raw('now() - make_interval(mins => ?)', [m]) });
 
@@ -125,14 +131,41 @@ suite('[ICR.SEG.22] dos personas abren el recorrido a la vez (base desechable, r
     await haceMinutos(sinContar, 16);
     expect(await ve(sinContar)).toBe(true);
 
-    const ruta = await seg(u['edgar']).miRecorrido();
-    const empezado = enPantalla(ruta);
-    const r = await seg(u['edgar']).contarParada(empezado, { bin_code: ruta.steps[0].stops[0].bin_code, quantity: 1 });
-    expect(enPantalla(r.route), 'al guardar, el siguiente ya viene apartado').not.toBe(empezado);
-    expect((await base.knex(R).where({ id: enPantalla(r.route) }).first('taken_by'))?.taken_by).toBe(u['edgar']);
+    // Lo empezado es un producto con dos lugares y uno solo contado (con todos contados ya estaría cerrado, DS24).
+    const lugares = lugaresPorTarea(await seg(u['edgar']).miRecorrido());
+    const [empezado, bins] = [...lugares].find(([, b]) => b.length > 1)!;
+    await seg(u['edgar']).tomar(empezado);
+    const r = await seg(u['edgar']).contarParada(empezado, { bin_code: bins[0], quantity: 1 });
+    expect(r.task).toEqual({ status: 'tomada', quantity: null, pending_stops: bins.slice(1) });
+    expect((await base.knex(R).where({ id: enPantalla(r.route) }).first('taken_by'))?.taken_by, 'al guardar, el siguiente ya viene apartado').toBe(u['edgar']);
     await haceMinutos(empezado, 16);
     expect(await ve(empezado)).toBe(false);
     await haceMinutos(empezado, 8 * 60 + 1);
     expect(await ve(empezado)).toBe(true);
+  });
+
+  it('⛔ DS24: cierra al contar su único lugar, y el conteo de cualquiera cierra lo que otra persona dejó completo', async () => {
+    await soltarTodo();
+    const conParadas = new Set(await base.knex(R).where({ count_id: folio }).whereNotNull('parent_id').pluck('parent_id'));
+    const [uno, otro, dejado] = [...lugaresPorTarea(await seg(u['edgar']).miRecorrido())].filter(([id, b]) => b.length === 1 && !conParadas.has(id));
+    await seg(u['edgar']).tomar(uno[0]);
+    const r = await seg(u['edgar']).contarParada(uno[0], { bin_code: uno[1][0], quantity: 7 });
+    expect(r.task).toEqual({ status: 'hecha', quantity: 7, pending_stops: [] });
+    expect(r.route.tasks.length, 'le queda recorrido: no cerró por haber terminado').toBeGreaterThan(0);
+
+    // Como estaban los 25 de 8 Esquinas: completo, pero abierto por la regla anterior. Lo cierra el conteo de otra persona,
+    // y queda a nombre de quien lo contó.
+    await seg(u['edgar']).tomar(dejado[0]);
+    await base.knex.raw(
+      `INSERT INTO ${R} (tenant_id, count_id, list, parent_id, bin_id, status, quantity, qty_unit, qty_factor, qty_factor_source, recounted_by, recounted_at, created_by, updated_by)
+       SELECT h.tenant_id, h.count_id, h.list, ?::uuid, (SELECT b.id FROM commercial.warehouse_bins b JOIN commercial.inventory_counts c ON c.warehouse_id = b.warehouse_id WHERE c.id = h.count_id AND btrim(b.code) = ?),
+              h.status, 5, h.qty_unit, h.qty_factor, h.qty_factor_source, h.recounted_by, h.recounted_at, h.created_by, h.updated_by FROM ${R} h WHERE h.parent_id = ?::uuid`,
+      [dejado[0], dejado[1][0], uno[0]]);
+    const leer = async () => (await base.knex(R).where({ id: dejado[0] }).first('status', 'quantity', 'recounted_by')) as { status: string; quantity: string | null; recounted_by: string | null };
+    expect((await leer()).status).toBe('tomada');
+    await seg(u['cap']).tomar(otro[0]);
+    await seg(u['cap']).contarParada(otro[0], { bin_code: otro[1][0], quantity: 1 });
+    const cerrado = await leer();
+    expect([cerrado.status, Number(cerrado.quantity), cerrado.recounted_by]).toEqual(['hecha', 5, u['edgar']]);
   });
 });

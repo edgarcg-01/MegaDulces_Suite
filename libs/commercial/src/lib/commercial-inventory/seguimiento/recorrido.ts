@@ -187,13 +187,3 @@ export function rutaConElApartado<P extends PasoOrdenable>(pasos: readonly P[], 
   const parada = { ...paso.stops[j], task_ids: [apartado, ...paso.stops[j].task_ids.filter((id) => id !== apartado)] };
   return [{ ...paso, stops: [parada, ...paso.stops.filter((_, k) => k !== j)] }, ...limpios.filter((_, k) => k !== i)];
 }
-
-/**
- * DS19 (Edgar, 18-dic): **el recorrido terminó** cuando ya no queda ninguna parada de un producto que se puede contar.
- * Hasta entonces ningún producto cierra, aunque ya tenga contadas todas sus ubicaciones del mapa: un producto de tienda
- * que aparece en la bodega todavía se suma con «Lo vi en otro lugar». Un producto que no se puede contar (sin unidad en
- * Kepler) no detiene el final: se queda vivo para Prevención.
- */
-export function terminoElRecorrido(pasos: readonly { stops: readonly { task_ids: readonly string[] }[] }[], contables: ReadonlySet<string>): boolean {
-  return !pasos.some((p) => p.stops.some((s) => s.task_ids.some((id) => contables.has(id))));
-}

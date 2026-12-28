@@ -46,7 +46,7 @@ import { InventoryMonitorGateway } from '../inventory-monitor.gateway';
 import { AjusteKeplerService } from '../ajuste-kepler/ajuste-kepler.service';
 import { designarPersonas, ErrorDelSeguimiento, sembrarSeguimiento, terminarSiToca as terminarLaListaSiToca, type Designacion, type Siembra } from './seguimiento.db';
 import { capturaEnBase, leerCaptura } from './captura';
-import { armarRecorrido, indexarMapa, ordenDeAtencion, paradasDeLaTarea, paradasQueFaltan, rutaConElApartado, terminoElRecorrido, type UbicacionDelMapa } from './recorrido';
+import { armarRecorrido, indexarMapa, ordenDeAtencion, paradasDeLaTarea, paradasQueFaltan, rutaConElApartado, type UbicacionDelMapa } from './recorrido';
 
 const SEG = 'commercial.inventory_count_followups';
 const RECUENTOS = 'commercial.inventory_count_recounts';
@@ -1068,9 +1068,8 @@ export class SeguimientoService {
 
   /**
    * **Contar un producto en una parada del recorrido** (DS13). Lo contado se guarda como parada (fila hija de la tarea,
-   * sin `item_id`), con lo que Kepler tiene en ese momento. La tarea NO cierra en su última ubicación: cuando la persona
-   * termina el recorrido, cierran todas las completas con su suma en la unidad base y Kepler de su última parada (DS18,
-   * DS19; `cerrarLasCompletas`). Cada parada guarda su propia lectura para que Prevención vea si Kepler se movió.
+   * sin `item_id`), con lo que Kepler tiene en ese momento. La tarea cierra en cuanto se cuentan todos sus lugares, con su
+   * suma en la unidad base y Kepler de su última parada (DS18, DS24; `cerrarLasCompletas`). Cada parada guarda su propia lectura para que Prevención vea si Kepler se movió.
    *
    * `bin_code` en nulo = «Lo que no tiene lugar»: sólo para un producto sin ubicación en el mapa (DS15). Una ubicación
    * que no está en el mapa del producto es «lo vi en otro lugar»: se suma, pero no reemplaza a las del mapa.
@@ -1138,14 +1137,10 @@ export class SeguimientoService {
       // La nota de la tarea lleva cada parada en el formato de siempre: Prevención la lee en «Qué pasó» sin cambiar nada.
       await trx(RECUENTOS).where({ id: t.id }).update({ note: trx.raw(`concat_ws(chr(10), NULLIF(note, ''), ?::text)`, [nota]), updated_at: ahora, updated_by: uid });
 
-      // DS19 (Edgar, 18-dic): el producto no cierra en su última ubicación del mapa; todos los completos cierran cuando
-      // la persona termina el recorrido (un producto de tienda que aparece en la bodega todavía se suma).
-      const ruta = await this.recorridoDe(trx, uid);
-      const termino = terminoElRecorrido(ruta.steps, new Set(ruta.tasks.filter((x) => x.unit_base).map((x) => x.task_id)));
-      if (termino) await this.cerrarLasCompletas(trx, { uid }, uid);
-      // Si nada cerró, la ruta que se acaba de armar sigue siendo la de ahora: no se arma dos veces.
-      const r = await this.respuestaDeParada(trx, uid, t, bin?.code ?? null, captura.cantidad, captura.unidad, captura.factor, false, termino ? undefined : ruta);
-      // `[ICR.SEG.16]` Una parada no cierra el producto (DS19): sigue apartado hasta que termine el recorrido.
+      // DS24 (Edgar, 28-dic; reemplaza a DS19): el producto cierra en cuanto se cuentan todos sus lugares. Se cierran los
+      // completos del folio y no sólo éste, para que cierre también lo que alguien dejó completo con la regla anterior.
+      await this.cerrarLasCompletas(trx, t.count_id, uid);
+      const r = await this.respuestaDeParada(trx, uid, t, bin?.code ?? null, captura.cantidad, captura.unidad, captura.factor, false);
       this.avisar(t.count_id, t.id, r.task.status === 'hecha' ? 'hecha' : 'tomada', (await this.nombres(trx, [uid])).get(uid) ?? null);
       return r;
     });
@@ -1153,7 +1148,6 @@ export class SeguimientoService {
 
   private async respuestaDeParada(
     trx: Knex.Transaction, uid: string, t: TareaParaContar, binCode: string | null, cantidad: number, unidad: string, factor: number, repetida: boolean,
-    rutaDeAhora?: MyFollowUpRoute,
   ): Promise<CountedFollowUpStop> {
     const tarea = (await trx(RECUENTOS).where({ id: t.id }).first('status', 'quantity')) as { status: string; quantity: string | null };
     const tarea_ = { task_id: t.id, ...(await this.ubicacionesDelProducto(trx, t)) };
@@ -1163,34 +1157,39 @@ export class SeguimientoService {
       stop: { task_id: t.id, bin_code: binCode, quantity: cantidad, unit: unidad, unit_factor: factor, repeated: repetida },
       task: { status: tarea.status, quantity: tarea.status === 'hecha' ? num(tarea.quantity) : null, pending_stops: tarea.status === 'hecha' ? [] : pendientes },
       list: fin.estado === 'terminada' ? { status: 'terminada', close_reason: fin.motivo } : { status: 'abierta', close_reason: null },
-      route: await this.conElSiguienteApartado(trx, uid, rutaDeAhora ?? (await this.recorridoDe(trx, uid))),
+      route: await this.conElSiguienteApartado(trx, uid, await this.recorridoDe(trx, uid)),
     };
   }
 
   /**
-   * **Cerrar los productos completos** (DS19, Edgar, 18-dic): los que tienen contadas todas sus ubicaciones del mapa,
-   * con la suma de sus paradas en la unidad base y Kepler leído en su última parada (DS18). Corre cuando la persona
-   * termina su recorrido (`{ uid }`) y antes de que una lista vencida cancele lo vivo (`{ countId }`): un recorrido
-   * contado no se pierde porque la persona no llegó al final. Los incompletos siguen vivos (al vencer, se cancelan
-   * como siempre: una suma a medias se leería como faltante).
+   * **Cerrar los productos completos** (DS24, Edgar, 28-dic): los que ya tienen contados todos sus lugares, con la suma en
+   * la unidad base y lo que Kepler tenía en su última parada. Los incompletos siguen vivos: una suma a medias se leería
+   * como faltante.
+   *
+   * Hasta el 2026-12-28 cerraban cuando la persona terminaba su recorrido (DS19). Con DS20 ese recorrido pasó a ser la
+   * lista de toda la sucursal: en 8 Esquinas había 25 productos completos y Prevención leía «0 de 241».
    */
-  private async cerrarLasCompletas(trx: Knex.Transaction, de: { uid: string } | { countId: string }, actor: string | null): Promise<number> {
-    const q = trx(`${RECUENTOS} as r`)
+  private async cerrarLasCompletas(trx: Knex.Transaction, countId: string, actor: string | null): Promise<number> {
+    const tareas = (await trx(`${RECUENTOS} as r`)
       .join('commercial.inventory_counts as c', 'c.id', 'r.count_id')
       .leftJoin('catalog.products as p', 'p.id', 'r.product_id')
       .whereIn('r.list', [...LISTAS_SEGUIMIENTO])
-      .where('r.status', 'tomada')
-      .whereRaw(`EXISTS (SELECT 1 FROM ${RECUENTOS} s WHERE s.parent_id = r.id AND s.list = ?)`, [LISTA_PARADA]);
-    if ('uid' in de) q.where('r.taken_by', de.uid);
-    else q.where('r.count_id', de.countId);
-    const tareas = (await q.select(
-      'r.id', 'r.count_id', 'r.product_id', 'r.status', 'r.taken_by', 'r.recounted_by', 'r.quantity', 'r.qty_unit', 'r.qty_factor', 'c.warehouse_id', trx.raw('btrim(p.sku) AS sku'),
-    )) as TareaParaContar[];
+      .where({ 'r.status': 'tomada', 'r.count_id': countId })
+      .whereRaw(`EXISTS (SELECT 1 FROM ${RECUENTOS} s WHERE s.parent_id = r.id AND s.list = ?)`, [LISTA_PARADA])
+      .select(
+        'r.id', 'r.count_id', 'r.product_id', 'r.status', 'r.taken_by', 'r.recounted_by', 'r.quantity', 'r.qty_unit', 'r.qty_factor', 'c.warehouse_id', trx.raw('btrim(p.sku) AS sku'),
+      )) as TareaParaContar[];
+    if (!tareas.length) return 0;
+    // Se lee todo junto: esto corre en cada conteo, y una lectura por producto volvería a hacer esperar a la persona.
+    const ids = tareas.map((t) => t.id);
+    const lugares = new Map(((await trx.raw(datosDelTelefono('r.id = ANY(?::uuid[])'), [ids])).rows as { task_id: string; map_bins: string[] | null; counted_bins: string[] | null }[])
+      .map((f) => [f.task_id, { map_bins: f.map_bins ?? [], counted_bins: f.counted_bins ?? [] }]));
+    const mapa = await this.mapaDelAlmacen(trx, tareas[0].warehouse_id, [...lugares.values()].flatMap((l) => [...l.map_bins, ...l.counted_bins]));
+    const todas = await this.paradasContadas(trx, ids);
     let cerradas = 0;
     for (const t of tareas) {
-      const tarea = { task_id: t.id, ...(await this.ubicacionesDelProducto(trx, t)) };
-      const contadas = await this.paradasContadas(trx, [t.id]);
-      if (paradasQueFaltan(tarea, await this.mapaDelAlmacen(trx, t.warehouse_id, tarea.map_bins), contadas).length) continue;
+      const contadas = todas.filter((p) => p.task_id === t.id);
+      if (paradasQueFaltan({ task_id: t.id, ...(lugares.get(t.id) ?? { map_bins: [], counted_bins: [] }) }, mapa, contadas).length) continue;
       const u = (await this.unidadesDelODS(trx, [t.sku], await this.sucursalDe(trx, t.warehouse_id))).get(String(t.sku ?? '').trim());
       if (!u?.base) {
         this.logger.warn(`[ICR.SEG.14] tarea ${t.id}: completa pero sin ficha de Kepler en la sucursal; sigue viva para Prevención.`);
@@ -1218,15 +1217,14 @@ export class SeguimientoService {
   }
 
   /**
-   * La lista termina si toca (`seguimiento.db`). Antes, si ya venció, cierra lo completo (DS19): el vencimiento cancela
-   * lo vivo, y un producto con todas sus ubicaciones contadas sigue vivo hasta el final del recorrido.
+   * La lista termina si toca (`seguimiento.db`). Si ya venció, antes cierra lo que quedó completo (DS24).
    */
   private async terminarSiToca(trx: Knex.Transaction, countId: string, actor: string | null): Promise<Awaited<ReturnType<typeof terminarLaListaSiToca>>> {
     await candado13(trx, countId);
     const h = (await trx(SEG).where({ count_id: countId }).first('status', trx.raw('(clock_timestamp() >= due_at) AS vencio'))) as
       | { status: string; vencio: boolean }
       | undefined;
-    if (h?.status === 'abierta' && h.vencio) await this.cerrarLasCompletas(trx, { countId }, actor);
+    if (h?.status === 'abierta' && h.vencio) await this.cerrarLasCompletas(trx, countId, actor);
     return terminarLaListaSiToca(trx, countId, actor);
   }
 
