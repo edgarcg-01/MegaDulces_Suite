@@ -1883,7 +1883,36 @@ Es la ley 4: el acumulado no tenía su testigo contra los documentos.
 **Estado (2026-12-23):** D8 está probado y ensayado en la 05, sin desplegar: el escritor suma esa columna y el vale guarda cuánto
 (`finance.expense_proofs.kepler_expense_net_amount`). El hallazgo sigue abierto hasta verlo en un gasto real y resolver D8b.
 
+**Estado (2026-12-28): D8 visto en gastos reales.** Está en prod desde el 24-dic. Medido en prod, sólo lectura
+(`system_identifier` 7688376744939610156; `finance.expense_request_kepler_attempts`, `finance.expense_proofs`,
+`kepler_ods.kdxe` y `kepler_ods.kdxg`):
+
+| Qué | Resultado |
+|---|---|
+| Gastos escritos por la Suite el 22 y 23-dic (antes de D8) que guardaron su cifra | 0 de 80 |
+| Gastos escritos por la Suite el 24 y 26-dic que guardaron su cifra | **138 de 138**, en las 9 sucursales |
+| De esos, los que guardaron justo `kdxe.c11 − c13` de su cuenta por pagar | **138 de 138** (ninguno sin cuenta por pagar ni con dos) |
+| Acreedor-sucursal de diciembre con gastos de D8 donde `c22` = gastos capturados a mano + gastos de D8 | 34 de 44 |
+| De esos, los que en el mes sólo tienen gastos de D8 | 11 de 12 |
+
+El que faltaba de los 12 es un acreedor de la 01 con un solo gasto en el mes, escrito con D8. Lo que le falta a `c22` es
+exactamente una nota de crédito (`X-D-55`) **capturada a mano** el 24-dic y aplicada a ese gasto: Kepler subió el abono
+del mes (`c46`) con el total de la nota y **además restó de `c22` su importe sin IVA** (`kdxe.c11 − c13` de la nota).
+
+**Lo que quiere decir:** `c11`–`c22` no son sólo los cargos sin IVA del mes: son un **neto**, cargos sin IVA menos notas de
+crédito sin IVA. Medido en un solo caso.
+- D8 suma bien: lo que suma cada gasto es lo que guarda su vale.
+- Toca a `[ECA.11]`: su escritor de la nota sube el abono y no resta esta columna. Encendido tal cual, dejaría el acumulado
+  alto: el mismo hueco, al revés. Ver el [anexo de notas del SAT §8.16](FASES/FASE_ECA_ANEXO_NOTAS_SAT_SIN_KEPLER_2026-12-04.md).
+- Toca a `[PGP.265]` R1: una nota capturada en el mes sobre otro gasto del acreedor también achica la columna y puede frenar
+  la cancelación de un gasto de D8 (se rechaza, no se fuerza). Un gasto con su propia nota aplicada ya lo frena D4 por su saldo.
+
+El hallazgo sigue abierto hasta resolver D8b.
+
 **NO MEDIDO:**
 - qué reporte o proceso de Kepler lee `c11`–`c22`;
 - de dónde vienen los otros 12 negativos;
-- qué es `c23`–`c34`.
+- qué es `c23`–`c34`;
+- si **toda** nota de crédito resta su importe sin IVA de `c10 + mes`, y de qué mes (el de la nota o el de la factura que
+  rebaja; en el caso medido, los dos eran diciembre);
+- los otros 9 acreedor-sucursal de diciembre que no cuadran (la comparación sólo sumó documentos `A`: pueden ser notas).

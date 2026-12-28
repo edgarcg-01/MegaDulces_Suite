@@ -336,7 +336,7 @@ solicitud, los renglones de la póliza y la fila del acreedor. También se cuent
       se deshace (65 casos; 4 mutantes en rojo, uno de D8). Con la tabla sigue por el servicio (62).
     - **D8 quedó fuera de C2b** y va aparte (abajo). Encender pide D8, los permisos y el ensayo en las 9, el renglón de la
       sucursal y `KEPLER_GASTO_CANCELACION` en el servidor.
-- **D8, antes de encender** (🧪 probado, 2026-12-23) — el escritor del gasto (`kepler-gasto-sink.adapter.ts`) suma a `kdxg`
+- **D8, antes de encender** (✅ en prod desde el 24-dic; visto en gastos reales el 2026-12-28) — el escritor del gasto (`kepler-gasto-sink.adapter.ts`) suma a `kdxg`
   `c10 + mes` el cargo sin IVA (`kdxe.c11 − c13`), como Kepler, en la misma sentencia que el cargo del mes:
   - ⚠️ **No tiene interruptor propio.** El escritor ya está encendido, así que D8 cambia lo que se escribe en Kepler desde que
     se despliega. Por eso el ensayo `ROLLBACK` de `ops/prod/ensayo-comprobacion-gasto/` va **antes** de soltarlo. También
@@ -345,7 +345,8 @@ solicitud, los renglones de la póliza y la fila del acreedor. También se cuent
     Kepler confirmó. `NULL` = no lo sumó: los 901 gastos de antes se quedan así (D8b).
   - La cancelación resta exactamente eso. Si el vale y la cuenta por pagar no dicen lo mismo, se rechaza sin escribir.
   - **Límite:** la resta exige que la columna alcance. Un acreedor que ya venía en negativo (D8b) puede frenar la cancelación
-    de un gasto nuevo suyo; se rechaza, no se fuerza.
+    de un gasto nuevo suyo; se rechaza, no se fuerza. Lo mismo una nota de crédito capturada en el mes sobre otro gasto del
+    acreedor, porque también resta de esa columna (2026-12-28, `AUD-DAT.48`).
   - `pgp123_comprobacion_gasto.sql` no daba `INSERT` en `kdxg`, que el escritor pide desde `[PGP.172]` para un acreedor sin
     movimientos: sólo lo daba `eca11_nota_sat.sql`. Corregido en el archivo. La 05 ya lo tiene; **NO MEDIDO** en los otros 8.
   - Pruebas: `database/tests/test-newdb-gasto-cargo-sin-iva.js` (13 casos, 4 mutantes en rojo) y dos specs. Con permiso
@@ -354,6 +355,12 @@ solicitud, los renglones de la póliza y la fila del acreedor. También se cuent
   - **Ensayo en el Kepler vivo de la 05 (2026-12-23): verde.** Con una solicitud real de un acreedor sin movimientos: su fila
     nace con las dos columnas, sin fallas, con los permisos completos y el control igual. **NO MEDIDO** en el Kepler vivo:
     un acreedor que ya tiene fila (sí en la prueba) y las otras 8 sucursales.
+  - **Visto en gastos reales (2026-12-28, prod sólo lectura):** los 138 gastos que la Suite escribió el 24 y 26-dic, en las 9
+    sucursales y con acreedores que ya tenían fila, guardaron su cifra, y en los 138 es igual a la de su cuenta por pagar
+    (`kdxe.c11 − c13`); de los 80 del 22 y 23-dic, ninguno. El acumulado de diciembre cuadra en 34 de 44 acreedor-sucursal
+    (11 de 12 donde el mes sólo tiene gastos de D8). El que faltaba es una nota de crédito capturada a mano sobre ese gasto:
+    Kepler también resta de la columna la nota sin IVA (`AUD-DAT.48`; toca a `[ECA.11]`). Cancelar ese gasto ya lo frena D4
+    por su saldo, aunque el mensaje dice «pago aplicado». Sigue **NO MEDIDO** el `INSERT` de `kdxg` en las otras 8.
 - **C3** — en Aprobación › Solicitudes · cancelaciones:
   - «Autorizar», en una petición con gasto vivo, dice qué va a cancelar (gasto, póliza y solicitud) y pide confirmación.
   - Una petición en curso o en duda sigue a la vista: no desaparece de la lista (skill `diseno`).
