@@ -13,7 +13,9 @@ import type {
   AgregarCodigoDto,
   CierreConMotivoDto,
   ArchivoSubidoMkt,
-  ClasificacionDto,
+  ClasificarDto,
+  LigarAlPlanDto,
+  CorregirLigaDto,
 } from './promo-agreements.service';
 
 /**
@@ -234,9 +236,39 @@ export class PromoAgreementsController {
   clasificar(
     @Req() req: AuthedRequest,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: ClasificacionDto,
+    @Body() dto: ClasificarDto,
   ): ReturnType<PromoAgreementsService['clasificar']> {
     return this.service.clasificar(id, dto ?? {}, quien(req));
+  }
+
+  // ── [PAM.1.7] LA LIGA AL PLAN DEL PROVEEDOR ───────────────────────────────────────────────
+
+  @Post(':id/plan-line')
+  @RequirePermissions(Permission.MKT_AGREEMENTS_GESTIONAR)
+  @ApiOperation({
+    summary: '[PAM.1.7] Ligar al plan: un acuerdo del plan que quedó sin renglón va a un renglón de su plan comprometido',
+    description: 'Cualquier estado menos cancelado. Repetir la misma liga no escribe; cambiar una que ya existe es «corregir la liga» (409).',
+  })
+  ligarAlPlan(
+    @Req() req: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: LigarAlPlanDto,
+  ): ReturnType<PromoAgreementsService['ligarAlPlan']> {
+    return this.service.ligarAlPlan(id, dto ?? {}, quien(req));
+  }
+
+  @Post(':id/plan-line/correct')
+  @RequirePermissions(Permission.MKT_SUPPLIER_PLANS_AUTORIZAR)
+  @ApiOperation({
+    summary: '[PAM.1.7] Corregir la liga (jefatura): cambia el renglón de un acuerdo que ya iba a otro, con motivo',
+    description: 'Quién, cuándo y por qué quedan en el historial de la liga. Repetirla con el mismo renglón no escribe.',
+  })
+  corregirLiga(
+    @Req() req: AuthedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CorregirLigaDto,
+  ): ReturnType<PromoAgreementsService['corregirLiga']> {
+    return this.service.corregirLiga(id, dto ?? {}, quien(req));
   }
 
   @Delete(':id')
