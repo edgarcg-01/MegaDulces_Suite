@@ -4146,6 +4146,8 @@ export interface InventoryCount {
   status: 'open' | 'counting' | 'review' | 'ready_to_reconcile' | 'reconciled' | 'cancelled';
   /** `[ICR.13+13.O6.C3]` `trece_mas_trece` o `dos_vueltas`. Ausente en un deploy viejo: se lee como dos vueltas. */
   method?: string;
+  /** `[ICR.8E.33]` De un folio cerrado con lista de Prevención: si le falta, si terminó o si se atrasó. */
+  etapa_cierre?: 'parcial' | 'finalizado' | 'vencido' | null;
   freeze_movements?: boolean;
   blind_double_count?: boolean;
   started_at?: string;

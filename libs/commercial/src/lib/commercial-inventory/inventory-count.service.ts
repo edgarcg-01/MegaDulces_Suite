@@ -88,6 +88,7 @@ import {
   TIPO_INVENTARIO_REAL, type EstadoDeLaSucursal,
 } from './inventario-real';
 import { cancelarRecuentosVivos, MOTIVO_FOLIO_CANCELADO, MOTIVO_FOLIO_CERRADO, reconciliar13 } from './trece-mas-trece/reconciliador';
+import { etapaDe } from './trece-mas-trece/etapa-del-cierre';
 
 /**
  * El mismo escaneo (mismo `scan_uuid`) llegó otra vez: no se aplica. `[ICR.Z1.17]` dice a qué producto
@@ -4730,8 +4731,11 @@ ${cal.nota}` : cal.nota } : {}),
                 COALESCE(prog.items_total, 0)     AS items_total,
                 COALESCE(prog.items_counted, 0)   AS items_counted,
                 COALESCE(prog.items_counted_2, 0) AS items_counted_2,
-                prog.last_count_at
+                prog.last_count_at,
+                -- [ICR.8E.33] La lista de Prevención: dice si el cierre es parcial o el inventario ya se finalizó.
+                seg.status AS seg_status, seg.close_reason AS seg_close_reason, (clock_timestamp() >= seg.due_at) AS seg_vencio
            FROM f
+           LEFT JOIN commercial.inventory_count_followups seg ON seg.count_id = f.id
            LEFT JOIN commercial.warehouses w ON w.id = f.warehouse_id
            LEFT JOIN LATERAL (
              SELECT COUNT(*)::int AS items_total,
@@ -4744,7 +4748,12 @@ ${cal.nota}` : cal.nota } : {}),
           ORDER BY f.created_at DESC`,
         [warehouseId || null, warehouseId || null],
       );
-      return rows;
+      return rows.map(({ seg_status, seg_close_reason, seg_vencio, ...r }: Record<string, unknown>) => ({
+        ...r,
+        etapa_cierre: r['status'] === 'reconciled' && seg_status
+          ? etapaDe({ status: String(seg_status), close_reason: seg_close_reason == null ? null : String(seg_close_reason), vencio: seg_vencio === true })
+          : null,
+      }));
     });
   }
 

@@ -47,6 +47,7 @@ import { InventoryGateApi } from '../components/inventory-gate.api';
 import { InventorySinNombreAvisoComponent } from '../components/inventory-sin-nombre-aviso.component';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { moneyShort } from '../../../shared/util/money.util';
+import { avisoDelAjusteInicial, lineasDelAjusteInicial, textoDeEtapa } from './ajuste-inicial.logic';
 import { RadioButtonModule } from 'primeng/radiobutton';
 
 /**
@@ -158,7 +159,7 @@ const SIGUE_EL_ROTO: Record<string, string> = {
           <h1 class="t13-titulo">Inventario 13+13 @if (estado(); as e) { · {{ e.folio.folio }} }</h1>
           @if (estado(); as e) {
             <p class="t13-meta">
-              {{ e.folio.sucursal || 'Sucursal sin nombre' }} · {{ textoDeStatus(e.folio.status) }}@if (e.folio.status === 'ready_to_reconcile' && e.firma?.con_salvedades) { con salvedades }
+              {{ e.folio.sucursal || 'Sucursal sin nombre' }} · {{ e.cierre?.etapa ? textoDeEtapa(e.cierre!.etapa!).corto : textoDeStatus(e.folio.status) }}@if (e.folio.status === 'ready_to_reconcile' && e.firma?.con_salvedades) { con salvedades }
               @if (e.folio.es_prueba) { · <b>PRUEBA</b> }
               @if (e.diferencias) { · con recuento de diferencias }
             </p>
@@ -279,11 +280,35 @@ const SIGUE_EL_ROTO: Record<string, string> = {
                 <!-- [ICR.13+13.O15] Con el acta firmada sigue cerrar con el ajuste. [O15.3] Quien cierra escoge cómo, viendo lo que mueve cada forma. -->
                 @if (e.cierre; as ci) {
                   @if (ci.cerrado) {
-                    <p class="t13-v-det"><b>Folio cerrado.</b> Lo que no pasó al ajuste se quedó como Kepler.</p>
+                    <!-- [ICR.8E.33] Cerrado no es terminado: hasta que Prevención acaba, el cierre es parcial. -->
+                    @if (ci.etapa; as et) {
+                      <p class="t13-v-det"><b>{{ textoDeEtapa(et).titulo }}</b> {{ textoDeEtapa(et).detalle }}
+                        @if (puedeVerSeguimiento()) { <a [routerLink]="['/almacen/seguimiento']" [queryParams]="{ folio: countId }" class="t13-liga">Ver en Seguimiento</a> }</p>
+                    } @else {
+                      <p class="t13-v-det"><b>Folio cerrado.</b> Lo que no pasó al ajuste se quedó como Kepler.</p>
+                    }
                     @if (tieneSupervisar()) {
                       <a [routerLink]="['/almacen/inventory/sessions', countId, 'ajuste']" class="t13-liga t13-v-liga">Ver el ajuste <i class="pi pi-arrow-right" aria-hidden="true"></i></a>
                     } @else {
                       <p class="t13-gris">El ajuste para Kepler lo genera quien concilia inventarios.</p>
+                    }
+                  } @else if (ci.puede_cerrar && e.diferencias) {
+                    <!-- [ICR.8E.33] (Edgar, 2026-12-27) Con recuento de diferencias hay una sola forma de cerrar: el ajuste inicial. -->
+                    @if (confirmarCierre()) {
+                      <div role="group" aria-labelledby="t13-ini">
+                        <p id="t13-ini" class="t13-v-det"><b>Ajuste inicial, y lo demás pasa a Prevención</b></p>
+                        <ul class="t13-lista" aria-live="polite">
+                          @for (l of ajusteInicial().lineas; track $index) { <li>{{ l }}</li> }
+                        </ul>
+                        <div class="t13-motivos">
+                          <span class="t13-gris">El cierre es parcial: el inventario se finaliza cuando Prevención termina. El folio no se reabre.</span>
+                          <p-button label="Hacer el ajuste inicial" icon="pi pi-check" [loading]="cerrando()" [disabled]="cerrando() || !ajusteInicial().disponible" (onClick)="cerrarFolio()" />
+                          <p-button label="Todavía no" [text]="true" [disabled]="cerrando()" (onClick)="confirmarCierre.set(false)" />
+                        </div>
+                      </div>
+                    } @else {
+                      <p-button label="Ajuste inicial" icon="pi pi-lock" (onClick)="abrirAjusteInicial()" styleClass="t13-v-btn" />
+                      <p class="t13-gris">Lo que más dinero mueve pasa a Prevención; lo demás se ajusta a lo contado.</p>
                     }
                   } @else if (ci.puede_cerrar) {
                     @if (confirmarCierre()) {
@@ -450,10 +475,11 @@ const SIGUE_EL_ROTO: Record<string, string> = {
 
           <!-- [ICR.RD3c] (D31, D34) Lo que el reconteo no resolvió: se queda como Kepler y lo trabaja Prevención. Sólo cuántos
                y por qué: la pantalla del supervisor es ciega (ni cantidades ni Kepler); los productos los ve Prevención. -->
-          @if (prevencion().length) {
+          <!-- [ICR.8E.33] Cerrado el folio, Prevención trabaja su lista en Seguimiento: aquí ya no se repite otra cuenta. -->
+          @if (prevencion().length && !e.cierre?.etapa) {
             <section class="t13-sec" aria-labelledby="t13-prev">
-              <h2 id="t13-prev" class="t13-h2">Pasa a Prevención · {{ e.diferencias?.prevencion?.total }} {{ e.diferencias?.prevencion?.total === 1 ? 'producto' : 'productos' }}</h2>
-              <p class="t13-gris">Se quedan como Kepler.@if (e.cierre?.cerrado && puedeVerSeguimiento()) { <a [routerLink]="['/almacen/seguimiento']" [queryParams]="{ folio: countId }" class="t13-liga">Ver en Seguimiento</a> }</p>
+              <h2 id="t13-prev" class="t13-h2">Sin confirmar · {{ e.diferencias?.prevencion?.total }} {{ e.diferencias?.prevencion?.total === 1 ? 'producto' : 'productos' }}</h2>
+              <p class="t13-gris">{{ e.cierre?.cerrado ? 'Se quedaron como Kepler.' : 'En el ajuste inicial, los que más dinero mueven pasan a Prevención y los demás se ajustan.' }}@if (e.cierre?.cerrado && puedeVerSeguimiento()) { <a [routerLink]="['/almacen/seguimiento']" [queryParams]="{ folio: countId }" class="t13-liga">Ver en Seguimiento</a> }</p>
               <ul class="t13-lista">
                 <!-- ⭐ [ICR.RD7] (Edgar, 2026-12-22) Cada motivo se abre a sus productos: nombre, SKU y lugar; las cantidades,
                      sólo cuando ya nadie puede contar (lo decide el servidor). -->
@@ -1133,15 +1159,31 @@ export class ComercialInventoryTreceComponent {
     this.modoCierre.set(null);
     this.simulacion.set({});
     this.confirmarCierre.set(true);
-    for (const modo of ['solo_confirmado', 'tal_cual'] as const) {
-      this.api
-        .cerrar(this.countId, modo, true)
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          next: (r) => this.simulacion.update((s) => ({ ...s, [modo]: { r, motivo: null } })),
-          error: (e) => this.simulacion.update((s) => ({ ...s, [modo]: { r: null, motivo: motivoHttp(e, 'calcular el cierre') } })),
-        });
-    }
+    this.simular('solo_confirmado');
+    this.simular('tal_cual');
+  }
+  private simular(modo: ModoDeCierre13): void {
+    this.api
+      .cerrar(this.countId, modo, true)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (r) => this.simulacion.update((s) => ({ ...s, [modo]: { r, motivo: null } })),
+        error: (e) => this.simulacion.update((s) => ({ ...s, [modo]: { r: null, motivo: motivoHttp(e, 'calcular el cierre') } })),
+      });
+  }
+  /** `[ICR.8E.33]` Lo que haría el ajuste inicial, en palabras. */
+  readonly ajusteInicial = computed(() => {
+    const x = this.simulacion().inicial;
+    if (!x) return { disponible: false, lineas: ['Calculando…'] };
+    return x.r ? { disponible: true, lineas: lineasDelAjusteInicial(x.r) } : { disponible: false, lineas: [x.motivo ?? 'No se pudo calcular.'] };
+  });
+  readonly textoDeEtapa = textoDeEtapa;
+  /** `[ICR.8E.33]` Abre la confirmación del ajuste inicial y pide al servidor lo que haría (sin escribir nada). */
+  abrirAjusteInicial(): void {
+    this.modoCierre.set('inicial');
+    this.simulacion.set({});
+    this.confirmarCierre.set(true);
+    this.simular('inicial');
   }
   /** `[ICR.13+13.F]` La firma del acta: primero se confirma, después se manda. */
   readonly confirmarFirma = signal(false);
@@ -1272,7 +1314,7 @@ export class ComercialInventoryTreceComponent {
         next: (r) => {
           this.cerrando.set(false);
           this.confirmarCierre.set(false);
-          this.avisar({
+          this.avisar(r.inicial ? avisoDelAjusteInicial(r) : {
             severity: 'success',
             summary: 'Folio cerrado',
             detail: `${r.ajustan} productos pasan al ajuste; ${r.salvedades} se quedan como Kepler.`,

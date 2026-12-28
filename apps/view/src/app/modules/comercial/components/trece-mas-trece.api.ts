@@ -244,6 +244,8 @@ export interface Cierre13Estado {
   puede_cerrar: boolean;
   /** Por qué quien mira no puede cerrar todavía; `null` si puede o si ya está cerrado. */
   motivo: string | null;
+  /** `[ICR.8E.33]` Sin el campo o `null`: sin cerrar, o cerrado sin lista de Prevención. */
+  etapa?: EtapaDelCierre13 | null;
 }
 
 /** `[ICR.13+13.O15.3]` Cómo se cierra: sólo lo confirmado, o tal cual salió el inventario (Edgar, 2026-12-09). */
@@ -270,7 +272,18 @@ export interface Prevencion13 {
   productos: ProductoDePrevencion13[];
 }
 
-export type ModoDeCierre13 = 'solo_confirmado' | 'tal_cual';
+/** `[ICR.8E.33]` En qué va un folio cerrado: Prevención sigue, terminó, o se le venció el plazo. */
+export interface EtapaDelCierre13 {
+  etapa: 'parcial' | 'finalizado' | 'vencido';
+  abierta: boolean;
+  total: number;
+  contados: number;
+  sin_rectificar: number;
+  vence: string | null;
+}
+
+/** `[ICR.8E.33]` `inicial`: lo más caro sin confirmar pasa a Prevención y lo demás se ajusta (Edgar, 2026-12-27). */
+export type ModoDeCierre13 = 'solo_confirmado' | 'tal_cual' | 'inicial';
 
 /** `[ICR.13+13.O15]` Lo que devuelve el cierre: totales, sin la cantidad de ningún producto. */
 export interface Cierre13 {
@@ -290,6 +303,10 @@ export interface Cierre13 {
   /** `[O15.3]` Opcionales: una API de antes no los manda. */
   modo?: ModoDeCierre13;
   simulado?: boolean;
+  /** `[ICR.8E.33]` Sólo en el modo «inicial». `parte`: de 0 a 1. */
+  inicial?: { a_prevencion: number; a_prevencion_sin_iva: number; parte: number; parte_de: 'respuesta' | 'decision'; a_cero: number };
+  /** La lista de Prevención que creó el cierre, o por qué no se creó. No viene en una simulación. */
+  seguimiento?: { estado: 'sembrada' | 'ya_estaba' } | { estado: 'sin_sembrar'; motivo: string };
   /** Lo que mueve Kepler por clase (D = a cero en «tal cual»): productos y neto a costo, sin IVA. */
   mueven_por_clase?: Record<string, { productos: number; neto_sin_iva: number; sin_costo: number }>;
   venta_tras_corte?: { medida: boolean; ultimo_ticket: string | null };

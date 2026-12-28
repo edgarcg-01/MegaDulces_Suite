@@ -414,7 +414,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
             </div></td>
 
             <td role="cell" data-label="Estado"><div>
-              <p-tag [value]="statusLabel(c.status)" [severity]="statusSeverity(c.status)"></p-tag>
+              <p-tag [value]="statusLabel(c.status, c.etapa_cierre)" [severity]="statusSeverity(c.status, c.etapa_cierre)"></p-tag>
               <!-- Congelado se marca SIEMPRE que el folio esté vivo, no recién a las 24 h:
                    es el dato que explica por qué el almacén no se mueve. -->
               @if (estaCongelando(c)) {
@@ -1666,15 +1666,17 @@ export class ComercialInventorySessionsComponent {
     return conPrefijo ? `hace ${txt}` : txt;
   }
 
-  statusLabel(s: string): string {
+  /** `[ICR.8E.33]` Un folio cerrado dice si a Prevención todavía le falta: «Reconciliado» no es «terminado». */
+  statusLabel(s: string, etapa?: 'parcial' | 'finalizado' | 'vencido' | null): string {
+    if (s === 'reconciled' && etapa) return { parcial: 'Cierre parcial', finalizado: 'Finalizado', vencido: 'Prevención atrasada' }[etapa];
     return {
       open: 'Preconteo', counting: 'Contando', review: 'Revisión',
       ready_to_reconcile: 'Por reconciliar', reconciled: 'Reconciliado', cancelled: 'Cancelado',
     }[s] || s;
   }
 
-  statusSeverity(s: string): 'success' | 'info' | 'warn' | 'danger' | 'secondary' {
-    if (s === 'reconciled') return 'success';
+  statusSeverity(s: string, etapa?: 'parcial' | 'finalizado' | 'vencido' | null): 'success' | 'info' | 'warn' | 'danger' | 'secondary' {
+    if (s === 'reconciled') return etapa === 'parcial' || etapa === 'vencido' ? 'warn' : 'success';
     if (s === 'cancelled') return 'secondary';
     if (s === 'review' || s === 'ready_to_reconcile') return 'warn';
     return 'info';

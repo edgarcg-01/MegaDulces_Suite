@@ -415,7 +415,7 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
     const seg = r.seguimiento ?? [];
     const comp = r.complemento ?? [];
     return [
-      { id: 'cierre', tipo: 'cierre' as const, titulo: 'Documentos para Kepler', seg: false, lotes: r.lotes },
+      { id: 'cierre', tipo: 'cierre' as const, titulo: r.ajuste_inicial ? 'Ajuste inicial: documentos para Kepler' : 'Documentos para Kepler', seg: false, lotes: r.lotes },
       ...(r.complemento_disponible || comp.length ? [{ id: 'complemento', tipo: 'complemento' as const, titulo: 'Complemento: todo a lo contado', seg: false, lotes: comp }] : []),
       ...(seg.length ? [{ id: 'seguimiento', tipo: 'seguimiento' as const, titulo: `Rectificaciones de Prevención (${seg.length})`, seg: true, lotes: seg }] : []),
     ];

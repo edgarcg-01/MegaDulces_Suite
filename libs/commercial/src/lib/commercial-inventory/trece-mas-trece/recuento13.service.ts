@@ -57,6 +57,8 @@ import { enLaUnidadDelProducto, factorVerificadoSiHayEscalera, type SelloDeUnida
 import { redondearCantidad, rotuloDeKepler, UNIDADES_QUE_SE_OFRECEN } from '@megadulces/contracts';
 import { cantidadInvalida } from '../presentaciones/presentaciones';
 import { sembrarAlCerrar, type Siembra } from '../seguimiento/seguimiento.db';
+import { elegirParaPrevencion, leerParteAPrevencion, type CandidatoAPrevencion } from './parte-a-prevencion';
+import { leerEtapaDelCierre, type EtapaDelCierre } from './etapa-del-cierre';
 import { contarSinNombre } from '../sin-nombre/sin-nombre.sql';
 import { leerEquipos, pasillosDeAnaqueles } from '../equipos-por-pasillo';
 import { enOrdenDeReparto, estaOcupado, type LugarDeTarea, type Piso } from './reparto-del-recuento';
@@ -130,6 +132,8 @@ export interface Cierre13 {
   terceros_releidos: { con_bodega: number; tal_cual: number; ambiguos: number };
   /** `[O15.3]` Con qué regla se cerró (o se simuló). */
   modo: ModoDeCierre;
+  /** `[ICR.8E.33]` En el modo «inicial»: lo que pasa a Prevención, con qué parte del dinero se cortó y lo que va a cero. */
+  inicial?: { a_prevencion: number; a_prevencion_sin_iva: number; parte: number; parte_de: 'respuesta' | 'decision'; a_cero: number };
   /** `[O15.3]` `true` = no se escribió nada: es lo que el cierre haría. */
   simulado: boolean;
   /** `[O15.3]` Lo que mueve Kepler, por clase: productos con ajuste distinto de cero y su neto a costo confiable, SIN IVA. */
@@ -152,6 +156,8 @@ export interface Cierre13Estado {
   puede_cerrar: boolean;
   /** Por qué quien pregunta no puede cerrar todavía; `null` si puede o si ya está cerrado. */
   motivo: string | null;
+  /** `[ICR.8E.33]` ¿Ya terminó Prevención? Sin el campo: sin cerrar, o cerrado sin lista de Prevención. */
+  etapa?: EtapaDelCierre;
 }
 
 /** Código estable del 409 cuando el folio no es 13+13. */
@@ -1262,13 +1268,14 @@ export class Recuento13Service {
         .where('c.id', countId)
         .first('w.name as sucursal', 'c.es_prueba')) as { sucursal: string | null; es_prueba: boolean | null } | undefined;
       const sinNombre = await contarSinNombre(trx, countId);
+      const etapa = folio.status === 'reconciled' ? await leerEtapaDelCierre(trx, countId) : null;
       return {
         sin_nombre: sinNombre.medido ? sinNombre.datos : null,
         folio: { id: folio.id, folio: folio.folio, status: folio.status, sucursal: cab?.sucursal ?? null, es_prueba: cab?.es_prueba === true },
         pausa: pausada ? { hasta: iso(folio.paused_until)!, motivo: folio.paused_reason } : null,
         acta: actaLegible(acta, nombresDelActa),
         firma: await this.leerFirma(trx, countId, folio.status, uid, tieneClaveDeFirma, acta.cumple, d.faltan.length === 0 && d.sobran.length === 0, rec.a.cfg.parametros?.flujo_diferencias === 1),
-        cierre: estadoDelCierre(folio.status, cab?.es_prueba === true, tieneClaveDeCierre),
+        cierre: { ...estadoDelCierre(folio.status, cab?.es_prueba === true, tieneClaveDeCierre), ...(etapa ? { etapa } : {}) },
         veredictos: r.folio.veredictos().map((v) => ({ user_id: v.persona, nombre: nombre(v.persona), ronda: v.ronda, errores: v.errores, veredicto: v.veredicto })),
         recuento_completo: {
           hasta: rec.a.cfg.parametros!.recuento_completo_hasta,
@@ -1643,6 +1650,8 @@ export class Recuento13Service {
       // 3) Lo que el modelo no sabe: el teórico, la equivalencia de unidad y los empaques (criba E25).
       const { rows: renglones } = (await trx.raw(
         `SELECT i.id::text AS item_id, i.product_id::text AS product_id, i.expected_qty,
+                -- [ICR.8E.32] Antes del cierre, un final con causa sólo lo pone una corrección autorizada.
+                CASE WHEN i.reason_code IS NOT NULL THEN i.final_qty END AS corregido,
                 NULLIF(btrim(COALESCE(p.sku, i.product_sku)), '') AS sku,
                 ${sinEquivalenciaPendiente(SIN_EQUIVALENCIA)} AS sin_equivalencia,
                 -- [O15.1] La misma clave que lee el ajuste (ajuste-kepler): sin ella, Kepler no recibe el renglón.
@@ -1651,7 +1660,7 @@ export class Recuento13Service {
            LEFT JOIN catalog.products p ON p.id = i.product_id
           WHERE i.count_id = ?`,
         [countId],
-      )) as { rows: { item_id: string; product_id: string | null; expected_qty: string | number | null; sku: string | null; sin_equivalencia: boolean; sin_clave: boolean }[] };
+      )) as { rows: { item_id: string; product_id: string | null; expected_qty: string | number | null; corregido: string | number | null; sku: string | null; sin_equivalencia: boolean; sin_clave: boolean }[] };
       const pids = [...new Set(renglones.map((x) => x.product_id).filter((x): x is string => !!x))];
       const empaque = new Map<string, { dos: number | null; tres: number | null }>();
       const { rows: hayVista } = (await trx.raw(`SELECT to_regclass('analytics.v_inventory_unit_cost') IS NOT NULL AS ok`)) as { rows: { ok: boolean }[] };
@@ -1668,14 +1677,45 @@ export class Recuento13Service {
       // 3b) `[O15.3]` «Tal cual»: lo que nadie encontró y se vendió después del corte se queda como Kepler. Sin poder
       //     medirlo, no se cierra en este modo (no se adivina; regla 11).
       let venta: { medida: boolean; ultimo_ticket: string | null; vendidos: Set<string> } = { medida: false, ultimo_ticket: null, vendidos: new Set() };
-      if (modo === 'tal_cual') {
-        const buscados = renglones.filter((x) => x.sku && tal.get(x.item_id)?.cajon === 'buscar').map((x) => x.sku as string);
+      if (modo !== 'solo_confirmado') {
+        const noEncontrado = (m: LecturaDelModelo | undefined) => m?.cajon === 'buscar' || (modo === 'inicial' && m?.por === 'prevencion_no_se_encontro');
+        const buscados = renglones.filter((x) => x.sku && noEncontrado(tal.get(x.item_id))).map((x) => x.sku as string);
         venta = await this.ventaTrasCorte(trx, countId, buscados);
         if (!venta.medida)
           throw new ConflictException({
             statusCode: 409, error: 'Conflict', code: CODIGOS_CIERRE_13.ventaNoMedida,
-            message: 'No se sabe qué se vendió después del corte: no han llegado tickets de la tienda posteriores al corte. Puedes cerrar con «Sólo lo confirmado».',
+            message: `No se sabe qué se vendió después del corte: no han llegado tickets de la tienda posteriores al corte.${modo === 'tal_cual' ? ' Puedes cerrar con «Sólo lo confirmado».' : ' Inténtalo cuando la tienda haya vendido.'}`,
           });
+      }
+
+      // 3c) `[ICR.8E.33]` El corte del ajuste inicial: lo más caro sin confirmar, hasta la parte que decidió Dirección.
+      const entrada = (x: (typeof renglones)[number]) => {
+        const e = x.product_id ? empaque.get(x.product_id) : undefined;
+        const c = x.product_id ? costos.get(x.product_id) : undefined;
+        return {
+          kepler: x.expected_qty == null ? null : Number(x.expected_qty), modelo: tal.get(x.item_id) ?? null,
+          sin_equivalencia: x.sin_equivalencia === true, sin_clave: x.sin_clave === true,
+          factores: factoresDeEmpaque(e?.dos ?? null, e?.tres ?? null),
+          vendido_despues_del_corte: venta.medida && x.sku ? venta.vendidos.has(x.sku) : null,
+          corregido: x.corregido == null ? null : Number(x.corregido),
+          sin_costo: !c?.usable,
+        };
+      };
+      let corte = new Set<string>();
+      let inicial: Cierre13['inicial'];
+      if (modo === 'inicial') {
+        const parte = await leerParteAPrevencion(trx);
+        const candidatos: CandidatoAPrevencion[] = [];
+        for (const x of renglones) {
+          const p = { ...entrada(x), a_prevencion: false };
+          const clase = decidirAlCierre(p, modo).clase;
+          if (clase !== 'I' && clase !== 'DV') continue;
+          const c = x.product_id ? costos.get(x.product_id) : undefined;
+          candidatos.push({ item_id: x.item_id, valor: c?.usable && c.costo != null && p.modelo ? Math.abs(p.modelo.contado - (p.kepler ?? 0)) * c.costo : null });
+        }
+        corte = elegirParaPrevencion(candidatos, parte.parte);
+        const valor = candidatos.reduce((t, c) => t + (corte.has(c.item_id) ? c.valor ?? 0 : 0), 0);
+        inicial = { a_prevencion: 0, a_prevencion_sin_iva: Math.round(valor * 100) / 100, parte: parte.parte, parte_de: parte.de, a_cero: 0 };
       }
 
       // 4) La decisión por producto.
@@ -1687,18 +1727,14 @@ export class Recuento13Service {
       for (const x of renglones) {
         const kepler = x.expected_qty == null ? null : Number(x.expected_qty);
         const modelo = tal.get(x.item_id) ?? null;
-        const e = x.product_id ? empaque.get(x.product_id) : undefined;
-        const d = decidirAlCierre({
-          kepler, modelo, sin_equivalencia: x.sin_equivalencia === true, sin_clave: x.sin_clave === true,
-          factores: factoresDeEmpaque(e?.dos ?? null, e?.tres ?? null),
-          vendido_despues_del_corte: venta.medida && x.sku ? venta.vendidos.has(x.sku) : null,
-        }, modo);
+        const d = decidirAlCierre({ ...entrada(x), a_prevencion: corte.has(x.item_id) }, modo);
         porClase[d.clase] = (porClase[d.clase] ?? 0) + 1;
         const c = x.product_id ? costos.get(x.product_id) : undefined;
         const costo = c?.usable ? c.costo : null;
         const conDiferencia = !!modelo && Math.abs(modelo.contado - (kepler ?? 0)) > 0.0005;
         if (d.ajusta) {
-          confirmados++;
+          if (d.clase !== 'I') confirmados++;
+          else if (inicial && d.final === 0) inicial.a_cero++;
           if (d.ajuste !== 0) {
             ajustan++;
             const g = (mueven[d.clase] ??= { productos: 0, neto_sin_iva: 0, sin_costo: 0 });
@@ -1727,12 +1763,13 @@ export class Recuento13Service {
       }
 
       for (const g of Object.values(mueven)) g.neto_sin_iva = Math.round(g.neto_sin_iva * 100) / 100;
+      if (inicial) inicial.a_prevencion = porClase['P'] ?? 0;
       const cuenta = (como: string) => [...releidos.values()].filter((x) => x === como).length;
       const resumen = {
         folio: folio.folio, ajustan, confirmados, salvedades, por_clase: porClase,
         neto_sin_iva: Math.round(neto * 100) / 100, sin_costo: sinCosto,
         terceros_releidos: { con_bodega: cuenta('con_bodega'), tal_cual: cuenta('tal_cual'), ambiguos: cuenta('ambigua') },
-        modo, mueven_por_clase: mueven, venta_tras_corte: { medida: venta.medida, ultimo_ticket: venta.ultimo_ticket },
+        modo, ...(inicial ? { inicial } : {}), mueven_por_clase: mueven, venta_tras_corte: { medida: venta.medida, ultimo_ticket: venta.ultimo_ticket },
       };
       // `[O15.3]` La simulación responde lo mismo y no escribe nada: el folio sigue esperando su cierre.
       if (simular) return { ...resumen, status: 'ready_to_reconcile' as const, simulado: true };

@@ -36,6 +36,7 @@ import { METODO_13_13 } from '../trece-mas-trece/metodo';
 import { candado13, reconstruir13 } from '../trece-mas-trece/reconciliador';
 import { lecturasDelModelo } from '../trece-mas-trece/recuento13.service';
 import { unidadBaseDeLaFicha } from './unidad-de-la-ficha';
+import { leerEtapaDelCierre } from '../trece-mas-trece/etapa-del-cierre';
 import { ACCION_YA_AJUSTADO, CLASES_DEL_COMPLEMENTO, SECCION_COMPLEMENTO, calcularComplemento, type ComplementoCalculado, type RenglonParaComplemento } from './complemento';
 import {
   DOCUMENTO_NOMBRE,
@@ -529,6 +530,10 @@ export class AjusteKeplerService {
       if (l.estado === 'generado') falta.push(`Complemento ${l.documento}: generado, falta exportarlo.`);
       else if (l.estado === 'exportado') falta.push(`Complemento ${l.documento}: exportado, falta el acuse (folio de Kepler y quién lo capturó).`);
     }
+    // `[ICR.8E.33]` El inventario no termina con el ajuste inicial: falta que Prevención acabe y se rectifique lo suyo.
+    const etapa = apto ? await leerEtapaDelCierre(trx, f.id) : null;
+    if (etapa?.abierta) falta.push(`Prevención lleva ${etapa.contados} de ${etapa.total} productos revisados.${etapa.etapa === 'vencido' ? ' Su plazo ya venció.' : ''}`);
+    else if (etapa?.etapa === 'finalizado' && etapa.sin_rectificar) falta.push(`${etapa.sin_rectificar} producto(s) que revisó Prevención no están en su documento de rectificación.`);
     if (apto && calc && !calc.lotes.length && !guardados.length && !falta.length) {
       // Un folio total sin una sola diferencia es posible, pero raro: se dice, no se celebra.
       calc.declarado.push('El cálculo no dio ninguna diferencia: no hay nada que mandar a Kepler.');
@@ -548,6 +553,7 @@ export class AjusteKeplerService {
       bruto: { entradas_sin_iva: Math.round(entradas * 100) / 100, salidas_sin_iva: Math.round(salidas * 100) / 100 },
       neto_sin_iva: neto, renglones_sin_costo: sinCosto, lotes, seguimiento, complemento,
       complemento_disponible: this.motivoSinComplemento(f) == null,
+      ajuste_inicial: apto && !!(await trx('commercial.inventory_count_items').where({ count_id: f.id, close_class: 'I' }).first('id')),
       bloqueos: calc?.bloqueos ?? [],
       se_resuelve_capturando: calc?.por_capturar ?? [],
       fuente_del_ajuste: f.fuente_del_ajuste ?? 'calculo',

@@ -209,6 +209,8 @@ export interface AjusteResumen {
   escritor: AjusteEscritorEstado;
   /** «Hasta el acuse el inventario no está terminado»: todos los lotes vivos acusados y nada pendiente. */
   terminado: boolean;
+  /** `[ICR.8E.33]` El folio cerró con su ajuste inicial: falta lo que revise Prevención. Ausente en un servidor anterior. */
+  ajuste_inicial?: boolean;
   falta: string[];
   /**
    * `[ICR.Z.PRUEBA]` Folio de prueba por anaqueles: sus lotes llevan `MARCA_FOLIO_DE_PRUEBA` y no se
