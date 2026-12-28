@@ -555,7 +555,8 @@ y de ahí lo copian la caja y la ingesta.
          - un campo que no es número se dice al salir de él, no con la primera tecla;
          - el renglón del historial de precios dice el motivo que se está escribiendo;
          - al proponer, la pantalla se queda: dice el folio arriba, limpia el producto y deja el motivo y el documento
-           puestos, porque una lista del proveedor trae varios productos;
+           puestos, porque una lista del proveedor trae varios productos. Si el siguiente es de otro proveedor, el documento
+           se quita y se dice (2026-12-28): con la lista de otro, un costo quedaba aprobado sin segunda firma;
          - lo tecleado no se pierde: salir, recargar o buscar otro producto con valores escritos pregunta antes, y cambiar
            de tipo no borra lo que se escribió en el otro.
       4. **Ligas:** el folio que nace (CPK-n) se dice arriba con «Ver el cambio», que abre la bandeja con su ventana.
