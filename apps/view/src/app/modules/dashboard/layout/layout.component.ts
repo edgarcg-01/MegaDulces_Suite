@@ -474,6 +474,12 @@ export class LayoutComponent implements OnInit, OnDestroy {
     // Mercadotecnia), no a /mkt/promotions, que está vacía.
     // `[MKT.67]` (2026-12-03, pendiente del PM): de «Promociones MKT» sólo queda el Ranking, y la entrada dice eso.
     { label: 'Ranking', icon: 'pi pi-trophy', route: '/mkt/ranking', tabs: PROMOS_TABS },
+    // `[PAM.1.7]` R1.3 Lo que cada proveedor compromete en su año, junto a los acuerdos que lo firman. Las dos
+    // claves de su ruta y de la API: quien sube evidencia de su plaza no entra al plan.
+    {
+      label: 'Planes', icon: 'pi pi-briefcase', route: '/mkt/planes',
+      anyOf: [Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR],
+    },
     // `[MKT.67]` «Acuerdos» (MKTN001 + expediente, donde está «Nueva promoción») con entrada propia. Las tres
     // audiencias de su ruta (`app.routes.ts`): Mercadotecnia ve/gestiona y la plaza sube su evidencia.
     {

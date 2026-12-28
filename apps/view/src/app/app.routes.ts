@@ -1124,6 +1124,20 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/comercial/pages/mkt-calendario.component').then(m => m.MktCalendarioComponent),
         canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR)]
       },
+      // `[PAM.1.7]` R1.3 Los planes de proveedor del año y el plan de cada uno. Las mismas dos claves que lee la API
+      // (`commercial/supplier-plans`): quien sólo ve recibe conteos y porcentajes; capturar y comprometer los recorta
+      // el servidor por su llave. El detalle avisa antes de salir con renglones sin guardar.
+      {
+        path: 'planes',
+        loadComponent: () => import('./modules/comercial/pages/mkt-planes.component').then(m => m.MktPlanesComponent),
+        canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR)]
+      },
+      {
+        path: 'planes/:id',
+        loadComponent: () => import('./modules/comercial/pages/mkt-plan.component').then(m => m.MktPlanComponent),
+        canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR)],
+        canDeactivate: [unsavedChangesGuard]
+      },
       // [MKT.11] Ranking de promociones (reemplaza el Excel semanal de Mercadotecnia), sus objetivos y los
       // incentivos de venta. Mismas claves que los acuerdos: GESTIONAR va en la lista por la misma razón.
       {
