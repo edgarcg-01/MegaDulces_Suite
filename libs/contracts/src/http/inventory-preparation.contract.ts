@@ -7,7 +7,7 @@
  */
 export type EstadoDePreparacion = 'listo' | 'falta' | 'revisar' | 'no_medido';
 
-export type ClaveDePreparacion = 'mapa' | 'entradas' | 'kepler' | 'folio' | 'real' | 'traspasos' | 'sin_lugar' | 'apagados' | 'bodega';
+export type ClaveDePreparacion = 'mapa' | 'entradas' | 'kepler' | 'folio' | 'real' | 'traspasos' | 'sin_lugar' | 'apagados' | 'bodega' | 'codigos';
 
 export interface PuntoDePreparacion {
   clave: ClaveDePreparacion;
@@ -26,6 +26,20 @@ export interface PreparacionDeSucursal {
   medido_en: string;
   /** Primero lo que falta, luego lo que conviene revisar, lo que no se midió y al final lo listo. */
   puntos: PuntoDePreparacion[];
+}
+
+/** `[ICR.8E.26]` Un código que alguien leyó en un inventario real y que el catálogo sigue sin conocer. */
+export interface CodigoSinProducto {
+  codigo: string;
+  /** Dónde se leyó la última vez: sucursal y, si se supo, su nivel. */
+  sucursal: string;
+  lugar: string | null;
+  visto_en: string;
+  /** En cuántas sucursales ha salido: más de una quiere decir que va a volver a salir. */
+  sucursales: number;
+  /** El producto que un supervisor dijo que era; falta darle el código en Kepler. `null` = nadie lo sabe. */
+  producto: string | null;
+  sku: string | null;
 }
 
 /** Un producto con existencia en Kepler y sin lugar en el mapa. Primero los que más valor guardan (el valor no viaja). */

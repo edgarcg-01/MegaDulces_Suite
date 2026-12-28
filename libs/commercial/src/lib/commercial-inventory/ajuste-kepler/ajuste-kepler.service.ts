@@ -172,6 +172,11 @@ const numOrNull = (v: unknown): number | null => (v == null ? null : Number(v));
 const iso = (v: Date | string | null): string | null => (v == null ? null : v instanceof Date ? v.toISOString() : String(v));
 const fecha = (v: Date | string): string => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
 /** `[ICR.8E.34]` Los documentos con el nombre que tienen en pantalla. */
+/** Lo que falta para generar el ajuste se dice en palabras de quien cierra, nunca con el estado de la base. */
+const SOLO_TOTAL = 'Este inventario no es de toda la sucursal, y sólo el que la cuenta completa se ajusta en Kepler.';
+const SIN_CERRAR = 'El inventario todavía no se cierra. Ciérralo primero y aquí sale su ajuste.';
+const productos = (n: number, uno: string, varios: string): string => `${n.toLocaleString('es-MX')} ${n === 1 ? `producto ${uno}` : `productos ${varios}`}`;
+
 const DOCUMENTO_EN_TRES: Readonly<Record<string, string>> = {
   'N-D-30': 'Salida de todo el inventario', 'N-A-30': 'Entrada de lo contado',
   prevencion: 'Entrada de lo que revisó Prevención', negativos_fuera_del_folio: 'Negativos fuera del folio',
@@ -473,7 +478,7 @@ export class AjusteKeplerService {
   protected async estadoEscritor(trx: Knex.Transaction, f: FolioAjuste): Promise<AjusteEscritorEstado & { tope_dia: number | null }> {
     const motivos: string[] = [];
     const variable = String(process.env[ENV_ESCRITURA] ?? '').trim().toLowerCase() === 'encendida';
-    if (!variable) motivos.push(`La variable ${ENV_ESCRITURA} no está en «encendida» (nace apagada; la enciende Edgar).`);
+    if (!variable) motivos.push('Está apagada en el servidor. Una persona captura los documentos en Kepler.');
     let fila: boolean | null = null;
     let tope: number | null = 1;
     const { rows: hay } = await trx.raw<{ rows: { ok: boolean }[] }>(`SELECT to_regclass('commercial.kepler_push_switch') IS NOT NULL AS ok`);
@@ -539,11 +544,11 @@ export class AjusteKeplerService {
       sinCosto += l.renglones_sin_costo;
     }
     const falta: string[] = [];
-    if (f.type !== 'full') falta.push('El folio no es TOTAL (full): el ajuste de cuadre a cero sólo aplica a folios totales.');
-    if (f.status !== 'reconciled') falta.push(`El folio está «${f.status}»: primero se reconcilia.`);
-    if (calc?.bloqueos.length) falta.push(`${calc.bloqueos.length} renglón(es) bloqueados (ver la lista).`);
-    if (calc?.control_difiere.length) falta.push(`${calc.control_difiere.length} renglón(es): el ajuste del cierre no coincide con el control (contado − foto).`);
-    if (calc?.por_capturar.length) falta.push(`${calc.por_capturar.length} renglón(es) se resuelven capturando su documento en Kepler (no se ajustan).`);
+    if (f.type !== 'full') falta.push(SOLO_TOTAL);
+    if (f.status !== 'reconciled') falta.push(SIN_CERRAR);
+    if (calc?.bloqueos.length) falta.push(`${productos(calc.bloqueos.length, 'no se puede ajustar', 'no se pueden ajustar')} todavía. Están en la lista.`);
+    if (calc?.control_difiere.length) falta.push(`${productos(calc.control_difiere.length, 'no cuadra', 'no cuadran')}: su ajuste no es lo contado menos lo que Kepler tenía al corte.`);
+    if (calc?.por_capturar.length) falta.push(`${productos(calc.por_capturar.length, 'se resuelve', 'se resuelven')} capturando su documento en Kepler, no con el ajuste.`);
     if (apto && !libroMedido) falta.push('El libro de Kepler no se pudo leer: los negativos fuera del folio NO están medidos.');
     const nombre = (l: AjusteLote) => (tres ? `${DOCUMENTO_EN_TRES[l.seccion === 'folio' ? l.documento : l.seccion] ?? l.seccion} (${l.documento})` : `${l.documento} (${l.seccion})`);
     for (const l of conLote) {
@@ -562,8 +567,8 @@ export class AjusteKeplerService {
     const etapa = apto ? await leerEtapaDelCierre(trx, f.id) : null;
     if (etapa?.abierta) falta.push(`Prevención lleva ${etapa.contados} de ${etapa.total} productos revisados.${etapa.etapa === 'vencido' ? ' Su plazo ya venció.' : ''}${tres ? ' Cuando termine, su entrada se arma aquí y con ella se cierra el inventario.' : ''}`);
     // `[ICR.8E.34]` Salieron de Kepler y nadie los va a contar: no se cierra el inventario con ellos en cero.
-    else if (tres && calc?.sin_entrada) falta.push(`${calc.sin_entrada} producto(s) salieron de Kepler y no tienen entrada: ${etapa ? 'la revisión de Prevención se cerró sin contarlos' : 'Prevención no tiene su lista todavía'}.`);
-    else if (!tres && etapa?.etapa === 'finalizado' && etapa.sin_rectificar) falta.push(`${etapa.sin_rectificar} producto(s) que revisó Prevención no están en su documento de rectificación.`);
+    else if (tres && calc?.sin_entrada) falta.push(`${productos(calc.sin_entrada, 'salió de Kepler y no tiene', 'salieron de Kepler y no tienen')} entrada: ${etapa ? 'la revisión de Prevención se cerró sin contar todo' : 'Prevención no tiene su lista todavía'}.`);
+    else if (!tres && etapa?.etapa === 'finalizado' && etapa.sin_rectificar) falta.push(`${productos(etapa.sin_rectificar, 'que revisó Prevención no está', 'que revisó Prevención no están')} en su documento de rectificación.`);
     if (apto && calc && !calc.lotes.length && !guardados.length && !falta.length) {
       // Un folio total sin una sola diferencia es posible, pero raro: se dice, no se celebra.
       calc.declarado.push('El cálculo no dio ninguna diferencia: no hay nada que mandar a Kepler.');
@@ -614,8 +619,8 @@ export class AjusteKeplerService {
   }
 
   private exigirApto(f: FolioAjuste): void {
-    if (f.type !== 'full') throw new ConflictException('Sólo un folio TOTAL (full) se ajusta con cuadre a cero.');
-    if (f.status !== 'reconciled') throw new ConflictException(`El folio está «${f.status}»: primero se reconcilia.`);
+    if (f.type !== 'full') throw new ConflictException(SOLO_TOTAL);
+    if (f.status !== 'reconciled') throw new ConflictException(SIN_CERRAR);
   }
 
   /**
@@ -641,14 +646,14 @@ export class AjusteKeplerService {
       if (calc.bloqueos.length) {
         throw new ConflictException({
           statusCode: 409, error: 'Conflict', code: 'AJUSTE_BLOQUEADO',
-          message: `${calc.bloqueos.length} renglón(es) no se pueden ajustar todavía: ${calc.bloqueos.slice(0, 5).map((b) => b.sku).join(', ')}`,
+          message: `${productos(calc.bloqueos.length, 'no se puede ajustar', 'no se pueden ajustar')} todavía: ${calc.bloqueos.slice(0, 5).map((b) => b.sku).join(', ')}`,
           bloqueos: calc.bloqueos,
         });
       }
       if (calc.control_difiere.length) {
         throw new ConflictException({
           statusCode: 409, error: 'Conflict', code: 'AJUSTE_CONTROL_DIFIERE',
-          message: `${calc.control_difiere.length} renglón(es): el ajuste del cierre (adjustment_qty) no coincide con contado − foto: ${calc.control_difiere.slice(0, 5).map((x) => x.sku).join(', ')}`,
+          message: `${productos(calc.control_difiere.length, 'no cuadra', 'no cuadran')}: su ajuste no es lo contado menos lo que Kepler tenía al corte: ${calc.control_difiere.slice(0, 5).map((x) => x.sku).join(', ')}`,
           control_difiere: calc.control_difiere,
         });
       }
@@ -794,7 +799,7 @@ export class AjusteKeplerService {
       if (calc.bloqueos.length) {
         throw new ConflictException({
           statusCode: 409, error: 'Conflict', code: 'AJUSTE_BLOQUEADO',
-          message: `${calc.bloqueos.length} renglón(es) ya no coinciden con su clase del cierre: ${calc.bloqueos.slice(0, 5).map((b) => b.sku).join(', ')}`,
+          message: `${productos(calc.bloqueos.length, 'ya no coincide', 'ya no coinciden')} con lo que dio el cierre: ${calc.bloqueos.slice(0, 5).map((b) => b.sku).join(', ')}`,
           bloqueos: calc.bloqueos,
         });
       }

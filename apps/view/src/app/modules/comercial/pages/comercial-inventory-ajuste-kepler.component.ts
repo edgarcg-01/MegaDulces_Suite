@@ -302,7 +302,7 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
       @if (simulacion(); as s) {
         <div class="aj-form">
           @if (s.bloqueos.length) {
-            <p class="aj-mensaje-error"><i class="pi pi-times-circle" aria-hidden="true"></i> No se genera: {{ s.bloqueos.length }} producto(s) ya no coinciden con lo que dio el cierre.</p>
+            <p class="aj-mensaje-error"><i class="pi pi-times-circle" aria-hidden="true"></i> No se genera: {{ s.bloqueos.length }} {{ s.bloqueos.length === 1 ? 'producto ya no coincide' : 'productos ya no coinciden' }} con lo que dio el cierre.</p>
             <ul class="aj-lista">
               @for (b of s.bloqueos.slice(0, 8); track b.sku) { <li><span class="aj-num">{{ b.sku }}</span> · {{ b.motivo }}</li> }
               @if (s.bloqueos.length > 8) { <li class="aj-dim">y {{ s.bloqueos.length - 8 }} más</li> }
@@ -469,7 +469,7 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
       { label: 'Neto a costo sin IVA', value: r.neto_sin_iva, format: 'currency2', tone: 'default',
         sub: espera ? 'sin contar lo que revisa Prevención' : 'entradas − salidas' },
       // `[ICR.8E.34]` Salió y todavía no entra: sin esta cifra, entradas − salidas no da el neto y parece una pérdida.
-      ...(espera ? [{ label: 'Espera a Prevención, sin IVA', value: espera.sin_iva, format: 'currency2' as const, sub: `${this.num(espera.productos)} producto(s) por entrar` }] : []),
+      ...(espera ? [{ label: 'Espera a Prevención, sin IVA', value: espera.sin_iva, format: 'currency2' as const, sub: `${this.num(espera.productos)} ${espera.productos === 1 ? 'producto' : 'productos'} por entrar` }] : []),
       { label: 'Entradas (N-A-30) sin IVA', value: r.bruto.entradas_sin_iva, format: 'currency2' },
       { label: 'Salidas (N-D-30) sin IVA', value: r.bruto.salidas_sin_iva, format: 'currency2' },
       { label: 'Renglones sin costo', value: r.renglones_sin_costo, format: 'number', tone: r.renglones_sin_costo ? 'warn' : 'muted',

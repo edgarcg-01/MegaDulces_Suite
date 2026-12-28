@@ -5,7 +5,7 @@ import { environment } from '../../../environments/environment';
 // [VP.2.1] La forma de la procedencia la define el contrato, no cada consumidor.
 import type { CasillaAntesDelCambio, CasillaPedida, ResultadoCambioFicha, Freshness, ExpenseFamilia, DefinicionVista, CaducidadUnidad, CaducidadUnidadesProducto, FefoMotivo } from '@megadulces/contracts';
 import type { PeriodCoverageWire, PeriodComparativoWire } from '@megadulces/contracts';
-import type { ActaDeCorteDelFolio, PreparacionDeSucursal, ProductoSinLugar } from '@megadulces/contracts';
+import type { ActaDeCorteDelFolio, CodigoSinProducto, PreparacionDeSucursal, ProductoSinLugar } from '@megadulces/contracts';
 import type {
   BusquedaMaestro,
   ResultadoCambioEstadoCliente,
@@ -1819,6 +1819,11 @@ export class ComercialService {
   /** `[ICR.8E.25]` Productos con existencia en Kepler y sin lugar en el mapa, primero los que más valor guardan. */
   productosSinLugar(warehouseId: string) {
     return this.http.get<ProductoSinLugar[]>(`${this.base}/inventory/preparation/${encodeURIComponent(warehouseId)}/unplaced`);
+  }
+
+  /** `[ICR.8E.26]` Códigos leídos en inventarios reales que el catálogo no conoce, primero los de esta sucursal. */
+  codigosSinProducto(warehouseId: string) {
+    return this.http.get<CodigoSinProducto[]>(`${this.base}/inventory/preparation/${encodeURIComponent(warehouseId)}/unknown-codes`);
   }
 
   /** `[ICR.R6c]` (D43) Si el inventario real está encendido en la sucursal de este almacén. */

@@ -10,6 +10,13 @@
 
 ## [Unreleased]
 
+### Added — Inventario: aviso de producto parecido y códigos de barras sin producto (ICR.8E.16, 8E.26 y 8E.35 · 2026-12-28)
+- Contar avisa cuando en ese anaquel suele estar otro producto muy parecido al que se escaneó («Revisa cuál tienes en la mano»). No detiene a nadie. Sólo donde la sucursal tiene mapa de productos.
+- «Revisar una sucursal» enseña los códigos de barras que se leyeron en inventarios anteriores y que el catálogo sigue sin conocer, con dónde se vieron y de qué producto son si ya se sabe.
+- Fixed: «Agregar un producto que se saltaron» y «Salidas de bodega» no guardaban al entrar por la dirección interna de la red.
+- El ajuste dice lo que falta en palabras: «El inventario todavía no se cierra», ya no el nombre interno del estado.
+- Internal: sin migración.
+
 ### Changed — Inventario › Recontar: con lector y con cámara, como Contar (ICR.8E.22 · 2026-12-28)
 - Al escanear el producto, Recontar dice si es el que toca. Si es otro, dice cuál y ofrece corregirlo. La etiqueta del nivel dice si la persona está en el lugar correcto. Escanear es opcional.
 - Un código que cae en la cantidad ya no se toma como cantidad, y lo que estaba escrito se queda.

@@ -58,6 +58,7 @@ import { METODO_13_13 } from '../components/trece-mas-trece.api';
 import { guardarAnotadoDelTelefono, leerAnotadoDelTelefono } from './conteo-anotado-del-telefono';
 import { textoCodigoDesconocido } from './conteo-codigo-desconocido';
 import { esAmbiguoSinNombre, textoDeSinNombre } from './conteo-sin-nombre';
+import { parecidosDeEsteAnaquel } from './conteo-parecido';
 import { productosAnotados, textoDeLlevas } from './conteo-llevas';
 import {
   completarLoAnotado, esCodigoDeBarras, faltaIdentificar, historialDelAnaquel, rotuloDelGrupo, tituloDelHistorial,
@@ -972,7 +973,13 @@ interface CandidatoDeBusqueda {
               ⭐ [ICR.Z1.13] AVISO, NO NEGACION (regla de Edgar): el mapa pone este producto en otro
               anaquel. Dice DONDE, nunca cuanto. Se cuenta igual donde la persona esta parada.
             -->
-            @if (avisoDelMapa(); as otros) {
+            <!-- [ICR.8E.16] El de aqui que se le parece. Dice mas que el lugar del que esta en pantalla: va en su sitio, no encima. -->
+            @if (parecidosDeAqui().length) {
+              <div class="ic-mapa" role="status">
+                <i class="pi pi-map" aria-hidden="true"></i>
+                <span>Aquí suele estar @for (n of parecidosDeAqui(); track n) {<b>{{ n }}</b>{{ $last ? '' : ' o ' }}}. Revisa cuál tienes en la mano.</span>
+              </div>
+            } @else if (avisoDelMapa(); as otros) {
               <div class="ic-mapa" role="status">
                 <i class="pi pi-map" aria-hidden="true"></i>
                 <span>También está en <b>{{ otros.join(', ') }}</b>. ¿Estás en {{ rackActual()?.code }}?</span>
@@ -4184,7 +4191,7 @@ export class ComercialInventoryCountComponent {
           if (e.product_id && !porProducto.has(e.product_id)) porProducto.set(e.product_id, e);
         }
         this.catalogoEnMemoria = m;
-        this.catalogoPorProducto = porProducto;
+        this.catalogoPorProducto.set(porProducto);
         this.unidadesSucursal.set(unidadesDeLaSucursal(filas));
         // `[ICR.13+13.E4]` Lo anotado por código antes de tener el catálogo toma ahora nombre y SKU.
         if (this.selectedFolioId() === countId) this.identificarLoAnotado();
@@ -4199,13 +4206,13 @@ export class ComercialInventoryCountComponent {
   // en cuanto se sabe qué es. Sólo el RENGLÓN: el producto que viajó, la identidad y lo que suma no cambian.
 
   /** El catálogo del teléfono por producto (el de arriba va por código). */
-  private catalogoPorProducto = new Map<string, InventoryCatalogEntry>();
+  private readonly catalogoPorProducto = signal<ReadonlyMap<string, InventoryCatalogEntry>>(new Map());
   /** Códigos que ya se le preguntaron al servidor en esta pantalla: una vez cada uno. */
   private readonly codigosPreguntados = new Set<string>();
 
   /** Lo que el catálogo del teléfono sabe del producto de una captura. Un código que comparten dos productos no está. */
   private entradaDelCatalogo(c: CapturaPropia): InventoryCatalogEntry | null {
-    if (c.product_id) return this.catalogoPorProducto.get(c.product_id) ?? null;
+    if (c.product_id) return this.catalogoPorProducto().get(c.product_id) ?? null;
     const codigo = (c.barcode ?? '').trim();
     if (!codigo) return null;
     return this.catalogoEnMemoria.get(codigo) ?? this.catalogoEnMemoria.get(normalizarCodigoDeBarras(codigo) ?? '') ?? null;
@@ -4690,7 +4697,7 @@ export class ComercialInventoryCountComponent {
             this.toast.add({
               severity: 'warn',
               life: 2500,
-              summary: (actual ? actual.code + ': ' : '') + 'faltan ' + faltan + ' producto(s)',
+              summary: (actual ? actual.code + ': ' : '') + (faltan === 1 ? 'falta 1 producto' : 'faltan ' + faltan + ' productos'),
               detail: 'Según el mapa están en ese anaquel y no los contaste. Si ya no están ahí, sigue.',
             });
           } else {
@@ -5501,6 +5508,12 @@ export class ComercialInventoryCountComponent {
     const anaquel = this.rackActual()?.code ?? null;
     return ubicadoEnOtroAnaquel(ubicacion, anaquel);
   });
+
+  /** `[ICR.8E.16]` Los de este anaquel que se confunden con el de pantalla (regla en `conteo-parecido.ts`). */
+  readonly parecidosDeAqui = computed<string[]>(
+    () => parecidosDeEsteAnaquel(this.resolved(), this.catalogoPorProducto().values(), this.rackActual()?.code),
+    { equal: (a, b) => a.join('|') === b.join('|') },
+  );
 
   /**
    * ⛔ `[ICR.UI.18]` Cualquier toque que deje el foco fuera del campo lo regresa (regla en `conteo-foco.ts`). Corre

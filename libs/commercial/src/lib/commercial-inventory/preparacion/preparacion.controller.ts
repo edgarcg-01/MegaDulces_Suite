@@ -2,9 +2,9 @@ import { BadRequestException, Controller, Get, Injectable, Logger, NotFoundExcep
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard, SinGodMode, TenantKnexService } from '@megadulces/platform-core';
 import type { Knex } from 'knex';
-import type { PreparacionDeSucursal, ProductoSinLugar } from '@megadulces/contracts';
+import type { CodigoSinProducto, PreparacionDeSucursal, ProductoSinLugar } from '@megadulces/contracts';
 import { puntosDePreparacion } from './preparacion';
-import { leerPreparacion, leerSinLugar, type AlmacenARevisar } from './preparacion.sql';
+import { leerCodigosSinProducto, leerPreparacion, leerSinLugar, type AlmacenARevisar } from './preparacion.sql';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -35,6 +35,10 @@ export class InventoryPreparationService {
   sinLugar(warehouseId: string): Promise<ProductoSinLugar[]> {
     return this.run(warehouseId, (trx) => leerSinLugar(trx, warehouseId));
   }
+
+  codigosSinProducto(warehouseId: string): Promise<CodigoSinProducto[]> {
+    return this.run(warehouseId, (trx) => leerCodigosSinProducto(trx, warehouseId));
+  }
 }
 
 @ApiTags('commercial-inventory-counts')
@@ -57,5 +61,12 @@ export class InventoryPreparationController {
   @ApiOperation({ summary: 'Productos con existencia en Kepler y sin lugar en el mapa, primero los que más valor guardan (sin importes) — ICR.8E.25' })
   sinLugar(@Param('warehouseId') warehouseId: string): Promise<ProductoSinLugar[]> {
     return this.service.sinLugar(warehouseId);
+  }
+
+  @Get(':warehouseId/unknown-codes')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Códigos leídos en inventarios reales que el catálogo no conoce, primero los de esta sucursal — ICR.8E.26' })
+  codigosSinProducto(@Param('warehouseId') warehouseId: string): Promise<CodigoSinProducto[]> {
+    return this.service.codigosSinProducto(warehouseId);
   }
 }

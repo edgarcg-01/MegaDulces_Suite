@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { decimalesDeUnidad } from '@megadulces/contracts';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
+import { uuidV4 } from '../../../core/utils/uuid';
 import { ComercialService, type BuscadorProducto } from '../comercial.service';
 import { nombreDeUnidad } from '../pages/conteo-niveles';
 import { avisoSinEquivalencia, leerCantidad, preguntaDelOtro, textoDeError, unidadNativa, unidadesDelElegido } from '../pages/recuento-13.logic';
@@ -157,7 +158,7 @@ export class InventoryAgregarFaltanteComponent {
     this.confirmar.set({
       cuanto: `${valor.toLocaleString('es-MX')} ${nombreDeUnidad(unidad ?? this.nativa(), valor)}`.trim(),
       nivel,
-      dto: { nivel, product_id: p.product_id, cantidad: valor, ...(unidad ? { unidad } : {}), motivo: this.motivo().trim(), envio: crypto.randomUUID() },
+      dto: { nivel, product_id: p.product_id, cantidad: valor, ...(unidad ? { unidad } : {}), motivo: this.motivo().trim(), envio: uuidV4() },
     });
   }
 

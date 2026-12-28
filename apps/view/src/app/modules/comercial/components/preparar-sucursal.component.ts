@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, model, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { DialogModule } from 'primeng/dialog';
 import { SelectModule } from 'primeng/select';
-import type { EstadoDePreparacion, PreparacionDeSucursal, ProductoSinLugar } from '@megadulces/contracts';
+import type { CodigoSinProducto, EstadoDePreparacion, PreparacionDeSucursal, ProductoSinLugar } from '@megadulces/contracts';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
@@ -36,7 +37,7 @@ export function veredictoDePreparacion(p: PreparacionDeSucursal): { estado: Esta
 @Component({
   selector: 'app-preparar-sucursal',
   standalone: true,
-  imports: [FormsModule, RouterLink, ButtonModule, DialogModule, SelectModule, FreshnessPillComponent, LoadStateComponent],
+  imports: [DatePipe, FormsModule, RouterLink, ButtonModule, DialogModule, SelectModule, FreshnessPillComponent, LoadStateComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <p-dialog [(visible)]="visible" [modal]="true" [draggable]="false" [dismissableMask]="true" header="¿Está lista para contarse?"
@@ -73,6 +74,25 @@ export function veredictoDePreparacion(p: PreparacionDeSucursal): { estado: Esta
                       </ul>
                       @if (visibles().length < sinLugar()!.length) {
                         <button pButton type="button" size="small" severity="secondary" [text]="true" (click)="ver.set(ver() + tanda)"><span class="p-button-label">Ver más</span></button>
+                      }
+                    }
+                  }
+                  @if (p.clave === 'codigos' && p.estado === 'revisar') {
+                    @if (!codigos()) {
+                      <button pButton type="button" size="small" severity="secondary" [outlined]="true" [loading]="cargandoCodigos()" (click)="verCodigos()"><span class="p-button-label">Ver los códigos</span></button>
+                      @if (errorCodigos(); as e) { <p class="ps-error" role="alert">{{ e }}</p> }
+                    } @else {
+                      <p class="ps-cuantos">Mostrando {{ codigosVisibles().length }} de {{ codigos()!.length }}, primero los de esta sucursal.</p>
+                      <ul class="ps-productos">
+                        @for (x of codigosVisibles(); track x.codigo) {
+                          <li>
+                            <span class="ps-nombre">{{ x.codigo }}@if (x.producto) { · {{ x.producto }} ({{ x.sku }}) }</span>
+                            <span class="ps-sku">{{ x.sucursal }}{{ x.lugar ? ', ' + x.lugar : '' }} · {{ x.visto_en | date: 'dd/MM/yyyy' }}{{ x.sucursales > 1 ? ' · salió en ' + x.sucursales + ' sucursales' : '' }}</span>
+                          </li>
+                        }
+                      </ul>
+                      @if (codigosVisibles().length < codigos()!.length) {
+                        <button pButton type="button" size="small" severity="secondary" [text]="true" (click)="verDeCodigos.set(verDeCodigos() + tanda)"><span class="p-button-label">Ver más</span></button>
                       }
                     }
                   }
@@ -150,6 +170,12 @@ export class PrepararSucursalComponent {
   readonly sinLugar = signal<ProductoSinLugar[] | null>(null);
   readonly cargandoLista = signal(false);
   readonly errorLista = signal<string | null>(null);
+  /** `[ICR.8E.26]` Los códigos que el catálogo no conoce. `null` = no se han pedido. */
+  readonly codigos = signal<CodigoSinProducto[] | null>(null);
+  readonly cargandoCodigos = signal(false);
+  readonly errorCodigos = signal<string | null>(null);
+  readonly verDeCodigos = signal(POR_TANDA);
+  readonly codigosVisibles = computed(() => (this.codigos() ?? []).slice(0, this.verDeCodigos()));
   readonly tanda = POR_TANDA;
   readonly ver = signal(POR_TANDA);
 
@@ -175,9 +201,23 @@ export class PrepararSucursalComponent {
     this.sinLugar.set(null);
     this.errorLista.set(null);
     this.ver.set(POR_TANDA);
+    this.codigos.set(null);
+    this.errorCodigos.set(null);
+    this.verDeCodigos.set(POR_TANDA);
     this.svc.prepararSucursal(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => { if (this.almacen() !== id) return; this.dato.set(d); this.cargando.set(false); },
       error: (e) => { if (this.almacen() !== id) return; this.cargando.set(false); this.error.set(motivoHttp(e, 'revisar la sucursal')); },
+    });
+  }
+
+  verCodigos(): void {
+    const id = this.almacen();
+    if (!id || this.cargandoCodigos()) return;
+    this.cargandoCodigos.set(true);
+    this.errorCodigos.set(null);
+    this.svc.codigosSinProducto(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (l) => { this.cargandoCodigos.set(false); if (this.almacen() === id) this.codigos.set(l); },
+      error: (e) => { this.cargandoCodigos.set(false); if (this.almacen() === id) this.errorCodigos.set(motivoHttp(e, 'leer los códigos')); },
     });
   }
 

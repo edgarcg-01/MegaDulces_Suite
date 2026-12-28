@@ -6,8 +6,8 @@
 > **Esta lista junta los pendientes del inventario**, que estaban repartidos entre la
 > [auditoría visual](FASE_ICR_ANEXO_AUDITORIA_VISUAL_PM_2026-12-02.md) (paridad de Contar y Recontar, R7) y la
 > [prueba de La Piedad](FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md). **Estado al 2026-12-28:** en producción
-> `8E.1`–`8E.9`, `8E.11`–`8E.15`, `8E.17`–`8E.20`, `8E.23`–`8E.25` y `8E.32`–`8E.34`; en camino, `8E.22` salvo dos puntos
-> que dice su renglón (Edgar, esa noche: *«todo en prod antes de las 7, testado y terminado»*). Lo demás sigue pendiente.
+> `8E.1`–`8E.9`, `8E.11`–`8E.15`, `8E.17`–`8E.20`, `8E.22`–`8E.25` y `8E.32`–`8E.34` (a `8E.22` le faltan dos puntos, que
+> dice su renglón); en camino, `8E.16`, `8E.26` y `8E.35` (Edgar, esa noche: *«todo en prod antes de las 7, testado y terminado»*). Lo demás sigue pendiente.
 >
 > Medido en producción el 2026-12-27, sólo lectura. Lo que se dedujo o no se midió se dice. El repo es público: no hay
 > importes ni nombres de personas.
@@ -76,7 +76,7 @@ sin recontar, 107 que el recuento no confirmó, 104 sobrantes y 6 con una unidad
 | `8E.13` 🔴 | **Avisar si dos anaqueles salen iguales**, antes de cerrar el segundo | Tres anaqueles con los mismos productos y cantidades, por dos personas. Contados una vez, 14 de los 20 productos repetidos quedan a 5 % o menos de Kepler | «Esto es igual a lo contado en BB01. ¿Es otra mercancía?» |
 | `8E.14` 🔴 | **Confirmar una cantidad imposible** | Un nivel quedó con más de 95 mil piezas de un código sin reconocer | Pide confirmar cuando rebasa por mucho lo que ese producto suele tener |
 | `8E.15` 🔴 | **Antes de que la gente se vaya, mostrar lo que no apareció, agrupado por marca o familia** | Una familia completa faltante y 1,075 productos que nadie encontró | El panel dice «Esta marca no apareció en ningún lugar» y manda a alguien a buscar |
-| `8E.16` 🟠 | **Avisar cuando se anota un producto muy parecido al que va en ese lugar** | Nueve pares donde a uno le falta casi lo que al otro le sobra | «Aquí suele estar el chico. ¿Contaste el grande?» |
+| `8E.16` 🟠 | **Avisar cuando se anota un producto muy parecido al que va en ese lugar** | Nueve pares donde a uno le falta casi lo que al otro le sobra | Al anotarlo dice «Aquí suele estar X. Revisa cuál tienes en la mano», sin detener a nadie: es un aviso y no una pregunta porque, medido con dos inventarios, casi siempre el parecido sí estaba ahí. Sólo donde la sucursal tiene mapa de productos: en 8 Esquinas no lo hay |
 | `8E.17` 🟠 | **Confirmar un nivel que se cierra vacío** si el mapa tiene productos ahí | Un nivel se cerró con productos saltados | Muestra cuáles eran y pide confirmar |
 | `8E.18` 🟡 | **Escribir el SKU sin pelear con el teclado:** al quinto dígito el producto entra solo, y el teclado no tapa «Anotar» | Edgar, durante la pre-captura: la interacción con el teclado es muy mala | A 390 × 844 y 393 × 407: anotar por SKU sin tocar nada de más |
 
@@ -96,7 +96,13 @@ sin recontar, 107 que el recuento no confirmó, 104 sobrantes y 6 con una unidad
 | `8E.23` 🔴 | **Apartar un producto confirmado que se sabe dudoso**, antes de preparar su ajuste | Un producto de los anaqueles repetidos quedó confirmado: el recuento también lo contó dos veces | Se marca con motivo, no entra al ajuste y pasa a la lista de Prevención |
 | `8E.24` 🟠 | **Una revisión del día anterior, en verde o rojo** | Se descubrió el mismo día: personas sin cuenta, un anaquel fuera del folio, tres vacíos, una entrada sin aplicar en Kepler y el permiso para abrir | Una pantalla con cada punto y quién lo resuelve: «Revisar una sucursal», en la lista de inventarios |
 | `8E.25` 🟠 | **Depurar el mapa contra Kepler antes de contar** | 1,075 productos con existencia que nadie encontró. En La Piedad fueron 772 búsquedas | Lo que no tiene lugar conocido se revisa antes del día: la misma pantalla lo cuenta y lo lista por producto |
-| `8E.26` 🟡 | **Dar de alta antes los códigos que no se reconocen** | Ninguno de los 38 casa con el catálogo, ni por parecido | La lista de cada inventario se resuelve antes del siguiente |
+| `8E.26` 🟡 | **Dar de alta antes los códigos que no se reconocen** | Ninguno de los 38 casa con el catálogo, ni por parecido | «Revisar una sucursal» lista los códigos leídos en inventarios anteriores que el catálogo sigue sin conocer: dónde se vieron, y de qué producto son si un supervisor ya lo dijo. El alta se hace en el catálogo |
+
+### F · Encontrado al probar
+
+| # | Mejora | Qué pasó | Cómo se sabe que quedó |
+|---|---|---|---|
+| `8E.35` 🔴 | **Que las pantallas del inventario sirvan por la dirección interna** (sin https) | «Agregar un producto que se saltaron» y «Salidas de bodega» fallaban al guardar: usaban una función del navegador que sólo existe con https | Una prueba truena si una pantalla del inventario vuelve a usarla directo |
 
 **Orden recomendado:** 1) `8E.1` a `8E.4`, para no perder capturas. 2) `8E.7`, `8E.13`, `8E.14`, `8E.15`, `8E.23` y `8E.27`, que
 evitan números falsos. 3) `8E.19` y `8E.20`. 4) Lo demás. Antes de otro inventario conviene tener al menos los pasos 1 y 2.

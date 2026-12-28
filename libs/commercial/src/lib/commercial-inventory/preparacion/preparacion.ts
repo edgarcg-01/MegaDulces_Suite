@@ -15,6 +15,8 @@ export interface LoLeido {
   traspasos: { productos: number; embarques: number; desde: string | null } | null;
   /** `aplica: false` = el almacén no es una sucursal de Kepler. */
   kepler: { aplica: boolean; status: string | null; minutos: number | null } | null;
+  /** `[ICR.8E.26]` Códigos leídos en inventarios reales que el catálogo sigue sin conocer. Sin el campo = no se preguntó. */
+  codigos?: { total: number; de_aqui: number; en_varias: number } | null;
   folios: { real: string | null; prueba: string | null } | null;
   real: EstadoDelInventarioReal | null;
 }
@@ -32,6 +34,7 @@ const TITULO: Record<ClaveDePreparacion, string> = {
   bodega: 'Bodega marcada en el mapa',
   apagados: 'Anaqueles fuera del folio',
   sin_lugar: 'Productos con lugar conocido',
+  codigos: 'Códigos de barras conocidos',
   entradas: 'Entradas de compra aplicadas en Kepler',
   traspasos: 'Traspasos recibidos en Kepler',
   kepler: 'Kepler al día',
@@ -69,6 +72,12 @@ export function puntosDePreparacion(l: LoLeido): PuntoDePreparacion[] {
       : s.sin_lugar === 0 ? ['listo', `Los ${num(s.con_existencia)} productos con existencia tienen lugar en el mapa.`, null]
         : ['revisar', `${num(s.sin_lugar)} de ${num(s.con_existencia)} productos con existencia en Kepler no tienen lugar en el mapa. El día del conteo nadie sabrá dónde buscarlos.`,
           'Almacén los ubica en Ubicaciones, o corrige su existencia si ya no están.']]);
+
+  const c = l.codigos;
+  if (c !== undefined) p.push(['codigos', !c ? NO_MEDIDO
+    : c.total === 0 ? ['listo', 'Todo lo leído en los inventarios anteriores ya tiene producto.', null]
+      : ['revisar', `${uno(c.total, 'código leído', 'códigos leídos')} en inventarios anteriores ${c.total === 1 ? 'sigue' : 'siguen'} sin producto.${c.de_aqui ? ` De esta sucursal: ${num(c.de_aqui)}.` : ''}${c.en_varias ? ` En más de una sucursal: ${num(c.en_varias)}.` : ''}`,
+        'Compras los da de alta en Kepler con su código de barras. Los que no, se anotan sin nombre y el supervisor los resuelve el día del conteo.']]);
 
   const e = l.entradas;
   p.push(['entradas', !e ? NO_MEDIDO

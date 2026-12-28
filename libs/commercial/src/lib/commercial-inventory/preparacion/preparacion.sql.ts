@@ -6,7 +6,7 @@
  * planeador anida ciclos sobre `kdm2` y pasa de 450 ms a más de 60 s (`negative-stock.service.ts`).
  */
 import type { Knex } from 'knex';
-import type { ProductoSinLugar } from '@megadulces/contracts';
+import type { CodigoSinProducto, ProductoSinLugar } from '@megadulces/contracts';
 import { ROTULO_DEL_RACK } from '../folio-de-prueba.sql';
 import { leerInventarioReal, sucursalDelAlmacen } from '../inventario-real';
 import type { LoLeido } from './preparacion';
@@ -34,6 +34,26 @@ const TIENE_LUGAR = `EXISTS (
      SELECT 1 FROM commercial.bin_assignments a
        JOIN commercial.warehouse_bins b ON b.id = a.bin_id AND b.active AND b.rack IS NOT NULL
       WHERE a.warehouse_id = :w AND a.product_id = e.product_id AND a.deleted_at IS NULL)`;
+
+/**
+ * `[ICR.8E.26]` Los códigos que alguien leyó en un inventario REAL, no se descartaron y el catálogo sigue sin conocer. De
+ * todas las sucursales: el catálogo es uno, así que lo que no se reconoció en una tampoco se reconoce en la siguiente.
+ * Conocido = lo mismo que resuelve un escaneo: código o clave exactos, o el código sin importar los ceros de la izquierda.
+ * Menos de 6 caracteres no es un código de barras: es algo tecleado a medias, y no se puede dar de alta.
+ */
+const CODIGOS_SIN_PRODUCTO = `
+  leidos AS MATERIALIZED (
+    SELECT btrim(u.barcode) AS codigo, c.warehouse_id, u.bin_id, coalesce(u.client_captured_at, u.created_at) AS cuando, u.resolved_product_id,
+           CASE WHEN btrim(u.barcode) ~ '^[0-9]{8,14}$'
+                THEN ARRAY[btrim(u.barcode), ltrim(btrim(u.barcode), '0')] || ARRAY(SELECT lpad(ltrim(btrim(u.barcode), '0'), n, '0') FROM generate_series(8, 14) n WHERE n >= length(ltrim(btrim(u.barcode), '0')))
+                ELSE ARRAY[btrim(u.barcode)] END AS formas
+      FROM commercial.inventory_count_unidentified_scans u
+      JOIN commercial.inventory_counts c ON c.id = u.count_id
+     WHERE c.es_prueba IS NOT TRUE AND (to_jsonb(u)->>'discarded_at') IS NULL AND length(btrim(coalesce(u.barcode, ''))) >= 6),
+  sin_producto AS MATERIALIZED (
+    SELECT l.* FROM leidos l
+     WHERE NOT EXISTS (SELECT 1 FROM catalog.product_barcodes b WHERE b.tenant_id = public.current_tenant_id() AND b.barcode = ANY(l.formas) AND b.deleted_at IS NULL)
+       AND NOT EXISTS (SELECT 1 FROM catalog.products p WHERE p.tenant_id = public.current_tenant_id() AND p.deleted_at IS NULL AND (p.barcode = ANY(l.formas) OR p.sku = l.codigo)))`;
 
 export async function leerPreparacion(trx: Knex.Transaction, w: AlmacenARevisar, alFallar: (que: string, e: unknown) => void): Promise<LoLeido> {
   const b = { w: w.id };
@@ -71,6 +91,11 @@ export async function leerPreparacion(trx: Knex.Transaction, w: AlmacenARevisar,
     SELECT count(DISTINCT sku)::int AS productos, min(desde)::text AS desde,
            (SELECT count(DISTINCT btrim(x)) FROM v, unnest(string_to_array(v.folios, ',')) x WHERE btrim(x) <> '')::int AS embarques FROM v`, b));
 
+  const codigos = await lee('codigos', (t) => una<NonNullable<LoLeido['codigos']>>(t, `
+    WITH ${CODIGOS_SIN_PRODUCTO}
+    SELECT count(*)::int AS total, count(*) FILTER (WHERE aqui)::int AS de_aqui, count(*) FILTER (WHERE sucursales > 1)::int AS en_varias
+      FROM (SELECT codigo, bool_or(warehouse_id = :w) AS aqui, count(DISTINCT warehouse_id) AS sucursales FROM sin_producto GROUP BY codigo) x`, b));
+
   const suc = sucursalDelAlmacen(w);
   const kepler: LoLeido['kepler'] = !suc
     ? { aplica: false, status: null, minutos: null }
@@ -87,7 +112,27 @@ export async function leerPreparacion(trx: Knex.Transaction, w: AlmacenARevisar,
   });
 
   const real = await lee('real', async (t) => (await leerInventarioReal(t, w)).estado);
-  return { mapa, sin_lugar, entradas, traspasos, kepler, folios, real };
+  return { mapa, sin_lugar, codigos, entradas, traspasos, kepler, folios, real };
+}
+
+/** `[ICR.8E.26]` La lista para darlos de alta: primero los de esta sucursal, luego los que salieron en más de una. */
+export async function leerCodigosSinProducto(trx: Knex.Transaction, warehouseId: string): Promise<CodigoSinProducto[]> {
+  const { rows } = (await trx.raw(`
+    WITH ${CODIGOS_SIN_PRODUCTO},
+    por_codigo AS (
+      SELECT codigo, bool_or(warehouse_id = :w) AS aqui, count(DISTINCT warehouse_id)::int AS sucursales,
+             (array_agg(warehouse_id ORDER BY (warehouse_id = :w) DESC, cuando DESC))[1] AS warehouse_id,
+             (array_agg(bin_id ORDER BY (warehouse_id = :w) DESC, cuando DESC))[1] AS bin_id,
+             (array_agg(cuando ORDER BY (warehouse_id = :w) DESC, cuando DESC))[1] AS cuando,
+             (array_agg(resolved_product_id ORDER BY cuando DESC) FILTER (WHERE resolved_product_id IS NOT NULL))[1] AS producto_id
+        FROM sin_producto GROUP BY codigo)
+    SELECT x.codigo, w.name AS sucursal, b.code AS lugar, x.cuando AS visto_en, x.sucursales, p.nombre AS producto, p.sku
+      FROM por_codigo x
+      JOIN commercial.warehouses w ON w.id = x.warehouse_id
+      LEFT JOIN commercial.warehouse_bins b ON b.id = x.bin_id
+      LEFT JOIN catalog.products p ON p.id = x.producto_id
+     ORDER BY x.aqui DESC, x.sucursales DESC, x.cuando DESC, x.codigo`, { w: warehouseId })) as { rows: Array<Omit<CodigoSinProducto, 'visto_en'> & { visto_en: Date | string }> };
+  return rows.map((r) => ({ ...r, visto_en: new Date(r.visto_en).toISOString() }));
 }
 
 /** `[ICR.8E.25]` Los productos con existencia y sin lugar, primero los que más valor guardan. El valor ordena y no sale. */
