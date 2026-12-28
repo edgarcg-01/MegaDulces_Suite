@@ -48,6 +48,7 @@ import {
 } from './supplier-plans.reglas';
 import { calcularAvance, sumarAvances, type AcuerdoParaAvance, type AvancePlan, type Cifras, type RenglonParaAvance, type TotalesDelAnio } from './supplier-plans.avance';
 import { revisarSubidaEvidencia } from './supplier-plans.evidencia';
+import { tomarCandadosDelPlan } from './supplier-plans.candado';
 
 /**
  * `[PAM.1.7]` R1.3 · C2a — El plan del proveedor: abrirlo, capturar sus renglones, comprometerlo, ajustarlo, cerrarlo
@@ -736,8 +737,7 @@ export class SupplierPlansService {
    * plan todavía no exista, y lo toma también la liga del acuerdo.
    */
   private async candado(trx: Knex.Transaction, proveedor: string, anio: number): Promise<void> {
-    const tenantId = this.tenantCtx.requireTenantId();
-    await trx.raw('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [`mkt_supplier_plan:${tenantId}:${proveedor}:${anio}`]);
+    await tomarCandadosDelPlan(trx, this.tenantCtx.requireTenantId(), [{ proveedor, anio }]);
   }
 
   private async leerPlan(trx: Knex.Transaction, id: string, bloquear = false): Promise<PlanFila> {

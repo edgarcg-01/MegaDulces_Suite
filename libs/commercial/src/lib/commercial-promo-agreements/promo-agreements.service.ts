@@ -44,6 +44,28 @@ import {
 } from './promo-agreements.clasificacion';
 import { revisarArchivoMkt } from './promo-agreements.archivo';
 import { CodigoKepler, esCodigoValido, leerCodigoKepler } from './promo-agreements.codigo-kepler';
+import type { AvisoDeLigaAlPlan, LigaCambiada, LigaDelAcuerdoAlPlan } from '@megadulces/contracts';
+import { LARGO_MAXIMO_TEXTO } from '../commercial-supplier-plans/supplier-plans.reglas';
+import {
+  revisarCorregirLiga,
+  revisarLiga,
+  revisarLigarAlPlan,
+  type AcuerdoLigado,
+  type AvisoLiga,
+  type ModoLiga,
+} from '../commercial-supplier-plans/supplier-plans.liga';
+import {
+  avisosDeLiga,
+  cambioLaLlave,
+  candadosDeLiga,
+  conQuienYPorQue,
+  leerContextoDeLiga,
+  leerLigaDelExpediente,
+  leerRenglonParaLiga,
+  rechazarLiga,
+  uuidONulo,
+  type LlaveDeLiga,
+} from './promo-agreements.liga-plan';
 
 // Se re-exportan para que los consumidores sigan importando de un solo lugar.
 export type { AgreementStatus, ApoyoTipo, AcuerdoResumen, CanalExpediente, CanalVenta, Etapa, CruceDeCodigo, ClasificacionAcuerdo, ClasificacionDto };
@@ -235,7 +257,37 @@ export type AcuerdoDetalle = ReturnType<typeof mapearCabecera> & {
   archivos: ArchivoDelExpediente[];
   /** `[PAM.1.1]` `null` = sin clasificar (lo de antes de R1.2). */
   clasificacion: ClasificacionAcuerdo | null;
+  /**
+   * `[PAM.1.7]` «A cuenta de su plan»: el renglón al que va, o `null` si no va a ninguno. Sólo viaja a quien gestiona
+   * Acuerdos: a la plaza no le hace falta para ejecutar la promoción.
+   */
+  liga_plan?: LigaDelAcuerdoAlPlan | null;
 };
+
+/** `[PAM.1.7]` La carátula que devuelven el alta y la edición, con su renglón y lo que la liga avisa sin frenar. */
+export type CabeceraConLiga = ReturnType<typeof mapearCabecera> & {
+  supplier_plan_line_id: string | null;
+  plan_link_warnings: AvisoDeLigaAlPlan[];
+};
+
+/** `[PAM.1.7]` Clasificar lo de antes de R1.2 puede traer el renglón del plan, en la misma transacción. */
+export type ClasificarDto = ClasificacionDto & { supplier_plan_line_id?: string | null };
+
+/** `[PAM.1.7]` «Ligar al plan» (quien gestiona Acuerdos) y «corregir la liga» (la jefatura, con motivo). */
+export interface LigarAlPlanDto {
+  supplier_plan_line_id?: string | null;
+}
+export interface CorregirLigaDto {
+  supplier_plan_line_id?: string | null;
+  reason?: string | null;
+}
+
+/** Quién escribe, para el historial de la liga: el id del usuario o, si no hay, su nombre (como `cambiarEstado`). */
+const quienEscribe = (u: { id?: string; username?: string } | undefined): string => uuidONulo(u?.id) ?? u?.username ?? '';
+
+/** Un renglón pedido: en minúsculas si es un id; otro texto se deja para que la regla diga que no existe. */
+const renglonPedido = (v: unknown): string | null =>
+  uuidONulo(v) ?? (typeof v === 'string' && v.trim() ? v.trim() : null);
 
 export interface CrearAcuerdoDto {
   empresa: string;
@@ -276,6 +328,13 @@ export interface CrearAcuerdoDto {
   moves?: ClasificacionDto['moves'];
   media_ids?: string[] | null;
   media_none?: boolean | null;
+  /**
+   * `[PAM.1.7]` R1.3 — El renglón del plan del proveedor al que va el acuerdo. Obligatorio si nace del plan y el proveedor
+   * tiene su plan comprometido para la fecha de inicio (D44). En la edición, si no viene se conserva el que tenía.
+   */
+  supplier_plan_line_id?: string | null;
+  /** `[PAM.1.7]` Por qué cambia el renglón de un borrador que ya iba a otro: queda en el historial de la liga. */
+  plan_link_reason?: string | null;
 }
 
 
@@ -473,11 +532,16 @@ export class PromoAgreementsService {
         .orderBy('uploaded_at', 'desc');
 
       const clasificacion = await this.leerClasificacion(trx, id);
+      // [PAM.1.7] «A cuenta de su plan»: sólo a quien gestiona Acuerdos (la plaza no lo necesita para ejecutar).
+      const liga = verDinero
+        ? { liga_plan: await leerLigaDelExpediente(trx, this.tenantCtx.requireTenantId(), cab.supplier_plan_line_id) }
+        : {};
 
       const hoy = todayMx();
       const enCiclo = { status: cab.status as AgreementStatus, vigencia_desde: soloFecha(cab.vigencia_desde), vigencia_hasta: soloFecha(cab.vigencia_hasta) };
       return {
         ...mapearCabecera(cab, verDinero),
+        ...liga,
         clasificacion,
         etapa: etapaDe(enCiclo, hoy),
         dias_esperando: diasEsperando(enCiclo, hoy),
@@ -534,23 +598,32 @@ export class PromoAgreementsService {
   // ESCRITURA — el alta (Mercadotecnia)
   // ───────────────────────────────────────────────────────────────────────────────────────────
 
-  async crear(dto: CrearAcuerdoDto, usuario: { id?: string; username?: string }): Promise<ReturnType<typeof mapearCabecera>> {
+  async crear(dto: CrearAcuerdoDto, usuario: { id?: string; username?: string }): Promise<CabeceraConLiga> {
     this.validarCarátula(dto);
     const tenantId = this.tenantCtx.requireTenantId();
 
     return this.tk.run(async (trx) => {
       // [PAM.1.1] La clasificación se revisa ANTES de insertar: sin ella el alta es 400 y no queda nada.
       const clasif = await this.revisarClasificacionContraLaBase(trx, tenantId, dto, 'alta', null);
-      const [fila] = await trx('commercial.promo_agreements')
-        .insert({
-          tenant_id: tenantId,
-          ...this.carátula(dto),
-          ...this.columnasDeClasificacion(clasif, usuario, trx),
-          status: 'borrador',
-          created_by: usuario?.id ?? null,
-          created_by_username: usuario?.username ?? null,
-        })
-        .returning('*');
+      // [PAM.1.7] La liga al renglón del plan: primero el candado del proveedor y año, después se lee el plan.
+      const llave: LlaveDeLiga = { origin: clasif.origin, supplier_id: dto.supplier_id ?? null, vigencia_desde: dto.vigencia_desde };
+      await candadosDeLiga(trx, tenantId, llave);
+      const liga = await this.revisarLigaContraLaBase(trx, tenantId, llave, dto.supplier_plan_line_id, 'alta', null);
+      const insertar = () =>
+        trx('commercial.promo_agreements')
+          .insert({
+            tenant_id: tenantId,
+            ...this.carátula(dto),
+            ...this.columnasDeClasificacion(clasif, usuario, trx),
+            ...(liga.supplier_plan_line_id ? { supplier_plan_line_id: liga.supplier_plan_line_id } : {}),
+            status: 'borrador',
+            created_by: usuario?.id ?? null,
+            created_by_username: usuario?.username ?? null,
+          })
+          .returning('*');
+      const [fila] = liga.supplier_plan_line_id
+        ? await conQuienYPorQue(trx, quienEscribe(usuario), null, insertar)
+        : await insertar();
 
       // Acuerdo y medios en la misma transacción: si un medio falla, no queda el acuerdo.
       await this.escribirMedios(trx, tenantId, fila.id, clasif.media_ids, usuario);
@@ -562,8 +635,8 @@ export class PromoAgreementsService {
         });
       }
 
-      this.logger.log(`[MKT.1] Acuerdo borrador creado · ${fila.id} · ${dto.proveedor}`);
-      return mapearCabecera(fila, true);
+      this.logger.log(`[MKT.1] Acuerdo borrador creado · ${fila.id} · ${dto.proveedor}${liga.supplier_plan_line_id ? ' · con renglón del plan' : ''}`);
+      return { ...mapearCabecera(fila, true), supplier_plan_line_id: liga.supplier_plan_line_id, plan_link_warnings: avisosDeLiga(liga.avisos) };
     });
   }
 
@@ -576,14 +649,19 @@ export class PromoAgreementsService {
     id: string,
     dto: CrearAcuerdoDto,
     usuario: { id?: string; username?: string } = {},
-  ): Promise<ReturnType<typeof mapearCabecera>> {
+  ): Promise<CabeceraConLiga> {
     this.validarCarátula(dto);
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(async (trx) => {
+      // [PAM.1.7] Candado → acuerdo: el del plan al que va hoy y el del plan al que iría con la edición.
+      const pre = await this.leerParaCiclo(trx, id, false);
+      const nueva: LlaveDeLiga = { origin: dto.origin ?? null, supplier_id: dto.supplier_id ?? null, vigencia_desde: dto.vigencia_desde };
+      await candadosDeLiga(trx, tenantId, this.llaveGuardada(pre), nueva);
       const a = await this.leerParaCiclo(trx, id);
       if (a.status !== 'borrador') {
         throw new ConflictException('Sólo un borrador se edita: lo autorizado es lo que se pactó con el proveedor.');
       }
+      this.exigirMismaLlave(pre, a);
       // [PAM.1.1] Lo que ya tenía se conserva aunque esa opción ya no se ofrezca («lo viejo conserva su nombre»).
       const mediosAntes = await this.mediosDelAcuerdo(trx, id);
       const antes = {
@@ -600,19 +678,32 @@ export class PromoAgreementsService {
       // Quién y cuándo clasificó cambia sólo si cambió la clasificación, no si se corrigió la mecánica.
       const cambio = cambioLaClasificacion(antes, clasif);
 
-      const [fila] = await trx('commercial.promo_agreements')
-        .where('id', id)
-        .update({
-          ...this.carátula(dto),
-          ...(cambio ? this.columnasDeClasificacion(clasif, usuario, trx) : {}),
-          updated_at: trx.fn.now(),
-        })
-        .returning('*');
+      // [PAM.1.7] La liga. Si no viene, se conserva la que tenía. Un borrador no está firmado: quien lo captura puede
+      // cambiar su renglón, pero si ya iba a uno, con motivo (queda en el historial de la liga, y la base lo exige).
+      const actual = uuidONulo(a['supplier_plan_line_id']);
+      const pedida = dto.supplier_plan_line_id === undefined ? actual : renglonPedido(dto.supplier_plan_line_id);
+      const motivoLiga = actual && pedida !== actual ? this.exigirMotivoDeLiga(dto.plan_link_reason) : null;
+      const liga = await this.revisarLigaContraLaBase(
+        trx, tenantId, { ...nueva, origin: clasif.origin }, pedida, 'editar', actual,
+      );
+      const cambiaLiga = liga.supplier_plan_line_id !== actual;
+
+      const actualizar = () =>
+        trx('commercial.promo_agreements')
+          .where('id', id)
+          .update({
+            ...this.carátula(dto),
+            ...(cambio ? this.columnasDeClasificacion(clasif, usuario, trx) : {}),
+            ...(cambiaLiga ? { supplier_plan_line_id: liga.supplier_plan_line_id } : {}),
+            updated_at: trx.fn.now(),
+          })
+          .returning('*');
+      const [fila] = cambiaLiga ? await conQuienYPorQue(trx, quienEscribe(usuario), motivoLiga, actualizar) : await actualizar();
       if (cambio) {
         await trx('commercial.promo_agreement_media').where('agreement_id', id).del();
         await this.escribirMedios(trx, tenantId, id, clasif.media_ids, usuario);
       }
-      return mapearCabecera(fila, true);
+      return { ...mapearCabecera(fila, true), supplier_plan_line_id: liga.supplier_plan_line_id, plan_link_warnings: avisosDeLiga(liga.avisos) };
     });
   }
 
@@ -624,20 +715,78 @@ export class PromoAgreementsService {
    */
   async clasificar(
     id: string,
-    dto: ClasificacionDto,
+    dto: ClasificarDto,
     usuario: { id?: string; username?: string },
-  ): Promise<{ id: string; clasificacion: ClasificacionAcuerdo | null }> {
+  ): Promise<{ id: string; clasificacion: ClasificacionAcuerdo | null; plan_link_warnings: AvisoDeLigaAlPlan[] }> {
     const tenantId = this.tenantCtx.requireTenantId();
     return this.tk.run(async (trx) => {
+      // [PAM.1.7] Candado → acuerdo. Lo autorizado ya no cambia de proveedor ni de fecha: la llave sale de lo guardado.
+      const pre = await this.leerParaCiclo(trx, id, false);
+      await candadosDeLiga(trx, tenantId, { ...this.llaveGuardada(pre), origin: dto?.origin ?? null });
       const a = await this.leerParaCiclo(trx, id);
       exigir(revisarClasificar({ status: a.status, clasificado: !!a['origin'] }));
+      this.exigirMismaLlave(pre, a);
       const clasif = await this.revisarClasificacionContraLaBase(trx, tenantId, dto, 'clasificar', null);
-      await trx('commercial.promo_agreements')
-        .where('id', id)
-        .update({ ...this.columnasDeClasificacion(clasif, usuario, trx), updated_at: trx.fn.now() });
+      // [PAM.1.7] Si nace del plan y el proveedor tiene su plan comprometido, el renglón va en la misma transacción.
+      const liga = await this.revisarLigaContraLaBase(
+        trx, tenantId, { ...this.llaveGuardada(a), origin: clasif.origin }, dto?.supplier_plan_line_id, 'clasificar', null,
+      );
+      const actualizar = () =>
+        trx('commercial.promo_agreements')
+          .where('id', id)
+          .update({
+            ...this.columnasDeClasificacion(clasif, usuario, trx),
+            ...(liga.supplier_plan_line_id ? { supplier_plan_line_id: liga.supplier_plan_line_id } : {}),
+            updated_at: trx.fn.now(),
+          });
+      if (liga.supplier_plan_line_id) await conQuienYPorQue(trx, quienEscribe(usuario), null, actualizar);
+      else await actualizar();
       await this.escribirMedios(trx, tenantId, id, clasif.media_ids, usuario);
       this.logger.log(`[PAM.1.1] Acuerdo clasificado · ${id} · ${clasif.origin}`);
-      return { id, clasificacion: await this.leerClasificacion(trx, id) };
+      return { id, clasificacion: await this.leerClasificacion(trx, id), plan_link_warnings: avisosDeLiga(liga.avisos) };
+    });
+  }
+
+  /**
+   * `[PAM.1.7]` «Ligar al plan»: un acuerdo que nace del plan y quedó sin renglón (se capturó antes de que el plan se
+   * comprometiera) se liga a un renglón activo de su plan comprometido o cerrado. Sirve en cualquier estado menos
+   * cancelado. Repetir la misma liga no escribe nada; cambiar una que ya existe es «corregir la liga» (409).
+   */
+  async ligarAlPlan(id: string, body: LigarAlPlanDto, usuario: { id?: string; username?: string }): Promise<LigaCambiada> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run(async (trx) => {
+      const a = await this.bloquearParaLiga(trx, tenantId, id);
+      const pedido = renglonPedido(body?.supplier_plan_line_id);
+      const v = revisarLigarAlPlan(this.acuerdoLigado(a), pedido, await leerRenglonParaLiga(trx, tenantId, pedido));
+      if (!v.ok) rechazarLiga(v, 'guardado');
+      if (v.sinCambio || !pedido) return { id, supplier_plan_line_id: String(pedido), changed: false, warnings: [] };
+      await conQuienYPorQue(trx, quienEscribe(usuario), null, () =>
+        trx('commercial.promo_agreements').where('id', id).update({ supplier_plan_line_id: pedido, updated_at: trx.fn.now() }),
+      );
+      this.logger.log(`[PAM.1.7] Acuerdo ${a['folio'] ?? id} ligado al renglón ${pedido} · por ${usuario?.username ?? '?'}`);
+      return { id, supplier_plan_line_id: pedido, changed: true, warnings: avisosDeLiga(v.avisos) };
+    });
+  }
+
+  /**
+   * `[PAM.1.7]` «Corregir la liga» (la jefatura, `MKT_SUPPLIER_PLANS_AUTORIZAR`): cambia el renglón de un acuerdo que ya
+   * iba a otro, con motivo. Quién, cuándo y por qué quedan en `mkt_supplier_plan_link_log` (lo escribe la base).
+   * Repetirla con el mismo renglón no escribe nada.
+   */
+  async corregirLiga(id: string, body: CorregirLigaDto, usuario: { id?: string; username?: string }): Promise<LigaCambiada> {
+    const tenantId = this.tenantCtx.requireTenantId();
+    return this.tk.run(async (trx) => {
+      const a = await this.bloquearParaLiga(trx, tenantId, id);
+      const pedido = renglonPedido(body?.supplier_plan_line_id);
+      const v = revisarCorregirLiga(this.acuerdoLigado(a), pedido, body?.reason, await leerRenglonParaLiga(trx, tenantId, pedido));
+      if (!v.ok) rechazarLiga(v, 'guardado');
+      if (v.sinCambio || !pedido) return { id, supplier_plan_line_id: String(pedido), changed: false, warnings: [] };
+      const motivo = String(body?.reason ?? '').trim();
+      await conQuienYPorQue(trx, quienEscribe(usuario), motivo, () =>
+        trx('commercial.promo_agreements').where('id', id).update({ supplier_plan_line_id: pedido, updated_at: trx.fn.now() }),
+      );
+      this.logger.log(`[PAM.1.7] Liga corregida · acuerdo ${a['folio'] ?? id} → renglón ${pedido} (${motivo}) · por ${usuario?.username ?? '?'}`);
+      return { id, supplier_plan_line_id: pedido, changed: true, warnings: avisosDeLiga(v.avisos) };
     });
   }
 
@@ -731,12 +880,20 @@ export class PromoAgreementsService {
     const tenantId = this.tenantCtx.requireTenantId();
 
     return this.tk.run(async (trx) => {
+      // [PAM.1.7] Candado → acuerdo: firmar suma al plan, así que espera a quien lo compromete o cancela un renglón.
+      const pre = await this.leerParaCiclo(trx, id, false);
+      await candadosDeLiga(trx, tenantId, this.llaveGuardada(pre));
       const a = await this.leerParaCiclo(trx, id);
       const [{ n: canales }] = await trx('commercial.promo_agreement_channels').where('agreement_id', id).count({ n: '*' });
       const aprobaciones = await this.contarArchivos(trx, id, 'negociacion');
       exigir(revisarAutorizar({ status: a.status, aprobaciones, canales: Number(canales) }));
       // [PAM.1.1] Ningún borrador se autoriza sin clasificar, tampoco los de antes de R1.2.
       exigir(revisarClasificadoParaAutorizar({ origin: a['origin'] }));
+      this.exigirMismaLlave(pre, a);
+      // [PAM.1.7] La liga se revisa otra vez al firmar: con el plan comprometido no se firma sin renglón, ni contra un
+      // renglón cancelado; un acuerdo del plan trae su proveedor del catálogo (D44, D50).
+      const actual = uuidONulo(a['supplier_plan_line_id']);
+      await this.revisarLigaContraLaBase(trx, tenantId, this.llaveGuardada(a), actual, 'autorizar', actual);
 
       const folio = await this.siguienteFolio(trx, tenantId);
       const [fila] = await trx('commercial.promo_agreements')
@@ -1100,13 +1257,95 @@ export class PromoAgreementsService {
     return formatearFolio(Number(rows[0].n) + 1);
   }
 
-  /** Lee el acuerdo vivo para decidir sobre él. Con `bloquear`, `FOR UPDATE` (dos clics = una decisión). */
+  /**
+   * Lee el acuerdo vivo para decidir sobre él. Con `bloquear`, `FOR UPDATE` (dos clics = una decisión).
+   * `[PAM.1.7]` Trae además la fecha de inicio como texto (`pam_vigencia_desde`): de ella sale el año del plan, y un
+   * `date` que llega como `Date` cambia de día según la zona del proceso (en UTC, el 1 de febrero se leía 31 de enero).
+   */
   private async leerParaCiclo(trx: Knex, id: string, bloquear = true): Promise<Record<string, unknown> & { status: AgreementStatus; proveedor: string }> {
-    let q = trx('commercial.promo_agreements').select('*').where('id', id).whereNull('deleted_at');
+    let q = trx('commercial.promo_agreements')
+      .select('*', trx.raw(`to_char(vigencia_desde, 'YYYY-MM-DD') AS pam_vigencia_desde`))
+      .where('id', id)
+      .whereNull('deleted_at');
     if (bloquear) q = q.forUpdate();
     const a = await q.first();
     if (!a) throw new NotFoundException('Acuerdo no encontrado');
     return a;
+  }
+
+  // ── [PAM.1.7] La liga al plan del proveedor ─────────────────────────────────────────────────
+
+  /** Lo guardado que decide el candado: de dónde nace, el proveedor y la fecha de inicio. */
+  private llaveGuardada(a: Record<string, unknown>): LlaveDeLiga {
+    return { origin: a['origin'] ?? null, supplier_id: a['supplier_id'] ?? null, vigencia_desde: a['pam_vigencia_desde'] ?? null };
+  }
+
+  /**
+   * El candado se toma con lo leído SIN bloquear (el orden es candado → acuerdo). Si al bloquear el acuerdo ya dice otro
+   * proveedor, otra fecha u otro origen, otra persona lo cambió en medio: el candado podría ser el equivocado.
+   */
+  private exigirMismaLlave(antes: Record<string, unknown>, ahora: Record<string, unknown>): void {
+    if (cambioLaLlave(this.llaveGuardada(antes), this.llaveGuardada(ahora))) {
+      rechazarLiga({ codigo: 'recarga', motivo: 'Otra persona cambió este acuerdo mientras lo guardabas: recarga y vuelve a intentarlo.' }, 'guardado');
+    }
+  }
+
+  /** Candado del plan del acuerdo y después el acuerdo, para «ligar al plan» y «corregir la liga». */
+  private async bloquearParaLiga(trx: Knex, tenantId: string, id: string): Promise<Record<string, unknown> & { status: AgreementStatus }> {
+    const pre = await this.leerParaCiclo(trx, id, false);
+    await candadosDeLiga(trx, tenantId, this.llaveGuardada(pre));
+    const a = await this.leerParaCiclo(trx, id);
+    this.exigirMismaLlave(pre, a);
+    return a;
+  }
+
+  private acuerdoLigado(a: Record<string, unknown> & { status: AgreementStatus }): AcuerdoLigado {
+    return {
+      status: a.status,
+      origin: (a['origin'] as string) ?? null,
+      supplier_id: uuidONulo(a['supplier_id']),
+      vigencia_desde: (a['pam_vigencia_desde'] as string) ?? null,
+      supplier_plan_line_id: uuidONulo(a['supplier_plan_line_id']),
+    };
+  }
+
+  /** El motivo de cambiar el renglón de un borrador que ya iba a otro. */
+  private exigirMotivoDeLiga(motivo: unknown): string {
+    const m = String(motivo ?? '').trim();
+    if (!m) {
+      rechazarLiga({ codigo: 'sin_motivo', motivo: 'Este borrador ya iba a un renglón del plan: escribe por qué cambia, queda en el historial.' }, 'pedido');
+    }
+    if (m.length > LARGO_MAXIMO_TEXTO) {
+      rechazarLiga({ codigo: 'motivo_largo', motivo: `El motivo cabe en ${LARGO_MAXIMO_TEXTO} letras.` }, 'pedido');
+    }
+    return m;
+  }
+
+  /**
+   * Lee el plan del proveedor para el año del acuerdo y el renglón pedido, y le pregunta a la regla pura (C1). Quien
+   * llama ya tomó el candado. Devuelve el renglón que se guarda (o `null`) y lo que avisa sin frenar.
+   */
+  private async revisarLigaContraLaBase(
+    trx: Knex,
+    tenantId: string,
+    llave: LlaveDeLiga,
+    lineId: unknown,
+    modo: ModoLiga,
+    ligaActual: string | null,
+  ): Promise<{ supplier_plan_line_id: string | null; avisos: AvisoLiga[] }> {
+    const pedido = renglonPedido(lineId);
+    const ctx = await leerContextoDeLiga(trx, tenantId, llave, pedido);
+    const r = revisarLiga(
+      {
+        origin: typeof llave.origin === 'string' ? llave.origin : null,
+        supplier_id: uuidONulo(llave.supplier_id),
+        vigencia_desde: typeof llave.vigencia_desde === 'string' ? llave.vigencia_desde : null,
+        supplier_plan_line_id: pedido,
+      },
+      { modo, ...ctx, ligaActual },
+    );
+    if (!r.ok) rechazarLiga(r, modo === 'autorizar' ? 'autorizar' : 'pedido');
+    return { supplier_plan_line_id: r.supplier_plan_line_id, avisos: r.avisos };
   }
 
   // ── [PAM.1.1] La clasificación ──────────────────────────────────────────────────────────────
