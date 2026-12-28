@@ -182,7 +182,8 @@ describe('[ICR.SEG.14] AlmacenSeguimientoRecorridoComponent', () => {
     expect(q.request.body).toEqual({ bin_code: null, quantity: 7, unit: 'PZA' });
     q.flush(contado({ tasks: [], steps: [], counted: [] }, { list: { status: 'terminada', close_reason: 'sin_productos' } }));
     f.detectChanges();
-    expect(texto()).toContain('Terminaste tu lista.');
+    // [ICR.SEG.20] Texto nuevo: con DS20 la lista es de la sucursal, no «tuya».
+    expect(texto()).toContain('No queda nada por contar.');
   });
 
   it('si ese lugar ya lo contó alguien, dice qué pasó y pide el recorrido otra vez', async () => {

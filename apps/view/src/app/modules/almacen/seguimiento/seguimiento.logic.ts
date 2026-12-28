@@ -373,7 +373,7 @@ export function lineaDeHistoria(linea: string): string {
 /**
  * `[ICR.SEG.12]` Lo que dice la pantalla vacía: terminó su lista, la lista terminó sin ella, o no tiene nada.
  *
- * ⛔ **DEUDA CON NOMBRE, abierta el 2026-12-28 (`[ICR.SEG.15]` R1).** Estos tres textos hablan en «tuyo» y el
+ * ⭐ **Corregidos el 2026-12-28 (`[ICR.SEG.20]`), con la autonomía que Edgar autorizó ese día.** Hablaban en «tuyo» y el
  * último promete que «Prevención te los asigna»: con DS20 la lista **ya no se designa a nadie**, es de la sucursal y
  * la trabaja cualquiera, así que el rótulo manda a esperar a alguien que no va a llegar (ley 12). Cambiarlos obliga
  * a tocar dos pruebas que ya existían en `main`
@@ -381,9 +381,9 @@ export function lineaDeHistoria(linea: string): string {
  * **pide el «sí» de Edgar** (ley 16): no se hizo en la sesión que implementa. No impide contar; sólo desorienta.
  */
 export function vacioDeLaLista(hecho: boolean, terminada: boolean): { titulo: string; pista: string } {
-  if (terminada) return { titulo: 'Tu lista terminó.', pista: 'Lo que no se contó lo revisa Prevención.' };
-  if (hecho) return { titulo: 'Terminaste tu lista.', pista: 'Prevención revisa lo que contaste.' };
-  return { titulo: 'No tienes productos por buscar.', pista: 'Prevención te los asigna después de un inventario.' };
+  if (terminada) return { titulo: 'La lista terminó.', pista: 'Lo que no se contó lo revisa Prevención.' };
+  if (hecho) return { titulo: 'No queda nada por contar.', pista: 'Prevención revisa lo que contó la sucursal.' };
+  return { titulo: 'No hay productos por contar.', pista: 'Aparecen aquí cuando Prevención abre la lista de un inventario de tu sucursal.' };
 }
 
 /** `[ICR.SEG.12]` La captura ya estaba guardada (la respuesta anterior no llegó): se dice, y la persona sigue. */

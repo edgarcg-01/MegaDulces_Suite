@@ -35,9 +35,11 @@ describe('[ICR.SEG.12] la nota del recuento, en palabras y sin el uuid', () => {
 
 describe('[ICR.SEG.12] la pantalla vacía dice por qué', () => {
   it('si la lista terminó sin ella, no dice «no tienes productos»', () => {
-    expect(vacioDeLaLista(false, true)).toEqual({ titulo: 'Tu lista terminó.', pista: 'Lo que no se contó lo revisa Prevención.' });
-    expect(vacioDeLaLista(true, false).titulo).toBe('Terminaste tu lista.');
-    expect(vacioDeLaLista(false, false).titulo).toBe('No tienes productos por buscar.');
+    // [ICR.SEG.20] Con DS20 ya nadie «asigna»: la lista es de la sucursal entera.
+    expect(vacioDeLaLista(false, true)).toEqual({ titulo: 'La lista terminó.', pista: 'Lo que no se contó lo revisa Prevención.' });
+    expect(vacioDeLaLista(true, false).titulo).toBe('No queda nada por contar.');
+    expect(vacioDeLaLista(false, false).titulo).toBe('No hay productos por contar.');
+    expect(vacioDeLaLista(false, false).pista).not.toContain('te los asigna');
   });
   it('ya estaba guardado: lo dice con el nombre', () => {
     expect(yaEstabaGuardado('Paleta de fresa')).toBe('Paleta de fresa ya estaba guardado; si te equivocaste, avisa a Prevención');

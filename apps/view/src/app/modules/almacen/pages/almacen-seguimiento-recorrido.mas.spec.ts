@@ -96,7 +96,8 @@ describe('[ICR.SEG.14] AlmacenSeguimientoRecorridoComponent · lo que no se pier
     http.expectOne((q) => q.url.endsWith('/follow-up-tasks/mine/route')).flush({ tasks: [], steps: [], counted: [] });
     f.detectChanges();
     expect(texto()).toContain('La lista venció');
-    expect(texto()).toContain('Tu lista terminó.');
+    // [ICR.SEG.20] Texto nuevo: con DS20 la lista es de la sucursal, no «tuya».
+    expect(texto()).toContain('La lista terminó.');
     expect(texto()).not.toContain('Prevención te los asigna');
   });
 
