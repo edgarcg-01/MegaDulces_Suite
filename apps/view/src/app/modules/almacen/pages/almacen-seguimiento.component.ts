@@ -393,6 +393,8 @@ export class AlmacenSeguimientoComponent {
       { label: 'Mal conteo', value: 'mal_conteo', count: c.mal_conteo },
       { label: 'Diferencia', value: 'diferencia', count: c.diferencia },
       { label: 'Por contar', value: 'por_contar', count: c.por_contar },
+      // Lo cancelado sólo se ofrece cuando existe: un filtro siempre en cero es ruido.
+      ...(c.cancelado ? [{ label: 'Cancelados', value: 'cancelado', count: c.cancelado }] : []),
     ];
   });
   /** [ICR.SEG.17] El aviso de DS22/DS23: si nadie arrancó o la lista venció, se ve y dice quién responde. */

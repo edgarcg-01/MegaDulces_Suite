@@ -72,27 +72,33 @@ export function uxc(r: Pick<FollowUpRow, 'units' | 'unit_base'>): string {
 
 // ── Prevención: la tabla ────────────────────────────────────────────────────────────────────
 
-export type Filtro = 'todos' | 'mal_conteo' | 'diferencia' | 'por_contar';
+export type Filtro = 'todos' | 'mal_conteo' | 'diferencia' | 'por_contar' | 'cancelado';
 
 const viva = (r: FollowUpRow) => r.status !== 'cancelada';
 const contada = (r: FollowUpRow) => !!r.recount;
 
-/** En qué filtro cae el renglón. Un renglón contado sin veredicto (no se pudo leer Kepler) no es «por contar». */
+/**
+ * En qué filtro cae el renglón. Un renglón contado sin veredicto (no se pudo leer Kepler) no es «por contar».
+ *
+ * ⛔⛔ **Lo cancelado se ve** (DS23, y el Cruce 1 de la auditoría: toda cifra publicada se tiene que poder
+ * recorrer). Hasta el 2026-12-28 un renglón cancelado y sin contar devolvía `null` aquí y desaparecía de la
+ * tabla y de las cuentas. Medido en prod ese día sobre La Piedad: el servidor mandaba **135 renglones**, el
+ * encabezado publicaba «22 a buscar y 113 a recontar»… y la pantalla decía **«Contados 0 de 0»** y «Ningún
+ * producto con este filtro». 135 productos de trabajo perdido, invisibles, sin que nada lo dijera.
+ */
 export function grupoDe(r: FollowUpRow): Exclude<Filtro, 'todos'> | null {
-  if (!viva(r) && !contada(r)) return null;
-  if (!contada(r)) return 'por_contar';
+  if (!contada(r)) return viva(r) ? 'por_contar' : 'cancelado';
   return r.finding === 'mal_conteo' ? 'mal_conteo' : r.finding === 'diferencia' ? 'diferencia' : null;
 }
 
 export function filtrar(rows: FollowUpRow[], f: Filtro): FollowUpRow[] {
-  if (f === 'todos') return rows.filter((r) => viva(r) || contada(r));
+  if (f === 'todos') return rows;
   return rows.filter((r) => grupoDe(r) === f);
 }
 
 export function conteos(rows: FollowUpRow[]): Record<Filtro, number> {
-  const c: Record<Filtro, number> = { todos: 0, mal_conteo: 0, diferencia: 0, por_contar: 0 };
+  const c: Record<Filtro, number> = { todos: 0, mal_conteo: 0, diferencia: 0, por_contar: 0, cancelado: 0 };
   for (const r of rows) {
-    if (!viva(r) && !contada(r)) continue;
     c.todos++;
     const g = grupoDe(r);
     if (g) c[g]++;
@@ -103,7 +109,9 @@ export function conteos(rows: FollowUpRow[]): Record<Filtro, number> {
 /** «Contados 5 de 138: 3 fueron mal conteo y 2 son diferencia. Faltan 133 · vence el 16 dic». */
 export function resumen(list: FollowUpListSummary, rows: FollowUpRow[]): string {
   const c = conteos(rows);
-  const hechos = c.todos - c.por_contar;
+  // ⛔ Lo cancelado NO es «contado». Desde que los cancelados se ven (2026-12-28), restarlos acá es lo que
+  // impide que La Piedad publique «Contados 135 de 135» cuando no se contó ni uno.
+  const hechos = c.todos - c.por_contar - c.cancelado;
   const partes = [`Contados ${NUM.format(hechos)} de ${NUM.format(c.todos)}`];
   if (hechos) {
     const sinDato = hechos - c.mal_conteo - c.diferencia;
@@ -114,11 +122,12 @@ export function resumen(list: FollowUpListSummary, rows: FollowUpRow[]): string 
     ].filter(Boolean);
     partes[0] += `: ${unirConY(detalle)}`;
   }
+  if (c.cancelado) partes.push(`${NUM.format(c.cancelado)} ${c.cancelado === 1 ? 'quedó cancelado' : 'quedaron cancelados'} sin contar`);
   let cola: string;
   if (list.status === 'terminada') cola = list.close_reason === 'vencio_el_plazo' ? `Venció el ${diaCorto(list.due_at)}` : 'Terminada';
   else if (list.expired) cola = `Faltan ${NUM.format(c.por_contar)} · venció el ${diaCorto(list.due_at)}`;
   else cola = c.por_contar ? `Faltan ${NUM.format(c.por_contar)} · vence el ${diaCorto(list.due_at)}` : `Vence el ${diaCorto(list.due_at)}`;
-  return `${partes[0]}. ${cola}`;
+  return `${partes.join('. ')}. ${cola}`;
 }
 
 function unirConY(xs: string[]): string {
