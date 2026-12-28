@@ -21,7 +21,7 @@ MÉTRICA:  cambios de costo o margen que nacen en la Suite y quedan releídos en
 CAPA TOPE: C0
 ÁREA:      Comercial (Compras)
 DUEÑO:     Francisco López
-ESTADO:    ⬜ — investigación hecha, D1–D9 propuestas y confirmadas por Francisco, plan criticado; espera la firma de Edgar
+ESTADO:    🔨 — R1 en prod, sin un cambio real todavía (cero al 2026-12-24); R2 diseñada (§4.16), espera la firma de Edgar
 ```
 
 ---
@@ -38,8 +38,8 @@ ESTADO:    ⬜ — investigación hecha, D1–D9 propuestas y confirmadas por Fr
 | **Heredado** | Nada escribe hoy la ficha del producto. Sí existe la pieza que escribe la ficha del **cliente** casilla por casilla, con su interruptor, su bandeja de intentos y su ensayo con ROLLBACK (§3.1). Diez consumidores leen el precio o el costo (§3.2). |
 | **Decisiones** | D1–D9 propuestas y confirmadas por Francisco el 2026-12-20, con lo que implica cada una (§5, §5.1). Edgar validó D1–D9 el 2026-12-20. D10, ¿el costo de la ficha lleva IEPS?: Francisco propuso «sin IEPS» en la tarjeta y Edgar la validó el 2026-12-20. D11, ¿qué hace la Suite con un tramo de volumen que no sale de la fórmula?: Francisco la propuso y Edgar la validó el 2026-12-23, tal como se recomendó; ya está en el armador (§4.12). Además, el costo de una sucursal también conserva el volumen (§4.12): Francisco lo confirmó el 2026-12-23. Quedan abiertos la segunda firma en cambios de costo (D4) y los 5 ejemplos de N5. Lo que esta fase no puede resolver: quién cambió cada precio hasta hoy, porque Kepler no lo guarda. |
 | **Rebanadas** | R0 lo que falta medir · R1 propuesta y aprobación sin escribir, con el Concentrador de testigo · R2 la Suite escribe costo y margen (ola 1) en las 9 + el Concentrador · R3 ficha descriptiva (ola 2) · R4 unidades, códigos, impuestos y SAT (ola 3) · R5 cerrar la puerta vieja (§6). |
-| **Pruebas** | 32 escenarios con su respuesta, a la escala del pico (217 productos × 10 servidores, con fallos), y simulacro con gente en una copia (§7). La fecha del simulacro la fija Edgar. El plan ya pasó por una crítica adversarial en sólo lectura (§12). |
-| **Firma de Edgar** | **R1 firmada** el 2026-12-20 en la tarjeta de decisiones: validó «Arranca R1» y D1–D9 tal como las propuso Francisco. Queda por confirmar D9, que choca con la veda de la 02 (§5); D10 quedó validada el 2026-12-20 (sin IEPS) y D11 el 2026-12-23 (el tramo a un centavo se recalcula); el cambio de árbitro de D7 se le avisó en la tarjeta. R2 en vivo sigue sin firma: necesita el ensayo del escritor y su condición de 100 %. |
+| **Pruebas** | 42 escenarios con su respuesta, a la escala del pico (217 productos × 10 servidores, con fallos), y simulacro con gente en una copia (§7). La fecha del simulacro la fija Edgar. El plan ya pasó por una crítica adversarial en sólo lectura (§12). |
+| **Firma de Edgar** | **R1 firmada** el 2026-12-20 en la tarjeta de decisiones: validó «Arranca R1» y D1–D9 tal como las propuso Francisco. Queda por confirmar D9, que choca con la veda de la 02 (§5); D10 quedó validada el 2026-12-20 (sin IEPS) y D11 el 2026-12-23 (el tramo a un centavo se recalcula); el cambio de árbitro de D7 se le avisó en la tarjeta. R2 en vivo sigue sin firma: necesita el ensayo del escritor y su condición de 100 %. Su diseño está en §4.16; Francisco propuso D12–D16 el 2026-12-24 y esperan a Edgar, junto con su «sí». |
 
 ---
 
@@ -203,7 +203,7 @@ De la bitácora dependen:
 | N1 | Si el Concentrador reescribe la ficha entera o sólo lo que cambia | **Resuelto por el código** (§2.9): manda la fila entera (~45 casillas) a las nueve y recalcula costo y precio desde su lista. Falta confirmarlo con un cambio real | El testigo de R1 (`[CPK.1.6]`) |
 | N2 | Disparadores, llaves, tipos y longitudes en vivo sobre `kdii` / `kdpv_*`; tablas fuera del ODS | **Medido en las nueve, 2026-12-23** ([resultado](../../../ops/prod/cpk-r0-medir/README.md#resultado)): ningún disparador ni regla en las cuatro tablas, así que lo que la Suite no escriba no se escribe. `c9` de la bitácora es `varchar(100)`. ⚠️ El costo base `kdii.c77` es **texto**, con cero, uno o dos decimales: el escritor lo compara y lo relee como número. `kepler_push` sólo lee `kdii`. Las cuatro tablas salen en la replicación. Al guardar, la forma ya no escribe `kdlogmov`, porque la escritura por casilla está apagada; sí escribe la bitácora | Falta el Concentrador, cuando haya dirección (`[CPK.0.3]`) |
 | N3 | Dónde corre el Concentrador | Edgar ya tiene acceso (D8), pero no está en el ODS (cero renglones del Concentrador) | Edgar, `[CPK.0.3]` |
-| N4 | Si el carril caliente del ODS trae de vuelta un `UPDATE` en sitio sobre `kdii` (el carril por `ctid` los pierde hasta la pasada nocturna) | Sin medir | En el canario, `[CPK.2.6]` |
+| N4 | Si el carril caliente del ODS trae de vuelta un `UPDATE` en sitio sobre `kdii` (el carril por `ctid` los pierde hasta la pasada nocturna) | **Sí lo trae**, visto el 2026-12-24: un producto corregido a mano en Kepler cambió en el ODS el mismo día, en las nueve, en la ficha, la lista y los tramos. Cuánto tarda sigue sin medir | La demora, en el canario, `[CPK.2.6]` |
 | N5 | Quién cambia, y con qué forma, el costo de **una sola** sucursal | **Francisco:** las sucursales no tienen autonomía; mandan lista o acuerdo a Compras, que ajusta el costo antes de la entrada. **Medido:** de 373 eventos, sólo 18 tienen una entrada de compra (`X-A-40`) en esa sucursal en los 15 días siguientes; 37 recibieron un traspaso 3 días antes o después; 173 no tuvieron ningún movimiento 15 días antes o después. La entrada pegada al ajuste no se ve en la mayoría. **159 de 234 son el costo entre 1.08**: alguien quita el IEPS del costo sucursal por sucursal | Revisar con Mario 5 ejemplos (01, 05, 06, 07 y 08), y preguntar quién hace los ajustes entre 1.08, `[CPK.0.4]` |
 
 ### 2.9 Cómo escribe Kepler hoy (código de sus formas, leído el 2026-12-20)
@@ -621,6 +621,118 @@ y de ahí lo copian la caja y la ingesta.
       - escribir en Kepler (R2);
       - más de un tenant por ODS (el ODS es de un solo tenant, igual que en el servicio que ya existe).
 
+16. **R2 · El escritor: la Suite escribe costo, markup y precio en Kepler** (`[CPK.2]`, diseño del 2026-12-24, **sin el «sí»
+    de Edgar: no hay código**). Sale de la medición de `[CPK.0.2]` y de una segunda crítica en sólo lectura (§12.1).
+    - **Alcance.** Entran tres actos de red: costo de la lista, markup y precio, en productos homogéneos. Quedan fuera por
+      ahora:
+      - el costo de una sola sucursal: el siguiente guardado en el Concentrador lo borraría (D12);
+      - el emparejamiento de D7: es un acto propio, con su árbitro, en `[CPK.2.7]`;
+      - la edición de los tramos (`[CPK.2.8]`).
+    - **Destinos.** Las nueve sucursales y el Concentrador (`SC`). Si falta la dirección de alguno, no se escribe.
+    - **Por dónde sale cada cambio.** Al aprobar queda fijo su canal: `suite` si el interruptor `precio_producto` está
+      encendido en las nueve; si no, `concentrador`, que es R1 como hoy. El testigo de R1 sólo mira el segundo. Apagar una
+      sola sucursal detiene el canal completo, porque el precio es uno para toda la red (D3).
+    - **Estados que se agregan** (máquina `product_price_change`, ley 3). `writing` y `partial` cuentan como cambio activo:
+      el producto sigue bloqueado.
+
+      | De | A | Cuándo |
+      |---|---|---|
+      | `approved` | `writing` | el trabajador lo toma |
+      | `writing` | `approved` | no se confirmó en ninguna base; se reintenta |
+      | `writing` | `expired` | lo vivo ya no es lo que se aprobó; no se escribió nada |
+      | `writing` | `written` | diez de diez, releídas |
+      | `writing` | `partial` | unas quedaron y otras no, o no se sabe |
+      | `partial` | `writing` | completar, o regresar |
+      | `writing` | `reverted` | se regresó en todas las que se habían escrito |
+
+    - **Cómo se escribe un cambio:**
+      1. **Tomarlo.** Se vuelven a leer los interruptores y el tope del día, no sólo al aprobar. Apagados, el cambio espera
+         sin cambiar de canal. Cada intento lleva número.
+      2. **Abrir las diez.** Una transacción por base, con tope de espera por candado (5 s), por consulta y por sesión
+         ociosa (15 s). Si una no contesta, se sueltan todas y no se escribió nada.
+      3. **Leer en vivo con candado** la ficha, los renglones de la lista y los tramos. Se compara la huella de lo leído
+         contra lo aprobado, no sólo el plan: dos estados distintos pueden dar el mismo plan. Se rehace el plan con el mismo
+         armador. En el Concentrador, que el ODS no trae, se exige que los valores finales sean los de las nueve. Si algo
+         no coincide, se suelta todo y el cambio vence con su motivo.
+      4. **Guardar en la Suite, antes de confirmar nada**, lo que había en vivo en cada base y lo que va a quedar. Sin eso
+         no se podría regresar si el proceso muere después de la primera confirmación.
+      5. **Escribir en las diez sin confirmar**, y releer dentro de cada transacción. Una sola diferencia suelta todas.
+      6. **Confirmar en serie**, el Concentrador primero. Así, si algo falla después, un guardado ahí reparte el valor
+         nuevo y no el viejo.
+      7. **Releer las diez con una conexión nueva.** Hecho es diez de diez.
+
+      Cambia §4.4, que confirmaba base por base: con las diez abiertas, sólo puede quedar a medias lo que falle durante las
+      confirmaciones. A cambio, la ficha de ese producto queda con candado unos instantes. Leer no espera; otro guardado de
+      la misma ficha, sí. Cuánto dura se mide en el ensayo.
+    - **Si queda a medias.** Se relee y cada base se clasifica: igual a lo planeado, igual a lo de antes, distinta o sin
+      respuesta.
+      - **Completar** es automático y sólo toca las que siguen como antes. Se intenta de inmediato y cada minuto; a los 10
+        minutos avisa a quien lleva el catálogo y a Edgar.
+      - **Regresar** lo pide quien puede aprobar, con motivo. Escribe lo guardado en el paso 4 sólo donde todo sigue igual a
+        lo planeado, y deja su propio renglón de bitácora. También puede quedar a medias: guarda su dirección y su avance.
+      - **Distinta** se detiene: alguien la editó y decide una persona.
+    - **Si el proceso muere.** El plazo de `writing` es de 10 minutos y la base suelta sola una sesión ociosa a los 15
+      segundos, así que el intento viejo ya no puede confirmar. Quien recupera toma primero los candados; si no los obtiene,
+      la base queda «sin respuesta» y no se decide nada.
+    - **Lo que se escribe, y nada más:**
+
+      | Tabla | Casillas | Permiso para `kepler_push` |
+      |---|---|---|
+      | `kdpv_prov_prod` | `c4`–`c10` | `SELECT`, `UPDATE` de esas columnas |
+      | `kdii` | `c8`, `c77`–`c79`, `c87`–`c92` | `UPDATE` de esas columnas (ya tiene `SELECT`) |
+      | `kdpv_prod_util` | `c7` | `SELECT`, `UPDATE` de esa columna |
+      | `kdpv_bitacora_precios` | un renglón por unidad cuyo precio cambia al centavo | `SELECT`, `INSERT` |
+
+      No se da de alta un renglón en la lista del proveedor: R1 tampoco lo propone.
+    - **El tercer descuento** (`c7` de la lista) no viene en el ODS y aquí sí se lee en vivo. En cero, sigue; con valor, el
+      cambio vence y lo dice, porque escribir un cero borraría un descuento real. No entra a la comparación contra lo
+      aprobado, donde es «no se sabe».
+    - **Bitácora sin duplicar.** Su llave es fecha, hora, producto y unidad: se fijan una vez por intento y se guardan. El
+      motivo es `SUITE CPK-<folio> · <motivo>`, que cabe en los 100 de `c9`. Si la llave ya existe, sólo cuenta como
+      reintento cuando el renglón coincide completo; si es de otro guardado, se toma otra hora antes de confirmar.
+    - **Frenos nuevos, en los dos caminos que aprueban** (`aprobar()` y el «Proponer y aprobar» de D4) y en la vista previa:
+      - un movimiento grande o un precio bajo el costo pide segunda firma aunque traiga la lista (D13);
+      - una unidad con factor mayor que 1 no puede quedar en el mismo precio que la menor, ni más barata: frena. El 24 de
+        diciembre un producto quedó un rato así en las nueve, capturado a mano en Kepler.
+    - **Alarma de sobrescritura** (`[CPK.2.4]`, antes del canario). Cada 10 minutos, durante 30 días, compara el ODS con lo
+      último que escribió la Suite. Avisa y no corrige. No certifica el tercer descuento ni protege la venta de esos
+      minutos: es la red, no el control (D12).
+    - **Piezas que se reusan (ley 9).** El primitivo de casillas pasa de «la ficha del cliente» a «una fila de una tabla»;
+      cada tabla trae su llave, sus tipos y su auditoría, y clientes delega en él. La bandeja de intentos no puede ser la
+      séptima propia (`[ALC.7.16]`): nace común en `libs/`, con precios como primer uso y clientes como segundo (D15).
+    - **Cómo se apaga.** Con el interruptor: termina el producto en curso y se detiene. Los aprobados esperan; quien aprueba
+      puede cancelarlos y capturarlos en el Concentrador.
+
+    **Rebanadas de R2**
+
+    | Item | Qué | Prueba que la cierra |
+    |---|---|---|
+    | `[CPK.2.1]` C0 | Estados, canal, lo leído en vivo, bandeja común, interruptor apagado y archivo de permisos | Batería de base con su negativa |
+    | `[CPK.2.2]` C1 | Primitivo generalizado, plan en vivo, clasificación, completar y regresar | Diez bases locales; se corta el proceso en cada paso |
+    | `[CPK.2.3]` C2 | Trabajador, frenos en los dos caminos y API | Contra Postgres real, con un `kepler_push` que sólo tiene esos permisos |
+    | `[CPK.2.4]` | Alarma de sobrescritura | Un guardado ajeno la prende; uno propio no |
+    | `[CPK.2.5]` C3 | Bandeja: escribiendo, a medias (qué base falta), escrito, regresar | Mirada en escritorio, Fold y celular, con el papel de quien la usa |
+    | `[CPK.2.6]` C4 | Ensayo con ROLLBACK desde `md`, simulacro con gente en copia y canario | Lo de abajo |
+    | `[CPK.2.7]` | Emparejar (D7): acto propio, con el costo que reproduce el precio | Lotes de 50, releídos |
+    | `[CPK.2.8]` | Editar tramos de volumen | Su propia ficha |
+
+    **El canario, por escalones.** Se sube sólo con cero diferencias, cero a medias sin cerrar y cero sobrescrituras. Una
+    sola apaga el interruptor.
+
+    | Escalón | Tope por día | Cuánto |
+    |---|---|---|
+    | 1 | 1, un producto sin venta en 30 días | 1 día |
+    | 2 | 1, con venta | 3 días |
+    | 3 | 10 | una semana |
+    | 4 | 50 | una semana |
+    | 5 | 139 (el p90) y después sin tope | — |
+
+    Los escalones 4 y 5 piden además que el Concentrador ya no edite costos ni precios (D12).
+
+    **Condiciones para escribir en vivo:** el «sí» de Edgar a esta sección; D8 entregado y medido con `cpk-r0-medir`; D14
+    cumplida; permisos aplicados; ensayo en verde en las diez; simulacro aprobado por escrito; y pasada la veda de la 02. La
+    primera fecha posible sigue siendo el 6 de enero para el ensayo. El canario va después del simulacro.
+
 ---
 
 ## 5. Decisiones
@@ -640,6 +752,11 @@ Primero las propone Francisco; Edgar valida, negocia o impone después. **Propue
 | **D9** | ¿Fecha? | Empezar hoy y tenerlo listo antes del 31 de diciembre | ⚠️ **Completo no cabe, y se firma.** (1) Es GRANDE: sin código antes del «sí» de Edgar, y con crítica previa del plan. (2) La veda del inventario de la 02 empieza el **29-dic**: ensayo el 4-ene, inventario el 5-ene, y ese día no sale nada de ningún módulo. Además, la valuación usa el costo de la ficha cuando falta el promedio. (3) 24-25 y 31-1 son festivos. (4) Escribir en vivo exige ensayo y simulacro con gente. **Propuesta: al 31-dic, R1 en uso con productos homogéneos; el ensayo local del escritor, si da el tiempo; el 6-ene, la primera fecha posible para escribir en vivo, con condiciones** (§6.1) | ⚠️ Validó la propuesta de Francisco, «todo antes del 31», no la recomendación. **Por confirmar:** escribir costos en la 02 desde el 29-dic entra al alcance de su inventario (regla 10), y escribir en vivo sin ensayo choca con la ley 6. Una validación no autoriza saltar la veda |
 | **D10** | ¿El costo de la ficha lleva IEPS? | El costo va sin IEPS (en la tarjeta, 2026-12-20). Lo confirma con Contabilidad | **Recomendación: no, el costo va sin impuestos**, como lo supone la fórmula de Kepler. En 406 productos, las fichas con el costo sin IEPS reproducen su precio (1,021 de 1,021) y las que lo llevan dentro no (0 de 2,633). Decide el árbitro de D7, qué casillas emparejar y cómo la Suite valida un costo antes de escribirlo (ley 2). Quién hace hoy los ajustes entre 1.08 se pregunta con N5 | ✅ Validada, 2026-12-20 |
 | **D11** | ¿Qué hace la Suite con un tramo de volumen que no sale de la fórmula? (§2.6) | Como se recomienda: el centavo se recalcula; los demás se quedan frenados y se le listan a Mario (2026-12-23) | **Recomendación:** (1) el que difiere **un centavo** se recalcula. Kepler ya lo haría en el siguiente guardado de la ficha, y eso habilita **3,813** de los 6,156 producto × sucursal frenados. (2) El más caro, el más barato, el que difiere justo un impuesto y el que está en 0 se quedan frenados. Se le listan a Mario para que los alinee en el segundo paso de la ola 1 (edición de tramos), porque pueden ser precios por volumen puestos a mano. Kepler los reescribiría en silencio; la Suite no | ✅ Validada, 2026-12-23. En el armador el mismo día (§4.12) |
+| **D12** | ¿Cómo se convive con el Concentrador mientras escribe la Suite? (§4.9, §4.16) | Como se recomienda (2026-12-24) | Escribir también ahí no basta: una pantalla abierta desde antes, o «Aumentar %», regresa el precio viejo a las nueve. **Recomendación:** (1) sin dirección del Concentrador no se escribe; (2) hasta 10 por día, una sola persona guarda productos en el Concentrador, siempre con la ficha recién abierta, y «Aumentar %» no se usa; (3) para subir de 10, quien mantiene las formas de Kepler les quita costo, markup y precio | Espera a Edgar |
+| **D13** | ¿Cuándo pide segunda firma un costo que trae su lista? (matiza D4) | Como se recomienda (2026-12-24) | Con R2, «Proponer y aprobar» llega solo a nueve cajas. **Recomendación:** cuando un costo o un precio se mueve más de **20 %**, o el precio queda bajo el costo. Medido en los cambios del 21 al 24 de diciembre que R1 cubre: 7 de 67 productos pasan de 20 % y 11 de 67 pasan de 15 %. El porcentaje es un dato con dueño y vigencia (ley 5), no un número en el código | Espera a Edgar |
+| **D14** | ¿Cuántos cambios reales de R1 bastan para pasar a R2? | Como se recomienda (2026-12-24) | El 100 % en dinero (§6) no decía sobre cuántos, y hoy van cero. **Recomendación:** 30 productos, con al menos 5 de markup o de precio, y toda diferencia explicada. La mediana es de 46 al día, así que cabe en una jornada | Espera a Edgar |
+| **D15** | ¿La bandeja de intentos nace común? (`[ALC.7.16]`) | Como se recomienda (2026-12-24) | **Recomendación:** sí, en `libs/`, con precios como primer uso y clientes como segundo. Las de Finanzas no se tocan. Va en el ADR de esta fase | Espera a Edgar |
+| **D16** | Si un cambio queda a medias, ¿quién decide? | Como se recomienda (2026-12-24) | **Recomendación:** completar es automático; regresar lo pide quien puede aprobar, con motivo; una base que alguien más editó la revisa quien lleva el catálogo, el mismo día | Espera a Edgar |
 
 ### 5.1 Confirmaciones de Francisco (2026-12-20, segunda vuelta)
 
@@ -722,6 +839,16 @@ se emparejen (D7).
 | 30 | Se apaga el interruptor a mitad de un lote | Termina el producto en curso en los diez y se detiene; nada a medias |
 | 31 | Otro tenant | No ve ni escribe nada del primero (ley 8) |
 | 32 | Costo con el IEPS dentro (no reproduce el precio) | Frena con motivo y lo manda a revisión (D10, `AUD-DAT.47`) |
+| 33 | El proceso muere después de confirmar el Concentrador | Se recupera releyendo las diez; completa con lo guardado antes de confirmar (§4.16) |
+| 34 | Un intento viejo despierta cuando otro ya recupera | No confirma: su sesión ya se soltó. Control: con la sesión viva, el nuevo no obtiene el candado y no decide |
+| 35 | Se pierde la respuesta de una confirmación | «Sin respuesta» hasta releer; nunca se da por escrito |
+| 36 | Regresar se corta a la mitad | Sigue regresando, no completando; el producto no se libera |
+| 37 | Otro proveedor de la lista cambió, pero el plan sale igual | Vence: se compara la huella, no sólo el plan |
+| 38 | Tercer descuento con valor en Kepler | Vence y lo dice. Control: en cero, sigue |
+| 39 | Se apaga una sucursal con aprobados en espera | No se escribe ninguno más y no cambian de canal |
+| 40 | «Proponer y aprobar» con un movimiento mayor al tope de D13 | Queda propuesto, espera segunda firma. Control: bajo el tope, se aprueba |
+| 41 | La caja queda en el mismo precio que el paquete, con factor mayor que 1 | Frena. Control: dos unidades con factor 1 y el mismo precio pasan |
+| 42 | La llave de la bitácora ya la ocupa otro guardado | Toma otra hora; nunca adopta un renglón ajeno |
 
 **Escala:** el pico medido, 217 productos × 10 servidores en una corrida, con fallos independientes por
 servidor, y el tiempo medido contra la meta que se fije.
@@ -794,6 +921,7 @@ por escrito.
 | 2026-12-23 | `[CPK.0.2]`: el kit para medir desde `md`, en sólo lectura, lo que R2 necesita de las cuatro tablas en las nueve sucursales: tipos y longitudes (¿cabe el motivo en `c9`?), llaves, índices, disparadores con su código, permisos de `kepler_push` por columna y replicación (`ops/prod/cpk-r0-medir`). Probado contra dos bases de prueba que difieren en un disparador, la longitud de `c9`, una publicación y un permiso de columna: salen las cuatro diferencias, y un servidor caído queda «sin dato». Lo corre Edgar | Francisco con Claude |
 | 2026-12-23 | `[CPK.0.2]` corrido desde `md` en las nueve sucursales, en sólo lectura. Sin disparadores ni reglas; el motivo cabe en `c9`; el costo base `kdii.c77` es texto; `kepler_push` no lee las tres `kdpv_*`; lo único distinto entre sucursales es el nombre de la publicación. Cierra N2, salvo el Concentrador | Edgar con Claude |
 | 2026-12-24 | Repetición de los cambios reales del Concentrador del 21 al 24 de diciembre con el armador (§4.12), en sólo lectura por la API: 397 de 527 producto × sucursal iguales en todo el dinero. El resto: tramos editados a mano, un producto cuyos tramos Kepler no recalculó y diferencias de un centavo que ninguna otra regla de redondeo explica mejor. El criterio del 100 % se mide en el testigo | Francisco con Claude |
+| 2026-12-24 | R2 diseñada (§4.16) y criticada en sólo lectura antes de pedir la firma (§12.1). Nacen D12–D16; Francisco las propone el mismo día tal como se recomendaron y esperan a Edgar. El 24 un producto quedó un rato con la caja y el paquete al mismo precio en las nueve, capturado a mano en Kepler: se corrigió el mismo día y de ahí sale un freno. Es también el producto cuyos tramos Kepler no había recalculado (§4.12); ya salen de la fórmula. Leído en prod a las 14:01: cero cambios propuestos en la Suite | Francisco con Claude |
 
 ---
 
@@ -813,3 +941,23 @@ dinero queda a medias.
 | Bitácora y volumen pueden quedar mal con la ficha bien | Adoptado: regla de bitácora al centavo con llave, verificación de sus consumidores en R1, huérfanos sin tocar, productos con tramos que no cumplen sin habilitar (§2.6, §4.3, escenarios 27–28) |
 | Contradicciones: §4.4 contra §7.1, markups fuera del orden, 9 contra 10 destinos, D6 en R1, 99 % en dinero, §7.7 contra la medición | Corregidas |
 | 31-dic poco creíble para los dos entregables | Adoptado: al 31-dic sólo se compromete R1 con productos homogéneos; el ensayo del escritor queda como «si da el tiempo»; el 6-ene es la primera fecha posible, con condiciones (§6.1) |
+
+### 12.1 Crítica del diseño de R2 (sólo lectura, 2026-12-24)
+
+Codex revisó el plan contra el código antes de escribir §4.16. Dio doce hallazgos y conservaría lo principal: abrir las diez
+antes de confirmar, el mismo armador en vivo y releer con conexión nueva. **No sustituye el «sí» de Edgar.**
+
+| Hallazgo | Qué se hizo |
+|---|---|
+| El costo de una sucursal contradice «diez de diez» | Fuera de R2 hasta resolver D12 |
+| Faltaba la exclusividad con el Concentrador y «Aumentar %» | D12, y el tope de 10 por día mientras no cambien sus formas |
+| No se guardaba lo vivo antes de la primera confirmación | Paso 4 |
+| El plazo vencido no prueba que el escritor murió | Sesión ociosa de 15 s, candados antes de decidir y número de intento; escenarios 34 y 35 |
+| Regresar también puede quedar a medias | Dirección y avance guardados, bitácora propia; escenario 36 |
+| «Proponer y aprobar» se saltaba los frenos | Una sola función para los dos caminos y la vista previa; D13 |
+| Igual plan no es igual estado | Se compara la huella; escenario 37 |
+| El tercer descuento rompe la comparación | Se lee en vivo; con valor, vence; escenario 38 |
+| La llave y el motivo de la bitácora | Hora fija por intento, motivo definitivo de hasta 100 y renglón completo; escenario 42 |
+| El interruptor sólo se veía al aprobar | Se relee al tomar cada producto; escenario 39 |
+| El emparejamiento quedaba fuera | Acto propio, `[CPK.2.7]` |
+| Piezas de clientes con supuestos propios | Se generaliza la mecánica; llave, tipos y auditoría son de cada tabla |
