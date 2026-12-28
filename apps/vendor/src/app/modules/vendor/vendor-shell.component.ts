@@ -177,12 +177,6 @@ interface DiagProbe {
           }
           <span>Pedidos</span>
         </a>
-        @if (canCarga) {
-          <a routerLink="carga" routerLinkActive="active">
-            <i class="pi pi-truck"></i>
-            <span>Carga</span>
-          </a>
-        }
         @if (canVerEquipo) {
           <!-- [SUP.2] El supervisor ve a su equipo del día (vendedor_ruta no tiene la llave). -->
           <a routerLink="supervisor/equipo" routerLinkActive="active">
@@ -478,9 +472,8 @@ export class VendorShellComponent {
   readonly canAssignRoutes = this.perms.has(Permission.TRADE_ROUTE_PLAN_GESTIONAR);
   /** [SUP.2] ¿Supervisa vendedores vecinales? → muestra «Equipo». */
   readonly canVerEquipo = this.perms.has(Permission.COMMERCIAL_MONITOREO_VECINAL_VER);
-  /** Nav 'Cierre' / 'Carga' solo para quien puede usarlos (no 403 al abrir). */
+  /** «Cierre» sólo para quien puede usarlos (no 403 al abrir). */
   readonly canCierre = this.perms.has(Permission.ROUTE_TICKET_CAPTURE);
-  readonly canCarga = this.perms.has(Permission.COMMERCIAL_CARGA_GESTIONAR);
   readonly theme = inject(ThemeService);
   protected readonly routePing = inject(RoutePingService);
   readonly push = inject(PushService);
