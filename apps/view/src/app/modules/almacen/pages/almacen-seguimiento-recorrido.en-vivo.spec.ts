@@ -66,7 +66,11 @@ describe('[ICR.SEG.16] el recorrido oye lo que toman los demás', () => {
     f.detectChanges();
   };
 
-  afterEach(() => http?.verify());
+  afterEach(() => {
+    // [ICR.SEG.21] La pantalla aparta lo que muestra: ese POST se retira aquí; lo prueba el spec del componente.
+    http?.match((q) => q.method === 'POST' && q.url.endsWith('/take'));
+    http?.verify();
+  });
 
   it('se suscribe al folio de su propia lista, una sola vez', async () => {
     await montar();

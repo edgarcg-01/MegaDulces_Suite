@@ -42,6 +42,8 @@ describe('[ICR.SEG.14] AlmacenSeguimientoRecorridoComponent · en el celular', (
   };
 
   afterEach(() => {
+    // [ICR.SEG.21] La pantalla aparta lo que muestra: ese POST se retira aquí; lo prueba el spec del componente.
+    http?.match((q) => q.method === 'POST' && q.url.endsWith('/take'));
     http?.verify({ ignoreCancelled: true });
     TestBed.resetTestingModule();
   });

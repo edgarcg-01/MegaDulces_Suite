@@ -227,4 +227,15 @@ export class SeguimientoApi {
   contarParada(taskId: string, body: CountFollowUpStop): Observable<CountedFollowUpStop> {
     return this.http.post<CountedFollowUpStop>(`${this.tareas}/${taskId}/stops`, body);
   }
+  /**
+   * ⛔⛔ `[ICR.SEG.21]` **Apartar el producto que la pantalla acaba de mostrar** (DS21).
+   *
+   * El servidor sabía apartar desde `[ICR.SEG.15]` y **esta pantalla nunca lo llamaba**: el recorrido es el mismo
+   * orden para todos, así que las cuatro personas que medí en 8 Esquinas veían el MISMO producto primero
+   * (TA014, CHOC ROMPOPE) y caminaban al mismo anaquel. El filtro de apartados ya funcionaba; lo que faltaba era
+   * que alguien apartara. El defecto vivía en la frontera entre el servidor y la pantalla, no dentro de ninguno.
+   */
+  tomar(taskId: string): Observable<MyFollowUpTask[]> {
+    return this.http.post<MyFollowUpTask[]>(`${this.tareas}/${taskId}/take`, {});
+  }
 }

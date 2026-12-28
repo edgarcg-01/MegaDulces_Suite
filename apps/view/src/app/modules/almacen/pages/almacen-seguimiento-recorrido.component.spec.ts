@@ -70,7 +70,14 @@ describe('[ICR.SEG.14] AlmacenSeguimientoRecorridoComponent', () => {
   };
   const parada = (taskId: string): TestRequest => http.expectOne((q) => q.method === 'POST' && q.url.endsWith(`/follow-up-tasks/${taskId}/stops`));
 
+  /**
+   * `[ICR.SEG.21]` Las tomas que la pantalla dispara sola al mostrar un producto (DS21). Se contestan acá para que
+   * `verify()` siga midiendo lo que cada prueba afirma; **que la toma ocurra lo prueba su propio caso**, abajo.
+   */
+  const apartados = (): TestRequest[] => http.match((q) => q.method === 'POST' && q.url.endsWith('/take'));
+
   afterEach(() => {
+    apartados().forEach((q) => q.flush([]));
     http?.verify({ ignoreCancelled: true });
     TestBed.resetTestingModule();
   });
@@ -85,6 +92,42 @@ describe('[ICR.SEG.14] AlmacenSeguimientoRecorridoComponent', () => {
     expect(texto()).toContain('te faltan 3');
     expect(texto()).not.toMatch(/Kepler tiene|teórico|esperad/i);
     expect(boton('Guardar conteo')!.disabled).toBe(true);
+  });
+
+  /**
+   * ⛔⛔ `[ICR.SEG.21]` Medido en 8 Esquinas el 2026-12-28, con la gente ya en el piso: cuatro personas abrieron la
+   * pantalla y las cuatro vieron el MISMO producto, porque el recorrido ordena igual para todas y la pantalla
+   * **nunca llamaba** al endpoint que aparta, que existía desde `[ICR.SEG.15]`. El defecto no estaba en el
+   * servidor ni en la pantalla: estaba en que no se hablaban.
+   */
+  it('⛔ [ICR.SEG.21] al mostrar un producto lo APARTA, para que el siguiente que entre vea otro', async () => {
+    await montar(COMPLETA);
+    const tomas = apartados();
+    expect(tomas.length).toBe(1);
+    expect(tomas[0].request.url).toContain('/follow-up-tasks/t1/take');
+    tomas[0].flush([]);
+  });
+
+  it('⛔ [ICR.SEG.21] si otra persona ganó el producto, salta al siguiente en vez de insistir', async () => {
+    await montar(COMPLETA);
+    const t = apartados();
+    expect(t.length).toBe(1);
+    t[0].flush({ code: 'LO_TIENE_OTRA_PERSONA' }, { status: 409, statusText: 'Conflict' });
+    f.detectChanges();
+    // Pidió el recorrido otra vez: así salta al siguiente producto libre.
+    http.expectOne((q) => q.url.endsWith('/follow-up-tasks/mine/route')).flush(ruta(['B-A', 'B', 'A', [['BA010', ['t2']]]]));
+    f.detectChanges();
+    expect(texto()).toContain('Bodega · pasillo A');
+  });
+
+  it('⛔ [ICR.SEG.21] un error de RED no recarga: lo que la persona tiene enfrente se queda', async () => {
+    await montar(COMPLETA);
+    const t = apartados();
+    t[0].error(new ProgressEvent('error'), { status: 0, statusText: 'sin red' });
+    f.detectChanges();
+    // Ni una petición más: recargar acá le cambiaría el producto de la mano a quien está contando.
+    http.expectNone((q) => q.url.endsWith('/follow-up-tasks/mine/route'));
+    expect(texto()).toContain('CHOC OSCURO');
   });
 
   it('lo contado va al lugar donde está; el mismo producto en el lugar de al lado empieza con el campo vacío', async () => {
