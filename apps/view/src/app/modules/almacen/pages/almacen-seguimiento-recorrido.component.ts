@@ -261,6 +261,12 @@ export class AlmacenSeguimientoRecorridoComponent {
   /** La llave del paso y la tarea que se mostraban, para saber si el pasillo o el producto cambiaron. */
   private antes: { paso: string; tarea: string; bin: string | null } | null = null;
 
+  /** `[ICR.SEG.21]` La tarea que ya se pidió apartar, para no pedirla dos veces por el mismo producto. */
+  private apartando: string | null = null;
+
+  /** `[ICR.SEG.21]` Cuántas veces perdió el producto contra otra persona. Tope: el recorrido no gira sin fin. */
+  private perdidas = 0;
+
   constructor() {
     this.foco.entrar();
     this.destroyRef.onDestroy(() => this.foco.salir());
@@ -319,6 +325,34 @@ export class AlmacenSeguimientoRecorridoComponent {
     this.cambio.set(this.antes && s && this.antes.paso !== s.paso.key ? `Ahora: ${s.donde}` : null);
     if (!ahora || !this.antes || ahora.tarea !== this.antes.tarea || ahora.bin !== this.antes.bin) this.limpiar();
     this.antes = ahora;
+    if (ahora) this.apartar(ahora.tarea);
+  }
+
+  /**
+   * ⛔⛔ `[ICR.SEG.21]` **Aparta el producto que se acaba de mostrar** (DS21, Edgar 27-dic).
+   *
+   * Medido en 8 Esquinas con gente esperando: cuatro personas abrían la pantalla y las cuatro veían el MISMO
+   * producto (TA014, CHOC ROMPOPE), porque el recorrido ordena igual para todas y **nadie apartaba**. El endpoint
+   * existía desde `[ICR.SEG.15]` y la pantalla no lo llamaba.
+   *
+   * Si otra persona ganó el producto, el servidor responde 409 y se recarga la lista para saltar al
+   * siguiente. Con tope de 25 choques SEGUIDOS (apartar uno lo reinicia): sin tope sería un bucle, y es
+   * preferible mostrar el producto de más que colgar el teléfono de quien está contando.
+   */
+  private apartar(taskId: string): void {
+    if (this.apartando === taskId) return;
+    this.apartando = taskId;
+    this.api.tomar(taskId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      // Ya es suyo: la pantalla no cambia. El servidor es el que decide, no esta pantalla.
+      next: () => { this.perdidas = 0; },
+      error: (e) => {
+        // ⛔ Sólo el choque recarga. Un error de red NO: recargar ahí borraría el producto que tiene enfrente.
+        if (Number(e?.status) === 409 && this.perdidas < 25 && !this.capturando()) {
+          this.perdidas++;
+          this.cargar();
+        }
+      },
+    });
   }
 
   private limpiar(): void {
