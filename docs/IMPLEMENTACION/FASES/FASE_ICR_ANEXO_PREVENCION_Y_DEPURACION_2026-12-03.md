@@ -274,7 +274,7 @@ FICHA: Recontar más rápido en el seguimiento
   Cada parada ya guarda lo que Kepler tenía en ese momento (`book_qty`); falta pintarlo en la fila de Prevención (la
   diferencia neta entre la primera y la última parada). Las entradas y salidas por separado (`kdil` `c8`/`c9`) se dejan
   para después: la neta basta para avisar.
-- **DS19, decidido (Edgar, 18-dic): el producto cierra cuando la persona termina el recorrido**, no al contar su
+- ⛔ *Derogada el 28-dic por **DS24** (S.3).* **DS19, decidido (Edgar, 18-dic): el producto cierra cuando la persona termina el recorrido**, no al contar su
   última ubicación del mapa. Así, un producto de tienda que aparece en la bodega todavía se suma con «Lo vi en otro
   lugar». El recorrido termina cuando no le queda ninguna parada de un producto que se pueda contar (uno sin unidad en
   Kepler no lo detiene); entonces cierran todos los completos, con su suma y Kepler de su última parada. Si la lista
@@ -357,16 +357,32 @@ FICHA: El seguimiento lo trabaja la sucursal entera
 | **DS21** | **El primero que abre un producto lo aparta**, y se suelta solo si no lo cuenta | toma atómica (`UPDATE … WHERE status='pendiente' RETURNING`) con caducidad corta |
 | **DS22** | **El encargado de la tienda responde** por la lista; Prevención ve quién no ha entrado y cuántos días lleva | designar deja de ser el único aviso |
 | **DS23** | ⛔ **Al vencer, la lista NO se cancela ni se cierra**: queda abierta, en rojo y visible hasta que una persona decida | `terminarSiToca` deja de cancelar lo vivo y de cerrar con `vencio_el_plazo`. Los 135 productos de La Piedad desaparecieron de la pantalla por esto |
+| **DS24** (28-dic) | **El producto cierra en cuanto se cuentan todos sus lugares.** Reemplaza a DS19 | con DS20 el «recorrido» pasó a ser la lista de toda la sucursal y casi nada cerraba: Prevención leía «Contados 0 de 241» con 25 productos completos. El costo, aceptado: después de cerrar ya no se suma «Lo vi en otro lugar» desde el teléfono |
 
 **Las rebanadas, en orden. Cada una se usa antes de abrir la siguiente:**
 
 | | Rebanada | Capas | Estado |
 |---|---|---|---|
-| **R1** | **El trabajo se ve y se toma.** Se acaba el dueño fijo: cualquiera de la sucursal ve lo que queda, y quien abre un producto lo aparta con caducidad. La ceguera se mueve al UPDATE que toma | C0→C3 | 🔨 **construida el 28-dic** (`cd76269f4`), sin empujar |
-| **R2** | **Dos al mismo tiempo no chocan.** Lo apartado y lo contado desaparece en vivo de la pantalla de los demás, reusando `InventoryMonitorGateway` | C2→C3 | 🔨 **construida el 28-dic** (`a086c4805`), sin empujar |
-| **R3** | **Vencer deja de borrar** (DS23) y la lista tiene responsable (DS22); Prevención ve quién no ha entrado | C1→C3 | 🔨 **construida el 28-dic**, sin empujar · ⚠️ pide el «sí» de Edgar: ver más abajo |
+| **R1** | **El trabajo se ve y se toma.** Se acaba el dueño fijo: cualquiera de la sucursal ve lo que queda, y quien abre un producto lo aparta con caducidad. La ceguera se mueve al UPDATE que toma | C0→C3 | ✅ **en prod el 28-dic 08:35** (`cd76269f4`, dentro de `904ccc1a5`) · mirado: S.3b |
+| **R2** | **Dos al mismo tiempo no chocan.** Lo apartado y lo contado desaparece en vivo de la pantalla de los demás, reusando `InventoryMonitorGateway` | C2→C3 | ✅ **en prod el 28-dic 08:35** (`a086c4805`) · ⚠️ el aviso en vivo entre DOS teléfonos no se ensayó con dos personas: NO MEDIDO |
+| **R3** | **Vencer deja de borrar** (DS23) y la lista tiene responsable (DS22); Prevención ve quién no ha entrado | C1→C3 | ✅ **en prod el 28-dic 08:35** (`ea5070a6f`) · mirado: S.3b |
 | **R4** | **Nada se queda en el teléfono.** Lo que el servidor rechaza llega igual y se resuelve a la vista de Prevención, no dentro del celular (regla de Edgar del 27-dic) | C2→C3 | queda |
-| **R5** | **Lo caro primero** en la bandeja de Prevención. En 8 Esquinas quedaron 537 productos sin recontar por falta de tiempo | C3 | queda |
+| **R5** | **Lo caro primero** en la bandeja de Prevención. En 8 Esquinas quedaron 537 productos sin recontar por falta de tiempo | C3 | ◐ **la parte principal ya estaba hecha**: la bandeja ordena por valor de la diferencia, de mayor a menor, y lo dice en pantalla. Medido el 28-dic: `variance_value` nunca es negativo en la vista (0 de 3,198), así que el orden no esconde lo caro de signo contrario. Queda que los 498 «no medidos» no encabecen la lista |
+
+#### S.3b El primer día con gente: 8 Esquinas (2026-12-28)
+
+Lo que la tienda encontró en la mañana, con su causa y su arreglo. Las cuatro fallas vivían entre piezas que por separado
+pasaban sus pruebas; ninguna prueba abría dos teléfonos a la vez.
+
+| Lo que se vio | Causa medida | Arreglo |
+|---|---|---|
+| Todos recibían el mismo producto | el servidor sabía apartar y la pantalla nunca lo pedía | `[ICR.SEG.21]`: el teléfono aparta lo que muestra |
+| Dos personas seguían recibiendo el mismo | la pantalla pintaba y después apartaba, con hasta 10 s en medio; y lo contado a medias se soltaba a los 15 min (96 de 241 productos tienen más de un lugar) | `[ICR.SEG.22]`: se aparta en la misma transacción que arma la ruta; lo empezado se queda 8 h con quien lo empezó |
+| El siguiente producto tardaba | la lista, 5.5 s en promedio, y guardar, 9.6 s: la vista de Prevención recalcula la clase ABC de todas las sucursales y se leía cuatro veces por conteo; cada lectura bloqueaba el folio; cada apartado hacía recargar a todos | `[ICR.SEG.23]`: lectura directa (4 ms contra 780 ms, sin diferencias en los 241) y sin candado al leer |
+| Prevención leía «0 de 241» | DS19 y DS20 chocaban | DS24, `[ICR.SEG.24]` |
+
+**Lo que queda:** todas las personas empiezan por el mismo pasillo (el orden DS14 es igual para todas); repartirlas por
+pasillo está pensado y sin construir. Y R4.
 
 #### Lo que R3 cambió, y lo que pide tu firma (2026-12-28)
 
