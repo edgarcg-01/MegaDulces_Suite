@@ -13,6 +13,16 @@
 ### Fixed — Costos y precios: proponer ya no falla si el producto repite unidad (CPK.1.2 · 2026-12-28)
 - Al proponer un cambio en un producto con la misma unidad dos veces (paquete, paquete y caja), la pantalla enseñaba bien el plan pero no lo guardaba.
 - Internal: `precio-producto.armador.ts` deja un solo renglón del historial de precios por unidad. Sin migración.
+### Changed — Inventario › Contar: el SKU entra solo al quinto dígito (ICR.8E.18 · 2026-12-28)
+- Con el botón «SKU» encendido, al escribir el quinto dígito el producto entra sin tocar «Buscar». El botón está ahora también al contar la tienda, no sólo en la pre-captura.
+- Con el teclado abierto, «Anotar» se queda a la vista y la ficha del producto se acomoda en menos espacio.
+- Escribir el SKU ya no marca «Caja» por su cuenta fuera de la pre-captura.
+
+### Added — Inventario › Quién cuenta: pegar la lista del equipo (ICR.8E.11 y 8E.12 · 2026-12-28)
+- Se pega la lista de nombres o usuarios y la pantalla dice quién se agrega, quién ya estaba, quién se parece y hay que confirmar, y quién no tiene cuenta.
+- La cuenta de Dirección puede encender el inventario real de una sucursal.
+- Internal: migración 20261227143942, sólo un permiso.
+
 ### Added — Inventario › Recontar: «Es otro producto» y primero lo que más vale (ICR.8E.19 y 8E.20 · 2026-12-28)
 - Si al recontar resulta que se anotó un producto por otro, se toca «Es otro producto», se busca el que sí está y se dice cuántas hay. El anotado queda en «no hay» en ese nivel y el correcto entra, los dos en un solo paso. El panel del supervisor dice qué se corrigió, dónde y quién.
 - Los recuentos se reparten empezando por las diferencias que más dinero mueven. Quien recuenta no ve ningún importe.

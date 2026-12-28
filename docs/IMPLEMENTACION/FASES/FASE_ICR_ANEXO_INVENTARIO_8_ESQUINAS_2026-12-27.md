@@ -6,8 +6,8 @@
 > **Esta lista junta los pendientes del inventario**, que estaban repartidos entre la
 > [auditoría visual](FASE_ICR_ANEXO_AUDITORIA_VISUAL_PM_2026-12-02.md) (paridad de Contar y Recontar, R7) y la
 > [prueba de La Piedad](FASE_ICR_ANEXO_PRUEBA_13MAS13_ABASTOS_2026-12-08.md). **Estado al 2026-12-28:** en producción
-> `8E.1`–`8E.4`, `8E.7`, `8E.13`–`8E.15`, `8E.17`, `8E.23` y `8E.32`–`8E.34`; construidas y probadas, en su despliegue, `8E.5`, `8E.6`,
-> `8E.19` y `8E.20` (Edgar, esa noche: *«todo en prod antes de las 7, testado y terminado»*). Lo demás sigue pendiente.
+> `8E.1`–`8E.7`, `8E.13`–`8E.15`, `8E.17`, `8E.19`, `8E.20`, `8E.23` y `8E.32`–`8E.34`; construidas y probadas, en su despliegue,
+> `8E.11`, `8E.12` y `8E.18` (Edgar, esa noche: *«todo en prod antes de las 7, testado y terminado»*). Lo demás sigue pendiente.
 >
 > Medido en producción el 2026-12-27, sólo lectura. Lo que se dedujo o no se midió se dice. El repo es público: no hay
 > importes ni nombres de personas.
@@ -66,8 +66,8 @@ sin recontar, 107 que el recuento no confirmó, 104 sobrantes y 6 con una unidad
 | `8E.8` 🟠 | **Soltar un anaquel, pasarlo a otra persona o mover un nivel, desde el panel** | Cada caso necesitó otra cuenta o varios pasos | Un botón en el renglón del anaquel, con motivo |
 | `8E.9` 🟠 | **Reabrir un nivel cerrado, con motivo y sin perder lo contado** | Se saltaron productos de un nivel ya cerrado; hoy sólo se reabre durante la pre-captura (E15) | Se reabre, se agrega lo que faltó y queda quién lo pidió |
 | `8E.10` 🟠 | **El supervisor le pone nombre a un código sin reconocer mientras se cuenta** | 38 códigos llegaron al cierre sin nombre | El pendiente le aparece con su lugar, su cantidad y su código |
-| `8E.11` 🟡 | **Asignar al equipo pegando la lista** y repartirlo por supervisor | La lista cambió varias veces y se capturó persona por persona | 30 personas en un solo paso, y dice quién no tiene cuenta |
-| `8E.12` 🟡 | **Dirección puede encender el inventario real de una sucursal** | La cuenta principal no tenía ese permiso y se detuvo la apertura. La migración está preparada, sin subir | La cuenta principal lo enciende sin pasos extra |
+| `8E.11` 🟡 | **Asignar al equipo pegando la lista** y repartirlo por supervisor | La lista cambió varias veces y se capturó persona por persona | 30 personas en un solo paso, y dice quién no tiene cuenta. Repartirlas por supervisor sigue a mano |
+| `8E.12` 🟡 | **Dirección puede encender el inventario real de una sucursal** | La cuenta principal no tenía ese permiso y se detuvo la apertura. La migración es `20261227143942` | La cuenta principal lo enciende sin pasos extra |
 
 ### C · Contar una sola vez, y contarlo bien
 

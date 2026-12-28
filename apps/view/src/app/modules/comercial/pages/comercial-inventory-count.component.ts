@@ -1,5 +1,6 @@
 import { guardarTecladoDeLaApp, leerTecladoDeLaApp } from './conteo-preferencias';
 import { pasoAlEmpezar, type PasoAlEmpezar } from './conteo-catalogo-primero';
+import { SkuTecleado } from './conteo-sku';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewChild, computed, effect, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 /** `[ICR.M40]` `timeout` para que la descarga del catálogo no pueda quedarse colgada. */
@@ -1032,8 +1033,9 @@ interface CandidatoDeBusqueda {
                 spellcheck="false"
                 enterkeyhint="send"
                 [(ngModel)]="code"
+                (input)="skuTecleado.cambio(codeInput.value, tecladoNumerico())"
                 (keydown.enter)="onCodeEnter()"
-                placeholder="Nombre o código"
+                [placeholder]="tecladoNumerico() ? 'SKU' : 'Nombre o código'"
                 class="ic-input ic-input-code"
               />
               <!--
@@ -1041,11 +1043,9 @@ interface CandidatoDeBusqueda {
                 (inputmode none: el lector teclea igual). «Teclear» lo abre para buscar a mano.
               -->
               <!-- [ICR.Z1.18] La lupa «Buscar» abre la hoja de busqueda (agente T) con lo tecleado; ya no se teclea a ciegas en el campo del lector. -->
-              <!-- [ICR.PB.4e] Sólo en la precaptura: el teclado numérico del teléfono para teclear el SKU de la caja. -->
-              @if (precapturando()) {
+              <!-- [ICR.PB.4e] El teclado numérico del teléfono, para teclear el SKU. [ICR.8E.18] También en la tienda, y al quinto número entra solo. -->
                 <button pButton type="button" [severity]="tecladoNumerico() ? 'primary' : 'secondary'" [outlined]="!tecladoNumerico()" class="ic-teclado-btn"
                         (click)="abrirTecladoNumerico()" [attr.aria-pressed]="tecladoNumerico()" aria-label="Teclear el SKU con números"><span class="p-button-icon p-button-icon-left pi pi-hashtag" aria-hidden="true"></span><span class="p-button-label">SKU</span></button>
-              }
               <button pButton type="button" severity="secondary" [outlined]="true" class="ic-teclado-btn ic-buscar-btn"
                       (click)="abrirBuscador(code())" aria-label="Buscar un producto por nombre"><span class="p-button-icon p-button-icon-left pi pi-search" aria-hidden="true"></span><span class="p-button-label">Buscar</span></button>
               @if (scanSupported()) {
@@ -1857,6 +1857,28 @@ interface CandidatoDeBusqueda {
     .ic-barra:has(.ic-prod-linea) { margin-bottom: var(--sp-1, .25rem); }
     /* [ICR.FL.E3] Con el teclado abierto (unos 400 px en la PDA), menos aire arriba de la cantidad: «Anotar» se cortaba 11 px. */
     @media (max-height: 30rem) { .ic-capture { padding-top: var(--sp-2, .5rem); gap: var(--sp-1, .25rem); } }
+    /*
+      [ICR.8E.18] CON EL TECLADO ABIERTO «ANOTAR» SE VE SIEMPRE. Medido el 2026-12-28 a 393 x 407: con un nombre de tres
+      renglones «Anotar» terminaba 4 px abajo de lo visible, y a 360 x 380 se veía la mitad. El nombre usa todo el ancho,
+      «¿No es este?» baja junto al SKU, y si aun así no cabe «Anotar» se queda pegado abajo (dice la cantidad y la unidad).
+    */
+    @media (max-height: 30rem) {
+      .ic-barra:has(.ic-prod-linea) + .ic-work { margin-top: calc(-1 * var(--sp-3, .75rem)); }
+      .ic-prod-linea { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--sp-2, .5rem); }
+      .ic-prod-linea > i { display: none; }
+      .ic-prod-linea-texto { display: contents; }
+      .ic-prod-linea .ic-prod-name { grid-column: 1 / -1; line-height: 1.2; }
+      .ic-prod-linea .ic-prod-ficha, .ic-prod-linea .ic-prod-presentacion { grid-column: 1; line-height: 1.2; }
+      .ic-prod-linea .ic-codigo-cambiar { grid-column: 2; grid-row: 2 / span 2; }
+      .ic-submit:not(:disabled) { position: sticky; bottom: var(--sp-2, .5rem); z-index: 2; }
+      .ic-buscar-btn .p-button-label { display: none; }
+    }
+    /* [ICR.8E.18] Sin el teclado, el campo va a todo lo ancho y los botones abajo: con la cámara quedaban 91 px para escribir. */
+    @media (max-width: 30rem) and (min-height: 30.01rem) {
+      .ic-code-row { flex-wrap: wrap; }
+      .ic-code-row .ic-input-code { flex: 1 1 100%; }
+      .ic-code-row .ic-teclado-btn { flex: 1 1 0; }
+    }
     .ic-no-es-este-aviso, .ic-sin-nombre-unidad { margin: var(--sp-2, .5rem) 0 0; font-size: var(--fs-body, 1rem); color: var(--text-main, #09090B); }
     .ic-sin-nombre-btn { width: 100%; min-height: 48px; justify-content: center; margin-top: var(--sp-2, .5rem); }
     .ic-buscar-nombre-btn { width: 100%; min-height: 56px; justify-content: center; margin-top: var(--sp-2, .5rem); font-weight: var(--fw-bold, 700); }
@@ -4258,7 +4280,8 @@ export class ComercialInventoryCountComponent {
    */
   private reconocerEnElTelefono(codigo: string): boolean {
     const c = codigo.trim();
-    const e = this.catalogoEnMemoria.get(c) ?? this.catalogoEnMemoria.get(normalizarCodigoDeBarras(c) ?? '') ?? this.catalogoEnMemoria.get('sku:' + c.toUpperCase());
+    const porCodigo = this.catalogoEnMemoria.get(c) ?? this.catalogoEnMemoria.get(normalizarCodigoDeBarras(c) ?? '');
+    const e = porCodigo ?? this.catalogoEnMemoria.get('sku:' + c.toUpperCase());
     if (!e?.product_id || !e.units_available?.length) return false;
     const p = {
       product_id: e.product_id, sku: e.sku, product_name: e.product_name, brand_name: e.brand_name ?? null,
@@ -4269,7 +4292,9 @@ export class ComercialInventoryCountComponent {
     this.resolving.set(false);
     this.senal('reconocido');
     this.otraUnidadAbierta.set(false);
-    this.unidad.set(e.unit || this.unidadPorDefecto(p) || null);
+    // ⛔ `[ICR.8E.18]` El SKU no dice la presentación: la entrada `sku:` trae la unidad de la ÚLTIMA etiqueta del producto, y
+    //    tecleándolo quedaba marcada una cualquiera. Sólo el código escaneado trae la suya.
+    this.unidad.set((porCodigo ? e.unit : null) || this.unidadPorDefecto(p) || null);
     this.unidadConfirmada.set(true);
     return true;
   }
@@ -4404,6 +4429,13 @@ export class ComercialInventoryCountComponent {
   readonly tecladoEnCodigo = signal<boolean>(false);
   /** `[ICR.PB.4e]` Teclado numérico en el campo principal (precaptura): se prende y se apaga con el mismo botón. */
   readonly tecladoNumerico = signal(false);
+  /** ⭐ `[ICR.8E.18]` Con el botón «SKU» encendido, el quinto número mete el producto solo (`conteo-sku.ts`). */
+  readonly skuTecleado = new SkuTecleado(
+    (sku) => this.catalogoEnMemoria.has('sku:' + sku),
+    // El campo pudo vaciarse o cambiar durante la pausa: sólo entra lo que sigue escrito.
+    (sku) => { if (this.tecladoNumerico() && !this.resolved() && this.code().trim() === sku) this.onCodeEnter(); },
+  );
+  private readonly soltarSkuAlSalir = this.destroyRef.onDestroy(() => this.skuTecleado.soltar());
   abrirTecladoNumerico() {
     this.tecladoNumerico.set(!this.tecladoNumerico());
     const el = this.codeInput?.nativeElement;
@@ -4947,6 +4979,7 @@ export class ComercialInventoryCountComponent {
   }
 
   onCodeEnter() {
+    this.skuTecleado.soltar();
     if (!this.code()) return;
     // [ICR.FL.2] Entró por el lector o tecleado: el siguiente producto también.
     this.camaraSeguida = false;
@@ -5374,6 +5407,8 @@ export class ComercialInventoryCountComponent {
     // lector, así que el campo vuelve a no abrir teclado. Antes la señal se quedaba encendida el resto
     // del folio y cada regreso al campo tapaba media pantalla.
     this.tecladoEnCodigo.set(false);
+    // `[ICR.8E.18]` En la tienda el siguiente llega por el lector; en la bodega se siguen tecleando SKU, y ahí se queda.
+    if (!this.precapturando()) this.tecladoNumerico.set(false);
     // ⭐ [ICR.FL.2] Si este producto se leyó con la cámara, el siguiente también: se abre sola.
     if (this.camaraSeguida && this.scanSupported() && !this.aRecontar()) setTimeout(() => { if (!this.resolved() && !this.scanning()) void this.startScan(); }, 350);
     else this.focusCode();

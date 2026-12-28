@@ -21,6 +21,7 @@ import { Permission } from '../../../core/constants/permissions';
 import { EMPTY, Observable, catchError, concat, forkJoin, of } from 'rxjs';
 import { toArray } from 'rxjs/operators';
 import { METODO_13_13 } from '../components/trece-mas-trece.api';
+import { PegarEquipoComponent } from '../components/pegar-equipo.component';
 import { cambiaronLosEquipos, equiposDe, equiposParaGuardar, equiposVigentes, textoDeEquipos, type EquiposPorPasillo } from './equipos-por-pasillo';
 import { cambiosDeReserva, reservadosDeBodega, reservaVigente, reservasPorPersona, textoDeReserva } from './reserva-de-bodega';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
@@ -322,7 +323,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
 @Component({
   selector: 'app-comercial-inventory-sessions',
   standalone: true,
-  imports: [RouterLink, 
+  imports: [PegarEquipoComponent, RouterLink, 
     CommonModule, FormsModule, RouterModule,
     ButtonModule, TableModule, TagModule, SelectModule, DialogModule, ToggleSwitchModule, InputNumberModule, MultiSelectModule, InputTextModule, ToastModule,
   ],
@@ -493,6 +494,8 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
                            [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
             <small>Cualquier persona activa puede contar este folio: quien quede asignado entra
               aunque su puesto no cuente inventarios, y deja de entrar cuando el folio cierra.</small>
+            <!-- [ICR.8E.11] La lista del equipo llega en Excel o WhatsApp: se pega y dice quién no tiene cuenta. -->
+            <app-pegar-equipo [cuentas]="counterUsers()" [contadores]="selCounters()" [folio]="asignarFolio()?.folio ?? null" (agregar)="agregarContadores($event)"></app-pegar-equipo>
 
             <!-- [ICR.PB.2] La bodega reservada: de los contadores, quiénes cuentan la bodega. -->
             @if (asignarFolio()?.type === 'full') {
@@ -1083,6 +1086,9 @@ export class ComercialInventorySessionsComponent {
   counterGroups = computed(() =>
     agruparContadores(this.counterUsers(), this.almacenDelContexto(), this.asignarFolio()?.folio ?? null),
   );
+
+  /** `[ICR.8E.11]` Los de la lista pegada, junto a los que ya estaban. Se guarda con «Guardar», como todo el diálogo. */
+  agregarContadores(ids: string[]): void { this.selCounters.update((s) => [...new Set([...s, ...ids])]); }
 
   /** `[ICR.PB.2]` Quiénes de los contadores elegidos tienen la bodega reservada. */
   selBodega = signal<string[]>([]);
