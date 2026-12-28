@@ -1,5 +1,4 @@
 /** `[ICR.8E.33]` El ajuste inicial: lo más caro sin confirmar a Prevención, lo demás se ajusta (Edgar, 2026-12-27). */
-import { describe, expect, it } from 'vitest';
 import { decidirAlCierre, type LecturaDelModelo, type ProductoAlCierre } from './cierre-con-ajuste';
 import { elegirParaPrevencion } from './parte-a-prevencion';
 import { etapaDe } from './etapa-del-cierre';

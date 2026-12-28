@@ -69,7 +69,7 @@ import { codigoEscaneadoParaLaBitacora, motivoDelDescarte } from './sin-nombre/s
 import { cantidadInvalida, FRACCION_EN_UNIDAD_ENTERA, derivarFactorDelTotal, factorGuardable, MOTIVO_DE_UNIDAD, resumirVueltas, unidadCanonica, unidadesPendientes } from './presentaciones/presentaciones';
 import { capturasDelRenglon, noAplica, registrarPresentacionVerificada, type ResultadoDePresentacion } from './presentaciones/presentaciones.lectura';
 // `[ICR.Z0.3]` + `[ICR.Z1.4]` El factor VERIFICADO antes que cualquier relleno, y la captura mixta (agente N2; enganche del agente L).
-import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type ResolucionDelFactor } from './presentaciones/presentaciones';
+import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type ParteDelDesglose, type ResolucionDelFactor } from './presentaciones/presentaciones';
 import { factorVerificadoSiHayEscalera, hayColumnaDeDesglose } from './presentaciones/presentaciones.lectura';
 import { rotuloDeKepler } from '@megadulces/contracts';
 import { fichaDeLaSucursal, unidadesDelProducto } from './catalogo-del-telefono';
@@ -105,6 +105,41 @@ export interface CapturaRepetida {
   quantity: number;
   product_id: string | null;
   product_name: string | null;
+}
+
+/** Lo que `submitCount` responde al aplicar una captura. ⛔ Conteo ciego: aquí nunca va lo que dice Kepler. */
+export interface CapturaAplicada {
+  ok: boolean;
+  item_id: string;
+  slot: string;
+  scan_uuid: string | null;
+  capture_uuid: string;
+  aisle_id: string | null;
+  aisle_code: string | null;
+  bin_id: string | null;
+  partes: { completa: boolean; base_total: number; desglose: ParteDelDesglose[]; pendientes: string[] } | null;
+  factor_origen: string | null;
+  capture_mode: 'first' | 'correction' | 'summed' | 'added';
+  capture_kind: 'replace' | 'add';
+  none_found: boolean;
+  previous_own_qty: number | null;
+  own_total: number | null;
+  own_parts: number[];
+  other_captures: { aisle_id: string | null; aisle_code: string | null; counted_by: string | null; counted_by_name: string | null; counted_at: string | Date }[];
+  product_id: string | null;
+  sku: string | null;
+  product_name: string | null;
+  location: string | null;
+  quantity: number;
+  unit: string | null;
+  unit_factor: number | null;
+  unit_factor_declarado: boolean;
+  conversion_pendiente: boolean;
+  quantity_native: number;
+  units_available: UnidadDeConteo[];
+  scanned_unit: string | null;
+  scanned_unit_factor: number | null;
+  scanned_code_is_native: boolean | null;
 }
 
 /**
@@ -2005,7 +2040,7 @@ export class InventoryCountService {
    * `[ICR.8E.1]` `porSupervisor`: la captura ya la había rechazado el servidor y el supervisor decidió que entre. Entra a
    * nombre de quien contó aunque ya no esté en el equipo o su nivel sea hoy de otra persona. Las demás reglas no cambian.
    */
-  async submitCount(countId: string, dto: SubmitCountDto, opts: { porSupervisor?: boolean } = {}) {
+  async submitCount(countId: string, dto: SubmitCountDto, opts: { porSupervisor?: boolean } = {}): Promise<CapturaRepetida | CapturaAplicada> {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
     // ⭐ `[ICR.Z1.14]` Deshacer no trae cantidad ni producto: es otra intención, por su propia puerta.
     // El contrato de lo que devuelve deshacer está en `deshacerCaptura`; `never` deja intacto el de capturar.

@@ -263,7 +263,7 @@ export class InventoryCountController {
   @UseInterceptors(RechazosDeCapturaInterceptor)
   @EntregaLoContado()
   @ApiOperation({ summary: 'Registrar conteo CIEGO (barcode o product_id)' })
-  submit(@Param('id') id: string, @Body() body: SubmitCountDto, @Req() req?: { solo_entrega?: boolean }) {
+  submit(@Param('id') id: string, @Body() body: SubmitCountDto, @Req() req?: { solo_entrega?: boolean }): Promise<unknown> {
     // ⛔ `[ICR.R4a]` (ley 6) Toda captura que llega por la red trae su identificador: es lo que hace que reenviarla no la
     // duplique. Sin él, el servicio inventaba uno al azar y un reintento contaba dos veces. El teléfono siempre lo manda
     // (la cola sin red lo crea al anotar); el único camino que no lo mandaba era un método de la pantalla sin llamador,
