@@ -300,3 +300,32 @@ describe('fichasDistintasEntreServidores [CPK.1.2]', () => {
     expect(fichasDistintasEntreServidores([base()])).toEqual([]);
   });
 });
+
+describe('una ficha que repite la unidad (paquete, paquete y caja)', () => {
+  // Costo 40 y 320 (factor 8), IEPS 8 % incluido. A mano: 40 × 1.22 × 1.08 = 52.704; 320 × 1.13 × 1.08 = 390.528.
+  const repetida = () => {
+    const e = base({
+      unidades: ['PAQ', 'PAQ', 'CJA'], factores: ['1', '1.00', '8.00'], costos: ['40', '40.00', '320.00'],
+      markups: ['21.0000', '21.0000', '12.0000'], precios: ['52.27', '52.27', '387.07'], ieps: '-8.0000',
+    });
+    e.lista = [{ proveedor: '00010', costo: '320.00', descuentos: ['0.00', '0.00', null], totales: ['40.00', '40.00', '320.00'] }];
+    e.tramos = [];
+    return e;
+  };
+  it('mueve las dos casillas de la ficha y deja un solo renglón del historial por unidad', () => {
+    const p = armarPlanDePrecioEnServidor(repetida(), { kind: 'markup', markups: ['22', '22', '13'] }, MOTIVO);
+    expect(p.motivos).toEqual([]);
+    expect(['c90', 'c91', 'c92'].map((c) => casilla(p, 'kdii', c)?.nuevo)).toEqual(['52.70', '52.70', '390.53']);
+    expect(p.casillas.filter((c) => c.tabla === 'kdpv_bitacora_precios').map((c) => `${c.renglon} ${c.campo}`))
+      .toEqual(['PAQ c6', 'PAQ c7', 'PAQ c8', 'PAQ c9', 'CJA c6', 'CJA c7', 'CJA c8', 'CJA c9']);
+  });
+  it('ninguna casilla sale dos veces: el registro no admite dos iguales', () => {
+    const p = armarPlanDePrecioEnServidor(repetida(), { kind: 'markup', markups: ['22', '22', '13'] }, MOTIVO);
+    const llaves = p.casillas.map((c) => [c.servidor, c.tabla, c.renglon, c.campo].join('|'));
+    expect(new Set(llaves).size).toBe(llaves.length);
+  });
+  it('si sólo cambia la segunda, su renglón sí queda', () => {
+    const p = armarPlanDePrecioEnServidor(repetida(), { kind: 'markup', markups: [null, '22', null] }, MOTIVO);
+    expect(p.casillas.filter((c) => c.tabla === 'kdpv_bitacora_precios').map((c) => c.campo)).toEqual(['c6', 'c7', 'c8', 'c9']);
+  });
+});

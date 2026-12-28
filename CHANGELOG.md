@@ -10,6 +10,10 @@
 
 ## [Unreleased]
 
+### Fixed — Costos y precios: proponer ya no falla si el producto repite unidad (CPK.1.2 · 2026-12-28)
+- Al proponer un cambio en un producto con la misma unidad dos veces (paquete, paquete y caja), la pantalla enseñaba bien el plan pero no lo guardaba.
+- Internal: `precio-producto.armador.ts` deja un solo renglón del historial de precios por unidad. Sin migración.
+
 ### Fixed — Inventario › Recontar: nadie se amontona (ICR.RP.1 · 2026-12-27)
 - Recontar ya reparte como Contar: una persona por nivel, dos por anaquel, y nadie donde todavía se está contando.
 - Cada quien recibe primero lo de su pasillo; después, lo del pasillo con menos gente, sin cruzarlo de pasillo cuando no hace falta.
