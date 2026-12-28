@@ -28,6 +28,7 @@ import { TenantContextService, TenantKnexService } from '@megadulces/platform-co
 import { unidadesDelProducto, type UnidadDelTelefono } from '../catalogo-del-telefono';
 import {
   CADUCA_LA_TOMA_EN_MINUTOS,
+  CADUCA_LO_EMPEZADO_EN_MINUTOS,
   LISTA_BUSCAR,
   LISTA_PARADA,
   LISTAS_SEGUIMIENTO,
@@ -45,11 +46,13 @@ import { InventoryMonitorGateway } from '../inventory-monitor.gateway';
 import { AjusteKeplerService } from '../ajuste-kepler/ajuste-kepler.service';
 import { designarPersonas, ErrorDelSeguimiento, sembrarSeguimiento, terminarSiToca as terminarLaListaSiToca, type Designacion, type Siembra } from './seguimiento.db';
 import { capturaEnBase, leerCaptura } from './captura';
-import { armarRecorrido, indexarMapa, paradasDeLaTarea, paradasQueFaltan, terminoElRecorrido, type UbicacionDelMapa } from './recorrido';
+import { armarRecorrido, indexarMapa, ordenDeAtencion, paradasDeLaTarea, paradasQueFaltan, rutaConElApartado, terminoElRecorrido, type UbicacionDelMapa } from './recorrido';
 
 const SEG = 'commercial.inventory_count_followups';
 const RECUENTOS = 'commercial.inventory_count_recounts';
 const VISTA = 'commercial.v_inventory_count_followup';
+/** `[ICR.SEG.22]` La fila `r` es de quien la pide: libre, suya, o apartada por otra persona y ya caducada. Un parámetro: su uid. */
+const LIBRE_O_MIA = `(r.taken_by IS NULL OR r.taken_by = ?::uuid OR r.taken_at IS NULL OR r.taken_at < clock_timestamp() - make_interval(mins => CASE WHEN EXISTS (SELECT 1 FROM ${RECUENTOS} h WHERE h.parent_id = r.id AND h.list = '${LISTA_PARADA}') THEN ${CADUCA_LO_EMPEZADO_EN_MINUTOS} ELSE ${CADUCA_LA_TOMA_EN_MINUTOS} END))`;
 const LIBRO = 'analytics.v_inventory_count_book';
 const ESCALERA = 'analytics.v_kepler_unit_ladder';
 const LOTES = 'commercial.inventory_adjustment_batches';
@@ -817,9 +820,8 @@ export class SeguimientoService {
         WHERE r.status IN ('pendiente', 'tomada') AND r.list IN ('${LISTAS_SEGUIMIENTO.join("', '")}')
           AND (u.warehouse_id = c.warehouse_id OR r.taken_by = ?::uuid)
           AND NOT (?::uuid = ANY(coalesce(r.excluded_user_ids, '{}'::uuid[])))
-          AND (r.taken_by IS NULL OR r.taken_by = ?::uuid OR r.taken_at IS NULL
-               OR r.taken_at < clock_timestamp() - make_interval(mins => ?))`,
-      [uid, uid, uid, uid, CADUCA_LA_TOMA_EN_MINUTOS],
+          AND ${LIBRE_O_MIA}`,
+      [uid, uid, uid, uid],
     );
     const filas = rows as Record<string, unknown>[];
     const porAlmacen = new Map<string, Map<string, { base: string | null; unidades: FollowUpUnit[] }>>();
@@ -918,7 +920,48 @@ export class SeguimientoService {
    */
   async miRecorrido(): Promise<MyFollowUpRoute> {
     const uid = this.userId();
-    return this.tk.run((trx) => this.recorridoDe(trx, uid));
+    return this.tk.run(async (trx) => this.conElSiguienteApartado(trx, uid, await this.recorridoDe(trx, uid)));
+  }
+
+  /**
+   * ⛔⛔ `[ICR.SEG.22]` **El producto se aparta ANTES de mostrarlo** (DS21), en la misma transacción que arma la ruta.
+   *
+   * Hasta el 2026-12-28 lo pedía el teléfono después de pintarlo. Medido ese día en prod: la ruta tarda 3.3 s en
+   * promedio y hasta 10 s, y en ese hueco el mismo producto se le mostraba a dos personas; si la petición de apartar
+   * fallaba (la API se reinició dos veces), nadie la repetía. Aquí el hueco no existe, tampoco para un teléfono viejo.
+   *
+   * Primero lo que la persona ya trae en la mano (lo último que apartó y no ha contado); si no, el primero libre de su
+   * recorrido. `SKIP LOCKED` hace que dos personas a la vez reciban dos productos, sin esperarse.
+   */
+  private async conElSiguienteApartado(trx: Knex.Transaction, uid: string, ruta: MyFollowUpRoute): Promise<MyFollowUpRoute> {
+    const orden = ordenDeAtencion(ruta.steps);
+    if (!orden.length) return ruta;
+    const enMano = (await trx(`${RECUENTOS} as r`)
+      .whereRaw('r.id = ANY(?::uuid[])', [orden])
+      .where({ 'r.taken_by': uid, 'r.status': 'tomada' })
+      .whereNotExists(trx(`${RECUENTOS} as h`).select(trx.raw('1')).whereRaw('h.parent_id = r.id').where('h.list', LISTA_PARADA))
+      .orderBy('r.taken_at', 'desc')
+      .first('r.id')) as { id: string } | undefined;
+    const candidatas = enMano ? [String(enMano.id), ...orden.filter((id) => id !== String(enMano.id))] : orden;
+    const { rows } = (await trx.raw(
+      `UPDATE ${RECUENTOS} t
+          SET status = 'tomada', taken_by = ?::uuid, taken_at = clock_timestamp(), updated_at = clock_timestamp(), updated_by = ?::uuid
+        WHERE t.id = (SELECT r.id
+                        FROM ${RECUENTOS} r
+                        JOIN unnest(?::uuid[]) WITH ORDINALITY AS o(id, n) ON o.id = r.id
+                       WHERE r.status IN ('pendiente', 'tomada')
+                         AND NOT (?::uuid = ANY(coalesce(r.excluded_user_ids, '{}'::uuid[])))
+                         AND ${LIBRE_O_MIA}
+                       ORDER BY o.n
+                       LIMIT 1
+                         FOR UPDATE OF r SKIP LOCKED)
+        RETURNING t.id::text AS id`,
+      [uid, uid, candidatas, uid, uid],
+    )) as { rows: { id: string }[] };
+    const apartado = rows[0]?.id ?? null;
+    // Las que iban antes y no se pudieron apartar las ganó otra persona mientras se armaba esta ruta.
+    const ajenas = new Set(apartado ? candidatas.slice(0, candidatas.indexOf(apartado)) : candidatas);
+    return { ...ruta, tasks: ruta.tasks.filter((t) => !ajenas.has(t.task_id)), steps: rutaConElApartado(ruta.steps, apartado, ajenas) };
   }
 
   private async recorridoDe(trx: Knex.Transaction, uid: string): Promise<MyFollowUpRoute> {
@@ -1074,7 +1117,7 @@ export class SeguimientoService {
       stop: { task_id: t.id, bin_code: binCode, quantity: cantidad, unit: unidad, unit_factor: factor, repeated: repetida },
       task: { status: tarea.status, quantity: tarea.status === 'hecha' ? num(tarea.quantity) : null, pending_stops: tarea.status === 'hecha' ? [] : pendientes },
       list: fin.estado === 'terminada' ? { status: 'terminada', close_reason: fin.motivo } : { status: 'abierta', close_reason: null },
-      route: await this.recorridoDe(trx, uid),
+      route: await this.conElSiguienteApartado(trx, uid, await this.recorridoDe(trx, uid)),
     };
   }
 
@@ -1231,7 +1274,7 @@ export class SeguimientoService {
     if (!(await this.esDeLaSucursal(trx, uid, warehouseId, taskId)))
       throw new ForbiddenException('Ese producto es de otra sucursal.');
     const ahora = (await trx.raw('SELECT clock_timestamp() AS t')).rows[0].t as Date;
-    const r = sePuedeTomar(f, uid, ahora);
+    const r = sePuedeTomar(f, uid, ahora, (await this.tieneParadas(trx, taskId)) ? CADUCA_LO_EMPEZADO_EN_MINUTOS : CADUCA_LA_TOMA_EN_MINUTOS);
     if (!r.puede) {
       if (r.porque === 'no_esta_viva')
         throw conflicto('TAREA_YA_HECHA', 'Ese producto ya está contado; lo asentado no se cambia. Avisa a Prevención si te equivocaste.');
@@ -1240,9 +1283,9 @@ export class SeguimientoService {
       const quien = (await this.nombres(trx, [f.taken_by])).get(String(f.taken_by)) ?? null;
       throw conflicto('LO_TIENE_OTRA_PERSONA', `Ese producto lo está contando ${quien ?? 'otra persona'}. Sigue con el siguiente.`);
     }
-    const n = await trx(RECUENTOS).where({ id: taskId }).whereIn('status', ['pendiente', 'tomada'])
-      .whereRaw(`NOT (?::uuid = ANY(coalesce(excluded_user_ids, '{}'::uuid[])))`, [uid])
-      .whereRaw(`(taken_by IS NULL OR taken_by = ?::uuid OR taken_at IS NULL OR taken_at < clock_timestamp() - make_interval(mins => ?))`, [uid, CADUCA_LA_TOMA_EN_MINUTOS])
+    const n = await trx(`${RECUENTOS} as r`).where('r.id', taskId).whereIn('r.status', ['pendiente', 'tomada'])
+      .whereRaw(`NOT (?::uuid = ANY(coalesce(r.excluded_user_ids, '{}'::uuid[])))`, [uid])
+      .whereRaw(LIBRE_O_MIA, [uid])
       .update({ status: 'tomada', taken_by: uid, taken_at: ahora, updated_at: ahora, updated_by: uid });
     if (n !== 1) throw conflicto('LO_TIENE_OTRA_PERSONA', 'Ese producto lo acaba de tomar otra persona. Sigue con el siguiente.');
   }
