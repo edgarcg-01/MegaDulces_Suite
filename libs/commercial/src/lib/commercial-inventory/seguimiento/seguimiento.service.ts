@@ -54,6 +54,50 @@ const VISTA = 'commercial.v_inventory_count_followup';
 /** `[ICR.SEG.22]` La fila `r` es de quien la pide: libre, suya, o apartada por otra persona y ya caducada. Un parámetro: su uid. */
 const LIBRE_O_MIA = `(r.taken_by IS NULL OR r.taken_by = ?::uuid OR r.taken_at IS NULL OR r.taken_at < clock_timestamp() - make_interval(mins => CASE WHEN EXISTS (SELECT 1 FROM ${RECUENTOS} h WHERE h.parent_id = r.id AND h.list = '${LISTA_PARADA}') THEN ${CADUCA_LO_EMPEZADO_EN_MINUTOS} ELSE ${CADUCA_LA_TOMA_EN_MINUTOS} END))`;
 const LIBRO = 'analytics.v_inventory_count_book';
+/**
+ * `[ICR.SEG.23]` **Lo que el teléfono usa de cada producto, sin pasar por la vista de Prevención.**
+ *
+ * La vista recalcula la clasificación ABC de todas las sucursales en cada lectura. Medido en prod el 2026-12-28 con los
+ * 241 productos de 8 Esquinas: 780 ms contra 4 ms, y las dos dan lo mismo en los 241. Guardar un conteo la leía cuatro
+ * veces y la gente esperaba 9.6 s por el siguiente. ⛔ Repite tres columnas de la vista (los lugares y el valor de la
+ * diferencia, que ordena): `lectura-del-telefono.it.spec` compara las dos y se pone roja si una cambia sola.
+ *
+ * `filtro` es una condición sobre `r` (la tarea) y `c` (el folio).
+ */
+const datosDelTelefono = (filtro: string) => `
+  WITH tarea AS (
+    SELECT r.id, r.tenant_id, r.count_id, r.list, c.folio, c.warehouse_id, i.id AS item_id, i.product_id, i.close_class, i.close_counted_qty,
+           i.adjustment_action, i.final_qty, i.count_1, i.expected_qty, i.unit_cost
+      FROM ${RECUENTOS} r
+      JOIN commercial.inventory_counts c ON c.id = r.count_id
+      JOIN commercial.inventory_count_items i ON i.id = r.item_id AND i.count_id = r.count_id AND i.close_class IS NOT NULL
+     WHERE r.list IN ('${LISTAS_SEGUIMIENTO.join("', '")}') AND ${filtro}
+  ), capturas AS (
+    SELECT s.count_id, s.item_id, array_agg(DISTINCT b.code::text ORDER BY b.code::text) AS counted_bins
+      FROM commercial.inventory_count_scan_log s
+      JOIN tarea t ON t.count_id = s.count_id AND t.item_id = s.item_id
+      LEFT JOIN commercial.warehouse_bins b ON b.id = s.bin_id AND b.tenant_id = s.tenant_id
+     WHERE s.capture_kind = 'add' AND s.quantity > 0
+       AND NOT EXISTS (SELECT 1 FROM commercial.inventory_count_scan_log x
+                        WHERE x.tenant_id = s.tenant_id AND x.count_id = s.count_id AND x.capture_kind = 'undo' AND x.undoes_scan_uuid = s.scan_uuid)
+     GROUP BY s.count_id, s.item_id
+  ), mapa AS (
+    SELECT l.warehouse_id, l.product_id, array_agg(DISTINCT l.bin_code::text ORDER BY l.bin_code::text) AS map_bins
+      FROM commercial.v_product_bin_location l
+     WHERE (l.warehouse_id, l.product_id) IN (SELECT warehouse_id, product_id FROM tarea)
+     GROUP BY l.warehouse_id, l.product_id
+  )
+  SELECT t.id::text AS task_id, t.count_id::text AS count_id, t.folio, t.warehouse_id::text AS warehouse_id, t.list, t.item_id::text AS item_id,
+         p.sku::text AS sku, coalesce(p.description, p.nombre::text) AS product_name, m.map_bins, k.counted_bins,
+         (CASE WHEN t.close_class::text IN ('U', 'N') THEN NULL
+               ELSE round(abs(CASE WHEN t.close_counted_qty IS NOT NULL THEN t.close_counted_qty
+                                   WHEN t.close_class::text IN ('D', 'DV') THEN 0::numeric
+                                   WHEN t.adjustment_action = 'ajusta' THEN t.final_qty
+                                   ELSE t.count_1 END - coalesce(t.expected_qty, 0::numeric)) * t.unit_cost, 2) END)::float8 AS variance_value
+    FROM tarea t
+    LEFT JOIN catalog.products p ON p.id = t.product_id AND p.tenant_id = t.tenant_id
+    LEFT JOIN capturas k ON k.count_id = t.count_id AND k.item_id = t.item_id
+    LEFT JOIN mapa m ON m.warehouse_id = t.warehouse_id AND m.product_id = t.product_id`;
 const ESCALERA = 'analytics.v_kepler_unit_ladder';
 const LOTES = 'commercial.inventory_adjustment_batches';
 const VIVAS = ['pendiente', 'tomada'];
@@ -798,29 +842,29 @@ export class SeguimientoService {
    */
   private async tareasDe(trx: Knex.Transaction, uid: string): Promise<MyFollowUpTask[]> {
     const folios = (await trx.raw(
-      `SELECT DISTINCT r.count_id::text AS count_id
+      `SELECT r.count_id::text AS count_id,
+              bool_or(clock_timestamp() >= h.due_at) OR NOT bool_or(r.status IN ('pendiente', 'tomada')) AS puede_terminar
          FROM ${RECUENTOS} r
          JOIN ${SEG} h ON h.count_id = r.count_id AND h.status = 'abierta'
          JOIN commercial.inventory_counts c ON c.id = r.count_id
          LEFT JOIN identity.users u ON u.id = ?::uuid
         WHERE r.list IN ('${LISTAS_SEGUIMIENTO.join("', '")}')
-          AND (u.warehouse_id = c.warehouse_id OR r.taken_by = ?::uuid)`,
-      [uid, uid],
-    )) as { rows: { count_id: string }[] };
-    for (const f of folios.rows) await this.terminarSiToca(trx, f.count_id, uid);
-    const { rows } = await trx.raw(
-      `SELECT r.id::text AS task_id, r.count_id::text AS count_id, c.folio, w.name AS warehouse, c.warehouse_id::text AS warehouse_id,
-              r.list, v.sku, v.product_name, v.map_bins, v.counted_bins, v.variance_value::float8 AS variance_value, v.item_id::text AS item_id, h.due_at
-         FROM ${RECUENTOS} r
-         JOIN ${SEG} h ON h.count_id = r.count_id AND h.status = 'abierta'
-         JOIN commercial.inventory_counts c ON c.id = r.count_id
-         LEFT JOIN identity.users u ON u.id = ?::uuid
-         LEFT JOIN commercial.warehouses w ON w.id = c.warehouse_id
-         JOIN ${VISTA} v ON v.count_id = r.count_id AND v.followup_task_id = r.id
-        WHERE r.status IN ('pendiente', 'tomada') AND r.list IN ('${LISTAS_SEGUIMIENTO.join("', '")}')
           AND (u.warehouse_id = c.warehouse_id OR r.taken_by = ?::uuid)
-          AND NOT (?::uuid = ANY(coalesce(r.excluded_user_ids, '{}'::uuid[])))
-          AND ${LIBRE_O_MIA}`,
+        GROUP BY r.count_id`,
+      [uid, uid],
+    )) as { rows: { count_id: string; puede_terminar: boolean }[] };
+    // `[ICR.SEG.23]` Terminar la lista toma el candado del folio. Sólo cuando puede tocar: si cada lectura lo tomara, los
+    // teléfonos de la tienda harían fila para leer (medido el 2026-12-28: 5.5 s por lista con siete personas).
+    for (const f of folios.rows) if (f.puede_terminar) await this.terminarSiToca(trx, f.count_id, uid);
+    const { rows } = await trx.raw(
+      `SELECT d.*, w.name AS warehouse, h.due_at
+         FROM (${datosDelTelefono(`r.status IN ('pendiente', 'tomada')
+           AND EXISTS (SELECT 1 FROM ${SEG} a WHERE a.count_id = r.count_id AND a.status = 'abierta')
+           AND (c.warehouse_id = (SELECT u.warehouse_id FROM identity.users u WHERE u.id = ?::uuid) OR r.taken_by = ?::uuid)
+           AND NOT (?::uuid = ANY(coalesce(r.excluded_user_ids, '{}'::uuid[])))
+           AND ${LIBRE_O_MIA}`)}) d
+         JOIN ${SEG} h ON h.count_id = d.count_id::uuid AND h.status = 'abierta'
+         LEFT JOIN commercial.warehouses w ON w.id = d.warehouse_id::uuid`,
       [uid, uid, uid, uid],
     );
     const filas = rows as Record<string, unknown>[];
@@ -1097,9 +1141,10 @@ export class SeguimientoService {
       // DS19 (Edgar, 18-dic): el producto no cierra en su última ubicación del mapa; todos los completos cierran cuando
       // la persona termina el recorrido (un producto de tienda que aparece en la bodega todavía se suma).
       const ruta = await this.recorridoDe(trx, uid);
-      if (terminoElRecorrido(ruta.steps, new Set(ruta.tasks.filter((x) => x.unit_base).map((x) => x.task_id))))
-        await this.cerrarLasCompletas(trx, { uid }, uid);
-      const r = await this.respuestaDeParada(trx, uid, t, bin?.code ?? null, captura.cantidad, captura.unidad, captura.factor, false);
+      const termino = terminoElRecorrido(ruta.steps, new Set(ruta.tasks.filter((x) => x.unit_base).map((x) => x.task_id)));
+      if (termino) await this.cerrarLasCompletas(trx, { uid }, uid);
+      // Si nada cerró, la ruta que se acaba de armar sigue siendo la de ahora: no se arma dos veces.
+      const r = await this.respuestaDeParada(trx, uid, t, bin?.code ?? null, captura.cantidad, captura.unidad, captura.factor, false, termino ? undefined : ruta);
       // `[ICR.SEG.16]` Una parada no cierra el producto (DS19): sigue apartado hasta que termine el recorrido.
       this.avisar(t.count_id, t.id, r.task.status === 'hecha' ? 'hecha' : 'tomada', (await this.nombres(trx, [uid])).get(uid) ?? null);
       return r;
@@ -1108,6 +1153,7 @@ export class SeguimientoService {
 
   private async respuestaDeParada(
     trx: Knex.Transaction, uid: string, t: TareaParaContar, binCode: string | null, cantidad: number, unidad: string, factor: number, repetida: boolean,
+    rutaDeAhora?: MyFollowUpRoute,
   ): Promise<CountedFollowUpStop> {
     const tarea = (await trx(RECUENTOS).where({ id: t.id }).first('status', 'quantity')) as { status: string; quantity: string | null };
     const tarea_ = { task_id: t.id, ...(await this.ubicacionesDelProducto(trx, t)) };
@@ -1117,7 +1163,7 @@ export class SeguimientoService {
       stop: { task_id: t.id, bin_code: binCode, quantity: cantidad, unit: unidad, unit_factor: factor, repeated: repetida },
       task: { status: tarea.status, quantity: tarea.status === 'hecha' ? num(tarea.quantity) : null, pending_stops: tarea.status === 'hecha' ? [] : pendientes },
       list: fin.estado === 'terminada' ? { status: 'terminada', close_reason: fin.motivo } : { status: 'abierta', close_reason: null },
-      route: await this.conElSiguienteApartado(trx, uid, await this.recorridoDe(trx, uid)),
+      route: await this.conElSiguienteApartado(trx, uid, rutaDeAhora ?? (await this.recorridoDe(trx, uid))),
     };
   }
 
@@ -1191,7 +1237,7 @@ export class SeguimientoService {
    * con reglas distintas a las que vio la persona.
    */
   private async ubicacionesDelProducto(trx: Knex.Transaction, t: TareaParaContar): Promise<{ map_bins: string[]; counted_bins: string[] }> {
-    const f = (await trx(VISTA).where({ count_id: t.count_id, followup_task_id: t.id }).first('map_bins', 'counted_bins')) as
+    const f = (await trx.raw(datosDelTelefono('r.id = ?::uuid'), [t.id])).rows[0] as
       | { map_bins: string[] | null; counted_bins: string[] | null } | undefined;
     return { map_bins: f?.map_bins ?? [], counted_bins: f?.counted_bins ?? [] };
   }
@@ -1300,7 +1346,8 @@ export class SeguimientoService {
       if (!h || h.status !== 'abierta') throw conflicto('LISTA_TERMINADA', h?.close_reason === 'vencio_el_plazo' ? 'La lista venció: ya no se cuenta.' : 'La lista ya terminó.');
       await this.tomarLaTarea(trx, taskId, uid, t.warehouse_id);
       const mias = await this.tareasDe(trx, uid);
-      this.avisar(t.count_id, taskId, 'tomada', (await this.nombres(trx, [uid])).get(uid) ?? null);
+      // `[ICR.SEG.23]` Si ya era suyo no hay novedad. Cada aviso hace que TODOS los teléfonos vuelvan a pedir su lista.
+      if (!(t.status === 'tomada' && t.taken_by === uid)) this.avisar(t.count_id, taskId, 'tomada', (await this.nombres(trx, [uid])).get(uid) ?? null);
       return mias;
     });
   }
