@@ -3,10 +3,23 @@ import type { Knex } from 'knex';
 /** `[ICR.Z1.17]` La tabla de los escaneos con código desconocido (dato propio: la anotación de una persona). */
 export const TABLA_SIN_NOMBRE = 'commercial.inventory_count_unidentified_scans';
 
-/** Pendiente = su `scan_uuid` todavía no entró a la bitácora (lo resuelva quien lo resuelva). Alias `u`. */
-export const SQL_PENDIENTE_SIN_NOMBRE = `NOT EXISTS (
+/**
+ * Pendiente = su `scan_uuid` todavía no entró a la bitácora (lo resuelva quien lo resuelva) y `[ICR.8E.1]` el supervisor
+ * no la descartó. Se lee por `to_jsonb` para que la consulta sirva también sin la migración de 8E.1. Alias `u`.
+ */
+export const SQL_PENDIENTE_SIN_NOMBRE = `(to_jsonb(u)->>'discarded_at') IS NULL AND NOT EXISTS (
   SELECT 1 FROM commercial.inventory_count_scan_log l
    WHERE l.count_id = u.count_id AND l.scan_uuid = u.scan_uuid)`;
+
+/** `[ICR.8E.1]` El motivo con que el supervisor descartó esa captura, o `null` si no la descartó. Una consulta por índice. */
+export async function motivoDelDescarte(trx: Knex | Knex.Transaction, countId: string, scanUuid: string): Promise<string | null> {
+  const r = (await trx.raw(
+    `SELECT to_jsonb(u)->>'discard_reason' AS motivo FROM ${TABLA_SIN_NOMBRE} u
+      WHERE u.count_id = ?::uuid AND u.scan_uuid = ?::uuid AND (to_jsonb(u)->>'discarded_at') IS NOT NULL`,
+    [countId, scanUuid],
+  )) as { rows?: { motivo: string | null }[] } | null | undefined;
+  return r?.rows?.[0] ? (r.rows[0].motivo ?? 'sin motivo') : null;
+}
 
 /**
  * ⭐ `[ICR.Z1.17]` Cuántos escaneos sin nombre quedan en TODO el folio. Lo lee la compuerta.

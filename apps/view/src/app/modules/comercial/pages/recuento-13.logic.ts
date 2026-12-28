@@ -1,4 +1,6 @@
 import type { HacerRecuento13, Parada13, Siguiente13, TareaCiega13, TipoTarea13, VistoDelBarrido } from '../components/trece-mas-trece.api';
+import { decimalesDeUnidad } from '@megadulces/contracts';
+import { avisoDeLaCantidad, numeroDeLaCantidad } from '../components/cantidad-contada.logic';
 import { nombreDeUnidad } from './conteo-niveles';
 
 /**
@@ -88,17 +90,31 @@ export function pregunta(t: TareaCiega13, unidad?: string | null): string {
  * producto pasa a Prevención.
  */
 export function unidadesDeLaTarea(t: TareaCiega13 | null): { unidad: string; factor: number | null }[] {
-  const p = t?.producto;
-  const nativa = palabraDeUnidad(p?.unidad);
-  if (!p || !nativa) return [];
+  return unidadesSinRepetir(t?.producto?.unidad, t?.producto?.unidades);
+}
+
+function unidadesSinRepetir(deKepler: string | null | undefined, todas: readonly { unidad: string; factor: number | null }[] | undefined): { unidad: string; factor: number | null }[] {
+  const nativa = palabraDeUnidad(deKepler);
+  if (!nativa) return [];
   const vistas = new Set([nativa.toUpperCase()]);
-  const otras = (p.unidades ?? []).filter((u) => {
+  const otras = (todas ?? []).filter((u) => {
     const palabra = palabraDeUnidad(u.unidad)?.toUpperCase();
     if (!palabra || vistas.has(palabra) || (u.factor != null && !(u.factor > 0))) return false;
     vistas.add(palabra);
     return true;
   });
   return [{ unidad: nativa, factor: 1 }, ...otras];
+}
+
+/** `[ICR.UM.2]` Las demás unidades, para la lista de «Otra»: las que manda el servidor y no tienen ya su botón. Puro. */
+export function otrasUnidadesDeLaTarea(t: TareaCiega13 | null): { unidad: string; factor: number | null }[] {
+  const conBoton = new Set(unidadesDeLaTarea(t).map((u) => nombreDeUnidad(u.unidad)));
+  return conBoton.size ? (t?.producto?.otras_unidades ?? []).filter((u) => palabraDeUnidad(u.unidad) && !conBoton.has(nombreDeUnidad(u.unidad))) : [];
+}
+
+/** `[ICR.UM.1]` ¿La unidad en que se está recontando lleva decimales? La elegida o, sin elegir, la del producto. Puro. */
+export function recuentaConDecimales(t: TareaCiega13 | null, elegida: string | null): boolean {
+  return decimalesDeUnidad(elegida ?? t?.producto?.unidad) > 0;
 }
 
 /** Las unidades que se nombran en masculino («un paquete», «cuántos paquetes»). */
@@ -180,9 +196,15 @@ export function paradas(t: TareaCiega13): string[] {
 /**
  * La cantidad tecleada. Liberal en la FORMA (espacios, separador de miles con coma), estricta en el SIGNIFICADO:
  * entero de 0 en adelante. `2.5` no se redondea: se rechaza y se dice por qué (Postel, sin adivinar).
+ * `[ICR.UM.1]` Con `decimales` (kilos), la regla es la de Contar: hasta tres, con punto.
  */
-export function leerCantidad(texto: string | number | null | undefined): { valor: number | null; error: string | null } {
+export function leerCantidad(texto: string | number | null | undefined, decimales = false): { valor: number | null; error: string | null } {
   if (texto === null || texto === undefined || String(texto).trim() === '') return { valor: null, error: null };
+  if (decimales) {
+    const n = numeroDeLaCantidad(String(texto), true);
+    if (n !== null && n > Number.MAX_SAFE_INTEGER) return { valor: null, error: 'Ese número es demasiado grande.' };
+    return { valor: n, error: avisoDeLaCantidad(String(texto), true) };
+  }
   const limpio = String(texto).trim().replace(/\s+/g, '').replace(/,(?=\d{3}(\D|$))/g, '');
   if (!/^\d+$/.test(limpio)) return { valor: null, error: 'Escribe un número entero, de 0 en adelante.' };
   const n = Number(limpio);
@@ -270,6 +292,8 @@ export interface RespuestaGuardada {
   /** La tarea tal como se veía, para volver a mostrarla al abrir la pantalla sin red. */
   sig: Siguiente13;
   guardada_en: string;
+  /** `[ICR.8E.19]` El nombre del producto que sí está, si la respuesta es una corrección. */
+  otro?: OtroEnPantalla;
 }
 
 /** `[ICR.R4c]` La llave lleva a la persona (otra persona en el mismo teléfono no la ve ni la envía, como D37) y el folio. */
@@ -300,9 +324,45 @@ export function borrarRespuesta(uid: string, folioId: string): void {
   try { almacen()?.removeItem(llaveDeRespuesta(uid, folioId)); } catch { /* nada que borrar */ }
 }
 
+// ── `[ICR.8E.19]` «Es otro producto» ────────────────────────────────────────────────────────────────────────────────
+
+/** El producto que sí está, para decirlo en palabras (la respuesta sólo lleva su id). */
+export interface OtroEnPantalla {
+  nombre: string;
+  unidad: string | null;
+}
+
+type ConPresentaciones = { presentaciones?: readonly { unidad: string; factor: number | null; es_nativa: boolean }[] };
+
+/** Sólo al recontar un producto en un nivel: ahí se sabe qué se anotó y dónde entra el correcto. Pura. */
+export function puedeSerOtro(t: Pick<TareaCiega13, 'tipo' | 'producto' | 'nivel'> | null): boolean {
+  return t?.tipo === 'diferencia' && !!t.producto?.product_id && !!t.nivel;
+}
+
+/** Las unidades en que se cuenta el producto elegido, la suya primero; sin unidad conocida, ninguna. Pura. */
+export function unidadesDelElegido(p: ConPresentaciones | null): { unidad: string; factor: number | null }[] {
+  return unidadesSinRepetir(unidadNativa(p), p?.presentaciones?.map(({ unidad, factor }) => ({ unidad, factor })));
+}
+
+/** «¿Cuántas cajas hay de ese producto?» Pura. */
+export function preguntaDelOtro(unidad: string | null): string {
+  return `${cuantas(unidad)} hay de ese producto?`;
+}
+
+/** Lo que se va a mandar, para confirmarlo antes: un recuento enviado ya no se cambia. Pura. */
+export function correccionEnPalabras(t: TareaCiega13, otro: OtroEnPantalla, cantidad: number, unidad: string | null): { lugar: string; antes: string; cuanto: string; ahora: string } {
+  return {
+    lugar: paradas(t)[0] ?? 'este nivel',
+    antes: t.producto?.nombre || 'el producto anotado',
+    cuanto: `${cantidad.toLocaleString('es-MX')} ${nombreDeUnidad(unidad ?? otro.unidad, cantidad)}`.trim(),
+    ahora: otro.nombre,
+  };
+}
+
 /** `[ICR.R4c]` Lo que se guardó, en palabras («12 pza», «No hay», «2 productos anotados»). */
 export function textoDeLaGuardada(r: RespuestaGuardada): string {
   const d = r.dto;
+  if (d.otro_producto) return `es otro producto: ${loDelOtro(d.otro_producto, r.otro)}`;
   if (d.none_found) return 'No hay';
   if (d.vistos) return d.vistos.length ? `${d.vistos.length} ${d.vistos.length === 1 ? 'producto anotado' : 'productos anotados'}` : 'No vi nada';
   const n = d.cantidad ?? d.encontrado;
@@ -316,9 +376,10 @@ export function textoDeLaGuardada(r: RespuestaGuardada): string {
  * `[ICR.RD.M2]` Lo que se mandó, en palabras y con su lugar: «2 cajas en TE04 · nivel 3», «no había en BB02 · nivel 1»,
  * «3 productos anotados en BA09». La persona confirma lo que mandó sin volver atrás. Pura.
  */
-export function textoDeHecho(t: TareaCiega13, dto: HacerRecuento13): string {
+export function textoDeHecho(t: TareaCiega13, dto: HacerRecuento13, otro?: OtroEnPantalla | null): string {
   const lugar = paradas(t)[0] ?? null;
   const en = lugar ? ` en ${lugar}` : '';
+  if (dto.otro_producto) return `era otro producto, ${loDelOtro(dto.otro_producto, otro)}${en}`;
   if (dto.none_found) return `no había${en}`;
   if (dto.vistos) {
     const n = dto.vistos.length;
@@ -327,6 +388,11 @@ export function textoDeHecho(t: TareaCiega13, dto: HacerRecuento13): string {
   const valor = dto.cantidad ?? dto.encontrado;
   if (valor == null) return rotuloDeTarea(t.tipo);
   return `${cantidadEnPalabras(valor, dto.unidad ?? t.producto?.unidad)}${en}`;
+}
+
+/** `[ICR.8E.19]` «4 cajas de Paleta». */
+function loDelOtro(d: { cantidad: number; unidad?: string }, otro?: OtroEnPantalla | null): string {
+  return `${cantidadEnPalabras(d.cantidad, d.unidad ?? otro?.unidad)}${otro ? ` de ${otro.nombre}` : ''}`;
 }
 
 /** Por qué no le toca, dicho de los recuentos que quedan («de lo que tú contaste»), en singular y en plural. */
@@ -339,6 +405,11 @@ const POR_QUE_NO_TE_TOCA: Record<string, [string, string]> = {
   TAREA_NO_DISPONIBLE: ['que ya tomó otra persona', 'que ya tomaron otras personas'],
 };
 
+/** `[ICR.RP.1]` Hay recuentos para esta persona, pero en anaqueles donde ya no cabe: espera un lugar, no ha terminado. Pura. */
+export function esperaLugar(s: Pick<Siguiente13, 'rechazos'> | null | undefined): boolean {
+  return (s?.rechazos?.['ANAQUEL_OCUPADO'] ?? 0) > 0 && !s?.rechazos?.['CONTADOR_SIGUE_CONTANDO'];
+}
+
 /**
  * `[ICR.RD.M4]` Sin tareas, en palabras de quien recuenta: sin códigos, sin «regla 5» y sin paréntesis anidados, y con lo
  * que sigue. Se arma de los motivos que el servidor ya manda contados (`rechazos`); sin ellos, el texto del servidor.
@@ -347,6 +418,14 @@ const POR_QUE_NO_TE_TOCA: Record<string, [string, string]> = {
 export function sinTareasEnPalabras(s: Pick<Siguiente13, 'motivo' | 'rechazos' | 'racks_open'>): { titulo: string; detalle: string | null; sigue: string | null } {
   const r = s.rechazos ?? {};
   if (r['CONTADOR_SIGUE_CONTANDO']) return { titulo: 'Primero termina de contar tus anaqueles', detalle: 'Después te tocan recuentos.', sigue: null };
+  if (esperaLugar(s)) {
+    const n = r['ANAQUEL_OCUPADO'];
+    return {
+      titulo: 'Espera: los anaqueles están ocupados',
+      detalle: n === 1 ? 'Hay 1 recuento para ti, pero ahí ya hay gente trabajando.' : `Hay ${n} recuentos para ti, pero ahí ya hay gente trabajando.`,
+      sigue: 'Deja abierta esta pantalla: en cuanto se libere un lugar te llega solo.',
+    };
+  }
   // `[ICR.FL.RD2]` Con anaqueles por cerrar todavía pueden salir recuentos: decir «ya no hay, avisa que terminaste» sería falso.
   if (s.racks_open)
     return { titulo: 'Por ahora no hay recuentos para ti', detalle: 'Todavía hay anaqueles por cerrar. Cuando se cierren pueden salir más.', sigue: 'Espera un momento y toca «Buscar otra vez».' };

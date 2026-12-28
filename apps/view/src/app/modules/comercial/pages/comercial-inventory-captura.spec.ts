@@ -132,7 +132,8 @@ describe('[IC.F8][IC.F9] el arreglo de la cantidad sigue CONECTADO en las dos pa
     expect(CONTEO).toContain('<app-cantidad-contada');
     expect(CONTEO).toContain("from '../components/cantidad-contada.component'");
     expect(CONTEO).toContain('CantidadContadaComponent,');
-    expect(PIEZA).toContain('<input #campo type="text"');
+    expect(PIEZA).toContain('<input #campo type="search"'); // [ICR.FL.E3] search tampoco tiene flechas, y Chrome no pone su franja sobre el teclado
+    expect(PIEZA).not.toContain('type="number"');
     expect(PIEZA).toContain('(focus)="seleccionar()" (click)="seleccionar()"');
     expect(PIEZA).toContain('this.campo?.nativeElement.select();');
   });

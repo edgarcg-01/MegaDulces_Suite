@@ -469,7 +469,7 @@ function afirmarCantidadSegura(fuente: string, pieza: string = PIEZA) {
 describe('[ICR.Z1.3] criterios de Edgar: lector, cantidad y teclado', () => {
   it('la pantalla real', () => afirmarCantidadSegura(CONTEO));
   it('NEGATIVA — volver a poner [max] truena', () => {
-    expect(() => afirmarCantidadSegura(CONTEO, PIEZA.replace('<input #campo type="text"', '<input #campo type="text" [max]="1000000"'))).toThrow();
+    expect(() => afirmarCantidadSegura(CONTEO, PIEZA.replace('<input #campo type="search"', '<input #campo type="search" [max]="1000000"'))).toThrow();
   });
   it('NEGATIVA — si el lector deja de llegar a onQtyKey, truena', () => {
     expect(() => afirmarCantidadSegura(CONTEO.replace('(tecla)="onQtyKey($event)"', ''))).toThrow();

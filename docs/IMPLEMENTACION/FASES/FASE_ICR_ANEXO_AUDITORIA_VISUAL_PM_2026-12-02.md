@@ -246,3 +246,30 @@ Edgar, 2026-12-19: *«estas interfaces no me dicen nada. Su pantalla principal n
 **Por revisar antes de la maqueta:** la pantalla entera en cada estado (sin producto, con candidatos, sin nombre, con
 otra unidad, sin señal), en claro y oscuro, a 390 × 844 y 390 × 490, con la skill `auditoria-diseno`, para que el
 artefacto no proponga sólo lo que se vio en una captura.
+
+## Paridad entre Contar y Recontar (abierto el 2026-12-27)
+
+Edgar, 2026-12-27: *«ya van dos cosas que conteo sí lo tiene y reconteo no; evaluemos por qué tantas diferencias y
+generemos una lista para solucionarlas»*. **La causa:** Recontar nació el 2026-12-06, seis meses después de Contar, como
+otra pantalla y otro servicio. Desde entonces, de 36 cambios a Contar, 27 no tocaron Recontar: nada avisa que falta la mitad.
+
+| # | Lo que Contar tiene y Recontar no | Estado |
+|---|---|---|
+| 1 | Una persona por nivel y dos por anaquel | 🧪 `[ICR.RP.1]` |
+| 2 | Primero mi pasillo, luego el que tenga menos gente | 🧪 `[ICR.RP.1]` |
+| 3 | La pantalla no se recarga sola a media captura | 🧪 `[ICR.8E.22]` |
+| 4 | La pantalla no se apaga | 🧪 `[ICR.8E.22]` |
+| 5 | Confirmar el producto escaneándolo | 🧪 `[ICR.8E.22]`: dice si es el producto o el lugar de la tarea; si es otro, ofrece corregirlo. Es opcional |
+| 6 | Freno a un código escaneado en el campo de cantidad | 🧪 `[ICR.8E.22]`: se revisa como producto y lo que ya estaba escrito se queda |
+| 7 | El cursor regresa solo a su campo | 🧪 `[ICR.8E.22]` |
+| 8 | Leer con la cámara | 🧪 `[ICR.8E.22]`, con el escáner que ya usa el levantamiento |
+| 9 | Sumar dos unidades en una captura (bultos y kilos) | 🧪 `[ICR.8E.22]`: sólo unidades con equivalencia; viaja el total en la unidad del producto |
+| 10 | Corregir después de enviar, dejando el valor anterior | ⬜ Necesita su regla en el servidor: un recuento enviado ya decidió qué sigue |
+| 11 | Ver lo que ya hice, sin decir si coincidió | 🧪 `[ICR.8E.22]`: desde que se abrió la pantalla; al salir se borra |
+| 12 | Sonido y vibración al leer | 🧪 `[ICR.8E.22]` |
+| 13 | Guardar los rechazos de captura | ⬜ Se dicen en pantalla y lo escrito se queda; todavía no se guardan |
+| 14 | Que las dos pantallas usen las mismas piezas | 🧪 `[ICR.8E.22]` sonido y pantalla encendida (y desde antes, la cantidad). Queda la cámara: Contar tiene la suya |
+| 15 | Una prueba que truene si una tiene algo y la otra no | 🧪 `paridad-contar-recontar.spec.ts` |
+
+**Diferencias que se quedan:** en Recontar el servidor elige producto y lugar, no se te da lo que tú contaste, no se dice
+el primer conteo, y sin señal se guarda una sola respuesta.

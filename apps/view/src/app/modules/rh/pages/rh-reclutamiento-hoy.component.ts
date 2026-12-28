@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
 import { SelectModule } from 'primeng/select';
 import type { HrCandidatoFichaDto, HrCasilleroDto, HrHoyCandidatoDto, HrHoyDto, HrHoyPendienteId, HrLigaCreadaDto } from '@megadulces/contracts';
@@ -14,8 +13,9 @@ import { SidePeekComponent } from '../../../shared/components/side-peek/side-pee
 import { RhReclutamientoMarcoComponent } from '../components/rh-reclutamiento-marco.component';
 import { RhCandidatoFichaComponent } from '../components/rh-candidato-ficha.component';
 import { ReclutamientoService } from '../reclutamiento.service';
+import { FalloDePlan, GuardadoDiferido, ejecutarPlan } from '../guardado-diferido';
 import { rhError } from '../rh.service';
-import { etapaLabel, fechaHoraMx, telefono } from '../reclutamiento-formato';
+import { etapaLabel, fechaHoraMx, ligaWhatsapp, telefono } from '../reclutamiento-formato';
 import {
   HORAS_ENTREVISTA, INTENTOS_PARA_PREGUNTAR, MOTIVOS_CIERRE, TEXTO_PENDIENTE, conConfirmacion, diasParaAgendar, etapaQueAvanza, faltanParaAvanzar, planDe,
   respuestasDe, resultadoDe, sinAvanzar,
@@ -26,7 +26,7 @@ type Modo = { tipo: 'lista' } | { tipo: 'tarjeta'; p: HrHoyPendienteId } | { tip
 type Pregunta = null | 'agendar' | 'cerrar' | 'tercer' | 'minimos';
 
 /** Una respuesta ya contestada que todavía se puede deshacer (se guarda a los 5 s, o antes si se contesta otra). */
-interface PorGuardar { c: HrHoyCandidatoDto; p: HrHoyPendienteId; plan: Paso[]; resultado: string; timer: ReturnType<typeof setTimeout> }
+interface PorGuardar { c: HrHoyCandidatoDto; p: HrHoyPendienteId; plan: Paso[]; resultado: string }
 
 const ESPERA_DESHACER_MS = 5000;
 /** Tras contestar, los botones se apagan un instante: un doble clic no contesta por la persona siguiente. */
@@ -54,7 +54,8 @@ const BLOQUEO_DOBLE_CLIC_MS = 450;
     <div class="hy-page">
       <app-rh-reclutamiento-marco subtitulo="Lo que tienes que hacer hoy, en orden. Empieza por el primero.">
         <div acciones class="hy-acc">
-          <app-freshness-pill measures="fetch" [since]="leidoEn()" label="Leído" />
+          <!-- R1 · A8: la edad la dice la hora del SERVIDOR (generado_en), no la del navegador. -->
+          <app-freshness-pill measures="data" [since]="datos()?.generado_en ?? null" label="Leído" />
           <p-button icon="pi pi-refresh" label="Actualizar" severity="secondary" [outlined]="true" [loading]="loading()" (onClick)="volverAHoy()" />
         </div>
       </app-rh-reclutamiento-marco>
@@ -76,7 +77,8 @@ const BLOQUEO_DOBLE_CLIC_MS = 450;
                         <p>{{ texto(p.id).por }}</p>
                         <p class="hy-quien">{{ nombres(p.candidatos) }}</p>
                         @if (p.total > p.candidatos.length) {
-                          <p class="hy-total">{{ p.candidatos.length }} para hoy de <b>{{ p.total }}</b> en total. Mañana salen los siguientes.</p>
+                          <!-- R1 · A1: cada respuesta mueve last_activity_at, así que los siguientes salen al actualizar, no «mañana». -->
+                          <p class="hy-total">{{ p.candidatos.length }} para hoy de <b>{{ p.total }}</b>. Al terminar, «Actualizar» trae a los que siguen.</p>
                         }
                       </div>
                       <p-button [label]="'Empezar'" [severity]="primero ? 'primary' : 'secondary'" [outlined]="!primero" (onClick)="empezar(p.id)"
@@ -88,7 +90,7 @@ const BLOQUEO_DOBLE_CLIC_MS = 450;
                 <div class="hy-fin" role="status">
                   <i class="pi pi-check-circle" aria-hidden="true"></i>
                   <h2>No tienes pendientes hoy</h2>
-                  <p>Nadie nuevo sin llamar y nadie esperando respuesta. Si buscas a alguien: <a routerLink="/rh/reclutamiento">Candidatos</a>.</p>
+                  <p>Nadie por llamar, por dar seguimiento, con expediente por revisar ni con evaluación por pedir.</p>
                 </div>
               }
               <p class="hy-pie">
@@ -202,7 +204,8 @@ const BLOQUEO_DOBLE_CLIC_MS = 450;
                           <p-button label="Siguiente" icon="pi pi-arrow-right" iconPos="right" severity="secondary" (onClick)="siguienteTrasLiga()" />
                         </div>
                       </div>
-                    } @else {
+                    } @else if (gestiona()) {
+                      <!-- R1 · A2: quien sólo tiene VER no ve botones apagados; ve el aviso y «Ver ficha completa». -->
                       <p class="hy-preg">{{ pendiente() === 'expediente' ? '¿Cómo está su expediente?' : pendiente() === 'jefe' ? 'La evaluación' : '¿Cómo te fue?' }}</p>
                       <div class="hy-resp">
                         @for (r of respuestas(); track r.id) {
@@ -220,7 +223,7 @@ const BLOQUEO_DOBLE_CLIC_MS = 450;
                   <p-button label="Ver ficha completa" [text]="true" severity="secondary" (onClick)="abrirFicha(c.id)" />
                 </footer>
               </article>
-              <p class="hy-teclas"><kbd>1</kbd>–<kbd>{{ respuestas().length }}</kbd> contestar · <kbd>→</kbd> saltar · <kbd>Esc</kbd> volver a Hoy</p>
+              <p class="hy-teclas" [hidden]="!gestiona()"><kbd>1</kbd>–<kbd>{{ respuestas().length }}</kbd> contestar · <kbd>→</kbd> saltar · <kbd>Esc</kbd> volver a Hoy</p>
             </section>
           }
         }
@@ -301,7 +304,8 @@ const BLOQUEO_DOBLE_CLIC_MS = 450;
     .hy-aviso { margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); background: var(--warn-soft-bg); color: var(--warn-soft-fg); font-size: var(--fs-sm); }
     .hy-caja { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--border-color); border-radius: var(--r-sm); background: var(--surface-2); }
     .hy-caja-aviso { background: var(--warn-soft-bg); }
-    .hy-liga { width: 100%; height: 2.25rem; padding: 0 var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--r-sm); font-family: var(--font-mono); font-size: var(--fs-xs); }
+    .hy-liga { width: 100%; height: 2.25rem; padding: 0 var(--sp-2); border: 1px solid var(--border-color); border-radius: var(--r-sm); font-family: var(--font-mono); font-size: var(--fs-xs);
+      background: var(--card-bg); color: var(--text-main); }
     .hy-preg { margin: 0; font-size: var(--fs-sm); font-weight: 700; color: var(--text-muted); }
     .hy-resp { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
     .hy-r { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 3.5rem; padding: var(--sp-2) var(--sp-3); text-align: left;
@@ -318,7 +322,11 @@ const BLOQUEO_DOBLE_CLIC_MS = 450;
       border-radius: var(--r-md); background: var(--text-main); color: var(--card-bg); font-size: var(--fs-sm); box-shadow: var(--shadow-float); }
     .hy-toast button { border: 1px solid currentColor; background: none; color: inherit; border-radius: var(--r-sm); padding: var(--sp-1) var(--sp-3); font: inherit; font-weight: 700; cursor: pointer; }
     .hy-toast button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-    .hy-toast-mal { background: var(--bad-soft-bg); color: var(--bad-soft-fg); }
+    /* R1 · A5: --bad-soft-bg es translúcido y el aviso flota (fixed): debajo va un fondo sólido para que no se transparente la página. */
+    .hy-toast-mal { background: linear-gradient(var(--bad-soft-bg), var(--bad-soft-bg)), var(--card-bg); color: var(--bad-soft-fg); }
+    /* R1 · A3 y A4: en pantallas táctiles no hay teclado (sin atajos) y «Deshacer» / «Entendido» miden al menos 44 px. */
+    @media (hover: none) { .hy-teclas, .hy-r kbd { display: none; } }
+    @media (pointer: coarse) { .hy-toast button { min-height: 44px; min-width: 44px; } }
     @container (max-width: 40rem) {
       .hy-tarea { grid-template-columns: 2.75rem 1fr; }
       .hy-tarea p-button { grid-column: 1 / -1; }
@@ -338,7 +346,6 @@ export class RhReclutamientoHoyComponent implements OnInit, OnDestroy {
   readonly datos = signal<HrHoyDto | null>(null);
   readonly loading = signal(false);
   readonly error = signal<string | null>(null);
-  readonly leidoEn = signal<Date | null>(null);
   readonly modo = signal<Modo>({ tipo: 'lista' });
   readonly cola = signal<HrHoyCandidatoDto[]>([]);
   readonly pregunta = signal<Pregunta>(null);
@@ -379,7 +386,8 @@ export class RhReclutamientoHoyComponent implements OnInit, OnDestroy {
     return [...m].map(([texto, n]) => ({ texto, n }));
   });
 
-  private porGuardar: PorGuardar | null = null;
+  /** [RH.17.7] El reloj del «Deshacer», compartido con la ficha del candidato (`guardado-diferido.ts`). */
+  private readonly diferido = new GuardadoDiferido<PorGuardar>(ESPERA_DESHACER_MS);
 
   ngOnInit(): void {
     this.cargar();
@@ -391,7 +399,7 @@ export class RhReclutamientoHoyComponent implements OnInit, OnDestroy {
   /** Si hay algo contestado que todavía no se guarda, el navegador pregunta antes de cerrar la pestaña. */
   @HostListener('window:beforeunload', ['$event'])
   antesDeSalir(e: BeforeUnloadEvent): void {
-    if (this.porGuardar) { void this.guardarYa(); e.preventDefault(); e.returnValue = ''; }
+    if (this.diferido.pendiente()) { void this.guardarYa(); e.preventDefault(); e.returnValue = ''; }
   }
 
   @HostListener('document:keydown', ['$event'])
@@ -411,7 +419,7 @@ export class RhReclutamientoHoyComponent implements OnInit, OnDestroy {
   fecha(iso: string | null) { return fechaHoraMx(iso); }
   tel(t: string) { return telefono(t); }
   soloDigitos(t: string) { return t.replace(/\D/g, ''); }
-  whatsapp(t: string) { const d = this.soloDigitos(t).slice(-10); return `https://wa.me/52${d}`; }
+  whatsapp(t: string) { return ligaWhatsapp(t); }
   hechosDe(p: HrHoyPendienteId) { return this.hechos()[p].length; }
   saludo() { const h = new Date().getHours(); return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches'; }
   nombres(l: HrHoyCandidatoDto[]): string {
@@ -423,7 +431,7 @@ export class RhReclutamientoHoyComponent implements OnInit, OnDestroy {
     this.loading.set(true);
     this.error.set(null);
     this.api.hoy().subscribe({
-      next: (d) => { this.datos.set(d); this.leidoEn.set(new Date()); this.loading.set(false); },
+      next: (d) => { this.datos.set(d); this.loading.set(false); },
       error: (e) => { this.error.set(rhError(e, 'No se pudieron leer los pendientes de hoy.')); this.loading.set(false); },
     });
   }
@@ -507,10 +515,8 @@ export class RhReclutamientoHoyComponent implements OnInit, OnDestroy {
   }
 
   deshacer(): void {
-    const g = this.porGuardar;
+    const g = this.diferido.tomar();
     if (!g) return;
-    clearTimeout(g.timer);
-    this.porGuardar = null;
     this.quitarHecho(g.p, g.resultado);
     this.cola.set([g.c, ...this.cola()]);
     if (this.modo().tipo === 'fin') this.modo.set({ tipo: 'tarjeta', p: g.p });
@@ -567,8 +573,7 @@ export class RhReclutamientoHoyComponent implements OnInit, OnDestroy {
   private diferirPlan(c: HrHoyCandidatoDto, plan: Paso[], resultado: string, texto: string): void {
     void this.guardarYa();
     const p = this.pendiente();
-    const timer = setTimeout(() => void this.guardarYa(), ESPERA_DESHACER_MS);
-    this.porGuardar = { c, p, plan, resultado, timer };
+    this.diferido.programar({ c, p, plan, resultado }, () => void this.guardarYa());
     this.avanzar(c, resultado);
     this.mostrar(texto, true);
   }
@@ -592,21 +597,15 @@ export class RhReclutamientoHoyComponent implements OnInit, OnDestroy {
 
   /** Manda lo que esté por guardar. Si un paso falla, lo dice con lo que sí quedó, y la persona vuelve a su cola. */
   private async guardarYa(): Promise<void> {
-    const g = this.porGuardar;
+    const g = this.diferido.tomar();
     if (!g) return;
-    clearTimeout(g.timer);
-    this.porGuardar = null;
     if (this.aviso()?.deshacer) this.aviso.set(null);
-    let hechos = 0;
     try {
-      for (const paso of g.plan) {
-        if (paso.tipo === 'evento') await firstValueFrom(this.api.evento(g.c.id, paso.cuerpo));
-        else await firstValueFrom(this.api.moverEtapa(g.c.id, paso.stage, paso.confirm === true));
-        hechos += 1;
-      }
-    } catch (e) {
+      await ejecutarPlan(this.api, g.c.id, g.plan);
+    } catch (x) {
+      const hechos = x instanceof FalloDePlan ? x.hechos : 0;
       this.quitarHecho(g.p, g.resultado);
-      const motivo = rhError(e, 'el servidor no respondió');
+      const motivo = rhError(x instanceof FalloDePlan ? x.causa : x, 'el servidor no respondió');
       const mitad = hechos > 0 ? ' Una parte sí quedó: revisa su ficha antes de repetirlo.' : '';
       this.mostrar(`No se guardó lo de ${this.corto(g.c)}: ${motivo}.${mitad}`, false, true);
       if (hechos === 0 && this.modo().tipo !== 'lista' && this.modo().tipo !== 'fin') this.cola.set([g.c, ...this.cola()]);

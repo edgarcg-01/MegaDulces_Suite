@@ -195,9 +195,6 @@ export function arrivalDetail(res: ArrivalResult | null | undefined): string {
               spellcheck="false"
               />
             </span>
-            <button type="button" class="add-client" (click)="addCustomer()" aria-label="Agregar cliente nuevo">
-              <i class="pi pi-user-plus"></i>
-            </button>
           </div>
         }
     
@@ -223,9 +220,8 @@ export function arrivalDetail(res: ArrivalResult | null | undefined): string {
             <div class="empty">
               <i class="pi pi-sitemap"></i>
               <p>No hay clientes en tu ronda de hoy.</p>
-              <p class="hint">Agrega un cliente nuevo o pedile a tu supervisor que te asigne rutas.</p>
+              <p class="hint">Pide a tu supervisor que te asigne ruta. Si el cliente es nuevo, pasa sus datos al encargado en turno.</p>
               <div class="empty-actions">
-                <button pButton (click)="addCustomer()"><span class="p-button-icon p-button-icon-left pi pi-plus" aria-hidden="true"></span><span class="p-button-label">Agregar cliente</span></button>
                 <a pButton severity="secondary" [text]="true" routerLink="/vendor/search"><span class="p-button-icon p-button-icon-left pi pi-search" aria-hidden="true"></span><span class="p-button-label">Buscar un cliente</span></a>
               </div>
             </div>
@@ -536,8 +532,6 @@ export function arrivalDetail(res: ArrivalResult | null | undefined): string {
       .search-wrap { display: block; position: relative; flex: 1; min-width: 0; }
       .search-wrap input { width: 100%; padding-left: 2.25rem; border-radius: var(--r-pill, 999px); }
       .search-wrap i { position: absolute; left: 0.85rem; top: 50%; transform: translateY(-50%); color: var(--text-muted); }
-      .add-client { flex-shrink: 0; width: 2.9rem; height: 2.9rem; border-radius: var(--r-pill, 999px); border: none; background: var(--action); color: #fff; display: grid; place-items: center; font-size: 1.15rem; cursor: pointer; box-shadow: 0 1px 2px rgba(16,13,9,0.08); transition: transform 0.07s var(--ease, ease); }
-      .add-client:active { transform: scale(0.94); }
       .empty { text-align: center; padding: 2rem 1rem; color: var(--text-muted); }
       .empty i { font-size: 2.5rem; display: block; margin-bottom: 0.5rem; }
       .empty p { margin: 0 0 0.5rem; } .empty .hint { font-size: 0.8rem; margin-bottom: 1rem; }
@@ -1009,11 +1003,6 @@ export class VendorRouteHomeComponent implements OnInit, OnDestroy {
     const list = this.customers();
     const next = list.find((c) => !c.visited_today) || list[0];
     if (next) this.router.navigate(['/vendor/take-order', next.id], { queryParams: { mode: 'futuro' } });
-  }
-
-  /** Ronda vacía: alta de cliente nuevo (abre el form de alta en /vendor/search). */
-  addCustomer(): void {
-    this.router.navigate(['/vendor/search'], { queryParams: { new: 1 } });
   }
 
 

@@ -15,12 +15,15 @@ import { MultiSelectModule } from 'primeng/multiselect';
 import { InputTextModule } from 'primeng/inputtext';
 import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
-import { ComercialService, InventoryCount, Warehouse, AssignableUser, AbcSummary, AnaquelParaPrueba, MAX_ANAQUELES_PRUEBA } from '../comercial.service';
+import { ComercialService, InventoryAssignment, InventoryCount, Warehouse, AssignableUser, AbcSummary, AnaquelParaPrueba, MAX_ANAQUELES_PRUEBA } from '../comercial.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
 import { EMPTY, Observable, catchError, concat, forkJoin, of } from 'rxjs';
 import { toArray } from 'rxjs/operators';
 import { METODO_13_13 } from '../components/trece-mas-trece.api';
+import { cuantos } from './cuantos';
+import { PrepararSucursalComponent } from '../components/preparar-sucursal.component';
+import { PegarEquipoComponent } from '../components/pegar-equipo.component';
 import { cambiaronLosEquipos, equiposDe, equiposParaGuardar, equiposVigentes, textoDeEquipos, type EquiposPorPasillo } from './equipos-por-pasillo';
 import { cambiosDeReserva, reservadosDeBodega, reservaVigente, reservasPorPersona, textoDeReserva } from './reserva-de-bodega';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
@@ -322,7 +325,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
 @Component({
   selector: 'app-comercial-inventory-sessions',
   standalone: true,
-  imports: [RouterLink, 
+  imports: [PegarEquipoComponent, PrepararSucursalComponent, RouterLink, 
     CommonModule, FormsModule, RouterModule,
     ButtonModule, TableModule, TagModule, SelectModule, DialogModule, ToggleSwitchModule, InputNumberModule, MultiSelectModule, InputTextModule, ToastModule,
   ],
@@ -347,6 +350,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
           <!-- [IC.23] Abrir un folio exige SUPERVISAR en el backend (POST /open y /open-cycle).
                Quien sólo asigna no vería el botón fallar: no lo ve. -->
           @if (puedeSupervisar()) {
+            <button pButton [outlined]="true" severity="secondary" size="small" (click)="abrirPreparar()"><span class="p-button-icon p-button-icon-left pi pi-list-check" aria-hidden="true"></span><span class="p-button-label">Revisar una sucursal</span></button>
             <button pButton size="small" (click)="openDialog()"><span class="p-button-icon p-button-icon-left pi pi-plus" aria-hidden="true"></span><span class="p-button-label">Abrir folio</span></button>
           }
           <button pButton [text]="true" severity="secondary" size="small" (click)="load()" [loading]="loading()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Actualizar la lista</span></button>
@@ -414,7 +418,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
             </div></td>
 
             <td role="cell" data-label="Estado"><div>
-              <p-tag [value]="statusLabel(c.status)" [severity]="statusSeverity(c.status)"></p-tag>
+              <p-tag [value]="statusLabel(c.status, c.etapa_cierre)" [severity]="statusSeverity(c.status, c.etapa_cierre)"></p-tag>
               <!-- Congelado se marca SIEMPRE que el folio esté vivo, no recién a las 24 h:
                    es el dato que explica por qué el almacén no se mueve. -->
               @if (estaCongelando(c)) {
@@ -493,6 +497,8 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
                            [panelStyle]="{ maxWidth: '92vw' }"></p-multiselect>
             <small>Cualquier persona activa puede contar este folio: quien quede asignado entra
               aunque su puesto no cuente inventarios, y deja de entrar cuando el folio cierra.</small>
+            <!-- [ICR.8E.11] La lista del equipo llega en Excel o WhatsApp: se pega y dice quién no tiene cuenta. -->
+            <app-pegar-equipo [cuentas]="counterUsers()" [contadores]="selCounters()" [folio]="asignarFolio()?.folio ?? null" (agregar)="agregarContadores($event)"></app-pegar-equipo>
 
             <!-- [ICR.PB.2] La bodega reservada: de los contadores, quiénes cuentan la bodega. -->
             @if (asignarFolio()?.type === 'full') {
@@ -811,6 +817,7 @@ export function contadoresQueRecuentan(contadores: readonly string[], recontador
           @if (porQueNoAbre(); as pq) { <small class="in-porque" role="status">{{ pq }}</small> }
         </ng-template>
       </p-dialog>
+      <app-preparar-sucursal [(visible)]="preparar" [almacenes]="warehouses()" />
     </div>
   `,
   styles: [`
@@ -887,7 +894,7 @@ export class ComercialInventorySessionsComponent {
   private readonly router = inject(Router);
 
   counts = signal<InventoryCount[]>([]);
-  warehouses = signal<{ id: string; code: string; label: string }[]>([]);
+  warehouses = signal<{ id: string; code: string; label: string; nombre: string }[]>([]);
   loading = signal(false);
   opening = signal(false);
   dialogVisible = signal(false);
@@ -1084,6 +1091,9 @@ export class ComercialInventorySessionsComponent {
     agruparContadores(this.counterUsers(), this.almacenDelContexto(), this.asignarFolio()?.folio ?? null),
   );
 
+  /** `[ICR.8E.11]` Los de la lista pegada, junto a los que ya estaban. Se guarda con «Guardar», como todo el diálogo. */
+  agregarContadores(ids: string[]): void { this.selCounters.update((s) => [...new Set([...s, ...ids])]); }
+
   /** `[ICR.PB.2]` Quiénes de los contadores elegidos tienen la bodega reservada. */
   selBodega = signal<string[]>([]);
   private bodegaBase: string[] = [];
@@ -1200,21 +1210,16 @@ export class ComercialInventorySessionsComponent {
             this.counterUsers.set(cat.counters);
             this.supervisorUsers.set(cat.supervisors);
           }
-          this.selCounters.set(asignados.filter((a) => a.assignment_role === 'counter').map((a) => a.user_id));
-          this.selSupervisors.set(asignados.filter((a) => a.assignment_role === 'supervisor').map((a) => a.user_id));
-          this.selRecounters.set(asignados.filter((a) => a.assignment_role === 'recounter').map((a) => a.user_id));
-          // [ICR.PB.2] La reserva de bodega que ya existía.
-          this.bodegaBase = reservadosDeBodega(asignados);
-          this.reservasPrevias = reservasPorPersona(asignados);
+          this.tomarComoBase(asignados);
+          this.selCounters.set([...this.asignarBase.contadores]);
+          this.selSupervisors.set([...this.asignarBase.supervisores]);
+          this.selRecounters.set([...this.asignarBase.recontadores]);
           this.selBodega.set([...this.bodegaBase]);
           this.pasillosFallo.set(pasillos === null);
           this.pasillos.set(pasillos?.measured ? pasillos.aisles : []);
-          this.equiposBase = equiposDe(asignados);
           this.selEquipos.set(this.equiposBase);
           // Con equipos ya armados, se abre: lo que rige el reparto se ve sin buscarlo.
           this.equiposAbiertos.set(Object.keys(this.equiposBase).length > 0);
-          // [ICR.UI.S] Lo que había al abrir: contra eso se pregunta «¿Descartar los cambios?».
-          this.asignarBase = { contadores: [...this.selCounters()], supervisores: [...this.selSupervisors()], recontadores: [...this.selRecounters()] };
           this.asignarCargando.set(false);
         },
         // Fail-closed: si no se pudo leer lo asignado, se cierra el diálogo en vez de dejar
@@ -1225,6 +1230,38 @@ export class ComercialInventorySessionsComponent {
           this.toast.add({ severity: 'warn', summary: 'No se pudo leer quién está asignado', detail: 'Prueba de nuevo.' });
         },
       });
+  }
+
+  /** `[ICR.UI.S]` Lo que el servidor tiene ahora: contra eso se pregunta «¿Descartar los cambios?» y se sabe qué falta guardar. */
+  private tomarComoBase(asignados: InventoryAssignment[]): void {
+    const de = (papel: string) => asignados.filter((a) => a.assignment_role === papel).map((a) => a.user_id);
+    this.asignarBase = { contadores: de('counter'), supervisores: de('supervisor'), recontadores: de('recounter') };
+    // [ICR.PB.2] La reserva de bodega que ya existía.
+    this.bodegaBase = reservadosDeBodega(asignados);
+    this.reservasPrevias = reservasPorPersona(asignados);
+    this.equiposBase = equiposDe(asignados);
+  }
+
+  /**
+   * ⭐ `[ICR.8E.6]` Un error al guardar no dice qué quedó: son varios envíos y la respuesta puede perderse con el cambio ya
+   * hecho (el 2026-12-27 salió «No se guardó» con la persona ya asignada). Se le pregunta al servidor y se dice lo que hay.
+   */
+  private decirQueQuedo(c: InventoryCount, e: { error?: { message?: string } } | null): void {
+    const antes = JSON.stringify([this.asignarBase, this.bodegaBase, this.equiposBase]);
+    const motivo = e?.error?.message || 'El servidor no contestó.';
+    this.svc.inventoryListAssignments(c.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (asignados) => {
+        this.asignarGuardando.set(false);
+        this.tomarComoBase(asignados);
+        if (!this.hayCambiosDeAsignar()) return this.asignacionGuardada(c);
+        const cambio = antes !== JSON.stringify([this.asignarBase, this.bodegaBase, this.equiposBase]);
+        this.toast.add({ severity: 'warn', summary: cambio ? 'Se guardó sólo una parte' : 'No se guardó', detail: cambio ? `${motivo} Toca «Guardar» para completar lo que falta.` : motivo });
+      },
+      error: () => {
+        this.asignarGuardando.set(false);
+        this.toast.add({ severity: 'warn', summary: 'No sabemos si se guardó', detail: `${motivo} Cierra y vuelve a abrir «Asignar» para ver quién quedó.` });
+      },
+    });
   }
 
   /** `[ICR.Z1.29]` El capitán del folio en «Asignar». */
@@ -1258,12 +1295,15 @@ export class ComercialInventorySessionsComponent {
   /** `[ICR.UI.S]` X, Esc o Cancelar en «Asignar»: con cambios sin guardar pregunta; con la pregunta a la vista, la retira. */
   pedirCerrarAsignar(): void {
     if (this.confirmarDescarteAsignar()) { this.confirmarDescarteAsignar.set(false); return; }
-    const cambios = !this.asignarCargando() && (
-      hayCambiosAlAsignar(this.asignarBase, { contadores: this.selCounters(), supervisores: this.selSupervisors(), recontadores: this.selRecounters() })
-      || cambiosDeReserva(this.bodegaBase, this.selBodega(), this.selCounters(), this.reservasPrevias).length > 0
-      || this.cambioDeEquipos());
-    if (cambios) this.confirmarDescarteAsignar.set(true);
+    if (!this.asignarCargando() && this.hayCambiosDeAsignar()) this.confirmarDescarteAsignar.set(true);
     else this.asignarVisible.set(false);
+  }
+
+  /** Lo elegido en el diálogo no es lo que el servidor tiene. */
+  private hayCambiosDeAsignar(): boolean {
+    return hayCambiosAlAsignar(this.asignarBase, { contadores: this.selCounters(), supervisores: this.selSupervisors(), recontadores: this.selRecounters() })
+      || cambiosDeReserva(this.bodegaBase, this.selBodega(), this.selCounters(), this.reservasPrevias).length > 0
+      || this.cambioDeEquipos();
   }
 
   descartarAsignar(): void {
@@ -1282,7 +1322,7 @@ export class ComercialInventorySessionsComponent {
     const trece = c.method === METODO_13_13;
     const choque = trece ? contadoresQueRecuentan(this.selCounters(), this.selRecounters()) : [];
     if (choque.length) {
-      this.toast.add({ severity: 'warn', summary: 'No se guardó', detail: `${choque.length} persona(s) están en Contadores y en Recontadores de fuera: nadie puede contar y recontar el mismo folio.` });
+      this.toast.add({ severity: 'warn', summary: 'No se guardó', detail: `${cuantos(choque.length, 'persona está', 'personas están')} en Contadores y en Recontadores de fuera: nadie puede contar y recontar el mismo folio.` });
       return;
     }
     this.asignarGuardando.set(true);
@@ -1307,29 +1347,28 @@ export class ComercialInventorySessionsComponent {
     const conReservas: Observable<unknown> = reservas.length
       ? concat(pasos, ...reservas.map((r) => this.svc.inventorySetReservation(c.id, r.user_id, r.classes))).pipe(toArray())
       : pasos;
-    const enBodega = this.bodegaVigente().length;
     // `[ICR.PB.8]` Los pasillos, al final y sólo si cambiaron: el servidor pide que cada quien ya sea contador.
     const conEquipos: Observable<unknown> = this.cambioDeEquipos()
       ? concat(conReservas, this.svc.inventorySetCounterAisles(c.id, equiposParaGuardar(this.selEquipos(), this.selCounters()))).pipe(toArray())
       : conReservas;
-    const conPasillo = this.conEquipo();
     conEquipos
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: () => {
-          this.asignarGuardando.set(false);
-          this.asignarVisible.set(false);
-          this.toast.add({
-            severity: 'success',
-            summary: `Folio ${c.folio}`,
-            detail: `${this.selCounters().length} contador(es), ${this.selSupervisors().length} supervisor(es)${trece ? `, ${this.selRecounters().length} recontador(es)` : ''}${enBodega ? `, bodega reservada a ${enBodega}` : ''}${conPasillo ? `, ${conPasillo} pasillo(s) con equipo` : ''}`,
-          });
-        },
-        error: (e) => {
-          this.asignarGuardando.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se guardó', detail: e?.error?.message || 'Error' });
-        },
+        next: () => this.asignacionGuardada(c),
+        error: (e) => this.decirQueQuedo(c, e),
       });
+  }
+
+  private asignacionGuardada(c: InventoryCount): void {
+    const enBodega = this.bodegaVigente().length;
+    const conPasillo = this.conEquipo();
+    this.asignarGuardando.set(false);
+    this.asignarVisible.set(false);
+    this.toast.add({
+      severity: 'success',
+      summary: `Folio ${c.folio}`,
+      detail: `${cuantos(this.selCounters().length, 'contador', 'contadores')}, ${cuantos(this.selSupervisors().length, 'supervisor', 'supervisores')}${c.method === METODO_13_13 && this.selRecounters().length ? `, ${cuantos(this.selRecounters().length, 'recontador', 'recontadores')} de fuera` : ''}${enBodega ? `, bodega reservada a ${enBodega}` : ''}${conPasillo ? `, ${cuantos(conPasillo, 'pasillo', 'pasillos')} con equipo` : ''}`,
+    });
   }
 
   load() {
@@ -1349,14 +1388,24 @@ export class ComercialInventorySessionsComponent {
       });
   }
 
+  /** `[ICR.8E.24]` «¿Está lista para contarse?»: se abre el día anterior al inventario. */
+  readonly preparar = signal(false);
+  abrirPreparar(): void {
+    this.cargarAlmacenes();
+    this.preparar.set(true);
+  }
+
+  private cargarAlmacenes(): void {
+    if (this.warehouses().length) return;
+    this.svc.listWarehouses()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (ws: Warehouse[]) => this.warehouses.set(ws.map((w) => ({ id: w.id, code: w.code, label: `${w.code} · ${w.name}`, nombre: w.name }))),
+      });
+  }
+
   openDialog() {
-    if (!this.warehouses().length) {
-      this.svc.listWarehouses()
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          next: (ws: Warehouse[]) => this.warehouses.set(ws.map((w) => ({ id: w.id, code: w.code, label: `${w.code} · ${w.name}` }))),
-        });
-    }
+    this.cargarAlmacenes();
     if (this.canAssign()) this.cargarPersonas();
     this.selCounters.set([]);
     this.selSupervisors.set([]);
@@ -1666,15 +1715,17 @@ export class ComercialInventorySessionsComponent {
     return conPrefijo ? `hace ${txt}` : txt;
   }
 
-  statusLabel(s: string): string {
+  /** `[ICR.8E.33]` Un folio cerrado dice si a Prevención todavía le falta: «Reconciliado» no es «terminado». */
+  statusLabel(s: string, etapa?: 'parcial' | 'finalizado' | 'vencido' | null): string {
+    if (s === 'reconciled' && etapa) return { parcial: 'Cierre parcial', finalizado: 'Finalizado', vencido: 'Prevención atrasada' }[etapa];
     return {
       open: 'Preconteo', counting: 'Contando', review: 'Revisión',
       ready_to_reconcile: 'Por reconciliar', reconciled: 'Reconciliado', cancelled: 'Cancelado',
     }[s] || s;
   }
 
-  statusSeverity(s: string): 'success' | 'info' | 'warn' | 'danger' | 'secondary' {
-    if (s === 'reconciled') return 'success';
+  statusSeverity(s: string, etapa?: 'parcial' | 'finalizado' | 'vencido' | null): 'success' | 'info' | 'warn' | 'danger' | 'secondary' {
+    if (s === 'reconciled') return etapa === 'parcial' || etapa === 'vencido' ? 'warn' : 'success';
     if (s === 'cancelled') return 'secondary';
     if (s === 'review' || s === 'ready_to_reconcile') return 'warn';
     return 'info';

@@ -13,7 +13,7 @@
  * La base es la unidad del teórico (`kdil`), así que `cantidad × factor` se compara contra él.
  */
 
-import { esGramajeDeKepler } from '@megadulces/contracts';
+import { decimalesDeUnidad, esGramajeDeKepler } from '@megadulces/contracts';
 
 /** De dónde salió un factor que se puede usar sin preguntarle a nadie. */
 export const ORIGENES_DE_PRESENTACION = ['verificado_en_conteo', 'verificado_por_compras', 'erp_resuelto'] as const;
@@ -235,13 +235,14 @@ export function claseDePesoDeLaFicha(basesPorSucursal: readonly (string | null)[
 export const FRACCION_EN_UNIDAD_ENTERA = 'FRACCION_EN_UNIDAD_ENTERA';
 
 /**
- * ¿Vale esta cantidad en esta unidad? Sólo el **kilo** admite decimales (0.5 kg, 1.25 kg); una caja,
+ * ¿Vale esta cantidad en esta unidad? Qué unidad lleva decimales lo dice la tabla del contrato (`[ICR.UM.1]`,
+ * `UNIDADES_DE_MEDIDA`): hoy sólo el **kilo** (0.5 kg, 1.25 kg); una caja,
  * un paquete o una pieza se cuentan enteros — «2.5 cajas» es una caja abierta, y se captura como
  * cajas + piezas (captura mixta). `null` = vale; si no, el código. Puro.
  */
 export function cantidadInvalida(unidad: string | null, cantidad: number): string | null {
   if (typeof cantidad !== 'number' || !Number.isFinite(cantidad) || cantidad < 0) return 'CANTIDAD_INVALIDA';
-  if (!Number.isInteger(cantidad) && !esUnidadKilo(unidad)) return FRACCION_EN_UNIDAD_ENTERA;
+  if (!Number.isInteger(cantidad) && decimalesDeUnidad(unidad) === 0) return FRACCION_EN_UNIDAD_ENTERA;
   return null;
 }
 

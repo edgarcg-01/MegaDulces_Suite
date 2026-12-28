@@ -21,7 +21,7 @@ import { InventoryMonitorGateway } from './inventory-monitor.gateway';
 // `[ICR.Z1.3]` El nivel de la captura: se valida contra el rack de la persona (agente H).
 import { horaDelTelefono, laColaTeDioElAnaquel, LO_CUENTA_OTRO, registrarLoCuentaOtro, validarNivelDeLaCaptura } from './niveles-del-rack';
 // `[ICR.Z1.16]` Ayuda por niveles: en un anaquel partido, cada nivel tiene un solo dueño (agente L).
-import { ayudaPorNivelesLista, nivelEsDeOtro, rechazoNivelDeOtro } from './inventory-level-help.service';
+import { anotadaAntesDelCambio, ayudaPorNivelesLista, nivelEsDeOtro, rechazoNivelDeOtro } from './inventory-level-help.service';
 // `[ICR.UI.1]` El acta de cobertura (sin dependencias: la compuerta importa de este servicio).
 import { actaDeCoberturaFirmada } from './compuerta/acta';
 import { aplicarEncontrados } from './mapa-del-conteo';
@@ -57,16 +57,19 @@ import {
 import { resolverDefinicion, type RespuestaDefinicion } from '@megadulces/contracts';
 import { CODIGO_FOLIO_DE_PRUEBA } from '@megadulces/contracts';
 import { anaquelesSinCerrar, leerAnaquelesParaPrueba, leerProductosDeLosRacks, leerRacksElegidos } from './folio-de-prueba.sql';
-import { MENSAJE_SIN_CAPITAN, motivoParaNoSerCapitan, type CapitanDelFolio } from './capitan-del-folio';
+import {
+  CAPITAN_NO_CUENTA, capitanEntraAContar, MENSAJE_SIN_CAPITAN, mensajeCapitanACuenta, mensajeContadorACapitan, motivoParaNoSerCapitan,
+  type CapitanDelFolio,
+} from './capitan-del-folio';
 // `[ICR.Z1.8]` La causa que investiga abre su expediente con la MISMA función que `fromCount`.
 import { abrirExpedientesDeRenglones } from './inventory-investigation.service';
 import { capturasVivasConNivel } from './niveles-del-rack';
 // `[ICR.Z1.17]` El código escaneado va a la bitácora (códigos cruzados).
-import { codigoEscaneadoParaLaBitacora } from './sin-nombre/sin-nombre.sql';
-import { cantidadInvalida, derivarFactorDelTotal, factorGuardable, MOTIVO_DE_UNIDAD, resumirVueltas, unidadCanonica, unidadesPendientes } from './presentaciones/presentaciones';
+import { codigoEscaneadoParaLaBitacora, motivoDelDescarte } from './sin-nombre/sin-nombre.sql';
+import { cantidadInvalida, FRACCION_EN_UNIDAD_ENTERA, derivarFactorDelTotal, factorGuardable, MOTIVO_DE_UNIDAD, resumirVueltas, unidadCanonica, unidadesPendientes } from './presentaciones/presentaciones';
 import { capturasDelRenglon, noAplica, registrarPresentacionVerificada, type ResultadoDePresentacion } from './presentaciones/presentaciones.lectura';
 // `[ICR.Z0.3]` + `[ICR.Z1.4]` El factor VERIFICADO antes que cualquier relleno, y la captura mixta (agente N2; enganche del agente L).
-import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type ResolucionDelFactor } from './presentaciones/presentaciones';
+import { expresarCapturaMixta, type CapturaMixta, type FactorVerificado, type ParteDelDesglose, type ResolucionDelFactor } from './presentaciones/presentaciones';
 import { factorVerificadoSiHayEscalera, hayColumnaDeDesglose } from './presentaciones/presentaciones.lectura';
 import { rotuloDeKepler } from '@megadulces/contracts';
 import { fichaDeLaSucursal, unidadesDelProducto } from './catalogo-del-telefono';
@@ -88,6 +91,7 @@ import {
   TIPO_INVENTARIO_REAL, type EstadoDeLaSucursal,
 } from './inventario-real';
 import { cancelarRecuentosVivos, MOTIVO_FOLIO_CANCELADO, MOTIVO_FOLIO_CERRADO, reconciliar13 } from './trece-mas-trece/reconciliador';
+import { etapaDe } from './trece-mas-trece/etapa-del-cierre';
 
 /**
  * El mismo escaneo (mismo `scan_uuid`) llegó otra vez: no se aplica. `[ICR.Z1.17]` dice a qué producto
@@ -101,6 +105,41 @@ export interface CapturaRepetida {
   quantity: number;
   product_id: string | null;
   product_name: string | null;
+}
+
+/** Lo que `submitCount` responde al aplicar una captura. ⛔ Conteo ciego: aquí nunca va lo que dice Kepler. */
+export interface CapturaAplicada {
+  ok: boolean;
+  item_id: string;
+  slot: string;
+  scan_uuid: string | null;
+  capture_uuid: string;
+  aisle_id: string | null;
+  aisle_code: string | null;
+  bin_id: string | null;
+  partes: { completa: boolean; base_total: number; desglose: ParteDelDesglose[]; pendientes: string[] } | null;
+  factor_origen: string | null;
+  capture_mode: 'first' | 'correction' | 'summed' | 'added';
+  capture_kind: 'replace' | 'add';
+  none_found: boolean;
+  previous_own_qty: number | null;
+  own_total: number | null;
+  own_parts: number[];
+  other_captures: { aisle_id: string | null; aisle_code: string | null; counted_by: string | null; counted_by_name: string | null; counted_at: string | Date }[];
+  product_id: string | null;
+  sku: string | null;
+  product_name: string | null;
+  location: string | null;
+  quantity: number;
+  unit: string | null;
+  unit_factor: number | null;
+  unit_factor_declarado: boolean;
+  conversion_pendiente: boolean;
+  quantity_native: number;
+  units_available: UnidadDeConteo[];
+  scanned_unit: string | null;
+  scanned_unit_factor: number | null;
+  scanned_code_is_native: boolean | null;
 }
 
 /**
@@ -513,6 +552,8 @@ export interface OpenCycleCountDto {
 export const TOPE_CANTIDAD_CONTADA = 1_000_000;
 
 export interface SubmitCountDto {
+  /** `[ICR.8E.2]` Sólo pregunta qué pasó con `scan_uuid`: no registra nada (lo atiende el controlador). */
+  solo_consulta?: boolean;
   product_id?: string;
   barcode?: string;
   quantity: number;
@@ -1995,7 +2036,24 @@ export class InventoryCountService {
   // ─────────────────────────────────────────────────────────────────────────
   // Conteo CIEGO. (CONTAR) — nunca devuelve expected_qty.
   // ─────────────────────────────────────────────────────────────────────────
-  async submitCount(countId: string, dto: SubmitCountDto) {
+  /**
+   * `[ICR.8E.19]` Este mismo servicio, escribiendo DENTRO de la transacción de quien llama: la captura queda con lo demás
+   * o no queda. Lo que va después de confirmar (el aviso en vivo y la calificación del doble conteo) no corre aquí: la
+   * transacción sigue abierta. Quien llama ya tiene su contexto de tenant.
+   */
+  enLaTransaccion(trx: Knex.Transaction): Pick<InventoryCountService, 'submitCount'> {
+    return Object.assign(Object.create(this) as InventoryCountService, {
+      tk: { run: <T>(fn: (t: Knex.Transaction) => Promise<T>) => fn(trx) },
+      emitMonitor: () => undefined,
+      calificarRenglonSiQuedoCompleto: async () => undefined,
+    });
+  }
+
+  /**
+   * `[ICR.8E.1]` `porSupervisor`: la captura ya la había rechazado el servidor y el supervisor decidió que entre. Entra a
+   * nombre de quien contó aunque ya no esté en el equipo o su nivel sea hoy de otra persona. Las demás reglas no cambian.
+   */
+  async submitCount(countId: string, dto: SubmitCountDto, opts: { porSupervisor?: boolean } = {}): Promise<CapturaRepetida | CapturaAplicada> {
     if (!UUID.test(countId)) throw new BadRequestException('count_id inválido');
     // ⭐ `[ICR.Z1.14]` Deshacer no trae cantidad ni producto: es otra intención, por su propia puerta.
     // El contrato de lo que devuelve deshacer está en `deshacerCaptura`; `never` deja intacto el de capturar.
@@ -2070,6 +2128,13 @@ export class InventoryCountService {
         }
       }
 
+      // ⛔ `[ICR.8E.1]` Lo que el supervisor descartó no entra después porque el teléfono lo reenvíe.
+      if (dto.scan_uuid) {
+        const descartada = await motivoDelDescarte(trx, countId, dto.scan_uuid);
+        if (descartada)
+          throw new ConflictException(cuerpoConCodigo(409, 'Conflict', `Esta captura se descartó: ${descartada}`, 'CAPTURA_DESCARTADA'));
+      }
+
       // ⭐ `[ICR.PB.4]` En preconteo se captura, pero sólo en un nivel de la reserva de quien captura.
       const precontando = enPreconteo(count);
       if (!precontando && count.status !== 'counting' && count.status !== 'review')
@@ -2111,7 +2176,7 @@ export class InventoryCountService {
         .where({ count_id: countId, assignment_role: 'counter' })
         .select('user_id', 'aisle_id');
       // ⛔ `[ICR.13+13.E14]` En un 13+13 sin contadores nadie captura: no hay «modo abierto».
-      if ((counters.length || es1313(count)) && !counters.some((a) => a.user_id === uid)) {
+      if (!opts.porSupervisor && (counters.length || es1313(count)) && !counters.some((a) => a.user_id === uid)) {
         throw new ForbiddenException(
           'No estás asignado como contador de este folio.',
         );
@@ -2534,6 +2599,10 @@ export class InventoryCountService {
         factorUsado = m.completa ? 1 : null;
         origenDelFactor = 'captura_mixta';
       }
+      // ⭐ `[ICR.UM.1]` La misma regla que la mixta y que la pantalla: una fracción sólo entra en una unidad que se mide. Hasta
+      // hoy «2.5 cajas» lo frenaba sólo el teléfono. Sin unidad conocida no se adivina: pasa como antes.
+      if (!partes?.length && unidadUsada && cantidadInvalida(unidadUsada, Math.abs(dto.quantity)) === FRACCION_EN_UNIDAD_ENTERA)
+        throw new BadRequestException(cuerpoConCodigo(400, 'Bad Request', `${dto.quantity} ${unidadUsada}: sólo los kilos llevan decimales. Anota las completas y lo suelto en otra unidad.`, FRACCION_EN_UNIDAD_ENTERA));
       // ⛔ Un factor declarado absurdo multiplica el error, así que tiene su tope — el mismo
       // razonamiento que `[ICR.M14]` para la cantidad.
       if (unidadDeclarada && factorUsado !== null && factorUsado > 10_000)
@@ -2664,14 +2733,15 @@ export class InventoryCountService {
       // ⛔ `[ICR.Z1.3]` La captura con nivel cae en el rack de la persona (o el rack sale del nivel).
       if (nivelPedido) {
         aisleDeLaCaptura = await validarNivelDeLaCaptura(trx, {
-          countId, warehouseId: count.warehouse_id, binId: nivelPedido, aisleId: aisleDeLaCaptura, slot, uid,
+          countId, warehouseId: count.warehouse_id, binId: nivelPedido, aisleId: aisleDeLaCaptura, slot, uid, porSupervisor: opts.porSupervisor,
         });
         // ⛔ `[ICR.Z1.16]` En un anaquel partido cada nivel tiene UN dueño: el nivel de otra persona
         // no se captura (409 `NIVEL_DE_OTRO`; la pantalla dice «Ese nivel lo cuenta Pedro»).
         const vueltaDeCola = slot === 'count_1' ? 1 : slot === 'count_2' ? 2 : null;
-        if (vueltaDeCola && aisleDeLaCaptura && (await ayudaPorNivelesLista(trx))) {
+        if (!opts.porSupervisor && vueltaDeCola && aisleDeLaCaptura && (await ayudaPorNivelesLista(trx))) {
           const dueno = await nivelEsDeOtro(trx, { countId, aisleId: aisleDeLaCaptura, binId: nivelPedido, pass: vueltaDeCola, uid });
-          if (dueno) throw rechazoNivelDeOtro({ binId: nivelPedido, aisleId: aisleDeLaCaptura, pass: vueltaDeCola, dueno });
+          // ⭐ `[ICR.8E.4]` Lo anotado ANTES de que el nivel pasara a otra persona es trabajo bueno y entra.
+          if (dueno && !anotadaAntesDelCambio(dto.captured_at, dueno.desde)) throw rechazoNivelDeOtro({ binId: nivelPedido, aisleId: aisleDeLaCaptura, pass: vueltaDeCola, dueno });
         }
       }
 
@@ -4726,8 +4796,11 @@ ${cal.nota}` : cal.nota } : {}),
                 COALESCE(prog.items_total, 0)     AS items_total,
                 COALESCE(prog.items_counted, 0)   AS items_counted,
                 COALESCE(prog.items_counted_2, 0) AS items_counted_2,
-                prog.last_count_at
+                prog.last_count_at,
+                -- [ICR.8E.33] La lista de Prevención: dice si el cierre es parcial o el inventario ya se finalizó.
+                seg.status AS seg_status, seg.close_reason AS seg_close_reason, (clock_timestamp() >= seg.due_at) AS seg_vencio
            FROM f
+           LEFT JOIN commercial.inventory_count_followups seg ON seg.count_id = f.id
            LEFT JOIN commercial.warehouses w ON w.id = f.warehouse_id
            LEFT JOIN LATERAL (
              SELECT COUNT(*)::int AS items_total,
@@ -4740,7 +4813,12 @@ ${cal.nota}` : cal.nota } : {}),
           ORDER BY f.created_at DESC`,
         [warehouseId || null, warehouseId || null],
       );
-      return rows;
+      return rows.map(({ seg_status, seg_close_reason, seg_vencio, ...r }: Record<string, unknown>) => ({
+        ...r,
+        etapa_cierre: r['status'] === 'reconciled' && seg_status
+          ? etapaDe({ status: String(seg_status), close_reason: seg_close_reason == null ? null : String(seg_close_reason), vencio: seg_vencio === true })
+          : null,
+      }));
     });
   }
 
@@ -4909,6 +4987,16 @@ ${cal.nota}` : cal.nota } : {}),
       const motivo = motivoParaNoSerCapitan({ status: String(count.status) }, persona ?? null);
       if (motivo === 'folio_cerrado') throw new ConflictException(MENSAJE_SIN_CAPITAN[motivo]);
       if (motivo || !persona) throw new NotFoundException(MENSAJE_SIN_CAPITAN[motivo ?? 'persona_no_existe']);
+      // ⛔ `[ICR.8E.7]` Quien cuenta no puede ser el capitán: no vería el panel ni podría firmar.
+      const cuenta = await trx('commercial.inventory_count_assignments')
+        .where({ count_id: countId, user_id: userId })
+        .whereIn('assignment_role', ['counter', 'recounter'])
+        .first('user_id');
+      if (cuenta)
+        throw new ConflictException({
+          statusCode: 409, error: 'Conflict', code: CAPITAN_NO_CUENTA,
+          message: mensajeContadorACapitan(persona.nombre || persona.username),
+        });
       const quien = this.tenantCtx.get()?.username || this.userId() || 'sin usuario';
       await trx('commercial.inventory_counts')
         .where({ id: countId })
@@ -5063,6 +5151,22 @@ ${cal.nota}` : cal.nota } : {}),
           throw new BadRequestException(
             `${fuera.length} de los ${ids.length} seleccionados no es una cuenta de persona activa.`,
           );
+      }
+
+      // ⛔ `[ICR.8E.7]` Al capitán no se le agrega a contar: perdería el panel. Quien ya estaba en la lista no se bloquea
+      //    (hay que poder guardar los demás cambios, y quitarlo).
+      const capitanId = (count.captain_user_id as string | null | undefined) ?? null;
+      if ((role === 'counter' || role === 'recounter') && capitanEntraAContar(capitanId, ids)) {
+        const ya = await trx('commercial.inventory_count_assignments')
+          .where({ count_id: countId, assignment_role: role, user_id: capitanId })
+          .first('user_id');
+        if (!ya) {
+          const p = (await trx('identity.users').where({ id: capitanId }).first('nombre', 'username')) as { nombre: string | null; username: string } | undefined;
+          throw new ConflictException({
+            statusCode: 409, error: 'Conflict', code: CAPITAN_NO_CUENTA,
+            message: mensajeCapitanACuenta(p?.nombre || p?.username || 'Esa persona'),
+          });
+        }
       }
 
       /*

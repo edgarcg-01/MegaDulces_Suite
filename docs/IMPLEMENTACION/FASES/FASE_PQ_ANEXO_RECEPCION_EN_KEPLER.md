@@ -1375,7 +1375,7 @@ documentos; nivel B):
 | # | Decisión | Estado |
 |---|---|---|
 | **DR11** | CEDIS es el canario de la recepción por escaneo (DR4 sigue siendo la 08 para el vale) | ✅ pedido de Edgar, 2026-12-15 |
-| **DR12** | Exactamente 10 cajas: se escanean (recomendación) o se teclean | ✅ Edgar, 2026-12-15: se escanean |
+| **DR12** | Exactamente 10 cajas: se escanean (recomendación) o se teclean | ✅ Edgar, 2026-12-15: se escanean. ⚠️ **Cambiada por Edgar el 2026-12-26** (lista de Padre Hidalgo, punto 11): el total se teclea siempre, sean cuantas sean las cajas |
 | **DR13** | Conteo ciego al teclear: no se muestra lo pedido (recomendación: sí) | ✅ Edgar, 2026-12-15: conteo ciego |
 | **DR14** | Quién da de alta el código en Kepler: Compras a mano (recomendación, para el canario) o la Suite escribe la casilla | ⬜ |
 | **DR15** | Qué caducidad va en la cabecera de la orden de entrada: la más próxima del documento (recomendación) | ✅ Edgar, 2026-12-16: la más próxima. ⚠️ La columna de `kdm1` que la guarda está **NO MEDIDA** (ficha de E4) |

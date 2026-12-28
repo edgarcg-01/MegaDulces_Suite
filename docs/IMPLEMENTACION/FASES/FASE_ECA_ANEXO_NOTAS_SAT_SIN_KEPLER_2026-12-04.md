@@ -1176,3 +1176,32 @@ los trae) y las fechas vacías (`1800-01-01 00:00:00` en 262 y `06:36:36` en 123
   fila. `eca11_nota_sat.sql` lo deja escrito. Además,
   el escritor del pago toma el nombre del acreedor del último documento: tras un cambio de nombre en el catálogo
   escribiría el viejo (medido para la nota; para el pago, sin medir).
+
+### 8.16 La nota también resta los cargos sin IVA del acreedor (2026-12-28, prod sólo lectura)
+
+Salió al mirar `[PGP.265]` D8 en gastos reales ([`AUD-DAT.48`](../AUDITORIA_BASE_INICIAL.md)). En un acreedor de la 01
+cuyo único gasto del mes lo escribió la Suite con D8, el acumulado de cargos sin IVA de diciembre (`kdxg` `c22`) quedó por
+debajo de ese gasto. La diferencia es, al centavo, una `X-D-55` **capturada a mano** el mismo mes y aplicada a ese gasto:
+
+- subió el abono del mes (`c46`) con su total, como mide §8.15 punto 1;
+- y **además restó de `c22` su importe sin IVA** (`kdxe.c11 − c13` de la nota).
+
+O sea que `c11`–`c22` es un neto: los cargos sin IVA del mes menos las notas de crédito sin IVA. **Medido en un solo caso.**
+
+**Lo que toca al escritor de R0** ([`kepler-nota-sink.adapter.ts`](../../../libs/finance/src/lib/creditor-statements/kepler-nota-sink.adapter.ts)):
+llama a `sumarAcumuladoAcreedor` con el abono y sin `ademas`, así que no resta esa columna. Encendido tal cual, dejaría el
+acumulado **alto** frente a lo que hace Kepler: el mismo hueco de `AUD-DAT.48`, al revés.
+
+**Por qué el ensayo de §8.15 no lo vio** (leído en el código, no medido):
+[`eca11-ensayo-local.js`](../../../database/scripts/eca11-ensayo-local.js) arma el `kdxg` de antes de la nota quitándole
+sólo el abono. Lo que Kepler restó de `c11`–`c22` se queda en ese estado previo, y la comparación columna por columna sale
+igual aunque la Suite no lo reste.
+
+**Antes de R1 — propuesta de Francisco; la valida Edgar:**
+1. Medir en el ODS de las 9, sólo lectura, si **toda** `X-D-55` capturada a mano resta su importe sin IVA de `c10 + mes`,
+   y de qué mes: el de la nota o el de la factura que rebaja (en el caso medido, los dos eran diciembre).
+2. Si se confirma, que el escritor lo reste en la misma sentencia que el abono (como el gasto con D8, con `ademas`), y que
+   el ensayo arme el estado previo devolviendo también esa columna.
+3. Repetir el ensayo de §8.15 con eso.
+
+**NO MEDIDO:** las demás notas; una nota con IVA en cero; qué hace Kepler si la columna queda en negativo.

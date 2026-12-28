@@ -165,3 +165,70 @@ export function esGramajeDeKepler(u: unknown): boolean {
   const s = rotuloDeKepler(u);
   return !!s && /^[\d.]+(KG|G|GR)?$/.test(s);
 }
+
+// ──────────────────────────────────────────────────────────────────────────────────────────
+// `[ICR.UM.1]` QUÉ TIPO DE NÚMERO LLEVA CADA UNIDAD — una sola tabla para el servidor y las pantallas
+// ──────────────────────────────────────────────────────────────────────────────────────────
+
+/** Los decimales de una cantidad que se mide: los que guardan las columnas (`numeric(_, 3)`), o sea gramos. */
+export const DECIMALES_DE_LO_QUE_SE_MIDE = 3;
+
+/** Una unidad de Kepler: cómo se nombra, qué número lleva y si se ofrece para contar. */
+export interface UnidadDeMedida {
+  /** El rótulo de Kepler. */
+  codigo: string;
+  singular: string;
+  plural: string;
+  /** `entero`: se cuenta (cajas, piezas). `decimal`: se mide (kilos), con hasta `decimales` decimales. */
+  tipo: 'entero' | 'decimal';
+  decimales: 0 | typeof DECIMALES_DE_LO_QUE_SE_MIDE;
+  /** `false`: existe en Kepler pero no se le ofrece a quien cuenta otro producto. */
+  se_ofrece: boolean;
+}
+
+const entera = (codigo: string, singular: string, plural: string, se_ofrece = true): UnidadDeMedida => ({ codigo, singular, plural, tipo: 'entero', decimales: 0, se_ofrece });
+
+/**
+ * ⭐⭐ `[ICR.UM.1]` (Edgar, 2026-12-27: «definir el tipo de datos de cada unidad… para back y front».) Qué número lleva cada
+ * unidad. La regla «sólo el kilo lleva decimales» estaba escrita tres veces —el servidor, Contar y la bandeja— y Recontar
+ * tenía una cuarta, distinta: rechazaba 12.5 kilos que Contar sí aceptaba. Aquí se dice una vez y los dos lados la leen.
+ *
+ * Testigo (prod, 2026-12-27, existencia de las nueve sucursales): dos de cada tres productos en `KG` traen fracción; en
+ * `PAQ` y `PZA` son menos de uno de cada cien; en `CJA` y `CUB`, ninguno.
+ *
+ * - `BTO` es entero: un bulto abierto se anota como bultos cerrados más los kilos sueltos (captura mixta), no «2.3 bultos».
+ * - `SER` es servicio (comisiones, descuentos a factura): no se cuenta. `IND` lo usa un solo producto y nada prueba qué
+ *   nombra: conserva su rótulo y no se ofrece a los demás.
+ * - Un gramaje (`500`, `250`, `400`, `2KG`) es una bolsa y se cuenta entera; no está en la tabla porque no se elige.
+ */
+export const UNIDADES_DE_MEDIDA: readonly UnidadDeMedida[] = Object.freeze([
+  entera('PZA', 'pieza', 'piezas'),
+  entera('PAQ', 'paquete', 'paquetes'),
+  entera('CJA', 'caja', 'cajas'),
+  { codigo: 'KG', singular: 'kilo', plural: 'kilos', tipo: 'decimal', decimales: DECIMALES_DE_LO_QUE_SE_MIDE, se_ofrece: true },
+  entera('BTO', 'bulto', 'bultos'),
+  entera('CUB', 'cubeta', 'cubetas'),
+  entera('IND', 'ind', 'ind', false),
+  entera('SER', 'servicio', 'servicios', false),
+]);
+
+const POR_CODIGO: ReadonlyMap<string, UnidadDeMedida> = new Map(UNIDADES_DE_MEDIDA.map((u) => [u.codigo, u]));
+
+/** La ficha de una unidad, escrita como sea (`kgs`, `Caja`); `null` si no está en la tabla. Puro. */
+export function unidadDeMedida(u: unknown): UnidadDeMedida | null {
+  const r = rotuloDeKepler(u);
+  return (r && POR_CODIGO.get(r)) || null;
+}
+
+/** Los decimales que admite una unidad. Una que no está en la tabla se cuenta entera: no se adivina que se pese. Puro. */
+export function decimalesDeUnidad(u: unknown): 0 | typeof DECIMALES_DE_LO_QUE_SE_MIDE {
+  return unidadDeMedida(u)?.decimales ?? 0;
+}
+
+/** Los rótulos que siempre se ofrecen para contar, en el orden de la tabla. */
+export const UNIDADES_QUE_SE_OFRECEN: readonly string[] = Object.freeze(UNIDADES_DE_MEDIDA.filter((u) => u.se_ofrece).map((u) => u.codigo));
+
+/** Una cantidad a los decimales que guarda la base: quita el ruido de la coma flotante (0.1 × 3). Puro. */
+export function redondearCantidad(n: number): number {
+  return +n.toFixed(DECIMALES_DE_LO_QUE_SE_MIDE);
+}

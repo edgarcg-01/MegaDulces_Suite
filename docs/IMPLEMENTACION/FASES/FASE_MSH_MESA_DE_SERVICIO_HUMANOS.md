@@ -240,7 +240,8 @@ de 5 casos.
   del plan con sus llaves y la cola ligada al aviso `rh`. **Se cerró sin fusionar el 2026-11-25, sin comentario.** El
   código sigue en `refs/pull/539/head`.
 - **RH pidió su área el 2026-12-18.** Ese día se le preguntó a Edgar (tarjeta #35 del Tablero) por qué se cerró y si
-  aprueba rehacer la siembra apagada mientras Legal revisa. Sin respuesta al 2026-12-24.
+  aprueba rehacer la siembra apagada mientras Legal revisa. Sin respuesta al 2026-12-24: ese día Edgar fusionó el PR
+  de docs que lo dejó escrito (#913), pero la tarjeta sigue sin contestar.
 - **Medido el 2026-12-24 (prod, sólo lectura):** no existe el área `rh`, no hay áreas confidenciales y hay 0 avisos de
   privacidad. Las dos coordinadoras del plan siguen sin `SERVICIO_ATENDER` ni `SERVICIO_COORDINAR`; la jefatura de
   Capital Humano tiene las dos y no estaba en el plan.

@@ -4,6 +4,7 @@ import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform
 import type {
   CerrarRecepcionRequest,
   CierreDeLaOcResponse,
+  CorregirFechaDeLoRecibidoRequest,
   LecturaEnLaOc,
   LigarCodigoRequest,
   LoRecibidoEnLaOcResponse,
@@ -78,6 +79,13 @@ export class RecepcionPorOcController {
     return this.service.leer(folio, sucursal, codigo);
   }
 
+  @Get(':folio/product')
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({ summary: 'Un producto de esta OC por su clave, para recibir el que no trae código de barras. Sin la cantidad pedida.' })
+  producto(@Param('folio') folio: string, @Query('sucursal') sucursal: string, @Query('sku') sku: string): Promise<LecturaEnLaOc> {
+    return this.service.producto(folio, sucursal, sku);
+  }
+
   @Get(':folio/received')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
   @ApiOperation({
@@ -134,6 +142,20 @@ export class RecepcionPorOcController {
   @ApiOperation({ summary: 'Las etiquetas de lo recibido de un producto, otra vez, a la PC de quien lo pide (y en la respuesta). Sólo cajas vigentes; deja el evento «reimpresa».' })
   etiquetas(@Param('id') id: string, @Body() body: EtiquetasDeLoRecibidoRequest): Promise<EtiquetasDeLoRecibidoResponse> {
     return this.service.etiquetasDeLoRecibido(id, body?.request_key);
+  }
+
+  @Post('received/:id/expiry')
+  @HttpCode(200)
+  @RequirePermissions(Permission.COMMERCIAL_INVENTORY_RECIBIR)
+  @ApiOperation({
+    summary:
+      'Corrige la fecha de las cajas vigentes de un producto recibido que dicen «de» y devuelve sus etiquetas nuevas (también a la PC de quien lo pide). ' +
+      'Lo de otra persona sólo con COMMERCIAL_INVENTORY_SUPERVISAR (403); con la recepción cerrada, 409.',
+  })
+  corregirFecha(
+    @Param('id') id: string, @Body() body: CorregirFechaDeLoRecibidoRequest, @Req() req: ConPermisos,
+  ): Promise<EtiquetasDeLoRecibidoResponse> {
+    return this.service.corregirFecha(id, body, quienPide(req));
   }
 
   @Post('received/:id/void')

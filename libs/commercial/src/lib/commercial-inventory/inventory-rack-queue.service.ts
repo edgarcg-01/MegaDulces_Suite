@@ -20,6 +20,7 @@ import {
   NIVEL_VACIO_CON_CAPTURAS,
   type NivelDelRack,
 } from './niveles-del-rack';
+import { avisosAlCerrar, CONFIRMA_EL_CIERRE, sinConfirmar } from './avisos-al-cerrar';
 import {
   aplicarEncontrados,
   leerMapaDelConteo,
@@ -41,6 +42,7 @@ import {
 import { catalogoDelTelefono, type FilaDelCatalogoDelTelefono } from './catalogo-del-telefono';
 import { condicionDeReserva, leerReserva, prohibidasPara, primeroLoReservado } from './reserva-por-tipo';
 import { leerEquipos, primeroMiPasillo } from './equipos-por-pasillo';
+import { formaDePasar, pasarAnaquel, type AnaquelPasado, type PasarAnaquelDto } from './pasar-anaquel';
 import { condicionDePreconteo, enPreconteo, MOTIVO_SIN_PRECONTEO } from './preconteo';
 import { selloExiste } from './trece-mas-trece/entradas-de-la-base';
 import { leerParametrosDelMetodo, METODO_13_13 } from './trece-mas-trece/metodo';
@@ -264,6 +266,13 @@ export interface CerrarRackPedido {
    * folios se ignora.
    */
   por_subir?: number;
+  /**
+   * `[ICR.8E.13]` `[ICR.8E.17]` Las claves de las preguntas del cierre que la persona ya contestó que sí
+   * (`avisos-al-cerrar.ts`). Mandarlo —aunque sea `[]`— dice que la pantalla sabe preguntar: entonces, si el anaquel
+   * salió igual a otro o un nivel vacío tiene productos en el mapa, 409 `CONFIRMA_EL_CIERRE` con las preguntas y el
+   * anaquel sigue siendo de quien lo tiene. Ausente = pantalla anterior: cierra como siempre.
+   */
+  confirmados?: string[];
 }
 
 /** `[ICR.13+13.O5]` Llaves de los dos 409 del cierre con capturas por subir. */
@@ -998,6 +1007,13 @@ export class InventoryRackQueueService {
         throw new BadRequestException('niveles_vacios debe ser una lista de bin_id');
       declaradosAhora = new Set(dto.niveles_vacios.map((b) => b.toLowerCase()));
     }
+    // `[ICR.8E.13]` `undefined` = la pantalla no sabe preguntar.
+    let confirmados: string[] | undefined;
+    if (dto?.confirmados !== undefined && dto.confirmados !== null) {
+      if (!Array.isArray(dto.confirmados) || dto.confirmados.some((c) => typeof c !== 'string'))
+        throw new BadRequestException('confirmados debe ser una lista de claves');
+      confirmados = dto.confirmados;
+    }
 
     let es13 = false;
     const cerrado = await this.tk.run(async (trx): Promise<CerrarRackRespuesta['cerrado']> => {
@@ -1181,6 +1197,26 @@ export class InventoryRackQueueService {
             vacios: niveles.filter((n) => !visitados.has(n.bin_id) && vaciosFinal.has(n.bin_id)).length,
           };
         }
+      }
+
+      /*
+        ⭐⭐ `[ICR.8E.13]` `[ICR.8E.17]` Lo que se pregunta antes de cerrar: ¿es otra mercancía?, ¿de verdad está vacío?
+        Dentro de la misma transacción: si falta contestar, el cierre de arriba se revierte y el anaquel sigue tuyo.
+      */
+      if (confirmados !== undefined && fila.aisle_id) {
+        const pase = Number(fila.pass);
+        const declarados = await nivelesDeclaradosVacios(trx, countId, fila.aisle_id, pase);
+        const vacios = declarados.size ? (await nivelesDelRack(trx, fila.aisle_id)).filter((n) => declarados.has(n.bin_id)) : [];
+        const avisos = await avisosAlCerrar(trx, { countId, aisleId: fila.aisle_id, pass: pase, vacios });
+        const faltan = sinConfirmar(avisos, confirmados);
+        if (faltan.length)
+          throw new ConflictException({
+            statusCode: 409, error: 'Conflict', code: CONFIRMA_EL_CIERRE,
+            message: faltan.map((a) => a.texto).join(' '),
+            aisle_id: fila.aisle_id, pass: pase, avisos: faltan,
+          });
+        // Queda dicho quién contestó que sí: un anaquel repetido confirmado es lo primero que se va a preguntar después.
+        if (avisos.length) this.logger.log(`[ICR.8E.13] folio ${countId}: ${uid} confirmó al cerrar ${fila.aisle_id}: ${avisos.map((a) => a.clave).join(', ')}`);
       }
 
       // La segunda vuelta de ESTE rack nace libre, y nace acá y no al abrir el folio: una fila
@@ -1414,6 +1450,30 @@ export class InventoryRackQueueService {
           `${motivo ? ` (${motivo})` : ''}; ${capturas} captura(s) se conservan.`,
       );
       return { ok: true, rack, capturas_conservadas: capturas };
+    });
+  }
+
+  /**
+   * ⭐ `[ICR.8E.8]` El supervisor pasa un anaquel a una persona, o le manda a ayudar con la mitad de lo que falta. Las reglas
+   * y la escritura viven en `pasar-anaquel.ts`. Lo contado no se toca.
+   */
+  async pasar(countId: string, dto: PasarAnaquelDto): Promise<{ ok: true; rack: RackDeLaCola; capturas_conservadas: number } & AnaquelPasado> {
+    const uid = this.userId();
+    const f = formaDePasar(dto);
+    return this.tk.run(async (trx) => {
+      const folio = await this.folioOrThrow(trx, countId);
+      const es13 = folio.method === METODO_13_13;
+      const r = await pasarAnaquel(trx, {
+        countId,
+        uid,
+        ...f,
+        precontando: enPreconteo(folio),
+        flujoDiferencias: es13 && leerParametrosDelMetodo(folio.method_params).parametros.flujo_diferencias === 1,
+      });
+      const rack = await this.decorar(trx, f.aisleId, f.pass, null);
+      const capturas = await this.contarCapturas(trx, countId, f.aisleId, f.pass);
+      this.logger.log(`[ICR.8E.8] folio ${countId}: ${uid} pasó ${f.parte === 'mitad' ? `niveles ${r.niveles?.join(', ')} de` : ''} ${rack.code} de ${r.de ?? 'la cola'} a ${r.a.user_id} (${f.motivo}); ${capturas} captura(s) se conservan.`);
+      return { ok: true as const, rack, capturas_conservadas: capturas, ...r };
     });
   }
 

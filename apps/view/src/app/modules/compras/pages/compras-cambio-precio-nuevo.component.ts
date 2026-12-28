@@ -89,6 +89,8 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
  *    habilita. Con la lista adjunta, un costo del proveedor queda aprobado al proponerlo (D4): el botón dice
  *    «Proponer y aprobar» y el pie lo explica antes del clic.
  *  · Al proponer, la pantalla se queda: el motivo y la lista siguen puestos para el siguiente producto de la misma lista.
+ *  · La lista es del proveedor del producto donde se adjuntó. Si el siguiente es de otro proveedor, se quita y se dice:
+ *    con la de otro, un costo quedaba aprobado sin segunda firma (D4) y sin su respaldo.
  *  · Lo tecleado no se pierde: salir, recargar o buscar otro producto con campos escritos pide confirmación.
  */
 @Component({
@@ -120,7 +122,7 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
             <a routerLink="/compras/catalogo/cambios" [queryParams]="ligaDelHecho(h)">Ver el cambio</a>
           </p>
           @if (motivo().trim() || evidencia()) {
-            <p class="cpn-sub">El motivo y el documento siguen puestos: busca el siguiente producto de la misma lista.</p>
+            <p class="cpn-sub">{{ evidencia() ? 'El motivo y el documento siguen puestos: busca el siguiente producto de la misma lista.' : 'El motivo sigue puesto para el siguiente producto.' }}</p>
           }
         </section>
       }
@@ -208,7 +210,7 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
                   } @else {
                     <label for="cpn-prov">Proveedor</label>
                     <p-select inputId="cpn-prov" [options]="opcionesProveedor()" optionLabel="label" optionValue="value" [ngModel]="proveedor()"
-                              (ngModelChange)="proveedor.set($event)" appendTo="body" />
+                              (ngModelChange)="elegirProveedor($event)" appendTo="body" />
                   }
                 </div>
                 <div class="cpn-campo">
@@ -306,6 +308,9 @@ const noEsNumero = (v: string) => v.trim() !== '' && normalizarDecimal(v) == nul
           </div>
           <div class="cpn-campo">
             <span class="cpn-label">{{ documento() }}{{ kind() === 'branch_cost' ? '' : ' (opcional)' }}</span>
+            @if (archivoQuitado(); as q) {
+              <p class="cpn-sub">{{ q }}</p>
+            }
             @if (evidencia(); as ev) {
               <p class="cpn-archivo"><i class="pi pi-file" aria-hidden="true"></i> {{ ev.file_name }}
                 <button pButton type="button" class="p-button-text p-button-sm" (click)="quitarEvidencia()"><span class="p-button-label">Quitar archivo</span></button>
@@ -398,6 +403,10 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   readonly motivo = signal('');
   readonly evidencia = signal<{ key: string; file_name: string } | null>(null);
   readonly subiendo = signal(false);
+  /** De qué proveedor es el archivo: se fija al salir del producto donde se adjuntó (ahí todavía se puede corregir). */
+  private evidenciaDe: { clave: string; nombre: string } | null = null;
+  /** El archivo que se quitó por ser de otro proveedor: se dice junto al campo hasta que se adjunta otro. */
+  readonly archivoQuitado = signal<string | null>(null);
   /** Los campos de los que ya se salió: el «no es un número» se dice al salir, no con la primera tecla. */
   private readonly tocados = signal<ReadonlySet<string>>(new Set());
 
@@ -560,14 +569,14 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
     if (this.hasUnsavedChanges()) e.preventDefault();
   }
 
-  /** Busca el producto; si hay campos escritos del anterior, pregunta antes de borrarlos (el motivo y el documento se quedan). */
+  /** Busca el producto; si hay campos escritos del anterior, pregunta antes de borrarlos (el motivo se queda; el documento, si es del mismo proveedor). */
   buscar(): void {
     const codigo = this.sku().trim();
     if (!codigo || this.buscando()) return;
     if (!this.hayCampos()) { this.leer(codigo); return; }
     this.confirm.confirm({
       header: '¿Buscar otro producto?',
-      message: 'Se borran los valores que capturaste para este producto. El motivo y el documento se quedan.',
+      message: 'Se borran los valores que capturaste para este producto. El motivo se queda; el documento también, si es del mismo proveedor.',
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'Sí, buscar otro',
       rejectLabel: 'Seguir con este',
@@ -577,6 +586,8 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
   }
 
   private leer(codigo: string): void {
+    this.fijarDuenoDelArchivo();
+    this.archivoQuitado.set(null);
     this.buscando.set(true);
     this.errorEstado.set(null);
     this.noExiste.set(false);
@@ -587,7 +598,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
         this.estado.set(st);
         this.buscando.set(false);
         // Lo que el sistema ya sabe no se pregunta: el proveedor de la ficha viene puesto.
-        this.proveedor.set(st.servers[0]?.supplier_code ?? '');
+        this.elegirProveedor(st.servers[0]?.supplier_code ?? '');
       },
       error: (e) => {
         this.buscando.set(false);
@@ -595,6 +606,28 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
         else this.errorEstado.set(motivoHttp(e, 'leer el producto'));
       },
     });
+  }
+
+  /** Pone el proveedor y, si el archivo adjunto es de otro, lo quita y lo dice. */
+  elegirProveedor(clave: string): void {
+    this.proveedor.set(clave);
+    const archivo = this.evidencia();
+    const de = this.evidenciaDe;
+    if (!archivo || !de || de.clave === clave) return;
+    this.quitarEvidencia();
+    this.archivoQuitado.set(`Se quitó «${archivo.file_name}»: es de ${de.nombre}. Adjunta el documento de este proveedor.`);
+    // El campo queda abajo de la pantalla: sin este aviso, quien captura no se entera hasta que baja.
+    this.toast.add({ severity: 'warn', summary: 'Se quitó el documento', detail: `«${archivo.file_name}» es de ${de.nombre}.` });
+  }
+
+  /** Al dejar el producto, el archivo queda ligado a su proveedor; si ya venía de un producto anterior, no cambia. */
+  private fijarDuenoDelArchivo(): void {
+    if (this.evidencia() && this.estado()) this.evidenciaDe ??= this.proveedorActual();
+  }
+
+  private proveedorActual(): { clave: string; nombre: string } {
+    const clave = this.proveedor();
+    return { clave, nombre: clave ? proveedorTexto(clave, this.estado()?.supplier_names ?? {}) : 'un producto sin proveedor' };
   }
 
   /** Cambiar de tipo no borra lo tecleado en el otro: volver a él lo recupera (ninguna acción pierde trabajo). */
@@ -650,19 +683,31 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
       return;
     }
     this.subiendo.set(true);
+    const producto = this.estado();
+    const de = this.proveedorActual();
     this.svc.subirEvidencia(archivo).subscribe({
-      next: (r) => { this.evidencia.set({ key: r.key, file_name: r.file_name }); this.subiendo.set(false); },
+      next: (r) => {
+        this.quitarEvidencia();
+        this.evidencia.set({ key: r.key, file_name: r.file_name });
+        this.subiendo.set(false);
+        if (this.estado() === producto) return;
+        // Se buscó otro producto mientras subía: el archivo es del proveedor de antes.
+        this.evidenciaDe = de;
+        if (this.estado()) this.elegirProveedor(this.proveedor());
+      },
       error: (e) => { this.subiendo.set(false); this.toast.add({ severity: 'error', summary: 'No se subió el archivo', detail: motivoDelCambio(e, 'subir el archivo') }); },
     });
   }
 
   quitarEvidencia(): void {
     this.evidencia.set(null);
+    this.evidenciaDe = null;
+    this.archivoQuitado.set(null);
   }
 
   /**
    * Propone (o propone y aprueba, D4). La pantalla se queda: el resultado va arriba con su liga, el producto se limpia y
-   * el motivo y el documento siguen puestos, porque una lista del proveedor trae varios productos.
+   * el motivo y el documento siguen puestos, porque una lista del proveedor trae varios productos (del mismo proveedor).
    */
   proponer(): void {
     const p = this.propuesta();
@@ -672,6 +717,7 @@ export class ComprasCambioPrecioNuevoComponent implements OnInit, HasUnsavedChan
       next: (r) => {
         this.enviando.set(false);
         this.hecho.set(r);
+        this.fijarDuenoDelArchivo();
         this.toast.add({ severity: 'success', summary: `${r.folio}: ${r.status === 'approved' ? 'aprobado' : 'propuesto'}`, detail: r.message });
         this.estado.set(null);
         this.sku.set('');

@@ -27,8 +27,11 @@ describe('[PQ.199] la etiqueta de caja en un rollo de una a lo ancho', () => {
     expect(html).not.toContain('et-fila');
   });
 
-  // La huella del CSS de 3 al paso antes de separar su contenido (2026-12-18): CEDIS imprime exactamente igual.
-  it('⛔ la de 3 al paso (CEDIS) no cambió ni un carácter', () => {
-    expect(createHash('sha256').update(CSS_ETIQUETA_CAJA_RECEPCION).digest('hex')).toBe('a99c20f215a7f7821509f92dfaeec3a5a6583b58b98db3bf8bc8831a4430d43d');
+  // La huella del CSS de 3 al paso antes de separar su contenido (2026-12-18): CEDIS imprime exactamente igual. Lo único
+  // que se agregó después (2026-12-24) es la letra de «UXC 15 PAQ», que a 3.4 mm se partía en dos renglones.
+  it('⛔ la de 3 al paso (CEDIS) no cambió ni un carácter, salvo la letra de UXC', () => {
+    const UXC = '.ecr-u-m,.ecr-u-s{white-space:nowrap}.ecr-u-m{font-size:3mm}.ecr-u-s{font-size:2.4mm}';
+    expect(CSS_ETIQUETA_CAJA_RECEPCION.endsWith(UXC)).toBe(true);
+    expect(createHash('sha256').update(CSS_ETIQUETA_CAJA_RECEPCION.slice(0, -UXC.length)).digest('hex')).toBe('a99c20f215a7f7821509f92dfaeec3a5a6583b58b98db3bf8bc8831a4430d43d');
   });
 });

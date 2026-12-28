@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import { rotuloDeKepler } from '@megadulces/contracts';
+import { redondearCantidad, rotuloDeKepler } from '@megadulces/contracts';
 import {
   claseDePesoDeLaFicha,
   esRotuloDeGramaje,
@@ -302,7 +302,8 @@ export async function enLaUnidadDelProducto(
   const r = await factorVerificadoSiHayEscalera(trx, productId, unidad);
   if (!r) return { ok: false, unidad, motivo: 'sin_escalera' };
   if (!r.verificado) return { ok: false, unidad, motivo: r.motivo };
-  return { ok: true, n: tecleado * r.factor, sello: { qty_unit: unidad, qty_factor: r.factor, qty_factor_source: r.origen } };
+  // `[ICR.UM.1]` A los decimales que guarda la base: 0.1 × 3 no es 0.30000000000000004.
+  return { ok: true, n: redondearCantidad(tecleado * r.factor), sello: { qty_unit: unidad, qty_factor: r.factor, qty_factor_source: r.origen } };
 }
 
 /** ⭐ La forma corta del contrato: `{factor, origen, presentacion_id} | null`. */

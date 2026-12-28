@@ -1,9 +1,11 @@
 import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
 import { Permission } from '@megadulces/platform-core';
+import type { AgregarFaltanteDto } from '../faltante-en-nivel';
 import { Recuento13Service } from './recuento13.service';
 import type { AutorizarExcepcion13Dto, Cierre13, Estado13, Excepcion13, Firma13, FolioDondeRecuento, Hecho13, HacerRecuento13Dto, Siguiente13, Teorico13 } from './recuento13.service';
 import type { Prevencion13 } from './prevencion-desglose';
+import type { PorRevisar13 } from './por-revisar';
 import { ContarOAsignadoGuard, PapelesDelFolio } from '../contar-o-asignado.guard';
 import { SupervisorOAsignadoGuard, ClavesDelPanel } from '../supervisor-o-asignado.guard';
 import { ContadorPuede, NoContadorDelFolioGuard, SupervisorDelFolioPuede } from '../no-contador-del-folio.guard';
@@ -112,13 +114,14 @@ export class Recuento13Controller {
     lo confirmado queda como número final y lo demás como Kepler, con su salvedad; el folio pasa a `reconciled` y sus
     lotes para Kepler se generan aparte (`ajuste-kepler`). Dirección o `RECONCILIAR`; el servicio lo vuelve a exigir.
     Responde sólo totales (sin la cantidad de ningún producto).
-    `[O15.3]` `modo`: `solo_confirmado` (default) o `tal_cual` (Edgar, 2026-12-09); `simular: true` responde lo mismo sin escribir.
+    `[O15.3]` `modo`: `solo_confirmado` (default) o `tal_cual` (Edgar, 2026-12-09); `[ICR.8E.33]` `inicial`: lo
+    más caro sin confirmar pasa a Prevención y lo demás se ajusta (Edgar, 2026-12-27). `simular: true` responde lo mismo sin escribir.
   */
   @SupervisorDelFolioPuede()
   @Post(':id/trece/cerrar')
   @UseGuards(SupervisorOAsignadoGuard)
   @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_RECONCILIAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
-  @ApiOperation({ summary: 'Cerrar el 13+13 con su ajuste: sólo lo confirmado, o tal cual salió el inventario (modo); simular no escribe — ICR.13+13.O15' })
+  @ApiOperation({ summary: 'Cerrar el 13+13 con su ajuste: sólo lo confirmado, tal cual salió el inventario o el ajuste inicial (modo); simular no escribe — ICR.13+13.O15' })
   cerrar(@Param('id') id: string, @Req() req: ConClaves, @Body() dto: { modo?: string; simular?: boolean }): Promise<Cierre13> {
     return this.service.cerrarConAjuste(id, tieneClaveDeCierre(req), { modo: dto?.modo, simular: dto?.simular === true });
   }
@@ -185,6 +188,26 @@ export class Recuento13Controller {
   })
   autorizarExcepcion(@Param('id') id: string, @Param('tareaId') tareaId: string, @Body() dto: AutorizarExcepcion13Dto): Promise<Excepcion13> {
     return this.service.autorizarExcepcion(id, tareaId, dto ?? {});
+  }
+
+  // `[ICR.8E.9]` No revela nada: agrega lo que se saltaron en un nivel cerrado, con motivo.
+  @SupervisorDelFolioPuede()
+  @Post(':id/trece/faltante')
+  @UseGuards(SupervisorOAsignadoGuard)
+  @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_SUPERVISAR)
+  @ApiOperation({ summary: 'Agregar un producto que se saltaron en un nivel ya cerrado, con motivo. Si no cuadra, lo recuenta otra persona — ICR.8E.9' })
+  agregarFaltante(@Param('id') id: string, @Body() dto: AgregarFaltanteDto): ReturnType<Recuento13Service['agregarFaltante']> {
+    return this.service.agregarFaltante(id, dto ?? {});
+  }
+
+  // `[ICR.8E.23]` No revela nada: marca un producto con motivo. Hasta que el folio se cierra.
+  @SupervisorDelFolioPuede()
+  @Post(':id/trece/apartar')
+  @UseGuards(SupervisorOAsignadoGuard)
+  @ClavesDelPanel(Permission.COMMERCIAL_INVENTORY_SUPERVISAR, Permission.COMMERCIAL_INVENTORY_FIRMAR_ACTA)
+  @ApiOperation({ summary: 'Apartar un producto dudoso con motivo (o regresarlo con quitar): el cierre no lo ajusta y pasa a Prevención — ICR.8E.23' })
+  apartar(@Param('id') id: string, @Body() dto: { product_id?: string; motivo?: string; quitar?: boolean }): Promise<PorRevisar13['apartados']> {
+    return this.service.apartar(id, dto ?? {});
   }
 
   // `[ICR.13+13.O6.C3]` El supervisor del folio sí puede pedirlo: deja huella, y con ella el modelo ya no le da ese recuento.

@@ -62,6 +62,13 @@ export function primeroMiPasillo(rack: string, e: EquiposDelFolio): { sql: strin
   };
 }
 
+/** El pasillo de cada anaquel (`warehouse_bins.id`). Uno sin zona ni pasillo no sale. */
+export async function pasillosDeAnaqueles(t: Knex | Knex.Transaction, anaqueles: readonly string[]): Promise<Map<string, string>> {
+  if (!anaqueles.length) return new Map();
+  const { rows } = (await t.raw(`SELECT wb.id, ${LLAVE('wb')} AS key FROM commercial.warehouse_bins wb WHERE wb.id = ANY(?::uuid[]) AND ${LLAVE('wb')} IS NOT NULL`, [[...anaqueles]])) as { rows: { id: string; key: string }[] };
+  return new Map(rows.map((r) => [r.id, r.key]));
+}
+
 /** Los pasillos que el folio reparte, con cuántos anaqueles tiene cada uno. Un folio de prueba acotado, sólo los suyos. */
 export async function pasillosDelFolio(
   t: Knex | Knex.Transaction,

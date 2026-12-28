@@ -28,6 +28,7 @@ import {
   type PendienteSinNombre,
   type SinNombreDelFolio,
 } from './sin-nombre';
+import { CAPTURA_DESCARTADA, mensajeDescartada, seGuardaRechazada, type EstadoDeMiCaptura } from './sin-nombre';
 import { SQL_PENDIENTE_SIN_NOMBRE, TABLA_SIN_NOMBRE, leerCapturasDeCodigos, leerSugerencias } from './sin-nombre.sql';
 import { zonaDelSupervisorSql } from '../supervisor/zona-del-supervisor';
 
@@ -43,7 +44,16 @@ interface Alcance {
 interface FilaPendiente {
   id: string;
   scan_uuid: string;
-  barcode: string;
+  barcode: string | null;
+  /** `[ICR.8E.1]` Lo que se guarda de una captura rechazada. Sin la migración llegan en `null`. */
+  product_id: string | null;
+  product_sku: string | null;
+  product_name: string | null;
+  reason_code: string | null;
+  reason: string | null;
+  partes: { unidad: string; cantidad: number }[] | null;
+  none_found: string | boolean | null;
+  discarded_at: string | null;
   quantity: string | number;
   unit: string | null;
   unit_factor: string | number | null;
@@ -86,11 +96,23 @@ export class InventorySinNombreService {
    * Si `e` es el 404 `CODIGO_DESCONOCIDO` de una captura con `scan_uuid`, la guarda como pendiente
    * por identificar. SIEMPRE relanza `e`: el teléfono sigue recibiendo el mismo 404 de antes.
    * Si guardarla falla, se registra y se relanza el error original (nunca se cambia la respuesta).
+   *
+   * ⭐ `[ICR.8E.1]` Y cualquier OTRA captura rechazada también se guarda completa, con su motivo: en 8 Esquinas 69
+   * quedaron sólo en los teléfonos y el servidor no sabía ni de qué producto eran. El error lleva `guardada: true`
+   * para que el teléfono diga que ya está en el servidor.
    */
-  async anotarSiDesconocido(countId: string, dto: SubmitCountDto, e: unknown): Promise<never> {
+  async anotarSiDesconocido(countId: string, dto: SubmitCountDto, e: unknown): Promise<unknown> {
     try {
+      const code = e instanceof HttpException ? cuerpoDe(e)?.['code'] : null;
+      if (dto?.undo_of && (code === 'CAPTURA_NO_ENCONTRADA' || code === 'YA_NO_CUENTAS_AQUI') && (await this.deshacerPendiente(countId, String(dto.undo_of))))
+        return { ok: true, undone: true, undoes_scan_uuid: dto.undo_of };
       if (esCodigoDesconocido(e) && UUID.test(String(countId)) && dto?.barcode && dto.scan_uuid && UUID.test(dto.scan_uuid)) {
         await this.anotar(countId, dto);
+      } else if (e instanceof HttpException && UUID.test(String(countId)) && seGuardaRechazada(dto, e.getStatus()) && cuerpoDe(e)?.['code'] !== CAPTURA_DESCARTADA) {
+        if (await this.anotar(countId, dto, e)) {
+          const cuerpo = cuerpoDe(e);
+          if (cuerpo) cuerpo['guardada'] = true;
+        }
       }
     } catch (err) {
       this.logger.warn(`[ICR.Z1.17] no se pudo guardar el escaneo sin nombre ${dto?.scan_uuid}: ${(err as Error)?.message}`);
@@ -98,21 +120,51 @@ export class InventorySinNombreService {
     throw e;
   }
 
-  private async anotar(countId: string, dto: SubmitCountDto): Promise<void> {
+  /**
+   * `[ICR.8E.1]` Quien la anotó deshace una captura que sólo estaba pendiente: ya no se le ofrece al supervisor. Sin esto
+   * podía entrar al folio algo que la persona ya había deshecho. `true` = quedó deshecha (también si ya lo estaba).
+   */
+  private async deshacerPendiente(countId: string, scanUuid: string): Promise<boolean> {
+    const uid = this.uid();
+    if (!UUID.test(String(countId)) || !UUID.test(scanUuid)) return false;
+    return this.tk.run(async (trx) => {
+      if (!(await this.hayColumna(trx, TABLA, 'discarded_at'))) return false;
+      // El mismo candado que toma la captura: que el supervisor la acepte a la vez no puede pasar.
+      await trx('commercial.inventory_counts').where({ id: countId }).forUpdate().first('id');
+      const suya = () => trx(TABLA).where({ count_id: countId, scan_uuid: scanUuid, counted_by: uid });
+      if (await suya().where({ discarded_by: uid }).first('id')) return true;
+      return !!(await suya()
+        .whereNull('discarded_at').whereNull('resolved_at')
+        .whereNotExists(trx('commercial.inventory_count_scan_log').where({ count_id: countId, scan_uuid: scanUuid }).select(trx.raw('1')))
+        .update({ discarded_at: trx.fn.now(), discarded_by: uid, discard_reason: 'la deshizo quien la anotó', updated_at: trx.fn.now(), updated_by: uid }));
+    });
+  }
+
+  /** `rechazo` ausente = código desconocido. Devuelve `true` si quedó guardada. */
+  private async anotar(countId: string, dto: SubmitCountDto, rechazo?: HttpException): Promise<boolean> {
     const uid = this.tenantCtx.get()?.userId;
-    if (!uid) return;
+    if (!uid) return false;
     const cantidad = Number(dto.quantity);
-    if (!Number.isFinite(cantidad) || cantidad < 0) return;
-    await this.tk.run(async (trx) => {
+    if (!Number.isFinite(cantidad) || cantidad < 0) return false;
+    return this.tk.run(async (trx) => {
       const { rows } = (await trx.raw(`SELECT to_regclass(?) IS NOT NULL AS ok`, [TABLA])) as { rows: { ok: boolean }[] };
-      if (!rows[0]?.ok) return;
+      if (!rows[0]?.ok) return false;
+      // `[ICR.8E.1]` Sin su migración, una rechazada sigue como antes: sólo en el teléfono, con su motivo en la bitácora.
+      if (rechazo && !(await this.hayColumna(trx, TABLA, 'reason_code'))) return false;
       const telefono = horaValida(dto.captured_at);
-      await trx(TABLA)
+      const codigo = String(dto.barcode ?? dto.scanned_barcode ?? '').trim().slice(0, 64) || null;
+      const producto = dto.product_id && UUID.test(dto.product_id) ? dto.product_id : null;
+      const motivo = rechazo ? motivoDe(rechazo) : null;
+      const insercion = trx(TABLA)
         .insert({
+          ...(motivo ? {
+            product_id: producto, reason_code: motivo.code, reason: motivo.texto,
+            partes: dto.partes?.length ? JSON.stringify(dto.partes) : null, none_found: dto.none_found ? true : null,
+          } : {}),
           tenant_id: trx.raw('public.current_tenant_id()'),
           count_id: countId,
           scan_uuid: dto.scan_uuid,
-          barcode: String(dto.barcode).trim().slice(0, 64),
+          barcode: codigo,
           quantity: cantidad,
           unit: dto.unit ? String(dto.unit).trim().toUpperCase().slice(0, 16) : null,
           unit_factor: Number(dto.unit_factor) > 0 ? Number(dto.unit_factor) : null,
@@ -125,8 +177,78 @@ export class InventorySinNombreService {
           created_by: uid,
           updated_by: uid,
         })
-        .onConflict(['tenant_id', 'count_id', 'scan_uuid'])
-        .ignore();
+        .onConflict(['tenant_id', 'count_id', 'scan_uuid']);
+      // Lo primero que se supo se queda; sólo se agrega el producto que la persona eligió después y su nuevo motivo.
+      if (motivo && producto)
+        await insercion
+          .merge({ product_id: producto, reason_code: motivo.code, reason: motivo.texto, updated_at: trx.fn.now(), updated_by: uid })
+          .whereRaw(`${TABLA}.discarded_at IS NULL`);
+      else await insercion.ignore();
+      return true;
+    });
+  }
+
+  /**
+   * ⭐ `[ICR.8E.2]` «¿Qué pasó con mi captura?» SIN volver a mandarla. En 8 Esquinas el teléfono reenviaba la captura
+   * cada 30 s para saber si ya tenía nombre: 3,701 de los 3,967 rechazos del día. Sólo contesta de las propias.
+   */
+  async consultar(countId: string, scanUuid: string): Promise<EstadoDeMiCaptura> {
+    const uid = this.uid();
+    if (!UUID.test(String(countId)) || !UUID.test(String(scanUuid ?? ''))) throw new BadRequestException('captura inválida');
+    return this.tk.run(async (trx) => {
+      const dentro = (await trx('commercial.inventory_count_scan_log as l')
+        .join('commercial.inventory_count_items as i', 'i.id', 'l.item_id')
+        .leftJoin('public.products as p', 'p.id', 'i.product_id')
+        .where({ 'l.count_id': countId, 'l.scan_uuid': scanUuid, 'l.applied_by': uid })
+        .first('i.product_id', 'p.nombre as product_name')) as { product_id: string | null; product_name: string | null } | undefined;
+      if (dentro) return { scan_uuid: scanUuid, duplicate: true, estado: 'entro', ...dentro };
+      const nada: EstadoDeMiCaptura = { scan_uuid: scanUuid, duplicate: false, estado: 'no_esta' };
+      if (!(await this.existe(trx, TABLA))) return nada;
+      const { rows } = (await trx.raw(
+        `SELECT to_jsonb(u)->>'discarded_at' AS descartada, to_jsonb(u)->>'discard_reason' AS por, to_jsonb(u)->>'reason' AS motivo
+           FROM ${TABLA} u WHERE u.count_id = ?::uuid AND u.scan_uuid = ?::uuid AND u.counted_by = ?::uuid`,
+        [countId, scanUuid, uid],
+      )) as { rows: { descartada: string | null; por: string | null; motivo: string | null }[] };
+      const f = rows[0];
+      if (!f) return nada;
+      return f.descartada ? { ...nada, estado: 'descartada', motivo: f.por } : { ...nada, estado: 'pendiente', motivo: f.motivo };
+    });
+  }
+
+  /** `[ICR.8E.1]` Lo que traía alguien que ya no está en el equipo: si ya había entrado se dice; si no, queda pendiente. */
+  async recibirDeQuienYaNoEsta(countId: string, dto: SubmitCountDto): Promise<unknown> {
+    const e = await this.consultar(countId, String(dto.scan_uuid));
+    if (e.estado === 'entro') return e;
+    if (e.estado === 'descartada')
+      throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CAPTURA_DESCARTADA, message: `Esta captura se descartó: ${e.motivo ?? 'sin motivo'}` });
+    return this.anotarSiDesconocido(countId, dto, new ForbiddenException({
+      statusCode: 403, error: 'Forbidden', code: 'YA_NO_CUENTAS_AQUI', message: 'Ya no estás asignado a este conteo. Lo que anotaste lo revisa el supervisor.',
+    }));
+  }
+
+  /** `[ICR.8E.1]` El supervisor descarta una captura que no debe entrar, con motivo. No se borra: queda quién y por qué. */
+  async descartar(countId: string, pendienteId: string, motivo: unknown): Promise<{ ok: true; mensaje: string }> {
+    const sup = this.uid();
+    if (!UUID.test(String(pendienteId ?? ''))) throw new BadRequestException('pendiente inválido');
+    const por = String(motivo ?? '').trim().replace(/\s+/g, ' ').slice(0, 300);
+    if (por.length < 3) throw new BadRequestException('Escribe por qué se descarta.');
+    return this.tk.run(async (trx) => {
+      await this.folio(trx, countId);
+      const alcance = await this.alcance(trx, countId, sup);
+      if (!(await this.hayColumna(trx, TABLA, 'discarded_at')))
+        throw new ConflictException({ statusCode: 409, error: 'Conflict', code: SIN_NOMBRE_SIN_MIGRACION, message: 'Falta la migración de capturas rechazadas (ICR.8E.1).' });
+      const f = (await this.leer(trx, countId, pendienteId))[0];
+      if (!f) throw new ConflictException({ statusCode: 409, error: 'Conflict', code: YA_TIENE_NOMBRE, message: 'Esa captura ya se resolvió.' });
+      if (alcance.zonas && f.aisle_id != null && !alcance.zonas.includes(f.zona ?? '-'))
+        throw new ForbiddenException({ statusCode: 403, error: 'Forbidden', code: 'FUERA_DE_TU_ZONA', message: 'Ese anaquel no es de tu zona.' });
+      // El mismo candado que toma la captura: descartarla y que entre a la vez no puede pasar.
+      await trx('commercial.inventory_counts').where({ id: countId }).forUpdate().first('id');
+      const n = (await trx(TABLA)
+        .where({ id: f.id }).whereNull('discarded_at').whereNull('resolved_at')
+        .whereNotExists(trx('commercial.inventory_count_scan_log').where({ count_id: countId, scan_uuid: f.scan_uuid }).select(trx.raw('1')))
+        .update({ discarded_at: trx.fn.now(), discarded_by: sup, discard_reason: por, updated_at: trx.fn.now(), updated_by: sup })) as number;
+      if (!n) throw new ConflictException({ statusCode: 409, error: 'Conflict', code: YA_TIENE_NOMBRE, message: 'Esa captura ya se resolvió.' });
+      return { ok: true as const, mensaje: mensajeDescartada(aPendiente(f)) };
     });
   }
 
@@ -146,8 +268,8 @@ export class InventorySinNombreService {
         ? todos.filter((p) => p.aisle_id == null || alcance.zonas!.includes(p.zona ?? '-'))
         : todos;
       // ⭐ `[ICR.Z1.31]` Lo que el folio ya sabe de cada código (evidencia de capturas, nunca adivinanza).
-      const capturas = await leerCapturasDeCodigos(trx, countId, [...new Set(visibles.map((p) => p.barcode))]);
-      const conEvidencia = visibles.map((p) => ({ ...p, ya_se_sabe: evidenciaDeCapturas(capturas.filter((c) => c.barcode === p.barcode)) }));
+      const capturas = await leerCapturasDeCodigos(trx, countId, [...new Set(visibles.flatMap((p) => (p.barcode && !p.motivo_codigo ? [p.barcode] : [])))]);
+      const conEvidencia = visibles.map((p) => ({ ...p, ya_se_sabe: p.motivo_codigo ? null : evidenciaDeCapturas(capturas.filter((c) => c.barcode === p.barcode)) }));
       return { medido: true, total_folio: todos.length, pendientes: conEvidencia, alcance };
     });
   }
@@ -193,8 +315,8 @@ export class InventorySinNombreService {
   async ponerNombre(countId: string, pendienteId: string, body: { product_id?: string; unit?: string }): Promise<NombrePuesto> {
     const sup = this.uid();
     if (!UUID.test(String(pendienteId ?? ''))) throw new BadRequestException('pendiente inválido');
-    const productId = String(body?.product_id ?? '').trim();
-    if (!UUID.test(productId)) throw new BadRequestException('Elige el producto (product_id).');
+    let productId = String(body?.product_id ?? '').trim();
+    if (productId && !UUID.test(productId)) throw new BadRequestException('Elige el producto (product_id).');
 
     const p = await this.tk.run(async (trx) => {
       await this.folio(trx, countId);
@@ -207,6 +329,11 @@ export class InventorySinNombreService {
       const yaEntro = await trx('commercial.inventory_count_scan_log').where({ count_id: countId, scan_uuid: f.scan_uuid }).first('scan_uuid');
       if (yaEntro)
         throw new ConflictException({ statusCode: 409, error: 'Conflict', code: YA_TIENE_NOMBRE, message: 'Ese escaneo ya tiene nombre: ya entró al folio.' });
+      if (f.discarded_at)
+        throw new ConflictException({ statusCode: 409, error: 'Conflict', code: CAPTURA_DESCARTADA, message: 'Esa captura ya se descartó.' });
+      // `[ICR.8E.1]` «Que entre»: sin producto en la petición vale el que eligió quien contó.
+      productId = productId || (f.product_id ?? '');
+      if (!productId) throw new BadRequestException('Elige el producto (product_id).');
       const pend = aPendiente(f);
       if (alcance.zonas && pend.aisle_id != null && !alcance.zonas.includes(pend.zona ?? '-'))
         throw new ForbiddenException({ statusCode: 403, error: 'Forbidden', code: 'FUERA_DE_TU_ZONA', message: `El anaquel ${pend.anaquel} no es de tu zona.` });
@@ -227,8 +354,10 @@ export class InventorySinNombreService {
     */
     const iguales = await this.tk.run(async (trx) => {
       const alcance = await this.alcance(trx, countId, sup);
+      // `[ICR.8E.1]` Sólo entre códigos desconocidos: un código de varios productos no dice cuál es el otro.
+      if (!p.fila.barcode || p.fila.reason_code) return [];
       return (await this.leer(trx, countId, null))
-        .filter((o) => o.id !== p.fila.id && o.barcode === p.fila.barcode)
+        .filter((o) => o.id !== p.fila.id && o.barcode === p.fila.barcode && !o.reason_code)
         .filter((o) => !alcance.zonas || o.aisle_id == null || alcance.zonas.includes(o.zona ?? '-'));
     });
     let tambien = 0;
@@ -267,16 +396,19 @@ export class InventorySinNombreService {
       scan_uuid: fila.scan_uuid,
       ...(unidad ? { unit: unidad } : {}),
       ...(fila.unit_factor != null && unidad === fila.unit ? { unit_factor: Number(fila.unit_factor) } : {}),
-      ...(fila.capture_kind === 'add' || fila.capture_kind === 'replace' ? { capture_kind: fila.capture_kind } : {}),
+      ...(fila.reason_code === 'SOLO_SUMA_EN_13_13' ? { capture_kind: 'add' as const }
+        : fila.capture_kind === 'add' || fila.capture_kind === 'replace' ? { capture_kind: fila.capture_kind } : {}),
+      ...(fila.partes?.length && unidad === (fila.unit ?? undefined) ? { partes: fila.partes } : {}),
+      ...(String(fila.none_found) === 'true' ? { none_found: true } : {}),
       ...(fila.capture_pass ? { capture_pass: Number(fila.capture_pass) } : {}),
       ...(fila.aisle_id ? { aisle_id: fila.aisle_id } : {}),
       ...(fila.bin_id ? { bin_id: fila.bin_id } : {}),
       ...(fila.client_captured_at ? { captured_at: new Date(fila.client_captured_at).toISOString() } : {}),
-      scanned_barcode: fila.barcode,
+      ...(fila.barcode ? { scanned_barcode: fila.barcode } : {}),
     } as SubmitCountDto;
     // La captura es de quien contó: se registra a su nombre, con todas las reglas de siempre.
     const ctx = this.tenantCtx.get()!;
-    await this.tenantCtx.run({ ...ctx, userId: fila.counted_by }, () => this.conteo.submitCount(countId, dto));
+    await this.tenantCtx.run({ ...ctx, userId: fila.counted_by }, () => this.conteo.submitCount(countId, dto, { porSupervisor: true }));
     await this.tk.run(async (trx) => {
       await trx(TABLA)
         .where({ id: fila.id })
@@ -342,8 +474,12 @@ export class InventorySinNombreService {
       `SELECT u.id, u.scan_uuid, u.barcode, u.quantity, u.unit, u.unit_factor, u.capture_kind, u.capture_pass,
               u.aisle_id, COALESCE(vr.code, r.code) AS anaquel, ${zonaDelSupervisorSql('r')} AS zona, u.bin_id, b.code AS nivel_codigo, b.nivel,
               u.counted_by, COALESCE(us.nombre, us.username) AS contado_por_nombre,
-              u.client_captured_at, u.created_at
+              u.client_captured_at, u.created_at,
+              pr.id AS product_id, pr.sku AS product_sku, pr.nombre AS product_name,
+              to_jsonb(u)->>'reason_code' AS reason_code, to_jsonb(u)->>'reason' AS reason, to_jsonb(u)->'partes' AS partes,
+              to_jsonb(u)->>'none_found' AS none_found, to_jsonb(u)->>'discarded_at' AS discarded_at
          FROM ${TABLA} u
+         LEFT JOIN public.products pr ON pr.id = (to_jsonb(u)->>'product_id')::uuid
          LEFT JOIN commercial.warehouse_bins r ON r.id = u.aisle_id
          LEFT JOIN commercial.v_warehouse_racks vr ON vr.id = u.aisle_id
          LEFT JOIN commercial.warehouse_bins b ON b.id = u.bin_id
@@ -481,6 +617,9 @@ function aPendiente(f: FilaPendiente): PendienteSinNombre {
     id: f.id,
     scan_uuid: f.scan_uuid,
     barcode: f.barcode,
+    motivo: f.reason_code || f.reason ? (f.reason ?? 'El servidor no la aceptó.') : null,
+    motivo_codigo: f.reason_code ?? (f.reason ? 'SIN_CODIGO' : null),
+    producto: f.product_id ? { product_id: f.product_id, sku: f.product_sku, product_name: f.product_name } : null,
     cantidad: Number(f.quantity),
     unit: f.unit,
     vuelta: f.capture_pass == null ? null : Number(f.capture_pass),
@@ -500,6 +639,13 @@ function cuerpoDe(e: unknown): Record<string, unknown> | null {
   if (!(e instanceof HttpException)) return null;
   const r = e.getResponse();
   return r && typeof r === 'object' ? (r as Record<string, unknown>) : null;
+}
+
+/** `[ICR.8E.1]` Código y texto del rechazo, a la medida de sus columnas. Siempre hay código: es lo que la distingue. */
+function motivoDe(e: HttpException): { code: string; texto: string } {
+  const c = cuerpoDe(e);
+  const m = Array.isArray(c?.['message']) ? (c['message'] as unknown[]).join(' · ') : c?.['message'] ?? e.message;
+  return { code: (typeof c?.['code'] === 'string' && c['code'] ? c['code'] : `HTTP_${e.getStatus()}`).slice(0, 64), texto: String(m || 'El servidor no la aceptó.').slice(0, 300) };
 }
 
 export function esCodigoDesconocido(e: unknown): boolean {
