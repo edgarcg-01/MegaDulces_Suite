@@ -173,7 +173,7 @@ const aNumero = (c: string | null | undefined): number | null => (c === null || 
 
         <div class="pl-buscar">
           <p-iconfield>
-            <p-inputicon styleClass="pi pi-search" />
+            <p-inputicon class="pi pi-search" />
             <input pInputText type="search" [ngModel]="busqueda()" (ngModelChange)="buscarTexto($event)" placeholder="Buscar proveedor o clave"
                    aria-label="Buscar proveedor o clave" enterkeyhint="search" autocomplete="off" />
           </p-iconfield>
