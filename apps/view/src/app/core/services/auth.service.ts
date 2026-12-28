@@ -238,8 +238,10 @@ export class AuthService {
 
     // `[SEG.2]` El resto del rastro: localStorage de la persona, sessionStorage y —lo que más
     // importa— los caches de DATOS del service worker, que se llavean por URL y no miran quién
-    // pregunta. Sin esto, `/api/users/**` y `/api/commercial/warehouses/**` se sirven hasta 24 h
-    // con la respuesta que bajó la persona anterior, sin tocar la red.
+    // pregunta. Sin esto, `/api/commercial/warehouses/**` se sirve hasta 24 h con la respuesta que bajó
+    // la persona anterior, sin tocar la red.
+    // `[ICR.8E.5]` `/api/users/me/**` ya no se guarda: borrar no alcanzaba, porque el service worker que sigue
+    // vivo conserva su copia en memoria y la servía a quien entraba después. Lo cuida `lo-de-la-persona-no-se-guarda.spec.ts`.
     // `[SEG.3]` La base offline se borra para toda persona que NO sea de campo (decisión del
     // usuario). Guarda visitas, FOTOS de tienda, pings de GPS y conteos: en un equipo compartido
     // la siguiente persona los heredaba. Quien sí es de campo la conserva — es su trabajo.

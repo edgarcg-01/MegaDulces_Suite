@@ -66,6 +66,8 @@
         "/api/daily-assignments?**",
         "/api/catalogs/**",
         "/api/zones/**",
+        "/api/users/zones",
+        "/api/users/supervisors",
         "/api/commercial/customers/**"
       ],
       "cacheConfig": {
@@ -80,7 +82,6 @@
       "urls": [
         "/api/stores/**",
         "/api/planograms/**",
-        "/api/users/**",
         "/api/scoring/active-version",
         "/api/scoring/config-versions/**",
         "/api/commercial/warehouses/**",

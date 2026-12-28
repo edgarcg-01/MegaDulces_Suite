@@ -15,7 +15,7 @@ import { MultiSelectModule } from 'primeng/multiselect';
 import { InputTextModule } from 'primeng/inputtext';
 import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
-import { ComercialService, InventoryCount, Warehouse, AssignableUser, AbcSummary, AnaquelParaPrueba, MAX_ANAQUELES_PRUEBA } from '../comercial.service';
+import { ComercialService, InventoryAssignment, InventoryCount, Warehouse, AssignableUser, AbcSummary, AnaquelParaPrueba, MAX_ANAQUELES_PRUEBA } from '../comercial.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { Permission } from '../../../core/constants/permissions';
 import { EMPTY, Observable, catchError, concat, forkJoin, of } from 'rxjs';
@@ -1200,21 +1200,16 @@ export class ComercialInventorySessionsComponent {
             this.counterUsers.set(cat.counters);
             this.supervisorUsers.set(cat.supervisors);
           }
-          this.selCounters.set(asignados.filter((a) => a.assignment_role === 'counter').map((a) => a.user_id));
-          this.selSupervisors.set(asignados.filter((a) => a.assignment_role === 'supervisor').map((a) => a.user_id));
-          this.selRecounters.set(asignados.filter((a) => a.assignment_role === 'recounter').map((a) => a.user_id));
-          // [ICR.PB.2] La reserva de bodega que ya existía.
-          this.bodegaBase = reservadosDeBodega(asignados);
-          this.reservasPrevias = reservasPorPersona(asignados);
+          this.tomarComoBase(asignados);
+          this.selCounters.set([...this.asignarBase.contadores]);
+          this.selSupervisors.set([...this.asignarBase.supervisores]);
+          this.selRecounters.set([...this.asignarBase.recontadores]);
           this.selBodega.set([...this.bodegaBase]);
           this.pasillosFallo.set(pasillos === null);
           this.pasillos.set(pasillos?.measured ? pasillos.aisles : []);
-          this.equiposBase = equiposDe(asignados);
           this.selEquipos.set(this.equiposBase);
           // Con equipos ya armados, se abre: lo que rige el reparto se ve sin buscarlo.
           this.equiposAbiertos.set(Object.keys(this.equiposBase).length > 0);
-          // [ICR.UI.S] Lo que había al abrir: contra eso se pregunta «¿Descartar los cambios?».
-          this.asignarBase = { contadores: [...this.selCounters()], supervisores: [...this.selSupervisors()], recontadores: [...this.selRecounters()] };
           this.asignarCargando.set(false);
         },
         // Fail-closed: si no se pudo leer lo asignado, se cierra el diálogo en vez de dejar
@@ -1225,6 +1220,38 @@ export class ComercialInventorySessionsComponent {
           this.toast.add({ severity: 'warn', summary: 'No se pudo leer quién está asignado', detail: 'Prueba de nuevo.' });
         },
       });
+  }
+
+  /** `[ICR.UI.S]` Lo que el servidor tiene ahora: contra eso se pregunta «¿Descartar los cambios?» y se sabe qué falta guardar. */
+  private tomarComoBase(asignados: InventoryAssignment[]): void {
+    const de = (papel: string) => asignados.filter((a) => a.assignment_role === papel).map((a) => a.user_id);
+    this.asignarBase = { contadores: de('counter'), supervisores: de('supervisor'), recontadores: de('recounter') };
+    // [ICR.PB.2] La reserva de bodega que ya existía.
+    this.bodegaBase = reservadosDeBodega(asignados);
+    this.reservasPrevias = reservasPorPersona(asignados);
+    this.equiposBase = equiposDe(asignados);
+  }
+
+  /**
+   * ⭐ `[ICR.8E.6]` Un error al guardar no dice qué quedó: son varios envíos y la respuesta puede perderse con el cambio ya
+   * hecho (el 2026-12-27 salió «No se guardó» con la persona ya asignada). Se le pregunta al servidor y se dice lo que hay.
+   */
+  private decirQueQuedo(c: InventoryCount, e: { error?: { message?: string } } | null): void {
+    const antes = JSON.stringify([this.asignarBase, this.bodegaBase, this.equiposBase]);
+    const motivo = e?.error?.message || 'El servidor no contestó.';
+    this.svc.inventoryListAssignments(c.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (asignados) => {
+        this.asignarGuardando.set(false);
+        this.tomarComoBase(asignados);
+        if (!this.hayCambiosDeAsignar()) return this.asignacionGuardada(c);
+        const cambio = antes !== JSON.stringify([this.asignarBase, this.bodegaBase, this.equiposBase]);
+        this.toast.add({ severity: 'warn', summary: cambio ? 'Se guardó sólo una parte' : 'No se guardó', detail: cambio ? `${motivo} Toca «Guardar» para completar lo que falta.` : motivo });
+      },
+      error: () => {
+        this.asignarGuardando.set(false);
+        this.toast.add({ severity: 'warn', summary: 'No sabemos si se guardó', detail: `${motivo} Cierra y vuelve a abrir «Asignar» para ver quién quedó.` });
+      },
+    });
   }
 
   /** `[ICR.Z1.29]` El capitán del folio en «Asignar». */
@@ -1258,12 +1285,15 @@ export class ComercialInventorySessionsComponent {
   /** `[ICR.UI.S]` X, Esc o Cancelar en «Asignar»: con cambios sin guardar pregunta; con la pregunta a la vista, la retira. */
   pedirCerrarAsignar(): void {
     if (this.confirmarDescarteAsignar()) { this.confirmarDescarteAsignar.set(false); return; }
-    const cambios = !this.asignarCargando() && (
-      hayCambiosAlAsignar(this.asignarBase, { contadores: this.selCounters(), supervisores: this.selSupervisors(), recontadores: this.selRecounters() })
-      || cambiosDeReserva(this.bodegaBase, this.selBodega(), this.selCounters(), this.reservasPrevias).length > 0
-      || this.cambioDeEquipos());
-    if (cambios) this.confirmarDescarteAsignar.set(true);
+    if (!this.asignarCargando() && this.hayCambiosDeAsignar()) this.confirmarDescarteAsignar.set(true);
     else this.asignarVisible.set(false);
+  }
+
+  /** Lo elegido en el diálogo no es lo que el servidor tiene. */
+  private hayCambiosDeAsignar(): boolean {
+    return hayCambiosAlAsignar(this.asignarBase, { contadores: this.selCounters(), supervisores: this.selSupervisors(), recontadores: this.selRecounters() })
+      || cambiosDeReserva(this.bodegaBase, this.selBodega(), this.selCounters(), this.reservasPrevias).length > 0
+      || this.cambioDeEquipos();
   }
 
   descartarAsignar(): void {
@@ -1307,29 +1337,28 @@ export class ComercialInventorySessionsComponent {
     const conReservas: Observable<unknown> = reservas.length
       ? concat(pasos, ...reservas.map((r) => this.svc.inventorySetReservation(c.id, r.user_id, r.classes))).pipe(toArray())
       : pasos;
-    const enBodega = this.bodegaVigente().length;
     // `[ICR.PB.8]` Los pasillos, al final y sólo si cambiaron: el servidor pide que cada quien ya sea contador.
     const conEquipos: Observable<unknown> = this.cambioDeEquipos()
       ? concat(conReservas, this.svc.inventorySetCounterAisles(c.id, equiposParaGuardar(this.selEquipos(), this.selCounters()))).pipe(toArray())
       : conReservas;
-    const conPasillo = this.conEquipo();
     conEquipos
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: () => {
-          this.asignarGuardando.set(false);
-          this.asignarVisible.set(false);
-          this.toast.add({
-            severity: 'success',
-            summary: `Folio ${c.folio}`,
-            detail: `${this.selCounters().length} contador(es), ${this.selSupervisors().length} supervisor(es)${trece ? `, ${this.selRecounters().length} recontador(es)` : ''}${enBodega ? `, bodega reservada a ${enBodega}` : ''}${conPasillo ? `, ${conPasillo} pasillo(s) con equipo` : ''}`,
-          });
-        },
-        error: (e) => {
-          this.asignarGuardando.set(false);
-          this.toast.add({ severity: 'warn', summary: 'No se guardó', detail: e?.error?.message || 'Error' });
-        },
+        next: () => this.asignacionGuardada(c),
+        error: (e) => this.decirQueQuedo(c, e),
       });
+  }
+
+  private asignacionGuardada(c: InventoryCount): void {
+    const enBodega = this.bodegaVigente().length;
+    const conPasillo = this.conEquipo();
+    this.asignarGuardando.set(false);
+    this.asignarVisible.set(false);
+    this.toast.add({
+      severity: 'success',
+      summary: `Folio ${c.folio}`,
+      detail: `${this.selCounters().length} contador(es), ${this.selSupervisors().length} supervisor(es)${c.method === METODO_13_13 ? `, ${this.selRecounters().length} recontador(es)` : ''}${enBodega ? `, bodega reservada a ${enBodega}` : ''}${conPasillo ? `, ${conPasillo} pasillo(s) con equipo` : ''}`,
+    });
   }
 
   load() {
