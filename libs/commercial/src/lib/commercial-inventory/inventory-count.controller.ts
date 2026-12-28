@@ -133,6 +133,7 @@ export class InventoryCountController {
   /** `[ICR.Z1.29]` El capitán del folio (ve todas las zonas, reparte zonas y firma el acta). */
   @Get(':id/captain')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_ASIGNAR)
+  @SupervisorDelFolioPuede() // [ICR.8E.37] Sólo dice quién es. Sin la marca, «Quién cuenta» decía «Sin capitán» al capitán que supervisa.
   @ApiOperation({ summary: 'Capitán del folio — ICR.Z1.29' })
   captain(@Param('id') id: string): Promise<CapitanDelFolio> {
     return this.service.getCaptain(id);
@@ -141,6 +142,7 @@ export class InventoryCountController {
   /** `[ICR.Z1.29]` Cambiar el capitán del folio ({user_id}); sólo en conteo o revisión. */
   @Post(':id/captain')
   @RequirePermissions(Permission.COMMERCIAL_INVENTORY_ASIGNAR)
+  @SupervisorDelFolioPuede() // [ICR.8E.37] Sólo dice quién es. Sin la marca, «Quién cuenta» decía «Sin capitán» al capitán que supervisa.
   @ApiOperation({ summary: 'Cambiar el capitán del folio (body: {user_id}) — ICR.Z1.29' })
   setCaptain(@Param('id') id: string, @Body() body: { user_id: string }): Promise<CapitanDelFolio> {
     return this.service.setCaptain(id, body?.user_id);
