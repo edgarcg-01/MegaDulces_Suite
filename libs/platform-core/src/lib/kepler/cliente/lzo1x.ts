@@ -150,3 +150,102 @@ export function comprimirLzo1x(datos: Uint8Array): Uint8Array {
   out.set([0x11, 0x00, 0x00], cab.length + t);
   return out;
 }
+
+// ── con coincidencias ───────────────────────────────────────────────────────────────────────
+
+const M2_MAX_LEN = 8;
+const M2_MAX_OFFSET = 0x0800;
+const M3_MAX_OFFSET = 0x4000;
+const M4_MAX_OFFSET = 0xbfff;
+const M4_MAX_LEN = 9;
+const M3_MARKER = 32;
+const M4_MARKER = 16;
+const D_BITS = 14;
+
+/** Un largo que no cabe en los bits de su marcador: ceros de 255 en 255 y el resto en un byte (1 a 255). */
+function largoExtendido(out: Uint8Array, op: number, n: number): number {
+  while (n > 255) {
+    n -= 255;
+    out[op++] = 0;
+  }
+  out[op++] = n;
+  return op;
+}
+
+/** Los `t` literales que van antes de una coincidencia o del fin. 1 a 3 van en los dos bits libres de la coincidencia anterior. */
+function corridaDeLiterales(datos: Uint8Array, desde: number, t: number, out: Uint8Array, op: number): number {
+  if (op === 0 && t <= 238 && t >= 4) out[op++] = 17 + t;
+  else if (t <= 3) out[op - 2] |= t;
+  else if (t <= 18) out[op++] = t - 3;
+  else {
+    out[op++] = 0;
+    op = largoExtendido(out, op, t - 18);
+  }
+  out.set(datos.subarray(desde, desde + t), op);
+  return op + t;
+}
+
+/**
+ * `[CSU.GL.6.1]` **LZO1X con coincidencias**, el formato de `lzo1x_1_compress`: M2 (3 a 8 bytes, hasta 2 KB atrás), M3 (hasta 16 KB
+ * atrás) y M4 (hasta 48 KB atrás), más el marcador de fin. Lo usan sólo las tramas de un mensaje partido, para que viajen del tamaño
+ * de las de la pantalla (unos 180 KB por trama de 2 MB, medido en la `0000316`) y no de 2 MB: con sólo literales, una trama de
+ * 1,999,986 bytes viajaría en 2,007,836, y que Kepler acepte una trama comprimida de más de 2 MB nunca se ha medido.
+ *
+ * Quien lo usa verifica cada trama con `descomprimirLzo1x` antes de mandarla: un error aquí no sale de la Suite.
+ */
+export function comprimirLzo1xConCoincidencias(datos: Uint8Array): Uint8Array {
+  const n = datos.length;
+  if (n > 0 && n < 4) throw new Error('LZO1X: una trama de menos de 4 bytes no se puede escribir sólo con literales');
+  // El peor caso de LZO1X: todo literales, más su cabecera y el marcador de fin.
+  const out = new Uint8Array(n + Math.ceil(n / 16) + 64 + 3);
+  let op = 0;
+  let ii = 0;
+  if (n > M2_MAX_LEN + 5) {
+    const fin = n - M2_MAX_LEN - 5;
+    const dicc = new Int32Array(1 << D_BITS).fill(-1);
+    let ip = 4;
+    while (ip < fin) {
+      const v = (datos[ip] | (datos[ip + 1] << 8) | (datos[ip + 2] << 16) | (datos[ip + 3] << 24)) >>> 0;
+      const h = Math.imul(v, 0x1e35a7bd) >>> (32 - D_BITS);
+      const c = dicc[h];
+      dicc[h] = ip;
+      const off = ip - c;
+      if (c < 0 || off > M4_MAX_OFFSET || datos[c] !== datos[ip] || datos[c + 1] !== datos[ip + 1] || datos[c + 2] !== datos[ip + 2]) {
+        ip++;
+        continue;
+      }
+      let largo = 3;
+      while (ip + largo < n && datos[c + largo] === datos[ip + largo]) largo++;
+      if (ip > ii) op = corridaDeLiterales(datos, ii, ip - ii, out, op);
+      if (off <= M2_MAX_OFFSET && largo <= M2_MAX_LEN) {
+        out[op++] = ((largo - 1) << 5) | (((off - 1) & 7) << 2);
+        out[op++] = (off - 1) >> 3;
+      } else {
+        const m = off <= M3_MAX_OFFSET ? off - 1 : off - 0x4000;
+        if (off <= M3_MAX_OFFSET) {
+          if (largo <= 33) out[op++] = M3_MARKER | (largo - 2);
+          else {
+            out[op++] = M3_MARKER;
+            op = largoExtendido(out, op, largo - 33);
+          }
+        } else {
+          const alto = (m & 0x4000) >> 11;
+          if (largo <= M4_MAX_LEN) out[op++] = M4_MARKER | alto | (largo - 2);
+          else {
+            out[op++] = M4_MARKER | alto;
+            op = largoExtendido(out, op, largo - M4_MAX_LEN);
+          }
+        }
+        out[op++] = (m & 63) << 2;
+        out[op++] = (m >> 6) & 0xff;
+      }
+      ip += largo;
+      ii = ip;
+    }
+  }
+  if (n > ii) op = corridaDeLiterales(datos, ii, n - ii, out, op);
+  out[op++] = M4_MARKER | 1;
+  out[op++] = 0;
+  out[op++] = 0;
+  return out.slice(0, op);
+}

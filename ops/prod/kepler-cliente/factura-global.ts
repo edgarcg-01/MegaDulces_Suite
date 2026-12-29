@@ -5,6 +5,10 @@
  *   … --preparar      además le pregunta a Kepler cada ticket y arma la solicitud (sólo consultas, por el puerto 1801)
  *   … --ensayar       además corre todo lo que va antes del alta, menos el alta
  *   … --dar-de-alta   la pide. ⛔ Kepler la escribe y la TIMBRA: no hay ROLLBACK
+ *   … --semana        `[CSU.GL.6.1]` la global de la semana que CIERRA ese día (domingo, o fin de mes): de su lunes, o del 1.º
+ *
+ * Con `--preparar` o `--ensayar` dice además cuánto pesa la solicitud, en cuántas tramas va y la memoria más alta del proceso:
+ * lo que hay que medir con la semana de una sucursal grande antes de pedirla (anexo TF §8i, R6a).
  *
  * ⛔ `--dar-de-alta` es sólo para la copia: exige `KEPLER_ES_COPIA` igual a `KEPLER_HOST`. En una sucursal de verdad la global se
  * pide desde la pantalla, con su interruptor y su bitácora. ⛔ Nada que hable con el 1801 de una sucursal en horario hábil.
@@ -23,11 +27,15 @@ import {
   concluirFacturaGlobal, globalesDelDia, pedirFacturaGlobal, prepararFacturaGlobal, ticketsDeLaGlobal, type ContextoFacturaGlobal,
 } from '../../../libs/finance/src/lib/cortes-sucursales/factura-global.escritor';
 import { encabezadoFacturaGlobal, SQL_ENCABEZADO_FACTURA_GLOBAL } from '../../../libs/finance/src/lib/cortes-sucursales/factura-global.encabezado';
+import { periodoSemanal } from '../../../libs/finance/src/lib/cortes-sucursales/factura-global-docnew.armador';
 import { parametrosFacturaGlobal, type HechosTicketFacturaGlobal } from '../../../libs/finance/src/lib/cortes-sucursales/factura-global';
+import { comandosXsp } from '../../../libs/platform-core/src/lib/kepler/cliente/conexion';
+import { enmarcarComoLaPantalla, escribirComandos } from '../../../libs/platform-core/src/lib/kepler/cliente/mensaje';
 import { SQL_TICKETS_FACTURA_GLOBAL } from '../../../libs/finance/src/lib/cortes-sucursales/factura-global.sql';
 import { leerStdin } from './contrasena';
 
 const MODOS = ['--preparar', '--ensayar', '--dar-de-alta'];
+const SEMANA = '--semana';
 const TENANT = '00000000-0000-0000-0000-00000000d01c';
 
 function env(nombre: string): string {
@@ -47,10 +55,18 @@ async function soloLectura(url: string): Promise<Client> {
 }
 
 async function correr(): Promise<void> {
-  const [sucursal, dia, modo] = process.argv.slice(2);
-  if (!/^0[1-9]$/.test(sucursal ?? '') || !/^\d{4}-\d{2}-\d{2}$/.test(dia ?? '') || (modo && !MODOS.includes(modo))) {
-    throw new Error(`Uso: factura-global.cjs <sucursal> <AAAA-MM-DD> [${MODOS.join(' | ')}]`);
+  const [sucursal, dia, ...resto] = process.argv.slice(2);
+  const semana = resto.includes(SEMANA);
+  const modos = resto.filter((x) => x !== SEMANA);
+  const modo = modos[0];
+  if (!/^0[1-9]$/.test(sucursal ?? '') || !/^\d{4}-\d{2}-\d{2}$/.test(dia ?? '') || modos.length > 1 || (modo && !MODOS.includes(modo))) {
+    throw new Error(`Uso: factura-global.cjs <sucursal> <AAAA-MM-DD> [${MODOS.join(' | ')}] [${SEMANA}]`);
   }
+  // La semana se nombra por el día en que cierra; su primer día lo da la regla, no quien la pide.
+  const periodo = semana ? periodoSemanal(dia) : undefined;
+  if (periodo && periodo.hasta !== dia) throw new Error(`el ${dia} no cierra una semana: la suya va del ${periodo.desde} al ${periodo.hasta}`);
+  const desde = periodo?.desde ?? dia;
+  const pedido = periodo ? { semanaDesde: periodo.desde } : {};
   const darDeAlta = modo === '--dar-de-alta';
   if (darDeAlta && env('KEPLER_ES_COPIA') !== env('KEPLER_HOST')) {
     throw new Error('--dar-de-alta es sólo para la copia: KEPLER_ES_COPIA no es el servidor al que apunta KEPLER_HOST');
@@ -61,7 +77,7 @@ async function correr(): Promise<void> {
   try {
     await suite.query(`SELECT set_config('app.tenant_id', $1, false)`, [TENANT]);
     const encabezado = encabezadoFacturaGlobal(sucursal, (await suite.query(aPg(SQL_ENCABEZADO_FACTURA_GLOBAL), [sucursal])).rows);
-    const hechos = (await suite.query(aPg(SQL_TICKETS_FACTURA_GLOBAL), parametrosFacturaGlobal([sucursal], dia, dia))).rows as HechosTicketFacturaGlobal[];
+    const hechos = (await suite.query(aPg(SQL_TICKETS_FACTURA_GLOBAL), parametrosFacturaGlobal([sucursal], desde, dia))).rows as HechosTicketFacturaGlobal[];
     const t = ticketsDeLaGlobal(hechos);
     if (!encabezado.ok || !t.ok) {
       decir({ preparada: false, motivo: !encabezado.ok ? encabezado.motivo : !t.ok ? t.motivo : '' });
@@ -69,7 +85,7 @@ async function correr(): Promise<void> {
       return;
     }
     const suma = (t.tickets.reduce((s, x) => s + Math.round(x.importe * 100), 0) / 100).toFixed(2);
-    decir({ sucursal, dia, tickets: t.tickets.length, suma, fuera: t.fuera.length, almacen: encabezado.valor.almacen.codigo, vendedor: encabezado.valor.cliente.agente.codigo });
+    decir({ sucursal, desde, dia, periodicidad: periodo ? 'semanal' : 'diaria', tickets: t.tickets.length, suma, fuera: t.fuera.length, almacen: encabezado.valor.almacen.codigo, vendedor: encabezado.valor.cliente.agente.codigo });
     if (!modo) return;
 
     const contrasena = await leerStdin();
@@ -83,18 +99,27 @@ async function correr(): Promise<void> {
     };
     let t0 = Date.now();
     const segundos = (): number => { const s = (Date.now() - t0) / 1000; t0 = Date.now(); return Math.round(s * 10) / 10; };
-    const p = await prepararFacturaGlobal(ctx, { sucursal, dia, tickets: t.tickets, fuera: t.fuera });
+    const p = await prepararFacturaGlobal(ctx, { sucursal, dia, ...pedido, tickets: t.tickets, fuera: t.fuera });
     if (!p.ok) {
       decir({ preparada: false, motivo: p.motivo, segundos: segundos() });
       process.exitCode = 2;
       return;
     }
     const total = p.valor.totales.total.toFixed(2);
-    decir({ preparada: true, folio_previsto: p.valor.folioPrevisto, renglones: p.valor.renglones, totales: p.valor.totales, segundos: segundos() });
+    const armarla = segundos();
+    // Lo que viajaría con el alta: la solicitud entera y sus tramas, sin mandarla.
+    const solicitud = escribirComandos(comandosXsp({ libreria: 'libKDoc', funcion: 'DocNew', argumentos: [p.valor.formulario] }));
+    const tramas = enmarcarComoLaPantalla(solicitud, 'comandos');
+    let nTramas = 0;
+    for (let i = 0; i < tramas.length; i += 8 + new DataView(tramas.buffer, tramas.byteOffset + i, 4).getUint32(0, true)) nTramas++;
+    decir({
+      preparada: true, folio_previsto: p.valor.folioPrevisto, renglones: p.valor.renglones, totales: p.valor.totales, segundos: armarla,
+      solicitud_bytes: solicitud.length, tramas: nTramas, viaja_bytes: tramas.length, memoria_maxima_mb: Math.round(process.resourceUsage().maxRSS / 1024),
+    });
     if (modo === '--preparar') return;
 
     if (darDeAlta) {
-      const confirmo = `${sucursal}/${dia}/${t.tickets.length}/${total}`;
+      const confirmo = `${sucursal}/${periodo ? `${desde}..` : ''}${dia}/${t.tickets.length}/${total}`;
       if (process.env['CONFIRMO'] !== confirmo) throw new Error(`--dar-de-alta exige CONFIRMO=${confirmo}`);
     }
     const r = await pedirFacturaGlobal(ctx, p.valor, { encendida: darDeAlta, ensayo: !darDeAlta });
@@ -103,7 +128,7 @@ async function correr(): Promise<void> {
       if (r.estado !== 'ensayada') process.exitCode = 4;
       return;
     }
-    const enKepler = await globalesDelDia(kepler, sucursal, dia);
+    const enKepler = await globalesDelDia(kepler, sucursal, dia, desde);
     const c = concluirFacturaGlobal(p.valor, r, enKepler);
     decir({ en_kepler: enKepler, conclusion: c });
     if (c.estado !== 'escrita' || c.avisos.length) process.exitCode = 3;
