@@ -62,13 +62,13 @@ suite('[MCP.90] el renglón sin unidad se pesa si Kepler lo vende por kilo (Post
 
     const [o] = await trx('commercial.orders').insert({
       tenant_id: M, code: 'PD-2026-94090', customer_id: cli.id, user_id: usuario, warehouse_id: w.id, status: 'confirmed', delivery_type: 'route',
-      total: 124.48, requested_delivery_date: hoy,
+      total: 124.52, requested_delivery_date: hoy,
     }).returning('id');
     pedido = o.id as string;
     // Los dos llegaron SIN unidad, como los de PD-2026-05287.
     const [l1, l2] = await trx('commercial.order_lines').insert([
       { tenant_id: M, order_id: pedido, product_id: kg.id, line_number: 1, quantity: 1, unit_price: 63.62, line_subtotal: 63.62, line_tax: 0, line_total: 63.62 },
-      { tenant_id: M, order_id: pedido, product_id: pza.id, line_number: 2, quantity: 15, unit_price: 4.0573, line_subtotal: 60.86, line_tax: 0, line_total: 60.86 },
+      { tenant_id: M, order_id: pedido, product_id: pza.id, line_number: 2, quantity: 15, unit_price: 4.06, line_subtotal: 60.9, line_tax: 0, line_total: 60.9 },
     ]).returning('id');
     renglonKg = l1.id as string;
     expect(l2.id).toBeTruthy();
@@ -105,12 +105,14 @@ suite('[MCP.90] el renglón sin unidad se pesa si Kepler lo vende por kilo (Post
   it('NEGATIVO: sin peso no llega al escritor', async () => {
     const v = await svc.vistaPrevia(pedido, {});
     expect(v.can_write).toBe(false);
+    // Y lo único que frena es el peso: si el montaje trajera otro motivo, el cobro de abajo fallaría por él y no por el peso.
+    expect(v.reasons).toEqual(['Falta el peso real de MCP90IT1']);
     expect(llamadas).toHaveLength(0);
   });
 
   it('con el peso, se cobra en kilos por lo que pesó', async () => {
     const r = await svc.cobrar(pedido, {}, { payment_method: 'cash', weights: [{ line_id: renglonKg, kg: 1.02 }] });
-    expect(r.status).toBe('escrito');
+    expect(r).toMatchObject({ status: 'escrito' });
     expect(llamadas).toHaveLength(1);
     expect(llamadas[0].lineas.map((l) => [l.sku, l.presentacion, l.cantidad, l.pesoConfirmado ?? false])).toEqual([
       ['MCP90IT1', 'KG', 1.02, true],
