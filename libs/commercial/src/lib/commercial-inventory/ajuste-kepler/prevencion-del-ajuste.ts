@@ -11,6 +11,7 @@
  */
 import type { Knex } from 'knex';
 import { LISTAS_SEGUIMIENTO } from '../seguimiento/seguimiento';
+import { unidadBaseDeLaFicha } from './unidad-de-la-ficha';
 import type { ProductoDePrevencion } from './salida-y-entrada';
 
 /** Una tienda vende todos los días: sin movimientos en este rato antes del último conteo, el ODS está detenido. */
@@ -27,6 +28,7 @@ export async function leerPrevencionDelAjuste(
 ): Promise<PrevencionDelAjuste> {
   const { rows } = (await trx.raw(
     `SELECT btrim(COALESCE(p.sku, i.product_sku)) AS sku, r.id::text AS recount_id, r.quantity::float8 AS recuento, r.book_qty::float8 AS kepler,
+            i.close_counted_qty::float8 AS primer_conteo,
             to_char(r.recounted_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD HH24:MI') AS contado_en
        FROM commercial.inventory_count_items i
        LEFT JOIN catalog.products p ON p.id = i.product_id
@@ -36,7 +38,9 @@ export async function leerPrevencionDelAjuste(
           ORDER BY x.recounted_at DESC LIMIT 1) r ON true
       WHERE i.count_id = ? AND i.close_class = 'P'`,
     [[...LISTAS_SEGUIMIENTO], f.id],
-  )) as { rows: { sku: string; recount_id: string | null; recuento: number | null; kepler: number | null; contado_en: string | null }[] };
+  )) as { rows: { sku: string; recount_id: string | null; recuento: number | null; kepler: number | null; primer_conteo: number | null; contado_en: string | null }[] };
+  // Si no se leyó ninguna ficha de la sucursal, de ningún producto se dice que le falte la suya.
+  const fichas = await unidadBaseDeLaFicha(trx, rows.map((x) => x.sku), f.kepler_code);
   const contados = rows.filter((x) => x.recount_id != null);
   const { movido, sin_medir } = contados.length ? await leerMovido(trx, f, contados.map((x) => ({ sku: x.sku, hasta: x.contado_en as string }))) : { movido: new Map<string, number>(), sin_medir: null };
   const productos = new Map<string, ProductoDePrevencion>();
@@ -44,6 +48,7 @@ export async function leerPrevencionDelAjuste(
     const contado = x.recount_id != null;
     productos.set(x.sku, {
       sku: x.sku, recount_id: x.recount_id, contado, recuento: x.recuento, kepler_al_recontar: x.kepler,
+      primer_conteo: x.primer_conteo, sin_ficha: fichas.size > 0 && !fichas.has(x.sku),
       movido: !contado || sin_medir ? null : movido.get(x.sku) ?? 0,
     });
   }

@@ -79,6 +79,12 @@
 - El nombre, las sucursales y los permisos de quien está en sesión se piden siempre al servidor. Antes podían tardar hasta un día en cambiar, también al dar o quitar un permiso.
 - «Quién cuenta»: si falla la conexión al guardar, la pantalla pregunta qué quedó y lo dice: guardado, sólo una parte, o nada.
 
+### Changed — Inventario › Ajuste a Kepler: entra todo lo contado y Prevención sólo corrige (ICR.8E.44 · 2026-12-29)
+- Un producto que pasa a Prevención ya no se queda sin existencia en Kepler: entra con su primer conteo, junto con lo demás.
+- Cuando Prevención termina, el ajuste arma dos documentos más, sólo con lo que cambió: sale lo que había y entra lo recontado. Con ellos se cierra el inventario.
+- La pantalla dice qué productos no pueden entrar: los que no tienen ficha en Kepler de la sucursal y los que se contaron en una unidad que no se convierte.
+- Internal: migración `20261229131039`, sólo dos listas de valores ampliadas.
+
 ### Changed — Inventario › Ajuste a Kepler: sale todo y entra lo confirmado (ICR.8E.34 · 2026-12-28)
 - El ajuste de un 13+13 que se cierra con «Ajuste inicial, y lo demás pasa a Prevención» son tres documentos: salida de todo el inventario, entrada de lo contado y, cuando Prevención termina, entrada de lo que revisó. Con el último se cierra el inventario.
 - La pantalla dice en qué orden se capturan, cuántos productos esperan a Prevención y cuánto valen, sin IVA. Mientras tanto, esos productos quedan sin existencia en Kepler.

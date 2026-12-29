@@ -173,11 +173,14 @@ const QUE_P: Readonly<Record<string, string>> = {
 
 const pct = (x: number): string => String(Math.round(x * 100));
 
+/** `[ICR.8E.44]` En el ajuste inicial todo sale y todo lo contado entra, también lo que revisa Prevención. */
+const CON_LO_CONTADO = 'en Kepler queda con lo contado hasta que lo revise';
+
 /** `[ICR.8E.33]` Lo que hace el modo «inicial» con algo sin confirmar: Prevención, a lo contado, o a cero. */
 function decidirInicial(p: ProductoAlCierre, contado: number, noSeEncontro: boolean, porque: string): DecisionAlCierre {
   const y = p.kepler ?? 0;
   const queda = (clase: ClaseAlCierre, motivo: string): DecisionAlCierre => ({ clase, ajusta: false, final: null, ajuste: 0, motivo });
-  const aPrevencion = (motivo: string) => queda('P', `Pasa a Prevención: ${motivo}; se queda como Kepler hasta que lo revise`);
+  const aPrevencion = (motivo: string) => queda('P', `Pasa a Prevención: ${motivo}; ${CON_LO_CONTADO}`);
   // Sin haber pasado por el corte no se ajusta: en la duda, lo ve Prevención.
   if (p.a_prevencion !== false) return aPrevencion(p.a_prevencion ? `${porque}, y es de lo que más dinero trae` : porque);
   if (noSeEncontro) {
@@ -202,13 +205,13 @@ export function decidirAlCierre(p: ProductoAlCierre, modo: ModoDeCierre = 'solo_
     return { clase: 'A1', ajusta: true, final: r3(p.corregido), ajuste: r3(r3(p.corregido) - r3(y)), motivo: 'Corrección autorizada después de firmar el acta' };
   // `[ICR.8E.23]` Lo apartado por dudoso no se ajusta aunque el modelo lo dé por confirmado (se pudo contar dos veces mal).
   if (p.apartado && !p.sin_clave)
-    return no('P', `Pasa a Prevención: lo apartó el supervisor (${p.apartado}); se queda como Kepler hasta que lo revise`);
+    return no('P', `Pasa a Prevención: lo apartó el supervisor (${p.apartado}); ${modo === 'inicial' ? CON_LO_CONTADO : 'se queda como Kepler hasta que lo revise'}`);
   // `[ICR.8E.33]` En el ajuste inicial, lo que no cuadró se parte: lo más caro a Prevención, lo demás se ajusta. Sin
   // equivalencia no hay cantidad que escribir (Prevención); sin clave, Kepler no lo recibe.
   if (modo === 'inicial') {
     if (p.sin_clave) return no('K', 'Sin clave de Kepler: Kepler no lo puede recibir');
     if (p.sin_equivalencia || m.por === 'prevencion_sin_equivalencia')
-      return no('P', 'Pasa a Prevención: se contó en una unidad sin equivalencia; se queda como Kepler hasta que lo revise');
+      return no('P', 'Pasa a Prevención: se contó en una unidad sin equivalencia; no entra en Kepler hasta que lo revise');
     if (m.cajon === 'resuelto' && m.por?.startsWith('prevencion_'))
       return decidirInicial(p, m.contado, m.por === 'prevencion_no_se_encontro', QUE_P[m.por] ?? m.por.slice('prevencion_'.length));
   }
@@ -260,7 +263,7 @@ export function decidirAlCierre(p: ProductoAlCierre, modo: ModoDeCierre = 'solo_
   const ajusta = (final: number, porque: string): DecisionAlCierre => ({ clase, ajusta: true, final: r3(final), ajuste: r3(r3(final) - r3(y)), motivo: porque });
   if (CLASES_QUE_AJUSTAN.has(clase)) return ajusta(m.final, motivo);
   if (modo === 'inicial') {
-    if (clase === 'U') return no('P', `Pasa a Prevención: ${motivo}; se queda como Kepler hasta que lo revise`);
+    if (clase === 'U') return no('P', `Pasa a Prevención: ${motivo}; ${CON_LO_CONTADO}`);
     if (clase === 'D' || SIN_CONFIRMAR.has(clase)) return decidirInicial(p, m.final, clase === 'D', motivo);
   }
   if (modo !== 'tal_cual') return no(clase, motivo);

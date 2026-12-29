@@ -120,9 +120,9 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
             </div>
             @if (g.tipo === 'cierre' && r.forma === 'salida_y_entrada') {
               <!-- [ICR.8E.34] El orden importa y lo sabe quien captura: se dice aquí, no en una ayuda. -->
-              <p class="aj-dim">Primero sale todo lo que Kepler tenía al corte y después entra lo contado. Captúralos en ese orden.</p>
+              <p class="aj-dim">Primero sale todo lo que Kepler tenía al corte y después entra todo lo contado. Al final va lo que corrigió Prevención: sale lo viejo y entra lo rectificado. Captúralos en ese orden.</p>
               @if (r.espera_a_prevencion; as e) {
-                <p class="aj-espera"><i class="pi pi-clock" aria-hidden="true"></i> {{ num(e.productos) }} {{ e.productos === 1 ? 'producto sale' : 'productos salen' }} y espera{{ e.productos === 1 ? '' : 'n' }} a Prevención: en Kepler queda{{ e.productos === 1 ? '' : 'n' }} sin existencia hasta que termine de revisar y se capture su entrada.</p>
+                <p class="aj-espera"><i class="pi pi-clock" aria-hidden="true"></i> {{ num(e.productos) }} {{ e.productos === 1 ? 'producto espera' : 'productos esperan' }} a Prevención: en Kepler queda{{ e.productos === 1 ? '' : 'n' }} con su primer conteo hasta que termine de revisar y se capture su rectificación.</p>
               }
             }
             @if (g.seg) {
@@ -470,8 +470,8 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
       // (auditoría de diseño, 2-dic) Sin tono rojo: un neto negativo es merma, no un error de la pantalla.
       { label: 'Neto a costo sin IVA', value: r.neto_sin_iva, format: 'currency2', tone: 'default',
         sub: espera ? 'sin contar lo que revisa Prevención' : 'entradas − salidas' },
-      // `[ICR.8E.34]` Salió y todavía no entra: sin esta cifra, entradas − salidas no da el neto y parece una pérdida.
-      ...(espera ? [{ label: 'Espera a Prevención, sin IVA', value: espera.sin_iva, format: 'currency2' as const, sub: `${cuantos(espera.productos, 'producto', 'productos')} por entrar` }] : []),
+      // `[ICR.8E.44]` Está con su primer conteo: sin esta cifra, entradas − salidas no da el neto.
+      ...(espera ? [{ label: 'Espera a Prevención, sin IVA', value: espera.sin_iva, format: 'currency2' as const, sub: `diferencia de ${cuantos(espera.productos, 'producto', 'productos')} por revisar` }] : []),
       { label: 'Entradas (N-A-30) sin IVA', value: r.bruto.entradas_sin_iva, format: 'currency2' },
       { label: 'Salidas (N-D-30) sin IVA', value: r.bruto.salidas_sin_iva, format: 'currency2' },
       { label: 'Renglones sin costo', value: r.renglones_sin_costo, format: 'number', tone: r.renglones_sin_costo ? 'warn' : 'muted',
@@ -595,7 +595,7 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
     if (l.contraajuste_de) return 'Contraajuste de un documento ya capturado';
     if (l.seccion === 'seguimiento') return 'Rectificación de Prevención';
     if (l.seccion === 'complemento') return 'Complemento: a lo contado';
-    if (l.seccion === 'prevencion') return l.documento === 'N-A-30' ? 'Entrada de lo que revisó Prevención' : 'Prevención contó menos de lo que Kepler tenía';
+    if (l.seccion === 'prevencion') return l.documento === 'N-A-30' ? 'Entrada de lo que contó Prevención' : 'Salida de lo que corrigió Prevención';
     if (l.seccion === 'folio' && this.resumen()?.forma === 'salida_y_entrada') return l.documento === 'N-D-30' ? 'Salida de todo el inventario' : 'Entrada de lo contado';
     return l.seccion === 'folio' ? 'Del folio' : 'Negativos fuera del folio (suben a cero)';
   }
@@ -603,7 +603,7 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
   /** Contra qué se compara lo contado: cambia según de dónde sale el documento. */
   rotuloFoto(l: AjusteLote): string {
     if (l.seccion === 'seguimiento') return 'Kepler al recontar';
-    return l.seccion === 'prevencion' ? 'Kepler, ya sin lo que salió' : 'Foto del corte';
+    return l.seccion === 'prevencion' ? 'Antes de rectificar' : 'Foto del corte';
   }
   rotuloContado(l: AjusteLote): string {
     return l.seccion === 'seguimiento' || l.seccion === 'prevencion' ? 'Recuento' : 'Contado';
@@ -622,7 +622,7 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
       sobrante: 'Sobrante', faltante: 'Faltante', no_contado_pasa_a_cero: 'No contado: pasa a cero',
       negativo_no_contado: 'Negativo no contado: sube a cero', negativo_aplastado_no_contado: 'Negativo (foto en 0) no contado',
       negativo_aplastado_contado: 'Negativo (foto en 0) contado', negativo_fuera_del_folio: 'Negativo fuera del folio',
-      salida_total: 'Sale todo lo del corte', entrada_del_cierre: 'Entra lo contado', entrada_de_prevencion: 'Lo contó Prevención',
+      salida_total: 'Sale todo lo del corte', entrada_del_cierre: 'Entra lo contado', entrada_de_prevencion: 'Lo contó Prevención', salida_de_lo_viejo: 'Sale lo viejo',
     };
     return m[c] ?? c;
   }

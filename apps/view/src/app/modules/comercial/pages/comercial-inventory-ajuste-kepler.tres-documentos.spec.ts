@@ -7,7 +7,7 @@ import type { AjusteLote, AjusteResumen } from '@megadulces/contracts';
 import { ComercialInventoryAjusteKeplerComponent } from './comercial-inventory-ajuste-kepler.component';
 
 /**
- * `[ICR.8E.34]` La pantalla del ajuste con sus tres documentos: cada uno con su nombre, el orden dicho, lo que espera a
+ * `[ICR.8E.44]` La pantalla del ajuste con sus cuatro documentos: cada uno con su nombre, el orden dicho, lo que espera a
  * Prevención aparte del neto, y un solo botón principal. Importes inventados, redondos.
  */
 const lote = (o: Partial<AjusteLote>): AjusteLote => ({
@@ -26,8 +26,10 @@ const resumen = (o: Partial<AjusteResumen>): AjusteResumen => ({
 } as unknown as AjusteResumen);
 const SALIDA = lote({});
 const ENTRADA = lote({ id: 'b2', huella: 'h2', documento: 'N-A-30', documento_nombre: 'Entrada Inventario físico', importe_sin_iva: 60 });
-const PREV = lote({ id: 'b3', huella: 'h3', seccion: 'prevencion', documento: 'N-A-30', documento_nombre: 'Entrada Inventario físico',
-  detalle: [{ ...SALIDA.detalle![0], caso: 'entrada_de_prevencion', foto: -5, contado: 90, cantidad: 95 }] });
+const VIEJO = lote({ id: 'b3', huella: 'h3', seccion: 'prevencion',
+  detalle: [{ ...SALIDA.detalle![0], caso: 'salida_de_lo_viejo', foto: 55, contado: 90, cantidad: 55 }] });
+const RECTIFICADO = lote({ id: 'b4', huella: 'h4', seccion: 'prevencion', documento: 'N-A-30', documento_nombre: 'Entrada Inventario físico',
+  detalle: [{ ...SALIDA.detalle![0], caso: 'entrada_de_prevencion', foto: 55, contado: 90, cantidad: 90 }] });
 
 function montar(r: AjusteResumen) {
   TestBed.configureTestingModule({
@@ -46,7 +48,7 @@ const abrir = (el: HTMLElement, f: { detectChanges(): void }, n: number) => {
   f.detectChanges();
 };
 
-describe('[ICR.8E.34] el ajuste en tres documentos', () => {
+describe('[ICR.8E.44] el ajuste en cuatro documentos', () => {
   afterEach(() => TestBed.resetTestingModule());
 
   it('nombra la salida y la entrada, dice el orden y cuántos productos esperan a Prevención', () => {
@@ -54,7 +56,8 @@ describe('[ICR.8E.34] el ajuste en tres documentos', () => {
     expect(el.textContent).toContain('Salida de todo el inventario');
     expect(el.textContent).toContain('Entrada de lo contado');
     expect(el.textContent).toContain('Captúralos en ese orden');
-    expect(el.querySelector('.aj-espera')?.textContent).toContain('2 productos salen y esperan a Prevención');
+    expect(el.querySelector('.aj-espera')?.textContent).toContain('2 productos esperan a Prevención');
+    expect(el.querySelector('.aj-espera')?.textContent).toContain('primer conteo');
     expect(el.querySelector('app-metric-strip')?.textContent).toContain('Espera a Prevención, sin IVA');
     expect(el.querySelector('app-metric-strip')?.textContent).toContain('sin contar lo que revisa Prevención');
   });
@@ -66,12 +69,14 @@ describe('[ICR.8E.34] el ajuste en tres documentos', () => {
     expect(el.querySelector('.aj-renglones')?.textContent).not.toContain('no contado');
   });
 
-  it('la entrada de Prevención compara contra lo que quedó en Kepler sin la foto, no contra la foto del corte', () => {
-    const { el, f } = montar(resumen({ forma: 'salida_y_entrada', lotes: [{ ...SALIDA, estado: 'acusado' }, { ...ENTRADA, estado: 'acusado' }, PREV] }));
-    expect(el.textContent).toContain('Entrada de lo que revisó Prevención');
+  it('la rectificación son dos documentos con su nombre, y compara contra lo que había antes, no contra la foto del corte', () => {
+    const { el, f } = montar(resumen({ forma: 'salida_y_entrada', lotes: [{ ...SALIDA, estado: 'acusado' }, { ...ENTRADA, estado: 'acusado' }, VIEJO, RECTIFICADO] }));
+    expect(el.textContent).toContain('Salida de lo que corrigió Prevención');
+    expect(el.textContent).toContain('Entrada de lo que contó Prevención');
     expect(el.querySelector('.aj-espera')).toBeNull();
     abrir(el, f, 2);
-    expect(el.textContent).toContain('Kepler, ya sin lo que salió, en su unidad');
+    expect(el.textContent).toContain('Antes de rectificar');
+    expect(el.textContent).toContain('Sale lo viejo');
     expect(el.textContent).not.toContain('Foto del corte, en su unidad');
     expect(f.componentInstance.lotePrimario()).toBe('h3');
   });
