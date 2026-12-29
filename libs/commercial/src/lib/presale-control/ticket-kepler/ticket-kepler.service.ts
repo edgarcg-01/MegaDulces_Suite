@@ -8,6 +8,7 @@ import type {
 import { skusDeKepler } from '../../commercial-inventory/stock-state';
 import { relojMx } from '../../warehouse-orders/warehouse-orders.engine';
 import { PresaleControlService } from '../presale-control.service';
+import { detalleDeRegistros, elegirRegistro, opcionesDeRegistro, otrosRegistros, type EleccionRegistro, type OtroRegistro } from '../registros-cliente';
 import { KeplerTicketPreventaSinkAdapter } from './kepler-ticket-preventa-sink.adapter';
 import { medioDelCobro, motivoDelRenglonSinKepler, type LineaPedidoTicket } from './ticket-kepler.armador';
 import { motivosParaCobrar, type EstadoParaCobrar, type TicketAMano } from './ticket-kepler.compuerta';
@@ -32,6 +33,8 @@ const BLOQUEO: Record<PresaleLinkBlock, string> = {
   sucursal_sin_documentos: 'La sucursal del pedido no publica documentos de Kepler',
 };
 const t = (v: unknown): string => String(v ?? '').trim();
+/** El total del ticket, con impuestos: la suma de los renglones, en centavos. */
+const totalDe = (r: { lineas: { importe: number }[] }): number => Math.round(r.lineas.reduce((s, l) => s + Math.round(l.importe * 100), 0)) / 100;
 
 interface Reunido {
   fila: Record<string, unknown>;
@@ -40,6 +43,10 @@ interface Reunido {
   sucursal: string;
   caja: number | null;
   cliente: string | null;
+  /** `[MCP.89]` La clave del pedido, antes de que la cajera elija otro registro, y los demás registros del cliente. */
+  clientePropio?: string;
+  otros?: OtroRegistro[];
+  registro?: EleccionRegistro;
   vendedor: string | null;
   revisadoEn: string | null;
   /** `id` = `order_lines.id`; `cantidadPedida` sólo en el granel ya pesado (`[MCP.40.3.1b]`). */
@@ -66,12 +73,16 @@ export class TicketKeplerService {
   ) {}
 
   /** Lo que la Suite sabe del pedido, con el candado del pedido puesto (lo toma `pedidoParaCobrar`). */
-  private async reunir(trx: Knex.Transaction, orderId: string, query: Record<string, unknown> | undefined, pesosCrudos?: unknown): Promise<Reunido> {
+  private async reunir(trx: Knex.Transaction, orderId: string, query: Record<string, unknown> | undefined, pesosCrudos?: unknown, registroElegido?: unknown): Promise<Reunido> {
     const tenantId = this.tenantCtx.requireTenantId();
     const hoy = relojMx(new Date()).fecha;
     const { fila, bloqueo, ligado } = await this.mesa.pedidoParaCobrar(trx, orderId, query);
     const sucursal = t(fila['branch']);
     const clave = t(fila['branch_key_code']) || (t(fila['erp_source_branch']) === sucursal ? t(fila['erp_customer_code']) : '');
+    // [MCP.89] El mismo cliente dado de alta dos veces en esa sucursal: la cajera elige a cuál se carga.
+    // Sin clave en la sucursal no hay nada que elegir: la compuerta lo dice como siempre.
+    const otros = clave ? await otrosRegistros(trx, tenantId, t(fila['customer_id']), sucursal, clave) : [];
+    const registro = clave ? elegirRegistro(clave, otros, registroElegido) : undefined;
     const extra = (await trx.raw(
       `SELECT coalesce(o.basket_discount_amount, 0)::float8 AS canasta, c.erp_vendor_code AS vendedor, c.erp_source_branch AS ruta_sucursal,
               (SELECT to_char(pp.reviewed_at, 'YYYY-MM-DD"T"HH24:MI:SS') FROM commercial.presale_picks pp WHERE pp.order_id = o.id) AS revisado,
@@ -113,7 +124,8 @@ export class TicketKeplerService {
       motivosPeso: [...capturado.motivos, ...pesado.motivos],
       // [MCP.64] La caja de la ruta es un dato de la sucursal (ley 5), no una constante del código.
       caja: sw?.caja == null ? null : Number(sw.caja),
-      cliente: clave || null,
+      cliente: registro?.cliente ?? (clave || null),
+      clientePropio: clave, otros, registro,
       vendedor: extra.vendedor && t(extra.ruta_sucursal) === sucursal ? t(extra.vendedor) : null,
       revisadoEn: extra.revisado ?? null,
       lineas: pesado.lineas,
@@ -159,6 +171,7 @@ export class TicketKeplerService {
     }
     if (!r.lineas.length) motivos.push('El pedido no tiene renglones con cantidad');
     motivos.push(...r.motivosPeso);
+    if (r.registro?.motivo) motivos.push(r.registro.motivo);
     // [MCP.70] D-70.3: lo que Kepler rechazaría después de confirmar y se sabe desde aquí. El granel sin peso lo dice la compuerta.
     for (const l of r.lineas) {
       if (!l.sku || (esGranel(l) && !l.pesoConfirmado)) continue;
@@ -166,7 +179,10 @@ export class TicketKeplerService {
       if (m) motivos.push(`«${l.descripcion?.trim() || l.sku}» ${m}. Corrige el precio del pedido o cóbralo en Kepler y lígalo en Pedidos › Preventa`);
     }
     const kepler = r.caja == null ? null : await this.kepler.estadoParaCobrar(
-      r.sucursal, r.caja, t(r.fila['code']), r.cliente ? { cliente: r.cliente, desde: r.desde } : undefined,
+      r.sucursal, r.caja, t(r.fila['code']), r.cliente ? {
+        cliente: r.cliente, desde: r.desde,
+        ...(r.registro?.otrasClaves.length ? { otrosRegistros: { claves: r.registro.otrasClaves, total: totalDe(r) } } : {}),
+      } : undefined,
     );
     // [TK.UI.1] Lo tecleado a mano que ya es el cobro de otro pedido no frena éste.
     const ajenos = await this.ligadosAOtros(t(r.fila['id']), kepler?.ticketsAMano ?? []);
@@ -224,6 +240,7 @@ export class TicketKeplerService {
     const e = await this.evaluar(r);
     // Sólo si lo demás deja cobrar: una sucursal apagada o un pedido ya cobrado no necesitan esta lectura.
     if (!e.motivos.length) e.motivos.push(...await this.motivosDeCosto(r));
+    const registros = await this.registrosParaElegir(r);
     const lines: PresaleKeplerTicketLine[] = r.lineas.map((l) => ({
       line_id: l.id, sku: l.sku, description: l.descripcion, quantity: l.cantidad, unit: l.presentacion, unit_factor: l.factor,
       amount_with_taxes: l.importe, needs_weight: esGranel(l), ordered_quantity: l.cantidadPedida ?? null,
@@ -240,14 +257,25 @@ export class TicketKeplerService {
       // [MCP.70] D-70.2: el motivo dice «se liga»; esto le da el botón para hacerlo.
       ticket_to_link: !r.ligado && e.marcaEnKepler ? e.marcaEnKepler : null,
       lines,
-      total_with_taxes: Math.round(r.lineas.reduce((s, l) => s + Math.round(l.importe * 100), 0)) / 100,
+      total_with_taxes: totalDe(r),
+      ...(registros.length ? { customer_records: registros } : {}),
     };
+  }
+
+  /** `[MCP.89]` Los registros del cliente con lo que los distingue. Vacío = uno solo. */
+  private async registrosParaElegir(r: Reunido): Promise<NonNullable<PresaleKeplerTicketPreview['customer_records']>> {
+    const { otros = [], clientePropio = r.cliente ?? '' } = r;
+    if (!otros.some((o) => o.activo)) return [];
+    const claves = [clientePropio, ...otros.map((o) => o.clave)];
+    const detalle = await this.tk.run((trx) => detalleDeRegistros(trx, this.tenantCtx.requireTenantId(), r.sucursal, claves,
+      (m) => this.logger.warn(`[MCP.89] ${t(r.fila['code'])}: no se pudo leer el detalle de sus registros: ${m}`)));
+    return opcionesDeRegistro(clientePropio, t(r.fila['customer_name']), otros[0]?.telefono_pedido ?? null, otros, detalle);
   }
 
   async cobrar(orderId: string, query: Record<string, unknown> | undefined, body?: PresaleKeplerTicketRequest): Promise<PresaleKeplerTicketResponse> {
     const userId = this.tenantCtx.get()?.userId || null;
     if (!userId) throw new UnauthorizedException('Sin usuario en la sesión: cobrar en Kepler necesita autor.');
-    const r = await this.tk.run((trx) => this.reunir(trx, orderId, query, body?.weights));
+    const r = await this.tk.run((trx) => this.reunir(trx, orderId, query, body?.weights, body?.customer_code));
     const e = await this.evaluar(r);
 
     // Kepler ya tiene el ticket de este pedido y la Suite no lo ligó: se liga, no se escribe otro (D8).
@@ -256,6 +284,8 @@ export class TicketKeplerService {
       return { status: 'ya_estaba', order_id: orderId, folio_digital: e.marcaEnKepler };
     }
     if (e.motivos.length) return { status: 'rechazado', order_id: orderId, reasons: e.motivos };
+    // [MCP.89] Con dos registros nadie elige por la cajera: ni la Suite ni una pantalla vieja que no lo pregunta.
+    if (r.registro?.falta) return { status: 'rechazado', order_id: orderId, reasons: ['Este cliente tiene más de un registro en Kepler: elige a cuál se le carga. Si no ves la pregunta, recarga la página'] };
     // [MCP.74] D-74.3: la pantalla no deja cobrar sin elegir el medio. Aquí, uno que no es de los cuatro se rechaza; sin
     // ninguno se cobra en efectivo, como antes de MCP.74, porque exigirlo cambiaría 15 llamadas de pruebas que ya existían
     // (ley 16): esa decisión es de Edgar (D-74.5). Ligar (arriba) no lo pide.
@@ -272,7 +302,7 @@ export class TicketKeplerService {
       // único que frena a dos clics de pedidos distintos en el mismo segundo (la transacción de `reunir` ya terminó).
       tope: r.interruptor?.tope ?? null,
       // [TK.UI.1] Y otra vez, bajo el candado de la apertura, lo tecleado a mano mientras tanto.
-      aMano: { desde: r.desde, ignorar: e.ajenos },
+      aMano: { desde: r.desde, ignorar: e.ajenos, ...(r.registro?.otrasClaves.length ? { otrosRegistros: r.registro.otrasClaves } : {}) },
       // [MCP.74] Sólo si la pantalla lo mandó; sin él el armador cobra en efectivo, como antes.
       ...(body?.payment_method !== undefined ? { medio } : {}),
     });
@@ -285,7 +315,7 @@ export class TicketKeplerService {
     // [MCP.77] D3: sólo lo que la Suite escribió sabe con qué medio se cobró (sin medio en la petición, Kepler lo cobró en efectivo).
     await this.ligarLoDeKepler(orderId, query, w.kepler.folioDigital, userId, t(r.fila['code']), medio);
     const pesados = r.lineas.filter((l) => l.cantidadPedida != null).map((l) => `${l.sku} ${l.cantidadPedida}→${l.cantidad} kg`);
-    this.logger.log(`[MCP.40] ${t(r.fila['code'])}: ${w.kepler.folioDigital} + UD1201-${w.kepler.factura} escritos y ligados por ${userId} · pago: ${medio}${pesados.length ? ` · granel pesado: ${pesados.join(', ')}` : ''}`);
+    this.logger.log(`[MCP.40] ${t(r.fila['code'])}: ${w.kepler.folioDigital} + UD1201-${w.kepler.factura} escritos y ligados por ${userId} · pago: ${medio}${r.otros?.length ? ` · registro elegido ${r.cliente} (el pedido trae ${r.clientePropio})` : ''}${pesados.length ? ` · granel pesado: ${pesados.join(', ')}` : ''}`);
     return {
       status: 'escrito', order_id: orderId, folio_digital: w.kepler.folioDigital, invoice: `UD1201-${w.kepler.factura}`,
       total_with_taxes: w.kepler.total,

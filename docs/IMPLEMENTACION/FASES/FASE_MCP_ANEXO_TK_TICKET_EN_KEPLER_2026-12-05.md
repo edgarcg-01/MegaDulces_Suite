@@ -1345,6 +1345,29 @@ salda un `U-A-5` (`[CSU.0]`). El programa vigente que lo crea no está en el rep
 3. La pantalla vigente: abrir «Corte de Caja» en el cliente de Kepler deja su página en la caché, como pasó con `pv_tk.kpl`.
 4. La póliza no se ve en el ODS (`kdc2*` no se copia, `replicate-ods-live.js`): se mira en Kepler o en ContPAQi.
 
+## 24. Ficha MCP.89 — el cliente con dos registros: la cajera elige a cuál se carga (2026-12-29) · en PR 🧪
+
+```text
+ACTO        Elegir a qué registro de Kepler se carga el pedido de un cliente dado de alta dos veces en la sucursal
+QUIÉN       La cajera, en Revisión de pedidos › Cobrar en Kepler
+PEDIDO      «que la cajera decida a qué registro se lo cargará» (el dev, 2026-12-28)
+TAMAÑO      Mediano: maneja dinero y cambia con qué clave se cobra. Autorizado por Edgar (2026-12-29, por medio del dev)
+REGLA       Mismo nombre (sin acentos, espacios ni signos), otra clave, misma sucursal → se ofrecen los activos. Nace sin elegir
+            y sin elegir no se cobra; el servidor rechaza una clave que no sea de esa lista. Con un solo registro nada cambia
+DOBLE COBRO En los otros registros sólo frena un ticket a mano por el mismo total (±$1): dos tiendas pueden llamarse igual.
+            Se mira en la vista previa y otra vez bajo el candado del escritor
+LIGAR       La mesa ofrece también los tickets del otro registro con algún producto en común, diciendo su clave
+SIN CLAVE   El pedido sin clave en la sucursal sigue sin poder cobrarse, como hoy
+DEVOLUCIÓN  La nota de crédito se reconoce por la clave del ticket ligado, no sólo por la del pedido
+```
+
+**NO MEDIDO:** contra el Kepler vivo, y cuánto tarda en prod leer la última compra (se corta a los 3 s y se sigue sin ella).
+**Relación con MCP.58 (§13):** cumple D-58.2, D-58.3 y D-58.4. **Cambia D-58.1:** ahí una persona confirma antes los repetidos; aquí se
+ofrecen por nombre igual y decide la cajera con clave, RFC, domicilio, teléfono y última compra a la vista. Falta de MCP.58 que el
+vendedor vea un solo cliente.
+**No cubre:** dos registros con nombre distinto (aunque compartan RFC); el conteo «posibles» de la lista y el aviso al cancelar siguen mirando sólo la clave del pedido; y no junta los registros
+en Kepler.
+
 ## Bitácora
 
 - **2026-12-05** — Pedido de Francisco y medición C0 en el ODS (sólo lectura): §1, §2 y §3. D1–D4 respondidas por

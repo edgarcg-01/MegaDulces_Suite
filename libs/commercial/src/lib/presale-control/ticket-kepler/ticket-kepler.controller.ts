@@ -45,6 +45,8 @@ export class PresaleKeplerTicketController {
       weights: body?.['weights'] as PresaleKeplerTicketRequest['weights'],
       // [MCP.74] Se pasa tal cual: el servicio lo lee y rechaza lo que no es uno de los cuatro medios.
       payment_method: body?.['payment_method'] as PresaleKeplerTicketRequest['payment_method'],
+      // [MCP.89] El servicio comprueba que sea un registro de este cliente.
+      customer_code: body?.['customer_code'] as PresaleKeplerTicketRequest['customer_code'],
     });
   }
 }
