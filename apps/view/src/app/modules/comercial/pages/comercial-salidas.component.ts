@@ -24,6 +24,8 @@ import { PageTabsComponent } from '../../../shared/components/page-tabs/page-tab
 import { SegmentedComponent } from '../../../shared/components/segmented/segmented.component';
 import { ProductSearchComponent, ProductHit } from '../components/product-search.component';
 import { REPORTES_GENERALES_TABS } from '../reports-tabs';
+import { revisaRangoDeSalidas } from '@megadulces/contracts';
+import { motivoHttp, type ErrorHttpLike } from '../../almacen/shared/http-motivo';
 
 type PeriodMode = 'year' | 'd7' | 'd15' | 'd21' | 'range';
 
@@ -350,6 +352,13 @@ export class ComercialSalidasComponent {
     return null;
   }
 
+  /** [SAL] El rango pedido, contra el tope compartido. null = cabe. */
+  rangoExcedido(): string | null {
+    if (this.periodMode() !== 'range') return null;   // el modo «Año» lee el resumen mensual: es liviano
+    const r = this.rangeFor('range');
+    return r ? revisaRangoDeSalidas(r.from, r.to) : null;
+  }
+
   private params(): SalidasParams {
     const base = {
       // p-multiSelect con [showClear] deja `warehouses` en null al limpiar → guard con ?.
@@ -369,17 +378,30 @@ export class ComercialSalidasComponent {
       this.toast.add({ severity: 'info', summary: 'Elige un rango de fechas' });
       return;
     }
+    // [SAL] Se avisa ANTES de pedir: el servidor topa el mismo número, pero un rango de un año
+    // le costaba 463 MB de memoria y tumbaba la API para todos. La cifra vive en `@megadulces/contracts`.
+    const excedido = this.rangoExcedido();
+    if (excedido) {
+      this.toast.add({ severity: 'warn', summary: 'El rango es demasiado largo', detail: excedido, life: 9000 });
+      return;
+    }
     this.saveFilters();
     this.loading.set(true);
     this.svc.salidas(this.params())
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (r) => { this.report.set(r); this.loading.set(false); },
-        error: (e) => { this.loading.set(false); this.toast.add({ severity: 'error', summary: 'Error al consultar', detail: e?.error?.message }); },
+        error: (e) => { this.loading.set(false); this.toast.add({ severity: 'error', summary: 'No se pudieron traer las salidas', detail: motivoHttp(e as ErrorHttpLike, 'consultar las salidas') }); },
       });
   }
 
   download() {
+    // [SAL] El .xlsx pega al MISMO endpoint: sin este guardia, la descarga de un año tumba la API igual.
+    const excedido = this.rangoExcedido();
+    if (excedido) {
+      this.toast.add({ severity: 'warn', summary: 'El rango es demasiado largo', detail: excedido, life: 9000 });
+      return;
+    }
     this.dl.set(true);
     this.svc.salidasDownloadXlsx(this.params())
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -393,7 +415,7 @@ export class ComercialSalidasComponent {
           const a = document.createElement('a'); a.href = url; a.download = name; a.click();
           URL.revokeObjectURL(url);
         },
-        error: () => { this.dl.set(false); this.toast.add({ severity: 'error', summary: 'Error al descargar XLSX' }); },
+        error: (e) => { this.dl.set(false); this.toast.add({ severity: 'error', summary: 'No se pudo bajar el Excel', detail: motivoHttp(e as ErrorHttpLike, 'bajar el Excel de salidas') }); },
       });
   }
 
