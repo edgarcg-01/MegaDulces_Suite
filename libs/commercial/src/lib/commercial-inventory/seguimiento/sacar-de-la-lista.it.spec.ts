@@ -88,6 +88,7 @@ suite('[ICR.SEG.27] Sacar de la lista (servicio real, rol de la app, base desech
       (createRequire(__filename)(resolvePath(__dirname, '../../../../../../database/migrations-newdb', f)) as { up: (k: Knex) => Promise<void> }).up(trx));
     if (!(await hayApartados(base.knex))) await mig('20261228010000_icr_8e23_apartar_un_producto_dudoso.js');
     if (!(await hayFormaDelAjuste(base.knex))) await mig('20261228030000_icr_8e34_salida_de_todo_y_entradas.js');
+    await mig('20261229131039_icr_8e44_salida_de_lo_viejo.js');
     // El ABC de Kepler no existe en la base del CI: la vista del seguimiento sólo lo lee, así que va vacío.
     await base.knex.raw('CREATE TABLE analytics.v_abc_class (tenant_id uuid, warehouse_id uuid, product_id uuid, abc_class text)');
     await base.knex.raw('GRANT SELECT ON analytics.v_abc_class TO app_runtime');
@@ -232,7 +233,7 @@ suite('[ICR.SEG.27] Sacar de la lista (servicio real, rol de la app, base desech
     expect(await estado()).toBe(antes);
   });
 
-  it('⭐ el caso de 8 Esquinas: sin sacarlo no hay entrada de Prevención; al sacar el último, la lista termina y la entrada nace sin él', async () => {
+  it('⭐ el caso de 8 Esquinas: sin sacarlo no hay rectificación; al sacar el último, la lista termina y la rectificación nace sin él', async () => {
     await recontar(TENIA, 6);
     await ajuste().generar(folio);
     expect(await documentos()).toEqual([]);
@@ -244,10 +245,10 @@ suite('[ICR.SEG.27] Sacar de la lista (servicio real, rol de la app, base desech
     expect(await lista()).toEqual({ status: 'terminada', close_reason: 'se_conto_todo', closed_by: edgar });
     const g = await ajuste().generar(folio);
     expect(g.resumen.lotes.some((l) => l.seccion === 'prevencion')).toBe(true);
-    // Contaron 7 y 6; la salida total ya dejó a los dos en cero. Los que salieron de la lista no están.
-    expect((await documentos()).sort((a, b) => b.cantidad - a.cantidad)).toEqual([
-      { documento: 'N-A-30', sku: sku[CONTADO], cantidad: 7 }, { documento: 'N-A-30', sku: sku[TENIA], cantidad: 6 },
-    ]);
+    // Entraron con 8 y 5, y recontaron 7 y 6. Los que salieron de la lista no están en ningún documento.
+    const de = async (d: string) => Object.fromEntries((await documentos()).filter((l) => l.documento === d).map((l) => [l.sku, l.cantidad]));
+    expect(await de('N-D-30')).toEqual({ [sku[CONTADO]]: 8, [sku[TENIA]]: 5 });
+    expect(await de('N-A-30')).toEqual({ [sku[CONTADO]]: 7, [sku[TENIA]]: 6 });
     expect(await sacar(SIN2)).toMatchObject({ repeated: true, list_closed: true });
   });
 });
