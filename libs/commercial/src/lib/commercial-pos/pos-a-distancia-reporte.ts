@@ -13,6 +13,10 @@ import type { FiltroExcepciones } from './pos-excepciones';
  * hacer el acto). El cotejo va en los dos sentidos: la autorizada sin su acto, y el acto que dice venir de una solicitud que
  * nadie autorizó. El acto se busca un día más allá del periodo: la caja puede subirlo pasada la medianoche.
  */
+/** Uno para todos los renglones: crear uno en cada fecha tumbó la API (GOTCHAS 107). */
+const DIA_MX = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City' });
+const enPeriodo = (v: string, f: { desde: string; hasta: string }): boolean => { const d = DIA_MX.format(new Date(v)); return d >= f.desde && d <= f.hasta; };
+
 const ACTOS = `
   SELECT e.payload->>'autorizacion_id' AS aut_id, e.warehouse_code, e.actor, e.authorized_by, e.occurred_at, nullif(e.payload->>'folio', '') AS folio,
          CASE e.kind WHEN 'renglon_quitado' THEN e.payload->>'accion' WHEN 'ticket_cancelado' THEN 'cancelar' WHEN 'ticket_devuelto' THEN 'devolver'
@@ -77,9 +81,8 @@ export async function reporteADistancia(trx: Knex | Knex.Transaction, tenantId: 
   const buenas = new Set(ids.length ? (await trx.raw(
     `SELECT request_id::text AS id FROM commercial.pos_approval_answers WHERE tenant_id = ? AND outcome = 'approved' AND request_id::text = ANY(?::text[])`, [tenantId, ids],
   )).rows.map((x: { id: string }) => x.id) : []);
-  const diaMx = (v: string) => new Date(v).toLocaleDateString('en-CA', { timeZone: 'America/Mexico_City' });
   const sin_solicitud: ActoSinSolicitud[] = actos
-    .filter((a) => !buenas.has(a.aut_id) && diaMx(a.occurred_at) >= f.desde && diaMx(a.occurred_at) <= f.hasta)
+    .filter((a) => !buenas.has(a.aut_id) && enPeriodo(a.occurred_at, f))
     .map((a) => ({ warehouse_code: a.warehouse_code, occurred_at: iso(a.occurred_at), acto: a.acto, cajera: a.actor, importe: num(a.importe), folio: a.folio }));
 
   // Quien tenga la contraseña de otro podría registrar su propio teléfono: por eso cada registro se ve aquí.
