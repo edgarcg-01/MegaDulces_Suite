@@ -10,6 +10,9 @@
 
 ## [Unreleased]
 
+### Fixed — La API se caía al abrir «Pólizas» de Tickets sin factura (OPS.MEM.5 · 2026-12-29)
+- Sacar el mes de cada póliza creaba un formateador de fechas por renglón y llenaba la memoria del servidor. Ahora se usa uno solo; lo que muestra la pantalla no cambia. Detalle en `docs/GOTCHAS.md` §107.
+
 ### Added — Caja de Ruta Directa, en práctica y apagada (RD.CAJA · 2026-12-29)
 - App propia para el handheld, «Ruta Directa»: vende, cobra, devuelve, recibe la carga y entrega el corte sin señal, y respalda sola al volver la red. Nadie la puede usar hasta que se le dé el permiso; no escribe en Kepler ni en Caja General.
 - Comercial › Ruta Directa › Cierre de ruta: qué revisar de cada ruta en el día. Sale vacía mientras la caja esté apagada.
