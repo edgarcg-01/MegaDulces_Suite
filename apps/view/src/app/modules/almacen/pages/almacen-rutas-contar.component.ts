@@ -27,19 +27,19 @@ interface Renglon extends RouteCountSheetLine {
 const BORRADOR_V = 'rd.conteo.v1';
 
 /**
- * `[RD.45]` **Contar un camión: el producto en grande, «Igual» o «Difiere», y seguir.**
+ * `[RD.45]` **Contar un camión: el producto en grande, cuántas hay, y seguir.**
  *
- * Reemplaza la hoja impresa que hoy se recorre con una regla. El proceso es el mismo —la persona
- * ve lo que el camión dice que trae y lo confirma o lo corrige— y eso es deliberado: la
- * transición no le pide a nadie reaprender su trabajo.
+ * `[RD.CAJA.7]` **Es un conteo a ciegas.** Hasta el 2026-12-28 enseñaba «Debe haber» y un botón
+ * «Igual»: era más fácil tocarlo que contar. Ahora la pantalla no dice cuánto debería haber:
+ *  · si lo contado no coincide, pide contar ese producto otra vez, sin decir si sobra o falta;
+ *  · la segunda vez se queda con lo que la persona diga;
+ *  · la comparación aparece cuando el conteo ya quedó registrado, no antes: verla en la revisión y
+ *    poder regresar a cambiar el número sería enseñarla.
  *
- * ── Lo que esta pantalla NO es, y conviene decirlo ──────────────────────────────────────────
+ * ⚠️ Lo que NO tapa: la hoja viaja completa al navegador, así que el esperado se puede sacar con
+ * herramientas de desarrollo. Frena a quien copia el número, no a quien ataca la pantalla.
  *
- * ⚠️ **No es un conteo ciego.** Muestra el esperado, así que ancla a quien cuenta: es más fácil
- * tocar «Igual» que contar. Es exactamente el sesgo que ya existe en el papel (la hoja impresa
- * trae la cantidad), así que esto no lo empeora — pero tampoco lo arregla, y nadie debería leer
- * un conteo de aquí como si fuera independiente. Lo que sí agrega sobre el papel: queda
- * registrado **quién**, **cuándo** y **qué contó de distinto**, que en la hoja no queda.
+ * Quién contó lo pone el servidor con la sesión, no esta pantalla.
  *
  * ── Los dos frenos que la pantalla sí impone ────────────────────────────────────────────────
  *
@@ -109,40 +109,21 @@ const BORRADOR_V = 'rd.conteo.v1';
               <span class="rk-unidad">{{ r.unidad }}</span>
             </p>
 
-            <div class="rk-esperado">
-              <span class="rk-esperado-l">Debe haber</span>
-              <span class="rk-esperado-n">{{ r.esperado | number:'1.0-3' }}</span>
-            </div>
-
-            @if (!difiriendo()) {
-              <div class="rk-acciones">
-                <button type="button" class="rk-btn rk-btn-ok" (click)="marcarIgual()">
-                  <i class="pi pi-check" aria-hidden="true"></i>
-                  <span>Igual</span>
-                </button>
-                <button type="button" class="rk-btn rk-btn-dif" (click)="abrirDifiere()">
-                  <i class="pi pi-pencil" aria-hidden="true"></i>
-                  <span>Difiere</span>
-                </button>
-              </div>
-              <p class="rk-tip">
-                Enter confirma «Igual». Si tecleas un número directo, se captura como diferencia.
-              </p>
-            } @else {
+            @if (r.estado === 'pendiente') {
               <div class="rk-dif">
-                <label class="rk-dif-l" for="rk-cant">¿Cuántos hay de verdad?</label>
-                <input id="rk-cant" #cantInput class="rk-dif-input" type="number" inputmode="decimal"
-                       step="any" min="0" [ngModel]="borrador()" (ngModelChange)="borrador.set($event)" (keydown.enter)="confirmarDifiere()"
-                       (keydown.escape)="cancelarDifiere()" autocomplete="off" />
-                <div class="rk-dif-acc">
-                  <button pButton severity="secondary" [outlined]="true" (click)="cancelarDifiere()">Cancelar</button>
-                  <button pButton [disabled]="!borradorValido()" (click)="confirmarDifiere()">
-                    <span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span> Guardar
-                  </button>
-                </div>
+                @if (otraVez()) {
+                  <p class="rk-otra" role="status">No coincide con lo registrado. Cuenta este producto otra vez.</p>
+                }
+                <label class="rk-dif-l" for="rk-cant">¿Cuántas hay en el camión?</label>
+                <input id="rk-cant" #cantInput class="rk-dif-input" type="text" inputmode="decimal" maxlength="20"
+                       [ngModel]="borrador()" (ngModelChange)="borrador.set($event)" (keydown.enter)="confirmar()" autocomplete="off" />
+                @if (avisoCantidad(); as t) { <p class="rk-otra" role="alert">{{ t }}</p> }
+                <button pButton class="rk-guardar" [disabled]="!borradorValido()" (click)="confirmar()">
+                  <span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span> Guardar conteo
+                </button>
                 <!-- "No esta" es una AFIRMACION, no una omision: se captura como cero. -->
-                <button pButton [text]="true" severity="danger" size="small" (click)="marcarCero()">
-                  No está en el camión (0)
+                <button pButton class="rk-guardar" [text]="true" severity="secondary" (click)="marcarCero()">
+                  No hay ninguna
                 </button>
               </div>
             }
@@ -151,10 +132,7 @@ const BORRADOR_V = 'rd.conteo.v1';
               <p class="rk-yacont">
                 Ya lo contaste:
                 <strong>{{ r.contado | number:'1.0-3' }}</strong>
-                @if (r.estado === 'difiere') {
-                  <span class="rk-delta">({{ delta(r) > 0 ? '+' : '' }}{{ delta(r) | number:'1.0-3' }})</span>
-                }
-                · <button pButton [text]="true" size="small" (click)="rehacer()">cambiar</button>
+                · <button pButton [text]="true" size="small" (click)="rehacer()">Contar otra vez</button>
               </p>
             }
           </section>
@@ -197,9 +175,7 @@ const BORRADOR_V = 'rd.conteo.v1';
 
         <footer class="rk-pie">
           <div class="rk-pie-n">
-            <span class="rk-pend" [class.rk-pend-cero]="!pendientes()">{{ pendientes() }}</span> pendientes
-            · <span class="rk-difn">{{ diferencias().length }}</span> con diferencia
-          </div>
+            <span class="rk-pend" [class.rk-pend-cero]="!pendientes()">{{ pendientes() }}</span> pendientes</div>
           <button pButton [disabled]="pendientes() > 0" (click)="irARevision()"
                   [pTooltip]="pendientes() > 0 ? 'Faltan ' + pendientes() + ' renglones. Un conteo incompleto manda a cero lo que no contaste.' : ''">
             <span class="p-button-icon p-button-icon-left pi pi-flag" aria-hidden="true"></span>
@@ -219,11 +195,59 @@ const BORRADOR_V = 'rd.conteo.v1';
             <h1>Cerrar el conteo de la ruta {{ ruta() }}</h1>
             <p class="surf-page-sub">
               Contaste los <strong>{{ renglones().length }}</strong> renglones.
-              Esto es lo que vas a registrar.
+              La comparación con lo que declaró la camioneta sale al registrarlo.
             </p>
           </div>
         </header>
 
+        <div class="rk-campos">
+          <label class="rk-campo">
+            <span>Fecha del conteo</span>
+            <input type="date" [ngModel]="countDate()" (ngModelChange)="countDate.set($event)" />
+            <!-- La fecha la DECLARA quien cuenta (RD.31). El default lo pone el servidor en
+                 hora de Mexico, no el reloj de esta maquina. -->
+            <small>Es el saldo de cierre de ese día: lo que se venda después se resta encima.</small>
+          </label>
+          <label class="rk-campo rk-campo-ancho">
+            <span>Nota (opcional)</span>
+            <input type="text" [ngModel]="nota()" (ngModelChange)="nota.set($event)" maxlength="200" placeholder="Quién acompañó, condiciones, lo que haga falta recordar" />
+          </label>
+        </div>
+
+        <p class="rk-aviso rk-aviso-fuerte">
+          <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
+          Al registrarlo, este conteo <strong>reemplaza</strong> el saldo publicado de la ruta
+          {{ ruta() }}: a partir del {{ countDate() }} el inventario de ese camión arranca en lo
+          que acabas de contar.
+        </p>
+
+        @if (error()) { <p class="rk-msg rk-bad">{{ error() }}</p> }
+
+        <footer class="rk-pie">
+          <button pButton severity="secondary" [outlined]="true" [disabled]="enviando()" (click)="fase.set('contando')">
+            <span class="p-button-icon p-button-icon-left pi pi-arrow-left" aria-hidden="true"></span> Seguir contando
+          </button>
+          <button pButton [disabled]="enviando() || !countDate()" (click)="cerrar()">
+            @if (enviando()) { <span class="p-button-icon p-button-icon-left pi pi-spin pi-spinner" aria-hidden="true"></span> }
+            @else { <span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span> }
+            Registrar el conteo
+          </button>
+        </footer>
+      }
+
+      <!-- ─────────── LISTO ─────────── -->
+      @if (fase() === 'listo' && resultado(); as res) {
+        <div class="rk-listo">
+          <i class="pi pi-check-circle" aria-hidden="true"></i>
+          <h2>Conteo registrado</h2>
+          <p>
+            Ruta <strong>{{ res.route_no }}</strong> · {{ res.count_date }} ·
+            {{ res.renglones | number }} renglones ·
+            {{ res.importe_sumado | currency:'MXN':'symbol-narrow':'1.2-2' }}
+          </p>
+          <p class="rk-listo-aviso">{{ res.aviso }}</p>
+          <button pButton (click)="salir()">Volver a los camiones</button>
+        </div>
         <div class="rk-kpis">
           <div class="rk-kpi">
             <span class="rk-kpi-n">{{ diferencias().length }}</span>
@@ -250,20 +274,6 @@ const BORRADOR_V = 'rd.conteo.v1';
             de arriba</strong>. Las cantidades sí se registran completas.
           </p>
         }
-
-        <div class="rk-campos">
-          <label class="rk-campo">
-            <span>Fecha del conteo</span>
-            <input type="date" [ngModel]="countDate()" (ngModelChange)="countDate.set($event)" />
-            <!-- La fecha la DECLARA quien cuenta (RD.31). El default lo pone el servidor en
-                 hora de Mexico, no el reloj de esta maquina. -->
-            <small>Es el saldo de cierre de ese día: lo que se venda después se resta encima.</small>
-          </label>
-          <label class="rk-campo rk-campo-ancho">
-            <span>Nota (opcional)</span>
-            <input type="text" [ngModel]="nota()" (ngModelChange)="nota.set($event)" maxlength="200" placeholder="Quién acompañó, condiciones, lo que haga falta recordar" />
-          </label>
-        </div>
 
         @if (diferencias().length) {
           <h3 class="rk-h3">Lo que salió distinto</h3>
@@ -303,41 +313,6 @@ const BORRADOR_V = 'rd.conteo.v1';
             Ningún renglón salió distinto: el camión trae exactamente lo que declaraba.
           </p>
         }
-
-        <p class="rk-aviso rk-aviso-fuerte">
-          <i class="pi pi-exclamation-triangle" aria-hidden="true"></i>
-          Al registrarlo, este conteo <strong>reemplaza</strong> el saldo publicado de la ruta
-          {{ ruta() }}: a partir del {{ countDate() }} el inventario de ese camión arranca en lo
-          que acabas de contar.
-        </p>
-
-        @if (error()) { <p class="rk-msg rk-bad">{{ error() }}</p> }
-
-        <footer class="rk-pie">
-          <button pButton severity="secondary" [outlined]="true" [disabled]="enviando()" (click)="fase.set('contando')">
-            <span class="p-button-icon p-button-icon-left pi pi-arrow-left" aria-hidden="true"></span> Seguir contando
-          </button>
-          <button pButton [disabled]="enviando() || !countDate()" (click)="cerrar()">
-            @if (enviando()) { <span class="p-button-icon p-button-icon-left pi pi-spin pi-spinner" aria-hidden="true"></span> }
-            @else { <span class="p-button-icon p-button-icon-left pi pi-check" aria-hidden="true"></span> }
-            Registrar el conteo
-          </button>
-        </footer>
-      }
-
-      <!-- ─────────── LISTO ─────────── -->
-      @if (fase() === 'listo' && resultado(); as res) {
-        <div class="rk-listo">
-          <i class="pi pi-check-circle" aria-hidden="true"></i>
-          <h2>Conteo registrado</h2>
-          <p>
-            Ruta <strong>{{ res.route_no }}</strong> · {{ res.count_date }} ·
-            {{ res.renglones | number }} renglones ·
-            {{ res.importe_sumado | currency:'MXN':'symbol-narrow':'1.2-2' }}
-          </p>
-          <p class="rk-listo-aviso">{{ res.aviso }}</p>
-          <button pButton (click)="salir()">Volver a los camiones</button>
-        </div>
       }
     </div>
   `,
@@ -359,7 +334,8 @@ const BORRADOR_V = 'rd.conteo.v1';
       transform: scaleX(var(--fill, 0)); transform-origin: left center; transition: transform .18s ease; }
 
     /* La tarjeta del producto: una sola cosa en pantalla, legible a un brazo de distancia. */
-    .rk-card { background: var(--surface-card); border: 1px solid var(--surface-border);
+    /* styles.css tiene otra .rk-card, en fila: sin este display, en el teléfono el producto y el campo quedaban apretados lado a lado. */
+    .rk-card { display: block; background: var(--surface-card); border: 1px solid var(--surface-border);
       border-radius: var(--radius-lg); padding: 1.5rem 1.25rem; text-align: center; }
     .rk-card-hecho { border-color: var(--ok-fg); }
     .rk-pos { margin: 0 0 .5rem; font-size: var(--fs-xs); color: var(--text-muted);
@@ -370,23 +346,6 @@ const BORRADOR_V = 'rd.conteo.v1';
     .rk-sku { font-family: var(--font-mono); }
     .rk-unidad { font-weight: 700; letter-spacing: .03em; }
 
-    .rk-esperado { display: flex; flex-direction: column; align-items: center; gap: .15rem; margin-bottom: 1.5rem; }
-    .rk-esperado-l { font-size: var(--fs-xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; }
-    .rk-esperado-n { font-size: clamp(3rem, 14vw, 5rem); font-weight: 900; line-height: 1;
-      font-variant-numeric: tabular-nums; }
-
-    /* Dos botones grandes: el gesto es del pulgar, no del cursor. */
-    .rk-acciones { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
-    .rk-btn { display: flex; flex-direction: column; align-items: center; justify-content: center;
-      gap: .3rem; min-height: 5.5rem; border-radius: 12px; border: 2px solid transparent;
-      font-size: var(--fs-lg); font-weight: 800; cursor: pointer; }
-    .rk-btn i { font-size: var(--fs-h2); }
-    .rk-btn-ok { background: var(--ok-soft-bg); color: var(--ok-fg); border-color: var(--ok-fg); }
-    .rk-btn-dif { background: var(--surface-card); color: var(--text-main); border-color: var(--surface-border); }
-    .rk-btn:hover { filter: brightness(.97); }
-    .rk-btn:focus-visible { outline: 3px solid var(--action); outline-offset: 2px; }
-    .rk-tip { margin: .75rem 0 0; font-size: var(--fs-xs); color: var(--text-muted); }
-
     .rk-dif { display: flex; flex-direction: column; align-items: center; gap: .75rem; }
     .rk-dif-l { font-size: var(--fs-body); color: var(--text-muted); font-weight: 600; }
     /* El campo de la cantidad es el gesto mas importante de la pantalla: se escribe mirando el
@@ -396,9 +355,9 @@ const BORRADOR_V = 'rd.conteo.v1';
       font-weight: 900; font-variant-numeric: tabular-nums; padding: .4rem .6rem;
       border: 2px solid var(--action); border-radius: 10px; background: var(--surface-card);
       color: var(--text-main); }
-    .rk-dif-acc { display: flex; gap: .6rem; }
+    .rk-otra { margin: 0; font-weight: 700; color: var(--warn-fg); }
+    .rk-guardar { width: 100%; max-width: 20rem; min-height: 3rem; justify-content: center; }
     .rk-yacont { margin: 1rem 0 0; font-size: var(--fs-body); color: var(--text-muted); }
-    .rk-delta { font-weight: 700; }
 
     .rk-nav { display: flex; justify-content: space-between; gap: .6rem; margin: .75rem 0 1rem; }
 
@@ -426,7 +385,6 @@ const BORRADOR_V = 'rd.conteo.v1';
     .rk-pie-n { font-size: var(--fs-body); color: var(--text-muted); }
     .rk-pend { font-weight: 800; color: var(--warn-fg); font-variant-numeric: tabular-nums; }
     .rk-pend-cero { color: var(--ok-fg); }
-    .rk-difn { font-weight: 800; font-variant-numeric: tabular-nums; }
     .rk-local { display: flex; align-items: center; gap: .4rem; margin: .6rem 0 0;
       font-size: var(--fs-xs); color: var(--text-muted); }
 
@@ -477,14 +435,10 @@ export class AlmacenRutasContarComponent implements OnInit {
   readonly renglones = signal<Renglon[]>([]);
   readonly idx = signal(0);
   readonly fase = signal<'cargando' | 'contando' | 'revision' | 'listo'>('cargando');
-  readonly difiriendo = signal(false);
-  /**
-   * Lo tecleado en «Difiere», **sin tipar a `string`**: el campo es `type="number"`, así que
-   * `ngModelChange` emite un **número** en cuanto el valor es numérico y una cadena vacía
-   * cuando se borra. Declararlo `string` compila igual (el evento es `any`) y revienta en
-   * runtime a la primera cifra, en `.trim()`. El valor se normaliza al leerlo, no al escribirlo.
-   */
-  readonly borrador = signal<string | number>('');
+  /** El renglón que ya se contó una vez y no coincidió: la siguiente captura se queda como venga. */
+  readonly otraVez = signal(false);
+  readonly avisoCantidad = signal('');
+  readonly borrador = signal('');
   readonly busqueda = signal('');
   readonly countDate = signal('');
   readonly nota = signal('');
@@ -509,11 +463,7 @@ export class AlmacenRutasContarComponent implements OnInit {
     .filter((r) => r.costo_unitario != null)
     .reduce((a, r) => a + (r.contado ?? 0) * (r.costo_unitario as number), 0));
   readonly sinCosto = computed(() => this.renglones().filter((r) => r.costo_unitario == null).length);
-  readonly borradorValido = computed(() => {
-    const txt = String(this.borrador() ?? '').trim();
-    const n = Number(txt);
-    return txt !== '' && Number.isFinite(n) && n >= 0;
-  });
+  readonly borradorValido = computed(() => this.borrador().trim() !== '');
   readonly tooltipFoto = computed(() => {
     const h = this.hoja();
     if (!h) return '';
@@ -568,36 +518,46 @@ export class AlmacenRutasContarComponent implements OnInit {
 
   // ── El acto de contar ────────────────────────────────────────────────────────────────────
 
-  marcarIgual(): void {
-    const r = this.actual();
-    if (!r) return;
-    this.aplicar(this.idx(), 'igual', r.esperado);
-    this.avanzar();
-  }
-
-  abrirDifiere(): void {
-    this.borrador.set('');
-    this.difiriendo.set(true);
-    setTimeout(() => this.cantInput?.nativeElement.focus(), 0);
-  }
-
-  cancelarDifiere(): void {
-    this.difiriendo.set(false);
-    this.borrador.set('');
-  }
-
-  confirmarDifiere(): void {
-    if (!this.borradorValido()) return;
-    this.aplicar(this.idx(), 'difiere', Number(String(this.borrador()).trim()));
-    this.cancelarDifiere();
+  /** Guarda lo tecleado. Un código escaneado con el cursor en la cantidad lleva a su producto: nunca entra como cantidad. */
+  confirmar(): void {
+    const r = this.actual(), txt = this.borrador().trim();
+    if (!r || !txt) return;
+    if (/^\d{6,}$/.test(txt)) return this.irAlCodigo(txt);
+    if (!/^\d+(\.\d{1,3})?$/.test(txt)) { this.vaciar(); this.avisoCantidad.set('Escribe sólo el número, sin comas ni letras.'); return; }
+    const n = Number(txt);
+    if (this.pideOtraVez(r, n)) return;
+    this.aplicar(this.idx(), n === r.esperado ? 'igual' : 'difiere', n);
     this.avanzar();
   }
 
   /** «No está» es una afirmación: se captura como cero contado, no como renglón omitido. */
   marcarCero(): void {
+    const r = this.actual();
+    if (!r || this.pideOtraVez(r, 0)) return;
     this.aplicar(this.idx(), 'difiere', 0);
-    this.cancelarDifiere();
     this.avanzar();
+  }
+
+  /** La primera vez que no coincide se cuenta otra vez. No dice cuánto debería haber ni hacia dónde está la diferencia. */
+  private pideOtraVez(r: Renglon, contado: number): boolean {
+    if (contado === r.esperado || this.otraVez()) return false;
+    this.vaciar();
+    this.otraVez.set(true);
+    return true;
+  }
+
+  private irAlCodigo(codigo: string): void {
+    const i = this.renglones().findIndex((r) => r.barcode === codigo || r.sku === codigo);
+    if (i >= 0) { this.irA(i); return; }
+    this.vaciar();
+    this.avisoCantidad.set('El código ' + codigo + ' no está en la hoja de esta ruta. No se guardó como cantidad.');
+  }
+
+  /** Vacía el campo en la pantalla y no sólo en el dato: si no, el siguiente escaneo se pega a lo anterior. */
+  private vaciar(): void {
+    this.borrador.set('');
+    this.avisoCantidad.set('');
+    setTimeout(() => { const el = this.cantInput?.nativeElement; if (el) { el.value = ''; el.focus(); } }, 0);
   }
 
   rehacer(): void {
@@ -605,6 +565,8 @@ export class AlmacenRutasContarComponent implements OnInit {
     const rs = [...this.renglones()];
     rs[i] = { ...rs[i], estado: 'pendiente', contado: null };
     this.renglones.set(rs);
+    this.otraVez.set(false);
+    this.vaciar();
     this.guardar();
   }
 
@@ -620,8 +582,9 @@ export class AlmacenRutasContarComponent implements OnInit {
 
   irA(i: number): void {
     if (i < 0 || i >= this.renglones().length) return;
-    this.cancelarDifiere();
     this.idx.set(i);
+    this.otraVez.set(false);
+    this.vaciar();
   }
 
   anterior(): void { this.irA(this.idx() - 1); }

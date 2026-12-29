@@ -121,6 +121,11 @@
     display: none;
   }
 
+  /* Opción: el total sí sobrevive al apilado. La pantalla acomoda su propio renglón (`<tr>`). */
+  .dt-stack.dt-stack--con-total tfoot {
+    display: block;
+  }
+
   /* ⛔ La columna congelada se suelta. Es el punto del archivo: a esta anchura, 344 px pegados
      no ayudan a no perder el renglón — lo tapan. */
   .dt-stack .p-datatable-frozen-column,

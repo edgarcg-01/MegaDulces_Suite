@@ -13,7 +13,7 @@
  *
  * ── Qué verifica: que la ficha EXISTA, no que sea buena ─────────────────────────────────────────
  * Un commit de pantalla (no-merge que agrega o modifica un `*.component.ts` —no `.spec`— o un `.html`
- * bajo `apps/{view,vendor,portal}/src/app/`) lleva en su mensaje UNA de dos formas:
+ * bajo `apps/{view,vendor,portal,ruta}/src/app/`) lleva en su mensaje UNA de dos formas:
  *
  *     Ficha de pantalla: /compras/oc-abiertas
  *     1. Ve, en orden: la OC que acaba de salir, arriba; luego las que esperan proveedor
@@ -61,8 +61,8 @@ const path = require('path');
 
 const RAIZ = path.resolve(__dirname, '..');
 
-const ES_COMPONENTE = /^apps\/(?:view|vendor|portal)\/src\/app\/(?:.+\/)?[^/]+\.component\.ts$/;
-const ES_PLANTILLA = /^apps\/(?:view|vendor|portal)\/src\/app\/(?:.+\/)?[^/]+\.html$/;
+const ES_COMPONENTE = /^apps\/(?:view|vendor|portal|ruta)\/src\/app\/(?:.+\/)?[^/]+\.component\.ts$/;
+const ES_PLANTILLA = /^apps\/(?:view|vendor|portal|ruta)\/src\/app\/(?:.+\/)?[^/]+\.html$/;
 // Un `x.component.spec.ts` no termina en `.component.ts`: la regex ya lo deja fuera (mutante equivalente, 2026-12-07).
 const esPantalla = (f) => ES_COMPONENTE.test(f) || ES_PLANTILLA.test(f);
 

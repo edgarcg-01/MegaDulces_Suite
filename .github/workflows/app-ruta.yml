@@ -1,0 +1,77 @@
+# [RD.CAJA.9] La app instalable de Ruta Directa (Android). Se arma aquí, nunca en una computadora: el archivo que se instala en
+# los equipos sale siempre del código de `main`, con un número de versión que sólo sube.
+#
+# ⛔ La llave de firma. Android sólo actualiza una app si la nueva trae la MISMA llave. Con otra hay que desinstalar, y eso
+#    borra el libro de ventas del equipo. Por eso, sin la llave guardada en los secretos del repositorio este flujo NO produce
+#    la app definitiva: produce «Ruta PRUEBA», que para Android es otra app y no toca los datos de la buena.
+#    Secretos: RUTA_LLAVE_BASE64 (el archivo .jks en base64) y RUTA_LLAVE_CLAVE.
+#
+# No forma parte del sello: si falla, no detiene el despliegue de la Suite.
+name: App de Ruta Directa (Android)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/ruta/**'
+      - 'libs/ui-web/src/caja/**'
+      - 'libs/ui-web/src/campo/**'
+      - 'libs/contracts/src/pos/**'
+      - 'libs/design-tokens/**'
+      - 'capacitor.config.ts'
+      - '.github/workflows/app-ruta.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-ruta
+  cancel-in-progress: false
+
+jobs:
+  armar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NX_DAEMON: 'false'
+      NX_NO_CLOUD: 'true'
+      RUTA_VERSION: ${{ github.run_number }}
+      LLAVE: ${{ secrets.RUTA_LLAVE_BASE64 }}
+      RUTA_LLAVE_CLAVE: ${{ secrets.RUTA_LLAVE_CLAVE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci --prefer-offline
+      - name: Pantallas
+        run: npx nx build ruta --configuration=production
+        env:
+          NODE_OPTIONS: '--max-old-space-size=4096 --import file://${{ github.workspace }}/load-compiler.mjs'
+      - name: Meterlas en la app
+        run: npx cap sync android
+      - name: Armar y firmar
+        run: |
+          set -euo pipefail
+          cd apps/ruta/android
+          chmod +x gradlew
+          mkdir -p "$RUNNER_TEMP/salida"
+          if [ -n "$LLAVE" ]; then
+            export RUTA_LLAVE_ARCHIVO="$RUNNER_TEMP/ruta.jks"
+            printf '%s' "$LLAVE" | base64 -d > "$RUTA_LLAVE_ARCHIVO"
+            ./gradlew assembleRelease --no-daemon --console=plain
+            cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/salida/ruta-directa-$RUTA_VERSION.apk"
+            rm -f "$RUTA_LLAVE_ARCHIVO"
+          else
+            echo "::warning title=Sólo app de prueba::No está la llave de firma en los secretos. Se armó «Ruta PRUEBA», que no sirve para la calle."
+            ./gradlew assembleDebug --no-daemon --console=plain
+            cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/salida/ruta-prueba-$RUTA_VERSION.apk"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-ruta-${{ github.run_number }}
+          path: ${{ runner.temp }}/salida/*.apk
+          if-no-files-found: error
+          retention-days: 90
