@@ -358,7 +358,7 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // `[PDV.31]` Caja de mostrador en MODO PRÁCTICA (no guarda ni manda a Kepler): mientras no existan las claves
           // `STORE_POS_*` (PDV.26) la abre quien supervisa la tienda en vivo, no las cajeras.
           // `[PDV.R0b]` Las dos claves del libro de la caja van en `manage`: así se ven y se quitan desde /admin/roles.
-          { id: 'store-pos', label: 'Caja (práctica)', route: '/tienda/caja', view: [Permission.STORE_LIVE_VER, Permission.STORE_ARQUEO_CAPTURAR], manage: [Permission.STORE_POS_LIBRO_SUBIR, Permission.STORE_POS_CAJA_REGISTRAR] },
+          { id: 'store-pos', label: 'Caja', route: '/tienda/caja', view: [Permission.STORE_LIVE_VER, Permission.STORE_ARQUEO_CAPTURAR], manage: [Permission.STORE_POS_LIBRO_SUBIR, Permission.STORE_POS_CAJA_REGISTRAR] },
           // `[FLT.1]` La ruta la abre CUALQUIERA de las dos claves (`anyPermissionGuard`): quien
           // sólo reporta tiene que poder entrar a la pantalla donde trabaja. Es la misma lección
           // que obligó a corregir Caducidades, donde el gate en VER le negaba la pantalla al

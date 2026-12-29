@@ -761,12 +761,12 @@ export class LayoutComponent implements OnInit, OnDestroy {
       title: 'Operación',
       items: [
         // `[PDV.31]` La caja de mostrador va primero: es la tarea del mostrador. Modo práctica hasta D0/D1.
-        { label: 'Caja (práctica)', icon: 'pi pi-shopping-cart', route: '/tienda/caja', permission: Permission.STORE_LIVE_VER,
+        { label: 'Caja', icon: 'pi pi-shopping-cart', route: '/tienda/caja', permission: Permission.STORE_LIVE_VER,
           anyOf: [Permission.STORE_LIVE_VER, Permission.STORE_ARQUEO_CAPTURAR] },
         // `[MOV]` Barra del celular en Tienda, medida en celular (persona-días, 30 días al 2026-11-13):
         // Verificador 22 · Monitor en vivo 22 · Arqueo 9 · Faltantes 4 (empate a 4 con Sucursales,
         // Caducidades y Etiquetas: gana la captura de piso, la única que se usa más en celular que
-        // en computadora junto con Sucursales). Caja (práctica) 1 y Ritmo del día 1 quedan en «Más».
+        // en computadora junto con Sucursales). Caja 1 y Ritmo del día 1 quedan en «Más».
         { label: 'Verificador de precios', icon: 'pi pi-barcode', route: '/tienda/verificador', permission: Permission.STORE_PRICE_CHECK_VER, movil: 1 },
         { label: 'Monitor en vivo', icon: 'pi pi-bolt',       route: '/tienda/live',     permission: Permission.STORE_LIVE_VER, movil: 2 },
         { label: 'Sucursales',      icon: 'pi pi-building',    route: '/tienda/branches', permission: Permission.STORE_LIVE_VER },
