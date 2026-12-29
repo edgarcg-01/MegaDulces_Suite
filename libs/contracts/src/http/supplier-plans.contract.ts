@@ -85,6 +85,11 @@ export interface BandejaDePlanes {
   totals: TotalesDePlanes;
   /** Los acuerdos que nacen del plan, de ese año, y todavía no tienen renglón. */
   agreements_without_line: number;
+  /**
+   * `[PAM.1.7]` C3 — Esos mismos acuerdos, para que la cifra se abra a sus renglones (mismo filtro que el conteo). Sólo a
+   * quien gestiona Acuerdos; sin la llave, `null` y queda el conteo.
+   */
+  agreements_without_line_list: AcuerdoSinRenglonDelAnio[] | null;
   plans: PlanEnBandeja[];
 }
 
@@ -97,6 +102,16 @@ export interface AcuerdoLigadoAlPlan {
   mecanica: string | null;
   /** Antes de IVA; `null` si no se pactó monto (nunca un cero). */
   amount_cents: string | null;
+}
+
+/** Un acuerdo del plan que todavía no tiene renglón, como lo lista la bandeja del año. */
+export interface AcuerdoSinRenglonDelAnio extends AcuerdoLigadoAlPlan {
+  /** El proveedor del catálogo; `null` si el acuerdo se capturó sin él. */
+  supplier_id: string | null;
+  /** El nombre del catálogo o, sin proveedor del catálogo, el que se escribió en el acuerdo. */
+  supplier_name: string;
+  /** El plan vigente (no cancelado) de ese proveedor para el año; `null` si no tiene. */
+  plan_id: string | null;
 }
 
 export interface RenglonDelPlan {

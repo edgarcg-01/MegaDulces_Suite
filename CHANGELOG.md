@@ -10,6 +10,12 @@
 
 ## [Unreleased]
 
+### Added — Comercial › Mercadotecnia › Planes: el plan anual de cada proveedor, con su avance (PAM.1.7 R1.3 C3a · 2026-12-28)
+- «Planes» en el menú de Mercadotecnia: el año del plan (de febrero a enero) con lo comprometido, lo firmado y lo cumplido por el proveedor, todo sin IVA; los planes en borrador que esperan a la jefatura y los comprometidos, del menor al mayor avance. La cifra de acuerdos del plan sin renglón se abre a sus acuerdos.
+- El plan de un proveedor se captura en una tabla, renglón por renglón y con el teclado; la jefatura lo marca comprometido con el correo de aceptación del proveedor, y después sólo cambia con ajustes, con motivo. Cada renglón dice cuánto se ha firmado y cumplido, y con qué acuerdos.
+- Quien sólo ve Acuerdos ve conteos y porcentajes, sin montos. La llave para comprometer, ajustar, cerrar y cancelar planes ya se puede dar desde Roles.
+- Internal: la bandeja del plan trae la lista de acuerdos del plan sin renglón; sin migración.
+
 ### Added — Inventario: aviso de producto parecido y códigos de barras sin producto (ICR.8E.16, 8E.26 y 8E.35 · 2026-12-28)
 - Contar avisa cuando en ese anaquel suele estar otro producto muy parecido al que se escaneó («Revisa cuál tienes en la mano»). No detiene a nadie. Sólo donde la sucursal tiene mapa de productos.
 - «Revisar una sucursal» enseña los códigos de barras que se leyeron en inventarios anteriores y que el catálogo sigue sin conocer, con dónde se vieron y de qué producto son si ya se sabe.
