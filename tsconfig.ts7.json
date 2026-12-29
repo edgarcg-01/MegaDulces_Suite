@@ -51,6 +51,7 @@
       "@megadulces/contracts/pos/autorizacion-caja": ["./libs/contracts/src/pos/autorizacion-caja.ts"],
       "@megadulces/contracts/pos/autorizacion-a-distancia": ["./libs/contracts/src/pos/autorizacion-a-distancia.ts"],
       "@megadulces/contracts/pos/protocolo-caja": ["./libs/contracts/src/pos/protocolo-caja.ts"],
+      "@megadulces/contracts/pos/panel-caja": ["./libs/contracts/src/pos/panel-caja.ts"],
       "@megadulces/contracts/testing/recorte-de-fuente": ["./libs/contracts/src/testing/recorte-de-fuente.ts"],
       "@megadulces/contracts/http/codigo-de-barras": ["./libs/contracts/src/http/codigo-de-barras.contract.ts"],
       "@megadulces/contracts/http/application-cost": ["./libs/contracts/src/http/application-cost.contract.ts"],

@@ -13,6 +13,7 @@ import { televentaGuard } from './modules/televenta/televenta.guard';
 import { repartoGuard } from './modules/reparto/reparto.guard';
 import { storeEntryRedirect } from './modules/tienda/tienda.guards';
 import { AnalisisStateService } from './modules/tienda/analisis/analisis-state.service';
+import { PuntoDeVentaEstado } from './modules/tienda/punto-de-venta/pv-estado.service';
 import { KeplerNoEscritoApi } from './modules/almacen/shared/kepler-no-escrito.api';
 import { rutasDelPanel } from './core/panel/panel-routes';
 import { SplitShellComponent } from './core/panel/split-shell.component';
@@ -2893,6 +2894,26 @@ export const routes: Routes = [
         path: 'retiros',
         loadComponent: () => import('./modules/tienda/pages/tienda-retiros.component').then(m => m.TiendaRetirosComponent),
         canActivate: [anyPermissionGuard(Permission.STORE_POS_VOID_VER, Permission.STORE_POS_VOID_CAPTURAR)]
+      },
+      {
+        // `[PDV.PV]` DM: lo que pasa en las cajas de la Suite. El estado va en `providers` de ESTA ruta: las secciones
+        // comparten periodo y sucursal, y salir los suelta.
+        path: 'punto-de-venta',
+        loadComponent: () => import('./modules/tienda/punto-de-venta/pv-shell.component').then(m => m.PuntoDeVentaComponent),
+        canActivate: [permissionGuard(Permission.STORE_POS_PANEL_VER)],
+        providers: [PuntoDeVentaEstado],
+        children: [
+          { path: '', loadComponent: () => import('./modules/tienda/punto-de-venta/pv-resumen.component').then(m => m.PvResumenComponent) },
+          { path: 'tickets', loadComponent: () => import('./modules/tienda/punto-de-venta/pv-tickets.component').then(m => m.PvTicketsComponent) },
+          { path: 'turnos', loadComponent: () => import('./modules/tienda/punto-de-venta/pv-turnos.component').then(m => m.PvTurnosComponent) },
+          { path: 'ventas', loadComponent: () => import('./modules/tienda/punto-de-venta/pv-ventas.component').then(m => m.PvVentasComponent) },
+          {
+            // La sección que vivía en «Arqueo de caja › Por cajera», con la llave de su servidor.
+            path: 'cajeras',
+            loadComponent: () => import('./modules/tienda/punto-de-venta/pv-cajeras.component').then(m => m.PvCajerasComponent),
+            canActivate: [permissionGuard(Permission.RECONCILIATION_VER)],
+          },
+        ],
       },
       {
         // `[PDV.AUT]` AUT.3 R2: el límite de efectivo de las cajas lo fija quien supervisa (DL2), con su llave.

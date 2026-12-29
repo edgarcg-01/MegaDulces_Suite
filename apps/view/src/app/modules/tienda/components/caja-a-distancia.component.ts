@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import type { Subscription } from 'rxjs';
 import { TableModule } from 'primeng/table';
 import { warehouseName } from '@megadulces/contracts';
@@ -9,6 +9,7 @@ import { environment } from '../../../../environments/environment';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { pesos } from '../caja-motor';
+import { periodoYSucursal } from '../caja-libro/excepciones-caja.service';
 
 const QUE: Record<string, string> = {
   apertura: 'Abrir turno', corte: 'Corte', quitar: 'Quitar un producto', bajar: 'Quitar una pieza', cancelar: 'Cancelar el ticket', devolver: 'Devolver el ticket',
@@ -130,6 +131,8 @@ export class CajaADistanciaComponent {
   private readonly destroyRef = inject(DestroyRef);
   readonly desde = input.required<string>();
   readonly hasta = input.required<string>();
+  /** Vacía: todas las que alcanza quien pregunta. */
+  readonly sucursal = input('');
   readonly refresco = input(0);
 
   readonly que = QUE;
@@ -147,13 +150,13 @@ export class CajaADistanciaComponent {
     .sort((a, b) => (a.en_el_libro ? ORDEN[a.en_el_libro.que] : 4) - (b.en_el_libro ? ORDEN[b.en_el_libro.que] : 4)));
   private pedido: Subscription | null = null;
 
-  constructor() { effect(() => { this.desde(); this.hasta(); this.refresco(); this.cargar(); }); }
+  constructor() { effect(() => { this.desde(); this.hasta(); this.sucursal(); this.refresco(); this.cargar(); }); }
 
   /** Una sola petición viva: la del periodo que se ve. */
   cargar(): void {
     this.pedido?.unsubscribe();
     this.cargando.set(true); this.error.set(null);
-    const params = new HttpParams().set('from', this.desde()).set('to', this.hasta());
+    const params = periodoYSucursal(this.desde(), this.hasta(), this.sucursal());
     this.pedido = this.http.get<ReporteADistancia>(`${environment.apiUrl}/commercial/pos/remote-approvals/report`, { params }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (r) => { this.res.set(r); this.cargando.set(false); },
       error: (e: HttpErrorResponse) => { this.cargando.set(false); this.error.set(motivoHttp(e, 'cargar lo autorizado a distancia')); },

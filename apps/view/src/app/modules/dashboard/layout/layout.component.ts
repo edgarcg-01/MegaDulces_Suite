@@ -803,6 +803,8 @@ export class LayoutComponent implements OnInit, OnDestroy {
         { label: 'Autorizar en caja', icon: 'pi pi-qrcode', route: '/tienda/autorizar', permission: Permission.STORE_POS_AUTORIZAR, movil: 0 },
         // `[PDV.DIS]` Lo que las cajas piden autorizar a distancia, para el jefe de zona y Dirección (diseño firmado por Edgar, 2026-12-26).
         { label: 'Solicitudes de caja', icon: 'pi pi-inbox', route: '/tienda/solicitudes-caja', permission: Permission.STORE_POS_AUTORIZAR },
+        // `[PDV.PV]` DM: ventas, tickets, turnos y cortes de las cajas de la Suite, para quien supervisa (diseño firmado por Edgar, 2026-12-26).
+        { label: 'Punto de venta', icon: 'pi pi-desktop', route: '/tienda/punto-de-venta', permission: Permission.STORE_POS_PANEL_VER },
         // `[PDV.AUT]` AUT.3 R2: el límite de efectivo de las cajas, para quien supervisa (DL2).
         { label: 'Límites de la gaveta', icon: 'pi pi-wallet', route: '/tienda/limites-gaveta', permission: Permission.STORE_POS_LIMITE_FIJAR },
         // `[PDV.VAL]` R2: los pedidos de factura que dejan los clientes desde el QR del ticket, para quien factura en la sucursal.
