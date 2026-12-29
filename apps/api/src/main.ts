@@ -46,6 +46,7 @@ import { join } from 'path';
 import { json, urlencoded } from 'express';
 import helmet from 'helmet';
 import compression from 'compression';
+import { anotarPeticionPesada } from '@megadulces/platform-core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { INestApplicationContext } from '@nestjs/common';
 import { createAdapter } from '@socket.io/redis-adapter';
@@ -287,6 +288,12 @@ async function bootstrap() {
   // comprime payloads chicos (no vale el CPU). Respeta `x-no-compression` en el request.
   // Va lo más afuera posible (antes de rutas y estático) para envolver todas las salidas.
   app.use(compression({ threshold: 1024 }));
+
+  // [OPS.CD.7] Anota que peticion se come la memoria. Las replicas mueren OOMKilled y las conexiones NO lo
+  // explican: medido el 2026-12-29, una replica con 162 conexiones tenia un pico de 530 Mi y otra con 126 llego
+  // a 1038 Mi, y la que murio tenia 10. O sea que es un pico de golpe, y hasta hoy no habia forma de saber de
+  // cual: Caddy no escribe registro de accesos. Los umbrales se mueven por entorno, sin volver a desplegar.
+  app.use(anotarPeticionPesada());
 
   // Crear carpeta uploads si no existe
   const uploadsPath = join(__dirname, '..', 'uploads');
