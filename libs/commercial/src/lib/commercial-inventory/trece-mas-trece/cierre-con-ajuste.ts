@@ -39,13 +39,27 @@
  *   · P  — pasó a Prevención (el reconteo no cuadró, nadie lo encontró, sobrante o la hora de corte): se queda como
  *          Kepler en CUALQUIER modo. El modelo le pone el valor de Kepler como final; sin esta clase caería en A1 y se
  *          escribiría como «confirmado» con ajuste cero, que es afirmar lo que nadie verificó.
+ *
+ * ── `[ICR.8E.33]` El modo «inicial» (Edgar, 2026-12-27, INV-2026-00031) ──────────────────────────────────────────
+ * «Dos tercios, y lo demás se hace el ajuste»: el inventario se cierra PARCIAL con su ajuste inicial, Prevención revisa
+ * lo que más dinero trae y, cuando termina, el inventario se finaliza.
+ *   · P — lo más caro sin confirmar, hasta juntar la parte del dinero que decidió Dirección (`parte-a-prevencion.ts`), y
+ *          lo que no se puede ajustar sin verlo: sin equivalencia de unidad, o con la unidad en duda y sin costo.
+ *   · I — el resto sin confirmar: se ajusta a lo contado, o a cero si nadie lo encontró. NO es «confirmado» (A1).
+ *          Fuera del corte no se aplica el tope de 50 %: lo que podría pesar ya está en Prevención.
+ *   · DV — nadie lo encontró y se vendió después del corte: existe, se queda como Kepler (si no entró al corte).
+ *
+ * `[ICR.8E.23]` Lo que el supervisor apartó por dudoso es **P** en cualquier modo, aunque esté confirmado.
  */
 
-export type ClaseAlCierre = 'A1' | 'B' | 'A2' | 'U' | 'C0' | 'C1' | 'C2' | 'CX' | 'D' | 'DV' | 'E1' | 'E0' | 'N' | 'X' | 'K' | 'P';
+export type ClaseAlCierre = 'A1' | 'B' | 'A2' | 'U' | 'C0' | 'C1' | 'C2' | 'CX' | 'D' | 'DV' | 'E1' | 'E0' | 'N' | 'X' | 'K' | 'P' | 'I';
 
-/** `[ICR.13+13.O15.3]` Qué ajusta el cierre: sólo lo confirmado (default) o tal cual salió el inventario. */
-export type ModoDeCierre = 'solo_confirmado' | 'tal_cual';
-export const MODOS_DE_CIERRE: readonly ModoDeCierre[] = ['solo_confirmado', 'tal_cual'];
+/**
+ * `[ICR.13+13.O15.3]` Qué ajusta el cierre: sólo lo confirmado (default), tal cual salió el inventario, o
+ * `[ICR.8E.33]` el ajuste inicial (lo más caro sin confirmar pasa a Prevención y lo demás se ajusta).
+ */
+export type ModoDeCierre = 'solo_confirmado' | 'tal_cual' | 'inicial';
+export const MODOS_DE_CIERRE: readonly ModoDeCierre[] = ['solo_confirmado', 'tal_cual', 'inicial'];
 
 /** `[O15.3]` En «tal cual», la diferencia sin confirmar más alta que se escribe (Edgar, 2026-12-09: «más de 50 %» no se escribe). */
 export const TOPE_SIN_CONFIRMAR = 0.5;
@@ -86,6 +100,14 @@ export interface ProductoAlCierre {
    * cual» un no encontrado sin esta medición se queda como Kepler.
    */
   vendido_despues_del_corte?: boolean | null;
+  /** `[ICR.8E.32]` Cantidad final que se autorizó con el acta ya firmada (con su causa). `null`/ausente = no hay. */
+  corregido?: number | null;
+  /** `[ICR.8E.23]` El supervisor lo apartó por dudoso, con este motivo: no se ajusta en ningún modo y va a Prevención. */
+  apartado?: string | null;
+  /** `[ICR.8E.33]` En el modo «inicial»: ¿entró al corte del dinero que revisa Prevención? Ausente = no se pesó: entra. */
+  a_prevencion?: boolean;
+  /** `[ICR.8E.33]` En el modo «inicial»: no hay costo confiable, así que el corte del dinero no lo pudo pesar. */
+  sin_costo?: boolean;
 }
 
 export interface DecisionAlCierre {
@@ -151,12 +173,45 @@ const QUE_P: Readonly<Record<string, string>> = {
 
 const pct = (x: number): string => String(Math.round(x * 100));
 
+/** `[ICR.8E.33]` Lo que hace el modo «inicial» con algo sin confirmar: Prevención, a lo contado, o a cero. */
+function decidirInicial(p: ProductoAlCierre, contado: number, noSeEncontro: boolean, porque: string): DecisionAlCierre {
+  const y = p.kepler ?? 0;
+  const queda = (clase: ClaseAlCierre, motivo: string): DecisionAlCierre => ({ clase, ajusta: false, final: null, ajuste: 0, motivo });
+  const aPrevencion = (motivo: string) => queda('P', `Pasa a Prevención: ${motivo}; se queda como Kepler hasta que lo revise`);
+  // Sin haber pasado por el corte no se ajusta: en la duda, lo ve Prevención.
+  if (p.a_prevencion !== false) return aPrevencion(p.a_prevencion ? `${porque}, y es de lo que más dinero trae` : porque);
+  if (noSeEncontro) {
+    if (p.vendido_despues_del_corte === true) return queda('DV', 'Nadie lo encontró, pero se vendió después del corte: existe; se queda como Kepler');
+    if (p.vendido_despues_del_corte !== false) return queda('D', `${porque}; no se midió si se vendió después del corte: se queda como Kepler`);
+  } else if (p.sin_costo) {
+    const u = unidadSospechosa(p.factores, contado, y);
+    if (u) return aPrevencion(`posible error de unidad (×${u}) y sin costo para pesarlo`);
+  }
+  const final = noSeEncontro ? 0 : r3(contado);
+  return { clase: 'I', ajusta: true, final, ajuste: r3(final - r3(y)), motivo: `Ajuste inicial, sin confirmar: ${porque}; se ajusta ${noSeEncontro ? 'a cero' : 'a lo contado'} (Dirección, 2026-12-27)` };
+}
+
 /** La clase y el número de UN producto al cierre. */
 export function decidirAlCierre(p: ProductoAlCierre, modo: ModoDeCierre = 'solo_confirmado'): DecisionAlCierre {
   const y = p.kepler ?? 0;
   const no = (clase: ClaseAlCierre, motivo: string): DecisionAlCierre => ({ clase, ajusta: false, final: null, ajuste: 0, motivo });
   const m = p.modelo;
   if (!m) return no('X', 'Sin teórico y sin captura: no está en el conteo');
+  // `[ICR.8E.32]` Una corrección autorizada manda sobre el modelo y no va a Prevención. Sin clave, Kepler no la recibe.
+  if (p.corregido != null && !p.sin_clave)
+    return { clase: 'A1', ajusta: true, final: r3(p.corregido), ajuste: r3(r3(p.corregido) - r3(y)), motivo: 'Corrección autorizada después de firmar el acta' };
+  // `[ICR.8E.23]` Lo apartado por dudoso no se ajusta aunque el modelo lo dé por confirmado (se pudo contar dos veces mal).
+  if (p.apartado && !p.sin_clave)
+    return no('P', `Pasa a Prevención: lo apartó el supervisor (${p.apartado}); se queda como Kepler hasta que lo revise`);
+  // `[ICR.8E.33]` En el ajuste inicial, lo que no cuadró se parte: lo más caro a Prevención, lo demás se ajusta. Sin
+  // equivalencia no hay cantidad que escribir (Prevención); sin clave, Kepler no lo recibe.
+  if (modo === 'inicial') {
+    if (p.sin_clave) return no('K', 'Sin clave de Kepler: Kepler no lo puede recibir');
+    if (p.sin_equivalencia || m.por === 'prevencion_sin_equivalencia')
+      return no('P', 'Pasa a Prevención: se contó en una unidad sin equivalencia; se queda como Kepler hasta que lo revise');
+    if (m.cajon === 'resuelto' && m.por?.startsWith('prevencion_'))
+      return decidirInicial(p, m.contado, m.por === 'prevencion_no_se_encontro', QUE_P[m.por] ?? m.por.slice('prevencion_'.length));
+  }
   // `[ICR.RD2]` Antes que la clave y la unidad: lo que pasó a Prevención lo ve Prevención, tenga el otro defecto que tenga.
   if (m.cajon === 'resuelto' && m.por?.startsWith('prevencion_'))
     return no('P', `Pasa a Prevención: ${QUE_P[m.por] ?? m.por.slice('prevencion_'.length)}; se queda como Kepler`);
@@ -204,6 +259,10 @@ export function decidirAlCierre(p: ProductoAlCierre, modo: ModoDeCierre = 'solo_
 
   const ajusta = (final: number, porque: string): DecisionAlCierre => ({ clase, ajusta: true, final: r3(final), ajuste: r3(r3(final) - r3(y)), motivo: porque });
   if (CLASES_QUE_AJUSTAN.has(clase)) return ajusta(m.final, motivo);
+  if (modo === 'inicial') {
+    if (clase === 'U') return no('P', `Pasa a Prevención: ${motivo}; se queda como Kepler hasta que lo revise`);
+    if (clase === 'D' || SIN_CONFIRMAR.has(clase)) return decidirInicial(p, m.final, clase === 'D', motivo);
+  }
   if (modo !== 'tal_cual') return no(clase, motivo);
 
   // `[O15.3]` «Tal cual» (Edgar, 2026-12-09).

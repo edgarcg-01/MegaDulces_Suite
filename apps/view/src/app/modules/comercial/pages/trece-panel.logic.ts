@@ -513,3 +513,15 @@ export function guardarResumenDelCorte(countId: string, texto: string): string {
 export function leerResumenDelCorte(countId: string): string | null {
   try { return localStorage.getItem(LLAVE_DEL_CORTE + countId); } catch { return null; }
 }
+
+/**
+ * `[ICR.8E.15]` Lo que hay que mirar antes de que la gente se vaya, en frases. Primero los anaqueles repetidos (se
+ * revisan en el lugar) y luego las marcas que no aparecieron. ⛔ Sin cantidades: sólo cuántos productos.
+ */
+export function antesDeQueSeVayan(p: { marcas: readonly { marca: string; esperados: number; faltan: number; completa: boolean }[]; iguales: readonly { a: string; b: string; productos: number }[] } | null | undefined): { que: string; detalle: string }[] {
+  if (!p) return [];
+  return [
+    ...p.iguales.map((x) => ({ que: `${x.a} y ${x.b}`, detalle: `salieron iguales: ${x.productos} productos con la misma cantidad. Revisa que sean dos mercancías.` })),
+    ...p.marcas.map((m) => ({ que: m.marca, detalle: m.completa ? `no apareció ninguno de sus ${m.esperados} productos.` : `faltan ${m.faltan} de sus ${m.esperados} productos.` })),
+  ];
+}

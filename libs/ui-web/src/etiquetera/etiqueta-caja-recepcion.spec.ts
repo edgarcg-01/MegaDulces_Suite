@@ -1,7 +1,7 @@
 import { etiquetaDeCaja } from '@megadulces/contracts';
 import { MM_POR_MODULO_3P, anchoBarrasMm, modulosCode128 } from './etiquetera';
 import {
-  CSS_ETIQUETA_CAJA_RECEPCION, etiquetaCajaRecepcionHtml, etiquetasCajaRecepcionHtml, tamanoConsecutivoH, tamanoNombreH,
+  CSS_ETIQUETA_CAJA_RECEPCION, etiquetaCajaRecepcionHtml, etiquetasCajaRecepcionHtml, tamanoConsecutivoH, tamanoNombreH, tamanoUxcH,
 } from './etiqueta-caja-recepcion';
 
 /** La caja de la maqueta aprobada por Edgar el 2026-12-15, con el número ya en el rango de 4 (DR21). */
@@ -26,6 +26,12 @@ describe('[PQ.112.12] etiqueta horizontal de la recepción', () => {
     }
     expect(html).toContain('class="ecr-bar"');
     expect(html).toContain('width:33.75mm');
+  });
+
+  // Medido en Chrome el 2026-12-24: con estos cortes quedan en un renglón; a 3.4 mm se partían en dos.
+  it('«UXC 15 PAQ» dice cuánto trae la caja, y su letra baja con el largo (cortes medidos)', () => {
+    expect(etiquetaCajaRecepcionHtml(etiquetaDeCaja({ ...CAJA, uxc: 15, unidad_base: 'PAQ' }))).toContain('<span class="ecr-u-m">UXC 15 PAQ</span>');
+    expect(['UXC 100 PZA', 'UXC 1000 PZA', 'UXC 12.125 KG'].map(tamanoUxcH)).toEqual(['ecr-u-m', 'ecr-u-s', 'ecr-u-s']);
   });
 
   it('⛔ [negativa] sin caducidad no aparece «CAD»: no se imprime una fecha que no hay', () => {

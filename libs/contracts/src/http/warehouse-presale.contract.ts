@@ -219,6 +219,8 @@ export interface PresaleCandidate extends PresaleDocumentRef {
   order_products: number;
   /** Ya ligado a otro pedido: se muestra, no se puede elegir. */
   linked_to_order_code: string | null;
+  /** `[MCP.89]` El ticket está a nombre de OTRO registro del mismo cliente (su clave). Ausente = del registro del pedido. */
+  other_record_code?: string;
 }
 
 export interface PresaleCandidatesResponse {

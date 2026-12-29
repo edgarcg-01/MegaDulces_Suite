@@ -15,6 +15,7 @@ import {
 } from '@megadulces/contracts';
 import { esNumeroDeCaja } from '@megadulces/contracts/http/codigo-de-barras';
 import { CantidadContadaComponent } from '../../comercial/components/cantidad-contada.component';
+import { uuidV4 } from '../../../core/utils/uuid';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import type { UnidadContable } from '../../comercial/components/cantidad-contada.logic';
 import { motivoHttp } from '../shared/http-motivo';
@@ -363,7 +364,7 @@ export class SalidasDeBodegaComponent implements OnInit {
    * `[SDB.4]` La etiqueta de una caja: se registra su salida en ese momento, con lo que la caja ya sabe. Cada lectura lleva
    * su llave (el servidor no saca dos veces la misma caja: la segunda lectura dice cuándo y quién la sacó).
    */
-  private async sacarCaja(suc: string, numero: string, llave: string = crypto.randomUUID(), skipOlder = false): Promise<void> {
+  private async sacarCaja(suc: string, numero: string, llave: string = uuidV4(), skipOlder = false): Promise<void> {
     this.buscando.set(true);
     this.porCaja.set(true);
     this.avisoBusqueda.set(null);
@@ -424,7 +425,7 @@ export class SalidasDeBodegaComponent implements OnInit {
     this.cadTexto.set('');
     this.sinFecha.set(false);
     this.avisoRegistro.set(null);
-    this.llave = crypto.randomUUID();
+    this.llave = uuidV4();
     this.enfocarCantidad();
   }
 

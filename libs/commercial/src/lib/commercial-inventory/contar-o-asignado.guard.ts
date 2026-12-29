@@ -43,6 +43,14 @@ export const PAPELES_DEL_FOLIO_KEY = 'papeles_del_folio';
  */
 export const PapelesDelFolio = (...papeles: PapelDelFolio[]): MethodDecorator => SetMetadata(PAPELES_DEL_FOLIO_KEY, papeles);
 
+export const ENTREGA_LO_CONTADO_KEY = 'entrega_lo_contado';
+/**
+ * ⭐ `[ICR.8E.1]` Esta ruta le recibe lo contado a quien YA NO está en el equipo pero sí contó en ese folio. En 8 Esquinas
+ * se quitó a dos personas a medio anaquel y 20 capturas suyas no entraron. ⛔ No le devuelve el permiso de contar: la
+ * petición sigue marcada `solo_entrega` y el controlador sólo la guarda como pendiente para el supervisor.
+ */
+export const EntregaLoContado = (): MethodDecorator => SetMetadata(ENTREGA_LO_CONTADO_KEY, true);
+
 /**
  * `[IC.27]` — **Estar asignado al folio ES la llave para contarlo.**
  *
@@ -156,6 +164,10 @@ export class ContarOAsignadoGuard implements CanActivate {
     // trae la clave ni está contando un folio ya cortado).
     const asignado =
       (await asignacion((q) => q.whereIn('c.status', CONTABLES))) ?? (await asignacion((q) => q.where(PRECONTEO)));
+    if (!asignado && countId && handler && Reflect.getMetadata?.(ENTREGA_LO_CONTADO_KEY, handler) === true && (await this.contoAqui(countId, tenantId, userId))) {
+      request.solo_entrega = true;
+      return true;
+    }
     if (!asignado) {
       this.logger.warn(
         `Bloqueo 403 al contar. Usuario: ${user.username} (rol ${user.role_name}). `
@@ -166,5 +178,14 @@ export class ContarOAsignadoGuard implements CanActivate {
       );
     }
     return true;
+  }
+
+  /** `[ICR.8E.1]` ¿Tuvo un anaquel en este folio? Es la prueba de que contó aquí mientras estaba en el equipo. */
+  private async contoAqui(countId: string, tenantId: string, userId: string): Promise<boolean> {
+    const f = await this.knex('commercial.inventory_count_rack_state')
+      .where({ count_id: countId, tenant_id: tenantId })
+      .whereRaw('?::uuid = ANY(held_by)', [userId])
+      .first('id');
+    return !!f;
   }
 }

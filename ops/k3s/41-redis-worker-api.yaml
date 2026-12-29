@@ -13,8 +13,10 @@
 #
 # ⭐ EL `api2` QUE ARMAMOS A MANO DESAPARECE ACÁ. En Compose hicieron falta dos servicios
 # copiados con un ancla para tener dos réplicas; en K8s es `replicas: 2` de un solo Deployment.
-# El balanceo deja de ser cosa de Caddy y pasa al Service, y la afinidad de sesión que Socket.IO
-# exige la da `sessionAffinity: ClientIP`.
+# El balanceo deja de ser cosa de Caddy y pasa al Service. ⛔ Acá decía que la afinidad de sesión que
+# Socket.IO exige la daba `sessionAffinity: ClientIP`; se midió FALSO el 2026-12-29 y la afinidad se
+# quitó: con `externalTrafficPolicy: Cluster` apilaba 263 de 295 conexiones en UNA réplica, que moría
+# OOMKilled. El porqué y las tres condiciones que permiten quitarla están junto al Service `api`.
 #
 # ⚠️ ORDEN DEL CORTE, y cada paso tiene su motivo:
 #   1. `worker` se PARA en Docker antes de arrancar en K3s. Dos workers = los 51 @Cron dos
@@ -119,10 +121,23 @@ kind: Service
 metadata: { name: api, namespace: prod }
 spec:
   type: NodePort
-  # ⭐ Socket.IO con transporte de sondeo exige AFINIDAD DE SESIÓN: dos peticiones del mismo
-  # cliente tienen que caer en la misma réplica o el handshake se rompe. En Caddy eso era
-  # `lb_policy cookie`; acá lo da el Service, y por eso Caddy ya no necesita saber nada.
-  sessionAffinity: ClientIP
+  # ⛔ SIN afinidad de sesión, y la cifra es la razón de que ya no esté. Acá decía que «Socket.IO con
+  # transporte de sondeo exige AFINIDAD DE SESIÓN», y con `externalTrafficPolicy: Cluster` esa afinidad
+  # hace lo contrario de repartir: kube-proxy hace SNAT, así que el Service ve UNA sola IP de cliente —la
+  # del nodo— y manda TODO a la misma réplica durante las 3 horas del timeout. Medido el 2026-12-29 con 4
+  # réplicas: 263 conexiones y 945 Mi en una, contra 10, 10 y 12 conexiones y ~420 Mi en las otras tres.
+  # Esa réplica moría OOMKilled y al caer volcaba sus conexiones en la siguiente, en cadena: sumar
+  # réplicas no repartía nada.
+  #
+  # Se quita porque las tres condiciones que lo permiten están medidas ese mismo día: los 14 clientes
+  # piden `transports: ['websocket', 'polling']`, o sea WebSocket primero; el upgrade contesta 101 tanto
+  # por el NodePort como por el dominio público (cloudflared + caddy); y el adaptador de Redis está
+  # ACTIVO en las 4 réplicas (`pubsub_clients: 4`), así que un evento emitido en una llega a los
+  # clientes de las otras.
+  #
+  # ⚠️ Si algún día un cliente NO pudiera abrir WebSocket y cayera al sondeo, su handshake se rompería.
+  # La salida entonces NO es volver a esta afinidad —que vuelve a apilar todo en una réplica—, sino
+  # `@socket.io/cluster-engine`, que hoy no está instalado.
   selector: { app: api }
   ports:
     - { name: http, port: 10000, targetPort: 10000, nodePort: 30080 }
@@ -134,7 +149,18 @@ metadata:
   namespace: prod
   labels: { app: api, singleton: "false", migracion: migrado }
 spec:
-  replicas: 2             # lo que en Compose eran `api` + `api2`, copiados a mano
+  # ⛔⛔ CUATRO, Y NO ES CAPACIDAD: ES REPARTO DE WEBSOCKETS. Una conexión de socket dura
+  # horas, así que no se reequilibra sola: queda pegada a la réplica que la aceptó. Cuando
+  # esa réplica muere, TODAS sus conexiones saltan en bloque a la que queda, la hinchan y la
+  # matan — y el ciclo se alimenta solo.
+  # *Cifra: el 28-dic-2026, con dos réplicas, una tenía 319 conexiones TCP y 2,346 MiB, la
+  # otra 13 conexiones y 425 MiB. A ~6 MiB por conexión eso son ~1.9 GB, casi todo FUERA del
+  # heap de V8 (`RssAnon` 1,912 MB con el heap topado en 1024), que es por qué ningún ajuste
+  # del heap lo arreglaba. Cinco OOMKilled en una mañana.*
+  # Con cuatro, las ~330 conexiones quedan en ~80 por réplica: ~500 MiB, lejos del techo.
+  # ⚠️ Cada réplica abre su propio pozo contra `pg-prod` (200 conexiones en total): si esto
+  # sube más, medí `pg_stat_activity` ANTES.
+  replicas: 4             # lo que en Compose eran `api` + `api2`, copiados a mano
   # ⛔⛔ `[CG.102]` **ACÁ NO HABÍA NADA, Y POR ESO UN DESPLIEGUE CORTA TRANSACCIONES.**
   #
   # Edgar, 2026-10-13: *"ayer no se permitió cerrar una transacción porque se estaba haciendo un
@@ -204,6 +230,17 @@ spec:
           env:
             - { name: TZ,             value: America/Mexico_City }
             - { name: NODE_ENV,       value: production }
+            # ⛔⛔ EL TECHO DEL HEAP SE PONE ACÁ, Y *NO* CON `NODE_OPTIONS`. `start.sh` hace
+            #     export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=${NODE_MAX_OLD_SPACE_MB:-1024}"
+            # o sea ANEXA el suyo al final, y Node obedece al ÚLTIMO `--max-old-space-size` que
+            # ve. Un valor puesto en `NODE_OPTIONS` desde acá queda INERTE y encima engaña a
+            # quien lo lea. *Cifra: el 28-dic-2026 se perdió una hora persiguiendo ese número;
+            # el arranque decía `NODE_OPTIONS=--max-old-space-size=2048 --max-old-space-size=1024`
+            # y el heap real eran 1024 todo el tiempo.*
+            # 768 MiB contra un `limits.memory` de 1536: la mitad para el heap de V8 y la otra
+            # mitad para lo que vive FUERA de él, que en esta API es lo que pesa — los buffers
+            # de los WebSockets (ver el comentario de `replicas`, arriba).
+            - { name: NODE_MAX_OLD_SPACE_MB, value: "768" }
             - { name: REDIS_URL,      value: "redis://redis:6379" }
             - { name: AGENTE_URL,     value: "http://agente:8080" }
             - { name: PORT,           value: "10000" }
@@ -228,4 +265,7 @@ spec:
             failureThreshold: 5
           resources:
             requests: { memory: "384Mi", cpu: "200m" }
-            limits:   { memory: "2Gi" }
+            # ⚠️ Con cuatro réplicas cada una carga ~80 conexiones (~500 MiB), así que 1.5 Gi
+            # deja el doble de margen. Y el total comprometido NO sube: 4 × 1536 = 2 × 3 Gi.
+            # Si tocás este número, tocá `NODE_MAX_OLD_SPACE_MB` arriba — van juntos.
+            limits:   { memory: "1536Mi" }

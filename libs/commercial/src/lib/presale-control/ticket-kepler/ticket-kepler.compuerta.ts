@@ -24,6 +24,8 @@ export interface TicketAMano {
   folioDigital: string; fecha: string; total: number;
   /** `[MCP.64.1]` La caja donde se tecleó, sólo si NO es la de la ruta: el aviso la dice. */
   otraCaja?: number;
+  /** `[MCP.89]` La clave de OTRO registro del mismo cliente al que se cargó. Ausente = el registro con que se cobra. */
+  otroRegistro?: string;
 }
 
 const pesosMx = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
@@ -38,6 +40,30 @@ export function motivoTicketAMano(t: readonly TicketAMano[]): string | null {
   // [MCP.64.1] Con uno de otra caja, «en la caja de la ruta» sería falso.
   const donde = t.some((x) => x.otraCaja != null) ? 'en la sucursal' : 'en la caja de la ruta';
   return `Kepler ya tiene ${t.length === 1 ? 'un ticket' : `${t.length} tickets`} de este cliente ${donde}, capturado${t.length === 1 ? '' : 's'} a mano: ${lista}. Si es de este pedido, lígalo en Pedidos › Preventa; la Suite no escribe otro`;
+}
+
+/**
+ * `[MCP.89]` El cliente tiene dos registros y en el otro ya hay un ticket por lo mismo. Sólo cuenta con el mismo total (a un peso):
+ * dos tiendas distintas pueden llamarse igual, y cualquier compra de la otra frenaría este pedido.
+ */
+export function motivoTicketEnOtroRegistro(t: readonly TicketAMano[]): string | null {
+  if (!t.length) return null;
+  const lista = t.map((x) => `${x.folioDigital} del ${x.fecha} por ${pesosMx.format(x.total)} (registro ${x.otroRegistro})`).join('; ');
+  return `Este cliente tiene otro registro en Kepler y ahí ya hay un ticket por el mismo total: ${lista}. No lo cobres otra vez: si es de este pedido, lígalo en Pedidos › Preventa`;
+}
+
+/** Los tickets de otro registro que valen lo mismo que el pedido, a un peso (el tecleo en Kepler redondea distinto). */
+export function delMismoTotal(t: readonly TicketAMano[], total: number, registro: string): TicketAMano[] {
+  return t.filter((x) => Math.abs(x.total - total) <= 1).map((x) => ({ ...x, otroRegistro: registro }));
+}
+
+/** Los motivos por tickets tecleados a mano: los del registro con que se cobra y los de sus otros registros. */
+export function motivosDeTicketsAMano(t: readonly TicketAMano[]): string[] {
+  const propios = t.filter((x) => !x.otroRegistro);
+  return [
+    motivoTicketAMano(propios),
+    motivoTicketEnOtroRegistro(t.filter((x) => x.otroRegistro)),
+  ].filter((m): m is string => !!m);
 }
 
 export interface EstadoParaCobrar {
@@ -93,8 +119,7 @@ export function motivosParaCobrar(e: EstadoParaCobrar): string[] {
   if (!p.revisadoEn) m.push('La revisión del pedido no está terminada');
   if (e.ligado) m.push(`El pedido ya tiene el documento de Kepler ${e.ligado} ligado`);
   if (e.marcaEnKepler) m.push(`Kepler ya tiene el ticket ${e.marcaEnKepler} de este pedido: se liga, no se escribe otro`);
-  const aMano = motivoTicketAMano(e.ticketsAMano ?? []);
-  if (aMano) m.push(aMano);
+  m.push(...motivosDeTicketsAMano(e.ticketsAMano ?? []));
   if (!e.clienteKepler) m.push('El cliente no tiene clave de Kepler en la sucursal (esperando alta)');
   if (!e.vendedorKepler || !VENDEDOR_RUTA.test(e.vendedorKepler)) m.push('La ruta del pedido no tiene vendedor de Kepler (1V001…)');
 

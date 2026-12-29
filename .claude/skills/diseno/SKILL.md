@@ -304,6 +304,33 @@ pantalla con `MetricStrip` arriba y un muro gris abajo **pasa en verde**.
 de una pantalla, escribilos: *«primario = el saldo; secundario = la cola; terciario = el folio»*.
 Una jerarquía que no se puede decir en una línea no existe — se está maquetando, no jerarquizando.
 
+#### ⛔⛔ Se intentó instrumentar `Q.5` el 2026-12-27, y NO se puede por archivo
+
+No lo vuelvas a intentar por esta vía. Se contó la razón entre textos atenuados y enfatizados sobre
+las **585 pantallas** que usan la escala de tipo, y se contrastó contra el testigo de arriba. La
+pantalla que CONTIENE el diálogo «Tu jornada» da razón **2.2**, que es la **mediana del repo** (181
+pantallas entre 1 y 2; 114 entre 2 y 3). ⭐ **La compuerta le habría dado verde a la pantalla que
+motivó la regla.** El defecto vive en una región visual que no coincide con ningún límite
+sintáctico, dentro de un template de **606 KB**. `Q.5` sigue cumpliéndose a mano.
+
+⚠️ **Y los tokens que esta skill nombraba para eso estaban viejos:** decía `--fs-xl` y `--fs-2xl`,
+que en todo el repo tienen **14 y 1** uso. La escala viva es `display · h1 · h2 · h3 · lg · body ·
+sm · xs · micro · nano`, y el contraste `--fg-1/2/3`. Una compuerta escrita sobre los nombres
+viejos no habría medido nada.
+
+**Lo que SÍ quedó medido, y ahora frena el push** (`check:pantalla`, reglas `Q.0` y `D.13`):
+
+| | Regla | Qué cuenta | Línea base sellada |
+|---|---|---|---|
+| **`Q.0`** | **una pantalla, una pregunta** | cuatro o más `p-table` de primer nivel: la conflación de §3a, que es lo que **hace imposible** la jerarquía — sin sujeto único no hay primario | **37 pantallas**; la peor, `finanzas-caja-general` con **13 tablas, 9 diálogos y 606 KB** |
+| **`D.13`** | **el doble clic no repite** | un `(click)` cuyo método hace `POST/PUT/PATCH` y **no** se bloquea (`[disabled]`/`[loading]`, o `return` temprano). Ley 13, que estaba ⬜ | **73 botones con guardia contra 6 pantallas sin**; la peor, `finanzas-cuentas-pago`: `approve` y `reject` sin `[disabled]` sobre cuentas de proveedores |
+
+⭐ **Las dos trampas que costaron rehacer `D.13` dos veces**, y que valen para cualquier compuerta
+de interfaz: identificar un botón por el **nombre** de su handler marca `cerrarDetalle()` —pura
+navegación— como mutación; y `.delete(` **no distingue `http.delete()` de `Set.delete()`**, con lo
+que dos togglers de interfaz salían como botones de dinero. Se mira el **cuerpo** del método, no su
+nombre, y `delete` sólo cuenta tipado o sobre `http`.
+
 ---
 
 ## 3d. Las 18 leyes — qué exige cada una al GENERAR y qué se mira al AUDITAR

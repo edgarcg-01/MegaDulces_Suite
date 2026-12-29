@@ -51,6 +51,8 @@ export interface TareaCiega13 {
     unidad: string | null;
     /** `[ICR.RD13]` `factor: null`: se ofrece sin equivalencia (reconteo de diferencias); lo recontado así pasa a Prevención. */
     unidades?: { unidad: string; factor: number | null }[];
+    /** `[ICR.UM.2]` Las demás unidades, detrás de «Otra» (reconteo de diferencias). Opcional: un servidor anterior no las manda. */
+    otras_unidades?: { unidad: string; factor: number | null }[];
   } | null;
   anaquel: Lugar13 | null;
   nivel: Lugar13 | null;
@@ -92,6 +94,29 @@ export interface HacerRecuento13 {
   vistos?: VistoDelBarrido[];
   /** ⭐ `[ICR.R2d]` Se tocó «No hay» (D16): sin número; la tarea queda hecha con 0 y marcada. No en el barrido. */
   none_found?: boolean;
+  /** ⭐ `[ICR.8E.19]` «Es otro producto»: el de la tarea no está ahí y éste sí, en el mismo nivel. Va solo. Sólo en `diferencia`. */
+  otro_producto?: { product_id: string; cantidad: number; unidad?: string };
+}
+
+/** `[ICR.8E.19]` Un producto que al recontar resultó ser otro. ⛔ Sin cantidades: la pantalla del supervisor es ciega. */
+export interface ProductoCorregido13 {
+  tarea_id: string;
+  lugar: string | null;
+  antes: { sku: string | null; producto: string | null };
+  despues: { sku: string | null; producto: string | null };
+  por: string | null;
+  en: string;
+}
+
+/** `[ICR.8E.9]` Lo que el supervisor agregó en un nivel ya cerrado. ⛔ Sin cantidades. */
+export interface ProductoAgregado13 {
+  envio: string;
+  lugar: string | null;
+  producto: string | null;
+  sku: string | null;
+  motivo: string;
+  por: string | null;
+  en: string;
 }
 
 export interface Hecho13 {
@@ -125,7 +150,27 @@ export interface CondicionActa13 {
   informativa?: boolean;
 }
 
+/** `[ICR.8E.15]` `[ICR.8E.23]` Lo que se mira antes de que la gente se vaya. ⛔ Sin cantidades: cuántos PRODUCTOS. */
+export interface PorRevisar13 {
+  /** `false` = quedan anaqueles sin tomar: `marcas` viene vacía porque lo que falta puede estar ahí. */
+  listo: boolean;
+  anaqueles_sin_tomar: number;
+  marcas: { marca: string; esperados: number; faltan: number; completa: boolean }[];
+  iguales: { a: string; b: string; productos: number }[];
+  apartados: Apartado13[];
+}
+export interface Apartado13 {
+  product_id: string;
+  producto: string | null;
+  sku: string | null;
+  motivo: string;
+  por: string | null;
+  en: string;
+}
+
 export interface Estado13 {
+  /** `null` = el folio ya terminó; sin el campo, un servidor anterior: no se ofrece. */
+  por_revisar?: PorRevisar13 | null;
   folio: { id: string; folio: string; status: string; sucursal: string | null; es_prueba: boolean };
   pausa: { hasta: string; motivo: string | null } | null;
   acta: {
@@ -172,6 +217,10 @@ export interface Estado13 {
    * `[ICR.RD3b]` Sólo en un folio de conteo y reconteo de diferencias (`null` en los demás; sin el campo: servidor anterior).
    */
   diferencias?: Diferencias13 | null;
+  /** `[ICR.8E.19]` Lo que al recontar resultó ser otro producto. Opcional: un servidor anterior no lo manda. */
+  corregidos?: ProductoCorregido13[];
+  /** `[ICR.8E.9]` Lo que se agregó en un nivel ya cerrado. Opcional: un servidor anterior no lo manda. */
+  agregados?: ProductoAgregado13[];
 }
 
 /** `[ICR.RD3b]` (D33) Los motivos por los que un producto pasa a Prevención y se queda como Kepler. */
@@ -242,6 +291,8 @@ export interface Cierre13Estado {
   puede_cerrar: boolean;
   /** Por qué quien mira no puede cerrar todavía; `null` si puede o si ya está cerrado. */
   motivo: string | null;
+  /** `[ICR.8E.33]` Sin el campo o `null`: sin cerrar, o cerrado sin lista de Prevención. */
+  etapa?: EtapaDelCierre13 | null;
 }
 
 /** `[ICR.13+13.O15.3]` Cómo se cierra: sólo lo confirmado, o tal cual salió el inventario (Edgar, 2026-12-09). */
@@ -268,7 +319,18 @@ export interface Prevencion13 {
   productos: ProductoDePrevencion13[];
 }
 
-export type ModoDeCierre13 = 'solo_confirmado' | 'tal_cual';
+/** `[ICR.8E.33]` En qué va un folio cerrado: Prevención sigue, terminó, o se le venció el plazo. */
+export interface EtapaDelCierre13 {
+  etapa: 'parcial' | 'finalizado' | 'vencido';
+  abierta: boolean;
+  total: number;
+  contados: number;
+  sin_rectificar: number;
+  vence: string | null;
+}
+
+/** `[ICR.8E.33]` `inicial`: lo más caro sin confirmar pasa a Prevención y lo demás se ajusta (Edgar, 2026-12-27). */
+export type ModoDeCierre13 = 'solo_confirmado' | 'tal_cual' | 'inicial';
 
 /** `[ICR.13+13.O15]` Lo que devuelve el cierre: totales, sin la cantidad de ningún producto. */
 export interface Cierre13 {
@@ -288,6 +350,10 @@ export interface Cierre13 {
   /** `[O15.3]` Opcionales: una API de antes no los manda. */
   modo?: ModoDeCierre13;
   simulado?: boolean;
+  /** `[ICR.8E.33]` Sólo en el modo «inicial». `parte`: de 0 a 1. */
+  inicial?: { a_prevencion: number; a_prevencion_sin_iva: number; parte: number; parte_de: 'respuesta' | 'decision'; a_cero: number };
+  /** La lista de Prevención que creó el cierre, o por qué no se creó. No viene en una simulación. */
+  seguimiento?: { estado: 'sembrada' | 'ya_estaba' } | { estado: 'sin_sembrar'; motivo: string };
   /** Lo que mueve Kepler por clase (D = a cero en «tal cual»): productos y neto a costo, sin IVA. */
   mueven_por_clase?: Record<string, { productos: number; neto_sin_iva: number; sin_costo: number }>;
   venta_tras_corte?: { medida: boolean; ultimo_ticket: string | null };
@@ -376,6 +442,16 @@ export class TreceMasTreceApi {
    */
   autorizarExcepcion(countId: string, tareaId: string, userId: string): Observable<Excepcion13> {
     return this.http.post<Excepcion13>(`${this.base}/${countId}/trece/recuento/${tareaId}/excepcion`, { persona: userId });
+  }
+
+  /** `[ICR.8E.9]` Agrega un producto que se saltaron en un nivel ya cerrado. Repetir el mismo `envio` no lo duplica. */
+  agregarFaltante(countId: string, dto: { nivel: string; product_id: string; cantidad: number; unidad?: string; motivo: string; envio: string }) {
+    return this.http.post<{ agregados: ProductoAgregado13[]; motor: 'al_dia' | 'NO_MEDIDO'; repetido: boolean }>(`${this.base}/${countId}/trece/faltante`, dto);
+  }
+
+  /** `[ICR.8E.23]` Aparta un producto dudoso con motivo (el cierre no lo ajusta: pasa a Prevención), o lo regresa. */
+  apartar(countId: string, productId: string, motivo: string | null): Observable<Apartado13[]> {
+    return this.http.post<Apartado13[]>(`${this.base}/${countId}/trece/apartar`, motivo === null ? { product_id: productId, quitar: true } : { product_id: productId, motivo });
   }
 
   /** ⛔ Deja huella antes de responder: quien lo ve ya no puede recontar ese producto. */

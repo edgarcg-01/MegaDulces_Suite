@@ -1124,6 +1124,20 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/comercial/pages/mkt-calendario.component').then(m => m.MktCalendarioComponent),
         canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR)]
       },
+      // `[PAM.1.7]` R1.3 Los planes de proveedor del año y el plan de cada uno. Las mismas dos claves que lee la API
+      // (`commercial/supplier-plans`): quien sólo ve recibe conteos y porcentajes; capturar y comprometer los recorta
+      // el servidor por su llave. El detalle avisa antes de salir con renglones sin guardar.
+      {
+        path: 'planes',
+        loadComponent: () => import('./modules/comercial/pages/mkt-planes.component').then(m => m.MktPlanesComponent),
+        canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR)]
+      },
+      {
+        path: 'planes/:id',
+        loadComponent: () => import('./modules/comercial/pages/mkt-plan.component').then(m => m.MktPlanComponent),
+        canActivate: [anyPermissionGuard(Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR)],
+        canDeactivate: [unsavedChangesGuard]
+      },
       // [MKT.11] Ranking de promociones (reemplaza el Excel semanal de Mercadotecnia), sus objetivos y los
       // incentivos de venta. Mismas claves que los acuerdos: GESTIONAR va en la lista por la misma razón.
       {
@@ -2786,6 +2800,14 @@ export const routes: Routes = [
         loadComponent: () => import('./modules/tienda/pages/tienda-arqueo.component').then(m => m.TiendaArqueoComponent),
         canActivate: [anyPermissionGuard(Permission.STORE_ARQUEO_VER, Permission.STORE_ARQUEO_CAPTURAR, Permission.STORE_ARQUEO_SIN_CAJA_CAPTURAR)],
         canDeactivate: [unsavedChangesGuard]
+      },
+      {
+        // `[CB.132.3]` Con qué número deposita la tienda el efectivo de un día de venta (`SSMMDDV`).
+        // Llave propia, NO la del arqueo: la referencia también la ven Finanzas y Tesorería, que no
+        // tienen `STORE_ARQUEO_VER` (medido en prod el 2026-12-26). Sólo lee.
+        path: 'deposito',
+        loadComponent: () => import('./modules/tienda/pages/tienda-deposito.component').then(m => m.TiendaDepositoComponent),
+        canActivate: [permissionGuard(Permission.STORE_DEPOSITO_REFERENCIA_VER)]
       },
       {
         path: 'arqueos',

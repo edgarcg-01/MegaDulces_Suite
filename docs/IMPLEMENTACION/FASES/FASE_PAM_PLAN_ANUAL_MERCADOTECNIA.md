@@ -22,7 +22,7 @@ MÉTRICA:  acciones del año con su impacto medido — HOY: 0 (prod, 2026-12-16,
 CAPA TOPE: C4
 ÁREA:      Trade
 DUEÑO:     Francisco (R0–R4); valida Edgar
-ESTADO:    🔨 — R0 en curso; R1.1, el calendario del mes, en prod con #868 (2026-12-23); R1.2, el acuerdo nace en el calendario, en prod con #885 (2026-12-23), con su migración aplicada; R1.3, el plan del proveedor, con su ficha firmada: Edgar dio su «sí» el 2026-12-23; C0, la base, en prod con #902 (2026-12-24); C1, las reglas y el avance, en prod con #912 (2026-12-24); C2a, el servicio del plan, en código
+ESTADO:    🔨 — R0 en curso; R1.1, el calendario del mes, en prod con #868 (2026-12-23); R1.2, el acuerdo nace en el calendario, en prod con #885 (2026-12-23), con su migración aplicada; R1.3, el plan del proveedor, con su ficha firmada: Edgar dio su «sí» el 2026-12-23; C0, la base, en prod con #902 (2026-12-24); C1, las reglas y el avance, en prod con #912 (2026-12-24); C2a, el servicio del plan, en prod con #916 (2026-12-24); C2b, la liga dentro de Acuerdos, en prod con #928 (2026-12-28); C3a, las pantallas Planes del año y Plan del proveedor, con #930 (2026-12-28); C3b, lo de Acuerdos, en código
 ```
 
 **Qué es y qué no.** El calendario es la columna vertebral de la gestión mercadológica: el termómetro de
@@ -422,6 +422,47 @@ el lugar; el borrador necesita versión; la evidencia no puede usar el guardado 
 multiplicarían el firmado; la edición, autorizar y clasificar también revisan la liga. El borrador con las
 respuestas vive en un Claude Doc privado: <https://claude.ai/artifact/EHKLAw6dcU3pQZzAED5BGo>.
 
+**C3 en dos (de proceso, anunciado el 2026-12-28).** C3a son las dos pantallas nuevas, «Planes del año» y «Plan del
+proveedor», con su ruta, su lugar en el menú, la llave de la jefatura en Roles y el tipo de cada pantalla. C3b es lo
+que cambia en Acuerdos: la alta y «Clasificar» piden el renglón, el expediente dice «A cuenta de su plan» y lleva al
+plan, «Nuevo acuerdo» sale desde un renglón comprometido y la bandeja de Acuerdos dice «Firmado» (cambiar su prueba
+pide permiso). Mientras C3b no llegue sigue lo que la bitácora advierte de D50: la alta deja elegir «plan del
+proveedor» sin proveedor del catálogo y el servidor lo rechaza.
+
+De proceso en C3a, anunciadas:
+
+- La API de la bandeja trae la lista de los acuerdos del plan sin renglón, no sólo la cuenta, para que esa cifra se
+  abra a sus acuerdos. A quien sólo ve le llega la cuenta.
+- Comprometidos y cerrados van en una sola tabla, y su total es el de la tira (un plan cerrado conserva su
+  comprometido, D49). Los cancelados se ven a un clic.
+- En diciembre la bandeja abre el plan del año siguiente.
+- Un renglón nuevo propone el mes, la activación y el canal del anterior.
+- La captura se ordena por mes y por valor sin que eso cuente como cambio, y el valor entra al renglón al salir del campo.
+- Los errores dicen lo de Mercadotecnia (sin permiso, sin respuesta del servidor), no el texto común, que habla del almacén.
+- La llave de la jefatura aparece en Roles como «Autorizar planes de proveedor», sin ruta propia.
+- La bandeja no dice a qué proveedores se les mandó la carta y no han contestado: la Suite no lo sabe y no hay cifra
+  que pintar.
+
+De proceso en C3b, anunciadas:
+
+- «Nuevo acuerdo» sale de los renglones activos de un plan comprometido. En un borrador no se ofrece: el acuerdo
+  quedaría «del plan, sin renglón».
+- El año del plan sale de la fecha de inicio (D45). Sin fecha, la alta conserva el renglón que se trajo del plan y dice
+  que con la fecha se confirma.
+- Si el renglón es de otro mes que la fecha de inicio, la pantalla lo avisa con el texto del servidor; el acuerdo cuenta
+  completo en ese renglón.
+- Con un proveedor escrito a mano, la alta y «Clasificar» dicen que el plan del proveedor sólo admite proveedores del
+  catálogo, en vez de dejar que el servidor lo rechace. Eso cierra lo que la bitácora advertía de D50.
+- En un borrador guardado, cambiar o quitar el renglón pide el motivo, como el servidor (hasta 300 caracteres).
+- «Ligar al plan» y «Corregir la liga» son un solo diálogo. Ligar lo ve quien gestiona Acuerdos, en un acuerdo del plan
+  sin renglón y no cancelado; corregir, sólo la jefatura, con motivo.
+- «Ver su plan» se abre en otra pestaña, para no perder lo capturado.
+- La lista de renglones no se ensancha más que la pantalla: un renglón largo baja de línea.
+- La bandeja de Acuerdos dice «Firmado» (D49); Francisco dio permiso para cambiar su prueba. Su columna de monto se
+  ordena y la tabla lleva su total, como pide el contrato de tabla. El pie suma la pestaña que se ve; la tira suma lo
+  autorizado y lo vigente, que incluye lo que espera al proveedor. Cada uno dice qué cuenta. En el teléfono la tabla se
+  apila y esconde su pie, así que el mismo total va debajo de ella.
+
 #### R1 completo
 
 | Capa | # | Item | Estado |
@@ -432,7 +473,7 @@ respuestas vive en un Claude Doc privado: <https://claude.ai/artifact/EHKLAw6dcU
 | C2 | PAM.1.4 | Apartar un lugar del TOP o del folleto es completo o no ocurre: dos personas por el último lugar, entra una (ley 6) | ⬜ |
 | C3 | PAM.1.5 | Pantallas Año, TOP 52 y Folleto, y los dos bloques nuevos del expediente (maqueta, pantallas 1 a 4). El mes es R1.1 | 🔨 R1.1 en prod (#868, 2026-12-23); Año, TOP 52 y Folleto ⬜ |
 | C4 | PAM.1.6 | Migración una por una fuera de horario hábil; la llave nueva repartida en prod; la jefatura la usa con un mes real | ⬜ |
-| C0–C4 | PAM.1.7 | R1.3, el plan del proveedor: plan y renglones en tabla propia, la liga del acuerdo a un renglón, el avance y la llave de la jefatura (ficha arriba) | 🔨 C0, la base, en prod con #902 (`/api/health` sirve `e28f74df3` el 2026-12-24; el vigía no despliega con una migración pendiente, así que `20261223193928` está aplicada). C1, las reglas y el avance, en prod con #912 (`/api/health` sirve `12732f66a` el 2026-12-24), con 66 pruebas armadas a mano. C2a, el servicio y la API del plan, en código el 2026-12-24, con 13 pruebas contra Postgres real y 13 mutantes rojos; siguen C2b (la liga en Acuerdos), C3 y C4 |
+| C0–C4 | PAM.1.7 | R1.3, el plan del proveedor: plan y renglones en tabla propia, la liga del acuerdo a un renglón, el avance y la llave de la jefatura (ficha arriba) | 🔨 C0, la base, en prod con #902 (`/api/health` sirve `e28f74df3` el 2026-12-24; el vigía no despliega con una migración pendiente, así que `20261223193928` está aplicada). C1, las reglas y el avance, en prod con #912 (`/api/health` sirve `12732f66a` el 2026-12-24), con 66 pruebas armadas a mano. C2a, el servicio y la API del plan, en prod con #916 (`/api/health` sirve `29e4fdb55`, que lo contiene, el 2026-12-28), con 13 pruebas contra Postgres real y 13 mutantes rojos. C2b, la liga dentro de Acuerdos (alta, edición, clasificar, autorizar, «ligar al plan» y «corregir la liga»), en prod con #928 (`/api/health` sirve `ae3836d50`, que lo contiene, el 2026-12-28), con 10 pruebas contra Postgres real y 9 mutantes rojos. C3a, las pantallas «Planes del año» y «Plan del proveedor», con #930 (2026-12-28), con 50 pruebas de la vista y una contra Postgres real, y miradas en la pantalla con la API simulada. C3b, lo de Acuerdos (la alta, el expediente, «Clasificar», «Nuevo acuerdo» desde el plan y «Firmado»), en código el 2026-12-28, con 45 pruebas nuevas de la vista, seis mutantes rojos y miradas con la API simulada; sigue C4 |
 
 ### R2 · Impacto
 
@@ -553,3 +594,75 @@ D1 a D32 están en la ficha, con su recomendación y su respuesta. Firma de Edga
 | 2026-12-23 | R1.3 C0, la base: plan, renglones, evidencia, liga del acuerdo con su historial, vista sin montos y la llave de la jefatura. De proceso, anunciadas: el estado del plan y del renglón pasa por la máquina compartida; la base frena editar un plan comprometido y una liga sin sentido; cada cambio de liga lo anota la base; lo que no es dinero lleva descripción | Claude |
 | 2026-12-24 | R1.3 C1, las reglas y el avance, puras y sin base: el plan, sus renglones, la liga del acuerdo y la cuenta de D49 en centavos enteros, con el mismo redondeo que la vista. De proceso, anunciadas: «no cumplió» también impide cancelar un renglón o un plan, porque se firmó y su estado de inversión lo tiene que decir; el último renglón de un plan comprometido no se cancela, se cancela el plan; un acuerdo sólo se liga a un renglón activo de un plan comprometido o cerrado, y con el plan en borrador queda «del plan, sin renglón»; al editar, la liga ya guardada se conserva aunque su renglón se cancele, y al autorizar no; «ligar al plan» acepta acuerdos cerrados y «no cumplió», no cancelados; el avance cuenta los acuerdos de cualquier renglón del plan, igual que la vista, y el porcentaje es de lo firmado con monto, con los sin monto al lado; repetir comprometer, cerrar o cancelar no cambia quién ni cuándo | Claude |
 | 2026-12-24 | R1.3 C2a, el servicio y la API del plan del proveedor (`commercial/supplier-plans`). De proceso, anunciadas: C2 se entrega en dos, C2a el plan y C2b la liga dentro de Acuerdos; el candado por proveedor y año lo toman también guardar, la evidencia, comprometer, ajustar, cancelar y cerrar; guardar el borrador manda el borrador entero, y lo que no viene se quita (sólo en borrador); repetir un ajuste con su llave devuelve el renglón que ya se agregó, y la misma llave en otro plan es un choque; el dinero viaja en centavos enteros con su moneda y su base dichas; a quien sólo ve Acuerdos el plan le da conteos y porcentajes, sin montos, sin la lista de acuerdos y sin la evidencia, así que no hace falta el corte por plaza; la evidencia la suben y la abren quienes gestionan Acuerdos; «dos `crearPlan` a la vez dejan uno» pide dos conexiones y se mide en la simulación de C4 | Claude |
+| 2026-12-28 | R1.3 C2b, la liga del acuerdo a su renglón dentro de Acuerdos: el alta, la edición, clasificar y autorizar la revisan con el candado del plan, y hay dos caminos nuevos, «ligar al plan» (quien gestiona Acuerdos) y «corregir la liga» (la jefatura, con motivo). De proceso, anunciadas: un borrador puede cambiar de renglón con motivo, que queda en el historial, y lo firmado se corrige sólo con «corregir la liga»; si entre la lectura y el candado alguien cambió el proveedor, la fecha o el origen, el servidor contesta 409 «recarga» en vez de escribir con lo viejo; lo que la persona manda mal es 400, y lo que cambió en la base desde que abrió la pantalla (renglón cancelado, plan sin comprometer, acuerdo ya ligado) es 409; al autorizar, todo es 409; el expediente dice «a cuenta de su plan» sólo a quien gestiona Acuerdos, y el historial de la liga todavía no viaja por la API. ⚠️ D50 se ve en prod antes de C3: la pantalla de hoy deja capturar «plan del proveedor» sin proveedor del catálogo y el servidor lo rechaza con 400, hasta que C3 lo pida. Con permiso de Francisco, las dos pruebas viejas de Acuerdos contra base real arman su base igual que las del plan y su alta lleva proveedor del catálogo; ningún caso cambia. Siguen rojas por la sucursal «01», que la base del CI no tiene, como ya lo estaban en `main`. NO MEDIDO: ligar mientras otra persona cancela el renglón pide dos conexiones y va con la simulación de C4 | Francisco y Claude |
+| 2026-12-28 | R1.3 C3a, las pantallas «Planes del año» (`/mkt/planes`, bandeja) y «Plan del proveedor» (`/mkt/planes/:id`, detalle), en código, con la ruta, el menú, la llave de la jefatura en Roles y el tipo de cada pantalla. C3 se parte en dos; C3b es lo de Acuerdos (§3). La revisión de diseño del plan dejó trece observaciones (§8): C3a cumple doce en el código y la del rótulo de Acuerdos espera a C3b; mirarla en la pantalla sumó una catorce, la captura en el Fold, que queda como deuda. Miré las dos pantallas con la API simulada en siete casos (1440, Fold y 390 px; claro y oscuro; jefatura, auxiliar y quien sólo ve) y corregí siete defectos que sólo se veían ahí (§8). Pruebas: 23 de las funciones puras y 27 de las dos pantallas, con lo esperado armado a mano; una contra Postgres real con el rol de la app para la lista de acuerdos sin renglón; cinco mutantes rojos. La prueba nueva contra base real cede cuando se cruza con otra que aparta las mismas tablas: sin eso, junto a base y servicio, trababa la base local 3 de 3 veces; con eso, 26 de 26 tres veces. Hallazgo fuera de C3a: las cinco pruebas que ya apartan esas tablas se traban entre sí cuando corren a la vez en la base local (18 fallas por corrida, iguales con y sin la nueva); en el CI pasan por tiempo. La de Acuerdos falla 17 de 20 también sola, por la sucursal «01», como en el CI de `main`. NO MEDIDO: la pantalla con la cuenta real de una auxiliar, `forced-colors`, dos personas a la vez y la escala de setenta planes, que van con C4 | Claude |
+| 2026-12-28 | R1.3 C3b, lo de Acuerdos: la alta y «Clasificar» piden el renglón del plan del proveedor; el expediente dice «A cuenta de su plan» y lleva al plan, con «Ligar al plan» y, para la jefatura, «Corregir la liga»; «Nuevo acuerdo» sale de un renglón comprometido con el proveedor, el origen y el renglón puestos; la bandeja de Acuerdos dice «Firmado», con su monto ordenable y su total. Lo anunciado de proceso está en §3. Con permiso de Francisco, la prueba de la bandeja de Acuerdos espera «Firmado» en vez de «Comprometido»; ningún otro caso cambia. Pruebas: 45 nuevas, de las funciones puras y de las pantallas, con lo esperado armado a mano; seis mutantes rojos (enero cuenta en el plan del año anterior, el plan cerrado no obliga, no se manda cualquier renglón, la respuesta vieja no pisa a la nueva, corregir sin la llave de la jefatura, corregir sin motivo). Miré las pantallas con la API simulada en cuatro casos y corregí tres defectos del teléfono que sólo se veían ahí (§8). NO MEDIDO: la pantalla con la cuenta real de una auxiliar, `forced-colors`, dos personas a la vez y la escala de setenta planes, que van con C4 | Francisco y Claude |
+
+---
+
+## 8. Observaciones de diseño UI — revisión del plan de R1.3 (2026-12-28)
+
+> Nivel C: se leyeron la ficha de R1.3 (§3) y la API de C2a, no una pantalla, así que nada visual está medido aquí.
+> 🔴 la pantalla afirmaría algo falso, escondería lo que importa o perdería trabajo, y no pasa a prod sin mirarlo en
+> la pantalla viva · 🟠 se resuelve dentro de la fase · 🟡 mejora o deuda con nombre. La última columna dice qué hizo
+> C3a en el código; la que las cierra es la revisión con la pantalla viva, no ésta.
+
+**La prueba de la frase.** *Planes del año:* «¿qué plan de proveedor del año necesita que alguien actúe?». Arriba van
+los borradores que esperan a la jefatura y después los comprometidos, del menor al mayor avance firmado; la tira
+dice cuánto se comprometió, se firmó y se cumplió. *Plan del proveedor:* «¿cómo va el plan de este proveedor,
+renglón por renglón?». En borrador la pregunta es qué le falta para comprometerse, y la pantalla lo dice en una línea.
+
+**Jerarquía.** Primario: la acción del estado y la cifra que la decide (en la bandeja, lo comprometido y lo firmado
+del año; en el detalle, el estado y lo que falta). Secundario: las tablas de planes y de renglones. Terciario: la
+clave del proveedor, quién y cuándo, el historial.
+
+| # | Sev | Observación y costo | Ley | Criterio de aceptación | C3a |
+|---|---|---|---|---|---|
+| PAM.UI.1 | 🔴 | La tira suma lo comprometido de los planes comprometidos y de los cerrados (D49). Si los cerrados viven en otra tabla, el pie de «Comprometidos» no da la cifra de la tira y nadie la puede recorrer | 12 | Una tabla «Comprometidos y cerrados · N» cuyo pie es la cifra de la tira; los cancelados detrás de «Ver cancelados (N)», con «N cancelados, sin monto comprometido» | Hecho, con prueba que compara el pie y la tira |
+| PAM.UI.2 | 🔴 | «Acuerdos sin renglón» va en la tira y la API de C2a sólo daba la cuenta: la cifra no se podía abrir, y son justo los acuerdos que hay que ligar (D44) | 12 | La cifra abre la lista: proveedor, plan, folio y monto sin IVA, y cada acuerdo abre su expediente. Quien sólo ve recibe la cuenta | Hecho: la API trae la lista a quien gestiona, con prueba contra Postgres real |
+| PAM.UI.3 | 🔴 | Quien sólo tiene la llave de ver Acuerdos recibe conteos y porcentajes. Si la pantalla dibuja las columnas de dinero vacías o en cero, afirma que no hay dinero | 12 y D49 | Sin la llave de gestionar no hay «$» en ninguna parte: «% firmado» y acuerdos firmados; sin la evidencia; la pantalla no pide los catálogos | Hecho, con prueba |
+| PAM.UI.4 | 🔴 | El borrador se captura a mano, hasta treinta y seis renglones por plan (la escala de la ficha). Salir sin guardar o chocar con otra persona no puede borrarlo en silencio | 13 | Salir con cambios pregunta «¿Descartar cambios sin guardar?», también al cerrar la pestaña. El 409 de versión pone el aviso del servidor —«Otra persona cambió este plan mientras lo capturabas: recarga para ver lo último.»— y «Al recargar se pierde lo que no se guardó.», con «Recargar»; nada se recarga solo | Hecho, con prueba |
+| PAM.UI.5 | 🔴 | El ajuste agrega un renglón a un plan comprometido. Un doble clic o un reintento después de un corte no puede agregarlo dos veces | 6 y 13 | La llave de idempotencia se fija al abrir el diálogo y viaja igual en cada reintento; el botón se apaga en el primer clic | Hecho, con prueba de la llave repetida |
+| PAM.UI.6 | 🟠 | «Comprometido» dice dos cosas: en la bandeja de Acuerdos es lo autorizado más lo vigente, y en el plan, lo que el proveedor prometió. Juntos, alguien suma dos cosas distintas | 12 | En Planes, «Comprometido» es sólo el plan y «Firmado» lo de los acuerdos; la bandeja de Acuerdos dice «Firmado» | Hecho: Planes en C3a; la bandeja de Acuerdos en C3b, con permiso de Francisco para cambiar su prueba |
+| PAM.UI.7 | 🟠 | Cada estado del plan tiene una sola acción primaria, y la auxiliar no compromete. Si no ve qué falta, espera sin saber a quién | 11 | Con cambios, «Guardar»; sin cambios y con la llave de la jefatura, «Marcar comprometido», que confirma con el total; a la auxiliar, lo que falta (renglones, el correo de aceptación) o «Listo para que la jefatura lo marque comprometido.» | Hecho; «Nuevo acuerdo» desde un renglón comprometido, en C3b |
+| PAM.UI.8 | 🟠 | Treinta y seis renglones con mes, activación, canal, apoyo y valor: teclear lo mismo en cada uno es el retrabajo más grande de la pantalla | 13 y contrato de tabla | Enter agrega un renglón y el foco va a él; el nuevo propone el mes, la activación y el canal del anterior; se ordena por mes y por valor sin marcar cambios; el pie lleva cuántos renglones y el total sin IVA | Hecho |
+| PAM.UI.9 | 🟠 | El servidor rechaza un renglón con su número. Un aviso general obliga a buscar cuál de treinta y seis; y «1,250.00» o «$1250» son formas normales de escribir un monto | 13 | El error se pinta en el renglón que lo causó; el valor acepta comas y «$»; el renglón incompleto no se manda | Hecho, con prueba |
+| PAM.UI.10 | 🟠 | Cancelar un renglón o el plan con acuerdos firmados, o con «no cumplió», lo frena el servidor. Ofrecer el botón para que falle es un error a propósito | 3 y 13 | El botón sólo aparece cuando se puede; si no, el renglón dice «Con acuerdos firmados». Cancelar pide motivo y va lejos de la acción primaria | Hecho |
+| PAM.UI.11 | 🟠 | El texto común de errores de la vista habla del almacén («permiso de inventario», «WiFi de la bodega»). En Mercadotecnia es falso | 12 | 403: «Tu usuario no tiene permiso para {acción}. Pídele a un administrador el permiso de Planes de proveedor.» Sin respuesta: «No hubo respuesta del servidor al {acción}. Revisa la conexión y vuelve a intentar.» | Hecho; el texto común no se toca |
+| PAM.UI.12 | 🟠 | La llave de la jefatura no estaba en el árbol de permisos: no se podía dar desde Roles, y sólo la tiene el puesto que nombró la migración | 8 | «Autorizar planes de proveedor» aparece en Roles, sin ruta propia | Hecho; repartirla en prod es C4 |
+| PAM.UI.13 | 🟡 | El plan 2027 va de febrero a enero (D45) y la carta sale en diciembre. Abrir la bandeja en el año en curso manda en diciembre al plan que ya termina | 11 | En diciembre abre el plan del año siguiente; el año va en la dirección y se cambia con flechas | Hecho |
+| PAM.UI.14 | 🟡 | Medido en la pantalla: en el Fold (750 px) la captura no se apila y la tabla se desplaza de lado dentro de su marco; el valor queda fuera de la vista. La ficha pone la captura en computadora, en la oficina y en la feria | 13 | Si el ensayo muestra que se captura en el teléfono, apilar la captura por debajo de ~56rem o poner el valor junto al mes | Deuda con nombre; se decide con el ensayo (C4) |
+
+**Revisión en la pantalla (nivel A, 2026-12-28).** La vista de desarrollo de la copia limpia con C3a, servida desde disco y
+con la API simulada (datos de ejemplo con la forma del contrato; toda escritura bloqueada salvo «Guardar», que contesta
+el choque de versión). Siete casos: la jefatura a 1440, en el Fold y a 390 px, en claro y en oscuro (escritorio y
+celular), la auxiliar y quien sólo ve. Lo que se comprobó solo: la tira y el pie dan lo mismo; la cifra de acuerdos sin
+renglón abre sus dos acuerdos; «Guardar borrador» toma el lugar de «Marcar comprometido» al cambiar un valor y manda los
+36 renglones con su versión; el choque de versión pone el aviso y lo tecleado sigue ahí; quien sólo ve no tiene un «$»
+ni acciones, y la pantalla no le pide los catálogos; la página no se desplaza de lado en ningún caso. Lo que se vio en
+las capturas y se corrigió: el nombre del proveedor pegado a su clave y el folio pegado a su estado; el buscador que
+cortaba su texto; «Renglones · 11» con doce a la vista (ahora «y 1 cancelado»); los porcentajes rotulados igual que el
+dinero (ahora «% firmado» y «% cumplido»); el título partido palabra por palabra a 390 px; un espacio antes de los dos
+puntos en «Cancelado por …:»; y el valor de la captura, que salía «12500.00» si venía guardado y como se tecleó si no
+(ahora siempre «12,500.00» al salir del campo, sin que cuente como cambio). Al primer intento la pantalla marcó en rojo
+y no mandó unos renglones de ejemplo que eran promocionales sin descripción: era el dato de la prueba, no la pantalla.
+No se midió: `forced-colors`, el lector de pantalla, el contraste calculado de cada texto ni la pantalla con la cuenta
+real de una auxiliar.
+
+**Revisión en la pantalla de C3b (nivel A, 2026-12-28).** La misma vista, con C3a y C3b, y la API de Acuerdos simulada;
+las escrituras contestan 403 y se revisa lo que se mandó. Cuatro casos: la jefatura a 1440 y a 390 px, en oscuro, y la
+auxiliar. Lo que se comprobó solo: el plan comprometido ofrece «Nuevo acuerdo» en sus once renglones activos y no en el
+cancelado, y el borrador no lo ofrece; el clic abre la alta con el proveedor, «Plan del proveedor» y el renglón; sin
+fecha lo dice, y con la fecha aparece el renglón elegido y el aviso de que es de marzo y el acuerdo de abril; el
+expediente dice «A cuenta de su plan 2027 · …»; «Corregir la liga» lo ve la jefatura y no la auxiliar, pide otro
+renglón y el motivo, y manda los dos; «Ligar al plan» pide el renglón y lo manda; el 403 se avisa; la bandeja dice
+«Firmado» con su «sin IVA», la columna de monto se ordena y el pie dice cuántas promociones y cuántas sin monto; la
+lupa del buscador de Planes se pinta. Lo que se vio y se corrigió, los tres en el teléfono: el selector del renglón, con
+su texto largo, ensanchaba el diálogo y lo cortaba por la derecha (el contenido medía 477 px en 388); la lista, al
+abrirse, medía 587 px y ensanchaba la pantalla entera, así que la opción no se podía tocar; y la bandeja de Acuerdos,
+apilada, escondía su total. Ahora el selector se ajusta al ancho, la lista no pasa del ancho de la pantalla, un renglón
+largo baja de línea y el total va debajo de la tabla apilada; las tres pruebas salen rojas con el build anterior.
+Hallazgo de C3a: la lupa del buscador de «Planes del año» no se pintaba, porque PrimeNG 22 retiró la
+forma en que se ponía; lo frenó el CI, se corrigió en #930, y la revisión visual de C3a no lo vio. No se midió:
+`forced-colors`, el lector de pantalla, el contraste calculado de cada texto ni la pantalla con la cuenta real de una
+auxiliar.

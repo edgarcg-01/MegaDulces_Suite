@@ -201,6 +201,13 @@ export interface InventoryScanPending {
    */
   guardada_sin_nombre?: boolean;
   /**
+   * `[ICR.8E.1]` El servidor la rechazó, pero la GUARDÓ completa: la resuelve el supervisor. No espera a nadie en este
+   * teléfono y «Deshacer» no la borra de aquí (allá seguiría viva). No indexada.
+   */
+  guardada_para_supervisor?: boolean;
+  /** `[ICR.8E.1]` Está en `descartado` porque el supervisor la descartó, no porque el folio se cerró. No indexada. */
+  descartada_por_supervisor?: boolean;
+  /**
    * `pendiente` = la red la va a subir sola (o, si `capture_pass` es `null`, en cuanto se lea la
    * fase del folio).
    * `descartado` = `[ICR.T0]` el folio ya no admite conteos (cerrado, cancelado, reconciliado):

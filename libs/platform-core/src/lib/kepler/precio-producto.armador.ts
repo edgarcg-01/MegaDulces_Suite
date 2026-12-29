@@ -361,8 +361,11 @@ export function armarPlanDePrecioEnServidor(e: EstadoDePrecioEnServidor, propues
     const pv = precioKepler(costo, m, f.iva, f.ieps);
     precios[p] = pv.guardado;
     poner('kdii', '', ['c90', 'c91', 'c92'][p], f.precios[p], pv.guardado);
-    if (!mismo(f.precios[p], pv.guardado)) {
-      const u = f.unidades[p] as string;
+    const u = f.unidades[p] as string;
+    // Una unidad, un renglón por guardado: la ficha puede repetir la unidad (paquete, paquete y caja) y el historial de
+    // Kepler se busca por su nombre. Dos renglones iguales chocaban con `ux_ppcf_casilla` y la propuesta tronaba.
+    const yaEnElHistorial = plan.casillas.some((c) => c.tabla === 'kdpv_bitacora_precios' && c.renglon === u);
+    if (!yaEnElHistorial && !mismo(f.precios[p], pv.guardado)) {
       const anterior = f.precios[p] == null ? '0.0000' : redondearDecimal(f.precios[p] as string, 4);
       poner('kdpv_bitacora_precios', u, 'c6', null, anterior);
       poner('kdpv_bitacora_precios', u, 'c7', null, pv.bitacora);

@@ -27,24 +27,77 @@ import type { Knex } from 'knex';
 import { TenantContextService, TenantKnexService } from '@megadulces/platform-core';
 import { unidadesDelProducto, type UnidadDelTelefono } from '../catalogo-del-telefono';
 import {
+  CADUCA_LA_TOMA_EN_MINUTOS,
+  CADUCA_LO_EMPEZADO_EN_MINUTOS,
   LISTA_BUSCAR,
   LISTA_PARADA,
   LISTAS_SEGUIMIENTO,
+  diasVencida,
   leerRecuento,
   prioridad,
+  pulsoDeLaLista,
+  sePuedeTomar,
   type Hallazgo,
+  type PulsoDeLaLista,
   type Veredicto,
 } from './seguimiento';
 import { candado13 } from '../trece-mas-trece/reconciliador';
+import { InventoryMonitorGateway } from '../inventory-monitor.gateway';
 import { AjusteKeplerService } from '../ajuste-kepler/ajuste-kepler.service';
 import { designarPersonas, ErrorDelSeguimiento, sembrarSeguimiento, terminarSiToca as terminarLaListaSiToca, type Designacion, type Siembra } from './seguimiento.db';
 import { capturaEnBase, leerCaptura } from './captura';
-import { armarRecorrido, indexarMapa, paradasDeLaTarea, paradasQueFaltan, terminoElRecorrido, type UbicacionDelMapa } from './recorrido';
+import { armarRecorrido, indexarMapa, ordenDeAtencion, paradasDeLaTarea, paradasQueFaltan, rutaConElApartado, type UbicacionDelMapa } from './recorrido';
 
 const SEG = 'commercial.inventory_count_followups';
 const RECUENTOS = 'commercial.inventory_count_recounts';
 const VISTA = 'commercial.v_inventory_count_followup';
+/** `[ICR.SEG.22]` La fila `r` es de quien la pide: libre, suya, o apartada por otra persona y ya caducada. Un parámetro: su uid. */
+const LIBRE_O_MIA = `(r.taken_by IS NULL OR r.taken_by = ?::uuid OR r.taken_at IS NULL OR r.taken_at < clock_timestamp() - make_interval(mins => CASE WHEN EXISTS (SELECT 1 FROM ${RECUENTOS} h WHERE h.parent_id = r.id AND h.list = '${LISTA_PARADA}') THEN ${CADUCA_LO_EMPEZADO_EN_MINUTOS} ELSE ${CADUCA_LA_TOMA_EN_MINUTOS} END))`;
 const LIBRO = 'analytics.v_inventory_count_book';
+/**
+ * `[ICR.SEG.23]` **Lo que el teléfono usa de cada producto, sin pasar por la vista de Prevención.**
+ *
+ * La vista recalcula la clasificación ABC de todas las sucursales en cada lectura. Medido en prod el 2026-12-28 con los
+ * 241 productos de 8 Esquinas: 780 ms contra 4 ms, y las dos dan lo mismo en los 241. Guardar un conteo la leía cuatro
+ * veces y la gente esperaba 9.6 s por el siguiente. ⛔ Repite tres columnas de la vista (los lugares y el valor de la
+ * diferencia, que ordena): `lectura-del-telefono.it.spec` compara las dos y se pone roja si una cambia sola.
+ *
+ * `filtro` es una condición sobre `r` (la tarea) y `c` (el folio).
+ */
+const datosDelTelefono = (filtro: string) => `
+  WITH tarea AS (
+    SELECT r.id, r.tenant_id, r.count_id, r.list, c.folio, c.warehouse_id, i.id AS item_id, i.product_id, i.close_class, i.close_counted_qty,
+           i.adjustment_action, i.final_qty, i.count_1, i.expected_qty, i.unit_cost
+      FROM ${RECUENTOS} r
+      JOIN commercial.inventory_counts c ON c.id = r.count_id
+      JOIN commercial.inventory_count_items i ON i.id = r.item_id AND i.count_id = r.count_id AND i.close_class IS NOT NULL
+     WHERE r.list IN ('${LISTAS_SEGUIMIENTO.join("', '")}') AND ${filtro}
+  ), capturas AS (
+    SELECT s.count_id, s.item_id, array_agg(DISTINCT b.code::text ORDER BY b.code::text) AS counted_bins
+      FROM commercial.inventory_count_scan_log s
+      JOIN tarea t ON t.count_id = s.count_id AND t.item_id = s.item_id
+      LEFT JOIN commercial.warehouse_bins b ON b.id = s.bin_id AND b.tenant_id = s.tenant_id
+     WHERE s.capture_kind = 'add' AND s.quantity > 0
+       AND NOT EXISTS (SELECT 1 FROM commercial.inventory_count_scan_log x
+                        WHERE x.tenant_id = s.tenant_id AND x.count_id = s.count_id AND x.capture_kind = 'undo' AND x.undoes_scan_uuid = s.scan_uuid)
+     GROUP BY s.count_id, s.item_id
+  ), mapa AS (
+    SELECT l.warehouse_id, l.product_id, array_agg(DISTINCT l.bin_code::text ORDER BY l.bin_code::text) AS map_bins
+      FROM commercial.v_product_bin_location l
+     WHERE (l.warehouse_id, l.product_id) IN (SELECT warehouse_id, product_id FROM tarea)
+     GROUP BY l.warehouse_id, l.product_id
+  )
+  SELECT t.id::text AS task_id, t.count_id::text AS count_id, t.folio, t.warehouse_id::text AS warehouse_id, t.list, t.item_id::text AS item_id,
+         p.sku::text AS sku, coalesce(p.description, p.nombre::text) AS product_name, m.map_bins, k.counted_bins,
+         (CASE WHEN t.close_class::text IN ('U', 'N') THEN NULL
+               ELSE round(abs(CASE WHEN t.close_counted_qty IS NOT NULL THEN t.close_counted_qty
+                                   WHEN t.close_class::text IN ('D', 'DV') THEN 0::numeric
+                                   WHEN t.adjustment_action = 'ajusta' THEN t.final_qty
+                                   ELSE t.count_1 END - coalesce(t.expected_qty, 0::numeric)) * t.unit_cost, 2) END)::float8 AS variance_value
+    FROM tarea t
+    LEFT JOIN catalog.products p ON p.id = t.product_id AND p.tenant_id = t.tenant_id
+    LEFT JOIN capturas k ON k.count_id = t.count_id AND k.item_id = t.item_id
+    LEFT JOIN mapa m ON m.warehouse_id = t.warehouse_id AND m.product_id = t.product_id`;
 const ESCALERA = 'analytics.v_kepler_unit_ladder';
 const LOTES = 'commercial.inventory_adjustment_batches';
 const VIVAS = ['pendiente', 'tomada'];
@@ -75,6 +128,18 @@ export interface FollowUpListSummary {
   tasks: { pending: number; taken: number; done: number; cancelled: number };
   /** De lo hecho: cuántos cuadran con Kepler al recontar, cuántos no y en cuántos no se pudo leer Kepler. */
   done: { matches: number; mismatches: number; not_measured: number };
+  /**
+   * **Quién responde por esta lista** (DS22, Edgar 2026-12-27): el encargado activo de esa sucursal.
+   * Se deriva de `identity.users`, no se guarda: si cambia el encargado, cambia el responsable.
+   * Vacío cuando la sucursal no tiene encargado anotado — se declara, no se inventa.
+   */
+  owners: Persona[];
+  /** Tareas con captura real. Es la señal de que alguien entró a trabajar; designar no cuenta. */
+  captured: number;
+  /** `vencida_sin_empezar` es el caso de La Piedad: se venció y nadie contó un solo producto. */
+  pulse: PulsoDeLaLista;
+  /** Días cumplidos desde que venció. `null` si todavía no vence: nunca se pinta como cero. */
+  days_overdue: number | null;
 }
 
 export interface FollowUpInbox {
@@ -183,6 +248,8 @@ export interface MyFollowUpTask {
   name: string | null;
   /** Dónde dice el mapa que está (no es una cantidad). */
   map_bins: string[];
+  /** `[ICR.SEG.19]` Dónde el inventario SÍ lo encontró. Respaldo cuando el mapa no tiene lugar para el producto. */
+  counted_bins?: string[];
   unit_base: string | null;
   units: FollowUpUnit[];
   due_at: string;
@@ -285,7 +352,28 @@ export class SeguimientoService {
     private readonly tk: TenantKnexService,
     private readonly tenantCtx: TenantContextService,
     @Optional() private readonly ajuste?: AjusteKeplerService,
+    @Optional() private readonly monitor?: InventoryMonitorGateway,
   ) {}
+
+  /**
+   * `[ICR.SEG.16]` **Avisar que un producto cambió de mano** (R2, 2026-12-28), para que nadie camine hasta uno que
+   * otra persona ya está contando.
+   *
+   * ⛔ **Nunca tira la escritura.** Va fuera de la transacción y con su propio `try`: el aviso es una comodidad, y
+   * un socket caído no puede hacer que se pierda un recuento que la persona ya capturó. Si no sale, la pantalla se
+   * entera igual la próxima vez que pida la lista.
+   */
+  private avisar(countId: string, taskId: string, state: 'tomada' | 'hecha' | 'libre', byName: string | null): void {
+    try {
+      const tenantId = this.tenantCtx.get()?.tenantId;
+      if (!tenantId || !this.monitor) return;
+      this.monitor.emitFollowUpEvent(tenantId, countId, {
+        type: 'followup', count_id: countId, task_id: taskId, state, by_name: byName, at: new Date().toISOString(),
+      });
+    } catch (e) {
+      this.logger.warn(`[ICR.SEG.16] no se pudo avisar del producto ${taskId}: ${(e as Error).message}`);
+    }
+  }
 
   private userId(): string {
     const uid = this.tenantCtx.get()?.userId;
@@ -365,7 +453,8 @@ export class SeguimientoService {
   async bandeja(): Promise<FollowUpInbox> {
     const uid = this.userId();
     return this.tk.run(async (trx) => {
-      // Sin cron: una lista vencida termina cuando alguien la mira.
+      // Sin cron: al mirar la bandeja se cierran las listas que ya se contaron enteras.
+      // ⛔ Vencer NO las cierra (DS23): una lista vencida queda abierta, en rojo y con su trabajo intacto.
       const vencidas = (await trx(SEG).where({ status: 'abierta' }).where('due_at', '<=', trx.raw('clock_timestamp()')).select('count_id')) as { count_id: string }[];
       for (const v of vencidas) await this.terminarSiToca(trx, v.count_id, uid);
       const lists = await this.resumenes(trx, null);
@@ -398,7 +487,15 @@ export class SeguimientoService {
               count(r.id) FILTER (WHERE r.status = 'cancelada') AS cancelled,
               count(r.id) FILTER (WHERE r.status = 'hecha' AND r.book_qty IS NOT NULL AND round(r.quantity - r.book_qty, 3) = 0) AS matches,
               count(r.id) FILTER (WHERE r.status = 'hecha' AND r.book_qty IS NOT NULL AND round(r.quantity - r.book_qty, 3) <> 0) AS mismatches,
-              count(r.id) FILTER (WHERE r.status = 'hecha' AND (r.book_qty IS NULL OR r.quantity IS NULL)) AS not_measured
+              count(r.id) FILTER (WHERE r.status = 'hecha' AND (r.book_qty IS NULL OR r.quantity IS NULL)) AS not_measured,
+              -- ⛔ El trabajo se mide por la CAPTURA, no por la designación: en La Piedad 134 de 135
+              -- tenían taken_at (designadas) y cero capturas. Ver pulsoDeLaLista en seguimiento.ts.
+              count(r.id) FILTER (WHERE r.recounted_at IS NOT NULL) AS captured,
+              -- Quién responde (DS22): el encargado activo de esa sucursal, derivado. Nunca se guarda.
+              (SELECT coalesce(array_agg(o.id::text ORDER BY o.nombre), '{}')
+                 FROM identity.users o
+                WHERE o.warehouse_id = h.warehouse_id AND o.activo AND o.deleted_at IS NULL
+                  AND o.role_name IN ('encargado_tienda', 'encargado_bodega')) AS owners
          FROM ${SEG} h
          JOIN commercial.inventory_counts c ON c.id = h.count_id
          LEFT JOIN commercial.warehouses w ON w.id = h.warehouse_id
@@ -409,7 +506,11 @@ export class SeguimientoService {
       [countId, countId],
     );
     const filas = rows as Record<string, unknown>[];
-    const nombre = await this.nombres(trx, filas.flatMap((f) => (f['assignees'] as string[] | null) ?? []));
+    const nombre = await this.nombres(trx, filas.flatMap((f) => [
+      ...((f['assignees'] as string[] | null) ?? []),
+      ...((f['owners'] as string[] | null) ?? []),
+    ]));
+    const ahora = new Date();
     return filas.map((f) => ({
       followup_id: String(f['followup_id']),
       count_id: String(f['count_id']),
@@ -424,6 +525,14 @@ export class SeguimientoService {
       products: { search: Number(f['products_search'] ?? 0), recount: Number(f['products_recount'] ?? 0) },
       tasks: { pending: Number(f['pending']), taken: Number(f['taken']), done: Number(f['done']), cancelled: Number(f['cancelled']) },
       done: { matches: Number(f['matches']), mismatches: Number(f['mismatches']), not_measured: Number(f['not_measured']) },
+      owners: ((f['owners'] as string[] | null) ?? []).map((id) => ({ user_id: id, name: nombre.get(id) ?? null })),
+      captured: Number(f['captured'] ?? 0),
+      pulse: pulsoDeLaLista({
+        terminada: f['status'] === 'terminada',
+        vencio: f['expired'] === true,
+        capturas: Number(f['captured'] ?? 0),
+      }),
+      days_overdue: diasVencida(f['due_at'] as string | null, ahora),
     }));
   }
 
@@ -720,23 +829,43 @@ export class SeguimientoService {
     return this.tk.run((trx) => this.tareasDe(trx, uid));
   }
 
+  /**
+   * **Lo que esta persona puede contar** (`[ICR.SEG.15]` R1; DS20 y DS21, Edgar 2026-12-27).
+   *
+   * ⛔ **Dejó de ser «lo mío».** Hasta el 2026-12-27 esto filtraba `taken_by = uid AND status = 'tomada'`: la llave
+   * era la designación, así que sólo veían trabajo las una o dos personas que Prevención había designado. Ahora la
+   * llave es **la sucursal** (`identity.users.warehouse_id` contra el almacén del folio) y la lista es lo que queda:
+   * lo que nadie tiene, lo mío, y lo que otra persona apartó y dejó caducar (`CADUCA_LA_TOMA_EN_MINUTOS`).
+   *
+   * ⭐ **La ceguera viaja en el mismo WHERE**: quien contó el producto en el inventario no lo ve. Antes esto lo
+   * garantizaba `repartir()`, que es lo que DS20 elimina; acá y en `tomarLaTarea` es donde vive ahora.
+   */
   private async tareasDe(trx: Knex.Transaction, uid: string): Promise<MyFollowUpTask[]> {
-    const folios = (await trx(`${RECUENTOS} as r`)
-      .join(`${SEG} as h`, 'h.count_id', 'r.count_id')
-      .where({ 'r.taken_by': uid, 'r.status': 'tomada', 'h.status': 'abierta' })
-      .whereIn('r.list', [...LISTAS_SEGUIMIENTO])
-      .distinct('r.count_id')) as { count_id: string }[];
-    for (const f of folios) await this.terminarSiToca(trx, f.count_id, uid);
-    const { rows } = await trx.raw(
-      `SELECT r.id::text AS task_id, r.count_id::text AS count_id, c.folio, w.name AS warehouse, c.warehouse_id::text AS warehouse_id,
-              r.list, v.sku, v.product_name, v.map_bins, v.variance_value::float8 AS variance_value, v.item_id::text AS item_id, h.due_at
+    const folios = (await trx.raw(
+      `SELECT r.count_id::text AS count_id,
+              bool_or(clock_timestamp() >= h.due_at) OR NOT bool_or(r.status IN ('pendiente', 'tomada')) AS puede_terminar
          FROM ${RECUENTOS} r
          JOIN ${SEG} h ON h.count_id = r.count_id AND h.status = 'abierta'
          JOIN commercial.inventory_counts c ON c.id = r.count_id
-         LEFT JOIN commercial.warehouses w ON w.id = c.warehouse_id
-         JOIN ${VISTA} v ON v.count_id = r.count_id AND v.followup_task_id = r.id
-        WHERE r.taken_by = ? AND r.status = 'tomada' AND r.list IN ('${LISTAS_SEGUIMIENTO.join("', '")}')`,
-      [uid],
+         LEFT JOIN identity.users u ON u.id = ?::uuid
+        WHERE r.list IN ('${LISTAS_SEGUIMIENTO.join("', '")}')
+          AND (u.warehouse_id = c.warehouse_id OR r.taken_by = ?::uuid)
+        GROUP BY r.count_id`,
+      [uid, uid],
+    )) as { rows: { count_id: string; puede_terminar: boolean }[] };
+    // `[ICR.SEG.23]` Terminar la lista toma el candado del folio. Sólo cuando puede tocar: si cada lectura lo tomara, los
+    // teléfonos de la tienda harían fila para leer (medido el 2026-12-28: 5.5 s por lista con siete personas).
+    for (const f of folios.rows) if (f.puede_terminar) await this.terminarSiToca(trx, f.count_id, uid);
+    const { rows } = await trx.raw(
+      `SELECT d.*, w.name AS warehouse, h.due_at
+         FROM (${datosDelTelefono(`r.status IN ('pendiente', 'tomada')
+           AND EXISTS (SELECT 1 FROM ${SEG} a WHERE a.count_id = r.count_id AND a.status = 'abierta')
+           AND (c.warehouse_id = (SELECT u.warehouse_id FROM identity.users u WHERE u.id = ?::uuid) OR r.taken_by = ?::uuid)
+           AND NOT (?::uuid = ANY(coalesce(r.excluded_user_ids, '{}'::uuid[])))
+           AND ${LIBRE_O_MIA}`)}) d
+         JOIN ${SEG} h ON h.count_id = d.count_id::uuid AND h.status = 'abierta'
+         LEFT JOIN commercial.warehouses w ON w.id = d.warehouse_id::uuid`,
+      [uid, uid, uid, uid],
     );
     const filas = rows as Record<string, unknown>[];
     const porAlmacen = new Map<string, Map<string, { base: string | null; unidades: FollowUpUnit[] }>>();
@@ -756,6 +885,7 @@ export class SeguimientoService {
           sku: (f['sku'] as string | null) ?? null,
           name: (f['product_name'] as string | null) ?? null,
           map_bins: (f['map_bins'] as string[] | null) ?? [],
+          counted_bins: (f['counted_bins'] as string[] | null) ?? [],
           unit_base: u.base,
           units: u.unidades,
           due_at: iso(f['due_at']) as string,
@@ -820,7 +950,9 @@ export class SeguimientoService {
       });
       if (kepler === null) this.logger.warn(`[ICR.SEG.3] tarea ${t.id}: contada sin leer Kepler; su rectificación queda NO MEDIDA.`);
       const despues = await this.terminarSiToca(trx, t.count_id, uid);
-      return this.respuesta(trx, uid, t.id, cantidad, captura.unidad, captura.factor, false, despues);
+      const r = await this.respuesta(trx, uid, t.id, cantidad, captura.unidad, captura.factor, false, despues);
+      this.avisar(t.count_id, t.id, 'hecha', (await this.nombres(trx, [uid])).get(uid) ?? null);
+      return r;
     });
   }
 
@@ -832,7 +964,48 @@ export class SeguimientoService {
    */
   async miRecorrido(): Promise<MyFollowUpRoute> {
     const uid = this.userId();
-    return this.tk.run((trx) => this.recorridoDe(trx, uid));
+    return this.tk.run(async (trx) => this.conElSiguienteApartado(trx, uid, await this.recorridoDe(trx, uid)));
+  }
+
+  /**
+   * ⛔⛔ `[ICR.SEG.22]` **El producto se aparta ANTES de mostrarlo** (DS21), en la misma transacción que arma la ruta.
+   *
+   * Hasta el 2026-12-28 lo pedía el teléfono después de pintarlo. Medido ese día en prod: la ruta tarda 3.3 s en
+   * promedio y hasta 10 s, y en ese hueco el mismo producto se le mostraba a dos personas; si la petición de apartar
+   * fallaba (la API se reinició dos veces), nadie la repetía. Aquí el hueco no existe, tampoco para un teléfono viejo.
+   *
+   * Primero lo que la persona ya trae en la mano (lo último que apartó y no ha contado); si no, el primero libre de su
+   * recorrido. `SKIP LOCKED` hace que dos personas a la vez reciban dos productos, sin esperarse.
+   */
+  private async conElSiguienteApartado(trx: Knex.Transaction, uid: string, ruta: MyFollowUpRoute): Promise<MyFollowUpRoute> {
+    const orden = ordenDeAtencion(ruta.steps);
+    if (!orden.length) return ruta;
+    const enMano = (await trx(`${RECUENTOS} as r`)
+      .whereRaw('r.id = ANY(?::uuid[])', [orden])
+      .where({ 'r.taken_by': uid, 'r.status': 'tomada' })
+      .whereNotExists(trx(`${RECUENTOS} as h`).select(trx.raw('1')).whereRaw('h.parent_id = r.id').where('h.list', LISTA_PARADA))
+      .orderBy('r.taken_at', 'desc')
+      .first('r.id')) as { id: string } | undefined;
+    const candidatas = enMano ? [String(enMano.id), ...orden.filter((id) => id !== String(enMano.id))] : orden;
+    const { rows } = (await trx.raw(
+      `UPDATE ${RECUENTOS} t
+          SET status = 'tomada', taken_by = ?::uuid, taken_at = clock_timestamp(), updated_at = clock_timestamp(), updated_by = ?::uuid
+        WHERE t.id = (SELECT r.id
+                        FROM ${RECUENTOS} r
+                        JOIN unnest(?::uuid[]) WITH ORDINALITY AS o(id, n) ON o.id = r.id
+                       WHERE r.status IN ('pendiente', 'tomada')
+                         AND NOT (?::uuid = ANY(coalesce(r.excluded_user_ids, '{}'::uuid[])))
+                         AND ${LIBRE_O_MIA}
+                       ORDER BY o.n
+                       LIMIT 1
+                         FOR UPDATE OF r SKIP LOCKED)
+        RETURNING t.id::text AS id`,
+      [uid, uid, candidatas, uid, uid],
+    )) as { rows: { id: string }[] };
+    const apartado = rows[0]?.id ?? null;
+    // Las que iban antes y no se pudieron apartar las ganó otra persona mientras se armaba esta ruta.
+    const ajenas = new Set(apartado ? candidatas.slice(0, candidatas.indexOf(apartado)) : candidatas);
+    return { ...ruta, tasks: ruta.tasks.filter((t) => !ajenas.has(t.task_id)), steps: rutaConElApartado(ruta.steps, apartado, ajenas) };
   }
 
   private async recorridoDe(trx: Knex.Transaction, uid: string): Promise<MyFollowUpRoute> {
@@ -845,7 +1018,7 @@ export class SeguimientoService {
     const folios = [...new Set(tasks.map((t) => t.count_id))];
     for (const c of folios) {
       const delFolio = tasks.filter((t) => t.count_id === c);
-      const mapa = await this.mapaDelAlmacen(trx, almacenDe.get(c) ?? '', delFolio.flatMap((t) => t.map_bins));
+      const mapa = await this.mapaDelAlmacen(trx, almacenDe.get(c) ?? '', delFolio.flatMap((t) => [...t.map_bins, ...(t.counted_bins ?? [])]));
       for (const p of armarRecorrido(delFolio, mapa, counted)) {
         steps.push({
           key: folios.length > 1 ? `${delFolio[0].folio}:${p.clave}` : p.clave,
@@ -895,9 +1068,8 @@ export class SeguimientoService {
 
   /**
    * **Contar un producto en una parada del recorrido** (DS13). Lo contado se guarda como parada (fila hija de la tarea,
-   * sin `item_id`), con lo que Kepler tiene en ese momento. La tarea NO cierra en su última ubicación: cuando la persona
-   * termina el recorrido, cierran todas las completas con su suma en la unidad base y Kepler de su última parada (DS18,
-   * DS19; `cerrarLasCompletas`). Cada parada guarda su propia lectura para que Prevención vea si Kepler se movió.
+   * sin `item_id`), con lo que Kepler tiene en ese momento. La tarea cierra en cuanto se cuentan todos sus lugares, con su
+   * suma en la unidad base y Kepler de su última parada (DS18, DS24; `cerrarLasCompletas`). Cada parada guarda su propia lectura para que Prevención vea si Kepler se movió.
    *
    * `bin_code` en nulo = «Lo que no tiene lugar»: sólo para un producto sin ubicación en el mapa (DS15). Una ubicación
    * que no está en el mapa del producto es «lo vi en otro lugar»: se suma, pero no reemplaza a las del mapa.
@@ -933,8 +1105,8 @@ export class SeguimientoService {
       }
 
       await this.listaYTareaVivas(trx, t, uid, true);
-      const tarea = { task_id: t.id, map_bins: await this.ubicacionesDelProducto(trx, t) };
-      const mapa = await this.mapaDelAlmacen(trx, t.warehouse_id, tarea.map_bins);
+      const tarea = { task_id: t.id, ...(await this.ubicacionesDelProducto(trx, t)) };
+      const mapa = await this.mapaDelAlmacen(trx, t.warehouse_id, [...tarea.map_bins, ...tarea.counted_bins]);
       if (codigo === null && paradasDeLaTarea(tarea, mapa)[0] !== null)
         throw conflicto('PARADA_CON_LUGAR', 'Este producto tiene lugar en el mapa: cuéntalo en su ubicación.');
 
@@ -965,12 +1137,12 @@ export class SeguimientoService {
       // La nota de la tarea lleva cada parada en el formato de siempre: Prevención la lee en «Qué pasó» sin cambiar nada.
       await trx(RECUENTOS).where({ id: t.id }).update({ note: trx.raw(`concat_ws(chr(10), NULLIF(note, ''), ?::text)`, [nota]), updated_at: ahora, updated_by: uid });
 
-      // DS19 (Edgar, 18-dic): el producto no cierra en su última ubicación del mapa; todos los completos cierran cuando
-      // la persona termina el recorrido (un producto de tienda que aparece en la bodega todavía se suma).
-      const ruta = await this.recorridoDe(trx, uid);
-      if (terminoElRecorrido(ruta.steps, new Set(ruta.tasks.filter((x) => x.unit_base).map((x) => x.task_id))))
-        await this.cerrarLasCompletas(trx, { uid }, uid);
-      return this.respuestaDeParada(trx, uid, t, bin?.code ?? null, captura.cantidad, captura.unidad, captura.factor, false);
+      // DS24 (Edgar, 28-dic; reemplaza a DS19): el producto cierra en cuanto se cuentan todos sus lugares. Se cierran los
+      // completos del folio y no sólo éste, para que cierre también lo que alguien dejó completo con la regla anterior.
+      await this.cerrarLasCompletas(trx, t.count_id, uid);
+      const r = await this.respuestaDeParada(trx, uid, t, bin?.code ?? null, captura.cantidad, captura.unidad, captura.factor, false);
+      this.avisar(t.count_id, t.id, r.task.status === 'hecha' ? 'hecha' : 'tomada', (await this.nombres(trx, [uid])).get(uid) ?? null);
+      return r;
     });
   }
 
@@ -978,41 +1150,46 @@ export class SeguimientoService {
     trx: Knex.Transaction, uid: string, t: TareaParaContar, binCode: string | null, cantidad: number, unidad: string, factor: number, repetida: boolean,
   ): Promise<CountedFollowUpStop> {
     const tarea = (await trx(RECUENTOS).where({ id: t.id }).first('status', 'quantity')) as { status: string; quantity: string | null };
-    const tarea_ = { task_id: t.id, map_bins: await this.ubicacionesDelProducto(trx, t) };
-    const pendientes = paradasQueFaltan(tarea_, await this.mapaDelAlmacen(trx, t.warehouse_id, tarea_.map_bins), await this.paradasContadas(trx, [t.id]));
+    const tarea_ = { task_id: t.id, ...(await this.ubicacionesDelProducto(trx, t)) };
+    const pendientes = paradasQueFaltan(tarea_, await this.mapaDelAlmacen(trx, t.warehouse_id, [...tarea_.map_bins, ...tarea_.counted_bins]), await this.paradasContadas(trx, [t.id]));
     const fin = await this.terminarSiToca(trx, t.count_id, uid);
     return {
       stop: { task_id: t.id, bin_code: binCode, quantity: cantidad, unit: unidad, unit_factor: factor, repeated: repetida },
       task: { status: tarea.status, quantity: tarea.status === 'hecha' ? num(tarea.quantity) : null, pending_stops: tarea.status === 'hecha' ? [] : pendientes },
       list: fin.estado === 'terminada' ? { status: 'terminada', close_reason: fin.motivo } : { status: 'abierta', close_reason: null },
-      route: await this.recorridoDe(trx, uid),
+      route: await this.conElSiguienteApartado(trx, uid, await this.recorridoDe(trx, uid)),
     };
   }
 
   /**
-   * **Cerrar los productos completos** (DS19, Edgar, 18-dic): los que tienen contadas todas sus ubicaciones del mapa,
-   * con la suma de sus paradas en la unidad base y Kepler leído en su última parada (DS18). Corre cuando la persona
-   * termina su recorrido (`{ uid }`) y antes de que una lista vencida cancele lo vivo (`{ countId }`): un recorrido
-   * contado no se pierde porque la persona no llegó al final. Los incompletos siguen vivos (al vencer, se cancelan
-   * como siempre: una suma a medias se leería como faltante).
+   * **Cerrar los productos completos** (DS24, Edgar, 28-dic): los que ya tienen contados todos sus lugares, con la suma en
+   * la unidad base y lo que Kepler tenía en su última parada. Los incompletos siguen vivos: una suma a medias se leería
+   * como faltante.
+   *
+   * Hasta el 2026-12-28 cerraban cuando la persona terminaba su recorrido (DS19). Con DS20 ese recorrido pasó a ser la
+   * lista de toda la sucursal: en 8 Esquinas había 25 productos completos y Prevención leía «0 de 241».
    */
-  private async cerrarLasCompletas(trx: Knex.Transaction, de: { uid: string } | { countId: string }, actor: string | null): Promise<number> {
-    const q = trx(`${RECUENTOS} as r`)
+  private async cerrarLasCompletas(trx: Knex.Transaction, countId: string, actor: string | null): Promise<number> {
+    const tareas = (await trx(`${RECUENTOS} as r`)
       .join('commercial.inventory_counts as c', 'c.id', 'r.count_id')
       .leftJoin('catalog.products as p', 'p.id', 'r.product_id')
       .whereIn('r.list', [...LISTAS_SEGUIMIENTO])
-      .where('r.status', 'tomada')
-      .whereRaw(`EXISTS (SELECT 1 FROM ${RECUENTOS} s WHERE s.parent_id = r.id AND s.list = ?)`, [LISTA_PARADA]);
-    if ('uid' in de) q.where('r.taken_by', de.uid);
-    else q.where('r.count_id', de.countId);
-    const tareas = (await q.select(
-      'r.id', 'r.count_id', 'r.product_id', 'r.status', 'r.taken_by', 'r.recounted_by', 'r.quantity', 'r.qty_unit', 'r.qty_factor', 'c.warehouse_id', trx.raw('btrim(p.sku) AS sku'),
-    )) as TareaParaContar[];
+      .where({ 'r.status': 'tomada', 'r.count_id': countId })
+      .whereRaw(`EXISTS (SELECT 1 FROM ${RECUENTOS} s WHERE s.parent_id = r.id AND s.list = ?)`, [LISTA_PARADA])
+      .select(
+        'r.id', 'r.count_id', 'r.product_id', 'r.status', 'r.taken_by', 'r.recounted_by', 'r.quantity', 'r.qty_unit', 'r.qty_factor', 'c.warehouse_id', trx.raw('btrim(p.sku) AS sku'),
+      )) as TareaParaContar[];
+    if (!tareas.length) return 0;
+    // Se lee todo junto: esto corre en cada conteo, y una lectura por producto volvería a hacer esperar a la persona.
+    const ids = tareas.map((t) => t.id);
+    const lugares = new Map(((await trx.raw(datosDelTelefono('r.id = ANY(?::uuid[])'), [ids])).rows as { task_id: string; map_bins: string[] | null; counted_bins: string[] | null }[])
+      .map((f) => [f.task_id, { map_bins: f.map_bins ?? [], counted_bins: f.counted_bins ?? [] }]));
+    const mapa = await this.mapaDelAlmacen(trx, tareas[0].warehouse_id, [...lugares.values()].flatMap((l) => [...l.map_bins, ...l.counted_bins]));
+    const todas = await this.paradasContadas(trx, ids);
     let cerradas = 0;
     for (const t of tareas) {
-      const tarea = { task_id: t.id, map_bins: await this.ubicacionesDelProducto(trx, t) };
-      const contadas = await this.paradasContadas(trx, [t.id]);
-      if (paradasQueFaltan(tarea, await this.mapaDelAlmacen(trx, t.warehouse_id, tarea.map_bins), contadas).length) continue;
+      const contadas = todas.filter((p) => p.task_id === t.id);
+      if (paradasQueFaltan({ task_id: t.id, ...(lugares.get(t.id) ?? { map_bins: [], counted_bins: [] }) }, mapa, contadas).length) continue;
       const u = (await this.unidadesDelODS(trx, [t.sku], await this.sucursalDe(trx, t.warehouse_id))).get(String(t.sku ?? '').trim());
       if (!u?.base) {
         this.logger.warn(`[ICR.SEG.14] tarea ${t.id}: completa pero sin ficha de Kepler en la sucursal; sigue viva para Prevención.`);
@@ -1040,22 +1217,27 @@ export class SeguimientoService {
   }
 
   /**
-   * La lista termina si toca (`seguimiento.db`). Antes, si ya venció, cierra lo completo (DS19): el vencimiento cancela
-   * lo vivo, y un producto con todas sus ubicaciones contadas sigue vivo hasta el final del recorrido.
+   * La lista termina si toca (`seguimiento.db`). Si ya venció, antes cierra lo que quedó completo (DS24).
    */
   private async terminarSiToca(trx: Knex.Transaction, countId: string, actor: string | null): Promise<Awaited<ReturnType<typeof terminarLaListaSiToca>>> {
     await candado13(trx, countId);
     const h = (await trx(SEG).where({ count_id: countId }).first('status', trx.raw('(clock_timestamp() >= due_at) AS vencio'))) as
       | { status: string; vencio: boolean }
       | undefined;
-    if (h?.status === 'abierta' && h.vencio) await this.cerrarLasCompletas(trx, { countId }, actor);
+    if (h?.status === 'abierta' && h.vencio) await this.cerrarLasCompletas(trx, countId, actor);
     return terminarLaListaSiToca(trx, countId, actor);
   }
 
   /** Dónde dice el mapa que está el producto de la tarea (la misma columna que ve la persona en su lista). */
-  private async ubicacionesDelProducto(trx: Knex.Transaction, t: TareaParaContar): Promise<string[]> {
-    const f = (await trx(VISTA).where({ count_id: t.count_id, followup_task_id: t.id }).first('map_bins')) as { map_bins: string[] | null } | undefined;
-    return f?.map_bins ?? [];
+  /**
+   * `[ICR.SEG.19]` Los lugares de un producto, en UNA sola función para las tres lecturas que escriben (la lista,
+   * capturar una parada y el cierre de la tarea). Si cada una los sacara por su lado, un producto podría cerrar
+   * con reglas distintas a las que vio la persona.
+   */
+  private async ubicacionesDelProducto(trx: Knex.Transaction, t: TareaParaContar): Promise<{ map_bins: string[]; counted_bins: string[] }> {
+    const f = (await trx.raw(datosDelTelefono('r.id = ?::uuid'), [t.id])).rows[0] as
+      | { map_bins: string[] | null; counted_bins: string[] | null } | undefined;
+    return { map_bins: f?.map_bins ?? [], counted_bins: f?.counted_bins ?? [] };
   }
 
   // ── Piezas que comparten contar() y contarParada() ───────────────────────────────────────────────────────
@@ -1085,14 +1267,87 @@ export class SeguimientoService {
     return { u: { ...u, base: u.base }, captura };
   }
 
-  /** La lista sigue abierta y la tarea sigue a mi nombre; las dos filas quedan bloqueadas hasta el final. */
+  /**
+   * **La lista sigue abierta y el producto queda apartado a mi nombre**; las dos filas quedan bloqueadas hasta el final.
+   *
+   * ⛔ **Cambió el 2026-12-27 (`[ICR.SEG.15]` R1, DS20 y DS21).** Antes exigía que la tarea YA estuviera a tu nombre
+   * y, si no, rechazaba con `TAREA_NO_ES_TUYA`: con la designación eliminada eso rechazaría a todo el mundo. Ahora, si
+   * el producto está libre, **se toma aquí mismo**, dentro de la transacción y con la fila bloqueada
+   * (`tomarLaTarea`), así que contar sin haber pasado por `POST :taskId/take` sigue funcionando. Lo que no cambia es
+   * la regla: **para escribir, el producto tiene que estar a tu nombre**.
+   */
   private async listaYTareaVivas(trx: Knex.Transaction, t: TareaParaContar, uid: string, porLugar = false): Promise<void> {
     const h = (await trx(SEG).where({ count_id: t.count_id }).forUpdate().first('status', 'close_reason')) as { status: string; close_reason: string | null } | undefined;
     if (!h || h.status !== 'abierta') throw conflicto('LISTA_TERMINADA', h?.close_reason === 'vencio_el_plazo' ? 'La lista venció: ya no se cuenta.' : 'La lista ya terminó.');
     const viva = (await trx(RECUENTOS).where({ id: t.id }).forUpdate().first('status', 'taken_by')) as { status: string; taken_by: string | null };
     if (viva.status === 'cancelada') throw conflicto('TAREA_CANCELADA', 'Esa tarea se canceló. Pide la lista de nuevo.');
     if (porLugar && viva.status === 'hecha') throw conflicto('TAREA_YA_HECHA', 'Ese producto ya lo contaste; lo asentado no se cambia. Avisa a Prevención si te equivocaste.');
-    if (viva.status !== 'tomada' || viva.taken_by !== uid) throw conflicto('TAREA_NO_ES_TUYA', 'Esa tarea no está a tu nombre. Pide la lista de nuevo.');
+    if (viva.status === 'tomada' && viva.taken_by === uid) return;
+    await this.tomarLaTarea(trx, t.id, uid, t.warehouse_id);
+  }
+
+  /**
+   * **El alcance de DS20: esta persona trabaja en esta sucursal.** Sale del servidor, nunca de lo que mande el
+   * teléfono. Quien ya tiene la tarea a su nombre pasa igual: así una persona designada antes del 2026-12-27 —o
+   * alguien sin sucursal anotada en el padrón, que son 3 almacenistas activos— no se queda sin poder terminar.
+   */
+  private async esDeLaSucursal(trx: Knex.Transaction, uid: string, warehouseId: string, taskId: string): Promise<boolean> {
+    const { rows } = await trx.raw(
+      `SELECT EXISTS (SELECT 1 FROM identity.users WHERE id = ?::uuid AND warehouse_id = ?::uuid)
+           OR EXISTS (SELECT 1 FROM ${RECUENTOS} WHERE id = ?::uuid AND taken_by = ?::uuid) AS ok`,
+      [uid, warehouseId, taskId, uid],
+    );
+    return rows?.[0]?.ok === true;
+  }
+
+  /**
+   * **Apartar un producto** (DS21, Edgar 2026-12-27): el primero que lo abre lo toma, y los demás dejan de verlo.
+   * Si no lo cuenta, caduca solo a los `CADUCA_LA_TOMA_EN_MINUTOS` y vuelve a la bolsa.
+   *
+   * La fila se bloquea antes de decidir (`forUpdate`), así que dos personas que aprietan a la vez se ordenan: la
+   * segunda lee el `taken_by` de la primera y recibe su 409 **con el nombre de quien lo tiene**, no un rechazo mudo.
+   * El `UPDATE` repite la condición de todas formas: si alguien llama a esto sin el bloqueo, sigue sin poder pisar.
+   *
+   * ⭐ La ceguera va en la misma decisión: quien contó el producto en el inventario no lo puede tomar.
+   */
+  private async tomarLaTarea(trx: Knex.Transaction, taskId: string, uid: string, warehouseId: string): Promise<void> {
+    const f = (await trx(RECUENTOS).where({ id: taskId }).forUpdate()
+      .first('status', 'taken_by', 'taken_at', 'excluded_user_ids')) as
+      { status: string; taken_by: string | null; taken_at: Date | null; excluded_user_ids: string[] | null } | undefined;
+    if (!f) throw new NotFoundException('Esa tarea no existe.');
+    if (!(await this.esDeLaSucursal(trx, uid, warehouseId, taskId)))
+      throw new ForbiddenException('Ese producto es de otra sucursal.');
+    const ahora = (await trx.raw('SELECT clock_timestamp() AS t')).rows[0].t as Date;
+    const r = sePuedeTomar(f, uid, ahora, (await this.tieneParadas(trx, taskId)) ? CADUCA_LO_EMPEZADO_EN_MINUTOS : CADUCA_LA_TOMA_EN_MINUTOS);
+    if (!r.puede) {
+      if (r.porque === 'no_esta_viva')
+        throw conflicto('TAREA_YA_HECHA', 'Ese producto ya está contado; lo asentado no se cambia. Avisa a Prevención si te equivocaste.');
+      if (r.porque === 'la_contaste_en_el_inventario')
+        throw conflicto('LO_CONTASTE_TU', 'Este producto lo contaste tú en el inventario: lo tiene que recontar otra persona.');
+      const quien = (await this.nombres(trx, [f.taken_by])).get(String(f.taken_by)) ?? null;
+      throw conflicto('LO_TIENE_OTRA_PERSONA', `Ese producto lo está contando ${quien ?? 'otra persona'}. Sigue con el siguiente.`);
+    }
+    const n = await trx(`${RECUENTOS} as r`).where('r.id', taskId).whereIn('r.status', ['pendiente', 'tomada'])
+      .whereRaw(`NOT (?::uuid = ANY(coalesce(r.excluded_user_ids, '{}'::uuid[])))`, [uid])
+      .whereRaw(LIBRE_O_MIA, [uid])
+      .update({ status: 'tomada', taken_by: uid, taken_at: ahora, updated_at: ahora, updated_by: uid });
+    if (n !== 1) throw conflicto('LO_TIENE_OTRA_PERSONA', 'Ese producto lo acaba de tomar otra persona. Sigue con el siguiente.');
+  }
+
+  /** `POST follow-up-tasks/:taskId/take` — apartar el producto antes de caminar hasta él (DS21). */
+  async tomar(taskId: string): Promise<MyFollowUpTask[]> {
+    const uid = this.userId();
+    if (!UUID.test(taskId ?? '')) throw new BadRequestException('task_id inválido');
+    return this.tk.run(async (trx) => {
+      const t = await this.tareaParaContar(trx, taskId);
+      const h = (await trx(SEG).where({ count_id: t.count_id }).forUpdate().first('status', 'close_reason')) as { status: string; close_reason: string | null } | undefined;
+      if (!h || h.status !== 'abierta') throw conflicto('LISTA_TERMINADA', h?.close_reason === 'vencio_el_plazo' ? 'La lista venció: ya no se cuenta.' : 'La lista ya terminó.');
+      await this.tomarLaTarea(trx, taskId, uid, t.warehouse_id);
+      const mias = await this.tareasDe(trx, uid);
+      // `[ICR.SEG.23]` Si ya era suyo no hay novedad. Cada aviso hace que TODOS los teléfonos vuelvan a pedir su lista.
+      if (!(t.status === 'tomada' && t.taken_by === uid)) this.avisar(t.count_id, taskId, 'tomada', (await this.nombres(trx, [uid])).get(uid) ?? null);
+      return mias;
+    });
   }
 
   private async ubicacionDelAlmacen(trx: Knex.Transaction, warehouseId: string, codigo: string): Promise<{ id: string; code: string }> {

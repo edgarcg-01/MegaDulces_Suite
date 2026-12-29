@@ -26,7 +26,13 @@ description = "Connection string (postgres/mysql/redis/mongo) con password embeb
 regex = '''(postgres(?:ql)?|mysql|redis|mongodb(?:\+srv)?):\/\/[^:\/\s@]+:[^@\/\s]+@'''
 tags = ["database", "connection-string", "credentials"]
 
-[allowlist]
+# ⛔ [REFRESCO.26-dic] `[allowlist]` (singular) pasa a `[[allowlists]]` (plural) porque gitleaks
+# **se niega a cargar la config** si conviven los dos: «[allowlist] is deprecated, it cannot be used
+# alongside [[allowlists]]». Y un config que no carga no es un escaneo en rojo, es un escaneo que no
+# ocurre: medido el 2026-12-26, con los dos bloques juntos los 10 casos del banco salieron «sin
+# hallazgos», incluida una cadena a prod. Si alguien agrega un `[[allowlists]]` más abajo, este bloque
+# ya está en plural y no hay nada que hacer. Era deprecado desde la v8.25 (acá corre la 8.30.1).
+[[allowlists]]
 description = "Defaults SOLO de dev local (no son secretos de prod) + rutas generadas/vendor"
 # Rutas que no se auditan (generado / vendor / lockfile ruidoso).
 paths = [
@@ -77,3 +83,39 @@ regexes = [
   # a mano EN LA MÁQUINA, fuera del repo, es justo el diseño (`armar-push-camioneta.js`).
   '''postgres(?:ql)?:\/\/[^:@\/\s]+:<CLAVE_[A-Z_]+>@''',
 ]
+
+# [REFRESCO.26-dic] Un UUID dentro de un archivo de prueba NO es una credencial: es la llave de
+# idempotencia que la prueba le manda al endpoint (`request_key`, `KEY`). `generic-api-key` lo lee
+# como clave por sus 36 caracteres y su entropía 3.92.
+# ⭐ Por qué aparece recién ahora, y no cuando entró: el `Secret scan` del CI escanea SÓLO el commit
+# del push, y estas dos líneas entraron en commits distintos, que pasaron de a uno. Un merge local de
+# main vuelve a poner los 240 commits juntos en el índice y los dos saltan a la vez — medido el
+# 2026-12-26 sobre `commission-revision.spec.ts:15` y `salidas-de-bodega-caja.contract.spec.ts:4`,
+# los dos YA en main y los dos ya pasados por el CI. Frenó un refresco de rama, no un secreto.
+#
+# ⛔ `targetRules` NO es cosmético, y es la trampa que casi entra: sin él, un `paths` en un allowlist
+# GLOBAL perdona el archivo entero para TODAS las reglas. Medido el mismo día: la primera versión de
+# esta excepción dejaba pasar `postgresql://postgres:<clave>@192.168.0.222:5433` dentro de cualquier
+# `.spec.ts` — o sea, tapaba cadenas a prod en un repo público. Atado a `generic-api-key`, la regla
+# `db-connection-string-with-password` sigue mordiendo ahí.
+#
+# No afloja la compuerta, y son TRES candados que tienen que cumplirse a la vez:
+#   1. `targetRules`: sólo calla a `generic-api-key`; ninguna otra regla se entera.
+#   2. `condition = "AND"`: el archivo tiene que ser `.spec.ts` Y el secreto, un UUID.
+#   3. Sin `regexTarget`, gitleaks compara contra el SECRETO extraído, no contra la línea, y el regex
+#      va anclado `^…$`. Una línea que traiga un UUID y ADEMÁS una clave de verdad se marca igual,
+#      porque el secreto de esa segunda no es un UUID; y un UUID con cualquier cosa pegada ya no lo es.
+#
+# Prueba negativa corrida el 2026-12-26, 10 casos (banco en `/c/tmp/gl-prueba`), los 10 como se esperaba:
+#   pasan  → UUID en `.spec.ts` (los dos casos reales) · UUID con cola pegada · y las cuatro
+#            excepciones que ya existían (dev local, DSN de Sentry, `api:10000`, `<CLAVE_…>`)
+#   MARCAN → el MISMO UUID en un `.ts` que no es prueba · una cadena a prod dentro de un `.spec.ts`
+#            · una línea con UUID y cadena a prod juntos
+# Y sobre el repo entero: 4,502 hallazgos antes, 4,499 después. Los 3 que se van son esos UUID;
+# ninguno aparece. Si al tocar esto el delta deja de ser exactamente 3, la excepción se agrandó.
+[[allowlists]]
+targetRules = ["generic-api-key"]
+description = "UUID de idempotencia en archivos de prueba: es un identificador, no una credencial"
+condition = "AND"
+paths = ['''\.spec\.ts$''']
+regexes = ['''^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$''']

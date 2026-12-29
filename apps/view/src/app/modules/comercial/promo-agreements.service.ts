@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import type { CodigosLibres } from './mkt-codigos-libres';
+import type { LigaCambiada, LigaDelAcuerdoAlPlan } from '@megadulces/contracts';
 
 /**
  * `[MKT.1]` — Acuerdos con proveedor (formato MKTN001) · `[MKT.40]`–`[MKT.42]` su ciclo.
@@ -217,6 +218,11 @@ export interface AcuerdoDetalle {
   archivos: ArchivoExpediente[];
   /** `[PAM.1.1]` `null` = sin clasificar (lo de antes del 4 de enero); ausente = un servidor anterior. */
   clasificacion?: ClasificacionAcuerdo | null;
+  /**
+   * `[PAM.1.7]` «A cuenta de su plan»: el renglón al que va; `null` si no va a ninguno. Sólo viaja a quien gestiona
+   * Acuerdos: ausente para quien sólo ve.
+   */
+  liga_plan?: LigaDelAcuerdoAlPlan | null;
 }
 
 export interface ResumenAcuerdos {
@@ -278,6 +284,12 @@ export interface AltaDto {
   moves?: Mueve | null;
   media_ids?: string[];
   media_none?: boolean;
+  /**
+   * `[PAM.1.7]` R1.3: el renglón del plan del proveedor. Obligatorio si nace del plan y su plan está comprometido (D44);
+   * `null` lo quita. En la corrección del borrador, si cambia uno que ya tenía, va con su motivo.
+   */
+  supplier_plan_line_id?: string | null;
+  plan_link_reason?: string | null;
 }
 
 export interface ProveedorOpcion {
@@ -357,8 +369,18 @@ export class PromoAgreementsService {
   }
 
   /** `[PAM.1.1]` Clasificar un acuerdo de antes de R1.2 (una sola vez). */
-  clasificar(id: string, dto: ClasificacionDto) {
+  clasificar(id: string, dto: ClasificacionDto & { supplier_plan_line_id?: string | null }) {
     return this.http.post<{ id: string; clasificacion: ClasificacionAcuerdo | null }>(`${this.base}/${id}/clasificar`, dto);
+  }
+
+  /** `[PAM.1.7]` «Ligar al plan» un acuerdo del plan que quedó sin renglón. Repetir la misma liga no escribe. */
+  ligarAlPlan(id: string, lineId: string): Observable<LigaCambiada> {
+    return this.http.post<LigaCambiada>(`${this.base}/${id}/plan-line`, { supplier_plan_line_id: lineId });
+  }
+
+  /** `[PAM.1.7]` «Corregir la liga»: la jefatura cambia el renglón, con motivo (queda quién, cuándo y por qué). */
+  corregirLiga(id: string, lineId: string, reason: string): Observable<LigaCambiada> {
+    return this.http.post<LigaCambiada>(`${this.base}/${id}/plan-line/correct`, { supplier_plan_line_id: lineId, reason });
   }
 
   crear(dto: AltaDto) {

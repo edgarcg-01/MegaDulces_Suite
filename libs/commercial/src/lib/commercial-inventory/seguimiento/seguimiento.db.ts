@@ -241,12 +241,19 @@ export async function designarPersonas(trx: Knex.Transaction, countId: string, p
 
 export type EstadoDelSeguimiento =
   | { estado: 'sin_lista' }
-  | { estado: 'abierta'; vivas: number; vence: string }
+  | { estado: 'abierta'; vivas: number; vence: string; vencio: boolean }
   | { estado: 'terminada'; motivo: string; canceladas: number };
 
 /**
- * **Terminar la lista si toca:** cuando ya no le queda nada vivo (`se_conto_todo`) o cuando pasó el plazo
- * (`vencio_el_plazo`: lo que nadie contó se cancela con `MOTIVO_VENCIO`). Sin cron: lo llama quien toca la lista.
+ * **Terminar la lista si toca:** sólo cuando ya no le queda nada vivo (`se_conto_todo`).
+ * Sin cron: lo llama quien toca la lista.
+ *
+ * ⛔⛔ **Vencer NO termina la lista ni cancela lo pendiente** (DS23, Edgar 2026-12-27). Hasta el
+ * 2026-12-28 sí lo hacía: al pasar `due_at` marcaba `cancelada` con `MOTIVO_VENCIO` todo lo vivo y
+ * cerraba el encabezado con `vencio_el_plazo`. En La Piedad eso **borró de la pantalla los 135
+ * productos** sin que una sola persona los hubiera contado, y nadie se enteró. Ahora la lista vencida
+ * sigue abierta, con su trabajo intacto y `vencio: true` para que Prevención la vea en rojo; cerrarla
+ * es un acto de una persona, no del reloj.
  */
 export async function terminarSiToca(trx: Knex.Transaction, countId: string, actor: string | null): Promise<EstadoDelSeguimiento> {
   await candado13(trx, countId);
@@ -257,16 +264,10 @@ export async function terminarSiToca(trx: Knex.Transaction, countId: string, act
   if (enc.status === 'terminada') return { estado: 'terminada', motivo: enc.close_reason ?? '', canceladas: 0 };
   const [{ n }] = await trx(RECUENTOS).where({ count_id: countId }).whereIn('list', [...LISTAS_SEGUIMIENTO]).whereIn('status', VIVAS).count<{ n: string }[]>({ n: '*' });
   const vivas = Number(n);
-  if (vivas > 0 && !enc.vencio) return { estado: 'abierta', vivas, vence: enc.due_at };
-  let canceladas = 0;
-  if (vivas > 0) {
-    canceladas = await trx(RECUENTOS).where({ count_id: countId }).whereIn('list', [...LISTAS_SEGUIMIENTO]).whereIn('status', VIVAS)
-      .update({ status: 'cancelada', cancel_reason: MOTIVO_VENCIO, updated_at: trx.raw('clock_timestamp()'), updated_by: actor });
-  }
-  const motivo = vivas > 0 ? 'vencio_el_plazo' : 'se_conto_todo';
+  if (vivas > 0) return { estado: 'abierta', vivas, vence: enc.due_at, vencio: enc.vencio === true };
   await trx(SEG).where({ id: enc.id }).update({
-    status: 'terminada', closed_at: trx.raw('clock_timestamp()'), closed_by: actor, close_reason: motivo,
+    status: 'terminada', closed_at: trx.raw('clock_timestamp()'), closed_by: actor, close_reason: 'se_conto_todo',
     updated_at: trx.raw('clock_timestamp()'), updated_by: actor,
   });
-  return { estado: 'terminada', motivo, canceladas };
+  return { estado: 'terminada', motivo: 'se_conto_todo', canceladas: 0 };
 }

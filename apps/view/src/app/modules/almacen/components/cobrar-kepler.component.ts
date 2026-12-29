@@ -2,12 +2,13 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, e
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { ConfirmationService } from 'primeng/api';
-import type { PresaleKeplerPaymentMethod, PresaleKeplerTicketPreview } from '@megadulces/contracts';
+import type { PresaleKeplerCustomerRecord, PresaleKeplerPaymentMethod, PresaleKeplerTicketPreview } from '@megadulces/contracts';
 import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { TicketDelPedidoComponent } from './ticket-del-pedido.component';
-import { PAPEL_DEL_COBRO, ticketDeLoCobrado } from './ticket-de-lo-cobrado';
-import { imprimirPapelExtra, imprimirTicketVenta, type PapelExtra, type TicketVenta } from '../../comercial/ticket-venta';
+import { ticketDeLoCobrado } from './ticket-de-lo-cobrado';
+import { imprimirTicketDelCobro } from './ticket-cobro-b';
+import { imprimirPapelExtra, type PapelExtra, type TicketVenta } from '../../comercial/ticket-venta';
 import { todayMx } from '../../../core/utils/mx-date';
 import { AlmacenPreventaService } from '../almacen-preventa.service';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
@@ -134,6 +135,23 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
                   }
                 </ul>
                 <p class="ck-nota"><i class="pi pi-info-circle" aria-hidden="true"></i> Si el cliente pide factura fiscal, cóbralo en Kepler y no aquí.</p>
+                <!-- [MCP.89] El cliente está dado de alta más de una vez: la cajera dice a cuál se carga. Nace sin elegir. -->
+                @if (registros().length && !errorCobro() && !pesosCambiados()) {
+                  <fieldset class="ck-medio ck-registro" aria-describedby="ck-registro-falta">
+                    <legend>¿A qué registro se lo cargas?</legend>
+                    <div class="ck-registro-ops">
+                      @for (r of registros(); track r.code) {
+                        <label class="ck-medio-op ck-registro-op" [class.on]="registro()?.code === r.code">
+                          <input type="radio" name="ck-registro" [value]="r.code" [checked]="registro()?.code === r.code"
+                                 [disabled]="cobrando()" (change)="elegido.set(r.code)" />
+                          <span class="ck-registro-t">Clave {{ r.code }} · {{ r.name }}@if (r.from_order) { <small>El del pedido</small> }</span>
+                          @if (datosDe(r); as d) { <span class="ck-registro-d">{{ d }}</span> }
+                        </label>
+                      }
+                    </div>
+                    <span class="ck-medio-falta" id="ck-registro-falta">@if (!registro()) { Elige el registro para poder cobrar }</span>
+                  </fieldset>
+                }
                 <!-- [MCP.74] Con qué pagó: nace sin elegir (D-74.3) y sin elegir no se cobra. -->
                 @if (!errorCobro() && !pesosCambiados()) {
                   <fieldset class="ck-medio" aria-describedby="ck-medio-falta">
@@ -154,7 +172,7 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
                   <div class="ck-veredicto ck-mal" role="alert"><b><i class="pi pi-times-circle" aria-hidden="true"></i> {{ e }}</b></div>
                   <button type="button" class="ck-btn" (click)="preguntar()"><i class="pi pi-refresh" aria-hidden="true"></i> Volver a preguntar</button>
                 } @else if (!pesosCambiados()) {
-                  <button type="button" class="ck-btn ck-btn-ok" data-tecla="F4" aria-keyshortcuts="F4" [disabled]="cobrando() || !medio()" (click)="pedirConfirmacion(p)">
+                  <button type="button" class="ck-btn ck-btn-ok" data-tecla="F4" aria-keyshortcuts="F4" [disabled]="cobrando() || !medio() || faltaRegistro()" (click)="pedirConfirmacion(p)">
                     @if (cobrando()) { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> Escribiendo en Kepler }
                     @else { Cobrar en Kepler · {{ dinero(p.total_with_taxes) }} }
                   </button>
@@ -255,6 +273,11 @@ const dia = new Intl.DateTimeFormat('es-MX', { day: 'numeric', month: 'short' })
     .ck-medio-op:has(input:focus-visible) { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
     .ck-medio-op.on { border-color: var(--text-main); background: var(--overlay-selected); font-weight: 700; }
     .ck-medio-op:has(input:disabled) { cursor: not-allowed; opacity: .6; }
+    /* [MCP.89] Cada registro es un renglón con lo que lo distingue: el nombre es casi siempre el mismo. */
+    .ck-registro-ops { display: flex; flex-direction: column; gap: var(--sp-2); }
+    .ck-registro-op { flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-3); text-align: left; }
+    .ck-registro-t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); overflow-wrap: anywhere; }
+    .ck-registro-t small, .ck-registro-d { font-size: var(--fs-sm); font-weight: 400; color: var(--text-muted); overflow-wrap: anywhere; }
     @media (forced-colors: active) { .ck-medio-op.on { outline: 2px solid Highlight; outline-offset: -2px; } }
     .ck-medio-falta { min-height: 1.25rem; color: var(--text-muted); font-size: var(--fs-sm); }
     .ck-btn { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 3.5rem; width: 100%;
@@ -337,6 +360,12 @@ export class CobrarKeplerComponent {
   ];
   readonly medio = signal<PresaleKeplerPaymentMethod | null>(null);
 
+  /** `[MCP.89]` Los registros del cliente en Kepler, sólo si hay más de uno. Nace sin elegir y cada pedido vuelve a empezar. */
+  readonly registros = computed(() => { const r = this.previa()?.customer_records ?? []; return r.length > 1 ? r : []; });
+  readonly elegido = signal<string | null>(null);
+  readonly registro = computed(() => { const c = this.elegido(); return this.registros().find((r) => r.code === c) ?? null; });
+  readonly faltaRegistro = computed(() => this.registros().length > 0 && !this.registro());
+
   readonly cantidadDe = cantidadDe;
   private readonly resEl = viewChild<ElementRef<HTMLElement>>('res');
   /** Cada pregunta lleva su número: la respuesta de un pedido que ya no está abierto se descarta. */
@@ -344,7 +373,7 @@ export class CobrarKeplerComponent {
 
   constructor() {
     // Otro pedido: lo tecleado era del anterior.
-    effect(() => { this.orderId(); this.capturas.set({}); this.aplicados.set(''); this.medio.set(null); this.preguntar(); });
+    effect(() => { this.orderId(); this.capturas.set({}); this.aplicados.set(''); this.medio.set(null); this.elegido.set(null); this.preguntar(); });
     this.destroyRef.onDestroy(() => { this.cerrado = true; });
     // Al terminar de cobrar el foco pasa al resultado: antes caía en el cuerpo de la página (medido, TK.UI.6).
     effect(() => { const el = this.resEl(); if (el && this.resultado()) el.nativeElement.focus(); });
@@ -362,6 +391,12 @@ export class CobrarKeplerComponent {
   fecha(iso: string): string {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
     return m ? dia.format(new Date(+m[1], +m[2] - 1, +m[3])) : iso;
+  }
+
+  /** `[MCP.89]` Lo que distingue a un registro de otro con el mismo nombre. */
+  datosDe(r: PresaleKeplerCustomerRecord): string {
+    return [r.rfc ? `RFC ${r.rfc}` : r.rfc === '' ? 'Sin RFC propio' : null, r.address, r.phone && `Tel. ${r.phone}`, r.last_purchase ? `Última compra: ${this.fecha(r.last_purchase)}` : 'Sin compras recientes a la vista']
+      .filter(Boolean).join(' · ');
   }
 
   /** La vista previa: no escribe nada. También es la forma de saber si un cobro sin respuesta sí pasó. */
@@ -396,13 +431,14 @@ export class CobrarKeplerComponent {
 
   pedirConfirmacion(p: PresaleKeplerTicketPreview): void {
     const medio = this.medios.find((m) => m.valor === this.medio());
-    if (this.cobrando() || !medio) return;
+    if (this.cobrando() || !medio || this.faltaRegistro()) return;
+    const reg = this.registro();
     const boton = document.activeElement as HTMLElement | null;
     const de = this.cliente().trim();
     this.confirm.confirm({
       key: 'cobrar-kepler',
       header: 'Cobrar en Kepler',
-      message: `Se van a escribir en Kepler el ticket y la factura no fiscal del pedido ${p.order_code}${de ? ` de ${de}` : ''}, por ${this.dinero(p.total_with_taxes)} con impuestos, pagado con ${medio.etiqueta.toLowerCase()}. Desde aquí no se puede deshacer.`,
+      message: `Se van a escribir en Kepler el ticket y la factura no fiscal del pedido ${p.order_code}${de ? ` de ${de}` : ''}, por ${this.dinero(p.total_with_taxes)} con impuestos, pagado con ${medio.etiqueta.toLowerCase()}.${reg ? ` Se carga a la clave ${reg.code}, ${reg.name}.` : ''} Desde aquí no se puede deshacer.`,
       acceptLabel: 'Sí, cobrar', rejectLabel: 'Cancelar',
       // «Cancelar» sin relleno: los dos botones iguales no dicen cuál escribe (visto en Playwright, 2026-12-07).
       // En táctil los dos botones miden 44 px (medían 35). Va por utilidad: PrimeNG cuelga el diálogo del cuerpo de la
@@ -419,7 +455,7 @@ export class CobrarKeplerComponent {
   /** `[MCP.52]` R2. Un fallo al imprimir no toca el cobro: ya quedó, y la pantalla lo sigue diciendo. */
   imprimirPapel(t: TicketVenta, etiqueta: PapelExtra | null = null): void {
     let salio = false;
-    try { salio = imprimirTicketVenta(t, PAPEL_DEL_COBRO, etiqueta); } catch { salio = false; }
+    try { salio = imprimirTicketDelCobro(t, etiqueta); } catch { salio = false; }
     this.avisoPapel.set(salio ? null : 'Ya se cobró, pero el navegador no dejó imprimir el ticket. Permite la impresión para este sitio y toca «Imprimir otra vez el ticket».');
     // [MCP.69] El papel se lleva el foco y al quitarse (1.5 s) lo deja en la nada: se le regresa al resultado.
     if (salio) setTimeout(() => this.regresarFoco(), 1800);
@@ -449,8 +485,8 @@ export class CobrarKeplerComponent {
     if (this.pesosCambiados() || (this.granel().length > 0 && !pesos.completos)) return;
     // [MCP.74] Sin medio elegido no se cobra.
     const medio = this.medio();
-    if (!medio) return;
-    this.enviarCobro(pesos.weights, medio);
+    if (!medio || this.faltaRegistro()) return;
+    this.enviarCobro(pesos.weights, medio, this.registro()?.code);
   }
 
   /**
@@ -466,6 +502,7 @@ export class CobrarKeplerComponent {
   private enviarCobro(
     weights: Parameters<AlmacenPreventaService['keplerTicketCharge']>[1],
     medio?: Parameters<AlmacenPreventaService['keplerTicketCharge']>[2],
+    registro?: string,
   ): void {
     this.cobrando.set(true);
     this.errorCobro.set(null);
@@ -473,17 +510,19 @@ export class CobrarKeplerComponent {
     // Lo que la cajera confirmó, antes de que nada lo refresque: con eso se imprime.
     const confirmado = this.previa();
     const cliente = this.cliente();
+    // [MCP.88] Con qué pagó, para el papel.
+    const pago = this.medios.find((m) => m.valor === medio)?.etiqueta ?? null;
     // [MCP.77.4] La etiqueta se toma al mandar el cobro: desde aquí es de este cobro, salga como salga.
     const etiqueta = this.etiqueta();
     if (etiqueta) this.etiquetaTomada.emit();
     const sola = () => { if (etiqueta) { try { imprimirPapelExtra(etiqueta); } catch { /* queda el botón «Etiqueta» */ } } };
     // [MCP.69] Sin `takeUntilDestroyed`: cerrar esta pantalla no detiene al servidor, sólo haría perder la respuesta. Si la
     // cajera se fue por el menú, el ticket de lo que se cobró sale igual.
-    this.api.keplerTicketCharge(id, weights, medio).subscribe({
+    this.api.keplerTicketCharge(id, weights, medio, registro).subscribe({
       next: (r) => {
         this.cobrando.set(false);
         if (this.cerrado || id !== this.orderId()) {
-          const t = r.status === 'escrito' && confirmado ? ticketDeLoCobrado(confirmado, r, cliente, todayMx()) : null;
+          const t = r.status === 'escrito' && confirmado ? ticketDeLoCobrado(confirmado, r, cliente, todayMx(), pago) : null;
           if (t) this.imprimirPapel(t, etiqueta);
           else sola();
           return;
@@ -492,7 +531,7 @@ export class CobrarKeplerComponent {
         this.folioCobrado.set(r.status === 'escrito' || r.status === 'ya_estaba' ? r.folio_digital : null);
         this.resultado.set(res);
         if (r.status === 'escrito' && confirmado) {
-          const papel = ticketDeLoCobrado(confirmado, r, cliente, todayMx());
+          const papel = ticketDeLoCobrado(confirmado, r, cliente, todayMx(), pago);
           this.papel.set(papel);
           if (papel) this.imprimirPapel(papel, etiqueta);
           else { sola(); this.avisoPapel.set('No se imprimió el ticket: el total que quedó en Kepler no es el de esta pantalla. Reimprímelo desde Kepler y avisa a Sistemas.'); }

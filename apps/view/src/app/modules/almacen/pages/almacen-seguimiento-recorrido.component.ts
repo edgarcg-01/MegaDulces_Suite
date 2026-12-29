@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { CountFocusService } from '../../../core/services/count-focus.service';
+import { InventoryMonitorSocketService } from '../../comercial/inventory-monitor-socket.service';
 import { LoadStateComponent } from '../../../shared/components/load-state/load-state.component';
 import { motivoHttp } from '../shared/http-motivo';
 import { CapturaMixta } from '../seguimiento/captura-mixta';
@@ -207,6 +208,8 @@ export class AlmacenSeguimientoRecorridoComponent {
    * `salir()` SIEMPRE al destruir: si no, la suite entera se queda sin navegación.
    */
   private readonly foco = inject(CountFocusService);
+  /** `[ICR.SEG.16]` El mismo cliente que usa el monitor del 13+13, en su cuarto propio (ley 9). */
+  private readonly socket = inject(InventoryMonitorSocketService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   @ViewChild('campo') private campo?: ElementRef<HTMLInputElement>;
@@ -235,6 +238,10 @@ export class AlmacenSeguimientoRecorridoComponent {
   });
 
   readonly cap = new CapturaMixta(() => this.sigue()?.tarea ?? null);
+  /** `[ICR.SEG.16]` El folio que ya se está oyendo, para no suscribirse en cada recarga. */
+  private oyendo: string | null = null;
+  /** `[ICR.SEG.16]` Llegó un aviso mientras la persona tecleaba: se aplica cuando termina, nunca encima. */
+  private pendiente = false;
   readonly otro = signal(false);
   readonly otroBin = signal('');
   readonly enviando = signal(false);
@@ -253,6 +260,12 @@ export class AlmacenSeguimientoRecorridoComponent {
 
   /** La llave del paso y la tarea que se mostraban, para saber si el pasillo o el producto cambiaron. */
   private antes: { paso: string; tarea: string; bin: string | null } | null = null;
+
+  /** `[ICR.SEG.21]` La tarea que ya se pidió apartar, para no pedirla dos veces por el mismo producto. */
+  private apartando: string | null = null;
+
+  /** `[ICR.SEG.21]` Cuántas veces perdió el producto contra otra persona. Tope: el recorrido no gira sin fin. */
+  private perdidas = 0;
 
   constructor() {
     this.foco.entrar();
@@ -277,14 +290,69 @@ export class AlmacenSeguimientoRecorridoComponent {
     });
   }
 
+  /**
+   * `[ICR.SEG.16]` **Oír lo que toman los demás** (R2, 2026-12-28). Con DS20 la lista es de toda la sucursal, así
+   * que varias personas la trabajan a la vez; sin esto, dos caminan al mismo producto y la segunda se entera recién
+   * al llegar.
+   *
+   * ⛔⛔ **Nunca recarga mientras la persona está tecleando.** Recargar llama a `mostrar()`, que vacía la captura
+   * cuando cambia el producto: un aviso ajeno le borraría lo que acaba de contar. Si está capturando, el aviso
+   * queda pendiente y se aplica en cuanto guarda. Es el mismo defecto que en el conteo costó capturas perdidas.
+   */
+  private oirALosDemas(countId: string): void {
+    if (this.oyendo === countId) return;
+    this.oyendo = countId;
+    this.socket.watchFollowUp(countId);
+    this.socket.followUp$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.capturando()) this.pendiente = true;
+      else this.cargar();
+    });
+  }
+
+  /** ¿Hay algo tecleado que se perdería al recargar? */
+  private capturando(): boolean {
+    return !!this.cap.texto().trim() || this.cap.partes().length > 0;
+  }
+
   /** Pinta el recorrido; si cambió el producto o el lugar, vacía la captura, y si el pasillo cambió, lo anuncia. */
   private mostrar(r: MyFollowUpRoute | null): void {
     this.ruta.set(r ?? { tasks: [], steps: [], counted: [] });
+    // `[ICR.SEG.16]` El folio sale de la propia lista: una persona trabaja la de su sucursal.
+    const countId = r?.tasks[0]?.count_id;
+    if (countId) this.oirALosDemas(countId);
     const s = this.sigue();
     const ahora = s ? { paso: s.paso.key, tarea: s.tarea.task_id, bin: s.bin } : null;
     this.cambio.set(this.antes && s && this.antes.paso !== s.paso.key ? `Ahora: ${s.donde}` : null);
     if (!ahora || !this.antes || ahora.tarea !== this.antes.tarea || ahora.bin !== this.antes.bin) this.limpiar();
     this.antes = ahora;
+    if (ahora) this.apartar(ahora.tarea);
+  }
+
+  /**
+   * ⛔⛔ `[ICR.SEG.21]` **Aparta el producto que se acaba de mostrar** (DS21, Edgar 27-dic).
+   *
+   * Medido en 8 Esquinas con gente esperando: cuatro personas abrían la pantalla y las cuatro veían el MISMO
+   * producto (TA014, CHOC ROMPOPE), porque el recorrido ordena igual para todas y **nadie apartaba**. El endpoint
+   * existía desde `[ICR.SEG.15]` y la pantalla no lo llamaba.
+   *
+   * Si otra persona ganó el producto, el servidor responde 409 y se recarga la lista para saltar al
+   * siguiente. Con tope de 25 choques SEGUIDOS (apartar uno lo reinicia): sin tope sería un bucle, y es
+   * preferible mostrar el producto de más que colgar el teléfono de quien está contando.
+   */
+  private apartar(taskId: string): void {
+    if (this.apartando === taskId) return;
+    this.apartando = taskId;
+    this.api.tomar(taskId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      // Ya es suyo: la pantalla no cambia. El servidor es el que decide, no esta pantalla.
+      next: () => { this.perdidas = 0; },
+      error: (e) => {
+        // ⛔ Sólo el choque recarga. Un error de red NO: recargar ahí borraría el producto que tiene enfrente.
+        if (Number(e?.status) === 409 && this.perdidas < 25 && !this.capturando()) {
+          this.perdidas++;
+          this.cargar();
+        }
+      },
+    });
   }
 
   private limpiar(): void {
@@ -293,6 +361,11 @@ export class AlmacenSeguimientoRecorridoComponent {
     this.otroBin.set('');
     this.confirmarNoHay.set(false);
     setTimeout(() => this.campo?.nativeElement.focus(), 0);
+    // `[ICR.SEG.16]` Ya no hay nada tecleado que perder: se aplica el aviso que llegó mientras capturaba.
+    if (this.pendiente) {
+      this.pendiente = false;
+      this.cargar();
+    }
   }
 
   /**

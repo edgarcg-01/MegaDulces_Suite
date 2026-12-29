@@ -29,7 +29,8 @@ CAPA TOPE: C4
 ÁREA:      Plataforma (Mesa de Servicio) · usan las áreas de la Mesa, las 35 personas autorizadas para salir y el
            personal de oficina (muchas personas están en las dos listas)
 DUEÑO:     por confirmar (D3)
-ESTADO:    ⬜ propuesto · E0 en curso (configuración, sin código) · falta la firma de Edgar con dueño y cierre (D3, D5)
+ESTADO:    ⬜ plan fusionado por Edgar (PR #913, 2026-12-24) · E0 en curso (configuración, sin código) · para
+           abrirla faltan dueño y cierre (D3, D5)
 ```
 
 Medido en pg-prod en sólo lectura (`system_identifier` verificado) el 2026-12-24, salvo donde dice otra fecha o NO MEDIDO.
@@ -49,7 +50,7 @@ Medido en pg-prod en sólo lectura (`system_identifier` verificado) el 2026-12-2
 | **Decisiones** | D1–D35 (§7). De Edgar: D3, D5, D15, D20–D29, D31, D34; de Legal: D35 |
 | **Rebanadas** | E1 con E4 → E5 → E2/E3 → E6 → E7 (§3) |
 | **Pruebas** | Migraciones contra Postgres real en transacción revertida, con negativas por nombre de restricción; reglas puras con mutantes; endpoints que escriben, contra base real con el payload de la pantalla; piloto de 2 semanas en las áreas que elija Edgar |
-| **Firma de Edgar** | **pendiente** |
+| **Firma de Edgar** | **Plan fusionado el 2026-12-24 (PR #913), sin comentario. La fase no se abre hasta que nombre dueño y cierre (D3, D5)** |
 
 ---
 
@@ -461,3 +462,4 @@ producto aparte con dueño y calendario propios, o si el personal de oficina no 
 | 2026-12-21 | Ampliada con la Bitácora de oficina (§12), revisada contra el repo y prod. D32 omitida y D33 ajustada para no chocar con D4, con mínimo de 2 personas sin contar al jefe | Usuario + Claude |
 | 2026-12-22 | D30: el usuario elige extender `work_log` (§12.4) | Usuario |
 | 2026-12-24 | Pasada del Tablero al repo para la firma de Edgar, sin nombres ni detalles de seguridad (repo público). Remedido en prod: §1, §4 y la cabecera | Claude |
+| 2026-12-24 | Edgar fusionó el PR #913 sin comentario: el plan queda en el repo como aprobado. Siguen abiertas en la tarjeta #98 D3 y D5 (dueño y cierre) y las demás pendientes de §7. Remedido a las 12:25: sin cambios | Claude |

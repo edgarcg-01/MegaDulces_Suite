@@ -60,8 +60,11 @@ export class AlmacenPreventaService {
   /** `[MCP.74]` `paymentMethod`: con qué pagó el cliente. Ligar un ticket que Kepler ya tiene no lo manda. */
   keplerTicketCharge(
     id: string, weights: NonNullable<PresaleKeplerTicketRequest['weights']> = [], paymentMethod?: PresaleKeplerTicketRequest['payment_method'],
+    /** `[MCP.89]` El registro elegido, si el cliente tiene más de uno. */
+    customerCode?: string,
   ): Observable<PresaleKeplerTicketResponse> {
-    const body: PresaleKeplerTicketRequest = { ...(weights.length ? { weights } : {}), ...(paymentMethod ? { payment_method: paymentMethod } : {}) };
+    const body: PresaleKeplerTicketRequest = { ...(weights.length ? { weights } : {}), ...(paymentMethod ? { payment_method: paymentMethod } : {}),
+      ...(customerCode ? { customer_code: customerCode } : {}) };
     return this.http.post<PresaleKeplerTicketResponse>(`${this.base}/${id}/kepler-ticket`, body);
   }
 

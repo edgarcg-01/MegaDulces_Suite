@@ -34,6 +34,9 @@ import type { TemporadaResumen } from '@megadulces/contracts';
 import { TemporadasService } from '../../compras/temporadas.service';
 import { motivoHttp } from '../../almacen/shared/http-motivo';
 import { MktClasificacionCamposComponent } from '../components/mkt-clasificacion-campos.component';
+import { MktRenglonDelPlanComponent } from '../components/mkt-renglon-del-plan.component';
+import { faltaDelRenglon, reparoDeLiga, renglonParaMandar, textoDeLiga, type EstadoDelRenglon } from '../mkt-liga-plan';
+import type { LigaDelAcuerdoAlPlan } from '@megadulces/contracts';
 import {
   ETIQUETA_MUEVE,
   armarClasificacion,
@@ -96,7 +99,7 @@ type Desenlace = 'no_cumplio' | 'cancelar';
   imports: [
     CommonModule, FormsModule, RouterLink, ButtonModule, TagModule, ToastModule, DialogModule, InputTextModule,
     TextareaModule, DatePickerModule, ConfirmDialogModule, LoadStateComponent, DocViewerComponent, MetricStripComponent, FreshnessPillComponent, SucursalPipe,
-    TableModule, SegmentedComponent, MktClasificacionCamposComponent,
+    TableModule, SegmentedComponent, MktClasificacionCamposComponent, MktRenglonDelPlanComponent,
   ],
   providers: [MessageService, ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -215,6 +218,23 @@ type Desenlace = 'no_cumplio' | 'cancelar';
                   <div><dt>Activación</dt><dd>{{ c.activity.label || 'Sin dato' }} · {{ mueve(c) }}</dd></div>
                   <div><dt>Medios</dt><dd>{{ medios(c) }}</dd></div>
                   <div><dt>Clasificó</dt><dd class="ex-meta">{{ c.classified_by_username || 'Sin dato' }}@if (c.classified_at) { · {{ fecha(c.classified_at) }} }</dd></div>
+                  <!-- [PAM.1.7] R1.3 «A cuenta de su plan»: sólo viaja a quien gestiona Acuerdos (ausente para quien sólo ve). -->
+                  @if (a.liga_plan; as l) {
+                    <div><dt>Renglón del plan</dt><dd>
+                      <a [routerLink]="['/mkt/planes', l.plan_id]">{{ textoLiga(l) }}</a>
+                      @if (reparo(l); as r) { <br /><span class="ex-sin">{{ r }}</span> }
+                      @if (puedeCorregirLiga(a)) {
+                        <br /><button pButton type="button" size="small" [text]="true" severity="secondary" (click)="abrirLiga('corregir')">Corregir la liga</button>
+                      }
+                    </dd></div>
+                  } @else if (a.liga_plan === null && c.origin === 'plan_proveedor') {
+                    <div><dt>Renglón del plan</dt><dd>
+                      <span class="ex-sin">Del plan, sin renglón: no cuenta en el avance de ningún renglón.</span>
+                      @if (puedeLigar(a)) {
+                        <br /><button pButton type="button" size="small" [outlined]="true" severity="secondary" (click)="abrirLiga('ligar')">Ligar al plan</button>
+                      }
+                    </dd></div>
+                  }
                 } @else if (a.clasificacion === null) {
                   <div><dt>Nace de</dt><dd class="ex-sin">
                     @if (a.etapa === 'borrador') { Sin clasificar: se completa al continuar editando. }
@@ -414,11 +434,43 @@ type Desenlace = 'no_cumplio' | 'cancelar';
           <p class="ex-ayuda">Se guarda una sola vez, con tu nombre. La campaña puede ser una ya cerrada.</p>
           <app-mkt-clasificacion-campos pre="ex-cl" modo="clasificar" [catalogos]="catalogos()" [errorCatalogos]="errorCatalogos()"
                                         [forma]="formaClasif()" (formaChange)="formaClasif.set($event)" />
+          @if (formaClasif().origin === 'plan_proveedor' && d(); as a) {
+            <app-mkt-renglon-del-plan pre="ex-cl-rp" [guardado]="true" origin="plan_proveedor" [supplierId]="a.supplier_id"
+                                      [fecha]="a.vigencia_desde" [lineId]="renglonClasif()" (lineIdChange)="renglonClasif.set($event)"
+                                      (estadoChange)="estadoClasif.set($event)" />
+          }
           @if (faltaClasif().length) { <p class="ex-ayuda" role="status">Falta: {{ faltaClasif().join(', ') }}.</p> }
         </div>
         <ng-template #footer>
           <button pButton [text]="true" severity="secondary" (click)="clasificarAbierto = false">Volver</button>
           <button pButton (click)="guardarClasificacion()" [disabled]="!!faltaClasif().length || ocupado()" [loading]="ocupado()">Guardar clasificación</button>
+        </ng-template>
+      </p-dialog>
+
+      <!-- [PAM.1.7] R1.3 «Ligar al plan» (quien gestiona Acuerdos) y «Corregir la liga» (la jefatura, con motivo). -->
+      <p-dialog [(visible)]="ligaAbierta" [modal]="true" [style]="{ width: 'min(40rem, 96vw)' }"
+                [header]="modoLiga() === 'corregir' ? 'Corregir la liga al plan' : 'Ligar al plan'">
+        <div class="ex-form">
+          <p class="ex-ayuda">
+            @if (modoLiga() === 'corregir') { Cambia el renglón al que va este acuerdo. Queda tu nombre, la fecha y el motivo. }
+            @else { Elige el renglón de su plan al que va este acuerdo: cuenta completo en ese renglón. }
+          </p>
+          @if (d(); as a) {
+            <app-mkt-renglon-del-plan pre="ex-liga" [guardado]="true" origin="plan_proveedor" [supplierId]="a.supplier_id"
+                                      [fecha]="a.vigencia_desde" [lineId]="renglonLiga()" (lineIdChange)="renglonLiga.set($event)"
+                                      (estadoChange)="estadoLigaDialogo.set($event)" />
+          }
+          @if (modoLiga() === 'corregir') {
+            <label for="ex-liga-motivo">Por qué cambia el renglón</label>
+            <textarea pTextarea id="ex-liga-motivo" rows="2" maxlength="300" [(ngModel)]="motivoLiga" placeholder="Queda en el historial de la liga"></textarea>
+          }
+          @if (faltaLigaDialogo(); as f) { <p class="ex-ayuda" role="status">Falta: {{ f }}.</p> }
+        </div>
+        <ng-template #footer>
+          <button pButton [text]="true" severity="secondary" (click)="ligaAbierta = false">Volver</button>
+          <button pButton (click)="guardarLiga()" [disabled]="!!faltaLigaDialogo() || ocupado()" [loading]="ocupado()">
+            {{ modoLiga() === 'corregir' ? 'Corregir la liga' : 'Ligar al plan' }}
+          </button>
         </ng-template>
       </p-dialog>
 
@@ -586,7 +638,25 @@ export class MktAcuerdoExpedienteComponent implements OnInit {
   readonly catalogos = signal<CatalogosMkt | null>(null);
   readonly errorCatalogos = signal<string | null>(null);
   readonly formaClasif = signal<FormaClasificacion>(clasificacionVacia());
-  readonly faltaClasif = computed(() => faltantesClasificacion(this.formaClasif()));
+  readonly faltaClasif = computed(() => {
+    const faltan = faltantesClasificacion(this.formaClasif());
+    // [PAM.1.7] Si nace del plan: el renglón, si su plan está comprometido (D44); sin proveedor del catálogo, no va.
+    if (this.formaClasif().origin === 'plan_proveedor') {
+      const e = this.estadoClasif();
+      const f = e.tipo === 'sin_fecha' ? 'la fecha de inicio del acuerdo' : faltaDelRenglon(e, this.renglonClasif());
+      if (f) faltan.push(f);
+    }
+    return faltan;
+  });
+  /** `[PAM.1.7]` El renglón al clasificar como «plan del proveedor», y dónde está la liga. */
+  readonly renglonClasif = signal<string | null>(null);
+  readonly estadoClasif = signal<EstadoDelRenglon>({ tipo: 'no_aplica' });
+  /** `[PAM.1.7]` «Ligar al plan» y «Corregir la liga»: un solo diálogo. */
+  ligaAbierta = false;
+  readonly modoLiga = signal<'ligar' | 'corregir'>('ligar');
+  readonly renglonLiga = signal<string | null>(null);
+  readonly estadoLigaDialogo = signal<EstadoDelRenglon>({ tipo: 'no_aplica' });
+  motivoLiga = '';
   motivo = '';
   nota = '';
   codNuevo = '';
@@ -594,6 +664,8 @@ export class MktAcuerdoExpedienteComponent implements OnInit {
   codHasta: Date | null = null;
 
   private readonly gestiona = computed(() => this.perms.has(Permission.MKT_AGREEMENTS_GESTIONAR));
+  /** `[PAM.1.7]` La llave de la jefatura: corrige la liga de un acuerdo a su renglón. */
+  private readonly autorizaPlanes = computed(() => this.perms.has(Permission.MKT_SUPPLIER_PLANS_AUTORIZAR));
   readonly acc = computed(() => accionesDe(this.d()?.etapa ?? 'cerrada', this.gestiona()));
   readonly pasos = computed(() => pasosDelCiclo(this.d()?.etapa ?? 'borrador'));
   readonly aprobaciones = computed(() => (this.d()?.archivos ?? []).filter((f) => f.kind === 'negociacion'));
@@ -707,6 +779,7 @@ export class MktAcuerdoExpedienteComponent implements OnInit {
 
   abrirClasificar(): void {
     this.formaClasif.set(clasificacionVacia());
+    this.renglonClasif.set(null);
     this.clasificarAbierto = true;
     if (this.catalogos()) return;
     this.errorCatalogos.set(null);
@@ -718,11 +791,57 @@ export class MktAcuerdoExpedienteComponent implements OnInit {
 
   guardarClasificacion(): void {
     if (this.faltaClasif().length) return;
-    const dto = armarClasificacion(this.formaClasif());
+    const plan = this.formaClasif().origin === 'plan_proveedor';
+    const dto = {
+      ...armarClasificacion(this.formaClasif()),
+      // [PAM.1.7] El renglón, en la misma transacción (null = del plan, sin renglón).
+      ...(plan ? { supplier_plan_line_id: renglonParaMandar(this.estadoClasif(), this.renglonClasif()) } : {}),
+    };
     void this.correr(async () => {
       await firstValueFrom(this.svc.clasificar(this.id, dto));
       this.clasificarAbierto = false;
     }, 'Clasificada en el plan del año');
+  }
+
+  // ── [PAM.1.7] La liga con el plan del proveedor ──────────────────────────
+  textoLiga(l: LigaDelAcuerdoAlPlan): string { return textoDeLiga(l); }
+  reparo(l: LigaDelAcuerdoAlPlan): string | null { return reparoDeLiga(l); }
+  /** Quien gestiona Acuerdos liga lo que quedó sin renglón; un cancelado no se liga (el servidor dice lo mismo). */
+  puedeLigar(a: AcuerdoDetalle): boolean {
+    return this.gestiona() && a.status !== 'cancelado' && !a.liga_plan && a.clasificacion?.origin === 'plan_proveedor';
+  }
+  /** La jefatura corrige el renglón de uno ya ligado, con motivo. */
+  puedeCorregirLiga(a: AcuerdoDetalle): boolean {
+    return this.autorizaPlanes() && a.status !== 'cancelado' && !!a.liga_plan;
+  }
+  abrirLiga(modo: 'ligar' | 'corregir'): void {
+    this.modoLiga.set(modo);
+    this.renglonLiga.set(modo === 'corregir' ? this.d()?.liga_plan?.line_id?.toLowerCase() ?? null : null);
+    this.motivoLiga = '';
+    this.ligaAbierta = true;
+  }
+  /** Lo que falta para guardar la liga; `null` si nada. */
+  faltaLigaDialogo(): string | null {
+    const e = this.estadoLigaDialogo();
+    const id = renglonParaMandar(e, this.renglonLiga());
+    if (!id) return e.tipo === 'elegir' && e.opciones.length ? 'el renglón del plan' : 'un renglón que se pueda elegir';
+    if (this.modoLiga() === 'corregir') {
+      if (id === this.d()?.liga_plan?.line_id?.toLowerCase()) return 'otro renglón (es el que ya tiene)';
+      if (!this.motivoLiga.trim()) return 'por qué cambia el renglón';
+    }
+    return null;
+  }
+  guardarLiga(): void {
+    const id = renglonParaMandar(this.estadoLigaDialogo(), this.renglonLiga());
+    if (!id || this.faltaLigaDialogo()) return;
+    const corregir = this.modoLiga() === 'corregir';
+    void this.correr(async () => {
+      const r = corregir
+        ? await firstValueFrom(this.svc.corregirLiga(this.id, id, this.motivoLiga.trim()))
+        : await firstValueFrom(this.svc.ligarAlPlan(this.id, id));
+      for (const w of r.warnings) this.toast.add({ severity: 'info', summary: 'Aviso del plan', detail: w.message });
+      this.ligaAbierta = false;
+    }, corregir ? 'Liga corregida' : 'Ligado al plan');
   }
 
   temporadaTexto(a: AcuerdoDetalle): string { return temporadasDeAcuerdo(a, this.temporadas()).join(' · '); }

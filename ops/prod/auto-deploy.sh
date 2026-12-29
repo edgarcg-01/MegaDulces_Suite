@@ -118,6 +118,28 @@ recortar_diario() {
 }
 recortar_diario
 
+# ── `[OPS.CD.4]` AVISAR SI UN POD MURIÓ POR FALTA DE MEMORIA ────────────────────────
+# ⛔ VA ACÁ, LO MÁS TEMPRANO POSIBLE, Y NO MÁS ABAJO. Casi todas las pasadas salen por un
+# `exit 0` de «prod ya está al día» unas líneas después; y el día que el despliegue esté
+# frenado —que es justo cuando algo anda mal— tampoco llegaría al final. Un aviso puesto
+# después de la primera compuerta es un aviso que no suena los días que importan.
+#
+# *Cifra: el 28-dic-2026 los pods de `api` murieron OOMKilled cinco veces en una mañana y
+# nadie se enteró por el sistema — se enteró Edgar porque alguien se lo dijo.*
+#
+# ⛔ Y NO FRENA NADA: `|| true`. El vigía existe para desplegar; si el que avisa se rompe,
+# se pierde el aviso, no el despliegue.
+#
+# El diario sólo recibe lo que NO es rutina: 288 renglones diarios de «SIN_MUERTES» son
+# la forma de que nadie vuelva a leer este archivo.
+if [ "${AUTO_DEPLOY_PRUEBA:-}" != 1 ] && [ -f "$HOME/ops/prod/avisa-pod-muerto.sh" ]; then
+  _av=$(sh "$HOME/ops/prod/avisa-pod-muerto.sh" 2>&1 || true)
+  case "$_av" in
+    SIN_MUERTES*|YA_AVISADO*) : ;;
+    *) echo "$_av" | while IFS= read -r _l; do di "pods: $_l"; done ;;
+  esac
+fi
+
 # Latido a prod. Nunca hace fallar el despliegue: una bitácora que tumba lo que registra es peor
 # que no tenerla (mismo criterio que `backup-prod.sh`).
 latir() {
@@ -552,6 +574,46 @@ else
         latir error "$DESEADO sin sello del CI — despliegue frenado"
         exit 1 ;;
   esac
+fi
+
+# ── `[CONTEO.ABIERTO]` ¿HAY GENTE CONTANDO AHORA MISMO? ─────────────────────
+# Ley 15 de `CLAUDE.md` y «Nunca» 10: el día del evento no sale a prod nada, de ningún módulo.
+# Es el candado (1) de los cuatro que `docs/METODO_DE_TRABAJO.md` §5b dejó propuestos —
+# «hasta que existan, estas reglas son una intención».
+#
+# ⭐ VA DESPUÉS DEL SELLO, NO ANTES, Y ES A PROPÓSITO: la de CI es más barata (lee un ref de
+#    git) y descarta la mayoría de las pasadas; ésta abre una conexión a la base. Al revés se
+#    estaría consultando prod cada 5 min para después descartar por falta de sello.
+#
+# ⚠️ FRENA CON `latir ok` Y `exit 0`, NO CON ERROR. Un conteo dura horas: durante Morelia
+#    Abastos esta agenda corre ~96 veces. Con `latir error` Salud BD gritaría toda la jornada
+#    por una compuerta que está haciendo exactamente lo suyo, y el grito que no significa nada
+#    es el que se aprende a ignorar. Esperar no es fallar.
+#
+# ⚠️ Si falta el archivo NO se frena, por lo mismo que la compuerta de CI (ver arriba): los
+#    `ops/prod/` llegan a `md` a mano, así que "todavía no está copiada" es el estado normal el
+#    día que esto se publica. Se late el aviso para que la ausencia no se confunda con un verde.
+COMPUERTA_CONTEO="$HOME/ops/prod/compuerta-conteo.sh"
+AVISO_CONTEO=""
+if [ "${AUTO_DEPLOY_SIN_CONTEO:-0}" = "1" ]; then
+  di "compuerta conteo: SALTEADA a mano (AUTO_DEPLOY_SIN_CONTEO=1)"
+elif [ ! -f "$COMPUERTA_CONTEO" ]; then
+  di "compuerta conteo: NO INSTALADA — falta $COMPUERTA_CONTEO en md. Se sigue, pero NADIE está"
+  di "  mirando si hay gente contando. Instalarla:"
+  di "  scp ops/prod/compuerta-conteo.sh superoot@192.168.0.222:~/ops/prod/"
+  AVISO_CONTEO=" · ⚠️ SIN compuerta de conteo (falta compuerta-conteo.sh en md)"
+else
+  VER_CONTEO=$(sh "$COMPUERTA_CONTEO" 2>&1); RC_CONTEO=$?
+  if [ "$RC_CONTEO" -eq 0 ]; then
+    di "compuerta conteo: $VER_CONTEO"
+  else
+    di "ESPERANDO: hay un inventario en curso — no se despliega con gente contando"
+    echo "$VER_CONTEO" | while IFS= read -r L; do di "  $L"; done
+    di "  Cada despliegue reinicia la API. Medido el 8-dic: se reinició con gente contando."
+    di "  Escape de emergencia: AUTO_DEPLOY_SIN_CONTEO=1 sh \$HOME/ops/prod/auto-deploy.sh"
+    latir ok "inventario en curso — $DESEADO espera a que cierre el conteo"
+    exit 0
+  fi
 fi
 
 # ── ⛔ COMPUERTA DE DISCO: no se construye sin espacio ───────────────────────────────────────
@@ -1263,7 +1325,7 @@ case "$codigo" in
 esac
 
 di "DESPLEGADO $DESEADO (venía de $ANTERIOR)"
-latir ok "desplegado $DESEADO desde $ANTERIOR · servicios: $SERVICIOS$AVISO_CI"
+latir ok "desplegado $DESEADO desde $ANTERIOR · servicios: $SERVICIOS$AVISO_CI$AVISO_CONTEO"
 
 # `[OPS.ING.1]` Recién con la API verificada (pods, /api/health y humo del login): la ingesta del mismo commit.
 desplegar_ingesta

@@ -47,9 +47,6 @@ describe('[MCP.64] la compuerta, por sucursal', () => {
 /** Un Kepler que contesta sólo lo de la cuenta de ventas. */
 type Ficha = { grupo: string | null; cuentas: string[] | null };
 class ConKepler extends KeplerTicketPreventaSinkAdapter {
-  historiaPedida = 0;
-  constructor(private readonly historia: string[] = []) { super(); }
-  protected override async historiaDeCuentas(): Promise<string[]> { this.historiaPedida++; return this.historia; }
   cuenta(sucursal: string, puedeLeer: boolean, fichas: Ficha[]) {
     const c = { query: async (q: string) => ({ rows: /has_table_privilege/.test(q) ? [{ ok: puedeLeer }] : fichas }) } as unknown as PoolClient;
     return this.cuentaDelCliente(c, sucursal, '10551', { ...CATALOGO_UD12_MEDIDO });
@@ -57,10 +54,8 @@ class ConKepler extends KeplerTicketPreventaSinkAdapter {
 }
 
 describe('[MCP.64] la cuenta de ventas, del grupo del cliente', () => {
-  it.each(['05', '07'])('en la %s: la de su grupo, sin mirar la historia', async (s) => {
-    const k = new ConKepler(['401-001']);
-    expect(await k.cuenta(s, true, [{ grupo: '3VR01', cuentas: ['401-003'] }])).toEqual({ ok: true, cuenta: '401-003' });
-    expect(k.historiaPedida).toBe(0);
+  it.each(['01', '05', '07'])('en la %s: la de su grupo', async (s) => {
+    expect(await new ConKepler().cuenta(s, true, [{ grupo: '3VR01', cuentas: ['401-003'] }])).toEqual({ ok: true, cuenta: '401-003' });
   });
 
   it('cliente sin grupo: la del catálogo de la UD1201', async () => {
@@ -83,18 +78,20 @@ describe('[MCP.64] la cuenta de ventas, del grupo del cliente', () => {
     expect(await new ConKepler().cuenta('05', true, [f, f])).toEqual({ ok: true, cuenta: '401-003' });
   });
 
-  it.each([true, false])('⛔ la 01, que ya cobra en vivo, sigue igual que hoy aunque pueda leer el catálogo de grupos (%s)', async (puede) => {
-    const grupo = [{ grupo: '3VR01', cuentas: ['401-003'] }];
-    expect(await new ConKepler([]).cuenta('01', puede, grupo)).toEqual({ ok: true, cuenta: '401-004' });
-    expect(await new ConKepler(['401-001']).cuenta('01', puede, grupo)).toEqual({ ok: true, cuenta: '401-001' });
-    // Un grupo que en la 05 no dejaría cobrar, en la 01 tampoco frena.
-    expect((await new ConKepler([]).cuenta('01', puede, [{ grupo: '3VR01', cuentas: null }])).ok).toBe(true);
+  it('[D-57.1] la 01 también va por el grupo: Miguel Laguna (1V001) a 401-004, aunque tenga una factura suelta a 401-001 (PD-2026-05142)', async () => {
+    expect(await new ConKepler().cuenta('01', true, [{ grupo: '1V001', cuentas: ['401-004'] }])).toEqual({ ok: true, cuenta: '401-004' });
+    // Lo que en la 05 no deja cobrar, en la 01 tampoco: un grupo fuera del catálogo frena y dice por qué.
+    const r = await new ConKepler().cuenta('01', true, [{ grupo: '1V001', cuentas: null }]);
+    expect(r.ok ? '' : r.motivo).toMatch(/no está en el catálogo de grupos/);
+  });
+
+  it('⛔ sin permiso de leer el catálogo, la 01 tampoco adivina la cuenta', async () => {
+    const r = await new ConKepler().cuenta('01', false, []);
+    expect(r.ok ? '' : r.motivo).toMatch(/falta un permiso/);
   });
 
   it('⛔ sin permiso de leer el catálogo, la 05 NO usa la cuenta de la 01', async () => {
-    const k = new ConKepler([]);
-    const r = await k.cuenta('05', false, []);
+    const r = await new ConKepler().cuenta('05', false, []);
     expect(r.ok ? '' : r.motivo).toMatch(/falta un permiso/);
-    expect(k.historiaPedida).toBe(0);
   });
 });

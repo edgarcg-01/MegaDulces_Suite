@@ -1,4 +1,4 @@
-import { cajasARegistrar, cajasSinMes, vaPorKilo, type ProductoEnCurso } from './recibir-oc';
+import { cajasARegistrar, cajasPorConfirmar, cajasSinMes, vaPorKilo, type ProductoEnCurso } from './recibir-oc';
 
 /**
  * La carreta de «Recibir camión» (Padre Hidalgo, 2026-12-18: «la mercancía a veces viene revuelta» y «que no se pierda
@@ -74,7 +74,7 @@ export function resumenEnCarreta(p: ProductoEnCurso): { cantidad: string; falta:
   const n = cajasARegistrar(p);
   const partes = [n ? `${n} ${n === 1 ? 'caja' : 'cajas'}` : '', p.sueltas ? `${p.sueltas} ${p.sueltas === 1 ? 'pieza' : 'piezas'}` : ''].filter(Boolean);
   const sinMes = cajasSinMes(p) > 0 || (p.totalTecleado != null && p.mesPropuesto === undefined);
-  return { cantidad: partes.join(' y ') || 'Nada todavía', falta: sinMes ? 'Falta la caducidad' : null };
+  return { cantidad: partes.join(' y ') || 'Nada todavía', falta: sinMes ? 'Falta la caducidad' : cajasPorConfirmar(p) ? 'Falta confirmar la fecha' : null };
 }
 
 /** Para el equipo: sin lo que no se puede guardar en JSON y con la hora, para tirar lo viejo. */
@@ -96,6 +96,7 @@ export function deTexto(texto: string | null, ahora = Date.now()): Carreta {
       sueltas: typeof p.sueltas === 'number' ? p.sueltas : null,
       totalTecleado: typeof p.totalTecleado === 'number' ? p.totalTecleado : null,
       cajas: p.cajas.map((c) => ({ mes: typeof c?.mes === 'string' || c?.mes === null ? c.mes : undefined })),
+      porConfirmar: Array.isArray(p.porConfirmar) ? p.porConfirmar.filter((f) => f === null || typeof f === 'string') : undefined,
       mesPropuesto: typeof p.mesPropuesto === 'string' || p.mesPropuesto === null ? p.mesPropuesto : undefined,
     }));
     const activo = typeof x.activo === 'string' && productos.some((p) => p.llave === x.activo) ? x.activo : (productos.at(-1)?.llave ?? null);

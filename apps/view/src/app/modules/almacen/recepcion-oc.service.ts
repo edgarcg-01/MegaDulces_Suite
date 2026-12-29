@@ -4,6 +4,7 @@ import type { Observable } from 'rxjs';
 import type {
   CerrarRecepcionRequest,
   CierreDeLaOcResponse,
+  CorregirFechaDeLoRecibidoRequest,
   LecturaEnLaOc,
   LigarCodigoRequest,
   LoRecibidoEnLaOcResponse,
@@ -42,6 +43,13 @@ export class RecepcionOcService {
     });
   }
 
+  /** Un producto de la orden que se tocó en la lista (su caja no trae código de barras). */
+  producto(folio: string, sucursal: string, sku: string): Observable<LecturaEnLaOc> {
+    return this.http.get<LecturaEnLaOc>(`${this.base}/${encodeURIComponent(folio)}/product`, {
+      params: new HttpParams().set('sucursal', sucursal).set('sku', sku),
+    });
+  }
+
   recibido(folio: string, sucursal: string): Observable<LoRecibidoEnLaOcResponse> {
     return this.http.get<LoRecibidoEnLaOcResponse>(`${this.base}/${encodeURIComponent(folio)}/received`, {
       params: new HttpParams().set('sucursal', sucursal),
@@ -59,6 +67,11 @@ export class RecepcionOcService {
   /** [PQ.112.13] E2b: las etiquetas de lo recibido de un producto, otra vez (salen en la PC de quien lo pide). */
   etiquetas(id: string, requestKey: string): Observable<EtiquetasDeLoRecibidoResponse> {
     return this.http.post<EtiquetasDeLoRecibidoResponse>(`${this.base}/received/${encodeURIComponent(id)}/labels`, { request_key: requestKey });
+  }
+
+  /** La fecha se anotó mal: cambia las cajas que dicen `de` y devuelve sus etiquetas nuevas. */
+  corregirFecha(id: string, pedido: CorregirFechaDeLoRecibidoRequest): Observable<EtiquetasDeLoRecibidoResponse> {
+    return this.http.post<EtiquetasDeLoRecibidoResponse>(`${this.base}/received/${encodeURIComponent(id)}/expiry`, pedido);
   }
 
   anular(id: string, motivo: string): Observable<RecibidoRegistrado> {

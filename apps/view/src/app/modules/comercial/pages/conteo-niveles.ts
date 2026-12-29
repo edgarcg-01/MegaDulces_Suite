@@ -21,6 +21,7 @@
  *
  * ⛔ La etiqueta de un nivel NUNCA se toma como producto: el campo del código la intercepta antes.
  */
+import { unidadDeMedida } from '@megadulces/contracts';
 import { esEtiquetaDelAnaquel } from './conteo-anaquel';
 
 /** Un nivel del rack como lo publica la cola (`RackDeLaCola.niveles`). */
@@ -185,6 +186,18 @@ export function pareceEscaneoEnCantidad(tiempos: readonly number[], cantidad: nu
   if (tiempos.length < 3) return false;
   for (let i = 1; i < tiempos.length; i++) if (tiempos[i] - tiempos[i - 1] > MS_ENTRE_TECLAS_DEL_LECTOR) return false;
   return true;
+}
+
+/**
+ * ⭐ `[ICR.8E.14]` Desde cuánto se pregunta «¿Seguro que son 1,200 piezas?». Medido en los inventarios 13+13 reales: lo
+ * bien contado nunca pasó de 500 en una captura, y los dos errores del 27-dic eran claves de producto tecleadas como
+ * cantidad (de cinco cifras). ⛔ Es fijo a propósito: compararlo con lo esperado le diría a quien cuenta qué dice Kepler.
+ */
+export const CANTIDAD_QUE_SE_PREGUNTA = 1000;
+
+/** La cantidad que hay que confirmar antes de anotar, o `null`. En una captura mixta se mira cada parte, no la suma. */
+export function cantidadQueSePregunta<T extends { cantidad: number | null | undefined }>(partes: readonly T[]): T | null {
+  return partes.find((p) => Number(p.cantidad ?? 0) >= CANTIDAD_QUE_SE_PREGUNTA) ?? null;
 }
 
 /*
@@ -361,12 +374,13 @@ export function cantidadConUnidad(cantidad: number | string | null | undefined, 
 export function nombreDeUnidad(unidad: string | null | undefined, cantidad?: number | null): string {
   const u = String(unidad ?? '').trim().toUpperCase();
   const uno = cantidad === 1;
+  // `[ICR.UM.1]` Las de Kepler se nombran como en la tabla del contrato; aquí sólo quedan otras formas de escribirlas.
+  const m = unidadDeMedida(u);
+  if (m) return uno ? m.singular : m.plural;
   const tabla: Record<string, [string, string]> = {
-    PZA: ['pieza', 'piezas'], PZ: ['pieza', 'piezas'], PIEZA: ['pieza', 'piezas'],
-    CJA: ['caja', 'cajas'], CAJA: ['caja', 'cajas'], CJ: ['caja', 'cajas'],
-    PAQ: ['paquete', 'paquetes'], PAQUETE: ['paquete', 'paquetes'],
-    KGS: ['kilo', 'kilos'], KG: ['kilo', 'kilos'], KILO: ['kilo', 'kilos'], DIS: ['exhibidor', 'exhibidores'], DSP: ['exhibidor', 'exhibidores'],
-    BOL: ['bolsa', 'bolsas'], BOLSA: ['bolsa', 'bolsas'], BTO: ['bulto', 'bultos'], BULTO: ['bulto', 'bultos'], PIEZAS: ['pieza', 'piezas'],
+    PIEZA: ['pieza', 'piezas'], PIEZAS: ['pieza', 'piezas'], CJ: ['caja', 'cajas'], KILO: ['kilo', 'kilos'],
+    DIS: ['exhibidor', 'exhibidores'], DSP: ['exhibidor', 'exhibidores'], BOL: ['bolsa', 'bolsas'], BOLSA: ['bolsa', 'bolsas'],
+    BULTO: ['bulto', 'bultos'], CUBETA: ['cubeta', 'cubetas'],
   };
   const p = tabla[u];
   return p ? p[uno ? 0 : 1] : u.toLowerCase();

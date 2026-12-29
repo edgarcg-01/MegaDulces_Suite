@@ -1345,6 +1345,29 @@ salda un `U-A-5` (`[CSU.0]`). El programa vigente que lo crea no está en el rep
 3. La pantalla vigente: abrir «Corte de Caja» en el cliente de Kepler deja su página en la caché, como pasó con `pv_tk.kpl`.
 4. La póliza no se ve en el ODS (`kdc2*` no se copia, `replicate-ods-live.js`): se mira en Kepler o en ContPAQi.
 
+## 24. Ficha MCP.89 — el cliente con dos registros: la cajera elige a cuál se carga (2026-12-29) · en PR 🧪
+
+```text
+ACTO        Elegir a qué registro de Kepler se carga el pedido de un cliente dado de alta dos veces en la sucursal
+QUIÉN       La cajera, en Revisión de pedidos › Cobrar en Kepler
+PEDIDO      «que la cajera decida a qué registro se lo cargará» (el dev, 2026-12-28)
+TAMAÑO      Mediano: maneja dinero y cambia con qué clave se cobra. Autorizado por Edgar (2026-12-29, por medio del dev)
+REGLA       Mismo nombre (sin acentos, espacios ni signos), otra clave, misma sucursal → se ofrecen los activos. Nace sin elegir
+            y sin elegir no se cobra; el servidor rechaza una clave que no sea de esa lista. Con un solo registro nada cambia
+DOBLE COBRO En los otros registros sólo frena un ticket a mano por el mismo total (±$1): dos tiendas pueden llamarse igual.
+            Se mira en la vista previa y otra vez bajo el candado del escritor
+LIGAR       La mesa ofrece también los tickets del otro registro con algún producto en común, diciendo su clave
+SIN CLAVE   El pedido sin clave en la sucursal sigue sin poder cobrarse, como hoy
+DEVOLUCIÓN  La nota de crédito se reconoce por la clave del ticket ligado, no sólo por la del pedido
+```
+
+**NO MEDIDO:** contra el Kepler vivo, y cuánto tarda en prod leer la última compra (se corta a los 3 s y se sigue sin ella).
+**Relación con MCP.58 (§13):** cumple D-58.2, D-58.3 y D-58.4. **Cambia D-58.1:** ahí una persona confirma antes los repetidos; aquí se
+ofrecen por nombre igual y decide la cajera con clave, RFC, domicilio, teléfono y última compra a la vista. Falta de MCP.58 que el
+vendedor vea un solo cliente.
+**No cubre:** dos registros con nombre distinto (aunque compartan RFC); el conteo «posibles» de la lista y el aviso al cancelar siguen mirando sólo la clave del pedido; y no junta los registros
+en Kepler.
+
 ## Bitácora
 
 - **2026-12-05** — Pedido de Francisco y medición C0 en el ODS (sólo lectura): §1, §2 y §3. D1–D4 respondidas por
@@ -1498,3 +1521,5 @@ salda un `U-A-5` (`[CSU.0]`). El programa vigente que lo crea no está en el rep
 - **2026-12-18** — **MCP.71 F2b «ver el corte» en código 🧪, sólo local** (el dev relayó el «sí» de Edgar a §22 y pidió verlo en local antes del PR). No escribe en Kepler (D-71.10). Lo esperado se lee en vivo de `md.kdm1` como el programa de corte (tickets U-D-10 de la caja y la apertura con importe > 0, por forma `c83`…`c88`; más `c9`; sin restar retiros). Lo contado, del conteo ciego de cierre en Arqueo, y el efectivo cuadra con la misma `cuadreTurno` del Arqueo (retiros contados + cajón). El fondo va aparte (D-71.7). `GET warehouse/presale-register/cut` con la llave de abrir, así que la cajera no ve lo esperado y su conteo sigue ciego. En pantalla, Tienda › Cajas abiertas › «Revisar corte», a pedido. Pruebas: 12 unitarias del cálculo (una halló un «−$0.00»), 8 de la pantalla (prueba negativa: invertir el signo da 2 rojas), las 12 de F1 y las 5 de Cajas abiertas sin cambios, y 8 contra Postgres real que corren en el CI (en local, sin `TP_IT_DB`, NO MEDIDO). NO MEDIDO: el tiempo de la consulta contra el Kepler vivo; los tipos reales de `c80`/`c81` (se comparan como número tolerante); si la cajera aparta el fondo antes de contar (D-71.7, por confirmar con el dev). Falta: verlo el dev en local, F2a (antes/después de un corte real) y F2c (escribir).
 - **2026-12-18** — **Respuesta de Edgar a MCP.70** (su mensaje, que pasó el dev: *«continua desarollados y lo de las guias de carga quiero que vuelvan al metodo viejo»*). «Sí» a D-70.1–D-70.3 (§18) y a D-70.4 con lo propuesto y sin código. Sigue abierta la regla de dinero de D-70.3. El PR del cobro (MCP.70) sale cuando entre el #828.
 - **2026-12-18** — **MCP.75 en código 🧪, sólo local** («sí» de Edgar a D1, D5, D7, D8, D10 y D11, que pasó el dev con «que lo hagamos rápido… estamos frenando venta»). La causa, medida en prod en sólo lectura: el vendedor veía un legado sin sku (alta manual) con el precio de su gemelo de Kepler (VEX.3), el pedido guardaba el legado y el cobro decía «sin clave de producto en Kepler», con lo que rechazaba el ticket entero (PD-2026-04341). **MCP.75.1 (D10):** `reunir()` cobra ese renglón con el sku del gemelo (`skusDeKepler`, la misma regla); sin gemelo sigue frenando con su nombre. **MCP.75.2:** la app del vendedor (`kepler_price`) deja de ofrecer lo desactivado (D5), lo «* DESCONTINUADO» (D8) y el fantasma cuyo gemelo ya tiene precio en la lista (D11), y lo que Kepler no tiene con escalera en la sucursal tampoco se vende con el precio de la plaza (D1). Pruebas: 8 nuevas sin base, cada pieza rota a propósito y vista en rojo; dos contra Postgres que en local quedan NO MEDIDO (sin `TP_IT_DB`) y corre el CI. Las que ya existían no se tocaron. Falta: PR, prod, que una cajera cobre un pedido con fantasma y ver el catálogo en el teléfono de un vendedor; después D7 (rechazar al guardar) y D4 (el buscador).
+- **2026-12-24** — **MCP.87 en PR**: el vendedor ya no da de alta clientes; la app quita «Nuevo», «Agregar cliente» y «Crear cliente nuevo» y le dice que pase los datos al encargado en turno. El cliente dado de alta en Kepler con el vendedor de la ruta aparece solo al buscarlo (sólo en rutas ligadas a Kepler). Miré la búsqueda en local a 390 px. Pendiente: retirar el formulario (sigue por `?new=1`, con 8 pruebas) y cerrar el alta en el servidor.
+- **2026-12-28** — **MCP.88 en código**: el ticket que sale al cobrar la preventa (ruta vecinal) usa el diseño de la opción B de la caja de tienda (`[PDV.TKT]`): marca grande, TOTAL en doble alto, impuestos, con qué pagó y el folio en código de barras. Reusa sus bloques; aquí se dibujan en HTML porque esta caja imprime por el navegador. La respuesta del cobro lleva el IVA y el IEPS que se escribieron en Kepler (`vat_total`, `excise_total`, opcionales). No lleva QR (la página para facturar no existe), ni datos fiscales, ni cambio, ni precio de mayoreo: el cobro no los tiene. La reimpresión desde Kepler no cambia. Miré el ticket dibujado en Edge con datos de ejemplo (una hoja de 80 × 117 mm); no lo miré impreso. — David + Claude

@@ -85,6 +85,11 @@ export interface BandejaDePlanes {
   totals: TotalesDePlanes;
   /** Los acuerdos que nacen del plan, de ese año, y todavía no tienen renglón. */
   agreements_without_line: number;
+  /**
+   * `[PAM.1.7]` C3 — Esos mismos acuerdos, para que la cifra se abra a sus renglones (mismo filtro que el conteo). Sólo a
+   * quien gestiona Acuerdos; sin la llave, `null` y queda el conteo.
+   */
+  agreements_without_line_list: AcuerdoSinRenglonDelAnio[] | null;
   plans: PlanEnBandeja[];
 }
 
@@ -97,6 +102,16 @@ export interface AcuerdoLigadoAlPlan {
   mecanica: string | null;
   /** Antes de IVA; `null` si no se pactó monto (nunca un cero). */
   amount_cents: string | null;
+}
+
+/** Un acuerdo del plan que todavía no tiene renglón, como lo lista la bandeja del año. */
+export interface AcuerdoSinRenglonDelAnio extends AcuerdoLigadoAlPlan {
+  /** El proveedor del catálogo; `null` si el acuerdo se capturó sin él. */
+  supplier_id: string | null;
+  /** El nombre del catálogo o, sin proveedor del catálogo, el que se escribió en el acuerdo. */
+  supplier_name: string;
+  /** El plan vigente (no cancelado) de ese proveedor para el año; `null` si no tiene. */
+  plan_id: string | null;
 }
 
 export interface RenglonDelPlan {
@@ -213,4 +228,38 @@ export interface RenglonCancelado {
   status: 'cancelado';
   version: number;
   changed: boolean;
+}
+
+// ── C2b: la liga del acuerdo MKTN001 a un renglón del plan (`commercial/promo-agreements`) ────────────────────────
+
+/** Lo que la liga avisa sin frenar: el acuerdo quedó «del plan, sin renglón», o el renglón es de otro mes. */
+export interface AvisoDeLigaAlPlan {
+  code: 'del_plan_sin_renglon' | 'mes_distinto';
+  message: string;
+}
+
+/**
+ * «A cuenta de su plan»: el renglón al que va el acuerdo, como lo muestra el expediente. Sólo viaja a quien gestiona
+ * Acuerdos; sin montos (el monto del renglón vive en el detalle del plan).
+ */
+export interface LigaDelAcuerdoAlPlan {
+  line_id: string;
+  plan_id: string;
+  plan_year: number;
+  plan_status: EstadoPlanProveedor;
+  /** `YYYY-MM-01`. */
+  month: string;
+  month_label: string;
+  activity_label: string | null;
+  description: string | null;
+  line_status: EstadoRenglonPlan;
+}
+
+/** La respuesta de «ligar al plan» y de «corregir la liga». */
+export interface LigaCambiada {
+  id: string;
+  supplier_plan_line_id: string;
+  /** `false` si ya iba a ese renglón: no se escribió nada ni cambió el historial. */
+  changed: boolean;
+  warnings: AvisoDeLigaAlPlan[];
 }

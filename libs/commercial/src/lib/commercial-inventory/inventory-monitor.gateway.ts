@@ -34,6 +34,22 @@ export interface InventoryMonitorEvent {
   [k: string]: any;
 }
 
+/**
+ * `[ICR.SEG.16]` Lo que se oye en el cuarto del seguimiento. **Deliberadamente pobre**: qué producto, en qué
+ * quedó y quién. Sin cantidades y sin lo que dice Kepler, porque quien recuenta trabaja a ciegas.
+ *
+ *  · `tomada`: alguien lo apartó y va para allá · `hecha`: ya lo contó · `libre`: lo soltó o se le caducó.
+ */
+export interface FollowUpLiveEvent {
+  type: 'followup';
+  count_id: string;
+  task_id: string;
+  state: 'tomada' | 'hecha' | 'libre';
+  /** Quién lo tiene, para que la pantalla pueda decirlo. Nunca el id. */
+  by_name: string | null;
+  at: string;
+}
+
 @WebSocketGateway({
   namespace: '/inventory',
   cors: { origin: '*', credentials: true },
@@ -89,6 +105,37 @@ export class InventoryMonitorGateway implements OnGatewayConnection, OnGatewayDi
     }
     client.join(`tenant:${tenantId}:folio:${folioId}`);
     return { ok: true, watching: folioId };
+  }
+
+  /**
+   * `[ICR.SEG.16]` **El seguimiento tiene su propio cuarto, y es a propósito** (R2, 2026-12-28).
+   *
+   * ⛔ **No se reusa el room del folio.** Ahí viajan los eventos del conteo (`count`, `session`, `phase`), que
+   * dicen qué se contó y cuánto: meter ahí al teléfono de quien recuenta rompería el conteo ciego, que es la
+   * razón de ser de toda la pantalla. Este cuarto lleva **sólo** qué producto quedó apartado o contado y por
+   * quién — nunca cantidades, nunca lo que dice Kepler.
+   *
+   * Por eso tampoco hace falta ser supervisor para entrar: lo que se oye acá no revela nada del conteo.
+   */
+  @SubscribeMessage('watch_followup')
+  watchFollowUp(@ConnectedSocket() client: Socket, @MessageBody() body: { count_id?: string }) {
+    const tenantId = client.data?.tenantId;
+    const countId = body?.count_id;
+    if (!tenantId || !countId) return { ok: false };
+    for (const room of client.rooms) {
+      if (room.startsWith(`tenant:${tenantId}:followup:`)) client.leave(room);
+    }
+    client.join(`tenant:${tenantId}:followup:${countId}`);
+    return { ok: true, watching: countId };
+  }
+
+  /**
+   * `[ICR.SEG.16]` Avisar que un producto del seguimiento cambió de mano, para que nadie camine hasta uno que
+   * otra persona ya está contando. Lo que viaja es el mínimo: la tarea, en qué quedó y quién.
+   */
+  emitFollowUpEvent(tenantId: string, countId: string, event: FollowUpLiveEvent): void {
+    if (!this.server || !tenantId || !countId) return;
+    this.server.to(`tenant:${tenantId}:followup:${countId}`).emit('followup_event', event);
   }
 
   /** Emite un evento del folio a los supervisores que lo están mirando. */

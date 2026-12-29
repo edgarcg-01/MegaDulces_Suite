@@ -14,13 +14,53 @@
 export const CODIGO_DESCONOCIDO = 'CODIGO_DESCONOCIDO';
 export const YA_TIENE_NOMBRE = 'YA_TIENE_NOMBRE';
 export const SIN_NOMBRE_SIN_MIGRACION = 'SIN_NOMBRE_SIN_MIGRACION';
+/** `[ICR.8E.1]` El supervisor la descartó: no entra aunque el teléfono la reenvíe. */
+export const CAPTURA_DESCARTADA = 'CAPTURA_DESCARTADA';
+
+/** `[ICR.8E.1]` (y `8E.2`) Lo que contesta «¿qué pasó con mi captura?», sin volver a mandarla. */
+export interface EstadoDeMiCaptura {
+  scan_uuid: string;
+  /** Ya está en el folio (la misma palabra que contesta una captura repetida). */
+  duplicate: boolean;
+  estado: 'entro' | 'pendiente' | 'descartada' | 'no_esta';
+  product_id?: string | null;
+  product_name?: string | null;
+  /** Por qué se descartó o por qué espera. */
+  motivo?: string | null;
+}
+
+/**
+ * `[ICR.8E.1]` ¿Se guarda completa esta captura rechazada? Sí a toda captura con identificador, cantidad y con qué
+ * reconocerla. No: un deshacer (no es mercancía) ni un error de la red o del servidor (el teléfono la reintenta). Puro.
+ */
+export function seGuardaRechazada(
+  dto: { scan_uuid?: unknown; undo_of?: unknown; quantity?: unknown; barcode?: unknown; product_id?: unknown } | null | undefined,
+  status: number,
+): boolean {
+  if (!dto || status < 400 || status > 499 || status === 401 || status === 408 || status === 429) return false;
+  if (dto.undo_of != null || typeof dto.scan_uuid !== 'string' || !UUID_SN.test(dto.scan_uuid)) return false;
+  if (typeof dto.quantity !== 'number' || !(dto.quantity >= 0) || dto.quantity > 1_000_000) return false;
+  const codigo = typeof dto.barcode === 'string' && !!dto.barcode.trim();
+  return codigo || (typeof dto.product_id === 'string' && UUID_SN.test(dto.product_id));
+}
+const UUID_SN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** `[ICR.8E.1]` «Descartada: 12 piezas de … en TC06 · nivel 2.» */
+export function mensajeDescartada(p: { cantidad: number; unit: string | null; anaquel: string; nivel: number | null }): string {
+  return `Descartada: ${numero(p.cantidad)} ${unidadEnPalabras(p.unit, p.cantidad)} en ${dondeEnPalabras(p.anaquel, p.nivel)}. No entra al folio.`;
+}
 
 /** Un escaneo pendiente por identificar, como lo ve el supervisor. Sin teórico ni existencia. */
 export interface PendienteSinNombre {
   id: string;
   scan_uuid: string;
-  /** El código tal como lo leyó el escáner. */
-  barcode: string;
+  /** El código tal como lo leyó el escáner. `null` = la persona eligió el producto de la lista (`[ICR.8E.1]`). */
+  barcode: string | null;
+  /** `[ICR.8E.1]` Por qué no entró, en palabras. `null` = su código no se reconoce (lo de siempre). */
+  motivo?: string | null;
+  motivo_codigo?: string | null;
+  /** `[ICR.8E.1]` El producto que la persona ya había elegido: se acepta con un toque. */
+  producto?: { product_id: string; sku: string | null; product_name: string | null } | null;
   /** La cantidad TECLEADA, en la unidad que la persona dijo (`unit`). */
   cantidad: number;
   unit: string | null;

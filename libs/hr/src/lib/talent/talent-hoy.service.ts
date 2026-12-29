@@ -101,23 +101,38 @@ export class HrTalentHoyService {
     });
   }
 
-  /** Lo último que pasó con cada candidato de la cuota (hasta 3): eventos y cambios de etapa, juntos. */
+  /**
+   * Lo último que pasó con cada candidato de la cuota (hasta 3): eventos y cambios de etapa, juntos.
+   *
+   * R1 · B1 (`[RH.17.1]`): antes traía TODOS los eventos y cambios de etapa de hasta 80 candidatos, sin tope, para
+   * quedarse con 3 en memoria. Ahora la base corta a 3 por candidato (`row_number`), con el mismo orden: del más
+   * reciente al más viejo y, si empatan, el evento antes que el cambio de etapa. La forma del DTO no cambia.
+   * Usa los índices `(tenant_id, candidate_id, occurred_at|changed_at)`; el tenant lo pone RLS, como antes.
+   */
   private async ultimos(trx: Knex.Transaction, ids: string[]): Promise<Map<string, HrHoyCandidatoDto['ultimos']>> {
     const mapa = new Map<string, HrHoyCandidatoDto['ultimos']>();
     if (!ids.length) return mapa;
-    const eventos = await trx('talent.candidate_events').whereIn('candidate_id', ids)
-      .select('candidate_id', 'event_type', 'channel', 'note', 'actor_name', 'occurred_at') as Array<Record<string, unknown>>;
-    const pasos = await trx('talent.candidate_stage_transitions').whereIn('candidate_id', ids)
-      .select('candidate_id', 'stage_from', 'stage_to', 'changed_by_name', 'changed_at') as Array<Record<string, unknown>>;
-    const todos = [
-      ...eventos.map((e) => ({ id: String(e['candidate_id']), cuando: iso(e['occurred_at'] as Date) as string, quien: (e['actor_name'] as string | null) ?? null,
-        texto: [String(e['event_type']), e['channel'], e['note']].filter(Boolean).join(' · ') })),
-      ...pasos.map((t) => ({ id: String(t['candidate_id']), cuando: iso(t['changed_at'] as Date) as string, quien: (t['changed_by_name'] as string | null) ?? null,
-        texto: `Cambio de etapa: ${etapaDe(t['stage_from'] as string | null)} → ${etapaDe(t['stage_to'] as string | null)}` })),
-    ].sort((a, b) => (a.cuando < b.cuando ? 1 : a.cuando > b.cuando ? -1 : 0));
-    for (const x of todos) {
-      const l = mapa.get(x.id) ?? [];
-      if (l.length < 3) { l.push({ cuando: x.cuando, texto: x.texto, quien: x.quien }); mapa.set(x.id, l); }
+    const { rows } = await trx.raw(`
+      SELECT candidate_id, cuando, quien, origen, event_type, channel, note, stage_from, stage_to FROM (
+        SELECT x.*, row_number() OVER (PARTITION BY x.candidate_id ORDER BY x.cuando DESC, x.origen) AS n FROM (
+          SELECT e.candidate_id, e.occurred_at AS cuando, e.actor_name AS quien, 0 AS origen,
+                 e.event_type, e.channel, e.note, NULL::text AS stage_from, NULL::text AS stage_to
+            FROM talent.candidate_events e WHERE e.candidate_id = ANY(?::uuid[])
+          UNION ALL
+          SELECT t.candidate_id, t.changed_at, t.changed_by_name, 1,
+                 NULL::text, NULL::text, NULL::text, t.stage_from, t.stage_to
+            FROM talent.candidate_stage_transitions t WHERE t.candidate_id = ANY(?::uuid[])
+        ) x
+      ) y WHERE n <= 3
+      ORDER BY candidate_id, cuando DESC, origen`, [ids, ids]) as { rows: Array<Record<string, unknown>> };
+    for (const r of rows) {
+      const id = String(r['candidate_id']);
+      const texto = Number(r['origen']) === 0
+        ? [String(r['event_type']), r['channel'], r['note']].filter(Boolean).join(' · ')
+        : `Cambio de etapa: ${etapaDe(r['stage_from'] as string | null)} → ${etapaDe(r['stage_to'] as string | null)}`;
+      const l = mapa.get(id) ?? [];
+      l.push({ cuando: iso(r['cuando'] as Date) as string, texto, quien: (r['quien'] as string | null) ?? null });
+      mapa.set(id, l);
     }
     return mapa;
   }

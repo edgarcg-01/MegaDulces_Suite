@@ -104,6 +104,10 @@ export function clasificarFalloDeCaptura(e: unknown, captura?: CapturaQueFallo):
   if (status === 409 && cuerpo['code'] === 'CODIGO_AMBIGUO') {
     return { destino: 'ambiguo', motivo: msg ?? 'El código coincide con más de un producto' };
   }
+  // `[ICR.8E.1]` El supervisor ya decidió que no entra: es definitivo, no se reintenta.
+  if (status === 409 && cuerpo['code'] === 'CAPTURA_DESCARTADA') {
+    return { destino: 'descartado', motivo: msg ?? 'El supervisor la descartó.' };
+  }
   if (status === 409 && msg && NO_ADMITE_CONTEOS.test(msg)) {
     return { destino: 'descartado', motivo: msg };
   }

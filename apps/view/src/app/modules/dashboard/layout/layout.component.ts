@@ -474,6 +474,12 @@ export class LayoutComponent implements OnInit, OnDestroy {
     // Mercadotecnia), no a /mkt/promotions, que está vacía.
     // `[MKT.67]` (2026-12-03, pendiente del PM): de «Promociones MKT» sólo queda el Ranking, y la entrada dice eso.
     { label: 'Ranking', icon: 'pi pi-trophy', route: '/mkt/ranking', tabs: PROMOS_TABS },
+    // `[PAM.1.7]` R1.3 Lo que cada proveedor compromete en su año, junto a los acuerdos que lo firman. Las dos
+    // claves de su ruta y de la API: quien sube evidencia de su plaza no entra al plan.
+    {
+      label: 'Planes', icon: 'pi pi-briefcase', route: '/mkt/planes',
+      anyOf: [Permission.MKT_AGREEMENTS_VER, Permission.MKT_AGREEMENTS_GESTIONAR],
+    },
     // `[MKT.67]` «Acuerdos» (MKTN001 + expediente, donde está «Nueva promoción») con entrada propia. Las tres
     // audiencias de su ruta (`app.routes.ts`): Mercadotecnia ve/gestiona y la plaza sube su evidencia.
     {
@@ -773,6 +779,9 @@ export class LayoutComponent implements OnInit, OnDestroy {
         // item no le aparecería en el menú, que es el mismo defecto que tuvo Caducidades.
         { label: 'Lista de faltantes', icon: 'pi pi-flag',    route: '/tienda/faltantes', permission: Permission.STORE_STOCKOUT_VER,
           anyOf: [Permission.STORE_STOCKOUT_VER, Permission.STORE_STOCKOUT_CAPTURAR], movil: 4 },
+        // `[CB.132.3]` Con qué número deposita la tienda el efectivo de un día de venta. Va en Operación y en la
+        // barra del celular: se abre con el dinero en la mano, de camino al banco, no desde una computadora.
+        { label: 'Depósito de efectivo', icon: 'pi pi-wallet', route: '/tienda/deposito', permission: Permission.STORE_DEPOSITO_REFERENCIA_VER, movil: 5 },
       ],
     },
     {

@@ -276,6 +276,7 @@ const dmy = (v: string | null | undefined): string => {
                           <span class="mono">{{ k.folio_digital }}</span>
                           <span class="muted mc-sub">Caja {{ k.caja ?? '—' }} · {{ dmy(k.fecha) }}@if (k.cashier_name) { · {{ k.cashier_name }} }</span>
                           <span class="mc-sub" [class.mc-ok]="k.shared_products > 0" [class.muted]="k.shared_products === 0">{{ k.shared_products }} de {{ k.order_products }} productos del pedido</span>
+                          @if (k.other_record_code) { <span class="mc-sub mc-warn">A nombre de su otro registro: clave {{ k.other_record_code }}</span> }
                         </div>
                         <div class="mc-doc-r">
                           <b class="num">{{ k.total === null ? '—' : money(k.total) }}</b>

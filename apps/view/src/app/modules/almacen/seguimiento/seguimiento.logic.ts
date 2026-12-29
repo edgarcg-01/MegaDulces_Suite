@@ -72,27 +72,33 @@ export function uxc(r: Pick<FollowUpRow, 'units' | 'unit_base'>): string {
 
 // ── Prevención: la tabla ────────────────────────────────────────────────────────────────────
 
-export type Filtro = 'todos' | 'mal_conteo' | 'diferencia' | 'por_contar';
+export type Filtro = 'todos' | 'mal_conteo' | 'diferencia' | 'por_contar' | 'cancelado';
 
 const viva = (r: FollowUpRow) => r.status !== 'cancelada';
 const contada = (r: FollowUpRow) => !!r.recount;
 
-/** En qué filtro cae el renglón. Un renglón contado sin veredicto (no se pudo leer Kepler) no es «por contar». */
+/**
+ * En qué filtro cae el renglón. Un renglón contado sin veredicto (no se pudo leer Kepler) no es «por contar».
+ *
+ * ⛔⛔ **Lo cancelado se ve** (DS23, y el Cruce 1 de la auditoría: toda cifra publicada se tiene que poder
+ * recorrer). Hasta el 2026-12-28 un renglón cancelado y sin contar devolvía `null` aquí y desaparecía de la
+ * tabla y de las cuentas. Medido en prod ese día sobre La Piedad: el servidor mandaba **135 renglones**, el
+ * encabezado publicaba «22 a buscar y 113 a recontar»… y la pantalla decía **«Contados 0 de 0»** y «Ningún
+ * producto con este filtro». 135 productos de trabajo perdido, invisibles, sin que nada lo dijera.
+ */
 export function grupoDe(r: FollowUpRow): Exclude<Filtro, 'todos'> | null {
-  if (!viva(r) && !contada(r)) return null;
-  if (!contada(r)) return 'por_contar';
+  if (!contada(r)) return viva(r) ? 'por_contar' : 'cancelado';
   return r.finding === 'mal_conteo' ? 'mal_conteo' : r.finding === 'diferencia' ? 'diferencia' : null;
 }
 
 export function filtrar(rows: FollowUpRow[], f: Filtro): FollowUpRow[] {
-  if (f === 'todos') return rows.filter((r) => viva(r) || contada(r));
+  if (f === 'todos') return rows;
   return rows.filter((r) => grupoDe(r) === f);
 }
 
 export function conteos(rows: FollowUpRow[]): Record<Filtro, number> {
-  const c: Record<Filtro, number> = { todos: 0, mal_conteo: 0, diferencia: 0, por_contar: 0 };
+  const c: Record<Filtro, number> = { todos: 0, mal_conteo: 0, diferencia: 0, por_contar: 0, cancelado: 0 };
   for (const r of rows) {
-    if (!viva(r) && !contada(r)) continue;
     c.todos++;
     const g = grupoDe(r);
     if (g) c[g]++;
@@ -103,7 +109,9 @@ export function conteos(rows: FollowUpRow[]): Record<Filtro, number> {
 /** «Contados 5 de 138: 3 fueron mal conteo y 2 son diferencia. Faltan 133 · vence el 16 dic». */
 export function resumen(list: FollowUpListSummary, rows: FollowUpRow[]): string {
   const c = conteos(rows);
-  const hechos = c.todos - c.por_contar;
+  // ⛔ Lo cancelado NO es «contado». Desde que los cancelados se ven (2026-12-28), restarlos acá es lo que
+  // impide que La Piedad publique «Contados 135 de 135» cuando no se contó ni uno.
+  const hechos = c.todos - c.por_contar - c.cancelado;
   const partes = [`Contados ${NUM.format(hechos)} de ${NUM.format(c.todos)}`];
   if (hechos) {
     const sinDato = hechos - c.mal_conteo - c.diferencia;
@@ -114,11 +122,12 @@ export function resumen(list: FollowUpListSummary, rows: FollowUpRow[]): string 
     ].filter(Boolean);
     partes[0] += `: ${unirConY(detalle)}`;
   }
+  if (c.cancelado) partes.push(`${NUM.format(c.cancelado)} ${c.cancelado === 1 ? 'quedó cancelado' : 'quedaron cancelados'} sin contar`);
   let cola: string;
   if (list.status === 'terminada') cola = list.close_reason === 'vencio_el_plazo' ? `Venció el ${diaCorto(list.due_at)}` : 'Terminada';
   else if (list.expired) cola = `Faltan ${NUM.format(c.por_contar)} · venció el ${diaCorto(list.due_at)}`;
   else cola = c.por_contar ? `Faltan ${NUM.format(c.por_contar)} · vence el ${diaCorto(list.due_at)}` : `Vence el ${diaCorto(list.due_at)}`;
-  return `${partes[0]}. ${cola}`;
+  return `${partes.join('. ')}. ${cola}`;
 }
 
 function unirConY(xs: string[]): string {
@@ -361,11 +370,20 @@ export function lineaDeHistoria(linea: string): string {
   return `${diaCorto(r[1] + 'T12:00:00')}: contó ${tecleado}${base !== tecleado ? ` (${base})` : ''}${r[5] ?? ''}`;
 }
 
-/** `[ICR.SEG.12]` Lo que dice la pantalla vacía: terminó su lista, la lista terminó sin ella, o no tiene nada. */
+/**
+ * `[ICR.SEG.12]` Lo que dice la pantalla vacía: terminó su lista, la lista terminó sin ella, o no tiene nada.
+ *
+ * ⭐ **Corregidos el 2026-12-28 (`[ICR.SEG.20]`), con la autonomía que Edgar autorizó ese día.** Hablaban en «tuyo» y el
+ * último promete que «Prevención te los asigna»: con DS20 la lista **ya no se designa a nadie**, es de la sucursal y
+ * la trabaja cualquiera, así que el rótulo manda a esperar a alguien que no va a llegar (ley 12). Cambiarlos obliga
+ * a tocar dos pruebas que ya existían en `main`
+ * (`almacen-seguimiento-recorrido.component.spec.ts:185` y `almacen-seguimiento-recorrido.mas.spec.ts:99`), y eso
+ * **pide el «sí» de Edgar** (ley 16): no se hizo en la sesión que implementa. No impide contar; sólo desorienta.
+ */
 export function vacioDeLaLista(hecho: boolean, terminada: boolean): { titulo: string; pista: string } {
-  if (terminada) return { titulo: 'Tu lista terminó.', pista: 'Lo que no se contó lo revisa Prevención.' };
-  if (hecho) return { titulo: 'Terminaste tu lista.', pista: 'Prevención revisa lo que contaste.' };
-  return { titulo: 'No tienes productos por buscar.', pista: 'Prevención te los asigna después de un inventario.' };
+  if (terminada) return { titulo: 'La lista terminó.', pista: 'Lo que no se contó lo revisa Prevención.' };
+  if (hecho) return { titulo: 'No queda nada por contar.', pista: 'Prevención revisa lo que contó la sucursal.' };
+  return { titulo: 'No hay productos por contar.', pista: 'Aparecen aquí cuando Prevención abre la lista de un inventario de tu sucursal.' };
 }
 
 /** `[ICR.SEG.12]` La captura ya estaba guardada (la respuesta anterior no llegó): se dice, y la persona sigue. */
@@ -377,4 +395,61 @@ export function yaEstabaGuardado(nombre: string): string {
 export function leerUbicacion(texto: string): string | null {
   const t = (texto ?? '').trim().toUpperCase().replace(/\s+/g, '');
   return t || null;
+}
+
+// ── El aviso del pulso (DS22 y DS23, Edgar 2026-12-27) ───────────────────────────────────────────────
+//
+// ⛔ El caso: la lista de La Piedad venció con 135 productos y CERO capturas. La encargada entró a la
+// Suite cinco días seguidos, vio la tarjeta y nunca hizo clic; nadie en Prevención tenía dónde verlo,
+// y al vencer la lista se cerró sola y los 135 desaparecieron de la pantalla. Designar no es avisar.
+
+/** Lo que Prevención lee de un vistazo sobre una lista. `tono` elige el color; `rojo` es «esto no arrancó». */
+export interface AvisoDelPulso {
+  tono: 'rojo' | 'ambar' | 'neutro';
+  texto: string;
+  /** Quién responde, ya con nombre. Vacío cuando la sucursal no tiene encargado anotado. */
+  responde: string;
+}
+
+/** Cómo se dice quién responde. Sin encargado anotado se declara: no se inventa un responsable. */
+export function quienResponde(list: Pick<FollowUpListSummary, 'owners'>): string {
+  const n = (list.owners ?? []).map((o) => o.name).filter((x): x is string => !!x);
+  if (!n.length) return 'Esta sucursal no tiene encargado anotado.';
+  if (n.length === 1) return `Responde ${n[0]}.`;
+  return `Responden ${n.slice(0, -1).join(', ')} y ${n[n.length - 1]}.`;
+}
+
+/**
+ * El aviso de la lista elegida. `null` cuando no hay nada que avisar (va en curso o ya terminó).
+ * ⭐ Los días vencida nunca se pintan como cero: si no vence todavía, no hay aviso.
+ */
+export function avisoDelPulso(list: Pick<FollowUpListSummary, 'owners' | 'pulse' | 'days_overdue' | 'captured'>,
+                              porContar: number): AvisoDelPulso | null {
+  // Sin pulso no se afirma nada: una API vieja no es una lista en curso.
+  if (!list.pulse) return null;
+  const d = list.days_overdue ?? null;
+  const hace = d === null ? 'Ya venció' : d === 0 ? 'Venció hoy' : d === 1 ? 'Venció ayer' : `Venció hace ${d} días`;
+  const responde = quienResponde(list);
+  switch (list.pulse) {
+    case 'vencida_sin_empezar':
+      return { tono: 'rojo', texto: `${hace} y nadie ha contado un solo producto. Siguen pendientes ${NUM.format(porContar)}.`, responde };
+    case 'vencida_a_medias':
+      return { tono: 'ambar', texto: `${hace} con ${NUM.format(porContar)} sin contar. Lo contado se conserva.`, responde };
+    case 'sin_empezar':
+      return { tono: 'ambar', texto: 'Todavía nadie ha contado un producto de esta lista.', responde };
+    default:
+      return null;
+  }
+}
+
+/**
+ * La cola de cada opción del selector de Prevención: así se ve de un vistazo CUÁL no arrancó,
+ * sin tener que abrirla una por una. Era lo que faltaba para que La Piedad se notara.
+ */
+export function colaDeLaOpcion(list: Pick<FollowUpListSummary, 'status' | 'pulse'>): string {
+  if (list.status === 'terminada') return ' · terminada';
+  if (list.pulse === 'vencida_sin_empezar') return ' · VENCIDA, nadie contó';
+  if (list.pulse === 'vencida_a_medias') return ' · vencida';
+  if (list.pulse === 'sin_empezar') return ' · sin empezar';
+  return '';
 }

@@ -150,6 +150,14 @@ export interface PresaleFieldResponse {
   payment_media?: string[];
 }
 
+/** `[MCP.84]` Mis guías de cualquier día que coinciden con lo escrito, la más reciente primero. */
+export interface PresaleGuideSearchResponse {
+  data: LoadGuide[];
+  limit: number;
+  /** true si hubo más que `limit`. */
+  truncated: boolean;
+}
+
 export interface LoadGuidesResponse {
   /**
    * Las guías del día consultado, más las de días anteriores que siguen pendientes: ABIERTAS (esperan

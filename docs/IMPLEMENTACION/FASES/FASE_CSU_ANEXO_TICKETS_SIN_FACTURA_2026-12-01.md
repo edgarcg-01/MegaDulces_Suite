@@ -1390,6 +1390,158 @@ descuento · el día más grande · la hoja impresa contra su XML: tickets, impu
 completar las que ya están sin XML: se arregla con `--xml` en el carril de emitidas, pero ése lo pediría para todo el histórico y su costo
 está **sin medir**.
 
+### R6. La global de la semana (CSU.GL.6) — ficha GRANDE · propuesta de Francisco, 2026-12-20; ⬜ espera la firma de Edgar
+
+**Acto.** Pedir desde la Suite **una** factura global por sucursal y semana, en lugar de una por día. La semana va de lunes a domingo y
+se corta al fin de mes. **Para qué** (Francisco): menos globales que timbrar y revisar, y que el cliente tenga hasta el cierre de la
+semana para pedir su factura a nombre sin chocar con la global. **Quién.** La pide Finanzas operativo el lunes, y Contabilidad revisa la
+póliza y el CFDI. Las dos, en su computadora de oficina. **Cuándo.** Propuesto: el piloto es en Yurécuaro, con la semana del 4 al 10 de
+enero de 2027, que la Suite pide el lunes 11 (D20). **Tamaño.**
+Grande: escribe en Kepler y timbra ante el SAT, la usan dos papeles y cambia reglas que leen otras piezas (el control «Cuadra», la bandeja de tickets sin factura y la conversión masiva). No es un evento con gente
+a la vez. **Crítica del plan con Codex** (sólo lectura, 2026-12-20): encontró cuatro huecos graves, los cuatro comprobados en el código
+(ver «Lo que la crítica cambió», abajo). ⛔ Lo que más preocupa: **que dos pedidos no se traslapen no impide que un ticket se facture dos
+veces**; hay caminos que quedan fuera de esa garantía.
+
+**Medido (2026-12-20, sólo lectura en `pg-prod` y en el programa de Kepler).**
+- **Kepler ya la permite.** `md_fac_glob.kpl` tiene el combo `k_periodo`, con el catálogo de periodicidad del SAT (el bimestral, sólo
+  para persona física), y los combos de mes y año (`k_meses`, `k_yearFG`). La ventana que escoge los tickets (`md_FE4doc_prvGl`) los
+  busca por rango de fechas, y por omisión toma el mes. La fecha del documento no puede ir al futuro ni más de 2 días atrás (`Fecha()`).
+  El combo lo llena `kepler_ods.kdfe33satper`, igual en las nueve bases de Kepler: `01` Diario, `02` Semanal, `03` Quincenal,
+  `04` Mensual y `05` Bimestral. La semana va como «Semanal», `02`, en el mismo lugar donde hoy va «Diario», `01`; cómo viaja byte por
+  byte lo dice el testigo de R6a.
+- **Nadie la ha hecho.** Todas las globales de 2026 con XML dicen periodicidad `01` (diario). En 60 días, sólo una global tomó tickets
+  de más de un día.
+- **Una semana pesa varias veces un día.** La semana más grande de una sucursal grande es casi 5 veces el día más grande que se ha
+  timbrado. Ese día lo timbró Kepler; desde la Suite sólo se ha timbrado un día chico. En las dos sucursales más chicas, la semana cabe en
+  lo que Kepler ya timbra en un día. El CFDI lleva un concepto por ticket: el del día más grande pesa menos de 1 MB.
+- **11 de las 52 semanas de 2026** (de lunes a domingo) cruzan de un mes a otro.
+- **Casi todos los clientes piden su factura a nombre el mismo día** (97 %).
+- ⚠️ **La conversión masiva (CSU.45) compite con la global.** Está encendida en las 8 sucursales y convierte un ticket en cuanto su
+  corte está cerrado. Casi siempre lo hace al día siguiente, con una persona que la confirma. En cuatro sucursales toma entre la sexta parte y
+  casi la mitad de los tickets de contado; en las otras cuatro, ninguno. En una sucursal semanal tendría la semana entera para tomarlos antes que la
+  global (D18). Ya pasó con el día: el 11 de diciembre, en Padre Hidalgo, la global de Kepler y la conversión tomaron los mismos tickets
+  con minutos de diferencia. Lo resuelve Contabilidad aparte (D22).
+- **La solicitud de alta sólo viaja al timbrar.** La pantalla de Kepler manda el `DocNew` completo, con su periodicidad, al aceptar
+  (`Alta()`); antes sólo pide la lista de tickets (`k_doctosPrv`, con el rango como `fec:'inicio'-'fin'`) y los renglones de cada uno
+  (`k_docto`), y ésos ya se capturaron en R0. Un ensayo en seco no puede enseñar la solicitud de una semana: por eso el testigo salió de
+  un alta real (abajo).
+- **Ya hay una semanal, y es el testigo (2026-12-28).** Francisco timbró en Kepler la `0000320` de Yurécuaro con «Semanal», fechada el
+  domingo 27, con los tickets pendientes del 24, el 26 y el 27, y con la captura corriendo. Su solicitud es igual a la de la diaria
+  `0000316` campo por campo, en el mismo orden y con los mismos campos en cada renglón; sólo cambia `k_periodo`, de «Diario» `01` a
+  «Semanal» `02` en sus ocho hijos, además de lo propio de cada documento (folio, fecha, `k_vence` e importes). `k_extra3` va en «0»
+  porque la pantalla lo recalcula al cambiar la fecha; la Suite lo manda vacío, como en las diarias que Kepler ya aceptó, y desde CFDI 3.3
+  la pantalla no lo usa. Cuadra con tres controles: los renglones y los tickets por día de la solicitud, los de la global en el ODS y los
+  tickets que estaban pendientes antes de timbrar. El XML todavía no llega a `fiscal.cfdis`: su periodicidad se lee cuando llegue.
+- ⚠️ **La semana no cabe en una trama.** La pantalla parte la solicitud en tramas de menos de 2,000,000 bytes, siempre en el límite de una
+  cadena; la Suite hoy la manda en una sola (`enmarcar`, `libs/platform-core/src/lib/kepler/cliente/mensaje.ts`), y nunca ha mandado una
+  de más de 2 MB. La de la `0000320`, sólo tres días de una de las dos sucursales más chicas, ya iba en dos. Que Kepler acepte una trama más grande está
+  NO MEDIDO, y el precedente de tramas mal cortadas es que el servidor cierra la conexión sin escribir nada. Partirla como la pantalla va
+  en R6a, antes de pedir cualquier semana. Testigos: las solicitudes de la `0000316` y la `0000320`.
+- **Cuánto tarda el alta.** Tres altas reales (la `0000314` desde la Suite, la `0000316` y la `0000320` en Kepler) van a unos 0.16 s por
+  ticket más unos 35 s: la de la `0000320` tardó dos minutos. A ese ritmo, la semana de una sucursal chica cabe en los 10 minutos que la
+  Suite espera la respuesta (`ESPERA_DEL_ALTA_MS`), y la de una grande no.
+- **El plazo del SAT:** la global se emite a más tardar 24 horas después del cierre del periodo. Lo confirma el contador.
+
+**Heredado: lo que hoy está amarrado a un día.**
+
+| Pieza | Hoy | Con la semana |
+|---|---|---|
+| `factura-global-docnew.armador.ts` | `k_periodo` fijo en «Diario»; la fecha es la del día de venta; cada ticket, de ese día; a lo más 2 días atrás y en el mismo mes | el periodo y su rango; cada ticket, dentro del rango; la fecha, el último día del periodo (D17) |
+| `enmarcar` en `libs/platform-core/.../kepler/cliente/mensaje.ts` (compartido por toda escritura en Kepler) | una sola trama, del tamaño que sea | tramas de menos de 2,000,000 bytes cortadas en el límite de una cadena, como la pantalla; lo de menos de 2 MB sigue saliendo igual, byte por byte |
+| `factura-global.sql.ts` y `factura-global.ts` (R1) | los tickets y el estado, por día | por periodo; un día de una semana abierta no está «por timbrar» |
+| `finance.global_invoice_kepler_writes` | un pedido vivo por sucursal y día (índice único) | un pedido vivo por sucursal y periodo, y la base niega dos que se traslapen |
+| `factura-global.pedidos.service.ts` | pedir, la exclusión con la conversión y la búsqueda en Kepler, por día | por rango |
+| interruptor `factura_global` | encendido en las 8, con tope de 3 por día | igual; una semanal cuenta como una |
+| la pestaña y su botón | un panel por día | la semana con sus días; el botón, al cerrar la semana |
+| `database/scripts/csugl1-factura-global-prod.js` | el control, por día | por periodo |
+| bandeja de tickets sin factura y conversión masiva | convierte al cerrarse el corte | D18 |
+| el PDF (R5) | ya escribe «02 Semanal» | sin cambio |
+| devoluciones de más (NCC, `global-de-mas`) | busca la global hasta 15 días después de la venta | sin cambio: la semana cabe |
+
+| # | Decisión | Opciones | Recomendación |
+|---|---|---|---|
+| D14 | ¿Qué sucursales y en qué orden? | a) piloto en Yurécuaro una semana, y luego de menor a mayor (el orden de D7); las tres grandes, después de un ensayo en seco de su semana · b) las 8 a la vez · c) sólo las chicas | **a** (Francisco, 2026-12-20): las grandes no están medidas |
+| D15 | ¿Qué semana? | a) de lunes a domingo, cortada al fin de mes: la semana que cruza son dos globales · b) sin cortar | **a** (Francisco): el CFDI lleva un solo mes, y así el IVA de cada mes no se mueve. Lo confirma el contador |
+| D16 | ¿Quién la pide? | a) Finanzas operativo, el lunes; Contabilidad revisa · b) Contabilidad | **a** (Francisco). Cambia lo que firmó D4: la llave se queda en las personas que ya la tienen y no se le da al puesto |
+| D17 | ¿Qué fecha llevan el documento y su póliza? | a) el último día del periodo (el domingo o el fin de mes) · b) el día en que se timbra | **a**: como hoy, que lleva la del día de venta, y deja la venta en su mes. Lo confirma el contador |
+| D18 | ¿Qué hace la conversión masiva en una sucursal semanal? | a) sigue igual, y la global de la semana toma lo que quede · b) no toca la semana abierta y espera a la global | Se decide antes de pasar a una de las cuatro sucursales donde convierte; el piloto no la necesita. Es fiscal: Edgar con el contador |
+| D19 | ¿Y un ticket con una tasa que no es de la casa? | a) frena la semana entera, como hoy frena el día · b) se deja fuera, se dice cuál y la semana sale | **b**: con la semana, un solo renglón frena siete días, y el plazo es de 24 horas. El ticket se queda en Kepler para Contabilidad |
+| D20 | ¿Cuál es la primera semana? | a) del 4 al 10 de enero de 2027, pedida el lunes 11 · b) antes | **a**: deja fuera la temporada y la semana del 28 de diciembre, que cruza de año |
+| D21 | ¿Y si un día de una semana ya tiene su global (timbrada en Kepler por costumbre, o diaria antes del cambio)? | a) la Suite no pide la semana, dice cuál global lo cubre, y el resto se timbra en Kepler · b) la Suite pide una global complementaria con lo pendiente | **a**: el cambio a semanal empieza siempre un lunes por fecha de venta, así que sólo pasa por un error de proceso; b exige reconocer la global ajena ticket por ticket, y es la parte más delicada del plan |
+| ~~D23~~ | ~~¿Quién timbra la primera semana del piloto?~~ | — | **Ya no hace falta** (2026-12-28): el testigo «Semanal» existe (la `0000320`, arriba), así que la Suite pide desde la primera semana del piloto |
+
+**Lo que la crítica cambió (Codex, 2026-12-20; cada hallazgo grave comprobado en el código por Claude el mismo día).**
+- **La conversión no vería la global de la semana.** La bandeja de tickets sin factura y el escritor de la conversión buscan la global
+  que cubre un ticket sólo a ±5 días de su venta (`VENTANA_GLOBAL_DIAS`, `tickets-sin-factura.ts:45` y
+  `kepler-factura-no-fiscal-sink.adapter.ts:245`). Un ticket del lunes en una global fechada el domingo queda a 6 días: la conversión lo
+  volvería a facturar **aunque la semana ya haya salido bien**. Va en R6b: una sola ventana, compartida por los dos caminos, con una
+  prueba lunes→domingo en el ODS y en Kepler. D18 no lo resuelve por sí sola.
+- **El fin de mes hoy está prohibido.** `primerDiaTimbrable` y `motivoDeLaFecha` niegan una venta de otro mes
+  (`factura-global-docnew.armador.ts:279-292`). Con el corte de D15, la global de los últimos días de cada mes se pide ya en el mes
+  siguiente. Va en R6a, con su testigo: el primer domingo fin de mes del piloto es el 31 de enero de 2027, y la primera semana que se
+  parte en dos es la del 29 de marzo al 4 de abril.
+- **«Encontrar nuestra global» se hace hoy por la cantidad de tickets.** Si la respuesta de Kepler se pierde, la Suite da por suya la
+  única global del día con el mismo número de tickets (`camposDeLaVerificacion`, `factura-global.pedido.ts:135`). En una semana, otra
+  global con la misma cantidad de tickets distintos se le adjudicaría, y dos globales en el rango no se reconocerían. Va en R6b:
+  prevenir por ticket (ninguna global viva tomó ya alguno, sin importar la fecha de su cabecera), recuperar por la identidad de los
+  tickets, y comprobar una cancelación por el folio guardado.
+- **El candado y la base son por día.** La global y la conversión se excluyen con un candado por sucursal y día (`candadoDelDia`,
+  `factura-global.bitacora.ts:28`), y el pedido con un índice único por día al que apunta el `ON CONFLICT` del alta
+  (`factura-global.bitacora.ts:81`). Va en R6b: la semana toma el candado de cada uno de sus días, en orden; la base niega traslapes con
+  una restricción por rango (ya hay precedente con `btree_gist` en `20261217134701_ne44a_el_sueldo_pactado_con_vigencia.js`); el
+  `ON CONFLICT` se cambia con ella; y la protección vieja no se quita hasta que la nueva esté puesta.
+- **Más fechas que cambiar:** la lista de tickets que se le pide a Kepler (`k_doctosPrv`) manda el mismo día en los dos extremos, el
+  formulario lleva también `k_vence`, la comparación de tickets contra Kepler pregunta por un día, y la bitácora, la pantalla y el
+  control (`csugl1`) leen por día: un control pedido desde el miércoles compararía media semana contra una global completa.
+- **Los tiempos de espera son de un día.** Hoy un pedido `escribiendo` se da por interrumpido a los 25 min y uno en duda se puede
+  descartar a los 15. El alta crece con los tickets (arriba, «Cuánto tarda el alta»): la semana de una grande pasaría de los 10 minutos
+  que la Suite espera hoy. ⚠️ NO MEDIDO en una grande; el ensayo en seco no lo mide (se detiene antes del alta): la condición para subir
+  de sucursal es el alta real del piloto, su respuesta y la recuperación ante una desconexión.
+- **D19 b cambia la confirmación.** La tasa rara aparece al armar la solicitud, cuando la persona ya confirmó cuántos tickets e importe.
+  Si se adopta, la persona ve qué ticket queda fuera, y por qué, antes de confirmar.
+- **El cliente de operaciones** (`ops/prod/kepler-cliente/factura-global.ts`) puede dar de alta sin pasar por la bitácora. Hoy se
+  frena si no apunta a una copia. Decisión de Claude: se queda como está, por día; la semana sólo aprende a prepararse y ensayarse ahí.
+
+**Lo que esto no puede resolver.** Kepler no sabe que una sucursal es semanal: si alguien timbra el día en Kepler, la semana toma lo
+que quede. La ventana de Kepler abierta dos veces sigue pudiendo facturar un ticket dos veces cuando se timbra en Kepler. Si el lunes es
+inhábil, el plazo de 24 horas lo resuelve el proceso, no la Suite. Una semanal chica ya se aceptó (la `0000320`). ⚠️ **NO MEDIDO:** si
+Kepler y el timbrador aceptan el CFDI de una semana de las grandes, y cuánto tarda y cuánta memoria pide en el worker. El ensayo en seco de D14 mide lo segundo, que es armarla en la
+Suite; lo primero sólo lo dice su primera alta real. Antes de pasar una grande, Edgar y el contador deciden qué se hace si su semana no se
+puede timbrar el lunes.
+
+**Rebanadas.**
+- **R6a — la regla y la solicitud del periodo (C1), sin migración.** El periodo es `{desde, hasta, periodicidad}` y se corta al fin de
+  mes. La solicitud dice «Semanal», el mes y el año, exige cada ticket dentro del rango y lleva la fecha del último día (D17). Se puede
+  pedir desde el día siguiente al cierre y hasta 2 días después, aunque eso ya sea el mes siguiente. Cambian también la lista que se le
+  pide a Kepler, `k_vence` y la comparación de tickets. **El testigo:** la solicitud «Semanal» de la `0000320`, capturada al timbrarla en
+  Kepler el 2026-12-28, comparada byte por byte como en R0 y R2. La Suite parte la solicitud en tramas como la pantalla (testigos: la
+  `0000316` y la `0000320`), y lo que hoy cabe en una trama sale igual que antes. El ensayo con `--ensayar` mide el tiempo y la memoria
+  de armarla, que R3 dejó sin medir.
+- **R6b — el pedido por periodo (C0 y C2).** Una migración: el pedido guarda su periodo y su periodicidad (el de un día es un periodo de
+  un día), y la base niega dos pedidos vivos que se traslapen. La periodicidad de cada sucursal es un dato con vigencia (desde qué
+  lunes), con quién la cambió y por qué (ley 5). El servicio, la exclusión con la conversión y la búsqueda en Kepler, por rango. Y lo que
+  pidió la crítica: la restricción por rango junto con su `ON CONFLICT`, el candado de cada día de la semana, una sola ventana para que la
+  conversión vea la global de la semana, y la global reconocida por sus tickets, no por cuántos son.
+- **R6c — la pestaña y el control (C3).** La semana con sus días, una «semana abierta» en lugar de «por timbrar», y el botón cuando
+  cierra. El control `csugl1` juzga por periodo.
+- **R6d — el piloto (C4).** Yurécuaro. Finanzas operativo pide desde la Suite la semana del 4 al 10 de enero el lunes 11. Contabilidad revisa la póliza y el CFDI (también la fecha de la póliza, que el
+  formulario solo no prueba), y el control dice «Cuadra». Para subir a la siguiente sucursal hace falta medir el alta real: cuánto tardó,
+  su respuesta y la recuperación ante una desconexión. Luego la escalera; las tres grandes, después de su ensayo en seco y de D18.
+
+**Pruebas (A.3b).** Una semana normal · una que cruza de mes (dos globales) · pedirla antes de que cierre → no · pedirla 3 días tarde → no ·
+un día de la semana que ya tiene su global → lo que diga D21 · un pedido diario y uno semanal que se traslapan → la base niega el segundo ·
+un ticket del lunes dentro de la global del domingo → ningún camino de conversión lo vuelve a ofrecer · una conversión del miércoles y la
+semana pedidas a la vez → sólo pasa una · dos personas piden la semana a la vez → un solo pedido vivo · la respuesta del alta se pierde →
+se recupera por sus tickets, y otra global con la misma cantidad de tickets no se le adjudica · el alta sigue corriendo tras una
+desconexión → el periodo no se libera antes · el cierre de diciembre pedido en enero → mes y año originales · la semana de un día que deja
+el corte de mes → sigue siendo semanal · un ticket con una tasa que no es de la casa (D19) · una caja abierta el domingo · pasar una
+sucursal a semanal a media semana → empieza el lunes siguiente, y lo pedido antes conserva su periodo · el control pedido desde el
+miércoles → no inventa diferencias · la semana más grande de las chicas, en el ensayo · una solicitud de más de 2 MB partida por la Suite →
+corta donde cortó la pantalla en la `0000316` y la `0000320` (la prueba usa datos inventados: las solicitudes reales llevan importes y no
+entran al repo), y una de menos de 2 MB → la misma trama de hoy · cada control también sin su
+falla. La simulación corre en el CI contra Postgres real (`factura-global.pedidos.base-real.spec.ts`). No hay copia de Kepler
+(PQ.187): el simulacro es el piloto mismo, con el interruptor sólo en Yurécuaro y Contabilidad mirando.
+
 ## 8j. La baja en Kepler se ve en la Suite (CSU.50) — ficha, mediano; D1 decidida por Edgar el 2026-12-13
 
 *Nació como CSU.47, código repetido con el §8g; el PR #769 y los comentarios del código lo citan así. En prod desde el 2026-12-15.*

@@ -355,7 +355,14 @@ suite('[ICR.SEG.2] La siembra del seguimiento (servicios reales, base desechable
       .toBe('la lista ya terminó');
   });
 
-  it('la lista no termina antes de tiempo, termina sola al contar lo último, y al vencer cancela lo que nadie contó', async () => {
+  /**
+   * ⭐ Actualizada el 2026-12-28 por **DS23** (Edgar, 27-dic). Hasta hoy este caso terminaba afirmando que al
+   * vencer el plazo la lista se cerraba y lo que nadie contó quedaba `cancelada`. Eso es justo lo que borró de
+   * la pantalla los 135 productos de La Piedad. La parte de vencer se movió al caso `[ICR.SEG.17]` de abajo,
+   * con la regla nueva; aquí queda lo que no cambió: la lista no termina antes de tiempo y termina sola al
+   * contar lo último.
+   */
+  it('la lista no termina antes de tiempo y termina sola al contar lo último', async () => {
     const folio = x.contexto.folio;
     expect(await comoApp((trx) => terminarSiToca(trx, folio, u['edgar']))).toMatchObject({ estado: 'abierta' });
     expect(await encabezado(folio)).toMatchObject({ status: 'abierta' });
@@ -371,21 +378,46 @@ suite('[ICR.SEG.2] La siembra del seguimiento (servicios reales, base desechable
     expect(alContarTodo).toMatchObject({ estado: 'terminada', motivo: 'se_conto_todo', canceladas: 0 });
     expect(await encabezado(folio)).toMatchObject({ status: 'abierta' });
 
-    // Pasa el plazo: lo vivo se cancela con su motivo y quien lo tenía se queda; lo hecho, hecho.
-    const antes = await tareas(folio);
-    await base.knex('commercial.inventory_count_followups').where({ count_id: folio }).update({ due_at: base.knex.raw(`clock_timestamp() - interval '1 minute'`) });
+    // ⛔ Lo que pasa al vencer vive ahora en el caso [ICR.SEG.17] de abajo: desde DS23, vencer NO cierra
+    // la lista ni cancela lo pendiente. Mirarla de nuevo sin haber contado todo la deja igual, abierta.
+    expect(await comoApp((trx) => terminarSiToca(trx, folio, u['edgar']))).toMatchObject({ estado: 'abierta' });
+    expect(await encabezado(folio)).toMatchObject({ status: 'abierta', close_reason: null });
+  });
+
+  /**
+   * `[ICR.SEG.17]` **DS23 (Edgar, 2026-12-27): vencer NO borra el trabajo pendiente.**
+   *
+   * ⛔ El caso: la lista de La Piedad venció con 135 productos y cero capturas, el sistema la cerró sola y
+   * los 135 quedaron `cancelada`, fuera de la pantalla, sin que nadie los hubiera mirado. Desde hoy una
+   * lista vencida sigue abierta, con todo su trabajo vivo, hasta que una persona decida cerrarla.
+   *
+   * ⚠️ La prueba de arriba, escrita antes de DS23, afirma lo contrario y por eso está en rojo: espera su
+   * actualización. Ésta es la que fija la regla nueva.
+   */
+  it('[ICR.SEG.17] al vencer, la lista SIGUE abierta y lo pendiente sigue vivo (DS23)', async () => {
+    const folio = x.contexto.folio;
+    await base.knex('commercial.inventory_count_followups').where({ count_id: folio })
+      .update({ status: 'abierta', closed_at: null, closed_by: null, close_reason: null });
+    await base.knex('commercial.inventory_count_recounts').where({ count_id: folio }).whereIn('list', [...LISTAS_SEGUIMIENTO])
+      .where({ status: 'cancelada' }).update({ status: 'pendiente', cancel_reason: null });
+    await base.knex('commercial.inventory_count_followups').where({ count_id: folio })
+      .update({ due_at: base.knex.raw(`clock_timestamp() - interval '3 days'`) });
+
+    const antes = vivas(await tareas(folio));
+    expect(antes.length).toBeGreaterThan(0);
+
     const fin = await comoApp((trx) => terminarSiToca(trx, folio, u['edgar']));
-    expect(fin).toMatchObject({ estado: 'terminada', motivo: 'vencio_el_plazo', canceladas: vivas(antes).length });
-    const ts = await tareas(folio);
-    for (const t of ts.filter((t) => vivas(antes).some((a) => a.id === t.id))) {
-      expect(t).toMatchObject({ status: 'cancelada', cancel_reason: MOTIVO_VENCIO, taken_by: antes.find((a) => a.id === t.id)!.taken_by });
-    }
-    expect(ts.filter((t) => t.status === 'hecha').length).toBe(antes.filter((t) => t.status === 'hecha').length);
+    expect(fin).toMatchObject({ estado: 'abierta', vivas: antes.length, vencio: true });
+
+    // ⭐ Lo que mide el caso de La Piedad: ni una sola tarea se canceló, y el encabezado sigue abierto.
+    const despues = await tareas(folio);
+    expect(vivas(despues).map((t) => t.id).sort()).toEqual(antes.map((t) => t.id).sort());
+    expect(despues.filter((t) => t.cancel_reason === MOTIVO_VENCIO).length).toBe(0);
     const h = await encabezado(folio);
-    expect(h).toMatchObject({ status: 'terminada', close_reason: 'vencio_el_plazo', closed_by: u['edgar'] });
-    expect(h.closed_at).not.toBeNull();
-    // Otra vez no cambia nada.
-    expect(await comoApp((trx) => terminarSiToca(trx, folio, u['edgar']))).toMatchObject({ estado: 'terminada', canceladas: 0 });
+    expect(h).toMatchObject({ status: 'abierta', close_reason: null, closed_at: null, closed_by: null });
+
+    // Mirarla otra vez tampoco la cierra: el reloj nunca cierra, sólo una persona o contarlo todo.
+    expect(await comoApp((trx) => terminarSiToca(trx, folio, u['edgar']))).toMatchObject({ estado: 'abierta', vencio: true });
   });
 
   it('el informe y la compuerta del folio no cuentan las tareas del seguimiento', async () => {

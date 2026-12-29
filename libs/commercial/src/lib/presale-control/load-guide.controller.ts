@@ -18,6 +18,7 @@ import type {
   PresaleDeliverRequest,
   PresaleFieldOrderDetail,
   PresaleFieldResponse,
+  PresaleGuideSearchResponse,
   PresaleLoadRequest,
   PresaleNotDeliveredRequest,
   PresaleReturnRequest,
@@ -64,9 +65,16 @@ export class PresaleFieldController {
     return this.svc.campoConMedios(query, quienPide(req));
   }
 
+  @Get('guides')
+  @RequireAnyPermission(Permission.REPARTO_ENTREGAR, Permission.COMMERCIAL_ORDERS_FULFILL)
+  @ApiOperation({ summary: '[MCP.84] Busca en MIS guías de cualquier día: folio, cliente, pedido, ticket de Kepler, ruta o fecha; cada palabra, en cualquier orden.' })
+  buscarGuias(@Query('q') q: string): Promise<PresaleGuideSearchResponse> {
+    return this.svc.buscarMias(q);
+  }
+
   @Post('load')
   @RequireAnyPermission(Permission.REPARTO_ENTREGAR, Permission.COMMERCIAL_ORDERS_FULFILL)
-  @ApiOperation({ summary: 'Pesca pedidos: los agrega a mi guía abierta de hoy de su sucursal y ruta (una guía por ruta).' })
+  @ApiOperation({ summary: 'Pesca pedidos: los agrega a mi guía abierta de hoy de su sucursal y ruta (repartidor: una por ruta; vendedor: una por sucursal y día).' })
   cargar(@Body() body: PresaleLoadRequest, @Query() query: Record<string, unknown>, @Req() req: ReqUsuario): Promise<PresaleFieldResponse> {
     return this.svc.cargar(body?.order_ids, query, quienPide(req));
   }

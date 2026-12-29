@@ -44,6 +44,8 @@ describe('[ICR.SEG.14] AlmacenSeguimientoRecorridoComponent · lo que no se pier
     f.detectChanges();
     http.expectOne((q) => q.url.endsWith('/follow-up-tasks/mine/route')).flush(r);
     f.detectChanges();
+    // [ICR.SEG.21] Al abrir aparta el primer producto. Se retira aquí para que «ningún POST» siga midiendo la captura.
+    http.match((q) => q.method === 'POST' && q.url.endsWith('/take'));
   };
   const teclear = async (sel: string, v: string) => {
     await f.whenStable();
@@ -60,6 +62,8 @@ describe('[ICR.SEG.14] AlmacenSeguimientoRecorridoComponent · lo que no se pier
   const parada = () => http.expectOne((q) => q.method === 'POST' && q.url.endsWith('/follow-up-tasks/t1/stops'));
 
   afterEach(() => {
+    // [ICR.SEG.21] La pantalla aparta lo que muestra: ese POST se retira aquí; lo prueba el spec del componente.
+    http?.match((q) => q.method === 'POST' && q.url.endsWith('/take'));
     http?.verify({ ignoreCancelled: true });
     TestBed.resetTestingModule();
   });
@@ -96,7 +100,8 @@ describe('[ICR.SEG.14] AlmacenSeguimientoRecorridoComponent · lo que no se pier
     http.expectOne((q) => q.url.endsWith('/follow-up-tasks/mine/route')).flush({ tasks: [], steps: [], counted: [] });
     f.detectChanges();
     expect(texto()).toContain('La lista venció');
-    expect(texto()).toContain('Tu lista terminó.');
+    // [ICR.SEG.20] Texto nuevo: con DS20 la lista es de la sucursal, no «tuya».
+    expect(texto()).toContain('La lista terminó.');
     expect(texto()).not.toContain('Prevención te los asigna');
   });
 

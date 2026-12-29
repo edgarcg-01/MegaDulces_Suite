@@ -16,11 +16,16 @@ description: El carril de entrega de esta suite, de punta a punta — revisar y 
 commit → push (pre-push: 25 compuertas sobre el ÁRBOL)
        → CI (compuertas sobre el COMMIT)
        → sellar mueve ci-green         ← sólo si build + secret-scan pasan
-       → MIGRACIONES, una por una      ← §5; van ANTES de soltar
-       → sellar mueve prod-release     ← SOLO, desde [OPS.CD.1] (2026-12-08); a mano sólo si está apagado
-       → el vigía despliega            ← frena con UNA migración pendiente
+       → MIGRACIONES, una por una      ← §5; van ANTES de que el vigía llegue
+       → el cron de md despliega       ← cada 5 min, mira `main` SELLADO; frena con UNA migración pendiente
        → /api/health contesta el commit nuevo
 ```
+
+⛔⛔ **`prod-release` NO está en esa cadena, y `SOLTAR_AUTOMATICO` tampoco.** Lo medido el 2026-12-27:
+el cron de `md` corre `auto-deploy.sh` cada 5 min, y ese script hace `RAMA="${AUTO_DEPLOY_BRANCH:-main}"`
+sin que nadie exporte esa variable, así que **despliega `main`**; `grep -c SOLTAR_AUTOMATICO` sobre él da
+**0**. La prueba que no depende de leer el script: ese día prod servía `66316e714` = `main` = `ci-green`,
+con `prod-release` un commit atrás en `1ef9ba876`. Detalle y consecuencias, en §4.
 
 ⭐ **Cada flecha es un lugar donde el tramo se detiene en silencio.** Antes de decir "está en
 prod", preguntá a `/api/health`, que es el único testigo que no depende de dónde escribió nadie.
@@ -291,40 +296,71 @@ ronda 4,0xx, sí se aplica y entonces el problema es de verdad el tamaño del bu
 
 ## 4 · Soltar
 
-### ⭐ Desde el 2026-12-08 lo suelta el CI (`[OPS.CD.1]`, ADR-133)
+### ⛔⛔ No hace falta soltar: lo que SELLA sale solo, en ≤5 min (medido el 2026-12-27)
 
-El job `sellar` mueve `prod-release` en cuanto sella, sólo hacia adelante (`compare` + `force: false`).
-No hace falta correr `soltar.sh` para lo normal. Lo que sigue siendo tuyo:
+**Quien despliega es un cron de `md`**, cada 5 minutos, y **no mira `prod-release` ni el interruptor**:
 
+```
+*/5 * * * * flock -n /tmp/auto-deploy.lock /bin/sh $HOME/ops/prod/auto-deploy.sh
+```
+
+- `auto-deploy.sh:49` → `RAMA="${AUTO_DEPLOY_BRANCH:-main}"`, y **el cron no exporta esa variable**.
+- `grep -c SOLTAR_AUTOMATICO auto-deploy.sh` → **0**. Nunca lo consulta.
+- `~/ops/prod/vigia.env:7` sí trae `AUTO_DEPLOY_BRANCH=prod-release`, pero lo leen `vigia-ci-green.sh`
+  y `vigia-despliegue.service`, **no** el cron. Hay **dos vigías activos a la vez y el del cron gana**.
+
+⭐ **Sí exige el sello**, y no está en `auto-deploy.sh` —ahí las menciones de `ci-green` son todas
+comentarios— sino en `~/ops/prod/compuerta-ci.sh`, que `auto-deploy.sh:497` (`[CI.SELLO]`) invoca antes
+de construir. Despliega si HEAD **es** `ci-green` o está **detrás** (`merge-base --is-ancestor`); un
+`main` más nuevo que el sello queda `ESPERANDO` 1800 s y después `FRENADO`. **En el log del 25 al 27 de
+diciembre, ~576 pasadas: 256 FRENADO · 16 ESPERANDO · 8 SELLADO.** No es decorativa.
+
+⚠️ **Pero falla abierto, y está decidido así**: `auto-deploy.sh:519` dice *«Si `ci-green` no se puede
+traer, esto NO frena: no haber medido no es motivo para bloquear un despliegue (ADR-056)»*. Son
+**cuatro** salidas `exit 30` en `compuerta-ci.sh` (no existe el directorio, no resuelve el SHA, falla el
+`fetch`, no existe `ci-green`). En esos dos días **no disparó ninguna**. Antes de "arreglarlo", leé esa
+línea: discutirlo es discutir el ADR-056 aplicado acá, no un bug.
+
+**Lo que se sigue de esto, y cambia cómo se trabaja:**
+
+- ⛔ **En veda, el único freno es NO EMPUJAR.** Apagar `SOLTAR_AUTOMATICO` no sirve y mover
+  `prod-release` tampoco. *Cifra: 8 despliegues en 2 días son 8 reinicios de la API, y el 8-dic uno
+  cayó con gente contando.*
+- ⛔ **Un regreso por `soltar.sh --volver <sha>` mueve `prod-release`, que el cron no mira**: no se
+  aplicaría, y a los 5 min el cron volvería a poner `main`. Si hace falta regresar, primero medí cuál
+  de los dos vigías está mandando.
 - **La migración, en cuanto empujás.** Si el código la necesita y no está, el vigía frena y reintenta
   cada 120 s: no se pierde nada, pero prod espera.
-- **Regresar a una versión anterior:** PRIMERO `gh variable set SOLTAR_AUTOMATICO --body apagado`, luego
-  `soltar.sh --volver <sha>`, y `--body encendido` cuando quede arreglado. Sin apagarlo, el siguiente
-  sello deshace el regreso.
-- **Verificar que llegó** (abajo): el CI soltó, pero el testigo sigue siendo `/api/health`.
+- **El testigo es `/api/health`**, nunca `prod-release` — desde el 27-dic las dos puntas están
+  desfasadas y `prod-release` no es testigo de nada.
 
 ### ⛔ SOLTAR NO ES DESPLEGAR
 
-`soltar.sh` mueve `prod-release`: **es la orden, no la ejecución**. El vigía la cumple sólo
-si pasa sus compuertas. Decir "ya lo solté" y que prod no cambie es lo normal, no lo raro.
+`soltar.sh` mueve `prod-release`: **es la orden, no la ejecución**. Y hoy ni siquiera es la orden que
+se obedece, porque el cron que manda mira `main` (arriba). Decir "ya lo solté" y que prod no cambie es
+lo normal; y que prod cambie **sin que nadie suelte** también.
 
 ### El orden obligatorio
 
-```bash
-# 1. ¿selló? -- si ci-green no se movió, NO hay nada que soltar
-git ls-remote origin refs/heads/ci-green
+⛔ **La migración va ANTES de empujar, no antes de soltar** — porque ya no hay un «soltar» que
+espere: en cuanto el CI sella, el cron despliega en ≤5 min.
 
-# 2. migraciones pendientes: PRIMERO, una por una
+```bash
+# 1. migraciones pendientes: PRIMERO, una por una (el envoltorio exige que estén en origin/main,
+#    así que el push va antes -- pero entonces corré del push al aplicar, sin pausas)
 sh ops/prod/aplicar-migracion.sh --pendientes
 sh ops/prod/aplicar-migracion.sh <archivo.js>      # ⛔ nunca migrate:latest
 
-# 3. recién ahora
-sh ops/prod/soltar.sh
+# 2. ¿selló? -- cuando ci-green alcanza a main, el despliegue ya salió o sale en minutos
+git ls-remote origin refs/heads/ci-green refs/heads/main
+
+# 3. el testigo, SIEMPRE -- no `prod-release`
+curl -s http://192.168.0.222:30080/api/health
 ```
 
 ⛔ **Una sola migración pendiente congela el despliegue entero.** De un `CREATE INDEX` o un
 `GRANT` la compuerta no puede extraer ningún objeto, así que declara `NO_MEDIDO` y **frena**
-— no adivina. Eso costó las 23 horas. **Aplicá antes de soltar, siempre.**
+— no adivina. Eso costó las 23 horas. **Aplicala apenas empujes, siempre.**
 
 ### Verificar que llegó
 

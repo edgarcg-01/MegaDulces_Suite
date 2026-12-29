@@ -35,8 +35,19 @@ const MIGS = [
   '../../../../../database/migrations-newdb/20261121090019_mkt32_promo_agreements_ciclo_proveedor.js',
   // [PAM.1.1] R1.2: la clasificación del acuerdo (listas, columnas, medios y la vista de campañas).
   '../../../../../database/migrations-newdb/20261223132102_pam_1_2_acuerdo_nace_en_el_calendario.js',
+  // [PAM.1.7] R1.3: el plan del proveedor y la liga del acuerdo a su renglón.
+  '../../../../../database/migrations-newdb/20261223193928_pam_1_7_plan_del_proveedor.js',
 ];
-const TABLAS = ['promo_agreement_files', 'promo_agreement_codes', 'promo_agreement_channels', 'promo_agreements'];
+// [PAM.1.7] Las mismas tablas y en el mismo orden que las demás pruebas de Acuerdos y del plan contra base real: en el CI
+// corren a la vez, y quien toma primero `promo_agreement_media` hace esperar a la otra en vez de trabarse con ella.
+const TABLAS = [
+  'promo_agreement_media', 'promo_agreement_files', 'promo_agreement_codes', 'promo_agreement_channels', 'promo_agreements',
+  'mkt_supplier_plan_link_log', 'mkt_supplier_plan_files', 'mkt_supplier_plan_lines', 'mkt_supplier_plans',
+  'mkt_activities', 'mkt_media', 'mkt_opportunity_reasons',
+];
+/** Los disparadores de R1.3 que viajan con las tablas apartadas: se quitan para que no sigan vigilando lo apartado. */
+const FUNCIONES_R13 = ['mkt_supplier_plans_guard', 'mkt_supplier_plan_lines_guard', 'promo_agreements_plan_link_guard',
+  'promo_agreements_plan_link_log'];
 
 const base = baseRealDisponible("la prueba de integración del ciclo no corre", "[MKT.37/38]");
 const suite = base.medir ? describe : describe.skip;
@@ -113,12 +124,24 @@ suite(titulo, () => {
         await trx.raw(`ALTER TABLE commercial.${t} SET SCHEMA mkt_it_aparte`);
       }
     }
+    const { rows: viejos } = await trx.raw(`
+      SELECT tg.tgname, c.relname FROM pg_trigger tg
+        JOIN pg_class c ON c.oid = tg.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_proc p ON p.oid = tg.tgfoid JOIN pg_namespace pn ON pn.oid = p.pronamespace
+       WHERE n.nspname = 'mkt_it_aparte' AND NOT tg.tgisinternal AND pn.nspname = 'commercial' AND p.proname = ANY(?)`,
+      [FUNCIONES_R13]);
+    for (const v of viejos as Array<{ tgname: string; relname: string }>) {
+      await trx.raw(`DROP TRIGGER ${v.tgname} ON mkt_it_aparte.${v.relname}`);
+    }
     const req = createRequire(__filename);
     for (const m of MIGS) await (req(resolvePath(__dirname, m)) as { up: (k: Knex) => Promise<void> }).up(trx);
     // [PAM.1.1] Las ids de la clasificación mínima del ayudante `alta`, de lo que sembró la migración.
     const top = await trx('commercial.mkt_activities').where({ tenant_id: M, code: 'top_52' }).first('id');
     const flyer = await trx('commercial.mkt_media').where({ tenant_id: M, code: 'flyer_top' }).first('id');
-    CLASIFICACION = { origin: 'plan_proveedor', activity_id: String(top.id), media_ids: [String(flyer.id)] };
+    // [PAM.1.7] D50: lo que nace del plan del proveedor lleva su proveedor del catálogo (sin plan comprometido no pide renglón).
+    const proveedor = await trx('catalog.suppliers')
+      .insert({ tenant_id: M, code: `IT-MKT-${Date.now() % 1_000_000}`, name: `${MARCA} proveedor` }).returning('id');
+    CLASIFICACION = { origin: 'plan_proveedor', supplier_id: String(proveedor[0].id), activity_id: String(top.id), media_ids: [String(flyer.id)] };
 
     const tk = {
       run: async <T>(fn: (t: Knex.Transaction) => Promise<T>): Promise<T> => {

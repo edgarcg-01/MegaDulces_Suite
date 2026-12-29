@@ -190,6 +190,13 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // `[PAM.1.5]` R1.1 El calendario del mes, casa de Mercadotecnia: lee Acuerdos y Temporadas, no escribe.
           // Sin la clave de evidencia: la plaza trabaja su expediente, no el mes de Mercadotecnia.
           { id: 'calendario', label: 'Calendario de Mercadotecnia', route: '/mkt/calendario', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },
+          // `[PAM.1.7]` R1.3 Los planes de proveedor del año: VER recibe conteos y porcentajes, GESTIONAR captura el
+          // borrador y ve el dinero (lo recorta el servidor).
+          { id: 'planes', label: 'Planes de proveedor', route: '/mkt/planes', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },
+          // La facultad de la jefatura (D48: comprometer, ajustar, cerrar y cancelar el plan, y corregir la liga de un
+          // acuerdo). Va SIN `route`, como Nivelación: así se puede otorgar desde /admin/roles sin volverse un
+          // candidato de aterrizaje (se da además de ver, nunca sola), y guardar el rol desde ahí no la borra.
+          { id: 'planes-autorizar', label: 'Autorizar planes de proveedor', view: [], manage: [Permission.MKT_SUPPLIER_PLANS_AUTORIZAR] },
           // [MKT.11] Ranking de promociones, sus objetivos e incentivos (reemplazan el Excel semanal).
           { id: 'ranking', label: 'Ranking de promociones', route: '/mkt/ranking', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },
           { id: 'ranking-objetivos', label: 'Objetivos del ranking', route: '/mkt/ranking/promociones', view: [Permission.MKT_AGREEMENTS_VER], manage: [Permission.MKT_AGREEMENTS_GESTIONAR] },
@@ -343,6 +350,8 @@ export const AUTHZ_TREE: readonly AuthzApp[] = [
           // [MKT.18] Pestaña del arqueo: la cajera escribe quién vendió cada ticket con promoción.
           { id: 'store-arqueo-promos', label: 'Promociones vendidas (quién vendió)', route: '/tienda/arqueo/promociones', view: [Permission.STORE_ARQUEO_CAPTURAR], manage: [Permission.STORE_ARQUEO_CAPTURAR] },
           { id: 'store-arqueo', label: 'Arqueo ciego de caja', route: '/tienda/arqueo', view: [Permission.STORE_ARQUEO_VER], manage: [Permission.STORE_ARQUEO_CAPTURAR, Permission.STORE_ARQUEO_RUTA_CAPTURAR, Permission.STORE_ARQUEO_SIN_CAJA_CAPTURAR] },
+          // `[CB.132.3]` Con qué número deposita la tienda el efectivo de un día de venta. Sólo lee.
+          { id: 'store-deposito', label: 'Referencia de depósito', route: '/tienda/deposito', view: [Permission.STORE_DEPOSITO_REFERENCIA_VER], manage: [] },
           { id: 'store-caducidades', label: 'Control de Caducidades', route: '/tienda/caducidades', view: [Permission.COMMERCIAL_EXPIRY_VER], manage: [Permission.COMMERCIAL_EXPIRY_CAPTURAR] },
           { id: 'store-analytics', label: 'Análisis de ventas', route: '/tienda/analisis-semanal', view: [Permission.STORE_ANALYTICS_VER], manage: [] },
           { id: 'store-price-check', label: 'Verificador de precios', route: '/tienda/verificador', view: [Permission.STORE_PRICE_CHECK_VER], manage: [] },

@@ -58,17 +58,43 @@ describe('[ICR.SEG.4] cantidades y dinero', () => {
 });
 
 describe('[ICR.SEG.4] la tabla de Prevención', () => {
-  it('cada renglón cae en un solo grupo; contado sin Kepler no es «por contar»; cancelado sin contar no cuenta', () => {
-    expect(ROWS.map(grupoDe)).toEqual(['diferencia', 'mal_conteo', 'mal_conteo', null, 'por_contar', 'por_contar', null]);
-    expect(conteos(ROWS)).toEqual({ todos: 6, mal_conteo: 2, diferencia: 1, por_contar: 2 });
+  /**
+   * ⭐ Actualizada el 2026-12-28. Antes afirmaba que un renglón cancelado sin contar «no cuenta»: desaparecía
+   * de la tabla y del total. Medido en prod ese día: La Piedad publicaba «22 a buscar y 113 a recontar» en el
+   * encabezado y la tabla decía **«Contados 0 de 0 · Ningún producto»** — 135 productos de trabajo invisibles.
+   * Es el Cruce 1 de la auditoría: toda cifra publicada se tiene que poder recorrer. Ahora lo cancelado se ve,
+   * en su propio grupo, y **no se cuenta como contado**.
+   */
+  it('cada renglón cae en un solo grupo; contado sin Kepler no es «por contar»; lo cancelado se VE, aparte', () => {
+    expect(ROWS.map(grupoDe)).toEqual(['diferencia', 'mal_conteo', 'mal_conteo', null, 'por_contar', 'por_contar', 'cancelado']);
+    expect(conteos(ROWS)).toEqual({ todos: 7, mal_conteo: 2, diferencia: 1, por_contar: 2, cancelado: 1 });
     expect(filtrar(ROWS, 'mal_conteo').map((r) => r.task_id)).toEqual(['2', '3']);
-    expect(filtrar(ROWS, 'todos').map((r) => r.task_id)).toEqual(['1', '2', '3', '4', '5', '6']);
+    expect(filtrar(ROWS, 'cancelado').map((r) => r.task_id)).toEqual(['7']);
+    expect(filtrar(ROWS, 'todos').map((r) => r.task_id)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
   });
   it('el resumen cuenta lo hecho, dice qué fue cada cosa y cuándo vence', () => {
-    expect(resumen(LISTA, ROWS)).toBe('Contados 4 de 6: 2 fueron mal conteo, 1 es diferencia y 1 sin dato de Kepler. Faltan 2 · vence el 16 dic');
+    expect(resumen(LISTA, ROWS)).toBe('Contados 4 de 7: 2 fueron mal conteo, 1 es diferencia y 1 sin dato de Kepler. 1 quedó cancelado sin contar. Faltan 2 · vence el 16 dic');
     expect(resumen({ ...LISTA, expired: true }, ROWS)).toMatch(/· venció el 16 dic$/);
     expect(resumen({ ...LISTA, status: 'terminada', close_reason: 'vencio_el_plazo' }, ROWS)).toMatch(/Venció el 16 dic$/);
     expect(resumen(LISTA, [fila({})])).toBe('Contados 0 de 1. Faltan 1 · vence el 16 dic');
+  });
+
+  /**
+   * ⛔⛔ EL CASO DE LA PIEDAD, con sus cifras de prod (2026-12-28): 135 tareas, todas canceladas al vencer
+   * y ninguna contada. La pantalla decía «Contados 0 de 0». Nunca puede volver a decir ni «0 de 0» ni
+   * «135 de 135»: no se contó ninguno, y los 135 tienen que poder verse.
+   */
+  it('⛔ 135 canceladas sin contar: se ven las 135 y NINGUNA cuenta como contada', () => {
+    const piedad = Array.from({ length: 135 }, (_, i) => fila({ task_id: `p${i}`, status: 'cancelada', cancel_reason: 'venció el plazo: no se contó', recount: null }));
+    const c = conteos(piedad);
+    expect(c.todos).toBe(135);
+    expect(c.cancelado).toBe(135);
+    expect(c.por_contar).toBe(0);
+    expect(filtrar(piedad, 'todos').length).toBe(135);
+    const texto = resumen({ ...LISTA, status: 'terminada', close_reason: 'vencio_el_plazo' }, piedad);
+    expect(texto).toContain('Contados 0 de 135');
+    expect(texto).toContain('135 quedaron cancelados sin contar');
+    expect(texto).not.toContain('135 de 135');
   });
   it('el resultado en palabras: cuadra o no cuadra, y si fue mal conteo o diferencia', () => {
     expect(resultado(ROWS[0])).toMatchObject({ texto: 'No cuadra', detalle: 'Diferencia' });

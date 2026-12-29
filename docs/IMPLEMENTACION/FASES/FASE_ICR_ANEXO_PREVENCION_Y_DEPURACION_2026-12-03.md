@@ -292,6 +292,145 @@ FICHA: Recontar más rápido en el seguimiento
   17:30 al 19-dic 10:22; una prueba de base real que no se pudo correr antes de empujar se declara así en el commit, y
   se vigila su primer CI hasta el sello.
 
+### S.3 El seguimiento lo trabaja la sucursal entera (2026-12-27)
+
+> **Pedido de Edgar, 2026-12-27**, al pedir que el módulo se mejore entero: *«quien cuenta? cualquier persona de la
+> sucursal. debe funcionar en sincronía y sin errores que pasaron en el módulo de inventarios»*. El «sí» a partir el
+> trabajo en rebanadas y a que de momento entre sólo la primera, el mismo día.
+
+**Lo medido antes de decidir** (prod, sólo lectura, 2026-12-27):
+
+- ⛔ **La pantalla del teléfono nunca se abrió en producción.** `GET follow-up-tasks/mine/route` —la llamada que sólo
+  hace «Buscar y recontar»— tiene **un hit en toda la historia** de `analytics.ui_usage`, el de la sesión que auditaba.
+  Cero `POST` a `/count` y a `/stops`. Las únicas escrituras del módulo fueron `seed` y `assignees`, de superadmin.
+  La lista de INV-2026-00027 no venció porque la pantalla fuera mala: **venció porque nadie entró a ella**.
+- ⚠️ **`follow-up-tasks/mine` no mide el módulo** y no debe usarse como señal de uso: tiene 8,150 hits y ~109 personas
+  por día porque lo pide el constructor de «Mi trabajo» para todos (`mi-trabajo.component.ts:1025`).
+- La designada entró a la Suite los cinco días hábiles del plazo y siguió entrando; la tarjeta de «Mi trabajo» estaba
+  en prod desde el 10-dic (`c93ca5dc7`, el mismo commit que la llamada). **Vio el aviso y nunca hizo clic.**
+- La mitad de las 135 tareas estuvo cuatro de los seis días a nombre de una persona con rol `sin_acceso` que llevaba
+  una semana sin entrar. Se corrigió a mano el 15-dic con la nota «Sin entrar desde el 8 dic». **Nadie lo notó antes**:
+  la bandeja no avisa que una designada no entra, y `designarPersonas` sólo valida `activo = true`.
+- **La ceguera no bloquea el modelo nuevo.** En 8 Esquinas (sucursal 03), con 15 personas activas y 1,851 productos con
+  captura, **cero productos quedan sin nadie libre; el mínimo son 13 libres de 15**, porque contaron 35 personas pero
+  sólo 11 son de la sucursal. *Control* contra las 135 tareas reales de La Piedad con sus `excluded_user_ids` ya
+  escritos: 16 personas, **mínimo 14 libres, cero sin nadie**, y la tarea más excluida tiene 5 fuera.
+- La lista de 8 Esquinas será de **241 productos** (81 a buscar, 160 a recontar), medidos sobre la copia del cierre:
+  unos 16 por persona.
+
+**Lo que el modelo de hoy impide.** El seguimiento está construido sobre *«esta tarea es tuya»*: `designarPersonas`
+(`seguimiento.db.ts:196`) acepta **una o dos personas** y reparte; el dueño vive en `inventory_count_recounts.taken_by`;
+`listaYTareaVivas` (`seguimiento.service.ts:1089`) rechaza con `TAREA_NO_ES_TUYA` a quien no sea el dueño; y `misTareas`
+sólo devuelve lo propio, sin pedir permiso de página porque **la llave es la designación**. Con la regla de Edgar, ese
+guardia rechaza a todos.
+
+```
+FICHA: El seguimiento lo trabaja la sucursal entera
+1. Acto:       cualquiera de la sucursal toma un producto pendiente del seguimiento y lo cuenta sin chocar con otro.
+2. Quién:      quien cuenta (cualquiera de la sucursal con cuenta activa, celular o PDA) · Prevención, 2 auxiliares, en
+               escritorio · el encargado de la tienda, que ahora responde por la lista. Entre 6 y 44 personas por
+               sucursal; en 8 Esquinas, 15.
+3. Cuándo:     al cerrar 8 Esquinas (INV-2026-00031). Es un evento con gente operando.
+4. Tamaño:     GRANDE. Las cinco preguntas de A.5 dan sí: tres papeles; escribe cantidades con unidad; cambia el dueño
+               y el vencimiento, que el cierre parcial ya lee; y se usa en un evento con gente a la vez.
+5. Datos:      sin fuentes nuevas. Tareas de `inventory_count_recounts`; mapa y capturas de
+               `v_inventory_count_followup`; unidades de la escalera de Kepler por el ODS; la sucursal de la persona de
+               `identity.users.warehouse_code`. ⚠️ NO MEDIDO: 3 almacenistas activos no tienen sucursal anotada y sin
+               ese dato no podrían contar.
+6. Heredado:   la ceguera (`excluded_user_ids`) hoy se aplica SÓLO al repartir (`repartir()`, `seguimiento.ts:200`); el
+               guardia de escritura no la mira. Quitar el reparto sin moverla la pierde sin que nada lo marque. · El
+               cierre parcial lee `close_reason` y compara `due_at`. · El apartado de tareas y el aviso en vivo YA
+               existen en el 13+13 (`InventoryMonitorGateway`): se reusan, no se hace una segunda pieza (ley 9).
+7. Decisiones: DS20–DS23, abajo. Las técnicas las toma quien construye: toma atómica con caducidad; el aviso en vivo
+               reusa el canal del inventario; la ceguera se mueve al UPDATE que toma; el teléfono manda siempre al
+               servidor aunque el servidor rechace.
+8. Rebanadas:  R1…R5, abajo. Sólo R1 entra para 8 Esquinas.
+9. Pruebas:    cada rebanada contra base real con su negativa. La que falta hoy y la regla vuelve normal:
+               DOS PERSONAS CONTANDO A LA VEZ en dos teléfonos (`[ICR.SEG.12]` la dejó declarada «sin ejercer»).
+```
+
+**Las decisiones de Edgar (27-dic).** Las cuatro, con la recomendación que aceptó:
+
+| | Decisión | Qué cambia |
+|---|---|---|
+| **DS20** | **Cuenta cualquiera de la sucursal con cuenta activa.** Sin llave nueva: el alcance sale de la sucursal del usuario, en el servidor | se va designar a 1 o 2; la lista deja de ser «lo mío» y pasa a ser «lo que queda» |
+| **DS21** | **El primero que abre un producto lo aparta**, y se suelta solo si no lo cuenta | toma atómica (`UPDATE … WHERE status='pendiente' RETURNING`) con caducidad corta |
+| **DS22** | **El encargado de la tienda responde** por la lista; Prevención ve quién no ha entrado y cuántos días lleva | designar deja de ser el único aviso |
+| **DS23** | ⛔ **Al vencer, la lista NO se cancela ni se cierra**: queda abierta, en rojo y visible hasta que una persona decida | `terminarSiToca` deja de cancelar lo vivo y de cerrar con `vencio_el_plazo`. Los 135 productos de La Piedad desaparecieron de la pantalla por esto |
+
+**Las rebanadas, en orden. Cada una se usa antes de abrir la siguiente:**
+
+| | Rebanada | Capas | Estado |
+|---|---|---|---|
+| **R1** | **El trabajo se ve y se toma.** Se acaba el dueño fijo: cualquiera de la sucursal ve lo que queda, y quien abre un producto lo aparta con caducidad. La ceguera se mueve al UPDATE que toma | C0→C3 | 🔨 **construida el 28-dic** (`cd76269f4`), sin empujar |
+| **R2** | **Dos al mismo tiempo no chocan.** Lo apartado y lo contado desaparece en vivo de la pantalla de los demás, reusando `InventoryMonitorGateway` | C2→C3 | 🔨 **construida el 28-dic** (`a086c4805`), sin empujar |
+| **R3** | **Vencer deja de borrar** (DS23) y la lista tiene responsable (DS22); Prevención ve quién no ha entrado | C1→C3 | 🔨 **construida el 28-dic**, sin empujar · ⚠️ pide el «sí» de Edgar: ver más abajo |
+| **R4** | **Nada se queda en el teléfono.** Lo que el servidor rechaza llega igual y se resuelve a la vista de Prevención, no dentro del celular (regla de Edgar del 27-dic) | C2→C3 | queda |
+| **R5** | **Lo caro primero** en la bandeja de Prevención. En 8 Esquinas quedaron 537 productos sin recontar por falta de tiempo | C3 | queda |
+
+#### Lo que R3 cambió, y lo que pide tu firma (2026-12-28)
+
+**Vencer dejó de borrar.** Hasta hoy, cuando una lista pasaba su plazo, el sistema marcaba `cancelada` todo
+lo que nadie había contado y cerraba el encabezado con `vencio_el_plazo`. Eso fue lo que hizo desaparecer de
+la pantalla los **135 productos de La Piedad** sin que una sola persona los hubiera mirado. Desde R3 la lista
+vencida **sigue abierta, con su trabajo intacto**, y sólo se cierra sola cuando se contó todo; cerrarla antes
+es un acto de una persona, no del reloj.
+
+**Quién responde, sin migración.** El responsable es el encargado activo de esa sucursal, **derivado** de la
+tabla de personas: si cambia el encargado, cambia el responsable, sin que nadie lo mantenga. Medido en prod el
+28-dic: las ocho tiendas tienen encargado anotado (8 Esquinas, **Veronica Magana Corona**); la 01 y la 05
+tienen dos, y las dos se nombran. Si una sucursal no tuviera, la pantalla lo **declara** en vez de inventar
+un responsable.
+
+**Prevención ve quién no entró.** En el selector, cada lista lleva su cola: «VENCIDA, nadie contó», «vencida»,
+«sin empezar». Al abrirla, un aviso en rojo dice cuántos días lleva vencida, cuántos productos siguen
+pendientes y quién responde.
+
+⛔ **El instrumento casi nace ciego, y el control lo salvó.** La primera versión medía «alguien entró a
+trabajar» por la columna de la toma. Medido en prod: en La Piedad **134 de 135 tareas tenían esa columna
+llena** —de la designación, no del trabajo— y **cero capturas**. Con esa señal, el caso que el aviso existe
+para encontrar habría salido pintado como «en curso». El pulso se mide por la **captura real**.
+
+⚠️ **Lo que necesita tu «sí» antes de empujar R3.** Hay una prueba en `main`
+(`siembra.it.spec.ts`, «al vencer cancela lo que nadie contó») que afirma, punto por punto, la regla que
+acabás de derogar con DS23. Corrida contra base real hoy, falla así: *«esperaba terminada, vino abierta con 80
+vivas»* — es decir, **falla porque DS23 funciona**. La ley 16 dice que la sesión que implementa no cambia una
+prueba que ya existía sin pedirlo, así que **quedó intacta y en rojo**. Decime si la actualizo a la regla
+nueva y R3 queda en verde.
+
+
+⛔ **La advertencia, firmada por Edgar (27-dic).** El método pide para lo grande una semana sin alcance nuevo y un
+simulacro con gente aprobado dos días antes (A.5). **8 Esquinas no da ese tiempo**: la gente cuenta diferencias el
+28-dic en la mañana. Edgar eligió **partir**: entra sólo R1, sin el aviso en vivo de R2. **Lo que eso significa, dicho
+y no escondido:** dos personas pueden caminar al mismo producto y la segunda se entera al llegar, con un mensaje claro
+y sin perder su trabajo. Con 241 productos entre 15 personas es poco probable, pero **no está ensayado**. R2 a R5
+quedan escritas aquí para que no se olviden; no son deuda anónima.
+
+**⭐ La tienda vende mientras se recuenta, y eso ya está resuelto — con un hueco de diez minutos** (Edgar, 27-dic:
+*«la tienda estará abierta y se venderá productos, esto se tiene que descontar de la existencia teórica para que no
+genere un problema»*). Medido el 27-dic:
+
+- El recuento **no se compara contra el teórico del inventario**, sino contra lo que Kepler tiene **en el instante de
+  contar**: `keplerAhora` (`seguimiento.service.ts:340`) lee `analytics.v_inventory_count_book`, que es
+  `kepler_ods.kdil` **vivo** (`sum(c4 + c8 - c9)`), no una foto congelada. Cada parada guarda ese valor y su hora en
+  `book_qty` y `book_read_at` (DS18: Kepler se lee en la última parada). La rectificación es
+  `recuento − Kepler al recontar`. **Si la tienda vendió 3 piezas, Kepler ya bajó 3 y el producto cuadra.**
+- **Las ventas sí llegan**: hoy, con el inventario en curso, **798 de los 8,638 renglones de existencia de la
+  sucursal 03 se movieron** (457 se habían movido ayer). La tienda opera y Kepler lo registra.
+- ⚠️ **El hueco: hasta diez minutos.** `kepler_ods._sync_status` dice que `kdil` se empuja cada ~10 min (último push
+  medido: hace 10 min). Una venta de hace cinco minutos todavía no está en el ODS, así que quien recuente ese producto
+  justo entonces verá un **faltante que no existe**. Pega sobre todo en lo que más se vende, que es justo lo que
+  Prevención mira con lupa.
+- **Quién lo absorbe hoy:** el teléfono es ciego a propósito y no decide nada; **la rectificación la decide
+  Prevención**, que ve el recuento, lo que Kepler tenía y a qué hora. Lo que falta para cerrar el hueco del todo es que
+  la ficha muestre **cuánto se movió Kepler entre el conteo y la rectificación** — ya declarado como pendiente en
+  `[ICR.SEG.14]`. Va en **R5**, no en R1.
+
+**Lo que no se repite del conteo** (medido por la sesión del 13+13, 8 Esquinas): las 69 capturas que se perdieron
+**no fue por falta de red** —fueron códigos de varios productos, gente quitada a media tarea y lugares que cambiaron de
+dueño—, y 3,701 de 3,967 rechazos del día fueron un reenvío automático cada 30 s, o sea ruido. De ahí la regla de Edgar
+del 27-dic que gobierna R4: **todo llega al servidor aunque no se pueda aplicar; nada se queda en el teléfono**.
+
 ---
 
 ## 0. La conclusión, antes de los detalles

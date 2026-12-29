@@ -217,6 +217,22 @@ equivocada. **No usar esta prueba para "corregir" unidades.**
 
 ---
 
+### 7.1 Qué tipo de número lleva cada unidad (`[ICR.UM.1]`, 2026-12-27)
+
+La tabla vive en un solo lugar, `UNIDADES_DE_MEDIDA` de `libs/contracts/src/http/quantity-unit.contract.ts`; la leen el
+servidor y las pantallas del inventario. **Cambiar el tipo de una unidad es cambiar su renglón ahí.**
+
+| Unidad | Tipo | Se ofrece para contar |
+|---|---|---|
+| Pieza, paquete, caja, cubeta | entero | sí |
+| Kilo | decimal, hasta 3 (gramos) | sí |
+| Bulto | entero: bultos cerrados, y lo abierto en kilos | sí |
+| Servicio (`SER`) e `IND` | entero | no |
+
+Una unidad que no está en la tabla se cuenta entera. Los gramajes (`500`, `250`, `2KG`) son bolsas: enteros, regla 6.
+
+---
+
 ## 8. Defectos concretos, accionables
 
 | # | Defecto | Tamaño | Dueño |

@@ -34,6 +34,22 @@ export interface PresaleKeplerTicketLine {
   amount_with_taxes: number;
 }
 
+/** `[MCP.89]` Un registro del cliente en Kepler, con lo que lo distingue de otro con el mismo nombre. */
+export interface PresaleKeplerCustomerRecord {
+  /** La clave en Kepler. */
+  code: string;
+  name: string;
+  phone: string | null;
+  /** `[MCP.89]` Su RFC en Kepler, sólo si es propio. '' = no tiene (genérico, vacío o mal capturado). Ausente = no se pudo leer. */
+  rfc?: string;
+  /** null = no se pudo leer o no lo tiene. */
+  address: string | null;
+  /** `YYYY-MM-DD` de su última compra en los últimos 60 días. null = ninguna, o no se pudo leer. */
+  last_purchase: string | null;
+  /** Es el registro con el que se levantó el pedido. */
+  from_order: boolean;
+}
+
 /** Lo que la cajera ve antes de tocar «Cobrar en Kepler»: si se puede, por qué no, y qué se va a escribir. */
 export interface PresaleKeplerTicketPreview {
   order_id: string;
@@ -54,6 +70,11 @@ export interface PresaleKeplerTicketPreview {
    * «Ligar el ticket», que usa el mismo `POST`: liga ése y no escribe otro. Opcional: un servidor anterior no lo manda.
    */
   ticket_to_link?: string | null;
+  /**
+   * `[MCP.89]` El cliente tiene más de un registro en el Kepler de la sucursal: la cajera elige a cuál se carga. Ausente o vacío =
+   * tiene uno solo. El primero es el del pedido.
+   */
+  customer_records?: PresaleKeplerCustomerRecord[];
   lines: PresaleKeplerTicketLine[];
   /** Total del ticket, con impuestos (la suma de los renglones). */
   total_with_taxes: number;
@@ -70,6 +91,8 @@ export interface PresaleKeplerTicketRequest {
    * ticket que Kepler ya tiene no lo pide.
    */
   payment_method?: PresaleKeplerPaymentMethod;
+  /** `[MCP.89]` El registro (`customer_records[].code`) al que se carga. Obligatorio si el cliente tiene más de uno. */
+  customer_code?: string;
 }
 
 /**
@@ -90,6 +113,9 @@ export type PresaleKeplerTicketResponse =
     /** La factura no fiscal (`UD1201-…`). */
     invoice: string;
     total_with_taxes: number;
+    /** `[MCP.88]` IVA e IEPS incluidos en el total, tal como quedaron en el ticket. Opcionales: un servidor anterior no los manda. */
+    vat_total?: number;
+    excise_total?: number;
     /** La póliza de diario y su tabla del mes. */
     journal_entry: number;
     journal_table: string;

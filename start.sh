@@ -42,9 +42,28 @@ fi
 # trabajo real sea chico. Al capar el heap, Node recolecta al acercarse al techo
 # en vez de acumular. 1024MB deja margen para PDFs (puppeteer/chromium corre en
 # proceso aparte), analytics y embeddings; bajar a 768 si se mantiene estable.
-# Override vía NODE_MAX_OLD_SPACE_MB en Railway sin tocar la imagen.
-export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=${NODE_MAX_OLD_SPACE_MB:-1024}"
+# Override vía NODE_MAX_OLD_SPACE_MB sin tocar la imagen. ⛔ ÉSA es la variable, NO
+# NODE_OPTIONS: antes esta línea anexaba su `--max-old-space-size` al final de lo que
+# viniera, y como Node obedece al ÚLTIMO, un valor puesto en NODE_OPTIONS desde el
+# manifiesto quedaba INERTE y en silencio. *Cifra: el 28-dic-2026 se perdió una hora
+# de un incidente de producción persiguiendo ese número; el arranque decía
+# `NODE_OPTIONS=--max-old-space-size=2048 --max-old-space-size=1024` y mandaba el 1024.*
+# Ahora el que ya venía GANA, y el choque se grita en vez de resolverse callado.
+case " ${NODE_OPTIONS:-} " in
+  *" --max-old-space-size="*|*"--max-old-space-size="*)
+    echo "[start] ⚠️  NODE_OPTIONS ya trae --max-old-space-size: se RESPETA el que vino."
+    if [ -n "${NODE_MAX_OLD_SPACE_MB:-}" ]; then
+      echo "[start] ⚠️  NODE_MAX_OLD_SPACE_MB=${NODE_MAX_OLD_SPACE_MB} se IGNORA. Poné uno solo de los dos."
+    fi
+    ;;
+  *)
+    export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=${NODE_MAX_OLD_SPACE_MB:-1024}"
+    ;;
+esac
 echo "[start] NODE_OPTIONS=${NODE_OPTIONS}"
+# El techo del heap NO es el techo del contenedor: lo de afuera del heap (buffers de
+# sockets, código nativo) no lo acota nadie. En esta API eso pesa más que el heap.
+echo "[start] recordá: --max-old-space-size acota el HEAP, no el RSS del contenedor."
 
 echo "[start] Starting NestJS API on port ${API_PORT}..."
 NODE_ENV=production node dist/apps/api/main.js &

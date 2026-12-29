@@ -4,6 +4,7 @@ import {
   DINERO_DEL_PLAN,
   pesosACentavos,
   type AcuerdoLigadoAlPlan,
+  type AcuerdoSinRenglonDelAnio,
   type AjusteAgregado,
   type ApoyoRenglonPlan,
   type AvancePlanProveedor,
@@ -48,6 +49,7 @@ import {
 } from './supplier-plans.reglas';
 import { calcularAvance, sumarAvances, type AcuerdoParaAvance, type AvancePlan, type Cifras, type RenglonParaAvance, type TotalesDelAnio } from './supplier-plans.avance';
 import { revisarSubidaEvidencia } from './supplier-plans.evidencia';
+import { tomarCandadosDelPlan } from './supplier-plans.candado';
 
 /**
  * `[PAM.1.7]` R1.3 · C2a — El plan del proveedor: abrirlo, capturar sus renglones, comprometerlo, ajustarlo, cerrarlo
@@ -237,7 +239,10 @@ export class SupplierPlansService {
         .whereNull('p.deleted_at')
         .whereNull('a.deleted_at')) as Array<{ id: string; supplier_plan_line_id: string; status: AgreementStatus; monto: unknown; plan_id: string }>;
 
-      const sinRenglon = await this.contarSinRenglon(trx, anio, null);
+      // [PAM.1.7] C3: la cifra «acuerdos del plan sin renglón» se abre a sus acuerdos (la lista y el conteo salen del
+      // mismo filtro). A quien sólo ve Acuerdos, el conteo: la lista de acuerdos es de quien gestiona (D40).
+      const listaSinRenglon = verMontos ? await this.acuerdosSinRenglonDelAnio(trx, anio) : null;
+      const sinRenglon = listaSinRenglon ? listaSinRenglon.length : await this.contarSinRenglon(trx, anio, null);
 
       const renglonesDe = agrupar(renglones, (r) => r.plan_id);
       const acuerdosDe = agrupar(acuerdos, (a) => a.plan_id);
@@ -254,6 +259,7 @@ export class SupplierPlansService {
         money: verMontos ? DINERO_DEL_PLAN : null,
         totals: totalesDelAnio(sumarAvances(avances), verMontos),
         agreements_without_line: sinRenglon,
+        agreements_without_line_list: listaSinRenglon,
         plans: planes.map((p, i) => ({
           id: String(p['id']),
           supplier: { id: String(p['supplier_id']), code: String(p['supplier_code']), name: String(p['supplier_name']) },
@@ -736,8 +742,7 @@ export class SupplierPlansService {
    * plan todavía no exista, y lo toma también la liga del acuerdo.
    */
   private async candado(trx: Knex.Transaction, proveedor: string, anio: number): Promise<void> {
-    const tenantId = this.tenantCtx.requireTenantId();
-    await trx.raw('SELECT pg_advisory_xact_lock(hashtextextended(?, 0))', [`mkt_supplier_plan:${tenantId}:${proveedor}:${anio}`]);
+    await tomarCandadosDelPlan(trx, this.tenantCtx.requireTenantId(), [{ proveedor, anio }]);
   }
 
   private async leerPlan(trx: Knex.Transaction, id: string, bloquear = false): Promise<PlanFila> {
@@ -775,16 +780,56 @@ export class SupplierPlansService {
     };
   }
 
-  /** Los acuerdos que nacen del plan, de ese año, y todavía no tienen renglón (cancelados y descartados no cuentan). */
+  /**
+   * Los acuerdos que nacen del plan, de ese año, y todavía no tienen renglón (cancelados y descartados no cuentan). Un
+   * solo filtro para el conteo y para la lista de la bandeja.
+   */
+  private consultaSinRenglon(trx: Knex.Transaction, anio: number, proveedor: string | null): Knex.QueryBuilder {
+    let q = trx(`${ACUERDO} as a`)
+      .where('a.origin', 'plan_proveedor')
+      .whereNull('a.supplier_plan_line_id')
+      .whereNot('a.status', 'cancelado')
+      .whereNull('a.deleted_at')
+      .whereRaw('commercial.mkt_plan_year(a.vigencia_desde) = ?', [anio]);
+    if (proveedor) q = q.where('a.supplier_id', proveedor);
+    return q;
+  }
+
   private async contarSinRenglon(trx: Knex.Transaction, anio: number, proveedor: string | null): Promise<number> {
-    let q = trx(ACUERDO)
-      .where('origin', 'plan_proveedor')
-      .whereNull('supplier_plan_line_id')
-      .whereNot('status', 'cancelado')
-      .whereNull('deleted_at')
-      .whereRaw('commercial.mkt_plan_year(vigencia_desde) = ?', [anio]);
-    if (proveedor) q = q.where('supplier_id', proveedor);
-    return this.contar(q);
+    return this.contar(this.consultaSinRenglon(trx, anio, proveedor));
+  }
+
+  /**
+   * `[PAM.1.7]` C3 — Los acuerdos del plan sin renglón de un año, con su proveedor y el plan vigente de ese proveedor si
+   * tiene uno (para llevar a ligarlos). Un acuerdo sin proveedor del catálogo (capturado antes de D50) trae el nombre
+   * que se escribió y ningún plan.
+   */
+  private async acuerdosSinRenglonDelAnio(trx: Knex.Transaction, anio: number): Promise<AcuerdoSinRenglonDelAnio[]> {
+    const filas = (await this.consultaSinRenglon(trx, anio, null)
+      .leftJoin('catalog.suppliers as s', function (this: Knex.JoinClause) {
+        this.on('s.tenant_id', 'a.tenant_id').andOn('s.id', 'a.supplier_id');
+      })
+      .leftJoin(`${PLAN} as p`, function (this: Knex.JoinClause) {
+        this.on('p.tenant_id', 'a.tenant_id')
+          .andOn('p.supplier_id', 'a.supplier_id')
+          .andOnVal('p.plan_year', '=', anio)
+          .andOnVal('p.status', '<>', 'cancelado')
+          .andOnNull('p.deleted_at');
+      })
+      .select('a.id', 'a.folio', 'a.status', fechaSql(trx, 'a.vigencia_desde', 'vigencia_desde'), 'a.mecanica', 'a.monto',
+        'a.supplier_id', 'a.proveedor', 's.name as supplier_name', 'p.id as plan_id')
+      .orderBy([{ column: 'a.vigencia_desde' }, { column: 'a.id' }])) as Array<Record<string, unknown>>;
+    return filas.map((a) => ({
+      id: String(a['id']),
+      folio: textoONulo(a['folio']),
+      status: String(a['status']),
+      vigencia_desde: textoONulo(a['vigencia_desde']),
+      mecanica: textoONulo(a['mecanica']),
+      amount_cents: a['monto'] === null || a['monto'] === undefined ? null : centavos(a['monto']),
+      supplier_id: textoONulo(a['supplier_id']),
+      supplier_name: String(a['supplier_name'] ?? a['proveedor'] ?? ''),
+      plan_id: textoONulo(a['plan_id']),
+    }));
   }
 
   private async contar(q: Knex.QueryBuilder): Promise<number> {

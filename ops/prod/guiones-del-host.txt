@@ -22,6 +22,9 @@
 auto-deploy.sh              auto
 aplicar-k3s-prod.sh         auto
 compuerta-ci.sh             auto
+compuerta-conteo.sh         auto
+avisa-pod-muerto.sh        auto
+test-avisa-pod-muerto.sh   auto
 compuerta-migraciones.sh    auto
 clasificar-migraciones.awk  auto
 soltar.sh                   auto

@@ -22,7 +22,7 @@ export const PAPEL_DEL_COBRO: Pick<OpcionesTicket, 'mostrador' | 'cajaArriba'> =
  * precios ya los incluyen. La reimpresión (`TicketDelPedidoComponent`) sí los trae.
  */
 export function ticketDeLoCobrado(
-  p: PresaleKeplerTicketPreview, r: PresaleKeplerTicketResponse, cliente: string, hoy: string,
+  p: PresaleKeplerTicketPreview, r: PresaleKeplerTicketResponse, cliente: string, hoy: string, medio: string | null = null,
 ): TicketVenta | null {
   if (r.status !== 'escrito') return null;
   const total = centavos(r.total_with_taxes);
@@ -45,16 +45,19 @@ export function ticketDeLoCobrado(
     };
   });
   const t = total / 100;
+  // [MCP.88] Los impuestos que quedaron en Kepler. Un servidor anterior no los manda: null, no cero.
+  const conImpuestos = r.vat_total != null && r.excise_total != null;
   return {
     id: r.folio_digital, origen: 'suite', origen_label: 'Ticket de venta', doc_label: null,
     sucursal: p.branch, sucursal_nombre: p.branch ? warehouseName(p.branch) : null, caja: p.register, folio: r.folio_digital,
     fecha: hoy, hora: null, hora_motivo: null, cliente_nombre: cliente.trim() || null, cliente_rfc: null,
     atendio: null, atendio_rol: null, impuestos_incluidos: true, marca: 'TICKET DE VENTA',
     pie: `Pedido ${p.order_code}. Los precios ya incluyen impuestos.`,
+    ...(medio ? { pagos: [{ forma: medio, importe: t, referencia: null, cambio: 0 }] } : {}),
     lineas,
     cascada: {
       importe_lista: 0, descuento_precio: 0, subtotal: t, descuento_documento: 0, descuento_documento_pct_erp: null,
-      iva: null, ieps: null, total: t, descuento_total: 0, descuento_total_pct: 0, lineas_con_lista: 0, lineas_sin_lista: lineas.length,
+      iva: conImpuestos ? r.vat_total ?? null : null, ieps: conImpuestos ? r.excise_total ?? null : null, total: t, descuento_total: 0, descuento_total_pct: 0, lineas_con_lista: 0, lineas_sin_lista: lineas.length,
       impuesto_desglosado: false, iva_lineas: 0, ieps_lineas: 0, importe_neto: null,
       desglose_total: { lista: null, descuento: 0, con_descuento: t, sin_impuestos: null, iva: null, ieps: null, neto: t },
     },
