@@ -1,0 +1,76 @@
+apply plugin: 'com.android.application'
+
+// [RD.CAJA.9] La versión y la llave las pone el CI. Sin la llave no hay app definitiva: sólo la de prueba, que es OTRA app
+// (`com.megadulces.ruta.prueba`). Así una prueba nunca se instala encima de la buena ni obliga a borrarla con ventas adentro.
+def llave = System.getenv('RUTA_LLAVE_ARCHIVO')
+
+android {
+    namespace = "com.megadulces.ruta"
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.megadulces.ruta"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode((System.getenv('RUTA_VERSION') ?: '1').toInteger())
+        versionName "1.0." + (System.getenv('RUTA_VERSION') ?: 'local')
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    signingConfigs {
+        definitiva {
+            if (llave) {
+                storeFile file(llave)
+                storePassword System.getenv('RUTA_LLAVE_CLAVE')
+                keyAlias 'ruta'
+                keyPassword System.getenv('RUTA_LLAVE_CLAVE')
+            }
+        }
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix '.prueba'
+            resValue 'string', 'app_name', 'Ruta PRUEBA'
+            resValue 'string', 'title_activity_main', 'Ruta PRUEBA'
+        }
+        release {
+            if (llave) signingConfig signingConfigs.definitiva
+            resValue 'string', 'app_name', 'Ruta Directa'
+            resValue 'string', 'title_activity_main', 'Ruta Directa'
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

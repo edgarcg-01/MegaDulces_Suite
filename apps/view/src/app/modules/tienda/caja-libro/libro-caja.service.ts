@@ -16,6 +16,10 @@ import { siguienteNombreDeCaja } from './aviso-libro';
 import { sha256Hex } from './huella';
 import { LibroCaja, type Acto, type DestinoEvento, type IdentidadCaja, type ResultadoSubida } from './libro-caja';
 import type { TurnoDelLibro } from './turno-del-libro';
+import { candadoDelNavegador, esConsecutivoTomado } from '@megadulces/ui-web/caja';
+
+// [RD.CAJA.2] Viven en la biblioteca común: la caja de ruta usa el mismo candado.
+export { candadoDelNavegador, esConsecutivoTomado };
 
 export interface ResumenLibro {
   identidad: IdentidadCaja | null;
@@ -44,26 +48,6 @@ export function causaSinRespuesta(e: unknown, enLinea: boolean = globalThis.navi
 }
 
 const CADA_MS = 30_000;
-
-/**
- * Exclusión mutua entre pestañas. Web Locks sólo existe en un contexto seguro: en `http://` (el nodo de la LAN) cae a
- * un candado de esta pestaña, y la otra capa —el almacén rechaza un consecutivo repetido— frena el doble entre dos.
- */
-export function candadoDelNavegador(locks: LockManager | undefined = globalThis.navigator?.locks) {
-  let cola: Promise<unknown> = Promise.resolve();
-  return <T>(nombre: string, fn: () => Promise<T>): Promise<T> => {
-    if (locks?.request) return locks.request(nombre, { mode: 'exclusive' }, fn) as Promise<T>;
-    const corre = cola.then(fn, fn);
-    cola = corre.catch(() => undefined);
-    return corre;
-  };
-}
-
-/** ¿Falló porque otra pestaña ya escribió ese consecutivo? Entonces se vuelve a armar con el último nuevo. */
-export function esConsecutivoTomado(e: unknown): boolean {
-  const n = (e as { name?: string; inner?: { name?: string } })?.name;
-  return n === 'ConstraintError' || (e as { inner?: { name?: string } })?.inner?.name === 'ConstraintError';
-}
 
 @Injectable({ providedIn: 'root' })
 export class LibroCajaService {

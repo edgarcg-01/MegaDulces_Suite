@@ -1,7 +1,7 @@
 {
   "check-base-image-tags.js": {
     "nombre": "base-tags",
-    "ms": 177,
+    "ms": 216,
     "claves": [
       "ops|.backup",
       "ops|.caddy",
@@ -13,13 +13,13 @@
   },
   "check-basura.js": {
     "nombre": "basura",
-    "ms": 172,
+    "ms": 182,
     "siempre": true,
     "porque": "lanza procesos o usa glob (git ls-files -z)"
   },
   "check-branch-catalog.js": {
     "nombre": "sucursales",
-    "ms": 2028,
+    "ms": 2756,
     "claves": [
       "apps|.js",
       "apps|.ts",
@@ -36,7 +36,7 @@
   },
   "check-busqueda.js": {
     "nombre": "búsqueda",
-    "ms": 561,
+    "ms": 586,
     "claves": [
       "apps|.ts",
       "scripts|.json"
@@ -44,7 +44,7 @@
   },
   "check-caja-sin-control.js": {
     "nombre": "caja-control",
-    "ms": 1334,
+    "ms": 1705,
     "claves": [
       "apps|.ts",
       "libs|.ts"
@@ -52,7 +52,7 @@
   },
   "check-cantidad-con-unidad.js": {
     "nombre": "cantidad con unidad",
-    "ms": 718,
+    "ms": 769,
     "claves": [
       "apps|.ts",
       "scripts|.json"
@@ -60,13 +60,13 @@
   },
   "check-caos-sin-orden.js": {
     "nombre": "caos-sin-orden",
-    "ms": 139,
+    "ms": 228,
     "siempre": true,
     "porque": "no leyó ningún archivo revisable"
   },
   "check-cascada.js": {
     "nombre": "cascada",
-    "ms": 1481,
+    "ms": 1977,
     "claves": [
       "apps|.css",
       "apps|.html",
@@ -78,7 +78,7 @@
   },
   "check-cifra-recorrible.js": {
     "nombre": "cifra recorrible",
-    "ms": 1318,
+    "ms": 1462,
     "claves": [
       "apps|.ts",
       "scripts|.json"
@@ -87,11 +87,11 @@
   "check-css-tokens.js": {
     "nombre": "tokens CSS",
     "ambito": "^(apps|libs)/.*\\.(ts|css|scss|html)$",
-    "ms": 477
+    "ms": 526
   },
   "check-dedup-por-llave.js": {
     "nombre": "dedup-llave",
-    "ms": 2836,
+    "ms": 3601,
     "claves": [
       "apps|.js",
       "apps|.ts",
@@ -104,11 +104,11 @@
   "check-dense-tables.js": {
     "nombre": "tablas densas",
     "ambito": "^(apps|libs)/.*\\.(ts|css|scss|html)$",
-    "ms": 375
+    "ms": 404
   },
   "check-docker-context.js": {
     "nombre": "docker-ctx",
-    "ms": 540,
+    "ms": 546,
     "claves": [
       "apps|.js",
       "apps|.ts",
@@ -122,7 +122,7 @@
   },
   "check-estilos.js": {
     "nombre": "estilos",
-    "ms": 9709,
+    "ms": 11100,
     "claves": [
       "apps|.css",
       "apps|.ts",
@@ -132,19 +132,23 @@
   },
   "check-gasto-sin-caja.js": {
     "nombre": "gasto-sin-caja",
-    "ms": 145,
+    "ms": 197,
     "siempre": true,
     "porque": "no leyó ningún archivo revisable"
   },
   "check-guardia-base-real.js": {
     "nombre": "guardia-base-real",
-    "ms": 351,
-    "siempre": true,
-    "porque": "ámbito sin medir: se declara siempre (corre en todo push) hasta que --escribir la mida"
+    "ms": 889,
+    "claves": [
+      "apps|.ts",
+      "libs|.ts",
+      "scripts|.js",
+      "scripts|.json"
+    ]
   },
   "check-guiones-host.js": {
     "nombre": "guiones-host",
-    "ms": 155,
+    "ms": 237,
     "claves": [
       "ops|.auto-deploy",
       "ops|.awk",
@@ -166,11 +170,11 @@
   "check-import-colgado.js": {
     "nombre": "import-colgado",
     "ambito": "\\.(ts|tsx|js|mjs|cjs)$",
-    "ms": 731
+    "ms": 1027
   },
   "check-importer-sin-agenda.js": {
     "nombre": "imp-agenda",
-    "ms": 351,
+    "ms": 619,
     "claves": [
       "database|.cmd",
       "database|.js",
@@ -204,7 +208,7 @@
   },
   "check-k3s-manifests.js": {
     "nombre": "k3s",
-    "ms": 360,
+    "ms": 396,
     "claves": [
       "ops|.sh",
       "ops|.yaml",
@@ -213,7 +217,7 @@
   },
   "check-kdm5-vigente.js": {
     "nombre": "kdm5-vigente",
-    "ms": 1866,
+    "ms": 6211,
     "claves": [
       "apps|.js",
       "apps|.ts",
@@ -224,7 +228,7 @@
   },
   "check-keyboard-nav.js": {
     "nombre": "teclado",
-    "ms": 442,
+    "ms": 544,
     "claves": [
       "apps|.ts",
       "scripts|.json"
@@ -233,11 +237,11 @@
   "check-migration-collisions.js": {
     "nombre": "mig-colisiones",
     "ambito": "^database/migrations-newdb/",
-    "ms": 419
+    "ms": 490
   },
   "check-monto-con-base.js": {
     "nombre": "monto con base",
-    "ms": 639,
+    "ms": 666,
     "claves": [
       "apps|.ts",
       "scripts|.json"
@@ -245,7 +249,7 @@
   },
   "check-motion.js": {
     "nombre": "motion",
-    "ms": 1360,
+    "ms": 1741,
     "claves": [
       "apps|.css",
       "apps|.html",
@@ -256,17 +260,23 @@
   },
   "check-no-emoji-ui.js": {
     "nombre": "sin emojis",
-    "ms": 1007,
+    "ms": 1235,
     "claves": [
+      "apps|.bat",
       "apps|.conf",
       "apps|.css",
+      "apps|.gradle",
       "apps|.hbs",
       "apps|.html",
       "apps|.ico",
+      "apps|.jar",
+      "apps|.java",
       "apps|.js",
       "apps|.json",
       "apps|.md",
       "apps|.png",
+      "apps|.pro",
+      "apps|.properties",
       "apps|.scss",
       "apps|.sh",
       "apps|.svg",
@@ -274,12 +284,13 @@
       "apps|.txt",
       "apps|.webmanifest",
       "apps|.webp",
-      "apps|.woff2"
+      "apps|.woff2",
+      "apps|.xml"
     ]
   },
   "check-nomina-repo.js": {
     "nombre": "nomina-repo",
-    "ms": 1364,
+    "ms": 1623,
     "claves": [
       "apps|.ts",
       "libs|.ts"
@@ -287,7 +298,7 @@
   },
   "check-norma-fiscal.js": {
     "nombre": "norma fiscal",
-    "ms": 2126,
+    "ms": 2410,
     "claves": [
       "apps|.js",
       "apps|.ts",
@@ -299,7 +310,7 @@
   },
   "check-pantalla.js": {
     "nombre": "pantalla",
-    "ms": 801,
+    "ms": 2300,
     "claves": [
       "apps|.ts",
       "scripts|.json"
@@ -307,7 +318,7 @@
   },
   "check-primeng-api.js": {
     "nombre": "primeng",
-    "ms": 2231,
+    "ms": 5269,
     "claves": [
       "apps|.html",
       "apps|.ts",
@@ -316,7 +327,7 @@
   },
   "check-recorte-sin-control.js": {
     "nombre": "recorte-sin-control",
-    "ms": 986,
+    "ms": 1161,
     "claves": [
       "apps|.ts",
       "libs|.ts",
@@ -326,13 +337,13 @@
   },
   "check-reposicion-por-caja.js": {
     "nombre": "repo-x-caja",
-    "ms": 148,
+    "ms": 195,
     "siempre": true,
     "porque": "no leyó ningún archivo revisable"
   },
   "check-service-desk-confidential-reads.js": {
     "nombre": "sd-confid",
-    "ms": 1027,
+    "ms": 1499,
     "claves": [
       "apps|.js",
       "apps|.ts",
@@ -342,7 +353,7 @@
   },
   "check-set-bind-param.js": {
     "nombre": "set-bind",
-    "ms": 2960,
+    "ms": 3685,
     "claves": [
       "apps|.js",
       "apps|.ts",
@@ -356,14 +367,14 @@
   },
   "check-sidebar-tabs.js": {
     "nombre": "sidebar-tabs",
-    "ms": 5702,
+    "ms": 6772,
     "claves": [
       "apps|.ts"
     ]
   },
   "check-signal-reactivity.js": {
     "nombre": "reactividad",
-    "ms": 2569,
+    "ms": 5467,
     "claves": [
       "apps|.html",
       "apps|.ts",
@@ -373,14 +384,14 @@
   },
   "check-spec-vivo.js": {
     "nombre": "spec-vivo",
-    "ms": 530,
+    "ms": 658,
     "claves": [
       "libs|.ts"
     ]
   },
   "check-sql-backticks.js": {
     "nombre": "sql-backticks",
-    "ms": 2271,
+    "ms": 9263,
     "claves": [
       "apps|.js",
       "apps|.ts",
@@ -395,14 +406,14 @@
   },
   "check-template-literals.js": {
     "nombre": "templates",
-    "ms": 8670,
+    "ms": 7621,
     "claves": [
       "apps|.ts"
     ]
   },
   "check-texto-pantalla.js": {
     "nombre": "texto de pantalla",
-    "ms": 5131,
+    "ms": 5458,
     "claves": [
       "apps|.html",
       "apps|.ts",
@@ -411,7 +422,7 @@
   },
   "check-throttle-names.js": {
     "nombre": "throttle",
-    "ms": 1205,
+    "ms": 5248,
     "claves": [
       "apps|.ts",
       "libs|.ts"
@@ -419,7 +430,7 @@
   },
   "check-track-llave.js": {
     "nombre": "track",
-    "ms": 2629,
+    "ms": 5179,
     "claves": [
       "apps|.html",
       "apps|.ts",
@@ -428,20 +439,20 @@
   },
   "check-ts7-paths.js": {
     "nombre": "ts7-paths",
-    "ms": 113,
+    "ms": 175,
     "siempre": true,
     "porque": "no leyó ningún archivo revisable"
   },
   "check-vigilancia.js": {
     "nombre": "vigilancia",
-    "ms": 118,
+    "ms": 156,
     "claves": [
       "database|.js"
     ]
   },
   "check-voseo.js": {
     "nombre": "voseo",
-    "ms": 3552,
+    "ms": 4044,
     "claves": [
       "apps|.html",
       "apps|.ts",
@@ -452,7 +463,7 @@
   },
   "check-zona-angular.js": {
     "nombre": "zona-angular",
-    "ms": 1933,
+    "ms": 2400,
     "claves": [
       "apps|.html",
       "apps|.ts",
@@ -462,6 +473,6 @@
   "lint-boundary-gate.js": {
     "nombre": "boundary",
     "ambito": "^(libs|apps)/.*\\.(controller|service)\\.ts$",
-    "ms": 14939
+    "ms": 13336
   }
 }
