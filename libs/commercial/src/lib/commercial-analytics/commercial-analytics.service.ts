@@ -4,6 +4,7 @@ import { FRESHNESS_UNKNOWN, Freshness, composeFreshness, evalInput, laneAt, step
 // Estas tres pantallas tenían `analytics.v_unit_truth` clavada a mano con la MV poblada al lado.
 import { unitTruth } from '../shared/unit-truth';
 import { loadSelloutChannelMap, type SelloutChannelMap } from './sellout-channel-map';
+import { revisaRangoDeSalidas } from '@megadulces/contracts';
 import { EXISTENCIA_ODS_SQL, existenciaOds } from '../commercial-inventory/stock-state';
 import type { MaterializedProvenance } from '@megadulces/platform-core';
 // `[GZ.3b]` El alcance por sucursal de Gastos. Vive en `platform-core` y no acá porque lo
@@ -7449,6 +7450,10 @@ export class CommercialAnalyticsService {
       if (!this.isIsoDate(q.from!) || !this.isIsoDate(q.to!)) throw new BadRequestException('from/to inválido (ISO 8601)');
       from = q.from!; toIncl = q.to!;
       if (from > toIncl) throw new BadRequestException('from > to');
+      // [SAL] El rango no tenía tope, y una sola petición hizo crecer el proceso 463 MB
+      // (29-dic, medido). El porqué, la cifra y de dónde sale el número: `tope-del-rango-de-salidas.ts`.
+      const rangoExcedido = revisaRangoDeSalidas(from, toIncl);
+      if (rangoExcedido) throw new BadRequestException(rangoExcedido);
     } else {
       year = Number(q.year) || new Date().getFullYear();
       if (year < 2020 || year > 2100) throw new BadRequestException('year inválido');
