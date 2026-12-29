@@ -51,9 +51,11 @@ suite('[MCP.90] el renglón sin unidad se pesa si Kepler lo vende por kilo (Post
       tenant_id: M, username: 'mcp90it_sin_unidad', nombre: 'MCP90IT', password_hash: 'x', role_name: 'admin', route_id: ruta.id,
     }).returning('id');
     const usuario = u.id as string;
-    const [w] = await trx('commercial.warehouses').insert({ tenant_id: M, code: 'MCP90IT', name: 'MCP90IT Sucursal', kepler_code: '08' }).returning('id');
+    // `kepler_code` es único: si la base ya tiene el almacén de la 08, se usa ése.
+    const w = ((await trx('commercial.warehouses').where({ tenant_id: M, kepler_code: '08' }).first('id')) as { id: string } | undefined)
+      ?? (await trx('commercial.warehouses').insert({ tenant_id: M, code: 'MCP90IT', name: 'MCP90IT Sucursal', kepler_code: '08' }).returning('id'))[0];
     const [cli] = await trx('commercial.customers').insert({
-      tenant_id: M, code: 'K08-MCP90IT', name: 'MCP90IT Abarrotes', erp_customer_code: '10490', erp_source_branch: '08',
+      tenant_id: M, code: 'K08-MCP90IT', name: 'MCP90IT Abarrotes', erp_customer_code: '99090', erp_source_branch: '08',
     }).returning('id');
     const [kg] = await trx('catalog.products').insert({ tenant_id: M, brand_id: marca, nombre: 'MCP90IT ROLLO 1KG', sku: 'MCP90IT1' }).returning('id');
     const [pza] = await trx('catalog.products').insert({ tenant_id: M, brand_id: marca, nombre: 'MCP90IT LATA', sku: 'MCP90IT2' }).returning('id');
