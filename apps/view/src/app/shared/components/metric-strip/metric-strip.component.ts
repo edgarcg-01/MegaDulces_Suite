@@ -104,7 +104,7 @@ export interface MetricStripItem {
   host: { '[class.ms-sin-contenedor]': 'sinContenedor()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="ms" [class]="'ms--' + mode()" [class.ms--compact]="density() === 'compact'" role="group" [attr.aria-label]="ariaLabel() || null">
+    <div class="ms" [class]="'ms--' + mode()" [class.ms--compact]="density() === 'compact'" [class.ms--stable]="stable()" role="group" [attr.aria-label]="ariaLabel() || null">
       @if (mode() === 'composition') {
         <div class="ms-band">
           <div class="ms-bar" role="img" [attr.aria-label]="ariaLabel() || null">
@@ -343,6 +343,16 @@ export interface MetricStripItem {
       .ms-item:not(:first-child)::before { display:none; }
       .ms-item:nth-child(even)::before { display:block; }
     }
+    /* [CSU.35b] stable: columnas fijas y lugar guardado para el aviso del rótulo y dos renglones de nota. Así la tira mide lo
+       mismo con las cifras a medias que completas, y no empuja lo que tiene debajo. En celular manda la rejilla de siempre. */
+    .ms--stable .ms-sub { min-height:2lh; }
+    .ms--stable .ms-row { min-height:1.71rem; }
+    .ms--stable .ms-l { flex-wrap:wrap; row-gap:0; min-height:1.25rem; }
+    @container (min-width:35.01rem) {
+      .ms--stable { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); row-gap:var(--sp-3); }
+      .ms--stable .ms-item { justify-content:flex-start; }
+    }
+    @container (min-width:64rem) { .ms--stable { grid-template-columns:var(--ms-cols, repeat(auto-fit, minmax(12rem,1fr))); } }
     @media (prefers-reduced-motion: reduce) {
       .ms-live::after { animation:none; }
       .ms-seg, .ms-bfill { transition:none; }
@@ -380,6 +390,12 @@ export class MetricStripComponent implements AfterViewInit {
    * regla del PM manda: la información visible en todo momento.
    */
   readonly instant = input(false);
+  /**
+   * `[CSU.35b]` La tira no cambia de tamaño mientras sus cifras crecen (una pantalla que carga por partes). **Aditivo**: el default
+   * (`false`) deja el ancho de cada tarjeta a su texto. A lo ancho, el reparto de las columnas se da con la variable `--ms-cols`
+   * en el elemento; sin ella, iguales. Medido en Tickets sin factura: sin esto la tira pasaba a dos renglones y empujaba la tabla 77 px.
+   */
+  readonly stable = input(false);
   /** total para composición (default = suma de valores). */
   readonly total = input<number | null>(null);
   /**

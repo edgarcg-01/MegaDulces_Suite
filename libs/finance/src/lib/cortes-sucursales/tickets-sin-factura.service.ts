@@ -1,9 +1,10 @@
 import { BadRequestException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import type { Knex } from 'knex';
 import { ScopeService, TenantContextService, TenantKnexService, branchName, todayMx } from '@megadulces/platform-core';
-import { cuentaComoEscrita } from '@megadulces/contracts';
+import { BLOQUES_TICKETS, cuentaComoEscrita, rangoDelBloque } from '@megadulces/contracts';
 import type {
-  CortesAlcance, ConfirmarDiaSinFacturaBody, ConfirmarDiaSinFacturaDto, ConfiguracionConversionDto, DiaTicketsSinFacturaDto, EstadoConversionTicket,
+  BloqueTickets, CortesAlcance, ConfirmarDiaSinFacturaBody, ConfirmarDiaSinFacturaDto, ConfiguracionConversionDto, DiasDeBloqueDto,
+  DiasDeSucursalDto, DiaTicketsSinFacturaDto, EstadoConversionTicket,
   PolizasEscritasDto, TicketElegidoDto, TicketSinFacturaDto, TicketsSinFacturaDto, ValidacionSeleccionSinFacturaDto, ValidarSeleccionSinFacturaBody,
 } from '@megadulces/contracts';
 
@@ -13,11 +14,13 @@ import { CortesSucursalesService } from './cortes-sucursales.service';
 import type { CatalogoUD12 } from './factura-no-fiscal.armador';
 import { KeplerFacturaNoFiscalSinkAdapter, type ResultadoFacturaNoFiscal } from './kepler-factura-no-fiscal-sink.adapter';
 import {
-  DIAS_DE_GRACIA, SQL_ESTADO_EN_KEPLER, SQL_FACTURAS_DE_LOS_TICKETS, SQL_TICKETS_CON_NOMBRE_SIN_FACTURA, SQL_TICKETS_SIN_FACTURA,
-  armarTicketsSinFactura, documentoDelTicket, llaveTicket, parametrosEstadoEnKepler, parametrosFacturasDeLosTickets, parametrosTicketsSinFactura,
-  resumirTicketsSinFactura, type EstadoEnKeplerCrudo, type ReferenciaCruda, type TicketSinFactura, type TicketSinFacturaCrudo,
+  DIAS_DE_GRACIA, SQL_ESTADO_EN_KEPLER, armarTicketsSinFactura, documentoDelTicket, llaveTicket, parametrosEstadoEnKepler,
+  resumirTicketsSinFactura, type EstadoEnKeplerCrudo, type TicketSinFactura, type TicketSinFacturaCrudo,
 } from './tickets-sin-factura';
-import { armarTicketsConNombre, clienteDto, type ClienteDelTicket, type TicketConNombreCrudo } from './tickets-con-nombre';
+import { armarTicketsConNombre, clienteDto, type ClienteDelTicket } from './tickets-con-nombre';
+import {
+  TODOS_LOS_DIAS, aLoMas, contarBitacora, leerBitacoraDeLosTickets, leerTicketsPendientes, type Consulta, type RangoDeDias,
+} from './tickets-sin-factura.lectura';
 import {
   CANAL_TICKETS_SIN_FACTURA, SUCURSALES_V1, TIPO_INTERRUPTOR, TIPO_INTERRUPTOR_CON_NOMBRE, TOPE_POR_PASADA, avisoDeConfirmar,
   camposDelResultado, candidatosDeLaPasada, conEstadoEnKepler, conNombrePorDia, conRechazosCubiertos, configuracionDe, conversionDto,
@@ -30,6 +33,13 @@ type Trx = Knex | Knex.Transaction;
 /** `[CSU.46]` Un ticket leído: de CONTADO, o de un cliente con nombre con su cliente (anexo TF §8f). */
 type TicketLeido = TicketSinFactura & { cliente?: ClienteDelTicket };
 const clienteDe = (t: TicketSinFactura): ClienteDelTicket | null => (t as TicketLeido).cliente ?? null;
+/** `[CSU.35b]` Las lecturas dentro de una transacción ya abierta: en fila. */
+const consultaDe = (trx: Trx): Consulta => aLoMas(1, async (sql, parametros) => (await trx.raw(sql, parametros as never)).rows as unknown[]);
+/**
+ * `[CSU.35b]` Consultas a la vez que pide un bloque de todas las tiendas, cada una en su transacción (nunca una dentro de otra:
+ * así no se traba el pool de 10). Medido en prod el 2026-12-29, 12 aperturas: con 1, 355 ms y una sobre 500; con 2, 262 y ninguna.
+ */
+const CONSULTAS_A_LA_VEZ = 2;
 const TABLA = 'finance.ticket_invoice_kepler_writes';
 const SUCURSAL = /^\d{2}$/;
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
@@ -109,21 +119,43 @@ export class TicketsSinFacturaService {
   }
 
   /**
-   * CSU.35 de una sucursal: los tickets de CONTADO y, desde `[CSU.46]` C3, los de un cliente con nombre (la misma consulta
-   * con el filtro de cliente invertido y su cliente) si la sucursal tiene su interruptor, y UN cruce de facturas para los dos.
+   * CSU.35 de una sucursal: los tickets de CONTADO y, desde `[CSU.46]` C3, los de un cliente con nombre si la sucursal tiene
+   * su interruptor. `[CSU.35b]` Sólo los de los días pedidos.
    */
   private async leerTickets(
-    trx: Trx, sucursal: string, hoy: string, conNombreHabilitada: boolean,
+    trx: Trx, sucursal: string, hoy: string, conNombreHabilitada: boolean, rango: RangoDeDias = TODOS_LOS_DIAS,
   ): Promise<{ crudos: TicketSinFacturaCrudo[]; tickets: TicketLeido[] }> {
-    const contado = (await trx.raw(SQL_TICKETS_SIN_FACTURA, parametrosTicketsSinFactura([sucursal]))).rows as TicketSinFacturaCrudo[];
-    const conNombre = conNombreHabilitada
-      ? (await trx.raw(SQL_TICKETS_CON_NOMBRE_SIN_FACTURA, parametrosTicketsSinFactura([sucursal]))).rows as TicketConNombreCrudo[]
-      : [];
-    const crudos: TicketSinFacturaCrudo[] = [...contado, ...conNombre];
-    const refs = crudos.length
-      ? (await trx.raw(SQL_FACTURAS_DE_LOS_TICKETS, parametrosFacturasDeLosTickets([sucursal], crudos))).rows as ReferenciaCruda[]
-      : [];
-    return { crudos, tickets: [...armarTicketsSinFactura(contado, refs, hoy), ...armarTicketsConNombre(conNombre, refs, hoy)] };
+    return this.leerTicketsDe(consultaDe(trx), [sucursal], conNombreHabilitada ? [sucursal] : [], hoy, rango);
+  }
+
+  /** `[CSU.35b]` Los tickets de varias sucursales en una lectura (`conNombre` = las que ven los de un cliente con nombre). */
+  private async leerTicketsDe(
+    consulta: Consulta, sucursales: readonly string[], conNombre: readonly string[], hoy: string, rango: RangoDeDias,
+  ): Promise<{ crudos: TicketSinFacturaCrudo[]; tickets: TicketLeido[] }> {
+    const p = await leerTicketsPendientes(consulta, sucursales, conNombre, rango);
+    return {
+      crudos: [...p.contado, ...p.conNombre],
+      tickets: [...armarTicketsSinFactura(p.contado, p.facturas, hoy), ...armarTicketsConNombre(p.conNombre, p.facturas, hoy)],
+    };
+  }
+
+  /**
+   * `[CSU.35b]` De los tickets y su bitácora a los días de cada sucursal: lo mismo para una que para todas.
+   * `[CSU.46]` «Se pueden convertir» no cuenta lo que ya está en la cola: eso ya sale como «en cola» (revisión de C3).
+   * `[CSU.47]` Y de los que no se escribieron, cuántos ya cubre otra factura (no piden nada).
+   */
+  private async diasDe(
+    consulta: Consulta, tenantId: string, sucursales: readonly string[], leerTickets: () => Promise<readonly TicketLeido[]>, hoy: string, rango: RangoDeDias,
+  ): Promise<Map<string, Pick<DiasDeSucursalDto, 'por_clase' | 'dias'>>> {
+    const [tickets, conteos] = await Promise.all([leerTickets(), contarBitacora(consulta, tenantId, sucursales, rango)]);
+    const filas = await leerBitacoraDeLosTickets(consulta, tenantId, sucursales, rango, tickets);
+    const de = <T extends { sucursal: string }>(xs: readonly T[], s: string) => xs.filter((x) => x.sucursal === s);
+    return new Map(sucursales.map((s) => {
+      const [ts, fs] = [de(tickets, s), de(filas, s)];
+      const porConvertir = sinLoQueYaEstaEnLaConversion(ts, fs);
+      const r = resumirTicketsSinFactura(porConvertir, hoy);
+      return [s, { por_clase: r.por_clase, dias: conRechazosCubiertos(conNombrePorDia(diasConConversion(r.dias, de(conteos, s)), porConvertir), fs, ts) }];
+    }));
   }
 
   /**
@@ -187,6 +219,12 @@ export class TicketsSinFacturaService {
     }
   }
 
+  /** `[CSU.35b]` Las sucursales con el interruptor de los tickets con nombre (encendido o no): la `habilitada` de todas, de una vez. */
+  private async sucursalesConNombre(trx: Trx, tenantId: string): Promise<Set<string>> {
+    const r = await trx('commercial.kepler_push_switch').where({ tenant_id: tenantId, tipo: TIPO_INTERRUPTOR_CON_NOMBRE }).select('sucursal');
+    return new Set((r as { sucursal: string }[]).map((x) => x.sucursal));
+  }
+
   /**
    * Las que la Suite escribió hoy (hora de México) en esa sucursal: lo que cuenta contra el tope. `[CSU.46]` Cada tipo
    * cuenta las suyas: las de CONTADO sin cliente en la cola, las de un cliente con nombre con él.
@@ -215,36 +253,69 @@ export class TicketsSinFacturaService {
     return r ? { cargo: r.c19, ventas: r.c20, iva: r.c21, ieps: r.c22, afectaCartera: r.c7 === 'S' } : null;
   }
 
-  /** `GET finance/cortes-sucursales/tickets-sin-factura?sucursal=03` — los días de la sucursal. Sólo lee. */
-  async estado(q: { sucursal?: string }): Promise<TicketsSinFacturaDto> {
+  /** `[CSU.35b]` El bloque de días que se pide, o 400. Sin él, `null`: todos los días. */
+  private bloquePedido(bloque: string | undefined): BloqueTickets | null {
+    const b = String(bloque ?? '').trim();
+    if (!b) return null;
+    if (!(BLOQUES_TICKETS as readonly string[]).includes(b)) throw new BadRequestException(`"bloque" es ${BLOQUES_TICKETS.join(', ')}.`);
+    return b as BloqueTickets;
+  }
+
+  /**
+   * `GET finance/cortes-sucursales/tickets-sin-factura?sucursal=03&bloque=hoy` — la sucursal, su escritura y sus días. Sin
+   * `bloque`, todos los días. Sólo lee.
+   */
+  async estado(q: { sucursal?: string; bloque?: string }): Promise<TicketsSinFacturaDto> {
+    const bloque = this.bloquePedido(q.bloque);
     const { sucursal, alcance } = await this.sucursalYAlcance(q.sucursal, true);
     const tenantId = this.tenantCtx.requireTenantId();
     const hoy = todayMx();
+    const rango = bloque ? rangoDelBloque(bloque, hoy) : TODOS_LOS_DIAS;
     const t0 = Date.now();
-    const { tickets, filas, configuracion, configuracionConNombre } = await this.tk.run(tenantId, async (trx) => {
+    const r = await this.tk.run(tenantId, async (trx) => {
       const configuracionConNombre = await this.configuracionConNombre(trx, tenantId, sucursal, hoy);
-      return {
-        ...(await this.leerTickets(trx, sucursal, hoy, !!configuracionConNombre.habilitada)),
-        filas: await this.estadoEnKepler(trx, await this.bitacora(trx, tenantId, { sucursal })),
-        configuracion: await this.configuracion(trx, tenantId, sucursal, hoy),
-        configuracionConNombre,
-      };
+      const { tickets } = await this.leerTickets(trx, sucursal, hoy, !!configuracionConNombre.habilitada, rango);
+      const dias = await this.diasDe(consultaDe(trx), tenantId, [sucursal], async () => tickets, hoy, rango);
+      return { ...dias.get(sucursal), configuracion: await this.configuracion(trx, tenantId, sucursal, hoy), configuracionConNombre };
     });
-    // [CSU.46] «Se pueden convertir» no cuenta lo que ya está en la cola: eso ya sale como «en cola» (revisión de C3).
-    const porConvertir = sinLoQueYaEstaEnLaConversion(tickets, filas);
-    const r = resumirTicketsSinFactura(porConvertir, hoy);
-    this.logger.debug(`[CSU.41] tickets sin factura ${sucursal}: ${tickets.length} en ${Date.now() - t0} ms`);
+    this.logger.debug(`[CSU.35b] tickets sin factura ${sucursal} (${bloque ?? 'todo'}) en ${Date.now() - t0} ms`);
     return {
-      sucursal, nombre: branchName(sucursal), alcance, hoy, dias_de_gracia: DIAS_DE_GRACIA, configuracion,
-      configuracion_con_nombre: configuracionConNombre,
-      // [CSU.47] Y de los que no se escribieron, cuántos ya cubre otra factura (no piden nada).
-      por_clase: r.por_clase, dias: conRechazosCubiertos(conNombrePorDia(diasConConversion(r.dias, filas), porConvertir), filas, tickets),
+      sucursal, nombre: branchName(sucursal), alcance, ...(bloque ? { bloque } : {}), hoy, dias_de_gracia: DIAS_DE_GRACIA,
+      configuracion: r.configuracion, configuracion_con_nombre: r.configuracionConNombre, por_clase: r.por_clase ?? {}, dias: r.dias ?? [],
+    };
+  }
+
+  /**
+   * `[CSU.35b]` `GET …/tickets-sin-factura/dias?bloque=semana` — un bloque de días de todas las tiendas del alcance de quien
+   * pregunta, en una lectura. Sólo lee.
+   */
+  async dias(q: { bloque?: string }): Promise<DiasDeBloqueDto> {
+    const bloque = this.bloquePedido(q.bloque);
+    if (!bloque) throw new BadRequestException(`"bloque" es ${BLOQUES_TICKETS.join(', ')}.`);
+    const alcance = await this.cortes.alcance();
+    const sucursales = SUCURSALES_V1.filter((s) => alcance.todas || alcance.sucursales.some((x) => x.codigo === s));
+    const tenantId = this.tenantCtx.requireTenantId();
+    const hoy = todayMx();
+    const rango = rangoDelBloque(bloque, hoy);
+    const t0 = Date.now();
+    let dias = new Map<string, Pick<DiasDeSucursalDto, 'por_clase' | 'dias'>>();
+    if (sucursales.length) {
+      const conNombre = await this.tk.run(tenantId, (trx) => this.sucursalesConNombre(trx, tenantId));
+      const consulta = aLoMas(CONSULTAS_A_LA_VEZ, (sql, parametros) => this.tk.run(tenantId, (trx) => consultaDe(trx)(sql, parametros)));
+      const leer = async () => (await this.leerTicketsDe(consulta, sucursales, sucursales.filter((s) => conNombre.has(s)), hoy, rango)).tickets;
+      dias = await this.diasDe(consulta, tenantId, sucursales, leer, hoy, rango);
+    }
+    this.logger.debug(`[CSU.35b] tickets sin factura, todas (${bloque}) en ${Date.now() - t0} ms`);
+    return {
+      bloque, hoy,
+      sucursales: sucursales.map((s) => ({ sucursal: s, nombre: branchName(s), por_clase: dias.get(s)?.por_clase ?? {}, dias: dias.get(s)?.dias ?? [] })),
     };
   }
 
   /** Lo que se ve y se encolaría de un día: CSU.35, la simulación y la bitácora. */
   private async leerDia(trx: Trx, tenantId: string, sucursal: string, fecha: string, hoy: string, conNombreHabilitada: boolean) {
-    const { crudos, tickets } = await this.leerTickets(trx, sucursal, hoy, conNombreHabilitada);
+    // [CSU.35b] Sólo ese día: antes leía la sucursal entera, también al validar y al convertir.
+    const { crudos, tickets } = await this.leerTickets(trx, sucursal, hoy, conNombreHabilitada, { desde: fecha, hasta: fecha });
     const cat = await this.catalogo(trx, sucursal);
     const filas = await this.estadoEnKepler(trx, await this.bitacora(trx, tenantId, { sucursal, fecha }));
     const porLlave = new Map(filas.map((f) => [llaveFila(f), f]));

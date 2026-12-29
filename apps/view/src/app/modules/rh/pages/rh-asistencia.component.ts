@@ -27,7 +27,7 @@ import { RhToleranciaComponent } from './rh-tolerancia.component';
 import { RhIncidenciasComponent } from './rh-incidencias.component';
 import { RhRelojesComponent } from './rh-relojes.component';
 import { RhNombresPorConfirmarComponent } from '../components/rh-nombres-por-confirmar.component';
-import { RhAsistenciaEstado } from '../rh-asistencia.estado';
+import { RhAsistenciaEstado, diasDelRango } from '../rh-asistencia.estado';
 import { RhService, fechaCorta, rhError, sumarDias } from '../rh.service';
 import {
   GRUPOS_INCIDENCIA, type Irregularidad, columnasDelRango, cuentaIrregular, departamentoDe, diaLargo, diasPorFecha, difHorario, etiquetaParcial, firmaHoras,
@@ -637,6 +637,8 @@ export class RhAsistenciaComponent {
   readonly columnas = computed(() => {
     const e = this.est;
     if (e.modoHoy()) return columnasDelRango(e.hoy(), e.hoy(), e.hoy());
+    // `[RH.35.1]` Un rango libre pinta sus días, ni uno más (hasta hoy: lo que no ha pasado no se pide).
+    if (e.rangoLibre()) return columnasDelRango(e.rango().desde, e.rango().hasta, e.hoy());
     return columnasDelRango(e.jueves(), sumarDias(e.jueves(), 6), e.hoy());
   });
   readonly irr = computed(() => {
@@ -666,6 +668,8 @@ export class RhAsistenciaComponent {
   readonly periodoTexto = computed(() => {
     const e = this.est;
     if (e.modoHoy()) return `Hoy, ${fechaCorta(e.hoy())}`;
+    const r = e.rangoLibre() ? e.rango() : null;
+    if (r) return `Del ${fechaCorta(r.desde)} al ${fechaCorta(r.hasta)} (${diasDelRango(r.desde, r.hasta)} días)`;
     return `Semana del ${fechaCorta(e.jueves())} al ${fechaCorta(sumarDias(e.jueves(), 6))}${e.esSemanaActual() ? ', en curso' : ''}`;
   });
   readonly vacio = computed(() => !this.est.loading() && !this.est.error() && !!this.est.datos() && !this.todas().length);

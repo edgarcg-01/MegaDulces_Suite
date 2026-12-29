@@ -5,11 +5,15 @@ import {
   PARAMETROS_PROPUESTOS,
   SALDO_CERO,
   decidirAutorizacion,
+  evaluarVigente,
+  fotoDeLaBitacora,
+  fotoDelPedido,
   porCobrarKeplerSuma,
   warehouseName,
 } from '@megadulces/contracts';
 import type {
   AccionDecisionPedido,
+  AutorizacionPrevia,
   BandejaAutorizacion,
   DecisionVigente,
   EstadoDecisionPedido,
@@ -53,6 +57,11 @@ export interface LecturaBandeja {
     sucursal: string; serie: number; folio: string; accion: AccionDecisionPedido; estado: EstadoDecisionPedido;
     motivo: string | null; automatica: boolean; quien: string | null; cuando: string;
   }>;
+  /**
+   * `[CAU.8.10]` Lo que una persona autorizó y Kepler aceptó a esos clientes en los últimos 31 días, con la foto que
+   * guardó la bitácora. Sin esto (base sin bitácora, o una prueba vieja) la bandeja no calcula la autorización vigente.
+   */
+  previas?: Array<{ sucursal: string; cliente: string; fecha: string; regla: unknown }> | null;
   /** `[GP.A.2]` Cuántas autorizó sola la Suite hoy, por sucursal (el tope del día, condición 6). */
   automaticas_hoy: Array<{ sucursal: string; n: number }>;
   freshness: Freshness;
@@ -113,6 +122,17 @@ export const AUTOMATICAS_HOY_SQL = `SELECT sucursal, count(*)::int AS n
        GROUP BY 1`;
 
 /**
+ * `[CAU.8.10]` Lo que una persona autorizó y Kepler aceptó a estos clientes en los últimos 31 días (la regla mira 30
+ * antes de hoy). Las automáticas no cuentan: «ya se le aprobó» quiere decir que lo aprobó alguien.
+ */
+export const PREVIAS_SQL = `SELECT a.sucursal, btrim(a.cliente_code) AS cliente,
+             (a.created_at AT TIME ZONE 'America/Mexico_City')::date::text AS fecha, a.regla
+        FROM finance.order_authorizations a
+       WHERE a.tenant_id = ? AND NOT a.automatica AND a.accion = 'autorizar' AND a.estado IN ('escrito', 'ya_estaba')
+         AND a.created_at >= now() - interval '31 days'
+         AND (a.sucursal, btrim(a.cliente_code)) IN (SELECT q.s, btrim(q.c) FROM unnest(?::text[], ?::text[]) AS q(s, c))`;
+
+/**
  * `[GP.A.4b]` Si la decisión vigente saca al pedido de la lista del día. Puro.
  *
  * `rechazar` y `escalar` no cambian nada en Kepler (el pedido sigue `CREADO`), así que sin esto volverían mañana
@@ -145,8 +165,16 @@ export function armarBandeja(l: LecturaBandeja, p: ParametrosAutorizacion): Band
     accion: d.accion, estado: d.estado, motivo: d.motivo, automatica: d.automatica, quien: d.quien, cuando: d.cuando,
   } satisfies DecisionVigente]));
   const automaticasPor = new Map(l.automaticas_hoy.map((a) => [a.sucursal, a.n]));
+  // `[CAU.8.10]` Lo ya aprobado por cliente, para la autorización vigente. Una foto que no se puede reconstruir no cuenta.
+  const previasPor = new Map<string, AutorizacionPrevia[]>();
+  for (const v of l.previas ?? []) {
+    const f = fotoDeLaBitacora(v.regla);
+    if (!f) continue;
+    const k = llave(v.sucursal, v.cliente.trim());
+    previasPor.set(k, [...(previasPor.get(k) ?? []), { ...f, fecha: v.fecha }]);
+  }
 
-  const todos: PedidoPorAutorizar[] = l.pedidos.map((x) => {
+  const todos: PedidoPorAutorizar[] = l.pedidos.map((x): PedidoPorAutorizar => {
     const k = llave(x.sucursal, x.cliente);
     // Los OTROS pedidos abiertos del cliente de los últimos `abiertosHorizonteDias` (no `pedidoViejoDias`: un
     // AUTORIZADO sin surtir de hace una semana sí compromete crédito): un pedido muerto de hace meses no le come el crédito
@@ -170,7 +198,7 @@ export function armarBandeja(l: LecturaBandeja, p: ParametrosAutorizacion): Band
       // `[GP.A.4b]` Lo que la Suite autorizó sola hoy en esa sucursal, de la bitácora (antes era un 0 dibujado).
       carril: { encendido: c?.encendida ?? false, autorizados_hoy: automaticasPor.get(x.sucursal) ?? 0, tope_dia: c?.tope_dia ?? null },
     }, p);
-    return {
+    const pedido: PedidoPorAutorizar = {
       sucursal: x.sucursal,
       sucursal_nombre: warehouseName(x.sucursal),
       serie: x.serie,
@@ -195,6 +223,11 @@ export function armarBandeja(l: LecturaBandeja, p: ParametrosAutorizacion): Band
       pago: pagoDelCliente(suyas, x.plazo),
       decision: decisionPor.get(`${x.sucursal}|${x.serie}|${x.folio.trim()}`) ?? null,
     };
+    if (l.previas == null) return pedido;
+    // `[CAU.8.10]` R1, en sombra: se calcula y se guarda con la decisión de la persona; no autoriza nada.
+    pedido.vigente = pedido.es_contado ? null
+      : evaluarVigente(fotoDelPedido(pedido), previasPor.get(llave(x.sucursal, x.cliente.trim())) ?? [], l.hoy);
+    return pedido;
   });
 
   const porFecha = (a: PedidoPorAutorizar, b: PedidoPorAutorizar) => a.fecha.localeCompare(b.fecha) || a.folio.localeCompare(b.folio);
@@ -314,6 +347,8 @@ export async function leerBandeja(trx: Knex.Transaction, tenantId: string, rel: 
     const decisiones = hayBitacora && filas.length
       ? (await trx.raw(DECISIONES_VIGENTES_SQL, [todasSucs, todasSeries, todosFolios, tenantId])).rows : [];
     const automaticas = hayBitacora ? (await trx.raw(AUTOMATICAS_HOY_SQL, [tenantId])).rows : [];
+    // `[CAU.8.10]` Lo que una persona les autorizó y Kepler aceptó en 31 días: la base de la autorización vigente.
+    const previas = hayBitacora && conCredito.length ? (await trx.raw(PREVIAS_SQL, [tenantId, sucs, clis])).rows : null;
 
     return {
       hoy,
@@ -334,6 +369,9 @@ export async function leerBandeja(trx: Knex.Transaction, tenantId: string, rel: 
       })),
       carril: (carril as Array<Record<string, unknown>>).map((r) => ({
         sucursal: String(r['sucursal']), encendida: r['encendida'] === true, tope_dia: num(r['tope_dia']),
+      })),
+      previas: previas == null ? null : (previas as Array<Record<string, unknown>>).map((r) => ({
+        sucursal: String(r['sucursal']), cliente: String(r['cliente']), fecha: String(r['fecha']), regla: r['regla'],
       })),
       decisiones: (decisiones as Array<Record<string, unknown>>).map((r) => ({
         sucursal: String(r['sucursal']), serie: Number(r['serie']), folio: String(r['folio']).trim(),
