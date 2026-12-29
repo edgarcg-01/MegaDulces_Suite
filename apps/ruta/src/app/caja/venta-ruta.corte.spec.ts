@@ -8,8 +8,8 @@ type Ev = { kind: string; actor: string; authorized_by: string | null; payload: 
 const eventos = async () => (await m.almacen.desdeElUltimo([])) as unknown as Ev[];
 const de = async (kind: string) => (await eventos()).filter((e) => e.kind === kind);
 beforeEach(() => { localStorage.clear(); m = mundo(); });
-/** Abre con $400.00 de fondo (dos de $200). */
-async function vendiendo() { const v = await prender(m); if (v.vista() === 'empezar') await v.empezarDia({ '200': 2 }); return v; }
+/** En ruta no hay fondo: el día abre en cero. */
+async function vendiendo() { const v = await prender(m); if (v.vista() === 'empezar') await v.empezarDia(); return v; }
 type V = Awaited<ReturnType<typeof vendiendo>>;
 const vender = async (v: V, codigos: string[], paga: number | string) => {
   for (const c of codigos) await v.leer(c);
@@ -100,18 +100,18 @@ describe('[RD.CAJA.3] devolver', () => {
 });
 
 describe('[RD.CAJA.3] el corte', () => {
-  it('lo esperado es fondo + efectivo − devuelto; ni la transferencia ni lo cancelado cuentan', async () => {
-    const v = await vendiendo();                                  // fondo 400.00
+  it('lo esperado es efectivo − devuelto, sin fondo; ni la transferencia ni lo cancelado cuentan', async () => {
+    const v = await vendiendo();                                  // sin fondo: 0
     await vender(v, [CJA], 100);                                  // + 90.00 en efectivo
     await vender(v, [PZA, PZA], 20);                              // + 20.00, que se devuelve
     await vender(v, [CJA], 'ABC123456');                          // transferencia: 0
     await v.leer(PZA); v.pedirCancelar(); await v.quitar('El cliente ya no lo quiere'); // cancelado: 0
     v.pedirDevolver(v.tickets().find((t) => t.total === 20)!); await v.devolver('El cliente lo regresa');
     v.abrirCorte(); expect(v.vista()).toBe('corte');
-    v.contar({ '200': 2, '50': 1, '20': 1 });                     // cuenta 470.00: faltan 20.00
+    v.contar({ '50': 1, '20': 1 });                               // cuenta 70.00: faltan 20.00
     await v.entregarCorte();
-    expect((await de('corte'))[0]).toMatchObject({ actor: 'VENDE21', payload: { cajera: 'VENDE21', contado: 470, esperado: 490, diferencia: -20, denominations: { '200': 2, '50': 1, '20': 1 } } });
-    expect(v.vista()).toBe('entregado'); expect(v.turno()).toBeNull(); expect(v.corte()?.contado).toBe(470);
+    expect((await de('corte'))[0]).toMatchObject({ actor: 'VENDE21', payload: { cajera: 'VENDE21', contado: 70, esperado: 90, diferencia: -20, denominations: { '50': 1, '20': 1 } } });
+    expect(v.vista()).toBe('entregado'); expect(v.turno()).toBeNull(); expect(v.corte()?.contado).toBe(70);
   });
   it('con un ticket sin cobrar no abre el corte', async () => {
     const v = await vendiendo(); await v.leer(PZA); v.abrirCorte(); expect(v.vista()).toBe('vender'); expect(v.aviso()?.texto).toContain('sin cobrar');
@@ -126,7 +126,7 @@ describe('[RD.CAJA.3] el corte', () => {
     const v = await vendiendo(); v.contar({ '500': 3 });
     const w = await prender(m); expect(w.conteo()).toEqual({ '500': 3 }); await w.entregarCorte();
     const x = await prender(m); expect(x.vista()).toBe('empezar'); expect(x.corte()?.contado).toBe(1500);
-    await x.empezarDia({}); expect(x.conteo()).toEqual({}); expect((await prender(m)).conteo()).toEqual({});
+    await x.empezarDia(); expect(x.conteo()).toEqual({}); expect((await prender(m)).conteo()).toEqual({});
   });
   it('cerrado el día no entra producto, no se cobra y lo de ayer no se devuelve', async () => {
     const v = await vendiendo(); await vender(v, [PZA], 10); const t = v.tickets()[0]; await v.entregarCorte();

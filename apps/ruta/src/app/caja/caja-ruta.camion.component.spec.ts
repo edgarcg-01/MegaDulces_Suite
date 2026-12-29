@@ -14,7 +14,7 @@ const abrir = async (registrar: boolean) => {
   if (registrar) await registrado(m);
   TestBed.resetTestingModule(); TestBed.configureTestingModule({ imports: [CajaRutaComponent], providers: proveedores(m) });
   f = TestBed.createComponent(CajaRutaComponent); el = f.nativeElement; v = f.debugElement.injector.get(VentaRutaService);
-  document.body.appendChild(el); f.detectChanges(); await quieto(); await tocar('Empezar sin fondo');
+  document.body.appendChild(el); f.detectChanges(); await quieto(); await tocar('Empezar el día');
 };
 beforeEach(() => { document.body.innerHTML = ''; });
 

@@ -5,7 +5,7 @@ import { TecladoNumComponent } from './teclado-num.component';
 
 type Denominacion = (typeof BILLETES_MXN)[number] | (typeof MONEDAS_MXN)[number];
 
-/** Contar dinero pieza por pieza: con «−» y «+», o tocando el número para escribirlo. Lo usan el fondo y el corte. */
+/** Contar dinero pieza por pieza: con «−» y «+», o tocando el número para escribirlo. Lo usa el corte. */
 @Component({
   selector: 'app-ruta-conteo',
   standalone: true,
@@ -18,9 +18,9 @@ type Denominacion = (typeof BILLETES_MXN)[number] | (typeof MONEDAS_MXN)[number]
         @for (d of denominaciones; track d.key) {
           <li class="cr-denom" [attr.data-d]="d.key">
             <span class="cr-denom-n">{{ nombre(d) }}</span>
-            <button type="button" class="cr-paso" [disabled]="!n(d.key)" [attr.aria-label]="'Quitar uno de ' + d.label" (click)="poner(d.key, n(d.key) - 1)"><i class="pi pi-minus" aria-hidden="true"></i></button>
-            <button type="button" class="cr-paso cr-denom-c" [attr.aria-pressed]="sel()?.key === d.key" [attr.aria-label]="n(d.key) + ' de ' + d.label + '. Escribir cuántas'" (click)="escribir(d)">{{ n(d.key) }}</button>
-            <button type="button" class="cr-paso" [attr.aria-label]="'Agregar uno de ' + d.label" (click)="poner(d.key, n(d.key) + 1)"><i class="pi pi-plus" aria-hidden="true"></i></button>
+            <button type="button" class="cr-paso" [disabled]="!n(d.key)" [attr.aria-label]="'Quitar uno de ' + cual(d)" (click)="poner(d.key, n(d.key) - 1)"><i class="pi pi-minus" aria-hidden="true"></i></button>
+            <button type="button" class="cr-paso cr-denom-c" [attr.aria-pressed]="sel()?.key === d.key" [attr.aria-label]="n(d.key) + ' de ' + cual(d) + '. Escribir cuántas'" (click)="escribir(d)">{{ n(d.key) }}</button>
+            <button type="button" class="cr-paso" [attr.aria-label]="'Agregar uno de ' + cual(d)" (click)="poner(d.key, n(d.key) + 1)"><i class="pi pi-plus" aria-hidden="true"></i></button>
           </li>
         }
       </ul>
@@ -38,6 +38,8 @@ export class RutaConteoComponent {
   readonly piezas = model.required<Piezas>();
   readonly denominaciones: readonly Denominacion[] = [...BILLETES_MXN, ...MONEDAS_MXN];
   readonly sel = signal<Denominacion | null>(null);
+  /** Hay billete y moneda de $20: sin decir cuál, los dos botones se llaman igual para quien no los ve. */
+  protected cual(d: Denominacion): string { return d.key === '20m' ? 'moneda de ' + d.label : d.label; }
   readonly texto = signal('');
   readonly total = computed(() => pesos(totalDenominaciones(this.piezas()).total));
   n(k: string): number { return this.piezas()[k] ?? 0; }

@@ -1,4 +1,4 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, computed, signal, type Signal } from '@angular/core';
 import { Permission } from '@megadulces/contracts/authz/permissions';
 
 /**
@@ -32,12 +32,12 @@ export class PermissionsService {
   private readonly role = signal<string | null>(null);
 
   /** Carga el mapa de permisos + el rol. */
-  load(permissions: Record<string, boolean> | null | undefined, roleName?: string | null) {
+  load(permissions: Record<string, boolean> | null | undefined, roleName?: string | null): void {
     this.perms.set(permissions ?? {});
     this.role.set(roleName ?? null);
   }
 
-  clear() {
+  clear(): void {
     this.perms.set({});
     this.role.set(null);
   }
@@ -59,11 +59,11 @@ export class PermissionsService {
     return permissions.some((k) => p[k as string] === true);
   }
 
-  has$(permission: Permission | string) {
+  has$(permission: Permission | string): Signal<boolean> {
     return computed(() => this.has(permission));
   }
 
-  hasAny$(...permissions: Array<Permission | string>) {
+  hasAny$(...permissions: Array<Permission | string>): Signal<boolean> {
     return computed(() => this.hasAny(...permissions));
   }
 }

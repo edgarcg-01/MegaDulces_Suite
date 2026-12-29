@@ -210,9 +210,10 @@ export class VentaRutaService implements OnDestroy {
   }
 
   // ── El día ──
-  async empezarDia(piezas: Piezas): Promise<void> {
+  /** Sin fondo: en ruta no se entrega (Edgar, 2026-12-29). El libro lo dice con cero, y lo esperado es sólo lo cobrado. */
+  async empezarDia(): Promise<void> {
     await this.guardar('No se abrió el día. Reintenta; si sigue, avisa a Sistemas.', async () => {
-      if (!(await this.libro.turnoAbierto())) await this.anotar(this.conRuta(actoTurnoAbierto(this.yo, piezas)));
+      if (!(await this.libro.turnoAbierto())) await this.anotar(this.conRuta(actoTurnoAbierto(this.yo, {})));
       this.turno.set(await this.libro.turnoAbierto());
       this.conteo.set({});
       await this.contarVentas();

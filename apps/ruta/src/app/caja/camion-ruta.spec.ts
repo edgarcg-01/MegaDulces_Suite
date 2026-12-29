@@ -15,7 +15,7 @@ let m: Mundo, v: VentaRutaService, c: CamionRutaService;
 const encender = async () => { v = await prender(m); c = TestBed.inject(CamionRutaService); c.recuperar(); };
 const libro = async (k: string) => (await m.almacen.desdeElUltimo([])).filter((e) => e.kind === k);
 const contarTodo = () => { c.empezarCarga(c.embarques()[0]); c.contar('6'); c.contar('20'); };
-beforeEach(async () => { localStorage.clear(); m = mundo(); m.central.embarques = [EMB]; await registrado(m); await encender(); await v.empezarDia({}); await c.abrir(); });
+beforeEach(async () => { localStorage.clear(); m = mundo(); m.central.embarques = [EMB]; await registrado(m); await encender(); await v.empezarDia(); await c.abrir(); });
 
 describe('[RD.CAJA.6] la carga', () => {
   it('se cuenta a ciegas: si no coincide pide otra vez sin decir cuánto; la segunda se respeta', () => {

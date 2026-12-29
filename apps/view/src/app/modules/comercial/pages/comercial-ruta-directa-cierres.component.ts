@@ -70,7 +70,7 @@ interface Fila extends DiaDeRuta { clave: string; vendido: number; pendientes: n
           emptyTitle="Ninguna ruta subió movimientos este día" emptyHint="Si una ruta salió, su equipo puede estar sin señal o sin registrar."
           errorTitle="No se pudo cargar el cierre de las rutas" (retry)="cargar()">
         <div class="dt-scope">
-          <p-table [value]="filas()" dataKey="clave" size="small" class="surf-table surf-table--plain dt-stack">
+          <p-table [value]="filas()" dataKey="clave" size="small" class="surf-table surf-table--plain dt-stack dt-stack--con-total">
             <ng-template #header>
               <tr>
                 <th scope="col" pSortableColumn="ruta">Ruta <p-sort-icon field="ruta" /></th>
@@ -141,7 +141,6 @@ interface Fila extends DiaDeRuta { clave: string; vendido: number; pendientes: n
     @media (pointer: coarse) { .ci-btn { min-width: 44px; } .ci-btn, .ci-ruta { min-height: 44px; } }
     @container densetable (max-width: 34rem) {
       .ci-det { padding-left: 0; }
-      :host ::ng-deep .dt-stack tfoot { display: block; }
       .ci-total { display: flex; justify-content: space-between; padding: var(--sp-2) 0; }
       .ci-total td:last-child { display: none; }
     }

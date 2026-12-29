@@ -6,15 +6,15 @@ let m: Mundo;
 const eventos = async () => (await m.almacen.desdeElUltimo([])) as unknown as { kind: string; payload: Record<string, any>; }[];
 const tickets = async () => (await eventos()).filter((e) => e.kind === 'ticket_cerrado');
 beforeEach(() => { localStorage.clear(); m = mundo(); });
-async function vendiendo() { const v = await prender(m); if (v.vista() === 'empezar') await v.empezarDia({ '200': 2 }); return v; }
+async function vendiendo() { const v = await prender(m); if (v.vista() === 'empezar') await v.empezarDia(); return v; }
 
 describe('[RD.CAJA.2] el día y la venta', () => {
   it('empieza el día, vende, cobra y da el cambio; queda en el libro', async () => {
     const v = await prender(m);
     expect(v.vista()).toBe('empezar');
-    await v.empezarDia({ '200': 2 });
+    await v.empezarDia();
     expect(v.vista()).toBe('vender');
-    expect((await eventos())[0].payload).toMatchObject({ practica: true, fondo: 400 });
+    expect((await eventos())[0].payload).toMatchObject({ practica: true, fondo: 0, denominations: {} });
     await v.leer(PZA); await v.leer(PZA); await v.leer(CJA);
     expect(v.totales().total).toBe(110);
     await v.cobrarEfectivo(200);

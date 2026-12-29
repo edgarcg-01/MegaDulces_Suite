@@ -16,16 +16,16 @@ import { RutaConteoComponent } from './ruta-conteo.component';
     @switch (v.vista()) {
       @case ('corte') {
         <app-ruta-conteo class="cr-vista" [piezas]="v.conteo()" (piezasChange)="v.contar($event)">
-          <h2 class="cr-t2">Cuenta todo el efectivo que traes</h2>
-          <p class="cr-mini">Con tu fondo. Las transferencias no se cuentan aquí.</p>
+          <h2 class="cr-t2">Cuenta el efectivo que cobraste</h2>
+          <p class="cr-mini">Las transferencias no se cuentan aquí. Si diste cambio con dinero tuyo, no lo cuentes.</p>
           <div pie class="cr-pie">
-            <div class="cr-entre"><span><small>Contaste, con tu fondo</small><strong class="cr-total">{{ dinero(contado()) }}</strong></span><button type="button" class="cr-cta cr-media" (click)="v.ir('entregar')">Revisar corte</button></div>
+            <div class="cr-entre"><span><small>Contaste</small><strong class="cr-total">{{ dinero(contado()) }}</strong></span><button type="button" class="cr-cta cr-media" (click)="v.ir('entregar')">Revisar corte</button></div>
           </div>
         </app-ruta-conteo>
       }
       @case ('entregar') {
         <div class="cr-cuerpo">
-          <div><p>Contaste, con tu fondo</p><p class="cr-t1">{{ dinero(contado()) }}</p><p class="cr-mini">{{ ventas() }}</p></div>
+          <div><p>Contaste</p><p class="cr-t1">{{ dinero(contado()) }}</p><p class="cr-mini">{{ ventas() }}</p></div>
           @if (!contado()) { <p class="cr-aviso cr-fijo">Vas a entregar sin efectivo. Si traes dinero, vuelve a contar.</p> }
           @if (mercancia().length) {
             <section><h3 class="cr-t3">Entrega aparte la mercancía devuelta</h3><ul class="cr-lista">@for (m of mercancia(); track $index) { <li><div class="cr-ren"><span><b>{{ m.nombre }}</b><small>{{ m.cuanto }}, del ticket {{ m.folio }}</small></span></div></li> }</ul></section>

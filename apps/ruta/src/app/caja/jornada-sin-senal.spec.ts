@@ -55,7 +55,7 @@ async function jornada(m: Mundo, c: Corriente): Promise<{ v: VentaRutaService; a
     let folio = '';
     for (let vuelta = 0; ; vuelta++) {
       if (vuelta > 20) throw new Error('quien vende no pudo terminar la venta');
-      if (v.vista() === 'empezar') { await hacer(() => v.empezarDia({ '200': 2 })); continue; }
+      if (v.vista() === 'empezar') { await hacer(() => v.empezarDia()); continue; }
       if (v.vista() === 'cobrado') v.siguienteVenta();
       if (folio && v.tickets().some((t) => t.folio === folio)) break; // el cliente ya está cobrado
       folio = v.folio();
@@ -76,7 +76,7 @@ async function jornada(m: Mundo, c: Corriente): Promise<{ v: VentaRutaService; a
   for (let i = 0; !v.corte(); i++) {
     if (i > 20) throw new Error('no se pudo entregar el corte');
     if (v.vista() === 'cobrado') v.siguienteVenta();
-    if (!v.conteo()['200']) v.contar({ '200': 2, '100': 1, '20': 2, '2': 1 });
+    if (!v.conteo()['100']) v.contar({ '100': 1, '20': 2, '2': 1 });
     await hacer(() => v.entregarCorte());
   }
   return { v, apagones };
@@ -92,8 +92,8 @@ async function revisar(m: Mundo): Promise<void> {
   expect(evs.filter((e) => e.kind === 'ticket_devuelto')).toHaveLength(1);
   expect(evs.filter((e) => e.kind === 'corte')).toHaveLength(1);
   expect(evs.map((e) => e.seq)).toEqual(evs.map((_, i) => i + 1));
-  // Fondo 400 + ventas 232 − devuelta 90.
-  expect(evs.at(-1)!.payload['esperado']).toBe(542);
+  // Sin fondo: ventas 232 − devuelta 90.
+  expect(evs.at(-1)!.payload['esperado']).toBe(142);
 }
 
 beforeEach(() => { localStorage.clear(); });

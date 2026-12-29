@@ -25,7 +25,7 @@ beforeEach(async () => {
   localStorage.clear(); m = mundo();
   TestBed.configureTestingModule({ imports: [CajaRutaComponent], providers: proveedores(m) });
   f = TestBed.createComponent(CajaRutaComponent); el = f.nativeElement; document.body.appendChild(el); f.detectChanges(); await quieto();
-  await tocar('Empezar sin fondo');
+  await tocar('Empezar el día');
 });
 
 describe('[RD.CAJA.2] la caja de ruta en pantalla', () => {
