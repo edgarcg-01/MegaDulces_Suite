@@ -778,3 +778,100 @@ nada.
 
 Pruebas: la búsqueda de duplicados corrió en prod como `app_runtime`, en sólo lectura, y encontró el único duplicado
 real; las pruebas de la banda dan rojo si se les quita la regla de duplicado o la de cancelado.
+
+### 8.10 Ficha de CAU.8.10 — Crédito «Hoy» y la autorización vigente (firmada por Edgar el 2026-12-29, D-H1 a D-H5 como se recomiendan)
+
+**Por qué existe.** Edgar, 2026-12-29: las pantallas de la versión 5 *«me parecen mal diseñadas»*. Se diseñaron desde
+lo que la Suite automatizó, no desde lo que cada papel hace en el día, y faltó medir quién entra a cada pantalla y con
+qué volumen (pasos 2 y 3 de la skill `diseno` §0a). Lo medido ese día, en prod y en sólo lectura, sobre los últimos 14
+días:
+
+- **Autorizar pedidos** es la tarea de más volumen: unos 60 al día (de 35 a 113), decididos casi todos por una sola
+  persona del papel Finanzas operativo, no de Crédito. El motivo que se escribe es una letra en 708 de 744 casos, y en
+  14 días hubo 2 rechazos. En la pantalla de hoy cada pedido pide 3 clics y escribir el motivo: unos 180 clics al día.
+- **3 de cada 4 pedidos autorizados** eran de un cliente que una persona ya había autorizado en los 7 días anteriores.
+- Con la regla de riesgo alto de D27 (más de 90 días vencido o más de 3 veces el límite), **3 de cada 4** pedidos
+  autorizados cuentan como riesgo alto: el botón de autorizar en bloque de la versión 5 cubre sólo 1 de cada 4.
+- **Crédito** (2 personas) abre fichas de Cartera y manda unos 40 WhatsApp al día, con unos 4 clics por cliente. No
+  abre la lista de Cobros de clientes, y abrió Depósitos 6 veces en 14 días.
+- **Los cobros de crédito** se siguen capturando a mano en Kepler: unos 40 al día, contra 1 a 6 que registra la Suite.
+
+```text
+FICHA: Crédito «Hoy» y la autorización vigente
+1. Acto:       Crédito decide sólo lo que el sistema no puede decidir solo.
+2. Quién:      Finanzas operativo (quien autoriza pedidos, 1 persona, computadora, oficina) · Crédito y cobranza
+               (2 personas, computadora, oficina) · Dirección firma los topes. Hoy autorizan pedidos en la Suite
+               tres sucursales: Padre Hidalgo, Canindo y Morelia Abastos.
+3. Cuándo:     después de la veda de diciembre; la rebanada 1 corre en sombra desde la semana del 2027-01-05. No es
+               un evento con gente a la vez.
+4. Tamaño:     grande. Lo usan tres papeles, maneja dinero, cambia una regla que el motor de autorización ya lee y
+               escribe AUTORIZADO en Kepler.
+5. Datos:      decisiones y números de cada pedido, de finance.order_authorizations (regla.numeros, regla.motivos,
+               created_by); el testigo es el estado del pedido en Kepler. Cartera y WhatsApp, del ODS. Cobros: los
+               U-A-7 de Kepler y la bitácora finance.bank_customer_payment_kepler_writes. Los topes son un dato con
+               dueño y vigencia (ley 5), no números en el código.
+6. Heredado:   el motor de autorización automática ([GP.A]), con su interruptor por sucursal y sus parámetros: la
+               regla nueva es un segundo camino dentro de ese motor, no otra pieza. Choca con D27 y con el botón de
+               autorizar en bloque de la versión 5. Toca Por autorizar y la pestaña Cobranza de Cartera.
+7. Decisiones: D-H1 a D-H5, abajo, firmadas. No resuelve: seguir surtiendo a clientes con más de 120 días de
+               vencido (es de Dirección); por qué 19 de cada 20 cobros no se registran solos (rebanada 4); los
+               límites en Kepler (D19).
+8. Rebanadas:  R1 la regla en sombra · R2 encenderla en Morelia Abastos, luego Padre Hidalgo y Canindo · R3 la
+               pantalla «Hoy» · R4 medir por qué los cobros no se registran solos (ficha aparte).
+9. Pruebas:    cada tope con un caso que lo cumple y otro que lo rompe; una repetición de 12 días con datos
+               inventados en el CI (el repo es público); los escenarios y el simulacro, abajo.
+```
+
+**La autorización vigente (D-H1).** Un pedido se autoriza solo si se cumplen las cinco:
+
+1. Una persona le autorizó un pedido a ese cliente en los **últimos 7 días**, y Kepler no lo rechazó.
+2. Este pedido no pasa de **1.2 veces** el pedido más grande que se le autorizó en 30 días.
+3. Lo que debe, con este pedido, no pasa de **1.1 veces** lo más alto que se le autorizó en 30 días.
+4. Su vencido no pasa de **1.1 veces** el más alto autorizado, y su atraso no crece más de **7 días** sobre el más
+   largo autorizado.
+5. No está bloqueado en Kepler.
+
+Y **nunca** si tiene más de **120 días de vencido** (D-H2). La medida de 30 días es «lo que una persona ya aprobó»: no
+se exige que el cliente no haya empeorado desde la última vez, porque el saldo y el vencido crecen solos día a día y
+esa versión dejaba pasar sólo 183 de 752.
+
+**Simulada sobre las 752 decisiones de 12 días hábiles** (2026-12-15 a 2026-12-29):
+
+| Versión | Pasan solas | Quedan para una persona, al día |
+|---|---:|---:|
+| Hoy | — | unas 63 |
+| Las cinco condiciones | 364 | unas 32 |
+| **Las cinco y nunca con más de 120 días (la firmada)** | **232** | **unas 43** |
+| Las cinco y nunca con más de 90 días | 193 | unas 47 |
+
+Control: los 2 pedidos que una persona rechazó no pasan solos en ninguna versión. El único rechazado que pasaría lo
+rechazó Kepler al escribirlo, no una persona: en automático también falla y vuelve a la fila.
+
+**Las decisiones, firmadas el 2026-12-29:**
+
+| | Decisión |
+|---|---|
+| D-H1 | La autorización vigente con las cinco condiciones de arriba. |
+| D-H2 | El sistema nunca autoriza solo a un cliente con más de 120 días de vencido; una persona sí puede. |
+| D-H3 | El motivo obligatorio queda sólo para más de 120 días de vencido (reemplaza los umbrales de D27, que lo pedían en 3 de cada 4 pedidos y se contestaban con una letra). Lo pediría en unos 3 de cada 10. |
+| D-H4 | Los pedidos los sigue decidiendo Finanzas operativo; Crédito los ve en «Hoy». |
+| D-H5 | El 2026-12-30 sale un PR sólo con el control de duplicados (la marca de quién escribió cada cobro en Kepler) y los arreglos chicos; el rediseño de las cuatro pantallas de la versión 5 espera a esta ficha. |
+
+**Las rebanadas:**
+
+- **R1 · La regla en sombra (C0 → C2).** Durante una semana calcula, para cada pedido de la bandeja, si habría pasado
+  solo y por qué no, y lo guarda junto a la decisión de la persona. No escribe nada en Kepler. Pasa si ningún pedido
+  que una persona rechazó habría pasado solo, y si la cuenta de cada día coincide con la que se hace a mano sobre
+  `finance.order_authorizations`.
+- **R2 · Encenderla por sucursal (C2 → C4).** Primero Morelia Abastos, la de menos volumen, con tope diario e
+  interruptor; después Padre Hidalgo y Canindo. Quien autoriza ve lo que pasó solo y puede revertirlo.
+- **R3 · La pantalla «Hoy» (C3 → C4).** Una entrada para Crédito con tres listas: los pedidos que sí piden decisión;
+  los clientes a cobrar hoy, con WhatsApp desde el renglón (de 4 clics por cliente a 1 o 2); y los cobros que piden
+  revisión en Kepler. Lleva su ficha de pantalla y se mide en clics con el volumen real antes de soltarla.
+- **R4 · Por qué los cobros no se registran solos.** Se mide antes de diseñar nada: es donde está el mayor trabajo a
+  mano. Sale con su propia ficha.
+
+**Los escenarios de la simulación** (cada uno con su control sin la falla): el cliente empeora; un pedido mucho más
+grande que los autorizados; cliente bloqueado; Kepler rechaza la escritura; el dato del ERP tiene más de 15 minutos
+(no pasa solo); la regla corre dos veces sobre el mismo pedido (no duplica); la sucursal está apagada. **Simulacro:**
+quien autoriza, con su cuenta, en una copia de la Suite, antes de encender R2.
