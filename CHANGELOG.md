@@ -10,6 +10,14 @@
 
 ## [Unreleased]
 
+### Changed — Cortes y arqueos › Tickets sin factura: el último mes, en cerca de medio segundo (CSU.35b · 2026-12-29)
+- Los días aparecen por partes: primero hoy y ayer, luego la semana, el mes y lo más viejo. Mientras falte una parte, las cifras y el total dicen que son parciales y qué fechas cuentan; lo que todavía no se sabe sale como «—», no como cero.
+- Si al cambiar de sucursal la nueva no carga, la pantalla ya no deja las cifras de la anterior bajo su nombre, y Reintentar pide la que se eligió.
+- Abrir un día, validar y convertir leen sólo ese día, ya no toda la sucursal.
+- Si una parte no carga, las demás se quedan a la vista y esa se puede volver a pedir.
+- Sigue por encima de medio segundo: Pólizas, los días de hace más de un mes y la primera entrada desde un enlace directo.
+- Internal: ruta nueva `GET …/tickets-sin-factura/dias?bloque=` con la misma llave de Cortes; la barra de pestañas puede adelantar el código de una pestaña hermana (`preload` en `PageTab`). Sin migración.
+
 ### Internal — Cómo trabajamos: una sesión, un worktree, un PR (ADR-138 · 2026-12-24)
 - `CLAUDE.md` queda en menos de 150 líneas; las leyes por capa se cargan desde `.claude/rules/` al tocar ese código, con el mismo número.
 - `ONBOARDING.md` es el único documento de llegada; el protocolo previo al PR vive en `docs/PROTOCOLO_DEL_PR.md`.

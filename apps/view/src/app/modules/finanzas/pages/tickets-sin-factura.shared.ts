@@ -1,9 +1,9 @@
-import { escritasQueCuentan } from '@megadulces/contracts';
+import { BLOQUES_TICKETS, escritasQueCuentan, rangoDelBloque } from '@megadulces/contracts';
 import type {
-  AsientoPolizaDto, ClaseTicketSinFactura, ConfiguracionConversionDto, ConteoClaseDto, ConversionTicketDto, DiaSinFacturaDto, DiaTicketsSinFacturaDto,
+  AsientoPolizaDto, BloqueTickets, ClaseTicketSinFactura, ConfiguracionConversionDto, ConteoClaseDto, ConversionTicketDto, DiaSinFacturaDto, DiaTicketsSinFacturaDto,
   EnKeplerUd1201, EstadoConversionTicket, TicketSinFacturaDto, TicketsSinFacturaDto, ValidacionSeleccionSinFacturaDto,
 } from '@megadulces/contracts';
-import { money } from './finanzas-format';
+import { dmy, money } from './finanzas-format';
 
 /**
  * `[CSU.42]` — **Las reglas de la pestaña «Tickets sin factura», puras** (anexo TF §8b). Qué dice cada clase y cada
@@ -667,11 +667,60 @@ export const enRango = (fecha: string, r: Rango): boolean => (!r.desde || fecha 
 export function conRango<T extends Pick<TicketsSinFacturaDto, 'por_clase' | 'dias'>>(d: T, r: Rango): T {
   if (!hayRango(r)) return d;
   const dias = d.dias.filter((x) => enRango(x.fecha, r));
-  const por_clase: Partial<Record<ClaseTicketSinFactura, ConteoClaseDto>> = {};
-  for (const x of dias) {
-    for (const k of Object.keys(x.por_clase) as ClaseTicketSinFactura[]) por_clase[k] = sumaConteos([por_clase[k], x.por_clase[k]]);
-  }
-  return { ...d, dias, por_clase };
+  return { ...d, dias, por_clase: sumaPorClase(dias) };
+}
+function sumaPorClase(xs: readonly Pick<TicketsSinFacturaDto, 'por_clase'>[]): Partial<Record<ClaseTicketSinFactura, ConteoClaseDto>> {
+  const r: Partial<Record<ClaseTicketSinFactura, ConteoClaseDto>> = {};
+  for (const x of xs) for (const k of Object.keys(x.por_clase) as ClaseTicketSinFactura[]) r[k] = sumaConteos([r[k], x.por_clase[k]]);
+  return r;
+}
+
+// ── [CSU.35b] Los días llegan por bloques ─────────────────────────────────────────────────────────────────────────
+
+/** Los bloques que ya llegaron de una sucursal, como una sola respuesta. */
+export function juntarBloques(bs: readonly Pick<TicketsSinFacturaDto, 'por_clase' | 'dias'>[]): Pick<TicketsSinFacturaDto, 'por_clase' | 'dias'> {
+  return { por_clase: sumaPorClase(bs), dias: bs.flatMap((b) => b.dias).sort((a, b) => a.fecha.localeCompare(b.fecha)) };
+}
+
+/** Los bloques que tienen algún día dentro del rango elegido: los demás no le hacen falta a las cifras. */
+export function bloquesDelRango(hoy: string, r: Rango): BloqueTickets[] {
+  return BLOQUES_TICKETS.filter((b) => {
+    const x = rangoDelBloque(b, hoy);
+    return (!r.hasta || !x.desde || x.desde <= r.hasta) && (!r.desde || !x.hasta || x.hasta >= r.desde);
+  });
+}
+
+/** «del 01/12/26 al 15/12/26», «desde el …», «hasta el …»; vacío sin rango. */
+export function textoDeRango(r: Rango): string {
+  if (r.desde && r.hasta) return r.desde === r.hasta ? `del ${dmy(r.desde)}` : `del ${dmy(r.desde)} al ${dmy(r.hasta)}`;
+  if (r.desde) return `desde el ${dmy(r.desde)}`;
+  return r.hasta ? `hasta el ${dmy(r.hasta)}` : '';
+}
+
+/** Las fechas de unos bloques, uniendo los seguidos: «del 22/12/26 al 27/12/26», «hasta el 27/12/26». */
+export function fechasDeBloques(bs: readonly BloqueTickets[], hoy: string): string {
+  const tramos: { bloques: number[]; r: Rango }[] = [];
+  BLOQUES_TICKETS.forEach((b, i) => {
+    if (!bs.includes(b)) return;
+    const x = rangoDelBloque(b, hoy);
+    const t = tramos[tramos.length - 1];
+    // Van del más nuevo al más viejo: el seguido sólo recorre el inicio.
+    if (t && t.bloques[t.bloques.length - 1] === i - 1) { t.bloques.push(i); t.r = { ...t.r, desde: x.desde }; }
+    else tramos.push({ bloques: [i], r: x });
+  });
+  return tramos.map((t) => textoDeRango(t.r) || 'de todas las fechas').join(' y ');
+}
+
+/**
+ * Qué tickets cuentan las cifras de arriba: lo que falta por llegar o no se pudo cargar se dice; una cifra a medias nunca se
+ * muestra como completa.
+ */
+export function avisoDeBloques(hoy: string | null, cargando: readonly BloqueTickets[], fallaron: readonly BloqueTickets[], rango: string): string {
+  const de = (bs: readonly BloqueTickets[]) => (hoy ? ` ${fechasDeBloques(bs, hoy)}` : '');
+  const partes: string[] = [];
+  if (fallaron.length) partes.push(`No se pudieron cargar los tickets${de(fallaron)}: las cifras no los incluyen.`);
+  if (cargando.length) partes.push(`Cargando los tickets${de(cargando)}: las cifras todavía no los incluyen.`);
+  return partes.join(' ') || `Las cifras cuentan los tickets ${rango || 'de todas las fechas'}.`;
 }
 
 /** `[CSU.48]` El renglón de total de la tabla de días: lo que se ve con el rango y el filtro. */
