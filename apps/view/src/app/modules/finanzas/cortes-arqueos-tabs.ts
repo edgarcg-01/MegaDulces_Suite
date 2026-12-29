@@ -39,6 +39,8 @@ export const CORTES_ARQUEOS_TABS: PageTab[] = [
     route: '/finanzas/cortes-sucursales/tickets-sin-factura',
     icon: 'pi pi-ticket',
     permission: Permission.FINANCE_CORTES_VER,
+    // [CSU.35b] Tope de 500 ms (Edgar): sin adelantarlo, la primera entrada a 31 días daba 554 a 649 ms; adelantado, 432 a 457.
+    preload: () => import('./pages/finanzas-tickets-sin-factura.component'),
   },
   {
     // [CSU.GL.1] Anexo TF §8i: la global diaria de contado, en sólo lectura. Mismo permiso que Cortes.

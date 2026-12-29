@@ -145,6 +145,61 @@ export function escritasQueCuentan(d: Pick<DiaSinFacturaDto, 'conversion' | 'en_
 }
 
 /**
+ * `[CSU.35b]` **Los días se piden por bloques, del más nuevo al más viejo, y cada uno se pinta al llegar.** La lista completa
+ * de la 03 tardaba de 4 a 6 s y el tope de una interfaz es 500 ms (Edgar, 2026-12-29). Los cuatro cubren toda fecha, sin
+ * huecos ni días repetidos: lo prueba `tickets-sin-factura.lectura.spec.ts`.
+ *  · `hoy`    ayer y hoy (y lo que Kepler fechó después de hoy).
+ *  · `semana` de hace 2 a hace 7 días.
+ *  · `mes`    de hace 8 a hace 31 días.
+ *  · `antes`  de hace más de 31 días.
+ */
+export type BloqueTickets = 'hoy' | 'semana' | 'mes' | 'antes';
+export const BLOQUES_TICKETS: readonly BloqueTickets[] = ['hoy', 'semana', 'mes', 'antes'];
+
+/** El rango de fechas de un bloque contra `hoy` (`YYYY-MM-DD`, México). `null` = sin límite de ese lado. */
+export function rangoDelBloque(bloque: BloqueTickets, hoy: string): { desde: string | null; hasta: string | null } {
+  const hace = (dias: number): string => {
+    const d = new Date(`${hoy}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - dias);
+    return d.toISOString().slice(0, 10);
+  };
+  switch (bloque) {
+    case 'hoy': return { desde: hace(1), hasta: null };
+    case 'semana': return { desde: hace(7), hasta: hace(2) };
+    case 'mes': return { desde: hace(31), hasta: hace(8) };
+    default: return { desde: null, hasta: hace(32) };
+  }
+}
+
+/** El bloque al que pertenece un día: el que se vuelve a leer después de convertir sus tickets. */
+export function bloqueDeFecha(fecha: string, hoy: string): BloqueTickets {
+  return BLOQUES_TICKETS.find((b) => {
+    const r = rangoDelBloque(b, hoy);
+    return (!r.desde || fecha >= r.desde) && (!r.hasta || fecha <= r.hasta);
+  }) ?? 'antes';
+}
+
+/** `[CSU.35b]` Los días de una sucursal en un bloque. Los mismos `por_clase` y `dias` de `TicketsSinFacturaDto`, recortados. */
+export interface DiasDeSucursalDto {
+  sucursal: string;
+  nombre: string;
+  por_clase: Partial<Record<ClaseTicketSinFactura, ConteoClaseDto>>;
+  dias: DiaSinFacturaDto[];
+}
+
+/**
+ * `[CSU.35b]` `GET finance/cortes-sucursales/tickets-sin-factura/dias?bloque=semana` — un bloque de días de **todas** las
+ * sucursales del alcance, en una sola respuesta. Con él se pinta la lista de sucursales, y pasar de una a otra no vuelve a
+ * preguntar. Sólo lee.
+ */
+export interface DiasDeBloqueDto {
+  bloque: BloqueTickets;
+  /** La fecha (México) contra la que se cortó el bloque: dos bloques sólo se suman si tienen la misma. */
+  hoy: string;
+  sucursales: DiasDeSucursalDto[];
+}
+
+/**
  * `GET finance/cortes-sucursales/tickets-sin-factura?sucursal=03` — los días de una sucursal. Sólo lee. `[CSU.42]` Sin
  * `sucursal`, la primera de la v1 si está en el alcance de quien pregunta, y si no la primera de su alcance.
  */
@@ -153,6 +208,8 @@ export interface TicketsSinFacturaDto {
   nombre: string;
   /** `[CSU.42]` Las sucursales que puede elegir quien pregunta (el alcance de Cortes, CSU.6). */
   alcance: CortesAlcance;
+  /** `[CSU.35b]` El bloque de días que trae (`?bloque=`). Ausente = trae todos los días. */
+  bloque?: BloqueTickets;
   /** La fecha (México) contra la que se midió la gracia. */
   hoy: string;
   /**

@@ -2,9 +2,9 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, HostListene
 import { Location } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { catchError, from, map, mergeMap, of, type Subscription } from 'rxjs';
+import { catchError, concat, merge, of, tap, type Subscription } from 'rxjs';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ButtonModule } from 'primeng/button';
 import { TableModule } from 'primeng/table';
@@ -17,9 +17,9 @@ import { InputTextModule } from 'primeng/inputtext';
 import { IconFieldModule } from 'primeng/iconfield';
 import { InputIconModule } from 'primeng/inputicon';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
-import { cuentaComoEscrita, type EnKeplerUd1201 } from '@megadulces/contracts';
+import { BLOQUES_TICKETS, bloqueDeFecha, cuentaComoEscrita, type EnKeplerUd1201 } from '@megadulces/contracts';
 import type {
-  AsientoPolizaDto, ClaseTicketSinFactura, ConfirmarDiaSinFacturaBody, ConfirmarDiaSinFacturaDto, DiaTicketsSinFacturaDto, PolizaEscritaDto,
+  AsientoPolizaDto, BloqueTickets, ClaseTicketSinFactura, ConfirmarDiaSinFacturaBody, ConfirmarDiaSinFacturaDto, DiasDeBloqueDto, DiaTicketsSinFacturaDto, PolizaEscritaDto,
   PolizasEscritasDto, TicketSinFacturaDto, TicketsSinFacturaDto, ValidacionSeleccionSinFacturaDto, ValidarSeleccionSinFacturaBody, VeredictoTicketDto,
 } from '@megadulces/contracts';
 import { environment } from '../../../../environments/environment';
@@ -38,13 +38,21 @@ import { CORTES_ARQUEOS_TABS } from '../cortes-arqueos-tabs';
 import { money, dmy } from './finanzas-format';
 import { SUCURSALES_POS } from './finanzas-facturas-contado.component';
 import {
-  CLASE, EN_KEPLER, ESTADO, SIN_RANGO, TODAS, avanceDelDia, conRango, fechaDeIso, hayRango, isoDeFecha, sumaImportes, asientosEnColumnas, totalPoliza, type AsientoEnColumnas, totalDias, totalSucursales, enRango, type Rango, camposBuscablesYa, estadoDeYaFacturado, filaDeSucursal, ordenarSucursales, textoDeTodas, type FilaSucursal, camposBuscablesDeTicket, causaDeTicket, claveSeleccion, cuentasSoloConNombre, cumpleFiltro, desgloseRevisar, ordenarTickets,
+  CLASE, EN_KEPLER, ESTADO, SIN_RANGO, TODAS, avanceDelDia, avisoDeBloques, bloquesDelRango, conRango, fechaDeIso, isoDeFecha, juntarBloques, textoDeRango, sumaImportes, asientosEnColumnas, totalPoliza, type AsientoEnColumnas, totalDias, totalSucursales, enRango, type Rango, camposBuscablesYa, estadoDeYaFacturado, filaDeSucursal, ordenarSucursales, type FilaSucursal, camposBuscablesDeTicket, causaDeTicket, claveSeleccion, cuentasSoloConNombre, cumpleFiltro, desgloseRevisar, ordenarTickets,
   estadoDeLaEscritura, etiquetaDeConversion, lineaDeValidacion, mesLargo, notaDeLaConversion, ordenarDias, plural, puedeConvertirSeleccion, queEsLaCuenta, renglonDia,
   respuestaDelDia, resumenTickets, seleccionable, sumaTickets,
   textoDeConvertir, textoMarcarTodos, type FiltroDias, type RenglonDia, type Severidad, type ValidacionHecha,
 } from './tickets-sin-factura.shared';
 
 type Vista = 'dias' | 'polizas';
+
+/** `[CSU.35b]` Los bloques que completan a una sucursal: `hoy` llega con su escritura. */
+const RESTO: readonly BloqueTickets[] = BLOQUES_TICKETS.filter((b) => b !== 'hoy');
+/** Lo cargado se reutiliza al cambiar de sucursal si tiene menos de un minuto. */
+const VIGENCIA_MS = 60_000;
+/** Lo que se dice donde iría un cero o un total mientras falten bloques. */
+const FALTAN = 'faltan fechas';
+const RENGLONES_DE_ESPERA: readonly number[] = Array.from({ length: 12 }, (_, i) => i);
 
 /**
  * `[CSU.42]` — **Tickets sin factura** (`/finanzas/cortes-sucursales/tickets-sin-factura`), pestaña de Cortes y arqueos.
@@ -64,6 +72,10 @@ type Vista = 'dias' | 'polizas';
  * `[CSU.46]` (anexo TF §8f, rebanada C3) Donde la sucursal tiene el interruptor de tickets con nombre (D3: la 08), el
  * servidor trae también los tickets de un cliente con nombre: cada uno dice a nombre de quién va (su ficha en Kepler, RFC
  * y clave) y se marcan, validan y convierten igual que los de CONTADO. Donde no lo tiene, la pestaña queda como antes.
+ *
+ * `[CSU.35b]` Los días llegan por bloques (hoy, semana, mes y, al final, lo de más de un mes) y cada uno se pinta al llegar:
+ * tope de 500 ms (Edgar, 2026-12-29). Los tres últimos traen todas las sucursales de una vez, y pasar de una a otra no los
+ * vuelve a pedir. Mientras falte uno, las cifras dicen cuál.
  */
 @Component({
   selector: 'app-finanzas-tickets-sin-factura',
@@ -83,9 +95,9 @@ type Vista = 'dias' | 'polizas';
           <p class="surf-page-sub">La venta de mostrador sin factura, por día.</p>
         </div>
         <div class="ts-actions">
-          <app-freshness-pill measures="fetch" [since]="vista() === 'polizas' ? polCargadoEn() : todas() ? todasEn() : cargadoEn()" />
+          <app-freshness-pill measures="fetch" [since]="vista() === 'polizas' ? polCargadoEn() : cargadoEn()" />
           <app-context-help topic="tickets-sin-factura" />
-          <button pButton type="button" class="p-button-sm p-button-outlined ts-tap" [loading]="loading() || polLoading()" (click)="recargar()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Actualizar</span></button>
+          <button pButton type="button" class="p-button-sm p-button-outlined ts-tap" [loading]="loading() || cargandoBloques() || polLoading()" (click)="recargar()"><span class="p-button-icon p-button-icon-left pi pi-refresh" aria-hidden="true"></span><span class="p-button-label">Actualizar</span></button>
         </div>
       </header>
 
@@ -94,7 +106,7 @@ type Vista = 'dias' | 'polizas';
       <div class="ts-filters">
         @if (vista() === 'dias' && opcionesSucursal().length > 1) {
           <div class="ts-field"><label for="ts-suc">Sucursal</label>
-            <p-select inputId="ts-suc" [options]="opcionesSucursal()" optionLabel="label" optionValue="value" [ngModel]="todas() ? TODAS : (data()?.sucursal ?? null)"
+            <p-select inputId="ts-suc" [options]="opcionesSucursal()" optionLabel="label" optionValue="value" [ngModel]="todas() ? TODAS : sucPedida()"
                       (onChange)="pickSucursal($event.value)" appendTo="body" class="ts-sel" /></div>
         }
         @if (vista() === 'polizas') {
@@ -122,13 +134,16 @@ type Vista = 'dias' | 'polizas';
           <app-segmented [options]="vistas()" [value]="vista()" (valueChange)="ponerVista($any($event))" ariaLabel="Qué ver" /></div>
       </div>
 
+      <!-- [CSU.35b] El lector de pantalla oye un solo aviso, al terminar o al fallar; no uno por bloque. -->
+      <p class="sr-only" role="status">{{ anuncio() }}</p>
+
       @if (vista() === 'dias' && todas()) {
         <!-- [CSU.47] Todas las sucursales: dónde está el trabajo. La que más importe tiene por convertir, primero. -->
-        <app-load-state [loading]="!filasTodas().length" [error]="err()" [isEmpty]="false" (retry)="cargar()">
+        <app-load-state [loading]="!filasTodas().length && (cargandoBloques() || !bloquesFallidos())" [error]="filasTodas().length ? null : 'Las sucursales no contestaron.'" [isEmpty]="false" (retry)="reintentar()">
           <section class="ts-block dt-scope" aria-labelledby="ts-h-todas">
             <div class="ts-bh"><h2 id="ts-h-todas">Por convertir, por sucursal</h2>
-              <span class="ts-hint" aria-live="polite">{{ avisoTodas() }}</span></div>
-            <p-table [value]="resumenTodas()" size="small" class="surf-table surf-table--sticky dt-stack" [rowHover]="true" dataKey="codigo" selectionMode="single"
+              <span class="ts-hint">{{ avisoCifras() }}@if (bloquesFallidos()) {&ngsp;<button type="button" class="ts-link" (click)="reintentar()">Reintentar</button> }</span></div>
+            <p-table [value]="resumenTodas()" [rowTrackBy]="porCodigo" size="small" class="surf-table surf-table--sticky dt-stack" [rowHover]="true" dataKey="codigo" selectionMode="single"
                      (selectionChange)="abrirSucursal($event)">
               <ng-template #header><tr class="ts-thr">
                 <th scope="col" pSortableColumn="nombre">Sucursal <p-sort-icon field="nombre" /></th>
@@ -140,9 +155,9 @@ type Vista = 'dias' | 'polizas';
                 <tr [pSelectableRow]="r" [attr.aria-label]="'Abrir ' + r.nombre">
                   <td role="cell" data-label="Sucursal"><span class="ts-strong">{{ r.nombre }}</span></td>
                   <td role="cell" class="ta-r num" data-label="Se pueden convertir">@switch (r.estado) {
-                    @case ('leyendo') { <span class="muted">leyendo…</span> }
-                    @case ('error') { <span class="muted">no se pudo leer</span> <button type="button" class="ts-link" (click)="$event.stopPropagation(); leerSucursal(r.codigo)">Reintentar</button> }
-                    @default { @if (r.convertible.tickets) { <div class="ts-celda-detalle"><span class="ts-strong">{{ r.convertible.tickets.toLocaleString('es-MX') }}</span> · {{ money(r.convertible.importe) }}</div> } @else { <span class="muted">ninguno</span> } }
+                    @case ('leyendo') { <span class="muted">cargando…</span> }
+                    @case ('error') { <span class="muted">no se pudo cargar</span> }
+                    @default { @if (r.convertible.tickets) { <div class="ts-celda-detalle"><span class="ts-strong">{{ r.convertible.tickets.toLocaleString('es-MX') }}</span> · {{ money(r.convertible.importe) }}</div> } @else { <span class="muted">{{ cifrasCompletas() ? 'ninguno' : '—' }}</span> } }
                   }</td>
                   <td role="cell" data-label="El día con más">@if (r.diaMayor; as m) { {{ dmy(m.fecha) }} · {{ plural(m.tickets, 'ticket', 'tickets') }} } @else { <span class="muted">—</span> }</td>
                   <td role="cell" data-label="No se escribieron">@if (r.noSeEscribieron) { <p-tag value="Revisar" severity="danger" /> {{ r.noSeEscribieron.toLocaleString('es-MX') }} } @else { <span class="muted">—</span> }</td>
@@ -150,20 +165,22 @@ type Vista = 'dias' | 'polizas';
               </ng-template>
               <ng-template #footer>
                 <tr class="ts-total">
-                  <td role="cell"><span class="ts-strong">Total</span> <span class="ts-sub">{{ plural(totalTodas().sucursales, 'sucursal leída', 'sucursales leídas') }}</span></td>
-                  <td role="cell" class="ta-r num" data-label="Se pueden convertir"><div class="ts-celda-detalle"><span class="ts-strong">{{ totalTodas().convertible.tickets.toLocaleString('es-MX') }}</span> · {{ money(totalTodas().convertible.importe) }}</div></td>
+                  <td role="cell"><span class="ts-strong">{{ rotuloTotal() }}</span> <span class="ts-sub">{{ cifrasCompletas() ? plural(totalTodas().sucursales, 'sucursal leída', 'sucursales leídas') : FALTAN }}</span></td>
+                  <td role="cell" class="ta-r num" data-label="Se pueden convertir">@if (cifrasCompletas() || totalTodas().convertible.tickets) { <div class="ts-celda-detalle"><span class="ts-strong">{{ totalTodas().convertible.tickets.toLocaleString('es-MX') }}</span> · {{ money(totalTodas().convertible.importe) }}</div> } @else { <span class="muted">—</span> }</td>
                   <td role="cell" data-label="El día con más"><span class="muted">—</span></td>
-                  <td role="cell" class="num" data-label="No se escribieron">{{ totalTodas().noSeEscribieron.toLocaleString('es-MX') }}</td>
+                  <td role="cell" class="num" data-label="No se escribieron">{{ siSeSabe(totalTodas().noSeEscribieron, totalTodas().noSeEscribieron.toLocaleString('es-MX')) }}</td>
                 </tr>
               </ng-template>
             </p-table>
           </section>
         </app-load-state>
       } @else if (vista() === 'dias') {
-        <app-load-state [loading]="loading() && !data()" [error]="err()" [isEmpty]="!!data() && !data()!.dias.length" emptyIcon="pi-check-circle"
-                        emptyTitle="Ningún ticket sin factura en esta sucursal" [emptyHint]="vacioDias()" (retry)="cargar()">
+        <app-load-state [loading]="sinDiasTodavia()" [error]="errorDias()" [isEmpty]="!!data() && !data()!.dias.length" emptyIcon="pi-check-circle"
+                        emptyTitle="Ningún ticket sin factura en esta sucursal" [emptyHint]="vacioDias()" (retry)="reintentar()">
           @if (data(); as d) {
-            <app-metric-strip [items]="kpis()" [instant]="true" ariaLabel="Resumen de los tickets sin factura" [selected]="filtro() === 'todos' ? null : filtro()" (drill)="drill($event)" />
+            <app-metric-strip class="ts-cifras" [items]="kpis()" [instant]="true" [stable]="true" ariaLabel="Resumen de los tickets sin factura"[selected]="filtro() === 'todos' ? null : filtro()" (drill)="drill($event)" />
+            <!-- [CSU.35b] Siempre ocupa su renglón: dice qué fechas cuentan las cifras, y al llegar un bloque nada brinca. -->
+            <p class="ts-resto">{{ avisoCifras() }}@if (bloquesFallidos()) { <button type="button" class="ts-link" (click)="reintentar()">Reintentar</button> }</p>
             @if (resumen().reciente.tickets) {
               <!-- [CSU.45] Sin espera de 3 días, lo único «reciente» es un ticket con fecha posterior a hoy. -->
               <p class="ts-resto">Además, {{ plural(resumen().reciente.tickets, 'ticket', 'tickets') }} con fecha posterior a hoy: su fecha se revisa en Kepler antes de convertir.</p>
@@ -178,9 +195,9 @@ type Vista = 'dias' | 'polizas';
 
             <section class="ts-block dt-scope" aria-labelledby="ts-h-dias">
               <div class="ts-bh"><h2 id="ts-h-dias">Días de {{ d.nombre }}</h2>
-                <span class="ts-hint" aria-live="polite">{{ plural(diasVisibles().length, 'día', 'días') }}@if (etiquetaRango()) { · {{ etiquetaRango() }} }@if (filtro() !== 'todos') { · {{ etiquetaFiltro() }} }@if (filtro() !== 'todos' || etiquetaRango()) { · <button type="button" class="ts-link" (click)="limpiarFiltros()">ver todos</button> } @else { · toca un día para ver sus tickets y lo que se escribiría }</span></div>
+                <span class="ts-hint">{{ plural(diasVisibles().length, 'día', 'días') }}@if (etiquetaRango()) { · {{ etiquetaRango() }} }@if (filtro() !== 'todos') { · {{ etiquetaFiltro() }} }@if (filtro() !== 'todos' || etiquetaRango()) { · <button type="button" class="ts-link" (click)="limpiarFiltros()">ver todos</button> } @else { · toca un día para ver sus tickets y lo que se escribiría }</span></div>
               @if (diasVisibles().length) {
-                <p-table [value]="diasVisibles()" size="small" class="surf-table dt-stack" [rowHover]="true" dataKey="fecha" selectionMode="single"
+                <p-table [value]="diasVisibles()" [rowTrackBy]="porFecha" size="small" class="surf-table dt-stack ts-dias" [rowHover]="true" dataKey="fecha" selectionMode="single"
                          [selection]="diaSeleccionado()" (selectionChange)="abrirDia($event?.fecha ?? null)">
                   <ng-template #header><tr class="ts-thr">
                     <th scope="col" pSortableColumn="fecha">Día del ticket <p-sort-icon field="fecha" /></th>
@@ -199,16 +216,18 @@ type Vista = 'dias' | 'polizas';
                     </tr>
                   </ng-template>
                   <ng-template #footer>
+                    <!-- [CSU.35b] El lugar de los días que faltan: sin él, el Total bajaba con cada bloque. -->
+                    @for (i of diasPorLlegar(); track i) { <tr class="ts-espera" aria-hidden="true"><td colspan="4"><span></span></td></tr> }
                     <tr class="ts-total">
-                      <td role="cell"><span class="ts-strong">Total</span> <span class="ts-sub">{{ plural(totalDiasV().dias, 'día', 'días') }}</span></td>
+                      <td role="cell"><span class="ts-strong">{{ rotuloTotal() }}</span> <span class="ts-sub">{{ plural(totalDiasV().dias, 'día', 'días') }}{{ cifrasCompletas() ? '' : ' · ' + FALTAN }}</span></td>
                       <td role="cell" class="ta-r num" data-label="Se pueden convertir"><div class="ts-celda-detalle"><span class="ts-strong">{{ totalDiasV().tickets.toLocaleString('es-MX') }}</span> · {{ money(totalDiasV().importe) }}</div></td>
-                      <td role="cell" data-label="No se convierten">{{ plural(totalDiasV().noSeTickets, 'ticket', 'tickets') }}</td>
-                      <td role="cell" data-label="Conversión">{{ plural(totalDiasV().escritas, 'escrita', 'escritas') }}</td>
+                      <td role="cell" data-label="No se convierten">{{ siSeSabe(totalDiasV().noSeTickets, plural(totalDiasV().noSeTickets, 'ticket', 'tickets')) }}</td>
+                      <td role="cell" data-label="Conversión">{{ siSeSabe(totalDiasV().escritas, plural(totalDiasV().escritas, 'escrita', 'escritas')) }}</td>
                     </tr>
                   </ng-template>
                 </p-table>
               } @else {
-                <div class="ts-empty"><i class="pi pi-filter-slash" aria-hidden="true"></i><span>Ningún día con este filtro.</span>
+                <div class="ts-empty"><i class="pi pi-filter-slash" aria-hidden="true"></i><span>{{ cifrasCompletas() ? 'Ningún día con este filtro.' : 'Ningún día con este filtro entre los que ya cargaron.' }}</span>
                   <button type="button" class="ts-link" (click)="limpiarFiltros()">Ver todos</button></div>
               }
               <p class="ts-hint ts-pad">{{ universoDias() }} Los importes son los del ticket, con impuestos. Un ticket ya facturado no se vuelve a facturar aunque Kepler le siga mostrando saldo: lo cubre una factura viva.</p>
@@ -465,10 +484,12 @@ type Vista = 'dias' | 'polizas';
     .ts-buscar p-iconfield, .ts-q { width:100%; }
     .ts-buscar-pol { min-width:14rem; }
     /* [CSU.48] El renglón de total: separado por su borde, no por color. */
+    .ts-espera > td > span { display:block; height:.6rem; margin:.3rem 0; border-radius:var(--r-sm); background:var(--overlay-hover); }
     :host ::ng-deep tr.ts-total > td { border-top:2px solid var(--border-color); font-variant-numeric:tabular-nums; }
     /* [CSU.48] dense-table.css esconde el pie al apilar (34rem): aquí el total sí se ve, como una ficha más con sus rótulos. */
     @container densetable (max-width: 34rem) {
       :host ::ng-deep .dt-stack tfoot { display:block; }
+      .ts-espera, .ts-espera > td { display:block; }
       :host ::ng-deep .dt-stack tfoot > tr.ts-total { display:flex; flex-direction:column; gap:.25rem; padding:.5rem 0; border-top:2px solid var(--border-color); }
       :host ::ng-deep .dt-stack tfoot > tr.ts-total > td { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:var(--sp-1) var(--sp-3); border:0; padding:0 .25rem; text-align:right; min-width:0; }
       :host ::ng-deep .dt-stack tfoot > tr.ts-total > td:empty { display:none; }
@@ -476,6 +497,13 @@ type Vista = 'dias' | 'polizas';
     }
     .ts-kbd { font:inherit; font-family:var(--font-mono); font-size:var(--fs-micro); border:1px solid var(--border-color); border-radius:var(--r-sm); padding:0 var(--sp-1); margin-left:var(--sp-1); color:var(--text-muted); }
     app-metric-strip { display:block; margin:.6rem 0 .3rem; }
+    /* [CSU.35b] Las cifras crecen al llegar cada bloque y nada se mueve: la tira va con «stable» y aquí sólo se reparten sus columnas
+       (cada una cabe con su rótulo y «Parcial»). Por lo mismo, las columnas de los días tienen ancho fijo. */
+    .ts-cifras { --ms-cols:minmax(0, .75fr) minmax(0, .82fr) minmax(0, 1.07fr) minmax(0, 1fr); }
+    .ts-dias .ts-thr > th:nth-child(1) { width:15%; }
+    .ts-dias .ts-thr > th:nth-child(2) { width:27%; }
+    .ts-dias .ts-thr > th:nth-child(3) { width:34%; }
+    .ts-dias .ts-thr > th:nth-child(4) { width:24%; }
     .ts-resto { display:flex; flex-wrap:wrap; align-items:baseline; gap:.15rem .4rem; margin:0 0 .8rem; font-size:var(--fs-sm); color:var(--text-main); }
     .ts-note { display:flex; gap:.5rem; align-items:flex-start; padding:.6rem .8rem; margin:.2rem 0 .8rem; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); font-size:var(--fs-sm); line-height:1.45; }
     .ts-note .pi { color:var(--text-muted); margin-top:.15rem; }
@@ -550,7 +578,6 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   private readonly url = `${environment.apiUrl}/finance/cortes-sucursales/tickets-sin-factura`;
   private readonly location = inject(Location, { optional: true });
   private sub: Subscription | null = null;
-  private subTodas: Subscription | null = null;
   private subDia: Subscription | null = null;
   private subPol: Subscription | null = null;
   private readonly buscador = viewChild<ElementRef<HTMLInputElement>>('buscador');
@@ -562,6 +589,9 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   readonly queEsLaCuenta = queEsLaCuenta;
   readonly ESTADO = ESTADO;
   readonly TODAS = TODAS;
+  readonly FALTAN = FALTAN;
+  readonly porFecha = (_: number, r: RenglonDia) => r.fecha;
+  readonly porCodigo = (_: number, r: FilaSucursal) => r.codigo;
   /** Dentro de p-table la fila no trae tipo: estos dos le ponen el tipo al índice (strict templates). */
   claseDe(c: ClaseTicketSinFactura) { return CLASE[c]; }
   causaDe(t: TicketSinFacturaDto) { return causaDeTicket(t); }
@@ -571,43 +601,105 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   fueraDeKepler(c: { en_kepler?: string } | null | undefined): boolean { return c?.en_kepler === 'de_baja' || c?.en_kepler === 'liga_rota'; }
 
   readonly vista = signal<Vista>('dias');
-  readonly data = signal<TicketsSinFacturaDto | null>(null);
   readonly loading = signal(false);
   readonly err = signal<string | null>(null);
-  readonly cargadoEn = signal<Date | null>(null);
+
+  // ── [CSU.35b] Los días llegan por bloques ─────────────────────────────────────────────────────────────────────
+  /** La sucursal elegida: su escritura y sus días de ayer y hoy (o todos sus días, si la respuesta no dice `bloque`). */
+  private readonly base = signal<{ d: TicketsSinFacturaDto; en: Date } | null>(null);
+  /**
+   * La sucursal que se pidió. De ella hablan el selector, la dirección y Reintentar; la que contestó antes no se pinta bajo el
+   * nombre de otra (auditoría del 2026-12-29: tras un fallo, el selector decía una y las cifras eran de la anterior).
+   */
+  readonly sucPedida = signal<string | null>(null);
+  /** La respuesta de la sucursal pedida; `null` mientras se carga o si no se pudo. */
+  private readonly vigente = computed(() => {
+    const b = this.base();
+    return b?.d.sucursal === this.sucPedida() ? b : null;
+  });
+  /** Lo que contestó cada bloque de todas las sucursales (`d: null` = no se pudo cargar). */
+  private readonly bloques = signal<ReadonlyMap<BloqueTickets, { d: DiasDeBloqueDto | null; en: Date }>>(new Map());
+  private readonly pidiendo = signal<ReadonlySet<BloqueTickets>>(new Set());
+  private subBloques: Subscription | null = null;
+  readonly cargandoBloques = computed(() => this.pidiendo().size > 0);
+
+  private diasCargados(sucursal: string, bs: readonly BloqueTickets[]) {
+    return bs.flatMap((b) => this.bloques().get(b)?.d?.sucursales.filter((x) => x.sucursal === sucursal) ?? []);
+  }
+  /** Los bloques que necesita la vista: todos, los que completan a la sucursal o ninguno si ya llegó completa. */
+  private readonly bloquesDeLaVista = computed<readonly BloqueTickets[]>(() => {
+    if (this.todas()) return BLOQUES_TICKETS;
+    const b = this.vigente();
+    return b && !b.d.bloque ? [] : RESTO;
+  });
+  /** La sucursal elegida con los bloques que ya llegaron. */
+  readonly data = computed<TicketsSinFacturaDto | null>(() => {
+    const b = this.vigente()?.d ?? null;
+    return b?.bloque ? { ...b, ...juntarBloques([b, ...this.diasCargados(b.sucursal, RESTO)]) } : b;
+  });
+  /** La fecha contra la que se cortaron los bloques cargados (es una sola: `cuidarLaFecha`). */
+  private readonly hoyDatos = computed(() => this.base()?.d.hoy ?? [...this.bloques().values()].find((x) => x.d)?.d?.hoy ?? null);
+  /** Lo que todavía les falta a las cifras: sólo cuentan los bloques que tocan el rango elegido. */
+  private readonly faltantes = computed<{ cargando: BloqueTickets[]; fallaron: BloqueTickets[] }>(() => {
+    const hoy = this.hoyDatos();
+    const tocan = hoy ? bloquesDelRango(hoy, this.rango()) : BLOQUES_TICKETS;
+    const faltan = this.bloquesDeLaVista().filter((b) => tocan.includes(b) && !this.bloques().get(b)?.d);
+    const fallo = (b: BloqueTickets) => this.bloques().has(b) && !this.pidiendo().has(b);
+    return { cargando: faltan.filter((b) => !fallo(b)), fallaron: faltan.filter(fallo) };
+  });
+  readonly bloquesFallidos = computed(() => this.faltantes().fallaron.length > 0);
+  /** Renglones de espera bajo los días ya cargados, los que llenan la pantalla; los de más de un mes llegan fuera de la vista. */
+  readonly diasPorLlegar = computed<readonly number[]>(() => (this.faltantes().cargando.some((b) => b !== 'antes') ? RENGLONES_DE_ESPERA : []));
+  readonly cifrasCompletas = computed(() => !this.faltantes().cargando.length && !this.bloquesFallidos());
+  /** Un cero sólo se dice con todas las fechas cargadas; a medias es «—». */
+  siSeSabe(n: number, texto: string): string { return n || this.cifrasCompletas() ? texto : '—'; }
+  readonly rotuloTotal = computed(() => (this.cifrasCompletas() ? 'Total' : 'Total parcial'));
+  readonly avisoCifras = computed(() => avisoDeBloques(this.hoyDatos(), this.faltantes().cargando, this.faltantes().fallaron, this.etiquetaRango()));
+  /** Sin ningún día del rango que mostrar y algo por llegar: todavía no se sabe si está vacío, y no se pinta en ceros. */
+  readonly sinDiasTodavia = computed(() => {
+    const d = this.enElRango();
+    return d ? !d.dias.length && this.faltantes().cargando.length > 0 : this.loading();
+  });
+  readonly errorDias = computed(() => this.err() ?? (!this.enElRango()?.dias.length && this.bloquesFallidos() ? this.avisoCifras() : null));
+  /** Lo que oye el lector de pantalla: nada mientras llegan los bloques, y uno al terminar (el error lo dice su propio aviso). */
+  readonly anuncio = computed(() => {
+    if (this.vista() !== 'dias' || this.faltantes().cargando.length) return '';
+    if (this.todas()) return this.filasTodas().length ? this.avisoCifras() : '';
+    if (!this.data() || this.errorDias()) return '';
+    return `${plural(this.diasVisibles().length, 'día', 'días')}${this.filtro() === 'todos' ? '' : ` ${this.etiquetaFiltro()}`}. ${this.avisoCifras()}`;
+  });
+  /** La edad de lo que se ve: la de su parte más vieja. */
+  readonly cargadoEn = computed<Date | null>(() => {
+    const partes = this.bloquesDeLaVista().map((b) => this.bloques().get(b)).filter((x) => !!x?.d).map((x) => x!.en);
+    const b = this.vigente();
+    if (!this.todas() && b) partes.push(b.en);
+    return partes.length ? new Date(Math.min(...partes.map((x) => x.getTime()))) : null;
+  });
   readonly filtro = signal<FiltroDias>('todos');
 
   // ── [CSU.47] Todas las sucursales ──────────────────────────────────────────────────────────────────────────────
   readonly todas = signal(false);
-  /** `[CSU.48]` Las sucursales de la bandeja y lo que contestó cada una (`undefined` = leyendo, `null` = no se pudo leer). */
-  private readonly listaTodas = signal<{ codigo: string; nombre: string }[]>([]);
-  private readonly respuestasTodas = signal<ReadonlyMap<string, TicketsSinFacturaDto | null>>(new Map());
-  /** Con el rango, cada sucursal cuenta sólo sus días dentro de él. */
-  readonly filasTodas = computed<FilaSucursal[]>(() => this.listaTodas().map((o) => {
-    const r = this.respuestasTodas();
-    return r.has(o.codigo) ? filaDeSucursal(o, r.get(o.codigo) ?? null, this.rango())
-      : { ...o, estado: 'leyendo' as const, convertible: { tickets: 0, importe: 0 }, diaMayor: null, noSeEscribieron: 0 };
-  }));
-  readonly todasEn = signal<Date | null>(null);
-  readonly resumenTodas = computed(() => ordenarSucursales(this.filasTodas()));
-  /** Mientras lee o si una falló: cuántas van. Con todas leídas lo dice el renglón de total, no se repite arriba. */
-  readonly avisoTodas = computed(() => {
-    const fs = this.filasTodas();
-    const r = this.etiquetaRango();
-    const avance = fs.some((x) => x.estado !== 'lista') ? textoDeTodas(fs) : '';
-    return [r ? `Tickets ${r}` : '', avance].filter(Boolean).join(' · ');
+  /** `[CSU.35b]` Cada sucursal con los bloques que ya llegaron; con el rango (`[CSU.48]`), sólo sus días dentro de él. */
+  readonly filasTodas = computed<FilaSucursal[]>(() => {
+    const hoy = this.hoyDatos();
+    const tocan = hoy ? bloquesDelRango(hoy, this.rango()) : BLOQUES_TICKETS;
+    const completas = this.cifrasCompletas();
+    return this.opcionesSucursal().filter((o) => SUCURSALES_POS.some((s) => s.codigo === o.value)).map((o) => {
+      const base = { codigo: o.value, nombre: o.label };
+      const partes = this.diasCargados(o.value, tocan);
+      return !partes.length && this.faltantes().cargando.length
+        ? { ...base, estado: 'leyendo' as const, convertible: { tickets: 0, importe: 0 }, diaMayor: null, noSeEscribieron: 0 }
+        : { ...filaDeSucursal(base, partes.length ? juntarBloques(partes) : null, this.rango()), ...(completas ? {} : { diaMayor: null }) };
+    });
   });
+  /** La que más tiene, primero, cuando ya están todas las fechas; mientras tanto, en el orden del selector: nada cambia de lugar. */
+  readonly resumenTodas = computed(() => (this.cifrasCompletas() ? ordenarSucursales(this.filasTodas()) : this.filasTodas()));
   readonly totalTodas = computed(() => totalSucursales(this.filasTodas()));
 
   // ── [CSU.48] El rango de la fecha del ticket ─────────────────────────────────────────────────────────────────
   readonly rango = signal<Rango>(SIN_RANGO);
   readonly rangoSel = signal<Date[] | null>(null);
-  readonly etiquetaRango = computed(() => {
-    const r = this.rango();
-    if (!hayRango(r)) return '';
-    if (r.desde && r.hasta) return r.desde === r.hasta ? `del ${dmy(r.desde)}` : `del ${dmy(r.desde)} al ${dmy(r.hasta)}`;
-    return r.desde ? `desde el ${dmy(r.desde)}` : `hasta el ${dmy(r.hasta as string)}`;
-  });
+  readonly etiquetaRango = computed(() => textoDeRango(this.rango()));
   /** Tras convertir, el panel pasa al siguiente corte que tenga algo que marcar (lo dice un aviso). */
   private avanzarCorte = false;
   /** La dirección sigue a la pantalla (sucursal, día, vista, mes y filtro) sólo después de leer la que llegó. */
@@ -650,9 +742,11 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   ]);
 
   readonly opcionesSucursal = computed<{ label: string; value: string }[]>(() => {
-    const d = this.data();
-    if (!d) return [];
-    const lista = (d.alcance.todas ? SUCURSALES_POS : d.alcance.sucursales).map((s) => ({ label: s.nombre, value: s.codigo }));
+    const alcance = this.base()?.d.alcance;
+    // [CSU.35b] La bandeja no espera a ninguna sucursal: cualquier bloque ya dice cuáles son.
+    const lista = alcance
+      ? (alcance.todas ? SUCURSALES_POS : alcance.sucursales).map((s) => ({ label: s.nombre, value: s.codigo }))
+      : ([...this.bloques().values()].find((x) => x.d)?.d?.sucursales ?? []).map((s) => ({ label: s.nombre, value: s.sucursal }));
     // [CSU.47] Con más de una sucursal, la bandeja de todas va primero.
     return lista.length > 1 ? [{ label: 'Todas las sucursales', value: TODAS }, ...lista] : lista;
   });
@@ -707,30 +801,36 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   readonly kpis = computed<MetricStripItem[]>(() => {
     if (!this.data()) return [];
     const r = this.resumen();
-    return [
+    const completas = this.cifrasCompletas();
+    const nada = (texto: string) => (completas ? texto : FALTAN);
+    const items: MetricStripItem[] = [
       {
         label: 'Por convertir', value: r.convertible.tickets, format: 'number', drill: 'convertible', drillLabel: 'Ver los días con tickets que se pueden convertir',
         // [CSU.46] Cuántos van a nombre de un cliente (sólo donde la sucursal los convierte).
-        sub: `${money(r.convertible.importe)} con impuestos · ${plural(r.diasConvertibles, 'día', 'días')}${this.conNombre() ? ` · ${this.conNombre().toLocaleString('es-MX')} a nombre de un cliente` : ''}`,
+        sub: r.convertible.tickets || completas
+          ? `${money(r.convertible.importe)} con impuestos · ${plural(r.diasConvertibles, 'día', 'días')}${this.conNombre() ? ` · ${this.conNombre().toLocaleString('es-MX')} a nombre de un cliente` : ''}` : FALTAN,
       },
       {
         label: 'Ya facturados', value: r.yaFacturado.tickets, format: 'number', drill: 'ya_facturado', drillLabel: 'Ver los días con tickets ya facturados',
-        sub: r.yaFacturado.tickets ? `${money(r.yaFacturado.importe)} con impuestos de saldo que Kepler sigue mostrando` : 'ninguno',
+        sub: r.yaFacturado.tickets ? `${money(r.yaFacturado.importe)} con impuestos de saldo que Kepler sigue mostrando` : nada('ninguno'),
       },
       {
         label: 'Excluidos o por revisar', value: r.revisar.tickets, format: 'number', drill: 'revisar', drillLabel: 'Ver los días con tickets excluidos o por revisar',
         // [CSU.35c] Dice de qué se compone: ya no sólo «no cuadran» (también hay productos sin costo estándar).
-        sub: r.revisar.tickets ? `${money(r.revisar.importe)} con impuestos · ${desgloseRevisar(this.enElRango()?.por_clase ?? {})}` : 'ninguno',
+        sub: r.revisar.tickets ? `${money(r.revisar.importe)} con impuestos · ${desgloseRevisar(this.enElRango()?.por_clase ?? {})}` : nada('ninguno'),
       },
       {
         label: 'Escritas por la Suite', value: r.escritas, format: 'number', drill: 'escritas', drillLabel: 'Ver las pólizas que escribió la Suite',
         sub: [r.enCurso ? `${r.enCurso.toLocaleString('es-MX')} en cola` : '', r.noSeEscribieron ? plural(r.noSeEscribieron, 'no se escribió', 'no se escribieron') : '',
           r.deBaja ? plural(r.deBaja, 'dada de baja en Kepler', 'dadas de baja en Kepler') : '', r.ligaRota ? `${r.ligaRota.toLocaleString('es-MX')} por revisar en Kepler` : '']
-          .filter(Boolean).join(' · ') || 'nada en cola',
+          .filter(Boolean).join(' · ') || nada('nada en cola'),
       },
     ];
+    // [CSU.35b] Mientras falte un bloque, ninguna cifra se lee como completa, y un cero no se afirma.
+    return completas ? items : items.map((x) => ({ ...x, value: x.value || '—', state: 'parcial' as const, stateNote: this.avisoCifras() }));
   });
 
+  /** Con este orden también mientras llegan los bloques: cada uno es más viejo, así que un día con algo que convertir no cambia de lugar. */
   private readonly renglones = computed<RenglonDia[]>(() => ordenarDias((this.enElRango()?.dias ?? []).map(renglonDia)));
   readonly diasVisibles = computed(() => this.renglones().filter((r) => cumpleFiltro(r, this.filtro())));
   readonly totalDiasV = computed(() => totalDias(this.diasVisibles()));
@@ -917,8 +1017,8 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
       this.rango.set(r);
       this.rangoSel.set([fechaDeIso(r.desde ?? r.hasta), fechaDeIso(r.hasta)].filter((x): x is Date => !!x));
     }
-    this.cargar(s && /^\d{2}$/.test(s) ? s : null);
-    if (this.vista() === 'polizas') this.cargarPolizas();
+    if (!this.todas()) this.cargar(s && /^\d{2}$/.test(s) ? s : null);
+    if (this.vista() === 'polizas') this.cargarPolizas(); else this.cargarBloques(this.bloquesDeLaVista());
     const f = qp?.get('fecha');
     if (f && /^\d{4}-\d{2}-\d{2}$/.test(f) && !this.todas()) this.abrirDia(f);
     this.urlLista = true;
@@ -930,7 +1030,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
    */
   readonly sincronizaUrl = effect(() => {
     const p = new URLSearchParams();
-    const suc = this.todas() ? TODAS : this.data()?.sucursal;
+    const suc = this.todas() ? TODAS : this.sucPedida();
     const vista = this.vista();
     const fecha = this.diaSel();
     const filtro = this.filtro();
@@ -956,24 +1056,90 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     this.buscador()?.nativeElement.focus();
   }
 
-  cargar(sucursal: string | null = this.data()?.sucursal ?? null): void {
+  /** La sucursal: su escritura y sus días de ayer y hoy. Los demás días son de `cargarBloques`. */
+  cargar(sucursal: string | null = this.sucPedida()): void {
     this.sub?.unsubscribe();
+    this.sucPedida.set(sucursal);
     this.loading.set(true);
     this.err.set(null);
-    const qs = sucursal ? `?sucursal=${encodeURIComponent(sucursal)}` : '';
-    this.sub = this.http.get<TicketsSinFacturaDto>(`${this.url}${qs}`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    let params = new HttpParams();
+    if (sucursal) params = params.set('sucursal', sucursal);
+    // Una que no es de mostrador (sólo se llega por la dirección) no viene en los bloques: se pide completa.
+    if (!sucursal || SUCURSALES_POS.some((x) => x.codigo === sucursal)) params = params.set('bloque', 'hoy');
+    this.sub = this.http.get<TicketsSinFacturaDto>(this.url, { params }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => {
-        this.data.set(d); this.cargadoEn.set(new Date()); this.loading.set(false);
-        if (this.todas() && !this.filasTodas().length) this.cargarTodas();
+        this.base.set({ d, en: new Date() }); this.sucPedida.set(d.sucursal); this.loading.set(false);
+        if (d.bloque) { this.cuidarLaFecha(d.hoy); if (this.vista() === 'dias') this.completarBloques(Infinity); }
+        else if (!this.todas()) { this.subBloques?.unsubscribe(); this.pidiendo.set(new Set()); }
       },
       // [CSU.47] El error del servidor no se pinta tal cual (regla 20).
-      error: () => { this.err.set('No se pudieron leer los tickets sin factura.'); this.loading.set(false); },
+      error: () => { this.err.set('No se pudieron cargar los tickets sin factura.'); this.loading.set(false); },
     });
   }
 
+  /**
+   * `[CSU.35b]` Pide unos bloques de todas las sucursales y cada uno se pinta al llegar. El de más de un mes va al final: es el
+   * único que pasa de 500 ms y casi todo lo suyo ya está facturado. Uno que falla lo dice y se reintenta sin tirar los demás.
+   */
+  private cargarBloques(cuales: readonly BloqueTickets[]): void {
+    if (!cuales.length) return;
+    const pide = BLOQUES_TICKETS.filter((b) => cuales.includes(b) || this.pidiendo().has(b));
+    this.subBloques?.unsubscribe();
+    this.pidiendo.set(new Set(pide));
+    const leer = (b: BloqueTickets) => this.http.get<DiasDeBloqueDto>(`${this.url}/dias`, { params: { bloque: b } }).pipe(
+      catchError(() => of(null)),
+      tap((d) => {
+        this.pidiendo.update((s) => new Set([...s].filter((x) => x !== b)));
+        this.bloques.update((m) => new Map(m).set(b, { d, en: new Date() }));
+        if (d) this.cuidarLaFecha(d.hoy);
+      }),
+    );
+    this.subBloques = concat(merge(...pide.filter((b) => b !== 'antes').map(leer)), ...pide.filter((b) => b === 'antes').map(leer))
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe();
+  }
+
+  /** De los que necesita la vista, los que faltan, fallaron o ya se pasaron de su vigencia. */
+  private completarBloques(vigencia = VIGENCIA_MS): void {
+    const vigente = Date.now() - vigencia;
+    this.cargarBloques(this.bloquesDeLaVista().filter((b) => {
+      const x = this.bloques().get(b);
+      return !this.pidiendo().has(b) && (!x?.d || x.en.getTime() < vigente);
+    }));
+  }
+
+  /** Dos bloques sólo se suman si se cortaron contra la misma fecha: si cambió el día, se vuelve a cargar todo. */
+  private cuidarLaFecha(hoy: string): void {
+    const b = this.base()?.d;
+    const fechas = [b?.bloque ? b.hoy : hoy, ...[...this.bloques().values()].map((x) => x.d?.hoy ?? hoy)];
+    if (fechas.every((x) => x === hoy)) return;
+    this.base.set(null);
+    this.bloques.set(new Map());
+    if (!this.todas()) this.cargar();
+    this.cargarBloques(this.bloquesDeLaVista());
+  }
+
+  /** Sólo lo que no se pudo cargar. */
+  reintentar(): void {
+    if (this.err()) this.cargar();
+    this.cargarBloques(this.faltantes().fallaron);
+  }
+
   recargar(): void {
-    if (this.vista() === 'polizas') this.cargarPolizas(); else if (this.todas()) this.cargarTodas(); else this.cargar();
+    if (this.vista() === 'polizas') this.cargarPolizas();
+    else {
+      if (!this.todas()) this.cargar();
+      this.cargarBloques(this.bloquesDeLaVista());
+    }
     if (this.diaSel()) this.cargarDia();
+  }
+
+  /** Tras convertir: la sucursal y, de los demás días, sólo el bloque del que cambió. */
+  private recargarDia(sucursal: string, fecha: string): void {
+    const b = this.base()?.d;
+    if (sucursal === this.sucPedida()) this.cargar();
+    if (!b?.bloque) return;
+    const bloque = bloqueDeFecha(fecha, b.hoy);
+    if (bloque !== 'hoy' || this.bloques().has('hoy')) this.cargarBloques([bloque]);
   }
 
   pickSucursal(s: string | null): void {
@@ -981,12 +1147,13 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     if (s === TODAS) {
       this.cerrarDia();
       this.todas.set(true);
-      if (!this.filasTodas().length) this.cargarTodas();
+      this.completarBloques();
       return;
     }
     const deTodas = this.todas();
     this.todas.set(false);
-    if (s === this.data()?.sucursal) return;
+    this.completarBloques();
+    if (s === this.sucPedida() && !this.err() && (this.loading() || this.data())) return;
     if (!deTodas) this.cerrarDia();
     this.filtro.set('todos');
     this.cargar(s);
@@ -1006,37 +1173,6 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     this.abrirDia(fecha);
   }
   private diaSuc: string | null = null;
-
-  /**
-   * `[CSU.47]` Lee todas las sucursales del alcance, tres a la vez, y cada fila se llena al llegar. Una que falla lo dice
-   * en su fila y se reintenta sola, sin tirar las demás.
-   */
-  cargarTodas(): void {
-    const lista = this.opcionesSucursal().filter((o) => o.value !== TODAS);
-    this.subTodas?.unsubscribe();
-    this.todasEn.set(null);
-    this.listaTodas.set(lista.map((o) => ({ codigo: o.value, nombre: o.label })));
-    this.respuestasTodas.set(new Map());
-    this.subTodas = from(lista).pipe(
-      mergeMap((o) => this.http.get<TicketsSinFacturaDto>(`${this.url}?sucursal=${encodeURIComponent(o.value)}`).pipe(
-        map((d) => ({ o, d })), catchError(() => of({ o, d: null as TicketsSinFacturaDto | null })),
-      ), 3),
-      takeUntilDestroyed(this.destroyRef),
-    ).subscribe({
-      next: ({ o, d }) => this.respuestasTodas.update((m) => new Map(m).set(o.value, d)),
-      complete: () => this.todasEn.set(new Date()),
-    });
-  }
-
-  /** Vuelve a leer una sola sucursal de la bandeja (la que no se pudo leer). */
-  leerSucursal(codigo: string): void {
-    if (!this.listaTodas().some((x) => x.codigo === codigo)) return;
-    this.respuestasTodas.update((m) => { const n = new Map(m); n.delete(codigo); return n; });
-    this.http.get<TicketsSinFacturaDto>(`${this.url}?sucursal=${encodeURIComponent(codigo)}`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (d) => this.respuestasTodas.update((m) => new Map(m).set(codigo, d)),
-      error: () => this.respuestasTodas.update((m) => new Map(m).set(codigo, null)),
-    });
-  }
 
   /** `[CSU.48]` El selector de rango: se aplica al elegir el segundo día; con uno solo, al cerrar, es ese día. */
   cambiarRango(r: Date[] | null): void {
@@ -1072,6 +1208,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
   ponerVista(v: Vista): void {
     this.vista.set(v);
     if (v === 'polizas' && !this.polizas() && !this.polLoading()) this.cargarPolizas();
+    if (v === 'dias') this.completarBloques();
   }
 
   drill(clave: string | null): void {
@@ -1118,13 +1255,13 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
     this.diaLoading.set(true);
     this.diaErr.set(null);
     const p = new URLSearchParams({ fecha });
-    const suc = this.diaSuc ?? this.data()?.sucursal ?? this.route?.snapshot.queryParamMap.get('sucursal');
+    const suc = this.diaSuc ?? this.sucPedida();
     if (suc) p.set('sucursal', suc);
     this.subDia = this.http.get<DiaTicketsSinFacturaDto>(`${this.url}/dia?${p.toString()}`).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (d) => {
         // [CSU.43] La marca sigue a los tickets que todavía se pueden convertir; lo que ya entró a la cola sale solo.
         const marcados = this.marcados();
-        if (!this.dia() && this.puedeConvertir() && this.esV1()) this.corteSel.set(d.tickets.find((t) => t.corte && seleccionable(t))?.corte?.clave ?? '');
+        if (!this.dia() && this.puedeConvertir() && d.configuracion.sucursales_v1.includes(d.sucursal)) this.corteSel.set(d.tickets.find((t) => t.corte && seleccionable(t))?.corte?.clave ?? '');
         else if (this.corteSel() && !d.tickets.some((t) => t.corte?.clave === this.corteSel())) this.cambiarCorte('');
         else if (this.avanzarCorte && this.corteSel() && !this.noEntraron().size
           && !d.tickets.some((t) => t.corte?.clave === this.corteSel() && seleccionable(t))) {
@@ -1219,7 +1356,7 @@ export class FinanzasTicketsSinFacturaComponent implements OnInit {
           this.toast.add({ severity: 'warn', summary: 'No se puso nada en cola', detail: `${r.motivo}.`, life: 9000 });
         }
         this.cargarDia();
-        this.cargar();
+        this.recargarDia(d.sucursal, d.fecha);
       },
       error: (e) => {
         this.confirmando.set(false);
