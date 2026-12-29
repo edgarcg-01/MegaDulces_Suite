@@ -378,6 +378,9 @@ export function lineaDeHistoria(linea: string): string {
   // día corto y la unidad del vocabulario; sin el uuid de quién (la ficha ya dice «Quién», con su nombre).
   // `[ICR.SEG.13]` Con varias unidades, lo tecleado son partes: «contó 1 CJA + 2 PAQ (352 PZA)».
   const r = l.match(/^(\d{4}-\d{2}-\d{2}) contó ([\d.]+ \S+(?: \+ [\d.]+ \S+)*) \(([\d.]+) (\S+)\)( en \S+)?, por [0-9a-f-]{36}$/i);
+  // `[ICR.SEG.28]` La de «Volver a contar», con el mismo día corto. Sólo esa frase: una nota ajena no se toca.
+  const v = r ? null : l.match(/^(\d{4}-\d{2}-\d{2}) (.+ pidió volver a contarlo: .+)$/);
+  if (v) return `${diaCorto(v[1] + 'T12:00:00')}: ${v[2]}`;
   if (!r) return l;
   const tecleado = r[2]
     .split(' + ')

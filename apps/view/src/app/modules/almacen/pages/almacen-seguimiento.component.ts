@@ -379,6 +379,7 @@ import {
     .sg-sec p { margin: 0 0 var(--sp-1); }
     .sg-h { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: 700; color: var(--text-main); }
     .sg-datos { display: grid; grid-template-columns: minmax(9rem, auto) 1fr; gap: var(--sp-1) var(--sp-3); margin: 0; font-size: var(--fs-sm); }
+    .sg-datos + button { margin-top: var(--sp-2); }
     .sg-datos dt { color: var(--text-muted); }
     .sg-datos dd { margin: 0; color: var(--text-main); }
     .sg-datos--num dd { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }

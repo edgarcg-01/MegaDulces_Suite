@@ -8,7 +8,7 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 import { AuthService } from '../../../core/services/auth.service';
 import { AlmacenSeguimientoComponent } from './almacen-seguimiento.component';
 import type { FollowUpInbox, FollowUpListSummary, FollowUpRow } from '../seguimiento/seguimiento.api';
-import { sePuedeVolverAContar } from '../seguimiento/seguimiento.logic';
+import { lineaDeHistoria, sePuedeVolverAContar } from '../seguimiento/seguimiento.logic';
 
 /**
  * `[ICR.SEG.28]` Prevención no le cree a un conteo y lo manda contar otra vez. El botón sólo está en lo ya contado, sin rectificar,
@@ -41,6 +41,14 @@ describe('[ICR.SEG.28] la regla', () => {
     expect(sePuedeVolverAContar(fila('1'), null)).toBe(false);
     const rectified = { at: '2026-12-29T19:00:00Z', by: PERSONA, batch_id: 'l', document: 'N-D-30', batch_status: 'borrador', kepler_folio: null };
     expect(sePuedeVolverAContar(fila('1', { rectified }), RESUMEN)).toBe(false);
+  });
+});
+
+describe('[ICR.SEG.28] «Qué pasó» dice quién lo pidió, con el mismo día corto que el conteo', () => {
+  it('sólo esa frase; una nota ajena con fecha queda igual', () => {
+    expect(lineaDeHistoria('2026-12-29 Berta Prueba pidió volver a contarlo: otra unidad. Lo había contado Persona Uno'))
+      .toBe('29 dic: Berta Prueba pidió volver a contarlo: otra unidad. Lo había contado Persona Uno');
+    expect(lineaDeHistoria('2026-12-29 algo distinto, por alguien')).toBe('2026-12-29 algo distinto, por alguien');
   });
 });
 
