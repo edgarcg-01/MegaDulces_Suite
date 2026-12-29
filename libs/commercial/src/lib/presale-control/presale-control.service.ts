@@ -41,6 +41,7 @@ import {
   type RenglonDocumento,
   type RenglonPedido,
 } from './presale-control.engine';
+import { otrosRegistros } from './registros-cliente';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Ventana de lo YA cerrado que se sigue mostrando (entregado/cancelado), en días. */
@@ -223,7 +224,7 @@ export class PresaleControlService {
       const bloqueo = await this.bloqueo(trx, tenantId, fila);
       if (bloqueo) return { order_id: orderId, link_block: bloqueo, from: desde, to: hoy, data: [] };
 
-      const data = await this.buscarCandidatos(trx, tenantId, fila, desde, hoy);
+      const data = await this.candidatosDeLaMesa(trx, tenantId, fila, desde, hoy);
       return { order_id: orderId, link_block: null, from: desde, to: hoy, data };
     });
   }
@@ -355,7 +356,10 @@ export class PresaleControlService {
 
     // El documento tiene que ser UNO de los candidatos de este pedido: misma sucursal, mismo
     // cliente, desde la captura. Ligar un folio arbitrario cobraría el ticket de otra persona.
-    const cands = await this.buscarCandidatos(trx, tenantId, fila, fila['created_date'] as string, hoy, partes);
+    // [MCP.89] En la caja también vale el ticket de OTRO registro del mismo cliente; en el celular no: lo decide la cajera.
+    const cands = source === 'mesa'
+      ? await this.candidatosDeLaMesa(trx, tenantId, fila, fila['created_date'] as string, hoy, partes)
+      : await this.buscarCandidatos(trx, tenantId, fila, fila['created_date'] as string, hoy, partes);
     const c = cands.find((x) => x.folio_digital === folio);
     if (!c) {
       throw new BadRequestException('Ese documento no es de este cliente, de esta sucursal o es anterior al pedido.');
@@ -867,8 +871,8 @@ export class PresaleControlService {
     trx: Knex.Transaction,
     tenantId: string,
     folios: string[],
-  ): Promise<Map<string, { fecha: string; caja: number | null; total: string }>> {
-    const out = new Map<string, { fecha: string; caja: number | null; total: string }>();
+  ): Promise<Map<string, { fecha: string; caja: number | null; total: string; cliente?: string | null }>> {
+    const out = new Map<string, { fecha: string; caja: number | null; total: string; cliente?: string | null }>();
     const porSucursal = new Map<string, Partes[]>();
     for (const f of folios) {
       const p = partesFolio(f);
@@ -876,7 +880,7 @@ export class PresaleControlService {
     }
     for (const [suc, partes] of porSucursal) {
       const { rows } = await trx.raw(
-        `SELECT t.folio_digital, to_char(t.fecha, 'YYYY-MM-DD') AS fecha, t.caja, t.total
+        `SELECT t.folio_digital, to_char(t.fecha, 'YYYY-MM-DD') AS fecha, t.caja, t.total, t.cliente_code AS cliente
            FROM analytics.erp_sale_tickets t
           WHERE t.tenant_id = ? AND t.sucursal = ?
             AND t.doc_prefix = ANY(?::text[]) AND t.folio = ANY(?::text[])`,
@@ -1053,7 +1057,9 @@ export class PresaleControlService {
       const l = b.row.link;
       if (!l || l.total == null) continue;
       const propias = (notas.get(l.folio_digital) ?? []).filter(
-        (n) => claveCliente(n.cliente) === b.row.customer_erp_code && (!l.fecha || n.fecha >= l.fecha),
+        // [MCP.89] El ticket pudo cargarse a otro registro del cliente: su nota va a la clave de ESE ticket.
+        (n) => (claveCliente(n.cliente) === b.row.customer_erp_code
+          || (!!claveCliente(n.cliente) && claveCliente(n.cliente) === claveCliente(docs.get(l.folio_digital)?.cliente))) && (!l.fecha || n.fecha >= l.fecha),
       );
       const acreditado = Math.round(propias.reduce((t, n) => t + n.importe, 0) * 100) / 100;
       const estado = estadoNotaCredito(acreditado, l.total);
@@ -1073,6 +1079,27 @@ export class PresaleControlService {
       }
     }
     return base.map((b) => b.row);
+  }
+
+  /**
+   * `[MCP.89]` Los candidatos del registro del pedido más los de sus otros registros (mismo nombre, otra clave en la sucursal). De
+   * los otros, sólo los que comparten algún producto: el nombre igual no prueba que sea la misma tienda.
+   */
+  private async candidatosDeLaMesa(
+    trx: Knex.Transaction, tenantId: string, fila: Record<string, unknown>, desde: string, hasta: string, soloFolio?: Partes,
+  ): Promise<PresaleCandidate[]> {
+    const propios = await this.buscarCandidatos(trx, tenantId, fila, desde, hasta, soloFolio);
+    const otros = await otrosRegistros(
+      trx, tenantId, String(fila['customer_id'] ?? ''), String(fila['branch'] ?? ''), claveCliente(fila['erp_customer_code'] as string) ?? '');
+    const ajenos: PresaleCandidate[] = [];
+    for (const o of otros) {
+      const suyos = await this.buscarCandidatos(trx, tenantId, { ...fila, erp_customer_code: o.clave }, desde, hasta, soloFolio);
+      ajenos.push(...suyos.filter((c) => c.shared_products > 0).map((c) => ({ ...c, other_record_code: o.clave })));
+    }
+    if (!ajenos.length) return propios;
+    return [...propios, ...ajenos]
+      .sort((a, b) => b.shared_products - a.shared_products || (b.fecha ?? '').localeCompare(a.fecha ?? ''))
+      .slice(0, MAX_CANDIDATOS);
   }
 
   private async buscarCandidatos(

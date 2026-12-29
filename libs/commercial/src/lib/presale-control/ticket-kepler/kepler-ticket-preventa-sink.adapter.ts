@@ -9,7 +9,7 @@ import { claveFicha } from '../../commercial-quotes/kepler-pedido-tlmk';
 import { factorPresentacionFicha, type FilaFichaKepler } from '../../commercial-replenishment/ficha-kepler';
 import { armarTicket, motivoDelCosto, type CapturaTicket, type ClienteTicket, type FichaTicket, type LineaPedidoTicket, type PlanTicket } from './ticket-kepler.armador';
 import { facturaDelTicket } from './ticket-kepler.factura';
-import { motivoTicketAMano, type TicketAMano } from './ticket-kepler.compuerta';
+import { delMismoTotal, motivosDeTicketsAMano, type TicketAMano } from './ticket-kepler.compuerta';
 
 /**
  * `[MCP.40.2.1]` — **Escribe en Kepler el ticket de caja (`U-D-10`) del pedido de preventa revisado, y su factura no
@@ -56,7 +56,11 @@ export interface EntregaTicket {
    * (`YYYY-MM-DD`, la captura del pedido). `ignorar`: los que ya están ligados a OTRO pedido en la Suite. Si queda alguno,
    * no se escribe. Ausente = no se busca (el ensayo).
    */
-  aMano?: { desde: string; ignorar: string[] };
+  aMano?: {
+    desde: string; ignorar: string[];
+    /** `[MCP.89]` Las claves de los OTROS registros del cliente: ahí sólo frena un ticket por el mismo total. */
+    otrosRegistros?: string[];
+  };
   /** `[MCP.74]` Con qué pagó el cliente. Ausente = efectivo (el ensayo y las pruebas de antes); el servicio siempre lo manda. */
   medio?: CapturaTicket['medio'];
 }
@@ -179,7 +183,11 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
 
   /** Para la compuerta (sólo lectura): la apertura abierta de la caja y el ticket vivo con la marca. `null` = no se pudo preguntar. */
   async estadoParaCobrar(
-    sucursal: string, caja: number, marca: string, aMano?: { cliente: string; desde: string },
+    sucursal: string, caja: number, marca: string, aMano?: {
+      cliente: string; desde: string;
+      /** `[MCP.89]` */
+      otrosRegistros?: { claves: readonly string[]; total: number };
+    },
   ): Promise<{ caja: CajaKepler | null; marcaEnKepler: string | null; ticketsAMano?: TicketAMano[]; motivoCuenta?: string | null } | null> {
     const srv = urlDeServidor(sucursal, this.env);
     if (!srv.ok) return null;
@@ -190,7 +198,10 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
           caja: await this.aperturaAbierta(c, sucursal, caja, false),
           marcaEnKepler: await this.ticketConMarca(c, sucursal, caja, marca),
           ...(aMano ? {
-            ticketsAMano: await this.ticketsAMano(c, sucursal, caja, aMano.cliente, aMano.desde),
+            ticketsAMano: [
+              ...await this.ticketsAMano(c, sucursal, caja, aMano.cliente, aMano.desde),
+              ...await this.ticketsEnOtrosRegistros(c, sucursal, caja, aMano.otrosRegistros?.claves ?? [], aMano.otrosRegistros?.total ?? 0, aMano.desde),
+            ],
             motivoCuenta: await this.motivoSinCuenta(c, sucursal, aMano.cliente),
           } : {}),
         };
@@ -283,6 +294,15 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
     }));
   }
 
+  /** `[MCP.89]` Los tickets a mano en los OTROS registros del mismo cliente, sólo los que valen lo mismo que el pedido. */
+  protected async ticketsEnOtrosRegistros(
+    c: PoolClient, sucursal: string, caja: number, claves: readonly string[], total: number, desde: string,
+  ): Promise<TicketAMano[]> {
+    const r: TicketAMano[] = [];
+    for (const clave of claves) r.push(...delMismoTotal(await this.ticketsAMano(c, sucursal, caja, clave, desde), total, clave));
+    return r;
+  }
+
   /**
    * Los tickets que la Suite ya escribió hoy en la caja: capturista `SUITE` y marca `PD-` (Kepler no escribe ninguna de las
    * dos). Los cancelados también cuentan: el tope es de escrituras (el canario), no de ventas vivas.
@@ -354,9 +374,13 @@ export class KeplerTicketPreventaSinkAdapter implements OnModuleDestroy {
       // ── [TK.UI.1] Un ticket del cliente tecleado a mano, bajo el mismo candado: el que entró mientras se armaba la vista previa ─────
       if (e.aMano) {
         const ignorar = new Set(e.aMano.ignorar);
-        const otros = (await this.ticketsAMano(c, e.sucursal, e.caja, e.cliente, e.aMano.desde)).filter((x) => !ignorar.has(x.folioDigital));
-        const m = motivoTicketAMano(otros);
-        if (m) return await this.deshacer(c, rechazo(m));
+        const total = Math.round(e.lineas.reduce((s, l) => s + Math.round(l.importe * 100), 0)) / 100;
+        const otros = [
+          ...await this.ticketsAMano(c, e.sucursal, e.caja, e.cliente, e.aMano.desde),
+          ...await this.ticketsEnOtrosRegistros(c, e.sucursal, e.caja, e.aMano.otrosRegistros ?? [], total, e.aMano.desde),
+        ].filter((x) => !ignorar.has(x.folioDigital));
+        const m = motivosDeTicketsAMano(otros);
+        if (m.length) return await this.deshacer(c, rechazo(m));
       }
       // ── El tope del día, bajo el mismo candado: el segundo de dos clics simultáneos lo cuenta ya con el primero escrito ─────
       if (e.tope != null) {
