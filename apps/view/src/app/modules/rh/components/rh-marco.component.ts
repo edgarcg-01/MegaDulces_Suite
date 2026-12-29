@@ -6,7 +6,7 @@ import { SelectModule } from 'primeng/select';
 import { InputTextModule } from 'primeng/inputtext';
 import { ButtonModule } from 'primeng/button';
 import { DatePickerModule } from 'primeng/datepicker';
-import { PopoverModule } from 'primeng/popover';
+import { type Popover, PopoverModule } from 'primeng/popover';
 import { MenuModule } from 'primeng/menu';
 import { filtrarPorBusqueda } from '@megadulces/ui-web';
 import type { HrPersonaDirectorioDto } from '@megadulces/contracts';
@@ -15,8 +15,8 @@ import { PermissionsService } from '../../../core/services/permissions.service';
 import { Permission } from '../../../core/constants/permissions';
 import { RhAvisosSemanaComponent, RhFiltrosComponent } from './rh-semana-barra.component';
 import { avisoFechaCorrida, chipEnVivo, peorSemaforo } from '../relojes-formato';
-import { RhAsistenciaEstado } from '../rh-asistencia.estado';
-import { juevesDeLaSemana, sumarDias } from '../rh.service';
+import { RhAsistenciaEstado, TOPE_DIAS_RANGO } from '../rh-asistencia.estado';
+import { fechaCorta, juevesDeLaSemana, sumarDias } from '../rh.service';
 import { VER_ASISTENCIA } from '../rh-una-pantalla.guard';
 
 /**
@@ -42,6 +42,8 @@ import { VER_ASISTENCIA } from '../rh-una-pantalla.guard';
  */
 /** 'yyyy-MM-dd' → el Date LOCAL de ese día a mediodía (el datepicker trabaja en la hora de la máquina). */
 const aFechaLocal = (iso: string): Date => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d, 12); };
+/** El Date local del datepicker → 'yyyy-MM-dd'. */
+const aIso = (d: Date): string => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 @Component({
   selector: 'app-rh-marco',
@@ -58,30 +60,45 @@ const aFechaLocal = (iso: string): Date => { const [y, m, d] = iso.split('-').ma
         @if (barra() && !est.sinPlazas()) {
           <p-select [options]="est.sitios()" optionLabel="name" optionValue="code" [ngModel]="est.sitio()" (ngModelChange)="est.setSitio($event)"
                     placeholder="Plaza" appendTo="body" ariaLabel="Plaza" class="mc-plaza" />
-          <div class="mc-semana" role="group" aria-label="Semana de nómina">
-            <p-button icon="pi pi-chevron-left" [text]="true" severity="secondary" ariaLabel="Semana anterior" (onClick)="est.moverSemana(-7)" />
+          <div class="mc-semana" role="group" [attr.aria-label]="est.rangoLibre() ? 'Periodo' : 'Semana de nómina'">
+            <p-button icon="pi pi-chevron-left" [text]="true" severity="secondary" [ariaLabel]="est.rangoLibre() ? 'Periodo anterior' : 'Semana anterior'"
+                      (onClick)="est.moverSemana(-7)" />
             @if (est.modoHoy()) {
               <span class="mono">{{ est.etiquetaPeriodo() }}</span>
             } @else {
-              <!-- [RH.6.4] Elegir la semana de nómina por su número fiscal (Mega Talento 8dd5521): las últimas 52. -->
-              <p-select [options]="est.semanasElegibles()" optionLabel="label" optionValue="value" [ngModel]="est.jueves()"
-                        (ngModelChange)="est.irASemana($event)" [placeholder]="'Semana ' + est.semanaFiscal().numero + ' · ' + est.etiquetaPeriodo()"
+              <!-- [RH.6.4] Elegir la semana de nómina por su número fiscal (Mega Talento 8dd5521): las últimas 52.
+                   [RH.35.1] Con un rango libre la lista no marca ninguna semana y dice el rango; elegir una semana sale de él. -->
+              <p-select [options]="est.semanasElegibles()" optionLabel="label" optionValue="value" [ngModel]="est.rangoLibre() ? null : est.jueves()"
+                        (ngModelChange)="$event && est.irASemana($event)"
+                        [placeholder]="est.rangoLibre() ? est.etiquetaPeriodo() : 'Semana ' + est.semanaFiscal().numero + ' · ' + est.etiquetaPeriodo()"
                         appendTo="body" ariaLabel="Semana de nómina a revisar" class="mc-sem-sel" />
             }
             <!-- [RH.13.5] «Por semanas, pero también de calendario» (David, 13-nov). El calendario empieza en JUEVES, así cada
-                 renglón es una semana de nómina; se toca cualquier día y se abre su semana completa. -->
+                 renglón es una semana de nómina. [RH.35.1] (David, 29-dic: «que pueda escoger rango de fechas») Se toca el
+                 primer día y el último; con el primero tocado, un botón abre su semana completa (lo de antes) o sólo ese día. -->
             <p-button icon="pi pi-calendar" [text]="true" severity="secondary" ariaLabel="Elegir la semana en el calendario"
-                      (onClick)="cal.toggle($event)" />
-            <p-popover #cal appendTo="body" ariaLabel="Elegir la semana en el calendario">
+                      title="Elegir un rango de fechas o una semana" (onClick)="cal.toggle($event)" />
+            <p-popover #cal appendTo="body" ariaLabel="Elegir un rango de fechas o una semana" (onHide)="calSel.set(null)">
               <div class="mc-cal">
                 <p-datepicker [inline]="true" selectionMode="range" [firstDayOfWeek]="4" [maxDate]="maxFecha()"
-                              [ngModel]="rangoSemana()" (onSelect)="elegirDia($event); cal.hide()" />
-                <p>Toca cualquier día: se abre su semana, de jueves a miércoles.</p>
+                              [ngModel]="calSel() ?? rangoCal()" (ngModelChange)="tocarCal($event, cal)" />
+                @if (primerDia(); as d) {
+                  <p>Ahora toca el último día. O bien:</p>
+                  <div class="mc-cal-acc">
+                    <button type="button" (click)="soloElDia(cal)">Solo el {{ fechaDe(d) }}</button>
+                    <button type="button" (click)="suSemana(cal)">Su semana de nómina</button>
+                  </div>
+                } @else {
+                  <p>Toca el primer día y el último. Cada renglón es una semana de nómina, de jueves a miércoles.</p>
+                }
               </div>
             </p-popover>
-            <p-button icon="pi pi-chevron-right" [text]="true" severity="secondary" ariaLabel="Semana siguiente"
-                      [disabled]="est.esSemanaActual() && !est.modoHoy()" (onClick)="est.moverSemana(7)" />
+            <p-button icon="pi pi-chevron-right" [text]="true" severity="secondary" [ariaLabel]="est.rangoLibre() ? 'Periodo siguiente' : 'Semana siguiente'"
+                      [disabled]="est.alFinal()" (onClick)="est.moverSemana(7)" />
           </div>
+          @if (est.rangoRecortado()) {
+            <span class="mc-recorte" role="status">Se ven los últimos {{ tope }} días: más no se calcula de una vez.</span>
+          }
           <!-- «Hoy» prende y apaga el día de hoy; apagado vuelve a la semana en curso. -->
           <button type="button" class="mc-hoy" [attr.aria-pressed]="est.modoHoy()" (click)="est.irA(est.modoHoy() ? 'esta' : 'hoy')">Hoy</button>
           @if (!enLinea()) { <app-rh-filtros /> }
@@ -199,6 +216,13 @@ const aFechaLocal = (iso: string): Date => { const [y, m, d] = iso.split('-').ma
       min-width: 0; max-width: 100%; }
     .mc-semana span { font-size: var(--fs-sm); color: var(--text-main); min-width: 11rem; text-align: center; }
     .mc-cal p { margin: var(--sp-2) 0 0; max-width: 18rem; font-size: var(--fs-xs); color: var(--text-muted); }
+    /* [RH.35.1] Con el primer día tocado: sólo ese día o su semana entera. */
+    .mc-cal-acc { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+    .mc-cal-acc button { border: 1px solid var(--border-color); border-radius: var(--r-md); background: var(--card-bg); color: var(--text-main);
+      font: inherit; font-size: var(--fs-sm); padding: 0 var(--sp-3); min-height: var(--tap-min); cursor: pointer; }
+    .mc-cal-acc button:hover { background: var(--surface-hover-bg); }
+    .mc-cal-acc button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+    .mc-recorte { font-size: var(--fs-xs); color: var(--text-muted); }
     /* La semana se encoge (con «…») en vez de empujar la flecha fuera de la pantalla: a 390 px la «›» quedaba en 382–418. */
     .mc-sem-sel { border: 0; background: transparent; box-shadow: none; min-width: 15rem; max-width: 100%; flex: 0 1 auto; font-variant-numeric: tabular-nums; }
     :host ::ng-deep .mc-sem-sel .p-select-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -304,9 +328,10 @@ export class RhMarcoComponent implements OnInit {
     const e = this.est;
     const site = e.sitio();
     if (!site) return null;
-    const jueves = e.modoHoy() ? e.juevesActual() : e.jueves();
-    const cerrada = (e.cierres() ?? []).some((x) => x.vigente && x.period_start === jueves);
-    if (jueves < e.juevesActual() && !cerrada && e.cierres() !== null && this.perms.has(Permission.HR_PERIOD_CLOSE)) {
+    // `[RH.35.1]` Con un rango libre, la primera semana del rango que terminó y sigue abierta (con la semana de siempre es ésa).
+    const cierres = e.cierres();
+    const jueves = e.semanasDelPeriodo().find((j) => j < e.juevesActual() && !(cierres ?? []).some((x) => x.vigente && x.period_start === j));
+    if (jueves && cierres !== null && this.perms.has(Permission.HR_PERIOD_CLOSE)) {
       const abrir: Record<string, string> = { panel: 'incidencias', site, desde: jueves };
       return { label: 'Cerrar semana', icon: 'pi pi-lock', abrir };
     }
@@ -324,8 +349,39 @@ export class RhMarcoComponent implements OnInit {
   /** Cualquier día lleva a SU semana de nómina (el jueves que la abre). */
   elegirDia(d: Date | null): void {
     if (!d) return;
-    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    this.est.irASemana(juevesDeLaSemana(iso));
+    this.est.irASemana(juevesDeLaSemana(aIso(d)));
+  }
+
+  // ── [RH.35.1] El rango en el calendario ──
+  readonly tope = TOPE_DIAS_RANGO;
+  /** Lo que se va tocando en el calendario (primer día, luego el último); null = se pinta el periodo en pantalla. */
+  readonly calSel = signal<(Date | null)[] | null>(null);
+  /** Lo que pinta el calendario: el rango libre, o la semana de siempre. */
+  readonly rangoCal = computed(() => {
+    const r = this.est.rangoLibre();
+    return r && !this.est.modoHoy() ? [aFechaLocal(r.desde), aFechaLocal(r.hasta)] : this.rangoSemana();
+  });
+  /** Ya se tocó el primer día y falta el último. */
+  readonly primerDia = computed(() => { const s = this.calSel(); return s?.[0] && !s[1] ? s[0] : null; });
+  fechaDe(d: Date): string { return fechaCorta(aIso(d)); }
+
+  tocarCal(v: (Date | null)[] | null, cal: Popover): void {
+    const [a, b] = v ?? [];
+    if (a && b) { this.calSel.set(null); this.est.elegirRango(aIso(a), aIso(b)); cal.hide(); return; }
+    this.calSel.set(v);
+  }
+  soloElDia(cal: Popover): void {
+    const d = this.primerDia();
+    if (!d) return;
+    this.calSel.set(null);
+    this.est.elegirRango(aIso(d), aIso(d));
+    cal.hide();
+  }
+  suSemana(cal: Popover): void {
+    const d = this.primerDia();
+    this.calSel.set(null);
+    this.elegirDia(d);
+    cal.hide();
   }
 
   readonly sugerencias = computed<HrPersonaDirectorioDto[]>(() =>

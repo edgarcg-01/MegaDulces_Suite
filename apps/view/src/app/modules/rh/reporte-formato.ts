@@ -53,7 +53,8 @@ export function columnasDelRango(desde: string, hasta: string, hoy: string): Col
   for (let f = desde; f <= hasta; f = sumarDias(f, 1)) {
     const d = new Date(`${f}T12:00:00Z`);
     out.push({ fecha: f, dow: DOW[d.getUTCDay()], dia: d.getUTCDate(), hoy: f === hoy });
-    if (out.length > 62) break;   // un rango absurdo no cuelga la pantalla
+    // [RH.35.1] El tope es el del servidor (120 días, TOPE_DIAS_RANGO del estado): un rango absurdo no cuelga la pantalla.
+    if (out.length >= 120) break;
   }
   return out;
 }
