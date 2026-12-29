@@ -1169,7 +1169,7 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
                         <button pButton type="button" class="p-button-sm p-button-outlined p-button-secondary" aria-haspopup="dialog" (click)="avisoProv.abrir(a.id, allocationTitle(a))"
                                 [attr.aria-label]="'Avisar al proveedor del pago de ' + allocationTitle(a)"><span class="pi pi-send" aria-hidden="true"></span>&nbsp;Avisar</button>
                         <!-- [PGP.260] Ya pagado por el banco y el SPEI regresó: se marca con la devolución como prueba. -->
-                        @if (a.paid_bank_movement_id) {
+                        @if (puedeRebotar(a)) {
                           <button pButton type="button" class="p-button-sm p-button-text p-button-secondary" aria-haspopup="dialog" [attr.aria-label]="'El pago de ' + allocationTitle(a) + ' rebotó'" (click)="openRebote(a)">Rebotó…</button>
                           <!-- [PGP.263] R3: sólo si lo marcó pagado una comisión o una compra con tarjeta (salida_clase); el diálogo dice si Kepler deja. -->
                           @if (a.salida_clase) {
@@ -1933,6 +1933,10 @@ function isPrepared(a: PaymentCalendarAllocation): boolean {
             } @else if (reboteVistaEstado() === 'error') {
               <p class="cal-dlg-p" role="alert">No se pudo revisar el banco: {{ reboteVistaError() }}</p>
             } @else if (reboteVista(); as v) {
+              <!-- [PGP.260] R1.4: se marcó con su PDF: la persona confirma que ésta es su salida antes de marcarlo. -->
+              @if (v.salida_del_comprobante; as s) {
+                <p class="cal-dlg-p">Salió del banco el {{ dayLong(s.fecha) }}: «{{ s.concepto || 'sin concepto' }}».</p>
+              }
               @if (v.deposito; as dep) {
                 <!-- [PGP.260] R1.3: se mandó a otra cuenta y lo devolvieron: el banco lo registra como un abono cualquiera. -->
                 <p class="cal-dlg-p">El banco no lo marca como devuelto, pero {{ dep.opciones.length === 1 ? 'entró un depósito' : 'entraron ' + dep.opciones.length + ' depósitos' }} por ese mismo importe en la misma cuenta.</p>
@@ -7219,6 +7223,10 @@ export class FinanzasCalendarioPagosComponent implements OnInit, DoCheck {
     if (ok && filas.length === 1) this.toast.add({ severity: 'success', summary: 'Marcado pagado', detail: `${this.allocationTitle(filas[0])} · ${this.money(filas[0].amount_assigned)}.` });
     else if (ok) this.toast.add({ severity: 'success', summary: `${ok} de ${this.pagos(filas.length)} marcados pagados` });
     if (fallas.length) this.toast.add({ severity: 'error', summary: `${fallas.length} no se marcaron`, detail: fallas.join(' · '), life: 10000 });
+  }
+  /** Ya pagado, con algo contra qué buscar la devolución: la salida del banco o, `[PGP.260]` R1.4, su comprobante. */
+  puedeRebotar(a: PaymentCalendarAllocation): boolean {
+    return a.status === 'executed' && (!!a.paid_bank_movement_id || !!a.paid_proof_id);
   }
   openRebote(a: PaymentCalendarAllocation): void {
     this.reboteAllocation = a; this.reboteReason = null; this.reboteDetail = ''; this.reboteDate = this.siguienteHabil();

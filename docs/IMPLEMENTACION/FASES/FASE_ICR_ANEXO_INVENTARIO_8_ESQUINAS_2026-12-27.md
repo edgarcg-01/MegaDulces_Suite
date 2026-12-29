@@ -193,6 +193,22 @@ Tres documentos, en este orden:
 - La Suite no escribe en Kepler: una persona captura los tres documentos y anota sus folios. Los folios cerrados antes
   conservan su forma anterior.
 
+**`8E.44` 🔨 · Entra todo lo contado y Prevención sólo corrige** (Edgar, 2026-12-29: *«se hace un ajuste de salida de todo el
+inventario, se cuenta, se hace una entrada por lo contado; en rectificación se le hace una salida por lo viejo y una entrada por lo
+rectificado»*). Reemplaza el punto 3 de `8E.34`. Son cuatro documentos, en este orden:
+
+1. **Salida de todo:** cada producto sale por lo que decía el corte.
+2. **Entrada de todo lo contado,** también lo que revisa Prevención, con lo contado al cierre. Nada se queda sin existencia por esperar.
+3. **Salida de lo viejo** y 4. **entrada de lo rectificado,** cuando su lista termina y sólo de lo que cambió.
+
+- «Lo viejo» es lo contado al cierre más lo que se movió en Kepler hasta que lo recontaron. Si el cierre ya había fijado su cantidad y
+  aun así está en la lista de Prevención, «lo viejo» parte de esa cantidad. Lo que se vende después se conserva.
+- No entra con lo contado al cierre lo que no tiene ficha en Kepler de la sucursal ni lo que se contó en una unidad que no se convierte.
+  La pantalla dice cuáles son.
+- Ensayado con los datos reales de 8 Esquinas en una copia local de su Kepler: los cuatro documentos dejan cada producto en lo
+  que se contó, sin un solo descuadre, y repetir la escritura se rechaza.
+- **Falta:** que la salida de todo se genere al iniciar el inventario y no al cerrarlo.
+
 ## El recuento de sucursal (seguimiento) ante estas lecciones
 
 Revisado el 2026-12-27 con la sesión del módulo de seguimiento (`ICR.SEG`). Está completo en producción y nunca se ha usado: su

@@ -227,7 +227,23 @@ export interface FollowUpRectification {
   batch_deleted?: boolean;
 }
 
-export interface FollowUpList { list: FollowUpListSummary; rows: FollowUpRow[] }
+export interface RemoveFollowUpTaskDto { reason?: string }
+
+export interface FollowUpRemoval {
+  task_id: string;
+  status: 'cancelada';
+  /** Doble clic: ya estaba fuera, no se repitió nada (ni se cambió el motivo). */
+  repeated: boolean;
+  /** Era lo último que faltaba: la lista terminó. */
+  list_closed: boolean;
+}
+
+export interface FollowUpList {
+  list: FollowUpListSummary;
+  rows: FollowUpRow[];
+  /** `[ICR.SEG.27]` ¿Se leyeron fichas de Kepler de la sucursal? Si no, un `unit_base` nulo no dice que falte la ficha. */
+  kepler_items_read: boolean;
+}
 
 export interface FollowUpItem {
   row: FollowUpRow;
@@ -537,7 +553,7 @@ export class SeguimientoService {
   }
 
   /** Los renglones de la lista de un folio, con su recuento y su lectura, en orden de prioridad. */
-  private async renglones(trx: Knex.Transaction, countId: string, itemId: string | null): Promise<{ rows: FollowUpRow[]; notas: Map<string, string | null>; excluidos: Map<string, string[]>; contaron: Map<string, string[]> }> {
+  private async renglones(trx: Knex.Transaction, countId: string, itemId: string | null): Promise<{ rows: FollowUpRow[]; fichas: boolean; notas: Map<string, string | null>; excluidos: Map<string, string[]>; contaron: Map<string, string[]> }> {
     const { rows } = await trx.raw(
       `SELECT v.item_id::text AS item_id, v.product_id::text AS product_id, v.sku, v.product_name, v.abc_class, v.close_class,
               v.follow_up, v.follow_up_group, v.expected_qty::float8 AS expected_qty, v.counted_qty::float8 AS counted_qty,
@@ -625,6 +641,7 @@ export class SeguimientoService {
     salida.sort((a, b) => prioridad({ valor: a.variance_value, item_id: a.item_id }, { valor: b.variance_value, item_id: b.item_id }));
     return {
       rows: salida,
+      fichas: await this.hayFichas(trx, sucursal),
       notas: new Map(filas.map((f) => [String(f['item_id']), (f['note'] as string | null) ?? null])),
       excluidos: new Map(filas.map((f) => [String(f['item_id']), (f['excluded'] as string[] | null) ?? []])),
       contaron: new Map(filas.map((f) => [String(f['item_id']), (f['counted_by'] as string[] | null) ?? []])),
@@ -639,8 +656,8 @@ export class SeguimientoService {
       await this.terminarSiToca(trx, id, uid);
       const [list] = await this.resumenes(trx, id);
       if (!list) throw new NotFoundException('Ese folio no tiene lista de seguimiento.');
-      const { rows } = await this.renglones(trx, id, null);
-      return { list, rows };
+      const { rows, fichas } = await this.renglones(trx, id, null);
+      return { list, rows, kepler_items_read: fichas };
     });
   }
 
@@ -810,17 +827,72 @@ export class SeguimientoService {
     });
   }
 
-  /** El recuento del seguimiento de ese folio, bloqueado, con lo que hace falta para rectificarlo. */
+  /**
+   * `[ICR.SEG.27]` **Sacar de la lista un producto que nadie puede contar: el que no tiene ficha de Kepler en la sucursal.**
+   *
+   * Contarlo se rechaza (`SIN_FICHA_EN_KEPLER`), así que sin esta salida la lista no termina nunca y la entrada de
+   * Prevención no se puede generar. Medido el 2026-12-29: un producto detenía la lista de 8 Esquinas con 240 de 241 hechos.
+   *
+   * ⛔ Sólo se saca lo que contar rechaza. Con ficha, su mercancía dejaría de contarse por un clic; y si Kepler tenía
+   * existencia al corte, la salida total ya se la quitó y sin conteo no regresa.
+   */
+  async sacarDeLaLista(countId: string, taskId: string, dto: RemoveFollowUpTaskDto): Promise<FollowUpRemoval> {
+    const id = this.folioId(countId);
+    const uid = this.userId();
+    if (!UUID.test(taskId ?? '')) throw new BadRequestException('task_id inválido');
+    const motivo = String(dto?.reason ?? '').replace(/\s+/g, ' ').trim();
+    if (motivo.length < 3 || motivo.length > 200) throw new BadRequestException('Escribe por qué se saca de la lista, en 3 a 200 letras.');
+    return this.tk.run(async (trx) => {
+      await candado13(trx, id);
+      const t = await this.recuentoDelSeguimiento(trx, id, taskId);
+      const lista = (await trx(SEG).where({ count_id: id }).forUpdate().first('status')) as { status: string } | undefined;
+      if (t.status === 'cancelada') return { task_id: t.id, status: 'cancelada', repeated: true, list_closed: lista?.status === 'terminada' };
+      if (!VIVAS.includes(t.status) || (await this.tieneParadas(trx, t.id)))
+        throw conflicto('YA_SE_CONTO', 'La sucursal ya contó este producto: su conteo se respeta y no se saca de la lista.');
+      if (lista?.status !== 'abierta') throw conflicto('LISTA_TERMINADA', 'La lista ya terminó.');
+      const sucursal = await this.sucursalDe(trx, t.warehouse_id);
+      if (!(await this.hayFichas(trx, sucursal)))
+        throw conflicto('FICHAS_SIN_LEER', 'No se pudieron leer los productos de Kepler de la sucursal: no se sabe si éste tiene ficha. Intenta más tarde.');
+      if ((await this.unidadesDelODS(trx, [t.sku], sucursal)).get(String(t.sku ?? '').trim())?.base)
+        throw conflicto('TIENE_FICHA_EN_KEPLER', 'Este producto sí está en Kepler: la sucursal lo tiene que contar.');
+      const foto = num(t.expected_qty);
+      if (foto === null)
+        throw conflicto('FOTO_SIN_DATO', 'No se sabe cuánto tenía Kepler de este producto al corte: no se puede sacar. Avisa a Sistemas.');
+      if (foto > 0)
+        throw conflicto('KEPLER_LO_TENIA', 'Kepler tenía existencia de este producto al corte: si se saca, se pierde. Pide que lo den de alta en Kepler para poder contarlo.');
+      const quien = (await this.nombres(trx, [uid])).get(uid) ?? 'Sin nombre';
+      await trx(RECUENTOS).where({ id: t.id }).update({
+        status: 'cancelada', cancel_reason: motivo, updated_at: trx.raw('clock_timestamp()'), updated_by: uid,
+        note: trx.raw(`concat_ws(chr(10), NULLIF(note, ''), to_char(clock_timestamp() AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') || ' ' || ?::text)`,
+          [`${quien} lo sacó de la lista: ${motivo}`]),
+      });
+      const fin = await this.terminarSiToca(trx, id, uid);
+      this.logger.log(`[ICR.SEG.27] ${t.sku}: fuera de la lista (${motivo}) por ${uid}; la lista quedó ${fin.estado}.`);
+      return { task_id: t.id, status: 'cancelada', repeated: false, list_closed: fin.estado === 'terminada' };
+    });
+  }
+
+  /** ¿Se leen fichas de Kepler de esta sucursal? Una vista vacía no prueba que un producto no tenga la suya. */
+  private async hayFichas(trx: Knex.Transaction, sucursal: string | null): Promise<boolean> {
+    if (!sucursal) return false;
+    const { rows: hay } = await trx.raw(`SELECT to_regclass(?) IS NOT NULL AS hay`, [ESCALERA]);
+    if (hay?.[0]?.hay !== true) return false;
+    const { rows } = await trx.raw(`SELECT EXISTS (SELECT 1 FROM ${ESCALERA} WHERE sucursal = ?) AS hay`, [sucursal]);
+    return rows?.[0]?.hay === true;
+  }
+
+  /** El recuento del seguimiento de ese folio, bloqueado, con lo que hace falta para rectificarlo o sacarlo de la lista. */
   private async recuentoDelSeguimiento(trx: Knex.Transaction, countId: string, taskId: string) {
     const fila = (await trx(RECUENTOS).where({ id: taskId, count_id: countId }).whereIn('list', [...LISTAS_SEGUIMIENTO]).forUpdate()
-      .first('id', 'status', 'quantity', 'book_qty', 'recounted_by', 'product_id', 'rectified_at', 'rectified_batch_id')) as
-      | { id: string; status: string; quantity: string | null; book_qty: string | null; recounted_by: string | null; product_id: string | null; rectified_at: Date | null; rectified_batch_id: string | null }
+      .first('id', 'status', 'quantity', 'book_qty', 'recounted_by', 'product_id', 'item_id', 'rectified_at', 'rectified_batch_id')) as
+      | { id: string; status: string; quantity: string | null; book_qty: string | null; recounted_by: string | null; product_id: string | null; item_id: string | null; rectified_at: Date | null; rectified_batch_id: string | null }
       | undefined;
     if (!fila) throw new NotFoundException('Ese producto no está en la lista de seguimiento del folio.');
     const extra = (await trx('commercial.inventory_counts as c')
       .leftJoin('catalog.products as p', 'p.id', trx.raw('?::uuid', [fila.product_id]))
+      .leftJoin('commercial.inventory_count_items as i', 'i.id', trx.raw('?::uuid', [fila.item_id]))
       .where('c.id', countId)
-      .first('c.warehouse_id', trx.raw('btrim(p.sku) AS sku'), 'p.nombre as name')) as { warehouse_id: string; sku: string | null; name: string | null };
+      .first('c.warehouse_id', trx.raw('btrim(p.sku) AS sku'), 'p.nombre as name', 'i.expected_qty')) as { warehouse_id: string; sku: string | null; name: string | null; expected_qty: string | null };
     return { ...fila, ...extra };
   }
 

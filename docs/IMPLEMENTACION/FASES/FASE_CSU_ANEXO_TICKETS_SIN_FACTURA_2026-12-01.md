@@ -1390,12 +1390,17 @@ descuento · el día más grande · la hoja impresa contra su XML: tickets, impu
 completar las que ya están sin XML: se arregla con `--xml` en el carril de emitidas, pero ése lo pediría para todo el histórico y su costo
 está **sin medir**.
 
-### R6. La global de la semana (CSU.GL.6) — ficha GRANDE · propuesta de Francisco, 2026-12-20; ⬜ espera la firma de Edgar
+### R6. La global de la semana (CSU.GL.6) — ficha GRANDE · propuesta de Francisco, 2026-12-20; ✍️ firmada por Edgar
+
+**Firma (en la tarjeta de decisiones; lo confirmó Francisco el 2026-12-29).** Edgar contestó «Sí» a la recomendación de cada
+decisión: **D14 a**, **D15 a**, **D16 a**, **D17 a**, **D19 b**, **D20 a** y **D21 a**; en **D18**, que se decide antes de pasar a una de
+las cuatro sucursales donde trabaja la conversión, y en **D22**, que Contabilidad revisa en Kepler los tickets que quedaron dos veces y,
+de preferencia, cancela sus facturas no fiscales. Siguen con el contador D15, D17 y el plazo de 24 horas.
 
 **Acto.** Pedir desde la Suite **una** factura global por sucursal y semana, en lugar de una por día. La semana va de lunes a domingo y
 se corta al fin de mes. **Para qué** (Francisco): menos globales que timbrar y revisar, y que el cliente tenga hasta el cierre de la
 semana para pedir su factura a nombre sin chocar con la global. **Quién.** La pide Finanzas operativo el lunes, y Contabilidad revisa la
-póliza y el CFDI. Las dos, en su computadora de oficina. **Cuándo.** Propuesto: el piloto es en Yurécuaro, con la semana del 4 al 10 de
+póliza y el CFDI. Las dos, en su computadora de oficina. **Cuándo.** El piloto es en Yurécuaro, con la semana del 4 al 10 de
 enero de 2027, que la Suite pide el lunes 11 (D20). **Tamaño.**
 Grande: escribe en Kepler y timbra ante el SAT, la usan dos papeles y cambia reglas que leen otras piezas (el control «Cuadra», la bandeja de tickets sin factura y la conversión masiva). No es un evento con gente
 a la vez. **Crítica del plan con Codex** (sólo lectura, 2026-12-20): encontró cuatro huecos graves, los cuatro comprobados en el código
@@ -1517,6 +1522,18 @@ puede timbrar el lunes.
   Kepler el 2026-12-28, comparada byte por byte como en R0 y R2. La Suite parte la solicitud en tramas como la pantalla (testigos: la
   `0000316` y la `0000320`), y lo que hoy cabe en una trama sale igual que antes. El ensayo con `--ensayar` mide el tiempo y la memoria
   de armarla, que R3 dejó sin medir.
+  **Hecho, en local (2026-12-29), 🧪.** El armador lleva la regla (`periodoSemanal`, `motivoDelPeriodo`) y el escritor pide a Kepler
+  la lista y compara los tickets por rango. Contra el testigo, los campos del periodo de la `0000320` (`k_periodo`, `k_meses`,
+  `k_yearFG`, `k_fecha`, `k_vence`, `k_plazo`, la leyenda y la condición) salen iguales byte por byte y en el mismo orden, y la diaria
+  sigue igual a la `0000312`. La solicitud entera no se pudo comparar: en las dos capturas se perdió la respuesta de la ventana de
+  tickets. Las tramas: la Suite corta las solicitudes reales de la `0000316` y la `0000320` en los mismos bytes que la pantalla (ninguna
+  trama pasa de 1,999,990 bytes y todas terminan al final de una cadena), y lo que cabe en una trama sale idéntico a hoy. Decisión de
+  herramienta (Claude): las tramas partidas se comprimen con coincidencias LZO1X, porque el compresor de hoy sólo escribe literales y
+  una trama de 2 MB crecería en lugar de achicarse; cada trama se descomprime y se compara antes de salir, y un mensaje que no se sabe
+  partir no sale (la sesión queda como estaba). De paso, el ensayo de `ops/prod/kepler-cliente` no armaba desde R5b (le faltaba
+  `cfdi-sello`). ⚠️ **NO MEDIDO:** que Kepler acepte una solicitud partida por la Suite (lo dice la primera alta del piloto: `--ensayar`
+  se detiene antes), el compresor nuevo contra el descompresor de Kepler (se probó contra el de la Suite) y el tiempo y la memoria de
+  armar una semana grande: el ensayo `--semana` los imprime, pero no se ha corrido.
 - **R6b — el pedido por periodo (C0 y C2).** Una migración: el pedido guarda su periodo y su periodicidad (el de un día es un periodo de
   un día), y la base niega dos pedidos vivos que se traslapen. La periodicidad de cada sucursal es un dato con vigencia (desde qué
   lunes), con quién la cambió y por qué (ley 5). El servicio, la exclusión con la conversión y la búsqueda en Kepler, por rango. Y lo que

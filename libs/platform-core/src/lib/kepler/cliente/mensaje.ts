@@ -17,7 +17,7 @@
  * prueba de fondo es que leer el mensaje capturado y volverlo a escribir da los mismos bytes.
  */
 
-import { comprimirLzo1x, descomprimirLzo1x } from './lzo1x';
+import { comprimirLzo1x, comprimirLzo1xConCoincidencias, descomprimirLzo1x } from './lzo1x';
 
 export interface KAtributo {
   tipo: 'att';
@@ -242,6 +242,116 @@ export function enmarcar(mensaje: Uint8Array, maximo = Number.POSITIVE_INFINITY)
   }
   const total = tramas.reduce((s, x) => s + x.length, 0);
   const out = new Uint8Array(total);
+  let q = 0;
+  for (const t of tramas) {
+    out.set(t, q);
+    q += t.length;
+  }
+  return out;
+}
+
+/**
+ * `[CSU.GL.6.1]` Lo más que lleva una trama, ya descomprimida. Medido en las capturas de las globales `04/0000316` (2026-12-20) y
+ * `04/0000320` (2026-12-28): la pantalla partió su `DocNew` de 3.7 y 3.2 MB en tramas de 1,999,986 y 1,999,988 bytes, siempre al
+ * terminar una cadena, porque la siguiente (14 bytes) la dejaba en 2,000,000 o más; y el servidor, al contestar, nunca pasó de
+ * 1,999,990. Qué hace la pantalla entre 1,999,991 y 1,999,999 NO está medido: aquí se corta antes, que es lo que ya se vio aceptar.
+ */
+export const TRAMA_MAXIMA = 1_999_990;
+
+/** Un mensaje entero (servicio, cabecera y comandos: el primer turno) o sólo comandos (los turnos que siguen en la misma sesión). */
+export type FormaDelMensaje = 'mensaje' | 'comandos';
+
+/**
+ * Dónde termina cada cadena del mensaje, recorriendo su gramática: ahí, y sólo ahí, corta la pantalla. Un número suelto (las marcas
+ * o el código de un comando) no es corte: va con la cadena que le sigue. Si el mensaje no se lee entero, no hay dónde cortar.
+ */
+export function cortesDelMensaje(mensaje: Uint8Array, forma: FormaDelMensaje): number[] {
+  const b = Buffer.from(mensaje.buffer, mensaje.byteOffset, mensaje.byteLength);
+  const cortes: number[] = [];
+  let p = 0;
+  const u32 = (): number => {
+    if (p + 4 > b.length) throw new Error(`mensaje Kepler: se acabó en ${p} esperando un número`);
+    const v = b.readUInt32LE(p);
+    p += 4;
+    return v;
+  };
+  /** Avanza una cadena; sólo lee su texto si es corta (las etiquetas `att`, `elm` y `end`). */
+  const cadena = (): string => {
+    const n = u32();
+    if (p + 2 * n > b.length) throw new Error(`mensaje Kepler: cadena de ${n} caracteres en ${p - 4} no cabe en el mensaje`);
+    const s = n === 3 ? b.toString('utf16le', p, p + 6) : '';
+    p += 2 * n;
+    cortes.push(p);
+    return s;
+  };
+  const hijos = (): void => {
+    for (;;) {
+      const e = cadena();
+      if (e === 'end') return;
+      if (e === 'att') {
+        cadena();
+        cadena();
+      } else if (e === 'elm') nodo();
+      else throw new Error(`mensaje Kepler: se esperaba att, elm o end en ${p}`);
+    }
+  };
+  const nodo = (): void => {
+    cadena();
+    cadena();
+    hijos();
+  };
+  if (forma === 'mensaje') {
+    cadena();
+    u32();
+    u32();
+    hijos();
+  }
+  while (p < b.length) {
+    u32();
+    nodo();
+  }
+  return cortes;
+}
+
+/** Una trama de un mensaje partido, comprimida con coincidencias y comprobada: si no vuelve igual, no sale. */
+function tramaComprobada(trozo: Uint8Array): Uint8Array {
+  const z = comprimirLzo1xConCoincidencias(trozo);
+  const d = descomprimirLzo1x(z, trozo.length);
+  if (!Buffer.from(d.buffer, d.byteOffset, d.byteLength).equals(Buffer.from(trozo.buffer, trozo.byteOffset, trozo.byteLength))) {
+    throw new Error('mensaje Kepler: la trama comprimida no vuelve igual');
+  }
+  const t = new Uint8Array(8 + z.length);
+  const dv = new DataView(t.buffer);
+  dv.setUint32(0, z.length, true);
+  dv.setUint32(4, trozo.length, true);
+  t.set(z, 8);
+  return t;
+}
+
+/**
+ * `[CSU.GL.6.1]` Enmarca como la pantalla: lo que cabe en una trama sale igual que con `enmarcar`, byte por byte; lo que no, en
+ * tramas de a lo más `TRAMA_MAXIMA`, cada una cortada al terminar una cadena y llenada hasta donde la siguiente ya no cabe. Partir
+ * donde no termina una cadena es lo que hizo que Kepler cortara la conexión sin escribir nada (`enmarcar`). Una sola cadena más
+ * grande que una trama no se sabe partir: se niega. Las tramas partidas van comprimidas de verdad, como las de la pantalla
+ * (`comprimirLzo1xConCoincidencias`).
+ */
+export function enmarcarComoLaPantalla(mensaje: Uint8Array, forma: FormaDelMensaje): Uint8Array {
+  if (mensaje.length <= TRAMA_MAXIMA) return enmarcar(mensaje);
+  const tramas: Uint8Array[] = [];
+  let inicio = 0;
+  let ultimo = 0;
+  for (const c of cortesDelMensaje(mensaje, forma)) {
+    if (c - inicio > TRAMA_MAXIMA) {
+      if (ultimo === inicio) throw new Error(`mensaje Kepler: una cadena de ${c - inicio} bytes en ${inicio} no cabe en una trama`);
+      tramas.push(tramaComprobada(mensaje.subarray(inicio, ultimo)));
+      inicio = ultimo;
+      if (c - inicio > TRAMA_MAXIMA) throw new Error(`mensaje Kepler: una cadena de ${c - inicio} bytes en ${inicio} no cabe en una trama`);
+    }
+    ultimo = c;
+  }
+  if (ultimo !== mensaje.length) throw new Error('mensaje Kepler: no termina en una cadena');
+  tramas.push(tramaComprobada(mensaje.subarray(inicio)));
+  const out = new Uint8Array(tramas.reduce((s, t) => s + t.length, 0));
   let q = 0;
   for (const t of tramas) {
     out.set(t, q);

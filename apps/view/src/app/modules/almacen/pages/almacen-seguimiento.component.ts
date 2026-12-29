@@ -24,7 +24,7 @@ import {
 } from '../seguimiento/seguimiento.api';
 import {
   avisoDelPulso, cantidad, cantidadConSigno, coincide, colaDeLaOpcion, conteos, diaYHora, dinero, filtrar, lineaDeHistoria, lineaDePersona, nombreDeUnidad, personas, porQueNoSeRectifica,
-  rectificable, resultado, resumen, textoDeRectificada, textoDeSiembra, uxc, type EstadoDePersona, type Filtro,
+  rectificable, resultado, resumen, sinFichaPorContar, textoDeRectificada, textoDeSiembra, uxc, type EstadoDePersona, type Filtro,
 } from '../seguimiento/seguimiento.logic';
 
 /**
@@ -194,6 +194,15 @@ import {
               <dt>Quién</dt><dd>{{ c.counted_by.name || '—' }}</dd>
               <dt>Cuándo</dt><dd>{{ hora(c.counted_at) }}</dd>
             </dl>
+          } @else if (r.status === 'cancelada') {
+            <p>No se contó. Motivo: {{ r.cancel_reason || 'sin motivo escrito' }}.</p>
+          } @else if (sinFicha(r)) {
+            <p>No tiene ficha en Kepler: la sucursal no puede contarlo.</p>
+            @if (puedeGestionar()) {
+              <button pButton type="button" size="small" severity="secondary" [outlined]="true" (click)="abrirSacar(r)">
+                <span class="p-button-label">Sacar de la lista</span>
+              </button>
+            }
           } @else {
             <p class="sg-tenue">Todavía no lo cuentan.@if (r.owner?.name) { Lo tiene {{ r.owner!.name }}. }</p>
           }
@@ -290,6 +299,27 @@ import {
         </button>
       </ng-template>
     </p-dialog>
+
+    <!-- [ICR.SEG.27] Lo irreversible se confirma: qué mercancía queda fuera y, si es lo último, que la lista termina. -->
+    <p-dialog [visible]="!!porSacar()" (visibleChange)="$event || cerrarSacar()" [modal]="true" header="Sacar de la lista"
+              [style]="{ width: '30rem', maxWidth: '96vw' }" [dismissableMask]="!sacando()" [closable]="!sacando()" [closeOnEscape]="!sacando()">
+      @if (porSacar(); as r) {
+        <p><b>{{ r.name || r.sku || 'Producto sin nombre' }}</b></p>
+        <p>{{ loQueQuedaFuera(r) }}</p>
+        @if (cuantos().por_contar === 1) { <p>Es lo último por contar: la lista termina.</p> }
+        <p class="sg-tenue">No se puede deshacer.</p>
+        <label class="sg-campo" for="sg-sacar-motivo">Motivo</label>
+        <input pInputText id="sg-sacar-motivo" class="sg-ancho" maxlength="200" [ngModel]="motivoSacar()" (ngModelChange)="motivoSacar.set($event)"
+               [disabled]="sacando()" (keydown.enter)="sacar()" autocomplete="off" />
+        @if (errorSacar(); as e) { <p class="sg-error" role="alert">{{ e }}</p> }
+      }
+      <ng-template #footer>
+        <button pButton type="button" [text]="true" severity="secondary" [disabled]="sacando()" (click)="cerrarSacar()"><span class="p-button-label">Cancelar</span></button>
+        <button pButton type="button" severity="danger" [disabled]="motivoSacar().trim().length < 3 || sacando()" [loading]="sacando()" (click)="sacar()">
+          <span class="p-button-label">Sacar de la lista</span>
+        </button>
+      </ng-template>
+    </p-dialog>
   `,
   styles: [`
     :host { display: block; }
@@ -375,6 +405,11 @@ export class AlmacenSeguimientoComponent {
   readonly designando = signal(false);
   /** `[ICR.SEG.5]` La tarea que se está rectificando o deshaciendo: un clic a la vez, y el doble clic no repite. */
   readonly rectificando = signal<string | null>(null);
+  /** `[ICR.SEG.27]` El producto que se va a sacar de la lista: abre la confirmación. */
+  readonly porSacar = signal<FollowUpRow | null>(null);
+  readonly motivoSacar = signal('');
+  readonly sacando = signal(false);
+  readonly errorSacar = signal<string | null>(null);
   readonly uid = computed(() => this.auth.user()?.sub ?? null);
 
   readonly opcionesDeLista = computed(() =>
@@ -427,12 +462,14 @@ export class AlmacenSeguimientoComponent {
   readonly pesos = (n: number | null | undefined) => dinero(n);
   readonly pesos2 = (n: number | null | undefined) => dinero(n, true);
   readonly hora = diaYHora;
-  readonly res = resultado;
+  readonly fichasLeidas = computed(() => this.lista()?.kepler_items_read === true);
+  readonly res = (r: FollowUpRow) => resultado(r, this.fichasLeidas());
+  readonly sinFicha = (r: FollowUpRow) => sinFichaPorContar(r, this.fichasLeidas());
   readonly uxcDe = uxc;
   readonly linea = lineaDePersona;
   readonly rectificada = textoDeRectificada;
   readonly puedeRectificar = (r: FollowUpRow) => rectificable(r, this.uid());
-  readonly porQueNo = (r: FollowUpRow) => porQueNoSeRectifica(r, this.uid());
+  readonly porQueNo = (r: FollowUpRow) => porQueNoSeRectifica(r, this.uid(), this.fichasLeidas());
 
   constructor() {
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((q) => {
@@ -561,6 +598,44 @@ export class AlmacenSeguimientoComponent {
         this.rectificando.set(null);
         this.toast.add({ severity: 'error', summary: 'No se deshizo', detail: motivoHttp(e, 'deshacer la rectificación') });
         this.cargarLista(id);
+      },
+    });
+  }
+
+  /** Lo que se contó en el inventario no llega a Kepler si el producto sale de la lista: se dice antes de confirmar. */
+  loQueQuedaFuera(r: FollowUpRow): string {
+    const n = r.counted_qty;
+    if (n == null || n === 0) return 'Ya no se cuenta ni entra al ajuste.';
+    return `Ya no se cuenta ni entra al ajuste. Se contó ${cantidad(n, r.unit_base)} en el inventario: esa mercancía queda sin registrar en Kepler.`;
+  }
+
+  abrirSacar(r: FollowUpRow): void {
+    this.motivoSacar.set('No tiene ficha en Kepler');
+    this.errorSacar.set(null);
+    this.porSacar.set(r);
+  }
+
+  cerrarSacar(): void {
+    if (!this.sacando()) this.porSacar.set(null);
+  }
+
+  sacar(): void {
+    const id = this.countId();
+    const r = this.porSacar();
+    const motivo = this.motivoSacar().trim();
+    if (!id || !r || this.sacando() || motivo.length < 3) return;
+    this.sacando.set(true);
+    this.errorSacar.set(null);
+    this.api.sacarDeLaLista(id, r.task_id, motivo).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (x) => {
+        this.sacando.set(false);
+        this.porSacar.set(null);
+        this.toast.add({ severity: 'success', summary: x.repeated ? 'Ya estaba fuera de la lista.' : x.list_closed ? 'Fuera de la lista. La lista terminó.' : 'Fuera de la lista.' });
+        this.cargarLista(id);
+      },
+      error: (e) => {
+        this.sacando.set(false);
+        this.errorSacar.set(motivoHttp(e, 'sacarlo de la lista'));
       },
     });
   }

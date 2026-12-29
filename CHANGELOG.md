@@ -10,6 +10,9 @@
 
 ## [Unreleased]
 
+### Fixed — La API se caía al abrir «Pólizas» de Tickets sin factura (OPS.MEM.5 · 2026-12-29)
+- Sacar el mes de cada póliza creaba un formateador de fechas por renglón y llenaba la memoria del servidor. Ahora se usa uno solo; lo que muestra la pantalla no cambia. Detalle en `docs/GOTCHAS.md` §107.
+
 ### Added — Caja de Ruta Directa, en práctica y apagada (RD.CAJA · 2026-12-29)
 - App propia para el handheld, «Ruta Directa»: vende, cobra, devuelve, recibe la carga y entrega el corte sin señal, y respalda sola al volver la red. Nadie la puede usar hasta que se le dé el permiso; no escribe en Kepler ni en Caja General.
 - Comercial › Ruta Directa › Cierre de ruta: qué revisar de cada ruta en el día. Sale vacía mientras la caja esté apagada.
@@ -84,6 +87,12 @@
 ### Fixed — Al cambiar de cuenta ya no queda nada de la persona anterior (ICR.8E.5 y 8E.6 · 2026-12-28)
 - El nombre, las sucursales y los permisos de quien está en sesión se piden siempre al servidor. Antes podían tardar hasta un día en cambiar, también al dar o quitar un permiso.
 - «Quién cuenta»: si falla la conexión al guardar, la pantalla pregunta qué quedó y lo dice: guardado, sólo una parte, o nada.
+
+### Changed — Inventario › Ajuste a Kepler: entra todo lo contado y Prevención sólo corrige (ICR.8E.44 · 2026-12-29)
+- Un producto que pasa a Prevención ya no se queda sin existencia en Kepler: entra con lo que se contó, junto con lo demás.
+- Cuando Prevención termina, el ajuste arma dos documentos más, sólo con lo que cambió: sale lo que había y entra lo recontado. Con ellos se cierra el inventario.
+- La pantalla dice qué productos no pueden entrar: los que no tienen ficha en Kepler de la sucursal y los que se contaron en una unidad que no se convierte.
+- Internal: migración `20261229131039`, sólo dos listas de valores ampliadas.
 
 ### Changed — Inventario › Ajuste a Kepler: sale todo y entra lo confirmado (ICR.8E.34 · 2026-12-28)
 - El ajuste de un 13+13 que se cierra con «Ajuste inicial, y lo demás pasa a Prevención» son tres documentos: salida de todo el inventario, entrada de lo contado y, cuando Prevención termina, entrada de lo que revisó. Con el último se cierra el inventario.

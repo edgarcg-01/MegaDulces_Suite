@@ -5658,3 +5658,40 @@ CASE WHEN length(TRIM(c1::text)) > 5 THEN TRIM(c1::text) ELSE LPAD(TRIM(c1::text
   Son 3 grupos, medidos el 2026-12-23. Rellenar o quitar ceros para comparar puede juntar dos productos.
 - Un índice de expresión con `LPAD` (`ix_kdii_clave_lpad5`) tiene el mismo recorte. Sirve para buscar lo tecleado
   corto, no como llave.
+
+## 107. ⛔⛔ Un `new Intl.DateTimeFormat` por renglón TUMBA la API, y el tope de memoria de Node no lo frena
+
+Crear un formateador de fechas con zona horaria aparta memoria **nativa**, fuera del heap de JavaScript. Por eso
+`--max-old-space-size` no la ve ni la limita: la réplica se congela unos segundos, pasa el límite del contenedor y
+Kubernetes la mata (`OOMKilled`). Una función de una línea que parece inofensiva basta, si se llama por cada renglón.
+
+**Lo que pasó (2026-12-29, `[OPS.MEM.5]`):** «Pólizas» de Tickets sin factura
+(`GET finance/cortes-sucursales/tickets-sin-factura/polizas`) sacaba el mes de cada póliza con `mesEnMexico()`, y esa
+función creaba un formateador en cada llamada, hasta dos por póliza. Al abrirla alguien que ve todas las sucursales, la
+API se caía para todos. 44 de los 50 fallos de esa petición caen en el segundo exacto de una muerte de la API.
+
+| 30 mil fechas, Node 24 | Memoria del proceso | Heap de JS | Tiempo |
+|---|---|---|---|
+| `new Intl.DateTimeFormat(…)` en cada una | **+782 MB** | +14 MB | 2.3 s |
+| `toLocaleDateString('en-CA', { timeZone })` en cada una | +73 MB | — | 2.1 s |
+| un solo formateador para todas | **+2 MB** | +1 MB | 0.05 s |
+
+`toLocaleDateString` con zona gasta mucho menos memoria, pero tarda casi lo mismo: detiene a la réplica 2 segundos.
+
+**Cómo:**
+
+```ts
+// ✅ uno por módulo, creado una sola vez
+const MES_EN_MEXICO = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit' });
+export const mesEnMexico = (iso: string): string => MES_EN_MEXICO.format(new Date(iso)).slice(0, 7);
+```
+
+- Nada de `new Intl.*Format` ni de `toLocale…String` con zona dentro de un `map`, un `filter`, un `for` o una función que
+  se llame desde ahí. Si la fecha viene de Postgres, es mejor pedirla ya formateada (`to_char`).
+- `toMxDateKey()` de `mx-date.ts` usa `toLocaleDateString` cuando recibe un `Date`: sirve para una fecha, no para miles.
+- **Cómo se reconoce:** el proceso muere muy por encima de su tope de heap. Eso es memoria nativa (`Intl`, `Buffer`), y
+  subir `NODE_MAX_OLD_SPACE_MB` o agregar réplicas no lo arregla.
+- **Cómo se halla la petición culpable:** en el registro de `cloudflared`, un «connection refused» en el mismo segundo de
+  la muerte suele ser la petición que la causó, que se reenvía sola a otra réplica y la tumba también. No es una víctima.
+- **La prueba** cuenta los formateadores creados en mil renglones y exige cero (`tickets-sin-factura.mes.spec.ts`). Una que
+  sólo compare el resultado sale verde con el defecto, porque el mes siempre estuvo bien.

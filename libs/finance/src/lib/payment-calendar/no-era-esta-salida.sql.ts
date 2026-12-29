@@ -28,7 +28,8 @@ export async function leerNoEraEstaSalida(
   hoy: string = todayMx(),
 ): Promise<LecturaNoEraEstaSalida> {
   const rebote = await leerRebote(trx, tenantId, a, sinLigar, hoy);
-  const clase = rebote.salida ? claseDeCargo(rebote.salida.concepto) : null;
+  // La salida que «Rebotó…» encuentra por el comprobante no marcó pagado a nadie: aquí no cuenta.
+  const clase = rebote.salida && !rebote.salida_por_comprobante ? claseDeCargo(rebote.salida.concepto) : null;
   const motivo = motivoParaNoEraEstaSalida(
     { status: a.status, probado_por_el_banco: !!a.paid_bank_movement_id, partido: rebote.partido, de_contrato: rebote.de_contrato, ejercio_presupuesto: rebote.ejercio_presupuesto },
     clase, rebote.kepler,
@@ -38,7 +39,7 @@ export async function leerNoEraEstaSalida(
 
 /** La lectura, en el contrato de la pantalla. */
 export function noEraEstaSalidaParaLaPantalla(l: LecturaNoEraEstaSalida): PaymentCalendarNoEraEstaSalida {
-  const s = l.rebote.salida;
+  const s = l.rebote.salida_por_comprobante ? null : l.rebote.salida;
   const documento = 'documento' in l.rebote.kepler ? l.rebote.kepler.documento : null;
   return {
     puede: !l.motivo,

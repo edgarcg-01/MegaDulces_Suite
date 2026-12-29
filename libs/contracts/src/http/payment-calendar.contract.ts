@@ -125,6 +125,8 @@ export interface PaymentCalendarReprogramado {
 export interface PaymentCalendarRebote {
   puede: boolean;
   motivo_no: string | null;
+  /** R1.4: el pago se marcó con su comprobante y ésta es la salida que se encontró en el banco; null si ya estaba ligada o no hay. */
+  salida_del_comprobante?: { fecha: string; importe: number; concepto: string | null } | null;
   /** La devolución que se encontró (también cuando no alcanza: para decir cuál). */
   devolucion: { fecha: string; importe: number; concepto: string | null; referencia: string | null; causa: string | null } | null;
   /** `documento`: los `X-D-26` del pago (puede ser más de uno). `sin_ligar`: un pago vivo de sus facturas que la Suite no ligó. */
