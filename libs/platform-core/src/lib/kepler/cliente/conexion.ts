@@ -16,7 +16,7 @@ import {
   CODIGO_COMANDO,
   CODIGO_RESET,
   desenmarcar,
-  enmarcar,
+  enmarcarComoLaPantalla,
   escribirComandos,
   escribirMensaje,
   leerRespuesta,
@@ -115,7 +115,7 @@ export interface OpcionesEnvio {
 
 /** Manda un mensaje y devuelve la respuesta descomprimida (bytes del mensaje, sin tramas). */
 export function enviarAKepler(s: SesionKepler, m: KMensaje, o: OpcionesEnvio = {}): Promise<Uint8Array> {
-  const tramas = enmarcar(escribirMensaje(m));
+  const tramas = enmarcarComoLaPantalla(escribirMensaje(m), 'mensaje');
   const tope = o.tiempoMaximoMs ?? 60_000;
   const silencio = o.silencioMs ?? 1_500;
   return new Promise((resolve, reject) => {
@@ -201,6 +201,9 @@ class Recibido {
   }
 }
 
+/** `[CSU.GL.6.1]` El turno no salió: Kepler no recibió nada, así que no pudo haberlo ejecutado. */
+export class MensajeSinEnviar extends Error {}
+
 /** Una sesión abierta con el servidor: se piden turnos uno por uno, cada uno con su respuesta. */
 export interface SesionAbiertaKepler {
   pedir(comandos: KComando[], tiempoMaximoMs?: number): Promise<Uint8Array>;
@@ -251,16 +254,24 @@ export function abrirSesionKepler(s: SesionKepler, pagina: string, servicio = SE
     pedir(comandos: KComando[], tiempoMaximoMs = 60_000): Promise<Uint8Array> {
       if (cerrada) return Promise.reject(new Error(`Kepler ${s.host}: la sesión ya está cerrada`));
       if (espera) return Promise.reject(new Error(`Kepler ${s.host}: hay un turno esperando respuesta`));
-      if (!sock) sock = conectar();
-      const bytes = primero ? escribirMensaje(mensajeSesion(s, pagina, comandos, servicio)) : escribirComandos(comandos);
+      // `[CSU.GL.6.1]` Se enmarca antes de conectar: un mensaje que no se sabe partir no sale, y la sesión queda como estaba.
+      let tramas: Uint8Array;
+      try {
+        tramas = primero
+          ? enmarcarComoLaPantalla(escribirMensaje(mensajeSesion(s, pagina, comandos, servicio)), 'mensaje')
+          : enmarcarComoLaPantalla(escribirComandos(comandos), 'comandos');
+      } catch (e) {
+        return Promise.reject(new MensajeSinEnviar(`Kepler ${s.host}: no se mandó nada, ${e instanceof Error ? e.message : String(e)}`));
+      }
       primero = false;
+      if (!sock) sock = conectar();
       return new Promise((resolve, reject) => {
         const reloj = setTimeout(
           () => fallar(new Error(`Kepler ${s.host}: sin respuesta en ${tiempoMaximoMs} ms — el pedido pudo haberse ejecutado, verificar antes de repetir`)),
           tiempoMaximoMs,
         );
         espera = { resolve, reject, reloj };
-        sock!.write(enmarcar(bytes));
+        sock!.write(tramas);
       });
     },
     cerrar(): void {

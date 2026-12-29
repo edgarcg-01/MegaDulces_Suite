@@ -18,7 +18,7 @@
  */
 import {
   abrirSesionKepler, comandoAbrirTablas, comandoEjecutarConsulta, comandoProcedimiento, comandosXsp, decidirFolio, elementos, hijoKepler,
-  leerContador, leerRespuesta, llaveDelContador, SERVICIO_CONSULTA, valorKepler,
+  leerContador, leerRespuesta, llaveDelContador, MensajeSinEnviar, SERVICIO_CONSULTA, valorKepler,
   type ConsultaKepler, type KComando, type KHijo, type KNodo, type SesionAbiertaKepler, type SesionKepler,
 } from '@megadulces/platform-core';
 
@@ -26,7 +26,7 @@ import { leerResultadoDocNew } from '../customer-ledger/cobro-docnew.escritor';
 import { comprobanteDeLaRespuesta, revisarComprobante, type ComprobanteDeKepler } from './factura-global.comprobante';
 import { decidir, type HechosTicketFacturaGlobal } from './factura-global';
 import {
-  armarDocNewGlobal, cajasAbiertas, consultaDeCajas, consultaDeTickets, PAGINA_FACTURA_GLOBAL, POR_FACTURAR,
+  armarDocNewGlobal, cajasAbiertas, consultaDeCajas, consultaDeTickets, PAGINA_FACTURA_GLOBAL, periodoDeLaGlobal, POR_FACTURAR,
   type EntradaDocNewGlobal, type GlobalArmada, type TicketPedido, type TicketPorFacturar,
 } from './factura-global-docnew.armador';
 
@@ -45,8 +45,10 @@ const ESPERA_DEL_ALTA_MS = 600_000;
 export interface PeticionFacturaGlobal {
   /** Servidor de Kepler, dos dígitos. */
   sucursal: string;
-  /** El día de la venta, `AAAA-MM-DD`. */
+  /** El día de la venta, `AAAA-MM-DD`. En la global de la semana, su último día. */
   dia: string;
+  /** `[CSU.GL.6.1]` Sólo en la global de la semana: su primer día (`periodoSemanal`). */
+  semanaDesde?: string;
   /** Lo que la regla de `[CSU.GL.1]` dice que debe entrar, con lo que falta facturar de cada uno. */
   tickets: readonly TicketPorFacturar[];
   /** Los demás tickets de contado del día que la Suite conoce y que la regla deja fuera (ya tienen su factura). */
@@ -131,17 +133,20 @@ export function ticketsDeLaGlobal(hechos: readonly HechosTicketFacturaGlobal[]):
 
 // ── 1. preparar ──────────────────────────────────────────────────────────────────────────
 
-/** Las globales vivas de ese día en la base de Kepler. Es el candado contra la segunda y el testigo de que la nuestra quedó. */
-export async function globalesDelDia(kepler: ConsultaKepler, sucursal: string, dia: string): Promise<GlobalEnKepler[]> {
+/**
+ * Las globales vivas de ese día en la base de Kepler. Es el candado contra la segunda y el testigo de que la nuestra quedó.
+ * `[CSU.GL.6.1]` Con `desde`, las fechadas en cualquier día del periodo (la de la semana lleva la fecha de su último día).
+ */
+export async function globalesDelDia(kepler: ConsultaKepler, sucursal: string, dia: string, desde = dia): Promise<GlobalEnKepler[]> {
   const r = await kepler.query(
     `SELECT btrim(h.c6) AS folio, round(h.c16::numeric, 2)::text AS total,
             (SELECT count(DISTINCT (l.c21::int, btrim(l.c22))) FROM md.kdm2 l
               WHERE l.c1 = h.c1 AND l.c2 = 'U' AND l.c3 = 'D' AND l.c4 = 6 AND l.c5 = h.c5 AND l.c6 = h.c6
                 AND btrim(l.c19) = 'D' AND l.c20 = 10)::int AS tickets
        FROM md.kdm1 h
-      WHERE h.c1 = $1 AND h.c2 = 'U' AND h.c3 = 'D' AND h.c4 = 6 AND h.c9::date = $2::date AND btrim(coalesce(h.c43, '')) <> 'C'
+      WHERE h.c1 = $1 AND h.c2 = 'U' AND h.c3 = 'D' AND h.c4 = 6 AND h.c9::date BETWEEN $3::date AND $2::date AND btrim(coalesce(h.c43, '')) <> 'C'
       ORDER BY h.c6`,
-    [sucursal, dia],
+    [sucursal, dia, desde],
   );
   return r.rows as unknown as GlobalEnKepler[];
 }
@@ -153,13 +158,13 @@ export async function globalesDelDia(kepler: ConsultaKepler, sucursal: string, d
 async function compararTickets(kepler: ConsultaKepler, p: PeticionFacturaGlobal): Promise<string | null> {
   const r = await kepler.query(
     `SELECT c5::int::text AS caja, btrim(c6) AS folio FROM md.kdm1
-      WHERE c1 = $1 AND c2 = 'U' AND c3 = 'D' AND c4 = 10 AND c9::date = $2::date AND btrim(c10) = 'CONTADO' AND btrim(c43) = ANY($3)`,
-    [p.sucursal, p.dia, POR_FACTURAR],
+      WHERE c1 = $1 AND c2 = 'U' AND c3 = 'D' AND c4 = 10 AND c9::date BETWEEN $4::date AND $2::date AND btrim(c10) = 'CONTADO' AND btrim(c43) = ANY($3)`,
+    [p.sucursal, p.dia, POR_FACTURAR, periodoDeLaGlobal(p).desde],
   );
   const vivos = r.rows as unknown as TicketPedido[];
   const conocidos = new Set([...p.tickets, ...p.fuera].map(llave));
   const nuevos = vivos.filter((t) => !conocidos.has(llave(t)));
-  if (nuevos.length) return `Kepler tiene ${nTickets(nuevos.length)} de ese día que todavía no ${nuevos.length === 1 ? 'llega' : 'llegan'} a la Suite (${lista(nuevos)}): espera unos minutos`;
+  if (nuevos.length) return `Kepler tiene ${nTickets(nuevos.length)} de ${p.semanaDesde === undefined ? 'ese día' : 'esa semana'} que todavía no ${nuevos.length === 1 ? 'llega' : 'llegan'} a la Suite (${lista(nuevos)}): espera unos minutos`;
   const enKepler = new Set(vivos.map(llave));
   const ya = p.tickets.filter((t) => !enKepler.has(llave(t)));
   if (ya.length) return `${nTickets(ya.length)} ya no ${ya.length === 1 ? 'está' : 'están'} por facturar en Kepler (${lista(ya)})`;
@@ -179,11 +184,11 @@ async function folioQueSigue(kepler: ConsultaKepler, sucursal: string): Promise<
   return f.ok ? { ok: true, folio: f.valor.folio } : f;
 }
 
-/** El primer turno de la ventana: abre las tablas y pide la lista de tickets del día. */
-const primerTurno = (p: PeticionFacturaGlobal): KComando[] => [
+/** El primer turno de la ventana: abre las tablas y pide la lista de tickets del periodo, como la pantalla: `fec:'inicio'-'fin'`. */
+export const primerTurno = (p: PeticionFacturaGlobal): KComando[] => [
   comandoAbrirTablas('m,kdmm'),
   comandoAbrirTablas('c,kdm1,z,kdpv_folio_caja'),
-  comandoProcedimiento('k_doctosPrv', 'dat', [`fec:'${p.dia}'-'${p.dia}'`, p.sucursal, 'CONTADO', 'U', 'D', '10', '', '', '', '', '']),
+  comandoProcedimiento('k_doctosPrv', 'dat', [`fec:'${periodoDeLaGlobal(p).desde}'-'${p.dia}'`, p.sucursal, 'CONTADO', 'U', 'D', '10', '', '', '', '', '']),
   comandoEjecutarConsulta(),
 ];
 
@@ -215,6 +220,7 @@ async function armarConKepler(ctx: ContextoFacturaGlobal, p: PeticionFacturaGlob
       sucursal: { codigo: p.sucursal, nombre: nombreSucursal },
       folioSiguiente: `UD0601-${folio}`,
       dia: p.dia,
+      ...(p.semanaDesde === undefined ? {} : { semanaDesde: p.semanaDesde }),
       tickets: p.tickets,
       respuesta: { nombre: '', valor: '', hijos },
       sesion: { usuario: ctx.sesion.usuario, rol: ctx.sesion.rol, idioma: ctx.sesion.idioma, nombreUsuario: ctx.sesion.nombreUsuario, fechaServidor: ctx.hoy },
@@ -235,8 +241,14 @@ async function armarConKepler(ctx: ContextoFacturaGlobal, p: PeticionFacturaGlob
 /** Paso 1: todo lo que se puede saber sin escribir, y el formulario listo. No escribe nada, ni en Kepler ni en la Suite. */
 export async function prepararFacturaGlobal(ctx: ContextoFacturaGlobal, p: PeticionFacturaGlobal): Promise<PreparacionGlobal> {
   if (!p.tickets.length) return no('Sin tickets que facturar');
-  const hay = await globalesDelDia(ctx.kepler, p.sucursal, p.dia);
-  if (hay.length) return no(`Ese día ya tiene global en Kepler (${hay.map((g) => g.folio).join(', ')}): no se pide otra`);
+  const periodo = periodoDeLaGlobal(p);
+  const hay = await globalesDelDia(ctx.kepler, p.sucursal, p.dia, periodo.desde);
+  if (hay.length) {
+    // D21 a: la semana no se pide si alguno de sus días ya tiene global; se dice cuál, y lo que falte se timbra en Kepler.
+    return no(periodo.periodicidad === 'diaria'
+      ? `Ese día ya tiene global en Kepler (${hay.map((g) => g.folio).join(', ')}): no se pide otra`
+      : `Esa semana ya tiene global en Kepler (${hay.map((g) => g.folio).join(', ')}): no se pide la semana, y lo que falte se timbra en Kepler`);
+  }
   const distinto = await compararTickets(ctx.kepler, p);
   if (distinto) return no(distinto);
   const folio = await folioQueSigue(ctx.kepler, p.sucursal);
@@ -270,6 +282,8 @@ export async function pedirFacturaGlobal(ctx: ContextoFacturaGlobal, a: GlobalPr
     try {
       respuesta = leerRespuesta(await ses.pedir(comandosXsp({ libreria: 'libKDoc', funcion: 'DocNew', argumentos: [a.formulario] }), ESPERA_DEL_ALTA_MS));
     } catch (e) {
+      // `[CSU.GL.6.1]` Una solicitud que no se supo partir en tramas no salió: Kepler no pudo haberla dado de alta.
+      if (e instanceof MensajeSinEnviar) return { estado: 'sin_enviar', motivo: 'La solicitud no se pudo mandar a Kepler', detalle: e.message };
       return { estado: 'incierta', motivo: 'Kepler no contestó si la hizo', detalle: mensajeDe(e) };
     }
     const r = leerResultadoDocNew(respuesta);

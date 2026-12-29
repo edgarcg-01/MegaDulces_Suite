@@ -1522,6 +1522,18 @@ puede timbrar el lunes.
   Kepler el 2026-12-28, comparada byte por byte como en R0 y R2. La Suite parte la solicitud en tramas como la pantalla (testigos: la
   `0000316` y la `0000320`), y lo que hoy cabe en una trama sale igual que antes. El ensayo con `--ensayar` mide el tiempo y la memoria
   de armarla, que R3 dejó sin medir.
+  **Hecho, en local (2026-12-29), 🧪.** El armador lleva la regla (`periodoSemanal`, `motivoDelPeriodo`) y el escritor pide a Kepler
+  la lista y compara los tickets por rango. Contra el testigo, los campos del periodo de la `0000320` (`k_periodo`, `k_meses`,
+  `k_yearFG`, `k_fecha`, `k_vence`, `k_plazo`, la leyenda y la condición) salen iguales byte por byte y en el mismo orden, y la diaria
+  sigue igual a la `0000312`. La solicitud entera no se pudo comparar: en las dos capturas se perdió la respuesta de la ventana de
+  tickets. Las tramas: la Suite corta las solicitudes reales de la `0000316` y la `0000320` en los mismos bytes que la pantalla (ninguna
+  trama pasa de 1,999,990 bytes y todas terminan al final de una cadena), y lo que cabe en una trama sale idéntico a hoy. Decisión de
+  herramienta (Claude): las tramas partidas se comprimen con coincidencias LZO1X, porque el compresor de hoy sólo escribe literales y
+  una trama de 2 MB crecería en lugar de achicarse; cada trama se descomprime y se compara antes de salir, y un mensaje que no se sabe
+  partir no sale (la sesión queda como estaba). De paso, el ensayo de `ops/prod/kepler-cliente` no armaba desde R5b (le faltaba
+  `cfdi-sello`). ⚠️ **NO MEDIDO:** que Kepler acepte una solicitud partida por la Suite (lo dice la primera alta del piloto: `--ensayar`
+  se detiene antes), el compresor nuevo contra el descompresor de Kepler (se probó contra el de la Suite) y el tiempo y la memoria de
+  armar una semana grande: el ensayo `--semana` los imprime, pero no se ha corrido.
 - **R6b — el pedido por periodo (C0 y C2).** Una migración: el pedido guarda su periodo y su periodicidad (el de un día es un periodo de
   un día), y la base niega dos pedidos vivos que se traslapen. La periodicidad de cada sucursal es un dato con vigencia (desde qué
   lunes), con quién la cambió y por qué (ley 5). El servicio, la exclusión con la conversión y la búsqueda en Kepler, por rango. Y lo que

@@ -14,6 +14,11 @@
  *
  * ⛔ Lo que no está medido se niega en vez de inventarse: un ticket que ya no está vivo, de otro día o de otro cliente, una
  * tasa que no es de la casa, una venta que se timbra en otro mes.
+ *
+ * `[CSU.GL.6.1]` **La global de la semana** (anexo TF §8i, R6): de lunes a domingo, cortada al fin de mes (D15), con la fecha de
+ * su último día (D17) y «Semanal» `02` donde la diaria dice «Diario» `01`. Medido el 2026-12-28 contra la «Semanal» real
+ * `04/0000320`: `k_periodo`, `k_meses`, `k_yearFG`, `k_fecha` y `k_vence` salen idénticos byte por byte; lo demás de la
+ * solicitud es igual al de la diaria, que ya se midió contra la `04/0000312`. Esa comparación también corre fuera del repo.
  */
 import {
   atributo,
@@ -42,6 +47,16 @@ export const VERSION_FACTURA_GLOBAL = '9.5-1.07';
 /** La pantalla no deja fechar un CFDI a futuro ni más de 72 horas atrás (`Fecha()`: no menos de -2 días). */
 const DIAS_ATRAS_PERMITIDOS = 2;
 
+/** `[CSU.GL.6.1]` Cada cuánto se timbra la global de una sucursal. */
+export type Periodicidad = 'diaria' | 'semanal';
+
+/** Los días de venta que cubre una global, ambos incluidos, `AAAA-MM-DD`. Nunca cruza de un mes a otro. */
+export interface PeriodoGlobal {
+  desde: string;
+  hasta: string;
+  periodicidad: Periodicidad;
+}
+
 export interface TicketPedido {
   /** Número de caja (`c5`). */
   caja: string;
@@ -66,8 +81,13 @@ export interface EntradaDocNewGlobal {
   almacen: { codigo: string; nombre: string };
   /** El que la pantalla muestra como siguiente (`k_tipos_docto`), p. ej. `UD0601-0000312`. Kepler asigna el suyo al dar de alta. */
   folioSiguiente: string;
-  /** El día de la venta. También es la fecha del documento: así lo hace Contabilidad, aunque lo timbre uno o dos días después. */
+  /**
+   * El día de la venta. También es la fecha del documento: así lo hace Contabilidad, aunque lo timbre uno o dos días después.
+   * En la global de la semana, su último día (D17).
+   */
   dia: string;
+  /** `[CSU.GL.6.1]` Sólo en la global de la semana: su primer día. Sin él, la global es la del día `dia`. */
+  semanaDesde?: string;
   /** El cliente de contado en el catálogo de Kepler de esa sucursal (`kdud`): su nombre es el que sale en el CFDI (D5). */
   cliente: { nombre: string; correo?: string; agente: { codigo: string; nombre: string } };
   /** El catálogo de regímenes fiscales de Kepler (`kepler_ods.kdfe33satrf`): clave → descripción. */
@@ -114,6 +134,8 @@ export const POR_FACTURAR = ['N', 'A', 'R'];
 /** Las tasas que hay en los tickets (945,719 renglones de dos meses): incluidas en el precio, por eso en negativo. */
 const TASAS_IVA = [0, -16];
 const TASAS_IEPS = [0, -8];
+/** `[CSU.GL.6.1]` El catálogo de periodicidad del SAT en Kepler (`kdfe33satper`, igual en las nueve bases): lo que se usa. */
+const PERIODICIDAD: Readonly<Record<Periodicidad, [string, string]>> = { diaria: ['Diario', '01'], semanal: ['Semanal', '02'] };
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 /** Las columnas de la rejilla de la pantalla: viajan primero, en el orden en que vienen; lo demás del renglón, después. */
 const COLUMNAS_REJILLA = new Set([
@@ -125,6 +147,7 @@ const CENTAVOS_POR_TICKET = 5;
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const diasEntre = (desde: string, hasta: string): number => Math.round((Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86_400_000);
+const masDias = (dia: string, n: number): string => new Date(Date.parse(`${dia}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const centavos = (x: number): number => Math.round(x * 100);
 const combo = (nombre: string, columnas: string[], alias: [string, number][] = []): KHijo => conNombreKepler(comboKepler(columnas[0], columnas, alias), nombre);
 /** `UD1003-0002695`: como nombra Kepler un ticket. */
@@ -241,7 +264,7 @@ function renglonDeGlobal(doc: string, n: number, r: KNodo, delTicket: number[], 
  * Un ticket como lo dio el servidor, revisado: es el que se pidió, de ese día, de contado, vivo, en pesos y por lo que la Suite
  * esperaba. `suma` va en centavos.
  */
-function ticketDeGlobal(e: EntradaDocNewGlobal, t: TicketPorFacturar, i: number): { renglones: Renglon[]; suma: number; apertura: string } {
+function ticketDeGlobal(e: EntradaDocNewGlobal, periodo: PeriodoGlobal, t: TicketPorFacturar, i: number): { renglones: Renglon[]; suma: number; apertura: string } {
   const doc = documento(t);
   const d = hijo(e.respuesta, `dat${i}`);
   if (!d) return negar(`Kepler no dio el ticket ${doc}`);
@@ -249,7 +272,10 @@ function ticketDeGlobal(e: EntradaDocNewGlobal, t: TicketPorFacturar, i: number)
   if (valor(d, 'k_clave') !== CLIENTE) negar(`${doc} es de ${valor(d, 'k_clave') || 'nadie'}, no de ${CLIENTE}`);
   // La ventana no ofrece los que ya no tienen nada pendiente, pero `k_docto` contesta por cualquiera.
   if (!POR_FACTURAR.includes(valor(d, 'k_status') ?? '')) negar(`${doc} ya no está por facturar (estado «${valor(d, 'k_status') ?? ''}»)`);
-  if ((valor(d, 'k_fecha') ?? '').replace(/\//g, '-') !== e.dia) negar(`${doc} es del ${valor(d, 'k_fecha')}, no del ${e.dia}`);
+  const fecha = (valor(d, 'k_fecha') ?? '').replace(/\//g, '-');
+  if (fecha < periodo.desde || fecha > periodo.hasta || !FECHA.test(fecha)) {
+    negar(periodo.periodicidad === 'diaria' ? `${doc} es del ${valor(d, 'k_fecha')}, no del ${e.dia}` : `${doc} es del ${valor(d, 'k_fecha')}, fuera de la semana del ${periodo.desde} al ${periodo.hasta}`);
+  }
   if (valor(d, 'k_moneda') !== 'PESOS' || num(d, 'k_paridad', doc) !== 1) negar(`${doc} no es en pesos`);
   const ivaDoc = atributo(hijo(e.respuesta, `dat2${doc.slice(0, 6)}`), 'm16') ?? '';
   if (ivaDoc !== IVA_POR_PRODUCTO) negar(`la caja ${t.caja} no tiene el IVA por producto (${ivaDoc || 'sin dato'})`);
@@ -293,6 +319,41 @@ export function motivoDeLaFecha(dia: string, hoy: string): string | null {
   return null;
 }
 
+/**
+ * `[CSU.GL.6.1]` El pedazo de semana que contiene ese día: de lunes a domingo, cortado al fin de mes (D15). La semana del 29 de
+ * marzo al 4 de abril de 2027 son dos: del 29 al 31 y del 1 al 4. Un pedazo de un solo día sigue siendo semanal.
+ */
+export function periodoSemanal(dia: string): PeriodoGlobal {
+  if (!FECHA.test(dia)) throw new Error(`fecha inválida «${dia}»`);
+  const semana = (new Date(`${dia}T12:00:00Z`).getUTCDay() + 6) % 7; // lunes = 0
+  const lunes = masDias(dia, -semana);
+  const domingo = masDias(lunes, 6);
+  const primero = `${dia.slice(0, 7)}-01`;
+  const ultimo = masDias(`${masDias(primero, 31).slice(0, 7)}-01`, -1);
+  return { desde: lunes > primero ? lunes : primero, hasta: domingo < ultimo ? domingo : ultimo, periodicidad: 'semanal' };
+}
+
+/** El periodo de una solicitud: la semana si trae su primer día; si no, el día. */
+export function periodoDeLaGlobal(p: { dia: string; semanaDesde?: string }): PeriodoGlobal {
+  return p.semanaDesde === undefined ? { desde: p.dia, hasta: p.dia, periodicidad: 'diaria' } : { desde: p.semanaDesde, hasta: p.dia, periodicidad: 'semanal' };
+}
+
+/**
+ * `[CSU.GL.6.1]` Por qué ese periodo no (o todavía no) se puede timbrar hoy; `null` si se puede. La diaria, como `motivoDeLaFecha`.
+ * La semana, desde el día siguiente a su cierre y hasta `DIAS_ATRAS_PERMITIDOS` después (la fecha del documento es su último día, y
+ * Kepler no deja fecharlo más atrás), aunque eso ya sea el mes siguiente: la que cierra el día 31 se pide el 1.º o el 2.
+ */
+export function motivoDelPeriodo(p: PeriodoGlobal, hoy: string): string | null {
+  if (p.periodicidad === 'diaria') return p.desde === p.hasta ? motivoDeLaFecha(p.hasta, hoy) : 'una global diaria es de un solo día';
+  if (!FECHA.test(p.desde) || !FECHA.test(p.hasta) || !FECHA.test(hoy)) return `fecha inválida («${p.desde}» a «${p.hasta}», hoy «${hoy}»)`;
+  const semana = periodoSemanal(p.hasta);
+  if (semana.desde !== p.desde || semana.hasta !== p.hasta) return `del ${p.desde} al ${p.hasta} no es una semana: sería del ${semana.desde} al ${semana.hasta}`;
+  const dias = diasEntre(p.hasta, hoy);
+  if (dias < 1) return `la semana todavía no cierra: se pide a partir del ${masDias(p.hasta, 1)}`;
+  if (dias > DIAS_ATRAS_PERMITIDOS) return `ya pasaron ${dias} días del cierre de la semana, y Kepler no deja fechar una factura más de ${DIAS_ATRAS_PERMITIDOS} atrás`;
+  return null;
+}
+
 export function armarDocNewGlobal(e: EntradaDocNewGlobal): ResultadoGlobal {
   try {
     return { ok: true, valor: armar(e) };
@@ -311,12 +372,13 @@ function armar(e: EntradaDocNewGlobal): GlobalArmada {
   }
   if (!/^UD0601-\d{7}$/.test(e.folioSiguiente)) negar(`folio siguiente inválido «${e.folioSiguiente}»`);
   const hoy = e.sesion.fechaServidor;
-  const fecha = motivoDeLaFecha(e.dia, hoy);
+  const periodo = periodoDeLaGlobal(e);
+  const fecha = motivoDelPeriodo(periodo, hoy);
   if (fecha) negar(fecha);
   const regimen = (e.regimenes[REGIMEN_PUBLICO] ?? '').trim();
   if (!regimen) negar(`el régimen ${REGIMEN_PUBLICO} no está en el catálogo de Kepler`);
 
-  const leidos = e.tickets.map((t, i) => ticketDeGlobal(e, t, i));
+  const leidos = e.tickets.map((t, i) => ticketDeGlobal(e, periodo, t, i));
   const renglones = leidos.flatMap((l) => l.renglones);
   const totales = totalesDeLaGlobal(renglones.map((r) => r.cuenta));
   if (!(totales.total > 0)) negar('la factura no suma nada');
@@ -353,7 +415,7 @@ function armar(e: EntradaDocNewGlobal): GlobalArmada {
     v('k_paridad', '1'),
     v('k_refer'),
     v('k_mov', '', renglones.map((r, i) => v(`r${i}`, '', r.nodo.hijos))),
-    combo('k_periodo', ['Diario', '01'], [['p2', 0], ['p1', 1]]),
+    combo('k_periodo', PERIODICIDAD[periodo.periodicidad], [['p2', 0], ['p1', 1]]),
     combo('k_meses', [MESES[Number(mes) - 1], mes], [['t2', 0], ['t1', 1]]),
     combo('k_yearFG', [e.dia.slice(0, 4)]),
     v('k_plazo', '0'),
