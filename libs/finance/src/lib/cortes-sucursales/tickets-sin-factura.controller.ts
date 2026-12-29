@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Post, Query, Req, UseGuards } from '@n
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Permission, RequirePermissions, RolesGuard } from '@megadulces/platform-core';
 import type {
-  ConfirmarDiaSinFacturaBody, ConfirmarDiaSinFacturaDto, DiaTicketsSinFacturaDto, PolizasEscritasDto, TicketsSinFacturaDto,
+  ConfirmarDiaSinFacturaBody, ConfirmarDiaSinFacturaDto, DiasDeBloqueDto, DiaTicketsSinFacturaDto, PolizasEscritasDto, TicketsSinFacturaDto,
   ValidacionSeleccionSinFacturaDto, ValidarSeleccionSinFacturaBody,
 } from '@megadulces/contracts';
 
@@ -29,9 +29,16 @@ export class TicketsSinFacturaController {
 
   @Get()
   @RequirePermissions(Permission.FINANCE_CORTES_VER)
-  @ApiOperation({ summary: '[CSU.41] Los días de una sucursal con tickets de contado que ninguna factura cubre, por clase (convertible, ya facturado, no cuadra…), lo que va de su conversión y si la escritura está encendida. Sólo lee. Filtro: sucursal (código, obligatorio).' })
-  estado(@Query('sucursal') sucursal?: string): Promise<TicketsSinFacturaDto> {
-    return this.svc.estado({ sucursal });
+  @ApiOperation({ summary: '[CSU.41] Los días de una sucursal con tickets de contado que ninguna factura cubre, por clase (convertible, ya facturado, no cuadra…), lo que va de su conversión y si la escritura está encendida. Sólo lee. Filtros: sucursal (código; sin él, la primera de tu alcance) y bloque de días (hoy, semana, mes o antes; sin él, todos).' })
+  estado(@Query('sucursal') sucursal?: string, @Query('bloque') bloque?: string): Promise<TicketsSinFacturaDto> {
+    return this.svc.estado({ sucursal, bloque });
+  }
+
+  @Get('dias')
+  @RequirePermissions(Permission.FINANCE_CORTES_VER)
+  @ApiOperation({ summary: '[CSU.35b] Un bloque de días (hoy, semana, mes o antes) de todas las sucursales de tu alcance, en una respuesta: lo que hay por clase y lo que va de la conversión. Sólo lee. Filtro: bloque (obligatorio).' })
+  dias(@Query('bloque') bloque?: string): Promise<DiasDeBloqueDto> {
+    return this.svc.dias({ bloque });
   }
 
   @Get('dia')

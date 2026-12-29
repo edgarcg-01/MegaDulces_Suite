@@ -106,6 +106,19 @@ export class TicketKeplerService {
     const sinClave = lineas.filter((l) => !t(l.sku) && l.product_id).map((l) => String(l.product_id));
     const gemelos = sinClave.length ? await skusDeKepler(trx, sinClave) : new Map<string, string>();
     for (const l of lineas) if (!t(l.sku) && l.product_id) l.sku = gemelos.get(String(l.product_id)) ?? l.sku;
+    // [MCP.90] Un renglón que llegó SIN unidad se cobra en la unidad base de su ficha de Kepler: así lo arma el escritor
+    // (`resolverRenglon`). Si esa base es el kilo, es granel y hay que pesarlo. Antes sólo el escritor lo sabía: la vista previa
+    // no pedía el peso, la cajera cobraba y Kepler lo rechazaba con «falta confirmar el peso real» sin casilla donde
+    // escribirlo (PD-2026-05287, 29-dic). Si Kepler no contesta, el renglón queda como venía y el escritor lo sigue frenando.
+    const sinUnidad = lineas.filter((l) => !l.presentacion && t(l.sku) && (l.factor == null || Number(l.factor) === 1));
+    if (sucursal && sinUnidad.length) {
+      try {
+        const bases = await this.kepler.unidadesBase(sucursal, sinUnidad.map((l) => t(l.sku)));
+        for (const l of sinUnidad) if (bases.get(t(l.sku)) === 'KG') l.presentacion = 'KG';
+      } catch (err) {
+        this.logger.warn(`No se pudo leer en Kepler ${sucursal} la unidad de los renglones sin unidad: ${(err as Error).message}`);
+      }
+    }
     const sw = sucursal ? (await trx.raw(
       `SELECT encendida, tope_dia, caja FROM commercial.kepler_push_switch WHERE tenant_id = ? AND sucursal = ? AND tipo = ?`,
       [tenantId, sucursal, TIPO_INTERRUPTOR])).rows[0] as { encendida: boolean; tope_dia: number | null; caja: number | null } | undefined : undefined;

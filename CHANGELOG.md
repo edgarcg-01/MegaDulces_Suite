@@ -14,6 +14,13 @@
 - Si Prevención recuenta un producto en unos lugares y no pasa por otro donde el inventario lo había contado (la bodega o un anaquel), la corrección ahora suma ese lugar con lo que se contó ahí. Antes esa mercancía desaparecía de Kepler.
 - Si lo recontado ya alcanza por sí solo todo lo que se había contado, no se suma nada: la mercancía sólo cambió de lugar.
 - La pantalla dice qué productos se sumaron así y cuáles no. Si lo contado por lugar no cuadra con el cierre, el ajuste se detiene.
+### Changed — Cortes y arqueos › Tickets sin factura: el último mes, en cerca de medio segundo (CSU.35b · 2026-12-29)
+- Los días aparecen por partes: primero hoy y ayer, luego la semana, el mes y lo más viejo. Mientras falte una parte, las cifras y el total dicen que son parciales y qué fechas cuentan; lo que todavía no se sabe sale como «—», no como cero.
+- Si al cambiar de sucursal la nueva no carga, la pantalla ya no deja las cifras de la anterior bajo su nombre, y Reintentar pide la que se eligió.
+- Abrir un día, validar y convertir leen sólo ese día, ya no toda la sucursal.
+- Si una parte no carga, las demás se quedan a la vista y esa se puede volver a pedir.
+- Sigue por encima de medio segundo: Pólizas, los días de hace más de un mes y la primera entrada desde un enlace directo.
+- Internal: ruta nueva `GET …/tickets-sin-factura/dias?bloque=` con la misma llave de Cortes; la barra de pestañas puede adelantar el código de una pestaña hermana (`preload` en `PageTab`) y la tira de cifras puede no cambiar de tamaño mientras carga (`stable` en `app-metric-strip`). Sin migración.
 
 ### Fixed — La API se caía al abrir «Pólizas» de Tickets sin factura (OPS.MEM.5 · 2026-12-29)
 - Sacar el mes de cada póliza creaba un formateador de fechas por renglón y llenaba la memoria del servidor. Ahora se usa uno solo; lo que muestra la pantalla no cambia. Detalle en `docs/GOTCHAS.md` §107.

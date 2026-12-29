@@ -126,11 +126,11 @@ export function conEstadoEnKepler(
   return filas.map((f) => { const k = resp.get(f); return k ? { ...f, ...k } : f; });
 }
 
-export function sinConfirmacionDeCorte(f: FilaConversion): boolean {
+export function sinConfirmacionDeCorte(f: Pick<FilaConversion, 'status' | 'cut_key'>): boolean {
   return f.cut_key === null && (f.status === 'pendiente' || f.status === 'apagado');
 }
 
-export function puedeReencolar(f: FilaConversion): boolean {
+export function puedeReencolar(f: Pick<FilaConversion, 'status' | 'cut_key'>): boolean {
   return f.status === 'rechazado' || f.status === 'en_duda' || sinConfirmacionDeCorte(f);
 }
 
@@ -153,7 +153,9 @@ export const llaveFila = (f: Pick<FilaConversion, 'sucursal' | 'caja' | 'ticket_
  * con nombre con su escritura apagada se queda en cola días). Sale el que ya está en la conversión y no se vuelve a
  * mandar (`puedeReencolar`: la misma condición que la casilla del día); el que no se escribió sigue contando.
  */
-export function sinLoQueYaEstaEnLaConversion<T extends TicketSinFactura>(tickets: readonly T[], filas: readonly FilaConversion[]): T[] {
+export function sinLoQueYaEstaEnLaConversion<T extends TicketSinFactura>(
+  tickets: readonly T[], filas: readonly Pick<FilaConversion, 'sucursal' | 'caja' | 'ticket_folio' | 'status' | 'cut_key'>[],
+): T[] {
   const ocupados = new Set(filas.filter((f) => !puedeReencolar(f)).map(llaveFila));
   return tickets.filter((t) => t.clase !== 'convertible' || !ocupados.has(llaveTicket(t)));
 }
@@ -521,15 +523,20 @@ export function conversionDto(f: FilaConversion): ConversionTicketDto {
  * Los días de una sucursal: lo que ve CSU.35 por clase y lo que tiene la bitácora por estado. Un día que ya se convirtió
  * entero no sale en CSU.35 (sus tickets están en `F`) y sí en la bitácora: aparece con sus conversiones.
  */
-export function diasConConversion(dias: readonly DiaSinFactura[], filas: readonly FilaConversion[]): DiaSinFacturaDto[] {
+export function diasConConversion(
+  dias: readonly DiaSinFactura[],
+  /** Renglones de la bitácora o, con `n` (`[CSU.35b]`), grupos de `n` renglones que dicen lo mismo, ya contados en la base. */
+  filas: readonly (Pick<FilaConversion, 'ticket_date' | 'status' | 'kepler_folio' | 'kepler_estado' | 'kepler_liga'> & { n?: number })[],
+): DiaSinFacturaDto[] {
   const m = new Map<string, DiaSinFacturaDto>();
   for (const d of dias) m.set(d.fecha, { fecha: d.fecha, por_clase: { ...d.por_clase }, conversion: {} });
   for (const f of filas) {
     const d = m.get(f.ticket_date) ?? { fecha: f.ticket_date, por_clase: {}, conversion: {} };
-    d.conversion[f.status] = (d.conversion[f.status] ?? 0) + 1;
+    const n = f.n ?? 1;
+    d.conversion[f.status] = (d.conversion[f.status] ?? 0) + n;
     // [CSU.47] Las escritas, además, por lo que dice Kepler: sólo si se le preguntó.
     const k = enKeplerDe(f);
-    if (k) d.en_kepler = { ...d.en_kepler, [k]: (d.en_kepler?.[k] ?? 0) + 1 };
+    if (k) d.en_kepler = { ...d.en_kepler, [k]: (d.en_kepler?.[k] ?? 0) + n };
     m.set(f.ticket_date, d);
   }
   return [...m.values()].sort((a, b) => a.fecha.localeCompare(b.fecha));
@@ -542,7 +549,8 @@ export function diasConConversion(dias: readonly DiaSinFactura[], filas: readonl
  * en rojo «Revisar» para siempre, sin nada que hacer. Los que siguen sin factura se quedan como rechazados vigentes.
  */
 export function conRechazosCubiertos(
-  dias: readonly DiaSinFacturaDto[], filas: readonly FilaConversion[], tickets: readonly Pick<TicketSinFactura, 'sucursal' | 'caja' | 'folio' | 'clase'>[],
+  dias: readonly DiaSinFacturaDto[], filas: readonly Pick<FilaConversion, 'sucursal' | 'caja' | 'ticket_folio' | 'ticket_date' | 'status'>[],
+  tickets: readonly Pick<TicketSinFactura, 'sucursal' | 'caja' | 'folio' | 'clase'>[],
 ): DiaSinFacturaDto[] {
   const sinFactura = new Set(tickets.filter((t) => t.clase !== 'ya_facturado').map(llaveTicket));
   const cubiertos = new Map<string, number>();
