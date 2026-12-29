@@ -3,8 +3,8 @@ import { ConfigModule } from '@nestjs/config';
 import { CacheModule } from '@nestjs/cache-manager';
 import { createKeyv } from '@keyv/redis';
 import Keyv from 'keyv';
-import { TenantCacheModule, LIMITADORES } from '@megadulces/platform-core';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
+import { TenantCacheModule, LIMITADORES, LimitadorDePeticionesGuard } from '@megadulces/platform-core';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 // ServeStaticModule + join removidos — nginx sirve el SPA, NestJS solo /api/*.
 import { AppController } from './app.controller';
@@ -552,9 +552,11 @@ const multitenantModules = process.env.ENABLE_MULTITENANT === 'true'
     // Sin ScheduleModule no existe SchedulerRegistry: con DISABLE_CRONS=true este
     // provider tumbaba el arranque (el interruptor documentado para dev no booteaba).
     ...(process.env.DISABLE_CRONS === 'true' ? [] : [SchedulerOwnershipService]),
-    // ThrottlerGuard como APP_GUARD global aplica los límites a todos los
-    // endpoints. Endpoints específicos pueden usar @Throttle o @SkipThrottle.
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // El limitador como APP_GUARD global aplica los límites a todos los endpoints. Endpoints específicos pueden usar
+    // @Throttle o @SkipThrottle. ⛔ Va el de platform-core y NO el ThrottlerGuard crudo: su propio README prohíbe
+    // ponerlo en APP_GUARD, porque también corre en los @SubscribeMessage de los gateways y ahí no hay respuesta que
+    // encabezar — mataba el handler antes de atender el mensaje (medido en prod el 2026-12-29).
+    { provide: APP_GUARD, useClass: LimitadorDePeticionesGuard },
     // Interceptor global: extrae tenant_id del Bearer JWT y abre scope CLS.
     // Endpoints públicos (sin Bearer) pasan sin scope. Solo activo cuando
     // ENABLE_MULTITENANT=true (TenantContextInterceptor vive en TenantModule

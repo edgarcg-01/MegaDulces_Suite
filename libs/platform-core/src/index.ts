@@ -54,6 +54,7 @@ export * from './lib/auth/login-core';
 // ── guards ──
 export * from './lib/guards/require-auth.guard';
 export * from './lib/guards/roles.guard';
+export * from './lib/guards/limitador-de-peticiones.guard';
 
 // ── decorators ──
 export * from './lib/decorators/permissions.decorator';
