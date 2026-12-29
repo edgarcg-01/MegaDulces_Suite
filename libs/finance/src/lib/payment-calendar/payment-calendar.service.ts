@@ -75,6 +75,7 @@ import {
 import { ErrorAlPartir, EVENTO_PARTIDO_EN_TRANSFERENCIAS, PALABRA_PARTE, PALABRA_TRANSFERENCIA, partirEnTransferencias, type ParteDelPago } from './partir-en-transferencias';
 import { SQL_CUBIERTO, TABLE_BY_SOURCE, recalcularObligacion, type ObligationSource } from './recalcular-obligacion';
 import { armarSuficiencia } from './suficiencia-de-cuentas';
+import { SQL_EN_FILA_POR_CUENTA_E_IMPORTE, SQL_HAY_SALIDA_SIN_LIGAR } from './salida-del-comprobante';
 import { leerRebote, reboteParaLaPantalla, SQL_EN_FILA_POR_LA_DEVOLUCION, type DocumentoDePago, type PagoQueRebota } from './pago-rebotado.sql';
 import { EVENTO_REBOTADO } from './pago-rebotado';
 import { leerNoEraEstaSalida, noEraEstaSalidaParaLaPantalla, regresarPorNoEraEstaSalida } from './no-era-esta-salida.sql';
@@ -2821,6 +2822,12 @@ export class PaymentCalendarService {
       if (d === 'no_medido') { out.no_medido++; continue; }
       if (d !== 'sin_salida') continue;
       const hecho = await this.tk.run(async (trx) => {
+        // `[PGP.260]` R1.4: se vuelve a mirar con la fila bloqueada (pudo rebotar o ligarse desde la lectura), y no se dice
+        // «no trae la salida» de una que sí está: la que el banco devolvió no se liga nunca, pero salió.
+        const sigue = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: f.id, status: 'executed' })
+          .whereNull('paid_bank_movement_id').whereNotNull('paid_proof_id').forUpdate().first('id');
+        if (!sigue) return false;
+        if (((await trx.raw(SQL_HAY_SALIDA_SIN_LIGAR, [tenantId, f.cuenta, f.importe, f.dia])).rows as { hay: boolean }[])[0]?.hay) return false;
         const ya = await trx('finance.payment_allocation_history').where({ allocation_id: f.id, event: EVENTO_SIN_SALIDA_EN_EL_BANCO }).first('id');
         if (ya) return false;
         await trx('finance.payment_allocation_history').insert({
@@ -4242,6 +4249,8 @@ export class PaymentCalendarService {
    * R1.1: si ese importe volvió a salir y no regresó, se niega; una persona sigue sólo diciendo por qué esa salida es de
    * otro pago (`aunqueSalio`), y queda en la misma fila de la bitácora.
    * R1.3: si se mandó a otra cuenta y regresó como un abono, la persona señala cuál (`depositoId`) y explica qué pasó.
+   * R1.4: el que se marcó con su comprobante no tenía salida ligada; la que se encontró se liga aquí, en el mismo cambio, para
+   * que ningún otro pago la tome. Su comprobante se queda, como evidencia.
    */
   private async marcarRebotado(
     trx: Knex.Transaction, tenantId: string, allocation: PagoQueRebota & { status: string }, reason: string | undefined, username: string,
@@ -4251,17 +4260,22 @@ export class PaymentCalendarService {
     if (!motivo) throw new BadRequestException('Di por qué rebotó: queda en la bitácora del pago.');
     if (depositoId && !motivoAunqueSalioValido(motivo)) throw new BadRequestException(`Explica qué pasó con ese pago, en ${MIN_MOTIVO_AUNQUE_SALIO} letras o más: queda en su bitácora.`);
     if (allocation.paid_bank_movement_id) await trx.raw(SQL_EN_FILA_POR_LA_DEVOLUCION, [tenantId, allocation.paid_bank_movement_id]);
+    else if (allocation.paid_proof_id && allocation.bank_account_id) await trx.raw(SQL_EN_FILA_POR_CUENTA_E_IMPORTE, [allocation.bank_account_id, allocation.amount_assigned]);
     const lectura = await leerRebote(trx, tenantId, allocation, () => this.pagoDeKeplerSinLigar(trx, tenantId, allocation), hoy, aunqueSalio, depositoId);
     if (lectura.motivo || lectura.devolucion.estado !== 'devuelta') throw new ConflictException(lectura.motivo ?? 'El banco no muestra la devolución de esta salida.');
     const d = lectura.devolucion;
     const [updated] = await trx('finance.payment_allocations').where({ tenant_id: tenantId, id: allocation.id, status: 'executed' })
-      .update({ status: 'failed', failure_reason: motivo, updated_by: username, updated_at: trx.fn.now() }).returning('*');
+      .update({ status: 'failed', failure_reason: motivo,
+        ...(lectura.salida_por_comprobante && lectura.salida
+          ? { paid_bank_movement_id: lectura.salida.id, paid_bank_date: lectura.salida.fecha, paid_bank_amount: lectura.salida.importe } : {}),
+        updated_by: username, updated_at: trx.fn.now() }).returning('*');
     await trx('finance.payment_allocation_history').insert({
       tenant_id: tenantId, allocation_id: allocation.id, event: EVENTO_REBOTADO, status_from: 'executed', status_to: 'failed', created_by: username,
       detail: JSON.stringify({
         regla: 'PGP.260', motivo,
         banco: {
           salida: lectura.salida,
+          ...(lectura.salida_por_comprobante ? { salida_por_comprobante: allocation.paid_proof_id } : {}),
           devolucion: { id: d.devolucion.id, fecha: d.devolucion.fecha, importe: d.devolucion.importe, concepto: d.devolucion.concepto, referencia: d.referencia, causa: d.causa,
             ...(lectura.por_deposito ? { tipo: 'deposito', contraparte: lectura.depositos.find((x) => x.id === d.devolucion.id)?.contraparte ?? null } : {}) },
           cuenta_cancelada: lectura.cuenta_cancelada,

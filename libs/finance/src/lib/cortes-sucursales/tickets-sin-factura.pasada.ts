@@ -560,9 +560,15 @@ export function conRechazosCubiertos(
   return dias.map((d) => (cubiertos.get(d.fecha) ? { ...d, rechazado_cubierto: cubiertos.get(d.fecha) } : d));
 }
 
+/**
+ * `[OPS.MEM.5]` UNO para todo el proceso. Crearlo por renglón tumbaba la API: cada formateador aparta memoria fuera del tope de Node
+ * y `polizas()` lo pedía hasta dos veces por póliza (medido el 2026-12-29: 30 mil fechas suben ~780 MB; con uno solo, 2 MB).
+ */
+const MES_EN_MEXICO = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit' });
+
 /** `YYYY-MM` de un instante, en México. */
 export function mesEnMexico(iso: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Mexico_City', year: 'numeric', month: '2-digit' }).format(new Date(iso)).slice(0, 7);
+  return MES_EN_MEXICO.format(new Date(iso)).slice(0, 7);
 }
 
 /** La póliza quedó en un mes anterior al de su escritura (D2: la fecha del ticket). */

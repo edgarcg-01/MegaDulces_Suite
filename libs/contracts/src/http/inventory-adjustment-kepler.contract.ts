@@ -22,8 +22,9 @@
  * contado después («salida a cero y entrada con lo contado», Edgar 2026-12-18). Un solo par vivo por folio, fechado al corte.
  */
 /**
- * `prevencion` (`[ICR.8E.34]`): la entrada de lo que revisó Prevención en un folio que cerró con «salida de todo y entrada
- * de lo contado» (Edgar, 2026-12-28). Se arma sola cuando terminan su lista; con su acuse se cierra el inventario.
+ * `prevencion` (`[ICR.8E.44]`): la rectificación de lo que revisó Prevención en un folio que cerró con «salida de todo y
+ * entrada de lo contado» (Edgar, 2026-12-29): salida de lo viejo y entrada de lo rectificado, sólo de lo que cambió. Se arma
+ * sola cuando terminan su lista; con su acuse se cierra el inventario.
  */
 export type AjusteSeccion = 'folio' | 'negativos_fuera_del_folio' | 'seguimiento' | 'complemento' | 'prevencion';
 /**
@@ -42,8 +43,9 @@ export type AjusteLoteEstado = 'generado' | 'exportado' | 'acusado' | 'contraaju
  *  · `negativo_aplastado_no_contado` / `negativo_aplastado_contado` — foto 0 porque la siembra
  *    aplastó un negativo (a3 / a5): se suma |libro al generar|.
  *  · `negativo_fuera_del_folio` — el libro lo tiene negativo y el folio no lo tenía (a1).
- *  · `salida_total` / `entrada_del_cierre` / `entrada_de_prevencion` — `[ICR.8E.34]` los tres documentos de un folio que
- *    sale completo: lo que Kepler tenía al corte, lo que dejó el cierre y lo que contó Prevención.
+ *  · `salida_total` / `entrada_del_cierre` — `[ICR.8E.34]` un folio que sale completo: lo que Kepler tenía al corte y lo contado.
+ *  · `salida_de_lo_viejo` / `entrada_de_prevencion` — `[ICR.8E.44]` la rectificación: lo que había y lo que
+ *    contó Prevención. En los dos renglones `foto` es lo viejo y `contado` lo rectificado.
  */
 export type AjusteCaso =
   | 'sobrante'
@@ -55,15 +57,18 @@ export type AjusteCaso =
   | 'negativo_fuera_del_folio'
   | 'salida_total'
   | 'entrada_del_cierre'
+  | 'salida_de_lo_viejo'
   | 'entrada_de_prevencion';
 
 /**
  * `foto` = la del corte; `libro_al_generar` = el libro de Kepler cuando se generó el lote (NO es foto).
  * `recuento_menos_kepler_al_recontar` (sección `seguimiento`): en el renglón, `foto` es lo que Kepler tenía al recontar y
  * `contado` lo que la sucursal encontró; la cantidad es su diferencia, ya con las ventas posteriores al corte.
- * `cierre` (`[ICR.8E.34]`): lo que dejó el cierre del folio para ese producto.
+ * `cierre` (`[ICR.8E.34]`): lo que dejó el cierre del folio para ese producto. `cierre_y_movimientos` (`[ICR.8E.44]`): eso más lo que
+ * se movió en Kepler hasta que lo recontaron. `recuento`: lo que contó Prevención, completo.
  */
-export type AjusteFuenteCantidad = 'foto' | 'foto_y_libro_al_generar' | 'libro_al_generar' | 'recuento_menos_kepler_al_recontar' | 'cierre';
+export type AjusteFuenteCantidad =
+  | 'foto' | 'foto_y_libro_al_generar' | 'libro_al_generar' | 'recuento_menos_kepler_al_recontar' | 'cierre' | 'cierre_y_movimientos' | 'recuento';
 
 export interface AjusteRenglon {
   renglon: number;
@@ -230,8 +235,9 @@ export interface AjusteResumen {
   /** `[ICR.8E.34]` Ausente en un servidor anterior: se lee como `diferencia`. */
   forma?: AjusteForma;
   /**
-   * `[ICR.8E.34]` Lo que ya salió y espera su entrada porque lo está revisando Prevención. No es una pérdida:
-   * `neto_sin_iva` NO lo cuenta y la pantalla lo dice aparte. A costo SIN IVA; lo que no tiene costo no se suma.
+   * `[ICR.8E.44]` Lo que todavía revisa Prevención, que entró con lo contado al cierre. `sin_iva` es lo que entró menos lo que salió de
+   * esos productos: no se da por bueno, así que `neto_sin_iva` NO lo cuenta y la pantalla lo dice aparte. A costo SIN IVA; lo que
+   * no tiene costo no se suma.
    */
   espera_a_prevencion?: { productos: number; sin_iva: number };
   /** `[ICR.8E.34]` Lo que movió el cierre, sin lo de Prevención, a costo SIN IVA. Sólo con `salida_y_entrada`. */

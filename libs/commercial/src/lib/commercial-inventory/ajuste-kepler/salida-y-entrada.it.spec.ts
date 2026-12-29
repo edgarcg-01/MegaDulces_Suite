@@ -1,5 +1,5 @@
 /**
- * `[ICR.8E.34]` **Salida de todo, entrada de lo contado y entrada de Prevención** contra base real, con el cierre real.
+ * `[ICR.8E.44]` **Salida de todo, entrada de todo lo contado y rectificación de Prevención** contra base real, con el cierre real.
  *
  * El testigo no es el cálculo: es una cuenta de Kepler llevada aparte. Empieza con lo que Kepler tenía al corte, aplica los
  * documentos GUARDADOS como los aplicaría quien los captura, y al final tiene que dar lo que se contó, producto por producto.
@@ -22,7 +22,7 @@ import { baseRealDisponible } from '@megadulces/contracts/testing/suite-contra-b
 
 
 const URL = process.env.TP_IT_DB ?? '';
-const suite = baseRealDisponible('el ajuste de tres documentos no se ejerce', '[ICR.8E.34]').medir ? describe : describe.skip;
+const suite = baseRealDisponible('el ajuste de cuatro documentos no se ejerce', '[ICR.8E.44]').medir ? describe : describe.skip;
 
 // El mismo K2 del cierre (`cierre-con-ajuste.it.spec.ts`): su acta cumple y tiene diferencias contra Kepler.
 const A = 'P00001';
@@ -66,14 +66,15 @@ async function codigo(p: Promise<unknown>): Promise<string> {
 }
 
 const VENDIDO = 'SIM-VEND-C';
-const DE_PREVENCION = [C, E];
+const DE_PREVENCION = [A, C, E];
 const LOTES = 'commercial.inventory_adjustment_batches';
 type Linea = { seccion: string; documento: string; sku: string; cantidad: number; caso: string };
 
-suite('[ICR.8E.34] El ajuste inicial sale completo y entra con lo contado (servicio real, base desechable)', () => {
+suite('[ICR.8E.44] El ajuste inicial sale completo y entra con lo contado (servicio real, base desechable)', () => {
   let base: BaseDesechable;
   let t: ResultadoDelPiso;
   let kc = '';
+  let vendidoId = '';
   /** Clave de Kepler del producto del caso (la prueba habla de A, B, C; los documentos, de su SKU). */
   const clave = new Map<string, string>();
   const enCaso = (xs: { sku: string; cantidad: number }[]) => Object.fromEntries(xs.map((x) => [clave.get(x.sku) ?? x.sku, x.cantidad]));
@@ -97,6 +98,7 @@ suite('[ICR.8E.34] El ajuste inicial sale completo y entra con lo contado (servi
       (createRequire(__filename)(resolvePath(__dirname, '../../../../../../database/migrations-newdb', f)) as { up: (k: Knex) => Promise<void> }).up(trx));
     if (!(await hayApartados(base.knex))) await mig('20261228010000_icr_8e23_apartar_un_producto_dudoso.js');
     if (!(await hayFormaDelAjuste(base.knex))) await mig('20261228030000_icr_8e34_salida_de_todo_y_entradas.js');
+    await mig('20261229131039_icr_8e44_salida_de_lo_viejo.js');
     t = await correrEscenario(base.knex, k2('K2-TRES'));
     await base.knex('commercial.inventory_counts').where({ id: t.contexto.folio }).update({ captain_user_id: t.contexto.usuario['cap'] });
     await sesion(base.knex, t.contexto.usuario['cap']).recuento.firmarActa(t.contexto.folio, false);
@@ -105,6 +107,7 @@ suite('[ICR.8E.34] El ajuste inicial sale completo y entra con lo contado (servi
       `INSERT INTO catalog.products (id, tenant_id, brand_id, nombre, sku, unit_sale, cost_base)
        SELECT gen_random_uuid(), tenant_id, brand_id, 'SIM vendido, nadie lo encontró', ?::varchar, unit_sale, cost_base FROM catalog.products WHERE id = ?
        RETURNING id`, [VENDIDO, t.contexto.productoDe[A]])).rows as { id: string }[];
+    vendidoId = prod.id;
     await base.knex.raw(
       `INSERT INTO commercial.inventory_count_items
        SELECT (jsonb_populate_record(i, jsonb_build_object(
@@ -123,9 +126,10 @@ suite('[ICR.8E.34] El ajuste inicial sale completo y entra con lo contado (servi
       sucursal: kc, c1: kc, c2: 0, c3: VENDIDO, c4: 'U', c5: 'D', c6: 10, c7: 1, c8: 'SIMC1', c9: 1,
       c10: base.knex.raw(`(now() + interval '1 day')::date`), c11: 1, c12: 'PZA', c13: 1,
     });
+    await base.knex('kepler_ods.kdii').insert({ sucursal: kc, c1: VENDIDO, c11: 'PZA' });
     for (const [caso, id] of Object.entries(t.contexto.productoDe))
       clave.set(((await base.knex('catalog.products').where({ id }).first(base.knex.raw('btrim(sku) AS sku'))) as { sku: string }).sku, caso);
-    // Dos productos que el supervisor apartó: esos los decide Prevención (clase P).
+    // Tres productos que el supervisor apartó: esos los decide Prevención (clase P).
     for (const s of DE_PREVENCION)
       await base.knex('commercial.inventory_count_items').where({ count_id: t.contexto.folio, product_id: t.contexto.productoDe[s] })
         .update({ set_aside_at: base.knex.fn.now(), set_aside_by: t.contexto.usuario['edgar'], set_aside_reason: 'IT: no me convence' });
@@ -141,33 +145,36 @@ suite('[ICR.8E.34] El ajuste inicial sale completo y entra con lo contado (servi
     expect(await forma()).toBeNull();
     const res = await edgar().recuento.cerrarConAjuste(t.contexto.folio, true, { modo: 'inicial' });
     expect(await forma()).toBe('salida_y_entrada');
-    expect(res.por_clase['P']).toBe(2);
+    expect(res.por_clase['P']).toBe(3);
   }, 120_000);
 
-  it('salen los ocho productos que Kepler tenía y entran los que cerró el inventario, sin los dos de Prevención', async () => {
+  it('salen los ocho productos que Kepler tenía y entra todo lo contado, también lo que revisa Prevención', async () => {
     const g = await edgar().ajuste.generar(t.contexto.folio);
     expect(g.creados).toBe(2);
     const ls = await lineas();
     // La foto del caso, escrita a mano arriba (`ALMACEN_K2.kepler`) más el vendido (9).
     expect(enCaso(ls.filter((l) => l.documento === 'N-D-30'))).toEqual({ [A]: 10, [B]: 10, [C]: 20, [D]: 14, [E]: 8, [G]: 5, [F]: 7, [VENDIDO]: 9 });
     // Lo que hay de verdad en el piso simulado; F no existe y el vendido se queda como Kepler.
-    expect(enCaso(ls.filter((l) => l.documento === 'N-A-30'))).toEqual({ [A]: 10, [B]: 10, [D]: 10, [G]: 5, [VENDIDO]: 9 });
+    expect(enCaso(ls.filter((l) => l.documento === 'N-A-30'))).toEqual({ [A]: 10, [B]: 10, [C]: 12, [D]: 10, [E]: 8, [G]: 5, [VENDIDO]: 9 });
   }, 60_000);
 
-  it('testigo: capturados los dos documentos, Kepler dice lo que cerró el inventario, y cero en lo de Prevención', async () => {
+  it('testigo: capturados los dos documentos, Kepler dice lo que cerró el inventario y, en lo de Prevención, lo contado', async () => {
     for (const x of await renglones()) kepler.set(x.sku, x.foto);
     await capturar(await lineas());
-    for (const x of await renglones()) expect([x.sku, kepler.get(x.sku)]).toEqual([x.sku, x.close_class === 'P' ? 0 : x.queda]);
+    const CONTADO_AL_CIERRE: Record<string, number> = { [A]: 10, [C]: 12, [E]: 8 };
+    for (const x of await renglones()) expect([x.sku, kepler.get(x.sku)]).toEqual([x.sku, x.close_class === 'P' ? CONTADO_AL_CIERRE[clave.get(x.sku) as string] : x.queda]);
   });
 
-  it('el resumen dice lo que espera a Prevención, no lo cuenta como pérdida y no da por terminado el inventario', async () => {
+  it('el resumen dice lo que espera a Prevención, no lo suma al resultado y no da por terminado el inventario', async () => {
     const r = await edgar().ajuste.resumen(t.contexto.folio);
     expect(r.forma).toBe('salida_y_entrada');
     expect(r.lotes.map((l) => l.documento)).toEqual(['N-D-30', 'N-A-30']);
-    expect(r.espera_a_prevencion?.productos).toBe(2);
+    expect(r.espera_a_prevencion?.productos).toBe(3);
     expect(r.terminado).toBe(false);
     expect(r.neto_sin_iva).toBeCloseTo(r.neto_del_cierre_sin_iva as number, 2);
-    expect(r.bruto.entradas_sin_iva - r.bruto.salidas_sin_iva).toBeLessThan(r.neto_sin_iva);
+    // De lo suyo sólo C tiene diferencia (Kepler 20, contado 12): lo que falta para el neto es exactamente eso, y es pérdida.
+    expect(r.espera_a_prevencion?.sin_iva).toBeLessThan(0);
+    expect(r.bruto.entradas_sin_iva - r.bruto.salidas_sin_iva).toBeCloseTo(r.neto_sin_iva + (r.espera_a_prevencion?.sin_iva as number), 2);
     expect(r.complemento_disponible).toBe(false);
     expect(await codigo(edgar().ajuste.complemento(t.contexto.folio, { simular: true }))).toBe('COMPLEMENTO_NO_APLICA');
     const [p] = (await renglones()).filter((x) => x.close_class === 'P');
@@ -178,8 +185,9 @@ suite('[ICR.8E.34] El ajuste inicial sale completo y entra con lo contado (servi
   describe('Prevención', () => {
     /** Minutos después del corte, en la hora de la base. */
     const alMinuto = (m: number) => base.knex.raw(`(SELECT cut_at FROM commercial.inventory_counts WHERE id = '${t.contexto.folio}') + interval '${m} minutes'`);
+    const idDe = (caso: string) => (caso === VENDIDO ? vendidoId : t.contexto.productoDe[caso]);
     const recontar = async (caso: string, quantity: number, book: number, minuto: number) => {
-      const tarea = () => base.knex('commercial.inventory_count_recounts').where({ count_id: t.contexto.folio, product_id: t.contexto.productoDe[caso], list: 'seguimiento_recontar' });
+      const tarea = () => base.knex('commercial.inventory_count_recounts').where({ count_id: t.contexto.folio, product_id: idDe(caso), list: 'seguimiento_recontar' });
       await tarea().update({ status: 'tomada', taken_by: t.contexto.usuario['edgar'], taken_at: alMinuto(minuto) });
       await tarea().update({ status: 'hecha', quantity, book_qty: book, book_read_at: alMinuto(minuto), recounted_at: alMinuto(minuto), recounted_by: t.contexto.usuario['edgar'] });
     };
@@ -198,50 +206,59 @@ suite('[ICR.8E.34] El ajuste inicial sale completo y entra con lo contado (servi
       const { warehouse_id } = (await base.knex('commercial.inventory_counts').where({ id: t.contexto.folio }).first('warehouse_id')) as { warehouse_id: string };
       await base.knex('commercial.inventory_count_followups').insert({
         tenant_id: TENANT, count_id: t.contexto.folio, warehouse_id, status: 'abierta', min_variance_value: 0, abc_classes: ['A'], days: 2,
-        due_at: base.knex.raw(`now() + interval '2 days'`), rule_answers: JSON.stringify({}), products_search: 0, products_recount: 2,
+        due_at: base.knex.raw(`now() + interval '2 days'`), rule_answers: JSON.stringify({}), products_search: 0, products_recount: 4,
       });
-      for (const x of (await renglones()).filter((y) => y.close_class === 'P'))
+      // Los tres de Prevención y uno que el cierre ya había dejado como Kepler (el vendido que nadie encontró), y aun así está en la lista.
+      expect((await renglones()).find((y) => y.sku === VENDIDO)?.close_class).toBe('DV');
+      for (const x of (await renglones()).filter((y) => y.close_class === 'P' || y.sku === VENDIDO))
         await base.knex('commercial.inventory_count_recounts').insert({
-          tenant_id: TENANT, count_id: t.contexto.folio, item_id: x.id, product_id: t.contexto.productoDe[clave.get(x.sku) as string], list: 'seguimiento_recontar', status: 'pendiente',
+          tenant_id: TENANT, count_id: t.contexto.folio, item_id: x.id, product_id: idDe(clave.get(x.sku) ?? x.sku), list: 'seguimiento_recontar', status: 'pendiente',
         });
-      // La salida, capturada: ocho productos con la hora del CORTE, que es como quedó la de INV-2026-00027.
+      // La salida, capturada: ocho productos con la hora del CORTE, que es como quedó la de INV-2026-00027. La entrada, al minuto 10.
       await documento('N', 'D', 30, '0000274', 0, (await lineas('folio')).filter((x) => x.documento === 'N-D-30'));
+      await documento('N', 'A', 30, '0000275', 10, (await lineas('folio')).filter((x) => x.documento === 'N-A-30'));
       // Del corte a los conteos se vendió una pieza de E (minuto 20) y otra después de contarlo (minuto 55).
       await documento('U', 'D', 10, 'T1', 20, [{ sku: skuDe(E), cantidad: 1 }]);
       await documento('U', 'D', 10, 'T2', 55, [{ sku: skuDe(E), cantidad: 1 }]);
     });
 
-    it('con uno contado y otro pendiente, todavía no hay entrada suya', async () => {
-      await recontar(C, 12, 20, 5); // Kepler todavía decía 20: la salida no había llegado
+    it('con tres contados y otro pendiente, todavía no hay rectificación', async () => {
+      await recontar(A, 10, 10, 4); // confirmado
+      await recontar(C, 15, 20, 5); // Kepler todavía decía 20: la salida no había llegado
+      await recontar(VENDIDO, 6, 9, 6); // el cierre lo dejó en 9
       const g = await edgar().ajuste.generar(t.contexto.folio);
       expect([g.creados, g.actualizados, g.sin_cambio]).toEqual([0, 0, 2]);
-      expect(g.resumen.falta.join(' ')).toContain('Prevención lleva 1 de 2 productos revisados');
+      expect(g.resumen.falta.join(' ')).toContain('Prevención lleva 3 de 4 productos revisados');
       expect(g.resumen.falta.join(' ')).toContain('con ella se cierra el inventario');
       expect(await lineas('prevencion')).toEqual([]);
     }, 60_000);
 
-    it('al terminar entra lo suyo, contado antes o después de la salida, y el testigo da lo que contaron', async () => {
-      await recontar(E, 7, -1, 50); // después: la salida ya estaba y se había vendido una
+    it('al terminar sale lo viejo y entra lo rectificado, sólo de lo que cambió, y el testigo da lo que contaron', async () => {
+      await recontar(E, 5, 7, 50); // Kepler ya tenía la salida y la entrada, y se había vendido una
       await lista({ status: 'terminada', close_reason: 'se_conto_todo', closed_at: base.knex.fn.now() });
       const g = await edgar().ajuste.generar(t.contexto.folio);
-      expect([g.creados, g.sin_cambio, g.requieren_contraajuste]).toEqual([1, 2, []]);
+      expect([g.creados, g.sin_cambio, g.requieren_contraajuste]).toEqual([2, 2, []]);
       const ls = await lineas('prevencion');
-      expect(ls.map((l) => [l.documento, l.caso])).toEqual([['N-A-30', 'entrada_de_prevencion'], ['N-A-30', 'entrada_de_prevencion']]);
+      const de = (caso: string) => enCaso(ls.filter((l) => l.caso === caso));
+      expect(de('salida_de_lo_viejo')).toEqual({ [C]: 12, [E]: 7, [VENDIDO]: 9 }); // A se confirmó: no se mueve
+      expect(de('entrada_de_prevencion')).toEqual({ [C]: 15, [E]: 5, [VENDIDO]: 6 });
+      expect(ls.every((l) => (l.caso === 'salida_de_lo_viejo') === (l.documento === 'N-D-30'))).toBe(true);
       kepler.set(skuDe(E), (kepler.get(skuDe(E)) as number) - 2);
       await capturar(ls);
-      // C: lo que contaron. E: contaron 7 y después se vendió una.
-      expect([kepler.get(skuDe(C)), kepler.get(skuDe(E))]).toEqual([12, 6]);
+      // A y C: lo que contaron. E: contaron 5 y después se vendió una.
+      expect([...[A, C, E].map(skuDe), VENDIDO].map((x) => kepler.get(x))).toEqual([10, 15, 4, 6]);
+      expect(g.resumen.bloqueos).toEqual([]);
       expect(g.resumen.declarado.join(' ')).not.toContain('Revisa su existencia');
       expect(g.resumen.espera_a_prevencion).toBeUndefined();
-      expect(g.resumen.lotes.map((l) => `${l.seccion} ${l.documento}`)).toEqual(['folio N-D-30', 'folio N-A-30', 'prevencion N-A-30']);
+      expect(g.resumen.lotes.map((l) => `${l.seccion} ${l.documento}`)).toEqual(['folio N-D-30', 'folio N-A-30', 'prevencion N-D-30', 'prevencion N-A-30']);
     }, 60_000);
 
     it('generar otra vez no cambia nada', async () => {
       const g = await edgar().ajuste.generar(t.contexto.folio);
-      expect([g.creados, g.actualizados, g.sin_cambio]).toEqual([0, 0, 3]);
+      expect([g.creados, g.actualizados, g.sin_cambio]).toEqual([0, 0, 4]);
     }, 60_000);
 
-    it('con los tres documentos acusados, el inventario queda terminado', async () => {
+    it('con los cuatro documentos acusados, el inventario queda terminado', async () => {
       const [tercero] = (await base.knex('identity.users').insert({ tenant_id: TENANT, username: 'it_8e34_tercero', nombre: 'IT quien captura en Kepler', password_hash: 'x', role_name: 'admin' }).returning('id')) as { id: string }[];
       const otra = sesion(base.knex, tercero.id).ajuste;
       for (const [i, l] of (await otra.resumen(t.contexto.folio)).lotes.entries()) {

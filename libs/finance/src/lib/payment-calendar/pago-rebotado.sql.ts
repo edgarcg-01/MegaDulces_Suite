@@ -9,6 +9,7 @@ import {
   devolucionDelPago, devolucionPorDeposito, DIAS_DEL_DEPOSITO, esCuentaCancelada, EVENTO_REBOTADO, motivoParaNoRebotar, tipoYSerieDelPrefijo,
   type DepositoCandidato, type DevolucionCandidata, type DevolucionDelPago, type KeplerDelPago, type MovimientoDelBanco,
 } from './pago-rebotado';
+import { buscarSalidaDelComprobante, motivoSinSalidaDelComprobante } from './salida-del-comprobante';
 import { motivoAunqueSalioValido, SQL_REENVIO_DEL_DEVUELTO, type SalidaQueLoPago } from './salio-antes-de-cambiar';
 
 /** La salida que probó el pago (`paid_bank_movement_id`). Parámetros: `[tenant, movimiento]`. */
@@ -125,6 +126,9 @@ export interface PagoQueRebota {
   id: string;
   status: string;
   paid_bank_movement_id: string | null;
+  /** R1.4: con qué se busca la salida del que se marcó pagado con su comprobante. */
+  paid_proof_id?: string | null;
+  bank_account_id?: string | null;
   kepler_payment_sucursal: string | null;
   kepler_payment_doc_prefix: string | null;
   kepler_payment_folio: string | null;
@@ -134,6 +138,8 @@ export interface PagoQueRebota {
 /** Todo lo que se vio para decidir: va a la pantalla (`GET`) y a la bitácora (`POST fallo`). */
 export interface LecturaDelRebote {
   salida: MovimientoDelBanco | null;
+  /** R1.4: la salida no estaba ligada, se encontró por su comprobante (al marcarlo se liga). */
+  salida_por_comprobante: boolean;
   devolucion: DevolucionDelPago;
   kepler: KeplerDelPago;
   partido: boolean;
@@ -197,11 +203,11 @@ async function keplerDelPago(
 }
 
 /** R1.1 — La otra salida de ese importe, desde 3 días antes del día del pago hasta hoy, en cualquier cuenta (la ventana de «Mover»). */
-async function reenvioDelDevuelto(trx: Knex | Knex.Transaction, tenantId: string, a: PagoQueRebota, devolucionId: string, hoy: string): Promise<SalidaQueLoPago | null> {
+async function reenvioDelDevuelto(trx: Knex | Knex.Transaction, tenantId: string, a: PagoQueRebota, salidaId: string, devolucionId: string, hoy: string): Promise<SalidaQueLoPago | null> {
   const lote = (await trx.raw("SELECT to_char(lot_date, 'YYYY-MM-DD') AS dia FROM finance.payment_calendar_lots WHERE tenant_id = ? AND id = ?::uuid", [tenantId, a.lot_id])).rows[0] as { dia: string } | undefined;
   if (!lote) return null;
   return ((await trx.raw(SQL_REENVIO_DEL_DEVUELTO, [tenantId, Number(a.amount_assigned), lote.dia, hoy, a.id, a.destination_account_text ?? null,
-    devolucionId, a.paid_bank_movement_id])).rows as SalidaQueLoPago[])[0] ?? null;
+    devolucionId, salidaId])).rows as SalidaQueLoPago[])[0] ?? null;
 }
 
 /**
@@ -212,7 +218,9 @@ export async function leerRebote(
   trx: Knex | Knex.Transaction, tenantId: string, a: PagoQueRebota, sinLigar: () => Promise<DocumentoDePago | null>,
   hoy: string, aunqueSalio?: string, depositoId?: string,
 ): Promise<LecturaDelRebote> {
-  const mov = a.paid_bank_movement_id;
+  // R1.4: el que se marcó con su comprobante no tiene salida ligada: se busca, y con ella se pide todo lo demás igual.
+  const buscada = !a.paid_bank_movement_id && a.paid_proof_id && a.status === 'executed' ? await buscarSalidaDelComprobante(trx, tenantId, a, hoy) : null;
+  const mov = a.paid_bank_movement_id ?? (buscada?.estado === 'encontrada' ? buscada.salida.id : null);
   const salida = mov ? ((await trx.raw(SQL_SALIDA_DEL_PAGO, [tenantId, mov])).rows as MovimientoDelBanco[])[0] ?? null : null;
   const devoluciones = salida ? (await trx.raw(SQL_DEVOLUCIONES_DE_LA_SALIDA, [tenantId, mov])).rows as DevolucionCandidata[] : [];
   const vecinas = salida ? (await trx.raw(SQL_SALIDAS_DEL_MISMO_IMPORTE, [tenantId, mov])).rows as MovimientoDelBanco[] : [];
@@ -226,14 +234,15 @@ export async function leerRebote(
   const kepler = await keplerDelPago(trx, tenantId, a, sinLigar);
   // R1.3: con abonos que ofrecer, lo demás se pregunta igual (reenvío y Kepler): la persona sabe antes de elegir si se podrá.
   const supuesta = devolucion.estado === 'devuelta' ? devolucion : depositos.length ? devolucionPorDeposito(automatica, depositos, depositos[0].id) : null;
-  const otra_salida = supuesta?.estado === 'devuelta' ? await reenvioDelDevuelto(trx, tenantId, a, supuesta.devolucion.id, hoy) : null;
-  const pago = { status: a.status, probado_por_el_banco: !!mov, partido, de_contrato, ejercio_presupuesto };
+  const otra_salida = mov && supuesta?.estado === 'devuelta' ? await reenvioDelDevuelto(trx, tenantId, a, mov, supuesta.devolucion.id, hoy) : null;
+  const pago = { status: a.status, probado_por_el_banco: !!mov, partido, de_contrato, ejercio_presupuesto,
+    sin_salida_del_comprobante: buscada ? motivoSinSalidaDelComprobante(buscada) : null };
   const otra = motivoAunqueSalioValido(aunqueSalio) ? null : otra_salida;
   const motivo = depositoId && !elegida
     ? 'Ese depósito ya no se puede usar para este pago: lo tomó otro, o cambió el estado de cuenta. Revisa otra vez.'
     : motivoParaNoRebotar(pago, devolucion, kepler, otra);
   return {
-    salida, devolucion, kepler, partido, de_contrato, ejercio_presupuesto, otra_salida, motivo,
+    salida, salida_por_comprobante: buscada?.estado === 'encontrada', devolucion, kepler, partido, de_contrato, ejercio_presupuesto, otra_salida, motivo,
     depositos, por_deposito: !!elegida, motivo_deposito: supuesta && depositos.length ? motivoParaNoRebotar(pago, supuesta, kepler, otra) : null,
     cuenta_cancelada: devolucion.estado === 'devuelta' && esCuentaCancelada(devolucion.devolucion.concepto),
   };
@@ -249,7 +258,9 @@ export function reboteParaLaPantalla(l: LecturaDelRebote): PaymentCalendarRebote
   };
   const documento = 'documento' in l.kepler ? l.kepler.documento : null;
   return {
-    puede: !l.motivo, motivo_no: l.motivo, devolucion, kepler: { estado: l.kepler.estado, documento }, cuenta_cancelada: l.cuenta_cancelada,
+    puede: !l.motivo, motivo_no: l.motivo, devolucion,
+    salida_del_comprobante: l.salida_por_comprobante && l.salida ? { fecha: l.salida.fecha, importe: l.salida.importe, concepto: l.salida.concepto } : null,
+    kepler: { estado: l.kepler.estado, documento }, cuenta_cancelada: l.cuenta_cancelada,
     deposito: l.depositos.length ? { puede: !l.motivo_deposito, motivo_no: l.motivo_deposito, opciones: l.depositos } : null,
   };
 }

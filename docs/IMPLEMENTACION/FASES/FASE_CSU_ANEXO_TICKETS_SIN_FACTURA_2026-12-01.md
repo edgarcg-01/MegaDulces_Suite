@@ -1390,12 +1390,17 @@ descuento · el día más grande · la hoja impresa contra su XML: tickets, impu
 completar las que ya están sin XML: se arregla con `--xml` en el carril de emitidas, pero ése lo pediría para todo el histórico y su costo
 está **sin medir**.
 
-### R6. La global de la semana (CSU.GL.6) — ficha GRANDE · propuesta de Francisco, 2026-12-20; ⬜ espera la firma de Edgar
+### R6. La global de la semana (CSU.GL.6) — ficha GRANDE · propuesta de Francisco, 2026-12-20; ✍️ firmada por Edgar
+
+**Firma (en la tarjeta de decisiones; lo confirmó Francisco el 2026-12-29).** Edgar contestó «Sí» a la recomendación de cada
+decisión: **D14 a**, **D15 a**, **D16 a**, **D17 a**, **D19 b**, **D20 a** y **D21 a**; en **D18**, que se decide antes de pasar a una de
+las cuatro sucursales donde trabaja la conversión, y en **D22**, que Contabilidad revisa en Kepler los tickets que quedaron dos veces y,
+de preferencia, cancela sus facturas no fiscales. Siguen con el contador D15, D17 y el plazo de 24 horas.
 
 **Acto.** Pedir desde la Suite **una** factura global por sucursal y semana, en lugar de una por día. La semana va de lunes a domingo y
 se corta al fin de mes. **Para qué** (Francisco): menos globales que timbrar y revisar, y que el cliente tenga hasta el cierre de la
 semana para pedir su factura a nombre sin chocar con la global. **Quién.** La pide Finanzas operativo el lunes, y Contabilidad revisa la
-póliza y el CFDI. Las dos, en su computadora de oficina. **Cuándo.** Propuesto: el piloto es en Yurécuaro, con la semana del 4 al 10 de
+póliza y el CFDI. Las dos, en su computadora de oficina. **Cuándo.** El piloto es en Yurécuaro, con la semana del 4 al 10 de
 enero de 2027, que la Suite pide el lunes 11 (D20). **Tamaño.**
 Grande: escribe en Kepler y timbra ante el SAT, la usan dos papeles y cambia reglas que leen otras piezas (el control «Cuadra», la bandeja de tickets sin factura y la conversión masiva). No es un evento con gente
 a la vez. **Crítica del plan con Codex** (sólo lectura, 2026-12-20): encontró cuatro huecos graves, los cuatro comprobados en el código
