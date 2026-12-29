@@ -1840,6 +1840,9 @@ El tipo: los días son una bandeja y las pólizas, una lista. La pestaña no est
   - Medido otra vez en el navegador, alternando la versión anterior y la corregida: con un clic a los 0.3 s de abrir Cortes, 31
     días en 486 ms de mediana y 2 de 9 sobre 500; ya adelantado, 419 y 0 de 5. Salto, entre 0.04 y 0.07. 20 pruebas de la
     carga por bloques y 10 mutantes en rojo.
+  - La compuerta «cascada» frenó el primer push: la pantalla forzaba la tira de cifras con 9 `::ng-deep`. La tira tiene ahora la
+    opción `stable` (columnas fijas y lugar guardado; quien no la pide queda igual). Comparado en el navegador contra la versión
+    anterior: 505 medidas en 5 anchos, de 320 a 1440 px, y 0 distintas.
   - Queda pendiente, ya existía y no es de este cambio: cerrar el panel del día con tickets marcados no pregunta (`app-side-peek`
     ya tiene `sucio`); si la red se corta al convertir, el aviso dice «nada se puso en cola» sin saberlo; el Total de Pólizas y
     el de la tabla de días suman las dadas de baja en Kepler, que las cifras de arriba excluyen (contra D3 de §8j); «Escritas

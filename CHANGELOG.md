@@ -16,7 +16,8 @@
 - Abrir un día, validar y convertir leen sólo ese día, ya no toda la sucursal.
 - Si una parte no carga, las demás se quedan a la vista y esa se puede volver a pedir.
 - Sigue por encima de medio segundo: Pólizas, los días de hace más de un mes y la primera entrada desde un enlace directo.
-- Internal: ruta nueva `GET …/tickets-sin-factura/dias?bloque=` con la misma llave de Cortes; la barra de pestañas puede adelantar el código de una pestaña hermana (`preload` en `PageTab`). Sin migración.
+- Internal: ruta nueva `GET …/tickets-sin-factura/dias?bloque=` con la misma llave de Cortes; la barra de pestañas puede adelantar el código de una pestaña hermana (`preload` en `PageTab`) y la tira de cifras puede no cambiar de tamaño mientras carga (`stable` en `app-metric-strip`). Sin migración.
+
 ### Fixed — La API se caía al abrir «Pólizas» de Tickets sin factura (OPS.MEM.5 · 2026-12-29)
 - Sacar el mes de cada póliza creaba un formateador de fechas por renglón y llenaba la memoria del servidor. Ahora se usa uno solo; lo que muestra la pantalla no cambia. Detalle en `docs/GOTCHAS.md` §107.
 

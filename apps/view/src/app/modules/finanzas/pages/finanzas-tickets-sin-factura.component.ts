@@ -178,7 +178,7 @@ const RENGLONES_DE_ESPERA: readonly number[] = Array.from({ length: 12 }, (_, i)
         <app-load-state [loading]="sinDiasTodavia()" [error]="errorDias()" [isEmpty]="!!data() && !data()!.dias.length" emptyIcon="pi-check-circle"
                         emptyTitle="Ningún ticket sin factura en esta sucursal" [emptyHint]="vacioDias()" (retry)="reintentar()">
           @if (data(); as d) {
-            <app-metric-strip class="ts-cifras" [items]="kpis()" [instant]="true" ariaLabel="Resumen de los tickets sin factura"[selected]="filtro() === 'todos' ? null : filtro()" (drill)="drill($event)" />
+            <app-metric-strip class="ts-cifras" [items]="kpis()" [instant]="true" [stable]="true" ariaLabel="Resumen de los tickets sin factura"[selected]="filtro() === 'todos' ? null : filtro()" (drill)="drill($event)" />
             <!-- [CSU.35b] Siempre ocupa su renglón: dice qué fechas cuentan las cifras, y al llegar un bloque nada brinca. -->
             <p class="ts-resto">{{ avisoCifras() }}@if (bloquesFallidos()) { <button type="button" class="ts-link" (click)="reintentar()">Reintentar</button> }</p>
             @if (resumen().reciente.tickets) {
@@ -484,12 +484,12 @@ const RENGLONES_DE_ESPERA: readonly number[] = Array.from({ length: 12 }, (_, i)
     .ts-buscar p-iconfield, .ts-q { width:100%; }
     .ts-buscar-pol { min-width:14rem; }
     /* [CSU.48] El renglón de total: separado por su borde, no por color. */
-    :host ::ng-deep tr.ts-espera > td > span { display:block; height:.6rem; margin:.3rem 0; border-radius:var(--r-sm); background:var(--overlay-hover); }
+    .ts-espera > td > span { display:block; height:.6rem; margin:.3rem 0; border-radius:var(--r-sm); background:var(--overlay-hover); }
     :host ::ng-deep tr.ts-total > td { border-top:2px solid var(--border-color); font-variant-numeric:tabular-nums; }
     /* [CSU.48] dense-table.css esconde el pie al apilar (34rem): aquí el total sí se ve, como una ficha más con sus rótulos. */
     @container densetable (max-width: 34rem) {
       :host ::ng-deep .dt-stack tfoot { display:block; }
-      :host ::ng-deep .dt-stack tfoot > tr.ts-espera, :host ::ng-deep .dt-stack tfoot > tr.ts-espera > td { display:block; }
+      .ts-espera, .ts-espera > td { display:block; }
       :host ::ng-deep .dt-stack tfoot > tr.ts-total { display:flex; flex-direction:column; gap:.25rem; padding:.5rem 0; border-top:2px solid var(--border-color); }
       :host ::ng-deep .dt-stack tfoot > tr.ts-total > td { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:var(--sp-1) var(--sp-3); border:0; padding:0 .25rem; text-align:right; min-width:0; }
       :host ::ng-deep .dt-stack tfoot > tr.ts-total > td:empty { display:none; }
@@ -497,22 +497,13 @@ const RENGLONES_DE_ESPERA: readonly number[] = Array.from({ length: 12 }, (_, i)
     }
     .ts-kbd { font:inherit; font-family:var(--font-mono); font-size:var(--fs-micro); border:1px solid var(--border-color); border-radius:var(--r-sm); padding:0 var(--sp-1); margin-left:var(--sp-1); color:var(--text-muted); }
     app-metric-strip { display:block; margin:.6rem 0 .3rem; }
-    /* [CSU.35b] Las cifras crecen al llegar cada bloque: con el ancho de su texto, la tira pasaba a dos renglones y empujaba la
-       tabla 77 px. Columnas fijas (cada una cabe con su rótulo y «Parcial») y lugar para «Parcial» y dos renglones de nota: nada se mueve.
-       Por lo mismo, las columnas de los días tienen ancho fijo.
-       Se mide el ancho de la tira, no el de la ventana; en celular manda la rejilla de la pieza. */
-    :host ::ng-deep .ts-cifras .ms-sub { min-height:2lh; }
-    :host ::ng-deep .ts-cifras .ms-row { min-height:1.71rem; }
-    :host ::ng-deep .ts-cifras .ms-l { flex-wrap:wrap; row-gap:0; min-height:1.25rem; }
+    /* [CSU.35b] Las cifras crecen al llegar cada bloque y nada se mueve: la tira va con «stable» y aquí sólo se reparten sus columnas
+       (cada una cabe con su rótulo y «Parcial»). Por lo mismo, las columnas de los días tienen ancho fijo. */
+    .ts-cifras { --ms-cols:minmax(0, .75fr) minmax(0, .82fr) minmax(0, 1.07fr) minmax(0, 1fr); }
     .ts-dias .ts-thr > th:nth-child(1) { width:15%; }
     .ts-dias .ts-thr > th:nth-child(2) { width:27%; }
     .ts-dias .ts-thr > th:nth-child(3) { width:34%; }
     .ts-dias .ts-thr > th:nth-child(4) { width:24%; }
-    @container (min-width: 35.01rem) {
-      :host ::ng-deep .ts-cifras .ms { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); row-gap:var(--sp-3); }
-      :host ::ng-deep .ts-cifras .ms-item { justify-content:flex-start; }
-    }
-    @container (min-width: 64rem) { :host ::ng-deep .ts-cifras .ms { grid-template-columns:minmax(0, .75fr) minmax(0, .82fr) minmax(0, 1.07fr) minmax(0, 1fr); } }
     .ts-resto { display:flex; flex-wrap:wrap; align-items:baseline; gap:.15rem .4rem; margin:0 0 .8rem; font-size:var(--fs-sm); color:var(--text-main); }
     .ts-note { display:flex; gap:.5rem; align-items:flex-start; padding:.6rem .8rem; margin:.2rem 0 .8rem; border:1px solid var(--border-color); border-radius:var(--r-md); background:var(--card-bg); font-size:var(--fs-sm); line-height:1.45; }
     .ts-note .pi { color:var(--text-muted); margin-top:.15rem; }
