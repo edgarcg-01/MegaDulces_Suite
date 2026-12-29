@@ -863,6 +863,36 @@ rechazó Kepler al escribirlo, no una persona: en automático también falla y v
   solo y por qué no, y lo guarda junto a la decisión de la persona. No escribe nada en Kepler. Pasa si ningún pedido
   que una persona rechazó habría pasado solo, y si la cuenta de cada día coincide con la que se hace a mano sobre
   `finance.order_authorizations`.
+
+  **Cómo quedó construida (2026-12-29, 🔨 en la rama `credito-hoy`, sin soltar):**
+  - La regla es `evaluarVigente` en `libs/contracts/src/finance/autorizacion-vigente.contract.ts`. Es pura y lleva
+    los topes de D-H1 y D-H2 como constantes firmadas (`TOPES_VIGENTE_FIRMADOS`). ⛔ Antes de R2 tienen que vivir como
+    dato con dueño y vigencia (ley 5). Eso pide una migración, que aprueba Edgar.
+  - La bandeja (`leerBandeja`) lee de la bitácora las autorizaciones de esos clientes en 31 días (`PREVIAS_SQL`) y
+    le pone a cada pedido con crédito su `vigente`: si pasaría y, si no, por qué en palabras.
+  - Al decidir, `fotoDeLaRegla` guarda ese veredicto en `regla.vigente`, junto a lo que hizo la persona. No hace
+    falta migración: `regla` ya es `jsonb`.
+  - Las autorizaciones viejas no traen foto. Su vencido y su atraso se leen del texto de la condición 3, que escribe
+    la misma regla. Medido en prod el 2026-12-29: se leen los 1,308 textos de 31 días, sin una falla.
+  - `PREVIAS_SQL` se corrió en prod con el rol de la app (`app_runtime`) y el tenant puesto: 809 autorizaciones de 63
+    clientes, en 2 ms.
+  - Pruebas: 18 de la regla (cada tope en su borde y roto, y el texto que escribe la regla leído de vuelta) y 6 del
+    cableado. El control negativo, con dos topes rotos a propósito, da 2 rojos.
+
+  **La cuenta de la semana**, sobre lo que se decidió con la sombra puesta:
+
+  ```sql
+  SELECT (created_at AT TIME ZONE 'America/Mexico_City')::date AS dia,
+         count(*) FILTER (WHERE regla->'vigente'->>'pasaria' = 'true')                         AS pasaria_solo,
+         count(*) FILTER (WHERE regla->'vigente'->>'pasaria' = 'true' AND accion = 'rechazar') AS pasaria_y_se_rechazo,
+         count(*) FILTER (WHERE regla->'vigente' IS NULL OR regla->'vigente' = 'null')         AS sin_sombra,
+         count(*)                                                                              AS decisiones
+    FROM finance.order_authorizations
+   WHERE NOT automatica AND created_at >= '<día en que se soltó R1>'
+   GROUP BY 1 ORDER BY 1;
+  ```
+
+  R1 pasa si `pasaria_y_se_rechazo` es cero toda la semana y `pasaria_solo` queda cerca de lo simulado (≈ 1 de cada 3).
 - **R2 · Encenderla por sucursal (C2 → C4).** Primero Morelia Abastos, la de menos volumen, con tope diario e
   interruptor; después Padre Hidalgo y Canindo. Quien autoriza ve lo que pasó solo y puede revertirlo.
 - **R3 · La pantalla «Hoy» (C3 → C4).** Una entrada para Crédito con tres listas: los pedidos que sí piden decisión;

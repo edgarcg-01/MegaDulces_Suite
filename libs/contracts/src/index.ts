@@ -335,6 +335,8 @@ export * from './finance/cierre-kepler.contract';
 export * from './finance/autorizacion-pedido.contract';
 export * from './finance/autorizacion-por-evento.contract';
 export * from './finance/aviso-autorizacion-automatica.contract';
+// [CAU.8.10] La autorización vigente: lo que pasaría solo por quedar dentro de lo ya aprobado (R1, en sombra).
+export * from './finance/autorizacion-vigente.contract';
 export * from './finance/pedidos-pasaron-solos.contract';
 export * from './finance/limites-sin-capturar.contract';
 // [PGP.97] Lo que salió del banco a un proveedor, contra Kepler y contra el programa de pagos.
