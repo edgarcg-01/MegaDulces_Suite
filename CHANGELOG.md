@@ -10,6 +10,13 @@
 
 ## [Unreleased]
 
+### Added — Comercial › Mercadotecnia › Acuerdos: cada acuerdo, a cuenta del plan de su proveedor (PAM.1.7 R1.3 C3b · 2026-12-28)
+- Al dar de alta o clasificar un acuerdo que nace del plan del proveedor, se elige el renglón de su plan al que va. El año sale de la fecha de inicio (de febrero a enero) y la pantalla avisa si el renglón es de otro mes.
+- «Nuevo acuerdo» desde un renglón de un plan comprometido: la alta llega con el proveedor, el origen y el renglón puestos.
+- El expediente dice a cuenta de qué renglón va el acuerdo y lleva al plan. Quien gestiona Acuerdos liga al plan los que quedaron sin renglón; la jefatura corrige la liga, con motivo.
+- La bandeja de Acuerdos dice «Firmado» (lo autorizado y lo vigente, sin IVA), su columna de monto se ordena y la tabla lleva su total.
+- Internal: sin migración; usa la API de C2b.
+
 ### Added — Comercial › Mercadotecnia › Planes: el plan anual de cada proveedor, con su avance (PAM.1.7 R1.3 C3a · 2026-12-28)
 - «Planes» en el menú de Mercadotecnia: el año del plan (de febrero a enero) con lo comprometido, lo firmado y lo cumplido por el proveedor, todo sin IVA; los planes en borrador que esperan a la jefatura y los comprometidos, del menor al mayor avance. La cifra de acuerdos del plan sin renglón se abre a sus acuerdos.
 - El plan de un proveedor se captura en una tabla, renglón por renglón y con el teclado; la jefatura lo marca comprometido con el correo de aceptación del proveedor, y después sólo cambia con ajustes, con motivo. Cada renglón dice cuánto se ha firmado y cumplido, y con qué acuerdos.

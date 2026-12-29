@@ -112,7 +112,7 @@ import {
                 <th scope="col">Vigencia</th>
                 @if (pestana() === 'esperando') { <th scope="col" class="ac-num">Días esperando</th> }
                 <th scope="col" class="ac-num">Plazas con evidencia</th>
-                @if (veDinero()) { <th scope="col" class="ac-num">Monto pactado, sin IVA</th> }
+                @if (veDinero()) { <th scope="col" class="ac-num" pSortableColumn="monto">Monto pactado, sin IVA <p-sort-icon field="monto" /></th> }
                 <th scope="col">Etapa</th>
               </tr>
             </ng-template>
@@ -143,7 +143,29 @@ import {
                 <td data-label="Etapa" role="cell"><p-tag [value]="etiqueta(a)" [severity]="tono(a)"></p-tag></td>
               </tr>
             </ng-template>
+            <!-- Contrato de tabla (T.2): el total de lo que se ve en la pestaña, todas las páginas. Lo que no pactó monto se
+                 cuenta aparte, nunca como cero. -->
+            <ng-template #footer>
+              @if (veDinero()) {
+                <tr class="ac-total">
+                  <td [attr.colspan]="pestana() === 'esperando' ? 6 : 5">
+                    Total · {{ filas().length }} {{ filas().length === 1 ? 'promoción' : 'promociones' }}@if (pie().sinMonto) { <small class="ac-sin-dato"> · {{ pie().sinMonto }} sin monto</small> }
+                  </td>
+                  <td class="ac-num">
+                    @if (pie().conMonto) { {{ pie().pesos | currency:'MXN':'symbol-narrow':'1.2-2' }} } @else { <span class="ac-sin-dato">sin monto</span> }
+                  </td>
+                  <td></td>
+                </tr>
+              }
+            </ng-template>
           </p-table>
+          <!-- Apilada (dense-table.css), la tabla esconde su pie: el mismo total se dice aquí, sólo a ese ancho. -->
+          @if (veDinero() && filas().length) {
+            <p class="ac-total-angosto">
+              <span>Total · {{ filas().length }} {{ filas().length === 1 ? 'promoción' : 'promociones' }}@if (pie().sinMonto) { <small class="ac-sin-dato"> · {{ pie().sinMonto }} sin monto</small> }</span>
+              <span class="ac-num">@if (pie().conMonto) { {{ pie().pesos | currency:'MXN':'symbol-narrow':'1.2-2' }} } @else { <span class="ac-sin-dato">sin monto</span> }</span>
+            </p>
+          }
           </div>
         </app-load-state>
       }
@@ -226,6 +248,11 @@ import {
     .ac-nota { margin: 0; font-size: var(--fs-sm); color: var(--fg-2, var(--text-muted)); }
     .ac-mono { font-family: var(--font-mono, monospace); white-space: nowrap; }
     .ac-num { text-align: right; font-variant-numeric: tabular-nums; }
+    .ac-total td { font-weight: 600; border-top: 1px solid var(--border-color); }
+    .ac-total-angosto { display: none; }
+    @container densetable (max-width: 34rem) {
+      .ac-total-angosto { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin: 0; padding: var(--sp-2) var(--sp-1); border-top: 2px solid var(--border-color); font-weight: 600; }
+    }
     .ac-dias { font-weight: 600; }
     .ac-prov { font-weight: 600; }
     .ac-mec { max-width: 26rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -315,6 +342,21 @@ export class MktAcuerdosComponent {
     PESTANAS.map((p) => ({ label: p.label, value: p.value, count: this.cuentas()[p.value] })),
   );
   readonly filas = computed(() => ordenarPestana(this.acuerdos(), this.pestana()));
+  /** El pie de la tabla: la suma en centavos de lo pactado en la pestaña y cuántas no pactaron monto. */
+  readonly pie = computed(() => {
+    let centavos = 0;
+    let sinMonto = 0;
+    let conMonto = 0;
+    for (const a of this.filas()) {
+      if (a.monto === null || a.monto === undefined) sinMonto++;
+      else {
+        conMonto++;
+        centavos += Math.round(Number(a.monto) * 100);
+      }
+    }
+    // Sin ningún monto pactado no hay suma: se dice «sin monto», nunca $0 (ADR-056).
+    return { pesos: centavos / 100, sinMonto, conMonto };
+  });
 
   readonly vacioTitulo = computed(() => ({
     activas: 'Ninguna promoción corre hoy',
@@ -331,7 +373,10 @@ export class MktAcuerdosComponent {
 
   /**
    * Lo que no está en las pestañas: la más vieja esperando (lo urgente), las plazas sin evidencia
-   * y, con permiso de gestión, el dinero comprometido. Sin resumen, no se pinta nada (no ceros).
+   * y, con permiso de gestión, el dinero firmado. Sin resumen, no se pinta nada (no ceros).
+   * `[PAM.1.7]` R1.3 (D49): se llamaba «Comprometido»; ahora «Comprometido» es sólo lo que el proveedor prometió en su
+   * plan, y esto, lo autorizado y lo vigente, es «Firmado». El sub dice su universo: el firmado del plan cuenta además
+   * lo cerrado.
    */
   readonly kpis = computed<MetricStripItem[]>(() => {
     const esperando = this.acuerdos().filter((a) => pestanaDe(a) === 'esperando');
@@ -359,8 +404,8 @@ export class MktAcuerdosComponent {
       if ('monto_comprometido' in r) {
         const m = r.monto_comprometido;
         items.push(m === null || m === undefined
-          ? { label: 'Comprometido', value: 'sin monto pactado', format: 'text', tone: 'default', sub: 'sin IVA' }
-          : { label: 'Comprometido', value: Number(m), format: 'currency', sub: 'sin IVA' });
+          ? { label: 'Firmado', value: 'sin monto pactado', format: 'text', tone: 'default', sub: 'sin IVA · autorizadas y vigentes' }
+          : { label: 'Firmado', value: Number(m), format: 'currency', sub: 'sin IVA · autorizadas y vigentes' });
       }
     }
     return items;

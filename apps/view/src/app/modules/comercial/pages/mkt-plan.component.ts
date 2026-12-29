@@ -61,7 +61,8 @@ const IMPIDEN_CANCELAR = new Set(['autorizado', 'vigente', 'cerrado', 'no_cumpli
  * «¿Cómo va el plan de este proveedor y qué le falta?». Arriba, quién es, el año y su estado en palabras, con lo que
  * define ese estado: en borrador, lo capturado y lo que falta para comprometerlo; comprometido, lo firmado y lo cumplido
  * contra lo comprometido. Abajo, los renglones por mes con su avance y sus acuerdos; en borrador, ahí mismo se capturan.
- * Una sola acción principal según el estado: «Guardar borrador» si hay cambios, «Marcar comprometido» (jefatura).
+ * Una sola acción principal según el estado: «Guardar borrador» si hay cambios, «Marcar comprometido» (jefatura); ya
+ * comprometido, «Nuevo acuerdo» desde cada renglón activo (C3b), que abre la alta con el proveedor, el origen y el renglón.
  * Ficha: `FASE_PAM_PLAN_ANUAL_MERCADOTECNIA.md` §R1.3.
  *
  * ── Lo que NO está, y se dice ────────────────────────────────────────────────────────────────
@@ -288,6 +289,12 @@ const IMPIDEN_CANCELAR = new Set(['autorizado', 'vigente', 'cerrado', 'no_cumpli
                                 <span class="pd-mono">{{ a.folio || 'sin folio' }}</span><small> {{ estadoAcuerdo(a.status) }}</small>
                               </a>
                             } @empty { <span class="pd-sin-dato">—</span> }
+                            @if (p.status === 'comprometido' && l.r.status === 'activo') {
+                              <a pButton class="pd-nuevo" [text]="true" size="small" severity="secondary" [routerLink]="['/mkt/acuerdos/nueva']"
+                                 [queryParams]="{ plan: p.id, renglon: l.r.id }" [attr.aria-label]="'Nuevo acuerdo para el renglón de ' + l.r.month_label">
+                                <i class="pi pi-plus" aria-hidden="true"></i> Nuevo acuerdo
+                              </a>
+                            }
                           </td>
                         } @else {
                           <td class="pd-num" data-label="% firmado">{{ pct(l.r.progress?.signed_pct ?? null) }}</td>
@@ -498,6 +505,7 @@ const IMPIDEN_CANCELAR = new Set(['autorizado', 'vigente', 'cerrado', 'no_cumpli
     .pd-total td { font-weight: 700; color: var(--fg-1); }
     .pd-agregar { margin-top: var(--sp-2); }
     .pd-acuerdo { display: block; white-space: nowrap; }
+    .pd-nuevo { margin-top: var(--sp-1); white-space: nowrap; }
     .pd-acuerdo small { color: var(--fg-2); }
     .pd-h-sub { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--fg-2); }
     /* El título se queda con su renglón: con un nombre largo, las acciones bajan en vez de partirlo palabra por palabra. */
