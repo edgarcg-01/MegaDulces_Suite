@@ -30,7 +30,7 @@ import { cuantos, diferencia, dinero, horasDelTurno, nombreCaja, quien } from '.
               <tr>
                 <th scope="col">Caja</th><th scope="col">Turno</th><th scope="col" class="comm-num">Fondo</th><th scope="col" class="comm-num">+ Cobrado</th>
                 <th scope="col" class="comm-num">− Devuelto</th><th scope="col" class="comm-num">− Retirado</th><th scope="col" class="comm-num">= Debe haber</th>
-                <th scope="col" class="comm-num">Contado</th><th scope="col" class="comm-num">Diferencia</th>
+                <th scope="col" class="comm-num">Efectivo contado</th><th scope="col" class="comm-num">Diferencia</th>
               </tr>
             </ng-template>
             <ng-template #body let-t>
@@ -49,7 +49,7 @@ import { cuantos, diferencia, dinero, horasDelTurno, nombreCaja, quien } from '.
                   <td role="cell" class="comm-num" data-label="Retirado">{{ dinero(t.retirado) }}</td>
                   <td role="cell" class="comm-num pv-fuerte" data-label="Debe haber">{{ dinero(t.esperado) }}</td>
                 }
-                <td role="cell" class="comm-num" data-label="Contado">@if (t.contado !== null) { {{ dinero(t.contado) }} } @else { <span class="pv-u">Sin contar</span> }</td>
+                <td role="cell" class="comm-num" data-label="Efectivo contado">@if (t.contado !== null) { {{ dinero(t.contado) }} } @else { <span class="pv-u">Sin contar</span> }</td>
                 <td role="cell" class="comm-num" data-label="Diferencia" [class.pv-falta]="t.diferencia < 0" [class.pv-fuerte]="!!t.diferencia">
                   <span [class.pv-u]="!t.diferencia">{{ dif(t) }}</span>
                 </td>

@@ -59,9 +59,9 @@ import { PV_TABS } from './pv-tabs';
     :host { display: block; }
     .pv-titulo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
     .pv-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-left: auto; }
-    :host ::ng-deep .pv-suc { min-width: 13rem; }
+    .pv-suc { min-width: 13rem; }
     @media (pointer: coarse) { .pv-act { min-height: 44px; } }
-    @media (max-width: 40rem) { .pv-filtros { margin-left: 0; width: 100%; } :host ::ng-deep .pv-suc { width: 100%; } }
+    @media (max-width: 40rem) { .pv-filtros { margin-left: 0; width: 100%; } .pv-suc { width: 100%; } }
   `],
 })
 export class PuntoDeVentaComponent {
