@@ -19,6 +19,10 @@
 - «Vender» dice cuántos productos lleva el ticket. Un ticket cobrado se puede volver a ver y entregar; la copia impresa dice «COPIA».
 - «Cobrar» se enciende hasta que está el monto o la clave. Cancelar y devolver ya no usan el color de cobrar.
 - Internal: la nota sale del encabezado del traspaso en el ODS. Sin migración.
+### Fixed — Inventario › Ajuste a Kepler: lo que el recuento no visitó no se borra (ICR.8E.45 · 2026-12-29)
+- Si Prevención recuenta un producto en unos lugares y no pasa por otro donde el inventario lo había contado (la bodega o un anaquel), la corrección ahora suma ese lugar con lo que se contó ahí. Antes esa mercancía desaparecía de Kepler.
+- Si lo recontado ya alcanza por sí solo todo lo que se había contado, no se suma nada: la mercancía sólo cambió de lugar.
+- La pantalla dice qué productos se sumaron así y cuáles no. Si lo contado por lugar no cuadra con el cierre, el ajuste se detiene.
 ### Changed — Cortes y arqueos › Tickets sin factura: el último mes, en cerca de medio segundo (CSU.35b · 2026-12-29)
 - Los días aparecen por partes: primero hoy y ayer, luego la semana, el mes y lo más viejo. Mientras falte una parte, las cifras y el total dicen que son parciales y qué fechas cuentan; lo que todavía no se sabe sale como «—», no como cero.
 - Si al cambiar de sucursal la nueva no carga, la pantalla ya no deja las cifras de la anterior bajo su nombre, y Reintentar pide la que se eligió.
