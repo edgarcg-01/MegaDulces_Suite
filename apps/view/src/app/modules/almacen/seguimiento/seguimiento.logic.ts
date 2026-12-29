@@ -168,6 +168,14 @@ export function sinFichaPorContar(r: FollowUpRow, fichasLeidas: boolean): boolea
   return fichasLeidas && viva(r) && !r.recount && !r.unit_base;
 }
 
+/**
+ * `[ICR.SEG.28]` ¿Se puede pedir que se cuente otra vez? Ya está contado, no está rectificado y la lista sigue abierta. El servidor lo
+ * vuelve a revisar y manda.
+ */
+export function sePuedeVolverAContar(r: FollowUpRow, list: Pick<FollowUpListSummary, 'status'> | null | undefined): boolean {
+  return list?.status === 'abierta' && r.status === 'hecha' && !!r.recount && !r.rectified;
+}
+
 /** Por qué no se ofrece rectificar, en una frase; `null` si sí se puede o ya está rectificado. */
 export function porQueNoSeRectifica(r: FollowUpRow, uid: string | null | undefined, fichasLeidas = false): string | null {
   if (r.rectified || rectificable(r, uid)) return null;

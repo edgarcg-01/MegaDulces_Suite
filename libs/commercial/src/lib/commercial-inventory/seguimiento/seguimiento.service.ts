@@ -31,6 +31,7 @@ import {
   CADUCA_LO_EMPEZADO_EN_MINUTOS,
   LISTA_BUSCAR,
   LISTA_PARADA,
+  LISTA_SUSTITUIDA,
   LISTAS_SEGUIMIENTO,
   diasVencida,
   leerRecuento,
@@ -236,6 +237,18 @@ export interface FollowUpRemoval {
   repeated: boolean;
   /** Era lo último que faltaba: la lista terminó. */
   list_closed: boolean;
+}
+
+export interface RecountAgainDto { reason?: string }
+
+export interface FollowUpRecountAgain {
+  /** La tarea nueva, la que hay que contar. */
+  task_id: string;
+  status: string;
+  /** La tarea que se dejó de tomar en cuenta: conserva lo que se había contado. */
+  replaced_task_id: string;
+  /** Doble clic: ya se había pedido, no se repitió nada (ni se cambió el motivo). */
+  repeated: boolean;
 }
 
 export interface FollowUpList {
@@ -872,6 +885,60 @@ export class SeguimientoService {
     });
   }
 
+  /**
+   * `[ICR.SEG.28]` **Volver a contar un producto**: Prevención no le cree al conteo y pide otro, con su motivo.
+   *
+   * Lo contado no se edita ni se borra (ley 3): la tarea queda `cancelada` en `seguimiento_sustituida`, con su cantidad, sus
+   * paradas, quién contó y por qué se repite; y nace otra tarea del mismo producto. ⭐ La cuenta **otra persona**: a los
+   * excluidos de antes se suman quienes la recontaron, en cualquiera de sus lugares.
+   *
+   * ⛔ Sólo con la lista abierta: terminada, sus conteos ya pueden estar en los documentos para Kepler. Y no si ya se
+   * rectificó: primero se deshace. Repetir la petición devuelve la tarea que ya nació.
+   */
+  async volverAContar(countId: string, taskId: string, dto: RecountAgainDto): Promise<FollowUpRecountAgain> {
+    const id = this.folioId(countId);
+    const uid = this.userId();
+    if (!UUID.test(taskId ?? '')) throw new BadRequestException('task_id inválido');
+    const motivo = String(dto?.reason ?? '').replace(/\s+/g, ' ').trim();
+    if (motivo.length < 3 || motivo.length > 200) throw new BadRequestException('Escribe por qué se vuelve a contar, en 3 a 200 letras.');
+    const r = await this.tk.run(async (trx): Promise<FollowUpRecountAgain> => {
+      await candado13(trx, id);
+      const ya = (await trx(`${RECUENTOS} as v`)
+        .join(`${RECUENTOS} as n`, (j) => j.on('n.count_id', 'v.count_id').andOn('n.item_id', 'v.item_id'))
+        .where({ 'v.id': taskId, 'v.count_id': id, 'v.list': LISTA_SUSTITUIDA }).whereIn('n.list', [...LISTAS_SEGUIMIENTO])
+        .first('n.id', 'n.status')) as { id: string; status: string } | undefined;
+      if (ya) return { task_id: ya.id, status: ya.status, replaced_task_id: taskId, repeated: true };
+      const t = await this.recuentoDelSeguimiento(trx, id, taskId);
+      const lista = (await trx(SEG).where({ count_id: id }).forUpdate().first('status')) as { status: string } | undefined;
+      if (lista?.status !== 'abierta') throw conflicto('LISTA_TERMINADA', 'La lista ya terminó: sus conteos ya no se piden otra vez.');
+      if (t.status !== 'hecha' || num(t.quantity) === null) throw conflicto('SIN_RECUENTO', 'La sucursal todavía no termina de contar este producto.');
+      if (t.rectified_at) throw conflicto('YA_RECTIFICADA', 'Este conteo ya se rectificó. Deshaz la rectificación y vuelve a pedirlo.');
+      const contaron = ((await trx(RECUENTOS).where({ parent_id: t.id, list: LISTA_PARADA }).distinct('recounted_by')) as { recounted_by: string }[]).map((p) => p.recounted_by);
+      const excluidos = [...new Set([...(t.excluded_user_ids ?? []), ...contaron, ...(t.recounted_by ? [t.recounted_by] : [])])];
+      const otra = await trx('identity.users').where({ warehouse_id: t.warehouse_id, activo: true }).whereNull('deleted_at')
+        .whereRaw(`coalesce(kind, 'interno') = 'interno'`).whereNotIn('id', excluidos).first('id');
+      if (!otra) throw conflicto('NADIE_LO_PUEDE_CONTAR', 'En la sucursal no queda otra persona que lo pueda contar: todas ya lo contaron.');
+      const nombre = await this.nombres(trx, [uid, t.recounted_by]);
+      const quien = nombre.get(uid) ?? 'Sin nombre';
+      const nota = (texto: string) => trx.raw(
+        `concat_ws(chr(10), NULLIF(?::text, ''), to_char(clock_timestamp() AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD') || ' ' || ?::text)`, [t.note ?? '', texto]);
+      // Primero deja su lugar (una tarea por producto) y luego nace la otra, en la misma transacción.
+      await trx(RECUENTOS).where({ id: t.id }).update({
+        list: LISTA_SUSTITUIDA, status: 'cancelada', cancel_reason: motivo, updated_at: trx.raw('clock_timestamp()'), updated_by: uid,
+        note: nota(`${quien} pidió volver a contarlo: ${motivo}`),
+      });
+      const [nueva] = (await trx(RECUENTOS).insert({
+        tenant_id: trx.raw('public.current_tenant_id()'), count_id: id, item_id: t.item_id, product_id: t.product_id, list: t.list, status: 'pendiente',
+        excluded_user_ids: excluidos, created_by: uid, updated_by: uid,
+        note: nota(`${quien} pidió volver a contarlo: ${motivo}. Lo había contado ${nombre.get(t.recounted_by ?? '') ?? 'alguien sin nombre'}`),
+      }).returning('id')) as { id: string }[];
+      this.logger.log(`[ICR.SEG.28] ${t.sku}: se vuelve a contar (${motivo}) por ${uid}; ${t.id} → ${nueva.id}.`);
+      return { task_id: nueva.id, status: 'pendiente', replaced_task_id: t.id, repeated: false };
+    });
+    if (!r.repeated) this.avisar(id, r.task_id, 'libre', null);
+    return r;
+  }
+
   /** ¿Se leen fichas de Kepler de esta sucursal? Una vista vacía no prueba que un producto no tenga la suya. */
   private async hayFichas(trx: Knex.Transaction, sucursal: string | null): Promise<boolean> {
     if (!sucursal) return false;
@@ -881,11 +948,11 @@ export class SeguimientoService {
     return rows?.[0]?.hay === true;
   }
 
-  /** El recuento del seguimiento de ese folio, bloqueado, con lo que hace falta para rectificarlo o sacarlo de la lista. */
+  /** El recuento del seguimiento de ese folio, bloqueado, con lo que hace falta para rectificarlo, sacarlo de la lista o volver a contarlo. */
   private async recuentoDelSeguimiento(trx: Knex.Transaction, countId: string, taskId: string) {
     const fila = (await trx(RECUENTOS).where({ id: taskId, count_id: countId }).whereIn('list', [...LISTAS_SEGUIMIENTO]).forUpdate()
-      .first('id', 'status', 'quantity', 'book_qty', 'recounted_by', 'product_id', 'item_id', 'rectified_at', 'rectified_batch_id')) as
-      | { id: string; status: string; quantity: string | null; book_qty: string | null; recounted_by: string | null; product_id: string | null; item_id: string | null; rectified_at: Date | null; rectified_batch_id: string | null }
+      .first('id', 'list', 'status', 'quantity', 'book_qty', 'recounted_by', 'excluded_user_ids', 'note', 'product_id', 'item_id', 'rectified_at', 'rectified_batch_id')) as
+      | { id: string; list: string; excluded_user_ids: string[] | null; note: string | null; status: string; quantity: string | null; book_qty: string | null; recounted_by: string | null; product_id: string | null; item_id: string | null; rectified_at: Date | null; rectified_batch_id: string | null }
       | undefined;
     if (!fila) throw new NotFoundException('Ese producto no está en la lista de seguimiento del folio.');
     const extra = (await trx('commercial.inventory_counts as c')

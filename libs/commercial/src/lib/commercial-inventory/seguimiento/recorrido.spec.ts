@@ -77,6 +77,7 @@ describe('[ICR.SEG.14] el recorrido por pasillos', () => {
 describe('[ICR.SEG.14] las paradas, apartadas del inventario', () => {
   it('⛔ no son tareas (no se toman ni se vencen), pero la compuerta y el informe del folio sí las apartan', () => {
     expect(LISTAS_SEGUIMIENTO).not.toContain(LISTA_PARADA);
-    expect(SQL_LISTAS_SEGUIMIENTO.split(', ')).toEqual(["'seguimiento_buscar'", "'seguimiento_recontar'", "'seguimiento_parada'"]);
+    // `[ICR.SEG.28]` La tarea que se mandó contar otra vez tampoco es un recuento del inventario.
+    expect(SQL_LISTAS_SEGUIMIENTO.split(', ')).toEqual(["'seguimiento_buscar'", "'seguimiento_recontar'", "'seguimiento_parada'", "'seguimiento_sustituida'"]);
   });
 });

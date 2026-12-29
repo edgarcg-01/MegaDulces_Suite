@@ -431,6 +431,36 @@ genere un problema»*). Medido el 27-dic:
 dueño—, y 3,701 de 3,967 rechazos del día fueron un reenvío automático cada 30 s, o sea ruido. De ahí la regla de Edgar
 del 27-dic que gobierna R4: **todo llega al servidor aunque no se pueda aplicar; nada se queda en el teléfono**.
 
+### S.4 «Volver a contar» y los lugares que el mapa no conoce (`[ICR.SEG.28]`, 2026-12-29)
+
+**De dónde sale.** Padre Hidalgo (INV-2026-00034) terminó su lista y la comparación entre los dos conteos dejó productos
+dudosos por dos causas distintas:
+
+- **El recorrido era ciego a la bodega.** Con mapa, `paradasDeLaTarea` usaba **sólo** el mapa. Si el mapa decía un
+  anaquel de tienda y el inventario había contado el producto en ese anaquel **y** en la bodega, el recuento mandaba
+  sólo a la tienda y salía corto por todo lo de la bodega. Desde hoy los lugares **se suman**: los del mapa y los que el
+  inventario encontró con mercancía. Precisa DS13 («se cuenta por lugar y el sistema suma»): los lugares son los dos
+  juntos. Sólo cambia lo que queda por contar; lo ya contado no se recalcula.
+- **Prevención no podía reabrir un conteo.** Un producto contado con el código de otro, o en otra unidad, quedaba
+  «hecho» para siempre y la única salida era rectificar con un número en el que nadie creía.
+
+**«Volver a contar», cómo funciona:**
+
+| | |
+|---|---|
+| Quién | Prevención, con la llave de gestionar. No hay llave nueva |
+| Cuándo | con la lista **abierta**, el producto **contado** y **sin rectificar** |
+| Qué pide | un motivo escrito, que se lee después en «Qué pasó» |
+| Qué pasa con el conteo anterior | deja de valer y **no se borra**: pasa a la lista `seguimiento_sustituida`, cancelado, con su cantidad, su persona y su hora (ley 3) |
+| Quién lo cuenta después | otra persona. Quedan fuera quienes ya lo contaron, en el inventario y en el recuento; si no queda nadie en la sucursal, el servidor lo dice y no cambia nada |
+| Si se pide dos veces | queda una sola tarea nueva |
+
+Ninguna lectura suma la lista sustituida: ni la etapa del cierre, ni la compuerta, ni el informe, ni lo que se manda a
+Kepler. La historia del producto sí la muestra, a propósito.
+
+⚠️ **Lo que no hace:** no reabre una lista **terminada**. En 8 Esquinas ya no aplica. Cerrar la lista de una sucursal antes
+de revisar sus conteos dudosos cierra también esta salida.
+
 ---
 
 ## 0. La conclusión, antes de los detalles

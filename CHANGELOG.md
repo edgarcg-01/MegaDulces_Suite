@@ -10,6 +10,12 @@
 
 ## [Unreleased]
 
+### Added — Prevención puede pedir que un producto se vuelva a contar (ICR.SEG.28 · 2026-12-29)
+- Almacén › Seguimiento: en la ficha de un producto ya contado está «Volver a contar». Pide el motivo; el conteo anterior deja de valer, se conserva con su nombre y su hora, y el producto le sale a otra persona de la sucursal.
+- Sólo con la lista abierta y antes de rectificar.
+- **Fixed:** el recuento manda también a los lugares donde el inventario encontró el producto, no sólo a los del mapa. Antes, si el mapa decía tienda y el inventario lo había contado en tienda y en bodega, la bodega se quedaba sin visitar.
+- Internal: migración `20261229161312`. Los conteos sustituidos viven en su propia lista (`seguimiento_sustituida`) y ninguna cuenta los suma.
+
 ### Fixed — La API se caía al abrir «Pólizas» de Tickets sin factura (OPS.MEM.5 · 2026-12-29)
 - Sacar el mes de cada póliza creaba un formateador de fechas por renglón y llenaba la memoria del servidor. Ahora se usa uno solo; lo que muestra la pantalla no cambia. Detalle en `docs/GOTCHAS.md` §107.
 
