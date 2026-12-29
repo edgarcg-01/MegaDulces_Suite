@@ -8,7 +8,7 @@ import { costoDe, huellaDeLote, UNIDAD_BASE, type AjusteCalculado, type LoteCalc
  * viejo y una entrada por lo rectificado».
  *
  *   1. **Salida** (`N-D-30`, sección `folio`): todo lo que Kepler tenía al corte.
- *   2. **Entrada** (`N-A-30`, sección `folio`): TODO lo contado, también lo que revisa Prevención, con su primer conteo.
+ *   2. **Entrada** (`N-A-30`, sección `folio`): TODO lo contado, también lo que revisa Prevención, con lo contado al cierre.
  *   3. **Rectificación** (sección `prevencion`), cuando terminan su lista y sólo de lo que cambió: salida de lo viejo
  *      (`N-D-30`) y entrada de lo rectificado (`N-A-30`), en ese orden.
  *
@@ -24,14 +24,14 @@ import { costoDe, huellaDeLote, UNIDAD_BASE, type AjusteCalculado, type LoteCalc
  * Uno que revisa Prevención y nadie encontró se queda como está: no hay conteo que afirmar.
  *
  * ── Lo de Prevención ──────────────────────────────────────────────────────
- * «Lo viejo» es lo que entró con el primer conteo más lo que se movió desde el corte hasta que lo recontaron. Ejemplo, con
+ * «Lo viejo» es lo que entró con lo contado al cierre más lo que se movió desde el corte hasta que lo recontaron. Ejemplo, con
  * foto 100, 60 contadas, 5 vendidas y 90 al recontar: salen 100, entran 60; después salen 55 y entran 90. Kepler queda en 90, y
  * lo vendido después del recuento se conserva. Si se vendió más de lo contado, lo viejo es negativo: no hay nada que sacar y la
  * entrada lo sube a cero y suma lo recontado. Da lo mismo cuándo se capturen los documentos; por eso lo que Kepler decía en
  * ese momento sólo se usa como testigo.
  *
  * ⛔ Lo que no tiene ficha en Kepler de la sucursal no puede entrar, y lo contado en una unidad sin equivalencia no es una
- * cantidad: ninguno de los dos entra con su primer conteo, y se declaran.
+ * cantidad: ninguno de los dos entra con lo contado al cierre, y se declaran.
  */
 export const SECCION_PREVENCION = 'prevencion' as const;
 export const FORMA_SALIDA_Y_ENTRADA = 'salida_y_entrada' as const;
@@ -50,7 +50,9 @@ export interface ProductoDePrevencion {
   contado: boolean;
   recuento: number | null;
   /** Lo contado con que cerró el inventario; `null` = el cierre no lo dejó escrito. */
-  primer_conteo: number | null;
+  contado_al_cierre: number | null;
+  /** El cierre ya decidió con cuánto queda (no es de clase P) y aun así está en la lista: «lo viejo» es eso, no lo contado. */
+  lo_fijo_el_cierre: boolean;
   /** Se leyeron las fichas de Kepler de la sucursal y ésta no está. */
   sin_ficha: boolean;
   /** Entradas menos salidas del kárdex, del corte a cuando lo contaron; `null` = no se pudo medir. */
@@ -77,7 +79,7 @@ export interface OpcionesSalidaYEntrada {
 }
 
 export interface AjusteEnTresDocumentos extends AjusteCalculado {
-  /** Productos que Prevención todavía no revisa: están en Kepler con su primer conteo. */
+  /** Productos que Prevención todavía no revisa: están en Kepler con lo contado al cierre. */
   sin_revisar: number;
   /** Lo que entró menos lo que salió de esos productos, a costo sin IVA: no se da por bueno. Sin costo, no se suma. */
   sin_revisar_sin_iva: number;
@@ -124,27 +126,30 @@ export function enSalidaYEntrada(
     if (foto > 0) salida.push(renglon('salida_total', 'foto', foto, foto, null));
 
     const p = prevencion.get(sku);
-    if (!p) {
-      const queda = r4(foto + (total.get(sku) as number));
-      const entra = r4(queda - Math.min(foto, 0));
-      if (entra < 0) { bloqueos.push({ sku, motivo: `El cierre lo dejó en ${queda}: no se puede dar entrada a una cantidad negativa.` }); continue; }
-      if (entra > 0) entrada.push(renglon('entrada_del_cierre', 'cierre', entra, foto, queda));
-      continue;
-    }
     const negativo = Math.min(foto, 0);
-    const conteo = p.primer_conteo == null ? 0 : r4(p.primer_conteo);
-    if (conteo < 0) { bloqueos.push({ sku, motivo: `Su primer conteo es ${conteo}: no se puede dar entrada a una cantidad negativa.` }); continue; }
-    const entra = conteo > 0 && !p.sin_ficha && !it.no_comparable ? r4(conteo - negativo) : 0;
-    if (conteo > 0 && p.sin_ficha) sinFicha.push(sku);
-    else if (conteo > 0 && it.no_comparable) sinUnidad.push(sku);
-    if (entra > 0) entrada.push(renglon('entrada_del_cierre', 'cierre', entra, foto, conteo));
-    const quedo = entra > 0 ? conteo : negativo;
+    let entra: number;
+    let quedo: number;
+    if (!p || p.lo_fijo_el_cierre) {
+      quedo = r4(foto + (total.get(sku) as number));
+      entra = r4(quedo - negativo);
+      if (entra < 0) { bloqueos.push({ sku, motivo: `El cierre lo dejó en ${quedo}: no se puede dar entrada a una cantidad negativa.` }); continue; }
+    } else {
+      const conteo = p.contado_al_cierre == null ? 0 : r4(p.contado_al_cierre);
+      if (conteo < 0) { bloqueos.push({ sku, motivo: `Se contó ${conteo}: no se puede dar entrada a una cantidad negativa.` }); continue; }
+      entra = conteo > 0 && !p.sin_ficha && !it.no_comparable ? r4(conteo - negativo) : 0;
+      if (conteo > 0 && p.sin_ficha) sinFicha.push(sku);
+      else if (conteo > 0 && it.no_comparable) sinUnidad.push(sku);
+      quedo = entra > 0 ? conteo : negativo;
+    }
+    if (entra > 0) entrada.push(renglon('entrada_del_cierre', 'cierre', entra, foto, quedo));
+    if (!p) continue;
     debeQuedar.set(sku, { foto, movido: 0, queda: quedo });
 
     if (!op.prevencion_termino || !p.contado || p.recuento == null) {
       if (foto > 0 || entra > 0) {
         sinRevisar++;
-        sinRevisarImporte += c.costo == null ? 0 : (entra - Math.max(foto, 0)) * c.costo;
+        // Lo que ya fijó el cierre se da por bueno mientras no lo recuenten: su diferencia sí cuenta en el neto.
+        sinRevisarImporte += c.costo == null || p.lo_fijo_el_cierre ? 0 : (entra - Math.max(foto, 0)) * c.costo;
       }
       continue;
     }
@@ -187,7 +192,8 @@ export function enSalidaYEntrada(
   for (const r of salida) movido.set(r.sku, r4((movido.get(r.sku) ?? 0) - r.cantidad));
   const yaBloqueado = new Set(bloqueos.map((b) => b.sku));
   for (const [sku, dif] of total) {
-    if (prevencion.has(sku) || yaBloqueado.has(sku) || Math.abs((movido.get(sku) ?? 0) - dif) < 0.0005) continue;
+    const p = prevencion.get(sku);
+    if ((p && !p.lo_fijo_el_cierre) || yaBloqueado.has(sku) || Math.abs((movido.get(sku) ?? 0) - dif) < 0.0005) continue;
     bloqueos.push({ sku, motivo: `Sus documentos mueven ${movido.get(sku) ?? 0} y el cierre decidió ${dif}: no cuadran.` });
   }
   // El mismo control en lo de Prevención: foto, documentos y movimientos tienen que dar lo que se contó.
@@ -202,7 +208,7 @@ export function enSalidaYEntrada(
     ...neto.declarado.filter((d) => !d.includes('sin costo coherente')),
   ];
   if (sinFicha.length)
-    declarado.push(`${sinFicha.length} producto(s) de Prevención no están dados de alta en Kepler de la sucursal y no pueden entrar: ${sinFicha.sort().slice(0, 10).join(', ')}${sinFicha.length > 10 ? '…' : ''}.`);
+    declarado.push(`${sinFicha.length} producto(s) de Prevención no tienen ficha con unidad en Kepler de la sucursal y no pueden entrar: ${sinFicha.sort().slice(0, 10).join(', ')}${sinFicha.length > 10 ? '…' : ''}.`);
   if (sinUnidad.length)
     declarado.push(`${sinUnidad.length} producto(s) se contaron en una unidad que no se puede convertir: no entran con ese conteo, entran con el de Prevención: ${sinUnidad.sort().slice(0, 10).join(', ')}${sinUnidad.length > 10 ? '…' : ''}.`);
   if (dudosos.length)

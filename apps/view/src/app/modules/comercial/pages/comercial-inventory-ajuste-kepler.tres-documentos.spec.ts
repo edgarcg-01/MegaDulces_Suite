@@ -57,7 +57,7 @@ describe('[ICR.8E.44] el ajuste en cuatro documentos', () => {
     expect(el.textContent).toContain('Entrada de lo contado');
     expect(el.textContent).toContain('Captúralos en ese orden');
     expect(el.querySelector('.aj-espera')?.textContent).toContain('2 productos esperan a Prevención');
-    expect(el.querySelector('.aj-espera')?.textContent).toContain('primer conteo');
+    expect(el.querySelector('.aj-espera')?.textContent).toContain('quedan como los dejó el cierre');
     expect(el.querySelector('app-metric-strip')?.textContent).toContain('Espera a Prevención, sin IVA');
     expect(el.querySelector('app-metric-strip')?.textContent).toContain('sin contar lo que revisa Prevención');
   });

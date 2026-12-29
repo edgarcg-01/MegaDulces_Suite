@@ -420,6 +420,7 @@ export class AjusteKeplerService {
     const prev = await leerPrevencionDelAjuste(trx, f);
     const calc = enSalidaYEntrada(folio, neto, prev.productos, { fecha_documento: f.fecha_documento, prevencion_termino: etapa?.etapa === 'finalizado' });
     if (prev.sin_medir) calc.declarado.push(`NO MEDIDO: ${prev.sin_medir}. Sin eso no se calcula la rectificación de Prevención.`);
+    if (prev.fichas_sin_leer) calc.declarado.push('NO MEDIDO: no se leyeron las fichas de Kepler de la sucursal, así que no se sabe si a algún producto de Prevención le falta la suya.');
     return calc;
   }
 
@@ -567,8 +568,8 @@ export class AjusteKeplerService {
     // `[ICR.8E.33]` El inventario no termina con el ajuste inicial: falta que Prevención acabe y se rectifique lo suyo.
     const etapa = apto ? await leerEtapaDelCierre(trx, f.id) : null;
     if (etapa?.abierta) falta.push(`Prevención lleva ${etapa.contados} de ${etapa.total} productos revisados.${etapa.etapa === 'vencido' ? ' Su plazo ya venció.' : ''}${tres ? ' Cuando termine, su rectificación se arma aquí y con ella se cierra el inventario.' : ''}`);
-    // `[ICR.8E.44]` Entraron con su primer conteo y nadie los revisó: no se cierra el inventario dándolo por bueno.
-    else if (tres && calc?.sin_revisar) falta.push(`${productos(calc.sin_revisar, 'sigue con su primer conteo', 'siguen con su primer conteo')}: ${etapa ? 'la revisión de Prevención se cerró sin contar todo' : 'Prevención no tiene su lista todavía'}.`);
+    // `[ICR.8E.44]` Nadie los revisó: no se cierra el inventario dándolo por bueno.
+    else if (tres && calc?.sin_revisar) falta.push(`${productos(calc.sin_revisar, 'sigue como lo dejó el cierre', 'siguen como los dejó el cierre')}: ${etapa ? 'la revisión de Prevención se cerró sin contar todo' : 'Prevención no tiene su lista todavía'}.`);
     else if (!tres && etapa?.etapa === 'finalizado' && etapa.sin_rectificar) falta.push(`${productos(etapa.sin_rectificar, 'que revisó Prevención no está', 'que revisó Prevención no están')} en su documento de rectificación.`);
     if (apto && calc && !calc.lotes.length && !guardados.length && !falta.length) {
       // Un folio total sin una sola diferencia es posible, pero raro: se dice, no se celebra.
@@ -581,7 +582,7 @@ export class AjusteKeplerService {
     const escritor = await this.estadoEscritor(trx, f);
     const { tope_dia: _tope, ...escritorPublico } = escritor;
     void _tope;
-    // `[ICR.8E.44]` Lo que revisa Prevención está con su primer conteo: su diferencia no se da por buena y no cuenta en el neto.
+    // `[ICR.8E.44]` Lo que revisa Prevención está con lo contado al cierre: su diferencia no se da por buena y no cuenta en el neto.
     const espera = tres && calc?.sin_revisar ? { productos: calc.sin_revisar, sin_iva: calc.sin_revisar_sin_iva ?? 0 } : null;
     const neto = Math.round((entradas - salidas - (espera?.sin_iva ?? 0)) * 100) / 100;
     return {

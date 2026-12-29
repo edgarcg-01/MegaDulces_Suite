@@ -21,6 +21,8 @@ export interface PrevencionDelAjuste {
   productos: Map<string, ProductoDePrevencion>;
   /** Por qué no se pudo medir lo movido; `null` si se midió. */
   sin_medir: string | null;
+  /** No se leyó ni una ficha de Kepler de la sucursal: no se sabe si a algún producto le falta la suya. */
+  fichas_sin_leer: boolean;
 }
 
 export async function leerPrevencionDelAjuste(
@@ -28,7 +30,7 @@ export async function leerPrevencionDelAjuste(
 ): Promise<PrevencionDelAjuste> {
   const { rows } = (await trx.raw(
     `SELECT btrim(COALESCE(p.sku, i.product_sku)) AS sku, r.id::text AS recount_id, r.quantity::float8 AS recuento, r.book_qty::float8 AS kepler,
-            i.close_counted_qty::float8 AS primer_conteo,
+            i.close_counted_qty::float8 AS contado_al_cierre, i.close_class IS DISTINCT FROM 'P' AS lo_fijo_el_cierre,
             to_char(r.recounted_at AT TIME ZONE 'America/Mexico_City', 'YYYY-MM-DD HH24:MI') AS contado_en
        FROM commercial.inventory_count_items i
        LEFT JOIN catalog.products p ON p.id = i.product_id
@@ -36,9 +38,13 @@ export async function leerPrevencionDelAjuste(
          SELECT x.* FROM commercial.inventory_count_recounts x
           WHERE x.count_id = i.count_id AND x.item_id = i.id AND x.list = ANY(?::text[]) AND x.status = 'hecha' AND x.quantity IS NOT NULL
           ORDER BY x.recounted_at DESC LIMIT 1) r ON true
-      WHERE i.count_id = ? AND i.close_class = 'P'`,
-    [[...LISTAS_SEGUIMIENTO], f.id],
-  )) as { rows: { sku: string; recount_id: string | null; recuento: number | null; kepler: number | null; primer_conteo: number | null; contado_en: string | null }[] };
+      WHERE i.count_id = ?
+        -- La lista de Prevención puede traer un producto que el cierre ya había decidido: lo que cuenten también llega a Kepler.
+        AND (i.close_class = 'P' OR EXISTS (
+          SELECT 1 FROM commercial.inventory_count_recounts t
+           WHERE t.count_id = i.count_id AND t.item_id = i.id AND t.list = ANY(?::text[]) AND t.status <> 'cancelada'))`,
+    [[...LISTAS_SEGUIMIENTO], f.id, [...LISTAS_SEGUIMIENTO]],
+  )) as { rows: { sku: string; recount_id: string | null; recuento: number | null; kepler: number | null; contado_al_cierre: number | null; lo_fijo_el_cierre: boolean; contado_en: string | null }[] };
   // Si no se leyó ninguna ficha de la sucursal, de ningún producto se dice que le falte la suya.
   const fichas = await unidadBaseDeLaFicha(trx, rows.map((x) => x.sku), f.kepler_code);
   const contados = rows.filter((x) => x.recount_id != null);
@@ -48,11 +54,11 @@ export async function leerPrevencionDelAjuste(
     const contado = x.recount_id != null;
     productos.set(x.sku, {
       sku: x.sku, recount_id: x.recount_id, contado, recuento: x.recuento, kepler_al_recontar: x.kepler,
-      primer_conteo: x.primer_conteo, sin_ficha: fichas.size > 0 && !fichas.has(x.sku),
+      contado_al_cierre: x.contado_al_cierre, lo_fijo_el_cierre: x.lo_fijo_el_cierre, sin_ficha: fichas.size > 0 && !fichas.has(x.sku),
       movido: !contado || sin_medir ? null : movido.get(x.sku) ?? 0,
     });
   }
-  return { productos, sin_medir };
+  return { productos, sin_medir, fichas_sin_leer: rows.length > 0 && !fichas.size };
 }
 
 /** Lo que entró menos lo que salió de cada producto, del corte a la hora en que se contó. */

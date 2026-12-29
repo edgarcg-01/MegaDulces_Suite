@@ -24,9 +24,9 @@ const FOLIO = [
 ];
 const neto = (folio = FOLIO) => calcularAjusteContraFoto(folio, [], { siembra_con_negativos: true, libro_medido: true, fecha_documento: FECHA, fuente: 'adjustment_qty' });
 const prev = (...xs: Partial<ProductoDePrevencion>[]) => new Map(xs.map((x) => [x.sku as string, {
-  recount_id: null, contado: false, recuento: null, primer_conteo: null, sin_ficha: false, kepler_al_recontar: null, movido: 0, sku: '', ...x } as ProductoDePrevencion]));
-const P1 = { sku: 'P1', primer_conteo: 60 };
-const P2 = { sku: 'P2', primer_conteo: 80 };
+  recount_id: null, contado: false, recuento: null, contado_al_cierre: null, lo_fijo_el_cierre: false, sin_ficha: false, kepler_al_recontar: null, movido: 0, sku: '', ...x } as ProductoDePrevencion]));
+const P1 = { sku: 'P1', contado_al_cierre: 60 };
+const P2 = { sku: 'P2', contado_al_cierre: 80 };
 const op = (prevencion_termino: boolean) => ({ fecha_documento: FECHA, prevencion_termino });
 type Calculo = ReturnType<typeof enSalidaYEntrada>;
 const lote = (c: Calculo, seccion: string, documento: string) =>
@@ -67,16 +67,16 @@ describe('[ICR.8E.44] sale todo y entra lo contado, también lo de Prevención',
 
   it('un negativo contado sube a cero y suma lo contado', () => {
     const folio = [p('P1', -4, 3, 0)];
-    const c = enSalidaYEntrada(folio, neto(folio), prev({ sku: 'P1', primer_conteo: 3 }), op(false));
+    const c = enSalidaYEntrada(folio, neto(folio), prev({ sku: 'P1', contado_al_cierre: 3 }), op(false));
     expect(lote(c, 'folio', 'N-A-30')).toEqual({ P1: 7 });
     expect(kepler(c, 'P1', -4)).toBe(3);
   });
 
   it('sin ficha en Kepler, o contado en una unidad que no se convierte, no entra y se dice cuál', () => {
     const folio = [p('P1', 0, 1, 0), p('P2', 50, 80, 0, { no_comparable: true })];
-    const c = enSalidaYEntrada(folio, neto(folio), prev({ sku: 'P1', primer_conteo: 1, sin_ficha: true }, P2), op(false));
+    const c = enSalidaYEntrada(folio, neto(folio), prev({ sku: 'P1', contado_al_cierre: 1, sin_ficha: true }, P2), op(false));
     expect(lote(c, 'folio', 'N-A-30')).toEqual({});
-    expect(c.declarado.join(' ')).toMatch(/no están dados de alta en Kepler.*P1/);
+    expect(c.declarado.join(' ')).toMatch(/no tienen ficha con unidad en Kepler.*P1/);
     expect(c.declarado.join(' ')).toMatch(/unidad que no se puede convertir.*P2/);
   });
 });
@@ -119,7 +119,7 @@ describe('[ICR.8E.44] la rectificación: sale lo viejo y entra lo rectificado', 
   });
 
   it('si se vendió más de lo contado no hay nada que sacar: la entrada sube a cero y suma', () => {
-    const c = enSalidaYEntrada([p('P1', 10, 2, 0)], neto([p('P1', 10, 2, 0)]), prev({ sku: 'P1', primer_conteo: 2, contado: true, recuento: 6, movido: -5 }), op(true));
+    const c = enSalidaYEntrada([p('P1', 10, 2, 0)], neto([p('P1', 10, 2, 0)]), prev({ sku: 'P1', contado_al_cierre: 2, contado: true, recuento: 6, movido: -5 }), op(true));
     expect(lote(c, 'prevencion', 'N-D-30')).toEqual({});
     expect(lote(c, 'prevencion', 'N-A-30')).toEqual({ P1: 9 }); // −3 + 9 = 6
     expect(kepler(c, 'P1', 10, -5)).toBe(6);
@@ -131,6 +131,18 @@ describe('[ICR.8E.44] la rectificación: sale lo viejo y entra lo rectificado', 
     expect(lote(c, 'prevencion', 'N-D-30')).toEqual({});
     expect(lote(c, 'prevencion', 'N-A-30')).toEqual({ P2: 33 });
     expect(kepler(c, 'P2', 50)).toBe(33);
+  });
+
+  it('⭐ si el cierre ya había fijado su cantidad, sale y entra como los demás, y «lo viejo» parte de ahí', () => {
+    // Un vendido que nadie encontró: 69 en Kepler, contado 0, el cierre lo dejó como Kepler. Se venden 3 y al recontar hay 40.
+    const folio = [p('V', 69, 0, 0)];
+    const de = (x: Partial<ProductoDePrevencion>, fin: boolean) => enSalidaYEntrada(folio, neto(folio), prev({ sku: 'V', contado_al_cierre: 0, lo_fijo_el_cierre: true, ...x }), op(fin));
+    const antes = de({}, false);
+    expect([lote(antes, 'folio', 'N-D-30'), lote(antes, 'folio', 'N-A-30')]).toEqual([{ V: 69 }, { V: 69 }]);
+    expect([antes.sin_revisar, antes.sin_revisar_sin_iva]).toEqual([1, 0]);
+    const c = de({ contado: true, recuento: 40, movido: -3 }, true);
+    expect([lote(c, 'prevencion', 'N-D-30'), lote(c, 'prevencion', 'N-A-30')]).toEqual([{ V: 66 }, { V: 40 }]);
+    expect([kepler(c, 'V', 69, -3), c.bloqueos]).toEqual([40, []]);
   });
 
   it('sin el kárdex, bloquea y dice cuál; y si Kepler decía otra cosa, lo declara', () => {

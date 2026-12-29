@@ -122,7 +122,7 @@ type Severidad = 'success' | 'info' | 'warn' | 'danger' | 'secondary';
               <!-- [ICR.8E.34] El orden importa y lo sabe quien captura: se dice aquí, no en una ayuda. -->
               <p class="aj-dim">Primero sale todo lo que Kepler tenía al corte y después entra todo lo contado. Al final va lo que corrigió Prevención: sale lo viejo y entra lo rectificado. Captúralos en ese orden.</p>
               @if (r.espera_a_prevencion; as e) {
-                <p class="aj-espera"><i class="pi pi-clock" aria-hidden="true"></i> {{ num(e.productos) }} {{ e.productos === 1 ? 'producto espera' : 'productos esperan' }} a Prevención: en Kepler queda{{ e.productos === 1 ? '' : 'n' }} con su primer conteo hasta que termine de revisar y se capture su rectificación.</p>
+                <p class="aj-espera"><i class="pi pi-clock" aria-hidden="true"></i> {{ num(e.productos) }} {{ e.productos === 1 ? 'producto espera' : 'productos esperan' }} a Prevención: en Kepler queda{{ e.productos === 1 ? '' : 'n' }} como {{ e.productos === 1 ? 'lo' : 'los' }} dejó el cierre hasta que termine de revisar y se capture su rectificación.</p>
               }
             }
             @if (g.seg) {
@@ -470,7 +470,7 @@ export class ComercialInventoryAjusteKeplerComponent implements OnInit {
       // (auditoría de diseño, 2-dic) Sin tono rojo: un neto negativo es merma, no un error de la pantalla.
       { label: 'Neto a costo sin IVA', value: r.neto_sin_iva, format: 'currency2', tone: 'default',
         sub: espera ? 'sin contar lo que revisa Prevención' : 'entradas − salidas' },
-      // `[ICR.8E.44]` Está con su primer conteo: sin esta cifra, entradas − salidas no da el neto.
+      // `[ICR.8E.44]` Está con lo contado al cierre: sin esta cifra, entradas − salidas no da el neto.
       ...(espera ? [{ label: 'Espera a Prevención, sin IVA', value: espera.sin_iva, format: 'currency2' as const, sub: `diferencia de ${cuantos(espera.productos, 'producto', 'productos')} por revisar` }] : []),
       { label: 'Entradas (N-A-30) sin IVA', value: r.bruto.entradas_sin_iva, format: 'currency2' },
       { label: 'Salidas (N-D-30) sin IVA', value: r.bruto.salidas_sin_iva, format: 'currency2' },

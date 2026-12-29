@@ -94,6 +94,7 @@ suite('[ICR.SEG.27] Sacar de la lista (servicio real, rol de la app, base desech
     await base.knex.raw('GRANT SELECT ON analytics.v_abc_class TO app_runtime');
     await mig('20261209172648_icr_seg_2_vista_del_seguimiento.js');
     await mig('20261210092547_icr_seg_2_2_la_vista_lee_la_siembra.js');
+    await mig('20261218141147_icr_seg_14_paradas_del_recorrido.js');
     x = await correrEscenario(base.knex, { id: 'SEG27', semilla: 'seg27-sin-ficha', almacen: ALMACEN, contadores: 1, recontadores: 1, conducta: {} });
     folio = x.contexto.folio;
     edgar = x.contexto.usuario['edgar'];

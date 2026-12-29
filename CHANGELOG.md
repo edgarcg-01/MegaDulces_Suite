@@ -86,7 +86,7 @@
 - «Quién cuenta»: si falla la conexión al guardar, la pantalla pregunta qué quedó y lo dice: guardado, sólo una parte, o nada.
 
 ### Changed — Inventario › Ajuste a Kepler: entra todo lo contado y Prevención sólo corrige (ICR.8E.44 · 2026-12-29)
-- Un producto que pasa a Prevención ya no se queda sin existencia en Kepler: entra con su primer conteo, junto con lo demás.
+- Un producto que pasa a Prevención ya no se queda sin existencia en Kepler: entra con lo que se contó, junto con lo demás.
 - Cuando Prevención termina, el ajuste arma dos documentos más, sólo con lo que cambió: sale lo que había y entra lo recontado. Con ellos se cierra el inventario.
 - La pantalla dice qué productos no pueden entrar: los que no tienen ficha en Kepler de la sucursal y los que se contaron en una unidad que no se convierte.
 - Internal: migración `20261229131039`, sólo dos listas de valores ampliadas.

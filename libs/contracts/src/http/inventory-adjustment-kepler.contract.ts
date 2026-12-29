@@ -44,7 +44,7 @@ export type AjusteLoteEstado = 'generado' | 'exportado' | 'acusado' | 'contraaju
  *    aplastó un negativo (a3 / a5): se suma |libro al generar|.
  *  · `negativo_fuera_del_folio` — el libro lo tiene negativo y el folio no lo tenía (a1).
  *  · `salida_total` / `entrada_del_cierre` — `[ICR.8E.34]` un folio que sale completo: lo que Kepler tenía al corte y lo contado.
- *  · `salida_de_lo_viejo` / `entrada_de_prevencion` — `[ICR.8E.44]` la rectificación: lo que había con el primer conteo y lo que
+ *  · `salida_de_lo_viejo` / `entrada_de_prevencion` — `[ICR.8E.44]` la rectificación: lo que había y lo que
  *    contó Prevención. En los dos renglones `foto` es lo viejo y `contado` lo rectificado.
  */
 export type AjusteCaso =
@@ -235,7 +235,7 @@ export interface AjusteResumen {
   /** `[ICR.8E.34]` Ausente en un servidor anterior: se lee como `diferencia`. */
   forma?: AjusteForma;
   /**
-   * `[ICR.8E.44]` Lo que entró con su primer conteo y todavía revisa Prevención. `sin_iva` es lo que entró menos lo que salió de
+   * `[ICR.8E.44]` Lo que todavía revisa Prevención, que entró con lo contado al cierre. `sin_iva` es lo que entró menos lo que salió de
    * esos productos: no se da por bueno, así que `neto_sin_iva` NO lo cuenta y la pantalla lo dice aparte. A costo SIN IVA; lo que
    * no tiene costo no se suma.
    */
