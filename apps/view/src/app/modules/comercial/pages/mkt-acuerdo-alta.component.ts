@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, Injector, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -19,13 +19,19 @@ import { LoadStateComponent } from '../../../shared/components/load-state/load-s
 import { MetricStripComponent, MetricStripItem } from '../../../shared/components/metric-strip/metric-strip.component';
 import { FreshnessPillComponent } from '../../../shared/components/freshness-pill/freshness-pill.component';
 import { MktClasificacionCamposComponent } from '../components/mkt-clasificacion-campos.component';
+import { MktRenglonDelPlanComponent } from '../components/mkt-renglon-del-plan.component';
 import {
   armarClasificacion,
   clasificacionDe,
   clasificacionVacia,
+  elegirActividad,
+  elegirOrigen,
   faltantesClasificacion,
   type FormaClasificacion,
 } from '../mkt-clasificacion';
+import { etiquetaDeRenglon, faltaDelRenglon, pideMotivoDeLiga, renglonParaMandar, type EstadoDelRenglon } from '../mkt-liga-plan';
+import { PlanesProveedorService } from '../planes-proveedor.service';
+import { motivoDelPlan } from '../mkt-planes';
 import {
   PromoAgreementsService,
   ArchivoExpediente,
@@ -96,7 +102,7 @@ interface FilaCanal {
   imports: [
     CommonModule, FormsModule, RouterLink, ButtonModule, InputTextModule, TextareaModule, DatePickerModule,
     AutoCompleteModule, RadioButtonModule, ToastModule, ConfirmDialogModule, CheckboxModule, SegmentedComponent, LoadStateComponent, MetricStripComponent, FreshnessPillComponent,
-    MktClasificacionCamposComponent,
+    MktClasificacionCamposComponent, MktRenglonDelPlanComponent,
   ],
   providers: [MessageService, ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -181,6 +187,21 @@ interface FilaCanal {
                 <h3 id="b1-plan" class="al-sub">En el plan del año</h3>
                 <app-mkt-clasificacion-campos pre="al-cl" [catalogos]="catalogos()" [errorCatalogos]="errorCatalogos()"
                                               [forma]="clasif()" [campanaActual]="campanaGuardada()" (formaChange)="clasif.set($event)" />
+                <!-- [PAM.1.7] R1.3: si nace del plan del proveedor, a qué renglón de su plan va (D44, D50, D51). -->
+                @if (clasif().origin === 'plan_proveedor') {
+                  <app-mkt-renglon-del-plan pre="al-rp" [origin]="clasif().origin" [supplierId]="f.supplier_id" [fecha]="f.vigencia_desde"
+                                            [lineId]="renglon()" (lineIdChange)="renglon.set($event)" (estadoChange)="estadoRenglon.set($event)" />
+                  @if (renglonTraido() && renglon() && estadoLiga().tipo === 'sin_fecha') {
+                    <small class="al-ayuda">Traes de su plan el renglón «{{ renglonTraido() }}»: con la fecha de inicio se confirma.</small>
+                  }
+                }
+                @if (pideMotivoLiga()) {
+                  <div class="al-campo al-motivo-liga">
+                    <label for="al-motivo-liga">Por qué cambia el renglón</label>
+                    <input pInputText id="al-motivo-liga" name="motivoLiga" [(ngModel)]="motivoLiga" maxlength="300"
+                           placeholder="Este borrador ya iba a otro renglón: queda en su historial" />
+                  </div>
+                }
               </div>
             </div>
           </section>
@@ -420,6 +441,7 @@ interface FilaCanal {
   `,
   styles: [`
     :host { display: block; container-type: inline-size; }
+    .al-motivo-liga { max-width: 40rem; }
     .al-plan { margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--border-color); display: grid; gap: var(--sp-3); }
     .al-sub { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--fg-1); }
     .al-migas { display: flex; gap: .375rem; font-size: var(--fs-sm); color: var(--text-muted); margin-bottom: .5rem; }
@@ -536,6 +558,8 @@ interface FilaCanal {
 })
 export class MktAcuerdoAltaComponent implements OnInit {
   private readonly svc = inject(PromoAgreementsService);
+  /** `[PAM.1.7]` El servicio de los planes se pide sólo al llegar desde un renglón (no se construye si no hace falta). */
+  private readonly injector = inject(Injector);
   private readonly toast = inject(MessageService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -587,11 +611,22 @@ export class MktAcuerdoAltaComponent implements OnInit {
   readonly errorCatalogos = signal<string | null>(null);
   /** La campaña que el borrador ya tenía: se sigue ofreciendo aunque se haya cerrado. */
   readonly campanaGuardada = signal<string | null>(null);
+  /** `[PAM.1.7]` El renglón del plan elegido, el que el borrador ya tenía guardado y dónde está la liga. */
+  readonly renglon = signal<string | null>(null);
+  readonly renglonGuardado = signal<string | null>(null);
+  readonly estadoRenglon = signal<EstadoDelRenglon>({ tipo: 'no_aplica' });
+  /** El renglón que se trajo del detalle del plan, con su nombre: se dice mientras falta la fecha para confirmarlo. */
+  readonly renglonTraido = signal<string | null>(null);
+  motivoLiga = '';
 
   ngOnInit(): void {
     const q = this.route.snapshot.queryParamMap;
     this.cargarCatalogos();
     if (q.get('borrador')) { this.cargarBorrador(); return; }
+    // `[PAM.1.7]` R1.3 «Nuevo acuerdo» desde un renglón del plan: el proveedor, el origen y el renglón ya puestos.
+    const plan = q.get('plan');
+    const renglon = q.get('renglon');
+    if (plan && renglon) this.desdeRenglonDelPlan(plan, renglon);
     // `[PAM.1.1]` «Nuevo acuerdo» desde una campaña del calendario: nace de esa campaña (se puede cambiar).
     const campana = q.get('campana');
     if (campana) this.clasif.set(clasificacionVacia(campana));
@@ -601,6 +636,30 @@ export class MktAcuerdoAltaComponent implements OnInit {
       this.f.vigencia_desde = desde;
       this.fechas = { ...this.fechas, desde: this.aFecha(desde) };
     }
+  }
+
+  /**
+   * `[PAM.1.7]` Llega del detalle del plan: se lee el plan para poner el proveedor del catálogo, «nace del plan del
+   * proveedor», la activación del renglón y el renglón. Todo se puede cambiar. Si el renglón ya no está activo, se dice.
+   */
+  desdeRenglonDelPlan(planId: string, lineId: string): void {
+    this.injector.get(PlanesProveedorService).obtener(planId).subscribe({
+      next: (d) => {
+        const r = d.lines.find((x) => x.id.toLowerCase() === lineId.toLowerCase());
+        this.f.proveedor = d.supplier.name;
+        this.f.supplier_id = d.supplier.id;
+        this.proveedorModelo = { id: d.supplier.id, code: d.supplier.code, name: d.supplier.name };
+        const nace = elegirOrigen(this.clasif(), 'plan_proveedor');
+        this.clasif.set(r ? elegirActividad(nace, this.catalogos(), r.activity_id) : nace);
+        if (r && r.status === 'activo') {
+          this.renglon.set(r.id.toLowerCase());
+          this.renglonTraido.set(etiquetaDeRenglon(r));
+        }
+        else this.toast.add({ severity: 'warn', summary: 'Ese renglón ya no está activo', detail: 'Elige otro renglón de su plan.' });
+        this.cdr.markForCheck();
+      },
+      error: (e) => this.toast.add({ severity: 'warn', summary: 'No se leyó el plan', detail: motivoDelPlan(e, 'leer el plan del proveedor') }),
+    });
   }
 
   /** `[PAM.1.1]` Las listas del bloque. Si fallan, el bloque lo dice y no se puede guardar a ciegas. */
@@ -632,6 +691,9 @@ export class MktAcuerdoAltaComponent implements OnInit {
         // [PAM.1.1] Un borrador de antes de R1.2 llega sin clasificar: el bloque sale vacío y lo pide.
         this.clasif.set(clasificacionDe(d.clasificacion));
         this.campanaGuardada.set(d.clasificacion?.campaign?.id ?? null);
+        // [PAM.1.7] El renglón que ya tenía: cambiarlo pide motivo.
+        this.renglon.set(d.liga_plan?.line_id?.toLowerCase() ?? null);
+        this.renglonGuardado.set(d.liga_plan?.line_id?.toLowerCase() ?? null);
         this.guardadoAt.set(new Date());
         this.cargando.set(false);
         this.cdr.markForCheck();
@@ -667,7 +729,27 @@ export class MktAcuerdoAltaComponent implements OnInit {
     ];
     return this.resumenCache;
   }
-  faltan(): string[] { return [...faltantesPorBanda(this.f).map((x) => x.texto), ...faltantesClasificacion(this.clasif())]; }
+  faltan(): string[] { return [...faltantesPorBanda(this.f).map((x) => x.texto), ...faltantesClasificacion(this.clasif()), ...this.faltaLiga()]; }
+  /** `[PAM.1.7]` Lo que le falta a la liga con el plan (banda 1): el proveedor del catálogo, el renglón, el motivo. */
+  faltaLiga(): string[] {
+    const out: string[] = [];
+    const e = this.estadoLiga();
+    // Sin proveedor escrito ya falta «el proveedor»: no se pide dos veces.
+    const falta = e.tipo === 'sin_proveedor' && !this.f.proveedor.trim() ? null : faltaDelRenglon(e, this.renglon());
+    if (falta) out.push(falta);
+    if (this.pideMotivoLiga() && !this.motivoLiga.trim()) out.push('por qué cambia el renglón');
+    return out;
+  }
+  /** El renglón que se manda: sólo si nace del plan y está en la lista de su plan. */
+  renglonAMandar(): string | null { return renglonParaMandar(this.estadoLiga(), this.renglon()); }
+  /** El estado del bloque sólo cuenta mientras nace del plan: al cambiar de origen, el bloque se va y no pide nada. */
+  estadoLiga(): EstadoDelRenglon { return this.clasif().origin === 'plan_proveedor' ? this.estadoRenglon() : { tipo: 'no_aplica' }; }
+  /** Un borrador que ya iba a un renglón y cambia (o lo pierde) pide motivo: queda en el historial de la liga. */
+  pideMotivoLiga(): boolean {
+    const e = this.estadoLiga().tipo;
+    if (e === 'cargando' || e === 'error') return false;
+    return pideMotivoDeLiga(this.renglonGuardado(), this.renglonAMandar());
+  }
   nCanales(): number { return totalCanales(this.f.canales); }
   puedeAutorizar(): boolean { return this.hayEvidencia() && this.nCanales() > 0; }
   listaParaAutorizar(): boolean { return this.puedeAutorizar() && !this.faltan().length; }
@@ -683,6 +765,7 @@ export class MktAcuerdoAltaComponent implements OnInit {
     for (const x of faltantesPorBanda(this.f)) out.push({ texto: x.texto.charAt(0).toUpperCase() + x.texto.slice(1), banda: x.banda });
     // [PAM.1.1] El bloque «En el plan del año» vive en la banda 1, junto a las fechas.
     for (const t of faltantesClasificacion(this.clasif())) out.push({ texto: t.charAt(0).toUpperCase() + t.slice(1), banda: 1 });
+    for (const t of this.faltaLiga()) out.push({ texto: t.charAt(0).toUpperCase() + t.slice(1), banda: 1 });
     return out;
   }
   /** Lo que ya está, para que la persona vea que no se le olvidó nada (en gris, después de lo que falta). */
@@ -795,7 +878,14 @@ export class MktAcuerdoAltaComponent implements OnInit {
     this.guardando.set(true);
     this.autorizando.set(autorizar);
     // [PAM.1.1] El alta y la corrección llevan la clasificación (el servidor la exige: 400 sin ella).
-    const dto = { ...armarAlta(this.f), ...armarClasificacion(this.clasif()) };
+    const lineId = this.renglonAMandar();
+    const dto = {
+      ...armarAlta(this.f),
+      ...armarClasificacion(this.clasif()),
+      // [PAM.1.7] El renglón del plan (null lo quita); si cambia uno que ya tenía, con su motivo.
+      supplier_plan_line_id: lineId,
+      ...(this.pideMotivoLiga() ? { plan_link_reason: this.motivoLiga.trim() } : {}),
+    };
     try {
       let id = this.borradorId();
       if (!id) {
@@ -808,6 +898,9 @@ export class MktAcuerdoAltaComponent implements OnInit {
         await firstValueFrom(this.svc.editarBorrador(id, dto));
         await firstValueFrom(this.svc.fijarCanales(id, canalesDe(this.f.canales, this.f.cajas)));
       }
+      // [PAM.1.7] Lo guardado es la nueva base: volver a cambiarlo pide otro motivo.
+      this.renglonGuardado.set(lineId);
+      this.motivoLiga = '';
 
       // Uno por uno: si uno falla, los demás no se pierden y el borrador ya está guardado.
       for (const p of [...this.pendientes()]) {

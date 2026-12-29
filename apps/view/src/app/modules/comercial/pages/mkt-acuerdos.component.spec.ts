@@ -126,7 +126,7 @@ describe('[MKT.1] MktAcuerdosComponent', () => {
   });
 
   describe('los KPIs', () => {
-    it('⭐ el comprometido NO aparece cuando el servidor no manda la clave', () => {
+    it('⭐ el firmado NO aparece cuando el servidor no manda la clave', () => {
       const { fixture, http } = configurar({ [Permission.MKT_AGREEMENTS_VER]: true }, null);
       fixture.detectChanges();
       http.expectOne(BASE).flush([filaSinClave]);
@@ -136,7 +136,7 @@ describe('[MKT.1] MktAcuerdosComponent', () => {
       fixture.detectChanges();
 
       const etiquetas = fixture.componentInstance.kpis().map((k) => k.label);
-      expect(etiquetas).not.toContain('Comprometido');
+      expect(etiquetas).not.toContain('Firmado');
       // Los que sí le tocan siguen ahí: ocultar el dinero no puede vaciar el tablero.
       // [MKT.40] «Acuerdos activos» pasó a la pestaña «Activas» (con su cuenta); arriba queda lo urgente.
       expect(etiquetas).toContain('Esperando al proveedor');
@@ -153,7 +153,7 @@ describe('[MKT.1] MktAcuerdosComponent', () => {
       });
       fixture.detectChanges();
 
-      const kpi = fixture.componentInstance.kpis().find((k) => k.label === 'Comprometido');
+      const kpi = fixture.componentInstance.kpis().find((k) => k.label === 'Firmado');
       expect(kpi?.value).toBe('sin monto pactado');
       expect(kpi?.value).not.toBe(0);
     });
